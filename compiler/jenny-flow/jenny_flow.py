@@ -1305,7 +1305,9 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
     return "\n".join(out)
 
 
-def compile_and_run_benchmark(bdir: Path, custom_jn_text: Optional[str] = None) -> Dict:
+def compile_and_run_benchmark(
+    bdir: Path, custom_jn_text: Optional[str] = None, check_only: bool = False
+) -> Dict:
     jni_file = next(bdir.glob("*.jni"))
     jn_file = next(bdir.glob("*.jn"))
     jni_text = jni_file.read_text(encoding="utf-8")
@@ -1378,6 +1380,14 @@ def compile_and_run_benchmark(bdir: Path, custom_jn_text: Optional[str] = None) 
                 "compile_ms": 0.0,
             }
         c99_code = transpile_module_to_c99(ast)
+        if check_only:
+            return {
+                "module": ast.name,
+                "compile_ok": True,
+                "ai_diagnostics": [],
+                "tolerant_semicolons": ast.tolerant_semicolons,
+                "compile_ms": 0.0,
+            }
     except Exception as exc:
         return {
             "module": ast.name,
@@ -1453,6 +1463,126 @@ def compile_and_run_benchmark(bdir: Path, custom_jn_text: Optional[str] = None) 
     }
 
 
+def check_single_file(file_path: Path, custom_text: Optional[str] = None) -> Dict:
+    """Fast static analysis and symbol extraction on a single .jni or .jn file for IDE/LSP."""
+    text = custom_text if custom_text is not None else file_path.read_text(encoding="utf-8")
+    suffix = file_path.suffix.lower()
+    bdir = file_path.parent
+
+    if suffix == ".jni":
+        diags = []
+        lines = text.splitlines()
+        in_jenny_fence = False
+        for line_no, raw_line in enumerate(lines, start=1):
+            stripped = raw_line.strip()
+            if stripped.startswith("```jenny") or stripped.startswith("```jn"):
+                in_jenny_fence = True
+                continue
+            if in_jenny_fence and stripped.startswith("```"):
+                in_jenny_fence = False
+                continue
+            if not in_jenny_fence:
+                continue
+            code_part = raw_line.split("//")[0].strip()
+            if not code_part:
+                continue
+            if re.search(r"&\s*(mut\s+|self\b|[A-Za-z_])", code_part):
+                diags.append(
+                    {
+                        "code": "E0101_FORBIDDEN_REF_SYNTAX",
+                        "severity": "error",
+                        "line": line_no,
+                        "message": "Jenny v2.0 strictly forbids `&T`, `&mut T`, and `&self` in `.jni` blueprints! Parameters are read-only borrows by default (`x: T`, `self`); use `mut x: T` / `mut self` or `own x: T` / `own self`.",
+                    }
+                )
+            if re.match(r"^let\s+([A-Za-z0-9_]+)", code_part):
+                diags.append(
+                    {
+                        "code": "E0102_FORBIDDEN_LET_BINDING",
+                        "severity": "error",
+                        "line": line_no,
+                        "message": "Jenny v2.0 uses `val` (immutable) or `var` (mutable), never `let`.",
+                    }
+                )
+
+        symbols = []
+        mod_name = file_path.stem
+        ex_count = 0
+        try:
+            ast = parse_jni_blueprint(text)
+            mod_name = ast.name
+            ex_count = len(ast.examples)
+            for sname, sdef in ast.structs.items():
+                symbols.append({"kind": "struct", "name": sname, "detail": f"struct ({len(sdef.fields)} fields)"})
+            for ename, edef in ast.enums.items():
+                symbols.append({"kind": "enum", "name": ename, "detail": f"enum ({len(edef.variants)} variants)"})
+            for fkey, fdef in ast.functions.items():
+                ret_sig = f"{fdef.ret_ty} ! {fdef.err_ty}" if fdef.err_ty else fdef.ret_ty
+                symbols.append(
+                    {
+                        "kind": "function",
+                        "name": fkey,
+                        "detail": f"-> {ret_sig} (requires: {len(fdef.requires)}, ensures: {len(fdef.ensures)})",
+                    }
+                )
+            for ex in ast.examples:
+                symbols.append({"kind": "example", "name": f'@example("{ex.title}")', "detail": "Contract sandbox test"})
+        except Exception as exc:
+            if not diags:
+                diags.append(
+                    {
+                        "code": "E0105_JNI_PARSE_ERROR",
+                        "severity": "error",
+                        "line": 1,
+                        "message": f"Syntax error in `.jni` blueprint: {exc}",
+                    }
+                )
+
+        return {
+            "file": str(file_path),
+            "module": mod_name,
+            "kind": "jni",
+            "ok": len(diags) == 0,
+            "diagnostics": diags,
+            "symbols": symbols,
+            "examples_count": ex_count,
+        }
+
+    jni_candidates = list(bdir.glob("*.jni"))
+    if jni_candidates:
+        res = compile_and_run_benchmark(bdir, custom_jn_text=text, check_only=True)
+        diags = list(res.get("ai_diagnostics", []))
+        for line_no, raw_line in enumerate(text.splitlines(), start=1):
+            code_part = raw_line.split("//")[0].strip()
+            if code_part.endswith(";"):
+                diags.append(
+                    {
+                        "code": "W0103_TOLERANT_TRAILING_SEMICOLON",
+                        "severity": "warning",
+                        "line": line_no,
+                        "message": "Jenny v2.0 is semicolon-free; trailing `;` is automatically absorbed by the compiler.",
+                    }
+                )
+        return {
+            "file": str(file_path),
+            "module": res.get("module", file_path.stem),
+            "kind": "jn",
+            "ok": res.get("compile_ok", False),
+            "diagnostics": diags,
+            "symbols": [],
+        }
+
+    diags = validate_v2_syntax_or_diagnose(text, file_path.stem, None)
+    return {
+        "file": str(file_path),
+        "module": file_path.stem,
+        "kind": "jn",
+        "ok": len(diags) == 0,
+        "diagnostics": diags,
+        "symbols": [],
+    }
+
+
 def run_stage1_mutations() -> List[Dict]:
     s1_root = ROOT_DIR / "benchmarks" / "stage1_flow"
     b11_dir = s1_root / "B11_layered_gateway"
@@ -1502,7 +1632,27 @@ def run_stage1_mutations() -> List[Dict]:
 def main():
     parser = argparse.ArgumentParser(description="Jenny-Flow v0.2 Compiler & Verification Suite")
     parser.add_argument("--mutate", action="store_true", help="Run Stage 1 mutation tests")
+    parser.add_argument("--check-file", type=str, help="Run fast static check on a single .jni or .jn file and output JSON")
+    parser.add_argument("--run-file", type=str, help="Compile and run @example tests for the module containing the given .jni or .jn file")
+    parser.add_argument("--skeleton", type=str, help="Generate .jn skeleton from a .jni blueprint file")
     args = parser.parse_args()
+
+    if args.skeleton:
+        fpath = Path(args.skeleton).resolve()
+        ast = parse_jni_blueprint(fpath.read_text(encoding="utf-8"))
+        print(generate_jn_skeleton(ast))
+        return
+
+    if args.check_file:
+        fpath = Path(args.check_file).resolve()
+        print(json.dumps(check_single_file(fpath), indent=2, ensure_ascii=False))
+        return
+
+    if args.run_file:
+        fpath = Path(args.run_file).resolve()
+        bdir = fpath if fpath.is_dir() else fpath.parent
+        print(json.dumps(compile_and_run_benchmark(bdir), indent=2, ensure_ascii=False))
+        return
 
     seed_dirs = sorted([d for d in (ROOT_DIR / "benchmarks" / "seed_10").iterdir() if d.is_dir()])
     s1_dirs = sorted([d for d in (ROOT_DIR / "benchmarks" / "stage1_flow").iterdir() if d.is_dir()])

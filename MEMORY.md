@@ -82,6 +82,9 @@
 * [x] **完成 Phase 1 (`PL-LLM Track`) 本地 Ollama `qwen2.5-coder:3b` 真实盲写生成与 `--ai-json` 自愈评测**（详见 [`docs/tests/phase1_local_llm_eval_report.md`](./docs/tests/phase1_local_llm_eval_report.md)）：
   * 在 Zero-Fine-Tuning（纯 In-Context `391` Token 语法卡 + `.jni` 蓝图 + `jenny skeleton`）条件下，本地 3B 模型在 6 个代表性基准（`B01`, `B05`, `B06`, `B07`, `B11`, `B12`）上实现 **`Pass@1 = 66.67%` (`4/6`)**、**`Heal@2 = 100.0%` (`6/6`)**；
   * **真实报错热力图核心发现**：`&self` / `&mut T` 引用符号幻觉率为 **`0.0%`**；最高频负迁移为 `E0102_FORBIDDEN_LET_BINDING` (`33.3%`) 与 `W0103_TOLERANT_TRAILING_SEMICOLON` (`33.3%`)；新增的静态契约路径检查 `E0108_MISSING_ENSURES_FIELD_MUTATION` 成功指导 3B 模型在 Round 2 修复多分支提前返回导致的状态漏更新 Bug。
+* [x] **完成 VS Code / Antigravity 插件 (`tools/vscode-jenny`) 与 LSP 服务端 (`jenny-lsp`) 部署验收**（详见 [`docs/tests/vscode_jenny_extension_report.md`](./docs/tests/vscode_jenny_extension_report.md)）：
+  * 工作区 `.vscode/settings.json` 与扩展默认关联将 `*.jni` 映射为 `markdown`、`*.jn` 映射为 `jenny`，原生支持 Markdown 预览与大纲；
+  * 通过 TextMate 语法注入 (`L:text.html.markdown`) 实现 `.jni` 与 `.md` 内 ```` ```jenny ```` 围栏块及 `.jn` 源码完整高亮（含 `&self`/`let` 违规语法警示）；
+  * 内置实时诊断（毫秒级 `--check-file` 桥接 `E0101`~`E0108`）、CodeLens（一键运行 `@example` 沙箱测试、生成 `.jn` 骨架、打开蓝图预览）以及标准 JSON-RPC 2.0 `jenny_lsp.py` 服务端，并已同步安装至本机 `.vscode` 与 `.antigravity*` 扩展目录。
 * [ ] **Next（推进 Stage 2 `Jenny-Mem v0.3`）**：
   * 编写 `docs/plan/stage2_jenny_mem_plan.md`，实现双轨堆内存（`*T` / `*in(arena)` / `^T`）、三态参数模式静态检查器（`x: T` / `mut` / `own`）与 `Mem-Bench-5` 借用检查器对比实验。
-
