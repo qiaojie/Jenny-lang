@@ -86,5 +86,6 @@
   * 工作区 `.vscode/settings.json` 与扩展默认关联将 `*.jni` 映射为 `markdown`、`*.jn` 映射为 `jenny`，原生支持 Markdown 预览与大纲；
   * 通过 TextMate 语法注入 (`L:text.html.markdown`) 实现 `.jni` 与 `.md` 内 ```` ```jenny ```` 围栏块及 `.jn` 源码完整高亮（含 `&self`/`let` 违规语法警示）；
   * 内置实时诊断（毫秒级 `--check-file` 桥接 `E0101`~`E0108`）、CodeLens（一键运行 `@example` 沙箱测试、生成 `.jn` 骨架、打开蓝图预览）以及标准 JSON-RPC 2.0 `jenny_lsp.py` 服务端，并已同步安装至本机 `.vscode` 与 `.antigravity*` 扩展目录。
+* [x] **建立 Stage 2 对象生命期跨语言（C/C++、Rust、Go vs Jenny）理论与实证基线文档**（详见 [`docs/design/对象生命期管理_AI跨语言痛点与实证基线.md`](./docs/design/对象生命期管理_AI跨语言痛点与实证基线.md)）。
 * [ ] **Next（推进 Stage 2 `Jenny-Mem v0.3`）**：
-  * 编写 `docs/plan/stage2_jenny_mem_plan.md`，实现双轨堆内存（`*T` / `*in(arena)` / `^T`）、三态参数模式静态检查器（`x: T` / `mut` / `own`）与 `Mem-Bench-5` 借用检查器对比实验。
+  * 编写 `docs/plan/stage2_jenny_mem_plan.md`，实现双轨堆内存（`*T` / `*in(arena)` / `^T`）、三态参数模式静态检查器（`x: T` / `mut` / `own`）与 `Mem-Bench-5`（`B13` ~ `B17`）借用检查器对比实验。
