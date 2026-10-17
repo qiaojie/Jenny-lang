@@ -2,8 +2,8 @@
 
 > **日期**：2026-10-17  
 > **阶段**：Stage 0 (`Jenny-Nano v0.1`) — 筹备与脚手架搭建  
-> **关联计划**：[`docs/plan/stage0_jenny_nano_plan.md`](file:///f:/projects/jenny/docs/plan/stage0_jenny_nano_plan.md)  
-> **关联测试**：[`docs/tests/stage0_acceptance_criteria.md`](file:///f:/projects/jenny/docs/tests/stage0_acceptance_criteria.md)
+> **关联计划**：[`docs/plan/stage0_jenny_nano_plan.md`](../plan/stage0_jenny_nano_plan.md)  
+> **关联测试**：[`docs/tests/stage0_acceptance_criteria.md`](../tests/stage0_acceptance_criteria.md)
 
 ---
 
@@ -36,25 +36,25 @@
 
 ### 2.3 文档与研发流程目录重组 (`docs/{design,plan,log,tests}`)
 根据工程规范化要求，项目文档统一收拢至 `docs/` 目录下，形成四大支柱：
-- [`docs/design/`](file:///f:/projects/jenny/docs/design/)：存放语言哲学总纲、演进路线图与 `specs/00~11` 详细规范；
-- [`docs/plan/`](file:///f:/projects/jenny/docs/plan/)：存放每个阶段/特性的前置开发计划（开工前必写）；
-- [`docs/log/`](file:///f:/projects/jenny/docs/log/)：按日期与阶段记录开发过程、架构调整与踩坑复盘；
-- [`docs/tests/`](file:///f:/projects/jenny/docs/tests/)：存放准出验收标准、基准测试实测报表（TCR / ECC / 契约拦截率 / Pass@1）。
+- [`docs/design/`](../design)：存放语言哲学总纲、演进路线图与 `specs/00~11` 详细规范；
+- [`docs/plan/`](../plan)：存放每个阶段/特性的前置开发计划（开工前必写）；
+- [`docs/log/`](.)：按日期与阶段记录开发过程、架构调整与踩坑复盘；
+- [`docs/tests/`](../tests)：存放准出验收标准、基准测试实测报表（TCR / ECC / 契约拦截率 / Pass@1）。
 
 ---
 
 ## 3. 已完成事项清单
 
 - [x] 初始化 Git 仓库并建立 `.gitignore`
-- [x] 编写并更新 [`AGENTS.md`](file:///f:/projects/jenny/AGENTS.md)、[`MEMORY.md`](file:///f:/projects/jenny/MEMORY.md)、[`README.md`](file:///f:/projects/jenny/README.md)，植入 `plan -> log -> tests` 研发铁律
+- [x] 编写并更新 [`AGENTS.md`](../../AGENTS.md)、[`MEMORY.md`](../../MEMORY.md)、[`README.md`](../../README.md)，植入 `plan -> log -> tests` 研发铁律
 - [x] 建立 `compiler/`、`benchmarks/`、`patterns/`、`stdlib/` 脚手架目录说明
-- [x] 编写 Stage 0 实施计划 [`docs/plan/stage0_jenny_nano_plan.md`](file:///f:/projects/jenny/docs/plan/stage0_jenny_nano_plan.md)
-- [x] 编写 Stage 0 验收与测试矩阵 [`docs/tests/stage0_acceptance_criteria.md`](file:///f:/projects/jenny/docs/tests/stage0_acceptance_criteria.md)
+- [x] 编写 Stage 0 实施计划 [`docs/plan/stage0_jenny_nano_plan.md`](../plan/stage0_jenny_nano_plan.md)
+- [x] 编写 Stage 0 验收与测试矩阵 [`docs/tests/stage0_acceptance_criteria.md`](../tests/stage0_acceptance_criteria.md)
 
 ---
 
 ## 4. 下一步行动 (Next Actions)
 
-1. 执行 [`PLAN-STAGE0-001`](file:///f:/projects/jenny/docs/plan/stage0_jenny_nano_plan.md) 的 **Milestone 1**：在 `benchmarks/seed_10/` 下编写 `B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline` 的 Jenny (`.jni` + `.jn`) 与等价 Rust (`.rs`) 对照代码。
+1. 执行 [`PLAN-STAGE0-001`](../plan/stage0_jenny_nano_plan.md) 的 **Milestone 1**：在 `benchmarks/seed_10/` 下编写 `B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline` 的 Jenny (`.jni` + `.jn`) 与等价 Rust (`.rs`) 对照代码。
 2. 执行 **Milestone 2**：编写 `benchmarks/eval/measure_tokens.py`，跑出首批 TCR 与 ECC 实测数据并填入 `docs/tests/stage0_acceptance_criteria.md`。
 3. 执行 **Milestone 3 & 4**：实现 `compiler/jenny-nano` 原型转译器，调用 `clang.exe` 跑通 `@example` 沙箱测试与变异体 Bug 拦截测试。

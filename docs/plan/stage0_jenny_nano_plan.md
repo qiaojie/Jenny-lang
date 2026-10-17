@@ -3,8 +3,8 @@
 > **计划编号**：`PLAN-STAGE0-001`  
 > **所属阶段**：Stage 0 (`Jenny-Nano v0.1`)  
 > **状态**：待执行 (Ready for Execution)  
-> **关联规范**：[`docs/design/演进路线与最小验证集.md`](file:///f:/projects/jenny/docs/design/%E6%BC%94%E8%BF%9B%E8%B7%AF%E7%BA%BF%E4%B8%8E%E6%9C%80%E5%B0%8F%E9%AA%8C%E8%AF%81%E9%9B%86.md)  
-> **关联验收标准**：[`docs/tests/stage0_acceptance_criteria.md`](file:///f:/projects/jenny/docs/tests/stage0_acceptance_criteria.md)
+> **关联规范**：[`docs/design/演进路线与最小验证集.md`](../design/演进路线与最小验证集.md)  
+> **关联验收标准**：[`docs/tests/stage0_acceptance_criteria.md`](../tests/stage0_acceptance_criteria.md)
 
 ---
 
@@ -72,7 +72,7 @@ flowchart LR
    - 核心考察：底层 `T ! DbError` $\rightarrow$ 领域层 `OrderReceipt ! (OrderBizError | AnyError)` $\rightarrow$ 顶层 `T!` 三层错误截断、自动无损数值拓宽与业务契约保证。
 
 ### Milestone 2：Token 经济学与上下文容量评测器 (`benchmarks/eval/`)
-编写 Python 评测脚本 [`benchmarks/eval/measure_tokens.py`](file:///f:/projects/jenny/benchmarks/eval/measure_tokens.py)：
+编写 Python 评测脚本 [`benchmarks/eval/measure_tokens.py`](../../benchmarks/eval/measure_tokens.py)：
 - 使用标准 BPE Tokenizer（`cl100k_base` / `o200k_base` 或启发式词法 Token 计数器作为无网回退）统计：
   1. **TCR (Token Compression Ratio)**：对比 Jenny (`.jn` 实现 / `.jni + .jn` 全量) 与等价 Rust 实现的 Token 数量与语法噪音占比（`&`, `'a`, `pub`, `unwrap` 等）。
   2. **ECC (Effective Context Capacity)**：对比仅加载 `.jni` 蓝图 vs 加载完整源码时的 Token 节省比例。
@@ -93,7 +93,7 @@ flowchart LR
 
 ### Milestone 4：变异测试（Bug 注入拦截）与验收记录
 - 为 `B01`、`B02`、`B05` 构造对应的 **“契约违背变异体 (Mutants)”**（例如：`RingBuffer::push` 忘记更新 `len`、`HttpParser` 越界切片、`OrderPipeline` 返回负数实付金额）。
-- 运行 `jenny-nano test` 验证编译器能否在 `@example` 阶段 $100\%$ 拦截所有伪造实现，并将实测结果填入 [`docs/tests/stage0_acceptance_criteria.md`](file:///f:/projects/jenny/docs/tests/stage0_acceptance_criteria.md)。
+- 运行 `jenny-nano test` 验证编译器能否在 `@example` 阶段 $100\%$ 拦截所有伪造实现，并将实测结果填入 [`docs/tests/stage0_acceptance_criteria.md`](../tests/stage0_acceptance_criteria.md)。
 
 ---
 

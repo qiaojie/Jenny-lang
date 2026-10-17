@@ -1,7 +1,7 @@
 # Stage 0 测试与准出验收记录 (`Jenny-Nano v0.1`)
 
 > **测试文档编号**：`TEST-STAGE0-001`  
-> **关联计划**：[`docs/plan/stage0_jenny_nano_plan.md`](file:///f:/projects/jenny/docs/plan/stage0_jenny_nano_plan.md)  
+> **关联计划**：[`docs/plan/stage0_jenny_nano_plan.md`](../plan/stage0_jenny_nano_plan.md)  
 > **当前状态**：🟡 基准待运行 (Pending Execution)
 
 ---
