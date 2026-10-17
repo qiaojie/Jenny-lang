@@ -278,5 +278,39 @@ static inline int64_t jenny_c_memcmp_prefix(jn_raw_ptr a, jn_raw_ptr b, int64_t 
     return (int64_t)memcmp(a, b, (size_t)n);
 }
 
+/* =========================================================================
+ * 7. Three-Track Closure Runtime (`fn`, `*fn[own ...]`, `^fn`)
+ *    - Track 1 (`fn(i64) -> i64`): 16-Byte Stack-Bound View Fat Pointer (0 heap alloc)
+ *    - Track 2 (`*fn(i64) -> i64`): Unique Native Heap Closure with Cascade Drop
+ *    - Track 3 (`^fn(i64) -> i64`): 16-Byte Managed GC Heap Closure
+ * ========================================================================= */
+typedef struct JnFn_i64_to_i64 {
+    const void* env;
+    int64_t (*call)(const void* env, int64_t arg);
+} JnFn_i64_to_i64;
+
+typedef struct JnBoxFn_i64_to_i64 {
+    void* env;
+    int64_t (*call)(const void* env, int64_t arg);
+    void (*drop_env)(void* env);
+} JnBoxFn_i64_to_i64;
+
+typedef struct JnGcFn_i64_to_i64 {
+    const void* env;
+    int64_t (*call)(const void* env, int64_t arg);
+} JnGcFn_i64_to_i64;
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(JnFn_i64_to_i64) == 16, "Stack closure JnFn_i64_to_i64 must be a 16-byte fat pointer");
+_Static_assert(sizeof(JnGcFn_i64_to_i64) == 16, "Managed GC closure JnGcFn_i64_to_i64 must be a 16-byte fat pointer");
+#endif
+
+static inline void jn_box_fn_drop(JnBoxFn_i64_to_i64* f) {
+    if (f && f->env && f->drop_env) {
+        f->drop_env(f->env);
+        f->env = NULL;
+    }
+}
+
 #endif /* JENNY_RT_H */
 

@@ -148,11 +148,63 @@ def compute_jni_abi_hash(jni_text: str) -> str:
     return hashlib.sha256("\n".join(norm_lines).encode("utf-8")).hexdigest()[:16]
 
 
+def split_top_level_commas(s: str) -> List[str]:
+    parts: List[str] = []
+    cur: List[str] = []
+    depth = 0
+    for ch in s:
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+        if ch == "," and depth == 0:
+            parts.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(ch)
+    if "".join(cur).strip():
+        parts.append("".join(cur).strip())
+    return parts
+
+
+def split_fn_header(full_sig: str) -> Optional[Tuple[str, str, Optional[str]]]:
+    """
+    Parse `[pub] fn <name>(<params>) [-> <ret_spec>] [{]` with balanced parentheses
+    so closure types in `<params>` or `<ret_spec>` (e.g. `*fn(i64) -> i64`) never misalign.
+    """
+    s = full_sig.strip()
+    if s.endswith("{"):
+        s = s[:-1].rstrip()
+    m_head = re.match(r"^(?:pub\s+)?fn\s+([A-Za-z0-9_]+)\s*\(", s)
+    if not m_head:
+        return None
+    fn_name = m_head.group(1)
+    open_idx = m_head.end() - 1
+    depth = 0
+    close_idx = -1
+    for idx in range(open_idx, len(s)):
+        if s[idx] == "(":
+            depth += 1
+        elif s[idx] == ")":
+            depth -= 1
+            if depth == 0:
+                close_idx = idx
+                break
+    if close_idx == -1:
+        return None
+    param_str = s[open_idx + 1 : close_idx].strip()
+    rest = s[close_idx + 1 :].strip()
+    if rest.startswith("->"):
+        ret_str = rest[2:].strip()
+        return fn_name, param_str, ret_str
+    return fn_name, param_str, None
+
+
 def parse_param_list(param_str: str, struct_owner: Optional[str]) -> List[ParamDecl]:
     params: List[ParamDecl] = []
     if not param_str.strip():
         return params
-    for raw_p in param_str.split(","):
+    for raw_p in split_top_level_commas(param_str):
         p = raw_p.strip()
         if not p:
             continue
@@ -336,14 +388,12 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
                 i += 1
                 sig_lines.append(lines[i].strip())
             full_sig = " ".join(sig_lines)
-            m_fn = re.match(
-                r"^pub\s+fn\s+([A-Za-z0-9_]+)\s*\((.*)\)\s*->\s*(.+)$", full_sig
-            )
-            if not m_fn:
+            parsed_sig = split_fn_header(full_sig)
+            if not parsed_sig or not parsed_sig[2]:
                 raise ValueError(f"Cannot parse fn signature in .jni: {full_sig}")
-            fn_name = m_fn.group(1)
-            params = parse_param_list(m_fn.group(2), current_impl)
-            raw_ret = m_fn.group(3).strip()
+            fn_name, raw_params_s, raw_ret_s = parsed_sig
+            params = parse_param_list(raw_params_s, current_impl)
+            raw_ret = raw_ret_s.strip()
             effects_list: List[str] = []
             m_inline_eff = re.search(r"\beffects\s*\[([^\]]+)\]", raw_ret)
             if m_inline_eff:
@@ -1084,20 +1134,18 @@ def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
             # Tolerantly strip inline effects/requires/ensures before '{'
             full_sig = re.sub(r"\beffects\s*\[[^\]]*\]", "", full_sig)
             full_sig = re.sub(r"\b(requires|ensures)\b[^{]*\{$", "{", full_sig)
-            m_fn = re.match(
-                r"^(?:pub\s+)?fn\s+([A-Za-z0-9_]+)\s*\((.*)\)\s*(?:->\s*([^{]+))?\{$", full_sig
-            )
-            if not m_fn:
+            parsed_sig = split_fn_header(full_sig)
+            if not parsed_sig:
                 raise ValueError(f"Cannot parse fn header in .jn: {full_sig}")
-            fn_name = m_fn.group(1)
-            ret_spec_str = m_fn.group(3) if m_fn.group(3) else "void"
+            fn_name, raw_params_s, raw_ret_s = parsed_sig
+            ret_spec_str = raw_ret_s if raw_ret_s else "void"
             key = f"{current_impl}.{fn_name}" if current_impl else fn_name
             if key not in ast.functions:
                 if is_pub:
                     raise ValueError(
                         f"Public function `{key}` in .jn is missing from .jni blueprint!"
                     )
-                params = parse_param_list(m_fn.group(2), current_impl)
+                params = parse_param_list(raw_params_s, current_impl)
                 ret_ty, err_ty = parse_return_spec(ret_spec_str)
                 new_fns = {
                     key: FnSpec(
@@ -1234,8 +1282,23 @@ def generate_jn_skeleton(ast: ModuleAST) -> str:
 # ============================================================================
 
 
+def is_closure_type(jn_ty: str) -> bool:
+    return bool(re.match(r"^(\*|\^)?fn\s*\(", jn_ty.strip()))
+
+
+def is_struct_ptr_type(jn_ty: str) -> bool:
+    s = jn_ty.strip()
+    return (s.startswith("*") or s.startswith("^")) and not is_closure_type(s)
+
+
 def map_c_type(jn_ty: str) -> str:
     jn_ty = jn_ty.strip()
+    if re.match(r"^fn\s*\(", jn_ty):
+        return "JnFn_i64_to_i64"
+    if re.match(r"^\*fn\s*\(", jn_ty):
+        return "JnBoxFn_i64_to_i64"
+    if re.match(r"^\^fn\s*\(", jn_ty):
+        return "JnGcFn_i64_to_i64"
     if jn_ty.startswith("dyn "):
         tname = jn_ty[4:].strip()
         return f"JnDyn_{tname}"
@@ -1505,6 +1568,18 @@ def translate_expr(
                         dyn_m_repl,
                         s,
                     )
+        elif is_closure_type(vty):
+            def clos_call_repl(m, vname=vname):
+                args = m.group(1).strip()
+                if args:
+                    return f"{vname}.call({vname}.env, {args})"
+                return f"{vname}.call({vname}.env, 0)"
+
+            s = re.sub(
+                rf"\b{vname}\(((?:[^()]|\([^()]*\))*)\)",
+                clos_call_repl,
+                s,
+            )
 
     # 11c. Replace `<var>.<field>.<method>(args)` calls (e.g. `self.inner.read_slot(slot)` or `engine.inner.write_wal(seq_id, len)`)
     struct_holders: Dict[str, str] = {}
@@ -1740,7 +1815,7 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                     c_params.append(f"{p.ty}* JN_RESTRICT self")
                 else:
                     c_params.append(f"const {p.ty}* self")
-            elif p.ty.startswith("*") or p.ty.startswith("^"):
+            elif is_struct_ptr_type(p.ty):
                 c_params.append(f"{map_c_type(p.ty)} {p.name}")
             elif p.mode == "mut" and (p.ty == "Arena" or p.ty in ast.structs):
                 c_params.append(f"{map_c_type(p.ty)}* JN_RESTRICT {p.name}")
@@ -1760,6 +1835,106 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 out.append("};")
                 out.append("")
 
+    lifted_closures_defs: List[str] = []
+    closure_seq = [0]
+    header_insert_idx = len(out)
+
+    def synthesize_closure_literal(
+        closure_expr: str,
+        fspec: FnSpec,
+        ptr_vars: set,
+        var_types: Dict[str, str],
+        own_box_params: List[str],
+        local_owned_boxes: List[str],
+    ) -> Optional[Tuple[List[str], str, str]]:
+        m_cl = re.match(
+            r"^(\*|\^)?fn(?:\[([^\]]*)\])?\(\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*\)(?:\s*->\s*[A-Za-z0-9_]+)?\s*=>\s*(.+)$",
+            closure_expr.strip(),
+        )
+        if not m_cl:
+            return None
+        track = m_cl.group(1) or ""
+        cap_list_raw = m_cl.group(2) or ""
+        c_param = m_cl.group(3)
+        c_body_raw = m_cl.group(4).strip()
+
+        own_caps = [m.group(1) for m in re.finditer(r"\bown\s+([A-Za-z_][A-Za-z0-9_]*)\b", cap_list_raw)]
+        for oc in own_caps:
+            if oc in own_box_params:
+                own_box_params.remove(oc)
+            if oc in local_owned_boxes:
+                local_owned_boxes.remove(oc)
+
+        param_ty_map = {p.name: p.ty for p in fspec.params}
+        captured_vars: List[Tuple[str, str]] = []
+        for vname, vty in var_types.items():
+            if vname == c_param:
+                continue
+            if re.search(rf"\b{vname}\b", c_body_raw) or vname in own_caps:
+                orig_ty = param_ty_map.get(vname, f"*{vty}" if (vname in ptr_vars and vty in ast.structs) else vty)
+                captured_vars.append((vname, map_c_type(orig_ty)))
+
+        cid = closure_seq[0]
+        closure_seq[0] += 1
+
+        lifted_closures_defs.append(f"typedef struct _JnClosureEnv_{cid} {{")
+        if captured_vars:
+            for cv_name, cv_cty in captured_vars:
+                lifted_closures_defs.append(f"    {cv_cty} {cv_name};")
+        else:
+            lifted_closures_defs.append("    int64_t _unused;")
+        lifted_closures_defs.append(f"}} _JnClosureEnv_{cid};")
+
+        c_body_trans = translate_expr(c_body_raw, ast, fspec, ptr_vars=ptr_vars, var_types=var_types)
+        for cv_name, _ in captured_vars:
+            c_body_trans = re.sub(rf"\b{cv_name}\b", f"_env->{cv_name}", c_body_trans)
+
+        lifted_closures_defs.append(
+            f"static int64_t _jn_closure_call_{cid}(const void* _raw_env, int64_t {c_param}) {{"
+        )
+        lifted_closures_defs.append(
+            f"    const _JnClosureEnv_{cid}* _env = (const _JnClosureEnv_{cid}*)_raw_env;"
+        )
+        lifted_closures_defs.append("    (void)_env;")
+        lifted_closures_defs.append(f"    return {c_body_trans};")
+        lifted_closures_defs.append("}")
+
+        if track == "*":
+            lifted_closures_defs.append(f"static void _jn_closure_drop_{cid}(void* _raw_env) {{")
+            lifted_closures_defs.append("    if (!_raw_env) return;")
+            lifted_closures_defs.append(f"    _JnClosureEnv_{cid}* _env = (_JnClosureEnv_{cid}*)_raw_env;")
+            for oc in own_caps:
+                lifted_closures_defs.append(f"    jn_box_free(_env->{oc});")
+            lifted_closures_defs.append("    jn_box_free(_env);")
+            lifted_closures_defs.append("}")
+        lifted_closures_defs.append("")
+
+        env_inits = (
+            ", ".join(f".{cv_name} = {cv_name}" for cv_name, _ in captured_vars)
+            if captured_vars
+            else "._unused = 0"
+        )
+        if track == "*":
+            setup_lines = [
+                f"    _JnClosureEnv_{cid}* _cenv_{cid} = (_JnClosureEnv_{cid}*)jn_box_alloc(sizeof(_JnClosureEnv_{cid}));",
+                f"    *_cenv_{cid} = (_JnClosureEnv_{cid}){{ {env_inits} }};",
+            ]
+            val_expr = f"((JnBoxFn_i64_to_i64){{ .env = _cenv_{cid}, .call = _jn_closure_call_{cid}, .drop_env = _jn_closure_drop_{cid} }})"
+            return setup_lines, val_expr, "*fn(i64) -> i64"
+        elif track == "^":
+            setup_lines = [
+                f"    _JnClosureEnv_{cid}* _cenv_{cid} = (_JnClosureEnv_{cid}*)jn_gc_alloc(sizeof(_JnClosureEnv_{cid}));",
+                f"    *_cenv_{cid} = (_JnClosureEnv_{cid}){{ {env_inits} }};",
+            ]
+            val_expr = f"((JnGcFn_i64_to_i64){{ .env = _cenv_{cid}, .call = _jn_closure_call_{cid} }})"
+            return setup_lines, val_expr, "^fn(i64) -> i64"
+        else:
+            setup_lines = [
+                f"    _JnClosureEnv_{cid} _cenv_{cid} = (_JnClosureEnv_{cid}){{ {env_inits} }};",
+            ]
+            val_expr = f"((JnFn_i64_to_i64){{ .env = &_cenv_{cid}, .call = _jn_closure_call_{cid} }})"
+            return setup_lines, val_expr, "fn(i64) -> i64"
+
     # 4. Emit Function Implementations with Woven Contracts, RAII Box Drop & RingBuffer Error Tracing
     for key, fspec in ast.functions.items():
         cname = c_fn_name(fspec)
@@ -1768,9 +1943,14 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
         ptr_vars = set()
         var_types: Dict[str, str] = {}
         own_box_params: List[str] = []
+        own_box_fn_params: List[str] = []
         c_params = []
         for p in fspec.params:
-            var_types[p.name] = p.ty if p.ty.startswith("dyn ") else p.ty.lstrip("*^").rstrip("?")
+            var_types[p.name] = (
+                p.ty
+                if (p.ty.startswith("dyn ") or is_closure_type(p.ty))
+                else p.ty.lstrip("*^").rstrip("?")
+            )
             if p.name == "self":
                 ptr_vars.add("self")
                 if p.mode == "mut":
@@ -1779,11 +1959,15 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                     c_params.append(f"const {p.ty}* self")
                 if p.mode == "own":
                     own_box_params.append("self")
-            elif p.ty.startswith("*") or p.ty.startswith("^"):
+            elif is_struct_ptr_type(p.ty):
                 ptr_vars.add(p.name)
                 c_params.append(f"{map_c_type(p.ty)} {p.name}")
                 if p.mode == "own" and p.ty.startswith("*"):
                     own_box_params.append(p.name)
+            elif is_closure_type(p.ty):
+                c_params.append(f"{map_c_type(p.ty)} {p.name}")
+                if p.mode == "own" and p.ty.startswith("*fn("):
+                    own_box_fn_params.append(p.name)
             elif p.mode == "mut" and (p.ty == "Arena" or p.ty in ast.structs):
                 ptr_vars.add(p.name)
                 c_params.append(f"{map_c_type(p.ty)}* JN_RESTRICT {p.name}")
@@ -1810,6 +1994,8 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 out.append(f"    if (!({c_cond})) {{")
                 for obp in own_box_params:
                     out.append(f"        jn_box_free({obp});")
+                for obf in own_box_fn_params:
+                    out.append(f"        jn_box_fn_drop(&{obf});")
                 out.append(f'        JnAnyError _e = jn_err_raise({c_err}, 0, "{ast.name}", "{key}", {req_idx + 1});')
                 out.append(f"        return ({ret_c}){{ .is_err = true, .err = _e }};")
                 out.append("    }")
@@ -1835,6 +2021,8 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             for obp in own_box_params:
                 if not any(f"jn_box_free({obp})" in bl for bl in fspec.body_lines):
                     checks.append(f"    jn_box_free({obp});")
+            for obf in own_box_fn_params:
+                checks.append(f"    jn_box_fn_drop(&{obf});")
             for lbox in local_owned_boxes:
                 if lbox != result_var and not any(f"jn_box_free({lbox})" in bl for bl in fspec.body_lines):
                     checks.append(f"    jn_box_free({lbox});")
@@ -2139,9 +2327,24 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 b_idx += 1
                 continue
 
-            # Handle single-line `return <expr>` (including `return <call>?` and `return Err.Variant`)
+            # Handle single-line `return <expr>` (including `return <call>?`, `return Err.Variant`, and `return [*|^]fn(...) => ...`)
             if stmt.startswith("return "):
                 ret_expr = stmt[len("return ") :].strip()
+                clos_synth = synthesize_closure_literal(
+                    ret_expr, fspec, ptr_vars, var_types, own_box_params, local_owned_boxes
+                )
+                if clos_synth:
+                    setup_lines, val_expr, _ = clos_synth
+                    val_c = map_c_type(fspec.ret_ty)
+                    out.extend(setup_lines)
+                    out.append(f"    {val_c} result = {val_expr};")
+                    out.extend(emit_exit_checks("result"))
+                    if fspec.err_ty:
+                        out.append(f"    return ({ret_c}){{ .is_err = false, .val = result }};")
+                    else:
+                        out.append("    return result;")
+                    b_idx += 1
+                    continue
                 if ret_expr.endswith("?"):
                     call_expr = ret_expr[:-1].strip()
                     c_call = translate_expr(call_expr, ast, fspec, ptr_vars=ptr_vars, var_types=var_types)
@@ -2160,7 +2363,7 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                     out.append(f"        return ({ret_c}){{ .is_err = true, .err = _pe }};")
                     out.append("    }")
                     out.append(f"    {val_c} result = _ret_try.val;")
-                    if fspec.ret_ty.startswith("*") or fspec.ret_ty.startswith("^"):
+                    if is_struct_ptr_type(fspec.ret_ty):
                         ptr_vars.add("result")
                     out.extend(emit_exit_checks("result"))
                     out.append(f"    return ({ret_c}){{ .is_err = false, .val = result }};")
@@ -2183,7 +2386,7 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                         out.append(f"    result = {c_ret};")
                 else:
                     out.append(f"    {val_c} result = {c_ret};")
-                if fspec.ret_ty.startswith("*") or fspec.ret_ty.startswith("^"):
+                if is_struct_ptr_type(fspec.ret_ty):
                     ptr_vars.add("result")
                 out.extend(emit_exit_checks("result"))
                 if fspec.err_ty:
@@ -2249,8 +2452,12 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                         out.append(f"    {vname} = {tname}.val;")
                     else:
                         out.append(f"    {called_val_ty} {vname} = {tname}.val;")
-                var_types[vname] = called_spec.ret_ty.lstrip("*^").rstrip("?")
-                if called_spec.ret_ty.startswith("*") or called_spec.ret_ty.startswith("^"):
+                var_types[vname] = (
+                    called_spec.ret_ty
+                    if is_closure_type(called_spec.ret_ty)
+                    else called_spec.ret_ty.lstrip("*^").rstrip("?")
+                )
+                if is_struct_ptr_type(called_spec.ret_ty):
                     ptr_vars.add(vname)
                     if called_spec.ret_ty.startswith("*") and not any(
                         p.ty == "Arena" for p in called_spec.params
@@ -2292,12 +2499,23 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 continue
 
             # Handle `val/var x = expr`
-            m_decl = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)(?:\s*:\s*([A-Za-z0-9_*^?]+))?\s*=\s*(.+)$", stmt)
+            m_decl = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)(?:\s*:\s*([^=]+))?\s*=\s*(.+)$", stmt)
             if m_decl:
                 vname = m_decl.group(1)
                 declared_locals.add(vname)
-                expl_ty = m_decl.group(2)
+                expl_ty = m_decl.group(2).strip() if m_decl.group(2) else None
                 rhs = m_decl.group(3).strip()
+                clos_synth = synthesize_closure_literal(
+                    rhs, fspec, ptr_vars, var_types, own_box_params, local_owned_boxes
+                )
+                if clos_synth:
+                    setup_lines, val_expr, clos_ty = clos_synth
+                    c_ty = map_c_type(clos_ty)
+                    var_types[vname] = clos_ty
+                    out.extend(setup_lines)
+                    out.append(f"    {c_ty} {vname} = {val_expr};")
+                    b_idx += 1
+                    continue
                 c_rhs = translate_expr(rhs, ast, fspec, ptr_vars=ptr_vars, var_types=var_types)
                 fn_prefix = c_rhs.split("(")[0].strip()
                 matched_spec = next(
@@ -2306,16 +2524,20 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 )
                 if expl_ty:
                     c_ty = map_c_type(expl_ty)
-                    var_types[vname] = expl_ty.lstrip("*^").rstrip("?")
-                    if expl_ty.startswith("*") or expl_ty.startswith("^"):
+                    var_types[vname] = expl_ty if is_closure_type(expl_ty) else expl_ty.lstrip("*^").rstrip("?")
+                    if is_struct_ptr_type(expl_ty):
                         ptr_vars.add(vname)
                 elif rhs.startswith("Arena.new"):
                     c_ty = "JnArena"
                     var_types[vname] = "Arena"
                 elif matched_spec:
                     c_ty = map_c_type(matched_spec.ret_ty)
-                    var_types[vname] = matched_spec.ret_ty.lstrip("*^").rstrip("?")
-                    if matched_spec.ret_ty.startswith("*") or matched_spec.ret_ty.startswith("^"):
+                    var_types[vname] = (
+                        matched_spec.ret_ty
+                        if is_closure_type(matched_spec.ret_ty)
+                        else matched_spec.ret_ty.lstrip("*^").rstrip("?")
+                    )
+                    if is_struct_ptr_type(matched_spec.ret_ty):
                         ptr_vars.add(vname)
                         if matched_spec.ret_ty.startswith("*") and not any(
                             p.ty == "Arena" for p in matched_spec.params
@@ -2430,8 +2652,12 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 )
                 res_ty = result_typedef_name(matched_spec)
                 val_ty = map_c_type(matched_spec.ret_ty)
-                ex_var_types[vname] = matched_spec.ret_ty.lstrip("*^").rstrip("?")
-                if matched_spec.ret_ty.startswith("*") or matched_spec.ret_ty.startswith("^"):
+                ex_var_types[vname] = (
+                    matched_spec.ret_ty
+                    if is_closure_type(matched_spec.ret_ty)
+                    else matched_spec.ret_ty.lstrip("*^").rstrip("?")
+                )
+                if is_struct_ptr_type(matched_spec.ret_ty):
                     ex_ptr_vars.add(vname)
                 out.append(f"    {res_ty} _u_{vname} = {c_call};")
                 out.append(
@@ -2450,10 +2676,10 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 b_idx += 1
                 continue
 
-            m_decl = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)(?:\s*:\s*([A-Za-z0-9_*^?]+))?\s*=\s*(.+)$", stmt)
+            m_decl = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)(?:\s*:\s*([^=]+))?\s*=\s*(.+)$", stmt)
             if m_decl:
                 vname = m_decl.group(1)
-                expl_ty = m_decl.group(2)
+                expl_ty = m_decl.group(2).strip() if m_decl.group(2) else None
                 rhs = m_decl.group(3).strip()
                 c_rhs = translate_expr(rhs, ast, ptr_vars=ex_ptr_vars, var_types=ex_var_types)
                 fn_prefix = c_rhs.split("(")[0].strip()
@@ -2463,8 +2689,8 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 )
                 if expl_ty:
                     c_ty = map_c_type(expl_ty)
-                    ex_var_types[vname] = expl_ty.lstrip("*^").rstrip("?")
-                    if expl_ty.startswith("*") or expl_ty.startswith("^"):
+                    ex_var_types[vname] = expl_ty if is_closure_type(expl_ty) else expl_ty.lstrip("*^").rstrip("?")
+                    if is_struct_ptr_type(expl_ty):
                         ex_ptr_vars.add(vname)
                 elif rhs.startswith("Arena.new"):
                     c_ty = "JnArena"
@@ -2476,8 +2702,12 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                         else map_c_type(matched_spec.ret_ty)
                     )
                     if not matched_spec.err_ty:
-                        ex_var_types[vname] = matched_spec.ret_ty.lstrip("*^").rstrip("?")
-                        if matched_spec.ret_ty.startswith("*") or matched_spec.ret_ty.startswith("^"):
+                        ex_var_types[vname] = (
+                            matched_spec.ret_ty
+                            if is_closure_type(matched_spec.ret_ty)
+                            else matched_spec.ret_ty.lstrip("*^").rstrip("?")
+                        )
+                        if is_struct_ptr_type(matched_spec.ret_ty):
                             ex_ptr_vars.add(vname)
                 else:
                     c_ty = "int32_t"
@@ -2493,8 +2723,68 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
         out.append("}")
         out.append("")
 
+    if lifted_closures_defs:
+        out[header_insert_idx:header_insert_idx] = lifted_closures_defs
+
+    # 6. Synthesize Contract-Driven Property-Based Fuzzing & Memory Leak Stress Suite (`--fuzz`, target == -2)
+    out.append("static void run_contract_fuzz_suite(void) {")
+    out.append("    static const int64_t _bvals[16] = {-100, -10, -1, 0, 1, 2, 3, 4, 6, 8, 10, 16, 32, 50, 64, 100};")
+    out.append("    uint64_t _seed = 0x9E3779B97F4A7C15ULL;")
+    out.append("    int _scalar_calls = 0;")
+    out.append("    int _example_replays = 0;")
+    scalar_tys = {"i64", "i32", "u32", "u16", "u8", "usize", "bool"}
+    for key, fspec in ast.functions.items():
+        if (
+            not fspec.struct_owner
+            and fspec.params
+            and all(p.ty in scalar_tys and p.mode == "borrow" for p in fspec.params)
+            and fspec.ret_ty in (scalar_tys | {"void"})
+            and (fspec.requires or fspec.ensures)
+        ):
+            cname = c_fn_name(fspec)
+            out.append("    for (int _i = 0; _i < 100; ++_i) {")
+            arg_names = []
+            f_var_types = {}
+            for p_idx, p in enumerate(fspec.params):
+                out.append("        _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;")
+                c_pty = map_c_type(p.ty)
+                if p.ty == "bool":
+                    out.append(f"        {c_pty} {p.name} = (_i + {p_idx}) % 2 == 0;")
+                else:
+                    out.append(
+                        f"        {c_pty} {p.name} = ({c_pty})((_i < 16) ? _bvals[(_i + {p_idx} * 3) & 15] : (int64_t)((_seed * 0x2545F4914F6CDD1DULL) % 120ULL) - 20);"
+                    )
+                arg_names.append(p.name)
+                f_var_types[p.name] = p.ty
+            hard_conds = []
+            for req in fspec.requires:
+                if not (req.else_err and fspec.err_ty):
+                    c_cond = translate_expr(req.cond, ast, fspec, ptr_vars=set(), var_types=f_var_types)
+                    hard_conds.append(f"({c_cond})")
+            call_str = f"{cname}({', '.join(arg_names)})"
+            if hard_conds:
+                out.append(f"        if ({' && '.join(hard_conds)}) {{ (void){call_str}; _scalar_calls++; }}")
+            else:
+                out.append(f"        (void){call_str}; _scalar_calls++;")
+            out.append("    }")
+    out.append("    for (int _s = 0; _s < 20; ++_s) {")
+    for idx in range(len(ast.examples)):
+        out.append(f"        run_example_{idx}();")
+        out.append("        _example_replays++;")
+    out.append("        jn_gc_collect_all();")
+    out.append(
+        f'        if (jn_active_native_boxes() != 0) jn_contract_fail("fuzz_leak_audit", "{ast.name}", "active_native_boxes() == 0");'
+    )
+    out.append("    }")
+    out.append(
+        f'    printf("[FUZZ-PASS] module=%s vectors=%d scalar_calls=%d example_replays=%d leak_check=%lld\\n", "{ast.name}", _scalar_calls + _example_replays, _scalar_calls, _example_replays, (long long)jn_active_native_boxes());'
+    )
+    out.append("}")
+    out.append("")
+
     out.append("int main(int argc, char** argv) {")
     out.append("    int target = (argc > 1) ? atoi(argv[1]) : -1;")
+    out.append("    if (target == -2) { run_contract_fuzz_suite(); return 0; }")
     for idx in range(len(ast.examples)):
         out.append(f"    if (target == -1 || target == {idx}) run_example_{idx}();")
     out.append("    return 0;")
@@ -2504,12 +2794,14 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
 
 def validate_stage2_memory_and_effects(ast: ModuleAST) -> List[Dict]:
     """
-    Stage 2 (`Jenny-Mem v0.3`) Static Ownership, View Escape & Effect Capability Checker:
+    Stage 2 (`Jenny-Mem v0.3`) & Closure Lifetime Static Ownership, View Escape & Effect Capability Checker:
       - `E0106_READONLY_PARAM_MUTATION`: Mutating a read-only (`borrow`) parameter or `self`
       - `E0201_USE_AFTER_OWN`: Accessing a variable after its ownership was consumed via `own`
       - `E0202_CONFLICTING_MUT_BORROW`: Passing `mut x` and `x` simultaneously in the same call
       - `E0203_VIEW_STRUCT_ESCAPE`: Boxing an implicit stack-bound view struct (`*View` or `^View`)
-      - `E0204_UNDECLARED_EFFECT`: Allocating `^T` or calling an `AllocGC` fn without `effects [AllocGC]`
+      - `E0204_UNDECLARED_EFFECT`: Allocating `^T` / `^fn` or calling an `AllocGC` fn without `effects [AllocGC]`
+      - `E0205_STACK_CLOSURE_ESCAPE`: Returning a stack-bound closure `fn(...) -> ...` out of its stack frame
+      - `E0206_CLOSURE_MISSING_OWN_CAPTURE`: Capturing a unique native box `*T` inside an escaping closure without `[own ...]`
     """
     diags: List[Dict] = []
     view_structs = {sname for sname, sdecl in ast.structs.items() if sdecl.is_stack_view}
@@ -2518,7 +2810,7 @@ def validate_stage2_memory_and_effects(ast: ModuleAST) -> List[Dict]:
     for k, fn in ast.functions.items():
         # Check signature for E0203_VIEW_STRUCT_ESCAPE
         ret_base = fn.ret_ty.lstrip("*^").rstrip("?")
-        if (fn.ret_ty.startswith("*") or fn.ret_ty.startswith("^")) and ret_base in view_structs:
+        if is_struct_ptr_type(fn.ret_ty) and ret_base in view_structs:
             diags.append(
                 {
                     "code": "E0203_VIEW_STRUCT_ESCAPE",
@@ -2532,13 +2824,77 @@ def validate_stage2_memory_and_effects(ast: ModuleAST) -> List[Dict]:
                 }
             )
 
+        # Check signature for E0205_STACK_CLOSURE_ESCAPE (`-> fn(...) -> ...`)
+        if re.match(r"^fn\s*\(", fn.ret_ty.strip()):
+            diags.append(
+                {
+                    "code": "E0205_STACK_CLOSURE_ESCAPE",
+                    "severity": "error",
+                    "module": ast.name,
+                    "line": 1,
+                    "function": fn.name,
+                    "offending_token": fn.ret_ty,
+                    "message": f"Stack-bound view closure `{fn.ret_ty}` cannot escape its lexical stack frame as the return type of `{k}`! Use `*{fn.ret_ty}` (unique native heap) or `^{fn.ret_ty}` (managed GC heap).",
+                    "suggested_replacement": f"*{fn.ret_ty}",
+                }
+            )
+
         readonly_params = {p.name for p in fn.params if p.mode == "borrow"}
+        unique_box_vars = {p.name for p in fn.params if is_struct_ptr_type(p.ty) and p.ty.startswith("*")}
         consumed_vars: Dict[str, str] = {}
 
         for stmt in fn.body_lines:
             s = stmt.strip()
             if not s:
                 continue
+
+            m_local_box = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)(?:\s*:\s*[^=]+)?\s*=\s*\*[A-Za-z_]", s)
+            if m_local_box:
+                unique_box_vars.add(m_local_box.group(1))
+
+            # 0a. Check E0205_STACK_CLOSURE_ESCAPE on `return fn(...) => ...`
+            if re.match(r"^return\s+fn(?:\[[^\]]*\])?\s*\(", s):
+                diags.append(
+                    {
+                        "code": "E0205_STACK_CLOSURE_ESCAPE",
+                        "severity": "error",
+                        "module": ast.name,
+                        "line": 1,
+                        "function": fn.name,
+                        "offending_token": s,
+                        "message": f"Cannot return stack-bound view closure in `{s}` because its environment lives on `{k}`'s stack frame! Prefix with `*fn[own ...]` or `^fn` to allocate the escaping closure environment on the heap.",
+                        "suggested_replacement": s.replace("return fn", "return *fn", 1),
+                    }
+                )
+
+            # 0b. Check E0206_CLOSURE_MISSING_OWN_CAPTURE when an escaping closure (`*fn` or `^fn`) references a `*Struct` box without `[own box_var]`
+            m_esc_cl = re.search(
+                r"(\*|\^)fn(?:\[([^\]]*)\])?\(\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*\)(?:\s*->\s*[A-Za-z0-9_]+)?\s*=>\s*(.+)$",
+                s,
+            )
+            if m_esc_cl:
+                cl_track = m_esc_cl.group(1)
+                cap_list_s = m_esc_cl.group(2) or ""
+                cl_param = m_esc_cl.group(3)
+                cl_body = m_esc_cl.group(4)
+                own_listed = {
+                    m.group(1) for m in re.finditer(r"\bown\s+([A-Za-z_][A-Za-z0-9_]*)\b", cap_list_s)
+                }
+                for bvar in unique_box_vars:
+                    if bvar != cl_param and re.search(rf"\b{bvar}\b", cl_body):
+                        if bvar not in own_listed or cl_track != "*":
+                            diags.append(
+                                {
+                                    "code": "E0206_CLOSURE_MISSING_OWN_CAPTURE",
+                                    "severity": "error",
+                                    "module": ast.name,
+                                    "line": 1,
+                                    "function": fn.name,
+                                    "offending_token": s,
+                                    "message": f"Escaping closure in `{k}` captures unique native heap pointer `{bvar}` without explicit ownership transfer `[own {bvar}]` on `*fn`! Use `*fn[own {bvar}]({cl_param}) => ...`.",
+                                    "suggested_replacement": f"*fn[own {bvar}]({cl_param}) => {cl_body}",
+                                }
+                            )
 
             # 1. Check E0201_USE_AFTER_OWN (using a variable already consumed in a previous statement)
             for cvar, consume_site in list(consumed_vars.items()):
@@ -2638,7 +2994,7 @@ def validate_stage2_memory_and_effects(ast: ModuleAST) -> List[Dict]:
                         }
                     )
 
-            # 5. Check E0204_UNDECLARED_EFFECT (`^Struct` allocation or calling `effects [AllocGC]` fn without `AllocGC`)
+            # 5. Check E0204_UNDECLARED_EFFECT (`^Struct` or `^fn` allocation, or calling `effects [AllocGC]` fn without `AllocGC`)
             if "AllocGC" not in fn.effects:
                 m_gc_alloc = re.search(r"\^([A-Za-z_][A-Za-z0-9_]*)\s*\{", s)
                 if m_gc_alloc and m_gc_alloc.group(1) in ast.structs:
@@ -2651,6 +3007,19 @@ def validate_stage2_memory_and_effects(ast: ModuleAST) -> List[Dict]:
                             "function": fn.name,
                             "offending_token": f"^{m_gc_alloc.group(1)}",
                             "message": f"Function `{k}` allocates managed GC handle `^{m_gc_alloc.group(1)}` but does not declare `effects [AllocGC]` in its blueprint signature!",
+                            "suggested_replacement": "effects [AllocGC]",
+                        }
+                    )
+                if re.search(r"\^fn(?:\[[^\]]*\])?\s*\(", s):
+                    diags.append(
+                        {
+                            "code": "E0204_UNDECLARED_EFFECT",
+                            "severity": "error",
+                            "module": ast.name,
+                            "line": 1,
+                            "function": fn.name,
+                            "offending_token": "^fn",
+                            "message": f"Function `{k}` allocates a managed GC closure `^fn(...)` but does not declare `effects [AllocGC]` in its blueprint signature!",
                             "suggested_replacement": "effects [AllocGC]",
                         }
                     )
@@ -3413,14 +3782,16 @@ def run_stage3_mutations() -> List[Dict]:
 
 
 def run_stage4_mutations() -> List[Dict]:
-    """Verify 100% static interception of Stage 4 C FFI & Native ABI errors (E0401 ~ E0403)."""
+    """Verify 100% static interception of Stage 4 C FFI, Native ABI & Closure Lifetime errors (E0401 ~ E0403, E0205 ~ E0206)."""
     s4_root = ROOT_DIR / "benchmarks" / "stage4_native"
     b22_dir = s4_root / "B22_c_ffi_crc32_hasher"
+    b25_dir = s4_root / "B25_closure_lifetimes"
     if not b22_dir.exists():
         return []
 
     b22_jni = (b22_dir / "c_ffi_crc32.jni").read_text(encoding="utf-8")
     b22_jn = (b22_dir / "c_ffi_crc32.jn").read_text(encoding="utf-8")
+    b25_jn = (b25_dir / "closure_lifetimes.jn").read_text(encoding="utf-8") if b25_dir.exists() else ""
 
     static_mutants = [
         {
@@ -3454,6 +3825,34 @@ def run_stage4_mutations() -> List[Dict]:
             "jn_code": None,
         },
     ]
+
+    if b25_dir.exists():
+        static_mutants.extend(
+            [
+                {
+                    "id": "MUT-S4-E0205",
+                    "dir": b25_dir,
+                    "expected_code": "E0205_STACK_CLOSURE_ESCAPE",
+                    "desc": "Attempt to return stack-bound closure `fn(v) => ...` out of `make_shared_scorer` stack frame",
+                    "jni_code": None,
+                    "jn_code": b25_jn.replace(
+                        "return ^fn(v) => v * weight - threshold",
+                        "return fn(v) => v * weight - threshold",
+                    ),
+                },
+                {
+                    "id": "MUT-S4-E0206",
+                    "dir": b25_dir,
+                    "expected_code": "E0206_CLOSURE_MISSING_OWN_CAPTURE",
+                    "desc": "Attempt to capture unique native box `sig: *SignalBox` inside escaping closure without `[own sig]`",
+                    "jni_code": None,
+                    "jn_code": b25_jn.replace(
+                        "return *fn[own sig](v) => v * sig.base_gain + sig.offset + extra",
+                        "return *fn(v) => v * sig.base_gain + sig.offset + extra",
+                    ),
+                },
+            ]
+        )
 
     results = []
     for m in static_mutants:
@@ -3571,9 +3970,65 @@ def distill_boilerplate(target_path: Path) -> Dict:
     }
 
 
+def run_contract_fuzz_all(all_dirs: List[Path]) -> Dict:
+    """
+    `jenny --fuzz`: Execute the synthesized C99 Contract-Driven Property-Based Fuzzing
+    & Memory Leak Stress Harness (`argv[1] == "-2"`) across all compiled native binaries.
+    """
+    results = []
+    total_vectors = 0
+    for bdir in all_dirs:
+        rep = compile_and_run_benchmark(bdir, use_cache=False)
+        if not rep.get("compile_ok"):
+            results.append(
+                {
+                    "benchmark": bdir.name,
+                    "module": rep.get("module", bdir.name),
+                    "fuzz_passed": False,
+                    "compile_stderr": rep.get("compile_stderr", ""),
+                }
+            )
+            continue
+        exe_path = ROOT_DIR / ".spun" / "c99_build" / f"{rep['module']}.exe"
+        proc = subprocess.run([str(exe_path), "-2"], capture_output=True, text=True)
+        passed = proc.returncode == 0 and "[FUZZ-PASS]" in proc.stdout
+        m_vec = re.search(r"vectors=(\d+)", proc.stdout)
+        m_sc = re.search(r"scalar_calls=(\d+)", proc.stdout)
+        m_ex = re.search(r"example_replays=(\d+)", proc.stdout)
+        m_lk = re.search(r"leak_check=(-?\d+)", proc.stdout)
+        vecs = int(m_vec.group(1)) if m_vec else 0
+        sc_calls = int(m_sc.group(1)) if m_sc else 0
+        ex_replays = int(m_ex.group(1)) if m_ex else 0
+        leaked = int(m_lk.group(1)) if m_lk else (-1 if not passed else 0)
+        total_vectors += vecs
+        results.append(
+            {
+                "benchmark": bdir.name,
+                "module": rep["module"],
+                "fuzz_passed": passed,
+                "vectors_executed": vecs,
+                "scalar_fuzz_calls": sc_calls,
+                "example_replays": ex_replays,
+                "active_boxes_leaked": leaked,
+                "stderr": proc.stderr.strip() if not passed else "",
+            }
+        )
+    return {
+        "tool": "python compiler/jenny-flow/jenny_flow.py --fuzz",
+        "total_modules": len(results),
+        "modules_passed": sum(1 for r in results if r["fuzz_passed"]),
+        "total_fuzz_vectors_executed": total_vectors,
+        "total_scalar_fuzz_calls": sum(r.get("scalar_fuzz_calls", 0) for r in results),
+        "total_example_replays": sum(r.get("example_replays", 0) for r in results),
+        "all_fuzz_passed": all(r["fuzz_passed"] for r in results),
+        "modules": results,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Jenny-Native v1.0 Compiler, C99 Backend, .jni Firewall & Verification Suite")
     parser.add_argument("--mutate", action="store_true", help="Run Stage 1 ~ Stage 4 mutation & fault-injection tests")
+    parser.add_argument("--fuzz", action="store_true", help="Run Contract-Driven Property-Based Fuzzing & Memory Leak Stress Suite across all modules")
     parser.add_argument("--build-native", action="store_true", help="Build all modules to native C99 (-O3) and verify .jni CAS compilation firewall")
     parser.add_argument("--check-file", type=str, help="Run fast static check on a single .jni or .jn file and output JSON")
     parser.add_argument("--run-file", type=str, help="Compile and run @example tests for the module containing the given .jni or .jn file")
@@ -3613,11 +4068,17 @@ def main():
     s4_dirs = sorted([d for d in s4_root.iterdir() if d.is_dir()]) if s4_root.exists() else []
 
     all_dirs = seed_dirs + s1_dirs + s2_dirs + s3_dirs + s4_dirs
+
+    if args.fuzz and not args.mutate and not args.build_native:
+        print(json.dumps(run_contract_fuzz_all(all_dirs), indent=2, ensure_ascii=False))
+        return
+
     all_reports = []
     for bdir in all_dirs:
         all_reports.append(compile_and_run_benchmark(bdir))
 
     firewall_report = test_abi_compilation_firewall(all_dirs) if (args.build_native or args.mutate) else None
+    fuzz_report = run_contract_fuzz_all(all_dirs) if args.fuzz else None
     mutations = run_stage1_mutations() if args.mutate else []
     s2_mutations = run_stage2_mutations() if args.mutate else []
     s3_mutations = run_stage3_mutations() if args.mutate else []
@@ -3631,6 +4092,7 @@ def main():
         ),
         "benchmarks": all_reports,
         "abi_firewall_and_cas_cache": firewall_report,
+        "contract_fuzz_report": fuzz_report,
         "stage1_mutations": mutations,
         "stage2_mutations": s2_mutations,
         "stage3_mutations": s3_mutations,
@@ -3641,4 +4103,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 

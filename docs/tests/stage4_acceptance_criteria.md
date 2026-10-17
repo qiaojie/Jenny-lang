@@ -52,6 +52,8 @@
 | **`MUT-S4-E0401`** | `B22_c_ffi_crc32_hasher` | 将 Jenny `str` 切片 `payload` 直接传给 `c_crc::jenny_c_crc32(payload, ...)`，漏写 `.as_raw_ptr()` | `E0401_FFI_IMPLICIT_RAW_PTR` | `E0401_FFI_IMPLICIT_RAW_PTR`（自动给出 `payload.as_raw_ptr()` 修复建议） | ✅ **100% 拦截** |
 | **`MUT-S4-E0402`** | `B22_c_ffi_crc32_hasher` | 从 `compute_packet_crc` 的 `.jni` 蓝图移除 `effects [Unsafe]` 后调用 `c_crc::jenny_c_crc32` | `E0402_FFI_MISSING_UNSAFE_EFFECT` | `E0402_FFI_MISSING_UNSAFE_EFFECT` | ✅ **100% 拦截** |
 | **`MUT-S4-E0403`** | `B22_c_ffi_crc32_hasher` | 在 `@repr(C) pub struct CrcPacket` 中内嵌托管 GC 句柄字段 `pub bad_gc: ^CrcPacket` | `E0403_FFI_GC_PTR_TO_C` | `E0403_FFI_GC_PTR_TO_C` | ✅ **100% 拦截** |
+| **`MUT-S4-E0205`** | `B25_closure_lifetimes` | 尝试在 `make_shared_scorer` 中直接返回栈借用闭包 `return fn(v) => ...` 造成栈帧逃逸悬垂 | `E0205_STACK_CLOSURE_ESCAPE` | `E0205_STACK_CLOSURE_ESCAPE` | ✅ **100% 拦截** |
+| **`MUT-S4-E0206`** | `B25_closure_lifetimes` | 在逃逸闭包 `*fn(v) => ...` 中捕获独占原生堆指针 `sig: *SignalBox` 却漏写 `[own sig]` | `E0206_CLOSURE_MISSING_OWN_CAPTURE` | `E0206_CLOSURE_MISSING_OWN_CAPTURE` | ✅ **100% 拦截** |
 
 ---
 
@@ -65,3 +67,16 @@
 | **`B23_arena_json_tokenizer`** | ❌ (`E0102`) | ✅ **PASS (Round 2)** | ✅ **PASS** | `E0102_FORBIDDEN_LET_BINDING` | 3B 模型首轮即正确写出 `return *in(arena) JsonStats { ... }` 与 `Arena.new(256)`，**零生命周期/区域内存幻觉**；Round 2 修复 `let` $\rightarrow$ `val/var` 后全通过 |
 | **`B24_kv_storage_engine`** | ✅ **PASS (Round 1)** | ✅ **PASS** | ✅ **PASS** | `W0103_TOLERANT_TRAILING_SEMICOLON` | 首轮一次通过 C99 编译与全部 WAL 编解码 + Trait 委托 `@example` 契约沙箱！ |
 | **Stage 4 汇总 (`B22`~`B24`)** | **`33.3% (1/3)`** | **`100.0% (3/3)`** | **`100.0% (3/3)`** | 仅 `let` 习惯迁移 (`E0102`) | **24 个基准模块 (`B01`~`B24`) 全量累计 `Heal@3 = 24/24 (100.0%)`！** |
+
+---
+
+## 6. 三轨闭包生命期扩展验证 (`B25_closure_lifetimes`)
+
+- **基准文件**：[`benchmarks/stage4_native/B25_closure_lifetimes/closure_lifetimes.jni`](../../benchmarks/stage4_native/B25_closure_lifetimes/closure_lifetimes.jni) & [`closure_lifetimes.jn`](../../benchmarks/stage4_native/B25_closure_lifetimes/closure_lifetimes.jn)
+- **生成 C99 产物**：[`.jenny-cache/c99/closure_lifetimes.c`](../../.jenny-cache/c99/closure_lifetimes.c)（`145.4 KB` 原生 `.exe`）
+- **实测结果**：
+  - `EX-B25-01`（轨道一：16B 栈借用闭包 `fn(i64) -> i64`，`0` 堆分配、`0` GC 分配）：✅ **PASS**
+  - `EX-B25-02`（轨道二：24B 独占堆逃逸闭包 `*fn[own sig](v) => ...`，`consume_unique_amplifier` 触发 `_jn_closure_drop_1` 级联释放 `*SignalBox` 与闭包环境，`active_native_boxes() == 0`）：✅ **PASS**
+  - `EX-B25-03`（轨道三：16B 托管共享堆闭包 `^fn(v) => ...`，`effects [AllocGC]` 静态能力校验与 `gc_collect_all()` 池化回收）：✅ **PASS**
+  - 全集 **25/25 个基准模块（`B01`~`B25`）** 全部编译通过，**51/51 个 `@example`** 100% 通过，**15/15 个变异注入** 100% 拦截。
+

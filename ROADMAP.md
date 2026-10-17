@@ -139,18 +139,20 @@ flowchart TB
 
 ---
 
-### 🟢 Stage 4 (`v1.0`)：`Jenny-Native` C99 原生后端、`.jni` ABI 防火墙、零胶水 C FFI 与 24 模块全栈收官（已完成 ✅）
+### 🟢 Stage 4 (`v1.0`)：`Jenny-Native` C99 原生后端、`.jni` ABI 防火墙、零胶水 C FFI、三轨闭包与 25 模块全栈收官（已完成 ✅）
 
-> **参考规范**：[模块七](./docs/design/specs/07_concurrency_and_fiber.md)、[模块八](./docs/design/specs/08_c_interop_wasm_and_ecosystem.md)、[模块十](./docs/design/specs/10_fast_compilation_and_anti_bloat.md)、[模块十一](./docs/design/specs/11_llm_codesign_and_empirical_training.md)
+> **参考规范**：[模块一](./docs/design/specs/01_memory_and_ownership.md)、[模块七](./docs/design/specs/07_concurrency_and_fiber.md)、[模块八](./docs/design/specs/08_c_interop_wasm_and_ecosystem.md)、[模块十](./docs/design/specs/10_fast_compilation_and_anti_bloat.md)、[模块十一](./docs/design/specs/11_llm_codesign_and_empirical_training.md)
 
 - [x] **M4.1：工业级 AST $\rightarrow$ C99 原生代码生成后端 (`compiler/jenny-flow/jenny_flow.py` & `jenny_rt.h`)**
-  - 全量 24 个基准模块（`B01`~`B24`）100% 降级为标准 C99/C11 源码并落盘 `.jenny-cache/c99/<module>.c`，由 `clang -std=c11 -O3` 编译为原生机器码 `.jenny-cache/bin/<module>.exe`，`48/48 @example` 100% 通过；支持 `JN_RESTRICT` 排他可变借用别名优化。
+  - 全量 25 个基准模块（`B01`~`B25`）100% 降级为标准 C99/C11 源码并落盘 `.jenny-cache/c99/<module>.c`，由 `clang -std=c11 -O3` 编译为原生机器码 `.jenny-cache/bin/<module>.exe`，`51/51 @example` 100% 通过；支持 `JN_RESTRICT` 排他可变借用别名优化。
 - [x] **M4.2：零胶水 C FFI 互操作 (`import c`、`@repr(C)`、`.as_raw_ptr()`) 与边界静态检查 (`E0401`~`E0403`)**
   - 实现 `import c "header.h" as alias`、`@repr(C)` 布局对齐及显式 `.as_raw_ptr()` 跨语言裸指针转换，静态拦截 `E0401_FFI_IMPLICIT_RAW_PTR`、`E0402_FFI_MISSING_UNSAFE_EFFECT` 与 `E0403_FFI_GC_PTR_TO_C`（`3/3` 变异 100% 拦截）。
 - [x] **M4.3：`.jni` ABI 编译防火墙与防膨胀 CAS 增量构建系统 (`.jenny-cache/`)**
-  - 实现 `jni_abi_hash` 与 `jn_impl_hash` 双指纹隔离，验证修改 `.jn` 实现且 `.jni` 不变时下游模块重检数为 `0`；热缓存命中率 **`24/24 (100%)`**（增量构建耗时 **`0.0 ms`**），24 个模块全部原生二进制总计仅 **`3.38 MB`**。
+  - 实现 `jni_abi_hash` 与 `jn_impl_hash` 双指纹隔离，验证修改 `.jn` 实现且 `.jni` 不变时下游模块重检数为 `0`；热缓存命中率 **`25/25 (100%)`**（增量构建耗时 **`0.0 ms`**），25 个模块全部原生二进制总计仅 **`3.52 MB`**。
 - [x] **M4.4：`FullStack-App-3` (`B22`~`B24`) 全栈实证与本地 `Ollama (qwen2.5-coder:3b)` 收官验证**
-  - 完成 `B22_c_ffi_crc32_hasher`、`B23_arena_json_tokenizer` 与 `B24_kv_storage_engine`（全局 24 模块 **`TCR = 0.6594`**，实现层 **`TCR_impl = 0.2114`**，上下文节省 **`ECC = +65.39%`**）；本地 3B 模型在 Stage 4 实现 **`Heal@2 = 100.0% (3/3)`**，全集 24 个模块累计 **`Heal@3 = 24/24 (100.0%)`**（详见 [`docs/tests/stage4_acceptance_criteria.md`](./docs/tests/stage4_acceptance_criteria.md)）。
+  - 完成 `B22_c_ffi_crc32_hasher`、`B23_arena_json_tokenizer` 与 `B24_kv_storage_engine`；本地 3B 模型在 Stage 4 实现 **`Heal@2 = 100.0% (3/3)`**，全集 24 个 LLM 评测模块累计 **`Heal@3 = 24/24 (100.0%)`**（详见 [`docs/tests/stage4_acceptance_criteria.md`](./docs/tests/stage4_acceptance_criteria.md)）。
+- [x] **M4.5：三轨闭包生命期（`fn` / `*fn[own ...]` / `^fn`）C99 Lambda Lifting 与级联析构 (`B25_closure_lifetimes`)**
+  - 完成三轨闭包环境合成（栈帧分配 `_JnClosureEnv`、独占原生堆 `jn_box_alloc` + `_jn_closure_drop` 级联释放、Immix GC `jn_gc_alloc`）与静态逃逸/捕获检查（`E0205_STACK_CLOSURE_ESCAPE`、`E0206_CLOSURE_MISSING_OWN_CAPTURE`），全阶段累计 **`15/15 (100%)`** 变异全部静态拦截；全局 25 模块 **`TCR = 0.6594`**、实现层 **`TCR_impl = 0.2121`**、上下文节省 **`ECC = +65.43%`**。
 
 ---
 

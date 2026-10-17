@@ -46,3 +46,21 @@
    - **区间循环 `for i in start..end { ... }` 与 `return raise` 容错降级**：3B 模型在 `B23` 扫描字符串字节时自然写出 `for i in 1..n - 1 { ... }`，在 C99 后端中原生增加了 `for (int64_t i = start; i < end; i++)` 降级支持。
    - **指针返回值 `result` 的 `ensures` 契约解引用修复**：当函数返回 `*T` 且通过 `return stats` 变量返回时，自动将 `"result"` 注册至 `ptr_vars`，使后置契约 `result.byte_len` 正确生成 `result->byte_len`。
    - **`E0104_MISSING_FUNCTION_IMPLEMENTATION` 诊断提示消歧**：此前当模块仅有顶层函数（无 `impl` 块）缺失函数体时，`E0104` 固定提示 `"Make sure methods on a struct are placed inside impl StructName { ... }"`，误导 3B 模型将顶层函数包裹进虚构的 `impl` 块中。按 `any("." in mf for mf in missing_fns)` 动态区分提示后，3B 模型在 `B22` ~ `B24` 上实现了 **100% `Heal@2` / `Heal@3`**。
+
+---
+
+## 4. 三轨闭包生命期管理 (`B25_closure_lifetimes`) 与 C99 Lambda Lifting 落地
+
+根据 [`../plan/stage4_closure_lifetimes_plan.md`](../plan/stage4_closure_lifetimes_plan.md)，在 [`../../compiler/jenny-flow/jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h) 与 [`../../compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 中完成了三轨闭包的 C99 原生降级与静态生命期检查器：
+
+1. **三轨闭包运行时布局 (`jenny_rt.h`)**：
+   - `JnFn_i64_to_i64`（16B 栈借用胖指针，`_Static_assert(sizeof(JnFn_i64_to_i64) == 16)`）：零堆分配、零 GC 开销；
+   - `JnBoxFn_i64_to_i64`（24B 原生独占堆闭包，附带 `void (*drop_env)(void* env)` 级联析构函数指针）与 `jn_box_fn_drop(&amp)`；
+   - `JnGcFn_i64_to_i64`（16B 托管共享堆闭包，`_Static_assert(sizeof(JnGcFn_i64_to_i64) == 16)`）。
+2. **C99 Lambda Lifting 闭包环境自动提炼 (`jenny_flow.py`)**：
+   - 自动扫描闭包体捕获的外层词法变量，合成 `_JnClosureEnv_<id>` 结构体与 `_jn_closure_call_<id>` 静态函数；
+   - 对 `*fn[own sig](v) => ...` 自动生成 `_jn_closure_drop_<id>`，在 `own` 消费退出时先调用 `jn_box_free(_env->sig)` 再调用 `jn_box_free(_env)`，实现 100% 确定性级联释放。
+3. **闭包生命期静态检查器 (`E0205` & `E0206`)**：
+   - `E0205_STACK_CLOSURE_ESCAPE`：静态拦截将栈借用闭包 `fn(...)` 作为函数返回值逃逸出当前栈帧（`MUT-S4-E0205`）；
+   - `E0206_CLOSURE_MISSING_OWN_CAPTURE`：静态拦截在逃逸闭包中捕获独占指针 `*T` 却未显式书写 `[own ptr]` 的隐式移动行为（`MUT-S4-E0206`）。
+
