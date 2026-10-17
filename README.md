@@ -38,6 +38,7 @@
 ```text
 jenny/
 ├── README.md                  # 项目总览与快速导航
+├── ROADMAP.md                 # 全局五阶工程演进路线图与里程碑追踪表 (v0.1 -> v1.0)
 ├── AGENTS.md                  # AI Coding Agent 协同开发规范与 SOP 铁律
 ├── MEMORY.md                  # 项目架构决策记忆库与当前演进状态
 ├── docs/                      # 全项目文档中心 (设计、计划、日志、测试验收)
@@ -61,15 +62,16 @@ jenny/
 
 ## 📖 核心文档索引 (Documentation Index)
 
-### 🏛️ 顶层宪章与演进蓝图 (`docs/design/`)
+### 🏛️ 顶层宪章与演进蓝图 (`ROADMAP.md` & `docs/design/`)
+* **[《Jenny 全局工程演进路线图与里程碑沙盘 (v0.1 -> v1.0)》](./ROADMAP.md)**
 * **[《Jenny 语言设计宪章与 AI 原生架构总纲》](./docs/design/哲学与总纲.md)**
 * **[《渐进式实证演进方案与最小验证集 (v0.1 -> v1.0)》](./docs/design/演进路线与最小验证集.md)**
 * **[《规范总纲与 v2.0 全景代码展示》](./docs/design/specs/00_index_and_overview.md)**
 
 ### 📋 工程计划、日志与测试验收 (`docs/{plan,log,tests}/`)
-* **当前研发计划**：[`docs/plan/stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)
-* **工程开发日志**：[`docs/log/2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)
-* **测试与准出验收**：[`docs/tests/stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)
+* **Stage 0 研发计划**：[`docs/plan/stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)、[`docs/plan/stage0_seed10_expansion_plan.md`](./docs/plan/stage0_seed10_expansion_plan.md)
+* **Stage 0 开发日志**：[`docs/log/2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)、[`docs/log/2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md)
+* **Stage 0 测试与准出验收**：[`docs/tests/stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)
 
 ### 📘 十一大核心模块规范 (`docs/design/specs/`)
 1. [01 — AI 原生双轨内存与参数意图模型 (v2.0)](./docs/design/specs/01_memory_and_ownership.md)

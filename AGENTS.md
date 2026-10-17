@@ -7,7 +7,7 @@
 ## 1. 启动前必读上下文 (Mandatory Onboarding)
 
 在修改任何代码、规范或实验脚本之前，Agent 必须按以下优先级检视项目记忆与宪章：
-1. **[`MEMORY.md`](./MEMORY.md)**：了解当前所处的演进阶段（Stage 0 ~ Stage 4）、已锁定的核心设计决策、本地工具链路径与最近的任务进展。
+1. **[`MEMORY.md`](./MEMORY.md)** & **[`ROADMAP.md`](./ROADMAP.md)**：了解当前所处的演进阶段（Stage 0 ~ Stage 4）、里程碑完成状态、已锁定的核心设计决策与本地工具链路径。
 2. **[`docs/design/哲学与总纲.md`](./docs/design/哲学与总纲.md)**：理解 Jenny 的六大核心架构法则（`.jni` 文学化蓝图与 `.jn` 分离、一等公民契约、三态参数模式、Token 经济学、防膨胀构建、PL-LLM 联合演进）。
 3. **[`docs/design/演进路线与最小验证集.md`](./docs/design/演进路线与最小验证集.md)**：明确当前阶段的 In-Scope 特性子集与准出指标（Gate Criteria），严禁跨阶段过度工程化。
 4. **[`docs/design/specs/00_index_and_overview.md`](./docs/design/specs/00_index_and_overview.md)**：按需查阅 01 ~ 11 分卷详细语言规范。

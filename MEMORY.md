@@ -45,12 +45,13 @@
 
 ---
 
-## 2. 仓库文档目录架构与研发 SOP (`docs/`)
+## 2. 仓库文档目录架构与研发 SOP (`ROADMAP.md` & `docs/`)
 
+* **[`ROADMAP.md`](./ROADMAP.md)**：全局五阶工程演进路线图与里程碑状态追踪沙盘（`v0.1 -> v1.0`）。
 * **`docs/design/`**：核心架构宪章（`哲学与总纲.md`）、演进蓝图（`演进路线与最小验证集.md`）与 `specs/00~11` 语言规范。
-* **`docs/plan/`**：各阶段与模块开工前的开发计划文档（当前活跃计划：[`docs/plan/stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)）。
-* **`docs/log/`**：开发过程中的实时工程日志与决策记录（当前活跃日志：[`docs/log/2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)）。
-* **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（当前活跃验收表：[`docs/tests/stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)）。
+* **`docs/plan/`**：各阶段与模块开工前的开发计划文档（已完成：[`stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)、[`stage0_seed10_expansion_plan.md`](./docs/plan/stage0_seed10_expansion_plan.md)）。
+* **`docs/log/`**：开发过程中的实时工程日志与决策记录（已记录：[`2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)、[`2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md)）。
+* **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（已通过：[`stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)）。
 
 ---
 
