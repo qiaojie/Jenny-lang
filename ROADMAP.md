@@ -23,8 +23,8 @@ flowchart TB
     subgraph ModelTrack["🧠 第二轨：大模型验证与训练演进轨 (PL-LLM Validation & Training Track)"]
         direction LR
         M0["🟢 Phase 0: 静态 Token 经济学\n【TCR / ECC 静态评测 + 变异拦截】\n✅ 已完成 (12题省 27.1% Token, 74.3% 上下文)"]
-        M1["🎯 Phase 1: 本地模型部署与 In-Context 验证\n【391-Token 语法卡 + llm_eval_harness.py 就绪】\n⏳ 评测台已验收，待部署本地 LLM 跑真实热力图"]
-        M2["⚪ Phase 2: 首次轻量级 QLoRA SFT 微调\n【合成 2k~5k 验真语料 + 消除 Rust &mut 负迁移】\n待启动 (核心内存语法 90% 冻结后)"]
+        M1["🟢 Phase 1: 本地模型部署与 In-Context 验证\n【Ollama qwen2.5-coder:3b 盲写与自愈实测】\n✅ 已完成 (Pass@1=66.7%, Heal@2=100%, &幻觉=0%)"]
+        M2["🎯 Phase 2: 首次轻量级 QLoRA SFT 微调\n【合成 2k~5k 验真语料 + 消除系统题负迁移】\n⏳ 下一阶段 (核心内存语法 90% 冻结后)"]
         M3["⚪ Phase 3: 错题自愈轨迹 DPO 偏好对齐\n【收集 (报错->修复) 样本对 + 内化 @spin 压缩】\n待启动 (训练模型主动使用契约与 DSL)"]
         M4["⚪ Phase 4: 编译器内嵌 RLVR (GRPO) 强化学习\n【jennyc 实时四维奖励函数 + 产出 Jenny-Coder】\n待启动 (语法 100% 冻结后全量训练)"]
         M0 ==> M1 ==> M2 ==> M3 ==> M4
@@ -42,7 +42,7 @@ flowchart TB
 | 阶段与版本号 | 代号与核心主题 | 编译器轨核心交付 (`compiler/` & `benchmarks/`) | 模型验证与训练轨定位 (`PL-LLM Track`) | 量化准出门禁 (Gate Criteria) | 当前状态 | 关联归档 (`plan` / `log` / `tests`) |
 | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
 | **Stage 0 (`v0.1`)** | **`Jenny-Nano`**<br>文学化蓝图与一等公民契约核 | • `compiler/jenny-nano`<br>• `benchmarks/seed_10` (`B01`~`B10`)<br>• `benchmarks/eval/measure_tokens.py` | **Phase 0：静态基线验证**<br>Tokenizer 压缩比、`.jni` 上下文节省率与契约防伪变异拦截 | • `TCR <= 0.85` (实测 **`0.7564`**)<br>• `ECC >= 65%` (实测 **`72.41%`** vs Rust)<br>• `19/19 @example` & `11/11` 变异拦截 | 🟢 **已完成** | [Plan 1](./docs/plan/stage0_jenny_nano_plan.md) · [Plan 2](./docs/plan/stage0_seed10_expansion_plan.md)<br>[Log 1](./docs/log/2026-10-17_stage0_kickoff.md) · [Log 2](./docs/log/2026-10-17_stage0_execution_log.md)<br>[Tests](./docs/tests/stage0_acceptance_criteria.md) |
-| **Stage 1 (`v0.2`)** | **`Jenny-Flow`**<br>三层错误截断与线性数据流 | • `compiler/jenny-flow` (`jenny_rt.h` + `jenny_flow.py`)<br>• 16B `AnyError` + Error Trace RingBuffer<br>• `B11_layered_gateway` & `B12_stream_pipeline` | **Phase 1：本地模型部署与 In-Context 评测**<br>`jenny_syntax_card.md` (`391` Tokens) 与 `llm_eval_harness.py` 已就绪（`3/3` 自愈通过），待部署本地 LLM 实测 | • 4 层调用链 `TCR <= 0.55` (实测 **`0.5288`**)<br>• 底层新增错误上层签名修改率 **`0%`**<br>• 全集 12 题 `23/23 @example` & `13/13` 变异拦截 | 🟢 **已完成**<br>*(待接入本地 LLM)* | [Plan](./docs/plan/stage1_jenny_flow_plan.md)<br>[Log](./docs/log/2026-10-17_stage1_execution_log.md)<br>[Tests](./docs/tests/stage1_acceptance_criteria.md) |
+| **Stage 1 (`v0.2`)** | **`Jenny-Flow`**<br>三层错误截断与线性数据流 | • `compiler/jenny-flow` (`jenny_rt.h` + `jenny_flow.py`)<br>• 16B `AnyError` + Error Trace RingBuffer<br>• `B11_layered_gateway` & `B12_stream_pipeline` | **Phase 1：本地模型部署与 In-Context 评测**<br>本机部署 Ollama `qwen2.5-coder:3b` (GPU 53.5 tok/s)，实测 6 题 **`Pass@1 = 66.67%`**、**`Heal@2 = 100.0%`**、`&` 幻觉率 **`0.0%`** | • 4 层调用链 `TCR <= 0.55` (实测 **`0.5288`**)<br>• 全集 12 题 `23/23 @example` & `13/13` 变异拦截<br>• 本地 LLM `Heal@2 = 100%` (`6/6`) | 🟢 **双轨全部完成** | [Stage 1 Plan](./docs/plan/stage1_jenny_flow_plan.md) · [Phase 1 Plan](./docs/plan/phase1_local_llm_eval_plan.md)<br>[Stage 1 Log](./docs/log/2026-10-17_stage1_execution_log.md) · [Phase 1 Log](./docs/log/2026-10-17_phase1_local_llm_eval_log.md)<br>[Stage 1 Tests](./docs/tests/stage1_acceptance_criteria.md) · [Phase 1 Tests](./docs/tests/phase1_local_llm_eval_report.md) |
 | **Stage 2 (`v0.3`)** | **`Jenny-Mem`**<br>双轨内存 (`*T`/`^T`) 与三态借用 | • `compiler/jenny-mir` (所有权/借用分析)<br>• `*T` / `*in(arena)` / `^T` 运行时<br>• 5 道借用噩梦对比基准 (`Mem-Bench-5`) | **Phase 2：首次轻量级 QLoRA SFT 微调**<br>合成 2,000~5,000 条编译器验真 `(.jni, .jn)` 对，单卡 LoRA 微调消除 `&mut` 习惯 | • 内存安全静态拦截率 `100%`<br>• 相比 Rust 减少 $\ge 85\%$ 借用报错<br>• LoRA 微调后内存题 `Pass@1 >= 90%` | 🎯 **下一阶段** | *待建：`docs/plan/stage2_jenny_mem_plan.md`* |
 | **Stage 3 (`v0.4`)** | **`Jenny-Spin`**<br>零样板多态与 `@spin` 白盒纺纱 | • `compiler/jenny-spin` (内置 Meta-VM)<br>• `patterns/{fsm,codec,crud}`<br>• `jenny distill` 反向提炼器 | **Phase 3：错题自愈轨迹 DPO 对齐**<br>收集 `(首次报错代码, --ai-json 修复后代码)` 样本对，运行 DPO 内化契约与 DSL 习惯 | • 领域业务代码压缩比 `TCR <= 0.10` (`10x+`)<br>• `.spun/` 白盒展开编译通过率 `100%`<br>• DPO 模型主动选用 `@spin` 模板率 $\ge 90\%$ | ⚪ 规划中 | *待建：`docs/plan/stage3_jenny_spin_plan.md`* |
 | **Stage 4 (`v0.5~v1.0`)** | **`Jenny-Native`**<br>结构化并发、双后端与 RLVR | • `std::fiber` 协程运行时<br>• `libclang` C 互操作 + LLVM / WasmGC<br>• `spindle` 包管理器 + `.jenny-cache/` | **Phase 4：Compiler-in-the-Loop RLVR**<br>`jennyc` 作为实时可验证奖励环境，执行 GRPO 强化学习产出 `Jenny-Coder-7B` | • Debug 增量重编 `< 0.2s`，缓存硬上限 `2GB`<br>• WasmGC 产物零运行时体积膨胀<br>• `Jenny-Coder-7B` 超越通用大模型零样本表现 | ⚪ 规划中 | *待建：`docs/plan/stage4_jenny_native_plan.md`* |
@@ -53,8 +53,8 @@ flowchart TB
 
 1. **为什么在 Stage 1 完成后立即部署本地大模型做 In-Context 验证（不改权重）？**
    * 当 Stage 1 完成后，Jenny 的日常业务与系统表达力（`.jni`/`.jn` 契约、三态参数语法、三层错误截断 `T!`、`is`/`guard` 线性流、管道 `|>`）已趋于完整。
-   * 此时在本地部署开源代码大模型（如通过 Ollama / vLLM 部署 `Qwen2.5-Coder-7B/14B` 或 `DeepSeek-Coder`），仅提供一份 **400 Token 的 Jenny 语法速查卡（System Prompt）**，让模型盲写 `B01` ~ `B11` 的 `.jn` 实现。
-   * **核心收益**：无需消耗训练算力，即可测出原生态基座模型的真实 **报错热力图（Error Heatmap）**——看模型最容易在哪条语法上摔跤（例如习惯性写分号 `;`、写 `let`、或误用 `?`），从而在冻结语法前完成最后一次**容错语法打磨**与 `--ai-json` 诊断提示词调优。
+   * 此时在本地部署开源代码大模型（如通过 Ollama 部署 `qwen2.5-coder:3b`），仅提供一份 **391 Token 的 Jenny 语法速查卡（System Prompt）** 与 `jenny skeleton` 骨架，让模型盲写 `B01` ~ `B12` 的 `.jn` 实现。
+   * **核心收益（已通过实证验证）**：无需消耗训练算力，即可测出原生态基座模型的真实 **报错热力图（Error Heatmap）**——我们在 `qwen2.5-coder:3b` 上实测发现 `&` 引用幻觉率为 **`0.0%`**，最高频习惯是写 `let`（`33.3%`）与分号 `;`（`33.3%`），并据此新增了 `jenny skeleton`、同名字段初始化简写、`guard cond else Err` 简写与 `E0108_MISSING_ENSURES_FIELD_MUTATION` 静态契约路径检查，直接达成 **`Pass@1 = 66.67%`、`Heal@2 = 100.0%`**！
 2. **为什么首次修改权重的微调（QLoRA SFT）定在 Stage 2？**
    * Stage 2 引入了双轨内存（`*T` vs `^T`）与三态参数静态检查器（`x: T` / `mut` / `own`），至此 Jenny 的核心语法已 **90% 冻结**，不会再发生破坏性语法变动。
    * 同时，开源基座模型受海量 Rust 预训练语料影响，面对系统级任务时极易产生“肌肉记忆幻觉”（偷写 `&mut self` 或 `<'a>`）。此时用编译器自动过滤生成的 2,000 ~ 5,000 条黄金 `(.jni, .jn)` 样本跑一次轻量级 **QLoRA SFT**，只需几小时即可彻底洗掉 Rust 引用符号负迁移。
@@ -83,23 +83,23 @@ flowchart TB
 
 ---
 
-### 🟢 Stage 1 (`v0.2`)：`Jenny-Flow` 三层错误截断、线性控制流与本地模型评测台（已完成 ✅）
+### 🟢 Stage 1 (`v0.2`) & Phase 1 (`PL-LLM Track`)：`Jenny-Flow` 三层错误截断、线性控制流与本地 Ollama 实测（已完成 ✅）
 
 > **参考规范**：[模块二](./docs/design/specs/02_types_and_adt.md)、[模块三](./docs/design/specs/03_syntax_and_control_flow.md)、[模块五](./docs/design/specs/05_errors_and_effects.md)、[模块十一](./docs/design/specs/11_llm_codesign_and_empirical_training.md)
 
 - [x] **M1.1：容错归一化与 AST 语法展开器 (`compiler/jenny-flow/jenny_flow.py`)**
   - 支持完整表达式优先级、块级作用域、带负载和类型 `enum`（Tagged Union）、可空类型 `T?` 与 `??` 空合并运算符，以及 `.jn` 私有辅助函数（`fn`）；
-  - 支持容错词法恢复（自动剥离并统计 LLM 偶发尾部分号 `;`）与带精确行列号及修复建议的 `--ai-json` 诊断输出（`E0101_FORBIDDEN_REF_SYNTAX`、`E0102_FORBIDDEN_LET_BINDING`）。
+  - 支持容错词法恢复（自动剥离并统计 LLM 偶发尾部分号 `;`）、`jenny skeleton` 骨架生成，以及带精确行列号及修复建议的 `--ai-json` 诊断输出（`E0101` ~ `E0108`，含静态契约路径检查 `E0108_MISSING_ENSURES_FIELD_MUTATION`）。
 - [x] **M1.2：三层错误截断体系与零成本轨迹环 (16-Byte `AnyError` & RingBuffer)**
   - 在 C99 运行时头文件（`compiler/jenny-flow/jenny_rt.h`）中正式实现 **16 字节双寄存器内联 `JnAnyError` (`_Static_assert(sizeof(JnAnyError) == 16)`)**，保证 $\le 8$ 字节小错误 100% 零堆分配；
   - 实现线程局部 16 槽位 **Error Trace RingBuffer**，在 `?` 传播与 `raise` 时记录文件名、行号与函数名，并提供 `trace_depth()` 查询原语；
   - 支持 `catch err { ... }` 就地错误恢复与 `if err is SpecificError` 动态向下类型还原。
 - [x] **M1.3：线性控制流与函数式管道 (`|>`、可空合并与具名参数)**
-  - 支持 `if x is Pattern && cond` 与 `guard x is Pattern else { ... }` 解构绑定；
-  - 支持管道操作符 `x |> f(a, _)`、可空合并 `opt ?? default` 与调用处具名参数 `key: val` 按签名自动重排。
-- [x] **M1.4：四层调用链基准 (`B11`)、流式管道基准 (`B12`) 与 LLM 自愈评测台 (`llm_eval_harness.py`)**
+  - 支持 `if x is Pattern && cond` 与 `guard x is Pattern else { ... }`（含 `guard cond else Err` 简写）解构绑定；
+  - 支持管道操作符 `x |> f(a, _)`、可空合并 `opt ?? default`、多分支 `if / else if / else` 值表达式与调用处具名参数 `key: val` 按签名自动重排。
+- [x] **M1.4：四层调用链基准 (`B11`)、流式管道基准 (`B12`) 与本地 Ollama `qwen2.5-coder:3b` 盲写/自愈实测 (`Phase 1`)**
   - 完成 `B11_layered_gateway`（4 层调用链实测 **`TCR = 0.5288`**，底层新增错误上层签名 0 修改）与 `B12_stream_pipeline`（`TCR = 0.8281`，`.jni` 上下文节省率 `83.33%`），全集 12 题总体 **`TCR = 0.7286`**、**`ECC = 74.30%`**；
-  - 完成 `benchmarks/eval/jenny_syntax_card.md`（**`391` Tokens** $\le 400$）与 `benchmarks/eval/llm_eval_harness.py`（`3/3` 典型负迁移故障经 `--ai-json` 在第 2 轮 100% 自愈通过，随时支持 `--provider ollama` 接入本地大模型）。
+  - 在本机 RTX 3050 4GB Laptop GPU 上部署 Ollama `v0.40.5` 与 **`qwen2.5-coder:3b`**（100% GPU 驻留，峰值 `53.5 tokens/s`），对 6 个代表性基准（`B01`, `B05`, `B06`, `B07`, `B11`, `B12`）执行真实盲写生成与 `--ai-json` 自愈验证，实测 **`Pass@1 = 66.67%` (`4/6`)**、**`Heal@2 = 100.0%` (`6/6`)**、`&` 引用符号幻觉率 **`0.0%`**（详见 [`docs/tests/phase1_local_llm_eval_report.md`](./docs/tests/phase1_local_llm_eval_report.md)）。
 
 ---
 

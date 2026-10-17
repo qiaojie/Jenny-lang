@@ -35,6 +35,7 @@ impl LogAggregator {
         requires level >= 1 && level <= 3 else LogError.InvalidLevel
         requires latency_ms >= 0 else LogError.NegativeLatency
         ensures self.total_logs == old(self.total_logs) + 1
+        ensures self.total_latency_ms == old(self.total_latency_ms) + latency_ms
         ensures self.max_latency_ms >= latency_ms
 
     pub fn is_unhealthy(self, max_allowed_errors: usize) -> bool

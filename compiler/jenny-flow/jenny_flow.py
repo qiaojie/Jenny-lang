@@ -291,12 +291,19 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
     return ast
 
 
-def validate_v2_syntax_or_diagnose(jn_text: str, module_name: str) -> List[Dict]:
+def validate_v2_syntax_or_diagnose(
+    jn_text: str, module_name: str, ast: Optional[ModuleAST] = None
+) -> List[Dict]:
     """
     Validate Jenny v2.0 syntax rules on .jn code and return structured `--ai-json`
     diagnostics with deterministic quick-fix suggestions if any violation is found.
     """
     diagnostics: List[Dict] = []
+    fallible_fns = set()
+    if ast:
+        for k, fs in ast.functions.items():
+            if fs.err_ty:
+                fallible_fns.add(fs.name)
     for line_no, raw_line in enumerate(jn_text.splitlines(), start=1):
         stripped = strip_comments_and_semi(raw_line)
         if not stripped:
@@ -328,6 +335,48 @@ def validate_v2_syntax_or_diagnose(jn_text: str, module_name: str) -> List[Dict]
                     "suggested_replacement": stripped.replace("let mut ", "var ").replace("let ", "val "),
                 }
             )
+        # Check forbidden Rust `x as T` cast instead of `x.as<T>()`
+        m_as = re.search(r"\b([A-Za-z0-9_.]+)\s+as\s+(i32|i64|usize|u8|u32|f64)\b", stripped)
+        if m_as:
+            diagnostics.append(
+                {
+                    "code": "E0103_FORBIDDEN_RUST_CAST_AS",
+                    "module": module_name,
+                    "line": line_no,
+                    "offending_token": m_as.group(0),
+                    "message": "Jenny v2.0 uses `x.as<T>()` method syntax instead of Rust `x as T`.",
+                    "suggested_replacement": f"{m_as.group(1)}.as<{m_as.group(2)}>()",
+                }
+            )
+        # Check missing `?` on fallible function call in `val/var/let x = fn_call(...)`
+        m_call = re.match(
+            r"^\s*(?:val|var|let)\s+[A-Za-z0-9_]+\s*=\s*([A-Za-z0-9_]+)\s*\([^)]*\)$", stripped
+        )
+        if m_call and m_call.group(1) in fallible_fns:
+            diagnostics.append(
+                {
+                    "code": "E0106_MISSING_TRY_OPERATOR",
+                    "module": module_name,
+                    "line": line_no,
+                    "offending_token": stripped,
+                    "message": f"Function `{m_call.group(1)}` is fallible (`T ! E`); append `?` or `catch err {{ ... }}` to unwrap or propagate.",
+                    "suggested_replacement": stripped + "?",
+                }
+            )
+        # Check forbidden Rust `.unwrap_or(...)` or `Ok(...)`
+        if ".unwrap_or(" in stripped or re.match(r"^\s*Ok\s*\(", stripped):
+            diagnostics.append(
+                {
+                    "code": "E0107_FORBIDDEN_RUST_OPTION_RESULT",
+                    "module": module_name,
+                    "line": line_no,
+                    "offending_token": ".unwrap_or / Ok()",
+                    "message": "Jenny v2.0 uses `opt ?? default` instead of `.unwrap_or(default)` and `return expr` instead of `Ok(expr)`.",
+                    "suggested_replacement": re.sub(
+                        r"\.unwrap_or\(([^)]+)\)", r" ?? \1", re.sub(r"^\s*Ok\((.+)\)$", r"return \1", stripped)
+                    ),
+                }
+            )
     return diagnostics
 
 
@@ -345,11 +394,12 @@ def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
 
         m_impl = re.match(r"^impl\s+([A-Za-z0-9_]+)\s*\{", line)
         if m_impl:
-            current_impl = m_impl.group(1)
+            impl_target = m_impl.group(1)
+            current_impl = impl_target if impl_target in ast.structs else None
             i += 1
             continue
 
-        if current_impl and line == "}":
+        if line == "}":
             current_impl = None
             i += 1
             continue
@@ -357,23 +407,44 @@ def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
         if line.startswith("pub fn ") or line.startswith("fn "):
             is_pub = line.startswith("pub fn ")
             sig_lines = [line]
-            while not sig_lines[-1].endswith("{"):
+            is_bodyless_decl = False
+            while i + 1 < n and not sig_lines[-1].endswith("{"):
+                peek_l = lines[i + 1].strip()
+                if (
+                    peek_l.startswith("pub fn ")
+                    or peek_l.startswith("fn ")
+                    or peek_l == "}"
+                    or peek_l.startswith("impl ")
+                ):
+                    is_bodyless_decl = True
+                    break
                 i += 1
-                sig_lines.append(lines[i].strip())
+                if peek_l.startswith("requires ") or peek_l.startswith("ensures "):
+                    if peek_l.endswith("{"):
+                        sig_lines[-1] = sig_lines[-1] + " {"
+                    continue
+                sig_lines.append(peek_l)
+            if is_bodyless_decl or not sig_lines[-1].endswith("{"):
+                i += 1
+                continue
             full_sig = " ".join(sig_lines)
+            # Tolerantly strip inline requires/ensures before '{'
+            full_sig = re.sub(r"\b(requires|ensures)\b[^{]*\{$", "{", full_sig)
             m_fn = re.match(
-                r"^(?:pub\s+)?fn\s+([A-Za-z0-9_]+)\s*\((.*)\)\s*->\s*([^{]+)\{$", full_sig
+                r"^(?:pub\s+)?fn\s+([A-Za-z0-9_]+)\s*\((.*)\)\s*(?:->\s*([^{]+))?\{$", full_sig
             )
             if not m_fn:
                 raise ValueError(f"Cannot parse fn header in .jn: {full_sig}")
             fn_name = m_fn.group(1)
+            ret_spec_str = m_fn.group(3) if m_fn.group(3) else "void"
             key = f"{current_impl}.{fn_name}" if current_impl else fn_name
             if key not in ast.functions:
                 if is_pub:
-                    raise ValueError(f"Public function `{key}` in .jn is missing from .jni blueprint!")
+                    raise ValueError(
+                        f"Public function `{key}` in .jn is missing from .jni blueprint!"
+                    )
                 params = parse_param_list(m_fn.group(2), current_impl)
-                ret_ty, err_ty = parse_return_spec(m_fn.group(3))
-                # Register private helper function before public functions
+                ret_ty, err_ty = parse_return_spec(ret_spec_str)
                 new_fns = {
                     key: FnSpec(
                         name=fn_name,
@@ -399,6 +470,86 @@ def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
             continue
 
         i += 1
+
+    # Auto-synthesize default constructor `Struct.new` from `.jni` field defaults if omitted in `.jn`
+    for key, fspec in ast.functions.items():
+        if not fspec.body_lines and fspec.name == "new" and fspec.struct_owner in ast.structs:
+            sdecl = ast.structs[fspec.struct_owner]
+            param_names = {p.name for p in fspec.params}
+            synth = [f"return {fspec.struct_owner} {{"]
+            for fld in sdecl.fields:
+                if fld.name in param_names:
+                    synth.append(f"    {fld.name}: {fld.name},")
+                elif fld.default is not None:
+                    synth.append(f"    {fld.name}: {fld.default},")
+                elif fld.ty.startswith("["):
+                    m_a = re.match(r"^\[(\d+)\]", fld.ty)
+                    cnt = int(m_a.group(1)) if m_a else 8
+                    synth.append(f"    {fld.name}: [0; {cnt}],")
+                else:
+                    synth.append(f"    {fld.name}: 0,")
+            synth.append("}")
+            fspec.body_lines = synth
+
+
+
+def generate_jn_skeleton(ast: ModuleAST) -> str:
+    """
+    `jenny skeleton`: Generate the exact `.jn` implementation skeleton from `.jni` AST.
+    """
+    out: List[str] = [f"module {ast.name}", ""]
+    by_owner: Dict[Optional[str], List[FnSpec]] = {}
+    for fn in ast.functions.values():
+        by_owner.setdefault(fn.struct_owner, []).append(fn)
+
+    for owner, fns in by_owner.items():
+        if owner is not None:
+            out.append(f"impl {owner} {{")
+            for fn in fns:
+                p_list = []
+                for p in fn.params:
+                    if p.name == "self":
+                        p_list.append("mut self" if p.mode == "mut" else ("own self" if p.mode == "own" else "self"))
+                    else:
+                        prefix = "mut " if p.mode == "mut" else ("own " if p.mode == "own" else "")
+                        p_list.append(f"{prefix}{p.name}: {p.ty}")
+                ret_s = fn.ret_ty if not fn.err_ty else (f"{fn.ret_ty}!" if fn.err_ty == "AnyError" else f"{fn.ret_ty} ! {fn.err_ty}")
+                out.append(f"    pub fn {fn.name}({', '.join(p_list)}) -> {ret_s} {{")
+                if fn.name == "new" and owner in ast.structs:
+                    sdecl = ast.structs[owner]
+                    param_names = {p.name for p in fn.params}
+                    out.append(f"        return {owner} {{")
+                    for fld in sdecl.fields:
+                        if fld.name in param_names:
+                            out.append(f"            {fld.name}: {fld.name},")
+                        elif fld.default is not None:
+                            out.append(f"            {fld.name}: {fld.default},")
+                        elif fld.ty.startswith("["):
+                            m_a = re.match(r"^\[(\d+)\]", fld.ty)
+                            cnt = int(m_a.group(1)) if m_a else 8
+                            out.append(f"            {fld.name}: [0; {cnt}],")
+                        else:
+                            out.append(f"            {fld.name}: 0,")
+                    out.append("        }")
+                else:
+                    out.append("        // TODO: implement")
+                out.append("    }")
+                out.append("")
+            out.append("}")
+            out.append("")
+        else:
+            for fn in fns:
+                p_list = []
+                for p in fn.params:
+                    prefix = "mut " if p.mode == "mut" else ("own " if p.mode == "own" else "")
+                    p_list.append(f"{prefix}{p.name}: {p.ty}")
+                ret_s = fn.ret_ty if not fn.err_ty else (f"{fn.ret_ty}!" if fn.err_ty == "AnyError" else f"{fn.ret_ty} ! {fn.err_ty}")
+                out.append(f"pub fn {fn.name}({', '.join(p_list)}) -> {ret_s} {{")
+                out.append("    // TODO: implement")
+                out.append("}")
+                out.append("")
+    return "\n".join(out).strip() + "\n"
+
 
 
 # ============================================================================
@@ -526,7 +677,19 @@ def translate_expr(
         for orig_old, snap_var in old_map.items():
             s = s.replace(f"old({orig_old})", snap_var)
 
-    # 4. Replace inline `if cond { a } else { b }` expression with C ternary
+    # 4. Replace inline `if cond { a } else if cond2 { b } else { c }` or `if cond { a } else { b }` expression with C ternary
+    m_if_elif_expr = re.match(
+        r"^if\s+(.+?)\s*\{\s*(.+?)\s*\}\s*else\s+if\s+(.+?)\s*\{\s*(.+?)\s*\}\s*else\s*\{\s*(.+?)\s*\}$",
+        s,
+    )
+    if m_if_elif_expr:
+        c_cond1 = translate_expr(m_if_elif_expr.group(1), ast, current_fn, old_map, ptr_vars)
+        c_a = translate_expr(m_if_elif_expr.group(2), ast, current_fn, old_map, ptr_vars)
+        c_cond2 = translate_expr(m_if_elif_expr.group(3), ast, current_fn, old_map, ptr_vars)
+        c_b = translate_expr(m_if_elif_expr.group(4), ast, current_fn, old_map, ptr_vars)
+        c_c = translate_expr(m_if_elif_expr.group(5), ast, current_fn, old_map, ptr_vars)
+        return f"(({c_cond1}) ? ({c_a}) : (({c_cond2}) ? ({c_b}) : ({c_c})))"
+
     m_if_expr = re.match(r"^if\s+(.+?)\s*\{\s*(.+?)\s*\}\s*else\s*\{\s*(.+?)\s*\}$", s)
     if m_if_expr:
         c_cond = translate_expr(m_if_expr.group(1), ast, current_fn, old_map, ptr_vars)
@@ -646,6 +809,21 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             out.append(f"typedef struct {{ bool is_err; JnAnyError err; {val_c} val; }} {rname};")
     out.append("")
 
+    # 3b. Emit Function Forward Prototypes
+    for key, fspec in ast.functions.items():
+        cname = c_fn_name(fspec)
+        ret_c = result_typedef_name(fspec) if fspec.err_ty else map_c_type(fspec.ret_ty)
+        c_params = []
+        for p in fspec.params:
+            if p.name == "self":
+                const_q = "" if p.mode == "mut" else "const "
+                c_params.append(f"{const_q}{p.ty}* self")
+            else:
+                c_params.append(f"{map_c_type(p.ty)} {p.name}")
+        param_sig = ", ".join(c_params) if c_params else "void"
+        out.append(f"{ret_c} {cname}({param_sig});")
+    out.append("")
+
     # 4. Emit Function Implementations with Woven Contracts & RingBuffer Error Tracing
     for key, fspec in ast.functions.items():
         cname = c_fn_name(fspec)
@@ -694,7 +872,7 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                     snap_name = f"_old_{len(old_map)}"
                     old_map[orig_expr] = snap_name
                     c_snap_expr = translate_expr(orig_expr, ast, fspec, ptr_vars=ptr_vars)
-                    out.append(f"    size_t {snap_name} = (size_t)({c_snap_expr});")
+                    out.append(f"    int64_t {snap_name} = (int64_t)({c_snap_expr});")
 
         def emit_exit_checks(result_var: Optional[str]) -> List[str]:
             checks: List[str] = []
@@ -709,12 +887,58 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             return checks
 
         # 4d. Translate function body statements
-        b_idx = 0
-        blines = [l.strip() for l in fspec.body_lines if l.strip()]
-        while b_idx < len(blines):
-            stmt = blines[b_idx]
+        raw_blines = [l.strip() for l in fspec.body_lines if l.strip()]
+        blines: List[str] = []
+        k_idx = 0
+        while k_idx < len(raw_blines):
+            cur_l = raw_blines[k_idx]
+            if (
+                re.search(r"\bcatch\s+[A-Za-z0-9_]+\s*\{$", cur_l)
+                and k_idx + 2 < len(raw_blines)
+                and raw_blines[k_idx + 2].startswith("}")
+            ):
+                blines.append(f"{cur_l} {raw_blines[k_idx + 1]} }}")
+                k_idx += 3
+                continue
+            # Flatten multiline `val/var x = if ... { ... } else ... { ... }` value expressions
+            if re.match(r"^(?:val|var|let(?:\s+mut)?)\s+[A-Za-z0-9_:]+\s*=\s*if\b", cur_l) and cur_l.endswith("{"):
+                acc_parts = [cur_l]
+                k_idx += 1
+                while k_idx < len(raw_blines):
+                    part = raw_blines[k_idx]
+                    acc_parts.append(part)
+                    k_idx += 1
+                    # Keep consuming until we close a brace without immediately continuing with `else`
+                    if (part == "}" or part == "};") and (
+                        k_idx >= len(raw_blines) or not raw_blines[k_idx].startswith("else")
+                    ):
+                        break
+                blines.append(" ".join(acc_parts))
+                continue
+            blines.append(cur_l)
+            k_idx += 1
 
-            # Handle `guard <cond> else { raise <Err> }`
+        declared_locals: set = set()
+        b_idx = 0
+        while b_idx < len(blines):
+            stmt = re.sub(r"\b[A-Za-z0-9_]+::([A-Za-z0-9_]+)\s*\(", r"\1(", blines[b_idx])
+
+            # Handle single-line `guard <cond> else { raise <Err> }` or `guard <cond> else <Err>`
+            m_guard_1line = re.match(
+                r"^guard\s+(.+?)\s+else\s*(?:\{\s*raise\s+(.+?)\s*\}|([A-Za-z0-9_.]+))$", stmt
+            )
+            if m_guard_1line:
+                c_cond = translate_expr(m_guard_1line.group(1).strip(), ast, fspec, ptr_vars=ptr_vars)
+                err_raw = (m_guard_1line.group(2) or m_guard_1line.group(3)).strip()
+                c_err = translate_expr(err_raw, ast, fspec, ptr_vars=ptr_vars)
+                out.append(f"    if (!({c_cond})) {{")
+                out.append(f'        JnAnyError _e = jn_err_raise({c_err}, 0, "{ast.name}", "{key}", {b_idx + 1});')
+                out.append(f"        return ({ret_c}){{ .is_err = true, .err = _e }};")
+                out.append("    }")
+                b_idx += 1
+                continue
+
+            # Handle multiline `guard <cond> else {\n raise <Err>\n }`
             if stmt.startswith("guard ") and stmt.endswith("else {"):
                 g_cond = stmt[len("guard ") : -len("else {")].strip()
                 b_idx += 1
@@ -766,22 +990,78 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 b_idx += 1
                 continue
 
-            # Handle `return StructName { ... }`
-            if stmt.startswith("return ") and stmt.endswith("{"):
-                sname = stmt[len("return ") : -1].strip()
+            # Handle statement-level `if <cond> {`, `} else if <cond> {`, `} else {`, `while <cond> {`, `}`
+            if stmt.startswith("if ") and stmt.endswith("{"):
+                cond_s = stmt[len("if ") : -1].strip()
+                out.append(f"    if ({translate_expr(cond_s, ast, fspec, ptr_vars=ptr_vars)}) {{")
+                b_idx += 1
+                continue
+            if (stmt.startswith("} else if ") or stmt.startswith("else if ")) and stmt.endswith("{"):
+                prefix = "} else if " if stmt.startswith("} else if ") else "else if "
+                c_prefix = "} else if" if stmt.startswith("} else if ") else "else if"
+                cond_s = stmt[len(prefix) : -1].strip()
+                out.append(f"    {c_prefix} ({translate_expr(cond_s, ast, fspec, ptr_vars=ptr_vars)}) {{")
+                b_idx += 1
+                continue
+            if stmt in ("} else {", "else {"):
+                out.append(f"    {stmt}")
+                b_idx += 1
+                continue
+            if stmt.startswith("while ") and stmt.endswith("{"):
+                cond_s = stmt[len("while ") : -1].strip()
+                out.append(f"    while ({translate_expr(cond_s, ast, fspec, ptr_vars=ptr_vars)}) {{")
+                b_idx += 1
+                continue
+            if stmt == "}":
+                out.append("    }")
+                b_idx += 1
+                continue
+
+            # Handle standalone `raise <Err>`
+            if stmt.startswith("raise "):
+                err_expr = stmt[len("raise ") :].strip()
+                c_err = translate_expr(err_expr, ast, fspec, ptr_vars=ptr_vars)
+                out.append(f'    JnAnyError _e = jn_err_raise({c_err}, 0, "{ast.name}", "{key}", {b_idx + 1});')
+                out.append(f"    return ({ret_c}){{ .is_err = true, .err = _e }};")
+                b_idx += 1
+                continue
+
+            # Handle bare `return` in void functions
+            if stmt == "return":
+                out.extend(emit_exit_checks(None))
+                if fspec.err_ty:
+                    out.append(f"    return ({ret_c}){{ .is_err = false, .val = 0 }};")
+                else:
+                    out.append("    return 0;")
+                b_idx += 1
+                continue
+
+            # Handle `return StructName { ... }` or bare `StructName { ... }`
+            m_struct_lit = re.match(r"^(?:return\s+)?([A-Za-z0-9_]+)\s*\{$", stmt)
+            if m_struct_lit and m_struct_lit.group(1) in ast.structs:
+                sname = m_struct_lit.group(1)
                 field_inits: List[str] = []
                 b_idx += 1
                 while b_idx < len(blines) and blines[b_idx] != "}":
-                    fline = blines[b_idx].rstrip(",")
+                    fline = blines[b_idx].rstrip(",").strip()
                     m_fi = re.match(r"^([A-Za-z0-9_]+)\s*:\s*(.+)$", fline)
+                    m_short = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)$", fline)
                     if m_fi:
                         fname = m_fi.group(1)
                         fval = m_fi.group(2).strip()
-                        if fval.startswith("[") and fval.endswith("]"):
+                        m_rep = re.match(r"^\[([^;]+);\s*(\d+)\]$", fval)
+                        if m_rep:
+                            elem_v = m_rep.group(1).strip()
+                            cnt_v = int(m_rep.group(2))
+                            c_fval = "{" + ", ".join([elem_v] * cnt_v) + "}"
+                        elif fval.startswith("[") and fval.endswith("]"):
                             c_fval = "{" + fval[1:-1] + "}"
                         else:
                             c_fval = translate_expr(fval, ast, fspec, ptr_vars=ptr_vars)
                         field_inits.append(f".{fname} = {c_fval}")
+                    elif m_short:
+                        fname = m_short.group(1)
+                        field_inits.append(f".{fname} = {fname}")
                     b_idx += 1
                 b_idx += 1
                 out.append(f"    {sname} result = ({sname}){{ {', '.join(field_inits)} }};")
@@ -792,12 +1072,39 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                     out.append("    return result;")
                 continue
 
-            # Handle single-line `return <expr>`
+            # Handle single-line `return <expr>` (including `return <call>?` and `return Err.Variant`)
             if stmt.startswith("return "):
                 ret_expr = stmt[len("return ") :].strip()
+                if ret_expr.endswith("?"):
+                    call_expr = ret_expr[:-1].strip()
+                    c_call = translate_expr(call_expr, ast, fspec, ptr_vars=ptr_vars)
+                    called_fn_name = c_call.split("(")[0].strip()
+                    called_spec = ast.functions[called_fn_name]
+                    called_res_ty = result_typedef_name(called_spec)
+                    val_c = map_c_type(fspec.ret_ty)
+                    out.append(f"    {called_res_ty} _ret_try = {c_call};")
+                    out.append("    if (_ret_try.is_err) {")
+                    out.append(f'        JnAnyError _pe = jn_err_propagate(_ret_try.err, "{ast.name}", "{key}", {b_idx + 1});')
+                    out.append(f"        return ({ret_c}){{ .is_err = true, .err = _pe }};")
+                    out.append("    }")
+                    out.append(f"    {val_c} result = _ret_try.val;")
+                    out.extend(emit_exit_checks("result"))
+                    out.append(f"    return ({ret_c}){{ .is_err = false, .val = result }};")
+                    b_idx += 1
+                    continue
+                if "." in ret_expr and ret_expr.split(".")[0] in ast.enums and fspec.err_ty:
+                    c_err = translate_expr(ret_expr, ast, fspec, ptr_vars=ptr_vars)
+                    out.append(f'    JnAnyError _e = jn_err_raise({c_err}, 0, "{ast.name}", "{key}", {b_idx + 1});')
+                    out.append(f"    return ({ret_c}){{ .is_err = true, .err = _e }};")
+                    b_idx += 1
+                    continue
                 c_ret = translate_expr(ret_expr, ast, fspec, ptr_vars=ptr_vars)
                 val_c = map_c_type(fspec.ret_ty)
-                out.append(f"    {val_c} result = {c_ret};")
+                if "result" in declared_locals:
+                    if c_ret != "result":
+                        out.append(f"    result = {c_ret};")
+                else:
+                    out.append(f"    {val_c} result = {c_ret};")
                 out.extend(emit_exit_checks("result"))
                 if fspec.err_ty:
                     out.append(f"    return ({ret_c}){{ .is_err = false, .val = result }};")
@@ -806,10 +1113,11 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 b_idx += 1
                 continue
 
-            # Handle `val x = fn_call(...)?` error propagation `?`
-            m_try = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)\s*=\s*(.+)\?$", stmt)
+            # Handle `val x = fn_call(...)?` or `val x = fn_call(...)!` error propagation
+            m_try = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)\s*=\s*(.+?)[\?\!]$", stmt)
             if m_try:
                 vname = m_try.group(1)
+                declared_locals.add(vname)
                 call_expr = m_try.group(2).strip()
                 c_call = translate_expr(call_expr, ast, fspec, ptr_vars=ptr_vars)
                 called_fn_name = c_call.split("(")[0].strip()
@@ -829,6 +1137,7 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             m_decl = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)(?:\s*:\s*([A-Za-z0-9_?]+))?\s*=\s*(.+)$", stmt)
             if m_decl:
                 vname = m_decl.group(1)
+                declared_locals.add(vname)
                 expl_ty = m_decl.group(2)
                 rhs = m_decl.group(3).strip()
                 c_rhs = translate_expr(rhs, ast, fspec, ptr_vars=ptr_vars)
@@ -845,6 +1154,28 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 else:
                     c_ty = "int64_t"
                 out.append(f"    {c_ty} {vname} = {c_rhs};")
+                b_idx += 1
+                continue
+
+            # Skip repeated requires/ensures if LLM placed them inside function body
+            if stmt.startswith("requires ") or stmt.startswith("ensures "):
+                b_idx += 1
+                continue
+
+            # If this is the last statement of a non-void function or branch and is an expression (not assignment), treat as return
+            if (
+                (b_idx == len(blines) - 1 or blines[b_idx + 1].startswith("}"))
+                and fspec.ret_ty != "void"
+                and "=" not in stmt.replace("==", "").replace("!=", "").replace("<=", "").replace(">=", "")
+            ):
+                c_ret = translate_expr(stmt, ast, fspec, ptr_vars=ptr_vars)
+                val_c = map_c_type(fspec.ret_ty)
+                out.append(f"    {{ {val_c} result = {c_ret};")
+                out.extend(emit_exit_checks("result"))
+                if fspec.err_ty:
+                    out.append(f"    return ({ret_c}){{ .is_err = false, .val = result }}; }}")
+                else:
+                    out.append("    return result; }")
                 b_idx += 1
                 continue
 
@@ -981,17 +1312,89 @@ def compile_and_run_benchmark(bdir: Path, custom_jn_text: Optional[str] = None) 
     jn_text = custom_jn_text if custom_jn_text is not None else jn_file.read_text(encoding="utf-8")
 
     ast = parse_jni_blueprint(jni_text)
-    diags = validate_v2_syntax_or_diagnose(jn_text, ast.name)
-    if diags:
+    diags = validate_v2_syntax_or_diagnose(jn_text, ast.name, ast)
+
+    try:
+        attach_jn_implementations(ast, jn_text)
+        missing_fns = [
+            k for k, fn in ast.functions.items() if not fn.body_lines
+        ]
+        if missing_fns:
+            diags.append(
+                {
+                    "code": "E0104_MISSING_FUNCTION_IMPLEMENTATION",
+                    "severity": "error",
+                    "module": ast.name,
+                    "line": 1,
+                    "message": f"Missing implementation body in `.jn` for blueprint function(s): {', '.join(missing_fns)}. Make sure methods on a struct are placed inside `impl StructName {{ ... }}`.",
+                    "offending_token": missing_fns[0],
+                    "suggested_replacement": generate_jn_skeleton(ast),
+                }
+            )
+        # Static contract-to-body verification for `ensures self.field == old(self.field) ± delta`
+        for k, fn in ast.functions.items():
+            if not fn.body_lines:
+                continue
+            body_joined = "\n".join(fn.body_lines)
+            for ens in fn.ensures:
+                m_ens_inc = re.match(
+                    r"^self\.([A-Za-z0-9_]+)\s*==\s*old\(self\.\1\)\s*([+\-])\s*(.+)$",
+                    ens.strip(),
+                )
+                if m_ens_inc:
+                    fld_name = m_ens_inc.group(1)
+                    op_sym = m_ens_inc.group(2)
+                    delta_expr = m_ens_inc.group(3).strip()
+                    first_branch_idx = next(
+                        (
+                            idx
+                            for idx, bl in enumerate(fn.body_lines)
+                            if bl.strip().startswith(("if ", "return "))
+                        ),
+                        len(fn.body_lines),
+                    )
+                    updated_before_branch = any(
+                        f"self.{fld_name}" in bl for bl in fn.body_lines[:first_branch_idx]
+                    )
+                    ret_paths = max(1, sum(1 for bl in fn.body_lines if bl.strip().startswith("return")))
+                    if not updated_before_branch and body_joined.count(f"self.{fld_name}") < ret_paths:
+                        diags.append(
+                            {
+                                "code": "E0108_MISSING_ENSURES_FIELD_MUTATION",
+                                "severity": "error",
+                                "module": ast.name,
+                                "line": 1,
+                                "function": fn.name,
+                                "offending_token": f"ensures {ens}",
+                                "message": f"Function `{k}` has unconditional postcondition `ensures {ens}`, but `self.{fld_name}` is not updated on all return paths! Place `self.{fld_name} {op_sym}= {delta_expr}` at the start of `{fn.name}`.",
+                                "suggested_replacement": f"self.{fld_name} {op_sym}= {delta_expr}",
+                            }
+                        )
+        if diags:
+            return {
+                "module": ast.name,
+                "compile_ok": False,
+                "ai_diagnostics": diags,
+                "compile_ms": 0.0,
+            }
+        c99_code = transpile_module_to_c99(ast)
+    except Exception as exc:
         return {
             "module": ast.name,
             "compile_ok": False,
-            "ai_diagnostics": diags,
+            "ai_diagnostics": [
+                {
+                    "code": "E0105_JN_PARSE_ERROR",
+                    "severity": "error",
+                    "module": ast.name,
+                    "line": 1,
+                    "message": f"Syntax error in `.jn`: {exc}",
+                    "offending_token": "",
+                    "suggested_replacement": generate_jn_skeleton(ast),
+                }
+            ],
             "compile_ms": 0.0,
         }
-
-    attach_jn_implementations(ast, jn_text)
-    c99_code = transpile_module_to_c99(ast)
 
     spun_dir = ROOT_DIR / ".spun" / "c99_build"
     spun_dir.mkdir(parents=True, exist_ok=True)

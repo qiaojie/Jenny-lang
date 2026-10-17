@@ -2,11 +2,13 @@
 
 本模块验证 Stage 1 (`Jenny-Flow v0.2`) 的核心能力：在 **四层调用链 (`Storage/Cache -> Repository -> DomainService -> Controller`)** 中，结合 **16 字节寄存器内联 `AnyError`**、**16 槽零成本 Error Trace RingBuffer**、**`catch` 就地降级恢复** 与 **调用处具名参数 (`key: val`)**，彻底消除传统 Rust 中跨层错误枚举雪球式包装样板代码。
 
-## 四层错误流转拓扑
-1. **Layer 1（底层基础设施层）**：`cache_get_price` 返回 `i64 ! RedisError`；`db_get_price` 返回 `i64 ! DbError`。
-2. **Layer 2（数据仓储层 + `catch` 降级）**：`repo_resolve_price` 返回 `i64!`。优先查询 Redis，若触发 `RedisError` 则通过 `catch` 自动降级回源查询 DB，并将底层 DB 故障自动截断为 `AnyError`。
-3. **Layer 3（领域服务层 + 混合截断）**：`service_settle_checkout` 返回 `GatewayReceipt ! (GatewayBizError | AnyError)`。既能精确暴露业务错误（如 `CreditLimitExceeded`），又无需枚举底层 `DbError`/`RedisError`。
-4. **Layer 4（顶层网关控制器 + 具名参数）**：`controller_handle_checkout` 使用具名参数调用领域服务，并以 `i64!` 一键透传错误，同时保留完整的跨层错误传播轨迹深度（`trace_depth`）。
+## 四层错误流转拓扑与业务规则
+1. **Layer 1（底层基础设施层）**：
+   * `cache_get_price`：依次执行 `guard sku_id == 10 else { raise RedisError.CacheMiss }`，通过后返回 `1000`；
+   * `db_get_price`：依次执行两条卫语句 `guard sku_id != 500 else { raise DbError.Deadlock }` 与 `guard sku_id == 20 else { raise DbError.RecordMissing }`，全部通过后返回 `2000`。
+2. **Layer 2（数据仓储层 + `catch` 降级）**：`repo_resolve_price` 通过 `val price = cache_get_price(sku_id) catch err { db_get_price(sku_id)? }` 实现 Redis 未命中自动回源 DB 并返回 `price`。
+3. **Layer 3（领域服务层 + 混合截断）**：`service_settle_checkout` 先调用 `val unit_price = repo_resolve_price(sku_id)?`，计算 `val subtotal = unit_price * qty.as<i64>()`，校验授信额度 `guard subtotal <= 50000 else { raise GatewayBizError.CreditLimitExceeded }`，再计算税费 `val tax_cents = (subtotal * tax_bps) / 10000` 与 `val total_charged = subtotal + tax_cents` 并返回 `GatewayReceipt`。
+4. **Layer 4（顶层网关控制器 + 具名参数）**：`controller_handle_checkout` 以默认税率 `tax_bps: 800` 调用 `val receipt = service_settle_checkout(user_id: user_id, sku_id: sku_id, qty: qty, tax_bps: 800)?`，并返回 `receipt.total_charged`。
 
 ```jenny
 module layered_gateway

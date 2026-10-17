@@ -1,7 +1,7 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
 > **最后更新**：2026-10-17  
-> **当前演进阶段**：**Stage 1 已完成（`Jenny-Flow v0.2` 三层错误截断、线性控制流与 LLM 自愈评测台）** $\rightarrow$ **待启动本地 LLM 实测 (`Phase 1`) 或进入 Stage 2 (`Jenny-Mem v0.3`)**
+> **当前演进阶段**：**Stage 1 (`Jenny-Flow v0.2`) & Phase 1 (`PL-LLM Track` 本地 Ollama `qwen2.5-coder:3b` 实测) 双轨全部完成 ✅** $\rightarrow$ **待启动 Stage 2 (`Jenny-Mem v0.3` 双轨内存与三态参数静态检查器)**
 
 ---
 
@@ -49,21 +49,23 @@
 
 * **[`ROADMAP.md`](./ROADMAP.md)**：全局五阶工程演进路线图与里程碑状态追踪沙盘（`v0.1 -> v1.0`）。
 * **`docs/design/`**：核心架构宪章（`哲学与总纲.md`）、演进蓝图（`演进路线与最小验证集.md`）与 `specs/00~11` 语言规范。
-* **`docs/plan/`**：各阶段与模块开工前的开发计划文档（已完成：[`stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)、[`stage0_seed10_expansion_plan.md`](./docs/plan/stage0_seed10_expansion_plan.md)、[`stage1_jenny_flow_plan.md`](./docs/plan/stage1_jenny_flow_plan.md)）。
-* **`docs/log/`**：开发过程中的实时工程日志与决策记录（已记录：[`2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)、[`2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md)、[`2026-10-17_stage1_execution_log.md`](./docs/log/2026-10-17_stage1_execution_log.md)）。
-* **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（已通过：[`stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)、[`stage1_acceptance_criteria.md`](./docs/tests/stage1_acceptance_criteria.md)）。
+* **`docs/plan/`**：各阶段与模块开工前的开发计划文档（已完成：[`stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)、[`stage0_seed10_expansion_plan.md`](./docs/plan/stage0_seed10_expansion_plan.md)、[`stage1_jenny_flow_plan.md`](./docs/plan/stage1_jenny_flow_plan.md)、[`phase1_local_llm_eval_plan.md`](./docs/plan/phase1_local_llm_eval_plan.md)）。
+* **`docs/log/`**：开发过程中的实时工程日志与决策记录（已记录：[`2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)、[`2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md)、[`2026-10-17_stage1_execution_log.md`](./docs/log/2026-10-17_stage1_execution_log.md)、[`2026-10-17_phase1_local_llm_eval_log.md`](./docs/log/2026-10-17_phase1_local_llm_eval_log.md)）。
+* **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（已通过：[`stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)、[`stage1_acceptance_criteria.md`](./docs/tests/stage1_acceptance_criteria.md)、[`phase1_local_llm_eval_report.md`](./docs/tests/phase1_local_llm_eval_report.md)）。
 
 ---
 
 ## 3. 本地开发环境与可用工具链 (Local Environment)
 
 * **操作系统**：Windows
+* **本机硬件配置**：`13th Gen Intel Core i7-13700H (14C/20T)` + `32 GB DDR5 RAM` + `NVIDIA GeForce RTX 3050 4GB Laptop GPU` (`4096 MiB` VRAM, CUDA 13.4)
 * **工作区路径**：`f:\projects\jenny`
 * **已决定技术栈策略**：**暂不安装 Rust**，直接采用本地已安装的 **`Python 3.11 (uv)` + `LLVM clang.exe` (C99 后端)** 极速构建 Stage 0~2 原型验证器与评测实验室，未来直接迈向 Jenny 语言自举（Self-Hosting）。
 * **已安装可用工具路径**：
   * **Git**：`2.49.0.windows.1`
   * **C/C++ & LLVM 编译器**：`C:\Tools\LLVM\bin\clang.exe`、`C:\Tools\msys2\ucrt64\bin\gcc.exe`
   * **Python & 包管理**：Python `3.11.9` + `uv` (`C:\Users\QiaoJie\.local\bin\uv.exe`)
+  * **本地大模型引擎 (Ollama)**：`C:\Users\QiaoJie\AppData\Local\Programs\Ollama\ollama.exe` (`v0.40.5`，监听 `http://127.0.0.1:11434`，已部署 `qwen2.5-coder:3b` Q4_K_M 100% GPU 驻留模型)
   * **Node.js**：`v24.15.0`
 
 ---
@@ -73,17 +75,13 @@
 * [x] 完成顶层设计宪章（`docs/design/哲学与总纲.md`）与 00~11 全套 v2.0 规范文档（`docs/design/specs/`）。
 * [x] 制定五阶渐进演进方案与双轨路线图（[`ROADMAP.md`](./ROADMAP.md) & [`docs/design/演进路线与最小验证集.md`](./docs/design/演进路线与最小验证集.md)）。
 * [x] **完成 Stage 0 (`Jenny-Nano v0.1`) 及 `Jenny-Seed-10` 全量 10 大基准题（`B01` ~ `B10`）闭环实施与准出验收**（详见 [`docs/tests/stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)）。
-* [x] **完成 Stage 1 (`Jenny-Flow v0.2`) 三层错误截断、线性控制流与 LLM 自愈评测台闭环验收**（详见 [`docs/log/2026-10-17_stage1_execution_log.md`](./docs/log/2026-10-17_stage1_execution_log.md) 与 [`docs/tests/stage1_acceptance_criteria.md`](./docs/tests/stage1_acceptance_criteria.md)）：
+* [x] **完成 Stage 1 (`Jenny-Flow v0.2`) 三层错误截断、线性控制流与 LLM 自愈评测台闭环验收**（详见 [`docs/tests/stage1_acceptance_criteria.md`](./docs/tests/stage1_acceptance_criteria.md)）：
   * **C99 零成本运行时 (`compiler/jenny-flow/jenny_rt.h`)**：通过 `_Static_assert(sizeof(JnAnyError) == 16)` 严格验证 **16 字节双寄存器内联 `AnyError`**（$\le 8$B 负载 100% 零堆分配）与 16 槽位线程局部 **Error Trace RingBuffer**（支持 `trace_depth()` 查询）；
-  * **`jenny-flow` 编译器 (`compiler/jenny-flow/jenny_flow.py`)**：支持管道 `|>`、具名参数 `key: val`、可空类型 `T?`/`??`、`catch err { ... }`、`.jn` 私有辅助函数（`fn`）、尾部分号 `;` 容错归一化，以及 `--ai-json` 结构化修复建议输出；
-  * **全集 12 题 (`B01` ~ `B12`) Token 经济学与编译验证**：
-    * **全集 12 题总体 TCR (`Jenny / Rust`) = `0.7286`**（`6,235 / 8,557` Tokens，平均节省 **27.14%** Token）；
-    * **4 层调用链基准 (`B11_layered_gateway`) TCR = `0.5288`**（节省 **47.12%** Token，底层新增 `CacheDead` 错误时上层签名修改率为 **0%**，运行时 `trace_depth() == 4`）；
-    * **`.jni` 接口上下文节省率 (`ECC`)**：相比完整 Rust 源码节省 **`74.30%`**（`2,199` vs `8,557` Tokens）；
-    * **全集 12 题共 `23/23` (`100%`) 个 `@example` 沙箱测试全部通过**，累计 **`13/13` (`100%`) 个变异体全部被契约守卫拦截**；
-  * **LLM 语法速查卡与自愈评测台就绪 (`benchmarks/eval/`)**：
-    * [`benchmarks/eval/jenny_syntax_card.md`](./benchmarks/eval/jenny_syntax_card.md) 实测 **`391` Tokens**（$\le 400$ 预算）；
-    * [`benchmarks/eval/llm_eval_harness.py`](./benchmarks/eval/llm_eval_harness.py) 在 3 类典型负迁移故障（`&self`/`let`、尾部分号、契约违例）下实现 **`3/3` (`100%`) 第 2 轮自愈通过**，并内置 `--provider ollama` 接口。
-* [ ] **Next（双选一推进）**：
-  * **选项 A（Phase 1 本地模型实测）**：在本机部署开源代码大模型（如 Ollama `Qwen2.5-Coder`），运行 `uv run python benchmarks/eval/llm_eval_harness.py --provider ollama --model qwen2.5-coder:7b` 采集真实盲写 $\text{Pass}@1 / \text{Heal}@2$ 与报错热力图；
-  * **选项 B（推进 Stage 2 `Jenny-Mem v0.3`）**：编写 `docs/plan/stage2_jenny_mem_plan.md`，实现双轨堆内存（`*T` / `*in(arena)` / `^T`）、三态参数模式静态检查器（`x: T` / `mut` / `own`）与 `Mem-Bench-5` 借用检查器对比实验。
+  * **`jenny-flow` 编译器 (`compiler/jenny-flow/jenny_flow.py`)**：支持管道 `|>`、具名参数 `key: val`、可空类型 `T?`/`??`、`catch err { ... }`、`guard cond else Err` 简写、多分支 `if/else` 值表达式、同名字段初始化简写、`jenny skeleton` 骨架生成，以及 `--ai-json` 结构化修复建议输出（`E0101` ~ `E0108`，含静态契约路径检查 `E0108_MISSING_ENSURES_FIELD_MUTATION`）；
+  * **全集 12 题 (`B01` ~ `B12`) Token 经济学与编译验证**：总体 **`TCR = 0.7286`**（节省 **27.14%** Token），4 层调用链 **`B11` `TCR = 0.5288`**（节省 **47.12%** Token），**`ECC = 74.30%`**，**`23/23` (`100%`) `@example` 沙箱测试**与 **`13/13` (`100%`) 变异拦截**全部通过。
+* [x] **完成 Phase 1 (`PL-LLM Track`) 本地 Ollama `qwen2.5-coder:3b` 真实盲写生成与 `--ai-json` 自愈评测**（详见 [`docs/tests/phase1_local_llm_eval_report.md`](./docs/tests/phase1_local_llm_eval_report.md)）：
+  * 在 Zero-Fine-Tuning（纯 In-Context `391` Token 语法卡 + `.jni` 蓝图 + `jenny skeleton`）条件下，本地 3B 模型在 6 个代表性基准（`B01`, `B05`, `B06`, `B07`, `B11`, `B12`）上实现 **`Pass@1 = 66.67%` (`4/6`)**、**`Heal@2 = 100.0%` (`6/6`)**；
+  * **真实报错热力图核心发现**：`&self` / `&mut T` 引用符号幻觉率为 **`0.0%`**；最高频负迁移为 `E0102_FORBIDDEN_LET_BINDING` (`33.3%`) 与 `W0103_TOLERANT_TRAILING_SEMICOLON` (`33.3%`)；新增的静态契约路径检查 `E0108_MISSING_ENSURES_FIELD_MUTATION` 成功指导 3B 模型在 Round 2 修复多分支提前返回导致的状态漏更新 Bug。
+* [ ] **Next（推进 Stage 2 `Jenny-Mem v0.3`）**：
+  * 编写 `docs/plan/stage2_jenny_mem_plan.md`，实现双轨堆内存（`*T` / `*in(arena)` / `^T`）、三态参数模式静态检查器（`x: T` / `mut` / `own`）与 `Mem-Bench-5` 借用检查器对比实验。
+

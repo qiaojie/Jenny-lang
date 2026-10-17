@@ -1,9 +1,9 @@
 # B05: 电商订单结算流水线与三层错误截断 (`OrderPipeline`)
 
 本模块演示 Jenny v2.0 的 **三层渐进式错误截断体系（Three-Tier Error Truncation）** 与强契约保护的业务结算流水线：
-1. **底层基础设施（Tier 1 精确错误）**：`query_stock` 返回精确闭合错误 `i32 ! DbError`。
-2. **领域服务层（Tier 2 混合错误截断）**：`settle_order` 返回 `OrderReceipt ! (OrderBizError | AnyError)`。调用方既能精确匹配业务错误（如库存不足 `OutOfStock`、优惠券超限 `CouponExceedsGross`），又能将底层数据库超时等基础设施异常自动截断装入 16 字节内联的 `AnyError`。
-3. **顶层入口网关（Tier 3 全截断简写）**：`checkout_endpoint` 使用 `i64!`（即 `i64 ! AnyError`）一键向上透传所有错误。
+1. **底层基础设施（Tier 1 精确错误）**：`query_stock` 返回精确闭合错误 `i32 ! DbError`（当 `sku_id == 999` 时触发 `DbError.ConnectionTimeout`，其余合法 `sku_id` 返回可用库存 `10`）。
+2. **领域服务层（Tier 2 混合错误截断）**：`settle_order` 先调用 `val available = query_stock(sku_id)?`，若 `quantity > available` 则触发 `OrderBizError.OutOfStock`；计算 `gross_cents = quantity.as<i64>() * unit_cents`，若 `discount_cents > gross_cents` 触发 `OrderBizError.CouponExceedsGross`，否则返回 `OrderReceipt`。
+3. **顶层入口网关（Tier 3 全截断简写）**：`checkout_endpoint` 以默认单价 `unit_cents = 2000`、默认优惠 `discount_cents = 200` 调用 `val receipt = settle_order(order_id, sku_id, quantity, 2000, 200)?`，并返回 `receipt.final_cents`。
 
 ```jenny
 module order_pipeline
