@@ -1,0 +1,71 @@
+# MEMORY.md —— Jenny 语言项目持久化记忆中枢
+
+> **最后更新**：2026-10-17  
+> **当前演进阶段**：**Stage 0 准备期（`Jenny-Nano v0.1` 最小契约核与 `Jenny-Seed-10` 基线实验）**
+
+---
+
+## 1. 项目定位与核心设计决策档案 (Architectural Decisions Record)
+
+### 1.1 品牌与工具链命名（已锁定）
+* **语言全称 / 简称**：**Spinning Jenny** / **Jenny**
+* **文件后缀**：
+  * **`.jni`**：文学化架构蓝图文件（顶层为原生 Markdown，内嵌可折叠 ```` ```jenny ```` 形式化接口与契约块，由人类主读/主审）。
+  * **`.jn`**：幕后实现代码文件（由 AI 自动生成维护，人类日常无需打开）。
+* **核心工具链**：
+  * 编译器主程序：`jenny` / `jennyc`（含 `jenny spec`, `jenny weave`, `jenny distill`, `jenny skeleton`, `jenny check --ai-json`）
+  * 包管理器与构建器：`spindle`（项目配置文件：`Tapestry.toml`）
+  * 编译期元编程：`@spin`（白盒生成代码落盘目录：`.spun/<module>.spun.jn`）
+  * 轻量级并发协程：`Fiber`（标准库模块：`std::fiber`）
+  * 内容寻址构建缓存池：`.jenny-cache/`（默认硬上限 2GB，LRU 自动淘汰）
+
+### 1.2 从 v1.0（人类视角草案）到 v2.0（AI 原生视角）的重大进化记录
+在 2026-10-17 的深度架构审视中，项目完成了从“传统人类手写思维”向“AI 原生 + 实证训练协同思维”的根本转型：
+
+1. **内存与参数传递模型重构（Module 01 v2.0）**：
+   * **废弃**：全面废除了 `&T`、`&mut T`、`&self`、`&mut self`、`&*T`、`&^T` 以及 `view struct` 关键字（消除 LLM 隐式 Move 报错与符号套娃噪音）。
+   * **确立**：
+     * **三态存储**：`T`（栈值/自动推导的含切片视图）、`*T`（原生独占堆指针，支持 `*in(arena)`）、`^T`（托管共享句柄，可插拔 Immix GC / 优化 ARC / WasmGC `structref`）。
+     * **三态参数意图**：**默认无前缀 `x: T` 即为只读借用**（调用后原变量 100% 继续有效，绝不意外 Move）；原地修改标 **`mut x: T`**；移交所有权标 **`own x: T`**。
+2. **三层渐进式错误截断体系（Module 05 v2.0）**：
+   * **解决痛点**：解决深层调用链错误类型雪球膨胀及 `trait` 抽象接口无法预知具体实现错误的问题。
+   * **三层语法**：底层精确值错误 `T ! E` $\rightarrow$ 抽象接口/领域层混合截断 **`T ! (BizError | AnyError)`** $\rightarrow$ 顶层全截断简写 **`T!`**（`T ! AnyError`）。
+   * **物理优化**：`AnyError` 采用 16 字节双寄存器内联结构（$\le 8$ 字节小错误 100% 零堆分配），支持 `if err is SpecificError` 动态向下还原，并配备 16 槽位线程局部零成本错误传播轨迹栈（Error Trace RingBuffer）。
+3. **文学化契约蓝图与三步渐进式纺纱（Module 09）**：
+   * `.jni` 顶层为纯自由文本 Markdown（编译器不干涉正文），仅解析 ```` ```jenny ```` 块。
+   * 内置四大契约原语：`requires ... else Error`（自动织入函数入口免手写校验）、`ensures (result / old)`、`invariant`、`@example`（编译期 Meta-VM 即时沙箱验收）。
+4. **Token 经济学与反上下文爆炸（Module 04, 06, 07）**：
+   * 纯数据 `struct`/`enum` 默认自动合成 `==`、`!=`、`.hash()`、`.to_debug_str()`；
+   * 无损同符号数值拓宽自动放行；支持调用处具名参数 `key: val`；
+   * 引入 `delegate Trait to self.field` 零样板组合委托；
+   * 支持参数化 `@apply(...)` 与块级声明式领域 DSL `@spin dsl { ... }`，配合 `jenny distill` 反向提炼重复代码；
+   * 结构化并发提供一行式 `fiber::all(t1, t2).await?` 与 `fiber::race(t1, t2).await?`。
+5. **极速增量构建与防膨胀架构（Module 10）**：
+   * 汲取 Rust `target/` 膨胀教训：建立 `.jni` 蓝图编译防火墙（只改 `.jn` 下游零重编）、Debug 默认字典传递多态 vs Release 单态化、默认轻量行号表（Line-Tables-Only）与 Split DWARF、以及 2GB 定额 LRU 内容寻址缓存。
+6. **PL-LLM 联合实证演进体系（Module 11）**：
+   * 以五大指标（TCR, ECC, $\text{Pass}@1/\text{Heal}@k$, SHR, HCS）和编译器内嵌可验证奖励强化学习（Compiler-in-the-Loop RLVR）驱动语言从 `Jenny-Nano (v0.1)` 分五阶段渐进演进。
+
+---
+
+## 2. 本地开发环境与可用工具链 (Local Environment)
+
+* **操作系统**：Windows
+* **工作区路径**：`f:\projects\jenny`
+* **已安装可用工具**：
+  * **Git**：`2.49.0.windows.1`
+  * **C/C++ & LLVM 编译器**：
+    * Clang：`C:\Tools\LLVM\bin\clang.exe`
+    * GCC (MSYS2 UCRT64)：`C:\Tools\msys2\ucrt64\bin\gcc.exe`
+  * **Python & 包管理**：Python `3.11.9` + `uv` (`C:\Users\QiaoJie\.local\bin\uv.exe`)
+  * **Node.js**：`v24.15.0`
+  * **Rust (`rustc`/`cargo`)**：当前系统未安装（因此 Stage 0 原型验证器与评测工具链可直接采用 **Python 3.11 / TypeScript (Node v24) + Clang C99 后端** 极速启动，零环境阻塞！）。
+
+---
+
+## 3. 当前进度与下一步待办 (Current Roadmap Status)
+
+* [x] 完成顶层设计宪章（`design/哲学与总纲.md`）与 00~11 全套 v2.0 规范文档（`design/specs/`）。
+* [x] 制定五阶渐进演进方案与 10 个种子验证任务规划（`design/演进路线与最小验证集.md`）。
+* [x] 初始化仓库脚手架、Git 仓库、`README.md`、`AGENTS.md`、`MEMORY.md`。
+* [ ] **Next (Stage 0 - Step 1)**：在 `benchmarks/seed_10/` 中构建首批种子基准任务（`B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline`）的 `.jni` + `.jn` 与 Rust 对照代码，并运行 `benchmarks/eval/` 实测首份 Token 压缩比（TCR）报告。
+* [ ] **Next (Stage 0 - Step 2)**：在 `compiler/jenny-nano/` 中实现 `Jenny-Nano (v0.1)` 最小解析与 C99 转译验证器，跑通第一个 `.jni` + `.jn` $\rightarrow$ `clang.exe` 编译并执行 `@example` 的自动化闭环。
