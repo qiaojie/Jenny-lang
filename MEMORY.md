@@ -1,7 +1,7 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
 > **最后更新**：2026-10-17  
-> **当前演进阶段**：**Stage 0 准备期（`Jenny-Nano v0.1` 最小契约核与 `Jenny-Seed-10` 基线实验）**
+> **当前演进阶段**：**Stage 0（`Jenny-Nano v0.1` 最小契约核与 `Jenny-Seed-10` 基线实验）**
 
 ---
 
@@ -20,8 +20,6 @@
   * 内容寻址构建缓存池：`.jenny-cache/`（默认硬上限 2GB，LRU 自动淘汰）
 
 ### 1.2 从 v1.0（人类视角草案）到 v2.0（AI 原生视角）的重大进化记录
-在 2026-10-17 的深度架构审视中，项目完成了从“传统人类手写思维”向“AI 原生 + 实证训练协同思维”的根本转型：
-
 1. **内存与参数传递模型重构（Module 01 v2.0）**：
    * **废弃**：全面废除了 `&T`、`&mut T`、`&self`、`&mut self`、`&*T`、`&^T` 以及 `view struct` 关键字（消除 LLM 隐式 Move 报错与符号套娃噪音）。
    * **确立**：
@@ -47,25 +45,32 @@
 
 ---
 
-## 2. 本地开发环境与可用工具链 (Local Environment)
+## 2. 仓库文档目录架构与研发 SOP (`docs/`)
 
-* **操作系统**：Windows
-* **工作区路径**：`f:\projects\jenny`
-* **已安装可用工具**：
-  * **Git**：`2.49.0.windows.1`
-  * **C/C++ & LLVM 编译器**：
-    * Clang：`C:\Tools\LLVM\bin\clang.exe`
-    * GCC (MSYS2 UCRT64)：`C:\Tools\msys2\ucrt64\bin\gcc.exe`
-  * **Python & 包管理**：Python `3.11.9` + `uv` (`C:\Users\QiaoJie\.local\bin\uv.exe`)
-  * **Node.js**：`v24.15.0`
-  * **Rust (`rustc`/`cargo`)**：当前系统未安装（因此 Stage 0 原型验证器与评测工具链可直接采用 **Python 3.11 / TypeScript (Node v24) + Clang C99 后端** 极速启动，零环境阻塞！）。
+* **`docs/design/`**：核心架构宪章（`哲学与总纲.md`）、演进蓝图（`演进路线与最小验证集.md`）与 `specs/00~11` 语言规范。
+* **`docs/plan/`**：各阶段与模块开工前的开发计划文档（当前活跃计划：[`docs/plan/stage0_jenny_nano_plan.md`](file:///f:/projects/jenny/docs/plan/stage0_jenny_nano_plan.md)）。
+* **`docs/log/`**：开发过程中的实时工程日志与决策记录（当前活跃日志：[`docs/log/2026-10-17_stage0_kickoff.md`](file:///f:/projects/jenny/docs/log/2026-10-17_stage0_kickoff.md)）。
+* **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（当前活跃验收表：[`docs/tests/stage0_acceptance_criteria.md`](file:///f:/projects/jenny/docs/tests/stage0_acceptance_criteria.md)）。
 
 ---
 
-## 3. 当前进度与下一步待办 (Current Roadmap Status)
+## 3. 本地开发环境与可用工具链 (Local Environment)
+
+* **操作系统**：Windows
+* **工作区路径**：`f:\projects\jenny`
+* **已决定技术栈策略**：**暂不安装 Rust**，直接采用本地已安装的 **`Python 3.11 (uv)` + `LLVM clang.exe` (C99 后端)** 极速构建 Stage 0~2 原型验证器与评测实验室，未来直接迈向 Jenny 语言自举（Self-Hosting）。
+* **已安装可用工具路径**：
+  * **Git**：`2.49.0.windows.1`
+  * **C/C++ & LLVM 编译器**：`C:\Tools\LLVM\bin\clang.exe`、`C:\Tools\msys2\ucrt64\bin\gcc.exe`
+  * **Python & 包管理**：Python `3.11.9` + `uv` (`C:\Users\QiaoJie\.local\bin\uv.exe`)
+  * **Node.js**：`v24.15.0`
+
+---
+
+## 4. 当前进度与下一步待办 (Current Roadmap Status)
 
 * [x] 完成顶层设计宪章（`docs/design/哲学与总纲.md`）与 00~11 全套 v2.0 规范文档（`docs/design/specs/`）。
 * [x] 制定五阶渐进演进方案与 10 个种子验证任务规划（`docs/design/演进路线与最小验证集.md`）。
-* [x] 初始化仓库脚手架、Git 仓库、`README.md`、`AGENTS.md`、`MEMORY.md`。
-* [ ] **Next (Stage 0 - Step 1)**：在 `benchmarks/seed_10/` 中构建首批种子基准任务（`B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline`）的 `.jni` + `.jn` 与 Rust 对照代码，并运行 `benchmarks/eval/` 实测首份 Token 压缩比（TCR）报告。
-* [ ] **Next (Stage 0 - Step 2)**：在 `compiler/jenny-nano/` 中实现 `Jenny-Nano (v0.1)` 最小解析与 C99 转译验证器，跑通第一个 `.jni` + `.jn` $\rightarrow$ `clang.exe` 编译并执行 `@example` 的自动化闭环。
+* [x] 规范化 `docs/{design,plan,log,tests}` 目录体系，编写 Stage 0 开发计划、初始工程日志与测试验收文档。
+* [ ] **Next (Stage 0 - M1)**：在 `benchmarks/seed_10/` 中构建首批 3 个种子基准任务（`B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline`）的 `.jni` + `.jn` 与对照代码，运行 `benchmarks/eval/` 产出首份 Token 压缩比（TCR）实测报告并记录至 `docs/tests/`。
+* [ ] **Next (Stage 0 - M2)**：在 `compiler/jenny-nano/` 中实现 `Jenny-Nano (v0.1)` 解析器与 C99 契约织入转译器，调用 `C:\Tools\LLVM\bin\clang.exe` 跑通 `@example` 自动化测试闭环。

@@ -17,7 +17,7 @@
 
 1. **📄 文学化架构蓝图（`.jni`）与幕后实现（`.jn`）物理分离**
    * **原生 Markdown 即一等公民**：`<module>.jni` 蓝图文件的顶层直接就是自由排版的标准 Markdown 文档（无需任何 `///` 注释前缀），形式化接口定义内嵌于可由 IDE 默认折叠为状态胶囊的 ```` ```jenny ```` 块中。
-   * **人类只读蓝图，AI 负责实现**：人类只需阅读几십行图文并茂的 `.jni` 蓝图即可 100% 掌控模块边界；`<module>.jn` 具体实现由 AI 自动生成维护，且 `.jni` 天然充当**增量编译防火墙**（修改 `.jn` 实现，下游依赖模块 100% 零重编）。
+   * **人类只读蓝图，AI 负责实现**：人类只需阅读几十行图文并茂的 `.jni` 蓝图即可 100% 掌控模块边界；`<module>.jn` 具体实现由 AI 自动生成维护，且 `.jni` 天然充当**增量编译防火墙**（修改 `.jn` 实现，下游依赖模块 100% 零重编）。
 2. **🛡️ 编译器可验证的一等公民契约系统 (Design by Contract)**
    * 内置 `requires ... else Error`（前置条件自动织入）、`ensures (result / old)`（后置保证）、`invariant`（数据结构不变量）与 `@example`（编译期内置 Meta-VM 沙箱即时自动执行的黄金验收用例），让编译器替人类 100% 验收 AI 生成的代码。
 3. **🧬 AI 原生双轨内存与三态参数意图模型（彻底消灭 `&T` 套娃引用）**
@@ -38,13 +38,17 @@
 ```text
 jenny/
 ├── README.md                  # 项目总览与快速导航
-├── AGENTS.md                  # AI Coding Agent 协同开发规范与铁律
+├── AGENTS.md                  # AI Coding Agent 协同开发规范与 SOP 铁律
 ├── MEMORY.md                  # 项目架构决策记忆库与当前演进状态
-├── design/                    # 顶层架构设计与语言规范文档
-│   ├── 命名.md                 # Spinning Jenny 品牌与工具链命名体系
-│   ├── 哲学与总纲.md            # 《Jenny 语言设计宪章与 AI 原生架构总纲》
-│   ├── 演进路线与最小验证集.md    # 《v0.1 -> v1.0 五阶实证演进方案与 Jenny-Seed-10》
-│   └── specs/                 # 《Jenny 语言核心规范 v2.0》分卷 (00 ~ 11)
+├── docs/                      # 全项目文档中心 (设计、计划、日志、测试验收)
+│   ├── design/                # 顶层架构设计与语言规范文档
+│   │   ├── 命名.md             # Spinning Jenny 品牌与工具链命名体系
+│   │   ├── 哲学与总纲.md        # 《Jenny 语言设计宪章与 AI 原生架构总纲》
+│   │   ├── 演进路线与最小验证集.md # 《v0.1 -> v1.0 五阶实证演进方案与 Jenny-Seed-10》
+│   │   └── specs/             # 《Jenny 语言核心规范 v2.0》分卷 (00 ~ 11)
+│   ├── plan/                  # 各阶段开工前的研发计划文档
+│   ├── log/                   # 开发过程日志与技术决策记录
+│   └── tests/                 # 测试用例矩阵、基准实测数据与验收报告
 ├── compiler/                  # jennyc 编译器与验证器源码 (从 Stage 0 jenny-nano 起步)
 ├── benchmarks/                # JennyBench 量化实证评测集与对比实验脚本
 │   ├── seed_10/               # 首期 10 个黄金种子验证任务 (Jenny vs Rust/TS)
@@ -55,22 +59,27 @@ jenny/
 
 ---
 
-## 📖 核心设计文档索引 (Documentation Index)
+## 📖 核心文档索引 (Documentation Index)
 
-### 🏛️ 顶层宪章与演进蓝图
-* **[《Jenny 语言设计宪章与 AI 原生架构总纲》](jenny/design/%E5%93%B2%E5%AD%A6%E4%B8%8E%E6%80%BB%E7%BA%B2.md)**
-* **[《渐进式实证演进方案与最小验证集 (v0.1 -> v1.0)》](jenny/design/%E6%BC%94%E8%BF%9B%E8%B7%AF%E7%BA%BF%E4%B8%8E%E6%9C%80%E5%B0%8F%E9%AA%8C%E8%AF%81%E9%9B%86.md)**
-* **[《规范总纲与 v2.0 全景代码展示》](jenny/design/specs/00_index_and_overview.md)**
+### 🏛️ 顶层宪章与演进蓝图 (`docs/design/`)
+* **[《Jenny 语言设计宪章与 AI 原生架构总纲》](file:///f:/projects/jenny/docs/design/%E5%93%B2%E5%AD%A6%E4%B8%8E%E6%80%BB%E7%BA%B2.md)**
+* **[《渐进式实证演进方案与最小验证集 (v0.1 -> v1.0)》](file:///f:/projects/jenny/docs/design/%E6%BC%94%E8%BF%9B%E8%B7%AF%E7%BA%BF%E4%B8%8E%E6%9C%80%E5%B0%8F%E9%AA%8C%E8%AF%81%E9%9B%86.md)**
+* **[《规范总纲与 v2.0 全景代码展示》](file:///f:/projects/jenny/docs/design/specs/00_index_and_overview.md)**
 
-### 📘 十一大核心模块规范 (`design/specs/`)
-1. [01 — AI 原生双轨内存与参数意图模型 (v2.0)](jenny/design/specs/01_memory_and_ownership.md)
-2. [02 — 基础类型系统与代数数据类型 (ADT)](jenny/design/specs/02_types_and_adt.md)
-3. [03 — 词法、正交语法与控制流](jenny/design/specs/03_syntax_and_control_flow.md)
-4. [04 — Trait 契约、泛型系统与容器适配](jenny/design/specs/04_traits_and_generics.md)
-5. [05 — 三层渐进式错误截断与静态副作用契约系统 (v2.0)](jenny/design/specs/05_errors_and_effects.md)
-6. [06 — `@spin` 编译期白盒元编程与领域 DSL 模板库](jenny/design/specs/06_spin_metaprogramming.md)
-7. [07 — 并发模型（`Fiber`、结构化异步与无数据竞争并行）](jenny/design/specs/07_concurrency_and_fiber.md)
-8. [08 — 零胶水 C 互操作、WebAssembly 双后端与工程生态](jenny/design/specs/08_c_interop_wasm_and_ecosystem.md)
-9. [09 — 文学化架构蓝图（`.jni`）与一等公民契约系统](jenny/design/specs/09_literate_blueprint_and_contracts.md)
-10. [10 — 极速增量构建与零膨胀中间产物架构](jenny/design/specs/10_fast_compilation_and_anti_bloat.md)
-11. [11 — 语言-模型联合演进与量化实证工程 (PL-LLM Co-Design)](jenny/design/specs/11_llm_codesign_and_empirical_training.md)
+### 📋 工程计划、日志与测试验收 (`docs/{plan,log,tests}/`)
+* **当前研发计划**：[`docs/plan/stage0_jenny_nano_plan.md`](file:///f:/projects/jenny/docs/plan/stage0_jenny_nano_plan.md)
+* **工程开发日志**：[`docs/log/2026-10-17_stage0_kickoff.md`](file:///f:/projects/jenny/docs/log/2026-10-17_stage0_kickoff.md)
+* **测试与准出验收**：[`docs/tests/stage0_acceptance_criteria.md`](file:///f:/projects/jenny/docs/tests/stage0_acceptance_criteria.md)
+
+### 📘 十一大核心模块规范 (`docs/design/specs/`)
+1. [01 — AI 原生双轨内存与参数意图模型 (v2.0)](file:///f:/projects/jenny/docs/design/specs/01_memory_and_ownership.md)
+2. [02 — 基础类型系统与代数数据类型 (ADT)](file:///f:/projects/jenny/docs/design/specs/02_types_and_adt.md)
+3. [03 — 词法、正交语法与控制流](file:///f:/projects/jenny/docs/design/specs/03_syntax_and_control_flow.md)
+4. [04 — Trait 契约、泛型系统与容器适配](file:///f:/projects/jenny/docs/design/specs/04_traits_and_generics.md)
+5. [05 — 三层渐进式错误截断与静态副作用契约系统 (v2.0)](file:///f:/projects/jenny/docs/design/specs/05_errors_and_effects.md)
+6. [06 — `@spin` 编译期白盒元编程与领域 DSL 模板库](file:///f:/projects/jenny/docs/design/specs/06_spin_metaprogramming.md)
+7. [07 — 并发模型（`Fiber`、结构化异步与无数据竞争并行）](file:///f:/projects/jenny/docs/design/specs/07_concurrency_and_fiber.md)
+8. [08 — 零胶水 C 互操作、WebAssembly 双后端与工程生态](file:///f:/projects/jenny/docs/design/specs/08_c_interop_wasm_and_ecosystem.md)
+9. [09 — 文学化架构蓝图（`.jni`）与一等公民契约系统](file:///f:/projects/jenny/docs/design/specs/09_literate_blueprint_and_contracts.md)
+10. [10 — 极速增量构建与零膨胀中间产物架构](file:///f:/projects/jenny/docs/design/specs/10_fast_compilation_and_anti_bloat.md)
+11. [11 — 语言-模型联合演进与量化实证工程 (PL-LLM Co-Design)](file:///f:/projects/jenny/docs/design/specs/11_llm_codesign_and_empirical_training.md)

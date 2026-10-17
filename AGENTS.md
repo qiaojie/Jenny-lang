@@ -7,14 +7,27 @@
 ## 1. 启动前必读上下文 (Mandatory Onboarding)
 
 在修改任何代码、规范或实验脚本之前，Agent 必须按以下优先级检视项目记忆与宪章：
-1. **[`MEMORY.md`](docs/MEMORY.md)**：了解当前所处的演进阶段（Stage 0 ~ Stage 4）、已锁定的核心设计决策、本地工具链路径与最近的任务进展。
-2. **[`design/哲学与总纲.md`](docs/design/%E5%93%B2%E5%AD%A6%E4%B8%8E%E6%80%BB%E7%BA%B2.md)**：理解 Jenny 的六大核心架构法则（`.jni` 文学化蓝图与 `.jn` 分离、一等公民契约、三态参数模式、Token 经济学、防膨胀构建、PL-LLM 联合演进）。
-3. **[`design/演进路线与最小验证集.md`](design/%E6%BC%94%E8%BF%9B%E8%B7%AF%E7%BA%BF%E4%B8%8E%E6%9C%80%E5%B0%8F%E9%AA%8C%E8%AF%81%E9%9B%86.md)**：明确当前阶段的 In-Scope 特性子集与准出指标（Gate Criteria），严禁跨阶段过度工程化。
-4. **[`design/specs/00_index_and_overview.md`](docs/design/specs/00_index_and_overview.md)**：按需查阅 01 ~ 11 分卷详细语言规范。
+1. **[`MEMORY.md`](file:///f:/projects/jenny/MEMORY.md)**：了解当前所处的演进阶段（Stage 0 ~ Stage 4）、已锁定的核心设计决策、本地工具链路径与最近的任务进展。
+2. **[`docs/design/哲学与总纲.md`](file:///f:/projects/jenny/docs/design/%E5%93%B2%E5%AD%A6%E4%B8%8E%E6%80%BB%E7%BA%B2.md)**：理解 Jenny 的六大核心架构法则（`.jni` 文学化蓝图与 `.jn` 分离、一等公民契约、三态参数模式、Token 经济学、防膨胀构建、PL-LLM 联合演进）。
+3. **[`docs/design/演进路线与最小验证集.md`](file:///f:/projects/jenny/docs/design/%E6%BC%94%E8%BF%9B%E8%B7%AF%E7%BA%BF%E4%B8%8E%E6%9C%80%E5%B0%8F%E9%AA%8C%E8%AF%81%E9%9B%86.md)**：明确当前阶段的 In-Scope 特性子集与准出指标（Gate Criteria），严禁跨阶段过度工程化。
+4. **[`docs/design/specs/00_index_and_overview.md`](file:///f:/projects/jenny/docs/design/specs/00_index_and_overview.md)**：按需查阅 01 ~ 11 分卷详细语言规范。
 
 ---
 
-## 2. Jenny v2.0 语法与语义核心铁律（严禁退化为旧版 v1.0 或 Rust 习惯）
+## 2. 工程研发 SOP 铁律：`plan` $\rightarrow$ `log` $\rightarrow$ `tests`
+
+任何阶段的开发、重构或基准实验，必须严格遵循以下三步文档闭环纪律：
+
+1. **开工前先写计划 (`docs/plan/`)**：
+   * 在编写任何功能代码或实验脚本之前，必须先在 `docs/plan/` 下创建或更新对应的计划文档（明确目标、特性范围、模块拆分、交付物与预期指标）。
+2. **开发过程实时记录 (`docs/log/`)**：
+   * 在开发与调试过程中，必须在 `docs/log/` 下记录开发日志（包含关键实现决策、遇到的语法/编译摩擦点、修复方案及演进轨迹）。
+3. **测试与量化验收归档 (`docs/tests/`)**：
+   * 功能或实验完成后，必须在 `docs/tests/` 下记录完整的测试用例、量化实测数据（如 **TCR** Token 压缩比、**$\text{Pass}@1 / \text{Heal}@k$**、契约拦截率）与准出验收结论。
+
+---
+
+## 3. Jenny v2.0 语法与语义核心铁律（严禁退化为旧版 v1.0 或 Rust 习惯）
 
 在编写任何 `.jni`（蓝图）与 `.jn`（实现）示例或编译器测试时，必须严格遵守 **v2.0 AI 原生规范**：
 
@@ -36,11 +49,11 @@
 
 ---
 
-## 3. 渐进式实证演进纪律 (Empirical Co-Design Discipline)
+## 4. 渐进式实证演进纪律 (Empirical Co-Design Discipline)
 
 1. **小步快跑，数据说话**：
    * 任何新语法提案或编译器特性修改，优先在 `benchmarks/seed_10/` 上衡量五大指标（**TCR** Token 压缩比、**ECC** 上下文容量、**$\text{Pass}@1 / \text{Heal}@k$**、**SHR** 幻觉率、**HCS** 人类可读性）。
 2. **保持 `MEMORY.md` 实时更新**：
-   * 每当完成一个里程碑、拍板一项新的语言设计调整、或跑出一组新的基准实验数据后，Agent 必须主动将关键结论更新至 [`MEMORY.md`](docs/MEMORY.md)。
+   * 每当完成一个里程碑、拍板一项新的语言设计调整、或跑出一组新的基准实验数据后，Agent 必须主动将关键结论更新至 [`MEMORY.md`](file:///f:/projects/jenny/MEMORY.md)。
 3. **保持规范文档一致性**：
-   * 若语言特性发生演进，必须同步更新 `design/specs/` 下对应的分卷文档以及 `00_index_and_overview.md`，绝不允许文档间出现互相矛盾的旧语法。
+   * 若语言特性发生演进，必须同步更新 `docs/design/specs/` 下对应的分卷文档以及 `00_index_and_overview.md`，绝不允许文档间出现互相矛盾的旧语法。
