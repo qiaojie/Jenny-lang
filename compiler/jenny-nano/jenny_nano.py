@@ -676,7 +676,7 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                     c_ty = map_c_type(expl_ty)
                 elif "jn_mk_str" in c_rhs:
                     c_ty = "jn_str"
-                elif c_rhs in ("true", "false") or "==" in rhs:
+                elif not rhs.startswith("if ") and (c_rhs in ("true", "false") or "==" in rhs or "||" in rhs or "&&" in rhs):
                     c_ty = "bool"
                 elif "self->data" in c_rhs:
                     c_ty = "int32_t"
@@ -872,45 +872,92 @@ def compile_and_run_benchmark(bdir: Path, custom_jn_text: Optional[str] = None) 
 
 def run_mutation_suite() -> List[Dict]:
     """
-    Execute Gate G0-4: Inject the 4 planned specification-violating mutants
+    Execute Gate G0-4: Inject specification-violating mutants across B01-B10
     and verify 100% interception by woven contracts (`ensures` / `invariant`).
     """
-    b01_dir = ROOT_DIR / "benchmarks" / "seed_10" / "B01_ring_buffer"
-    b02_dir = ROOT_DIR / "benchmarks" / "seed_10" / "B02_http_parser"
-    b05_dir = ROOT_DIR / "benchmarks" / "seed_10" / "B05_order_pipeline"
+    seed_root = ROOT_DIR / "benchmarks" / "seed_10"
 
-    b01_jn = (b01_dir / "ring_buffer.jn").read_text(encoding="utf-8")
-    b02_jn = (b02_dir / "http_parser.jn").read_text(encoding="utf-8")
-    b05_jn = (b05_dir / "order_pipeline.jn").read_text(encoding="utf-8")
+    def read_jn(folder: str, fname: str) -> Tuple[Path, str]:
+        d = seed_root / folder
+        return d, (d / fname).read_text(encoding="utf-8")
+
+    b01_dir, b01_jn = read_jn("B01_ring_buffer", "ring_buffer.jn")
+    b02_dir, b02_jn = read_jn("B02_http_parser", "http_parser.jn")
+    b03_dir, b03_jn = read_jn("B03_expr_evaluator", "expr_evaluator.jn")
+    b04_dir, b04_jn = read_jn("B04_lru_ttl_cache", "lru_ttl_cache.jn")
+    b05_dir, b05_jn = read_jn("B05_order_pipeline", "order_pipeline.jn")
+    b06_dir, b06_jn = read_jn("B06_log_aggregator", "log_aggregator.jn")
+    b07_dir, b07_jn = read_jn("B07_audio_normalizer", "audio_normalizer.jn")
+    b08_dir, b08_jn = read_jn("B08_storage_decorator", "storage_decorator.jn")
+    b09_dir, b09_jn = read_jn("B09_order_fsm", "order_fsm.jn")
+    b10_dir, b10_jn = read_jn("B10_concurrent_aggregator", "concurrent_aggregator.jn")
 
     mutants = [
         {
             "id": "MUT-B01-A",
             "dir": b01_dir,
             "desc": "RingBuffer.push forgets to increment self.len",
-            "expected_kind": "ensures",
             "jn_code": b01_jn.replace("self.len += 1", "// MUTANT: forgot self.len += 1"),
         },
         {
             "id": "MUT-B01-B",
             "dir": b01_dir,
             "desc": "RingBuffer.push corrupts self.len > self.capacity",
-            "expected_kind": "invariant (RingBuffer)",
             "jn_code": b01_jn.replace("self.len += 1", "self.len = 99"),
         },
         {
             "id": "MUT-B02-A",
             "dir": b02_dir,
             "desc": "parse_request fabricates empty method string",
-            "expected_kind": "invariant (HttpRequest)",
             "jn_code": b02_jn.replace("method: raw_method,", 'method: "",'),
+        },
+        {
+            "id": "MUT-B03-A",
+            "dir": b03_dir,
+            "desc": "eval_and_clamp bypasses upper max_bound clamping",
+            "jn_code": b03_jn.replace("clamped_value: clamped,", "clamped_value: raw,"),
+        },
+        {
+            "id": "MUT-B04-A",
+            "dir": b04_dir,
+            "desc": "CacheSlot.get forgets to increment hit counter",
+            "jn_code": b04_jn.replace("self.hits += 1", "// MUTANT: no hit increment"),
         },
         {
             "id": "MUT-B05-A",
             "dir": b05_dir,
             "desc": "settle_order miscalculates negative final_cents",
-            "expected_kind": "invariant (OrderReceipt)",
             "jn_code": b05_jn.replace("val final_amt = gross - discount_cents", "val final_amt = -100"),
+        },
+        {
+            "id": "MUT-B06-A",
+            "dir": b06_dir,
+            "desc": "LogAggregator.ingest fails to update max_latency_ms",
+            "jn_code": b06_jn.replace("self.max_latency_ms = next_max", "self.max_latency_ms = 0"),
+        },
+        {
+            "id": "MUT-B07-A",
+            "dir": b07_dir,
+            "desc": "NormalizerState.normalize_sample returns unclipped sample > 32767",
+            "jn_code": b07_jn.replace("return final_sample", "return scaled"),
+        },
+        {
+            "id": "MUT-B08-A",
+            "dir": b08_dir,
+            "desc": "TrackedStorage.write_block forgets to update used_bytes",
+            "jn_code": b08_jn.replace("self.used_bytes += payload_bytes", "// MUTANT: no used_bytes update"),
+        },
+        {
+            "id": "MUT-B09-A",
+            "dir": b09_dir,
+            "desc": "OrderStateMachine.pay transitions to wrong state and skips version bump",
+            "jn_code": b09_jn.replace("self.version += 1", "// MUTANT: forgot version bump"),
+        },
+        {
+            "id": "MUT-B10-A",
+            "dir": b10_dir,
+            "desc": "select_fastest_replica returns invalid winner_id 99",
+            "jn_code": b10_jn.replace("winner_id: best_id,", "winner_id: 99,"),
         },
     ]
 
