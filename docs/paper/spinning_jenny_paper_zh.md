@@ -2,7 +2,7 @@
 
 **Spinning Jenny: Co-Designing an AI-Native Systems Programming Language with Literate Contracts, Dual-Track Memory, and Compiler-Guided Self-Healing**
 
-> **语言规范版本**：Jenny Language Specification v2.0（编译器原型：`jenny-flow` C99 Backend v1.0）  
+> **语言规范版本**：Jenny Language Specification v2.0（编译器原型：`jenny-flow` C99 Backend **v0.1**）  
 > **日期**：2026-10-17  
 > **开源仓库与可复现工件**：[`Spinning Jenny Repository`](../../README.md) · [`25 模块基准集 (B01~B25)`](../../benchmarks/) · [`Token 计量脚本`](../../benchmarks/eval/measure_tokens.py) · [`C99 原生编译器与运行时`](../../compiler/jenny-flow/)  
 > **English Edition**: [`spinning_jenny_paper_en.md`](./spinning_jenny_paper_en.md)
@@ -151,8 +151,8 @@ flowchart TB
    * **当前原型的精确覆盖范围与局限**：生成器静态筛选模块中所有“无接收者（自由函数）、参数与返回值均为只读标量（`i64/i32/u32/u16/u8/usize/bool` 或 `void`）、且声明了 `requires` 或 `ensures`”的函数。在 `B01`~`B25` 全集中，共有 **11 个模块中的 15 个标量自由函数**符合该条件（其余 13 个以结构体方法为主的模块以及 `B17` 的合格自由函数数为 0）。
    * 对每个合格函数，驱动器循环调用 **100 次**（前 16 次从 16 元常数边界表 `{-100, -10, -1, 0, 1, 2, 3, 4, 6, 8, 10, 16, 32, 50, 64, 100}` 取值，后 84 次使用 `xorshift64*` 在 `[-20, 99]` 区间采样），合计执行 **`15 × 100 = 1,500` 次标量函数调用**；随后将该模块内嵌的 `@example` 块循环重放 **20 次**（全库 `49 × 20 = 980` 次重放），每轮重放后调用 `jn_gc_collect_all()` 并读取运行时计数器验证 `jn_active_native_boxes() == 0`。两项合计按固定日程执行 **`2,480` 次调用（`1,500 + 980`）**。
    * **原型边界说明**：当前这 15 个函数的前置条件均采用 `requires ... else Error` 形式，非法输入会进入函数并走错误分支安全返回，而 `ensures` 后置断言仅织在正常成功返回路径上（且 `B03` `eval_binary` 与 `B10` `aggregate_both_sources` 仅含 `requires` 无 `ensures`）。支持结构体方法序列生成、基于 SMT 的 `requires` 输入域求解以及编译时开启 UBSan 检查，属于后续演进工作。
-3. **第三层（已实现回归套件）：26 项手写故障注入回归测试（`python compiler/jenny-flow/jenny_flow.py --mutate`）**：
-   仓库内置了 26 个针对特定缺陷模式的手写故障注入用例（包含 11 个触发 `@example` 契约沙箱退出码 `42` 的语义篡改用例，以及 15 个逐一对应 `E0101`~`E0403` 静态错误码的非法语法/借用/FFI 篡改用例），用于回归验证契约织入器与静态检查器的有效性。
+3. **第三层（已实现回归套件）：26 项手写故障注入回归测试（`jenny_nano.py --mutate` 与 `jenny_flow.py --mutate`）**：
+   仓库内置了 **26 个手写故障注入回归用例**：其中 **13 个为运行期契约防伪用例**（[`jenny_nano.py --mutate`](../../compiler/jenny-nano/jenny_nano.py) 中的 `MUT-B01-A/B` 及 `MUT-B02-A`~`MUT-B10-A` 共 11 项，加上 [`jenny_flow.py --mutate`](../../compiler/jenny-flow/jenny_flow.py) 中的 `MUT-B11-A`、`MUT-B12-A` 共 2 项，均触发 `@example` 契约沙箱退出码 `42`），另外 **13 个为编译期静态安全回归用例**（`jenny_flow.py --mutate` 中逐一对应 `E0106`、`E0201`~`E0206`、`E0305`~`E0307`、`E0401`~`E0403` 的 13 项静态错误注入），用于回归验证契约织入器与静态检查器的有效性。
 4. **第四层（未来工作规划）：跨模型重织差分回归（Differential Re-Weaving Oracle）**：
    未来当更换底层编码模型重新生成 `.jn` 时，计划利用同一随机种子并排运行新旧二进制以比对输出与内存轨迹（当前编译器尚未实现 `--diff` 命令）。
 
@@ -279,21 +279,20 @@ Jenny 废除了显式生命周期标注（`<'a>`），将对象存储划分为�
 
 ---
 
-### 7.3 RQ3：26 项手写故障回归套件（`--mutate`）与契约模糊测试原型（`--fuzz`）
+### 7.3 RQ3：26 项手写故障回归套件（`13` 运行期 + `13` 静态）与契约模糊测试原型（`--fuzz`）
 
-运行 `python compiler/jenny-flow/jenny_flow.py --mutate --fuzz` 的实测结果如下：
+分别运行 `python compiler/jenny-nano/jenny_nano.py --mutate` 与 `python compiler/jenny-flow/jenny_flow.py --mutate --fuzz` 的实测结果如下：
 
 1. **契约模糊测试与重放原型（`--fuzz`）**：
    在全部 **25/25 个模块**上，编译器生成的 `run_contract_fuzz_suite()` 均编译并运行成功（退出码 `0`）。如第 3.5 节所界定，该套件在 11 个模块的 **15 个标量自由函数上执行了 `1,500` 次边界与伪随机参数调用**，并在全部 25 个模块上对 **49 个 `@example` 块执行了 20 轮压力重放（`980` 次调用）**，合计完成 **`2,480` 次预定日程调用**；每轮重放并执行 `jn_gc_collect_all()` 后，动态读取的 `jn_active_native_boxes()` 计数器均为 **`0`**（输出快照见 [`.jenny-cache/fuzz_report.json`](../../.jenny-cache/fuzz_report.json)）。
-2. **11 项运行期契约防伪回归测试（Stage 0~1）**：
-   向实现中手写注入 11 处语义篡改（如 `MUT-B11-A` 将 `total_charged` 算错为 `sub - 100` 违反 `GatewayReceipt` 的 `invariant`、`MUT-B12-A` 跳过 `clamp_score` 上界违反 `ensures result <= 1000`），在编译期执行 `@example` 沙箱时 **11/11 全部触发契约断言并以退出码 `42` 终止**。
-3. **15 项编译期静态检查回归测试（Stage 1~4）**：
-   针对每个静态错误码构造的 15 个非法变异体（表 7.3），编译器静态检查器均返回了对应的预期错误码：
+2. **13 项运行期契约防伪回归测试（`11 + 2 = 13` 项）**：
+   * 在 [`jenny_nano.py --mutate`](../../compiler/jenny-nano/jenny_nano.py) 中向 `B01`~`B10` 注入 **11 项**语义篡改（`MUT-B01-A`、`MUT-B01-B` 及 `MUT-B02-A`~`MUT-B10-A`），**11/11** 均在 `@example` 沙箱执行时触发契约守卫并以退出码 `42` 终止；
+   * 在 [`jenny_flow.py --mutate`](../../compiler/jenny-flow/jenny_flow.py) 中向 `B11`~`B12` 注入 **2 项**语义篡改（`MUT-B11-A` 将 `total_charged` 算错为 `sub - 100` 违反 `GatewayReceipt` 的 `invariant`、`MUT-B12-A` 跳过 `clamp_score` 上界违反 `ensures result <= 1000`），**2/2** 均以退出码 `42` 终止。
+3. **13 项编译期静态检查回归测试（`jenny_flow.py --mutate`，Stage 2~4）**：
+   针对 `jenny_flow.py --mutate` 中构造的 **13 个静态违规变异体**（表 7.3；注：语法层面的 `E0101_FORBIDDEN_REF_SYNTAX`、`E0102_FORBIDDEN_LET_BINDING` 与 `E0108_MISSING_ENSURES_FIELD_MUTATION` 另由 `llm_eval_harness.py --provider mock` 及在线评测覆盖），编译器静态检查器均返回了对应的预期错误码：
 
-| 回归用例编号 | 目标模块 | 注入的非法语法 / 借用 / 元编程 / FFI 构造 | 实测捕获的静态错误码 | 结果 |
+| 回归用例编号 | 目标模块 | 注入的非法借用 / 视图 / 效应 / 元编程 / 闭包 / FFI 构造 | 实测捕获的静态错误码 | 结果 |
 | :--- | :--- | :--- | :--- | :---: |
-| `MUT-S1-E0101` | `B01_ring_buffer` | 在参数中书写 Rust 风格引用 `&mut self`（早期版本亦记作 `E0105`） | `E0101_FORBIDDEN_REF_SYNTAX` | ✅ 捕获 |
-| `MUT-S1-E0108` | `B07_audio_normalizer` | 函数体移除对 `ensures` 目标字段 `self.processed_samples` 的赋值 | `E0108_MISSING_ENSURES_FIELD_MUTATION` | ✅ 捕获 |
 | `MUT-S2-E0106` | `B13_pcm_frame_pipeline` | 在默认只读方法 `peak_energy(self)` 内修改字段 `self.s0 = 0` | `E0106_READONLY_PARAM_MUTATION` | ✅ 捕获 |
 | `MUT-S2-E0201` | `B13_pcm_frame_pipeline` | 在 `consume_and_archive(own frame)` 消耗所有权后再次访问 `frame` | `E0201_USE_AFTER_OWN` | ✅ 捕获 |
 | `MUT-S2-E0202` | `B16_lru_doubly_linked` | 调用 `link_two_nodes(mut n1, mut n1)` 对同一变量同时发起两次 `mut` 借用 | `E0202_CONFLICTING_MUT_BORROW` | ✅ 捕获 |
@@ -312,7 +311,7 @@ Jenny 废除了显式生命周期标注（`<'a>`），将对象存储划分为�
 
 ### 7.4 RQ4：本地 `3B` 模型 (`qwen2.5-coder:3b`) 骨架补全与辅助自愈实测（完全对齐归档 JSON）
 
-我们在本机 RTX 3050 (4GB VRAM) 上使用 Ollama 运行未微调的 `qwen2.5-coder:3b`（`Q4_K_M`，digest `b93def06ea1b...`，`temperature = 0.0`，`seed = 42`）， 四个阶段共 **18 个代表性基准模块**上执行了在线评测（其余 6 个早期 Stage 0 模块 `B02, B03, B04, B08, B09, B10` 与 Stage 4b 新增的 `B25` 仅用于编译器与 Token 基准测试，未纳入此 18 题在线评测集）。
+我们在本机 RTX 3050 (4GB VRAM) 上使用 Ollama 运行未微调的 `qwen2.5-coder:3b`（`Q4_K_M`，digest `b93def06ea1b...`，`temperature = 0.0`，`seed = 42`），在四个阶段的 **18 个代表性基准模块**上执行了在线评测（其余 6 个早期 Stage 0 模块 `B02, B03, B04, B08, B09, B10` 与 Stage 4b 新增的 `B25` 仅用于编译器与 Token 基准测试，未纳入此 18 题在线评测集）。
 
 **实验设定说明**：在 Round 1，评测脚本 [`llm_eval_harness.py`](../../benchmarks/eval/llm_eval_harness.py) 向模型提供 Jenny 语法速查卡（随阶段演进为 `391` / `389` / `360` Tokens）、整份 `.jni` 蓝图（含 Markdown 与 `@example`）以及 `jenny_flow.py --skeleton` 生成的函数签名骨架，要求模型补全 `.jn` 函数体。若 Round 1 未通过，在 Round $\ge 2$ 中，评测脚本一方面将 `--ai-json` 诊断反馈给模型重新生成，另一方面调用 `apply_ai_json_fixes()` 对明确的语法错误码（如 `E0102` `let` $\rightarrow$ `val`、`E0107`、`E0108`）执行确定性词元替换辅助修复。四个阶段归档 JSON 的逐阶段实测结果汇总如下：
 
@@ -460,8 +459,9 @@ Jenny 废除了显式生命周期标注（`<'a>`），将对象存储划分为�
    python benchmarks/eval/measure_tokens.py
    ```
    输出 JSON 自动保存至 [`.jenny-cache/token_metrics_snapshot.json`](../../.jenny-cache/token_metrics_snapshot.json)。
-2. **复现表 7.3 的 26 项故障回归套件、49 个 `@example` 原生沙箱与 `.jni` ABI 防火墙**：
+2. **复现表 7.3 的 26 项故障回归套件（`11 + 15`）、49 个 `@example` 原生沙箱与 `.jni` ABI 防火墙**：
    ```powershell
+   python compiler/jenny-nano/jenny_nano.py --mutate
    python compiler/jenny-flow/jenny_flow.py --mutate --build-native
    ```
 3. **复现第 3.5 节与第 7.3 节的 `--fuzz` 契约调用与重放套件（`1,500` 标量调用 + `980` 重放 = `2,480`）**：

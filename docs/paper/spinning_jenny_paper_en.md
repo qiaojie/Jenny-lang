@@ -1,6 +1,6 @@
 # Spinning Jenny: Co-Designing an AI-Native Systems Programming Language with Literate Contracts, Dual-Track Memory, and Compiler-Guided Self-Healing
 
-> **Language Specification Version**: Jenny Language Specification v2.0 (Compiler Prototype: `jenny-flow` C99 Backend v1.0)  
+> **Language Specification Version**: Jenny Language Specification v2.0 (Compiler Prototype: `jenny-flow` C99 Backend v0.1)  
 > **Date**: October 17, 2026  
 > **Artifact & Reproducibility Suite**: [`Spinning Jenny Repository`](../../README.md) · [`25-Module Benchmark Suite (B01–B25)`](../../benchmarks/) · [`Token Measurement Script`](../../benchmarks/eval/measure_tokens.py) · [`C99 Native Transpiler & Runtime`](../../compiler/jenny-flow/)  
 > **Chinese Full Edition**: [`spinning_jenny_paper_zh.md`](./spinning_jenny_paper_zh.md)
@@ -55,8 +55,8 @@ Instead of asking an LLM to write separate `_test` files alongside implementatio
 2. **Layer 2 (Implemented Prototype — Scalar Contract Fuzzing & `@example` Stress Replay, `python compiler/jenny-flow/jenny_flow.py --fuzz`)**:
    * Synthesizes `static void run_contract_fuzz_suite(void)` (invoked via `-2`).
    * **Exact Scope & Prototype Limitations**: Currently selects free functions whose parameters and return types are read-only scalars (`i64/i32/u32/u16/u8/usize/bool` or `void`) and that declare `requires` or `ensures`. Across `B01`–`B25`, **15 scalar free functions across 11 modules** match this filter (100 iterations each = **`1,500` scalar calls** using a 16-constant boundary table `{-100, -10, -1, 0, 1, 2, 3, 4, 6, 8, 10, 16, 32, 50, 64, 100}` for `i < 16` and `xorshift64*` in `[-20, 99]` for `i >= 16`). It then replays all **49 `@example` blocks 20 times (`980` replays)**, calling `jn_gc_collect_all()` and dynamically asserting `jn_active_native_boxes() == 0` after each round, totaling **`2,480` scheduled invocations (`1,500 + 980`)**. Currently, `requires ... else Error` clauses execute as in-function error returns rather than pre-call solvers, `ensures` runs on `ok` return paths, and stateful struct method sequence synthesis is left to future work.
-3. **Layer 3 (Implemented Regression Suite — 26 Hand-Crafted Fault Injections, `python compiler/jenny-flow/jenny_flow.py --mutate`)**:
-   A regression suite of **26 hand-written fault-injection cases**: 11 semantic contract-violation mutants caught at runtime by `@example` assertions (exit code `42`) and 15 static violation mutants caught at compile time by diagnostic codes `E0101`–`E0403`.
+3. **Layer 3 (Implemented Regression Suite — 26 Hand-Crafted Fault Injections, `jenny_nano.py --mutate` + `jenny_flow.py --mutate`)**:
+   A regression suite of **26 hand-written fault-injection cases**: **13 runtime contract-violation mutants** (11 in `jenny_nano.py --mutate` + 2 in `jenny_flow.py --mutate`, caught at runtime by `@example` assertions with exit code `42`) and **13 static violation mutants** (in `jenny_flow.py --mutate`, caught at compile time by diagnostic codes `E0106`, `E0201`–`E0206`, `E0305`–`E0307`, `E0401`–`E0403`).
 4. **Layer 4 (Future Work — Differential Re-Weaving Oracle)**: Side-by-side binary differential testing across model upgrades is planned as future work.
 
 ---
@@ -124,7 +124,7 @@ All experiments were executed on an `Intel Core i7-13700H`, `32GB DDR5`, `NVIDIA
 | **`B25_closure_lifetimes`** | 3-track closures `fn` / `*fn[own sig]` (`_jn_closure_drop_1`) / `^fn` | 420 / 420 | 266 / 491 | 248 | `1.7595` | `0.5905` / `0.5905` | `jn_box_fn_drop` $\rightarrow$ `active_native_boxes() == 0` |
 
 ### 5.3 RQ3: 26-Case Fault-Injection Regression Suite (`--mutate`) & Fuzz Prototype (`--fuzz`)
-* **26 Fault-Injection Regression Cases (`--mutate`)**: Across the 11 hand-crafted Stage 0–1 contract-violation mutants, the `@example` native sandbox fails with exit code `42`; across the 15 hand-crafted Stage 1–4 static safety mutants (`E0101`/`E0106`/`E0108`/`E0201`–`E0206`/`E0305`–`E0307`/`E0401`–`E0403`), the compiler returns the expected diagnostic code (`26/26`).
+* **26 Fault-Injection Regression Cases (`jenny_nano.py --mutate` + `jenny_flow.py --mutate`)**: Across the **13 hand-crafted runtime contract-violation mutants** (11 in Stage 0 `jenny_nano.py --mutate` + 2 in Stage 1 `jenny_flow.py --mutate`), the `@example` native sandbox fails with exit code `42`; across the **13 hand-crafted static safety mutants** (`E0106`, `E0201`–`E0206`, `E0305`–`E0307`, `E0401`–`E0403` in `jenny_flow.py --mutate`), the compiler returns the expected diagnostic code (`26/26`).
 * **Contract Fuzzing & Replay Prototype (`--fuzz`)**: Across all **25/25 modules**, `run_contract_fuzz_suite()` executes **`1,500` scalar free-function calls** (15 functions $\times$ 100 iterations) and **`980` `@example` stress replays** (49 blocks $\times$ 20 rounds = **`2,480` total invocations**), dynamically verifying `jn_active_native_boxes() == 0` after each round ([`.jenny-cache/fuzz_report.json`](../../.jenny-cache/fuzz_report.json)).
 
 ### 5.4 RQ4: Local `3B` LLM (`qwen2.5-coder:3b`) Skeleton Completion & Assisted Self-Healing (`n = 18`)

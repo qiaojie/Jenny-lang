@@ -1,9 +1,9 @@
 # 评审意见：Spinning Jenny 论文（v1.0 预印本）
 
 > **评审对象**：[中文全文](./spinning_jenny_paper_zh.md)、[英文节本](./spinning_jenny_paper_en.md)  
-> **评审日期**：2026-10-17；同日追加第 10 节（中文 3.5 / 英文 3.4 测试论述）  
-> **对照产物**：[`measure_tokens.py`](../../benchmarks/eval/measure_tokens.py) 当日重跑结果、[`jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h)、[`jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 的 `run_contract_fuzz_suite`、[`stage2` 验收](../tests/stage2_acceptance_criteria.md)、[`stage3` 验收](../tests/stage3_acceptance_criteria.md)、[`stage4` 验收](../tests/stage4_acceptance_criteria.md)  
-> **建议去向**：数字与运行时描述改完之前，不宜按 OOPSLA / PLDI / ICSE 全文或「旗舰技术报告」口径公开。设计假设收束后，更适合 Onward!、PLATEAU、HATRA 或 arXiv 系统预印本。
+> **评审日期**：2026-10-17。同日追加第 10 节（中文 3.5 / 英文 3.4 测试论述）；同日再追加第 11 节（对修订稿 v1.1 的复审）。第 1–10 节记录的是修订前稿件。修订稿的结论以第 11 节为准。  
+> **对照产物**：[`measure_tokens.py`](../../benchmarks/eval/measure_tokens.py)、[`token_metrics_snapshot.json`](../../.jenny-cache/token_metrics_snapshot.json)、[`fuzz_report.json`](../../.jenny-cache/fuzz_report.json)、四份 Ollama JSON、[`jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h)、[`jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py)、[`jenny_nano.py`](../../compiler/jenny-nano/jenny_nano.py)  
+> **建议去向**：见第 11 节。修订稿做完该节列出的三处小修后，适合作为 arXiv 系统预印本或 Onward! / PLATEAU 技术报告。不宜在题头写成已经过双盲审稿，也不宜按 OOPSLA / PLDI / ICSE 全文的实证强度送审。
 
 ---
 
@@ -298,3 +298,71 @@ B16 的 Jenny 实现是分配两个节点、连边、求和。[`lru_doubly_linke
 4. **第四层**：移到未来工作。差分比对和跨模型重织都还没有命令，也没有结果。
 
 中文第 7.3 节、英文第 3.4 节和第 6.2 节重复了同一组 `2,480` 和四层说法，需要一起改。命令名写实际入口 `python compiler/jenny-flow/jenny_flow.py --fuzz`。仓库里没有 `jenny test` 子命令。
+
+---
+
+## 11. 复审：修订稿 v1.1
+
+> **范围**：修订后的中文全文与英文节本（稿头自标 v1.1）。第 1–10 节针对的是修订前的文本，不自动适用于这一稿。  
+> **对照工件**：[`token_metrics_snapshot.json`](../../.jenny-cache/token_metrics_snapshot.json)、[`fuzz_report.json`](../../.jenny-cache/fuzz_report.json)、[`.jenny-cache/phase1_ollama_qwen3b_eval.json`](../../.jenny-cache/phase1_ollama_qwen3b_eval.json)、[`.spun/ollama_stage2_eval_report.json`](../../.spun/ollama_stage2_eval_report.json)、[`.spun/stage3_ollama_eval.json`](../../.spun/stage3_ollama_eval.json)、[`.spun/stage4_ollama_eval.json`](../../.spun/stage4_ollama_eval.json)，以及 `jenny_flow.py` / `jenny_nano.py` 的 `--mutate` 入口。  
+> **本节结论**：**小修。** 上一轮的阻断问题已经处理。改完下面三处后，可以作 arXiv 系统预印本或 Onward! / PLATEAU 技术报告。题头不要写成「经双盲同行评审」。实证强度仍不够 OOPSLA / PLDI / ICSE 全文。
+
+### 11.1 已与工件对齐的部分
+
+代码口径的计量和 [`token_metrics_snapshot.json`](../../.jenny-cache/token_metrics_snapshot.json) 一致：
+
+| 指标 | 修订稿 | 快照 |
+| :--- | ---: | ---: |
+| Rust 全量 | 19,339 | 19,339 |
+| Rust 生产代码（不含 `#[cfg(test)]`） | 14,985 | 14,985 |
+| Jenny 代码（`.jni` 围栏 + `.jn`） | 13,215 | 13,215 |
+| `.jn` | 4,248 | 4,248 |
+| TCR / 相对生产代码 | 0.6833 / 0.8819 | 0.6833 / 0.8819 |
+| `TCR_impl` / `TCR_impl/prod` | 0.2197 / 0.2835 | 0.2197 / 0.2835 |
+| `B01`–`B24` TCR | 0.6594 | 0.6594 |
+| `B25` TCR | 1.7595 | 1.7595 |
+| `B19`–`B21` 手写 `.jn` / `.spun/` | 292 / 1,141 | 292 / 1,141 |
+
+Stage 0 相对 Rust 生产代码的 `1.1223`、`B25` 的负结果、表 7.2 的真实目录名，都写进正文了。
+
+[`fuzz_report.json`](../../.jenny-cache/fuzz_report.json) 为 25/25 通过，标量调用 `1,500`，`@example` 重放 `980`，合计 `2,480`。第 3.5 节写明了覆盖范围：11 个模块里的 15 个标量自由函数；`requires ... else` 不是输入求解器；`ensures` 只织在成功返回路径；`--diff` 尚未实现。当前生成器对采样值乘了 `0x2545F4914F6CDD1D`，`xorshift64*` 这个名称成立。`leak_check` 改为读取 `jn_active_native_boxes()`。
+
+四份 Ollama JSON 与表 7.4 一致：Phase 1 `4/6`，Phase 2 `1/5`，Phase 3 `3/4`，Phase 4 `1/3`，合计 `Pass@1 = 9/18`，`Heal@2 = 18/18`。首轮失败分类（7 次只有 `E0102`，1 次 `E0107`，1 次 `E0102` 加 `E0108`）与归档相符。正文写明 Round 2 含 `apply_ai_json_fixes()`。
+
+第 4.2 节把当前运行时写成 1024 槽 `calloc` 表，Immix 放在第 9 节。`E0108` 被限定为 AST 赋值存在性检查。威胁、相关工作和未来工作已经分开。
+
+### 11.2 散文 token 比快照每题多 4
+
+快照中的围栏外 Markdown 是 **`5,040`**，全文档 token 是 **`18,255`**，`TCR_doc_all = 0.9439`。中文第 7.1 节和英文第 5.1 节写的是 **`5,140`**、**`18,355`**、**`0.9491`**。
+
+附录 A 的散文列在全部 25 题上都比快照多 4。`25 × 4 = 100`，正好是 `5,140 − 5,040`。代码列与快照一致，只有散文列没有锁到 [`token_metrics_snapshot.json`](../../.jenny-cache/token_metrics_snapshot.json)。附录却写「全部数值由脚本自动生成并锁定于该 JSON」。
+
+这一列应改成快照原值。中英文正文里的 `5,140`、`18,355`、`0.9491` 一起改成 `5,040`、`18,255`、`0.9439`。
+
+### 11.3 26 项回归不能由论文中的那一条命令复现
+
+两个入口里的用例是：
+
+| 入口 | 运行期（退出码 42） | 静态错误码 | 合计 |
+| :--- | :--- | ---: | ---: |
+| [`jenny_nano.py --mutate`](../../compiler/jenny-nano/jenny_nano.py) | 11 个：`MUT-B01-A`、`MUT-B01-B`、`MUT-B02-A` … `MUT-B10-A` | 0 | 11 |
+| [`jenny_flow.py --mutate`](../../compiler/jenny-flow/jenny_flow.py) | 2 个：`MUT-B11-A`、`MUT-B12-A` | 13 个（`E0106`、`E0201`–`E0206`、`E0305`–`E0307`、`E0401`–`E0403`） | 15 |
+| **两入口相加** | **13** | **13** | **26** |
+
+正文把这 26 项写成「11 个运行期 + 15 个静态」，并把 `MUT-B11-A`、`MUT-B12-A` 当作那 11 项的例子。这两个用例属于 flow 的另外 2 项，不属于 nano 的 11 项。附录 B 只给出 `python compiler/jenny-flow/jenny_flow.py --mutate --build-native`，这条命令跑不到 nano 的 11 项。
+
+表 7.3 的 `MUT-S1-E0101` 和 `MUT-S1-E0108` 在上述两个入口里都没有对应用例。检查器里有 `E0101_FORBIDDEN_REF_SYNTAX` 和 `E0108_MISSING_ENSURES_FIELD_MUTATION` 这两个错误码，但 `--mutate` 没有注入这两条。
+
+修订时按程序拆开计数：nano 11 项运行期，flow 2 项运行期加 13 项静态。删掉表中不存在的两行，或把它们补进 `jenny_flow.py` 的变异列表后再保留。复现清单要同时写上 `python compiler/jenny-nano/jenny_nano.py --mutate`。
+
+### 11.4 题头与两处用字
+
+稿头「经双盲同行评审修订版」不宜保留。文首链接的 [`spinning_jenny_paper_review.md`](./spinning_jenny_paper_review.md) 与 [`review_v1.md`](./review_v1.md) 是仓库内评审记录，不是会议双盲审稿。投稿或挂 arXiv 时，这一句会变成过程陈述。改成「根据仓库内评审意见修订」。
+
+摘要有一处「接口與」，第 7.1 节有一处「同時」，是繁体字，改成「与」「同时」。
+
+### 11.5 复审结论
+
+上一轮指出的总表、假模块名、Pass@1 与验收记录冲突、Immix 现状、四层测试过写、以及把未运行的多 Agent 写成贡献，在这一稿里已经收回。
+
+剩下的修改是：散文列改成快照的 `5,040` / `18,255` / `0.9439`；26 项回归按两个程序拆开，并处理表 7.3 里没有实现的两行；题头去掉「双盲」。改完之后，这篇的主张就停在它实际测量的范围内：单文件基准上的 token 差、一个 C99 转译原型、一份分入口的手写回归，以及 18 道带骨架和确定性修补的 3B 补全。

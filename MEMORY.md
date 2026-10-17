@@ -1,7 +1,7 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
 > **最后更新**：2026-10-17  
-> **当前演进阶段**：**Stage 0 (`v0.1`) ~ Stage 4 (`Jenny-Native v1.0`) 五阶演进全部完成 ✅（25/25 模块含三轨闭包 `B25` C99 原生编译全通过 + `.jni` ABI 防火墙 `0.0ms` 热缓存 + 15/15 变异 100% 拦截 + 本地 3B 模型 100% Heal@2）**
+> **当前演进阶段**：**`v0.1` (`Jenny-Proto v0.1.0`) 原型阶段全部完成 ✅（含内部 Stage 0~4 五步演进、25/25 单文件微基准 `B01`~`B25` C99 原生编译、`49/49 @example`、`26/26` 故障回归、`2,480` 次 `--fuzz` 调用与本地 3B 模型 18 题 `Heal@2 = 100%`）$\rightarrow$ 下一阶段目标：`v0.2` (`Jenny-Std`：以构建 `std` 标准库为真实战场并全面对标 Rust `std`，详见 [`docs/roadmap/roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md))**
 
 ---
 
@@ -42,18 +42,18 @@
 5. **极速增量构建与防膨胀架构（Module 10）**：
    * 汲取 Rust `target/` 膨胀教训：建立 `.jni` 蓝图编译防火墙（只改 `.jn` 下游零重编）、Debug 默认字典传递多态 vs Release 单态化、默认轻量行号表（Line-Tables-Only）与 Split DWARF、以及 2GB 定额 LRU 内容寻址缓存。
 6. **PL-LLM 联合实证演进体系（Module 11）**：
-   * 以五大指标（TCR, ECC, $\text{Pass}@1/\text{Heal}@k$, SHR, HCS）和编译器内嵌可验证奖励强化学习（Compiler-in-the-Loop RLVR）驱动语言从 `Jenny-Nano (v0.1)` 分五阶段渐进演进。
+   * 以五大指标（TCR, ECC, $\text{Pass}@1/\text{Heal}@k$, SHR, HCS）和编译器内嵌可验证奖励强化学习（Compiler-in-the-Loop RLVR）驱动语言按版本号（`v0.1` $\rightarrow$ `v0.2` $\rightarrow$ `v1.0`）渐进演进。
 
 ---
 
 ## 2. 仓库文档目录架构与研发 SOP (`ROADMAP.md` & `docs/`)
 
-* **[`ROADMAP.md`](./ROADMAP.md)**：全局五阶工程演进路线图与里程碑状态追踪沙盘（`v0.1 -> v1.0`）。
+* **[`ROADMAP.md`](./ROADMAP.md)** & **[`docs/roadmap/`](./docs/roadmap/)**：全局版本演进路线图总索引（`v0.1 -> v1.0`）及分版本详细路线图档案（[`roadmap_v0.1.md`](./docs/roadmap/roadmap_v0.1.md) 已完成归档、[`roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md) 下一版本规划）。
 * **`docs/design/`**：核心架构宪章（`哲学与总纲.md`）、演进蓝图（`演进路线与最小验证集.md`）、跨语言生命期实证基线（[`对象生命期管理_AI跨语言痛点与实证基线.md`](./docs/design/对象生命期管理_AI跨语言痛点与实证基线.md)）与 `specs/00~11` 语言规范。
 * **`docs/plan/`**：各阶段与模块开工前的开发计划文档（已完成：[`stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)、[`stage0_seed10_expansion_plan.md`](./docs/plan/stage0_seed10_expansion_plan.md)、[`stage1_jenny_flow_plan.md`](./docs/plan/stage1_jenny_flow_plan.md)、[`phase1_local_llm_eval_plan.md`](./docs/plan/phase1_local_llm_eval_plan.md)、[`stage2_jenny_mem_plan.md`](./docs/plan/stage2_jenny_mem_plan.md)、[`stage3_jenny_spin_plan.md`](./docs/plan/stage3_jenny_spin_plan.md)、[`stage4_jenny_native_plan.md`](./docs/plan/stage4_jenny_native_plan.md)、[`stage4_closure_lifetimes_plan.md`](./docs/plan/stage4_closure_lifetimes_plan.md)、[`jenny_paper_outline.md`](./docs/plan/jenny_paper_outline.md)）。
 * **`docs/log/`**：开发过程中的实时工程日志与决策记录（已记录：[`2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)、[`2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md)、[`2026-10-17_stage1_execution_log.md`](./docs/log/2026-10-17_stage1_execution_log.md)、[`2026-10-17_phase1_local_llm_eval_log.md`](./docs/log/2026-10-17_phase1_local_llm_eval_log.md)、[`2026-10-17_stage2_execution_log.md`](./docs/log/2026-10-17_stage2_execution_log.md)、[`2026-10-17_stage3_execution_log.md`](./docs/log/2026-10-17_stage3_execution_log.md)、[`2026-10-17_stage4_execution_log.md`](./docs/log/2026-10-17_stage4_execution_log.md)）。
 * **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（已通过：[`stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)、[`stage1_acceptance_criteria.md`](./docs/tests/stage1_acceptance_criteria.md)、[`phase1_local_llm_eval_report.md`](./docs/tests/phase1_local_llm_eval_report.md)、[`vscode_jenny_extension_report.md`](./docs/tests/vscode_jenny_extension_report.md)、[`stage2_acceptance_criteria.md`](./docs/tests/stage2_acceptance_criteria.md)、[`stage3_acceptance_criteria.md`](./docs/tests/stage3_acceptance_criteria.md)、[`stage4_acceptance_criteria.md`](./docs/tests/stage4_acceptance_criteria.md)、[`jenny_v1_retrospective_and_cross_lang_comparison.md`](./docs/tests/jenny_v1_retrospective_and_cross_lang_comparison.md)）。
-* **`docs/paper/`**：学术论文与开源旗舰技术白皮书（已完成中英双版：[`spinning_jenny_paper_zh.md`](./docs/paper/spinning_jenny_paper_zh.md)、[`spinning_jenny_paper_en.md`](./docs/paper/spinning_jenny_paper_en.md)）。
+* **`docs/paper/`**：学术论文与同行审稿档案（已完成中英双版及审稿记录：[`spinning_jenny_paper_zh.md`](./docs/paper/spinning_jenny_paper_zh.md)、[`spinning_jenny_paper_en.md`](./docs/paper/spinning_jenny_paper_en.md)、[`spinning_jenny_paper_review.md`](./docs/paper/spinning_jenny_paper_review.md)、[`review_v2.md`](./docs/paper/review_v2.md)）。
 
 ---
 
