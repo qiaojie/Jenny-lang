@@ -1,0 +1,1126 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Jenny-Flow (v0.2) Stage 1 Compiler, Contract Weaver & C99 Transpiler.
+
+Upgrades Jenny-Nano (v0.1) with Stage 1 capabilities:
+  1. 16-Byte Register-Inline `JnAnyError` (`sizeof(JnAnyError) == 16`) via `jenny_rt.h`.
+  2. 16-Slot Thread-Local Zero-Cost Error Trace RingBuffer (`trace_depth()`).
+  3. In-place error recovery `catch err { ... }` and dynamic downcasting `err is Variant`.
+  4. Pipe operator `x |> f(a, b)` linear dataflow expansion.
+  5. Named arguments at call sites `f(key: val, ...)` verified against `.jni` blueprints.
+  6. Optional types `T?` (`null`, `some(x)`) and null-coalescing `a ?? b`.
+  7. LLM Tolerant Lexer recovery (harmless trailing `;` stripped & counted) + `--ai-json` diagnostics.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+CLANG_PATH = Path(r"C:\Tools\LLVM\bin\clang.exe")
+ROOT_DIR = Path(__file__).resolve().parents[2]
+RT_HEADER_PATH = ROOT_DIR / "compiler" / "jenny-flow" / "jenny_rt.h"
+
+
+@dataclass
+class FieldDecl:
+    name: str
+    ty: str
+    default: Optional[str] = None
+
+
+@dataclass
+class StructDecl:
+    name: str
+    fields: List[FieldDecl] = field(default_factory=list)
+    invariants: List[str] = field(default_factory=list)
+
+
+@dataclass
+class EnumDecl:
+    name: str
+    variants: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ParamDecl:
+    mode: str  # "borrow" (default), "mut", "own"
+    name: str
+    ty: str
+
+
+@dataclass
+class RequiresClause:
+    cond: str
+    else_err: Optional[str] = None
+
+
+@dataclass
+class FnSpec:
+    name: str
+    struct_owner: Optional[str]
+    params: List[ParamDecl]
+    ret_ty: str
+    err_ty: Optional[str]
+    requires: List[RequiresClause] = field(default_factory=list)
+    ensures: List[str] = field(default_factory=list)
+    body_lines: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ExampleBlock:
+    title: str
+    body_lines: List[str]
+
+
+@dataclass
+class ModuleAST:
+    name: str
+    enums: Dict[str, EnumDecl] = field(default_factory=dict)
+    structs: Dict[str, StructDecl] = field(default_factory=dict)
+    functions: Dict[str, FnSpec] = field(default_factory=dict)
+    examples: List[ExampleBlock] = field(default_factory=list)
+    tolerant_semicolons: int = 0
+
+
+def strip_comments_and_semi(line: str, ast: Optional[ModuleAST] = None) -> str:
+    in_str = False
+    cleaned = line
+    for i, ch in enumerate(line):
+        if ch == '"' and (i == 0 or line[i - 1] != "\\"):
+            in_str = not in_str
+        elif not in_str and line[i : i + 2] == "//":
+            cleaned = line[:i]
+            break
+    cleaned = cleaned.rstrip()
+    if cleaned.endswith(";") and not cleaned.startswith("//"):
+        if ast is not None:
+            ast.tolerant_semicolons += 1
+        cleaned = cleaned[:-1].rstrip()
+    return cleaned
+
+
+def extract_jenny_fenced_code(jni_text: str) -> str:
+    blocks = re.findall(r"```jenny\s*\n(.*?)```", jni_text, flags=re.DOTALL)
+    return "\n".join(blocks)
+
+
+def parse_param_list(param_str: str, struct_owner: Optional[str]) -> List[ParamDecl]:
+    params: List[ParamDecl] = []
+    if not param_str.strip():
+        return params
+    for raw_p in param_str.split(","):
+        p = raw_p.strip()
+        if not p:
+            continue
+        if p == "self":
+            params.append(ParamDecl("borrow", "self", struct_owner or "Self"))
+        elif p == "mut self":
+            params.append(ParamDecl("mut", "self", struct_owner or "Self"))
+        elif p == "own self":
+            params.append(ParamDecl("own", "self", struct_owner or "Self"))
+        else:
+            m = re.match(r"^(?:(mut|own)\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+)$", p)
+            if not m:
+                raise ValueError(f"Invalid parameter syntax: {p}")
+            mode = m.group(1) or "borrow"
+            params.append(ParamDecl(mode, m.group(2), m.group(3).strip()))
+    return params
+
+
+def parse_return_spec(ret_str: str) -> Tuple[str, Optional[str]]:
+    ret_str = ret_str.strip()
+    if ret_str.endswith("!") and "!" not in ret_str[:-1]:
+        return ret_str[:-1].strip(), "AnyError"
+    if "!" in ret_str:
+        parts = ret_str.split("!", 1)
+        return parts[0].strip(), parts[1].strip()
+    return ret_str, None
+
+
+def parse_jni_blueprint(jni_text: str) -> ModuleAST:
+    code = extract_jenny_fenced_code(jni_text)
+    ast = ModuleAST(name="unnamed")
+    lines = [strip_comments_and_semi(l, ast) for l in code.splitlines()]
+
+    i = 0
+    n = len(lines)
+    current_impl: Optional[str] = None
+
+    while i < n:
+        line = lines[i].strip()
+        if not line:
+            i += 1
+            continue
+
+        if line.startswith("module "):
+            ast.name = line.split()[1].strip()
+            i += 1
+            continue
+
+        if current_impl and line == "}":
+            current_impl = None
+            i += 1
+            continue
+
+        m_enum = re.match(r"^pub\s+enum\s+([A-Za-z0-9_]+)\s*\{", line)
+        if m_enum:
+            ename = m_enum.group(1)
+            variants = []
+            i += 1
+            while i < n and lines[i].strip() != "}":
+                v = lines[i].strip().rstrip(",")
+                if v:
+                    variants.append(v)
+                i += 1
+            ast.enums[ename] = EnumDecl(name=ename, variants=variants)
+            i += 1
+            continue
+
+        m_struct = re.match(r"^pub\s+struct\s+([A-Za-z0-9_]+)\s*\{", line)
+        if m_struct:
+            sname = m_struct.group(1)
+            fields: List[FieldDecl] = []
+            invariants: List[str] = []
+            i += 1
+            while i < n and lines[i].strip() != "}":
+                sline = lines[i].strip()
+                if not sline:
+                    i += 1
+                    continue
+                if sline.startswith("invariant") and sline.endswith("{"):
+                    i += 1
+                    while i < n and lines[i].strip() != "}":
+                        inv = lines[i].strip()
+                        if inv:
+                            invariants.append(inv)
+                        i += 1
+                    i += 1
+                    continue
+                m_field = re.match(
+                    r"^pub\s+([A-Za-z0-9_]+)\s*:\s*([^=,]+)(?:=\s*([^,]+))?,?$",
+                    sline,
+                )
+                if m_field:
+                    fields.append(
+                        FieldDecl(
+                            name=m_field.group(1).strip(),
+                            ty=m_field.group(2).strip(),
+                            default=m_field.group(3).strip() if m_field.group(3) else None,
+                        )
+                    )
+                i += 1
+            ast.structs[sname] = StructDecl(name=sname, fields=fields, invariants=invariants)
+            i += 1
+            continue
+
+        m_impl = re.match(r"^impl\s+([A-Za-z0-9_]+)\s*\{", line)
+        if m_impl:
+            current_impl = m_impl.group(1)
+            i += 1
+            continue
+
+        if line.startswith("pub fn "):
+            sig_lines = [line]
+            while "->" not in " ".join(sig_lines) or sig_lines[-1].endswith(","):
+                i += 1
+                sig_lines.append(lines[i].strip())
+            full_sig = " ".join(sig_lines)
+            m_fn = re.match(
+                r"^pub\s+fn\s+([A-Za-z0-9_]+)\s*\((.*)\)\s*->\s*(.+)$", full_sig
+            )
+            if not m_fn:
+                raise ValueError(f"Cannot parse fn signature in .jni: {full_sig}")
+            fn_name = m_fn.group(1)
+            params = parse_param_list(m_fn.group(2), current_impl)
+            ret_ty, err_ty = parse_return_spec(m_fn.group(3))
+            reqs: List[RequiresClause] = []
+            enss: List[str] = []
+            i += 1
+            while i < n:
+                cline = lines[i].strip()
+                if cline.startswith("requires "):
+                    r_body = cline[len("requires ") :].strip()
+                    if " else " in r_body:
+                        cond_p, err_p = r_body.split(" else ", 1)
+                        reqs.append(RequiresClause(cond_p.strip(), err_p.strip()))
+                    else:
+                        reqs.append(RequiresClause(r_body, None))
+                    i += 1
+                elif cline.startswith("ensures "):
+                    enss.append(cline[len("ensures ") :].strip())
+                    i += 1
+                else:
+                    break
+            key = f"{current_impl}.{fn_name}" if current_impl else fn_name
+            ast.functions[key] = FnSpec(
+                name=fn_name,
+                struct_owner=current_impl,
+                params=params,
+                ret_ty=ret_ty,
+                err_ty=err_ty,
+                requires=reqs,
+                ensures=enss,
+            )
+            continue
+
+        m_ex = re.match(r'^@example\("([^"]+)"\)\s*\{', line)
+        if m_ex:
+            title = m_ex.group(1)
+            body: List[str] = []
+            depth = 1
+            i += 1
+            while i < n and depth > 0:
+                raw_l = lines[i]
+                depth += raw_l.count("{") - raw_l.count("}")
+                if depth > 0:
+                    body.append(raw_l.strip())
+                i += 1
+            ast.examples.append(ExampleBlock(title=title, body_lines=body))
+            continue
+
+        i += 1
+
+    return ast
+
+
+def validate_v2_syntax_or_diagnose(jn_text: str, module_name: str) -> List[Dict]:
+    """
+    Validate Jenny v2.0 syntax rules on .jn code and return structured `--ai-json`
+    diagnostics with deterministic quick-fix suggestions if any violation is found.
+    """
+    diagnostics: List[Dict] = []
+    for line_no, raw_line in enumerate(jn_text.splitlines(), start=1):
+        stripped = strip_comments_and_semi(raw_line)
+        if not stripped:
+            continue
+        # Check forbidden &self / &mut / &T
+        m_ref = re.search(r"(?<!&)&(?!&)\s*(mut\s+self|self|mut\s+[A-Za-z_]|[A-Za-z_])", stripped)
+        if m_ref:
+            bad = m_ref.group(0)
+            fix = bad.lstrip("&").strip()
+            diagnostics.append(
+                {
+                    "code": "E0101_FORBIDDEN_REF_SYNTAX",
+                    "module": module_name,
+                    "line": line_no,
+                    "offending_token": bad,
+                    "message": "Jenny v2.0 forbids `&T`, `&self`, and `&mut self`. Parameters are read-only borrows by default; use `mut` for in-place mutation.",
+                    "suggested_replacement": fix,
+                }
+            )
+        # Check forbidden `let ` instead of `val ` / `var `
+        if re.search(r"^\s*let\s+", stripped):
+            diagnostics.append(
+                {
+                    "code": "E0102_FORBIDDEN_LET_BINDING",
+                    "module": module_name,
+                    "line": line_no,
+                    "offending_token": "let",
+                    "message": "Jenny v2.0 uses `val` for immutable bindings and `var` for mutable bindings instead of `let`.",
+                    "suggested_replacement": stripped.replace("let mut ", "var ").replace("let ", "val "),
+                }
+            )
+    return diagnostics
+
+
+def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
+    lines = [strip_comments_and_semi(l, ast) for l in jn_text.splitlines()]
+    i = 0
+    n = len(lines)
+    current_impl: Optional[str] = None
+
+    while i < n:
+        line = lines[i].strip()
+        if not line or line.startswith("module "):
+            i += 1
+            continue
+
+        m_impl = re.match(r"^impl\s+([A-Za-z0-9_]+)\s*\{", line)
+        if m_impl:
+            current_impl = m_impl.group(1)
+            i += 1
+            continue
+
+        if current_impl and line == "}":
+            current_impl = None
+            i += 1
+            continue
+
+        if line.startswith("pub fn ") or line.startswith("fn "):
+            is_pub = line.startswith("pub fn ")
+            sig_lines = [line]
+            while not sig_lines[-1].endswith("{"):
+                i += 1
+                sig_lines.append(lines[i].strip())
+            full_sig = " ".join(sig_lines)
+            m_fn = re.match(
+                r"^(?:pub\s+)?fn\s+([A-Za-z0-9_]+)\s*\((.*)\)\s*->\s*([^{]+)\{$", full_sig
+            )
+            if not m_fn:
+                raise ValueError(f"Cannot parse fn header in .jn: {full_sig}")
+            fn_name = m_fn.group(1)
+            key = f"{current_impl}.{fn_name}" if current_impl else fn_name
+            if key not in ast.functions:
+                if is_pub:
+                    raise ValueError(f"Public function `{key}` in .jn is missing from .jni blueprint!")
+                params = parse_param_list(m_fn.group(2), current_impl)
+                ret_ty, err_ty = parse_return_spec(m_fn.group(3))
+                # Register private helper function before public functions
+                new_fns = {
+                    key: FnSpec(
+                        name=fn_name,
+                        struct_owner=current_impl,
+                        params=params,
+                        ret_ty=ret_ty,
+                        err_ty=err_ty,
+                    )
+                }
+                new_fns.update(ast.functions)
+                ast.functions = new_fns
+
+            body: List[str] = []
+            depth = 1
+            i += 1
+            while i < n and depth > 0:
+                raw_l = lines[i]
+                depth += raw_l.count("{") - raw_l.count("}")
+                if depth > 0 and raw_l.strip():
+                    body.append(raw_l)
+                i += 1
+            ast.functions[key].body_lines = body
+            continue
+
+        i += 1
+
+
+# ============================================================================
+# Stage 1 C99 Transpiler: Pipe |>, Named Args, Optional ??, Catch, RingBuffer
+# ============================================================================
+
+
+def map_c_type(jn_ty: str) -> str:
+    jn_ty = jn_ty.strip()
+    if jn_ty.endswith("?"):
+        base = jn_ty[:-1].strip()
+        return f"JnOpt_{base}"
+    m_arr = re.match(r"^\[(\d+)\](.+)$", jn_ty)
+    if m_arr:
+        return map_c_type(m_arr.group(2))
+    mapping = {
+        "i32": "int32_t",
+        "i64": "int64_t",
+        "u8": "uint8_t",
+        "u32": "uint32_t",
+        "u64": "uint64_t",
+        "usize": "size_t",
+        "f64": "double",
+        "bool": "bool",
+        "str": "jn_str",
+        "void": "int32_t",
+    }
+    return mapping.get(jn_ty, jn_ty)
+
+
+def c_fn_name(spec: FnSpec) -> str:
+    if spec.struct_owner:
+        return f"{spec.struct_owner}_{spec.name}"
+    return spec.name
+
+
+def result_typedef_name(spec: FnSpec) -> str:
+    return f"Res_{c_fn_name(spec)}"
+
+
+def expand_pipe_operator(expr: str) -> str:
+    """
+    Expand left-to-right pipe chains `lhs |> fn1(a) |> fn2(b, c)`
+    into standard nested calls `fn2(fn1(lhs, a), b, c)`.
+    """
+    if "|>" not in expr:
+        return expr
+    stages = [s.strip() for s in expr.split("|>")]
+    acc = stages[0]
+    for stage in stages[1:]:
+        m_call = re.match(r"^([A-Za-z_][A-Za-z0-9_.]*)\((.*)\)$", stage)
+        if m_call:
+            fname = m_call.group(1)
+            args_str = m_call.group(2).strip()
+            if not args_str:
+                acc = f"{fname}({acc})"
+            elif "_" in [a.strip() for a in args_str.split(",")]:
+                replaced_args = [acc if a.strip() == "_" else a.strip() for a in args_str.split(",")]
+                acc = f"{fname}({', '.join(replaced_args)})"
+            else:
+                acc = f"{fname}({acc}, {args_str})"
+        else:
+            acc = f"{stage}({acc})"
+    return acc
+
+
+def normalize_named_args_in_call(expr: str, ast: ModuleAST) -> str:
+    """
+    Verify and normalize named arguments at call sites `fn_name(k1: v1, k2: v2)`
+    against the parameter order declared in `.jni`.
+    """
+    def repl_call(m):
+        fname = m.group(1)
+        args_body = m.group(2).strip()
+        if not args_body or ":" not in args_body:
+            return m.group(0)
+        fspec = ast.functions.get(fname)
+        if not fspec:
+            return m.group(0)
+        raw_parts = [p.strip() for p in args_body.split(",")]
+        arg_map: Dict[str, str] = {}
+        positional: List[str] = []
+        for p in raw_parts:
+            if ":" in p:
+                k, v = p.split(":", 1)
+                k = k.strip()
+                v = v.strip()
+                arg_map[k] = v
+            else:
+                positional.append(p)
+        if not arg_map:
+            return m.group(0)
+        non_self_params = [param.name for param in fspec.params if param.name != "self"]
+        ordered_vals: List[str] = []
+        for idx, pname in enumerate(non_self_params):
+            if pname in arg_map:
+                ordered_vals.append(arg_map[pname])
+            elif idx < len(positional):
+                ordered_vals.append(positional[idx])
+            else:
+                raise ValueError(f"Missing argument `{pname}` in call to `{fname}`")
+        return f"{fname}({', '.join(ordered_vals)})"
+
+    return re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\(((?:[^()]|\([^()]*\))*)\)", repl_call, expr)
+
+
+def translate_expr(
+    expr: str,
+    ast: ModuleAST,
+    current_fn: Optional[FnSpec] = None,
+    old_map: Optional[Dict[str, str]] = None,
+    ptr_vars: Optional[set] = None,
+) -> str:
+    s = expr.strip()
+    ptr_vars = ptr_vars or set()
+
+    # 1. Expand pipe operator `|>`
+    s = expand_pipe_operator(s)
+
+    # 2. Normalize named arguments `f(k: v, ...)` before expanding inner call macros
+    s = normalize_named_args_in_call(s, ast)
+
+    # 3. Replace `old(...)` snapshots
+    if old_map:
+        for orig_old, snap_var in old_map.items():
+            s = s.replace(f"old({orig_old})", snap_var)
+
+    # 4. Replace inline `if cond { a } else { b }` expression with C ternary
+    m_if_expr = re.match(r"^if\s+(.+?)\s*\{\s*(.+?)\s*\}\s*else\s*\{\s*(.+?)\s*\}$", s)
+    if m_if_expr:
+        c_cond = translate_expr(m_if_expr.group(1), ast, current_fn, old_map, ptr_vars)
+        c_a = translate_expr(m_if_expr.group(2), ast, current_fn, old_map, ptr_vars)
+        c_b = translate_expr(m_if_expr.group(3), ast, current_fn, old_map, ptr_vars)
+        return f"(({c_cond}) ? ({c_a}) : ({c_b}))"
+
+    # 5. Handle null-coalescing `a ?? b` -> `jn_coalesce_i64(a, b)`
+    if "??" in s:
+        lhs_opt, rhs_def = s.split("??", 1)
+        c_lhs = translate_expr(lhs_opt.strip(), ast, current_fn, old_map, ptr_vars)
+        c_rhs = translate_expr(rhs_def.strip(), ast, current_fn, old_map, ptr_vars)
+        return f"jn_coalesce_i64({c_lhs}, {c_rhs})"
+
+    # 6. Handle `some(v)` and `null`
+    s = re.sub(r"\bsome\(([^)]+)\)", r"jn_some_i64(\1)", s)
+    s = re.sub(r"\bnull\b", "jn_null_i64()", s)
+
+    # 7. Handle `trace_depth()` builtin
+    s = re.sub(r"\btrace_depth\(\)", "jn_last_trace_depth()", s)
+
+    # 8. Replace string literals "abc" with jn_mk_str("abc")
+    def str_repl(m):
+        lit = m.group(0)
+        return f"jn_mk_str({lit})"
+
+    s = re.sub(r'(?<!jn_mk_str\()"[^"]*"', str_repl, s)
+
+    # 9. Replace `x.as<T>()` with `((c_type)(x))`
+    def cast_repl(m):
+        inner = m.group(1)
+        target_t = map_c_type(m.group(2))
+        return f"(({target_t})({inner}))"
+
+    s = re.sub(r"([A-Za-z0-9_.]+)\.as<([A-Za-z0-9_]+)>\(\)", cast_repl, s)
+
+    # 10. Replace Enum.Variant with ErrTag_Enum_Variant
+    for ename, edecl in ast.enums.items():
+        for v in edecl.variants:
+            s = re.sub(rf"\b{ename}\.{v}\b", f"ErrTag_{ename}_{v}", s)
+
+    # 11. Replace Struct.new(...) with Struct_new(...)
+    for sname in ast.structs:
+        s = re.sub(rf"\b{sname}\.new\s*\(", f"{sname}_new(", s)
+
+    # 12. Replace method calls on structs
+    for key, fspec in ast.functions.items():
+        if fspec.struct_owner:
+            mname = fspec.name
+            cname = c_fn_name(fspec)
+
+            def method_repl(m, cname=cname):
+                recv = m.group(1)
+                args = m.group(2).strip()
+                recv_arg = recv if recv in ptr_vars else f"&{recv}"
+                if args:
+                    return f"{cname}({recv_arg}, {args})"
+                return f"{cname}({recv_arg})"
+
+            s = re.sub(rf"\b([A-Za-z_][A-Za-z0-9_]*)\.{mname}\(([^)]*)\)", method_repl, s)
+
+    # 13. Replace pointer field accesses `self.` -> `self->`
+    for pv in ptr_vars:
+        s = re.sub(rf"\b{pv}\.", f"{pv}->", s)
+
+    # 14. Replace string equality `a == jn_mk_str(...)`
+    s = re.sub(
+        r"([A-Za-z0-9_.\->]+)\s*==\s*(jn_mk_str\([^)]+\))",
+        r"jn_str_eq(\1, \2)",
+        s,
+    )
+
+    return s
+
+
+def transpile_module_to_c99(ast: ModuleAST) -> str:
+    out: List[str] = []
+    out.append("/* Auto-generated by Jenny-Flow v0.2 C99 Transpiler (.spun/c99_build) */")
+    out.append('#include "../../compiler/jenny-flow/jenny_rt.h"')
+    out.append("")
+
+    # 1. Emit unified Error Tag enum
+    out.append("typedef enum {")
+    out.append("    ErrTag_None = 0,")
+    for ename, edecl in ast.enums.items():
+        for v in edecl.variants:
+            out.append(f"    ErrTag_{ename}_{v},")
+    out.append("} JnErrTag;")
+    out.append("")
+
+    # 2. Emit Struct definitions and Invariant checkers
+    for sname, sdecl in ast.structs.items():
+        out.append(f"typedef struct {sname} {{")
+        for f in sdecl.fields:
+            m_arr = re.match(r"^\[(\d+)\](.+)$", f.ty)
+            if m_arr:
+                elem_c = map_c_type(m_arr.group(2))
+                out.append(f"    {elem_c} {f.name}[{m_arr.group(1)}];")
+            else:
+                out.append(f"    {map_c_type(f.ty)} {f.name};")
+        out.append(f"}} {sname};")
+        out.append("")
+
+        out.append(f"static inline void {sname}_check_invariant(const {sname}* self, const char* fn_ctx) {{")
+        for inv in sdecl.invariants:
+            c_inv = translate_expr(inv, ast, ptr_vars={"self"})
+            escaped_inv = inv.replace('"', '\\"')
+            out.append(f'    if (!({c_inv})) jn_contract_fail("invariant ({sname})", fn_ctx, "{escaped_inv}");')
+        out.append("}")
+        out.append("")
+
+    # 3. Emit Result typedefs using 16-Byte `JnAnyError`
+    for key, fspec in ast.functions.items():
+        if fspec.err_ty:
+            rname = result_typedef_name(fspec)
+            val_c = map_c_type(fspec.ret_ty)
+            out.append(f"typedef struct {{ bool is_err; JnAnyError err; {val_c} val; }} {rname};")
+    out.append("")
+
+    # 4. Emit Function Implementations with Woven Contracts & RingBuffer Error Tracing
+    for key, fspec in ast.functions.items():
+        cname = c_fn_name(fspec)
+        ret_c = result_typedef_name(fspec) if fspec.err_ty else map_c_type(fspec.ret_ty)
+
+        ptr_vars = set()
+        c_params = []
+        for p in fspec.params:
+            if p.name == "self":
+                ptr_vars.add("self")
+                const_q = "" if p.mode == "mut" else "const "
+                c_params.append(f"{const_q}{p.ty}* self")
+            else:
+                c_params.append(f"{map_c_type(p.ty)} {p.name}")
+        param_sig = ", ".join(c_params) if c_params else "void"
+
+        out.append(f"{ret_c} {cname}({param_sig}) {{")
+
+        # 4a. Entry Invariant Check
+        for p in fspec.params:
+            if p.ty in ast.structs:
+                if p.name == "self":
+                    out.append(f'    {p.ty}_check_invariant(self, "{key}:entry");')
+                else:
+                    out.append(f'    {p.ty}_check_invariant(&{p.name}, "{key}:entry");')
+
+        # 4b. Precondition (`requires`) checks
+        for req_idx, req in enumerate(fspec.requires):
+            c_cond = translate_expr(req.cond, ast, fspec, ptr_vars=ptr_vars)
+            if req.else_err and fspec.err_ty:
+                c_err = translate_expr(req.else_err, ast, fspec, ptr_vars=ptr_vars)
+                out.append(f"    if (!({c_cond})) {{")
+                out.append(f'        JnAnyError _e = jn_err_raise({c_err}, 0, "{ast.name}", "{key}", {req_idx + 1});')
+                out.append(f"        return ({ret_c}){{ .is_err = true, .err = _e }};")
+                out.append("    }")
+            else:
+                escaped = req.cond.replace('"', '\\"')
+                out.append(f'    if (!({c_cond})) jn_contract_fail("requires", "{key}", "{escaped}");')
+
+        # 4c. Snapshot `old(expr)` variables needed by `ensures`
+        old_map: Dict[str, str] = {}
+        for ens in fspec.ensures:
+            for m_old in re.finditer(r"old\(([^)]+)\)", ens):
+                orig_expr = m_old.group(1).strip()
+                if orig_expr not in old_map:
+                    snap_name = f"_old_{len(old_map)}"
+                    old_map[orig_expr] = snap_name
+                    c_snap_expr = translate_expr(orig_expr, ast, fspec, ptr_vars=ptr_vars)
+                    out.append(f"    size_t {snap_name} = (size_t)({c_snap_expr});")
+
+        def emit_exit_checks(result_var: Optional[str]) -> List[str]:
+            checks: List[str] = []
+            if "self" in ptr_vars and fspec.struct_owner in ast.structs:
+                checks.append(f'    {fspec.struct_owner}_check_invariant(self, "{key}:exit");')
+            if result_var and fspec.ret_ty in ast.structs:
+                checks.append(f'    {fspec.ret_ty}_check_invariant(&{result_var}, "{key}:return");')
+            for ens in fspec.ensures:
+                c_ens = translate_expr(ens, ast, fspec, old_map=old_map, ptr_vars=ptr_vars)
+                escaped = ens.replace('"', '\\"')
+                checks.append(f'    if (!({c_ens})) jn_contract_fail("ensures", "{key}", "{escaped}");')
+            return checks
+
+        # 4d. Translate function body statements
+        b_idx = 0
+        blines = [l.strip() for l in fspec.body_lines if l.strip()]
+        while b_idx < len(blines):
+            stmt = blines[b_idx]
+
+            # Handle `guard <cond> else { raise <Err> }`
+            if stmt.startswith("guard ") and stmt.endswith("else {"):
+                g_cond = stmt[len("guard ") : -len("else {")].strip()
+                b_idx += 1
+                inner_stmt = blines[b_idx]
+                b_idx += 1
+                if b_idx < len(blines) and blines[b_idx] == "}":
+                    b_idx += 1
+                m_raise = re.match(r"^raise\s+(.+)$", inner_stmt)
+                if not m_raise:
+                    raise ValueError(f"Expected raise inside guard else: {inner_stmt}")
+                c_cond = translate_expr(g_cond, ast, fspec, ptr_vars=ptr_vars)
+                c_err = translate_expr(m_raise.group(1), ast, fspec, ptr_vars=ptr_vars)
+                out.append(f"    if (!({c_cond})) {{")
+                out.append(f'        JnAnyError _e = jn_err_raise({c_err}, 0, "{ast.name}", "{key}", {b_idx});')
+                out.append(f"        return ({ret_c}){{ .is_err = true, .err = _e }};")
+                out.append("    }")
+                continue
+
+            # Handle `val x = primary_call(...) catch err { fallback_call(...)? }`
+            m_catch = re.match(
+                r"^(?:val|var)\s+([A-Za-z0-9_]+)\s*=\s*(.+?)\s+catch\s+([A-Za-z0-9_]+)\s*\{\s*(.+?)\?\s*\}$",
+                stmt,
+            )
+            if m_catch:
+                vname = m_catch.group(1)
+                prim_expr = m_catch.group(2).strip()
+                fb_expr = m_catch.group(4).strip()
+                prim_fn_name = prim_expr.split("(")[0].strip()
+                fb_fn_name = fb_expr.split("(")[0].strip()
+                prim_spec = ast.functions[prim_fn_name]
+                fb_spec = ast.functions[fb_fn_name]
+                prim_res_ty = result_typedef_name(prim_spec)
+                fb_res_ty = result_typedef_name(fb_spec)
+                val_ty = map_c_type(prim_spec.ret_ty)
+                c_prim = translate_expr(prim_expr, ast, fspec, ptr_vars=ptr_vars)
+                c_fb = translate_expr(fb_expr, ast, fspec, ptr_vars=ptr_vars)
+                out.append(f"    {val_ty} {vname};")
+                out.append(f"    {prim_res_ty} _prim_{vname} = {c_prim};")
+                out.append(f"    if (!_prim_{vname}.is_err) {{")
+                out.append(f"        {vname} = _prim_{vname}.val;")
+                out.append("    } else {")
+                out.append(f"        {fb_res_ty} _fb_{vname} = {c_fb};")
+                out.append(f"        if (_fb_{vname}.is_err) {{")
+                out.append(f'            JnAnyError _pe = jn_err_propagate(_fb_{vname}.err, "{ast.name}", "{key}", {b_idx + 1});')
+                out.append(f"            return ({ret_c}){{ .is_err = true, .err = _pe }};")
+                out.append("        }")
+                out.append(f"        {vname} = _fb_{vname}.val;")
+                out.append("    }")
+                b_idx += 1
+                continue
+
+            # Handle `return StructName { ... }`
+            if stmt.startswith("return ") and stmt.endswith("{"):
+                sname = stmt[len("return ") : -1].strip()
+                field_inits: List[str] = []
+                b_idx += 1
+                while b_idx < len(blines) and blines[b_idx] != "}":
+                    fline = blines[b_idx].rstrip(",")
+                    m_fi = re.match(r"^([A-Za-z0-9_]+)\s*:\s*(.+)$", fline)
+                    if m_fi:
+                        fname = m_fi.group(1)
+                        fval = m_fi.group(2).strip()
+                        if fval.startswith("[") and fval.endswith("]"):
+                            c_fval = "{" + fval[1:-1] + "}"
+                        else:
+                            c_fval = translate_expr(fval, ast, fspec, ptr_vars=ptr_vars)
+                        field_inits.append(f".{fname} = {c_fval}")
+                    b_idx += 1
+                b_idx += 1
+                out.append(f"    {sname} result = ({sname}){{ {', '.join(field_inits)} }};")
+                out.extend(emit_exit_checks("result"))
+                if fspec.err_ty:
+                    out.append(f"    return ({ret_c}){{ .is_err = false, .val = result }};")
+                else:
+                    out.append("    return result;")
+                continue
+
+            # Handle single-line `return <expr>`
+            if stmt.startswith("return "):
+                ret_expr = stmt[len("return ") :].strip()
+                c_ret = translate_expr(ret_expr, ast, fspec, ptr_vars=ptr_vars)
+                val_c = map_c_type(fspec.ret_ty)
+                out.append(f"    {val_c} result = {c_ret};")
+                out.extend(emit_exit_checks("result"))
+                if fspec.err_ty:
+                    out.append(f"    return ({ret_c}){{ .is_err = false, .val = result }};")
+                else:
+                    out.append("    return result;")
+                b_idx += 1
+                continue
+
+            # Handle `val x = fn_call(...)?` error propagation `?`
+            m_try = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)\s*=\s*(.+)\?$", stmt)
+            if m_try:
+                vname = m_try.group(1)
+                call_expr = m_try.group(2).strip()
+                c_call = translate_expr(call_expr, ast, fspec, ptr_vars=ptr_vars)
+                called_fn_name = c_call.split("(")[0].strip()
+                called_spec = ast.functions[called_fn_name]
+                called_res_ty = result_typedef_name(called_spec)
+                called_val_ty = map_c_type(called_spec.ret_ty)
+                out.append(f"    {called_res_ty} _try_{vname} = {c_call};")
+                out.append(f"    if (_try_{vname}.is_err) {{")
+                out.append(f'        JnAnyError _pe = jn_err_propagate(_try_{vname}.err, "{ast.name}", "{key}", {b_idx + 1});')
+                out.append(f"        return ({ret_c}){{ .is_err = true, .err = _pe }};")
+                out.append("    }")
+                out.append(f"    {called_val_ty} {vname} = _try_{vname}.val;")
+                b_idx += 1
+                continue
+
+            # Handle `val/var x = expr`
+            m_decl = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)(?:\s*:\s*([A-Za-z0-9_?]+))?\s*=\s*(.+)$", stmt)
+            if m_decl:
+                vname = m_decl.group(1)
+                expl_ty = m_decl.group(2)
+                rhs = m_decl.group(3).strip()
+                c_rhs = translate_expr(rhs, ast, fspec, ptr_vars=ptr_vars)
+                if expl_ty:
+                    c_ty = map_c_type(expl_ty)
+                elif "jn_mk_str" in c_rhs:
+                    c_ty = "jn_str"
+                elif not rhs.startswith("if ") and (
+                    c_rhs in ("true", "false") or "==" in rhs or "||" in rhs or "&&" in rhs
+                ):
+                    c_ty = "bool"
+                elif "self->data" in c_rhs:
+                    c_ty = "int32_t"
+                else:
+                    c_ty = "int64_t"
+                out.append(f"    {c_ty} {vname} = {c_rhs};")
+                b_idx += 1
+                continue
+
+            c_stmt = translate_expr(stmt, ast, fspec, ptr_vars=ptr_vars)
+            out.append(f"    {c_stmt};")
+            b_idx += 1
+
+        if fspec.ret_ty == "void":
+            out.extend(emit_exit_checks(None))
+            if fspec.err_ty:
+                out.append(f"    return ({ret_c}){{ .is_err = false, .val = 0 }};")
+            else:
+                out.append("    return 0;")
+
+        out.append("}")
+        out.append("")
+
+    # 5. Emit @example test runners and main()
+    for idx, ex in enumerate(ast.examples):
+        out.append(f"static void run_example_{idx}(void) {{")
+        b_idx = 0
+        ex_lines = [l.strip() for l in ex.body_lines if l.strip()]
+        while b_idx < len(ex_lines):
+            stmt = ex_lines[b_idx]
+
+            if stmt.startswith("while ") and stmt.endswith("{"):
+                w_cond = stmt[len("while ") : -1].strip()
+                out.append(f"    while ({translate_expr(w_cond, ast)}) {{")
+                b_idx += 1
+                continue
+            if stmt == "}":
+                out.append("    }")
+                b_idx += 1
+                continue
+
+            m_assert_is = re.match(r"^assert\(([A-Za-z0-9_]+)\s+is\s+([A-Za-z0-9_.]+)\)$", stmt)
+            if m_assert_is:
+                vname = m_assert_is.group(1)
+                expected_tag = translate_expr(m_assert_is.group(2), ast)
+                escaped = stmt.replace('"', '\\"')
+                out.append(
+                    f'    if (!({vname}.is_err && {vname}.err.err_tag == {expected_tag})) jn_contract_fail("example_assert", "example_{idx}", "{escaped}");'
+                )
+                b_idx += 1
+                continue
+
+            m_assert = re.match(r"^assert\((.+)\)$", stmt)
+            if m_assert:
+                inner = m_assert.group(1).strip()
+                inner = re.sub(r"([A-Za-z0-9_.]+\([^)]*\))!", r"\1.val", inner)
+                c_inner = translate_expr(inner, ast)
+                escaped = stmt.replace('"', '\\"')
+                out.append(
+                    f'    if (!({c_inner})) jn_contract_fail("example_assert", "example_{idx}", "{escaped}");'
+                )
+                b_idx += 1
+                continue
+
+            m_unwrap_decl = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)\s*=\s*(.+)!$", stmt)
+            if m_unwrap_decl:
+                vname = m_unwrap_decl.group(1)
+                call_expr = m_unwrap_decl.group(2).strip()
+                c_call = translate_expr(call_expr, ast)
+                fn_prefix = c_call.split("(")[0].strip()
+                matched_spec = next(
+                    (fs for fs in ast.functions.values() if c_fn_name(fs) == fn_prefix),
+                    None,
+                )
+                res_ty = result_typedef_name(matched_spec)
+                val_ty = map_c_type(matched_spec.ret_ty)
+                out.append(f"    {res_ty} _u_{vname} = {c_call};")
+                out.append(
+                    f'    if (_u_{vname}.is_err) jn_contract_fail("unwrap_err", "example_{idx}", "{vname}");'
+                )
+                out.append(f"    {val_ty} {vname} = _u_{vname}.val;")
+                b_idx += 1
+                continue
+
+            if stmt.endswith("!"):
+                call_expr = stmt[:-1].strip()
+                c_call = translate_expr(call_expr, ast)
+                out.append(
+                    f'    if (({c_call}).is_err) jn_contract_fail("unwrap_err", "example_{idx}", "stmt");'
+                )
+                b_idx += 1
+                continue
+
+            m_decl = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)(?:\s*:\s*([A-Za-z0-9_?]+))?\s*=\s*(.+)$", stmt)
+            if m_decl:
+                vname = m_decl.group(1)
+                expl_ty = m_decl.group(2)
+                rhs = m_decl.group(3).strip()
+                c_rhs = translate_expr(rhs, ast)
+                fn_prefix = c_rhs.split("(")[0].strip()
+                matched_spec = next(
+                    (fs for fs in ast.functions.values() if c_fn_name(fs) == fn_prefix),
+                    None,
+                )
+                if expl_ty:
+                    c_ty = map_c_type(expl_ty)
+                elif matched_spec:
+                    c_ty = (
+                        result_typedef_name(matched_spec)
+                        if matched_spec.err_ty
+                        else map_c_type(matched_spec.ret_ty)
+                    )
+                else:
+                    c_ty = "int32_t"
+                out.append(f"    {c_ty} {vname} = {c_rhs};")
+                b_idx += 1
+                continue
+
+            out.append(f"    {translate_expr(stmt, ast)};")
+            b_idx += 1
+
+        escaped_title = ex.title.replace('"', '\\"')
+        out.append(f'    printf("[PASS] %s (sizeof(JnAnyError)=%zu)\\n", "{escaped_title}", sizeof(JnAnyError));')
+        out.append("}")
+        out.append("")
+
+    out.append("int main(int argc, char** argv) {")
+    out.append("    int target = (argc > 1) ? atoi(argv[1]) : -1;")
+    for idx in range(len(ast.examples)):
+        out.append(f"    if (target == -1 || target == {idx}) run_example_{idx}();")
+    out.append("    return 0;")
+    out.append("}")
+    return "\n".join(out)
+
+
+def compile_and_run_benchmark(bdir: Path, custom_jn_text: Optional[str] = None) -> Dict:
+    jni_file = next(bdir.glob("*.jni"))
+    jn_file = next(bdir.glob("*.jn"))
+    jni_text = jni_file.read_text(encoding="utf-8")
+    jn_text = custom_jn_text if custom_jn_text is not None else jn_file.read_text(encoding="utf-8")
+
+    ast = parse_jni_blueprint(jni_text)
+    diags = validate_v2_syntax_or_diagnose(jn_text, ast.name)
+    if diags:
+        return {
+            "module": ast.name,
+            "compile_ok": False,
+            "ai_diagnostics": diags,
+            "compile_ms": 0.0,
+        }
+
+    attach_jn_implementations(ast, jn_text)
+    c99_code = transpile_module_to_c99(ast)
+
+    spun_dir = ROOT_DIR / ".spun" / "c99_build"
+    spun_dir.mkdir(parents=True, exist_ok=True)
+    c_file = spun_dir / f"{ast.name}.c"
+    exe_file = spun_dir / f"{ast.name}.exe"
+    c_file.write_text(c99_code, encoding="utf-8")
+
+    t0 = time.perf_counter()
+    comp = subprocess.run(
+        [
+            str(CLANG_PATH),
+            "-std=c11",
+            "-O1",
+            "-Wall",
+            "-Wno-unused-variable",
+            str(c_file),
+            "-o",
+            str(exe_file),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    compile_ms = round((time.perf_counter() - t0) * 1000, 2)
+    if comp.returncode != 0:
+        return {
+            "module": ast.name,
+            "compile_ok": False,
+            "compile_stderr": comp.stderr,
+            "compile_ms": compile_ms,
+        }
+
+    ex_results = []
+    for idx, ex in enumerate(ast.examples):
+        t_run = time.perf_counter()
+        proc = subprocess.run([str(exe_file), str(idx)], capture_output=True, text=True)
+        run_ms = round((time.perf_counter() - t_run) * 1000, 2)
+        ex_results.append(
+            {
+                "id": f"EX-{idx+1}",
+                "title": ex.title,
+                "exit_code": proc.returncode,
+                "passed": proc.returncode == 0,
+                "stdout": proc.stdout.strip(),
+                "stderr": proc.stderr.strip(),
+                "run_ms": run_ms,
+            }
+        )
+
+    return {
+        "module": ast.name,
+        "c99_path": str(c_file.relative_to(ROOT_DIR)),
+        "compile_ok": True,
+        "compile_ms": compile_ms,
+        "tolerant_semicolons": ast.tolerant_semicolons,
+        "examples": ex_results,
+    }
+
+
+def run_stage1_mutations() -> List[Dict]:
+    s1_root = ROOT_DIR / "benchmarks" / "stage1_flow"
+    b11_dir = s1_root / "B11_layered_gateway"
+    b12_dir = s1_root / "B12_stream_pipeline"
+
+    b11_jn = (b11_dir / "layered_gateway.jn").read_text(encoding="utf-8")
+    b12_jn = (b12_dir / "stream_pipeline.jn").read_text(encoding="utf-8")
+
+    mutants = [
+        {
+            "id": "MUT-B11-A",
+            "dir": b11_dir,
+            "desc": "service_settle_checkout miscalculates total_charged < subtotal",
+            "jn_code": b11_jn.replace("val total = sub + tax", "val total = sub - 100"),
+        },
+        {
+            "id": "MUT-B12-A",
+            "dir": b12_dir,
+            "desc": "execute_pipeline skips clamp_score upper bound 1000",
+            "jn_code": b12_jn.replace("|> clamp_score(0, 1000)", ""),
+        },
+    ]
+
+    results = []
+    for m in mutants:
+        res = compile_and_run_benchmark(m["dir"], custom_jn_text=m["jn_code"])
+        compile_and_run_benchmark(m["dir"])
+        first_fail = next((ex for ex in res.get("examples", []) if not ex["passed"]), None)
+        intercepted = first_fail is not None and first_fail["exit_code"] == 42
+        diag_json = None
+        if first_fail and first_fail["stdout"]:
+            for line in first_fail["stdout"].splitlines():
+                if line.startswith("{"):
+                    diag_json = json.loads(line)
+        results.append(
+            {
+                "mutant_id": m["id"],
+                "description": m["desc"],
+                "intercepted": intercepted,
+                "exit_code": first_fail["exit_code"] if first_fail else 0,
+                "diagnostic": diag_json,
+            }
+        )
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Jenny-Flow v0.2 Compiler & Verification Suite")
+    parser.add_argument("--mutate", action="store_true", help="Run Stage 1 mutation tests")
+    args = parser.parse_args()
+
+    seed_dirs = sorted([d for d in (ROOT_DIR / "benchmarks" / "seed_10").iterdir() if d.is_dir()])
+    s1_dirs = sorted([d for d in (ROOT_DIR / "benchmarks" / "stage1_flow").iterdir() if d.is_dir()])
+
+    all_reports = []
+    for bdir in seed_dirs + s1_dirs:
+        all_reports.append(compile_and_run_benchmark(bdir))
+
+    mutations = run_stage1_mutations() if args.mutate else []
+    output = {
+        "compiler": "jenny-flow v0.2 (16B AnyError + 16-Slot RingBuffer + Pipe |> + Named Args)",
+        "total_modules": len(all_reports),
+        "all_passed": all(
+            r.get("compile_ok") and all(ex["passed"] for ex in r.get("examples", []))
+            for r in all_reports
+        ),
+        "benchmarks": all_reports,
+        "stage1_mutations": mutations,
+    }
+    print(json.dumps(output, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

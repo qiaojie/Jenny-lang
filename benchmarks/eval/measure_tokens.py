@@ -112,7 +112,10 @@ def check_v2_syntax_compliance(jni_text: str, jn_text: str) -> Dict[str, int]:
 
 
 def evaluate_all() -> Dict:
-    benchmarks = sorted([d for d in SEED_DIR.iterdir() if d.is_dir()])
+    seed_dirs = sorted([d for d in SEED_DIR.iterdir() if d.is_dir()])
+    s1_dir = ROOT_DIR / "benchmarks" / "stage1_flow"
+    s1_dirs = sorted([d for d in s1_dir.iterdir() if d.is_dir()]) if s1_dir.exists() else []
+    benchmarks = seed_dirs + s1_dirs
     rows = []
     syn_totals = {"SYN-01": 0, "SYN-02": 0, "SYN-03": 0, "SYN-04": 0, "SYN-05": 0}
 

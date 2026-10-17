@@ -1,0 +1,84 @@
+# B11: 四层微服务网关调用链与三层错误截断 (`LayeredGateway`)
+
+本模块验证 Stage 1 (`Jenny-Flow v0.2`) 的核心能力：在 **四层调用链 (`Storage/Cache -> Repository -> DomainService -> Controller`)** 中，结合 **16 字节寄存器内联 `AnyError`**、**16 槽零成本 Error Trace RingBuffer**、**`catch` 就地降级恢复** 与 **调用处具名参数 (`key: val`)**，彻底消除传统 Rust 中跨层错误枚举雪球式包装样板代码。
+
+## 四层错误流转拓扑
+1. **Layer 1（底层基础设施层）**：`cache_get_price` 返回 `i64 ! RedisError`；`db_get_price` 返回 `i64 ! DbError`。
+2. **Layer 2（数据仓储层 + `catch` 降级）**：`repo_resolve_price` 返回 `i64!`。优先查询 Redis，若触发 `RedisError` 则通过 `catch` 自动降级回源查询 DB，并将底层 DB 故障自动截断为 `AnyError`。
+3. **Layer 3（领域服务层 + 混合截断）**：`service_settle_checkout` 返回 `GatewayReceipt ! (GatewayBizError | AnyError)`。既能精确暴露业务错误（如 `CreditLimitExceeded`），又无需枚举底层 `DbError`/`RedisError`。
+4. **Layer 4（顶层网关控制器 + 具名参数）**：`controller_handle_checkout` 使用具名参数调用领域服务，并以 `i64!` 一键透传错误，同时保留完整的跨层错误传播轨迹深度（`trace_depth`）。
+
+```jenny
+module layered_gateway
+
+pub enum RedisError {
+    CacheMiss,
+    SocketClosed,
+}
+
+pub enum DbError {
+    Deadlock,
+    ConnReset,
+    RecordMissing,
+}
+
+pub enum GatewayBizError {
+    InvalidQuantity,
+    CreditLimitExceeded,
+}
+
+pub struct GatewayReceipt {
+    pub user_id: i64,
+    pub subtotal: i64,
+    pub tax_cents: i64,
+    pub total_charged: i64,
+
+    invariant {
+        self.subtotal >= 0
+        self.tax_cents >= 0
+        self.total_charged >= self.subtotal
+        self.total_charged == self.subtotal + self.tax_cents
+    }
+}
+
+pub fn cache_get_price(sku_id: i32) -> i64 ! RedisError
+    requires sku_id > 0 else RedisError.CacheMiss
+    ensures result > 0
+
+pub fn db_get_price(sku_id: i32) -> i64 ! DbError
+    requires sku_id > 0 else DbError.RecordMissing
+    ensures result > 0
+
+pub fn repo_resolve_price(sku_id: i32) -> i64!
+    ensures result > 0
+
+pub fn service_settle_checkout(
+    user_id: i64,
+    sku_id: i32,
+    qty: i32,
+    tax_bps: i64
+) -> GatewayReceipt ! (GatewayBizError | AnyError)
+    requires qty > 0 else GatewayBizError.InvalidQuantity
+    requires tax_bps >= 0 else GatewayBizError.InvalidQuantity
+    ensures result.total_charged >= result.subtotal
+
+pub fn controller_handle_checkout(user_id: i64, sku_id: i32, qty: i32) -> i64!
+    ensures result > 0
+
+@example("EX-B11-01: 4-layer normal checkout, named args, and Redis->DB catch fallback") {
+    val hit_total = controller_handle_checkout(user_id: 77, sku_id: 10, qty: 2)!
+    assert(hit_total == 2160)
+
+    val fallback_total = controller_handle_checkout(user_id: 77, sku_id: 20, qty: 3)!
+    assert(fallback_total == 6480)
+}
+
+@example("EX-B11-02: AnyError 16B layout, dynamic downcasting, and 4-hop Error Trace RingBuffer") {
+    val biz_err = service_settle_checkout(user_id: 77, sku_id: 10, qty: 500, tax_bps: 800)
+    assert(biz_err is GatewayBizError.CreditLimitExceeded)
+
+    val infra_err = controller_handle_checkout(user_id: 77, sku_id: 500, qty: 1)
+    assert(infra_err is DbError.Deadlock)
+    assert(trace_depth() == 4)
+}
+```

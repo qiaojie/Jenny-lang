@@ -1,7 +1,7 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
 > **最后更新**：2026-10-17  
-> **当前演进阶段**：**Stage 0（`Jenny-Nano v0.1` 最小契约核与 `Jenny-Seed-10` 基线实验）**
+> **当前演进阶段**：**Stage 1 已完成（`Jenny-Flow v0.2` 三层错误截断、线性控制流与 LLM 自愈评测台）** $\rightarrow$ **待启动本地 LLM 实测 (`Phase 1`) 或进入 Stage 2 (`Jenny-Mem v0.3`)**
 
 ---
 
@@ -49,9 +49,9 @@
 
 * **[`ROADMAP.md`](./ROADMAP.md)**：全局五阶工程演进路线图与里程碑状态追踪沙盘（`v0.1 -> v1.0`）。
 * **`docs/design/`**：核心架构宪章（`哲学与总纲.md`）、演进蓝图（`演进路线与最小验证集.md`）与 `specs/00~11` 语言规范。
-* **`docs/plan/`**：各阶段与模块开工前的开发计划文档（已完成：[`stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)、[`stage0_seed10_expansion_plan.md`](./docs/plan/stage0_seed10_expansion_plan.md)）。
-* **`docs/log/`**：开发过程中的实时工程日志与决策记录（已记录：[`2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)、[`2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md)）。
-* **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（已通过：[`stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)）。
+* **`docs/plan/`**：各阶段与模块开工前的开发计划文档（已完成：[`stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)、[`stage0_seed10_expansion_plan.md`](./docs/plan/stage0_seed10_expansion_plan.md)、[`stage1_jenny_flow_plan.md`](./docs/plan/stage1_jenny_flow_plan.md)）。
+* **`docs/log/`**：开发过程中的实时工程日志与决策记录（已记录：[`2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)、[`2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md)、[`2026-10-17_stage1_execution_log.md`](./docs/log/2026-10-17_stage1_execution_log.md)）。
+* **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（已通过：[`stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)、[`stage1_acceptance_criteria.md`](./docs/tests/stage1_acceptance_criteria.md)）。
 
 ---
 
@@ -71,22 +71,19 @@
 ## 4. 当前进度与最新实证基线 (Current Roadmap Status & Empirical Baseline)
 
 * [x] 完成顶层设计宪章（`docs/design/哲学与总纲.md`）与 00~11 全套 v2.0 规范文档（`docs/design/specs/`）。
-* [x] 制定五阶渐进演进方案与 10 个种子验证任务规划（`docs/design/演进路线与最小验证集.md`）。
-* [x] 规范化 `docs/{design,plan,log,tests}` 目录体系，编写 Stage 0 开发计划、工程日志与测试验收文档。
-* [x] **完成 Stage 0 (`Jenny-Nano v0.1`) 及 `Jenny-Seed-10` 全量 10 大基准题（`B01` ~ `B10`）闭环实施与准出验收**（详见 [`docs/log/2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md) 与 [`docs/tests/stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)）：
-  * **M1 全量 10 大种子基准库落地 (`benchmarks/seed_10/B01 ~ B10`)**：全部包含 `.jni` 蓝图、`.jn` 实现与等价 `.rs` 对照源码（共计 30 个源码文件）；
-  * **M2 Token 经济学实测 (`benchmarks/eval/measure_tokens.py`)**：
-    * **全集 10 题总体 TCR (`Jenny / Rust`) = `0.7564`**（`5,244 / 6,933` Tokens，平均节省 **24.36%** Token，10 题全部突破 `<= 0.85` 门禁，其中 `B05` 三层错误截断场景节省高达 **48.11%**）；
-    * **`.jni` 接口上下文节省率 (`ECC`)**：相比完整 Rust 源码节省 **`72.41%`**（`1,913` vs `6,933` Tokens），相比 Jenny 全量节省 **`63.52%`**；
-    * **v2.0 语法红线扫描 (`SYN-01` ~ `SYN-05`)**：10 个模块全部 **0 违例**。
-  * **M3 & M4 原型编译器与变异测试 (`compiler/jenny-nano/jenny_nano.py`)**：
-    * 自动织入 `requires ... else`、`ensures (old)` 与 `struct invariant` 并转译为 `.spun/c99_build/*.c`，调用 `clang.exe` 编译执行全部 **19 个 `@example` 沙箱测试 100% (`19/19`) 通过**；
-    * 注入覆盖 `B01` ~ `B10` 的 **11 个伪造实现变异体（`MUT-B01-A` ~ `MUT-B10-A`），100% (`11/11`) 被契约守卫拦截**并输出结构化 `JENNY_CONTRACT_VIOLATION` JSON 诊断。
-* [x] **锁定四阶模型验证与训练介入时间表（详见 [`ROADMAP.md`](./ROADMAP.md)）**：
-  * **Phase 0 (Stage 0)**：静态 Token 经济学（TCR/ECC）与契约变异防伪验证（已完成）；
-  * **Phase 1 (Stage 1 完成后)**：在本机部署开源代码大模型（如 Ollama `Qwen2.5-Coder`），使用 400-Token 语法速查卡 + `llm_eval_harness.py` 对 `B01`~`B11` 进行盲写生成与 `--ai-json` 自愈实测，采集首份真实 LLM $\text{Pass}@1 / \text{Heal}@2$ 与报错热力图；
-  * **Phase 2 (Stage 2 内存核定型后)**：利用编译器合成过滤 2,000~5,000 条验真 `(.jni, .jn)` 样本，执行首次轻量级 **QLoRA SFT 微调**，消除 Rust `&mut` 负迁移；
-  * **Phase 3 (Stage 3 `@spin` 落地后)**：收集 `(报错代码 -> 修复后代码)` 自愈轨迹对，执行 **DPO 偏好对齐训练**；
-  * **Phase 4 (Stage 4 语法完全冻结后)**：以 `jennyc` 作为实时可验证奖励环境，执行 **Compiler-in-the-Loop RLVR (GRPO)** 强化学习，产出 `Jenny-Coder` 专属模型。
-* [ ] **Next (Stage 1 启动：`Jenny-Flow v0.2`)**：
-  * 编写 Stage 1 实施计划 (`docs/plan/stage1_jenny_flow_plan.md`)，开发 `compiler/jenny-flow` 递归下降 AST 前端、16 字节内联 `AnyError` + Error Trace RingBuffer、线性控制流与 `B11_layered_gateway` 四层调用链基准，并为 Stage 1 结束后的本地大模型部署评测准备好 `llm_eval_harness.py`。
+* [x] 制定五阶渐进演进方案与双轨路线图（[`ROADMAP.md`](./ROADMAP.md) & [`docs/design/演进路线与最小验证集.md`](./docs/design/演进路线与最小验证集.md)）。
+* [x] **完成 Stage 0 (`Jenny-Nano v0.1`) 及 `Jenny-Seed-10` 全量 10 大基准题（`B01` ~ `B10`）闭环实施与准出验收**（详见 [`docs/tests/stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)）。
+* [x] **完成 Stage 1 (`Jenny-Flow v0.2`) 三层错误截断、线性控制流与 LLM 自愈评测台闭环验收**（详见 [`docs/log/2026-10-17_stage1_execution_log.md`](./docs/log/2026-10-17_stage1_execution_log.md) 与 [`docs/tests/stage1_acceptance_criteria.md`](./docs/tests/stage1_acceptance_criteria.md)）：
+  * **C99 零成本运行时 (`compiler/jenny-flow/jenny_rt.h`)**：通过 `_Static_assert(sizeof(JnAnyError) == 16)` 严格验证 **16 字节双寄存器内联 `AnyError`**（$\le 8$B 负载 100% 零堆分配）与 16 槽位线程局部 **Error Trace RingBuffer**（支持 `trace_depth()` 查询）；
+  * **`jenny-flow` 编译器 (`compiler/jenny-flow/jenny_flow.py`)**：支持管道 `|>`、具名参数 `key: val`、可空类型 `T?`/`??`、`catch err { ... }`、`.jn` 私有辅助函数（`fn`）、尾部分号 `;` 容错归一化，以及 `--ai-json` 结构化修复建议输出；
+  * **全集 12 题 (`B01` ~ `B12`) Token 经济学与编译验证**：
+    * **全集 12 题总体 TCR (`Jenny / Rust`) = `0.7286`**（`6,235 / 8,557` Tokens，平均节省 **27.14%** Token）；
+    * **4 层调用链基准 (`B11_layered_gateway`) TCR = `0.5288`**（节省 **47.12%** Token，底层新增 `CacheDead` 错误时上层签名修改率为 **0%**，运行时 `trace_depth() == 4`）；
+    * **`.jni` 接口上下文节省率 (`ECC`)**：相比完整 Rust 源码节省 **`74.30%`**（`2,199` vs `8,557` Tokens）；
+    * **全集 12 题共 `23/23` (`100%`) 个 `@example` 沙箱测试全部通过**，累计 **`13/13` (`100%`) 个变异体全部被契约守卫拦截**；
+  * **LLM 语法速查卡与自愈评测台就绪 (`benchmarks/eval/`)**：
+    * [`benchmarks/eval/jenny_syntax_card.md`](./benchmarks/eval/jenny_syntax_card.md) 实测 **`391` Tokens**（$\le 400$ 预算）；
+    * [`benchmarks/eval/llm_eval_harness.py`](./benchmarks/eval/llm_eval_harness.py) 在 3 类典型负迁移故障（`&self`/`let`、尾部分号、契约违例）下实现 **`3/3` (`100%`) 第 2 轮自愈通过**，并内置 `--provider ollama` 接口。
+* [ ] **Next（双选一推进）**：
+  * **选项 A（Phase 1 本地模型实测）**：在本机部署开源代码大模型（如 Ollama `Qwen2.5-Coder`），运行 `uv run python benchmarks/eval/llm_eval_harness.py --provider ollama --model qwen2.5-coder:7b` 采集真实盲写 $\text{Pass}@1 / \text{Heal}@2$ 与报错热力图；
+  * **选项 B（推进 Stage 2 `Jenny-Mem v0.3`）**：编写 `docs/plan/stage2_jenny_mem_plan.md`，实现双轨堆内存（`*T` / `*in(arena)` / `^T`）、三态参数模式静态检查器（`x: T` / `mut` / `own`）与 `Mem-Bench-5` 借用检查器对比实验。

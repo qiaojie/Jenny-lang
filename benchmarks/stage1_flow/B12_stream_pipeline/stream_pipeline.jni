@@ -1,0 +1,43 @@
+# B12: 可空配置合并与函数式数据流管道 (`StreamPipeline`)
+
+本模块演示 Stage 1 (`Jenny-Flow v0.2`) 的线性数据流三剑客：
+1. **可空类型 `T?` 与空合并运算符 `??`**：`val bias = custom_bias ?? 50` 一行消除繁琐的 `match Option` 或 `.unwrap_or(...)`。
+2. **管道操作符 `|>`**：将嵌套的反人类函数调用 `clamp_score(apply_bias(scale_raw(val, factor), bias), 0, 1000)` 展平为符合从左到右阅读直觉的线性流：`raw_val |> scale_raw(scale_factor) |> apply_bias(bias) |> clamp_score(0, 1000)`。
+3. **调用处具名参数 (`key: val`)**：在多参数入口调用时提供零运行时开销的自解释可读性，同时内部私有算子（`scale_raw`、`apply_bias`、`clamp_score`）完全封装于 `.jn` 内部，不污染 `.jni` 蓝图。
+
+```jenny
+module stream_pipeline
+
+pub enum PipelineError {
+    NegativeScale,
+    RawOutOfRange,
+}
+
+pub fn execute_pipeline(
+    raw_val: i64,
+    scale_factor: i64,
+    custom_bias: i64?
+) -> i64 ! PipelineError
+    requires raw_val >= -10000 && raw_val <= 10000 else PipelineError.RawOutOfRange
+    requires scale_factor >= 0 else PipelineError.NegativeScale
+    ensures result >= 0 && result <= 1000
+
+@example("EX-B12-01: pipe operator |>, optional T?, null-coalescing ??, and named args") {
+    val res_default = execute_pipeline(raw_val: 40, scale_factor: 10, custom_bias: null)!
+    assert(res_default == 450)
+
+    val res_custom = execute_pipeline(40, 10, some(120))!
+    assert(res_custom == 520)
+
+    val res_clamped = execute_pipeline(200, 10, null)!
+    assert(res_clamped == 1000)
+}
+
+@example("EX-B12-02: reject negative scale factor and out-of-range raw input") {
+    val err_scale = execute_pipeline(10, -2, null)
+    assert(err_scale is PipelineError.NegativeScale)
+
+    val err_range = execute_pipeline(99999, 1, null)
+    assert(err_range is PipelineError.RawOutOfRange)
+}
+```
