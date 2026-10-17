@@ -1,7 +1,7 @@
-# 🧵 Spinning Jenny (`Jenny`) Programming Language
+# 🧵 Spinning Jenny Programming Language
 
-> ***“1764, the Spinning Jenny wove the Industrial Revolution. Today, Jenny weaves Human Intent and AI Intelligence into Native & WebAssembly code.”***  
-> *（1764 年，珍妮纺纱机织就了工业革命的序幕；今天，Jenny 将人类意图与 AI 智慧交织为原生与 WebAssembly 代码。）*
+> ***“1764, the Spinning Jenny wove the Industrial Revolution. Today, Jenny weaves Human Intent and AI Intelligence into computrer code.”***  
+> *（1764 年，珍妮纺纱机织就了工业革命的序幕；今天，Jenny 将人类意图与 AI 智慧交织为可执行代码。）*
 
 ---
 
@@ -69,9 +69,11 @@ jenny/
 * **[《规范总纲与 v2.0 全景代码展示》](./docs/design/specs/00_index_and_overview.md)**
 
 ### 📋 工程计划、日志与测试验收 (`docs/{plan,log,tests}/`)
-* **Stage 0 研发计划**：[`docs/plan/stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)、[`docs/plan/stage0_seed10_expansion_plan.md`](./docs/plan/stage0_seed10_expansion_plan.md)
-* **Stage 0 开发日志**：[`docs/log/2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)、[`docs/log/2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md)
-* **Stage 0 测试与准出验收**：[`docs/tests/stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)
+* **Stage 0 (`Jenny-Nano v0.1`)**：[Plan](./docs/plan/stage0_jenny_nano_plan.md) · [Log](./docs/log/2026-10-17_stage0_execution_log.md) · [Acceptance Tests](./docs/tests/stage0_acceptance_criteria.md)
+* **Stage 1 (`Jenny-Flow v0.2`) & Phase 1 LLM 实测**：[Stage 1 Plan](./docs/plan/stage1_jenny_flow_plan.md) · [Stage 1 Tests](./docs/tests/stage1_acceptance_criteria.md) · [Phase 1 Ollama 3B 实测报告](./docs/tests/phase1_local_llm_eval_report.md)
+* **Stage 2 (`Jenny-Mem v0.3`)**：[Plan](./docs/plan/stage2_jenny_mem_plan.md) · [跨语言生命期实证基线](./docs/design/对象生命期管理_AI跨语言痛点与实证基线.md) · [Acceptance Tests](./docs/tests/stage2_acceptance_criteria.md)
+* **Stage 3 (`Jenny-Spin v0.4`)**：[Plan](./docs/plan/stage3_jenny_spin_plan.md) · [Log](./docs/log/2026-10-17_stage3_execution_log.md) · [Acceptance Tests](./docs/tests/stage3_acceptance_criteria.md)
+* **Stage 4 (`Jenny-Native v1.0`)**：[Plan](./docs/plan/stage4_jenny_native_plan.md) · [Log](./docs/log/2026-10-17_stage4_execution_log.md) · [Acceptance Tests](./docs/tests/stage4_acceptance_criteria.md)
 
 ### 📘 十一大核心模块规范 (`docs/design/specs/`)
 1. [01 — AI 原生双轨内存与参数意图模型 (v2.0)](./docs/design/specs/01_memory_and_ownership.md)

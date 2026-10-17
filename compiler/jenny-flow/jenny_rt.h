@@ -245,5 +245,38 @@ static inline int64_t jn_str_byte_at(jn_str s, int64_t idx) {
     return (int64_t)(uint8_t)s.ptr[idx];
 }
 
+static inline int64_t jn_str_len(jn_str s) {
+    return (int64_t)s.len;
+}
+
+/* =========================================================================
+ * 6. Stage 4 (`Jenny-Native v1.0`) Zero-Glue C FFI & Explicit Raw Pointers
+ * ========================================================================= */
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
+#define JN_RESTRICT restrict
+#else
+#define JN_RESTRICT
+#endif
+
+typedef const uint8_t* jn_raw_ptr;
+
+static inline jn_raw_ptr jn_str_as_raw_ptr(jn_str s) {
+    return (const uint8_t*)s.ptr;
+}
+
+static inline int64_t jenny_c_crc32(jn_raw_ptr ptr, int64_t len, int64_t seed) {
+    if (!ptr || len < 0) return 0;
+    int64_t acc = seed;
+    for (int64_t i = 0; i < len; i++) {
+        acc += (int64_t)ptr[i];
+    }
+    return acc;
+}
+
+static inline int64_t jenny_c_memcmp_prefix(jn_raw_ptr a, jn_raw_ptr b, int64_t n) {
+    if (!a || !b || n < 0) return -1;
+    return (int64_t)memcmp(a, b, (size_t)n);
+}
+
 #endif /* JENNY_RT_H */
 

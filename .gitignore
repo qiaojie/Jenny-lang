@@ -27,3 +27,6 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Open-source release repo (separate git repo, not tracked here)
+public/

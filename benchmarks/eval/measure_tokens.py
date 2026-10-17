@@ -119,7 +119,9 @@ def evaluate_all() -> Dict:
     s2_dirs = sorted([d for d in s2_dir.iterdir() if d.is_dir()]) if s2_dir.exists() else []
     s3_dir = ROOT_DIR / "benchmarks" / "stage3_spin"
     s3_dirs = sorted([d for d in s3_dir.iterdir() if d.is_dir()]) if s3_dir.exists() else []
-    benchmarks = seed_dirs + s1_dirs + s2_dirs + s3_dirs
+    s4_dir = ROOT_DIR / "benchmarks" / "stage4_native"
+    s4_dirs = sorted([d for d in s4_dir.iterdir() if d.is_dir()]) if s4_dir.exists() else []
+    benchmarks = seed_dirs + s1_dirs + s2_dirs + s3_dirs + s4_dirs
     rows = []
     syn_totals = {"SYN-01": 0, "SYN-02": 0, "SYN-03": 0, "SYN-04": 0, "SYN-05": 0}
 
@@ -140,6 +142,11 @@ def evaluate_all() -> Dict:
     s3_jenny = 0
     s3_dsl_rs = 0
     s3_dsl_jn = 0
+
+    s4_rs = 0
+    s4_jni_iface = 0
+    s4_jn = 0
+    s4_jenny = 0
 
     for bdir in benchmarks:
         jni_file = next(bdir.glob("*.jni"))
@@ -202,6 +209,12 @@ def evaluate_all() -> Dict:
                 s3_dsl_rs += rs_tokens
                 s3_dsl_jn += jn_tokens
 
+        if bdir in s4_dirs:
+            s4_rs += rs_tokens
+            s4_jni_iface += jni_iface_tokens
+            s4_jn += jn_tokens
+            s4_jenny += jenny_total
+
     summary = {
         "total_rs_tokens": total_rs,
         "total_jni_iface_tokens": total_jni_iface,
@@ -229,6 +242,15 @@ def evaluate_all() -> Dict:
             "s3_tcr_impl": round(s3_jn / s3_rs, 4) if s3_rs else 0.0,
             "s3_dsl_tcr_impl": round(s3_dsl_jn / s3_dsl_rs, 4) if s3_dsl_rs else 0.0,
             "s3_ecc_saving": round(1.0 - (s3_jni_iface / s3_jenny), 4) if s3_jenny else 0.0,
+        },
+        "stage4_native_summary": {
+            "s4_rs_tokens": s4_rs,
+            "s4_jni_iface_tokens": s4_jni_iface,
+            "s4_jn_tokens": s4_jn,
+            "s4_jenny_tokens": s4_jenny,
+            "s4_tcr": round(s4_jenny / s4_rs, 4) if s4_rs else 0.0,
+            "s4_tcr_impl": round(s4_jn / s4_rs, 4) if s4_rs else 0.0,
+            "s4_ecc_saving": round(1.0 - (s4_jni_iface / s4_jenny), 4) if s4_jenny else 0.0,
         },
         "syntax_totals": syn_totals,
         "benchmarks": rows,

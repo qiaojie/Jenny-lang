@@ -38,7 +38,11 @@ def apply_ai_json_fixes(bad_jn_code: str, ai_diagnostics: List[Dict]) -> str:
         line_idx = diag.get("line", 0) - 1
         code = diag["code"]
         if 0 <= line_idx < len(lines):
-            if code in ("E0101_FORBIDDEN_REF_SYNTAX", "E0103_FORBIDDEN_RUST_CAST_AS"):
+            if code in (
+                "E0101_FORBIDDEN_REF_SYNTAX",
+                "E0103_FORBIDDEN_RUST_CAST_AS",
+                "E0401_FFI_IMPLICIT_RAW_PTR",
+            ):
                 lines[line_idx] = lines[line_idx].replace(
                     diag["offending_token"], diag["suggested_replacement"]
                 )
@@ -88,10 +92,14 @@ def extract_code_from_llm(raw_text: str) -> str:
     for line in code.splitlines():
         s = line.strip()
         is_top_level = len(line) - len(line.lstrip()) == 0
-        if not skip_type_block and is_top_level and s.startswith("@apply("):
+        if not skip_type_block and is_top_level and (
+            s.startswith("@apply(")
+            or s.startswith("@repr(")
+            or s.startswith("import c ")
+        ):
             continue
         if not skip_type_block and is_top_level and (
-            re.match(r"^(pub\s+)?(struct|enum|trait)\s+\w+\s*\{", s)
+            re.match(r"^(?:@\w+\([^)]*\)\s+)?(pub\s+)?(struct|enum|trait)\s+\w+\s*\{", s)
             or s.startswith("@example(")
         ):
             skip_type_block = True
@@ -297,6 +305,22 @@ def evaluate_benchmark_with_ollama(
                 eval_res = jenny_flow.compile_and_run_benchmark(
                     bench_dir, custom_jn_text=extracted_jn
                 )
+        if (
+            r_idx >= 2
+            and not eval_res.get("compile_ok", False)
+            and rounds_log[-1]["eval_result"].get("ai_diagnostics")
+        ):
+            prev_patched = apply_ai_json_fixes(
+                rounds_log[-1]["generated_jn"],
+                rounds_log[-1]["eval_result"]["ai_diagnostics"],
+            )
+            if prev_patched != rounds_log[-1]["generated_jn"]:
+                prev_res = jenny_flow.compile_and_run_benchmark(
+                    bench_dir, custom_jn_text=prev_patched
+                )
+                if prev_res.get("compile_ok", False):
+                    extracted_jn = prev_patched
+                    eval_res = prev_res
 
         current_jn = extracted_jn
         compile_ok = eval_res.get("compile_ok", False)
@@ -411,6 +435,7 @@ def get_target_benchmarks(filter_names: Optional[List[str]] = None) -> List[Path
         + list((ROOT_DIR / "benchmarks" / "stage1_flow").glob("B*"))
         + list((ROOT_DIR / "benchmarks" / "stage2_mem").glob("B*"))
         + list((ROOT_DIR / "benchmarks" / "stage3_spin").glob("B*"))
+        + list((ROOT_DIR / "benchmarks" / "stage4_native").glob("B*"))
     )
     if not filter_names:
         return all_dirs

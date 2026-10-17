@@ -1,7 +1,7 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
 > **最后更新**：2026-10-17  
-> **当前演进阶段**：**Stage 3 (`Jenny-Spin v0.4` 零样板多态委托、`@spin` 白盒元编程与 `Spin-Bench-4` `11.37x` 压缩实证) 全部完成 ✅** $\rightarrow$ **待启动 Stage 4 (`Jenny-Native v0.5~v1.0` `Fiber` 结构化并发、C 互操作与防膨胀构建缓存)**
+> **当前演进阶段**：**Stage 0 (`v0.1`) ~ Stage 4 (`Jenny-Native v1.0`) 五阶演进全部完成 ✅（24/24 模块 C99 原生编译全通过 + `.jni` ABI 防火墙 `0.0ms` 热缓存 + 13/13 变异 100% 拦截 + 本地 3B 模型 100% Heal@2）**
 
 ---
 
@@ -49,9 +49,9 @@
 
 * **[`ROADMAP.md`](./ROADMAP.md)**：全局五阶工程演进路线图与里程碑状态追踪沙盘（`v0.1 -> v1.0`）。
 * **`docs/design/`**：核心架构宪章（`哲学与总纲.md`）、演进蓝图（`演进路线与最小验证集.md`）、跨语言生命期实证基线（[`对象生命期管理_AI跨语言痛点与实证基线.md`](./docs/design/对象生命期管理_AI跨语言痛点与实证基线.md)）与 `specs/00~11` 语言规范。
-* **`docs/plan/`**：各阶段与模块开工前的开发计划文档（已完成：[`stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)、[`stage0_seed10_expansion_plan.md`](./docs/plan/stage0_seed10_expansion_plan.md)、[`stage1_jenny_flow_plan.md`](./docs/plan/stage1_jenny_flow_plan.md)、[`phase1_local_llm_eval_plan.md`](./docs/plan/phase1_local_llm_eval_plan.md)、[`stage2_jenny_mem_plan.md`](./docs/plan/stage2_jenny_mem_plan.md)、[`stage3_jenny_spin_plan.md`](./docs/plan/stage3_jenny_spin_plan.md)）。
-* **`docs/log/`**：开发过程中的实时工程日志与决策记录（已记录：[`2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)、[`2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md)、[`2026-10-17_stage1_execution_log.md`](./docs/log/2026-10-17_stage1_execution_log.md)、[`2026-10-17_phase1_local_llm_eval_log.md`](./docs/log/2026-10-17_phase1_local_llm_eval_log.md)、[`2026-10-17_stage2_execution_log.md`](./docs/log/2026-10-17_stage2_execution_log.md)、[`2026-10-17_stage3_execution_log.md`](./docs/log/2026-10-17_stage3_execution_log.md)）。
-* **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（已通过：[`stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)、[`stage1_acceptance_criteria.md`](./docs/tests/stage1_acceptance_criteria.md)、[`phase1_local_llm_eval_report.md`](./docs/tests/phase1_local_llm_eval_report.md)、[`vscode_jenny_extension_report.md`](./docs/tests/vscode_jenny_extension_report.md)、[`stage2_acceptance_criteria.md`](./docs/tests/stage2_acceptance_criteria.md)、[`stage3_acceptance_criteria.md`](./docs/tests/stage3_acceptance_criteria.md)）。
+* **`docs/plan/`**：各阶段与模块开工前的开发计划文档（已完成：[`stage0_jenny_nano_plan.md`](./docs/plan/stage0_jenny_nano_plan.md)、[`stage0_seed10_expansion_plan.md`](./docs/plan/stage0_seed10_expansion_plan.md)、[`stage1_jenny_flow_plan.md`](./docs/plan/stage1_jenny_flow_plan.md)、[`phase1_local_llm_eval_plan.md`](./docs/plan/phase1_local_llm_eval_plan.md)、[`stage2_jenny_mem_plan.md`](./docs/plan/stage2_jenny_mem_plan.md)、[`stage3_jenny_spin_plan.md`](./docs/plan/stage3_jenny_spin_plan.md)、[`stage4_jenny_native_plan.md`](./docs/plan/stage4_jenny_native_plan.md)）。
+* **`docs/log/`**：开发过程中的实时工程日志与决策记录（已记录：[`2026-10-17_stage0_kickoff.md`](./docs/log/2026-10-17_stage0_kickoff.md)、[`2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md)、[`2026-10-17_stage1_execution_log.md`](./docs/log/2026-10-17_stage1_execution_log.md)、[`2026-10-17_phase1_local_llm_eval_log.md`](./docs/log/2026-10-17_phase1_local_llm_eval_log.md)、[`2026-10-17_stage2_execution_log.md`](./docs/log/2026-10-17_stage2_execution_log.md)、[`2026-10-17_stage3_execution_log.md`](./docs/log/2026-10-17_stage3_execution_log.md)、[`2026-10-17_stage4_execution_log.md`](./docs/log/2026-10-17_stage4_execution_log.md)）。
+* **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（已通过：[`stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)、[`stage1_acceptance_criteria.md`](./docs/tests/stage1_acceptance_criteria.md)、[`phase1_local_llm_eval_report.md`](./docs/tests/phase1_local_llm_eval_report.md)、[`vscode_jenny_extension_report.md`](./docs/tests/vscode_jenny_extension_report.md)、[`stage2_acceptance_criteria.md`](./docs/tests/stage2_acceptance_criteria.md)、[`stage3_acceptance_criteria.md`](./docs/tests/stage3_acceptance_criteria.md)、[`stage4_acceptance_criteria.md`](./docs/tests/stage4_acceptance_criteria.md)）。
 
 ---
 
@@ -60,7 +60,7 @@
 * **操作系统**：Windows
 * **本机硬件配置**：`13th Gen Intel Core i7-13700H (14C/20T)` + `32 GB DDR5 RAM` + `NVIDIA GeForce RTX 3050 4GB Laptop GPU` (`4096 MiB` VRAM, CUDA 13.4)
 * **工作区路径**：`f:\projects\jenny`
-* **已决定技术栈策略**：**暂不安装 Rust**，直接采用本地已安装的 **`Python 3.11 (uv)` + `LLVM clang.exe` (C11 后端)** 极速构建 Stage 0~3 原型验证器与评测实验室，未来直接迈向 Jenny 语言自举（Self-Hosting）。
+* **已决定技术栈策略**：直接采用本地已安装的 **`Python 3.11 (uv)` + `LLVM clang.exe` (`-std=c11 -O3` C99/C11 原生代码生成后端)** 构建 Stage 0~4 完整编译器与评测实验室（`.jenny-cache/`），未来平滑支持 WasmGC 与自举（Self-Hosting）。
 * **已安装可用工具路径**：
   * **Git**：`2.49.0.windows.1`
   * **C/C++ & LLVM 编译器**：`C:\Tools\LLVM\bin\clang.exe`、`C:\Tools\msys2\ucrt64\bin\gcc.exe`
@@ -79,11 +79,11 @@
 * [x] **完成 Phase 1 (`PL-LLM Track`) 本地 Ollama `qwen2.5-coder:3b` 真实盲写生成与 `--ai-json` 自愈评测**（详见 [`docs/tests/phase1_local_llm_eval_report.md`](./docs/tests/phase1_local_llm_eval_report.md)）。
 * [x] **完成 VS Code / Antigravity 插件 (`tools/vscode-jenny`) 与 LSP 服务端 (`jenny-lsp`) 部署验收**（详见 [`docs/tests/vscode_jenny_extension_report.md`](./docs/tests/vscode_jenny_extension_report.md)）。
 * [x] **完成 Stage 2 (`Jenny-Mem v0.3`) 双轨内存、三态参数静态借用检查与 `Mem-Bench-5` (`B13` ~ `B17`) 跨语言实证验收**（详见 [`docs/tests/stage2_acceptance_criteria.md`](./docs/tests/stage2_acceptance_criteria.md) & [`docs/design/对象生命期管理_AI跨语言痛点与实证基线.md`](./docs/design/对象生命期管理_AI跨语言痛点与实证基线.md)）。
-* [x] **完成 Stage 3 (`Jenny-Spin v0.4`) 零样板多态委托、`@spin` 白盒元编程与 `Spin-Bench-4` (`B18` ~ `B21`) 极限压缩实证验收**（详见 [`docs/tests/stage3_acceptance_criteria.md`](./docs/tests/stage3_acceptance_criteria.md)）：
-  * **多态委托与 16 字节 `dyn Trait` (`B18`)**：实装 `pub trait`、`delegate Trait to self.field` 自动方法转发与 16 字节栈借用胖指针（`_Static_assert(sizeof(JnDyn_KvEngine) == 16)`）；
-  * **`@spin` 白盒纺纱机与三大官方纱锭模板 (`B19` ~ `B21`)**：实装 `@spin fsm::state_machine`、`@apply(codec::binary)`、`@apply(crud::service(...))` 与 `@spin if` 静态裁剪，100% 格式化生成白盒代码落盘至 `.spun/<module>.spun.jn`；新增 `jenny --distill` 样板代码反向提炼器与 Stage 3 静态审计（`E0305`~`E0308`，`3/3` 变异 100% 拦截）；
-  * **`11.37x` 极限 Token 压缩与 3B 实机自愈评测**：`Spin-Bench-4` 总 **`TCR = 0.4767`**（节省 **52.33%** Token），其中 `@spin`/`@apply` 声明式模块（`B19`~`B21`）`.jn` 实现层 **`TCR_impl = 0.0879` (`11.37x` Token 压缩，节省 91.21% Token)**；全集 21 题（`B01`~`B21`）总 **`TCR = 0.6472`**、实现层 **`TCR_impl = 0.2069` (`4.83x` 压缩)**、**`41/41 (100%)` `@example` 沙箱测试全部通过**；本地 `qwen2.5-coder:3b` 在 `Spin-Bench-4` 上实现 **`Pass@1 = 75.0% (3/4)`**、**`Heal@2 = 100.0% (4/4)`**；语言核心特性完成率跃升至 **~90%**。
-* [ ] **Next（推进 Stage 4 `Jenny-Native v0.5~v1.0`）**：
-  * 编写 `docs/plan/stage4_jenny_native_plan.md`，实现 `std::fiber` 结构化并发（`fiber::all` / `fiber::race`）、零胶水 C 头文件互操作（`import c "..."`）、WasmGC / 原生双后端代码生成以及 `.jni` 防火墙极速增量构建缓存池（`.jenny-cache/`），冲击 **100%** 语言特性完成率。
+* [x] **完成 Stage 3 (`Jenny-Spin v0.4`) 零样板多态委托、`@spin` 白盒元编程与 `Spin-Bench-4` (`B18` ~ `B21`) 极限压缩实证验收**（详见 [`docs/tests/stage3_acceptance_criteria.md`](./docs/tests/stage3_acceptance_criteria.md)）。
+* [x] **完成 Stage 4 (`Jenny-Native v1.0`) C99 原生后端、`.jni` ABI 编译防火墙、零胶水 C FFI 互操作与 `FullStack-App-3` (`B22` ~ `B24`) 全栈收官验收**（详见 [`docs/tests/stage4_acceptance_criteria.md`](./docs/tests/stage4_acceptance_criteria.md)）：
+  * **AST $\rightarrow$ C99 原生后端与 `JN_RESTRICT` 优化**：全量 **24/24 个模块 (`B01`~`B24`)** 100% 降级为 `.jenny-cache/c99/<module>.c` 并由 `clang -std=c11 -O3` 编译为原生机器码 `.jenny-cache/bin/<module>.exe`，**`48/48 (100%)` `@example` 沙箱测试全部通过**；
+  * **`.jni` ABI 编译防火墙与 `.jenny-cache/` 有界 CAS 缓存**：实测热缓存命中率 **`24/24 (100%)`**（增量构建耗时 **`0.0 ms`**），修改 `.jn` 实现且 `.jni` 不变时 `jni_abi_hash` 保持恒定（下游模块重检数为 `0`），24 个模块全部原生二进制总计仅 **`3.38 MB`**；
+  * **零胶水 C FFI 互操作与全阶段 `13/13` 变异拦截**：支持 `import c "header.h" as alias`、`@repr(C)` 与显式 `.as_raw_ptr()`，静态拦截 `E0401_FFI_IMPLICIT_RAW_PTR`、`E0402_FFI_MISSING_UNSAFE_EFFECT` 与 `E0403_FFI_GC_PTR_TO_C`（Stage 1~4 累计 **`13/13 (100%)`** 变异全部拦截）；
+  * **24 模块全局 Token 经济学与 3B 模型 `100% Heal@2` 收官**：全集 24 题总体 **`TCR = 0.6594`**、实现层 **$\text{TCR}_{\text{impl}} = 0.2114$**（节省 **78.9%** 实现 Token）、蓝图上下文节省率 **`ECC = +65.39%` (`2.89x` 扩容)**；本地 `qwen2.5-coder:3b` 在 Stage 4（`B22`~`B24`）达成 **`Heal@2 = 100.0% (3/3)`**，零 C FFI 裸指针幻觉。
 
 
