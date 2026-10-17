@@ -88,8 +88,10 @@ def extract_code_from_llm(raw_text: str) -> str:
     for line in code.splitlines():
         s = line.strip()
         is_top_level = len(line) - len(line.lstrip()) == 0
+        if not skip_type_block and is_top_level and s.startswith("@apply("):
+            continue
         if not skip_type_block and is_top_level and (
-            re.match(r"^(pub\s+)?(struct|enum)\s+\w+\s*\{", s)
+            re.match(r"^(pub\s+)?(struct|enum|trait)\s+\w+\s*\{", s)
             or s.startswith("@example(")
         ):
             skip_type_block = True
@@ -408,6 +410,7 @@ def get_target_benchmarks(filter_names: Optional[List[str]] = None) -> List[Path
         list((ROOT_DIR / "benchmarks" / "seed_10").glob("B*"))
         + list((ROOT_DIR / "benchmarks" / "stage1_flow").glob("B*"))
         + list((ROOT_DIR / "benchmarks" / "stage2_mem").glob("B*"))
+        + list((ROOT_DIR / "benchmarks" / "stage3_spin").glob("B*"))
     )
     if not filter_names:
         return all_dirs
