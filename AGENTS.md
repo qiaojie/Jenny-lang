@@ -7,10 +7,10 @@
 ## 1. 启动前必读上下文 (Mandatory Onboarding)
 
 在修改任何代码、规范或实验脚本之前，Agent 必须按以下优先级检视项目记忆与宪章：
-1. **[`MEMORY.md`](jenny/MEMORY.md)**：了解当前所处的演进阶段（Stage 0 ~ Stage 4）、已锁定的核心设计决策、本地工具链路径与最近的任务进展。
-2. **[`design/哲学与总纲.md`](jenny/design/%E5%93%B2%E5%AD%A6%E4%B8%8E%E6%80%BB%E7%BA%B2.md)**：理解 Jenny 的六大核心架构法则（`.jni` 文学化蓝图与 `.jn` 分离、一等公民契约、三态参数模式、Token 经济学、防膨胀构建、PL-LLM 联合演进）。
+1. **[`MEMORY.md`](docs/MEMORY.md)**：了解当前所处的演进阶段（Stage 0 ~ Stage 4）、已锁定的核心设计决策、本地工具链路径与最近的任务进展。
+2. **[`design/哲学与总纲.md`](docs/design/%E5%93%B2%E5%AD%A6%E4%B8%8E%E6%80%BB%E7%BA%B2.md)**：理解 Jenny 的六大核心架构法则（`.jni` 文学化蓝图与 `.jn` 分离、一等公民契约、三态参数模式、Token 经济学、防膨胀构建、PL-LLM 联合演进）。
 3. **[`design/演进路线与最小验证集.md`](design/%E6%BC%94%E8%BF%9B%E8%B7%AF%E7%BA%BF%E4%B8%8E%E6%9C%80%E5%B0%8F%E9%AA%8C%E8%AF%81%E9%9B%86.md)**：明确当前阶段的 In-Scope 特性子集与准出指标（Gate Criteria），严禁跨阶段过度工程化。
-4. **[`design/specs/00_index_and_overview.md`](jenny/design/specs/00_index_and_overview.md)**：按需查阅 01 ~ 11 分卷详细语言规范。
+4. **[`design/specs/00_index_and_overview.md`](docs/design/specs/00_index_and_overview.md)**：按需查阅 01 ~ 11 分卷详细语言规范。
 
 ---
 
@@ -41,6 +41,6 @@
 1. **小步快跑，数据说话**：
    * 任何新语法提案或编译器特性修改，优先在 `benchmarks/seed_10/` 上衡量五大指标（**TCR** Token 压缩比、**ECC** 上下文容量、**$\text{Pass}@1 / \text{Heal}@k$**、**SHR** 幻觉率、**HCS** 人类可读性）。
 2. **保持 `MEMORY.md` 实时更新**：
-   * 每当完成一个里程碑、拍板一项新的语言设计调整、或跑出一组新的基准实验数据后，Agent 必须主动将关键结论更新至 [`MEMORY.md`](jenny/MEMORY.md)。
+   * 每当完成一个里程碑、拍板一项新的语言设计调整、或跑出一组新的基准实验数据后，Agent 必须主动将关键结论更新至 [`MEMORY.md`](docs/MEMORY.md)。
 3. **保持规范文档一致性**：
    * 若语言特性发生演进，必须同步更新 `design/specs/` 下对应的分卷文档以及 `00_index_and_overview.md`，绝不允许文档间出现互相矛盾的旧语法。

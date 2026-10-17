@@ -64,8 +64,8 @@
 
 ## 3. 当前进度与下一步待办 (Current Roadmap Status)
 
-* [x] 完成顶层设计宪章（`design/哲学与总纲.md`）与 00~11 全套 v2.0 规范文档（`design/specs/`）。
-* [x] 制定五阶渐进演进方案与 10 个种子验证任务规划（`design/演进路线与最小验证集.md`）。
+* [x] 完成顶层设计宪章（`docs/design/哲学与总纲.md`）与 00~11 全套 v2.0 规范文档（`docs/design/specs/`）。
+* [x] 制定五阶渐进演进方案与 10 个种子验证任务规划（`docs/design/演进路线与最小验证集.md`）。
 * [x] 初始化仓库脚手架、Git 仓库、`README.md`、`AGENTS.md`、`MEMORY.md`。
 * [ ] **Next (Stage 0 - Step 1)**：在 `benchmarks/seed_10/` 中构建首批种子基准任务（`B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline`）的 `.jni` + `.jn` 与 Rust 对照代码，并运行 `benchmarks/eval/` 实测首份 Token 压缩比（TCR）报告。
 * [ ] **Next (Stage 0 - Step 2)**：在 `compiler/jenny-nano/` 中实现 `Jenny-Nano (v0.1)` 最小解析与 C99 转译验证器，跑通第一个 `.jni` + `.jn` $\rightarrow$ `clang.exe` 编译并执行 `@example` 的自动化闭环。
