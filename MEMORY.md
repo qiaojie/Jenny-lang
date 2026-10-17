@@ -82,5 +82,11 @@
   * **M3 & M4 原型编译器与变异测试 (`compiler/jenny-nano/jenny_nano.py`)**：
     * 自动织入 `requires ... else`、`ensures (old)` 与 `struct invariant` 并转译为 `.spun/c99_build/*.c`，调用 `clang.exe` 编译执行全部 **19 个 `@example` 沙箱测试 100% (`19/19`) 通过**；
     * 注入覆盖 `B01` ~ `B10` 的 **11 个伪造实现变异体（`MUT-B01-A` ~ `MUT-B10-A`），100% (`11/11`) 被契约守卫拦截**并输出结构化 `JENNY_CONTRACT_VIOLATION` JSON 诊断。
-* [ ] **Next (Stage 1 启动：`Jenny-Core v0.2`)**：
-  * 编写 Stage 1 实施计划 (`docs/plan/stage1_jenny_core_plan.md`)，推进三层错误截断与 `AnyError` 16 字节寄存器内联 + Error Trace RingBuffer、管道 `|>` 与闭包、以及三态参数借用/移动静态检查器。
+* [x] **锁定四阶模型验证与训练介入时间表（详见 [`ROADMAP.md`](./ROADMAP.md)）**：
+  * **Phase 0 (Stage 0)**：静态 Token 经济学（TCR/ECC）与契约变异防伪验证（已完成）；
+  * **Phase 1 (Stage 1 完成后)**：在本机部署开源代码大模型（如 Ollama `Qwen2.5-Coder`），使用 400-Token 语法速查卡 + `llm_eval_harness.py` 对 `B01`~`B11` 进行盲写生成与 `--ai-json` 自愈实测，采集首份真实 LLM $\text{Pass}@1 / \text{Heal}@2$ 与报错热力图；
+  * **Phase 2 (Stage 2 内存核定型后)**：利用编译器合成过滤 2,000~5,000 条验真 `(.jni, .jn)` 样本，执行首次轻量级 **QLoRA SFT 微调**，消除 Rust `&mut` 负迁移；
+  * **Phase 3 (Stage 3 `@spin` 落地后)**：收集 `(报错代码 -> 修复后代码)` 自愈轨迹对，执行 **DPO 偏好对齐训练**；
+  * **Phase 4 (Stage 4 语法完全冻结后)**：以 `jennyc` 作为实时可验证奖励环境，执行 **Compiler-in-the-Loop RLVR (GRPO)** 强化学习，产出 `Jenny-Coder` 专属模型。
+* [ ] **Next (Stage 1 启动：`Jenny-Flow v0.2`)**：
+  * 编写 Stage 1 实施计划 (`docs/plan/stage1_jenny_flow_plan.md`)，开发 `compiler/jenny-flow` 递归下降 AST 前端、16 字节内联 `AnyError` + Error Trace RingBuffer、线性控制流与 `B11_layered_gateway` 四层调用链基准，并为 Stage 1 结束后的本地大模型部署评测准备好 `llm_eval_harness.py`。

@@ -1,46 +1,79 @@
 # 🗺️ Spinning Jenny (`Jenny`) 工程演进路线图 (Master Roadmap `v0.1 -> v1.0`)
 
 > **文档定位**：本文件是 **Jenny 编程语言** 从最小契约原型（`Jenny-Nano v0.1`）迈向工业级 AI 原生系统语言（`Jenny v1.0`）的全局工程作战沙盘与里程碑追踪表。  
+> **双轨协同原则**：Jenny 的演进由 **“编译器工具链轨（Compiler Track）”** 与 **“大模型验证及训练轨（PL-LLM Track）”** 双轨交织驱动。  
 > **工程纪律**：每一个 Stage 与 Milestone 的推进，必须严格遵循 [`AGENTS.md`](./AGENTS.md) 规定的 **`plan` (`docs/plan/`) $\rightarrow$ `log` (`docs/log/`) $\rightarrow$ `tests` (`docs/tests/`)** 闭环研发铁律，未达标严禁跨阶段膨胀。
 
 ---
 
-## 1. 全局五阶演进沙盘 (5-Stage Evolution Panorama)
+## 1. 全局五阶双轨演进沙盘 (5-Stage Dual-Track Panorama)
 
 ```mermaid
-flowchart LR
-    S0["🟢 Stage 0 (v0.1): Jenny-Nano\n【文学化契约核 + C99 沙箱】\n✅ 已通关 (TCR=0.756, 11/11 拦截)"]
-    S1["🎯 Stage 1 (v0.2): Jenny-Flow\n【三层错误截断 + 线性控制流】\n⏳ 下一阶段 (目标: 4层调用链 TCR≤0.55)"]
-    S2["⚪ Stage 2 (v0.3): Jenny-Mem\n【双轨内存 *T/^T + 三态借用检查】\n待启动 (目标: 借用报错率降低 ≥85%)"]
-    S3["⚪ Stage 3 (v0.4): Jenny-Spin\n【Trait/delegate + @spin 白盒元编程】\n待启动 (目标: 领域代码 10x~30x 压缩)"]
-    S4["⚪ Stage 4 (v0.5~v1.0): Jenny-Native\n【Fiber 并发 + LLVM/WasmGC + RLVR】\n待启动 (目标: 自举与 7B 专属模型发布)"]
+flowchart TB
+    subgraph CompilerTrack["🛠️ 第一轨：编译器与语言特性演进轨 (Compiler & Runtime Track)"]
+        direction LR
+        S0["🟢 Stage 0 (v0.1): Jenny-Nano\n【文学化契约核 + C99 沙箱】\n✅ 已完成 (TCR=0.756, 11/11 拦截)"]
+        S1["🎯 Stage 1 (v0.2): Jenny-Flow\n【三层错误截断 + 线性控制流】\n⏳ 下一阶段 (目标: 4层调用链 TCR≤0.55)"]
+        S2["⚪ Stage 2 (v0.3): Jenny-Mem\n【双轨内存 *T/^T + 三态借用检查】\n待启动 (目标: 借用报错率降低 ≥85%)"]
+        S3["⚪ Stage 3 (v0.4): Jenny-Spin\n【Trait/delegate + @spin 白盒元编程】\n待启动 (目标: 领域代码 10x~30x 压缩)"]
+        S4["⚪ Stage 4 (v0.5~v1.0): Jenny-Native\n【Fiber 并发 + LLVM/WasmGC 双后端】\n待启动 (目标: 增量构建 <0.2s)"]
+        S0 ==> S1 ==> S2 ==> S3 ==> S4
+    end
 
-    S0 ==> S1 ==> S2 ==> S3 ==> S4
+    subgraph ModelTrack["🧠 第二轨：大模型验证与训练演进轨 (PL-LLM Validation & Training Track)"]
+        direction LR
+        M0["🟢 Phase 0: 静态 Token 经济学\n【TCR / ECC 静态评测 + 变异拦截】\n✅ 已完成 (省 24.4% Token, 72.4% 上下文)"]
+        M1["🎯 Phase 1: 本地模型部署与 In-Context 验证\n【400-Token 语法卡 + Pass@1 / Heal@2 热力图】\n⏳ Stage 1 完成后部署本地 LLM 实测"]
+        M2["⚪ Phase 2: 首次轻量级 QLoRA SFT 微调\n【合成 2k~5k 验真语料 + 消除 Rust &mut 负迁移】\n待启动 (核心内存语法 90% 冻结后)"]
+        M3["⚪ Phase 3: 错题自愈轨迹 DPO 偏好对齐\n【收集 (报错->修复) 样本对 + 内化 @spin 压缩】\n待启动 (训练模型主动使用契约与 DSL)"]
+        M4["⚪ Phase 4: 编译器内嵌 RLVR (GRPO) 强化学习\n【jennyc 实时四维奖励函数 + 产出 Jenny-Coder】\n待启动 (语法 100% 冻结后全量训练)"]
+        M0 ==> M1 ==> M2 ==> M3 ==> M4
+    end
+
+    S0 -.-> M0
+    S1 -.-> M1
+    S2 -.-> M2
+    S3 -.-> M3
+    S4 -.-> M4
 ```
 
-### 全局阶段进度总表
+### 全局阶段进度与双轨映射总表
 
-| 阶段与版本号 | 代号与核心主题 | 核心交付物 | 量化准出门禁 (Gate Criteria) | 当前状态 | 关联归档 (`plan` / `log` / `tests`) |
-| :--- | :--- | :--- | :--- | :---: | :--- |
-| **Stage 0 (`v0.1`)** | **`Jenny-Nano`**<br>文学化蓝图与一等公民契约核 | `compiler/jenny-nano`<br>`benchmarks/seed_10` (`B01`~`B10`)<br>`benchmarks/eval` | • `TCR <= 0.85` (实测 **`0.7564`**)<br>• `ECC >= 65%` (实测 **`72.41%`** vs Rust)<br>• `19/19 @example` & `11/11` 变异拦截 | 🟢 **已完成** | [Plan 1](./docs/plan/stage0_jenny_nano_plan.md) · [Plan 2](./docs/plan/stage0_seed10_expansion_plan.md)<br>[Log 1](./docs/log/2026-10-17_stage0_kickoff.md) · [Log 2](./docs/log/2026-10-17_stage0_execution_log.md)<br>[Tests](./docs/tests/stage0_acceptance_criteria.md) |
-| **Stage 1 (`v0.2`)** | **`Jenny-Flow`**<br>三层错误截断与线性数据流 | `compiler/jenny-flow` (AST/类型检查)<br>16B `AnyError` + Error Trace RingBuffer<br>4 层调用链基准 (`B11_layered_gateway`) | • 4 层调用链 `TCR <= 0.55` (省 $\ge 45\%$)<br>• 底层新增错误上层签名修改率 `0%`<br>• `Pass@1 >= 88%`, `Heal@2 = 100%` | 🎯 **待启动** | *待建：`docs/plan/stage1_jenny_flow_plan.md`* |
-| **Stage 2 (`v0.3`)** | **`Jenny-Mem`**<br>双轨内存 (`*T`/`^T`) 与三态借用 | `compiler/jenny-mir` (所有权/借用分析)<br>`*T` / `*in(arena)` / `^T` 运行时<br>5 道借用噩梦对比基准 (`Mem-Bench-5`) | • 内存安全静态拦截率 `100%`<br>• 相比 Rust 减少 $\ge 85\%$ 借用/生命周期报错<br>• `--ai-json` 自动修复补丁命中率 $\ge 95\%$ | ⚪ 规划中 | *待建：`docs/plan/stage2_jenny_mem_plan.md`* |
-| **Stage 3 (`v0.4`)** | **`Jenny-Spin`**<br>零样板多态与 `@spin` 白盒纺纱 | `compiler/jenny-spin` (内置 Meta-VM)<br>`patterns/{fsm,codec,crud}`<br>`jenny distill` 反向提炼器 | • 领域业务代码压缩比 `TCR <= 0.10` (`10x+`)<br>• `.spun/` 白盒展开编译通过率 `100%`<br>• Meta-VM 沙箱 100% 确定性零宿主逃逸 | ⚪ 规划中 | *待建：`docs/plan/stage3_jenny_spin_plan.md`* |
-| **Stage 4 (`v0.5~v1.0`)** | **`Jenny-Native`**<br>结构化并发、双后端与 RLVR 训练 | `std::fiber` 协程运行时<br>`libclang` C 互操作 + LLVM / WasmGC 后端<br>`spindle` 包管理器 + `Jenny-Coder-7B` | • Debug 增量重编 `< 0.2s`，缓存硬上限 `2GB`<br>• WasmGC 产物零运行时体积膨胀<br>• `Jenny-Coder-7B` 超越通用大模型零样本表现 | ⚪ 规划中 | *待建：`docs/plan/stage4_jenny_native_plan.md`* |
+| 阶段与版本号 | 代号与核心主题 | 编译器轨核心交付 (`compiler/` & `benchmarks/`) | 模型验证与训练轨定位 (`PL-LLM Track`) | 量化准出门禁 (Gate Criteria) | 当前状态 | 关联归档 (`plan` / `log` / `tests`) |
+| :--- | :--- | :--- | :--- | :--- | :---: | :--- |
+| **Stage 0 (`v0.1`)** | **`Jenny-Nano`**<br>文学化蓝图与一等公民契约核 | • `compiler/jenny-nano`<br>• `benchmarks/seed_10` (`B01`~`B10`)<br>• `benchmarks/eval/measure_tokens.py` | **Phase 0：静态基线验证**<br>Tokenizer 压缩比、`.jni` 上下文节省率与契约防伪变异拦截 | • `TCR <= 0.85` (实测 **`0.7564`**)<br>• `ECC >= 65%` (实测 **`72.41%`** vs Rust)<br>• `19/19 @example` & `11/11` 变异拦截 | 🟢 **已完成** | [Plan 1](./docs/plan/stage0_jenny_nano_plan.md) · [Plan 2](./docs/plan/stage0_seed10_expansion_plan.md)<br>[Log 1](./docs/log/2026-10-17_stage0_kickoff.md) · [Log 2](./docs/log/2026-10-17_stage0_execution_log.md)<br>[Tests](./docs/tests/stage0_acceptance_criteria.md) |
+| **Stage 1 (`v0.2`)** | **`Jenny-Flow`**<br>三层错误截断与线性数据流 | • `compiler/jenny-flow` (递归下降 AST)<br>• 16B `AnyError` + Error Trace RingBuffer<br>• 4 层调用链基准 (`B11_layered_gateway`) | **Phase 1：本地模型部署与 In-Context 评测**<br>Stage 1 完成后部署本地开源代码模型，运行 `llm_eval_harness.py` 采集报错热力图 | • 4 层调用链 `TCR <= 0.55` (省 $\ge 45\%$)<br>• 底层新增错误上层签名修改率 `0%`<br>• 本地模型 Few-Shot `Pass@1 >= 85%`, `Heal@2 = 100%` | 🎯 **待启动** | *待建：`docs/plan/stage1_jenny_flow_plan.md`* |
+| **Stage 2 (`v0.3`)** | **`Jenny-Mem`**<br>双轨内存 (`*T`/`^T`) 与三态借用 | • `compiler/jenny-mir` (所有权/借用分析)<br>• `*T` / `*in(arena)` / `^T` 运行时<br>• 5 道借用噩梦对比基准 (`Mem-Bench-5`) | **Phase 2：首次轻量级 QLoRA SFT 微调**<br>合成 2,000~5,000 条编译器验真 `(.jni, .jn)` 对，单卡 LoRA 微调消除 `&mut` 习惯 | • 内存安全静态拦截率 `100%`<br>• 相比 Rust 减少 $\ge 85\%$ 借用报错<br>• LoRA 微调后内存题 `Pass@1 >= 90%` | ⚪ 规划中 | *待建：`docs/plan/stage2_jenny_mem_plan.md`* |
+| **Stage 3 (`v0.4`)** | **`Jenny-Spin`**<br>零样板多态与 `@spin` 白盒纺纱 | • `compiler/jenny-spin` (内置 Meta-VM)<br>• `patterns/{fsm,codec,crud}`<br>• `jenny distill` 反向提炼器 | **Phase 3：错题自愈轨迹 DPO 对齐**<br>收集 `(首次报错代码, --ai-json 修复后代码)` 样本对，运行 DPO 内化契约与 DSL 习惯 | • 领域业务代码压缩比 `TCR <= 0.10` (`10x+`)<br>• `.spun/` 白盒展开编译通过率 `100%`<br>• DPO 模型主动选用 `@spin` 模板率 $\ge 90\%$ | ⚪ 规划中 | *待建：`docs/plan/stage3_jenny_spin_plan.md`* |
+| **Stage 4 (`v0.5~v1.0`)** | **`Jenny-Native`**<br>结构化并发、双后端与 RLVR | • `std::fiber` 协程运行时<br>• `libclang` C 互操作 + LLVM / WasmGC<br>• `spindle` 包管理器 + `.jenny-cache/` | **Phase 4：Compiler-in-the-Loop RLVR**<br>`jennyc` 作为实时可验证奖励环境，执行 GRPO 强化学习产出 `Jenny-Coder-7B` | • Debug 增量重编 `< 0.2s`，缓存硬上限 `2GB`<br>• WasmGC 产物零运行时体积膨胀<br>• `Jenny-Coder-7B` 超越通用大模型零样本表现 | ⚪ 规划中 | *待建：`docs/plan/stage4_jenny_native_plan.md`* |
 
 ---
 
-## 2. 分阶段详细里程碑拆解 (Detailed Stage Breakdown)
+## 2. 为什么模型验证与训练按此节奏介入？（核心工程逻辑）
+
+1. **为什么在 Stage 1 完成后立即部署本地大模型做 In-Context 验证（不改权重）？**
+   * 当 Stage 1 完成后，Jenny 的日常业务与系统表达力（`.jni`/`.jn` 契约、三态参数语法、三层错误截断 `T!`、`is`/`guard` 线性流、管道 `|>`）已趋于完整。
+   * 此时在本地部署开源代码大模型（如通过 Ollama / vLLM 部署 `Qwen2.5-Coder-7B/14B` 或 `DeepSeek-Coder`），仅提供一份 **400 Token 的 Jenny 语法速查卡（System Prompt）**，让模型盲写 `B01` ~ `B11` 的 `.jn` 实现。
+   * **核心收益**：无需消耗训练算力，即可测出原生态基座模型的真实 **报错热力图（Error Heatmap）**——看模型最容易在哪条语法上摔跤（例如习惯性写分号 `;`、写 `let`、或误用 `?`），从而在冻结语法前完成最后一次**容错语法打磨**与 `--ai-json` 诊断提示词调优。
+2. **为什么首次修改权重的微调（QLoRA SFT）定在 Stage 2？**
+   * Stage 2 引入了双轨内存（`*T` vs `^T`）与三态参数静态检查器（`x: T` / `mut` / `own`），至此 Jenny 的核心语法已 **90% 冻结**，不会再发生破坏性语法变动。
+   * 同时，开源基座模型受海量 Rust 预训练语料影响，面对系统级任务时极易产生“肌肉记忆幻觉”（偷写 `&mut self` 或 `<'a>`）。此时用编译器自动过滤生成的 2,000 ~ 5,000 条黄金 `(.jni, .jn)` 样本跑一次轻量级 **QLoRA SFT**，只需几小时即可彻底洗掉 Rust 引用符号负迁移。
+3. **为什么 DPO 与全量 RLVR (GRPO) 分别放在 Stage 3 和 Stage 4？**
+   * **Stage 3 (DPO)**：有了 Stage 1~2 积累的大量“模型首次编译失败 $\rightarrow$ 经 `--ai-json` 修复成功”的真实结对轨迹，天然构成高质量的 `(Prompt, Rejected, Accepted)` 偏好数据集，用 DPO 能让模型学会“一次写对契约”并主动使用 `@spin dsl` 实现 10 倍代码压缩。
+   * **Stage 4 (RLVR / GRPO)**：当编译器具备毫秒级增量构建能力且语法 100% 冻结后，将 `jennyc` 作为强化学习的实时沙箱环境，按 **编译通过 + `@example` 全过 + 契约覆盖 + Token 最短** 四维奖励信号进行 GRPO 强化学习，锻造出终极的 `Jenny-Coder` 专属模型。
+
+---
+
+## 3. 分阶段详细里程碑拆解 (Detailed Stage Checklists)
 
 ### 🟢 Stage 0 (`v0.1`)：`Jenny-Nano` 最小可行契约核（已完成 ✅）
 
-> **阶段定位**：利用本地 `Python 3.11 + LLVM clang.exe (C99)` 快速构建原型验证闭环，用真实数据验证 `.jni` 文学化蓝图、去 `&T` 参数模式与一等公民契约系统的有效性。  
 > **参考规范**：[模块二](./docs/design/specs/02_types_and_adt.md)、[模块三](./docs/design/specs/03_syntax_and_control_flow.md)、[模块九](./docs/design/specs/09_literate_blueprint_and_contracts.md)
 
 - [x] **M0.1：工程脚手架与研发宪章建立**
   - 初始化 Git 仓库，建立 [`AGENTS.md`](./AGENTS.md)、[`MEMORY.md`](./MEMORY.md)、[`README.md`](./README.md) 与 `docs/{design,plan,log,tests}` 闭环研发目录。
 - [x] **M0.2：`Jenny-Seed-10` 全量 10 大黄金种子基准集落地 (`benchmarks/seed_10/`)**
-  - 完成 `B01_ring_buffer`、`B02_http_parser`、`B03_expr_evaluator`、`B04_lru_ttl_cache`、`B05_order_pipeline`、`B06_log_aggregator`、`B07_audio_normalizer`、`B08_storage_decorator`、`B09_order_fsm`、`B10_concurrent_aggregator` 的 `.jni` + `.jn` + `.rs` 共 30 个源码文件。
+  - 完成 `B01_ring_buffer` ~ `B10_concurrent_aggregator` 的 `.jni` + `.jn` + `.rs` 共 30 个源码文件。
 - [x] **M0.3：Token 经济学与 v2.0 语法红线评测器 (`benchmarks/eval/measure_tokens.py`)**
   - 实测 10 题总体 **`TCR = 0.7564`**（平均节省 **24.36%** Token），`.jni` 蓝图上下文节省率 **`72.41%`**（vs Rust），`SYN-01` ~ `SYN-05` 语法违规数为 **0**。
 - [x] **M0.4：`jenny-nano` 契约织入器、C99 转译器与变异测试 (`compiler/jenny-nano/jenny_nano.py`)**
@@ -50,14 +83,13 @@ flowchart LR
 
 ---
 
-### 🎯 Stage 1 (`v0.2`)：`Jenny-Flow` 三层错误截断与线性控制流（下一阶段 ⏳）
+### 🎯 Stage 1 (`v0.2`)：`Jenny-Flow` 三层错误截断、线性控制流与本地模型首次实测（下一阶段 ⏳）
 
-> **阶段定位**：将原型编译器从行级正则辅助解析升级为**完整的词法/递归下降 AST 前端与双向类型检查器**，完整落地三层错误截断运行时（16 字节寄存器内联 `AnyError` + 16 槽零成本 Error Trace RingBuffer）与线性数据流语法。  
-> **参考规范**：[模块二](./docs/design/specs/02_types_and_adt.md)、[模块三](./docs/design/specs/03_syntax_and_control_flow.md)、[模块五](./docs/design/specs/05_errors_and_effects.md)
+> **参考规范**：[模块二](./docs/design/specs/02_types_and_adt.md)、[模块三](./docs/design/specs/03_syntax_and_control_flow.md)、[模块五](./docs/design/specs/05_errors_and_effects.md)、[模块十一](./docs/design/specs/11_llm_codesign_and_empirical_training.md)
 
 - [ ] **M1.1：手写容错递归下降 Parser 与 AST 类型检查器 (`compiler/jenny-flow/`)**
   - 支持完整表达式优先级、块级作用域、带负载和类型 `enum`（Tagged Union）、可空类型 `T?` 与 `??` 空合并运算符；
-  - 支持容错词法恢复（如包容 LLM 偶发尾部分号 `;`）与带行列号的 `--ai-json` 诊断输出。
+  - 支持容错词法恢复（如包容 LLM 偶发尾部分号 `;`）与带精确行列号及修复建议的 `--ai-json` 诊断输出。
 - [ ] **M1.2：三层错误截断体系与零成本轨迹环 (16-Byte `AnyError` & RingBuffer)**
   - 在 C99 运行时头文件（`jenny_rt.h`）中正式实现 **16 字节双寄存器内联 `AnyError` (`{ u64 type_id_and_meta, u64 inline_payload_or_ptr }`)**，保证 $\le 8$ 字节小错误 100% 零堆分配；
   - 实现线程局部 16 槽位 **Error Trace RingBuffer**，在 `?` 传播与 `raise` 时以单条指令记录文件名、行号与函数名；
@@ -65,68 +97,63 @@ flowchart LR
 - [ ] **M1.3：线性控制流与函数式管道 (`|>`、闭包与具名参数)**
   - 支持 `if x is Pattern && cond` 与 `guard x is Pattern else { ... }` 解构绑定；
   - 支持管道操作符 `x |> f(a, _)`、轻量级内联闭包 `fn(x) => expr`、调用处具名参数 `key: val` 以及同符号数值无损自动拓宽（`u8 -> u32 -> i64`）。
-- [ ] **M1.4：四层调用链 A/B 对照基准实验 (`B11_layered_gateway`)**
-  - 构建 `Storage -> Repository -> DomainService -> HttpController` 四层真实调用链基准，验证相比 Rust 每层手写 `From` 错误枚举包装节省 $\ge 45\%$ Token，且底层新增基础设施错误时上层签名实现 **0 修改**。
+- [ ] **M1.4：四层调用链基准 (`B11_layered_gateway`) 与本地大模型部署实测 (`llm_eval_harness.py`)**
+  - 构建 `Storage -> Repository -> DomainService -> HttpController` 四层调用链基准，验证 `TCR <= 0.55` 及底层新增错误上层签名 0 修改；
+  - 编写 `benchmarks/eval/llm_eval_harness.py` 与 400-Token 语法速查卡，**在本机部署开源代码大模型（如 Ollama `Qwen2.5-Coder`）**，对 `B01` ~ `B11` 执行盲写生成与 `--ai-json` 多轮自愈实验，产出首份真实 LLM **$\text{Pass}@1 / \text{Heal}@2$ 报表与错误码热力图**。
 
 ---
 
-### ⚪ Stage 2 (`v0.3`)：`Jenny-Mem` 双轨内存与三态参数模式静态检查器
+### ⚪ Stage 2 (`v0.3`)：`Jenny-Mem` 双轨内存、三态参数检查器与首次 QLoRA SFT 微调
 
-> **阶段定位**：攻克系统级编程语言的核心壁垒——实现中端控制流图（MIR Lite）与三态参数所有权/借用静态分析器，用实证数据证明“废除 `&T`，解耦存储拓扑（`T`/`*T`/`^T`）与参数意图（默认只读借用/`mut`/`own`）”可消除大模型 85% 以上的借用检查报错。  
-> **参考规范**：[模块一](./docs/design/specs/01_memory_and_ownership.md)、[模块五 (`effects`)](./docs/design/specs/05_errors_and_effects.md)
+> **参考规范**：[模块一](./docs/design/specs/01_memory_and_ownership.md)、[模块五 (`effects`)](./docs/design/specs/05_errors_and_effects.md)、[模块十一](./docs/design/specs/11_llm_codesign_and_empirical_training.md)
 
 - [ ] **M2.1：三态参数模式静态检查器 (`x: T` / `mut x: T` / `own x: T`)**
   - 静态强制默认参数 `x: T` 与 `self` 在函数体内 100% 不可变，且调用后实参在调用方作用域内永远保持有效（彻底消除意外 Move）；
-  - 静态检查 `mut x: T` 的局部排他可变借用（禁止同一语句内对同一变量传递多个重叠可变借用）；
-  - 静态追踪 `own x: T` 与 `own self`（如 `fn drop(own self)`）的所有权消耗，拦截 Use-After-Own 悬垂访问并生成一键修复补丁建议。
-- [ ] **M2.2：双轨堆内存原语 (`*T` 原生独占堆 vs `^T` 托管共享句柄)**
-  - 实现 `*T` 唯一所有权堆分配、确定性作用域末自动 `drop` 与 `*in(arena)` 区域批量分配；
-  - 实现 `^T` 托管共享句柄（Stage 2 先接入轻量级非原子/原子引用计数 RC 或 Boehm/Immix 原型运行时），支持双向链表与 DAG 图结构零生命周期标注自由互指；
-  - 实现自动栈绑定视图逃逸分析：自动识别含 `str` 或 `[]T` 切片的 `struct`，静态禁止将其装箱进 `*T`/`^T` 或作为非借用返回值逃逸出宿主栈帧。
+  - 静态检查 `mut x: T` 的局部排他可变借用，静态追踪 `own x: T` / `own self` 的所有权消耗并拦截 Use-After-Own。
+- [ ] **M2.2：双轨堆内存原语 (`*T` 原生独占堆 vs `^T` 托管共享句柄) 与自动视图逃逸检查**
+  - 实现 `*T` 唯一所有权堆分配、作用域末自动 `drop` 与 `*in(arena)` 区域批量分配；
+  - 实现 `^T` 托管共享句柄运行时（支持双向链表与 DAG 图零生命周期标注自由互指）；
+  - 静态识别含 `str` 或 `[]T` 的栈绑定视图 `struct` 并禁止其装箱逃逸。
 - [ ] **M2.3：静态副作用契约检查 (`effects [IO, AllocGC, Unsafe]`)**
-  - 验证无 `effects` 标注的函数 100% 纯净（禁止调用含 `IO` 或 `AllocGC` 的下层函数）。
-- [ ] **M2.4：“借用检查器噩梦” 5 题生死对照实验 (`Mem-Bench-5`)**
-  - 在双向链表、LRU 哈希链表、零拷贝报文切片树、图节点遍历更新等 5 道经典题上对比 Jenny v0.3 与 Rust 的首次编译通过率（目标：Memory `Pass@1 >= 90%`）。
+  - 验证无 `effects` 标注的函数 100% 纯净。
+- [ ] **M2.4：`Mem-Bench-5` 对照实验与首次 7B 模型 QLoRA SFT 微调**
+  - 在 5 道“借用检查器噩梦题”上对比 Jenny v0.3 与 Rust；
+  - 通过编译器自动验真合成 2,000 ~ 5,000 条黄金 `(.jni, .jn)` 训练对，在本地/云端对 7B 开源基座模型执行首次 **QLoRA SFT 微调**，验证微调前后的 `Pass@1` 跃升幅度。
 
 ---
 
-### ⚪ Stage 3 (`v0.4`)：`Jenny-Spin` 多态委托与 `@spin` 编译期白盒纺纱
+### ⚪ Stage 3 (`v0.4`)：`Jenny-Spin` 多态委托、`@spin` 白盒纺纱与错题轨迹 DPO 对齐
 
-> **阶段定位**：启动编译期确定性字节码虚拟机（Meta-VM），落地 `trait`、`delegate` 与 `@spin` 领域 DSL 标准模板库（`Spindle Patterns`），实现业务代码 10x ~ 30x 的极限 Token 压缩。  
-> **参考规范**：[模块四](./docs/design/specs/04_traits_and_generics.md)、[模块六](./docs/design/specs/06_spin_metaprogramming.md)
+> **参考规范**：[模块四](./docs/design/specs/04_traits_and_generics.md)、[模块六](./docs/design/specs/06_spin_metaprogramming.md)、[模块十一](./docs/design/specs/11_llm_codesign_and_empirical_training.md)
 
 - [ ] **M3.1：`trait` 契约、自动合成与 `delegate` 一等委托**
   - 实现纯数据 `struct`/`enum` 自动合成 `==`, `!=`, `.hash()`, `.to_debug_str()`；
-  - 实现 `trait`（含 `T.Item` 关联类型点号投影）、`dyn Trait` / `*dyn Trait` / `^dyn Trait` 动态分发胖指针；
-  - 实现 `delegate Trait to self.field` 一行式零样板组合转发。
-- [ ] **M3.2：内置 Meta-VM 沙箱与 `@spin` 白盒代码生成**
-  - 实现 `@spin fn`、参数化 `@apply(pattern(...))`、块级声明式 `@spin dsl { ... }` 与 `@spin if` 条件编译；
-  - 强制执行**纯增量追加原则**（禁止篡改原结构体已声明字段），所有生成代码自动格式化落盘至 `.spun/<module>.spun.jn`。
+  - 实现 `trait`、`dyn Trait` / `*dyn Trait` / `^dyn Trait` 与 `delegate Trait to self.field`。
+- [ ] **M3.2：内置 Meta-VM 沙箱与 `@spin` 白盒代码生成 (`.spun/`)**
+  - 实现 `@spin fn`、参数化 `@apply(pattern(...))`、块级声明式 `@spin dsl { ... }` 与 `@spin if`。
 - [ ] **M3.3：三大官方纱锭模板库 (`patterns/{fsm,codec,crud}`) 与 `jenny distill`**
-  - 落地 `fsm::state_machine`、`codec::binary`、`crud::service` 三大标准模板；
-  - 实现 `jenny distill` 重复代码 AST 结构比对与 `@spin` 模板反向提炼工具。
+  - 落地有限状态机、二进制协议、CRUD 服务三大标准模板及 `jenny distill` 反向提炼器。
+- [ ] **M3.4：编译自愈轨迹收集与 DPO 偏好对齐训练**
+  - 将 Stage 1~3 积累的 `(Blueprint, 首次编译/契约失败代码, 经 --ai-json 修复通过代码)` 组装为 DPO 训练集，执行偏好对齐微调。
 
 ---
 
-### ⚪ Stage 4 (`v0.5 ~ v1.0`)：`Jenny-Native` 结构化并发、工业级双后端与 RLVR 模型协同训练
+### ⚪ Stage 4 (`v0.5 ~ v1.0`)：`Jenny-Native` 结构化并发、工业级双后端与全量 RLVR 强化学习
 
-> **阶段定位**：在语言特性经过前四阶段实证冻结后，全面切换为工业级高性能原生/Wasm 双后端，完成零膨胀极速构建系统与专属 `Jenny-Coder` 模型训练。  
 > **参考规范**：[模块七](./docs/design/specs/07_concurrency_and_fiber.md)、[模块八](./docs/design/specs/08_c_interop_wasm_and_ecosystem.md)、[模块十](./docs/design/specs/10_fast_compilation_and_anti_bloat.md)、[模块十一](./docs/design/specs/11_llm_codesign_and_empirical_training.md)
 
 - [ ] **M4.1：`Fiber` 结构化并发与跨线程无数据竞争检查 (`std::fiber`)**
-  - 实现 `effects [Async, Parallel]`、`fiber::all(t1, t2).await?`、`fiber::race(t1, t2).await?` 与 `fiber::scope` 级联取消；
-  - 静态检查跨线程传递规则：`own *T` 零拷贝移交、不可变 `^T` 共享、可变 `^T` 跨线程静态拦截。
+  - 实现 `effects [Async, Parallel]`、`fiber::all`、`fiber::race`、`fiber::scope` 与跨线程双轨内存隔离检查。
 - [ ] **M4.2：内置 `libclang` 零胶水 C 互操作与 LLVM / WasmGC 双后端**
-  - 实现 `import c "header.h"` 直接解析 C 头文件与 `.as_raw_ptr()` 显式 FFI 边界跨越；
-  - 实现 LLVM 原生后端与 WebAssembly 双轨映射（`*T` $\rightarrow$ Linear Memory，`^T` $\rightarrow$ WasmGC `structref` + `table<anyref>` 跨堆桥接 + `@export(wasm)` 自动生成 WIT/`.d.ts`）。
+  - 实现 `import c "header.h"`、LLVM 原生后端与 WebAssembly（Linear Memory `*T` + WasmGC `^T` + `@export(wasm)`）。
 - [ ] **M4.3：防膨胀极速增量构建系统 (`spindle` & `.jenny-cache/`)**
-  - 实现 `.jni` 蓝图 ABI 防火墙（修改 `.jn` 下游零重编）、Debug 默认字典传递多态 vs Release 单态化、以及默认硬上限 **2GB** 的 LRU 内容寻址缓存池（`.jenny-cache/`）。
-- [ ] **M4.4：Compiler-in-the-Loop RLVR 强化学习与 IDE 插件生态**
-  - 基于 `jennyc` 四维可验证奖励函数（编译通过 + `@example` 沙箱 + 契约覆盖 + Token 紧凑度），在开源 7B/14B 代码模型上运行 SFT + GRPO 强化学习，发布 `Jenny-Coder` 权重与 `.jni` 蓝图折叠 IDE 插件。
+  - 实现 `.jni` 蓝图编译防火墙、Debug 字典传递多态 vs Release 单态化、以及 **2GB** 定额 LRU 内容寻址缓存池。
+- [ ] **M4.4：Compiler-in-the-Loop RLVR (GRPO) 强化学习与 IDE 插件发布**
+  - 将 `jennyc` 作为实时 Reward Server 接入强化学习管线，基于四维可验证奖励训练并发布 `Jenny-Coder-7B/14B` 模型权重与 VS Code `.jni` 折叠蓝图插件。
 
 ---
 
-## 3. 路线图维护准则
+## 4. 路线图维护准则
 
 1. 每当开启一个新的 Stage，必须先在 `docs/plan/` 下创建对应的 `stageN_<name>_plan.md`，并在本文件的总表中挂载相对路径链接。
 2. 每当完成一个 Milestone 或准出测试，必须同步勾选本文件中的 `- [x]` 复选框，并更新 [`MEMORY.md`](./MEMORY.md)。
