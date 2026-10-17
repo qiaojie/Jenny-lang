@@ -1,10 +1,9 @@
 # Spinning Jenny: Co-Designing an AI-Native Systems Programming Language with Literate Contracts, Dual-Track Memory, and Compiler-Guided Self-Healing
 
-> **Manuscript Status**: v1.1 (Peer-Review Revised Edition · arXiv Systems Preprint / Onward! & PLATEAU Extended Technical Report)  
 > **Language Specification Version**: Jenny Language Specification v2.0 (Compiler Prototype: `jenny-flow` C99 Backend v1.0)  
 > **Date**: October 17, 2026  
 > **Artifact & Reproducibility Suite**: [`Spinning Jenny Repository`](../../README.md) · [`25-Module Benchmark Suite (B01–B25)`](../../benchmarks/) · [`Token Measurement Script`](../../benchmarks/eval/measure_tokens.py) · [`C99 Native Transpiler & Runtime`](../../compiler/jenny-flow/)  
-> **Chinese Full Edition**: [`spinning_jenny_paper_zh.md`](./spinning_jenny_paper_zh.md) · **Peer Review Records**: [`review_v1.md`](./review_v1.md) & [`spinning_jenny_paper_review.md`](./spinning_jenny_paper_review.md)
+> **Chinese Full Edition**: [`spinning_jenny_paper_zh.md`](./spinning_jenny_paper_zh.md)
 
 ---
 
@@ -110,7 +109,7 @@ All experiments were executed on an `Intel Core i7-13700H`, `32GB DDR5`, `NVIDIA
 | **Stage 4b: `B25` Single** | `B25_closure_lifetimes` | 420 | 420 | 266 | 491 | 248 | 739 | **`1.7595` / `1.7595` (Inversion)** | `0.5905` / `0.5905` | `64.01%` / `36.67%` |
 | **🏆 Grand Total (`B01`–`B25`)** | **All 25 Modules** | **19,339** | **14,985** | **4,584** | **8,967** | **4,248** | **13,215** | **`0.6833` / `0.8819`** | **`0.2197` / `0.2835`** | **`65.31%` / `69.41%`** |
 
-* **Production vs. Test & Prose Breakdown**: Rust `#[cfg(test)]` blocks account for `4,354 / 19,339` (`22.5%`) of full Rust tokens, while Jenny places its 49 `@example` blocks (`4,383` tokens) inside `.jni` fenced blocks. Counting `.jni` Markdown prose (`5,140` tokens) yields `18,355` total document tokens ($\text{TCR}_{\text{doc\_all}} = 0.9491$).
+* **Production vs. Test & Prose Breakdown**: Rust `#[cfg(test)]` blocks account for `4,354 / 19,339` (`22.5%`) of full Rust tokens, while Jenny places its 49 `@example` blocks (`4,383` tokens) inside `.jni` fenced blocks. Counting `.jni` Markdown prose (`5,040` tokens) yields `18,255` total document tokens ($\text{TCR}_{\text{doc\_all}} = 0.9439$).
 * **Negative Result Analysis (`B25_closure_lifetimes`, $\text{TCR} = 1.7595$)**: In `B25` (`739` Jenny tokens vs. `420` Rust tokens), `.jni` declares two structs (`SignalBox`, `ThresholdFilter`), four contracted functions, and three `@example` blocks (`491` `.jni` tokens + `248` `.jn` tokens) to test all three closure tracks (`fn`, `*fn[own]`, `^fn`). This demonstrates an important boundary condition: on small micro-modules (`< 500` tokens) with dense contracts and multiple `@example` blocks, `.jni` specification overhead exceeds `.jn` implementation compression.
 
 ### 5.2 RQ2: `Mem-Bench-5` (`B13`–`B17`) and `B25` Memory & Closure Breakdown
@@ -141,11 +140,11 @@ Across the **18 benchmark modules** evaluated with `qwen2.5-coder:3b` (`Q4_K_M`,
 | **🏆 Total (18 Archived Tasks)** | **18 Evaluated Modules** | **360–391** | **`0/18 (0.0%)`** | **`50.0% (9/18)`** | **`100.0% (18/18)`** | **`100.0% (18/18)`** | **Of 9 R1 failures: 7 pure `E0102` (`let`), 1 `E0107`, 1 `E0102 + E0108`** |
 
 ### 5.5 RQ5: Native Compilation, `.jni` ABI Firewall, and Binary Footprint
-All **25/25 modules** compile cleanly via `clang 18.1.8 -std=c11 -O3` (cold build `778.8 ms` for `B22`–`B24`), passing all **49/49 (`100%`)** embedded `@example` blocks. Warm CAS cache hits take **`< 1 ms` (`0.0 ms` measured)**; modifying `kv_storage_engine.jn` updates `jn_impl_hash` (`df79714d5edf7d3a` $\rightarrow$ `cfc82a20d76796ab`) while preserving `jni_abi_hash` (**`1d45502ef219c1f2`**) with `0` downstream rechecks. The 25 native `.exe` binaries average **`141.84 KB`** each, totaling **`3,546.0 KB` (`3.46 MB`)** (`3,382.5 KB` / `3.38 MB` for `B01`–`B24`).
+All **25/25 modules** compile cleanly via `clang 18.1.8 -std=c11 -O3` (cold build `745.8 ms` for `B22`–`B24`), passing all **49/49 (`100%`)** embedded `@example` blocks. Warm CAS cache hits take **`< 1 ms` (`0.0 ms` measured)**; modifying `kv_storage_engine.jn` updates `jn_impl_hash` (`df79714d5edf7d3a` $\rightarrow$ `cfc82a20d76796ab`) while preserving `jni_abi_hash` (**`1d45502ef219c1f2`**) with `0` downstream rechecks. The 25 native `.exe` binaries average **`141.84 KB`** each, totaling **`3,546.0 KB` (`3.46 MB`)** (`3,382.5 KB` / `3.38 MB` for `B01`–`B24`).
 
 ### 5.6 Threats to Validity & Limitations
 1. **Absence of a Same-Model Rust/Go Counterfactual Control Group**: We did not run `qwen2.5-coder:3b` on equivalent Rust tasks with `rustc` feedback; hence `Heal@2 = 100%` establishes the viability of Jenny's skeleton + `--ai-json` loop rather than proving a causal delta over Rust.
-2. **Regex Tokenizer & Test/Prose Asymmetry**: `measure_tokens.py` uses a regex tokenizer (`TOKEN_PATTERN`), and Rust `.rs` files include `#[cfg(test)]` (`22.5%`) while Jenny places `@example` in `.jni` alongside `5,140` tokens of Markdown prose; we therefore report both full-file and production-only ratios plus `.spun/` expanded sizes.
+2. **Regex Tokenizer & Test/Prose Asymmetry**: `measure_tokens.py` uses a regex tokenizer (`TOKEN_PATTERN`), and Rust `.rs` files include `#[cfg(test)]` (`22.5%`) while Jenny places `@example` in `.jni` alongside `5,040` tokens of Markdown prose; we therefore report both full-file and production-only ratios plus `.spun/` expanded sizes.
 3. **Micro-Benchmark Scale & Author-Written Baselines**: All 25 modules are author-written single-file micro-benchmarks (`420`–`1,225` Rust tokens; e.g., `B16` is a 2-node doubly-linked cycle demo rather than a full eviction-policy LRU cache).
 4. **Prototype Toolchain Scope**: `jenny_flow.py` is a Python-to-C99 transpiler, `jenny_rt.h` currently implements `^T` via a 1,024-slot `calloc` table rather than a full Immix collector, and `llm_eval_harness.py` combines LLM retries (`temperature = 0.0`) with deterministic `--ai-json` quick-fixes (`apply_ai_json_fixes`).
 5. **No Runtime Performance Benchmarks or Human User Study (HCS)**: We do not claim runtime speedups over Rust, nor have we conducted a controlled human-subject study for `.jni` auditability.
