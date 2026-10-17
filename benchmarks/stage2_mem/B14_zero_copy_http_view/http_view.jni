@@ -1,0 +1,54 @@
+# B14: 免生命周期标注的零拷贝 HTTP 报文切片视图 (`ZeroCopyHttpView`)
+
+本模块演示 Stage 2 (`Jenny-Mem v0.3`) 的 **隐式栈绑定视图（Implicit Stack-Bound View）** 与 **零 `<'a>` 生命周期传染**：
+1. **自动识别栈视图**：`HttpRequestView` 包含三个零拷贝字符串切片 `method: str`、`path: str`、`host: str` 以及 `content_len: i64`。在 Jenny v2.0 中，无需书写 `view struct` 或 Rust 式的 `HttpRequestView<'a>`，编译器自动识别其为栈绑定视图，并在试图将其装箱至 `*HttpRequestView` 或 `^HttpRequestView` 时静态抛出 `E0203_VIEW_STRUCT_ESCAPE`。
+2. **`build_request_view`**：接收 `method: str`、`path: str`、`host: str`、`content_len: i64`，校验 `content_len >= 0`（否则触发 `HttpViewError.NegativeContentLength`），返回 `HttpRequestView { method: method, path: path, host: host, content_len: content_len }`。
+3. **`HttpRequestView.is_post_api(self)`**：若 `self.method == "POST"` 返回 `true`，否则返回 `false`。
+4. **`route_zero_copy(req: HttpRequestView)`**：若 `req.host == ""` 则 `raise HttpViewError.EmptyHost`；若 `req.path == "/api/v1/upload"` 且 `req.is_post_api()`，返回 `201`；若 `req.path == "/health"`，返回 `200`；否则返回 `404`。
+
+```jenny
+module http_view
+
+pub enum HttpViewError {
+    NegativeContentLength,
+    EmptyHost,
+}
+
+pub struct HttpRequestView {
+    pub method: str,
+    pub path: str,
+    pub host: str,
+    pub content_len: i64 = 0,
+    invariant self.content_len >= 0
+}
+
+pub fn build_request_view(method: str, path: str, host: str, content_len: i64) -> HttpRequestView ! HttpViewError
+    requires content_len >= 0 else HttpViewError.NegativeContentLength
+    ensures result.content_len == content_len
+
+impl HttpRequestView {
+    pub fn is_post_api(self) -> bool
+}
+
+pub fn route_zero_copy(req: HttpRequestView) -> i32 ! HttpViewError
+    ensures result == 200 || result == 201 || result == 404
+
+@example("EX-B14-01: zero-copy request view routing without lifetime annotations") {
+    val req = build_request_view("POST", "/api/v1/upload", "edge.jenny.dev", 512)!
+    assert(req.is_post_api() == true)
+    val status = route_zero_copy(req)!
+    assert(status == 201)
+
+    val health_req = build_request_view("GET", "/health", "edge.jenny.dev", 0)!
+    assert(route_zero_copy(health_req)! == 200)
+}
+
+@example("EX-B14-02: reject empty host and negative content length") {
+    val bad_len = build_request_view("GET", "/health", "edge.jenny.dev", -5)
+    assert(bad_len is Err(HttpViewError.NegativeContentLength))
+
+    val empty_host_req = build_request_view("GET", "/health", "", 0)!
+    val route_res = route_zero_copy(empty_host_req)
+    assert(route_res is Err(HttpViewError.EmptyHost))
+}
+```

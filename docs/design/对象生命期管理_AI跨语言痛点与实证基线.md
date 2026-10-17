@@ -122,14 +122,21 @@ Go 语言通过全局并发垃圾回收（GC）与极简语法，让大模型获
 
 ---
 
-## 6. Stage 2 实证对比实验预案 (`Mem-Bench-5`)
+## 6. Stage 2 实证对比实验结果回填 (`Mem-Bench-5`, 已完成 ✅)
 
-为了用实测数据验证上述结论，我们在即将启动的 **Stage 2 (`Jenny-Mem v0.3`)** 中设立 **5 道经典的“对象生命期与借用噩梦”基准题（`Mem-Bench-5`，编号 `B13` ~ `B17`）**，并在 Stage 2 完成后将实测数据回填至下表与 Rust / C / Go 基线进行正面对照：
+在 **Stage 2 (`Jenny-Mem v0.3`)** 完成后，我们在 **5 道“对象生命期与借用噩梦”基准题（`Mem-Bench-5`，编号 `B13` ~ `B17`）** 上完成了与 Safe Idiomatic Rust 的 Token 经济学对标、静态变异拦截测试（`MUT-S2-E0201` ~ `E0204` & `E0106`），以及本地 **Ollama (`qwen2.5-coder:3b`)** 端侧小模型实机盲写与 `--ai-json` 自愈评测，实测回填数据如下：
 
-| 基准编号与模块名 | 考察的核心生命期痛点 | Rust 典型摩擦点 | C/C++ 典型风险点 | Go 典型缺陷点 | Jenny v0.3 预期解法 | Stage 2 待实测指标 (`TCR` / `Pass@1` / `Heal@2`) |
+| 基准编号与模块名 | 考察的核心生命期痛点 | Rust 典型摩擦点 | C/C++ 典型风险点 | Go 典型缺陷点 | Jenny v0.3 实装解法 | **Stage 2 实测结果 (`TCR` / `TCR_impl` / `ECC` / `3B Heal@2`)** |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`B13_pcm_frame_pipeline`**<br>独占堆帧流转与多分支提前返回 | 唯一所有权堆对象在只读审计、原地滤波与最终消费间的流转 + 错误分支自动释放 | 漏写 `&` 触发 `E0382` 意外 Move | 提前 `return Err` 分支漏 `free` 导致内存泄漏 (`CWE-401`) | `*Frame` 在只读审计函数中被意外篡改 | `*PcmFrame` + `self` (只读) / `mut self` (滤波) / `own self` (消费) + 自动 RAII | *待 Stage 2 实测回填* |
-| **`B14_zero_copy_http_view`**<br>零拷贝报文切片视图与防逃逸 | 包含多个 `str` / `[]u8` 切片的解析视图结构跨多层辅助函数传递与静态防逃逸 | `struct HttpReq<'a>` 导致所有下游函数被 `<'a>` 传染 (`E0106/E0597`) | 返回指向局部缓冲区的 `string_view` 造成悬垂引用 (`CWE-416`) | 截取小切片导致底层大接收缓冲区无法被 GC 回收 | 免手写 `<'a>` 的自动栈视图 `struct` + `E0203_VIEW_STRUCT_ESCAPE` 静态拦截 | *待 Stage 2 实测回填* |
-| **`B15_arena_ast_builder`**<br>表达式语法树 Arena 区域池构建 | 高频分配数百个递归 AST 树节点并在求值后一键 O(1) 销毁 | `Box<Expr>` 逐个堆分配慢，或 `Bumpalo` Arena 引发 `'arena` 生命周期传染 | 手写节点池易发生越界或析构遗漏 | 大量小对象触发 GC 扫描停顿 | `*in(arena)` 区域分配 + 作用域末 Arena 一次性归零 | *待 Stage 2 实测回填* |
-| **`B16_lru_doubly_linked`**<br>双向链表 LRU 缓存节点互指 | `prev` / `next` 双向环路指针更新与节点摘除/移动到表头 | Safe Rust 无法直接写，被迫套 `Rc<RefCell<Node>>` + `Weak` 样板爆炸 (`TCR > 2.0`) | 指针摘除顺序写错导致野指针或 Double-Free | 可行但缺乏 `ensures` 容量与链表长度不变量契约 | `^LruNode` 托管共享句柄 + `effects [AllocGC]` + 一等公民 `invariant` | *待 Stage 2 实测回填* |
-| **`B17_struct_field_split_mut`**<br>只读查询与原地状态更新混合调用 | 在读取对象自身配置/状态的同时调用原地修改方法，验证无借用死锁 | 极易触发 `cannot borrow *self as mutable because it is also borrowed as immutable (E0502)` | 无编译检查 | 无只读保护 | 三态参数清晰边界 + 编译期求值顺序规范化，消除假阳性借用冲突 | *待 Stage 2 实测回填* |
+| **`B13_pcm_frame_pipeline`**<br>独占堆帧流转与多分支提前返回 | 唯一所有权堆对象在只读审计、原地滤波与最终消费间的流转 + 错误分支自动释放 | 漏写 `&` 触发 `E0382` 意外 Move（`1,085` tokens） | 提前 `return Err` 分支漏 `free` 导致内存泄漏 (`CWE-401`) | `*Frame` 在只读审计函数中被意外篡改 | `*PcmFrame` + `self` (只读) / `mut self` (滤波) / `own frame` (消费) + 自动 RAII (`604` tokens) | • **`TCR = 0.5567`**（省 **44.3%**）<br>• **`TCR_impl = 0.2313`**<br>• **`ECC = 66.06%`**<br>• **3B 实机：`Round 2` 自愈通过 (`Heal@2` ✅)** |
+| **`B14_zero_copy_http_view`**<br>零拷贝报文切片视图与防逃逸 | 包含多个 `str` 切片的解析视图结构跨多层辅助函数传递与静态防逃逸 | `struct HttpRequestView<'a>` 导致所有下游函数被 `<'a>` 传染 (`710` tokens) | 返回指向局部缓冲区的 `string_view` 造成悬垂引用 (`CWE-416`) | 截取小切片导致底层大接收缓冲区无法被 GC 回收 | 免手写 `<'a>` 的自动栈视图 `struct` + `E0203_VIEW_STRUCT_ESCAPE` 静态拦截 (`464` tokens) | • **`TCR = 0.6535`**（省 **34.7%**）<br>• **`TCR_impl = 0.1972`**<br>• **`ECC = 74.57%`**<br>• **3B 实机：`Round 2` 自愈通过 (`Heal@2` ✅)** |
+| **`B15_arena_ast_builder`**<br>表达式语法树 Arena 区域池构建 | 高频分配多个 AST 树节点并在求值后一键 O(1) 销毁 | `Box<Expr>` 逐个堆分配慢，或 Arena 借用生命周期冲突 (`926` tokens) | 手写节点池易发生越界或析构遗漏 | 大量小对象触发 GC 扫描停顿 | `*in(arena) AstNode` O(1) 指针碰撞分配 + `arena.drop()` 一次性归零 (`602` tokens) | • **`TCR = 0.6501`**（省 **35.0%**）<br>• **`TCR_impl = 0.2873`**<br>• **`ECC = 72.09%`**<br>• **3B 实机：`Round 2` 自愈通过 (`Heal@2` ✅)** |
+| **`B16_lru_doubly_linked`**<br>双向链表 LRU 缓存节点互指 | `prev` / `next` 双向环路指针更新与节点互指遍历 | Safe Rust 无法直接写，被迫套 `Rc<RefCell<LruNode>>` + `Weak` 样板爆炸 (`581` tokens) | 指针摘除顺序写错导致野指针或 Double-Free | 可行但缺乏 `ensures` 契约与 `effects` 边界隔离 | `^LruNode` 托管共享句柄 + `effects [AllocGC]` + `E0202 / E0204` 检查 (`409` tokens, `.jn` 仅 `157` tokens) | • **`TCR = 0.7040`**（`.jn` 实现仅 `157` tokens，**`TCR_impl = 0.2702`**）<br>• **`ECC = 68.46%`**<br>• **3B 实机：`Round 1` 盲写一把过 (`Pass@1` ✅)** |
+| **`B17_struct_field_split_mut`**<br>只读查询与原地状态更新混合调用 | 在读取对象自身配置（`self.effective_delta(scale)`）的同时嵌套调用原地修改方法（`self.apply_step(...)`） | 触发 `cannot borrow *self as immutable because it is also borrowed as mutable (E0502)` (`454` tokens) | 无编译检查 | 无只读保护 | 三态参数清晰边界 + 编译期两趟求值规范化，天然支持 `self.apply_step(self.effective_delta(scale))` (`399` tokens) | • **`TCR = 0.8789`**<br>• **`TCR_impl = 0.3172`**<br>• **`ECC = 57.14%`**<br>• **3B 实机：`Round 2` 自愈通过 (`Heal@2` ✅)** |
+| **`Mem-Bench-5` 五题汇总** | **覆盖独占堆、零拷贝栈视图、Arena 池、双向链表与嵌套借用五大生命期核心场景** | **总计 `3,756` tokens**<br>*(高借用/生命周期符号税)* | **表面易过但漏 `free` / UAF 无编译保护** | **无零 GC 确定性与只读参数编译保护** | **总计 `2,478` tokens（其中 AI 需生成的 `.jn` 仅 `958` tokens，下游接口 `.jni` 仅 `791` tokens）** | • **总体 `TCR = 0.6597`（省 `34.03%`）**<br>• **总体 `TCR_impl = 0.2551`（省 `74.49%`）**<br>• **总体 `ECC = 68.08%`**<br>• **3B 实机：`Heal@2 = 100.0% (5/5)`** ✅<br>• **静态生命期变异拦截率：`100% (5/5)`** ✅ |
+
+### 核心实证洞察小结
+1. **双向链表与图结构的降维打击 (`B16`)**：在 Safe Rust 中令大模型折戟沉沙的双向链表（需 `Rc<RefCell<T>>` + `Weak` + `.borrow_mut()`），在 Jenny 中通过 `^LruNode` + `effects [AllocGC]` 仅需 **157 个 `.jn` 实现 Token**，连仅 **3B 参数量的 `qwen2.5-coder:3b`** 都在 **Round 1 (`Pass@1`)** 盲写一次性通过全部契约测试，同时由 `E0204_UNDECLARED_EFFECT` 100% 阻止了 GC 分配向纯函数泄漏。
+2. **消除 Rust 假阳性借用死锁 (`B17`) 与 `<'a>` 传染 (`B14`)**：在 `B17` 中，`qwen2.5-coder:3b` 自然写出了最符合直觉的嵌套调用 `self.apply_step(self.effective_delta(scale))`——这在 Rust 中必然触发 `E0502` 借用冲突，而在 Jenny 中直接合法编译并通过契约；在 `B14` 中，免 `<'a>` 的自动栈绑定视图节省了 **34.7% Token**，且由 `E0203_VIEW_STRUCT_ESCAPE` 在编译期 100% 拦截堆装箱逃逸。
+3. **契约沙箱对编译器后端边界 Bug 的反向捕获 (`B13`)**：在 `B13` 实机评测中，`alloc_frame` 的后置契约 `ensures active_native_boxes() == old(active_native_boxes()) + 1` 当场捕获了编译器尾声在 `return frame` 时误将返回槽列入局部待释放列表的边界缺陷，修复后 `Mem-Bench-5` 五道题在 `qwen2.5-coder:3b` 上实现了 **`Heal@2 = 100.0% (5/5)`** 全部清零。
+

@@ -134,4 +134,116 @@ static inline void jn_contract_fail(const char* kind, const char* fn_name, const
     exit(42);
 }
 
+/* =========================================================================
+ * 5. Stage 2 (`Jenny-Mem v0.3`) Dual-Track Memory Runtime
+ *    - `*T` Deterministic Unique Native Heap Box (with leak counter)
+ *    - `*in(arena) T` O(1) Bump-Pointer Region Allocator (`JnArena`)
+ *    - `^T` Managed Shared Heap Handle Pool (Cyclic Graph / LRU safe)
+ * ========================================================================= */
+static int32_t g_jn_active_boxes = 0;
+static int32_t g_jn_total_box_allocs = 0;
+
+static inline void* jn_box_alloc(size_t sz) {
+    void* p = calloc(1, sz);
+    if (!p) jn_contract_fail("oom", "jn_box_alloc", "calloc != NULL");
+    g_jn_active_boxes += 1;
+    g_jn_total_box_allocs += 1;
+    return p;
+}
+
+static inline void jn_box_free(void* p) {
+    if (!p) return;
+    if (g_jn_active_boxes <= 0) {
+        jn_contract_fail("double_free_or_underflow", "jn_box_free", "g_jn_active_boxes > 0");
+    }
+    g_jn_active_boxes -= 1;
+    free(p);
+}
+
+static inline int32_t jn_active_native_boxes(void) {
+    return g_jn_active_boxes;
+}
+
+static inline int32_t jn_total_native_allocs(void) {
+    return g_jn_total_box_allocs;
+}
+
+static inline void jn_reset_mem_counters(void) {
+    g_jn_active_boxes = 0;
+    g_jn_total_box_allocs = 0;
+}
+
+typedef struct JnArena {
+    uint8_t* buf;
+    int64_t  capacity;
+    int64_t  used;
+    int32_t  alloc_count;
+} JnArena;
+
+static inline JnArena Arena_new(int64_t capacity) {
+    JnArena a;
+    a.buf = (uint8_t*)calloc(1, (size_t)(capacity > 0 ? capacity : 4096));
+    a.capacity = capacity;
+    a.used = 0;
+    a.alloc_count = 0;
+    return a;
+}
+
+static inline void* jn_arena_alloc(JnArena* a, size_t sz) {
+    size_t aligned = (sz + 7u) & ~((size_t)7u);
+    if (a->used + (int64_t)aligned > a->capacity) {
+        jn_contract_fail("arena_overflow", "jn_arena_alloc", "used + aligned <= capacity");
+    }
+    void* ptr = a->buf + a->used;
+    a->used += (int64_t)aligned;
+    a->alloc_count += 1;
+    return ptr;
+}
+
+static inline int64_t Arena_used_bytes(const JnArena* a)  { return a->used; }
+static inline int32_t Arena_alloc_count(const JnArena* a) { return a->alloc_count; }
+static inline void    Arena_reset(JnArena* a)             { a->used = 0; a->alloc_count = 0; }
+static inline void    Arena_drop(JnArena* a)              { if (a->buf) { free(a->buf); a->buf = NULL; } a->used = 0; a->alloc_count = 0; }
+
+#define JN_GC_POOL_MAX 1024
+static void*   g_jn_gc_pool[JN_GC_POOL_MAX];
+static int32_t g_jn_gc_count = 0;
+
+static inline void* jn_gc_alloc(size_t sz) {
+    void* p = calloc(1, sz);
+    if (!p) jn_contract_fail("oom", "jn_gc_alloc", "calloc != NULL");
+    if (g_jn_gc_count < JN_GC_POOL_MAX) {
+        g_jn_gc_pool[g_jn_gc_count++] = p;
+    }
+    return p;
+}
+
+static inline int32_t jn_active_gc_handles(void) {
+    return g_jn_gc_count;
+}
+
+static inline void jn_gc_collect_all(void) {
+    for (int32_t i = 0; i < g_jn_gc_count; i++) {
+        free(g_jn_gc_pool[i]);
+        g_jn_gc_pool[i] = NULL;
+    }
+    g_jn_gc_count = 0;
+}
+
+static inline jn_str jn_str_slice(jn_str s, int64_t start, int64_t end) {
+    if (start < 0 || end < start || (size_t)end > s.len) {
+        jn_contract_fail("slice_bounds", "jn_str_slice", "0 <= start <= end <= s.len");
+    }
+    jn_str r = { s.ptr + start, (size_t)(end - start) };
+    return r;
+}
+
+static inline int64_t jn_str_byte_at(jn_str s, int64_t idx) {
+    if (idx < 0 || (size_t)idx >= s.len) {
+        jn_contract_fail("index_bounds", "jn_str_byte_at", "0 <= idx < s.len");
+    }
+    return (int64_t)(uint8_t)s.ptr[idx];
+}
+
 #endif /* JENNY_RT_H */
+

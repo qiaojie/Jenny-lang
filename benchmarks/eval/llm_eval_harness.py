@@ -51,11 +51,10 @@ def apply_ai_json_fixes(bad_jn_code: str, ai_diagnostics: List[Dict]) -> str:
                 if not stripped_l.endswith("?"):
                     lines[line_idx] = stripped_l + "?"
             elif code == "E0107_FORBIDDEN_RUST_OPTION_RESULT":
-                lines[line_idx] = re.sub(
-                    r"\.unwrap_or\(([^)]+)\)",
-                    r" ?? \1",
-                    re.sub(r"^(\s*)Ok\((.+?)\);?\s*$", r"\1return \2", lines[line_idx]),
-                )
+                fixed_l = re.sub(r"\.unwrap_or\(([^)]+)\)", r" ?? \1", lines[line_idx])
+                fixed_l = re.sub(r"^(\s*)Ok\((.+?)\);?\s*$", r"\1return \2", fixed_l)
+                fixed_l = re.sub(r"^(\s*)(?:return\s+)?Err\((.+?)\);?\s*$", r"\1raise \2", fixed_l)
+                lines[line_idx] = fixed_l
             elif code == "E0108_MISSING_ENSURES_FIELD_MUTATION":
                 fn_name = diag.get("function", "")
                 repl = diag.get("suggested_replacement", "")
@@ -116,6 +115,8 @@ def call_ollama(prompt: str, model: str, endpoint: str) -> Tuple[str, float, flo
             "stream": False,
             "options": {
                 "temperature": 0.0,
+                "seed": 42,
+                "num_ctx": 4096,
                 "num_predict": 1024,
             },
         }
@@ -406,6 +407,7 @@ def get_target_benchmarks(filter_names: Optional[List[str]] = None) -> List[Path
     all_dirs = sorted(
         list((ROOT_DIR / "benchmarks" / "seed_10").glob("B*"))
         + list((ROOT_DIR / "benchmarks" / "stage1_flow").glob("B*"))
+        + list((ROOT_DIR / "benchmarks" / "stage2_mem").glob("B*"))
     )
     if not filter_names:
         return all_dirs

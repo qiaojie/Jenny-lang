@@ -115,7 +115,9 @@ def evaluate_all() -> Dict:
     seed_dirs = sorted([d for d in SEED_DIR.iterdir() if d.is_dir()])
     s1_dir = ROOT_DIR / "benchmarks" / "stage1_flow"
     s1_dirs = sorted([d for d in s1_dir.iterdir() if d.is_dir()]) if s1_dir.exists() else []
-    benchmarks = seed_dirs + s1_dirs
+    s2_dir = ROOT_DIR / "benchmarks" / "stage2_mem"
+    s2_dirs = sorted([d for d in s2_dir.iterdir() if d.is_dir()]) if s2_dir.exists() else []
+    benchmarks = seed_dirs + s1_dirs + s2_dirs
     rows = []
     syn_totals = {"SYN-01": 0, "SYN-02": 0, "SYN-03": 0, "SYN-04": 0, "SYN-05": 0}
 
@@ -124,6 +126,11 @@ def evaluate_all() -> Dict:
     total_jni_iface = 0
     total_jn = 0
     total_jenny = 0
+
+    s2_rs = 0
+    s2_jni_iface = 0
+    s2_jn = 0
+    s2_jenny = 0
 
     for bdir in benchmarks:
         jni_file = next(bdir.glob("*.jni"))
@@ -171,6 +178,12 @@ def evaluate_all() -> Dict:
         total_jn += jn_tokens
         total_jenny += jenny_total
 
+        if bdir in s2_dirs:
+            s2_rs += rs_tokens
+            s2_jni_iface += jni_iface_tokens
+            s2_jn += jn_tokens
+            s2_jenny += jenny_total
+
     summary = {
         "total_rs_tokens": total_rs,
         "total_jni_iface_tokens": total_jni_iface,
@@ -178,7 +191,17 @@ def evaluate_all() -> Dict:
         "total_jn_tokens": total_jn,
         "total_jenny_tokens": total_jenny,
         "overall_tcr": round(total_jenny / total_rs, 4),
+        "overall_tcr_impl": round(total_jn / total_rs, 4),
         "overall_ecc_saving": round(1.0 - (total_jni_iface / total_jenny), 4),
+        "stage2_mem_summary": {
+            "s2_rs_tokens": s2_rs,
+            "s2_jni_iface_tokens": s2_jni_iface,
+            "s2_jn_tokens": s2_jn,
+            "s2_jenny_tokens": s2_jenny,
+            "s2_tcr": round(s2_jenny / s2_rs, 4) if s2_rs else 0.0,
+            "s2_tcr_impl": round(s2_jn / s2_rs, 4) if s2_rs else 0.0,
+            "s2_ecc_saving": round(1.0 - (s2_jni_iface / s2_jenny), 4) if s2_jenny else 0.0,
+        },
         "syntax_totals": syn_totals,
         "benchmarks": rows,
     }

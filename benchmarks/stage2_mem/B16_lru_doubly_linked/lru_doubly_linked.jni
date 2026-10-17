@@ -1,0 +1,46 @@
+# B16: 托管共享句柄 (`^T`) 双向链表 LRU 节点互指与静态 `AllocGC` 效应 (`LruDoublyLinked`)
+
+本模块演示 Stage 2 (`Jenny-Mem v0.3`) 的 **托管共享堆句柄（`^T`）** 与 **`effects [AllocGC]` 静态能力契约**，正面解决 Safe Rust 中编写双向链表被迫引入 `Rc<RefCell<Node>>` + `Weak<RefCell<Node>>` 的高幻觉痛点：
+1. **`LruNode`**：包含 `key: i64`、`val_data: i64`，以及双向互指句柄 `prev: ^LruNode?` 与 `next: ^LruNode?`。
+2. **`alloc_lru_node(key: i64, val_data: i64) -> ^LruNode effects [AllocGC]`**：显式声明 `effects [AllocGC]` 能力，通过 `^LruNode { key: key, val_data: val_data, prev: null, next: null }` 分配托管节点（若无 `effects [AllocGC]` 的纯函数分配 `^T` 将触发编译期 `E0204_UNDECLARED_EFFECT`）。
+3. **`link_two_nodes(mut head: ^LruNode, mut tail: ^LruNode)`**：直接执行 `head.next = tail` 与 `tail.prev = head` 完成双向环路挂载，零 `.borrow_mut()` 与 `Rc::downgrade` 样板。
+4. **`sum_linked_pair(head: ^LruNode, tail: ^LruNode)`**：通过双向指针读取 `head.next.val_data + tail.prev.val_data`（等价于 `tail.val_data + head.val_data`）。
+5. **`run_lru_cycle_demo`**：创建 `var n1 = alloc_lru_node(k1, v1)` 与 `var n2 = alloc_lru_node(k2, v2)`，调用 `link_two_nodes(mut n1, mut n2)`，并返回 `sum_linked_pair(n1, n2)`。
+
+```jenny
+module lru_doubly_linked
+
+pub struct LruNode {
+    pub key: i64,
+    pub val_data: i64,
+    pub prev: ^LruNode?,
+    pub next: ^LruNode?,
+}
+
+pub fn alloc_lru_node(key: i64, val_data: i64) -> ^LruNode
+    effects [AllocGC]
+    ensures active_gc_handles() == old(active_gc_handles()) + 1
+
+pub fn link_two_nodes(mut head: ^LruNode, mut tail: ^LruNode) -> void
+
+pub fn sum_linked_pair(head: ^LruNode, tail: ^LruNode) -> i64
+
+pub fn run_lru_cycle_demo(k1: i64, v1: i64, k2: i64, v2: i64) -> i64
+    effects [AllocGC]
+    ensures result == v1 + v2
+
+@example("EX-B16-01: cyclic ^LruNode doubly-linked pointers without Rc<RefCell> boilerplate") {
+    var head = alloc_lru_node(1, 100)
+    var tail = alloc_lru_node(2, 250)
+    link_two_nodes(mut head, mut tail)
+    assert(sum_linked_pair(head, tail) == 350)
+    gc_collect_all()
+    assert(active_gc_handles() == 0)
+}
+
+@example("EX-B16-02: end-to-end LRU cycle demo with AllocGC effect tracking") {
+    val total = run_lru_cycle_demo(10, 42, 20, 58)
+    assert(total == 100)
+    gc_collect_all()
+}
+```

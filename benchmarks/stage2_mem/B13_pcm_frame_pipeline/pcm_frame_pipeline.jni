@@ -1,0 +1,60 @@
+# B13: 独占原生堆音频帧流转与异常路径零泄漏 (`PcmFramePipeline`)
+
+本模块演示 Stage 2 (`Jenny-Mem v0.3`) 的 **唯一所有权原生堆（`*T`）**、**三态参数传递意图（默认只读 / `mut` 原地修改 / `own` 所有权消费）** 与 **多分支提前返回自动 RAII 析构（防 CWE-401 内存泄漏）**：
+1. **`alloc_frame`**：在原生独占堆上分配 `*PcmFrame { s0: s0, s1: s1, s2: s2, s3: s3, sample_rate: 48000 }`，活跃堆块计数 `active_native_boxes()` 自动加 1。
+2. **`PcmFrame.peak_energy(self)`**：默认只读借用，计算平方能量和 `self.s0 * self.s0 + self.s1 * self.s1 + self.s2 * self.s2 + self.s3 * self.s3`，调用后原指针所有权保留。
+3. **`PcmFrame.apply_gain(mut self, factor: i64)`**：原地修改借用，将 `s0, s1, s2, s3` 均乘以 `factor`。
+4. **`consume_and_archive(own frame: *PcmFrame)`**：显式接管并消费 `frame` 所有权，返回四通道采样和 `frame.s0 + frame.s1 + frame.s2 + frame.s3`，函数退出时编译器自动释放 `frame`（若调用方后续再访问 `frame` 将触发 `E0201_USE_AFTER_OWN`）。
+5. **`process_audio_transcode`**：分配 `var frame = alloc_frame(s0, s1, s2, s3)`，调用 `frame.apply_gain(gain)?`，若 `frame.peak_energy() == 0` 则 `raise FrameError.SilenceDetected`，最后返回 `consume_and_archive(own frame)`。无论正常返回还是在中途 `?` / `raise` 异常退出，编译器自动在所有错误出口织入 `jn_box_free(frame)`，确保 `active_native_boxes() == 0`。
+
+```jenny
+module pcm_frame_pipeline
+
+pub enum FrameError {
+    InvalidGain,
+    SilenceDetected,
+}
+
+pub struct PcmFrame {
+    pub s0: i64,
+    pub s1: i64,
+    pub s2: i64,
+    pub s3: i64,
+    pub sample_rate: i64 = 48000,
+    invariant self.sample_rate > 0
+}
+
+pub fn alloc_frame(s0: i64, s1: i64, s2: i64, s3: i64) -> *PcmFrame
+    ensures active_native_boxes() == old(active_native_boxes()) + 1
+
+impl PcmFrame {
+    pub fn peak_energy(self) -> i64
+        ensures result >= 0
+
+    pub fn apply_gain(mut self, factor: i64) -> void ! FrameError
+        requires factor > 0 && factor <= 10 else FrameError.InvalidGain
+        ensures self.s0 == old(self.s0) * factor
+}
+
+pub fn consume_and_archive(own frame: *PcmFrame) -> i64
+    ensures active_native_boxes() == old(active_native_boxes()) - 1
+
+pub fn process_audio_transcode(s0: i64, s1: i64, s2: i64, s3: i64, gain: i64) -> i64 ! FrameError
+    ensures active_native_boxes() == old(active_native_boxes())
+
+@example("EX-B13-01: unique *PcmFrame borrow, mut gain, and own consumption") {
+    val archived = process_audio_transcode(2, -3, 4, 5, 3)!
+    assert(archived == 24)
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-B13-02: zero memory leak across early ? and raise error exits") {
+    val err_gain = process_audio_transcode(1, 2, 3, 4, 99)
+    assert(err_gain is Err(FrameError.InvalidGain))
+    assert(active_native_boxes() == 0)
+
+    val err_silent = process_audio_transcode(0, 0, 0, 0, 2)
+    assert(err_silent is Err(FrameError.SilenceDetected))
+    assert(active_native_boxes() == 0)
+}
+```
