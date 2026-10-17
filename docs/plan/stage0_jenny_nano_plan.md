@@ -2,7 +2,7 @@
 
 > **计划编号**：`PLAN-STAGE0-001`  
 > **所属阶段**：Stage 0 (`Jenny-Nano v0.1`)  
-> **状态**：待执行 (Ready for Execution)  
+> **状态**：🟢 已完成 (Completed & Verified)  
 > **关联规范**：[`docs/design/演进路线与最小验证集.md`](../design/演进路线与最小验证集.md)  
 > **关联验收标准**：[`docs/tests/stage0_acceptance_criteria.md`](../tests/stage0_acceptance_criteria.md)
 

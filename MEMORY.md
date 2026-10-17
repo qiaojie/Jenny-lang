@@ -67,10 +67,20 @@
 
 ---
 
-## 4. 当前进度与下一步待办 (Current Roadmap Status)
+## 4. 当前进度与最新实证基线 (Current Roadmap Status & Empirical Baseline)
 
 * [x] 完成顶层设计宪章（`docs/design/哲学与总纲.md`）与 00~11 全套 v2.0 规范文档（`docs/design/specs/`）。
 * [x] 制定五阶渐进演进方案与 10 个种子验证任务规划（`docs/design/演进路线与最小验证集.md`）。
-* [x] 规范化 `docs/{design,plan,log,tests}` 目录体系，编写 Stage 0 开发计划、初始工程日志与测试验收文档。
-* [ ] **Next (Stage 0 - M1)**：在 `benchmarks/seed_10/` 中构建首批 3 个种子基准任务（`B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline`）的 `.jni` + `.jn` 与对照代码，运行 `benchmarks/eval/` 产出首份 Token 压缩比（TCR）实测报告并记录至 `docs/tests/`。
-* [ ] **Next (Stage 0 - M2)**：在 `compiler/jenny-nano/` 中实现 `Jenny-Nano (v0.1)` 解析器与 C99 契约织入转译器，调用 `C:\Tools\LLVM\bin\clang.exe` 跑通 `@example` 自动化测试闭环。
+* [x] 规范化 `docs/{design,plan,log,tests}` 目录体系，编写 Stage 0 开发计划、工程日志与测试验收文档。
+* [x] **完成 Stage 0 (`Jenny-Nano v0.1`) 全闭环实施与准出验收**（详见 [`docs/log/2026-10-17_stage0_execution_log.md`](./docs/log/2026-10-17_stage0_execution_log.md) 与 [`docs/tests/stage0_acceptance_criteria.md`](./docs/tests/stage0_acceptance_criteria.md)）：
+  * **M1 种子基准题落地**：完成 `B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline` 的 `.jni` + `.jn` 与等价 `.rs` 对照实现；
+  * **M2 Token 经济学实测 (`benchmarks/eval/measure_tokens.py`)**：
+    * **总体 TCR (`Jenny / Rust`) = `0.6808`**（节省 **31.92%** Token，其中 `B05` 三层错误截断场景节省高达 **48.11%**）；
+    * **`.jni` 接口上下文节省率 (`ECC`) = `65.01%`**（相比完整 Rust 源码节省 **76.18%**）；
+    * **v2.0 语法红线扫描 (`SYN-01` ~ `SYN-05`)**：**0 违例**。
+  * **M3 & M4 原型编译器与变异测试 (`compiler/jenny-nano/jenny_nano.py`)**：
+    * 自动织入 `requires ... else`、`ensures (old)` 与 `struct invariant` 并转译为 `.spun/c99_build/*.c`，调用 `clang.exe` 编译执行 5 个 `@example` 沙箱测试 **100% 通过**；
+    * 注入 4 个伪造实现变异体（`MUT-B01-A`, `MUT-B01-B`, `MUT-B02-A`, `MUT-B05-A`），**100% (`4/4`) 被契约守卫拦截**并输出结构化 `JENNY_CONTRACT_VIOLATION` JSON 诊断。
+* [ ] **Next (Stage 0 扩展或 Stage 1 启动)**：
+  * 选项 A：补齐 `Jenny-Seed-10` 剩余 7 道基准任务（`B03`, `B04`, `B06`~`B10`）；
+  * 选项 B：正式进入 **Stage 1 (`Jenny-Core v0.2`)**，实现三态参数借用/移动静态检查器、双轨堆指针（`*T` 独占原生堆 / `^T` 托管共享句柄）与 16 字节内联 `AnyError` + 零成本 Error Trace RingBuffer。
