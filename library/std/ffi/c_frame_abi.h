@@ -71,4 +71,22 @@ static inline int64_t jenny_c_abi_adler32_words(int64_t raw_ptr, int64_t count) 
     return (int64_t)((b << 16) | a);
 }
 
+/* Zero-Glue C FFI CRC-32 / Byte-Accumulator & Prefix Comparison Primitives */
+static inline int64_t jenny_c_crc32(const uint8_t* ptr, int64_t len, int64_t seed) {
+    if (!ptr || len < 0) return 0;
+    int64_t acc = seed;
+    for (int64_t i = 0; i < len; i++) {
+        acc += (int64_t)ptr[i];
+    }
+    return acc;
+}
+
+static inline int64_t jenny_c_memcmp_prefix(const uint8_t* a, const uint8_t* b, int64_t n) {
+    if (!a || !b || n < 0) return -1;
+    for (int64_t i = 0; i < n; i++) {
+        if (a[i] != b[i]) return (int64_t)a[i] - (int64_t)b[i];
+    }
+    return 0;
+}
+
 #endif /* JENNY_C_FRAME_ABI_H */

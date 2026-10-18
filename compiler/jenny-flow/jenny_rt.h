@@ -860,20 +860,6 @@ static inline jn_raw_ptr jn_str_as_raw_ptr(jn_str s) {
     return (const uint8_t*)s.ptr;
 }
 
-static inline int64_t jenny_c_crc32(jn_raw_ptr ptr, int64_t len, int64_t seed) {
-    if (!ptr || len < 0) return 0;
-    int64_t acc = seed;
-    for (int64_t i = 0; i < len; i++) {
-        acc += (int64_t)ptr[i];
-    }
-    return acc;
-}
-
-static inline int64_t jenny_c_memcmp_prefix(jn_raw_ptr a, jn_raw_ptr b, int64_t n) {
-    if (!a || !b || n < 0) return -1;
-    return (int64_t)memcmp(a, b, (size_t)n);
-}
-
 #include "../../library/std/ffi/c_frame_abi.h"
 
 #define jenny_c_sizeof_frame(hdr) ((int64_t)sizeof(hdr))

@@ -10,7 +10,7 @@
       "module_id": "std::rt::intrinsics",
       "module_decl": "std_rt_intrinsics",
       "jni_rel": "rt/intrinsics.jni",
-      "jni_abi_hash": "cebd343507788bfd",
+      "jni_abi_hash": "97d7e7aa0e5c07cf",
       "imports": [],
       "functions": [
         {
@@ -754,13 +754,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "5a78cf87c29b7e59"
+      "canonical_ast_sha256": "c71b653d468be298"
     },
     "std::ffi::c_abi": {
       "module_id": "std::ffi::c_abi",
       "module_decl": "std_ffi_c_abi",
       "jni_rel": "ffi/c_abi.jni",
-      "jni_abi_hash": "1b5ca51f3767ceda",
+      "jni_abi_hash": "13676bd383f0f343",
       "imports": [],
       "functions": [
         {
@@ -996,13 +996,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "b9f89d1dc4a89298"
+      "canonical_ast_sha256": "4b9df1603df1b259"
     },
     "std::mem::raw_buf": {
       "module_id": "std::mem::raw_buf",
       "module_decl": "std_mem_raw_buf",
       "jni_rel": "mem/raw_buf.jni",
-      "jni_abi_hash": "68b05d4c3b59fc32",
+      "jni_abi_hash": "445824c2c4677905",
       "imports": [
         "std::rt::intrinsics"
       ],
@@ -1239,13 +1239,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "c84ef8d2ff934c31"
+      "canonical_ast_sha256": "e64bb4f49cc23d77"
     },
     "std::mem::arena": {
       "module_id": "std::mem::arena",
       "module_decl": "std_mem_arena",
       "jni_rel": "mem/arena.jni",
-      "jni_abi_hash": "1f51bb1d34c7e479",
+      "jni_abi_hash": "1628b59472d264e8",
       "imports": [
         "std::rt::intrinsics"
       ],
@@ -1471,13 +1471,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "22285bd7023652d1"
+      "canonical_ast_sha256": "24ef53b0e17f44f3"
     },
     "std::collections::vec": {
       "module_id": "std::collections::vec",
       "module_decl": "std_collections_vec",
       "jni_rel": "collections/vec.jni",
-      "jni_abi_hash": "9d54c170cb11816a",
+      "jni_abi_hash": "91145bd75a8029c8",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -1909,13 +1909,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "540b70aefb4f46cb"
+      "canonical_ast_sha256": "561726d648b80727"
     },
     "std::collections::vec_deque": {
       "module_id": "std::collections::vec_deque",
       "module_decl": "std_collections_vec_deque",
       "jni_rel": "collections/vec_deque.jni",
-      "jni_abi_hash": "4ba4813bcac3b0b3",
+      "jni_abi_hash": "37c15faae69d0cfa",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -2307,13 +2307,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "c6abe0761dbfc581"
+      "canonical_ast_sha256": "10e33de046e0a0c6"
     },
     "std::collections::hash_map": {
       "module_id": "std::collections::hash_map",
       "module_decl": "std_collections_hash_map",
       "jni_rel": "collections/hash_map.jni",
-      "jni_abi_hash": "07a420b6409f02e0",
+      "jni_abi_hash": "f692dbefe1b87bf0",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -2746,13 +2746,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "993b7673dcb3b2c2"
+      "canonical_ast_sha256": "b91a65d175c04fce"
     },
     "std::collections::lru_cache": {
       "module_id": "std::collections::lru_cache",
       "module_decl": "std_collections_lru_cache",
       "jni_rel": "collections/lru_cache.jni",
-      "jni_abi_hash": "8c311f00046fbf44",
+      "jni_abi_hash": "99fca3c5537b690e",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -3063,13 +3063,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "b1120f65a586acf7"
+      "canonical_ast_sha256": "c88934e0861885f2"
     },
     "std::str::str_view": {
       "module_id": "std::str::str_view",
       "module_decl": "std_str_str_view",
       "jni_rel": "str/str_view.jni",
-      "jni_abi_hash": "f2888949a79aed0a",
+      "jni_abi_hash": "b1072deee797f52d",
       "imports": [],
       "functions": [
         {
@@ -3311,13 +3311,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "a8d8bb2ef559d3ee"
+      "canonical_ast_sha256": "543b92dc86341382"
     },
     "std::str::string_buf": {
       "module_id": "std::str::string_buf",
       "module_decl": "std_str_string_buf",
       "jni_rel": "str/string_buf.jni",
-      "jni_abi_hash": "e84ed854afa11cd8",
+      "jni_abi_hash": "b8294e208f73e013",
       "imports": [
         "std::rt::intrinsics",
         "std::mem::raw_buf"
@@ -3717,13 +3717,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "71c815a5343b211b"
+      "canonical_ast_sha256": "d83933088d2a0698"
     },
     "std::str::fmt": {
       "module_id": "std::str::fmt",
       "module_decl": "std_str_fmt",
       "jni_rel": "str/fmt.jni",
-      "jni_abi_hash": "3caebb62712cf994",
+      "jni_abi_hash": "94f67a03c0e1abd2",
       "imports": [
         "std::rt::intrinsics",
         "std::mem::raw_buf"
@@ -4557,13 +4557,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "60d054415e43d65f"
+      "canonical_ast_sha256": "3e525b0af84afe77"
     },
     "std::io::cursor": {
       "module_id": "std::io::cursor",
       "module_decl": "std_io_cursor",
       "jni_rel": "io/cursor.jni",
-      "jni_abi_hash": "70627bbdea523a2a",
+      "jni_abi_hash": "3d1b26c95e675c04",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -4796,13 +4796,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "e503b7913a480605"
+      "canonical_ast_sha256": "59325a9cf7504cc9"
     },
     "std::io::buf_io": {
       "module_id": "std::io::buf_io",
       "module_decl": "std_io_buf_io",
       "jni_rel": "io/buf_io.jni",
-      "jni_abi_hash": "70ea6d63475437d3",
+      "jni_abi_hash": "e93e00cfa5fc5185",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -5015,13 +5015,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "a44d1866c098d070"
+      "canonical_ast_sha256": "dfcef2872bc6f4ee"
     },
     "std::io::path_buf": {
       "module_id": "std::io::path_buf",
       "module_decl": "std_io_path_buf",
       "jni_rel": "io/path_buf.jni",
-      "jni_abi_hash": "4ca2926f62006e2c",
+      "jni_abi_hash": "bae08cead7045d3a",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -5224,13 +5224,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "4427f3f241c0921d"
+      "canonical_ast_sha256": "bf7d66b8962cb6bb"
     },
     "std::codec::varint": {
       "module_id": "std::codec::varint",
       "module_decl": "std_codec_varint",
       "jni_rel": "codec/varint.jni",
-      "jni_abi_hash": "ebafecdb951cc11e",
+      "jni_abi_hash": "a7710187275eda2a",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -5460,7 +5460,7 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "5cbb8612901c3100"
+      "canonical_ast_sha256": "0a63f21a2d344fcd"
     }
   }
 }

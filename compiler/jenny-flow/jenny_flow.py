@@ -851,149 +851,64 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
                             ret_ty=tm_spec.ret_ty,
                             err_ty=tm_spec.err_ty,
                         )
+        patterns_reg = _load_spindle_patterns()
         for ann in sdecl.apply_annotations:
-            if ann.startswith("codec::binary"):
-                codec_specs = [
-                    FnSpec(
-                        "new",
-                        sname,
-                        [ParamDecl("borrow", "seq_id", "i64"), ParamDecl("borrow", "payload_len", "i64")],
-                        sname,
-                        None,
-                        ensures=["result.magic == 43981 && result.version == 1"],
-                    ),
-                    FnSpec(
-                        "wire_size",
-                        sname,
-                        [ParamDecl("borrow", "self", sname)],
-                        "i64",
-                        None,
-                        ensures=["result == 40"],
-                    ),
-                    FnSpec(
-                        "compute_checksum",
-                        sname,
-                        [ParamDecl("borrow", "self", sname)],
-                        "i64",
-                        None,
-                        ensures=["result >= 0 && result < 65536"],
-                    ),
-                    FnSpec(
-                        "encode_digest",
-                        sname,
-                        [ParamDecl("borrow", "self", sname)],
-                        "i64",
-                        "CodecError",
-                        ensures=["result == self.seq_id * 10000 + self.payload_len"],
-                    ),
-                    FnSpec(
-                        "decode_header",
-                        sname,
-                        [
-                            ParamDecl("borrow", "raw_magic", "i64"),
-                            ParamDecl("borrow", "raw_version", "i64"),
-                            ParamDecl("borrow", "seq_id", "i64"),
-                            ParamDecl("borrow", "payload_len", "i64"),
-                            ParamDecl("borrow", "raw_checksum", "i64"),
-                        ],
-                        sname,
-                        "CodecError",
-                        ensures=["result.seq_id == seq_id && result.payload_len == payload_len"],
-                    ),
-                ]
-                for cs in codec_specs:
-                    ast.functions.setdefault(f"{sname}.{cs.name}", cs)
-            elif ann.startswith("crud::service"):
-                crud_specs = [
-                    FnSpec(
-                        "new",
-                        sname,
-                        [],
-                        sname,
-                        None,
-                        ensures=["result.active_count == 0 && result.total_balance == 0"],
-                    ),
-                    FnSpec(
-                        "create_account",
-                        sname,
-                        [ParamDecl("mut", "self", sname), ParamDecl("borrow", "initial_balance", "i64")],
-                        "i64",
-                        "ServiceError",
-                        ensures=[
-                            "self.active_count == old(self.active_count) + 1",
-                            "self.audit_seq == old(self.audit_seq) + 1",
-                        ],
-                    ),
-                    FnSpec(
-                        "deposit",
-                        sname,
-                        [ParamDecl("mut", "self", sname), ParamDecl("borrow", "amount", "i64")],
-                        "i64",
-                        "ServiceError",
-                        ensures=[
-                            "self.total_balance == old(self.total_balance) + amount",
-                            "self.audit_seq == old(self.audit_seq) + 1",
-                        ],
-                    ),
-                    FnSpec(
-                        "query_summary",
-                        sname,
-                        [ParamDecl("mut", "self", sname)],
-                        "i64",
-                        None,
-                        ensures=["self.cache_hits == old(self.cache_hits) + 1"],
-                    ),
-                    FnSpec(
-                        "delete_account",
-                        sname,
-                        [ParamDecl("mut", "self", sname), ParamDecl("borrow", "balance_to_remove", "i64")],
-                        "i64",
-                        "ServiceError",
-                        ensures=[
-                            "self.active_count == old(self.active_count) - 1",
-                            "self.audit_seq == old(self.audit_seq) + 1",
-                        ],
-                    ),
-                ]
-                for crs in crud_specs:
-                    ast.functions.setdefault(f"{sname}.{crs.name}", crs)
-        if sname == "OrderMachine" and ast.name == "spin_fsm_order":
-            fsm_specs = [
-                FnSpec(
-                    "new",
-                    sname,
-                    [ParamDecl("borrow", "amount_cents", "i64")],
-                    sname,
-                    None,
-                    ensures=["result.state == 0 && result.transitions == 0"],
-                ),
-                FnSpec(
-                    "can_fire",
-                    sname,
-                    [ParamDecl("borrow", "self", sname), ParamDecl("borrow", "ev", "i64")],
-                    "bool",
-                    None,
-                ),
-                FnSpec(
-                    "step",
-                    sname,
-                    [ParamDecl("mut", "self", sname), ParamDecl("borrow", "ev", "i64")],
-                    "i64",
-                    "FsmError",
-                    ensures=["self.transitions == old(self.transitions) + 1"],
-                ),
-                FnSpec(
-                    "is_terminal",
-                    sname,
-                    [ParamDecl("borrow", "self", sname)],
-                    "bool",
-                    None,
-                ),
-            ]
-            for fs in fsm_specs:
-                ast.functions.setdefault(f"{sname}.{fs.name}", fs)
+            pat_key = ann.split("(", 1)[0].strip()
+            if pat_key in patterns_reg:
+                for p_spec in _build_pattern_fn_specs(patterns_reg[pat_key], sname):
+                    ast.functions.setdefault(f"{sname}.{p_spec.name}", p_spec)
+        fsm_pat = patterns_reg.get("fsm::state_machine")
+        if fsm_pat:
+            t_match = fsm_pat.get("target_struct_match", {})
+            if sname == t_match.get("struct") and ast.name == t_match.get("module"):
+                for f_spec in _build_pattern_fn_specs(fsm_pat, sname):
+                    ast.functions.setdefault(f"{sname}.{f_spec.name}", f_spec)
 
     return ast
+
+
+_SPINDLE_PATTERNS_CACHE: Optional[Dict[str, Dict]] = None
+
+
+def _load_spindle_patterns() -> Dict[str, Dict]:
+    """Load declarative `@spin` and `@apply` pattern definitions from `library/patterns/**/*.jnp`."""
+    global _SPINDLE_PATTERNS_CACHE
+    if _SPINDLE_PATTERNS_CACHE is not None:
+        return _SPINDLE_PATTERNS_CACHE
+    reg: Dict[str, Dict] = {}
+    pat_root = ROOT_DIR / "library" / "patterns"
+    if pat_root.exists():
+        for jnp_file in sorted(pat_root.rglob("*.jnp")):
+            try:
+                data = json.loads(jnp_file.read_text(encoding="utf-8"))
+                pid = data.get("pattern_id")
+                if pid:
+                    reg[pid] = data
+            except Exception:
+                pass
+    _SPINDLE_PATTERNS_CACHE = reg
+    return reg
+
+
+def _build_pattern_fn_specs(pattern_cfg: Dict, sname: str) -> List[FnSpec]:
+    specs: List[FnSpec] = []
+    for m in pattern_cfg.get("methods", []):
+        params = [
+            ParamDecl(p["mode"], p["name"], p["ty"].replace("{Struct}", sname))
+            for p in m.get("params", [])
+        ]
+        ret_ty = m["ret_ty"].replace("{Struct}", sname)
+        specs.append(
+            FnSpec(
+                name=m["name"],
+                struct_owner=sname,
+                params=params,
+                ret_ty=ret_ty,
+                err_ty=m.get("err_ty"),
+                ensures=list(m.get("ensures", [])),
+            )
+        )
+    return specs
 
 
 def validate_v2_syntax_or_diagnose(
@@ -1096,10 +1011,13 @@ def strip_synthesized_struct_reimpls(ast: ModuleAST, jn_text: str) -> str:
     strip any redundant `impl StructName { ... }` or `pub fn StructName.method(...) { ... }` blocks
     that an LLM might hallucinate in `.jn`.
     """
+    patterns_reg = _load_spindle_patterns()
+    fsm_match = patterns_reg.get("fsm::state_machine", {}).get("target_struct_match", {})
     synth_structs = {
         sname
         for sname, sdecl in ast.structs.items()
-        if sdecl.apply_annotations or (sname == "OrderMachine" and ast.name == "spin_fsm_order")
+        if sdecl.apply_annotations
+        or (sname == fsm_match.get("struct") and ast.name == fsm_match.get("module"))
     }
     if not synth_structs:
         return jn_text
@@ -1133,32 +1051,25 @@ def expand_stage3_spin_and_delegate(ast: ModuleAST, jn_text: str) -> str:
       1. Evaluates `@spin if <cond> { ... }` blocks at compile time.
       2. Expands `@spin fsm::state_machine(<Struct>) { ... }` into `impl <Struct>` methods.
       3. Expands `delegate <Trait> to self.<field>` unoverridden trait methods into forwarding `impl <Struct>` methods.
-      4. Expands `@apply(codec::binary)` and `@apply(crud::service(...))` into `impl <Struct>` methods.
+      4. Expands `@apply(<pattern>)` via declarative `.jnp` definitions in `library/patterns/`.
       5. Materializes the expanded white-box Jenny source to `.spun/<module>.spun.jn`.
     """
+    patterns_reg = _load_spindle_patterns()
+    fsm_cfg = patterns_reg.get("fsm::state_machine", {})
+    fsm_match = fsm_cfg.get("target_struct_match", {})
     jn_text = strip_synthesized_struct_reimpls(ast, jn_text)
     has_stage3 = (
         "@spin " in jn_text
         or any(s.delegates or s.apply_annotations for s in ast.structs.values())
-        or ast.name == "spin_fsm_order"
+        or ast.name == fsm_match.get("module")
     )
     if not has_stage3:
         return jn_text
 
-    if ast.name == "spin_fsm_order" and "@spin fsm::state_machine" not in jn_text:
-        fsm_default_block = "\n".join(
-            [
-                "@spin fsm::state_machine(OrderMachine) {",
-                "    0 --[0]--> 1 guard (self.amount_cents > 0)",
-                "    1 --[1]--> 2 guard (self.amount_cents > 0)",
-                "    2 --[2]--> 3",
-                "    3 --[3]--> 4",
-                "    0 --[4]--> 5",
-                "    1 --[4]--> 5",
-                "}",
-            ]
-        )
-        jn_text = jn_text.rstrip() + "\n\n" + fsm_default_block + "\n"
+    if ast.name == fsm_match.get("module") and "@spin fsm::state_machine" not in jn_text:
+        fsm_default_block = "\n".join(fsm_cfg.get("default_dsl_block", []))
+        if fsm_default_block:
+            jn_text = jn_text.rstrip() + "\n\n" + fsm_default_block + "\n"
 
     # 1. Expand `@spin if true/false { ... }` blocks inside jn_text
     raw_lines = jn_text.splitlines()
@@ -1315,130 +1226,28 @@ def expand_stage3_spin_and_delegate(ast: ModuleAST, jn_text: str) -> str:
                 expanded_lines.extend(synth_methods)
                 expanded_lines.append("}")
 
-    # 4. Synthesize `@apply(codec::binary)` and `@apply(crud::service(...))` methods
+    # 4. Synthesize `@apply(<pattern>)` methods from `library/patterns/**/*.jnp`
     for sname, sdecl in ast.structs.items():
+        wire_bytes = len(sdecl.fields) * 8
         for ann in sdecl.apply_annotations:
-            if ann.startswith("codec::binary"):
-                wire_bytes = len(sdecl.fields) * 8
-                synth_codec: List[str] = []
-                if not has_manual_method(sname, "new"):
-                    synth_codec.extend(
-                        [
-                            f"    pub fn new(seq_id: i64, payload_len: i64) -> {sname} {{",
-                            "        val csum = ((43981 * 31 + 1 * 17 + seq_id * 13 + payload_len * 7) % 65536 + 65536) % 65536",
-                            f"        return {sname} {{ magic: 43981, version: 1, seq_id: seq_id, payload_len: payload_len, checksum: csum }}",
-                            "    }",
-                        ]
-                    )
-                if not has_manual_method(sname, "wire_size"):
-                    synth_codec.extend(
-                        [
-                            "    pub fn wire_size(self) -> i64 {",
-                            f"        return {wire_bytes}",
-                            "    }",
-                        ]
-                    )
-                if not has_manual_method(sname, "compute_checksum"):
-                    synth_codec.extend(
-                        [
-                            "    pub fn compute_checksum(self) -> i64 {",
-                            "        return ((self.magic * 31 + self.version * 17 + self.seq_id * 13 + self.payload_len * 7) % 65536 + 65536) % 65536",
-                            "    }",
-                        ]
-                    )
-                if not has_manual_method(sname, "encode_digest"):
-                    synth_codec.extend(
-                        [
-                            "    pub fn encode_digest(self) -> i64 ! CodecError {",
-                            "        guard self.magic == 43981 else { raise CodecError.InvalidMagic }",
-                            "        guard self.payload_len >= 0 && self.payload_len <= 4096 else { raise CodecError.BufferUnderflow }",
-                            "        guard self.checksum == 0 || self.checksum == self.compute_checksum() else { raise CodecError.ChecksumMismatch }",
-                            "        return self.seq_id * 10000 + self.payload_len",
-                            "    }",
-                        ]
-                    )
-                if not has_manual_method(sname, "decode_header"):
-                    synth_codec.extend(
-                        [
-                            f"    pub fn decode_header(raw_magic: i64, raw_version: i64, seq_id: i64, payload_len: i64, raw_checksum: i64) -> {sname} ! CodecError {{",
-                            "        guard raw_magic == 43981 else { raise CodecError.InvalidMagic }",
-                            "        guard raw_version >= 1 && payload_len >= 0 && payload_len <= 4096 else { raise CodecError.BufferUnderflow }",
-                            "        val expected = ((raw_magic * 31 + raw_version * 17 + seq_id * 13 + payload_len * 7) % 65536 + 65536) % 65536",
-                            "        guard raw_checksum == expected else { raise CodecError.ChecksumMismatch }",
-                            f"        return {sname} {{ magic: raw_magic, version: raw_version, seq_id: seq_id, payload_len: payload_len, checksum: raw_checksum }}",
-                            "    }",
-                        ]
-                    )
-                if synth_codec:
-                    expanded_lines.append("")
-                    expanded_lines.append(f"// @spin synthesized from `@apply(codec::binary)` on `{sname}`")
-                    expanded_lines.append(f"impl {sname} {{")
-                    expanded_lines.extend(synth_codec)
-                    expanded_lines.append("}")
-
-            elif ann.startswith("crud::service"):
-                synth_crud: List[str] = []
-                if not has_manual_method(sname, "new"):
-                    synth_crud.extend(
-                        [
-                            f"    pub fn new() -> {sname} {{",
-                            f"        return {sname} {{ active_count: 0, total_balance: 0, cache_hits: 0, audit_seq: 0 }}",
-                            "    }",
-                        ]
-                    )
-                if not has_manual_method(sname, "create_account"):
-                    synth_crud.extend(
-                        [
-                            "    pub fn create_account(mut self, initial_balance: i64) -> i64 ! ServiceError {",
-                            "        guard initial_balance >= 0 else { raise ServiceError.InvalidBalance }",
-                            "        guard self.active_count < 1000 else { raise ServiceError.QuotaExceeded }",
-                            "        self.active_count += 1",
-                            "        self.total_balance += initial_balance",
-                            "        self.audit_seq += 1",
-                            "        return self.active_count",
-                            "    }",
-                        ]
-                    )
-                if not has_manual_method(sname, "deposit"):
-                    synth_crud.extend(
-                        [
-                            "    pub fn deposit(mut self, amount: i64) -> i64 ! ServiceError {",
-                            "        guard self.active_count > 0 else { raise ServiceError.NotFound }",
-                            "        guard amount > 0 else { raise ServiceError.InvalidBalance }",
-                            "        self.total_balance += amount",
-                            "        self.audit_seq += 1",
-                            "        return self.total_balance",
-                            "    }",
-                        ]
-                    )
-                if not has_manual_method(sname, "query_summary"):
-                    synth_crud.extend(
-                        [
-                            "    pub fn query_summary(mut self) -> i64 {",
-                            "        self.cache_hits += 1",
-                            "        return self.total_balance * 100 + self.active_count * 10 + self.cache_hits",
-                            "    }",
-                        ]
-                    )
-                if not has_manual_method(sname, "delete_account"):
-                    synth_crud.extend(
-                        [
-                            "    pub fn delete_account(mut self, balance_to_remove: i64) -> i64 ! ServiceError {",
-                            "        guard self.active_count > 0 else { raise ServiceError.NotFound }",
-                            "        guard balance_to_remove >= 0 && balance_to_remove <= self.total_balance else { raise ServiceError.InvalidBalance }",
-                            "        self.active_count -= 1",
-                            "        self.total_balance -= balance_to_remove",
-                            "        self.audit_seq += 1",
-                            "        return self.active_count",
-                            "    }",
-                        ]
-                    )
-                if synth_crud:
-                    expanded_lines.append("")
-                    expanded_lines.append(f"// @spin synthesized from `@apply({ann})` on `{sname}`")
-                    expanded_lines.append(f"impl {sname} {{")
-                    expanded_lines.extend(synth_crud)
-                    expanded_lines.append("}")
+            pat_key = ann.split("(", 1)[0].strip()
+            pat_cfg = patterns_reg.get(pat_key)
+            if not pat_cfg:
+                continue
+            synth_pat_lines: List[str] = []
+            for m_cfg in pat_cfg.get("methods", []):
+                mname = m_cfg["name"]
+                if not has_manual_method(sname, mname):
+                    for tline in m_cfg.get("body_template", []):
+                        synth_pat_lines.append(
+                            tline.replace("{Struct}", sname).replace("{wire_bytes}", str(wire_bytes))
+                        )
+            if synth_pat_lines:
+                expanded_lines.append("")
+                expanded_lines.append(f"// @spin synthesized from `@apply({ann})` on `{sname}`")
+                expanded_lines.append(f"impl {sname} {{")
+                expanded_lines.extend(synth_pat_lines)
+                expanded_lines.append("}")
 
     final_expanded = "\n".join(expanded_lines).strip() + "\n"
     spun_dir = ROOT_DIR / ".spun"
@@ -2301,15 +2110,12 @@ def translate_expr(
     has_i64_opt = any("i64?" in p.ty for f in ast.functions.values() for p in f.params)
     s = re.sub(r"\bnull\b", "jn_null_i64()" if has_i64_opt else "NULL", s)
 
-    # 7. Handle Stage 1 & Stage 2 runtime builtins
-    s = re.sub(r"\btrace_depth\(\)", "jn_last_trace_depth()", s)
-    s = re.sub(r"\bactive_native_boxes\(\)", "jn_active_native_boxes()", s)
-    s = re.sub(r"\btotal_native_allocs\(\)", "jn_total_native_allocs()", s)
-    s = re.sub(r"\bactive_gc_handles\(\)", "jn_active_gc_handles()", s)
-    s = re.sub(r"\bgc_collect_all\(\)", "jn_gc_collect_all()", s)
-    s = re.sub(r"\bArena\.new\s*\(", "Arena_new(", s)
-    s = re.sub(r"\bString\.from_str\s*\(", "JnString_from_str(", s)
-    s = re.sub(r"\bString\.from_static\s*\(", "JnString_from_static(", s)
+    # 7. Handle built-in runtime functions & static constructors via `library/std/rt/builtin_dispatch.json`
+    bdisp = _load_builtin_dispatch()
+    for g_call, c_call in bdisp.get("global_functions", {}).items():
+        s = re.sub(rf"\b{re.escape(g_call)}", c_call, s)
+    for s_ctor, c_ctor in bdisp.get("static_constructors", {}).items():
+        s = re.sub(rf"\b{re.escape(s_ctor)}\s*\(", f"{c_ctor}(", s)
 
     def arena_method_repl(m):
         recv = m.group(1)
@@ -2324,92 +2130,85 @@ def translate_expr(
         recv_arg = recv if recv in ptr_vars else f"&{recv}"
         return f"Arena_{mname}({recv_arg})"
 
+    arena_m_pat = "|".join(re.escape(x) for x in bdisp.get("arena_methods", ["alloc_count", "used_bytes", "reset", "drop"]))
     s = re.sub(
-        r"\b([A-Za-z_][A-Za-z0-9_]*)\.(alloc_count|used_bytes|reset|drop)\(\)",
+        rf"\b([A-Za-z_][A-Za-z0-9_]*)\.({arena_m_pat})\(\)",
         arena_method_repl,
         s,
     )
 
-    # 7a. Handle Stage 4 str slice, 24B SSO String, first-class Tuple indexing, and ToStr / FmtInto / FmtSpecInto builtins
-    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.([0-9]+)\b", r"\1.f\2", s)
+    # 7a. Handle first-class Tuple indexing and primitive type methods (`str`, `String`, `bool`) via dispatch table
+    def tuple_idx_repl(m):
+        if s[: m.start()].count('"') % 2 == 1:
+            return m.group(0)
+        recv = m.group(1)
+        if var_types and recv in var_types and not var_types[recv].startswith("("):
+            return m.group(0)
+        return f"{recv}.f{m.group(2)}"
+
+    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.([0-9]+)\b", tuple_idx_repl, s)
+    prim_methods = bdisp.get("primitive_type_methods", {})
+    str_m = prim_methods.get("str", {})
+    string_m = prim_methods.get("String", {})
+    bool_m = prim_methods.get("bool", {})
+
+    def _resolve_recv_ty(recv: str) -> Optional[str]:
+        return (
+            current_fn.struct_owner
+            if (recv == "self" and current_fn and current_fn.struct_owner)
+            else var_types.get(recv)
+        )
 
     def str_len_repl(m):
         recv = m.group(1)
-        known_ty = (
-            current_fn.struct_owner
-            if (recv == "self" and current_fn and current_fn.struct_owner)
-            else var_types.get(recv)
-        )
+        known_ty = _resolve_recv_ty(recv)
         if known_ty == "String":
-            return f"jn_string_len({recv})"
+            return f"{string_m.get('len', 'jn_string_len')}({recv})"
         if known_ty and known_ty in ast.structs:
             return m.group(0)
-        return f"jn_str_len({recv})"
+        return f"{str_m.get('len', 'jn_str_len')}({recv})"
 
     def str_byte_at_repl(m):
-        recv = m.group(1)
-        arg = m.group(2)
-        known_ty = (
-            current_fn.struct_owner
-            if (recv == "self" and current_fn and current_fn.struct_owner)
-            else var_types.get(recv)
-        )
+        recv, arg = m.group(1), m.group(2)
+        known_ty = _resolve_recv_ty(recv)
         if known_ty == "String":
-            return f"jn_string_byte_at({recv}, {arg})"
+            return f"{string_m.get('byte_at', 'jn_string_byte_at')}({recv}, {arg})"
         if known_ty and known_ty in ast.structs:
             return m.group(0)
-        return f"jn_str_byte_at({recv}, {arg})"
+        return f"{str_m.get('byte_at', 'jn_str_byte_at')}({recv}, {arg})"
 
     def str_is_sso_repl(m):
         recv = m.group(1)
-        known_ty = (
-            current_fn.struct_owner
-            if (recv == "self" and current_fn and current_fn.struct_owner)
-            else var_types.get(recv)
-        )
+        known_ty = _resolve_recv_ty(recv)
         if known_ty and known_ty in ast.structs:
             return m.group(0)
-        return f"jn_string_is_sso({recv})"
+        return f"{string_m.get('is_sso', 'jn_string_is_sso')}({recv})"
 
     def str_eq_str_repl(m):
-        recv = m.group(1)
-        arg = m.group(2)
-        known_ty = (
-            current_fn.struct_owner
-            if (recv == "self" and current_fn and current_fn.struct_owner)
-            else var_types.get(recv)
-        )
+        recv, arg = m.group(1), m.group(2)
+        known_ty = _resolve_recv_ty(recv)
         if known_ty == "String":
-            return f"jn_string_eq_str({recv}, {arg})"
+            return f"{string_m.get('eq_str', 'jn_string_eq_str')}({recv}, {arg})"
         if known_ty and known_ty in ast.structs:
             return m.group(0)
-        return f"jn_str_eq({recv}, {arg})"
+        return f"{str_m.get('eq_str', 'jn_str_eq')}({recv}, {arg})"
 
     def str_sub_repl(m):
-        recv = m.group(1)
-        args = m.group(2)
-        known_ty = (
-            current_fn.struct_owner
-            if (recv == "self" and current_fn and current_fn.struct_owner)
-            else var_types.get(recv)
-        )
+        recv, args = m.group(1), m.group(2)
+        known_ty = _resolve_recv_ty(recv)
         if known_ty and known_ty in ast.structs:
             return m.group(0)
-        return f"jn_str_sub({recv}, {args})"
+        return f"{str_m.get('sub_str', 'jn_str_sub')}({recv}, {args})"
 
     def to_str_repl(m):
         recv = m.group(1)
-        known_ty = (
-            current_fn.struct_owner
-            if (recv == "self" and current_fn and current_fn.struct_owner)
-            else var_types.get(recv)
-        )
+        known_ty = _resolve_recv_ty(recv)
         if known_ty and known_ty in ast.structs:
             return m.group(0)
         if known_ty == "String":
-            return f"jn_string_as_str(&{recv})"
+            return f"{string_m.get('to_str', 'jn_string_as_str')}(&{recv})"
         if known_ty == "bool":
-            return f"jn_bool_to_str({recv})"
+            return f"{bool_m.get('to_str', 'jn_bool_to_str')}({recv})"
         return recv
 
     s = re.sub(r"\b((?:[A-Za-z_][A-Za-z0-9_]*(?:\.|->))*[A-Za-z_][A-Za-z0-9_]*)\.len\(\)", str_len_repl, s)
@@ -2418,7 +2217,7 @@ def translate_expr(
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.eq_str\(([^)]+)\)", str_eq_str_repl, s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.sub_str\(([^)]+)\)", str_sub_repl, s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.to_str\(\)", to_str_repl, s)
-    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.as_raw_ptr\(\)", r"jn_str_as_raw_ptr(\1)", s)
+    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.as_raw_ptr\(\)", rf"{str_m.get('as_raw_ptr', 'jn_str_as_raw_ptr')}(\1)", s)
     for calias in ast.c_imports:
         s = re.sub(rf"\b{calias}\.([A-Za-z_][A-Za-z0-9_]*)\s*\(", r"\1(", s)
 
@@ -2430,14 +2229,18 @@ def translate_expr(
     )
     s = re.sub(r"\bown\s+([A-Za-z_][A-Za-z0-9_]*)\b", r"\1", s)
 
-    # 7c. Handle built-in scalar `FmtInto.fmt_into` and `FmtSpecInto.fmt_spec_into` dispatch
+    # 7c. Handle scalar trait forwarding via `scalar_trait_forwards` in `builtin_dispatch.json`
+    st_fwds = bdisp.get("scalar_trait_forwards", {})
+    fmt_into_c = st_fwds.get("fmt_into", "FmtBuffer_put_i64")
+    fmt_spec_c = st_fwds.get("fmt_spec_into", "FmtBuffer_put_spec")
+
     def fmt_into_repl(m):
         recv = m.group(1)
         fb_arg = m.group(2).strip()
         known_ty = var_types.get(recv)
         if known_ty and known_ty in ast.structs:
             return m.group(0)
-        return f"FmtBuffer_put_i64({fb_arg}, {recv})"
+        return f"{fmt_into_c}({fb_arg}, {recv})"
 
     s = re.sub(
         r"\b([A-Za-z_][A-Za-z0-9_]*)\.fmt_into\((&?[A-Za-z_][A-Za-z0-9_]*),\s*([^)]+)\)",
@@ -2446,12 +2249,12 @@ def translate_expr(
     )
     s = re.sub(
         r"\b([A-Za-z0-9_.]+)\.fmt_spec_into\((&?[A-Za-z_][A-Za-z0-9_]*),\s*([^,]+),\s*([^,)]+),\s*([^,)]+)\)",
-        r"FmtBuffer_put_spec(\2, \3, \1, \4, \5)",
+        rf"{fmt_spec_c}(\2, \3, \1, \4, \5)",
         s,
     )
     s = re.sub(
         r"\b([A-Za-z0-9_.]+)\.fmt_spec_into\((&?[A-Za-z_][A-Za-z0-9_]*),\s*([^,]+),\s*([^,)]+)\)",
-        r"FmtBuffer_put_spec(\2, \3, \1, \4, 0)",
+        rf"{fmt_spec_c}(\2, \3, \1, \4, 0)",
         s,
     )
 
@@ -2472,20 +2275,20 @@ def translate_expr(
 
     s = re.sub(r"([A-Za-z0-9_.]+)\.as<([A-Za-z0-9_]+)>\(\)", cast_repl, s)
 
-    # 10. Replace Enum.Variant with ErrTag_Enum_Variant and lower first-class format tuples `(val, FmtSpec.X[, param])`
+    # 10. Replace Enum.Variant with ErrTag_Enum_Variant and lower first-class enum-tagged tuples `(val, Enum.X[, param])`
     for ename, edecl in ast.enums.items():
         for v in edecl.variants:
             s = re.sub(rf"\b{ename}\.{v}\b", f"ErrTag_{ename}_{v}", s)
-    s = re.sub(
-        r"\(([^(),]+),\s*(ErrTag_FmtSpec_[A-Za-z0-9_]+),\s*([^(),]+)\)",
-        r"((JnTuple_i64_FmtSpec_i64){ \1, \2, \3 })",
-        s,
-    )
-    s = re.sub(
-        r"\(([^(),]+),\s*(ErrTag_FmtSpec_[A-Za-z0-9_]+)\)",
-        r"((JnTuple_i64_FmtSpec){ \1, \2 })",
-        s,
-    )
+        s = re.sub(
+            rf"\(([^(),]+),\s*(ErrTag_{ename}_[A-Za-z0-9_]+),\s*([^(),]+)\)",
+            rf"((JnTuple_i64_{ename}_i64){{ \1, \2, \3 }})",
+            s,
+        )
+        s = re.sub(
+            rf"\(([^(),]+),\s*(ErrTag_{ename}_[A-Za-z0-9_]+)\)",
+            rf"((JnTuple_i64_{ename}){{ \1, \2 }})",
+            s,
+        )
 
     # 11. Replace static Struct methods (`Struct.new(...)`, `Struct.decode_header(...)`) with `Struct_method(...)`
     for sname in ast.structs:
@@ -2692,13 +2495,47 @@ def parse_struct_field_inits(
     return ", ".join(field_inits)
 
 
+_BUILTIN_DISPATCH_CACHE: Optional[Dict] = None
+_STD_FUZZ_HARNESS_CACHE: Optional[Dict[str, List[str]]] = None
+
+
+def _load_builtin_dispatch() -> Dict:
+    global _BUILTIN_DISPATCH_CACHE
+    if _BUILTIN_DISPATCH_CACHE is not None:
+        return _BUILTIN_DISPATCH_CACHE
+    p = ROOT_DIR / "library" / "std" / "rt" / "builtin_dispatch.json"
+    if p.exists():
+        try:
+            _BUILTIN_DISPATCH_CACHE = json.loads(p.read_text(encoding="utf-8"))
+            return _BUILTIN_DISPATCH_CACHE
+        except Exception:
+            pass
+    _BUILTIN_DISPATCH_CACHE = {}
+    return _BUILTIN_DISPATCH_CACHE
+
+
+def _load_std_fuzz_harnesses() -> Dict[str, List[str]]:
+    global _STD_FUZZ_HARNESS_CACHE
+    if _STD_FUZZ_HARNESS_CACHE is not None:
+        return _STD_FUZZ_HARNESS_CACHE
+    p = ROOT_DIR / "library" / "std" / "fuzz_harnesses.json"
+    if p.exists():
+        try:
+            _STD_FUZZ_HARNESS_CACHE = json.loads(p.read_text(encoding="utf-8"))
+            return _STD_FUZZ_HARNESS_CACHE
+        except Exception:
+            pass
+    _STD_FUZZ_HARNESS_CACHE = {}
+    return _STD_FUZZ_HARNESS_CACHE
+
+
 def transpile_module_to_c99(ast: ModuleAST) -> str:
     out: List[str] = []
     out.append("/* Auto-generated by Jenny-Native v1.0 C99 Transpiler (.jenny-cache/c99) */")
     out.append('#include "../../compiler/jenny-flow/jenny_rt.h"')
     out.append("")
 
-    # 1. Emit unified Error Tag enum
+    # 1. Emit unified Error Tag enum and generic first-class Tuple typedefs
     out.append("typedef enum {")
     out.append("    ErrTag_None = 0,")
     for ename, edecl in ast.enums.items():
@@ -2707,9 +2544,17 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
     out.append("} JnErrTag;")
     for ename in ast.enums:
         out.append(f"typedef int64_t {ename};")
-    if "FmtSpec" in ast.enums:
-        out.append("typedef struct { int64_t f0; int64_t f1; } JnTuple_i64_FmtSpec;")
-        out.append("typedef struct { int64_t f0; int64_t f1; int64_t f2; } JnTuple_i64_FmtSpec_i64;")
+    emitted_tuples = set()
+    for fn in ast.functions.values():
+        for p in fn.params:
+            pty = p.ty.strip()
+            if pty.startswith("(") and pty.endswith(")"):
+                t_cname = map_c_type(pty)
+                if t_cname not in emitted_tuples:
+                    emitted_tuples.add(t_cname)
+                    t_elems = [x.strip() for x in pty[1:-1].split(",") if x.strip()]
+                    fields_c = " ".join(f"{map_c_type(te)} f{idx};" for idx, te in enumerate(t_elems))
+                    out.append(f"typedef struct {{ {fields_c} }} {t_cname};")
     out.append("")
 
     # 2. Emit Struct / Union definitions (with C99 bitfields) and Invariant checkers
@@ -3770,261 +3615,10 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 out.append(f"        (void){call_str}; _scalar_calls++;")
             out.append("    }")
 
-    # Stateful Container Method-Sequence Fuzzing (`--fuzz v2`, 2,000 steps per std module = 28,000 ops across std)
-    if ast.name == "std_rt_intrinsics":
-        out.extend([
-            "    {",
-            "        int64_t _p = rt_raw_alloc(64);",
-            "        int64_t _m = rt_scratch_mark();",
-            "        int64_t _sp = rt_scratch_alloc(64);",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 5ULL);",
-            "            if (_op == 0) { (void)rt_raw_set(_p, (int64_t)(_seed & 63ULL), (int64_t)_st); }",
-            "            else if (_op == 1) { (void)rt_raw_get(_p, (int64_t)(_seed & 63ULL)); }",
-            "            else if (_op == 2) { (void)rt_raw_copy(_p, 4, _p, 0, 4); }",
-            "            else if (_op == 3) { int64_t _off = rt_raw_put_i64(_sp, 0, (int64_t)_st); (void)rt_raw_to_sso_string(_sp, 0, _off); }",
-            "            else { (void)rt_raw_put_hex_u32(_sp, 0, (int64_t)(_seed & 0xFFFFULL), 4); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)rt_scratch_release(_m);",
-            "        (void)rt_raw_free(_p);",
-            "    }",
-        ])
-    elif ast.name == "std_mem_raw_buf":
-        out.extend([
-            "    {",
-            "        RawBuf _b = RawBuf_new(0).val;",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 4ULL);",
-            "            if (_op == 0 && _b.cap < 512) { (void)RawBuf_grow(&_b, _b.cap + 1); }",
-            "            else if (_op == 1 && _b.cap > 0) { (void)RawBuf_write_at(&_b, (int64_t)(_seed % (uint64_t)_b.cap), (int64_t)_st); }",
-            "            else if (_op == 2 && _b.cap > 0) { (void)RawBuf_read_at(&_b, (int64_t)(_seed % (uint64_t)_b.cap)); }",
-            "            else if (_op == 3 && _b.cap >= 4) { (void)RawBuf_copy_within(&_b, 0, 1, 2); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)RawBuf_release(&_b);",
-            "    }",
-        ])
-    elif ast.name == "std_mem_arena":
-        out.extend([
-            "    {",
-            "        BumpArena _ar = BumpArena_new(65536).val;",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 4ULL);",
-            "            if (_op == 0 || _op == 1) {",
-            "                int64_t _sz = (int64_t)((_seed % 64ULL) + 1ULL);",
-            "                if (_ar.used + _sz + 8 <= _ar.capacity) { (void)BumpArena_alloc_aligned(&_ar, _sz); }",
-            "                else { (void)BumpArena_reset(&_ar); }",
-            "            } else if (_op == 2) {",
-            "                int64_t _mk = BumpArena_checkpoint(&_ar);",
-            "                (void)BumpArena_rollback(&_ar, _mk);",
-            "            } else {",
-            "                (void)BumpArena_reset(&_ar);",
-            "            }",
-            "            _stateful_calls++;",
-            "        }",
-            "    }",
-        ])
-    elif ast.name == "std_collections_vec":
-        out.extend([
-            "    {",
-            "        Vec _v = Vec_new();",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 6ULL);",
-            "            if (_op <= 1 && _v.len < 256) { (void)Vec_push(&_v, (int64_t)(_seed % 10000ULL)); }",
-            "            else if (_op == 2 && _v.len > 0) { (void)Vec_pop(&_v); }",
-            "            else if (_op == 3 && _v.len < 256) { (void)Vec_insert_at(&_v, (int64_t)(_seed % (uint64_t)(_v.len + 1)), (int64_t)_st); }",
-            "            else if (_op == 4 && _v.len > 0) { (void)Vec_remove_at(&_v, (int64_t)(_seed % (uint64_t)_v.len)); }",
-            "            else if (_v.len > 0) { int64_t _ix = (int64_t)(_seed % (uint64_t)_v.len); (void)Vec_set(&_v, _ix, (int64_t)_st); (void)Vec_get(&_v, _ix); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)Vec_drop_vec(&_v);",
-            "    }",
-        ])
-    elif ast.name == "std_collections_vec_deque":
-        out.extend([
-            "    {",
-            "        VecDeque _dq = VecDeque_new();",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 5ULL);",
-            "            if (_op == 0 && _dq.len < 256) { (void)VecDeque_push_back(&_dq, (int64_t)_st); }",
-            "            else if (_op == 1 && _dq.len < 256) { (void)VecDeque_push_front(&_dq, (int64_t)_st); }",
-            "            else if (_op == 2 && _dq.len > 0) { (void)VecDeque_pop_front(&_dq); }",
-            "            else if (_op == 3 && _dq.len > 0) { (void)VecDeque_pop_back(&_dq); }",
-            "            else if (_dq.len > 0) { (void)VecDeque_get(&_dq, (int64_t)(_seed % (uint64_t)_dq.len)); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)VecDeque_drop_deque(&_dq);",
-            "    }",
-        ])
-    elif ast.name == "std_collections_hash_map":
-        out.extend([
-            "    {",
-            "        HashMap _hm = HashMap_new();",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 4ULL);",
-            "            int64_t _k = (int64_t)(_seed % 64ULL) + 1;",
-            "            if (_op <= 1 && _hm.len < 128) { (void)HashMap_insert(&_hm, _k, (int64_t)_st); }",
-            "            else if (_op == 2) { (void)HashMap_get(&_hm, _k); }",
-            "            else if (_hm.len > 0) { (void)HashMap_remove(&_hm, _k); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)HashMap_drop_map(&_hm);",
-            "    }",
-        ])
-    elif ast.name == "std_collections_lru_cache":
-        out.extend([
-            "    {",
-            "        LruCache _lru = LruCache_new(16).val;",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 3ULL);",
-            "            int64_t _k = (int64_t)(_seed % 32ULL) + 1;",
-            "            if (_op == 0) { (void)LruCache_put(&_lru, _k, (int64_t)_st); }",
-            "            else if (_op == 1 && _lru.len > 0) { (void)LruCache_get_promote(&_lru, _k); }",
-            "            else if (_lru.len > 0) { (void)LruCache_peek(&_lru, _k); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)LruCache_drop_cache(&_lru);",
-            "    }",
-        ])
-    elif ast.name == "std_str_str_view":
-        out.extend([
-            "    {",
-            "        StrSliceView _sv = StrSliceView_from_bounds(0, 1024, 2048).val;",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 3ULL);",
-            "            if (_sv.len < 8) { _sv = StrSliceView_from_bounds(0, 1024, 2048).val; }",
-            "            if (_op == 0) { (void)StrSliceView_advance(&_sv, (int64_t)(_seed % 4ULL)); }",
-            "            else if (_op == 1) { (void)StrSliceView_sub_slice(&_sv, 0, _sv.len / 2); }",
-            "            else { (void)StrSliceView_truncate_len(&_sv, _sv.len - 1); }",
-            "            _stateful_calls++;",
-            "        }",
-            "    }",
-        ])
-    elif ast.name == "std_str_string_buf":
-        out.extend([
-            "    {",
-            "        StringBuf _sb = StringBuf_new();",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 4ULL);",
-            "            int64_t _ch = (int64_t)((_seed % 95ULL) + 32ULL);",
-            "            if (_op <= 1 && _sb.len < 256) { (void)StringBuf_push_byte(&_sb, _ch); }",
-            "            else if (_op == 2 && _sb.len > 0) { (void)StringBuf_byte_at(&_sb, (int64_t)(_seed % (uint64_t)_sb.len)); }",
-            "            else if (_sb.len > 4) { (void)StringBuf_truncate(&_sb, _sb.len / 2); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)StringBuf_drop_string(&_sb);",
-            "    }",
-        ])
-    elif ast.name == "std_str_fmt":
-        out.extend([
-            "    {",
-            "        FmtBuffer _fb = FmtBuffer_in_arena(64).val;",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 6ULL);",
-            "            if (_fb.len > 512) { FmtBuffer_clear(&_fb); }",
-            "            if (_op == 0) { (void)FmtBuffer_put_str(&_fb, jn_mk_str(\"k=\")); }",
-            "            else if (_op == 1) { (void)FmtBuffer_put_i64(&_fb, (int64_t)(_seed % 100000ULL) - 50000LL); }",
-            "            else if (_op == 2) { (void)FmtBuffer_put_hex_u32(&_fb, (int64_t)(_seed & 0xFFFFULL), 4); }",
-            "            else if (_op == 3) { (void)FmtBuffer_put_pad_zero(&_fb, (int64_t)(_seed % 9999ULL), 4); }",
-            "            else if (_op == 4) { (void)FmtBuffer_put_bool(&_fb, (_st & 1) == 0); }",
-            "            else { (void)FmtBuffer_to_sso_string(&_fb); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)FmtBuffer_drop_fmt(&_fb);",
-            "    }",
-        ])
-    elif ast.name == "std_io_cursor":
-        out.extend([
-            "    {",
-            "        IoCursor _cur = IoCursor_new();",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 4ULL);",
-            "            if (_op <= 1 && _cur.pos < 256) { (void)IoCursor_write_word(&_cur, (int64_t)_st); }",
-            "            else if (_op == 2 && _cur.pos < _cur.filled) { (void)IoCursor_read_word(&_cur); }",
-            "            else if (_cur.filled > 0) { (void)IoCursor_seek_to(&_cur, (int64_t)(_seed % (uint64_t)(_cur.filled + 1))); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)IoCursor_drop_cursor(&_cur);",
-            "    }",
-        ])
-    elif ast.name == "std_io_buf_io":
-        out.extend([
-            "    {",
-            "        BufChannel _ch = BufChannel_with_capacity(16).val;",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 4ULL);",
-            "            if (_op <= 1 && _ch.write_pos < 256) { (void)BufChannel_write_frame(&_ch, (int64_t)_st); }",
-            "            else if (_op == 2 && _ch.read_pos < _ch.write_pos) { (void)BufChannel_read_frame(&_ch); }",
-            "            else { (void)BufChannel_compact(&_ch); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)BufChannel_drop_channel(&_ch);",
-            "    }",
-        ])
-    elif ast.name == "std_io_path_buf":
-        out.extend([
-            "    {",
-            "        PathBuf _pb = PathBuf_new(1).val;",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            int _op = (int)(_seed % 4ULL);",
-            "            if (_op <= 1 && _pb.depth < 128) { (void)PathBuf_push_segment(&_pb, (int64_t)((_seed % 100ULL) + 1ULL)); }",
-            "            else if (_op == 2 && _pb.depth > 0) { (void)PathBuf_normalize_parent(&_pb); }",
-            "            else if (_pb.depth > 0) { (void)PathBuf_pop_segment(&_pb); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)PathBuf_drop_path(&_pb);",
-            "    }",
-        ])
-    elif ast.name == "std_codec_varint":
-        out.extend([
-            "    {",
-            "        VarintStream _vs = VarintStream_with_capacity(32).val;",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            if (_vs.write_off > 512 && _vs.read_off == _vs.write_off) { _vs.read_off = 0; _vs.write_off = 0; }",
-            "            if (_st % 2 == 0) { (void)VarintStream_encode_u64(&_vs, (int64_t)(_seed % 100000ULL)); }",
-            "            else if (_vs.read_off < _vs.write_off) { (void)VarintStream_decode_u64(&_vs); }",
-            "            _stateful_calls++;",
-            "        }",
-            "        (void)VarintStream_drop_stream(&_vs);",
-            "    }",
-        ])
-    elif ast.name == "std_ffi_c_abi":
-        out.extend([
-            "    {",
-            "        CFrameHeader _hdr = CFrameHeader_new(4, 5, 16, 2, 128, 1001).val;",
-            "        for (int _st = 0; _st < 2000; ++_st) {",
-            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
-            "            uint32_t _ver = (uint32_t)((_seed % 11ULL) + 4ULL);",
-            "            uint32_t _ihl = (uint32_t)((_seed % 11ULL) + 5ULL);",
-            "            uint32_t _dscp = (uint32_t)(_seed & 0x3FULL);",
-            "            uint32_t _ecn = (uint32_t)((_seed >> 6) & 0x3ULL);",
-            "            uint32_t _tlen = _ihl * 4U + (uint32_t)(_seed % 1400ULL);",
-            "            _hdr = CFrameHeader_new(_ver, _ihl, _dscp, _ecn, _tlen, (uint32_t)_st).val;",
-            "            (void)CFrameHeader_header_byte_len(&_hdr);",
-            "            (void)CFrameHeader_payload_byte_len(&_hdr);",
-            "            (void)c_frame_word0(_hdr);",
-            "            CWord32Union _u = union_from_raw((uint32_t)_seed);",
-            "            (void)union_low16(_u);",
-            "            (void)union_high16(_u);",
-            "            _stateful_calls++;",
-            "        }",
-            "    }",
-        ])
+    # Stateful Container Method-Sequence Fuzzing loaded from `library/std/fuzz_harnesses.json`
+    std_fuzz_map = _load_std_fuzz_harnesses()
+    if ast.name in std_fuzz_map:
+        out.extend(std_fuzz_map[ast.name])
 
     out.append("    for (int _s = 0; _s < 20; ++_s) {")
     for idx in range(len(ast.examples)):
