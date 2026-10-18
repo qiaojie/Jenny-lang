@@ -31,7 +31,7 @@
 5. **[模块五：三层渐进式错误截断与静态副作用契约系统 (v2.0)](./05_errors_and_effects.md)**
    * 三层错误截断体系：底层精确错误 `T ! E`、抽象接口/领域层混合截断 `T ! (BizError | AnyError)`、顶层全截断简写 `T!`（`T ! AnyError`）；16 字节寄存器小错误内联优化（零堆分配）、`if err is SpecificError` 动态向下还原、线程局部零成本错误传播轨迹栈（Error Trace RingBuffer）、以及 `effects [IO, Async, Parallel, AllocGC, Unsafe]` 静态能力契约。
 6. **[模块六：`@spin` 编译期白盒元编程](./06_spin_metaprogramming.md)**
-   * `@spin fn` + 参数化 `@apply`、块级声明式 `@spin dsl { ... }`、`@spin expr`、`@spin if` 特征裁剪、纯增量追加原则（严禁篡改原结构体已声明字段）、`.spun/<module>.spun.jn` 白盒落盘调试、`jenny distill` 共性代码反向提炼、100% 确定性 Meta-VM 沙箱。
+   * `@spin fn` + 参数化 `@apply`、块级声明式 `@spin dsl { ... }`、`@spin expr`、`@spin if` 特征裁剪、纯增量追加原则（严禁篡改原结构体已声明字段）、**五级 `@spin` AOP 切面织入与代码埋点架构（`L1` 全局/构建级 `Tapestry.toml` 含 `AllocNative` 内存分配审计、`L2` 包/模块树级 `pkg.jni`、`L3` 源码文件级、`L4` 类型/函数级与 `@no_apply` 豁免、`L5` 语句/块级原地展开及五级洋葱嵌套次序）**、**按需零对象头类型反射与契约感知反射（`@target ty_meta: SpinType` + `ty_meta.invariants`）**、`.spun/<module>.spun.jn` 白盒落盘与 `.jenny-cache/spin/` 去重、`jenny distill` 共性代码反向提炼、100% 确定性 Meta-VM 沙箱。
 7. **[模块七：并发模型（`Fiber`、结构化异步与无数据竞争并行）](./07_concurrency_and_fiber.md)**
    * `effects [Async]` 无栈协程状态机、显式后缀 `.await`（如 `fetch().await?`）、`std::fiber::scope` 结构化并发（安全共享父栈只读参数 + 兄弟任务失败级联取消）、双轨内存跨线程无数据竞争检查（`own *T` 零拷贝移动、不可变 `^T` 共享、可变 `^T` 静态拦截）、标准库 `Channel<T>` 与 `par_map`。
 8. **[模块八：零胶水 C 互操作、WebAssembly 双后端与工程生态](./08_c_interop_wasm_and_ecosystem.md)**
