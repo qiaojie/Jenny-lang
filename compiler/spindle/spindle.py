@@ -37,10 +37,9 @@ TOKEN_PATTERN = re.compile(
 RESTRICTED_CAPABILITY_EFFECTS = {"IO", "Net", "Process", "Env", "Unsafe", "FileSystem"}
 
 
-def count_code_tokens(text: str, is_jni: bool = False) -> int:
+def count_code_tokens(text: str, is_jni: bool = False, decl_only: bool = False) -> int:
     if is_jni:
-        blocks = re.findall(r"```jenny\s*\n(.*?)```", text, flags=re.DOTALL)
-        text = "\n".join(blocks)
+        text = jf.extract_jenny_decl_code(text) if decl_only else jf.extract_jenny_fenced_code(text)
     cleaned_lines = []
     for line in text.splitlines():
         s = line.strip()
@@ -88,13 +87,13 @@ def parse_tapestry_toml(toml_path: Path) -> Dict:
 def parse_pkg_jni_exports(pkg_jni_path: Path) -> Set[str]:
     if not pkg_jni_path.exists():
         return set()
-    code = jf.extract_jenny_fenced_code(pkg_jni_path.read_text(encoding="utf-8"))
+    code = jf.extract_jenny_decl_code(pkg_jni_path.read_text(encoding="utf-8"))
     exports: Set[str] = set()
     for line in code.splitlines():
         s = line.strip()
-        m_exp = re.match(r"^export\s+module\s+([A-Za-z0-9_:]+)$", s)
+        m_exp = re.match(r"^(?:export\s+module|pub\s+import)\s+([A-Za-z0-9_:]+)(?:::\{[^}]+\})?$", s)
         if m_exp:
-            exports.add(m_exp.group(1).strip())
+            exports.add(m_exp.group(1).strip().rstrip(":"))
     return exports
 
 

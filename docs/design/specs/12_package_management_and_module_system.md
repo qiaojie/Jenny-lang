@@ -24,9 +24,11 @@
 在启动 `v0.2` 构建 `std::{mem, slice, collections, str, io}` 时，我们首先落地最核心的 **多模块白盒寻址与最小子图编译机制**，并在标准库实战中验证其上下文节省率（$\text{ECC}$）与编译隔离效果。
 
 ### 2.1 物理双文件配对法则（The `.jni` + `.jn` White-Box Pair）
-在任何 Jenny 包（`std` 或业务包）中，每个模块由同目录下同名的两个文件配对组成：
-* **`<mod_name>.jni`（白盒意图与契约蓝图，必需）**：人类与外部模块唯一可见的门面。包含 Markdown 架构意图说明以及 ```` ```jenny ```` 块中的 `pub struct`/`enum`/`trait`、`pub fn` 签名、`effects [...]`、`requires`、`ensures(old)`、`invariant` 与 `@example`。
-* **`<mod_name>.jn`（幕后实现单元，对外部模块物理不可见）**：仅包含函数体实现、模块私有辅助函数与 `@spin` 展开指令。
+在任何 Jenny 包（`std` 或业务包）中，每个模块由同目录下同名的两个文件（全小写 `snake_case`，保证跨 Windows/macOS/Linux 文件系统 100% 大小写无歧义）配对组成：
+* **`<mod_name>.jni`（白盒意图与双区契约蓝图，必需）**：人类与外部模块唯一可见的门面，内部拆分为两个正交围栏章节：
+  1. **第一章 ```` ```jenny_decl ````（纯声明与契约区）**：仅包含 `module`、`import`、`pub import`、`pub error`/`enum`/`struct`/`trait`、`pub fn` 签名、`effects [...]`、`requires`、`ensures(old)` 与 `invariant`。**`jni_abi_hash` 与 `spindle context` 仅作用于 `jenny_decl`**！
+  2. **第二章 ```` ```jenny_test ````（验收与测试区）**：包含单行极简断言（`<expr> => <expected>` / `<expr> => err(...)`）与多行有状态测试块（`test "<描述>" { ... }`），仅在测试/验收模式下编译执行，生产构建与 `.jnast` 归档 100% 剥离。
+* **`<mod_name>.jn`（幕后实现单元，对外部模块物理不可见）**：仅包含公开函数的函数体实现、**模块内私有辅助函数（无修饰符 `fn`，禁止出现在 `.jni` 中）** 与 `@spin` 展开指令。
 
 ### 2.2 标准库与工程目录拓扑 (`std/` 实战布局)
 
@@ -35,13 +37,15 @@ jenny_workspace/
 ├── Tapestry.toml                  # 工程挂毯配置清单
 ├── Tapestry.lock                  # 白盒契约哈希与模块级依赖锁定文件
 ├── std/                           # 官方标准库包 (package = "std")
-│   ├── pkg.jni                    # 包级门面蓝图 (聚合重导出核心子模块)
+│   ├── pkg.jni                    # 包级门面蓝图 (通过 pub import 聚合重导出核心符号)
 │   ├── mem/
-│   │   ├── raw_buf.jni            # 模块路径: std::mem::raw_buf (仅依赖 jenny_rt.h)
+│   │   ├── mod.jni                # 子域门面蓝图 (pub import 重导出 RawBuf, Arena)
+│   │   ├── raw_buf.jni            # 模块路径: std::mem::raw_buf (仅依赖 std::rt::intrinsics)
 │   │   ├── raw_buf.jn
 │   │   ├── arena.jni              # 模块路径: std::mem::arena
 │   │   └── arena.jn
 │   ├── collections/
+│   │   ├── mod.jni                # 子域门面蓝图 (pub import 重导出 Vec, VecDeque, HashMap, LruCache)
 │   │   ├── vec.jni                # 模块路径: std::collections::vec (import std::mem::raw_buf)
 │   │   ├── vec.jn
 │   │   ├── vec_deque.jni          # 模块路径: std::collections::vec_deque
@@ -61,21 +65,36 @@ jenny_workspace/
 └── .jenny-cache/                  # 模块级细粒度 CAS 缓存 (c99/*.h, c99/*.c, obj/*.o, abi/*.json)
 ```
 
-### 2.3 显式导入语法与“模块级按需可达子图裁剪” (Lazy Subgraph Pruning)
+### 2.3 显式导入、`pub import` 门面重导出与“零成本按需符号穿透” (Zero-Cost Barrel Forwarding)
 1. **静态禁止通配符导入（`E0501_WILDCARD_IMPORT_FORBIDDEN`）**：
    * 仅允许显式符号导入或模块命名空间导入：
-     ```jenny
+     ```jenny_decl
      module std::collections::vec
 
-     import std::mem::raw_buf::{RawBuf, AllocError}
+     import std::mem::{RawBuf, AllocError}
      import std::mem::arena as mem_arena
      ```
-2. **告别“整包连坐”的按需子图解析算法**：
-   * 当编译目标模块 `M` 时，`spindle` 从 `M.jni` 和 `M.jn` 的 `import` 声明出发，仅按需加载被显式引用的上游 `<dep_mod>.jni` 文件（绝不扫描同一包内未被引用到的其他兄弟模块！）。
-   * **实战验证指标（在 `std` 上实测）**：若某程序仅 `import std::mem::arena::{Arena}`，编译器只解析 `arena.jni` 并链接 `arena.o`，`std::collections` 与 `std::io` 的编译耗时与二进制体积贡献严格为 **`0`**。
-3. **跨模块编译的物理白盒隔离（`.jni` Header Generation）**：
-   * 编译器将每个可达的 `<mod>.jni` 降级为独立的 C99 接口头文件 `.jenny-cache/c99/<pkg>__<mod>.h`（内含结构体布局、函数原型与 `jni_abi_hash` 常量断言）；
-   * 编译下游 `<consumer>.jn` 时，C99 后端仅 `#include "<pkg>__<mod>.h"`，从而在物理层面保证：**只要上游 `<mod>.jni` 的契约哈希未变，上游 `<mod>.jn` 内部实现怎么重构、哪怕替换整个底层算法，下游 `.o` 目标文件 100% 零重编！**
+2. **借鉴 JavaScript ES Modules 的 `pub import` 门面重导出（消除路径结巴）**：
+   * 物理文件保持一模块一文件的全小写命名（如 `std/collections/vec.jni` 定义 `pub struct Vec`），避免多类型拥挤或跨平台大小写冲突；
+   * 在子域门面 `std/collections/mod.jni` 或包根门面 `std/pkg.jni` 的 ```` ```jenny_decl ```` 块中，使用 **`pub import`** 显式重导出公开类型与函数：
+     ```jenny_decl
+     module std::collections
+
+     pub import std::collections::vec::{Vec, VecError}
+     pub import std::collections::vec_deque::{VecDeque}
+     pub import std::collections::hash_map::{HashMap}
+     pub import std::collections::lru_cache::{LruCache}
+     ```
+   * 下游调用方无需书写冗长结巴的 `import std::collections::vec::{Vec}`，直接书写干净的领域级导入：
+     ```jenny_decl
+     import std::collections::{Vec, HashMap}
+     ```
+3. **告别 JS Barrel File 体积膨胀的“零成本按需符号穿透”（Zero-Cost Barrel Forwarding）**：
+   * 在传统 JavaScript/TypeScript 中，通过 `index.ts` 重导出常导致打包器被迫解析整个目录下的所有文件；
+   * 而在 Jenny 中，由于严禁模块顶层存在副作用代码且 `pub import` 强制显式列出符号清单，当编译器看到 `import std::collections::{Vec}` 时，它在 `std/collections/mod.jni` 的符号映射表中查出 `Vec` 源自 `std::collections::vec`，**直接按需穿透并仅加载 `vec.jni` 的 `jenny_decl` 与 `vec.jn`**！同目录下的 `hash_map.jni` 与 `lru_cache.jni` **连打开都不会打开**（0 词法分析、0 编译耗时、0 效应传染、0 二进制体积）。
+4. **跨模块编译的物理白盒隔离（`.jni` `jenny_decl` Header Generation）**：
+   * 编译器仅提取每个可达 `<mod>.jni` 中的 ```` ```jenny_decl ```` 块，降级为独立的 C99 接口头文件 `.jenny-cache/c99/<pkg>__<mod>.h`（内含结构体布局、函数原型与 `jni_abi_hash` 常量断言）；
+   * 编译下游 `<consumer>.jn` 时，C99 后端仅 `#include "<pkg>__<mod>.h"`，从而在物理层面保证：**只要上游 `<mod>.jni` 的 `jenny_decl` 契约哈希未变，无论上游修改 `<mod>.jn` 内部实现、新增私有 `fn`，还是在 `<mod>.jni` 的 `jenny_test` 中增删测试用例，下游 `.o` 目标文件 100% 零重编！**
 
 ---
 

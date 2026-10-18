@@ -37,9 +37,12 @@
    * 转移并接管所有权显式写 **`own x: T`**、**`own self`**（如 `fn drop(own self)`）。
 2. **严禁出现 `view struct` 或 `<'a>` 生命周期标注！**
    * 所有结构体统一声明为 `struct`；编译器自动将包含 `str` 或 `[]T` 切片的结构体识别为栈绑定视图。
-3. **文学化蓝图 `.jni` 规范**：
+3. **文学化蓝图 `.jni` 双区规范与模块私有函数铁律**：
    * `.jni` 文件的顶层直接就是 **原生标准 Markdown**（严禁使用 `///` 文档注释符号）；
-   * 形式化接口、类型定义与契约（`requires` / `ensures` / `invariant` / `@example`）统一放置在 ```` ```jenny ```` 围栏代码块中。
+   * `.jni` 内部的形式化代码块拆分为两个正交章节（向下兼容单块 ```` ```jenny ````）：
+     * **第一章 ```` ```jenny_decl ````（声明与契约区）**：仅放置 `module`、`import`、`pub import`（JS 风格门面重导出，编译器执行零成本按需符号穿透）、`pub error`、`pub enum`、`pub struct`（含 `invariant`）、`pub trait` 及 `pub fn` / `pkg fn` 签名（含 `effects`、`requires`、`ensures`）。`jni_abi_hash` 与 `spindle context` 仅作用于 `jenny_decl`；
+     * **第二章 ```` ```jenny_test ````（验收与测试区）**：单行断言直接简写为 **`<expr> => <expected>`** 或 **`<expr> => err(<ErrorVariant>)`**（免写 `@example` 前缀），多行有状态测试写为 **`test "<描述>" { ... }`**（严禁为了测试而在 `jenny_decl` 中暴露伪造的 `pub fn` 辅助函数）；
+   * **模块内私有函数（无修饰符 `fn`）仅存在于 `<mod>.jn` 实现文件中**，严禁出现在 `<mod>.jni` 蓝图中。
 4. **控制流与错误处理规范**：
    * 具名函数（`fn`）若返回非 `void`，必须显式书写 `return expr`；
    * 废除 `? :` 三元运算符（统一使用 `if c { a } else { b }` 值表达式）；

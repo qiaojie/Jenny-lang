@@ -97,22 +97,24 @@ Jenny 的 `*T` 与 `^T` 双轨内存模型在 WebAssembly（Wasm32 / Wasm64）�
 
 ---
 
-## 3. 模块系统与三级正交可见性 (Modules & Visibility)
+## 3. 模块系统、门面重导出与三级正交可见性 (Modules, Re-Exports & Visibility)
 
-### 3.1 模块声明与严禁通配符导入
-1. **单文件自包含模块**：源码文件统一以 **`.jn`** 为后缀，文件首行通过 `module <name>` 声明模块名。
+### 3.1 模块声明、严禁通配符导入与 `pub import` 门面重导出
+1. **双文件白盒模块与小写命名**：每个模块由全小写 `snake_case` 的 `<name>.jni`（蓝图，含 `jenny_decl` 与 `jenny_test` 两章）与 `<name>.jn`（实现）配对组成，首行通过 `module <path>` 声明模块路径。
 2. **显式符号导入（禁止 `import *`）**：
    * 为确保人类与 AI 仅看当前文件顶部即可 100% 确定正文中每一个标识符的来源，Jenny **静态禁止通配符导入（如 `import utils::*`）**。
-   * 仅允许导入模块命名空间（`import std::fs` $\rightarrow$ 调用 `fs::read`）或显式列出符号清单（`import std::sync::{Channel, Mutex}`）。
+   * 仅允许导入模块命名空间（`import std::fs` $\rightarrow$ 调用 `fs::read`）或显式列出符号清单（`import std::collections::{Vec, HashMap}`）。
+3. **`pub import` 子域/包门面重导出（零成本按需符号穿透）**：
+   * 支持在子域门面（如 `std/collections/mod.jni`）或包根门面（`pkg.jni`）的 ```` ```jenny_decl ```` 中书写 `pub import std::collections::vec::{Vec, VecError}`，使调用方直接书写无冗余结巴的 `import std::collections::{Vec}`；编译器在解析时按符号名直达 `vec.jni`，绝不连带解析同目录下未被引用的其他模块。
 
-### 3.2 三级可见性修饰符（默认私有，省略 `priv`）
-为消除满屏 `priv` 关键字带来的视觉噪音，Jenny 采用干净的三级可见性设计：
+### 3.2 三级可见性修饰符（默认模块内私有，仅存于 `.jn`）
+为消除满屏 `priv` 关键字带来的视觉噪音并保持 `.jni` 蓝图绝对纯净，Jenny 采用严格物理分流的三级可见性设计：
 
-| 修饰符写法 | 可见性范围 | 适用对象 |
+| 修饰符写法 | 可见性范围 | 物理落盘位置与编译规则 |
 | :--- | :--- | :--- |
-| **无修饰符（默认）** | **模块内私有 (Module-Private)** | 仅当前 `.jn` 模块文件内部可访问（无需书写 `priv` 关键字） |
-| **`pkg`** | **包内跨模块可见 (Package-Internal)** | 当前 `Tapestry.toml` 工程包内的所有模块均可访问，但对外部依赖方隐藏 |
-| **`pub`** | **完全公开导出 (Public API)** | 对包外依赖方可见（`pub fn` 强制要求显式声明全部 `effects [...]`） |
+| **无修饰符（默认 `fn` / `struct`）** | **模块内私有 (Module-Private)** | **仅存在于 `<mod>.jn` 实现文件内部（严禁出现在 `<mod>.jni` 蓝图中）**；编译器自动推导其 `effects` 并在 C99/Native 后端降级为 `static` 内部符号 |
+| **`pkg`** | **包内跨模块可见 (Package-Internal)** | 在 `<mod>.jni` 的 `jenny_decl` 中声明，当前 `Tapestry.toml` 包内所有模块可访问，对包外依赖方隐藏（`E0504`） |
+| **`pub`** | **完全公开导出 (Public API)** | 在 `<mod>.jni` 的 `jenny_decl` 中声明（`pub fn` 强制显式声明 `effects [...]`），对包外依赖方公开可见 |
 
 ---
 

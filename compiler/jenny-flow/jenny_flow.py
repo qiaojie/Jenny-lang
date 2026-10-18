@@ -139,13 +139,21 @@ def strip_comments_and_semi(line: str, ast: Optional[ModuleAST] = None) -> str:
 
 
 def extract_jenny_fenced_code(jni_text: str) -> str:
-    blocks = re.findall(r"```jenny\s*\n(.*?)```", jni_text, flags=re.DOTALL)
+    blocks = re.findall(r"```(?:jenny_decl|jenny_test|jenny)\s*\n(.*?)```", jni_text, flags=re.DOTALL)
     return "\n".join(blocks)
 
 
+def extract_jenny_decl_code(jni_text: str) -> str:
+    """Extract only ```jenny_decl``` blocks if present; otherwise fall back to ```jenny``` blocks."""
+    decl_blocks = re.findall(r"```jenny_decl\s*\n(.*?)```", jni_text, flags=re.DOTALL)
+    if decl_blocks:
+        return "\n".join(decl_blocks)
+    return "\n".join(re.findall(r"```jenny\s*\n(.*?)```", jni_text, flags=re.DOTALL))
+
+
 def compute_jni_abi_hash(jni_text: str) -> str:
-    """Compute SHA-256 fingerprint solely over the formal ```jenny``` ABI contract blocks in `.jni`."""
-    fenced = extract_jenny_fenced_code(jni_text)
+    """Compute SHA-256 fingerprint solely over the formal `jenny_decl` (or legacy `jenny`) ABI contract blocks in `.jni`."""
+    fenced = extract_jenny_decl_code(jni_text)
     norm_lines = [
         strip_comments_and_semi(l).strip()
         for l in fenced.splitlines()
@@ -175,13 +183,13 @@ def split_top_level_commas(s: str) -> List[str]:
 
 def split_fn_header(full_sig: str) -> Optional[Tuple[str, str, Optional[str]]]:
     """
-    Parse `[@spin] [pub] fn <name>(<params>) [-> <ret_spec>] [{]` with balanced parentheses
+    Parse `[@spin] [pub|pkg] fn <name>(<params>) [-> <ret_spec>] [{]` with balanced parentheses
     so closure types in `<params>` or `<ret_spec>` (e.g. `*fn(i64) -> i64`) never misalign.
     """
     s = full_sig.strip()
     if s.endswith("{"):
         s = s[:-1].rstrip()
-    m_head = re.match(r"^(?:@spin\s+)?(?:pub\s+)?fn\s+([A-Za-z0-9_]+)\s*\(", s)
+    m_head = re.match(r"^(?:@spin\s+)?(?:(?:pub|pkg)\s+)?fn\s+([A-Za-z0-9_]+)\s*\(", s)
     if not m_head:
         return None
     fn_name = m_head.group(1)
@@ -274,9 +282,9 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
             i += 1
             continue
 
-        m_mod_imp = re.match(r"^import\s+([A-Za-z0-9_:]+)$", line)
+        m_mod_imp = re.match(r"^(?:pub\s+)?import\s+([A-Za-z0-9_:]+)(?:::\{[^}]+\})?(?:\s+as\s+[A-Za-z0-9_]+)?$", line)
         if m_mod_imp:
-            imp_path = m_mod_imp.group(1).strip()
+            imp_path = m_mod_imp.group(1).strip().rstrip(":")
             if imp_path not in ast.imports:
                 ast.imports.append(imp_path)
             i += 1
@@ -304,16 +312,16 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
             i += 1
             continue
 
-        m_trait = re.match(r"^pub\s+trait\s+([A-Za-z0-9_]+)\s*\{", line)
+        m_trait = re.match(r"^(?:pub|pkg)\s+trait\s+([A-Za-z0-9_]+)\s*\{", line)
         if m_trait:
             tname = m_trait.group(1)
             tmethods: Dict[str, FnSpec] = {}
             i += 1
             while i < n and lines[i].strip() != "}":
                 tline = lines[i].strip()
-                if tline.startswith("pub fn ") or tline.startswith("fn "):
+                if tline.startswith(("pub fn ", "pkg fn ", "fn ")):
                     m_tfn = re.match(
-                        r"^(?:pub\s+)?fn\s+([A-Za-z0-9_]+)\s*\((.*)\)\s*->\s*(.+)$", tline
+                        r"^(?:(?:pub|pkg)\s+)?fn\s+([A-Za-z0-9_]+)\s*\((.*)\)\s*->\s*(.+)$", tline
                     )
                     if m_tfn:
                         tm_name = m_tfn.group(1)
@@ -331,10 +339,17 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
             i += 1
             continue
 
-        m_enum = re.match(r"^pub\s+enum\s+([A-Za-z0-9_]+)\s*\{", line)
+        m_enum = re.match(r"^(?:pub|pkg)\s+(?:enum|error)\s+([A-Za-z0-9_]+)\s*\{(.*)$", line)
         if m_enum:
             ename = m_enum.group(1)
+            rest_enum = m_enum.group(2).strip()
             variants = []
+            if rest_enum.endswith("}"):
+                inner_v = rest_enum[:-1].strip()
+                variants = [v.strip() for v in inner_v.split(",") if v.strip()]
+                ast.enums[ename] = EnumDecl(name=ename, variants=variants)
+                i += 1
+                continue
             i += 1
             while i < n and lines[i].strip() != "}":
                 v = lines[i].strip().rstrip(",")
@@ -345,7 +360,7 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
             i += 1
             continue
 
-        m_struct = re.match(r"^pub\s+(struct|union)\s+([A-Za-z0-9_]+)\s*\{", line)
+        m_struct = re.match(r"^(?:pub|pkg)\s+(struct|union)\s+([A-Za-z0-9_]+)\s*\{", line)
         if m_struct:
             is_union = m_struct.group(1) == "union"
             sname = m_struct.group(2)
@@ -477,9 +492,9 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
             pending_extern_c = None
             continue
 
-        m_ex = re.match(r'^@example\("([^"]+)"\)\s*\{', line)
+        m_ex = re.match(r'^(?:@example\("([^"]+)"\)|test\s+"([^"]+)")\s*\{', line)
         if m_ex:
-            title = m_ex.group(1)
+            title = m_ex.group(1) or m_ex.group(2)
             body: List[str] = []
             depth = 1
             i += 1
@@ -491,6 +506,29 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
                     body.append(raw_l.strip())
                 i += 1
             ast.examples.append(ExampleBlock(title=title, body_lines=body))
+            continue
+
+        m_single_ex = re.match(r"^(?:@example\s+)?(.+?)\s*=>\s*(.+)$", line)
+        if m_single_ex and not line.startswith(("pub ", "pkg ", "fn ", "impl ", "requires ", "ensures ")):
+            lhs_expr = m_single_ex.group(1).strip()
+            rhs_exp = m_single_ex.group(2).strip()
+            m_err = re.match(r"^(?:err|Err)\((.+)\)$", rhs_exp)
+            if m_err:
+                err_var = m_err.group(1).strip()
+                ast.examples.append(
+                    ExampleBlock(
+                        title=f"{lhs_expr} => {rhs_exp}",
+                        body_lines=[f"val _res = {lhs_expr}", f"assert(_res is Err({err_var}))"],
+                    )
+                )
+            else:
+                ast.examples.append(
+                    ExampleBlock(
+                        title=f"{lhs_expr} => {rhs_exp}",
+                        body_lines=[f"assert(({lhs_expr}) == ({rhs_exp}))"],
+                    )
+                )
+            i += 1
             continue
 
         i += 1

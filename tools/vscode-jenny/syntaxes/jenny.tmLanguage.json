@@ -82,7 +82,7 @@
         },
         {
           "name": "keyword.other.declaration.jenny",
-          "match": "\\b(module|pub|pkg|import|fn|iter|val|var|struct|enum|trait|impl|delegate|dsl|quote|as)\\b"
+          "match": "\\b(module|pub|pkg|import|fn|iter|val|var|struct|enum|error|trait|impl|delegate|dsl|quote|as|test)\\b"
         },
         {
           "name": "constant.language.jenny",
