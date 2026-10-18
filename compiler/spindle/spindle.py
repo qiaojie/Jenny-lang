@@ -1264,7 +1264,7 @@ def cmd_pack(pkg_dir: Path) -> Dict:
         jn_text = jn_file.read_text(encoding="utf-8")
         tot_jni_bytes += len(jni_text.encode("utf-8"))
         tot_raw_jn_bytes += len(jn_text.encode("utf-8"))
-        shipped_jni_files.append(f"std/{paths['jni']}")
+        shipped_jni_files.append(f"library/std/{paths['jni']}")
         jnast_modules[mod_id] = _extract_canonical_module_ast(mod_id, paths["jni"], jni_text, jn_text)
 
     jnast_archive = {
@@ -1287,7 +1287,7 @@ def cmd_pack(pkg_dir: Path) -> Dict:
         "tool": "spindle pack (Blueprint-Only + Unified Canonical AST Library Packager)",
         "package": pkg_meta.get("name"),
         "version": pkg_meta.get("version"),
-        "jnast_archive_path": "std/lib/std.jnast",
+        "jnast_archive_path": "library/std/lib/std.jnast",
         "jnast_archive_sha256": jnast_sha256,
         "jnast_archive_size_bytes": len(jnast_text.encode("utf-8")),
         "shipped_jni_blueprints_count": len(shipped_jni_files),
@@ -1295,14 +1295,14 @@ def cmd_pack(pkg_dir: Path) -> Dict:
         "shipped_spun_files_count": 0,
         "total_jni_blueprints_bytes": tot_jni_bytes,
         "omitted_raw_jn_sources_bytes": tot_raw_jn_bytes,
-        "shipped_files": ["std/Tapestry.toml", "std/Tapestry.lock"] + shipped_jni_files + ["std/lib/std.jnast"],
+        "shipped_files": ["library/std/Tapestry.toml", "library/std/Tapestry.lock"] + shipped_jni_files + ["library/std/lib/std.jnast"],
     }
 
 
 def cmd_decompile(pkg_dir: Path, target_mod: Optional[str] = None) -> Dict:
     """
     `spindle decompile [module_id]`: On-demand lossless AST-to-`.jn` decompiler from `lib/std.jnast`.
-    Verifies 100% canonical AST round-trip equivalence across all 15 modules in `std/lib/std.jnast`.
+    Verifies 100% canonical AST round-trip equivalence across all 15 modules in `library/std/lib/std.jnast`.
     """
     jnast_path = pkg_dir / "lib" / "std.jnast"
     if not jnast_path.exists():
@@ -1348,7 +1348,7 @@ def cmd_decompile(pkg_dir: Path, target_mod: Optional[str] = None) -> Dict:
 
     return {
         "tool": "spindle decompile (Lossless AST-to-.jn Decompiler & Round-Trip Verifier)",
-        "source_archive": "std/lib/std.jnast",
+        "source_archive": "library/std/lib/std.jnast",
         "modules_verified": len(roundtrip_results),
         "lossless_ast_roundtrip_count": sum(1 for r in roundtrip_results if r["ast_roundtrip_exact"]),
         "all_roundtrip_exact": all(r["ast_roundtrip_exact"] for r in roundtrip_results),
@@ -1368,8 +1368,8 @@ def cmd_std_check(
 ) -> Dict:
     """
     `spindle std-check`: Hierarchical Standard Library 4-Stage & Intent-Loop Auditor.
-    Reads `std/CHECKLIST.md` and `std/<domain>/CHECKLIST.md`, cross-checking:
-      Step 1 (Plan):      APIs planned in `std/<domain>/CHECKLIST.md` (Stage 1..4)
+    Reads `library/std/CHECKLIST.md` and `library/std/<domain>/CHECKLIST.md`, cross-checking:
+      Step 1 (Plan):      APIs planned in `library/std/<domain>/CHECKLIST.md` (Stage 1..4)
       Step 2 (Blueprint): Signatures & contracts declared in `<mod>.jni`
       Step 3 (Weave):     Function bodies implemented in `<mod>.jn`
       Step 4 (Verify):    `@example` verification & checklist `[x]` alignment
@@ -1381,7 +1381,7 @@ def cmd_std_check(
     if target_domain:
         domains_order = [d for d in domains_order if d == target_domain]
 
-    # Parse each `std/<domain>/CHECKLIST.md`
+    # Parse each `library/std/<domain>/CHECKLIST.md`
     stage_plan_by_mod: Dict[str, Dict[int, List[Dict]]] = {}
     domain_checklists_found: List[str] = []
 
@@ -1389,7 +1389,7 @@ def cmd_std_check(
         cl_file = pkg_dir / dom / "CHECKLIST.md"
         if not cl_file.exists():
             continue
-        domain_checklists_found.append(f"std/{dom}/CHECKLIST.md")
+        domain_checklists_found.append(f"library/std/{dom}/CHECKLIST.md")
         cl_text = cl_file.read_text(encoding="utf-8")
         cur_mod: Optional[str] = None
         cur_stage: int = 1
@@ -1523,7 +1523,7 @@ def cmd_std_check(
             {
                 "domain": mod_domain,
                 "module_id": mod_id,
-                "checklist_path": f"std/{mod_domain}/CHECKLIST.md",
+                "checklist_path": f"library/std/{mod_domain}/CHECKLIST.md",
                 "implemented_apis": mod_jn_total,
                 "jni_declared_apis": mod_jni_total,
                 "target_apis": mod_planned_total,
@@ -1541,7 +1541,7 @@ def cmd_std_check(
 
     return {
         "tool": "spindle std-check (Hierarchical 4-Stage & Intent-Loop Auditor: Plan -> .jni -> .jn -> Verify)",
-        "root_blueprint": "std/CHECKLIST.md",
+        "root_blueprint": "library/std/CHECKLIST.md",
         "domain_checklists": domain_checklists_found,
         "intent_loop_summary": {
             "step1_planned_apis": tot_plan,
@@ -1586,9 +1586,9 @@ def main():
         ],
         help="Spindle command to execute",
     )
-    parser.add_argument("--pkg", type=str, default=str(ROOT_DIR / "std"), help="Path to package root containing Tapestry.toml")
+    parser.add_argument("--pkg", type=str, default=str(ROOT_DIR / "library" / "std"), help="Path to package root containing Tapestry.toml")
     parser.add_argument("--entry", type=str, default=None, help="Entry module for lazy subgraph build, context packing, AST decompilation, or std-check")
-    parser.add_argument("--domain", type=str, default=None, help="Sub-domain filter for std-check (rt, ffi, mem, collections, str, io, codec)")
+    parser.add_argument("--domain", type=str, default=None, help="Sub-domain filter for std-check (core, rt, ffi, mem, collections, str, io, codec, thread, fiber)")
     parser.add_argument("--stage", type=int, default=None, choices=[1, 2, 3, 4], help="Stage filter (1..4) for std-check")
     parser.add_argument("--cache", action="store_true", help="Use CAS cache during spindle build")
     args = parser.parse_args()

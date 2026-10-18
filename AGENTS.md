@@ -58,8 +58,8 @@
 
 1. **小步快跑，数据说话**：
    * 任何新语法提案或编译器特性修改，优先在 `benchmarks/seed_10/` 上衡量五大指标（**TCR** Token 压缩比、**ECC** 上下文容量、**$\text{Pass}@1 / \text{Heal}@k$**、**SHR** 幻觉率、**HCS** 人类可读性）。
-2. **标准库 (`std/`) 分形迭代 Checklist 纪律**：
-   * 推进任何 `std/` 子域开发或裁剪时，必须遵循 [`std/CHECKLIST.md`](./std/CHECKLIST.md) 与各子目录 `std/<domain>/CHECKLIST.md` 的四阶闭环（`Plan Checklist -> .jni Blueprint -> .jn Implementation -> spindle std-check Verify`），严禁无契约盲写或堆积非正交冗余 API。
+2. **标准库 (`library/std/`) 分形迭代 Checklist 纪律**：
+   * 推进任何 `library/std/` 子域开发或裁剪时，必须遵循 [`library/std/CHECKLIST.md`](./library/std/CHECKLIST.md) 与各子目录 `library/std/<domain>/CHECKLIST.md` 的四阶闭环（`Plan Checklist -> .jni Blueprint -> .jn Implementation -> spindle std-check Verify`），严禁无契约盲写或堆积非正交冗余 API。
 3. **保持 `MEMORY.md` 实时更新**：
    * 每当完成一个里程碑、拍板一项新的语言设计调整、或跑出一组新的基准实验数据后，Agent 必须主动将关键结论更新至 [`MEMORY.md`](./MEMORY.md)。
 4. **保持规范文档一致性**：

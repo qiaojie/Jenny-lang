@@ -4748,8 +4748,10 @@ def resolve_module_imports(ast: ModuleAST) -> List[Dict]:
             )
             continue
         rel_base = Path(*parts)
-        dep_jni = ROOT_DIR / rel_base.with_suffix(".jni")
-        dep_jn = ROOT_DIR / rel_base.with_suffix(".jn")
+        dep_jni = ROOT_DIR / "library" / rel_base.with_suffix(".jni")
+        if not dep_jni.exists():
+            dep_jni = ROOT_DIR / rel_base.with_suffix(".jni")
+        dep_jn = dep_jni.with_suffix(".jn")
         if not dep_jni.exists() or not dep_jn.exists():
             diags.append(
                 {
@@ -5321,7 +5323,7 @@ def run_stage3_mutations() -> List[Dict]:
     b18_dir = s3_root / "B18_trait_delegate_decorator"
     b19_dir = s3_root / "B19_spin_fsm_order"
     b20_dir = s3_root / "B20_spin_binary_codec"
-    fmt_mod = ROOT_DIR / "std" / "str" / "fmt.jni"
+    fmt_mod = ROOT_DIR / "library" / "std" / "str" / "fmt.jni"
 
     b18_jni = (b18_dir / "trait_delegate.jni").read_text(encoding="utf-8")
     b19_jn = (b19_dir / "spin_fsm_order.jn").read_text(encoding="utf-8")
@@ -5666,7 +5668,7 @@ def run_contract_fuzz_all(all_dirs: List[Path]) -> Dict:
 
 
 def discover_std_jni_files() -> List[Path]:
-    std_root = ROOT_DIR / "std"
+    std_root = ROOT_DIR / "library" / "std"
     if not std_root.exists():
         return []
     ordered_rel = [

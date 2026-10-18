@@ -64,11 +64,12 @@ jenny/
 │   ├── plan/                  # 各阶段开工前的研发计划文档
 │   ├── log/                   # 开发过程日志与技术决策记录
 │   └── tests/                 # 测试用例矩阵、基准实测数据与验收报告
-├── compiler/                  # jenny 编译器与验证器源码 (jenny-nano & jenny-flow + jenny_rt.h)
+├── compiler/                  # jenny 编译器、验证器与 spindle 包管理器源码 (jenny-nano / jenny-flow / spindle)
+├── library/                   # Jenny 官方标准库与编译期模板库
+│   ├── std/                   # Jenny 标准库 (Tapestry.toml + 10 大核心子域分形 CHECKLIST.md 与模块实现)
+│   └── patterns/              # 官方 @spin 领域 DSL 标准切面与模板库 (Spindle Patterns)
 ├── benchmarks/                # Jenny-Bench-25 (B01~B25) 实证基准集与评测脚本 (measure_tokens.py)
 ├── tools/vscode-jenny/        # VS Code / Antigravity 插件与 jenny-lsp 服务端
-├── patterns/                  # 官方 @spin 领域 DSL 标准模板库 (Spindle Patterns)
-├── stdlib/                    # Jenny 标准库 (v0.2 Jenny-Std 实战主战场)
 └── public/                    # 对外开源英文版发布工作区 (独立 Git 仓库)
 ```
 

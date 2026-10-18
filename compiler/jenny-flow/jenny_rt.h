@@ -874,7 +874,7 @@ static inline int64_t jenny_c_memcmp_prefix(jn_raw_ptr a, jn_raw_ptr b, int64_t 
     return (int64_t)memcmp(a, b, (size_t)n);
 }
 
-#include "../../std/ffi/c_frame_abi.h"
+#include "../../library/std/ffi/c_frame_abi.h"
 
 #define jenny_c_sizeof_frame(hdr) ((int64_t)sizeof(hdr))
 #define jenny_c_sizeof_union(u)   ((int64_t)sizeof(u))
