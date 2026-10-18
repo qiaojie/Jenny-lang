@@ -50,7 +50,42 @@
   1. **小字符串（长度 $\le 23$ 字节）**：直接将 UTF-8 字节与 1 字节长度标记内联存储在 24 字节栈空间内，**零堆分配、零指针跳转、直接按位拷贝**！
   2. **静态字面量（Static Literal）**：存储指向 `.rodata` 的指针与长度，零堆分配、零析构开销。
   3. **长字符串（长度 $> 23$ 字节）**：指向带原子引用计数（或托管堆）的不可变 UTF-8 共享字节块；复制 `String` 仅增加轻量级共享计数或拷贝句柄，零内存复制。
-* **高频构建与修改**：当需要循环拼接或原地修改字节时，使用标准库的 `StringBuilder`（内部基于 `Array<u8>`），构建完毕后调用 `.into_string()` 零拷贝转为 `String`。
+* **高频构建与修改**：当需要循环拼接或原地修改字节时，使用标准库的 `StringBuf` / `FmtBuffer`（位于 `std::str::{string_buf, fmt}`），构建完毕后调用 `.to_sso_string()` 零拷贝或内联转为 24 字节 `String`。
+
+### 2.3 AI 原生零解析、编译期变参展开字符串格式化 (`str::format` & `std::str::fmt`)
+
+在传统编程语言（C 的 `printf("%d %s")`、Go 的 `fmt.Sprintf("%v")`、Rust 的 `format!("{:08x}, {:?}", a, b)`）中，字符串格式化为了迁就人类手写时的视觉紧凑度，普遍将**无类型的格式化微语言（Mini-DSL）塞进字符串字面量内部**。这种妥协带来了三大系统级恶果：
+1. **运行时解析与装箱开销**：C/Go 必须在运行时逐字符扫描 `%` 状态机并配合 `va_list` / `interface{}` 装箱；
+2. **代码体积爆炸与编译缓慢**：Rust 的 `core::fmt` 依赖过程宏生成复杂的 `Arguments` 与函数指针虚表（vtable），是二进制体积膨胀与编译减速的头号元凶；
+3. **LLM 生成幻觉高发**：大模型在生成含 `{` / `}` 的 JSON 或代码模板时，极易因忘记转义 `{{` / `}}` 或混淆格式占位符语法而触发编译错误。
+
+**Jenny 的第一性原理重构（`@spin` 变参模板纯函数 + 元组强类型格式控制 + `Arena` 零堆分配暂存）**：
+
+1. **顶层编译期变参纯函数 `str::format(...args) -> String` 与 `str::format_with(culture: Culture, ...args) -> String`**：
+   * 调用方无需手工创建、追加和释放 `FmtBuffer`，直接以一行纯函数表达式完成多类型拼接与格式化：
+     ```jenny
+     // 普通参数直接按静态类型拼接；元组参数 `(arg, format, ...fmt_args)` 携带强类型格式控制
+     val s = str::format("id=", -42, ",hex=0x", (48879, FmtSpec.HexLower, 4), ",ok=", true)
+     // 结果: "id=-42,hex=0xbeef,ok=true"
+
+     // 显式传入 Culture（绝不依赖 C 全局可变 setlocale 锁）
+     val price = str::format_with(Culture.DeDE, "total=", (1234567, FmtSpec.GroupedInt), " EUR")
+     // 结果: "total=1.234.567 EUR"
+     ```
+   * **编译期展开与 `Arena` 零动态内存分配**：编译器通过 `@spin` 变参模板元编程在编译期静态遍历 `...args` 的每个实参类型，自动在函数栈帧内的临时 `Arena`（Scratch Arena）上分配 `FmtBuffer` 完成直写，随后冻结为 24 字节 SSO `String`（$\le 22$ 字节 100% 栈内联，`> 22` 字节晋升至 Immix 块）并立即自动重置/销毁临时 `Arena`，全程 **零 `malloc`/`free` 堆分配、零格式串扫描、零虚表分派**。
+
+2. **元组化强类型格式描述符 `(arg, format)` 与 `(arg, format, ...fmt_args)`**：
+   * 彻底废除嵌在字符串里的 `"%04x"` 或 `"{:#06x}"` 隐式微语言，改用编译期强类型检查的元组：
+     * **二元组 `(arg, FmtSpec)`**：如 `(1234567, FmtSpec.GroupedInt)`（按当前 `Culture` 添加千分位分隔符）；
+     * **多元组 `(arg, FmtSpec, ...fmt_args)`**：第 1 项为被格式化值，第 2 项为 `FmtSpec` 格式枚举值，后续项为静态类型化的格式参数：
+       * `(val, FmtSpec.HexLower, digits)` / `(val, FmtSpec.HexUpper, digits)`：小写/大写十六进制（`1 <= digits <= 8`）；
+       * `(val, FmtSpec.PadZero, width)`：前导零填充十进制整数（`1 <= width <= 20`）；
+       * `(val, FmtSpec.Bin, bits)`：固定位宽二进制输出（`1 <= bits <= 32`）；
+       * *(预留扩展枚举变体)*：`FmtSpec.Fixed(precision)`（定点小数）、`FmtSpec.Scientific(precision)`（科学计数法）、`FmtSpec.AlignLeft(width, pad_char)`、`FmtSpec.Currency`、`FmtSpec.IsoDate` 等复杂区域与排版规则在后续迭代中按相同元组协议渐进扩展。
+
+3. **显式区域文化控制 (`Culture` Enum) 与底层流式 `FmtBuffer`**：
+   * `Culture` 一等枚举（`Culture.Invariant`、`Culture.EnUS`、`Culture.DeDE`、`Culture.ZhCN` 等）作为纯参数显式传递，保证确定性可重现格式化；
+   * 底层 `FmtBuffer` 对象继续保留，并原生支持 **`FmtBuffer.in_arena(mut arena: Arena, cap: i64)`**（在调用方指定的 `Arena` 区域上分配缓冲区，随 `Arena` 一并释放，无需单独 `drop_fmt`），供跨循环流式构建场景使用。
 
 ---
 

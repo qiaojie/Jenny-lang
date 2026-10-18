@@ -1,0 +1,200 @@
+# `std::str::fmt` — AI 原生 `@spin` 变参纯函数格式化、元组格式控制与 `Arena` 零堆分配缓冲
+
+传统编程语言在字符串格式化（String Formatting）上长期受困于“人类可读插值模板”与“静态类型安全 / 硬件性能”的冲突：
+1. **C `printf("%d: %s", id, name)`**：运行时逐字节解析格式串，占位符与参数类型错位直接触发 UB；
+2. **Rust `format!("{id}: {name:#06x}")` / C++20 `std::format`**：为了给人类提供插值糖，引入了沉重的过程宏、Trait 虚表分发（`&dyn Display`）以及花括号转义微语言（`{{` vs `{`），不仅拖慢编译、膨胀二进制体积，还极易诱导 LLM 产生花括号转义错误或缺失 Trait 的幻觉；
+3. **手工 `stringstream` / `FmtBuffer` 链式调用**：虽然消除了格式串解析，但每次格式化都需要多行命令式 `put_*` 状态调用与显式释放，代码冗长且不够函数式。
+
+**Jenny 的 AI 原生字符串格式化架构（三层协同）**：
+1. **`@spin` 编译期变参纯函数 `str::format(...args) -> String` 与 `str::format_with(culture, ...args) -> String`**：
+   * 通过编译期变参模板元编程静态展开 `...args` 参数包，自动在栈帧临时 `Arena`（Scratch Arena）上分配 `FmtBuffer`，依次拼接每个强类型参数，冻结为 24 字节 SSO `String` 后立即自动回收 `Arena` 水位线——**一行纯表达式完成格式化，全程 0 次动态堆内存分配（`active_native_boxes() == 0`）**。
+2. **元组化强类型格式控制 `(arg, format)` 与 `(arg, format, ...fmt_args)`**：
+   * 普通参数（`str`、`String`、`i64`、`bool`）直接按静态类型拼接；
+   * 需要格式控制的参数使用元组 `(val, FmtSpec.Variant, ...params)`，如 `(48879, FmtSpec.HexLower, 4)`、`(-42, FmtSpec.PadZero, 6)`、`(10, FmtSpec.Bin, 4)`、`(1234567, FmtSpec.GroupedInt)`；
+   * 区域文化通过显式枚举 `Culture`（`Invariant`、`EnUS`、`DeDE`、`ZhCN`）传入，同时在 `FmtSpec` 中预留 `Fixed`、`Scientific`、`Currency`、`AlignLeft`、`IsoDate` 等复杂格式化枚举位供后续迭代扩展。
+3. **支持 `Arena` 分配的底层 `FmtBuffer`（`FmtBuffer.in_arena(cap)`）**：
+   * 保留 `FmtBuffer` 供跨循环流式写入场景使用，并新增 `FmtBuffer.in_arena(cap)` 原语，直接在 `Arena` 上分配缓冲区并在 `drop_fmt()` 时 $O(1)$ 回滚水位线，避免动态堆内存分配。
+
+```jenny
+module std_str_fmt
+
+import std::rt::intrinsics
+import std::mem::raw_buf
+
+pub enum FmtError {
+    InvalidCapacity,
+    BufferOverflow,
+    InvalidHexSpec,
+    InvalidPadWidth,
+    InvalidBinBits,
+    SliceOutOfBounds,
+}
+
+pub enum Culture {
+    Invariant,
+    EnUS,
+    DeDE,
+    ZhCN,
+}
+
+pub enum FmtSpec {
+    Dec,
+    HexLower,
+    HexUpper,
+    PadZero,
+    Bin,
+    GroupedInt,
+    Fixed,
+    Scientific,
+    Currency,
+}
+
+pub struct FmtBuffer {
+    buf: RawBuf,
+    len: i64 = 0,
+    cap: i64 = 0,
+    arena_mark: i64 = -1,
+
+    invariant self.len >= 0 && self.cap >= 0
+    invariant self.len <= self.cap
+    invariant self.cap == self.buf.cap
+    invariant self.cap <= 1048576
+    invariant self.arena_mark >= -1
+}
+
+pub fn format_kv_hex(key: str, id: i64, hex_val: i64, hex_digits: i64, ok: bool) -> String ! FmtError
+    effects []
+    requires hex_val >= 0 && hex_val <= 4294967295 else FmtError.InvalidHexSpec
+    requires hex_digits >= 1 && hex_digits <= 8 else FmtError.InvalidHexSpec
+    ensures result.len() > key.len()
+
+pub fn format_grouped_amount(culture: Culture, prefix: str, amount: i64, unit: str) -> String
+    effects []
+    ensures result.len() > prefix.len() + unit.len()
+
+impl FmtBuffer {
+    pub fn in_arena(cap: i64) -> FmtBuffer ! FmtError
+        effects []
+        requires cap >= 0 && cap <= 16384 else FmtError.InvalidCapacity
+        ensures result.len == 0 && result.cap == cap && result.arena_mark >= 0
+
+    pub fn with_capacity(cap: i64) -> FmtBuffer ! FmtError
+        effects [AllocNative]
+        requires cap >= 0 && cap <= 1048576 else FmtError.InvalidCapacity
+        ensures result.len == 0 && result.cap == cap && result.arena_mark == -1
+
+    pub fn len(self) -> i64
+        effects []
+        ensures result == self.len
+
+    pub fn capacity(self) -> i64
+        effects []
+        ensures result == self.cap
+
+    pub fn clear(mut self) -> i64
+        effects [Mutate]
+        ensures self.len == 0 && self.cap == old(self.cap)
+        ensures result == 0
+
+    pub fn put_str(mut self, s: str) -> i64 ! FmtError
+        effects [Mutate]
+        requires self.len + s.len() <= self.cap else FmtError.BufferOverflow
+        ensures self.len == old(self.len) + s.len()
+        ensures result == self.len
+
+    pub fn put_i64(mut self, val: i64) -> i64 ! FmtError
+        effects [Mutate]
+        requires self.len + 21 <= self.cap else FmtError.BufferOverflow
+        ensures self.len > old(self.len) && self.len <= old(self.len) + 21
+        ensures result == self.len
+
+    pub fn put_hex_u32(mut self, val: i64, digits: i64) -> i64 ! FmtError
+        effects [Mutate]
+        requires val >= 0 && val <= 4294967295 else FmtError.InvalidHexSpec
+        requires digits >= 1 && digits <= 8 else FmtError.InvalidHexSpec
+        requires self.len + digits <= self.cap else FmtError.BufferOverflow
+        ensures self.len == old(self.len) + digits
+        ensures result == self.len
+
+    pub fn put_pad_zero(mut self, val: i64, width: i64) -> i64 ! FmtError
+        effects [Mutate]
+        requires width >= 1 && width <= 20 else FmtError.InvalidPadWidth
+        requires self.len + 21 <= self.cap else FmtError.BufferOverflow
+        ensures self.len >= old(self.len) + width && result == self.len
+
+    pub fn put_bool(mut self, flag: bool) -> i64 ! FmtError
+        effects [Mutate]
+        requires self.len + 5 <= self.cap else FmtError.BufferOverflow
+        ensures (flag && self.len == old(self.len) + 4) || (!flag && self.len == old(self.len) + 5)
+        ensures result == self.len
+
+    pub fn equals_str(self, target: str) -> bool
+        effects []
+        ensures !result || self.len == target.len()
+
+    pub fn to_sso_string(self) -> String
+        effects []
+        ensures result.len() == self.len
+        ensures (self.len <= 22 && result.is_sso()) || (self.len > 22 && !result.is_sso())
+
+    pub fn slice_to_sso(self, start: i64, sub_len: i64) -> String ! FmtError
+        effects []
+        requires start >= 0 && sub_len >= 0 else FmtError.SliceOutOfBounds
+        requires start + sub_len <= self.len else FmtError.SliceOutOfBounds
+        ensures result.len() == sub_len
+        ensures (sub_len <= 22 && result.is_sso()) || (sub_len > 22 && !result.is_sso())
+
+    pub fn drop_fmt(mut self) -> i64
+        effects [Mutate]
+        ensures self.len == 0 && self.cap == 0 && self.arena_mark == -1 && result == 0
+}
+
+@example("EX-STD-FMT-01: @spin variadic str::format, tuple format specs, Culture, and zero heap allocation") {
+    val s1 = str::format("id=", -42, ",hex=0x", (48879, FmtSpec.HexLower, 4))
+    assert(s1.len() == 17)
+    assert(s1.is_sso())
+    assert(s1.eq_str("id=-42,hex=0xbeef"))
+    assert(active_native_boxes() == 0)
+
+    val s2 = str::format("seq=", (7, FmtSpec.PadZero, 4), ",bin=", (10, FmtSpec.Bin, 4), ",HEX=", (48879, FmtSpec.HexUpper, 4), ",ok=", true)
+    assert(s2.len() == 34)
+    assert(!s2.is_sso())
+    assert(s2.eq_str("seq=0007,bin=1010,HEX=BEEF,ok=true"))
+
+    val us_amt = format_grouped_amount(Culture.EnUS, "USD ", 1234567, "")
+    assert(us_amt.is_sso())
+    assert(us_amt.eq_str("USD 1,234,567"))
+
+    val de_amt = format_grouped_amount(Culture.DeDE, "EUR ", 1234567, " net")
+    assert(de_amt.is_sso())
+    assert(de_amt.eq_str("EUR 1.234.567 net"))
+
+    val kv = format_kv_hex("node", -42, 48879, 4, true)!
+    assert(kv.eq_str("node=-42,hex=0xbeef,ok=true"))
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-FMT-02: Arena-backed FmtBuffer streaming and contract error rejection") {
+    var fb = FmtBuffer.in_arena(16)!
+    assert(active_native_boxes() == 0)
+    val e1 = fb.put_i64(100)
+    assert(e1 is Err(FmtError.BufferOverflow))
+
+    assert(fb.put_str("0x")! == 2)
+    val e2 = fb.put_hex_u32(255, 9)
+    assert(e2 is Err(FmtError.InvalidHexSpec))
+    val e3 = fb.put_hex_u32(-1, 4)
+    assert(e3 is Err(FmtError.InvalidHexSpec))
+
+    assert(fb.put_hex_u32(255, 2)! == 4)
+    assert(fb.equals_str("0xff"))
+    val sso = fb.to_sso_string()
+    assert(sso.is_sso())
+    assert(sso.eq_str("0xff"))
+
+    val e4 = fb.slice_to_sso(2, 5)
+    assert(e4 is Err(FmtError.SliceOutOfBounds))
+    assert(fb.drop_fmt() == 0)
+    assert(active_native_boxes() == 0)
+}
+```

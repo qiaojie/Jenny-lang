@@ -131,12 +131,12 @@ impl HashMap {
         var idx = ((key * 1103515245 + 12345) % self.cap + self.cap) % self.cap
         var steps = 0
         while steps < self.cap {
-            val st = jn_raw_get(self.buf.ptr, idx * 3)
+            val st = self.buf.read_at(idx * 3)!
             if st == 0 {
                 return false
             }
             if st == 1 {
-                val cur_k = jn_raw_get(self.buf.ptr, idx * 3 + 1)
+                val cur_k = self.buf.read_at(idx * 3 + 1)!
                 if cur_k == key {
                     return true
                 }

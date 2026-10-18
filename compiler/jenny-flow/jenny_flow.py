@@ -36,6 +36,7 @@ class FieldDecl:
     name: str
     ty: str
     default: Optional[str] = None
+    bit_width: Optional[int] = None
 
 
 @dataclass
@@ -53,6 +54,7 @@ class StructDecl:
     delegates: List[DelegateDecl] = field(default_factory=list)
     apply_annotations: List[str] = field(default_factory=list)
     repr_c: bool = False
+    is_union: bool = False
 
 
 @dataclass
@@ -85,6 +87,7 @@ class FnSpec:
     requires: List[RequiresClause] = field(default_factory=list)
     ensures: List[str] = field(default_factory=list)
     body_lines: List[str] = field(default_factory=list)
+    extern_c_sym: Optional[str] = None
 
 
 @dataclass
@@ -244,6 +247,7 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
     current_impl: Optional[str] = None
     pending_annotations: List[str] = []
     pending_repr_c: bool = False
+    pending_extern_c: Optional[str] = None
 
     while i < n:
         line = lines[i].strip()
@@ -272,6 +276,12 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
 
         if line == "@repr(C)":
             pending_repr_c = True
+            i += 1
+            continue
+
+        m_ext_c = re.match(r'^@extern_c\("([^"]+)"\)$', line)
+        if m_ext_c:
+            pending_extern_c = m_ext_c.group(1).strip()
             i += 1
             continue
 
@@ -327,9 +337,10 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
             i += 1
             continue
 
-        m_struct = re.match(r"^pub\s+struct\s+([A-Za-z0-9_]+)\s*\{", line)
+        m_struct = re.match(r"^pub\s+(struct|union)\s+([A-Za-z0-9_]+)\s*\{", line)
         if m_struct:
-            sname = m_struct.group(1)
+            is_union = m_struct.group(1) == "union"
+            sname = m_struct.group(2)
             fields: List[FieldDecl] = []
             invariants: List[str] = []
             delegates: List[DelegateDecl] = []
@@ -362,11 +373,19 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
                     sline,
                 )
                 if m_field:
+                    fname = m_field.group(1).strip()
+                    raw_ty = m_field.group(2).strip()
+                    bit_width: Optional[int] = None
+                    m_bits = re.search(r"(?:@bits\((\d+)\)|:\s*(\d+))$", raw_ty)
+                    if m_bits:
+                        bit_width = int(m_bits.group(1) or m_bits.group(2))
+                        raw_ty = raw_ty[: m_bits.start()].strip()
                     fields.append(
                         FieldDecl(
-                            name=m_field.group(1).strip(),
-                            ty=m_field.group(2).strip(),
+                            name=fname,
+                            ty=raw_ty,
                             default=m_field.group(3).strip() if m_field.group(3) else None,
+                            bit_width=bit_width,
                         )
                     )
                 i += 1
@@ -379,6 +398,7 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
                 delegates=delegates,
                 apply_annotations=list(pending_annotations),
                 repr_c=pending_repr_c,
+                is_union=is_union,
             )
             pending_annotations.clear()
             pending_repr_c = False
@@ -442,7 +462,9 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
                 effects=effects_list,
                 requires=reqs,
                 ensures=enss,
+                extern_c_sym=pending_extern_c,
             )
+            pending_extern_c = None
             continue
 
         m_ex = re.match(r'^@example\("([^"]+)"\)\s*\{', line)
@@ -1201,6 +1223,12 @@ def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
                     synth.append(f"    {fld.name}: 0,")
             synth.append("}")
             fspec.body_lines = synth
+        elif not fspec.body_lines and fspec.extern_c_sym:
+            arg_list = ", ".join(p.name for p in fspec.params if p.name != "self")
+            if fspec.ret_ty == "void":
+                fspec.body_lines = [f"{fspec.extern_c_sym}({arg_list})"]
+            else:
+                fspec.body_lines = [f"return {fspec.extern_c_sym}({arg_list})"]
 
 
 
@@ -1324,15 +1352,19 @@ def map_c_type(jn_ty: str) -> str:
     if m_arr:
         return map_c_type(m_arr.group(2))
     mapping = {
+        "i8": "int8_t",
+        "u8": "uint8_t",
+        "i16": "int16_t",
+        "u16": "uint16_t",
         "i32": "int32_t",
         "i64": "int64_t",
-        "u8": "uint8_t",
         "u32": "uint32_t",
         "u64": "uint64_t",
         "usize": "size_t",
         "f64": "double",
         "bool": "bool",
         "str": "jn_str",
+        "String": "JnString",
         "void": "int32_t",
         "Arena": "JnArena",
     }
@@ -1501,6 +1533,8 @@ def translate_expr(
     s = re.sub(r"\bactive_gc_handles\(\)", "jn_active_gc_handles()", s)
     s = re.sub(r"\bgc_collect_all\(\)", "jn_gc_collect_all()", s)
     s = re.sub(r"\bArena\.new\s*\(", "Arena_new(", s)
+    s = re.sub(r"\bString\.from_str\s*\(", "JnString_from_str(", s)
+    s = re.sub(r"\bString\.from_static\s*\(", "JnString_from_static(", s)
 
     def arena_method_repl(m):
         recv = m.group(1)
@@ -1521,7 +1555,144 @@ def translate_expr(
         s,
     )
 
-    # 7a. Handle Stage 4 str slice builtins `.len()`, `.byte_at(idx)`, `.as_raw_ptr()`, and C FFI namespace calls
+    # 7a-0. `@spin` compile-time variadic template expansion for `str::format(...args)` & `str::format_with(culture, ...args)`
+    def _split_top_level_csv(raw_args: str) -> List[str]:
+        parts: List[str] = []
+        cur: List[str] = []
+        p_depth = 0
+        in_str = False
+        esc = False
+        for ch in raw_args:
+            if esc:
+                cur.append(ch)
+                esc = False
+                continue
+            if ch == "\\":
+                cur.append(ch)
+                esc = True
+                continue
+            if ch == '"':
+                in_str = not in_str
+                cur.append(ch)
+                continue
+            if not in_str:
+                if ch == "(":
+                    p_depth += 1
+                elif ch == ")":
+                    p_depth -= 1
+                elif ch == "," and p_depth == 0:
+                    parts.append("".join(cur).strip())
+                    cur = []
+                    continue
+            cur.append(ch)
+        tail = "".join(cur).strip()
+        if tail:
+            parts.append(tail)
+        return parts
+
+    def _expand_str_format_calls(expr_text: str) -> str:
+        pat = re.compile(r"\b(?:str(?:::|\.))?(format_with|format)\s*\(")
+        while True:
+            m = pat.search(expr_text)
+            if not m:
+                break
+            fn_kind = m.group(1)
+            start_idx = m.start()
+            open_paren_idx = m.end() - 1
+            p_depth = 0
+            in_str = False
+            esc = False
+            close_paren_idx = -1
+            for i in range(open_paren_idx, len(expr_text)):
+                ch = expr_text[i]
+                if esc:
+                    esc = False
+                    continue
+                if ch == "\\":
+                    esc = True
+                    continue
+                if ch == '"':
+                    in_str = not in_str
+                    continue
+                if not in_str:
+                    if ch == "(":
+                        p_depth += 1
+                    elif ch == ")":
+                        p_depth -= 1
+                        if p_depth == 0:
+                            close_paren_idx = i
+                            break
+            if close_paren_idx == -1:
+                break
+            inner_raw = expr_text[open_paren_idx + 1 : close_paren_idx].strip()
+            all_args = _split_top_level_csv(inner_raw) if inner_raw else []
+            if fn_kind == "format_with" and all_args:
+                c_raw = all_args[0].strip()
+                fmt_args = all_args[1:]
+                if c_raw.endswith("DeDE"):
+                    cult_c = "2"
+                elif c_raw.endswith("EnUS"):
+                    cult_c = "1"
+                elif c_raw.endswith("ZhCN"):
+                    cult_c = "3"
+                elif c_raw.endswith("Invariant"):
+                    cult_c = "0"
+                else:
+                    c_tr = translate_expr(c_raw, ast, current_fn, old_map, ptr_vars, var_types)
+                    cult_c = f"(({c_tr}) == ErrTag_Culture_DeDE ? 2 : 0)"
+            else:
+                cult_c = "0"
+                fmt_args = all_args
+
+            ops: List[str] = []
+            for a_raw in fmt_args:
+                a = a_raw.strip()
+                if a.startswith("(") and a.endswith(")"):
+                    t_parts = _split_top_level_csv(a[1:-1].strip())
+                    if len(t_parts) >= 2:
+                        val_c = translate_expr(t_parts[0], ast, current_fn, old_map, ptr_vars, var_types)
+                        spec_s = t_parts[1].strip()
+                        if spec_s.endswith("HexLower"):
+                            p1 = translate_expr(t_parts[2], ast, current_fn, old_map, ptr_vars, var_types) if len(t_parts) > 2 else "8"
+                            ops.append(f"jn_fmt_arg_hex_lower({val_c}, {p1})")
+                        elif spec_s.endswith("HexUpper"):
+                            p1 = translate_expr(t_parts[2], ast, current_fn, old_map, ptr_vars, var_types) if len(t_parts) > 2 else "8"
+                            ops.append(f"jn_fmt_arg_hex_upper({val_c}, {p1})")
+                        elif spec_s.endswith("PadZero"):
+                            p1 = translate_expr(t_parts[2], ast, current_fn, old_map, ptr_vars, var_types) if len(t_parts) > 2 else "4"
+                            ops.append(f"jn_fmt_arg_pad_zero({val_c}, {p1})")
+                        elif spec_s.endswith("Bin"):
+                            p1 = translate_expr(t_parts[2], ast, current_fn, old_map, ptr_vars, var_types) if len(t_parts) > 2 else "8"
+                            ops.append(f"jn_fmt_arg_bin({val_c}, {p1})")
+                        elif spec_s.endswith("GroupedInt"):
+                            ops.append(f"jn_fmt_arg_grouped({val_c})")
+                        else:
+                            ops.append(f"jn_fmt_arg_i64({val_c})")
+                        continue
+                if a.startswith('"') and a.endswith('"'):
+                    ops.append(f"jn_fmt_arg_str(jn_mk_str({a}))")
+                elif a in ("true", "false") or var_types.get(a) == "bool":
+                    a_c = translate_expr(a, ast, current_fn, old_map, ptr_vars, var_types)
+                    ops.append(f"jn_fmt_arg_bool({a_c})")
+                elif var_types.get(a) == "str" or ".sub_str(" in a or ".slice_str(" in a:
+                    a_c = translate_expr(a, ast, current_fn, old_map, ptr_vars, var_types)
+                    ops.append(f"jn_fmt_arg_str({a_c})")
+                elif var_types.get(a) == "String" or a.startswith(("str::format", "str.format", "format(", "format_with(", "String.")):
+                    a_c = translate_expr(a, ast, current_fn, old_map, ptr_vars, var_types)
+                    ops.append(f"jn_fmt_arg_string({a_c})")
+                else:
+                    a_c = translate_expr(a, ast, current_fn, old_map, ptr_vars, var_types)
+                    ops.append(f"jn_fmt_arg_i64({a_c})")
+
+            seq_items = [f"jn_fmt_begin({cult_c})"] + ops + ["0"]
+            expanded = f"jn_fmt_end(({', '.join(seq_items)}))"
+            expr_text = expr_text[:start_idx] + expanded + expr_text[close_paren_idx + 1 :]
+        return expr_text
+
+    if "format" in s:
+        s = _expand_str_format_calls(s)
+
+    # 7a. Handle Stage 4 str slice and 24B SSO String builtins + C FFI namespace calls
     def str_len_repl(m):
         recv = m.group(1)
         known_ty = (
@@ -1529,6 +1700,8 @@ def translate_expr(
             if (recv == "self" and current_fn and current_fn.struct_owner)
             else var_types.get(recv)
         )
+        if known_ty == "String":
+            return f"jn_string_len({recv})"
         if known_ty and known_ty in ast.structs:
             return m.group(0)
         return f"jn_str_len({recv})"
@@ -1541,12 +1714,54 @@ def translate_expr(
             if (recv == "self" and current_fn and current_fn.struct_owner)
             else var_types.get(recv)
         )
+        if known_ty == "String":
+            return f"jn_string_byte_at({recv}, {arg})"
         if known_ty and known_ty in ast.structs:
             return m.group(0)
         return f"jn_str_byte_at({recv}, {arg})"
 
+    def str_is_sso_repl(m):
+        recv = m.group(1)
+        known_ty = (
+            current_fn.struct_owner
+            if (recv == "self" and current_fn and current_fn.struct_owner)
+            else var_types.get(recv)
+        )
+        if known_ty and known_ty in ast.structs:
+            return m.group(0)
+        return f"jn_string_is_sso({recv})"
+
+    def str_eq_str_repl(m):
+        recv = m.group(1)
+        arg = m.group(2)
+        known_ty = (
+            current_fn.struct_owner
+            if (recv == "self" and current_fn and current_fn.struct_owner)
+            else var_types.get(recv)
+        )
+        if known_ty == "String":
+            return f"jn_string_eq_str({recv}, {arg})"
+        if known_ty and known_ty in ast.structs:
+            return m.group(0)
+        return f"jn_str_eq({recv}, {arg})"
+
+    def str_sub_repl(m):
+        recv = m.group(1)
+        args = m.group(2)
+        known_ty = (
+            current_fn.struct_owner
+            if (recv == "self" and current_fn and current_fn.struct_owner)
+            else var_types.get(recv)
+        )
+        if known_ty and known_ty in ast.structs:
+            return m.group(0)
+        return f"jn_str_sub({recv}, {args})"
+
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.len\(\)", str_len_repl, s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.byte_at\(([^)]+)\)", str_byte_at_repl, s)
+    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.is_sso\(\)", str_is_sso_repl, s)
+    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.eq_str\(([^)]+)\)", str_eq_str_repl, s)
+    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.sub_str\(([^)]+)\)", str_sub_repl, s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.as_raw_ptr\(\)", r"jn_str_as_raw_ptr(\1)", s)
     for calias in ast.c_imports:
         s = re.sub(rf"\b{calias}\.([A-Za-z_][A-Za-z0-9_]*)\s*\(", r"\1(", s)
@@ -1561,10 +1776,12 @@ def translate_expr(
 
     # 8. Replace string literals "abc" with jn_mk_str("abc")
     def str_repl(m):
+        if m.start() >= 10 and s[m.start() - 10 : m.start()] == "jn_mk_str(":
+            return m.group(0)
         lit = m.group(0)
         return f"jn_mk_str({lit})"
 
-    s = re.sub(r'(?<!jn_mk_str\()"(?:\\.|[^"\\])*"', str_repl, s)
+    s = re.sub(r'"(?:\\.|[^"\\])*"', str_repl, s)
 
     # 9. Replace `x.as<T>()` with `((c_type)(x))`
     def cast_repl(m):
@@ -1797,26 +2014,32 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
         for v in edecl.variants:
             out.append(f"    ErrTag_{ename}_{v},")
     out.append("} JnErrTag;")
+    for ename in ast.enums:
+        out.append(f"typedef int64_t {ename};")
     out.append("")
 
-    # 2. Emit Struct definitions and Invariant checkers
+    # 2. Emit Struct / Union definitions (with C99 bitfields) and Invariant checkers
     for sname, sdecl in ast.structs.items():
-        out.append(f"typedef struct {sname} {{")
+        kw = "union" if sdecl.is_union else "struct"
+        out.append(f"typedef {kw} {sname} {{")
         for f in sdecl.fields:
             m_arr = re.match(r"^\[(\d+)\](.+)$", f.ty)
             if m_arr:
                 elem_c = map_c_type(m_arr.group(2))
                 out.append(f"    {elem_c} {f.name}[{m_arr.group(1)}];")
+            elif f.bit_width is not None:
+                out.append(f"    {map_c_type(f.ty)} {f.name} : {f.bit_width};")
             else:
                 out.append(f"    {map_c_type(f.ty)} {f.name};")
         out.append(f"}} {sname};")
         out.append("")
 
         out.append(f"static inline void {sname}_check_invariant(const {sname}* self, const char* fn_ctx) {{")
-        for inv in sdecl.invariants:
-            c_inv = translate_expr(inv, ast, ptr_vars={"self"})
-            escaped_inv = inv.replace('"', '\\"')
-            out.append(f'    if (!({c_inv})) jn_contract_fail("invariant ({sname})", fn_ctx, "{escaped_inv}");')
+        if not sdecl.is_union:
+            for inv in sdecl.invariants:
+                c_inv = translate_expr(inv, ast, ptr_vars={"self"})
+                escaped_inv = inv.replace('"', '\\"')
+                out.append(f'    if (!({c_inv})) jn_contract_fail("invariant ({sname})", fn_ctx, "{escaped_inv}");')
         out.append("}")
         out.append("")
 
@@ -2068,12 +2291,13 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             if "self" in ptr_vars and fspec.struct_owner in ast.structs and "self" not in own_box_params:
                 checks.append(f'    {fspec.struct_owner}_check_invariant(self, "{key}:exit");')
             ret_base = fspec.ret_ty.lstrip("*^").rstrip("?")
+            if result_var:
+                var_types[result_var] = ret_base
             if result_var and ret_base in ast.structs:
                 if fspec.ret_ty.startswith("*") or fspec.ret_ty.startswith("^"):
                     checks.append(f'    {ret_base}_check_invariant({result_var}, "{key}:return");')
                 else:
                     checks.append(f'    {ret_base}_check_invariant(&{result_var}, "{key}:return");')
-                var_types[result_var] = ret_base
             for ens in fspec.ensures:
                 c_ens = translate_expr(ens, ast, fspec, old_map=old_map, ptr_vars=ptr_vars, var_types=var_types)
                 escaped = ens.replace('"', '\\"')
@@ -2484,8 +2708,11 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                     out.append(f"    if ({tname}.is_err) {{")
                     for lbox in local_owned_boxes:
                         out.append(f"        jn_box_free({lbox});")
-                    out.append(f'        JnAnyError _pe = jn_err_propagate({tname}.err, "{ast.name}", "{key}", {b_idx + 1});')
-                    out.append(f"        return ({ret_c}){{ .is_err = true, .err = _pe }};")
+                    if fspec.err_ty:
+                        out.append(f'        JnAnyError _pe = jn_err_propagate({tname}.err, "{ast.name}", "{key}", {b_idx + 1});')
+                        out.append(f"        return ({ret_c}){{ .is_err = true, .err = _pe }};")
+                    else:
+                        out.append(f'        jn_contract_fail("unwrap_err", "{key}", "{vname}");')
                     out.append("    }")
                     if already_decl:
                         out.append(f"    {vname} = {tname}.val;")
@@ -2541,6 +2768,8 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             m_decl = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)(?:\s*:\s*([^=]+))?\s*=\s*(.+)$", stmt)
             if m_decl:
                 vname = m_decl.group(1)
+                if vname == "_":
+                    vname = f"_ign_{b_idx}"
                 declared_locals.add(vname)
                 expl_ty = m_decl.group(2).strip() if m_decl.group(2) else None
                 rhs = m_decl.group(3).strip()
@@ -2582,8 +2811,12 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                             p.ty == "Arena" for p in matched_spec.params
                         ):
                             local_owned_boxes.append(vname)
-                elif "jn_mk_str" in c_rhs:
+                elif c_rhs.startswith(("JnString_", "jn_raw_to_sso_string", "jn_fmt_end(", "rt_raw_to_sso_string")):
+                    c_ty = "JnString"
+                    var_types[vname] = "String"
+                elif ("jn_mk_str(" in c_rhs or c_rhs.startswith(("jn_str_sub(", "jn_str_slice("))) and not c_rhs.startswith(("jn_raw_", "jn_string_", "jn_str_eq(", "rt_raw_")):
                     c_ty = "jn_str"
+                    var_types[vname] = "str"
                 elif not rhs.startswith("if ") and (
                     c_rhs in ("true", "false") or "==" in rhs or "||" in rhs or "&&" in rhs
                 ):
@@ -2682,6 +2915,8 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             m_unwrap_decl = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)\s*=\s*(.+)[\!\?]$", stmt)
             if m_unwrap_decl:
                 vname = m_unwrap_decl.group(1)
+                if vname == "_":
+                    vname = f"_ign_{b_idx}"
                 call_expr = m_unwrap_decl.group(2).strip()
                 c_call = translate_expr(call_expr, ast, ptr_vars=ex_ptr_vars, var_types=ex_var_types)
                 fn_prefix = c_call.split("(")[0].strip()
@@ -2718,6 +2953,8 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             m_decl = re.match(r"^(?:val|var)\s+([A-Za-z0-9_]+)(?:\s*:\s*([^=]+))?\s*=\s*(.+)$", stmt)
             if m_decl:
                 vname = m_decl.group(1)
+                if vname == "_":
+                    vname = f"_ign_{b_idx}"
                 expl_ty = m_decl.group(2).strip() if m_decl.group(2) else None
                 rhs = m_decl.group(3).strip()
                 c_rhs = translate_expr(rhs, ast, ptr_vars=ex_ptr_vars, var_types=ex_var_types)
@@ -2748,6 +2985,12 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                         )
                         if is_struct_ptr_type(matched_spec.ret_ty):
                             ex_ptr_vars.add(vname)
+                elif c_rhs.startswith(("JnString_", "jn_raw_to_sso_string", "jn_fmt_end(")):
+                    c_ty = "JnString"
+                    ex_var_types[vname] = "String"
+                elif ("jn_mk_str(" in c_rhs or c_rhs.startswith(("jn_str_sub(", "jn_str_slice("))) and not c_rhs.startswith(("jn_raw_", "jn_string_", "jn_str_eq(")):
+                    c_ty = "jn_str"
+                    ex_var_types[vname] = "str"
                 else:
                     c_ty = "int32_t"
                 out.append(f"    {c_ty} {vname} = {c_rhs};")
@@ -2776,6 +3019,8 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
     for key, fspec in ast.functions.items():
         if (
             not fspec.struct_owner
+            and not fspec.name.startswith("rt_")
+            and not any(p.name in ("raw_ptr", "ptr", "dst_ptr", "src_ptr") for p in fspec.params)
             and fspec.params
             and all(p.ty in scalar_tys and p.mode == "borrow" for p in fspec.params)
             and fspec.ret_ty in (scalar_tys | {"void"})
@@ -2808,8 +3053,28 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 out.append(f"        (void){call_str}; _scalar_calls++;")
             out.append("    }")
 
-    # Stateful Container Method-Sequence Fuzzing (`--fuzz v2`, 2,000 steps per std module = 12,000 ops across std)
-    if ast.name == "std_mem_raw_buf":
+    # Stateful Container Method-Sequence Fuzzing (`--fuzz v2`, 2,000 steps per std module = 28,000 ops across std)
+    if ast.name == "std_rt_intrinsics":
+        out.extend([
+            "    {",
+            "        int64_t _p = rt_raw_alloc(64);",
+            "        int64_t _m = rt_scratch_mark();",
+            "        int64_t _sp = rt_scratch_alloc(64);",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 5ULL);",
+            "            if (_op == 0) { (void)rt_raw_set(_p, (int64_t)(_seed & 63ULL), (int64_t)_st); }",
+            "            else if (_op == 1) { (void)rt_raw_get(_p, (int64_t)(_seed & 63ULL)); }",
+            "            else if (_op == 2) { (void)rt_raw_copy(_p, 4, _p, 0, 4); }",
+            "            else if (_op == 3) { int64_t _off = rt_raw_put_i64(_sp, 0, (int64_t)_st); (void)rt_raw_to_sso_string(_sp, 0, _off); }",
+            "            else { (void)rt_raw_put_hex_u32(_sp, 0, (int64_t)(_seed & 0xFFFFULL), 4); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)rt_scratch_release(_m);",
+            "        (void)rt_raw_free(_p);",
+            "    }",
+        ])
+    elif ast.name == "std_mem_raw_buf":
         out.extend([
             "    {",
             "        RawBuf _b = RawBuf_new(0).val;",
@@ -2943,6 +3208,25 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             "        (void)StringBuf_drop_string(&_sb);",
             "    }",
         ])
+    elif ast.name == "std_str_fmt":
+        out.extend([
+            "    {",
+            "        FmtBuffer _fb = FmtBuffer_in_arena(64).val;",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 6ULL);",
+            "            if (_fb.len > 512) { FmtBuffer_clear(&_fb); }",
+            "            if (_op == 0) { (void)FmtBuffer_put_str(&_fb, jn_mk_str(\"k=\")); }",
+            "            else if (_op == 1) { (void)FmtBuffer_put_i64(&_fb, (int64_t)(_seed % 100000ULL) - 50000LL); }",
+            "            else if (_op == 2) { (void)FmtBuffer_put_hex_u32(&_fb, (int64_t)(_seed & 0xFFFFULL), 4); }",
+            "            else if (_op == 3) { (void)FmtBuffer_put_pad_zero(&_fb, (int64_t)(_seed % 9999ULL), 4); }",
+            "            else if (_op == 4) { (void)FmtBuffer_put_bool(&_fb, (_st & 1) == 0); }",
+            "            else { (void)FmtBuffer_to_sso_string(&_fb); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)FmtBuffer_drop_fmt(&_fb);",
+            "    }",
+        ])
     elif ast.name == "std_io_cursor":
         out.extend([
             "    {",
@@ -3000,6 +3284,28 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             "            _stateful_calls++;",
             "        }",
             "        (void)VarintStream_drop_stream(&_vs);",
+            "    }",
+        ])
+    elif ast.name == "std_ffi_c_abi":
+        out.extend([
+            "    {",
+            "        CFrameHeader _hdr = CFrameHeader_new(4, 5, 16, 2, 128, 1001).val;",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            uint32_t _ver = (uint32_t)((_seed % 11ULL) + 4ULL);",
+            "            uint32_t _ihl = (uint32_t)((_seed % 11ULL) + 5ULL);",
+            "            uint32_t _dscp = (uint32_t)(_seed & 0x3FULL);",
+            "            uint32_t _ecn = (uint32_t)((_seed >> 6) & 0x3ULL);",
+            "            uint32_t _tlen = _ihl * 4U + (uint32_t)(_seed % 1400ULL);",
+            "            _hdr = CFrameHeader_new(_ver, _ihl, _dscp, _ecn, _tlen, (uint32_t)_st).val;",
+            "            (void)CFrameHeader_header_byte_len(&_hdr);",
+            "            (void)CFrameHeader_payload_byte_len(&_hdr);",
+            "            (void)c_frame_word0(_hdr);",
+            "            CWord32Union _u = union_from_raw((uint32_t)_seed);",
+            "            (void)union_low16(_u);",
+            "            (void)union_high16(_u);",
+            "            _stateful_calls++;",
+            "        }",
             "    }",
         ])
 
@@ -3446,11 +3752,14 @@ def emit_jni_header_firewall(ast: ModuleAST, jni_abi_hash: str) -> str:
         "",
     ]
     for sname, sdecl in ast.structs.items():
-        lines.append(f"typedef struct {sname} {{")
+        kw = "union" if sdecl.is_union else "struct"
+        lines.append(f"typedef {kw} {sname} {{")
         for f in sdecl.fields:
             m_arr = re.match(r"^\[(\d+)\](.+)$", f.ty)
             if m_arr:
                 lines.append(f"    {map_c_type(m_arr.group(2))} {f.name}[{m_arr.group(1)}];")
+            elif f.bit_width is not None:
+                lines.append(f"    {map_c_type(f.ty)} {f.name} : {f.bit_width};")
             else:
                 lines.append(f"    {map_c_type(f.ty)} {f.name};")
         lines.append(f"}} {sname};")
@@ -3530,6 +3839,7 @@ def resolve_module_imports(ast: ModuleAST) -> List[Dict]:
         dep_jn_text = dep_jn.read_text(encoding="utf-8")
         dep_abi_hash = compute_jni_abi_hash(dep_jni_text)
         dep_ast = parse_jni_blueprint(dep_jni_text)
+        diags.extend(resolve_module_imports(dep_ast))
         attach_jn_implementations(dep_ast, dep_jn_text)
 
         hdr_file = cache_c99_dir / f"{dep_ast.name}.h"
@@ -4399,6 +4709,7 @@ def discover_std_jni_files() -> List[Path]:
     if not std_root.exists():
         return []
     ordered_rel = [
+        "rt/intrinsics.jni",
         "mem/raw_buf.jni",
         "mem/arena.jni",
         "collections/vec.jni",
@@ -4407,10 +4718,12 @@ def discover_std_jni_files() -> List[Path]:
         "collections/lru_cache.jni",
         "str/str_view.jni",
         "str/string_buf.jni",
+        "str/fmt.jni",
         "io/cursor.jni",
         "io/buf_io.jni",
         "io/path_buf.jni",
         "codec/varint.jni",
+        "ffi/c_abi.jni",
     ]
     found: List[Path] = []
     for rel in ordered_rel:

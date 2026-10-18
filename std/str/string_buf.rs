@@ -79,6 +79,42 @@ impl StringBuf {
         Ok(self.len)
     }
 
+    pub fn push_str(&mut self, s: &str) -> Result<isize, StringError> {
+        let slen = s.len() as isize;
+        if self.len + slen > 1_048_576 {
+            return Err(StringError::CapacityOverflow);
+        }
+        if slen > 0 && self.len + slen > self.buf.capacity() {
+            self.buf.grow(self.len + slen)?;
+        }
+        for (i, &b) in s.as_bytes().iter().enumerate() {
+            self.buf.write_at(self.len + (i as isize), b as i64)?;
+        }
+        self.len += slen;
+        Ok(self.len)
+    }
+
+    pub fn equals_str(&self, target: &str) -> bool {
+        if self.len != (target.len() as isize) {
+            return false;
+        }
+        for (i, &b) in target.as_bytes().iter().enumerate() {
+            if self.buf.read_at(i as isize).unwrap_or(-1) != (b as i64) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn to_sso_string(&self) -> String {
+        let mut out = String::with_capacity(self.len as usize);
+        for i in 0..self.len {
+            let b = self.buf.read_at(i).unwrap_or(0) as u8;
+            out.push(b as char);
+        }
+        out
+    }
+
     pub fn byte_at(&self, idx: isize) -> Result<i64, StringError> {
         if idx < 0 || idx >= self.len {
             return Err(StringError::IndexOutOfBounds);
@@ -128,8 +164,18 @@ mod tests {
         assert_eq!(sb.capacity(), 8);
         assert_eq!(sb.byte_at(0).unwrap(), 74);
         assert_eq!(sb.byte_at(4).unwrap(), 33);
+        assert!(sb.equals_str("JN!!!"));
+
+        let sso_s = sb.to_sso_string();
+        assert_eq!(sso_s.len(), 5);
+        assert_eq!(sso_s.as_bytes()[0], 74);
+        assert_eq!(sso_s, "JN!!!");
+
+        assert_eq!(sb.push_str("_v0.2").unwrap(), 10);
+        assert!(sb.equals_str("JN!!!_v0.2"));
         assert!(sb.fnv1a_hash() > 0);
         assert_eq!(sb.truncate(2).unwrap(), 2);
+        assert!(sb.equals_str("JN"));
         assert_eq!(sb.drop_string(), 0);
     }
 

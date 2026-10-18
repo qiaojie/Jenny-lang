@@ -1,9 +1,9 @@
-# `std::str::str_view` — Zero-Copy Slice Window & Bounds-Checked Sub-Slicing (`StrSliceView`)
+# `std::str::str_view` — Zero-Copy Slice Window Over Native `str` (`StrSliceView`)
 
 ## 1. Architectural Intent & Rust `core::str` Comparison
 In Rust (`core::str`), sub-slicing `&s[start..end]` panics at runtime if `start > end` or if indices exceed length, while storing sub-slices inside a parser state struct forces contagious `<'a>` lifetime parameters across every AST and lexer type.
 
-In Jenny's `std::str::str_view`, `StrSliceView` encapsulates a zero-copy `(start, len, source_cap)` window with an inline structural invariant (`self.start >= 0 && self.len >= 0 && self.start + self.len <= self.source_cap`). Every sub-window operation (`sub_slice`, `advance`, `truncate_len`) is guarded by explicit `requires ... else StrError` contracts and postcondition proofs (`ensures`), guaranteeing zero out-of-bounds panics and zero heap allocations.
+In Jenny's `std::str::str_view`, `StrSliceView` encapsulates a zero-copy `(start, len, source_cap)` window over Jenny's native 16-byte `str` slice (`jn_str`) with an inline structural invariant (`self.source_cap >= 0 && self.start >= 0 && self.len >= 0 && self.start + self.len <= self.source_cap`). Every sub-window operation (`sub_slice`, `advance`, `truncate_len`, `slice_str`) is guarded by explicit `requires ... else StrError` contracts and postcondition proofs (`ensures`), guaranteeing zero out-of-bounds panics, zero heap allocations, and zero `<'a>` lifetime contagion.
 
 ```jenny
 module std_str_str_view
@@ -56,9 +56,14 @@ impl StrSliceView {
         requires rel_off >= 0 && sub_len >= 0 else StrError.InvalidBounds
         requires rel_off + sub_len <= self.len else StrError.SliceOutOfRange
         ensures result.start == self.start + rel_off && result.len == sub_len && result.source_cap == self.source_cap
+
+    pub fn slice_str(self, raw: str) -> str ! StrError
+        effects []
+        requires raw.len() == self.source_cap else StrError.SliceOutOfRange
+        ensures result.len() == self.len
 }
 
-@example("EX-STD-STRVIEW-01: StrSliceView zero-copy sub-slicing, advance, and truncate") {
+@example("EX-STD-STRVIEW-01: StrSliceView zero-copy sub-slicing over native str, advance, and truncate") {
     var view = StrSliceView.from_bounds(4, 20, 64)!
     assert(view.len() == 20)
     assert(!view.is_empty())
@@ -73,6 +78,11 @@ impl StrSliceView {
     val tr_len = view.truncate_len(10)!
     assert(tr_len == 10)
     assert(view.end_offset() == 19)
+    val req_line = "GET /api/v2/items HTTP/1.1"
+    var http_view = StrSliceView.from_bounds(0, req_line.len(), req_line.len())!
+    val path_view = http_view.sub_slice(4, 13)!
+    val path_s = path_view.slice_str(req_line)!
+    assert(path_s.eq_str("/api/v2/items"))
 }
 
 @example("EX-STD-STRVIEW-02: StrSliceView rejects out-of-range sub-slices and negative offsets") {

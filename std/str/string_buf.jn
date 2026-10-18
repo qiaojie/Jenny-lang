@@ -1,5 +1,6 @@
 module std_str_string_buf
 
+import std::rt::intrinsics
 import std::mem::raw_buf
 
 impl StringBuf {
@@ -30,6 +31,15 @@ impl StringBuf {
         return self.len
     }
 
+    pub fn push_str(mut self, s: str) -> i64 ! StringError {
+        val slen = s.len()
+        if slen > 0 && self.len + slen > self.buf.cap {
+            self.buf.grow(self.len + slen)?
+        }
+        self.len = rt_raw_put_str(self.buf.ptr, self.len, s)
+        return self.len
+    }
+
     pub fn push_repeat(mut self, ch: i64, count: i64) -> i64 ! StringError {
         if count > 0 && self.len + count > self.buf.cap {
             self.buf.grow(self.len + count)?
@@ -53,11 +63,19 @@ impl StringBuf {
         return self.len
     }
 
+    pub fn equals_str(self, target: str) -> bool {
+        return rt_raw_eq_str(self.buf.ptr, self.len, target)
+    }
+
+    pub fn to_sso_string(self) -> String {
+        return rt_raw_to_sso_string(self.buf.ptr, 0, self.len)
+    }
+
     pub fn fnv1a_hash(self) -> i64 {
         var h = 2166136261
         var i = 0
         while i < self.len {
-            val b = jn_raw_get(self.buf.ptr, i)
+            val b = rt_raw_get(self.buf.ptr, i)
             h = ((h ^ b) * 16777619) % 2147483647
             if h < 0 {
                 h = -h

@@ -1,7 +1,7 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
 > **最后更新**：2026-10-18  
-> **当前演进阶段**：**`v0.2-alpha2` (`Jenny-Std` Phase 1–2 全量 12 模块 + `Spindle` 白盒包管理 Phase 1–4) 已完成 ✅（全仓 37/37 模块编译通过、73/73 `@example`、24/24 故障变异拦截 [15 语言级 + 9 包管理级]、27,160 次 `--fuzz v2` 含 `std` 12 模块 24,000 步有状态序列零泄漏）$\rightarrow$ 下一阶段目标：`v0.2-beta`（同模型跨语言 `std` 对标实验 `P0.2.2` + 统一 `jenny` CLI `M0.2.4`，详见 [`docs/roadmap/roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md)）**
+> **当前演进阶段**：**`v0.2-alpha2` (`Jenny-Std` Phase 1–2 全量 15 模块 [含 Layer-0 `std::rt::intrinsics` 运行时原语白盒蓝图、`std::ffi::c_abi` 白盒 C 库 1:1 布局桥接蓝图、24B SSO `String` 与 `std::str::fmt` `@spin` 变参格式化器] + `Spindle` 白盒包管理 Phase 1–4 + `spindle bindgen-c`) 已完成 ✅（全仓 40/40 模块编译通过、79/79 `@example`、25/25 故障变异拦截 [15 语言级 + 10 包管理级 `E0501`–`E0510`]、33,380 次 `--fuzz v2` 含 `std` 15 模块 30,000 步有状态序列零泄漏）$\rightarrow$ 下一阶段目标：`v0.2-beta`（同模型跨语言 `std` 对标实验 `P0.2.2` + 统一 `jenny` CLI `M0.2.4`，详见 [`docs/roadmap/roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md)）**
 
 ---
 
@@ -20,12 +20,13 @@
   * 内容寻址构建缓存池：`.jenny-cache/`（默认硬上限 2GB，LRU 自动淘汰）
 
 ### 1.2 从 v1.0（人类视角草案）到 v2.0（AI 原生视角）的重大进化记录
-1. **内存与参数传递模型重构（Module 01 v2.0）**：
+1. **内存与参数传递模型重构（Module 01 & Module 02 v2.0）**：
    * **废弃**：全面废除了 `&T`、`&mut T`、`&self`、`&mut self`、`&*T`、`&^T` 以及 `view struct` 关键字（消除 LLM 隐式 Move 报错与符号套娃噪音）。
    * **确立**：
      * **三态存储**：`T`（栈值/自动推导的含切片视图）、`*T`（原生独占堆指针，支持 `*in(arena)`）、`^T`（托管共享句柄，64KB Block + 128B Line Immix GC / WasmGC `structref`）。
      * **三态参数意图**：**默认无前缀 `x: T` 即为只读借用**（调用后原变量 100% 继续有效，绝不意外 Move）；原地修改标 **`mut x: T`**；移交所有权标 **`own x: T`**。
      * **三轨闭包生命期（Three-Track Closure Lifetimes）**：废除 Rust `Fn` / `FnMut` / `FnOnce` trait 分裂，将闭包环境与三态存储正交对齐——默认栈绑定借用视图闭包 `fn(A) -> R`（零堆分配、禁止逃逸 `E0205`）、独占原生堆闭包 `*fn[own ...](A) -> R`（确定性级联析构 `jn_box_fn_drop`、强制显式捕获清单 `E0206`）、托管共享 GC 闭包 `^fn(A) -> R`（`AllocGC` 效应追踪、Immix 句柄管理）。
+     * **双层原生字符串与 AI 原生三层格式化体系 (`str` + `String` + `std::str::fmt`)**：区分 16 字节零拷贝借用视图切片 `str` (`jn_str`) 与 24 字节不可变值类型 `String` (`JnString`，$\le 22$ 字节栈内联 SSO 零堆分配，$> 22$ 字节 Immix 托管共享）；在 `std::str::fmt` 中摒弃人类导向的 `"%d"` / `"{:?}"` 格式串子语言与虚表分发，构建三层架构：（1）**`@spin` 编译期变参纯函数 `str::format(...args) -> String` 与 `str::format_with(culture: Culture, ...args) -> String`**，在瞬态 Scratch `Arena` 上静态展开参数包并冻结为 24B SSO `String` 后立即回收 `Arena`（全程 0 动态堆内存分配）；（2）**元组化强类型格式描述符 `(arg, FmtSpec)` / `(arg, FmtSpec, ...params)` 与 `Culture` 区域枚举**；（3）**支持 `Arena` 分配的底层 `FmtBuffer.in_arena(cap)`**。
 2. **三层渐进式错误截断体系（Module 05 v2.0）**：
    * **解决痛点**：解决深层调用链错误类型雪球膨胀及 `trait` 抽象接口无法预知具体实现错误的问题。
    * **三层语法**：底层精确值错误 `T ! E` $\rightarrow$ 抽象接口/领域层混合截断 **`T ! (BizError | AnyError)`** $\rightarrow$ 顶层全截断简写 **`T!`**（`T ! AnyError`）。
@@ -43,8 +44,8 @@
    * 汲取 Rust `target/` 膨胀教训：建立 `.jni` 蓝图编译防火墙（只改 `.jn` 下游零重编）、Debug 默认字典传递多态 vs Release 单态化、默认轻量行号表（Line-Tables-Only）与 Split DWARF、以及 2GB 定额 LRU 内容寻址缓存。
 6. **PL-LLM 联合实证演进体系（Module 11）**：
    * 以五大指标（TCR, ECC, $\text{Pass}@1/\text{Heal}@k$, SHR, HCS）和编译器内嵌可验证奖励强化学习（Compiler-in-the-Loop RLVR）驱动语言按版本号（`v0.1` $\rightarrow$ `v0.2` $\rightarrow$ `v1.0`）渐进演进。
-7. **白盒包管理与模块系统（Module 12，`Spindle` & `Tapestry.toml`）**：
-   * 颠覆传统黑盒整包依赖模型，全面落地四大白盒范式：（1）**包级零信任效应沙箱**（`allow_effects` + `spindle audit`，静态拦截 `E0501`–`E0505` 权限越权）；（2）**按需可达子图裁剪**（`spindle build --entry` & `spindle context`，剔除包内无关模块达 `83.33%` 并打包 `.jni` 蓝图）；（3）**基于契约证明的语义等价升级**（`Tapestry.lock` 双哈希锁定 + `spindle semver-check` 静态与差分拦截 `E0506`–`E0509`）；（4）**接口即包的渐进式按需合成**（`spindle synthesize` 从 `.jni` 契约直接合成 `.jn` 实现）。
+7. **白盒包管理与 C 库白盒蓝图桥接（Module 08 & Module 12，`Spindle` & `Tapestry.toml`）**：
+   * 颠覆传统黑盒整包依赖模型与黑盒 C 头文件直导（禁止业务模块直接 `import c "header.h"`），全面落地五大白盒范式：（1）**包级零信任效应沙箱与 Layer-0 运行时原语白盒化**（`allow_effects` + `std::rt::intrinsics` 蓝图契约 + `spindle audit`，静态拦截 `E0501`–`E0505` 及未声明运行时直调 `E0510`）；（2）**外部 C 库白盒蓝图生成与 1:1 C ABI 内存布局**（`spindle bindgen-c` + `std::ffi::c_abi`，原生支持 `@repr(C) struct` 位域 `@bits(N)`、`@repr(C) union` 共享内存视图与 `@extern_c("c_symbol")` 契约绑定，1:1 对齐 C99 `sizeof` 布局并自动合成位宽不变式）；（3）**按需可达子图裁剪**（`spindle build --entry` & `spindle context`，剔除包内无关模块达 `80.00%` 并打包 `.jni` 蓝图）；（4）**基于契约证明的语义等价升级**（`Tapestry.lock` 双哈希锁定 + `spindle semver-check` 静态与差分拦截 `E0506`–`E0509`）；（5）**接口即包的渐进式按需合成**（`spindle synthesize` 从 `.jni` 契约直接合成 `.jn` 实现）。
 
 ---
 
@@ -79,13 +80,17 @@
 * [x] 完成顶层设计宪章（`docs/design/哲学与总纲.md`）与 00~12 全套 v2.0 规范文档（`docs/design/specs/`）。
 * [x] **完成 `v0.1.0` (`Jenny-Proto` Stage 0~4) 25 模块微基准、C99 原生后端、3B 模型自愈实验与中英文开源整理 (`public/`)**（已打 Tag `v0.1.0` 及 `release/v0.1.0` 分支）。
 * [x] **完成 `v0.2-alpha1` (`Jenny-Std` Phase 1 + `Spindle` 白盒包管理 Phase 1–2) 闭环实施与准出验收**（详见 [`docs/tests/v0.2_alpha1_std_and_spindle_report.md`](./docs/tests/v0.2_alpha1_std_and_spindle_report.md)）。
-* [x] **完成 `v0.2-alpha2` (`Jenny-Std` Phase 2 扩展标准库 + `Spindle` 白盒包管理 Phase 3–4) 闭环实施与准出验收**（详见 [`docs/tests/v0.2_alpha2_std_and_semver_report.md`](./docs/tests/v0.2_alpha2_std_and_semver_report.md)）：
-  * **`Jenny-Std` 全量 12 模块标准库 (`std::{mem, collections, str, io, codec}`) 全部建成**：新增 `std::str::str_view` (`StrSliceView`)、`std::str::string_buf` (`StringBuf`)、`std::io::cursor` (`IoCursor`)、`std::io::buf_io` (`BufChannel`)、`std::io::path_buf` (`PathBuf`)、`std::codec::varint` (`VarintStream`) 6 个模块（含 `.jni`、`.jn` 与 `.rs` 对标基线）；12 个模块共包含 **187 条形式化契约**，整体实现压缩比 $\text{TCR}_{\text{impl}} = 0.4388$（5,613 vs 12,791 Rust tokens，精简 **56.12%**；Phase 2 新增 6 模块 $\text{TCR}_{\text{impl}} = 0.3587$），蓝图上下文容量节省率 $\text{ECC}_{\text{saving}} = 60.96\%$（vs Rust） / $64.98\%$（vs Jenny 全量）；
-  * **`Spindle` Phase 3 & Phase 4 全面落地**：
+* [x] **完成 `v0.2-alpha2` (`Jenny-Std` Phase 2 扩展标准库 [15 模块] + `Spindle` 白盒包管理 Phase 3–4 + `bindgen-c`) 闭环实施与准出验收**（详见 [`docs/tests/v0.2_alpha2_std_and_semver_report.md`](./docs/tests/v0.2_alpha2_std_and_semver_report.md)）：
+  * **`Jenny-Std` 全量 15 模块标准库 (`std::{rt, ffi, mem, collections, str, io, codec}`) 全部建成**：新增 Layer-0 运行时原语蓝图 `std::rt::intrinsics`、白盒 C 库桥接蓝图 `std::ffi::c_abi`（支持 `@repr(C) struct` 位域 `@bits(N)`、`@repr(C) union` 共享内存视图与 `@extern_c` 契约绑定）、以及 `std::str::str_view` (`StrSliceView`)、`std::str::string_buf` (`StringBuf`)、`std::str::fmt` (`str::format` `@spin` 变参纯函数 + 元组格式描述符 + `Culture` + `FmtBuffer.in_arena`)、`std::io::cursor` (`IoCursor`)、`std::io::buf_io` (`BufChannel`)、`std::io::path_buf` (`PathBuf`)、`std::codec::varint` (`VarintStream`) 9 个模块及原生 24-Byte SSO `String` (`JnString`)；15 个模块共包含 **293 条形式化契约**，整体实现压缩比 $\text{TCR}_{\text{impl}} = 0.3826$（7,037 vs 18,392 Rust tokens，精简 **61.74%**；Phase 2 新增 9 模块 $\text{TCR}_{\text{impl}} = 0.3025$，`std::ffi::c_abi` 低至 `0.1786`、`std::str::fmt` 达 `0.2453`、`std::rt::intrinsics` 达 `0.2917`），蓝图上下文容量节省率 $\text{ECC}_{\text{saving}} = 59.69\%$（vs Rust） / $61.97\%$（vs Jenny 全量）；
+  * **`Spindle` Phase 3, Phase 4, `bindgen-c` 及 `E0510` 边界审计全面落地**：
+    * `spindle audit` & `spindle mutate`：**6/6 (100%)** 静态拦截 `E0501`–`E0505`（含黑盒 `import c "header.h"` 拦截）及 `E0510_UNDECLARED_RT_INTRINSIC`（禁止绕过 `std::rt::intrinsics` 蓝图直调 `jenny_rt.h`），并在全包扫描时现场发现修复了 `std::collections::hash_map` 直调 `jn_raw_get` 的越权漏洞；
+    * `spindle bindgen-c` 从 C 头文件 `std/ffi/c_frame_abi.h` 自动提取 `struct`、`: N` 位域、`union` 与 C 函数，推导位宽不变式并 100% 验证 1:1 C ABI 内存布局（`sizeof(CFrameHeader) == 8`、`sizeof(CWord32Union) == 4`）；
     * `spindle lock` 生成 [`std/Tapestry.lock`](./std/Tapestry.lock) 双哈希锁文件（分离 `package_jni_abi_merkle_root` 与 `package_jn_impl_merkle_root`）；
     * `spindle semver-check` 基于霍尔逻辑契约子类型（$E_{\text{new}} \subseteq E_{\text{old}} \land \text{Req}_{\text{old}} \implies \text{Req}_{\text{new}} \land \text{Ens}_{\text{new}} \implies \text{Ens}_{\text{old}}$）与 `@example` 差分执行，100% 识别安全热替换（`SAFE_PATCH_HOT_SWAP`）并 **4/4 (100%)** 拦截 `E0506`（效应扩张）、`E0507`（前置条件收紧）、`E0508`（后置条件削弱）与 `E0509`（行为退化）；
     * `spindle synthesize` 验证“接口即包”按需合成：从 `std::str::str_view.jni` 契约直接自动合成 `.jn` 实现并 100% 通过编译与测试；
-  * **全仓 37 模块 27,160 次 `--fuzz v2` 零泄漏通过**：25 个基准模块 + 12 个 `std` 模块共 73 个 `@example` 100% 通过，12 个 `std` 模块各执行 2,000 步有状态序列（共 24,000 步有状态操作）0 契约违例、0 内存泄漏。
+  * **全仓 40 模块 33,380 次 `--fuzz v2` 零泄漏通过**：25 个基准模块 + 15 个 `std` 模块共 79 个 `@example` 100% 通过，15 个 `std` 模块各执行 2,000 步有状态序列（共 30,000 步有状态操作）0 契约违例、0 内存泄漏。
+
+
 
 
 

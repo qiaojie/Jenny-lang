@@ -234,12 +234,15 @@ def evaluate_all() -> Dict:
         ("std::collections::vec_deque", ROOT_DIR / "std" / "collections" / "vec_deque"),
         ("std::collections::hash_map", ROOT_DIR / "std" / "collections" / "hash_map"),
         ("std::collections::lru_cache", ROOT_DIR / "std" / "collections" / "lru_cache"),
+        ("std::rt::intrinsics", ROOT_DIR / "std" / "rt" / "intrinsics"),
         ("std::str::str_view", ROOT_DIR / "std" / "str" / "str_view"),
         ("std::str::string_buf", ROOT_DIR / "std" / "str" / "string_buf"),
+        ("std::str::fmt", ROOT_DIR / "std" / "str" / "fmt"),
         ("std::io::cursor", ROOT_DIR / "std" / "io" / "cursor"),
         ("std::io::buf_io", ROOT_DIR / "std" / "io" / "buf_io"),
         ("std::io::path_buf", ROOT_DIR / "std" / "io" / "path_buf"),
         ("std::codec::varint", ROOT_DIR / "std" / "codec" / "varint"),
+        ("std::ffi::c_abi", ROOT_DIR / "std" / "ffi" / "c_abi"),
     ]
     std_rows = []
     for mod_id, stem_path in std_rel_paths:

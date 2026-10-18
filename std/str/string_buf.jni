@@ -1,13 +1,14 @@
-# `std::str::string_buf` — Dynamic Growable String Builder (`StringBuf`)
+# `std::str::string_buf` — Dynamic Growable String Builder & 24-Byte SSO `String` Freeze (`StringBuf`)
 
 ## 1. Architectural Intent & Rust `alloc::string::String` Comparison
-Rust's `alloc::string::String` wraps a `Vec<u8>` with a UTF-8 validity invariant, requiring `unsafe { String::from_utf8_unchecked(...) }` whenever low-level byte transformations or digit formatting are performed.
+Rust's `alloc::string::String` wraps a `Vec<u8>` on the heap (always heap-allocating even for 2-byte strings) and moves ownership on every pass-by-value call.
 
-In Jenny's `std::str::string_buf`, `StringBuf` is built atop `std::mem::raw_buf::RawBuf` via cross-module `import std::mem::raw_buf` and enforces `self.len >= 0 && self.len <= self.buf.cap` alongside explicit ASCII/UTF-8 byte range preconditions (`ch >= 0 && ch <= 127`).
+In Jenny's `std::str::string_buf`, `StringBuf` is the mutable buffer counterpart to Jenny's native `str` (16B borrowed slice) and `String` (24B SSO immutable value string). Built atop `std::mem::raw_buf::RawBuf`, `StringBuf` supports `push_str(s: str)`, `push_byte`, `push_repeat`, `equals_str(target: str)`, and `.to_sso_string() -> String` (which packs strings $\le 22$ bytes directly into a 24-byte stack-inline SSO `String` with 0 heap allocations, or freezes longer strings onto the Immix shared heap).
 
 ```jenny
 module std_str_string_buf
 
+import std::rt::intrinsics
 import std::mem::raw_buf
 
 pub enum StringError {
@@ -47,6 +48,11 @@ impl StringBuf {
         requires self.len < 1048576 else StringError.CapacityOverflow
         ensures self.len == old(self.len) + 1 && result == self.len
 
+    pub fn push_str(mut self, s: str) -> i64 ! StringError
+        effects [Mutate, AllocNative]
+        requires self.len + s.len() <= 1048576 else StringError.CapacityOverflow
+        ensures self.len == old(self.len) + s.len() && result == self.len
+
     pub fn push_repeat(mut self, ch: i64, count: i64) -> i64 ! StringError
         effects [Mutate, AllocNative]
         requires ch >= 0 && ch <= 127 else StringError.InvalidAsciiByte
@@ -63,6 +69,13 @@ impl StringBuf {
         requires new_len >= 0 && new_len <= self.len else StringError.IndexOutOfBounds
         ensures self.len == new_len && result == new_len
 
+    pub fn equals_str(self, target: str) -> bool
+        effects []
+
+    pub fn to_sso_string(self) -> String
+        effects [AllocGC]
+        ensures result.len() == self.len
+
     pub fn fnv1a_hash(self) -> i64
         effects []
         ensures result >= 0
@@ -72,7 +85,7 @@ impl StringBuf {
         ensures self.len == 0 && self.buf.cap == 0 && result == 0
 }
 
-@example("EX-STD-STRBUF-01: StringBuf dynamic growth, push_repeat, truncate, FNV-1a hash, and drop") {
+@example("EX-STD-STRBUF-01: StringBuf push_str, push_repeat, 24-byte SSO String freeze, FNV-1a hash, and drop") {
     var sb = StringBuf.new()
     assert(sb.len() == 0)
     assert(sb.capacity() == 0)
@@ -83,10 +96,18 @@ impl StringBuf {
     assert(sb.capacity() == 8)
     assert(sb.byte_at(0)! == 74)
     assert(sb.byte_at(4)! == 33)
+    sb.push_str("-v0.2")!
+    assert(sb.len() == 10)
+    assert(sb.equals_str("JN!!!-v0.2"))
+    val sso_str = sb.to_sso_string()
+    assert(sso_str.is_sso())
+    assert(sso_str.len() == 10)
+    assert(sso_str.eq_str("JN!!!-v0.2"))
     val h1 = sb.fnv1a_hash()
     assert(h1 > 0)
     sb.truncate(2)!
     assert(sb.len() == 2)
+    assert(sb.equals_str("JN"))
     sb.drop_string()
     assert(active_native_boxes() == 0)
 }

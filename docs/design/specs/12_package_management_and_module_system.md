@@ -141,12 +141,27 @@ jenny_workspace/
 
 ---
 
-## 6. 包管理与模块解析静态诊断错误码 (`E0501` ~ `E0505`)
+## 6. Layer-0 运行时内建白盒边界 (`std::rt::intrinsics`)、C 库白盒桥接 (`std::ffi::c_abi` + `spindle bindgen-c`) 与静态诊断错误码 (`E0501` ~ `E0510`)
+
+为彻底消除“`.jn` 实现层直接调用底层 C 运行时 `jenny_rt.h` 宏/内建函数或直接引入黑盒 C 头文件 `import c "header.h"` 而缺乏 `.jni` 蓝图契约描述”的白盒盲区，Jenny 标准库确立了两大 Layer-0 白盒桥接铁律：
+1. **运行时内建原语白盒蓝图 (`std::rt::intrinsics`)**：
+   * 所有底层堆分配（`rt_raw_alloc` / `rt_raw_realloc` / `rt_raw_free` / `rt_raw_get` / `rt_raw_set` / `rt_raw_copy`）、栈帧暂存区（`rt_scratch_mark` / `rt_scratch_alloc` / `rt_scratch_release`）、格式化与 SSO 转换原语（`rt_raw_put_*` / `rt_raw_to_sso_string`）以及 Immix GC 纪元原语（`rt_gc_begin_mark` / `rt_gc_sweep_epoch`）均在 [`std/rt/intrinsics.jni`](../../../std/rt/intrinsics.jni) 中拥有完整的类型签名、`effects` 副作用标签、`requires` / `ensures` 契约与 `@example` 测试；
+   * 除 `std::rt::intrinsics` 自身外，任何模块若在 `.jn` 中绕过 `std::rt::intrinsics` 直接调用底层 `jn_raw_*` / `jn_scratch_*` C 宏，或未在 `.jni` 中显式声明 `import std::rt::intrinsics` 即调用 `rt_*` 原语，均会被 `Spindle` 静态拦截并抛出 **`E0510_UNDECLARED_RT_INTRINSIC`**。
+2. **外部 C 库白盒蓝图桥接 (`std::ffi::c_abi` & `spindle bindgen-c`)**：
+   * 禁止普通模块直接 `import c "header.h"` 引入黑盒 C 头文件（触发 `E0505_UNDECLARED_FFI_IMPORT`）；
+   * 外部 C 库必须先通过 AI + `spindle bindgen-c <header.h>` 提取为白盒 `.jni` 蓝图（如 [`std/ffi/c_abi.jni`](../../../std/ffi/c_abi.jni)），原生支持与 C 1:1 物理内存布局一致的 `@repr(C) struct`、`@repr(C) union` 与 `@bits(N)` 位域，并通过 `@extern_c("c_symbol")` 为每个 C 函数赋予形式化 `requires` / `ensures` / `effects` 契约与 1:1 `sizeof` 校验。
 
 | 错误码 ID | 所属阶段 | 触发条件 | `--ai-json` 确定性修复建议 |
 | :--- | :---: | :--- | :--- |
-| **`E0501_WILDCARD_IMPORT_FORBIDDEN`** | Phase 1 | 使用了通配符导入 `import std::collections::*` | 替换为显式符号列表 `import std::collections::{Vec, HashMap}` 或模块别名 |
-| **`E0502_CIRCULAR_MODULE_DEPENDENCY`** | Phase 1 | 模块 `import` 依赖图存在环路（`mod_a -> mod_b -> mod_a`） | 将共享的数据结构或 `trait` 抽离至独立的底层 `.jni` 模块以打破环路 |
-| **`E0503_PACKAGE_EFFECT_ESCALATION`** | Phase 2 | 导入并调用了超出 `Tapestry.toml` 中 `allow_effects` 授权范围的模块/函数（如未授权的 `AllocGC`、`IO` 或 `Unsafe`） | 移除越权调用，或在 `Tapestry.toml` 经人工审计后显式放开对应效应权限 |
-| **`E0504_CONTRACT_SEMVER_BREAK`** | Phase 3 | 在非破坏性升级中修改了公开签名、新增了 `effects`、收紧了 `requires` 或削弱了 `ensures` | 恢复兼容契约，或显式升级主版本号 |
-| **`E0505_VISIBILITY_VIOLATION`** | Phase 1 | 跨模块访问未标记 `pkg`/`pub` 的私有符号，或跨包访问仅标记 `pkg` 的包内符号 | 仅调用目标模块 `.jni` 中公开导出的 `pub` 符号 |
+| **`E0501_UNPAIRED_MODULE`** | Phase 1 | 包内导出的模块缺失配对的 `.jni` 蓝图或 `.jn` 实现文件 | 补齐配对的 `<mod>.jni` 文学化蓝图与 `<mod>.jn` 实现 |
+| **`E0502_CIRCULAR_DEPENDENCY`** | Phase 1 | 模块 `import` 依赖图存在环路（`mod_a -> mod_b -> mod_a`） | 将共享的数据结构或 `trait` 抽离至独立的底层 `.jni` 模块以打破环路 |
+| **`E0503_CAPABILITY_VIOLATION`** | Phase 2 | 模块请求了超出 `Tapestry.toml` 中 `allow_effects` 沙箱授权范围的受限效应（如 `Net`、`IO`、`Unsafe`） | 移除越权调用，或在 `Tapestry.toml` 经人工审计后显式放开对应效应权限 |
+| **`E0504_UNEXPORTED_MODULE`** | Phase 1 | 导入了未在包根门面 `pkg.jni` 中 `pub mod` 公开导出的内部模块 | 仅导入 `pkg.jni` 公开导出的模块，或在 `pkg.jni` 中显式导出 |
+| **`E0505_UNDECLARED_FFI_IMPORT`** | Phase 2 | 在普通模块中使用黑盒 `import c "<header>.h"` 导入外部 C 头文件 | 使用 `spindle bindgen-c` 生成白盒 `.jni` 蓝图（`@repr(C)` `struct`/`union`/`@bits(N)` + `@extern_c`）后导入该白盒模块 |
+| **`E0506_SEMVER_EFFECT_EXPANSION`** | Phase 3 | 候选版本升级对已有公开函数新增了副作用标签（$E_{\text{new}} \not\subseteq E_{\text{old}}$） | 移除新增副作用，或显式作为主版本破坏性变更发布 |
+| **`E0507_SEMVER_STRENGTHENED_REQUIRES`** | Phase 3 | 候选版本升级收紧了已有公开函数的 `requires` 前置条件，破坏既有调用方 | 恢复原前置条件，或新增独立的受限函数 |
+| **`E0508_SEMVER_WEAKENED_ENSURES`** | Phase 3 | 候选版本升级削弱或删除了已有公开函数的 `ensures` 后置条件保证 | 恢复原后置条件契约保证 |
+| **`E0509_SEMVER_BEHAVIORAL_REGRESSION`** | Phase 3 | 候选 `.jn` 补丁在保持 `.jni` 不变的情况下违反了原 `.jni` 契约或 `@example` 差分验证 | 修复 `.jn` 实现回归，确保 100% 通过原 `.jni` 契约与差分测试 |
+| **`E0510_UNDECLARED_RT_INTRINSIC`** | Phase 2 | 模块在 `.jn` 中绕过 `std::rt::intrinsics` 直接调用底层 `jenny_rt.h` 的 `jn_raw_*`/`jn_scratch_*` 函数，或未声明 `import std::rt::intrinsics` 即调用 `rt_*` 原语 | 在 `.jni` 与 `.jn` 中显式声明 `import std::rt::intrinsics` 并调用带契约的 `rt_*` 函数（或使用上层 `RawBuf`/`Arena` 封装） |
+
+

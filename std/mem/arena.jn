@@ -1,5 +1,7 @@
 module std_mem_arena
 
+import std::rt::intrinsics
+
 impl BumpArena {
     pub fn new(capacity: i64) -> BumpArena ! ArenaError {
         return BumpArena { capacity: capacity, used: 0, allocs: 0, peak_used: 0 }
@@ -39,8 +41,8 @@ pub fn immix_spawn_node(id: i64, payload: i64, next: ^ImmixNode?) -> ^ImmixNode 
 }
 
 pub fn immix_collect_keep_two(r1: ^ImmixNode, r2: ^ImmixNode) -> i64 {
-    jn_gc_begin_mark()
+    val _ = rt_gc_begin_mark()
     jn_gc_mark_ptr(r1)
     jn_gc_mark_ptr(r2)
-    return jn_gc_sweep_epoch()
+    return rt_gc_sweep_epoch()
 }

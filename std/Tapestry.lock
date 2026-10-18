@@ -3,16 +3,38 @@
   "package": "std",
   "version": "0.2.0-alpha2",
   "allow_effects": [],
-  "package_jni_abi_merkle_root": "f81d85c2aa040406",
-  "package_jn_impl_merkle_root": "9598906973faa1db",
-  "module_count": 12,
+  "package_jni_abi_merkle_root": "57ce79531611e8d7",
+  "package_jn_impl_merkle_root": "ac6e2c2340d827a0",
+  "module_count": 15,
   "modules": {
+    "std::rt::intrinsics": {
+      "jni": "rt/intrinsics.jni",
+      "jn": "rt/intrinsics.jn",
+      "jni_abi_hash": "f9d1306c83e8afea",
+      "jn_impl_hash": "51ba5acfb64c9665",
+      "imports": [],
+      "effects": [
+        "AllocNative"
+      ]
+    },
+    "std::ffi::c_abi": {
+      "jni": "ffi/c_abi.jni",
+      "jn": "ffi/c_abi.jn",
+      "jni_abi_hash": "1b5ca51f3767ceda",
+      "jn_impl_hash": "ae85364fe1d279b7",
+      "imports": [],
+      "effects": [
+        "FFI"
+      ]
+    },
     "std::mem::raw_buf": {
       "jni": "mem/raw_buf.jni",
       "jn": "mem/raw_buf.jn",
-      "jni_abi_hash": "5f5ec980eb51a4cc",
-      "jn_impl_hash": "21b5bd405ad5976b",
-      "imports": [],
+      "jni_abi_hash": "68b05d4c3b59fc32",
+      "jn_impl_hash": "76878a645001223b",
+      "imports": [
+        "std::rt::intrinsics"
+      ],
       "effects": [
         "AllocNative"
       ]
@@ -20,9 +42,11 @@
     "std::mem::arena": {
       "jni": "mem/arena.jni",
       "jn": "mem/arena.jn",
-      "jni_abi_hash": "d7950e55da9d875d",
-      "jn_impl_hash": "c9482b7de0306c34",
-      "imports": [],
+      "jni_abi_hash": "1f51bb1d34c7e479",
+      "jn_impl_hash": "2b423ab465858e09",
+      "imports": [
+        "std::rt::intrinsics"
+      ],
       "effects": [
         "AllocGC",
         "AllocRegion"
@@ -56,7 +80,7 @@
       "jni": "collections/hash_map.jni",
       "jn": "collections/hash_map.jn",
       "jni_abi_hash": "07a420b6409f02e0",
-      "jn_impl_hash": "7cda01fc5eefa497",
+      "jn_impl_hash": "9c851f12f98c53c2",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -79,17 +103,32 @@
     "std::str::str_view": {
       "jni": "str/str_view.jni",
       "jn": "str/str_view.jn",
-      "jni_abi_hash": "12b727cc3d5783c8",
-      "jn_impl_hash": "78dccb27b4ee31e5",
+      "jni_abi_hash": "f2888949a79aed0a",
+      "jn_impl_hash": "736a378542c36297",
       "imports": [],
       "effects": []
     },
     "std::str::string_buf": {
       "jni": "str/string_buf.jni",
       "jn": "str/string_buf.jn",
-      "jni_abi_hash": "928fff9213962e21",
-      "jn_impl_hash": "addd68c714b7eb0b",
+      "jni_abi_hash": "e84ed854afa11cd8",
+      "jn_impl_hash": "f00f4f0c3284b117",
       "imports": [
+        "std::rt::intrinsics",
+        "std::mem::raw_buf"
+      ],
+      "effects": [
+        "AllocGC",
+        "AllocNative"
+      ]
+    },
+    "std::str::fmt": {
+      "jni": "str/fmt.jni",
+      "jn": "str/fmt.jn",
+      "jni_abi_hash": "dc9641c99fd312fa",
+      "jn_impl_hash": "9e7c92a3e1de0fe9",
+      "imports": [
+        "std::rt::intrinsics",
         "std::mem::raw_buf"
       ],
       "effects": [

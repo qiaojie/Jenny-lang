@@ -496,6 +496,14 @@ static inline jn_str jn_str_slice(jn_str s, int64_t start, int64_t end) {
     return r;
 }
 
+static inline jn_str jn_str_sub(jn_str s, int64_t rel_off, int64_t sub_len) {
+    if (rel_off < 0 || sub_len < 0 || (size_t)(rel_off + sub_len) > s.len) {
+        jn_contract_fail("slice_bounds", "jn_str_sub", "0 <= rel_off && 0 <= sub_len && rel_off + sub_len <= s.len");
+    }
+    jn_str r = { s.ptr + rel_off, (size_t)sub_len };
+    return r;
+}
+
 static inline int64_t jn_str_byte_at(jn_str s, int64_t idx) {
     if (idx < 0 || (size_t)idx >= s.len) {
         jn_contract_fail("index_bounds", "jn_str_byte_at", "0 <= idx < s.len");
@@ -505,6 +513,408 @@ static inline int64_t jn_str_byte_at(jn_str s, int64_t idx) {
 
 static inline int64_t jn_str_len(jn_str s) {
     return (int64_t)s.len;
+}
+
+/* =========================================================================
+ * 5c. 24-Byte SSO Immutable Value String (`String` / `JnString`)
+ *     - Mode 0 (SSO Inline, len <= 22): 100% stack-inline inside 24 bytes (0 heap alloc)
+ *     - Mode 1 (Static .rodata literal): Zero-alloc pointer + length to .rodata
+ *     - Mode 2 (Immix Shared Heap, len > 22): Shared immutable UTF-8 buffer on Immix block
+ * ========================================================================= */
+#define JN_SSO_MAX_LEN 22
+
+typedef union JnString {
+    struct {
+        uint8_t mode_tag;       /* 0 = SSO inline (<=22 bytes) */
+        uint8_t sso_len;        /* 0..22 */
+        char    inline_bytes[JN_SSO_MAX_LEN];
+    } sso;
+    struct {
+        uint8_t     mode_tag;   /* 1 = Static .rodata, 2 = Immix GC shared */
+        uint8_t     _pad[7];
+        size_t      len;
+        const char* ptr;
+    } ext;
+} JnString;
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(JnString) == 24, "JnString must be strictly 24 bytes (SSO 3x 64-bit registers)");
+#else
+typedef char jn_static_assert_string_24_bytes[(sizeof(JnString) == 24) ? 1 : -1];
+#endif
+
+static inline JnString JnString_from_str(jn_str s) {
+    JnString out;
+    memset(&out, 0, sizeof(JnString));
+    if (s.len <= JN_SSO_MAX_LEN) {
+        out.sso.mode_tag = 0;
+        out.sso.sso_len = (uint8_t)s.len;
+        if (s.len > 0 && s.ptr) {
+            memcpy(out.sso.inline_bytes, s.ptr, s.len);
+        }
+    } else {
+        char* gc_buf = (char*)jn_gc_alloc(s.len + 1);
+        memcpy(gc_buf, s.ptr, s.len);
+        gc_buf[s.len] = '\0';
+        out.ext.mode_tag = 2;
+        out.ext.len = s.len;
+        out.ext.ptr = gc_buf;
+    }
+    return out;
+}
+
+static inline JnString JnString_from_static(jn_str s) {
+    JnString out;
+    memset(&out, 0, sizeof(JnString));
+    out.ext.mode_tag = 1;
+    out.ext.len = s.len;
+    out.ext.ptr = s.ptr;
+    return out;
+}
+
+static inline int64_t jn_string_len(JnString s) {
+    return (s.sso.mode_tag == 0) ? (int64_t)s.sso.sso_len : (int64_t)s.ext.len;
+}
+
+static inline bool jn_string_is_sso(JnString s) {
+    return s.sso.mode_tag == 0;
+}
+
+static inline jn_str jn_string_as_str(const JnString* s) {
+    if (s->sso.mode_tag == 0) {
+        return (jn_str){ .ptr = s->sso.inline_bytes, .len = (size_t)s->sso.sso_len };
+    }
+    return (jn_str){ .ptr = s->ext.ptr, .len = s->ext.len };
+}
+
+static inline int64_t jn_string_byte_at(JnString s, int64_t idx) {
+    int64_t n = jn_string_len(s);
+    if (idx < 0 || idx >= n) {
+        jn_contract_fail("index_bounds", "jn_string_byte_at", "0 <= idx < s.len");
+    }
+    const char* p = (s.sso.mode_tag == 0) ? s.sso.inline_bytes : s.ext.ptr;
+    return (int64_t)(uint8_t)p[idx];
+}
+
+static inline bool jn_string_eq_str(JnString s, jn_str target) {
+    size_t n = (s.sso.mode_tag == 0) ? (size_t)s.sso.sso_len : s.ext.len;
+    if (n != target.len) return false;
+    if (n == 0) return true;
+    const char* p = (s.sso.mode_tag == 0) ? s.sso.inline_bytes : s.ext.ptr;
+    return memcmp(p, target.ptr, n) == 0;
+}
+
+/* =========================================================================
+ * 5d. Zero-Parse Typed Formatting, Scratch Arena & RawBuf-to-String Primitives
+ * ========================================================================= */
+#define JN_SCRATCH_ARENA_WORDS 16384
+static int64_t g_jn_scratch_arena_buf[JN_SCRATCH_ARENA_WORDS];
+static int64_t g_jn_scratch_arena_used = 0;
+
+static inline int64_t jn_scratch_arena_mark(void) {
+    return g_jn_scratch_arena_used;
+}
+
+static inline int64_t jn_scratch_arena_alloc(int64_t cap) {
+    if (cap <= 0) return 0;
+    if (g_jn_scratch_arena_used + cap > JN_SCRATCH_ARENA_WORDS) {
+        g_jn_scratch_arena_used = 0;
+    }
+    if (cap > JN_SCRATCH_ARENA_WORDS) {
+        jn_contract_fail("scratch_arena_overflow", "jn_scratch_arena_alloc", "cap <= JN_SCRATCH_ARENA_WORDS");
+    }
+    int64_t* base = &g_jn_scratch_arena_buf[g_jn_scratch_arena_used];
+    g_jn_scratch_arena_used += cap;
+    return (int64_t)(intptr_t)base;
+}
+
+static inline int64_t jn_scratch_arena_release(int64_t mark) {
+    if (mark >= 0 && mark <= g_jn_scratch_arena_used) {
+        g_jn_scratch_arena_used = mark;
+    }
+    return 0;
+}
+
+static inline int64_t jn_raw_put_str(int64_t raw_ptr, int64_t write_off, jn_str s) {
+    if (s.len == 0) return write_off;
+    if (raw_ptr == 0 || write_off < 0) {
+        jn_contract_fail("raw_buf_bounds", "jn_raw_put_str", "raw_ptr != 0 && write_off >= 0");
+    }
+    int64_t* dst = (int64_t*)(intptr_t)raw_ptr;
+    for (size_t i = 0; i < s.len; i++) {
+        dst[write_off + (int64_t)i] = (int64_t)(uint8_t)s.ptr[i];
+    }
+    return write_off + (int64_t)s.len;
+}
+
+static inline int64_t jn_raw_put_string(int64_t raw_ptr, int64_t write_off, JnString s) {
+    return jn_raw_put_str(raw_ptr, write_off, jn_string_as_str(&s));
+}
+
+static inline int64_t jn_raw_put_i64(int64_t raw_ptr, int64_t write_off, int64_t val) {
+    if (raw_ptr == 0 || write_off < 0) {
+        jn_contract_fail("raw_buf_bounds", "jn_raw_put_i64", "raw_ptr != 0 && write_off >= 0");
+    }
+    int64_t* dst = (int64_t*)(intptr_t)raw_ptr;
+    int64_t cur = write_off;
+    uint64_t uval;
+    if (val < 0) {
+        dst[cur++] = (int64_t)'-';
+        uval = (uint64_t)(-(val + 1)) + 1ULL;
+    } else {
+        uval = (uint64_t)val;
+    }
+    if (uval == 0) {
+        dst[cur++] = (int64_t)'0';
+        return cur;
+    }
+    uint8_t rev_digits[24];
+    int d_cnt = 0;
+    while (uval > 0) {
+        rev_digits[d_cnt++] = (uint8_t)('0' + (uval % 10ULL));
+        uval /= 10ULL;
+    }
+    for (int i = d_cnt - 1; i >= 0; i--) {
+        dst[cur++] = (int64_t)rev_digits[i];
+    }
+    return cur;
+}
+
+static inline int64_t jn_raw_put_hex_u32(int64_t raw_ptr, int64_t write_off, int64_t val, int64_t digits) {
+    if (raw_ptr == 0 || write_off < 0 || digits < 1 || digits > 8) {
+        jn_contract_fail("raw_buf_bounds", "jn_raw_put_hex_u32", "raw_ptr != 0 && write_off >= 0 && digits in 1..8");
+    }
+    static const char hex_lut[16] = "0123456789abcdef";
+    int64_t* dst = (int64_t*)(intptr_t)raw_ptr;
+    uint32_t u = (uint32_t)val;
+    for (int64_t i = 0; i < digits; i++) {
+        uint32_t shift = (uint32_t)((digits - 1 - i) * 4);
+        uint32_t nib = (u >> shift) & 0xFu;
+        dst[write_off + i] = (int64_t)(uint8_t)hex_lut[nib];
+    }
+    return write_off + digits;
+}
+
+static inline int64_t jn_raw_put_hex_upper_u32(int64_t raw_ptr, int64_t write_off, int64_t val, int64_t digits) {
+    if (raw_ptr == 0 || write_off < 0 || digits < 1 || digits > 8) {
+        jn_contract_fail("raw_buf_bounds", "jn_raw_put_hex_upper_u32", "raw_ptr != 0 && write_off >= 0 && digits in 1..8");
+    }
+    static const char hex_lut[16] = "0123456789ABCDEF";
+    int64_t* dst = (int64_t*)(intptr_t)raw_ptr;
+    uint32_t u = (uint32_t)val;
+    for (int64_t i = 0; i < digits; i++) {
+        uint32_t shift = (uint32_t)((digits - 1 - i) * 4);
+        uint32_t nib = (u >> shift) & 0xFu;
+        dst[write_off + i] = (int64_t)(uint8_t)hex_lut[nib];
+    }
+    return write_off + digits;
+}
+
+static inline int64_t jn_raw_put_pad_zero(int64_t raw_ptr, int64_t write_off, int64_t val, int64_t width) {
+    if (raw_ptr == 0 || write_off < 0 || width < 1 || width > 20) {
+        jn_contract_fail("raw_buf_bounds", "jn_raw_put_pad_zero", "raw_ptr != 0 && write_off >= 0 && width in 1..20");
+    }
+    int64_t* dst = (int64_t*)(intptr_t)raw_ptr;
+    int64_t cur = write_off;
+    uint64_t uval;
+    int sign_len = 0;
+    if (val < 0) {
+        dst[cur++] = (int64_t)'-';
+        uval = (uint64_t)(-(val + 1)) + 1ULL;
+        sign_len = 1;
+    } else {
+        uval = (uint64_t)val;
+    }
+    uint8_t rev_digits[24];
+    int d_cnt = 0;
+    if (uval == 0) {
+        rev_digits[d_cnt++] = (uint8_t)'0';
+    } else {
+        while (uval > 0) {
+            rev_digits[d_cnt++] = (uint8_t)('0' + (uval % 10ULL));
+            uval /= 10ULL;
+        }
+    }
+    int pad = (int)width - sign_len - d_cnt;
+    while (pad > 0) {
+        dst[cur++] = (int64_t)'0';
+        pad--;
+    }
+    for (int i = d_cnt - 1; i >= 0; i--) {
+        dst[cur++] = (int64_t)rev_digits[i];
+    }
+    return cur;
+}
+
+static inline int64_t jn_raw_put_bin_u32(int64_t raw_ptr, int64_t write_off, int64_t val, int64_t bits) {
+    if (raw_ptr == 0 || write_off < 0 || bits < 1 || bits > 32) {
+        jn_contract_fail("raw_buf_bounds", "jn_raw_put_bin_u32", "raw_ptr != 0 && write_off >= 0 && bits in 1..32");
+    }
+    int64_t* dst = (int64_t*)(intptr_t)raw_ptr;
+    uint32_t u = (uint32_t)val;
+    for (int64_t i = 0; i < bits; i++) {
+        uint32_t shift = (uint32_t)(bits - 1 - i);
+        uint32_t bit = (u >> shift) & 1u;
+        dst[write_off + i] = (int64_t)(bit ? '1' : '0');
+    }
+    return write_off + bits;
+}
+
+static inline int64_t jn_raw_put_grouped_i64(int64_t raw_ptr, int64_t write_off, int64_t val, int64_t culture_id) {
+    if (raw_ptr == 0 || write_off < 0) {
+        jn_contract_fail("raw_buf_bounds", "jn_raw_put_grouped_i64", "raw_ptr != 0 && write_off >= 0");
+    }
+    int64_t* dst = (int64_t*)(intptr_t)raw_ptr;
+    int64_t cur = write_off;
+    uint64_t uval;
+    if (val < 0) {
+        dst[cur++] = (int64_t)'-';
+        uval = (uint64_t)(-(val + 1)) + 1ULL;
+    } else {
+        uval = (uint64_t)val;
+    }
+    if (uval == 0) {
+        dst[cur++] = (int64_t)'0';
+        return cur;
+    }
+    /* Culture separator: 2 == Culture.DeDE uses '.', others (Invariant/EnUS/ZhCN) use ',' */
+    char sep = (culture_id == 2) ? '.' : ',';
+    uint8_t rev_digits[24];
+    int d_cnt = 0;
+    while (uval > 0) {
+        rev_digits[d_cnt++] = (uint8_t)('0' + (uval % 10ULL));
+        uval /= 10ULL;
+    }
+    for (int i = d_cnt - 1; i >= 0; i--) {
+        dst[cur++] = (int64_t)rev_digits[i];
+        if (i > 0 && (i % 3) == 0) {
+            dst[cur++] = (int64_t)(uint8_t)sep;
+        }
+    }
+    return cur;
+}
+
+static inline int64_t jn_raw_put_bool(int64_t raw_ptr, int64_t write_off, bool flag) {
+    return jn_raw_put_str(raw_ptr, write_off, flag ? jn_mk_str("true") : jn_mk_str("false"));
+}
+
+static inline bool jn_raw_eq_str(int64_t raw_ptr, int64_t len, jn_str target) {
+    if (len < 0 || (size_t)len != target.len) return false;
+    if (len == 0) return true;
+    if (raw_ptr == 0) return false;
+    const int64_t* src = (const int64_t*)(intptr_t)raw_ptr;
+    for (size_t i = 0; i < target.len; i++) {
+        if ((uint8_t)src[i] != (uint8_t)target.ptr[i]) return false;
+    }
+    return true;
+}
+
+static inline JnString jn_raw_to_sso_string(int64_t raw_ptr, int64_t start_off, int64_t sub_len) {
+    JnString out;
+    memset(&out, 0, sizeof(JnString));
+    if (sub_len <= 0) {
+        out.sso.mode_tag = 0;
+        out.sso.sso_len = 0;
+        return out;
+    }
+    if (raw_ptr == 0 || start_off < 0) {
+        jn_contract_fail("raw_buf_bounds", "jn_raw_to_sso_string", "raw_ptr != 0 && start_off >= 0");
+    }
+    const int64_t* src = ((const int64_t*)(intptr_t)raw_ptr) + start_off;
+    if (sub_len <= JN_SSO_MAX_LEN) {
+        out.sso.mode_tag = 0;
+        out.sso.sso_len = (uint8_t)sub_len;
+        for (int64_t i = 0; i < sub_len; i++) {
+            out.sso.inline_bytes[i] = (char)(uint8_t)src[i];
+        }
+    } else {
+        char* gc_buf = (char*)jn_gc_alloc((size_t)sub_len + 1u);
+        for (int64_t i = 0; i < sub_len; i++) {
+            gc_buf[i] = (char)(uint8_t)src[i];
+        }
+        gc_buf[sub_len] = '\0';
+        out.ext.mode_tag = 2;
+        out.ext.len = (size_t)sub_len;
+        out.ext.ptr = gc_buf;
+    }
+    return out;
+}
+
+typedef struct JnFmtScratchFrame {
+    int64_t mark;
+    int64_t ptr;
+    int64_t len;
+    int64_t culture_id;
+} JnFmtScratchFrame;
+
+static JnFmtScratchFrame g_jn_fmt_stack[8];
+static int g_jn_fmt_depth = 0;
+
+static inline void jn_fmt_begin(int64_t culture_id) {
+    if (g_jn_fmt_depth >= 8) {
+        jn_contract_fail("fmt_nesting_overflow", "jn_fmt_begin", "g_jn_fmt_depth < 8");
+    }
+    int64_t mark = jn_scratch_arena_mark();
+    int64_t ptr = jn_scratch_arena_alloc(512);
+    g_jn_fmt_stack[g_jn_fmt_depth].mark = mark;
+    g_jn_fmt_stack[g_jn_fmt_depth].ptr = ptr;
+    g_jn_fmt_stack[g_jn_fmt_depth].len = 0;
+    g_jn_fmt_stack[g_jn_fmt_depth].culture_id = culture_id;
+    g_jn_fmt_depth++;
+}
+
+static inline void jn_fmt_arg_str(jn_str s) {
+    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
+    f->len = jn_raw_put_str(f->ptr, f->len, s);
+}
+
+static inline void jn_fmt_arg_string(JnString s) {
+    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
+    f->len = jn_raw_put_string(f->ptr, f->len, s);
+}
+
+static inline void jn_fmt_arg_i64(int64_t v) {
+    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
+    f->len = jn_raw_put_i64(f->ptr, f->len, v);
+}
+
+static inline void jn_fmt_arg_bool(bool b) {
+    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
+    f->len = jn_raw_put_bool(f->ptr, f->len, b);
+}
+
+static inline void jn_fmt_arg_grouped(int64_t v) {
+    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
+    f->len = jn_raw_put_grouped_i64(f->ptr, f->len, v, f->culture_id);
+}
+
+static inline void jn_fmt_arg_hex_lower(int64_t v, int64_t digits) {
+    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
+    f->len = jn_raw_put_hex_u32(f->ptr, f->len, v, digits);
+}
+
+static inline void jn_fmt_arg_hex_upper(int64_t v, int64_t digits) {
+    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
+    f->len = jn_raw_put_hex_upper_u32(f->ptr, f->len, v, digits);
+}
+
+static inline void jn_fmt_arg_pad_zero(int64_t v, int64_t width) {
+    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
+    f->len = jn_raw_put_pad_zero(f->ptr, f->len, v, width);
+}
+
+static inline void jn_fmt_arg_bin(int64_t v, int64_t bits) {
+    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
+    f->len = jn_raw_put_bin_u32(f->ptr, f->len, v, bits);
+}
+
+static inline JnString jn_fmt_end(int _seq) {
+    (void)_seq;
+    g_jn_fmt_depth--;
+    JnFmtScratchFrame f = g_jn_fmt_stack[g_jn_fmt_depth];
+    JnString res = jn_raw_to_sso_string(f.ptr, 0, f.len);
+    jn_scratch_arena_release(f.mark);
+    return res;
 }
 
 /* =========================================================================
@@ -535,6 +945,13 @@ static inline int64_t jenny_c_memcmp_prefix(jn_raw_ptr a, jn_raw_ptr b, int64_t 
     if (!a || !b || n < 0) return -1;
     return (int64_t)memcmp(a, b, (size_t)n);
 }
+
+#include "../../std/ffi/c_frame_abi.h"
+
+#define jenny_c_sizeof_frame(hdr) ((int64_t)sizeof(hdr))
+#define jenny_c_sizeof_union(u)   ((int64_t)sizeof(u))
+#define jenny_c_frame_word0(hdr)  jenny_c_abi_frame_word0(&(hdr), sizeof(hdr))
+
 
 /* =========================================================================
  * 7. Three-Track Closure Runtime (`fn`, `*fn[own ...]`, `^fn`)

@@ -1,0 +1,90 @@
+module std_str_fmt
+
+import std::rt::intrinsics
+import std::mem::raw_buf
+
+pub fn format_kv_hex(key: str, id: i64, hex_val: i64, hex_digits: i64, ok: bool) -> String ! FmtError {
+    return str::format(key, "=", id, ",hex=0x", (hex_val, FmtSpec.HexLower, hex_digits), ",ok=", ok)
+}
+
+pub fn format_grouped_amount(culture: Culture, prefix: str, amount: i64, unit: str) -> String {
+    return str::format_with(culture, prefix, (amount, FmtSpec.GroupedInt), unit)
+}
+
+impl FmtBuffer {
+    pub fn in_arena(cap: i64) -> FmtBuffer ! FmtError {
+        val mark = rt_scratch_mark()
+        val ptr = rt_scratch_alloc(cap)
+        val raw = RawBuf { ptr: ptr, cap: cap }
+        return FmtBuffer { buf: raw, len: 0, cap: cap, arena_mark: mark }
+    }
+
+    pub fn with_capacity(cap: i64) -> FmtBuffer ! FmtError {
+        val raw = RawBuf.new(cap)?
+        return FmtBuffer { buf: raw, len: 0, cap: cap, arena_mark: -1 }
+    }
+
+    pub fn len(self) -> i64 {
+        return self.len
+    }
+
+    pub fn capacity(self) -> i64 {
+        return self.cap
+    }
+
+    pub fn clear(mut self) -> i64 {
+        self.len = 0
+        return 0
+    }
+
+    pub fn put_str(mut self, s: str) -> i64 ! FmtError {
+        self.len = rt_raw_put_str(self.buf.ptr, self.len, s)
+        return self.len
+    }
+
+    pub fn put_i64(mut self, val: i64) -> i64 ! FmtError {
+        self.len = rt_raw_put_i64(self.buf.ptr, self.len, val)
+        return self.len
+    }
+
+    pub fn put_hex_u32(mut self, val: i64, digits: i64) -> i64 ! FmtError {
+        self.len = rt_raw_put_hex_u32(self.buf.ptr, self.len, val, digits)
+        return self.len
+    }
+
+    pub fn put_pad_zero(mut self, val: i64, width: i64) -> i64 ! FmtError {
+        self.len = rt_raw_put_pad_zero(self.buf.ptr, self.len, val, width)
+        return self.len
+    }
+
+    pub fn put_bool(mut self, flag: bool) -> i64 ! FmtError {
+        self.len = rt_raw_put_bool(self.buf.ptr, self.len, flag)
+        return self.len
+    }
+
+    pub fn equals_str(self, target: str) -> bool {
+        return rt_raw_eq_str(self.buf.ptr, self.len, target)
+    }
+
+    pub fn to_sso_string(self) -> String {
+        return rt_raw_to_sso_string(self.buf.ptr, 0, self.len)
+    }
+
+    pub fn slice_to_sso(self, start: i64, sub_len: i64) -> String ! FmtError {
+        return rt_raw_to_sso_string(self.buf.ptr, start, sub_len)
+    }
+
+    pub fn drop_fmt(mut self) -> i64 {
+        if self.arena_mark >= 0 {
+            val _ = rt_scratch_release(self.arena_mark)
+            self.buf.ptr = 0
+            self.buf.cap = 0
+        } else {
+            val _ = self.buf.release()
+        }
+        self.len = 0
+        self.cap = 0
+        self.arena_mark = -1
+        return 0
+    }
+}

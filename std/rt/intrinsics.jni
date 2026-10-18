@@ -1,0 +1,140 @@
+# `std::rt::intrinsics` — Layer-0 运行时原语蓝图 (`jenny_rt.h` 白盒形式化契约接口)
+
+在传统系统编程语言中，编译器与底层运行时库（如 C 的 `libc` 内部辅助函数、Rust 的 `core::intrinsics` 或 Go 的 `runtime` 包）通常对上层工具链或 AI Agent 表现为隐式黑盒：上层标准库代码直接调用底层原语，却缺乏机器可读的前后置条件（Pre/Post-conditions）与效应签名（Effect Signatures）。
+
+在 Jenny 的 **全栈白盒契约架构** 中，即便是最底层的 C99 运行时头文件（`compiler/jenny-flow/jenny_rt.h`），也必须通过 **`std::rt::intrinsics`** 蓝图提供 100% 形式化的 `.jni` 契约描述：
+1. **对 AI 编码代理完全透明**：当 `spindle context` 为上层模块（如 `std::mem::raw_buf` 或 `std::str::fmt`）打包上下文时，`std::rt::intrinsics.jni` 作为可达依赖图（DAG）的根节点被自动纳入，AI 无需猜测任何 C 运行时函数名，即可精确获知每个底层原语的参数类型、效应标签与边界契约；
+2. **编译器织入原语级契约守卫**：所有 `rt_*` 原语在转译为 C99 时均自动织入 `requires` 与 `ensures` 断言，确保任何上层 `.jn` 模块传入非法指针、负偏移或超限容量时在进入 `jenny_rt.h` 前即被精准拦截；
+3. **包管理器白盒边界强约束 (`E0510_UNDECLARED_RT_INTRINSIC`)**：`Spindle` 规定全标准库仅 `std::rt::intrinsics` 允许直接绑定 `jenny_rt.h` 的 `jn_raw_*` / `jn_scratch_*` C 宏，任何其他 `.jn` 模块若绕过 `std::rt::intrinsics` 私自调用底层 `jn_raw_*` 或未声明 `import std::rt::intrinsics`，将被 `spindle audit` 静态阻断。
+
+```jenny
+module std_rt_intrinsics
+
+pub fn rt_raw_alloc(cap: i64) -> i64
+    effects [AllocNative]
+    requires cap >= 0 && cap <= 1048576
+    ensures (cap == 0 && result == 0) || (cap > 0 && result != 0)
+
+pub fn rt_raw_realloc(old_ptr: i64, old_cap: i64, new_cap: i64) -> i64
+    effects [AllocNative, Mutate]
+    requires old_cap >= 0 && new_cap >= 0 && new_cap <= 1048576
+    ensures (new_cap == 0 && result == 0) || (new_cap > 0 && result != 0)
+
+pub fn rt_raw_free(raw_ptr: i64) -> i64
+    effects [Mutate]
+    ensures result == 0
+
+pub fn rt_raw_get(raw_ptr: i64, idx: i64) -> i64
+    effects []
+    requires raw_ptr != 0 && idx >= 0
+
+pub fn rt_raw_set(raw_ptr: i64, idx: i64, val: i64) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && idx >= 0
+    ensures result == val
+
+pub fn rt_raw_copy(dst_ptr: i64, dst_off: i64, src_ptr: i64, src_off: i64, count: i64) -> i64
+    effects [Mutate]
+    requires count >= 0 && dst_off >= 0 && src_off >= 0
+    ensures result == count
+
+pub fn rt_scratch_mark() -> i64
+    effects []
+    ensures result >= 0
+
+pub fn rt_scratch_alloc(cap: i64) -> i64
+    effects []
+    requires cap >= 0 && cap <= 16384
+    ensures (cap == 0 && result == 0) || (cap > 0 && result != 0)
+
+pub fn rt_scratch_release(mark: i64) -> i64
+    effects [Mutate]
+    requires mark >= 0
+    ensures result == 0
+
+pub fn rt_raw_put_str(raw_ptr: i64, write_off: i64, s: str) -> i64
+    effects [Mutate]
+    requires write_off >= 0
+    ensures result == write_off + s.len()
+
+pub fn rt_raw_put_i64(raw_ptr: i64, write_off: i64, val: i64) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && write_off >= 0
+    ensures result > write_off && result <= write_off + 21
+
+pub fn rt_raw_put_hex_u32(raw_ptr: i64, write_off: i64, val: i64, digits: i64) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && write_off >= 0 && digits >= 1 && digits <= 8
+    ensures result == write_off + digits
+
+pub fn rt_raw_put_pad_zero(raw_ptr: i64, write_off: i64, val: i64, width: i64) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && write_off >= 0 && width >= 1 && width <= 20
+    ensures result >= write_off + width
+
+pub fn rt_raw_put_bool(raw_ptr: i64, write_off: i64, flag: bool) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && write_off >= 0
+    ensures (flag && result == write_off + 4) || (!flag && result == write_off + 5)
+
+pub fn rt_raw_eq_str(raw_ptr: i64, len: i64, target: str) -> bool
+    effects []
+    requires len >= 0
+    ensures !result || len == target.len()
+
+pub fn rt_raw_to_sso_string(raw_ptr: i64, start: i64, len: i64) -> String
+    effects []
+    requires start >= 0 && len >= 0
+    ensures result.len() == len
+    ensures (len <= 22 && result.is_sso()) || (len > 22 && !result.is_sso())
+
+pub fn rt_gc_begin_mark() -> i64
+    effects [Mutate]
+    ensures result == 0
+
+pub fn rt_gc_sweep_epoch() -> i64
+    effects [Mutate]
+    ensures result >= 0
+
+@example("EX-STD-RT-01: raw heap intrinsics alloc, set, get, copy, realloc, and leak-free release") {
+    val p1 = rt_raw_alloc(4)
+    assert(p1 != 0)
+    assert(active_native_boxes() == 1)
+
+    val _ = rt_raw_set(p1, 0, 101)
+    val _ = rt_raw_set(p1, 1, 202)
+    assert(rt_raw_get(p1, 0) == 101)
+    assert(rt_raw_get(p1, 1) == 202)
+
+    val _ = rt_raw_copy(p1, 2, p1, 0, 2)
+    assert(rt_raw_get(p1, 2) == 101)
+    assert(rt_raw_get(p1, 3) == 202)
+
+    val p2 = rt_raw_realloc(p1, 4, 8)
+    assert(p2 != 0)
+    assert(rt_raw_get(p2, 3) == 202)
+
+    val _ = rt_raw_free(p2)
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-RT-02: scratch arena and SSO string formatting intrinsics with zero heap allocation") {
+    val mark = rt_scratch_mark()
+    val sp = rt_scratch_alloc(32)
+    assert(sp != 0)
+    assert(active_native_boxes() == 0)
+
+    var off = rt_raw_put_str(sp, 0, "rt=")
+    off = rt_raw_put_i64(sp, off, 42)
+    off = rt_raw_put_str(sp, off, ",hex=")
+    off = rt_raw_put_hex_u32(sp, off, 255, 2)
+    assert(rt_raw_eq_str(sp, off, "rt=42,hex=ff"))
+
+    val s = rt_raw_to_sso_string(sp, 0, off)
+    assert(s.is_sso())
+    assert(s.eq_str("rt=42,hex=ff"))
+
+    val _ = rt_scratch_release(mark)
+    assert(active_native_boxes() == 0)
+}
+```

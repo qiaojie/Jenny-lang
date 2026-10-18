@@ -31,4 +31,8 @@ impl StrSliceView {
     pub fn sub_slice(self, rel_off: i64, sub_len: i64) -> StrSliceView ! StrError {
         return StrSliceView { start: self.start + rel_off, len: sub_len, source_cap: self.source_cap }
     }
+
+    pub fn slice_str(self, raw: str) -> str ! StrError {
+        return raw.sub_str(self.start, self.len)
+    }
 }

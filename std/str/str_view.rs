@@ -71,6 +71,15 @@ impl StrSliceView {
             source_cap: self.source_cap,
         })
     }
+
+    pub fn slice_str<'a>(&self, raw: &'a str) -> Result<&'a str, StrError> {
+        if (raw.len() as isize) < self.start + self.len {
+            return Err(StrError::SliceOutOfRange);
+        }
+        let s = self.start as usize;
+        let e = (self.start + self.len) as usize;
+        Ok(&raw[s..e])
+    }
 }
 
 #[cfg(test)]
@@ -79,20 +88,29 @@ mod tests {
 
     #[test]
     fn ex_std_strview_01_sub_slice_advance_truncate() {
-        let mut view = StrSliceView::from_bounds(4, 20, 64).unwrap();
-        assert_eq!(view.len(), 20);
+        let raw = "0123JennyNativeStrSlice456789";
+        let mut view = StrSliceView::from_bounds(4, 19, 29).unwrap();
+        assert_eq!(view.len(), 19);
         assert!(!view.is_empty());
-        assert_eq!(view.end_offset(), 24);
+        assert_eq!(view.end_offset(), 23);
 
-        let sub = view.sub_slice(2, 8).unwrap();
-        assert_eq!(sub.start, 6);
-        assert_eq!(sub.len, 8);
-        assert_eq!(sub.end_offset(), 14);
+        let extracted = view.slice_str(raw).unwrap();
+        assert_eq!(extracted.len(), 19);
+        assert_eq!(extracted.as_bytes()[0], 74);
+        assert_eq!(extracted, "JennyNativeStrSlice");
 
-        assert_eq!(view.advance(5).unwrap(), 15);
+        let sub = view.sub_slice(5, 6).unwrap();
+        assert_eq!(sub.start, 9);
+        assert_eq!(sub.len, 6);
+        assert_eq!(sub.end_offset(), 15);
+        let sub_s = sub.slice_str(raw).unwrap();
+        assert_eq!(sub_s, "Native");
+
+        assert_eq!(view.advance(5).unwrap(), 14);
         assert_eq!(view.start, 9);
-        assert_eq!(view.truncate_len(10).unwrap(), 10);
-        assert_eq!(view.end_offset(), 19);
+        assert_eq!(view.truncate_len(6).unwrap(), 6);
+        assert_eq!(view.end_offset(), 15);
+        assert_eq!(view.slice_str(raw).unwrap(), "Native");
     }
 
     #[test]
