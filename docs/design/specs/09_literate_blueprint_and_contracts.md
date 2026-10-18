@@ -197,3 +197,61 @@ impl<T: TrivialCopy> RingBuffer<T> {
 }
 ```
 
+---
+
+## 5. 零信任盲测隔离、防走捷径审计（`E0905`）与架构模型根因审计兜底协议 (Zero-Trust Blind-Test & Architect Root-Cause Audit Protocol)
+
+将 `.jni` 拆分为 `jenny_decl` 与 `jenny_test` 两大物理章节，不仅消除了人类阅读时的视觉干扰，更构建了防止 AI 编码代理（Code Agent）**面向测试用例硬编码走捷径（Reward Hacking / Test Overfitting）** 的核心防线。
+
+### 5.1 角色视角物理隔离（Information Asymmetry）
+
+在 Jenny 工具链（`jenny-flow` / `spindle`）调用大模型生成或维护 `.jn` 实现时，严格执行 **“设计全视角、编码盲测视角”** 的信息不对称访问控制：
+
+| 参与主体 | 可见的 `.jni` 内容 | 权限边界与工程目的 |
+| :--- | :--- | :--- |
+| **人类架构师 / 架构设计模型 (`Architect Agent`)** | 顶层 Markdown + ```` ```jenny_decl ```` + ```` ```jenny_test ````（全量可见） | 负责制定模块契约、编写边界验收用例，并在编码模型多次自愈失败后执行全视角根因审计 |
+| **编码实现模型 (`Code Agent`, `Pass@1`)** | **仅可见** 顶层 Markdown + **```` ```jenny_decl ````**（**100% 物理剥离 `jenny_test`**） | 编译器自动调用 `strip_jenny_test_for_agent()` 剥离所有测试块。编码模型只能依据文档说明与 `requires` / `ensures` / `invariant` 推导通用算法，**彻底断绝照抄测试输入的可能**，同时节省 25%~45% 的 Prompt Token |
+| **编译器沙箱 (`jenny-flow` / `spindle test`)** | 全量编译 `.jn` + 自动织入 `jenny_decl` 契约 + 沙箱运行隐藏的 `jenny_test` | 将对编码模型不可见的 `jenny_test` 作为 **盲测验收套件（Holdout Verification Suite）** 执行零信任裁决 |
+
+### 5.2 三道防走捷径防线（Anti-Shortcut Defenses）
+
+1. **防线一：`Pass@1` 盲生模式（Blind Generation）**
+   * 默认所有向 Code Agent 发起的生成请求一律物理剥离 ```` ```jenny_test ```` 章节（及旧版 `@example` 块）。
+2. **防线二：`Heal@2 ~ Heal@3` 契约优先与测试断言脱敏反馈（Desensitized Heal Feedback）**
+   * 当盲测沙箱执行失败进入自愈循环（最多 3 轮：`Pass@1` $\rightarrow$ `Heal@2` $\rightarrow$ `Heal@3`）时：
+     * **契约违例优先**：若触发 `requires`、`ensures` 或 `invariant` 违例，编译器仅向 Code Agent 报告违反的数学契约公式（如 `CRITICAL CONTRACT VIOLATION in push: ensures self.len == old(self.len) + 1`），绝不泄露测试用例源码；
+     * **断言字面量脱敏**：若为 `jenny_test` 断言失败，编译器通过 `desensitize_failed_examples()` 隐去测试专用的魔法字面量输入与期望常数（替换为 `<REDACTED_TEST_LITERAL>`），仅告知失败的测试块意图描述（`test "<描述>"`）与状态偏差类别，防止模型在自愈轮次补写 `if x == <测试输入>` 分支。
+3. **防线三：编译器 AST 反硬编码静态审计（`E0905_TEST_LITERAL_OVERFITTING`）**
+   * 编译器同时解析 `jenny_test` 与 `.jn` 的 Token/AST：
+   * 设 $L_{\text{test}}$ 为 `jenny_test` 中出现的非平凡字面量集合（排除 `-1, 0, 1, 2, true, false, null, ""` 等通用基础常数），$L_{\text{decl}}$ 为 `jenny_decl` 与顶层 Markdown 正文中合法声明的业务常量集合（如协议魔数、固定位宽、默认容量）。
+   * 若 `.jn` 实现代码在条件判断（`if` / `match` / `==` / `!=`）或返回值中出现了任何属于 **$L_{\text{test}} \setminus L_{\text{decl}}$** 的测试专用字面量，编译器立即抛出 **`E0905_TEST_LITERAL_OVERFITTING`（检测到针对测试用例字面量的硬编码走捷径）** 并判定编译失败！
+
+### 5.3 终极兜底策略：`Heal@3` 失败后的架构模型根因审计 (`Architect Root-Cause Audit`)
+
+如果编码模型（Code Agent）经过 **3 轮尝试（`Pass@1` 盲生 + `Heal@2` 修复 + `Heal@3` 修复）** 后依然未能通过编译或 `jenny_test` 盲测，系统**严禁继续盲目重试或向编码模型直接泄题**，而是立即触发 **架构设计模型根因审计兜底协议（`spindle audit` / `Architect Root-Cause Audit`）**：
+
+```mermaid
+flowchart TD
+    A[".jni 蓝图 (Markdown + jenny_decl + jenny_test)"] -->|"strip_jenny_test_for_agent()\n物理剥离 jenny_test"| B["Code Agent 盲生 (Pass@1)"]
+    B --> C{"编译器 + E0905 反作弊\n+ jenny_test 盲测沙箱"}
+    C -->|"100% 通过"| D["✅ 验收通过并落盘 .jn"]
+    C -->|"失败 (Round < 3)"| E["契约优先 + 脱敏反馈\n(Heal@2 / Heal@3)"]
+    E --> B
+    C -->|"3 轮均失败 (Heal@3 Exhausted)"| F["🚨 触发兜底：架构设计模型根因审计\n(Architect Root-Cause Audit)"]
+    F -->|"全视角输入：\n1. 完整 .jni (含 jenny_decl + jenny_test)\n2. Code Agent 3 轮失败的 .jn 历史轨迹\n3. 编译器与沙箱完整报错栈"| G{"三大根因分类裁决"}
+    G -->|"RC1: 蓝图契约缺失/文档歧义\n(BLUEPRINT_UNDERSPECIFIED)"| H1["修订 .jni 的 jenny_decl 契约或 Markdown 说明"]
+    G -->|"RC2: 测试用例自身缺陷\n(TEST_CASE_DEFECT)"| H2["修正 .jni 中错误的 jenny_test 断言"]
+    G -->|"RC3: 编码模型算法推导死胡同\n(ALGORITHMIC_BOTTLENECK)"| H3["出具不泄题的《算法级根因修正处方》\n或升级高阶编码模型重生成"]
+```
+
+#### 架构设计模型（Architect Agent）输出的三大根因分类与闭环动作：
+1. **`RC1_BLUEPRINT_UNDERSPECIFIED`（`.jni` 蓝图契约缺失或文档歧义）**：
+   * **判定依据**：`jenny_test` 检验了某个特定边界行为（例如空切片返回何种错误码、溢出时饱和截断还是报错），但该规则既未写在顶层 Markdown 说明中，也未体现在 `jenny_decl` 的 `requires` / `ensures` 契约里，导致处于盲测态的 Code Agent 根本无法凭空猜出该隐式需求。
+   * **闭环动作**：由架构模型直接在 `<mod>.jni` 的 `jenny_decl` 中补齐缺失的 `requires` / `ensures` 契约或澄清 Markdown 规范。
+2. **`RC2_TEST_CASE_DEFECT`（`jenny_test` 测试用例自身缺陷）**：
+   * **判定依据**：Code Agent 生成的 `.jn` 代码完全符合 `jenny_decl` 的形式化契约与业务逻辑，但 `jenny_test` 中的期望值算错或状态构造有误。
+   * **闭环动作**：由架构模型修正 `<mod>.jni` 第二章 `jenny_test` 中的错误断言。
+3. **`RC3_ALGORITHMIC_BOTTLENECK`（编码模型算法推导瓶颈/死胡同）**：
+   * **判定依据**：`.jni` 的声明契约与测试均 100% 完备正确，但编码模型在连续 3 轮中陷入局部错误模式（如漏更新结构体次要字段、指针/环形索引模运算偏移错误、或顽固使用被禁用的旧语法）。
+   * **闭环动作**：架构模型生成结构化的 **`ArchitectAuditReport`（含精准定位到函数与行号的根因分析 + 不泄露测试字面量的算法级修正处方 `algorithmic_prescription`）**，指导编码模型一次性精准修复，或将该模块标记为需要高阶模型（Pro Tier）接管。
+

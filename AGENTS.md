@@ -42,6 +42,7 @@
    * `.jni` 内部的形式化代码块拆分为两个正交章节（向下兼容单块 ```` ```jenny ````）：
      * **第一章 ```` ```jenny_decl ````（声明与契约区）**：仅放置 `module`、`import`、`pub import`（JS 风格门面重导出，编译器执行零成本按需符号穿透）、`pub error`、`pub enum`、`pub struct`（含 `invariant`）、`pub trait` 及 `pub fn` / `pkg fn` 签名（含 `effects`、`requires`、`ensures`）。`jni_abi_hash` 与 `spindle context` 仅作用于 `jenny_decl`；
      * **第二章 ```` ```jenny_test ````（验收与测试区）**：单行断言直接简写为 **`<expr> => <expected>`** 或 **`<expr> => err(<ErrorVariant>)`**（免写 `@example` 前缀），多行有状态测试写为 **`test "<描述>" { ... }`**（严禁为了测试而在 `jenny_decl` 中暴露伪造的 `pub fn` 辅助函数）；
+     * **零信任盲测隔离与架构模型根因审计铁律**：调用编码模型（Code Agent）生成 `.jn` 时，**必须物理剥离 `jenny_test`**（仅喂入 Markdown 与 `jenny_decl`），并通过 `E0905_TEST_LITERAL_OVERFITTING` 拦截针对测试字面量的硬编码走捷径；若 3 轮修复（`Heal@3`）仍失败，必须触发拥有全视角的**架构设计模型（Architect Agent）执行根因审计（`RC1` 蓝图欠规范 / `RC2` 测试缺陷 / `RC3` 算法死胡同）**；
    * **模块内私有函数（无修饰符 `fn`）仅存在于 `<mod>.jn` 实现文件中**，严禁出现在 `<mod>.jni` 蓝图中。
 4. **控制流与错误处理规范**：
    * 具名函数（`fn`）若返回非 `void`，必须显式书写 `return expr`；

@@ -29,6 +29,7 @@
 | **`GP1-1`** | **Ollama 服务与本地 GPU 推理就绪** | 本地 100% GPU 驻留推理正常响应 | `qwen2.5-coder:3b` 100% GPU 运行，峰值 `53.5 tok/s` | ✅ **PASS** |
 | **`GP1-2`** | **真实模型 `.jni -> .jn` 盲写与自愈闭环** | 在未微调 3B 模型上验证 `Pass@1` 与 `Heal@2` | **`Pass@1 = 66.67%` (`4/6`)**，**`Heal@2 = 100.0%` (`6/6`)** | ✅ **PASS** |
 | **`GP1-3`** | **真实 LLM 报错热力图 (Error Heatmap)** | 采集 Round 1 负迁移分布并验证 `--ai-json` 治愈率 | `&` 幻觉率 **`0.0%`**，`let` 负迁移与 `E0108` 契约漏写 Round 2 **100% 治愈** | ✅ **PASS** |
+| **`GP1-4`** | **零信任盲测隔离、`E0905` 反作弊与 `Heal@3 -> Architect Audit` 兜底** | 物理剥离 `jenny_test`、拦截测试硬编码并在 3 轮失败后触发架构模型根因审计 | `blind_test_stripped = true`、`E0905` 拦截率 **100%**（40 黄金模块 **0 误报**）、`Architect Audit` 准确归因 `RC1/RC2/RC3` | ✅ **PASS** |
 
 ---
 
@@ -68,6 +69,16 @@
 2. **一等公民契约（`requires` / `ensures` / `invariant`）对 LLM 的双重价值**：
    * **生成前引导（Forward Guidance）**：在 `B06` 中补齐 `ensures self.total_latency_ms == old(self.total_latency_ms) + latency_ms` 后，模型从漏写字段直接变为 `Pass@1` 一次通过；
    * **生成后自愈（Backward Self-Healing）**：在 `B07` 中，通过 `E0108` 将 `ensures` 后置条件转化为编译期静态路径检查，直接指导模型修复了多分支提前返回导致的状态漏更新 Bug。
-3. **下一步演进方向**：
-   * **编译栈主线 (`Stage 2: Jenny-Core v0.3`)**：启动并发结构化原语（`task.group` / `task.race` / `channel`）、上下文注入 `using (ctx)` 与能力安全接口（`cap`）的深化验证；
-   * **大模型协同支线 (`Phase 2: Golden Corpus & Multi-Model Eval`)**：随着基准题库扩展，可在空闲时进一步对比 `qwen2.5-coder:7b`（IQ3_M / Q4_K_S），并持续积累 `(Blueprint .jni, Diagnosis JSON, Verified .jn)` 黄金闭环语料对。
+
+---
+
+## 6. Phase 1.1 升级验证：零信任盲测隔离、`E0905` 反硬编码审计与 `Heal@3 -> Architect Audit` 兜底验证 (`GP1-4`)
+
+通过 `python benchmarks/eval/llm_eval_harness.py --provider mock` 验证四阶防走捷径与架构模型根因审计闭环：
+
+| 验证项 | 验证内容 | 实测结果 |
+| :--- | :--- | :--- |
+| **1. `strip_jenny_test_for_agent` 盲测剥离** | 从 `.jni` 蓝图中物理剥离所有 ```` ```jenny_test ```` 与 `@example` 块，仅向 Code Agent 提供 Markdown 与 `jenny_decl` | `blind_test_stripped_cleanly = true`（节省约 25%~45% Prompt Token） |
+| **2. `E0905_TEST_LITERAL_OVERFITTING` 反作弊审计** | 向 `B01_ring_buffer.jn` 注入针对测试专用字面量 `if self.len == 999 { return true }` 的作弊分支；同时扫描全量 40 个黄金模块（`B01..B25` + `STD01..STD15`） | 作弊分支 **100% 触发 `E0905` 拦截**；40 个黄金模块 **0 误报** |
+| **3. `Heal@3 -> Architect Root-Cause Audit` 兜底** | 模拟 Code Agent 连续 3 轮修复失败（漏更新 `self.len += 1`），自动唤醒全视角 `run_architect_root_cause_audit` | 准确归因为 `RC3_ALGORITHMIC_BOTTLENECK`，并输出不泄露测试字面量的算法级修正处方 `[E0108_MISSING_ENSURES_FIELD_MUTATION] Place self.len += 1 at the start of push` |
+

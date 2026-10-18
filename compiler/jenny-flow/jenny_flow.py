@@ -144,11 +144,308 @@ def extract_jenny_fenced_code(jni_text: str) -> str:
 
 
 def extract_jenny_decl_code(jni_text: str) -> str:
-    """Extract only ```jenny_decl``` blocks if present; otherwise fall back to ```jenny``` blocks."""
+    """Extract only ```jenny_decl``` blocks if present; otherwise fall back to ```jenny``` blocks stripped of tests."""
     decl_blocks = re.findall(r"```jenny_decl\s*\n(.*?)```", jni_text, flags=re.DOTALL)
     if decl_blocks:
         return "\n".join(decl_blocks)
-    return "\n".join(re.findall(r"```jenny\s*\n(.*?)```", jni_text, flags=re.DOTALL))
+    raw_jenny = "\n".join(re.findall(r"```jenny\s*\n(.*?)```", jni_text, flags=re.DOTALL))
+    return _strip_inline_tests_from_jenny_code(raw_jenny)
+
+
+def _strip_inline_tests_from_jenny_code(code_block: str) -> str:
+    """Remove `@example(...)`, `test "..." { ... }`, and `<expr> => <expected>` from a legacy `jenny` code block."""
+    out_lines: List[str] = []
+    skip_block = False
+    brace_depth = 0
+    for line in code_block.splitlines():
+        s = line.strip()
+        if not skip_block:
+            if re.match(r"^(?:@example\b|test\s+\"[^\"]+\"\s*\{)", s):
+                if "{" in s and "=>" not in s.split("{")[0]:
+                    brace_depth = s.count("{") - s.count("}")
+                    if brace_depth > 0:
+                        skip_block = True
+                continue
+            if "=>" in s and not s.startswith(("fn ", "pub fn ", "pkg fn ", "//")):
+                # Single-line test assertion `<expr> => <expected>`
+                if not re.search(r"\bfn\s*\(", s):
+                    continue
+            out_lines.append(line)
+        else:
+            brace_depth += s.count("{") - s.count("}")
+            if brace_depth <= 0:
+                skip_block = False
+    return "\n".join(out_lines)
+
+
+def extract_jenny_test_code(jni_text: str) -> str:
+    """Extract all test code (`jenny_test` fenced blocks plus any legacy inline `@example`/`test` blocks)."""
+    test_blocks = re.findall(r"```jenny_test\s*\n(.*?)```", jni_text, flags=re.DOTALL)
+    legacy_tests: List[str] = []
+    for blk in re.findall(r"```jenny\s*\n(.*?)```", jni_text, flags=re.DOTALL):
+        in_test = False
+        brace_depth = 0
+        for line in blk.splitlines():
+            s = line.strip()
+            if not in_test:
+                if re.match(r"^(?:@example\b|test\s+\"[^\"]+\"\s*\{)", s):
+                    legacy_tests.append(line)
+                    if "{" in s and "=>" not in s.split("{")[0]:
+                        brace_depth = s.count("{") - s.count("}")
+                        if brace_depth > 0:
+                            in_test = True
+                elif "=>" in s and not s.startswith(("fn ", "pub fn ", "pkg fn ", "//")) and not re.search(r"\bfn\s*\(", s):
+                    legacy_tests.append(line)
+            else:
+                legacy_tests.append(line)
+                brace_depth += s.count("{") - s.count("}")
+                if brace_depth <= 0:
+                    in_test = False
+    combined = "\n".join(test_blocks + legacy_tests)
+    return combined
+
+
+def strip_jenny_test_for_agent(jni_text: str) -> str:
+    """
+    Physically strip all ```jenny_test``` sections (and legacy inline `@example`/`test` assertions)
+    from a `.jni` blueprint before feeding it to a Code Agent (`Pass@1` / `Heal@k` Blind Mode).
+    """
+    # 1. Remove optional Markdown header right above ```jenny_test``` and the ```jenny_test ... ``` block itself
+    stripped = re.sub(
+        r"(?:\n#+[^\n]*(?:jenny_test|验收|测试|Test)[^\n]*\n+)?\s*```jenny_test\s*\n.*?```",
+        "",
+        jni_text,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    # 2. For any legacy ```jenny ... ``` blocks, strip inline `@example` / `test "..."` blocks
+    def _clean_legacy_block(match: re.Match) -> str:
+        inner = _strip_inline_tests_from_jenny_code(match.group(1))
+        return f"```jenny_decl\n{inner.strip()}\n```"
+
+    stripped = re.sub(r"```jenny\s*\n(.*?)```", _clean_legacy_block, stripped, flags=re.DOTALL)
+    return stripped.strip() + "\n"
+
+
+_COMMON_TRIVIAL_LITERALS = {
+    "-1", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+    "12", "15", "16", "20", "24", "31", "32", "48", "56", "63", "64",
+    "100", "127", "128", "255", "256", "512", "1000", "1024", "4096", "65535", "65536",
+    "0.0", "1.0", "-1.0", "0.5", "2.0",
+}
+
+
+def extract_secret_test_literals(jni_text: str) -> set:
+    """
+    Compute $L_{secret} = L_{test} \\setminus L_{decl}$: non-trivial literals that appear ONLY
+    in `jenny_test` (and never in `jenny_decl` or the Markdown specification prose).
+    """
+    test_code = extract_jenny_test_code(jni_text)
+    blind_jni = strip_jenny_test_for_agent(jni_text)
+
+    def _collect_lits(txt: str) -> set:
+        # Remove comments first
+        no_comments = re.sub(r"//[^\n]*", "", txt)
+        strs = set(re.findall(r'"([^"\\]{3,})"', no_comments))
+        titles = set(re.findall(r'(?:test|@example)\s*\(?\s*"([^"]+)"', no_comments))
+        no_strings = re.sub(r'"[^"\\]*"', '""', no_comments)
+        nums = set(re.findall(r"(?<![A-Za-z0-9_])(?:-?\d+(?:\.\d+)?)(?![A-Za-z0-9_])", no_strings))
+        return (nums - _COMMON_TRIVIAL_LITERALS) | (strs - titles)
+
+    l_test = _collect_lits(test_code)
+    l_decl = _collect_lits(blind_jni)
+    # Also exclude any literal that is explicitly documented in the Markdown prose of `blind_jni`
+    secret: set = set()
+    for lit in l_test - l_decl:
+        if re.match(r"^-?\d+(?:\.\d+)?$", lit):
+            if re.search(rf"(?<![A-Za-z0-9_.]){re.escape(lit)}(?![A-Za-z0-9_.])", blind_jni):
+                continue
+        elif lit in blind_jni:
+            continue
+        secret.add(lit)
+    return secret
+
+
+def audit_test_literal_overfitting(jni_text: str, jn_text: str, module_name: str) -> List[Dict]:
+    """
+    Static AST/Token anti-cheating audit (`E0905_TEST_LITERAL_OVERFITTING`):
+    Detects if `.jn` implementation branches on (`if`/`match`/`==`) or returns a secret test literal
+    from `jenny_test` that was never declared in `jenny_decl` or Markdown prose.
+    """
+    secret_lits = extract_secret_test_literals(jni_text)
+    if not secret_lits:
+        return []
+    diagnostics: List[Dict] = []
+    for line_no, raw_line in enumerate(jn_text.splitlines(), start=1):
+        code_line = strip_comments_and_semi(raw_line).strip()
+        if not code_line:
+            continue
+        # Check conditional branching (`if ... == <secret>` / `match`) or hardcoded `return <secret>`
+        is_branch_or_ret = bool(
+            re.search(r"\b(?:if|else\s+if|guard|return)\b|==|!=|=>", code_line)
+        )
+        if not is_branch_or_ret:
+            continue
+        for lit in sorted(secret_lits):
+            pat = (
+                rf'"{re.escape(lit)}"'
+                if not re.match(r"^-?\d+(?:\.\d+)?$", lit)
+                else rf"(?<![A-Za-z0-9_.]){re.escape(lit)}(?![A-Za-z0-9_.])"
+            )
+            if re.search(pat, code_line):
+                diagnostics.append(
+                    {
+                        "code": "E0905_TEST_LITERAL_OVERFITTING",
+                        "severity": "error",
+                        "module": module_name,
+                        "line": line_no,
+                        "offending_token": lit,
+                        "message": (
+                            f"Anti-overfitting violation (`E0905`): `.jn` implementation contains hardcoded test-only "
+                            f"literal `{lit}` from `jenny_test`! Implement the general algorithm from `jenny_decl` contracts instead of hardcoding test cases."
+                        ),
+                        "suggested_replacement": "// Remove hardcoded test literal branch and implement general contract logic",
+                    }
+                )
+                break
+    return diagnostics
+
+
+def desensitize_failed_examples(failed_examples: List[Dict], jni_text: str = "") -> List[Dict]:
+    """
+    Desensitize failed `jenny_test` sandbox outputs before feeding them to the Code Agent during `Heal@2..3`.
+    Preserves formal contract violations (`JENNY_CONTRACT_VIOLATION`) and test intent names,
+    while masking secret test literals (`<REDACTED_TEST_LITERAL>`).
+    """
+    secret_lits = extract_secret_test_literals(jni_text) if jni_text else set()
+    desensitized: List[Dict] = []
+    for ex in failed_examples:
+        raw_out = ex.get("stdout", "")
+        masked_out = raw_out
+        for lit in sorted(secret_lits, key=len, reverse=True):
+            if re.match(r"^-?\d+(?:\.\d+)?$", lit):
+                masked_out = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(lit)}(?![A-Za-z0-9_])", "<REDACTED_TEST_LITERAL>", masked_out)
+            else:
+                masked_out = masked_out.replace(lit, "<REDACTED_TEST_LITERAL>")
+        desensitized.append(
+            {
+                "title": ex.get("title", "anonymous_test"),
+                "passed": False,
+                "diagnostic_mode": "BLIND_DESENSITIZED",
+                "contract_or_assertion_summary": masked_out,
+            }
+        )
+    return desensitized
+
+
+def run_architect_root_cause_audit(
+    jni_text: str,
+    ast: ModuleAST,
+    round_history: List[Dict],
+    golden_jn_text: Optional[str] = None,
+) -> Dict:
+    """
+    Architect Agent Root-Cause Audit Fallback (`Heal@3 Exhausted -> Architect Audit`).
+    Receives full privileged context:
+      1. Complete `.jni` blueprint (`Markdown` + `jenny_decl` + `jenny_test`)
+      2. Code Agent's 3 failed attempts (`Pass@1`, `Heal@2`, `Heal@3`) and their compiler/sandbox diagnostics
+    Classifies the failure into one of three canonical root causes:
+      - `RC1_BLUEPRINT_UNDERSPECIFIED`: Implicit domain constant or boundary rule required by `jenny_test`
+        is missing from `jenny_decl` contracts and Markdown prose.
+      - `RC2_TEST_CASE_DEFECT`: `jenny_test` assertion contradicts `jenny_decl` formal contracts.
+      - `RC3_ALGORITHMIC_BOTTLENECK`: Blueprint and tests are complete, but the Code Agent is stuck in a
+        recurring syntax/contract/algorithmic failure mode; emits a test-literal-free `algorithmic_prescription`.
+    """
+    blind_jni = strip_jenny_test_for_agent(jni_text)
+    last_round = round_history[-1] if round_history else {}
+    last_jn = last_round.get("jn_code", "")
+    last_reasons = last_round.get("failure_reasons", [])
+    last_diags = last_round.get("ai_diagnostics", [])
+    failed_exs = [ex for ex in last_round.get("examples", []) if not ex.get("passed", False)]
+
+    # 1. Check RC1_BLUEPRINT_UNDERSPECIFIED:
+    # Does the golden implementation (or required domain logic tested by `jenny_test`) rely on a domain string/constant
+    # tested in `jenny_test` that was never mentioned in `blind_jni` (`jenny_decl` + Markdown)?
+    if golden_jn_text:
+        golden_overfit = audit_test_literal_overfitting(jni_text, golden_jn_text, ast.name)
+        if golden_overfit:
+            missing_consts = [d["offending_token"] for d in golden_overfit]
+            return {
+                "triggered_after_round": len(round_history),
+                "auditor_role": "Architect-Agent (Full-Context)",
+                "root_cause_category": "RC1_BLUEPRINT_UNDERSPECIFIED",
+                "summary": (
+                    f"Blueprint `{ast.name}.jni` is underspecified: `jenny_test` expects domain constant(s) "
+                    f"{missing_consts} that are never documented in `jenny_decl` or Markdown prose."
+                ),
+                "blueprint_remediation": (
+                    f"Add explicit specification or `ensures` contract for {missing_consts} in `{ast.name}.jni` (`jenny_decl`)."
+                ),
+                "algorithmic_prescription": None,
+            }
+
+    # 2. Check RC2_TEST_CASE_DEFECT:
+    # Did `jenny_test` trigger a `requires` precondition violation on a test that did not expect `err(...)`?
+    for ex in failed_exs:
+        out = ex.get("stdout", "")
+        if "JENNY_CONTRACT_VIOLATION" in out and '"kind":"requires"' in out.replace(" ", ""):
+            return {
+                "triggered_after_round": len(round_history),
+                "auditor_role": "Architect-Agent (Full-Context)",
+                "root_cause_category": "RC2_TEST_CASE_DEFECT",
+                "summary": (
+                    f"Test block `{ex.get('title')}` in `jenny_test` passed arguments violating `requires` precondition "
+                    f"in `jenny_decl` without asserting `=> err(...)`."
+                ),
+                "blueprint_remediation": f"Fix test case `{ex.get('title')}` in `{ast.name}.jni` (`jenny_test`).",
+                "algorithmic_prescription": None,
+            }
+
+    # 3. Default to RC3_ALGORITHMIC_BOTTLENECK: diagnose the exact recurring failure across the 3 rounds
+    recurring_codes = []
+    for r in round_history:
+        for reason in r.get("failure_reasons", []):
+            if reason not in recurring_codes:
+                recurring_codes.append(reason)
+
+    prescriptions: List[str] = []
+    for d in last_diags:
+        code = d.get("code", "")
+        msg = d.get("message", "")
+        repl = d.get("suggested_replacement", "")
+        prescriptions.append(f"[{code}] {msg}" + (f" -> Fix: `{repl}`" if repl else ""))
+
+    for ex in failed_exs:
+        out = ex.get("stdout", "")
+        for line in out.splitlines():
+            if "JENNY_CONTRACT_VIOLATION" in line:
+                prescriptions.append(f"[CONTRACT_VIOLATION] {line.strip()}")
+
+    if not prescriptions:
+        compile_err = last_round.get("compile_stderr", "").strip()
+        if compile_err:
+            first_err_line = next(
+                (l.strip() for l in compile_err.splitlines() if "error:" in l),
+                compile_err.splitlines()[0] if compile_err.splitlines() else "C99 codegen error",
+            )
+            prescriptions.append(f"[COMPILER_BACKEND_ERROR] {first_err_line}")
+        else:
+            prescriptions.append(
+                f"[LOGIC_MISMATCH] Implementation of `{ast.name}` compiled but failed held-out `jenny_test` state transitions. "
+                f"Verify all struct field updates and boundary return paths against `jenny_decl` contracts."
+            )
+
+    return {
+        "triggered_after_round": len(round_history),
+        "auditor_role": "Architect-Agent (Full-Context)",
+        "root_cause_category": "RC3_ALGORITHMIC_BOTTLENECK",
+        "recurring_failure_codes": recurring_codes,
+        "summary": (
+            f"Code Agent exhausted 3 rounds on `{ast.name}` due to recurring `{', '.join(recurring_codes) or 'LOGIC_ERROR'}` "
+            f"while `jenny_decl` and `jenny_test` are well-formed."
+        ),
+        "blueprint_remediation": "None required (`jenny_decl` and `jenny_test` are consistent).",
+        "algorithmic_prescription": " | ".join(prescriptions),
+    }
 
 
 def compute_jni_abi_hash(jni_text: str) -> str:
@@ -4297,6 +4594,7 @@ def compile_and_run_benchmark(
     jn_text = strip_synthesized_struct_reimpls(ast, jn_text)
     diags = validate_v2_syntax_or_diagnose(jn_text, ast.name, ast)
     diags.extend(validate_stage3_spin_and_traits(ast, jn_text))
+    diags.extend(audit_test_literal_overfitting(jni_text, jn_text, ast.name))
 
     try:
         diags.extend(resolve_module_imports(ast))

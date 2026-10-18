@@ -33,3 +33,24 @@
 | **`GP1-1`** | **Ollama 服务与本地 GPU 推理就绪** | `ollama list` 正常返回已拉取的代码模型，`http://127.0.0.1:11434/api/generate` 响应正常 |
 | **`GP1-2`** | **真实模型 `.jni -> .jn` 盲写生成与自愈闭环** | 对代表性基准题集执行真实 LLM 盲写生成 + `--ai-json` 多轮自愈，完成端到端 `clang.exe` 编译与 `@example` 验真 |
 | **`GP1-3`** | **报错热力图 (Error Heatmap) 归档** | 完整记录真实模型在 Round 1 出现的语法/契约摩擦点及其被 `--ai-json` 治愈的轨迹，归档至 [`docs/tests/phase1_local_llm_eval_report.md`](../tests/phase1_local_llm_eval_report.md) |
+| **`GP1-4`** | **零信任盲测隔离、防硬编码审计 (`E0905`) 与架构模型根因审计兜底** | 默认向 Code Agent 物理剥离 `jenny_test`、支持 `E0905_TEST_LITERAL_OVERFITTING` 反作弊拦截，并在 `Heal@3` 仍失败时自动触发 **架构设计模型根因审计 (`Architect Root-Cause Audit`)** |
+
+---
+
+## 3. Phase 1.1 升级计划：零信任盲测隔离、防走捷径与架构模型根因审计兜底 (Blind-Test & Architect Audit Protocol)
+
+针对 Code Agent 看到测试用例后容易发生 **Reward Hacking（面向测试用例硬编码走捷径）** 以及多轮修复失败后的根因定责问题，制定四阶协同协议：
+
+1. **第一阶（`Pass@1` 物理剥离 `jenny_test` 盲生模式）**：
+   * 在向 Code Agent 组装生成 Prompt 时，调用 `strip_jenny_test_for_agent(jni_text)` 100% 物理剥离 ```` ```jenny_test ```` 章节（及旧版 `@example` 块），仅保留顶层 Markdown 架构说明与 ```` ```jenny_decl ```` 声明契约区。
+2. **第二阶（`Heal@2 ~ Heal@3` 契约优先与测试脱敏反馈）**：
+   * 若沙箱测试失败，优先反馈触发违例的 `requires` / `ensures` / `invariant` 数学契约公式；
+   * 若为 `jenny_test` 断言失败，默认执行 `desensitize_failed_examples()` 脱敏处理（仅暴露测试块名称与断言失败分类，隐去测试专用的魔法字面量输入/输出）。
+3. **第三阶（编译器 AST 反硬编码静态审计 `E0905_TEST_LITERAL_OVERFITTING`）**：
+   * 编译器自动比对 `jenny_test` 中的非平凡字面量集合 $L_{\text{test}}$ 与 `jenny_decl`/Markdown 中的合法业务常量集合 $L_{\text{decl}}$；若 `.jn` 实现中针对 $c \in (L_{\text{test}} \setminus L_{\text{decl}})$ 编写了条件分支或硬编码返回，立即抛出 `E0905_TEST_LITERAL_OVERFITTING`。
+4. **第四阶（`Heal@3` 耗尽后的兜底策略：设计/架构模型全视角根因审计 `Architect Root-Cause Audit`）**：
+   * 当 Code Agent 连续 3 轮（`Pass@1` + 2 轮 `Heal`）仍未通过编译或盲测时，立即熔断盲修循环，唤醒拥有全量视角（可见 `jenny_decl` + `jenny_test` + 3 轮失败 `.jn` 轨迹 + 沙箱报错栈）的 **负责设计的架构模型（Architect Agent）** 执行根因审计，将失败精确归因并输出结构化修复方案：
+     * **`RC1_BLUEPRINT_UNDERSPECIFIED`（蓝图契约缺失或文档歧义）**：`jenny_test` 考察了未在 `jenny_decl` 或 Markdown 中声明的隐式规则，由架构模型修补 `.jni` 契约；
+     * **`RC2_TEST_CASE_DEFECT`（测试用例自身缺陷）**：`.jn` 实现符合契约，但 `jenny_test` 断言写错，由架构模型修正 `jenny_test`；
+     * **`RC3_ALGORITHMIC_BOTTLENECK`（编码模型算法推导死胡同）**：蓝图与测试均完备无误，但编码模型在特定状态更新、指针偏移或不变式维护上陷入局部死循环，由架构模型出具**不泄露测试字面量的算法级根因修正指南（Algorithmic Root-Cause Prescription）**。
+
