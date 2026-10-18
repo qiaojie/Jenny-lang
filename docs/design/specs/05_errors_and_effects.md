@@ -142,21 +142,24 @@ pub fn handle_login_request(provider: dyn AuthProvider, req: HttpRequest) -> Htt
    * 不生成任何栈帧构建指令，不依赖庞大的 C++ `.eh_frame` 异常展开表。
 2. **错误触发与 `?` / `.await?` 传播路径（Cold Error Path）：逻辑因果栈织入与跨协程嫁接**
    * **Fiber-Local 隔离（杜绝协程切换串台）**：每个 `Fiber` 控制块内嵌一个极轻量的固定大小 **16 槽位环形轨迹缓冲区（`ErrorTrace` RingBuffer，仅占 `16 × 8 = 128` 字节，零动态堆分配）**，随协程跨越 `.await` 挂起与恢复移动，绝不因 OS 线程切换而与其他协程混杂。
-   * **64 位（8 字节）`TraceFrame` 紧凑位域编码**：单个 64 位整数同时记录模块、函数、源码行号、帧传播类别与 Continuation 状态机挂起点编号：
-     * `bits [63..48]` (`16 bits`)：`module_id`（模块字典 ID）；
-     * `bits [47..32]` (`16 bits`)：`fn_id`（模块内函数 ID）；
-     * `bits [31..30]` (`2 bits`)：**`frame_kind`**（`0 = SYNC_RAISE` 最初根因点、`1 = SYNC_PROP` 同步 `?` 传播点、`2 = AWAIT_PROP` 异步 `.await?` 恢复传播点、`3 = SPAWN_JOIN` 跨协程 `fiber::all`/`join` 或 `CompletionCell` 事件汇聚嫁接点）；
-     * `bits [29..24]` (`6 bits`)：**`await_state`**（函数内的 Continuation 状态机编号 `0..63`，精确指出是第几个 `.await` 挂起点恢复时失败）；
-     * `bits [23..0]` (`24 bits`)：`line_no`（源码行号 `1..16,777,215`）。
+   * **64 位（8 字节）`TraceFrame` 范式化位域编码（`[fn_sym_id:32 | frame_kind:2 | await_state:10 | line_no:20]`）**：
+     * **为什么不在运行期 `TraceFrame` 中单独划分 `16-bit module_id + 16-bit fn_id`？**
+       1. **突破单模块 64K 泛型/`@spin` 模板实例上限**：在重度使用泛型单态化与 `@spin` 变参展开（如 `format_with__spin_<hash>` 或算子库）的模块中，单模块派生的函数实例数极易突破 16-bit（`65,536`）；
+       2. **消除位域第三范式（3NF）冗余**：在编译期，“一个函数符号归属于哪个模块（`fn_sym_id -> module_id`）”是 100% 静态确定的多对一映射，在运行期每个栈帧里重复存储 `module_id` 纯属位宽浪费。因此，Jenny 将 `module_id`、函数基础名 `base_name` 以及泛型/`@spin` 实例化类型签名 `mono_args` 全部收敛至 `.rodata` 只读符号表 `__jn_fn_symtab[fn_sym_id]` 中，把高 32 位完整交给 `fn_sym_id`！
+     * **64 位精确位域划分**：
+       * `bits [63..32]` (`32 bits`)：**`fn_sym_id`**（全局函数与泛型/`@spin` 单态化实例符号 ID，支持多达 **$2^{32} = 4,294,967,296$（42.9 亿）** 个函数实例，彻底根除单模块 64K 溢出隐患；Debug 字典传递模式下同一泛型共享单一 `fn_sym_id`，Release 单态化模式下每个实例可通过 `__jn_fn_symtab` 精确打印 `<T1, T2>` 类型实参）；
+       * `bits [31..30]` (`2 bits`)：**`frame_kind`**（`0 = SYNC_RAISE` 最初根因点、`1 = SYNC_PROP` 同步 `?` 传播点、`2 = AWAIT_PROP` 异步 `.await?` 恢复传播点、`3 = SPAWN_JOIN` 跨协程 `fiber::all`/`join` 或 `CompletionCell` 事件汇聚嫁接点）；
+       * `bits [29..20]` (`10 bits`)：**`await_state`**（函数内的 Continuation 状态机编号 **`0..1,023`**，相比 6-bit 提升 $16\times$，轻松容纳 `@spin for` 展开的密集 `.await` 挂起点）；
+       * `bits [19..0]` (`20 bits`)：**`line_no`**（单文件源码行号 **`1..1,048,575`**，支持单文件百万行代码）。
    * **三类因果帧自动织入**：
      1. **第 0 帧（`SYNC_RAISE` 根因帧）**：当 `.jni` 前置契约 `requires ... else Err` 校验失败、`.jn` 执行 `raise Err`、或异步事件源调用 `CompletionCell.complete_err` 时，重置轨迹环并写入第 0 帧；
-     2. **第 `1..N` 帧（`SYNC_PROP` / `AWAIT_PROP` 传播帧）**：同步 `expr?` 或 Continuation 状态机在 `.await?` 恢复分支收到子任务 `POLL_ERR` 时，自动沿着恢复链向上追加 `(module_id, fn_id, frame_kind, await_state, line_no)`，彻底解决物理栈被状态机拍平导致的异步调用栈丢失问题；
+     2. **第 `1..N` 帧（`SYNC_PROP` / `AWAIT_PROP` 传播帧）**：同步 `expr?` 或 Continuation 状态机在 `.await?` 恢复分支收到子任务 `POLL_ERR` 时，自动沿着恢复链向上追加 `(fn_sym_id, frame_kind, await_state, line_no)`，彻底解决物理栈被状态机拍平导致的异步调用栈丢失问题；
      3. **跨协程嫁接帧（`SPAWN_JOIN`）**：当父协程在 `fiber::all` / `join_all` / `handle.join().await?` 处捕获到子协程失败时，自动调用 `ErrorTrace.stitch_from_child` 将失败子协程的根因帧复制到父协程 `ErrorTrace` 头部并压入 `SPAWN_JOIN` 边界帧。
 3. **在具名 `error` 与 `AnyError` 上统一查询 Callstack**：
-   * 无论 `catch err` 捕获的是底层 8 字节具名错误（如 `VecError`、`TaskError`）还是顶层 16 字节 `AnyError`，均可直接调用 `Error` Trait 方法：
+   * 无论 `catch err` 捕获的是底层具名错误（如 `VecError`、`TaskError`）还是顶层 `AnyError`，均可直接调用 `Error` Trait 方法：
      * `err.stack_depth() -> i64`：获取当前错误经过的调用栈帧数（`0..=16`）；
-     * `err.root_cause_frame() -> TraceFrame ! TraceError`：一步获取最底层最初报错的根因函数与行号（`frame[0]`）；
-     * `err.caller_frame_at(idx: i64) -> TraceFrame ! TraceError`：按层级遍历整条同步/异步因果传播链！
+     * `err.root_cause_frame() -> TraceFrame ! TraceError`：一步获取最底层最初报错的根因函数符号与行号（`frame[0]`）；
+     * `err.caller_frame_at(idx: i64) -> TraceFrame ! TraceError`：按层级遍历整条同步/异步因果传播链（通过 `__jn_fn_symtab[frame.fn_sym_id]` 还原所属模块名、函数名与泛型模板实参）！
 
 ---
 

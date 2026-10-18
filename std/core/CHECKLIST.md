@@ -101,19 +101,19 @@
 
 ### ⏳ Stage 2：16 槽位 Fiber-Local 零分配因果调用栈环 (`ErrorTrace` Causal Continuation Callstack — `0 / 8` 待建)
 * `[ ]` `ErrorTrace.new() -> ErrorTrace` — *契约：`ensures result.depth == 0`*
-* `[ ]` `ErrorTrace.record_raise(mut self, err_code64: i64, module_id: i64, fn_id: i64, line: i64) -> i64` — *契约：`requires line > 0`，`ensures self.depth == 1 && self.active_code == err_code64`*
-* `[ ]` `ErrorTrace.push_propagation_frame(mut self, module_id: i64, fn_id: i64, line: i64) -> i64` — *契约：`requires line > 0`，`ensures self.depth >= 1 && self.depth <= 16`*
-* `[ ]` `ErrorTrace.push_await_frame(mut self, module_id: i64, fn_id: i64, await_state: i64, line: i64) -> i64` — *契约：`requires await_state > 0 && await_state <= 63 && line > 0`，`ensures self.depth >= 1 && self.depth <= 16`*
-* `[ ]` `ErrorTrace.stitch_from_child(mut self, child_trace: ErrorTrace, join_module_id: i64, join_fn_id: i64, join_state: i64, join_line: i64) -> i64` — *跨 Fiber `spawn` 因果调用栈缝合 (`SPAWN_JOIN`)*
+* `[ ]` `ErrorTrace.record_raise(mut self, err_code64: i64, fn_sym_id: i64, line: i64) -> i64` — *`fn_sym_id` 为 32 位全局函数/模板实例符号 ID (`0..4294967295`)，契约：`requires fn_sym_id >= 0 && fn_sym_id <= 4294967295 && line > 0 && line <= 1048575`，`ensures self.depth == 1 && self.active_code == err_code64`*
+* `[ ]` `ErrorTrace.push_propagation_frame(mut self, fn_sym_id: i64, line: i64) -> i64` — *契约：`requires fn_sym_id >= 0 && fn_sym_id <= 4294967295 && line > 0 && line <= 1048575`，`ensures self.depth >= 1 && self.depth <= 16`*
+* `[ ]` `ErrorTrace.push_await_frame(mut self, fn_sym_id: i64, await_state: i64, line: i64) -> i64` — *`await_state` 支持 10-bit (`1..1023`)，契约：`requires await_state > 0 && await_state <= 1023 && line > 0 && line <= 1048575`，`ensures self.depth >= 1 && self.depth <= 16`*
+* `[ ]` `ErrorTrace.stitch_from_child(mut self, child_trace: ErrorTrace, join_fn_sym_id: i64, join_state: i64, join_line: i64) -> i64` — *跨 Fiber `spawn` 因果调用栈缝合 (`SPAWN_JOIN`)*
 * `[ ]` `ErrorTrace.stack_depth(self) -> i64` — *契约：`ensures result == self.depth && result >= 0 && result <= 16`*
 * `[ ]` `ErrorTrace.root_cause_line(self) -> i64 ! CoreError` — *契约：`requires self.depth > 0 else CoreError.EmptyErrorTrace`*
 * `[ ]` `ErrorTrace.frame_line_at(self, idx: i64) -> i64 ! CoreError` — *契约：`requires idx >= 0 && idx < self.depth else CoreError.TraceIndexOutOfBounds`*
 
 ### ⏳ Stage 3：`Error` / `FmtInto` 自动合成、值级多态 `.format()` 与帧反射查询 (`0 / 5` 待建)
 * `[ ]` `AnyError.format(self) -> String` — *按 `self.code` 查 `.rodata` `__jn_error_registry` 解包格式化变体与参数*
-* `[ ]` `ErrorTrace.frame_fn_at(self, idx: i64) -> i64 ! CoreError`
+* `[ ]` `ErrorTrace.frame_fn_sym_at(self, idx: i64) -> i64 ! CoreError` — *返回 32 位全局符号 ID `fn_sym_id` (`0..4294967295`)*
 * `[ ]` `ErrorTrace.frame_kind_at(self, idx: i64) -> i64 ! CoreError` — *返回 `0=SYNC_RAISE, 1=SYNC_PROP, 2=AWAIT_PROP, 3=SPAWN_JOIN`*
-* `[ ]` `ErrorTrace.frame_await_state_at(self, idx: i64) -> i64 ! CoreError` — *返回挂起点状态机编号 `__state` (`0..63`)*
+* `[ ]` `ErrorTrace.frame_await_state_at(self, idx: i64) -> i64 ! CoreError` — *返回 10-bit 挂起点状态机编号 `__state` (`0..1023`)*
 * `[ ]` `ErrorTrace.clear(mut self) -> i64`
 
 ### ⏳ Stage 4：结构化错误 + 因果调用栈完整报告 (`format_with_trace` — `0 / 2` 待建)
