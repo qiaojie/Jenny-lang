@@ -1,0 +1,19 @@
+[package]
+name = "std"
+version = "0.2.0-alpha1"
+edition = "2.0"
+blueprint = "pkg.jni"
+description = "Spinning Jenny Standard Library (v0.2-alpha1: std::mem & std::collections)"
+
+# Supply-Chain Capability Sandboxing (Spec Module 12 §3)
+# std::mem and std::collections are strictly pure in-memory data structures:
+# 0 File/Network IO, 0 OS Process spawning, 0 Environment access.
+allow_effects = []
+
+[modules]
+"std::mem::raw_buf"           = { jni = "mem/raw_buf.jni",           jn = "mem/raw_buf.jn",           rs = "mem/raw_buf.rs" }
+"std::mem::arena"             = { jni = "mem/arena.jni",             jn = "mem/arena.jn",             rs = "mem/arena.rs" }
+"std::collections::vec"       = { jni = "collections/vec.jni",       jn = "collections/vec.jn",       rs = "collections/vec.rs" }
+"std::collections::vec_deque" = { jni = "collections/vec_deque.jni", jn = "collections/vec_deque.jn", rs = "collections/vec_deque.rs" }
+"std::collections::hash_map"  = { jni = "collections/hash_map.jni",  jn = "collections/hash_map.jn",  rs = "collections/hash_map.rs" }
+"std::collections::lru_cache" = { jni = "collections/lru_cache.jni", jn = "collections/lru_cache.jn", rs = "collections/lru_cache.rs" }

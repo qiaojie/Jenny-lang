@@ -205,29 +205,287 @@ static inline int32_t Arena_alloc_count(const JnArena* a) { return a->alloc_coun
 static inline void    Arena_reset(JnArena* a)             { a->used = 0; a->alloc_count = 0; }
 static inline void    Arena_drop(JnArena* a)              { if (a->buf) { free(a->buf); a->buf = NULL; } a->used = 0; a->alloc_count = 0; }
 
-#define JN_GC_POOL_MAX 1024
-static void*   g_jn_gc_pool[JN_GC_POOL_MAX];
-static int32_t g_jn_gc_count = 0;
+/* -------------------------------------------------------------------------
+ * 5a. Native Contiguous Heap Buffer Primitives (`*T` backing store for std)
+ *     Tracked by `g_jn_active_boxes` & `g_jn_total_box_allocs` for leak detection.
+ * ------------------------------------------------------------------------- */
+static inline int64_t jn_raw_alloc(int64_t cap) {
+    if (cap <= 0) return 0;
+    int64_t* p = (int64_t*)calloc((size_t)cap, sizeof(int64_t));
+    if (!p) jn_contract_fail("oom", "jn_raw_alloc", "calloc != NULL");
+    g_jn_active_boxes += 1;
+    g_jn_total_box_allocs += 1;
+    return (int64_t)(intptr_t)p;
+}
+
+static inline void jn_raw_free(int64_t raw_ptr) {
+    if (raw_ptr == 0) return;
+    if (g_jn_active_boxes <= 0) {
+        jn_contract_fail("double_free_or_underflow", "jn_raw_free", "g_jn_active_boxes > 0");
+    }
+    g_jn_active_boxes -= 1;
+    free((void*)(intptr_t)raw_ptr);
+}
+
+static inline int64_t jn_raw_realloc(int64_t old_ptr, int64_t old_cap, int64_t new_cap) {
+    if (new_cap <= 0) {
+        jn_raw_free(old_ptr);
+        return 0;
+    }
+    int64_t* new_p = (int64_t*)calloc((size_t)new_cap, sizeof(int64_t));
+    if (!new_p) jn_contract_fail("oom", "jn_raw_realloc", "calloc != NULL");
+    g_jn_total_box_allocs += 1;
+    if (old_ptr != 0) {
+        int64_t copy_cnt = (old_cap < new_cap) ? old_cap : new_cap;
+        if (copy_cnt > 0) {
+            memcpy(new_p, (const void*)(intptr_t)old_ptr, (size_t)copy_cnt * sizeof(int64_t));
+        }
+        free((void*)(intptr_t)old_ptr);
+    } else {
+        g_jn_active_boxes += 1;
+    }
+    return (int64_t)(intptr_t)new_p;
+}
+
+static inline int64_t jn_raw_get(int64_t raw_ptr, int64_t idx) {
+    if (raw_ptr == 0 || idx < 0) {
+        jn_contract_fail("raw_buf_bounds", "jn_raw_get", "raw_ptr != 0 && idx >= 0");
+    }
+    const int64_t* p = (const int64_t*)(intptr_t)raw_ptr;
+    return p[idx];
+}
+
+static inline int64_t jn_raw_set(int64_t raw_ptr, int64_t idx, int64_t val) {
+    if (raw_ptr == 0 || idx < 0) {
+        jn_contract_fail("raw_buf_bounds", "jn_raw_set", "raw_ptr != 0 && idx >= 0");
+    }
+    int64_t* p = (int64_t*)(intptr_t)raw_ptr;
+    p[idx] = val;
+    return val;
+}
+
+static inline int64_t jn_raw_copy(int64_t dst_ptr, int64_t dst_off, int64_t src_ptr, int64_t src_off, int64_t count) {
+    if (count <= 0) return 0;
+    if (dst_ptr == 0 || src_ptr == 0 || dst_off < 0 || src_off < 0) {
+        jn_contract_fail("raw_buf_bounds", "jn_raw_copy", "valid pointers and non-negative offsets");
+    }
+    int64_t* dst = ((int64_t*)(intptr_t)dst_ptr) + dst_off;
+    const int64_t* src = ((const int64_t*)(intptr_t)src_ptr) + src_off;
+    memmove(dst, src, (size_t)count * sizeof(int64_t));
+    return count;
+}
+
+/* -------------------------------------------------------------------------
+ * 5b. True 64KB Block + 128B Line Immix Bump-Pointer & Mark-Region Collector
+ *     - Block size: 65,536 bytes (64 KB)
+ *     - Line size:  128 bytes (512 lines per block)
+ *     - Bump-allocates inside free line holes `[cursor_line .. limit_line)`
+ *     - Reclaims unmarked lines and recycles empty 64KB blocks in O(blocks)
+ * ------------------------------------------------------------------------- */
+#define JN_IMMIX_BLOCK_SIZE      65536u
+#define JN_IMMIX_LINE_SIZE       128u
+#define JN_IMMIX_LINES_PER_BLOCK 512u
+#define JN_IMMIX_MAX_BLOCKS      64u
+#define JN_GC_HEADER_MAGIC       0x4A4E4743u /* 'JNGC' */
+
+typedef struct JnGcHeader {
+    uint32_t size_bytes;
+    uint16_t block_idx;
+    uint16_t start_line;
+    uint16_t span_lines;
+    uint8_t  marked;
+    uint8_t  generation;
+    uint32_t magic;
+} JnGcHeader;
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(JnGcHeader) == 16, "JnGcHeader must be 16-byte aligned");
+#endif
+
+typedef struct JnImmixBlock {
+    uint8_t* raw_mem;
+    uint8_t  line_marks[JN_IMMIX_LINES_PER_BLOCK];
+    uint16_t cursor_line;
+    uint16_t limit_line;
+    uint16_t live_lines;
+    uint8_t  in_use;
+    uint8_t  recycled;
+} JnImmixBlock;
+
+static JnImmixBlock g_jn_immix_blocks[JN_IMMIX_MAX_BLOCKS];
+static int32_t      g_jn_immix_block_count = 0;
+static int32_t      g_jn_gc_count = 0;
+static int32_t      g_jn_gc_live_lines = 0;
+static int32_t      g_jn_gc_recycled_blocks = 0;
+
+static inline bool jn_immix_find_hole(JnImmixBlock* blk, uint16_t start_from, uint16_t needed_lines, uint16_t* out_start, uint16_t* out_limit) {
+    uint16_t l = start_from;
+    while (l < JN_IMMIX_LINES_PER_BLOCK) {
+        while (l < JN_IMMIX_LINES_PER_BLOCK && blk->line_marks[l] != 0) {
+            l++;
+        }
+        if (l >= JN_IMMIX_LINES_PER_BLOCK) break;
+        uint16_t hole_start = l;
+        while (l < JN_IMMIX_LINES_PER_BLOCK && blk->line_marks[l] == 0) {
+            l++;
+        }
+        uint16_t hole_end = l;
+        if ((uint16_t)(hole_end - hole_start) >= needed_lines) {
+            *out_start = hole_start;
+            *out_limit = hole_end;
+            return true;
+        }
+    }
+    return false;
+}
 
 static inline void* jn_gc_alloc(size_t sz) {
-    void* p = calloc(1, sz);
-    if (!p) jn_contract_fail("oom", "jn_gc_alloc", "calloc != NULL");
-    if (g_jn_gc_count < JN_GC_POOL_MAX) {
-        g_jn_gc_pool[g_jn_gc_count++] = p;
+    size_t aligned_payload = (sz + 7u) & ~((size_t)7u);
+    size_t total_bytes = sizeof(JnGcHeader) + aligned_payload;
+    uint16_t needed_lines = (uint16_t)((total_bytes + JN_IMMIX_LINE_SIZE - 1u) / JN_IMMIX_LINE_SIZE);
+    if (needed_lines == 0) needed_lines = 1;
+    if (needed_lines > JN_IMMIX_LINES_PER_BLOCK) {
+        jn_contract_fail("immix_oversize_object", "jn_gc_alloc", "needed_lines <= 512");
     }
-    return p;
+
+    int32_t chosen_blk = -1;
+    uint16_t alloc_line = 0;
+
+    for (int32_t b = 0; b < g_jn_immix_block_count; b++) {
+        JnImmixBlock* blk = &g_jn_immix_blocks[b];
+        if (!blk->in_use) continue;
+        if ((uint16_t)(blk->limit_line - blk->cursor_line) >= needed_lines) {
+            chosen_blk = b;
+            alloc_line = blk->cursor_line;
+            blk->cursor_line = (uint16_t)(blk->cursor_line + needed_lines);
+            break;
+        }
+        uint16_t hole_start = 0, hole_limit = 0;
+        if (jn_immix_find_hole(blk, blk->cursor_line, needed_lines, &hole_start, &hole_limit)) {
+            chosen_blk = b;
+            alloc_line = hole_start;
+            blk->cursor_line = (uint16_t)(hole_start + needed_lines);
+            blk->limit_line = hole_limit;
+            break;
+        }
+    }
+
+    if (chosen_blk < 0) {
+        if (g_jn_immix_block_count >= (int32_t)JN_IMMIX_MAX_BLOCKS) {
+            jn_contract_fail("immix_block_pool_exhausted", "jn_gc_alloc", "block_count < JN_IMMIX_MAX_BLOCKS");
+        }
+        chosen_blk = g_jn_immix_block_count++;
+        JnImmixBlock* blk = &g_jn_immix_blocks[chosen_blk];
+        if (!blk->raw_mem) {
+            blk->raw_mem = (uint8_t*)calloc(1, JN_IMMIX_BLOCK_SIZE);
+            if (!blk->raw_mem) jn_contract_fail("oom", "jn_gc_alloc", "calloc 64KB block != NULL");
+        } else {
+            memset(blk->raw_mem, 0, JN_IMMIX_BLOCK_SIZE);
+        }
+        memset(blk->line_marks, 0, sizeof(blk->line_marks));
+        blk->in_use = 1;
+        blk->recycled = 0;
+        blk->live_lines = 0;
+        alloc_line = 0;
+        blk->cursor_line = needed_lines;
+        blk->limit_line = JN_IMMIX_LINES_PER_BLOCK;
+    }
+
+    JnImmixBlock* blk = &g_jn_immix_blocks[chosen_blk];
+    for (uint16_t l = 0; l < needed_lines; l++) {
+        if (blk->line_marks[alloc_line + l] == 0) {
+            blk->line_marks[alloc_line + l] = 1;
+            blk->live_lines++;
+            g_jn_gc_live_lines++;
+        }
+    }
+
+    uint8_t* line_addr = blk->raw_mem + ((size_t)alloc_line * JN_IMMIX_LINE_SIZE);
+    memset(line_addr, 0, (size_t)needed_lines * JN_IMMIX_LINE_SIZE);
+    JnGcHeader* hdr = (JnGcHeader*)line_addr;
+    hdr->size_bytes = (uint32_t)sz;
+    hdr->block_idx = (uint16_t)chosen_blk;
+    hdr->start_line = alloc_line;
+    hdr->span_lines = needed_lines;
+    hdr->marked = 1;
+    hdr->generation = 0;
+    hdr->magic = JN_GC_HEADER_MAGIC;
+
+    g_jn_gc_count += 1;
+    return (void*)(hdr + 1);
 }
 
-static inline int32_t jn_active_gc_handles(void) {
-    return g_jn_gc_count;
+static inline void jn_gc_begin_mark(void) {
+    g_jn_gc_live_lines = 0;
+    for (int32_t b = 0; b < g_jn_immix_block_count; b++) {
+        JnImmixBlock* blk = &g_jn_immix_blocks[b];
+        if (!blk->in_use) continue;
+        memset(blk->line_marks, 0, sizeof(blk->line_marks));
+        blk->live_lines = 0;
+    }
 }
+
+static inline void jn_gc_mark_ptr(const void* ptr) {
+    if (!ptr) return;
+    const JnGcHeader* hdr = ((const JnGcHeader*)ptr) - 1;
+    if (hdr->magic != JN_GC_HEADER_MAGIC || hdr->block_idx >= (uint16_t)g_jn_immix_block_count) {
+        return;
+    }
+    JnImmixBlock* blk = &g_jn_immix_blocks[hdr->block_idx];
+    if (!blk->in_use) return;
+    for (uint16_t l = 0; l < hdr->span_lines; l++) {
+        uint16_t idx = (uint16_t)(hdr->start_line + l);
+        if (idx < JN_IMMIX_LINES_PER_BLOCK && blk->line_marks[idx] == 0) {
+            blk->line_marks[idx] = 1;
+            blk->live_lines++;
+            g_jn_gc_live_lines++;
+        }
+    }
+}
+
+static inline int32_t jn_gc_sweep_epoch(void) {
+    int32_t reclaimed_lines = 0;
+    for (int32_t b = 0; b < g_jn_immix_block_count; b++) {
+        JnImmixBlock* blk = &g_jn_immix_blocks[b];
+        if (!blk->in_use) continue;
+        reclaimed_lines += (int32_t)(JN_IMMIX_LINES_PER_BLOCK - blk->live_lines);
+        if (blk->live_lines == 0) {
+            blk->cursor_line = 0;
+            blk->limit_line = JN_IMMIX_LINES_PER_BLOCK;
+            blk->recycled = 1;
+            g_jn_gc_recycled_blocks += 1;
+        } else {
+            uint16_t hs = 0, hl = 0;
+            if (jn_immix_find_hole(blk, 0, 1, &hs, &hl)) {
+                blk->cursor_line = hs;
+                blk->limit_line = hl;
+            } else {
+                blk->cursor_line = JN_IMMIX_LINES_PER_BLOCK;
+                blk->limit_line = JN_IMMIX_LINES_PER_BLOCK;
+            }
+            blk->recycled = 1;
+        }
+    }
+    return reclaimed_lines;
+}
+
+static inline int32_t jn_active_gc_handles(void)   { return g_jn_gc_count; }
+static inline int32_t jn_gc_active_blocks(void)    { return g_jn_immix_block_count; }
+static inline int32_t jn_gc_live_lines(void)       { return g_jn_gc_live_lines; }
+static inline int32_t jn_gc_recycled_blocks(void)  { return g_jn_gc_recycled_blocks; }
 
 static inline void jn_gc_collect_all(void) {
-    for (int32_t i = 0; i < g_jn_gc_count; i++) {
-        free(g_jn_gc_pool[i]);
-        g_jn_gc_pool[i] = NULL;
+    for (int32_t b = 0; b < g_jn_immix_block_count; b++) {
+        if (g_jn_immix_blocks[b].raw_mem) {
+            free(g_jn_immix_blocks[b].raw_mem);
+            g_jn_immix_blocks[b].raw_mem = NULL;
+        }
+        memset(&g_jn_immix_blocks[b], 0, sizeof(JnImmixBlock));
     }
+    g_jn_immix_block_count = 0;
     g_jn_gc_count = 0;
+    g_jn_gc_live_lines = 0;
+    g_jn_gc_recycled_blocks = 0;
 }
 
 static inline jn_str jn_str_slice(jn_str s, int64_t start, int64_t end) {

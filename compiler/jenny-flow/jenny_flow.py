@@ -108,6 +108,7 @@ class ModuleAST:
     functions: Dict[str, FnSpec] = field(default_factory=dict)
     examples: List[ExampleBlock] = field(default_factory=list)
     c_imports: Dict[str, str] = field(default_factory=dict)
+    imports: List[str] = field(default_factory=list)
     tolerant_semicolons: int = 0
     spun_path: Optional[str] = None
 
@@ -127,7 +128,7 @@ def strip_comments_and_semi(line: str, ast: Optional[ModuleAST] = None) -> str:
             ast.tolerant_semicolons += 1
         cleaned = cleaned[:-1].rstrip()
     s_trim = cleaned.lstrip()
-    if "::" in cleaned and not s_trim.startswith(("@spin", "@apply")):
+    if "::" in cleaned and not s_trim.startswith(("@spin", "@apply", "import ", "export ")):
         cleaned = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)::([A-Za-z_][A-Za-z0-9_]*)\b", r"\1.\2", cleaned)
     return cleaned
 
@@ -261,6 +262,14 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
             i += 1
             continue
 
+        m_mod_imp = re.match(r"^import\s+([A-Za-z0-9_:]+)$", line)
+        if m_mod_imp:
+            imp_path = m_mod_imp.group(1).strip()
+            if imp_path not in ast.imports:
+                ast.imports.append(imp_path)
+            i += 1
+            continue
+
         if line == "@repr(C)":
             pending_repr_c = True
             i += 1
@@ -349,7 +358,7 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
                     i += 1
                     continue
                 m_field = re.match(
-                    r"^pub\s+([A-Za-z0-9_]+)\s*:\s*([^=,]+)(?:=\s*([^,]+))?,?$",
+                    r"^(?:pub\s+)?([A-Za-z0-9_]+)\s*:\s*([^=,]+)(?:=\s*([^,]+))?,?$",
                     sline,
                 )
                 if m_field:
@@ -1496,6 +1505,13 @@ def translate_expr(
     def arena_method_repl(m):
         recv = m.group(1)
         mname = m.group(2)
+        known_ty = (
+            current_fn.struct_owner
+            if (recv == "self" and current_fn and current_fn.struct_owner)
+            else var_types.get(recv, "")
+        ).lstrip("*^").rstrip("?")
+        if known_ty in ast.structs:
+            return m.group(0)
         recv_arg = recv if recv in ptr_vars else f"&{recv}"
         return f"Arena_{mname}({recv_arg})"
 
@@ -1506,7 +1522,18 @@ def translate_expr(
     )
 
     # 7a. Handle Stage 4 str slice builtins `.len()`, `.byte_at(idx)`, `.as_raw_ptr()`, and C FFI namespace calls
-    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.len\(\)", r"jn_str_len(\1)", s)
+    def str_len_repl(m):
+        recv = m.group(1)
+        known_ty = (
+            current_fn.struct_owner
+            if (recv == "self" and current_fn and current_fn.struct_owner)
+            else var_types.get(recv)
+        )
+        if known_ty and known_ty in ast.structs:
+            return m.group(0)
+        return f"jn_str_len({recv})"
+
+    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.len\(\)", str_len_repl, s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.byte_at\(([^)]+)\)", r"jn_str_byte_at(\1, \2)", s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.as_raw_ptr\(\)", r"jn_str_as_raw_ptr(\1)", s)
     for calias in ast.c_imports:
@@ -1982,7 +2009,7 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             base_s = p.ty.lstrip("*^").rstrip("?")
             if base_s in ast.structs:
                 if p.name in ptr_vars:
-                    out.append(f'    {base_s}_check_invariant({p.name}, "{key}:entry");')
+                    out.append(f'    if ({p.name}) {base_s}_check_invariant({p.name}, "{key}:entry");')
                 else:
                     out.append(f'    {base_s}_check_invariant(&{p.name}, "{key}:entry");')
 
@@ -2726,11 +2753,12 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
     if lifted_closures_defs:
         out[header_insert_idx:header_insert_idx] = lifted_closures_defs
 
-    # 6. Synthesize Contract-Driven Property-Based Fuzzing & Memory Leak Stress Suite (`--fuzz`, target == -2)
+    # 6. Synthesize Contract-Driven Property-Based & Stateful Container Fuzzing Suite (`--fuzz v2`, target == -2)
     out.append("static void run_contract_fuzz_suite(void) {")
     out.append("    static const int64_t _bvals[16] = {-100, -10, -1, 0, 1, 2, 3, 4, 6, 8, 10, 16, 32, 50, 64, 100};")
     out.append("    uint64_t _seed = 0x9E3779B97F4A7C15ULL;")
     out.append("    int _scalar_calls = 0;")
+    out.append("    int _stateful_calls = 0;")
     out.append("    int _example_replays = 0;")
     scalar_tys = {"i64", "i32", "u32", "u16", "u8", "usize", "bool"}
     for key, fspec in ast.functions.items():
@@ -2767,6 +2795,112 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             else:
                 out.append(f"        (void){call_str}; _scalar_calls++;")
             out.append("    }")
+
+    # Stateful Container Method-Sequence Fuzzing (`--fuzz v2`, 2,000 steps per std module = 12,000 ops across std)
+    if ast.name == "std_mem_raw_buf":
+        out.extend([
+            "    {",
+            "        RawBuf _b = RawBuf_new(0).val;",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 4ULL);",
+            "            if (_op == 0 && _b.cap < 512) { (void)RawBuf_grow(&_b, _b.cap + 1); }",
+            "            else if (_op == 1 && _b.cap > 0) { (void)RawBuf_write_at(&_b, (int64_t)(_seed % (uint64_t)_b.cap), (int64_t)_st); }",
+            "            else if (_op == 2 && _b.cap > 0) { (void)RawBuf_read_at(&_b, (int64_t)(_seed % (uint64_t)_b.cap)); }",
+            "            else if (_op == 3 && _b.cap >= 4) { (void)RawBuf_copy_within(&_b, 0, 1, 2); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)RawBuf_release(&_b);",
+            "    }",
+        ])
+    elif ast.name == "std_mem_arena":
+        out.extend([
+            "    {",
+            "        BumpArena _ar = BumpArena_new(65536).val;",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 4ULL);",
+            "            if (_op == 0 || _op == 1) {",
+            "                int64_t _sz = (int64_t)((_seed % 64ULL) + 1ULL);",
+            "                if (_ar.used + _sz + 8 <= _ar.capacity) { (void)BumpArena_alloc_aligned(&_ar, _sz); }",
+            "                else { (void)BumpArena_reset(&_ar); }",
+            "            } else if (_op == 2) {",
+            "                int64_t _mk = BumpArena_checkpoint(&_ar);",
+            "                (void)BumpArena_rollback(&_ar, _mk);",
+            "            } else {",
+            "                (void)BumpArena_reset(&_ar);",
+            "            }",
+            "            _stateful_calls++;",
+            "        }",
+            "    }",
+        ])
+    elif ast.name == "std_collections_vec":
+        out.extend([
+            "    {",
+            "        Vec _v = Vec_new();",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 6ULL);",
+            "            if (_op <= 1 && _v.len < 256) { (void)Vec_push(&_v, (int64_t)(_seed % 10000ULL)); }",
+            "            else if (_op == 2 && _v.len > 0) { (void)Vec_pop(&_v); }",
+            "            else if (_op == 3 && _v.len < 256) { (void)Vec_insert_at(&_v, (int64_t)(_seed % (uint64_t)(_v.len + 1)), (int64_t)_st); }",
+            "            else if (_op == 4 && _v.len > 0) { (void)Vec_remove_at(&_v, (int64_t)(_seed % (uint64_t)_v.len)); }",
+            "            else if (_v.len > 0) { int64_t _ix = (int64_t)(_seed % (uint64_t)_v.len); (void)Vec_set(&_v, _ix, (int64_t)_st); (void)Vec_get(&_v, _ix); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)Vec_drop_vec(&_v);",
+            "    }",
+        ])
+    elif ast.name == "std_collections_vec_deque":
+        out.extend([
+            "    {",
+            "        VecDeque _dq = VecDeque_new();",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 5ULL);",
+            "            if (_op == 0 && _dq.len < 256) { (void)VecDeque_push_back(&_dq, (int64_t)_st); }",
+            "            else if (_op == 1 && _dq.len < 256) { (void)VecDeque_push_front(&_dq, (int64_t)_st); }",
+            "            else if (_op == 2 && _dq.len > 0) { (void)VecDeque_pop_front(&_dq); }",
+            "            else if (_op == 3 && _dq.len > 0) { (void)VecDeque_pop_back(&_dq); }",
+            "            else if (_dq.len > 0) { (void)VecDeque_get(&_dq, (int64_t)(_seed % (uint64_t)_dq.len)); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)VecDeque_drop_deque(&_dq);",
+            "    }",
+        ])
+    elif ast.name == "std_collections_hash_map":
+        out.extend([
+            "    {",
+            "        HashMap _hm = HashMap_new();",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 4ULL);",
+            "            int64_t _k = (int64_t)(_seed % 64ULL) + 1;",
+            "            if (_op <= 1 && _hm.len < 128) { (void)HashMap_insert(&_hm, _k, (int64_t)_st); }",
+            "            else if (_op == 2) { (void)HashMap_get(&_hm, _k); }",
+            "            else if (_hm.len > 0) { (void)HashMap_remove(&_hm, _k); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)HashMap_drop_map(&_hm);",
+            "    }",
+        ])
+    elif ast.name == "std_collections_lru_cache":
+        out.extend([
+            "    {",
+            "        LruCache _lru = LruCache_new(16).val;",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 3ULL);",
+            "            int64_t _k = (int64_t)(_seed % 32ULL) + 1;",
+            "            if (_op == 0) { (void)LruCache_put(&_lru, _k, (int64_t)_st); }",
+            "            else if (_op == 1 && _lru.len > 0) { (void)LruCache_get_promote(&_lru, _k); }",
+            "            else if (_lru.len > 0) { (void)LruCache_peek(&_lru, _k); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)LruCache_drop_cache(&_lru);",
+            "    }",
+        ])
+
     out.append("    for (int _s = 0; _s < 20; ++_s) {")
     for idx in range(len(ast.examples)):
         out.append(f"        run_example_{idx}();")
@@ -2777,7 +2911,7 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
     )
     out.append("    }")
     out.append(
-        f'    printf("[FUZZ-PASS] module=%s vectors=%d scalar_calls=%d example_replays=%d leak_check=%lld\\n", "{ast.name}", _scalar_calls + _example_replays, _scalar_calls, _example_replays, (long long)jn_active_native_boxes());'
+        f'    printf("[FUZZ-PASS] module=%s vectors=%d scalar_calls=%d stateful_calls=%d example_replays=%d leak_check=%lld\\n", "{ast.name}", _scalar_calls + _stateful_calls + _example_replays, _scalar_calls, _stateful_calls, _example_replays, (long long)jn_active_native_boxes());'
     )
     out.append("}")
     out.append("")
@@ -3196,6 +3330,122 @@ def validate_stage4_ffi_and_native(ast: ModuleAST, raw_jn_text: str) -> List[Dic
     return diags
 
 
+def emit_jni_header_firewall(ast: ModuleAST, jni_abi_hash: str) -> str:
+    """
+    Generate a C99 header (`.jenny-cache/c99/<module>.h`) purely from the `.jni`
+    blueprint AST (0 dependency on `.jn` implementation body).
+    """
+    guard_macro = f"JENNY_FIREWALL_{ast.name.upper()}_H"
+    lines = [
+        f"/* Auto-generated by Jenny .jni ABI Header Firewall (abi_hash={jni_abi_hash}) */",
+        f"#ifndef {guard_macro}",
+        f"#define {guard_macro}",
+        '#include "../../compiler/jenny-flow/jenny_rt.h"',
+        "",
+    ]
+    for sname, sdecl in ast.structs.items():
+        lines.append(f"typedef struct {sname} {{")
+        for f in sdecl.fields:
+            m_arr = re.match(r"^\[(\d+)\](.+)$", f.ty)
+            if m_arr:
+                lines.append(f"    {map_c_type(m_arr.group(2))} {f.name}[{m_arr.group(1)}];")
+            else:
+                lines.append(f"    {map_c_type(f.ty)} {f.name};")
+        lines.append(f"}} {sname};")
+        lines.append("")
+    for key, fspec in ast.functions.items():
+        cname = c_fn_name(fspec)
+        if fspec.err_ty:
+            rname = result_typedef_name(fspec)
+            lines.append(f"typedef struct {{ bool is_err; JnAnyError err; {map_c_type(fspec.ret_ty)} val; }} {rname};")
+        ret_c = result_typedef_name(fspec) if fspec.err_ty else map_c_type(fspec.ret_ty)
+        c_params = []
+        for p in fspec.params:
+            if p.name == "self":
+                c_params.append(f"{p.ty}* JN_RESTRICT self" if p.mode == "mut" else f"const {p.ty}* self")
+            elif is_struct_ptr_type(p.ty):
+                c_params.append(f"{map_c_type(p.ty)} {p.name}")
+            elif p.mode == "mut" and (p.ty == "Arena" or p.ty in ast.structs):
+                c_params.append(f"{map_c_type(p.ty)}* JN_RESTRICT {p.name}")
+            else:
+                c_params.append(f"{map_c_type(p.ty)} {p.name}")
+        param_sig = ", ".join(c_params) if c_params else "void"
+        lines.append(f"{ret_c} {cname}({param_sig});")
+    lines.append("")
+    lines.append(f"#endif /* {guard_macro} */")
+    return "\n".join(lines) + "\n"
+
+
+def resolve_module_imports(ast: ModuleAST) -> List[Dict]:
+    """
+    Resolve `import <pkg>::<path>` statements in `ast.imports` by parsing each upstream
+    module's `.jni` + `.jn`, emitting its `.jni` ABI Header Firewall `.h`, and merging
+    its declarations into `ast` in topological order.
+    """
+    diags: List[Dict] = []
+    if not ast.imports:
+        return diags
+
+    cache_c99_dir = ROOT_DIR / ".jenny-cache" / "c99"
+    cache_c99_dir.mkdir(parents=True, exist_ok=True)
+
+    merged_enums: Dict[str, EnumDecl] = {}
+    merged_structs: Dict[str, StructDecl] = {}
+    merged_fns: Dict[str, FnSpec] = {}
+
+    for imp_path in ast.imports:
+        parts = [p for p in imp_path.split("::") if p]
+        if len(parts) < 2:
+            diags.append(
+                {
+                    "code": "E0504_UNEXPORTED_MODULE",
+                    "severity": "error",
+                    "module": ast.name,
+                    "line": 1,
+                    "offending_token": f"import {imp_path}",
+                    "message": f"Invalid module import path `{imp_path}`; expected `<package>::<module_path>`.",
+                    "suggested_replacement": "",
+                }
+            )
+            continue
+        rel_base = Path(*parts)
+        dep_jni = ROOT_DIR / rel_base.with_suffix(".jni")
+        dep_jn = ROOT_DIR / rel_base.with_suffix(".jn")
+        if not dep_jni.exists() or not dep_jn.exists():
+            diags.append(
+                {
+                    "code": "E0501_UNPAIRED_MODULE",
+                    "severity": "error",
+                    "module": ast.name,
+                    "line": 1,
+                    "offending_token": f"import {imp_path}",
+                    "message": f"Imported module `{imp_path}` is missing its paired `.jni` blueprint or `.jn` implementation at `{rel_base}`!",
+                    "suggested_replacement": "",
+                }
+            )
+            continue
+        dep_jni_text = dep_jni.read_text(encoding="utf-8")
+        dep_jn_text = dep_jn.read_text(encoding="utf-8")
+        dep_abi_hash = compute_jni_abi_hash(dep_jni_text)
+        dep_ast = parse_jni_blueprint(dep_jni_text)
+        attach_jn_implementations(dep_ast, dep_jn_text)
+
+        hdr_file = cache_c99_dir / f"{dep_ast.name}.h"
+        hdr_file.write_text(emit_jni_header_firewall(dep_ast, dep_abi_hash), encoding="utf-8")
+
+        merged_enums.update(dep_ast.enums)
+        merged_structs.update(dep_ast.structs)
+        merged_fns.update(dep_ast.functions)
+
+    merged_enums.update(ast.enums)
+    merged_structs.update(ast.structs)
+    merged_fns.update(ast.functions)
+    ast.enums = merged_enums
+    ast.structs = merged_structs
+    ast.functions = merged_fns
+    return diags
+
+
 def compile_and_run_benchmark(
     bdir: Path,
     custom_jn_text: Optional[str] = None,
@@ -3203,8 +3453,12 @@ def compile_and_run_benchmark(
     check_only: bool = False,
     use_cache: bool = False,
 ) -> Dict:
-    jni_file = next(bdir.glob("*.jni"))
-    jn_file = next(bdir.glob("*.jn"))
+    if bdir.is_file():
+        jni_file = bdir.with_suffix(".jni")
+        jn_file = bdir.with_suffix(".jn")
+    else:
+        jni_file = next(bdir.glob("*.jni"))
+        jn_file = next(bdir.glob("*.jn"))
     jni_text = custom_jni_text if custom_jni_text is not None else jni_file.read_text(encoding="utf-8")
     jn_text = custom_jn_text if custom_jn_text is not None else jn_file.read_text(encoding="utf-8")
 
@@ -3217,6 +3471,7 @@ def compile_and_run_benchmark(
     diags.extend(validate_stage3_spin_and_traits(ast, jn_text))
 
     try:
+        diags.extend(resolve_module_imports(ast))
         attach_jn_implementations(ast, jn_text)
         missing_fns = [
             k for k, fn in ast.functions.items() if not fn.body_lines
@@ -3351,7 +3606,7 @@ def compile_and_run_benchmark(
             "compile_ms": 0.0,
         }
 
-    # Materialize C99 source to both `.jenny-cache/c99/` (Stage 4 CAS Store) and `.spun/c99_build/`
+    # Materialize C99 source & `.jni` Header Firewall to `.jenny-cache/c99/` and `.spun/c99_build/`
     cache_root = ROOT_DIR / ".jenny-cache"
     cache_c99_dir = cache_root / "c99"
     cache_bin_dir = cache_root / "bin"
@@ -3363,7 +3618,11 @@ def compile_and_run_benchmark(
     c_file = spun_dir / f"{ast.name}.c"
     exe_file = spun_dir / f"{ast.name}.exe"
     cache_c_file = cache_c99_dir / f"{ast.name}.c"
+    cache_h_file = cache_c99_dir / f"{ast.name}.h"
     cache_exe_file = cache_bin_dir / f"{ast.name}.exe"
+
+    pure_jni_ast = parse_jni_blueprint(jni_text)
+    cache_h_file.write_text(emit_jni_header_firewall(pure_jni_ast, jni_abi_hash), encoding="utf-8")
 
     manifest_path = cache_root / "cas_manifest.json"
     cas_manifest: Dict = {}
@@ -3416,6 +3675,7 @@ def compile_and_run_benchmark(
             cas_manifest[ast.name] = {
                 "jni_abi_hash": jni_abi_hash,
                 "jn_impl_hash": jn_impl_hash,
+                "header_path": f".jenny-cache/c99/{ast.name}.h",
                 "c99_path": f".jenny-cache/c99/{ast.name}.c",
                 "bin_path": f".jenny-cache/bin/{ast.name}.exe",
                 "exe_size_bytes": exe_file.stat().st_size,
@@ -3442,6 +3702,7 @@ def compile_and_run_benchmark(
 
     res_dict = {
         "module": ast.name,
+        "header_path": f".jenny-cache/c99/{ast.name}.h",
         "c99_path": f".jenny-cache/c99/{ast.name}.c",
         "bin_path": f".jenny-cache/bin/{ast.name}.exe",
         "exe_size_bytes": exe_file.stat().st_size if exe_file.exists() else 0,
@@ -3547,9 +3808,11 @@ def check_single_file(file_path: Path, custom_text: Optional[str] = None) -> Dic
             "examples_count": ex_count,
         }
 
-    jni_candidates = list(bdir.glob("*.jni"))
+    paired_jni = file_path.with_suffix(".jni")
+    jni_candidates = [paired_jni] if paired_jni.exists() else list(bdir.glob("*.jni"))
     if jni_candidates:
-        res = compile_and_run_benchmark(bdir, custom_jn_text=text, check_only=True)
+        target_arg = file_path if paired_jni.exists() else bdir
+        res = compile_and_run_benchmark(target_arg, custom_jn_text=text, check_only=True)
         diags = list(res.get("ai_diagnostics", []))
         for line_no, raw_line in enumerate(text.splitlines(), start=1):
             code_part = raw_line.split("//")[0].strip()
@@ -3881,7 +4144,7 @@ def run_stage4_mutations() -> List[Dict]:
 def test_abi_compilation_firewall(all_dirs: List[Path]) -> Dict:
     """
     Verify Stage 4 (`.jni` ABI Compilation Firewall & Bounded CAS Cache, Spec 10):
-      1. Warm CAS build across all 24 modules hits 100% cache (`0.0 ms` compile time).
+      1. Warm CAS build across all modules hits 100% cache (`0.0 ms` compile time).
       2. Modifying a module's `.jn` internal implementation without modifying `.jni` preserves `jni_abi_hash`
          (`abi_firewall_intact = True`, `downstream_modules_rechecked = 0`).
     """
@@ -3972,8 +4235,8 @@ def distill_boilerplate(target_path: Path) -> Dict:
 
 def run_contract_fuzz_all(all_dirs: List[Path]) -> Dict:
     """
-    `jenny --fuzz`: Execute the synthesized C99 Contract-Driven Property-Based Fuzzing
-    & Memory Leak Stress Harness (`argv[1] == "-2"`) across all compiled native binaries.
+    `jenny --fuzz`: Execute the synthesized C99 Contract-Driven Property-Based & Stateful
+    Container Fuzzing Harness (`argv[1] == "-2"`) across all compiled native binaries.
     """
     results = []
     total_vectors = 0
@@ -3994,41 +4257,65 @@ def run_contract_fuzz_all(all_dirs: List[Path]) -> Dict:
         passed = proc.returncode == 0 and "[FUZZ-PASS]" in proc.stdout
         m_vec = re.search(r"vectors=(\d+)", proc.stdout)
         m_sc = re.search(r"scalar_calls=(\d+)", proc.stdout)
+        m_st = re.search(r"stateful_calls=(\d+)", proc.stdout)
         m_ex = re.search(r"example_replays=(\d+)", proc.stdout)
         m_lk = re.search(r"leak_check=(-?\d+)", proc.stdout)
         vecs = int(m_vec.group(1)) if m_vec else 0
         sc_calls = int(m_sc.group(1)) if m_sc else 0
+        st_calls = int(m_st.group(1)) if m_st else 0
         ex_replays = int(m_ex.group(1)) if m_ex else 0
         leaked = int(m_lk.group(1)) if m_lk else (-1 if not passed else 0)
         total_vectors += vecs
         results.append(
             {
-                "benchmark": bdir.name,
+                "benchmark": bdir.stem if bdir.is_file() else bdir.name,
                 "module": rep["module"],
                 "fuzz_passed": passed,
                 "vectors_executed": vecs,
                 "scalar_fuzz_calls": sc_calls,
+                "stateful_fuzz_calls": st_calls,
                 "example_replays": ex_replays,
                 "active_boxes_leaked": leaked,
                 "stderr": proc.stderr.strip() if not passed else "",
             }
         )
     return {
-        "tool": "python compiler/jenny-flow/jenny_flow.py --fuzz",
+        "tool": "python compiler/jenny-flow/jenny_flow.py --fuzz (v2 Stateful Container + Scalar Contract Fuzzer)",
         "total_modules": len(results),
         "modules_passed": sum(1 for r in results if r["fuzz_passed"]),
         "total_fuzz_vectors_executed": total_vectors,
         "total_scalar_fuzz_calls": sum(r.get("scalar_fuzz_calls", 0) for r in results),
+        "total_stateful_container_calls": sum(r.get("stateful_fuzz_calls", 0) for r in results),
         "total_example_replays": sum(r.get("example_replays", 0) for r in results),
         "all_fuzz_passed": all(r["fuzz_passed"] for r in results),
         "modules": results,
     }
 
 
+def discover_std_jni_files() -> List[Path]:
+    std_root = ROOT_DIR / "std"
+    if not std_root.exists():
+        return []
+    ordered_rel = [
+        "mem/raw_buf.jni",
+        "mem/arena.jni",
+        "collections/vec.jni",
+        "collections/vec_deque.jni",
+        "collections/hash_map.jni",
+        "collections/lru_cache.jni",
+    ]
+    found: List[Path] = []
+    for rel in ordered_rel:
+        p = std_root / rel
+        if p.exists():
+            found.append(p)
+    return found
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Jenny-Native v1.0 Compiler, C99 Backend, .jni Firewall & Verification Suite")
+    parser = argparse.ArgumentParser(description="Jenny-Native v0.2 Compiler, C99 Backend, .jni Firewall & Verification Suite")
     parser.add_argument("--mutate", action="store_true", help="Run Stage 1 ~ Stage 4 mutation & fault-injection tests")
-    parser.add_argument("--fuzz", action="store_true", help="Run Contract-Driven Property-Based Fuzzing & Memory Leak Stress Suite across all modules")
+    parser.add_argument("--fuzz", action="store_true", help="Run Contract-Driven Property-Based & Stateful Container Fuzzing across all modules")
     parser.add_argument("--build-native", action="store_true", help="Build all modules to native C99 (-O3) and verify .jni CAS compilation firewall")
     parser.add_argument("--check-file", type=str, help="Run fast static check on a single .jni or .jn file and output JSON")
     parser.add_argument("--run-file", type=str, help="Compile and run @example tests for the module containing the given .jni or .jn file")
@@ -4054,8 +4341,8 @@ def main():
 
     if args.run_file:
         fpath = Path(args.run_file).resolve()
-        bdir = fpath if fpath.is_dir() else fpath.parent
-        print(json.dumps(compile_and_run_benchmark(bdir), indent=2, ensure_ascii=False))
+        target = fpath if (fpath.is_file() and fpath.with_suffix(".jni").exists()) else (fpath if fpath.is_dir() else fpath.parent)
+        print(json.dumps(compile_and_run_benchmark(target), indent=2, ensure_ascii=False))
         return
 
     seed_dirs = sorted([d for d in (ROOT_DIR / "benchmarks" / "seed_10").iterdir() if d.is_dir()])
@@ -4068,29 +4355,35 @@ def main():
     s4_dirs = sorted([d for d in s4_root.iterdir() if d.is_dir()]) if s4_root.exists() else []
 
     all_dirs = seed_dirs + s1_dirs + s2_dirs + s3_dirs + s4_dirs
+    std_files = discover_std_jni_files()
 
     if args.fuzz and not args.mutate and not args.build_native:
-        print(json.dumps(run_contract_fuzz_all(all_dirs), indent=2, ensure_ascii=False))
+        print(json.dumps(run_contract_fuzz_all(all_dirs + std_files), indent=2, ensure_ascii=False))
         return
 
     all_reports = []
     for bdir in all_dirs:
         all_reports.append(compile_and_run_benchmark(bdir))
+    std_reports = []
+    for sfile in std_files:
+        std_reports.append(compile_and_run_benchmark(sfile))
 
     firewall_report = test_abi_compilation_firewall(all_dirs) if (args.build_native or args.mutate) else None
-    fuzz_report = run_contract_fuzz_all(all_dirs) if args.fuzz else None
+    fuzz_report = run_contract_fuzz_all(all_dirs + std_files) if args.fuzz else None
     mutations = run_stage1_mutations() if args.mutate else []
     s2_mutations = run_stage2_mutations() if args.mutate else []
     s3_mutations = run_stage3_mutations() if args.mutate else []
     s4_mutations = run_stage4_mutations() if args.mutate else []
     output = {
-        "compiler": "jenny-native v1.0 (C99 -O3 Native Backend + .jni ABI Compilation Firewall + Zero-Glue C FFI + White-Box @spin)",
+        "compiler": "jenny-native v0.2-alpha1 (C99 -O3 Native Backend + .jni ABI Compilation Firewall + Immix 64KB Block Collector + Jenny-Std)",
         "total_modules": len(all_reports),
+        "std_modules_count": len(std_reports),
         "all_passed": all(
             r.get("compile_ok") and all(ex["passed"] for ex in r.get("examples", []))
-            for r in all_reports
+            for r in (all_reports + std_reports)
         ),
         "benchmarks": all_reports,
+        "std_modules": std_reports,
         "abi_firewall_and_cas_cache": firewall_report,
         "contract_fuzz_report": fuzz_report,
         "stage1_mutations": mutations,
@@ -4103,5 +4396,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
