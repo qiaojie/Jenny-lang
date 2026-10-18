@@ -66,3 +66,7 @@
    * 若语言特性发生演进，必须同步更新 `docs/design/specs/` 下对应的分卷文档以及 `00_index_and_overview.md`，绝不允许文档间出现互相矛盾的旧语法。
 5. **仓库内 Markdown 链接一律使用相对路径**：
    * 在项目仓库内落盘的所有 `.md` 文档（如 `README.md`、`AGENTS.md`、`MEMORY.md`、`docs/**/*.md`）中，文档间引用**必须使用标准相对路径**（如 `./docs/design/哲学与总纲.md` 或 `../plan/stage0_jenny_nano_plan.md`），**严禁在仓库 `.md` 文件内写入 `file:///f:/...` 本机绝对路径或 URL 编码的乱码文件名**，以保证 Git 仓库跨平台与 GitHub/GitLab 渲染的可移植性（仅在对话框聊天回复中才使用 IDE 要求的 `file:///` 链接）。
+6. **对外开源仓库 (`public/`) 全英文工作语言与 `docs/zh/` 双语归档铁律**：
+   * `public/` 目录是对外发布的开源版本仓库，**其默认工作语言为英文（English）**；
+   * 每次将主仓库同步至 `public/` 时，**必须将所有对外文档（`public/README.md`、`public/ROADMAP.md`、`public/AGENTS.md`、`public/MEMORY.md`、`public/compiler/README.md`、`public/library/**/*.md`、`public/benchmarks/**/*.jni`、`public/docs/{design,roadmap,reports}/**/*.md`）以及代码中的注释/文档字符串/提示文案（`public/compiler/`、`public/benchmarks/`、`public/library/`、`public/tools/`）全部翻译为地道、准确的英文**（直接用中文原文覆盖英文文件属严重违规）；
+   * 同时，**必须在 `public/docs/zh/`（以及顶层 `README_zh.md`、`ROADMAP_zh.md`、`docs/paper/spinning_jenny_paper_zh.md`）下完整保留对应的中文版文档与中文 `.jni` 蓝图归档**，确保中英文读者均可无障碍查阅。
