@@ -1373,7 +1373,7 @@ def cmd_std_check(
     manifest = parse_tapestry_toml(pkg_dir / "Tapestry.toml")
     mod_map: Dict[str, Dict[str, str]] = manifest["modules"]
 
-    domains_order = ["core", "rt", "ffi", "mem", "collections", "str", "io", "codec"]
+    domains_order = ["core", "rt", "ffi", "mem", "collections", "str", "io", "codec", "fiber"]
     if target_domain:
         domains_order = [d for d in domains_order if d == target_domain]
 

@@ -21,12 +21,12 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | **`std::core::option`** | [`option.jni`](./option.jni) | `0 / 7` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 14** (`0.0%`) |
 | **`std::core::result`** | [`result.jni`](./result.jni) | `0 / 7` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 14** (`0.0%`) |
-| **`std::core::error`** | [`error.jni`](./error.jni) | `0 / 10` 🎯 | `0 / 6` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 19** (`0.0%`) |
+| **`std::core::error`** | [`error.jni`](./error.jni) | `0 / 10` 🎯 | `0 / 8` ⏳ | `0 / 4` ⏳ | `0 / 1` ⏳ | **0 / 23** (`0.0%`) |
 | **`std::core::tuple`** | [`tuple.jni`](./tuple.jni) | `0 / 7` 🎯 | `0 / 5` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 15** (`0.0%`) |
 | **`std::core::range`** | [`range.jni`](./range.jni) | `0 / 6` 🎯 | `0 / 4` ⏳ | `0 / 1` ⏳ | `0 / 1` ⏳ | **0 / 12** (`0.0%`) |
 | **`std::core::cmp`** | [`cmp.jni`](./cmp.jni) | `0 / 7` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 14** (`0.0%`) |
 | **`std::core::any`** | [`any.jni`](./any.jni) | `0 / 9` 🎯 | `0 / 6` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 18** (`0.0%`) |
-| **子域合计** | **7 个模块** | **`0 / 53` (0%)** | **`0 / 33` (0%)** | **`0 / 13` (0%)** | **`0 / 7` (0%)** | **`0 / 106` (`0.0%`)** |
+| **子域合计** | **7 个模块** | **`0 / 53` (0%)** | **`0 / 35` (0%)** | **`0 / 15` (0%)** | **`0 / 7` (0%)** | **`0 / 110` (`0.0%`)** |
 
 ---
 
@@ -82,7 +82,7 @@
 
 ---
 
-## 5. `std::core::error` 四阶段 API 清单 (`pub error`、64 位复合码、`AnyError` 与 `ErrorTrace` 调用栈 — `0 / 19`)
+## 5. `std::core::error` 四阶段 API 清单 (`pub error`、64 位复合码、`AnyError` 与 Fiber-Local `ErrorTrace` 因果调用栈 — `0 / 23`)
 
 ### 🎯 Stage 1：最小契约骨架 (`0 / 10` 待建)
 * `[ ]` `compose_error_code(type_hash32: i64, variant_hash32: i64) -> i64` — *契约：`requires type_hash32 > 0 && type_hash32 <= 4294967295 && variant_hash32 > 0 && variant_hash32 <= 4294967295`，`ensures result > 0`*
@@ -96,16 +96,20 @@
 * `[ ]` `AnyError.matches_type(self, expected_type_hash32: i64) -> bool`
 * `[ ]` `AnyError.matches_exact(self, expected_type_hash32: i64, expected_variant_hash32: i64) -> bool`
 
-### ⏳ Stage 2：16 槽位零分配调用栈环 (`ErrorTrace` Callstack Tracking — `0 / 6` 待建)
+### ⏳ Stage 2：16 槽位 Fiber-Local 零分配因果调用栈环 (`ErrorTrace` Causal Continuation Callstack — `0 / 8` 待建)
 * `[ ]` `ErrorTrace.new() -> ErrorTrace` — *契约：`ensures result.depth == 0`*
 * `[ ]` `ErrorTrace.record_raise(mut self, err_code64: i64, module_id: i64, fn_id: i64, line: i64) -> i64` — *契约：`requires line > 0`，`ensures self.depth == 1 && self.active_code == err_code64`*
 * `[ ]` `ErrorTrace.push_propagation_frame(mut self, module_id: i64, fn_id: i64, line: i64) -> i64` — *契约：`requires line > 0`，`ensures self.depth >= 1 && self.depth <= 16`*
+* `[ ]` `ErrorTrace.push_await_frame(mut self, module_id: i64, fn_id: i64, await_state: i64, line: i64) -> i64` — *契约：`requires await_state > 0 && await_state <= 63 && line > 0`，`ensures self.depth >= 1 && self.depth <= 16`*
+* `[ ]` `ErrorTrace.stitch_from_child(mut self, child_trace: ErrorTrace, join_module_id: i64, join_fn_id: i64, join_state: i64, join_line: i64) -> i64` — *跨 Fiber `spawn` 因果调用栈缝合 (`SPAWN_JOIN`)*
 * `[ ]` `ErrorTrace.stack_depth(self) -> i64` — *契约：`ensures result == self.depth && result >= 0 && result <= 16`*
 * `[ ]` `ErrorTrace.root_cause_line(self) -> i64 ! CoreError` — *契约：`requires self.depth > 0 else CoreError.EmptyErrorTrace`*
 * `[ ]` `ErrorTrace.frame_line_at(self, idx: i64) -> i64 ! CoreError` — *契约：`requires idx >= 0 && idx < self.depth else CoreError.TraceIndexOutOfBounds`*
 
-### ⏳ Stage 3：`Error` Trait 自动合成与链式包裹 (`0 / 2` 待建)
+### ⏳ Stage 3：`Error` Trait 自动合成与 `frame_kind` / `await_state` 反射查询 (`0 / 4` 待建)
 * `[ ]` `ErrorTrace.frame_fn_at(self, idx: i64) -> i64 ! CoreError`
+* `[ ]` `ErrorTrace.frame_kind_at(self, idx: i64) -> i64 ! CoreError` — *返回 `0=SYNC_RAISE, 1=SYNC_PROP, 2=AWAIT_PROP, 3=SPAWN_JOIN`*
+* `[ ]` `ErrorTrace.frame_await_state_at(self, idx: i64) -> i64 ! CoreError` — *返回挂起点状态机编号 `__state` (`0..63`)*
 * `[ ]` `ErrorTrace.clear(mut self) -> i64`
 
 ### ⏳ Stage 4：结构化调用栈格式化 (`format_trace` — `0 / 1` 待建)

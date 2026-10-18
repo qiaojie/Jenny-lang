@@ -30,22 +30,28 @@
 2. **三层渐进式错误截断体系、一等 `pub error` 关键字与 `std::core` 语言原语白盒底座（Module 02 & Module 05 v2.0）**：
    * **一等 `pub error` 具名错误关键字与 `pub enum` 职责解耦**：普通 `pub enum` 专用于纯数据/状态和类型（连续序号 `0, 1, 2...` 跳转表优化），具名错误强制使用专属关键字 **`pub error XxxError { ... }`**（`T ! E`、`requires ... else ...` 与 `raise` 静态仅接受 `error` 类型或 `AnyError`）。
    * **跨模块零名字冲突与 64 位复合防碰撞错误码 `[TypeHash32 | VariantHash32]`**：全限定符号路径 `<pkg>::<mod>::<ErrorName>` 隔离命名空间；运行期判别式统一采用 `(fnv1a_32("pkg::mod::ErrorName") << 32) | fnv1a_32("VariantName")`，由 `Spindle` 全图静态校验零碰撞，并自动为所有 `pub error` 合成 `std::core::error::Error` Trait。
-   * **三层错误截断与全覆盖零分配调用栈追踪 (`ErrorTrace` RingBuffer)**：底层精确值错误 `T ! E` $\rightarrow$ 抽象接口/领域层混合截断 **`T ! (BizError | AnyError)`** $\rightarrow$ 顶层全截断简写 **`T!`**（16 字节双寄存器内联 `AnyError { code: u64, payload: i64 }`，支持 `if err is SpecificError` 动态还原）；具名错误 `E` 与 `AnyError` 在 `raise` / `?` 传播时统一写入 16 槽位线程/Fiber 局部环形缓冲 `ErrorTrace`，零堆分配支持 `.stack_depth()`、`.root_cause_frame()` 与 `.caller_frame_at(idx)` 调用栈回溯。
+   * **三层错误截断与 Fiber-Local 零分配因果调用栈追踪 (`ErrorTrace` Causal Continuation Callstack)**：底层精确值错误 `T ! E` $\rightarrow$ 抽象接口/领域层混合截断 **`T ! (BizError | AnyError)`** $\rightarrow$ 顶层全截断简写 **`T!`**（16 字节双寄存器内联 `AnyError { code: u64, payload: i64 }`，支持 `if err is SpecificError` 动态还原）；具名错误 `E` 与 `AnyError` 在 `raise` / `?` / `.await?` / `spawn` 传播时统一写入 **Fiber-Local** 16 槽位环形缓冲 `ErrorTrace`（每帧 8 字节位域 `[module_id:16 | fn_id:16 | frame_kind:2 | await_state:6 | line_no:24]`，区分 `SYNC_RAISE`、`SYNC_PROP`、`AWAIT_PROP` 与跨纤程 `SPAWN_JOIN` `stitch_from_child`），零堆分配解决异步 Continuation 状态机物理栈丢失难题。
    * **`std::core` 七大语言原语白盒底座与 16 字节受控动态类型 `Any`**：拒绝编译器黑盒魔法，将 `Option<T>`（`T?` 三层可空架构：前端语法糖 + `std::core::option` 白盒契约 + 后端 8 字节空位优化）、`Result<T, E>`（`T ! E`）、`Error` / `ErrorTrace`（`std::core::error`）、`Pair`/`Triple`/`Tuple<...Ts>`（`std::core::tuple`，内置字典序比较 `lex_cmp` 与复合键哈希 `hash_combine`）、`Range`（`a..b` / `a..=b`）、`Ordering` / `Eq` / `Ord` / `Hash`（`std::core::cmp`）、以及 16 字节免装箱受控动态类型 `std::core::any::Any`（内联标量 + `AnyKind.Extern` 宿主句柄，桥接 Python `PyObject*` / JS / Wasm `externref` / 动态 JSON，强制 `is` 或 `.as_xxx()?` 契约窄化）全部纳入 `std/core/` 白盒蓝图体系。
-3. **文学化契约蓝图与三步渐进式纺纱（Module 09）**：
+3. **免 `Pin` 延续体状态机与 `std::fiber` 铁三角结构化并发体系（Module 07 v2.0）**：
+   * **免 `Pin` 可重定位 Continuation 状态机降级（Pin-Free Relocatable Lowering）**：得益于 Jenny v2.0 禁止 `&x` 局部栈变量取址，任何带 `effects [Async]` 与 `.await` 的函数在编译期自动降级为 100% 位置无关（Relocatable）的扁平帧结构 `<Fn>_Frame` 与推进函数 `<Fn>_step(mut frame, action)`，彻底消灭 Rust `Pin<&mut Self>` / `Unpin` 与 C++20 协程每次调用的隐式堆分配，并支持按 `__state` 精确回收资源的 `ACTION_CANCEL`。
+   * **`std::fiber::task` 并发铁三角（`SyncContext` + `CompletionCell` + `FiberScope` & `CancelToken`）**：
+     * **`SyncContext`（四大显式调度上下文）**：`ThreadPinned`（UI/Wasm 单线程绑定）、`StrandSerial`（逻辑串行队列，`invariant active_running <= 1`，允许多个 Fiber 无锁安全共享可写 `^T` 托管图）、`WorkStealing`（多线程池，静态强制跨任务载荷满足 `Send`）与 `DeterministicSim`（虚拟时钟沙箱，支撑 `@example` 100% 可复现并发契约验证），并通过 `drain_ready` / `block_on` 原地事件泵根除 C# `ConfigureAwait(false)` 死锁陷阱；
+     * **`CompletionCell<T ! E>`（一次性主动异步事件完成槽）**：三态单调状态机 `Pending -> ResolvedOk | ResolvedErr | Abandoned`，供外部 I/O、定时器或 RPC 回调通过 `complete_ok` / `complete_err` / 幂等 `try_complete_ok` 主动回填结果并自动唤醒挂起帧投递回原 `SyncContext`，且在未完成即销毁时触发 RAII `abandon` 自动保护，彻底杜绝悬挂死等（Forever-Hang）；
+     * **`FiberScope` & `CancelToken`（结构化并发保育院）**：严格遵守霍尔不变量 `invariant total_spawned == active_count + completed_count + failed_count + cancelled_count` 与退出后置条件 `ensures active_count == 0`（提供 `join_all` 失败快速级联取消、`race_first` 首胜自动取消其余任务、`settle_all` 全量汇总），使子任务可直接零拷贝共享父栈切片，无需 `'static` 或 `Arc` 包装；配套 `std::fiber::{channel, sync, parallel}` 四大并发子模块。
+4. **文学化契约蓝图与三步渐进式纺纱（Module 09）**：
    * `.jni` 顶层为纯自由文本 Markdown（编译器不干涉正文），仅解析 ```` ```jenny ```` 块。
    * 内置四大契约原语：`requires ... else Error`（自动织入函数入口免手写校验）、`ensures (result / old)`、`invariant`、`@example`（编译期 Meta-VM 即时沙箱验收）。
-4. **Token 经济学与反上下文爆炸（Module 04, 06, 07）**：
+5. **Token 经济学与反上下文爆炸（Module 04, 06, 07）**：
    * 纯数据 `struct`/`enum` 默认自动合成 `==`、`!=`、`.hash()`、`.to_debug_str()`；
    * 无损同符号数值拓宽自动放行；支持调用处具名参数 `key: val`；
    * 引入 `delegate Trait to self.field` 零样板组合委托；
    * 支持受约束变长参数包 `...args: Trait` 与过程式 `@spin for` / `@spin if` 模板展开（取代声明式类型推导体操），以及参数化 `@apply(...)` 与块级声明式领域 DSL `@spin dsl { ... }`，配合 `jenny distill` 反向提炼重复代码；
    * 结构化并发提供一行式 `fiber::all(t1, t2).await?` 与 `fiber::race(t1, t2).await?`。
-5. **极速增量构建与防膨胀架构（Module 10）**：
+6. **极速增量构建与防膨胀架构（Module 10）**：
    * 汲取 Rust `target/` 膨胀教训：建立 `.jni` 蓝图编译防火墙（只改 `.jn` 下游零重编）、Debug 默认字典传递多态 vs Release 单态化、默认轻量行号表（Line-Tables-Only）与 Split DWARF、以及 2GB 定额 LRU 内容寻址缓存。
-6. **PL-LLM 联合实证演进体系（Module 11）**：
+7. **PL-LLM 联合实证演进体系（Module 11）**：
    * 以五大指标（TCR, ECC, $\text{Pass}@1/\text{Heal}@k$, SHR, HCS）和编译器内嵌可验证奖励强化学习（Compiler-in-the-Loop RLVR）驱动语言按版本号（`v0.1` $\rightarrow$ `v0.2` $\rightarrow$ `v1.0`）渐进演进。
-7. **白盒包管理与 C 库白盒蓝图桥接（Module 08 & Module 12，`Spindle` & `Tapestry.toml`）**：
+8. **白盒包管理与 C 库白盒蓝图桥接（Module 08 & Module 12，`Spindle` & `Tapestry.toml`）**：
    * 颠覆传统黑盒整包依赖模型与黑盒 C 头文件直导（禁止业务模块直接 `import c "header.h"`），全面落地五大白盒范式：（1）**包级零信任效应沙箱与 Layer-0 运行时原语白盒化**（`allow_effects` + `std::rt::intrinsics` 蓝图契约 + `spindle audit`，静态拦截 `E0501`–`E0505` 及未声明运行时直调 `E0510`）；（2）**外部 C 库白盒蓝图生成与 1:1 C ABI 内存布局**（`spindle bindgen-c` + `std::ffi::c_abi`，原生支持 `@repr(C) struct` 位域 `@bits(N)`、`@repr(C) union` 共享内存视图与 `@extern_c("c_symbol")` 契约绑定，1:1 对齐 C99 `sizeof` 布局并自动合成位宽不变式）；（3）**按需可达子图裁剪**（`spindle build --entry` & `spindle context`，剔除包内无关模块达 `80.00%` 并打包 `.jni` 蓝图）；（4）**基于契约证明的语义等价升级**（`Tapestry.lock` 双哈希锁定 + `spindle semver-check` 静态与差分拦截 `E0506`–`E0509`）；（5）**接口即包的渐进式按需合成**（`spindle synthesize` 从 `.jni` 契约直接合成 `.jn` 实现）。
 
 ---
@@ -93,7 +99,7 @@
   * **全仓 40 模块 33,380 次 `--fuzz v2` 零泄漏通过，26/26 变异注入 100% 拦截**：25 个基准模块 + 15 个 `std` 模块共 79 个 `@example` 100% 通过，16 个语言级故障变异（含 `MUT-S3-E0309` 拦截变参 `Formattable` 约束违例）与 10 个包管理级故障变异全部拦截。
 * [x] **完成《模块十三：语义契约驱动的原生动态链接、优雅降级与零泄漏热替换架构 (`Jenny-Dylib`)》设计草案定稿**（详见 [`docs/design/specs/13_dynamic_linking_and_semantic_hotswap.md`](./docs/design/specs/13_dynamic_linking_and_semantic_hotswap.md)，待后续实验验证）。
 * [x] **完成《模块六：`@spin` 编译期白盒元编程》之五级 AOP 切面织入（`L1 ~ L5`）与按需零冗余类型反射/契约感知反射规范扩充**（详见 [`docs/design/specs/06_spin_metaprogramming.md`](./docs/design/specs/06_spin_metaprogramming.md) §5 & §6，待后续实验验证）。
-* [x] **建立 `std/` 8 大核心子域分形四阶段意图闭环检查清单（[`std/CHECKLIST.md`](./std/CHECKLIST.md) + `std/{core,rt,ffi,mem,collections,str,io,codec}/CHECKLIST.md`）并完成奥卡姆剃刀正交化裁剪与 `std::core` 七模块设计落地**：确立 `规划 (CHECKLIST.md) -> .jni (蓝图与契约) -> .jn (白盒实现) -> 验收 (spindle std-check)` 四步反馈闭环；全库 22 模块（15 已建 + 7 `std::core` 待建）规划总计 `429` 个正交 API，当前已完成 `169 / 429 (39.39%)`（其中已建 15 模块 `Stage 1` `169 / 169 = 100%` 完成，`std::core` 7 模块 `Stage 1` `0 / 53` 待建，全库 `Stage 2` `0 / 133`、`Stage 3` `0 / 48`、`Stage 4` `0 / 26` 待推进）。
+* [x] **建立 `std/` 9 大核心子域分形四阶段意图闭环检查清单（[`std/CHECKLIST.md`](./std/CHECKLIST.md) + `std/{core,rt,ffi,mem,collections,str,io,codec,fiber}/CHECKLIST.md`）并完成奥卡姆剃刀正交化裁剪、`std::core` 七模块与 `std::fiber` 四模块（含 `SyncContext`、`CompletionCell`、`FiberScope` 与因果 `ErrorTrace`）设计落地**：确立 `规划 (CHECKLIST.md) -> .jni (蓝图与契约) -> .jn (白盒实现) -> 验收 (spindle std-check)` 四步反馈闭环；全库 26 模块（15 已建 + 7 `std::core` 待建 + 4 `std::fiber` 待建）规划总计 `497` 个正交 API，当前已完成 `169 / 497 (34.00%)`（其中已建 15 模块 `Stage 1` `169 / 169 = 100%` 完成，`std::core` `0 / 53` 与 `std::fiber` `0 / 31` 待建，全库 `Stage 1` `169 / 253 (66.80%)`、`Stage 2` `0 / 155`、`Stage 3` `0 / 59`、`Stage 4` `0 / 30` 待推进）。
 
 
 
