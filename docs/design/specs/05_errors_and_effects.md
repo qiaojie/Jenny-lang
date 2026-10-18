@@ -174,19 +174,65 @@ pub fn handle_login_request(provider: dyn AuthProvider, req: HttpRequest) -> Htt
 
 ---
 
-## 6. 静态副作用契约系统 (`effects [...]`)
+## 6. 静态副作用契约系统 (`effects [...]`) 与受控阻断机制 (`mask [...]`)
 
 ### 6.1 编译期能力与纯度契约（100% 零运行时开销）
 | 副作用标签 | 触发条件 | 静态约束与工程价值 |
 | :--- | :--- | :--- |
+| **`Mutate`** | 原地修改 `mut self` 或 `mut` 参数 | 标识单写者独占状态修改（非多线程共享安全，需独占借用或处于 `StrandSerial` 串行上下文中） |
+| **`Sync`** | 调用互斥锁（`OsMutex`/`AsyncMutex`）、信号量（`OsSemaphore`）、条件变量、`Futex` 或硬件原子（`Atomic*`）在共享 `self` 上执行同步操作 | 标识内部并发同步操作（允许多线程持共享 `self` 并发调用，并触发编译期/运行期死锁与锁序审计；可通过 `mask [Sync]` 在封装边界阻断向上传染） |
 | **`IO`** | 调用文件、网络、系统时钟、环境变量、标准输入输出或外部有状态 C 函数 | 标识非确定性外部交互；未声明 `IO` 的函数保证不会产生外部 I/O |
-| **`Async`** | 函数内部包含 `.await` 挂起点（底层编译为无栈协程状态机） | 仅允许在异步上下文或 `Fiber` 中调用 |
+| **`Async`** | 函数内部包含 `.await` 挂起点（底层编译为无栈协程状态机） | 仅允许在异步上下文或 `Fiber` 中调用（若同时使用异步锁则组合为 `effects [Async, Sync]`） |
 | **`Parallel`** | 内部触发多线程数据并行分发（如 `par_map`）或派生并发任务 | 帮助调用方识别 CPU 密集型线程池调度操作 |
+| **`AllocNative`** | 在函数内分配 `*T` 原生独占堆或 `Arena` 内存 | 标识原生线性内存分配（若为函数内瞬态 Scratch 分配且在返回前 100% 释放，可通过 `mask [AllocNative]` 阻断传染） |
 | **`AllocGC`** | 在函数内直接或间接分配 `^T` 托管堆内存 | **天然取代 `@nogc`**：任何未包含 `AllocGC` 的函数，编译器 100% 静态保证其调用链内绝不发生 GC 堆分配！ |
-| **`Unsafe`** | 解引用裸 C 指针 `*c_raw<T>`、调用 `.as_raw_ptr()` 传递裸地址或调用外部裸 C 函数 | 将安全审计边界精确收敛到函数签名级 |
+| **`Unsafe`** | 解引用裸 C 指针 `*c_raw<T>`、调用 `.as_raw_ptr()` 传递裸地址或调用外部裸 C 函数 | 将安全审计边界精确收敛到函数签名级（在底层安全容器实现中可通过 `mask [Unsafe]` 阻断向业务层传染） |
 
-> **纯函数（Pure Functions）**：当一个函数未包含任何 `effects`（`effects []`）时，它即是严格的**编译期验证纯函数**。
+> **纯函数（Pure Functions）**：当一个函数未包含任何 `effects`（`effects []`）时，它即是严格的**编译期验证观测纯函数（Observationally Pure Function）**。
 
 ### 6.2 边界显式与内部自动推导规则
-1. **`.jni` 蓝图中的公开函数（`pub fn`）强制显式声明 `effects [...]`**：保障人类阅读 `.jni` 与 AI 跨模块检索时 100% 局部自包含。
+1. **`.jni` 蓝图中的公开函数（`pub fn`）强制显式声明向外传播的 `effects [...]`**：保障人类阅读 `.jni` 与 AI 跨模块检索时 100% 局部自包含。
 2. **`.jn` 内部私有辅助函数与闭包自动推导**：免去内部实现层的手写负担，高阶函数（如 `map`）自动透传闭包实参的副作用集合。
+
+### 6.3 受控效应阻断与代码审计信号机制 (`mask [...]` — Controlled Effect Containment & Audit Signals)
+
+#### 1. 为什么不能采用“死板硬传染（Rigid Virality）”？
+如果所有 `effects`（尤其是 `Sync`、`AllocNative`、`Unsafe`）都强制无条件向上传染，会引发严重的 **“抽象接口污染（Trait Coloring Problem）”**：
+* 例如，抽象接口 `pub trait KvStore { pub fn get(self, key: str) -> String? }` 的某个具体实现 `ConcurrentLruStore` 在 `.jn` 内部使用 `OsMutex` 加锁更新了 LRU 访问计数并在返回前释放了锁。
+* 从调用方视角看，锁已在函数返回前 100% 释放，该操作是线程安全且自包含的；若强迫 `KvStore::get` 加上 `effects [Sync]`，就会将 `.jn` 的内部实现细节泄露到顶层抽象 `trait` 中。
+
+#### 2. `mask [<Effect>, ...]` 语法：显式阻断传染 + 注册代码审计锚点
+Jenny 允许在 `.jn` 实现文件的**函数头**或**局部代码块**上使用 **`mask [...]`** 关键字，在确保边界安全的前提下显式阻断指定效应向上传播：
+
+```jenny
+// 函数级阻断：内部使用 OsMutex (effects [Sync])，但在返回前 100% 释放锁，对外实现纯净无标签的 KvStore trait
+impl KvStore for ConcurrentLruStore {
+    pub fn get(self, key: str) -> String? ! StoreError
+        mask [Sync]
+    {
+        var guard = self.shard_mtx.lock()!
+        return guard.lookup_and_touch(key)
+    }
+}
+
+// 块级阻断：精准包裹临界区或瞬态内存分配区
+pub fn format_metric(id: i64) -> String {
+    mask [AllocNative, Mutate] {
+        var fb = FmtBuffer.in_arena(128)!
+        fb.put_i64(id)!
+        val s = fb.to_sso_string()
+        fb.drop_fmt()
+        return s
+    }
+}
+```
+
+#### 3. 编译器在 `mask [...]` 边界执行的静态准入验证與 `spindle audit` 审计信号
+`mask [...]` 绝非静默关闭检查，而是兼具**编译期边界封闭性验证**与**后期安全审计信标**双重职责：
+
+| 阻断标记 | 编译器强制执行的静态准入红线（违例即编译失败） | `spindle audit` 后期代码审计分级信号 |
+| :--- | :--- | :--- |
+| **`mask [Sync]`** | **`E0709_MASKED_LOCK_ESCAPE`（锁守卫零逃逸铁律）**：在 `mask [Sync]` 作用域内获取的任何锁守卫（`OsMutexGuard`、`AsyncMutexGuard`）或信号量许可（`SemaphorePermit`）**严禁通过 `return`、结构体字段或可变参数逃逸出该作用域**，必须在退出前 100% 释放！ | • **`SAFE_LEAF_CRITICAL_SECTION`**（绿灯）：持锁期间仅访问本模块字段，无外部调用；<br>• **`W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC`**（黄灯重点审计）：持锁期间调用了外部函数、`dyn Trait` 或闭包，标记由架构师/设计模型重点审计是否存在嵌套死锁风险。 |
+| **`mask [AllocNative]`** | **原生堆分配净增量为 0**：作用域内分配的所有 `*T` 或 Scratch `Arena` 帧必须在退出前释放（或冻结为值类型），严禁泄漏未受管原生指针。 | 审计瞬态缓冲区容量上界与异常分支释放完整性。 |
+| **`mask [Unsafe]`** | 所在函数或外围结构必须具备形式化 `requires` / `invariant` 边界契约。 | 将全仓及第三方依赖包（含 `.jnast` 归档）的裸指针操作收敛为可一键检索的 **`effect_mask_audit_signals`** 清单。 |
+

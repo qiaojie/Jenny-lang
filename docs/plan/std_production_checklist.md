@@ -12,11 +12,13 @@
    * **Layer 2（文本与格式化层）**：[`../../std/str/CHECKLIST.md`](../../std/str/CHECKLIST.md)（`str_view`, `string_buf`, `fmt` — `46 / 79`）
    * **Layer 3（I/O 与路径层）**：[`../../std/io/CHECKLIST.md`](../../std/io/CHECKLIST.md)（`cursor`, `buf_io`, `path_buf` — `22 / 51`）
    * **Layer 3（协议编解码层）**：[`../../std/codec/CHECKLIST.md`](../../std/codec/CHECKLIST.md)（`varint` — `7 / 16`）
+   * **Layer 3（OS 线程、硬件原子与原生同步层）**：[`../../std/thread/CHECKLIST.md`](../../std/thread/CHECKLIST.md)（`atomic`, `os_thread`, `sync`, `os_sync` — `0 / 56`）
    * **Layer 4（结构化并发与并行层）**：[`../../std/fiber/CHECKLIST.md`](../../std/fiber/CHECKLIST.md)（`task`, `channel`, `sync`, `parallel` — `0 / 64`）
 
 3. **自动化对账命令**：
    ```powershell
    python compiler/spindle/spindle.py std-check
    python compiler/spindle/spindle.py std-check --domain core --stage 1
+   python compiler/spindle/spindle.py std-check --domain thread --stage 1
    python compiler/spindle/spindle.py std-check --domain fiber --stage 1
    ```

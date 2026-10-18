@@ -61,10 +61,11 @@ flowchart LR
 | **Layer 2**<br>*(容器与文本层)* | **`std::str`** | 📄 **[`./str/CHECKLIST.md`](./str/CHECKLIST.md)** | `str_view`, `string_buf`, `fmt` | `46 / 46` ✅ | `0 / 23` 🎯 | `0 / 7` ⏳ | `0 / 3` ⏳ | **46 / 79** (`58.2%`) |
 | **Layer 3**<br>*(流与编解码层)* | **`std::io`** | 📄 **[`./io/CHECKLIST.md`](./io/CHECKLIST.md)** | `cursor`, `buf_io`, `path_buf` | `22 / 22` ✅ | `0 / 18` 🎯 | `0 / 6` ⏳ | `0 / 5` ⏳ | **22 / 51** (`43.1%`) |
 | **Layer 3**<br>*(流与编解码层)* | **`std::codec`** | 📄 **[`./codec/CHECKLIST.md`](./codec/CHECKLIST.md)** | `varint` *(注：`hex_base64`/`json_scan` 剥离至外部用户包)* | `7 / 7` ✅ | `0 / 8` 🎯 | `0 / 1` ⏳ | `0 / 0` ⏳ | **7 / 16** (`43.8%`) |
+| **Layer 3**<br>*(OS 线程与同步层)* | **`std::thread`** | 📄 **[`./thread/CHECKLIST.md`](./thread/CHECKLIST.md)** | `atomic`, `os_thread`, `sync`, `os_sync` | `0 / 28` 🎯 | `0 / 16` ⏳ | `0 / 8` ⏳ | `0 / 4` ⏳ | **0 / 56** (`0.0%`) |
 | **Layer 4**<br>*(并发与并行层)* | **`std::fiber`** | 📄 **[`./fiber/CHECKLIST.md`](./fiber/CHECKLIST.md)** | `task`, `channel`, `sync`, `parallel` | `0 / 31` 🎯 | `0 / 20` ⏳ | `0 / 9` ⏳ | `0 / 4` ⏳ | **0 / 64** (`0.0%`) |
-| **合计** | **9 大核心子域** | **26 个模块 (15 已建 + 11 待建)** | — | **`169 / 256` (`66.02%`)** | **`0 / 155` (`0%`)** | **`0 / 60` (`0%`)** | **`0 / 31` (`0%`)** | **`169 / 502` (`33.67%`)** |
+| **合计** | **10 大核心子域** | **30 个模块 (15 已建 + 15 待建)** | — | **`169 / 284` (`59.51%`)** | **`0 / 171` (`0%`)** | **`0 / 68` (`0%`)** | **`0 / 35` (`0%`)** | **`169 / 558` (`30.29%`)** |
 
-*(注：待建平台子域 `std::math`、`std::time`、`std::fs`、`std::env` 在启动对应子目录建设时，按同一规范在各自子目录下创建 `CHECKLIST.md`。)*
+*(注：待建编译期与平台宿主子域 `std::spin`（Layer 0 `@spin` 编译期 AST/Token 反射与代码生成）、`std::math`、`std::rand`（Layer 2 IEEE 754 确定性数学、CSPRNG 与可复现伪随机 `SeededRng`）、`std::time`、`std::fs`、`std::env`、`std::process`、`std::net`（Layer 3 平台时间、文件系统、环境变量、子进程沙箱与 Socket I/O）在启动对应子目录建设时，按同一规范在各自子目录下创建 `CHECKLIST.md`。)*
 
 ---
 

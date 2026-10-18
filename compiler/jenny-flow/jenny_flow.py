@@ -84,6 +84,7 @@ class FnSpec:
     ret_ty: str
     err_ty: Optional[str]
     effects: List[str] = field(default_factory=list)
+    masked_effects: List[str] = field(default_factory=list)
     requires: List[RequiresClause] = field(default_factory=list)
     ensures: List[str] = field(default_factory=list)
     body_lines: List[str] = field(default_factory=list)
@@ -1507,8 +1508,11 @@ def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
                 i += 1
                 continue
             full_sig = " ".join(sig_lines)
-            # Tolerantly strip inline effects/requires/ensures before '{'
-            full_sig = re.sub(r"\beffects\s*\[[^\]]*\]", "", full_sig)
+            fn_masked_effs: List[str] = []
+            for m_mk in re.finditer(r"\bmask\s*\[([^\]]*)\]", full_sig):
+                fn_masked_effs.extend([e.strip() for e in m_mk.group(1).split(",") if e.strip()])
+            # Tolerantly strip inline effects/mask/requires/ensures before '{'
+            full_sig = re.sub(r"\b(?:effects|mask)\s*\[[^\]]*\]", "", full_sig)
             full_sig = re.sub(r"\b(requires|ensures)\b[^{]*\{$", "{", full_sig)
             parsed_sig = split_fn_header(full_sig)
             if not parsed_sig:
@@ -1530,19 +1534,38 @@ def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
                         params=params,
                         ret_ty=ret_ty,
                         err_ty=err_ty,
+                        masked_effects=fn_masked_effs,
                         is_spin_variadic=is_spin_fn or any(p.mode == "variadic" for p in params),
                     )
                 }
                 new_fns.update(ast.functions)
                 ast.functions = new_fns
+            elif fn_masked_effs:
+                ast.functions[key].masked_effects = fn_masked_effs
 
             body: List[str] = []
             depth = 1
+            mask_block_depths: List[int] = []
             i += 1
             while i < n and depth > 0:
                 raw_l = lines[i]
+                s_l = raw_l.strip()
+                if re.match(r"^mask\s*\[[^\]]+\]\s*\{$", s_l):
+                    for m_bmk in re.finditer(r"\bmask\s*\[([^\]]*)\]", s_l):
+                        for me in m_bmk.group(1).split(","):
+                            if me.strip() and me.strip() not in ast.functions[key].masked_effects:
+                                ast.functions[key].masked_effects.append(me.strip())
+                    depth += 1
+                    mask_block_depths.append(depth)
+                    i += 1
+                    continue
+                if s_l == "}" and mask_block_depths and depth == mask_block_depths[-1]:
+                    mask_block_depths.pop()
+                    depth -= 1
+                    i += 1
+                    continue
                 depth += raw_l.count("{") - raw_l.count("}")
-                if depth > 0 and raw_l.strip():
+                if depth > 0 and s_l:
                     body.append(raw_l)
                 i += 1
             ast.functions[key].body_lines = body
@@ -4355,14 +4378,101 @@ def validate_stage3_spin_and_traits(ast: ModuleAST, raw_jn_text: str) -> List[Di
     return diags
 
 
+def extract_effect_mask_audit_signals(
+    jn_text: str, module_name: str, ast: Optional[ModuleAST] = None
+) -> Tuple[List[Dict], List[Dict]]:
+    """
+    Scan `.jn` source for `mask [...]` controlled effect containment sites (Spec 05 §6.3 & Spec 07 §6.5).
+    Returns `(audit_signals, diagnostics)`:
+      - `E0709_MASKED_LOCK_ESCAPE`: Rejects returning or escaping a `MutexGuard` / `RwLockGuard` / `SemaphorePermit`
+        or unreleased lock handle from a `mask [Sync]` function or block.
+      - Classifies valid `mask [...]` sites as `SAFE_LEAF_CRITICAL_SECTION` or `W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC`
+        for `spindle audit` reporting.
+    """
+    signals: List[Dict] = []
+    diags: List[Dict] = []
+    if not jn_text or "mask" not in jn_text:
+        return signals, diags
+
+    raw_lines = jn_text.splitlines()
+    cur_fn = "<top-level>"
+    for idx, raw_l in enumerate(raw_lines, start=1):
+        s = strip_comments_and_semi(raw_l).strip()
+        m_fn = re.match(r"^(?:@spin\s+)?(?:pub\s+|pkg\s+)?fn\s+([A-Za-z0-9_.]+)\s*\(", s)
+        if m_fn:
+            cur_fn = m_fn.group(1)
+        for m_mk in re.finditer(r"\bmask\s*\[([^\]]+)\]", s):
+            masked_list = [e.strip() for e in m_mk.group(1).split(",") if e.strip()]
+            # Collect lines belonging to this function/block scope
+            scope_lines: List[str] = []
+            depth = s.count("{") - s.count("}")
+            j = idx
+            while j < len(raw_lines) and depth > 0:
+                nl = strip_comments_and_semi(raw_lines[j]).strip()
+                depth += nl.count("{") - nl.count("}")
+                if depth > 0 and nl:
+                    scope_lines.append(nl)
+                j += 1
+
+            scope_joined = "\n".join(scope_lines)
+            guard_escape = False
+            if "Sync" in masked_list:
+                if re.search(r"->\s*(?:MutexGuard|RwLockReadGuard|RwLockWriteGuard|SemaphorePermit)\b", s):
+                    guard_escape = True
+                for sl in scope_lines:
+                    if re.search(
+                        r"^return\s+(?:[A-Za-z0-9_.]+\.(?:lock|read_lock|write_lock|acquire)\s*\(|\b[A-Za-z0-9_]*(?:guard|permit)\b)",
+                        sl,
+                    ):
+                        guard_escape = True
+                        break
+
+            if guard_escape:
+                diags.append(
+                    {
+                        "code": "E0709_MASKED_LOCK_ESCAPE",
+                        "severity": "error",
+                        "module": module_name,
+                        "line": idx,
+                        "function": cur_fn,
+                        "offending_token": f"mask [{', '.join(masked_list)}]",
+                        "message": f"Function/block `{cur_fn}` specifies `mask [Sync]` to contain synchronization effects internally, but allows a lock guard or permit to escape across the return boundary! All locks/permits acquired inside `mask [Sync]` must be released before exiting the scope.",
+                        "suggested_replacement": "Release the lock guard inside the `mask [Sync]` scope and return only the computed value.",
+                    }
+                )
+                audit_status = "E0709_MASKED_LOCK_ESCAPE"
+            elif "Sync" in masked_list and re.search(
+                r"\b(?:cb|callback|handler|hook|visitor|delegate_fn)\s*\(", scope_joined
+            ):
+                audit_status = "W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC"
+            else:
+                audit_status = "SAFE_LEAF_CRITICAL_SECTION"
+
+            signals.append(
+                {
+                    "module": module_name,
+                    "function": cur_fn,
+                    "line": idx,
+                    "masked_effects": masked_list,
+                    "guard_escape_check": "FAILED_ESCAPE" if guard_escape else "PASSED_SCOPED_RAII",
+                    "audit_status": audit_status,
+                }
+            )
+
+    return signals, diags
+
+
 def validate_stage4_ffi_and_native(ast: ModuleAST, raw_jn_text: str) -> List[Dict]:
     """
-    Stage 4 (`Jenny-Native v1.0`) Static C FFI & Native Layout Safety Checker:
+    Stage 4 (`Jenny-Native v1.0`) Static C FFI, Native Layout & Effect Containment Checker:
       - `E0401_FFI_IMPLICIT_RAW_PTR`: Passing `str`, `[]T`, or `*T` to an `import c` function without explicit `.as_raw_ptr()`.
-      - `E0402_FFI_MISSING_UNSAFE_EFFECT`: Calling an `import c` function without declaring `effects [Unsafe]` in `.jni`.
+      - `E0402_FFI_MISSING_UNSAFE_EFFECT`: Calling an `import c` function without declaring `effects [Unsafe]` in `.jni` (or `mask [Unsafe]` in `.jn`).
       - `E0403_FFI_GC_PTR_TO_C`: Embedding a `@gc` managed handle (`^T`) inside a `@repr(C)` struct or passing `^T` to C FFI.
+      - `E0709_MASKED_LOCK_ESCAPE`: Escaping a lock guard or semaphore permit from a `mask [Sync]` scope.
     """
     diags: List[Dict] = []
+    _, mask_diags = extract_effect_mask_audit_signals(raw_jn_text, ast.name, ast)
+    diags.extend(mask_diags)
 
     # 1. Check E0403_FFI_GC_PTR_TO_C on @repr(C) structs
     for sname, sdecl in ast.structs.items():
@@ -4403,7 +4513,7 @@ def validate_stage4_ffi_and_native(ast: ModuleAST, raw_jn_text: str) -> List[Dic
                 ):
                     cfn_name = m_c_call.group(1)
                     raw_args_str = m_c_call.group(2)
-                    if "Unsafe" not in fn.effects:
+                    if "Unsafe" not in fn.effects and "Unsafe" not in fn.masked_effects:
                         diags.append(
                             {
                                 "code": "E0402_FFI_MISSING_UNSAFE_EFFECT",
@@ -4412,7 +4522,7 @@ def validate_stage4_ffi_and_native(ast: ModuleAST, raw_jn_text: str) -> List[Dic
                                 "line": 1,
                                 "function": fn.name,
                                 "offending_token": f"{calias}::{cfn_name}",
-                                "message": f"Function `{k}` invokes external C FFI function `{calias}::{cfn_name}` without declaring `effects [Unsafe]` in its blueprint signature!",
+                                "message": f"Function `{k}` invokes external C FFI function `{calias}::{cfn_name}` without declaring `effects [Unsafe]` in its blueprint signature (or containing it via `mask [Unsafe]`)!",
                                 "suggested_replacement": "effects [Unsafe]",
                             }
                         )
@@ -5253,6 +5363,15 @@ def run_stage4_mutations() -> List[Dict]:
                         "return *fn[own sig](v) => v * sig.base_gain + sig.offset + extra",
                         "return *fn(v) => v * sig.base_gain + sig.offset + extra",
                     ),
+                },
+                {
+                    "id": "MUT-S4-E0709",
+                    "dir": b25_dir,
+                    "expected_code": "E0709_MASKED_LOCK_ESCAPE",
+                    "desc": "Attempt to escape a lock guard (`return mtx_guard`) out of a `mask [Sync]` scope",
+                    "jni_code": None,
+                    "jn_code": b25_jn
+                    + "\nfn leaked_sync_helper(x: i64) -> i64 mask [Sync] {\n    val mtx_guard = x\n    return mtx_guard\n}\n",
                 },
             ]
         )

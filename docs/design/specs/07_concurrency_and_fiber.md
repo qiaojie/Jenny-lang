@@ -91,3 +91,57 @@
 3. **`std::fiber::parallel`（确定性无数据竞争数据并行算子）**：
    * 提供 `par_map`、`par_reduce`、`par_filter_count` 等分块并行算子，静态要求 `effects [Parallel]` 且闭包无未加锁可变混叠。
 
+---
+
+## 5. Layer 3 操作系统线程、硬件原子与原生同步底座 (`std::thread::{atomic, os_thread, sync, os_sync}`)
+
+在用户态协作式纤程（`std::fiber`，Layer 4）之下，Jenny 提供白盒化的 **Layer 3 硬件原子与 1:1 操作系统内核线程基础设施（`std::thread`）**，既支撑 `std::fiber` 工作窃取调度器用 Jenny 自举，也满足硬实时音视频流、独立 CPU 核绑定与跨进程同步的系统级需求。
+
+### 5.1 四大子模块与三大 OS 内核原语映射矩阵
+
+| 模块路径 | 核心原语与数据结构 | Linux (Kernel / glibc) | Windows (NT / Win32) | macOS / BSD (XNU) | 核心契约与设计价值 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **1. `std::thread::atomic`**<br>*(硬件原子与防伪共享)* | • `AtomicBool`、`AtomicI64`、`AtomicUsize`、`AtomicPtr<T>`<br>• `MemoryOrder` (`Relaxed`..`SeqCst`)<br>• `CachePadded<T>`（64/128B 缓存行对齐）<br>• `spin_loop_hint()` | LLVM `atomicrmw` / `cmpxchg` + `PAUSE`/`YIELD` | LLVM Atomics + `_mm_pause` | LLVM Atomics + `yield` | 支撑无锁数据结构、`CompletionCell` 状态机与 Chase-Lev 工作窃取双端队列，消除多核伪共享（False Sharing） |
+| **2. `std::thread::os_thread`**<br>*(1:1 内核线程与拓扑)* | • `OsThread`、`ThreadBuilder`（栈大小、优先级、`pin_to_core(cpu_id)` 物理核绑定）<br>• `ScopedThreadScope`（结构化借用父栈）<br>• `ThreadLocal<T>` | `pthread_create` + `sched_setaffinity` + `__thread` | `CreateThread` + `SetThreadAffinityMask` + `FlsAlloc` | `pthread_create` + `thread_policy_set` | 支撑硬实时线程独占物理核及 Immix GC / Scratch Arena 的线程局部存储（TLS） |
+| **3. `std::thread::sync`**<br>*(进程内 OS 原生同步)* | • `Futex` (`wait_u32`, `wake_one`, `wake_all`)<br>• `SpinLock<T>`、`OsMutex<T>`（支持 `PriorityInherit`）、`OsRwLock<T>`<br>• `OsCondvar`（强制单调时钟 `Duration`）、`OsOnce`、`OsBarrier` | `futex` + `pthread_mutex_t` (`PTHREAD_PRIO_INHERIT`) + `CLOCK_MONOTONIC` | `WaitOnAddress` + `SRWLOCK` / `CONDITION_VARIABLE` + `INIT_ONCE` | `__ulock_wait` + `os_unfair_lock` / `pthread_mutex_t` | 1. 支持 `.as_raw_os_ptr()` 零胶水直传 C FFI；<br>2. 优先级继承防止硬实时线程反转；<br>3. 强制绑定单调时钟免疫 NTP 回拨卡死 |
+| **4. `std::thread::os_sync`**<br>*(内核句柄与跨进程同步)* | • **`OsEvent`**（OS 线程 $\leftrightarrow$ Fiber 异步 Reactor 唤醒桥接）<br>• `OsSemaphore` / `NamedSemaphore`<br>• **`RobustNamedMutex`**（跨进程崩溃自动恢复锁）<br>• `FileAdvisoryLock` | **`eventfd`** + `sem_open` + `pthread_mutex_t` (`PROCESS_SHARED \| ROBUST`) + `flock` | **`CreateEventW`** + `CreateSemaphoreW` + Named `CreateMutexW` (`WAIT_ABANDONED`) + `LockFileEx` | `EVFILT_USER` + `sem_open` + `flock` | 1. `OsEvent` 既可阻塞 `wait()` 又可注册进 `std::fiber` 进行 `.await`；<br>2. `RobustNamedMutex` 在持锁进程崩溃时返回 `Err(SyncError.OwnerAbandoned)`，根绝跨进程死锁 |
+
+---
+
+## 6. 四道防死锁与死锁检测体系 (Four-Tier Deadlock Prevention & Detection Architecture)
+
+针对并发编程中的四大死锁根源（跨 `.await` 持 OS 锁、同调用链自重入、多锁 AB-BA 顺序反转、跨线程/纤程动态环路等待），Jenny 构建了 **快路径零开销、且绝不污染抽象 `trait` 接口** 的四道防线：
+
+### 6.1 防线一：编译期静态死锁根除（`E0705` ~ `E0707`，零运行期开销）
+1. **`E0705_OS_LOCK_HELD_ACROSS_AWAIT`（禁止跨 `.await` 持有 OS 阻塞锁守卫）**：
+   * `std::thread::sync` 中的所有阻塞型锁守卫（`SpinLockGuard<T>`、`OsMutexGuard<T>`、`OsRwLockReadGuard<T>`、`OsRwLockWriteGuard<T>`）均带有 `@non_suspendable` 属性。
+   * 编译器在将 `effects [Async]` 函数降级为 Continuation 状态机时，静态扫描每个 `.await` 切点处的活跃局部变量；若存在未释放的 `@non_suspendable` 守卫跨越 `.await`，立即编译报错 **`E0705`**，提示在 `.await` 前释放或改用 `std::fiber::sync::AsyncMutex`。
+2. **`E0706_TLS_BORROW_ACROSS_AWAIT`（禁止在 `WorkStealing` 纤程中跨 `.await` 借用 `ThreadLocal`）**：
+   * 防止 Fiber 在 `.await` 恢复并迁移至另一物理 OS 线程后访问错误的线程局部存储（应改用 `FiberLocal<T>`）。
+3. **`E0707_SELF_REENTRANT_LOCK_DEADLOCK`（同调用链非重入锁重复获取静态拦截）**：
+   * 编译器在调用图上对同一接收者的同一锁字段（`self.<mtx>`）执行流敏感分析，静态拦截未释放即递归重入的必死锁代码。
+
+### 6.2 防线二：API 级破除环路等待（`sync::lock_pair` 地址全序加锁 + `LockLevel` 层级契约）
+1. **双锁/多锁地址全序原子获取（`sync::lock_pair` & `@spin pub fn lock_all`）**：
+   * 当需要同时获取两个或更多锁（如账户转账 `transfer(mut a, mut b)`）时，`sync::lock_pair(mut a.mtx, mut b.mtx)` 内部自动按锁实例的**规范化物理内存地址（`addr_a < addr_b`）升序排列**后再依次加锁，从数学上打破 Coffman 环路等待条件！
+   * **同锁别名保护**：若传入的两个锁指向同一地址（`addr_a == addr_b`），立即返回 **`Err(SyncError.AliasedSameLock)`** 而非自阻塞死锁。
+2. **锁层级契约（`LockLevel` —— 单线程单元测试即可抓出潜在 AB-BA 逆序加锁）**：
+   * 锁实例可绑定层级号 `level: u16`（如 `10`、`20`），每个线程/Fiber 控制块头用 2 字节维护当前已持有的最大锁层级 `max_held_level: u16`。
+   * 前置契约：`requires self.level > current_max_held_level() else SyncError.LockOrderViolation`。
+   * **核心收益**：无需等待多线程高并发压测碰巧撞出死锁，在 **`jenny_test` 单线程测试** 中一旦代码先拿了高层级锁再去拿低层级锁，当场立即触发 `SyncError.LockOrderViolation`！
+
+### 6.3 防线三：慢路径 $O(D)$ 零分配“等待图（Wait-For Graph）”实时环路死锁检测器
+对于未显式指定 `LockLevel` 的动态锁，Jenny 在运行期提供**快路径 0 开销、慢路径 $< 30\text{ns}$ 零堆分配**的实时死锁环检测：
+1. **无争用快路径（Fast Path，占 99.9% 情况）**：CAS 直接成功并将锁头的 `owner_actor_id` 设为当前线程/Fiber ID，**0 额外指令开销**。
+2. **争用阻塞慢路径（Slow Path，即将进入 `Futex.wait` 或 Fiber 挂起前）**：
+   * 因为任意线程或 Fiber 在同一时刻**最多只能阻塞等待 1 把锁**，全局等待图（Wait-For Graph）中每个节点的出度 $\le 1$（即一条单向指针链）。
+   * 当前线程/Fiber 在休眠前将 `self.waiting_for = target_lock`，随后顺着指针链最多遍历 $D = 16$ 步：
+     $$\text{Self} \xrightarrow{\text{waiting\_for}} \text{Lock}_1 \xrightarrow{\text{owner}} \text{Actor}_B \xrightarrow{\text{waiting\_for}} \text{Lock}_2 \xrightarrow{\text{owner}} \dots$$
+   * **一旦指针链回到 `Self`**：立即确认发生 100% 闭合死锁环！当前加锁调用**立即中止等待并返回 `Err(SyncError.DeadlockCycleDetected)`**，同时将环路上各节点的符号与行号写入 `ErrorTrace`！
+
+### 6.4 防线四：`mask [Sync]` 受控效应阻断（零抽象接口污染）与 `spindle audit` 审计信号
+1. **不污染抽象 `trait` 接口**：
+   * 底层锁与信号量操作带有 `effects [Sync]`；但当某个具体实现（如 `ConcurrentLruStore::get(self)`）在函数内部加锁并在返回前 100% 释放锁时，可在 `.jn` 实现中标注 **`mask [Sync]`** 阻断效应向上传播，从而无需在顶层抽象接口 `pub trait KvStore` 上被迫添加 `effects [Sync]`。
+2. **阻断点静态检查与后期安全审计信号**：
+   * 编译器对所有 `mask [Sync]` 强制校验 **`E0709_MASKED_LOCK_ESCAPE`**（严禁任何未释放的锁守卫或信号量许可逃逸出 `mask [Sync]` 作用域）；
+   * 同时，`spindle audit` 将全仓所有的 `mask [Sync]`、`mask [Unsafe]`、`mask [AllocNative]` 汇总为结构化代码审计信号（区分 `SAFE_LEAF_CRITICAL_SECTION` 与持锁调外部接口的 `W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC`），供人类架构师或设计模型后期精准审计。

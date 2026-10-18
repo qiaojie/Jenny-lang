@@ -337,6 +337,8 @@ def cmd_audit(pkg_dir: Path) -> Dict:
                 ens_cnt += len(fn.ensures)
         mod_contracts = inv_cnt + req_cnt + ens_cnt
         tot_contracts += mod_contracts
+        mask_signals, mask_diags = jf.extract_effect_mask_audit_signals(jn_text, mod_id, ast)
+        diags.extend(mask_diags)
 
         module_audits.append(
             {
@@ -345,6 +347,7 @@ def cmd_audit(pkg_dir: Path) -> Dict:
                 "imports": dep_graph.get(mod_id, []),
                 "jni_abi_hash": jf.compute_jni_abi_hash(jni_text),
                 "effects_surface": sorted(effects_used),
+                "effect_mask_audit_signals": mask_signals,
                 "invariants": inv_cnt,
                 "requires": req_cnt,
                 "ensures": ens_cnt,
@@ -361,6 +364,7 @@ def cmd_audit(pkg_dir: Path) -> Dict:
             }
         )
 
+    all_mask_signals = [sig for m in module_audits for sig in m.get("effect_mask_audit_signals", [])]
     return {
         "tool": "spindle audit (Jenny v0.2 White-Box Package Auditor)",
         "package": pkg_meta.get("name"),
@@ -368,6 +372,7 @@ def cmd_audit(pkg_dir: Path) -> Dict:
         "allow_effects_sandbox": pkg_meta.get("allow_effects", []),
         "sandbox_verified": len(diags) == 0,
         "diagnostics": diags,
+        "effect_mask_audit_signals": all_mask_signals,
         "total_modules": len(module_audits),
         "total_formal_contracts": tot_contracts,
         "token_economics_summary": {
@@ -1372,7 +1377,7 @@ def cmd_std_check(
     manifest = parse_tapestry_toml(pkg_dir / "Tapestry.toml")
     mod_map: Dict[str, Dict[str, str]] = manifest["modules"]
 
-    domains_order = ["core", "rt", "ffi", "mem", "collections", "str", "io", "codec", "fiber"]
+    domains_order = ["core", "rt", "ffi", "mem", "collections", "str", "io", "codec", "thread", "fiber"]
     if target_domain:
         domains_order = [d for d in domains_order if d == target_domain]
 
