@@ -333,15 +333,16 @@ Jenny 的官方包管理器 **`Spindle`**（配置文件 `Tapestry.toml`、双�
 2. **多智能体并发试错（Best-of-$N$）与 RLVR 训练的磁盘/内存风暴**：
    * 当多智能体软件工厂或 GRPO 强化学习训练管线在单机上每秒并发启动上百个“生成 $\rightarrow$ 编译 $\rightarrow$ 契约沙箱验证”循环时，如果每个工作沙箱都像传统系统语言那样产生数 GB 的重复泛型单态化副本与肥胖的 DWARF 调试符号，整台服务器的 NVMe 磁盘与 I/O 带宽将在几分钟内彻底崩溃。
 
-为此，Jenny 在《模块十：极速增量构建与零膨胀中间产物架构》（[`10_fast_compilation_and_anti_bloat.md`](../design/specs/10_fast_compilation_and_anti_bloat.md)）中，针对传统系统语言的五大膨胀病灶设计了 **“亚秒级（50~200ms）增量反馈与 1/20 磁盘体积占用”** 的五大根治支柱：
+为此，Jenny 在《模块十：极速增量构建与零膨胀中间产物架构》（[`10_fast_compilation_and_anti_bloat.md`](../design/specs/10_fast_compilation_and_anti_bloat.md)）与《模块十二：Spindle 包管理》（[`12_package_management_and_module_system.md`](../design/specs/12_package_management_and_module_system.md)）中，针对传统系统语言的慢编译与膨胀病灶设计了 **“亚秒级（50~200ms）增量反馈与 1/20 磁盘体积占用”** 的六大根治支柱：
 
-| 传统系统语言（Rust / C++）的慢编与膨胀病灶 | 物理成因剖析 | **Spinning Jenny 的靶向根治架构** | **实测/设计收益** |
+| 传统系统语言（Rust / C++ / Go）的慢编与膨胀病灶 | 物理成因剖析 | **Spinning Jenny 的靶向根治架构** | **实测/设计收益** |
 | :--- | :--- | :--- | :--- |
-| **1. 修改一行私有代码引发全链路级联重编** | 接口与实现混写在同一文件，且 `.rlib` 打包全量 MIR；上游改一行实现，下游所有依赖包全部缓存失效重编 | **`.jni` 蓝图编译防火墙（ABI Firewall）**：下游模块仅依赖上游 `.jni` 的 `jenny_decl` 哈希（`jni_abi_hash`） | 只要 `.jni` 契约未改，AI 将 `.jn` 内部算法重写十遍，**下游依赖模块 100% 零重编**（[`B24`](../../benchmarks/stage4_native/B24_abi_compilation_firewall/abi_compilation_firewall.jni) 实证验证） |
-| **2. 泛型无节制单态化与跨包重复复制** | 即使在 Debug 模式下也对所有泛型做 100% 机器码复制，LLVM 重复优化数千个副本 | **泛型“开发态字典多态 vs 发布态单态化”双模引擎 + `^T` 永久同构指针擦除**：AI 自愈与 Debug 模式默认开启 `@dynamic` 字典传递，Release 模式才开启静态单态化 + LTO | 开发与 AI 自愈态每个泛型函数全工程**仅编译 1 次**，中间 `.o` 体积直降 **80%**，增量验证反馈压缩至 **50 ~ 200ms** |
-| **3. 过程宏需编译数百 MB 宿主机动态库** | 每个 `@derive` 宏都要先拉取并编译庞大的 `syn`/`quote` 解析器为 `.dll`/`.so` 插件 | **内置 `@spin` 沙箱与白盒 `.jnp` 模式库**：直接共享编译器内存 AST，零外部解析器依赖、零 `.dll` 插件产物 | 仅生成几 KB 的 `.spun/*.jn` 源码，冷启动构建耗时降低 **90%+** |
-| **4. DWARF 调试符号重复拷贝（占 70%+ 体积）与明文符号逆向泄露** | 巨型异步状态机符号在 `.o`、`.rlib` 与可执行文件中重复拷贝 3~4 次；且明文符号极易被 IDA/Ghidra 逆向 | **双轨调试表 + 四级编译开关（`none \| line-tables \| split \| full`）**：将 `<2%` 体积的 `.rodata` 运行期 $O(1)$ 自省表与外部 DWARF 分离 | 默认 `line-tables` 缩减 **90% 符号体积**；商业发布 `none` 模式 **100% 抹除二进制明文符号**（配 `<app>.jnsym` 离线还原） |
-| **5. `target/` 目录无上限堆积历史构建垃圾** | 每次微调编译参数都生成新 Hash 后缀的碎片文件，只增不减，动辄吞噬数十 GB 磁盘 | **单一 `lib/std.jnast` 归档 + 定额 LRU 内容寻址缓存（Bounded CAS Store）**：函数 AST 级细粒度缓存 + 跨项目共享第三方包产物 | 默认单项目 **512 MB** / 全局 **2 GB** 容量硬上限，后台自动按 LRU 回收过期碎片，告别手动 `clean` |
+| **1. 第三方依赖包每次构建都要从源码重复解析与宏展开** | 传统包管理器（如 Cargo）分发原始 `.rs` 源码，下游每次冷构建或 CI 都必须对数十万行第三方库重新做词法/语法分析、宏展开与类型检查 | **发布包 `.jn` 预编译为统一规范化 AST（`lib/<pkg>.jnast`）+ 可达子图按需加载**：`spindle pack` 在发布时已将所有 `.jn` 实现与 `@spin` 展开预编译并固化为单一 `std.jnast` 归档 | 下游引用包时 **100% 免除依赖包的词法/语法解析与 `@spin` 重展开开销**；配合 `computeReachableSubgraph` 仅按需加载被调用的 AST 节点，且发布包携带 **0 个散落 `.jn` 文件**（彻底消除 `node_modules` 式海量小文件 I/O 风暴） |
+| **2. 修改一行私有代码引发全链路级联重编** | 接口与实现混写在同一文件，且 `.rlib` 打包全量 MIR；上游改一行实现，下游所有依赖包全部缓存失效重编 | **`.jni` 蓝图编译防火墙（ABI Firewall）**：下游模块仅依赖上游 `.jni` 的 `jenny_decl` 哈希（`jni_abi_hash`） | 只要 `.jni` 契约未改，AI 将 `.jn` 内部算法重写十遍，**下游依赖模块 100% 零重编**（[`B24`](../../benchmarks/stage4_native/B24_abi_compilation_firewall/abi_compilation_firewall.jni) 实证验证） |
+| **3. 泛型无节制单态化与跨包重复复制** | 即使在 Debug 模式下也对所有泛型做 100% 机器码复制，LLVM 重复优化数千个副本 | **泛型“开发态字典多态 vs 发布态单态化”双模引擎 + `^T` 永久同构指针擦除**：AI 自愈与 Debug 模式默认开启 `@dynamic` 字典传递，Release 模式才开启静态单态化 + LTO | 开发与 AI 自愈态每个泛型函数全工程**仅编译 1 次**，中间 `.o` 体积直降 **80%**，增量验证反馈压缩至 **50 ~ 200ms** |
+| **4. 过程宏需编译数百 MB 宿主机动态库** | 每个 `@derive` 宏都要先拉取并编译庞大的 `syn`/`quote` 解析器为 `.dll`/`.so` 插件 | **内置 `@spin` 沙箱与白盒 `.jnp` 模式库**：直接共享编译器内存 AST，零外部解析器依赖、零 `.dll` 插件产物 | 仅生成几 KB 的 `.spun/*.jn` 源码，冷启动构建耗时降低 **90%+** |
+| **5. DWARF 调试符号重复拷贝（占 70%+ 体积）与明文符号逆向泄露** | 巨型异步状态机符号在 `.o`、`.rlib` 与可执行文件中重复拷贝 3~4 次；且明文符号极易被 IDA/Ghidra 逆向 | **双轨调试表 + 四级编译开关（`none \| line-tables \| split \| full`）**：将 `<2%` 体积的 `.rodata` 运行期 $O(1)$ 自省表与外部 DWARF 分离 | 默认 `line-tables` 缩减 **90% 符号体积**；商业发布 `none` 模式 **100% 抹除二进制明文符号**（配 `<app>.jnsym` 离线还原） |
+| **6. `target/` 目录无上限堆积历史构建垃圾** | 每次微调编译参数都生成新 Hash 后缀的碎片文件，只增不减，动辄吞噬数十 GB 磁盘 | **定额 LRU 内容寻址缓存（Bounded CAS Store）**：函数 AST 级细粒度缓存 + 跨项目共享第三方包产物 | 默认单项目 **512 MB** / 全局 **2 GB** 容量硬上限，后台自动按 LRU 回收过期碎片，告别手动 `clean` |
 
 ---
 
