@@ -103,6 +103,18 @@ pub fn rt_raw_put_str(raw_ptr: i64, write_off: i64, s: &str) -> i64 {
     write_off + s.len() as i64
 }
 
+pub fn rt_raw_put_string(raw_ptr: i64, write_off: i64, s: &RtString) -> i64 {
+    match s {
+        RtString::Sso { len, bytes } => {
+            for i in 0..(*len as usize) {
+                rt_raw_set(raw_ptr, write_off + i as i64, bytes[i] as i64);
+            }
+            write_off + *len as i64
+        }
+        RtString::Shared(st) => rt_raw_put_str(raw_ptr, write_off, st),
+    }
+}
+
 pub fn rt_raw_put_i64(raw_ptr: i64, write_off: i64, val: i64) -> i64 {
     let formatted = val.to_string();
     rt_raw_put_str(raw_ptr, write_off, &formatted)
@@ -120,10 +132,56 @@ pub fn rt_raw_put_hex_u32(raw_ptr: i64, write_off: i64, val: i64, digits: i64) -
     write_off + digits
 }
 
+pub fn rt_raw_put_hex_upper_u32(raw_ptr: i64, write_off: i64, val: i64, digits: i64) -> i64 {
+    assert!((1..=8).contains(&digits));
+    let uval = val as u32;
+    for d in 0..digits {
+        let shift = ((digits - 1 - d) * 4) as u32;
+        let nib = ((uval >> shift) & 0xF) as u8;
+        let ch = if nib < 10 { b'0' + nib } else { b'A' + (nib - 10) };
+        rt_raw_set(raw_ptr, write_off + d, ch as i64);
+    }
+    write_off + digits
+}
+
 pub fn rt_raw_put_pad_zero(raw_ptr: i64, write_off: i64, val: i64, width: i64) -> i64 {
     assert!((1..=20).contains(&width));
     let s = format!("{:0width$}", val, width = width as usize);
     rt_raw_put_str(raw_ptr, write_off, &s)
+}
+
+pub fn rt_raw_put_bin_u32(raw_ptr: i64, write_off: i64, val: i64, bits: i64) -> i64 {
+    assert!((1..=32).contains(&bits));
+    let uval = val as u32;
+    for b in 0..bits {
+        let shift = (bits - 1 - b) as u32;
+        let ch = if ((uval >> shift) & 1) != 0 { b'1' } else { b'0' };
+        rt_raw_set(raw_ptr, write_off + b, ch as i64);
+    }
+    write_off + bits
+}
+
+pub fn rt_raw_put_grouped_i64(raw_ptr: i64, write_off: i64, val: i64, sep_byte: i64) -> i64 {
+    if sep_byte <= 0 {
+        return rt_raw_put_i64(raw_ptr, write_off, val);
+    }
+    let s = val.unsigned_abs().to_string();
+    let mut cur = write_off;
+    if val < 0 {
+        rt_raw_set(raw_ptr, cur, b'-' as i64);
+        cur += 1;
+    }
+    let bytes = s.as_bytes();
+    for (idx, &ch) in bytes.iter().enumerate() {
+        rt_raw_set(raw_ptr, cur, ch as i64);
+        cur += 1;
+        let rem = bytes.len() - 1 - idx;
+        if rem > 0 && rem % 3 == 0 {
+            rt_raw_set(raw_ptr, cur, sep_byte);
+            cur += 1;
+        }
+    }
+    cur
 }
 
 pub fn rt_raw_put_bool(raw_ptr: i64, write_off: i64, flag: bool) -> i64 {

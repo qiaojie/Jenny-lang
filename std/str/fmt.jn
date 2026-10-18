@@ -3,12 +3,46 @@ module std_str_fmt
 import std::rt::intrinsics
 import std::mem::raw_buf
 
-pub fn format_kv_hex(key: str, id: i64, hex_val: i64, hex_digits: i64, ok: bool) -> String ! FmtError {
-    return str::format(key, "=", id, ",hex=0x", (hex_val, FmtSpec.HexLower, hex_digits), ",ok=", ok)
+@spin pub fn format(...args: Formattable) -> String {
+    return format_with(Culture.Invariant, ...args)
 }
 
-pub fn format_grouped_amount(culture: Culture, prefix: str, amount: i64, unit: str) -> String {
-    return str::format_with(culture, prefix, (amount, FmtSpec.GroupedInt), unit)
+@spin pub fn format_with(culture: Culture, ...args: Formattable) -> String {
+    var fb = FmtBuffer.in_arena(512)!
+    @spin for arg in args {
+        @spin if arg is (val_item, spec, ...params) {
+            val_item.fmt_spec_into(mut fb, culture, spec, ...params)!
+        } else if arg is FmtInto {
+            arg.fmt_into(mut fb, culture)!
+        } else if arg is ToStr {
+            fb.put_str(arg.to_str())!
+        }
+    }
+    val out = fb.to_sso_string()
+    fb.drop_fmt()
+    return out
+}
+
+impl RoleBadge {
+    pub fn new(name: str) -> RoleBadge {
+        return RoleBadge { name: name }
+    }
+
+    pub fn to_str(self) -> str {
+        return self.name
+    }
+}
+
+impl KvTag {
+    pub fn new(label: str, code: i64) -> KvTag {
+        return KvTag { label: label, code: code }
+    }
+
+    pub fn fmt_into(self, mut fb: FmtBuffer, culture: Culture) -> i64 ! FmtError {
+        fb.put_str(self.label)?
+        fb.put_str("=")?
+        return fb.put_grouped_i64(self.code, culture)?
+    }
 }
 
 impl FmtBuffer {
@@ -42,6 +76,11 @@ impl FmtBuffer {
         return self.len
     }
 
+    pub fn put_string(mut self, s: String) -> i64 ! FmtError {
+        self.len = rt_raw_put_string(self.buf.ptr, self.len, s)
+        return self.len
+    }
+
     pub fn put_i64(mut self, val: i64) -> i64 ! FmtError {
         self.len = rt_raw_put_i64(self.buf.ptr, self.len, val)
         return self.len
@@ -52,9 +91,44 @@ impl FmtBuffer {
         return self.len
     }
 
+    pub fn put_hex_upper_u32(mut self, val: i64, digits: i64) -> i64 ! FmtError {
+        self.len = rt_raw_put_hex_upper_u32(self.buf.ptr, self.len, val, digits)
+        return self.len
+    }
+
     pub fn put_pad_zero(mut self, val: i64, width: i64) -> i64 ! FmtError {
         self.len = rt_raw_put_pad_zero(self.buf.ptr, self.len, val, width)
         return self.len
+    }
+
+    pub fn put_bin_u32(mut self, val: i64, bits: i64) -> i64 ! FmtError {
+        self.len = rt_raw_put_bin_u32(self.buf.ptr, self.len, val, bits)
+        return self.len
+    }
+
+    pub fn put_grouped_i64(mut self, val: i64, culture: Culture) -> i64 ! FmtError {
+        val sep = if culture == Culture.DeDE { 46 } else { 44 }
+        self.len = rt_raw_put_grouped_i64(self.buf.ptr, self.len, val, sep)
+        return self.len
+    }
+
+    pub fn put_spec(mut self, culture: Culture, val: i64, spec: FmtSpec, param: i64) -> i64 ! FmtError {
+        if spec == FmtSpec.HexLower {
+            val digits = if param == 0 { 8 } else { param }
+            return self.put_hex_u32(val, digits)?
+        } else if spec == FmtSpec.HexUpper {
+            val digits_up = if param == 0 { 8 } else { param }
+            return self.put_hex_upper_u32(val, digits_up)?
+        } else if spec == FmtSpec.PadZero {
+            val width = if param == 0 { 4 } else { param }
+            return self.put_pad_zero(val, width)?
+        } else if spec == FmtSpec.Bin {
+            val bits = if param == 0 { 8 } else { param }
+            return self.put_bin_u32(val, bits)?
+        } else if spec == FmtSpec.GroupedInt {
+            return self.put_grouped_i64(val, culture)?
+        }
+        return self.put_i64(val)?
     }
 
     pub fn put_bool(mut self, flag: bool) -> i64 ! FmtError {

@@ -587,6 +587,10 @@ static inline jn_str jn_string_as_str(const JnString* s) {
     return (jn_str){ .ptr = s->ext.ptr, .len = s->ext.len };
 }
 
+static inline jn_str jn_bool_to_str(bool b) {
+    return b ? jn_mk_str("true") : jn_mk_str("false");
+}
+
 static inline int64_t jn_string_byte_at(JnString s, int64_t idx) {
     int64_t n = jn_string_len(s);
     if (idx < 0 || idx >= n) {
@@ -760,9 +764,12 @@ static inline int64_t jn_raw_put_bin_u32(int64_t raw_ptr, int64_t write_off, int
     return write_off + bits;
 }
 
-static inline int64_t jn_raw_put_grouped_i64(int64_t raw_ptr, int64_t write_off, int64_t val, int64_t culture_id) {
+static inline int64_t jn_raw_put_grouped_i64(int64_t raw_ptr, int64_t write_off, int64_t val, int64_t sep_byte) {
     if (raw_ptr == 0 || write_off < 0) {
         jn_contract_fail("raw_buf_bounds", "jn_raw_put_grouped_i64", "raw_ptr != 0 && write_off >= 0");
+    }
+    if (sep_byte <= 0) {
+        return jn_raw_put_i64(raw_ptr, write_off, val);
     }
     int64_t* dst = (int64_t*)(intptr_t)raw_ptr;
     int64_t cur = write_off;
@@ -777,8 +784,6 @@ static inline int64_t jn_raw_put_grouped_i64(int64_t raw_ptr, int64_t write_off,
         dst[cur++] = (int64_t)'0';
         return cur;
     }
-    /* Culture separator: 2 == Culture.DeDE uses '.', others (Invariant/EnUS/ZhCN) use ',' */
-    char sep = (culture_id == 2) ? '.' : ',';
     uint8_t rev_digits[24];
     int d_cnt = 0;
     while (uval > 0) {
@@ -788,7 +793,7 @@ static inline int64_t jn_raw_put_grouped_i64(int64_t raw_ptr, int64_t write_off,
     for (int i = d_cnt - 1; i >= 0; i--) {
         dst[cur++] = (int64_t)rev_digits[i];
         if (i > 0 && (i % 3) == 0) {
-            dst[cur++] = (int64_t)(uint8_t)sep;
+            dst[cur++] = (int64_t)(uint8_t)sep_byte;
         }
     }
     return cur;
@@ -838,83 +843,6 @@ static inline JnString jn_raw_to_sso_string(int64_t raw_ptr, int64_t start_off, 
         out.ext.ptr = gc_buf;
     }
     return out;
-}
-
-typedef struct JnFmtScratchFrame {
-    int64_t mark;
-    int64_t ptr;
-    int64_t len;
-    int64_t culture_id;
-} JnFmtScratchFrame;
-
-static JnFmtScratchFrame g_jn_fmt_stack[8];
-static int g_jn_fmt_depth = 0;
-
-static inline void jn_fmt_begin(int64_t culture_id) {
-    if (g_jn_fmt_depth >= 8) {
-        jn_contract_fail("fmt_nesting_overflow", "jn_fmt_begin", "g_jn_fmt_depth < 8");
-    }
-    int64_t mark = jn_scratch_arena_mark();
-    int64_t ptr = jn_scratch_arena_alloc(512);
-    g_jn_fmt_stack[g_jn_fmt_depth].mark = mark;
-    g_jn_fmt_stack[g_jn_fmt_depth].ptr = ptr;
-    g_jn_fmt_stack[g_jn_fmt_depth].len = 0;
-    g_jn_fmt_stack[g_jn_fmt_depth].culture_id = culture_id;
-    g_jn_fmt_depth++;
-}
-
-static inline void jn_fmt_arg_str(jn_str s) {
-    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
-    f->len = jn_raw_put_str(f->ptr, f->len, s);
-}
-
-static inline void jn_fmt_arg_string(JnString s) {
-    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
-    f->len = jn_raw_put_string(f->ptr, f->len, s);
-}
-
-static inline void jn_fmt_arg_i64(int64_t v) {
-    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
-    f->len = jn_raw_put_i64(f->ptr, f->len, v);
-}
-
-static inline void jn_fmt_arg_bool(bool b) {
-    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
-    f->len = jn_raw_put_bool(f->ptr, f->len, b);
-}
-
-static inline void jn_fmt_arg_grouped(int64_t v) {
-    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
-    f->len = jn_raw_put_grouped_i64(f->ptr, f->len, v, f->culture_id);
-}
-
-static inline void jn_fmt_arg_hex_lower(int64_t v, int64_t digits) {
-    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
-    f->len = jn_raw_put_hex_u32(f->ptr, f->len, v, digits);
-}
-
-static inline void jn_fmt_arg_hex_upper(int64_t v, int64_t digits) {
-    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
-    f->len = jn_raw_put_hex_upper_u32(f->ptr, f->len, v, digits);
-}
-
-static inline void jn_fmt_arg_pad_zero(int64_t v, int64_t width) {
-    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
-    f->len = jn_raw_put_pad_zero(f->ptr, f->len, v, width);
-}
-
-static inline void jn_fmt_arg_bin(int64_t v, int64_t bits) {
-    JnFmtScratchFrame* f = &g_jn_fmt_stack[g_jn_fmt_depth - 1];
-    f->len = jn_raw_put_bin_u32(f->ptr, f->len, v, bits);
-}
-
-static inline JnString jn_fmt_end(int _seq) {
-    (void)_seq;
-    g_jn_fmt_depth--;
-    JnFmtScratchFrame f = g_jn_fmt_stack[g_jn_fmt_depth];
-    JnString res = jn_raw_to_sso_string(f.ptr, 0, f.len);
-    jn_scratch_arena_release(f.mark);
-    return res;
 }
 
 /* =========================================================================

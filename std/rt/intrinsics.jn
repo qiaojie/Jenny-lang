@@ -41,6 +41,10 @@ pub fn rt_raw_put_str(raw_ptr: i64, write_off: i64, s: str) -> i64 {
     return jn_raw_put_str(raw_ptr, write_off, s)
 }
 
+pub fn rt_raw_put_string(raw_ptr: i64, write_off: i64, s: String) -> i64 {
+    return jn_raw_put_string(raw_ptr, write_off, s)
+}
+
 pub fn rt_raw_put_i64(raw_ptr: i64, write_off: i64, val: i64) -> i64 {
     return jn_raw_put_i64(raw_ptr, write_off, val)
 }
@@ -49,8 +53,20 @@ pub fn rt_raw_put_hex_u32(raw_ptr: i64, write_off: i64, val: i64, digits: i64) -
     return jn_raw_put_hex_u32(raw_ptr, write_off, val, digits)
 }
 
+pub fn rt_raw_put_hex_upper_u32(raw_ptr: i64, write_off: i64, val: i64, digits: i64) -> i64 {
+    return jn_raw_put_hex_upper_u32(raw_ptr, write_off, val, digits)
+}
+
 pub fn rt_raw_put_pad_zero(raw_ptr: i64, write_off: i64, val: i64, width: i64) -> i64 {
     return jn_raw_put_pad_zero(raw_ptr, write_off, val, width)
+}
+
+pub fn rt_raw_put_bin_u32(raw_ptr: i64, write_off: i64, val: i64, bits: i64) -> i64 {
+    return jn_raw_put_bin_u32(raw_ptr, write_off, val, bits)
+}
+
+pub fn rt_raw_put_grouped_i64(raw_ptr: i64, write_off: i64, val: i64, sep_byte: i64) -> i64 {
+    return jn_raw_put_grouped_i64(raw_ptr, write_off, val, sep_byte)
 }
 
 pub fn rt_raw_put_bool(raw_ptr: i64, write_off: i64, flag: bool) -> i64 {

@@ -138,6 +138,12 @@ jenny_workspace/
    * 允许一个包仅发布共享的核心数据结构与 Trait 契约（如 `std::io::stream.jni`，拥有全局唯一的 `jni_abi_hash`），不同的底层实现包为该 `.jni` 提供各自的 `.jn` 实现。不同库之间只通过恒定的 `.jni` 契约类型通信，彻底消灭 Rust 中“因为底层依赖版本不同导致同名结构体类型不兼容”的顽疾。
 2. **纯 `.jni` 蓝图借阅模式 (`[blueprints]` —— 零外部运行时依赖)**：
    * 针对几十到几百行规模的通用算法或数据结构（如令牌桶限流器、重试状态机、布隆过滤器），开发者无需引入外部黑盒代码包，只需在 `Tapestry.toml` 的 `[blueprints]` 中引入社区经过千锤百炼的 **纯 `.jni` 契约与 `@example` 验收蓝图**，由本地编码模型直接按需合成并经编译器 100% 验真出本地 `.jn` 实现，彻底消灭 `left-pad` 式的微包供应链风险。
+3. **纯 `.jni` 蓝图门面发布与统一规范化 AST 归档库 (`spindle pack` & `spindle decompile`)**：
+   * **发布包不携带散落的 `.jn` 源码或 `.spun` 展开文件**：通过 `spindle pack` 打包发布的依赖包，其目录树仅暴露 `Tapestry.toml`、`Tapestry.lock`、**纯 `.jni` 文学化蓝图文件树**以及单个统一的**预编译规范化 AST 归档库 `lib/<pkg>.jnast`**。
+   * **三大核心收益**：
+     1. **视觉与 AI 上下文绝对纯净**：人类浏览依赖目录或 AI Agent 检索外部包时，100% 只接触高信息密度的 `.jni` 契约蓝图，绝不会被内部 `.jn` 实现文件污染上下文；
+     2. **跳过词法/语法分析的 $O(1)$ 按需 AST 加载与全局 `@spin` 去重**：`lib/<pkg>.jnast` 存储已校验、已归一化的函数与 `@spin` 模板 AST 节点（免疫空白符与注释变更），下游构建时无需重新 Lex/Parse 依赖包源码；所有 `@spin` 展开在工作区全局单态化池（`.jenny-cache/spin/`）中按实参类型签名统一生成并跨包去重；
+     3. **1:1 无损反编译 (`spindle decompile <module>`)**：由于规范化 AST 与 Jenny v2.0 `.jn` 语法构成严格双射，开发者或审计工具随时可执行 `spindle decompile std::str::fmt` 从 `lib/std.jnast` 毫秒级无损还原出标准 `.jn` 源代码。
 
 ---
 

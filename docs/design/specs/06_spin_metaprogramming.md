@@ -58,7 +58,7 @@ module models
         }
 
         encode_stmts.push(quote {
-            writer.write_field(&self.$(f.ident()))?
+            writer.write_field(self.$(f.ident()))?
         })
         decode_fields.push(quote {
             $(f.ident()): reader.read_field::<$(f.type_info())>()?,
@@ -67,13 +67,13 @@ module models
 
     return quote {
         impl BinaryCodec for $(target.ident()) {
-            pub fn encode(&self, writer: &mut ByteWriter) -> void ! IoError 
+            pub fn encode(self, mut writer: ByteWriter) -> void ! IoError 
                 effects [IO] 
             {
                 $(...encode_stmts)
             }
 
-            pub fn decode(reader: &mut ByteReader) -> $(target.ident()) ! IoError 
+            pub fn decode(mut reader: ByteReader) -> $(target.ident()) ! IoError 
                 effects [IO] 
             {
                 return $(target.ident()) {
@@ -122,7 +122,53 @@ pub struct PacketHeader {
 
 ---
 
-## 4. `@spin if`：泛型特征分支与跨平台条件编译
+## 4. 过程式 `@spin` 模板展开与受限变参包 (`...args: Trait` + `@spin for` + `@spin if`)
+
+### 4.1 为什么过程式 `@spin` 模板展开远优于传统声明式类型推导展开？
+在传统系统语言（如 C++ 的模板特化 / SFINAE / 递归变参模板，或 Rust 针对不同长度元组 `(A,)`, `(A, B)`, `(A, B, C)` 的碎片化 `Trait` 族体操）中，编译期多态与异构参数展开被迫拆散为成百上千行碎片化的声明式类型推导规则：
+* 原本只需十余行顺序逻辑就能表达清楚的算法（如：初始化缓冲区 $\rightarrow$ 遍历参数包按能力分派写入 $\rightarrow$ 冻结返回并释放缓冲区），在声明式类型体操中被割裂成难以追踪的辅助 Trait、关联类型投影与递归基例，既造成严重的上下文膨胀，又极易诱发大模型推理幻觉。
+* Jenny 采用 **“签名级正交 Trait 联合约束（Bounded Variadic Pack `...args: Formattable`）+ 函数体内过程式编译期展开（`@spin for` + `@spin if`）+ 全局类型签名哈希去重池”** 的三位一体范式：
+  1. **三层正交 Trait 联合约束与调用点静态防线（`...args: Formattable`）**：严禁无约束的 C++ 鸭子类型变参包；将格式化能力拆分为轻量视图转换 `ToStr`、流式直写 `FmtInto` 与带参格式控制 `FmtSpecInto`，定义联合约束 `pub type Formattable = FmtInto | ToStr | (FmtSpecInto, FmtSpec, ...i64)`，在调用点即静态检验每个实参，违者直接报结构化编译错误 `E0309_VARIADIC_TRAIT_BOUND_UNSATISFIED`。
+  2. **函数体内零具体原语判断的过程式展开（`@spin for` & `@spin if`）**：模板体内不再枚举任何 `str`、`bool`、`i64` 具体原语类型，仅包含 `(val_item, spec, ...params)`、`FmtInto`、`ToStr` 三个正交语义分支。
+  3. **保留一等元组类型的 `.spun` 落盘与跨模块/跨包全局去重（`.jenny-cache/spin/`）**：
+     * 展开后的 `.spun` 函数完整保留一等元组类型（如 `_arg3: (i64, FmtSpec, i64)`），在函数体内通过 `_arg3.0` / `_arg3.1` / `_arg3.2` 解构；
+     * 展开函数名按 **`(模板唯一标识, 规范化实参类型元组)`** 计算确定性短哈希（如 `format_with__spin_7f3a9c12`），缓存在 `.jenny-cache/spin/` 全局单态化池中；多个模块或第三方包传入相同类型组合时 **100% 共享同一份 `.spun` 展开与目标码**。
+
+```jenny
+pub trait ToStr {
+    pub fn to_str(self) -> str
+}
+
+pub trait FmtInto {
+    pub fn fmt_into(self, mut fb: FmtBuffer, culture: Culture) -> i64 ! FmtError
+        effects [Mutate]
+}
+
+pub trait FmtSpecInto {
+    pub fn fmt_spec_into(self, mut fb: FmtBuffer, culture: Culture, spec: FmtSpec, ...params: i64) -> i64 ! FmtError
+        effects [Mutate]
+}
+
+pub type Formattable = FmtInto | ToStr | (FmtSpecInto, FmtSpec, ...i64)
+
+@spin pub fn format_with(culture: Culture, ...args: Formattable) -> String {
+    var fb = FmtBuffer.in_arena(512)!
+    @spin for arg in args {
+        @spin if arg is (val_item, spec, ...params) {
+            val_item.fmt_spec_into(mut fb, culture, spec, ...params)!
+        } else if arg is FmtInto {
+            arg.fmt_into(mut fb, culture)!
+        } else if arg is ToStr {
+            fb.put_str(arg.to_str())!
+        }
+    }
+    val out = fb.to_sso_string()
+    fb.drop_fmt()
+    return out
+}
+```
+
+### 4.2 `@spin if`：泛型特征分支与跨平台条件编译
 
 在泛型容器或系统级跨平台代码中，使用 `@spin if` 实现零运行时开销的编译期分支裁剪：
 

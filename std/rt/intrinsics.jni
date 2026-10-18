@@ -57,6 +57,11 @@ pub fn rt_raw_put_str(raw_ptr: i64, write_off: i64, s: str) -> i64
     requires write_off >= 0
     ensures result == write_off + s.len()
 
+pub fn rt_raw_put_string(raw_ptr: i64, write_off: i64, s: String) -> i64
+    effects [Mutate]
+    requires write_off >= 0
+    ensures result == write_off + s.len()
+
 pub fn rt_raw_put_i64(raw_ptr: i64, write_off: i64, val: i64) -> i64
     effects [Mutate]
     requires raw_ptr != 0 && write_off >= 0
@@ -67,10 +72,25 @@ pub fn rt_raw_put_hex_u32(raw_ptr: i64, write_off: i64, val: i64, digits: i64) -
     requires raw_ptr != 0 && write_off >= 0 && digits >= 1 && digits <= 8
     ensures result == write_off + digits
 
+pub fn rt_raw_put_hex_upper_u32(raw_ptr: i64, write_off: i64, val: i64, digits: i64) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && write_off >= 0 && digits >= 1 && digits <= 8
+    ensures result == write_off + digits
+
 pub fn rt_raw_put_pad_zero(raw_ptr: i64, write_off: i64, val: i64, width: i64) -> i64
     effects [Mutate]
     requires raw_ptr != 0 && write_off >= 0 && width >= 1 && width <= 20
     ensures result >= write_off + width
+
+pub fn rt_raw_put_bin_u32(raw_ptr: i64, write_off: i64, val: i64, bits: i64) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && write_off >= 0 && bits >= 1 && bits <= 32
+    ensures result == write_off + bits
+
+pub fn rt_raw_put_grouped_i64(raw_ptr: i64, write_off: i64, val: i64, sep_byte: i64) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && write_off >= 0 && sep_byte >= 0 && sep_byte <= 127
+    ensures result > write_off && result <= write_off + 27
 
 pub fn rt_raw_put_bool(raw_ptr: i64, write_off: i64, flag: bool) -> i64
     effects [Mutate]

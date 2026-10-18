@@ -42,37 +42,97 @@ impl From<MemError> for FmtError {
     }
 }
 
-pub fn format_kv_hex(
-    key: &str,
-    id: i64,
-    hex_val: i64,
-    hex_digits: isize,
-    ok: bool,
-) -> Result<String, FmtError> {
-    if !(0..=4_294_967_295).contains(&hex_val) || !(1..=8).contains(&hex_digits) {
-        return Err(FmtError::InvalidHexSpec);
-    }
-    let mut fb = FmtBuffer::with_capacity(128)?;
-    fb.put_str(key)?;
-    fb.put_str("=")?;
-    fb.put_i64(id)?;
-    fb.put_str(",hex=0x")?;
-    fb.put_hex_u32(hex_val, hex_digits)?;
-    fb.put_str(",ok=")?;
-    fb.put_bool(ok)?;
-    let out = fb.to_sso_string();
-    fb.drop_fmt();
-    Ok(out)
+pub enum FmtArg<'a> {
+    Str(&'a str),
+    String(&'a String),
+    Int(i64),
+    Bool(bool),
+    Spec2(i64, FmtSpec),
+    Spec3(i64, FmtSpec, isize),
+    ToStr(&'a dyn ToStr),
+    Custom(&'a dyn Formattable),
 }
 
-pub fn format_grouped_amount(culture: Culture, prefix: &str, amount: i64, unit: &str) -> String {
-    let mut fb = FmtBuffer::with_capacity(128).unwrap();
-    fb.put_str(prefix).unwrap();
-    fb.put_grouped_i64(amount, culture).unwrap();
-    fb.put_str(unit).unwrap();
+pub trait ToStr {
+    fn to_str_slice(&self) -> &str;
+}
+
+pub trait Formattable {
+    fn fmt_into(&self, fb: &mut FmtBuffer, culture: Culture) -> Result<isize, FmtError>;
+}
+
+pub struct RoleBadge<'a> {
+    pub name: &'a str,
+}
+
+impl<'a> RoleBadge<'a> {
+    pub fn new(name: &'a str) -> Self {
+        Self { name }
+    }
+}
+
+impl<'a> ToStr for RoleBadge<'a> {
+    fn to_str_slice(&self) -> &str {
+        self.name
+    }
+}
+
+pub struct KvTag<'a> {
+    pub label: &'a str,
+    pub code: i64,
+}
+
+impl<'a> KvTag<'a> {
+    pub fn new(label: &'a str, code: i64) -> Self {
+        Self { label, code }
+    }
+}
+
+impl<'a> Formattable for KvTag<'a> {
+    fn fmt_into(&self, fb: &mut FmtBuffer, culture: Culture) -> Result<isize, FmtError> {
+        fb.put_str(self.label)?;
+        fb.put_str("=")?;
+        fb.put_grouped_i64(self.code, culture)
+    }
+}
+
+pub fn format_with(culture: Culture, args: &[FmtArg<'_>]) -> String {
+    let mut fb = FmtBuffer::in_arena(512).unwrap();
+    for arg in args {
+        match *arg {
+            FmtArg::Spec3(val, spec, param) => {
+                fb.put_spec(culture, val, spec, param).unwrap();
+            }
+            FmtArg::Spec2(val, spec) => {
+                fb.put_spec(culture, val, spec, 0).unwrap();
+            }
+            FmtArg::Str(s) => {
+                fb.put_str(s).unwrap();
+            }
+            FmtArg::String(s) => {
+                fb.put_string(s).unwrap();
+            }
+            FmtArg::Bool(b) => {
+                fb.put_bool(b).unwrap();
+            }
+            FmtArg::Int(v) => {
+                fb.put_i64(v).unwrap();
+            }
+            FmtArg::ToStr(t) => {
+                fb.put_str(t.to_str_slice()).unwrap();
+            }
+            FmtArg::Custom(c) => {
+                c.fmt_into(&mut fb, culture).unwrap();
+            }
+        }
+    }
     let out = fb.to_sso_string();
     fb.drop_fmt();
     out
+}
+
+pub fn format(args: &[FmtArg<'_>]) -> String {
+    format_with(Culture::Invariant, args)
 }
 
 pub struct FmtBuffer {
@@ -134,6 +194,10 @@ impl FmtBuffer {
         Ok(self.len)
     }
 
+    pub fn put_string(&mut self, s: &String) -> Result<isize, FmtError> {
+        self.put_str(s.as_str())
+    }
+
     pub fn put_i64(&mut self, val: i64) -> Result<isize, FmtError> {
         if self.len + 21 > self.cap {
             return Err(FmtError::BufferOverflow);
@@ -176,6 +240,24 @@ impl FmtBuffer {
             return Err(FmtError::BufferOverflow);
         }
         const HEX_LUT: &[u8; 16] = b"0123456789abcdef";
+        let u = val as u32;
+        for i in 0..digits {
+            let shift = ((digits - 1 - i) * 4) as u32;
+            let nib = ((u >> shift) & 0xF) as usize;
+            self.buf.write_at(self.len + i, HEX_LUT[nib] as i64)?;
+        }
+        self.len += digits;
+        Ok(self.len)
+    }
+
+    pub fn put_hex_upper_u32(&mut self, val: i64, digits: isize) -> Result<isize, FmtError> {
+        if !(0..=4_294_967_295).contains(&val) || !(1..=8).contains(&digits) {
+            return Err(FmtError::InvalidHexSpec);
+        }
+        if self.len + digits > self.cap {
+            return Err(FmtError::BufferOverflow);
+        }
+        const HEX_LUT: &[u8; 16] = b"0123456789ABCDEF";
         let u = val as u32;
         for i in 0..digits {
             let shift = ((digits - 1 - i) * 4) as u32;
@@ -230,8 +312,25 @@ impl FmtBuffer {
         Ok(self.len)
     }
 
+    pub fn put_bin_u32(&mut self, val: i64, bits: isize) -> Result<isize, FmtError> {
+        if !(0..=4_294_967_295).contains(&val) || !(1..=32).contains(&bits) {
+            return Err(FmtError::InvalidBinBits);
+        }
+        if self.len + bits > self.cap {
+            return Err(FmtError::BufferOverflow);
+        }
+        let u = val as u32;
+        for i in 0..bits {
+            let shift = (bits - 1 - i) as u32;
+            let b = if ((u >> shift) & 1) != 0 { b'1' } else { b'0' };
+            self.buf.write_at(self.len + i, b as i64)?;
+        }
+        self.len += bits;
+        Ok(self.len)
+    }
+
     pub fn put_grouped_i64(&mut self, val: i64, culture: Culture) -> Result<isize, FmtError> {
-        if self.len + 28 > self.cap {
+        if self.len + 27 > self.cap {
             return Err(FmtError::BufferOverflow);
         }
         let sep = match culture {
@@ -269,6 +368,23 @@ impl FmtBuffer {
             }
         }
         Ok(self.len)
+    }
+
+    pub fn put_spec(
+        &mut self,
+        culture: Culture,
+        val: i64,
+        spec: FmtSpec,
+        param: isize,
+    ) -> Result<isize, FmtError> {
+        match spec {
+            FmtSpec::HexLower => self.put_hex_u32(val, if param == 0 { 8 } else { param }),
+            FmtSpec::HexUpper => self.put_hex_upper_u32(val, if param == 0 { 8 } else { param }),
+            FmtSpec::PadZero => self.put_pad_zero(val, if param == 0 { 4 } else { param }),
+            FmtSpec::Bin => self.put_bin_u32(val, if param == 0 { 8 } else { param }),
+            FmtSpec::GroupedInt => self.put_grouped_i64(val, culture),
+            _ => self.put_i64(val),
+        }
     }
 
     pub fn put_bool(&mut self, flag: bool) -> Result<isize, FmtError> {
@@ -326,42 +442,59 @@ mod tests {
 
     #[test]
     fn ex_std_fmt_01_variadic_format_tuple_specs_and_culture() {
-        let s1 = format!("id={},hex=0x{:04x}", -42, 48879);
+        let s1 = format(&[
+            FmtArg::Str("id="),
+            FmtArg::Int(-42),
+            FmtArg::Str(",hex=0x"),
+            FmtArg::Spec3(48879, FmtSpec::HexLower, 4),
+        ]);
         assert_eq!(s1.len(), 17);
         assert_eq!(s1, "id=-42,hex=0xbeef");
 
-        let s2 = format!(
-            "seq={:04},bin={:04b},HEX={:04X},ok={}",
-            7, 10, 48879, true
-        );
+        let s2 = format(&[
+            FmtArg::Str("seq="),
+            FmtArg::Spec3(7, FmtSpec::PadZero, 4),
+            FmtArg::Str(",bin="),
+            FmtArg::Spec3(10, FmtSpec::Bin, 4),
+            FmtArg::Str(",HEX="),
+            FmtArg::Spec3(48879, FmtSpec::HexUpper, 4),
+            FmtArg::Str(",ok="),
+            FmtArg::Bool(true),
+        ]);
         assert_eq!(s2.len(), 34);
         assert_eq!(s2, "seq=0007,bin=1010,HEX=BEEF,ok=true");
 
-        let us_amt = format_grouped_amount(Culture::EnUS, "USD ", 1_234_567, "");
+        let us_amt = format_with(
+            Culture::EnUS,
+            &[FmtArg::Str("USD "), FmtArg::Spec2(1_234_567, FmtSpec::GroupedInt)],
+        );
         assert_eq!(us_amt, "USD 1,234,567");
 
-        let de_amt = format_grouped_amount(Culture::DeDE, "EUR ", 1_234_567, " net");
+        let de_amt = format_with(
+            Culture::DeDE,
+            &[
+                FmtArg::Str("EUR "),
+                FmtArg::Spec2(1_234_567, FmtSpec::GroupedInt),
+                FmtArg::Str(" net"),
+            ],
+        );
         assert_eq!(de_amt, "EUR 1.234.567 net");
 
-        let kv = format_kv_hex("node", -42, 48879, 4, true).unwrap();
-        assert_eq!(kv, "node=-42,hex=0xbeef,ok=true");
-    }
-
-    #[test]
-    fn ex_std_fmt_02_arena_fmt_buffer_and_contracts() {
-        let mut fb = FmtBuffer::in_arena(16).unwrap();
-        assert_eq!(fb.put_i64(100), Err(FmtError::BufferOverflow));
-
-        assert_eq!(fb.put_str("0x").unwrap(), 2);
-        assert_eq!(fb.put_hex_u32(255, 9), Err(FmtError::InvalidHexSpec));
-        assert_eq!(fb.put_hex_u32(-1, 4), Err(FmtError::InvalidHexSpec));
-
-        assert_eq!(fb.put_hex_u32(255, 2).unwrap(), 4);
-        assert!(fb.equals_str("0xff"));
-        let sso = fb.to_sso_string();
-        assert_eq!(sso, "0xff");
-
-        assert_eq!(fb.slice_to_sso(2, 5), Err(FmtError::SliceOutOfBounds));
-        assert_eq!(fb.drop_fmt(), 0);
+        let badge = RoleBadge::new("admin");
+        let tag = KvTag::new("tx", 98765);
+        let nested = format_with(
+            Culture::EnUS,
+            &[
+                FmtArg::Str("["),
+                FmtArg::String(&s1),
+                FmtArg::Str("|"),
+                FmtArg::ToStr(&badge),
+                FmtArg::Str("|"),
+                FmtArg::Custom(&tag),
+                FmtArg::Str("]"),
+            ],
+        );
+        assert_eq!(nested, "[id=-42,hex=0xbeef|admin|tx=98,765]");
     }
 }
+

@@ -88,6 +88,7 @@ class FnSpec:
     ensures: List[str] = field(default_factory=list)
     body_lines: List[str] = field(default_factory=list)
     extern_c_sym: Optional[str] = None
+    is_spin_variadic: bool = False
 
 
 @dataclass
@@ -114,6 +115,7 @@ class ModuleAST:
     imports: List[str] = field(default_factory=list)
     tolerant_semicolons: int = 0
     spun_path: Optional[str] = None
+    spin_bound_diagnostics: List[Dict] = field(default_factory=list)
 
 
 def strip_comments_and_semi(line: str, ast: Optional[ModuleAST] = None) -> str:
@@ -173,13 +175,13 @@ def split_top_level_commas(s: str) -> List[str]:
 
 def split_fn_header(full_sig: str) -> Optional[Tuple[str, str, Optional[str]]]:
     """
-    Parse `[pub] fn <name>(<params>) [-> <ret_spec>] [{]` with balanced parentheses
+    Parse `[@spin] [pub] fn <name>(<params>) [-> <ret_spec>] [{]` with balanced parentheses
     so closure types in `<params>` or `<ret_spec>` (e.g. `*fn(i64) -> i64`) never misalign.
     """
     s = full_sig.strip()
     if s.endswith("{"):
         s = s[:-1].rstrip()
-    m_head = re.match(r"^(?:pub\s+)?fn\s+([A-Za-z0-9_]+)\s*\(", s)
+    m_head = re.match(r"^(?:@spin\s+)?(?:pub\s+)?fn\s+([A-Za-z0-9_]+)\s*\(", s)
     if not m_head:
         return None
     fn_name = m_head.group(1)
@@ -218,6 +220,12 @@ def parse_param_list(param_str: str, struct_owner: Optional[str]) -> List[ParamD
             params.append(ParamDecl("mut", "self", struct_owner or "Self"))
         elif p == "own self":
             params.append(ParamDecl("own", "self", struct_owner or "Self"))
+        elif p.startswith("..."):
+            pack_name = p[3:].strip()
+            bound_ty = "..."
+            if ":" in pack_name:
+                pack_name, bound_ty = [x.strip() for x in pack_name.split(":", 1)]
+            params.append(ParamDecl("variadic", pack_name, bound_ty))
         else:
             m = re.match(r"^(?:(mut|own)\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+)$", p)
             if not m:
@@ -411,7 +419,8 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
             i += 1
             continue
 
-        if line.startswith("pub fn "):
+        if line.startswith("pub fn ") or line.startswith("@spin pub fn "):
+            is_spin_fn = line.startswith("@spin ")
             sig_lines = [line]
             while "->" not in " ".join(sig_lines) or sig_lines[-1].endswith(","):
                 i += 1
@@ -463,6 +472,7 @@ def parse_jni_blueprint(jni_text: str) -> ModuleAST:
                 requires=reqs,
                 ensures=enss,
                 extern_c_sym=pending_extern_c,
+                is_spin_variadic=is_spin_fn or any(p.mode == "variadic" for p in params),
             )
             pending_extern_c = None
             continue
@@ -1132,8 +1142,9 @@ def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
             i += 1
             continue
 
-        if line.startswith("pub fn ") or line.startswith("fn "):
-            is_pub = line.startswith("pub fn ")
+        if line.startswith(("pub fn ", "fn ", "@spin pub fn ", "@spin fn ")):
+            is_pub = "pub fn " in line
+            is_spin_fn = line.startswith("@spin ")
             sig_lines = [line]
             is_bodyless_decl = False
             while i + 1 < n and not sig_lines[-1].endswith("{"):
@@ -1142,8 +1153,7 @@ def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
                     i += 1
                     continue
                 if (
-                    peek_l.startswith("pub fn ")
-                    or peek_l.startswith("fn ")
+                    peek_l.startswith(("pub fn ", "fn ", "@spin pub fn ", "@spin fn "))
                     or peek_l == "}"
                     or peek_l.startswith("impl ")
                 ):
@@ -1185,6 +1195,7 @@ def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
                         params=params,
                         ret_ty=ret_ty,
                         err_ty=err_ty,
+                        is_spin_variadic=is_spin_fn or any(p.mode == "variadic" for p in params),
                     )
                 }
                 new_fns.update(ast.functions)
@@ -1229,6 +1240,409 @@ def attach_jn_implementations(ast: ModuleAST, jn_text: str) -> None:
                 fspec.body_lines = [f"{fspec.extern_c_sym}({arg_list})"]
             else:
                 fspec.body_lines = [f"return {fspec.extern_c_sym}({arg_list})"]
+
+    monomorphize_spin_variadic_functions(ast)
+
+
+def _split_top_level_call_args(raw_args: str) -> List[str]:
+    parts: List[str] = []
+    cur: List[str] = []
+    p_depth = 0
+    in_str = False
+    esc = False
+    for ch in raw_args:
+        if esc:
+            cur.append(ch)
+            esc = False
+            continue
+        if ch == "\\":
+            cur.append(ch)
+            esc = True
+            continue
+        if ch == '"':
+            in_str = not in_str
+            cur.append(ch)
+            continue
+        if not in_str:
+            if ch == "(":
+                p_depth += 1
+            elif ch == ")":
+                p_depth -= 1
+            elif ch == "," and p_depth == 0:
+                parts.append("".join(cur).strip())
+                cur = []
+                continue
+        cur.append(ch)
+    tail = "".join(cur).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _parse_spin_for_template(body_lines: List[str], pack_name: str):
+    """
+    Parse a `@spin` variadic function body into either:
+      - `("forward", target_fn_name, fwd_arg_templates)` if it is `return target(..., ...pack)`
+      - `("loop", pre_lines, item_var, branches, post_lines)` around `@spin for <item_var> in <pack_name> { ... }`
+    """
+    stripped_lines = [l.strip() for l in body_lines if l.strip()]
+    if len(stripped_lines) == 1:
+        m_fwd = re.match(r"^return\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)?([A-Za-z_][A-Za-z0-9_]*)\((.*)\)$", stripped_lines[0])
+        if m_fwd and f"...{pack_name}" in m_fwd.group(2):
+            return ("forward", m_fwd.group(1), _split_top_level_call_args(m_fwd.group(2)))
+
+    pre_lines: List[str] = []
+    loop_inner: List[str] = []
+    post_lines: List[str] = []
+    item_var = "arg"
+    state = "pre"
+    for_depth = 0
+
+    for line in stripped_lines:
+        if state == "pre":
+            m_for = re.match(rf"^@spin\s+for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+{re.escape(pack_name)}\s*\{{$", line)
+            if m_for:
+                item_var = m_for.group(1)
+                state = "in_for"
+                for_depth = 1
+                continue
+            pre_lines.append(line)
+        elif state == "in_for":
+            for_depth += line.count("{") - line.count("}")
+            if for_depth <= 0:
+                state = "post"
+            else:
+                loop_inner.append(line)
+        else:
+            post_lines.append(line)
+
+    branches: List[Tuple[str, List[str]]] = []
+    cur_cond: Optional[str] = None
+    cur_stmts: List[str] = []
+    for l_in in loop_inner:
+        m_if = re.match(r"^@spin\s+if\s+(.+?)\s*\{$", l_in)
+        m_elif = re.match(r"^(?:\}\s*)?else\s+if\s+(.+?)\s*\{$", l_in)
+        m_else = re.match(r"^(?:\}\s*)?else\s*\{$", l_in)
+        if m_if:
+            cur_cond = m_if.group(1).strip()
+            cur_stmts = []
+        elif m_elif:
+            if cur_cond is not None:
+                branches.append((cur_cond, cur_stmts))
+            cur_cond = m_elif.group(1).strip()
+            cur_stmts = []
+        elif m_else:
+            if cur_cond is not None:
+                branches.append((cur_cond, cur_stmts))
+            cur_cond = "else"
+            cur_stmts = []
+        elif l_in == "}":
+            if cur_cond is not None:
+                branches.append((cur_cond, cur_stmts))
+                cur_cond = None
+                cur_stmts = []
+        else:
+            if cur_cond is not None:
+                cur_stmts.append(l_in)
+
+    return ("loop", pre_lines, item_var, branches, post_lines)
+
+
+def monomorphize_spin_variadic_functions(ast: ModuleAST) -> None:
+    """
+    Monomorphize calls to `@spin` variadic template functions (`@spin pub fn format(...args)`)
+    directly from their `.jn` implementation bodies (`@spin for arg in args { @spin if ... }`),
+    generating concrete Jenny functions in `ast.functions` and persisting them to `.spun/`.
+    """
+    spin_fns: Dict[str, FnSpec] = {
+        fn.name: fn for fn in ast.functions.values() if fn.is_spin_variadic and fn.body_lines
+    }
+    if not spin_fns:
+        return
+
+    parsed_templates = {
+        name: _parse_spin_for_template(
+            fn.body_lines,
+            next((p.name for p in fn.params if p.mode == "variadic"), "args"),
+        )
+        for name, fn in spin_fns.items()
+    }
+
+    inst_cache: Dict[Tuple, str] = {}
+    monomorphized_specs: Dict[str, FnSpec] = {}
+    spun_source_blocks: List[str] = []
+
+    fn_names_pat = "|".join(sorted((re.escape(k) for k in spin_fns), key=len, reverse=True))
+    call_pat = re.compile(rf"\b(?:[A-Za-z_][A-Za-z0-9_]*(?:::|\.))?({fn_names_pat})\s*\(")
+
+    def instantiate_call(called_name: str, raw_args: List[str], local_var_types: Dict[str, str]) -> str:
+        tmpl = parsed_templates[called_name]
+        target_fn = spin_fns[called_name]
+        if tmpl[0] == "forward":
+            _, fwd_target_name, fwd_arg_tmpls = tmpl
+            pack_name = next((p.name for p in target_fn.params if p.mode == "variadic"), "args")
+            expanded_args: List[str] = []
+            for ft in fwd_arg_tmpls:
+                if ft == f"...{pack_name}":
+                    expanded_args.extend(raw_args)
+                else:
+                    expanded_args.append(ft)
+            called_name = fwd_target_name
+            target_fn = spin_fns[called_name]
+            tmpl = parsed_templates[called_name]
+            raw_args = expanded_args
+
+        _, pre_lines, item_var, branches, post_lines = tmpl
+        fixed_params = [p for p in target_fn.params if p.mode != "variadic"]
+        var_param = next((p for p in target_fn.params if p.mode == "variadic"), None)
+        bound_trait = var_param.ty if (var_param and var_param.ty != "...") else None
+        fixed_args = raw_args[: len(fixed_params)]
+        var_args = raw_args[len(fixed_params) :]
+
+        inst_params: List[ParamDecl] = list(fixed_params)
+        inst_call_args: List[str] = list(fixed_args)
+        unrolled_body: List[str] = list(pre_lines)
+
+        for idx, raw_a in enumerate(var_args):
+            a = raw_a.strip()
+            arg_kind = ""
+            s_ty = ""
+            if a.startswith("(") and a.endswith(")"):
+                t_parts = _split_top_level_call_args(a[1:-1].strip())
+                val_part = t_parts[0].strip() if t_parts else ""
+                spec_part = t_parts[1].strip() if len(t_parts) >= 2 else ""
+                is_valid_spec = spec_part.startswith("FmtSpec.") or local_var_types.get(spec_part) == "FmtSpec"
+                is_bad_val = (
+                    val_part.startswith('"')
+                    or local_var_types.get(val_part) in ("str", "String", "bool")
+                    or local_var_types.get(val_part) in ast.structs
+                )
+                if len(t_parts) not in (2, 3) or not is_valid_spec or is_bad_val:
+                    ast.spin_bound_diagnostics.append(
+                        {
+                            "code": "E0309_VARIADIC_TRAIT_BOUND_UNSATISFIED",
+                            "severity": "error",
+                            "module": ast.name,
+                            "line": 1,
+                            "function": target_fn.name,
+                            "offending_token": a,
+                            "message": f"Variadic format tuple `{a}` in call to `{target_fn.name}` violates `...{var_param.name if var_param else 'args'}: {bound_trait or 'Formattable'}`! Expected `(val_item: FmtSpecInto, spec: FmtSpec, ...params: i64)`.",
+                            "suggested_replacement": "(0, FmtSpec.Dec)",
+                        }
+                    )
+                if len(t_parts) == 3:
+                    arg_kind = "tuple3"
+                    s_ty = "(i64, FmtSpec, i64)"
+                    inst_params.append(ParamDecl("borrow", f"_arg{idx}", s_ty))
+                    inst_call_args.append(a)
+                elif len(t_parts) == 2:
+                    arg_kind = "tuple2"
+                    s_ty = "(i64, FmtSpec)"
+                    inst_params.append(ParamDecl("borrow", f"_arg{idx}", s_ty))
+                    inst_call_args.append(a)
+            elif local_var_types.get(a) in ("(i64, FmtSpec, i64)", "(i64, FmtSpec)"):
+                s_ty = local_var_types[a]
+                arg_kind = "tuple3" if s_ty == "(i64, FmtSpec, i64)" else "tuple2"
+                inst_params.append(ParamDecl("borrow", f"_arg{idx}", s_ty))
+                inst_call_args.append(a)
+
+            if not arg_kind:
+                if (a.startswith('"') and a.endswith('"')) or local_var_types.get(a) == "str" or ".sub_str(" in a or ".slice_str(" in a:
+                    s_ty = "str"
+                elif local_var_types.get(a) == "String" or a.startswith("String.") or "__spin_" in a:
+                    s_ty = "String"
+                elif a in ("true", "false") or local_var_types.get(a) == "bool":
+                    s_ty = "bool"
+                elif a in local_var_types and local_var_types[a] in ast.structs:
+                    s_ty = local_var_types[a]
+                else:
+                    m_sc = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\.", a)
+                    if m_sc and m_sc.group(1) in ast.structs:
+                        s_ty = m_sc.group(1)
+                    else:
+                        s_ty = "i64"
+
+                is_fmt_into = s_ty in ("i64", "i32", "u32", "u64", "usize") or f"{s_ty}.fmt_into" in ast.functions
+                is_to_str = s_ty in ("str", "String", "bool") or s_ty in ast.enums or f"{s_ty}.to_str" in ast.functions
+                if s_ty in ast.structs and bound_trait and not (is_fmt_into or is_to_str):
+                    ast.spin_bound_diagnostics.append(
+                        {
+                            "code": "E0309_VARIADIC_TRAIT_BOUND_UNSATISFIED",
+                            "severity": "error",
+                            "module": ast.name,
+                            "line": 1,
+                            "function": target_fn.name,
+                            "offending_token": a,
+                            "message": f"Argument `{a}` of type `{s_ty}` in call to `{target_fn.name}` does not satisfy variadic trait bound `...{var_param.name if var_param else 'args'}: {bound_trait}` (implement `FmtInto.fmt_into` or `ToStr.to_str` on `{s_ty}`)!",
+                            "suggested_replacement": f"impl ToStr for {s_ty} {{ pub fn to_str(self) -> str {{ ... }} }}",
+                        }
+                    )
+                arg_kind = "FmtInto" if is_fmt_into else ("ToStr" if is_to_str else f"type:{s_ty}")
+                inst_params.append(ParamDecl("borrow", f"_arg{idx}", s_ty))
+                inst_call_args.append(a)
+
+            for b_cond, b_stmts in branches:
+                m_t_var = re.match(
+                    rf"^{re.escape(item_var)}\s+is\s+\(\s*([A-Za-z_0-9]+)\s*,\s*([A-Za-z_0-9]+)\s*,\s*\.\.\.([A-Za-z_0-9]+)\s*\)$",
+                    b_cond,
+                )
+                if m_t_var and arg_kind in ("tuple3", "tuple2"):
+                    v_item, v_spec, v_rest = m_t_var.group(1), m_t_var.group(2), m_t_var.group(3)
+                    for st in b_stmts:
+                        s_sub = re.sub(rf"\b{re.escape(v_item)}\b", f"_arg{idx}.0", st)
+                        s_sub = re.sub(rf"\b{re.escape(v_spec)}\b", f"_arg{idx}.1", s_sub)
+                        if arg_kind == "tuple3":
+                            s_sub = re.sub(rf"\.\.\.{re.escape(v_rest)}\b", f"_arg{idx}.2", s_sub)
+                        else:
+                            s_sub = re.sub(rf",\s*\.\.\.{re.escape(v_rest)}\b", "", s_sub)
+                        unrolled_body.append(s_sub)
+                    break
+                m_ty = re.match(rf"^{re.escape(item_var)}\s+is\s+([A-Za-z_0-9]+)$", b_cond)
+                if m_ty:
+                    cond_target = m_ty.group(1)
+                    if (
+                        (cond_target == "FmtInto" and arg_kind == "FmtInto")
+                        or (cond_target == "ToStr" and arg_kind == "ToStr")
+                        or s_ty == cond_target
+                    ):
+                        for st in b_stmts:
+                            unrolled_body.append(re.sub(rf"\b{re.escape(item_var)}\b", f"_arg{idx}", st))
+                        break
+                if b_cond == "else":
+                    for st in b_stmts:
+                        unrolled_body.append(re.sub(rf"\b{re.escape(item_var)}\b", f"_arg{idx}", st))
+                    break
+
+        unrolled_body.extend(post_lines)
+        sig_key = (target_fn.name, tuple(p.ty for p in inst_params))
+        if sig_key not in inst_cache:
+            canon_sig = f"{target_fn.name}({','.join(p.ty for p in inst_params)})->{target_fn.ret_ty}"
+            sig_hash = hashlib.sha256(canon_sig.encode("utf-8")).hexdigest()[:8]
+            inst_name = f"{target_fn.name}__spin_{sig_hash}"
+            inst_cache[sig_key] = inst_name
+            inst_spec = FnSpec(
+                name=inst_name,
+                struct_owner=None,
+                params=inst_params,
+                ret_ty=target_fn.ret_ty,
+                err_ty=target_fn.err_ty,
+                effects=list(target_fn.effects),
+                requires=list(target_fn.requires),
+                ensures=list(target_fn.ensures),
+                body_lines=unrolled_body,
+            )
+            monomorphized_specs[inst_name] = inst_spec
+            p_sig_str = ", ".join(f"{p.name}: {p.ty}" for p in inst_params)
+            spun_lines = [
+                f"// @spin monomorphized from `{target_fn.name}` [signature: ({', '.join(p.ty for p in inst_params)})]",
+                f"pub fn {inst_name}({p_sig_str}) -> {target_fn.ret_ty} {{",
+            ]
+            for ub in unrolled_body:
+                spun_lines.append(f"    {ub}")
+            spun_lines.append("}")
+            block_text = "\n".join(spun_lines)
+            spun_source_blocks.append(block_text)
+            # Persist to global Content-Addressable Spin Deduplication Pool (.jenny-cache/spin/)
+            spin_pool_dir = ROOT_DIR / ".jenny-cache" / "spin"
+            spin_pool_dir.mkdir(parents=True, exist_ok=True)
+            (spin_pool_dir / f"{inst_name}.spun.jn").write_text(block_text + "\n", encoding="utf-8")
+        else:
+            inst_name = inst_cache[sig_key]
+
+        return f"{inst_name}({', '.join(inst_call_args)})"
+
+    def expand_lines_in_scope(lines_list: List[str], init_vars: Dict[str, str]) -> List[str]:
+        local_vars = dict(init_vars)
+        new_lines: List[str] = []
+        for line in lines_list:
+            cur = line
+            while True:
+                m = call_pat.search(cur)
+                if not m:
+                    break
+                called_fn_name = m.group(1)
+                start_i = m.start()
+                open_p = m.end() - 1
+                p_depth = 0
+                in_s = False
+                esc = False
+                close_p = -1
+                for idx_c in range(open_p, len(cur)):
+                    ch = cur[idx_c]
+                    if esc:
+                        esc = False
+                        continue
+                    if ch == "\\":
+                        esc = True
+                        continue
+                    if ch == '"':
+                        in_s = not in_s
+                        continue
+                    if not in_s:
+                        if ch == "(":
+                            p_depth += 1
+                        elif ch == ")":
+                            p_depth -= 1
+                            if p_depth == 0:
+                                close_p = idx_c
+                                break
+                if close_p == -1:
+                    break
+                inner_s = cur[open_p + 1 : close_p].strip()
+                raw_call_args = _split_top_level_call_args(inner_s) if inner_s else []
+                repl_call = instantiate_call(called_fn_name, raw_call_args, local_vars)
+                cur = cur[:start_i] + repl_call + cur[close_p + 1 :]
+
+            m_decl = re.match(r"^\s*(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$", cur)
+            if m_decl:
+                vname = m_decl.group(1)
+                rhs_s = m_decl.group(2).strip().rstrip("!?")
+                if rhs_s.startswith("(") and rhs_s.endswith(")"):
+                    t_elems = _split_top_level_call_args(rhs_s[1:-1].strip())
+                    if len(t_elems) == 3 and t_elems[0].strip().startswith('"'):
+                        ast.spin_bound_diagnostics.append(
+                            {
+                                "code": "E0309_VARIADIC_TRAIT_BOUND_UNSATISFIED",
+                                "severity": "error",
+                                "module": ast.name,
+                                "line": 1,
+                                "function": "format",
+                                "offending_token": rhs_s,
+                                "message": f"Format tuple `{rhs_s}` violates `Formattable` bound (`FmtSpecInto` requires numeric value, got `str`)!",
+                                "suggested_replacement": "(0, FmtSpec.Dec, 4)",
+                            }
+                        )
+                    local_vars[vname] = "(i64, FmtSpec, i64)" if len(t_elems) == 3 else "(i64, FmtSpec)"
+                elif "__spin_" in rhs_s or ".to_sso_string(" in rhs_s or rhs_s.startswith("String."):
+                    local_vars[vname] = "String"
+                elif rhs_s.startswith('"'):
+                    local_vars[vname] = "str"
+                elif rhs_s in ("true", "false"):
+                    local_vars[vname] = "bool"
+                else:
+                    for sname_cand in ast.structs:
+                        if rhs_s.startswith(f"{sname_cand}.") or re.match(rf"^{sname_cand}\s*\{{", rhs_s):
+                            local_vars[vname] = sname_cand
+                            break
+            new_lines.append(cur)
+        return new_lines
+
+    for fn in list(ast.functions.values()):
+        if fn.is_spin_variadic or not fn.body_lines:
+            continue
+        init_v = {p.name: p.ty for p in fn.params}
+        fn.body_lines = expand_lines_in_scope(fn.body_lines, init_v)
+
+    for ex in ast.examples:
+        ex.body_lines = expand_lines_in_scope(ex.body_lines, {})
+
+    if monomorphized_specs:
+        ast.functions.update(monomorphized_specs)
+        if ast.spun_path:
+            spun_file = ROOT_DIR / ast.spun_path
+            if spun_file.exists():
+                existing = spun_file.read_text(encoding="utf-8").rstrip()
+                spun_file.write_text(existing + "\n\n" + "\n\n".join(spun_source_blocks) + "\n", encoding="utf-8")
 
 
 
@@ -1330,6 +1744,9 @@ def is_struct_ptr_type(jn_ty: str) -> bool:
 
 def map_c_type(jn_ty: str) -> str:
     jn_ty = jn_ty.strip()
+    if jn_ty.startswith("(") and jn_ty.endswith(")"):
+        t_elems = [x.strip() for x in jn_ty[1:-1].split(",") if x.strip()]
+        return "JnTuple_" + "_".join(re.sub(r"[^A-Za-z0-9_]", "", x) for x in t_elems)
     if re.match(r"^fn\s*\(", jn_ty):
         return "JnFn_i64_to_i64"
     if re.match(r"^\*fn\s*\(", jn_ty):
@@ -1555,144 +1972,9 @@ def translate_expr(
         s,
     )
 
-    # 7a-0. `@spin` compile-time variadic template expansion for `str::format(...args)` & `str::format_with(culture, ...args)`
-    def _split_top_level_csv(raw_args: str) -> List[str]:
-        parts: List[str] = []
-        cur: List[str] = []
-        p_depth = 0
-        in_str = False
-        esc = False
-        for ch in raw_args:
-            if esc:
-                cur.append(ch)
-                esc = False
-                continue
-            if ch == "\\":
-                cur.append(ch)
-                esc = True
-                continue
-            if ch == '"':
-                in_str = not in_str
-                cur.append(ch)
-                continue
-            if not in_str:
-                if ch == "(":
-                    p_depth += 1
-                elif ch == ")":
-                    p_depth -= 1
-                elif ch == "," and p_depth == 0:
-                    parts.append("".join(cur).strip())
-                    cur = []
-                    continue
-            cur.append(ch)
-        tail = "".join(cur).strip()
-        if tail:
-            parts.append(tail)
-        return parts
+    # 7a. Handle Stage 4 str slice, 24B SSO String, first-class Tuple indexing, and ToStr / FmtInto / FmtSpecInto builtins
+    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.([0-9]+)\b", r"\1.f\2", s)
 
-    def _expand_str_format_calls(expr_text: str) -> str:
-        pat = re.compile(r"\b(?:str(?:::|\.))?(format_with|format)\s*\(")
-        while True:
-            m = pat.search(expr_text)
-            if not m:
-                break
-            fn_kind = m.group(1)
-            start_idx = m.start()
-            open_paren_idx = m.end() - 1
-            p_depth = 0
-            in_str = False
-            esc = False
-            close_paren_idx = -1
-            for i in range(open_paren_idx, len(expr_text)):
-                ch = expr_text[i]
-                if esc:
-                    esc = False
-                    continue
-                if ch == "\\":
-                    esc = True
-                    continue
-                if ch == '"':
-                    in_str = not in_str
-                    continue
-                if not in_str:
-                    if ch == "(":
-                        p_depth += 1
-                    elif ch == ")":
-                        p_depth -= 1
-                        if p_depth == 0:
-                            close_paren_idx = i
-                            break
-            if close_paren_idx == -1:
-                break
-            inner_raw = expr_text[open_paren_idx + 1 : close_paren_idx].strip()
-            all_args = _split_top_level_csv(inner_raw) if inner_raw else []
-            if fn_kind == "format_with" and all_args:
-                c_raw = all_args[0].strip()
-                fmt_args = all_args[1:]
-                if c_raw.endswith("DeDE"):
-                    cult_c = "2"
-                elif c_raw.endswith("EnUS"):
-                    cult_c = "1"
-                elif c_raw.endswith("ZhCN"):
-                    cult_c = "3"
-                elif c_raw.endswith("Invariant"):
-                    cult_c = "0"
-                else:
-                    c_tr = translate_expr(c_raw, ast, current_fn, old_map, ptr_vars, var_types)
-                    cult_c = f"(({c_tr}) == ErrTag_Culture_DeDE ? 2 : 0)"
-            else:
-                cult_c = "0"
-                fmt_args = all_args
-
-            ops: List[str] = []
-            for a_raw in fmt_args:
-                a = a_raw.strip()
-                if a.startswith("(") and a.endswith(")"):
-                    t_parts = _split_top_level_csv(a[1:-1].strip())
-                    if len(t_parts) >= 2:
-                        val_c = translate_expr(t_parts[0], ast, current_fn, old_map, ptr_vars, var_types)
-                        spec_s = t_parts[1].strip()
-                        if spec_s.endswith("HexLower"):
-                            p1 = translate_expr(t_parts[2], ast, current_fn, old_map, ptr_vars, var_types) if len(t_parts) > 2 else "8"
-                            ops.append(f"jn_fmt_arg_hex_lower({val_c}, {p1})")
-                        elif spec_s.endswith("HexUpper"):
-                            p1 = translate_expr(t_parts[2], ast, current_fn, old_map, ptr_vars, var_types) if len(t_parts) > 2 else "8"
-                            ops.append(f"jn_fmt_arg_hex_upper({val_c}, {p1})")
-                        elif spec_s.endswith("PadZero"):
-                            p1 = translate_expr(t_parts[2], ast, current_fn, old_map, ptr_vars, var_types) if len(t_parts) > 2 else "4"
-                            ops.append(f"jn_fmt_arg_pad_zero({val_c}, {p1})")
-                        elif spec_s.endswith("Bin"):
-                            p1 = translate_expr(t_parts[2], ast, current_fn, old_map, ptr_vars, var_types) if len(t_parts) > 2 else "8"
-                            ops.append(f"jn_fmt_arg_bin({val_c}, {p1})")
-                        elif spec_s.endswith("GroupedInt"):
-                            ops.append(f"jn_fmt_arg_grouped({val_c})")
-                        else:
-                            ops.append(f"jn_fmt_arg_i64({val_c})")
-                        continue
-                if a.startswith('"') and a.endswith('"'):
-                    ops.append(f"jn_fmt_arg_str(jn_mk_str({a}))")
-                elif a in ("true", "false") or var_types.get(a) == "bool":
-                    a_c = translate_expr(a, ast, current_fn, old_map, ptr_vars, var_types)
-                    ops.append(f"jn_fmt_arg_bool({a_c})")
-                elif var_types.get(a) == "str" or ".sub_str(" in a or ".slice_str(" in a:
-                    a_c = translate_expr(a, ast, current_fn, old_map, ptr_vars, var_types)
-                    ops.append(f"jn_fmt_arg_str({a_c})")
-                elif var_types.get(a) == "String" or a.startswith(("str::format", "str.format", "format(", "format_with(", "String.")):
-                    a_c = translate_expr(a, ast, current_fn, old_map, ptr_vars, var_types)
-                    ops.append(f"jn_fmt_arg_string({a_c})")
-                else:
-                    a_c = translate_expr(a, ast, current_fn, old_map, ptr_vars, var_types)
-                    ops.append(f"jn_fmt_arg_i64({a_c})")
-
-            seq_items = [f"jn_fmt_begin({cult_c})"] + ops + ["0"]
-            expanded = f"jn_fmt_end(({', '.join(seq_items)}))"
-            expr_text = expr_text[:start_idx] + expanded + expr_text[close_paren_idx + 1 :]
-        return expr_text
-
-    if "format" in s:
-        s = _expand_str_format_calls(s)
-
-    # 7a. Handle Stage 4 str slice and 24B SSO String builtins + C FFI namespace calls
     def str_len_repl(m):
         recv = m.group(1)
         known_ty = (
@@ -1757,11 +2039,27 @@ def translate_expr(
             return m.group(0)
         return f"jn_str_sub({recv}, {args})"
 
-    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.len\(\)", str_len_repl, s)
+    def to_str_repl(m):
+        recv = m.group(1)
+        known_ty = (
+            current_fn.struct_owner
+            if (recv == "self" and current_fn and current_fn.struct_owner)
+            else var_types.get(recv)
+        )
+        if known_ty and known_ty in ast.structs:
+            return m.group(0)
+        if known_ty == "String":
+            return f"jn_string_as_str(&{recv})"
+        if known_ty == "bool":
+            return f"jn_bool_to_str({recv})"
+        return recv
+
+    s = re.sub(r"\b((?:[A-Za-z_][A-Za-z0-9_]*(?:\.|->))*[A-Za-z_][A-Za-z0-9_]*)\.len\(\)", str_len_repl, s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.byte_at\(([^)]+)\)", str_byte_at_repl, s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.is_sso\(\)", str_is_sso_repl, s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.eq_str\(([^)]+)\)", str_eq_str_repl, s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.sub_str\(([^)]+)\)", str_sub_repl, s)
+    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.to_str\(\)", to_str_repl, s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.as_raw_ptr\(\)", r"jn_str_as_raw_ptr(\1)", s)
     for calias in ast.c_imports:
         s = re.sub(rf"\b{calias}\.([A-Za-z_][A-Za-z0-9_]*)\s*\(", r"\1(", s)
@@ -1773,6 +2071,31 @@ def translate_expr(
         s,
     )
     s = re.sub(r"\bown\s+([A-Za-z_][A-Za-z0-9_]*)\b", r"\1", s)
+
+    # 7c. Handle built-in scalar `FmtInto.fmt_into` and `FmtSpecInto.fmt_spec_into` dispatch
+    def fmt_into_repl(m):
+        recv = m.group(1)
+        fb_arg = m.group(2).strip()
+        known_ty = var_types.get(recv)
+        if known_ty and known_ty in ast.structs:
+            return m.group(0)
+        return f"FmtBuffer_put_i64({fb_arg}, {recv})"
+
+    s = re.sub(
+        r"\b([A-Za-z_][A-Za-z0-9_]*)\.fmt_into\((&?[A-Za-z_][A-Za-z0-9_]*),\s*([^)]+)\)",
+        fmt_into_repl,
+        s,
+    )
+    s = re.sub(
+        r"\b([A-Za-z0-9_.]+)\.fmt_spec_into\((&?[A-Za-z_][A-Za-z0-9_]*),\s*([^,]+),\s*([^,)]+),\s*([^,)]+)\)",
+        r"FmtBuffer_put_spec(\2, \3, \1, \4, \5)",
+        s,
+    )
+    s = re.sub(
+        r"\b([A-Za-z0-9_.]+)\.fmt_spec_into\((&?[A-Za-z_][A-Za-z0-9_]*),\s*([^,]+),\s*([^,)]+)\)",
+        r"FmtBuffer_put_spec(\2, \3, \1, \4, 0)",
+        s,
+    )
 
     # 8. Replace string literals "abc" with jn_mk_str("abc")
     def str_repl(m):
@@ -1791,10 +2114,20 @@ def translate_expr(
 
     s = re.sub(r"([A-Za-z0-9_.]+)\.as<([A-Za-z0-9_]+)>\(\)", cast_repl, s)
 
-    # 10. Replace Enum.Variant with ErrTag_Enum_Variant
+    # 10. Replace Enum.Variant with ErrTag_Enum_Variant and lower first-class format tuples `(val, FmtSpec.X[, param])`
     for ename, edecl in ast.enums.items():
         for v in edecl.variants:
             s = re.sub(rf"\b{ename}\.{v}\b", f"ErrTag_{ename}_{v}", s)
+    s = re.sub(
+        r"\(([^(),]+),\s*(ErrTag_FmtSpec_[A-Za-z0-9_]+),\s*([^(),]+)\)",
+        r"((JnTuple_i64_FmtSpec_i64){ \1, \2, \3 })",
+        s,
+    )
+    s = re.sub(
+        r"\(([^(),]+),\s*(ErrTag_FmtSpec_[A-Za-z0-9_]+)\)",
+        r"((JnTuple_i64_FmtSpec){ \1, \2 })",
+        s,
+    )
 
     # 11. Replace static Struct methods (`Struct.new(...)`, `Struct.decode_header(...)`) with `Struct_method(...)`
     for sname in ast.structs:
@@ -2016,6 +2349,9 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
     out.append("} JnErrTag;")
     for ename in ast.enums:
         out.append(f"typedef int64_t {ename};")
+    if "FmtSpec" in ast.enums:
+        out.append("typedef struct { int64_t f0; int64_t f1; } JnTuple_i64_FmtSpec;")
+        out.append("typedef struct { int64_t f0; int64_t f1; int64_t f2; } JnTuple_i64_FmtSpec_i64;")
     out.append("")
 
     # 2. Emit Struct / Union definitions (with C99 bitfields) and Invariant checkers
@@ -2060,6 +2396,8 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
 
     # 3. Emit Result typedefs using 16-Byte `JnAnyError`
     for key, fspec in ast.functions.items():
+        if fspec.is_spin_variadic:
+            continue
         if fspec.err_ty:
             rname = result_typedef_name(fspec)
             val_c = map_c_type(fspec.ret_ty)
@@ -2068,6 +2406,8 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
 
     # 3b. Emit Function Forward Prototypes
     for key, fspec in ast.functions.items():
+        if fspec.is_spin_variadic:
+            continue
         cname = c_fn_name(fspec)
         ret_c = result_typedef_name(fspec) if fspec.err_ty else map_c_type(fspec.ret_ty)
         c_params = []
@@ -2199,6 +2539,8 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
 
     # 4. Emit Function Implementations with Woven Contracts, RAII Box Drop & RingBuffer Error Tracing
     for key, fspec in ast.functions.items():
+        if fspec.is_spin_variadic:
+            continue
         cname = c_fn_name(fspec)
         ret_c = result_typedef_name(fspec) if fspec.err_ty else map_c_type(fspec.ret_ty)
 
@@ -2618,14 +2960,15 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                     )
                     called_res_ty = result_typedef_name(called_spec)
                     val_c = map_c_type(fspec.ret_ty)
-                    out.append(f"    {called_res_ty} _ret_try = {c_call};")
-                    out.append("    if (_ret_try.is_err) {")
+                    rtry_var = f"_ret_try_{b_idx}"
+                    out.append(f"    {called_res_ty} {rtry_var} = {c_call};")
+                    out.append(f"    if ({rtry_var}.is_err) {{")
                     for lbox in local_owned_boxes:
                         out.append(f"        jn_box_free({lbox});")
-                    out.append(f'        JnAnyError _pe = jn_err_propagate(_ret_try.err, "{ast.name}", "{key}", {b_idx + 1});')
+                    out.append(f'        JnAnyError _pe = jn_err_propagate({rtry_var}.err, "{ast.name}", "{key}", {b_idx + 1});')
                     out.append(f"        return ({ret_c}){{ .is_err = true, .err = _pe }};")
                     out.append("    }")
-                    out.append(f"    {val_c} result = _ret_try.val;")
+                    out.append(f"    {val_c} result = {rtry_var}.val;")
                     if is_struct_ptr_type(fspec.ret_ty):
                         ptr_vars.add("result")
                     out.extend(emit_exit_checks("result"))
@@ -2659,8 +3002,9 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 b_idx += 1
                 continue
 
-            # Handle standalone `fn_call(...)?` (void fallible call such as `frame.apply_gain(gain)?`)
-            if stmt.endswith("?") and not re.match(r"^(?:val|var)\s+", stmt):
+            # Handle standalone `fn_call(...)?` or `fn_call(...)!` (void/ignored fallible call such as `frame.apply_gain(gain)?` or `fb.put_str(arg)!`)
+            if (stmt.endswith("?") or stmt.endswith("!")) and not re.match(r"^(?:val|var)\s+", stmt):
+                is_unwrap = stmt.endswith("!")
                 call_expr = stmt[:-1].strip()
                 c_call = translate_expr(call_expr, ast, fspec, ptr_vars=ptr_vars, var_types=var_types)
                 called_fn_name = c_call.split("(")[0].strip()
@@ -2674,8 +3018,11 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                 out.append(f"    if ({tvar}.is_err) {{")
                 for lbox in local_owned_boxes:
                     out.append(f"        jn_box_free({lbox});")
-                out.append(f'        JnAnyError _pe = jn_err_propagate({tvar}.err, "{ast.name}", "{key}", {b_idx + 1});')
-                out.append(f"        return ({ret_c}){{ .is_err = true, .err = _pe }};")
+                if not is_unwrap and fspec.err_ty:
+                    out.append(f'        JnAnyError _pe = jn_err_propagate({tvar}.err, "{ast.name}", "{key}", {b_idx + 1});')
+                    out.append(f"        return ({ret_c}){{ .is_err = true, .err = _pe }};")
+                else:
+                    out.append(f'        jn_contract_fail("unwrap_err", "{key}", "{called_fn_name}");')
                 out.append("    }")
                 b_idx += 1
                 continue
@@ -2811,6 +3158,12 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                             p.ty == "Arena" for p in matched_spec.params
                         ):
                             local_owned_boxes.append(vname)
+                elif c_rhs.startswith("((JnTuple_i64_FmtSpec_i64)"):
+                    c_ty = "JnTuple_i64_FmtSpec_i64"
+                    var_types[vname] = "(i64, FmtSpec, i64)"
+                elif c_rhs.startswith("((JnTuple_i64_FmtSpec)"):
+                    c_ty = "JnTuple_i64_FmtSpec"
+                    var_types[vname] = "(i64, FmtSpec)"
                 elif c_rhs.startswith(("JnString_", "jn_raw_to_sso_string", "jn_fmt_end(", "rt_raw_to_sso_string")):
                     c_ty = "JnString"
                     var_types[vname] = "String"
@@ -2985,6 +3338,12 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
                         )
                         if is_struct_ptr_type(matched_spec.ret_ty):
                             ex_ptr_vars.add(vname)
+                elif c_rhs.startswith("((JnTuple_i64_FmtSpec_i64)"):
+                    c_ty = "JnTuple_i64_FmtSpec_i64"
+                    ex_var_types[vname] = "(i64, FmtSpec, i64)"
+                elif c_rhs.startswith("((JnTuple_i64_FmtSpec)"):
+                    c_ty = "JnTuple_i64_FmtSpec"
+                    ex_var_types[vname] = "(i64, FmtSpec)"
                 elif c_rhs.startswith(("JnString_", "jn_raw_to_sso_string", "jn_fmt_end(")):
                     c_ty = "JnString"
                     ex_var_types[vname] = "String"
@@ -3641,6 +4000,23 @@ def validate_stage3_spin_and_traits(ast: ModuleAST, raw_jn_text: str) -> List[Di
                 }
             )
 
+    # 4. Check E0309_VARIADIC_TRAIT_BOUND_UNSATISFIED (unconstrained `...args` declaration)
+    for fname, fn in ast.functions.items():
+        if fn.is_spin_variadic:
+            for p in fn.params:
+                if p.mode == "variadic" and p.ty == "...":
+                    diags.append(
+                        {
+                            "code": "E0309_VARIADIC_TRAIT_BOUND_UNSATISFIED",
+                            "severity": "error",
+                            "module": ast.name,
+                            "line": 1,
+                            "offending_token": f"...{p.name}",
+                            "message": f"Variadic `@spin` function `{fname}` declares unconstrained pack `...{p.name}`! Jenny forbids duck-typed unconstrained templates; specify an explicit trait bound such as `...{p.name}: Formattable`.",
+                            "suggested_replacement": f"...{p.name}: Formattable",
+                        }
+                    )
+
     return diags
 
 
@@ -3765,6 +4141,8 @@ def emit_jni_header_firewall(ast: ModuleAST, jni_abi_hash: str) -> str:
         lines.append(f"}} {sname};")
         lines.append("")
     for key, fspec in ast.functions.items():
+        if fspec.is_spin_variadic:
+            continue
         cname = c_fn_name(fspec)
         if fspec.err_ty:
             rname = result_typedef_name(fspec)
@@ -3885,6 +4263,7 @@ def compile_and_run_benchmark(
     try:
         diags.extend(resolve_module_imports(ast))
         attach_jn_implementations(ast, jn_text)
+        diags.extend(ast.spin_bound_diagnostics)
         missing_fns = [
             k for k, fn in ast.functions.items() if not fn.body_lines
         ]
@@ -4386,15 +4765,17 @@ def run_stage2_mutations() -> List[Dict]:
 
 
 def run_stage3_mutations() -> List[Dict]:
-    """Verify 100% static interception of Stage 3 @spin & delegate errors (E0305 ~ E0307)."""
+    """Verify 100% static interception of Stage 3 @spin & delegate errors (E0305 ~ E0309)."""
     s3_root = ROOT_DIR / "benchmarks" / "stage3_spin"
     b18_dir = s3_root / "B18_trait_delegate_decorator"
     b19_dir = s3_root / "B19_spin_fsm_order"
     b20_dir = s3_root / "B20_spin_binary_codec"
+    fmt_mod = ROOT_DIR / "std" / "str" / "fmt.jni"
 
     b18_jni = (b18_dir / "trait_delegate.jni").read_text(encoding="utf-8")
     b19_jn = (b19_dir / "spin_fsm_order.jn").read_text(encoding="utf-8")
     b20_jni = (b20_dir / "spin_binary_codec.jni").read_text(encoding="utf-8")
+    fmt_jni = fmt_mod.read_text(encoding="utf-8")
 
     static_mutants = [
         {
@@ -4427,6 +4808,17 @@ def run_stage3_mutations() -> List[Dict]:
             "jni_code": b18_jni.replace(
                 "delegate KvEngine to self.inner",
                 "delegate KvEngine to self.missing_engine",
+            ),
+            "jn_code": None,
+        },
+        {
+            "id": "MUT-S3-E0309",
+            "dir": fmt_mod,
+            "expected_code": "E0309_VARIADIC_TRAIT_BOUND_UNSATISFIED",
+            "desc": "Pass an unformattable tuple `(\"bad\", FmtSpec.HexLower, 4)` to `@spin fn format(...args: Formattable)`",
+            "jni_code": fmt_jni.replace(
+                "val hex_item = (48879, FmtSpec.HexLower, 4)",
+                'val hex_item = ("bad", FmtSpec.HexLower, 4)',
             ),
             "jn_code": None,
         },

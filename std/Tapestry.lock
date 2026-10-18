@@ -3,15 +3,15 @@
   "package": "std",
   "version": "0.2.0-alpha2",
   "allow_effects": [],
-  "package_jni_abi_merkle_root": "57ce79531611e8d7",
-  "package_jn_impl_merkle_root": "ac6e2c2340d827a0",
+  "package_jni_abi_merkle_root": "811b37af784a67ff",
+  "package_jn_impl_merkle_root": "92226011a594657e",
   "module_count": 15,
   "modules": {
     "std::rt::intrinsics": {
       "jni": "rt/intrinsics.jni",
       "jn": "rt/intrinsics.jn",
-      "jni_abi_hash": "f9d1306c83e8afea",
-      "jn_impl_hash": "51ba5acfb64c9665",
+      "jni_abi_hash": "cebd343507788bfd",
+      "jn_impl_hash": "789a862ee44b13f2",
       "imports": [],
       "effects": [
         "AllocNative"
@@ -125,8 +125,8 @@
     "std::str::fmt": {
       "jni": "str/fmt.jni",
       "jn": "str/fmt.jn",
-      "jni_abi_hash": "dc9641c99fd312fa",
-      "jn_impl_hash": "9e7c92a3e1de0fe9",
+      "jni_abi_hash": "3caebb62712cf994",
+      "jn_impl_hash": "7917bda7c0879d19",
       "imports": [
         "std::rt::intrinsics",
         "std::mem::raw_buf"
