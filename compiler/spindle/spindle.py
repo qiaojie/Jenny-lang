@@ -1356,8 +1356,175 @@ def cmd_decompile(pkg_dir: Path, target_mod: Optional[str] = None) -> Dict:
     }
 
 
+def cmd_std_check(pkg_dir: Path, target_mod: Optional[str] = None) -> Dict:
+    """
+    `spindle std-check`: Automated Standard Library Production Completeness & 6-Gate Auditor.
+    Cross-checks live `.jni` ASTs in `std/` against `docs/plan/std_production_checklist.md`.
+    """
+    checklist_path = ROOT_DIR / "docs" / "plan" / "std_production_checklist.md"
+    manifest = parse_tapestry_toml(pkg_dir / "Tapestry.toml")
+    mod_map: Dict[str, Dict[str, str]] = manifest["modules"]
+
+    # Target API counts and Wave classification from std_production_checklist.md
+    target_specs: List[ Tuple[str, str, int] ] = [
+        ("Wave A", "std::rt::intrinsics", 32),
+        ("Wave A", "std::ffi::c_abi", 24),
+        ("Wave A", "std::mem::raw_buf", 18),
+        ("Wave A", "std::mem::arena", 18),
+        ("Wave A", "std::collections::vec", 32),
+        ("Wave A", "std::collections::vec_deque", 26),
+        ("Wave A", "std::collections::hash_map", 24),
+        ("Wave A", "std::collections::lru_cache", 20),
+        ("Wave A", "std::str::str_view", 24),
+        ("Wave A", "std::str::string_buf", 26),
+        ("Wave A", "std::str::fmt", 34),
+        ("Wave A", "std::io::cursor", 20),
+        ("Wave A", "std::io::buf_io", 18),
+        ("Wave A", "std::io::path_buf", 18),
+        ("Wave A", "std::codec::varint", 18),
+        ("Wave B", "std::core::cmp_hash", 15),
+        ("Wave B", "std::math::num", 15),
+        ("Wave B", "std::codec::hex_base64", 15),
+        ("Wave B", "std::codec::json_scan", 15),
+        ("Wave C", "std::time::clock", 14),
+        ("Wave C", "std::fs::file", 16),
+        ("Wave C", "std::env::args", 14),
+        ("Wave C", "std::fiber::channel", 16),
+    ]
+
+    # Parse missing `[ ]` items per module section from docs/plan/std_production_checklist.md
+    missing_by_mod: Dict[str, List[str]] = {}
+    if checklist_path.exists():
+        cl_text = checklist_path.read_text(encoding="utf-8")
+        current_mod: Optional[str] = None
+        for line in cl_text.splitlines():
+            m_hdr = re.search(r"`(std::[a-z0-9_:]+)`", line)
+            if line.startswith("### 4.") or (m_hdr and ("目标" in line or "当前" in line)):
+                if m_hdr:
+                    current_mod = m_hdr.group(1)
+                    missing_by_mod.setdefault(current_mod, [])
+            if current_mod and "`[ ]`" in line:
+                for chunk in line.split("`[ ]`")[1:]:
+                    m_sig = re.search(r"`([^`]+)`", chunk)
+                    if m_sig:
+                        missing_by_mod[current_mod].append(m_sig.group(1))
+
+    module_reports: List[Dict] = []
+    wave_a_impl = 0
+    wave_a_target = 0
+    total_impl = 0
+    total_target = 0
+
+    for wave, mod_id, target_cnt in target_specs:
+        if target_mod and mod_id != target_mod:
+            continue
+        total_target += target_cnt
+        if wave == "Wave A":
+            wave_a_target += target_cnt
+
+        if mod_id in mod_map:
+            jni_rel = mod_map[mod_id]["jni"]
+            jni_path = pkg_dir / jni_rel
+            jni_text = jni_path.read_text(encoding="utf-8")
+            ast = jf.parse_jni_blueprint(jni_text)
+            fenced_code = jf.extract_jenny_fenced_code(jni_text)
+            fn_list = [k for k in ast.functions.keys() if "__spin_" not in k]
+            impl_cnt = len(fn_list)
+            total_impl += impl_cnt
+            if wave == "Wave A":
+                wave_a_impl += impl_cnt
+
+            contract_cnt = (
+                sum(len(s.invariants) for s in ast.structs.values())
+                + sum(len(f.requires) + len(f.ensures) for f in ast.functions.values())
+            )
+            has_manual_drop = any(
+                f.name.startswith("drop_") or f.name == "release"
+                for f in ast.functions.values()
+            )
+            has_auto_drop = any(
+                f.name == "drop" and any(p.name == "self" and p.mode == "own" for p in f.params)
+                for f in ast.functions.values()
+            )
+            has_generics = bool(re.search(r"struct\s+\w+\s*<|fn\s+\w+\s*<", fenced_code))
+            has_iter_fn = "iter fn " in fenced_code
+
+            gates = {
+                "G1_api_complete": impl_cnt >= target_cnt,
+                "G2_contracts_verified": contract_cnt > 0,
+                "G3_raii_auto_drop": has_auto_drop or (not has_manual_drop),
+                "G4_generic_or_utf8": has_generics,
+                "G5_zero_alloc_iter": has_iter_fn,
+                "G6_bidirectional_examples": len(ast.examples) >= 2,
+            }
+            if gates["G1_api_complete"] and gates["G3_raii_auto_drop"] and gates["G4_generic_or_utf8"]:
+                tier = "Tier 2 (Self-Host Ready)"
+            elif gates["G1_api_complete"] and gates["G2_contracts_verified"] and gates["G6_bidirectional_examples"]:
+                tier = "Tier 1 (API-Complete)"
+            else:
+                tier = "Tier 0 (Prototype)"
+
+            pct = round((impl_cnt / target_cnt) * 100.0, 1) if target_cnt else 100.0
+            module_reports.append(
+                {
+                    "wave": wave,
+                    "module_id": mod_id,
+                    "status": "BUILT",
+                    "current_tier": tier,
+                    "implemented_apis": impl_cnt,
+                    "target_apis": target_cnt,
+                    "completion_pct": pct,
+                    "formal_contracts": contract_cnt,
+                    "examples_count": len(ast.examples),
+                    "gates": gates,
+                    "missing_apis": missing_by_mod.get(mod_id, []),
+                }
+            )
+        else:
+            module_reports.append(
+                {
+                    "wave": wave,
+                    "module_id": mod_id,
+                    "status": "PLANNED",
+                    "current_tier": "Unbuilt",
+                    "implemented_apis": 0,
+                    "target_apis": target_cnt,
+                    "completion_pct": 0.0,
+                    "formal_contracts": 0,
+                    "examples_count": 0,
+                    "gates": {
+                        "G1_api_complete": False,
+                        "G2_contracts_verified": False,
+                        "G3_raii_auto_drop": False,
+                        "G4_generic_or_utf8": False,
+                        "G5_zero_alloc_iter": False,
+                        "G6_bidirectional_examples": False,
+                    },
+                    "missing_apis": missing_by_mod.get(mod_id, []),
+                }
+            )
+
+    return {
+        "tool": "spindle std-check (Standard Library Production Completeness & 6-Gate Auditor)",
+        "checklist_doc": "docs/plan/std_production_checklist.md",
+        "wave_a_existing_modules": {
+            "modules_count": sum(1 for r in module_reports if r["wave"] == "Wave A"),
+            "implemented_apis": wave_a_impl,
+            "target_apis": wave_a_target,
+            "completion_pct": round((wave_a_impl / wave_a_target) * 100.0, 2) if wave_a_target else 0.0,
+        },
+        "full_std_23_modules": {
+            "modules_count": len(module_reports),
+            "implemented_apis": total_impl,
+            "target_apis": total_target,
+            "completion_pct": round((total_impl / total_target) * 100.0, 2) if total_target else 0.0,
+        },
+        "modules": module_reports,
+    }
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Spindle v0.2 — Jenny White-Box Package Manager (Phases 1-4 + bindgen-c + pack/decompile)")
+    parser = argparse.ArgumentParser(description="Spindle v0.2 — Jenny White-Box Package Manager (Phases 1-4 + bindgen-c + pack/decompile + std-check)")
     parser.add_argument(
         "command",
         nargs="?",
@@ -1374,12 +1541,13 @@ def main():
             "bindgen-c",
             "pack",
             "decompile",
+            "std-check",
             "all",
         ],
         help="Spindle command to execute",
     )
     parser.add_argument("--pkg", type=str, default=str(ROOT_DIR / "std"), help="Path to package root containing Tapestry.toml")
-    parser.add_argument("--entry", type=str, default=None, help="Entry module for lazy subgraph build, context packing, or AST decompilation")
+    parser.add_argument("--entry", type=str, default=None, help="Entry module for lazy subgraph build, context packing, AST decompilation, or std-check")
     parser.add_argument("--cache", action="store_true", help="Use CAS cache during spindle build")
     args = parser.parse_args()
 
@@ -1406,12 +1574,15 @@ def main():
         out = cmd_pack(pkg_dir)
     elif args.command == "decompile":
         out = cmd_decompile(pkg_dir, target_mod=args.entry)
+    elif args.command == "std-check":
+        out = cmd_std_check(pkg_dir, target_mod=args.entry)
     else:
         out = {
             "audit": cmd_audit(pkg_dir),
             "lockfile": cmd_lock(pkg_dir),
             "package_ast_archive": cmd_pack(pkg_dir),
             "ast_decompile_verification": cmd_decompile(pkg_dir),
+            "std_completeness_check": cmd_std_check(pkg_dir),
             "lazy_subgraph_build_vec": cmd_build(pkg_dir, entry_mod="std::collections::vec", use_cache=False),
             "full_std_build": cmd_build(pkg_dir, entry_mod=None, use_cache=False),
             "warm_cas_std_build": cmd_build(pkg_dir, entry_mod=None, use_cache=True),
