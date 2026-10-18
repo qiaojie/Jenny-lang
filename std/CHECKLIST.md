@@ -53,7 +53,7 @@ flowchart LR
 
 | 层级 | 子域目录 | 子域分级清单路径 (`L2 Checklists`) | 包含模块 (`L3 Modules`) | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/RAII) | Stage 4 (v1.0 加固) | 总进度 |
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Layer 0**<br>*(语言原语层)* | **`std::core`** | 📄 **[`./core/CHECKLIST.md`](./core/CHECKLIST.md)** | `option`, `result`, `error`, `tuple`, `range`, `cmp`, `any` | `0 / 53` 🎯 | `0 / 35` ⏳ | `0 / 15` ⏳ | `0 / 7` ⏳ | **0 / 110** (`0.0%`) |
+| **Layer 0**<br>*(语言原语层)* | **`std::core`** | 📄 **[`./core/CHECKLIST.md`](./core/CHECKLIST.md)** | `option`, `result`, `error`, `tuple`, `range`, `cmp`, `any` | `0 / 56` 🎯 | `0 / 35` ⏳ | `0 / 16` ⏳ | `0 / 8` ⏳ | **0 / 115** (`0.0%`) |
 | **Layer 0**<br>*(底座原语层)* | **`std::rt`** | 📄 **[`./rt/CHECKLIST.md`](./rt/CHECKLIST.md)** | `intrinsics` | `22 / 22` ✅ | `0 / 5` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **22 / 32** (`68.8%`) |
 | **Layer 0**<br>*(底座 FFI 层)* | **`std::ffi`** | 📄 **[`./ffi/CHECKLIST.md`](./ffi/CHECKLIST.md)** | `c_abi` | `13 / 13` ✅ | `0 / 5` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **13 / 21** (`61.9%`) |
 | **Layer 1**<br>*(内存层)* | **`std::mem`** | 📄 **[`./mem/CHECKLIST.md`](./mem/CHECKLIST.md)** | `raw_buf`, `arena` | `14 / 14` ✅ | `0 / 9` 🎯 | `0 / 3` ⏳ | `0 / 3` ⏳ | **14 / 29** (`48.3%`) |
@@ -62,7 +62,7 @@ flowchart LR
 | **Layer 3**<br>*(流与编解码层)* | **`std::io`** | 📄 **[`./io/CHECKLIST.md`](./io/CHECKLIST.md)** | `cursor`, `buf_io`, `path_buf` | `22 / 22` ✅ | `0 / 18` 🎯 | `0 / 6` ⏳ | `0 / 5` ⏳ | **22 / 51** (`43.1%`) |
 | **Layer 3**<br>*(流与编解码层)* | **`std::codec`** | 📄 **[`./codec/CHECKLIST.md`](./codec/CHECKLIST.md)** | `varint` *(注：`hex_base64`/`json_scan` 剥离至外部用户包)* | `7 / 7` ✅ | `0 / 8` 🎯 | `0 / 1` ⏳ | `0 / 0` ⏳ | **7 / 16** (`43.8%`) |
 | **Layer 4**<br>*(并发与并行层)* | **`std::fiber`** | 📄 **[`./fiber/CHECKLIST.md`](./fiber/CHECKLIST.md)** | `task`, `channel`, `sync`, `parallel` | `0 / 31` 🎯 | `0 / 20` ⏳ | `0 / 9` ⏳ | `0 / 4` ⏳ | **0 / 64** (`0.0%`) |
-| **合计** | **9 大核心子域** | **26 个模块 (15 已建 + 11 待建)** | — | **`169 / 253` (`66.80%`)** | **`0 / 155` (`0%`)** | **`0 / 59` (`0%`)** | **`0 / 30` (`0%`)** | **`169 / 497` (`34.00%`)** |
+| **合计** | **9 大核心子域** | **26 个模块 (15 已建 + 11 待建)** | — | **`169 / 256` (`66.02%`)** | **`0 / 155` (`0%`)** | **`0 / 60` (`0%`)** | **`0 / 31` (`0%`)** | **`169 / 502` (`33.67%`)** |
 
 *(注：待建平台子域 `std::math`、`std::time`、`std::fs`、`std::env` 在启动对应子目录建设时，按同一规范在各自子目录下创建 `CHECKLIST.md`。)*
 

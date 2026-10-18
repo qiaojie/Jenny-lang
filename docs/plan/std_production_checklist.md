@@ -4,7 +4,7 @@
 
 1. **L1 标准库根级总纲与闭环规程**：👉 **[`../../std/CHECKLIST.md`](../../std/CHECKLIST.md)**
 2. **L2 各子域四阶段 (`Stage 1 ~ Stage 4`) 详细 API 清单**：
-   * **Layer 0（语言原语层）**：[`../../std/core/CHECKLIST.md`](../../std/core/CHECKLIST.md)（`option`, `result`, `error`, `tuple`, `range`, `cmp`, `any` — `0 / 110`）
+   * **Layer 0（语言原语层）**：[`../../std/core/CHECKLIST.md`](../../std/core/CHECKLIST.md)（`option`, `result`, `error`, `tuple`, `range`, `cmp`, `any` — `0 / 115`）
    * **Layer 0（底座原语层）**：[`../../std/rt/CHECKLIST.md`](../../std/rt/CHECKLIST.md)（`intrinsics` — `22 / 32`）
    * **Layer 0（底座 FFI 层）**：[`../../std/ffi/CHECKLIST.md`](../../std/ffi/CHECKLIST.md)（`c_abi` — `13 / 21`）
    * **Layer 1（内存层）**：[`../../std/mem/CHECKLIST.md`](../../std/mem/CHECKLIST.md)（`raw_buf`, `arena` — `14 / 29`）

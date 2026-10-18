@@ -38,7 +38,7 @@
 // 1. 普通业务数据枚举：保持极简 0, 1, 2 连续序号编码，严禁出现在 T ! E 右侧或 raise 语句中
 pub enum ConnState { Idle, Connecting, Established }
 
-// 2. 专属具名错误域：使用 error 关键字声明，支持无负载变体与 <=8B 寄存器内联负载变体
+// 2. 专属具名错误域：使用 error 关键字声明，源码层支持任意参数载荷（底层自动执行三阶 SPO 优化）
 pub error AuthError {
     InvalidCredentials,
     TokenExpired,
@@ -46,8 +46,9 @@ pub error AuthError {
 
 pub error SqlError {
     Deadlock,
-    PoolTimedOut(i64),
-    SyntaxError { line: i32, col: i32 },
+    PoolTimedOut(i64),                              // Tier-1 (<=8B): 直接装入 payload 寄存器
+    SyntaxError { line: i32, col: i32 },            // Tier-1 (4+4=8B): 位域打包进单个 payload 寄存器
+    MissingColumn { table: str, column: str },      // Tier-2 (16+16=32B): 自动存入 Fiber-Local ErrorPayloadScratch (0 malloc)
 }
 ```
 
@@ -58,22 +59,43 @@ pub error SqlError {
    * **运行期 64 位二元复合错误码（`[TypeHash32 | VariantHash32]`）**：每个 `error` 变体的运行期判别码由高 32 位模块+类型指纹 `fnv1a_32("pkg::mod::ErrorName")` 与低 32 位变体名语义哈希 `fnv1a_32("VariantName")` 组合而成：
      $$\text{ErrorCode}_{64} = \big(\text{TypeHash}_{32}(\texttt{"pkg::mod::ErrorName"}) \ll 32\big) \;\middle|\; \text{VariantHash}_{32}(\texttt{"VariantName"})$$
    * **三大工程优势**：（a）跨模块/跨包的同名变体（如两个 `UnexpectedEof`）高 32 位绝对不同，**100% 零错误值冲突**；（b）错误并集 `T ! (CursorError | CodecError)` 天然在同一 64 位编码空间正交不重叠，**0 字节额外包装开销**；（c）低 32 位采用变体名哈希而非顺序下标，动态库升级在枚举中间插入新变体时**绝不破坏二进制 ABI 兼容性**；（d）`Spindle` 在构建期与动态加载握手期执行全图 `TypeHash32` 唯一性扫描，静态保证 **0 哈希碰撞**。
-3. **编译器自动合成 `std::core::error::Error` Trait**：
-   * 任何 `pub error` 声明无需手写样板代码，编译器自动为其合成 `std::core::error::Error`（继承 `ToStr`），内建提供 `.error_code() -> i64`、`.type_hash() -> i64`、`.variant_hash() -> i64`、`.error_name() -> str`、`.to_any_error() -> AnyError` 以及直接回溯调用栈的 `.stack_depth()` / `.root_cause_frame()` / `.caller_frame_at(idx)` 方法。
+3. **编译器自动合成 `std::core::error::Error` 与 `std::str::fmt::FmtInto` Trait**：
+   * 任何 `pub error` 声明无需手写样板代码或引入类似 Rust `thiserror` 的过程宏，编译器自动为其合成 `std::core::error::Error` 与 `std::str::fmt::FmtInto`（天然满足 `Formattable`，可直接传入 `fmt::format("失败: ", err)`），内建提供 `.error_code() -> i64`、`.type_hash() -> i64`、`.variant_hash() -> i64`、`.variant_name() -> str`、`.format() -> String`、`.format_with_trace(trace: ErrorTrace) -> String`、`.to_any_error() -> AnyError` 以及调用栈查询方法。
 
 ---
 
-## 3. `AnyError` 的零堆分配物理实现与 `is` 动态向下还原
+## 3. 16 字节同构值级多态（Tag-Indexed Value Polymorphism）、三阶载荷优化（SPO）与多态格式化
 
-### 3.1 16 字节小错误寄存器内联优化 (Small-Error Inline Optimization)
-在传统语言中，将具体错误擦除为动态错误（如 `Box<dyn Error>`）意味着触发一次堆内存分配。Jenny 在 `std::core::error` 中显式定义的 `AnyError` 采用 **16 字节双寄存器内联结构 `{ code: i64, payload: i64 }`**：
-* **`code` (64-bit)**：直接存放上述 64 位复合错误码 `[TypeHash32 | VariantHash32]`。
-* **`payload` (64-bit)**：
-  * **当底层具名错误的负载大小 $\le 8$ 字节时**（覆盖 95% 以上的错误变体，如空变体、错误码 `i32`、偏移量 `i64`、或单个引用句柄）：**直接将负载按位内联存储在 `payload` 寄存器中，100% 零堆分配（Zero Heap Allocation）**！因此，即使在禁止 `AllocGC` 的硬实时路径中，也可零成本将任意具名 `error` 通过 `?` 自动擦除提升为 `AnyError`！
-  * 仅当错误负载超过 8 字节时，`payload` 才存储指向托管/区域错误块的句柄。
+### 3.1 同构 16 字节双寄存器 ABI：为什么 `E -> AnyError` 是零指令 No-op？
+在传统面向对象语言（Java/C# `Exception`）或 Rust（`Box<dyn Error>` / `anyhow::Error`）中，多态错误依赖堆分配对象与虚表胖指针 `{ data_ptr, vtable_ptr }`。Jenny 另辟蹊径，让**所有具名 `pub error` 与顶层擦除容器 `AnyError` 在物理 ABI 上共享完全相同的 16 字节双寄存器值结构 `{ code: u64, payload: i64 }`（常驻 `RAX` + `RDX`）**：
 
-### 3.2 类型安全的动态向下还原 (`if err is SpecificError`)
-由于 `AnyError.code` 完整保留了原始 `error` 类型的 64 位 `[TypeHash32 | VariantHash32]`，当高层代码通过 `catch err` 捕获了 `AnyError`（或 `BizError | AnyError`）后，依然可以使用 **`is` 模式匹配运算符**（或 `.matches_code(...)`）执行 $O(1)$ 寄存器比对并还原出底层具名错误：
+1. **具名错误 `err: SqlError` 是 100% 编译期静态单态值**：在 `T ! SqlError` 层级调用 `err.format()` 或字段解构时，编译器直接静态内联调用 `SqlError_fmt_into`，零查表开销；
+2. **`SqlError` $\rightarrow$ `AnyError` 向上转型是零成本 No-op**：当 `T ! SqlError` 通过 `?` 向上传播进入 `T!`（`T ! AnyError`）函数时，因为两者底层都是 `{ code: u64, payload: i64 }`，**无需 `malloc`、无需构造胖指针、无需任何位转换指令**，两个 CPU 寄存器原封不动直接返回；
+3. **`AnyError` 的标签索引值级多态（Tag-Indexed Value Polymorphism）**：前 8 字节 `code: u64`（`[TypeHash32 | VariantHash32]`）同时扮演双重角色：
+   * **热路径作为 RTTI 判别标签（1 个时钟周期）**：执行 `if any_err is SqlError` 时仅需单条寄存器移位比较 `(any_err.code >> 32) == TYPE_HASH_SQL_ERROR`；
+   * **冷路径作为只读虚表索引（按需延迟触发）**：仅当程序真正调用 `any_err.format()` 打印未知错误时，才以 `any_err.code` 检索 `.rodata` 只读数据段的全局静态错误描述符表 `__jn_error_registry`，调用对应的解包格式化函数。
+
+### 3.2 三阶小载荷优化（Small-Payload Optimization, SPO）：源码层载荷绝不限于 8 字节！
+虽然 `Error` / `AnyError` 的物理返回值固定为 16 字节（其中 `payload: i64` 占 8 字节），但**开发者在声明 `pub error` 变体时绝不受 8 字节限制**！编译器对变体参数自动执行类似 `String` SSO 的**三阶透明载荷优化（Three-Tier SPO）**：
+
+| 载荷层级 | 变体参数总字节数 | 典型示例 | 物理存储与寻址机制 (`payload: i64`) | 堆分配开销 |
+| :--- | :---: | :--- | :--- | :---: |
+| **Tier 1：寄存器位域直装**<br>*(Inline Register Packing)* | **`0 ~ 8 Bytes`**<br>*(占 95%+ 错误变体)* | `UnexpectedEof`<br>`PoolTimedOut(i64)`<br>`SyntaxError { line: i32, col: i32 }`<br>`InvalidByte(u32, u8, u8)` | 编译器自动将单参或多参按位域打包进 64 位 `payload: i64` 寄存器（如 `(line << 32) \| col`），解构与格式化时直接寄存器移位掩码提取。 | **0 堆分配**<br>*(100% 纯寄存器)* |
+| **Tier 2：纤程局部暂存槽**<br>*(Fiber-Local Scratch Ring)* | **`9 ~ 64 Bytes`**<br>*(含 `String` / `str` / 多参数)* | `MissingColumn { table: str, column: str }` (32B)<br>`OutOfRange { idx: i64, min: i64, max: i64 }` (24B)<br>`KeyError { key: String, line: i64 }` (32B) | 每个 `Fiber` 控制块除 128B `ErrorTrace` 外，内嵌固定 **256B `ErrorPayloadScratch` 环形槽（4 槽 $\times$ 64B）**；`raise` 时将参数结构体 `memcpy` 至当前 Fiber 暂存槽，`payload: i64` 存放槽位指针。 | **0 `malloc` / 0 GC**<br>*(预置 Fiber 栈槽)* |
+| **Tier 3：托管堆溢出兜底**<br>*(Managed Overflow Box)* | **`> 64 Bytes`**<br>*(极罕见超重型错误上下文)* | 携带大型诊断快照结构体 | 编译器自动在 Immix 托管堆分配 `^PayloadStruct`，`payload: i64` 存放 8 字节托管句柄。 | 冷路径按需托管分配 |
+
+### 3.3 多态流式格式化 (`FmtInto` / `.format()` / `.format_with_trace()`) 与按需自定义覆写
+1. **自动合成 `FmtInto` 与 `.rodata` 静态分发表**：
+   * 编译器为每个 `pub error` 变体自动生成解包流式写出函数，并注册至只读段 `__jn_error_registry`：
+     * `SqlError.Deadlock.format()` $\rightarrow$ `"SqlError.Deadlock"`（17B $\le 22\text{B}$，走 24B `String` SSO 栈内联，**0 堆分配**）；
+     * `SqlError.SyntaxError { line: 10, col: 4 }.format()` $\rightarrow$ `"SqlError.SyntaxError(line: 10, col: 4)"`；
+     * 即使被擦除为 `any_err: AnyError`，调用 `any_err.format()` 或直接传入 `std::str::fmt::format("失败原因: ", any_err)`，也会通过 `any_err.code` 查表自动还原出全部参数与嵌套子错误！
+   * 调用 `err.format_with_trace(trace: ErrorTrace) -> String` 则在同一 `FmtBuffer` 中将**带参错误消息**与 **16 槽位因果 Continuation 调用栈**一并格式化输出。
+2. **零宏噪音的自定义文案覆写**：
+   * 若领域错误需要面向最终用户的定制文案（或根据 `Culture` 输出多语言提示），只需在 `impl SqlError` 中显式编写 `pub fn fmt_into(self, mut fb: FmtBuffer, culture: Culture) -> i64 ! FmtError`，编译器便会自动采用自定义实现替换默认合成，同时让 `any_err.format()` 多态分派自动指向该自定义函数！
+
+### 3.4 类型安全的动态向下还原 (`if err is SpecificError`)
+由于 `AnyError.code` 完整保留了原始 `error` 类型的 64 位 `[TypeHash32 | VariantHash32]`，当高层代码通过 `catch err` 捕获了 `AnyError`（或 `BizError | AnyError`）后，依然可以使用 **`is` 模式匹配运算符**（或 `.matches_code(...)`）执行 $O(1)$ 寄存器比对并还原出底层具名错误（无论是 Tier-1 寄存器载荷还是 Tier-2 暂存槽载荷，均由编译器自动解包绑定变量）：
 
 ```jenny
 pub error AuthError {
@@ -96,9 +118,10 @@ pub fn handle_login_request(provider: dyn AuthProvider, req: HttpRequest) -> Htt
         if err is AuthError.InvalidCredentials || err is AuthError.TokenExpired {
             return HttpResponse::unauthorized("登录凭证无效或已过期")
         }
-        // 2. 穿透 AnyError 动态向下还原特定底层基础设施错误（如数据库连接池耗尽）！
+        // 2. 穿透 AnyError 动态向下还原特定底层基础设施错误（自动解包参数 wait_ms）！
         if err is SqlError.PoolTimedOut(wait_ms) {
-            log::warn("数据库繁忙，等待耗时: " + wait_ms.to_string())
+            // err 与 wait_ms 均直接支持 std::str::fmt::format 流式格式化
+            log::warn(fmt::format("数据库繁忙，等待耗时(ms): ", wait_ms, ", 原始错误: ", err))
             return HttpResponse::service_unavailable("系统繁忙，请稍后重试")
         }
         // 3. 其他未知底层故障：继续向上抛出 AnyError，自动附带完整错误传播轨迹栈！
