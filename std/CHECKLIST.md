@@ -1,0 +1,77 @@
+# 🏛️ Spinning Jenny (`std`) 标准库顶层意图蓝图与分级演进总纲 (`std/CHECKLIST.md`)
+
+> **文档定位**：本文件是 `std/` 标准库根级总纲（**L1 Root Blueprint**）。具体每个模块按 4 阶段（`Stage 1 ~ Stage 4`）拆解的 API 签名清单，采用**分形下沉（Fractal Co-location）**原则分别维护在各子目录的 `std/<domain>/CHECKLIST.md` 中，以保持最小上下文体积并支持多子 Agent 零冲突并行推进。  
+> **自动化审计命令**：`python compiler/spindle/spindle.py std-check [--domain <domain>] [--stage <1|2|3|4>]`
+
+---
+
+## 1. 意图编程四步反馈闭环 (`Intent -> .jni -> .jn -> Verify` Closed Loop)
+
+在 `std` 标准库的每一层、每一阶段建设中，人类架构师、主 Agent 与子 Agent 必须严格遵循以下**四步渐进式纺纱闭环**：
+
+```mermaid
+flowchart LR
+    P["1. 领域意图规划 (Plan)\n在 std/<domain>/CHECKLIST.md\n锁定阶段目标与不变量意图"]
+    JNI["2. 蓝图契约先行 (.jni)\n先写 .jni 函数签名 + effects\n+ requires/ensures + @example"]
+    JN["3. 白盒实现织入 (.jn & .rs)\n在冻结的 .jni 契约约束下\n编写 .jn 实现与 .rs 对标"]
+    V["4. 机械化验收与反馈 (Verify)\njenny_flow 沙箱 + Fuzz + TCR\n+ spindle std-check 自动打勾"]
+
+    P ==> JNI ==> JN ==> V
+    JNI -. "发现底层能力缺口\n反馈至下层模块" .-> P
+    JN -. "发现编译器/原语摩擦\n向上反馈修复工具链" .-> JNI
+    V ==>|"100% 达标后勾选 [x]\n进入下一 Stage / 上层子域"| P
+```
+
+1. **阶段一：规划先行 (`Plan` — `std/<domain>/CHECKLIST.md`)**
+   * 明确该子域的职责边界、依赖的下层子域，以及按 `Stage 1` ~ `Stage 4` 切分的 API 目标列表。
+2. **阶段二：蓝图与契约冻结 (`Blueprint First` — `<mod>.jni`)**
+   * **严禁跳过 `.jni` 直接写 `.jn`**！子 Agent 必须先在 `<mod>.jni` 中将规划的 API 转化为精确的形式化签名、`effects` 副作用标签、`requires ... else Err` 前置条件、`ensures` 后置保证以及正反双向 `@example` 验收测试。
+   * 运行 `spindle std-check --domain <d>` 检验 **`Blueprint Gate (.jni)`** 是否已 100% 覆盖本阶段规划。
+3. **阶段三：受契约约束的实现 (`Weave` — `<mod>.jn` & `<mod>.rs`)**
+   * 在不篡改 `.jni` 契约的前提下编写 `.jn` 实现代码及等价的 `.rs` 对照实现；若遇到底层原语不足，遵循自底向上层级反馈补充底层模块。
+4. **阶段四：零信任验收与闭环勾选 (`Verify & Check-Off`)**
+   * 运行 `jenny_flow.py <mod>.jni`（原生 C99 编译 + `@example` + `--fuzz v2` 零泄漏）与 `spindle std-check --domain <d> --stage <N>`；全绿通过后勾选子目录 `CHECKLIST.md` 中的 `[x]`。
+
+---
+
+## 2. 四阶段迭代路线定义 (`4-Stage Iteration Roadmap`)
+
+每个子目录下的每个模块均按以下 **4 个递进阶段** 组织 API 清单：
+
+| 迭代阶段 | 阶段名称 | 核心定位与允许的阶段性简化 | 准出验收红线 (`Exit Gate`) |
+| :---: | :--- | :--- | :--- |
+| **`Stage 1`** | **最小契约骨架 (`Skeleton`)** | 打通核心内存布局、`invariant` 结构不变式与最基础的 7~14 个 CRUD 原语；允许单态 `i64` 与手工 `drop_xxx(mut self)`。 | `G2-Contract` + `G6-Verify` 100% 通过 *(已完成 `v0.2-alpha2` ✅)* |
+| **`Stage 2`** | **生产核心方法面 (`Core APIs`)** | **在不改动编译器大特性的前提下，100% 补齐日常生产高频方法**（首尾访问、高效删除、批量扩缩容、搜索排序、切片分割、数值解析、LE/BE 字节序读写等）。 | 本阶段所有 `[ ]` API 在 `.jni` 与 `.jn` 中 **100% 实现并通过双向 `@example`** *(当前主攻阶段 🎯)* |
+| **`Stage 3`** | **泛型、Trait 与自动 RAII (`Generics & Iter`)** | 消除早期单态与手工释放简化：升级为真泛型 `<T>` / `<K: Hash + Eq, V>`、切换至自动 `fn drop(own self)`、提供零分配 `iter fn` 与 `Clone`/`Eq`/`Formattable` 标准特征。 | `G3-RAII` + `G4-Generic` + `G5-Iter` 门禁全绿 |
+| **`Stage 4`** | **工业级性能与系统加固 (`Production v1.0`)** | 零拷贝原生切片 `[]T` 互转、Arena 区域容器绑定、SIMD 向量化加速路径、跨平台 OS 边界完备与百万步长稳 Fuzzing。 | `-O3` 性能达 Rust `std` 的 $0.9\times \sim 1.05\times$，锁定 `1.0` ABI |
+
+---
+
+## 3. 子域分层依赖架构与分级清单索引 (`Sub-Domain Checklist Index`)
+
+标准库按**自底向上（Bottom-Up Layering）**分为 4 个依赖层级。派发子 Agent 时，可按层级推进或同层多子域完全并行：
+
+| 层级 | 子域目录 | 子域分级清单路径 (`L2 Checklists`) | 包含模块 (`L3 Modules`) | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/RAII) | Stage 4 (v1.0 加固) | 总进度 |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Layer 0**<br>*(底座层)* | **`std::rt`** | 📄 **[`./rt/CHECKLIST.md`](./rt/CHECKLIST.md)** | `intrinsics` | `22 / 22` ✅ | `0 / 5` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **22 / 32** (`68.8%`) |
+| **Layer 0**<br>*(底座层)* | **`std::ffi`** | 📄 **[`./ffi/CHECKLIST.md`](./ffi/CHECKLIST.md)** | `c_abi` | `13 / 13` ✅ | `0 / 7` 🎯 | `0 / 2` ⏳ | `0 / 2` ⏳ | **13 / 24** (`54.2%`) |
+| **Layer 1**<br>*(内存层)* | **`std::mem`** | 📄 **[`./mem/CHECKLIST.md`](./mem/CHECKLIST.md)** | `raw_buf`, `arena` | `14 / 14` ✅ | `0 / 15` 🎯 | `0 / 4` ⏳ | `0 / 3` ⏳ | **14 / 36** (`38.9%`) |
+| **Layer 2**<br>*(容器与文本层)* | **`std::collections`** | 📄 **[`./collections/CHECKLIST.md`](./collections/CHECKLIST.md)** | `vec`, `vec_deque`, `hash_map`, `lru_cache` | `45 / 45` ✅ | `0 / 38` 🎯 | `0 / 12` ⏳ | `0 / 7` ⏳ | **45 / 102** (`44.1%`) |
+| **Layer 2**<br>*(容器与文本层)* | **`std::str`** | 📄 **[`./str/CHECKLIST.md`](./str/CHECKLIST.md)** | `str_view`, `string_buf`, `fmt` | `46 / 46` ✅ | `0 / 26` 🎯 | `0 / 7` ⏳ | `0 / 5` ⏳ | **46 / 84** (`54.8%`) |
+| **Layer 3**<br>*(流与编解码层)* | **`std::io`** | 📄 **[`./io/CHECKLIST.md`](./io/CHECKLIST.md)** | `cursor`, `buf_io`, `path_buf` | `22 / 22` ✅ | `0 / 24` 🎯 | `0 / 6` ⏳ | `0 / 4` ⏳ | **22 / 56** (`39.3%`) |
+| **Layer 3**<br>*(流与编解码层)* | **`std::codec`** | 📄 **[`./codec/CHECKLIST.md`](./codec/CHECKLIST.md)** | `varint` *(及扩展 `hex_base64`, `json_scan`)* | `7 / 7` ✅ | `0 / 8` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **7 / 18** (`38.9%`) |
+| **合计** | **7 大现有子域** | **15 个已建核心模块** | — | **`169 / 169` (100%)** | **`0 / 123` (0%)** | **`0 / 36` (0%)** | **`0 / 24` (0%)** | **`169 / 352` (`48.01%`)** |
+
+*(注：待建扩展子域 `std::core`、`std::math`、`std::time`、`std::fs`、`std::env`、`std::fiber` 在启动对应子目录建设时，按同一规范在各自子目录下创建 `CHECKLIST.md`。)*
+
+---
+
+## 4. 子 Agent 并行派发与闭环验收规程 (`Subagent Parallel Dispatch SOP`)
+
+当主 Agent 调度子 Agent 按阶段推进标准库建设时：
+1. **按子目录精准派发**：每个子 Agent 绑定一个独立子目录（如 `collections`、`str`、`mem`、`io`），仅加载该子目录下的 `CHECKLIST.md` 与对应 `.jni`/`.jn`/`.rs` 文件；
+2. **严格执行 `规划 -> .jni -> .jn -> 验收` 闭环**：
+   * 先更新 `<mod>.jni` 增补目标 Stage 的函数签名、霍尔契约（`requires` / `ensures`）与 `@example`；
+   * 再在 `<mod>.jn` 与 `<mod>.rs` 中实现具体逻辑；
+   * 执行 `python compiler/jenny-flow/jenny_flow.py std/<domain>/<mod>.jni` 验证编译与沙箱测试；
+   * 更新 `std/<domain>/CHECKLIST.md` 将已完成 API 从 `[ ]` 改为 `[x]`，并运行 `python compiler/spindle/spindle.py std-check --domain <domain>` 验证 `100%` 对齐。

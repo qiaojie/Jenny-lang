@@ -92,7 +92,7 @@
   * **全仓 40 模块 33,380 次 `--fuzz v2` 零泄漏通过，26/26 变异注入 100% 拦截**：25 个基准模块 + 15 个 `std` 模块共 79 个 `@example` 100% 通过，16 个语言级故障变异（含 `MUT-S3-E0309` 拦截变参 `Formattable` 约束违例）与 10 个包管理级故障变异全部拦截。
 * [x] **完成《模块十三：语义契约驱动的原生动态链接、优雅降级与零泄漏热替换架构 (`Jenny-Dylib`)》设计草案定稿**（详见 [`docs/design/specs/13_dynamic_linking_and_semantic_hotswap.md`](./docs/design/specs/13_dynamic_linking_and_semantic_hotswap.md)，待后续实验验证）。
 * [x] **完成《模块六：`@spin` 编译期白盒元编程》之五级 AOP 切面织入（`L1 ~ L5`）与按需零冗余类型反射/契约感知反射规范扩充**（详见 [`docs/design/specs/06_spin_metaprogramming.md`](./docs/design/specs/06_spin_metaprogramming.md) §5 & §6，待后续实验验证）。
-* [x] **制定《Spinning Jenny (`std`) 标准库生产级完备度目标与二维检查清单 (`Tier 0 ~ Tier 3` / 23 模块 472 项 API)》并落地 `spindle std-check` 自动化完备度审计器**（详见 [`docs/plan/std_production_checklist.md`](./docs/plan/std_production_checklist.md)，当前 Wave A 15 模块进度 `169 / 352 = 48.01%`、全标准库 23 模块进度 `169 / 472 = 35.81%`）。
+* [x] **建立 `std/` 分形四阶段意图闭环检查清单（[`std/CHECKLIST.md`](./std/CHECKLIST.md) + 7 大子域 `std/<domain>/CHECKLIST.md`）并落地 `spindle std-check --domain <d> --stage <N>` 自动化审计器**：确立 `规划 (CHECKLIST.md) -> .jni (蓝图与契约) -> .jn (白盒实现) -> 验收 (Verify)` 四步反馈闭环；当前 15 模块 `Stage 1 (Skeleton)` `169 / 169 = 100%` 已完成，待推进 `Stage 2 (Core APIs: 0 / 123)`、`Stage 3 (Generics & Iter: 0 / 36)` 与 `Stage 4 (v1.0: 0 / 24)`。
 
 
 

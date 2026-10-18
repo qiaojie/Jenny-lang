@@ -1356,168 +1356,191 @@ def cmd_decompile(pkg_dir: Path, target_mod: Optional[str] = None) -> Dict:
     }
 
 
-def cmd_std_check(pkg_dir: Path, target_mod: Optional[str] = None) -> Dict:
+def cmd_std_check(
+    pkg_dir: Path,
+    target_mod: Optional[str] = None,
+    target_domain: Optional[str] = None,
+    target_stage: Optional[int] = None,
+) -> Dict:
     """
-    `spindle std-check`: Automated Standard Library Production Completeness & 6-Gate Auditor.
-    Cross-checks live `.jni` ASTs in `std/` against `docs/plan/std_production_checklist.md`.
+    `spindle std-check`: Hierarchical Standard Library 4-Stage & Intent-Loop Auditor.
+    Reads `std/CHECKLIST.md` and `std/<domain>/CHECKLIST.md`, cross-checking:
+      Step 1 (Plan):      APIs planned in `std/<domain>/CHECKLIST.md` (Stage 1..4)
+      Step 2 (Blueprint): Signatures & contracts declared in `<mod>.jni`
+      Step 3 (Weave):     Function bodies implemented in `<mod>.jn`
+      Step 4 (Verify):    `@example` verification & checklist `[x]` alignment
     """
-    checklist_path = ROOT_DIR / "docs" / "plan" / "std_production_checklist.md"
     manifest = parse_tapestry_toml(pkg_dir / "Tapestry.toml")
     mod_map: Dict[str, Dict[str, str]] = manifest["modules"]
 
-    # Target API counts and Wave classification from std_production_checklist.md
-    target_specs: List[ Tuple[str, str, int] ] = [
-        ("Wave A", "std::rt::intrinsics", 32),
-        ("Wave A", "std::ffi::c_abi", 24),
-        ("Wave A", "std::mem::raw_buf", 18),
-        ("Wave A", "std::mem::arena", 18),
-        ("Wave A", "std::collections::vec", 32),
-        ("Wave A", "std::collections::vec_deque", 26),
-        ("Wave A", "std::collections::hash_map", 24),
-        ("Wave A", "std::collections::lru_cache", 20),
-        ("Wave A", "std::str::str_view", 24),
-        ("Wave A", "std::str::string_buf", 26),
-        ("Wave A", "std::str::fmt", 34),
-        ("Wave A", "std::io::cursor", 20),
-        ("Wave A", "std::io::buf_io", 18),
-        ("Wave A", "std::io::path_buf", 18),
-        ("Wave A", "std::codec::varint", 18),
-        ("Wave B", "std::core::cmp_hash", 15),
-        ("Wave B", "std::math::num", 15),
-        ("Wave B", "std::codec::hex_base64", 15),
-        ("Wave B", "std::codec::json_scan", 15),
-        ("Wave C", "std::time::clock", 14),
-        ("Wave C", "std::fs::file", 16),
-        ("Wave C", "std::env::args", 14),
-        ("Wave C", "std::fiber::channel", 16),
-    ]
+    domains_order = ["rt", "ffi", "mem", "collections", "str", "io", "codec"]
+    if target_domain:
+        domains_order = [d for d in domains_order if d == target_domain]
 
-    # Parse missing `[ ]` items per module section from docs/plan/std_production_checklist.md
-    missing_by_mod: Dict[str, List[str]] = {}
-    if checklist_path.exists():
-        cl_text = checklist_path.read_text(encoding="utf-8")
-        current_mod: Optional[str] = None
+    # Parse each `std/<domain>/CHECKLIST.md`
+    stage_plan_by_mod: Dict[str, Dict[int, List[Dict]]] = {}
+    domain_checklists_found: List[str] = []
+
+    for dom in domains_order:
+        cl_file = pkg_dir / dom / "CHECKLIST.md"
+        if not cl_file.exists():
+            continue
+        domain_checklists_found.append(f"std/{dom}/CHECKLIST.md")
+        cl_text = cl_file.read_text(encoding="utf-8")
+        cur_mod: Optional[str] = None
+        cur_stage: int = 1
         for line in cl_text.splitlines():
-            m_hdr = re.search(r"`(std::[a-z0-9_:]+)`", line)
-            if line.startswith("### 4.") or (m_hdr and ("目标" in line or "当前" in line)):
-                if m_hdr:
-                    current_mod = m_hdr.group(1)
-                    missing_by_mod.setdefault(current_mod, [])
-            if current_mod and "`[ ]`" in line:
-                for chunk in line.split("`[ ]`")[1:]:
-                    m_sig = re.search(r"`([^`]+)`", chunk)
-                    if m_sig:
-                        missing_by_mod[current_mod].append(m_sig.group(1))
+            m_mod = re.search(r"##\s+\d+\.\s+`(std::[a-z0-9_:]+)`", line)
+            if m_mod:
+                cur_mod = m_mod.group(1)
+                stage_plan_by_mod.setdefault(cur_mod, {1: [], 2: [], 3: [], 4: []})
+                continue
+            m_st = re.search(r"###\s+.*Stage\s+([1-4])", line)
+            if m_st and cur_mod:
+                cur_stage = int(m_st.group(1))
+                continue
+            if cur_mod and (line.strip().startswith("* `[x]`") or line.strip().startswith("* `[ ]`")):
+                checked = line.strip().startswith("* `[x]`")
+                after_box = line.split("`[x]`" if checked else "`[ ]`", 1)[1]
+                m_sig = re.search(r"`([^`]+)`", after_box)
+                if m_sig:
+                    sig_str = m_sig.group(1).strip()
+                    # Extract short function/method key (e.g. `Vec.first` or `rt_raw_alloc`)
+                    fn_head = sig_str.split("(", 1)[0].strip()
+                    stage_plan_by_mod[cur_mod][cur_stage].append(
+                        {
+                            "fn_key": fn_head,
+                            "signature": sig_str,
+                            "checked_in_md": checked,
+                        }
+                    )
 
     module_reports: List[Dict] = []
-    wave_a_impl = 0
-    wave_a_target = 0
-    total_impl = 0
-    total_target = 0
+    stage_totals = {
+        s: {"planned": 0, "jni_declared": 0, "jn_implemented": 0, "checked_off": 0}
+        for s in (1, 2, 3, 4)
+    }
 
-    for wave, mod_id, target_cnt in target_specs:
+    for mod_id, paths in mod_map.items():
+        mod_domain = mod_id.split("::")[1] if "::" in mod_id else ""
+        if target_domain and mod_domain != target_domain:
+            continue
         if target_mod and mod_id != target_mod:
             continue
-        total_target += target_cnt
-        if wave == "Wave A":
-            wave_a_target += target_cnt
 
-        if mod_id in mod_map:
-            jni_rel = mod_map[mod_id]["jni"]
-            jni_path = pkg_dir / jni_rel
-            jni_text = jni_path.read_text(encoding="utf-8")
-            ast = jf.parse_jni_blueprint(jni_text)
-            fenced_code = jf.extract_jenny_fenced_code(jni_text)
-            fn_list = [k for k in ast.functions.keys() if "__spin_" not in k]
-            impl_cnt = len(fn_list)
-            total_impl += impl_cnt
-            if wave == "Wave A":
-                wave_a_impl += impl_cnt
+        jni_path = pkg_dir / paths["jni"]
+        jn_path = pkg_dir / paths["jn"]
+        jni_text = jni_path.read_text(encoding="utf-8")
+        jn_text = jn_path.read_text(encoding="utf-8") if jn_path.exists() else ""
 
-            contract_cnt = (
-                sum(len(s.invariants) for s in ast.structs.values())
-                + sum(len(f.requires) + len(f.ensures) for f in ast.functions.values())
-            )
-            has_manual_drop = any(
-                f.name.startswith("drop_") or f.name == "release"
-                for f in ast.functions.values()
-            )
-            has_auto_drop = any(
-                f.name == "drop" and any(p.name == "self" and p.mode == "own" for p in f.params)
-                for f in ast.functions.values()
-            )
-            has_generics = bool(re.search(r"struct\s+\w+\s*<|fn\s+\w+\s*<", fenced_code))
-            has_iter_fn = "iter fn " in fenced_code
+        ast = jf.parse_jni_blueprint(jni_text)
+        jf.attach_jn_implementations(ast, jn_text)
+        fenced_code = jf.extract_jenny_fenced_code(jni_text)
 
-            gates = {
-                "G1_api_complete": impl_cnt >= target_cnt,
-                "G2_contracts_verified": contract_cnt > 0,
-                "G3_raii_auto_drop": has_auto_drop or (not has_manual_drop),
-                "G4_generic_or_utf8": has_generics,
-                "G5_zero_alloc_iter": has_iter_fn,
-                "G6_bidirectional_examples": len(ast.examples) >= 2,
+        live_jni_fns = {k: f for k, f in ast.functions.items() if "__spin_" not in k}
+        live_jn_fns = {
+            k: f
+            for k, f in live_jni_fns.items()
+            if f.extern_c_sym or any(l.strip() for l in f.body_lines)
+        }
+
+        mod_stages_plan = stage_plan_by_mod.get(mod_id, {1: [], 2: [], 3: [], 4: []})
+        stages_detail: Dict[str, Dict] = {}
+        mod_planned_total = 0
+        mod_jni_total = 0
+        mod_jn_total = 0
+
+        for s_num in (1, 2, 3, 4):
+            if target_stage and s_num != target_stage:
+                continue
+            items = mod_stages_plan.get(s_num, [])
+            p_cnt = len(items)
+            jni_cnt = sum(1 for it in items if it["fn_key"] in live_jni_fns)
+            jn_cnt = sum(1 for it in items if it["fn_key"] in live_jn_fns)
+            chk_cnt = sum(1 for it in items if it["checked_in_md"])
+            missing_sigs = [it["signature"] for it in items if it["fn_key"] not in live_jn_fns]
+
+            stage_totals[s_num]["planned"] += p_cnt
+            stage_totals[s_num]["jni_declared"] += jni_cnt
+            stage_totals[s_num]["jn_implemented"] += jn_cnt
+            stage_totals[s_num]["checked_off"] += chk_cnt
+
+            mod_planned_total += p_cnt
+            mod_jni_total += jni_cnt
+            mod_jn_total += jn_cnt
+
+            stages_detail[f"Stage_{s_num}"] = {
+                "planned_apis": p_cnt,
+                "step2_jni_blueprint_ready": jni_cnt,
+                "step3_jn_impl_ready": jn_cnt,
+                "step4_checklist_checked": chk_cnt,
+                "completion_pct": round((jn_cnt / p_cnt) * 100.0, 1) if p_cnt else 100.0,
+                "missing_apis": missing_sigs,
             }
-            if gates["G1_api_complete"] and gates["G3_raii_auto_drop"] and gates["G4_generic_or_utf8"]:
-                tier = "Tier 2 (Self-Host Ready)"
-            elif gates["G1_api_complete"] and gates["G2_contracts_verified"] and gates["G6_bidirectional_examples"]:
-                tier = "Tier 1 (API-Complete)"
-            else:
-                tier = "Tier 0 (Prototype)"
 
-            pct = round((impl_cnt / target_cnt) * 100.0, 1) if target_cnt else 100.0
-            module_reports.append(
-                {
-                    "wave": wave,
-                    "module_id": mod_id,
-                    "status": "BUILT",
-                    "current_tier": tier,
-                    "implemented_apis": impl_cnt,
-                    "target_apis": target_cnt,
-                    "completion_pct": pct,
-                    "formal_contracts": contract_cnt,
-                    "examples_count": len(ast.examples),
-                    "gates": gates,
-                    "missing_apis": missing_by_mod.get(mod_id, []),
-                }
-            )
-        else:
-            module_reports.append(
-                {
-                    "wave": wave,
-                    "module_id": mod_id,
-                    "status": "PLANNED",
-                    "current_tier": "Unbuilt",
-                    "implemented_apis": 0,
-                    "target_apis": target_cnt,
-                    "completion_pct": 0.0,
-                    "formal_contracts": 0,
-                    "examples_count": 0,
-                    "gates": {
-                        "G1_api_complete": False,
-                        "G2_contracts_verified": False,
-                        "G3_raii_auto_drop": False,
-                        "G4_generic_or_utf8": False,
-                        "G5_zero_alloc_iter": False,
-                        "G6_bidirectional_examples": False,
-                    },
-                    "missing_apis": missing_by_mod.get(mod_id, []),
-                }
-            )
+        contract_cnt = (
+            sum(len(s.invariants) for s in ast.structs.values())
+            + sum(len(f.requires) + len(f.ensures) for f in ast.functions.values())
+        )
+        has_manual_drop = any(
+            f.name.startswith("drop_") or f.name == "release"
+            for f in ast.functions.values()
+        )
+        has_auto_drop = any(
+            f.name == "drop" and any(p.name == "self" and p.mode == "own" for p in f.params)
+            for f in ast.functions.values()
+        )
+        has_generics = bool(re.search(r"struct\s+\w+\s*<|fn\s+\w+\s*<", fenced_code))
+        has_iter_fn = "iter fn " in fenced_code
+
+        gates = {
+            "G1_stage2_api_complete": stages_detail.get("Stage_2", {}).get("completion_pct", 0.0) == 100.0,
+            "G2_contracts_verified": contract_cnt > 0,
+            "G3_raii_auto_drop": has_auto_drop or (not has_manual_drop),
+            "G4_generic_or_utf8": has_generics,
+            "G5_zero_alloc_iter": has_iter_fn,
+            "G6_bidirectional_examples": len(ast.examples) >= 2,
+        }
+
+        module_reports.append(
+            {
+                "domain": mod_domain,
+                "module_id": mod_id,
+                "checklist_path": f"std/{mod_domain}/CHECKLIST.md",
+                "implemented_apis": mod_jn_total,
+                "jni_declared_apis": mod_jni_total,
+                "target_apis": mod_planned_total,
+                "completion_pct": round((mod_jn_total / mod_planned_total) * 100.0, 1) if mod_planned_total else 100.0,
+                "formal_contracts": contract_cnt,
+                "examples_count": len(ast.examples),
+                "gates": gates,
+                "stages": stages_detail,
+            }
+        )
+
+    tot_plan = sum(v["planned"] for v in stage_totals.values())
+    tot_jni = sum(v["jni_declared"] for v in stage_totals.values())
+    tot_jn = sum(v["jn_implemented"] for v in stage_totals.values())
 
     return {
-        "tool": "spindle std-check (Standard Library Production Completeness & 6-Gate Auditor)",
-        "checklist_doc": "docs/plan/std_production_checklist.md",
-        "wave_a_existing_modules": {
-            "modules_count": sum(1 for r in module_reports if r["wave"] == "Wave A"),
-            "implemented_apis": wave_a_impl,
-            "target_apis": wave_a_target,
-            "completion_pct": round((wave_a_impl / wave_a_target) * 100.0, 2) if wave_a_target else 0.0,
+        "tool": "spindle std-check (Hierarchical 4-Stage & Intent-Loop Auditor: Plan -> .jni -> .jn -> Verify)",
+        "root_blueprint": "std/CHECKLIST.md",
+        "domain_checklists": domain_checklists_found,
+        "intent_loop_summary": {
+            "step1_planned_apis": tot_plan,
+            "step2_jni_blueprint_declared": tot_jni,
+            "step3_jn_implemented": tot_jn,
+            "overall_completion_pct": round((tot_jn / tot_plan) * 100.0, 2) if tot_plan else 0.0,
         },
-        "full_std_23_modules": {
-            "modules_count": len(module_reports),
-            "implemented_apis": total_impl,
-            "target_apis": total_target,
-            "completion_pct": round((total_impl / total_target) * 100.0, 2) if total_target else 0.0,
+        "stage_breakdown": {
+            f"Stage_{s}": {
+                **stage_totals[s],
+                "completion_pct": round((stage_totals[s]["jn_implemented"] / stage_totals[s]["planned"]) * 100.0, 2)
+                if stage_totals[s]["planned"]
+                else 0.0,
+            }
+            for s in (1, 2, 3, 4)
+            if (not target_stage or target_stage == s)
         },
         "modules": module_reports,
     }
@@ -1548,6 +1571,8 @@ def main():
     )
     parser.add_argument("--pkg", type=str, default=str(ROOT_DIR / "std"), help="Path to package root containing Tapestry.toml")
     parser.add_argument("--entry", type=str, default=None, help="Entry module for lazy subgraph build, context packing, AST decompilation, or std-check")
+    parser.add_argument("--domain", type=str, default=None, help="Sub-domain filter for std-check (rt, ffi, mem, collections, str, io, codec)")
+    parser.add_argument("--stage", type=int, default=None, choices=[1, 2, 3, 4], help="Stage filter (1..4) for std-check")
     parser.add_argument("--cache", action="store_true", help="Use CAS cache during spindle build")
     args = parser.parse_args()
 
@@ -1575,7 +1600,7 @@ def main():
     elif args.command == "decompile":
         out = cmd_decompile(pkg_dir, target_mod=args.entry)
     elif args.command == "std-check":
-        out = cmd_std_check(pkg_dir, target_mod=args.entry)
+        out = cmd_std_check(pkg_dir, target_mod=args.entry, target_domain=args.domain, target_stage=args.stage)
     else:
         out = {
             "audit": cmd_audit(pkg_dir),
