@@ -18,7 +18,7 @@
 
 ## 📚 规范分卷索引 (Specification Volumes `v2.0-spec`)
 
-本目录收录了经过逐模块深度推演与拍板定稿的 **Jenny 语言核心规范（`v2.0-spec`，共 12 卷）**：
+本目录收录了经过逐模块深度推演与拍板定稿的 **Jenny 语言核心规范（`v2.0-spec`，共 13 卷）**：
 
 1. **[模块一：AI 原生双轨内存与参数意图模型 (v2.0)](./01_memory_and_ownership.md)**
    * **彻底废除 `&T` / `&mut T` / `&*T` 套娃引用类型**！解耦为“三态存储拓扑（`T` 值/视图、`*T` 原生独占堆、`^T` 托管共享堆）”与“三态参数传递意图（**默认只读借用**、`mut` 原地修改、`own` 显式移交所有权）”；编译器自动推导含切片的栈绑定视图（免手写 `view struct` 与 `'a`）、三轨闭包生命期（`fn` / `*fn[own]` / `^fn`）、`iter fn (yield)`、可插拔 Immix GC / ARC、`*in(arena)` 与 `@scoped` 线性资源。
@@ -43,7 +43,9 @@
 11. **[模块十一：语言-模型联合演进与量化实证工程 (PL-LLM Co-Design)](./11_llm_codesign_and_empirical_training.md)**
     * 确立五大硬性量化标尺（TCR Token 压缩比、ECC 有效上下文架构容量、$\text{Pass}@1 / \text{Heal}@k$ 编译自愈率、SHR 语义幻觉率、HCS 人类意图审计效率）、基于基座模型困惑度（Perplexity）与报错码热力图的语法磨平机制、以及编译器内嵌可验证奖励强化学习（Compiler-in-the-Loop RLVR / GRPO）双向协同训练闭环。
 12. **[模块十二：包管理、模块解析与供应链效应防火墙 (`Spindle` & `Tapestry.toml`)](./12_package_management_and_module_system.md)**
-    * 确立双文件（`<mod>.jni` + `<mod>.jn`）模块映射法则、禁止通配符导入（`E0501`）与环状依赖拦截（`E0502`）、`Tapestry.toml` 包级 `allow_effects` 供应链权限沙箱（`E0503`）、`Tapestry.lock` 双哈希（`jni_abi_hash` + `jn_impl_hash`）与最小版本选择（MVS）、`spindle semver-check` 机械化契约语义版本校验（`E0504`）、以及 `spindle context` AI 契约摘要导出协议。
+    * 确立双文件（`<mod>.jni` + `<mod>.jn`）模块映射法则、禁止通配符导入（`E0501`）与环状依赖拦截（`E0502`）、`Tapestry.toml` 包级 `allow_effects` 供应链权限沙箱（`E0503`）、`Tapestry.lock` 双哈希（`jni_abi_hash` + `jn_impl_hash`）与最小版本选择（MVS）、`spindle semver-check` 机械化契约语义版本校验（`E0504`）、`spindle pack` / `decompile` 统一 AST 归档（`lib/pkg.jnast`）与无损反编译，以及 `spindle context` AI 契约摘要导出协议。
+13. **[模块十三：语义契约驱动的原生动态链接、优雅降级与零泄漏热替换架构 (`Jenny-Dylib` 设计草案)](./13_dynamic_linking_and_semantic_hotswap.md)**
+    * 系统拆解传统动态链接 6 大 DLL Hell 死穴与业界 5 大流派（含 .NET `ALC` 卸载泄漏根因）；确立“具象机器码进 `.dll` + `@spin` 薄模板进 `.jn_spin` 元数据 + 共享 `jenny_rt.dll` 底座”双层架构、运行期三级语义契约握手（$O(1)$ 整表哈希快路径 + 按需符号子图 `layout_hash` 与霍尔契约子类型校验 + 自动回退/`catch` 优雅降级与 `E0511`~`E0514` 结构化升级诊断），以及依托“视图不逃逸铁律”与导入函数槽表（`__jn_dylib_slots`）的五步原子热替换与 $O(1)$ 零泄漏立即卸载。
 
 ---
 

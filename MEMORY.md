@@ -52,7 +52,7 @@
 ## 2. 仓库文档目录架构与研发 SOP (`ROADMAP.md` & `docs/`)
 
 * **[`ROADMAP.md`](./ROADMAP.md)** & **[`docs/roadmap/`](./docs/roadmap/)**：全局版本演进路线图总索引（`v0.1 -> v1.0`）及分版本详细路线图档案（[`roadmap_v0.1.md`](./docs/roadmap/roadmap_v0.1.md) 已完成归档、[`roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md) 进行中）。
-* **`docs/design/`**：核心架构宪章（`哲学与总纲.md`）、演进蓝图（`演进路线与最小验证集.md`）、跨语言生命期实证基线（[`对象生命期管理_AI跨语言痛点与实证基线.md`](./docs/design/对象生命期管理_AI跨语言痛点与实证基线.md)）与 `specs/00~12` 语言规范（含 [`12_package_management_and_module_system.md`](./docs/design/specs/12_package_management_and_module_system.md)）。
+* **`docs/design/`**：核心架构宪章（`哲学与总纲.md`）、演进蓝图（`演进路线与最小验证集.md`）、跨语言生命期实证基线（[`对象生命期管理_AI跨语言痛点与实证基线.md`](./docs/design/对象生命期管理_AI跨语言痛点与实证基线.md)）与 `specs/00~13` 语言规范（含 [`12_package_management_and_module_system.md`](./docs/design/specs/12_package_management_and_module_system.md) 与 [`13_dynamic_linking_and_semantic_hotswap.md`](./docs/design/specs/13_dynamic_linking_and_semantic_hotswap.md)）。
 * **`docs/plan/`**：各阶段与模块开工前的开发计划文档（已完成：`stage0`~`stage4`、[`v0.2_alpha1_spindle_and_std_plan.md`](./docs/plan/v0.2_alpha1_spindle_and_std_plan.md)、[`v0.2_alpha2_std_expansion_and_semver_plan.md`](./docs/plan/v0.2_alpha2_std_expansion_and_semver_plan.md)）。
 * **`docs/log/`**：开发过程中的实时工程日志与决策记录（已记录：`stage0`~`stage4`、[`2026-10-18_v0.2_alpha1_execution_log.md`](./docs/log/2026-10-18_v0.2_alpha1_execution_log.md)、[`2026-10-18_v0.2_alpha2_execution_log.md`](./docs/log/2026-10-18_v0.2_alpha2_execution_log.md)）。
 * **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（已通过：`stage0`~`stage4`、[`jenny_v1_retrospective_and_cross_lang_comparison.md`](./docs/tests/jenny_v1_retrospective_and_cross_lang_comparison.md)、[`v0.2_alpha1_std_and_spindle_report.md`](./docs/tests/v0.2_alpha1_std_and_spindle_report.md)、[`v0.2_alpha2_std_and_semver_report.md`](./docs/tests/v0.2_alpha2_std_and_semver_report.md)）。
@@ -77,7 +77,7 @@
 
 ## 4. 当前进度与最新实证基线 (Current Roadmap Status & Empirical Baseline)
 
-* [x] 完成顶层设计宪章（`docs/design/哲学与总纲.md`）与 00~12 全套 v2.0 规范文档（`docs/design/specs/`）。
+* [x] 完成顶层设计宪章（`docs/design/哲学与总纲.md`）与 00~13 全套 v2.0 规范文档（`docs/design/specs/`，含模块十三动态链接与热替换设计草案 [`13_dynamic_linking_and_semantic_hotswap.md`](./docs/design/specs/13_dynamic_linking_and_semantic_hotswap.md)）。
 * [x] **完成 `v0.1.0` (`Jenny-Proto` Stage 0~4) 25 模块微基准、C99 原生后端、3B 模型自愈实验与中英文开源整理 (`public/`)**（已打 Tag `v0.1.0` 及 `release/v0.1.0` 分支）。
 * [x] **完成 `v0.2-alpha1` (`Jenny-Std` Phase 1 + `Spindle` 白盒包管理 Phase 1–2) 闭环实施与准出验收**（详见 [`docs/tests/v0.2_alpha1_std_and_spindle_report.md`](./docs/tests/v0.2_alpha1_std_and_spindle_report.md)）。
 * [x] **完成 `v0.2-alpha2` (`Jenny-Std` Phase 2 扩展标准库 [15 模块] + `Spindle` 白盒包管理 Phase 3–4 + `bindgen-c` + `pack`/`decompile` AST 归档) 闭环实施与准出验收**（详见 [`docs/tests/v0.2_alpha2_std_and_semver_report.md`](./docs/tests/v0.2_alpha2_std_and_semver_report.md)）：
@@ -90,6 +90,7 @@
     * `spindle semver-check` 基于霍尔逻辑契约子类型（$E_{\text{new}} \subseteq E_{\text{old}} \land \text{Req}_{\text{old}} \implies \text{Req}_{\text{new}} \land \text{Ens}_{\text{new}} \implies \text{Ens}_{\text{old}}$）与 `@example` 差分执行，100% 识别安全热替换（`SAFE_PATCH_HOT_SWAP`）并 **4/4 (100%)** 拦截 `E0506`（效应扩张）、`E0507`（前置条件收紧）、`E0508`（后置条件削弱）与 `E0509`（行为退化）；
     * `spindle synthesize` 验证“接口即包”按需合成：从 `std::str::str_view.jni` 契约直接自动合成 `.jn` 实现并 100% 通过编译与测试；
   * **全仓 40 模块 33,380 次 `--fuzz v2` 零泄漏通过，26/26 变异注入 100% 拦截**：25 个基准模块 + 15 个 `std` 模块共 79 个 `@example` 100% 通过，16 个语言级故障变异（含 `MUT-S3-E0309` 拦截变参 `Formattable` 约束违例）与 10 个包管理级故障变异全部拦截。
+* [x] **完成《模块十三：语义契约驱动的原生动态链接、优雅降级与零泄漏热替换架构 (`Jenny-Dylib`)》设计草案定稿**（详见 [`docs/design/specs/13_dynamic_linking_and_semantic_hotswap.md`](./docs/design/specs/13_dynamic_linking_and_semantic_hotswap.md)，待后续实验验证）。
 
 
 
