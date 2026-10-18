@@ -39,7 +39,7 @@
 9. **[模块九：文学化架构蓝图（`.jni`）与一等公民契约系统](./09_literate_blueprint_and_contracts.md)**
    * `.jni` 顶层原生 Markdown 自由文档 + 可折叠 ```` ```jenny ```` 形式化契约块、`.jni` 与 `.jn` 双向同构绑定、`requires ... else` 前置契约自动错误织入、`ensures (result / old)` 后置保证、`invariant` 结构不变量、`@example` 编译期 Meta-VM 沙箱即时验收、以及“三步渐进式纺纱（Intent $\rightarrow$ Spec $\rightarrow$ Weave）”工作流。
 10. **[模块十：极速增量构建与零膨胀中间产物架构](./10_fast_compilation_and_anti_bloat.md)**
-    * 深度复盘 Rust `target/` 膨胀五大病灶；确立 `.jni` 蓝图编译防火墙（实现改动下游零重编）、泛型“Debug 默认字典传递 vs Release 单态化”双模引擎、内置字节码 Meta-VM 免动态库膨胀、默认轻量行号表（Line-Tables-Only）与 Split DWARF、以及默认硬上限 2GB 的 LRU 内容寻址构建缓存池（`.jenny-cache/`）。
+    * 深度复盘 Rust `target/` 膨胀五大病灶；确立 `.jni` 蓝图编译防火墙（实现改动下游零重编）、泛型“Debug 默认字典传递 vs Release 单态化”双模引擎、内置字节码 Meta-VM 免动态库膨胀、**双轨调试信息与四级编译开关（`Level 0: none` 100% 剔除运行期 `.rodata` 与 DWARF 明文符号防逆向 + `--symbol-salt` 盐值混淆 + 离线 `<app>.jnsym` `spindle symbolicate` 还原、`Level 1: line-tables` 默认轻量行号表、`Level 2: split .dwo` 链接器零拷贝与 `.jni`/`.jn`/`.spun.jn` 三源映射、`Level 3: full`）**、以及默认硬上限 2GB 的 LRU 内容寻址构建缓存池（`.jenny-cache/`）。
 11. **[模块十一：语言-模型联合演进与量化实证工程 (PL-LLM Co-Design)](./11_llm_codesign_and_empirical_training.md)**
     * 确立五大硬性量化标尺（TCR Token 压缩比、ECC 有效上下文架构容量、$\text{Pass}@1 / \text{Heal}@k$ 编译自愈率、SHR 语义幻觉率、HCS 人类意图审计效率）、基于基座模型困惑度（Perplexity）与报错码热力图的语法磨平机制、以及编译器内嵌可验证奖励强化学习（Compiler-in-the-Loop RLVR / GRPO）双向协同训练闭环。
 12. **[模块十二：包管理、模块解析与供应链效应防火墙 (`Spindle` & `Tapestry.toml`)](./12_package_management_and_module_system.md)**

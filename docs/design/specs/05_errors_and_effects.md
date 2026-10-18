@@ -93,6 +93,8 @@ pub error SqlError {
    * 调用 `err.format_with_trace(trace: ErrorTrace) -> String` 则在同一 `FmtBuffer` 中将**带参错误消息**与 **16 槽位因果 Continuation 调用栈**一并格式化输出。
 2. **零宏噪音的自定义文案覆写**：
    * 若领域错误需要面向最终用户的定制文案（或根据 `Culture` 输出多语言提示），只需在 `impl SqlError` 中显式编写 `pub fn fmt_into(self, mut fb: FmtBuffer, culture: Culture) -> i64 ! FmtError`，编译器便会自动采用自定义实现替换默认合成，同时让 `any_err.format()` 多态分派自动指向该自定义函数！
+3. **支持 `--debug-info=none` 零符号反逆向商业发布模式（详见[模块十 §4.2](./10_fast_compilation_and_anti_bloat.md)）**：
+   * 当用户开启 `--debug-info=none`（及可选 `--symbol-salt=<key>`）以防止商业二进制被 IDA Pro / Ghidra 逆向分析时，编译器将 **100% 剔除 `.rodata` 中的所有模块名、函数名与错误变体明文字符串**；由于 `if err is SpecificError` 在底层完全基于 64 位数值码比对，运行期错误处理逻辑 **零行为退化**，而 `.format_with_trace()` 则自动切换为输出脱敏十六进制码 `E#<TypeHash>:<VariantHash>(...) @ [...]`，由服务端通过私有 `<app>.jnsym` 映射表离线还原（`spindle symbolicate`）。
 
 ### 3.4 类型安全的动态向下还原 (`if err is SpecificError`)
 由于 `AnyError.code` 完整保留了原始 `error` 类型的 64 位 `[TypeHash32 | VariantHash32]`，当高层代码通过 `catch err` 捕获了 `AnyError`（或 `BizError | AnyError`）后，依然可以使用 **`is` 模式匹配运算符**（或 `.matches_code(...)`）执行 $O(1)$ 寄存器比对并还原出底层具名错误（无论是 Tier-1 寄存器载荷还是 Tier-2 暂存槽载荷，均由编译器自动解包绑定变量）：

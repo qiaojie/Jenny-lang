@@ -47,8 +47,8 @@
    * 引入 `delegate Trait to self.field` 零样板组合委托；
    * 支持受约束变长参数包 `...args: Trait` 与过程式 `@spin for` / `@spin if` 模板展开（取代声明式类型推导体操），以及参数化 `@apply(...)` 与块级声明式领域 DSL `@spin dsl { ... }`，配合 `jenny distill` 反向提炼重复代码；
    * 结构化并发提供一行式 `fiber::all(t1, t2).await?` 与 `fiber::race(t1, t2).await?`。
-6. **极速增量构建与防膨胀架构（Module 10）**：
-   * 汲取 Rust `target/` 膨胀教训：建立 `.jni` 蓝图编译防火墙（只改 `.jn` 下游零重编）、Debug 默认字典传递多态 vs Release 单态化、默认轻量行号表（Line-Tables-Only）与 Split DWARF、以及 2GB 定额 LRU 内容寻址缓存。
+6. **极速增量构建、四级调试符号与零符号防逆向架构（Module 10）**：
+   * 汲取 Rust `target/` 膨胀与 Go `.gopclntab` 易被逆向的教训：建立 `.jni` 蓝图编译防火墙（只改 `.jn` 下游零重编）、Debug 默认字典传递多态 vs Release 单态化、**双轨调试与四级开关（`Level 0: --debug-info=none` 100% 剔除运行期 `.rodata` 与 DWARF 明文符号防逆向 + `--symbol-salt` 盐值混淆 + `<app>.jnsym` 离线 `spindle symbolicate` 还原、`Level 1: line-tables` 默认轻量行号表、`Level 2: split .dwo` 链接器零拷贝 + `.jni`/`.jn`/`.spun.jn` 三源 `#line` 映射 + Continuation `<Fn>_Frame` 跨挂起点变量定位、`Level 3: full`）**、以及 2GB 定额 LRU 内容寻址缓存。
 7. **PL-LLM 联合实证演进体系（Module 11）**：
    * 以五大指标（TCR, ECC, $\text{Pass}@1/\text{Heal}@k$, SHR, HCS）和编译器内嵌可验证奖励强化学习（Compiler-in-the-Loop RLVR）驱动语言按版本号（`v0.1` $\rightarrow$ `v0.2` $\rightarrow$ `v1.0`）渐进演进。
 8. **白盒包管理与 C 库白盒蓝图桥接（Module 08 & Module 12，`Spindle` & `Tapestry.toml`）**：
