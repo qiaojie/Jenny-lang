@@ -1533,8 +1533,20 @@ def translate_expr(
             return m.group(0)
         return f"jn_str_len({recv})"
 
+    def str_byte_at_repl(m):
+        recv = m.group(1)
+        arg = m.group(2)
+        known_ty = (
+            current_fn.struct_owner
+            if (recv == "self" and current_fn and current_fn.struct_owner)
+            else var_types.get(recv)
+        )
+        if known_ty and known_ty in ast.structs:
+            return m.group(0)
+        return f"jn_str_byte_at({recv}, {arg})"
+
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.len\(\)", str_len_repl, s)
-    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.byte_at\(([^)]+)\)", r"jn_str_byte_at(\1, \2)", s)
+    s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.byte_at\(([^)]+)\)", str_byte_at_repl, s)
     s = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.as_raw_ptr\(\)", r"jn_str_as_raw_ptr(\1)", s)
     for calias in ast.c_imports:
         s = re.sub(rf"\b{calias}\.([A-Za-z_][A-Za-z0-9_]*)\s*\(", r"\1(", s)
@@ -2898,6 +2910,96 @@ def transpile_module_to_c99(ast: ModuleAST) -> str:
             "            _stateful_calls++;",
             "        }",
             "        (void)LruCache_drop_cache(&_lru);",
+            "    }",
+        ])
+    elif ast.name == "std_str_str_view":
+        out.extend([
+            "    {",
+            "        StrSliceView _sv = StrSliceView_from_bounds(0, 1024, 2048).val;",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 3ULL);",
+            "            if (_sv.len < 8) { _sv = StrSliceView_from_bounds(0, 1024, 2048).val; }",
+            "            if (_op == 0) { (void)StrSliceView_advance(&_sv, (int64_t)(_seed % 4ULL)); }",
+            "            else if (_op == 1) { (void)StrSliceView_sub_slice(&_sv, 0, _sv.len / 2); }",
+            "            else { (void)StrSliceView_truncate_len(&_sv, _sv.len - 1); }",
+            "            _stateful_calls++;",
+            "        }",
+            "    }",
+        ])
+    elif ast.name == "std_str_string_buf":
+        out.extend([
+            "    {",
+            "        StringBuf _sb = StringBuf_new();",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 4ULL);",
+            "            int64_t _ch = (int64_t)((_seed % 95ULL) + 32ULL);",
+            "            if (_op <= 1 && _sb.len < 256) { (void)StringBuf_push_byte(&_sb, _ch); }",
+            "            else if (_op == 2 && _sb.len > 0) { (void)StringBuf_byte_at(&_sb, (int64_t)(_seed % (uint64_t)_sb.len)); }",
+            "            else if (_sb.len > 4) { (void)StringBuf_truncate(&_sb, _sb.len / 2); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)StringBuf_drop_string(&_sb);",
+            "    }",
+        ])
+    elif ast.name == "std_io_cursor":
+        out.extend([
+            "    {",
+            "        IoCursor _cur = IoCursor_new();",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 4ULL);",
+            "            if (_op <= 1 && _cur.pos < 256) { (void)IoCursor_write_word(&_cur, (int64_t)_st); }",
+            "            else if (_op == 2 && _cur.pos < _cur.filled) { (void)IoCursor_read_word(&_cur); }",
+            "            else if (_cur.filled > 0) { (void)IoCursor_seek_to(&_cur, (int64_t)(_seed % (uint64_t)(_cur.filled + 1))); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)IoCursor_drop_cursor(&_cur);",
+            "    }",
+        ])
+    elif ast.name == "std_io_buf_io":
+        out.extend([
+            "    {",
+            "        BufChannel _ch = BufChannel_with_capacity(16).val;",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 4ULL);",
+            "            if (_op <= 1 && _ch.write_pos < 256) { (void)BufChannel_write_frame(&_ch, (int64_t)_st); }",
+            "            else if (_op == 2 && _ch.read_pos < _ch.write_pos) { (void)BufChannel_read_frame(&_ch); }",
+            "            else { (void)BufChannel_compact(&_ch); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)BufChannel_drop_channel(&_ch);",
+            "    }",
+        ])
+    elif ast.name == "std_io_path_buf":
+        out.extend([
+            "    {",
+            "        PathBuf _pb = PathBuf_new(1).val;",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            int _op = (int)(_seed % 4ULL);",
+            "            if (_op <= 1 && _pb.depth < 128) { (void)PathBuf_push_segment(&_pb, (int64_t)((_seed % 100ULL) + 1ULL)); }",
+            "            else if (_op == 2 && _pb.depth > 0) { (void)PathBuf_normalize_parent(&_pb); }",
+            "            else if (_pb.depth > 0) { (void)PathBuf_pop_segment(&_pb); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)PathBuf_drop_path(&_pb);",
+            "    }",
+        ])
+    elif ast.name == "std_codec_varint":
+        out.extend([
+            "    {",
+            "        VarintStream _vs = VarintStream_with_capacity(32).val;",
+            "        for (int _st = 0; _st < 2000; ++_st) {",
+            "            _seed ^= _seed >> 12; _seed ^= _seed << 25; _seed ^= _seed >> 27;",
+            "            if (_vs.write_off > 512 && _vs.read_off == _vs.write_off) { _vs.read_off = 0; _vs.write_off = 0; }",
+            "            if (_st % 2 == 0) { (void)VarintStream_encode_u64(&_vs, (int64_t)(_seed % 100000ULL)); }",
+            "            else if (_vs.read_off < _vs.write_off) { (void)VarintStream_decode_u64(&_vs); }",
+            "            _stateful_calls++;",
+            "        }",
+            "        (void)VarintStream_drop_stream(&_vs);",
             "    }",
         ])
 
@@ -4303,6 +4405,12 @@ def discover_std_jni_files() -> List[Path]:
         "collections/vec_deque.jni",
         "collections/hash_map.jni",
         "collections/lru_cache.jni",
+        "str/str_view.jni",
+        "str/string_buf.jni",
+        "io/cursor.jni",
+        "io/buf_io.jni",
+        "io/path_buf.jni",
+        "codec/varint.jni",
     ]
     found: List[Path] = []
     for rel in ordered_rel:

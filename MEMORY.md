@@ -1,7 +1,7 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
 > **最后更新**：2026-10-18  
-> **当前演进阶段**：**`v0.2-alpha1` (`Jenny-Std` Phase 1 + `Spindle` 白盒包管理 Phase 1–2) 已完成 ✅（全仓 31/31 模块编译通过、61/61 `@example`、20/20 故障变异拦截、14,720 次 `--fuzz v2` 含 `std` 容器 12,000 步有状态序列零泄漏）$\rightarrow$ 下一阶段目标：`v0.2-alpha2`（`std::{str, io, codec}` + `spindle semver-check`，详见 [`docs/roadmap/roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md)）**
+> **当前演进阶段**：**`v0.2-alpha2` (`Jenny-Std` Phase 1–2 全量 12 模块 + `Spindle` 白盒包管理 Phase 1–4) 已完成 ✅（全仓 37/37 模块编译通过、73/73 `@example`、24/24 故障变异拦截 [15 语言级 + 9 包管理级]、27,160 次 `--fuzz v2` 含 `std` 12 模块 24,000 步有状态序列零泄漏）$\rightarrow$ 下一阶段目标：`v0.2-beta`（同模型跨语言 `std` 对标实验 `P0.2.2` + 统一 `jenny` CLI `M0.2.4`，详见 [`docs/roadmap/roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md)）**
 
 ---
 
@@ -14,7 +14,7 @@
   * **`.jn`**：幕后实现代码文件（由 AI 自动生成维护，人类日常无需打开）。
 * **核心工具链**：
   * 编译器主程序：`jenny` / `jennyc`（含 `jenny spec`, `jenny weave`, `jenny distill`, `jenny skeleton`, `jenny check --ai-json`）
-  * 包管理器与构建器：`spindle`（项目配置文件：`Tapestry.toml`，位于 `compiler/spindle/spindle.py`）
+  * 包管理器与构建器：`spindle`（项目配置文件：`Tapestry.toml`、双哈希锁文件：`Tapestry.lock`，位于 `compiler/spindle/spindle.py`）
   * 编译期元编程：`@spin`（白盒生成代码落盘目录：`.spun/<module>.spun.jn`）
   * 轻量级并发协程：`Fiber`（标准库模块：`std::fiber`）
   * 内容寻址构建缓存池：`.jenny-cache/`（默认硬上限 2GB，LRU 自动淘汰）
@@ -44,7 +44,7 @@
 6. **PL-LLM 联合实证演进体系（Module 11）**：
    * 以五大指标（TCR, ECC, $\text{Pass}@1/\text{Heal}@k$, SHR, HCS）和编译器内嵌可验证奖励强化学习（Compiler-in-the-Loop RLVR）驱动语言按版本号（`v0.1` $\rightarrow$ `v0.2` $\rightarrow$ `v1.0`）渐进演进。
 7. **白盒包管理与模块系统（Module 12，`Spindle` & `Tapestry.toml`）**：
-   * 颠覆传统黑盒整包依赖模型，确立四大白盒范式：（1）**包级零信任效应沙箱**（`allow_effects` + `spindle audit`，静态拦截 `E0503`/`E0505` 权限越权）；（2）**按需可达子图裁剪**（`spindle build --entry` & `spindle context`，剔除包内无关模块并打包 `.jni` 蓝图）；（3）**基于契约证明的语义等价升级**（`spindle semver-check`）；（4）**接口即包的渐进式按需合成**（`spindle synthesize`）。
+   * 颠覆传统黑盒整包依赖模型，全面落地四大白盒范式：（1）**包级零信任效应沙箱**（`allow_effects` + `spindle audit`，静态拦截 `E0501`–`E0505` 权限越权）；（2）**按需可达子图裁剪**（`spindle build --entry` & `spindle context`，剔除包内无关模块达 `83.33%` 并打包 `.jni` 蓝图）；（3）**基于契约证明的语义等价升级**（`Tapestry.lock` 双哈希锁定 + `spindle semver-check` 静态与差分拦截 `E0506`–`E0509`）；（4）**接口即包的渐进式按需合成**（`spindle synthesize` 从 `.jni` 契约直接合成 `.jn` 实现）。
 
 ---
 
@@ -52,9 +52,9 @@
 
 * **[`ROADMAP.md`](./ROADMAP.md)** & **[`docs/roadmap/`](./docs/roadmap/)**：全局版本演进路线图总索引（`v0.1 -> v1.0`）及分版本详细路线图档案（[`roadmap_v0.1.md`](./docs/roadmap/roadmap_v0.1.md) 已完成归档、[`roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md) 进行中）。
 * **`docs/design/`**：核心架构宪章（`哲学与总纲.md`）、演进蓝图（`演进路线与最小验证集.md`）、跨语言生命期实证基线（[`对象生命期管理_AI跨语言痛点与实证基线.md`](./docs/design/对象生命期管理_AI跨语言痛点与实证基线.md)）与 `specs/00~12` 语言规范（含 [`12_package_management_and_module_system.md`](./docs/design/specs/12_package_management_and_module_system.md)）。
-* **`docs/plan/`**：各阶段与模块开工前的开发计划文档（已完成：`stage0`~`stage4`、[`v0.2_alpha1_spindle_and_std_plan.md`](./docs/plan/v0.2_alpha1_spindle_and_std_plan.md)）。
-* **`docs/log/`**：开发过程中的实时工程日志与决策记录（已记录：`stage0`~`stage4`、[`2026-10-18_v0.2_alpha1_execution_log.md`](./docs/log/2026-10-18_v0.2_alpha1_execution_log.md)）。
-* **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（已通过：`stage0`~`stage4`、[`jenny_v1_retrospective_and_cross_lang_comparison.md`](./docs/tests/jenny_v1_retrospective_and_cross_lang_comparison.md)、[`v0.2_alpha1_std_and_spindle_report.md`](./docs/tests/v0.2_alpha1_std_and_spindle_report.md)）。
+* **`docs/plan/`**：各阶段与模块开工前的开发计划文档（已完成：`stage0`~`stage4`、[`v0.2_alpha1_spindle_and_std_plan.md`](./docs/plan/v0.2_alpha1_spindle_and_std_plan.md)、[`v0.2_alpha2_std_expansion_and_semver_plan.md`](./docs/plan/v0.2_alpha2_std_expansion_and_semver_plan.md)）。
+* **`docs/log/`**：开发过程中的实时工程日志与决策记录（已记录：`stage0`~`stage4`、[`2026-10-18_v0.2_alpha1_execution_log.md`](./docs/log/2026-10-18_v0.2_alpha1_execution_log.md)、[`2026-10-18_v0.2_alpha2_execution_log.md`](./docs/log/2026-10-18_v0.2_alpha2_execution_log.md)）。
+* **`docs/tests/`**：测试用例矩阵、基准评测数据与阶段准出验收记录（已通过：`stage0`~`stage4`、[`jenny_v1_retrospective_and_cross_lang_comparison.md`](./docs/tests/jenny_v1_retrospective_and_cross_lang_comparison.md)、[`v0.2_alpha1_std_and_spindle_report.md`](./docs/tests/v0.2_alpha1_std_and_spindle_report.md)、[`v0.2_alpha2_std_and_semver_report.md`](./docs/tests/v0.2_alpha2_std_and_semver_report.md)）。
 * **`docs/paper/`**：学术论文与同行审稿档案（已完成中英双版及审稿记录：[`spinning_jenny_paper_zh.md`](./docs/paper/spinning_jenny_paper_zh.md)、[`spinning_jenny_paper_en.md`](./docs/paper/spinning_jenny_paper_en.md)、[`spinning_jenny_paper_review.md`](./docs/paper/spinning_jenny_paper_review.md)、[`review_v2.md`](./docs/paper/review_v2.md)）。
 
 ---
@@ -78,9 +78,14 @@
 
 * [x] 完成顶层设计宪章（`docs/design/哲学与总纲.md`）与 00~12 全套 v2.0 规范文档（`docs/design/specs/`）。
 * [x] **完成 `v0.1.0` (`Jenny-Proto` Stage 0~4) 25 模块微基准、C99 原生后端、3B 模型自愈实验与中英文开源整理 (`public/`)**（已打 Tag `v0.1.0` 及 `release/v0.1.0` 分支）。
-* [x] **完成 `v0.2-alpha1` (`Jenny-Std` Phase 1 + `Spindle` 白盒包管理 Phase 1–2) 闭环实施与准出验收**（详见 [`docs/tests/v0.2_alpha1_std_and_spindle_report.md`](./docs/tests/v0.2_alpha1_std_and_spindle_report.md)）：
-  * **白盒包管理器 `Spindle` (`compiler/spindle/spindle.py`)**：支持 `Tapestry.toml` 与 `pkg.jni` 解析、`spindle audit` 毫秒级零信任效应审计、包级 `allow_effects` 供应链权限防火墙（`E0501`~`E0505` **5/5 (100%)** 变异拦截）、`spindle context` 按需可达子图裁剪（对 `std::collections::vec` 裁剪 66.7% 无关模块，上下文体积压缩 **81.08%**）与跨文件 `.jni` C99 头文件防火墙（修改上游 `std::mem::raw_buf.jn` 时下游 4 个容器模块重检数为 **0**）；
-  * **64KB Block + 128B Line Immix 回收器与 `JnRawBuf` 原生连续堆缓冲区 (`jenny_rt.h`)**：彻底移除 1,024 槽位限制，实现 64KB `JnImmixBlock` 与 512-Line 位图回收及动态 `realloc` 缓冲区原语；
-  * **`std::mem` (`raw_buf`, `arena`) 与 `std::collections` (`vec`, `vec_deque`, `hash_map`, `lru_cache`) 六大标准库模块**：对标 Rust `alloc`/`std` 实现，实测 $\text{TCR}_{\text{impl}} = 0.4919$（节省 **50.8%** 实现 Token）、$\text{ECC}_{\text{self}} = 67.62\%$，全仓 **31/31 模块、61/61 `@example`、14,720 次 `--fuzz v2` 调用（含 12,000 步有状态容器序列压测）** 100% 零泄漏通过。
+* [x] **完成 `v0.2-alpha1` (`Jenny-Std` Phase 1 + `Spindle` 白盒包管理 Phase 1–2) 闭环实施与准出验收**（详见 [`docs/tests/v0.2_alpha1_std_and_spindle_report.md`](./docs/tests/v0.2_alpha1_std_and_spindle_report.md)）。
+* [x] **完成 `v0.2-alpha2` (`Jenny-Std` Phase 2 扩展标准库 + `Spindle` 白盒包管理 Phase 3–4) 闭环实施与准出验收**（详见 [`docs/tests/v0.2_alpha2_std_and_semver_report.md`](./docs/tests/v0.2_alpha2_std_and_semver_report.md)）：
+  * **`Jenny-Std` 全量 12 模块标准库 (`std::{mem, collections, str, io, codec}`) 全部建成**：新增 `std::str::str_view` (`StrSliceView`)、`std::str::string_buf` (`StringBuf`)、`std::io::cursor` (`IoCursor`)、`std::io::buf_io` (`BufChannel`)、`std::io::path_buf` (`PathBuf`)、`std::codec::varint` (`VarintStream`) 6 个模块（含 `.jni`、`.jn` 与 `.rs` 对标基线）；12 个模块共包含 **187 条形式化契约**，整体实现压缩比 $\text{TCR}_{\text{impl}} = 0.4388$（5,613 vs 12,791 Rust tokens，精简 **56.12%**；Phase 2 新增 6 模块 $\text{TCR}_{\text{impl}} = 0.3587$），蓝图上下文容量节省率 $\text{ECC}_{\text{saving}} = 60.96\%$（vs Rust） / $64.98\%$（vs Jenny 全量）；
+  * **`Spindle` Phase 3 & Phase 4 全面落地**：
+    * `spindle lock` 生成 [`std/Tapestry.lock`](./std/Tapestry.lock) 双哈希锁文件（分离 `package_jni_abi_merkle_root` 与 `package_jn_impl_merkle_root`）；
+    * `spindle semver-check` 基于霍尔逻辑契约子类型（$E_{\text{new}} \subseteq E_{\text{old}} \land \text{Req}_{\text{old}} \implies \text{Req}_{\text{new}} \land \text{Ens}_{\text{new}} \implies \text{Ens}_{\text{old}}$）与 `@example` 差分执行，100% 识别安全热替换（`SAFE_PATCH_HOT_SWAP`）并 **4/4 (100%)** 拦截 `E0506`（效应扩张）、`E0507`（前置条件收紧）、`E0508`（后置条件削弱）与 `E0509`（行为退化）；
+    * `spindle synthesize` 验证“接口即包”按需合成：从 `std::str::str_view.jni` 契约直接自动合成 `.jn` 实现并 100% 通过编译与测试；
+  * **全仓 37 模块 27,160 次 `--fuzz v2` 零泄漏通过**：25 个基准模块 + 12 个 `std` 模块共 73 个 `@example` 100% 通过，12 个 `std` 模块各执行 2,000 步有状态序列（共 24,000 步有状态操作）0 契约违例、0 内存泄漏。
+
 
 

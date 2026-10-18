@@ -234,6 +234,12 @@ def evaluate_all() -> Dict:
         ("std::collections::vec_deque", ROOT_DIR / "std" / "collections" / "vec_deque"),
         ("std::collections::hash_map", ROOT_DIR / "std" / "collections" / "hash_map"),
         ("std::collections::lru_cache", ROOT_DIR / "std" / "collections" / "lru_cache"),
+        ("std::str::str_view", ROOT_DIR / "std" / "str" / "str_view"),
+        ("std::str::string_buf", ROOT_DIR / "std" / "str" / "string_buf"),
+        ("std::io::cursor", ROOT_DIR / "std" / "io" / "cursor"),
+        ("std::io::buf_io", ROOT_DIR / "std" / "io" / "buf_io"),
+        ("std::io::path_buf", ROOT_DIR / "std" / "io" / "path_buf"),
+        ("std::codec::varint", ROOT_DIR / "std" / "codec" / "varint"),
     ]
     std_rows = []
     for mod_id, stem_path in std_rel_paths:
@@ -290,8 +296,10 @@ def evaluate_all() -> Dict:
         )
 
     all_agg = _aggregate_subset(rows)
+    std_alpha1_agg = _aggregate_subset(std_rows[:6]) if len(std_rows) >= 6 else {}
+    std_alpha2_agg = _aggregate_subset(std_rows[6:]) if len(std_rows) > 6 else {}
     std_agg = _aggregate_subset(std_rows) if std_rows else {}
-    grand_all_31_agg = _aggregate_subset(rows + std_rows) if std_rows else all_agg
+    grand_all_37_agg = _aggregate_subset(rows + std_rows) if std_rows else all_agg
     b01_b24_agg = _aggregate_subset(rows[:24])
     b25_agg = _aggregate_subset(rows[24:25])
     s0_agg = _aggregate_subset(rows[0:10])
@@ -332,8 +340,10 @@ def evaluate_all() -> Dict:
             "stage4_native_b22_b25": s4_all_agg,
             "subtotal_b01_b24": b01_b24_agg,
             "grand_total_b01_b25": all_agg,
-            "v02_alpha1_std_6": std_agg,
-            "grand_total_all_31": grand_all_31_agg,
+            "v02_alpha1_std_6": std_alpha1_agg,
+            "v02_alpha2_std_6": std_alpha2_agg,
+            "v02_std_all_12": std_agg,
+            "grand_total_all_37": grand_all_37_agg,
         },
         "stage2_mem_summary": {
             "s2_rs_tokens": s2_agg["rs_tokens"],
@@ -363,7 +373,9 @@ def evaluate_all() -> Dict:
             "s4_tcr_impl": s4_all_agg["tcr_impl"],
             "s4_ecc_saving": s4_all_agg["ecc_saving_self"],
         },
-        "v02_alpha1_std_summary": std_agg,
+        "v02_alpha1_std_summary": std_alpha1_agg,
+        "v02_alpha2_std_summary": std_alpha2_agg,
+        "v02_std_all_12_summary": std_agg,
         "syntax_totals": syn_totals,
         "benchmarks": rows,
         "std_modules": std_rows,
