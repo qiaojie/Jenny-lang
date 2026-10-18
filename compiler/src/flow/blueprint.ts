@@ -147,7 +147,7 @@ export function extractJennyTestCode(jniText: string): string {
 export function stripJennyTestForAgent(jniText: string): string {
   const norm = jniText.replace(/\r\n/g, "\n");
   let stripped = norm.replace(
-    /(?:\n#+[^\n]*(?:jenny_test|验收|测试|Test)[^\n]*\n+)?\s*```jenny_test[ \t]*\n[\s\S]*?```/gi,
+    /(?:\n#+[^\n]*(?:jenny_test|\u9a8c\u6536|\u6d4b\u8bd5|Test)[^\n]*\n+)?\s*```jenny_test[ \t]*\n[\s\S]*?```/gi,
     "",
   );
   stripped = stripped.replace(/```jenny[ \t]*\n([\s\S]*?)```/g, (_match, inner: string) => {

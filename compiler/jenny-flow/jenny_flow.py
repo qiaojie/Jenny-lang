@@ -213,7 +213,7 @@ def strip_jenny_test_for_agent(jni_text: str) -> str:
     """
     # 1. Remove optional Markdown header right above ```jenny_test``` and the ```jenny_test ... ``` block itself
     stripped = re.sub(
-        r"(?:\n#+[^\n]*(?:jenny_test|验收|测试|Test)[^\n]*\n+)?\s*```jenny_test\s*\n.*?```",
+        r"(?:\n#+[^\n]*(?:jenny_test|\u9a8c\u6536|\u6d4b\u8bd5|Test)[^\n]*\n+)?\s*```jenny_test\s*\n.*?```",
         "",
         jni_text,
         flags=re.DOTALL | re.IGNORECASE,
