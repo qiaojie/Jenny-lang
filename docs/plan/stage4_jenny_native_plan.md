@@ -66,7 +66,7 @@ flowchart LR
 | **全量基准契约与原生编译通过率 (`B01`~`B24`)** | **`24/24` (100%)** 模块通过 AST 检查且生成合法 C99 编译为原生 `.exe` 100% 跑通 | `python compiler/jenny-flow/jenny_flow.py --build-native` |
 | **C99 原生执行加速比 (vs Meta-VM 解释执行)** | 原生二进制执行耗时相比 Python Meta-VM 沙箱提速 **$\ge 10\text{x}$**，单二进制体积 **$\le 150\text{ KB}$** | 统计 `.jenny-cache/bin/*.exe` 体积与运行延迟 |
 | **`.jni` 编译防火墙增量命中率** | 二次增量构建缓存命中率 **`100%`**；仅修改 `.jn` 注释/内部实现时 `.jni` ABI Hash 保持 **`100%` 稳定** | `--build-native` 首次冷构建 vs 二次热构建耗时对比 |
-| **FFI 变异故障注入拦截率 (`E0401`~`E0403`)** | **`100%`** 拦截隐式裸指针跨越、漏标 `Unsafe` 效应与 `^T` 托管指针泄漏至 C（全量 `13/13` 变异全拦截） | `python compiler/jenny-flow/jenny_flow.py --mutate` |
+| **FFI 变异故障注入拦截率 (`E0401`~`E0403`)** | **`100%`** 拦截隐式裸指针跨越、漏标 `Unsafe` 副作用与 `^T` 托管指针泄漏至 C（全量 `13/13` 变异全拦截） | `python compiler/jenny-flow/jenny_flow.py --mutate` |
 | **`FullStack-App-3` (`B22`~`B24`) Token 压缩比 (`TCR`)** | 总体 $\text{TCR} \le 0.65$，纯实现 $\text{TCR}_{\text{impl}} \le 0.35$ | `python benchmarks/eval/measure_tokens.py` |
 | **本地 Ollama (`qwen2.5-coder:3b`) 端到端评测** | 在 `B22`~`B24` 上 $\text{Heal}@3 \ge 75\%$ | `python benchmarks/eval/llm_eval_harness.py --stage 4` |
 

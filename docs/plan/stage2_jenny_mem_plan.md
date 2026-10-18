@@ -73,7 +73,7 @@ flowchart TB
    * 静态拦截任何将栈视图结构体装箱至堆（`*ViewStruct` 或 `^ViewStruct`）或从函数返回指向局部栈数组的切片视图的行为，抛出 **`E0203_VIEW_STRUCT_ESCAPE`**。
 
 ### M2.3：静态副作用能力契约 (`effects [AllocGC, IO, Unsafe]`)
-1. 支持在函数签名后声明 `effects [AllocGC]`（或组合多个效应）；
+1. 支持在函数签名后声明 `effects [AllocGC]`（或组合多个副作用）；
 2. 若未声明 `effects [AllocGC]` 的函数直接分配 `^T` 托管对象，或调用了带有 `effects [AllocGC]` 的下游函数，编译器静态抛出 **`E0204_UNDECLARED_EFFECT`**，确保纯函数与实时系统路径 100% 免受 GC 干扰。
 
 ### M2.4：`Mem-Bench-5` (`B13` ~ `B17`) 基准建设与多维实证
@@ -91,7 +91,7 @@ flowchart TB
 | 指标维度 | 准出红线 (Gate Criteria) | 验证方式 |
 | :--- | :--- | :--- |
 | **1. `Mem-Bench-5` 编译与契约测试** | `B13` ~ `B17` 全部 `@example` 100% 编译通过且运行零泄漏（连同 `B01`~`B12` 全集 **17 个模块** 100% 通过） | `compiler/jenny-flow/jenny_flow.py` |
-| **2. 内存与副作用静态拦截率** | `E0201` (Use-After-Own)、`E0202` (可变混叠)、`E0203` (视图逃逸)、`E0204` (未声明 `AllocGC` 效应) 静态拦截率 **`100%` (`4/4`)** | 静态负向测试集 (`--mutate`) |
+| **2. 内存与副作用静态拦截率** | `E0201` (Use-After-Own)、`E0202` (可变混叠)、`E0203` (视图逃逸)、`E0204` (未声明 `AllocGC` 副作用) 静态拦截率 **`100%` (`4/4`)** | 静态负向测试集 (`--mutate`) |
 | **3. Token 压缩比 (`TCR`) vs Safe Rust** | `Mem-Bench-5` 总体 `TCR <= 0.70`（其中双向链表 `B16` 相比 Safe Rust `Rc<RefCell>` 达到 **`TCR <= 0.50`**，节省 50%+ Token） | `benchmarks/eval/measure_tokens.py` |
 | **4. 本地 Ollama `qwen2.5-coder:3b` 盲测** | 在 `Mem-Bench-5` 上执行真实盲写生成与 `--ai-json` 自愈，`Heal@2 >= 80%`，且零 `<'a>` / `Rc<RefCell>` 幻觉 | `benchmarks/eval/llm_eval_harness.py` |
 | **5. 跨语言对比基线回填** | 将 `Mem-Bench-5` 实测数据完整回填至 [`docs/design/对象生命期管理_AI跨语言痛点与实证基线.md`](../design/对象生命期管理_AI跨语言痛点与实证基线.md) 第 6 节 | 文档闭环检查 |

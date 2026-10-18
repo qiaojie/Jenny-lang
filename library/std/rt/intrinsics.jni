@@ -1,9 +1,9 @@
 # `std::rt::intrinsics` — Layer-0 运行时原语蓝图 (`jenny_rt.h` 白盒形式化契约接口)
 
-在传统系统编程语言中，编译器与底层运行时库（如 C 的 `libc` 内部辅助函数、Rust 的 `core::intrinsics` 或 Go 的 `runtime` 包）通常对上层工具链或 AI Agent 表现为隐式黑盒：上层标准库代码直接调用底层原语，却缺乏机器可读的前后置条件（Pre/Post-conditions）与效应签名（Effect Signatures）。
+在传统系统编程语言中，编译器与底层运行时库（如 C 的 `libc` 内部辅助函数、Rust 的 `core::intrinsics` 或 Go 的 `runtime` 包）通常对上层工具链或 AI Agent 表现为隐式黑盒：上层标准库代码直接调用底层原语，却缺乏机器可读的前后置条件（Pre/Post-conditions）与副作用签名（Effect Signatures）。
 
 在 Jenny 的 **全栈白盒契约架构** 中，即便是最底层的 C99 运行时头文件（`compiler/jenny-flow/jenny_rt.h`），也必须通过 **`std::rt::intrinsics`** 蓝图提供 100% 形式化的 `.jni` 契约描述：
-1. **对 AI 编码代理完全透明**：当 `spindle context` 为上层模块（如 `std::mem::raw_buf` 或 `std::str::fmt`）打包上下文时，`std::rt::intrinsics.jni` 作为可达依赖图（DAG）的根节点被自动纳入，AI 无需猜测任何 C 运行时函数名，即可精确获知每个底层原语的参数类型、效应标签与边界契约；
+1. **对 AI 编码代理完全透明**：当 `spindle context` 为上层模块（如 `std::mem::raw_buf` 或 `std::str::fmt`）打包上下文时，`std::rt::intrinsics.jni` 作为可达依赖图（DAG）的根节点被自动纳入，AI 无需猜测任何 C 运行时函数名，即可精确获知每个底层原语的参数类型、副作用标签与边界契约；
 2. **编译器织入原语级契约守卫**：所有 `rt_*` 原语在转译为 C99 时均自动织入 `requires` 与 `ensures` 断言，确保任何上层 `.jn` 模块传入非法指针、负偏移或超限容量时在进入 `jenny_rt.h` 前即被精准拦截；
 3. **包管理器白盒边界强约束 (`E0510_UNDECLARED_RT_INTRINSIC`)**：`Spindle` 规定全标准库仅 `std::rt::intrinsics` 允许直接绑定 `jenny_rt.h` 的 `jn_raw_*` / `jn_scratch_*` C 宏，任何其他 `.jn` 模块若绕过 `std::rt::intrinsics` 私自调用底层 `jn_raw_*` 或未声明 `import std::rt::intrinsics`，将被 `spindle audit` 静态阻断。
 

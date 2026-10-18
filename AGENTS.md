@@ -49,7 +49,7 @@
    * 废除 `? :` 三元运算符（统一使用 `if c { a } else { b }` 值表达式）；
    * 模式测试与提前返回统一使用 `if x is Pattern` 与 `guard x is Pattern else { ... }`（严禁使用 `if let`）；
    * **具名错误类型必须使用专属关键字 `pub error XxxError { ... }` 声明**（普通 `pub enum` 仅用于业务数据/状态，严禁将普通 `enum` 用于 `T ! E` 或 `raise`）；错误签名按层级选用：底层 `T ! E`、抽象接口/领域层 `T ! (BizError | AnyError)`、顶层简写 `T!`；
-   * **受控效应阻断（`mask [...]`）与编译期边界完备性证明（`Jenny-BoundsProver`）**：底层锁/信号量/原子操作标记为 `effects [Sync]`，底层免检访问标记为 `effects [Unsafe]`；当具体实现（`.jn`）在内部安全消化了同步或已完成前置 `requires`/`guard` 边界检查时，使用 **`mask [Sync]` / `mask [AllocNative]` / `mask [Unsafe]`** 阻断效应向 `trait` 抽象接口传染（编译器静态强制 `E0709_MASKED_LOCK_ESCAPE` 锁守卫零逃逸与 `E0711_UNPROVEN_BOUNDS_CONTAINMENT` `QF_LIA` 边界完备性反例检验，并汇总至 `spindle audit` 的 `effect_mask_audit_signals`）；
+   * **受控副作用阻断（`mask [...]`）与编译期边界完备性证明（`Jenny-BoundsProver`）**：底层锁/信号量/原子操作标记为 `effects [Sync]`，底层免检访问标记为 `effects [Unsafe]`；当具体实现（`.jn`）在内部安全消化了同步或已完成前置 `requires`/`guard` 边界检查时，使用 **`mask [Sync]` / `mask [AllocNative]` / `mask [Unsafe]`** 阻断副作用向 `trait` 抽象接口传染（编译器静态强制 `E0709_MASKED_LOCK_ESCAPE` 锁守卫零逃逸与 `E0711_UNPROVEN_BOUNDS_CONTAINMENT` `QF_LIA` 边界完备性反例检验，并汇总至 `spindle audit` 的 `effect_mask_audit_signals`）；
    * 编译期元编程与条件编译统一使用 `@spin`（`@spin fn`、`@spin dsl { ... }`、`@spin if`），落盘目录为 `.spun/`（严禁使用旧名 `@meta` 或 `#if`）。
 
 ---

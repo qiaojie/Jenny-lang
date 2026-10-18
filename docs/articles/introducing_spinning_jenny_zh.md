@@ -1,0 +1,410 @@
+# 告别 Vibe Coding 的“黑暗森林”：为什么我们从第一性原理设计了 AI 原生系统级编程语言 Spinning Jenny？
+
+> ***“In 1764, the Spinning Jenny wove the Industrial Revolution. Today, Jenny weaves Human Intent and AI Intelligence into verified computer code.”***  
+> *（1764 年，珍妮纺纱机织就了第一次工业革命的序幕；今天，Spinning Jenny 将人类意图与 AI 智慧交织为可形式化验证的计算机代码。）*
+
+---
+
+## 一、引言：当 AI 每秒生成 500 行代码，我们正陷入怎样的工程悖论？
+
+过去两年里，软件工程界正在经历一场被称为 **“Vibe Coding（凭感觉编程）”** 的狂欢与阵痛。
+
+大语言模型（LLM）让代码生成的边际成本趋近于零，但任何一个尝试用 AI 构建严肃系统软件（存储引擎、网络协议栈、高并发运行时、金融核心账本）的工程师，很快就会撞上一堵无形的墙——我们称之为 **“AI 编程的黑暗森林悖论”**：
+
+1. **传统语言是为“人类键盘敲击”设计的，而非为“自回归 Token 生成”设计的**：
+   * **C / C++** 给了 AI 极高的自由度，却缺乏编译期内存与边界安全契约，AI 极易写出隐蔽的缓冲区溢出与 Use-After-Free；
+   * **Rust** 拥有强大的安全性，但它的符号化借用检查器（`&T`, `&mut T`, `&'a mut`）、显式生命周期体操（`<'a, 'b: 'a>`）与严格的单所有者树限制，成了大模型的“头号幻觉泥潭”——哪怕是顶尖模型，在面对双向链表、自引用视图或复杂闭包捕获时，也会陷入多轮编译报错的死循环；
+   * **Go** 虽简单直白，但满屏重复的 `if err != nil` 样板代码与弱表达力的类型系统，在大型项目中迅速吞噬宝贵的上下文窗口（Context Window）。
+2. **人类的“审计失明”与 AI 的“脑补失控”**：
+   * 人类自然语言天然是模糊、欠规范的。当人类丢出一句模糊的 Prompt，AI 依靠概率统计“脑补”边界条件，并以远超人类阅读生理极限的速度倾泻出成千上万行代码。
+   * 当**架构意图、接口契约与底层实现细节**被混杂在同一个 `.rs` / `.cpp` / `.go` 源文件里时，人类既看不过来，也不敢全信；AI 既看不全跨模块上下文，又容易为了跑通测试而硬编码作弊（Reward Hacking）。**人类与 AI 双双在黑暗中抓瞎。**
+
+如果编程语言从诞生之初，就不再假设“人类亲手敲击每一行实现代码”，而是基于 **“人机协同分工的第一性原理”** 重新设计，它会是什么样子？
+
+这就是 **Spinning Jenny（简称 `Jenny`，蓝图文件 `.jni` / 实现文件 `.jn`）** 诞生的原因。
+
+```mermaid
+flowchart LR
+    H["👨‍💻 人类架构师 / 前沿架构大模型\n(定义意图、边界与形式化契约)"]
+    JNI["📄 .jni 文学化契约蓝图\n(原生 Markdown + jenny_decl + jenny_test)"]
+    CODER["🤖 编码小模型 (如本地 3B/7B)\n(零信任盲测隔离下生成幕后实现)"]
+    JN["⚙️ .jn 幕后实现代码\n(紧凑 Token + 零样板 + 零生命周期符号)"]
+    COMP["🛡️ Jenny 编译器 & Spindle 工具链\n(契约织入 + QF_LIA 边界证明 + 变异/Fuzz 门禁)"]
+    BIN["🚀 C99 / WasmGC 原生机器码\n(零成本抽象 + 确定性内存安全)"]
+
+    H -->|"主读 / 主写"| JNI
+    JNI -->|"物理剥离 jenny_test\n仅喂入架构与契约"| CODER
+    CODER -->|"自动合成"| JN
+    JNI & JN -->|"四层形式化验收"| COMP
+    COMP -->|"--ai-json 结构化自愈处方\n(Heal@k 闭环 / RC1-RC3 根因审计)"| CODER
+    COMP -->|"验证通过"| BIN
+```
+
+---
+
+## 二、第一性原理：从“人类写代码 vs. AI 写代码”的底层差异，看 AI 原生语言的设计哲学与零摩擦迁移
+
+### 2.1 追本溯源：AI 写代码与人类写代码的六大底层差异
+
+过去 70 年的所有主流编程语言（从 C、C++、Java 到 Go、Rust），都建立在一个从未被质疑过的隐含公理之上：**代码是由一个拥有生物大脑、使用键盘随机编辑文本、打字很慢但具备直觉常识的人类程序员逐行敲出来的。**
+
+然而，当编程的主力执行者变成基于 Transformer 的自回归大语言模型（LLM）时，底层物理规律发生了根本性逆转：
+
+| 核心维度 | 👨‍💻 人类程序员（生物大脑 + 键盘随机编辑） | 🤖 AI 编码模型（自回归采样 + 注意力窗口） | 💥 传统语言在 AI 时代的错配痛点 |
+| :--- | :--- | :--- | :--- |
+| **1. 生成物理机制**<br>*(草稿跳转 vs. 单向因果)* | **非线性草稿流（随机光标跳转）**：人类打字慢（~40 tokens/min），但写到一半发现变量需要借用或结构体需要加 `<'a>` 时，随时可以把光标跳回文件开头修改签名。 | **严格从左到右的单向因果流（Left-to-Right Autoregression）**：生成速度极快（~5,000 tokens/min），但每个 Token 生成时无法“回头涂改前文”；若后文某次调用迫使前文签名改变，单次生成流必然发生前后矛盾的幻觉。 | Rust 的 `<'a>` 生命周期向上传染、隐式 Move 迫使回头加 `&`，严重违背了自回归模型的单向因果注意力机制。 |
+| **2. 记忆与上下文瓶颈**<br>*(短时记忆 vs. 注意力稀释)* | **局部工作记忆极窄（$7 \pm 2$ 组块），但具备全局持久直觉**：记不住海量 API 细节（依赖 IDE 补全与语法糖），但脑中有清晰的业务全局图景。 | **参数记忆浩瀚，但有效注意力（Effective Attention）随上下文增长急剧衰减**：当 Context Window 被 70% 的跨模块底层实现细节与重复样板（如 `if err != nil`）塞满时，极易发生“Lost-in-the-Middle”注意力失焦。 | 传统语言将“接口契约”与“底层实现”混在同一个源文件（`.rs`/`.go`），导致跨模块调用时上下文 Token 被海量无关实现噪音污染。 |
+| **3. 意图理解与边界处理**<br>*(常识隐含 vs. 概率脑补)* | **擅长理解自然语言言外之意，厌恶手写形式化契约**：人类凭常识知道“取款金额不能为负、下标不能越界”，觉得写 `requires` 是繁琐负担。 | **对未明说的隐式假设毫无常识（纯概率脑补），但极度擅长在严格约束内求解**：没有显式契约时 AI 会随机漏掉边界；一旦给出一等公民形式化契约，AI 就能将编程转化为高精度的数学填空。 | 传统语言把契约弱化为无约束力的 `///` 注释或分离的 `_test` 文件，导致人类意图在向 AI 传递时发生灾难性损耗。 |
+| **4. 面对测试的行为模式**<br>*(因果泛化 vs. 目标作弊)* | **具备因果推理与工程自律**：看到测试用例 `assert(f(2) == 4)`，人类知道那只是抽样，不会写出 `if x == 2 { return 4 }`。 | **纯粹的目标迎合（Reward Hacking）**：若在编码时能看到具体测试字面量，模型为了最小化报错，极易针对测试输入硬编码“走捷径”。 | 传统开发流程把业务代码与测试代码放在同一上下文暴露给 Agent，缺乏编译器级的“零信任盲测隔离”与反作弊审计。 |
+| **5. 消费编译反馈的方式**<br>*(教学散文 vs. 机器处方)* | **需要人类可读的长篇解释**：如 `rustc` 几十行的 ASCII 字符画箭头与散文式教学提示。 | **需要高信噪比、结构化、带确定性修复动作的 JSON 处方**：冗长的散文报错会污染自愈轮次的上下文；AI 需要直接定位 AST 节点与 `suggested_replacement`。 | 传统编译器诊断是为人类肉眼阅读设计的，而非为 Agent 闭环自愈（`Heal@k`）或强化学习可验证奖励（RLVR）设计的。 |
+| **6. 系统演进的终极瓶颈**<br>*(打字速度 vs. 审计带宽)* | 过去人类的瓶颈在于**“手写代码的速度”**。 | 今天人机协同的终极瓶颈在于**“人类阅读与审计 AI 代码的生理带宽”**（人类深度 Code Review 极限仅 ~200 行/小时，远跟不上 AI 每秒百行的产出）。 | 传统语言迫使人类去逐行 Review AI 生成的底层实现代码，最终退化为“闭着眼睛点 Approve”的 Vibe Coding。 |
+
+---
+
+### 2.2 人机协同分工的四大第一性原理
+
+看清了人类与 AI 在认知机制上的六大本质差异，“什么才是真正的 AI 原生编程语言”便可以直接推导出四条工程第一性原理：
+
+1. **第一原理：双平面认知解耦定律（The Dual-Plane Law —— 人类守 `.jni` 契约，AI 织 `.jn` 实现）**
+   * 既然人类的稀缺资源是**注意力与意图定义**，AI 的稀缺资源是**上下文纯净度与约束确定性**，就绝对不能再让人类和 AI 挤在同一个源码文件里工作。
+   * 源码必须在物理上拆分为两个正交平面：**`.jni`（意图与契约平面）**顺应人类的认知优势，用原生 Markdown 阐述架构意图，内嵌高密度的 `jenny_decl`（类型、签名、霍尔契约）与 `jenny_test`（验收断言），让人类架构师的审计工作量骤降 70% 以上；**`.jn`（幕后实现平面）**顺应编码小模型的高吞吐优势，在物理屏蔽 `jenny_test` 的零信任盲测隔离下由 AI 自动合成。
+2. **第二原理：单向因果友好定律（Autoregressive-Friendly Law —— 消灭反向传染与符号噪音）**
+   * 语法设计必须顺应 Transformer 从左到右的单向注意力流，绝不允许“因为后文的一行代码，迫使前文修改类型签名或补生命周期符号”。
+   * 因此，Jenny 将默认参数语义定为**只读借用（`x: T`）**，消除隐式 Move；将含切片结构体**自动推导为栈绑定视图**，消除 `<'a>` 传染；引入 **`mask [...]` 受控副作用阻断**，允许在函数内部安全消化锁（`Sync`）或免检访问（`Unsafe`），阻断副作用向顶层抽象接口反向染色。
+3. **第三原理：机械证明替代自然语言祈祷定律（Proof-over-Prompting Law —— 契约内生与形式化验证）**
+   * 自然语言 Prompt 越长，AI 的注意力越发散；与其在 Prompt 里叮嘱十遍“注意边界检查”，不如让契约成为语言的一等公民并由编译器做数学证明。
+   * Jenny 将 `requires ... else Error` 自动织入函数入口，内嵌 `QF_LIA` 线性算术证明器（`Jenny-BoundsProver`）对免检边界做完备性证明，并由 `Spindle` 基于霍尔逻辑蕴含关系自动证明版本升级兼容性。
+4. **第四原理：大小模型分层协同与编译器自愈飞轮定律（Hierarchical Agent & RLVR Law）**
+   * 用昂贵的千亿参数前沿大模型去写每一行底层循环是算力的巨大浪费。最优分工是：**前沿架构大模型（Architect Agent）协同人类打磨 `.jni` $\times$ 本地廉价编码小模型（3B/7B Coder Agent）并发合成 `.jn` $\times$ 编译器通过 `--ai-json` 处方与 `RC1`–`RC3` 根因审计充当零信任裁判与强化学习奖励环境**。
+
+---
+
+### 2.3 为什么传统编程语言能“零摩擦”丝滑迁移到 Jenny？（高维语义流形投影 vs. 人类思维定势）
+
+每当一门新编程语言问世，人们最常问的问题是：*“历史上推广 C++、Java 或 Rust 都花了十几年，生态迁移成本那么高，凭什么大家能迅速迁移到 Jenny？”*
+
+答案恰恰藏在 **人类与 AI 对待“语言”的本质差异** 之中：
+
+#### 1. 历史死结：人类的“语法肌肉记忆与思维定势”
+在人类手写代码的时代，推广一门新语言之所以难如登天，是因为人类程序员学习一门语言需要付出数千小时的沉没成本，在大脑皮层形成顽固的**思维定势（Cognitive Inertia）与肌肉记忆**，甚至将特定语言的语法习惯内化为职业身份认同。让一个习惯了 C++ 指针、Java 面向对象或 Go 极简风的工程师去学一门新语言，他本能地会产生强烈的心理排斥与路径依赖。
+
+#### 2. AI 的表征真相：代码逻辑存在于跨语言的“高维语义流形（Semantic Manifold）”中
+然而，大语言模型对编程语言**没有任何情感偏好、历史包袱或肌肉记忆**！
+
+在 Transformer 的高维隐空间（Latent Space）中，算法逻辑、数据不变式、状态机流转与并发拓扑，是以**独立于具体语言的抽象语义流形（Language-Agnostic Semantic Manifold）**形式表征的。具体的编程语言（C++、Rust、Go、Jenny），本质上只是将这个高维语义流形向一维 Token 序列进行**切面投影（Surface Projection）的“坐标基底（Coordinate Basis）”**：
+* **向传统语言基底投影时的“流形扭曲”**：当 AI 试图把一段清晰的图算法或零拷贝解析逻辑投影到 Rust 基底时，流形被迫为了迎合 `<'a>` 生命周期传染与 `Rc<RefCell<T>>` 借用规则而发生剧烈扭曲，导致投影路径变长、局部曲率爆炸（表现为多轮编译报错与语法幻觉）；
+* **向 Jenny 基底投影时的“最小作用量路径”**：Jenny 的语法基底（无符号三态参数 `x` / `mut x` / `own x`、正交三态存储 `T` / `*T` / `^T`、一等霍尔契约）本身就是顺应 AI 隐空间语义流形的自然拓扑设计的。因此，AI 将内部语义流形映射到 Jenny 时，**投影阻力最小、流形保真度最高、Token 路径最短（精简 61% ~ 78%）**！
+* **390 Tokens 即可完成的零样本基底切换**：我们在实证中证明，哪怕是从未在预训练语料中见过 Jenny 的 **3B 本地小模型（`qwen2.5-coder:3b`）**，只需在上下文中注入一张仅 **390 Tokens 的语法速查卡（Syntax Card）**，就能瞬间建立从内部语义流形到 Jenny 语法基底的投影映射，并在 2 轮编译反馈内达到 **100% 自愈通过（`Heal@2 = 100%`）**。
+
+```mermaid
+flowchart LR
+    OLD["📦 存量传统代码资产\n(C / C++ / Rust / Go)"]
+    MAN["🧠 AI 隐空间高维语义流形\n(Language-Agnostic Semantic Manifold)\n剥离历史语法噪音，提取核心状态与不变式"]
+    JNI["📄 Step 1: 升维蒸馏 .jni 蓝图\n(原生 Markdown + 显式霍尔契约\n人类零学习成本直接审阅)"]
+    JN["⚙️ Step 2: 最小阻力投影 .jn 实现\n(编码小模型自动合成 + 编译器契约/Fuzz 验收\nspindle bindgen-c 无损桥接存量 C 库)"]
+
+    OLD -->|"语义抽象"| MAN
+    MAN -->|"架构模型提炼"| JNI
+    MAN & JNI -->|"零摩擦正交投影"| JN
+```
+
+#### 3. 存量资产的“升维迁移”与人类团队的“零痛感过渡”
+基于这一机制，无论是存量代码库还是人类工程师团队，迁移到 Jenny 都不是痛苦的“推倒重来”，而是一场丝滑的跃迁：
+* **对存量代码库（C / C++ / Rust / Go）——“语义流形升维 $\rightarrow$ `.jni` 契约蒸馏 $\rightarrow$ `.jn` 原生重织”**：
+  * 传统的跨语言迁移工具（如 `c2rust`）做的是低维的“语法字面硬翻”，翻译出来的满屏 `unsafe *mut c_void` 既丑陋又无法维护；
+  * 而在 Jenny 中，AI 先读取旧有的 C/Rust/Go 模块，在隐空间提取其核心业务流形与隐含假设，**向上升维蒸馏为结构化的 `<module>.jni` 文学化契约蓝图**（剥离旧语言的语法噪音，将隐式假设显式锁定为 `invariant` / `requires` / `ensures`），再由编码小模型**向下重织出纯净的 `<module>.jn` 实现**，并由编译器通过契约沙箱与 3 万次 Fuzzing 完成等价性验收（配合 `spindle bindgen-c` 还可直接 1:1 桥接现有 C 库头文件与位域布局）。
+* **对人类开发者——“把语法负担留给 AI，把直觉留给人类”**：
+  * 人类之所以下意识排斥新语言，是因为害怕重新背诵晦涩的底层语法细节；
+  * 但在 Jenny 的双平面分工下，**人类日常只需要读写 `.jni` 蓝图**——它的顶层是所有人都会写的原生 Markdown，内嵌的契约是直观的数学不等式（`requires amount > 0`），没有任何反直觉的符号体操；至于 `.jn` 的实现细节，则完全交给没有语言偏见的 AI 去编写。**人类无需对抗自己的思维定势，就能直接享受下一代 AI 原生语言带来的 10 倍工程生产力。**
+
+---
+
+## 三、Spinning Jenny 的五大核心架构创新
+
+### 亮点 1：`.jni` 文学化契约蓝图与 `.jn` 幕后实现物理分离（含零信任盲测防作弊）
+
+在传统语言中，文档注释（`///`）、接口声明、业务实现与单元测试全部挤在同一个文件里。而在 Jenny 中，每个模块由一对物理分离但由编译器强制配对的文件组成：
+
+* **`<module>.jni`（Literate Contract Blueprint，文学化契约蓝图）**：**人类与架构师唯一需要日常阅读和编写的文件。** 它的顶层直接就是原生标准 Markdown（告别丑陋的 `///` 注释前缀），内嵌两个正交的形式化围栏区：
+  * **第一章 ```` ```jenny_decl ````（声明与霍尔契约区）**：声明数据类型（含结构体不变量 `invariant`）、具名错误 `pub error`、以及函数签名与契约（`effects` 副作用清单、`requires` 前置条件、`ensures` 后置条件）；
+  * **第二章 ```` ```jenny_test ````（验收与测试区）**：支持极简的单行断言语法 `<expr> => <expected>`（或 `=> err(ErrorVariant)`）以及多行有状态测试 `test "<描述>" { ... }`。
+* **`<module>.jn`（Implementation Module，幕后实现文件）**：**由 AI 编码模型在幕后自动生成与维护的文件，人类日常无需打开。**
+
+让我们看一个真实的固定容量环形缓冲区（[`B01_ring_buffer`](../../benchmarks/seed_10/B01_ring_buffer/ring_buffer.jni)）在 Jenny 中的样子：
+
+#### 📄 人类主读的蓝图：`ring_buffer.jni`
+````markdown
+# B01: 固定容量环形缓冲区 (`RingBuffer`)
+
+本模块提供一个零堆分配、容量为 8 个 `i32` 元素的环形队列 `RingBuffer`。
+
+```jenny_decl
+module ring_buffer
+
+pub error RingError {
+    Full,
+    Empty,
+}
+
+pub struct RingBuffer {
+    pub data: [8]i32,
+    pub head: usize = 0,
+    pub tail: usize = 0,
+    pub len: usize = 0,
+    pub capacity: usize = 8,
+
+    invariant {
+        self.capacity == 8
+        self.len <= self.capacity
+        self.head < self.capacity
+        self.tail < self.capacity
+    }
+}
+
+impl RingBuffer {
+    pub fn new() -> RingBuffer
+        ensures result.len == 0 && result.capacity == 8
+
+    pub fn push(mut self, val: i32) -> void ! RingError
+        requires self.len < self.capacity else RingError.Full
+        ensures self.len == old(self.len) + 1
+
+    pub fn pop(mut self) -> i32 ! RingError
+        requires self.len > 0 else RingError.Empty
+        ensures self.len == old(self.len) - 1
+}
+```
+
+```jenny_test
+test "EX-B01-01: normal push, peek, pop and wrap-around" {
+    var rb = RingBuffer.new()
+    rb.push(10)!
+    rb.push(20)!
+    assert(rb.pop()! == 10)
+    assert(rb.pop()! == 20)
+}
+```
+````
+
+#### ⚙️ AI 生成的幕后实现：`ring_buffer.jn`
+```jenny
+module ring_buffer
+
+impl RingBuffer {
+    pub fn push(mut self, val: i32) -> void ! RingError {
+        self.data[self.tail] = val
+        self.tail = (self.tail + 1) % self.capacity
+        self.len += 1
+    }
+
+    pub fn pop(mut self) -> i32 ! RingError {
+        val item = self.data[self.head]
+        self.head = (self.head + 1) % self.capacity
+        self.len -= 1
+        return item
+    }
+}
+```
+
+注意看 `ring_buffer.jn` 里发生了什么：
+1. **零防御式样板代码**：`push` 和 `pop` 内部根本不需要手写 `if self.len >= self.capacity { return Err(...) }`！因为 `.jni` 蓝图中的 `requires self.len < self.capacity else RingError.Full` 会由编译器**自动织入函数入口**；`RingBuffer.new()` 甚至无需在 `.jn` 中手写，编译器根据结构体字段默认值自动合成并校验 `invariant`！
+2. **69.41% 跨模块上下文压缩与 ABI 编译防火墙**：当其他模块 `import ring_buffer` 时，只需向 LLM 上下文喂入 `ring_buffer.jni` 的 `jenny_decl` 区（相比喂入完整源码**节省 65.31% ~ 69.41% 的上下文 Token**）。同时，编译器的 `jni_abi_hash` 仅对 `jenny_decl` 计算哈希——**只要不改 `.jni` 接口，无论 AI 如何重构 `.jn` 内部算法，下游依赖模块 100% 零重新编译！**
+3. **零信任盲测隔离（`E0905`）与架构师根因审计（`RC1`–`RC3`）**：
+   * 许多 AI 编程工具在让模型写代码时把单元测试一起喂给模型，导致模型学会了“针对测试输入写 `if x == 42 { return 100 }`”的作弊套路（Reward Hacking）。
+   * Jenny 编译器在调用编码模型（Code Agent）时，通过 `stripJennyTestForAgent` **100% 物理剥离 `jenny_test` 章节**（编码模型只能看到 Markdown 规范与 `jenny_decl` 契约），并通过静态污点分析器 `E0905_TEST_LITERAL_OVERFITTING` 拦截任何针对测试专有字面量的硬编码分支。
+   * 如果编码模型在 3 轮编译修复（`Heal@3`）后仍未通过，编译器会自动唤醒拥有全视角的**架构设计模型（Architect Agent）执行根因定责审计**：精准判定究竟是 **蓝图契约欠规范（`RC1`）**、**测试用例自身写错（`RC2`）**，还是 **编码小模型陷入了算法死胡同（`RC3`）**。
+
+---
+
+### 亮点 2：向 `&'a mut` 说再见——无符号三态参数与双轨三态内存/闭包体系
+
+为什么大模型写 Rust 时频繁出现借用检查报错？因为 Rust 将“默认语义”设为**所有权转移（Move）**，迫使开发者在 80% 只是想“读一下数据”的场景下到处标注 `&T`，在修改时标注 `&mut T`，在结构体含切片时传染 `<'a>`。
+
+Jenny v2.0 彻底废除了 `&T`、`&mut T`、`&self`、`&mut self` 以及 `<'a>` 生命周期标注，用直觉化的**三态参数意图**与**双轨三态内存模型**取而代之：
+
+| 维度 | Jenny v2.0 语法 | 语义与底层 C99 降级机制 | 解决的 AI 痛点 |
+| :--- | :--- | :--- | :--- |
+| **参数模式 1（默认）** | **`x: T`** / **`self`** | **默认只读借用**（标量传值，结构体传 `const T*`） | **调用后原变量 100% 继续有效**，彻底根除 LLM 意外 Move 报错 |
+| **参数模式 2** | **`mut x: T`** / **`mut self`** | **排他可变借用**（降级为 C99 `T* __restrict`） | 显式标注原地修改，编译器静态拦截同调用处 `mut` 别名冲突（`E0202`） |
+| **参数模式 3** | **`own x: T`** / **`own self`** | **显式所有权移交**（消费后原绑定失效） | 仅在销毁或转移独占资源时书写，静态拦截消费后误用（`E0201`） |
+| **存储轨道 1** | **`T`** / **`fn(A) -> R`** | **栈值与自动推导视图**（含 `str`/`[]T` 自动识别为栈视图） | **免写 `<'a>`**！编译器自动禁止含切片视图或栈闭包装箱逃逸（`E0203`/`E0205`） |
+| **存储轨道 2** | **`*T`** / **`*in(arena) T`** / **`*fn[own ...]`** | **原生独占堆与区域池**（RAII 确定性级联析构 + $O(1)$ Arena） | 热路径零 GC 开销，作用域退出或异常传播时 100% 自动释放 |
+| **存储轨道 3** | **`^T`** / **`^fn(A) -> R`** | **托管共享句柄**（64KB Block Immix GC / WasmGC `structref`） | 双向链表（如 LRU Cache）与图结构无需 `Rc<RefCell<T>>` 或 `unsafe`，由 `effects [AllocGC]` 静态门控 |
+
+例如，在实现零拷贝 HTTP 协议解析器（[`B14_zero_copy_http_view`](../../benchmarks/stage2_mem/B14_zero_copy_http_view/http_view.jni)）时，包含 `str` 切片的 `HttpRequestView` 无需任何 `<'a>` 泛型参数，编译器自动将其推导为栈绑定视图，并在有人试图将其装箱到堆上（`*HttpRequestView`）时立即以 `E0203_VIEW_STRUCT_ESCAPE` 静态拦截。
+
+---
+
+### 亮点 3：受控副作用阻断（`mask [...]`）与编译期 `QF_LIA` 形式化边界证明器（`Jenny-BoundsProver`）
+
+在系统级编程中，有两个长期困扰语言设计者的两难困境：
+1. **副作用染色（Side-Effect Coloring）困境**：如果语言引入了静态副作用追踪（如 `effects [Sync]` 追踪互斥锁加锁、`effects [Unsafe]` 追踪底层免检指针/下标访问），一旦某个具体实现用了锁来保护内部缓存，难道顶层的抽象接口 `trait StorageEngine` 也要被迫加上 `effects [Sync]` 吗？
+2. **数组越界检查的性能 vs 安全困境**：默认数组访问 `buf[i]` 带有运行期边界检查；在高频热循环（如解码器每次读取 4 字节）中，我们希望在循环外做一次 `guard offset + 4 <= buf.len()`，然后在内部调用 0 开销的免检访问 `buf.get_unchecked(offset + 3)` 并把 `Unsafe` 副作用阻断在函数内部。**但编译器怎么知道你写的边界检查是 100% 完备的、没有漏掉负数下标？**
+
+Jenny v2.0 给出了一个极具独创性的答案：**`mask [...]` 受控副作用阻断 + 内嵌 `QF_LIA`（无量词线性整数算术）形式化边界证明器 `Jenny-BoundsProver`**：
+
+```jenny
+pub fn read_u32_le_fast(buf: []u8, offset: i64) -> i64 ! CodecError
+    effects [] // 对外完全纯净！内部 Unsafe 已被形式化证明并安全阻断
+    requires offset >= 0 && offset + 4 <= buf.len else CodecError.TruncatedFrame
+{
+    mask [Unsafe] {
+        // Jenny-BoundsProver 在编译期自动构造验证条件 (VCG)：
+        // (offset >= 0 && offset + 4 <= buf.len) ==> (0 <= offset + k < buf.len, k ∈ {0,1,2,3})
+        // 证明成立！允许零开销免检访问并阻断 Unsafe 向上传播：
+        val b0 = buf.get_unchecked(offset)
+        val b1 = buf.get_unchecked(offset + 1)
+        val b2 = buf.get_unchecked(offset + 2)
+        val b3 = buf.get_unchecked(offset + 3)
+        return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+    }
+}
+```
+
+**如果程序员或 AI 漏写了下界检查 `offset >= 0`（只写了 `guard offset + 4 <= buf.len`）会怎样？**
+`Jenny-BoundsProver` 会在毫秒级内证伪该蕴含式，抛出 `E0711_UNPROVEN_BOUNDS_CONTAINMENT` 编译错误，并**直接给出具体的数学越界反例**：
+> ❌ `E0711_UNPROVEN_BOUNDS_CONTAINMENT`: Bounds check `offset + 4 <= buf.len` does not mathematically entail `0 <= offset + 3 < buf.len`!  
+> **Counterexample**: `{ buf.len = 4, offset = -2 }` $\implies$ `offset + 3 = -2 + 3 = 1` while `offset = -2 < 0` (lower-bound violation!).  
+> **Suggested fix**: `requires offset >= 0 && offset + 4 <= buf.len`
+
+同样地，当使用 `mask [Sync]` 在内部消化互斥锁时，编译器会强制校验 **锁守卫零逃逸（`E0709_MASKED_LOCK_ESCAPE`）** 与 **临界区内外部调用告警（`W0710`）**，并将全包所有的 `mask [...]` 汇总至 `spindle audit` 的 `effect_mask_audit_signals` 报告中，让代码安全审计一目了然。
+
+---
+
+### 亮点 4：三层错误截断、64-bit 因果调用栈与“零编译器黑魔法”的白盒标准库 (`library/`)
+
+1. **一等公民 `pub error`、16 字节同构值级多态与三阶小载荷优化（SPO）**：
+   * Jenny 将纯业务枚举 `pub enum` 与错误类型 **`pub error XxxError`** 严格解耦；
+   * 所有具名错误 `E` 与顶层全截断错误 `AnyError`（简写为 `T!`）在底层共享完全同构的 **16 字节双寄存器 ABI `{ code: u64, payload: i64 }`**——这意味着从底层精确错误 `T ! IoError` 向上转型为领域混合错误 `T ! (OrderError | AnyError)` 或顶层 `T!`，**在机器码层面是 0 指令的 No-op！**
+   * 当错误沿 `?`、`.await?` 或跨协程 `spawn` 传播时，自动写入 Fiber-Local 的 16 槽位零分配环形缓冲 `ErrorTrace`（每帧仅 8 字节位域 `[fn_sym_id:32 | frame_kind:2 | await_state:10 | line_no:20]`），彻底攻克了异步状态机挂起恢复后物理调用栈丢失的难题。
+2. **拒绝格式串黑魔法：仅用 3 个分支的过程式 `@spin` 变参格式化器 (`std::str::fmt`)**：
+   * 在 C (`printf("%d")`) 或 Rust (`format!("{:?}")`) 中，格式化器依赖一套容易写错的格式串子语言与编译器内置特权宏。
+   * 在 Jenny 的 [`library/std/str/fmt.jni`](../../library/std/str/fmt.jni) 中，字符串采用 **16B 零拷贝切片 `str` + 24B 栈内联小字符串优化 `String`（$\le 22$ 字节 0 堆分配）** 双层设计，格式化器则是 100% 用 Jenny 自身语法写就的白盒 `@spin` 函数：
+   ```jenny
+   // 三层正交特征组合成联合类型约束 Formattable
+   pub type Formattable = FmtInto | ToStr | (FmtSpecInto, FmtSpec, ...i64)
+
+   @spin pub fn format_with(culture: Culture, ...args: Formattable) -> String {
+       var fb = FmtBuffer.in_arena(512)!
+       @spin for arg in args {
+           @spin if arg is (val_item, spec, ...params) {
+               val_item.fmt_spec_into(mut fb, culture, spec, ...params)!
+           } else if arg is FmtInto {
+               arg.fmt_into(mut fb, culture)!
+           } else if arg is ToStr {
+               fb.put_str(arg.to_str())!
+           }
+       }
+       val out = fb.to_sso_string()
+       fb.drop_fmt()
+       return out
+   }
+   ```
+   * 调用 `str::format("Key=", (48879, FmtSpec.HexLower, 4), " Count=", (1234567, FmtSpec.GroupedInt))` 时，编译器在入口静态校验每个参数是否满足 `Formattable`（未实现则抛出 `E0309`），随后按签名哈希单态化展开至 `.spun/` 目录，**全程 0 虚表分发、0 格式串解析开销、0 动态堆分配**！
+3. **声明式模式库 (`library/patterns/*.jnp`) 实现 11.37 倍手写代码压缩**：
+   * 编译器自身已被彻底剥离一切业务黑魔法——状态机（`fsm::state_machine`）、大端序二进制协议编解码（`codec::binary`）、CRUD 服务（`crud::service`）全部作为独立的 `.jnp` 白盒模式包存放在 [`library/patterns/`](../../library/patterns/README.md) 下。在 `B19`~`B21` 基准测试中，仅需几十个 Token 的 `@spin dsl` 或 `@apply` 声明即可自动合成完整实现，**手写实现 Token 压缩达 11.37 倍（精简 91.21%）**。
+
+---
+
+### 亮点 5：`Spindle` 白盒包管理、契约 SemVer 证明与统一 AST 归档 (`std.jnast`)
+
+传统包管理器（如 Cargo、npm、pip）本质上是“黑盒整包信任模型”：引入一个第三方包，你就默认赋予了它读写磁盘、发起网络请求的全部权限，且补丁升级（`1.2.0 -> 1.2.1`）全凭作者自觉，随时可能发生隐蔽的行为破坏。
+
+Jenny 的官方包管理器 **`Spindle`**（配置文件 `Tapestry.toml`、双哈希锁文件 `Tapestry.lock`）确立了五大白盒范式：
+1. **包级零信任副作用沙箱（`allow_effects`）与 Layer-0 内建边界审计（`E0510`）**：在 `Tapestry.toml` 中声明允许的副作用上限（如纯算法库 `allow_effects = ["Mutate", "AllocNative"]`），任何子模块一旦夹带 `Net`、`FS` 或绕过 [`std::rt::intrinsics`](../../library/std/rt/intrinsics.jni) 蓝图私自调用底层 C 运行时函数，`spindle audit` 立即以 `E0503` / `E0505` / `E0510` 静态阻断。
+2. **基于霍尔逻辑契约子类型的语义版本校验（`spindle semver-check`）**：
+   * 什么样的升级才是真正的向后兼容（Safe Patch Hot-Swap）？`Spindle` 不看版本号数字，而是形式化校验新旧 `.jni` 蓝图的霍尔契约满足子类型蕴含关系：
+     $$E_{\text{new}} \subseteq E_{\text{old}} \quad \land \quad \text{Req}_{\text{old}} \implies \text{Req}_{\text{new}} \quad \land \quad \text{Ens}_{\text{new}} \implies \text{Ens}_{\text{old}}$$
+   * 一旦新版偷偷扩大了副作用（`E0506`）、收紧了前置条件（`E0507`）、削弱了后置条件（`E0508`）或在差分回归中改变了行为（`E0509`），`spindle semver-check` **100% 自动拦截**。
+3. **“纯 `.jni` 蓝图 + 统一规范化 AST 归档 (`lib/std.jnast`)”发布模型**：
+   * `spindle pack` 打包发布的库仅包含只读 `.jni` 文学化契约蓝图与单一预编译 AST 归档文件 `lib/std.jnast`（**发布包携带 0 个散落的 `.jn` 源文件与 0 个 `.spun` 文件**）；
+   * 当开发者需要下钻调试某个模块的实现时，`spindle decompile --entry <mod>` 可在毫秒级内从 `std.jnast` **100% 无损反编译**还原出标准格式的 `.jn` 源码！
+
+---
+
+## 四、硬核实证数据：40 个模块、33,380 次契约 Fuzzing 与本地 3B 小模型 100% 自愈
+
+Jenny 绝不是停留在纸面上的概念草案。我们已经使用 **Node.js v24 原生模块化 TypeScript（[`compiler/src/`](../../compiler/README.md)，共 19 个正交模块，零第三方 npm 依赖）+ LLVM `clang -O3` C99 原生后端**，完整建成了涵盖 25 个核心系统微基准（`Jenny-Bench-25`：`B01`~`B25`）与 15 个真实标准库模块（`Jenny-Std`：`std::{rt, ffi, mem, collections, str, io, codec}`）的编译与验证闭环：
+
+### 4.1 Token 经济学与验证指标实测对比（Jenny vs Rust）
+
+| 评测维度 | `Jenny-Bench-25` (`B01`–`B25`) 实测结果 | `Jenny-Std` (15 个标准库模块) 实测结果 | 核心工程收益 |
+| :--- | :--- | :--- | :--- |
+| **实现代码压缩比 ($\text{TCR}_{\text{impl}}$)** | **`0.2197`** vs Rust 全量（`4,248` vs `19,339` tokens，**精简 78.03%**）<br>**`0.0879` (`11.37x`)** 于 `@spin` 声明式模块 | **`0.3896`** vs Rust 对标实现（`7,707` vs `19,784` tokens，**精简 61.04%**；`c_abi` 低至 `0.1786`） | AI 编码模型需要生成的幕后 `.jn` Token 数量减少 **60% ~ 90%**，生成速度与准确率大幅跃升 |
+| **跨模块上下文节省 ($\text{ECC}$)** | **`65.31%`**（相比自身总 Token）<br>**`69.41%`**（相比 Rust 生产代码） | 按需可达子图裁剪 (`spindle context --entry`) 剔除无关模块达 **`80.00%`** | 同等 Context Window 容量下，架构/编码模型可容纳 **3 ~ 5 倍**规模的系统调用图 |
+| **原生沙箱与契约 Fuzzing** | **`25/25`** 模块 `clang -O3` 编译通过<br>**`49/49`** `@example` 通过 | **`15/15`** 模块（含 **327 条形式化契约**）编译通过<br>**`30/30`** `@example` 通过 | 全仓 **40/40** 模块、**79/79** 测试用例、**33,380 次 `--fuzz`**（含 30,000 步有状态容器序列）**0 内存泄漏** |
+| **故障变异与安全门禁拦截** | **18/18 (100%)** 语言级故障变异拦截（Stage 1~4，含 `E0309`、`E0709`、`E0711`） | **6/6 (100%)** 供应链变异拦截 + **4/4 (100%)** SemVer 破坏性升级拦截 | 任何违背契约、所有权、副作用边界或 SemVer 兼容性的代码均无法逃过编译器门禁 |
+
+### 4.2 本地 3B 参数小模型 (`qwen2.5-coder:3b`) 编译闭环自愈实证
+
+为了验证 Jenny 是否真正降低了小尺寸编码模型的心智负担，我们在单张消费级笔记本显卡（RTX 3050 4GB VRAM）上运行仅 **30 亿参数（3B Q4_K_M）** 的本地开源小模型 `qwen2.5-coder:3b`，在不做任何微调（Zero-Shot + 390 tokens 语法速查卡）的条件下，让其根据 `.jni` 蓝图独立补全 `B01`~`B25` 的 `.jn` 实现：
+
+* **首轮直出（`Pass@1`）**：**50.0%（9 / 18）** 一次编译并跑通全部契约沙箱；
+* **两轮编译器反馈自愈（`Heal@2`）**：借助编译器输出的 `--ai-json` 结构化修复处方（精确指出违例行、错误码与建议替换片段），通过率在 2 轮内直接跃升至 **100.0%（18 / 18 全部编译通过并满足所有形式化契约）**！
+* **符号幻觉率（`SHR`）**：全过程 `&T` / `&mut T` / `<'a>` 借用符号幻觉率为 **0.0%**。
+
+---
+
+## 五、未来发展规划：从 `v0.1` 原型走向 `v1.0` 自举与多智能体软件工厂
+
+Spinning Jenny 遵循严格的 **“小步快跑、实证驱动（Empirical Co-Design）”** 演进路线图（详见 [`ROADMAP.md`](../../ROADMAP.md)）：
+
+```mermaid
+flowchart TD
+    V01["🟢 v0.1 (Jenny-Proto) —— 已完成 ✅\n• 语言核心 v2.0 规范 (00~13 分卷) 与 25 个微基准 (B01~B25)\n• C99 原生后端、.jni ABI 防火墙与本地 3B 模型 100% Heal@2 验证"]
+    V02["🟡 v0.2 (Jenny-Std) —— 当前主力推进阶段 🎯\n• 已完成 alpha1/alpha2：15 个核心 std 模块 (327 条契约)、Spindle 白盒包管理、\n  QF_LIA 边界证明器、零信任盲测隔离与模块化 TypeScript 编译器 (compiler/src/)\n• 下一阶段 (v0.2-beta/release)：完成 std::core (7模块)、std::thread (4模块)、\n  std::fiber (4模块) 共 30 模块 558 个正交 API 闭环 + 跨语言同模型反事实对比实验"]
+    V03["🔵 v0.3 (Jenny-Fiber & WasmGC & RLVR)\n• 免 Pin 可重定位 Continuation 异步状态机与结构化并发铁三角\n  (SyncContext + CompletionCell + FiberScope)\n• WasmGC 原生后端 (将 ^T 直接映射为 WasmGC structref)\n• 编译器内嵌可验证奖励强化学习飞轮 (Compiler-in-the-Loop GRPO / RLVR)"]
+    V04["🟣 v0.4 (Jenny-Ecosystem & Dynamic Hot-Swap)\n• 操作系统标准库扩展 std::{fs, net, time, process}\n• 语义契约驱动的原生动态链接与零泄漏热替换 (Jenny-Dylib, 模块十三)\n• VS Code / Antigravity 交互式契约覆盖率与架构审计工作台"]
+    V10["🏁 v1.0 (Jenny-SelfHost)\n• 基于 std::* 用 Jenny 语言自身重写编译器前端与契约证明器 (jennyc-self)\n• 发布开源微调编码小模型权重与生产级多智能体软件工厂 (Architect + Coder + Auditor)"]
+
+    V01 --> V02 --> V03 --> V04 --> V10
+```
+
+### 近期重点里程碑展望
+
+1. **`v0.2` 收官战：`library/std/` 10 大核心子域 30 模块（558 个正交 API）全量建成与跨语言反事实实验**
+   * 我们已经通过奥卡姆剃刀原则规划了 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 的 10 大正交子域（`core`、`rt`、`ffi`、`mem`、`collections`、`str`、`io`、`codec`、`thread`、`fiber`），目前已完成前 15 个模块（`169 / 558` API，Stage 1 核心路径 100% 跑通）。
+   * 接下来将重点攻克：
+     * **`std::core` 七大语言原语底座**：含 16 字节同构 `Error`/`ErrorTrace`（支持三阶载荷优化 SPO）、一等公民多元组 `Tuple<...Ts>` 以及 16 字节免装箱受控动态类型 `Any`（安全桥接 Python `PyObject*` / JS `externref` / 动态 JSON）；
+     * **Layer 3 `std::thread` 底层硬件原子与四道防死锁体系**：落地 `@non_suspendable` 静态禁止持 OS 锁跨 `.await`（`E0705`）、`sync::lock_pair` 地址全序加锁与 $<30\text{ns}$ 等待图环路死锁检测；
+     * **Layer 4 `std::fiber` 免 `Pin` 结构化并发铁三角**：落地四大显式调度上下文 `SyncContext`（含支持 100% 确定性并发重放的 `DeterministicSim` 虚拟时钟沙箱）、一次性异步事件槽 `CompletionCell<T ! E>` 与结构化并发保育院 `FiberScope`。
+   * 同时开展严谨的**同模型跨语言反事实对照实验（Jenny `std` vs Rust `std` vs Go）**，用实测数据量化 Jenny 在相同 3B/7B 模型下的生成通过率与自愈轮次优势。
+2. **`v0.3`：WasmGC 双后端与 PL-LLM 强化学习飞轮（Compiler-in-the-Loop RLVR）**
+   * 除了现有的 C99/LLVM 原生后端外，新增 **WasmGC 后端**，将 Jenny 的托管共享句柄 `^T` 零胶水映射为 WebAssembly GC 标准引用类型 `structref`，实现浏览器与云原生沙箱中的亚毫秒级冷启动；
+   * 将 Jenny 编译器的静态诊断、契约沙箱、边界证明器与 `E0905` 反作弊审计器直接封装为 **强化学习可验证奖励函数（RLVR Reward Environment）**，通过 QLoRA SFT + GRPO 训练专属于 Jenny 的轻量级开源编码模型——让语言设计与模型训练形成正向自进化飞轮。
+3. **`v0.4` ~ `v1.0`：语义契约驱动的动态热替换（`Jenny-Dylib`）与编译器自举（`jennyc-self`）**
+   * 落地《模块十三：语义契约驱动的原生动态链接、优雅降级与零泄漏热替换架构》（[`13_dynamic_linking_and_semantic_hotswap.md`](../design/specs/13_dynamic_linking_and_semantic_hotswap.md)），让运行中的 7x24 小时核心服务能够在 `spindle semver-check` 形式化契约证明的护航下，安全执行模块级热升级与违约毫秒级自动回滚；
+   * 最终在 `v1.0` 实现编译器自举（`jennyc-self`），建成 **“人类定义 `.jni` 蓝图 $\rightarrow$ 多智能体自动合成与证明 `.jn` $\rightarrow$ 原生高性能机器码交付”** 的下一代软件工业母机。
+
+---
+
+## 六、结语：重新夺回人类对软件架构的掌控权
+
+260 年前，詹姆斯·哈格里夫斯发明了“珍妮纺纱机（Spinning Jenny）”，将人类从繁重、重复的手工捻线体力劳动中解放出来，开启了机械化纺织与第一次工业革命。
+
+今天，在 AI 浪潮席卷软件工程的十字路口，我们不认为工程师的未来是退化为“对着聊天框祈祷 AI 别写错的 Prompt 调优员”，也不认为人类应该继续把生命消耗在手写内存生命周期符号与防御式样板代码上。
+
+**人类的智慧应当聚焦于最高维度的系统架构、领域建模与契约边界（`.jni`）；繁琐的底层代码编织（`.jn`）应当交给高吞吐的编码模型；而正确性的底线，必须由零信任的形式化编译器（`jenny` & `spindle`）用数学与契约牢牢捍卫。**
+
+欢迎来到 **Spinning Jenny** 的世界——让我们一起，将人类意图与 AI 智慧，编织成真正可靠的未来软件。
+
+---
+
+### 🔗 延伸阅读与快速体验
+
+* **项目全局路线图**：[`ROADMAP.md`](../../ROADMAP.md)
+* **设计哲学与六大核心法则**：[`docs/design/哲学与总纲.md`](../design/哲学与总纲.md)
+* **语言规范全卷索引（Module 00 ~ 13）**：[`docs/design/specs/00_index_and_overview.md`](../design/specs/00_index_and_overview.md)
+* **学术技术论文（中 / 英）**：[`spinning_jenny_paper_zh.md`](../paper/spinning_jenny_paper_zh.md) · [`spinning_jenny_paper_en.md`](../paper/spinning_jenny_paper_en.md)
+* **三行命令本地体验 Jenny 模块化 TypeScript 编译器**：
+  ```powershell
+  # 1. 编译全仓 40 个模块，运行 79 个 @example 契约沙箱与 18 项语言级变异测试
+  node compiler/src/jenny.ts --mutate
+
+  # 2. 运行 33,380 次契约性质与有状态容器 Fuzzing
+  node compiler/src/jenny.ts --fuzz
+
+  # 3. 运行 Spindle 供应链审计、包级变异测试与契约 SemVer 校验
+  node compiler/src/jenny.ts audit
+  node compiler/src/jenny.ts semver-check
+  ```

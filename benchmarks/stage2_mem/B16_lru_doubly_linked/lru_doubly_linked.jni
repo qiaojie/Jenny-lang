@@ -1,4 +1,4 @@
-# B16: 托管共享句柄 (`^T`) 双向链表 LRU 节点互指与静态 `AllocGC` 效应 (`LruDoublyLinked`)
+# B16: 托管共享句柄 (`^T`) 双向链表 LRU 节点互指与静态 `AllocGC` 副作用 (`LruDoublyLinked`)
 
 本模块演示 Stage 2 (`Jenny-Mem v0.3`) 的 **托管共享堆句柄（`^T`）** 与 **`effects [AllocGC]` 静态能力契约**，正面解决 Safe Rust 中编写双向链表被迫引入 `Rc<RefCell<Node>>` + `Weak<RefCell<Node>>` 的高幻觉痛点：
 1. **`LruNode`**：包含 `key: i64`、`val_data: i64`，以及双向互指句柄 `prev: ^LruNode?` 与 `next: ^LruNode?`。
