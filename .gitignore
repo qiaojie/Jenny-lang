@@ -30,3 +30,6 @@ Thumbs.db
 
 # Open-source release repo (separate git repo, not tracked here)
 public/
+
+
+docs/archive
