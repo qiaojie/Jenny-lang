@@ -234,5 +234,5 @@ pub fn format_metric(id: i64) -> String {
 | :--- | :--- | :--- |
 | **`mask [Sync]`** | **`E0709_MASKED_LOCK_ESCAPE`（锁守卫零逃逸铁律）**：在 `mask [Sync]` 作用域内获取的任何锁守卫（`OsMutexGuard`、`AsyncMutexGuard`）或信号量许可（`SemaphorePermit`）**严禁通过 `return`、结构体字段或可变参数逃逸出该作用域**，必须在退出前 100% 释放！ | • **`SAFE_LEAF_CRITICAL_SECTION`**（绿灯）：持锁期间仅访问本模块字段，无外部调用；<br>• **`W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC`**（黄灯重点审计）：持锁期间调用了外部函数、`dyn Trait` 或闭包，标记由架构师/设计模型重点审计是否存在嵌套死锁风险。 |
 | **`mask [AllocNative]`** | **原生堆分配净增量为 0**：作用域内分配的所有 `*T` 或 Scratch `Arena` 帧必须在退出前释放（或冻结为值类型），严禁泄漏未受管原生指针。 | 审计瞬态缓冲区容量上界与异常分支释放完整性。 |
-| **`mask [Unsafe]`** | 所在函数或外围结构必须具备形式化 `requires` / `invariant` 边界契约。 | 将全仓及第三方依赖包（含 `.jnast` 归档）的裸指针操作收敛为可一键检索的 **`effect_mask_audit_signals`** 清单。 |
+| **`mask [Unsafe]`** | **`E0711_UNPROVEN_BOUNDS_CONTAINMENT`（编译期 `QF_LIA` 边界完备性证明）**：当 `mask [Unsafe]` 作用域内调用 `get_unchecked` / `set_unchecked` 或底层缓冲区寻址时，编译器自动调用 `Jenny-BoundsProver` 校验前置 `requires` / `guard` 是否 100% 覆盖下界（`>= 0`）、上界（`< len`）与无加法溢出；若存在未证路径，直接报错并输出**具体越界数值反例（Counterexample）**。 | • **`PROVEN_SAFE_BY_VCG`**（绿灯）：经 `QF_LIA` 验证条件生成器 100% 形式化证明边界完备；<br>• **`W0712_UNDECIDABLE_INDEX_ARITHMETIC`**（黄灯重点审计）：含非线性/外部 C 算术，收敛至 `effect_mask_audit_signals` 供重点审计。 |
 

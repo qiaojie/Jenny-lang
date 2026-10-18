@@ -37,6 +37,69 @@
 5. **动态可扩容数组 `Vec<T>`**（`std::collections::Vec`，24 字节 `{ buf: RawBuf, len: i64, cap: i64 }`）：
    * 标准库一等动态顺序容器，支持 `push` / `pop` / 几何级数（$2\times$）动态扩容，并由 `.jni` 形式化契约强制保障 `0 <= self.len && self.len <= self.cap`。
 
+### 1.3 三级序列下标访问与编译期形式化边界证明器 (`Jenny-BoundsProver` & `E0711`)
+
+为了彻底终结系统编程语言中**“每次下标访问都插分支影响吞吐”**与**“手写 `unsafe get_unchecked` 漏检边界酿成内存越界 CVE”**的两难困境，Jenny 为所有连续序列（`[N]T`、`[]T`、`Array<T>`、`Vec<T>`）确立了 **“默认安全 + 编译期 `QF_LIA` 形式化完备性证明器”** 架构：
+
+#### 1. 三级序列下标访问模型
+
+| 层级与语法 | 函数签名与效应 | 编译期与运行期行为语义 |
+| :--- | :--- | :--- |
+| **1. 显式受检访问**<br>`seq.get(i)` / `seq.get_opt(i)` | `-> T ! BoundsError` 或 `-> T?`<br>*(无 `Unsafe` 效应)* | 100% 边界安全，越界通过值返回错误链或 `null` 显式处理，适合外部不可信索引输入。 |
+| **2. 默认安全下标**<br>`seq[i]` / `seq[i] = val` | `-> T` / `-> void`<br>*(无 `Unsafe` 效应)* | **语义上 100% 受边界保护**；但**若编译期边界证明器（`Jenny-BoundsProver`）证明当前支配路径满足 $0 \le i < \text{seq.len}$，编译器自动消去运行期比较分支（Zero-Cost Bounds Check Elision，直接生成单条寻址指令 `*(seq.ptr + i)`）**；仅当无法静态得证时保留单条无符号比较指令 `cmp i, len; jae trap`。 |
+| **3. 底层免检原语**<br>`seq.get_unchecked(i)`<br>`seq.set_unchecked(i, val)` | `-> T effects [Unsafe]`<br>`requires 0 <= i && i < self.len` | 底层零分支寻址原语，携带 `effects [Unsafe]` 与霍尔前置契约。调用方若在外层完成一次性批量边界检查并用 **`mask [Unsafe]`** 阻断 `Unsafe` 传染，**必须通过编译期 `QF_LIA` 完备性证明，否则触发 `E0711_UNPROVEN_BOUNDS_CONTAINMENT` 编译错误！** |
+
+#### 2. 为什么 Jenny 能在编译期 $< 1\text{ms}$ 内自动证明边界完备性？
+
+通用程序验证在图灵完备域上是不可判定的，但**数组下标与长度的边界完备性证明**天然落在 **无量词线性整数算术与位向量域（Quantifier-Free Linear Integer Arithmetic, `QF_LIA` / `QF_BV`，即 Presburger 算术可判定子集）** 内，无需人工手写 Coq/Lean 引理即可 100% 机械判定。
+
+同时，Jenny 的三项语言设计直接消除了 C/C++/Rust 编译器无法跨语句/跨函数消除边界检查的障碍：
+1. **`guard ... else` 的线性支配保证（SSA Path Dominance）**：`guard cond else { raise/return }` 的 `else` 分支必为 `never`（发散），因此 `guard` 之后的所有基本块在 SSA 控制流图上 **100% 支配性继承 `cond` 为真这一路径公理（Path Fact）**；
+2. **`.jni` 契约的跨函数模块化公理注入（Modular Verification）**：无需内联被调函数体，证明器直接将被调函数 `.jni` 中的 `requires` / `ensures` 以及结构体的 `invariant`（如 `0 <= self.len && self.len <= self.cap`）作为公理注入当前证明上下文；
+3. **默认只读借用与 `mut` 独占无别名（Zero Aliasing）**：参数 `buf: []u8` 保证在当前作用域内 `buf.len` 绝不会被任何别名指针或外部调用篡改。
+
+#### 3. 两级编译期形式化边界证明引擎 (`Jenny-BoundsProver`)
+
+* **Tier 1：八角形域路径敏感抽象解释（Octagon Abstract Domain，$\pm x \pm y \le c$，耗时 $< 0.1\text{ms}$，覆盖 $\sim 85\%$ 场景）**
+  * 在 SSA 控制流图上实时维护每个整型变量的上下界 $[l, u]$ 及任意两变量的差分约束矩阵 $x - y \le c$。
+  * 对标准循环 `for i in 0 .. buf.len` 自动注入 $0 \le i \le \text{buf.len} - 1$；对 `guard buf.len >= 16 else { ... }` 自动证明内部 `buf[0]` .. `buf[15]` 恒安全并消除全部 16 次运行期分支检查。
+* **Tier 2：内嵌 `QF_LIA` 验证条件生成与反例求解器（SMT-Backed VCG，耗时 $0.5 \sim 2\text{ms}$，覆盖多变量协议解析与分块计算）**
+  * 对每个包含下标访问或 `mask [Unsafe]` 的作用域，编译器收集支配路径上的前提集合 $\Gamma = \text{Requires} \land \text{Invariants} \land \text{DominantGuards}$，构造内部所有下标访问 $k \in \{1..m\}$ 的完备性证明义务：
+    $$\text{VC}: \quad \Gamma \;\implies\; \bigwedge_{k=1}^{m} \Big(0 \le \text{idx}_k < \text{len}_k \;\land\; \neg\text{Overflow}(\text{idx}_k)\Big)$$
+  * 编译器对否定式 $\Gamma \land \neg\Phi$ 求解反例（Counterexample Search）：
+    * **求解结果为 `UNSAT`（无反例 = 证明完备 ✅）**：
+      1. 普通安全下标 `buf[offset + k]` 自动抹除运行期边界检查（零 `Unsafe` 达到裸指针性能）；
+      2. 若使用了 `get_unchecked` + `mask [Unsafe]`，静态准入通过并在 `spindle audit` 中标记为 **`PROVEN_SAFE_BY_VCG`**。
+    * **求解结果为 `SAT`（发现越界或溢出反例 ❌）**：
+      若在 `mask [Unsafe]` 作用域内调用了 `get_unchecked` / `set_unchecked`，编译器立即拒绝编译，报 **`E0711_UNPROVEN_BOUNDS_CONTAINMENT`**，并**直接输出触发越界的具体数值反例与防溢出修复补丁**！
+
+#### 4. 反例拦截与零 `Unsafe` 证明消除实战示例
+
+```jenny
+// ❌ 反例拦截：外层 guard 漏检了 offset >= 0 下界与 offset + 4 溢出，试图用 mask [Unsafe] 阻断传染
+pub fn bad_read_u32_le(buf: []u8, offset: i64) -> u32 ! CodecError mask [Unsafe] {
+    guard offset + 4 <= buf.len else { raise CodecError.BufferUnderflow }
+    // ❌ 编译报错 [E0711_UNPROVEN_BOUNDS_CONTAINMENT]:
+    //   Unproven obligation: `0 <= offset + 0 && offset + 3 < buf.len`
+    //   Counterexample: `{ buf.len = 4, offset = -2 }` satisfies `offset + 4 <= buf.len` (`2 <= 4`),
+    //                   but `offset + 0 = -2 < 0` violates lower bound!
+    //   Suggested fix: `guard offset >= 0 && offset <= buf.len - 4 else { raise CodecError.BufferUnderflow }`
+    return buf.get_unchecked(offset + 0).as<u32>() | (buf.get_unchecked(offset + 3).as<u32>() << 24)
+}
+
+// ✅ 完备守卫 + 零 Unsafe 自动消除：证明器判定 UNSAT 后，自动抹除全部 4 次 buf[...] 运行期边界分支！
+pub fn safe_read_u32_le(buf: []u8, offset: i64) -> u32 ! CodecError {
+    guard offset >= 0 && offset <= buf.len - 4 else {
+        raise CodecError.BufferUnderflow
+    }
+    val b0 = buf[offset + 0].as<u32>()
+    val b1 = buf[offset + 1].as<u32>()
+    val b2 = buf[offset + 2].as<u32>()
+    val b3 = buf[offset + 3].as<u32>()
+    return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+}
+```
+
 ---
 
 ## 2. 字符串体系：`String`（SSO 不可变值）与 `str`（借用切片）

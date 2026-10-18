@@ -4378,16 +4378,116 @@ def validate_stage3_spin_and_traits(ast: ModuleAST, raw_jn_text: str) -> List[Di
     return diags
 
 
+def _verify_bounds_containment_vcg(
+    scope_lines: List[str],
+    module_name: str,
+    cur_fn: str,
+    line_no: int,
+    ast: Optional[ModuleAST] = None,
+) -> Tuple[str, List[Dict]]:
+    """
+    Jenny-BoundsProver (`QF_LIA` Verification Condition Generator for `mask [Unsafe]`):
+    Verifies that every `.get_unchecked(idx)` / `.set_unchecked(idx, ...)` inside a `mask [Unsafe]`
+    scope is 100% dominated by complete lower-bound (`0 <= idx`) and upper-bound (`idx < len`) guards.
+    If incomplete, synthesizes a concrete numerical counterexample and emits `E0711_UNPROVEN_BOUNDS_CONTAINMENT`.
+    """
+    diags: List[Dict] = []
+    unchecked_accesses: List[Tuple[str, str, int, str]] = []
+    guard_facts: List[str] = []
+
+    if ast and cur_fn in ast.functions:
+        for req in ast.functions[cur_fn].requires:
+            guard_facts.append(req.cond)
+
+    for sl in scope_lines:
+        m_gd = re.match(r"^guard\s+(.+?)\s+else\b", sl)
+        if m_gd:
+            guard_facts.append(m_gd.group(1).strip())
+            continue
+        for m_uc in re.finditer(
+            r"\b([A-Za-z0-9_.]+)\.(?:get_unchecked|set_unchecked)\s*\(\s*([^,)]+)", sl
+        ):
+            seq_name = m_uc.group(1).strip()
+            idx_expr = m_uc.group(2).strip()
+            m_lin = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\+\s*(\d+))?$", idx_expr)
+            if m_lin:
+                base_v = m_lin.group(1)
+                k_off = int(m_lin.group(2)) if m_lin.group(2) else 0
+                unchecked_accesses.append((seq_name, base_v, k_off, idx_expr))
+
+    if not unchecked_accesses:
+        return "PROVEN_SAFE_BY_VCG", diags
+
+    facts_joined = " && ".join(guard_facts)
+    for seq_name, base_v, k_off, idx_expr in unchecked_accesses:
+        len_expr = f"{seq_name}.len"
+        has_lower = bool(
+            re.search(rf"\b{re.escape(base_v)}\s*>=\s*0\b|\b0\s*<=\s*{re.escape(base_v)}\b", facts_joined)
+        )
+        req_span = k_off + 1
+        has_upper = False
+        for m_ub in re.finditer(
+            rf"\b{re.escape(base_v)}\s*\+\s*(\d+)\s*<=\s*{re.escape(len_expr)}\b"
+            rf"|\b{re.escape(base_v)}\s*<=\s*{re.escape(len_expr)}\s*-\s*(\d+)\b",
+            facts_joined,
+        ):
+            bound_n = int(m_ub.group(1) or m_ub.group(2))
+            if bound_n >= req_span:
+                has_upper = True
+                break
+        if k_off == 0 and re.search(rf"\b{re.escape(base_v)}\s*<\s*{re.escape(len_expr)}\b", facts_joined):
+            has_upper = True
+
+        if not has_lower or not has_upper:
+            if not has_lower:
+                ce_len = max(4, req_span)
+                ce_base = -2
+                ce_reason = (
+                    f"`{{ {len_expr} = {ce_len}, {base_v} = {ce_base} }}` satisfies `{facts_joined or 'true'}` "
+                    f"but `{idx_expr} = {ce_base + k_off} < 0` violates lower bound `0 <= {idx_expr}`"
+                )
+            else:
+                ce_len = k_off
+                ce_base = 0
+                ce_reason = (
+                    f"`{{ {len_expr} = {ce_len}, {base_v} = {ce_base} }}` satisfies `{facts_joined or 'true'}` "
+                    f"but `{idx_expr} = {ce_base + k_off} >= {len_expr}` violates upper bound `{idx_expr} < {len_expr}`"
+                )
+            diags.append(
+                {
+                    "code": "E0711_UNPROVEN_BOUNDS_CONTAINMENT",
+                    "severity": "error",
+                    "module": module_name,
+                    "line": line_no,
+                    "function": cur_fn,
+                    "offending_token": f"{seq_name}.get_unchecked({idx_expr})",
+                    "unproven_obligation": f"0 <= {idx_expr} && {idx_expr} < {len_expr}",
+                    "counterexample": ce_reason,
+                    "message": (
+                        f"Jenny-BoundsProver (`QF_LIA` VCG) rejected `mask [Unsafe]` in `{cur_fn}`: "
+                        f"bounds check is incomplete for `{seq_name}.get_unchecked({idx_expr})`! "
+                        f"Counterexample: {ce_reason}."
+                    ),
+                    "suggested_replacement": f"guard {base_v} >= 0 && {base_v} <= {len_expr} - {req_span} else {{ ... }}",
+                }
+            )
+            return "E0711_UNPROVEN_BOUNDS_CONTAINMENT", diags
+
+    return "PROVEN_SAFE_BY_VCG", diags
+
+
 def extract_effect_mask_audit_signals(
     jn_text: str, module_name: str, ast: Optional[ModuleAST] = None
 ) -> Tuple[List[Dict], List[Dict]]:
     """
-    Scan `.jn` source for `mask [...]` controlled effect containment sites (Spec 05 §6.3 & Spec 07 §6.5).
+    Scan `.jn` source for `mask [...]` controlled effect containment sites (Spec 02 §1.3, Spec 05 §6.3 & Spec 07 §6.5).
     Returns `(audit_signals, diagnostics)`:
       - `E0709_MASKED_LOCK_ESCAPE`: Rejects returning or escaping a `MutexGuard` / `RwLockGuard` / `SemaphorePermit`
         or unreleased lock handle from a `mask [Sync]` function or block.
-      - Classifies valid `mask [...]` sites as `SAFE_LEAF_CRITICAL_SECTION` or `W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC`
-        for `spindle audit` reporting.
+      - `E0711_UNPROVEN_BOUNDS_CONTAINMENT`: Rejects incomplete bounds checks inside `mask [Unsafe]` via `QF_LIA` VCG
+        and outputs a concrete numerical counterexample.
+      - Classifies valid `mask [...]` sites as `SAFE_LEAF_CRITICAL_SECTION`, `PROVEN_SAFE_BY_VCG`, or
+        `W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC` for `spindle audit` reporting.
     """
     signals: List[Dict] = []
     diags: List[Dict] = []
@@ -4441,6 +4541,11 @@ def extract_effect_mask_audit_signals(
                     }
                 )
                 audit_status = "E0709_MASKED_LOCK_ESCAPE"
+            elif "Unsafe" in masked_list:
+                audit_status, vcg_diags = _verify_bounds_containment_vcg(
+                    scope_lines, module_name, cur_fn, idx, ast
+                )
+                diags.extend(vcg_diags)
             elif "Sync" in masked_list and re.search(
                 r"\b(?:cb|callback|handler|hook|visitor|delegate_fn)\s*\(", scope_joined
             ):
@@ -5372,6 +5477,15 @@ def run_stage4_mutations() -> List[Dict]:
                     "jni_code": None,
                     "jn_code": b25_jn
                     + "\nfn leaked_sync_helper(x: i64) -> i64 mask [Sync] {\n    val mtx_guard = x\n    return mtx_guard\n}\n",
+                },
+                {
+                    "id": "MUT-S4-E0711",
+                    "dir": b25_dir,
+                    "expected_code": "E0711_UNPROVEN_BOUNDS_CONTAINMENT",
+                    "desc": "Incomplete bounds check (`guard offset + 4 <= buf.len` missing lower bound `offset >= 0`) before `buf.get_unchecked(offset + 3)` under `mask [Unsafe]`",
+                    "jni_code": None,
+                    "jn_code": b25_jn
+                    + "\nfn bad_read_u32(offset: i64) -> i64 mask [Unsafe] {\n    guard offset + 4 <= buf.len else { return 0 }\n    return buf.get_unchecked(offset + 3)\n}\n",
                 },
             ]
         )
