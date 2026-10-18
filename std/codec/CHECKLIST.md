@@ -14,13 +14,13 @@
 
 ## 2. 模块阶段完备度汇总 (`Module Stage Summary`)
 
-| 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (定长编解码) | Stage 4 (v1.0 加固) | 模块总进度 |
+| 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (窥视/预检) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::codec::varint`** | [`varint.jni`](./varint.jni) | `7 / 7` ✅ | `0 / 8` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **7 / 18** (`38.9%`) |
+| **`std::codec::varint`** | [`varint.jni`](./varint.jni) | `7 / 7` ✅ | `0 / 8` 🎯 | `0 / 1` ⏳ | `0 / 0` ⏳ | **7 / 16** (`43.8%`) |
 
 ---
 
-## 3. `std::codec::varint` 四阶段 API 清单 (`7 / 18`)
+## 3. `std::codec::varint` 四阶段 API 清单 (`7 / 16`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `zigzag_encode(val: i64) -> i64`
@@ -32,7 +32,7 @@
 * `[x]` `VarintStream.drop_stream(mut self) -> i64`
 
 ### 🎯 Stage 2：生产核心方法面补齐 (`0 / 8` 待完成)
-> **意图说明**：补齐编码长度预计算（`encoded_size_u64`/`encoded_size_sint64`）、零容量构造、空判断、有符号整数一步 ZigZag+LEB128 编解码（`encode_sint64`/`decode_sint64`）、读偏移回绕与清空重置。
+> **意图说明**：补齐编码长度预计算（`encoded_size_u64`/`encoded_size_sint64`）、零容量构造、空判断、有符号整数一步 ZigZag+LEB128 编解码（`encode_sint64`/`decode_sint64`）、读偏移回绕与清空重置（定长小端序读写统一归口于 `IoCursor`，不在 `VarintStream` 中重复）。
 * `[ ]` `encoded_size_u64(val: i64) -> i64 ! CodecError` — *契约：`requires val >= 0 else CodecError.NegativeUnsigned`，`ensures result >= 1 && result <= 10`*
 * `[ ]` `encoded_size_sint64(val: i64) -> i64` — *契约：`ensures result >= 1 && result <= 10`*
 * `[ ]` `VarintStream.new() -> VarintStream` — *契约：`ensures result.read_off == 0 && result.write_off == 0 && result.buf.cap == 0`*
@@ -42,9 +42,5 @@
 * `[ ]` `VarintStream.rewind_read(mut self) -> i64` — *契约：`ensures self.read_off == 0 && self.write_off == old(self.write_off)`*
 * `[ ]` `VarintStream.clear(mut self) -> i64` — *契约：`ensures self.read_off == 0 && self.write_off == 0`*
 
-### ⏳ Stage 3：定长 32 位小端序混合编解码 (`0 / 2` 待完成)
-* `[ ]` `VarintStream.encode_fixed32_le(mut self, val: i64) -> i64 ! CodecError`
-* `[ ]` `VarintStream.decode_fixed32_le(mut self) -> i64 ! CodecError`
-
-### ⏳ Stage 4：首字节窥视与自动 RAII (`0 / 1` 待完成)
+### ⏳ Stage 3：首字节非破坏性窥视 (`0 / 1` 待完成)
 * `[ ]` `VarintStream.peek_byte(self) -> i64 ! CodecError`

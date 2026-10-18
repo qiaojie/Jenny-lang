@@ -1373,7 +1373,7 @@ def cmd_std_check(
     manifest = parse_tapestry_toml(pkg_dir / "Tapestry.toml")
     mod_map: Dict[str, Dict[str, str]] = manifest["modules"]
 
-    domains_order = ["rt", "ffi", "mem", "collections", "str", "io", "codec"]
+    domains_order = ["core", "rt", "ffi", "mem", "collections", "str", "io", "codec"]
     if target_domain:
         domains_order = [d for d in domains_order if d == target_domain]
 
@@ -1421,28 +1421,56 @@ def cmd_std_check(
         for s in (1, 2, 3, 4)
     }
 
-    for mod_id, paths in mod_map.items():
+    all_mod_ids = list(dict.fromkeys(list(stage_plan_by_mod.keys()) + list(mod_map.keys())))
+
+    for mod_id in all_mod_ids:
         mod_domain = mod_id.split("::")[1] if "::" in mod_id else ""
         if target_domain and mod_domain != target_domain:
             continue
         if target_mod and mod_id != target_mod:
             continue
 
-        jni_path = pkg_dir / paths["jni"]
-        jn_path = pkg_dir / paths["jn"]
-        jni_text = jni_path.read_text(encoding="utf-8")
-        jn_text = jn_path.read_text(encoding="utf-8") if jn_path.exists() else ""
+        paths = mod_map.get(mod_id)
+        if paths and (pkg_dir / paths["jni"]).exists():
+            jni_path = pkg_dir / paths["jni"]
+            jn_path = pkg_dir / paths["jn"]
+            jni_text = jni_path.read_text(encoding="utf-8")
+            jn_text = jn_path.read_text(encoding="utf-8") if jn_path.exists() else ""
 
-        ast = jf.parse_jni_blueprint(jni_text)
-        jf.attach_jn_implementations(ast, jn_text)
-        fenced_code = jf.extract_jenny_fenced_code(jni_text)
+            ast = jf.parse_jni_blueprint(jni_text)
+            jf.attach_jn_implementations(ast, jn_text)
+            fenced_code = jf.extract_jenny_fenced_code(jni_text)
 
-        live_jni_fns = {k: f for k, f in ast.functions.items() if "__spin_" not in k}
-        live_jn_fns = {
-            k: f
-            for k, f in live_jni_fns.items()
-            if f.extern_c_sym or any(l.strip() for l in f.body_lines)
-        }
+            live_jni_fns = {k: f for k, f in ast.functions.items() if "__spin_" not in k}
+            live_jn_fns = {
+                k: f
+                for k, f in live_jni_fns.items()
+                if f.extern_c_sym or any(l.strip() for l in f.body_lines)
+            }
+            contract_cnt = (
+                sum(len(s.invariants) for s in ast.structs.values())
+                + sum(len(f.requires) + len(f.ensures) for f in ast.functions.values())
+            )
+            has_manual_drop = any(
+                f.name.startswith("drop_") or f.name == "release"
+                for f in ast.functions.values()
+            )
+            has_auto_drop = any(
+                f.name == "drop" and any(p.name == "self" and p.mode == "own" for p in f.params)
+                for f in ast.functions.values()
+            )
+            has_generics = bool(re.search(r"struct\s+\w+\s*<|fn\s+\w+\s*<", fenced_code))
+            has_iter_fn = "iter fn " in fenced_code
+            ex_cnt = len(ast.examples)
+        else:
+            live_jni_fns = {}
+            live_jn_fns = {}
+            contract_cnt = 0
+            has_manual_drop = False
+            has_auto_drop = False
+            has_generics = False
+            has_iter_fn = False
+            ex_cnt = 0
 
         mod_stages_plan = stage_plan_by_mod.get(mod_id, {1: [], 2: [], 3: [], 4: []})
         stages_detail: Dict[str, Dict] = {}
@@ -1478,28 +1506,13 @@ def cmd_std_check(
                 "missing_apis": missing_sigs,
             }
 
-        contract_cnt = (
-            sum(len(s.invariants) for s in ast.structs.values())
-            + sum(len(f.requires) + len(f.ensures) for f in ast.functions.values())
-        )
-        has_manual_drop = any(
-            f.name.startswith("drop_") or f.name == "release"
-            for f in ast.functions.values()
-        )
-        has_auto_drop = any(
-            f.name == "drop" and any(p.name == "self" and p.mode == "own" for p in f.params)
-            for f in ast.functions.values()
-        )
-        has_generics = bool(re.search(r"struct\s+\w+\s*<|fn\s+\w+\s*<", fenced_code))
-        has_iter_fn = "iter fn " in fenced_code
-
         gates = {
             "G1_stage2_api_complete": stages_detail.get("Stage_2", {}).get("completion_pct", 0.0) == 100.0,
             "G2_contracts_verified": contract_cnt > 0,
-            "G3_raii_auto_drop": has_auto_drop or (not has_manual_drop),
+            "G3_raii_auto_drop": (has_auto_drop or (not has_manual_drop)) and (mod_jn_total > 0),
             "G4_generic_or_utf8": has_generics,
             "G5_zero_alloc_iter": has_iter_fn,
-            "G6_bidirectional_examples": len(ast.examples) >= 2,
+            "G6_bidirectional_examples": ex_cnt >= 2,
         }
 
         module_reports.append(
@@ -1512,7 +1525,7 @@ def cmd_std_check(
                 "target_apis": mod_planned_total,
                 "completion_pct": round((mod_jn_total / mod_planned_total) * 100.0, 1) if mod_planned_total else 100.0,
                 "formal_contracts": contract_cnt,
-                "examples_count": len(ast.examples),
+                "examples_count": ex_cnt,
                 "gates": gates,
                 "stages": stages_detail,
             }

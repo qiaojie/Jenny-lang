@@ -24,7 +24,9 @@
 ### 1.2 元组、固定长度数组、切片与动态数组的正交区分
 为了消除 C/C++/Go 中数组与切片概念混淆的痛点，Jenny 严格区分以下四种序列/聚合形态：
 
-1. **元组 `(T1, T2, ...)`**：匿名积类型，按值内联在栈或父结构体中，支持 `.0`、`.1` 下标访问与模式解构。
+1. **元组 `(T1, T2, ...)` 与 `std::core::tuple` 白盒底座**：
+   * 匿名积类型，按值内联在栈或父结构体中，支持 `.0`、`.1` 下标访问、`val (a, b) = pair` 解构绑定与多返回值。
+   * **语法糖与标准库白盒同构**：二元组 `(A, B)`、三元组 `(A, B, C)` 及多元组 `(T1, T2, ...)` 在前端解糖为 `std::core::tuple` 中的 `Pair<A, B>`、`Triple<A, B, C>` 及 `@spin` 编译期变参生成的 `Tuple<...Ts>`，天然具备按位比较（`Eq`）、字典序比较（`Ord` / `lex_cmp`）与复合键哈希（`Hash` / `hash_combine`）契约，可直接作为 `HashMap` 复合键或排序键使用。
 2. **固定长度值数组 `[N]T`**（如 `[4]f32`、`[256]u8`）：
    * 编译期已知长度 `N`（`usize` 常量），**100% 内联存储在栈上或结构体内部**，无任何额外堆分配或头信息。
    * 与 C 语言数组 `T[N]` 的物理内存布局完全一致，可直接嵌入 `@repr(C) struct` 零拷贝传给 C 函数。
@@ -121,12 +123,12 @@ val cfg = HttpClientConfig {
 
 ---
 
-## 4. 和类型：`enum`（代数数据类型与内存空位优化）
+## 4. 和类型：`enum`（代数数据类型、空位优化与 `error` 职责解耦）
 
-### 4.1 统一和类型定义
+### 4.1 统一和类型定义与 `enum` / `error` 严格解耦
 Jenny 的 `enum` 既是传统的 C 风格枚举，也是完整的代数和类型（Tagged Union），每个变体（Variant）可携带无负载、元组负载或具名结构体负载：
 
-```rust
+```jenny
 pub enum NetEvent {
     Connected,                                      // 单元变体
     Ping(u64),                                      // 元组负载变体
@@ -134,17 +136,25 @@ pub enum NetEvent {
 }
 ```
 
-### 4.2 递归数据类型与空位优化 (Niche Optimization)
+> **核心语义边界：`pub enum`（纯数据状态）vs `pub error`（具名错误域）**
+> * **`pub enum`** 专用于表达业务状态、AST 节点与代数数据变体，编译器使用紧凑连续序号（`0, 1, 2...`）作为局部判别式以支持极速跳转表（Jump Table）；
+> * **`pub error`**（详见[模块五 §2.3](./05_errors_and_effects.md)）专用于声明具名错误类型（如 `pub error ParseError { EmptyInput, Overflow }`）。编译器为 `pub error` 自动生成全局防冲突的 **64 位复合错误码 `[TypeHash32 | VariantHash32]`**、自动合成 `std::core::error::Error` Trait 并绑定 16 槽位线程局部调用栈轨迹（`ErrorTrace`）。**严禁将普通 `enum` 用于 `T ! E` 错误签名或 `raise` 语句！**
+
+### 4.2 递归数据类型与三层可空架构 (`T?` + `std::core::option::Option<T>` + 空位优化)
 1. **直观的递归定义**：得益于显式的 `*T` 与 `^T`，定义 AST 或树结构时无需像 Rust 那样套一层 `Box<T>`，直接用 `*Expr`（原生堆树，可配合 `*in(arena)`）或 `^Expr`（GC 托管树）：
-   ```rust
+   ```jenny
    pub enum Expr {
        Number(f64),
        Add { left: ^Expr, right: ^Expr },
    }
    ```
-2. **零开销可空优化（Niche Filling）**：
-   * 内置可空类型 `T?` 本质上是 `enum Option<T> { Some(T), None }`（字面量 `null` 即 `None`）。
-   * 当 `T` 为非空指针/引用类型（`*U`、`^U`、`&U`、`&mut U`、函数指针）时，编译器保证 **`(*U)?` 与 `*U` 的物理大小严格相等（64 位下均为 8 字节）**，直接使用全零地址 `0x0` 表示 `null`。
+2. **三层可空架构（语法糖优先 + 白盒契约底座 + 后端空位优化）**：
+   * **第 1 层（一等语法糖）**：日常代码一律书写 `T?`、字面量 `null`、空值合并 `x ?? default` 与模式窄化 `if x is Some(v)`，拒绝冗长的 `std::optional<T>` 模板噪音；
+   * **第 2 层（`std::core::option` 白盒契约底座）**：拒绝编译器黑盒魔法！`T?` 在前端确定性解糖为 `std::core::option::Option<T>`（其 `.jni` 蓝图完整定义了 `is_some`、`is_none`、`unwrap_or`、`map`、`and_then`、`ok_or` 等霍尔契约方法，对 LLM 100% 白盒可见）；
+   * **第 3 层（后端 Niche Optimization 空位填充）**：
+     * 当 `T` 为非空指针/句柄（`*U`、`^U`、函数指针）时，编译器利用全零地址 `0x0` 表示 `None`（`null`），保证 **`(*U)?` 与 `*U` 物理大小严格相等（64 位下均为 8 字节，零额外 Tag 开销）**；
+     * 当 `T` 为 `bool` 或有限枚举时，利用非法位模式（如 `0x02`）表示 `None`（大小仍为 1 字节）；
+     * 当 `T` 为普通满位宽值类型（如 `i64`）时，降级为 `{ tag: u8, val: T }` 带标签联合体。
 
 ---
 
@@ -156,8 +166,8 @@ pub enum NetEvent {
 * **强制穷尽性（Exhaustiveness）**：编译器静态验证 `match` 必须覆盖所有可能的变体或数值区间，遗漏分支将直接报错（AI 诊断器自动生成缺失分支骨架）。
 * **支持嵌套解构、守卫条件（`if`）与区间匹配**：
 
-```rust
-pub fn describe_event(ev: &NetEvent) -> String {
+```jenny
+pub fn describe_event(ev: NetEvent) -> String {
     return match ev {
         NetEvent.Connected => "已连接",
         NetEvent.Ping(ms) if ms > 1000 => "高延迟心跳: " + ms.to_string(),
@@ -171,7 +181,7 @@ pub fn describe_event(ev: &NetEvent) -> String {
 当仅需在 `if` 或 `while` 中判断单个分支并提取内部变量时，使用符合自然语言直觉的 **`is` 运算符**。
 * **核心优势**：`x is Pattern` 本身是一个返回 `bool` 的表达式，**可以直接与 `&&` 逻辑与运算符串联组合**，提取出的绑定变量在右侧 `&&` 条件及后续 `{ ... }` 块中直接生效！
 
-```rust
+```jenny
 // 自然流畅：模式解构与布尔条件无缝串联（无需像 Rust 那样受困于 if let 链）
 if ev is NetEvent.Message { sender, payload } && payload.len > 0 {
     process_payload(sender, payload)
@@ -188,7 +198,7 @@ if user.email is Some(addr) && addr.ends_with("@jenny.dev") {
 * `else` 块内**必须以改变控制流的语句结尾**（`return`、`raise`、`break`、`continue` 或返回 `never` 的函数），编译器强制校验。
 * 解构绑定的变量在 `guard` 语句之后的**整个当前外层作用域内直接可用**。
 
-```rust
+```jenny
 pub fn handle_packet(ev: NetEvent) -> usize ! NetError {
     // 若不匹配 Message，立即在 else 中提前中断；若匹配，sender 与 payload 直接在下方主干作用域生效！
     guard ev is NetEvent.Message { sender, payload } else {
@@ -202,3 +212,37 @@ pub fn handle_packet(ev: NetEvent) -> usize ! NetError {
     return payload.len
 }
 ```
+
+---
+
+## 6. 语言语法糖白盒底座与跨语言动态桥接 (`std::core` & `Any`)
+
+### 6.1 `std::core` 七大语言原语白盒蓝图映射表
+Jenny 坚持 **“编译器前端语法糖 + `std::core` 白盒 `.jni` 契约 + 后端寄存器级布局优化”** 的统一架构，绝不将基础类型原语藏入不可见的编译器黑盒：
+
+| 语言语法糖 / 原语 | `std::core` 白盒模块 | 核心类型与契约能力 |
+| :--- | :--- | :--- |
+| `T?`, `null`, `??` | `std::core::option` | `Option<T>`（`Some(T)` / `None`），空位优化（Niche Optimization） |
+| `T ! E`, `?`, `!` | `std::core::result` | `Result<T, E>`（`Ok(T)` / `Err(E)`），双寄存器返回 ABI |
+| `pub error`, `T!` | `std::core::error` | `Error` Trait、64 位 `[TypeHash32 \| VariantHash32]`、16 字节 `AnyError`、16 槽位 `ErrorTrace` 调用栈环 |
+| `(A, B)`, `(A, B, C)` | `std::core::tuple` | `Pair<A, B>`、`Triple<A, B, C>`、`@spin` 变参 `Tuple<...Ts>`、字典序比较 `lex_cmp` 与复合哈希 `hash_combine` |
+| `a..b`, `a..=b` | `std::core::range` | `Range`（半开/闭区间转换、`len`、`contains`、`clamp`、`overlap`） |
+| `==`, `<`, `<=`, `>` | `std::core::cmp` | `Ordering`（`Less`/`Equal`/`Greater`）、`Eq`/`Ord`/`Hash`/`Clone`/`Drop` Trait、`min`/`max`/`clamp` |
+| 动态语言/异构值交互 | `std::core::any` | 16 字节免装箱强校验动态值容器 `Any`（含 `AnyKind.Extern` 外部宿主句柄） |
+
+### 6.2 受控动态类型 `std::core::any::Any`（零装箱 16 字节值 + 外部动态句柄桥接）
+在与 Python（`PyObject*`）、JavaScript / TypeScript（Wasm `externref` / `napi_value`）、Lua 或无 Schema 的 JSON / MessagePack / LLM Tool-Calling 参数交互时，静态结构体无法预先穷尽动态树结构。但若像 TypeScript `any` 那样允许静默跳过类型检查，又会彻底摧毁静态类型安全。
+
+为此，Jenny 在 `std::core::any` 中提供**受控、零隐式污染、免堆装箱的 16 字节 `Any` 值类型**（注意：`Any` 是标准库显式类型而非泛滥关键字）：
+
+1. **16 字节栈内联物理布局（标量 100% 零堆分配）**：
+   * `{ kind: AnyKind (u32), aux: u32, payload: u64 }`（共 16 字节，2 个 64 位寄存器直接传值）：
+     * `AnyKind.Null (0)`：空值；
+     * `AnyKind.Bool (1)` / `AnyKind.Int (2)` / `AnyKind.Float (3)`：`bool`、`i64`、`f64` 直接内联存储在 `payload` 64 位槽中，**绝不像 Java/Python 那样为整数分配堆对象（Zero Boxing）**；
+     * `AnyKind.Str (4)` / `AnyKind.List (5)` / `AnyKind.Map (6)`：引用 SSO 字符串、托管动态列表或键值字典；
+     * `AnyKind.Extern (7)`：携带 `runtime_id: u32`（标识宿主引擎：如 `1 = CPython`、`2 = WasmExternRef`、`3 = QuickJS/V8`）与 64 位不透明宿主句柄 `handle: u64`。
+2. **三大安全铁律（防止动态类型污染静态核心）**：
+   * **禁止隐式赋予静态类型**：`val x: i64 = dyn_val` 直接触发编译期类型错误，彻底杜绝 TypeScript `any` 的传染性失控；
+   * **强制显式模式窄化或契约解包**：必须通过 `if dyn_val is Any.Int(n)`、`match dyn_val` 或带前置契约的 `dyn_val.as_i64()?`（失败返回 `TypeError.KindMismatch`，自动记录 `ErrorTrace` 调用栈）才能进入静态代码域；
+   * **零拷贝跨语言宿主桥接**：Python C-API 返回的 `PyObject*` 或 Wasm 传入的 `externref` 可直接封装为 `Any.from_extern(runtime_id, handle)` 在管道中流转，仅在提取具體字段时按需窄化。
+

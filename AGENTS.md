@@ -44,7 +44,7 @@
    * 具名函数（`fn`）若返回非 `void`，必须显式书写 `return expr`；
    * 废除 `? :` 三元运算符（统一使用 `if c { a } else { b }` 值表达式）；
    * 模式测试与提前返回统一使用 `if x is Pattern` 与 `guard x is Pattern else { ... }`（严禁使用 `if let`）；
-   * 错误签名按层级选用：底层 `T ! E`、抽象接口/领域层 `T ! (BizError | AnyError)`、顶层简写 `T!`；
+   * **具名错误类型必须使用专属关键字 `pub error XxxError { ... }` 声明**（普通 `pub enum` 仅用于业务数据/状态，严禁将普通 `enum` 用于 `T ! E` 或 `raise`）；错误签名按层级选用：底层 `T ! E`、抽象接口/领域层 `T ! (BizError | AnyError)`、顶层简写 `T!`；
    * 编译期元编程与条件编译统一使用 `@spin`（`@spin fn`、`@spin dsl { ... }`、`@spin if`），落盘目录为 `.spun/`（严禁使用旧名 `@meta` 或 `#if`）。
 
 ---
@@ -53,9 +53,11 @@
 
 1. **小步快跑，数据说话**：
    * 任何新语法提案或编译器特性修改，优先在 `benchmarks/seed_10/` 上衡量五大指标（**TCR** Token 压缩比、**ECC** 上下文容量、**$\text{Pass}@1 / \text{Heal}@k$**、**SHR** 幻觉率、**HCS** 人类可读性）。
-2. **保持 `MEMORY.md` 实时更新**：
+2. **标准库 (`std/`) 分形迭代 Checklist 纪律**：
+   * 推进任何 `std/` 子域开发或裁剪时，必须遵循 [`std/CHECKLIST.md`](./std/CHECKLIST.md) 与各子目录 `std/<domain>/CHECKLIST.md` 的四阶闭环（`Plan Checklist -> .jni Blueprint -> .jn Implementation -> spindle std-check Verify`），严禁无契约盲写或堆积非正交冗余 API。
+3. **保持 `MEMORY.md` 实时更新**：
    * 每当完成一个里程碑、拍板一项新的语言设计调整、或跑出一组新的基准实验数据后，Agent 必须主动将关键结论更新至 [`MEMORY.md`](./MEMORY.md)。
-3. **保持规范文档一致性**：
+4. **保持规范文档一致性**：
    * 若语言特性发生演进，必须同步更新 `docs/design/specs/` 下对应的分卷文档以及 `00_index_and_overview.md`，绝不允许文档间出现互相矛盾的旧语法。
-4. **仓库内 Markdown 链接一律使用相对路径**：
+5. **仓库内 Markdown 链接一律使用相对路径**：
    * 在项目仓库内落盘的所有 `.md` 文档（如 `README.md`、`AGENTS.md`、`MEMORY.md`、`docs/**/*.md`）中，文档间引用**必须使用标准相对路径**（如 `./docs/design/哲学与总纲.md` 或 `../plan/stage0_jenny_nano_plan.md`），**严禁在仓库 `.md` 文件内写入 `file:///f:/...` 本机绝对路径或 URL 编码的乱码文件名**，以保证 Git 仓库跨平台与 GitHub/GitLab 渲染的可移植性（仅在对话框聊天回复中才使用 IDE 要求的 `file:///` 链接）。

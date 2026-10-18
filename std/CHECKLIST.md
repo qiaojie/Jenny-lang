@@ -53,23 +53,24 @@ flowchart LR
 
 | 层级 | 子域目录 | 子域分级清单路径 (`L2 Checklists`) | 包含模块 (`L3 Modules`) | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/RAII) | Stage 4 (v1.0 加固) | 总进度 |
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Layer 0**<br>*(底座层)* | **`std::rt`** | 📄 **[`./rt/CHECKLIST.md`](./rt/CHECKLIST.md)** | `intrinsics` | `22 / 22` ✅ | `0 / 5` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **22 / 32** (`68.8%`) |
-| **Layer 0**<br>*(底座层)* | **`std::ffi`** | 📄 **[`./ffi/CHECKLIST.md`](./ffi/CHECKLIST.md)** | `c_abi` | `13 / 13` ✅ | `0 / 7` 🎯 | `0 / 2` ⏳ | `0 / 2` ⏳ | **13 / 24** (`54.2%`) |
-| **Layer 1**<br>*(内存层)* | **`std::mem`** | 📄 **[`./mem/CHECKLIST.md`](./mem/CHECKLIST.md)** | `raw_buf`, `arena` | `14 / 14` ✅ | `0 / 15` 🎯 | `0 / 4` ⏳ | `0 / 3` ⏳ | **14 / 36** (`38.9%`) |
-| **Layer 2**<br>*(容器与文本层)* | **`std::collections`** | 📄 **[`./collections/CHECKLIST.md`](./collections/CHECKLIST.md)** | `vec`, `vec_deque`, `hash_map`, `lru_cache` | `45 / 45` ✅ | `0 / 38` 🎯 | `0 / 12` ⏳ | `0 / 7` ⏳ | **45 / 102** (`44.1%`) |
-| **Layer 2**<br>*(容器与文本层)* | **`std::str`** | 📄 **[`./str/CHECKLIST.md`](./str/CHECKLIST.md)** | `str_view`, `string_buf`, `fmt` | `46 / 46` ✅ | `0 / 26` 🎯 | `0 / 7` ⏳ | `0 / 5` ⏳ | **46 / 84** (`54.8%`) |
-| **Layer 3**<br>*(流与编解码层)* | **`std::io`** | 📄 **[`./io/CHECKLIST.md`](./io/CHECKLIST.md)** | `cursor`, `buf_io`, `path_buf` | `22 / 22` ✅ | `0 / 24` 🎯 | `0 / 6` ⏳ | `0 / 4` ⏳ | **22 / 56** (`39.3%`) |
-| **Layer 3**<br>*(流与编解码层)* | **`std::codec`** | 📄 **[`./codec/CHECKLIST.md`](./codec/CHECKLIST.md)** | `varint` *(及扩展 `hex_base64`, `json_scan`)* | `7 / 7` ✅ | `0 / 8` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **7 / 18** (`38.9%`) |
-| **合计** | **7 大现有子域** | **15 个已建核心模块** | — | **`169 / 169` (100%)** | **`0 / 123` (0%)** | **`0 / 36` (0%)** | **`0 / 24` (0%)** | **`169 / 352` (`48.01%`)** |
+| **Layer 0**<br>*(语言原语层)* | **`std::core`** | 📄 **[`./core/CHECKLIST.md`](./core/CHECKLIST.md)** | `option`, `result`, `error`, `tuple`, `range`, `cmp`, `any` | `0 / 53` 🎯 | `0 / 33` ⏳ | `0 / 13` ⏳ | `0 / 7` ⏳ | **0 / 106** (`0.0%`) |
+| **Layer 0**<br>*(底座原语层)* | **`std::rt`** | 📄 **[`./rt/CHECKLIST.md`](./rt/CHECKLIST.md)** | `intrinsics` | `22 / 22` ✅ | `0 / 5` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **22 / 32** (`68.8%`) |
+| **Layer 0**<br>*(底座 FFI 层)* | **`std::ffi`** | 📄 **[`./ffi/CHECKLIST.md`](./ffi/CHECKLIST.md)** | `c_abi` | `13 / 13` ✅ | `0 / 5` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **13 / 21** (`61.9%`) |
+| **Layer 1**<br>*(内存层)* | **`std::mem`** | 📄 **[`./mem/CHECKLIST.md`](./mem/CHECKLIST.md)** | `raw_buf`, `arena` | `14 / 14` ✅ | `0 / 9` 🎯 | `0 / 3` ⏳ | `0 / 3` ⏳ | **14 / 29** (`48.3%`) |
+| **Layer 2**<br>*(容器与文本层)* | **`std::collections`** | 📄 **[`./collections/CHECKLIST.md`](./collections/CHECKLIST.md)** | `vec`, `vec_deque`, `hash_map`, `lru_cache` | `45 / 45` ✅ | `0 / 32` 🎯 | `0 / 13` ⏳ | `0 / 5` ⏳ | **45 / 95** (`47.4%`) |
+| **Layer 2**<br>*(容器与文本层)* | **`std::str`** | 📄 **[`./str/CHECKLIST.md`](./str/CHECKLIST.md)** | `str_view`, `string_buf`, `fmt` | `46 / 46` ✅ | `0 / 23` 🎯 | `0 / 7` ⏳ | `0 / 3` ⏳ | **46 / 79** (`58.2%`) |
+| **Layer 3**<br>*(流与编解码层)* | **`std::io`** | 📄 **[`./io/CHECKLIST.md`](./io/CHECKLIST.md)** | `cursor`, `buf_io`, `path_buf` | `22 / 22` ✅ | `0 / 18` 🎯 | `0 / 6` ⏳ | `0 / 5` ⏳ | **22 / 51** (`43.1%`) |
+| **Layer 3**<br>*(流与编解码层)* | **`std::codec`** | 📄 **[`./codec/CHECKLIST.md`](./codec/CHECKLIST.md)** | `varint` *(注：`hex_base64`/`json_scan` 剥离至外部用户包)* | `7 / 7` ✅ | `0 / 8` 🎯 | `0 / 1` ⏳ | `0 / 0` ⏳ | **7 / 16** (`43.8%`) |
+| **合计** | **8 大核心子域** | **22 个模块 (15 已建 + 7 `core` 待建)** | — | **`169 / 222` (`76.13%`)** | **`0 / 133` (`0%`)** | **`0 / 48` (`0%`)** | **`0 / 26` (`0%`)** | **`169 / 429` (`39.39%`)** |
 
-*(注：待建扩展子域 `std::core`、`std::math`、`std::time`、`std::fs`、`std::env`、`std::fiber` 在启动对应子目录建设时，按同一规范在各自子目录下创建 `CHECKLIST.md`。)*
+*(注：待建平台与并发子域 `std::math`、`std::time`、`std::fs`、`std::env`、`std::fiber` 在启动对应子目录建设时，按同一规范在各自子目录下创建 `CHECKLIST.md`。)*
 
 ---
 
 ## 4. 子 Agent 并行派发与闭环验收规程 (`Subagent Parallel Dispatch SOP`)
 
 当主 Agent 调度子 Agent 按阶段推进标准库建设时：
-1. **按子目录精准派发**：每个子 Agent 绑定一个独立子目录（如 `collections`、`str`、`mem`、`io`），仅加载该子目录下的 `CHECKLIST.md` 与对应 `.jni`/`.jn`/`.rs` 文件；
+1. **按子目录精准派发**：每个子 Agent 绑定一个独立子目录（如 `core`、`collections`、`str`、`mem`、`io`），仅加载该子目录下的 `CHECKLIST.md` 与对应 `.jni`/`.jn`/`.rs` 文件；
 2. **严格执行 `规划 -> .jni -> .jn -> 验收` 闭环**：
    * 先更新 `<mod>.jni` 增补目标 Stage 的函数签名、霍尔契约（`requires` / `ensures`）与 `@example`；
    * 再在 `<mod>.jn` 与 `<mod>.rs` 中实现具体逻辑；

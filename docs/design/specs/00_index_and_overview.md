@@ -23,13 +23,13 @@
 1. **[模块一：AI 原生双轨内存与参数意图模型 (v2.0)](./01_memory_and_ownership.md)**
    * **彻底废除 `&T` / `&mut T` / `&*T` 套娃引用类型**！解耦为“三态存储拓扑（`T` 值/视图、`*T` 原生独占堆、`^T` 托管共享堆）”与“三态参数传递意图（**默认只读借用**、`mut` 原地修改、`own` 显式移交所有权）”；编译器自动推导含切片的栈绑定视图（免手写 `view struct` 与 `'a`）、三轨闭包生命期（`fn` / `*fn[own]` / `^fn`）、`iter fn (yield)`、可插拔 Immix GC / ARC、`*in(arena)` 与 `@scoped` 线性资源。
 2. **[模块二：基础类型系统与代数数据类型 (ADT)](./02_types_and_adt.md)**
-   * 标量类型与 `.as<T>()` 显式转换、`[N]T` vs `[]T` vs `Array<T>`、24 字节 SSO 不可变 `String` 与 `str`、`struct` 字段默认值、三态接收者适配（`self` / `mut self` / `own self`）、带负载和类型 `enum` 与 8 字节空位优化、`match` 穷尽匹配、`is` 模式条件测试运算符、`guard ... else` 线性守卫。
+   * 标量类型与 `.as<T>()` 显式转换、元组与 `std::core::tuple`、`[N]T` vs `[]T` vs `Array<T>`、24 字节 SSO 不可变 `String` 与 `str`、`struct` 字段默认值、三态接收者适配（`self` / `mut self` / `own self`）、带负载和类型 `enum`（与 `pub error` 职责解耦）、`T?` 三层可空架构（`std::core::option` 白盒契约 + 8 字节空位优化）、`match` 穷尽匹配、`is` 模式条件测试、`guard ... else` 线性守卫、以及 `std::core` 七大语言原语白盒底座与 16 字节免装箱受控动态类型 `std::core::any::Any`。
 3. **[模块三：词法、正交语法与控制流](./03_syntax_and_control_flow.md)**
    * `val` / `var`、无分号续行规则、废除 `? :` 与 `++`、具名函数强制显式 `return`、`if/else` 与 `match` 值表达式、`for .. in` 与 `while` 唯一循环原语、100% 收口于 `drop(own self)` 的 RAII（不设 `defer`）、`fn(x) => ...` 闭包与 `*fn[own ptr]` 捕获、`x |> f(a, _)` 管道操作符。
 4. **[模块四：Trait 契约、泛型系统与容器适配](./04_traits_and_generics.md)**
    * `trait` 关联类型与直观的 `T.Item` 点号投影、`delegate` 自动组合委托、包级孤儿规则、`@operator("+")` 方法注解与高内聚领域接口（`Numeric`/`Comparable`）、动态多态胖指针（`dyn Trait` / `*dyn Trait` / `^dyn Trait`）、Debug 默认字典传递 + Release 单态化 + `^T` 同构指针擦除、内建三态合成特征（`TrivialCopy`/`UniqueMove`/`GcTrace`）。
 5. **[模块五：三层渐进式错误截断与静态副作用契约系统 (v2.0)](./05_errors_and_effects.md)**
-   * 三层错误截断体系：底层精确错误 `T ! E`、抽象接口/领域层混合截断 `T ! (BizError | AnyError)`、顶层全截断简写 `T!`（`T ! AnyError`）；16 字节寄存器小错误内联优化（零堆分配）、`if err is SpecificError` 动态向下还原、线程局部零成本错误传播轨迹栈（Error Trace RingBuffer）、以及 `effects [IO, Async, Parallel, AllocGC, Unsafe]` 静态能力契约。
+   * 一等公民 `pub error` 具名错误声明关键字與 64 位复合防冲突编码 `[TypeHash32 | VariantHash32]`；三层错误截断体系：底层精确错误 `T ! E`、抽象接口/领域层混合截断 `T ! (BizError | AnyError)`、顶层全截断简写 `T!`（`T ! AnyError`）；16 字节寄存器 `AnyError` 内联优化（零堆分配）、`if err is SpecificError` 动态向下还原、具名错误与 `AnyError` 全覆盖的线程局部零分配调用栈环（16 槽位 `ErrorTrace` RingBuffer）、以及 `effects [IO, Async, Parallel, AllocGC, Unsafe]` 静态能力契约。
 6. **[模块六：`@spin` 编译期白盒元编程](./06_spin_metaprogramming.md)**
    * `@spin fn` + 参数化 `@apply`、块级声明式 `@spin dsl { ... }`、`@spin expr`、`@spin if` 特征裁剪、纯增量追加原则（严禁篡改原结构体已声明字段）、**五级 `@spin` AOP 切面织入与代码埋点架构（`L1` 全局/构建级 `Tapestry.toml` 含 `AllocNative` 内存分配审计、`L2` 包/模块树级 `pkg.jni`、`L3` 源码文件级、`L4` 类型/函数级与 `@no_apply` 豁免、`L5` 语句/块级原地展开及五级洋葱嵌套次序）**、**按需零对象头类型反射与契约感知反射（`@target ty_meta: SpinType` + `ty_meta.invariants`）**、`.spun/<module>.spun.jn` 白盒落盘与 `.jenny-cache/spin/` 去重、`jenny distill` 共性代码反向提炼、100% 确定性 Meta-VM 沙箱。
 7. **[模块七：并发模型（`Fiber`、结构化异步与无数据竞争并行）](./07_concurrency_and_fiber.md)**
@@ -53,7 +53,7 @@
 
 下面这段代码完整呈现了我们在 10 大模块中敲定的 AI 原生规范（注意：**全篇零 `&` 借用符号，默认传参即只读借用，修改标 `mut`，移交所有权标 `own`**）：
 
-```rust
+```jenny
 module audio_weaver
 
 import c "samplerate.h" as libsr
@@ -79,8 +79,8 @@ import std::parallel::{par_map, collect}
     }
 }
 
-// 2. 代数错误定义（支持 ? 运算符自动升级子错误变体）
-pub enum AudioError {
+// 2. 一等具名错误定义（使用专属 error 关键字，自动生成 64 位防碰撞码并绑定 ErrorTrace 调用栈）
+pub error AudioError {
     Io(IoError),
     EmptyFrame,
     ResampleFailed(i32),

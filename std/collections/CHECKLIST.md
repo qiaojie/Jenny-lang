@@ -16,15 +16,15 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/Iter) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::collections::vec`** | [`vec.jni`](./vec.jni) | `14 / 14` ✅ | `0 / 12` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | **14 / 32** (`43.8%`) |
-| **`std::collections::vec_deque`** | [`vec_deque.jni`](./vec_deque.jni) | `13 / 13` ✅ | `0 / 9` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **13 / 26** (`50.0%`) |
-| **`std::collections::hash_map`** | [`hash_map.jni`](./hash_map.jni) | `11 / 11` ✅ | `0 / 8` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **11 / 24** (`45.8%`) |
-| **`std::collections::lru_cache`** | [`lru_cache.jni`](./lru_cache.jni) | `7 / 7` ✅ | `0 / 9` 🎯 | `0 / 2` ⏳ | `0 / 2` ⏳ | **7 / 20** (`35.0%`) |
-| **子域合计** | **4 个模块** | **`45 / 45` (100%)** | **`0 / 38` (0%)** | **`0 / 12` (0%)** | **`0 / 7` (0%)** | **`45 / 102` (`44.1%`)** |
+| **`std::collections::vec`** | [`vec.jni`](./vec.jni) | `14 / 14` ✅ | `0 / 12` 🎯 | `0 / 4` ⏳ | `0 / 1` ⏳ | **14 / 31** (`45.2%`) |
+| **`std::collections::vec_deque`** | [`vec_deque.jni`](./vec_deque.jni) | `13 / 13` ✅ | `0 / 7` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **13 / 24** (`54.2%`) |
+| **`std::collections::hash_map`** | [`hash_map.jni`](./hash_map.jni) | `11 / 11` ✅ | `0 / 7` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **11 / 23** (`47.8%`) |
+| **`std::collections::lru_cache`** | [`lru_cache.jni`](./lru_cache.jni) | `7 / 7` ✅ | `0 / 6` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **7 / 17** (`41.2%`) |
+| **子域合计** | **4 个模块** | **`45 / 45` (100%)** | **`0 / 32` (0%)** | **`0 / 13` (0%)** | **`0 / 5` (0%)** | **`45 / 95` (`47.4%`)** |
 
 ---
 
-## 3. `std::collections::vec` 四阶段 API 清单 (`14 / 32`)
+## 3. `std::collections::vec` 四阶段 API 清单 (`14 / 31`)
 
 ### 🟢 Stage 1：最小契约骨架 (`14 / 14` 已完成 ✅)
 * `[x]` `Vec.new() -> Vec`
@@ -63,13 +63,12 @@
 * `[ ]` `Vec.equals(self, other: Vec) -> bool`
 * `[ ]` `Vec.iter(self) -> i64` (`iter fn`)
 
-### ⏳ Stage 4：去重与重复构造 (`0 / 2` 待完成)
-* `[ ]` `Vec.from_repeat(val: i64, count: i64) -> Vec ! VecError`
+### ⏳ Stage 4：有序去重 (`0 / 1` 待完成)
 * `[ ]` `Vec.dedup_sorted(mut self) -> i64`
 
 ---
 
-## 4. `std::collections::vec_deque` 四阶段 API 清单 (`13 / 26`)
+## 4. `std::collections::vec_deque` 四阶段 API 清单 (`13 / 24`)
 
 ### 🟢 Stage 1：最小契约骨架 (`13 / 13` 已完成 ✅)
 * `[x]` `VecDeque.new() -> VecDeque`
@@ -86,8 +85,8 @@
 * `[x]` `VecDeque.clear(mut self) -> i64`
 * `[x]` `VecDeque.drop_deque(mut self) -> i64`
 
-### 🎯 Stage 2：生产核心方法面补齐 (`0 / 9` 待完成)
-> **意图说明**：补齐双端队列的首尾窥视（`front`/`back`）、按逻辑下标覆写与交换、截断、旋转以及环形连续化（`make_contiguous`）。
+### 🎯 Stage 2：生产核心方法面补齐 (`0 / 7` 待完成)
+> **意图说明**：补齐双端队列的首尾窥视（`front`/`back`）、按逻辑下标覆写与交换、截断、查找以及环形连续化（`make_contiguous`，剔除低频 `rotate_left`/`rotate_right`）。
 * `[ ]` `VecDeque.front(self) -> i64 ! DequeError` — *契约：`requires self.len > 0 else DequeError.EmptyDeque`*
 * `[ ]` `VecDeque.back(self) -> i64 ! DequeError` — *契约：`requires self.len > 0 else DequeError.EmptyDeque`*
 * `[ ]` `VecDeque.set(mut self, logical_idx: i64, val: i64) -> i64 ! DequeError` — *契约：`requires logical_idx >= 0 && logical_idx < self.len else DequeError.IndexOutOfBounds`*
@@ -95,8 +94,6 @@
 * `[ ]` `VecDeque.truncate(mut self, new_len: i64) -> i64 ! DequeError` — *契约：`requires new_len >= 0 && new_len <= self.len else DequeError.IndexOutOfBounds`，`ensures self.len == new_len`*
 * `[ ]` `VecDeque.contains(self, target: i64) -> bool`
 * `[ ]` `VecDeque.make_contiguous(mut self) -> i64 ! DequeError` — *契约：`ensures self.head == 0 && self.len == old(self.len)`*
-* `[ ]` `VecDeque.rotate_left(mut self, k: i64) -> i64 ! DequeError` — *契约：`requires k >= 0 && k <= self.len else DequeError.IndexOutOfBounds`*
-* `[ ]` `VecDeque.rotate_right(mut self, k: i64) -> i64 ! DequeError` — *契约：`requires k >= 0 && k <= self.len else DequeError.IndexOutOfBounds`*
 
 ### ⏳ Stage 3：容量预留、批量追加与迭代器 (`0 / 3` 待完成)
 * `[ ]` `VecDeque.reserve(mut self, additional: i64) -> i64 ! DequeError`
@@ -108,7 +105,7 @@
 
 ---
 
-## 5. `std::collections::hash_map` 四阶段 API 清单 (`11 / 24`)
+## 5. `std::collections::hash_map` 四阶段 API 清单 (`11 / 23`)
 
 ### 🟢 Stage 1：最小契约骨架 (`11 / 11` 已完成 ✅)
 * `[x]` `HashMap.new() -> HashMap`
@@ -123,10 +120,9 @@
 * `[x]` `HashMap.remove(mut self, key: i64) -> i64 ! MapError`
 * `[x]` `HashMap.drop_map(mut self) -> i64`
 
-### 🎯 Stage 2：生产核心方法面补齐 (`0 / 8` 待完成)
-> **意图说明**：补齐清空重置、墓碑统计、容量预留、带默认值读取（`get_or_default`）、仅缺省插入（`try_insert`）与原位累加（`upsert_add`）。
+### 🎯 Stage 2：生产核心方法面补齐 (`0 / 7` 待完成)
+> **意图说明**：补齐清空重置、容量预留、带默认值读取（`get_or_default`）、仅缺省插入（`try_insert`）与原位累加（`upsert_add`），隐藏内部墓碑实现细节（剔除 `tombstone_count`）。
 * `[ ]` `HashMap.clear(mut self) -> i64` — *契约：`ensures self.len == 0 && self.tombstones == 0`*
-* `[ ]` `HashMap.tombstone_count(self) -> i64` — *契约：`ensures result == self.tombstones`*
 * `[ ]` `HashMap.reserve(mut self, additional: i64) -> i64 ! MapError` — *契约：`requires additional >= 0 && self.len + additional <= 196608 else MapError.CapacityOverflow`*
 * `[ ]` `HashMap.get_or_default(self, key: i64, default_val: i64) -> i64`
 * `[ ]` `HashMap.try_insert(mut self, key: i64, val: i64) -> bool ! MapError` — *契约：`requires self.len < 196608 else MapError.CapacityOverflow`，`ensures self.len >= old(self.len)`*
@@ -145,7 +141,7 @@
 
 ---
 
-## 6. `std::collections::lru_cache` 四阶段 API 清单 (`7 / 20`)
+## 6. `std::collections::lru_cache` 四阶段 API 清单 (`7 / 17`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `LruCache.new(capacity: i64) -> LruCache ! LruError`
@@ -156,22 +152,19 @@
 * `[x]` `LruCache.peek(self, key: i64) -> i64 ! LruError`
 * `[x]` `LruCache.drop_cache(mut self) -> i64`
 
-### 🎯 Stage 2：生产核心方法面补齐 (`0 / 9` 待完成)
-> **意图说明**：补齐容量/空满查询、存在性测试、MRU/LRU 键窥视、清空重置以及命中率/淘汰计数器读取。
-* `[ ]` `LruCache.capacity(self) -> i64` — *契约：`ensures result == self.capacity`*
-* `[ ]` `LruCache.is_empty(self) -> bool` — *契约：`ensures result == (self.len == 0)`*
+### 🎯 Stage 2：生产核心方法面补齐 (`0 / 6` 待完成)
+> **意图说明**：剔除 `hits`/`misses`/`evictions` 等 `pub` 字段的平凡 Getter，聚焦满判断、键存在性、MRU/LRU 两端键窥视、清空重置与主动按键摘除（`remove`）。
 * `[ ]` `LruCache.is_full(self) -> bool` — *契约：`ensures result == (self.len == self.capacity)`*
 * `[ ]` `LruCache.contains_key(self, key: i64) -> bool`
 * `[ ]` `LruCache.peek_mru_key(self) -> i64 ! LruError` — *契约：`requires self.len > 0 else LruError.KeyNotFound`*
 * `[ ]` `LruCache.peek_lru_key(self) -> i64 ! LruError` — *契约：`requires self.len > 0 else LruError.KeyNotFound`*
-* `[ ]` `LruCache.hit_count(self) -> i64` — *契约：`ensures result == self.hits`*
-* `[ ]` `LruCache.miss_count(self) -> i64` — *契约：`ensures result == self.misses`*
-* `[ ]` `LruCache.eviction_count(self) -> i64` — *契约：`ensures result == self.evictions`*
+* `[ ]` `LruCache.clear(mut self) -> i64` — *契约：`ensures self.len == 0`*
+* `[ ]` `LruCache.remove(mut self, key: i64) -> i64 ! LruError` — *契约：`requires self.len > 0 else LruError.KeyNotFound`*
 
-### ⏳ Stage 3：主动删除与 LRU 淘汰弹出 (`0 / 2` 待完成)
-* `[ ]` `LruCache.clear(mut self) -> i64`
-* `[ ]` `LruCache.reset_stats(mut self) -> i64`
-
-### ⏳ Stage 4：单点链表摘除与自动 RAII (`0 / 2` 待完成)
-* `[ ]` `LruCache.remove(mut self, key: i64) -> i64 ! LruError`
+### ⏳ Stage 3：LRU 尾部淘汰弹出与统计重置 (`0 / 3` 待完成)
 * `[ ]` `LruCache.pop_lru(mut self) -> i64 ! LruError`
+* `[ ]` `LruCache.reset_stats(mut self) -> i64`
+* `[ ]` `LruCache.iter_mru_order(self) -> (i64, i64)` (`iter fn`)
+
+### ⏳ Stage 4：动态扩容与自动 RAII (`0 / 1` 待完成)
+* `[ ]` `LruCache.drop(own self)`

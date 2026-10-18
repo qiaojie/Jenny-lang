@@ -16,7 +16,7 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (CStr 视图) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::ffi::c_abi`** | [`c_abi.jni`](./c_abi.jni) | `13 / 13` ✅ | `0 / 7` 🎯 | `0 / 2` ⏳ | `0 / 2` ⏳ | **13 / 24** (`54.2%`) |
+| **`std::ffi::c_abi`** | [`c_abi.jni`](./c_abi.jni) | `13 / 13` ✅ | `0 / 5` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **13 / 21** (`61.9%`) |
 
 ---
 
@@ -37,23 +37,20 @@
 * `[x]` `c_bswap32(x: u32) -> i64`
 * `[x]` `c_adler32_words(raw_ptr: i64, count: i64) -> i64`
 
-### 🎯 Stage 2：生产核心方法面补齐 (`Core Production APIs` — `0 / 7` 待完成)
-> **意图说明**：补齐 `CFrameHeader` 协议字段谓词与不可变更新方法，以及 16/32 位网络字节序（`htons`/`ntohs`/`htonl`/`ntohl`）转换函数。
-* `[ ]` `CFrameHeader.is_ipv4(self) -> bool` — *契约：`ensures result == (self.version == 4)`*
-* `[ ]` `CFrameHeader.has_options(self) -> bool` — *契约：`ensures result == (self.ihl > 5)`*
-* `[ ]` `CFrameHeader.with_total_len(self, new_len: u32) -> CFrameHeader ! CAbiError` — *契约：`requires new_len >= 20 && new_len <= 65535 && new_len >= self.ihl * 4 else CAbiError.PayloadUnderflow`，`ensures result.total_len == new_len`*
+### 🎯 Stage 2：生产核心方法面补齐 (`Core Production APIs` — `0 / 5` 待完成)
+> **意图说明**：剔除特定协议业务方法（如 `is_ipv4`），聚焦通用 16/32 位网络字节序（`bswap16`/`htons`/`ntohs`/`htonl`/`ntohl`）无损转换原语。
 * `[ ]` `c_bswap16(x: u32) -> i64 ! CAbiError` — *契约：`requires x >= 0 && x <= 65535 else CAbiError.BitfieldOverflow`，`ensures result >= 0 && result <= 65535`*
 * `[ ]` `c_htons(host16: u32) -> i64 ! CAbiError` — *契约：`requires host16 >= 0 && host16 <= 65535 else CAbiError.BitfieldOverflow`，`ensures result >= 0 && result <= 65535`*
 * `[ ]` `c_ntohs(net16: u32) -> i64 ! CAbiError` — *契约：`requires net16 >= 0 && net16 <= 65535 else CAbiError.BitfieldOverflow`，`ensures result >= 0 && result <= 65535`*
 * `[ ]` `c_htonl(host32: u32) -> i64` — *契约：`ensures result >= 0`*
+* `[ ]` `c_ntohl(net32: u32) -> i64` — *契约：`ensures result >= 0`*
 
 ### ⏳ Stage 3：C 字符串边界视图与 64 位字节序 (`CStr & 64-bit Endian` — `0 / 2` 待完成)
 * `[ ]` `c_bswap64(x: i64) -> i64`
 * `[ ]` `c_str_len_bounded(raw_ptr: i64, max_len: i64) -> i64 ! CAbiError`
 
-### ⏳ Stage 4：硬件 CRC32 与动态符号重定位桥接 (`CRC32 & Dylib` — `0 / 2` 待完成)
+### ⏳ Stage 4：硬件 CRC32 校验原语 (`CRC32` — `0 / 1` 待完成)
 * `[ ]` `c_crc32_words(raw_ptr: i64, count: i64) -> i64`
-* `[ ]` `c_ntohl(net32: u32) -> i64`
 
 ---
 

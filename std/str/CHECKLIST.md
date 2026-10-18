@@ -19,14 +19,14 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (UTF-8/Iter) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::str::str_view`** | [`str_view.jni`](./str_view.jni) | `8 / 8` ✅ | `0 / 10` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | **8 / 24** (`33.3%`) |
-| **`std::str::string_buf`** | [`string_buf.jni`](./string_buf.jni) | `13 / 13` ✅ | `0 / 10` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **13 / 26** (`50.0%`) |
-| **`std::str::fmt`** | [`fmt.jni`](./fmt.jni) | `25 / 25` ✅ | `0 / 6` 🎯 | `0 / 1` ⏳ | `0 / 2` ⏳ | **25 / 34** (`73.5%`) |
-| **子域合计** | **3 个模块** | **`46 / 46` (100%)** | **`0 / 26` (0%)** | **`0 / 7` (0%)** | **`0 / 5` (0%)** | **`46 / 84` (`54.8%`)** |
+| **`std::str::str_view`** | [`str_view.jni`](./str_view.jni) | `8 / 8` ✅ | `0 / 8` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | **8 / 22** (`36.4%`) |
+| **`std::str::string_buf`** | [`string_buf.jni`](./string_buf.jni) | `13 / 13` ✅ | `0 / 9` 🎯 | `0 / 2` ⏳ | `0 / 0` ⏳ | **13 / 24** (`54.2%`) |
+| **`std::str::fmt`** | [`fmt.jni`](./fmt.jni) | `25 / 25` ✅ | `0 / 6` 🎯 | `0 / 1` ⏳ | `0 / 1` ⏳ | **25 / 33** (`75.8%`) |
+| **子域合计** | **3 个模块** | **`46 / 46` (100%)** | **`0 / 23` (0%)** | **`0 / 7` (0%)** | **`0 / 3` (0%)** | **`46 / 79` (`58.2%`)** |
 
 ---
 
-## 3. `std::str::str_view` 四阶段 API 清单 (`8 / 24`)
+## 3. `std::str::str_view` 四阶段 API 清单 (`8 / 22`)
 
 ### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
 * `[x]` `StrSliceView.from_bounds(start: i64, len: i64, source_cap: i64) -> StrSliceView ! StrError`
@@ -38,11 +38,9 @@
 * `[x]` `StrSliceView.sub_slice(self, rel_off: i64, sub_len: i64) -> StrSliceView ! StrError`
 * `[x]` `StrSliceView.slice_str(self, raw: str) -> str ! StrError`
 
-### 🎯 Stage 2：生产核心方法面补齐 (`0 / 10` 待完成)
-> **意图说明**：补齐从 `str` 直接构造视图、首尾偏移读取、前后缀匹配（`starts_with`/`ends_with`）、子串相等判断、单字节查找与十进制整数解析。
+### 🎯 Stage 2：生产核心方法面补齐 (`0 / 8` 待完成)
+> **意图说明**：剔除 `start`/`source_cap` 等 `pub` 字段的冗余 Getter，聚焦从 `str` 直接构造视图、前后缀匹配（`starts_with`/`ends_with`）、子串相等判断、前后缀剥离（`take_prefix`/`take_suffix`）与一键转 SSO `String`。
 * `[ ]` `StrSliceView.from_str(s: str) -> StrSliceView` — *契约：`ensures result.start == 0 && result.len == s.len() && result.source_cap == s.len()`*
-* `[ ]` `StrSliceView.start_offset(self) -> i64` — *契约：`ensures result == self.start`*
-* `[ ]` `StrSliceView.capacity(self) -> i64` — *契约：`ensures result == self.source_cap`*
 * `[ ]` `StrSliceView.reset_full(mut self) -> i64` — *契约：`ensures self.start == 0 && self.len == self.source_cap`*
 * `[ ]` `StrSliceView.equals_slice(self, raw: str, target: str) -> bool ! StrError` — *契约：`requires raw.len() == self.source_cap else StrError.SliceOutOfRange`*
 * `[ ]` `StrSliceView.starts_with(self, raw: str, prefix: str) -> bool ! StrError` — *契约：`requires raw.len() == self.source_cap else StrError.SliceOutOfRange`*
@@ -63,7 +61,7 @@
 
 ---
 
-## 4. `std::str::string_buf` 四阶段 API 清单 (`13 / 26`)
+## 4. `std::str::string_buf` 四阶段 API 清单 (`13 / 24`)
 
 ### 🟢 Stage 1：最小契约骨架 (`13 / 13` 已完成 ✅)
 * `[x]` `StringBuf.new() -> StringBuf`
@@ -80,8 +78,8 @@
 * `[x]` `StringBuf.fnv1a_hash(self) -> i64`
 * `[x]` `StringBuf.drop_string(mut self) -> i64`
 
-### 🎯 Stage 2：生产核心方法面补齐 (`0 / 10` 待完成)
-> **意图说明**：补齐空判断、清空、容量预留、尾部弹出、直接追加整数/十六进制、单字节替换以及 ASCII 大小写原地转换。
+### 🎯 Stage 2：生产核心方法面补齐 (`0 / 9` 待完成)
+> **意图说明**：补齐空判断、清空、容量预留、尾部弹出、直接追加整数/十六进制、单字节替换以及 ASCII 大小写原地转换（剔除与 `StrSliceView` 重复的 `starts_with_byte`/`ends_with_byte`）。
 * `[ ]` `StringBuf.is_empty(self) -> bool` — *契约：`ensures result == (self.len == 0)`*
 * `[ ]` `StringBuf.clear(mut self) -> i64` — *契约：`ensures self.len == 0 && self.buf.cap == old(self.buf.cap)`*
 * `[ ]` `StringBuf.reserve(mut self, additional: i64) -> i64 ! StringError` — *契约：`requires additional >= 0 && self.len + additional <= 1048576 else StringError.CapacityOverflow`*
@@ -91,18 +89,14 @@
 * `[ ]` `StringBuf.replace_byte(mut self, from_byte: i64, to_byte: i64) -> i64 ! StringError` — *契约：`requires from_byte >= 0 && from_byte <= 127 && to_byte >= 0 && to_byte <= 127 else StringError.InvalidAsciiByte`*
 * `[ ]` `StringBuf.to_ascii_lowercase(mut self) -> i64` — *契约：`ensures self.len == old(self.len)`*
 * `[ ]` `StringBuf.to_ascii_uppercase(mut self) -> i64` — *契约：`ensures self.len == old(self.len)`*
-* `[ ]` `StringBuf.starts_with_byte(self, ch: i64) -> bool`
 
-### ⏳ Stage 3：UTF-8 码点追加与自动析构 (`0 / 2` 待完成)
+### ⏳ Stage 3：UTF-8 码点追加与容量收缩 (`0 / 2` 待完成)
 * `[ ]` `StringBuf.push_utf8_codepoint(mut self, cp: i64) -> i64 ! StringError`
 * `[ ]` `StringBuf.shrink_to_fit(mut self) -> i64 ! StringError`
 
-### ⏳ Stage 4：子串搜索与批量替换 (`0 / 1` 待完成)
-* `[ ]` `StringBuf.ends_with_byte(self, ch: i64) -> bool`
-
 ---
 
-## 5. `std::str::fmt` 四阶段 API 清单 (`25 / 34`)
+## 5. `std::str::fmt` 四阶段 API 清单 (`25 / 33`)
 
 ### 🟢 Stage 1：最小契约骨架 (`25 / 25` 已完成 ✅)
 * `[x]` `format(...args: Formattable) -> String`
@@ -132,7 +126,7 @@
 * `[x]` `FmtBuffer.drop_fmt(mut self) -> i64`
 
 ### 🎯 Stage 2：生产核心方法面补齐 (`0 / 6` 待完成)
-> **意图说明**：补齐 `FmtBuffer` 空判断、剩余容量查询、左右对齐填充（`put_pad_left_str`/`put_pad_right_str`）与重复字符写入。
+> **意图说明**：补齐 `FmtBuffer` 空判断、剩余容量查询、左右对齐填充（`put_pad_left_str`/`put_pad_right_str`）与重复字符写入（剔除低频八进制 `put_oct_u32`）。
 * `[ ]` `FmtBuffer.is_empty(self) -> bool` — *契约：`ensures result == (self.len == 0)`*
 * `[ ]` `FmtBuffer.remaining_capacity(self) -> i64` — *契约：`ensures result == self.cap - self.len && result >= 0`*
 * `[ ]` `FmtBuffer.put_ascii_byte(mut self, ch: i64) -> i64 ! FmtError` — *契约：`requires self.len + 1 <= self.cap else FmtError.BufferOverflow`*
@@ -140,9 +134,8 @@
 * `[ ]` `FmtBuffer.put_pad_left_str(mut self, s: str, width: i64, pad_ch: i64) -> i64 ! FmtError` — *契约：`requires width >= 0 && self.len + width <= self.cap && self.len + s.len() <= self.cap else FmtError.BufferOverflow`*
 * `[ ]` `FmtBuffer.put_pad_right_str(mut self, s: str, width: i64, pad_ch: i64) -> i64 ! FmtError` — *契约：`requires width >= 0 && self.len + width <= self.cap && self.len + s.len() <= self.cap else FmtError.BufferOverflow`*
 
-### ⏳ Stage 3：定点小数与流式目标格式化 (`0 / 1` 待完成)
+### ⏳ Stage 3：定点小数格式化 (`0 / 1` 待完成)
 * `[ ]` `FmtBuffer.put_fixed_dec(mut self, scaled_val: i64, frac_digits: i64) -> i64 ! FmtError`
 
-### ⏳ Stage 4：八进制与自动析构 (`0 / 2` 待完成)
-* `[ ]` `FmtBuffer.put_oct_u32(mut self, val: i64, digits: i64) -> i64 ! FmtError`
+### ⏳ Stage 4：复用缓冲区的变参流式格式化 (`0 / 1` 待完成)
 * `[ ]` `format_into_buf(mut fb: FmtBuffer, culture: Culture, ...args: Formattable) -> i64 ! FmtError`

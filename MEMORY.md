@@ -27,10 +27,11 @@
      * **三态参数意图**：**默认无前缀 `x: T` 即为只读借用**（调用后原变量 100% 继续有效，绝不意外 Move）；原地修改标 **`mut x: T`**；移交所有权标 **`own x: T`**。
      * **三轨闭包生命期（Three-Track Closure Lifetimes）**：废除 Rust `Fn` / `FnMut` / `FnOnce` trait 分裂，将闭包环境与三态存储正交对齐——默认栈绑定借用视图闭包 `fn(A) -> R`（零堆分配、禁止逃逸 `E0205`）、独占原生堆闭包 `*fn[own ...](A) -> R`（确定性级联析构 `jn_box_fn_drop`、强制显式捕获清单 `E0206`）、托管共享 GC 闭包 `^fn(A) -> R`（`AllocGC` 效应追踪、Immix 句柄管理）。
      * **双层原生字符串与 AI 原生三层格式化体系 (`str` + `String` + `std::str::fmt`)**：区分 16 字节零拷贝借用视图切片 `str` (`jn_str`) 与 24 字节不可变值类型 `String` (`JnString`，$\le 22$ 字节栈内联 SSO 零堆分配，$> 22$ 字节 Immix 托管共享）；在 `std::str::fmt` 中摒弃人类导向的 `"%d"` / `"{:?}"` 格式串子语言与虚表分发，零编译器黑魔法构建白盒三层架构：（1）**受 `Formattable` 特征约束的过程式 `@spin` 变参纯函数 `format(...args: Formattable) -> String` 与 `format_with(culture: Culture, ...args: Formattable) -> String`**，在函数入口静态拦截未实现 `Formattable` 的非法实参（`E0309_VARIADIC_TRAIT_BOUND_UNSATISFIED`），在函数体内显式通过 `FmtBuffer.in_arena(512)!` 分配临时 `Arena` 缓冲、通过过程式 `@spin for arg in args` 与 `@spin if arg is ...` 静态展开参数包（原语走内联快速路径，自定义领域类型如 `KvTag` 走 `arg.fmt_into(mut fb, culture)!` 静态分派）、冻结为 24B SSO `String` 后调用 `fb.drop_fmt()` 立即回收 `Arena`（单态化代码落盘至 `.spun/std_str_fmt.spun.jn`，全程 0 动态堆分配）；（2）**元组化强类型格式描述符 `(arg, FmtSpec)` / `(arg, FmtSpec, param)` 与 `Culture` 区域枚举**（由 `FmtBuffer.put_spec` 在 Jenny 侧显式分派）；（3）**支持 `Arena` 分配的底层 `FmtBuffer.in_arena(cap)`**。
-2. **三层渐进式错误截断体系（Module 05 v2.0）**：
-   * **解决痛点**：解决深层调用链错误类型雪球膨胀及 `trait` 抽象接口无法预知具体实现错误的问题。
-   * **三层语法**：底层精确值错误 `T ! E` $\rightarrow$ 抽象接口/领域层混合截断 **`T ! (BizError | AnyError)`** $\rightarrow$ 顶层全截断简写 **`T!`**（`T ! AnyError`）。
-   * **物理优化**：`AnyError` 采用 16 字节双寄存器内联结构（$\le 8$ 字节小错误 100% 零堆分配），支持 `if err is SpecificError` 动态向下还原，并配备 16 槽位线程局部零成本错误传播轨迹栈（Error Trace RingBuffer）。
+2. **三层渐进式错误截断体系、一等 `pub error` 关键字与 `std::core` 语言原语白盒底座（Module 02 & Module 05 v2.0）**：
+   * **一等 `pub error` 具名错误关键字与 `pub enum` 职责解耦**：普通 `pub enum` 专用于纯数据/状态和类型（连续序号 `0, 1, 2...` 跳转表优化），具名错误强制使用专属关键字 **`pub error XxxError { ... }`**（`T ! E`、`requires ... else ...` 与 `raise` 静态仅接受 `error` 类型或 `AnyError`）。
+   * **跨模块零名字冲突与 64 位复合防碰撞错误码 `[TypeHash32 | VariantHash32]`**：全限定符号路径 `<pkg>::<mod>::<ErrorName>` 隔离命名空间；运行期判别式统一采用 `(fnv1a_32("pkg::mod::ErrorName") << 32) | fnv1a_32("VariantName")`，由 `Spindle` 全图静态校验零碰撞，并自动为所有 `pub error` 合成 `std::core::error::Error` Trait。
+   * **三层错误截断与全覆盖零分配调用栈追踪 (`ErrorTrace` RingBuffer)**：底层精确值错误 `T ! E` $\rightarrow$ 抽象接口/领域层混合截断 **`T ! (BizError | AnyError)`** $\rightarrow$ 顶层全截断简写 **`T!`**（16 字节双寄存器内联 `AnyError { code: u64, payload: i64 }`，支持 `if err is SpecificError` 动态还原）；具名错误 `E` 与 `AnyError` 在 `raise` / `?` 传播时统一写入 16 槽位线程/Fiber 局部环形缓冲 `ErrorTrace`，零堆分配支持 `.stack_depth()`、`.root_cause_frame()` 与 `.caller_frame_at(idx)` 调用栈回溯。
+   * **`std::core` 七大语言原语白盒底座与 16 字节受控动态类型 `Any`**：拒绝编译器黑盒魔法，将 `Option<T>`（`T?` 三层可空架构：前端语法糖 + `std::core::option` 白盒契约 + 后端 8 字节空位优化）、`Result<T, E>`（`T ! E`）、`Error` / `ErrorTrace`（`std::core::error`）、`Pair`/`Triple`/`Tuple<...Ts>`（`std::core::tuple`，内置字典序比较 `lex_cmp` 与复合键哈希 `hash_combine`）、`Range`（`a..b` / `a..=b`）、`Ordering` / `Eq` / `Ord` / `Hash`（`std::core::cmp`）、以及 16 字节免装箱受控动态类型 `std::core::any::Any`（内联标量 + `AnyKind.Extern` 宿主句柄，桥接 Python `PyObject*` / JS / Wasm `externref` / 动态 JSON，强制 `is` 或 `.as_xxx()?` 契约窄化）全部纳入 `std/core/` 白盒蓝图体系。
 3. **文学化契约蓝图与三步渐进式纺纱（Module 09）**：
    * `.jni` 顶层为纯自由文本 Markdown（编译器不干涉正文），仅解析 ```` ```jenny ```` 块。
    * 内置四大契约原语：`requires ... else Error`（自动织入函数入口免手写校验）、`ensures (result / old)`、`invariant`、`@example`（编译期 Meta-VM 即时沙箱验收）。
@@ -92,7 +93,8 @@
   * **全仓 40 模块 33,380 次 `--fuzz v2` 零泄漏通过，26/26 变异注入 100% 拦截**：25 个基准模块 + 15 个 `std` 模块共 79 个 `@example` 100% 通过，16 个语言级故障变异（含 `MUT-S3-E0309` 拦截变参 `Formattable` 约束违例）与 10 个包管理级故障变异全部拦截。
 * [x] **完成《模块十三：语义契约驱动的原生动态链接、优雅降级与零泄漏热替换架构 (`Jenny-Dylib`)》设计草案定稿**（详见 [`docs/design/specs/13_dynamic_linking_and_semantic_hotswap.md`](./docs/design/specs/13_dynamic_linking_and_semantic_hotswap.md)，待后续实验验证）。
 * [x] **完成《模块六：`@spin` 编译期白盒元编程》之五级 AOP 切面织入（`L1 ~ L5`）与按需零冗余类型反射/契约感知反射规范扩充**（详见 [`docs/design/specs/06_spin_metaprogramming.md`](./docs/design/specs/06_spin_metaprogramming.md) §5 & §6，待后续实验验证）。
-* [x] **建立 `std/` 分形四阶段意图闭环检查清单（[`std/CHECKLIST.md`](./std/CHECKLIST.md) + 7 大子域 `std/<domain>/CHECKLIST.md`）并落地 `spindle std-check --domain <d> --stage <N>` 自动化审计器**：确立 `规划 (CHECKLIST.md) -> .jni (蓝图与契约) -> .jn (白盒实现) -> 验收 (Verify)` 四步反馈闭环；当前 15 模块 `Stage 1 (Skeleton)` `169 / 169 = 100%` 已完成，待推进 `Stage 2 (Core APIs: 0 / 123)`、`Stage 3 (Generics & Iter: 0 / 36)` 与 `Stage 4 (v1.0: 0 / 24)`。
+* [x] **建立 `std/` 8 大核心子域分形四阶段意图闭环检查清单（[`std/CHECKLIST.md`](./std/CHECKLIST.md) + `std/{core,rt,ffi,mem,collections,str,io,codec}/CHECKLIST.md`）并完成奥卡姆剃刀正交化裁剪与 `std::core` 七模块设计落地**：确立 `规划 (CHECKLIST.md) -> .jni (蓝图与契约) -> .jn (白盒实现) -> 验收 (spindle std-check)` 四步反馈闭环；全库 22 模块（15 已建 + 7 `std::core` 待建）规划总计 `429` 个正交 API，当前已完成 `169 / 429 (39.39%)`（其中已建 15 模块 `Stage 1` `169 / 169 = 100%` 完成，`std::core` 7 模块 `Stage 1` `0 / 53` 待建，全库 `Stage 2` `0 / 133`、`Stage 3` `0 / 48`、`Stage 4` `0 / 26` 待推进）。
+
 
 
 

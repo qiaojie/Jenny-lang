@@ -31,22 +31,52 @@
 * `*Buffer ! IoError` $\equiv$ `(*Buffer) ! IoError`
 * `^Session!` $\equiv$ `(^Session) ! AnyError`（成功返回托管会话句柄，失败返回 `AnyError`）
 
+### 2.3 专属 `pub error` 一等公民关键字与跨模块 64 位防冲突编码 (`[TypeHash32 | VariantHash32]`)
+为彻底消除传统语言中“用普通 `enum` 混充具名错误”引发的编码两难与跨模块值冲突，Jenny 设立专属的 **`error`** 关键字声明具名错误域，与普通业务数据枚举 **`enum`** 正交解耦：
+
+```jenny
+// 1. 普通业务数据枚举：保持极简 0, 1, 2 连续序号编码，严禁出现在 T ! E 右侧或 raise 语句中
+pub enum ConnState { Idle, Connecting, Established }
+
+// 2. 专属具名错误域：使用 error 关键字声明，支持无负载变体与 <=8B 寄存器内联负载变体
+pub error AuthError {
+    InvalidCredentials,
+    TokenExpired,
+}
+
+pub error SqlError {
+    Deadlock,
+    PoolTimedOut(i64),
+    SyntaxError { line: i32, col: i32 },
+}
+```
+
+1. **静态防呆与职责隔离**：
+   * 编译器强制约束 **`T ! E` 的错误侧、`requires ... else ...` 契约以及 `raise` 语句仅接受 `error` 类型（或 `AnyError`）**；若误将普通 `enum` 当作错误抛出，编译器直接触发静态类型错误。
+2. **源码级防名字冲突 + 运行期 64 位复合码防值冲突**：
+   * **源码全限定路径隔离**：每个具名错误的规范身份绑定在 `<pkg>::<module>::<ErrorName>` 下，且强制书写错误类型前缀（如 `CursorError.UnexpectedEof` vs `CodecError.UnexpectedEof`）；若同文件导入同名错误类型，可通过模块前缀 `cursor::Error` 或 `import ... as ...` 消歧。
+   * **运行期 64 位二元复合错误码（`[TypeHash32 | VariantHash32]`）**：每个 `error` 变体的运行期判别码由高 32 位模块+类型指纹 `fnv1a_32("pkg::mod::ErrorName")` 与低 32 位变体名语义哈希 `fnv1a_32("VariantName")` 组合而成：
+     $$\text{ErrorCode}_{64} = \big(\text{TypeHash}_{32}(\texttt{"pkg::mod::ErrorName"}) \ll 32\big) \;\middle|\; \text{VariantHash}_{32}(\texttt{"VariantName"})$$
+   * **三大工程优势**：（a）跨模块/跨包的同名变体（如两个 `UnexpectedEof`）高 32 位绝对不同，**100% 零错误值冲突**；（b）错误并集 `T ! (CursorError | CodecError)` 天然在同一 64 位编码空间正交不重叠，**0 字节额外包装开销**；（c）低 32 位采用变体名哈希而非顺序下标，动态库升级在枚举中间插入新变体时**绝不破坏二进制 ABI 兼容性**；（d）`Spindle` 在构建期与动态加载握手期执行全图 `TypeHash32` 唯一性扫描，静态保证 **0 哈希碰撞**。
+3. **编译器自动合成 `std::core::error::Error` Trait**：
+   * 任何 `pub error` 声明无需手写样板代码，编译器自动为其合成 `std::core::error::Error`（继承 `ToStr`），内建提供 `.error_code() -> i64`、`.type_hash() -> i64`、`.variant_hash() -> i64`、`.error_name() -> str`、`.to_any_error() -> AnyError` 以及直接回溯调用栈的 `.stack_depth()` / `.root_cause_frame()` / `.caller_frame_at(idx)` 方法。
+
 ---
 
 ## 3. `AnyError` 的零堆分配物理实现与 `is` 动态向下还原
 
 ### 3.1 16 字节小错误寄存器内联优化 (Small-Error Inline Optimization)
-在传统语言中，将具体错误擦除为动态错误（如 `Box<dyn Error>`）意味着触发一次堆内存分配。Jenny 的 `AnyError` 采用 **16 字节双寄存器内联结构 `{ meta: u64, payload: u64 }`**：
-* **`meta` (64-bit)**：高 32 位存储具体错误类型的全局唯一 `TypeId`（编译期生成），低 32 位存储枚举变体判别子（Discriminant Tag）与内联标志位。
+在传统语言中，将具体错误擦除为动态错误（如 `Box<dyn Error>`）意味着触发一次堆内存分配。Jenny 在 `std::core::error` 中显式定义的 `AnyError` 采用 **16 字节双寄存器内联结构 `{ code: i64, payload: i64 }`**：
+* **`code` (64-bit)**：直接存放上述 64 位复合错误码 `[TypeHash32 | VariantHash32]`。
 * **`payload` (64-bit)**：
-  * **当底层具体错误的负载大小 $\le 8$ 字节时**（覆盖 95% 以上的错误枚举，如空变体、错误码 `i32`、偏移量 `usize`、或单个引用句柄）：**直接将负载按位内联存储在 `payload` 寄存器中，100% 零堆分配（Zero Heap Allocation）**！因此，即使在禁止 `AllocGC` 的硬实时路径中，也可零成本使用 `AnyError`！
-  * 仅当错误负载超过 8 字节（如携带长动态消息结构）时，`payload` 才存储指向堆分配错误块的指针。
+  * **当底层具名错误的负载大小 $\le 8$ 字节时**（覆盖 95% 以上的错误变体，如空变体、错误码 `i32`、偏移量 `i64`、或单个引用句柄）：**直接将负载按位内联存储在 `payload` 寄存器中，100% 零堆分配（Zero Heap Allocation）**！因此，即使在禁止 `AllocGC` 的硬实时路径中，也可零成本将任意具名 `error` 通过 `?` 自动擦除提升为 `AnyError`！
+  * 仅当错误负载超过 8 字节时，`payload` 才存储指向托管/区域错误块的句柄。
 
 ### 3.2 类型安全的动态向下还原 (`if err is SpecificError`)
-由于 `AnyError` 完整保留了原始错误类型的 `TypeId` 与变体 Tag，当高层代码通过 `catch err` 捕获了 `AnyError`（或 `BizError | AnyError`）后，依然可以使用 **`is` 模式匹配运算符** 零成本比对 `TypeId` 并还原出底层具体错误：
+由于 `AnyError.code` 完整保留了原始 `error` 类型的 64 位 `[TypeHash32 | VariantHash32]`，当高层代码通过 `catch err` 捕获了 `AnyError`（或 `BizError | AnyError`）后，依然可以使用 **`is` 模式匹配运算符**（或 `.matches_code(...)`）执行 $O(1)$ 寄存器比对并还原出底层具名错误：
 
-```rust
-pub enum AuthError {
+```jenny
+pub error AuthError {
     InvalidCredentials,
     TokenExpired,
 }
@@ -81,16 +111,21 @@ pub fn handle_login_request(provider: dyn AuthProvider, req: HttpRequest) -> Htt
 
 ---
 
-## 4. 零成本错误传播轨迹栈 (Zero-Cost Error Trace RingBuffer)
+## 4. 零成本错误传播轨迹栈 (Zero-Cost Error Trace RingBuffer & Callstack API)
 
-针对 Rust / Go 中“值返回错误丢失调用栈，导致顶层收到 `FileNotFound` 却不知道是哪一层、哪一行代码触发”的工程顽疾，Jenny 内置了**正常路径零开销、错误路径全轨迹**的追踪机制：
+针对 Rust / Go 中“值返回错误丢失调用栈，导致顶层收到 `IndexOutOfBounds` 却不知道是哪一层、哪一行代码触发”的工程顽疾，Jenny 通过**“错误值寄存器传递 + 线程/Fiber 局部轨迹环（`std::core::error::ErrorTrace`）物理分离、语义绑定”**，实现了正常路径零开销、具名错误与 `AnyError` 均可直接回溯完整 Callstack 的机制：
 
 1. **正常成功路径（Happy Path）：100% 零开销**
    * 不生成任何栈帧构建指令，不依赖庞大的 C++ `.eh_frame` 异常展开表。
-2. **错误触发与 `?` 传播路径（Cold Error Path）：自动追加轨迹帧**
-   * 每个 `Fiber` / 线程维护一个极轻量的固定大小 **16 槽位环形轨迹缓冲区（Error Trace RingBuffer，仅占 128 字节栈/TLS 空间，零动态堆分配）**。
-   * 当执行 `raise err` 以及沿途每一层 `?` 触发错误提前返回分支时（该分支被标记为 `@cold` 冷路径），编译器自动向环形槽位写入一行紧凑的编译期常量坐标 ID（对应 `(文件名, 行号, 函数名)`）。
-   * 调用 `err.trace()` 时，即可直接打印出从最底层 `raise` 源头一路向上穿越 `?` 到达顶层的清晰传播链路！
+2. **错误触发与 `?` 传播路径（Cold Error Path）：自动织入轨迹帧**
+   * 每个 `Fiber` / 线程维护一个极轻量的固定大小 **16 槽位环形轨迹缓冲区（`ErrorTrace` RingBuffer，仅占 128 字节栈/TLS 空间，零动态堆分配）**。
+   * **第 0 帧（Root Cause 根因帧）**：当 `.jni` 前置契约 `requires ... else Err` 校验失败，或 `.jn` 执行 `raise Err` 时，编译器在 `@cold` 分支自动重置轨迹环并写入第 0 帧 `(module_id, fn_id, line)`；
+   * **第 `1..N` 帧（Caller 传播帧）**：沿途每一层函数通过 `expr?` 触发错误提前返回时，编译器在 `@cold` 分支自动向环形槽位追加当前外层调用者的 `(module_id, fn_id, line)`。
+3. **在具名 `error` 与 `AnyError` 上统一查询 Callstack**：
+   * 无论 `catch err` 捕获的是底层 8 字节具名错误（如 `VecError`）还是顶层 16 字节 `AnyError`，均可直接调用 `Error` Trait 方法：
+     * `err.stack_depth() -> i64`：获取当前错误经过的调用栈帧数（`0..=16`）；
+     * `err.root_cause_frame() -> TraceFrame ! TraceError`：一步获取最底层最初报错的根因函数与行号（`frame[0]`）；
+     * `err.caller_frame_at(idx: i64) -> TraceFrame ! TraceError`：按层级遍历整条 Callstack 传播链！
 
 ---
 

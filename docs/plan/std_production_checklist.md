@@ -1,28 +1,21 @@
-# 《Spinning Jenny (`std`) 标准库分形检查清单与意图闭环建设计划》
+# 🏛️ Spinning Jenny (`std`) 标准库分形检查清单索引 (`docs/plan/std_production_checklist.md`)
 
-> **状态**：🟢 已切换至 `std/` 目录分级分形架构（`2026-10-18`）  
-> **设计原则**：为防止单文件计划随着 API 增长而过度膨胀，并支持多子 Agent 按子目录零冲突并行推进，标准库的 4 阶段迭代清单采用**就近分形维护（Fractal Co-location）**直接落盘在 `std/` 及其各子目录下。
+> **架构升级说明**：为了防止单一计划文件膨胀撑爆 AI 上下文，并践行 **“意图规划 $\rightarrow$ `.jni` 蓝图契约 $\rightarrow$ `.jn` 实现织入 $\rightarrow$ `spindle std-check` 机械化验收”** 的四步反馈闭环，标准库的 4 阶段（`Stage 1 ~ Stage 4`）API 检查清单已**分形下沉（Fractal Co-location）**至 `std/` 目录树中：
 
----
+1. **L1 标准库根级总纲与闭环规程**：👉 **[`../../std/CHECKLIST.md`](../../std/CHECKLIST.md)**
+2. **L2 各子域四阶段 (`Stage 1 ~ Stage 4`) 详细 API 清单**：
+   * **Layer 0（语言原语层）**：[`../../std/core/CHECKLIST.md`](../../std/core/CHECKLIST.md)（`option`, `result`, `error`, `tuple`, `range`, `cmp`, `any` — `0 / 106`）
+   * **Layer 0（底座原语层）**：[`../../std/rt/CHECKLIST.md`](../../std/rt/CHECKLIST.md)（`intrinsics` — `22 / 32`）
+   * **Layer 0（底座 FFI 层）**：[`../../std/ffi/CHECKLIST.md`](../../std/ffi/CHECKLIST.md)（`c_abi` — `13 / 21`）
+   * **Layer 1（内存层）**：[`../../std/mem/CHECKLIST.md`](../../std/mem/CHECKLIST.md)（`raw_buf`, `arena` — `14 / 29`）
+   * **Layer 2（容器层）**：[`../../std/collections/CHECKLIST.md`](../../std/collections/CHECKLIST.md)（`vec`, `vec_deque`, `hash_map`, `lru_cache` — `45 / 95`）
+   * **Layer 2（文本与格式化层）**：[`../../std/str/CHECKLIST.md`](../../std/str/CHECKLIST.md)（`str_view`, `string_buf`, `fmt` — `46 / 79`）
+   * **Layer 3（I/O 与路径层）**：[`../../std/io/CHECKLIST.md`](../../std/io/CHECKLIST.md)（`cursor`, `buf_io`, `path_buf` — `22 / 51`）
+   * **Layer 3（协议编解码层）**：[`../../std/codec/CHECKLIST.md`](../../std/codec/CHECKLIST.md)（`varint` — `7 / 16`）
 
-## 1. 分级 Checklist 架构索引
-
-* **L1 顶层总纲（四步意图闭环 + 4 阶段定义 + 全局子域仪表盘）**：
-  * 🏛️ **[`std/CHECKLIST.md`](../../std/CHECKLIST.md)**
-* **L2 子域与模块 4 阶段 API 清单（供各子 Agent 独立认领与勾选）**：
-  1. **Layer 0 底座层**：[`std/rt/CHECKLIST.md`](../../std/rt/CHECKLIST.md) (`intrinsics`) · [`std/ffi/CHECKLIST.md`](../../std/ffi/CHECKLIST.md) (`c_abi`)
-  2. **Layer 1 内存层**：[`std/mem/CHECKLIST.md`](../../std/mem/CHECKLIST.md) (`raw_buf`, `arena`)
-  3. **Layer 2 容器与文本层**：[`std/collections/CHECKLIST.md`](../../std/collections/CHECKLIST.md) (`vec`, `vec_deque`, `hash_map`, `lru_cache`) · [`std/str/CHECKLIST.md`](../../std/str/CHECKLIST.md) (`str_view`, `string_buf`, `fmt`)
-  4. **Layer 3 流与编解码层**：[`std/io/CHECKLIST.md`](../../std/io/CHECKLIST.md) (`cursor`, `buf_io`, `path_buf`) · [`std/codec/CHECKLIST.md`](../../std/codec/CHECKLIST.md) (`varint`)
-
----
-
-## 2. 意图编程四步闭环 (`Plan -> .jni -> .jn -> Verify`) 与自动审计命令
-
-```powershell
-# 审计全标准库 7 大子域 Stage 1~4 进度
-python compiler/spindle/spindle.py std-check
-
-# 子 Agent 针对单个子域与指定阶段进行闭环自检（核验 Plan -> .jni -> .jn -> Checklist 四步对齐）
-python compiler/spindle/spindle.py std-check --domain collections --stage 2
-```
+3. **自动化对账命令**：
+   ```powershell
+   python compiler/spindle/spindle.py std-check
+   python compiler/spindle/spindle.py std-check --domain core --stage 1
+   python compiler/spindle/spindle.py std-check --domain collections --stage 2
+   ```
