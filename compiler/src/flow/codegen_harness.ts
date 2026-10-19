@@ -54,7 +54,7 @@ export function emitJniHeaderFirewall(ast: ModuleAST, abiHash: string): string {
         const tElems = ty.slice(1, -1).split(",").map((x) => x.trim()).filter((x) => x.length > 0);
         lines.push(`typedef struct { ${tElems.map((te, idx) => `${mapCType(te)} f${idx};`).join(" ")} } ${tCname};`);
       }
-    } else if (ty.endsWith("?")) {
+    } else if (ty.endsWith("?") && !ty.startsWith("*") && !ty.startsWith("^")) {
       const optCname = mapCType(ty);
       if (!emittedOpts.has(optCname)) {
         emittedOpts.add(optCname);

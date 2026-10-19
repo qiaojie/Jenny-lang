@@ -3,8 +3,8 @@
   "package": "std",
   "version": "0.2.0-alpha2",
   "allow_effects": [],
-  "package_jni_abi_merkle_root": "e4eee7051db292b4",
-  "package_jn_impl_merkle_root": "5cec24f4dea5b16d",
+  "package_jni_abi_merkle_root": "7b51a1d3e6035d64",
+  "package_jn_impl_merkle_root": "46726d0b775f6b3c",
   "module_count": 37,
   "modules": {
     "std::prim::limits": {
@@ -42,56 +42,56 @@
     "std::core::option": {
       "jni": "core/option.jni",
       "jn": "core/option.jn",
-      "jni_abi_hash": "19d0604ce3165ed7",
-      "jn_impl_hash": "84842cdc042c0fbd",
+      "jni_abi_hash": "3d97615b17286322",
+      "jn_impl_hash": "b8e8f83b16bb42b3",
       "imports": [],
       "effects": []
     },
     "std::core::result": {
       "jni": "core/result.jni",
       "jn": "core/result.jn",
-      "jni_abi_hash": "31fb4f14fcb2b064",
-      "jn_impl_hash": "1a0538c410d8e8d2",
+      "jni_abi_hash": "740c87a40b5f4f15",
+      "jn_impl_hash": "81c5861bf4386702",
       "imports": [],
       "effects": []
     },
     "std::core::error": {
       "jni": "core/error.jni",
       "jn": "core/error.jn",
-      "jni_abi_hash": "27b5af9ba54c7a93",
-      "jn_impl_hash": "88e30410c6b66e10",
+      "jni_abi_hash": "edad2c99ee9afda9",
+      "jn_impl_hash": "bf7ac66463b1b38e",
       "imports": [],
       "effects": []
     },
     "std::core::tuple": {
       "jni": "core/tuple.jni",
       "jn": "core/tuple.jn",
-      "jni_abi_hash": "31ca345df37c38ca",
-      "jn_impl_hash": "626b7141e0f8b208",
+      "jni_abi_hash": "e3b179761a22a21b",
+      "jn_impl_hash": "937412bdb6c8b001",
       "imports": [],
       "effects": []
     },
     "std::core::range": {
       "jni": "core/range.jni",
       "jn": "core/range.jn",
-      "jni_abi_hash": "71aecf4c51a1f55a",
-      "jn_impl_hash": "f510f7dfb7d13fa6",
+      "jni_abi_hash": "b57367d3354a8aa1",
+      "jn_impl_hash": "007d7cf90442b4e2",
       "imports": [],
       "effects": []
     },
     "std::core::cmp": {
       "jni": "core/cmp.jni",
       "jn": "core/cmp.jn",
-      "jni_abi_hash": "92392d3f712564cf",
-      "jn_impl_hash": "8f9e7327717980e4",
+      "jni_abi_hash": "d7e967d6f3ecf1b1",
+      "jn_impl_hash": "d6513a44da745d7f",
       "imports": [],
       "effects": []
     },
     "std::core::any": {
       "jni": "core/any.jni",
       "jn": "core/any.jn",
-      "jni_abi_hash": "a6ab2a036bbfffbb",
-      "jn_impl_hash": "8a5603926e97c3ad",
+      "jni_abi_hash": "f8d8b5e8c9a7bb7a",
+      "jn_impl_hash": "f5075643aebda0dc",
       "imports": [],
       "effects": []
     },
@@ -206,8 +206,8 @@
     "std::mem::raw_buf": {
       "jni": "mem/raw_buf.jni",
       "jn": "mem/raw_buf.jn",
-      "jni_abi_hash": "445824c2c4677905",
-      "jn_impl_hash": "76878a645001223b",
+      "jni_abi_hash": "a44476842681990e",
+      "jn_impl_hash": "5dc30c46190d297e",
       "imports": [
         "std::rt::intrinsics"
       ],
@@ -218,8 +218,8 @@
     "std::mem::arena": {
       "jni": "mem/arena.jni",
       "jn": "mem/arena.jn",
-      "jni_abi_hash": "1628b59472d264e8",
-      "jn_impl_hash": "2b423ab465858e09",
+      "jni_abi_hash": "d31a78b1418d58a4",
+      "jn_impl_hash": "74733dc8698adc62",
       "imports": [
         "std::rt::intrinsics"
       ],

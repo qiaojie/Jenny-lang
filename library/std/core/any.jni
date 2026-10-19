@@ -1,8 +1,9 @@
 # `std::core::any` — 16 字节免装箱受控动态类型与外部宿主桥接 (`Controlled Dynamic Value & Extern Handle`)
 
 `std::core::any` 提供 16 字节栈内联受控动态值容器 `Any`：
-1. **标量零堆装箱**：`Null`、`Bool`、`Int` 直接内联存储于 `payload` 寄存器，零堆分配；
-2. **外部宿主安全隔离 (`AnyKind.Extern`)**：封装外部语言句柄（如 Python `PyObject*`、JS/Wasm `externref`）并绑定 `runtime_id` 域标签，`as_extern_handle` 在跨宿主域误用时确定性返回 `TypeError.RuntimeDomainMismatch`。
+1. **标量零堆装箱**：`Null`、`Bool`、`Int`、`FixedMilli` 直接内联存储于 `payload` 寄存器，零堆分配；
+2. **外部宿主安全隔离 (`AnyKind.Extern`)**：封装外部语言句柄（如 Python `PyObject*`、JS/Wasm `externref`）并绑定 `runtime_id` 域标签，`as_extern_handle` 在跨宿主域误用时确定性返回 `TypeError.RuntimeDomainMismatch`；
+3. **Stage 2 生产核心方法面**：支持定点实数内联封装（`from_fixed_milli` / `as_fixed_milli`）、类型快速判定（`is_int` / `is_bool` / `is_extern`）与标量相等判定（`equals_scalar`）。
 
 ```jenny_decl
 module std_core_any
@@ -41,6 +42,10 @@ impl Any {
         effects []
         ensures result.kind == AnyKind.Int && result.payload == n
 
+    pub fn from_fixed_milli(scaled_milli: i64) -> Any
+        effects []
+        ensures result.kind == AnyKind.FixedMilli && result.payload == scaled_milli
+
     pub fn from_extern(runtime_id: i64, handle: i64) -> Any ! TypeError
         effects []
         requires runtime_id > 0 && handle != 0 else TypeError.InvalidExternHandle
@@ -54,6 +59,18 @@ impl Any {
         effects []
         ensures result == (self.kind == AnyKind.Null)
 
+    pub fn is_int(self) -> bool
+        effects []
+        ensures result == (self.kind == AnyKind.Int)
+
+    pub fn is_bool(self) -> bool
+        effects []
+        ensures result == (self.kind == AnyKind.Bool)
+
+    pub fn is_extern(self) -> bool
+        effects []
+        ensures result == (self.kind == AnyKind.Extern)
+
     pub fn as_bool(self) -> bool ! TypeError
         effects []
         requires self.kind == AnyKind.Bool else TypeError.KindMismatch
@@ -63,11 +80,20 @@ impl Any {
         requires self.kind == AnyKind.Int else TypeError.KindMismatch
         ensures result == self.payload
 
+    pub fn as_fixed_milli(self) -> i64 ! TypeError
+        effects []
+        requires self.kind == AnyKind.FixedMilli else TypeError.KindMismatch
+        ensures result == self.payload
+
     pub fn as_extern_handle(self, expected_runtime_id: i64) -> i64 ! TypeError
         effects []
         requires self.kind == AnyKind.Extern else TypeError.KindMismatch
         requires self.aux == expected_runtime_id else TypeError.RuntimeDomainMismatch
         ensures result == self.payload
+
+    pub fn equals_scalar(self, other: Any) -> bool
+        effects []
+        ensures result == (self.kind == other.kind && self.aux == other.aux && self.payload == other.payload)
 }
 ```
 
@@ -79,12 +105,15 @@ test "EX-STD-CORE-ANY-01: Any unboxed scalar construction and checked narrowing"
 
     val v_bool = Any.from_bool(true)
     assert(!v_bool.is_null())
+    assert(v_bool.is_bool())
     assert(v_bool.as_bool()! == true)
 
     val v_int = Any.from_i64(2026)
+    assert(v_int.is_int())
     assert(v_int.as_i64()! == 2026)
 
     val v_ext = Any.from_extern(7, 987654)!
+    assert(v_ext.is_extern())
     assert(v_ext.as_extern_handle(7)! == 987654)
 }
 
@@ -99,5 +128,18 @@ test "EX-STD-CORE-ANY-02: Any blocks mismatched kind narrowing and cross-runtime
     val v_ext = Any.from_extern(1, 555)!
     val wrong_rt = v_ext.as_extern_handle(2)
     assert(wrong_rt is Err(TypeError.RuntimeDomainMismatch))
+}
+
+test "EX-STD-CORE-ANY-03: Stage 2 from_fixed_milli, as_fixed_milli, and equals_scalar" {
+    val f1 = Any.from_fixed_milli(3141)
+    val f2 = Any.from_fixed_milli(3141)
+    val i1 = Any.from_i64(3141)
+
+    assert(f1.as_fixed_milli()! == 3141)
+    assert(f1.equals_scalar(f2))
+    assert(!f1.equals_scalar(i1))
+
+    val bad_fixed = i1.as_fixed_milli()
+    assert(bad_fixed is Err(TypeError.KindMismatch))
 }
 ```

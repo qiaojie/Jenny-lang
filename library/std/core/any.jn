@@ -14,6 +14,10 @@ impl Any {
         return Any { kind: AnyKind.Int, aux: 0, payload: n }
     }
 
+    pub fn from_fixed_milli(scaled_milli: i64) -> Any {
+        return Any { kind: AnyKind.FixedMilli, aux: 0, payload: scaled_milli }
+    }
+
     pub fn from_extern(runtime_id: i64, handle: i64) -> Any ! TypeError {
         return Any { kind: AnyKind.Extern, aux: runtime_id, payload: handle }
     }
@@ -26,6 +30,18 @@ impl Any {
         return self.kind == AnyKind.Null
     }
 
+    pub fn is_int(self) -> bool {
+        return self.kind == AnyKind.Int
+    }
+
+    pub fn is_bool(self) -> bool {
+        return self.kind == AnyKind.Bool
+    }
+
+    pub fn is_extern(self) -> bool {
+        return self.kind == AnyKind.Extern
+    }
+
     pub fn as_bool(self) -> bool ! TypeError {
         return self.payload != 0
     }
@@ -34,8 +50,16 @@ impl Any {
         return self.payload
     }
 
+    pub fn as_fixed_milli(self) -> i64 ! TypeError {
+        return self.payload
+    }
+
     pub fn as_extern_handle(self, expected_runtime_id: i64) -> i64 ! TypeError {
         val _ = expected_runtime_id
         return self.payload
+    }
+
+    pub fn equals_scalar(self, other: Any) -> bool {
+        return self.kind == other.kind && self.aux == other.aux && self.payload == other.payload
     }
 }

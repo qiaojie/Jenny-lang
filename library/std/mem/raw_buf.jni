@@ -63,6 +63,37 @@ impl RawBuf {
     pub fn release(mut self) -> i64
         effects [Mutate, AllocNative]
         ensures self.cap == 0 && self.ptr == 0
+
+    pub fn is_allocated(self) -> bool
+        effects []
+        ensures result == (self.cap > 0 && self.ptr != 0)
+
+    pub fn shrink_to(mut self, new_cap: i64) -> i64 ! MemError
+        effects [Mutate, AllocNative]
+        requires new_cap >= 0 && new_cap <= self.cap else MemError.InvalidCopyRange
+        ensures self.cap == new_cap
+
+    pub fn swap_at(mut self, idx_a: i64, idx_b: i64) -> i64 ! MemError
+        effects [Mutate]
+        requires idx_a >= 0 && idx_a < self.cap && idx_b >= 0 && idx_b < self.cap else MemError.OutOfBounds
+        ensures self.cap == old(self.cap)
+
+    pub fn fill_range(mut self, start: i64, count: i64, val: i64) -> i64 ! MemError
+        effects [Mutate]
+        requires start >= 0 && count >= 0 else MemError.InvalidCopyRange
+        requires start + count <= self.cap else MemError.OutOfBounds
+        ensures result == count
+
+    pub fn copy_from(mut self, dst_off: i64, other: RawBuf, src_off: i64, count: i64) -> i64 ! MemError
+        effects [Mutate]
+        requires count >= 0 && dst_off >= 0 && src_off >= 0 else MemError.InvalidCopyRange
+        requires dst_off + count <= self.cap && src_off + count <= other.cap else MemError.OutOfBounds
+        ensures result == count
+
+    pub fn equals_range(self, self_off: i64, other: RawBuf, other_off: i64, count: i64) -> bool ! MemError
+        effects []
+        requires count >= 0 && self_off >= 0 && other_off >= 0 else MemError.InvalidCopyRange
+        requires self_off + count <= self.cap && other_off + count <= other.cap else MemError.OutOfBounds
 }
 
 @example("EX-STD-MEM-01: RawBuf geometric 2x growth, copy_within, and zero-leak release") {
@@ -95,6 +126,25 @@ impl RawBuf {
     val bad_grow = buf.grow(2000000)
     assert(bad_grow is Err(MemError.CapacityOverflow))
     buf.release()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-MEM-03: RawBuf Stage 2 fill_range, swap_at, copy_from, equals_range, and shrink_to") {
+    var b1 = RawBuf.new(6)!
+    var b2 = RawBuf.new(6)!
+    assert(b1.is_allocated())
+    b1.fill_range(0, 4, 42)!
+    b1.write_at(1, 99)!
+    b1.swap_at(0, 1)!
+    assert(b1.read_at(0)! == 99)
+    assert(b1.read_at(1)! == 42)
+    b2.copy_from(0, b1, 0, 4)!
+    assert(b1.equals_range(0, b2, 0, 4)!)
+    b1.shrink_to(4)!
+    assert(b1.capacity() == 4)
+    b1.release()
+    b2.release()
+    assert(!b1.is_allocated())
     assert(active_native_boxes() == 0)
 }
 ```

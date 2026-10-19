@@ -32,6 +32,14 @@ impl Pair {
     pub fn hash_combine(self) -> i64 {
         return (self.first * 1099511628211) ^ (self.second + 1469598103934665603)
     }
+
+    pub fn with_first(self, new_first: i64) -> Pair {
+        return Pair { first: new_first, second: self.second }
+    }
+
+    pub fn with_second(self, new_second: i64) -> Pair {
+        return Pair { first: self.first, second: new_second }
+    }
 }
 
 impl Triple {
@@ -41,5 +49,36 @@ impl Triple {
 
     pub fn equals(self, other: Triple) -> bool {
         return self.first == other.first && self.second == other.second && self.third == other.third
+    }
+
+    pub fn lex_cmp(self, other: Triple) -> i64 {
+        if self.first < other.first {
+            return -1
+        }
+        if self.first > other.first {
+            return 1
+        }
+        if self.second < other.second {
+            return -1
+        }
+        if self.second > other.second {
+            return 1
+        }
+        if self.third < other.third {
+            return -1
+        }
+        if self.third > other.third {
+            return 1
+        }
+        return 0
+    }
+
+    pub fn hash_combine(self) -> i64 {
+        val h12 = (self.first * 1099511628211) ^ (self.second + 1469598103934665603)
+        return (h12 * 1099511628211) ^ self.third
+    }
+
+    pub fn into_pair_prefix(self) -> Pair {
+        return Pair { first: self.first, second: self.second }
     }
 }

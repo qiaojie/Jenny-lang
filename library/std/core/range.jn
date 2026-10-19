@@ -30,4 +30,25 @@ impl Range {
         }
         return val
     }
+
+    pub fn contains_subrange(self, sub: Range) -> bool {
+        return sub.start >= self.start && sub.end_excl <= self.end_excl
+    }
+
+    pub fn overlaps(self, other: Range) -> bool {
+        return self.start < other.end_excl && other.start < self.end_excl
+    }
+
+    pub fn intersect(self, other: Range) -> Range {
+        val s = if self.start >= other.start { self.start } else { other.start }
+        val e = if self.end_excl <= other.end_excl { self.end_excl } else { other.end_excl }
+        if s >= e {
+            return Range { start: s, end_excl: s }
+        }
+        return Range { start: s, end_excl: e }
+    }
+
+    pub fn offset_by(self, delta: i64) -> Range ! RangeError {
+        return Range { start: self.start + delta, end_excl: self.end_excl + delta }
+    }
 }

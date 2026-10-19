@@ -47,4 +47,28 @@ impl OptionI64 {
             Err(OptionError::UnwrapNone)
         }
     }
+
+    pub fn filter_ge(self, min_val: i64) -> Self {
+        if self.has_val && self.raw_val >= min_val {
+            self
+        } else {
+            Self::none()
+        }
+    }
+
+    pub fn or_else_opt(self, fallback: Self) -> Self {
+        if self.has_val { self } else { fallback }
+    }
+
+    pub fn zip_pair(self, other: Self) -> Result<(i64, i64), OptionError> {
+        if self.has_val && other.has_val {
+            Ok((self.raw_val, other.raw_val))
+        } else {
+            Err(OptionError::UnwrapNone)
+        }
+    }
+
+    pub fn equals(self, other: Self) -> bool {
+        (!self.has_val && !other.has_val) || (self.has_val == other.has_val && self.raw_val == other.raw_val)
+    }
 }

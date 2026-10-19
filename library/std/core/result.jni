@@ -48,6 +48,18 @@ impl Result {
     pub fn unwrap_or(self, default_val: i64) -> i64
         effects []
         ensures (self.is_ok_flag && result == self.val_slot) || (!self.is_ok_flag && result == default_val)
+
+    pub fn ok_val_or_zero(self) -> i64
+        effects []
+
+    pub fn or_else_res(self, fallback: Result) -> Result
+        effects []
+
+    pub fn with_err_code(self, new_err_code: i64) -> Result
+        effects []
+
+    pub fn equals(self, other: Result) -> bool
+        effects []
 }
 ```
 
@@ -74,5 +86,16 @@ test "EX-STD-CORE-RES-02: Result rejects mismatched unwrap and unwrap_err" {
     val r_err = Result.err(500)
     val bad_ok = r_err.unwrap()
     assert(bad_ok is Err(ResultError.UnwrapErr))
+}
+
+test "EX-STD-CORE-RES-03: Result Stage 2 ok_val_or_zero, or_else_res, with_err_code, and equals" {
+    val r_ok = Result.ok(55)
+    val r_err = Result.err(400)
+    assert(r_ok.ok_val_or_zero() == 55)
+    assert(r_err.ok_val_or_zero() == 0)
+    val recovered = r_err.or_else_res(r_ok)
+    assert(recovered.equals(r_ok))
+    val remapped = r_err.with_err_code(502)
+    assert(remapped.unwrap_err()! == 502)
 }
 ```

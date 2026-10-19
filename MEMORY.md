@@ -1,7 +1,7 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
 > **最后更新**：2026-10-19  
-> **当前演进阶段**：**`v0.2-beta1` (Wave 1: 形式化语言规范 `JENNY_FORMAL_SPEC_v2.0.md` 编译器对齐 + Layer 0 全域标准库 `std::{prim, core, rt, ffi}` 26 模块 / 269 APIs) 已完成 ✅（全仓 51/51 模块编译通过、23/23 语言级突变拦截 [新增 `MUT-S3-E0507` 里氏契约子类型前置条件加强拦截]、38,119 次 `--fuzz v2` 零内存泄漏，`std-check` `269 / 1,176` 100% 四步对齐）$\rightarrow$ 下一阶段目标：`v0.2-beta2` (Wave 2: Layer 0 `std::spin` 反射 + Layer 1 `std::{math, slice, hash}` Stage 1 + `std::{mem, core}` Stage 2，详见 [`docs/plan/spec_compiler_std_coevolution_plan.md`](./docs/plan/spec_compiler_std_coevolution_plan.md))**
+> **当前演进阶段**：**`v0.2-beta2` (Wave 2: Layer 0 `std::spin` 反射 + Layer 1 `std::{math, slice, hash}` Stage 1 + `std::{mem, core}` Stage 2，全库已建成 37 模块 / `414 / 1,176` APIs [`35.20%`]) 已完成 ✅（全仓 62/62 模块编译通过、573 条形式化契约、零内存泄漏通过全量 `--fuzz v2`）$\rightarrow$ 下一阶段目标：`v0.2-beta3` (Wave 3: Layer 2 `std::str` 扩展与 `std::rand` Stage 1 + `std::collections`/`std::str` Stage 2 + Layer 0/1 Stage 2 收口，详见 [`docs/plan/spec_compiler_std_coevolution_plan.md`](./docs/plan/spec_compiler_std_coevolution_plan.md))**
 
 
 ---
@@ -119,4 +119,7 @@
   * **Step 1.1 编译器升级 (`Commit 59a852f`)**：实现 19 种标量类型完整映射、值语义元组返回 `(T1, T2)` (`JnTuple_...`) 与定长值数组 `[N]T` (`JnArr_...`)、枚举固有方法 `impl EnumName`、空块显式用印 `impl Trait for Type {}`、编译期 Liskov 契约子类型静态检查 (`E0506`–`E0508` + `MUT-S3-E0507`) 以及 `dyn Trait` 64-bit `type_id` $O(1)$ 向下转型 (`if elem is ConcreteType(v)`)；
   * **Step 1.2 `std::prim` Stage 1 + `std::rt` & `std::ffi` Stage 2 (`Commit 8cd1484`)**：新建 `std::prim::{limits, cast, endian, scalar}` 四模块（34 个 Stage 1 API）并扩展 `std::rt::intrinsics` (+5 APIs 至 `27/32`) 与 `std::ffi::c_abi` (+5 APIs 至 `18/21`)；
   * **Step 1.3 `std::core` Stage 1 七模块全量落地**：新建 `std::core::{option, result, error, tuple, range, cmp, any}` 七模块（56 个 Stage 1 API）；全库已建成 **26 个标准库模块**，四步闭环对齐达 **`269 / 1,176` (`100%` 已建模块零漂移)**，458 条形式化契约，实现层 Token 压缩比 $\text{TCR}_{\text{impl}} = 0.4759$（节省 **52.41%** Tokens），全仓 **51/51 模块**通过 **38,119 次 `--fuzz`** 零内存泄漏。
-
+* [x] **完成 Wave 2 (`v0.2-beta2`) Layer 0 `std::spin` 反射与 Layer 1 全域标准库 (`std::{math, slice, hash, mem}` + `std::core` Stage 2) 闭环实现与验收**（详见 [`docs/log/2026-10-19_wave2_beta2_layer1_execution_log.md`](./docs/log/2026-10-19_wave2_beta2_layer1_execution_log.md)、[`docs/tests/v0.2_beta2_wave2_layer1_report.md`](./docs/tests/v0.2_beta2_wave2_layer1_report.md)）：
+  * **Step 2.1 `std::spin` Stage 1 (`Commit 39bfeb9`)**：新建 `std::spin::{reflect, tokens, emit}` 三模块（24 APIs），并在编译器中支持通用自定义可空类型 `T?` (`JnOpt_<T>`) 自动生成与指针空位优化 (`*T?` / `^T?`)；
+  * **Step 2.2 `std::math`、`std::slice`、`std::hash` Stage 1 (`Commit 2c1070e`)**：新建 `std::math::{int, float}`（22 APIs）、`std::slice::{ops, sort, search}`（28 APIs）、`std::hash::{hasher, fnv, siphash}`（27 APIs）共 8 模块 77 APIs，支持原生 16 字节切片视图 `[]i64` / `[]u8` 与 `expr as <ScalarType>` 转型；
+  * **Step 2.3 `std::mem` Stage 2 + `std::core` Stage 2**：完成 `std::mem::{raw_buf, arena}` Stage 2（+9 APIs 至 `23/29`）与 `std::core` 七模块 Stage 2（+35 APIs 至 `91/115`，含 16 槽位 `ErrorTrace` 因果调用栈）；全库已建成 **37 个标准库模块**，四步闭环对齐达 **`414 / 1,176` (`35.20%`)**（Stage 1 `360 / 576`，Stage 2 `54 / 354`），573 条形式化契约，全仓 **62/62 模块** 100% 通过编译、契约测试与 Fuzzing。

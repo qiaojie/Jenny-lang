@@ -66,6 +66,19 @@ impl BumpArena {
     pub fn reset(mut self) -> i64
         effects [Mutate]
         ensures self.used == 0 && self.allocs == 0 && self.peak_used >= old(self.peak_used)
+
+    pub fn remaining_bytes(self) -> i64
+        effects []
+        ensures result == self.capacity - self.used && result >= 0
+
+    pub fn can_alloc(self, size_bytes: i64) -> bool
+        effects []
+        requires size_bytes >= 0
+
+    pub fn alloc_array(mut self, elem_size: i64, count: i64) -> i64 ! ArenaError
+        effects [Mutate, AllocRegion]
+        requires elem_size > 0 && count > 0 else ArenaError.InvalidRequest
+        ensures self.used > old(self.used) && self.allocs == old(self.allocs) + 1
 }
 
 pub fn immix_spawn_node(id: i64, payload: i64, next: ^ImmixNode?) -> ^ImmixNode
@@ -111,5 +124,15 @@ pub fn immix_collect_keep_two(r1: ^ImmixNode, r2: ^ImmixNode) -> i64
     assert(jn_gc_live_lines() == 3)
     gc_collect_all()
     assert(jn_gc_active_blocks() == 0)
+}
+
+@example("EX-STD-ARENA-03: BumpArena Stage 2 remaining_bytes, can_alloc, and alloc_array") {
+    var arena = BumpArena.new(128)!
+    assert(arena.remaining_bytes() == 128)
+    assert(arena.can_alloc(64))
+    val off0 = arena.alloc_array(8, 8)!
+    assert(off0 == 0)
+    assert(arena.remaining_bytes() == 64)
+    assert(!arena.can_alloc(65))
 }
 ```

@@ -35,6 +35,14 @@ impl Pair {
 
     pub fn hash_combine(self) -> i64
         effects []
+
+    pub fn with_first(self, new_first: i64) -> Pair
+        effects []
+        ensures result.first == new_first && result.second == self.second
+
+    pub fn with_second(self, new_second: i64) -> Pair
+        effects []
+        ensures result.first == self.first && result.second == new_second
 }
 
 impl Triple {
@@ -45,6 +53,17 @@ impl Triple {
     pub fn equals(self, other: Triple) -> bool
         effects []
         ensures result == (self.first == other.first && self.second == other.second && self.third == other.third)
+
+    pub fn lex_cmp(self, other: Triple) -> i64
+        effects []
+        ensures result >= -1 && result <= 1
+
+    pub fn hash_combine(self) -> i64
+        effects []
+
+    pub fn into_pair_prefix(self) -> Pair
+        effects []
+        ensures result.first == self.first && result.second == self.second
 }
 ```
 
@@ -67,5 +86,18 @@ test "EX-STD-CORE-TUPLE-02: Triple.new and structural equality rejection on mism
     val t3 = Triple.new(1, 2, 4)
     assert(t1.equals(t2))
     assert(!t1.equals(t3))
+}
+
+test "EX-STD-CORE-TUPLE-03: Pair Stage 2 with_first/with_second and Triple lex_cmp/hash_combine/into_pair_prefix" {
+    val p0 = Pair.new(10, 20)
+    val p1 = p0.with_first(30)
+    val p = p1.with_second(40)
+    assert(p.first == 30 && p.second == 40)
+    val t1 = Triple.new(30, 40, 50)
+    val t2 = Triple.new(30, 40, 60)
+    assert(t1.lex_cmp(t2) == -1)
+    assert(t1.hash_combine() != t2.hash_combine())
+    val pre = t1.into_pair_prefix()
+    assert(pre.equals(p))
 }
 ```

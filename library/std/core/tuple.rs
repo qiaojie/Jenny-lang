@@ -43,6 +43,14 @@ impl Pair {
             .wrapping_mul(1_099_511_628_211)
             ^ self.second.wrapping_add(1_469_598_103_934_665_603)
     }
+
+    pub fn with_first(self, new_first: i64) -> Self {
+        Self { first: new_first, second: self.second }
+    }
+
+    pub fn with_second(self, new_second: i64) -> Self {
+        Self { first: self.first, second: new_second }
+    }
 }
 
 impl Triple {
@@ -52,5 +60,22 @@ impl Triple {
 
     pub fn equals(self, other: Self) -> bool {
         self.first == other.first && self.second == other.second && self.third == other.third
+    }
+
+    pub fn lex_cmp(self, other: Self) -> i64 {
+        match (self.first, self.second, self.third).cmp(&(other.first, other.second, other.third)) {
+            std::cmp::Ordering::Less => -1,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Greater => 1,
+        }
+    }
+
+    pub fn hash_combine(self) -> i64 {
+        let h12 = self.first.wrapping_mul(1_099_511_628_211) ^ self.second.wrapping_add(1_469_598_103_934_665_603);
+        h12.wrapping_mul(1_099_511_628_211) ^ self.third
+    }
+
+    pub fn into_pair_prefix(self) -> Pair {
+        Pair { first: self.first, second: self.second }
     }
 }

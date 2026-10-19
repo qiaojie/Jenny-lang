@@ -29,4 +29,29 @@ impl Option {
         val _ = err_code
         return self.raw_val
     }
+
+    pub fn filter_ge(self, min_val: i64) -> Option {
+        if self.has_val && self.raw_val >= min_val {
+            return Option { has_val: true, raw_val: self.raw_val }
+        }
+        return Option { has_val: false, raw_val: 0 }
+    }
+
+    pub fn or_else_opt(self, fallback: Option) -> Option {
+        if self.has_val {
+            return Option { has_val: true, raw_val: self.raw_val }
+        }
+        return fallback
+    }
+
+    pub fn zip_pair(self, other: Option) -> (i64, i64) ! OptionError {
+        return (self.raw_val, other.raw_val)
+    }
+
+    pub fn equals(self, other: Option) -> bool {
+        if !self.has_val && !other.has_val {
+            return true
+        }
+        return self.has_val == other.has_val && self.raw_val == other.raw_val
+    }
 }

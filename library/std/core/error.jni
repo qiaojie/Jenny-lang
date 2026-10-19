@@ -20,6 +20,15 @@ pub struct AnyError {
     invariant self.code >= 0
 }
 
+pub struct ErrorTrace {
+    pub depth: i64 = 0
+    pub active_code: i64 = 0
+    pub root_line: i64 = 0
+    pub last_line: i64 = 0
+
+    invariant self.depth >= 0 && self.depth <= 16
+}
+
 pub fn compose_error_code(type_hash32: i64, variant_hash32: i64) -> i64
     effects []
     requires type_hash32 > 0 && type_hash32 <= 2147483647 && variant_hash32 > 0 && variant_hash32 <= 4294967295
@@ -79,6 +88,43 @@ impl AnyError {
     pub fn matches_exact(self, expected_type_hash32: i64, expected_variant_hash32: i64) -> bool
         effects []
 }
+
+impl ErrorTrace {
+    pub fn new() -> ErrorTrace
+        effects []
+        ensures result.depth == 0
+
+    pub fn record_raise(mut self, err_code64: i64, fn_sym_id: i64, line: i64) -> i64
+        effects []
+        requires fn_sym_id >= 0 && fn_sym_id <= 4294967295 && line > 0 && line <= 1048575
+        ensures self.depth == 1 && self.active_code == err_code64
+
+    pub fn push_propagation_frame(mut self, fn_sym_id: i64, line: i64) -> i64
+        effects []
+        requires fn_sym_id >= 0 && fn_sym_id <= 4294967295 && line > 0 && line <= 1048575
+        ensures self.depth >= 1 && self.depth <= 16
+
+    pub fn push_await_frame(mut self, fn_sym_id: i64, await_state: i64, line: i64) -> i64
+        effects []
+        requires await_state > 0 && await_state <= 1023 && line > 0 && line <= 1048575
+        ensures self.depth >= 1 && self.depth <= 16
+
+    pub fn stitch_from_child(mut self, child_trace: ErrorTrace, join_fn_sym_id: i64, join_state: i64, join_line: i64) -> i64
+        effects []
+        ensures self.depth >= 1 && self.depth <= 16
+
+    pub fn stack_depth(self) -> i64
+        effects []
+        ensures result == self.depth && result >= 0 && result <= 16
+
+    pub fn root_cause_line(self) -> i64 ! CoreError
+        effects []
+        requires self.depth > 0 else CoreError.EmptyErrorTrace
+
+    pub fn frame_line_at(self, idx: i64) -> i64 ! CoreError
+        effects []
+        requires idx >= 0 && idx < self.depth else CoreError.TraceIndexOutOfBounds
+}
 ```
 
 ```jenny_test
@@ -107,5 +153,21 @@ test "EX-STD-CORE-ERR-02: AnyError.from_parts rejects zero or negative hash part
     assert(bad1 is Err(CoreError.InvalidHashPart))
     val bad2 = AnyError.from_parts(1001, 0, 0)
     assert(bad2 is Err(CoreError.InvalidHashPart))
+}
+
+test "EX-STD-CORE-ERR-03: ErrorTrace Stage 2 causal continuation callstack" {
+    var tr = ErrorTrace.new()
+    assert(tr.stack_depth() == 0)
+    tr.record_raise(5001, 10, 42)
+    assert(tr.stack_depth() == 1)
+    assert(tr.root_cause_line()! == 42)
+    tr.push_propagation_frame(11, 88)
+    tr.push_await_frame(12, 3, 120)
+    assert(tr.stack_depth() == 3)
+    assert(tr.frame_line_at(0)! == 42)
+    assert(tr.frame_line_at(2)! == 120)
+    var parent = ErrorTrace.new()
+    parent.stitch_from_child(tr, 20, 1, 200)
+    assert(parent.stack_depth() == 4)
 }
 ```

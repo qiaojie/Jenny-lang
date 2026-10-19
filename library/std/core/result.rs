@@ -49,4 +49,30 @@ impl ResultI64 {
     pub fn unwrap_or(self, default_val: i64) -> i64 {
         if self.is_ok_flag { self.val_slot } else { default_val }
     }
+
+    pub fn ok_val_or_zero(self) -> i64 {
+        if self.is_ok_flag { self.val_slot } else { 0 }
+    }
+
+    pub fn or_else_res(self, fallback: Self) -> Self {
+        if self.is_ok_flag { self } else { fallback }
+    }
+
+    pub fn with_err_code(self, new_err_code: i64) -> Self {
+        if self.is_ok_flag {
+            self
+        } else {
+            Self::err(new_err_code)
+        }
+    }
+
+    pub fn equals(self, other: Self) -> bool {
+        if self.is_ok_flag != other.is_ok_flag {
+            false
+        } else if self.is_ok_flag {
+            self.val_slot == other.val_slot
+        } else {
+            self.err_slot == other.err_slot
+        }
+    }
 }

@@ -30,3 +30,22 @@
 3. **阶段审计结果**：
    * `spindle std-check` 达到 `370 / 1,176` APIs（`31.46%`），涵盖 `37 / 59` 个模块，Stage 1 骨架完备度升至 `360 / 576`（`62.50%`）。
 
+---
+
+## 3. Step 2.3：`std::mem` Stage 2 + `std::core` Stage 2（+44 APIs）与 `v0.2-beta2` 门禁验收
+
+1. **指针空位优化 (`Niche Optimization`) 修复**：
+   * 在 `compiler/src/flow/codegen_c99.ts` 与 `compiler/src/flow/codegen_harness.ts` 的 `emitCompositeTypedefIfNeeded` 中排除以 `*` 或 `^` 开头的可空指针类型（如 `*T?`、`^T?`），保持其直接映射为 C 原生指针并用 `NULL` 表示 `none`。
+2. **`std::mem` Stage 2（+9 APIs $\rightarrow$ `23 / 29`，Stage 1+2 100% 完成）**：
+   * `library/std/mem/raw_buf.{jni,jn,rs}`（+6 APIs）：`is_allocated`、`shrink_to`、`swap_at`、`fill_range`、`copy_from`、`equals_range`；
+   * `library/std/mem/arena.{jni,jn,rs}`（+3 APIs）：`remaining_bytes`、`can_alloc`、`alloc_array`。
+3. **`std::core` Stage 2（+35 APIs $\rightarrow$ `91 / 115`，Stage 1+2 100% 完成）**：
+   * `option.{jni,jn,rs}`（+4 APIs）：`filter_ge`、`or_else_opt`、`zip_pair`、`equals`；
+   * `result.{jni,jn,rs}`（+4 APIs）：`ok_val_or_zero`、`or_else_res`、`with_err_code`、`equals`；
+   * `error.{jni,jn,rs}`（+8 APIs）：16 槽位 Fiber-Local 零分配因果调用栈环 `ErrorTrace`（`new`, `record_raise`, `push_propagation_frame`, `push_await_frame`, `stitch_from_child`, `stack_depth`, `root_cause_line`, `frame_line_at`）；
+   * `tuple.{jni,jn,rs}`（+5 APIs）：`Pair.with_first`、`Pair.with_second`、`Triple.lex_cmp`、`Triple.hash_combine`、`Triple.into_pair_prefix`；
+   * `range.{jni,jn,rs}`（+4 APIs）：`contains_subrange`、`overlaps`、`intersect`、`offset_by`；
+   * `cmp.{jni,jn,rs}`（+4 APIs）：`Ordering.is_lt`、`Ordering.is_gt`、`Ordering.then_with`、`hash_mix_i64`；
+   * `any.{jni,jn,rs}`（+6 APIs）：`from_fixed_milli`、`as_fixed_milli`、`is_int`、`is_bool`、`is_extern`、`equals_scalar`。
+4. **`v0.2-beta2` 阶段验收结论**：
+   * `spindle std-check` 达到 `414 / 1,176` APIs（`35.20%`），其中 Stage 1 `360 / 576`（`62.50%`）、Stage 2 `54 / 354`（`15.25%`）；Layer 0（5 子域 16 模块）与 Layer 1（4 子域 10 模块）全部 26 个模块 100% 通过编译、契约测试与 Fuzzing。

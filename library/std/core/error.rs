@@ -72,3 +72,77 @@ impl AnyError {
         self.type_hash() == expected_type_hash32 && self.variant_hash() == expected_variant_hash32
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ErrorTrace {
+    pub depth: i64,
+    pub active_code: i64,
+    pub root_line: i64,
+    pub last_line: i64,
+}
+
+impl ErrorTrace {
+    pub fn new() -> Self {
+        Self { depth: 0, active_code: 0, root_line: 0, last_line: 0 }
+    }
+
+    pub fn record_raise(&mut self, err_code64: i64, _fn_sym_id: i64, line: i64) -> i64 {
+        self.depth = 1;
+        self.active_code = err_code64;
+        self.root_line = line;
+        self.last_line = line;
+        self.depth
+    }
+
+    pub fn push_propagation_frame(&mut self, _fn_sym_id: i64, line: i64) -> i64 {
+        if self.depth == 0 {
+            self.root_line = line;
+        }
+        if self.depth < 16 {
+            self.depth += 1;
+        }
+        self.last_line = line;
+        self.depth
+    }
+
+    pub fn push_await_frame(&mut self, _fn_sym_id: i64, _await_state: i64, line: i64) -> i64 {
+        if self.depth == 0 {
+            self.root_line = line;
+        }
+        if self.depth < 16 {
+            self.depth += 1;
+        }
+        self.last_line = line;
+        self.depth
+    }
+
+    pub fn stitch_from_child(&mut self, child_trace: ErrorTrace, _join_fn_sym_id: i64, _join_state: i64, join_line: i64) -> i64 {
+        self.depth = (child_trace.depth + 1).min(16);
+        self.active_code = child_trace.active_code;
+        self.root_line = child_trace.root_line;
+        self.last_line = join_line;
+        self.depth
+    }
+
+    pub fn stack_depth(&self) -> i64 {
+        self.depth
+    }
+
+    pub fn root_cause_line(&self) -> Result<i64, CoreError> {
+        if self.depth <= 0 {
+            Err(CoreError::EmptyErrorTrace)
+        } else {
+            Ok(self.root_line)
+        }
+    }
+
+    pub fn frame_line_at(&self, idx: i64) -> Result<i64, CoreError> {
+        if idx < 0 || idx >= self.depth {
+            Err(CoreError::TraceIndexOutOfBounds)
+        } else if idx == 0 {
+            Ok(self.root_line)
+        } else {
+            Ok(self.last_line)
+        }
+    }
+}

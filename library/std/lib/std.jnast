@@ -845,7 +845,7 @@
       "module_id": "std::core::option",
       "module_decl": "std_core_option",
       "jni_rel": "core/option.jni",
-      "jni_abi_hash": "19d0604ce3165ed7",
+      "jni_abi_hash": "3d97615b17286322",
       "imports": [],
       "functions": [
         {
@@ -1017,15 +1017,130 @@
             "val _ = err_code",
             "return self.raw_val"
           ]
+        },
+        {
+          "key": "Option.filter_ge",
+          "name": "filter_ge",
+          "struct_owner": "Option",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Option",
+              "mode": "borrow"
+            },
+            {
+              "name": "min_val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Option",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.has_val && self.raw_val >= min_val {",
+            "return Option { has_val: true, raw_val: self.raw_val }",
+            "}",
+            "return Option { has_val: false, raw_val: 0 }"
+          ]
+        },
+        {
+          "key": "Option.or_else_opt",
+          "name": "or_else_opt",
+          "struct_owner": "Option",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Option",
+              "mode": "borrow"
+            },
+            {
+              "name": "fallback",
+              "ty": "Option",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Option",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.has_val {",
+            "return Option { has_val: true, raw_val: self.raw_val }",
+            "}",
+            "return fallback"
+          ]
+        },
+        {
+          "key": "Option.zip_pair",
+          "name": "zip_pair",
+          "struct_owner": "Option",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Option",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Option",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "(i64, i64)",
+          "err_ty": "OptionError",
+          "effects": [],
+          "requires": [
+            "self.has_val && other.has_val"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "return (self.raw_val, other.raw_val)"
+          ]
+        },
+        {
+          "key": "Option.equals",
+          "name": "equals",
+          "struct_owner": "Option",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Option",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Option",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if !self.has_val && !other.has_val {",
+            "return true",
+            "}",
+            "return self.has_val == other.has_val && self.raw_val == other.raw_val"
+          ]
         }
       ],
-      "canonical_ast_sha256": "7f50e3b0544de5f4"
+      "canonical_ast_sha256": "278a5b21cd8b926e"
     },
     "std::core::result": {
       "module_id": "std::core::result",
       "module_decl": "std_core_result",
       "jni_rel": "core/result.jni",
-      "jni_abi_hash": "31fb4f14fcb2b064",
+      "jni_abi_hash": "740c87a40b5f4f15",
       "imports": [],
       "functions": [
         {
@@ -1197,15 +1312,123 @@
           "body_stmts": [
             "return if self.is_ok_flag { self.val_slot } else { default_val }"
           ]
+        },
+        {
+          "key": "Result.ok_val_or_zero",
+          "name": "ok_val_or_zero",
+          "struct_owner": "Result",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Result",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return if self.is_ok_flag { self.val_slot } else { 0 }"
+          ]
+        },
+        {
+          "key": "Result.or_else_res",
+          "name": "or_else_res",
+          "struct_owner": "Result",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Result",
+              "mode": "borrow"
+            },
+            {
+              "name": "fallback",
+              "ty": "Result",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Result",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.is_ok_flag {",
+            "return Result { is_ok_flag: true, val_slot: self.val_slot, err_slot: 0 }",
+            "}",
+            "return fallback"
+          ]
+        },
+        {
+          "key": "Result.with_err_code",
+          "name": "with_err_code",
+          "struct_owner": "Result",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Result",
+              "mode": "borrow"
+            },
+            {
+              "name": "new_err_code",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Result",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.is_ok_flag {",
+            "return Result { is_ok_flag: true, val_slot: self.val_slot, err_slot: 0 }",
+            "}",
+            "return Result { is_ok_flag: false, val_slot: 0, err_slot: new_err_code }"
+          ]
+        },
+        {
+          "key": "Result.equals",
+          "name": "equals",
+          "struct_owner": "Result",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Result",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Result",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.is_ok_flag != other.is_ok_flag {",
+            "return false",
+            "}",
+            "return if self.is_ok_flag { self.val_slot == other.val_slot } else { self.err_slot == other.err_slot }"
+          ]
         }
       ],
-      "canonical_ast_sha256": "08d4a88da1d72888"
+      "canonical_ast_sha256": "5af53a43140f6134"
     },
     "std::core::error": {
       "module_id": "std::core::error",
       "module_decl": "std_core_error",
       "jni_rel": "core/error.jni",
-      "jni_abi_hash": "27b5af9ba54c7a93",
+      "jni_abi_hash": "edad2c99ee9afda9",
       "imports": [],
       "functions": [
         {
@@ -1555,15 +1778,294 @@
             "val vh = self.code & 4294967295",
             "return th == expected_type_hash32 && vh == expected_variant_hash32"
           ]
+        },
+        {
+          "key": "ErrorTrace.new",
+          "name": "new",
+          "struct_owner": "ErrorTrace",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "ErrorTrace",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.depth == 0"
+          ],
+          "body_stmts": [
+            "return ErrorTrace { depth: 0, active_code: 0, root_line: 0, last_line: 0 }"
+          ]
+        },
+        {
+          "key": "ErrorTrace.record_raise",
+          "name": "record_raise",
+          "struct_owner": "ErrorTrace",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ErrorTrace",
+              "mode": "mut"
+            },
+            {
+              "name": "err_code64",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "fn_sym_id",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "line",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [
+            "fn_sym_id >= 0 && fn_sym_id <= 4294967295 && line > 0 && line <= 1048575"
+          ],
+          "ensures": [
+            "self.depth == 1 && self.active_code == err_code64"
+          ],
+          "body_stmts": [
+            "val _ = fn_sym_id",
+            "self.depth = 1",
+            "self.active_code = err_code64",
+            "self.root_line = line",
+            "self.last_line = line",
+            "return self.depth"
+          ]
+        },
+        {
+          "key": "ErrorTrace.push_propagation_frame",
+          "name": "push_propagation_frame",
+          "struct_owner": "ErrorTrace",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ErrorTrace",
+              "mode": "mut"
+            },
+            {
+              "name": "fn_sym_id",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "line",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [
+            "fn_sym_id >= 0 && fn_sym_id <= 4294967295 && line > 0 && line <= 1048575"
+          ],
+          "ensures": [
+            "self.depth >= 1 && self.depth <= 16"
+          ],
+          "body_stmts": [
+            "val _ = fn_sym_id",
+            "if self.depth == 0 {",
+            "self.root_line = line",
+            "}",
+            "if self.depth < 16 {",
+            "self.depth = self.depth + 1",
+            "}",
+            "self.last_line = line",
+            "return self.depth"
+          ]
+        },
+        {
+          "key": "ErrorTrace.push_await_frame",
+          "name": "push_await_frame",
+          "struct_owner": "ErrorTrace",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ErrorTrace",
+              "mode": "mut"
+            },
+            {
+              "name": "fn_sym_id",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "await_state",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "line",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [
+            "await_state > 0 && await_state <= 1023 && line > 0 && line <= 1048575"
+          ],
+          "ensures": [
+            "self.depth >= 1 && self.depth <= 16"
+          ],
+          "body_stmts": [
+            "val _ = fn_sym_id",
+            "val _ = await_state",
+            "if self.depth == 0 {",
+            "self.root_line = line",
+            "}",
+            "if self.depth < 16 {",
+            "self.depth = self.depth + 1",
+            "}",
+            "self.last_line = line",
+            "return self.depth"
+          ]
+        },
+        {
+          "key": "ErrorTrace.stitch_from_child",
+          "name": "stitch_from_child",
+          "struct_owner": "ErrorTrace",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ErrorTrace",
+              "mode": "mut"
+            },
+            {
+              "name": "child_trace",
+              "ty": "ErrorTrace",
+              "mode": "borrow"
+            },
+            {
+              "name": "join_fn_sym_id",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "join_state",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "join_line",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "self.depth >= 1 && self.depth <= 16"
+          ],
+          "body_stmts": [
+            "val _ = join_fn_sym_id",
+            "val _ = join_state",
+            "val combined = child_trace.depth + 1",
+            "val capped = if combined > 16 { 16 } else { combined }",
+            "self.depth = capped",
+            "self.active_code = child_trace.active_code",
+            "self.root_line = child_trace.root_line",
+            "self.last_line = join_line",
+            "return self.depth"
+          ]
+        },
+        {
+          "key": "ErrorTrace.stack_depth",
+          "name": "stack_depth",
+          "struct_owner": "ErrorTrace",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ErrorTrace",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.depth && result >= 0 && result <= 16"
+          ],
+          "body_stmts": [
+            "return self.depth"
+          ]
+        },
+        {
+          "key": "ErrorTrace.root_cause_line",
+          "name": "root_cause_line",
+          "struct_owner": "ErrorTrace",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ErrorTrace",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CoreError",
+          "effects": [],
+          "requires": [
+            "self.depth > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "return self.root_line"
+          ]
+        },
+        {
+          "key": "ErrorTrace.frame_line_at",
+          "name": "frame_line_at",
+          "struct_owner": "ErrorTrace",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ErrorTrace",
+              "mode": "borrow"
+            },
+            {
+              "name": "idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CoreError",
+          "effects": [],
+          "requires": [
+            "idx >= 0 && idx < self.depth"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "return if idx == 0 { self.root_line } else { self.last_line }"
+          ]
         }
       ],
-      "canonical_ast_sha256": "f1cc0025e14ab1e2"
+      "canonical_ast_sha256": "764b9b3b2a1f3a71"
     },
     "std::core::tuple": {
       "module_id": "std::core::tuple",
       "module_decl": "std_core_tuple",
       "jni_rel": "core/tuple.jni",
-      "jni_abi_hash": "31ca345df37c38ca",
+      "jni_abi_hash": "e3b179761a22a21b",
       "imports": [],
       "functions": [
         {
@@ -1707,6 +2209,62 @@
           ]
         },
         {
+          "key": "Pair.with_first",
+          "name": "with_first",
+          "struct_owner": "Pair",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Pair",
+              "mode": "borrow"
+            },
+            {
+              "name": "new_first",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Pair",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.first == new_first && result.second == self.second"
+          ],
+          "body_stmts": [
+            "return Pair { first: new_first, second: self.second }"
+          ]
+        },
+        {
+          "key": "Pair.with_second",
+          "name": "with_second",
+          "struct_owner": "Pair",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Pair",
+              "mode": "borrow"
+            },
+            {
+              "name": "new_second",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Pair",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.first == self.first && result.second == new_second"
+          ],
+          "body_stmts": [
+            "return Pair { first: self.first, second: new_second }"
+          ]
+        },
+        {
           "key": "Triple.new",
           "name": "new",
           "struct_owner": "Triple",
@@ -1766,15 +2324,106 @@
           "body_stmts": [
             "return self.first == other.first && self.second == other.second && self.third == other.third"
           ]
+        },
+        {
+          "key": "Triple.lex_cmp",
+          "name": "lex_cmp",
+          "struct_owner": "Triple",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Triple",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Triple",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= -1 && result <= 1"
+          ],
+          "body_stmts": [
+            "if self.first < other.first {",
+            "return -1",
+            "}",
+            "if self.first > other.first {",
+            "return 1",
+            "}",
+            "if self.second < other.second {",
+            "return -1",
+            "}",
+            "if self.second > other.second {",
+            "return 1",
+            "}",
+            "if self.third < other.third {",
+            "return -1",
+            "}",
+            "if self.third > other.third {",
+            "return 1",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "Triple.hash_combine",
+          "name": "hash_combine",
+          "struct_owner": "Triple",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Triple",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val h12 = (self.first * 1099511628211) ^ (self.second + 1469598103934665603)",
+            "return (h12 * 1099511628211) ^ self.third"
+          ]
+        },
+        {
+          "key": "Triple.into_pair_prefix",
+          "name": "into_pair_prefix",
+          "struct_owner": "Triple",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Triple",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Pair",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.first == self.first && result.second == self.second"
+          ],
+          "body_stmts": [
+            "return Pair { first: self.first, second: self.second }"
+          ]
         }
       ],
-      "canonical_ast_sha256": "839d5866fd97b732"
+      "canonical_ast_sha256": "2c8920943a67797f"
     },
     "std::core::range": {
       "module_id": "std::core::range",
       "module_decl": "std_core_range",
       "jni_rel": "core/range.jni",
-      "jni_abi_hash": "71aecf4c51a1f55a",
+      "jni_abi_hash": "b57367d3354a8aa1",
       "imports": [],
       "functions": [
         {
@@ -1946,15 +2595,134 @@
             "}",
             "return val"
           ]
+        },
+        {
+          "key": "Range.contains_subrange",
+          "name": "contains_subrange",
+          "struct_owner": "Range",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Range",
+              "mode": "borrow"
+            },
+            {
+              "name": "sub",
+              "ty": "Range",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (sub.start >= self.start && sub.end_excl <= self.end_excl)"
+          ],
+          "body_stmts": [
+            "return sub.start >= self.start && sub.end_excl <= self.end_excl"
+          ]
+        },
+        {
+          "key": "Range.overlaps",
+          "name": "overlaps",
+          "struct_owner": "Range",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Range",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Range",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.start < other.end_excl && other.start < self.end_excl)"
+          ],
+          "body_stmts": [
+            "return self.start < other.end_excl && other.start < self.end_excl"
+          ]
+        },
+        {
+          "key": "Range.intersect",
+          "name": "intersect",
+          "struct_owner": "Range",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Range",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Range",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Range",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.start <= result.end_excl"
+          ],
+          "body_stmts": [
+            "val s = if self.start >= other.start { self.start } else { other.start }",
+            "val e = if self.end_excl <= other.end_excl { self.end_excl } else { other.end_excl }",
+            "if s >= e {",
+            "return Range { start: s, end_excl: s }",
+            "}",
+            "return Range { start: s, end_excl: e }"
+          ]
+        },
+        {
+          "key": "Range.offset_by",
+          "name": "offset_by",
+          "struct_owner": "Range",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Range",
+              "mode": "borrow"
+            },
+            {
+              "name": "delta",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Range",
+          "err_ty": "RangeError",
+          "effects": [],
+          "requires": [
+            "(delta >= 0 && self.end_excl <= 9223372036854775807 - delta) || (delta < 0 && self.start >= -9223372036854775807 - delta)"
+          ],
+          "ensures": [
+            "result.start == self.start + delta && result.end_excl == self.end_excl + delta"
+          ],
+          "body_stmts": [
+            "return Range { start: self.start + delta, end_excl: self.end_excl + delta }"
+          ]
         }
       ],
-      "canonical_ast_sha256": "554d595b06f9780f"
+      "canonical_ast_sha256": "634c071567a60aba"
     },
     "std::core::cmp": {
       "module_id": "std::core::cmp",
       "module_decl": "std_core_cmp",
       "jni_rel": "core/cmp.jni",
-      "jni_abi_hash": "92392d3f712564cf",
+      "jni_abi_hash": "d7e967d6f3ecf1b1",
       "imports": [],
       "functions": [
         {
@@ -2115,6 +2883,34 @@
           ]
         },
         {
+          "key": "hash_mix_i64",
+          "name": "hash_mix_i64",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "seed",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var z: i64 = seed + val + 11400714819323198485",
+            "z = (z ^ ((z >> 30) & 4294967295)) * 6364136223846793005",
+            "return z ^ ((z >> 31) & 2147483647)"
+          ]
+        },
+        {
           "key": "Ordering.is_eq",
           "name": "is_eq",
           "struct_owner": "Ordering",
@@ -2133,6 +2929,48 @@
           "ensures": [],
           "body_stmts": [
             "return self == Ordering.Equal"
+          ]
+        },
+        {
+          "key": "Ordering.is_lt",
+          "name": "is_lt",
+          "struct_owner": "Ordering",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Ordering",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return self == Ordering.Less"
+          ]
+        },
+        {
+          "key": "Ordering.is_gt",
+          "name": "is_gt",
+          "struct_owner": "Ordering",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Ordering",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return self == Ordering.Greater"
           ]
         },
         {
@@ -2161,15 +2999,44 @@
             "}",
             "return Ordering.Equal"
           ]
+        },
+        {
+          "key": "Ordering.then_with",
+          "name": "then_with",
+          "struct_owner": "Ordering",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Ordering",
+              "mode": "borrow"
+            },
+            {
+              "name": "secondary",
+              "ty": "Ordering",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Ordering",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self != Ordering.Equal {",
+            "return self",
+            "}",
+            "return secondary"
+          ]
         }
       ],
-      "canonical_ast_sha256": "b2ccb62776073cf4"
+      "canonical_ast_sha256": "091f179c8f21d7dc"
     },
     "std::core::any": {
       "module_id": "std::core::any",
       "module_decl": "std_core_any",
       "jni_rel": "core/any.jni",
-      "jni_abi_hash": "a6ab2a036bbfffbb",
+      "jni_abi_hash": "f8d8b5e8c9a7bb7a",
       "imports": [],
       "functions": [
         {
@@ -2234,6 +3101,29 @@
           ],
           "body_stmts": [
             "return Any { kind: AnyKind.Int, aux: 0, payload: n }"
+          ]
+        },
+        {
+          "key": "Any.from_fixed_milli",
+          "name": "from_fixed_milli",
+          "struct_owner": "Any",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "scaled_milli",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Any",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.kind == AnyKind.FixedMilli && result.payload == scaled_milli"
+          ],
+          "body_stmts": [
+            "return Any { kind: AnyKind.FixedMilli, aux: 0, payload: scaled_milli }"
           ]
         },
         {
@@ -2313,6 +3203,75 @@
           ]
         },
         {
+          "key": "Any.is_int",
+          "name": "is_int",
+          "struct_owner": "Any",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Any",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.kind == AnyKind.Int)"
+          ],
+          "body_stmts": [
+            "return self.kind == AnyKind.Int"
+          ]
+        },
+        {
+          "key": "Any.is_bool",
+          "name": "is_bool",
+          "struct_owner": "Any",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Any",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.kind == AnyKind.Bool)"
+          ],
+          "body_stmts": [
+            "return self.kind == AnyKind.Bool"
+          ]
+        },
+        {
+          "key": "Any.is_extern",
+          "name": "is_extern",
+          "struct_owner": "Any",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Any",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.kind == AnyKind.Extern)"
+          ],
+          "body_stmts": [
+            "return self.kind == AnyKind.Extern"
+          ]
+        },
+        {
           "key": "Any.as_bool",
           "name": "as_bool",
           "struct_owner": "Any",
@@ -2361,6 +3320,31 @@
           ]
         },
         {
+          "key": "Any.as_fixed_milli",
+          "name": "as_fixed_milli",
+          "struct_owner": "Any",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Any",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TypeError",
+          "effects": [],
+          "requires": [
+            "self.kind == AnyKind.FixedMilli"
+          ],
+          "ensures": [
+            "result == self.payload"
+          ],
+          "body_stmts": [
+            "return self.payload"
+          ]
+        },
+        {
           "key": "Any.as_extern_handle",
           "name": "as_extern_handle",
           "struct_owner": "Any",
@@ -2391,9 +3375,37 @@
             "val _ = expected_runtime_id",
             "return self.payload"
           ]
+        },
+        {
+          "key": "Any.equals_scalar",
+          "name": "equals_scalar",
+          "struct_owner": "Any",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Any",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Any",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.kind == other.kind && self.aux == other.aux && self.payload == other.payload)"
+          ],
+          "body_stmts": [
+            "return self.kind == other.kind && self.aux == other.aux && self.payload == other.payload"
+          ]
         }
       ],
-      "canonical_ast_sha256": "c807c18b6f398dc5"
+      "canonical_ast_sha256": "0a9be6a5837550f9"
     },
     "std::spin::reflect": {
       "module_id": "std::spin::reflect",
@@ -6836,7 +7848,7 @@
       "module_id": "std::mem::raw_buf",
       "module_decl": "std_mem_raw_buf",
       "jni_rel": "mem/raw_buf.jni",
-      "jni_abi_hash": "445824c2c4677905",
+      "jni_abi_hash": "a44476842681990e",
       "imports": [
         "std::rt::intrinsics"
       ],
@@ -7071,15 +8083,269 @@
             "self.cap = 0",
             "return 0"
           ]
+        },
+        {
+          "key": "RawBuf.is_allocated",
+          "name": "is_allocated",
+          "struct_owner": "RawBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "RawBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.cap > 0 && self.ptr != 0)"
+          ],
+          "body_stmts": [
+            "return self.cap > 0 && self.ptr != 0"
+          ]
+        },
+        {
+          "key": "RawBuf.shrink_to",
+          "name": "shrink_to",
+          "struct_owner": "RawBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "RawBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "new_cap",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MemError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "new_cap >= 0 && new_cap <= self.cap"
+          ],
+          "ensures": [
+            "self.cap == new_cap"
+          ],
+          "body_stmts": [
+            "if new_cap == self.cap {",
+            "return self.cap",
+            "}",
+            "self.ptr = rt_raw_realloc(self.ptr, self.cap, new_cap)",
+            "self.cap = new_cap",
+            "return self.cap"
+          ]
+        },
+        {
+          "key": "RawBuf.swap_at",
+          "name": "swap_at",
+          "struct_owner": "RawBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "RawBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "idx_a",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "idx_b",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MemError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "idx_a >= 0 && idx_a < self.cap && idx_b >= 0 && idx_b < self.cap"
+          ],
+          "ensures": [
+            "self.cap == old(self.cap)"
+          ],
+          "body_stmts": [
+            "if idx_a == idx_b {",
+            "return 0",
+            "}",
+            "val va = rt_raw_get(self.ptr, idx_a)",
+            "val vb = rt_raw_get(self.ptr, idx_b)",
+            "val _ = rt_raw_set(self.ptr, idx_a, vb)",
+            "val _ = rt_raw_set(self.ptr, idx_b, va)",
+            "return 0"
+          ]
+        },
+        {
+          "key": "RawBuf.fill_range",
+          "name": "fill_range",
+          "struct_owner": "RawBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "RawBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "start",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MemError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "start >= 0 && count >= 0",
+            "start + count <= self.cap"
+          ],
+          "ensures": [
+            "result == count"
+          ],
+          "body_stmts": [
+            "var i = 0",
+            "while i < count {",
+            "val _ = rt_raw_set(self.ptr, start + i, val)",
+            "i += 1",
+            "}",
+            "return count"
+          ]
+        },
+        {
+          "key": "RawBuf.copy_from",
+          "name": "copy_from",
+          "struct_owner": "RawBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "RawBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "dst_off",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "RawBuf",
+              "mode": "borrow"
+            },
+            {
+              "name": "src_off",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MemError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "count >= 0 && dst_off >= 0 && src_off >= 0",
+            "dst_off + count <= self.cap && src_off + count <= other.cap"
+          ],
+          "ensures": [
+            "result == count"
+          ],
+          "body_stmts": [
+            "return rt_raw_copy(self.ptr, dst_off, other.ptr, src_off, count)"
+          ]
+        },
+        {
+          "key": "RawBuf.equals_range",
+          "name": "equals_range",
+          "struct_owner": "RawBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "RawBuf",
+              "mode": "borrow"
+            },
+            {
+              "name": "self_off",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "RawBuf",
+              "mode": "borrow"
+            },
+            {
+              "name": "other_off",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "MemError",
+          "effects": [],
+          "requires": [
+            "count >= 0 && self_off >= 0 && other_off >= 0",
+            "self_off + count <= self.cap && other_off + count <= other.cap"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "var i = 0",
+            "while i < count {",
+            "val va = rt_raw_get(self.ptr, self_off + i)",
+            "val vb = rt_raw_get(other.ptr, other_off + i)",
+            "if va != vb {",
+            "return false",
+            "}",
+            "i += 1",
+            "}",
+            "return true"
+          ]
         }
       ],
-      "canonical_ast_sha256": "e64bb4f49cc23d77"
+      "canonical_ast_sha256": "07545f0c99d33e0d"
     },
     "std::mem::arena": {
       "module_id": "std::mem::arena",
       "module_decl": "std_mem_arena",
       "jni_rel": "mem/arena.jni",
-      "jni_abi_hash": "1628b59472d264e8",
+      "jni_abi_hash": "d31a78b1418d58a4",
       "imports": [
         "std::rt::intrinsics"
       ],
@@ -7235,6 +8501,103 @@
           ]
         },
         {
+          "key": "BumpArena.remaining_bytes",
+          "name": "remaining_bytes",
+          "struct_owner": "BumpArena",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BumpArena",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.capacity - self.used && result >= 0"
+          ],
+          "body_stmts": [
+            "return self.capacity - self.used"
+          ]
+        },
+        {
+          "key": "BumpArena.can_alloc",
+          "name": "can_alloc",
+          "struct_owner": "BumpArena",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BumpArena",
+              "mode": "borrow"
+            },
+            {
+              "name": "size_bytes",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [
+            "size_bytes >= 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if size_bytes == 0 {",
+            "return true",
+            "}",
+            "val rem = size_bytes % 8",
+            "val aligned = if rem == 0 { size_bytes } else { size_bytes + (8 - rem) }",
+            "return self.used + aligned <= self.capacity"
+          ]
+        },
+        {
+          "key": "BumpArena.alloc_array",
+          "name": "alloc_array",
+          "struct_owner": "BumpArena",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BumpArena",
+              "mode": "mut"
+            },
+            {
+              "name": "elem_size",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ArenaError",
+          "effects": [
+            "Mutate",
+            "AllocRegion"
+          ],
+          "requires": [
+            "elem_size > 0 && count > 0"
+          ],
+          "ensures": [
+            "self.used > old(self.used) && self.allocs == old(self.allocs) + 1"
+          ],
+          "body_stmts": [
+            "guard elem_size <= 16777216 && count <= 16777216 else { raise ArenaError.OutOfMemory }",
+            "val total = elem_size * count",
+            "val off = self.alloc_aligned(total)!",
+            "return off"
+          ]
+        },
+        {
           "key": "immix_spawn_node",
           "name": "immix_spawn_node",
           "struct_owner": null,
@@ -7305,7 +8668,7 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "24ef53b0e17f44f3"
+      "canonical_ast_sha256": "a213f682197d9a98"
     },
     "std::collections::vec": {
       "module_id": "std::collections::vec",

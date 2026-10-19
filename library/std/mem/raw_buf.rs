@@ -110,6 +110,88 @@ impl RawBuf {
         }
         0
     }
+
+    pub fn is_allocated(&self) -> bool {
+        self.cap > 0
+    }
+
+    pub fn shrink_to(&mut self, new_cap: isize) -> Result<isize, MemError> {
+        if new_cap < 0 || (new_cap as usize) > self.cap {
+            return Err(MemError::InvalidCopyRange);
+        }
+        let unew = new_cap as usize;
+        if unew == self.cap {
+            return Ok(new_cap);
+        }
+        if unew == 0 {
+            self.release();
+            return Ok(0);
+        }
+        let old_layout = Layout::array::<i64>(self.cap).unwrap();
+        let new_layout = Layout::array::<i64>(unew).map_err(|_| MemError::CapacityOverflow)?;
+        let raw = unsafe { realloc(self.ptr.as_ptr() as *mut u8, old_layout, new_layout.size()) as *mut i64 };
+        self.ptr = NonNull::new(raw).ok_or(MemError::CapacityOverflow)?;
+        self.cap = unew;
+        Ok(new_cap)
+    }
+
+    pub fn swap_at(&mut self, idx_a: isize, idx_b: isize) -> Result<isize, MemError> {
+        if idx_a < 0 || (idx_a as usize) >= self.cap || idx_b < 0 || (idx_b as usize) >= self.cap {
+            return Err(MemError::OutOfBounds);
+        }
+        unsafe {
+            ptr::swap(self.ptr.as_ptr().add(idx_a as usize), self.ptr.as_ptr().add(idx_b as usize));
+        }
+        Ok(0)
+    }
+
+    pub fn fill_range(&mut self, start: isize, count: isize, val: i64) -> Result<isize, MemError> {
+        if start < 0 || count < 0 {
+            return Err(MemError::InvalidCopyRange);
+        }
+        let (ustart, ucnt) = (start as usize, count as usize);
+        if ustart + ucnt > self.cap {
+            return Err(MemError::OutOfBounds);
+        }
+        for i in 0..ucnt {
+            unsafe {
+                *self.ptr.as_ptr().add(ustart + i) = val;
+            }
+        }
+        Ok(count)
+    }
+
+    pub fn copy_from(&mut self, dst_off: isize, other: &RawBuf, src_off: isize, count: isize) -> Result<isize, MemError> {
+        if count < 0 || dst_off < 0 || src_off < 0 {
+            return Err(MemError::InvalidCopyRange);
+        }
+        let (udst, usrc, ucnt) = (dst_off as usize, src_off as usize, count as usize);
+        if udst + ucnt > self.cap || usrc + ucnt > other.cap {
+            return Err(MemError::OutOfBounds);
+        }
+        unsafe {
+            ptr::copy(other.ptr.as_ptr().add(usrc), self.ptr.as_ptr().add(udst), ucnt);
+        }
+        Ok(count)
+    }
+
+    pub fn equals_range(&self, self_off: isize, other: &RawBuf, other_off: isize, count: isize) -> Result<bool, MemError> {
+        if count < 0 || self_off < 0 || other_off < 0 {
+            return Err(MemError::InvalidCopyRange);
+        }
+        let (uself, uother, ucnt) = (self_off as usize, other_off as usize, count as usize);
+        if uself + ucnt > self.cap || uother + ucnt > other.cap {
+            return Err(MemError::OutOfBounds);
+        }
+        for i in 0..ucnt {
+            let va = unsafe { *self.ptr.as_ptr().add(uself + i) };
+            let vb = unsafe { *other.ptr.as_ptr().add(uother + i) };
+            if va != vb {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
 }
 
 impl Drop for RawBuf {

@@ -28,4 +28,29 @@ impl Result {
     pub fn unwrap_or(self, default_val: i64) -> i64 {
         return if self.is_ok_flag { self.val_slot } else { default_val }
     }
+
+    pub fn ok_val_or_zero(self) -> i64 {
+        return if self.is_ok_flag { self.val_slot } else { 0 }
+    }
+
+    pub fn or_else_res(self, fallback: Result) -> Result {
+        if self.is_ok_flag {
+            return Result { is_ok_flag: true, val_slot: self.val_slot, err_slot: 0 }
+        }
+        return fallback
+    }
+
+    pub fn with_err_code(self, new_err_code: i64) -> Result {
+        if self.is_ok_flag {
+            return Result { is_ok_flag: true, val_slot: self.val_slot, err_slot: 0 }
+        }
+        return Result { is_ok_flag: false, val_slot: 0, err_slot: new_err_code }
+    }
+
+    pub fn equals(self, other: Result) -> bool {
+        if self.is_ok_flag != other.is_ok_flag {
+            return false
+        }
+        return if self.is_ok_flag { self.val_slot == other.val_slot } else { self.err_slot == other.err_slot }
+    }
 }

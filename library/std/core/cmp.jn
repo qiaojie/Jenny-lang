@@ -32,9 +32,23 @@ pub fn abs_diff_i64(a: i64, b: i64) -> i64 {
     return if a >= b { a - b } else { b - a }
 }
 
+pub fn hash_mix_i64(seed: i64, val: i64) -> i64 {
+    var z: i64 = seed + val + 11400714819323198485
+    z = (z ^ ((z >> 30) & 4294967295)) * 6364136223846793005
+    return z ^ ((z >> 31) & 2147483647)
+}
+
 impl Ordering {
     pub fn is_eq(self) -> bool {
         return self == Ordering.Equal
+    }
+
+    pub fn is_lt(self) -> bool {
+        return self == Ordering.Less
+    }
+
+    pub fn is_gt(self) -> bool {
+        return self == Ordering.Greater
     }
 
     pub fn reverse(self) -> Ordering {
@@ -45,5 +59,12 @@ impl Ordering {
             return Ordering.Less
         }
         return Ordering.Equal
+    }
+
+    pub fn then_with(self, secondary: Ordering) -> Ordering {
+        if self != Ordering.Equal {
+            return self
+        }
+        return secondary
     }
 }

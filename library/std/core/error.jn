@@ -56,3 +56,67 @@ impl AnyError {
         return th == expected_type_hash32 && vh == expected_variant_hash32
     }
 }
+
+impl ErrorTrace {
+    pub fn new() -> ErrorTrace {
+        return ErrorTrace { depth: 0, active_code: 0, root_line: 0, last_line: 0 }
+    }
+
+    pub fn record_raise(mut self, err_code64: i64, fn_sym_id: i64, line: i64) -> i64 {
+        val _ = fn_sym_id
+        self.depth = 1
+        self.active_code = err_code64
+        self.root_line = line
+        self.last_line = line
+        return self.depth
+    }
+
+    pub fn push_propagation_frame(mut self, fn_sym_id: i64, line: i64) -> i64 {
+        val _ = fn_sym_id
+        if self.depth == 0 {
+            self.root_line = line
+        }
+        if self.depth < 16 {
+            self.depth = self.depth + 1
+        }
+        self.last_line = line
+        return self.depth
+    }
+
+    pub fn push_await_frame(mut self, fn_sym_id: i64, await_state: i64, line: i64) -> i64 {
+        val _ = fn_sym_id
+        val _ = await_state
+        if self.depth == 0 {
+            self.root_line = line
+        }
+        if self.depth < 16 {
+            self.depth = self.depth + 1
+        }
+        self.last_line = line
+        return self.depth
+    }
+
+    pub fn stitch_from_child(mut self, child_trace: ErrorTrace, join_fn_sym_id: i64, join_state: i64, join_line: i64) -> i64 {
+        val _ = join_fn_sym_id
+        val _ = join_state
+        val combined = child_trace.depth + 1
+        val capped = if combined > 16 { 16 } else { combined }
+        self.depth = capped
+        self.active_code = child_trace.active_code
+        self.root_line = child_trace.root_line
+        self.last_line = join_line
+        return self.depth
+    }
+
+    pub fn stack_depth(self) -> i64 {
+        return self.depth
+    }
+
+    pub fn root_cause_line(self) -> i64 ! CoreError {
+        return self.root_line
+    }
+
+    pub fn frame_line_at(self, idx: i64) -> i64 ! CoreError {
+        return if idx == 0 { self.root_line } else { self.last_line }
+    }
+}

@@ -34,6 +34,26 @@ impl BumpArena {
         self.allocs = 0
         return self.peak_used
     }
+
+    pub fn remaining_bytes(self) -> i64 {
+        return self.capacity - self.used
+    }
+
+    pub fn can_alloc(self, size_bytes: i64) -> bool {
+        if size_bytes == 0 {
+            return true
+        }
+        val rem = size_bytes % 8
+        val aligned = if rem == 0 { size_bytes } else { size_bytes + (8 - rem) }
+        return self.used + aligned <= self.capacity
+    }
+
+    pub fn alloc_array(mut self, elem_size: i64, count: i64) -> i64 ! ArenaError {
+        guard elem_size <= 16777216 && count <= 16777216 else { raise ArenaError.OutOfMemory }
+        val total = elem_size * count
+        val off = self.alloc_aligned(total)!
+        return off
+    }
 }
 
 pub fn immix_spawn_node(id: i64, payload: i64, next: ^ImmixNode?) -> ^ImmixNode {

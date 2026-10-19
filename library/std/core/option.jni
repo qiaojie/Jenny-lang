@@ -46,6 +46,19 @@ impl Option {
         effects []
         requires self.has_val else OptionError.UnwrapNone
         ensures result == self.raw_val
+
+    pub fn filter_ge(self, min_val: i64) -> Option
+        effects []
+
+    pub fn or_else_opt(self, fallback: Option) -> Option
+        effects []
+
+    pub fn zip_pair(self, other: Option) -> (i64, i64) ! OptionError
+        effects []
+        requires self.has_val && other.has_val else OptionError.UnwrapNone
+
+    pub fn equals(self, other: Option) -> bool
+        effects []
 }
 ```
 
@@ -69,5 +82,19 @@ test "EX-STD-CORE-OPT-02: Option.none rejects unwrap and ok_or with OptionError.
     assert(bad1 is Err(OptionError.UnwrapNone))
     val bad2 = n.ok_or(404)
     assert(bad2 is Err(OptionError.UnwrapNone))
+}
+
+test "EX-STD-CORE-OPT-03: Option Stage 2 filter_ge, or_else_opt, zip_pair, and equals" {
+    val a = Option.some(42)
+    val b = Option.some(10)
+    val n = Option.none()
+    val f1 = a.filter_ge(40)
+    val f2 = a.filter_ge(50)
+    assert(f1.is_some())
+    assert(f2.is_none())
+    val fallback = n.or_else_opt(b)
+    assert(fallback.equals(b))
+    val zp = a.zip_pair(b)!
+    assert(zp.0 == 42 && zp.1 == 10)
 }
 ```

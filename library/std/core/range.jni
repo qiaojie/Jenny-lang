@@ -1,8 +1,9 @@
 # `std::core::range` — `a..b` 与 `a..=b` 区间代数契约底座 (`White-Box Range Primitives`)
 
-`std::core::range` 为半开区间 `start..end_excl` 与闭区间 `start..=end_incl` 提供统一的结构不变式（`invariant self.start <= self.end_excl`）与区间裁剪契约：
+`std::core::range` 为半开区间 `start..end_excl` 与闭区间 `start..=end_incl` 提供统一的结构不变式（`invariant self.start <= self.end_excl`）与区间代数契约：
 1. **防反转构造契约**：`Range.half_open` 与 `Range.inclusive` 强制守卫 `start <= end`，倒置区间确定性返回 `RangeError.InvertedRange`；
-2. **非空区间钳制 (`clamp_val`)**：要求目标半开区间非空（`self.start < self.end_excl`），否则返回 `RangeError.EmptyRange`。
+2. **非空区间钳制 (`clamp_val`)**：要求目标半开区间非空（`self.start < self.end_excl`），否则返回 `RangeError.EmptyRange`；
+3. **Stage 2 生产核心方法面**：包含子区间包含判定（`contains_subrange`）、区间交叠判定（`overlaps`）、区间交集（`intersect`）与防溢出区间平移（`offset_by`）。
 
 ```jenny_decl
 module std_core_range
@@ -46,6 +47,23 @@ impl Range {
         effects []
         requires self.start < self.end_excl else RangeError.EmptyRange
         ensures result >= self.start && result < self.end_excl
+
+    pub fn contains_subrange(self, sub: Range) -> bool
+        effects []
+        ensures result == (sub.start >= self.start && sub.end_excl <= self.end_excl)
+
+    pub fn overlaps(self, other: Range) -> bool
+        effects []
+        ensures result == (self.start < other.end_excl && other.start < self.end_excl)
+
+    pub fn intersect(self, other: Range) -> Range
+        effects []
+        ensures result.start <= result.end_excl
+
+    pub fn offset_by(self, delta: i64) -> Range ! RangeError
+        effects []
+        requires (delta >= 0 && self.end_excl <= 9223372036854775807 - delta) || (delta < 0 && self.start >= -9223372036854775807 - delta) else RangeError.InvertedRange
+        ensures result.start == self.start + delta && result.end_excl == self.end_excl + delta
 }
 ```
 
@@ -74,5 +92,26 @@ test "EX-STD-CORE-RANGE-02: Range rejects inverted bounds and clamp_val on empty
     assert(empty.is_empty())
     val bad_clamp = empty.clamp_val(5)
     assert(bad_clamp is Err(RangeError.EmptyRange))
+}
+
+test "EX-STD-CORE-RANGE-03: Stage 2 contains_subrange, overlaps, intersect, and offset_by" {
+    val r1 = Range.half_open(10, 30)!
+    val r2 = Range.half_open(15, 25)!
+    val r3 = Range.half_open(20, 40)!
+    val r4 = Range.half_open(30, 50)!
+
+    assert(r1.contains_subrange(r2))
+    assert(!r1.contains_subrange(r3))
+    assert(r1.overlaps(r3))
+    assert(!r1.overlaps(r4))
+
+    val inter = r1.intersect(r3)
+    assert(inter.start == 20 && inter.end_excl == 30)
+
+    val empty_inter = r1.intersect(r4)
+    assert(empty_inter.is_empty())
+
+    val shifted = r1.offset_by(5)!
+    assert(shifted.start == 15 && shifted.end_excl == 35)
 }
 ```

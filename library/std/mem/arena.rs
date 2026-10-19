@@ -65,6 +65,27 @@ impl BumpArena {
         self.allocs = 0;
         self.peak_used
     }
+
+    pub fn remaining_bytes(&self) -> i64 {
+        self.capacity - self.used
+    }
+
+    pub fn can_alloc(&self, size_bytes: i64) -> bool {
+        if size_bytes <= 0 {
+            return size_bytes == 0;
+        }
+        let rem = size_bytes % 8;
+        let aligned = if rem == 0 { size_bytes } else { size_bytes + (8 - rem) };
+        self.used + aligned <= self.capacity
+    }
+
+    pub fn alloc_array(&mut self, elem_size: i64, count: i64) -> Result<i64, ArenaError> {
+        if elem_size <= 0 || count <= 0 {
+            return Err(ArenaError::InvalidRequest);
+        }
+        let total = elem_size.checked_mul(count).ok_or(ArenaError::OutOfMemory)?;
+        self.alloc_aligned(total)
+    }
 }
 
 pub struct ImmixNode {
