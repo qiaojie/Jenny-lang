@@ -1,0 +1,103 @@
+# `std::core::any` — 16 字节免装箱受控动态类型与外部宿主桥接 (`Controlled Dynamic Value & Extern Handle`)
+
+`std::core::any` 提供 16 字节栈内联受控动态值容器 `Any`：
+1. **标量零堆装箱**：`Null`、`Bool`、`Int` 直接内联存储于 `payload` 寄存器，零堆分配；
+2. **外部宿主安全隔离 (`AnyKind.Extern`)**：封装外部语言句柄（如 Python `PyObject*`、JS/Wasm `externref`）并绑定 `runtime_id` 域标签，`as_extern_handle` 在跨宿主域误用时确定性返回 `TypeError.RuntimeDomainMismatch`。
+
+```jenny_decl
+module std_core_any
+
+pub error TypeError {
+    KindMismatch,
+    InvalidExternHandle,
+    RuntimeDomainMismatch,
+}
+
+pub enum AnyKind {
+    Null,
+    Bool,
+    Int,
+    FixedMilli,
+    Str,
+    Extern,
+}
+
+pub struct Any {
+    pub kind: AnyKind = AnyKind.Null
+    pub aux: i64 = 0
+    pub payload: i64 = 0
+}
+
+impl Any {
+    pub fn null_val() -> Any
+        effects []
+        ensures result.kind == AnyKind.Null && result.payload == 0
+
+    pub fn from_bool(b: bool) -> Any
+        effects []
+        ensures result.kind == AnyKind.Bool
+
+    pub fn from_i64(n: i64) -> Any
+        effects []
+        ensures result.kind == AnyKind.Int && result.payload == n
+
+    pub fn from_extern(runtime_id: i64, handle: i64) -> Any ! TypeError
+        effects []
+        requires runtime_id > 0 && handle != 0 else TypeError.InvalidExternHandle
+        ensures result.kind == AnyKind.Extern && result.aux == runtime_id && result.payload == handle
+
+    pub fn kind(self) -> AnyKind
+        effects []
+        ensures result == self.kind
+
+    pub fn is_null(self) -> bool
+        effects []
+        ensures result == (self.kind == AnyKind.Null)
+
+    pub fn as_bool(self) -> bool ! TypeError
+        effects []
+        requires self.kind == AnyKind.Bool else TypeError.KindMismatch
+
+    pub fn as_i64(self) -> i64 ! TypeError
+        effects []
+        requires self.kind == AnyKind.Int else TypeError.KindMismatch
+        ensures result == self.payload
+
+    pub fn as_extern_handle(self, expected_runtime_id: i64) -> i64 ! TypeError
+        effects []
+        requires self.kind == AnyKind.Extern else TypeError.KindMismatch
+        requires self.aux == expected_runtime_id else TypeError.RuntimeDomainMismatch
+        ensures result == self.payload
+}
+```
+
+```jenny_test
+test "EX-STD-CORE-ANY-01: Any unboxed scalar construction and checked narrowing" {
+    val v_null = Any.null_val()
+    assert(v_null.is_null())
+    assert(v_null.kind() == AnyKind.Null)
+
+    val v_bool = Any.from_bool(true)
+    assert(!v_bool.is_null())
+    assert(v_bool.as_bool()! == true)
+
+    val v_int = Any.from_i64(2026)
+    assert(v_int.as_i64()! == 2026)
+
+    val v_ext = Any.from_extern(7, 987654)!
+    assert(v_ext.as_extern_handle(7)! == 987654)
+}
+
+test "EX-STD-CORE-ANY-02: Any blocks mismatched kind narrowing and cross-runtime extern handle access" {
+    val v_int = Any.from_i64(42)
+    val bad_bool = v_int.as_bool()
+    assert(bad_bool is Err(TypeError.KindMismatch))
+
+    val bad_ext = Any.from_extern(0, 100)
+    assert(bad_ext is Err(TypeError.InvalidExternHandle))
+
+    val v_ext = Any.from_extern(1, 555)!
+    val wrong_rt = v_ext.as_extern_handle(2)
+    assert(wrong_rt is Err(TypeError.RuntimeDomainMismatch))
+}
+```

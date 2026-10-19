@@ -35,6 +35,13 @@ export module std::prim::limits
 export module std::prim::cast
 export module std::prim::endian
 export module std::prim::scalar
+export module std::core::option
+export module std::core::result
+export module std::core::error
+export module std::core::tuple
+export module std::core::range
+export module std::core::cmp
+export module std::core::any
 export module std::rt::intrinsics
 export module std::ffi::c_abi
 export module std::mem::raw_buf

@@ -1,0 +1,32 @@
+module std_core_option
+
+impl Option {
+    pub fn some(val: i64) -> Option {
+        return Option { has_val: true, raw_val: val }
+    }
+
+    pub fn none() -> Option {
+        return Option { has_val: false, raw_val: 0 }
+    }
+
+    pub fn is_some(self) -> bool {
+        return self.has_val
+    }
+
+    pub fn is_none(self) -> bool {
+        return !self.has_val
+    }
+
+    pub fn unwrap(self) -> i64 ! OptionError {
+        return self.raw_val
+    }
+
+    pub fn unwrap_or(self, default_val: i64) -> i64 {
+        return if self.has_val { self.raw_val } else { default_val }
+    }
+
+    pub fn ok_or(self, err_code: i64) -> i64 ! OptionError {
+        val _ = err_code
+        return self.raw_val
+    }
+}

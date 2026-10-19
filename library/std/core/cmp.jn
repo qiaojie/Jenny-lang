@@ -1,0 +1,49 @@
+module std_core_cmp
+
+pub fn cmp_i64(a: i64, b: i64) -> Ordering {
+    if a < b {
+        return Ordering.Less
+    }
+    if a > b {
+        return Ordering.Greater
+    }
+    return Ordering.Equal
+}
+
+pub fn min_i64(a: i64, b: i64) -> i64 {
+    return if a <= b { a } else { b }
+}
+
+pub fn max_i64(a: i64, b: i64) -> i64 {
+    return if a >= b { a } else { b }
+}
+
+pub fn clamp_i64(val: i64, low: i64, high: i64) -> i64 ! CmpError {
+    if val < low {
+        return low
+    }
+    if val > high {
+        return high
+    }
+    return val
+}
+
+pub fn abs_diff_i64(a: i64, b: i64) -> i64 {
+    return if a >= b { a - b } else { b - a }
+}
+
+impl Ordering {
+    pub fn is_eq(self) -> bool {
+        return self == Ordering.Equal
+    }
+
+    pub fn reverse(self) -> Ordering {
+        if self == Ordering.Less {
+            return Ordering.Greater
+        }
+        if self == Ordering.Greater {
+            return Ordering.Less
+        }
+        return Ordering.Equal
+    }
+}

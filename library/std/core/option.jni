@@ -1,0 +1,73 @@
+# `std::core::option` — `T?` 可空类型白盒契约底座 (`White-Box Option Primitives`)
+
+`std::core::option` 为语言内置可空类型语法糖 `T?`、`null` 与空值合并运算符 `??` 提供 100% 白盒可审计的标准库契约映射：
+1. **显式状态不变式**：`Option` 携带 `has_val` 与 `raw_val` 字段，所有构造方法（`some` / `none`）与判空谓词（`is_some` / `is_none`）均具备精确的 `ensures` 后置条件；
+2. **受检解包契约**：`unwrap` 与 `ok_or` 在 `self.has_val == false` 时确定性返回 `OptionError.UnwrapNone`，拒绝未定义行为或空指针解引用。
+
+```jenny_decl
+module std_core_option
+
+pub error OptionError {
+    UnwrapNone,
+}
+
+pub struct Option {
+    pub has_val: bool = false
+    pub raw_val: i64 = 0
+}
+
+impl Option {
+    pub fn some(val: i64) -> Option
+        effects []
+        ensures result.has_val && result.raw_val == val
+
+    pub fn none() -> Option
+        effects []
+        ensures !result.has_val
+
+    pub fn is_some(self) -> bool
+        effects []
+        ensures result == self.has_val
+
+    pub fn is_none(self) -> bool
+        effects []
+        ensures result == !self.has_val
+
+    pub fn unwrap(self) -> i64 ! OptionError
+        effects []
+        requires self.has_val else OptionError.UnwrapNone
+        ensures result == self.raw_val
+
+    pub fn unwrap_or(self, default_val: i64) -> i64
+        effects []
+        ensures (self.has_val && result == self.raw_val) || (!self.has_val && result == default_val)
+
+    pub fn ok_or(self, err_code: i64) -> i64 ! OptionError
+        effects []
+        requires self.has_val else OptionError.UnwrapNone
+        ensures result == self.raw_val
+}
+```
+
+```jenny_test
+test "EX-STD-CORE-OPT-01: Option.some, is_some, unwrap, unwrap_or, and ok_or" {
+    val a = Option.some(42)
+    assert(a.is_some())
+    assert(!a.is_none())
+    assert(a.unwrap()! == 42)
+    assert(a.unwrap_or(99) == 42)
+    assert(a.ok_or(500)! == 42)
+}
+
+test "EX-STD-CORE-OPT-02: Option.none rejects unwrap and ok_or with OptionError.UnwrapNone" {
+    val n = Option.none()
+    assert(n.is_none())
+    assert(!n.is_some())
+    assert(n.unwrap_or(99) == 99)
+
+    val bad1 = n.unwrap()
+    assert(bad1 is Err(OptionError.UnwrapNone))
+    val bad2 = n.ok_or(404)
+    assert(bad2 is Err(OptionError.UnwrapNone))
+}
+```

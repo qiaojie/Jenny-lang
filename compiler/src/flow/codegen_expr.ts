@@ -306,9 +306,9 @@ export function translateExpr(
   }
 
   // 6. Handle `some(v)` and `null`
-  s = s.replace(/\bsome\(([^)]+)\)/g, "jn_some_i64($1)");
+  s = s.replace(/(?<!\.)\bsome\(([^)]+)\)/g, "jn_some_i64($1)");
   const hasI64Opt = Object.values(ast.functions).some((f) => f.params.some((p) => p.ty.includes("i64?")));
-  s = s.replace(/\bnull\b/g, hasI64Opt ? "jn_null_i64()" : "NULL");
+  s = s.replace(/(?<!\.)\bnull\b/g, hasI64Opt ? "jn_null_i64()" : "NULL");
 
   // 6b. Handle top-level fixed-size value array literal `[e0, e1, ...]` and tuple literal `(e0, e1, ...)`
   if (

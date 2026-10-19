@@ -1,0 +1,58 @@
+module std_core_error
+
+pub fn compose_error_code(type_hash32: i64, variant_hash32: i64) -> i64 {
+    return (type_hash32 << 32) | (variant_hash32 & 4294967295)
+}
+
+pub fn extract_type_hash(err_code64: i64) -> i64 {
+    return (err_code64 >> 32) & 4294967295
+}
+
+pub fn extract_variant_hash(err_code64: i64) -> i64 {
+    return err_code64 & 4294967295
+}
+
+pub fn pack_payload_u32x2(high32: i64, low32: i64) -> i64 {
+    return (high32 << 32) | (low32 & 4294967295)
+}
+
+pub fn unpack_payload_high32(payload64: i64) -> i64 {
+    return (payload64 >> 32) & 4294967295
+}
+
+pub fn unpack_payload_low32(payload64: i64) -> i64 {
+    return payload64 & 4294967295
+}
+
+impl AnyError {
+    pub fn from_parts(type_hash32: i64, variant_hash32: i64, payload: i64) -> AnyError ! CoreError {
+        val c = (type_hash32 << 32) | (variant_hash32 & 4294967295)
+        return AnyError { code: c, payload_val: payload }
+    }
+
+    pub fn error_code(self) -> i64 {
+        return self.code
+    }
+
+    pub fn type_hash(self) -> i64 {
+        return (self.code >> 32) & 4294967295
+    }
+
+    pub fn variant_hash(self) -> i64 {
+        return self.code & 4294967295
+    }
+
+    pub fn payload(self) -> i64 {
+        return self.payload_val
+    }
+
+    pub fn matches_type(self, expected_type_hash32: i64) -> bool {
+        return ((self.code >> 32) & 4294967295) == expected_type_hash32
+    }
+
+    pub fn matches_exact(self, expected_type_hash32: i64, expected_variant_hash32: i64) -> bool {
+        val th = (self.code >> 32) & 4294967295
+        val vh = self.code & 4294967295
+        return th == expected_type_hash32 && vh == expected_variant_hash32
+    }
+}

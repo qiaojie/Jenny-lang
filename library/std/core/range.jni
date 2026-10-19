@@ -1,0 +1,78 @@
+# `std::core::range` — `a..b` 与 `a..=b` 区间代数契约底座 (`White-Box Range Primitives`)
+
+`std::core::range` 为半开区间 `start..end_excl` 与闭区间 `start..=end_incl` 提供统一的结构不变式（`invariant self.start <= self.end_excl`）与区间裁剪契约：
+1. **防反转构造契约**：`Range.half_open` 与 `Range.inclusive` 强制守卫 `start <= end`，倒置区间确定性返回 `RangeError.InvertedRange`；
+2. **非空区间钳制 (`clamp_val`)**：要求目标半开区间非空（`self.start < self.end_excl`），否则返回 `RangeError.EmptyRange`。
+
+```jenny_decl
+module std_core_range
+
+pub error RangeError {
+    InvertedRange,
+    EmptyRange,
+}
+
+pub struct Range {
+    pub start: i64 = 0
+    pub end_excl: i64 = 0
+
+    invariant self.start <= self.end_excl
+}
+
+impl Range {
+    pub fn half_open(start: i64, end_excl: i64) -> Range ! RangeError
+        effects []
+        requires start <= end_excl else RangeError.InvertedRange
+        ensures result.start == start && result.end_excl == end_excl
+
+    pub fn inclusive(start: i64, end_incl: i64) -> Range ! RangeError
+        effects []
+        requires start <= end_incl && end_incl < 9223372036854775807 else RangeError.InvertedRange
+        ensures result.start == start && result.end_excl == end_incl + 1
+
+    pub fn len(self) -> i64
+        effects []
+        ensures result == self.end_excl - self.start && result >= 0
+
+    pub fn is_empty(self) -> bool
+        effects []
+        ensures result == (self.start == self.end_excl)
+
+    pub fn contains(self, val: i64) -> bool
+        effects []
+        ensures result == (val >= self.start && val < self.end_excl)
+
+    pub fn clamp_val(self, val: i64) -> i64 ! RangeError
+        effects []
+        requires self.start < self.end_excl else RangeError.EmptyRange
+        ensures result >= self.start && result < self.end_excl
+}
+```
+
+```jenny_test
+test "EX-STD-CORE-RANGE-01: Range.half_open, inclusive, len, is_empty, contains, and clamp_val" {
+    val r = Range.half_open(10, 20)!
+    assert(r.len() == 10)
+    assert(!r.is_empty())
+    assert(r.contains(10))
+    assert(r.contains(19))
+    assert(!r.contains(20))
+    assert(r.clamp_val(5)! == 10)
+    assert(r.clamp_val(15)! == 15)
+    assert(r.clamp_val(25)! == 19)
+
+    val ri = Range.inclusive(1, 5)!
+    assert(ri.len() == 5)
+    assert(ri.contains(5))
+}
+
+test "EX-STD-CORE-RANGE-02: Range rejects inverted bounds and clamp_val on empty range" {
+    val bad = Range.half_open(20, 10)
+    assert(bad is Err(RangeError.InvertedRange))
+
+    val empty = Range.half_open(5, 5)!
+    assert(empty.is_empty())
+    val bad_clamp = empty.clamp_val(5)
+    assert(bad_clamp is Err(RangeError.EmptyRange))
+}
+```

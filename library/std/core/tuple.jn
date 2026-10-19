@@ -1,0 +1,45 @@
+module std_core_tuple
+
+impl Pair {
+    pub fn new(first: i64, second: i64) -> Pair {
+        return Pair { first, second }
+    }
+
+    pub fn swap(self) -> Pair {
+        return Pair { first: self.second, second: self.first }
+    }
+
+    pub fn equals(self, other: Pair) -> bool {
+        return self.first == other.first && self.second == other.second
+    }
+
+    pub fn lex_cmp(self, other: Pair) -> i64 {
+        if self.first < other.first {
+            return -1
+        }
+        if self.first > other.first {
+            return 1
+        }
+        if self.second < other.second {
+            return -1
+        }
+        if self.second > other.second {
+            return 1
+        }
+        return 0
+    }
+
+    pub fn hash_combine(self) -> i64 {
+        return (self.first * 1099511628211) ^ (self.second + 1469598103934665603)
+    }
+}
+
+impl Triple {
+    pub fn new(first: i64, second: i64, third: i64) -> Triple {
+        return Triple { first, second, third }
+    }
+
+    pub fn equals(self, other: Triple) -> bool {
+        return self.first == other.first && self.second == other.second && self.third == other.third
+    }
+}

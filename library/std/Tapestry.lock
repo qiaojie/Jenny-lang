@@ -3,9 +3,9 @@
   "package": "std",
   "version": "0.2.0-alpha2",
   "allow_effects": [],
-  "package_jni_abi_merkle_root": "ada611ee259f5be8",
-  "package_jn_impl_merkle_root": "2d755bb4d936fa6a",
-  "module_count": 19,
+  "package_jni_abi_merkle_root": "fa24f86d4925b9b8",
+  "package_jn_impl_merkle_root": "a4986816a8d52aef",
+  "module_count": 26,
   "modules": {
     "std::prim::limits": {
       "jni": "prim/limits.jni",
@@ -36,6 +36,62 @@
       "jn": "prim/scalar.jn",
       "jni_abi_hash": "8cfea365157a88cd",
       "jn_impl_hash": "8ddb6336a614f3a4",
+      "imports": [],
+      "effects": []
+    },
+    "std::core::option": {
+      "jni": "core/option.jni",
+      "jn": "core/option.jn",
+      "jni_abi_hash": "19d0604ce3165ed7",
+      "jn_impl_hash": "84842cdc042c0fbd",
+      "imports": [],
+      "effects": []
+    },
+    "std::core::result": {
+      "jni": "core/result.jni",
+      "jn": "core/result.jn",
+      "jni_abi_hash": "31fb4f14fcb2b064",
+      "jn_impl_hash": "1a0538c410d8e8d2",
+      "imports": [],
+      "effects": []
+    },
+    "std::core::error": {
+      "jni": "core/error.jni",
+      "jn": "core/error.jn",
+      "jni_abi_hash": "27b5af9ba54c7a93",
+      "jn_impl_hash": "88e30410c6b66e10",
+      "imports": [],
+      "effects": []
+    },
+    "std::core::tuple": {
+      "jni": "core/tuple.jni",
+      "jn": "core/tuple.jn",
+      "jni_abi_hash": "31ca345df37c38ca",
+      "jn_impl_hash": "626b7141e0f8b208",
+      "imports": [],
+      "effects": []
+    },
+    "std::core::range": {
+      "jni": "core/range.jni",
+      "jn": "core/range.jn",
+      "jni_abi_hash": "71aecf4c51a1f55a",
+      "jn_impl_hash": "f510f7dfb7d13fa6",
+      "imports": [],
+      "effects": []
+    },
+    "std::core::cmp": {
+      "jni": "core/cmp.jni",
+      "jn": "core/cmp.jn",
+      "jni_abi_hash": "92392d3f712564cf",
+      "jn_impl_hash": "8f9e7327717980e4",
+      "imports": [],
+      "effects": []
+    },
+    "std::core::any": {
+      "jni": "core/any.jni",
+      "jn": "core/any.jn",
+      "jni_abi_hash": "a6ab2a036bbfffbb",
+      "jn_impl_hash": "8a5603926e97c3ad",
       "imports": [],
       "effects": []
     },

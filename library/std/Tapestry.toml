@@ -15,6 +15,13 @@ allow_effects = []
 "std::prim::cast"             = { jni = "prim/cast.jni",             jn = "prim/cast.jn",             rs = "prim/cast.rs" }
 "std::prim::endian"           = { jni = "prim/endian.jni",           jn = "prim/endian.jn",           rs = "prim/endian.rs" }
 "std::prim::scalar"           = { jni = "prim/scalar.jni",           jn = "prim/scalar.jn",           rs = "prim/scalar.rs" }
+"std::core::option"           = { jni = "core/option.jni",           jn = "core/option.jn",           rs = "core/option.rs" }
+"std::core::result"           = { jni = "core/result.jni",           jn = "core/result.jn",           rs = "core/result.rs" }
+"std::core::error"            = { jni = "core/error.jni",            jn = "core/error.jn",            rs = "core/error.rs" }
+"std::core::tuple"            = { jni = "core/tuple.jni",            jn = "core/tuple.jn",            rs = "core/tuple.rs" }
+"std::core::range"            = { jni = "core/range.jni",            jn = "core/range.jn",            rs = "core/range.rs" }
+"std::core::cmp"              = { jni = "core/cmp.jni",              jn = "core/cmp.jn",              rs = "core/cmp.rs" }
+"std::core::any"              = { jni = "core/any.jni",              jn = "core/any.jn",              rs = "core/any.rs" }
 "std::rt::intrinsics"         = { jni = "rt/intrinsics.jni",         jn = "rt/intrinsics.jn",         rs = "rt/intrinsics.rs" }
 "std::ffi::c_abi"             = { jni = "ffi/c_abi.jni",             jn = "ffi/c_abi.jn",             rs = "ffi/c_abi.rs" }
 "std::mem::raw_buf"           = { jni = "mem/raw_buf.jni",           jn = "mem/raw_buf.jn",           rs = "mem/raw_buf.rs" }

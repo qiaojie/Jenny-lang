@@ -1,0 +1,33 @@
+module std_core_range
+
+impl Range {
+    pub fn half_open(start: i64, end_excl: i64) -> Range ! RangeError {
+        return Range { start, end_excl }
+    }
+
+    pub fn inclusive(start: i64, end_incl: i64) -> Range ! RangeError {
+        return Range { start, end_excl: end_incl + 1 }
+    }
+
+    pub fn len(self) -> i64 {
+        return self.end_excl - self.start
+    }
+
+    pub fn is_empty(self) -> bool {
+        return self.start == self.end_excl
+    }
+
+    pub fn contains(self, val: i64) -> bool {
+        return val >= self.start && val < self.end_excl
+    }
+
+    pub fn clamp_val(self, val: i64) -> i64 ! RangeError {
+        if val < self.start {
+            return self.start
+        }
+        if val >= self.end_excl {
+            return self.end_excl - 1
+        }
+        return val
+    }
+}

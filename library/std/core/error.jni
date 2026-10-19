@@ -1,0 +1,111 @@
+# `std::core::error` — 全局防碰撞 64 位复合错误码与 `AnyError` 白盒契约 (`64-Bit Composite Error & SPO Payload`)
+
+`std::core::error` 定义了 Jenny 语言 `pub error` 与 `AnyError` 的 16 字节双寄存器 ABI 白盒契约：
+1. **64 位防碰撞复合错误码 (`compose_error_code`)**：采用 `(type_hash32 << 32) | variant_hash32` 编码，彻底消除跨包错误码碰撞；
+2. **Tier-1 SPO 双 32 位参数内联打包 (`pack_payload_u32x2`)**：将两个 32 位上下文字段（如 `expected` 与 `actual`）零堆分配打包进第二个 64 位寄存器。
+
+```jenny_decl
+module std_core_error
+
+pub error CoreError {
+    InvalidHashPart,
+    EmptyErrorTrace,
+    TraceIndexOutOfBounds,
+}
+
+pub struct AnyError {
+    pub code: i64 = 0
+    pub payload_val: i64 = 0
+
+    invariant self.code >= 0
+}
+
+pub fn compose_error_code(type_hash32: i64, variant_hash32: i64) -> i64
+    effects []
+    requires type_hash32 > 0 && type_hash32 <= 2147483647 && variant_hash32 > 0 && variant_hash32 <= 4294967295
+    ensures result > 0
+
+pub fn extract_type_hash(err_code64: i64) -> i64
+    effects []
+    requires err_code64 > 0
+    ensures result >= 0 && result <= 4294967295
+
+pub fn extract_variant_hash(err_code64: i64) -> i64
+    effects []
+    requires err_code64 > 0
+    ensures result >= 0 && result <= 4294967295
+
+pub fn pack_payload_u32x2(high32: i64, low32: i64) -> i64
+    effects []
+    requires high32 >= 0 && high32 <= 2147483647 && low32 >= 0 && low32 <= 4294967295
+    ensures result >= 0
+
+pub fn unpack_payload_high32(payload64: i64) -> i64
+    effects []
+    requires payload64 >= 0
+    ensures result >= 0 && result <= 4294967295
+
+pub fn unpack_payload_low32(payload64: i64) -> i64
+    effects []
+    requires payload64 >= 0
+    ensures result >= 0 && result <= 4294967295
+
+impl AnyError {
+    pub fn from_parts(type_hash32: i64, variant_hash32: i64, payload: i64) -> AnyError ! CoreError
+        effects []
+        requires type_hash32 > 0 && type_hash32 <= 2147483647 else CoreError.InvalidHashPart
+        requires variant_hash32 > 0 && variant_hash32 <= 4294967295 else CoreError.InvalidHashPart
+        ensures result.code > 0 && result.payload_val == payload
+
+    pub fn error_code(self) -> i64
+        effects []
+        ensures result == self.code
+
+    pub fn type_hash(self) -> i64
+        effects []
+        ensures result >= 0 && result <= 4294967295
+
+    pub fn variant_hash(self) -> i64
+        effects []
+        ensures result >= 0 && result <= 4294967295
+
+    pub fn payload(self) -> i64
+        effects []
+        ensures result == self.payload_val
+
+    pub fn matches_type(self, expected_type_hash32: i64) -> bool
+        effects []
+
+    pub fn matches_exact(self, expected_type_hash32: i64, expected_variant_hash32: i64) -> bool
+        effects []
+}
+```
+
+```jenny_test
+test "EX-STD-CORE-ERR-01: 64-bit composite error code, SPO u32x2 payload packing, and AnyError matching" {
+    val code = compose_error_code(1001, 7)
+    assert(extract_type_hash(code) == 1001)
+    assert(extract_variant_hash(code) == 7)
+
+    val packed = pack_payload_u32x2(8080, 443)
+    assert(unpack_payload_high32(packed) == 8080)
+    assert(unpack_payload_low32(packed) == 443)
+
+    val err = AnyError.from_parts(1001, 7, packed)!
+    assert(err.error_code() == code)
+    assert(err.type_hash() == 1001)
+    assert(err.variant_hash() == 7)
+    assert(err.payload() == packed)
+    assert(err.matches_type(1001))
+    assert(!err.matches_type(9999))
+    assert(err.matches_exact(1001, 7))
+    assert(!err.matches_exact(1001, 8))
+}
+
+test "EX-STD-CORE-ERR-02: AnyError.from_parts rejects zero or negative hash parts" {
+    val bad1 = AnyError.from_parts(0, 7, 0)
+    assert(bad1 is Err(CoreError.InvalidHashPart))
+    val bad2 = AnyError.from_parts(1001, 0, 0)
+    assert(bad2 is Err(CoreError.InvalidHashPart))
+}
+```

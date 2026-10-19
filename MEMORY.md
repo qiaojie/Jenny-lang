@@ -1,7 +1,8 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
-> **最后更新**：2026-10-18  
-> **当前演进阶段**：**`v0.2-alpha2` (`Jenny-Std` Phase 1–2 全量 15 模块 [含 Layer-0 `std::rt::intrinsics` 运行时原语白盒蓝图、`std::ffi::c_abi` 白盒 C 库 1:1 布局桥接蓝图、24B SSO `String` 与 `std::str::fmt` 受约束 `@spin` 变参格式化器 `...args: Formattable`] + `Spindle` 白盒包管理 Phase 1–4 + `spindle bindgen-c`) 已完成 ✅（全仓 40/40 模块编译通过、79/79 `@example`、26/26 故障变异拦截 [16 语言级含 `E0309` + 10 包管理级 `E0501`–`E0510`]、33,380 次 `--fuzz v2` 含 `std` 15 模块 30,000 步有状态序列零泄漏）$\rightarrow$ 下一阶段目标：`v0.2-beta`（同模型跨语言 `std` 对标实验 `P0.2.2` + 统一 `jenny` CLI `M0.2.4`，详见 [`docs/roadmap/roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md)）**
+> **最后更新**：2026-10-19  
+> **当前演进阶段**：**`v0.2-beta1` (Wave 1: 形式化语言规范 `JENNY_FORMAL_SPEC_v2.0.md` 编译器对齐 + Layer 0 全域标准库 `std::{prim, core, rt, ffi}` 26 模块 / 269 APIs) 已完成 ✅（全仓 51/51 模块编译通过、23/23 语言级突变拦截 [新增 `MUT-S3-E0507` 里氏契约子类型前置条件加强拦截]、38,119 次 `--fuzz v2` 零内存泄漏，`std-check` `269 / 1,176` 100% 四步对齐）$\rightarrow$ 下一阶段目标：`v0.2-beta2` (Wave 2: Layer 0 `std::spin` 反射 + Layer 1 `std::{math, slice, hash}` Stage 1 + `std::{mem, core}` Stage 2，详见 [`docs/plan/spec_compiler_std_coevolution_plan.md`](./docs/plan/spec_compiler_std_coevolution_plan.md))**
+
 
 ---
 
@@ -114,3 +115,8 @@
 
 * [x] **补全 `library/std/` 清单至 21 个子域 / 59 个模块 / `1176` 个计划 API（2026-10-19）**：新建 `std::{prim,spin,math,slice,hash,rand,time,fs,env,process,net}` 十一个子域清单（其中 Layer 0 `std::prim` 含 `limits`/`cast`/`endian`/`scalar` 四模块 69 个标量基础 API），为 `std::str` 新增 `chars`/`search`/`parse`/`cstr` 四模块并给 `fmt` 补 4 项；`spindle std-check` 子域发现由硬编码改为扫描 `library/std/*/CHECKLIST.md`；跨子域 `fn_key` 重复 `0`；已实现仍为 `169`，整体 `14.37%`。**仍未纳入清单的已知缺口**：`HashSet`/`BTreeMap`/`BTreeSet`/`BinaryHeap`、`iter` 适配器、`Clone`/`Default`/`From`/`Into` 基础 trait、`Box`/`Rc`/`Arc`/`Cell`（详见 [`docs/plan/std_checklist_expansion_plan.md`](./docs/plan/std_checklist_expansion_plan.md)、[`docs/tests/std_checklist_expansion_report.md`](./docs/tests/std_checklist_expansion_report.md)）。
 * [x] **正式创建《Spinning Jenny 语言形式化规范参考手册 v2.0》（[`docs/design/specs/JENNY_FORMAL_SPEC_v2.0.md`](./docs/design/specs/JENNY_FORMAL_SPEC_v2.0.md)）并将 `03`/`04` 分卷全面对齐至 `v2.0-spec`**：作为全语言的单一事实真值源（Single Source of Truth），系统化收口 9 大形式化章节：（1）词法结构、42 保留关键字、12 级优先级与双平面同构公理；（2）完整 ISO EBNF 上下文无关文法；（3）类型系统、无损拓宽格 $\prec_{\text{widen}}$ 与子类型公理（含拒绝隐式鸭子类型、空块盖章 `impl Trait for T {}`、`dyn Trait` 零装箱向上擦除与 `if x is T(v)` $O(1)$ 向下窄化）；（4）存储三态 $\times$ 参数三态正交矩阵、所有权自动机与二等公民视图零逃逸定理；（5）11 维代数副作用与 `mask [Sync|AllocNative|Unsafe]` 受控阻断公理；（6）霍尔契约织入语义、里氏契约子类型法则与 `QF_LIA` 边界证明器 VCG 公式；（7）免 `Pin` 异步状态机与四道防死锁公理；（8）64-bit 物理内存布局与二进制 ABI 表；（9）`E0101`–`E0905` 规范性编译器诊断码全集。
+* [x] **完成 Wave 1 (`v0.2-beta1`) 编译器形式化规范对齐与 Layer 0 全域标准库 (`std::prim`, `std::core`, `std::rt`, `std::ffi`) 闭环实现与验收**（详见 [`docs/plan/spec_compiler_std_coevolution_plan.md`](./docs/plan/spec_compiler_std_coevolution_plan.md)、[`docs/log/2026-10-19_wave1_beta1_layer0_execution_log.md`](./docs/log/2026-10-19_wave1_beta1_layer0_execution_log.md)、[`docs/tests/v0.2_beta1_wave1_layer0_report.md`](./docs/tests/v0.2_beta1_wave1_layer0_report.md)）：
+  * **Step 1.1 编译器升级 (`Commit 59a852f`)**：实现 19 种标量类型完整映射、值语义元组返回 `(T1, T2)` (`JnTuple_...`) 与定长值数组 `[N]T` (`JnArr_...`)、枚举固有方法 `impl EnumName`、空块显式用印 `impl Trait for Type {}`、编译期 Liskov 契约子类型静态检查 (`E0506`–`E0508` + `MUT-S3-E0507`) 以及 `dyn Trait` 64-bit `type_id` $O(1)$ 向下转型 (`if elem is ConcreteType(v)`)；
+  * **Step 1.2 `std::prim` Stage 1 + `std::rt` & `std::ffi` Stage 2 (`Commit 8cd1484`)**：新建 `std::prim::{limits, cast, endian, scalar}` 四模块（34 个 Stage 1 API）并扩展 `std::rt::intrinsics` (+5 APIs 至 `27/32`) 与 `std::ffi::c_abi` (+5 APIs 至 `18/21`)；
+  * **Step 1.3 `std::core` Stage 1 七模块全量落地**：新建 `std::core::{option, result, error, tuple, range, cmp, any}` 七模块（56 个 Stage 1 API）；全库已建成 **26 个标准库模块**，四步闭环对齐达 **`269 / 1,176` (`100%` 已建模块零漂移)**，458 条形式化契约，实现层 Token 压缩比 $\text{TCR}_{\text{impl}} = 0.4759$（节省 **52.41%** Tokens），全仓 **51/51 模块**通过 **38,119 次 `--fuzz`** 零内存泄漏。
+

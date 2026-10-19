@@ -1,0 +1,31 @@
+module std_core_result
+
+impl Result {
+    pub fn ok(val: i64) -> Result {
+        return Result { is_ok_flag: true, val_slot: val, err_slot: 0 }
+    }
+
+    pub fn err(err_code: i64) -> Result {
+        return Result { is_ok_flag: false, val_slot: 0, err_slot: err_code }
+    }
+
+    pub fn is_ok(self) -> bool {
+        return self.is_ok_flag
+    }
+
+    pub fn is_err(self) -> bool {
+        return !self.is_ok_flag
+    }
+
+    pub fn unwrap(self) -> i64 ! ResultError {
+        return self.val_slot
+    }
+
+    pub fn unwrap_err(self) -> i64 ! ResultError {
+        return self.err_slot
+    }
+
+    pub fn unwrap_or(self, default_val: i64) -> i64 {
+        return if self.is_ok_flag { self.val_slot } else { default_val }
+    }
+}

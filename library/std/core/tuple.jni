@@ -1,0 +1,71 @@
+# `std::core::tuple` — `Pair` 与 `Triple` 结构化元组契约底座 (`White-Box Tuple Primitives`)
+
+`std::core::tuple` 为二元组 `Pair` 与三元组 `Triple` 提供值相等判定、字典序比较（`lex_cmp`）、交换（`swap`）与哈希组合（`hash_combine`）契约原语。
+
+```jenny_decl
+module std_core_tuple
+
+pub struct Pair {
+    pub first: i64 = 0
+    pub second: i64 = 0
+}
+
+pub struct Triple {
+    pub first: i64 = 0
+    pub second: i64 = 0
+    pub third: i64 = 0
+}
+
+impl Pair {
+    pub fn new(first: i64, second: i64) -> Pair
+        effects []
+        ensures result.first == first && result.second == second
+
+    pub fn swap(self) -> Pair
+        effects []
+        ensures result.first == self.second && result.second == self.first
+
+    pub fn equals(self, other: Pair) -> bool
+        effects []
+        ensures result == (self.first == other.first && self.second == other.second)
+
+    pub fn lex_cmp(self, other: Pair) -> i64
+        effects []
+        ensures result >= -1 && result <= 1
+
+    pub fn hash_combine(self) -> i64
+        effects []
+}
+
+impl Triple {
+    pub fn new(first: i64, second: i64, third: i64) -> Triple
+        effects []
+        ensures result.first == first && result.second == second && result.third == third
+
+    pub fn equals(self, other: Triple) -> bool
+        effects []
+        ensures result == (self.first == other.first && self.second == other.second && self.third == other.third)
+}
+```
+
+```jenny_test
+test "EX-STD-CORE-TUPLE-01: Pair.new, swap, equals, lex_cmp, and hash_combine" {
+    val p1 = Pair.new(10, 20)
+    val p2 = p1.swap()
+    assert(p2.first == 20 && p2.second == 10)
+    assert(p1.equals(Pair.new(10, 20)))
+    assert(!p1.equals(p2))
+    assert(p1.lex_cmp(p2) == -1)
+    assert(p2.lex_cmp(p1) == 1)
+    assert(p1.lex_cmp(p1) == 0)
+    assert(p1.hash_combine() != p2.hash_combine())
+}
+
+test "EX-STD-CORE-TUPLE-02: Triple.new and structural equality rejection on mismatch" {
+    val t1 = Triple.new(1, 2, 3)
+    val t2 = Triple.new(1, 2, 3)
+    val t3 = Triple.new(1, 2, 4)
+    assert(t1.equals(t2))
+    assert(!t1.equals(t3))
+}
+```

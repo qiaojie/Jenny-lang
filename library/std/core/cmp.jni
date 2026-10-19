@@ -1,0 +1,68 @@
+# `std::core::cmp` — 三路序关系 `Ordering` 与比较/钳制契约底座 (`Ordering & Comparison Primitives`)
+
+`std::core::cmp` 提供标准三路序枚举 `Ordering { Less, Equal, Greater }` 以及带完整霍尔后置条件的 `min_i64`、`max_i64`、`clamp_i64` 与 `abs_diff_i64` 原语。
+
+```jenny_decl
+module std_core_cmp
+
+pub error CmpError {
+    InvalidBounds,
+}
+
+pub enum Ordering {
+    Less,
+    Equal,
+    Greater,
+}
+
+pub fn cmp_i64(a: i64, b: i64) -> Ordering
+    effects []
+
+pub fn min_i64(a: i64, b: i64) -> i64
+    effects []
+    ensures result <= a && result <= b && (result == a || result == b)
+
+pub fn max_i64(a: i64, b: i64) -> i64
+    effects []
+    ensures result >= a && result >= b && (result == a || result == b)
+
+pub fn clamp_i64(val: i64, low: i64, high: i64) -> i64 ! CmpError
+    effects []
+    requires low <= high else CmpError.InvalidBounds
+    ensures result >= low && result <= high
+
+pub fn abs_diff_i64(a: i64, b: i64) -> i64
+    effects []
+    ensures result >= 0
+
+impl Ordering {
+    pub fn is_eq(self) -> bool
+        effects []
+
+    pub fn reverse(self) -> Ordering
+        effects []
+}
+```
+
+```jenny_test
+min_i64(10, 20) => 10
+max_i64(10, 20) => 20
+clamp_i64(5, 10, 20) => 10
+clamp_i64(15, 10, 20) => 15
+clamp_i64(25, 10, 20) => 20
+clamp_i64(15, 20, 10) => err(CmpError.InvalidBounds)
+abs_diff_i64(10, 25) => 15
+abs_diff_i64(25, 10) => 15
+
+test "EX-STD-CORE-CMP-01: Ordering cmp_i64, is_eq, and reverse" {
+    val lt = cmp_i64(3, 9)
+    assert(lt == Ordering.Less)
+    assert(!lt.is_eq())
+    assert(lt.reverse() == Ordering.Greater)
+
+    val eq = cmp_i64(7, 7)
+    assert(eq == Ordering.Equal)
+    assert(eq.is_eq())
+    assert(eq.reverse() == Ordering.Equal)
+}
+```

@@ -473,6 +473,17 @@ export function discoverStdJniFiles(): string[] {
   const stdRoot = path.join(ROOT_DIR, "library", "std");
   if (!fs.existsSync(stdRoot)) return [];
   const orderedRel = [
+    "prim/limits.jni",
+    "prim/cast.jni",
+    "prim/endian.jni",
+    "prim/scalar.jni",
+    "core/option.jni",
+    "core/result.jni",
+    "core/error.jni",
+    "core/tuple.jni",
+    "core/range.jni",
+    "core/cmp.jni",
+    "core/any.jni",
     "rt/intrinsics.jni",
     "mem/raw_buf.jni",
     "mem/arena.jni",

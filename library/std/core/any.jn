@@ -1,0 +1,41 @@
+module std_core_any
+
+impl Any {
+    pub fn null_val() -> Any {
+        return Any { kind: AnyKind.Null, aux: 0, payload: 0 }
+    }
+
+    pub fn from_bool(b: bool) -> Any {
+        val p = if b { 1 } else { 0 }
+        return Any { kind: AnyKind.Bool, aux: 0, payload: p }
+    }
+
+    pub fn from_i64(n: i64) -> Any {
+        return Any { kind: AnyKind.Int, aux: 0, payload: n }
+    }
+
+    pub fn from_extern(runtime_id: i64, handle: i64) -> Any ! TypeError {
+        return Any { kind: AnyKind.Extern, aux: runtime_id, payload: handle }
+    }
+
+    pub fn kind(self) -> AnyKind {
+        return self.kind
+    }
+
+    pub fn is_null(self) -> bool {
+        return self.kind == AnyKind.Null
+    }
+
+    pub fn as_bool(self) -> bool ! TypeError {
+        return self.payload != 0
+    }
+
+    pub fn as_i64(self) -> i64 ! TypeError {
+        return self.payload
+    }
+
+    pub fn as_extern_handle(self, expected_runtime_id: i64) -> i64 ! TypeError {
+        val _ = expected_runtime_id
+        return self.payload
+    }
+}

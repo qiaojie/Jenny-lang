@@ -54,7 +54,7 @@ flowchart LR
 | 层级 | 子域目录 | 子域分级清单路径 (`L2 Checklists`) | 包含模块 (`L3 Modules`) | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/RAII) | Stage 4 (v1.0 加固) | 总进度 |
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Layer 0**<br>*(标量原语层)* | **`std::prim`** | 📄 **[`./prim/CHECKLIST.md`](./prim/CHECKLIST.md)** | `limits`, `cast`, `endian`, `scalar` | `34 / 34` ✅ | `0 / 20` 🎯 | `0 / 11` ⏳ | `0 / 4` ⏳ | **34 / 69** (`49.3%`) |
-| **Layer 0**<br>*(语言原语层)* | **`std::core`** | 📄 **[`./core/CHECKLIST.md`](./core/CHECKLIST.md)** | `option`, `result`, `error`, `tuple`, `range`, `cmp`, `any` | `0 / 56` 🎯 | `0 / 35` ⏳ | `0 / 16` ⏳ | `0 / 8` ⏳ | **0 / 115** (`0.0%`) |
+| **Layer 0**<br>*(语言原语层)* | **`std::core`** | 📄 **[`./core/CHECKLIST.md`](./core/CHECKLIST.md)** | `option`, `result`, `error`, `tuple`, `range`, `cmp`, `any` | `56 / 56` ✅ | `0 / 35` 🎯 | `0 / 16` ⏳ | `0 / 8` ⏳ | **56 / 115** (`48.7%`) |
 | **Layer 0**<br>*(底座原语层)* | **`std::rt`** | 📄 **[`./rt/CHECKLIST.md`](./rt/CHECKLIST.md)** | `intrinsics` | `22 / 22` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 2` ⏳ | **27 / 32** (`84.4%`) |
 | **Layer 0**<br>*(底座 FFI 层)* | **`std::ffi`** | 📄 **[`./ffi/CHECKLIST.md`](./ffi/CHECKLIST.md)** | `c_abi` | `13 / 13` ✅ | `5 / 5` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **18 / 21** (`85.7%`) |
 | **Layer 0**<br>*(编译期元编程层)* | **`std::spin`** | 📄 **[`./spin/CHECKLIST.md`](./spin/CHECKLIST.md)** | `reflect`, `tokens`, `emit` | `0 / 24` 🎯 | `0 / 15` ⏳ | `0 / 8` ⏳ | `0 / 3` ⏳ | **0 / 50** (`0.0%`) |
@@ -74,7 +74,7 @@ flowchart LR
 | **Layer 3**<br>*(网络层)* | **`std::net`** | 📄 **[`./net/CHECKLIST.md`](./net/CHECKLIST.md)** | `addr`, `tcp`, `udp` | `0 / 28` 🎯 | `0 / 19` ⏳ | `0 / 10` ⏳ | `0 / 5` ⏳ | **0 / 62** (`0.0%`) |
 | **Layer 3**<br>*(OS 线程与同步层)* | **`std::thread`** | 📄 **[`./thread/CHECKLIST.md`](./thread/CHECKLIST.md)** | `atomic`, `os_thread`, `sync`, `os_sync` | `0 / 28` 🎯 | `0 / 16` ⏳ | `0 / 8` ⏳ | `0 / 4` ⏳ | **0 / 56** (`0.0%`) |
 | **Layer 4**<br>*(并发与并行层)* | **`std::fiber`** | 📄 **[`./fiber/CHECKLIST.md`](./fiber/CHECKLIST.md)** | `task`, `channel`, `sync`, `parallel` | `0 / 31` 🎯 | `0 / 20` ⏳ | `0 / 9` ⏳ | `0 / 4` ⏳ | **0 / 64** (`0.0%`) |
-| **合计** | **21 大核心子域** | **59 个模块 (19 已建 + 40 待建)** | — | **`203 / 576` (`35.24%`)** | **`10 / 354` (`2.82%`)** | **`0 / 165` (`0%`)** | **`0 / 81` (`0%`)** | **`213 / 1176` (`18.11%`)** |
+| **合计** | **21 大核心子域** | **59 个模块 (26 已建 + 33 待建)** | — | **`259 / 576` (`44.97%`)** | **`10 / 354` (`2.82%`)** | **`0 / 165` (`0%`)** | **`0 / 81` (`0%`)** | **`269 / 1176` (`22.87%`)** |
 
 *(注：本轮（2026-10-19）补建 `prim`、`spin`、`math`、`slice`、`hash`、`rand`、`time`、`fs`、`env`、`process`、`net` 11 个子域清单，并为 `str` 新增 `chars`、`search`、`parse`、`cstr` 4 个模块。**本轮仍未纳入清单的已知缺口**：`HashSet` / `BTreeMap` / `BTreeSet` / `BinaryHeap`、`iter` 适配器、`Clone` / `Default` / `From` / `Into` 基础 trait、`Box` / `Rc` / `Arc` / `Cell`，待范围确认后另起计划。)*
 

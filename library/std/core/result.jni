@@ -1,0 +1,78 @@
+# `std::core::result` — `T ! E` 错误结果类型白盒契约底座 (`White-Box Result Primitives`)
+
+`std::core::result` 将 Jenny 的一等公民错误返回通道 `T ! E` 具象化为带完整前后置契约的 `Result` 结构：
+1. **双分支状态完备性**：通过 `is_ok_flag`、`val_slot` 与 `err_slot` 显式区分成功载荷与错误码；
+2. **双向受检解包**：`unwrap` 要求 `self.is_ok_flag == true`（否则报 `ResultError.UnwrapErr`），`unwrap_err` 要求 `!self.is_ok_flag`（否则报 `ResultError.UnwrapOk`）。
+
+```jenny_decl
+module std_core_result
+
+pub error ResultError {
+    UnwrapErr,
+    UnwrapOk,
+}
+
+pub struct Result {
+    pub is_ok_flag: bool = false
+    pub val_slot: i64 = 0
+    pub err_slot: i64 = 0
+}
+
+impl Result {
+    pub fn ok(val: i64) -> Result
+        effects []
+        ensures result.is_ok_flag && result.val_slot == val
+
+    pub fn err(err_code: i64) -> Result
+        effects []
+        ensures !result.is_ok_flag && result.err_slot == err_code
+
+    pub fn is_ok(self) -> bool
+        effects []
+        ensures result == self.is_ok_flag
+
+    pub fn is_err(self) -> bool
+        effects []
+        ensures result == !self.is_ok_flag
+
+    pub fn unwrap(self) -> i64 ! ResultError
+        effects []
+        requires self.is_ok_flag else ResultError.UnwrapErr
+        ensures result == self.val_slot
+
+    pub fn unwrap_err(self) -> i64 ! ResultError
+        effects []
+        requires !self.is_ok_flag else ResultError.UnwrapOk
+        ensures result == self.err_slot
+
+    pub fn unwrap_or(self, default_val: i64) -> i64
+        effects []
+        ensures (self.is_ok_flag && result == self.val_slot) || (!self.is_ok_flag && result == default_val)
+}
+```
+
+```jenny_test
+test "EX-STD-CORE-RES-01: Result.ok and Result.err state queries and unwrapping" {
+    val r_ok = Result.ok(108)
+    assert(r_ok.is_ok())
+    assert(!r_ok.is_err())
+    assert(r_ok.unwrap()! == 108)
+    assert(r_ok.unwrap_or(0) == 108)
+
+    val r_err = Result.err(403)
+    assert(r_err.is_err())
+    assert(!r_err.is_ok())
+    assert(r_err.unwrap_err()! == 403)
+    assert(r_err.unwrap_or(999) == 999)
+}
+
+test "EX-STD-CORE-RES-02: Result rejects mismatched unwrap and unwrap_err" {
+    val r_ok = Result.ok(7)
+    val bad_err = r_ok.unwrap_err()
+    assert(bad_err is Err(ResultError.UnwrapOk))
+
+    val r_err = Result.err(500)
+    val bad_ok = r_err.unwrap()
+    assert(bad_ok is Err(ResultError.UnwrapErr))
+}
+```
