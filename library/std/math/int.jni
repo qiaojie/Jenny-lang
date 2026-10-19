@@ -68,6 +68,23 @@ pub fn rem_euclid(a: i64, b: i64) -> i64 ! MathError
 
 pub fn div_euclid(a: i64, b: i64) -> i64 ! MathError
     requires b != 0 else MathError.DivideByZero
+
+pub fn leading_zeros(x: i64) -> i64
+    ensures result >= 0 && result <= 64
+
+pub fn trailing_zeros(x: i64) -> i64
+    ensures result >= 0 && result <= 64
+
+pub fn popcount(x: i64) -> i64
+    ensures result >= 0 && result <= 64
+
+pub fn rotate_left(x: i64, n: i64) -> i64
+
+pub fn rotate_right(x: i64, n: i64) -> i64
+    ensures rotate_left(result, n) == x
+
+pub fn checked_pow(base: i64, exp: i64) -> i64?
+    requires exp >= 0
 ```
 
 ```jenny_test
@@ -105,6 +122,16 @@ rem_euclid(-7, 4) => 1
 rem_euclid(-7, -4) => 1
 div_euclid(-7, 4) => -2
 div_euclid(-7, -4) => 2
+leading_zeros(0) => 64
+leading_zeros(1) => 63
+leading_zeros(-1) => 0
+trailing_zeros(0) => 64
+trailing_zeros(8) => 3
+popcount(0) => 0
+popcount(7) => 3
+popcount(-1) => 64
+rotate_left(1, 4) => 16
+rotate_right(16, 4) => 1
 
 test "checked_add, checked_sub, and checked_mul overflow detection" {
     val ok_add = checked_add(40, 2)
@@ -137,5 +164,16 @@ test "Stage 2 clamp, pow, gcd, lcm, isqrt, rem_euclid, and div_euclid error cont
     assert(bad_rem is Err(MathError.DivideByZero))
     val bad_div = div_euclid(10, 0)
     assert(bad_div is Err(MathError.DivideByZero))
+}
+
+test "Stage 3 & 4 bit operations and checked_pow" {
+    val r_left = rotate_left(1, 63)
+    assert(leading_zeros(r_left) == 0)
+    assert(rotate_right(r_left, 63) == 1)
+    val cp_ok = checked_pow(3, 4)
+    assert(cp_ok.has_val == true)
+    assert(cp_ok.val == 81)
+    val cp_ovf = checked_pow(2, 63)
+    assert(cp_ovf.has_val == false)
 }
 ```

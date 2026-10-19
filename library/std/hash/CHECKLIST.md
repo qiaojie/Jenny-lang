@@ -25,14 +25,14 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/集成) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::hash::hasher`** | [`hasher.jni`](./hasher.jni) | `10 / 10` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 1` ⏳ | **15 / 19** (`78.9%`) |
-| **`std::hash::fnv`** | [`fnv.jni`](./fnv.jni) | `9 / 9` ✅ | `5 / 5` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **14 / 17** (`82.4%`) |
-| **`std::hash::siphash`** | [`siphash.jni`](./siphash.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 2` ⏳ | **13 / 18** (`72.2%`) |
-| **子域合计** | **3 个模块** | **`27 / 27` (100%)** | **`15 / 15` (100% ✅)** | **`0 / 8` (0%)** | **`0 / 4` (0%)** | **`42 / 54` (`77.8%`)** |
+| **`std::hash::hasher`** | [`hasher.jni`](./hasher.jni) | `10 / 10` ✅ | `5 / 5` ✅ | `3 / 3` ✅ | `1 / 1` ✅ | **19 / 19** (`100.0%`) |
+| **`std::hash::fnv`** | [`fnv.jni`](./fnv.jni) | `9 / 9` ✅ | `5 / 5` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **17 / 17** (`100.0%`) |
+| **`std::hash::siphash`** | [`siphash.jni`](./siphash.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `3 / 3` ✅ | `2 / 2` ✅ | **18 / 18** (`100.0%`) |
+| **子域合计** | **3 个模块** | **`27 / 27` (100%)** | **`15 / 15` (100% ✅)** | **`8 / 8` (100% ✅)** | **`4 / 4` (100% ✅)** | **`54 / 54` (`100.0%`)** |
 
 ---
 
-## 3. `std::hash::hasher` 四阶段 API 清单 (`15 / 19`)
+## 3. `std::hash::hasher` 四阶段 API 清单 (`19 / 19`)
 
 ### ✅ Stage 1：最小契约骨架 (`10 / 10` 已完成)
 * `[x]` `Hasher.write_u8(mut self, v: u8) -> void` — *契约：`effects []`，增量写入一个字节*
@@ -53,17 +53,17 @@
 * `[x]` `Hasher.write_len_prefix(mut self, n: i64) -> void` — *契约：`requires n >= 0`，用于变长集合的前缀区分*
 * `[x]` `BuildHasher.hash_one(self, value: Hash) -> u64` — *契约：等价于 `build_hasher` → `hash_into` → `finish`*
 
-### ⏳ Stage 3：泛型组合与无序集合 (`0 / 3` 待完成)
-* `[ ]` `Hash.hash_slice<T>(xs: []T, mut state: Hasher) -> void` — *契约：`T: Hash`，先写长度前缀再逐元素*
-* `[ ]` `Hash.hash_option<T>(v: T?, mut state: Hasher) -> void` — *契约：`T: Hash`，`none` 与 `some` 写入不同判别字节*
-* `[ ]` `hasher_combine_unordered(h1: u64, h2: u64) -> u64` — *契约：满足交换律与结合律，用于 `HashSet` 等无序集合的哈希*
+### ✅ Stage 3：泛型组合与无序集合 (`3 / 3` 已完成)
+* `[x]` `Hash.hash_slice<T>(xs: []T, mut state: Hasher) -> void` — *契约：`T: Hash`，先写长度前缀再逐元素*
+* `[x]` `Hash.hash_option<T>(v: T?, mut state: Hasher) -> void` — *契约：`T: Hash`，`none` 与 `some` 写入不同判别字节*
+* `[x]` `hasher_combine_unordered(h1: u64, h2: u64) -> u64` — *契约：满足交换律与结合律，用于 `HashSet` 等无序集合的哈希*
 
-### ⏳ Stage 4：宽哈希输出 (`0 / 1` 待完成)
-* `[ ]` `Hasher.finish_u128(self) -> u128` — *契约：只读；低 64 位等于 `finish()` 的结果*
+### ✅ Stage 4：宽哈希输出 (`1 / 1` 已完成)
+* `[x]` `Hasher.finish_u128(self) -> u128` — *契约：只读；低 64 位等于 `finish()` 的结果*
 
 ---
 
-## 4. `std::hash::fnv` 四阶段 API 清单 (`14 / 17`)
+## 4. `std::hash::fnv` 四阶段 API 清单 (`17 / 17`)
 
 ### ✅ Stage 1：最小契约骨架 (`9 / 9` 已完成)
 * `[x]` `fnv1a_32(data: []u8) -> u32` — *契约：offset basis `0x811C9DC5`，prime `0x01000193`；空输入返回 basis*
@@ -83,16 +83,16 @@
 * `[x]` `fnv1_32(data: []u8) -> u32` — *契约：FNV-1（先乘后异或）变体，仅用于兼容外部数据*
 * `[x]` `fnv1_64(data: []u8) -> u64` — *契约：FNV-1（先乘后异或）变体，仅用于兼容外部数据*
 
-### ⏳ Stage 3：特征集成 (`0 / 2` 待完成)
-* `[ ]` `Fnv64.as_hasher(own self) -> Hasher` — *契约：`own self` 转移所有权，实现 `Hasher` trait；`write_u32/u64` 小端*
-* `[ ]` `Fnv64Builder.build_hasher(self) -> Hasher` — *契约：实现 `BuildHasher`，无状态、无密钥*
+### ✅ Stage 3：特征集成 (`2 / 2` 已完成)
+* `[x]` `Fnv64.as_hasher(own self) -> Hasher` — *契约：`own self` 转移所有权，实现 `Hasher` trait；`write_u32/u64` 小端*
+* `[x]` `Fnv64Builder.build_hasher(self) -> Hasher` — *契约：实现 `BuildHasher`，无状态、无密钥*
 
-### ⏳ Stage 4：种子化与文档警示 (`0 / 1` 待完成)
-* `[ ]` `fnv1a_64_seeded(seed: u64, data: []u8) -> u64` — *契约：以 `seed` 替代 offset basis；文档须明确“非抗 HashDoS”，不得用于不受信输入*
+### ✅ Stage 4：种子化与文档警示 (`1 / 1` 已完成)
+* `[x]` `fnv1a_64_seeded(seed: u64, data: []u8) -> u64` — *契约：以 `seed` 替代 offset basis；文档须明确“非抗 HashDoS”，不得用于不受信输入*
 
 ---
 
-## 5. `std::hash::siphash` 四阶段 API 清单 (`13 / 18`)
+## 5. `std::hash::siphash` 四阶段 API 清单 (`18 / 18`)
 
 ### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
 * `[x]` `SipKey.from_u64s(k0: u64, k1: u64) -> SipKey` — *契约：纯函数，`ensures` 密钥保存 128 位*
@@ -111,12 +111,12 @@
 * `[x]` `sip13_hash_u64(key: SipKey, v: u64) -> u64` — *契约：等价于 `write_u64` 后 `finish`，用于整数键快速路径*
 * `[x]` `SipHasher13.as_hasher(own self) -> Hasher` — *契约：`own self` 转移所有权，实现 `Hasher` trait*
 
-### ⏳ Stage 3：默认 BuildHasher (`0 / 3` 待完成)
+### ✅ Stage 3：默认 BuildHasher (`3 / 3` 已完成)
 > **意图说明**：`std::collections::hash_map` 在其 Stage 3 通过 `BuildHasher` 切换为本模块的 `SipBuildHasher`。
-* `[ ]` `SipBuildHasher.with_keys(k0: u64, k1: u64) -> SipBuildHasher` — *契约：纯函数，确定性（测试与可复现构建用）*
-* `[ ]` `SipBuildHasher.new_random() -> SipBuildHasher ! EntropyError` — *契约：`effects [IO]`，密钥取自 `std::rand::entropy`，每实例独立*
-* `[ ]` `SipBuildHasher.build_hasher(self) -> Hasher` — *契约：实现 `BuildHasher`，同实例产出的哈希器共享同一密钥*
+* `[x]` `SipBuildHasher.with_keys(k0: u64, k1: u64) -> SipBuildHasher` — *契约：纯函数，确定性（测试与可复现构建用）*
+* `[x]` `SipBuildHasher.new_random() -> SipBuildHasher ! EntropyError` — *契约：`effects [IO]`，密钥取自 `std::rand::entropy`，每实例独立*
+* `[x]` `SipBuildHasher.build_hasher(self) -> Hasher` — *契约：实现 `BuildHasher`，同实例产出的哈希器共享同一密钥*
 
-### ⏳ Stage 4：SipHash-2-4 与加固 (`0 / 2` 待完成)
-* `[ ]` `SipHasher24.new_with_key(key: SipKey) -> SipHasher24` — *契约：2-4 轮变体，与官方 SipHash-2-4 测试向量吻合*
-* `[ ]` `sip24_hash_bytes(key: SipKey, data: []u8) -> u64` — *契约：一次性入口，用于需要更高安全裕度的场景*
+### ✅ Stage 4：SipHash-2-4 与加固 (`2 / 2` 已完成)
+* `[x]` `SipHasher24.new_with_key(key: SipKey) -> SipHasher24` — *契约：2-4 轮变体，与官方 SipHash-2-4 测试向量吻合*
+* `[x]` `sip24_hash_bytes(key: SipKey, data: []u8) -> u64` — *契约：一次性入口，用于需要更高安全裕度的场景*

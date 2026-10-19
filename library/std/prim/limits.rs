@@ -51,3 +51,19 @@ pub const fn in_range_i16(x: i64) -> bool {
 pub const fn in_range_i32(x: i64) -> bool {
     x >= (i32::MIN as i64) && x <= (i32::MAX as i64)
 }
+
+pub const fn in_range_u16(x: i64) -> bool {
+    x >= 0 && x <= (u16::MAX as i64)
+}
+
+pub const fn in_range_u32(x: i64) -> bool {
+    x >= 0 && x <= (u32::MAX as i64)
+}
+
+pub const fn f64_epsilon() -> f64 {
+    f64::EPSILON
+}
+
+pub const fn target_usize_bits() -> i64 {
+    usize::BITS as i64
+}

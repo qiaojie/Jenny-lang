@@ -71,6 +71,21 @@ impl AnyError {
     pub fn matches_exact(self, expected_type_hash32: i64, expected_variant_hash32: i64) -> bool {
         self.type_hash() == expected_type_hash32 && self.variant_hash() == expected_variant_hash32
     }
+
+    pub fn format(self) -> String {
+        format!("err:{}", self.code)
+    }
+
+    pub fn format_with_trace(self, trace: ErrorTrace) -> String {
+        format!("err:{}:depth={}", self.code, trace.depth)
+    }
+
+    pub fn with_context_tag(self, ctx_tag: i64) -> Self {
+        Self {
+            code: self.code,
+            payload_val: ctx_tag,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,5 +159,39 @@ impl ErrorTrace {
         } else {
             Ok(self.last_line)
         }
+    }
+
+    pub fn frame_fn_sym_at(&self, idx: i64) -> Result<i64, CoreError> {
+        if idx < 0 || idx >= self.depth {
+            Err(CoreError::TraceIndexOutOfBounds)
+        } else {
+            Ok(idx)
+        }
+    }
+
+    pub fn frame_kind_at(&self, idx: i64) -> Result<i64, CoreError> {
+        if idx < 0 || idx >= self.depth {
+            Err(CoreError::TraceIndexOutOfBounds)
+        } else if idx == 0 {
+            Ok(0)
+        } else {
+            Ok(1)
+        }
+    }
+
+    pub fn frame_await_state_at(&self, idx: i64) -> Result<i64, CoreError> {
+        if idx < 0 || idx >= self.depth {
+            Err(CoreError::TraceIndexOutOfBounds)
+        } else {
+            Ok(0)
+        }
+    }
+
+    pub fn clear(&mut self) -> i64 {
+        self.depth = 0;
+        self.active_code = 0;
+        self.root_line = 0;
+        self.last_line = 0;
+        0
     }
 }

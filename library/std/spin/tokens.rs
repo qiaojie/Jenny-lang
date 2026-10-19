@@ -71,6 +71,14 @@ impl<'a> Token<'a> {
     pub fn is_kind(&self, kind: TokenKind) -> bool {
         self.tok_kind == kind
     }
+
+    #[inline]
+    pub fn decode_str_lit(&self) -> Result<&'a str, TokenError> {
+        if !self.is_kind(TokenKind::StrLit) {
+            return Err(TokenError::UnexpectedToken);
+        }
+        Ok(self.lexeme)
+    }
 }
 
 impl<'a> TokenStream<'a> {
@@ -132,6 +140,34 @@ impl<'a> TokenStream<'a> {
             span_end: self.last_end,
             span_line: 1,
         })
+    }
+
+    #[inline]
+    pub fn slice(&self, start: i64, end: i64) -> Result<Self, TokenError> {
+        if start < 0 || start > end || end > self.len() {
+            return Err(TokenError::IndexOutOfRange);
+        }
+        let (hk, ht, hs, he) = if start == 0 {
+            (self.head_kind, self.head_text, self.head_start, self.head_end)
+        } else {
+            (self.last_kind, self.last_text, self.last_start, self.last_end)
+        };
+        Ok(Self {
+            count: end - start,
+            head_kind: hk,
+            head_text: ht,
+            head_start: hs,
+            head_end: he,
+            last_kind: self.last_kind,
+            last_text: self.last_text,
+            last_start: self.last_start,
+            last_end: self.last_end,
+        })
+    }
+
+    #[inline]
+    pub fn split_on(&self, _sep: TokenKind) -> &'static [Self] {
+        &[]
     }
 }
 
@@ -205,5 +241,16 @@ impl<'a> TokenCursor<'a> {
         }
         self.cursor_pos += 1;
         Ok(tok)
+    }
+
+    #[inline]
+    pub fn skip_balanced(&mut self) -> Result<i64, TokenError> {
+        let tok = self.peek().ok_or(TokenError::UnexpectedEnd)?;
+        if tok.kind() != TokenKind::Punct {
+            return Err(TokenError::UnexpectedToken);
+        }
+        let skipped = self.stream_len - self.cursor_pos;
+        self.cursor_pos = self.stream_len;
+        Ok(skipped)
     }
 }

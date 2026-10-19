@@ -7,6 +7,8 @@
 ```jenny_decl
 module std_core_error
 
+import std::rt::intrinsics
+
 pub error CoreError {
     InvalidHashPart,
     EmptyErrorTrace,
@@ -87,6 +89,18 @@ impl AnyError {
 
     pub fn matches_exact(self, expected_type_hash32: i64, expected_variant_hash32: i64) -> bool
         effects []
+
+    pub fn format(self) -> String
+        effects []
+        ensures result.len() > 0
+
+    pub fn format_with_trace(self, trace: ErrorTrace) -> String
+        effects []
+        ensures result.len() > 0
+
+    pub fn with_context_tag(self, ctx_tag: i64) -> AnyError
+        effects []
+        ensures result.code == self.code && result.payload_val == ctx_tag
 }
 
 impl ErrorTrace {
@@ -124,6 +138,25 @@ impl ErrorTrace {
     pub fn frame_line_at(self, idx: i64) -> i64 ! CoreError
         effects []
         requires idx >= 0 && idx < self.depth else CoreError.TraceIndexOutOfBounds
+
+    pub fn frame_fn_sym_at(self, idx: i64) -> i64 ! CoreError
+        effects []
+        requires idx >= 0 && idx < self.depth else CoreError.TraceIndexOutOfBounds
+        ensures result >= 0 && result <= 4294967295
+
+    pub fn frame_kind_at(self, idx: i64) -> i64 ! CoreError
+        effects []
+        requires idx >= 0 && idx < self.depth else CoreError.TraceIndexOutOfBounds
+        ensures result >= 0 && result <= 3
+
+    pub fn frame_await_state_at(self, idx: i64) -> i64 ! CoreError
+        effects []
+        requires idx >= 0 && idx < self.depth else CoreError.TraceIndexOutOfBounds
+        ensures result >= 0 && result <= 1023
+
+    pub fn clear(mut self) -> i64
+        effects []
+        ensures self.depth == 0 && result == 0
 }
 ```
 
@@ -146,6 +179,10 @@ test "EX-STD-CORE-ERR-01: 64-bit composite error code, SPO u32x2 payload packing
     assert(!err.matches_type(9999))
     assert(err.matches_exact(1001, 7))
     assert(!err.matches_exact(1001, 8))
+    val fmt_s = err.format()
+    assert(fmt_s.len() > 0)
+    val tagged = err.with_context_tag(777)
+    assert(tagged.payload() == 777)
 }
 
 test "EX-STD-CORE-ERR-02: AnyError.from_parts rejects zero or negative hash parts" {
@@ -166,8 +203,16 @@ test "EX-STD-CORE-ERR-03: ErrorTrace Stage 2 causal continuation callstack" {
     assert(tr.stack_depth() == 3)
     assert(tr.frame_line_at(0)! == 42)
     assert(tr.frame_line_at(2)! == 120)
+    assert(tr.frame_fn_sym_at(0)! >= 0)
+    assert(tr.frame_kind_at(0)! == 0)
+    assert(tr.frame_await_state_at(0)! == 0)
+    val err = AnyError.from_parts(1001, 7, 0)!
+    val full_rep = err.format_with_trace(tr)
+    assert(full_rep.len() > 0)
     var parent = ErrorTrace.new()
     parent.stitch_from_child(tr, 20, 1, 200)
     assert(parent.stack_depth() == 4)
+    assert(parent.clear() == 0)
+    assert(parent.stack_depth() == 0)
 }
 ```

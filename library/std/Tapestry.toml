@@ -29,12 +29,12 @@ allow_effects = []
 "std::ffi::c_abi"             = { jni = "ffi/c_abi.jni",             jn = "ffi/c_abi.jn",             rs = "ffi/c_abi.rs" }
 "std::math::int"              = { jni = "math/int.jni",              jn = "math/int.jn",              rs = "math/int.rs" }
 "std::math::float"            = { jni = "math/float.jni",            jn = "math/float.jn",            rs = "math/float.rs" }
-"std::slice::ops"             = { jni = "slice/ops.jni",             jn = "slice/ops.jn",             rs = "slice/ops.rs" }
+"std::slice::ops"             = { jni = "slice/ops.jni",             jn = "slice/ops.jn",             rs = "slice/ops.rs", allow_effects = "Unsafe" }
 "std::slice::sort"            = { jni = "slice/sort.jni",            jn = "slice/sort.jn",            rs = "slice/sort.rs" }
 "std::slice::search"          = { jni = "slice/search.jni",          jn = "slice/search.jn",          rs = "slice/search.rs" }
 "std::hash::hasher"           = { jni = "hash/hasher.jni",           jn = "hash/hasher.jn",           rs = "hash/hasher.rs" }
 "std::hash::fnv"              = { jni = "hash/fnv.jni",              jn = "hash/fnv.jn",              rs = "hash/fnv.rs" }
-"std::hash::siphash"          = { jni = "hash/siphash.jni",          jn = "hash/siphash.jn",          rs = "hash/siphash.rs" }
+"std::hash::siphash"          = { jni = "hash/siphash.jni",          jn = "hash/siphash.jn",          rs = "hash/siphash.rs", allow_effects = "IO" }
 "std::mem::raw_buf"           = { jni = "mem/raw_buf.jni",           jn = "mem/raw_buf.jn",           rs = "mem/raw_buf.rs" }
 "std::mem::arena"             = { jni = "mem/arena.jni",             jn = "mem/arena.jn",             rs = "mem/arena.rs" }
 "std::collections::vec"       = { jni = "collections/vec.jni",       jn = "collections/vec.jn",       rs = "collections/vec.rs" }

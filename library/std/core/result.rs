@@ -75,4 +75,24 @@ impl ResultI64 {
             self.err_slot == other.err_slot
         }
     }
+
+    pub fn map(self, f: fn(i64) -> i64) -> Self {
+        if self.is_ok_flag {
+            Self::ok(f(self.val_slot))
+        } else {
+            self
+        }
+    }
+
+    pub fn map_err(self, f: fn(i64) -> i64) -> Self {
+        if self.is_ok_flag {
+            self
+        } else {
+            Self::err(f(self.err_slot))
+        }
+    }
+
+    pub const fn abi_register_words() -> i64 {
+        2
+    }
 }

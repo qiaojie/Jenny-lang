@@ -30,6 +30,17 @@ const SCALAR_C_TYPES: Record<string, string> = {
   void: "int32_t",
   never: "int32_t",
   Arena: "JnArena",
+  T: "int64_t",
+  U: "int64_t",
+  A: "int64_t",
+  B: "int64_t",
+  C: "int64_t",
+  D: "int64_t",
+  E: "int64_t",
+  F: "int64_t",
+  K: "int64_t",
+  V: "int64_t",
+  S: "int64_t",
 };
 
 export function isClosureType(ty: string): boolean {
@@ -58,7 +69,7 @@ export function mapCType(ty: string): string {
   if (/^fn\s*\(\s*\)/.test(jnTy)) {
     return "JnFn_void_to_i64";
   }
-  if (/^fn\s*\(\s*i64\s*,\s*i64\s*\)/.test(jnTy)) {
+  if (/^fn\s*\([^,)]+,\s*[^,)]+\)/.test(jnTy)) {
     return "JnFn_i64_i64_to_i64";
   }
   if (/^fn\s*\([^)]*\)\s*->\s*bool$/.test(jnTy)) {
@@ -93,10 +104,16 @@ export function mapCType(ty: string): string {
   }
   if (jnTy.endsWith("?")) {
     const base = jnTy.slice(0, -1).trim();
+    if (base === "T" || base === "U") {
+      return "JnOpt_i64";
+    }
     return `JnOpt_${base}`;
   }
   if (jnTy.startsWith("[]")) {
     const elemClean = jnTy.slice(2).trim().replace(/[^A-Za-z0-9_]/g, "");
+    if (elemClean === "T" || elemClean === "U") {
+      return "JnSlice_i64";
+    }
     return `JnSlice_${elemClean}`;
   }
   const mArr = /^\[(\d+)\](.+)$/.exec(jnTy);
@@ -104,7 +121,8 @@ export function mapCType(ty: string): string {
     const elemClean = mArr[2].trim().replace(/[^A-Za-z0-9_]/g, "");
     return `JnArr_${mArr[1]}_${elemClean}`;
   }
-  return SCALAR_C_TYPES[jnTy] ?? jnTy;
+  const strippedGen = jnTy.replace(/<[^>]*>/g, "").trim();
+  return SCALAR_C_TYPES[strippedGen] ?? strippedGen;
 }
 
 export function cFnName(fn: FnSpec): string {

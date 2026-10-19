@@ -25,14 +25,14 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/闭包) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::slice::ops`** | [`ops.jni`](./ops.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `0 / 3` 🎯 | `0 / 2` ⏳ | **16 / 21** (`76.2%`) |
-| **`std::slice::sort`** | [`sort.jni`](./sort.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 1` ⏳ | **13 / 17** (`76.5%`) |
-| **`std::slice::search`** | [`search.jni`](./search.jni) | `10 / 10` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 1` ⏳ | **15 / 19** (`78.9%`) |
-| **子域合计** | **3 个模块** | **`28 / 28` (100%)** | **`16 / 16` (100% ✅)** | **`0 / 9` (0%)** | **`0 / 4` (0%)** | **`44 / 57` (`77.2%`)** |
+| **`std::slice::ops`** | [`ops.jni`](./ops.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `3 / 3` ✅ | `2 / 2` ✅ | **21 / 21** (`100.0%`) |
+| **`std::slice::sort`** | [`sort.jni`](./sort.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `3 / 3` ✅ | `1 / 1` ✅ | **17 / 17** (`100.0%`) |
+| **`std::slice::search`** | [`search.jni`](./search.jni) | `10 / 10` ✅ | `5 / 5` ✅ | `3 / 3` ✅ | `1 / 1` ✅ | **19 / 19** (`100.0%`) |
+| **子域合计** | **3 个模块** | **`28 / 28` (100%)** | **`16 / 16` (100% ✅)** | **`9 / 9` (100% ✅)** | **`4 / 4` (100% ✅)** | **`57 / 57` (`100.0%`)** |
 
 ---
 
-## 3. `std::slice::ops` 四阶段 API 清单 (`16 / 21`)
+## 3. `std::slice::ops` 四阶段 API 清单 (`21 / 21`)
 
 ### ✅ Stage 1：最小契约骨架 (`10 / 10` 已完成)
 * `[x]` `slice_len(xs: []i64) -> i64` — *契约：`ensures result >= 0`*
@@ -55,18 +55,18 @@
 * `[x]` `slice_rotate_left(mut xs: []i64, k: i64) -> void ! SliceError` — *契约：`requires k >= 0 && k <= xs.len() else SliceError.IndexOutOfRange`*
 * `[x]` `slice_rotate_right(mut xs: []i64, k: i64) -> void ! SliceError` — *契约：`requires k >= 0 && k <= xs.len() else SliceError.IndexOutOfRange`*
 
-### ⏳ Stage 3：泛型 `<T>` 版本 (`0 / 3` 待完成)
-* `[ ]` `slice_len_of<T>(xs: []T) -> i64` — *契约：与 `slice_len` 语义一致，单态化后零开销*
-* `[ ]` `slice_swap_of<T>(mut xs: []T, i: i64, j: i64) -> void ! SliceError` — *契约：同 `slice_swap`*
-* `[ ]` `slice_reverse_of<T>(mut xs: []T) -> void` — *契约：同 `slice_reverse`，不要求 `T: Clone`（仅交换）*
+### ✅ Stage 3：泛型 `<T>` 版本 (`3 / 3` 已完成)
+* `[x]` `slice_len_of<T>(xs: []T) -> i64` — *契约：与 `slice_len` 语义一致，单态化后零开销*
+* `[x]` `slice_swap_of<T>(mut xs: []T, i: i64, j: i64) -> void ! SliceError` — *契约：同 `slice_swap`*
+* `[x]` `slice_reverse_of<T>(mut xs: []T) -> void` — *契约：同 `slice_reverse`，不要求 `T: Clone`（仅交换）*
 
-### ⏳ Stage 4：免检访问与边界证明 (`0 / 2` 待完成)
-* `[ ]` `slice_get_unchecked(xs: []i64, idx: i64) -> i64` — *契约：`effects [Unsafe]`，调用方须自行满足 `idx` 边界*
-* `[ ]` `slice_get_masked(xs: []i64, idx: i64) -> i64 ! SliceError` — *契约：内部 `guard` 完成边界检查后以 `mask [Unsafe]` 消化，通过 `E0711` 边界完备性证明*
+### ✅ Stage 4：免检访问与边界证明 (`2 / 2` 已完成)
+* `[x]` `slice_get_unchecked(xs: []i64, idx: i64) -> i64` — *契约：`effects [Unsafe]`，调用方须自行满足 `idx` 边界*
+* `[x]` `slice_get_masked(xs: []i64, idx: i64) -> i64 ! SliceError` — *契约：内部 `guard` 完成边界检查后以 `mask [Unsafe]` 消化，通过 `E0711` 边界完备性证明*
 
 ---
 
-## 4. `std::slice::sort` 四阶段 API 清单 (`13 / 17`)
+## 4. `std::slice::sort` 四阶段 API 清单 (`17 / 17`)
 
 ### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
 * `[x]` `sort_insertion(mut xs: []i64) -> void` — *契约：`ensures sort_is_sorted(xs)` 且为原输入的排列，稳定*
@@ -85,17 +85,17 @@
 * `[x]` `sort_by(mut xs: []i64, cmp: fn(i64, i64) -> i64) -> void` — *契约：`cmp` 必须为全序比较（负/零/正）；比较闭包无副作用，`effects []`*
 * `[x]` `sort_is_sorted_by(xs: []i64, cmp: fn(i64, i64) -> i64) -> bool` — *契约：`effects []`，仅读*
 
-### ⏳ Stage 3：选择与稳定归并 (`0 / 3` 待完成)
-* `[ ]` `sort_select_nth(mut xs: []i64, n: i64) -> i64 ! SliceError` — *契约：`requires n >= 0 && n < xs.len() else SliceError.IndexOutOfRange`，`ensures` 第 `n` 位为有序后的第 `n` 小元素，平均 `O(n)`*
-* `[ ]` `sort_merge_stable<T>(mut xs: []T, scratch: mut []T) -> void ! SliceError` — *契约：`requires scratch.len() >= xs.len() else SliceError.LenMismatch`，稳定*
-* `[ ]` `sort_by_key<T>(mut xs: []T, key: fn(T) -> i64) -> void` — *契约：`key` 无副作用，稳定*
+### ✅ Stage 3：选择与稳定归并 (`3 / 3` 已完成)
+* `[x]` `sort_select_nth(mut xs: []i64, n: i64) -> i64 ! SliceError` — *契约：`requires n >= 0 && n < xs.len() else SliceError.IndexOutOfRange`，`ensures` 第 `n` 位为有序后的第 `n` 小元素，平均 `O(n)`*
+* `[x]` `sort_merge_stable<T>(mut xs: []T, scratch: mut []T) -> void ! SliceError` — *契约：`requires scratch.len() >= xs.len() else SliceError.LenMismatch`，稳定*
+* `[x]` `sort_by_key<T>(mut xs: []T, key: fn(T) -> i64) -> void` — *契约：`key` 无副作用，稳定*
 
-### ⏳ Stage 4：自适应加固 (`0 / 1` 待完成)
-* `[ ]` `sort_unstable_by<T>(mut xs: []T, cmp: fn(T, T) -> i64) -> void` — *契约：pdq 风格自适应；防退化到 `O(n^2)`，`ensures` 有序*
+### ✅ Stage 4：自适应加固 (`1 / 1` 已完成)
+* `[x]` `sort_unstable_by<T>(mut xs: []T, cmp: fn(T, T) -> i64) -> void` — *契约：pdq 风格自适应；防退化到 `O(n^2)`，`ensures` 有序*
 
 ---
 
-## 5. `std::slice::search` 四阶段 API 清单 (`15 / 19`)
+## 5. `std::slice::search` 四阶段 API 清单 (`19 / 19`)
 
 ### ✅ Stage 1：最小契约骨架 (`10 / 10` 已完成)
 * `[x]` `search_contains(xs: []i64, value: i64) -> bool` — *契约：`ensures result == exists i: xs[i] == value`*
@@ -116,10 +116,10 @@
 * `[x]` `search_partition_point(xs: []i64, pred: fn(i64) -> bool) -> i64` — *契约：`requires` 谓词在切片上单调（先真后假），`effects []`*
 * `[x]` `search_position_by(xs: []i64, pred: fn(i64) -> bool) -> i64?` — *契约：首个满足谓词的下标，`effects []`*
 
-### ⏳ Stage 3：泛型与比较闭包 (`0 / 3` 待完成)
-* `[ ]` `search_contains_of<T>(xs: []T, value: T) -> bool` — *契约：`T: Eq`*
-* `[ ]` `search_binary_by<T>(xs: []T, cmp: fn(T) -> i64) -> i64 ! SliceError` — *契约：`requires` 按 `cmp` 有序，`effects []`*
-* `[ ]` `search_max_by_key<T>(xs: []T, key: fn(T) -> i64) -> i64 ! SliceError` — *契约：`requires xs.len() > 0 else SliceError.Empty`*
+### ✅ Stage 3：泛型与比较闭包 (`3 / 3` 已完成)
+* `[x]` `search_contains_of<T>(xs: []T, value: T) -> bool` — *契约：`T: Eq`*
+* `[x]` `search_binary_by<T>(xs: []T, cmp: fn(T) -> i64) -> i64 ! SliceError` — *契约：`requires` 按 `cmp` 有序，`effects []`*
+* `[x]` `search_max_by_key<T>(xs: []T, key: fn(T) -> i64) -> i64 ! SliceError` — *契约：`requires xs.len() > 0 else SliceError.Empty`*
 
-### ⏳ Stage 4：范围搜索加固 (`0 / 1` 待完成)
-* `[ ]` `search_equal_range(xs: []i64, value: i64) -> (i64, i64)` — *契约：`requires sorted`，`ensures result == (lower_bound, upper_bound)`，两次二分 `O(log n)`*
+### ✅ Stage 4：范围搜索加固 (`1 / 1` 已完成)
+* `[x]` `search_equal_range(xs: []i64, value: i64) -> (i64, i64)` — *契约：`requires sorted`，`ensures result == (lower_bound, upper_bound)`，两次二分 `O(log n)`*

@@ -120,3 +120,23 @@ pub fn f64_copysign(mag: f64, sign: f64) -> f64 {
     return from_bits(mag_bits | sign_bit)
 }
 
+pub fn f64_fract(x: f64) -> f64 {
+    return x - f64_trunc(x)
+}
+
+pub fn total_cmp(a: f64, b: f64) -> i64 {
+    val ua: u64 = to_bits(a)
+    val ub: u64 = to_bits(b)
+    val sa: i64 = if (ua >> 63) != 0 { (ua ^ 0x7FFFFFFFFFFFFFFF).as<i64>() } else { ua.as<i64>() }
+    val sb: i64 = if (ub >> 63) != 0 { (ub ^ 0x7FFFFFFFFFFFFFFF).as<i64>() } else { ub.as<i64>() }
+    return if sa < sb { -1 } else if sa > sb { 1 } else { 0 }
+}
+
+pub fn f64_eq_bits(a: f64, b: f64) -> bool {
+    return to_bits(a) == to_bits(b)
+}
+
+pub fn f64_mul_add(a: f64, b: f64, c: f64) -> f64 {
+    return a * b + c
+}
+

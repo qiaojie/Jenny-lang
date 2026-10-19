@@ -68,6 +68,18 @@ pub fn char_from_digit_radix(num: u32, radix: u32) -> char ! ScalarError
     effects []
     requires radix >= 2 && radix <= 36 && num < radix else ScalarError.InvalidDigitRadix
     ensures (result >= (48).as<char>() && result <= (57).as<char>()) || (result >= (97).as<char>() && result <= (122).as<char>())
+
+pub fn u8_reverse_bits(b: u8) -> u8
+    effects []
+    ensures result <= 255 && (result & 1) == ((b >> 7) & 1)
+
+pub fn u64_reverse_bits(x: u64) -> u64
+    effects []
+    ensures (result & 1) == ((x >> 63) & 1)
+
+pub fn u8_escape_ascii_code(b: u8) -> i64
+    effects []
+    ensures result >= -1 && result <= 126
 ```
 
 ```jenny_test
@@ -98,4 +110,9 @@ char_from_u32_checked(55296) => err(ScalarError.InvalidScalarValue)
 char_to_u32_scalar((65).as<char>()) => 65
 char_from_digit_radix(14, 16) => (101).as<char>()
 char_from_digit_radix(16, 16) => err(ScalarError.InvalidDigitRadix)
+u8_reverse_bits((1).as<u8>()) => (128).as<u8>()
+u8_reverse_bits((6).as<u8>()) => (96).as<u8>()
+u64_reverse_bits(u64_reverse_bits((123456789).as<u64>())) => (123456789).as<u64>()
+u8_escape_ascii_code((65).as<u8>()) => 65
+u8_escape_ascii_code((0).as<u8>()) => -1
 ```

@@ -48,6 +48,16 @@ pub fn f64_clamp(x: f64, lo: f64, hi: f64) -> f64 ! MathError
     requires !is_nan(lo) && !is_nan(hi) && lo <= hi else MathError.InvalidRange
 
 pub fn f64_copysign(mag: f64, sign: f64) -> f64
+
+pub fn f64_fract(x: f64) -> f64
+
+pub fn total_cmp(a: f64, b: f64) -> i64
+    ensures result == -1 || result == 0 || result == 1
+
+pub fn f64_eq_bits(a: f64, b: f64) -> bool
+    ensures result == (to_bits(a) == to_bits(b))
+
+pub fn f64_mul_add(a: f64, b: f64, c: f64) -> f64
 ```
 
 ```jenny_test
@@ -76,6 +86,13 @@ f64_clamp(-1.0, 0.0, 5.0) => 0.0
 f64_clamp(9.0, 0.0, 5.0) => 5.0
 f64_copysign(3.5, -1.0) => -3.5
 f64_copysign(-3.5, 1.0) => 3.5
+f64_fract(3.5) => 0.5
+f64_fract(-3.5) => -0.5
+total_cmp(1.0, 2.0) => -1
+total_cmp(2.0, 1.0) => 1
+total_cmp(1.0, 1.0) => 0
+f64_eq_bits(1.0, 1.0) => true
+f64_mul_add(2.0, 3.0, 4.0) => 10.0
 
 test "Stage 2 to_bits, from_bits, is_infinite, f64_signum(-0.0), and f64_clamp contracts" {
     val one_bits: u64 = to_bits(1.0)
@@ -87,5 +104,14 @@ test "Stage 2 to_bits, from_bits, is_infinite, f64_signum(-0.0), and f64_clamp c
     assert(is_finite(pos_inf) == false)
     val bad_clamp = f64_clamp(1.0, 5.0, 0.0)
     assert(bad_clamp is Err(MathError.InvalidRange))
+}
+
+test "Stage 3 & 4 total_cmp(-0.0, +0.0), f64_eq_bits, f64_fract, and f64_mul_add" {
+    val neg_zero: f64 = f64_copysign(0.0, -1.0)
+    assert(f64_eq_bits(neg_zero, 0.0) == false)
+    assert(total_cmp(neg_zero, 0.0) == -1)
+    assert(total_cmp(0.0, neg_zero) == 1)
+    assert(f64_fract(4.25) == 0.25)
+    assert(f64_mul_add(1.5, 2.0, 0.5) == 3.5)
 }
 ```

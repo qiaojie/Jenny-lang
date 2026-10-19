@@ -54,6 +54,11 @@ impl BumpArena {
         val off = self.alloc_aligned(total)!
         return off
     }
+
+    pub fn reset_peak(mut self) -> i64 {
+        self.peak_used = self.used
+        return self.peak_used
+    }
 }
 
 pub fn immix_spawn_node(id: i64, payload: i64, next: ^ImmixNode?) -> ^ImmixNode {
@@ -65,4 +70,17 @@ pub fn immix_collect_keep_two(r1: ^ImmixNode, r2: ^ImmixNode) -> i64 {
     jn_gc_mark_ptr(r1)
     jn_gc_mark_ptr(r2)
     return rt_gc_sweep_epoch()
+}
+
+pub fn immix_active_blocks() -> i64 {
+    return jn_gc_active_blocks()
+}
+
+pub fn immix_live_lines() -> i64 {
+    return jn_gc_live_lines()
+}
+
+pub fn immix_collect_all() -> i64 {
+    gc_collect_all()
+    return 0
 }

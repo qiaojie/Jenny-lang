@@ -34,6 +34,25 @@ pub struct SipHasher13 {
     invariant self.ntail >= 0 && self.ntail < 8 && self.total_len >= 0
 }
 
+pub struct SipBuildHasher {
+    k0: u64,
+    k1: u64,
+    invariant self.k0 >= 0
+}
+
+pub struct SipHasher24 {
+    k0: u64 = 0,
+    k1: u64 = 0,
+    v0: u64,
+    v1: u64,
+    v2: u64,
+    v3: u64,
+    tail: u64,
+    ntail: i64,
+    total_len: i64,
+    invariant self.ntail >= 0 && self.ntail < 8 && self.total_len >= 0
+}
+
 impl SipKey {
     pub fn from_u64s(k0: u64, k1: u64) -> SipKey
         effects []
@@ -75,10 +94,31 @@ impl SipHasher13 {
         effects []
 }
 
+impl SipBuildHasher {
+    pub fn with_keys(k0: u64, k1: u64) -> SipBuildHasher
+        effects []
+        ensures result.k0 == k0 && result.k1 == k1
+
+    pub fn new_random() -> SipBuildHasher ! HashError
+        effects [IO]
+
+    pub fn build_hasher(self) -> Hasher
+        effects []
+}
+
+impl SipHasher24 {
+    pub fn new_with_key(key: SipKey) -> SipHasher24
+        effects []
+        ensures result.ntail == 0 && result.total_len == 0
+}
+
 pub fn sip13_hash_bytes(key: SipKey, data: []u8) -> u64
     effects []
 
 pub fn sip13_hash_u64(key: SipKey, v: u64) -> u64
+    effects []
+
+pub fn sip24_hash_bytes(key: SipKey, data: []u8) -> u64
     effects []
 ```
 
@@ -123,5 +163,19 @@ test "Stage 2 SipKey.from_bytes, SipHasher13.reset, write_i64, sip13_hash_u64, a
     assert(h.finish() == h42)
     val boxed = h.as_hasher()
     assert(boxed.state == h42)
+}
+
+test "Stage 3 & 4 SipBuildHasher and SipHash-2-4" {
+    val sbh = SipBuildHasher.with_keys(10, 20)
+    val h_built = sbh.build_hasher()
+    assert(h_built.seed == (10 ^ 20))
+    val rnd = SipBuildHasher.new_random()!
+    assert(rnd.k0 != 0)
+    val key = SipKey.from_u64s(0x0706050403020100, 0x0F0E0D0C0B0A0908)
+    val s24 = SipHasher24.new_with_key(key)
+    assert(s24.ntail == 0 && s24.total_len == 0)
+    val msg: []u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    val h24: u64 = sip24_hash_bytes(key, msg)
+    assert(h24 == 0xA129CA6149BE45E5)
 }
 ```

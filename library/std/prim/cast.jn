@@ -75,3 +75,42 @@ pub fn i64_to_f64_lossy(x: i64) -> f64 {
 pub fn f64_to_f32_lossy(x: f64) -> f32 {
     return x.as<f32>()
 }
+
+pub fn f32_to_bits_u32(x: f32) -> u32 {
+    val u = Float32Bits { f: x }
+    return u.u
+}
+
+pub fn f32_from_bits_u32(bits: u32) -> f32 {
+    val u = Float32Bits { u: bits }
+    return u.f
+}
+
+impl TryFrom {
+    pub fn try_from(src: S) -> TryFrom ! CastError {
+        return TryFrom { val: src }
+    }
+}
+
+pub fn f16_bits_to_f32(bits_u16: u16) -> f32 {
+    val sign = ((bits_u16 >> 15) & 1).as<u32>()
+    val exp = ((bits_u16 >> 10) & 31).as<u32>()
+    val mant = (bits_u16 & 1023).as<u32>()
+    if exp == 0 {
+        if mant == 0 {
+            return f32_from_bits_u32(sign << 31)
+        }
+        var m = mant
+        var e: u32 = 113
+        while (m & 1024) == 0 {
+            m = m << 1
+            e = e - 1
+        }
+        m = m & 1023
+        return f32_from_bits_u32((sign << 31) | (e << 23) | (m << 13))
+    }
+    if exp == 31 {
+        return f32_from_bits_u32((sign << 31) | ((255).as<u32>() << 23) | (mant << 13))
+    }
+    return f32_from_bits_u32((sign << 31) | ((exp + 112) << 23) | (mant << 13))
+}

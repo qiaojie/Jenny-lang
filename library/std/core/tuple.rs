@@ -51,6 +51,25 @@ impl Pair {
     pub fn with_second(self, new_second: i64) -> Self {
         Self { first: self.first, second: new_second }
     }
+
+    pub fn map_first(self, f: fn(i64) -> i64) -> Self {
+        Self { first: f(self.first), second: self.second }
+    }
+
+    pub fn map_second(self, f: fn(i64) -> i64) -> Self {
+        Self { first: self.first, second: f(self.second) }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tuple {
+    pub len: i64,
+}
+
+impl Tuple {
+    pub fn arity(self) -> i64 {
+        self.len
+    }
 }
 
 impl Triple {
@@ -79,3 +98,4 @@ impl Triple {
         Pair { first: self.first, second: self.second }
     }
 }
+

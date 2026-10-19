@@ -5,6 +5,12 @@
 ```jenny_decl
 module std.hash.fnv
 
+pub struct Hasher {
+    state: u64,
+    seed: u64,
+    invariant self.state >= 0
+}
+
 pub struct Fnv32 {
     state: u32,
     invariant self.state >= 0
@@ -13,6 +19,11 @@ pub struct Fnv32 {
 pub struct Fnv64 {
     state: u64,
     invariant self.state >= 0
+}
+
+pub struct Fnv64Builder {
+    tag: i64 = 0,
+    invariant self.tag >= 0
 }
 
 pub fn fnv1a_32(data: []u8) -> u32
@@ -25,6 +36,9 @@ pub fn fnv1_32(data: []u8) -> u32
     effects []
 
 pub fn fnv1_64(data: []u8) -> u64
+    effects []
+
+pub fn fnv1a_64_seeded(seed: u64, data: []u8) -> u64
     effects []
 
 impl Fnv32 {
@@ -63,6 +77,15 @@ impl Fnv64 {
     pub fn reset(mut self) -> void
         effects []
         ensures self.state == 0xCBF29CE484222325
+
+    pub fn as_hasher(own self) -> Hasher
+        effects []
+}
+
+impl Fnv64Builder {
+    pub fn build_hasher(self) -> Hasher
+        effects []
+        ensures result.state == 0xCBF29CE484222325 && result.seed == 0xCBF29CE484222325
 }
 ```
 
@@ -108,5 +131,19 @@ test "Stage 2 Fnv32.write_u8, reset, Fnv64.reset, fnv1_32, and fnv1_64" {
     s64.write_bytes(abc)
     s64.reset()
     assert(s64.finish() == 0xCBF29CE484222325)
+}
+
+test "Stage 3 & 4 Fnv64.as_hasher, Fnv64Builder.build_hasher, and fnv1a_64_seeded" {
+    val abc: []u8 = [97, 98, 99]
+    var s64 = Fnv64.new()
+    s64.write_bytes(abc)
+    val expected: u64 = s64.finish()
+    val h_from_s64 = s64.as_hasher()
+    assert(h_from_s64.state == expected)
+    val fb = Fnv64Builder { tag: 0 }
+    val built = fb.build_hasher()
+    assert(built.state == 0xCBF29CE484222325)
+    assert(fnv1a_64_seeded(0xCBF29CE484222325, abc) == fnv1a_64(abc))
+    assert(fnv1a_64_seeded(12345, abc) != fnv1a_64(abc))
 }
 ```

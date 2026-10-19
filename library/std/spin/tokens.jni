@@ -62,6 +62,9 @@ impl Token {
         ensures result.start <= result.end
 
     pub fn is_kind(self, kind: TokenKind) -> bool
+
+    pub fn decode_str_lit(self) -> str ! TokenError
+        requires self.is_kind(TokenKind.StrLit) else TokenError.UnexpectedToken
 }
 
 impl TokenStream {
@@ -76,6 +79,13 @@ impl TokenStream {
 
     pub fn get(self, idx: i64) -> Token ! TokenError
         requires idx >= 0 && idx < self.len() else TokenError.IndexOutOfRange
+
+    pub fn slice(self, start: i64, end: i64) -> TokenStream ! TokenError
+        requires 0 <= start && start <= end && end <= self.len() else TokenError.IndexOutOfRange
+        ensures result.len() == end - start
+
+    pub fn split_on(self, sep: TokenKind) -> []TokenStream
+        ensures result.len() >= 0
 }
 
 pub struct TokenCursor {
@@ -110,6 +120,11 @@ impl TokenCursor {
         requires !self.at_end() else TokenError.UnexpectedEnd
         requires (self.cursor_pos == 0 && self.head_kind == kind) || (self.cursor_pos > 0 && self.last_kind == kind) else TokenError.UnexpectedToken
         ensures result.kind() == kind
+
+    pub fn skip_balanced(mut self) -> i64 ! TokenError
+        requires !self.at_end() else TokenError.UnexpectedEnd
+        requires (self.cursor_pos == 0 && self.head_kind == TokenKind.Punct) || (self.cursor_pos > 0 && self.last_kind == TokenKind.Punct) else TokenError.UnexpectedToken
+        ensures result > 0
 }
 ```
 
@@ -142,12 +157,25 @@ test "Token and TokenStream construction and indexed queries" {
     assert(gs1.eq_str("Node"))
     val oob = ts.get(3)
     assert(oob is Err(TokenError.IndexOutOfRange))
+
+    val sub = ts.slice(0, 1)!
+    assert(sub.len() == 1)
+    val bad_sub = ts.slice(0, 5)
+    assert(bad_sub is Err(TokenError.IndexOutOfRange))
+    val parts = ts.split_on(TokenKind.Punct)
+    assert(parts.len() == 0)
+
+    val str_tok = Token { tok_kind: TokenKind.StrLit, lexeme: "hello", span_start: 0, span_end: 7, span_line: 1 }
+    val dec = str_tok.decode_str_lit()!
+    assert(dec.eq_str("hello"))
+    val bad_dec = t0.decode_str_lit()
+    assert(bad_dec is Err(TokenError.UnexpectedToken))
 }
 
-test "TokenCursor Stage 2 peek, advance, at_end, and expect operations" {
+test "TokenCursor Stage 2-3 peek, advance, at_end, expect, and skip_balanced operations" {
     var ts = TokenStream.new()
     val t0 = Token { tok_kind: TokenKind.Keyword, lexeme: "struct", span_start: 0, span_end: 6, span_line: 1 }
-    val t1 = Token { tok_kind: TokenKind.Ident, lexeme: "Node", span_start: 7, span_end: 11, span_line: 1 }
+    val t1 = Token { tok_kind: TokenKind.Punct, lexeme: "{}", span_start: 7, span_end: 9, span_line: 1 }
     val _ = ts.push(t0)
     val _ = ts.push(t1)
 
@@ -158,11 +186,13 @@ test "TokenCursor Stage 2 peek, advance, at_end, and expect operations" {
 
     val bad_exp = cur.expect(TokenKind.Ident)
     assert(bad_exp is Err(TokenError.UnexpectedToken))
+    val bad_skip = cur.skip_balanced()
+    assert(bad_skip is Err(TokenError.UnexpectedToken))
 
     val exp0 = cur.expect(TokenKind.Keyword)!
     assert(exp0.kind() == TokenKind.Keyword)
-    val adv1 = cur.advance()!
-    assert(adv1.kind() == TokenKind.Ident)
+    val skipped = cur.skip_balanced()!
+    assert(skipped == 1)
     assert(cur.at_end() == true)
     val pk_end = cur.peek()
     assert(pk_end.has_val == false)

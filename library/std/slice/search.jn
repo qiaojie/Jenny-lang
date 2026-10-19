@@ -197,3 +197,54 @@ pub fn search_position_by(xs: []i64, pred: fn(i64) -> bool) -> i64? {
     return none
 }
 
+pub fn search_contains_of<T>(xs: []T, value: T) -> bool {
+    var i: i64 = 0
+    while i < xs.len() {
+        if xs[i] == value {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn search_binary_by<T>(xs: []T, cmp: fn(T) -> i64) -> i64 ! SliceError {
+    var lo: i64 = 0
+    var hi: i64 = xs.len()
+    while lo < hi {
+        val mid: i64 = lo + (hi - lo) / 2
+        val c: i64 = cmp(xs[mid])
+        if c == 0 {
+            return mid
+        }
+        if c < 0 {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    raise SliceError.NotFound
+}
+
+pub fn search_max_by_key<T>(xs: []T, key: fn(T) -> i64) -> i64 ! SliceError {
+    var best_val: i64 = xs[0]
+    var best_key: i64 = key(best_val)
+    var i: i64 = 1
+    while i < xs.len() {
+        val cur_val: i64 = xs[i]
+        val cur_key: i64 = key(cur_val)
+        if cur_key > best_key {
+            best_key = cur_key
+            best_val = cur_val
+        }
+        i = i + 1
+    }
+    return best_val
+}
+
+pub fn search_equal_range(xs: []i64, value: i64) -> (i64, i64) {
+    val lo: i64 = search_lower_bound(xs, value)
+    val hi: i64 = search_upper_bound(xs, value)
+    return (lo, hi)
+}
+

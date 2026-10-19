@@ -179,3 +179,38 @@ pub fn div_euclid(a: i64, b: i64) -> Result<i64, MathError> {
     Ok(a.div_euclid(b))
 }
 
+#[inline]
+pub fn leading_zeros(x: i64) -> i64 {
+    x.leading_zeros() as i64
+}
+
+#[inline]
+pub fn trailing_zeros(x: i64) -> i64 {
+    x.trailing_zeros() as i64
+}
+
+#[inline]
+pub fn popcount(x: i64) -> i64 {
+    x.count_ones() as i64
+}
+
+#[inline]
+pub fn rotate_left(x: i64, n: i64) -> i64 {
+    let shift = n.rem_euclid(64) as u32;
+    x.rotate_left(shift)
+}
+
+#[inline]
+pub fn rotate_right(x: i64, n: i64) -> i64 {
+    let shift = n.rem_euclid(64) as u32;
+    x.rotate_right(shift)
+}
+
+#[inline]
+pub fn checked_pow(base: i64, exp: i64) -> Option<i64> {
+    if exp < 0 {
+        return None;
+    }
+    base.checked_pow(exp as u32)
+}
+

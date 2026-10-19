@@ -8,6 +8,19 @@ pub enum EmitError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub start: i64,
+    pub end: i64,
+    pub line: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StructInfo<'a> {
+    pub name: &'a str,
+    pub fields_len: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TokenStream {
     pub count: i64,
     pub byte_len: i64,
@@ -139,5 +152,27 @@ impl<'a> EmitBuf<'a> {
             count: tok_cnt,
             byte_len: self.byte_len,
         })
+    }
+
+    #[inline]
+    pub fn put_fn_sig(&mut self, name: &'a str, params: &str, ret: &str) -> Result<i64, EmitError> {
+        if name.is_empty() {
+            return Err(EmitError::InvalidIdent);
+        }
+        self.last_slice = name;
+        self.byte_len += (name.len() + params.len() + ret.len()) as i64 + 6;
+        Ok(self.byte_len)
+    }
+
+    #[inline]
+    pub fn put_derive_eq(&mut self, info: StructInfo<'a>) -> i64 {
+        self.last_slice = info.name;
+        self.byte_len += (info.name.len() as i64) + info.fields_len * 4 + 6;
+        self.byte_len
+    }
+
+    #[inline]
+    pub fn source_map(&self) -> &'static [Span] {
+        &[]
     }
 }

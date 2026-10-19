@@ -63,6 +63,29 @@ pub fn try_f64_to_i64(x: f64) -> i64 ! CastError
 pub fn i64_to_f64_lossy(x: i64) -> f64
 
 pub fn f64_to_f32_lossy(x: f64) -> f32
+
+@repr(C)
+pub union Float32Bits {
+    pub f: f32
+    pub u: u32
+}
+
+pub struct TryFrom {
+    pub val: i64 = 0
+}
+
+pub fn f32_to_bits_u32(x: f32) -> u32
+
+pub fn f32_from_bits_u32(bits: u32) -> f32
+    ensures f32_to_bits_u32(result) == bits
+
+impl TryFrom {
+    pub fn try_from(src: S) -> Self ! CastError
+        requires src >= -2147483648 && src <= 2147483647 else CastError.OutOfRange
+        ensures result.val == src
+}
+
+pub fn f16_bits_to_f32(bits_u16: u16) -> f32
 ```
 
 ```jenny_test
@@ -109,5 +132,14 @@ test "EX-STD-PRIM-CAST-02: checked narrowing rejects overflow and saturating/tru
     val fl64: f64 = i64_to_f64_lossy(42)
     val fl32: f32 = f64_to_f32_lossy(fl64)
     assert(fl32.as<i64>() == 42)
+    val bits_one: u32 = f32_to_bits_u32(fl32)
+    val round_f32: f32 = f32_from_bits_u32(bits_one)
+    assert(round_f32.as<i64>() == 42)
+    val tf_ok = TryFrom.try_from(1000)!
+    assert(tf_ok.val == 1000)
+    val tf_bad = TryFrom.try_from(5000000000)
+    assert(tf_bad is Err(CastError.OutOfRange))
+    val f16_one: f32 = f16_bits_to_f32((15360).as<u16>())
+    assert(f16_one.as<i64>() == 1)
 }
 ```

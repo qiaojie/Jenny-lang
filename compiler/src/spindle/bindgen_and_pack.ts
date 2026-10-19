@@ -693,11 +693,23 @@ export function cmdStdCheck(
       }
       const items = modStagesPlan[sNum] ?? [];
       const pCnt = items.length;
-      const jniCnt = items.filter((it) => it.fn_key in liveJniFns).length;
-      const jnCnt = items.filter((it) => it.fn_key in liveJnFns).length;
+      const hasFnKey = (fnKey: string, map: Record<string, FnSpec>): boolean => {
+        if (fnKey in map) return true;
+        const norm = fnKey
+          .replace(/^(?:pub\s+)?iter\s+fn\s+/, "")
+          .replace(/<[^>]*>$/, "")
+          .trim();
+        if (norm in map) return true;
+        for (const k of Object.keys(map)) {
+          if (k.endsWith(`.${norm}`)) return true;
+        }
+        return false;
+      };
+      const jniCnt = items.filter((it) => hasFnKey(it.fn_key, liveJniFns)).length;
+      const jnCnt = items.filter((it) => hasFnKey(it.fn_key, liveJnFns)).length;
       const chkCnt = items.filter((it) => it.checked_in_md).length;
       const missingSigs = items
-        .filter((it) => !(it.fn_key in liveJnFns))
+        .filter((it) => !hasFnKey(it.fn_key, liveJnFns))
         .map((it) => it.signature);
 
       stageTotals[sNum].planned += pCnt;

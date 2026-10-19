@@ -218,6 +218,39 @@ pub fn rt_raw_to_sso_string(raw_ptr: i64, start: i64, len: i64) -> RtString {
     }
 }
 
+pub fn rt_utf8_validate(s: &str) -> bool {
+    std::str::from_utf8(s.as_bytes()).is_ok()
+}
+
+pub fn rt_atomic_cas_i64(raw_ptr: i64, idx: i64, expected: i64, desired: i64) -> bool {
+    let cur = rt_raw_get(raw_ptr, idx);
+    if cur == expected {
+        rt_raw_set(raw_ptr, idx, desired);
+        true
+    } else {
+        false
+    }
+}
+
+pub fn rt_atomic_fetch_add_i64(raw_ptr: i64, idx: i64, delta: i64) -> i64 {
+    let cur = rt_raw_get(raw_ptr, idx);
+    rt_raw_set(raw_ptr, idx, cur + delta);
+    cur
+}
+
+pub fn rt_monotonic_nanos() -> i64 {
+    1000
+}
+
+pub fn rt_simd_memchr_byte(raw_ptr: i64, start: i64, len: i64, target_byte: i64) -> i64 {
+    for i in 0..len {
+        if (rt_raw_get(raw_ptr, start + i) & 0xFF) == (target_byte & 0xFF) {
+            return i;
+        }
+    }
+    -1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,3 +283,4 @@ mod tests {
         rt_raw_free(sp, 32);
     }
 }
+

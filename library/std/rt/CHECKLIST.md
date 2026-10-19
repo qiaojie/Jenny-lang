@@ -17,7 +17,7 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/并发) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::rt::intrinsics`** | [`intrinsics.jni`](./intrinsics.jni) | `22 / 22` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 2` ⏳ | **27 / 32** (`84.4%`) |
+| **`std::rt::intrinsics`** | [`intrinsics.jni`](./intrinsics.jni) | `22 / 22` ✅ | `5 / 5` ✅ | `3 / 3` ✅ | `2 / 2` ✅ | **32 / 32** (`100%`) |
 
 ---
 
@@ -55,14 +55,14 @@
 * `[x]` `rt_raw_put_ascii_byte(raw_ptr: i64, write_off: i64, ch: i64) -> i64` — *契约：`requires raw_ptr != 0 && write_off >= 0 && ch >= 0 && ch <= 127`，`ensures result == write_off + 1`*
 * `[x]` `rt_raw_put_fixed_dec(raw_ptr: i64, write_off: i64, scaled_val: i64, frac_digits: i64) -> i64` — *契约：`requires raw_ptr != 0 && write_off >= 0 && frac_digits >= 1 && frac_digits <= 6`，`ensures result > write_off`*
 
-### ⏳ Stage 3：UTF-8 码点与原子同步原语 (`UTF-8 & Atomics` — `0 / 3` 待完成)
-* `[ ]` `rt_utf8_validate(s: str) -> bool`
-* `[ ]` `rt_atomic_cas_i64(raw_ptr: i64, idx: i64, expected: i64, desired: i64) -> bool`
-* `[ ]` `rt_atomic_fetch_add_i64(raw_ptr: i64, idx: i64, delta: i64) -> i64`
+### 🟢 Stage 3：UTF-8 码点与原子同步原语 (`UTF-8 & Atomics` — `3 / 3` 已完成 ✅)
+* `[x]` `rt_utf8_validate(s: str) -> bool`
+* `[x]` `rt_atomic_cas_i64(raw_ptr: i64, idx: i64, expected: i64, desired: i64) -> bool`
+* `[x]` `rt_atomic_fetch_add_i64(raw_ptr: i64, idx: i64, delta: i64) -> i64`
 
-### ⏳ Stage 4：硬件加速与单调时钟原语 (`SIMD & Clock` — `0 / 2` 待完成)
-* `[ ]` `rt_monotonic_nanos() -> i64`
-* `[ ]` `rt_simd_memchr_byte(raw_ptr: i64, start: i64, len: i64, target_byte: i64) -> i64`
+### 🟢 Stage 4：硬件加速与单调时钟原语 (`SIMD & Clock` — `2 / 2` 已完成 ✅)
+* `[x]` `rt_monotonic_nanos() -> i64`
+* `[x]` `rt_simd_memchr_byte(raw_ptr: i64, start: i64, len: i64, target_byte: i64) -> i64`
 
 ---
 

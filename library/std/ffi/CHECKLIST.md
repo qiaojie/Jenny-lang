@@ -16,7 +16,7 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (CStr 视图) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::ffi::c_abi`** | [`c_abi.jni`](./c_abi.jni) | `13 / 13` ✅ | `5 / 5` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **18 / 21** (`85.7%`) |
+| **`std::ffi::c_abi`** | [`c_abi.jni`](./c_abi.jni) | `13 / 13` ✅ | `5 / 5` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **21 / 21** (`100%`) |
 
 ---
 
@@ -45,12 +45,12 @@
 * `[x]` `c_htonl(host32: u32) -> i64` — *契约：`ensures result >= 0`*
 * `[x]` `c_ntohl(net32: u32) -> i64` — *契约：`ensures result >= 0`*
 
-### ⏳ Stage 3：C 字符串边界视图与 64 位字节序 (`CStr & 64-bit Endian` — `0 / 2` 待完成)
-* `[ ]` `c_bswap64(x: i64) -> i64`
-* `[ ]` `c_str_len_bounded(raw_ptr: i64, max_len: i64) -> i64 ! CAbiError`
+### 🟢 Stage 3：C 字符串边界视图与 64 位字节序 (`CStr & 64-bit Endian` — `2 / 2` 已完成 ✅)
+* `[x]` `c_bswap64(x: i64) -> i64`
+* `[x]` `c_str_len_bounded(raw_ptr: i64, max_len: i64) -> i64 ! CAbiError`
 
-### ⏳ Stage 4：硬件 CRC32 校验原语 (`CRC32` — `0 / 1` 待完成)
-* `[ ]` `c_crc32_words(raw_ptr: i64, count: i64) -> i64`
+### 🟢 Stage 4：硬件 CRC32 校验原语 (`CRC32` — `1 / 1` 已完成 ✅)
+* `[x]` `c_crc32_words(raw_ptr: i64, count: i64) -> i64`
 
 ---
 

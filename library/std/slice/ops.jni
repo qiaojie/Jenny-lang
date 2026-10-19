@@ -60,6 +60,19 @@ pub fn slice_rotate_left(mut xs: []i64, k: i64) -> void ! SliceError
 
 pub fn slice_rotate_right(mut xs: []i64, k: i64) -> void ! SliceError
     requires k >= 0 && k <= xs.len() else SliceError.IndexOutOfRange
+
+pub fn slice_len_of<T>(xs: []T) -> i64
+    ensures result >= 0
+
+pub fn slice_swap_of<T>(mut xs: []T, i: i64, j: i64) -> void ! SliceError
+    requires i >= 0 && i < xs.len() && j >= 0 && j < xs.len() else SliceError.IndexOutOfRange
+
+pub fn slice_reverse_of<T>(mut xs: []T) -> void
+
+pub fn slice_get_unchecked(xs: []i64, idx: i64) -> i64
+    effects [Unsafe]
+
+pub fn slice_get_masked(xs: []i64, idx: i64) -> i64 ! SliceError
 ```
 
 ```jenny_test
@@ -124,5 +137,17 @@ test "Stage 2 slice_chunk_count, slice_chunk_bounds, slice_window_count, slice_w
     assert(zero_err is Err(SliceError.ZeroSize))
     val rot_err = slice_rotate_left(mut xs, 6)
     assert(rot_err is Err(SliceError.IndexOutOfRange))
+}
+
+test "Stage 3 & 4 generic slice_len_of, slice_swap_of, slice_reverse_of, slice_get_unchecked, and slice_get_masked" {
+    var xs: []i64 = [100, 200, 300]
+    assert(slice_len_of(xs) == 3)
+    slice_swap_of(mut xs, 0, 2)!
+    assert(slice_get_unchecked(xs, 0) == 300)
+    slice_reverse_of(mut xs)
+    val m0 = slice_get_masked(xs, 0)!
+    assert(m0 == 100)
+    val m_err = slice_get_masked(xs, 5)
+    assert(m_err is Err(SliceError.IndexOutOfRange))
 }
 ```

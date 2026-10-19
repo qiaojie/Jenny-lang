@@ -101,10 +101,13 @@ export function attachJnImplementations(ast: ModuleAST, jnText: string): void {
     if (
       line.startsWith("pub fn ") ||
       line.startsWith("fn ") ||
+      line.startsWith("pub iter fn ") ||
+      line.startsWith("iter pub fn ") ||
+      line.startsWith("iter fn ") ||
       line.startsWith("@spin pub fn ") ||
       line.startsWith("@spin fn ")
     ) {
-      const isPub = line.includes("pub fn ");
+      const isPub = line.includes("pub ") || line.startsWith("iter fn ");
       const isSpinFn = line.startsWith("@spin ");
       const sigLines = [line];
       let isBodylessDecl = false;
@@ -117,6 +120,9 @@ export function attachJnImplementations(ast: ModuleAST, jnText: string): void {
         if (
           peekL.startsWith("pub fn ") ||
           peekL.startsWith("fn ") ||
+          peekL.startsWith("pub iter fn ") ||
+          peekL.startsWith("iter pub fn ") ||
+          peekL.startsWith("iter fn ") ||
           peekL.startsWith("@spin pub fn ") ||
           peekL.startsWith("@spin fn ") ||
           peekL === "}" ||

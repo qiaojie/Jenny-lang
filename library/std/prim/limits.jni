@@ -43,6 +43,18 @@ pub fn in_range_i16(x: i64) -> bool
 
 pub fn in_range_i32(x: i64) -> bool
     ensures result == (x >= -2147483648 && x <= 2147483647)
+
+pub fn in_range_u16(x: i64) -> bool
+    ensures result == (x >= 0 && x <= 65535)
+
+pub fn in_range_u32(x: i64) -> bool
+    ensures result == (x >= 0 && x <= 4294967295)
+
+pub fn f64_epsilon() -> f64
+    ensures result > 0.0 && 1.0 + result != 1.0
+
+pub fn target_usize_bits() -> i64
+    ensures result == 32 || result == 64
 ```
 
 ```jenny_test
@@ -72,5 +84,12 @@ test "EX-STD-PRIM-LIMITS-02: two's complement span identities and range predicat
     assert(in_range_i16(32768) == false)
     assert(in_range_i32(-2147483648) == true)
     assert(in_range_i32(2147483648) == false)
+    assert(in_range_u16(65535) == true)
+    assert(in_range_u16(65536) == false)
+    assert(in_range_u32(4294967295) == true)
+    assert(in_range_u32(-1) == false)
+    val eps = f64_epsilon()
+    assert(eps > 0.0 && 1.0 + eps != 1.0 && 1.0 + eps / 2.0 == 1.0)
+    assert(target_usize_bits() == 64)
 }
 ```

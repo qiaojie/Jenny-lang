@@ -69,11 +69,36 @@ impl Hasher {
     pub fn write_len_prefix(mut self, n: i64) -> void {
         self.write_u64(n.as<u64>())
     }
+
+    pub fn finish_u128(self) -> u128 {
+        val lo: u128 = self.state.as<u128>()
+        val hi_64: u64 = hasher_combine(self.seed, self.state)
+        val hi: u128 = hi_64.as<u128>() << 64
+        return hi | lo
+    }
 }
 
 impl Hash {
     pub fn hash_into(self, mut state: Hasher) -> void {
         state.write_u64(self.value)
+    }
+
+    pub fn hash_slice<T>(xs: []T, mut state: Hasher) -> void {
+        state.write_len_prefix(xs.len())
+        var i: i64 = 0
+        while i < xs.len() {
+            state.write_i64(xs[i])
+            i = i + 1
+        }
+    }
+
+    pub fn hash_option<T>(v: T?, mut state: Hasher) -> void {
+        if v.has_val {
+            state.write_u8(1)
+            state.write_i64(v.val)
+        } else {
+            state.write_u8(0)
+        }
     }
 }
 
@@ -91,5 +116,9 @@ impl BuildHasher {
 
 pub fn hasher_combine(seed: u64, h: u64) -> u64 {
     return seed ^ (h + 0x9E3779B97F4A7C15 + (seed << 6) + (seed >> 2))
+}
+
+pub fn hasher_combine_unordered(h1: u64, h2: u64) -> u64 {
+    return h1 + h2
 }
 

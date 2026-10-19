@@ -94,6 +94,19 @@ impl Any {
     pub fn equals_scalar(self, other: Any) -> bool
         effects []
         ensures result == (self.kind == other.kind && self.aux == other.aux && self.payload == other.payload)
+
+    pub fn from_str_handle(str_slot: i64) -> Any
+        effects []
+        ensures result.kind == AnyKind.Str && result.payload == str_slot
+
+    pub fn as_str_handle(self) -> i64 ! TypeError
+        effects []
+        requires self.kind == AnyKind.Str else TypeError.KindMismatch
+        ensures result == self.payload
+
+    pub fn runtime_id(self) -> i64
+        effects []
+        ensures result == self.aux
 }
 ```
 
@@ -115,6 +128,7 @@ test "EX-STD-CORE-ANY-01: Any unboxed scalar construction and checked narrowing"
     val v_ext = Any.from_extern(7, 987654)!
     assert(v_ext.is_extern())
     assert(v_ext.as_extern_handle(7)! == 987654)
+    assert(v_ext.runtime_id() == 7)
 }
 
 test "EX-STD-CORE-ANY-02: Any blocks mismatched kind narrowing and cross-runtime extern handle access" {
@@ -141,5 +155,11 @@ test "EX-STD-CORE-ANY-03: Stage 2 from_fixed_milli, as_fixed_milli, and equals_s
 
     val bad_fixed = i1.as_fixed_milli()
     assert(bad_fixed is Err(TypeError.KindMismatch))
+
+    val s_any = Any.from_str_handle(99)
+    assert(s_any.as_str_handle()! == 99)
+    assert(s_any.runtime_id() == 0)
+    val bad_str = i1.as_str_handle()
+    assert(bad_str is Err(TypeError.KindMismatch))
 }
 ```

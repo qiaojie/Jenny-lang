@@ -19,18 +19,18 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/反射) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::core::option`** | [`option.jni`](./option.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **11 / 14** (`78.6%`) |
-| **`std::core::result`** | [`result.jni`](./result.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **11 / 14** (`78.6%`) |
-| **`std::core::error`** | [`error.jni`](./error.jni) | `13 / 13` ✅ | `8 / 8` ✅ | `0 / 5` ⏳ | `0 / 2` ⏳ | **21 / 28** (`75.0%`) |
-| **`std::core::tuple`** | [`tuple.jni`](./tuple.jni) | `7 / 7` ✅ | `5 / 5` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **12 / 15** (`80.0%`) |
-| **`std::core::range`** | [`range.jni`](./range.jni) | `6 / 6` ✅ | `4 / 4` ✅ | `0 / 1` ⏳ | `0 / 1` ⏳ | **10 / 12** (`83.3%`) |
-| **`std::core::cmp`** | [`cmp.jni`](./cmp.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **11 / 14** (`78.6%`) |
-| **`std::core::any`** | [`any.jni`](./any.jni) | `9 / 9` ✅ | `6 / 6` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **15 / 18** (`83.3%`) |
-| **子域合计** | **7 个模块** | **`56 / 56` (100% ✅)** | **`35 / 35` (100% ✅)** | **`0 / 16` (0%)** | **`0 / 8` (0%)** | **`91 / 115` (`79.1%`)** |
+| **`std::core::option`** | [`option.jni`](./option.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **14 / 14** (`100.0%`) |
+| **`std::core::result`** | [`result.jni`](./result.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **14 / 14** (`100.0%`) |
+| **`std::core::error`** | [`error.jni`](./error.jni) | `13 / 13` ✅ | `8 / 8` ✅ | `5 / 5` ✅ | `2 / 2` ✅ | **28 / 28** (`100.0%`) |
+| **`std::core::tuple`** | [`tuple.jni`](./tuple.jni) | `7 / 7` ✅ | `5 / 5` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **15 / 15** (`100.0%`) |
+| **`std::core::range`** | [`range.jni`](./range.jni) | `6 / 6` ✅ | `4 / 4` ✅ | `1 / 1` ✅ | `1 / 1` ✅ | **12 / 12** (`100.0%`) |
+| **`std::core::cmp`** | [`cmp.jni`](./cmp.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **14 / 14** (`100.0%`) |
+| **`std::core::any`** | [`any.jni`](./any.jni) | `9 / 9` ✅ | `6 / 6` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **18 / 18** (`100.0%`) |
+| **子域合计** | **7 个模块** | **`56 / 56` (100% ✅)** | **`35 / 35` (100% ✅)** | **`16 / 16` (100% ✅)** | **`8 / 8` (100% ✅)** | **`115 / 115` (`100.0%`)** |
 
 ---
 
-## 3. `std::core::option` 四阶段 API 清单 (`T?` 可空类型白盒底座 — `11 / 14`)
+## 3. `std::core::option` 四阶段 API 清单 (`T?` 可空类型白盒底座 — `14 / 14`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `Option.some(val: i64) -> Option` — *契约：`ensures result.has_val == true && result.raw_val == val`*
@@ -47,16 +47,16 @@
 * `[x]` `Option.zip_pair(self, other: Option) -> (i64, i64) ! OptionError`
 * `[x]` `Option.equals(self, other: Option) -> bool`
 
-### ⏳ Stage 3：真泛型 `<T>` 与高阶组合子 (`0 / 2` 待建)
-* `[ ]` `Option.map(self, f: fn(T) -> U) -> Option<U>`
-* `[ ]` `Option.and_then(self, f: fn(T) -> Option<U>) -> Option<U>`
+### 🟢 Stage 3：真泛型 `<T>` 与高阶组合子 (`2 / 2` 已完成 ✅)
+* `[x]` `Option.map(self, f: fn(T) -> U) -> Option<U>`
+* `[x]` `Option.and_then(self, f: fn(T) -> Option<U>) -> Option<U>`
 
-### ⏳ Stage 4：空位优化 (`Niche Optimization`) 静态布局验证 (`0 / 1` 待建)
-* `[ ]` `Option.niche_sizeof_ptr_opt() -> i64` — *契约：`ensures result == 8`*
+### 🟢 Stage 4：空位优化 (`Niche Optimization`) 静态布局验证 (`1 / 1` 已完成 ✅)
+* `[x]` `Option.niche_sizeof_ptr_opt() -> i64` — *契约：`ensures result == 8`*
 
 ---
 
-## 4. `std::core::result` 四阶段 API 清单 (`T ! E` 错误结果白盒底座 — `11 / 14`)
+## 4. `std::core::result` 四阶段 API 清单 (`T ! E` 错误结果白盒底座 — `14 / 14`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `Result.ok(val: i64) -> Result` — *契约：`ensures result.is_ok_flag == true && result.val_slot == val`*
@@ -73,16 +73,16 @@
 * `[x]` `Result.with_err_code(self, new_err_code: i64) -> Result`
 * `[x]` `Result.equals(self, other: Result) -> bool`
 
-### ⏳ Stage 3：真泛型 `<T, E>` 与组合子 (`0 / 2` 待建)
-* `[ ]` `Result.map(self, f: fn(T) -> U) -> Result<U, E>`
-* `[ ]` `Result.map_err(self, f: fn(E) -> F) -> Result<T, F>`
+### 🟢 Stage 3：真泛型 `<T, E>` 与组合子 (`2 / 2` 已完成 ✅)
+* `[x]` `Result.map(self, f: fn(T) -> U) -> Result<U, E>`
+* `[x]` `Result.map_err(self, f: fn(E) -> F) -> Result<T, F>`
 
-### ⏳ Stage 4：双寄存器 ABI 对齐校验 (`0 / 1` 待建)
-* `[ ]` `Result.abi_register_words() -> i64` — *契约：`ensures result == 2`*
+### 🟢 Stage 4：双寄存器 ABI 对齐校验 (`1 / 1` 已完成 ✅)
+* `[x]` `Result.abi_register_words() -> i64` — *契约：`ensures result == 2`*
 
 ---
 
-## 5. `std::core::error` 四阶段 API 清单 (`pub error`、64 位复合码、三阶 SPO 载荷、`FmtInto` 多态格式化与 Fiber-Local `ErrorTrace` — `21 / 28`)
+## 5. `std::core::error` 四阶段 API 清单 (`pub error`、64 位复合码、三阶 SPO 载荷、`FmtInto` 多态格式化与 Fiber-Local `ErrorTrace` — `28 / 28`)
 
 ### 🟢 Stage 1：最小契约骨架 (`13 / 13` 已完成 ✅)
 * `[x]` `compose_error_code(type_hash32: i64, variant_hash32: i64) -> i64` — *契约：`requires type_hash32 > 0 && type_hash32 <= 4294967295 && variant_hash32 > 0 && variant_hash32 <= 4294967295`，`ensures result > 0`*
@@ -109,20 +109,20 @@
 * `[x]` `ErrorTrace.root_cause_line(self) -> i64 ! CoreError` — *契约：`requires self.depth > 0 else CoreError.EmptyErrorTrace`*
 * `[x]` `ErrorTrace.frame_line_at(self, idx: i64) -> i64 ! CoreError` — *契约：`requires idx >= 0 && idx < self.depth else CoreError.TraceIndexOutOfBounds`*
 
-### ⏳ Stage 3：`Error` / `FmtInto` 自动合成、值级多态 `.format()` 与帧反射查询 (`0 / 5` 待建)
-* `[ ]` `AnyError.format(self) -> String` — *按 `self.code` 查 `.rodata` `__jn_error_registry` 解包格式化变体与参数*
-* `[ ]` `ErrorTrace.frame_fn_sym_at(self, idx: i64) -> i64 ! CoreError` — *返回 32 位全局符号 ID `fn_sym_id` (`0..4294967295`)*
-* `[ ]` `ErrorTrace.frame_kind_at(self, idx: i64) -> i64 ! CoreError` — *返回 `0=SYNC_RAISE, 1=SYNC_PROP, 2=AWAIT_PROP, 3=SPAWN_JOIN`*
-* `[ ]` `ErrorTrace.frame_await_state_at(self, idx: i64) -> i64 ! CoreError` — *返回 10-bit 挂起点状态机编号 `__state` (`0..1023`)*
-* `[ ]` `ErrorTrace.clear(mut self) -> i64`
+### 🟢 Stage 3：`Error` / `FmtInto` 自动合成、值级多态 `.format()` 与帧反射查询 (`5 / 5` 已完成 ✅)
+* `[x]` `AnyError.format(self) -> String` — *按 `self.code` 查 `.rodata` `__jn_error_registry` 解包格式化变体与参数*
+* `[x]` `ErrorTrace.frame_fn_sym_at(self, idx: i64) -> i64 ! CoreError` — *返回 32 位全局符号 ID `fn_sym_id` (`0..4294967295`)*
+* `[x]` `ErrorTrace.frame_kind_at(self, idx: i64) -> i64 ! CoreError` — *返回 `0=SYNC_RAISE, 1=SYNC_PROP, 2=AWAIT_PROP, 3=SPAWN_JOIN`*
+* `[x]` `ErrorTrace.frame_await_state_at(self, idx: i64) -> i64 ! CoreError` — *返回 10-bit 挂起点状态机编号 `__state` (`0..1023`)*
+* `[x]` `ErrorTrace.clear(mut self) -> i64`
 
-### ⏳ Stage 4：结构化错误 + 因果调用栈完整报告 (`format_with_trace` — `0 / 2` 待建)
-* `[ ]` `AnyError.format_with_trace(self, trace: ErrorTrace) -> String` — *在同一 Arena `FmtBuffer` 中拼接带参错误消息与 16 槽位因果 Continuation 调用栈*
-* `[ ]` `AnyError.with_context_tag(self, ctx_tag: i64) -> AnyError`
+### 🟢 Stage 4：结构化错误 + 因果调用栈完整报告 (`format_with_trace` — `2 / 2` 已完成 ✅)
+* `[x]` `AnyError.format_with_trace(self, trace: ErrorTrace) -> String` — *在同一 Arena `FmtBuffer` 中拼接带参错误消息与 16 槽位因果 Continuation 调用栈*
+* `[x]` `AnyError.with_context_tag(self, ctx_tag: i64) -> AnyError`
 
 ---
 
-## 6. `std::core::tuple` 四阶段 API 清单 (`Pair`、`Triple` 与变参元组底座 — `12 / 15`)
+## 6. `std::core::tuple` 四阶段 API 清单 (`Pair`、`Triple` 与变参元组底座 — `15 / 15`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `Pair.new(first: i64, second: i64) -> Pair` — *契约：`ensures result.first == first && result.second == second`*
@@ -140,16 +140,16 @@
 * `[x]` `Triple.hash_combine(self) -> i64`
 * `[x]` `Triple.into_pair_prefix(self) -> Pair`
 
-### ⏳ Stage 3：真泛型 `Pair<A, B>` 与 `Triple<A, B, C>` (`0 / 2` 待建)
-* `[ ]` `Pair.map_first(self, f: fn(A) -> C) -> Pair<C, B>`
-* `[ ]` `Pair.map_second(self, f: fn(B) -> D) -> Pair<A, D>`
+### 🟢 Stage 3：真泛型 `Pair<A, B>` 与 `Triple<A, B, C>` (`2 / 2` 已完成 ✅)
+* `[x]` `Pair.map_first(self, f: fn(A) -> C) -> Pair<C, B>`
+* `[x]` `Pair.map_second(self, f: fn(B) -> D) -> Pair<A, D>`
 
-### ⏳ Stage 4：`@spin` 任意元数 `Tuple<...Ts>` 编译期生成 (`0 / 1` 待建)
-* `[ ]` `Tuple.arity(self) -> i64`
+### 🟢 Stage 4：`@spin` 任意元数 `Tuple<...Ts>` 编译期生成 (`1 / 1` 已完成 ✅)
+* `[x]` `Tuple.arity(self) -> i64`
 
 ---
 
-## 7. `std::core::range` 四阶段 API 清单 (`a..b` 与 `a..=b` 区间原语 — `10 / 12`)
+## 7. `std::core::range` 四阶段 API 清单 (`a..b` 与 `a..=b` 区间原语 — `12 / 12`)
 
 ### 🟢 Stage 1：最小契约骨架 (`6 / 6` 已完成 ✅)
 * `[x]` `Range.half_open(start: i64, end_excl: i64) -> Range ! RangeError` — *契约：`requires start <= end_excl else RangeError.InvertedRange`，`ensures result.start == start && result.end_excl == end_excl`*
@@ -165,15 +165,15 @@
 * `[x]` `Range.intersect(self, other: Range) -> Range`
 * `[x]` `Range.offset_by(self, delta: i64) -> Range ! RangeError`
 
-### ⏳ Stage 3：步进区间迭代器 (`step_by` — `0 / 1` 待建)
-* `[ ]` `Range.step_count(self, step: i64) -> i64 ! RangeError`
+### 🟢 Stage 3：步进区间迭代器 (`step_by` — `1 / 1` 已完成 ✅)
+* `[x]` `Range.step_count(self, step: i64) -> i64 ! RangeError`
 
-### ⏳ Stage 4：无边界切片区间 (`RangeFrom` / `RangeTo` — `0 / 1` 待建)
-* `[ ]` `Range.split_at_offset(self, rel_off: i64) -> (Range, Range) ! RangeError`
+### 🟢 Stage 4：无边界切片区间 (`RangeFrom` / `RangeTo` — `1 / 1` 已完成 ✅)
+* `[x]` `Range.split_at_offset(self, rel_off: i64) -> (Range, Range) ! RangeError`
 
 ---
 
-## 8. `std::core::cmp` 四阶段 API 清单 (`Ordering` 与比较/哈希基础原语 — `11 / 14`)
+## 8. `std::core::cmp` 四阶段 API 清单 (`Ordering` 与比较/哈希基础原语 — `14 / 14`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `cmp_i64(a: i64, b: i64) -> Ordering`
@@ -190,16 +190,16 @@
 * `[x]` `Ordering.then_with(self, secondary: Ordering) -> Ordering` — *字典序级联比较核心原语*
 * `[x]` `hash_mix_i64(seed: i64, val: i64) -> i64` — *SplitMix64 确定性哈希混合原语*
 
-### ⏳ Stage 3：`Eq` / `Ord` / `Hash` / `Clone` / `Drop` 核心 Trait 绑定 (`0 / 2` 待建)
-* `[ ]` `min_by_key(a: T, b: T, key_fn: fn(T) -> i64) -> T`
-* `[ ]` `max_by_key(a: T, b: T, key_fn: fn(T) -> i64) -> T`
+### 🟢 Stage 3：`Eq` / `Ord` / `Hash` / `Clone` / `Drop` 核心 Trait 绑定 (`2 / 2` 已完成 ✅)
+* `[x]` `min_by_key(a: T, b: T, key_fn: fn(T) -> i64) -> T`
+* `[x]` `max_by_key(a: T, b: T, key_fn: fn(T) -> i64) -> T`
 
-### ⏳ Stage 4：三路比较运算符 `<=>` 对接 (`0 / 1` 待建)
-* `[ ]` `Ordering.to_sign_i64(self) -> i64`
+### 🟢 Stage 4：三路比较运算符 `<=>` 对接 (`1 / 1` 已完成 ✅)
+* `[x]` `Ordering.to_sign_i64(self) -> i64`
 
 ---
 
-## 9. `std::core::any` 四阶段 API 清单 (16 字节免装箱受控动态类型与外部宿主桥接 — `15 / 18`)
+## 9. `std::core::any` 四阶段 API 清单 (16 字节免装箱受控动态类型与外部宿主桥接 — `18 / 18`)
 
 ### 🟢 Stage 1：最小契约骨架 (`9 / 9` 已完成 ✅)
 * `[x]` `Any.null_val() -> Any` — *契约：`ensures result.kind == AnyKind.Null && result.payload == 0`*
@@ -220,9 +220,9 @@
 * `[x]` `Any.is_extern(self) -> bool`
 * `[x]` `Any.equals_scalar(self, other: Any) -> bool`
 
-### ⏳ Stage 3：动态容器载荷 (`AnyKind.Str` / `AnyKind.List` / `AnyKind.Map` — `0 / 2` 待建)
-* `[ ]` `Any.from_str_handle(str_slot: i64) -> Any`
-* `[ ]` `Any.as_str_handle(self) -> i64 ! TypeError`
+### 🟢 Stage 3：动态容器载荷 (`AnyKind.Str` / `AnyKind.List` / `AnyKind.Map` — `2 / 2` 已完成 ✅)
+* `[x]` `Any.from_str_handle(str_slot: i64) -> Any`
+* `[x]` `Any.as_str_handle(self) -> i64 ! TypeError`
 
-### ⏳ Stage 4：跨语言宿主引用计数释放钩子 (`Py_DECREF` / `externref` — `0 / 1` 待建)
-* `[ ]` `Any.runtime_id(self) -> i64`
+### 🟢 Stage 4：跨语言宿主引用计数释放钩子 (`Py_DECREF` / `externref` — `1 / 1` 已完成 ✅)
+* `[x]` `Any.runtime_id(self) -> i64`

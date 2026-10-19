@@ -6,7 +6,8 @@
 module std_slice_sort
 
 pub error SliceError {
-    IndexOutOfRange
+    IndexOutOfRange,
+    LenMismatch
 }
 
 pub fn sort_is_sorted(xs: []i64) -> bool
@@ -43,6 +44,16 @@ pub fn sort_descending(mut xs: []i64) -> void
 pub fn sort_by(mut xs: []i64, cmp: fn(i64, i64) -> i64) -> void
 
 pub fn sort_is_sorted_by(xs: []i64, cmp: fn(i64, i64) -> i64) -> bool
+
+pub fn sort_select_nth(mut xs: []i64, n: i64) -> i64 ! SliceError
+    requires n >= 0 && n < xs.len() else SliceError.IndexOutOfRange
+
+pub fn sort_merge_stable<T>(mut xs: []T, mut scratch: []T) -> void ! SliceError
+    requires scratch.len() >= xs.len() else SliceError.LenMismatch
+
+pub fn sort_by_key<T>(mut xs: []T, key: fn(T) -> i64) -> void
+
+pub fn sort_unstable_by<T>(mut xs: []T, cmp: fn(T, T) -> i64) -> void
 ```
 
 ```jenny_test
@@ -81,5 +92,23 @@ test "Stage 2 sort_ascending, sort_unstable, sort_descending, sort_by, and sort_
     assert(sort_is_sorted_by(a2, cmp_asc) == false)
     sort_by(mut a2, cmp_asc)
     assert(sort_is_sorted_by(a2, cmp_asc) == true)
+}
+
+test "Stage 3 & 4 sort_select_nth, sort_merge_stable, sort_by_key, and sort_unstable_by" {
+    var s1: []i64 = [50, 10, 40, 20, 30]
+    val kth = sort_select_nth(mut s1, 2)!
+    assert(kth == 30)
+    var m1: []i64 = [40, 10, 50, 20, 30]
+    var sc: []i64 = [0, 0, 0, 0, 0]
+    sort_merge_stable(mut m1, mut sc)!
+    assert(sort_is_sorted(m1) == true)
+    var k1: []i64 = [-50, 10, -30, 20]
+    val abs_key = fn(x: i64) -> i64 => if x < 0 { 0 - x } else { x }
+    sort_by_key(mut k1, abs_key)
+    assert(k1[0] == 10 && k1[3] == -50)
+    var u1: []i64 = [30, 10, 40, 20]
+    val cmp_desc = fn(a: i64, b: i64) -> i64 => b - a
+    sort_unstable_by(mut u1, cmp_desc)
+    assert(sort_is_sorted_desc(u1) == true)
 }
 ```

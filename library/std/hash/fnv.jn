@@ -40,6 +40,16 @@ pub fn fnv1_64(data: []u8) -> u64 {
     return h
 }
 
+pub fn fnv1a_64_seeded(seed: u64, data: []u8) -> u64 {
+    var h: u64 = seed
+    var i: i64 = 0
+    while i < data.len() {
+        h = (h ^ data[i].as<u64>()) * 0x100000001B3
+        i = i + 1
+    }
+    return h
+}
+
 impl Fnv32 {
     pub fn new() -> Fnv32 {
         return Fnv32 { state: 0x811C9DC5 }
@@ -89,6 +99,16 @@ impl Fnv64 {
 
     pub fn reset(mut self) -> void {
         self.state = 0xCBF29CE484222325
+    }
+
+    pub fn as_hasher(own self) -> Hasher {
+        return Hasher { state: self.state, seed: 0xCBF29CE484222325 }
+    }
+}
+
+impl Fnv64Builder {
+    pub fn build_hasher(self) -> Hasher {
+        return Hasher { state: 0xCBF29CE484222325, seed: 0xCBF29CE484222325 }
     }
 }
 

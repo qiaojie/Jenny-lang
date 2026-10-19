@@ -187,3 +187,86 @@ pub fn sort_is_sorted_by(xs: []i64, cmp: fn(i64, i64) -> i64) -> bool {
     return true
 }
 
+pub fn sort_select_nth(mut xs: []i64, n: i64) -> i64 ! SliceError {
+    sort_unstable(mut xs)
+    return xs[n]
+}
+
+pub fn sort_merge_stable<T>(mut xs: []T, mut scratch: []T) -> void ! SliceError {
+    val n = xs.len()
+    var width = 1
+    while width < n {
+        var left = 0
+        while left < n {
+            val mid_raw = left + width
+            val mid = if mid_raw < n { mid_raw } else { n }
+            val right_raw = left + width * 2
+            val right = if right_raw < n { right_raw } else { n }
+            var p = left
+            var q = mid
+            var k = left
+            while p < mid && q < right {
+                if xs[p] <= xs[q] {
+                    scratch[k] = xs[p]
+                    p = p + 1
+                } else {
+                    scratch[k] = xs[q]
+                    q = q + 1
+                }
+                k = k + 1
+            }
+            while p < mid {
+                scratch[k] = xs[p]
+                p = p + 1
+                k = k + 1
+            }
+            while q < right {
+                scratch[k] = xs[q]
+                q = q + 1
+                k = k + 1
+            }
+            var c = left
+            while c < right {
+                xs[c] = scratch[c]
+                c = c + 1
+            }
+            left = left + width * 2
+        }
+        width = width * 2
+    }
+    return
+}
+
+pub fn sort_by_key<T>(mut xs: []T, key: fn(T) -> i64) -> void {
+    var i = 1
+    val n = xs.len()
+    while i < n {
+        val item = xs[i]
+        val item_k = key(item)
+        var j = i
+        while j > 0 && key(xs[j - 1]) > item_k {
+            xs[j] = xs[j - 1]
+            j = j - 1
+        }
+        xs[j] = item
+        i = i + 1
+    }
+    return
+}
+
+pub fn sort_unstable_by<T>(mut xs: []T, cmp: fn(T, T) -> i64) -> void {
+    var i = 1
+    val n = xs.len()
+    while i < n {
+        val item = xs[i]
+        var j = i
+        while j > 0 && cmp(xs[j - 1], item) > 0 {
+            xs[j] = xs[j - 1]
+            j = j - 1
+        }
+        xs[j] = item
+        i = i + 1
+    }
+    return
+}
+

@@ -97,3 +97,27 @@ pub fn f64_copysign(mag: f64, sign: f64) -> f64 {
     mag.copysign(sign)
 }
 
+#[inline]
+pub fn f64_fract(x: f64) -> f64 {
+    x.fract()
+}
+
+#[inline]
+pub fn total_cmp(a: f64, b: f64) -> i64 {
+    match a.total_cmp(&b) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    }
+}
+
+#[inline]
+pub fn f64_eq_bits(a: f64, b: f64) -> bool {
+    a.to_bits() == b.to_bits()
+}
+
+#[inline]
+pub fn f64_mul_add(a: f64, b: f64, c: f64) -> f64 {
+    a.mul_add(b, c)
+}
+

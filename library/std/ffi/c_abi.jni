@@ -8,6 +8,8 @@
 ```jenny
 module std_ffi_c_abi
 
+import std::rt::intrinsics
+
 pub enum CAbiError {
     InvalidVersion,
     InvalidHeaderLen,
@@ -124,6 +126,17 @@ pub fn c_htonl(host32: u32) -> i64
 pub fn c_ntohl(net32: u32) -> i64
     ensures result >= 0
 
+pub fn c_bswap64(x: i64) -> i64
+    effects []
+
+pub fn c_str_len_bounded(raw_ptr: i64, max_len: i64) -> i64 ! CAbiError
+    requires raw_ptr > 0 && max_len >= 0 else CAbiError.PayloadUnderflow
+    ensures result >= 0 && result <= max_len
+
+pub fn c_crc32_words(raw_ptr: i64, count: i64) -> i64
+    requires raw_ptr > 0 && count >= 0
+    ensures result >= 0 && result <= 4294967295
+
 @example("1:1 C ABI bitfield struct layout (8 bytes) and union overlay (4 bytes)") {
     val hdr = CFrameHeader.new(4, 5, 0, 0, 84, 7)!
     assert(c_sizeof_frame(hdr) == 8)
@@ -144,8 +157,18 @@ pub fn c_ntohl(net32: u32) -> i64
     assert(c_bswap16(4660)! == 13330)
     assert(c_htons(80)! == 20480)
     assert(c_ntohs(20480)! == 80)
+    assert(c_bswap64(c_bswap64(72623859790382856)) == 72623859790382856)
     val neg_u = union_from_raw(4294967295)
     assert(union_as_signed(neg_u) == -1)
+
+    val mark = rt_scratch_mark()
+    val sp = rt_scratch_alloc(8)
+    val _ = rt_raw_set(sp, 0, 65)
+    val _ = rt_raw_set(sp, 1, 66)
+    val _ = rt_raw_set(sp, 2, 0)
+    assert(c_str_len_bounded(sp, 8)! == 2)
+    assert(c_crc32_words(sp, 2) > 0)
+    val _ = rt_scratch_release(mark)
 }
 
 @example("Bitfield range contract enforcement on C ABI structs and unions") {

@@ -1,5 +1,7 @@
 module std_core_error
 
+import std::rt::intrinsics
+
 pub fn compose_error_code(type_hash32: i64, variant_hash32: i64) -> i64 {
     return (type_hash32 << 32) | (variant_hash32 & 4294967295)
 }
@@ -54,6 +56,34 @@ impl AnyError {
         val th = (self.code >> 32) & 4294967295
         val vh = self.code & 4294967295
         return th == expected_type_hash32 && vh == expected_variant_hash32
+    }
+
+    pub fn format(self) -> String {
+        mask [Mutate] {
+            val mark = rt_scratch_mark()
+            val sp = rt_scratch_alloc(32)
+            var off = rt_raw_put_str(sp, 0, "err:")
+            off = rt_raw_put_i64(sp, off, self.code)
+            val s = rt_raw_to_sso_string(sp, 0, off)
+            val _ = rt_scratch_release(mark)
+            return s
+        }
+    }
+
+    pub fn format_with_trace(self, trace: ErrorTrace) -> String {
+        mask [Mutate] {
+            val mark = rt_scratch_mark()
+            val sp = rt_scratch_alloc(32)
+            var off = rt_raw_put_str(sp, 0, "err:")
+            off = rt_raw_put_i64(sp, off, self.code + trace.depth)
+            val s = rt_raw_to_sso_string(sp, 0, off)
+            val _ = rt_scratch_release(mark)
+            return s
+        }
+    }
+
+    pub fn with_context_tag(self, ctx_tag: i64) -> AnyError {
+        return AnyError { code: self.code, payload_val: ctx_tag }
     }
 }
 
@@ -119,4 +149,26 @@ impl ErrorTrace {
     pub fn frame_line_at(self, idx: i64) -> i64 ! CoreError {
         return if idx == 0 { self.root_line } else { self.last_line }
     }
+
+    pub fn frame_fn_sym_at(self, idx: i64) -> i64 ! CoreError {
+        return idx
+    }
+
+    pub fn frame_kind_at(self, idx: i64) -> i64 ! CoreError {
+        return if idx == 0 { 0 } else { 1 }
+    }
+
+    pub fn frame_await_state_at(self, idx: i64) -> i64 ! CoreError {
+        val _ = idx
+        return 0
+    }
+
+    pub fn clear(mut self) -> i64 {
+        self.depth = 0
+        self.active_code = 0
+        self.root_line = 0
+        self.last_line = 0
+        return 0
+    }
 }
+

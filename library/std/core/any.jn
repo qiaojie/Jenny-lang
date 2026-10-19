@@ -62,4 +62,16 @@ impl Any {
     pub fn equals_scalar(self, other: Any) -> bool {
         return self.kind == other.kind && self.aux == other.aux && self.payload == other.payload
     }
+
+    pub fn from_str_handle(str_slot: i64) -> Any {
+        return Any { kind: AnyKind.Str, aux: 0, payload: str_slot }
+    }
+
+    pub fn as_str_handle(self) -> i64 ! TypeError {
+        return self.payload
+    }
+
+    pub fn runtime_id(self) -> i64 {
+        return self.aux
+    }
 }

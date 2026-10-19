@@ -46,6 +46,14 @@ pub fn hash_mix_i64(seed: i64, val: i64) -> i64 {
     (z ^ (z >> 31)) as i64
 }
 
+pub fn min_by_key<T: Copy>(a: T, b: T, key_fn: fn(T) -> i64) -> T {
+    if key_fn(a) <= key_fn(b) { a } else { b }
+}
+
+pub fn max_by_key<T: Copy>(a: T, b: T, key_fn: fn(T) -> i64) -> T {
+    if key_fn(a) >= key_fn(b) { a } else { b }
+}
+
 impl Ordering {
     pub fn is_eq(self) -> bool {
         self == Ordering::Equal
@@ -69,5 +77,13 @@ impl Ordering {
 
     pub fn then_with(self, secondary: Ordering) -> Ordering {
         if self != Ordering::Equal { self } else { secondary }
+    }
+
+    pub fn to_sign_i64(self) -> i64 {
+        match self {
+            Ordering::Less => -1,
+            Ordering::Equal => 0,
+            Ordering::Greater => 1,
+        }
     }
 }

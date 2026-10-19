@@ -60,6 +60,16 @@ impl Result {
 
     pub fn equals(self, other: Result) -> bool
         effects []
+
+    pub fn map(self, f: fn(T) -> U) -> Result<U, E>
+        effects []
+
+    pub fn map_err(self, f: fn(E) -> F) -> Result<T, F>
+        effects []
+
+    pub fn abi_register_words() -> i64
+        effects []
+        ensures result == 2
 }
 ```
 
@@ -97,5 +107,12 @@ test "EX-STD-CORE-RES-03: Result Stage 2 ok_val_or_zero, or_else_res, with_err_c
     assert(recovered.equals(r_ok))
     val remapped = r_err.with_err_code(502)
     assert(remapped.unwrap_err()! == 502)
+    val mul3 = fn(v: i64) -> i64 => v * 3
+    val add4 = fn(e: i64) -> i64 => e + 4
+    val mapped_ok = r_ok.map(mul3)
+    assert(mapped_ok.unwrap()! == 165)
+    val mapped_err = r_err.map_err(add4)
+    assert(mapped_err.unwrap_err()! == 404)
+    assert(Result.abi_register_words() == 2)
 }
 ```

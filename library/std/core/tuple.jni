@@ -16,6 +16,10 @@ pub struct Triple {
     pub third: i64 = 0
 }
 
+pub struct Tuple {
+    pub len: i64 = 2
+}
+
 impl Pair {
     pub fn new(first: i64, second: i64) -> Pair
         effects []
@@ -43,6 +47,12 @@ impl Pair {
     pub fn with_second(self, new_second: i64) -> Pair
         effects []
         ensures result.first == self.first && result.second == new_second
+
+    pub fn map_first(self, f: fn(A) -> C) -> Pair<C, B>
+        effects []
+
+    pub fn map_second(self, f: fn(B) -> D) -> Pair<A, D>
+        effects []
 }
 
 impl Triple {
@@ -64,6 +74,12 @@ impl Triple {
     pub fn into_pair_prefix(self) -> Pair
         effects []
         ensures result.first == self.first && result.second == self.second
+}
+
+impl Tuple {
+    pub fn arity(self) -> i64
+        effects []
+        ensures result == self.len
 }
 ```
 
@@ -99,5 +115,12 @@ test "EX-STD-CORE-TUPLE-03: Pair Stage 2 with_first/with_second and Triple lex_c
     assert(t1.hash_combine() != t2.hash_combine())
     val pre = t1.into_pair_prefix()
     assert(pre.equals(p))
+    val add5 = fn(x: i64) -> i64 => x + 5
+    val mul2 = fn(y: i64) -> i64 => y * 2
+    val mf = p.map_first(add5)
+    val ms = mf.map_second(mul2)
+    assert(ms.first == 35 && ms.second == 80)
+    val tup = Tuple { len: 4 }
+    assert(tup.arity() == 4)
 }
 ```

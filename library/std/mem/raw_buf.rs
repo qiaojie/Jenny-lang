@@ -192,6 +192,27 @@ impl RawBuf {
         }
         Ok(true)
     }
+
+    pub fn compare_range(&self, self_off: isize, other: &RawBuf, other_off: isize, count: isize) -> Result<i64, MemError> {
+        if count < 0 || self_off < 0 || other_off < 0 {
+            return Err(MemError::InvalidCopyRange);
+        }
+        let (uself, uother, ucnt) = (self_off as usize, other_off as usize, count as usize);
+        if uself + ucnt > self.cap || uother + ucnt > other.cap {
+            return Err(MemError::OutOfBounds);
+        }
+        for i in 0..ucnt {
+            let va = unsafe { *self.ptr.as_ptr().add(uself + i) };
+            let vb = unsafe { *other.ptr.as_ptr().add(uother + i) };
+            if va < vb {
+                return Ok(-1);
+            }
+            if va > vb {
+                return Ok(1);
+            }
+        }
+        Ok(0)
+    }
 }
 
 impl Drop for RawBuf {

@@ -38,6 +38,18 @@ pub fn hash_mix_i64(seed: i64, val: i64) -> i64 {
     return z ^ ((z >> 31) & 2147483647)
 }
 
+pub fn min_by_key(a: T, b: T, key_fn: fn(T) -> i64) -> T {
+    val ka = key_fn(a)
+    val kb = key_fn(b)
+    return if ka <= kb { a } else { b }
+}
+
+pub fn max_by_key(a: T, b: T, key_fn: fn(T) -> i64) -> T {
+    val ka = key_fn(a)
+    val kb = key_fn(b)
+    return if ka >= kb { a } else { b }
+}
+
 impl Ordering {
     pub fn is_eq(self) -> bool {
         return self == Ordering.Equal
@@ -66,5 +78,15 @@ impl Ordering {
             return self
         }
         return secondary
+    }
+
+    pub fn to_sign_i64(self) -> i64 {
+        if self == Ordering.Less {
+            return -1
+        }
+        if self == Ordering.Greater {
+            return 1
+        }
+        return 0
     }
 }

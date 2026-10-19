@@ -141,6 +141,26 @@ pub fn rt_raw_put_fixed_dec(raw_ptr: i64, write_off: i64, scaled_val: i64, frac_
     requires raw_ptr != 0 && write_off >= 0 && frac_digits >= 1 && frac_digits <= 6
     ensures result > write_off
 
+pub fn rt_utf8_validate(s: str) -> bool
+    effects []
+
+pub fn rt_atomic_cas_i64(raw_ptr: i64, idx: i64, expected: i64, desired: i64) -> bool
+    effects [Mutate]
+    requires raw_ptr != 0 && idx >= 0
+
+pub fn rt_atomic_fetch_add_i64(raw_ptr: i64, idx: i64, delta: i64) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && idx >= 0
+
+pub fn rt_monotonic_nanos() -> i64
+    effects []
+    ensures result >= 0
+
+pub fn rt_simd_memchr_byte(raw_ptr: i64, start: i64, len: i64, target_byte: i64) -> i64
+    effects []
+    requires raw_ptr != 0 && start >= 0 && len >= 0
+    ensures result >= -1 && result < len
+
 @example("EX-STD-RT-01: raw heap intrinsics alloc, set, get, copy, realloc, and leak-free release") {
     val p1 = rt_raw_alloc(4)
     assert(p1 != 0)
@@ -200,6 +220,16 @@ pub fn rt_raw_put_fixed_dec(raw_ptr: i64, write_off: i64, scaled_val: i64, frac_
     var off = rt_raw_put_ascii_byte(b1, 0, 36)
     off = rt_raw_put_fixed_dec(b1, off, 12305, 2)
     assert(rt_raw_eq_str(b1, off, "$123.05"))
+
+    assert(rt_utf8_validate("Jenny"))
+    val cas_ok = rt_atomic_cas_i64(b1, 0, 36, 50)
+    assert(cas_ok)
+    val prev = rt_atomic_fetch_add_i64(b1, 0, 10)
+    assert(prev == 50)
+    assert(rt_raw_get(b1, 0) == 60)
+    assert(rt_monotonic_nanos() >= 0)
+    assert(rt_simd_memchr_byte(b1, 0, 4, 60) == 0)
+    assert(rt_simd_memchr_byte(b1, 0, 4, 127) == -1)
     val _ = rt_scratch_release(mark)
 }
 ```

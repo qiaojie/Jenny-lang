@@ -126,6 +126,39 @@ pub fn c_bswap32(x: u32) -> i64 {
     x.swap_bytes() as i64
 }
 
+pub fn c_bswap64(x: i64) -> i64 {
+    x.swap_bytes()
+}
+
+pub fn c_str_len_bounded(raw_ptr: i64, max_len: i64) -> Result<i64, CAbiError> {
+    if raw_ptr <= 0 || max_len < 0 {
+        return Err(CAbiError::PayloadUnderflow);
+    }
+    let slice = unsafe { std::slice::from_raw_parts(raw_ptr as usize as *const i64, max_len as usize) };
+    for (i, &w) in slice.iter().enumerate() {
+        if w == 0 {
+            return Ok(i as i64);
+        }
+    }
+    Ok(max_len)
+}
+
+pub fn c_crc32_words(raw_ptr: i64, count: i64) -> i64 {
+    let slice = unsafe { std::slice::from_raw_parts(raw_ptr as usize as *const i64, count as usize) };
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for &w in slice {
+        crc ^= (w & 0xFF) as u32;
+        for _ in 0..8 {
+            if (crc & 1) != 0 {
+                crc = (crc >> 1) ^ 0xEDB8_8320;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    (!crc) as i64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,3 +177,4 @@ mod tests {
         assert_eq!(union_high16(u1), 1027);
     }
 }
+

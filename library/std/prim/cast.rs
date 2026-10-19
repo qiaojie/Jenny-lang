@@ -78,3 +78,49 @@ pub fn i64_to_f64_lossy(x: i64) -> f64 {
 pub fn f64_to_f32_lossy(x: f64) -> f32 {
     x as f32
 }
+
+pub fn f32_to_bits_u32(x: f32) -> u32 {
+    x.to_bits()
+}
+
+pub fn f32_from_bits_u32(bits: u32) -> f32 {
+    f32::from_bits(bits)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TryFrom {
+    pub val: i64,
+}
+
+impl TryFrom {
+    pub fn try_from(src: i64) -> Result<Self, CastError> {
+        if src < (i32::MIN as i64) || src > (i32::MAX as i64) {
+            Err(CastError::OutOfRange)
+        } else {
+            Ok(Self { val: src })
+        }
+    }
+}
+
+pub fn f16_bits_to_f32(bits_u16: u16) -> f32 {
+    let sign = ((bits_u16 >> 15) & 1) as u32;
+    let exp = ((bits_u16 >> 10) & 31) as u32;
+    let mant = (bits_u16 & 1023) as u32;
+    if exp == 0 {
+        if mant == 0 {
+            return f32::from_bits(sign << 31);
+        }
+        let mut m = mant;
+        let mut e: u32 = 113;
+        while (m & 1024) == 0 {
+            m <<= 1;
+            e -= 1;
+        }
+        m &= 1023;
+        return f32::from_bits((sign << 31) | (e << 23) | (m << 13));
+    }
+    if exp == 31 {
+        return f32::from_bits((sign << 31) | (255 << 23) | (mant << 13));
+    }
+    f32::from_bits((sign << 31) | ((exp + 112) << 23) | (mant << 13))
+}

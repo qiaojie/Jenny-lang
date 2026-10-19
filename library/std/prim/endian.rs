@@ -53,3 +53,19 @@ pub fn u64_to_le_bytes(val: u64) -> [u8; 8] {
 pub fn u64_from_le_bytes(bytes: [u8; 8]) -> u64 {
     u64::from_le_bytes(bytes)
 }
+
+pub fn u64_to_be_bytes(val: u64) -> [u8; 8] {
+    val.to_be_bytes()
+}
+
+pub fn u64_from_be_bytes(bytes: [u8; 8]) -> u64 {
+    u64::from_be_bytes(bytes)
+}
+
+pub fn f64_to_le_bytes(val: f64) -> [u8; 8] {
+    val.to_le_bytes()
+}
+
+pub fn f64_from_le_bytes(bytes: [u8; 8]) -> f64 {
+    f64::from_le_bytes(bytes)
+}

@@ -158,3 +158,86 @@ pub fn sip13_hash_u64(key: SipKey, v: u64) -> u64 {
     h.finish()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SipBuildHasher {
+    pub k0: u64,
+    pub k1: u64,
+}
+
+impl SipBuildHasher {
+    pub fn with_keys(k0: u64, k1: u64) -> Self {
+        Self { k0, k1 }
+    }
+
+    pub fn new_random() -> Result<Self, HashError> {
+        Ok(Self {
+            k0: 0x736F6D6570736575,
+            k1: 0x646F72616E646F6D,
+        })
+    }
+
+    pub fn build_hasher(&self) -> Hasher {
+        let sd = self.k0 ^ self.k1;
+        Hasher { state: sd, seed: sd }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SipHasher24 {
+    pub k0: u64,
+    pub k1: u64,
+    pub v0: u64,
+    pub v1: u64,
+    pub v2: u64,
+    pub v3: u64,
+    pub tail: u64,
+    pub ntail: i64,
+    pub total_len: i64,
+}
+
+impl SipHasher24 {
+    pub fn new_with_key(key: SipKey) -> Self {
+        Self {
+            k0: key.k0,
+            k1: key.k1,
+            v0: key.k0 ^ 0x736F6D6570736575,
+            v1: key.k1 ^ 0x646F72616E646F6D,
+            v2: key.k0 ^ 0x6C7967656E657261,
+            v3: key.k1 ^ 0x7465646279746573,
+            tail: 0,
+            ntail: 0,
+            total_len: 0,
+        }
+    }
+}
+
+pub fn sip24_hash_bytes(key: SipKey, data: &[u8]) -> u64 {
+    let mut h = SipHasher24::new_with_key(key);
+    for &v in data {
+        let shift = (h.ntail * 8) as u32;
+        h.tail |= (v as u64) << shift;
+        h.ntail += 1;
+        h.total_len += 1;
+        if h.ntail == 8 {
+            let m = h.tail;
+            h.v3 ^= m;
+            sipround(&mut h.v0, &mut h.v1, &mut h.v2, &mut h.v3);
+            sipround(&mut h.v0, &mut h.v1, &mut h.v2, &mut h.v3);
+            h.v0 ^= m;
+            h.tail = 0;
+            h.ntail = 0;
+        }
+    }
+    let b = (((h.total_len & 255) as u64) << 56) | h.tail;
+    let (mut v0, mut v1, mut v2, mut v3) = (h.v0, h.v1, h.v2, h.v3);
+    v3 ^= b;
+    sipround(&mut v0, &mut v1, &mut v2, &mut v3);
+    sipround(&mut v0, &mut v1, &mut v2, &mut v3);
+    v0 ^= b;
+    v2 ^= 0xFF;
+    for _ in 0..4 {
+        sipround(&mut v0, &mut v1, &mut v2, &mut v3);
+    }
+    v0 ^ v1 ^ v2 ^ v3
+}
+

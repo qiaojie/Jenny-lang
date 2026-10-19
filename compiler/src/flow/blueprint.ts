@@ -486,10 +486,19 @@ export function parseJniBlueprint(jniText: string): ModuleAST {
       continue;
     }
 
-    if (line.startsWith("pub fn ") || line.startsWith("@spin pub fn ")) {
+    if (
+      line.startsWith("pub fn ") ||
+      line.startsWith("@spin pub fn ") ||
+      line.startsWith("pub iter fn ") ||
+      line.startsWith("iter pub fn ") ||
+      line.startsWith("iter fn ")
+    ) {
       const isSpinFn = line.startsWith("@spin ");
       const sigLines = [line];
-      while (!sigLines.join(" ").includes("->") || sigLines[sigLines.length - 1].endsWith(",")) {
+      while (
+        sigLines[sigLines.length - 1].endsWith(",") ||
+        (!sigLines.join(" ").includes("->") && !sigLines.join(" ").includes(")"))
+      ) {
         i += 1;
         sigLines.push(lines[i].trim());
       }
@@ -509,7 +518,10 @@ export function parseJniBlueprint(jniText: string): ModuleAST {
         }
         rawRet = rawRet.replace(/\beffects\s*\[[^\]]+\]/, "").trim();
       }
-      const [retTy, errTy] = parseReturnSpec(rawRet);
+      let [retTy, errTy] = parseReturnSpec(rawRet);
+      if (retTy === "Self" && currentImpl) {
+        retTy = currentImpl;
+      }
       const reqs: RequiresClause[] = [];
       const enss: string[] = [];
       i += 1;

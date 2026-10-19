@@ -40,6 +40,16 @@ impl Pair {
     pub fn with_second(self, new_second: i64) -> Pair {
         return Pair { first: self.first, second: new_second }
     }
+
+    pub fn map_first(self, f: fn(A) -> C) -> Pair<C, B> {
+        val nf = f(self.first)
+        return Pair { first: nf, second: self.second }
+    }
+
+    pub fn map_second(self, f: fn(B) -> D) -> Pair<A, D> {
+        val ns = f(self.second)
+        return Pair { first: self.first, second: ns }
+    }
 }
 
 impl Triple {
@@ -82,3 +92,10 @@ impl Triple {
         return Pair { first: self.first, second: self.second }
     }
 }
+
+impl Tuple {
+    pub fn arity(self) -> i64 {
+        return self.len
+    }
+}
+

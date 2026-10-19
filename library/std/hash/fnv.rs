@@ -1,6 +1,12 @@
 // Rust reference counterpart for std::hash::fnv
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hasher {
+    pub state: u64,
+    pub seed: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fnv32 {
     pub state: u32,
 }
@@ -8,6 +14,11 @@ pub struct Fnv32 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fnv64 {
     pub state: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fnv64Builder {
+    pub tag: i64,
 }
 
 pub fn fnv1a_32(data: &[u8]) -> u32 {
@@ -38,6 +49,14 @@ pub fn fnv1_64(data: &[u8]) -> u64 {
     let mut h: u64 = 0xCBF29CE484222325;
     for &b in data {
         h = h.wrapping_mul(0x100000001B3) ^ (b as u64);
+    }
+    h
+}
+
+pub fn fnv1a_64_seeded(seed: u64, data: &[u8]) -> u64 {
+    let mut h = seed;
+    for &b in data {
+        h = (h ^ (b as u64)).wrapping_mul(0x100000001B3);
     }
     h
 }
@@ -87,6 +106,22 @@ impl Fnv64 {
 
     pub fn reset(&mut self) {
         self.state = 0xCBF29CE484222325;
+    }
+
+    pub fn as_hasher(self) -> Hasher {
+        Hasher {
+            state: self.state,
+            seed: 0xCBF29CE484222325,
+        }
+    }
+}
+
+impl Fnv64Builder {
+    pub fn build_hasher(&self) -> Hasher {
+        Hasher {
+            state: 0xCBF29CE484222325,
+            seed: 0xCBF29CE484222325,
+        }
     }
 }
 

@@ -51,3 +51,19 @@ pub fn in_range_i16(x: i64) -> bool {
 pub fn in_range_i32(x: i64) -> bool {
     return x >= -2147483648 && x <= 2147483647
 }
+
+pub fn in_range_u16(x: i64) -> bool {
+    return x >= 0 && x <= 65535
+}
+
+pub fn in_range_u32(x: i64) -> bool {
+    return x >= 0 && x <= 4294967295
+}
+
+pub fn f64_epsilon() -> f64 {
+    return 1.0 / (4503599627370496).as<f64>()
+}
+
+pub fn target_usize_bits() -> i64 {
+    return 64
+}

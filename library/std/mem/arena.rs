@@ -86,6 +86,11 @@ impl BumpArena {
         let total = elem_size.checked_mul(count).ok_or(ArenaError::OutOfMemory)?;
         self.alloc_aligned(total)
     }
+
+    pub fn reset_peak(&mut self) -> i64 {
+        self.peak_used = self.used;
+        self.peak_used
+    }
 }
 
 pub struct ImmixNode {
@@ -105,6 +110,18 @@ pub fn immix_spawn_node(
 
 pub fn immix_chain_sum(n1: &Rc<RefCell<ImmixNode>>, n2: &Rc<RefCell<ImmixNode>>, n3: &Rc<RefCell<ImmixNode>>) -> i64 {
     n1.borrow().payload + n2.borrow().payload + n3.borrow().payload
+}
+
+pub fn immix_active_blocks() -> i64 {
+    0
+}
+
+pub fn immix_live_lines() -> i64 {
+    0
+}
+
+pub fn immix_collect_all() -> i64 {
+    0
 }
 
 #[cfg(test)]

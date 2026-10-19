@@ -38,6 +38,12 @@ pub fn abs_diff_i64(a: i64, b: i64) -> i64
 pub fn hash_mix_i64(seed: i64, val: i64) -> i64
     effects []
 
+pub fn min_by_key(a: T, b: T, key_fn: fn(T) -> i64) -> T
+    effects []
+
+pub fn max_by_key(a: T, b: T, key_fn: fn(T) -> i64) -> T
+    effects []
+
 impl Ordering {
     pub fn is_eq(self) -> bool
         effects []
@@ -53,6 +59,10 @@ impl Ordering {
 
     pub fn then_with(self, secondary: Ordering) -> Ordering
         effects []
+
+    pub fn to_sign_i64(self) -> i64
+        effects []
+        ensures result >= -1 && result <= 1
 }
 ```
 
@@ -73,16 +83,23 @@ test "EX-STD-CORE-CMP-01: Ordering cmp_i64, is_eq, is_lt, is_gt, reverse, and th
     assert(lt.is_lt())
     assert(!lt.is_gt())
     assert(lt.reverse() == Ordering.Greater)
+    assert(lt.to_sign_i64() == -1)
 
     val eq = cmp_i64(7, 7)
     assert(eq == Ordering.Equal)
     assert(eq.is_eq())
     assert(eq.reverse() == Ordering.Equal)
+    assert(eq.to_sign_i64() == 0)
 
     val gt = cmp_i64(12, 4)
     assert(gt.is_gt())
+    assert(gt.to_sign_i64() == 1)
     assert(eq.then_with(lt) == Ordering.Less)
     assert(lt.then_with(gt) == Ordering.Less)
     assert(hash_mix_i64(0, 42) != hash_mix_i64(0, 43))
+    val sq = fn(x: i64) -> i64 => x * x
+    val mn = min_by_key(-10, 3, sq)
+    val mx = max_by_key(-10, 3, sq)
+    assert(mn == 3 && mx == -10)
 }
 ```

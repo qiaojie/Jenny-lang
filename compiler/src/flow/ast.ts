@@ -246,7 +246,7 @@ export function splitFnHeader(fullSig: string): [string, string, string | null] 
   if (s.endsWith("{")) {
     s = s.slice(0, -1).trimEnd();
   }
-  const mHead = /^(?:@spin\s+)?(?:(?:pub|pkg)\s+)?fn\s+([A-Za-z0-9_]+)\s*\(/.exec(s);
+  const mHead = /^(?:@spin\s+)?(?:(?:pub|pkg|iter)\s+)*fn\s+([A-Za-z0-9_]+)(?:<[^>]*>)?\s*\(/.exec(s);
   if (!mHead) {
     return null;
   }
@@ -273,7 +273,7 @@ export function splitFnHeader(fullSig: string): [string, string, string | null] 
   if (rest.startsWith("->")) {
     return [fnName, paramStr, rest.slice(2).trim()];
   }
-  return [fnName, paramStr, null];
+  return [fnName, paramStr, "void"];
 }
 
 export function parseParamList(paramStr: string, structOwner: string | null): ParamDecl[] {
@@ -304,21 +304,36 @@ export function parseParamList(paramStr: string, structOwner: string | null): Pa
       if (!m) {
         throw new Error(`Invalid parameter syntax: ${p}`);
       }
-      const mode = m[1] ?? "borrow";
-      params.push({ mode, name: m[2], ty: m[3].trim() });
+      let mode = m[1] ?? "borrow";
+      let ty = m[3].trim();
+      if (ty.startsWith("mut ")) {
+        mode = "mut";
+        ty = ty.slice(4).trim();
+      } else if (ty.startsWith("own ")) {
+        mode = "own";
+        ty = ty.slice(4).trim();
+      }
+      if (ty === "Self" && structOwner) {
+        ty = structOwner;
+      }
+      params.push({ mode, name: m[2], ty });
     }
   }
   return params;
 }
 
 export function parseReturnSpec(retStr: string): [string, string | null] {
+  const stripGen = (t: string): string =>
+    t.startsWith("fn(") || t.startsWith("*fn(") || t.startsWith("^fn(")
+      ? t
+      : t.replace(/<[^>]*>/g, "").trim();
   const s = retStr.trim();
   if (s.endsWith("!") && !s.slice(0, -1).includes("!")) {
-    return [s.slice(0, -1).trim(), "AnyError"];
+    return [stripGen(s.slice(0, -1).trim()), "AnyError"];
   }
   if (s.includes("!")) {
     const idx = s.indexOf("!");
-    return [s.slice(0, idx).trim(), s.slice(idx + 1).trim()];
+    return [stripGen(s.slice(0, idx).trim()), stripGen(s.slice(idx + 1).trim())];
   }
-  return [s, null];
+  return [stripGen(s), null];
 }

@@ -132,3 +132,36 @@ pub fn slice_rotate_right(mut xs: []i64, k: i64) -> void ! SliceError {
     return
 }
 
+pub fn slice_len_of<T>(xs: []T) -> i64 {
+    return xs.len()
+}
+
+pub fn slice_swap_of<T>(mut xs: []T, i: i64, j: i64) -> void ! SliceError {
+    val tmp = xs[i]
+    xs[i] = xs[j]
+    xs[j] = tmp
+    return
+}
+
+pub fn slice_reverse_of<T>(mut xs: []T) -> void {
+    var lo = 0
+    var hi = xs.len() - 1
+    while lo < hi {
+        val tmp = xs[lo]
+        xs[lo] = xs[hi]
+        xs[hi] = tmp
+        lo = lo + 1
+        hi = hi - 1
+    }
+    return
+}
+
+pub fn slice_get_unchecked(xs: []i64, idx: i64) -> i64 {
+    return xs[idx]
+}
+
+pub fn slice_get_masked(xs: []i64, idx: i64) -> i64 ! SliceError mask [Unsafe] {
+    guard idx >= 0 && idx < xs.len() else SliceError.IndexOutOfRange
+    return xs[idx]
+}
+

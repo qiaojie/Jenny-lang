@@ -11,6 +11,21 @@ pub error EmitError {
     UnbalancedBlock
 }
 
+pub struct Span {
+    start: i64 = 0
+    end: i64 = 0
+    line: i64 = 1
+    invariant self.start >= 0
+    invariant self.end >= self.start
+    invariant self.line >= 1
+}
+
+pub struct StructInfo {
+    name: str = ""
+    fields_len: i64 = 0
+    invariant self.fields_len >= 0
+}
+
 pub struct TokenStream {
     count: i64 = 0
     byte_len: i64 = 0
@@ -73,6 +88,16 @@ impl EmitBuf {
     pub fn to_tokens(self) -> TokenStream ! EmitError
         requires self.indent_depth == 0 else EmitError.UnbalancedBlock
         ensures result.byte_len == self.len()
+
+    pub fn put_fn_sig(mut self, name: str, params: str, ret: str) -> i64 ! EmitError
+        requires name.len() > 0 else EmitError.InvalidIdent
+        ensures self.len() > old(self.len())
+
+    pub fn put_derive_eq(mut self, info: StructInfo) -> i64
+        ensures self.len() > old(self.len())
+
+    pub fn source_map(self) -> []Span
+        ensures result.len() >= 0
 }
 ```
 
@@ -102,7 +127,7 @@ test "EmitBuf code emission, identifier hygiene, and indentation checks" {
     assert(bad_ind is Err(EmitError.InvalidIndent))
 }
 
-test "EmitBuf Stage 2 block delimiters, fresh identifiers, string literals, and token conversion" {
+test "EmitBuf Stage 2-4 block delimiters, fresh identifiers, fn_sig, derive_eq, and source_map" {
     var eb = EmitBuf.new()
     val bad_end0 = eb.end_block()
     assert(bad_end0 is Err(EmitError.UnbalancedBlock))
@@ -122,5 +147,17 @@ test "EmitBuf Stage 2 block delimiters, fresh identifiers, string literals, and 
     val ts = eb.to_tokens()!
     assert(ts.byte_len == 18)
     assert(ts.count == 1)
+
+    val bad_sig = eb.put_fn_sig("", "x: i64", "i64")
+    assert(bad_sig is Err(EmitError.InvalidIdent))
+    val sig_len = eb.put_fn_sig("compute", "x: i64", "i64")!
+    assert(sig_len > 18)
+
+    val sinfo = StructInfo { name: "Point", fields_len: 2 }
+    val eq_len = eb.put_derive_eq(sinfo)
+    assert(eq_len > sig_len)
+
+    val sm = eb.source_map()
+    assert(sm.len() == 0)
 }
 ```

@@ -51,4 +51,19 @@ impl Range {
     pub fn offset_by(self, delta: i64) -> Range ! RangeError {
         return Range { start: self.start + delta, end_excl: self.end_excl + delta }
     }
+
+    pub fn step_count(self, step: i64) -> i64 ! RangeError {
+        val span = self.end_excl - self.start
+        if span <= 0 {
+            return 0
+        }
+        return (span + step - 1) / step
+    }
+
+    pub fn split_at_offset(self, rel_off: i64) -> (Range, Range) ! RangeError {
+        val mid = self.start + rel_off
+        val left = Range { start: self.start, end_excl: mid }
+        val right = Range { start: mid, end_excl: self.end_excl }
+        return (left, right)
+    }
 }

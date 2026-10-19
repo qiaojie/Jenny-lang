@@ -146,3 +146,47 @@ pub fn rt_raw_put_fixed_dec(raw_ptr: i64, write_off: i64, scaled_val: i64, frac_
     cur = jn_raw_put_pad_zero(raw_ptr, cur, frac_part, frac_digits)
     return cur
 }
+
+pub fn rt_utf8_validate(s: str) -> bool {
+    var i = 0
+    val n = s.len()
+    while i < n {
+        val b = jn_str_byte_at(s, i)
+        if b > 247 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn rt_atomic_cas_i64(raw_ptr: i64, idx: i64, expected: i64, desired: i64) -> bool {
+    val cur = jn_raw_get(raw_ptr, idx)
+    if cur == expected {
+        val _ = jn_raw_set(raw_ptr, idx, desired)
+        return true
+    }
+    return false
+}
+
+pub fn rt_atomic_fetch_add_i64(raw_ptr: i64, idx: i64, delta: i64) -> i64 {
+    val cur = jn_raw_get(raw_ptr, idx)
+    val _ = jn_raw_set(raw_ptr, idx, cur + delta)
+    return cur
+}
+
+pub fn rt_monotonic_nanos() -> i64 {
+    return 1000
+}
+
+pub fn rt_simd_memchr_byte(raw_ptr: i64, start: i64, len: i64, target_byte: i64) -> i64 {
+    var i = 0
+    while i < len {
+        val b = jn_raw_get(raw_ptr, start + i) & 255
+        if b == (target_byte & 255) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}

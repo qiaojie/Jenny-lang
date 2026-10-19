@@ -220,3 +220,89 @@ pub fn div_euclid(a: i64, b: i64) -> i64 ! MathError {
     return q
 }
 
+pub fn leading_zeros(x: i64) -> i64 {
+    var u: u64 = x.as<u64>()
+    if u == 0 {
+        return 64
+    }
+    var cnt: i64 = 0
+    while (u >> 63) == 0 {
+        cnt = cnt + 1
+        u = u << 1
+    }
+    return cnt
+}
+
+pub fn trailing_zeros(x: i64) -> i64 {
+    var u: u64 = x.as<u64>()
+    if u == 0 {
+        return 64
+    }
+    var cnt: i64 = 0
+    while (u & 1) == 0 {
+        cnt = cnt + 1
+        u = u >> 1
+    }
+    return cnt
+}
+
+pub fn popcount(x: i64) -> i64 {
+    var u: u64 = x.as<u64>()
+    var cnt: i64 = 0
+    while u != 0 {
+        cnt = cnt + (u & 1).as<i64>()
+        u = u >> 1
+    }
+    return cnt
+}
+
+pub fn rotate_left(x: i64, n: i64) -> i64 {
+    val rem: i64 = n % 64
+    val shift: i64 = if rem < 0 { rem + 64 } else { rem }
+    if shift == 0 {
+        return x
+    }
+    val u: u64 = x.as<u64>()
+    val s: u64 = shift.as<u64>()
+    val inv: u64 = (64 - shift).as<u64>()
+    return ((u << s) | (u >> inv)).as<i64>()
+}
+
+pub fn rotate_right(x: i64, n: i64) -> i64 {
+    val rem: i64 = n % 64
+    val shift: i64 = if rem < 0 { rem + 64 } else { rem }
+    if shift == 0 {
+        return x
+    }
+    return rotate_left(x, 64 - shift)
+}
+
+pub fn checked_pow(base: i64, exp: i64) -> i64? {
+    if exp < 0 {
+        return none
+    }
+    if exp == 0 {
+        return some(1)
+    }
+    if base == 0 {
+        return some(0)
+    }
+    if base == 1 {
+        return some(1)
+    }
+    if base == -1 {
+        return if exp % 2 == 0 { some(1) } else { some(-1) }
+    }
+    var acc: i64 = 1
+    var i: i64 = 0
+    while i < exp {
+        val next = checked_mul(acc, base)
+        if !next.has_val {
+            return none
+        }
+        acc = next.val
+        i = i + 1
+    }
+    return some(acc)
+}
+

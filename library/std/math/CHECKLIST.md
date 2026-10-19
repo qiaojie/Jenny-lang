@@ -20,13 +20,13 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (进阶) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::math::int`** | [`int.jni`](./int.jni) | `12 / 12` ✅ | `8 / 8` ✅ | `0 / 4` 🎯 | `0 / 2` ⏳ | **20 / 26** (`76.9%`) |
-| **`std::math::float`** | [`float.jni`](./float.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `0 / 3` 🎯 | `0 / 1` ⏳ | **16 / 20** (`80.0%`) |
-| **子域合计** | **2 个模块** | **`22 / 22` (100%)** | **`14 / 14` (100% ✅)** | **`0 / 7` (0%)** | **`0 / 3` (0%)** | **`36 / 46` (`78.3%`)** |
+| **`std::math::int`** | [`int.jni`](./int.jni) | `12 / 12` ✅ | `8 / 8` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | **26 / 26** (`100.0%`) |
+| **`std::math::float`** | [`float.jni`](./float.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `3 / 3` ✅ | `1 / 1` ✅ | **20 / 20** (`100.0%`) |
+| **子域合计** | **2 个模块** | **`22 / 22` (100%)** | **`14 / 14` (100% ✅)** | **`7 / 7` (100% ✅)** | **`3 / 3` (100% ✅)** | **`46 / 46` (`100.0%`)** |
 
 ---
 
-## 3. `std::math::int` 四阶段 API 清单 (`20 / 26`)
+## 3. `std::math::int` 四阶段 API 清单 (`26 / 26`)
 
 ### ✅ Stage 1：最小契约骨架 (`12 / 12` 已完成)
 * `[x]` `checked_add(a: i64, b: i64) -> i64?` — *契约：`ensures` 溢出时返回 `none`，否则 `result == a + b`*
@@ -52,19 +52,19 @@
 * `[x]` `rem_euclid(a: i64, b: i64) -> i64 ! MathError` — *契约：`requires b != 0 else MathError.DivideByZero`，`ensures result >= 0 && result < abs(b)`*
 * `[x]` `div_euclid(a: i64, b: i64) -> i64 ! MathError` — *契约：`requires b != 0 else MathError.DivideByZero`，`ensures a == result * b + rem_euclid(a, b)`*
 
-### ⏳ Stage 3：位操作 (`0 / 4` 待完成)
-* `[ ]` `leading_zeros(x: i64) -> i64` — *契约：`ensures result >= 0 && result <= 64`；`leading_zeros(0) == 64`*
-* `[ ]` `trailing_zeros(x: i64) -> i64` — *契约：`ensures result >= 0 && result <= 64`；`trailing_zeros(0) == 64`*
-* `[ ]` `popcount(x: i64) -> i64` — *契约：`ensures result >= 0 && result <= 64`*
-* `[ ]` `rotate_left(x: i64, n: i64) -> i64` — *契约：`ensures` 位模式循环左移 `n mod 64` 位，无信息丢失*
+### ✅ Stage 3：位操作 (`4 / 4` 已完成)
+* `[x]` `leading_zeros(x: i64) -> i64` — *契约：`ensures result >= 0 && result <= 64`；`leading_zeros(0) == 64`*
+* `[x]` `trailing_zeros(x: i64) -> i64` — *契约：`ensures result >= 0 && result <= 64`；`trailing_zeros(0) == 64`*
+* `[x]` `popcount(x: i64) -> i64` — *契约：`ensures result >= 0 && result <= 64`*
+* `[x]` `rotate_left(x: i64, n: i64) -> i64` — *契约：`ensures` 位模式循环左移 `n mod 64` 位，无信息丢失*
 
-### ⏳ Stage 4：对称补全与受检幂 (`0 / 2` 待完成)
-* `[ ]` `rotate_right(x: i64, n: i64) -> i64` — *契约：`ensures rotate_left(result, n) == x`*
-* `[ ]` `checked_pow(base: i64, exp: i64) -> i64?` — *契约：`requires exp >= 0`；`ensures` 溢出时返回 `none`*
+### ✅ Stage 4：对称补全与受检幂 (`2 / 2` 已完成)
+* `[x]` `rotate_right(x: i64, n: i64) -> i64` — *契约：`ensures rotate_left(result, n) == x`*
+* `[x]` `checked_pow(base: i64, exp: i64) -> i64?` — *契约：`requires exp >= 0`；`ensures` 溢出时返回 `none`*
 
 ---
 
-## 4. `std::math::float` 四阶段 API 清单 (`16 / 20`)
+## 4. `std::math::float` 四阶段 API 清单 (`20 / 20`)
 
 ### ✅ Stage 1：最小契约骨架 (`10 / 10` 已完成)
 * `[x]` `f64_abs(x: f64) -> f64` — *契约：`ensures` 清除符号位，`result >= 0.0 || is_nan(result)`*
@@ -86,10 +86,10 @@
 * `[x]` `f64_clamp(x: f64, lo: f64, hi: f64) -> f64 ! MathError` — *契约：`requires lo <= hi && !is_nan(lo) && !is_nan(hi) else MathError.InvalidRange`*
 * `[x]` `f64_copysign(mag: f64, sign: f64) -> f64` — *契约：`ensures f64_abs(result) == f64_abs(mag)` 且符号位取自 `sign`*
 
-### ⏳ Stage 3：比较与分解 (`0 / 3` 待完成)
-* `[ ]` `f64_fract(x: f64) -> f64` — *契约：`ensures` 有限输入时 `result == x - f64_trunc(x)`*
-* `[ ]` `total_cmp(a: f64, b: f64) -> i64` — *契约：IEEE 754 totalOrder；`ensures result == -1 || result == 0 || result == 1`，对 NaN 全序确定*
-* `[ ]` `f64_eq_bits(a: f64, b: f64) -> bool` — *契约：`ensures result == (to_bits(a) == to_bits(b))`*
+### ✅ Stage 3：比较与分解 (`3 / 3` 已完成)
+* `[x]` `f64_fract(x: f64) -> f64` — *契约：`ensures` 有限输入时 `result == x - f64_trunc(x)`*
+* `[x]` `total_cmp(a: f64, b: f64) -> i64` — *契约：IEEE 754 totalOrder；`ensures result == -1 || result == 0 || result == 1`，对 NaN 全序确定*
+* `[x]` `f64_eq_bits(a: f64, b: f64) -> bool` — *契约：`ensures result == (to_bits(a) == to_bits(b))`*
 
-### ⏳ Stage 4：融合乘加 (`0 / 1` 待完成)
-* `[ ]` `f64_mul_add(a: f64, b: f64, c: f64) -> f64` — *契约：单次舍入的融合乘加 `a * b + c`，所有平台结果逐位一致*
+### ✅ Stage 4：融合乘加 (`1 / 1` 已完成)
+* `[x]` `f64_mul_add(a: f64, b: f64, c: f64) -> f64` — *契约：单次舍入的融合乘加 `a * b + c`，所有平台结果逐位一致*

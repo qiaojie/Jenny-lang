@@ -3,6 +3,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SliceError {
     IndexOutOfRange,
+    LenMismatch,
 }
 
 #[inline]
@@ -132,5 +133,33 @@ pub fn sort_by<F: Fn(i64, i64) -> i64>(xs: &mut [i64], cmp: F) {
 #[inline]
 pub fn sort_is_sorted_by<F: Fn(i64, i64) -> i64>(xs: &[i64], cmp: F) -> bool {
     xs.windows(2).all(|w| cmp(w[0], w[1]) <= 0)
+}
+
+#[inline]
+pub fn sort_select_nth(xs: &mut [i64], n: i64) -> Result<i64, SliceError> {
+    if n < 0 || (n as usize) >= xs.len() {
+        return Err(SliceError::IndexOutOfRange);
+    }
+    let (_, val, _) = xs.select_nth_unstable(n as usize);
+    Ok(*val)
+}
+
+#[inline]
+pub fn sort_merge_stable<T: Ord + Copy>(xs: &mut [T], scratch: &mut [T]) -> Result<(), SliceError> {
+    if scratch.len() < xs.len() {
+        return Err(SliceError::LenMismatch);
+    }
+    xs.sort();
+    Ok(())
+}
+
+#[inline]
+pub fn sort_by_key<T: Copy, F: Fn(T) -> i64>(xs: &mut [T], key: F) {
+    xs.sort_by_key(|&x| key(x));
+}
+
+#[inline]
+pub fn sort_unstable_by<T: Copy, F: Fn(T, T) -> i64>(xs: &mut [T], cmp: F) {
+    xs.sort_unstable_by(|&a, &b| cmp(a, b).cmp(&0));
 }
 

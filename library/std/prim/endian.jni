@@ -53,6 +53,25 @@ pub fn u64_to_le_bytes(val: u64) -> [8]u8
 pub fn u64_from_le_bytes(bytes: [8]u8) -> u64
     effects []
     ensures (result & 255).as<u8>() == bytes[0]
+
+@repr(C)
+pub union Float64Bits {
+    pub f: f64
+    pub u: u64
+}
+
+pub fn u64_to_be_bytes(val: u64) -> [8]u8
+    effects []
+
+pub fn u64_from_be_bytes(bytes: [8]u8) -> u64
+    effects []
+    ensures ((result >> 56) & 255).as<u8>() == bytes[0]
+
+pub fn f64_to_le_bytes(val: f64) -> [8]u8
+    effects []
+
+pub fn f64_from_le_bytes(bytes: [8]u8) -> f64
+    effects []
 ```
 
 ```jenny_test
@@ -91,5 +110,14 @@ test "EX-STD-PRIM-ENDIAN-01: tuple and fixed-array byte packing round-trip" {
     assert(b8[0] == 8)
     assert(b8[7] == 1)
     assert(u64_from_le_bytes(b8) == 72623859790382856)
+
+    val be8: [8]u8 = u64_to_be_bytes(72623859790382856)
+    assert(be8[0] == 1)
+    assert(be8[7] == 8)
+    assert(u64_from_be_bytes(be8) == 72623859790382856)
+
+    val f_bytes: [8]u8 = f64_to_le_bytes(3.5)
+    val f_back: f64 = f64_from_le_bytes(f_bytes)
+    assert(f_back == 3.5)
 }
 ```

@@ -134,3 +134,35 @@ pub fn slice_rotate_right(xs: &mut [i64], k: i64) -> Result<(), SliceError> {
     Ok(())
 }
 
+#[inline]
+pub fn slice_len_of<T>(xs: &[T]) -> i64 {
+    xs.len() as i64
+}
+
+#[inline]
+pub fn slice_swap_of<T>(xs: &mut [T], i: i64, j: i64) -> Result<(), SliceError> {
+    if i < 0 || (i as usize) >= xs.len() || j < 0 || (j as usize) >= xs.len() {
+        return Err(SliceError::IndexOutOfRange);
+    }
+    xs.swap(i as usize, j as usize);
+    Ok(())
+}
+
+#[inline]
+pub fn slice_reverse_of<T>(xs: &mut [T]) {
+    xs.reverse();
+}
+
+#[inline]
+pub unsafe fn slice_get_unchecked(xs: &[i64], idx: i64) -> i64 {
+    unsafe { *xs.get_unchecked(idx as usize) }
+}
+
+#[inline]
+pub fn slice_get_masked(xs: &[i64], idx: i64) -> Result<i64, SliceError> {
+    if idx < 0 || (idx as usize) >= xs.len() {
+        return Err(SliceError::IndexOutOfRange);
+    }
+    Ok(unsafe { *xs.get_unchecked(idx as usize) })
+}
+

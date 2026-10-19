@@ -71,4 +71,24 @@ impl OptionI64 {
     pub fn equals(self, other: Self) -> bool {
         (!self.has_val && !other.has_val) || (self.has_val == other.has_val && self.raw_val == other.raw_val)
     }
+
+    pub fn map(self, f: fn(i64) -> i64) -> Self {
+        if self.has_val {
+            Self::some(f(self.raw_val))
+        } else {
+            Self::none()
+        }
+    }
+
+    pub fn and_then(self, f: fn(i64) -> Self) -> Self {
+        if self.has_val {
+            f(self.raw_val)
+        } else {
+            Self::none()
+        }
+    }
+
+    pub const fn niche_sizeof_ptr_opt() -> i64 {
+        core::mem::size_of::<Option<core::ptr::NonNull<u8>>>() as i64
+    }
 }

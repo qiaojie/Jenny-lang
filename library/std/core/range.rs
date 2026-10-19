@@ -74,4 +74,28 @@ impl Range {
         let end_excl = self.end_excl.checked_add(delta).ok_or(RangeError::InvertedRange)?;
         Ok(Range { start, end_excl })
     }
+
+    pub fn step_count(&self, step: i64) -> Result<i64, RangeError> {
+        if step <= 0 {
+            return Err(RangeError::EmptyRange);
+        }
+        let span = self.end_excl - self.start;
+        if span <= 0 {
+            Ok(0)
+        } else {
+            Ok((span + step - 1) / step)
+        }
+    }
+
+    pub fn split_at_offset(&self, rel_off: i64) -> Result<(Range, Range), RangeError> {
+        let span = self.end_excl - self.start;
+        if rel_off < 0 || rel_off > span {
+            return Err(RangeError::InvertedRange);
+        }
+        let mid = self.start + rel_off;
+        Ok((
+            Range { start: self.start, end_excl: mid },
+            Range { start: mid, end_excl: self.end_excl },
+        ))
+    }
 }

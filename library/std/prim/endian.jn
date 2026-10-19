@@ -65,3 +65,22 @@ pub fn u64_to_le_bytes(val: u64) -> [8]u8 {
 pub fn u64_from_le_bytes(bytes: [8]u8) -> u64 {
     return bytes[0].as<u64>() | (bytes[1].as<u64>() << 8) | (bytes[2].as<u64>() << 16) | (bytes[3].as<u64>() << 24) | (bytes[4].as<u64>() << 32) | (bytes[5].as<u64>() << 40) | (bytes[6].as<u64>() << 48) | (bytes[7].as<u64>() << 56)
 }
+
+pub fn u64_to_be_bytes(val: u64) -> [8]u8 {
+    return [((val >> 56) & 255).as<u8>(), ((val >> 48) & 255).as<u8>(), ((val >> 40) & 255).as<u8>(), ((val >> 32) & 255).as<u8>(), ((val >> 24) & 255).as<u8>(), ((val >> 16) & 255).as<u8>(), ((val >> 8) & 255).as<u8>(), (val & 255).as<u8>()]
+}
+
+pub fn u64_from_be_bytes(bytes: [8]u8) -> u64 {
+    return (bytes[0].as<u64>() << 56) | (bytes[1].as<u64>() << 48) | (bytes[2].as<u64>() << 40) | (bytes[3].as<u64>() << 32) | (bytes[4].as<u64>() << 24) | (bytes[5].as<u64>() << 16) | (bytes[6].as<u64>() << 8) | bytes[7].as<u64>()
+}
+
+pub fn f64_to_le_bytes(val: f64) -> [8]u8 {
+    val u = Float64Bits { f: val }
+    return u64_to_le_bytes(u.u)
+}
+
+pub fn f64_from_le_bytes(bytes: [8]u8) -> f64 {
+    val raw = u64_from_le_bytes(bytes)
+    val u = Float64Bits { u: raw }
+    return u.f
+}

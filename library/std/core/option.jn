@@ -54,4 +54,24 @@ impl Option {
         }
         return self.has_val == other.has_val && self.raw_val == other.raw_val
     }
+
+    pub fn map(self, f: fn(T) -> U) -> Option<U> {
+        if !self.has_val {
+            return Option { has_val: false, raw_val: 0 }
+        }
+        val mapped = f(self.raw_val)
+        return Option { has_val: true, raw_val: mapped }
+    }
+
+    pub fn and_then(self, f: fn(T) -> Option<U>) -> Option<U> {
+        if !self.has_val {
+            return Option { has_val: false, raw_val: 0 }
+        }
+        val next_v = f(self.raw_val)
+        return Option { has_val: true, raw_val: next_v }
+    }
+
+    pub fn niche_sizeof_ptr_opt() -> i64 {
+        return 8
+    }
 }

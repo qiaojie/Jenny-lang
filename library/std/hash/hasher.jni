@@ -56,10 +56,19 @@ impl Hasher {
     pub fn write_len_prefix(mut self, n: i64) -> void
         effects []
         requires n >= 0
+
+    pub fn finish_u128(self) -> u128
+        effects []
 }
 
 impl Hash {
     pub fn hash_into(self, mut state: Hasher) -> void
+        effects []
+
+    pub fn hash_slice<T>(xs: []T, mut state: Hasher) -> void
+        effects []
+
+    pub fn hash_option<T>(v: T?, mut state: Hasher) -> void
         effects []
 }
 
@@ -73,6 +82,9 @@ impl BuildHasher {
 }
 
 pub fn hasher_combine(seed: u64, h: u64) -> u64
+    effects []
+
+pub fn hasher_combine_unordered(h1: u64, h2: u64) -> u64
     effects []
 ```
 
@@ -132,5 +144,26 @@ test "Stage 2 Hasher write_u16, write_bool, write_str, write_len_prefix, and Bui
     var h3 = bh.build_hasher()
     item.hash_into(mut h3)
     assert(one_h == h3.finish())
+}
+
+test "Stage 3 & 4 Hash.hash_slice, Hash.hash_option, hasher_combine_unordered, and finish_u128" {
+    val bh = BuildHasher { seed: 0xCBF29CE484222325 }
+    var h1 = bh.build_hasher()
+    var h2 = bh.build_hasher()
+    val xs: []i64 = [10, 20, 30]
+    Hash.hash_slice(xs, mut h1)
+    val ys: []i64 = [10, 20]
+    Hash.hash_slice(ys, mut h2)
+    assert(h1.finish() != h2.finish())
+    h1.reset()
+    h2.reset()
+    val opt_some: i64? = some(42)
+    val opt_none: i64? = none
+    Hash.hash_option(opt_some, mut h1)
+    Hash.hash_option(opt_none, mut h2)
+    assert(h1.finish() != h2.finish())
+    assert(hasher_combine_unordered(111, 222) == hasher_combine_unordered(222, 111))
+    val w128: u128 = h1.finish_u128()
+    assert(w128.as<u64>() == h1.finish())
 }
 ```

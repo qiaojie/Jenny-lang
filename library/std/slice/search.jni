@@ -62,6 +62,19 @@ pub fn search_partition_point(xs: []i64, pred: fn(i64) -> bool) -> i64
 
 pub fn search_position_by(xs: []i64, pred: fn(i64) -> bool) -> i64?
     effects []
+
+pub fn search_contains_of<T>(xs: []T, value: T) -> bool
+    effects []
+
+pub fn search_binary_by<T>(xs: []T, cmp: fn(T) -> i64) -> i64 ! SliceError
+    effects []
+
+pub fn search_max_by_key<T>(xs: []T, key: fn(T) -> i64) -> i64 ! SliceError
+    effects []
+    requires xs.len() > 0 else SliceError.Empty
+
+pub fn search_equal_range(xs: []i64, value: i64) -> (i64, i64)
+    effects []
 ```
 
 ```jenny_test
@@ -112,5 +125,20 @@ test "Stage 2 search_binary, search_lower_bound, search_upper_bound, search_part
     val pos = search_position_by(sorted, pred_gt25)
     val pos_val: i64 = pos ?? -1
     assert(pos_val == 3)
+}
+
+test "Stage 3 & 4 search_contains_of, search_binary_by, search_max_by_key, and search_equal_range" {
+    val sorted: []i64 = [10, 20, 20, 30, 40]
+    assert(search_contains_of(sorted, 30) == true)
+    assert(search_contains_of(sorted, 99) == false)
+    val cmp30 = fn(x: i64) -> i64 => x - 30
+    val b_idx = search_binary_by(sorted, cmp30)!
+    assert(b_idx == 3)
+    val xs: []i64 = [-50, 10, -20, 40]
+    val abs_key = fn(x: i64) -> i64 => if x < 0 { 0 - x } else { x }
+    val max_abs = search_max_by_key(xs, abs_key)!
+    assert(max_abs == -50)
+    val eq_r = search_equal_range(sorted, 20)
+    assert(eq_r.0 == 1 && eq_r.1 == 3)
 }
 ```

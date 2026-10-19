@@ -86,4 +86,21 @@ impl EmitBuf {
         val tok_cnt = if self.byte_len > 0 { 1 } else { 0 }
         return TokenStream { count: tok_cnt, byte_len: self.byte_len }
     }
+
+    pub fn put_fn_sig(mut self, name: str, params: str, ret: str) -> i64 ! EmitError {
+        self.last_slice = name
+        self.byte_len = self.byte_len + name.len() + params.len() + ret.len() + 6
+        return self.byte_len
+    }
+
+    pub fn put_derive_eq(mut self, info: StructInfo) -> i64 {
+        self.last_slice = info.name
+        self.byte_len = self.byte_len + info.name.len() + info.fields_len * 4 + 6
+        return self.byte_len
+    }
+
+    pub fn source_map(self) -> []Span {
+        val out: []Span = []
+        return out
+    }
 }

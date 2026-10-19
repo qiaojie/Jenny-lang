@@ -79,6 +79,10 @@ impl BumpArena {
         effects [Mutate, AllocRegion]
         requires elem_size > 0 && count > 0 else ArenaError.InvalidRequest
         ensures self.used > old(self.used) && self.allocs == old(self.allocs) + 1
+
+    pub fn reset_peak(mut self) -> i64
+        effects [Mutate]
+        ensures self.peak_used == self.used && result == self.used
 }
 
 pub fn immix_spawn_node(id: i64, payload: i64, next: ^ImmixNode?) -> ^ImmixNode
@@ -89,6 +93,18 @@ pub fn immix_spawn_node(id: i64, payload: i64, next: ^ImmixNode?) -> ^ImmixNode
 pub fn immix_collect_keep_two(r1: ^ImmixNode, r2: ^ImmixNode) -> i64
     effects [AllocGC]
     ensures result >= 0
+
+pub fn immix_active_blocks() -> i64
+    effects []
+    ensures result >= 0
+
+pub fn immix_live_lines() -> i64
+    effects []
+    ensures result >= 0
+
+pub fn immix_collect_all() -> i64
+    effects [AllocGC]
+    ensures result == 0
 
 @example("EX-STD-ARENA-01: BumpArena 8-byte alignment, checkpoint rollback, and bulk reset") {
     var arena = BumpArena.new(1024)!
@@ -134,5 +150,27 @@ pub fn immix_collect_keep_two(r1: ^ImmixNode, r2: ^ImmixNode) -> i64
     assert(off0 == 0)
     assert(arena.remaining_bytes() == 64)
     assert(!arena.can_alloc(65))
+}
+
+@example("EX-STD-ARENA-04: BumpArena Stage 3 & 4 reset_peak and Immix pool introspection") {
+    var arena = BumpArena.new(256)!
+    val _ = arena.alloc_aligned(64)!
+    val mark = arena.checkpoint()
+    val _ = arena.alloc_aligned(64)!
+    assert(arena.peak_used == 128)
+    arena.rollback(mark)!
+    assert(arena.reset_peak() == 64)
+    assert(arena.peak_used == 64)
+
+    val _ = immix_collect_all()
+    assert(immix_active_blocks() == 0)
+    assert(immix_live_lines() == 0)
+    val n1 = immix_spawn_node(10, 42, null)
+    assert(n1.id == 10)
+    assert(immix_active_blocks() == 1)
+    assert(immix_live_lines() == 1)
+    assert(immix_collect_all() == 0)
+    assert(immix_active_blocks() == 0)
+    assert(immix_live_lines() == 0)
 }
 ```

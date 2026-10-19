@@ -153,3 +153,105 @@ pub fn sip13_hash_u64(key: SipKey, v: u64) -> u64 {
     return h.finish()
 }
 
+impl SipBuildHasher {
+    pub fn with_keys(k0: u64, k1: u64) -> SipBuildHasher {
+        return SipBuildHasher { k0: k0, k1: k1 }
+    }
+
+    pub fn new_random() -> SipBuildHasher ! HashError {
+        return SipBuildHasher { k0: 0x736F6D6570736575, k1: 0x646F72616E646F6D }
+    }
+
+    pub fn build_hasher(self) -> Hasher {
+        val sd: u64 = self.k0 ^ self.k1
+        return Hasher { state: sd, seed: sd }
+    }
+}
+
+impl SipHasher24 {
+    pub fn new_with_key(key: SipKey) -> SipHasher24 {
+        return SipHasher24 {
+            k0: key.k0,
+            k1: key.k1,
+            v0: key.k0 ^ 0x736F6D6570736575,
+            v1: key.k1 ^ 0x646F72616E646F6D,
+            v2: key.k0 ^ 0x6C7967656E657261,
+            v3: key.k1 ^ 0x7465646279746573,
+            tail: 0,
+            ntail: 0,
+            total_len: 0
+        }
+    }
+}
+
+pub fn sip24_hash_bytes(key: SipKey, data: []u8) -> u64 {
+    var h = SipHasher24.new_with_key(key)
+    var i: i64 = 0
+    while i < data.len() {
+        val v: u8 = data[i]
+        val shift: u64 = (h.ntail * 8).as<u64>()
+        h.tail = h.tail | (v.as<u64>() << shift)
+        h.ntail = h.ntail + 1
+        h.total_len = h.total_len + 1
+        if h.ntail == 8 {
+            val m: u64 = h.tail
+            h.v3 = h.v3 ^ m
+            var cr: i64 = 0
+            while cr < 2 {
+                h.v0 = h.v0 + h.v1
+                h.v1 = rotl64(h.v1, 13) ^ h.v0
+                h.v0 = rotl64(h.v0, 32)
+                h.v2 = h.v2 + h.v3
+                h.v3 = rotl64(h.v3, 16) ^ h.v2
+                h.v0 = h.v0 + h.v3
+                h.v3 = rotl64(h.v3, 21) ^ h.v0
+                h.v2 = h.v2 + h.v1
+                h.v1 = rotl64(h.v1, 17) ^ h.v2
+                h.v2 = rotl64(h.v2, 32)
+                cr = cr + 1
+            }
+            h.v0 = h.v0 ^ m
+            h.tail = 0
+            h.ntail = 0
+        }
+        i = i + 1
+    }
+    val b: u64 = ((h.total_len & 255).as<u64>() << 56) | h.tail
+    var v0: u64 = h.v0
+    var v1: u64 = h.v1
+    var v2: u64 = h.v2
+    var v3: u64 = h.v3
+    v3 = v3 ^ b
+    var cr2: i64 = 0
+    while cr2 < 2 {
+        v0 = v0 + v1
+        v1 = rotl64(v1, 13) ^ v0
+        v0 = rotl64(v0, 32)
+        v2 = v2 + v3
+        v3 = rotl64(v3, 16) ^ v2
+        v0 = v0 + v3
+        v3 = rotl64(v3, 21) ^ v0
+        v2 = v2 + v1
+        v1 = rotl64(v1, 17) ^ v2
+        v2 = rotl64(v2, 32)
+        cr2 = cr2 + 1
+    }
+    v0 = v0 ^ b
+    v2 = v2 ^ 255
+    var fr: i64 = 0
+    while fr < 4 {
+        v0 = v0 + v1
+        v1 = rotl64(v1, 13) ^ v0
+        v0 = rotl64(v0, 32)
+        v2 = v2 + v3
+        v3 = rotl64(v3, 16) ^ v2
+        v0 = v0 + v3
+        v3 = rotl64(v3, 21) ^ v0
+        v2 = v2 + v1
+        v1 = rotl64(v1, 17) ^ v2
+        v2 = rotl64(v2, 32)
+        fr = fr + 1
+    }
+    return v0 ^ v1 ^ v2 ^ v3
+}
+

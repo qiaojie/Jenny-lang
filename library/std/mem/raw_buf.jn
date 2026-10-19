@@ -94,4 +94,15 @@ impl RawBuf {
         }
         return true
     }
+
+    pub fn drop(own self) -> i64 {
+        val _ = rt_raw_free(self.ptr)
+        self.ptr = 0
+        self.cap = 0
+        return 0
+    }
+
+    pub fn compare_range(self, self_off: i64, other: RawBuf, other_off: i64, count: i64) -> i64 ! MemError {
+        return rt_raw_cmp(self.ptr, self_off, other.ptr, other_off, count)
+    }
 }

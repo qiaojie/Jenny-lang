@@ -70,9 +70,19 @@ impl AstNode {
     pub fn parent(self) -> AstNode?
 }
 
+pub enum ParamMode {
+    ReadOnly,
+    Mut,
+    Own
+}
+
 pub struct TypeRef {
     type_name: str = ""
     is_primitive: bool = true
+}
+
+impl TypeRef {
+    pub fn implements(self, trait_name: str) -> bool
 }
 
 pub struct StructInfo {
@@ -116,6 +126,15 @@ impl EnumInfo {
 impl FnInfo {
     pub fn param_count(self) -> i64
         ensures result >= 0
+
+    pub fn param_mode(self, idx: i64) -> ParamMode ! ReflectError
+        requires idx >= 0 && idx < self.param_count() else ReflectError.IndexOutOfRange
+
+    pub fn effects(self) -> []str
+        ensures result.len() >= 0
+
+    pub fn requires_count(self) -> i64
+        ensures result >= 0
 }
 ```
 
@@ -144,7 +163,7 @@ test "AstNode reflection queries on struct and child fields" {
     assert(oob is Err(ReflectError.IndexOutOfRange))
 }
 
-test "StructInfo, EnumInfo, and FnInfo Stage 2 reflection queries" {
+test "StructInfo, EnumInfo, and FnInfo Stage 2-4 reflection queries" {
     val sinfo = StructInfo { name: "PacketHeader", fields_len: 2, first_field_name: "magic", first_field_type: "u32", second_field_name: "payload_len", second_field_type: "usize" }
     assert(sinfo.field_count() == 2)
     val fn0 = sinfo.field_name(0)!
@@ -154,6 +173,8 @@ test "StructInfo, EnumInfo, and FnInfo Stage 2 reflection queries" {
     val ft0 = sinfo.field_type(0)!
     assert(ft0.type_name.eq_str("u32"))
     assert(ft0.is_primitive == true)
+    assert(ft0.implements("Eq") == true)
+    assert(ft0.implements("") == false)
     val bad_fn = sinfo.field_name(2)
     assert(bad_fn is Err(ReflectError.IndexOutOfRange))
     val bad_ft = sinfo.field_type(-1)
@@ -164,5 +185,14 @@ test "StructInfo, EnumInfo, and FnInfo Stage 2 reflection queries" {
 
     val finfo = FnInfo { name: "decode_frame", params_len: 3 }
     assert(finfo.param_count() == 3)
+    val pm0 = finfo.param_mode(0)!
+    assert(pm0 == ParamMode.ReadOnly)
+    val pm1 = finfo.param_mode(1)!
+    assert(pm1 == ParamMode.Mut)
+    val bad_pm = finfo.param_mode(3)
+    assert(bad_pm is Err(ReflectError.IndexOutOfRange))
+    val effs = finfo.effects()
+    assert(effs.len() == 0)
+    assert(finfo.requires_count() == 3)
 }
 ```

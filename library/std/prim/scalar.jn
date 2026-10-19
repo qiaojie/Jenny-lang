@@ -55,3 +55,47 @@ pub fn char_to_u32_scalar(c: char) -> u32 {
 pub fn char_from_digit_radix(num: u32, radix: u32) -> char ! ScalarError {
     return if num < 10 { (48 + num).as<char>() } else { (87 + num).as<char>() }
 }
+
+pub fn u8_reverse_bits(b: u8) -> u8 {
+    var x = b.as<i64>()
+    var rev = 0
+    var i = 0
+    while i < 8 {
+        rev = (rev << 1) | (x & 1)
+        x = x >> 1
+        i += 1
+    }
+    return rev.as<u8>()
+}
+
+pub fn u64_reverse_bits(x: u64) -> u64 {
+    var v = x
+    var rev: u64 = 0
+    var i = 0
+    while i < 64 {
+        rev = (rev << 1) | (v & (1).as<u64>())
+        v = v >> 1
+        i += 1
+    }
+    return rev
+}
+
+pub fn u8_escape_ascii_code(b: u8) -> i64 {
+    val code = b.as<i64>()
+    if code == 9 {
+        return 116
+    }
+    if code == 10 {
+        return 100 + 10
+    }
+    if code == 13 {
+        return 114
+    }
+    if code == 34 || code == 92 {
+        return code
+    }
+    if code >= 32 && code <= 126 {
+        return code
+    }
+    return -1
+}

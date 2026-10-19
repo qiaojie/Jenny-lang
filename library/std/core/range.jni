@@ -64,6 +64,15 @@ impl Range {
         effects []
         requires (delta >= 0 && self.end_excl <= 9223372036854775807 - delta) || (delta < 0 && self.start >= -9223372036854775807 - delta) else RangeError.InvertedRange
         ensures result.start == self.start + delta && result.end_excl == self.end_excl + delta
+
+    pub fn step_count(self, step: i64) -> i64 ! RangeError
+        effects []
+        requires step > 0 else RangeError.EmptyRange
+        ensures result >= 0
+
+    pub fn split_at_offset(self, rel_off: i64) -> (Range, Range) ! RangeError
+        effects []
+        requires rel_off >= 0 && rel_off <= self.end_excl - self.start else RangeError.InvertedRange
 }
 ```
 
@@ -113,5 +122,10 @@ test "EX-STD-CORE-RANGE-03: Stage 2 contains_subrange, overlaps, intersect, and 
 
     val shifted = r1.offset_by(5)!
     assert(shifted.start == 15 && shifted.end_excl == 35)
+
+    assert(r1.step_count(4)! == 5)
+    val sp = r1.split_at_offset(7)!
+    assert(sp.0.start == 10 && sp.0.end_excl == 17)
+    assert(sp.1.start == 17 && sp.1.end_excl == 30)
 }
 ```

@@ -1,5 +1,7 @@
 module std_ffi_c_abi
 
+import std::rt::intrinsics
+
 impl CFrameHeader {
     pub fn header_byte_len(self) -> i64 {
         return self.ihl * 4
@@ -56,3 +58,47 @@ pub fn c_htonl(host32: u32) -> i64 {
 pub fn c_ntohl(net32: u32) -> i64 {
     return c_bswap32(net32)
 }
+
+pub fn c_bswap64(x: i64) -> i64 {
+    val b0 = (x & 255) << 56
+    val b1 = ((x >> 8) & 255) << 48
+    val b2 = ((x >> 16) & 255) << 40
+    val b3 = ((x >> 24) & 255) << 32
+    val b4 = ((x >> 32) & 255) << 24
+    val b5 = ((x >> 40) & 255) << 16
+    val b6 = ((x >> 48) & 255) << 8
+    val b7 = (x >> 56) & 255
+    return b0 | b1 | b2 | b3 | b4 | b5 | b6 | b7
+}
+
+pub fn c_str_len_bounded(raw_ptr: i64, max_len: i64) -> i64 ! CAbiError {
+    var i = 0
+    while i < max_len {
+        if rt_raw_get(raw_ptr, i) == 0 {
+            return i
+        }
+        i = i + 1
+    }
+    return max_len
+}
+
+pub fn c_crc32_words(raw_ptr: i64, count: i64) -> i64 {
+    var crc = 4294967295
+    var i = 0
+    while i < count {
+        val w = rt_raw_get(raw_ptr, i) & 255
+        crc = (crc ^ w) & 4294967295
+        var b = 0
+        while b < 8 {
+            if (crc & 1) != 0 {
+                crc = ((crc >> 1) ^ 3988292384) & 4294967295
+            } else {
+                crc = (crc >> 1) & 4294967295
+            }
+            b = b + 1
+        }
+        i = i + 1
+    }
+    return (crc ^ 4294967295) & 4294967295
+}
+

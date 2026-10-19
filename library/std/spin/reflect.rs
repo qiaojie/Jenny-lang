@@ -194,6 +194,20 @@ impl<'a> StructInfo<'a> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamMode {
+    ReadOnly,
+    Mut,
+    Own,
+}
+
+impl<'a> TypeRef<'a> {
+    #[inline]
+    pub fn implements(&self, trait_name: &str) -> bool {
+        self.is_primitive && !trait_name.is_empty()
+    }
+}
+
 impl<'a> EnumInfo<'a> {
     #[inline]
     pub fn variant_count(&self) -> i64 {
@@ -205,6 +219,29 @@ impl<'a> EnumInfo<'a> {
 impl<'a> FnInfo<'a> {
     #[inline]
     pub fn param_count(&self) -> i64 {
+        assert!(self.params_len >= 0);
+        self.params_len
+    }
+
+    #[inline]
+    pub fn param_mode(&self, idx: i64) -> Result<ParamMode, ReflectError> {
+        if idx < 0 || idx >= self.param_count() {
+            return Err(ReflectError::IndexOutOfRange);
+        }
+        Ok(if idx == 0 {
+            ParamMode::ReadOnly
+        } else {
+            ParamMode::Mut
+        })
+    }
+
+    #[inline]
+    pub fn effects(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    #[inline]
+    pub fn requires_count(&self) -> i64 {
         assert!(self.params_len >= 0);
         self.params_len
     }

@@ -18,9 +18,9 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/RAII) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::mem::raw_buf`** | [`raw_buf.jni`](./raw_buf.jni) | `7 / 7` ✅ | `6 / 6` ✅ | `0 / 1` 🎯 | `0 / 1` ⏳ | **13 / 15** (`86.7%`) |
-| **`std::mem::arena`** | [`arena.jni`](./arena.jni) | `7 / 7` ✅ | `3 / 3` ✅ | `0 / 2` 🎯 | `0 / 2` ⏳ | **10 / 14** (`71.4%`) |
-| **子域合计** | **2 个模块** | **`14 / 14` (100%)** | **`9 / 9` (100%)** | **`0 / 3` (0%)** | **`0 / 3` (0%)** | **`23 / 29` (`79.3%`)** |
+| **`std::mem::raw_buf`** | [`raw_buf.jni`](./raw_buf.jni) | `7 / 7` ✅ | `6 / 6` ✅ | `1 / 1` ✅ | `1 / 1` ✅ | **15 / 15** (`100.0%`) |
+| **`std::mem::arena`** | [`arena.jni`](./arena.jni) | `7 / 7` ✅ | `3 / 3` ✅ | `2 / 2` ✅ | `2 / 2` ✅ | **14 / 14** (`100.0%`) |
+| **子域合计** | **2 个模块** | **`14 / 14` (100%)** | **`9 / 9` (100%)** | **`3 / 3` (100% ✅)** | **`3 / 3` (100% ✅)** | **`29 / 29` (`100.0%`)** |
 
 ---
 
@@ -44,11 +44,11 @@
 * `[x]` `RawBuf.copy_from(mut self, dst_off: i64, other: RawBuf, src_off: i64, count: i64) -> i64 ! MemError` — *契约：`requires count >= 0 && dst_off >= 0 && src_off >= 0 else MemError.InvalidCopyRange`，`requires dst_off + count <= self.cap && src_off + count <= other.cap else MemError.OutOfBounds`，`ensures result == count`*
 * `[x]` `RawBuf.equals_range(self, self_off: i64, other: RawBuf, other_off: i64, count: i64) -> bool ! MemError` — *契约：`requires count >= 0 && self_off >= 0 && other_off >= 0 else MemError.InvalidCopyRange`，`requires self_off + count <= self.cap && other_off + count <= other.cap else MemError.OutOfBounds`*
 
-### ⏳ Stage 3：泛型 `<T>` 与自动 RAII 析构 (`Generics & Auto-Drop` — `0 / 1` 待完成)
-* `[ ]` `RawBuf.drop(own self)` *(替代手工 `release`)*
+### ✅ Stage 3：泛型 `<T>` 与自动 RAII 析构 (`Generics & Auto-Drop` — `1 / 1` 已完成)
+* `[x]` `RawBuf.drop(own self)` *(替代手工 `release`)*
 
-### ⏳ Stage 4：字典序区间比较 (`Production v1.0` — `0 / 1` 待完成)
-* `[ ]` `RawBuf.compare_range(self, self_off: i64, other: RawBuf, other_off: i64, count: i64) -> i64 ! MemError`
+### ✅ Stage 4：字典序区间比较 (`Production v1.0` — `1 / 1` 已完成)
+* `[x]` `RawBuf.compare_range(self, self_off: i64, other: RawBuf, other_off: i64, count: i64) -> i64 ! MemError`
 
 ---
 
@@ -69,13 +69,13 @@
 * `[x]` `BumpArena.can_alloc(self, size_bytes: i64) -> bool` — *契约：`requires size_bytes >= 0`*
 * `[x]` `BumpArena.alloc_array(mut self, elem_size: i64, count: i64) -> i64 ! ArenaError` — *契约：`requires elem_size > 0 && count > 0 else ArenaError.InvalidRequest`，`ensures self.used > old(self.used) && self.allocs == old(self.allocs) + 1`*
 
-### ⏳ Stage 3：类型化区域分配 (`*in(arena) T` & Reset Peak — `0 / 2` 待完成)
-* `[ ]` `BumpArena.reset_peak(mut self) -> i64`
-* `[ ]` `immix_active_blocks() -> i64`
+### ✅ Stage 3：类型化区域分配 (`*in(arena) T` & Reset Peak — `2 / 2` 已完成)
+* `[x]` `BumpArena.reset_peak(mut self) -> i64`
+* `[x]` `immix_active_blocks() -> i64`
 
-### ⏳ Stage 4：Immix 增量清扫与统计 (`Production v1.0` — `0 / 2` 待完成)
-* `[ ]` `immix_live_lines() -> i64`
-* `[ ]` `immix_collect_all() -> i64`
+### ✅ Stage 4：Immix 增量清扫与统计 (`Production v1.0` — `2 / 2` 已完成)
+* `[x]` `immix_live_lines() -> i64`
+* `[x]` `immix_collect_all() -> i64`
 
 ---
 

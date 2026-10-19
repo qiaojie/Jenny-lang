@@ -101,4 +101,19 @@ impl Any {
     pub fn equals_scalar(&self, other: Any) -> bool {
         self.kind == other.kind && self.aux == other.aux && self.payload == other.payload
     }
+
+    pub fn from_str_handle(str_slot: i64) -> Any {
+        Any { kind: AnyKind::Str, aux: 0, payload: str_slot }
+    }
+
+    pub fn as_str_handle(&self) -> Result<i64, TypeError> {
+        if self.kind != AnyKind::Str {
+            return Err(TypeError::KindMismatch);
+        }
+        Ok(self.payload)
+    }
+
+    pub fn runtime_id(&self) -> i64 {
+        self.aux
+    }
 }

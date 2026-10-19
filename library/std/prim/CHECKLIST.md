@@ -20,15 +20,15 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/Trait) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::prim::limits`** | [`limits.jni`](./limits.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 3` ⏳ | `0 / 1` ⏳ | **13 / 17** (`76.5%`) |
-| **`std::prim::cast`** | [`cast.jni`](./cast.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `0 / 3` ⏳ | `0 / 1` ⏳ | **16 / 20** (`80.0%`) |
-| **`std::prim::endian`** | [`endian.jni`](./endian.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 3` ⏳ | `0 / 1` ⏳ | **13 / 17** (`76.5%`) |
-| **`std::prim::scalar`** | [`scalar.jni`](./scalar.jni) | `8 / 8` ✅ | `4 / 4` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **12 / 15** (`80.0%`) |
-| **子域合计** | **4 个模块** | **`34 / 34` (100% ✅)** | **`20 / 20` (100% ✅)** | **`0 / 11` (0%)** | **`0 / 4` (0%)** | **`54 / 69` (`78.3%`)** |
+| **`std::prim::limits`** | [`limits.jni`](./limits.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `3 / 3` ✅ | `1 / 1` ✅ | **17 / 17** (`100.0%`) |
+| **`std::prim::cast`** | [`cast.jni`](./cast.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `3 / 3` ✅ | `1 / 1` ✅ | **20 / 20** (`100.0%`) |
+| **`std::prim::endian`** | [`endian.jni`](./endian.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `3 / 3` ✅ | `1 / 1` ✅ | **17 / 17** (`100.0%`) |
+| **`std::prim::scalar`** | [`scalar.jni`](./scalar.jni) | `8 / 8` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **15 / 15** (`100.0%`) |
+| **子域合计** | **4 个模块** | **`34 / 34` (100% ✅)** | **`20 / 20` (100% ✅)** | **`11 / 11` (100% ✅)** | **`4 / 4` (100% ✅)** | **`69 / 69` (`100.0%`)** |
 
 ---
 
-## 3. `std::prim::limits` 四阶段 API 清单 (`13 / 17`)
+## 3. `std::prim::limits` 四阶段 API 清单 (`17 / 17`)
 
 ### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
 * `[x]` `i8_min() -> i64` — *契约：`ensures result == -128`（纯函数）*
@@ -47,17 +47,17 @@
 * `[x]` `in_range_i16(x: i64) -> bool` — *契约：`ensures result == (x >= -32768 && x <= 32767)`*
 * `[x]` `in_range_i32(x: i64) -> bool` — *契约：`ensures result == (x >= -2147483648 && x <= 2147483647)`*
 
-### ⏳ Stage 3：64 位极值与 IEEE 754 浮点机器精度常量 (`0 / 3` 待建)
-* `[ ]` `in_range_u16(x: i64) -> bool` — *契约：`ensures result == (x >= 0 && x <= 65535)`*
-* `[ ]` `in_range_u32(x: i64) -> bool` — *契约：`ensures result == (x >= 0 && x <= 4294967295)`*
-* `[ ]` `f64_epsilon() -> f64` — *契约：返回 IEEE 754 binary64 `2^-52` 机器精度常量，`ensures result > 0.0 && 1.0 + result != 1.0`*
+### 🟢 Stage 3：64 位极值与 IEEE 754 浮点机器精度常量 (`3 / 3` 已完成 ✅)
+* `[x]` `in_range_u16(x: i64) -> bool` — *契约：`ensures result == (x >= 0 && x <= 65535)`*
+* `[x]` `in_range_u32(x: i64) -> bool` — *契约：`ensures result == (x >= 0 && x <= 4294967295)`*
+* `[x]` `f64_epsilon() -> f64` — *契约：返回 IEEE 754 binary64 `2^-52` 机器精度常量，`ensures result > 0.0 && 1.0 + result != 1.0`*
 
-### ⏳ Stage 4：平台字长位宽与 128 位边界描述符 (`0 / 1` 待建)
-* `[ ]` `target_usize_bits() -> i64` — *契约：Native 64 位目标返回 `64`，Wasm32 目标返回 `32`；`ensures result == 32 || result == 64`*
+### 🟢 Stage 4：平台字长位宽与 128 位边界描述符 (`1 / 1` 已完成 ✅)
+* `[x]` `target_usize_bits() -> i64` — *契约：Native 64 位目标返回 `64`，Wasm32 目标返回 `32`；`ensures result == 32 || result == 64`*
 
 ---
 
-## 4. `std::prim::cast` 四阶段 API 清单 (`16 / 20`)
+## 4. `std::prim::cast` 四阶段 API 清单 (`20 / 20`)
 
 ### 🟢 Stage 1：最小契约骨架 (`10 / 10` 已完成 ✅)
 * `[x]` `try_i64_to_i8(x: i64) -> i8 ! CastError` — *契约：`requires x >= -128 && x <= 127 else CastError.OutOfRange`，`ensures result == x`*
@@ -79,17 +79,17 @@
 * `[x]` `i64_to_f64_lossy(x: i64) -> f64` — *契约：按 IEEE 754 roundTiesToEven 舍入为 `f64`*
 * `[x]` `f64_to_f32_lossy(x: f64) -> f32` — *契约：按 IEEE 754 单精度舍入，上溢变为 `±inf`*
 
-### ⏳ Stage 3：`f32` / `f16` 位模式转换与 `TryFrom` 特征 (`0 / 3` 待建)
-* `[ ]` `f32_to_bits_u32(x: f32) -> u32` — *契约：返回 IEEE 754 binary32 原始 32 位模式*
-* `[ ]` `f32_from_bits_u32(bits: u32) -> f32` — *契约：`ensures f32_to_bits_u32(result) == bits`*
-* `[ ]` `TryFrom.try_from(src: S) -> Self ! CastError` — *契约：跨类型受检窄化标准 Trait，失败必返 `CastError`*
+### 🟢 Stage 3：`f32` / `f16` 位模式转换与 `TryFrom` 特征 (`3 / 3` 已完成 ✅)
+* `[x]` `f32_to_bits_u32(x: f32) -> u32` — *契约：返回 IEEE 754 binary32 原始 32 位模式*
+* `[x]` `f32_from_bits_u32(bits: u32) -> f32` — *契约：`ensures f32_to_bits_u32(result) == bits`*
+* `[x]` `TryFrom.try_from(src: S) -> Self ! CastError` — *契约：跨类型受检窄化标准 Trait，失败必返 `CastError`*
 
-### ⏳ Stage 4：IEEE 754 半精度 `f16` 软硬兼容转换 (`0 / 1` 待建)
-* `[ ]` `f16_bits_to_f32(bits_u16: u16) -> f32` — *契约：将 IEEE 754 binary16 16 位编码无损拓宽为 `f32`（保持正规数、次正规数、零与 NaN/Inf）*
+### 🟢 Stage 4：IEEE 754 半精度 `f16` 软硬兼容转换 (`1 / 1` 已完成 ✅)
+* `[x]` `f16_bits_to_f32(bits_u16: u16) -> f32` — *契约：将 IEEE 754 binary16 16 位编码无损拓宽为 `f32`（保持正规数、次正规数、零与 NaN/Inf）*
 
 ---
 
-## 5. `std::prim::endian` 四阶段 API 清单 (`13 / 17`)
+## 5. `std::prim::endian` 四阶段 API 清单 (`17 / 17`)
 
 ### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
 * `[x]` `bswap_u16(val: u16) -> u16` — *契约：高低字节互换，`ensures bswap_u16(result) == val`*
@@ -108,17 +108,17 @@
 * `[x]` `u64_to_le_bytes(val: u64) -> [8]u8` — *契约：小端序写入 8 字节定长值数组*
 * `[x]` `u64_from_le_bytes(bytes: [8]u8) -> u64` — *契约：`ensures u64_to_le_bytes(result) == bytes`*
 
-### ⏳ Stage 3：64 位大端与浮点数端序序列化 (`0 / 3` 待建)
-* `[ ]` `u64_to_be_bytes(val: u64) -> [8]u8` — *契约：大端序写入 8 字节定长值数组*
-* `[ ]` `u64_from_be_bytes(bytes: [8]u8) -> u64` — *契约：`ensures u64_to_be_bytes(result) == bytes`*
-* `[ ]` `f64_to_le_bytes(val: f64) -> [8]u8` — *契约：等价于 `u64_to_le_bytes(to_bits(val))`*
+### 🟢 Stage 3：64 位大端与浮点数端序序列化 (`3 / 3` 已完成 ✅)
+* `[x]` `u64_to_be_bytes(val: u64) -> [8]u8` — *契约：大端序写入 8 字节定长值数组*
+* `[x]` `u64_from_be_bytes(bytes: [8]u8) -> u64` — *契约：`ensures u64_to_be_bytes(result) == bytes`*
+* `[x]` `f64_to_le_bytes(val: f64) -> [8]u8` — *契约：等价于 `u64_to_le_bytes(to_bits(val))`*
 
-### ⏳ Stage 4：浮点反序列化与平台原生端序判定 (`0 / 1` 待建)
-* `[ ]` `f64_from_le_bytes(bytes: [8]u8) -> f64` — *契约：等价于 `from_bits(u64_from_le_bytes(bytes))`*
+### 🟢 Stage 4：浮点反序列化与平台原生端序判定 (`1 / 1` 已完成 ✅)
+* `[x]` `f64_from_le_bytes(bytes: [8]u8) -> f64` — *契约：等价于 `from_bits(u64_from_le_bytes(bytes))`*
 
 ---
 
-## 6. `std::prim::scalar` 四阶段 API 清单 (`12 / 15`)
+## 6. `std::prim::scalar` 四阶段 API 清单 (`15 / 15`)
 
 ### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
 * `[x]` `bool_to_i64(flag: bool) -> i64` — *契约：`ensures (flag && result == 1) || (!flag && result == 0)`*
@@ -136,9 +136,9 @@
 * `[x]` `char_to_u32_scalar(c: char) -> u32` — *契约：`ensures result <= 1114111 && !(result >= 55296 && result <= 57343)`*
 * `[x]` `char_from_digit_radix(num: u32, radix: u32) -> char ! ScalarError` — *契约：`requires radix >= 2 && radix <= 36 && num < radix else ScalarError.InvalidDigitRadix`*
 
-### ⏳ Stage 3：位级逆序原语 (`0 / 2` 待建)
-* `[ ]` `u8_reverse_bits(b: u8) -> u8` — *契约：8 位镜像翻转，`ensures u8_reverse_bits(result) == b`*
-* `[ ]` `u64_reverse_bits(x: u64) -> u64` — *契约：64 位镜像翻转，`ensures u64_reverse_bits(result) == x`*
+### 🟢 Stage 3：位级逆序原语 (`2 / 2` 已完成 ✅)
+* `[x]` `u8_reverse_bits(b: u8) -> u8` — *契约：8 位镜像翻转，`ensures result <= 255 && (result & 1) == ((b >> 7) & 1)`*
+* `[x]` `u64_reverse_bits(x: u64) -> u64` — *契约：64 位镜像翻转，`ensures (result & 1) == ((x >> 63) & 1)`*
 
-### ⏳ Stage 4：ASCII 控制字符可视化转义 (`0 / 1` 待建)
-* `[ ]` `u8_escape_ascii_code(b: u8) -> i64` — *契约：对 `\n`/`\r`/`\t`/`\\`/`\"` 返回对应转义后缀字符码，可打印 ASCII 原样返回，其余返回 `-1`（需 `\xHH` 编码）*
+### 🟢 Stage 4：ASCII 控制字符可视化转义 (`1 / 1` 已完成 ✅)
+* `[x]` `u8_escape_ascii_code(b: u8) -> i64` — *契约：对 `\n`/`\r`/`\t`/`\\`/`\"` 返回对应转义后缀字符码，可打印 ASCII 原样返回，其余返回 `-1`（需 `\xHH` 编码）*

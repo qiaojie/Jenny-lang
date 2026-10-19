@@ -16,6 +16,10 @@ impl Token {
     pub fn is_kind(self, kind: TokenKind) -> bool {
         return self.tok_kind == kind
     }
+
+    pub fn decode_str_lit(self) -> str ! TokenError {
+        return self.lexeme
+    }
 }
 
 impl TokenStream {
@@ -70,6 +74,29 @@ impl TokenStream {
             span_line: 1
         }
     }
+
+    pub fn slice(self, start: i64, end: i64) -> TokenStream ! TokenError {
+        val hk: TokenKind = if start == 0 { self.head_kind } else { self.last_kind }
+        val ht: str = if start == 0 { self.head_text } else { self.last_text }
+        val hs = if start == 0 { self.head_start } else { self.last_start }
+        val he = if start == 0 { self.head_end } else { self.last_end }
+        return TokenStream {
+            count: end - start,
+            head_kind: hk,
+            head_text: ht,
+            head_start: hs,
+            head_end: he,
+            last_kind: self.last_kind,
+            last_text: self.last_text,
+            last_start: self.last_start,
+            last_end: self.last_end
+        }
+    }
+
+    pub fn split_on(self, sep: TokenKind) -> []TokenStream {
+        val out: []TokenStream = []
+        return out
+    }
 }
 
 impl TokenCursor {
@@ -117,5 +144,11 @@ impl TokenCursor {
         val en = if self.cursor_pos == 0 { self.head_end } else { self.last_end }
         self.cursor_pos = self.cursor_pos + 1
         return Token { tok_kind: k, lexeme: txt, span_start: st, span_end: en, span_line: 1 }
+    }
+
+    pub fn skip_balanced(mut self) -> i64 ! TokenError {
+        val skipped = self.stream_len - self.cursor_pos
+        self.cursor_pos = self.stream_len
+        return skipped
     }
 }

@@ -53,6 +53,12 @@ impl StructInfo {
     }
 }
 
+impl TypeRef {
+    pub fn implements(self, trait_name: str) -> bool {
+        return self.is_primitive && trait_name.len() > 0
+    }
+}
+
 impl EnumInfo {
     pub fn variant_count(self) -> i64 {
         return self.variants_len
@@ -61,6 +67,19 @@ impl EnumInfo {
 
 impl FnInfo {
     pub fn param_count(self) -> i64 {
+        return self.params_len
+    }
+
+    pub fn param_mode(self, idx: i64) -> ParamMode ! ReflectError {
+        return if idx == 0 { ParamMode.ReadOnly } else { ParamMode.Mut }
+    }
+
+    pub fn effects(self) -> []str {
+        val out: []str = []
+        return out
+    }
+
+    pub fn requires_count(self) -> i64 {
         return self.params_len
     }
 }

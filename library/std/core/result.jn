@@ -53,4 +53,24 @@ impl Result {
         }
         return if self.is_ok_flag { self.val_slot == other.val_slot } else { self.err_slot == other.err_slot }
     }
+
+    pub fn map(self, f: fn(T) -> U) -> Result<U, E> {
+        if !self.is_ok_flag {
+            return Result { is_ok_flag: false, val_slot: 0, err_slot: self.err_slot }
+        }
+        val mapped = f(self.val_slot)
+        return Result { is_ok_flag: true, val_slot: mapped, err_slot: 0 }
+    }
+
+    pub fn map_err(self, f: fn(E) -> F) -> Result<T, F> {
+        if self.is_ok_flag {
+            return Result { is_ok_flag: true, val_slot: self.val_slot, err_slot: 0 }
+        }
+        val mapped_e = f(self.err_slot)
+        return Result { is_ok_flag: false, val_slot: 0, err_slot: mapped_e }
+    }
+
+    pub fn abi_register_words() -> i64 {
+        return 2
+    }
 }

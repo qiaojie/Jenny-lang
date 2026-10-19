@@ -59,6 +59,16 @@ impl Option {
 
     pub fn equals(self, other: Option) -> bool
         effects []
+
+    pub fn map(self, f: fn(T) -> U) -> Option<U>
+        effects []
+
+    pub fn and_then(self, f: fn(T) -> Option<U>) -> Option<U>
+        effects []
+
+    pub fn niche_sizeof_ptr_opt() -> i64
+        effects []
+        ensures result == 8
 }
 ```
 
@@ -96,5 +106,14 @@ test "EX-STD-CORE-OPT-03: Option Stage 2 filter_ge, or_else_opt, zip_pair, and e
     assert(fallback.equals(b))
     val zp = a.zip_pair(b)!
     assert(zp.0 == 42 && zp.1 == 10)
+    val dbl = fn(x: i64) -> i64 => x * 2
+    val add8 = fn(x: i64) -> i64 => x + 8
+    val mapped = a.map(dbl)
+    assert(mapped.unwrap()! == 84)
+    val chained = a.and_then(add8)
+    assert(chained.unwrap()! == 50)
+    val none_mapped = n.map(dbl)
+    assert(none_mapped.is_none())
+    assert(Option.niche_sizeof_ptr_opt() == 8)
 }
 ```

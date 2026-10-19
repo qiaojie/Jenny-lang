@@ -79,3 +79,22 @@ pub fn char_from_digit_radix(num: u32, radix: u32) -> Result<char, ScalarError> 
         char::from_digit(num, radix).ok_or(ScalarError::InvalidDigitRadix)
     }
 }
+
+pub fn u8_reverse_bits(b: u8) -> u8 {
+    b.reverse_bits()
+}
+
+pub fn u64_reverse_bits(x: u64) -> u64 {
+    x.reverse_bits()
+}
+
+pub fn u8_escape_ascii_code(b: u8) -> i64 {
+    match b {
+        b'\t' => b't' as i64,
+        b'\n' => b'n' as i64,
+        b'\r' => b'r' as i64,
+        b'"' | b'\\' => b as i64,
+        32..=126 => b as i64,
+        _ => -1,
+    }
+}

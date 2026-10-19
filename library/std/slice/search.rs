@@ -75,3 +75,21 @@ pub fn search_position_by<F: Fn(i64) -> bool>(xs: &[i64], pred: F) -> Option<i64
     xs.iter().position(|&x| pred(x)).map(|i| i as i64)
 }
 
+pub fn search_contains_of<T: PartialEq>(xs: &[T], value: T) -> bool {
+    xs.contains(&value)
+}
+
+pub fn search_binary_by<T: Copy, F: Fn(T) -> i64>(xs: &[T], cmp: F) -> Result<i64, SliceError> {
+    xs.binary_search_by(|&x| cmp(x).cmp(&0))
+        .map(|i| i as i64)
+        .map_err(|_| SliceError::NotFound)
+}
+
+pub fn search_max_by_key<T: Copy, F: Fn(T) -> i64>(xs: &[T], key: F) -> Result<T, SliceError> {
+    xs.iter().copied().max_by_key(|&x| key(x)).ok_or(SliceError::Empty)
+}
+
+pub fn search_equal_range(xs: &[i64], value: i64) -> (i64, i64) {
+    (search_lower_bound(xs, value), search_upper_bound(xs, value))
+}
+
