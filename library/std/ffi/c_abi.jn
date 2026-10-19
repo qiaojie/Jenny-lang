@@ -30,3 +30,29 @@ pub fn union_high16(u: CWord32Union) -> i64 {
 pub fn union_as_signed(u: CWord32Union) -> i64 {
     return u.signed_i32
 }
+
+pub fn c_bswap16(x: u32) -> i64 ! CAbiError {
+    val lo = (x & 255) << 8
+    val hi = (x >> 8) & 255
+    return lo | hi
+}
+
+pub fn c_htons(host16: u32) -> i64 ! CAbiError {
+    val lo = (host16 & 255) << 8
+    val hi = (host16 >> 8) & 255
+    return lo | hi
+}
+
+pub fn c_ntohs(net16: u32) -> i64 ! CAbiError {
+    val lo = (net16 & 255) << 8
+    val hi = (net16 >> 8) & 255
+    return lo | hi
+}
+
+pub fn c_htonl(host32: u32) -> i64 {
+    return c_bswap32(host32)
+}
+
+pub fn c_ntohl(net32: u32) -> i64 {
+    return c_bswap32(net32)
+}

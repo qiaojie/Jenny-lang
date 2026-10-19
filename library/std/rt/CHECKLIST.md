@@ -17,7 +17,7 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/并发) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::rt::intrinsics`** | [`intrinsics.jni`](./intrinsics.jni) | `22 / 22` ✅ | `0 / 5` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **22 / 32** (`68.8%`) |
+| **`std::rt::intrinsics`** | [`intrinsics.jni`](./intrinsics.jni) | `22 / 22` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 2` ⏳ | **27 / 32** (`84.4%`) |
 
 ---
 
@@ -47,13 +47,13 @@
 * `[x]` `rt_gc_begin_mark() -> i64`
 * `[x]` `rt_gc_sweep_epoch() -> i64`
 
-### 🎯 Stage 2：生产核心方法面补齐 (`Core Production APIs` — `0 / 5` 待完成)
+### 🟢 Stage 2：生产核心方法面补齐 (`Core Production APIs` — `5 / 5` 已完成 ✅)
 > **意图说明**：支撑上层 `RawBuf` 的批量填充/字典序块比较，以及 `StrSliceView` / `FmtBuffer` 的按字节索引与定点小数格式化。
-* `[ ]` `rt_raw_fill(raw_ptr: i64, dst_off: i64, count: i64, val: i64) -> i64` — *契约：`requires raw_ptr != 0 && dst_off >= 0 && count >= 0`，`ensures result == count`*
-* `[ ]` `rt_raw_cmp(p1: i64, off1: i64, p2: i64, off2: i64, count: i64) -> i64` — *契约：`requires count >= 0 && off1 >= 0 && off2 >= 0`，`ensures result >= -1 && result <= 1`*
-* `[ ]` `rt_str_byte_at(s: str, idx: i64) -> i64` — *契约：`requires idx >= 0 && idx < s.len()`，`ensures result >= 0 && result <= 255`*
-* `[ ]` `rt_raw_put_ascii_byte(raw_ptr: i64, write_off: i64, ch: i64) -> i64` — *契约：`requires raw_ptr != 0 && write_off >= 0 && ch >= 0 && ch <= 127`，`ensures result == write_off + 1`*
-* `[ ]` `rt_raw_put_fixed_dec(raw_ptr: i64, write_off: i64, scaled_val: i64, frac_digits: i64) -> i64` — *契约：`requires raw_ptr != 0 && write_off >= 0 && frac_digits >= 1 && frac_digits <= 6`，`ensures result > write_off`*
+* `[x]` `rt_raw_fill(raw_ptr: i64, dst_off: i64, count: i64, val: i64) -> i64` — *契约：`requires raw_ptr != 0 && dst_off >= 0 && count >= 0`，`ensures result == count`*
+* `[x]` `rt_raw_cmp(p1: i64, off1: i64, p2: i64, off2: i64, count: i64) -> i64` — *契约：`requires count >= 0 && off1 >= 0 && off2 >= 0`，`ensures result >= -1 && result <= 1`*
+* `[x]` `rt_str_byte_at(s: str, idx: i64) -> i64` — *契约：`requires idx >= 0 && idx < s.len()`，`ensures result >= 0 && result <= 255`*
+* `[x]` `rt_raw_put_ascii_byte(raw_ptr: i64, write_off: i64, ch: i64) -> i64` — *契约：`requires raw_ptr != 0 && write_off >= 0 && ch >= 0 && ch <= 127`，`ensures result == write_off + 1`*
+* `[x]` `rt_raw_put_fixed_dec(raw_ptr: i64, write_off: i64, scaled_val: i64, frac_digits: i64) -> i64` — *契约：`requires raw_ptr != 0 && write_off >= 0 && frac_digits >= 1 && frac_digits <= 6`，`ensures result > write_off`*
 
 ### ⏳ Stage 3：UTF-8 码点与原子同步原语 (`UTF-8 & Atomics` — `0 / 3` 待完成)
 * `[ ]` `rt_utf8_validate(s: str) -> bool`

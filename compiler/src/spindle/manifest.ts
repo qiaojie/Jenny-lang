@@ -11,6 +11,10 @@ import {
 export const STD_DIR: string = path.join(ROOT_DIR, "library", "std");
 
 export const STD_MOD_ORDER: string[] = [
+  "std::prim::limits",
+  "std::prim::cast",
+  "std::prim::endian",
+  "std::prim::scalar",
   "std::rt::intrinsics",
   "std::ffi::c_abi",
   "std::mem::raw_buf",

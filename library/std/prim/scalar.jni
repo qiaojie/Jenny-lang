@@ -1,0 +1,76 @@
+# `std::prim::scalar` — 布尔与单字节 ASCII / 十六进制标量分类契约 (`Boolean & Byte Scalar Primitives`)
+
+`std::prim::scalar` 封装零堆分配的布尔代数转换、单字节 `u8` ASCII 范围判定以及十六进制半字节（Nibble `0..=15`）编解码原语：
+1. **布尔受检解码 (`bool_from_i64`)**：拒绝将非 `0`/`1` 整数静默视为 `true`，违法输入确定性返回 `ScalarError.InvalidBoolBit`；
+2. **十六进制半字节契约 (`u8_hex_nibble_value` / `u8_to_hex_*`)**：提供完备的输入域守卫与输出范围后置保证。
+
+```jenny_decl
+module std_prim_scalar
+
+pub error ScalarError {
+    InvalidBoolBit,
+    InvalidHexByte,
+    InvalidNibble,
+    InvalidScalarValue,
+    InvalidDigitRadix,
+}
+
+pub fn bool_to_i64(flag: bool) -> i64
+    effects []
+    ensures (flag && result == 1) || (!flag && result == 0)
+
+pub fn bool_from_i64(val: i64) -> bool ! ScalarError
+    effects []
+    requires val == 0 || val == 1 else ScalarError.InvalidBoolBit
+    ensures result == (val == 1)
+
+pub fn bool_xor(a: bool, b: bool) -> bool
+    effects []
+    ensures result == (a != b)
+
+pub fn u8_is_ascii(b: u8) -> bool
+    effects []
+    ensures result == (b <= 127)
+
+pub fn u8_is_ascii_hexdigit(b: u8) -> bool
+    effects []
+    ensures result == ((b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102))
+
+pub fn u8_hex_nibble_value(b: u8) -> u8 ! ScalarError
+    effects []
+    requires (b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102) else ScalarError.InvalidHexByte
+    ensures result <= 15
+
+pub fn u8_to_hex_lower(nibble: u8) -> u8 ! ScalarError
+    effects []
+    requires nibble <= 15 else ScalarError.InvalidNibble
+    ensures (result >= 48 && result <= 57) || (result >= 97 && result <= 102)
+
+pub fn u8_to_hex_upper(nibble: u8) -> u8 ! ScalarError
+    effects []
+    requires nibble <= 15 else ScalarError.InvalidNibble
+    ensures (result >= 48 && result <= 57) || (result >= 65 && result <= 70)
+```
+
+```jenny_test
+bool_to_i64(true) => 1
+bool_to_i64(false) => 0
+bool_from_i64(1) => true
+bool_from_i64(0) => false
+bool_from_i64(2) => err(ScalarError.InvalidBoolBit)
+bool_xor(true, false) => true
+bool_xor(true, true) => false
+u8_is_ascii(65) => true
+u8_is_ascii(200) => false
+u8_is_ascii_hexdigit(48) => true
+u8_is_ascii_hexdigit(102) => true
+u8_is_ascii_hexdigit(103) => false
+u8_hex_nibble_value(48) => 0
+u8_hex_nibble_value(65) => 10
+u8_hex_nibble_value(102) => 15
+u8_hex_nibble_value(120) => err(ScalarError.InvalidHexByte)
+u8_to_hex_lower(10) => 97
+u8_to_hex_lower(16) => err(ScalarError.InvalidNibble)
+u8_to_hex_upper(10) => 65
+u8_to_hex_upper(15) => 70
+```

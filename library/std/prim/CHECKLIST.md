@@ -20,25 +20,25 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/Trait) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::prim::limits`** | [`limits.jni`](./limits.jni) | `0 / 8` 🎯 | `0 / 5` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **0 / 17** (`0.0%`) |
-| **`std::prim::cast`** | [`cast.jni`](./cast.jni) | `0 / 10` 🎯 | `0 / 6` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **0 / 20** (`0.0%`) |
-| **`std::prim::endian`** | [`endian.jni`](./endian.jni) | `0 / 8` 🎯 | `0 / 5` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **0 / 17** (`0.0%`) |
-| **`std::prim::scalar`** | [`scalar.jni`](./scalar.jni) | `0 / 8` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 15** (`0.0%`) |
-| **子域合计** | **4 个模块** | **`0 / 34` (0%)** | **`0 / 20` (0%)** | **`0 / 11` (0%)** | **`0 / 4` (0%)** | **`0 / 69` (`0.0%`)** |
+| **`std::prim::limits`** | [`limits.jni`](./limits.jni) | `8 / 8` ✅ | `0 / 5` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **8 / 17** (`47.1%`) |
+| **`std::prim::cast`** | [`cast.jni`](./cast.jni) | `10 / 10` ✅ | `0 / 6` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **10 / 20** (`50.0%`) |
+| **`std::prim::endian`** | [`endian.jni`](./endian.jni) | `8 / 8` ✅ | `0 / 5` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **8 / 17** (`47.1%`) |
+| **`std::prim::scalar`** | [`scalar.jni`](./scalar.jni) | `8 / 8` ✅ | `0 / 4` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **8 / 15** (`53.3%`) |
+| **子域合计** | **4 个模块** | **`34 / 34` (100% ✅)** | **`0 / 20` (0%)** | **`0 / 11` (0%)** | **`0 / 4` (0%)** | **`34 / 69` (`49.3%`)** |
 
 ---
 
-## 3. `std::prim::limits` 四阶段 API 清单 (`0 / 17`)
+## 3. `std::prim::limits` 四阶段 API 清单 (`8 / 17`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待建)
-* `[ ]` `i8_min() -> i64` — *契约：`ensures result == -128`（纯函数）*
-* `[ ]` `i8_max() -> i64` — *契约：`ensures result == 127`（纯函数）*
-* `[ ]` `u8_max() -> i64` — *契约：`ensures result == 255`（纯函数）*
-* `[ ]` `i16_min() -> i64` — *契约：`ensures result == -32768`（纯函数）*
-* `[ ]` `i16_max() -> i64` — *契约：`ensures result == 32767`（纯函数）*
-* `[ ]` `u16_max() -> i64` — *契约：`ensures result == 65535`（纯函数）*
-* `[ ]` `i32_min() -> i64` — *契约：`ensures result == -2147483648`（纯函数）*
-* `[ ]` `i32_max() -> i64` — *契约：`ensures result == 2147483647`（纯函数）*
+### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
+* `[x]` `i8_min() -> i64` — *契约：`ensures result == -128`（纯函数）*
+* `[x]` `i8_max() -> i64` — *契约：`ensures result == 127`（纯函数）*
+* `[x]` `u8_max() -> i64` — *契约：`ensures result == 255`（纯函数）*
+* `[x]` `i16_min() -> i64` — *契约：`ensures result == -32768`（纯函数）*
+* `[x]` `i16_max() -> i64` — *契约：`ensures result == 32767`（纯函数）*
+* `[x]` `u16_max() -> i64` — *契约：`ensures result == 65535`（纯函数）*
+* `[x]` `i32_min() -> i64` — *契约：`ensures result == -2147483648`（纯函数）*
+* `[x]` `i32_max() -> i64` — *契约：`ensures result == 2147483647`（纯函数）*
 
 ### ⏳ Stage 2：32/64 位无符号上限与位宽范围判定 (`0 / 5` 待建)
 * `[ ]` `u32_max() -> i64` — *契约：`ensures result == 4294967295`（纯函数）*
@@ -57,19 +57,19 @@
 
 ---
 
-## 4. `std::prim::cast` 四阶段 API 清单 (`0 / 20`)
+## 4. `std::prim::cast` 四阶段 API 清单 (`10 / 20`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 10` 待建)
-* `[ ]` `try_i64_to_i8(x: i64) -> i8 ! CastError` — *契约：`requires x >= -128 && x <= 127 else CastError.OutOfRange`，`ensures result == x`*
-* `[ ]` `try_i64_to_u8(x: i64) -> u8 ! CastError` — *契约：`requires x >= 0 && x <= 255 else CastError.OutOfRange`，`ensures result == x`*
-* `[ ]` `try_i64_to_i16(x: i64) -> i16 ! CastError` — *契约：`requires x >= -32768 && x <= 32767 else CastError.OutOfRange`，`ensures result == x`*
-* `[ ]` `try_i64_to_u16(x: i64) -> u16 ! CastError` — *契约：`requires x >= 0 && x <= 65535 else CastError.OutOfRange`，`ensures result == x`*
-* `[ ]` `try_i64_to_i32(x: i64) -> i32 ! CastError` — *契约：`requires x >= -2147483648 && x <= 2147483647 else CastError.OutOfRange`，`ensures result == x`*
-* `[ ]` `try_i64_to_u32(x: i64) -> u32 ! CastError` — *契约：`requires x >= 0 && x <= 4294967295 else CastError.OutOfRange`，`ensures result == x`*
-* `[ ]` `try_i64_to_usize(x: i64) -> usize ! CastError` — *契约：`requires x >= 0 else CastError.NegativeToUnsigned`*
-* `[ ]` `sat_i64_to_u8(x: i64) -> u8` — *契约：小于 `0` 钳制为 `0`，大于 `255` 钳制为 `255`；`ensures result >= 0 && result <= 255`*
-* `[ ]` `sat_i64_to_i32(x: i64) -> i32` — *契约：超出 `i32` 范围时钳制到 `i32_min()` / `i32_max()`*
-* `[ ]` `trunc_i64_to_u8(x: i64) -> u8` — *契约：显式保留最低 8 位 `x & 0xFF`，`ensures result >= 0 && result <= 255`*
+### 🟢 Stage 1：最小契约骨架 (`10 / 10` 已完成 ✅)
+* `[x]` `try_i64_to_i8(x: i64) -> i8 ! CastError` — *契约：`requires x >= -128 && x <= 127 else CastError.OutOfRange`，`ensures result == x`*
+* `[x]` `try_i64_to_u8(x: i64) -> u8 ! CastError` — *契约：`requires x >= 0 && x <= 255 else CastError.OutOfRange`，`ensures result == x`*
+* `[x]` `try_i64_to_i16(x: i64) -> i16 ! CastError` — *契约：`requires x >= -32768 && x <= 32767 else CastError.OutOfRange`，`ensures result == x`*
+* `[x]` `try_i64_to_u16(x: i64) -> u16 ! CastError` — *契约：`requires x >= 0 && x <= 65535 else CastError.OutOfRange`，`ensures result == x`*
+* `[x]` `try_i64_to_i32(x: i64) -> i32 ! CastError` — *契约：`requires x >= -2147483648 && x <= 2147483647 else CastError.OutOfRange`，`ensures result == x`*
+* `[x]` `try_i64_to_u32(x: i64) -> u32 ! CastError` — *契约：`requires x >= 0 && x <= 4294967295 else CastError.OutOfRange`，`ensures result == x`*
+* `[x]` `try_i64_to_usize(x: i64) -> usize ! CastError` — *契约：`requires x >= 0 else CastError.NegativeToUnsigned`*
+* `[x]` `sat_i64_to_u8(x: i64) -> u8` — *契约：小于 `0` 钳制为 `0`，大于 `255` 钳制为 `255`；`ensures result >= 0 && result <= 255`*
+* `[x]` `sat_i64_to_i32(x: i64) -> i32` — *契约：超出 `i32` 范围时钳制到 `i32_min()` / `i32_max()`*
+* `[x]` `trunc_i64_to_u8(x: i64) -> u8` — *契约：显式保留最低 8 位 `x & 0xFF`，`ensures result >= 0 && result <= 255`*
 
 ### ⏳ Stage 2：低位截断与浮点-整数受检互转 (`0 / 6` 待建)
 * `[ ]` `trunc_i64_to_u16(x: i64) -> u16` — *契约：显式保留最低 16 位 `x & 0xFFFF`*
@@ -89,17 +89,17 @@
 
 ---
 
-## 5. `std::prim::endian` 四阶段 API 清单 (`0 / 17`)
+## 5. `std::prim::endian` 四阶段 API 清单 (`8 / 17`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待建)
-* `[ ]` `bswap_u16(val: u16) -> u16` — *契约：高低字节互换，`ensures bswap_u16(result) == val`*
-* `[ ]` `bswap_u32(val: u32) -> u32` — *契约：4 字节逆序翻转，`ensures bswap_u32(result) == val`*
-* `[ ]` `bswap_u64(val: u64) -> u64` — *契约：8 字节逆序翻转，`ensures bswap_u64(result) == val`*
-* `[ ]` `u16_to_le_bytes(val: u16) -> (u8, u8)` — *契约：返回 `(低字节, 高字节)`*
-* `[ ]` `u16_from_le_bytes(b0: u8, b1: u8) -> u16` — *契约：`ensures result == b0 + (b1 << 8)`*
-* `[ ]` `u16_to_be_bytes(val: u16) -> (u8, u8)` — *契约：返回 `(高字节, 低字节)`*
-* `[ ]` `u16_from_be_bytes(b0: u8, b1: u8) -> u16` — *契约：`ensures result == (b0 << 8) + b1`*
-* `[ ]` `u32_to_le_bytes(val: u32) -> [4]u8` — *契约：小端序写入 4 字节定长值数组*
+### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
+* `[x]` `bswap_u16(val: u16) -> u16` — *契约：高低字节互换，`ensures bswap_u16(result) == val`*
+* `[x]` `bswap_u32(val: u32) -> u32` — *契约：4 字节逆序翻转，`ensures bswap_u32(result) == val`*
+* `[x]` `bswap_u64(val: u64) -> u64` — *契约：8 字节逆序翻转，`ensures bswap_u64(result) == val`*
+* `[x]` `u16_to_le_bytes(val: u16) -> (u8, u8)` — *契约：返回 `(低字节, 高字节)`*
+* `[x]` `u16_from_le_bytes(b0: u8, b1: u8) -> u16` — *契约：`ensures result == b0 + (b1 << 8)`*
+* `[x]` `u16_to_be_bytes(val: u16) -> (u8, u8)` — *契约：返回 `(高字节, 低字节)`*
+* `[x]` `u16_from_be_bytes(b0: u8, b1: u8) -> u16` — *契约：`ensures result == (b0 << 8) + b1`*
+* `[x]` `u32_to_le_bytes(val: u32) -> [4]u8` — *契约：小端序写入 4 字节定长值数组*
 
 ### ⏳ Stage 2：32/64 位定长字节数组互转 (`0 / 5` 待建)
 * `[ ]` `u32_from_le_bytes(bytes: [4]u8) -> u32` — *契约：`ensures u32_to_le_bytes(result) == bytes`*
@@ -118,17 +118,17 @@
 
 ---
 
-## 6. `std::prim::scalar` 四阶段 API 清单 (`0 / 15`)
+## 6. `std::prim::scalar` 四阶段 API 清单 (`8 / 15`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待建)
-* `[ ]` `bool_to_i64(flag: bool) -> i64` — *契约：`ensures (flag && result == 1) || (!flag && result == 0)`*
-* `[ ]` `bool_from_i64(val: i64) -> bool ! ScalarError` — *契约：`requires val == 0 || val == 1 else ScalarError.InvalidBoolBit`，`ensures result == (val == 1)`*
-* `[ ]` `bool_xor(a: bool, b: bool) -> bool` — *契约：`ensures result == (a != b)`*
-* `[ ]` `u8_is_ascii(b: u8) -> bool` — *契约：`ensures result == (b <= 127)`*
-* `[ ]` `u8_is_ascii_hexdigit(b: u8) -> bool` — *契约：仅 `0-9`、`a-f`、`A-F` 返回 `true`*
-* `[ ]` `u8_hex_nibble_value(b: u8) -> u8 ! ScalarError` — *契约：`requires u8_is_ascii_hexdigit(b) else ScalarError.InvalidHexByte`，`ensures result <= 15`*
-* `[ ]` `u8_to_hex_lower(nibble: u8) -> u8 ! ScalarError` — *契约：`requires nibble <= 15 else ScalarError.InvalidNibble`*
-* `[ ]` `u8_to_hex_upper(nibble: u8) -> u8 ! ScalarError` — *契约：`requires nibble <= 15 else ScalarError.InvalidNibble`*
+### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
+* `[x]` `bool_to_i64(flag: bool) -> i64` — *契约：`ensures (flag && result == 1) || (!flag && result == 0)`*
+* `[x]` `bool_from_i64(val: i64) -> bool ! ScalarError` — *契约：`requires val == 0 || val == 1 else ScalarError.InvalidBoolBit`，`ensures result == (val == 1)`*
+* `[x]` `bool_xor(a: bool, b: bool) -> bool` — *契约：`ensures result == (a != b)`*
+* `[x]` `u8_is_ascii(b: u8) -> bool` — *契约：`ensures result == (b <= 127)`*
+* `[x]` `u8_is_ascii_hexdigit(b: u8) -> bool` — *契约：仅 `0-9`、`a-f`、`A-F` 返回 `true`*
+* `[x]` `u8_hex_nibble_value(b: u8) -> u8 ! ScalarError` — *契约：`requires u8_is_ascii_hexdigit(b) else ScalarError.InvalidHexByte`，`ensures result <= 15`*
+* `[x]` `u8_to_hex_lower(nibble: u8) -> u8 ! ScalarError` — *契约：`requires nibble <= 15 else ScalarError.InvalidNibble`*
+* `[x]` `u8_to_hex_upper(nibble: u8) -> u8 ! ScalarError` — *契约：`requires nibble <= 15 else ScalarError.InvalidNibble`*
 
 ### ⏳ Stage 2：双十六进制字节合成与 `char` 标量互转 (`0 / 4` 待建)
 * `[ ]` `u8_from_hex_pair(hi_ascii: u8, lo_ascii: u8) -> u8 ! ScalarError` — *契约：将两个 ASCII 十六进制字符合成 1 个 `u8` 字节*

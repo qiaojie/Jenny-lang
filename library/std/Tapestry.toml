@@ -11,6 +11,10 @@ description = "Spinning Jenny Standard Library (v0.2-alpha2: std::{rt, ffi, mem,
 allow_effects = []
 
 [modules]
+"std::prim::limits"           = { jni = "prim/limits.jni",           jn = "prim/limits.jn",           rs = "prim/limits.rs" }
+"std::prim::cast"             = { jni = "prim/cast.jni",             jn = "prim/cast.jn",             rs = "prim/cast.rs" }
+"std::prim::endian"           = { jni = "prim/endian.jni",           jn = "prim/endian.jn",           rs = "prim/endian.rs" }
+"std::prim::scalar"           = { jni = "prim/scalar.jni",           jn = "prim/scalar.jn",           rs = "prim/scalar.rs" }
 "std::rt::intrinsics"         = { jni = "rt/intrinsics.jni",         jn = "rt/intrinsics.jn",         rs = "rt/intrinsics.rs" }
 "std::ffi::c_abi"             = { jni = "ffi/c_abi.jni",             jn = "ffi/c_abi.jn",             rs = "ffi/c_abi.rs" }
 "std::mem::raw_buf"           = { jni = "mem/raw_buf.jni",           jn = "mem/raw_buf.jn",           rs = "mem/raw_buf.rs" }

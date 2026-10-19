@@ -1,0 +1,33 @@
+module std_prim_limits
+
+pub fn i8_min() -> i64 {
+    return -128
+}
+
+pub fn i8_max() -> i64 {
+    return 127
+}
+
+pub fn u8_max() -> i64 {
+    return 255
+}
+
+pub fn i16_min() -> i64 {
+    return -32768
+}
+
+pub fn i16_max() -> i64 {
+    return 32767
+}
+
+pub fn u16_max() -> i64 {
+    return 65535
+}
+
+pub fn i32_min() -> i64 {
+    return -2147483648
+}
+
+pub fn i32_max() -> i64 {
+    return 2147483647
+}

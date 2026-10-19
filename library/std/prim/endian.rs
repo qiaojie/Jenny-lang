@@ -1,0 +1,35 @@
+// Rust 2024 reference parity for `std::prim::endian`
+
+pub fn bswap_u16(val: u16) -> u16 {
+    val.swap_bytes()
+}
+
+pub fn bswap_u32(val: u32) -> u32 {
+    val.swap_bytes()
+}
+
+pub fn bswap_u64(val: u64) -> u64 {
+    val.swap_bytes()
+}
+
+pub fn u16_to_le_bytes(val: u16) -> (u8, u8) {
+    let [b0, b1] = val.to_le_bytes();
+    (b0, b1)
+}
+
+pub fn u16_from_le_bytes(b0: u8, b1: u8) -> u16 {
+    u16::from_le_bytes([b0, b1])
+}
+
+pub fn u16_to_be_bytes(val: u16) -> (u8, u8) {
+    let [b0, b1] = val.to_be_bytes();
+    (b0, b1)
+}
+
+pub fn u16_from_be_bytes(b0: u8, b1: u8) -> u16 {
+    u16::from_be_bytes([b0, b1])
+}
+
+pub fn u32_to_le_bytes(val: u32) -> [u8; 4] {
+    val.to_le_bytes()
+}

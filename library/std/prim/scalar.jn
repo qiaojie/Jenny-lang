@@ -1,0 +1,39 @@
+module std_prim_scalar
+
+pub fn bool_to_i64(flag: bool) -> i64 {
+    return if flag { 1 } else { 0 }
+}
+
+pub fn bool_from_i64(val: i64) -> bool ! ScalarError {
+    return val == 1
+}
+
+pub fn bool_xor(a: bool, b: bool) -> bool {
+    return a != b
+}
+
+pub fn u8_is_ascii(b: u8) -> bool {
+    return b <= 127
+}
+
+pub fn u8_is_ascii_hexdigit(b: u8) -> bool {
+    return (b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102)
+}
+
+pub fn u8_hex_nibble_value(b: u8) -> u8 ! ScalarError {
+    if b >= 48 && b <= 57 {
+        return (b - 48).as<u8>()
+    }
+    if b >= 65 && b <= 70 {
+        return (b - 65 + 10).as<u8>()
+    }
+    return (b - 97 + 10).as<u8>()
+}
+
+pub fn u8_to_hex_lower(nibble: u8) -> u8 ! ScalarError {
+    return if nibble < 10 { (48 + nibble).as<u8>() } else { (87 + nibble).as<u8>() }
+}
+
+pub fn u8_to_hex_upper(nibble: u8) -> u8 ! ScalarError {
+    return if nibble < 10 { (48 + nibble).as<u8>() } else { (55 + nibble).as<u8>() }
+}

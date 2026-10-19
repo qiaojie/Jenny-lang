@@ -106,6 +106,24 @@ pub fn c_adler32_words(raw_ptr: i64, count: i64) -> i64
     effects [FFI]
     ensures result > 0
 
+pub fn c_bswap16(x: u32) -> i64 ! CAbiError
+    requires x >= 0 && x <= 65535 else CAbiError.BitfieldOverflow
+    ensures result >= 0 && result <= 65535
+
+pub fn c_htons(host16: u32) -> i64 ! CAbiError
+    requires host16 >= 0 && host16 <= 65535 else CAbiError.BitfieldOverflow
+    ensures result >= 0 && result <= 65535
+
+pub fn c_ntohs(net16: u32) -> i64 ! CAbiError
+    requires net16 >= 0 && net16 <= 65535 else CAbiError.BitfieldOverflow
+    ensures result >= 0 && result <= 65535
+
+pub fn c_htonl(host32: u32) -> i64
+    ensures result >= 0
+
+pub fn c_ntohl(net32: u32) -> i64
+    ensures result >= 0
+
 @example("1:1 C ABI bitfield struct layout (8 bytes) and union overlay (4 bytes)") {
     val hdr = CFrameHeader.new(4, 5, 0, 0, 84, 7)!
     assert(c_sizeof_frame(hdr) == 8)
@@ -121,6 +139,11 @@ pub fn c_adler32_words(raw_ptr: i64, count: i64) -> i64
 
     val u2 = union_from_raw(305419896)
     assert(c_bswap32(u2.raw_u32) == 2018915346)
+    assert(c_htonl(305419896) == 2018915346)
+    assert(c_ntohl(2018915346) == 305419896)
+    assert(c_bswap16(4660)! == 13330)
+    assert(c_htons(80)! == 20480)
+    assert(c_ntohs(20480)! == 80)
     val neg_u = union_from_raw(4294967295)
     assert(union_as_signed(neg_u) == -1)
 }
@@ -134,5 +157,7 @@ pub fn c_adler32_words(raw_ptr: i64, count: i64) -> i64
     assert(bad_len is Err(CAbiError.PayloadUnderflow))
     val bad_half = union_from_halves(70000, 1)
     assert(bad_half is Err(CAbiError.BitfieldOverflow))
+    val bad_port = c_htons(70000)
+    assert(bad_port is Err(CAbiError.BitfieldOverflow))
 }
 ```

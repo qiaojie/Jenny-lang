@@ -116,6 +116,31 @@ pub fn rt_gc_sweep_epoch() -> i64
     effects [Mutate]
     ensures result >= 0
 
+pub fn rt_raw_fill(raw_ptr: i64, dst_off: i64, count: i64, val: i64) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && dst_off >= 0 && count >= 0
+    ensures result == count
+
+pub fn rt_raw_cmp(p1: i64, off1: i64, p2: i64, off2: i64, count: i64) -> i64
+    effects []
+    requires count >= 0 && off1 >= 0 && off2 >= 0
+    ensures result >= -1 && result <= 1
+
+pub fn rt_str_byte_at(s: str, idx: i64) -> i64
+    effects []
+    requires idx >= 0 && idx < s.len()
+    ensures result >= 0 && result <= 255
+
+pub fn rt_raw_put_ascii_byte(raw_ptr: i64, write_off: i64, ch: i64) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && write_off >= 0 && ch >= 0 && ch <= 127
+    ensures result == write_off + 1
+
+pub fn rt_raw_put_fixed_dec(raw_ptr: i64, write_off: i64, scaled_val: i64, frac_digits: i64) -> i64
+    effects [Mutate]
+    requires raw_ptr != 0 && write_off >= 0 && frac_digits >= 1 && frac_digits <= 6
+    ensures result > write_off
+
 @example("EX-STD-RT-01: raw heap intrinsics alloc, set, get, copy, realloc, and leak-free release") {
     val p1 = rt_raw_alloc(4)
     assert(p1 != 0)
@@ -156,5 +181,25 @@ pub fn rt_gc_sweep_epoch() -> i64
 
     val _ = rt_scratch_release(mark)
     assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-RT-03: Stage 2 raw fill, lexicographic cmp, str byte indexing, and fixed decimal formatting") {
+    val mark = rt_scratch_mark()
+    val b1 = rt_scratch_alloc(16)
+    val b2 = rt_scratch_alloc(16)
+    val _ = rt_raw_fill(b1, 0, 4, 77)
+    val _ = rt_raw_fill(b2, 0, 4, 77)
+    assert(rt_raw_cmp(b1, 0, b2, 0, 4) == 0)
+    val _ = rt_raw_set(b2, 3, 99)
+    assert(rt_raw_cmp(b1, 0, b2, 0, 4) == -1)
+    assert(rt_raw_cmp(b2, 0, b1, 0, 4) == 1)
+
+    assert(rt_str_byte_at("Jenny", 0) == 74)
+    assert(rt_str_byte_at("Jenny", 4) == 121)
+
+    var off = rt_raw_put_ascii_byte(b1, 0, 36)
+    off = rt_raw_put_fixed_dec(b1, off, 12305, 2)
+    assert(rt_raw_eq_str(b1, off, "$123.05"))
+    val _ = rt_scratch_release(mark)
 }
 ```

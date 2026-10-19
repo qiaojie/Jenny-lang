@@ -592,10 +592,22 @@ export function parseJniBlueprint(jniText: string): ModuleAST {
           body_lines: [`val _res = ${lhsExpr}`, `assert(_res is Err(${errVar}))`],
         });
       } else {
-        ast.examples.push({
-          title: `${lhsExpr} => ${rhsExp}`,
-          body_lines: [`assert((${lhsExpr}) == (${rhsExp}))`],
-        });
+        const mCallFn = /^([A-Za-z_][A-Za-z0-9_.]*)\s*\(/.exec(lhsExpr);
+        const isFallibleCall =
+          !lhsExpr.endsWith("!") &&
+          mCallFn !== null &&
+          Boolean(ast.functions[mCallFn[1]]?.err_ty);
+        if (isFallibleCall) {
+          ast.examples.push({
+            title: `${lhsExpr} => ${rhsExp}`,
+            body_lines: [`val _ok_val = ${lhsExpr}!`, `assert((_ok_val) == (${rhsExp}))`],
+          });
+        } else {
+          ast.examples.push({
+            title: `${lhsExpr} => ${rhsExp}`,
+            body_lines: [`assert((${lhsExpr}) == (${rhsExp}))`],
+          });
+        }
       }
       i += 1;
       continue;

@@ -89,3 +89,60 @@ pub fn rt_gc_begin_mark() -> i64 {
 pub fn rt_gc_sweep_epoch() -> i64 {
     return jn_gc_sweep_epoch()
 }
+
+pub fn rt_raw_fill(raw_ptr: i64, dst_off: i64, count: i64, val: i64) -> i64 {
+    var i = 0
+    while i < count {
+        val _ = jn_raw_set(raw_ptr, dst_off + i, val)
+        i = i + 1
+    }
+    return count
+}
+
+pub fn rt_raw_cmp(p1: i64, off1: i64, p2: i64, off2: i64, count: i64) -> i64 {
+    var i = 0
+    while i < count {
+        val v1 = jn_raw_get(p1, off1 + i)
+        val v2 = jn_raw_get(p2, off2 + i)
+        if v1 < v2 {
+            return -1
+        }
+        if v1 > v2 {
+            return 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn rt_str_byte_at(s: str, idx: i64) -> i64 {
+    return jn_str_byte_at(s, idx)
+}
+
+pub fn rt_raw_put_ascii_byte(raw_ptr: i64, write_off: i64, ch: i64) -> i64 {
+    val _ = jn_raw_set(raw_ptr, write_off, ch)
+    return write_off + 1
+}
+
+pub fn rt_raw_put_fixed_dec(raw_ptr: i64, write_off: i64, scaled_val: i64, frac_digits: i64) -> i64 {
+    var scale = 1
+    var d = 0
+    while d < frac_digits {
+        scale = scale * 10
+        d = d + 1
+    }
+    var cur = write_off
+    var abs_val = scaled_val
+    if scaled_val < 0 {
+        val _ = jn_raw_set(raw_ptr, cur, 45)
+        cur = cur + 1
+        abs_val = 0 - scaled_val
+    }
+    val int_part = abs_val / scale
+    val frac_part = abs_val % scale
+    cur = jn_raw_put_i64(raw_ptr, cur, int_part)
+    val _ = jn_raw_set(raw_ptr, cur, 46)
+    cur = cur + 1
+    cur = jn_raw_put_pad_zero(raw_ptr, cur, frac_part, frac_digits)
+    return cur
+}

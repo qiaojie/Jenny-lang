@@ -1,0 +1,50 @@
+# `std::prim::limits` — 8/16/32-Bit Signed & Unsigned Scalar Boundary Constants
+
+`std::prim::limits` provides exact mathematical boundary constants for signed and unsigned integer scalars (`i8`, `u8`, `i16`, `u16`, `i32`), eliminating magic numbers and off-by-one boundary hallucinations in Hoare `requires` and `ensures` contracts.
+
+```jenny_decl
+module std_prim_limits
+
+pub fn i8_min() -> i64
+    ensures result == -128
+
+pub fn i8_max() -> i64
+    ensures result == 127
+
+pub fn u8_max() -> i64
+    ensures result == 255
+
+pub fn i16_min() -> i64
+    ensures result == -32768
+
+pub fn i16_max() -> i64
+    ensures result == 32767
+
+pub fn u16_max() -> i64
+    ensures result == 65535
+
+pub fn i32_min() -> i64
+    ensures result == -2147483648
+
+pub fn i32_max() -> i64
+    ensures result == 2147483647
+```
+
+```jenny_test
+test "EX-STD-PRIM-LIMITS-01: 8-bit, 16-bit, and 32-bit integer boundary constants" {
+    assert(i8_min() == -128)
+    assert(i8_max() == 127)
+    assert(u8_max() == 255)
+    assert(i16_min() == -32768)
+    assert(i16_max() == 32767)
+    assert(u16_max() == 65535)
+    assert(i32_min() == -2147483648)
+    assert(i32_max() == 2147483647)
+}
+
+test "EX-STD-PRIM-LIMITS-02: two's complement span identities across bit widths" {
+    assert(i8_max() - i8_min() == u8_max())
+    assert(i16_max() - i16_min() == u16_max())
+    assert(i32_max() + i32_min() == -1)
+}
+```
