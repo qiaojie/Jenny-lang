@@ -1,0 +1,211 @@
+# `std::net::addr` — 纯值类型网络地址解析、分类与零分配格式化 (`Pure Value-Type IP & Socket Address`)
+
+`std::net::addr` 将 IPv4/IPv6 网络地址与套接字端点建模为纯值类型 `IpAddr` 与 `SocketAddr`，与底层套接字系统调用完全解耦：
+1. **100% 纯函数与零 DNS 副作用**：所有构造（`v4`、`v6`、`new`）、文本解析（`parse`）、RFC 地址分类（`is_loopback`、`is_unspecified`、`is_private`、`is_multicast`）与格式化（`to_str`）均声明为 `effects []` 纯函数，绝不触发隐式网络 DNS 查询；
+2. **结构不变式与边界契约**：八位组范围 `[0, 255]`、十六位段范围 `[0, 65535]` 与端口号范围 `[0, 65535]` 均由结构不变式与前置契约静态守卫，非法输入确定性返回 `NetError.AddrParse` 或 `NetError.InvalidPort`。
+
+```jenny_decl
+module std_net_addr
+
+import std::rt::intrinsics
+
+pub error NetError {
+    AddrParse,
+    InvalidPort,
+    InvalidPrefix,
+    InvalidArgument,
+    AddrInUse,
+    ConnectionRefused,
+    TimedOut,
+    NotConnected,
+    WriteZero,
+    UnexpectedEof,
+    MessageTooLarge,
+    WouldBlock,
+}
+
+pub struct IpAddr {
+    pub version: i64 = 4
+    pub a: i64 = 0
+    pub b: i64 = 0
+    pub c: i64 = 0
+    pub d: i64 = 0
+    pub s4: i64 = 0
+    pub s5: i64 = 0
+    pub s6: i64 = 0
+    pub s7: i64 = 0
+
+    invariant (self.version == 4 && self.a >= 0 && self.a <= 255 && self.b >= 0 && self.b <= 255 && self.c >= 0 && self.c <= 255 && self.d >= 0 && self.d <= 255) || (self.version == 6 && self.a >= 0 && self.a <= 65535 && self.b >= 0 && self.b <= 65535 && self.c >= 0 && self.c <= 65535 && self.d >= 0 && self.d <= 65535 && self.s4 >= 0 && self.s4 <= 65535 && self.s5 >= 0 && self.s5 <= 65535 && self.s6 >= 0 && self.s6 <= 65535 && self.s7 >= 0 && self.s7 <= 65535)
+}
+
+pub struct SocketAddr {
+    pub ip_val: IpAddr
+    pub port_num: i64 = 0
+
+    invariant self.port_num >= 0 && self.port_num <= 65535
+}
+
+impl IpAddr {
+    pub fn v4(a: i64, b: i64, c: i64, d: i64) -> IpAddr ! NetError
+        effects []
+        requires a >= 0 && a <= 255 && b >= 0 && b <= 255 && c >= 0 && c <= 255 && d >= 0 && d <= 255 else NetError.AddrParse
+        ensures result.version == 4 && result.a == a && result.b == b && result.c == c && result.d == d
+
+    pub fn v6(segments: []i64) -> IpAddr ! NetError
+        effects []
+        requires segments.len() == 8 else NetError.AddrParse
+        requires segments[0] >= 0 && segments[0] <= 65535 && segments[1] >= 0 && segments[1] <= 65535 && segments[2] >= 0 && segments[2] <= 65535 && segments[3] >= 0 && segments[3] <= 65535 && segments[4] >= 0 && segments[4] <= 65535 && segments[5] >= 0 && segments[5] <= 65535 && segments[6] >= 0 && segments[6] <= 65535 && segments[7] >= 0 && segments[7] <= 65535 else NetError.AddrParse
+        ensures result.version == 6 && result.a == segments[0] && result.s7 == segments[7]
+
+    pub fn parse(s: str) -> IpAddr ! NetError
+        effects []
+        requires s.len() >= 2 && s.len() <= 45 else NetError.AddrParse
+        ensures result.version == 4 || result.version == 6
+
+    pub fn is_v4(self) -> bool
+        effects []
+        ensures result == (self.version == 4)
+
+    pub fn is_v6(self) -> bool
+        effects []
+        ensures result == (self.version == 6)
+
+    pub fn to_str(self) -> String
+        effects []
+        ensures result.len() >= 2
+
+    pub fn equals(self, other: IpAddr) -> bool
+        effects []
+        ensures result == (self.version == other.version && self.a == other.a && self.b == other.b && self.c == other.c && self.d == other.d && self.s4 == other.s4 && self.s5 == other.s5 && self.s6 == other.s6 && self.s7 == other.s7)
+
+    pub fn is_loopback(self) -> bool
+        effects []
+        ensures result == ((self.version == 4 && self.a == 127) || (self.version == 6 && self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 1))
+
+    pub fn is_unspecified(self) -> bool
+        effects []
+        ensures result == (self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 0)
+
+    pub fn is_private(self) -> bool
+        effects []
+        ensures result == ((self.version == 4 && (self.a == 10 || (self.a == 172 && self.b >= 16 && self.b <= 31) || (self.a == 192 && self.b == 168))) || (self.version == 6 && self.a >= 64512 && self.a <= 65023))
+
+    pub fn is_multicast(self) -> bool
+        effects []
+        ensures result == ((self.version == 4 && self.a >= 224 && self.a <= 239) || (self.version == 6 && self.a >= 65280 && self.a <= 65535))
+}
+
+impl SocketAddr {
+    pub fn new(ip: IpAddr, port: i64) -> SocketAddr ! NetError
+        effects []
+        requires port >= 0 && port <= 65535 else NetError.InvalidPort
+        ensures result.port_num == port
+
+    pub fn ip(self) -> IpAddr
+        effects []
+        ensures result.version == self.ip_val.version && result.a == self.ip_val.a
+
+    pub fn port(self) -> i64
+        effects []
+        ensures result == self.port_num && result >= 0 && result <= 65535
+
+    pub fn parse(s: str) -> SocketAddr ! NetError
+        effects []
+        requires s.len() >= 4 && s.len() <= 55 else NetError.AddrParse
+        ensures result.port_num >= 0 && result.port_num <= 65535
+
+    pub fn to_str(self) -> String
+        effects []
+        ensures result.len() >= 4
+}
+```
+
+```jenny_test
+test "EX-STD-NET-ADDR-01: IpAddr and SocketAddr Stage 1 construction, parsing, formatting, and equality" {
+    val lo = IpAddr.v4(127, 0, 0, 1)!
+    assert(lo.is_v4())
+    assert(!lo.is_v6())
+
+    val lo_str = lo.to_str()
+    assert(lo_str.eq_str("127.0.0.1"))
+    val lo_parsed = IpAddr.parse("127.0.0.1")!
+    assert(lo.equals(lo_parsed))
+
+    val segs: []i64 = [0, 0, 0, 0, 0, 0, 0, 1]
+    val v6_lo = IpAddr.v6(segs)!
+    assert(v6_lo.is_v6())
+    assert(!v6_lo.is_v4())
+    assert(!v6_lo.equals(lo))
+    val v6_str = v6_lo.to_str()
+    assert(v6_str.eq_str("::1"))
+    val v6_parsed = IpAddr.parse("::1")!
+    assert(v6_lo.equals(v6_parsed))
+
+    val sa = SocketAddr.new(lo, 8080)!
+    val sa_ip = sa.ip()
+    assert(sa_ip.equals(lo))
+    assert(sa.port() == 8080)
+}
+
+test "EX-STD-NET-ADDR-02: IpAddr and SocketAddr Stage 1 error contracts for invalid octets, segments, and ports" {
+    val e_v4_hi = IpAddr.v4(256, 0, 0, 1)
+    assert(e_v4_hi is Err(NetError.AddrParse))
+    val e_v4_lo = IpAddr.v4(10, -1, 0, 1)
+    assert(e_v4_lo is Err(NetError.AddrParse))
+
+    val bad_len: []i64 = [0, 0, 1]
+    val e_v6_len = IpAddr.v6(bad_len)
+    assert(e_v6_len is Err(NetError.AddrParse))
+
+    val bad_seg: []i64 = [0, 0, 0, 0, 0, 0, 0, 70000]
+    val e_v6_seg = IpAddr.v6(bad_seg)
+    assert(e_v6_seg is Err(NetError.AddrParse))
+
+    val e_parse = IpAddr.parse("999.1.1.1")
+    assert(e_parse is Err(NetError.AddrParse))
+
+    val ip = IpAddr.v4(10, 0, 0, 1)!
+    val e_port = SocketAddr.new(ip, 70000)
+    assert(e_port is Err(NetError.InvalidPort))
+}
+
+test "EX-STD-NET-ADDR-03: IpAddr and SocketAddr Stage 2 address classification and SocketAddr parse/to_str" {
+    val lo = IpAddr.v4(127, 0, 0, 1)!
+    assert(lo.is_loopback())
+    assert(!lo.is_unspecified())
+    assert(!lo.is_private())
+    assert(!lo.is_multicast())
+
+    val unspec = IpAddr.v4(0, 0, 0, 0)!
+    assert(unspec.is_unspecified())
+    assert(!unspec.is_loopback())
+
+    val priv1 = IpAddr.v4(10, 1, 2, 3)!
+    val priv2 = IpAddr.v4(172, 20, 0, 1)!
+    val priv3 = IpAddr.v4(192, 168, 1, 1)!
+    assert(priv1.is_private())
+    assert(priv2.is_private())
+    assert(priv3.is_private())
+
+    val mcast = IpAddr.v4(224, 0, 0, 251)!
+    assert(mcast.is_multicast())
+    assert(!mcast.is_private())
+
+    val sa1 = SocketAddr.parse("192.168.1.1:9090")!
+    assert(sa1.port() == 9090)
+    val sa1_ip = sa1.ip()
+    assert(sa1_ip.equals(priv3))
+    val sa1_txt = sa1.to_str()
+    assert(sa1_txt.eq_str("192.168.1.1:9090"))
+
+    val sa_v6 = SocketAddr.parse("[::1]:443")!
+    assert(sa_v6.port() == 443)
+    val sa_v6_ip = sa_v6.ip()
+    assert(sa_v6_ip.is_loopback())
+    val sa_v6_txt = sa_v6.to_str()
+    assert(sa_v6_txt.eq_str("[::1]:443"))
+
+    val e_sa = SocketAddr.parse("127.0.0.1:99999")
+    assert(e_sa is Err(NetError.AddrParse))
+}
+```

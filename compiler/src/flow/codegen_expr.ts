@@ -331,8 +331,14 @@ export function translateExpr(
   }
 
   // 6. Handle `some(v)`, `none`, and `null`
-  if (currentFn && currentFn.ret_ty.endsWith("?") && currentFn.ret_ty !== "i64?") {
-    const optCname = mapCType(currentFn.ret_ty);
+  const optStructTy =
+    currentFn && currentFn.ret_ty.endsWith("?") && currentFn.ret_ty !== "i64?"
+      ? currentFn.ret_ty
+      : Object.values(ast.functions)
+          .flatMap((f) => f.params.map((p) => p.ty))
+          .find((ty) => ty.endsWith("?") && ty !== "i64?" && !ty.startsWith("*") && !ty.startsWith("^"));
+  if (optStructTy) {
+    const optCname = mapCType(optStructTy);
     s = s.replace(/(?<!\.)\bsome\(([^)]+)\)/g, `((${optCname}){ .has_val = true, .val = $1 })`);
     s = s.replace(/(?<!\.)\bnone\b/g, `((${optCname}){ .has_val = false })`);
   }

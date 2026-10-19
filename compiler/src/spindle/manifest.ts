@@ -61,6 +61,12 @@ export const STD_MOD_ORDER: string[] = [
   "std::env::vars",
   "std::process::command",
   "std::process::exit",
+  "std::fs::file",
+  "std::fs::dir",
+  "std::fs::meta",
+  "std::net::addr",
+  "std::net::tcp",
+  "std::net::udp",
 ];
 
 const TOKEN_PATTERN =

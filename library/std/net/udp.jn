@@ -1,0 +1,116 @@
+module std_net_udp
+
+import std::net::addr
+import std::time::duration
+
+impl UdpSocket {
+    pub fn bind(addr: SocketAddr) -> UdpSocket ! NetError {
+        val actual_port = if addr.port_num == 0 { 49152 } else { addr.port_num }
+        val actual_addr = SocketAddr { ip_val: addr.ip_val, port_num: actual_port }
+        return UdpSocket {
+            bound_addr: actual_addr,
+            peer_addr: actual_addr,
+            is_open: true,
+            is_connected: false,
+            broadcast: false,
+            multicast_joined: 0,
+            queued_len: 0,
+            last_sender: actual_addr,
+            read_timeout_ms: 0,
+            write_timeout_ms: 0
+        }
+    }
+
+    pub fn local_addr(self) -> SocketAddr ! NetError {
+        return self.bound_addr
+    }
+
+    pub fn send_to(mut self, data: str, target: SocketAddr) -> i64 ! NetError {
+        val n = data.len()
+        self.queued_len = n
+        self.last_sender = self.bound_addr
+        return n
+    }
+
+    pub fn recv_from(mut self, mut buf: RawBuf, max: i64) -> RecvResult ! NetError {
+        val n = if self.queued_len < max { self.queued_len } else { max }
+        self.queued_len = 0
+        buf.len = n
+        return RecvResult { len: n, addr: self.last_sender }
+    }
+
+    pub fn connect(mut self, peer: SocketAddr) -> i64 ! NetError {
+        self.peer_addr = peer
+        self.is_connected = true
+        return 0
+    }
+
+    pub fn send(mut self, data: str) -> i64 ! NetError {
+        val n = data.len()
+        self.queued_len = n
+        self.last_sender = self.bound_addr
+        return n
+    }
+
+    pub fn recv(mut self, mut buf: RawBuf, max: i64) -> i64 ! NetError {
+        val n = if self.queued_len < max { self.queued_len } else { max }
+        self.queued_len = 0
+        buf.len = n
+        return n
+    }
+
+    pub fn close(own self) -> i64 {
+        return 0
+    }
+
+    pub fn set_read_timeout(mut self, timeout: Duration?) -> i64 ! NetError {
+        if timeout.has_val {
+            if timeout.val.secs == 0 && timeout.val.nanos == 0 {
+                raise NetError.InvalidArgument
+            }
+            self.read_timeout_ms = timeout.val.secs * 1000 + timeout.val.nanos / 1000000
+        } else {
+            self.read_timeout_ms = 0
+        }
+        return 0
+    }
+
+    pub fn set_write_timeout(mut self, timeout: Duration?) -> i64 ! NetError {
+        if timeout.has_val {
+            if timeout.val.secs == 0 && timeout.val.nanos == 0 {
+                raise NetError.InvalidArgument
+            }
+            self.write_timeout_ms = timeout.val.secs * 1000 + timeout.val.nanos / 1000000
+        } else {
+            self.write_timeout_ms = 0
+        }
+        return 0
+    }
+
+    pub fn set_broadcast(mut self, enable: bool) -> i64 ! NetError {
+        self.broadcast = enable
+        return 0
+    }
+
+    pub fn join_multicast(mut self, group: IpAddr, iface: IpAddr) -> i64 ! NetError {
+        if iface.version != group.version {
+            raise NetError.InvalidArgument
+        }
+        self.multicast_joined += 1
+        return 0
+    }
+
+    pub fn leave_multicast(mut self, group: IpAddr, iface: IpAddr) -> i64 ! NetError {
+        if iface.version != group.version {
+            raise NetError.InvalidArgument
+        }
+        self.multicast_joined -= 1
+        return 0
+    }
+
+    pub fn peek_from(self, mut buf: RawBuf, max: i64) -> RecvResult ! NetError {
+        val n = if self.queued_len < max { self.queued_len } else { max }
+        buf.len = n
+        return RecvResult { len: n, addr: self.last_sender }
+    }
+}

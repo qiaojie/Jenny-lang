@@ -3,9 +3,9 @@
   "package": "std",
   "version": "0.2.0-alpha2",
   "allow_effects": [],
-  "package_jni_abi_merkle_root": "ae7da644d3286dff",
-  "package_jn_impl_merkle_root": "7c8410cc97a55d27",
-  "module_count": 50,
+  "package_jni_abi_merkle_root": "2904594231be9d19",
+  "package_jn_impl_merkle_root": "81694673ea397595",
+  "module_count": 56,
   "modules": {
     "std::prim::limits": {
       "jni": "prim/limits.jni",
@@ -496,6 +496,74 @@
       "effects": [
         "IO",
         "Process"
+      ]
+    },
+    "std::fs::file": {
+      "jni": "fs/file.jni",
+      "jn": "fs/file.jn",
+      "jni_abi_hash": "b128088d3e1a1ed7",
+      "jn_impl_hash": "8f047593c055ac77",
+      "imports": [],
+      "effects": [
+        "FileSystem"
+      ]
+    },
+    "std::fs::dir": {
+      "jni": "fs/dir.jni",
+      "jn": "fs/dir.jn",
+      "jni_abi_hash": "a04a1b69f3b69397",
+      "jn_impl_hash": "7ad472ebf314dba5",
+      "imports": [],
+      "effects": [
+        "FileSystem"
+      ]
+    },
+    "std::fs::meta": {
+      "jni": "fs/meta.jni",
+      "jn": "fs/meta.jn",
+      "jni_abi_hash": "09fcda897049a677",
+      "jn_impl_hash": "abfdb6d9065bd297",
+      "imports": [
+        "std::time::clock"
+      ],
+      "effects": [
+        "FileSystem"
+      ]
+    },
+    "std::net::addr": {
+      "jni": "net/addr.jni",
+      "jn": "net/addr.jn",
+      "jni_abi_hash": "5ddc16eb0c54e102",
+      "jn_impl_hash": "218681ea5a723ae8",
+      "imports": [
+        "std::rt::intrinsics"
+      ],
+      "effects": []
+    },
+    "std::net::tcp": {
+      "jni": "net/tcp.jni",
+      "jn": "net/tcp.jn",
+      "jni_abi_hash": "7b147d9858ec3a38",
+      "jn_impl_hash": "057b1b8eed7df03e",
+      "imports": [
+        "std::net::addr",
+        "std::time::duration"
+      ],
+      "effects": [
+        "Net"
+      ]
+    },
+    "std::net::udp": {
+      "jni": "net/udp.jni",
+      "jn": "net/udp.jn",
+      "jni_abi_hash": "bf1122058b456acd",
+      "jn_impl_hash": "9002efa20412e380",
+      "imports": [
+        "std::net::addr",
+        "std::time::duration"
+      ],
+      "effects": [
+        "Net"
       ]
     }
   }

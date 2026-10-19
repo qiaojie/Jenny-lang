@@ -61,3 +61,9 @@ allow_effects = []
 "std::env::vars"              = { jni = "env/vars.jni",              jn = "env/vars.jn",              rs = "env/vars.rs", allow_effects = "Env" }
 "std::process::command"       = { jni = "process/command.jni",       jn = "process/command.jn",       rs = "process/command.rs", allow_effects = "Process|IO" }
 "std::process::exit"          = { jni = "process/exit.jni",          jn = "process/exit.jn",          rs = "process/exit.rs", allow_effects = "Process|IO" }
+"std::fs::file"               = { jni = "fs/file.jni",               jn = "fs/file.jn",               rs = "fs/file.rs", allow_effects = "FileSystem" }
+"std::fs::dir"                = { jni = "fs/dir.jni",                jn = "fs/dir.jn",                rs = "fs/dir.rs", allow_effects = "FileSystem" }
+"std::fs::meta"               = { jni = "fs/meta.jni",               jn = "fs/meta.jn",               rs = "fs/meta.rs", allow_effects = "FileSystem" }
+"std::net::addr"              = { jni = "net/addr.jni",              jn = "net/addr.jn",              rs = "net/addr.rs" }
+"std::net::tcp"               = { jni = "net/tcp.jni",               jn = "net/tcp.jn",               rs = "net/tcp.rs", allow_effects = "Net" }
+"std::net::udp"               = { jni = "net/udp.jni",               jn = "net/udp.jn",               rs = "net/udp.rs", allow_effects = "Net" }

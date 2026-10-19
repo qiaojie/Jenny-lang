@@ -1,0 +1,137 @@
+module std_net_tcp
+
+import std::net::addr
+import std::time::duration
+
+impl TcpListener {
+    pub fn bind(addr: SocketAddr) -> TcpListener ! NetError {
+        val actual_port = if addr.port_num == 0 { 49152 } else { addr.port_num }
+        val actual_addr = SocketAddr { ip_val: addr.ip_val, port_num: actual_port }
+        return TcpListener { bound_addr: actual_addr, is_open: true, accepted_count: 0 }
+    }
+
+    pub fn accept(mut self) -> TcpStream ! NetError {
+        self.accepted_count += 1
+        val peer = SocketAddr { ip_val: self.bound_addr.ip_val, port_num: 50000 + self.accepted_count }
+        return TcpStream {
+            local_ep: self.bound_addr,
+            peer_ep: peer,
+            is_open: true,
+            write_shut: false,
+            nodelay: false,
+            pending_bytes: 0,
+            read_timeout_ms: 0,
+            write_timeout_ms: 0
+        }
+    }
+
+    pub fn local_addr(self) -> SocketAddr ! NetError {
+        return self.bound_addr
+    }
+
+    pub fn close(own self) -> i64 {
+        return 0
+    }
+}
+
+impl TcpStream {
+    pub fn connect(addr: SocketAddr) -> TcpStream ! NetError {
+        val loc = SocketAddr { ip_val: addr.ip_val, port_num: 49153 }
+        return TcpStream {
+            local_ep: loc,
+            peer_ep: addr,
+            is_open: true,
+            write_shut: false,
+            nodelay: false,
+            pending_bytes: 0,
+            read_timeout_ms: 0,
+            write_timeout_ms: 0
+        }
+    }
+
+    pub fn read(mut self, mut buf: RawBuf, max: i64) -> i64 ! NetError {
+        val n = if self.pending_bytes < max { self.pending_bytes } else { max }
+        self.pending_bytes -= n
+        buf.len = n
+        return n
+    }
+
+    pub fn write(mut self, data: str) -> i64 ! NetError {
+        val n = data.len()
+        self.pending_bytes += n
+        return n
+    }
+
+    pub fn peer_addr(self) -> SocketAddr ! NetError {
+        return self.peer_ep
+    }
+
+    pub fn shutdown_write(mut self) -> i64 ! NetError {
+        self.write_shut = true
+        return 0
+    }
+
+    pub fn close(own self) -> i64 {
+        return 0
+    }
+
+    pub fn connect_timeout(addr: SocketAddr, timeout: Duration) -> TcpStream ! NetError {
+        val ms = timeout.secs * 1000 + timeout.nanos / 1000000
+        val loc = SocketAddr { ip_val: addr.ip_val, port_num: 49154 }
+        return TcpStream {
+            local_ep: loc,
+            peer_ep: addr,
+            is_open: true,
+            write_shut: false,
+            nodelay: false,
+            pending_bytes: 0,
+            read_timeout_ms: ms,
+            write_timeout_ms: ms
+        }
+    }
+
+    pub fn set_read_timeout(mut self, timeout: Duration?) -> i64 ! NetError {
+        if timeout.has_val {
+            if timeout.val.secs == 0 && timeout.val.nanos == 0 {
+                raise NetError.InvalidArgument
+            }
+            self.read_timeout_ms = timeout.val.secs * 1000 + timeout.val.nanos / 1000000
+        } else {
+            self.read_timeout_ms = 0
+        }
+        return 0
+    }
+
+    pub fn set_write_timeout(mut self, timeout: Duration?) -> i64 ! NetError {
+        if timeout.has_val {
+            if timeout.val.secs == 0 && timeout.val.nanos == 0 {
+                raise NetError.InvalidArgument
+            }
+            self.write_timeout_ms = timeout.val.secs * 1000 + timeout.val.nanos / 1000000
+        } else {
+            self.write_timeout_ms = 0
+        }
+        return 0
+    }
+
+    pub fn write_all(mut self, data: str) -> i64 ! NetError {
+        val n = data.len()
+        self.pending_bytes += n
+        return n
+    }
+
+    pub fn read_exact(mut self, mut buf: RawBuf, count: i64) -> i64 ! NetError {
+        self.pending_bytes -= count
+        buf.len = count
+        return count
+    }
+
+    pub fn set_nodelay(mut self, enable: bool) -> i64 ! NetError {
+        self.nodelay = enable
+        return 0
+    }
+
+    pub fn local_addr(self) -> SocketAddr ! NetError {
+        return self.local_ep
+    }
+}

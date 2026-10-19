@@ -4,7 +4,7 @@
   "version": "0.2.0-alpha2",
   "shipped_jn_source_files": 0,
   "shipped_spun_files": 0,
-  "modules_count": 50,
+  "modules_count": 56,
   "modules": {
     "std::prim::limits": {
       "module_id": "std::prim::limits",
@@ -23525,6 +23525,3024 @@
         }
       ],
       "canonical_ast_sha256": "cbe6fa03457c96bd"
+    },
+    "std::fs::file": {
+      "module_id": "std::fs::file",
+      "module_decl": "std_fs_file",
+      "jni_rel": "fs/file.jni",
+      "jni_abi_hash": "b128088d3e1a1ed7",
+      "imports": [],
+      "functions": [
+        {
+          "key": "File.open_read",
+          "name": "open_read",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "File",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0",
+            "path.readable == 1"
+          ],
+          "ensures": [
+            "result.open_flag == 1 && result.pos == 0 && result.file_len == path.initial_len"
+          ],
+          "body_stmts": [
+            "return File {",
+            "pos: 0,",
+            "file_len: path.initial_len,",
+            "open_flag: 1,",
+            "append_mode: 0,",
+            "synced: 1,",
+            "}"
+          ]
+        },
+        {
+          "key": "File.create",
+          "name": "create",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "File",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0",
+            "path.readable == 1"
+          ],
+          "ensures": [
+            "result.pos == 0 && result.file_len == 0 && result.open_flag == 1"
+          ],
+          "body_stmts": [
+            "return File {",
+            "pos: 0,",
+            "file_len: 0,",
+            "open_flag: 1,",
+            "append_mode: 0,",
+            "synced: 0,",
+            "}"
+          ]
+        },
+        {
+          "key": "File.open_append",
+          "name": "open_append",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "File",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0",
+            "path.readable == 1"
+          ],
+          "ensures": [
+            "result.open_flag == 1 && result.append_mode == 1 && result.pos == path.initial_len && result.file_len == path.initial_len"
+          ],
+          "body_stmts": [
+            "return File {",
+            "pos: path.initial_len,",
+            "file_len: path.initial_len,",
+            "open_flag: 1,",
+            "append_mode: 1,",
+            "synced: 1,",
+            "}"
+          ]
+        },
+        {
+          "key": "File.read",
+          "name": "read",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "mut"
+            },
+            {
+              "name": "buf",
+              "ty": "RawBuf",
+              "mode": "borrow"
+            },
+            {
+              "name": "max",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem",
+            "Mutate"
+          ],
+          "requires": [
+            "self.open_flag == 1",
+            "max >= 0 && max <= buf.cap"
+          ],
+          "ensures": [
+            "result >= 0 && result <= max"
+          ],
+          "body_stmts": [
+            "if self.pos >= self.file_len || max == 0 || buf.cap <= 0 {",
+            "return 0",
+            "}",
+            "val avail = self.file_len - self.pos",
+            "val n = if avail < max { avail } else { max }",
+            "self.pos = self.pos + n",
+            "return n"
+          ]
+        },
+        {
+          "key": "File.write",
+          "name": "write",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "mut"
+            },
+            {
+              "name": "data",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem",
+            "Mutate"
+          ],
+          "requires": [
+            "self.open_flag == 1"
+          ],
+          "ensures": [
+            "result >= 0 && result <= data.len()"
+          ],
+          "body_stmts": [
+            "val n = data.len()",
+            "if self.append_mode == 1 {",
+            "self.pos = self.file_len",
+            "}",
+            "self.pos = self.pos + n",
+            "if self.pos > self.file_len {",
+            "self.file_len = self.pos",
+            "}",
+            "self.synced = 0",
+            "return n"
+          ]
+        },
+        {
+          "key": "File.seek_start",
+          "name": "seek_start",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "mut"
+            },
+            {
+              "name": "offset",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem",
+            "Mutate"
+          ],
+          "requires": [
+            "self.open_flag == 1",
+            "offset >= 0"
+          ],
+          "ensures": [
+            "result == offset && self.pos == offset"
+          ],
+          "body_stmts": [
+            "self.pos = offset",
+            "return self.pos"
+          ]
+        },
+        {
+          "key": "File.position",
+          "name": "position",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.pos && result >= 0"
+          ],
+          "body_stmts": [
+            "return self.pos"
+          ]
+        },
+        {
+          "key": "File.flush",
+          "name": "flush",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem",
+            "Mutate"
+          ],
+          "requires": [
+            "self.open_flag == 1"
+          ],
+          "ensures": [
+            "self.synced == 1 && result == 0"
+          ],
+          "body_stmts": [
+            "self.synced = 1",
+            "return 0"
+          ]
+        },
+        {
+          "key": "File.close",
+          "name": "close",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "own"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "self.open_flag == 1"
+          ],
+          "ensures": [
+            "result == 0"
+          ],
+          "body_stmts": [
+            "return 0"
+          ]
+        },
+        {
+          "key": "File.is_open",
+          "name": "is_open",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.open_flag == 1)"
+          ],
+          "body_stmts": [
+            "return self.open_flag == 1"
+          ]
+        },
+        {
+          "key": "File.seek_end",
+          "name": "seek_end",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "mut"
+            },
+            {
+              "name": "offset",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem",
+            "Mutate"
+          ],
+          "requires": [
+            "self.open_flag == 1",
+            "self.file_len + offset >= 0"
+          ],
+          "ensures": [
+            "result == self.file_len + offset && self.pos == result && result >= 0"
+          ],
+          "body_stmts": [
+            "val target = self.file_len + offset",
+            "self.pos = target",
+            "return target"
+          ]
+        },
+        {
+          "key": "File.seek_current",
+          "name": "seek_current",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "mut"
+            },
+            {
+              "name": "delta",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem",
+            "Mutate"
+          ],
+          "requires": [
+            "self.open_flag == 1",
+            "self.pos + delta >= 0"
+          ],
+          "ensures": [
+            "result == old(self.pos) + delta && self.pos == result && result >= 0"
+          ],
+          "body_stmts": [
+            "val target = self.pos + delta",
+            "self.pos = target",
+            "return target"
+          ]
+        },
+        {
+          "key": "File.read_to_end",
+          "name": "read_to_end",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "mut"
+            },
+            {
+              "name": "out",
+              "ty": "StringBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem",
+            "Mutate"
+          ],
+          "requires": [
+            "self.open_flag == 1",
+            "out.cap >= 0"
+          ],
+          "ensures": [
+            "result >= 0 && self.pos == self.file_len"
+          ],
+          "body_stmts": [
+            "if out.cap < 0 {",
+            "return 0",
+            "}",
+            "val rem = if self.pos < self.file_len { self.file_len - self.pos } else { 0 }",
+            "self.pos = self.file_len",
+            "return rem"
+          ]
+        },
+        {
+          "key": "File.write_all",
+          "name": "write_all",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "mut"
+            },
+            {
+              "name": "data",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem",
+            "Mutate"
+          ],
+          "requires": [
+            "self.open_flag == 1",
+            "data.len() > 0"
+          ],
+          "ensures": [
+            "result == data.len()"
+          ],
+          "body_stmts": [
+            "val n = data.len()",
+            "if self.append_mode == 1 {",
+            "self.pos = self.file_len",
+            "}",
+            "self.pos = self.pos + n",
+            "if self.pos > self.file_len {",
+            "self.file_len = self.pos",
+            "}",
+            "self.synced = 0",
+            "return n"
+          ]
+        },
+        {
+          "key": "File.sync_all",
+          "name": "sync_all",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem",
+            "Mutate"
+          ],
+          "requires": [
+            "self.open_flag == 1"
+          ],
+          "ensures": [
+            "self.synced == 1 && result == 0"
+          ],
+          "body_stmts": [
+            "self.synced = 1",
+            "return 0"
+          ]
+        },
+        {
+          "key": "File.set_len",
+          "name": "set_len",
+          "struct_owner": "File",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "File",
+              "mode": "mut"
+            },
+            {
+              "name": "new_len",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem",
+            "Mutate"
+          ],
+          "requires": [
+            "self.open_flag == 1",
+            "new_len >= 0"
+          ],
+          "ensures": [
+            "self.file_len == new_len && result == new_len"
+          ],
+          "body_stmts": [
+            "self.file_len = new_len",
+            "if self.pos > new_len {",
+            "self.pos = new_len",
+            "}",
+            "self.synced = 0",
+            "return new_len"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "871eac9dc00f0309"
+    },
+    "std::fs::dir": {
+      "module_id": "std::fs::dir",
+      "module_decl": "std_fs_dir",
+      "jni_rel": "fs/dir.jni",
+      "jni_abi_hash": "a04a1b69f3b69397",
+      "imports": [],
+      "functions": [
+        {
+          "key": "DirEntry.name",
+          "name": "name",
+          "struct_owner": "DirEntry",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "DirEntry",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.len() > 0"
+          ],
+          "body_stmts": [
+            "return self.entry_name"
+          ]
+        },
+        {
+          "key": "DirEntry.path",
+          "name": "path",
+          "struct_owner": "DirEntry",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "DirEntry",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "PathBuf",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.depth == self.parent_depth + 1 && result.is_abs == self.parent_is_abs"
+          ],
+          "body_stmts": [
+            "val dir_flag = if self.kind_flag == 2 { 1 } else { 0 }",
+            "return PathBuf {",
+            "depth: self.parent_depth + 1,",
+            "is_abs: self.parent_is_abs,",
+            "exists_flag: 1,",
+            "is_dir_flag: dir_flag,",
+            "entry_count: 0,",
+            "}"
+          ]
+        },
+        {
+          "key": "DirEntry.is_dir",
+          "name": "is_dir",
+          "struct_owner": "DirEntry",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "DirEntry",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.kind_flag == 2)"
+          ],
+          "body_stmts": [
+            "return self.kind_flag == 2"
+          ]
+        },
+        {
+          "key": "DirEntry.is_file",
+          "name": "is_file",
+          "struct_owner": "DirEntry",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "DirEntry",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.kind_flag == 1)"
+          ],
+          "body_stmts": [
+            "return self.kind_flag == 1"
+          ]
+        },
+        {
+          "key": "Dir.create",
+          "name": "create",
+          "struct_owner": "Dir",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0",
+            "path.exists_flag == 0"
+          ],
+          "ensures": [
+            "result == 0"
+          ],
+          "body_stmts": [
+            "if path.depth <= 0 {",
+            "return 0",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "Dir.create_all",
+          "name": "create_all",
+          "struct_owner": "Dir",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0"
+          ],
+          "ensures": [
+            "result == path.depth"
+          ],
+          "body_stmts": [
+            "return path.depth"
+          ]
+        },
+        {
+          "key": "Dir.remove",
+          "name": "remove",
+          "struct_owner": "Dir",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0 && path.exists_flag == 1",
+            "path.is_dir_flag == 1",
+            "path.entry_count == 0"
+          ],
+          "ensures": [
+            "result == 0"
+          ],
+          "body_stmts": [
+            "if path.entry_count != 0 {",
+            "return 0",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "Dir.remove_all",
+          "name": "remove_all",
+          "struct_owner": "Dir",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0 && path.exists_flag == 1"
+          ],
+          "ensures": [
+            "result == path.entry_count + 1"
+          ],
+          "body_stmts": [
+            "return path.entry_count + 1"
+          ]
+        },
+        {
+          "key": "Dir.open",
+          "name": "open",
+          "struct_owner": "Dir",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Dir",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0 && path.exists_flag == 1",
+            "path.is_dir_flag == 1"
+          ],
+          "ensures": [
+            "result.open_flag == 1 && result.cursor == 0 && result.total == path.entry_count"
+          ],
+          "body_stmts": [
+            "return Dir {",
+            "root_depth: path.depth,",
+            "root_is_abs: path.is_abs,",
+            "cursor: 0,",
+            "total: path.entry_count,",
+            "open_flag: 1,",
+            "}"
+          ]
+        },
+        {
+          "key": "Dir.next_entry",
+          "name": "next_entry",
+          "struct_owner": "Dir",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Dir",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "DirEntry?",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem",
+            "Mutate"
+          ],
+          "requires": [
+            "self.open_flag == 1"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if self.cursor >= self.total {",
+            "return none",
+            "}",
+            "val idx = self.cursor",
+            "self.cursor = self.cursor + 1",
+            "val k = if idx % 2 == 0 { 1 } else { 2 }",
+            "val ent = DirEntry {",
+            "entry_name: \"entry\",",
+            "parent_depth: self.root_depth,",
+            "parent_is_abs: self.root_is_abs,",
+            "kind_flag: k,",
+            "}",
+            "return some(ent)"
+          ]
+        },
+        {
+          "key": "Dir.close",
+          "name": "close",
+          "struct_owner": "Dir",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Dir",
+              "mode": "own"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == 0"
+          ],
+          "body_stmts": [
+            "if self.open_flag == 0 {",
+            "return 0",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "Dir.rename",
+          "name": "rename",
+          "struct_owner": "Dir",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "from",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            },
+            {
+              "name": "to",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "from.depth > 0 && from.exists_flag == 1",
+            "to.depth > 0",
+            "to.exists_flag == 0"
+          ],
+          "ensures": [
+            "result == 0"
+          ],
+          "body_stmts": [
+            "if from.depth <= 0 || to.depth <= 0 {",
+            "return 0",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "Dir.list",
+          "name": "list",
+          "struct_owner": "Dir",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "[]DirEntry",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0 && path.exists_flag == 1",
+            "path.is_dir_flag == 1"
+          ],
+          "ensures": [
+            "result.len() >= 0"
+          ],
+          "body_stmts": [
+            "if path.entry_count >= 0 {",
+            "val empty: []DirEntry = []",
+            "return empty",
+            "}",
+            "val empty: []DirEntry = []",
+            "return empty"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "ccda737bec4be144"
+    },
+    "std::fs::meta": {
+      "module_id": "std::fs::meta",
+      "module_decl": "std_fs_meta",
+      "jni_rel": "fs/meta.jni",
+      "jni_abi_hash": "09fcda897049a677",
+      "imports": [
+        "std::time::clock"
+      ],
+      "functions": [
+        {
+          "key": "Metadata.of",
+          "name": "of",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Metadata",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0 && path.exists_flag == 1"
+          ],
+          "ensures": [
+            "result.symlink_flag == 0 && result.byte_len == path.size_bytes && result.entry_kind == path.kind_flag"
+          ],
+          "body_stmts": [
+            "return Metadata {",
+            "byte_len: path.size_bytes,",
+            "entry_kind: path.kind_flag,",
+            "symlink_flag: 0,",
+            "mode: path.mode_bits,",
+            "mtime_secs: path.mtime_secs,",
+            "}"
+          ]
+        },
+        {
+          "key": "Metadata.of_link",
+          "name": "of_link",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Metadata",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0 && path.exists_flag == 1"
+          ],
+          "ensures": [
+            "result.symlink_flag == path.is_link_flag && result.byte_len == path.size_bytes"
+          ],
+          "body_stmts": [
+            "val kind = if path.is_link_flag == 1 { 0 } else { path.kind_flag }",
+            "return Metadata {",
+            "byte_len: path.size_bytes,",
+            "entry_kind: kind,",
+            "symlink_flag: path.is_link_flag,",
+            "mode: path.mode_bits,",
+            "mtime_secs: path.mtime_secs,",
+            "}"
+          ]
+        },
+        {
+          "key": "Metadata.exists",
+          "name": "exists",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == (path.depth > 0 && path.exists_flag == 1)"
+          ],
+          "body_stmts": [
+            "return path.depth > 0 && path.exists_flag == 1"
+          ]
+        },
+        {
+          "key": "Metadata.len",
+          "name": "len",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Metadata",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.byte_len && result >= 0"
+          ],
+          "body_stmts": [
+            "return self.byte_len"
+          ]
+        },
+        {
+          "key": "Metadata.is_file",
+          "name": "is_file",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Metadata",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.entry_kind == 1)"
+          ],
+          "body_stmts": [
+            "return self.entry_kind == 1"
+          ]
+        },
+        {
+          "key": "Metadata.is_dir",
+          "name": "is_dir",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Metadata",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.entry_kind == 2)"
+          ],
+          "body_stmts": [
+            "return self.entry_kind == 2"
+          ]
+        },
+        {
+          "key": "Metadata.is_symlink",
+          "name": "is_symlink",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Metadata",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.symlink_flag == 1)"
+          ],
+          "body_stmts": [
+            "return self.symlink_flag == 1"
+          ]
+        },
+        {
+          "key": "Metadata.is_readonly",
+          "name": "is_readonly",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Metadata",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.mode < 384)"
+          ],
+          "body_stmts": [
+            "return self.mode < 384"
+          ]
+        },
+        {
+          "key": "Metadata.modified",
+          "name": "modified",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Metadata",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SystemTime",
+          "err_ty": "FsError",
+          "effects": [],
+          "requires": [
+            "self.mtime_secs >= 0"
+          ],
+          "ensures": [
+            "result.secs == self.mtime_secs && result.nanos == 0"
+          ],
+          "body_stmts": [
+            "return SystemTime { secs: self.mtime_secs, nanos: 0 }"
+          ]
+        },
+        {
+          "key": "Metadata.permissions_mode",
+          "name": "permissions_mode",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Metadata",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.mode && result >= 0 && result <= 4095"
+          ],
+          "body_stmts": [
+            "return self.mode"
+          ]
+        },
+        {
+          "key": "Metadata.set_permissions_mode",
+          "name": "set_permissions_mode",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            },
+            {
+              "name": "mode",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FsError",
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [
+            "path.depth > 0 && path.exists_flag == 1",
+            "mode >= 0 && mode <= 4095"
+          ],
+          "ensures": [
+            "result == mode"
+          ],
+          "body_stmts": [
+            "if path.depth <= 0 {",
+            "return 0",
+            "}",
+            "return mode"
+          ]
+        },
+        {
+          "key": "Metadata.is_file_at",
+          "name": "is_file_at",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == (path.depth > 0 && path.exists_flag == 1 && path.kind_flag == 1)"
+          ],
+          "body_stmts": [
+            "return path.depth > 0 && path.exists_flag == 1 && path.kind_flag == 1"
+          ]
+        },
+        {
+          "key": "Metadata.is_dir_at",
+          "name": "is_dir_at",
+          "struct_owner": "Metadata",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "path",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [
+            "FileSystem"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == (path.depth > 0 && path.exists_flag == 1 && path.kind_flag == 2)"
+          ],
+          "body_stmts": [
+            "return path.depth > 0 && path.exists_flag == 1 && path.kind_flag == 2"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "e472990b1417f8d1"
+    },
+    "std::net::addr": {
+      "module_id": "std::net::addr",
+      "module_decl": "std_net_addr",
+      "jni_rel": "net/addr.jni",
+      "jni_abi_hash": "5ddc16eb0c54e102",
+      "imports": [
+        "std::rt::intrinsics"
+      ],
+      "functions": [
+        {
+          "key": "IpAddr.v4",
+          "name": "v4",
+          "struct_owner": "IpAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "a",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "b",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "c",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "d",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "IpAddr",
+          "err_ty": "NetError",
+          "effects": [],
+          "requires": [
+            "a >= 0 && a <= 255 && b >= 0 && b <= 255 && c >= 0 && c <= 255 && d >= 0 && d <= 255"
+          ],
+          "ensures": [
+            "result.version == 4 && result.a == a && result.b == b && result.c == c && result.d == d"
+          ],
+          "body_stmts": [
+            "return IpAddr { version: 4, a: a, b: b, c: c, d: d, s4: 0, s5: 0, s6: 0, s7: 0 }"
+          ]
+        },
+        {
+          "key": "IpAddr.v6",
+          "name": "v6",
+          "struct_owner": "IpAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "segments",
+              "ty": "[]i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "IpAddr",
+          "err_ty": "NetError",
+          "effects": [],
+          "requires": [
+            "segments.len() == 8",
+            "segments[0] >= 0 && segments[0] <= 65535 && segments[1] >= 0 && segments[1] <= 65535 && segments[2] >= 0 && segments[2] <= 65535 && segments[3] >= 0 && segments[3] <= 65535 && segments[4] >= 0 && segments[4] <= 65535 && segments[5] >= 0 && segments[5] <= 65535 && segments[6] >= 0 && segments[6] <= 65535 && segments[7] >= 0 && segments[7] <= 65535"
+          ],
+          "ensures": [
+            "result.version == 6 && result.a == segments[0] && result.s7 == segments[7]"
+          ],
+          "body_stmts": [
+            "return IpAddr {",
+            "version: 6,",
+            "a: segments[0],",
+            "b: segments[1],",
+            "c: segments[2],",
+            "d: segments[3],",
+            "s4: segments[4],",
+            "s5: segments[5],",
+            "s6: segments[6],",
+            "s7: segments[7]",
+            "}"
+          ]
+        },
+        {
+          "key": "IpAddr.parse",
+          "name": "parse",
+          "struct_owner": "IpAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "IpAddr",
+          "err_ty": "NetError",
+          "effects": [],
+          "requires": [
+            "s.len() >= 2 && s.len() <= 45"
+          ],
+          "ensures": [
+            "result.version == 4 || result.version == 6"
+          ],
+          "body_stmts": [
+            "val n = s.len()",
+            "if n == 2 && rt_str_byte_at(s, 0) == 58 && rt_str_byte_at(s, 1) == 58 {",
+            "return IpAddr { version: 6, a: 0, b: 0, c: 0, d: 0, s4: 0, s5: 0, s6: 0, s7: 0 }",
+            "}",
+            "if n == 3 && rt_str_byte_at(s, 0) == 58 && rt_str_byte_at(s, 1) == 58 && rt_str_byte_at(s, 2) == 49 {",
+            "return IpAddr { version: 6, a: 0, b: 0, c: 0, d: 0, s4: 0, s5: 0, s6: 0, s7: 1 }",
+            "}",
+            "var part_idx = 0",
+            "var cur_val = 0",
+            "var digits = 0",
+            "var o0 = 0",
+            "var o1 = 0",
+            "var o2 = 0",
+            "var i = 0",
+            "while i < n {",
+            "val ch = rt_str_byte_at(s, i)",
+            "if ch == 46 {",
+            "if digits == 0 || part_idx >= 3 {",
+            "raise NetError.AddrParse",
+            "}",
+            "if part_idx == 0 {",
+            "o0 = cur_val",
+            "} else if part_idx == 1 {",
+            "o1 = cur_val",
+            "} else {",
+            "o2 = cur_val",
+            "}",
+            "part_idx += 1",
+            "cur_val = 0",
+            "digits = 0",
+            "} else if ch >= 48 && ch <= 57 {",
+            "cur_val = cur_val * 10 + (ch - 48)",
+            "digits += 1",
+            "if cur_val > 255 {",
+            "raise NetError.AddrParse",
+            "}",
+            "} else {",
+            "raise NetError.AddrParse",
+            "}",
+            "i += 1",
+            "}",
+            "if part_idx != 3 || digits == 0 {",
+            "raise NetError.AddrParse",
+            "}",
+            "return IpAddr { version: 4, a: o0, b: o1, c: o2, d: cur_val, s4: 0, s5: 0, s6: 0, s7: 0 }"
+          ]
+        },
+        {
+          "key": "IpAddr.is_v4",
+          "name": "is_v4",
+          "struct_owner": "IpAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.version == 4)"
+          ],
+          "body_stmts": [
+            "return self.version == 4"
+          ]
+        },
+        {
+          "key": "IpAddr.is_v6",
+          "name": "is_v6",
+          "struct_owner": "IpAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.version == 6)"
+          ],
+          "body_stmts": [
+            "return self.version == 6"
+          ]
+        },
+        {
+          "key": "IpAddr.to_str",
+          "name": "to_str",
+          "struct_owner": "IpAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "String",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.len() >= 2"
+          ],
+          "body_stmts": [
+            "val mark = rt_scratch_mark()",
+            "val sp = rt_scratch_alloc(32)",
+            "var off = 0",
+            "if self.version == 4 {",
+            "off = rt_raw_put_i64(sp, 0, self.a)",
+            "off = rt_raw_put_ascii_byte(sp, off, 46)",
+            "off = rt_raw_put_i64(sp, off, self.b)",
+            "off = rt_raw_put_ascii_byte(sp, off, 46)",
+            "off = rt_raw_put_i64(sp, off, self.c)",
+            "off = rt_raw_put_ascii_byte(sp, off, 46)",
+            "off = rt_raw_put_i64(sp, off, self.d)",
+            "} else {",
+            "if self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 0 {",
+            "off = rt_raw_put_ascii_byte(sp, 0, 58)",
+            "off = rt_raw_put_ascii_byte(sp, off, 58)",
+            "} else if self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 1 {",
+            "off = rt_raw_put_ascii_byte(sp, 0, 58)",
+            "off = rt_raw_put_ascii_byte(sp, off, 58)",
+            "off = rt_raw_put_ascii_byte(sp, off, 49)",
+            "} else {",
+            "off = rt_raw_put_hex_u32(sp, 0, self.a, 4)",
+            "off = rt_raw_put_ascii_byte(sp, off, 58)",
+            "off = rt_raw_put_hex_u32(sp, off, self.s7, 4)",
+            "}",
+            "}",
+            "val out = rt_raw_to_sso_string(sp, 0, off)",
+            "val _ = rt_scratch_release(mark)",
+            "return out"
+          ]
+        },
+        {
+          "key": "IpAddr.equals",
+          "name": "equals",
+          "struct_owner": "IpAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.version == other.version && self.a == other.a && self.b == other.b && self.c == other.c && self.d == other.d && self.s4 == other.s4 && self.s5 == other.s5 && self.s6 == other.s6 && self.s7 == other.s7)"
+          ],
+          "body_stmts": [
+            "return self.version == other.version && self.a == other.a && self.b == other.b && self.c == other.c && self.d == other.d && self.s4 == other.s4 && self.s5 == other.s5 && self.s6 == other.s6 && self.s7 == other.s7"
+          ]
+        },
+        {
+          "key": "IpAddr.is_loopback",
+          "name": "is_loopback",
+          "struct_owner": "IpAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == ((self.version == 4 && self.a == 127) || (self.version == 6 && self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 1))"
+          ],
+          "body_stmts": [
+            "if self.version == 4 {",
+            "return self.a == 127",
+            "}",
+            "return self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 1"
+          ]
+        },
+        {
+          "key": "IpAddr.is_unspecified",
+          "name": "is_unspecified",
+          "struct_owner": "IpAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 0)"
+          ],
+          "body_stmts": [
+            "return self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 0"
+          ]
+        },
+        {
+          "key": "IpAddr.is_private",
+          "name": "is_private",
+          "struct_owner": "IpAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == ((self.version == 4 && (self.a == 10 || (self.a == 172 && self.b >= 16 && self.b <= 31) || (self.a == 192 && self.b == 168))) || (self.version == 6 && self.a >= 64512 && self.a <= 65023))"
+          ],
+          "body_stmts": [
+            "if self.version == 4 {",
+            "return self.a == 10 || (self.a == 172 && self.b >= 16 && self.b <= 31) || (self.a == 192 && self.b == 168)",
+            "}",
+            "return self.a >= 64512 && self.a <= 65023"
+          ]
+        },
+        {
+          "key": "IpAddr.is_multicast",
+          "name": "is_multicast",
+          "struct_owner": "IpAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == ((self.version == 4 && self.a >= 224 && self.a <= 239) || (self.version == 6 && self.a >= 65280 && self.a <= 65535))"
+          ],
+          "body_stmts": [
+            "if self.version == 4 {",
+            "return self.a >= 224 && self.a <= 239",
+            "}",
+            "return self.a >= 65280 && self.a <= 65535"
+          ]
+        },
+        {
+          "key": "SocketAddr.new",
+          "name": "new",
+          "struct_owner": "SocketAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "ip",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            },
+            {
+              "name": "port",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SocketAddr",
+          "err_ty": "NetError",
+          "effects": [],
+          "requires": [
+            "port >= 0 && port <= 65535"
+          ],
+          "ensures": [
+            "result.port_num == port"
+          ],
+          "body_stmts": [
+            "return SocketAddr { ip_val: ip, port_num: port }"
+          ]
+        },
+        {
+          "key": "SocketAddr.ip",
+          "name": "ip",
+          "struct_owner": "SocketAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SocketAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "IpAddr",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.version == self.ip_val.version && result.a == self.ip_val.a"
+          ],
+          "body_stmts": [
+            "return self.ip_val"
+          ]
+        },
+        {
+          "key": "SocketAddr.port",
+          "name": "port",
+          "struct_owner": "SocketAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SocketAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.port_num && result >= 0 && result <= 65535"
+          ],
+          "body_stmts": [
+            "return self.port_num"
+          ]
+        },
+        {
+          "key": "SocketAddr.parse",
+          "name": "parse",
+          "struct_owner": "SocketAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SocketAddr",
+          "err_ty": "NetError",
+          "effects": [],
+          "requires": [
+            "s.len() >= 4 && s.len() <= 55"
+          ],
+          "ensures": [
+            "result.port_num >= 0 && result.port_num <= 65535"
+          ],
+          "body_stmts": [
+            "val n = s.len()",
+            "var colon_idx = -1",
+            "var ip_start = 0",
+            "var ip_len = 0",
+            "if rt_str_byte_at(s, 0) == 91 {",
+            "var close_idx = -1",
+            "var j = 1",
+            "while j < n {",
+            "if rt_str_byte_at(s, j) == 93 {",
+            "close_idx = j",
+            "}",
+            "j += 1",
+            "}",
+            "if close_idx <= 1 || close_idx + 2 > n || rt_str_byte_at(s, close_idx + 1) != 58 {",
+            "raise NetError.AddrParse",
+            "}",
+            "ip_start = 1",
+            "ip_len = close_idx - 1",
+            "colon_idx = close_idx + 1",
+            "} else {",
+            "var k = 0",
+            "while k < n {",
+            "if rt_str_byte_at(s, k) == 58 {",
+            "colon_idx = k",
+            "}",
+            "k += 1",
+            "}",
+            "if colon_idx <= 0 || colon_idx + 1 >= n {",
+            "raise NetError.AddrParse",
+            "}",
+            "ip_start = 0",
+            "ip_len = colon_idx",
+            "}",
+            "val ip_part = s.sub_str(ip_start, ip_len)",
+            "val parsed_ip = IpAddr.parse(ip_part)?",
+            "var port_val = 0",
+            "var p_idx = colon_idx + 1",
+            "var p_digits = 0",
+            "while p_idx < n {",
+            "val pch = rt_str_byte_at(s, p_idx)",
+            "if pch < 48 || pch > 57 {",
+            "raise NetError.AddrParse",
+            "}",
+            "port_val = port_val * 10 + (pch - 48)",
+            "p_digits += 1",
+            "if port_val > 65535 {",
+            "raise NetError.AddrParse",
+            "}",
+            "p_idx += 1",
+            "}",
+            "if p_digits == 0 {",
+            "raise NetError.AddrParse",
+            "}",
+            "return SocketAddr { ip_val: parsed_ip, port_num: port_val }"
+          ]
+        },
+        {
+          "key": "SocketAddr.to_str",
+          "name": "to_str",
+          "struct_owner": "SocketAddr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SocketAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "String",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.len() >= 4"
+          ],
+          "body_stmts": [
+            "val mark = rt_scratch_mark()",
+            "val sp = rt_scratch_alloc(48)",
+            "var off = 0",
+            "if self.ip_val.version == 4 {",
+            "off = rt_raw_put_i64(sp, 0, self.ip_val.a)",
+            "off = rt_raw_put_ascii_byte(sp, off, 46)",
+            "off = rt_raw_put_i64(sp, off, self.ip_val.b)",
+            "off = rt_raw_put_ascii_byte(sp, off, 46)",
+            "off = rt_raw_put_i64(sp, off, self.ip_val.c)",
+            "off = rt_raw_put_ascii_byte(sp, off, 46)",
+            "off = rt_raw_put_i64(sp, off, self.ip_val.d)",
+            "off = rt_raw_put_ascii_byte(sp, off, 58)",
+            "off = rt_raw_put_i64(sp, off, self.port_num)",
+            "} else {",
+            "off = rt_raw_put_ascii_byte(sp, 0, 91)",
+            "if self.ip_val.a == 0 && self.ip_val.b == 0 && self.ip_val.c == 0 && self.ip_val.d == 0 && self.ip_val.s4 == 0 && self.ip_val.s5 == 0 && self.ip_val.s6 == 0 && self.ip_val.s7 == 1 {",
+            "off = rt_raw_put_ascii_byte(sp, off, 58)",
+            "off = rt_raw_put_ascii_byte(sp, off, 58)",
+            "off = rt_raw_put_ascii_byte(sp, off, 49)",
+            "} else {",
+            "off = rt_raw_put_ascii_byte(sp, off, 58)",
+            "off = rt_raw_put_ascii_byte(sp, off, 58)",
+            "}",
+            "off = rt_raw_put_ascii_byte(sp, off, 93)",
+            "off = rt_raw_put_ascii_byte(sp, off, 58)",
+            "off = rt_raw_put_i64(sp, off, self.port_num)",
+            "}",
+            "val out = rt_raw_to_sso_string(sp, 0, off)",
+            "val _ = rt_scratch_release(mark)",
+            "return out"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "27bc825646211aad"
+    },
+    "std::net::tcp": {
+      "module_id": "std::net::tcp",
+      "module_decl": "std_net_tcp",
+      "jni_rel": "net/tcp.jni",
+      "jni_abi_hash": "7b147d9858ec3a38",
+      "imports": [
+        "std::net::addr",
+        "std::time::duration"
+      ],
+      "functions": [
+        {
+          "key": "TcpListener.bind",
+          "name": "bind",
+          "struct_owner": "TcpListener",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "addr",
+              "ty": "SocketAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "TcpListener",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "addr.port_num != 1"
+          ],
+          "ensures": [
+            "result.is_open && ((addr.port_num == 0 && result.bound_addr.port_num == 49152) || result.bound_addr.port_num == addr.port_num)"
+          ],
+          "body_stmts": [
+            "val actual_port = if addr.port_num == 0 { 49152 } else { addr.port_num }",
+            "val actual_addr = SocketAddr { ip_val: addr.ip_val, port_num: actual_port }",
+            "return TcpListener { bound_addr: actual_addr, is_open: true, accepted_count: 0 }"
+          ]
+        },
+        {
+          "key": "TcpListener.accept",
+          "name": "accept",
+          "struct_owner": "TcpListener",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpListener",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "TcpStream",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "result.is_open && self.accepted_count == old(self.accepted_count) + 1"
+          ],
+          "body_stmts": [
+            "self.accepted_count += 1",
+            "val peer = SocketAddr { ip_val: self.bound_addr.ip_val, port_num: 50000 + self.accepted_count }",
+            "return TcpStream {",
+            "local_ep: self.bound_addr,",
+            "peer_ep: peer,",
+            "is_open: true,",
+            "write_shut: false,",
+            "nodelay: false,",
+            "pending_bytes: 0,",
+            "read_timeout_ms: 0,",
+            "write_timeout_ms: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "TcpListener.local_addr",
+          "name": "local_addr",
+          "struct_owner": "TcpListener",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpListener",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SocketAddr",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "result.port_num == self.bound_addr.port_num && result.port_num > 0"
+          ],
+          "body_stmts": [
+            "return self.bound_addr"
+          ]
+        },
+        {
+          "key": "TcpListener.close",
+          "name": "close",
+          "struct_owner": "TcpListener",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpListener",
+              "mode": "own"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Net"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == 0"
+          ],
+          "body_stmts": [
+            "return 0"
+          ]
+        },
+        {
+          "key": "TcpStream.connect",
+          "name": "connect",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "addr",
+              "ty": "SocketAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "TcpStream",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "addr.port_num > 0",
+            "addr.port_num != 9"
+          ],
+          "ensures": [
+            "result.is_open && result.peer_ep.port_num == addr.port_num"
+          ],
+          "body_stmts": [
+            "val loc = SocketAddr { ip_val: addr.ip_val, port_num: 49153 }",
+            "return TcpStream {",
+            "local_ep: loc,",
+            "peer_ep: addr,",
+            "is_open: true,",
+            "write_shut: false,",
+            "nodelay: false,",
+            "pending_bytes: 0,",
+            "read_timeout_ms: 0,",
+            "write_timeout_ms: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "TcpStream.read",
+          "name": "read",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpStream",
+              "mode": "mut"
+            },
+            {
+              "name": "buf",
+              "ty": "RawBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "max",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open",
+            "max >= 0 && max <= buf.cap"
+          ],
+          "ensures": [
+            "result >= 0 && result <= max"
+          ],
+          "body_stmts": [
+            "val n = if self.pending_bytes < max { self.pending_bytes } else { max }",
+            "self.pending_bytes -= n",
+            "buf.len = n",
+            "return n"
+          ]
+        },
+        {
+          "key": "TcpStream.write",
+          "name": "write",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpStream",
+              "mode": "mut"
+            },
+            {
+              "name": "data",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open && !self.write_shut"
+          ],
+          "ensures": [
+            "result >= 0 && result <= data.len()"
+          ],
+          "body_stmts": [
+            "val n = data.len()",
+            "self.pending_bytes += n",
+            "return n"
+          ]
+        },
+        {
+          "key": "TcpStream.peer_addr",
+          "name": "peer_addr",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpStream",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SocketAddr",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "result.port_num == self.peer_ep.port_num"
+          ],
+          "body_stmts": [
+            "return self.peer_ep"
+          ]
+        },
+        {
+          "key": "TcpStream.shutdown_write",
+          "name": "shutdown_write",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpStream",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "self.write_shut && result == 0"
+          ],
+          "body_stmts": [
+            "self.write_shut = true",
+            "return 0"
+          ]
+        },
+        {
+          "key": "TcpStream.close",
+          "name": "close",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpStream",
+              "mode": "own"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Net"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == 0"
+          ],
+          "body_stmts": [
+            "return 0"
+          ]
+        },
+        {
+          "key": "TcpStream.connect_timeout",
+          "name": "connect_timeout",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "addr",
+              "ty": "SocketAddr",
+              "mode": "borrow"
+            },
+            {
+              "name": "timeout",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "TcpStream",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "timeout.secs > 0 || timeout.nanos > 0",
+            "addr.port_num > 0",
+            "addr.port_num != 9"
+          ],
+          "ensures": [
+            "result.is_open && result.peer_ep.port_num == addr.port_num"
+          ],
+          "body_stmts": [
+            "val ms = timeout.secs * 1000 + timeout.nanos / 1000000",
+            "val loc = SocketAddr { ip_val: addr.ip_val, port_num: 49154 }",
+            "return TcpStream {",
+            "local_ep: loc,",
+            "peer_ep: addr,",
+            "is_open: true,",
+            "write_shut: false,",
+            "nodelay: false,",
+            "pending_bytes: 0,",
+            "read_timeout_ms: ms,",
+            "write_timeout_ms: ms",
+            "}"
+          ]
+        },
+        {
+          "key": "TcpStream.set_read_timeout",
+          "name": "set_read_timeout",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpStream",
+              "mode": "mut"
+            },
+            {
+              "name": "timeout",
+              "ty": "Duration?",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "result == 0 && self.read_timeout_ms >= 0"
+          ],
+          "body_stmts": [
+            "if timeout.has_val {",
+            "if timeout.val.secs == 0 && timeout.val.nanos == 0 {",
+            "raise NetError.InvalidArgument",
+            "}",
+            "self.read_timeout_ms = timeout.val.secs * 1000 + timeout.val.nanos / 1000000",
+            "} else {",
+            "self.read_timeout_ms = 0",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "TcpStream.set_write_timeout",
+          "name": "set_write_timeout",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpStream",
+              "mode": "mut"
+            },
+            {
+              "name": "timeout",
+              "ty": "Duration?",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "result == 0 && self.write_timeout_ms >= 0"
+          ],
+          "body_stmts": [
+            "if timeout.has_val {",
+            "if timeout.val.secs == 0 && timeout.val.nanos == 0 {",
+            "raise NetError.InvalidArgument",
+            "}",
+            "self.write_timeout_ms = timeout.val.secs * 1000 + timeout.val.nanos / 1000000",
+            "} else {",
+            "self.write_timeout_ms = 0",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "TcpStream.write_all",
+          "name": "write_all",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpStream",
+              "mode": "mut"
+            },
+            {
+              "name": "data",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open && !self.write_shut",
+            "data.len() > 0"
+          ],
+          "ensures": [
+            "result == data.len()"
+          ],
+          "body_stmts": [
+            "val n = data.len()",
+            "self.pending_bytes += n",
+            "return n"
+          ]
+        },
+        {
+          "key": "TcpStream.read_exact",
+          "name": "read_exact",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpStream",
+              "mode": "mut"
+            },
+            {
+              "name": "buf",
+              "ty": "RawBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open",
+            "count >= 0 && count <= buf.cap",
+            "self.pending_bytes >= count"
+          ],
+          "ensures": [
+            "result == count && buf.len == count"
+          ],
+          "body_stmts": [
+            "self.pending_bytes -= count",
+            "buf.len = count",
+            "return count"
+          ]
+        },
+        {
+          "key": "TcpStream.set_nodelay",
+          "name": "set_nodelay",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpStream",
+              "mode": "mut"
+            },
+            {
+              "name": "enable",
+              "ty": "bool",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "self.nodelay == enable && result == 0"
+          ],
+          "body_stmts": [
+            "self.nodelay = enable",
+            "return 0"
+          ]
+        },
+        {
+          "key": "TcpStream.local_addr",
+          "name": "local_addr",
+          "struct_owner": "TcpStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TcpStream",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SocketAddr",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "result.port_num == self.local_ep.port_num && result.port_num > 0"
+          ],
+          "body_stmts": [
+            "return self.local_ep"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "4ea0b81f7022047b"
+    },
+    "std::net::udp": {
+      "module_id": "std::net::udp",
+      "module_decl": "std_net_udp",
+      "jni_rel": "net/udp.jni",
+      "jni_abi_hash": "bf1122058b456acd",
+      "imports": [
+        "std::net::addr",
+        "std::time::duration"
+      ],
+      "functions": [
+        {
+          "key": "UdpSocket.bind",
+          "name": "bind",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "addr",
+              "ty": "SocketAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "UdpSocket",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "addr.port_num != 1"
+          ],
+          "ensures": [
+            "result.is_open && ((addr.port_num == 0 && result.bound_addr.port_num == 49152) || result.bound_addr.port_num == addr.port_num)"
+          ],
+          "body_stmts": [
+            "val actual_port = if addr.port_num == 0 { 49152 } else { addr.port_num }",
+            "val actual_addr = SocketAddr { ip_val: addr.ip_val, port_num: actual_port }",
+            "return UdpSocket {",
+            "bound_addr: actual_addr,",
+            "peer_addr: actual_addr,",
+            "is_open: true,",
+            "is_connected: false,",
+            "broadcast: false,",
+            "multicast_joined: 0,",
+            "queued_len: 0,",
+            "last_sender: actual_addr,",
+            "read_timeout_ms: 0,",
+            "write_timeout_ms: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "UdpSocket.local_addr",
+          "name": "local_addr",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SocketAddr",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "result.port_num == self.bound_addr.port_num && result.port_num > 0"
+          ],
+          "body_stmts": [
+            "return self.bound_addr"
+          ]
+        },
+        {
+          "key": "UdpSocket.send_to",
+          "name": "send_to",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "mut"
+            },
+            {
+              "name": "data",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "target",
+              "ty": "SocketAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open",
+            "data.len() <= 65507",
+            "target.port_num > 0"
+          ],
+          "ensures": [
+            "result >= 0 && result <= data.len()"
+          ],
+          "body_stmts": [
+            "val n = data.len()",
+            "self.queued_len = n",
+            "self.last_sender = self.bound_addr",
+            "return n"
+          ]
+        },
+        {
+          "key": "UdpSocket.recv_from",
+          "name": "recv_from",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "mut"
+            },
+            {
+              "name": "buf",
+              "ty": "RawBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "max",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "RecvResult",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open",
+            "max >= 0 && max <= buf.cap"
+          ],
+          "ensures": [
+            "result.len >= 0 && result.len <= max"
+          ],
+          "body_stmts": [
+            "val n = if self.queued_len < max { self.queued_len } else { max }",
+            "self.queued_len = 0",
+            "buf.len = n",
+            "return RecvResult { len: n, addr: self.last_sender }"
+          ]
+        },
+        {
+          "key": "UdpSocket.connect",
+          "name": "connect",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "mut"
+            },
+            {
+              "name": "peer",
+              "ty": "SocketAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open",
+            "peer.port_num > 0"
+          ],
+          "ensures": [
+            "self.is_connected && self.peer_addr.port_num == peer.port_num && result == 0"
+          ],
+          "body_stmts": [
+            "self.peer_addr = peer",
+            "self.is_connected = true",
+            "return 0"
+          ]
+        },
+        {
+          "key": "UdpSocket.send",
+          "name": "send",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "mut"
+            },
+            {
+              "name": "data",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open && self.is_connected",
+            "data.len() <= 65507"
+          ],
+          "ensures": [
+            "result >= 0 && result <= data.len()"
+          ],
+          "body_stmts": [
+            "val n = data.len()",
+            "self.queued_len = n",
+            "self.last_sender = self.bound_addr",
+            "return n"
+          ]
+        },
+        {
+          "key": "UdpSocket.recv",
+          "name": "recv",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "mut"
+            },
+            {
+              "name": "buf",
+              "ty": "RawBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "max",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open && self.is_connected",
+            "max >= 0 && max <= buf.cap"
+          ],
+          "ensures": [
+            "result >= 0 && result <= max"
+          ],
+          "body_stmts": [
+            "val n = if self.queued_len < max { self.queued_len } else { max }",
+            "self.queued_len = 0",
+            "buf.len = n",
+            "return n"
+          ]
+        },
+        {
+          "key": "UdpSocket.close",
+          "name": "close",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "own"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Net"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == 0"
+          ],
+          "body_stmts": [
+            "return 0"
+          ]
+        },
+        {
+          "key": "UdpSocket.set_read_timeout",
+          "name": "set_read_timeout",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "mut"
+            },
+            {
+              "name": "timeout",
+              "ty": "Duration?",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "result == 0 && self.read_timeout_ms >= 0"
+          ],
+          "body_stmts": [
+            "if timeout.has_val {",
+            "if timeout.val.secs == 0 && timeout.val.nanos == 0 {",
+            "raise NetError.InvalidArgument",
+            "}",
+            "self.read_timeout_ms = timeout.val.secs * 1000 + timeout.val.nanos / 1000000",
+            "} else {",
+            "self.read_timeout_ms = 0",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "UdpSocket.set_write_timeout",
+          "name": "set_write_timeout",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "mut"
+            },
+            {
+              "name": "timeout",
+              "ty": "Duration?",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "result == 0 && self.write_timeout_ms >= 0"
+          ],
+          "body_stmts": [
+            "if timeout.has_val {",
+            "if timeout.val.secs == 0 && timeout.val.nanos == 0 {",
+            "raise NetError.InvalidArgument",
+            "}",
+            "self.write_timeout_ms = timeout.val.secs * 1000 + timeout.val.nanos / 1000000",
+            "} else {",
+            "self.write_timeout_ms = 0",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "UdpSocket.set_broadcast",
+          "name": "set_broadcast",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "mut"
+            },
+            {
+              "name": "enable",
+              "ty": "bool",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "self.broadcast == enable && result == 0"
+          ],
+          "body_stmts": [
+            "self.broadcast = enable",
+            "return 0"
+          ]
+        },
+        {
+          "key": "UdpSocket.join_multicast",
+          "name": "join_multicast",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "mut"
+            },
+            {
+              "name": "group",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            },
+            {
+              "name": "iface",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open",
+            "group.is_multicast()"
+          ],
+          "ensures": [
+            "self.multicast_joined == old(self.multicast_joined) + 1 && result == 0"
+          ],
+          "body_stmts": [
+            "if iface.version != group.version {",
+            "raise NetError.InvalidArgument",
+            "}",
+            "self.multicast_joined += 1",
+            "return 0"
+          ]
+        },
+        {
+          "key": "UdpSocket.leave_multicast",
+          "name": "leave_multicast",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "mut"
+            },
+            {
+              "name": "group",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            },
+            {
+              "name": "iface",
+              "ty": "IpAddr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open",
+            "group.is_multicast() && self.multicast_joined > 0"
+          ],
+          "ensures": [
+            "self.multicast_joined == old(self.multicast_joined) - 1 && result == 0"
+          ],
+          "body_stmts": [
+            "if iface.version != group.version {",
+            "raise NetError.InvalidArgument",
+            "}",
+            "self.multicast_joined -= 1",
+            "return 0"
+          ]
+        },
+        {
+          "key": "UdpSocket.peek_from",
+          "name": "peek_from",
+          "struct_owner": "UdpSocket",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "UdpSocket",
+              "mode": "borrow"
+            },
+            {
+              "name": "buf",
+              "ty": "RawBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "max",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "RecvResult",
+          "err_ty": "NetError",
+          "effects": [
+            "Net"
+          ],
+          "requires": [
+            "self.is_open",
+            "max >= 0 && max <= buf.cap"
+          ],
+          "ensures": [
+            "result.len >= 0 && result.len <= max"
+          ],
+          "body_stmts": [
+            "val n = if self.queued_len < max { self.queued_len } else { max }",
+            "buf.len = n",
+            "return RecvResult { len: n, addr: self.last_sender }"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "ce42d7132e19106e"
     }
   }
 }

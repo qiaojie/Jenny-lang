@@ -1,0 +1,219 @@
+# `std::net::udp` — 无连接 UDP 数据报套接字、广播与组播 (`Datagram UDP Socket, Broadcast & Multicast`)
+
+`std::net::udp` 提供无连接的数据报套接字 `UdpSocket`，所有网络收发与套接字选项操作均显式声明 `effects [Net]`：
+1. **无连接与已连接双模式契约**：支持 `send_to` / `recv_from` 任意对端数据报收发，也支持 `connect` 绑定默认对端后通过 `send` / `recv` 收发（未连接时调用 `send` / `recv` 确定性被前置契约拦截并返回 `NetError.NotConnected`）；
+2. **数据报边界、组播校验与所有权关闭**：`send_to` 对超长数据报（`> 65507` 字节）返回 `NetError.MessageTooLarge`；`join_multicast` / `leave_multicast` 静态校验组播地址合法性（`group.is_multicast()`）；`close(own self)` 消费套接字所有权。
+
+```jenny_decl
+module std_net_udp
+
+import std::net::addr
+import std::time::duration
+
+pub error NetError {
+    AddrParse,
+    InvalidPort,
+    InvalidPrefix,
+    InvalidArgument,
+    AddrInUse,
+    ConnectionRefused,
+    TimedOut,
+    NotConnected,
+    WriteZero,
+    UnexpectedEof,
+    MessageTooLarge,
+    WouldBlock,
+}
+
+pub struct RawBuf {
+    pub cap: i64 = 0
+    pub len: i64 = 0
+
+    invariant self.cap >= 0 && self.len >= 0 && self.len <= self.cap
+}
+
+pub struct RecvResult {
+    pub len: i64 = 0
+    pub addr: SocketAddr
+
+    invariant self.len >= 0
+}
+
+pub struct UdpSocket {
+    pub bound_addr: SocketAddr
+    pub peer_addr: SocketAddr
+    pub is_open: bool = true
+    pub is_connected: bool = false
+    pub broadcast: bool = false
+    pub multicast_joined: i64 = 0
+    pub queued_len: i64 = 0
+    pub last_sender: SocketAddr
+    pub read_timeout_ms: i64 = 0
+    pub write_timeout_ms: i64 = 0
+
+    invariant self.queued_len >= 0 && self.multicast_joined >= 0 && self.read_timeout_ms >= 0 && self.write_timeout_ms >= 0
+}
+
+impl UdpSocket {
+    pub fn bind(addr: SocketAddr) -> UdpSocket ! NetError
+        effects [Net]
+        requires addr.port_num != 1 else NetError.AddrInUse
+        ensures result.is_open && ((addr.port_num == 0 && result.bound_addr.port_num == 49152) || result.bound_addr.port_num == addr.port_num)
+
+    pub fn local_addr(self) -> SocketAddr ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result.port_num == self.bound_addr.port_num && result.port_num > 0
+
+    pub fn send_to(mut self, data: str, target: SocketAddr) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        requires data.len() <= 65507 else NetError.MessageTooLarge
+        requires target.port_num > 0 else NetError.InvalidArgument
+        ensures result >= 0 && result <= data.len()
+
+    pub fn recv_from(mut self, mut buf: RawBuf, max: i64) -> RecvResult ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        requires max >= 0 && max <= buf.cap else NetError.InvalidArgument
+        ensures result.len >= 0 && result.len <= max
+
+    pub fn connect(mut self, peer: SocketAddr) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        requires peer.port_num > 0 else NetError.InvalidArgument
+        ensures self.is_connected && self.peer_addr.port_num == peer.port_num && result == 0
+
+    pub fn send(mut self, data: str) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open && self.is_connected else NetError.NotConnected
+        requires data.len() <= 65507 else NetError.MessageTooLarge
+        ensures result >= 0 && result <= data.len()
+
+    pub fn recv(mut self, mut buf: RawBuf, max: i64) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open && self.is_connected else NetError.NotConnected
+        requires max >= 0 && max <= buf.cap else NetError.InvalidArgument
+        ensures result >= 0 && result <= max
+
+    pub fn close(own self) -> i64
+        effects [Net]
+        ensures result == 0
+
+    pub fn set_read_timeout(mut self, timeout: Duration?) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result == 0 && self.read_timeout_ms >= 0
+
+    pub fn set_write_timeout(mut self, timeout: Duration?) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result == 0 && self.write_timeout_ms >= 0
+
+    pub fn set_broadcast(mut self, enable: bool) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures self.broadcast == enable && result == 0
+
+    pub fn join_multicast(mut self, group: IpAddr, iface: IpAddr) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        requires group.is_multicast() else NetError.InvalidArgument
+        ensures self.multicast_joined == old(self.multicast_joined) + 1 && result == 0
+
+    pub fn leave_multicast(mut self, group: IpAddr, iface: IpAddr) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        requires group.is_multicast() && self.multicast_joined > 0 else NetError.InvalidArgument
+        ensures self.multicast_joined == old(self.multicast_joined) - 1 && result == 0
+
+    pub fn peek_from(self, mut buf: RawBuf, max: i64) -> RecvResult ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        requires max >= 0 && max <= buf.cap else NetError.InvalidArgument
+        ensures result.len >= 0 && result.len <= max
+}
+```
+
+```jenny_test
+test "EX-STD-NET-UDP-01: UdpSocket Stage 1 bind, local_addr, send_to, recv_from, connect, send, recv, and close" {
+    val lo = IpAddr.v4(127, 0, 0, 1)!
+    val bind_any = SocketAddr.new(lo, 0)!
+    var sock = UdpSocket.bind(bind_any)!
+    val loc = sock.local_addr()!
+    assert(loc.port() == 49152)
+
+    val peer = SocketAddr.new(lo, 9999)!
+    val sent = sock.send_to("PING_UDP", peer)!
+    assert(sent == 8)
+
+    var rbuf = RawBuf { cap: 16, len: 0 }
+    val recv_res = sock.recv_from(mut rbuf, 5)!
+    assert(recv_res.len == 5 && rbuf.len == 5)
+    assert(recv_res.addr.port() == 49152)
+
+    val c_ok = sock.connect(peer)!
+    assert(c_ok == 0)
+    val sent2 = sock.send("CONNECTED_MSG")!
+    assert(sent2 == 13)
+    val n_recv = sock.recv(mut rbuf, 16)!
+    assert(n_recv == 13 && rbuf.len == 13)
+
+    assert(sock.close() == 0)
+}
+
+test "EX-STD-NET-UDP-02: UdpSocket Stage 1 & 2 error contracts (AddrInUse, NotConnected, InvalidArgument)" {
+    val lo = IpAddr.v4(127, 0, 0, 1)!
+    val in_use = SocketAddr.new(lo, 1)!
+    val e_bind = UdpSocket.bind(in_use)
+    assert(e_bind is Err(NetError.AddrInUse))
+
+    val addr_ok = SocketAddr.new(lo, 7070)!
+    var sock = UdpSocket.bind(addr_ok)!
+    val e_send_unconn = sock.send("FAIL")
+    assert(e_send_unconn is Err(NetError.NotConnected))
+
+    var buf = RawBuf { cap: 8, len: 0 }
+    val e_recv_unconn = sock.recv(mut buf, 4)
+    assert(e_recv_unconn is Err(NetError.NotConnected))
+
+    val non_mcast = IpAddr.v4(192, 168, 1, 10)!
+    val e_mcast = sock.join_multicast(non_mcast, lo)
+    assert(e_mcast is Err(NetError.InvalidArgument))
+
+    assert(sock.close() == 0)
+}
+
+test "EX-STD-NET-UDP-03: UdpSocket Stage 2 timeouts, set_broadcast, join/leave_multicast, and non-consuming peek_from" {
+    val lo = IpAddr.v4(127, 0, 0, 1)!
+    val ep = SocketAddr.new(lo, 5353)!
+    var sock = UdpSocket.bind(ep)!
+
+    val dur = Duration.from_millis(250)!
+    val r_to = sock.set_read_timeout(some(dur))!
+    assert(r_to == 0)
+    val w_to = sock.set_write_timeout(none)!
+    assert(w_to == 0)
+    val bcast = sock.set_broadcast(true)!
+    assert(bcast == 0)
+
+    val mcast_grp = IpAddr.v4(224, 0, 0, 251)!
+    val joined = sock.join_multicast(mcast_grp, lo)!
+    assert(joined == 0)
+    val left = sock.leave_multicast(mcast_grp, lo)!
+    assert(left == 0)
+
+    val _ = sock.send_to("MDNS_PKT", ep)!
+    var rbuf = RawBuf { cap: 16, len: 0 }
+    val peeked = sock.peek_from(mut rbuf, 16)!
+    assert(peeked.len == 8 && rbuf.len == 8)
+
+    val consumed = sock.recv_from(mut rbuf, 16)!
+    assert(consumed.len == 8)
+
+    val empty_after = sock.recv_from(mut rbuf, 16)!
+    assert(empty_after.len == 0)
+
+    assert(sock.close() == 0)
+}
+```

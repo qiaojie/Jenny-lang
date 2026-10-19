@@ -1,0 +1,73 @@
+module std_fs_meta
+
+import std::time::clock
+
+impl Metadata {
+    pub fn of(path: PathBuf) -> Metadata ! FsError {
+        return Metadata {
+            byte_len: path.size_bytes,
+            entry_kind: path.kind_flag,
+            symlink_flag: 0,
+            mode: path.mode_bits,
+            mtime_secs: path.mtime_secs,
+        }
+    }
+
+    pub fn of_link(path: PathBuf) -> Metadata ! FsError {
+        val kind = if path.is_link_flag == 1 { 0 } else { path.kind_flag }
+        return Metadata {
+            byte_len: path.size_bytes,
+            entry_kind: kind,
+            symlink_flag: path.is_link_flag,
+            mode: path.mode_bits,
+            mtime_secs: path.mtime_secs,
+        }
+    }
+
+    pub fn exists(path: PathBuf) -> bool {
+        return path.depth > 0 && path.exists_flag == 1
+    }
+
+    pub fn len(self) -> i64 {
+        return self.byte_len
+    }
+
+    pub fn is_file(self) -> bool {
+        return self.entry_kind == 1
+    }
+
+    pub fn is_dir(self) -> bool {
+        return self.entry_kind == 2
+    }
+
+    pub fn is_symlink(self) -> bool {
+        return self.symlink_flag == 1
+    }
+
+    pub fn is_readonly(self) -> bool {
+        return self.mode < 384
+    }
+
+    pub fn modified(self) -> SystemTime ! FsError {
+        return SystemTime { secs: self.mtime_secs, nanos: 0 }
+    }
+
+    pub fn permissions_mode(self) -> i64 {
+        return self.mode
+    }
+
+    pub fn set_permissions_mode(path: PathBuf, mode: i64) -> i64 ! FsError {
+        if path.depth <= 0 {
+            return 0
+        }
+        return mode
+    }
+
+    pub fn is_file_at(path: PathBuf) -> bool {
+        return path.depth > 0 && path.exists_flag == 1 && path.kind_flag == 1
+    }
+
+    pub fn is_dir_at(path: PathBuf) -> bool {
+        return path.depth > 0 && path.exists_flag == 1 && path.kind_flag == 2
+    }
+}

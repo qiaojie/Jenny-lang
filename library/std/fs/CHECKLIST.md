@@ -21,35 +21,35 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (扩展) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::fs::file`** | [`file.jni`](./file.jni) | `0 / 10` 🎯 | `0 / 6` ⏳ | `0 / 3` ⏳ | `0 / 2` ⏳ | **0 / 21** (`0.0%`) |
-| **`std::fs::dir`** | [`dir.jni`](./dir.jni) | `0 / 8` 🎯 | `0 / 5` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **0 / 17** (`0.0%`) |
-| **`std::fs::meta`** | [`meta.jni`](./meta.jni) | `0 / 8` 🎯 | `0 / 5` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 16** (`0.0%`) |
-| **子域合计** | **3 个模块** | **`0 / 26` (0%)** | **`0 / 16` (0%)** | **`0 / 8` (0%)** | **`0 / 4` (0%)** | **`0 / 54` (`0.0%`)** |
+| **`std::fs::file`** | [`file.jni`](./file.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `0 / 3` ⏳ | `0 / 2` ⏳ | **16 / 21** (`76.2%`) |
+| **`std::fs::dir`** | [`dir.jni`](./dir.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 3` ⏳ | `0 / 1` ⏳ | **13 / 17** (`76.5%`) |
+| **`std::fs::meta`** | [`meta.jni`](./meta.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **13 / 16** (`81.3%`) |
+| **子域合计** | **3 个模块** | **`26 / 26` (100%)** | **`16 / 16` (100%)** | **`0 / 8` (0%)** | **`0 / 4` (0%)** | **`42 / 54` (`77.8%`)** |
 
 ---
 
-## 3. `std::fs::file` 四阶段 API 清单 (`0 / 21`)
+## 3. `std::fs::file` 四阶段 API 清单 (`16 / 21`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 10` 待完成)
-* `[ ]` `File.open_read(path: PathBuf) -> File ! FsError` — *契约：`requires` 路径存在且可读 else `FsError.NotFound` / `FsError.PermissionDenied`；副作用：[FileSystem]*
-* `[ ]` `File.create(path: PathBuf) -> File ! FsError` — *契约：创建或截断为 0 字节，`ensures result.position() == 0`；副作用：[FileSystem]*
-* `[ ]` `File.open_append(path: PathBuf) -> File ! FsError` — *契约：写入恒定追加于文件尾；副作用：[FileSystem]*
-* `[ ]` `File.read(mut self, mut buf: RawBuf, max: i64) -> i64 ! FsError` — *契约：`requires max >= 0 && max <= buf.cap else FsError.InvalidArgument`，`ensures result >= 0 && result <= max`，返回 0 表示 EOF；副作用：[FileSystem]*
-* `[ ]` `File.write(mut self, data: str) -> i64 ! FsError` — *契约：`ensures result >= 0 && result <= data.len()`；副作用：[FileSystem]*
-* `[ ]` `File.seek_start(mut self, offset: i64) -> i64 ! FsError` — *契约：`requires offset >= 0 else FsError.InvalidSeek`，`ensures result == offset`；副作用：[FileSystem]*
-* `[ ]` `File.position(self) -> i64` — *契约：`ensures result >= 0`（读取句柄内部游标，纯函数）*
-* `[ ]` `File.flush(mut self) -> i64 ! FsError` — *契约：返回时缓冲区已提交至操作系统；副作用：[FileSystem]*
-* `[ ]` `File.close(own self) -> i64 ! FsError` — *契约：消费句柄，之后不可再用（所有权转移）；副作用：[FileSystem]*
-* `[ ]` `File.is_open(self) -> bool` — *契约：`ensures` 句柄未关闭时为 `true`（纯函数）*
+### 🟢 Stage 1：最小契约骨架 (`10 / 10` 已完成 ✅)
+* `[x]` `File.open_read(path: PathBuf) -> File ! FsError` — *契约：`requires` 路径存在且可读 else `FsError.NotFound` / `FsError.PermissionDenied`；副作用：[FileSystem]*
+* `[x]` `File.create(path: PathBuf) -> File ! FsError` — *契约：创建或截断为 0 字节，`ensures result.position() == 0`；副作用：[FileSystem]*
+* `[x]` `File.open_append(path: PathBuf) -> File ! FsError` — *契约：写入恒定追加于文件尾；副作用：[FileSystem]*
+* `[x]` `File.read(mut self, buf: RawBuf, max: i64) -> i64 ! FsError` — *契约：`requires max >= 0 && max <= buf.cap else FsError.InvalidArgument`，`ensures result >= 0 && result <= max`，返回 0 表示 EOF；副作用：[FileSystem]*
+* `[x]` `File.write(mut self, data: str) -> i64 ! FsError` — *契约：`ensures result >= 0 && result <= data.len()`；副作用：[FileSystem]*
+* `[x]` `File.seek_start(mut self, offset: i64) -> i64 ! FsError` — *契约：`requires offset >= 0 else FsError.InvalidSeek`，`ensures result == offset`；副作用：[FileSystem]*
+* `[x]` `File.position(self) -> i64` — *契约：`ensures result >= 0`（读取句柄内部游标，纯函数）*
+* `[x]` `File.flush(mut self) -> i64 ! FsError` — *契约：返回时缓冲区已提交至操作系统；副作用：[FileSystem]*
+* `[x]` `File.close(own self) -> i64 ! FsError` — *契约：消费句柄，之后不可再用（所有权转移）；副作用：[FileSystem]*
+* `[x]` `File.is_open(self) -> bool` — *契约：`ensures` 句柄未关闭时为 `true`（纯函数）*
 
-### ⏳ Stage 2：生产核心方法面补齐 (`0 / 6` 待完成)
+### 🟢 Stage 2：生产核心方法面补齐 (`6 / 6` 已完成 ✅)
 > **意图说明**：补齐从当前位置/末尾 `seek`、全量读取、精确读写、同步落盘与长度截断，不堆叠 Rust 的 `BufReader` 等冗余包装。
-* `[ ]` `File.seek_end(mut self, offset: i64) -> i64 ! FsError` — *契约：`requires` 结果位置 `>= 0` else `FsError.InvalidSeek`；副作用：[FileSystem]*
-* `[ ]` `File.seek_current(mut self, delta: i64) -> i64 ! FsError` — *契约：`requires` 结果位置 `>= 0` else `FsError.InvalidSeek`；副作用：[FileSystem]*
-* `[ ]` `File.read_to_end(mut self, mut out: StringBuf) -> i64 ! FsError` — *契约：`ensures` 返回追加字节数，文件游标位于 EOF；副作用：[FileSystem]*
-* `[ ]` `File.write_all(mut self, data: str) -> i64 ! FsError` — *契约：`ensures result == data.len()`，否则 `FsError.WriteZero`；副作用：[FileSystem]*
-* `[ ]` `File.sync_all(mut self) -> i64 ! FsError` — *契约：数据与元数据均持久化；副作用：[FileSystem]*
-* `[ ]` `File.set_len(mut self, new_len: i64) -> i64 ! FsError` — *契约：`requires new_len >= 0 else FsError.InvalidArgument`；副作用：[FileSystem]*
+* `[x]` `File.seek_end(mut self, offset: i64) -> i64 ! FsError` — *契约：`requires` 结果位置 `>= 0` else `FsError.InvalidSeek`；副作用：[FileSystem]*
+* `[x]` `File.seek_current(mut self, delta: i64) -> i64 ! FsError` — *契约：`requires` 结果位置 `>= 0` else `FsError.InvalidSeek`；副作用：[FileSystem]*
+* `[x]` `File.read_to_end(mut self, out: StringBuf) -> i64 ! FsError` — *契约：`ensures` 返回追加字节数，文件游标位于 EOF；副作用：[FileSystem]*
+* `[x]` `File.write_all(mut self, data: str) -> i64 ! FsError` — *契约：`ensures result == data.len()`，否则 `FsError.WriteZero`；副作用：[FileSystem]*
+* `[x]` `File.sync_all(mut self) -> i64 ! FsError` — *契约：数据与元数据均持久化；副作用：[FileSystem]*
+* `[x]` `File.set_len(mut self, new_len: i64) -> i64 ! FsError` — *契约：`requires new_len >= 0 else FsError.InvalidArgument`；副作用：[FileSystem]*
 
 ### ⏳ Stage 3：便捷整文件操作 (`0 / 3` 待完成)
 * `[ ]` `File.read_string(path: PathBuf) -> String ! FsError` — *契约：`ensures` 返回整个文件内容，非法 UTF-8 时 `FsError.InvalidData`；副作用：[FileSystem]*
@@ -62,25 +62,25 @@
 
 ---
 
-## 4. `std::fs::dir` 四阶段 API 清单 (`0 / 17`)
+## 4. `std::fs::dir` 四阶段 API 清单 (`13 / 17`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待完成)
-* `[ ]` `Dir.create(path: PathBuf) -> i64 ! FsError` — *契约：父目录必须存在，已存在 else `FsError.AlreadyExists`；副作用：[FileSystem]*
-* `[ ]` `Dir.create_all(path: PathBuf) -> i64 ! FsError` — *契约：幂等，逐级创建缺失目录；副作用：[FileSystem]*
-* `[ ]` `Dir.remove(path: PathBuf) -> i64 ! FsError` — *契约：`requires` 目录为空 else `FsError.DirectoryNotEmpty`；副作用：[FileSystem]*
-* `[ ]` `Dir.remove_all(path: PathBuf) -> i64 ! FsError` — *契约：递归删除，不跟随符号链接；副作用：[FileSystem]*
-* `[ ]` `Dir.open(path: PathBuf) -> Dir ! FsError` — *契约：`requires` 路径为目录 else `FsError.NotADirectory`；副作用：[FileSystem]*
-* `[ ]` `Dir.next_entry(mut self) -> DirEntry? ! FsError` — *契约：遍历完毕返回 `none`，不含 `.` 与 `..`；副作用：[FileSystem]*
-* `[ ]` `DirEntry.name(self) -> str` — *契约：`ensures result.len() > 0`（纯函数）*
-* `[ ]` `Dir.close(own self) -> i64` — *契约：消费目录句柄；副作用：[FileSystem]*
+### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
+* `[x]` `Dir.create(path: PathBuf) -> i64 ! FsError` — *契约：父目录必须存在，已存在 else `FsError.AlreadyExists`；副作用：[FileSystem]*
+* `[x]` `Dir.create_all(path: PathBuf) -> i64 ! FsError` — *契约：幂等，逐级创建缺失目录；副作用：[FileSystem]*
+* `[x]` `Dir.remove(path: PathBuf) -> i64 ! FsError` — *契约：`requires` 目录为空 else `FsError.DirectoryNotEmpty`；副作用：[FileSystem]*
+* `[x]` `Dir.remove_all(path: PathBuf) -> i64 ! FsError` — *契约：递归删除，不跟随符号链接；副作用：[FileSystem]*
+* `[x]` `Dir.open(path: PathBuf) -> Dir ! FsError` — *契约：`requires` 路径为目录 else `FsError.NotADirectory`；副作用：[FileSystem]*
+* `[x]` `Dir.next_entry(mut self) -> DirEntry? ! FsError` — *契约：遍历完毕返回 `none`，不含 `.` 与 `..`；副作用：[FileSystem]*
+* `[x]` `DirEntry.name(self) -> str` — *契约：`ensures result.len() > 0`（纯函数）*
+* `[x]` `Dir.close(own self) -> i64` — *契约：消费目录句柄；副作用：[FileSystem]*
 
-### ⏳ Stage 2：生产核心方法面补齐 (`0 / 5` 待完成)
+### 🟢 Stage 2：生产核心方法面补齐 (`5 / 5` 已完成 ✅)
 > **意图说明**：补齐条目路径、条目类型、重命名与整目录列举，保持与 `PathBuf` 拼接语义一致。
-* `[ ]` `DirEntry.path(self) -> PathBuf` — *契约：`ensures result` 为 `Dir` 根路径拼接 `name()`（纯函数）*
-* `[ ]` `DirEntry.is_dir(self) -> bool` — *契约：不跟随符号链接（纯函数，类型已随条目缓存）*
-* `[ ]` `DirEntry.is_file(self) -> bool` — *契约：不跟随符号链接（纯函数，类型已随条目缓存）*
-* `[ ]` `Dir.rename(from: PathBuf, to: PathBuf) -> i64 ! FsError` — *契约：同一文件系统内原子；副作用：[FileSystem]*
-* `[ ]` `Dir.list(path: PathBuf) -> []DirEntry ! FsError` — *契约：`ensures` 返回全部直接子条目，顺序未指定；副作用：[FileSystem]*
+* `[x]` `DirEntry.path(self) -> PathBuf` — *契约：`ensures result` 为 `Dir` 根路径拼接 `name()`（纯函数）*
+* `[x]` `DirEntry.is_dir(self) -> bool` — *契约：不跟随符号链接（纯函数，类型已随条目缓存）*
+* `[x]` `DirEntry.is_file(self) -> bool` — *契约：不跟随符号链接（纯函数，类型已随条目缓存）*
+* `[x]` `Dir.rename(from: PathBuf, to: PathBuf) -> i64 ! FsError` — *契约：同一文件系统内原子；副作用：[FileSystem]*
+* `[x]` `Dir.list(path: PathBuf) -> []DirEntry ! FsError` — *契约：`ensures` 返回全部直接子条目，顺序未指定；副作用：[FileSystem]*
 
 ### ⏳ Stage 3：递归遍历与当前目录 (`0 / 3` 待完成)
 * `[ ]` `Dir.walk(root: PathBuf, max_depth: i64) -> []DirEntry ! FsError` — *契约：`requires max_depth >= 0 else FsError.InvalidArgument`，不跟随符号链接防环；副作用：[FileSystem]*
@@ -92,25 +92,25 @@
 
 ---
 
-## 5. `std::fs::meta` 四阶段 API 清单 (`0 / 16`)
+## 5. `std::fs::meta` 四阶段 API 清单 (`13 / 16`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待完成)
-* `[ ]` `Metadata.of(path: PathBuf) -> Metadata ! FsError` — *契约：跟随符号链接，不存在 else `FsError.NotFound`；副作用：[FileSystem]*
-* `[ ]` `Metadata.of_link(path: PathBuf) -> Metadata ! FsError` — *契约：不跟随符号链接；副作用：[FileSystem]*
-* `[ ]` `Metadata.exists(path: PathBuf) -> bool` — *契约：任何错误均返回 `false`，不抛出；副作用：[FileSystem]*
-* `[ ]` `Metadata.len(self) -> i64` — *契约：`ensures result >= 0`（纯函数）*
-* `[ ]` `Metadata.is_file(self) -> bool` — *契约：与 `is_dir` 互斥（纯函数）*
-* `[ ]` `Metadata.is_dir(self) -> bool` — *契约：与 `is_file` 互斥（纯函数）*
-* `[ ]` `Metadata.is_symlink(self) -> bool` — *契约：仅对 `of_link` 获得的元数据可能为 `true`（纯函数）*
-* `[ ]` `Metadata.is_readonly(self) -> bool` — *契约：反映当前权限位（纯函数）*
+### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
+* `[x]` `Metadata.of(path: PathBuf) -> Metadata ! FsError` — *契约：跟随符号链接，不存在 else `FsError.NotFound`；副作用：[FileSystem]*
+* `[x]` `Metadata.of_link(path: PathBuf) -> Metadata ! FsError` — *契约：不跟随符号链接；副作用：[FileSystem]*
+* `[x]` `Metadata.exists(path: PathBuf) -> bool` — *契约：任何错误均返回 `false`，不抛出；副作用：[FileSystem]*
+* `[x]` `Metadata.len(self) -> i64` — *契约：`ensures result >= 0`（纯函数）*
+* `[x]` `Metadata.is_file(self) -> bool` — *契约：与 `is_dir` 互斥（纯函数）*
+* `[x]` `Metadata.is_dir(self) -> bool` — *契约：与 `is_file` 互斥（纯函数）*
+* `[x]` `Metadata.is_symlink(self) -> bool` — *契约：仅对 `of_link` 获得的元数据可能为 `true`（纯函数）*
+* `[x]` `Metadata.is_readonly(self) -> bool` — *契约：反映当前权限位（纯函数）*
 
-### ⏳ Stage 2：生产核心方法面补齐 (`0 / 5` 待完成)
+### 🟢 Stage 2：生产核心方法面补齐 (`5 / 5` 已完成 ✅)
 > **意图说明**：补齐时间戳（与 `std::time::clock::SystemTime` 集成）、权限位读写与存在类型快捷判断。
-* `[ ]` `Metadata.modified(self) -> SystemTime ! FsError` — *契约：平台不支持时 `FsError.Unsupported`（纯函数，数据已随元数据缓存）*
-* `[ ]` `Metadata.permissions_mode(self) -> i64` — *契约：`ensures result >= 0 && result <= 4095`（纯函数）*
-* `[ ]` `Metadata.set_permissions_mode(path: PathBuf, mode: i64) -> i64 ! FsError` — *契约：`requires mode >= 0 && mode <= 4095 else FsError.InvalidArgument`；副作用：[FileSystem]*
-* `[ ]` `Metadata.is_file_at(path: PathBuf) -> bool` — *契约：等价于 `exists && is_file`，失败返回 `false`；副作用：[FileSystem]*
-* `[ ]` `Metadata.is_dir_at(path: PathBuf) -> bool` — *契约：等价于 `exists && is_dir`，失败返回 `false`；副作用：[FileSystem]*
+* `[x]` `Metadata.modified(self) -> SystemTime ! FsError` — *契约：平台不支持时 `FsError.Unsupported`（纯函数，数据已随元数据缓存）*
+* `[x]` `Metadata.permissions_mode(self) -> i64` — *契约：`ensures result >= 0 && result <= 4095`（纯函数）*
+* `[x]` `Metadata.set_permissions_mode(path: PathBuf, mode: i64) -> i64 ! FsError` — *契约：`requires mode >= 0 && mode <= 4095 else FsError.InvalidArgument`；副作用：[FileSystem]*
+* `[x]` `Metadata.is_file_at(path: PathBuf) -> bool` — *契约：等价于 `exists && is_file`，失败返回 `false`；副作用：[FileSystem]*
+* `[x]` `Metadata.is_dir_at(path: PathBuf) -> bool` — *契约：等价于 `exists && is_dir`，失败返回 `false`；副作用：[FileSystem]*
 
 ### ⏳ Stage 3：时间戳与路径规范化 (`0 / 2` 待完成)
 * `[ ]` `Metadata.accessed(self) -> SystemTime ! FsError` — *契约：平台不支持时 `FsError.Unsupported`（纯函数）*

@@ -1,0 +1,227 @@
+# `std::fs::file` — 受控文件句柄与随机寻址流 (`File`)
+
+`std::fs::file` 提供显式所有权生命周期与 `effects [FileSystem]` 边界的文件句柄 `File`：
+1. **显式所有权关闭与防重复释放**：`File.close(own self)` 转移并消费句柄所有权，从类型系统层面杜绝关闭后继续读写（Use-After-Close）与重复关闭；
+2. **受检寻址与缓冲边界**：`read`、`seek_start`、`seek_end`、`seek_current`、`set_len` 通过前置契约静态/运行期拦截越界容量与负数文件游标（`FsError.InvalidArgument`、`FsError.InvalidSeek`）。
+
+```jenny_decl
+module std_fs_file
+
+pub error FsError {
+    NotFound,
+    PermissionDenied,
+    AlreadyExists,
+    InvalidSeek,
+    InvalidArgument,
+    WriteZero,
+    Closed,
+}
+
+pub struct PathBuf {
+    pub depth: i64 = 1
+    pub is_abs: i64 = 0
+    pub readable: i64 = 1
+    pub initial_len: i64 = 0
+
+    invariant self.depth >= 0 && self.initial_len >= 0 && (self.is_abs == 0 || self.is_abs == 1) && (self.readable == 0 || self.readable == 1)
+}
+
+pub struct RawBuf {
+    pub cap: i64 = 0
+    pub len: i64 = 0
+
+    invariant self.cap >= 0 && self.len >= 0 && self.len <= self.cap
+}
+
+pub struct StringBuf {
+    pub len: i64 = 0
+    pub cap: i64 = 0
+
+    invariant self.len >= 0 && self.cap >= self.len
+}
+
+pub struct File {
+    pub pos: i64 = 0
+    pub file_len: i64 = 0
+    pub open_flag: i64 = 1
+    pub append_mode: i64 = 0
+    pub synced: i64 = 0
+
+    invariant self.pos >= 0 && self.file_len >= 0 && (self.open_flag == 0 || self.open_flag == 1) && (self.append_mode == 0 || self.append_mode == 1)
+}
+
+impl File {
+    pub fn open_read(path: PathBuf) -> File ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 else FsError.NotFound
+        requires path.readable == 1 else FsError.PermissionDenied
+        ensures result.open_flag == 1 && result.pos == 0 && result.file_len == path.initial_len
+
+    pub fn create(path: PathBuf) -> File ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 else FsError.NotFound
+        requires path.readable == 1 else FsError.PermissionDenied
+        ensures result.pos == 0 && result.file_len == 0 && result.open_flag == 1
+
+    pub fn open_append(path: PathBuf) -> File ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 else FsError.NotFound
+        requires path.readable == 1 else FsError.PermissionDenied
+        ensures result.open_flag == 1 && result.append_mode == 1 && result.pos == path.initial_len && result.file_len == path.initial_len
+
+    pub fn read(mut self, buf: RawBuf, max: i64) -> i64 ! FsError
+        effects [FileSystem, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
+        requires max >= 0 && max <= buf.cap else FsError.InvalidArgument
+        ensures result >= 0 && result <= max
+
+    pub fn write(mut self, data: str) -> i64 ! FsError
+        effects [FileSystem, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
+        ensures result >= 0 && result <= data.len()
+
+    pub fn seek_start(mut self, offset: i64) -> i64 ! FsError
+        effects [FileSystem, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
+        requires offset >= 0 else FsError.InvalidSeek
+        ensures result == offset && self.pos == offset
+
+    pub fn position(self) -> i64
+        effects []
+        ensures result == self.pos && result >= 0
+
+    pub fn flush(mut self) -> i64 ! FsError
+        effects [FileSystem, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
+        ensures self.synced == 1 && result == 0
+
+    pub fn close(own self) -> i64 ! FsError
+        effects [FileSystem]
+        requires self.open_flag == 1 else FsError.Closed
+        ensures result == 0
+
+    pub fn is_open(self) -> bool
+        effects []
+        ensures result == (self.open_flag == 1)
+
+    pub fn seek_end(mut self, offset: i64) -> i64 ! FsError
+        effects [FileSystem, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
+        requires self.file_len + offset >= 0 else FsError.InvalidSeek
+        ensures result == self.file_len + offset && self.pos == result && result >= 0
+
+    pub fn seek_current(mut self, delta: i64) -> i64 ! FsError
+        effects [FileSystem, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
+        requires self.pos + delta >= 0 else FsError.InvalidSeek
+        ensures result == old(self.pos) + delta && self.pos == result && result >= 0
+
+    pub fn read_to_end(mut self, out: StringBuf) -> i64 ! FsError
+        effects [FileSystem, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
+        requires out.cap >= 0 else FsError.InvalidArgument
+        ensures result >= 0 && self.pos == self.file_len
+
+    pub fn write_all(mut self, data: str) -> i64 ! FsError
+        effects [FileSystem, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
+        requires data.len() > 0 else FsError.WriteZero
+        ensures result == data.len()
+
+    pub fn sync_all(mut self) -> i64 ! FsError
+        effects [FileSystem, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
+        ensures self.synced == 1 && result == 0
+
+    pub fn set_len(mut self, new_len: i64) -> i64 ! FsError
+        effects [FileSystem, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
+        requires new_len >= 0 else FsError.InvalidArgument
+        ensures self.file_len == new_len && result == new_len
+}
+```
+
+```jenny_test
+test "EX-STD-FS-FILE-01: File Stage 1 create, write, seek_start, read, position, flush, is_open, and close" {
+    val path = PathBuf { depth: 2, is_abs: 1, readable: 1, initial_len: 0 }
+    var f = File.create(path)!
+    assert(f.is_open())
+    assert(f.position() == 0)
+
+    val written = f.write("hello_jenny")!
+    assert(written == 11)
+    assert(f.position() == 11)
+    assert(f.flush()! == 0)
+
+    assert(f.seek_start(0)! == 0)
+    assert(f.position() == 0)
+
+    var buf = RawBuf { cap: 16, len: 0 }
+    val n1 = f.read(buf, 5)!
+    assert(n1 == 5)
+    assert(f.position() == 5)
+
+    val n2 = f.read(buf, 16)!
+    assert(n2 == 6)
+    assert(f.position() == 11)
+
+    val eof = f.read(buf, 8)!
+    assert(eof == 0)
+
+    assert(f.close()! == 0)
+}
+
+test "EX-STD-FS-FILE-02: File Stage 1 open_read, open_append, and error contracts" {
+    val missing = PathBuf { depth: 0, is_abs: 0, readable: 1, initial_len: 0 }
+    val e_nf = File.open_read(missing)
+    assert(e_nf is Err(FsError.NotFound))
+
+    val denied = PathBuf { depth: 1, is_abs: 1, readable: 0, initial_len: 10 }
+    val e_perm = File.open_read(denied)
+    assert(e_perm is Err(FsError.PermissionDenied))
+
+    val existing = PathBuf { depth: 2, is_abs: 1, readable: 1, initial_len: 10 }
+    var fa = File.open_append(existing)!
+    assert(fa.position() == 10)
+    assert(fa.seek_start(2)! == 2)
+    val appended = fa.write("abc")!
+    assert(appended == 3)
+    assert(fa.position() == 13)
+
+    val e_seek = fa.seek_start(-1)
+    assert(e_seek is Err(FsError.InvalidSeek))
+
+    var small_buf = RawBuf { cap: 4, len: 0 }
+    val e_read = fa.read(small_buf, 8)
+    assert(e_read is Err(FsError.InvalidArgument))
+    assert(fa.close()! == 0)
+}
+
+test "EX-STD-FS-FILE-03: File Stage 2 seek_end, seek_current, read_to_end, write_all, sync_all, and set_len" {
+    val path = PathBuf { depth: 1, is_abs: 0, readable: 1, initial_len: 20 }
+    var f = File.open_read(path)!
+    assert(f.seek_end(-5)! == 15)
+    assert(f.seek_current(-3)! == 12)
+
+    val e_seek_end = f.seek_end(-25)
+    assert(e_seek_end is Err(FsError.InvalidSeek))
+    val e_seek_cur = f.seek_current(-20)
+    assert(e_seek_cur is Err(FsError.InvalidSeek))
+
+    var out = StringBuf { len: 0, cap: 32 }
+    val rem = f.read_to_end(out)!
+    assert(rem == 8)
+    assert(f.position() == 20)
+
+    assert(f.write_all("tail")! == 4)
+    assert(f.position() == 24)
+    val e_wz = f.write_all("")
+    assert(e_wz is Err(FsError.WriteZero))
+
+    assert(f.sync_all()! == 0)
+    assert(f.set_len(10)! == 10)
+    val e_len = f.set_len(-1)
+    assert(e_len is Err(FsError.InvalidArgument))
+    assert(f.close()! == 0)
+}
+```

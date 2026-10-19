@@ -1,0 +1,158 @@
+# `std::fs::meta` — 文件系统元数据、符号链接检视与权限位契约 (`Metadata`)
+
+`std::fs::meta` 将触达磁盘的元数据查询（声明 `effects [FileSystem]`）与内存中的属性访问器（零副作用纯函数 `effects []`）严格分离：
+1. **符号链接显式分流 (`of` vs `of_link`)**：`Metadata.of` 跟随符号链接解析目标，`ensures !result.is_symlink()`；仅 `Metadata.of_link` 检视链接自身且可能令 `is_symlink()` 为 `true`；
+2. **权限模式与时间戳契约**：权限位严格约束在 POSIX 12 位区间 `0..=4095`（`0o7777`），修改时间直接返回 `std::time::clock::SystemTime` 并以 `FsError.Unsupported` 显式建模平台不支持情形。
+
+```jenny_decl
+module std_fs_meta
+
+import std::time::clock
+
+pub error FsError {
+    NotFound,
+    PermissionDenied,
+    InvalidArgument,
+    Unsupported,
+}
+
+pub struct PathBuf {
+    pub depth: i64 = 1
+    pub exists_flag: i64 = 1
+    pub kind_flag: i64 = 1
+    pub is_link_flag: i64 = 0
+    pub size_bytes: i64 = 0
+    pub mode_bits: i64 = 420
+    pub mtime_secs: i64 = 1700000000
+
+    invariant self.depth >= 0 && self.size_bytes >= 0 && self.mode_bits >= 0 && self.mode_bits <= 4095 && (self.exists_flag == 0 || self.exists_flag == 1) && (self.kind_flag == 1 || self.kind_flag == 2) && (self.is_link_flag == 0 || self.is_link_flag == 1)
+}
+
+pub struct Metadata {
+    pub byte_len: i64 = 0
+    pub entry_kind: i64 = 1
+    pub symlink_flag: i64 = 0
+    pub mode: i64 = 420
+    pub mtime_secs: i64 = 1700000000
+
+    invariant self.byte_len >= 0 && self.entry_kind >= 0 && self.entry_kind <= 2 && (self.symlink_flag == 0 || self.symlink_flag == 1) && self.mode >= 0 && self.mode <= 4095
+}
+
+impl Metadata {
+    pub fn of(path: PathBuf) -> Metadata ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 && path.exists_flag == 1 else FsError.NotFound
+        ensures result.symlink_flag == 0 && result.byte_len == path.size_bytes && result.entry_kind == path.kind_flag
+
+    pub fn of_link(path: PathBuf) -> Metadata ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 && path.exists_flag == 1 else FsError.NotFound
+        ensures result.symlink_flag == path.is_link_flag && result.byte_len == path.size_bytes
+
+    pub fn exists(path: PathBuf) -> bool
+        effects [FileSystem]
+        ensures result == (path.depth > 0 && path.exists_flag == 1)
+
+    pub fn len(self) -> i64
+        effects []
+        ensures result == self.byte_len && result >= 0
+
+    pub fn is_file(self) -> bool
+        effects []
+        ensures result == (self.entry_kind == 1)
+
+    pub fn is_dir(self) -> bool
+        effects []
+        ensures result == (self.entry_kind == 2)
+
+    pub fn is_symlink(self) -> bool
+        effects []
+        ensures result == (self.symlink_flag == 1)
+
+    pub fn is_readonly(self) -> bool
+        effects []
+        ensures result == (self.mode < 384)
+
+    pub fn modified(self) -> SystemTime ! FsError
+        effects []
+        requires self.mtime_secs >= 0 else FsError.Unsupported
+        ensures result.secs == self.mtime_secs && result.nanos == 0
+
+    pub fn permissions_mode(self) -> i64
+        effects []
+        ensures result == self.mode && result >= 0 && result <= 4095
+
+    pub fn set_permissions_mode(path: PathBuf, mode: i64) -> i64 ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 && path.exists_flag == 1 else FsError.NotFound
+        requires mode >= 0 && mode <= 4095 else FsError.InvalidArgument
+        ensures result == mode
+
+    pub fn is_file_at(path: PathBuf) -> bool
+        effects [FileSystem]
+        ensures result == (path.depth > 0 && path.exists_flag == 1 && path.kind_flag == 1)
+
+    pub fn is_dir_at(path: PathBuf) -> bool
+        effects [FileSystem]
+        ensures result == (path.depth > 0 && path.exists_flag == 1 && path.kind_flag == 2)
+}
+```
+
+```jenny_test
+test "EX-STD-FS-META-01: Metadata Stage 1 of, of_link, exists, len, is_file, is_dir, is_symlink, and is_readonly" {
+    val file_path = PathBuf { depth: 2, exists_flag: 1, kind_flag: 1, is_link_flag: 0, size_bytes: 4096, mode_bits: 420, mtime_secs: 1700000100 }
+    assert(Metadata.exists(file_path))
+    val m_file = Metadata.of(file_path)!
+    assert(m_file.len() == 4096)
+    assert(m_file.is_file())
+    assert(!m_file.is_dir())
+    assert(!m_file.is_symlink())
+    assert(!m_file.is_readonly())
+
+    val link_to_dir = PathBuf { depth: 3, exists_flag: 1, kind_flag: 2, is_link_flag: 1, size_bytes: 64, mode_bits: 292, mtime_secs: 1700000200 }
+    val m_followed = Metadata.of(link_to_dir)!
+    assert(m_followed.is_dir())
+    assert(!m_followed.is_file())
+    assert(!m_followed.is_symlink())
+    assert(m_followed.is_readonly())
+
+    val m_link = Metadata.of_link(link_to_dir)!
+    assert(m_link.is_symlink())
+    assert(!m_link.is_dir())
+    assert(!m_link.is_file())
+}
+
+test "EX-STD-FS-META-02: Metadata Stage 1 & Stage 2 error contracts (NotFound, InvalidArgument, Unsupported)" {
+    val missing = PathBuf { depth: 1, exists_flag: 0, kind_flag: 1, is_link_flag: 0, size_bytes: 0, mode_bits: 420, mtime_secs: 0 }
+    assert(!Metadata.exists(missing))
+    val e_of = Metadata.of(missing)
+    assert(e_of is Err(FsError.NotFound))
+    val e_link = Metadata.of_link(missing)
+    assert(e_link is Err(FsError.NotFound))
+
+    val valid_path = PathBuf { depth: 1, exists_flag: 1, kind_flag: 1, is_link_flag: 0, size_bytes: 128, mode_bits: 420, mtime_secs: -1 }
+    val e_mode_neg = Metadata.set_permissions_mode(valid_path, -1)
+    assert(e_mode_neg is Err(FsError.InvalidArgument))
+    val e_mode_hi = Metadata.set_permissions_mode(valid_path, 5000)
+    assert(e_mode_hi is Err(FsError.InvalidArgument))
+
+    val m_no_time = Metadata.of(valid_path)!
+    val e_unsup = m_no_time.modified()
+    assert(e_unsup is Err(FsError.Unsupported))
+}
+
+test "EX-STD-FS-META-03: Metadata Stage 2 modified, permissions_mode, set_permissions_mode, is_file_at, and is_dir_at" {
+    val fpath = PathBuf { depth: 2, exists_flag: 1, kind_flag: 1, is_link_flag: 0, size_bytes: 512, mode_bits: 493, mtime_secs: 1700000500 }
+    val dpath = PathBuf { depth: 2, exists_flag: 1, kind_flag: 2, is_link_flag: 0, size_bytes: 0, mode_bits: 493, mtime_secs: 1700000600 }
+    val m = Metadata.of(fpath)!
+    val ts = m.modified()!
+    assert(ts.secs_since_epoch() == 1700000500)
+    assert(m.permissions_mode() == 493)
+    assert(Metadata.set_permissions_mode(fpath, 292)! == 292)
+
+    assert(Metadata.is_file_at(fpath))
+    assert(!Metadata.is_dir_at(fpath))
+    assert(Metadata.is_dir_at(dpath))
+    assert(!Metadata.is_file_at(dpath))
+}
+```

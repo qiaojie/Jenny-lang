@@ -49,6 +49,7 @@ export function transpileModuleToC99(ast: ModuleAST): string {
   const emittedTuples = new Set<string>();
   const emittedArrs = new Set<string>();
   const emittedOpts = new Set<string>(["JnOpt_i64", "JnOpt_i32", "JnOpt_str"]);
+  const emittedSlices = new Set<string>(["JnSlice_i64", "JnSlice_u8", "JnSlice_u64", "JnSlice_str"]);
   const emitCompositeTypedefIfNeeded = (rawTy: string): void => {
     const ty = rawTy.trim();
     if (ty.startsWith("(") && ty.endsWith(")")) {
@@ -65,6 +66,13 @@ export function transpileModuleToC99(ast: ModuleAST): string {
         const baseTy = ty.slice(0, -1).trim();
         out.push(`typedef struct { bool has_val; ${mapCType(baseTy)} val; } ${optCname};`);
       }
+    } else if (ty.startsWith("[]")) {
+      const sCname = mapCType(ty);
+      if (!emittedSlices.has(sCname)) {
+        emittedSlices.add(sCname);
+        const elemTy = ty.slice(2).trim();
+        out.push(`typedef struct { ${mapCType(elemTy)}* ptr; int64_t len; } ${sCname};`);
+      }
     } else {
       const mArr = /^\[(\d+)\](.+)$/.exec(ty);
       if (mArr) {
@@ -80,7 +88,7 @@ export function transpileModuleToC99(ast: ModuleAST): string {
     for (const p of fn.params) emitCompositeTypedefIfNeeded(p.ty);
     emitCompositeTypedefIfNeeded(fn.ret_ty);
   }
-  if (emittedTuples.size > 0 || emittedArrs.size > 0 || emittedOpts.size > 3) out.push("");
+  if (emittedTuples.size > 0 || emittedArrs.size > 0 || emittedOpts.size > 3 || emittedSlices.size > 4) out.push("");
 
 
   for (const [tname, tdecl] of Object.entries(ast.traits)) {
@@ -252,7 +260,11 @@ export function transpileModuleToC99(ast: ModuleAST): string {
     for (const p of fspec.params) {
       const baseS = stripPtrAndOpt(p.ty);
       if (baseS in ast.structs) {
-        out.push(ptrVars.has(p.name) ? `    if (${p.name}) ${baseS}_check_invariant(${p.name}, "${key}:entry");` : `    ${baseS}_check_invariant(&${p.name}, "${key}:entry");`);
+        if (p.ty.endsWith("?") && !p.ty.startsWith("*") && !p.ty.startsWith("^")) {
+          out.push(`    if (${p.name}.has_val) ${baseS}_check_invariant(&${p.name}.val, "${key}:entry");`);
+        } else {
+          out.push(ptrVars.has(p.name) ? `    if (${p.name}) ${baseS}_check_invariant(${p.name}, "${key}:entry");` : `    ${baseS}_check_invariant(&${p.name}, "${key}:entry");`);
+        }
       }
     }
 
@@ -587,10 +599,10 @@ export function transpileModuleToC99(ast: ModuleAST): string {
           if (isStructPtrType(explTy)) ptrVars.add(vname);
           if (/^\[\d+\]/.test(explTy) && rhs.startsWith("[") && rhs.endsWith("]")) {
             cRhs = `((${cTy}){ .elems = { ${rhs.slice(1, -1)} } })`;
-          } else if ((explTy === "[]i64" || explTy === "[]u8" || explTy === "[]u64" || explTy === "[]str") && rhs.startsWith("[") && rhs.endsWith("]")) {
+          } else if (explTy.startsWith("[]") && rhs.startsWith("[") && rhs.endsWith("]")) {
             const inner = rhs.slice(1, -1).trim();
-            const elemC = explTy === "[]u8" ? "uint8_t" : explTy === "[]u64" ? "uint64_t" : explTy === "[]str" ? "jn_str" : "int64_t";
-            const sliceC = explTy === "[]u8" ? "JnSlice_u8" : explTy === "[]u64" ? "JnSlice_u64" : explTy === "[]str" ? "JnSlice_str" : "JnSlice_i64";
+            const elemC = mapCType(explTy.slice(2).trim());
+            const sliceC = mapCType(explTy);
             if (!inner) {
               cRhs = `((${sliceC}){ .ptr = NULL, .len = 0 })`;
             } else {

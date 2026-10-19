@@ -1,0 +1,185 @@
+# `std::fs::dir` — 受控目录创建、删除与条目遍历 (`Dir` & `DirEntry`)
+
+`std::fs::dir` 提供显式 `effects [FileSystem]` 边界的目录生命周期管理与非跟随符号链接的条目迭代：
+1. **防非空误删与幂等递归语义分离**：`Dir.create` / `Dir.remove` 严格要求父目录存在或目标目录为空（否则显式返回 `FsError.AlreadyExists` / `FsError.DirectoryNotEmpty`），与幂等的 `Dir.create_all` / `Dir.remove_all` 正交分离；
+2. **缓存类型且不跟随符号链接的目录项 (`DirEntry`)**：`Dir.next_entry` 自动过滤 `.` 与 `..`，返回的 `DirEntry` 已缓存条目类型（`kind_flag`: `1` 文件、`2` 目录、`0` 符号链接），`is_dir` / `is_file` / `path` 均为零 I/O 纯函数。
+
+```jenny_decl
+module std_fs_dir
+
+pub error FsError {
+    NotFound,
+    PermissionDenied,
+    AlreadyExists,
+    DirectoryNotEmpty,
+    NotADirectory,
+    InvalidArgument,
+    Closed,
+}
+
+pub struct PathBuf {
+    pub depth: i64 = 1
+    pub is_abs: i64 = 0
+    pub exists_flag: i64 = 0
+    pub is_dir_flag: i64 = 1
+    pub entry_count: i64 = 0
+
+    invariant self.depth >= 0 && self.entry_count >= 0 && (self.is_abs == 0 || self.is_abs == 1) && (self.exists_flag == 0 || self.exists_flag == 1) && (self.is_dir_flag == 0 || self.is_dir_flag == 1)
+}
+
+pub struct DirEntry {
+    pub entry_name: str = "entry"
+    pub parent_depth: i64 = 1
+    pub parent_is_abs: i64 = 0
+    pub kind_flag: i64 = 1
+
+    invariant self.entry_name.len() > 0 && self.parent_depth >= 0 && (self.parent_is_abs == 0 || self.parent_is_abs == 1) && (self.kind_flag >= 0 && self.kind_flag <= 2)
+}
+
+pub struct Dir {
+    pub root_depth: i64 = 1
+    pub root_is_abs: i64 = 0
+    pub cursor: i64 = 0
+    pub total: i64 = 0
+    pub open_flag: i64 = 1
+
+    invariant self.root_depth >= 0 && self.cursor >= 0 && self.total >= 0 && self.cursor <= self.total && (self.open_flag == 0 || self.open_flag == 1)
+}
+
+impl DirEntry {
+    pub fn name(self) -> str
+        effects []
+        ensures result.len() > 0
+
+    pub fn path(self) -> PathBuf
+        effects []
+        ensures result.depth == self.parent_depth + 1 && result.is_abs == self.parent_is_abs
+
+    pub fn is_dir(self) -> bool
+        effects []
+        ensures result == (self.kind_flag == 2)
+
+    pub fn is_file(self) -> bool
+        effects []
+        ensures result == (self.kind_flag == 1)
+}
+
+impl Dir {
+    pub fn create(path: PathBuf) -> i64 ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 else FsError.NotFound
+        requires path.exists_flag == 0 else FsError.AlreadyExists
+        ensures result == 0
+
+    pub fn create_all(path: PathBuf) -> i64 ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 else FsError.InvalidArgument
+        ensures result == path.depth
+
+    pub fn remove(path: PathBuf) -> i64 ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 && path.exists_flag == 1 else FsError.NotFound
+        requires path.is_dir_flag == 1 else FsError.NotADirectory
+        requires path.entry_count == 0 else FsError.DirectoryNotEmpty
+        ensures result == 0
+
+    pub fn remove_all(path: PathBuf) -> i64 ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 && path.exists_flag == 1 else FsError.NotFound
+        ensures result == path.entry_count + 1
+
+    pub fn open(path: PathBuf) -> Dir ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 && path.exists_flag == 1 else FsError.NotFound
+        requires path.is_dir_flag == 1 else FsError.NotADirectory
+        ensures result.open_flag == 1 && result.cursor == 0 && result.total == path.entry_count
+
+    pub fn next_entry(mut self) -> DirEntry? ! FsError
+        effects [FileSystem, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
+
+    pub fn close(own self) -> i64
+        effects [FileSystem]
+        ensures result == 0
+
+    pub fn rename(from: PathBuf, to: PathBuf) -> i64 ! FsError
+        effects [FileSystem]
+        requires from.depth > 0 && from.exists_flag == 1 else FsError.NotFound
+        requires to.depth > 0 else FsError.InvalidArgument
+        requires to.exists_flag == 0 else FsError.AlreadyExists
+        ensures result == 0
+
+    pub fn list(path: PathBuf) -> []DirEntry ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 && path.exists_flag == 1 else FsError.NotFound
+        requires path.is_dir_flag == 1 else FsError.NotADirectory
+        ensures result.len() >= 0
+}
+```
+
+```jenny_test
+test "EX-STD-FS-DIR-01: Dir Stage 1 create, create_all, open, next_entry, DirEntry.name, remove, remove_all, and close" {
+    val new_dir = PathBuf { depth: 2, is_abs: 1, exists_flag: 0, is_dir_flag: 1, entry_count: 0 }
+    assert(Dir.create(new_dir)! == 0)
+    assert(Dir.create_all(new_dir)! == 2)
+
+    val populated = PathBuf { depth: 2, is_abs: 1, exists_flag: 1, is_dir_flag: 1, entry_count: 2 }
+    var d = Dir.open(populated)!
+    val e1 = d.next_entry()!
+    assert(e1.has_val)
+    val ent1: DirEntry = e1.val
+    assert(ent1.name() == "entry")
+    assert(ent1.is_file())
+    assert(!ent1.is_dir())
+    val p1 = ent1.path()
+    assert(p1.depth == 3 && p1.is_abs == 1)
+
+    val e2 = d.next_entry()!
+    assert(e2.has_val)
+    val ent2: DirEntry = e2.val
+    assert(ent2.name() == "entry")
+    assert(ent2.is_dir())
+    assert(!ent2.is_file())
+
+    val e3 = d.next_entry()!
+    assert(!e3.has_val)
+    assert(d.close() == 0)
+
+    val empty_dir = PathBuf { depth: 2, is_abs: 1, exists_flag: 1, is_dir_flag: 1, entry_count: 0 }
+    assert(Dir.remove(empty_dir)! == 0)
+    assert(Dir.remove_all(populated)! == 3)
+}
+
+test "EX-STD-FS-DIR-02: Dir Stage 1 & Stage 2 error contracts (AlreadyExists, DirectoryNotEmpty, NotADirectory, NotFound)" {
+    val existing = PathBuf { depth: 1, is_abs: 1, exists_flag: 1, is_dir_flag: 1, entry_count: 1 }
+    val e_exists = Dir.create(existing)
+    assert(e_exists is Err(FsError.AlreadyExists))
+
+    val e_not_empty = Dir.remove(existing)
+    assert(e_not_empty is Err(FsError.DirectoryNotEmpty))
+
+    val file_path = PathBuf { depth: 2, is_abs: 1, exists_flag: 1, is_dir_flag: 0, entry_count: 0 }
+    val e_not_dir = Dir.open(file_path)
+    assert(e_not_dir is Err(FsError.NotADirectory))
+
+    val missing = PathBuf { depth: 1, is_abs: 0, exists_flag: 0, is_dir_flag: 1, entry_count: 0 }
+    val e_nf = Dir.open(missing)
+    assert(e_nf is Err(FsError.NotFound))
+}
+
+test "EX-STD-FS-DIR-03: Dir Stage 2 rename, list, and DirEntry symlink separation" {
+    val src = PathBuf { depth: 2, is_abs: 1, exists_flag: 1, is_dir_flag: 1, entry_count: 0 }
+    val dst = PathBuf { depth: 2, is_abs: 1, exists_flag: 0, is_dir_flag: 1, entry_count: 0 }
+    assert(Dir.rename(src, dst)! == 0)
+
+    val e_ren = Dir.rename(src, src)
+    assert(e_ren is Err(FsError.AlreadyExists))
+
+    val items = Dir.list(src)!
+    assert(items.len() == 0)
+
+    val symlink_entry = DirEntry { entry_name: "entry", parent_depth: 1, parent_is_abs: 1, kind_flag: 0 }
+    assert(!symlink_entry.is_dir())
+    assert(!symlink_entry.is_file())
+}
+```

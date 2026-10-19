@@ -45,6 +45,7 @@ export function emitJniHeaderFirewall(ast: ModuleAST, abiHash: string): string {
   const emittedTuples = new Set<string>();
   const emittedArrs = new Set<string>();
   const emittedOpts = new Set<string>(["JnOpt_i64", "JnOpt_i32", "JnOpt_str"]);
+  const emittedSlices = new Set<string>(["JnSlice_i64", "JnSlice_u8", "JnSlice_u64", "JnSlice_str"]);
   const emitCompositeTypedefIfNeeded = (rawTy: string): void => {
     const ty = rawTy.trim();
     if (ty.startsWith("(") && ty.endsWith(")")) {
@@ -60,6 +61,13 @@ export function emitJniHeaderFirewall(ast: ModuleAST, abiHash: string): string {
         emittedOpts.add(optCname);
         const baseTy = ty.slice(0, -1).trim();
         lines.push(`typedef struct { bool has_val; ${mapCType(baseTy)} val; } ${optCname};`);
+      }
+    } else if (ty.startsWith("[]")) {
+      const sCname = mapCType(ty);
+      if (!emittedSlices.has(sCname)) {
+        emittedSlices.add(sCname);
+        const elemTy = ty.slice(2).trim();
+        lines.push(`typedef struct { ${mapCType(elemTy)}* ptr; int64_t len; } ${sCname};`);
       }
     } else {
       const mArr = /^\[(\d+)\](.+)$/.exec(ty);

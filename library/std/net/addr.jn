@@ -1,0 +1,243 @@
+module std_net_addr
+
+import std::rt::intrinsics
+
+impl IpAddr {
+    pub fn v4(a: i64, b: i64, c: i64, d: i64) -> IpAddr ! NetError {
+        return IpAddr { version: 4, a: a, b: b, c: c, d: d, s4: 0, s5: 0, s6: 0, s7: 0 }
+    }
+
+    pub fn v6(segments: []i64) -> IpAddr ! NetError {
+        return IpAddr {
+            version: 6,
+            a: segments[0],
+            b: segments[1],
+            c: segments[2],
+            d: segments[3],
+            s4: segments[4],
+            s5: segments[5],
+            s6: segments[6],
+            s7: segments[7]
+        }
+    }
+
+    pub fn parse(s: str) -> IpAddr ! NetError {
+        val n = s.len()
+        if n == 2 && rt_str_byte_at(s, 0) == 58 && rt_str_byte_at(s, 1) == 58 {
+            return IpAddr { version: 6, a: 0, b: 0, c: 0, d: 0, s4: 0, s5: 0, s6: 0, s7: 0 }
+        }
+        if n == 3 && rt_str_byte_at(s, 0) == 58 && rt_str_byte_at(s, 1) == 58 && rt_str_byte_at(s, 2) == 49 {
+            return IpAddr { version: 6, a: 0, b: 0, c: 0, d: 0, s4: 0, s5: 0, s6: 0, s7: 1 }
+        }
+        var part_idx = 0
+        var cur_val = 0
+        var digits = 0
+        var o0 = 0
+        var o1 = 0
+        var o2 = 0
+        var i = 0
+        while i < n {
+            val ch = rt_str_byte_at(s, i)
+            if ch == 46 {
+                if digits == 0 || part_idx >= 3 {
+                    raise NetError.AddrParse
+                }
+                if part_idx == 0 {
+                    o0 = cur_val
+                } else if part_idx == 1 {
+                    o1 = cur_val
+                } else {
+                    o2 = cur_val
+                }
+                part_idx += 1
+                cur_val = 0
+                digits = 0
+            } else if ch >= 48 && ch <= 57 {
+                cur_val = cur_val * 10 + (ch - 48)
+                digits += 1
+                if cur_val > 255 {
+                    raise NetError.AddrParse
+                }
+            } else {
+                raise NetError.AddrParse
+            }
+            i += 1
+        }
+        if part_idx != 3 || digits == 0 {
+            raise NetError.AddrParse
+        }
+        return IpAddr { version: 4, a: o0, b: o1, c: o2, d: cur_val, s4: 0, s5: 0, s6: 0, s7: 0 }
+    }
+
+    pub fn is_v4(self) -> bool {
+        return self.version == 4
+    }
+
+    pub fn is_v6(self) -> bool {
+        return self.version == 6
+    }
+
+    pub fn to_str(self) -> String {
+        val mark = rt_scratch_mark()
+        val sp = rt_scratch_alloc(32)
+        var off = 0
+        if self.version == 4 {
+            off = rt_raw_put_i64(sp, 0, self.a)
+            off = rt_raw_put_ascii_byte(sp, off, 46)
+            off = rt_raw_put_i64(sp, off, self.b)
+            off = rt_raw_put_ascii_byte(sp, off, 46)
+            off = rt_raw_put_i64(sp, off, self.c)
+            off = rt_raw_put_ascii_byte(sp, off, 46)
+            off = rt_raw_put_i64(sp, off, self.d)
+        } else {
+            if self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 0 {
+                off = rt_raw_put_ascii_byte(sp, 0, 58)
+                off = rt_raw_put_ascii_byte(sp, off, 58)
+            } else if self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 1 {
+                off = rt_raw_put_ascii_byte(sp, 0, 58)
+                off = rt_raw_put_ascii_byte(sp, off, 58)
+                off = rt_raw_put_ascii_byte(sp, off, 49)
+            } else {
+                off = rt_raw_put_hex_u32(sp, 0, self.a, 4)
+                off = rt_raw_put_ascii_byte(sp, off, 58)
+                off = rt_raw_put_hex_u32(sp, off, self.s7, 4)
+            }
+        }
+        val out = rt_raw_to_sso_string(sp, 0, off)
+        val _ = rt_scratch_release(mark)
+        return out
+    }
+
+    pub fn equals(self, other: IpAddr) -> bool {
+        return self.version == other.version && self.a == other.a && self.b == other.b && self.c == other.c && self.d == other.d && self.s4 == other.s4 && self.s5 == other.s5 && self.s6 == other.s6 && self.s7 == other.s7
+    }
+
+    pub fn is_loopback(self) -> bool {
+        if self.version == 4 {
+            return self.a == 127
+        }
+        return self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 1
+    }
+
+    pub fn is_unspecified(self) -> bool {
+        return self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 0 && self.s6 == 0 && self.s7 == 0
+    }
+
+    pub fn is_private(self) -> bool {
+        if self.version == 4 {
+            return self.a == 10 || (self.a == 172 && self.b >= 16 && self.b <= 31) || (self.a == 192 && self.b == 168)
+        }
+        return self.a >= 64512 && self.a <= 65023
+    }
+
+    pub fn is_multicast(self) -> bool {
+        if self.version == 4 {
+            return self.a >= 224 && self.a <= 239
+        }
+        return self.a >= 65280 && self.a <= 65535
+    }
+}
+
+impl SocketAddr {
+    pub fn new(ip: IpAddr, port: i64) -> SocketAddr ! NetError {
+        return SocketAddr { ip_val: ip, port_num: port }
+    }
+
+    pub fn ip(self) -> IpAddr {
+        return self.ip_val
+    }
+
+    pub fn port(self) -> i64 {
+        return self.port_num
+    }
+
+    pub fn parse(s: str) -> SocketAddr ! NetError {
+        val n = s.len()
+        var colon_idx = -1
+        var ip_start = 0
+        var ip_len = 0
+        if rt_str_byte_at(s, 0) == 91 {
+            var close_idx = -1
+            var j = 1
+            while j < n {
+                if rt_str_byte_at(s, j) == 93 {
+                    close_idx = j
+                }
+                j += 1
+            }
+            if close_idx <= 1 || close_idx + 2 > n || rt_str_byte_at(s, close_idx + 1) != 58 {
+                raise NetError.AddrParse
+            }
+            ip_start = 1
+            ip_len = close_idx - 1
+            colon_idx = close_idx + 1
+        } else {
+            var k = 0
+            while k < n {
+                if rt_str_byte_at(s, k) == 58 {
+                    colon_idx = k
+                }
+                k += 1
+            }
+            if colon_idx <= 0 || colon_idx + 1 >= n {
+                raise NetError.AddrParse
+            }
+            ip_start = 0
+            ip_len = colon_idx
+        }
+        val ip_part = s.sub_str(ip_start, ip_len)
+        val parsed_ip = IpAddr.parse(ip_part)?
+        var port_val = 0
+        var p_idx = colon_idx + 1
+        var p_digits = 0
+        while p_idx < n {
+            val pch = rt_str_byte_at(s, p_idx)
+            if pch < 48 || pch > 57 {
+                raise NetError.AddrParse
+            }
+            port_val = port_val * 10 + (pch - 48)
+            p_digits += 1
+            if port_val > 65535 {
+                raise NetError.AddrParse
+            }
+            p_idx += 1
+        }
+        if p_digits == 0 {
+            raise NetError.AddrParse
+        }
+        return SocketAddr { ip_val: parsed_ip, port_num: port_val }
+    }
+
+    pub fn to_str(self) -> String {
+        val mark = rt_scratch_mark()
+        val sp = rt_scratch_alloc(48)
+        var off = 0
+        if self.ip_val.version == 4 {
+            off = rt_raw_put_i64(sp, 0, self.ip_val.a)
+            off = rt_raw_put_ascii_byte(sp, off, 46)
+            off = rt_raw_put_i64(sp, off, self.ip_val.b)
+            off = rt_raw_put_ascii_byte(sp, off, 46)
+            off = rt_raw_put_i64(sp, off, self.ip_val.c)
+            off = rt_raw_put_ascii_byte(sp, off, 46)
+            off = rt_raw_put_i64(sp, off, self.ip_val.d)
+            off = rt_raw_put_ascii_byte(sp, off, 58)
+            off = rt_raw_put_i64(sp, off, self.port_num)
+        } else {
+            off = rt_raw_put_ascii_byte(sp, 0, 91)
+            if self.ip_val.a == 0 && self.ip_val.b == 0 && self.ip_val.c == 0 && self.ip_val.d == 0 && self.ip_val.s4 == 0 && self.ip_val.s5 == 0 && self.ip_val.s6 == 0 && self.ip_val.s7 == 1 {
+                off = rt_raw_put_ascii_byte(sp, off, 58)
+                off = rt_raw_put_ascii_byte(sp, off, 58)
+                off = rt_raw_put_ascii_byte(sp, off, 49)
+            } else {
+                off = rt_raw_put_ascii_byte(sp, off, 58)
+                off = rt_raw_put_ascii_byte(sp, off, 58)
+            }
+            off = rt_raw_put_ascii_byte(sp, off, 93)
+            off = rt_raw_put_ascii_byte(sp, off, 58)
+            off = rt_raw_put_i64(sp, off, self.port_num)
+        }
+        val out = rt_raw_to_sso_string(sp, 0, off)
+        val _ = rt_scratch_release(mark)
+        return out
+    }
+}

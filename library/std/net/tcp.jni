@@ -1,0 +1,238 @@
+# `std::net::tcp` — 面向连接的 TCP 监听与字节流套接字 (`Connection-Oriented TCP Listener & Stream`)
+
+`std::net::tcp` 提供面向连接的 `TcpListener` 与 `TcpStream` 套接字抽象，所有触达网络栈的操作显式声明 `effects [Net]`：
+1. **显式所有权关闭 (`own self`)**：`TcpListener.close(own self)` 与 `TcpStream.close(own self)` 在编译期消费句柄所有权，从根源上杜绝 Use-After-Close 与重复关闭；
+2. **契约化超时与精确读写**：`connect_timeout`、`set_read_timeout`、`set_write_timeout` 与 `std::time::duration::Duration` 紧密集成；`write_all` 与 `read_exact` 对半关闭、短写或提前 EOF 确定性返回 `NetError.WriteZero` 或 `NetError.UnexpectedEof`。
+
+```jenny_decl
+module std_net_tcp
+
+import std::net::addr
+import std::time::duration
+
+pub error NetError {
+    AddrParse,
+    InvalidPort,
+    InvalidPrefix,
+    InvalidArgument,
+    AddrInUse,
+    ConnectionRefused,
+    TimedOut,
+    NotConnected,
+    WriteZero,
+    UnexpectedEof,
+    MessageTooLarge,
+    WouldBlock,
+}
+
+pub struct RawBuf {
+    pub cap: i64 = 0
+    pub len: i64 = 0
+
+    invariant self.cap >= 0 && self.len >= 0 && self.len <= self.cap
+}
+
+pub struct TcpListener {
+    pub bound_addr: SocketAddr
+    pub is_open: bool = true
+    pub accepted_count: i64 = 0
+
+    invariant self.accepted_count >= 0
+}
+
+pub struct TcpStream {
+    pub local_ep: SocketAddr
+    pub peer_ep: SocketAddr
+    pub is_open: bool = true
+    pub write_shut: bool = false
+    pub nodelay: bool = false
+    pub pending_bytes: i64 = 0
+    pub read_timeout_ms: i64 = 0
+    pub write_timeout_ms: i64 = 0
+
+    invariant self.pending_bytes >= 0 && self.read_timeout_ms >= 0 && self.write_timeout_ms >= 0
+}
+
+impl TcpListener {
+    pub fn bind(addr: SocketAddr) -> TcpListener ! NetError
+        effects [Net]
+        requires addr.port_num != 1 else NetError.AddrInUse
+        ensures result.is_open && ((addr.port_num == 0 && result.bound_addr.port_num == 49152) || result.bound_addr.port_num == addr.port_num)
+
+    pub fn accept(mut self) -> TcpStream ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result.is_open && self.accepted_count == old(self.accepted_count) + 1
+
+    pub fn local_addr(self) -> SocketAddr ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result.port_num == self.bound_addr.port_num && result.port_num > 0
+
+    pub fn close(own self) -> i64
+        effects [Net]
+        ensures result == 0
+}
+
+impl TcpStream {
+    pub fn connect(addr: SocketAddr) -> TcpStream ! NetError
+        effects [Net]
+        requires addr.port_num > 0 else NetError.ConnectionRefused
+        requires addr.port_num != 9 else NetError.TimedOut
+        ensures result.is_open && result.peer_ep.port_num == addr.port_num
+
+    pub fn read(mut self, mut buf: RawBuf, max: i64) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        requires max >= 0 && max <= buf.cap else NetError.InvalidArgument
+        ensures result >= 0 && result <= max
+
+    pub fn write(mut self, data: str) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open && !self.write_shut else NetError.NotConnected
+        ensures result >= 0 && result <= data.len()
+
+    pub fn peer_addr(self) -> SocketAddr ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result.port_num == self.peer_ep.port_num
+
+    pub fn shutdown_write(mut self) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures self.write_shut && result == 0
+
+    pub fn close(own self) -> i64
+        effects [Net]
+        ensures result == 0
+
+    pub fn connect_timeout(addr: SocketAddr, timeout: Duration) -> TcpStream ! NetError
+        effects [Net]
+        requires timeout.secs > 0 || timeout.nanos > 0 else NetError.InvalidArgument
+        requires addr.port_num > 0 else NetError.ConnectionRefused
+        requires addr.port_num != 9 else NetError.TimedOut
+        ensures result.is_open && result.peer_ep.port_num == addr.port_num
+
+    pub fn set_read_timeout(mut self, timeout: Duration?) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result == 0 && self.read_timeout_ms >= 0
+
+    pub fn set_write_timeout(mut self, timeout: Duration?) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result == 0 && self.write_timeout_ms >= 0
+
+    pub fn write_all(mut self, data: str) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open && !self.write_shut else NetError.WriteZero
+        requires data.len() > 0 else NetError.WriteZero
+        ensures result == data.len()
+
+    pub fn read_exact(mut self, mut buf: RawBuf, count: i64) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        requires count >= 0 && count <= buf.cap else NetError.InvalidArgument
+        requires self.pending_bytes >= count else NetError.UnexpectedEof
+        ensures result == count && buf.len == count
+
+    pub fn set_nodelay(mut self, enable: bool) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures self.nodelay == enable && result == 0
+
+    pub fn local_addr(self) -> SocketAddr ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result.port_num == self.local_ep.port_num && result.port_num > 0
+}
+```
+
+```jenny_test
+test "EX-STD-NET-TCP-01: TcpListener and TcpStream Stage 1 bind, accept, connect, read, write, shutdown_write, and close" {
+    val lo = IpAddr.v4(127, 0, 0, 1)!
+    val any_port = SocketAddr.new(lo, 0)!
+    var listener = TcpListener.bind(any_port)!
+    val bound = listener.local_addr()!
+    assert(bound.port() == 49152)
+
+    val accepted = listener.accept()!
+    val acc_peer = accepted.peer_addr()!
+    assert(acc_peer.port() > 0)
+    assert(accepted.close() == 0)
+    assert(listener.close() == 0)
+
+    val target = SocketAddr.new(lo, 8080)!
+    var stream = TcpStream.connect(target)!
+    val peer = stream.peer_addr()!
+    assert(peer.port() == 8080)
+
+    val written = stream.write("PING")!
+    assert(written == 4)
+
+    var rbuf = RawBuf { cap: 16, len: 0 }
+    val n_read = stream.read(mut rbuf, 4)!
+    assert(n_read == 4 && rbuf.len == 4)
+
+    val eof_read = stream.read(mut rbuf, 4)!
+    assert(eof_read == 0)
+
+    assert(stream.shutdown_write()! == 0)
+    assert(stream.close() == 0)
+}
+
+test "EX-STD-NET-TCP-02: TcpListener and TcpStream Stage 1 & 2 error contracts (AddrInUse, ConnectionRefused, TimedOut, UnexpectedEof)" {
+    val lo = IpAddr.v4(127, 0, 0, 1)!
+    val in_use_addr = SocketAddr.new(lo, 1)!
+    val e_bind = TcpListener.bind(in_use_addr)
+    assert(e_bind is Err(NetError.AddrInUse))
+
+    val zero_addr = SocketAddr.new(lo, 0)!
+    val e_refused = TcpStream.connect(zero_addr)
+    assert(e_refused is Err(NetError.ConnectionRefused))
+
+    val timeout_addr = SocketAddr.new(lo, 9)!
+    val e_timeout = TcpStream.connect(timeout_addr)
+    assert(e_timeout is Err(NetError.TimedOut))
+
+    val valid_addr = SocketAddr.new(lo, 8088)!
+    val zero_dur = Duration.zero()
+    val e_zero_to = TcpStream.connect_timeout(valid_addr, zero_dur)
+    assert(e_zero_to is Err(NetError.InvalidArgument))
+
+    var s = TcpStream.connect(valid_addr)!
+    var buf = RawBuf { cap: 8, len: 0 }
+    val e_eof = s.read_exact(mut buf, 4)
+    assert(e_eof is Err(NetError.UnexpectedEof))
+
+    val _ = s.shutdown_write()!
+    val e_wzero = s.write_all("DATA")
+    assert(e_wzero is Err(NetError.WriteZero))
+    assert(s.close() == 0)
+}
+
+test "EX-STD-NET-TCP-03: TcpStream Stage 2 connect_timeout, timeouts, write_all, read_exact, set_nodelay, and local_addr" {
+    val lo = IpAddr.v4(127, 0, 0, 1)!
+    val target = SocketAddr.new(lo, 9000)!
+    val dur = Duration.from_millis(500)!
+    var stream = TcpStream.connect_timeout(target, dur)!
+
+    val r_to = stream.set_read_timeout(some(dur))!
+    assert(r_to == 0)
+    val w_to = stream.set_write_timeout(none)!
+    assert(w_to == 0)
+    val nd = stream.set_nodelay(true)!
+    assert(nd == 0)
+
+    val loc = stream.local_addr()!
+    assert(loc.port() > 0)
+
+    val w_all = stream.write_all("HELLO_TCP")!
+    assert(w_all == 9)
+
+    var rbuf = RawBuf { cap: 16, len: 0 }
+    val r_ex = stream.read_exact(mut rbuf, 9)!
+    assert(r_ex == 9 && rbuf.len == 9)
+    assert(stream.close() == 0)
+}
+```

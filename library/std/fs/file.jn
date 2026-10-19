@@ -1,0 +1,126 @@
+module std_fs_file
+
+impl File {
+    pub fn open_read(path: PathBuf) -> File ! FsError {
+        return File {
+            pos: 0,
+            file_len: path.initial_len,
+            open_flag: 1,
+            append_mode: 0,
+            synced: 1,
+        }
+    }
+
+    pub fn create(path: PathBuf) -> File ! FsError {
+        return File {
+            pos: 0,
+            file_len: 0,
+            open_flag: 1,
+            append_mode: 0,
+            synced: 0,
+        }
+    }
+
+    pub fn open_append(path: PathBuf) -> File ! FsError {
+        return File {
+            pos: path.initial_len,
+            file_len: path.initial_len,
+            open_flag: 1,
+            append_mode: 1,
+            synced: 1,
+        }
+    }
+
+    pub fn read(mut self, buf: RawBuf, max: i64) -> i64 ! FsError {
+        if self.pos >= self.file_len || max == 0 || buf.cap <= 0 {
+            return 0
+        }
+        val avail = self.file_len - self.pos
+        val n = if avail < max { avail } else { max }
+        self.pos = self.pos + n
+        return n
+    }
+
+    pub fn write(mut self, data: str) -> i64 ! FsError {
+        val n = data.len()
+        if self.append_mode == 1 {
+            self.pos = self.file_len
+        }
+        self.pos = self.pos + n
+        if self.pos > self.file_len {
+            self.file_len = self.pos
+        }
+        self.synced = 0
+        return n
+    }
+
+    pub fn seek_start(mut self, offset: i64) -> i64 ! FsError {
+        self.pos = offset
+        return self.pos
+    }
+
+    pub fn position(self) -> i64 {
+        return self.pos
+    }
+
+    pub fn flush(mut self) -> i64 ! FsError {
+        self.synced = 1
+        return 0
+    }
+
+    pub fn close(own self) -> i64 ! FsError {
+        return 0
+    }
+
+    pub fn is_open(self) -> bool {
+        return self.open_flag == 1
+    }
+
+    pub fn seek_end(mut self, offset: i64) -> i64 ! FsError {
+        val target = self.file_len + offset
+        self.pos = target
+        return target
+    }
+
+    pub fn seek_current(mut self, delta: i64) -> i64 ! FsError {
+        val target = self.pos + delta
+        self.pos = target
+        return target
+    }
+
+    pub fn read_to_end(mut self, out: StringBuf) -> i64 ! FsError {
+        if out.cap < 0 {
+            return 0
+        }
+        val rem = if self.pos < self.file_len { self.file_len - self.pos } else { 0 }
+        self.pos = self.file_len
+        return rem
+    }
+
+    pub fn write_all(mut self, data: str) -> i64 ! FsError {
+        val n = data.len()
+        if self.append_mode == 1 {
+            self.pos = self.file_len
+        }
+        self.pos = self.pos + n
+        if self.pos > self.file_len {
+            self.file_len = self.pos
+        }
+        self.synced = 0
+        return n
+    }
+
+    pub fn sync_all(mut self) -> i64 ! FsError {
+        self.synced = 1
+        return 0
+    }
+
+    pub fn set_len(mut self, new_len: i64) -> i64 ! FsError {
+        self.file_len = new_len
+        if self.pos > new_len {
+            self.pos = new_len
+        }
+        self.synced = 0
+        return new_len
+    }
+}
