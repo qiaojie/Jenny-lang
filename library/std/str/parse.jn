@@ -329,3 +329,95 @@ pub fn parse_u64_dec(s: str) -> i64 ! ParseError {
     val res = parse_u64(s, 10)!
     return res
 }
+
+impl FromStr {
+    pub fn from_str(s: str) -> FromStr ! ParseError {
+        val v = parse_i64_dec(s)!
+        return FromStr { val: v }
+    }
+}
+
+impl ToStr {
+    pub fn to_str(self) -> str {
+        return self.raw
+    }
+}
+
+pub fn parse_i64_trimmed(s: str, radix: i64) -> i64 ! ParseError {
+    val n = s.len()
+    var start: i64 = 0
+    while start < n && (s.byte_at(start) == 32 || (s.byte_at(start) >= 9 && s.byte_at(start) <= 13)) {
+        start = start + 1
+    }
+    var end: i64 = n
+    while end > start && (s.byte_at(end - 1) == 32 || (s.byte_at(end - 1) >= 9 && s.byte_at(end - 1) <= 13)) {
+        end = end - 1
+    }
+    val trimmed = s.sub_str(start, end - start)
+    val res = parse_i64(trimmed, radix)!
+    return res
+}
+
+pub fn f64_to_str_prec(val: f64, precision: i64, mut out: StringBuf) -> i64 ! ParseError {
+    var v: f64 = val
+    if v < 0.0 {
+        out.push_byte(45)!
+        v = 0.0 - v
+    }
+    if precision == 0 {
+        val rounded = (v + 0.5).as<i64>()
+        val n0 = u64_to_str(rounded, mut out)!
+        return n0
+    }
+    var scale: i64 = 1
+    var k: i64 = 0
+    val eff_prec = if precision > 6 { 6 } else { precision }
+    while k < eff_prec {
+        scale = scale * 10
+        k = k + 1
+    }
+    val scaled_total = (v * scale.as<f64>() + 0.5).as<i64>()
+    val int_part = scaled_total / scale
+    var frac_part = scaled_total % scale
+    u64_to_str(int_part, mut out)!
+    out.push_str(".")!
+    var div: i64 = scale / 10
+    while div > 0 {
+        val d = frac_part / div
+        out.push_byte(48 + d)!
+        frac_part = frac_part % div
+        div = div / 10
+    }
+    var extra: i64 = precision - eff_prec
+    while extra > 0 {
+        out.push_byte(48)!
+        extra = extra - 1
+    }
+    return out.len()
+}
+
+pub fn parse_error_offset(s: str, radix: i64) -> i64 {
+    if radix < 2 || radix > 36 {
+        return 0
+    }
+    val n = s.len()
+    if n == 0 {
+        return 0
+    }
+    var idx: i64 = 0
+    val first = s.byte_at(0)
+    if first == 45 || first == 43 {
+        if n == 1 {
+            return 0
+        }
+        idx = 1
+    }
+    while idx < n {
+        if digit_value(s.byte_at(idx), radix) < 0 {
+            return idx
+        }
+        idx = idx + 1
+    }
+    return -1
+}
+

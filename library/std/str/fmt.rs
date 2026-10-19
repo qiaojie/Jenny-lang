@@ -10,6 +10,8 @@ pub enum FmtError {
     InvalidPadWidth,
     InvalidBinBits,
     SliceOutOfBounds,
+    InvalidPrecision,
+    InvalidCodepoint,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -489,6 +491,103 @@ impl FmtBuffer {
         }
         Ok(self.len)
     }
+
+    pub fn put_fixed_dec(&mut self, scaled_val: i64, frac_digits: isize) -> Result<isize, FmtError> {
+        if !(0..=6).contains(&frac_digits) {
+            return Err(FmtError::InvalidPrecision);
+        }
+        if frac_digits == 0 {
+            return self.put_i64(scaled_val);
+        }
+        let scale = 10i64.pow(frac_digits as u32);
+        let int_part = scaled_val / scale;
+        let frac_part = (scaled_val % scale).abs();
+        self.put_i64(int_part)?;
+        self.put_ascii_byte(b'.' as i64)?;
+        self.put_pad_zero(frac_part, frac_digits)
+    }
+
+    pub fn put_f64_prec(&mut self, val: f64, precision: isize) -> Result<isize, FmtError> {
+        if !(0..=17).contains(&precision) {
+            return Err(FmtError::InvalidPrecision);
+        }
+        let s = format!("{:.*}", precision as usize, val);
+        self.put_str(&s)
+    }
+
+    pub fn put_char(&mut self, cp: i64) -> Result<isize, FmtError> {
+        let ch = u32::try_from(cp)
+            .ok()
+            .and_then(char::from_u32)
+            .ok_or(FmtError::InvalidCodepoint)?;
+        let mut tmp = [0u8; 4];
+        let s = ch.encode_utf8(&mut tmp);
+        self.put_str(s)
+    }
+
+    pub fn put_debug_str(&mut self, s: &str) -> Result<isize, FmtError> {
+        let dbg = format!("{:?}", s);
+        self.put_str(&dbg)
+    }
+
+    pub fn put_pad_center_str(&mut self, s: &str, width: isize, pad_ch: i64) -> Result<isize, FmtError> {
+        let slen = s.len() as isize;
+        if width < 0 || self.len + width > self.cap || self.len + slen > self.cap {
+            return Err(FmtError::BufferOverflow);
+        }
+        if width <= slen {
+            return self.put_str(s);
+        }
+        let total_pad = width - slen;
+        let left_pad = total_pad / 2;
+        let right_pad = total_pad - left_pad;
+        if left_pad > 0 {
+            self.buf.fill_range(self.len, left_pad, pad_ch)?;
+            self.len += left_pad;
+        }
+        self.put_str(s)?;
+        if right_pad > 0 {
+            self.buf.fill_range(self.len, right_pad, pad_ch)?;
+            self.len += right_pad;
+        }
+        Ok(self.len)
+    }
+}
+
+pub fn format_into_buf(
+    fb: &mut FmtBuffer,
+    culture: Culture,
+    args: &[FmtArg<'_>],
+) -> Result<isize, FmtError> {
+    for arg in args {
+        match *arg {
+            FmtArg::Spec3(val, spec, param) => {
+                fb.put_spec(culture, val, spec, param)?;
+            }
+            FmtArg::Spec2(val, spec) => {
+                fb.put_spec(culture, val, spec, 0)?;
+            }
+            FmtArg::Str(s) => {
+                fb.put_str(s)?;
+            }
+            FmtArg::String(s) => {
+                fb.put_string(s)?;
+            }
+            FmtArg::Bool(b) => {
+                fb.put_bool(b)?;
+            }
+            FmtArg::Int(v) => {
+                fb.put_i64(v)?;
+            }
+            FmtArg::ToStr(t) => {
+                fb.put_str(t.to_str_slice())?;
+            }
+            FmtArg::Custom(c) => {
+                c.fmt_into(fb, culture)?;
+            }
+        }
+    }
+    Ok(fb.len())
 }
 
 #[cfg(test)]

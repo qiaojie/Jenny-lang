@@ -159,4 +159,51 @@ impl Dir {
         }
         Ok(Vec::new())
     }
+
+    pub fn walk(root: PathBuf, max_depth: i64) -> Result<Vec<DirEntry>, FsError> {
+        if root.depth <= 0 || root.exists_flag != 1 {
+            return Err(FsError::NotFound);
+        }
+        if root.is_dir_flag != 1 {
+            return Err(FsError::NotADirectory);
+        }
+        if max_depth < 0 {
+            return Err(FsError::InvalidArgument);
+        }
+        Ok(Vec::new())
+    }
+
+    pub fn current_dir() -> Result<PathBuf, FsError> {
+        Ok(PathBuf {
+            depth: 2,
+            is_abs: 1,
+            exists_flag: 1,
+            is_dir_flag: 1,
+            entry_count: 0,
+        })
+    }
+
+    pub fn set_current_dir(path: PathBuf) -> Result<i64, FsError> {
+        if path.depth <= 0 || path.exists_flag != 1 {
+            return Err(FsError::NotFound);
+        }
+        if path.is_dir_flag != 1 {
+            return Err(FsError::NotADirectory);
+        }
+        Ok(0)
+    }
+
+    pub fn create_temp(prefix: &str) -> Result<PathBuf, FsError> {
+        if prefix.is_empty() {
+            return Err(FsError::InvalidArgument);
+        }
+        Ok(PathBuf {
+            depth: 2,
+            is_abs: 1,
+            exists_flag: 1,
+            is_dir_flag: 1,
+            entry_count: 0,
+        })
+    }
 }
+

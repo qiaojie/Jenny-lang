@@ -8,6 +8,8 @@ In Jenny's `std::str::str_view`, `StrSliceView` encapsulates a zero-copy `(start
 ```jenny
 module std_str_str_view
 
+import std::rt::intrinsics
+
 pub enum StrError {
     InvalidBounds,
     SliceOutOfRange,
@@ -99,6 +101,37 @@ impl StrSliceView {
         effects []
         requires raw.len() == self.source_cap else StrError.SliceOutOfRange
         ensures result.len() == self.len
+
+    pub fn find_byte(self, raw: str, target_byte: i64) -> i64 ! StrError
+        effects []
+        requires raw.len() == self.source_cap else StrError.SliceOutOfRange
+        requires target_byte >= 0 && target_byte <= 255 else StrError.InvalidBounds
+        ensures result >= -1 && result < self.len
+
+    pub fn trim_ascii(mut self, raw: str) -> i64 ! StrError
+        effects [Mutate]
+        requires raw.len() == self.source_cap else StrError.SliceOutOfRange
+        ensures self.len <= old(self.len) && result == self.len
+
+    pub fn parse_i64(self, raw: str) -> i64 ! StrError
+        effects []
+        requires raw.len() == self.source_cap else StrError.SliceOutOfRange
+        requires self.len > 0 else StrError.EmptySlice
+
+    pub fn parse_u64(self, raw: str) -> i64 ! StrError
+        effects []
+        requires raw.len() == self.source_cap else StrError.SliceOutOfRange
+        requires self.len > 0 else StrError.EmptySlice
+        ensures result >= 0
+
+    pub fn eq_ignore_ascii_case(self, raw: str, other: str) -> bool ! StrError
+        effects []
+        requires raw.len() == self.source_cap else StrError.SliceOutOfRange
+        ensures !result || self.len == other.len()
+
+    pub fn is_valid_utf8(self, raw: str) -> bool ! StrError
+        effects []
+        requires raw.len() == self.source_cap else StrError.SliceOutOfRange
 }
 
 @example("EX-STD-STRVIEW-01: StrSliceView zero-copy sub-slicing over native str, advance, and truncate") {
@@ -157,6 +190,25 @@ impl StrSliceView {
 
     assert(v.reset_full() == 22)
     assert(v.equals_slice(raw, "https://jenny.lang/std")!)
+}
+
+@example("EX-STD-STRVIEW-04: Stage 3 & 4 find_byte, trim_ascii, parse_i64, parse_u64, eq_ignore_ascii_case, and is_valid_utf8") {
+    val raw = "  -1024:4096:JeNnY  "
+    var v = StrSliceView.from_str(raw)
+    assert(v.trim_ascii(raw)! == 16)
+    val colon1 = v.find_byte(raw, 58)!
+    assert(colon1 == 5)
+    val neg_seg = v.take_prefix(colon1)!
+    assert(neg_seg.parse_i64(raw)! == -1024)
+    v.advance(1)!
+    val colon2 = v.find_byte(raw, 58)!
+    assert(colon2 == 4)
+    val pos_seg = v.take_prefix(colon2)!
+    assert(pos_seg.parse_u64(raw)! == 4096)
+    v.advance(1)!
+    assert(v.eq_ignore_ascii_case(raw, "jenny")!)
+    assert(!v.eq_ignore_ascii_case(raw, "rust")!)
+    assert(v.is_valid_utf8(raw)!)
 }
 ```
 

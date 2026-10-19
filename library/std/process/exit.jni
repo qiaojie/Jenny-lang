@@ -12,6 +12,12 @@ pub error ProcessError {
     HookFailed,
 }
 
+pub struct AnyError {
+    pub code: i64 = 1
+
+    invariant self.code >= 0
+}
+
 pub struct ExitCode {
     pub raw: i64 = 0
 
@@ -49,6 +55,14 @@ impl ExitCode {
     pub fn equals(self, other: ExitCode) -> bool
         effects []
         ensures result == (self.raw == other.raw)
+
+    pub fn usage_error() -> ExitCode
+        effects []
+        ensures result.raw == 2
+
+    pub fn from_error(e: AnyError) -> ExitCode
+        effects []
+        ensures result.raw >= 1 && result.raw <= 255
 }
 
 impl Process {
@@ -68,6 +82,11 @@ impl Process {
 
     pub fn exit_with_message(msg: str, code: ExitCode) -> never
         effects [Process, IO]
+
+    pub fn set_panic_exit_code(code: ExitCode) -> i64 ! ProcessError
+        effects [Process]
+        requires code.raw > 0 else ProcessError.InvalidExitCode
+        ensures result == code.raw
 }
 ```
 
@@ -114,5 +133,25 @@ test "EX-STD-PROCESS-EXIT-03: Stage 2 Process.id, Process.at_exit, Process.exit_
     assert(e_hook is Err(ProcessError.HookFailed))
 
     Process.exit_with_message("fatal: config error", fail)
+}
+
+test "EX-STD-PROCESS-EXIT-04: Stage 3 & 4 ExitCode.usage_error, ExitCode.from_error, and Process.set_panic_exit_code" {
+    val usage = ExitCode.usage_error()
+    assert(usage.as_i64() == 2)
+    assert(!usage.is_success())
+
+    val e1 = AnyError { code: 42 }
+    val c1 = ExitCode.from_error(e1)
+    assert(c1.as_i64() == 42)
+
+    val e_zero = AnyError { code: 0 }
+    val c_zero = ExitCode.from_error(e_zero)
+    assert(c_zero.as_i64() == 1)
+
+    assert(Process.set_panic_exit_code(usage)! == 2)
+
+    val ok = ExitCode.success()
+    val e_panic = Process.set_panic_exit_code(ok)
+    assert(e_panic is Err(ProcessError.InvalidExitCode))
 }
 ```

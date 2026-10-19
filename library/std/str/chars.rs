@@ -91,3 +91,34 @@ pub fn str_is_char_boundary(s: &str, idx: i64) -> bool {
 pub fn str_char_count(s: &str) -> Result<i64, CharError> {
     Ok(s.chars().count() as i64)
 }
+
+pub fn utf8_validate(s: &str) -> bool {
+    std::str::from_utf8(s.as_bytes()).is_ok()
+}
+
+pub fn str_from_utf8(raw: &[u8]) -> Result<&str, CharError> {
+    std::str::from_utf8(raw).map_err(|_| CharError::InvalidUtf8)
+}
+
+pub fn char_is_alphabetic_bmp(cp: i64) -> bool {
+    u32::try_from(cp)
+        .ok()
+        .and_then(char::from_u32)
+        .map(|c| (c as u32) <= 0xFFFF && c.is_alphabetic())
+        .unwrap_or(false)
+}
+
+pub fn str_from_utf8_lossy(raw: &[u8], out: &mut String) -> Result<i64, CharError> {
+    out.push_str(&String::from_utf8_lossy(raw));
+    Ok(out.len() as i64)
+}
+
+pub fn char_to_lower_bmp(cp: i64) -> i64 {
+    u32::try_from(cp)
+        .ok()
+        .and_then(char::from_u32)
+        .and_then(|c| c.to_lowercase().next())
+        .map(|c| c as i64)
+        .unwrap_or(cp)
+}
+

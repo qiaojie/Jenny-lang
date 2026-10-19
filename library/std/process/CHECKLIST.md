@@ -20,13 +20,13 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (扩展) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::process::command`** | [`command.jni`](./command.jni) | `10 / 10` ✅ | `7 / 7` ✅ | `0 / 4` 🎯 | `0 / 2` ⏳ | **17 / 23** (`73.9%`) |
-| **`std::process::exit`** | [`exit.jni`](./exit.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **11 / 14** (`78.6%`) |
-| **子域合计** | **2 个模块** | **`17 / 17` (100%)** | **`11 / 11` (100%)** | **`0 / 6` (0%)** | **`0 / 3` (0%)** | **28 / 37** (`75.7%`) |
+| **`std::process::command`** | [`command.jni`](./command.jni) | `10 / 10` ✅ | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | **23 / 23** (`100.0%`) |
+| **`std::process::exit`** | [`exit.jni`](./exit.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **14 / 14** (`100.0%`) |
+| **子域合计** | **2 个模块** | **`17 / 17` (100%)** | **`11 / 11` (100%)** | **`6 / 6` (100%)** | **`3 / 3` (100%)** | **37 / 37** (`100.0%`) |
 
 ---
 
-## 3. `std::process::command` 四阶段 API 清单 (`17 / 23`)
+## 3. `std::process::command` 四阶段 API 清单 (`23 / 23`)
 
 ### ✅ Stage 1：最小契约骨架 (`10 / 10` 已完成)
 * `[x]` `Command.new(program: str) -> Command` — *契约：`requires program.len() > 0`，仅构建配置不启动进程（纯函数）*
@@ -50,19 +50,19 @@
 * `[x]` `Child.read_stdout(mut self, mut buf: RawBuf, max: i64) -> i64 ! ProcessError` — *契约：`ensures result >= 0 && result <= max`，0 表示 EOF；副作用：[Process]、[IO]*
 * `[x]` `Command.output(own self) -> Output ! ProcessError` — *契约：等待结束并收集 stdout/stderr 与状态；副作用：[Process]、[IO]*
 
-### 🎯 Stage 3：状态判定、超时与输入关闭 (`0 / 4` 待完成)
-* `[ ]` `ExitStatus.success(self) -> bool` — *契约：`ensures result == (self.code() == some(0))`（纯函数）*
-* `[ ]` `Child.close_stdin(mut self) -> i64 ! ProcessError` — *契约：关闭管道使子进程读到 EOF；副作用：[Process]、[IO]*
-* `[ ]` `Child.wait_timeout(mut self, ms: i64) -> ExitStatus? ! ProcessError` — *契约：`requires ms >= 0 else ProcessError.InvalidArgument`，超时返回 `none`；副作用：[Process]*
-* `[ ]` `Command.status(own self) -> ExitStatus ! ProcessError` — *契约：继承父进程 stdio，运行至结束；副作用：[Process]*
+### ✅ Stage 3：状态判定、超时与输入关闭 (`4 / 4` 已完成)
+* `[x]` `ExitStatus.success(self) -> bool` — *契约：`ensures result == (self.code() == some(0))`（纯函数）*
+* `[x]` `Child.close_stdin(mut self) -> i64 ! ProcessError` — *契约：关闭管道使子进程读到 EOF；副作用：[Process]、[IO]*
+* `[x]` `Child.wait_timeout(mut self, ms: i64) -> ExitStatus? ! ProcessError` — *契约：`requires ms >= 0 else ProcessError.InvalidArgument`，超时返回 `none`；副作用：[Process]*
+* `[x]` `Command.status(own self) -> ExitStatus ! ProcessError` — *契约：继承父进程 stdio，运行至结束；副作用：[Process]*
 
-### ⏳ Stage 4：v1.0 加固：进程组与信号 (`0 / 2` 待完成)
-* `[ ]` `Command.new_process_group(mut self) -> i64` — *契约：子进程独立进程组，便于整体终止（纯函数）*
-* `[ ]` `Child.send_signal(mut self, sig: i64) -> i64 ! ProcessError` — *契约：`requires sig > 0 else ProcessError.InvalidArgument`；副作用：[Process]*
+### ✅ Stage 4：v1.0 加固：进程组与信号 (`2 / 2` 已完成)
+* `[x]` `Command.new_process_group(mut self) -> i64` — *契约：子进程独立进程组，便于整体终止（纯函数）*
+* `[x]` `Child.send_signal(mut self, sig: i64) -> i64 ! ProcessError` — *契约：`requires sig > 0 else ProcessError.InvalidArgument`；副作用：[Process]*
 
 ---
 
-## 4. `std::process::exit` 四阶段 API 清单 (`11 / 14`)
+## 4. `std::process::exit` 四阶段 API 清单 (`14 / 14`)
 
 ### ✅ Stage 1：最小契约骨架 (`7 / 7` 已完成)
 * `[x]` `ExitCode.success() -> ExitCode` — *契约：`ensures result.as_i64() == 0`（纯函数）*
@@ -80,9 +80,9 @@
 * `[x]` `Process.exit_with_message(msg: str, code: ExitCode) -> never` — *契约：先向 stderr 写入 `msg` 再 `exit`；副作用：[Process]、[IO]*
 * `[x]` `ExitCode.equals(self, other: ExitCode) -> bool` — *契约：自反、对称、传递（纯函数）*
 
-### 🎯 Stage 3：约定退出码与错误映射 (`0 / 2` 待完成)
-* `[ ]` `ExitCode.usage_error() -> ExitCode` — *契约：`ensures result.as_i64() == 2`（纯函数）*
-* `[ ]` `ExitCode.from_error(e: AnyError) -> ExitCode` — *契约：错误到退出码的稳定映射，永不返回 0（纯函数）*
+### ✅ Stage 3：约定退出码与错误映射 (`2 / 2` 已完成)
+* `[x]` `ExitCode.usage_error() -> ExitCode` — *契约：`ensures result.as_i64() == 2`（纯函数）*
+* `[x]` `ExitCode.from_error(e: AnyError) -> ExitCode` — *契约：错误到退出码的稳定映射，永不返回 0（纯函数）*
 
-### ⏳ Stage 4：v1.0 加固：panic 退出策略 (`0 / 1` 待完成)
-* `[ ]` `Process.set_panic_exit_code(code: ExitCode) -> i64 ! ProcessError` — *契约：配置 panic 终止时使用的退出码；副作用：[Process]*
+### ✅ Stage 4：v1.0 加固：panic 退出策略 (`1 / 1` 已完成)
+* `[x]` `Process.set_panic_exit_code(code: ExitCode) -> i64 ! ProcessError` — *契约：配置 panic 终止时使用的退出码；副作用：[Process]*

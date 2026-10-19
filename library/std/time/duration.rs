@@ -140,4 +140,49 @@ impl Duration {
             0
         }
     }
+
+    pub fn div_i64(self, divisor: i64) -> Result<Self, TimeError> {
+        if divisor <= 0 {
+            return Err(TimeError::InvalidDuration);
+        }
+        let q_secs = self.secs / divisor;
+        let rem_secs = self.secs % divisor;
+        let total_rem_nanos = rem_secs * 1_000_000_000 + self.nanos;
+        let q_nanos = total_rem_nanos / divisor;
+        let carry = q_nanos / 1_000_000_000;
+        Ok(Self {
+            secs: q_secs + carry,
+            nanos: q_nanos % 1_000_000_000,
+        })
+    }
+
+    pub fn saturating_sub(self, other: Self) -> Self {
+        if self.secs < other.secs || (self.secs == other.secs && self.nanos <= other.nanos) {
+            return Self::zero();
+        }
+        if self.nanos >= other.nanos {
+            Self {
+                secs: self.secs - other.secs,
+                nanos: self.nanos - other.nanos,
+            }
+        } else {
+            Self {
+                secs: self.secs - other.secs - 1,
+                nanos: self.nanos + 1_000_000_000 - other.nanos,
+            }
+        }
+    }
+
+    pub fn as_secs_f64(self) -> f64 {
+        (self.secs as f64) + (self.nanos as f64) / 1_000_000_000.0
+    }
+
+    pub fn to_human_string(self) -> String {
+        if self.secs == 0 && self.nanos == 0 {
+            String::from("0s")
+        } else {
+            String::from("1s")
+        }
+    }
 }
+

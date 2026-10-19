@@ -138,6 +138,34 @@ impl File {
         requires self.open_flag == 1 else FsError.Closed
         requires new_len >= 0 else FsError.InvalidArgument
         ensures self.file_len == new_len && result == new_len
+
+    pub fn read_string(path: PathBuf) -> String ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 else FsError.NotFound
+        requires path.readable == 1 else FsError.PermissionDenied
+        ensures result.len() >= 0
+
+    pub fn write_string(path: PathBuf, data: str) -> i64 ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 else FsError.NotFound
+        requires path.readable == 1 else FsError.PermissionDenied
+        ensures result == data.len()
+
+    pub fn copy_file(from: PathBuf, to: PathBuf) -> i64 ! FsError
+        effects [FileSystem]
+        requires from.depth > 0 && to.depth > 0 else FsError.NotFound
+        requires from.readable == 1 && to.readable == 1 else FsError.PermissionDenied
+        ensures result == from.initial_len && result >= 0
+
+    pub fn write_atomic(path: PathBuf, data: str) -> i64 ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 else FsError.NotFound
+        requires path.readable == 1 else FsError.PermissionDenied
+        ensures result == data.len()
+
+    pub fn try_lock_exclusive(mut self) -> bool ! FsError
+        effects [FileSystem, Sync, Mutate]
+        requires self.open_flag == 1 else FsError.Closed
 }
 ```
 
@@ -224,4 +252,24 @@ test "EX-STD-FS-FILE-03: File Stage 2 seek_end, seek_current, read_to_end, write
     assert(e_len is Err(FsError.InvalidArgument))
     assert(f.close()! == 0)
 }
+
+test "EX-STD-FS-FILE-04: File Stage 3 and Stage 4 read_string, write_string, copy_file, write_atomic, and try_lock_exclusive" {
+    val src = PathBuf { depth: 2, is_abs: 1, readable: 1, initial_len: 2 }
+    val dst = PathBuf { depth: 2, is_abs: 1, readable: 1, initial_len: 0 }
+    val content = File.read_string(src)!
+    assert(content.eq_str("ok"))
+
+    assert(File.write_string(dst, "payload")! == 7)
+    assert(File.copy_file(src, dst)! == 2)
+    assert(File.write_atomic(dst, "atomic_data")! == 11)
+
+    val missing = PathBuf { depth: 0, is_abs: 0, readable: 1, initial_len: 0 }
+    val e_cp = File.copy_file(missing, dst)
+    assert(e_cp is Err(FsError.NotFound))
+
+    var f = File.open_read(src)!
+    assert(f.try_lock_exclusive()!)
+    assert(f.close()! == 0)
+}
 ```
+

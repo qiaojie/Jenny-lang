@@ -1,4 +1,4 @@
-// Rust reference baseline for std::env::args (Stage 1 + Stage 2: 11 APIs)
+// Rust reference baseline for std::env::args (Stage 1 ~ Stage 4: 14 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnvError {
@@ -95,5 +95,23 @@ impl<'a> Args<'a> {
             .copied()
             .filter(|a| !a.starts_with('-'))
             .collect()
+    }
+
+    pub fn option_i64(&self, name: &str) -> Result<Option<i64>, EnvError> {
+        match self.option_value(name) {
+            None => Ok(None),
+            Some(v) => v.parse::<i64>().map(Some).map_err(|_| EnvError::InvalidValue),
+        }
+    }
+
+    pub fn after_double_dash(&self) -> &[&'a str] {
+        match self.items.iter().position(|&a| a == "--") {
+            Some(idx) if idx + 1 < self.items.len() => &self.items[(idx + 1)..],
+            _ => &[],
+        }
+    }
+
+    pub fn get_raw(&self, idx: i64) -> Result<&'a [u8], EnvError> {
+        self.get(idx).map(|s| s.as_bytes())
     }
 }

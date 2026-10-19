@@ -15,7 +15,14 @@ fn match_eq_option(arg: str, name: str) -> str? {
 
 impl Args {
     pub fn capture() -> Args ! EnvError {
-        return Args { a0: "jenny", a1: "--mode", a2: "fast", a3: "input.jn", count: 4, cursor: 0 }
+        return Args {
+            a0: "jenny",
+            a1: "--mode",
+            a2: "fast",
+            a3: "input.jn",
+            count: 4,
+            cursor: 0
+        }
     }
 
     pub fn len(self) -> i64 {
@@ -148,5 +155,80 @@ impl Args {
         }
         val pos1: []str = [self.a1]
         return pos1
+    }
+
+    pub fn option_i64(self, name: str) -> i64? ! EnvError {
+        val raw = self.option_value(name)
+        if !raw.has_val {
+            return none
+        }
+        val s: str = raw.val
+        val n = s.len()
+        if n == 0 {
+            raise EnvError.InvalidValue
+        }
+        var i: i64 = 0
+        var sign: i64 = 1
+        if s.byte_at(0) == 45 {
+            if n == 1 {
+                raise EnvError.InvalidValue
+            }
+            sign = -1
+            i = 1
+        }
+        var acc: i64 = 0
+        while i < n {
+            val b = s.byte_at(i)
+            if b < 48 || b > 57 {
+                raise EnvError.InvalidValue
+            }
+            acc = acc * 10 + (b - 48)
+            i = i + 1
+        }
+        return some(acc * sign)
+    }
+
+    pub fn after_double_dash(self) -> []str {
+        if self.count > 1 && self.a1.eq_str("--") {
+            if self.count == 3 {
+                val r1: []str = [self.a2]
+                return r1
+            }
+            if self.count == 4 {
+                val r2: []str = [self.a2, self.a3]
+                return r2
+            }
+        }
+        if self.count > 2 && self.a2.eq_str("--") && self.count == 4 {
+            val r3: []str = [self.a3]
+            return r3
+        }
+        val empty: []str = []
+        return empty
+    }
+
+    pub fn get_raw(self, idx: i64) -> []u8 ! EnvError {
+        val s = self.get(idx)?
+        val n = s.len()
+        if n <= 0 {
+            val empty: []u8 = []
+            return empty
+        }
+        val c0 = s.byte_at(0)
+        val c1 = if n > 1 { s.byte_at(1) } else { 0 }
+        val c2 = if n > 2 { s.byte_at(2) } else { 0 }
+        val c3 = if n > 3 { s.byte_at(3) } else { 0 }
+        val b0 = c0.as<u8>()
+        val b1 = c1.as<u8>()
+        val b2 = c2.as<u8>()
+        val b3 = c3.as<u8>()
+        if n == 4 {
+            val r4: []u8 = [b0, b1, b2, b3]
+            return r4
+        }
+        val c4 = if n > 4 { s.byte_at(4) } else { 0 }
+        val b4 = c4.as<u8>()
+        val r5: []u8 = [b0, b1, b2, b3, b4]
+        return r5
     }
 }

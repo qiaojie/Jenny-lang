@@ -21,14 +21,14 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (扩展) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::fs::file`** | [`file.jni`](./file.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `0 / 3` ⏳ | `0 / 2` ⏳ | **16 / 21** (`76.2%`) |
-| **`std::fs::dir`** | [`dir.jni`](./dir.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 3` ⏳ | `0 / 1` ⏳ | **13 / 17** (`76.5%`) |
-| **`std::fs::meta`** | [`meta.jni`](./meta.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **13 / 16** (`81.3%`) |
-| **子域合计** | **3 个模块** | **`26 / 26` (100%)** | **`16 / 16` (100%)** | **`0 / 8` (0%)** | **`0 / 4` (0%)** | **`42 / 54` (`77.8%`)** |
+| **`std::fs::file`** | [`file.jni`](./file.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `3 / 3` ✅ | `2 / 2` ✅ | **21 / 21** (`100%`) |
+| **`std::fs::dir`** | [`dir.jni`](./dir.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `3 / 3` ✅ | `1 / 1` ✅ | **17 / 17** (`100%`) |
+| **`std::fs::meta`** | [`meta.jni`](./meta.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **16 / 16** (`100%`) |
+| **子域合计** | **3 个模块** | **`26 / 26` (100%)** | **`16 / 16` (100%)** | **`8 / 8` (100%)** | **`4 / 4` (100%)** | **`54 / 54` (`100%`)** |
 
 ---
 
-## 3. `std::fs::file` 四阶段 API 清单 (`16 / 21`)
+## 3. `std::fs::file` 四阶段 API 清单 (`21 / 21`)
 
 ### 🟢 Stage 1：最小契约骨架 (`10 / 10` 已完成 ✅)
 * `[x]` `File.open_read(path: PathBuf) -> File ! FsError` — *契约：`requires` 路径存在且可读 else `FsError.NotFound` / `FsError.PermissionDenied`；副作用：[FileSystem]*
@@ -51,18 +51,18 @@
 * `[x]` `File.sync_all(mut self) -> i64 ! FsError` — *契约：数据与元数据均持久化；副作用：[FileSystem]*
 * `[x]` `File.set_len(mut self, new_len: i64) -> i64 ! FsError` — *契约：`requires new_len >= 0 else FsError.InvalidArgument`；副作用：[FileSystem]*
 
-### ⏳ Stage 3：便捷整文件操作 (`0 / 3` 待完成)
-* `[ ]` `File.read_string(path: PathBuf) -> String ! FsError` — *契约：`ensures` 返回整个文件内容，非法 UTF-8 时 `FsError.InvalidData`；副作用：[FileSystem]*
-* `[ ]` `File.write_string(path: PathBuf, data: str) -> i64 ! FsError` — *契约：覆盖写入，`ensures result == data.len()`；副作用：[FileSystem]*
-* `[ ]` `File.copy_file(from: PathBuf, to: PathBuf) -> i64 ! FsError` — *契约：`ensures` 返回复制字节数；副作用：[FileSystem]*
+### 🟢 Stage 3：便捷整文件操作 (`3 / 3` 已完成 ✅)
+* `[x]` `File.read_string(path: PathBuf) -> String ! FsError` — *契约：`ensures` 返回整个文件内容，非法 UTF-8 时 `FsError.InvalidData`；副作用：[FileSystem]*
+* `[x]` `File.write_string(path: PathBuf, data: str) -> i64 ! FsError` — *契约：覆盖写入，`ensures result == data.len()`；副作用：[FileSystem]*
+* `[x]` `File.copy_file(from: PathBuf, to: PathBuf) -> i64 ! FsError` — *契约：`ensures` 返回复制字节数；副作用：[FileSystem]*
 
-### ⏳ Stage 4：v1.0 加固：原子替换与锁 (`0 / 2` 待完成)
-* `[ ]` `File.write_atomic(path: PathBuf, data: str) -> i64 ! FsError` — *契约：先写临时文件再 `rename`，失败时原文件不变；副作用：[FileSystem]*
-* `[ ]` `File.try_lock_exclusive(mut self) -> bool ! FsError` — *契约：非阻塞，成功返回 `true`；副作用：[FileSystem]、[Sync]*
+### 🟢 Stage 4：v1.0 加固：原子替换与锁 (`2 / 2` 已完成 ✅)
+* `[x]` `File.write_atomic(path: PathBuf, data: str) -> i64 ! FsError` — *契约：先写临时文件再 `rename`，失败时原文件不变；副作用：[FileSystem]*
+* `[x]` `File.try_lock_exclusive(mut self) -> bool ! FsError` — *契约：非阻塞，成功返回 `true`；副作用：[FileSystem]、[Sync]*
 
 ---
 
-## 4. `std::fs::dir` 四阶段 API 清单 (`13 / 17`)
+## 4. `std::fs::dir` 四阶段 API 清单 (`17 / 17`)
 
 ### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
 * `[x]` `Dir.create(path: PathBuf) -> i64 ! FsError` — *契约：父目录必须存在，已存在 else `FsError.AlreadyExists`；副作用：[FileSystem]*
@@ -82,17 +82,17 @@
 * `[x]` `Dir.rename(from: PathBuf, to: PathBuf) -> i64 ! FsError` — *契约：同一文件系统内原子；副作用：[FileSystem]*
 * `[x]` `Dir.list(path: PathBuf) -> []DirEntry ! FsError` — *契约：`ensures` 返回全部直接子条目，顺序未指定；副作用：[FileSystem]*
 
-### ⏳ Stage 3：递归遍历与当前目录 (`0 / 3` 待完成)
-* `[ ]` `Dir.walk(root: PathBuf, max_depth: i64) -> []DirEntry ! FsError` — *契约：`requires max_depth >= 0 else FsError.InvalidArgument`，不跟随符号链接防环；副作用：[FileSystem]*
-* `[ ]` `Dir.current_dir() -> PathBuf ! FsError` — *契约：返回绝对路径；副作用：[FileSystem]*
-* `[ ]` `Dir.set_current_dir(path: PathBuf) -> i64 ! FsError` — *契约：`requires` 路径为目录 else `FsError.NotADirectory`；副作用：[FileSystem]*
+### 🟢 Stage 3：递归遍历与当前目录 (`3 / 3` 已完成 ✅)
+* `[x]` `Dir.walk(root: PathBuf, max_depth: i64) -> []DirEntry ! FsError` — *契约：`requires max_depth >= 0 else FsError.InvalidArgument`，不跟随符号链接防环；副作用：[FileSystem]*
+* `[x]` `Dir.current_dir() -> PathBuf ! FsError` — *契约：返回绝对路径；副作用：[FileSystem]*
+* `[x]` `Dir.set_current_dir(path: PathBuf) -> i64 ! FsError` — *契约：`requires` 路径为目录 else `FsError.NotADirectory`；副作用：[FileSystem]*
 
-### ⏳ Stage 4：v1.0 加固：临时目录 (`0 / 1` 待完成)
-* `[ ]` `Dir.create_temp(prefix: str) -> PathBuf ! FsError` — *契约：`ensures` 返回新建且唯一的目录；副作用：[FileSystem]*
+### 🟢 Stage 4：v1.0 加固：临时目录 (`1 / 1` 已完成 ✅)
+* `[x]` `Dir.create_temp(prefix: str) -> PathBuf ! FsError` — *契约：`ensures` 返回新建且唯一的目录；副作用：[FileSystem]*
 
 ---
 
-## 5. `std::fs::meta` 四阶段 API 清单 (`13 / 16`)
+## 5. `std::fs::meta` 四阶段 API 清单 (`16 / 16`)
 
 ### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
 * `[x]` `Metadata.of(path: PathBuf) -> Metadata ! FsError` — *契约：跟随符号链接，不存在 else `FsError.NotFound`；副作用：[FileSystem]*
@@ -112,9 +112,10 @@
 * `[x]` `Metadata.is_file_at(path: PathBuf) -> bool` — *契约：等价于 `exists && is_file`，失败返回 `false`；副作用：[FileSystem]*
 * `[x]` `Metadata.is_dir_at(path: PathBuf) -> bool` — *契约：等价于 `exists && is_dir`，失败返回 `false`；副作用：[FileSystem]*
 
-### ⏳ Stage 3：时间戳与路径规范化 (`0 / 2` 待完成)
-* `[ ]` `Metadata.accessed(self) -> SystemTime ! FsError` — *契约：平台不支持时 `FsError.Unsupported`（纯函数）*
-* `[ ]` `Metadata.canonicalize(path: PathBuf) -> PathBuf ! FsError` — *契约：`ensures` 返回绝对且解析符号链接的路径；副作用：[FileSystem]*
+### 🟢 Stage 3：时间戳与路径规范化 (`2 / 2` 已完成 ✅)
+* `[x]` `Metadata.accessed(self) -> SystemTime ! FsError` — *契约：平台不支持时 `FsError.Unsupported`（纯函数）*
+* `[x]` `Metadata.canonicalize(path: PathBuf) -> PathBuf ! FsError` — *契约：`ensures` 返回绝对且解析符号链接的路径；副作用：[FileSystem]*
 
-### ⏳ Stage 4：v1.0 加固：文件标识 (`0 / 1` 待完成)
-* `[ ]` `Metadata.same_file(a: PathBuf, b: PathBuf) -> bool ! FsError` — *契约：以设备号+inode 判断，硬链接视为同一文件；副作用：[FileSystem]*
+### 🟢 Stage 4：v1.0 加固：文件标识 (`1 / 1` 已完成 ✅)
+* `[x]` `Metadata.same_file(a: PathBuf, b: PathBuf) -> bool ! FsError` — *契约：以设备号+inode 判断，硬链接视为同一文件；副作用：[FileSystem]*
+

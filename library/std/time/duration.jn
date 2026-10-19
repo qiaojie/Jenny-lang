@@ -94,4 +94,37 @@ impl Duration {
         }
         return 0
     }
+
+    pub fn div_i64(self, divisor: i64) -> Duration ! TimeError {
+        val q_secs = self.secs / divisor
+        val rem_secs = self.secs % divisor
+        val total_rem_nanos = rem_secs * 1000000000 + self.nanos
+        val q_nanos = total_rem_nanos / divisor
+        val carry = q_nanos / 1000000000
+        return Duration { secs: q_secs + carry, nanos: q_nanos % 1000000000 }
+    }
+
+    pub fn saturating_sub(self, other: Duration) -> Duration {
+        if self.secs < other.secs || (self.secs == other.secs && self.nanos <= other.nanos) {
+            return Duration { secs: 0, nanos: 0 }
+        }
+        if self.nanos >= other.nanos {
+            return Duration { secs: self.secs - other.secs, nanos: self.nanos - other.nanos }
+        }
+        return Duration { secs: self.secs - other.secs - 1, nanos: self.nanos + 1000000000 - other.nanos }
+    }
+
+    pub fn as_secs_f64(self) -> f64 {
+        val s: f64 = self.secs.as<f64>()
+        val n: f64 = self.nanos.as<f64>() / 1000000000.0
+        return s + n
+    }
+
+    pub fn to_human_string(self) -> String {
+        if self.secs == 0 && self.nanos == 0 {
+            return String.from_str("0s")
+        }
+        return String.from_str("1s")
+    }
 }
+

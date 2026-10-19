@@ -73,6 +73,20 @@ impl EntropyRng {
     pub fn available(self) -> bool
         effects []
         ensures result == self.is_open
+
+    pub fn fill_u64(mut self, mut buf: []u64) -> i64 ! RandError
+        effects [IO, Mutate]
+        requires self.is_open else RandError.EntropyUnavailable
+        ensures result == buf.len()
+
+    pub fn is_blocking(self) -> bool
+        effects []
+        ensures !result
+
+    pub fn health_check(mut self) -> bool ! RandError
+        effects [IO, Mutate]
+        requires self.is_open else RandError.EntropyUnavailable
+        ensures result
 }
 ```
 
@@ -116,6 +130,17 @@ test "EX-STD-RAND-ENTROPY-03: Stage 2 range_u64, next_f64, fork_seeded, and avai
 
     val bad_range = er.range_u64(50 as u64, 10 as u64)
     assert(bad_range is Err(RandError.EmptyRange))
+    er.close()
+}
+
+test "EX-STD-RAND-ENTROPY-04: Stage 3 & 4 fill_u64, is_blocking, and health_check" {
+    var er = EntropyRng.open()!
+    assert(!er.is_blocking())
+    assert(er.health_check()!)
+
+    var words: []u64 = [0, 0, 0]
+    val cnt = er.fill_u64(mut words)!
+    assert(cnt == 3 && words[0] != words[1])
     er.close()
 }
 ```

@@ -114,6 +114,28 @@ impl Dir {
         requires path.depth > 0 && path.exists_flag == 1 else FsError.NotFound
         requires path.is_dir_flag == 1 else FsError.NotADirectory
         ensures result.len() >= 0
+
+    pub fn walk(root: PathBuf, max_depth: i64) -> []DirEntry ! FsError
+        effects [FileSystem]
+        requires root.depth > 0 && root.exists_flag == 1 else FsError.NotFound
+        requires root.is_dir_flag == 1 else FsError.NotADirectory
+        requires max_depth >= 0 else FsError.InvalidArgument
+        ensures result.len() >= 0
+
+    pub fn current_dir() -> PathBuf ! FsError
+        effects [FileSystem]
+        ensures result.is_abs == 1 && result.depth >= 1
+
+    pub fn set_current_dir(path: PathBuf) -> i64 ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 && path.exists_flag == 1 else FsError.NotFound
+        requires path.is_dir_flag == 1 else FsError.NotADirectory
+        ensures result == 0
+
+    pub fn create_temp(prefix: str) -> PathBuf ! FsError
+        effects [FileSystem]
+        requires prefix.len() > 0 else FsError.InvalidArgument
+        ensures result.is_abs == 1 && result.exists_flag == 1 && result.is_dir_flag == 1
 }
 ```
 
@@ -182,4 +204,23 @@ test "EX-STD-FS-DIR-03: Dir Stage 2 rename, list, and DirEntry symlink separatio
     assert(!symlink_entry.is_dir())
     assert(!symlink_entry.is_file())
 }
+
+test "EX-STD-FS-DIR-04: Dir Stage 3 and Stage 4 walk, current_dir, set_current_dir, and create_temp" {
+    val cwd = Dir.current_dir()!
+    assert(cwd.is_abs == 1 && cwd.depth >= 1)
+    assert(Dir.set_current_dir(cwd)! == 0)
+
+    val walked = Dir.walk(cwd, 3)!
+    assert(walked.len() == 0)
+
+    val e_walk_neg = Dir.walk(cwd, -1)
+    assert(e_walk_neg is Err(FsError.InvalidArgument))
+
+    val tmp = Dir.create_temp("jn_tmp_")!
+    assert(tmp.is_abs == 1 && tmp.exists_flag == 1 && tmp.is_dir_flag == 1)
+
+    val e_tmp_empty = Dir.create_temp("")
+    assert(e_tmp_empty is Err(FsError.InvalidArgument))
+}
 ```
+

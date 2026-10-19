@@ -167,4 +167,41 @@ impl VecDeque {
         self.head = 0
         return self.len
     }
+
+    pub fn reserve(mut self, additional: i64) -> i64 ! DequeError {
+        val needed = self.len + additional
+        while self.buf.cap < needed {
+            self.grow_ring()?
+        }
+        return self.buf.cap
+    }
+
+    pub fn extend_back(mut self, other: VecDeque) -> i64 ! DequeError {
+        var i = 0
+        while i < other.len {
+            val v = other.get(i)?
+            self.push_back(v)?
+            i += 1
+        }
+        return self.len
+    }
+
+    pub iter fn iter(self) -> i64 {
+        return self.len
+    }
+
+    pub fn shrink_to_fit(mut self) -> i64 ! DequeError {
+        if self.len == 0 {
+            self.buf.release()
+            self.head = 0
+            return 0
+        }
+        if self.head != 0 {
+            self.make_contiguous()?
+        }
+        if self.buf.cap > self.len {
+            self.buf.shrink_to(self.len)?
+        }
+        return self.buf.cap
+    }
 }

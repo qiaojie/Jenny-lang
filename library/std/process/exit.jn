@@ -24,6 +24,15 @@ impl ExitCode {
     pub fn equals(self, other: ExitCode) -> bool {
         return self.raw == other.raw
     }
+
+    pub fn usage_error() -> ExitCode {
+        return ExitCode { raw: 2 }
+    }
+
+    pub fn from_error(e: AnyError) -> ExitCode {
+        val c = if e.code >= 1 && e.code <= 255 { e.code } else { 1 }
+        return ExitCode { raw: c }
+    }
 }
 
 impl Process {
@@ -51,5 +60,9 @@ impl Process {
     pub fn exit_with_message(msg: str, code: ExitCode) -> never {
         val n = msg.len() + code.raw
         return n.as<i32>()
+    }
+
+    pub fn set_panic_exit_code(code: ExitCode) -> i64 ! ProcessError {
+        return code.raw
     }
 }

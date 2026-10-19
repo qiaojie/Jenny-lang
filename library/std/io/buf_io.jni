@@ -78,6 +78,21 @@ impl BufChannel {
         effects [Mutate]
         ensures self.read_pos == 0 && self.write_pos == 0 && result == 0
 
+    pub fn reserve(mut self, additional: i64) -> i64 ! BufIoError
+        effects [Mutate, AllocNative]
+        requires additional >= 0 && self.write_pos + additional <= 1048576 else BufIoError.CapacityOverflow
+        ensures self.buf.cap >= self.write_pos + additional && result == self.buf.cap
+
+    pub fn write_repeat_frame(mut self, payload: i64, count: i64) -> i64 ! BufIoError
+        effects [Mutate, AllocNative]
+        requires count >= 0 && self.write_pos + count <= 1048576 else BufIoError.CapacityOverflow
+        ensures self.write_pos == old(self.write_pos) + count && result == self.write_pos - self.read_pos
+
+    pub fn drain_count(mut self, count: i64) -> i64 ! BufIoError
+        effects [Mutate]
+        requires count >= 0 && self.read_pos + count <= self.write_pos else BufIoError.BufferUnderflow
+        ensures self.read_pos == old(self.read_pos) + count && self.flushed_count == old(self.flushed_count) + count && result == count
+
     pub fn drop_channel(mut self) -> i64
         effects [Mutate, AllocNative]
         ensures self.read_pos == 0 && self.write_pos == 0 && self.buf.cap == 0 && result == 0
@@ -140,6 +155,24 @@ impl BufChannel {
     assert(ch.clear_reset() == 0)
     assert(ch.is_empty())
     assert(ch.available_write_cap() == 5)
+    ch.drop_channel()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-BUFIO-04: BufChannel Stage 3 & Stage 4 reserve, write_repeat_frame, and drain_count") {
+    var ch = BufChannel.new()
+    assert(ch.reserve(8)! >= 8)
+    assert(ch.write_repeat_frame(77, 4)! == 4)
+    assert(ch.unread_len() == 4)
+    assert(ch.peek_frame()! == 77)
+    assert(ch.drain_count(3)! == 3)
+    assert(ch.unread_len() == 1)
+    assert(ch.flushed_count == 3)
+    assert(ch.read_frame()! == 77)
+    val e_drain = ch.drain_count(1)
+    assert(e_drain is Err(BufIoError.BufferUnderflow))
+    val e_res = ch.reserve(-1)
+    assert(e_res is Err(BufIoError.CapacityOverflow))
     ch.drop_channel()
     assert(active_native_boxes() == 0)
 }

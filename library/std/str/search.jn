@@ -272,3 +272,71 @@ pub fn str_replace(s: str, from: str, to: str, mut out: StringBuf) -> i64 ! Sear
     val n = str_replacen(s, from, to, s.len() + 1, mut out)!
     return n
 }
+
+pub fn trim_start_matches(s: str, pat: str) -> str ! SearchError {
+    val plen = pat.len()
+    val slen = s.len()
+    var cur: i64 = 0
+    while cur + plen <= slen && s.sub_str(cur, plen).eq_str(pat) {
+        cur = cur + plen
+    }
+    return s.sub_str(cur, slen - cur)
+}
+
+pub fn trim_matches(s: str, pat: str) -> str ! SearchError {
+    val plen = pat.len()
+    val t1 = trim_start_matches(s, pat)!
+    var end: i64 = t1.len()
+    while end >= plen && t1.sub_str(end - plen, plen).eq_str(pat) {
+        end = end - plen
+    }
+    return t1.sub_str(0, end)
+}
+
+pub fn str_repeat(s: str, count: i64, mut out: StringBuf) -> i64 ! SearchError {
+    var i: i64 = 0
+    while i < count {
+        out.push_str(s)!
+        i = i + 1
+    }
+    return out.len()
+}
+
+pub fn str_join(parts: []str, sep: str, mut out: StringBuf) -> i64 ! SearchError {
+    val n = parts.len()
+    var i: i64 = 0
+    while i < n {
+        if i > 0 {
+            out.push_str(sep)!
+        }
+        val seg: str = parts[i]
+        out.push_str(seg)!
+        i = i + 1
+    }
+    return out.len()
+}
+
+pub fn str_concat(parts: []str, mut out: StringBuf) -> i64 ! SearchError {
+    val res = str_join(parts, "", mut out)!
+    return res
+}
+
+pub fn str_eq_ignore_ascii_case(a: str, b: str) -> bool {
+    val alen = a.len()
+    if alen != b.len() {
+        return false
+    }
+    var i: i64 = 0
+    while i < alen {
+        val ba = a.byte_at(i)
+        val bb = b.byte_at(i)
+        val la = if ba >= 65 && ba <= 90 { ba + 32 } else { ba }
+        val lb = if bb >= 65 && bb <= 90 { bb + 32 } else { bb }
+        if la != lb {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+

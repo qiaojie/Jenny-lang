@@ -1,4 +1,4 @@
-// Rust reference baseline for std::process::command (Stage 1 + Stage 2: 17 APIs)
+// Rust reference baseline for std::process::command (Stage 1 ~ Stage 4: 23 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcessError {
@@ -23,6 +23,10 @@ impl ExitStatus {
         } else {
             Some(self.raw_code)
         }
+    }
+
+    pub fn success(&self) -> bool {
+        !self.signaled && self.raw_code == 0
     }
 }
 
@@ -135,6 +139,20 @@ impl<'a> Command<'a> {
             stderr_len: 0,
         })
     }
+
+    pub fn status(self) -> Result<ExitStatus, ProcessError> {
+        if self.program == "missing_bin" {
+            return Err(ProcessError::NotFound);
+        }
+        Ok(ExitStatus {
+            raw_code: 0,
+            signaled: false,
+        })
+    }
+
+    pub fn new_process_group(&mut self) -> i64 {
+        1
+    }
 }
 
 impl Child {
@@ -189,5 +207,36 @@ impl Child {
         let n = self.stdout_avail.min(max);
         self.stdout_avail -= n;
         Ok(n)
+    }
+
+    pub fn close_stdin(&mut self) -> Result<i64, ProcessError> {
+        if !self.stdin_pipe {
+            return Err(ProcessError::PipeNotConfigured);
+        }
+        self.stdin_pipe = false;
+        Ok(0)
+    }
+
+    pub fn wait_timeout(&mut self, ms: i64) -> Result<Option<ExitStatus>, ProcessError> {
+        if ms < 0 {
+            return Err(ProcessError::InvalidArgument);
+        }
+        if ms == 0 && self.running {
+            return Ok(None);
+        }
+        self.running = false;
+        Ok(Some(ExitStatus {
+            raw_code: self.exit_code,
+            signaled: self.signaled,
+        }))
+    }
+
+    pub fn send_signal(&mut self, sig: i64) -> Result<i64, ProcessError> {
+        if sig <= 0 || sig > 64 {
+            return Err(ProcessError::InvalidArgument);
+        }
+        self.running = false;
+        self.signaled = true;
+        Ok(0)
     }
 }

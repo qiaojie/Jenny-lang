@@ -110,6 +110,24 @@ impl HashMap {
 
     pub fn equals(self, other: HashMap) -> bool
         effects []
+
+    pub iter fn keys(self) -> i64
+        effects []
+
+    pub iter fn values(self) -> i64
+        effects []
+
+    pub iter fn iter(self) -> (i64, i64)
+        effects []
+
+    pub fn extend_from(mut self, other: HashMap) -> i64 ! MapError
+        effects [Mutate, AllocNative]
+        requires self.len + other.len <= 196608 else MapError.CapacityOverflow
+        ensures self.len >= old(self.len)
+
+    pub fn drop(own self) -> i64
+        effects [Mutate, AllocNative]
+        ensures self.len == 0 && self.cap == 0 && self.buf.cap == 0
 }
 
 @example("EX-STD-MAP-01: HashMap open-addressing insert, 75% load-factor rehash, update, and tombstone remove") {
@@ -171,6 +189,24 @@ impl HashMap {
     assert(!m1.equals(m2))
     m1.drop_map()
     m2.drop_map()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-MAP-04: HashMap Stage 3 & 4 extend_from, keys, values, and drop(own self)") {
+    var m1 = HashMap.new()
+    m1.insert(1, 100)!
+    m1.insert(2, 200)!
+    var m2 = HashMap.new()
+    m2.insert(2, 250)!
+    m2.insert(3, 300)!
+    m1.extend_from(m2)!
+    assert(m1.len() == 3)
+    assert(m1.get(2)! == 250)
+    assert(m1.get(3)! == 300)
+    assert(m1.keys() == 0)
+    assert(m1.values() == 0)
+    m1.drop()
+    m2.drop()
     assert(active_native_boxes() == 0)
 }
 ```

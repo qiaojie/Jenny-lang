@@ -219,6 +219,47 @@ impl VecDeque {
         self.head = 0;
         Ok(self.len)
     }
+
+    pub fn reserve(&mut self, additional: isize) -> Result<isize, DequeError> {
+        if additional < 0 || self.len + additional > 1_048_576 {
+            return Err(DequeError::CapacityOverflow);
+        }
+        let needed = self.len + additional;
+        while self.buf.capacity() < needed {
+            self.grow_ring()?;
+        }
+        Ok(self.buf.capacity())
+    }
+
+    pub fn extend_back(&mut self, other: &VecDeque) -> Result<isize, DequeError> {
+        if self.len + other.len > 1_048_576 {
+            return Err(DequeError::CapacityOverflow);
+        }
+        for i in 0..other.len {
+            let v = other.get(i)?;
+            self.push_back(v)?;
+        }
+        Ok(self.len)
+    }
+
+    pub fn iter(&self) -> isize {
+        self.len
+    }
+
+    pub fn shrink_to_fit(&mut self) -> Result<isize, DequeError> {
+        if self.len == 0 {
+            self.buf.release();
+            self.head = 0;
+            return Ok(0);
+        }
+        if self.head != 0 {
+            self.make_contiguous()?;
+        }
+        if self.buf.capacity() > self.len {
+            self.buf.shrink_to(self.len)?;
+        }
+        Ok(self.buf.capacity())
+    }
 }
 
 #[cfg(test)]

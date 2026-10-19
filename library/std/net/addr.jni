@@ -93,6 +93,27 @@ impl IpAddr {
     pub fn is_multicast(self) -> bool
         effects []
         ensures result == ((self.version == 4 && self.a >= 224 && self.a <= 239) || (self.version == 6 && self.a >= 65280 && self.a <= 65535))
+
+    pub fn in_cidr(self, network: IpAddr, prefix_len: i64) -> bool ! NetError
+        effects []
+        requires prefix_len >= 0 && ((network.version == 4 && prefix_len <= 32) || (network.version == 6 && prefix_len <= 128)) else NetError.InvalidPrefix
+
+    pub fn to_octets(self) -> []u8
+        effects []
+        ensures result.len() == 4 || result.len() == 16
+
+    pub fn from_octets(bytes: []u8) -> IpAddr ! NetError
+        effects []
+        requires bytes.len() == 4 || bytes.len() == 16 else NetError.AddrParse
+        ensures (bytes.len() == 4 && result.version == 4) || (bytes.len() == 16 && result.version == 6)
+
+    pub fn to_canonical(self) -> IpAddr
+        effects []
+        ensures result.version == 4 || result.version == 6
+
+    pub fn compare(self, other: IpAddr) -> i64
+        effects []
+        ensures result == -1 || result == 0 || result == 1
 }
 
 impl SocketAddr {
@@ -207,5 +228,40 @@ test "EX-STD-NET-ADDR-03: IpAddr and SocketAddr Stage 2 address classification a
 
     val e_sa = SocketAddr.parse("127.0.0.1:99999")
     assert(e_sa is Err(NetError.AddrParse))
+}
+
+test "EX-STD-NET-ADDR-04: Stage 3 & 4 in_cidr, to_octets, from_octets, to_canonical, and compare" {
+    val net = IpAddr.v4(192, 168, 1, 0)!
+    val host_in = IpAddr.v4(192, 168, 1, 42)!
+    val host_out = IpAddr.v4(192, 168, 2, 1)!
+    assert(host_in.in_cidr(net, 24)!)
+    assert(!host_out.in_cidr(net, 24)!)
+
+    val e_cidr = host_in.in_cidr(net, 33)
+    assert(e_cidr is Err(NetError.InvalidPrefix))
+
+    val octs4 = host_in.to_octets()
+    assert(octs4.len() == 4)
+
+    val b0 = 127.as<u8>()
+    val b1 = 0.as<u8>()
+    val b2 = 0.as<u8>()
+    val b3 = 1.as<u8>()
+    val raw4: []u8 = [b0, b1, b2, b3]
+    val from4 = IpAddr.from_octets(raw4)!
+    assert(from4.is_loopback())
+
+    val bad_bytes: []u8 = [b0, b1]
+    val e_oct = IpAddr.from_octets(bad_bytes)
+    assert(e_oct is Err(NetError.AddrParse))
+
+    val mapped_segs: []i64 = [0, 0, 0, 0, 0, 65535, 32512, 1]
+    val mapped_v6 = IpAddr.v6(mapped_segs)!
+    val canon = mapped_v6.to_canonical()
+    assert(canon.is_v4() && canon.is_loopback())
+
+    assert(net.compare(host_in) == -1)
+    assert(host_in.compare(net) == 1)
+    assert(host_in.compare(host_in) == 0)
 }
 ```

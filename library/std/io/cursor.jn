@@ -78,6 +78,40 @@ impl IoCursor {
         return 0
     }
 
+    pub fn write_u16_le(mut self, val: i64) -> i64 ! CursorError {
+        val w0 = self.write_word(val & 255)?
+        val w1 = self.write_word((val >> 8) & 255)?
+        return w1 + w0 - w0
+    }
+
+    pub fn read_u16_le(mut self) -> i64 ! CursorError {
+        val r0 = self.read_word()?
+        val r1 = self.read_word()?
+        val b0 = r0 & 255
+        val b1 = r1 & 255
+        return b0 + (b1 << 8)
+    }
+
+    pub fn write_u32_le(mut self, val: i64) -> i64 ! CursorError {
+        val w0 = self.write_word(val & 255)?
+        val w1 = self.write_word((val >> 8) & 255)?
+        val w2 = self.write_word((val >> 16) & 255)?
+        val w3 = self.write_word((val >> 24) & 255)?
+        return w3 + w0 - w0 + w1 - w1 + w2 - w2
+    }
+
+    pub fn read_u32_le(mut self) -> i64 ! CursorError {
+        val r0 = self.read_word()?
+        val r1 = self.read_word()?
+        val r2 = self.read_word()?
+        val r3 = self.read_word()?
+        val b0 = r0 & 255
+        val b1 = r1 & 255
+        val b2 = r2 & 255
+        val b3 = r3 & 255
+        return b0 + (b1 << 8) + (b2 << 16) + (b3 << 24)
+    }
+
     pub fn drop_cursor(mut self) -> i64 {
         self.buf.release()
         self.pos = 0

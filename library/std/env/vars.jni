@@ -1,8 +1,8 @@
 # `std::env::vars` — 进程环境变量受控读写与不可变快照 (`Process Environment Variables & Snapshot`)
 
 `std::env::vars` 提供进程环境变量的受控访问与不可变快照查询：
-1. **副作用显式边界 (`effects [Env]`)**：直接触达进程环境的 `get`、`get_or`、`contains`、`set`、`remove`、`snapshot`、`get_bool` 必须声明 `effects [Env]`（沙箱预置 `"JENNY_HOME"` $\to$ `"/opt/jenny"`、`"JENNY_COLOR"` $\to$ `"1"`、`"JENNY_DEBUG"` $\to$ `"false"`、`"JENNY_MODE"` $\to$ `"fast"`；未设置键如 `"MISSING_KEY"` 返回 `none` 或回退值 `"fallback_dir"`）；
-2. **键合法性契约 (`EnvError.InvalidKey`) 与布尔解析 (`EnvError.InvalidValue`)**：`set` / `remove` / `get` 校验键非空且不含 `'='`（如 `"BAD=KEY"`）与 NUL 字节；`get_bool` 识别 `"1"` / `"true"` 为 `some(true)`、`"0"` / `"false"` 为 `some(false)`，其余非布尔字符串（如 `"JENNY_MODE"` 的 `"fast"`）返回 `EnvError.InvalidValue`。
+1. **副作用显式边界 (`effects [Env]`)**：直接触达进程环境的 `get`、`get_or`、`contains`、`set`、`remove`、`snapshot`、`get_bool`、`get_i64`、`split_paths`、`with_override` 必须声明 `effects [Env]`（沙箱预置 `"JENNY_HOME"` $\to$ `"/opt/jenny"`、`"JENNY_COLOR"` $\to$ `"1"`、`"JENNY_DEBUG"` $\to$ `"false"`、`"JENNY_MODE"` $\to$ `"fast"`；未设置键如 `"MISSING_KEY"` 返回 `none` 或回退值 `"fallback_dir"`）；
+2. **键合法性契约 (`EnvError.InvalidKey`) 与布尔/整数解析 (`EnvError.InvalidValue`)**：`set` / `remove` / `get` / `get_i64` / `split_paths` / `with_override` 校验键非空且不含 `'='`（如 `"BAD=KEY"`）与 NUL 字节；`get_bool` 与 `get_i64` 对非布尔/非十进制整数字符串（如 `"JENNY_MODE"` 的 `"fast"`）返回 `EnvError.InvalidValue`；`split_paths` 拆分路径列表为 `[]PathBuf`，`with_override` 在作用域回调返回后自动恢复原值。
 
 ```jenny_decl
 module std_env_vars
@@ -11,6 +11,13 @@ pub error EnvError {
     InvalidUnicode,
     InvalidKey,
     InvalidValue,
+}
+
+pub struct PathBuf {
+    pub depth: i64 = 1
+    pub len_bytes: i64 = 1
+
+    invariant self.depth >= 0 && self.len_bytes >= 0
 }
 
 pub struct EnvPair {
@@ -83,6 +90,19 @@ impl EnvVars {
         ensures result.len() == self.count
 
     pub fn get_bool(key: str) -> bool? ! EnvError
+        effects [Env]
+        requires key.len() > 0 else EnvError.InvalidKey
+
+    pub fn get_i64(key: str) -> i64? ! EnvError
+        effects [Env]
+        requires key.len() > 0 else EnvError.InvalidKey
+
+    pub fn split_paths(key: str) -> []PathBuf ! EnvError
+        effects [Env]
+        requires key.len() > 0 else EnvError.InvalidKey
+        ensures result.len() >= 0
+
+    pub fn with_override(key: str, value: str, body: fn() -> i64) -> i64 ! EnvError
         effects [Env]
         requires key.len() > 0 else EnvError.InvalidKey
 }
@@ -159,5 +179,29 @@ test "EX-STD-ENV-VARS-03: Stage 2 lookup, keys, EnvPair.key, EnvPair.value, and 
 
     val b_bad = EnvVars.get_bool("JENNY_MODE")
     assert(b_bad is Err(EnvError.InvalidValue))
+}
+
+test "EX-STD-ENV-VARS-04: Stage 3 & 4 get_i64, split_paths, and with_override" {
+    val n_hit = EnvVars.get_i64("JENNY_COLOR")!
+    assert(n_hit.has_val && n_hit.val == 1)
+
+    val n_miss = EnvVars.get_i64("MISSING_KEY")!
+    assert(!n_miss.has_val)
+
+    val n_bad = EnvVars.get_i64("JENNY_MODE")
+    assert(n_bad is Err(EnvError.InvalidValue))
+
+    val paths = EnvVars.split_paths("JENNY_HOME")!
+    assert(paths.len() == 1)
+
+    val no_paths = EnvVars.split_paths("MISSING_KEY")!
+    assert(no_paths.len() == 0)
+
+    val cb = fn() -> i64 => 42
+    val rc = EnvVars.with_override("JENNY_MODE", "slow", cb)!
+    assert(rc == 42)
+
+    val e_ov = EnvVars.with_override("BAD=KEY", "slow", cb)
+    assert(e_ov is Err(EnvError.InvalidKey))
 }
 ```

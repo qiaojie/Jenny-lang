@@ -125,6 +125,16 @@ impl StringBuf {
     pub fn to_ascii_uppercase(mut self) -> i64
         effects [Mutate]
         ensures self.len == old(self.len) && result == self.len
+
+    pub fn push_utf8_codepoint(mut self, cp: i64) -> i64 ! StringError
+        effects [Mutate, AllocNative]
+        requires cp >= 0 && cp <= 1114111 && !(cp >= 55296 && cp <= 57343) else StringError.InvalidAsciiByte
+        requires self.len + 4 <= 1048576 else StringError.CapacityOverflow
+        ensures self.len > old(self.len) && self.len <= old(self.len) + 4 && result == self.len
+
+    pub fn shrink_to_fit(mut self) -> i64 ! StringError
+        effects [Mutate, AllocNative]
+        ensures self.buf.cap == self.len && result == self.buf.cap
 }
 
 @example("EX-STD-STRBUF-01: StringBuf push_str, push_repeat, 24-byte SSO String freeze, FNV-1a hash, and drop") {
@@ -198,6 +208,19 @@ impl StringBuf {
     assert(sb.capacity() == cap_before)
     val empty_pop = sb.pop_byte()
     assert(empty_pop is Err(StringError.IndexOutOfBounds))
+    sb.drop_string()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-STRBUF-04: Stage 3 push_utf8_codepoint and shrink_to_fit") {
+    var sb = StringBuf.with_capacity(32)!
+    assert(sb.push_utf8_codepoint(945)! == 2)
+    assert(sb.push_utf8_codepoint(20013)! == 5)
+    assert(sb.push_utf8_codepoint(97)! == 6)
+    assert(sb.equals_str("α中a"))
+    assert(sb.shrink_to_fit()! == 6)
+    assert(sb.capacity() == 6)
+    assert(sb.equals_str("α中a"))
     sb.drop_string()
     assert(active_native_boxes() == 0)
 }

@@ -149,4 +149,57 @@ impl SeededRng {
         self.s3 = s3;
         0
     }
+
+    pub fn state_snapshot(&self) -> [u64; 4] {
+        [self.s0, self.s1, self.s2, self.s3]
+    }
+
+    pub fn from_state(state: [u64; 4]) -> Result<SeededRng, RandError> {
+        if state[0] == 0 && state[1] == 0 && state[2] == 0 && state[3] == 0 {
+            return Err(RandError::InvalidState);
+        }
+        Ok(SeededRng {
+            s0: state[0],
+            s1: state[1],
+            s2: state[2],
+            s3: state[3],
+        })
+    }
+
+    pub fn long_jump(&mut self) -> i64 {
+        const LONG_JUMP: [u64; 4] = [
+            0x76e15d3efefdcbbf,
+            0xc5004e441c522fb3,
+            0x77710069854ee241,
+            0x39109bb02acbe635,
+        ];
+        let mut s0 = 0u64;
+        let mut s1 = 0u64;
+        let mut s2 = 0u64;
+        let mut s3 = 0u64;
+        for &j in &LONG_JUMP {
+            for b in 0..64 {
+                if (j & (1u64 << b)) != 0 {
+                    s0 ^= self.s0;
+                    s1 ^= self.s1;
+                    s2 ^= self.s2;
+                    s3 ^= self.s3;
+                }
+                let _ = self.next_u64();
+            }
+        }
+        self.s0 = s0;
+        self.s1 = s1;
+        self.s2 = s2;
+        self.s3 = s3;
+        0
+    }
+
+    pub fn next_gaussian(&mut self) -> f64 {
+        let mut sum = 0.0;
+        for _ in 0..12 {
+            sum += self.next_f64();
+        }
+        sum - 6.0
+    }
 }

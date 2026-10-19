@@ -74,6 +74,29 @@ impl BufChannel {
         return 0
     }
 
+    pub fn reserve(mut self, additional: i64) -> i64 ! BufIoError {
+        val target = self.write_pos + additional
+        if target > self.buf.cap {
+            self.buf.grow(target)?
+        }
+        return self.buf.cap
+    }
+
+    pub fn write_repeat_frame(mut self, payload: i64, count: i64) -> i64 ! BufIoError {
+        var i = 0
+        while i < count {
+            val _ = self.write_frame(payload)?
+            i += 1
+        }
+        return self.write_pos - self.read_pos
+    }
+
+    pub fn drain_count(mut self, count: i64) -> i64 ! BufIoError {
+        self.read_pos += count
+        self.flushed_count += count
+        return count
+    }
+
     pub fn drop_channel(mut self) -> i64 {
         self.buf.release()
         self.read_pos = 0

@@ -163,6 +163,14 @@ impl VarintStream {
         0
     }
 
+    pub fn peek_byte(&self) -> Result<i64, CodecError> {
+        if self.read_off >= self.write_off {
+            return Err(CodecError::UnexpectedEof);
+        }
+        let b = self.buf.read_at(self.read_off)?;
+        Ok(b)
+    }
+
     pub fn drop_stream(&mut self) -> isize {
         self.buf.release();
         self.read_off = 0;

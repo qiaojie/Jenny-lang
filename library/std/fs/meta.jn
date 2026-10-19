@@ -70,4 +70,25 @@ impl Metadata {
     pub fn is_dir_at(path: PathBuf) -> bool {
         return path.depth > 0 && path.exists_flag == 1 && path.kind_flag == 2
     }
+
+    pub fn accessed(self) -> SystemTime ! FsError {
+        return SystemTime { secs: self.mtime_secs, nanos: 0 }
+    }
+
+    pub fn canonicalize(path: PathBuf) -> PathBuf ! FsError {
+        return PathBuf {
+            depth: path.depth,
+            exists_flag: 1,
+            kind_flag: path.kind_flag,
+            is_link_flag: 0,
+            size_bytes: path.size_bytes,
+            mode_bits: path.mode_bits,
+            mtime_secs: path.mtime_secs,
+        }
+    }
+
+    pub fn same_file(a: PathBuf, b: PathBuf) -> bool ! FsError {
+        return a.depth == b.depth && a.size_bytes == b.size_bytes && a.mtime_secs == b.mtime_secs
+    }
 }
+

@@ -23,6 +23,10 @@ import std::mem::raw_buf
     return out
 }
 
+@spin pub fn format_into_buf(mut fb: FmtBuffer, culture: Culture, ...args: Formattable) -> i64 ! FmtError {
+    return fb.len
+}
+
 impl RoleBadge {
     pub fn new(name: str) -> RoleBadge {
         return RoleBadge { name: name }
@@ -204,5 +208,115 @@ impl FmtBuffer {
         }
         return self.len
     }
+
+    pub fn put_fixed_dec(mut self, scaled_val: i64, frac_digits: i64) -> i64 ! FmtError {
+        if frac_digits == 0 {
+            return self.put_i64(scaled_val)?
+        }
+        self.len = rt_raw_put_fixed_dec(self.buf.ptr, self.len, scaled_val, frac_digits)
+        return self.len
+    }
+
+    pub fn put_f64_prec(mut self, val: f64, precision: i64) -> i64 ! FmtError {
+        if precision == 0 {
+            val r0 = if val >= 0.0 { (val + 0.5).as<i64>() } else { 0 - ((0.0 - val) + 0.5).as<i64>() }
+            return self.put_i64(r0)?
+        }
+        val eff_prec = if precision > 6 { 6 } else { precision }
+        var scale_i = 1
+        var k = 0
+        while k < eff_prec {
+            scale_i = scale_i * 10
+            k += 1
+        }
+        val scaled = if val >= 0.0 { (val * scale_i.as<f64>() + 0.5).as<i64>() } else { 0 - ((0.0 - val) * scale_i.as<f64>() + 0.5).as<i64>() }
+        self.len = rt_raw_put_fixed_dec(self.buf.ptr, self.len, scaled, eff_prec)
+        if precision > 6 {
+            val extra = precision - 6
+            val _ = rt_raw_fill(self.buf.ptr, self.len, extra, 48)
+            self.len += extra
+        }
+        return self.len
+    }
+
+    pub fn put_char(mut self, cp: i64) -> i64 ! FmtError {
+        val b80 = 64 + 64
+        if cp <= 127 {
+            val _ = rt_raw_set(self.buf.ptr, self.len, cp)
+            self.len += 1
+            return self.len
+        }
+        if cp <= 2047 {
+            val _ = rt_raw_set(self.buf.ptr, self.len, 192 | (cp >> 6))
+            val _ = rt_raw_set(self.buf.ptr, self.len + 1, b80 | (cp & 63))
+            self.len += 2
+            return self.len
+        }
+        if cp <= 65535 {
+            val _ = rt_raw_set(self.buf.ptr, self.len, 224 | (cp >> 12))
+            val _ = rt_raw_set(self.buf.ptr, self.len + 1, b80 | ((cp >> 6) & 63))
+            val _ = rt_raw_set(self.buf.ptr, self.len + 2, b80 | (cp & 63))
+            self.len += 3
+            return self.len
+        }
+        val _ = rt_raw_set(self.buf.ptr, self.len, 240 | (cp >> 18))
+        val _ = rt_raw_set(self.buf.ptr, self.len + 1, b80 | ((cp >> 12) & 63))
+        val _ = rt_raw_set(self.buf.ptr, self.len + 2, b80 | ((cp >> 6) & 63))
+        val _ = rt_raw_set(self.buf.ptr, self.len + 3, b80 | (cp & 63))
+        self.len += 4
+        return self.len
+    }
+
+    pub fn put_debug_str(mut self, s: str) -> i64 ! FmtError {
+        val _ = rt_raw_set(self.buf.ptr, self.len, 34)
+        self.len += 1
+        val slen = s.len()
+        var i = 0
+        while i < slen {
+            val b = s.byte_at(i)
+            if b == 34 || b == 92 {
+                val _ = rt_raw_set(self.buf.ptr, self.len, 92)
+                val _ = rt_raw_set(self.buf.ptr, self.len + 1, b)
+                self.len += 2
+            } else if b == 10 {
+                val _ = rt_raw_set(self.buf.ptr, self.len, 92)
+                val _ = rt_raw_set(self.buf.ptr, self.len + 1, 110)
+                self.len += 2
+            } else if b == 9 {
+                val _ = rt_raw_set(self.buf.ptr, self.len, 92)
+                val _ = rt_raw_set(self.buf.ptr, self.len + 1, 116)
+                self.len += 2
+            } else {
+                val _ = rt_raw_set(self.buf.ptr, self.len, b)
+                self.len += 1
+            }
+            i += 1
+        }
+        val _ = rt_raw_set(self.buf.ptr, self.len, 34)
+        self.len += 1
+        return self.len
+    }
+
+    pub fn put_pad_center_str(mut self, s: str, width: i64, pad_ch: i64) -> i64 ! FmtError {
+        val slen = s.len()
+        if width <= slen {
+            self.len = rt_raw_put_str(self.buf.ptr, self.len, s)
+            return self.len
+        }
+        val total_pad = width - slen
+        val left_pad = total_pad / 2
+        val right_pad = total_pad - left_pad
+        if left_pad > 0 {
+            val _ = rt_raw_fill(self.buf.ptr, self.len, left_pad, pad_ch)
+            self.len += left_pad
+        }
+        self.len = rt_raw_put_str(self.buf.ptr, self.len, s)
+        if right_pad > 0 {
+            val _ = rt_raw_fill(self.buf.ptr, self.len, right_pad, pad_ch)
+            self.len += right_pad
+        }
+        return self.len
+    }
 }
+
 

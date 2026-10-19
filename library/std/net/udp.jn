@@ -113,4 +113,33 @@ impl UdpSocket {
         buf.len = n
         return RecvResult { len: n, addr: self.last_sender }
     }
+
+    pub fn set_nonblocking(mut self, enable: bool) -> i64 ! NetError {
+        return 0
+    }
+
+    pub fn set_ttl(mut self, ttl: i64) -> i64 ! NetError {
+        return 0
+    }
+
+    pub fn set_multicast_loop(mut self, enable: bool) -> i64 ! NetError {
+        return 0
+    }
+
+    pub fn bind_reuse(addr: SocketAddr) -> UdpSocket ! NetError {
+        val actual_port = if addr.port_num == 0 { 49152 } else { addr.port_num }
+        val actual_addr = SocketAddr { ip_val: addr.ip_val, port_num: actual_port }
+        return UdpSocket {
+            bound_addr: actual_addr,
+            peer_addr: actual_addr,
+            is_open: true,
+            is_connected: false,
+            broadcast: false,
+            multicast_joined: 0,
+            queued_len: 0,
+            last_sender: actual_addr,
+            read_timeout_ms: 0,
+            write_timeout_ms: 0
+        }
+    }
 }

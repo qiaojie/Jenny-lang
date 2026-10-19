@@ -16,11 +16,11 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (窥视/预检) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::codec::varint`** | [`varint.jni`](./varint.jni) | `7 / 7` ✅ | `8 / 8` ✅ | `0 / 1` ⏳ | `0 / 0` ⏳ | **15 / 16** (`93.8%`) |
+| **`std::codec::varint`** | [`varint.jni`](./varint.jni) | `7 / 7` ✅ | `8 / 8` ✅ | `1 / 1` ✅ | `0 / 0` ✅ | **16 / 16** (`100%`) |
 
 ---
 
-## 3. `std::codec::varint` 四阶段 API 清单 (`15 / 16`)
+## 3. `std::codec::varint` 四阶段 API 清单 (`16 / 16`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `zigzag_encode(val: i64) -> i64`
@@ -42,5 +42,6 @@
 * `[x]` `VarintStream.rewind_read(mut self) -> i64` — *契约：`ensures self.read_off == 0 && self.write_off == old(self.write_off)`*
 * `[x]` `VarintStream.clear(mut self) -> i64` — *契约：`ensures self.read_off == 0 && self.write_off == 0`*
 
-### 🎯 Stage 3：首字节非破坏性窥视 (`0 / 1` 待完成)
-* `[ ]` `VarintStream.peek_byte(self) -> i64 ! CodecError`
+### 🟢 Stage 3：首字节非破坏性窥视 (`1 / 1` 已完成 ✅)
+* `[x]` `VarintStream.peek_byte(self) -> i64 ! CodecError`
+

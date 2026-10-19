@@ -110,6 +110,32 @@ pub fn str_replacen(s: str, from: str, to: str, limit: i64, mut out: StringBuf) 
     effects [Mutate, AllocNative]
     requires from.len() > 0 && limit >= 0 else SearchError.EmptyPattern
     ensures result >= 0 && result <= limit
+
+pub fn trim_start_matches(s: str, pat: str) -> str ! SearchError
+    effects []
+    requires pat.len() > 0 else SearchError.EmptyPattern
+    ensures result.len() <= s.len()
+
+pub fn trim_matches(s: str, pat: str) -> str ! SearchError
+    effects []
+    requires pat.len() > 0 else SearchError.EmptyPattern
+    ensures result.len() <= s.len()
+
+pub fn str_repeat(s: str, count: i64, mut out: StringBuf) -> i64 ! SearchError
+    effects [Mutate, AllocNative]
+    requires count >= 0 else SearchError.OutOfRange
+    ensures out.len == old(out.len) + s.len() * count && result == out.len
+
+pub fn str_join(parts: []str, sep: str, mut out: StringBuf) -> i64 ! SearchError
+    effects [Mutate, AllocNative]
+    ensures out.len >= old(out.len) && result == out.len
+
+pub fn str_concat(parts: []str, mut out: StringBuf) -> i64 ! SearchError
+    effects [Mutate, AllocNative]
+    ensures out.len >= old(out.len) && result == out.len
+
+pub fn str_eq_ignore_ascii_case(a: str, b: str) -> bool
+    effects []
 ```
 
 ```jenny_test
@@ -122,6 +148,8 @@ str_find("ab_cd_ab", "ab", 99) => err(SearchError.OutOfRange)
 str_rfind("ab_cd_ab", "ab") => 6
 str_find_char("hello", 108, 0) => 2
 str_count_matches("aaaa", "aa") => 2
+str_eq_ignore_ascii_case("Jenny_V2", "jenny_v2") => true
+str_eq_ignore_ascii_case("Jenny_V2", "rust_v2") => false
 
 test "EX-STD-STR-SEARCH-01: trim_start, trim_end, trim_both, str_strip_prefix, and str_strip_suffix" {
     val raw = "  jenny_v2  "
@@ -164,6 +192,29 @@ test "EX-STD-STR-SEARCH-02: Stage 2 split_once, split, splitn, rsplit, lines, sp
     sb.clear()
     val r2 = str_replacen("foo_bar_foo", "foo", "baz", 1, mut sb)!
     assert(r2 == 1 && sb.equals_str("baz_bar_foo"))
+    sb.drop_string()
+    assert(active_native_boxes() == 0)
+}
+
+test "EX-STD-STR-SEARCH-03: Stage 3 & 4 trim_start_matches, trim_matches, str_repeat, str_join, and str_concat" {
+    val ts = trim_start_matches("--==core==--", "--")!
+    assert(ts == "==core==--")
+    val tm = trim_matches("--==core--", "--")!
+    assert(tm == "==core")
+
+    var sb = StringBuf.new()
+    val rep_len = str_repeat("ab", 3, mut sb)!
+    assert(rep_len == 6 && sb.equals_str("ababab"))
+
+    sb.clear()
+    val parts: []str = ["std", "str", "search"]
+    val j_len = str_join(parts, "::", mut sb)!
+    assert(j_len == 16 && sb.equals_str("std::str::search"))
+
+    sb.clear()
+    val c_len = str_concat(parts, mut sb)!
+    assert(c_len == 12 && sb.equals_str("stdstrsearch"))
+
     sb.drop_string()
     assert(active_native_boxes() == 0)
 }

@@ -83,6 +83,23 @@ impl Duration {
     pub fn compare(self, other: Duration) -> i64
         effects []
         ensures result == -1 || result == 0 || result == 1
+
+    pub fn div_i64(self, divisor: i64) -> Duration ! TimeError
+        effects []
+        requires divisor > 0 else TimeError.InvalidDuration
+        ensures result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000
+
+    pub fn saturating_sub(self, other: Duration) -> Duration
+        effects []
+        ensures result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000
+
+    pub fn as_secs_f64(self) -> f64
+        effects []
+        ensures result >= 0.0
+
+    pub fn to_human_string(self) -> String
+        effects []
+        ensures result.len() > 0
 }
 ```
 
@@ -149,4 +166,28 @@ test "EX-STD-TIME-DUR-03: Duration Stage 2 sub, mul_i64, as_millis, from_micros,
     assert(b.compare(a) == -1)
     assert(a.compare(a) == 0)
 }
+
+test "EX-STD-TIME-DUR-04: Duration Stage 3 and Stage 4 div_i64, saturating_sub, as_secs_f64, and to_human_string" {
+    val d = Duration.new(3, 500000000)!
+    val half = d.div_i64(2)!
+    assert(half.as_secs() == 1 && half.subsec_nanos() == 750000000)
+
+    val e_div0 = d.div_i64(0)
+    assert(e_div0 is Err(TimeError.InvalidDuration))
+
+    val sat0 = half.saturating_sub(d)
+    assert(sat0.is_zero())
+
+    val sat_pos = d.saturating_sub(half)
+    assert(sat_pos.as_secs() == 1 && sat_pos.subsec_nanos() == 750000000)
+
+    val f = d.as_secs_f64()
+    assert(f > 3.4 && f < 3.6)
+
+    val hs0 = sat0.to_human_string()
+    assert(hs0.eq_str("0s"))
+    val hs1 = d.to_human_string()
+    assert(hs1.len() > 0)
+}
 ```
+

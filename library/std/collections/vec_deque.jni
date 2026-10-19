@@ -120,6 +120,24 @@ impl VecDeque {
     pub fn make_contiguous(mut self) -> i64 ! DequeError
         effects [Mutate, AllocNative]
         ensures self.head == 0 && self.len == old(self.len)
+
+    pub fn reserve(mut self, additional: i64) -> i64 ! DequeError
+        effects [Mutate, AllocNative]
+        requires additional >= 0 && self.len + additional <= 1048576 else DequeError.CapacityOverflow
+        ensures self.buf.cap >= self.len + additional && self.len == old(self.len)
+
+    pub fn extend_back(mut self, other: VecDeque) -> i64 ! DequeError
+        effects [Mutate, AllocNative]
+        requires self.len + other.len <= 1048576 else DequeError.CapacityOverflow
+        ensures self.len == old(self.len) + other.len
+
+    pub iter fn iter(self) -> i64
+        effects []
+        ensures result == self.len
+
+    pub fn shrink_to_fit(mut self) -> i64 ! DequeError
+        effects [Mutate, AllocNative]
+        ensures self.len == old(self.len) && self.buf.cap == self.len && self.head == 0
 }
 
 @example("EX-STD-DEQUE-01: VecDeque circular push_front, push_back, wrap-around 2x resize, and FIFO/LIFO pops") {
@@ -178,6 +196,30 @@ impl VecDeque {
     assert(dq.len() == 2)
     assert(dq.back()! == 25)
     dq.drop_deque()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-DEQUE-04: VecDeque Stage 3 & 4 reserve, extend_back, iter, and shrink_to_fit") {
+    var dq1 = VecDeque.new()
+    dq1.reserve(6)!
+    assert(dq1.capacity() >= 6)
+    dq1.push_back(10)!
+    dq1.push_front(5)!
+    var dq2 = VecDeque.new()
+    dq2.push_back(20)!
+    dq2.push_back(30)!
+    dq1.extend_back(dq2)!
+    assert(dq1.len() == 4)
+    assert(dq1.iter() == 4)
+    assert(dq1.get(0)! == 5)
+    assert(dq1.get(3)! == 30)
+    dq1.shrink_to_fit()!
+    assert(dq1.capacity() == 4)
+    assert(dq1.head == 0)
+    assert(dq1.get(0)! == 5)
+    assert(dq1.get(3)! == 30)
+    dq1.drop_deque()
+    dq2.drop_deque()
     assert(active_native_boxes() == 0)
 }
 ```

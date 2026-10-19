@@ -26,6 +26,24 @@ pub struct ParsePrefix {
     invariant self.consumed >= 0
 }
 
+pub struct FromStr {
+    pub val: i64 = 0
+}
+
+pub struct ToStr {
+    pub raw: str = ""
+}
+
+impl FromStr {
+    pub fn from_str(s: str) -> FromStr ! ParseError
+        effects []
+}
+
+impl ToStr {
+    pub fn to_str(self) -> str
+        effects []
+}
+
 pub fn digit_value(cp: i64, radix: i64) -> i64
     effects []
     ensures result == -1 || (result >= 0 && result < radix)
@@ -77,6 +95,19 @@ pub fn parse_i64_auto(s: str) -> i64 ! ParseError
 
 pub fn parse_u64_dec(s: str) -> i64 ! ParseError
     effects []
+
+pub fn parse_i64_trimmed(s: str, radix: i64) -> i64 ! ParseError
+    effects []
+    requires radix >= 2 && radix <= 36 else ParseError.InvalidRadix
+
+pub fn f64_to_str_prec(val: f64, precision: i64, mut out: StringBuf) -> i64 ! ParseError
+    effects [Mutate, AllocNative]
+    requires precision >= 0 && precision <= 17 else ParseError.InvalidPrecision
+    ensures out.len > old(out.len) && result == out.len
+
+pub fn parse_error_offset(s: str, radix: i64) -> i64
+    effects []
+    ensures result >= -1 && result <= s.len()
 ```
 
 ```jenny_test
@@ -110,6 +141,9 @@ parse_i64_auto("0o77") => 63
 parse_i64_auto("0b1011") => 11
 parse_i64_auto("-42") => -42
 parse_u64_dec("4096") => 4096
+parse_i64_trimmed("  -128  ", 10) => -128
+parse_error_offset("1234", 10) => -1
+parse_error_offset("12x4", 10) => 2
 
 test "EX-STD-STR-PARSE-01: i64_to_str and u64_to_str into StringBuf" {
     var sb = StringBuf.new()
@@ -141,6 +175,24 @@ test "EX-STD-STR-PARSE-02: Stage 2 f64_to_str, i64_to_str_radix, and parse_i64_p
     val bad_pfx = parse_i64_prefix("px429", 10)
     assert(bad_pfx is Err(ParseError.Empty))
 
+    sb.drop_string()
+    assert(active_native_boxes() == 0)
+}
+
+test "EX-STD-STR-PARSE-03: Stage 3 & 4 FromStr, ToStr, and f64_to_str_prec" {
+    val fs = FromStr.from_str("777")!
+    assert(fs.val == 777)
+    val ts = ToStr { raw: "ok_str" }
+    assert(ts.to_str() == "ok_str")
+
+    var sb = StringBuf.new()
+    f64_to_str_prec(3.5, 2, mut sb)!
+    assert(sb.equals_str("3.50"))
+    sb.clear()
+    f64_to_str_prec(7.0, 0, mut sb)!
+    assert(sb.equals_str("7"))
+    val bad_p = f64_to_str_prec(1.0, 20, mut sb)
+    assert(bad_p is Err(ParseError.InvalidPrecision))
     sb.drop_string()
     assert(active_native_boxes() == 0)
 }

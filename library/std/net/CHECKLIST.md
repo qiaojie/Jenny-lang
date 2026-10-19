@@ -21,14 +21,14 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (扩展) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::net::addr`** | [`addr.jni`](./addr.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `0 / 3` ⏳ | `0 / 2` ⏳ | **16 / 21** (`76.2%`) |
-| **`std::net::tcp`** | [`tcp.jni`](./tcp.jni) | `10 / 10` ✅ | `7 / 7` ✅ | `0 / 4` ⏳ | `0 / 2` ⏳ | **17 / 23** (`73.9%`) |
-| **`std::net::udp`** | [`udp.jni`](./udp.jni) | `8 / 8` ✅ | `6 / 6` ✅ | `0 / 3` ⏳ | `0 / 1` ⏳ | **14 / 18** (`77.8%`) |
-| **子域合计** | **3 个模块** | **`28 / 28` (100%)** | **`19 / 19` (100%)** | **`0 / 10` (0%)** | **`0 / 5` (0%)** | **`47 / 62` (`75.8%`)** |
+| **`std::net::addr`** | [`addr.jni`](./addr.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `3 / 3` ✅ | `2 / 2` ✅ | **21 / 21** (`100.0%`) |
+| **`std::net::tcp`** | [`tcp.jni`](./tcp.jni) | `10 / 10` ✅ | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | **23 / 23** (`100.0%`) |
+| **`std::net::udp`** | [`udp.jni`](./udp.jni) | `8 / 8` ✅ | `6 / 6` ✅ | `3 / 3` ✅ | `1 / 1` ✅ | **18 / 18** (`100.0%`) |
+| **子域合计** | **3 个模块** | **`28 / 28` (100%)** | **`19 / 19` (100%)** | **`10 / 10` (100%)** | **`5 / 5` (100%)** | **`62 / 62` (`100.0%`)** |
 
 ---
 
-## 3. `std::net::addr` 四阶段 API 清单 (`16 / 21`)
+## 3. `std::net::addr` 四阶段 API 清单 (`21 / 21`)
 
 ### ✅ Stage 1：最小契约骨架 (`10 / 10` 已完成)
 * `[x]` `IpAddr.v4(a: i64, b: i64, c: i64, d: i64) -> IpAddr ! NetError` — *契约：`requires` 四个八位组均在 `[0, 255]` else `NetError.AddrParse`（纯函数）*
@@ -51,18 +51,18 @@
 * `[x]` `SocketAddr.parse(s: str) -> SocketAddr ! NetError` — *契约：形如 `1.2.3.4:80` 或 `[::1]:80`，否则 `NetError.AddrParse`（纯函数）*
 * `[x]` `SocketAddr.to_str(self) -> String` — *契约：`ensures SocketAddr.parse(result) == self`（纯函数）*
 
-### ⏳ Stage 3：CIDR 与字节序转换 (`0 / 3` 待完成)
-* `[ ]` `IpAddr.in_cidr(self, network: IpAddr, prefix_len: i64) -> bool ! NetError` — *契约：`requires` 前缀长度合法（v4 `<= 32`，v6 `<= 128`）else `NetError.InvalidPrefix`（纯函数）*
-* `[ ]` `IpAddr.to_octets(self) -> []u8` — *契约：`ensures result.len() == 4 || result.len() == 16`（纯函数）*
-* `[ ]` `IpAddr.from_octets(bytes: []u8) -> IpAddr ! NetError` — *契约：`requires bytes.len() == 4 || bytes.len() == 16 else NetError.AddrParse`（纯函数）*
+### ✅ Stage 3：CIDR 与字节序转换 (`3 / 3` 已完成)
+* `[x]` `IpAddr.in_cidr(self, network: IpAddr, prefix_len: i64) -> bool ! NetError` — *契约：`requires` 前缀长度合法（v4 `<= 32`，v6 `<= 128`）else `NetError.InvalidPrefix`（纯函数）*
+* `[x]` `IpAddr.to_octets(self) -> []u8` — *契约：`ensures result.len() == 4 || result.len() == 16`（纯函数）*
+* `[x]` `IpAddr.from_octets(bytes: []u8) -> IpAddr ! NetError` — *契约：`requires bytes.len() == 4 || bytes.len() == 16 else NetError.AddrParse`（纯函数）*
 
-### ⏳ Stage 4：v1.0 加固：IPv4 映射与规范化 (`0 / 2` 待完成)
-* `[ ]` `IpAddr.to_canonical(self) -> IpAddr` — *契约：IPv4 映射的 IPv6 地址折叠为 v4（纯函数）*
-* `[ ]` `IpAddr.compare(self, other: IpAddr) -> i64` — *契约：全序，`ensures result == -1 || result == 0 || result == 1`（纯函数）*
+### ✅ Stage 4：v1.0 加固：IPv4 映射与规范化 (`2 / 2` 已完成)
+* `[x]` `IpAddr.to_canonical(self) -> IpAddr` — *契约：IPv4 映射的 IPv6 地址折叠为 v4（纯函数）*
+* `[x]` `IpAddr.compare(self, other: IpAddr) -> i64` — *契约：全序，`ensures result == -1 || result == 0 || result == 1`（纯函数）*
 
 ---
 
-## 4. `std::net::tcp` 四阶段 API 清单 (`17 / 23`)
+## 4. `std::net::tcp` 四阶段 API 清单 (`23 / 23`)
 
 ### ✅ Stage 1：最小契约骨架 (`10 / 10` 已完成)
 * `[x]` `TcpListener.bind(addr: SocketAddr) -> TcpListener ! NetError` — *契约：端口占用 else `NetError.AddrInUse`；副作用：[Net]*
@@ -86,19 +86,19 @@
 * `[x]` `TcpStream.set_nodelay(mut self, enable: bool) -> i64 ! NetError` — *契约：开关 Nagle 算法；副作用：[Net]*
 * `[x]` `TcpStream.local_addr(self) -> SocketAddr ! NetError` — *契约：返回本端地址；副作用：[Net]*
 
-### ⏳ Stage 3：非阻塞与保活 (`0 / 4` 待完成)
-* `[ ]` `TcpListener.set_nonblocking(mut self, enable: bool) -> i64 ! NetError` — *契约：启用后无连接时 `accept` 报 `NetError.WouldBlock`；副作用：[Net]*
-* `[ ]` `TcpStream.set_nonblocking(mut self, enable: bool) -> i64 ! NetError` — *契约：启用后无数据时 `read` 报 `NetError.WouldBlock`；副作用：[Net]*
-* `[ ]` `TcpStream.set_keepalive(mut self, interval: Duration?) -> i64 ! NetError` — *契约：`none` 表示关闭保活；副作用：[Net]*
-* `[ ]` `TcpStream.peek(self, mut buf: RawBuf, max: i64) -> i64 ! NetError` — *契约：读取但不消费数据；副作用：[Net]*
+### ✅ Stage 3：非阻塞与保活 (`4 / 4` 已完成)
+* `[x]` `TcpListener.set_nonblocking(mut self, enable: bool) -> i64 ! NetError` — *契约：启用后无连接时 `accept` 报 `NetError.WouldBlock`；副作用：[Net]*
+* `[x]` `TcpStream.set_nonblocking(mut self, enable: bool) -> i64 ! NetError` — *契约：启用后无数据时 `read` 报 `NetError.WouldBlock`；副作用：[Net]*
+* `[x]` `TcpStream.set_keepalive(mut self, interval: Duration?) -> i64 ! NetError` — *契约：`none` 表示关闭保活；副作用：[Net]*
+* `[x]` `TcpStream.peek(self, mut buf: RawBuf, max: i64) -> i64 ! NetError` — *契约：读取但不消费数据；副作用：[Net]*
 
-### ⏳ Stage 4：v1.0 加固：地址复用与待处理队列 (`0 / 2` 待完成)
-* `[ ]` `TcpListener.bind_reuse(addr: SocketAddr, backlog: i64) -> TcpListener ! NetError` — *契约：`requires backlog > 0 else NetError.InvalidArgument`，启用 `SO_REUSEADDR`；副作用：[Net]*
-* `[ ]` `TcpStream.take_error(mut self) -> NetError? ` — *契约：读取并清除套接字挂起错误；副作用：[Net]*
+### ✅ Stage 4：v1.0 加固：地址复用与待处理队列 (`2 / 2` 已完成)
+* `[x]` `TcpListener.bind_reuse(addr: SocketAddr, backlog: i64) -> TcpListener ! NetError` — *契约：`requires backlog > 0 else NetError.InvalidArgument`，启用 `SO_REUSEADDR`；副作用：[Net]*
+* `[x]` `TcpStream.take_error(mut self) -> NetError? ` — *契约：读取并清除套接字挂起错误；副作用：[Net]*
 
 ---
 
-## 5. `std::net::udp` 四阶段 API 清单 (`14 / 18`)
+## 5. `std::net::udp` 四阶段 API 清单 (`18 / 18`)
 
 ### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
 * `[x]` `UdpSocket.bind(addr: SocketAddr) -> UdpSocket ! NetError` — *契约：端口占用 else `NetError.AddrInUse`；副作用：[Net]*
@@ -119,10 +119,10 @@
 * `[x]` `UdpSocket.leave_multicast(mut self, group: IpAddr, iface: IpAddr) -> i64 ! NetError` — *契约：`requires group.is_multicast() else NetError.InvalidArgument`；副作用：[Net]*
 * `[x]` `UdpSocket.peek_from(self, mut buf: RawBuf, max: i64) -> RecvResult ! NetError` — *契约：读取但不消费数据报；副作用：[Net]*
 
-### ⏳ Stage 3：非阻塞、TTL 与组播控制 (`0 / 3` 待完成)
-* `[ ]` `UdpSocket.set_nonblocking(mut self, enable: bool) -> i64 ! NetError` — *契约：启用后无数据时报 `NetError.WouldBlock`；副作用：[Net]*
-* `[ ]` `UdpSocket.set_ttl(mut self, ttl: i64) -> i64 ! NetError` — *契约：`requires ttl >= 1 && ttl <= 255 else NetError.InvalidArgument`；副作用：[Net]*
-* `[ ]` `UdpSocket.set_multicast_loop(mut self, enable: bool) -> i64 ! NetError` — *契约：控制本机是否收到自己发出的组播；副作用：[Net]*
+### ✅ Stage 3：非阻塞、TTL 与组播控制 (`3 / 3` 已完成)
+* `[x]` `UdpSocket.set_nonblocking(mut self, enable: bool) -> i64 ! NetError` — *契约：启用后无数据时报 `NetError.WouldBlock`；副作用：[Net]*
+* `[x]` `UdpSocket.set_ttl(mut self, ttl: i64) -> i64 ! NetError` — *契约：`requires ttl >= 1 && ttl <= 255 else NetError.InvalidArgument`；副作用：[Net]*
+* `[x]` `UdpSocket.set_multicast_loop(mut self, enable: bool) -> i64 ! NetError` — *契约：控制本机是否收到自己发出的组播；副作用：[Net]*
 
-### ⏳ Stage 4：v1.0 加固：地址复用 (`0 / 1` 待完成)
-* `[ ]` `UdpSocket.bind_reuse(addr: SocketAddr) -> UdpSocket ! NetError` — *契约：启用 `SO_REUSEADDR`，允许多个接收者共享端口；副作用：[Net]*
+### ✅ Stage 4：v1.0 加固：地址复用 (`1 / 1` 已完成)
+* `[x]` `UdpSocket.bind_reuse(addr: SocketAddr) -> UdpSocket ! NetError` — *契约：启用 `SO_REUSEADDR`，允许多个接收者共享端口；副作用：[Net]*

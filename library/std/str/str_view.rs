@@ -143,6 +143,62 @@ impl StrSliceView {
         let sub = self.slice_str(raw)?;
         Ok(sub.to_string())
     }
+
+    pub fn find_byte(&self, raw: &str, target_byte: i64) -> Result<isize, StrError> {
+        if !(0..=255).contains(&target_byte) {
+            return Err(StrError::InvalidBounds);
+        }
+        let sub = self.slice_str(raw)?;
+        Ok(sub
+            .as_bytes()
+            .iter()
+            .position(|&b| b as i64 == target_byte)
+            .map(|p| p as isize)
+            .unwrap_or(-1))
+    }
+
+    pub fn trim_ascii(&mut self, raw: &str) -> Result<isize, StrError> {
+        if (raw.len() as isize) != self.source_cap {
+            return Err(StrError::SliceOutOfRange);
+        }
+        let bytes = raw.as_bytes();
+        while self.len > 0 && bytes[self.start as usize].is_ascii_whitespace() {
+            self.start += 1;
+            self.len -= 1;
+        }
+        while self.len > 0 && bytes[(self.start + self.len - 1) as usize].is_ascii_whitespace() {
+            self.len -= 1;
+        }
+        Ok(self.len)
+    }
+
+    pub fn parse_i64(&self, raw: &str) -> Result<i64, StrError> {
+        if self.len == 0 {
+            return Err(StrError::EmptySlice);
+        }
+        let sub = self.slice_str(raw)?;
+        sub.parse::<i64>().map_err(|_| StrError::InvalidBounds)
+    }
+
+    pub fn parse_u64(&self, raw: &str) -> Result<i64, StrError> {
+        if self.len == 0 {
+            return Err(StrError::EmptySlice);
+        }
+        let sub = self.slice_str(raw)?;
+        sub.parse::<u64>()
+            .map(|v| v as i64)
+            .map_err(|_| StrError::InvalidBounds)
+    }
+
+    pub fn eq_ignore_ascii_case(&self, raw: &str, other: &str) -> Result<bool, StrError> {
+        let sub = self.slice_str(raw)?;
+        Ok(sub.eq_ignore_ascii_case(other))
+    }
+
+    pub fn is_valid_utf8(&self, raw: &str) -> Result<bool, StrError> {
+        let sub = self.slice_str(raw)?;
+        Ok(std::str::from_utf8(sub.as_bytes()).is_ok())
+    }
 }
 
 #[cfg(test)]

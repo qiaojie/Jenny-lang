@@ -240,6 +240,34 @@ impl StringBuf {
         }
         self.len
     }
+
+    pub fn push_utf8_codepoint(&mut self, cp: i64) -> Result<isize, StringError> {
+        let ch = u32::try_from(cp)
+            .ok()
+            .and_then(char::from_u32)
+            .ok_or(StringError::InvalidAsciiByte)?;
+        let mut tmp = [0u8; 4];
+        let s = ch.encode_utf8(&mut tmp);
+        self.push_str(s)
+    }
+
+    pub fn shrink_to_fit(&mut self) -> Result<isize, StringError> {
+        if self.buf.capacity() == self.len {
+            return Ok(self.buf.capacity());
+        }
+        if self.len == 0 {
+            self.buf.release();
+            return Ok(0);
+        }
+        let mut next_buf = RawBuf::new(self.len)?;
+        for i in 0..self.len {
+            let b = self.buf.read_at(i)?;
+            next_buf.write_at(i, b)?;
+        }
+        self.buf.release();
+        self.buf = next_buf;
+        Ok(self.buf.capacity())
+    }
 }
 
 #[cfg(test)]

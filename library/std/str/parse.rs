@@ -181,3 +181,46 @@ pub fn parse_i64_auto(s: &str) -> Result<i64, ParseError> {
 pub fn parse_u64_dec(s: &str) -> Result<i64, ParseError> {
     parse_u64(s, 10)
 }
+
+pub trait FromStr: Sized {
+    fn from_str(s: &str) -> Result<Self, ParseError>;
+}
+
+pub trait ToStr {
+    fn to_str(&self) -> &str;
+}
+
+pub fn parse_i64_trimmed(s: &str, radix: i64) -> Result<i64, ParseError> {
+    parse_i64(s.trim_ascii(), radix)
+}
+
+pub fn f64_to_str_prec(val: f64, precision: i64, out: &mut String) -> Result<i64, ParseError> {
+    if !(0..=17).contains(&precision) {
+        return Err(ParseError::InvalidPrecision);
+    }
+    use std::fmt::Write;
+    let _ = write!(out, "{:.*}", precision as usize, val);
+    Ok(out.len() as i64)
+}
+
+pub fn parse_error_offset(s: &str, radix: i64) -> i64 {
+    if !(2..=36).contains(&radix) || s.is_empty() {
+        return 0;
+    }
+    let bytes = s.as_bytes();
+    let mut idx = 0usize;
+    if bytes[0] == b'-' || bytes[0] == b'+' {
+        if bytes.len() == 1 {
+            return 0;
+        }
+        idx = 1;
+    }
+    while idx < bytes.len() {
+        if digit_value(bytes[idx] as i64, radix) < 0 {
+            return idx as i64;
+        }
+        idx += 1;
+    }
+    -1
+}
+

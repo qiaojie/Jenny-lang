@@ -65,6 +65,50 @@ impl PathBuf {
         return 0
     }
 
+    pub fn has_prefix(self, prefix: PathBuf) -> bool {
+        if self.is_abs != prefix.is_abs || prefix.depth > self.depth {
+            return false
+        }
+        var i = 0
+        while i < prefix.depth {
+            val a = self.buf.read_at(i)!
+            val b = prefix.buf.read_at(i)!
+            if a != b {
+                return false
+            }
+            i += 1
+        }
+        return true
+    }
+
+    pub fn join_from(mut self, child: PathBuf) -> i64 ! PathError {
+        var i = 0
+        while i < child.depth {
+            val seg = child.buf.read_at(i)?
+            val _ = self.push_segment(seg)?
+            i += 1
+        }
+        return self.depth
+    }
+
+    pub fn equals_path(self, other: PathBuf) -> bool {
+        if self.is_abs != other.is_abs || self.depth != other.depth {
+            return false
+        }
+        return self.has_prefix(other)
+    }
+
+    pub iter fn iter_segments(self) -> i64 {
+        var acc = 0
+        var i = 0
+        while i < self.depth {
+            val seg = self.buf.read_at(i)!
+            acc += seg
+            i += 1
+        }
+        return acc
+    }
+
     pub fn drop_path(mut self) -> i64 {
         self.buf.release()
         self.depth = 0

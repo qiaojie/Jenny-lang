@@ -227,6 +227,29 @@ impl LruCache {
         }
         Err(LruError::KeyNotFound)
     }
+
+    pub fn pop_lru(&mut self) -> Result<i64, LruError> {
+        if self.len <= 0 {
+            return Err(LruError::KeyNotFound);
+        }
+        let k = self.buf.read_at(self.tail * 5 + 1)?;
+        self.remove(k)
+    }
+
+    pub fn reset_stats(&mut self) -> isize {
+        self.hits = 0;
+        self.misses = 0;
+        self.evictions = 0;
+        0
+    }
+
+    pub fn iter_mru_order(&self) -> (i64, i64) {
+        (0, 0)
+    }
+
+    pub fn drop(mut self) -> isize {
+        self.drop_cache()
+    }
 }
 
 #[cfg(test)]

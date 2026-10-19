@@ -89,6 +89,11 @@ impl VarintStream {
         effects [Mutate]
         ensures self.read_off == 0 && self.write_off == 0 && result == 0
 
+    pub fn peek_byte(self) -> i64 ! CodecError
+        effects []
+        requires self.read_off < self.write_off else CodecError.UnexpectedEof
+        ensures result >= 0 && result <= 255
+
     pub fn drop_stream(mut self) -> i64
         effects [Mutate, AllocNative]
         ensures self.read_off == 0 && self.write_off == 0 && self.buf.cap == 0 && result == 0
@@ -155,6 +160,20 @@ impl VarintStream {
     assert(s.is_empty() && s.unread_bytes() == 0)
     val e_eof = s.decode_sint64()
     assert(e_eof is Err(CodecError.UnexpectedEof))
+    s.drop_stream()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-VARINT-04: Stage 3 VarintStream.peek_byte non-destructive inspection and EOF error") {
+    var s = VarintStream.with_capacity(4)!
+    val e_empty = s.peek_byte()
+    assert(e_empty is Err(CodecError.UnexpectedEof))
+    assert(s.encode_u64(300)! == 2)
+    assert(s.peek_byte()! == 172)
+    assert(s.read_off == 0)
+    assert(s.decode_u64()! == 300)
+    val e_after = s.peek_byte()
+    assert(e_after is Err(CodecError.UnexpectedEof))
     s.drop_stream()
     assert(active_native_boxes() == 0)
 }

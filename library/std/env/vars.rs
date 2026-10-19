@@ -1,10 +1,16 @@
-// Rust reference baseline for std::env::vars (Stage 1 + Stage 2: 13 APIs)
+// Rust reference baseline for std::env::vars (Stage 1 ~ Stage 4: 16 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnvError {
     InvalidUnicode,
     InvalidKey,
     InvalidValue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PathBuf {
+    pub depth: i64,
+    pub len_bytes: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,5 +132,39 @@ impl<'a> EnvVars<'a> {
             "0" | "false" => Ok(Some(false)),
             _ => Err(EnvError::InvalidValue),
         }
+    }
+
+    pub fn get_i64(key: &str) -> Result<Option<i64>, EnvError> {
+        if has_invalid_env_key(key) {
+            return Err(EnvError::InvalidKey);
+        }
+        let Some(v) = query_sandbox_env(key) else {
+            return Ok(None);
+        };
+        v.parse::<i64>().map(Some).map_err(|_| EnvError::InvalidValue)
+    }
+
+    pub fn split_paths(key: &str) -> Result<Vec<PathBuf>, EnvError> {
+        if has_invalid_env_key(key) {
+            return Err(EnvError::InvalidKey);
+        }
+        let Some(v) = query_sandbox_env(key) else {
+            return Ok(Vec::new());
+        };
+        Ok(vec![PathBuf {
+            depth: 1,
+            len_bytes: v.len() as i64,
+        }])
+    }
+
+    pub fn with_override<F: FnOnce() -> i64>(
+        key: &str,
+        _value: &str,
+        body: F,
+    ) -> Result<i64, EnvError> {
+        if has_invalid_env_key(key) {
+            return Err(EnvError::InvalidKey);
+        }
+        Ok(body())
     }
 }

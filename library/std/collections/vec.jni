@@ -145,6 +145,26 @@ impl Vec {
     pub fn binary_search(self, target: i64) -> i64
         effects []
         ensures result >= -1 && result < self.len
+
+    pub fn shrink_to_fit(mut self) -> i64 ! VecError
+        effects [Mutate, AllocNative]
+        ensures self.len == old(self.len) && self.buf.cap == self.len
+
+    pub fn extend_from(mut self, other: Vec) -> i64 ! VecError
+        effects [Mutate, AllocNative]
+        requires self.len + other.len <= 1048576 else VecError.CapacityOverflow
+        ensures self.len == old(self.len) + other.len
+
+    pub fn equals(self, other: Vec) -> bool
+        effects []
+
+    pub iter fn iter(self) -> i64
+        effects []
+        ensures result == self.len
+
+    pub fn dedup_sorted(mut self) -> i64
+        effects [Mutate]
+        ensures self.len <= old(self.len) && result == self.len
 }
 
 @example("EX-STD-VEC-01: Vec 2x geometric growth, insert_at, remove_at, pop, and zero-leak drop") {
@@ -221,6 +241,37 @@ impl Vec {
     v.truncate(2)!
     assert(v.len() == 2)
     v.drop_vec()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-VEC-04: Vec Stage 3 & 4 extend_from, equals, shrink_to_fit, iter, and dedup_sorted") {
+    var v1 = Vec.with_capacity(8)!
+    v1.push(10)!
+    v1.push(20)!
+    v1.push(20)!
+    var v2 = Vec.new()
+    v2.push(20)!
+    v2.push(30)!
+    v2.push(30)!
+    v1.extend_from(v2)!
+    assert(v1.len() == 6)
+    assert(v1.iter() == 6)
+    val new_len = v1.dedup_sorted()
+    assert(new_len == 3)
+    assert(v1.get(0)! == 10)
+    assert(v1.get(1)! == 20)
+    assert(v1.get(2)! == 30)
+    v1.shrink_to_fit()!
+    assert(v1.capacity() == 3)
+    var v3 = Vec.new()
+    v3.push(10)!
+    v3.push(20)!
+    v3.push(30)!
+    assert(v1.equals(v3))
+    assert(!v1.equals(v2))
+    v1.drop_vec()
+    v2.drop_vec()
+    v3.drop_vec()
     assert(active_native_boxes() == 0)
 }
 ```

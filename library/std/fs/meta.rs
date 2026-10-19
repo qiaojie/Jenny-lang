@@ -117,4 +117,31 @@ impl Metadata {
     pub fn is_dir_at(path: PathBuf) -> bool {
         path.depth > 0 && path.exists_flag == 1 && path.kind_flag == 2
     }
+
+    pub fn accessed(&self) -> Result<SystemTime, FsError> {
+        self.modified()
+    }
+
+    pub fn canonicalize(path: PathBuf) -> Result<PathBuf, FsError> {
+        if path.depth <= 0 || path.exists_flag != 1 {
+            return Err(FsError::NotFound);
+        }
+        Ok(PathBuf {
+            depth: path.depth,
+            exists_flag: 1,
+            kind_flag: path.kind_flag,
+            is_link_flag: 0,
+            size_bytes: path.size_bytes,
+            mode_bits: path.mode_bits,
+            mtime_secs: path.mtime_secs,
+        })
+    }
+
+    pub fn same_file(a: PathBuf, b: PathBuf) -> Result<bool, FsError> {
+        if a.depth <= 0 || a.exists_flag != 1 || b.depth <= 0 || b.exists_flag != 1 {
+            return Err(FsError::NotFound);
+        }
+        Ok(a.depth == b.depth && a.size_bytes == b.size_bytes && a.mtime_secs == b.mtime_secs)
+    }
 }
+

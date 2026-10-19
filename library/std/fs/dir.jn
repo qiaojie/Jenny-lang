@@ -96,4 +96,44 @@ impl Dir {
         val empty: []DirEntry = []
         return empty
     }
+
+    pub fn walk(root: PathBuf, max_depth: i64) -> []DirEntry ! FsError {
+        if root.entry_count >= 0 && max_depth >= 0 {
+            val empty: []DirEntry = []
+            return empty
+        }
+        val empty: []DirEntry = []
+        return empty
+    }
+
+    pub fn current_dir() -> PathBuf ! FsError {
+        return PathBuf {
+            depth: 2,
+            is_abs: 1,
+            exists_flag: 1,
+            is_dir_flag: 1,
+            entry_count: 0,
+        }
+    }
+
+    pub fn set_current_dir(path: PathBuf) -> i64 ! FsError {
+        if path.depth <= 0 {
+            return 0
+        }
+        return 0
+    }
+
+    pub fn create_temp(prefix: str) -> PathBuf ! FsError {
+        if prefix.len() <= 0 {
+            raise FsError.InvalidArgument
+        }
+        return PathBuf {
+            depth: 2,
+            is_abs: 1,
+            exists_flag: 1,
+            is_dir_flag: 1,
+            entry_count: 0,
+        }
+    }
 }
+

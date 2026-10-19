@@ -285,4 +285,38 @@ impl HashMap {
         }
         return true
     }
+
+    pub iter fn keys(self) -> i64 {
+        return 0
+    }
+
+    pub iter fn values(self) -> i64 {
+        return 0
+    }
+
+    pub iter fn iter(self) -> (i64, i64) {
+        return (0, 0)
+    }
+
+    pub fn extend_from(mut self, other: HashMap) -> i64 ! MapError {
+        var b = 0
+        while b < other.cap {
+            val st = other.buf.read_at(b * 3)?
+            if st == 1 {
+                val k = other.buf.read_at(b * 3 + 1)?
+                val v = other.buf.read_at(b * 3 + 2)?
+                self.insert(k, v)?
+            }
+            b += 1
+        }
+        return self.len
+    }
+
+    pub fn drop(own self) -> i64 {
+        self.buf.release()
+        self.cap = 0
+        self.len = 0
+        self.tombstones = 0
+        return 0
+    }
 }

@@ -19,14 +19,14 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/Iter) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::io::cursor`** | [`cursor.jni`](./cursor.jni) | `8 / 8` ✅ | `6 / 6` ✅ | `0 / 2` ⏳ | `0 / 2` ⏳ | **14 / 18** (`77.8%`) |
-| **`std::io::buf_io`** | [`buf_io.jni`](./buf_io.jni) | `7 / 7` ✅ | `6 / 6` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **13 / 16** (`81.3%`) |
-| **`std::io::path_buf`** | [`path_buf.jni`](./path_buf.jni) | `7 / 7` ✅ | `6 / 6` ✅ | `0 / 2` ⏳ | `0 / 2` ⏳ | **13 / 17** (`76.5%`) |
-| **子域合计** | **3 个模块** | **`22 / 22` (100%)** | **`18 / 18` (100%)** | **`0 / 6` (0%)** | **`0 / 5` (0%)** | **`40 / 51` (`78.4%`)** |
+| **`std::io::cursor`** | [`cursor.jni`](./cursor.jni) | `8 / 8` ✅ | `6 / 6` ✅ | `2 / 2` ✅ | `2 / 2` ✅ | **18 / 18** (`100%`) |
+| **`std::io::buf_io`** | [`buf_io.jni`](./buf_io.jni) | `7 / 7` ✅ | `6 / 6` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **16 / 16** (`100%`) |
+| **`std::io::path_buf`** | [`path_buf.jni`](./path_buf.jni) | `7 / 7` ✅ | `6 / 6` ✅ | `2 / 2` ✅ | `2 / 2` ✅ | **17 / 17** (`100%`) |
+| **子域合计** | **3 个模块** | **`22 / 22` (100%)** | **`18 / 18` (100%)** | **`6 / 6` (100%)** | **`5 / 5` (100%)** | **`51 / 51` (`100%`)** |
 
 ---
 
-## 3. `std::io::cursor` 四阶段 API 清单 (`14 / 18`)
+## 3. `std::io::cursor` 四阶段 API 清单 (`18 / 18`)
 
 ### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
 * `[x]` `IoCursor.new() -> IoCursor`
@@ -47,17 +47,17 @@
 * `[x]` `IoCursor.truncate_filled(mut self, new_filled: i64) -> i64 ! CursorError` — *契约：`requires new_filled >= 0 && new_filled <= self.filled else CursorError.InvalidSeek`*
 * `[x]` `IoCursor.clear(mut self) -> i64` — *契约：`ensures self.pos == 0 && self.filled == 0`*
 
-### 🎯 Stage 3：16 位小端序整数读写 (`0 / 2` 待完成)
-* `[ ]` `IoCursor.write_u16_le(mut self, val: i64) -> i64 ! CursorError`
-* `[ ]` `IoCursor.read_u16_le(mut self) -> i64 ! CursorError`
+### 🟢 Stage 3：16 位小端序整数读写 (`2 / 2` 已完成 ✅)
+* `[x]` `IoCursor.write_u16_le(mut self, val: i64) -> i64 ! CursorError`
+* `[x]` `IoCursor.read_u16_le(mut self) -> i64 ! CursorError`
 
-### ⏳ Stage 4：32 位小端序对称读写 (`0 / 2` 待完成)
-* `[ ]` `IoCursor.write_u32_le(mut self, val: i64) -> i64 ! CursorError`
-* `[ ]` `IoCursor.read_u32_le(mut self) -> i64 ! CursorError`
+### 🟢 Stage 4：32 位小端序对称读写 (`2 / 2` 已完成 ✅)
+* `[x]` `IoCursor.write_u32_le(mut self, val: i64) -> i64 ! CursorError`
+* `[x]` `IoCursor.read_u32_le(mut self) -> i64 ! CursorError`
 
 ---
 
-## 4. `std::io::buf_io` 四阶段 API 清单 (`13 / 16`)
+## 4. `std::io::buf_io` 四阶段 API 清单 (`16 / 16`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `BufChannel.with_capacity(cap: i64) -> BufChannel ! BufIoError`
@@ -77,16 +77,16 @@
 * `[x]` `BufChannel.skip_frames(mut self, count: i64) -> i64 ! BufIoError` — *契约：`requires count >= 0 && self.read_pos + count <= self.write_pos else BufIoError.BufferUnderflow`，`ensures self.read_pos == old(self.read_pos) + count`*
 * `[x]` `BufChannel.clear_reset(mut self) -> i64` — *契约：`ensures self.read_pos == 0 && self.write_pos == 0`*
 
-### 🎯 Stage 3：批量重复写入与预留 (`0 / 2` 待完成)
-* `[ ]` `BufChannel.reserve(mut self, additional: i64) -> i64 ! BufIoError`
-* `[ ]` `BufChannel.write_repeat_frame(mut self, payload: i64, count: i64) -> i64 ! BufIoError`
+### 🟢 Stage 3：批量重复写入与预留 (`2 / 2` 已完成 ✅)
+* `[x]` `BufChannel.reserve(mut self, additional: i64) -> i64 ! BufIoError`
+* `[x]` `BufChannel.write_repeat_frame(mut self, payload: i64, count: i64) -> i64 ! BufIoError`
 
-### ⏳ Stage 4：批量抽干与自动析构 (`0 / 1` 待完成)
-* `[ ]` `BufChannel.drain_count(mut self, count: i64) -> i64 ! BufIoError`
+### 🟢 Stage 4：批量抽干与自动析构 (`1 / 1` 已完成 ✅)
+* `[x]` `BufChannel.drain_count(mut self, count: i64) -> i64 ! BufIoError`
 
 ---
 
-## 5. `std::io::path_buf` 四阶段 API 清单 (`13 / 17`)
+## 5. `std::io::path_buf` 四阶段 API 清单 (`17 / 17`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `PathBuf.new(is_abs: i64) -> PathBuf ! PathError`
@@ -106,10 +106,11 @@
 * `[x]` `PathBuf.parent_segment(self) -> i64 ! PathError` — *契约：`requires self.depth >= 2 else PathError.EmptyPath`*
 * `[x]` `PathBuf.clear(mut self) -> i64` — *契约：`ensures self.depth == 0`*
 
-### ⏳ Stage 3：前缀匹配与路径拼接 (`0 / 2` 待完成)
-* `[ ]` `PathBuf.has_prefix(self, prefix: PathBuf) -> bool`
-* `[ ]` `PathBuf.join_from(mut self, child: PathBuf) -> i64 ! PathError`
+### 🟢 Stage 3：前缀匹配与路径拼接 (`2 / 2` 已完成 ✅)
+* `[x]` `PathBuf.has_prefix(self, prefix: PathBuf) -> bool`
+* `[x]` `PathBuf.join_from(mut self, child: PathBuf) -> i64 ! PathError`
 
-### ⏳ Stage 4：路径相等比较与段迭代器 (`0 / 2` 待完成)
-* `[ ]` `PathBuf.equals_path(self, other: PathBuf) -> bool`
-* `[ ]` `PathBuf.iter_segments(self) -> i64` (`iter fn`)
+### 🟢 Stage 4：路径相等比较与段迭代器 (`2 / 2` 已完成 ✅)
+* `[x]` `PathBuf.equals_path(self, other: PathBuf) -> bool`
+* `[x]` `PathBuf.iter_segments(self) -> i64` (`iter fn`)
+

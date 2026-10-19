@@ -95,6 +95,21 @@ impl Metadata {
     pub fn is_dir_at(path: PathBuf) -> bool
         effects [FileSystem]
         ensures result == (path.depth > 0 && path.exists_flag == 1 && path.kind_flag == 2)
+
+    pub fn accessed(self) -> SystemTime ! FsError
+        effects []
+        requires self.mtime_secs >= 0 else FsError.Unsupported
+        ensures result.secs == self.mtime_secs && result.nanos == 0
+
+    pub fn canonicalize(path: PathBuf) -> PathBuf ! FsError
+        effects [FileSystem]
+        requires path.depth > 0 && path.exists_flag == 1 else FsError.NotFound
+        ensures result.depth >= 1 && result.exists_flag == 1 && result.is_link_flag == 0
+
+    pub fn same_file(a: PathBuf, b: PathBuf) -> bool ! FsError
+        effects [FileSystem]
+        requires a.depth > 0 && a.exists_flag == 1 && b.depth > 0 && b.exists_flag == 1 else FsError.NotFound
+        ensures result == (a.depth == b.depth && a.size_bytes == b.size_bytes && a.mtime_secs == b.mtime_secs)
 }
 ```
 
@@ -155,4 +170,19 @@ test "EX-STD-FS-META-03: Metadata Stage 2 modified, permissions_mode, set_permis
     assert(Metadata.is_dir_at(dpath))
     assert(!Metadata.is_file_at(dpath))
 }
+
+test "EX-STD-FS-META-04: Metadata Stage 3 and Stage 4 accessed, canonicalize, and same_file" {
+    val link_p = PathBuf { depth: 2, exists_flag: 1, kind_flag: 1, is_link_flag: 1, size_bytes: 512, mode_bits: 493, mtime_secs: 1700000500 }
+    val m = Metadata.of(link_p)!
+    val acc = m.accessed()!
+    assert(acc.secs_since_epoch() == 1700000500)
+
+    val canon = Metadata.canonicalize(link_p)!
+    assert(canon.is_link_flag == 0 && canon.exists_flag == 1 && canon.depth == 2)
+
+    val other_p = PathBuf { depth: 3, exists_flag: 1, kind_flag: 1, is_link_flag: 0, size_bytes: 512, mode_bits: 493, mtime_secs: 1700000500 }
+    assert(Metadata.same_file(link_p, canon)!)
+    assert(!Metadata.same_file(link_p, other_p)!)
+}
 ```
+

@@ -79,6 +79,23 @@ impl PathBuf {
         effects [Mutate]
         ensures self.depth == 0 && result == 0
 
+    pub fn has_prefix(self, prefix: PathBuf) -> bool
+        effects []
+        ensures !result || (self.is_abs == prefix.is_abs && prefix.depth <= self.depth)
+
+    pub fn join_from(mut self, child: PathBuf) -> i64 ! PathError
+        effects [Mutate, AllocNative]
+        requires self.depth + child.depth <= 65536 else PathError.CapacityOverflow
+        ensures self.depth == old(self.depth) + child.depth && result == self.depth
+
+    pub fn equals_path(self, other: PathBuf) -> bool
+        effects []
+        ensures !result || (self.is_abs == other.is_abs && self.depth == other.depth)
+
+    pub iter fn iter_segments(self) -> i64
+        effects []
+        ensures result >= 0
+
     pub fn drop_path(mut self) -> i64
         effects [Mutate, AllocNative]
         ensures self.depth == 0 && self.buf.cap == 0 && result == 0
@@ -137,6 +154,33 @@ impl PathBuf {
     assert(p.clear() == 0)
     assert(p.is_empty() && p.depth() == 0)
     p.drop_path()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-PATH-04: PathBuf Stage 3 & Stage 4 has_prefix, join_from, equals_path, and iter_segments") {
+    var base = PathBuf.new(1)!
+    base.push_segment(10)!
+    base.push_segment(20)!
+    var sub = PathBuf.new(0)!
+    sub.push_segment(30)!
+    sub.push_segment(40)!
+
+    var full = PathBuf.new(1)!
+    full.push_segment(10)!
+    full.push_segment(20)!
+    assert(full.equals_path(base))
+    assert(full.has_prefix(base))
+    assert(!base.has_prefix(sub))
+
+    assert(full.join_from(sub)! == 4)
+    assert(full.has_prefix(base))
+    assert(!full.equals_path(base))
+    assert(full.leaf_segment()! == 40)
+    assert(full.iter_segments() == 100)
+
+    base.drop_path()
+    sub.drop_path()
+    full.drop_path()
     assert(active_native_boxes() == 0)
 }
 ```

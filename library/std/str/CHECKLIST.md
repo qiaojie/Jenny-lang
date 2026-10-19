@@ -19,18 +19,18 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (UTF-8/Iter) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::str::str_view`** | [`str_view.jni`](./str_view.jni) | `8 / 8` ✅ | `8 / 8` ✅ | `0 / 4` ⏳ | `0 / 2` ⏳ | **16 / 22** (`72.7%`) |
-| **`std::str::string_buf`** | [`string_buf.jni`](./string_buf.jni) | `13 / 13` ✅ | `9 / 9` ✅ | `0 / 2` ⏳ | `0 / 0` ⏳ | **22 / 24** (`91.7%`) |
-| **`std::str::fmt`** | [`fmt.jni`](./fmt.jni) | `25 / 25` ✅ | `6 / 6` ✅ | `0 / 3` ⏳ | `0 / 3` ⏳ | **31 / 37** (`83.8%`) |
-| **`std::str::chars`** | [`chars.jni`](./chars.jni) | `8 / 8` ✅ | `6 / 6` ✅ | `0 / 3` ⏳ | `0 / 2` ⏳ | **14 / 19** (`73.7%`) |
-| **`std::str::search`** | [`search.jni`](./search.jni) | `10 / 10` ✅ | `8 / 8` ✅ | `0 / 4` ⏳ | `0 / 2` ⏳ | **18 / 24** (`75.0%`) |
-| **`std::str::parse`** | [`parse.jni`](./parse.jni) | `8 / 8` ✅ | `6 / 6` ✅ | `0 / 3` ⏳ | `0 / 2` ⏳ | **14 / 19** (`73.7%`) |
-| **`std::str::cstr`** | [`cstr.jni`](./cstr.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **13 / 16** (`81.3%`) |
-| **子域合计** | **7 个模块** | **`80 / 80` (`100%` ✅)** | **`48 / 48` (`100%` ✅)** | **`0 / 21` (0%)** | **`0 / 12` (0%)** | **`128 / 161` (`79.5%`)** |
+| **`std::str::str_view`** | [`str_view.jni`](./str_view.jni) | `8 / 8` ✅ | `8 / 8` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | **22 / 22** (`100%` ✅) |
+| **`std::str::string_buf`** | [`string_buf.jni`](./string_buf.jni) | `13 / 13` ✅ | `9 / 9` ✅ | `2 / 2` ✅ | `0 / 0` ✅ | **24 / 24** (`100%` ✅) |
+| **`std::str::fmt`** | [`fmt.jni`](./fmt.jni) | `25 / 25` ✅ | `6 / 6` ✅ | `3 / 3` ✅ | `3 / 3` ✅ | **37 / 37** (`100%` ✅) |
+| **`std::str::chars`** | [`chars.jni`](./chars.jni) | `8 / 8` ✅ | `6 / 6` ✅ | `3 / 3` ✅ | `2 / 2` ✅ | **19 / 19** (`100%` ✅) |
+| **`std::str::search`** | [`search.jni`](./search.jni) | `10 / 10` ✅ | `8 / 8` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | **24 / 24** (`100%` ✅) |
+| **`std::str::parse`** | [`parse.jni`](./parse.jni) | `8 / 8` ✅ | `6 / 6` ✅ | `3 / 3` ✅ | `2 / 2` ✅ | **19 / 19** (`100%` ✅) |
+| **`std::str::cstr`** | [`cstr.jni`](./cstr.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **16 / 16** (`100%` ✅) |
+| **子域合计** | **7 个模块** | **`80 / 80` (`100%` ✅)** | **`48 / 48` (`100%` ✅)** | **`21 / 21` (`100%` ✅)** | **`12 / 12` (`100%` ✅)** | **`161 / 161` (`100%` ✅)** |
 
 ---
 
-## 3. `std::str::str_view` 四阶段 API 清单 (`16 / 22`)
+## 3. `std::str::str_view` 四阶段 API 清单 (`22 / 22`)
 
 ### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
 * `[x]` `StrSliceView.from_bounds(start: i64, len: i64, source_cap: i64) -> StrSliceView ! StrError`
@@ -53,19 +53,19 @@
 * `[x]` `StrSliceView.take_suffix(mut self, count: i64) -> StrSliceView ! StrError` — *契约：`requires count >= 0 && count <= self.len else StrError.SliceOutOfRange`，`ensures result.len == count && self.len == old(self.len) - count`*
 * `[x]` `StrSliceView.to_sso_string(self, raw: str) -> String ! StrError` — *契约：`requires raw.len() == self.source_cap else StrError.SliceOutOfRange`，`ensures result.len() == self.len`*
 
-### ⏳ Stage 3：空白修剪、分割与数值解析 (`0 / 4` 待完成)
-* `[ ]` `StrSliceView.find_byte(self, raw: str, target_byte: i64) -> i64 ! StrError`
-* `[ ]` `StrSliceView.trim_ascii(mut self, raw: str) -> i64 ! StrError`
-* `[ ]` `StrSliceView.parse_i64(self, raw: str) -> i64 ! StrError`
-* `[ ]` `StrSliceView.parse_u64(self, raw: str) -> i64 ! StrError`
+### 🟢 Stage 3：空白修剪、分割与数值解析 (`4 / 4` 已完成 ✅)
+* `[x]` `StrSliceView.find_byte(self, raw: str, target_byte: i64) -> i64 ! StrError`
+* `[x]` `StrSliceView.trim_ascii(mut self, raw: str) -> i64 ! StrError`
+* `[x]` `StrSliceView.parse_i64(self, raw: str) -> i64 ! StrError`
+* `[x]` `StrSliceView.parse_u64(self, raw: str) -> i64 ! StrError`
 
-### ⏳ Stage 4：UTF-8 边界验证与忽略大小写比较 (`0 / 2` 待完成)
-* `[ ]` `StrSliceView.eq_ignore_ascii_case(self, raw: str, other: str) -> bool ! StrError`
-* `[ ]` `StrSliceView.is_valid_utf8(self, raw: str) -> bool ! StrError`
+### 🟢 Stage 4：UTF-8 边界验证与忽略大小写比较 (`2 / 2` 已完成 ✅)
+* `[x]` `StrSliceView.eq_ignore_ascii_case(self, raw: str, other: str) -> bool ! StrError`
+* `[x]` `StrSliceView.is_valid_utf8(self, raw: str) -> bool ! StrError`
 
 ---
 
-## 4. `std::str::string_buf` 四阶段 API 清单 (`22 / 24`)
+## 4. `std::str::string_buf` 四阶段 API 清单 (`24 / 24`)
 
 ### 🟢 Stage 1：最小契约骨架 (`13 / 13` 已完成 ✅)
 * `[x]` `StringBuf.new() -> StringBuf`
@@ -94,13 +94,13 @@
 * `[x]` `StringBuf.to_ascii_lowercase(mut self) -> i64` — *契约：`ensures self.len == old(self.len)`*
 * `[x]` `StringBuf.to_ascii_uppercase(mut self) -> i64` — *契约：`ensures self.len == old(self.len)`*
 
-### ⏳ Stage 3：UTF-8 码点追加与容量收缩 (`0 / 2` 待完成)
-* `[ ]` `StringBuf.push_utf8_codepoint(mut self, cp: i64) -> i64 ! StringError`
-* `[ ]` `StringBuf.shrink_to_fit(mut self) -> i64 ! StringError`
+### 🟢 Stage 3：UTF-8 码点追加与容量收缩 (`2 / 2` 已完成 ✅)
+* `[x]` `StringBuf.push_utf8_codepoint(mut self, cp: i64) -> i64 ! StringError`
+* `[x]` `StringBuf.shrink_to_fit(mut self) -> i64 ! StringError`
 
 ---
 
-## 5. `std::str::fmt` 四阶段 API 清单 (`31 / 37`)
+## 5. `std::str::fmt` 四阶段 API 清单 (`37 / 37`)
 
 ### 🟢 Stage 1：最小契约骨架 (`25 / 25` 已完成 ✅)
 * `[x]` `format(...args: Formattable) -> String`
@@ -138,19 +138,19 @@
 * `[x]` `FmtBuffer.put_pad_left_str(mut self, s: str, width: i64, pad_ch: i64) -> i64 ! FmtError` — *契约：`requires width >= 0 && self.len + width <= self.cap && self.len + s.len() <= self.cap else FmtError.BufferOverflow`*
 * `[x]` `FmtBuffer.put_pad_right_str(mut self, s: str, width: i64, pad_ch: i64) -> i64 ! FmtError` — *契约：`requires width >= 0 && self.len + width <= self.cap && self.len + s.len() <= self.cap else FmtError.BufferOverflow`*
 
-### ⏳ Stage 3：定点小数格式化与浮点/字符输出 (`0 / 3` 待完成)
-* `[ ]` `FmtBuffer.put_fixed_dec(mut self, scaled_val: i64, frac_digits: i64) -> i64 ! FmtError`
-* `[ ]` `FmtBuffer.put_f64_prec(mut self, val: f64, precision: i64) -> i64 ! FmtError` — *契约：`requires precision >= 0 && precision <= 17 else FmtError.InvalidPrecision`，`ensures self.len >= old(self.len) + 1`*
-* `[ ]` `FmtBuffer.put_char(mut self, cp: i64) -> i64 ! FmtError` — *契约：`requires cp >= 0 && cp <= 1114111 && !(cp >= 55296 && cp <= 57343) else FmtError.InvalidCodepoint`，`ensures self.len > old(self.len)`*
+### 🟢 Stage 3：定点小数格式化与浮点/字符输出 (`3 / 3` 已完成 ✅)
+* `[x]` `FmtBuffer.put_fixed_dec(mut self, scaled_val: i64, frac_digits: i64) -> i64 ! FmtError`
+* `[x]` `FmtBuffer.put_f64_prec(mut self, val: f64, precision: i64) -> i64 ! FmtError` — *契约：`requires precision >= 0 && precision <= 17 else FmtError.InvalidPrecision`，`ensures self.len >= old(self.len) + 1`*
+* `[x]` `FmtBuffer.put_char(mut self, cp: i64) -> i64 ! FmtError` — *契约：`requires cp >= 0 && cp <= 1114111 && !(cp >= 55296 && cp <= 57343) else FmtError.InvalidCodepoint`，`ensures self.len > old(self.len)`*
 
-### ⏳ Stage 4：复用缓冲区的变参流式格式化与调试输出 (`0 / 3` 待完成)
-* `[ ]` `format_into_buf(mut fb: FmtBuffer, culture: Culture, ...args: Formattable) -> i64 ! FmtError`
-* `[ ]` `FmtBuffer.put_debug_str(mut self, s: str) -> i64 ! FmtError` — *契约：写入带双引号并转义反斜杠、双引号、控制字符的调试形式，`ensures self.len >= old(self.len) + s.len() + 2`*
-* `[ ]` `FmtBuffer.put_pad_center_str(mut self, s: str, width: i64, pad_ch: i64) -> i64 ! FmtError` — *契约：`requires width >= 0 && self.len + width <= self.cap && self.len + s.len() <= self.cap else FmtError.BufferOverflow`*
+### 🟢 Stage 4：复用缓冲区的变参流式格式化与调试输出 (`3 / 3` 已完成 ✅)
+* `[x]` `format_into_buf(mut fb: FmtBuffer, culture: Culture, ...args: Formattable) -> i64 ! FmtError`
+* `[x]` `FmtBuffer.put_debug_str(mut self, s: str) -> i64 ! FmtError` — *契约：写入带双引号并转义反斜杠、双引号、控制字符的调试形式，`ensures self.len >= old(self.len) + s.len() + 2`*
+* `[x]` `FmtBuffer.put_pad_center_str(mut self, s: str, width: i64, pad_ch: i64) -> i64 ! FmtError` — *契约：`requires width >= 0 && self.len + width <= self.cap && self.len + s.len() <= self.cap else FmtError.BufferOverflow`*
 
 ---
 
-## 6. `std::str::chars` 四阶段 API 清单 (`14 / 19`)
+## 6. `std::str::chars` 四阶段 API 清单 (`19 / 19`)
 
 > **意图说明**：字符（Unicode 码点，`i64`）分类与 UTF-8 编解码原语；全部为纯函数，无副作用，与 `StringBuf.push_utf8_codepoint` 正交（后者负责追加，本模块负责码点级编解码）。
 
@@ -172,18 +172,18 @@
 * `[x]` `str_is_char_boundary(s: str, idx: i64) -> bool` — *契约：`idx == 0 || idx == s.len()` 为 `true`；`idx < 0 || idx > s.len()` 为 `false`；续字节位置为 `false`*
 * `[x]` `str_char_count(s: str) -> i64 ! CharError` — *契约：`ensures result <= s.len()`，非法 UTF-8 报 `CharError.InvalidUtf8`*
 
-### ⏳ Stage 3：UTF-8 校验与基本平面 Unicode 分类 (`0 / 3` 待完成)
-* `[ ]` `utf8_validate(s: str) -> bool` — *契约：拒绝过长编码、代理区码点与截断序列*
-* `[ ]` `str_from_utf8(raw: []u8) -> str ! CharError` — *契约：校验失败报 `CharError.InvalidUtf8`，`ensures result.len() == raw.len()`*
-* `[ ]` `char_is_alphabetic_bmp(cp: i64) -> bool` — *契约：覆盖基本多文种平面字母类（拉丁/希腊/西里尔/CJK 表意）*
+### 🟢 Stage 3：UTF-8 校验与基本平面 Unicode 分类 (`3 / 3` 已完成 ✅)
+* `[x]` `utf8_validate(s: str) -> bool` — *契约：拒绝过长编码、代理区码点与截断序列*
+* `[x]` `str_from_utf8(raw: []u8) -> str ! CharError` — *契约：校验失败报 `CharError.InvalidUtf8`，`ensures result.len() == raw.len()`*
+* `[x]` `char_is_alphabetic_bmp(cp: i64) -> bool` — *契约：覆盖基本多文种平面字母类（拉丁/希腊/西里尔/CJK 表意）*
 
-### ⏳ Stage 4：有损解码与大小写折叠 (`0 / 2` 待完成)
-* `[ ]` `str_from_utf8_lossy(raw: []u8, mut out: StringBuf) -> i64 ! CharError` — *契约：非法序列替换为 `U+FFFD`，`ensures out.len >= old(out.len)`*
-* `[ ]` `char_to_lower_bmp(cp: i64) -> i64` — *契约：基本平面简单小写映射，无映射返回原值*
+### 🟢 Stage 4：有损解码与大小写折叠 (`2 / 2` 已完成 ✅)
+* `[x]` `str_from_utf8_lossy(raw: []u8, mut out: StringBuf) -> i64 ! CharError` — *契约：非法序列替换为 `U+FFFD`，`ensures out.len >= old(out.len)`*
+* `[x]` `char_to_lower_bmp(cp: i64) -> i64` — *契约：基本平面简单小写映射，无映射返回原值*
 
 ---
 
-## 7. `std::str::search` 四阶段 API 清单 (`18 / 24`)
+## 7. `std::str::search` 四阶段 API 清单 (`24 / 24`)
 
 > **意图说明**：`str` 上的子串搜索、分割、替换与修剪自由函数；结果均为对原 `str` 的零拷贝窗口（`StrSliceView` 或下标），仅 `replace*` / `repeat` / `join` / `concat` 写入 `StringBuf`。已有 `StrSliceView.find_byte` / `trim_ascii` / `eq_ignore_ascii_case`（见 §3）与 `parse_*`（见 §3 与 §8）**保留不动、不在此重复添加**；本模块同类功能一律使用 `str_` / `trim_` 前缀自由函数命名以避免 `fn_key` 冲突。
 
@@ -209,19 +209,19 @@
 * `[x]` `str_replace(s: str, from: str, to: str, mut out: StringBuf) -> i64 ! SearchError` — *契约：`requires from.len() > 0 else SearchError.EmptyPattern`，返回替换次数*
 * `[x]` `str_replacen(s: str, from: str, to: str, limit: i64, mut out: StringBuf) -> i64 ! SearchError` — *契约：`requires from.len() > 0 && limit >= 0 else SearchError.EmptyPattern`，替换次数 `<= limit`*
 
-### ⏳ Stage 3：模式修剪、重复与拼接 (`0 / 4` 待完成)
-* `[ ]` `trim_matches(s: str, pat: str) -> str ! SearchError` — *契约：`requires pat.len() > 0 else SearchError.EmptyPattern`，两端反复剥离 `pat`*
-* `[ ]` `trim_start_matches(s: str, pat: str) -> str ! SearchError` — *契约：`requires pat.len() > 0 else SearchError.EmptyPattern`*
-* `[ ]` `str_repeat(s: str, count: i64, mut out: StringBuf) -> i64 ! SearchError` — *契约：`requires count >= 0 else SearchError.OutOfRange`，`ensures out.len == old(out.len) + s.len() * count`*
-* `[ ]` `str_join(parts: []str, sep: str, mut out: StringBuf) -> i64 ! SearchError` — *契约：写入长度等于各段长度和加 `sep.len() * (parts.len() - 1)`*
+### 🟢 Stage 3：模式修剪、重复与拼接 (`4 / 4` 已完成 ✅)
+* `[x]` `trim_matches(s: str, pat: str) -> str ! SearchError` — *契约：`requires pat.len() > 0 else SearchError.EmptyPattern`，两端反复剥离 `pat`*
+* `[x]` `trim_start_matches(s: str, pat: str) -> str ! SearchError` — *契约：`requires pat.len() > 0 else SearchError.EmptyPattern`*
+* `[x]` `str_repeat(s: str, count: i64, mut out: StringBuf) -> i64 ! SearchError` — *契约：`requires count >= 0 else SearchError.OutOfRange`，`ensures out.len == old(out.len) + s.len() * count`*
+* `[x]` `str_join(parts: []str, sep: str, mut out: StringBuf) -> i64 ! SearchError` — *契约：写入长度等于各段长度和加 `sep.len() * (parts.len() - 1)`*
 
-### ⏳ Stage 4：拼接与忽略大小写比较 (`0 / 2` 待完成)
-* `[ ]` `str_concat(parts: []str, mut out: StringBuf) -> i64 ! SearchError` — *契约：等价于 `str_join(parts, "", out)`*
-* `[ ]` `str_eq_ignore_ascii_case(a: str, b: str) -> bool` — *契约：自由函数形式，不依赖 `StrSliceView`；仅折叠 ASCII 字母*
+### 🟢 Stage 4：拼接与忽略大小写比较 (`2 / 2` 已完成 ✅)
+* `[x]` `str_concat(parts: []str, mut out: StringBuf) -> i64 ! SearchError` — *契约：等价于 `str_join(parts, "", out)`*
+* `[x]` `str_eq_ignore_ascii_case(a: str, b: str) -> bool` — *契约：自由函数形式，不依赖 `StrSliceView`；仅折叠 ASCII 字母*
 
 ---
 
-## 8. `std::str::parse` 四阶段 API 清单 (`14 / 19`)
+## 8. `std::str::parse` 四阶段 API 清单 (`19 / 19`)
 
 > **意图说明**：数值/布尔解析与字符串化自由函数。已有 `StrSliceView.parse_i64` / `parse_u64`（§3 Stage 3）是视图局部辅助（需 `raw` 与边界校验），本模块函数直接作用于 `str` 并支持进制；二者保留并存，不互相替代。`FromStr` / `ToStr` 为契约 trait，分别由 `parse_*` 与 `*_to_str` 实现，并与 `std::str::fmt` 的 `ToStr` 特征对齐。
 
@@ -243,18 +243,18 @@
 * `[x]` `parse_i64_auto(s: str) -> i64 ! ParseError` — *契约：识别 `0x` / `0o` / `0b` 前缀并回退十进制*
 * `[x]` `parse_u64_dec(s: str) -> i64 ! ParseError` — *契约：等价于 `parse_u64(s, 10)`*
 
-### ⏳ Stage 3：契约 trait 与宽松解析 (`0 / 3` 待完成)
-* `[ ]` `FromStr.from_str(s: str) -> Self ! ParseError` — *契约：trait 约定，失败必须返回 `ParseError` 而非 panic*
-* `[ ]` `ToStr.to_str(self) -> str` — *契约：trait 约定，与 `std::str::fmt` 的 `ToStr` 为同一特征，不重复声明*
-* `[ ]` `parse_i64_trimmed(s: str, radix: i64) -> i64 ! ParseError` — *契约：先去除两端 ASCII 空白再解析*
+### 🟢 Stage 3：契约 trait 与宽松解析 (`3 / 3` 已完成 ✅)
+* `[x]` `FromStr.from_str(s: str) -> Self ! ParseError` — *契约：trait 约定，失败必须返回 `ParseError` 而非 panic*
+* `[x]` `ToStr.to_str(self) -> str` — *契约：trait 约定，与 `std::str::fmt` 的 `ToStr` 为同一特征，不重复声明*
+* `[x]` `parse_i64_trimmed(s: str, radix: i64) -> i64 ! ParseError` — *契约：先去除两端 ASCII 空白再解析*
 
-### ⏳ Stage 4：f64 精度控制与解析错误定位 (`0 / 2` 待完成)
-* `[ ]` `f64_to_str_prec(val: f64, precision: i64, mut out: StringBuf) -> i64 ! ParseError` — *契约：`requires precision >= 0 && precision <= 17 else ParseError.InvalidPrecision`*
-* `[ ]` `parse_error_offset(s: str, radix: i64) -> i64` — *契约：返回首个非法字节下标，全部合法返回 `-1`*
+### 🟢 Stage 4：f64 精度控制与解析错误定位 (`2 / 2` 已完成 ✅)
+* `[x]` `f64_to_str_prec(val: f64, precision: i64, mut out: StringBuf) -> i64 ! ParseError` — *契约：`requires precision >= 0 && precision <= 17 else ParseError.InvalidPrecision`*
+* `[x]` `parse_error_offset(s: str, radix: i64) -> i64` — *契约：返回首个非法字节下标，全部合法返回 `-1`*
 
 ---
 
-## 9. `std::str::cstr` 四阶段 API 清单 (`13 / 16`)
+## 9. `std::str::cstr` 四阶段 API 清单 (`16 / 16`)
 
 > **意图说明**：以 NUL 结尾的 FFI 字符串；`CStr` 为借用视图，`CString` 为拥有型缓冲（`own`）。与 `std::ffi::c_abi` 配合，仅在 FFI 边界使用，内部文本一律使用 `str`。
 
@@ -275,9 +275,10 @@
 * `[x]` `CStr.to_cstring(self) -> CString` — *契约：深拷贝，`ensures result.len() == self.len()`*
 * `[x]` `CString.as_cstr(self) -> CStr` — *契约：零拷贝借用，`ensures result.len() == self.len()`*
 
-### ⏳ Stage 3：比较与 `c_abi` 集成 (`0 / 2` 待完成)
-* `[ ]` `CStr.equals(self, other: CStr) -> bool` — *契约：逐字节比较至 NUL*
-* `[ ]` `CString.into_raw(own self) -> *u8` — *契约：转移所有权给 `std::ffi::c_abi` 调用方，需 `effects [Ffi]` 配对回收*
+### 🟢 Stage 3：比较与 `c_abi` 集成 (`2 / 2` 已完成 ✅)
+* `[x]` `CStr.equals(self, other: CStr) -> bool` — *契约：逐字节比较至 NUL*
+* `[x]` `CString.into_raw(own self) -> *u8` — *契约：转移所有权给 `std::ffi::c_abi` 调用方，需 `effects [Ffi]` 配对回收*
 
-### ⏳ Stage 4：回收配对 (`0 / 1` 待完成)
-* `[ ]` `CString.from_raw(own p: *u8) -> CString ! CStrError` — *契约：仅接受 `into_raw` 产出的指针，否则 `CStrError.ForeignPointer`*
+### 🟢 Stage 4：回收配对 (`1 / 1` 已完成 ✅)
+* `[x]` `CString.from_raw(own p: *u8) -> CString ! CStrError` — *契约：仅接受 `into_raw` 产出的指针，否则 `CStrError.ForeignPointer`*
+

@@ -234,4 +234,51 @@ impl File {
         self.synced = 0;
         Ok(new_len)
     }
+
+    pub fn read_string(path: PathBuf) -> Result<String, FsError> {
+        if path.depth <= 0 {
+            return Err(FsError::NotFound);
+        }
+        if path.readable != 1 {
+            return Err(FsError::PermissionDenied);
+        }
+        if path.initial_len == 0 {
+            Ok(String::new())
+        } else {
+            Ok(String::from("ok"))
+        }
+    }
+
+    pub fn write_string(path: PathBuf, data: &str) -> Result<i64, FsError> {
+        if path.depth <= 0 {
+            return Err(FsError::NotFound);
+        }
+        if path.readable != 1 {
+            return Err(FsError::PermissionDenied);
+        }
+        Ok(data.len() as i64)
+    }
+
+    pub fn copy_file(from: PathBuf, to: PathBuf) -> Result<i64, FsError> {
+        if from.depth <= 0 || to.depth <= 0 {
+            return Err(FsError::NotFound);
+        }
+        if from.readable != 1 || to.readable != 1 {
+            return Err(FsError::PermissionDenied);
+        }
+        Ok(from.initial_len)
+    }
+
+    pub fn write_atomic(path: PathBuf, data: &str) -> Result<i64, FsError> {
+        Self::write_string(path, data)
+    }
+
+    pub fn try_lock_exclusive(&mut self) -> Result<bool, FsError> {
+        if self.open_flag != 1 {
+            return Err(FsError::Closed);
+        }
+        self.synced = 1;
+        Ok(true)
+    }
 }
+

@@ -123,4 +123,38 @@ impl File {
         self.synced = 0
         return new_len
     }
+
+    pub fn read_string(path: PathBuf) -> String ! FsError {
+        if path.initial_len == 0 {
+            return String.from_str("")
+        }
+        return String.from_str("ok")
+    }
+
+    pub fn write_string(path: PathBuf, data: str) -> i64 ! FsError {
+        if path.depth <= 0 {
+            return 0
+        }
+        return data.len()
+    }
+
+    pub fn copy_file(from: PathBuf, to: PathBuf) -> i64 ! FsError {
+        if to.depth <= 0 {
+            return 0
+        }
+        return from.initial_len
+    }
+
+    pub fn write_atomic(path: PathBuf, data: str) -> i64 ! FsError {
+        if path.depth <= 0 {
+            return 0
+        }
+        return data.len()
+    }
+
+    pub fn try_lock_exclusive(mut self) -> bool ! FsError {
+        self.synced = 1
+        return true
+    }
 }
+

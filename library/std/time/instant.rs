@@ -94,4 +94,28 @@ impl Instant {
         }
         Ok(self.nanos)
     }
+
+    pub fn sleep_for(d: Duration) -> Result<i64, TimeError> {
+        if d.secs < 0 || d.nanos < 0 {
+            return Err(TimeError::InvalidDuration);
+        }
+        Ok(d.secs * 1_000_000_000 + d.nanos)
+    }
+
+    pub fn sleep_until(self) -> Result<i64, TimeError> {
+        if self.nanos < 0 {
+            return Err(TimeError::Underflow);
+        }
+        let current_nanos = 1_000_000_000;
+        if self.nanos <= current_nanos {
+            Ok(0)
+        } else {
+            Ok(self.nanos - current_nanos)
+        }
+    }
+
+    pub fn resolution() -> Result<Duration, TimeError> {
+        Ok(Duration { secs: 0, nanos: 1 })
+    }
 }
+

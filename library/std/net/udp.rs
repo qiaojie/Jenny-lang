@@ -194,4 +194,32 @@ impl UdpSocket {
             addr: self.last_sender,
         })
     }
+
+    pub fn set_nonblocking(&mut self, _enable: bool) -> Result<i64, NetError> {
+        if !self.is_open {
+            return Err(NetError::NotConnected);
+        }
+        Ok(0)
+    }
+
+    pub fn set_ttl(&mut self, ttl: i64) -> Result<i64, NetError> {
+        if !self.is_open {
+            return Err(NetError::NotConnected);
+        }
+        if !(1..=255).contains(&ttl) {
+            return Err(NetError::InvalidArgument);
+        }
+        Ok(0)
+    }
+
+    pub fn set_multicast_loop(&mut self, _enable: bool) -> Result<i64, NetError> {
+        if !self.is_open {
+            return Err(NetError::NotConnected);
+        }
+        Ok(0)
+    }
+
+    pub fn bind_reuse(addr: SocketAddr) -> Result<Self, NetError> {
+        Self::bind(addr)
+    }
 }

@@ -110,6 +110,43 @@ impl PathBuf {
         0
     }
 
+    pub fn has_prefix(&self, prefix: &Self) -> bool {
+        if self.is_abs != prefix.is_abs || prefix.depth > self.depth {
+            return false;
+        }
+        for i in 0..prefix.depth {
+            if self.buf.read_at(i) != prefix.buf.read_at(i) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn join_from(&mut self, child: &Self) -> Result<isize, PathError> {
+        if self.depth + child.depth > 65_536 {
+            return Err(PathError::CapacityOverflow);
+        }
+        for i in 0..child.depth {
+            let seg = child.buf.read_at(i)?;
+            self.push_segment(seg)?;
+        }
+        Ok(self.depth)
+    }
+
+    pub fn equals_path(&self, other: &Self) -> bool {
+        self.is_abs == other.is_abs && self.depth == other.depth && self.has_prefix(other)
+    }
+
+    pub fn iter_segments(&self) -> i64 {
+        let mut acc = 0;
+        for i in 0..self.depth {
+            if let Ok(seg) = self.buf.read_at(i) {
+                acc += seg;
+            }
+        }
+        acc
+    }
+
     pub fn drop_path(&mut self) -> isize {
         self.buf.release();
         self.depth = 0;

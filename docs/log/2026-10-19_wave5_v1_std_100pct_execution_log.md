@@ -22,4 +22,12 @@
   1. **Group A (`Layer 2 Stage 3+4 Builder`)**：`std::collections` (+18 $\rightarrow$ `95/95 = 100%`)、`std::str` (+33 $\rightarrow$ `161/161 = 100%`)、`std::rand` (+7 $\rightarrow$ `32/32 = 100%`)，合计 **58 APIs**；
   2. **Group B (`Layer 3 Stream Time Fs Stage 3+4 Builder`)**：`std::io` (+11 $\rightarrow$ `51/51 = 100%`)、`std::codec` (+1 $\rightarrow$ `16/16 = 100%`)、`std::time` (+10 $\rightarrow$ `45/45 = 100%`)、`std::fs` (+12 $\rightarrow$ `54/54 = 100%`)，合计 **34 APIs**；
   3. **Group C (`Layer 3 Env Process Net Stage 3+4 Builder`)**：`std::env` (+6 $\rightarrow$ `30/30 = 100%`)、`std::process` (+9 $\rightarrow$ `37/37 = 100%`)、`std::net` (+15 $\rightarrow$ `62/62 = 100%`)，合计 **30 APIs**。
+* **Step 5.2 验收结果**：10 大中高层子域（30 个模块、122 个 API）全部达成 **`100.0%` 四阶段完备率**，全库进度由 `1,029 / 1,176` (`87.50%`) 跃升至 **`1,151 / 1,176` (`97.87%`)**（19/21 大子域已 100% 完备，Stage 3 `148 / 165` [`89.70%`]、Stage 4 `73 / 81` [`90.12%`]）。
+
+---
+
+## 3. Step 5.3：`std::thread` 与 `std::fiber` Stage 3 + Stage 4 全量落地（2 大子域、8 个模块、25 个 API $\rightarrow$ `1,176 / 1,176 = 100.00%` 全库大一统收口）
+
+* 完成 `std::thread`（`atomic`, `os_thread`, `sync`, `os_sync` — +12 APIs $\rightarrow$ `56/56 = 100%`）与 `std::fiber`（`task`, `channel`, `sync`, `parallel` — +13 APIs $\rightarrow$ `64/64 = 100%`）的 Stage 3 + Stage 4 API，达成 **21 大子域、64 个模块、`1,176 / 1,176` (`100.00%`) 全量完备**。
+
 

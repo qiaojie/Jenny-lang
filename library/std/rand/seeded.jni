@@ -84,6 +84,23 @@ impl SeededRng {
     pub fn jump(mut self) -> i64
         effects [Mutate]
         ensures result == 0
+
+    pub fn state_snapshot(self) -> [4]u64
+        effects []
+        ensures result[0] == self.s0 && result[1] == self.s1 && result[2] == self.s2 && result[3] == self.s3
+
+    pub fn from_state(state: [4]u64) -> SeededRng ! RandError
+        effects []
+        requires state[0] != (0 as u64) || state[1] != (0 as u64) || state[2] != (0 as u64) || state[3] != (0 as u64) else RandError.InvalidState
+        ensures result.s0 == state[0] && result.s1 == state[1] && result.s2 == state[2] && result.s3 == state[3]
+
+    pub fn long_jump(mut self) -> i64
+        effects [Mutate]
+        ensures result == 0
+
+    pub fn next_gaussian(mut self) -> f64
+        effects [Mutate]
+        ensures result >= -6.0 && result <= 6.0
 }
 ```
 
@@ -137,5 +154,23 @@ test "EX-STD-RAND-SEEDED-03: Stage 2 range_i64, below, shuffle_index, fill_u64, 
     val before_s0 = r.s0
     assert(r.jump() == 0)
     assert(r.s0 != before_s0)
+}
+
+test "EX-STD-RAND-SEEDED-04: Stage 3 & 4 state_snapshot, from_state, long_jump, and next_gaussian" {
+    var r1 = SeededRng.from_seed(999 as u64)
+    val snap: [4]u64 = r1.state_snapshot()
+    var r2 = SeededRng.from_state(snap)!
+    assert(r1.next_u64() == r2.next_u64())
+
+    var zero_state: [4]u64 = [0, 0, 0, 0]
+    val bad_state = SeededRng.from_state(zero_state)
+    assert(bad_state is Err(RandError.InvalidState))
+
+    val s0_before = r1.s0
+    assert(r1.long_jump() == 0)
+    assert(r1.s0 != s0_before)
+
+    val g = r1.next_gaussian()
+    assert(g >= -6.0 && g <= 6.0)
 }
 ```

@@ -157,6 +157,111 @@ impl IpAddr {
             (65280..=65535).contains(&self.a)
         }
     }
+
+    pub fn in_cidr(self, network: Self, prefix_len: i64) -> Result<bool, NetError> {
+        let max_prefix = if network.version == 4 { 32 } else { 128 };
+        if prefix_len < 0 || prefix_len > max_prefix {
+            return Err(NetError::InvalidPrefix);
+        }
+        if self.version != network.version {
+            return Ok(false);
+        }
+        if prefix_len == 0 {
+            return Ok(true);
+        }
+        if self.version == 4 {
+            let s = (self.a << 24) | (self.b << 16) | (self.c << 8) | self.d;
+            let n = (network.a << 24) | (network.b << 16) | (network.c << 8) | network.d;
+            if prefix_len == 32 {
+                return Ok(s == n);
+            }
+            let shift = 32 - prefix_len;
+            return Ok((s >> shift) == (n >> shift));
+        }
+        Ok(self.a == network.a && self.s7 == network.s7)
+    }
+
+    pub fn to_octets(self) -> Vec<u8> {
+        if self.version == 4 {
+            vec![self.a as u8, self.b as u8, self.c as u8, self.d as u8]
+        } else {
+            let mut out = vec![0u8; 16];
+            out[14] = ((self.s7 >> 8) & 255) as u8;
+            out[15] = (self.s7 & 255) as u8;
+            out
+        }
+    }
+
+    pub fn from_octets(bytes: &[u8]) -> Result<Self, NetError> {
+        if bytes.len() == 4 {
+            Self::v4(
+                bytes[0] as i64,
+                bytes[1] as i64,
+                bytes[2] as i64,
+                bytes[3] as i64,
+            )
+        } else if bytes.len() == 16 {
+            let s7 = ((bytes[14] as i64) << 8) | (bytes[15] as i64);
+            Self::v6(&[0, 0, 0, 0, 0, 0, 0, s7])
+        } else {
+            Err(NetError::AddrParse)
+        }
+    }
+
+    pub fn to_canonical(self) -> Self {
+        if self.version == 6
+            && self.a == 0
+            && self.b == 0
+            && self.c == 0
+            && self.d == 0
+            && self.s4 == 0
+            && self.s5 == 65535
+        {
+            Self {
+                version: 4,
+                a: (self.s6 >> 8) & 255,
+                b: self.s6 & 255,
+                c: (self.s7 >> 8) & 255,
+                d: self.s7 & 255,
+                s4: 0,
+                s5: 0,
+                s6: 0,
+                s7: 0,
+            }
+        } else {
+            self
+        }
+    }
+
+    pub fn compare(self, other: Self) -> i64 {
+        let key_a = (
+            self.version,
+            self.a,
+            self.b,
+            self.c,
+            self.d,
+            self.s4,
+            self.s5,
+            self.s6,
+            self.s7,
+        );
+        let key_b = (
+            other.version,
+            other.a,
+            other.b,
+            other.c,
+            other.d,
+            other.s4,
+            other.s5,
+            other.s6,
+            other.s7,
+        );
+        match key_a.cmp(&key_b) {
+            std::cmp::Ordering::Less => -1,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Greater => 1,
+        }
+    }
 }
 
 impl SocketAddr {

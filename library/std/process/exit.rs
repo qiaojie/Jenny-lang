@@ -1,9 +1,14 @@
-// Rust reference baseline for std::process::exit (Stage 1 + Stage 2: 11 APIs)
+// Rust reference baseline for std::process::exit (Stage 1 ~ Stage 4: 14 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcessError {
     InvalidExitCode,
     HookFailed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnyError {
+    pub code: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +45,19 @@ impl ExitCode {
     pub fn equals(&self, other: ExitCode) -> bool {
         self.raw == other.raw
     }
+
+    pub fn usage_error() -> Self {
+        Self { raw: 2 }
+    }
+
+    pub fn from_error(e: AnyError) -> Self {
+        let c = if (1..=255).contains(&e.code) {
+            e.code
+        } else {
+            1
+        };
+        Self { raw: c }
+    }
 }
 
 impl Process {
@@ -65,5 +83,12 @@ impl Process {
 
     pub fn exit_with_message(msg: &str, code: ExitCode) -> i32 {
         (msg.len() as i64 + code.raw) as i32
+    }
+
+    pub fn set_panic_exit_code(code: ExitCode) -> Result<i64, ProcessError> {
+        if code.raw <= 0 {
+            return Err(ProcessError::InvalidExitCode);
+        }
+        Ok(code.raw)
     }
 }

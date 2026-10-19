@@ -74,6 +74,20 @@ impl TcpListener {
     pub fn close(self) -> i64 {
         0
     }
+
+    pub fn set_nonblocking(&mut self, _enable: bool) -> Result<i64, NetError> {
+        if !self.is_open {
+            return Err(NetError::NotConnected);
+        }
+        Ok(0)
+    }
+
+    pub fn bind_reuse(addr: SocketAddr, backlog: i64) -> Result<Self, NetError> {
+        if backlog <= 0 {
+            return Err(NetError::InvalidArgument);
+        }
+        Self::bind(addr)
+    }
 }
 
 impl TcpStream {
@@ -200,5 +214,44 @@ impl TcpStream {
             return Err(NetError::NotConnected);
         }
         Ok(self.local_ep)
+    }
+
+    pub fn set_nonblocking(&mut self, _enable: bool) -> Result<i64, NetError> {
+        if !self.is_open {
+            return Err(NetError::NotConnected);
+        }
+        Ok(0)
+    }
+
+    pub fn set_keepalive(&mut self, interval: Option<Duration>) -> Result<i64, NetError> {
+        if !self.is_open {
+            return Err(NetError::NotConnected);
+        }
+        if let Some(d) = interval {
+            if d.secs == 0 && d.nanos == 0 {
+                return Err(NetError::InvalidArgument);
+            }
+        }
+        Ok(0)
+    }
+
+    pub fn peek(&self, buf: &mut RawBuf, max: i64) -> Result<i64, NetError> {
+        if !self.is_open {
+            return Err(NetError::NotConnected);
+        }
+        if max < 0 || max > buf.cap {
+            return Err(NetError::InvalidArgument);
+        }
+        let n = self.pending_bytes.min(max);
+        buf.len = n;
+        Ok(n)
+    }
+
+    pub fn take_error(&mut self) -> Option<NetError> {
+        if self.is_open {
+            None
+        } else {
+            Some(NetError::NotConnected)
+        }
     }
 }

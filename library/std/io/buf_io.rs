@@ -118,6 +118,36 @@ impl BufChannel {
         0
     }
 
+    pub fn reserve(&mut self, additional: isize) -> Result<isize, BufIoError> {
+        if additional < 0 || self.write_pos + additional > 1_048_576 {
+            return Err(BufIoError::CapacityOverflow);
+        }
+        let target = self.write_pos + additional;
+        if target > self.buf.capacity() {
+            self.buf.grow(target)?;
+        }
+        Ok(self.buf.capacity())
+    }
+
+    pub fn write_repeat_frame(&mut self, payload: i64, count: isize) -> Result<isize, BufIoError> {
+        if count < 0 || self.write_pos + count > 1_048_576 {
+            return Err(BufIoError::CapacityOverflow);
+        }
+        for _ in 0..count {
+            self.write_frame(payload)?;
+        }
+        Ok(self.write_pos - self.read_pos)
+    }
+
+    pub fn drain_count(&mut self, count: isize) -> Result<isize, BufIoError> {
+        if count < 0 || self.read_pos + count > self.write_pos {
+            return Err(BufIoError::BufferUnderflow);
+        }
+        self.read_pos += count;
+        self.flushed_count += count;
+        Ok(count)
+    }
+
     pub fn drop_channel(&mut self) -> isize {
         self.buf.release();
         self.read_pos = 0;

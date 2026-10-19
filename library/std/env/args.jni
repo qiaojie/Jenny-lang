@@ -2,7 +2,7 @@
 
 `std::env::args` 提供进程命令行参数的一次性快照捕获与零分配纯函数查询：
 1. **副作用显式边界 (`effects [Env]`)**：仅 `Args.capture()` 触达操作系统环境并声明 `effects [Env]`（沙箱默认捕获 4 参数快照 `["jenny", "--mode", "fast", "input.jn"]`）；捕获后的 `Args` 为不可变值语义（带游标 `cursor`），其余查询器均为纯函数；
-2. **契约化边界与轻量选项解析**：`Args.get` 通过 `requires idx >= 0 && idx < self.count else EnvError.IndexOutOfBounds` 静态与动态拦截越界；Stage 2 提供 `contains`、`index_of`、`option_value`（支持 `"--mode"` 空格分立与 `"--mode=fast"` 等号内联两种形式，未命中 `"--unknown"` 返回 `none`）及 `positional` 位置参数提取。
+2. **契约化边界与轻量选项解析**：`Args.get` 通过 `requires idx >= 0 && idx < self.count else EnvError.IndexOutOfBounds` 静态与动态拦截越界；Stage 2 ~ Stage 4 提供 `contains`、`index_of`、`option_value`、`option_i64`（存在但非整数时返回 `EnvError.InvalidValue`）、`after_double_dash`（提取首个 `"--"` 之后的原始参数）、`positional` 位置参数提取及 `get_raw` 原始字节视图。
 
 ```jenny_decl
 module std_env_args
@@ -66,6 +66,18 @@ impl Args {
     pub fn positional(self) -> []str
         effects []
         ensures result.len() <= self.count
+
+    pub fn option_i64(self, name: str) -> i64? ! EnvError
+        effects []
+
+    pub fn after_double_dash(self) -> []str
+        effects []
+        ensures result.len() <= self.count
+
+    pub fn get_raw(self, idx: i64) -> []u8 ! EnvError
+        effects []
+        requires idx >= 0 && idx < self.count else EnvError.IndexOutOfBounds
+        ensures result.len() >= 0
 }
 ```
 
@@ -123,11 +135,38 @@ test "EX-STD-ENV-ARGS-03: Stage 2 contains, index_of, option_value (--key val & 
     val opt_none = args.option_value("--unknown")
     assert(!opt_none.has_val)
 
-    val inline_args = Args { a0: "jenny", a1: "--mode=fast", a2: "input.jn", a3: "", count: 3, cursor: 0 }
+    val inline_args = Args { a0: "jenny", a1: "--mode=fast", a2: "input.jn", a3: "end", count: 3, cursor: 0 }
     val opt2 = inline_args.option_value("--mode")
     assert(opt2.has_val && opt2.val == "fast")
 
     val pos = args.positional()
     assert(pos.len() == 2)
+}
+
+test "EX-STD-ENV-ARGS-04: Stage 3 & 4 option_i64, after_double_dash, and get_raw" {
+    val args = Args.capture()!
+    val bad_num = args.option_i64("--mode")
+    assert(bad_num is Err(EnvError.InvalidValue))
+
+    val miss_num = args.option_i64("--unknown")!
+    assert(!miss_num.has_val)
+
+    val raw0 = args.get_raw(0)!
+    assert(raw0.len() == 5)
+    val raw2 = args.get_raw(2)!
+    assert(raw2.len() == 4)
+    val raw_oob = args.get_raw(4)
+    assert(raw_oob is Err(EnvError.IndexOutOfBounds))
+
+    val no_dash = args.after_double_dash()
+    assert(no_dash.len() == 0)
+
+    val num_args = Args { a0: "jenny", a1: "--jobs=8", a2: "tail.jn", a3: "end", count: 4, cursor: 0 }
+    val jobs = num_args.option_i64("--jobs")!
+    assert(jobs.has_val && jobs.val == 8)
+
+    val dash_args = Args { a0: "jenny", a1: "--mode=fast", a2: "--", a3: "tail.jn", count: 4, cursor: 0 }
+    val after = dash_args.after_double_dash()
+    assert(after.len() == 1)
 }
 ```

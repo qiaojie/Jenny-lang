@@ -168,5 +168,57 @@ impl StringBuf {
         }
         return self.len
     }
+
+    pub fn push_utf8_codepoint(mut self, cp: i64) -> i64 ! StringError {
+        if self.len + 4 > self.buf.cap {
+            self.buf.grow(self.len + 4)?
+        }
+        val b80 = 64 + 64
+        if cp <= 127 {
+            self.buf.write_at(self.len, cp)?
+            self.len += 1
+            return self.len
+        }
+        if cp <= 2047 {
+            self.buf.write_at(self.len, 192 | (cp >> 6))?
+            self.buf.write_at(self.len + 1, b80 | (cp & 63))?
+            self.len += 2
+            return self.len
+        }
+        if cp <= 65535 {
+            self.buf.write_at(self.len, 224 | (cp >> 12))?
+            self.buf.write_at(self.len + 1, b80 | ((cp >> 6) & 63))?
+            self.buf.write_at(self.len + 2, b80 | (cp & 63))?
+            self.len += 3
+            return self.len
+        }
+        self.buf.write_at(self.len, 240 | (cp >> 18))?
+        self.buf.write_at(self.len + 1, b80 | ((cp >> 12) & 63))?
+        self.buf.write_at(self.len + 2, b80 | ((cp >> 6) & 63))?
+        self.buf.write_at(self.len + 3, b80 | (cp & 63))?
+        self.len += 4
+        return self.len
+    }
+
+    pub fn shrink_to_fit(mut self) -> i64 ! StringError {
+        if self.buf.cap == self.len {
+            return self.buf.cap
+        }
+        if self.len == 0 {
+            self.buf.release()
+            return 0
+        }
+        var next_buf = RawBuf.new(self.len)?
+        var i = 0
+        while i < self.len {
+            val b = self.buf.read_at(i)?
+            next_buf.write_at(i, b)?
+            i += 1
+        }
+        self.buf.release()
+        self.buf = next_buf
+        return self.buf.cap
+    }
 }
+
 

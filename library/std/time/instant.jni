@@ -73,6 +73,20 @@ impl Instant {
         effects []
         requires self.nanos >= 0 else TimeError.Overflow
         ensures result == self.nanos && result >= 0
+
+    pub fn sleep_for(d: Duration) -> i64 ! TimeError
+        effects [IO]
+        requires d.secs >= 0 && d.nanos >= 0 else TimeError.InvalidDuration
+        ensures result >= d.secs * 1000000000 + d.nanos
+
+    pub fn sleep_until(self) -> i64 ! TimeError
+        effects [IO]
+        requires self.nanos >= 0 else TimeError.Underflow
+        ensures result >= 0
+
+    pub fn resolution() -> Duration ! TimeError
+        effects [IO]
+        ensures result.secs == 0 && result.nanos == 1
 }
 ```
 
@@ -132,4 +146,22 @@ test "EX-STD-TIME-INST-03: Instant Stage 2 saturating_duration_since, is_before,
     val raw1 = t1.as_raw_nanos()!
     assert(raw1 > raw0)
 }
+
+test "EX-STD-TIME-INST-04: Instant Stage 3 and Stage 4 sleep_for, sleep_until, and resolution" {
+    val d = Duration.from_millis(15)!
+    val slept = Instant.sleep_for(d)!
+    assert(slept == 15000000)
+
+    val t0 = Instant.now()!
+    val target = t0.checked_add(d)!
+    val waited = target.sleep_until()!
+    assert(waited == 15000000)
+
+    val past_waited = t0.sleep_until()!
+    assert(past_waited == 0)
+
+    val res = Instant.resolution()!
+    assert(res.as_secs() == 0 && res.subsec_nanos() == 1)
+}
 ```
+

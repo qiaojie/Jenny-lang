@@ -81,4 +81,25 @@ impl EntropyRng {
     pub fn available(self) -> bool {
         return self.is_open
     }
+
+    pub fn fill_u64(mut self, mut buf: []u64) -> i64 ! RandError {
+        val n = buf.len()
+        var i: i64 = 0
+        while i < n {
+            val r = self.next_u64()!
+            buf[i] = r
+            i = i + 1
+        }
+        return n
+    }
+
+    pub fn is_blocking(self) -> bool {
+        return false
+    }
+
+    pub fn health_check(mut self) -> bool ! RandError {
+        val a = self.next_u64()!
+        val b = self.next_u64()!
+        return a != b && (a != (0 as u64) || b != (0 as u64))
+    }
 }

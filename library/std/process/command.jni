@@ -64,6 +64,10 @@ pub struct Child {
 impl ExitStatus {
     pub fn code(self) -> i64?
         effects []
+
+    pub fn success(self) -> bool
+        effects []
+        ensures result == (!self.signaled && self.raw_code == 0)
 }
 
 impl Command {
@@ -107,6 +111,14 @@ impl Command {
     pub fn output(own self) -> Output ! ProcessError
         effects [Process, IO, Mutate]
         ensures result.exit_code == 0 && result.stdout_len >= 0
+
+    pub fn status(own self) -> ExitStatus ! ProcessError
+        effects [Process, Mutate]
+        ensures result.raw_code == 0 && !result.signaled
+
+    pub fn new_process_group(mut self) -> i64
+        effects [Mutate]
+        ensures result == 1
 }
 
 impl Child {
@@ -135,6 +147,20 @@ impl Child {
         requires self.stdout_pipe else ProcessError.PipeNotConfigured
         requires max >= 0 && max <= buf.cap else ProcessError.InvalidArgument
         ensures result >= 0 && result <= max
+
+    pub fn close_stdin(mut self) -> i64 ! ProcessError
+        effects [Process, IO, Mutate]
+        requires self.stdin_pipe else ProcessError.PipeNotConfigured
+        ensures !self.stdin_pipe && result == 0
+
+    pub fn wait_timeout(mut self, ms: i64) -> ExitStatus? ! ProcessError
+        effects [Process, Mutate]
+        requires ms >= 0 else ProcessError.InvalidArgument
+
+    pub fn send_signal(mut self, sig: i64) -> i64 ! ProcessError
+        effects [Process, Mutate]
+        requires sig > 0 && sig <= 64 else ProcessError.InvalidArgument
+        ensures !self.running && self.signaled && result == 0
 }
 ```
 
@@ -208,5 +234,40 @@ test "EX-STD-PROCESS-CMD-03: Stage 2 stdin_piped, stderr_piped, write_stdin, rea
 
     rbuf.release()
     assert(active_native_boxes() == 0)
+}
+
+test "EX-STD-PROCESS-CMD-04: Stage 3 & 4 ExitStatus.success, close_stdin, wait_timeout, Command.status, new_process_group, and send_signal" {
+    var cmd = Command.new("jenny")
+    assert(cmd.new_process_group() == 1)
+    assert(cmd.stdin_piped() == 1)
+
+    var child = cmd.spawn()!
+    assert(child.close_stdin()! == 0)
+    val e_close_again = child.close_stdin()
+    assert(e_close_again is Err(ProcessError.PipeNotConfigured))
+
+    val e_neg_ms = child.wait_timeout(-1)
+    assert(e_neg_ms is Err(ProcessError.InvalidArgument))
+
+    val wt_zero = child.wait_timeout(0)!
+    assert(!wt_zero.has_val)
+
+    val wt_done = child.wait_timeout(100)!
+    assert(wt_done.has_val)
+    val st_ok: ExitStatus = wt_done.val
+    assert(st_ok.success())
+    val _ = child.wait()!
+
+    val cmd2 = Command.new("jenny")
+    var child2 = cmd2.spawn()!
+    val e_sig = child2.send_signal(0)
+    assert(e_sig is Err(ProcessError.InvalidArgument))
+    assert(child2.send_signal(15)! == 0)
+    val st_sig = child2.wait()!
+    assert(!st_sig.success())
+
+    val cmd_st = Command.new("jenny")
+    val direct_st = cmd_st.status()!
+    assert(direct_st.success())
 }
 ```

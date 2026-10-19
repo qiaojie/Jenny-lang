@@ -21,14 +21,14 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (扩展) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::time::duration`** | [`duration.jni`](./duration.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 1` ⏳ | **13 / 17** (`76.5%`) |
-| **`std::time::instant`** | [`instant.jni`](./instant.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **11 / 14** (`78.6%`) |
-| **`std::time::clock`** | [`clock.jni`](./clock.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **11 / 14** (`78.6%`) |
-| **子域合计** | **3 个模块** | **`22 / 22` (100%)** | **`13 / 13` (100%)** | **`0 / 7` (0%)** | **`0 / 3` (0%)** | **`35 / 45` (`77.8%`)** |
+| **`std::time::duration`** | [`duration.jni`](./duration.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `3 / 3` ✅ | `1 / 1` ✅ | **17 / 17** (`100%`) |
+| **`std::time::instant`** | [`instant.jni`](./instant.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **14 / 14** (`100%`) |
+| **`std::time::clock`** | [`clock.jni`](./clock.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **14 / 14** (`100%`) |
+| **子域合计** | **3 个模块** | **`22 / 22` (100%)** | **`13 / 13` (100%)** | **`7 / 7` (100%)** | **`3 / 3` (100%)** | **`45 / 45` (`100%`)** |
 
 ---
 
-## 3. `std::time::duration` 四阶段 API 清单 (`13 / 17`)
+## 3. `std::time::duration` 四阶段 API 清单 (`17 / 17`)
 
 ### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
 * `[x]` `Duration.new(secs: i64, nanos: i64) -> Duration ! TimeError` — *契约：`requires secs >= 0 && nanos >= 0 && nanos < 1000000000 else TimeError.InvalidDuration`*
@@ -48,17 +48,17 @@
 * `[x]` `Duration.from_micros(us: i64) -> Duration ! TimeError` — *契约：`requires us >= 0 else TimeError.InvalidDuration`*
 * `[x]` `Duration.compare(self, other: Duration) -> i64` — *契约：`ensures result == -1 || result == 0 || result == 1`*
 
-### ⏳ Stage 3：除法、饱和运算与浮点秒互转 (`0 / 3` 待完成)
-* `[ ]` `Duration.div_i64(self, divisor: i64) -> Duration ! TimeError` — *契约：`requires divisor > 0 else TimeError.InvalidDuration`*
-* `[ ]` `Duration.saturating_sub(self, other: Duration) -> Duration` — *契约：`ensures self < other ==> result.is_zero()`*
-* `[ ]` `Duration.as_secs_f64(self) -> f64` — *契约：`ensures result >= 0.0`*
+### ✅ Stage 3：除法、饱和运算与浮点秒互转 (`3 / 3` 已完成)
+* `[x]` `Duration.div_i64(self, divisor: i64) -> Duration ! TimeError` — *契约：`requires divisor > 0 else TimeError.InvalidDuration`*
+* `[x]` `Duration.saturating_sub(self, other: Duration) -> Duration` — *契约：`ensures self < other ==> result.is_zero()`*
+* `[x]` `Duration.as_secs_f64(self) -> f64` — *契约：`ensures result >= 0.0`*
 
-### ⏳ Stage 4：v1.0 加固：人类可读格式化 (`0 / 1` 待完成)
-* `[ ]` `Duration.to_human_string(self) -> String` — *契约：`ensures result.len() > 0`，与 `std::str::fmt` 的 `ToStr` 约定兼容*
+### ✅ Stage 4：v1.0 加固：人类可读格式化 (`1 / 1` 已完成)
+* `[x]` `Duration.to_human_string(self) -> String` — *契约：`ensures result.len() > 0`，与 `std::str::fmt` 的 `ToStr` 约定兼容*
 
 ---
 
-## 4. `std::time::instant` 四阶段 API 清单 (`11 / 14`)
+## 4. `std::time::instant` 四阶段 API 清单 (`14 / 14`)
 
 ### ✅ Stage 1：最小契约骨架 (`7 / 7` 已完成)
 * `[x]` `Instant.now() -> Instant ! TimeError` — *契约：`ensures` 单调不减；副作用：[IO]*
@@ -76,16 +76,16 @@
 * `[x]` `Instant.is_after(self, other: Instant) -> bool` — *契约：`ensures result == (self.compare(other) > 0)`*
 * `[x]` `Instant.as_raw_nanos(self) -> i64 ! TimeError` — *契约：`requires 原始计数不溢出 i64 else TimeError.Overflow`；仅用于调试，不得跨进程比较*
 
-### ⏳ Stage 3：计时辅助与睡眠 (`0 / 2` 待完成)
-* `[ ]` `Instant.sleep_for(d: Duration) -> i64 ! TimeError` — *契约：返回实际睡眠纳秒数 `>= d`；副作用：[IO]*
-* `[ ]` `Instant.sleep_until(self) -> i64 ! TimeError` — *契约：返回时 `Instant.now() >= self`；副作用：[IO]*
+### ✅ Stage 3：计时辅助与睡眠 (`2 / 2` 已完成)
+* `[x]` `Instant.sleep_for(d: Duration) -> i64 ! TimeError` — *契约：返回实际睡眠纳秒数 `>= d`；副作用：[IO]*
+* `[x]` `Instant.sleep_until(self) -> i64 ! TimeError` — *契约：返回时 `Instant.now() >= self`；副作用：[IO]*
 
-### ⏳ Stage 4：v1.0 加固：时钟分辨率查询 (`0 / 1` 待完成)
-* `[ ]` `Instant.resolution() -> Duration ! TimeError` — *契约：`ensures result > Duration.zero()`；副作用：[IO]*
+### ✅ Stage 4：v1.0 加固：时钟分辨率查询 (`1 / 1` 已完成)
+* `[x]` `Instant.resolution() -> Duration ! TimeError` — *契约：`ensures result > Duration.zero()`；副作用：[IO]*
 
 ---
 
-## 5. `std::time::clock` 四阶段 API 清单 (`11 / 14`)
+## 5. `std::time::clock` 四阶段 API 清单 (`14 / 14`)
 
 ### ✅ Stage 1：最小契约骨架 (`7 / 7` 已完成)
 * `[x]` `SystemTime.now() -> SystemTime ! TimeError` — *契约：读取墙上时钟，可能回拨；副作用：[IO]*
@@ -103,9 +103,10 @@
 * `[x]` `SystemTime.checked_sub(self, d: Duration) -> SystemTime ! TimeError` — *契约：下溢时 `TimeError.Underflow`（纯函数）*
 * `[x]` `SystemTime.equals(self, other: SystemTime) -> bool` — *契约：自反、对称、传递（纯函数）*
 
-### ⏳ Stage 3：ISO-8601 / RFC 3339 互转 (`0 / 2` 待完成)
-* `[ ]` `SystemTime.to_rfc3339_utc(self) -> String ! TimeError` — *契约：`ensures` 输出形如 `YYYY-MM-DDTHH:MM:SSZ`（纯函数）*
-* `[ ]` `SystemTime.parse_rfc3339(s: str) -> SystemTime ! TimeError` — *契约：`requires` 合法 RFC 3339 else `TimeError.ParseFailed`（纯函数）*
+### ✅ Stage 3：ISO-8601 / RFC 3339 互转 (`2 / 2` 已完成)
+* `[x]` `SystemTime.to_rfc3339_utc(self) -> String ! TimeError` — *契约：`ensures` 输出形如 `YYYY-MM-DDTHH:MM:SSZ`（纯函数）*
+* `[x]` `SystemTime.parse_rfc3339(s: str) -> SystemTime ! TimeError` — *契约：`requires` 合法 RFC 3339 else `TimeError.ParseFailed`（纯函数）*
 
-### ⏳ Stage 4：v1.0 加固：时区偏移查询 (`0 / 1` 待完成)
-* `[ ]` `SystemTime.local_utc_offset_secs() -> i64 ! TimeError` — *契约：`ensures result >= -86400 && result <= 86400`；副作用：[IO]*
+### ✅ Stage 4：v1.0 加固：时区偏移查询 (`1 / 1` 已完成)
+* `[x]` `SystemTime.local_utc_offset_secs() -> i64 ! TimeError` — *契约：`ensures result >= -86400 && result <= 86400`；副作用：[IO]*
+

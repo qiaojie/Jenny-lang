@@ -72,6 +72,17 @@ impl TcpListener {
     pub fn close(own self) -> i64
         effects [Net]
         ensures result == 0
+
+    pub fn set_nonblocking(mut self, enable: bool) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result == 0
+
+    pub fn bind_reuse(addr: SocketAddr, backlog: i64) -> TcpListener ! NetError
+        effects [Net]
+        requires backlog > 0 else NetError.InvalidArgument
+        requires addr.port_num != 1 else NetError.AddrInUse
+        ensures result.is_open && ((addr.port_num == 0 && result.bound_addr.port_num == 49152) || result.bound_addr.port_num == addr.port_num)
 }
 
 impl TcpStream {
@@ -145,6 +156,25 @@ impl TcpStream {
         effects [Net]
         requires self.is_open else NetError.NotConnected
         ensures result.port_num == self.local_ep.port_num && result.port_num > 0
+
+    pub fn set_nonblocking(mut self, enable: bool) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result == 0
+
+    pub fn set_keepalive(mut self, interval: Duration?) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result == 0
+
+    pub fn peek(self, mut buf: RawBuf, max: i64) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        requires max >= 0 && max <= buf.cap else NetError.InvalidArgument
+        ensures result >= 0 && result <= max
+
+    pub fn take_error(mut self) -> NetError?
+        effects [Net]
 }
 ```
 
@@ -233,6 +263,37 @@ test "EX-STD-NET-TCP-03: TcpStream Stage 2 connect_timeout, timeouts, write_all,
     var rbuf = RawBuf { cap: 16, len: 0 }
     val r_ex = stream.read_exact(mut rbuf, 9)!
     assert(r_ex == 9 && rbuf.len == 9)
+    assert(stream.close() == 0)
+}
+
+test "EX-STD-NET-TCP-04: Stage 3 & 4 set_nonblocking, set_keepalive, peek, bind_reuse, and take_error" {
+    val lo = IpAddr.v4(127, 0, 0, 1)!
+    val ep = SocketAddr.new(lo, 8181)!
+
+    val e_backlog = TcpListener.bind_reuse(ep, 0)
+    assert(e_backlog is Err(NetError.InvalidArgument))
+
+    var listener = TcpListener.bind_reuse(ep, 128)!
+    assert(listener.set_nonblocking(true)! == 0)
+    assert(listener.close() == 0)
+
+    var stream = TcpStream.connect(ep)!
+    assert(stream.set_nonblocking(true)! == 0)
+    val ka_dur = Duration.from_secs(30)!
+    val ka1 = stream.set_keepalive(some(ka_dur))!
+    assert(ka1 == 0)
+    val ka2 = stream.set_keepalive(none)!
+    assert(ka2 == 0)
+
+    val _ = stream.write("PEEK_DATA")!
+    var rbuf = RawBuf { cap: 16, len: 0 }
+    val n_peek = stream.peek(mut rbuf, 4)!
+    assert(n_peek == 4 && rbuf.len == 4)
+    val n_read = stream.read(mut rbuf, 9)!
+    assert(n_read == 9 && rbuf.len == 9)
+
+    val err_opt = stream.take_error()
+    assert(!err_opt.has_val)
     assert(stream.close() == 0)
 }
 ```

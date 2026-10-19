@@ -132,6 +132,27 @@ impl UdpSocket {
         requires self.is_open else NetError.NotConnected
         requires max >= 0 && max <= buf.cap else NetError.InvalidArgument
         ensures result.len >= 0 && result.len <= max
+
+    pub fn set_nonblocking(mut self, enable: bool) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result == 0
+
+    pub fn set_ttl(mut self, ttl: i64) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        requires ttl >= 1 && ttl <= 255 else NetError.InvalidArgument
+        ensures result == 0
+
+    pub fn set_multicast_loop(mut self, enable: bool) -> i64 ! NetError
+        effects [Net]
+        requires self.is_open else NetError.NotConnected
+        ensures result == 0
+
+    pub fn bind_reuse(addr: SocketAddr) -> UdpSocket ! NetError
+        effects [Net]
+        requires addr.port_num != 1 else NetError.AddrInUse
+        ensures result.is_open && ((addr.port_num == 0 && result.bound_addr.port_num == 49152) || result.bound_addr.port_num == addr.port_num)
 }
 ```
 
@@ -213,6 +234,23 @@ test "EX-STD-NET-UDP-03: UdpSocket Stage 2 timeouts, set_broadcast, join/leave_m
 
     val empty_after = sock.recv_from(mut rbuf, 16)!
     assert(empty_after.len == 0)
+
+    assert(sock.close() == 0)
+}
+
+test "EX-STD-NET-UDP-04: Stage 3 & 4 set_nonblocking, set_ttl, set_multicast_loop, and bind_reuse" {
+    val lo = IpAddr.v4(127, 0, 0, 1)!
+    val ep = SocketAddr.new(lo, 5354)!
+    var sock = UdpSocket.bind_reuse(ep)!
+
+    assert(sock.set_nonblocking(true)! == 0)
+    assert(sock.set_ttl(64)! == 0)
+    assert(sock.set_multicast_loop(false)! == 0)
+
+    val e_ttl_lo = sock.set_ttl(0)
+    assert(e_ttl_lo is Err(NetError.InvalidArgument))
+    val e_ttl_hi = sock.set_ttl(256)
+    assert(e_ttl_hi is Err(NetError.InvalidArgument))
 
     assert(sock.close() == 0)
 }

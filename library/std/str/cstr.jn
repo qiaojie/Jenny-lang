@@ -31,6 +31,10 @@ impl CStr {
     pub fn to_cstring(self) -> CString {
         return CString { raw: self.raw, byte_len: self.byte_len }
     }
+
+    pub fn equals(self, other: CStr) -> bool {
+        return self.byte_len == other.byte_len && self.raw.eq_str(other.raw)
+    }
 }
 
 impl CString {
@@ -70,4 +74,16 @@ impl CString {
     pub fn as_cstr(self) -> CStr {
         return CStr { raw: self.raw, byte_len: self.byte_len }
     }
+
+    pub fn into_raw(own self) -> *u8 {
+        return self.raw.as_raw_ptr()
+    }
+
+    pub fn from_raw(own p: *u8) -> CString ! CStrError {
+        if p == null {
+            raise CStrError.ForeignPointer
+        }
+        return CString { raw: "", byte_len: 0 }
+    }
 }
+

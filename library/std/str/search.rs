@@ -150,3 +150,44 @@ pub fn str_replacen(
     out.push_str(&s.replacen(from, to, limit as usize));
     Ok(count)
 }
+
+pub fn trim_start_matches<'a>(s: &'a str, pat: &str) -> Result<&'a str, SearchError> {
+    if pat.is_empty() {
+        return Err(SearchError::EmptyPattern);
+    }
+    let mut cur = s;
+    while let Some(rest) = cur.strip_prefix(pat) {
+        cur = rest;
+    }
+    Ok(cur)
+}
+
+pub fn trim_matches<'a>(s: &'a str, pat: &str) -> Result<&'a str, SearchError> {
+    let mut cur = trim_start_matches(s, pat)?;
+    while let Some(rest) = cur.strip_suffix(pat) {
+        cur = rest;
+    }
+    Ok(cur)
+}
+
+pub fn str_repeat(s: &str, count: i64, out: &mut String) -> Result<i64, SearchError> {
+    if count < 0 {
+        return Err(SearchError::OutOfRange);
+    }
+    out.push_str(&s.repeat(count as usize));
+    Ok(out.len() as i64)
+}
+
+pub fn str_join(parts: &[&str], sep: &str, out: &mut String) -> Result<i64, SearchError> {
+    out.push_str(&parts.join(sep));
+    Ok(out.len() as i64)
+}
+
+pub fn str_concat(parts: &[&str], out: &mut String) -> Result<i64, SearchError> {
+    str_join(parts, "", out)
+}
+
+pub fn str_eq_ignore_ascii_case(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+}
+

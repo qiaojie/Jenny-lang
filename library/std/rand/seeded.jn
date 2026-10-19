@@ -134,4 +134,54 @@ impl SeededRng {
         self.s3 = a3
         return 0
     }
+
+    pub fn state_snapshot(self) -> [4]u64 {
+        return [self.s0, self.s1, self.s2, self.s3]
+    }
+
+    pub fn from_state(state: [4]u64) -> SeededRng ! RandError {
+        return SeededRng { s0: state[0], s1: state[1], s2: state[2], s3: state[3] }
+    }
+
+    pub fn long_jump(mut self) -> i64 {
+        val j0: u64 = 0x76e15d3efefdcbbf
+        val j1: u64 = 0xc5004e441c522fb3
+        val j2: u64 = 0x77710069854ee241
+        val j3: u64 = 0x39109bb02acbe635
+        var a0: u64 = 0 as u64
+        var a1: u64 = 0 as u64
+        var a2: u64 = 0 as u64
+        var a3: u64 = 0 as u64
+        var w: i64 = 0
+        while w < 4 {
+            val mask = if w == 0 { j0 } else { if w == 1 { j1 } else { if w == 2 { j2 } else { j3 } } }
+            var b: u64 = 0 as u64
+            while b < (64 as u64) {
+                if (mask & ((1 as u64) << b)) != (0 as u64) {
+                    a0 = a0 ^ self.s0
+                    a1 = a1 ^ self.s1
+                    a2 = a2 ^ self.s2
+                    a3 = a3 ^ self.s3
+                }
+                val _ = self.next_u64()
+                b = b + (1 as u64)
+            }
+            w = w + 1
+        }
+        self.s0 = a0
+        self.s1 = a1
+        self.s2 = a2
+        self.s3 = a3
+        return 0
+    }
+
+    pub fn next_gaussian(mut self) -> f64 {
+        var sum: f64 = 0.0
+        var i: i64 = 0
+        while i < 12 {
+            sum = sum + self.next_f64()
+            i = i + 1
+        }
+        return sum - 6.0
+    }
 }

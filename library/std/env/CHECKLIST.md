@@ -20,13 +20,13 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (扩展) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::env::args`** | [`args.jni`](./args.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **11 / 14** (`78.6%`) |
-| **`std::env::vars`** | [`vars.jni`](./vars.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **13 / 16** (`81.3%`) |
-| **子域合计** | **2 个模块** | **`15 / 15` (100%)** | **`9 / 9` (100%)** | **`0 / 4` (0%)** | **`0 / 2` (0%)** | **24 / 30** (`80.0%`) |
+| **`std::env::args`** | [`args.jni`](./args.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **14 / 14** (`100.0%`) |
+| **`std::env::vars`** | [`vars.jni`](./vars.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **16 / 16** (`100.0%`) |
+| **子域合计** | **2 个模块** | **`15 / 15` (100%)** | **`9 / 9` (100%)** | **`4 / 4` (100%)** | **`2 / 2` (100%)** | **30 / 30** (`100.0%`) |
 
 ---
 
-## 3. `std::env::args` 四阶段 API 清单 (`11 / 14`)
+## 3. `std::env::args` 四阶段 API 清单 (`14 / 14`)
 
 ### ✅ Stage 1：最小契约骨架 (`7 / 7` 已完成)
 * `[x]` `Args.capture() -> Args ! EnvError` — *契约：捕获进程启动参数快照，非 UTF-8 时 `EnvError.InvalidUnicode`；副作用：[Env]*
@@ -44,16 +44,16 @@
 * `[x]` `Args.option_value(self, name: str) -> str?` — *契约：识别 `--name value` 与 `--name=value` 两种形式（纯函数）*
 * `[x]` `Args.positional(self) -> []str` — *契约：`ensures` 结果不含以 `-` 开头的参数（纯函数）*
 
-### 🎯 Stage 3：数值选项与 `--` 终止符 (`0 / 2` 待完成)
-* `[ ]` `Args.option_i64(self, name: str) -> i64? ! EnvError` — *契约：存在但无法解析为整数 else `EnvError.InvalidValue`（纯函数）*
-* `[ ]` `Args.after_double_dash(self) -> []str` — *契约：返回首个 `--` 之后的全部参数（纯函数）*
+### ✅ Stage 3：数值选项与 `--` 终止符 (`2 / 2` 已完成)
+* `[x]` `Args.option_i64(self, name: str) -> i64? ! EnvError` — *契约：存在但无法解析为整数 else `EnvError.InvalidValue`（纯函数）*
+* `[x]` `Args.after_double_dash(self) -> []str` — *契约：返回首个 `--` 之后的全部参数（纯函数）*
 
-### ⏳ Stage 4：v1.0 加固：原始字节参数 (`0 / 1` 待完成)
-* `[ ]` `Args.get_raw(self, idx: i64) -> []u8 ! EnvError` — *契约：不要求 UTF-8，用于路径等非文本参数（纯函数）*
+### ✅ Stage 4：v1.0 加固：原始字节参数 (`1 / 1` 已完成)
+* `[x]` `Args.get_raw(self, idx: i64) -> []u8 ! EnvError` — *契约：不要求 UTF-8，用于路径等非文本参数（纯函数）*
 
 ---
 
-## 4. `std::env::vars` 四阶段 API 清单 (`13 / 16`)
+## 4. `std::env::vars` 四阶段 API 清单 (`16 / 16`)
 
 ### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
 * `[x]` `EnvVars.get(key: str) -> String? ! EnvError` — *契约：未设置返回 `none`，非 UTF-8 时 `EnvError.InvalidUnicode`；副作用：[Env]*
@@ -73,9 +73,9 @@
 * `[x]` `EnvPair.value(self) -> str` — *契约：可为空串（纯函数）*
 * `[x]` `EnvVars.get_bool(key: str) -> bool? ! EnvError` — *契约：识别 `1/0/true/false`，其他值 else `EnvError.InvalidValue`；副作用：[Env]*
 
-### 🎯 Stage 3：数值读取与路径列表 (`0 / 2` 待完成)
-* `[ ]` `EnvVars.get_i64(key: str) -> i64? ! EnvError` — *契约：无法解析 else `EnvError.InvalidValue`；副作用：[Env]*
-* `[ ]` `EnvVars.split_paths(key: str) -> []PathBuf ! EnvError` — *契约：按平台分隔符拆分（如 `PATH`），与 `std::io::path_buf` 集成；副作用：[Env]*
+### ✅ Stage 3：数值读取与路径列表 (`2 / 2` 已完成)
+* `[x]` `EnvVars.get_i64(key: str) -> i64? ! EnvError` — *契约：无法解析 else `EnvError.InvalidValue`；副作用：[Env]*
+* `[x]` `EnvVars.split_paths(key: str) -> []PathBuf ! EnvError` — *契约：按平台分隔符拆分（如 `PATH`），与 `std::io::path_buf` 集成；副作用：[Env]*
 
-### ⏳ Stage 4：v1.0 加固：作用域式临时覆盖 (`0 / 1` 待完成)
-* `[ ]` `EnvVars.with_override(key: str, val: str, body: fn() -> i64) -> i64 ! EnvError` — *契约：`body` 返回后恢复原值，含错误路径；副作用：[Env]*
+### ✅ Stage 4：v1.0 加固：作用域式临时覆盖 (`1 / 1` 已完成)
+* `[x]` `EnvVars.with_override(key: str, val: str, body: fn() -> i64) -> i64 ! EnvError` — *契约：`body` 返回后恢复原值，含错误路径；副作用：[Env]*

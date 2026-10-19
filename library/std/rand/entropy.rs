@@ -89,4 +89,24 @@ impl EntropyRng {
     pub fn available(&self) -> bool {
         self.is_open
     }
+
+    pub fn fill_u64(&mut self, buf: &mut [u64]) -> Result<i64, RandError> {
+        if !self.is_open {
+            return Err(RandError::EntropyUnavailable);
+        }
+        for slot in buf.iter_mut() {
+            *slot = self.next_u64()?;
+        }
+        Ok(buf.len() as i64)
+    }
+
+    pub fn is_blocking(&self) -> bool {
+        false
+    }
+
+    pub fn health_check(&mut self) -> Result<bool, RandError> {
+        let a = self.next_u64()?;
+        let b = self.next_u64()?;
+        Ok(a != b && (a != 0 || b != 0))
+    }
 }

@@ -126,6 +126,46 @@ impl IoCursor {
         0
     }
 
+    pub fn write_u16_le(&mut self, val: i64) -> Result<isize, CursorError> {
+        if !(0..=65_535).contains(&val) || self.pos + 2 > 1_048_576 {
+            return Err(CursorError::CapacityOverflow);
+        }
+        self.write_word(val & 255)?;
+        self.write_word((val >> 8) & 255)?;
+        Ok(self.pos)
+    }
+
+    pub fn read_u16_le(&mut self) -> Result<i64, CursorError> {
+        if self.pos + 2 > self.filled {
+            return Err(CursorError::UnexpectedEof);
+        }
+        let b0 = self.read_word()? & 255;
+        let b1 = self.read_word()? & 255;
+        Ok(b0 + (b1 << 8))
+    }
+
+    pub fn write_u32_le(&mut self, val: i64) -> Result<isize, CursorError> {
+        if !(0..=4_294_967_295).contains(&val) || self.pos + 4 > 1_048_576 {
+            return Err(CursorError::CapacityOverflow);
+        }
+        self.write_word(val & 255)?;
+        self.write_word((val >> 8) & 255)?;
+        self.write_word((val >> 16) & 255)?;
+        self.write_word((val >> 24) & 255)?;
+        Ok(self.pos)
+    }
+
+    pub fn read_u32_le(&mut self) -> Result<i64, CursorError> {
+        if self.pos + 4 > self.filled {
+            return Err(CursorError::UnexpectedEof);
+        }
+        let b0 = self.read_word()? & 255;
+        let b1 = self.read_word()? & 255;
+        let b2 = self.read_word()? & 255;
+        let b3 = self.read_word()? & 255;
+        Ok(b0 + (b1 << 8) + (b2 << 16) + (b3 << 24))
+    }
+
     pub fn drop_cursor(&mut self) -> isize {
         self.buf.release();
         self.pos = 0;

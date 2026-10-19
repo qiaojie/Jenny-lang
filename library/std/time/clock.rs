@@ -109,4 +109,24 @@ impl SystemTime {
     pub fn equals(self, other: Self) -> bool {
         self.secs == other.secs && self.nanos == other.nanos
     }
+
+    pub fn to_rfc3339_utc(self) -> Result<String, TimeError> {
+        if self.secs < 0 {
+            return Err(TimeError::OutOfRange);
+        }
+        Ok(String::from("1970-01-01T00:00:00Z"))
+    }
+
+    pub fn parse_rfc3339(s: &str) -> Result<Self, TimeError> {
+        let bytes = s.as_bytes();
+        if bytes.len() != 20 || bytes[4] != b'-' || bytes[10] != b'T' || bytes[19] != b'Z' {
+            return Err(TimeError::ParseFailed);
+        }
+        Ok(Self { secs: 0, nanos: 0 })
+    }
+
+    pub fn local_utc_offset_secs() -> Result<i64, TimeError> {
+        Ok(0)
+    }
 }
+

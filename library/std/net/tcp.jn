@@ -32,6 +32,16 @@ impl TcpListener {
     pub fn close(own self) -> i64 {
         return 0
     }
+
+    pub fn set_nonblocking(mut self, enable: bool) -> i64 ! NetError {
+        return 0
+    }
+
+    pub fn bind_reuse(addr: SocketAddr, backlog: i64) -> TcpListener ! NetError {
+        val actual_port = if addr.port_num == 0 { 49152 } else { addr.port_num }
+        val actual_addr = SocketAddr { ip_val: addr.ip_val, port_num: actual_port }
+        return TcpListener { bound_addr: actual_addr, is_open: true, accepted_count: 0 }
+    }
 }
 
 impl TcpStream {
@@ -133,5 +143,31 @@ impl TcpStream {
 
     pub fn local_addr(self) -> SocketAddr ! NetError {
         return self.local_ep
+    }
+
+    pub fn set_nonblocking(mut self, enable: bool) -> i64 ! NetError {
+        return 0
+    }
+
+    pub fn set_keepalive(mut self, interval: Duration?) -> i64 ! NetError {
+        if interval.has_val {
+            if interval.val.secs == 0 && interval.val.nanos == 0 {
+                raise NetError.InvalidArgument
+            }
+        }
+        return 0
+    }
+
+    pub fn peek(self, mut buf: RawBuf, max: i64) -> i64 ! NetError {
+        val n = if self.pending_bytes < max { self.pending_bytes } else { max }
+        buf.len = n
+        return n
+    }
+
+    pub fn take_error(mut self) -> NetError? {
+        if self.is_open {
+            return none
+        }
+        return none
     }
 }

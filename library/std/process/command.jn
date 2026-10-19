@@ -10,6 +10,10 @@ impl ExitStatus {
         }
         return some(self.raw_code)
     }
+
+    pub fn success(self) -> bool {
+        return !self.signaled && self.raw_code == 0
+    }
 }
 
 impl Command {
@@ -88,6 +92,20 @@ impl Command {
             stderr_len: 0
         }
     }
+
+    pub fn status(own self) -> ExitStatus ! ProcessError {
+        if self.program == "missing_bin" {
+            raise ProcessError.NotFound
+        }
+        return ExitStatus {
+            raw_code: 0,
+            signaled: false
+        }
+    }
+
+    pub fn new_process_group(mut self) -> i64 {
+        return 1
+    }
 }
 
 impl Child {
@@ -134,5 +152,28 @@ impl Child {
         val n = if avail < max { avail } else { max }
         self.stdout_avail = avail - n
         return n
+    }
+
+    pub fn close_stdin(mut self) -> i64 ! ProcessError {
+        self.stdin_pipe = false
+        return 0
+    }
+
+    pub fn wait_timeout(mut self, ms: i64) -> ExitStatus? ! ProcessError {
+        if ms == 0 && self.running {
+            return none
+        }
+        self.running = false
+        val st = ExitStatus {
+            raw_code: self.exit_code,
+            signaled: self.signaled
+        }
+        return some(st)
+    }
+
+    pub fn send_signal(mut self, sig: i64) -> i64 ! ProcessError {
+        self.running = false
+        self.signaled = true
+        return 0
     }
 }

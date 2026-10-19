@@ -53,6 +53,10 @@ impl<'a> CStr<'a> {
             buf: self.bytes.to_vec(),
         }
     }
+
+    pub fn equals(&self, other: CStr<'_>) -> bool {
+        self.bytes == other.bytes
+    }
 }
 
 impl CString {
@@ -94,4 +98,24 @@ impl CString {
     pub fn as_cstr(&self) -> CStr<'_> {
         CStr { bytes: &self.buf }
     }
+
+    pub fn into_raw(self) -> *mut u8 {
+        let mut boxed = self.buf.into_boxed_slice();
+        let ptr = boxed.as_mut_ptr();
+        std::mem::forget(boxed);
+        ptr
+    }
+
+    pub unsafe fn from_raw(p: *mut u8) -> Result<CString, CStrError> {
+        if p.is_null() {
+            return Err(CStrError::ForeignPointer);
+        }
+        let mut len = 0usize;
+        while unsafe { *p.add(len) } != 0 {
+            len += 1;
+        }
+        let buf = unsafe { Vec::from_raw_parts(p, len + 1, len + 1) };
+        Ok(CString { buf })
+    }
 }
+

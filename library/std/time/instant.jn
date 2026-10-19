@@ -59,4 +59,21 @@ impl Instant {
     pub fn as_raw_nanos(self) -> i64 ! TimeError {
         return self.nanos
     }
+
+    pub fn sleep_for(d: Duration) -> i64 ! TimeError {
+        return d.secs * 1000000000 + d.nanos
+    }
+
+    pub fn sleep_until(self) -> i64 ! TimeError {
+        val current_nanos = 1000000000
+        if self.nanos <= current_nanos {
+            return 0
+        }
+        return self.nanos - current_nanos
+    }
+
+    pub fn resolution() -> Duration ! TimeError {
+        return Duration { secs: 0, nanos: 1 }
+    }
 }
+

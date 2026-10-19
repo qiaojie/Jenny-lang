@@ -136,6 +136,124 @@ impl IpAddr {
         }
         return self.a >= 65280 && self.a <= 65535
     }
+
+    pub fn in_cidr(self, network: IpAddr, prefix_len: i64) -> bool ! NetError {
+        if self.version != network.version {
+            return false
+        }
+        if prefix_len == 0 {
+            return true
+        }
+        if self.version == 4 {
+            val self_u32 = (self.a << 24) | (self.b << 16) | (self.c << 8) | self.d
+            val net_u32 = (network.a << 24) | (network.b << 16) | (network.c << 8) | network.d
+            if prefix_len == 32 {
+                return self_u32 == net_u32
+            }
+            val shift = 32 - prefix_len
+            return (self_u32 >> shift) == (net_u32 >> shift)
+        }
+        return self.a == network.a && self.s7 == network.s7
+    }
+
+    pub fn to_octets(self) -> []u8 {
+        if self.version == 4 {
+            val b0 = self.a.as<u8>()
+            val b1 = self.b.as<u8>()
+            val b2 = self.c.as<u8>()
+            val b3 = self.d.as<u8>()
+            val oct4: []u8 = [b0, b1, b2, b3]
+            return oct4
+        }
+        val z = 0.as<u8>()
+        val s7_raw = self.s7 & 255
+        val s7_lo = s7_raw.as<u8>()
+        val oct16: []u8 = [z, z, z, z, z, z, z, z, z, z, z, z, z, z, z, s7_lo]
+        return oct16
+    }
+
+    pub fn from_octets(bytes: []u8) -> IpAddr ! NetError {
+        if bytes.len() == 4 {
+            val o0 = bytes[0]
+            val o1 = bytes[1]
+            val o2 = bytes[2]
+            val o3 = bytes[3]
+            return IpAddr {
+                version: 4,
+                a: o0.as<i64>(),
+                b: o1.as<i64>(),
+                c: o2.as<i64>(),
+                d: o3.as<i64>(),
+                s4: 0,
+                s5: 0,
+                s6: 0,
+                s7: 0
+            }
+        }
+        val b14 = bytes[14]
+        val b15 = bytes[15]
+        val seg7 = (b14.as<i64>() << 8) | b15.as<i64>()
+        return IpAddr {
+            version: 6,
+            a: 0,
+            b: 0,
+            c: 0,
+            d: 0,
+            s4: 0,
+            s5: 0,
+            s6: 0,
+            s7: seg7
+        }
+    }
+
+    pub fn to_canonical(self) -> IpAddr {
+        if self.version == 6 && self.a == 0 && self.b == 0 && self.c == 0 && self.d == 0 && self.s4 == 0 && self.s5 == 65535 {
+            return IpAddr {
+                version: 4,
+                a: (self.s6 >> 8) & 255,
+                b: self.s6 & 255,
+                c: (self.s7 >> 8) & 255,
+                d: self.s7 & 255,
+                s4: 0,
+                s5: 0,
+                s6: 0,
+                s7: 0
+            }
+        }
+        return IpAddr {
+            version: self.version,
+            a: self.a,
+            b: self.b,
+            c: self.c,
+            d: self.d,
+            s4: self.s4,
+            s5: self.s5,
+            s6: self.s6,
+            s7: self.s7
+        }
+    }
+
+    pub fn compare(self, other: IpAddr) -> i64 {
+        if self.version != other.version {
+            return if self.version < other.version { -1 } else { 1 }
+        }
+        if self.a != other.a {
+            return if self.a < other.a { -1 } else { 1 }
+        }
+        if self.b != other.b {
+            return if self.b < other.b { -1 } else { 1 }
+        }
+        if self.c != other.c {
+            return if self.c < other.c { -1 } else { 1 }
+        }
+        if self.d != other.d {
+            return if self.d < other.d { -1 } else { 1 }
+        }
+        if self.s7 != other.s7 {
+            return if self.s7 < other.s7 { -1 } else { 1 }
+        }
+        return 0
+    }
 }
 
 impl SocketAddr {

@@ -61,7 +61,7 @@ allow_effects = []
 "std::env::vars"              = { jni = "env/vars.jni",              jn = "env/vars.jn",              rs = "env/vars.rs", allow_effects = "Env" }
 "std::process::command"       = { jni = "process/command.jni",       jn = "process/command.jn",       rs = "process/command.rs", allow_effects = "Process|IO" }
 "std::process::exit"          = { jni = "process/exit.jni",          jn = "process/exit.jn",          rs = "process/exit.rs", allow_effects = "Process|IO" }
-"std::fs::file"               = { jni = "fs/file.jni",               jn = "fs/file.jn",               rs = "fs/file.rs", allow_effects = "FileSystem" }
+"std::fs::file"               = { jni = "fs/file.jni",               jn = "fs/file.jn",               rs = "fs/file.rs", allow_effects = "FileSystem|Sync" }
 "std::fs::dir"                = { jni = "fs/dir.jni",                jn = "fs/dir.jn",                rs = "fs/dir.rs", allow_effects = "FileSystem" }
 "std::fs::meta"               = { jni = "fs/meta.jni",               jn = "fs/meta.jn",               rs = "fs/meta.rs", allow_effects = "FileSystem" }
 "std::net::addr"              = { jni = "net/addr.jni",              jn = "net/addr.jn",              rs = "net/addr.rs" }
@@ -70,7 +70,7 @@ allow_effects = []
 "std::thread::atomic"         = { jni = "thread/atomic.jni",         jn = "thread/atomic.jn",         rs = "thread/atomic.rs", allow_effects = "Sync" }
 "std::thread::os_thread"      = { jni = "thread/os_thread.jni",      jn = "thread/os_thread.jn",      rs = "thread/os_thread.rs", allow_effects = "Sync" }
 "std::thread::sync"           = { jni = "thread/sync.jni",           jn = "thread/sync.jn",           rs = "thread/sync.rs", allow_effects = "Sync" }
-"std::thread::os_sync"        = { jni = "thread/os_sync.jni",        jn = "thread/os_sync.jn",        rs = "thread/os_sync.rs", allow_effects = "Sync" }
+"std::thread::os_sync"        = { jni = "thread/os_sync.jni",        jn = "thread/os_sync.jn",        rs = "thread/os_sync.rs", allow_effects = "Sync|FileSystem" }
 "std::fiber::task"            = { jni = "fiber/task.jni",            jn = "fiber/task.jn",            rs = "fiber/task.rs", allow_effects = "Async|Sync" }
 "std::fiber::channel"         = { jni = "fiber/channel.jni",         jn = "fiber/channel.jn",         rs = "fiber/channel.rs", allow_effects = "Async|Sync" }
 "std::fiber::sync"            = { jni = "fiber/sync.jni",            jn = "fiber/sync.jn",            rs = "fiber/sync.rs", allow_effects = "Async|Sync" }

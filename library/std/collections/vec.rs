@@ -264,6 +264,67 @@ impl Vec {
         }
         -1
     }
+
+    pub fn shrink_to_fit(&mut self) -> Result<isize, VecError> {
+        if self.len == 0 {
+            self.buf.release();
+            return Ok(0);
+        }
+        if self.buf.capacity() > self.len {
+            self.buf.shrink_to(self.len)?;
+        }
+        Ok(self.buf.capacity())
+    }
+
+    pub fn extend_from(&mut self, other: &Vec) -> Result<isize, VecError> {
+        if self.len + other.len > 1_048_576 {
+            return Err(VecError::CapacityOverflow);
+        }
+        if other.len == 0 {
+            return Ok(self.len);
+        }
+        let needed = self.len + other.len;
+        if needed > self.buf.capacity() {
+            self.buf.grow(needed)?;
+        }
+        self.buf.copy_from(self.len, &other.buf, 0, other.len)?;
+        self.len = needed;
+        Ok(self.len)
+    }
+
+    pub fn equals(&self, other: &Vec) -> bool {
+        if self.len != other.len {
+            return false;
+        }
+        if self.len == 0 {
+            return true;
+        }
+        self.buf.equals_range(0, &other.buf, 0, self.len).unwrap_or(false)
+    }
+
+    pub fn iter(&self) -> isize {
+        self.len
+    }
+
+    pub fn dedup_sorted(&mut self) -> isize {
+        if self.len <= 1 {
+            return self.len;
+        }
+        let mut write_idx = 1;
+        let mut prev_val = self.buf.read_at(0).unwrap();
+        for read_idx in 1..self.len {
+            let cur = self.buf.read_at(read_idx).unwrap();
+            if cur != prev_val {
+                if write_idx != read_idx {
+                    let _ = self.buf.write_at(write_idx, cur);
+                }
+                prev_val = cur;
+                write_idx += 1;
+            }
+        }
+        self.len = write_idx;
+        self.len
+    }
 }
 
 #[cfg(test)]

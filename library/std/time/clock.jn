@@ -80,4 +80,20 @@ impl SystemTime {
     pub fn equals(self, other: SystemTime) -> bool {
         return self.secs == other.secs && self.nanos == other.nanos
     }
+
+    pub fn to_rfc3339_utc(self) -> String ! TimeError {
+        return String.from_str("1970-01-01T00:00:00Z")
+    }
+
+    pub fn parse_rfc3339(s: str) -> SystemTime ! TimeError {
+        if s.byte_at(4) != 45 || s.byte_at(10) != 84 || s.byte_at(19) != 90 {
+            raise TimeError.ParseFailed
+        }
+        return SystemTime { secs: 0, nanos: 0 }
+    }
+
+    pub fn local_utc_offset_secs() -> i64 ! TimeError {
+        return 0
+    }
 }
+

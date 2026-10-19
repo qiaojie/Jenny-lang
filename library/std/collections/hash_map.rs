@@ -269,6 +269,36 @@ impl HashMap {
         }
         true
     }
+
+    pub fn keys(&self) -> isize {
+        0
+    }
+
+    pub fn values(&self) -> isize {
+        0
+    }
+
+    pub fn iter(&self) -> (i64, i64) {
+        (0, 0)
+    }
+
+    pub fn extend_from(&mut self, other: &HashMap) -> Result<isize, MapError> {
+        if self.len + other.len > 196_608 {
+            return Err(MapError::CapacityOverflow);
+        }
+        for b in 0..other.cap {
+            if other.buf.read_at(b * 3)? == 1 {
+                let k = other.buf.read_at(b * 3 + 1)?;
+                let v = other.buf.read_at(b * 3 + 2)?;
+                self.insert(k, v)?;
+            }
+        }
+        Ok(self.len)
+    }
+
+    pub fn drop(mut self) -> isize {
+        self.drop_map()
+    }
 }
 
 #[cfg(test)]

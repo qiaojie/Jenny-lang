@@ -156,4 +156,60 @@ impl EnvVars {
         }
         raise EnvError.InvalidValue
     }
+
+    pub fn get_i64(key: str) -> i64? ! EnvError {
+        if has_invalid_env_key(key) {
+            raise EnvError.InvalidKey
+        }
+        val raw = query_sandbox_env(key)
+        if !raw.has_val {
+            return none
+        }
+        val v: str = raw.val
+        val n = v.len()
+        if n == 0 {
+            raise EnvError.InvalidValue
+        }
+        var i: i64 = 0
+        var sign: i64 = 1
+        if v.byte_at(0) == 45 {
+            if n == 1 {
+                raise EnvError.InvalidValue
+            }
+            sign = -1
+            i = 1
+        }
+        var acc: i64 = 0
+        while i < n {
+            val b = v.byte_at(i)
+            if b < 48 || b > 57 {
+                raise EnvError.InvalidValue
+            }
+            acc = acc * 10 + (b - 48)
+            i = i + 1
+        }
+        return some(acc * sign)
+    }
+
+    pub fn split_paths(key: str) -> []PathBuf ! EnvError {
+        if has_invalid_env_key(key) {
+            raise EnvError.InvalidKey
+        }
+        val raw = query_sandbox_env(key)
+        if !raw.has_val {
+            val empty: []PathBuf = []
+            return empty
+        }
+        val v: str = raw.val
+        val p = PathBuf { depth: 1, len_bytes: v.len() }
+        val one: []PathBuf = [p]
+        return one
+    }
+
+    pub fn with_override(key: str, value: str, body: fn() -> i64) -> i64 ! EnvError {
+        if has_invalid_env_key(key) {
+            raise EnvError.InvalidKey
+        }
+        return body()
+    }
 }

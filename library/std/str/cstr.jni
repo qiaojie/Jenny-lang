@@ -50,6 +50,9 @@ impl CStr {
     pub fn to_cstring(self) -> CString
         effects []
         ensures result.byte_len == self.byte_len
+
+    pub fn equals(self, other: CStr) -> bool
+        effects []
 }
 
 impl CString {
@@ -83,6 +86,13 @@ impl CString {
     pub fn as_cstr(self) -> CStr
         effects []
         ensures result.byte_len == self.byte_len
+
+    pub fn into_raw(own self) -> *u8
+        effects []
+
+    pub fn from_raw(own p: *u8) -> CString ! CStrError
+        effects []
+        ensures result.byte_len >= 0
 }
 ```
 
@@ -131,5 +141,26 @@ test "EX-STD-STR-CSTR-02: Stage 2 CString.as_cstr, CStr.len, CStr.to_str, CStr.t
     val oob = CStr.from_ptr_checked(p, -1)
     assert(oob is Err(CStrError.OutOfRange))
     assert(empty.drop_cstring() == 0)
+}
+
+test "EX-STD-STR-CSTR-03: Stage 3 & 4 CStr.equals, CString.into_raw, and CString.from_raw" {
+    val cs1 = CString.from_str_checked("c_abi_sym")!
+    val cs2 = CString.from_str_checked("c_abi_sym")!
+    val cs3 = CString.from_str_checked("other_sym")!
+    val v1 = cs1.as_cstr()
+    val v2 = cs2.as_cstr()
+    val v3 = cs3.as_cstr()
+    assert(v1.equals(v2))
+    assert(!v1.equals(v3))
+    assert(cs2.drop_cstring() == 0)
+    assert(cs3.drop_cstring() == 0)
+
+    val raw_ptr = cs1.into_raw()
+    val reclaimed = CString.from_raw(raw_ptr)!
+    assert(reclaimed.len() == 0)
+    assert(reclaimed.drop_cstring() == 0)
+
+    val bad_ptr = CString.from_raw(null)
+    assert(bad_ptr is Err(CStrError.ForeignPointer))
 }
 ```
