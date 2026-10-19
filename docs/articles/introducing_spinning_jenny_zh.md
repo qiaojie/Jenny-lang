@@ -1,5 +1,7 @@
 # 告别 Vibe Coding 的“黑暗森林”：为什么我们从第一性原理设计了 AI 原生系统级编程语言 Spinning Jenny？
 
+![Spinning Jenny — Weaving Human Intent & AI Intelligence into Verified Code](./assets/spinning_jenny_cover.jpg)
+
 > ***“In 1764, the Spinning Jenny wove the Industrial Revolution. Today, Jenny weaves Human Intent and AI Intelligence into verified computer code.”***  
 > *（1764 年，珍妮纺纱机织就了第一次工业革命的序幕；今天，Spinning Jenny 将人类意图与 AI 智慧交织为可形式化验证的计算机代码。）*
 
@@ -123,14 +125,14 @@ flowchart LR
 
 为了直观展示“AI 第一性原理”如何具体指导每一个语言特性的取舍，不妨看一个所有编程语言最基础、也最见功底的组件：**字符串格式化（String Formatting）**。
 
-#### 1. 传统格式化语法的原罪：为了讨好人类眼球的“视觉糖”，引爆编译器与 AI 的双重灾难
+#### 1. 传统格式化语法的原罪：为了讨好人类眼球的“视觉语法糖”，引爆编译器与 AI 的双重灾难
 无论是 C 的 `snprintf("Key=%04x Count=%d", k, c)`、C++20 的 `std::format("Key={:04x} Count={:L}", k, c)`，还是 Rust 的 `format!("Key={:04x} Count={}", k, c)`，它们之所以都不约而同地选择**“把格式占位符嵌在字符串字面量里”**，唯一的原因是迁就人类的生物眼球——人类喜欢扫视一句连贯的模板字符串。
 
 然而，当传统系统语言死守“讨好人类视觉习惯”的教条，同时又试图兼顾编译期类型安全时，却在底层制造了极其惨烈的工程代价：
 
 * **C++ 的两代悲剧——从 `iostream` 状态污染到 C++20 `std::format` 的“克苏鲁级模板类型爆炸”**：
   * 早期的 `std::ostringstream`（`oss << "Key=" << std::hex << std::setw(4) << std::setfill('0') << k << std::dec ...`）不仅冗长，而且 `std::hex` 是有状态的流污染算子——AI 一旦漏写 `std::dec`，后续所有整数输出全部变成十六进制 Bug！
-  * 到了 C++20，为了保住 `"Key={:04x}"` 的视觉糖并实现编译期检查，标准库引入了基于 `consteval` 与变参模板元编程（Template Metaprogramming, TMP）的 `std::format`。代价是什么？仅仅在代码里写一行 `#include <format>`，预处理器展开后的 C++ 模板源码就高达 **50,000 ~ 70,000 行（逾 1.5 MB 文本）**！
+  * 到了 C++20，为了保住 `"Key={:04x}"` 的视觉语法糖并实现编译期检查，标准库引入了基于 `consteval` 与变参模板元编程（Template Metaprogramming, TMP）的 `std::format`。代价是什么？仅仅在代码里写一行 `#include <format>`，预处理器展开后的 C++ 模板源码就高达 **50,000 ~ 70,000 行（逾 1.5 MB 文本）**！
   * 每调用一次 `std::format("Key={:04x}", k)`，C++ 编译器必须在后台递归实例化：
     ```text
     std::basic_format_string<char, std::type_identity_t<int>&>
@@ -144,7 +146,7 @@ flowchart LR
   * Rust 为了避免 C++ 式的模板膨胀，被迫将 `format_args!` 做成**编译器硬编码特权宏（Compiler Built-in Magic）**——普通开发者根本无法用标准 Rust 语法写出同等能力的函数，破坏了语言的自举透明性；
   * 同时，对自回归从左到右生成代码的 AI 来说，`format!("... {} ... {:04x} ... {}", a, b, c)` 强迫模型进行**远距离位置对齐（Long-Range Positional Alignment）**，并在字符串内部塞进了一门脱离主语言 AST 的“隐式迷你正则子语言”（`{:>+#010.4x}`），极易诱发参数错位与 `{{` 花括号转义漏写幻觉。
 
-#### 2. Jenny 的第一性原理抉择：把视觉糖留给历史，将 Token 开销与运行时开销压到物理极限
+#### 2. Jenny 的第一性原理抉择：把视觉语法糖留给历史，将 Token 开销与运行时开销压到物理极限
 站在 Jenny **“`.jni` 人类契约平面与 `.jn` AI 实现平面物理分离”** 的第一性原理之上，我们问了自己一个本质问题：
 > *既然字符串拼接代码只存在于幕后的 `.jn` 实现文件中（由 AI 编码小模型生成、由 CPU 执行，人类日常只审阅 `.jni` 契约），我们为什么要为了讨好人类眼球的视觉习惯，去制造 7 万行的模板展开或编译器特权宏黑魔法？*
 
@@ -338,29 +340,6 @@ pub fn read_u32_le_fast(buf: []u8, offset: i64) -> i64 ! CodecError
    * 所有具名错误 `E` 与顶层全截断错误 `AnyError`（简写为 `T!`）在底层共享完全同构的 **16 字节双寄存器 ABI `{ code: u64, payload: i64 }`**——这意味着从底层精确错误 `T ! IoError` 向上转型为领域混合错误 `T ! (OrderError | AnyError)` 或顶层 `T!`，**在机器码层面是 0 指令的 No-op！**
    * 当错误沿 `?`、`.await?` 或跨协程 `spawn` 传播时，自动写入 Fiber-Local 的 16 槽位零分配环形缓冲 `ErrorTrace`（每帧仅 8 字节位域 `[fn_sym_id:32 | frame_kind:2 | await_state:10 | line_no:20]`），彻底攻克了异步状态机挂起恢复后物理调用栈丢失的难题。
 2. **拒绝格式串黑魔法：仅用 3 个分支的过程式 `@spin` 变参格式化器 (`std::str::fmt`)**：
-   * 在 C (`printf("%d")`) 或 Rust (`format!("{:?}")`) 中，格式化器依赖一套容易写错的格式串子语言与编译器内置特权宏。
-   * 在 Jenny 的 [`library/std/str/fmt.jni`](../../library/std/str/fmt.jni) 中，字符串采用 **16B 零拷贝切片 `str` + 24B 栈内联小字符串优化 `String`（$\le 22$ 字节 0 堆分配）** 双层设计，格式化器则是 100% 用 Jenny 自身语法写就的白盒 `@spin` 函数：
-   ```jenny
-   // 三层正交特征组合成联合类型约束 Formattable
-   pub type Formattable = FmtInto | ToStr | (FmtSpecInto, FmtSpec, ...i64)
-
-   @spin pub fn format_with(culture: Culture, ...args: Formattable) -> String {
-       var fb = FmtBuffer.in_arena(512)!
-       @spin for arg in args {
-           @spin if arg is (val_item, spec, ...params) {
-               val_item.fmt_spec_into(mut fb, culture, spec, ...params)!
-           } else if arg is FmtInto {
-               arg.fmt_into(mut fb, culture)!
-           } else if arg is ToStr {
-               fb.put_str(arg.to_str())!
-           }
-       }
-       val out = fb.to_sso_string()
-       fb.drop_fmt()
-       return out
-   }
-   ```
-   * 调用 `str::format("Key=", (48879, FmtSpec.HexLower, 4), " Count=", (1234567, FmtSpec.GroupedInt))` 时，编译器在入口静态校验每个参数是否满足 `Formattable`（未实现则抛出 `E0309`），随后按签名哈希单态化展开至 `.spun/` 目录，**全程 0 虚表分发、0 格式串解析开销、0 动态堆分配**！
 3. **声明式模式库 (`library/patterns/*.jnp`) 实现 11.37 倍手写代码压缩**：
    * 编译器自身已被彻底剥离一切业务黑魔法——状态机（`fsm::state_machine`）、大端序二进制协议编解码（`codec::binary`）、CRUD 服务（`crud::service`）全部作为独立的 `.jnp` 白盒模式包存放在 [`library/patterns/`](../../library/patterns/README.md) 下。在 `B19`~`B21` 基准测试中，仅需几十个 Token 的 `@spin dsl` 或 `@apply` 声明即可自动合成完整实现，**手写实现 Token 压缩达 11.37 倍（精简 91.21%）**。
 
