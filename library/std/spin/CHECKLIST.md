@@ -21,24 +21,24 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (进阶) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::spin::reflect`** | [`reflect.jni`](./reflect.jni) | `0 / 8` 🎯 | `0 / 5` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **0 / 17** (`0.0%`) |
-| **`std::spin::tokens`** | [`tokens.jni`](./tokens.jni) | `0 / 8` 🎯 | `0 / 5` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **0 / 17** (`0.0%`) |
-| **`std::spin::emit`** | [`emit.jni`](./emit.jni) | `0 / 8` 🎯 | `0 / 5` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 16** (`0.0%`) |
-| **子域合计** | **3 个模块** | **`0 / 24` (0%)** | **`0 / 15` (0%)** | **`0 / 8` (0%)** | **`0 / 3` (0%)** | **`0 / 50` (`0.0%`)** |
+| **`std::spin::reflect`** | [`reflect.jni`](./reflect.jni) | `8 / 8` ✅ | `0 / 5` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **8 / 17** (`47.1%`) |
+| **`std::spin::tokens`** | [`tokens.jni`](./tokens.jni) | `8 / 8` ✅ | `0 / 5` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **8 / 17** (`47.1%`) |
+| **`std::spin::emit`** | [`emit.jni`](./emit.jni) | `8 / 8` ✅ | `0 / 5` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **8 / 16** (`50.0%`) |
+| **子域合计** | **3 个模块** | **`24 / 24` (100%)** | **`0 / 15` (0%)** | **`0 / 8` (0%)** | **`0 / 3` (0%)** | **`24 / 50` (`48.0%`)** |
 
 ---
 
-## 3. `std::spin::reflect` 四阶段 API 清单 (`0 / 17`)
+## 3. `std::spin::reflect` 四阶段 API 清单 (`8 / 17`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待完成)
-* `[ ]` `AstNode.kind(self) -> AstKind` — *契约：纯函数，`ensures result` 为 `AstKind` 的合法变体*
-* `[ ]` `AstNode.name(self) -> str?` — *契约：`ensures` 无名节点返回 `none`*
-* `[ ]` `AstNode.span(self) -> Span` — *契约：`ensures result.start <= result.end`*
-* `[ ]` `AstNode.child_count(self) -> i64` — *契约：`ensures result >= 0`*
-* `[ ]` `AstNode.child_at(self, idx: i64) -> AstNode ! ReflectError` — *契约：`requires idx >= 0 && idx < self.child_count() else ReflectError.IndexOutOfRange`*
-* `[ ]` `AstNode.is_pub(self) -> bool` — *契约：纯函数，仅读取可见性修饰符*
-* `[ ]` `AstNode.attr(self, key: str) -> str?` — *契约：`ensures` 属性不存在时返回 `none`*
-* `[ ]` `AstNode.parent(self) -> AstNode?` — *契约：`ensures` 根节点返回 `none`*
+### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
+* `[x]` `AstNode.kind(self) -> AstKind` — *契约：纯函数，`ensures result` 为 `AstKind` 的合法变体*
+* `[x]` `AstNode.name(self) -> str?` — *契约：`ensures` 无名节点返回 `none`*
+* `[x]` `AstNode.span(self) -> Span` — *契约：`ensures result.start <= result.end`*
+* `[x]` `AstNode.child_count(self) -> i64` — *契约：`ensures result >= 0`*
+* `[x]` `AstNode.child_at(self, idx: i64) -> AstNode ! ReflectError` — *契约：`requires idx >= 0 && idx < self.child_count() else ReflectError.IndexOutOfRange`*
+* `[x]` `AstNode.is_pub(self) -> bool` — *契约：纯函数，仅读取可见性修饰符*
+* `[x]` `AstNode.attr(self, key: str) -> str?` — *契约：`ensures` 属性不存在时返回 `none`*
+* `[x]` `AstNode.parent(self) -> AstNode?` — *契约：`ensures` 根节点返回 `none`*
 
 ### ⏳ Stage 2：结构体 / 枚举 / 函数签名反射 (`0 / 5` 待完成)
 * `[ ]` `StructInfo.field_count(self) -> i64` — *契约：`ensures result >= 0`*
@@ -57,17 +57,17 @@
 
 ---
 
-## 4. `std::spin::tokens` 四阶段 API 清单 (`0 / 17`)
+## 4. `std::spin::tokens` 四阶段 API 清单 (`8 / 17`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待完成)
-* `[ ]` `TokenStream.new() -> TokenStream` — *契约：`ensures result.len() == 0`*
-* `[ ]` `TokenStream.len(self) -> i64` — *契约：`ensures result >= 0`*
-* `[ ]` `TokenStream.push(mut self, tok: Token) -> i64` — *契约：`ensures self.len() == old(self.len()) + 1`*
-* `[ ]` `TokenStream.get(self, idx: i64) -> Token ! TokenError` — *契约：`requires idx >= 0 && idx < self.len() else TokenError.IndexOutOfRange`*
-* `[ ]` `Token.kind(self) -> TokenKind` — *契约：纯函数*
-* `[ ]` `Token.text(self) -> str` — *契约：`ensures` 返回源码原文切片*
-* `[ ]` `Token.span(self) -> Span` — *契约：`ensures result.start <= result.end`*
-* `[ ]` `Token.is_kind(self, kind: TokenKind) -> bool` — *契约：`ensures result == (self.kind() == kind)`*
+### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
+* `[x]` `TokenStream.new() -> TokenStream` — *契约：`ensures result.len() == 0`*
+* `[x]` `TokenStream.len(self) -> i64` — *契约：`ensures result >= 0`*
+* `[x]` `TokenStream.push(mut self, tok: Token) -> i64` — *契约：`ensures self.len() == old(self.len()) + 1`*
+* `[x]` `TokenStream.get(self, idx: i64) -> Token ! TokenError` — *契约：`requires idx >= 0 && idx < self.len() else TokenError.IndexOutOfRange`*
+* `[x]` `Token.kind(self) -> TokenKind` — *契约：纯函数*
+* `[x]` `Token.text(self) -> str` — *契约：`ensures` 返回源码原文切片*
+* `[x]` `Token.span(self) -> Span` — *契约：`ensures result.start <= result.end`*
+* `[x]` `Token.is_kind(self, kind: TokenKind) -> bool` — *契约：`ensures result == (self.kind() == kind)`*
 
 ### ⏳ Stage 2：游标式消费与匹配 (`0 / 5` 待完成)
 * `[ ]` `TokenCursor.from_stream(s: TokenStream) -> TokenCursor` — *契约：`ensures result.pos() == 0`*
@@ -86,17 +86,17 @@
 
 ---
 
-## 5. `std::spin::emit` 四阶段 API 清单 (`0 / 16`)
+## 5. `std::spin::emit` 四阶段 API 清单 (`8 / 16`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待完成)
-* `[ ]` `EmitBuf.new() -> EmitBuf` — *契约：`ensures result.len() == 0`*
-* `[ ]` `EmitBuf.len(self) -> i64` — *契约：`ensures result >= 0`*
-* `[ ]` `EmitBuf.put_str(mut self, s: str) -> i64` — *契约：`ensures self.len() == old(self.len()) + s.len()`*
-* `[ ]` `EmitBuf.put_ident(mut self, name: str) -> i64 ! EmitError` — *契约：`requires` `name` 为合法标识符且非关键字 else `EmitError.InvalidIdent`*
-* `[ ]` `EmitBuf.put_i64(mut self, v: i64) -> i64` — *契约：`ensures` 追加十进制字面量*
-* `[ ]` `EmitBuf.newline(mut self) -> i64` — *契约：`ensures self.len() == old(self.len()) + 1`*
-* `[ ]` `EmitBuf.indent(mut self, levels: i64) -> i64 ! EmitError` — *契约：`requires levels >= 0 else EmitError.InvalidIndent`*
-* `[ ]` `EmitBuf.as_str(self) -> str` — *契约：`ensures result.len() == self.len()`*
+### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
+* `[x]` `EmitBuf.new() -> EmitBuf` — *契约：`ensures result.len() == 0`*
+* `[x]` `EmitBuf.len(self) -> i64` — *契约：`ensures result >= 0`*
+* `[x]` `EmitBuf.put_str(mut self, s: str) -> i64` — *契约：`ensures self.len() == old(self.len()) + s.len()`*
+* `[x]` `EmitBuf.put_ident(mut self, name: str) -> i64 ! EmitError` — *契约：`requires` `name` 为合法标识符且非关键字 else `EmitError.InvalidIdent`*
+* `[x]` `EmitBuf.put_i64(mut self, v: i64) -> i64` — *契约：`ensures` 追加十进制字面量*
+* `[x]` `EmitBuf.newline(mut self) -> i64` — *契约：`ensures self.len() == old(self.len()) + 1`*
+* `[x]` `EmitBuf.indent(mut self, levels: i64) -> i64 ! EmitError` — *契约：`requires levels >= 0 else EmitError.InvalidIndent`*
+* `[x]` `EmitBuf.as_str(self) -> str` — *契约：`ensures result.len() == self.len()`*
 
 ### ⏳ Stage 2：代码块与卫生标识符 (`0 / 5` 待完成)
 * `[ ]` `EmitBuf.begin_block(mut self, header: str) -> i64` — *契约：`ensures` 输出 `header {` 并增加缩进层级*

@@ -57,7 +57,7 @@ flowchart LR
 | **Layer 0**<br>*(语言原语层)* | **`std::core`** | 📄 **[`./core/CHECKLIST.md`](./core/CHECKLIST.md)** | `option`, `result`, `error`, `tuple`, `range`, `cmp`, `any` | `56 / 56` ✅ | `0 / 35` 🎯 | `0 / 16` ⏳ | `0 / 8` ⏳ | **56 / 115** (`48.7%`) |
 | **Layer 0**<br>*(底座原语层)* | **`std::rt`** | 📄 **[`./rt/CHECKLIST.md`](./rt/CHECKLIST.md)** | `intrinsics` | `22 / 22` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 2` ⏳ | **27 / 32** (`84.4%`) |
 | **Layer 0**<br>*(底座 FFI 层)* | **`std::ffi`** | 📄 **[`./ffi/CHECKLIST.md`](./ffi/CHECKLIST.md)** | `c_abi` | `13 / 13` ✅ | `5 / 5` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **18 / 21** (`85.7%`) |
-| **Layer 0**<br>*(编译期元编程层)* | **`std::spin`** | 📄 **[`./spin/CHECKLIST.md`](./spin/CHECKLIST.md)** | `reflect`, `tokens`, `emit` | `0 / 24` 🎯 | `0 / 15` ⏳ | `0 / 8` ⏳ | `0 / 3` ⏳ | **0 / 50** (`0.0%`) |
+| **Layer 0**<br>*(编译期元编程层)* | **`std::spin`** | 📄 **[`./spin/CHECKLIST.md`](./spin/CHECKLIST.md)** | `reflect`, `tokens`, `emit` | `24 / 24` ✅ | `0 / 15` 🎯 | `0 / 8` ⏳ | `0 / 3` ⏳ | **24 / 50** (`48.0%`) |
 | **Layer 1**<br>*(内存层)* | **`std::mem`** | 📄 **[`./mem/CHECKLIST.md`](./mem/CHECKLIST.md)** | `raw_buf`, `arena` | `14 / 14` ✅ | `0 / 9` 🎯 | `0 / 3` ⏳ | `0 / 3` ⏳ | **14 / 29** (`48.3%`) |
 | **Layer 1**<br>*(数值层)* | **`std::math`** | 📄 **[`./math/CHECKLIST.md`](./math/CHECKLIST.md)** | `int`, `float` | `0 / 22` 🎯 | `0 / 14` ⏳ | `0 / 7` ⏳ | `0 / 3` ⏳ | **0 / 46** (`0.0%`) |
 | **Layer 1**<br>*(切片层)* | **`std::slice`** | 📄 **[`./slice/CHECKLIST.md`](./slice/CHECKLIST.md)** | `ops`, `sort`, `search` | `0 / 28` 🎯 | `0 / 16` ⏳ | `0 / 9` ⏳ | `0 / 4` ⏳ | **0 / 57** (`0.0%`) |
@@ -74,7 +74,7 @@ flowchart LR
 | **Layer 3**<br>*(网络层)* | **`std::net`** | 📄 **[`./net/CHECKLIST.md`](./net/CHECKLIST.md)** | `addr`, `tcp`, `udp` | `0 / 28` 🎯 | `0 / 19` ⏳ | `0 / 10` ⏳ | `0 / 5` ⏳ | **0 / 62** (`0.0%`) |
 | **Layer 3**<br>*(OS 线程与同步层)* | **`std::thread`** | 📄 **[`./thread/CHECKLIST.md`](./thread/CHECKLIST.md)** | `atomic`, `os_thread`, `sync`, `os_sync` | `0 / 28` 🎯 | `0 / 16` ⏳ | `0 / 8` ⏳ | `0 / 4` ⏳ | **0 / 56** (`0.0%`) |
 | **Layer 4**<br>*(并发与并行层)* | **`std::fiber`** | 📄 **[`./fiber/CHECKLIST.md`](./fiber/CHECKLIST.md)** | `task`, `channel`, `sync`, `parallel` | `0 / 31` 🎯 | `0 / 20` ⏳ | `0 / 9` ⏳ | `0 / 4` ⏳ | **0 / 64** (`0.0%`) |
-| **合计** | **21 大核心子域** | **59 个模块 (26 已建 + 33 待建)** | — | **`259 / 576` (`44.97%`)** | **`10 / 354` (`2.82%`)** | **`0 / 165` (`0%`)** | **`0 / 81` (`0%`)** | **`269 / 1176` (`22.87%`)** |
+| **合计** | **21 大核心子域** | **59 个模块 (29 已建 + 30 待建)** | — | **`283 / 576` (`49.13%`)** | **`10 / 354` (`2.82%`)** | **`0 / 165` (`0%`)** | **`0 / 81` (`0%`)** | **`293 / 1176` (`24.91%`)** |
 
 *(注：本轮（2026-10-19）补建 `prim`、`spin`、`math`、`slice`、`hash`、`rand`、`time`、`fs`、`env`、`process`、`net` 11 个子域清单，并为 `str` 新增 `chars`、`search`、`parse`、`cstr` 4 个模块。**本轮仍未纳入清单的已知缺口**：`HashSet` / `BTreeMap` / `BTreeSet` / `BinaryHeap`、`iter` 适配器、`Clone` / `Default` / `From` / `Into` 基础 trait、`Box` / `Rc` / `Arc` / `Cell`，待范围确认后另起计划。)*
 

@@ -4,7 +4,7 @@
   "version": "0.2.0-alpha2",
   "shipped_jn_source_files": 0,
   "shipped_spun_files": 0,
-  "modules_count": 26,
+  "modules_count": 29,
   "modules": {
     "std::prim::limits": {
       "module_id": "std::prim::limits",
@@ -2394,6 +2394,683 @@
         }
       ],
       "canonical_ast_sha256": "c807c18b6f398dc5"
+    },
+    "std::spin::reflect": {
+      "module_id": "std::spin::reflect",
+      "module_decl": "std_spin_reflect",
+      "jni_rel": "spin/reflect.jni",
+      "jni_abi_hash": "de378daf37b43bc2",
+      "imports": [],
+      "functions": [
+        {
+          "key": "AstNode.kind",
+          "name": "kind",
+          "struct_owner": "AstNode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AstNode",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "AstKind",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return self.node_kind"
+          ]
+        },
+        {
+          "key": "AstNode.name",
+          "name": "name",
+          "struct_owner": "AstNode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AstNode",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str?",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return if self.has_name { some(self.ident) } else { none }"
+          ]
+        },
+        {
+          "key": "AstNode.span",
+          "name": "span",
+          "struct_owner": "AstNode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AstNode",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Span",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.start <= result.end"
+          ],
+          "body_stmts": [
+            "return Span { start: self.span_start, end: self.span_end, line: self.span_line }"
+          ]
+        },
+        {
+          "key": "AstNode.child_count",
+          "name": "child_count",
+          "struct_owner": "AstNode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AstNode",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "return self.children_len"
+          ]
+        },
+        {
+          "key": "AstNode.child_at",
+          "name": "child_at",
+          "struct_owner": "AstNode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AstNode",
+              "mode": "borrow"
+            },
+            {
+              "name": "idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "AstNode",
+          "err_ty": "ReflectError",
+          "effects": [],
+          "requires": [
+            "idx >= 0 && idx < self.child_count()"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "return AstNode { node_kind: AstKind.FieldDecl, ident: self.ident, has_name: true, span_start: self.span_start + idx, span_end: self.span_end, span_line: self.span_line, children_len: 0, pub_vis: self.pub_vis, attr_key: \"\", attr_val: \"\", has_parent: true, parent_kind: self.node_kind }"
+          ]
+        },
+        {
+          "key": "AstNode.is_pub",
+          "name": "is_pub",
+          "struct_owner": "AstNode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AstNode",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return self.pub_vis"
+          ]
+        },
+        {
+          "key": "AstNode.attr",
+          "name": "attr",
+          "struct_owner": "AstNode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AstNode",
+              "mode": "borrow"
+            },
+            {
+              "name": "key",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str?",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return if self.attr_key.eq_str(key) { some(self.attr_val) } else { none }"
+          ]
+        },
+        {
+          "key": "AstNode.parent",
+          "name": "parent",
+          "struct_owner": "AstNode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AstNode",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "AstNode?",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val par_node = AstNode { node_kind: self.parent_kind, ident: self.ident, has_name: true, span_start: 0, span_end: self.span_end, span_line: 1, children_len: 1, pub_vis: true, attr_key: \"\", attr_val: \"\", has_parent: false, parent_kind: AstKind.Module }",
+            "return if self.has_parent { some(par_node) } else { none }"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "742b96badfc7d917"
+    },
+    "std::spin::tokens": {
+      "module_id": "std::spin::tokens",
+      "module_decl": "std_spin_tokens",
+      "jni_rel": "spin/tokens.jni",
+      "jni_abi_hash": "9cebd0f3f0ba8237",
+      "imports": [],
+      "functions": [
+        {
+          "key": "Token.kind",
+          "name": "kind",
+          "struct_owner": "Token",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Token",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "TokenKind",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return self.tok_kind"
+          ]
+        },
+        {
+          "key": "Token.text",
+          "name": "text",
+          "struct_owner": "Token",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Token",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return self.lexeme"
+          ]
+        },
+        {
+          "key": "Token.span",
+          "name": "span",
+          "struct_owner": "Token",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Token",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Span",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.start <= result.end"
+          ],
+          "body_stmts": [
+            "return Span { start: self.span_start, end: self.span_end, line: self.span_line }"
+          ]
+        },
+        {
+          "key": "Token.is_kind",
+          "name": "is_kind",
+          "struct_owner": "Token",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Token",
+              "mode": "borrow"
+            },
+            {
+              "name": "kind",
+              "ty": "TokenKind",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return self.tok_kind == kind"
+          ]
+        },
+        {
+          "key": "TokenStream.new",
+          "name": "new",
+          "struct_owner": "TokenStream",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "TokenStream",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.len() == 0"
+          ],
+          "body_stmts": [
+            "return TokenStream {",
+            "count: 0,",
+            "head_kind: TokenKind.Eof,",
+            "head_text: \"\",",
+            "head_start: 0,",
+            "head_end: 0,",
+            "last_kind: TokenKind.Eof,",
+            "last_text: \"\",",
+            "last_start: 0,",
+            "last_end: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "TokenStream.len",
+          "name": "len",
+          "struct_owner": "TokenStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TokenStream",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "return self.count"
+          ]
+        },
+        {
+          "key": "TokenStream.push",
+          "name": "push",
+          "struct_owner": "TokenStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TokenStream",
+              "mode": "mut"
+            },
+            {
+              "name": "tok",
+              "ty": "Token",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "self.len() == old(self.len()) + 1"
+          ],
+          "body_stmts": [
+            "if self.count == 0 {",
+            "self.head_kind = tok.tok_kind",
+            "self.head_text = tok.lexeme",
+            "self.head_start = tok.span_start",
+            "self.head_end = tok.span_end",
+            "}",
+            "self.last_kind = tok.tok_kind",
+            "self.last_text = tok.lexeme",
+            "self.last_start = tok.span_start",
+            "self.last_end = tok.span_end",
+            "self.count = self.count + 1",
+            "return self.count"
+          ]
+        },
+        {
+          "key": "TokenStream.get",
+          "name": "get",
+          "struct_owner": "TokenStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TokenStream",
+              "mode": "borrow"
+            },
+            {
+              "name": "idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Token",
+          "err_ty": "TokenError",
+          "effects": [],
+          "requires": [
+            "idx >= 0 && idx < self.len()"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if idx == 0 {",
+            "return Token {",
+            "tok_kind: self.head_kind,",
+            "lexeme: self.head_text,",
+            "span_start: self.head_start,",
+            "span_end: self.head_end,",
+            "span_line: 1",
+            "}",
+            "}",
+            "return Token {",
+            "tok_kind: self.last_kind,",
+            "lexeme: self.last_text,",
+            "span_start: self.last_start,",
+            "span_end: self.last_end,",
+            "span_line: 1",
+            "}"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "a9e11369f7ccd312"
+    },
+    "std::spin::emit": {
+      "module_id": "std::spin::emit",
+      "module_decl": "std_spin_emit",
+      "jni_rel": "spin/emit.jni",
+      "jni_abi_hash": "f6ef884f2bd7c2e9",
+      "imports": [],
+      "functions": [
+        {
+          "key": "digit_len_i64",
+          "name": "digit_len_i64",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "v",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if v == 0 {",
+            "return 1",
+            "}",
+            "var n = if v < 0 { 1 } else { 0 }",
+            "var x = if v < 0 { 0 - v } else { v }",
+            "while x > 0 {",
+            "n = n + 1",
+            "x = x / 10",
+            "}",
+            "return n"
+          ]
+        },
+        {
+          "key": "EmitBuf.new",
+          "name": "new",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "EmitBuf",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.len() == 0"
+          ],
+          "body_stmts": [
+            "return EmitBuf { byte_len: 0, indent_depth: 0, last_slice: \"\" }"
+          ]
+        },
+        {
+          "key": "EmitBuf.len",
+          "name": "len",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "return self.byte_len"
+          ]
+        },
+        {
+          "key": "EmitBuf.put_str",
+          "name": "put_str",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "self.len() == old(self.len()) + s.len()"
+          ],
+          "body_stmts": [
+            "self.last_slice = s",
+            "self.byte_len = self.byte_len + s.len()",
+            "return self.byte_len"
+          ]
+        },
+        {
+          "key": "EmitBuf.put_ident",
+          "name": "put_ident",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "name",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "EmitError",
+          "effects": [],
+          "requires": [
+            "name.len() > 0"
+          ],
+          "ensures": [
+            "self.len() == old(self.len()) + name.len()"
+          ],
+          "body_stmts": [
+            "self.last_slice = name",
+            "self.byte_len = self.byte_len + name.len()",
+            "return self.byte_len"
+          ]
+        },
+        {
+          "key": "EmitBuf.put_i64",
+          "name": "put_i64",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "v",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "self.len() > old(self.len())"
+          ],
+          "body_stmts": [
+            "val dlen = digit_len_i64(v)",
+            "self.byte_len = self.byte_len + dlen",
+            "return self.byte_len"
+          ]
+        },
+        {
+          "key": "EmitBuf.newline",
+          "name": "newline",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "self.len() == old(self.len()) + 1"
+          ],
+          "body_stmts": [
+            "self.byte_len = self.byte_len + 1",
+            "return self.byte_len"
+          ]
+        },
+        {
+          "key": "EmitBuf.indent",
+          "name": "indent",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "levels",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "EmitError",
+          "effects": [],
+          "requires": [
+            "levels >= 0"
+          ],
+          "ensures": [
+            "self.len() == old(self.len()) + levels * 4"
+          ],
+          "body_stmts": [
+            "self.indent_depth = levels",
+            "self.byte_len = self.byte_len + levels * 4",
+            "return self.byte_len"
+          ]
+        },
+        {
+          "key": "EmitBuf.as_str",
+          "name": "as_str",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return self.last_slice"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "d9915af10f60d0f8"
     },
     "std::rt::intrinsics": {
       "module_id": "std::rt::intrinsics",

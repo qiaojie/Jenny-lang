@@ -42,6 +42,9 @@ export module std::core::tuple
 export module std::core::range
 export module std::core::cmp
 export module std::core::any
+export module std::spin::reflect
+export module std::spin::tokens
+export module std::spin::emit
 export module std::rt::intrinsics
 export module std::ffi::c_abi
 export module std::mem::raw_buf

@@ -48,6 +48,7 @@ export function transpileModuleToC99(ast: ModuleAST): string {
 
   const emittedTuples = new Set<string>();
   const emittedArrs = new Set<string>();
+  const emittedOpts = new Set<string>(["JnOpt_i64", "JnOpt_i32", "JnOpt_str"]);
   const emitCompositeTypedefIfNeeded = (rawTy: string): void => {
     const ty = rawTy.trim();
     if (ty.startsWith("(") && ty.endsWith(")")) {
@@ -56,6 +57,13 @@ export function transpileModuleToC99(ast: ModuleAST): string {
         emittedTuples.add(tCname);
         const tElems = ty.slice(1, -1).split(",").map((x) => x.trim()).filter((x) => x.length > 0);
         out.push(`typedef struct { ${tElems.map((te, idx) => `${mapCType(te)} f${idx};`).join(" ")} } ${tCname};`);
+      }
+    } else if (ty.endsWith("?")) {
+      const optCname = mapCType(ty);
+      if (!emittedOpts.has(optCname)) {
+        emittedOpts.add(optCname);
+        const baseTy = ty.slice(0, -1).trim();
+        out.push(`typedef struct { bool has_val; ${mapCType(baseTy)} val; } ${optCname};`);
       }
     } else {
       const mArr = /^\[(\d+)\](.+)$/.exec(ty);
@@ -72,7 +80,8 @@ export function transpileModuleToC99(ast: ModuleAST): string {
     for (const p of fn.params) emitCompositeTypedefIfNeeded(p.ty);
     emitCompositeTypedefIfNeeded(fn.ret_ty);
   }
-  if (emittedTuples.size > 0 || emittedArrs.size > 0) out.push("");
+  if (emittedTuples.size > 0 || emittedArrs.size > 0 || emittedOpts.size > 3) out.push("");
+
 
   for (const [tname, tdecl] of Object.entries(ast.traits)) {
     out.push("typedef struct {", "    uint64_t type_id;");
@@ -260,9 +269,13 @@ export function transpileModuleToC99(ast: ModuleAST): string {
       for (const lbox of localOwnedBoxes) if (lbox !== resultVar && !fspec.body_lines.some((bl) => bl.includes(`jn_box_free(${lbox})`))) checks.push(`    jn_box_free(${lbox});`);
       if (ptrVars.has("self") && fspec.struct_owner && fspec.struct_owner in ast.structs && !ownBoxParams.includes("self")) checks.push(`    ${fspec.struct_owner}_check_invariant(self, "${key}:exit");`);
       const retBase = stripPtrAndOpt(fspec.ret_ty);
-      if (resultVar) varTypes[resultVar] = retBase;
+      if (resultVar) varTypes[resultVar] = fspec.ret_ty.endsWith("?") ? fspec.ret_ty : retBase;
       if (resultVar && retBase in ast.structs) {
-        checks.push(fspec.ret_ty.startsWith("*") || fspec.ret_ty.startsWith("^") ? `    ${retBase}_check_invariant(${resultVar}, "${key}:return");` : `    ${retBase}_check_invariant(&${resultVar}, "${key}:return");`);
+        if (fspec.ret_ty.endsWith("?")) {
+          checks.push(`    if (${resultVar}.has_val) ${retBase}_check_invariant(&${resultVar}.val, "${key}:return");`);
+        } else {
+          checks.push(fspec.ret_ty.startsWith("*") || fspec.ret_ty.startsWith("^") ? `    ${retBase}_check_invariant(${resultVar}, "${key}:return");` : `    ${retBase}_check_invariant(&${resultVar}, "${key}:return");`);
+        }
       }
       for (const ens of fspec.ensures) checks.push(`    if (!(${translateExpr(ens, ast, fspec, oldMap, ptrVars, varTypes)})) jn_contract_fail("ensures", "${key}", "${ens.replaceAll('"', '\\"')}");`);
       return checks;

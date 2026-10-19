@@ -5,6 +5,7 @@ import {
   isStructPtrType,
   loadStdFuzzHarnesses,
   mapCType,
+  parseStructFieldInits,
   resultTypedefName,
   translateExpr,
 } from "./codegen_expr.ts";
@@ -43,6 +44,7 @@ export function emitJniHeaderFirewall(ast: ModuleAST, abiHash: string): string {
   }
   const emittedTuples = new Set<string>();
   const emittedArrs = new Set<string>();
+  const emittedOpts = new Set<string>(["JnOpt_i64", "JnOpt_i32", "JnOpt_str"]);
   const emitCompositeTypedefIfNeeded = (rawTy: string): void => {
     const ty = rawTy.trim();
     if (ty.startsWith("(") && ty.endsWith(")")) {
@@ -51,6 +53,13 @@ export function emitJniHeaderFirewall(ast: ModuleAST, abiHash: string): string {
         emittedTuples.add(tCname);
         const tElems = ty.slice(1, -1).split(",").map((x) => x.trim()).filter((x) => x.length > 0);
         lines.push(`typedef struct { ${tElems.map((te, idx) => `${mapCType(te)} f${idx};`).join(" ")} } ${tCname};`);
+      }
+    } else if (ty.endsWith("?")) {
+      const optCname = mapCType(ty);
+      if (!emittedOpts.has(optCname)) {
+        emittedOpts.add(optCname);
+        const baseTy = ty.slice(0, -1).trim();
+        lines.push(`typedef struct { bool has_val; ${mapCType(baseTy)} val; } ${optCname};`);
       }
     } else {
       const mArr = /^\[(\d+)\](.+)$/.exec(ty);
@@ -230,11 +239,18 @@ export function emitExampleRunnersAndFuzzSuite(
         }
         const explTy = mDecl[2] ? mDecl[2].trim() : null;
         const rhs = mDecl[3].trim();
+        const mStructLit = /^([A-Za-z_][A-Za-z0-9_]*)\s*\{(.*)\}$/.exec(rhs);
         let cRhs = translateExpr(rhs, ast, null, null, exPtrVars, exVarTypes);
         const fnPrefix = cRhs.split("(")[0].trim();
         const matchedSpec = Object.values(ast.functions).find((fs) => cFnName(fs) === fnPrefix) ?? null;
         let cTy: string;
-        if (explTy) {
+        if (mStructLit && mStructLit[1] in ast.structs) {
+          const sname = mStructLit[1];
+          const finits = parseStructFieldInits(mStructLit[2], ast, null, exPtrVars, sname, exVarTypes);
+          cTy = sname;
+          exVarTypes[vname] = sname;
+          cRhs = `(${sname}){ ${finits} }`;
+        } else if (explTy) {
           cTy = mapCType(explTy);
           exVarTypes[vname] = explTy.startsWith("dyn ") || isClosureType(explTy) ? explTy : stripPtrAndOpt(explTy);
           if (isStructPtrType(explTy)) {

@@ -1,0 +1,112 @@
+# `std::spin::tokens` —— 编译期 `@spin` Token 流构造与词法单元操作蓝图
+
+本模块定义了 `Spinning Jenny (v2.0)` 编译期 `@spin` 元编程的词法单元（`Token`）与词法流（`TokenStream`）契约骨架，供 `@spin dsl` 与过程式宏在编译期零副作用构造与遍历 Token 序列。
+
+```jenny_decl
+module std_spin_tokens
+
+pub error TokenError {
+    IndexOutOfRange,
+    UnexpectedEnd,
+    UnexpectedToken
+}
+
+pub enum TokenKind {
+    Ident,
+    IntLit,
+    StrLit,
+    Keyword,
+    Punct,
+    Eof
+}
+
+pub struct Span {
+    start: i64 = 0
+    end: i64 = 0
+    line: i64 = 1
+    invariant self.start >= 0
+    invariant self.end >= self.start
+    invariant self.line >= 1
+}
+
+pub struct Token {
+    tok_kind: TokenKind
+    lexeme: str = ""
+    span_start: i64 = 0
+    span_end: i64 = 0
+    span_line: i64 = 1
+    invariant self.span_start >= 0
+    invariant self.span_end >= self.span_start
+    invariant self.span_line >= 1
+}
+
+pub struct TokenStream {
+    count: i64 = 0
+    head_kind: TokenKind
+    head_text: str = ""
+    head_start: i64 = 0
+    head_end: i64 = 0
+    last_kind: TokenKind
+    last_text: str = ""
+    last_start: i64 = 0
+    last_end: i64 = 0
+    invariant self.count >= 0
+}
+
+impl Token {
+    pub fn kind(self) -> TokenKind
+
+    pub fn text(self) -> str
+
+    pub fn span(self) -> Span
+        ensures result.start <= result.end
+
+    pub fn is_kind(self, kind: TokenKind) -> bool
+}
+
+impl TokenStream {
+    pub fn new() -> TokenStream
+        ensures result.len() == 0
+
+    pub fn len(self) -> i64
+        ensures result >= 0
+
+    pub fn push(mut self, tok: Token) -> i64
+        ensures self.len() == old(self.len()) + 1
+
+    pub fn get(self, idx: i64) -> Token ! TokenError
+        requires idx >= 0 && idx < self.len() else TokenError.IndexOutOfRange
+}
+```
+
+```jenny_test
+test "Token and TokenStream construction and indexed queries" {
+    var ts = TokenStream.new()
+    assert(ts.len() == 0)
+    val t0 = Token { tok_kind: TokenKind.Keyword, lexeme: "struct", span_start: 0, span_end: 6, span_line: 1 }
+    val t1 = Token { tok_kind: TokenKind.Ident, lexeme: "Node", span_start: 7, span_end: 11, span_line: 1 }
+    assert(t0.kind() == TokenKind.Keyword)
+    assert(t0.is_kind(TokenKind.Keyword) == true)
+    assert(t0.is_kind(TokenKind.Ident) == false)
+    val s0 = t0.text()
+    assert(s0.eq_str("struct"))
+    val sp0 = t0.span()
+    assert(sp0.start == 0)
+    assert(sp0.end == 6)
+    val n1 = ts.push(t0)
+    assert(n1 == 1)
+    val n2 = ts.push(t1)
+    assert(n2 == 2)
+    assert(ts.len() == 2)
+    val g0 = ts.get(0)!
+    assert(g0.kind() == TokenKind.Keyword)
+    val gs0 = g0.text()
+    assert(gs0.eq_str("struct"))
+    val g1 = ts.get(1)!
+    assert(g1.kind() == TokenKind.Ident)
+    val gs1 = g1.text()
+    assert(gs1.eq_str("Node"))
+    val oob = ts.get(3)
+    assert(oob is Err(TokenError.IndexOutOfRange))
+}
+```

@@ -261,7 +261,7 @@ export function parseJniBlueprint(jniText: string): ModuleAST {
     }
 
     if (line.startsWith("module ")) {
-      ast.name = line.split(/\s+/)[1].trim();
+      ast.name = line.split(/\s+/)[1].trim().replaceAll("::", "_").replaceAll(".", "_");
       i += 1;
       continue;
     }

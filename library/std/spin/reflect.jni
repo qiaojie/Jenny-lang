@@ -1,0 +1,98 @@
+# `std::spin::reflect` —— 编译期 `@spin` AST 节点只读反射与契约感知内省蓝图
+
+本模块定义了 `Spinning Jenny (v2.0)` 编译期 `@spin` 元编程对抽象语法树（AST）节点的只读白盒反射接口。所有操作均为零副作用纯函数（`effects []`），保证编译期展开 100% 确定性与可复现性。
+
+```jenny_decl
+module std_spin_reflect
+
+pub error ReflectError {
+    IndexOutOfRange,
+    InvalidNodeKind
+}
+
+pub enum AstKind {
+    Module,
+    StructDecl,
+    EnumDecl,
+    TraitDecl,
+    FnDecl,
+    FieldDecl,
+    ParamDecl,
+    ContractClause
+}
+
+pub struct Span {
+    start: i64 = 0
+    end: i64 = 0
+    line: i64 = 1
+    invariant self.start >= 0
+    invariant self.end >= self.start
+    invariant self.line >= 1
+}
+
+pub struct AstNode {
+    node_kind: AstKind
+    ident: str = ""
+    has_name: bool = true
+    span_start: i64 = 0
+    span_end: i64 = 0
+    span_line: i64 = 1
+    children_len: i64 = 0
+    pub_vis: bool = true
+    attr_key: str = ""
+    attr_val: str = ""
+    has_parent: bool = false
+    parent_kind: AstKind
+    invariant self.span_start >= 0
+    invariant self.span_end >= self.span_start
+    invariant self.span_line >= 1
+    invariant self.children_len >= 0
+}
+
+impl AstNode {
+    pub fn kind(self) -> AstKind
+
+    pub fn name(self) -> str?
+
+    pub fn span(self) -> Span
+        ensures result.start <= result.end
+
+    pub fn child_count(self) -> i64
+        ensures result >= 0
+
+    pub fn child_at(self, idx: i64) -> AstNode ! ReflectError
+        requires idx >= 0 && idx < self.child_count() else ReflectError.IndexOutOfRange
+
+    pub fn is_pub(self) -> bool
+
+    pub fn attr(self, key: str) -> str?
+
+    pub fn parent(self) -> AstNode?
+}
+```
+
+```jenny_test
+test "AstNode reflection queries on struct and child fields" {
+    val node = AstNode { node_kind: AstKind.StructDecl, ident: "PacketHeader", has_name: true, span_start: 10, span_end: 58, span_line: 4, children_len: 2, pub_vis: true, attr_key: "repr", attr_val: "C", has_parent: false, parent_kind: AstKind.Module }
+    assert(node.kind() == AstKind.StructDecl)
+    assert(node.is_pub() == true)
+    assert(node.child_count() == 2)
+    val sp = node.span()
+    assert(sp.start == 10)
+    assert(sp.end == 58)
+    val nm = node.name()
+    assert(nm.has_val == true)
+    val at = node.attr("repr")
+    assert(at.has_val == true)
+    val miss = node.attr("packed")
+    assert(miss.has_val == false)
+    val par = node.parent()
+    assert(par.has_val == false)
+    val ch0 = node.child_at(0)!
+    assert(ch0.kind() == AstKind.FieldDecl)
+    val ch_par = ch0.parent()
+    assert(ch_par.has_val == true)
+    val oob = node.child_at(5)
+    assert(oob is Err(ReflectError.IndexOutOfRange))
+}
+```

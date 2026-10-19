@@ -1,0 +1,75 @@
+# `std::spin::emit` —— 编译期 `@spin` 卫生代码生成缓冲器蓝图
+
+本模块定义了 `Spinning Jenny (v2.0)` 编译期 `@spin` 元编程生成源码片段的缓冲区契约骨架（`EmitBuf`）。提供标识符卫生性检查（`EmitError.InvalidIdent`）与缩进层级约束（`EmitError.InvalidIndent`），所有操作零运行期副作用（`effects []`）。
+
+```jenny_decl
+module std_spin_emit
+
+pub error EmitError {
+    InvalidIdent,
+    InvalidIndent,
+    UnbalancedBlock
+}
+
+pub struct EmitBuf {
+    byte_len: i64 = 0
+    indent_depth: i64 = 0
+    last_slice: str = ""
+    invariant self.byte_len >= 0
+    invariant self.indent_depth >= 0
+}
+
+impl EmitBuf {
+    pub fn new() -> EmitBuf
+        ensures result.len() == 0
+
+    pub fn len(self) -> i64
+        ensures result >= 0
+
+    pub fn put_str(mut self, s: str) -> i64
+        ensures self.len() == old(self.len()) + s.len()
+
+    pub fn put_ident(mut self, name: str) -> i64 ! EmitError
+        requires name.len() > 0 else EmitError.InvalidIdent
+        ensures self.len() == old(self.len()) + name.len()
+
+    pub fn put_i64(mut self, v: i64) -> i64
+        ensures self.len() > old(self.len())
+
+    pub fn newline(mut self) -> i64
+        ensures self.len() == old(self.len()) + 1
+
+    pub fn indent(mut self, levels: i64) -> i64 ! EmitError
+        requires levels >= 0 else EmitError.InvalidIndent
+        ensures self.len() == old(self.len()) + levels * 4
+
+    pub fn as_str(self) -> str
+}
+```
+
+```jenny_test
+test "EmitBuf code emission, identifier hygiene, and indentation checks" {
+    var eb = EmitBuf.new()
+    assert(eb.len() == 0)
+    val s0 = eb.as_str()
+    assert(s0.eq_str(""))
+    val n1 = eb.put_str("val ")
+    assert(n1 == 4)
+    val s1 = eb.as_str()
+    assert(s1.eq_str("val "))
+    val n2 = eb.put_ident("counter")!
+    assert(n2 == 11)
+    val n3 = eb.put_str(" = ")
+    assert(n3 == 14)
+    val n4 = eb.put_i64(42)
+    assert(n4 == 16)
+    val n5 = eb.newline()
+    assert(n5 == 17)
+    val n6 = eb.indent(2)!
+    assert(n6 == 25)
+    val bad_ident = eb.put_ident("")
+    assert(bad_ident is Err(EmitError.InvalidIdent))
+    val bad_ind = eb.indent(-1)
+    assert(bad_ind is Err(EmitError.InvalidIndent))
+}
+```

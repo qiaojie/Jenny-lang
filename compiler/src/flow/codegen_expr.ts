@@ -305,10 +305,19 @@ export function translateExpr(
     s = tern;
   }
 
-  // 6. Handle `some(v)` and `null`
+  // 6. Handle `some(v)`, `none`, and `null`
+  if (currentFn && currentFn.ret_ty.endsWith("?") && currentFn.ret_ty !== "i64?") {
+    const optCname = mapCType(currentFn.ret_ty);
+    s = s.replace(/(?<!\.)\bsome\(([^)]+)\)/g, `((${optCname}){ .has_val = true, .val = $1 })`);
+    s = s.replace(/(?<!\.)\bnone\b/g, `((${optCname}){ .has_val = false })`);
+  }
+  if (currentFn && currentFn.ret_ty === "i64?") {
+    s = s.replace(/(?<!\.)\bnone\b/g, "jn_null_i64()");
+  }
   s = s.replace(/(?<!\.)\bsome\(([^)]+)\)/g, "jn_some_i64($1)");
   const hasI64Opt = Object.values(ast.functions).some((f) => f.params.some((p) => p.ty.includes("i64?")));
   s = s.replace(/(?<!\.)\bnull\b/g, hasI64Opt ? "jn_null_i64()" : "NULL");
+
 
   // 6b. Handle top-level fixed-size value array literal `[e0, e1, ...]` and tuple literal `(e0, e1, ...)`
   if (

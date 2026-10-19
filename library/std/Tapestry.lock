@@ -3,9 +3,9 @@
   "package": "std",
   "version": "0.2.0-alpha2",
   "allow_effects": [],
-  "package_jni_abi_merkle_root": "fa24f86d4925b9b8",
-  "package_jn_impl_merkle_root": "a4986816a8d52aef",
-  "module_count": 26,
+  "package_jni_abi_merkle_root": "e2b327f0a77574ef",
+  "package_jn_impl_merkle_root": "691ad2b70d26b5cf",
+  "module_count": 29,
   "modules": {
     "std::prim::limits": {
       "jni": "prim/limits.jni",
@@ -92,6 +92,30 @@
       "jn": "core/any.jn",
       "jni_abi_hash": "a6ab2a036bbfffbb",
       "jn_impl_hash": "8a5603926e97c3ad",
+      "imports": [],
+      "effects": []
+    },
+    "std::spin::reflect": {
+      "jni": "spin/reflect.jni",
+      "jn": "spin/reflect.jn",
+      "jni_abi_hash": "de378daf37b43bc2",
+      "jn_impl_hash": "2bb1fa546c6fb565",
+      "imports": [],
+      "effects": []
+    },
+    "std::spin::tokens": {
+      "jni": "spin/tokens.jni",
+      "jn": "spin/tokens.jn",
+      "jni_abi_hash": "9cebd0f3f0ba8237",
+      "jn_impl_hash": "32fe5289f12175f0",
+      "imports": [],
+      "effects": []
+    },
+    "std::spin::emit": {
+      "jni": "spin/emit.jni",
+      "jn": "spin/emit.jn",
+      "jni_abi_hash": "f6ef884f2bd7c2e9",
+      "jn_impl_hash": "6ab27b3974befafc",
       "imports": [],
       "effects": []
     },

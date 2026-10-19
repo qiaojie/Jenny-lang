@@ -1,0 +1,90 @@
+//! Equivalent Idiomatic Rust Baseline for `std::spin::emit` (TCR Audit)
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmitError {
+    InvalidIdent,
+    InvalidIndent,
+    UnbalancedBlock,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmitBuf<'a> {
+    pub byte_len: i64,
+    pub indent_depth: i64,
+    pub last_slice: &'a str,
+}
+
+fn digit_len_i64(v: i64) -> i64 {
+    if v == 0 {
+        return 1;
+    }
+    let mut n = if v < 0 { 1 } else { 0 };
+    let mut x = if v < 0 { -v } else { v };
+    while x > 0 {
+        n += 1;
+        x /= 10;
+    }
+    n
+}
+
+impl<'a> EmitBuf<'a> {
+    #[inline]
+    pub fn new() -> Self {
+        Self {
+            byte_len: 0,
+            indent_depth: 0,
+            last_slice: "",
+        }
+    }
+
+    #[inline]
+    pub fn len(&self) -> i64 {
+        assert!(self.byte_len >= 0);
+        self.byte_len
+    }
+
+    #[inline]
+    pub fn put_str(&mut self, s: &'a str) -> i64 {
+        self.last_slice = s;
+        self.byte_len += s.len() as i64;
+        self.byte_len
+    }
+
+    #[inline]
+    pub fn put_ident(&mut self, name: &'a str) -> Result<i64, EmitError> {
+        if name.is_empty() {
+            return Err(EmitError::InvalidIdent);
+        }
+        self.last_slice = name;
+        self.byte_len += name.len() as i64;
+        Ok(self.byte_len)
+    }
+
+    #[inline]
+    pub fn put_i64(&mut self, v: i64) -> i64 {
+        let dlen = digit_len_i64(v);
+        self.byte_len += dlen;
+        self.byte_len
+    }
+
+    #[inline]
+    pub fn newline(&mut self) -> i64 {
+        self.byte_len += 1;
+        self.byte_len
+    }
+
+    #[inline]
+    pub fn indent(&mut self, levels: i64) -> Result<i64, EmitError> {
+        if levels < 0 {
+            return Err(EmitError::InvalidIndent);
+        }
+        self.indent_depth = levels;
+        self.byte_len += levels * 4;
+        Ok(self.byte_len)
+    }
+
+    #[inline]
+    pub fn as_str(&self) -> &'a str {
+        self.last_slice
+    }
+}

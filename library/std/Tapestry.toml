@@ -22,6 +22,9 @@ allow_effects = []
 "std::core::range"            = { jni = "core/range.jni",            jn = "core/range.jn",            rs = "core/range.rs" }
 "std::core::cmp"              = { jni = "core/cmp.jni",              jn = "core/cmp.jn",              rs = "core/cmp.rs" }
 "std::core::any"              = { jni = "core/any.jni",              jn = "core/any.jn",              rs = "core/any.rs" }
+"std::spin::reflect"          = { jni = "spin/reflect.jni",          jn = "spin/reflect.jn",          rs = "spin/reflect.rs" }
+"std::spin::tokens"           = { jni = "spin/tokens.jni",           jn = "spin/tokens.jn",           rs = "spin/tokens.rs" }
+"std::spin::emit"             = { jni = "spin/emit.jni",             jn = "spin/emit.jn",             rs = "spin/emit.rs" }
 "std::rt::intrinsics"         = { jni = "rt/intrinsics.jni",         jn = "rt/intrinsics.jn",         rs = "rt/intrinsics.rs" }
 "std::ffi::c_abi"             = { jni = "ffi/c_abi.jni",             jn = "ffi/c_abi.jn",             rs = "ffi/c_abi.rs" }
 "std::mem::raw_buf"           = { jni = "mem/raw_buf.jni",           jn = "mem/raw_buf.jn",           rs = "mem/raw_buf.rs" }
