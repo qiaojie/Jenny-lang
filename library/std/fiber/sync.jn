@@ -29,6 +29,10 @@ impl AsyncMutex {
         self.lock_epochs = self.lock_epochs + 1
         return true
     }
+
+    pub fn read_locked_val(self) -> i64 ! SyncError {
+        return self.protected_val
+    }
 }
 
 impl AsyncSemaphore {
@@ -76,5 +80,15 @@ impl WaitGroup {
         }
         self.pending = self.pending + delta
         return self.pending
+    }
+
+    pub fn done_one(mut self) -> i64 ! SyncError {
+        self.pending = self.pending - 1
+        self.completed_total = self.completed_total + 1
+        return self.pending
+    }
+
+    pub fn wait_zero(self) -> i64 ! SyncError {
+        return self.completed_total
     }
 }

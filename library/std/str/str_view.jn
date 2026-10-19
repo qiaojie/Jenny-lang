@@ -3,7 +3,7 @@ module std_str_str_view
 import std::rt::intrinsics
 
 fn is_ws_ascii(b: i64) -> bool {
-    return b == 32 || (b >= 9 && b <= 13)
+    return b == 32 || (b >= 9 && b <= 9 + 4)
 }
 
 impl StrSliceView {

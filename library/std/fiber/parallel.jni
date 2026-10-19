@@ -49,6 +49,20 @@ pub fn par_all_ge(xs: []i64, min_val: i64, grain_size: i64) -> bool ! ParallelEr
 pub fn par_any_ge(xs: []i64, min_val: i64, grain_size: i64) -> bool ! ParallelError
     effects []
     requires grain_size > 0 else ParallelError.InvalidGrainSize
+
+pub fn par_dot_product(a: []i64, b: []i64, grain_size: i64) -> i64 ! ParallelError
+    effects []
+    requires grain_size > 0 else ParallelError.InvalidGrainSize
+    requires a.len() == b.len() else ParallelError.InvalidChunkBounds
+
+pub fn par_prefix_scan_sum(mut xs: []i64, grain_size: i64) -> i64 ! ParallelError
+    effects [Mutate]
+    requires grain_size > 0 else ParallelError.InvalidGrainSize
+
+pub fn optimal_grain_size(total_len: i64, worker_threads: i64) -> i64 ! ParallelError
+    effects []
+    requires total_len >= 0 && worker_threads > 0 else ParallelError.InvalidGrainSize
+    ensures result >= 1
 ```
 
 ```jenny_test
@@ -97,5 +111,25 @@ test "EX-STD-FIBER-PARALLEL-03: Stage 2 par_map_scale_inplace, par_all_ge, and p
     assert(par_reduce_sum(mxs, 2)! == 78)
     assert(par_reduce_min(mxs, 2)! == 6)
     assert(par_reduce_max(mxs, 2)! == 33)
+}
+
+test "EX-STD-FIBER-PARALLEL-04: Stage 3 & Stage 4 par_dot_product, par_prefix_scan_sum, and optimal_grain_size" {
+    val a: []i64 = [1, 2, 3, 4]
+    val b: []i64 = [10, 20, 30, 40]
+    assert(par_dot_product(a, b, 2)! == 300)
+
+    val c: []i64 = [1, 2]
+    val bad_dot = par_dot_product(a, c, 2)
+    assert(bad_dot is Err(ParallelError.InvalidChunkBounds))
+
+    var scan_xs: []i64 = [3, 1, 4, 2]
+    val scan_total = par_prefix_scan_sum(mut scan_xs, 2)!
+    assert(scan_total == 10)
+    assert(scan_xs[0] == 3 && scan_xs[1] == 4 && scan_xs[2] == 8 && scan_xs[3] == 10)
+
+    assert(optimal_grain_size(100, 4)! == 25)
+    assert(optimal_grain_size(0, 4)! == 1)
+    val bad_opt = optimal_grain_size(100, 0)
+    assert(bad_opt is Err(ParallelError.InvalidGrainSize))
 }
 ```

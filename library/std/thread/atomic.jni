@@ -25,7 +25,22 @@ pub struct AtomicBool {
     pub flag: bool = false
 }
 
+pub struct CachePadded {
+    pub val: i64 = 0
+    pub pad: i64 = 0
+}
+
+pub struct TaggedAtomicPtr {
+    pub ptr: i64 = 0
+    pub tag: i64 = 0
+
+    invariant self.tag >= 0
+}
+
 pub fn spin_loop_hint() -> void
+    effects [Sync]
+
+pub fn atomic_fence(order: MemoryOrder) -> void
     effects [Sync]
 
 impl AtomicI64 {
@@ -69,6 +84,18 @@ impl AtomicBool {
     pub fn clear(mut self, order: MemoryOrder) -> void
         effects [Sync, Mutate]
         ensures self.flag == false
+}
+
+impl CachePadded {
+    pub fn new(val: i64) -> CachePadded
+        effects []
+        ensures result.val == val && result.pad == 0
+}
+
+impl TaggedAtomicPtr {
+    pub fn cas_tagged(mut self, exp_ptr: i64, exp_tag: i64, new_ptr: i64) -> bool
+        effects [Sync, Mutate]
+        ensures !result || (self.ptr == new_ptr && self.tag == old(self.tag) + 1)
 }
 ```
 
@@ -126,6 +153,24 @@ test "EX-STD-THREAD-ATOMIC-02: Stage 2 AtomicI64 (fetch_sub, swap), AtomicBool.c
     assert(!flag.flag)
 
     spin_loop_hint()
+    assert(active_native_boxes() == 0)
+}
+
+test "EX-STD-THREAD-ATOMIC-03: Stage 3 & Stage 4 CachePadded.new, atomic_fence, and TaggedAtomicPtr.cas_tagged" {
+    val cp = CachePadded.new(512)
+    assert(cp.val == 512 && cp.pad == 0)
+
+    atomic_fence(MemoryOrder.SeqCst)
+
+    var tp = TaggedAtomicPtr { ptr: 1024, tag: 0 }
+    assert(!tp.cas_tagged(2048, 0, 4096))
+    assert(tp.ptr == 1024 && tp.tag == 0)
+
+    assert(tp.cas_tagged(1024, 0, 4096))
+    assert(tp.ptr == 4096 && tp.tag == 1)
+    assert(!tp.cas_tagged(4096, 0, 1024))
+    assert(tp.cas_tagged(4096, 1, 1024))
+    assert(tp.ptr == 1024 && tp.tag == 2)
     assert(active_native_boxes() == 0)
 }
 ```

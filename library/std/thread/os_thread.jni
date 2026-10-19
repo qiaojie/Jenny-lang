@@ -46,6 +46,13 @@ pub struct ThreadLocalSlot {
     invariant self.bound_tid >= 0
 }
 
+pub struct OsThreadHandle {
+    pub tid: i64 = 1
+    pub joined: bool = false
+
+    invariant self.tid >= 1
+}
+
 pub fn available_parallelism() -> i64
     effects []
     ensures result >= 1
@@ -67,6 +74,11 @@ impl ThreadBuilder {
         effects [Mutate]
         requires cpu_id >= 0 else ThreadError.InvalidCoreId
         ensures result.pinned_core == cpu_id
+
+    pub fn bind_numa_node(mut self, node_id: i64) -> ThreadBuilder ! ThreadError
+        effects [Mutate]
+        requires node_id >= 0 else ThreadError.InvalidCoreId
+        ensures result.pinned_core == node_id
 }
 
 impl ScopedThreadScope {
@@ -94,6 +106,18 @@ impl ThreadLocalSlot {
 
     pub fn get_for_thread(self, tid: i64) -> i64
         effects []
+
+    pub fn set_for_thread(mut self, tid: i64, val: i64) -> void
+        effects [Mutate]
+        requires tid >= 1
+        ensures self.bound_tid == tid && self.bound_val == val
+}
+
+impl OsThreadHandle {
+    pub fn join(own self) -> i64 ! ThreadError
+        effects [Sync]
+        requires !self.joined else ThreadError.AlreadyJoined
+        ensures result == self.tid
 }
 ```
 
@@ -153,6 +177,25 @@ test "EX-STD-THREAD-OSTHREAD-03: Stage 2 current_os_thread_id, yield_os_thread, 
     tls.bound_val = 256
     assert(tls.get_for_thread(tid) == 256)
     assert(tls.get_for_thread(tid + 1) == 64)
+    assert(active_native_boxes() == 0)
+}
+
+test "EX-STD-THREAD-OSTHREAD-04: Stage 3 & Stage 4 set_for_thread, OsThreadHandle.join, and ThreadBuilder.bind_numa_node" {
+    var tls = ThreadLocalSlot.new(16)
+    tls.set_for_thread(4, 1024)
+    assert(tls.get_for_thread(4) == 1024)
+    assert(tls.get_for_thread(5) == 16)
+
+    val th_ok = OsThreadHandle { tid: 7, joined: false }
+    assert(th_ok.join()! == 7)
+
+    val th_done = OsThreadHandle { tid: 9, joined: true }
+    assert(th_done.join() is Err(ThreadError.AlreadyJoined))
+
+    var tb = ThreadBuilder.new(64, ThreadPriority.RealTime)!
+    val numa_tb = tb.bind_numa_node(1)!
+    assert(numa_tb.pinned_core == 1)
+    assert(tb.bind_numa_node(-1) is Err(ThreadError.InvalidCoreId))
     assert(active_native_boxes() == 0)
 }
 ```

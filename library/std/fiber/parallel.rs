@@ -1,4 +1,4 @@
-//! Equivalent Idiomatic Rust Baseline for `std::fiber::parallel` (Stage 1 + Stage 2: 8 APIs)
+//! Equivalent Idiomatic Rust Baseline for `std::fiber::parallel` (Stage 1 - Stage 4: 11 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParallelError {
@@ -71,4 +71,34 @@ pub fn par_any_ge(xs: &[i64], min_val: i64, grain_size: i64) -> Result<bool, Par
         return Err(ParallelError::InvalidGrainSize);
     }
     Ok(xs.iter().any(|&x| x >= min_val))
+}
+
+pub fn par_dot_product(a: &[i64], b: &[i64], grain_size: i64) -> Result<i64, ParallelError> {
+    if grain_size <= 0 {
+        return Err(ParallelError::InvalidGrainSize);
+    }
+    if a.len() != b.len() {
+        return Err(ParallelError::InvalidChunkBounds);
+    }
+    Ok(a.iter().zip(b.iter()).map(|(&x, &y)| x * y).sum())
+}
+
+pub fn par_prefix_scan_sum(xs: &mut [i64], grain_size: i64) -> Result<i64, ParallelError> {
+    if grain_size <= 0 {
+        return Err(ParallelError::InvalidGrainSize);
+    }
+    let mut running = 0;
+    for x in xs.iter_mut() {
+        running += *x;
+        *x = running;
+    }
+    Ok(running)
+}
+
+pub fn optimal_grain_size(total_len: i64, worker_threads: i64) -> Result<i64, ParallelError> {
+    if total_len < 0 || worker_threads <= 0 {
+        return Err(ParallelError::InvalidGrainSize);
+    }
+    let raw = (total_len + worker_threads - 1) / worker_threads;
+    Ok(if raw > 0 { raw } else { 1 })
 }

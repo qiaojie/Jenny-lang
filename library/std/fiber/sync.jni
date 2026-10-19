@@ -15,6 +15,7 @@ pub error SyncError {
     InsufficientPermits,
     PermitOverflow,
     NegativeWaitGroupCounter,
+    PendingTasksRemain,
 }
 
 pub struct AsyncMutex {
@@ -56,6 +57,11 @@ impl AsyncMutex {
 
     pub fn try_lock(mut self) -> bool
         effects [Mutate]
+
+    pub fn read_locked_val(self) -> i64 ! SyncError
+        effects []
+        requires self.is_locked else SyncError.NotLocked
+        ensures result == self.protected_val
 }
 
 impl AsyncSemaphore {
@@ -91,6 +97,16 @@ impl WaitGroup {
         effects [Mutate]
         requires self.pending + delta >= 0 else SyncError.NegativeWaitGroupCounter
         ensures self.pending == old(self.pending) + delta && result == self.pending
+
+    pub fn done_one(mut self) -> i64 ! SyncError
+        effects [Mutate]
+        requires self.pending > 0 else SyncError.NegativeWaitGroupCounter
+        ensures self.pending == old(self.pending) - 1 && self.completed_total == old(self.completed_total) + 1 && result == self.pending
+
+    pub fn wait_zero(self) -> i64 ! SyncError
+        effects []
+        requires self.pending == 0 else SyncError.PendingTasksRemain
+        ensures result == self.completed_total
 }
 ```
 
@@ -142,5 +158,26 @@ test "EX-STD-FIBER-SYNC-02: Stage 1 & Stage 2 error contracts (WouldDeadlock, No
     val _ = wg.add_delta(1)!
     val bad_wg = wg.add_delta(-2)
     assert(bad_wg is Err(SyncError.NegativeWaitGroupCounter))
+}
+
+test "EX-STD-FIBER-SYNC-03: Stage 3 & Stage 4 done_one, wait_zero, and read_locked_val" {
+    var mtx = AsyncMutex.new(77)
+    val unlocked_read = mtx.read_locked_val()
+    assert(unlocked_read is Err(SyncError.NotLocked))
+    val _ = mtx.lock_acquire()!
+    assert(mtx.read_locked_val()! == 77)
+    val _ = mtx.unlock_release(88)!
+
+    var wg = WaitGroup.new()
+    val _ = wg.add_delta(2)!
+    val busy_wait = wg.wait_zero()
+    assert(busy_wait is Err(SyncError.PendingTasksRemain))
+
+    assert(wg.done_one()! == 1)
+    assert(wg.done_one()! == 0)
+    assert(wg.wait_zero()! == 2)
+
+    val underflow_done = wg.done_one()
+    assert(underflow_done is Err(SyncError.NegativeWaitGroupCounter))
 }
 ```

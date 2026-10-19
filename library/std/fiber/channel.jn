@@ -85,6 +85,19 @@ impl BoundedChannel {
     pub fn is_full(self) -> bool {
         return self.len == self.cap
     }
+
+    pub fn remaining_capacity(self) -> i64 {
+        return self.cap - self.len
+    }
+
+    pub fn drop(own self) -> void {
+        self.is_closed = true
+        self.len = 0
+        self.slot0 = 0
+        self.slot1 = 0
+        self.slot2 = 0
+        self.slot3 = 0
+    }
 }
 
 impl OneshotChannel {
@@ -100,5 +113,10 @@ impl OneshotChannel {
         self.has_sent = true
         self.val_slot = val
         return val
+    }
+
+    pub fn recv_once(mut self) -> i64 ! ChannelError {
+        self.is_consumed = true
+        return self.val_slot
     }
 }

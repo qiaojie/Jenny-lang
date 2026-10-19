@@ -1,4 +1,4 @@
-// Rust reference baseline for std::thread::os_sync (Stage 1 + Stage 2: 9 APIs)
+// Rust reference baseline for std::thread::os_sync (Stage 1 - Stage 4: 12 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncError {
@@ -30,6 +30,11 @@ pub struct OsSemaphore {
     pub max_permits: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileAdvisoryLock {
+    pub fd: i64,
+}
+
 impl OsEvent {
     pub fn new(manual_reset: bool) -> Self {
         Self {
@@ -54,6 +59,13 @@ impl OsEvent {
         } else {
             Ok(false)
         }
+    }
+
+    pub fn bind_completion_cell(&mut self, cell_id: i64) -> Result<(), SyncError> {
+        if cell_id <= 0 {
+            return Err(SyncError::InvalidShmKey);
+        }
+        Ok(())
     }
 }
 
@@ -93,6 +105,8 @@ impl RobustNamedMutex {
         self.owner_pid = 0;
         Ok(())
     }
+
+    pub fn drop(self) {}
 }
 
 impl OsSemaphore {
@@ -124,5 +138,14 @@ impl OsSemaphore {
         }
         self.permits += 1;
         Ok(self.permits)
+    }
+}
+
+impl FileAdvisoryLock {
+    pub fn try_lock_exclusive(fd: i64, offset: i64, len: i64) -> Result<bool, SyncError> {
+        if fd < 0 || offset < 0 || len <= 0 {
+            return Err(SyncError::InvalidPermitCount);
+        }
+        Ok(true)
     }
 }

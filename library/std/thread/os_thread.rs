@@ -1,4 +1,4 @@
-// Rust reference baseline for std::thread::os_thread (Stage 1 + Stage 2: 10 APIs)
+// Rust reference baseline for std::thread::os_thread (Stage 1 - Stage 4: 13 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThreadError {
@@ -38,6 +38,12 @@ pub struct ThreadLocalSlot {
     pub bound_val: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OsThreadHandle {
+    pub tid: i64,
+    pub joined: bool,
+}
+
 pub fn available_parallelism() -> i64 {
     8
 }
@@ -65,6 +71,14 @@ impl ThreadBuilder {
             return Err(ThreadError::InvalidCoreId);
         }
         self.pinned_core = cpu_id;
+        Ok(*self)
+    }
+
+    pub fn bind_numa_node(&mut self, node_id: i64) -> Result<Self, ThreadError> {
+        if node_id < 0 {
+            return Err(ThreadError::InvalidCoreId);
+        }
+        self.pinned_core = node_id;
         Ok(*self)
     }
 }
@@ -118,5 +132,19 @@ impl ThreadLocalSlot {
         } else {
             self.default_val
         }
+    }
+
+    pub fn set_for_thread(&mut self, tid: i64, val: i64) {
+        self.bound_tid = tid;
+        self.bound_val = val;
+    }
+}
+
+impl OsThreadHandle {
+    pub fn join(self) -> Result<i64, ThreadError> {
+        if self.joined {
+            return Err(ThreadError::AlreadyJoined);
+        }
+        Ok(self.tid)
     }
 }

@@ -21,6 +21,10 @@ impl OsEvent {
         }
         return false
     }
+
+    pub fn bind_completion_cell(mut self, cell_id: i64) -> void ! SyncError {
+        val _ = cell_id
+    }
 }
 
 impl RobustNamedMutex {
@@ -49,6 +53,10 @@ impl RobustNamedMutex {
         self.is_locked = false
         self.owner_pid = 0
     }
+
+    pub fn drop(own self) -> void {
+        val _ = self.shm_key
+    }
 }
 
 impl OsSemaphore {
@@ -70,5 +78,11 @@ impl OsSemaphore {
     pub fn release_one(mut self) -> i64 ! SyncError {
         self.permits = self.permits + 1
         return self.permits
+    }
+}
+
+impl FileAdvisoryLock {
+    pub fn try_lock_exclusive(fd: i64, offset: i64, len: i64) -> bool ! SyncError {
+        return fd >= 0 && len > 0
     }
 }

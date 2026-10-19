@@ -68,6 +68,7 @@ export function attachJnImplementations(ast: ModuleAST, jnText: string): void {
   let i = 0;
   const n = lines.length;
   let currentImpl: string | null = null;
+  const privateFnKeys: string[] = [];
 
   while (i < n) {
     const line = lines[i].trim();
@@ -187,7 +188,8 @@ export function attachJnImplementations(ast: ModuleAST, jnText: string): void {
           masked_effects: fnMaskedEffs,
           is_spin_variadic: isSpinFn || params.some((p) => p.mode === "variadic"),
         });
-        ast.functions = { [key]: newFn, ...ast.functions };
+        ast.functions[key] = newFn;
+        privateFnKeys.push(key);
       } else if (fnMaskedEffs.length > 0) {
         ast.functions[key].masked_effects = fnMaskedEffs;
       }
@@ -232,6 +234,14 @@ export function attachJnImplementations(ast: ModuleAST, jnText: string): void {
     }
 
     i += 1;
+  }
+  if (privateFnKeys.length > 0) {
+    const reordered: Record<string, FnSpec> = {};
+    for (const k of privateFnKeys) reordered[k] = ast.functions[k];
+    for (const [k, v] of Object.entries(ast.functions)) {
+      if (!(k in reordered)) reordered[k] = v;
+    }
+    ast.functions = reordered;
   }
 
   // Auto-synthesize default constructor `Struct.new` from `.jni` field defaults if omitted in `.jn`

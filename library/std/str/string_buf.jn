@@ -208,15 +208,7 @@ impl StringBuf {
             self.buf.release()
             return 0
         }
-        var next_buf = RawBuf.new(self.len)?
-        var i = 0
-        while i < self.len {
-            val b = self.buf.read_at(i)?
-            next_buf.write_at(i, b)?
-            i += 1
-        }
-        self.buf.release()
-        self.buf = next_buf
+        self.buf.shrink_to(self.len)?
         return self.buf.cap
     }
 }

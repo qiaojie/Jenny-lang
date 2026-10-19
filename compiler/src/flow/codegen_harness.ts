@@ -177,15 +177,28 @@ export function emitExampleRunnersAndFuzzSuite(
         continue;
       }
 
-      const mAssertIs = /^assert\(([A-Za-z0-9_]+)\s+is\s+(?:Err\(([A-Za-z0-9_.]+)\)|([A-Za-z0-9_.]+))\)$/.exec(stmt);
+      const mAssertIs = /^assert\((.+?)\s+is\s+(?:Err\(([A-Za-z0-9_.]+)\)|([A-Za-z0-9_.]+))\)$/.exec(stmt);
       if (mAssertIs && !(mAssertIs[3] && mAssertIs[3] in ast.structs)) {
-        const vname = mAssertIs[1];
+        const lhsExpr = translateExpr(mAssertIs[1].trim(), ast, null, null, exPtrVars, exVarTypes);
         const errVariant = mAssertIs[2] || mAssertIs[3];
         const expectedTag = translateExpr(errVariant, ast, null, null, exPtrVars, exVarTypes);
         const escaped = stmt.replaceAll('"', '\\"');
-        out.push(
-          `    if (!(${vname}.is_err && ${vname}.err.err_tag == ${expectedTag})) jn_contract_fail("example_assert", "example_${idx}", "${escaped}");`,
-        );
+        const fnPrefix = lhsExpr.split("(")[0].trim();
+        const matchedSpec = lhsExpr.includes("(")
+          ? Object.values(ast.functions).find((fs) => cFnName(fs) === fnPrefix)
+          : undefined;
+        if (matchedSpec && matchedSpec.err_ty) {
+          const resTy = resultTypedefName(matchedSpec);
+          const tmpVar = `_is_err_${bIdx}`;
+          out.push(`    ${resTy} ${tmpVar} = ${lhsExpr};`);
+          out.push(
+            `    if (!(${tmpVar}.is_err && ${tmpVar}.err.err_tag == ${expectedTag})) jn_contract_fail("example_assert", "example_${idx}", "${escaped}");`,
+          );
+        } else {
+          out.push(
+            `    if (!((${lhsExpr}).is_err && (${lhsExpr}).err.err_tag == ${expectedTag})) jn_contract_fail("example_assert", "example_${idx}", "${escaped}");`,
+          );
+        }
         bIdx += 1;
         continue;
       }

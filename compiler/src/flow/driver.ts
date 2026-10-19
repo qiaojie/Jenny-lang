@@ -374,7 +374,7 @@ export function analyzeSingleFile(filePath: string, customText: string | null = 
       if (!inJennyFence) continue;
       const codePart = rawLine.split("//")[0].trim();
       if (!codePart) continue;
-      if (/&\s*(mut\s+|self\b|[A-Za-z_])/.test(codePart)) {
+      if (/(?<!&)&\s*(?!&)(mut\s+|self\b|[A-Za-z_])/.test(codePart)) {
         diags.push({
           code: "E0101_FORBIDDEN_REF_SYNTAX",
           severity: "error",

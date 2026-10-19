@@ -1,4 +1,4 @@
-// Rust reference baseline for std::thread::atomic (Stage 1 + Stage 2: 11 APIs)
+// Rust reference baseline for std::thread::atomic (Stage 1 - Stage 4: 14 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemoryOrder {
@@ -19,9 +19,23 @@ pub struct AtomicBool {
     pub flag: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CachePadded {
+    pub val: i64,
+    pub pad: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TaggedAtomicPtr {
+    pub ptr: i64,
+    pub tag: i64,
+}
+
 pub fn spin_loop_hint() {
     core::hint::spin_loop();
 }
+
+pub fn atomic_fence(_order: MemoryOrder) {}
 
 impl AtomicI64 {
     pub fn new(initial: i64) -> Self {
@@ -83,5 +97,23 @@ impl AtomicBool {
 
     pub fn clear(&mut self, _order: MemoryOrder) {
         self.flag = false;
+    }
+}
+
+impl CachePadded {
+    pub fn new(val: i64) -> Self {
+        Self { val, pad: 0 }
+    }
+}
+
+impl TaggedAtomicPtr {
+    pub fn cas_tagged(&mut self, exp_ptr: i64, exp_tag: i64, new_ptr: i64) -> bool {
+        if self.ptr == exp_ptr && self.tag == exp_tag {
+            self.ptr = new_ptr;
+            self.tag += 1;
+            true
+        } else {
+            false
+        }
     }
 }

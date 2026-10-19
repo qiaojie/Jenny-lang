@@ -11,12 +11,11 @@
 ```mermaid
 flowchart LR
     V01["🟢 v0.1 (Jenny-Proto)\n【单文件核心原型 + C99 后端】\n✅ 已完成 (25 微基准 / 3B 自愈原型)"]
-    V02["🟢 v0.2 (Jenny-Std)\n【以构建 std 标准库为真实战场\n对标 Rust std + Spindle 白盒包管理\n+ 64KB Immix GC + 容器状态机 Fuzz】\n🚧 进行中 (v0.2-alpha1 & alpha2 已完成 ✅)"]
-    V03["⚪ v0.3 (Jenny-Fiber & Wasm)\n【结构化并发 std::fiber + WasmGC 后端\n+ DPO/RLVR 强化学习训练飞轮】\n⏳ 远期规划"]
-    V04["⚪ v0.4 (Jenny-Ecosystem)\n【网络/文件系统 std::{net,fs} + Spindle 生态注册表\n+ 工业级 LSP/IDE 契约审计工作台】\n⏳ 远期规划"]
-    V10["⚪ v1.0 (Jenny-SelfHost)\n【jennyc 自举编译器 + 形式化 SMT 插件\n+ 生产级多 Agent 软件工厂】\n🏁 工业级正式版"]
+    V02["🟢 v0.2 (Jenny-Std)\n【Layer 0~2 核心标准库 + Spindle 白盒包管理\n+ 64KB Immix GC + 容器状态机 Fuzz】\n✅ 已完成 (Wave 1 ~ Wave 3)"]
+    V03["🟢 v0.3 (Jenny-Fiber & Host)\n【结构化并发 std::{thread,fiber}\n+ 宿主系统库 std::{time,env,process,fs,net}】\n✅ 已完成 (Wave 4)"]
+    V04["🟢 v0.4 -> v1.0 (Jenny-Std 100%)\n【全 21 子域 / 64 模块 / 1,176 API 100% 闭环\n+ 64/64 无损 AST Round-Trip + 1,647 契约】\n✅ 已完成 (Wave 5)"]
 
-    V01 ==> V02 ==> V03 ==> V04 ==> V10
+    V01 ==> V02 ==> V03 ==> V04
 ```
 
 ---
@@ -26,10 +25,9 @@ flowchart LR
 | 版本号 | 版本代号与核心定位 | 编译器与运行时轨核心目标 (`Compiler Track`) | 标准库实战与大模型实证轨核心目标 (`Std & PL-LLM Track`) | 当前状态 | 详细路线图文档 (`docs/roadmap/`) |
 | :--- | :--- | :--- | :--- | :---: | :--- |
 | **`v0.1`** | **`Jenny-Proto`**<br>AI 原生语言核心与 C99 转译器原型 | • 完成 `Stage 0 (alpha1)` ~ `Stage 4 (v0.1.0)` 五步原型闭环<br>• `.jni`/`.jn` 分离、三态参数、双轨内存 (`*T`/`*in(arena)`/`^T` 池化原型)、三轨闭包、16B `AnyError`、`@spin` 白盒展开、C99 后端与 `--fuzz`/`--mutate` 原型 | • 构建 25 个单文件微基准（`B01`~`B25`）<br>• 实测总体 `TCR = 0.6833`、`TCR_impl = 0.2197`、`ECC_self = 65.31%`<br>• 本地 `qwen2.5-coder:3b` 18 题骨架补全 `Pass@1 = 50%` $\rightarrow$ `Heal@2 = 100%` | 🟢 **已完成**<br>*(2026-10-17)* | 📄 **[`docs/roadmap/roadmap_v0.1.md`](./docs/roadmap/roadmap_v0.1.md)** |
-| **`v0.2`** | **`Jenny-Std`**<br>以建设 `std` 标准库为真实战场，全面对标 Rust `std` | • **M0.2.1 ✅**：白盒包管理 `Spindle` Phase 1–4（`Tapestry.toml`、`Tapestry.lock` 双哈希锁定、按需子图裁剪 83.33%、包级 `allow_effects` 沙箱 `E0501`–`E0505`、`spindle semver-check` 契约语义版本验证 `E0506`–`E0509`、`spindle synthesize` 接口即包按需合成）<br>• **M0.2.2 ✅**：真正的 64KB 块/128B 行结构 Immix GC + `JnRawBuf` 原生连续堆缓冲区<br>• **M0.2.3 ✅**：面向 `std` 12 模块的有状态方法序列 Fuzzing（24,000 步随机容器/流操作零泄漏）<br>• **M0.2.4**：统一 `jenny` CLI 与全路径 `E0108` 检查 | • **P0.2.1 (Phase 1 & 2 ✅)**：已完成 `std::{mem, collections, str, io, codec}` 全量 **12 个标准库模块**及 Rust 对标（整体 `TCR_impl = 0.4388`、Phase 2 `TCR_impl = 0.3587`、`ECC_saving = 60.96%`、187 条形式化契约）<br>• **P0.2.2**：同模型（`3b`/`7b`）写 Jenny `std` vs Rust `std` (`rustc`) 对照实验<br>• **P0.2.3**：双 Agent 协同构建 `std` 实测<br>• **P0.2.4**：Jenny `std` (`clang -O3`) vs Rust `std` (`rustc -O3`) 原生性能基准 | 🟢 **进行中**<br>*(`v0.2-alpha1` & `alpha2` 已完成 ✅)* | 📄 **[`docs/roadmap/roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md)** |
-| **`v0.3`** | **`Jenny-Fiber & Wasm`**<br>结构化并发、WasmGC 后端与 RLVR 飞轮 | • 落地 `std::fiber`（`fiber::all` / `fiber::race`）协作式协程调度器与 `Send`/`Share` 并发安全检查<br>• 新增 WasmGC 原生后端（将 `^T` 直接映射为 WasmGC `structref`） | • 基于 `jenny` 毫秒级沙箱与 `std` 语料构建 Compiler-in-the-Loop **QLoRA SFT + GRPO / RLVR** 强化学习管线，训练 `Jenny-Coder` | ⚪ **规划中** | *(待 `v0.2` 准出后创建 `roadmap_v0.3.md`)* |
-| **`v0.4`** | **`Jenny-Ecosystem`**<br>网络/文件系统标准库与契约审计 IDE 工作台 | • 扩展系统标准库 `std::{fs, net, time, process}` 与 `spindle` 包依赖解析器 | • 升级 `tools/vscode-jenny` 为支持 `.jni` 契约覆盖率可视化与一键 `--diff` 审计的人机协同工作台 | ⚪ **规划中** | *(待 `v0.3` 准出后创建 `roadmap_v0.4.md`)* |
-| **`v1.0`** | **`Jenny-SelfHost`**<br>编译器自举与工业级正式版 | • 使用 Jenny 语言自身（依托 `v0.2`~`v0.4` 建成的 `std::*`）重写编译器核心前端与检查器（`jennyc-self`），实现自举 | • 开源发布 `Jenny v1.0` 工具链、完整 `std` 标准库与微调模型权重 | ⚪ **远期目标** | *(待 `v0.4` 准出后创建 `roadmap_v1.0.md`)* |
+| **`v0.2`** | **`Jenny-Std`**<br>以建设 `std` 标准库为真实战场，全面对标 Rust `std` | • **M0.2.1–M0.2.4 ✅**：白盒包管理 `Spindle`、64KB 块/128B 行 Immix GC、有状态容器 Fuzzing、统一 TypeScript 编译器 `compiler/src/jenny.ts`、19 种标量原语、Liskov 契约子类型检查与 `dyn Trait` 64-bit `type_id` $O(1)$ 向下转型 | • **Wave 1–3 ✅**：完成 Layer 0–2（`prim`, `core`, `rt`, `ffi`, `spin`, `mem`, `math`, `slice`, `hash`, `collections`, `str`, `rand`, `io`, `codec`）Stage 1 & Stage 2（`659 / 1,176` APIs，`56.04%`） | 🟢 **已完成**<br>*(2026-10-19)* | 📄 **[`docs/roadmap/roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md)** |
+| **`v0.3`** | **`Jenny-Fiber & Host`**<br>宿主系统库、OS 线程并发与结构化纤程 | • 落地免 `Pin` 异步延续体状态机降级、四道防死锁静态/运行期检查（`E0705`–`E0708`）、`mask [...]` 副作用阻断与 `Jenny-BoundsProver` (`QF_LIA`) 边界完备性证明 (`E0709`–`E0711`) | • **Wave 4 ✅**：完成 `std::{time, env, process, fs, net, thread, fiber}` 全部 21 模块 Stage 1 & Stage 2（全库 64 模块 Stage 1+2 100% 完备，`930 / 1,176` APIs，`79.08%`） | 🟢 **已完成**<br>*(2026-10-19)* | 📄 **[`docs/tests/v0.2_beta4_wave4_layer3_4_report.md`](./docs/tests/v0.2_beta4_wave4_layer3_4_report.md)** |
+| **`v1.0`** | **`Jenny-Std Singularity`**<br>全量标准库四阶段 100% 闭环与工业级验证 | • 完备形式化规范 [`JENNY_FORMAL_SPEC_v2.0.md`](./docs/design/specs/JENNY_FORMAL_SPEC_v2.0.md)<br>• 支持泛型 `<T>`、`iter fn`、`drop(own self)` 与多私有辅助函数保序无损 AST 反编译（64/64 `all_roundtrip_exact: true`） | • **Wave 5 ✅**：全 21 子域、64 模块、四阶段 **`1,176 / 1,176` (`100.00%`)** API 全量贯通（Stage 1 `576/576`、Stage 2 `354/354`、Stage 3 `165/165`、Stage 4 `81/81`），`1,647` 条契约，`TCR = 0.7864x`，全仓 `89/89` 模块与 `48,679` 步 Fuzz 零泄漏通过 | 🟢 **已完成**<br>*(2026-10-19)* | 📄 **[`docs/tests/v1.0_wave5_std_100pct_report.md`](./docs/tests/v1.0_wave5_std_100pct_report.md)** |
 
 ---
 

@@ -127,3 +127,45 @@ pub fn par_any_ge(xs: []i64, min_val: i64, grain_size: i64) -> bool ! ParallelEr
     }
     return false
 }
+
+pub fn par_dot_product(a: []i64, b: []i64, grain_size: i64) -> i64 ! ParallelError {
+    val n = a.len()
+    var total = 0
+    var chunk_start = 0
+    while chunk_start < n {
+        val raw_end = chunk_start + grain_size
+        val chunk_end = if raw_end < n { raw_end } else { n }
+        var i = chunk_start
+        var local_sum = 0
+        while i < chunk_end {
+            local_sum = local_sum + a[i] * b[i]
+            i = i + 1
+        }
+        total = total + local_sum
+        chunk_start = chunk_end
+    }
+    return total
+}
+
+pub fn par_prefix_scan_sum(mut xs: []i64, grain_size: i64) -> i64 ! ParallelError {
+    val n = xs.len()
+    var running = 0
+    var chunk_start = 0
+    while chunk_start < n {
+        val raw_end = chunk_start + grain_size
+        val chunk_end = if raw_end < n { raw_end } else { n }
+        var i = chunk_start
+        while i < chunk_end {
+            running = running + xs[i]
+            xs[i] = running
+            i = i + 1
+        }
+        chunk_start = chunk_end
+    }
+    return running
+}
+
+pub fn optimal_grain_size(total_len: i64, worker_threads: i64) -> i64 ! ParallelError {
+    val raw = (total_len + worker_threads - 1) / worker_threads
+    return if raw > 0 { raw } else { 1 }
+}

@@ -56,6 +56,19 @@ pub struct OsRwLock {
     invariant self.readers >= 0 && (!self.writer_active || self.readers == 0)
 }
 
+pub struct OsCondvar {
+    pub wait_count: i64 = 0
+
+    invariant self.wait_count >= 0
+}
+
+pub struct OsBarrier {
+    pub party_count: i64 = 1
+    pub arrived: i64 = 0
+
+    invariant self.party_count >= 1
+}
+
 pub fn lock_pair_ordered(mut mtx_a: OsMutex, mut mtx_b: OsMutex, actor_id: i64) -> (i64, i64) ! SyncError
     effects [Sync, Mutate]
     requires mtx_a.lock_id != mtx_b.lock_id else SyncError.AliasedSameLock
@@ -82,6 +95,10 @@ impl OsMutex {
 
     pub fn try_lock(mut self, caller_actor_id: i64) -> bool
         effects [Sync, Mutate]
+
+    pub fn enable_priority_inherit(mut self) -> void ! SyncError
+        effects [Sync, Mutate]
+        requires !self.is_locked else SyncError.LockContended
 }
 
 impl WaitForGraph {
@@ -128,6 +145,21 @@ impl OsRwLock {
         effects [Sync, Mutate]
         requires !self.writer_active && self.readers == 0 else SyncError.LockContended
         ensures self.writer_active == true && result == self.val
+}
+
+impl OsCondvar {
+    pub fn wait_timeout_monotonic(mut self, mut mtx: OsMutex, timeout_ms: i64) -> bool ! SyncError
+        effects [Sync, Mutate]
+        requires timeout_ms >= 0 else SyncError.InvalidTimeout
+        requires mtx.is_locked else SyncError.NotLockOwner
+        ensures self.wait_count == old(self.wait_count) + 1
+}
+
+impl OsBarrier {
+    pub fn new(party_count: i64) -> OsBarrier ! SyncError
+        effects []
+        requires party_count >= 1 else SyncError.InvalidLockLevel
+        ensures result.party_count == party_count && result.arrived == 0
 }
 ```
 
@@ -213,6 +245,26 @@ test "EX-STD-THREAD-SYNC-03: Stage 2 OsMutex.try_lock, OsRwLock (new, read_lock,
     var cell = OsOnceCell.new()
     assert(cell.get_or_init(256) == 256 && cell.is_initialized)
     assert(cell.get_or_init(512) == 256)
+    assert(active_native_boxes() == 0)
+}
+
+test "EX-STD-THREAD-SYNC-04: Stage 3 & Stage 4 OsCondvar.wait_timeout_monotonic, OsBarrier.new, and OsMutex.enable_priority_inherit" {
+    var mtx = OsMutex.with_level(16, 1)!
+    mtx.enable_priority_inherit()!
+
+    val _ = mtx.lock_checked(1, 0)!
+    assert(mtx.enable_priority_inherit() is Err(SyncError.LockContended))
+
+    var cv = OsCondvar { wait_count: 0 }
+    assert(cv.wait_timeout_monotonic(mut mtx, 20)!)
+    assert(cv.wait_count == 1)
+    assert(!cv.wait_timeout_monotonic(mut mtx, 0)!)
+    assert(cv.wait_count == 2)
+    assert(cv.wait_timeout_monotonic(mut mtx, -1) is Err(SyncError.InvalidTimeout))
+
+    val bar = OsBarrier.new(4)!
+    assert(bar.party_count == 4 && bar.arrived == 0)
+    assert(OsBarrier.new(0) is Err(SyncError.InvalidLockLevel))
     assert(active_native_boxes() == 0)
 }
 ```

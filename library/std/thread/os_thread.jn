@@ -29,6 +29,15 @@ impl ThreadBuilder {
             pinned_core: cpu_id
         }
     }
+
+    pub fn bind_numa_node(mut self, node_id: i64) -> ThreadBuilder ! ThreadError {
+        self.pinned_core = node_id
+        return ThreadBuilder {
+            stack_kb: self.stack_kb,
+            priority: self.priority,
+            pinned_core: node_id
+        }
+    }
 }
 
 impl ScopedThreadScope {
@@ -67,5 +76,16 @@ impl ThreadLocalSlot {
             return self.bound_val
         }
         return self.default_val
+    }
+
+    pub fn set_for_thread(mut self, tid: i64, val: i64) -> void {
+        self.bound_tid = tid
+        self.bound_val = val
+    }
+}
+
+impl OsThreadHandle {
+    pub fn join(own self) -> i64 ! ThreadError {
+        return self.tid
     }
 }

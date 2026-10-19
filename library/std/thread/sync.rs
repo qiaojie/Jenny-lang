@@ -1,4 +1,4 @@
-// Rust reference baseline for std::thread::sync (Stage 1 + Stage 2: 14 APIs)
+// Rust reference baseline for std::thread::sync (Stage 1 - Stage 4: 17 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncError {
@@ -45,6 +45,17 @@ pub struct OsRwLock {
     pub val: i64,
     pub readers: i64,
     pub writer_active: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OsCondvar {
+    pub wait_count: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OsBarrier {
+    pub party_count: i64,
+    pub arrived: i64,
 }
 
 pub fn lock_pair_ordered(
@@ -121,6 +132,13 @@ impl OsMutex {
         self.is_locked = true;
         self.owner_id = caller_actor_id;
         true
+    }
+
+    pub fn enable_priority_inherit(&mut self) -> Result<(), SyncError> {
+        if self.is_locked {
+            return Err(SyncError::LockContended);
+        }
+        Ok(())
     }
 }
 
@@ -206,5 +224,34 @@ impl OsRwLock {
         }
         self.writer_active = true;
         Ok(self.val)
+    }
+}
+
+impl OsCondvar {
+    pub fn wait_timeout_monotonic(
+        &mut self,
+        mtx: &mut OsMutex,
+        timeout_ms: i64,
+    ) -> Result<bool, SyncError> {
+        if timeout_ms < 0 {
+            return Err(SyncError::InvalidTimeout);
+        }
+        if !mtx.is_locked {
+            return Err(SyncError::NotLockOwner);
+        }
+        self.wait_count += 1;
+        Ok(timeout_ms > 0)
+    }
+}
+
+impl OsBarrier {
+    pub fn new(party_count: i64) -> Result<Self, SyncError> {
+        if party_count < 1 {
+            return Err(SyncError::InvalidLockLevel);
+        }
+        Ok(Self {
+            party_count,
+            arrived: 0,
+        })
     }
 }

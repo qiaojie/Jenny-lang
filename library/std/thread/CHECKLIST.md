@@ -20,15 +20,15 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/RAII) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::thread::atomic`** | [`atomic.jni`](./atomic.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **11 / 14** (`78.6%`) |
-| **`std::thread::os_thread`** | [`os_thread.jni`](./os_thread.jni) | `6 / 6` ✅ | `4 / 4` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **10 / 13** (`76.9%`) |
-| **`std::thread::sync`** | [`sync.jni`](./sync.jni) | `9 / 9` ✅ | `5 / 5` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **14 / 17** (`82.4%`) |
-| **`std::thread::os_sync`** | [`os_sync.jni`](./os_sync.jni) | `6 / 6` ✅ | `3 / 3` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **9 / 12** (`75.0%`) |
-| **子域合计** | **4 个模块** | **`28 / 28` (100%)** | **`16 / 16` (100%)** | **`0 / 8` (0%)** | **`0 / 4` (0%)** | **`44 / 56` (`78.6%`)** |
+| **`std::thread::atomic`** | [`atomic.jni`](./atomic.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **14 / 14** (`100.0%`) |
+| **`std::thread::os_thread`** | [`os_thread.jni`](./os_thread.jni) | `6 / 6` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **13 / 13** (`100.0%`) |
+| **`std::thread::sync`** | [`sync.jni`](./sync.jni) | `9 / 9` ✅ | `5 / 5` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **17 / 17** (`100.0%`) |
+| **`std::thread::os_sync`** | [`os_sync.jni`](./os_sync.jni) | `6 / 6` ✅ | `3 / 3` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **12 / 12** (`100.0%`) |
+| **子域合计** | **4 个模块** | **`28 / 28` (100%)** | **`16 / 16` (100%)** | **`8 / 8` (100%)** | **`4 / 4` (100%)** | **`56 / 56` (`100.0%`)** |
 
 ---
 
-## 3. `std::thread::atomic` 四阶段 API 清单 (硬件原子与缓存行对齐 — `11 / 14`)
+## 3. `std::thread::atomic` 四阶段 API 清单 (硬件原子与缓存行对齐 — `14 / 14`)
 
 ### ✅ Stage 1：最小契约骨架 (`7 / 7` 已完成)
 * `[x]` `AtomicI64.new(initial: i64) -> AtomicI64` — *契约：`ensures result.val == initial`*
@@ -45,16 +45,16 @@
 * `[x]` `AtomicBool.clear(mut self, order: MemoryOrder) -> void`
 * `[x]` `spin_loop_hint() -> void` — *CPU 自旋等待退让提示 (`PAUSE` / `YIELD`)*
 
-### ⏳ Stage 3：泛型 `AtomicPtr<T>` 与 `CachePadded<T>` 伪共享隔离 (`0 / 2` 待建)
-* `[ ]` `CachePadded.new(val: i64) -> CachePadded` — *64B/128B 缓存行对齐包装器*
-* `[ ]` `atomic_fence(order: MemoryOrder) -> void`
+### ✅ Stage 3：泛型 `AtomicPtr<T>` 与 `CachePadded<T>` 伪共享隔离 (`2 / 2` 已完成)
+* `[x]` `CachePadded.new(val: i64) -> CachePadded` — *64B/128B 缓存行对齐包装器*
+* `[x]` `atomic_fence(order: MemoryOrder) -> void`
 
-### ⏳ Stage 4：128-bit 双字 CAS (`DWCAS`) 与 ABA 防御代数指针 (`0 / 1` 待建)
-* `[ ]` `TaggedAtomicPtr.cas_tagged(mut self, exp_ptr: i64, exp_tag: i64, new_ptr: i64) -> bool`
+### ✅ Stage 4：128-bit 双字 CAS (`DWCAS`) 与 ABA 防御代数指针 (`1 / 1` 已完成)
+* `[x]` `TaggedAtomicPtr.cas_tagged(mut self, exp_ptr: i64, exp_tag: i64, new_ptr: i64) -> bool`
 
 ---
 
-## 4. `std::thread::os_thread` 四阶段 API 清单 (1:1 内核线程、核亲和度与 `ThreadLocal` — `10 / 13`)
+## 4. `std::thread::os_thread` 四阶段 API 清单 (1:1 内核线程、核亲和度与 `ThreadLocal` — `13 / 13`)
 
 ### ✅ Stage 1：最小契约骨架 (`6 / 6` 已完成)
 * `[x]` `ThreadBuilder.new(stack_kb: i64, priority: ThreadPriority) -> ThreadBuilder ! ThreadError` — *契约：`requires stack_kb >= 64 else ThreadError.InvalidStackSize`*
@@ -70,16 +70,16 @@
 * `[x]` `ThreadLocalSlot.new(default_val: i64) -> ThreadLocalSlot`
 * `[x]` `ThreadLocalSlot.get_for_thread(self, tid: i64) -> i64`
 
-### ⏳ Stage 3：`ThreadLocal<T>` 借用守卫与跨 `.await` 静态拦截 (`E0706`) (`0 / 2` 待建)
-* `[ ]` `ThreadLocalSlot.set_for_thread(mut self, tid: i64, val: i64) -> void`
-* `[ ]` `OsThreadHandle.join(own self) -> i64 ! ThreadError`
+### ✅ Stage 3：`ThreadLocal<T>` 借用守卫与跨 `.await` 静态拦截 (`E0706`) (`2 / 2` 已完成)
+* `[x]` `ThreadLocalSlot.set_for_thread(mut self, tid: i64, val: i64) -> void`
+* `[x]` `OsThreadHandle.join(own self) -> i64 ! ThreadError`
 
-### ⏳ Stage 4：实时调度策略 (`SCHED_FIFO` / `MMCSS`) 与硬件 NUMA 节点绑定 (`0 / 1` 待建)
-* `[ ]` `ThreadBuilder.bind_numa_node(mut self, node_id: i64) -> ThreadBuilder ! ThreadError`
+### ✅ Stage 4：实时调度策略 (`SCHED_FIFO` / `MMCSS`) 与硬件 NUMA 节点绑定 (`1 / 1` 已完成)
+* `[x]` `ThreadBuilder.bind_numa_node(mut self, node_id: i64) -> ThreadBuilder ! ThreadError`
 
 ---
 
-## 5. `std::thread::sync` 四阶段 API 清单 (进程内 OS 原生同步与四级防死锁引擎 — `14 / 17`)
+## 5. `std::thread::sync` 四阶段 API 清单 (进程内 OS 原生同步与四级防死锁引擎 — `17 / 17`)
 
 ### ✅ Stage 1：最小契约骨架 (`9 / 9` 已完成)
 * `[x]` `OsMutex.with_level(initial_val: i64, lock_level: i64) -> OsMutex ! SyncError` — *契约：`requires lock_level > 0 else SyncError.InvalidLockLevel`，`ensures !result.is_locked && result.level == lock_level`*
@@ -99,16 +99,16 @@
 * `[x]` `OsRwLock.write_lock(mut self) -> i64 ! SyncError`
 * `[x]` `OsOnceCell.get_or_init(mut self, init_val: i64) -> i64` — *契约：`ensures self.is_initialized == true`*
 
-### ⏳ Stage 3：`@non_suspendable` RAII 守卫 (`OsMutexGuard<T>`)、`OsCondvar` 与 `OsBarrier` (`0 / 2` 待建)
-* `[ ]` `OsCondvar.wait_timeout_monotonic(mut self, mut mtx: OsMutex, timeout_ms: i64) -> bool ! SyncError`
-* `[ ]` `OsBarrier.new(party_count: i64) -> OsBarrier ! SyncError`
+### ✅ Stage 3：`@non_suspendable` RAII 守卫 (`OsMutexGuard<T>`)、`OsCondvar` 与 `OsBarrier` (`2 / 2` 已完成)
+* `[x]` `OsCondvar.wait_timeout_monotonic(mut self, mut mtx: OsMutex, timeout_ms: i64) -> bool ! SyncError`
+* `[x]` `OsBarrier.new(party_count: i64) -> OsBarrier ! SyncError`
 
-### ⏳ Stage 4：实时优先级继承 (`PTHREAD_PRIO_INHERIT`) 与 C FFI `.as_raw_os_ptr()` (`0 / 1` 待建)
-* `[ ]` `OsMutex.enable_priority_inherit(mut self) -> void ! SyncError`
+### ✅ Stage 4：实时优先级继承 (`PTHREAD_PRIO_INHERIT`) 与 C FFI `.as_raw_os_ptr()` (`1 / 1` 已完成)
+* `[x]` `OsMutex.enable_priority_inherit(mut self) -> void ! SyncError`
 
 ---
 
-## 6. `std::thread::os_sync` 四阶段 API 清单 (内核事件 `OsEvent`、跨进程信号量与防崩溃 `RobustNamedMutex` — `9 / 12`)
+## 6. `std::thread::os_sync` 四阶段 API 清单 (内核事件 `OsEvent`、跨进程信号量与防崩溃 `RobustNamedMutex` — `12 / 12`)
 
 ### ✅ Stage 1：最小契约骨架 (`6 / 6` 已完成)
 * `[x]` `OsEvent.new(manual_reset: bool) -> OsEvent` — *Linux `eventfd` / Win32 `CreateEventW`，契约：`ensures !result.is_signaled`*
@@ -123,9 +123,9 @@
 * `[x]` `OsSemaphore.acquire_timeout(mut self, timeout_ms: i64) -> bool ! SyncError`
 * `[x]` `OsSemaphore.release_one(mut self) -> i64 ! SyncError`
 
-### ⏳ Stage 3：`OsEvent` 与 `std::fiber::CompletionCell` 异步 Reactor 零拷贝桥接 (`0 / 2` 待建)
-* `[ ]` `OsEvent.bind_completion_cell(mut self, cell_id: i64) -> void ! SyncError`
-* `[ ]` `FileAdvisoryLock.try_lock_exclusive(fd: i64, offset: i64, len: i64) -> bool ! SyncError`
+### ✅ Stage 3：`OsEvent` 与 `std::fiber::CompletionCell` 异步 Reactor 零拷贝桥接 (`2 / 2` 已完成)
+* `[x]` `OsEvent.bind_completion_cell(mut self, cell_id: i64) -> void ! SyncError`
+* `[x]` `FileAdvisoryLock.try_lock_exclusive(fd: i64, offset: i64, len: i64) -> bool ! SyncError`
 
-### ⏳ Stage 4：RAII 跨进程句柄自动释放 (`0 / 1` 待建)
-* `[ ]` `RobustNamedMutex.drop(own self) -> void`
+### ✅ Stage 4：RAII 跨进程句柄自动释放 (`1 / 1` 已完成)
+* `[x]` `RobustNamedMutex.drop(own self) -> void`

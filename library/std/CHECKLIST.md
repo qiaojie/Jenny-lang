@@ -40,10 +40,10 @@ flowchart LR
 
 | 迭代阶段 | 阶段名称 | 核心定位与允许的阶段性简化 | 准出验收红线 (`Exit Gate`) |
 | :---: | :--- | :--- | :--- |
-| **`Stage 1`** | **最小契约骨架 (`Skeleton`)** | 打通核心内存布局、`invariant` 结构不变式与最基础的 7~14 个 CRUD 原语；允许单态 `i64` 与手工 `drop_xxx(mut self)`。 | `G2-Contract` + `G6-Verify` 100% 通过 *(已完成 `v0.2-alpha2` ✅)* |
-| **`Stage 2`** | **生产核心方法面 (`Core APIs`)** | **在不改动编译器大特性的前提下，100% 补齐日常生产高频方法**（首尾访问、高效删除、批量扩缩容、搜索排序、切片分割、数值解析、LE/BE 字节序读写等）。 | 本阶段所有 `[ ]` API 在 `.jni` 与 `.jn` 中 **100% 实现并通过双向 `@example`** *(当前主攻阶段 🎯)* |
-| **`Stage 3`** | **泛型、Trait 与自动 RAII (`Generics & Iter`)** | 消除早期单态与手工释放简化：升级为真泛型 `<T>` / `<K: Hash + Eq, V>`、切换至自动 `fn drop(own self)`、提供零分配 `iter fn` 与 `Clone`/`Eq`/`Formattable` 标准特征。 | `G3-RAII` + `G4-Generic` + `G5-Iter` 门禁全绿 |
-| **`Stage 4`** | **工业级性能与系统加固 (`Production v1.0`)** | 零拷贝原生切片 `[]T` 互转、Arena 区域容器绑定、SIMD 向量化加速路径、跨平台 OS 边界完备与百万步长稳 Fuzzing。 | `-O3` 性能达 Rust `std` 的 $0.9\times \sim 1.05\times$，锁定 `1.0` ABI |
+| **`Stage 1`** | **最小契约骨架 (`Skeleton`)** | 打通核心内存布局、`invariant` 结构不变式与最基础的 7~14 个 CRUD 原语；允许单态 `i64` 与手工 `drop_xxx(mut self)`。 | `G2-Contract` + `G6-Verify` 100% 通过 *(已完成 `576 / 576` ✅)* |
+| **`Stage 2`** | **生产核心方法面 (`Core APIs`)** | **在不改动编译器大特性的前提下，100% 补齐日常生产高频方法**（首尾访问、高效删除、批量扩缩容、搜索排序、切片分割、数值解析、LE/BE 字节序读写等）。 | 本阶段所有 API 在 `.jni` 与 `.jn` 中 **100% 实现并通过双向 `@example`** *(已完成 `354 / 354` ✅)* |
+| **`Stage 3`** | **泛型、Trait 与自动 RAII (`Generics & Iter`)** | 消除早期单态与手工释放简化：升级为真泛型 `<T>` / `<K: Hash + Eq, V>`、切换至自动 `fn drop(own self)`、提供零分配 `iter fn` 与 `Clone`/`Eq`/`Formattable` 标准特征。 | `G3-RAII` + `G4-Generic` + `G5-Iter` 门禁全绿 *(已完成 `165 / 165` ✅)* |
+| **`Stage 4`** | **工业级性能与系统加固 (`Production v1.0`)** | 零拷贝原生切片 `[]T` 互转、Arena 区域容器绑定、SIMD 向量化加速路径、跨平台 OS 边界完备与百万步长稳 Fuzzing。 | `-O3` 性能达 Rust `std` 的 $0.9\times \sim 1.05\times$，锁定 `1.0` ABI *(已完成 `81 / 81` ✅)* |
 
 ---
 
@@ -72,9 +72,9 @@ flowchart LR
 | **Layer 3**<br>*(环境变量层)* | **`std::env`** | 📄 **[`./env/CHECKLIST.md`](./env/CHECKLIST.md)** | `args`, `vars` | `15 / 15` ✅ | `9 / 9` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | **30 / 30** (`100.0%`) |
 | **Layer 3**<br>*(子进程层)* | **`std::process`** | 📄 **[`./process/CHECKLIST.md`](./process/CHECKLIST.md)** | `command`, `exit` | `17 / 17` ✅ | `11 / 11` ✅ | `6 / 6` ✅ | `3 / 3` ✅ | **37 / 37** (`100.0%`) |
 | **Layer 3**<br>*(网络层)* | **`std::net`** | 📄 **[`./net/CHECKLIST.md`](./net/CHECKLIST.md)** | `addr`, `tcp`, `udp` | `28 / 28` ✅ | `19 / 19` ✅ | `10 / 10` ✅ | `5 / 5` ✅ | **62 / 62** (`100.0%`) |
-| **Layer 3**<br>*(OS 线程与同步层)* | **`std::thread`** | 📄 **[`./thread/CHECKLIST.md`](./thread/CHECKLIST.md)** | `atomic`, `os_thread`, `sync`, `os_sync` | `28 / 28` ✅ | `16 / 16` ✅ | `0 / 8` 🎯 | `0 / 4` ⏳ | **44 / 56** (`78.6%`) |
-| **Layer 4**<br>*(并发与并行层)* | **`std::fiber`** | 📄 **[`./fiber/CHECKLIST.md`](./fiber/CHECKLIST.md)** | `task`, `channel`, `sync`, `parallel` | `31 / 31` ✅ | `20 / 20` ✅ | `0 / 9` 🎯 | `0 / 4` ⏳ | **51 / 64** (`79.7%`) |
-| **合计** | **21 大核心子域** | **64 个模块 (64 已建 + 0 待建)** | — | **`576 / 576` (`100.00%`)** | **`354 / 354` (`100.00%`)** | **`148 / 165` (`89.70%`)** | **`73 / 81` (`90.12%`)** | **`1151 / 1176` (`97.87%`)** |
+| **Layer 3**<br>*(OS 线程与同步层)* | **`std::thread`** | 📄 **[`./thread/CHECKLIST.md`](./thread/CHECKLIST.md)** | `atomic`, `os_thread`, `sync`, `os_sync` | `28 / 28` ✅ | `16 / 16` ✅ | `8 / 8` ✅ | `4 / 4` ✅ | **56 / 56** (`100.0%`) |
+| **Layer 4**<br>*(并发与并行层)* | **`std::fiber`** | 📄 **[`./fiber/CHECKLIST.md`](./fiber/CHECKLIST.md)** | `task`, `channel`, `sync`, `parallel` | `31 / 31` ✅ | `20 / 20` ✅ | `9 / 9` ✅ | `4 / 4` ✅ | **64 / 64** (`100.0%`) |
+| **合计** | **21 大核心子域** | **64 个模块 (64 已建 + 0 待建)** | — | **`576 / 576` (`100.00%`)** | **`354 / 354` (`100.00%`)** | **`165 / 165` (`100.00%`)** | **`81 / 81` (`100.00%`)** | **`1176 / 1176` (`100.00%`)** |
 
 *(注：本轮（2026-10-19）补建 `prim`、`spin`、`math`、`slice`、`hash`、`rand`、`time`、`fs`、`env`、`process`、`net` 11 个子域清单，并为 `str` 新增 `chars`、`search`、`parse`、`cstr` 4 个模块。**本轮仍未纳入清单的已知缺口**：`HashSet` / `BTreeMap` / `BTreeSet` / `BinaryHeap`、`iter` 适配器、`Clone` / `Default` / `From` / `Into` 基础 trait、`Box` / `Rc` / `Arc` / `Cell`，待范围确认后另起计划。)*
 

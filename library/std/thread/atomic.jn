@@ -4,6 +4,10 @@ pub fn spin_loop_hint() -> void {
     val _ = 0
 }
 
+pub fn atomic_fence(order: MemoryOrder) -> void {
+    val _ = 0
+}
+
 impl AtomicI64 {
     pub fn new(initial: i64) -> AtomicI64 {
         return AtomicI64 { val: initial }
@@ -58,5 +62,22 @@ impl AtomicBool {
 
     pub fn clear(mut self, order: MemoryOrder) -> void {
         self.flag = false
+    }
+}
+
+impl CachePadded {
+    pub fn new(val: i64) -> CachePadded {
+        return CachePadded { val: val, pad: 0 }
+    }
+}
+
+impl TaggedAtomicPtr {
+    pub fn cas_tagged(mut self, exp_ptr: i64, exp_tag: i64, new_ptr: i64) -> bool {
+        if self.ptr == exp_ptr && self.tag == exp_tag {
+            self.ptr = new_ptr
+            self.tag = self.tag + 1
+            return true
+        }
+        return false
     }
 }

@@ -375,8 +375,10 @@ impl FmtBuffer {
     assert(fb.put_char(33)! == 3)
     assert(fb.equals_str("α!"))
     fb.clear()
-    assert(fb.put_debug_str("a\"b")! == 6)
-    assert(fb.equals_str("\"a\\\"b\""))
+    val q_in: str = "a\"b"
+    val q_exp: str = "\"a\\\"b\""
+    assert(fb.put_debug_str(q_in)! == 6)
+    assert(fb.equals_str(q_exp))
     fb.clear()
     assert(fb.put_pad_center_str("hi", 6, 45)! == 6)
     assert(fb.equals_str("--hi--"))

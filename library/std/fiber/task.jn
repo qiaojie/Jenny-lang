@@ -79,6 +79,14 @@ impl SyncContext {
         self.virtual_clock_ms = self.virtual_clock_ms + delta_ms
         return self.virtual_clock_ms
     }
+
+    pub fn block_on(mut self, root_frame_id: i64) -> i64 ! TaskError {
+        val steps = self.queued_ready + 1
+        self.queued_ready = 0
+        self.active_running = 0
+        self.last_frame_id = root_frame_id
+        return steps
+    }
 }
 
 impl CompletionCell {
@@ -283,10 +291,43 @@ impl FiberScope {
             is_cancelled: self.cancel_triggered
         }
     }
+
+    pub fn await_handle(mut self, mut handle: TaskHandle) -> i64 ! TaskError {
+        handle.is_joined = true
+        if handle.simulated_err_code != 0 {
+            if self.pending_err_count > 0 {
+                self.pending_err_count = self.pending_err_count - 1
+                self.active_count = self.active_count - 1
+                self.failed_count = self.failed_count + 1
+            }
+            raise TaskError.ChildFailed
+        }
+        if self.pending_ok_count > 0 {
+            self.pending_ok_count = self.pending_ok_count - 1
+            self.active_count = self.active_count - 1
+            self.completed_count = self.completed_count + 1
+        }
+        return handle.simulated_val
+    }
+
+    pub fn drop(own self) -> void {
+        if self.active_count > 0 {
+            self.cancelled_count = self.cancelled_count + self.active_count
+            self.active_count = 0
+            self.pending_ok_count = 0
+            self.pending_err_count = 0
+            self.cancel_triggered = true
+        }
+        self.is_closed = true
+    }
 }
 
 impl CancelToken {
     pub fn check_cancelled(self) -> i64 ! TaskError {
         return self.budget_ms
+    }
+
+    pub fn is_cancelled(self) -> bool {
+        return self.is_cancelled
     }
 }

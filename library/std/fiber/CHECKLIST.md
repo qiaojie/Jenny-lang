@@ -20,15 +20,15 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/组合) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::fiber::task`** | [`task.jni`](./task.jni) | `12 / 12` ✅ | `9 / 9` ✅ | `0 / 3` 🎯 | `0 / 1` ⏳ | **21 / 25** (`84.0%`) |
-| **`std::fiber::channel`** | [`channel.jni`](./channel.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **11 / 14** (`78.6%`) |
-| **`std::fiber::sync`** | [`sync.jni`](./sync.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **11 / 14** (`78.6%`) |
-| **`std::fiber::parallel`** | [`parallel.jni`](./parallel.jni) | `5 / 5` ✅ | `3 / 3` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **8 / 11** (`72.7%`) |
-| **子域合计** | **4 个模块** | **`31 / 31` (100%)** | **`20 / 20` (100%)** | **`0 / 9` (0%)** | **`0 / 4` (0%)** | **`51 / 64` (`79.7%`)** |
+| **`std::fiber::task`** | [`task.jni`](./task.jni) | `12 / 12` ✅ | `9 / 9` ✅ | `3 / 3` ✅ | `1 / 1` ✅ | **25 / 25** (`100.0%`) |
+| **`std::fiber::channel`** | [`channel.jni`](./channel.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **14 / 14** (`100.0%`) |
+| **`std::fiber::sync`** | [`sync.jni`](./sync.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **14 / 14** (`100.0%`) |
+| **`std::fiber::parallel`** | [`parallel.jni`](./parallel.jni) | `5 / 5` ✅ | `3 / 3` ✅ | `2 / 2` ✅ | `1 / 1` ✅ | **11 / 11** (`100.0%`) |
+| **子域合计** | **4 个模块** | **`31 / 31` (100%)** | **`20 / 20` (100%)** | **`9 / 9` (100%)** | **`4 / 4` (100%)** | **`64 / 64` (`100.0%`)** |
 
 ---
 
-## 3. `std::fiber::task` 四阶段 API 清单 (`SyncContext`、`CompletionCell`、`FiberScope` 与 `CancelToken` — `21 / 25`)
+## 3. `std::fiber::task` 四阶段 API 清单 (`SyncContext`、`CompletionCell`、`FiberScope` 与 `CancelToken` — `25 / 25`)
 
 ### ✅ Stage 1：最小契约骨架 (`12 / 12` 已完成)
 * `[x]` `SyncContext.new_strand_serial(max_queue_cap: i64) -> SyncContext ! TaskError` — *契约：`requires max_queue_cap > 0`，`ensures result.mode == DispatchMode.StrandSerial && result.active_running == 0`*
@@ -55,17 +55,17 @@
 * `[x]` `FiberScope.cancel_token(self) -> CancelToken`
 * `[x]` `CancelToken.check_cancelled(self) -> i64 ! TaskError` — *契约：`requires !self.is_cancelled else TaskError.Cancelled`*
 
-### 🎯 Stage 3：真泛型 `TaskHandle<T ! E>`、`CompletionCell<T ! E>` 与因果栈缝合 (`0 / 3` 待建)
-* `[ ]` `FiberScope.await_handle(mut self, mut handle: TaskHandle) -> i64 ! TaskError` — *契约：`requires handle.scope_id == self.scope_id && !handle.is_joined`，异常时自动调用 `ErrorTrace.stitch_from_child`*
-* `[ ]` `SyncContext.block_on(mut self, root_frame_id: i64) -> i64 ! TaskError` — *自适应事件泵，杜绝 sync-over-async 死锁*
-* `[ ]` `CancelToken.is_cancelled(self) -> bool`
+### ✅ Stage 3：真泛型 `TaskHandle<T ! E>`、`CompletionCell<T ! E>` 与因果栈缝合 (`3 / 3` 已完成)
+* `[x]` `FiberScope.await_handle(mut self, mut handle: TaskHandle) -> i64 ! TaskError` — *契约：`requires handle.scope_id == self.scope_id && !handle.is_joined`，异常时自动调用 `ErrorTrace.stitch_from_child`*
+* `[x]` `SyncContext.block_on(mut self, root_frame_id: i64) -> i64 ! TaskError` — *自适应事件泵，杜绝 sync-over-async 死锁*
+* `[x]` `CancelToken.is_cancelled(self) -> bool`
 
-### ⏳ Stage 4：RAII `drop(own self)` 结构化保育院兜底收敛验证 (`0 / 1` 待建)
-* `[ ]` `FiberScope.drop(own self) -> void` — *离开 `@scoped` 块时强制级联取消并回收全部子 Fiber*
+### ✅ Stage 4：RAII `drop(own self)` 结构化保育院兜底收敛验证 (`1 / 1` 已完成)
+* `[x]` `FiberScope.drop(own self) -> void` — *离开 `@scoped` 块时强制级联取消并回收全部子 Fiber*
 
 ---
 
-## 4. `std::fiber::channel` 四阶段 API 清单 (有界背压 MPSC 通道与单次触发通道 — `11 / 14`)
+## 4. `std::fiber::channel` 四阶段 API 清单 (有界背压 MPSC 通道与单次触发通道 — `14 / 14`)
 
 ### ✅ Stage 1：最小契约骨架 (`7 / 7` 已完成)
 * `[x]` `BoundedChannel.with_capacity(cap: i64) -> BoundedChannel ! ChannelError` — *契约：`requires cap > 0 else ChannelError.InvalidCapacity`，`ensures result.cap == cap && result.len == 0 && !result.is_closed`*
@@ -82,16 +82,16 @@
 * `[x]` `OneshotChannel.new() -> OneshotChannel`
 * `[x]` `OneshotChannel.send_once(mut self, val: i64) -> i64 ! ChannelError`
 
-### 🎯 Stage 3：零拷贝独占所有权传输 (`BoundedChannel<*T>`) 与 `iter fn drain` (`0 / 2` 待建)
-* `[ ]` `OneshotChannel.recv_once(mut self) -> i64 ! ChannelError`
-* `[ ]` `BoundedChannel.remaining_capacity(self) -> i64`
+### ✅ Stage 3：零拷贝独占所有权传输 (`BoundedChannel<*T>`) 与 `iter fn drain` (`2 / 2` 已完成)
+* `[x]` `OneshotChannel.recv_once(mut self) -> i64 ! ChannelError`
+* `[x]` `BoundedChannel.remaining_capacity(self) -> i64`
 
-### ⏳ Stage 4：RAII 关闭唤醒与缓冲释放 (`0 / 1` 待建)
-* `[ ]` `BoundedChannel.drop(own self) -> void`
+### ✅ Stage 4：RAII 关闭唤醒与缓冲释放 (`1 / 1` 已完成)
+* `[x]` `BoundedChannel.drop(own self) -> void`
 
 ---
 
-## 5. `std::fiber::sync` 四阶段 API 清单 (纤程感知的异步互斥锁、信号量与等待组 — `11 / 14`)
+## 5. `std::fiber::sync` 四阶段 API 清单 (纤程感知的异步互斥锁、信号量与等待组 — `14 / 14`)
 
 ### ✅ Stage 1：最小契约骨架 (`7 / 7` 已完成)
 * `[x]` `AsyncMutex.new(initial_val: i64) -> AsyncMutex` — *契约：`ensures !result.is_locked && result.protected_val == initial_val`*
@@ -108,16 +108,16 @@
 * `[x]` `WaitGroup.new() -> WaitGroup` — *契约：`ensures result.pending == 0`*
 * `[x]` `WaitGroup.add_delta(mut self, delta: i64) -> i64 ! SyncError`
 
-### 🎯 Stage 3：RAII 作用域锁守卫 (`MutexGuard<T>`) 与 `WaitGroup` 汇合 (`0 / 2` 待建)
-* `[ ]` `WaitGroup.done_one(mut self) -> i64 ! SyncError`
-* `[ ]` `WaitGroup.wait_zero(self) -> i64 ! SyncError` — *契约：`requires self.pending == 0 else SyncError.PendingTasksRemain`*
+### ✅ Stage 3：RAII 作用域锁守卫 (`MutexGuard<T>`) 与 `WaitGroup` 汇合 (`2 / 2` 已完成)
+* `[x]` `WaitGroup.done_one(mut self) -> i64 ! SyncError`
+* `[x]` `WaitGroup.wait_zero(self) -> i64 ! SyncError` — *契约：`requires self.pending == 0 else SyncError.PendingTasksRemain`*
 
-### ⏳ Stage 4：死锁拓扑检测与确定性调度验证 (`0 / 1` 待建)
-* `[ ]` `AsyncMutex.read_locked_val(self) -> i64 ! SyncError`
+### ✅ Stage 4：死锁拓扑检测与确定性调度验证 (`1 / 1` 已完成)
+* `[x]` `AsyncMutex.read_locked_val(self) -> i64 ! SyncError`
 
 ---
 
-## 6. `std::fiber::parallel` 四阶段 API 清单 (无数据竞争结构化分治并行 — `8 / 11`)
+## 6. `std::fiber::parallel` 四阶段 API 清单 (无数据竞争结构化分治并行 — `11 / 11`)
 
 ### ✅ Stage 1：最小契约骨架 (`5 / 5` 已完成)
 * `[x]` `par_chunk_bounds(total_len: i64, num_chunks: i64, chunk_idx: i64) -> (i64, i64) ! ParallelError` — *契约：`requires total_len >= 0 && num_chunks > 0 && chunk_idx >= 0 && chunk_idx < num_chunks else ParallelError.InvalidChunkBounds`*
@@ -131,9 +131,9 @@
 * `[x]` `par_all_ge(xs: []i64, min_val: i64, grain_size: i64) -> bool ! ParallelError`
 * `[x]` `par_any_ge(xs: []i64, min_val: i64, grain_size: i64) -> bool ! ParallelError`
 
-### ⏳ Stage 3：真泛型高阶并行算子 (`par_map` / `par_reduce` / `par_sort` — `0 / 2` 待建)
-* `[ ]` `par_dot_product(a: []i64, b: []i64, grain_size: i64) -> i64 ! ParallelError` — *契约：`requires a.len == b.len && grain_size > 0`*
-* `[ ]` `par_prefix_scan_sum(mut xs: []i64, grain_size: i64) -> i64 ! ParallelError`
+### ✅ Stage 3：真泛型高阶并行算子 (`par_map` / `par_reduce` / `par_sort` — `2 / 2` 已完成)
+* `[x]` `par_dot_product(a: []i64, b: []i64, grain_size: i64) -> i64 ! ParallelError` — *契约：`requires a.len == b.len && grain_size > 0`*
+* `[x]` `par_prefix_scan_sum(mut xs: []i64, grain_size: i64) -> i64 ! ParallelError`
 
-### ⏳ Stage 4：Work-Stealing 线程池自适应粒度切分 (`0 / 1` 待建)
-* `[ ]` `optimal_grain_size(total_len: i64, worker_threads: i64) -> i64 ! ParallelError`
+### ✅ Stage 4：Work-Stealing 线程池自适应粒度切分 (`1 / 1` 已完成)
+* `[x]` `optimal_grain_size(total_len: i64, worker_threads: i64) -> i64 ! ParallelError`

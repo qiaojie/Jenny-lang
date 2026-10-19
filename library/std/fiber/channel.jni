@@ -71,6 +71,13 @@ impl BoundedChannel {
     pub fn is_full(self) -> bool
         effects []
         ensures result == (self.len == self.cap)
+
+    pub fn remaining_capacity(self) -> i64
+        effects []
+        ensures result == self.cap - self.len && result >= 0
+
+    pub fn drop(own self) -> void
+        effects [Mutate]
 }
 
 impl OneshotChannel {
@@ -82,6 +89,11 @@ impl OneshotChannel {
         effects [Mutate]
         requires !self.has_sent else ChannelError.AlreadySent
         ensures self.has_sent && self.val_slot == val
+
+    pub fn recv_once(mut self) -> i64 ! ChannelError
+        effects [Mutate]
+        requires self.has_sent && !self.is_consumed else ChannelError.Empty
+        ensures self.is_consumed && result == self.val_slot
 }
 ```
 
@@ -134,5 +146,24 @@ test "EX-STD-FIBER-CHANNEL-02: Stage 1 & Stage 2 error contracts (InvalidCapacit
     assert(one.has_sent && one.val_slot == 99)
     val dup_send = one.send_once(100)
     assert(dup_send is Err(ChannelError.AlreadySent))
+}
+
+test "EX-STD-FIBER-CHANNEL-03: Stage 3 & Stage 4 recv_once, remaining_capacity, and BoundedChannel.drop" {
+    var one = OneshotChannel.new()
+    val early_recv = one.recv_once()
+    assert(early_recv is Err(ChannelError.Empty))
+
+    assert(one.send_once(512)! == 512)
+    assert(one.recv_once()! == 512)
+    assert(one.is_consumed)
+
+    val second_recv = one.recv_once()
+    assert(second_recv is Err(ChannelError.Empty))
+
+    var ch = BoundedChannel.with_capacity(3)!
+    assert(ch.remaining_capacity() == 3)
+    val _ = ch.send(11)!
+    assert(ch.remaining_capacity() == 2)
+    ch.drop()
 }
 ```

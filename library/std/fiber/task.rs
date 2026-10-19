@@ -1,4 +1,4 @@
-//! Equivalent Idiomatic Rust Baseline for `std::fiber::task` (Stage 1 + Stage 2: 21 APIs)
+//! Equivalent Idiomatic Rust Baseline for `std::fiber::task` (Stage 1 - Stage 4: 25 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskError {
@@ -149,6 +149,20 @@ impl SyncContext {
         self.virtual_clock_ms += delta_ms;
         Ok(self.virtual_clock_ms)
     }
+
+    pub fn block_on(&mut self, root_frame_id: i64) -> Result<i64, TaskError> {
+        if self.is_shutdown {
+            return Err(TaskError::ContextClosed);
+        }
+        if root_frame_id <= 0 {
+            return Err(TaskError::InvalidConfig);
+        }
+        let steps = self.queued_ready + 1;
+        self.queued_ready = 0;
+        self.active_running = 0;
+        self.last_frame_id = root_frame_id;
+        Ok(steps)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -273,6 +287,10 @@ impl CancelToken {
             return Err(TaskError::Cancelled);
         }
         Ok(self.budget_ms)
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.is_cancelled
     }
 }
 
@@ -410,5 +428,37 @@ impl FiberScope {
             budget_ms: self.budget_ms,
             is_cancelled: self.cancel_triggered,
         }
+    }
+
+    pub fn await_handle(&mut self, handle: &mut TaskHandle) -> Result<i64, TaskError> {
+        if handle.scope_id != self.scope_id || handle.is_joined {
+            return Err(TaskError::InvalidConfig);
+        }
+        handle.is_joined = true;
+        if handle.simulated_err_code != 0 {
+            if self.pending_err_count > 0 {
+                self.pending_err_count -= 1;
+                self.active_count -= 1;
+                self.failed_count += 1;
+            }
+            return Err(TaskError::ChildFailed);
+        }
+        if self.pending_ok_count > 0 {
+            self.pending_ok_count -= 1;
+            self.active_count -= 1;
+            self.completed_count += 1;
+        }
+        Ok(handle.simulated_val)
+    }
+
+    pub fn drop(mut self) {
+        if self.active_count > 0 {
+            self.cancelled_count += self.active_count;
+            self.active_count = 0;
+            self.pending_ok_count = 0;
+            self.pending_err_count = 0;
+            self.cancel_triggered = true;
+        }
+        self.is_closed = true;
     }
 }

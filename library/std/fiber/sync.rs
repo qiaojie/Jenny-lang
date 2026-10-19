@@ -1,4 +1,4 @@
-//! Equivalent Idiomatic Rust Baseline for `std::fiber::sync` (Stage 1 + Stage 2: 11 APIs)
+//! Equivalent Idiomatic Rust Baseline for `std::fiber::sync` (Stage 1 - Stage 4: 14 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncError {
@@ -8,6 +8,7 @@ pub enum SyncError {
     InsufficientPermits,
     PermitOverflow,
     NegativeWaitGroupCounter,
+    PendingTasksRemain,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -51,6 +52,13 @@ impl AsyncMutex {
         self.is_locked = true;
         self.lock_epochs += 1;
         true
+    }
+
+    pub fn read_locked_val(&self) -> Result<i64, SyncError> {
+        if !self.is_locked {
+            return Err(SyncError::NotLocked);
+        }
+        Ok(self.protected_val)
     }
 }
 
@@ -123,5 +131,21 @@ impl WaitGroup {
         }
         self.pending += delta;
         Ok(self.pending)
+    }
+
+    pub fn done_one(&mut self) -> Result<i64, SyncError> {
+        if self.pending <= 0 {
+            return Err(SyncError::NegativeWaitGroupCounter);
+        }
+        self.pending -= 1;
+        self.completed_total += 1;
+        Ok(self.pending)
+    }
+
+    pub fn wait_zero(&self) -> Result<i64, SyncError> {
+        if self.pending != 0 {
+            return Err(SyncError::PendingTasksRemain);
+        }
+        Ok(self.completed_total)
     }
 }

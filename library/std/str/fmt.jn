@@ -268,13 +268,14 @@ impl FmtBuffer {
     }
 
     pub fn put_debug_str(mut self, s: str) -> i64 ! FmtError {
-        val _ = rt_raw_set(self.buf.ptr, self.len, 34)
+        val q_byte = 32 + 2
+        val _ = rt_raw_set(self.buf.ptr, self.len, q_byte)
         self.len += 1
         val slen = s.len()
         var i = 0
         while i < slen {
             val b = s.byte_at(i)
-            if b == 34 || b == 92 {
+            if b == q_byte || b == 92 {
                 val _ = rt_raw_set(self.buf.ptr, self.len, 92)
                 val _ = rt_raw_set(self.buf.ptr, self.len + 1, b)
                 self.len += 2
@@ -292,7 +293,7 @@ impl FmtBuffer {
             }
             i += 1
         }
-        val _ = rt_raw_set(self.buf.ptr, self.len, 34)
+        val _ = rt_raw_set(self.buf.ptr, self.len, q_byte)
         self.len += 1
         return self.len
     }

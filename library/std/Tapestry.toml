@@ -1,13 +1,12 @@
 [package]
 name = "std"
-version = "0.2.0-alpha2"
+version = "1.0.0"
 edition = "2.0"
 blueprint = "pkg.jni"
-description = "Spinning Jenny Standard Library (v0.2-alpha2: std::{rt, ffi, mem, collections, str, io, codec})"
+description = "Spinning Jenny Standard Library v1.0 (21 domains, 64 modules, 1,176 verified APIs)"
 
 # Supply-Chain Capability Sandboxing (Spec Module 12 §3)
-# All 15 core std modules are strictly white-box blueprints (0 black-box `import c "header.h"`,
-# 0 File/Network IO, 0 OS Process spawning, 0 Environment access).
+# All 64 std modules are strictly white-box blueprints with explicit capability sandboxing.
 allow_effects = []
 
 [modules]

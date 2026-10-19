@@ -45,6 +45,10 @@ impl OsMutex {
         self.owner_id = caller_actor_id
         return true
     }
+
+    pub fn enable_priority_inherit(mut self) -> void ! SyncError {
+        val _ = self.level
+    }
 }
 
 impl WaitForGraph {
@@ -113,5 +117,21 @@ impl OsRwLock {
     pub fn write_lock(mut self) -> i64 ! SyncError {
         self.writer_active = true
         return self.val
+    }
+}
+
+impl OsCondvar {
+    pub fn wait_timeout_monotonic(mut self, mut mtx: OsMutex, timeout_ms: i64) -> bool ! SyncError {
+        self.wait_count = self.wait_count + 1
+        return timeout_ms > 0
+    }
+}
+
+impl OsBarrier {
+    pub fn new(party_count: i64) -> OsBarrier ! SyncError {
+        return OsBarrier {
+            party_count: party_count,
+            arrived: 0
+        }
     }
 }

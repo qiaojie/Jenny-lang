@@ -1,4 +1,4 @@
-//! Equivalent Idiomatic Rust Baseline for `std::fiber::channel` (Stage 1 + Stage 2: 11 APIs)
+//! Equivalent Idiomatic Rust Baseline for `std::fiber::channel` (Stage 1 - Stage 4: 14 APIs)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelError {
@@ -109,6 +109,19 @@ impl BoundedChannel {
     pub fn is_full(&self) -> bool {
         self.len == self.cap
     }
+
+    pub fn remaining_capacity(&self) -> i64 {
+        self.cap - self.len
+    }
+
+    pub fn drop(mut self) {
+        self.is_closed = true;
+        self.len = 0;
+        self.slot0 = 0;
+        self.slot1 = 0;
+        self.slot2 = 0;
+        self.slot3 = 0;
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -134,5 +147,13 @@ impl OneshotChannel {
         self.has_sent = true;
         self.val_slot = val;
         Ok(val)
+    }
+
+    pub fn recv_once(&mut self) -> Result<i64, ChannelError> {
+        if !self.has_sent || self.is_consumed {
+            return Err(ChannelError::Empty);
+        }
+        self.is_consumed = true;
+        Ok(self.val_slot)
     }
 }

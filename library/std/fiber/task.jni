@@ -139,6 +139,12 @@ impl SyncContext {
         effects [Mutate]
         requires self.mode == DispatchMode.DeterministicSim && delta_ms >= 0 else TaskError.InvalidClockMode
         ensures self.virtual_clock_ms == old(self.virtual_clock_ms) + delta_ms && result == self.virtual_clock_ms
+
+    pub fn block_on(mut self, root_frame_id: i64) -> i64 ! TaskError
+        effects [Mutate]
+        requires !self.is_shutdown else TaskError.ContextClosed
+        requires root_frame_id > 0 else TaskError.InvalidConfig
+        ensures self.active_running == 0 && self.queued_ready == 0 && self.last_frame_id == root_frame_id && result >= 1
 }
 
 impl CompletionCell {
@@ -200,6 +206,14 @@ impl FiberScope {
     pub fn cancel_token(self) -> CancelToken
         effects []
         ensures result.is_cancelled == self.cancel_triggered && result.budget_ms == self.budget_ms
+
+    pub fn await_handle(mut self, mut handle: TaskHandle) -> i64 ! TaskError
+        effects [Mutate]
+        requires handle.scope_id == self.scope_id && !handle.is_joined else TaskError.InvalidConfig
+        ensures handle.is_joined == true
+
+    pub fn drop(own self) -> void
+        effects [Mutate]
 }
 
 impl CancelToken {
@@ -207,6 +221,10 @@ impl CancelToken {
         effects []
         requires !self.is_cancelled else TaskError.Cancelled
         ensures result == self.budget_ms
+
+    pub fn is_cancelled(self) -> bool
+        effects []
+        ensures result == self.is_cancelled
 }
 ```
 
@@ -304,5 +322,32 @@ test "EX-STD-FIBER-TASK-03: Stage 2 thread_pinned, work_stealing, advance_virtua
     val settled = sscope.settle_all()
     assert(settled.0 == 2 && settled.1 == 1)
     assert(sscope.active_count == 0)
+}
+
+test "EX-STD-FIBER-TASK-04: Stage 3 & Stage 4 await_handle, block_on, is_cancelled, and FiberScope.drop" {
+    var ctx = SyncContext.new_strand_serial(8)!
+    val _ = ctx.post_continuation(11)!
+    val _ = ctx.post_continuation(12)!
+    val pumped = ctx.block_on(900)!
+    assert(pumped == 3 && ctx.queued_ready == 0 && ctx.last_frame_id == 900)
+
+    var scope = FiberScope.new(4, 250)!
+    var h1 = scope.spawn_val(64, 0)!
+    var h2 = scope.spawn_val(0, 503)!
+    assert(scope.await_handle(mut h1)! == 64)
+    assert(h1.is_joined && scope.completed_count == 1 && scope.active_count == 1)
+
+    val dup_await = scope.await_handle(mut h1)
+    assert(dup_await is Err(TaskError.InvalidConfig))
+
+    val err_h2 = scope.await_handle(mut h2)
+    assert(err_h2 is Err(TaskError.ChildFailed))
+
+    val tok0 = scope.cancel_token()
+    assert(!tok0.is_cancelled())
+
+    var drop_scope = FiberScope.new(4, 100)!
+    val _ = drop_scope.spawn_val(15, 0)!
+    drop_scope.drop()
 }
 ```

@@ -187,6 +187,7 @@ export function extractCanonicalModuleAst(
   const jnText: string = meta.jn_text ?? fs.readFileSync(jnPath, "utf-8");
 
   const ast = parseJniBlueprint(jniText);
+  const jniKeys = new Set(Object.keys(ast.functions));
   attachJnImplementations(ast, jnText);
 
   const imports: string[] = [];
@@ -213,6 +214,7 @@ export function extractCanonicalModuleAst(
       name: fn.name,
       struct_owner: fn.struct_owner,
       is_spin_variadic: fn.is_spin_variadic,
+      is_private: !jniKeys.has(key),
       params: fn.params.map((p) => ({
         name: p.name,
         ty: p.ty,
@@ -302,7 +304,11 @@ export function decompileAstNodeToJn(modNode: Record<string, any>): string {
   const topFns = fns.filter((f) => !f.struct_owner);
   for (const tf of topFns) {
     out.push("");
-    const prefix = tf.is_spin_variadic ? "@spin pub fn" : "pub fn";
+    const prefix = tf.is_private
+      ? "fn"
+      : tf.is_spin_variadic
+        ? "@spin pub fn"
+        : "pub fn";
     const pS = (tf.params ?? []).map(fmtParam).join(", ");
     out.push(`${prefix} ${tf.name}(${pS}) -> ${fmtRet(tf)} {`);
     out.push(...emitBody(tf.body_stmts ?? [], 1));
@@ -326,7 +332,11 @@ export function decompileAstNodeToJn(modNode: Record<string, any>): string {
       if (idxM > 0) {
         out.push("");
       }
-      const prefix = mf.is_spin_variadic ? "@spin pub fn" : "pub fn";
+      const prefix = mf.is_private
+        ? "fn"
+        : mf.is_spin_variadic
+          ? "@spin pub fn"
+          : "pub fn";
       const pS = (mf.params ?? []).map(fmtParam).join(", ");
       out.push(`    ${prefix} ${mf.name}(${pS}) -> ${fmtRet(mf)} {`);
       out.push(...emitBody(mf.body_stmts ?? [], 2));

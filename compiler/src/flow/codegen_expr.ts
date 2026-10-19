@@ -547,7 +547,18 @@ export function translateExpr(
   });
 
   s = s.replace(
-    /\b((?:[A-Za-z_][A-Za-z0-9_]*(?:\.|->))*[A-Za-z_][A-Za-z0-9_]*)\.eq_str\(([^)]+)\)/g,
+    /\b((?:[A-Za-z_][A-Za-z0-9_]*(?:\.|->))*[A-Za-z_][A-Za-z0-9_]*)\.sub_str\(([^)]+)\)/g,
+    (fullMatch, recv: string, args: string) => {
+      const knownTy = resolveRecvTy(recv);
+      if (knownTy && knownTy in ast.structs) {
+        return fullMatch;
+      }
+      return `${strM.sub_str ?? "jn_str_sub"}(${recv}, ${args})`;
+    },
+  );
+
+  s = s.replace(
+    /\b([A-Za-z_][A-Za-z0-9_]*\([^()]*\)|(?:[A-Za-z_][A-Za-z0-9_]*(?:\.|->))*[A-Za-z_][A-Za-z0-9_]*)\.eq_str\(([^)]+)\)/g,
     (fullMatch, recv: string, arg: string) => {
       const knownTy = resolveRecvTy(recv);
       if (knownTy === "String") {
@@ -557,17 +568,6 @@ export function translateExpr(
         return fullMatch;
       }
       return `${strM.eq_str ?? "jn_str_eq"}(${recv}, ${arg})`;
-    },
-  );
-
-  s = s.replace(
-    /\b((?:[A-Za-z_][A-Za-z0-9_]*(?:\.|->))*[A-Za-z_][A-Za-z0-9_]*)\.sub_str\(([^)]+)\)/g,
-    (fullMatch, recv: string, args: string) => {
-      const knownTy = resolveRecvTy(recv);
-      if (knownTy && knownTy in ast.structs) {
-        return fullMatch;
-      }
-      return `${strM.sub_str ?? "jn_str_sub"}(${recv}, ${args})`;
     },
   );
 
@@ -634,14 +634,14 @@ export function translateExpr(
   // 9. Replace `x.as<T>()`, `(expr).as<T>()`, or `x as T` / `(expr) as T` with `((c_type)(x))`
   for (let pass = 0; pass < 2; pass++) {
     s = s.replace(
-      /(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|[A-Za-z0-9_.\->\[\]]+)\.as<([A-Za-z0-9_]+)>\(\)/g,
+      /(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|[A-Za-z0-9_.\->]+(?:\[[^\]]*\][A-Za-z0-9_.\->]*)*)\.as<([A-Za-z0-9_]+)>\(\)/g,
       (_m, inner: string, tyName: string) => {
         const targetT = mapCType(tyName);
         return `((${targetT})(${inner}))`;
       },
     );
     s = s.replace(
-      /(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|[A-Za-z0-9_.\->\[\]]+)\s+as\s+(i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize|f16|bf16|f32|f64|bool|char|byte)\b/g,
+      /(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|[A-Za-z0-9_.\->]+(?:\[[^\]]*\][A-Za-z0-9_.\->]*)*)\s+as\s+(i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize|f16|bf16|f32|f64|bool|char|byte)\b/g,
       (_m, inner: string, tyName: string) => {
         const targetT = mapCType(tyName);
         return `((${targetT})(${inner}))`;
@@ -656,11 +656,11 @@ export function translateExpr(
       s = s.replace(new RegExp(`\\b${escEname}\\.${escapeRegExp(v)}\\b`, "g"), `ErrTag_${ename}_${v}`);
     }
     s = s.replace(
-      new RegExp(`\\(([^(),]+),\\s*(ErrTag_${escEname}_[A-Za-z0-9_]+),\\s*([^(),]+)\\)`, "g"),
+      new RegExp(`(?<![A-Za-z0-9_])\\(([^(),]+),\\s*(ErrTag_${escEname}_[A-Za-z0-9_]+),\\s*([^(),]+)\\)`, "g"),
       `((JnTuple_i64_${ename}_i64){ $1, $2, $3 })`,
     );
     s = s.replace(
-      new RegExp(`\\(([^(),]+),\\s*(ErrTag_${escEname}_[A-Za-z0-9_]+)\\)`, "g"),
+      new RegExp(`(?<![A-Za-z0-9_])\\(([^(),]+),\\s*(ErrTag_${escEname}_[A-Za-z0-9_]+)\\)`, "g"),
       `((JnTuple_i64_${ename}){ $1, $2 })`,
     );
   }
@@ -744,7 +744,7 @@ export function translateExpr(
             const accessOp = pVars.has(holderVar) ? "->" : ".";
             s = s.replace(
               new RegExp(
-                `\\b${escapeRegExp(holderVar)}\\.${escapeRegExp(fld.name)}\\.${escapeRegExp(mname)}\\(((?:[^()]|\\([^()]*\\))*)\\)`,
+                `\\b${escapeRegExp(holderVar)}\\.${escapeRegExp(fld.name)}\\.${escapeRegExp(mname)}\\(((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))*)\\)`,
                 "g",
               ),
               (_m, rawArgs: string) => {

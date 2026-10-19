@@ -26,8 +26,21 @@
 
 ---
 
-## 3. Step 5.3：`std::thread` 与 `std::fiber` Stage 3 + Stage 4 全量落地（2 大子域、8 个模块、25 个 API $\rightarrow$ `1,176 / 1,176 = 100.00%` 全库大一统收口）
+## 3. Step 5.3 & `v1.0` 奇点准出：Layer 4 Concurrency（`thread`, `fiber`）Stage 3 + Stage 4 全量落地与全仓大一统验证（`1,176 / 1,176 = 100.00%`）
 
-* 完成 `std::thread`（`atomic`, `os_thread`, `sync`, `os_sync` — +12 APIs $\rightarrow$ `56/56 = 100%`）与 `std::fiber`（`task`, `channel`, `sync`, `parallel` — +13 APIs $\rightarrow$ `64/64 = 100%`）的 Stage 3 + Stage 4 API，达成 **21 大子域、64 个模块、`1,176 / 1,176` (`100.00%`) 全量完备**。
-
-
+1. **完成 `std::thread` 与 `std::fiber` Stage 3 + Stage 4（8 个模块、25 个 API）**：
+   * **`std::thread`**（+12 APIs $\rightarrow$ `56 / 56 = 100%`）：`atomic` (+3: `CachePadded.new`, `atomic_fence`, `TaggedAtomicPtr.cas_tagged`)、`os_thread` (+3: `ThreadLocalSlot.set_for_thread`, `OsThreadHandle.join`, `ThreadBuilder.bind_numa_node`)、`sync` (+3: `OsCondvar.wait_timeout_monotonic`, `OsBarrier.new`, `OsMutex.enable_priority_inherit`)、`os_sync` (+3: `OsEvent.bind_completion_cell`, `FileAdvisoryLock.try_lock_exclusive`, `RobustNamedMutex.drop`)；
+   * **`std::fiber`**（+13 APIs $\rightarrow$ `64 / 64 = 100%`）：`task` (+4: `FiberScope.await_handle`, `SyncContext.block_on`, `CancelToken.is_cancelled`, `FiberScope.drop`)、`channel` (+3: `OneshotChannel.recv_once`, `BoundedChannel.remaining_capacity`, `BoundedChannel.drop`)、`sync` (+3: `WaitGroup.done_one`, `WaitGroup.wait_zero`, `AsyncMutex.read_locked_val`)、`parallel` (+3: `par_dot_product`, `par_prefix_scan_sum`, `optimal_grain_size`)。
+2. **编译器反编译保序与 C99 表达式转译增强**：
+   * 升级 `compiler/src/flow/parser.ts` 与 `compiler/src/spindle/bindgen_and_pack.ts`：完整保留 `.jn` 模块内多个私有辅助函数（`privateFnKeys`）的声明顺序与 `is_private: true` 标记，实现全库 **64 / 64 模块 `spindle decompile` 100% 无损 AST Round-Trip (`all_roundtrip_exact: true`)**；
+   * 升级 `compiler/src/flow/codegen_expr.ts` 与 `codegen_harness.ts`：
+     * 支持带下标偏移表达式的 `.as<T>()` 类型转换（如 `raw.ptr[idx + 1].as<i64>()`）且采用线性无回溯正则 `[A-Za-z0-9_.\->]+(?:\[[^\]]*\][A-Za-z0-9_.\->]*)*`；
+     * 为枚举元组字面量降级正则增加负向后行断言 `(?<![A-Za-z0-9_])`，避免将含枚举实参的函数调用（如 `ThreadBuilder.new(64, ThreadPriority.RealTime)`）误判为元组字面量；
+     * 支持 `<var>.<field>.<method>(...)` 链式调用内部的多层嵌套括号表达式（如 `self.buf.write_at(self.len + 1, b80 | ((cp >> 6) & 63))?`）；
+     * 支持 `assert(<call_expr> is Err(<Variant>))` 内联调用错误断言。
+3. **`v1.0` 标准库奇点准出全量验证结论**：
+   * `node compiler/src/jenny.ts std-check`：**21 子域、64 模块、`1,176 / 1,176` APIs (`100.00%`)**（Stage 1 `576/576`、Stage 2 `354/354`、Stage 3 `165/165`、Stage 4 `81/81`），0 缺失项；
+   * `node compiler/src/jenny.ts audit`：64 个模块、**1,647 条形式化契约**、`sandbox_verified: true`、`0` 诊断错误、Token 压缩比 **$\text{TCR} = 0.7864\times$**；
+   * `node compiler/src/jenny.ts decompile`：**64 / 64 模块 `all_roundtrip_exact: true`**；
+   * 全仓 89 模块（25 基准 + 64 `std` 模块）C99 编译、契约示例与 `--fuzz` 100% 通过，`0` 内存泄漏。
+   * 详见验收报告：[`../tests/v1.0_wave5_std_100pct_report.md`](../tests/v1.0_wave5_std_100pct_report.md)。
