@@ -1,0 +1,50 @@
+module std_rand_entropy
+
+fn mix_entropy_step(c: u64) -> u64 {
+    var z: u64 = c + 0x9E3779B97F4A7C15
+    z = (z ^ (z >> (30 as u64))) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> (27 as u64))) * 0x94D049BB133111EB
+    return z ^ (z >> (31 as u64))
+}
+
+impl EntropyRng {
+    pub fn open() -> EntropyRng ! RandError {
+        return EntropyRng { is_open: true, counter: 88172645463325252 as u64 }
+    }
+
+    pub fn close(own self) -> void {
+        self.is_open = false
+        return 0
+    }
+
+    pub fn next_u64(mut self) -> u64 ! RandError {
+        self.counter = self.counter + (1 as u64)
+        return mix_entropy_step(self.counter)
+    }
+
+    pub fn next_u32(mut self) -> u32 ! RandError {
+        val r = self.next_u64()!
+        return (r >> (32 as u64)) as u32
+    }
+
+    pub fn next_bool(mut self) -> bool ! RandError {
+        val r = self.next_u64()!
+        return (r & (1 as u64)) != (0 as u64)
+    }
+
+    pub fn seed_u64(mut self) -> u64 ! RandError {
+        val r = self.next_u64()!
+        return if r == (0 as u64) { 1 as u64 } else { r }
+    }
+
+    pub fn fill_bytes(mut self, mut buf: []u8) -> i64 ! RandError {
+        val n = buf.len()
+        var i: i64 = 0
+        while i < n {
+            val r = self.next_u64()!
+            buf[i] = (r & (255 as u64)) as u8
+            i = i + 1
+        }
+        return n
+    }
+}

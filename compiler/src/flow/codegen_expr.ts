@@ -7,13 +7,41 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const SCALAR_C_TYPES: Record<string, string> = {
+  i8: "int8_t",
+  u8: "uint8_t",
+  i16: "int16_t",
+  u16: "uint16_t",
+  i32: "int32_t",
+  i64: "int64_t",
+  i128: "__int128",
+  u32: "uint32_t",
+  u64: "uint64_t",
+  u128: "unsigned __int128",
+  isize: "ptrdiff_t",
+  usize: "size_t",
+  f16: "uint16_t",
+  f32: "float",
+  f64: "double",
+  bool: "bool",
+  char: "uint32_t",
+  str: "jn_str",
+  String: "JnString",
+  void: "int32_t",
+  Arena: "JnArena",
+};
+
 export function isClosureType(ty: string): boolean {
   return /^(\*|\^)?fn\s*\(/.test(ty.trim());
 }
 
 export function isStructPtrType(ty: string): boolean {
   const s = ty.trim();
-  return (s.startsWith("*") || s.startsWith("^")) && !isClosureType(s);
+  if ((!s.startsWith("*") && !s.startsWith("^")) || isClosureType(s)) {
+    return false;
+  }
+  const inner = s.slice(1).replace(/\?+$/, "").trim();
+  return !(inner in SCALAR_C_TYPES);
 }
 
 export function mapCType(ty: string): string {
@@ -40,7 +68,13 @@ export function mapCType(ty: string): string {
     return `JnDyn_${tname}`;
   }
   if (jnTy.startsWith("*")) {
-    const inner = jnTy.slice(1).trim();
+    const inner = jnTy.slice(1).replace(/\?+$/, "").trim();
+    if (inner === "u8") {
+      return "jn_raw_ptr";
+    }
+    if (inner in SCALAR_C_TYPES) {
+      return `${SCALAR_C_TYPES[inner]}*`;
+    }
     return `struct ${inner}*`;
   }
   if (jnTy.startsWith("^")) {
@@ -60,30 +94,7 @@ export function mapCType(ty: string): string {
     const elemClean = mArr[2].trim().replace(/[^A-Za-z0-9_]/g, "");
     return `JnArr_${mArr[1]}_${elemClean}`;
   }
-  const mapping: Record<string, string> = {
-    i8: "int8_t",
-    u8: "uint8_t",
-    i16: "int16_t",
-    u16: "uint16_t",
-    i32: "int32_t",
-    i64: "int64_t",
-    i128: "__int128",
-    u32: "uint32_t",
-    u64: "uint64_t",
-    u128: "unsigned __int128",
-    isize: "ptrdiff_t",
-    usize: "size_t",
-    f16: "uint16_t",
-    f32: "float",
-    f64: "double",
-    bool: "bool",
-    char: "uint32_t",
-    str: "jn_str",
-    String: "JnString",
-    void: "int32_t",
-    Arena: "JnArena",
-  };
-  return mapping[jnTy] ?? jnTy;
+  return SCALAR_C_TYPES[jnTy] ?? jnTy;
 }
 
 export function cFnName(fn: FnSpec): string {
@@ -436,9 +447,13 @@ export function translateExpr(
   const boolM = primMethods.bool ?? {};
 
   const resolveRecvTy = (recv: string): string | undefined => {
-    return recv === "self" && currentFn && currentFn.struct_owner
-      ? currentFn.struct_owner
-      : vTypes[recv];
+    if (recv === "self" && currentFn && currentFn.struct_owner) {
+      return currentFn.struct_owner;
+    }
+    if (recv === "result" && currentFn) {
+      return currentFn.ret_ty;
+    }
+    return vTypes[recv];
   };
 
   s = s.replace(
@@ -476,7 +491,7 @@ export function translateExpr(
   );
 
   s = s.replace(
-    /\b([A-Za-z_][A-Za-z0-9_]*)\.byte_at\(([^)]+)\)/g,
+    /\b((?:[A-Za-z_][A-Za-z0-9_]*(?:\.|->))*[A-Za-z_][A-Za-z0-9_]*)\.byte_at\(([^)]+)\)/g,
     (fullMatch, recv: string, arg: string) => {
       const knownTy = resolveRecvTy(recv);
       if (knownTy === "String") {
@@ -498,7 +513,7 @@ export function translateExpr(
   });
 
   s = s.replace(
-    /\b([A-Za-z_][A-Za-z0-9_]*)\.eq_str\(([^)]+)\)/g,
+    /\b((?:[A-Za-z_][A-Za-z0-9_]*(?:\.|->))*[A-Za-z_][A-Za-z0-9_]*)\.eq_str\(([^)]+)\)/g,
     (fullMatch, recv: string, arg: string) => {
       const knownTy = resolveRecvTy(recv);
       if (knownTy === "String") {
@@ -512,7 +527,7 @@ export function translateExpr(
   );
 
   s = s.replace(
-    /\b([A-Za-z_][A-Za-z0-9_]*)\.sub_str\(([^)]+)\)/g,
+    /\b((?:[A-Za-z_][A-Za-z0-9_]*(?:\.|->))*[A-Za-z_][A-Za-z0-9_]*)\.sub_str\(([^)]+)\)/g,
     (fullMatch, recv: string, args: string) => {
       const knownTy = resolveRecvTy(recv);
       if (knownTy && knownTy in ast.structs) {
@@ -537,7 +552,7 @@ export function translateExpr(
   });
 
   s = s.replace(
-    /\b([A-Za-z_][A-Za-z0-9_]*)\.as_raw_ptr\(\)/g,
+    /\b((?:[A-Za-z_][A-Za-z0-9_]*(?:\.|->))*[A-Za-z_][A-Za-z0-9_]*)\.as_raw_ptr\(\)/g,
     `${strM.as_raw_ptr ?? "jn_str_as_raw_ptr"}($1)`,
   );
   for (const calias of Object.keys(ast.c_imports)) {
@@ -778,8 +793,9 @@ export function translateExpr(
   s = s.replace(/->(next|prev|lhs|rhs)\./g, "->$1->");
 
   // 14. Replace string equality / inequality `a == jn_mk_str(...)` and `a != jn_mk_str(...)`
-  s = s.replace(/([A-Za-z0-9_.\->]+)\s*==\s*(jn_mk_str\([^)]*\))/g, "jn_str_eq($1, $2)");
-  s = s.replace(/([A-Za-z0-9_.\->]+)\s*!=\s*(jn_mk_str\([^)]*\))/g, "(!jn_str_eq($1, $2))");
+  s = s.replace(/\(\s*([A-Za-z0-9_.\->]+(?:\([^()]*\))?)\s*\)\s*==\s*\(\s*(jn_mk_str\([^)]*\))\s*\)/g, "jn_str_eq($1, $2)");
+  s = s.replace(/([A-Za-z0-9_.\->]+(?:\([^()]*\))?)\s*==\s*(jn_mk_str\([^)]*\))/g, "jn_str_eq($1, $2)");
+  s = s.replace(/([A-Za-z0-9_.\->]+(?:\([^()]*\))?)\s*!=\s*(jn_mk_str\([^)]*\))/g, "(!jn_str_eq($1, $2))");
 
   return s;
 }

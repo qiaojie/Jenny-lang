@@ -207,9 +207,13 @@ export function stripCommentsAndSemi(line: string, ast?: ModuleAST | null): stri
     !sTrim.startsWith("@spin") &&
     !sTrim.startsWith("@apply") &&
     !sTrim.startsWith("import ") &&
-    !sTrim.startsWith("export ")
+    !sTrim.startsWith("export ") &&
+    !sTrim.startsWith("pub import ")
   ) {
-    cleaned = cleaned.replace(/\b([A-Za-z_][A-Za-z0-9_]*)::([A-Za-z_][A-Za-z0-9_]*)\b/g, "$1.$2");
+    cleaned = cleaned.replace(
+      /"(?:\\.|[^"\\])*"|\b([A-Za-z_][A-Za-z0-9_]*)::([A-Za-z_][A-Za-z0-9_]*)\b/g,
+      (m, g1: string | undefined, g2: string | undefined) => (g1 && g2 ? `${g1}.${g2}` : m),
+    );
   }
   return cleaned;
 }

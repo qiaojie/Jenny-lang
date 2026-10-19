@@ -3,9 +3,9 @@
   "package": "std",
   "version": "0.2.0-alpha2",
   "allow_effects": [],
-  "package_jni_abi_merkle_root": "7b51a1d3e6035d64",
-  "package_jn_impl_merkle_root": "46726d0b775f6b3c",
-  "module_count": 37,
+  "package_jni_abi_merkle_root": "b57f7a7980bcbaff",
+  "package_jn_impl_merkle_root": "85a4ae19ce54d5bc",
+  "module_count": 43,
   "modules": {
     "std::prim::limits": {
       "jni": "prim/limits.jni",
@@ -311,6 +311,44 @@
         "AllocNative"
       ]
     },
+    "std::str::chars": {
+      "jni": "str/chars.jni",
+      "jn": "str/chars.jn",
+      "jni_abi_hash": "a9e54f46cc022319",
+      "jn_impl_hash": "5dba788fef8721f5",
+      "imports": [],
+      "effects": []
+    },
+    "std::str::search": {
+      "jni": "str/search.jni",
+      "jn": "str/search.jn",
+      "jni_abi_hash": "84a9c852ed1b2a86",
+      "jn_impl_hash": "eb47dd43686efaf8",
+      "imports": [],
+      "effects": []
+    },
+    "std::str::parse": {
+      "jni": "str/parse.jni",
+      "jn": "str/parse.jn",
+      "jni_abi_hash": "05a0984f3eb53f24",
+      "jn_impl_hash": "dc885994885a3e15",
+      "imports": [
+        "std::rt::intrinsics",
+        "std::mem::raw_buf",
+        "std::str::string_buf"
+      ],
+      "effects": [
+        "AllocNative"
+      ]
+    },
+    "std::str::cstr": {
+      "jni": "str/cstr.jni",
+      "jn": "str/cstr.jn",
+      "jni_abi_hash": "8636b28664e32b7e",
+      "jn_impl_hash": "cad25388ffa692bf",
+      "imports": [],
+      "effects": []
+    },
     "std::io::cursor": {
       "jni": "io/cursor.jni",
       "jn": "io/cursor.jn",
@@ -357,6 +395,24 @@
       ],
       "effects": [
         "AllocNative"
+      ]
+    },
+    "std::rand::seeded": {
+      "jni": "rand/seeded.jni",
+      "jn": "rand/seeded.jn",
+      "jni_abi_hash": "300254fc89a02336",
+      "jn_impl_hash": "ecdd5cfbc4507f78",
+      "imports": [],
+      "effects": []
+    },
+    "std::rand::entropy": {
+      "jni": "rand/entropy.jni",
+      "jn": "rand/entropy.jn",
+      "jni_abi_hash": "28f960582b71659e",
+      "jn_impl_hash": "059f7fbca0634821",
+      "imports": [],
+      "effects": [
+        "IO"
       ]
     }
   }

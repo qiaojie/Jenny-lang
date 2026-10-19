@@ -104,7 +104,7 @@ export function transpileModuleToC99(ast: ModuleAST): string {
     const retC = fspec.err_ty ? resultTypedefName(fspec) : mapCType(fspec.ret_ty);
     const cParams = fspec.params.map((p) => {
       if (p.name === "self" && p.ty in ast.enums) return `${mapCType(p.ty)} self`;
-      if (p.name === "self") return p.mode === "mut" ? `${p.ty}* JN_RESTRICT self` : `const ${p.ty}* self`;
+      if (p.name === "self") return p.mode === "mut" || p.mode === "own" ? `${p.ty}* JN_RESTRICT self` : `const ${p.ty}* self`;
       if (isStructPtrType(p.ty)) return `${mapCType(p.ty)} ${p.name}`;
       if (p.mode === "mut" && (p.ty === "Arena" || p.ty in ast.structs)) return `${mapCType(p.ty)}* JN_RESTRICT ${p.name}`;
       return `${mapCType(p.ty)} ${p.name}`;
@@ -213,8 +213,7 @@ export function transpileModuleToC99(ast: ModuleAST): string {
         cParams.push(`${mapCType(p.ty)} self`);
       } else if (p.name === "self") {
         ptrVars.add("self");
-        cParams.push(p.mode === "mut" ? `${p.ty}* JN_RESTRICT self` : `const ${p.ty}* self`);
-        if (p.mode === "own") ownBoxParams.push("self");
+        cParams.push(p.mode === "mut" || p.mode === "own" ? `${p.ty}* JN_RESTRICT self` : `const ${p.ty}* self`);
       } else if (isStructPtrType(p.ty)) {
         ptrVars.add(p.name);
         cParams.push(`${mapCType(p.ty)} ${p.name}`);
@@ -262,12 +261,13 @@ export function transpileModuleToC99(ast: ModuleAST): string {
     }
 
     const localOwnedBoxes: string[] = [];
+    const isOwnSelf = fspec.params.some((p) => p.name === "self" && p.mode === "own");
     const emitExitChecks = (resultVar: string | null): string[] => {
       const checks: string[] = [];
       for (const obp of ownBoxParams) if (!fspec.body_lines.some((bl) => bl.includes(`jn_box_free(${obp})`))) checks.push(`    jn_box_free(${obp});`);
       for (const obf of ownBoxFnParams) checks.push(`    jn_box_fn_drop(&${obf});`);
       for (const lbox of localOwnedBoxes) if (lbox !== resultVar && !fspec.body_lines.some((bl) => bl.includes(`jn_box_free(${lbox})`))) checks.push(`    jn_box_free(${lbox});`);
-      if (ptrVars.has("self") && fspec.struct_owner && fspec.struct_owner in ast.structs && !ownBoxParams.includes("self")) checks.push(`    ${fspec.struct_owner}_check_invariant(self, "${key}:exit");`);
+      if (ptrVars.has("self") && fspec.struct_owner && fspec.struct_owner in ast.structs && !isOwnSelf) checks.push(`    ${fspec.struct_owner}_check_invariant(self, "${key}:exit");`);
       const retBase = stripPtrAndOpt(fspec.ret_ty);
       if (resultVar) varTypes[resultVar] = fspec.ret_ty.endsWith("?") ? fspec.ret_ty : retBase;
       if (resultVar && retBase in ast.structs) {

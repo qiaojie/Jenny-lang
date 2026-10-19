@@ -1,0 +1,64 @@
+# `std::str::chars` — 字符码点分类与 UTF-8 长度原语 (`Codepoint Classification & UTF-8 Primitives`)
+
+`std::str::chars` 提供纯函数形式的字符（Unicode 码点 `i64`）ASCII 分类、大小写转换以及 UTF-8 编码字节宽度校验原语：
+1. **零副作用纯函数**：所有分类与大小写映射函数均为 `effects []`；
+2. **UTF-8 标量值契约守卫**：`char_len_utf8` 严格拒绝负数、超出 `U+10FFFF`（`1114111`）以及代理对区间 `U+D800..U+DFFF`（`55296..57343`），违规时确定性返回 `CharError.InvalidCodepoint`。
+
+```jenny_decl
+module std_str_chars
+
+pub error CharError {
+    InvalidCodepoint,
+    OutOfRange,
+    InvalidUtf8,
+}
+
+pub fn char_is_ascii(cp: i64) -> bool
+    effects []
+    ensures result == (cp >= 0 && cp <= 127)
+
+pub fn char_is_digit(cp: i64) -> bool
+    effects []
+    ensures result == (cp >= 48 && cp <= 57)
+
+pub fn char_is_alpha_ascii(cp: i64) -> bool
+    effects []
+    ensures result == ((cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122))
+
+pub fn char_is_alnum_ascii(cp: i64) -> bool
+    effects []
+    ensures result == (char_is_digit(cp) || char_is_alpha_ascii(cp))
+
+pub fn char_is_whitespace_ascii(cp: i64) -> bool
+    effects []
+
+pub fn char_to_ascii_lower(cp: i64) -> i64
+    effects []
+
+pub fn char_to_ascii_upper(cp: i64) -> i64
+    effects []
+
+pub fn char_len_utf8(cp: i64) -> i64 ! CharError
+    effects []
+    requires cp >= 0 && cp <= 1114111 && !(cp >= 55296 && cp <= 57343) else CharError.InvalidCodepoint
+    ensures result >= 1 && result <= 4
+```
+
+```jenny_test
+char_is_ascii(65) => true
+char_is_ascii(128) => false
+char_is_digit(48) => true
+char_is_digit(65) => false
+char_is_alpha_ascii(90) => true
+char_is_alnum_ascii(57) => true
+char_is_whitespace_ascii(32) => true
+char_is_whitespace_ascii(10) => true
+char_to_ascii_lower(65) => 97
+char_to_ascii_upper(97) => 65
+char_len_utf8(65) => 1
+char_len_utf8(233) => 2
+char_len_utf8(20013) => 3
+char_len_utf8(128640) => 4
+char_len_utf8(55296) => err(CharError.InvalidCodepoint)
+char_len_utf8(-1) => err(CharError.InvalidCodepoint)
+```

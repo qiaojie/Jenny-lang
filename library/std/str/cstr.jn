@@ -1,0 +1,50 @@
+module std_str_cstr
+
+impl CStr {
+    pub fn interior_nul_pos(s: str) -> i64 {
+        val n = s.len()
+        var i: i64 = 0
+        while i < n {
+            if s.byte_at(i) == 0 {
+                return i
+            }
+            i = i + 1
+        }
+        return -1
+    }
+}
+
+impl CString {
+    pub fn from_str_checked(s: str) -> CString ! CStrError {
+        val nul_idx = CStr.interior_nul_pos(s)
+        if nul_idx >= 0 {
+            raise CStrError.InteriorNul
+        }
+        return CString { raw: s, byte_len: s.len() }
+    }
+
+    pub fn new_empty() -> CString {
+        return CString { raw: "", byte_len: 0 }
+    }
+
+    pub fn len(self) -> i64 {
+        return self.byte_len
+    }
+
+    pub fn is_empty(self) -> bool {
+        return self.byte_len == 0
+    }
+
+    pub fn as_ptr(self) -> *u8 {
+        return self.raw.as_raw_ptr()
+    }
+
+    pub fn to_str(self) -> str ! CStrError {
+        return self.raw
+    }
+
+    pub fn drop_cstring(own self) -> i64 {
+        self.byte_len = 0
+        return 0
+    }
+}

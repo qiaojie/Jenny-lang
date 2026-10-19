@@ -1,0 +1,85 @@
+# `std::str::cstr` — NUL 结尾 FFI 字符串契约封装 (`FFI NUL-Terminated CString & CStr`)
+
+`std::str::cstr` 提供与 C ABI 交互的 NUL 结尾字符串容器 `CString` 与借用视图辅助 `CStr`：
+1. **内部 NUL 字节强制拦截 (`CStrError.InteriorNul`)**：`CString.from_str_checked` 扫描全部字节，一旦发现内部 `0` 字节立即拒绝构造，防止 C 字符串截断注入漏洞；
+2. **显式所有权终结 (`drop_cstring(own self)`)**：通过 `own self` 终结 `CString` 生命周期。
+
+```jenny_decl
+module std_str_cstr
+
+pub error CStrError {
+    InteriorNul,
+    InvalidUtf8,
+    OutOfRange,
+    MissingNul,
+    ForeignPointer,
+}
+
+pub struct CString {
+    pub raw: str = ""
+    pub byte_len: i64 = 0
+
+    invariant self.byte_len >= 0
+}
+
+pub struct CStr {
+    pub raw: str = ""
+    pub byte_len: i64 = 0
+
+    invariant self.byte_len >= 0
+}
+
+impl CStr {
+    pub fn interior_nul_pos(s: str) -> i64
+        effects []
+        ensures result >= -1 && result < s.len()
+}
+
+impl CString {
+    pub fn from_str_checked(s: str) -> CString ! CStrError
+        effects []
+        ensures result.byte_len == s.len()
+
+    pub fn new_empty() -> CString
+        effects []
+        ensures result.byte_len == 0
+
+    pub fn len(self) -> i64
+        effects []
+        ensures result == self.byte_len && result >= 0
+
+    pub fn is_empty(self) -> bool
+        effects []
+        ensures result == (self.byte_len == 0)
+
+    pub fn as_ptr(self) -> *u8
+        effects []
+
+    pub fn to_str(self) -> str ! CStrError
+        effects []
+        ensures result.len() == self.byte_len
+
+    pub fn drop_cstring(own self) -> i64
+        effects [Mutate]
+        ensures result == 0
+}
+```
+
+```jenny_test
+CStr.interior_nul_pos("hello_ffi") => -1
+
+test "EX-STD-STR-CSTR-01: CString.from_str_checked, new_empty, len, is_empty, as_ptr, to_str, and drop_cstring" {
+    val empty = CString.new_empty()
+    assert(empty.len() == 0)
+    assert(empty.is_empty())
+    assert(empty.drop_cstring() == 0)
+
+    val cs = CString.from_str_checked("jenny_c_abi")!
+    assert(cs.len() == 11)
+    assert(!cs.is_empty())
+    val p = cs.as_ptr()
+    val s = cs.to_str()!
+    assert(s == "jenny_c_abi")
+    assert(cs.drop_cstring() == 0)
+}
+```

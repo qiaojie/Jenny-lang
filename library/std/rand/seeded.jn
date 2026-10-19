@@ -1,0 +1,67 @@
+module std_rand_seeded
+
+fn rotl64(x: u64, k: u64) -> u64 {
+    return (x << k) | (x >> ((64 as u64) - k))
+}
+
+impl SplitMix64 {
+    pub fn new(seed: u64) -> SplitMix64 {
+        return SplitMix64 { state: seed }
+    }
+
+    pub fn next_u64(mut self) -> u64 {
+        self.state = self.state + 0x9E3779B97F4A7C15
+        var z: u64 = self.state
+        z = (z ^ (z >> (30 as u64))) * 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> (27 as u64))) * 0x94D049BB133111EB
+        return z ^ (z >> (31 as u64))
+    }
+}
+
+impl SeededRng {
+    pub fn from_seed(seed: u64) -> SeededRng {
+        var sm = SplitMix64.new(seed)
+        val a0 = sm.next_u64()
+        val a1 = sm.next_u64()
+        val a2 = sm.next_u64()
+        var a3: u64 = sm.next_u64()
+        if a0 == (0 as u64) && a1 == (0 as u64) && a2 == (0 as u64) && a3 == (0 as u64) {
+            a3 = 1 as u64
+        }
+        return SeededRng { s0: a0, s1: a1, s2: a2, s3: a3 }
+    }
+
+    pub fn next_u64(mut self) -> u64 {
+        val result = rotl64(self.s1 * (5 as u64), 7 as u64) * (9 as u64)
+        val t = self.s1 << (17 as u64)
+        self.s2 = self.s2 ^ self.s0
+        self.s3 = self.s3 ^ self.s1
+        self.s1 = self.s1 ^ self.s2
+        self.s0 = self.s0 ^ self.s3
+        self.s2 = self.s2 ^ t
+        self.s3 = rotl64(self.s3, 45 as u64)
+        return result
+    }
+
+    pub fn next_u32(mut self) -> u32 {
+        val r = self.next_u64()
+        return (r >> (32 as u64)) as u32
+    }
+
+    pub fn next_bool(mut self) -> bool {
+        val r = self.next_u64()
+        return (r >> (63 as u64)) != (0 as u64)
+    }
+
+    pub fn next_f64(mut self) -> f64 {
+        val r = self.next_u64()
+        val mant = (r >> (11 as u64)) as i64
+        return mant.as<f64>() / 9007199254740992.0
+    }
+
+    pub fn range_u64(mut self, lo: u64, hi: u64) -> u64 ! RandError {
+        val span = hi - lo
+        val r = self.next_u64()
+        return lo + (r % span)
+    }
+}

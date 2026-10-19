@@ -1,0 +1,83 @@
+# `std::str::parse` — 多进制数值/布尔解析与字符串化 (`String Parsing & Number-to-String`)
+
+`std::str::parse` 提供 2..36 进制整数与布尔值的受检解析（`parse_i64`, `parse_u64`, `parse_i64_dec`, `parse_bool`, `digit_value`）以及写入 `StringBuf` 的零分配字符串化原语（`i64_to_str`, `u64_to_str`, `bool_to_str`）。
+
+```jenny_decl
+module std_str_parse
+
+import std::rt::intrinsics
+import std::mem::raw_buf
+import std::str::string_buf
+
+pub error ParseError {
+    InvalidRadix,
+    Empty,
+    InvalidDigit,
+    Overflow,
+    InvalidBool,
+    InvalidFloat,
+    InvalidPrecision,
+}
+
+pub fn digit_value(cp: i64, radix: i64) -> i64
+    effects []
+    ensures result == -1 || (result >= 0 && result < radix)
+
+pub fn parse_i64(s: str, radix: i64) -> i64 ! ParseError
+    effects []
+    requires radix >= 2 && radix <= 36 else ParseError.InvalidRadix
+
+pub fn parse_u64(s: str, radix: i64) -> i64 ! ParseError
+    effects []
+    requires radix >= 2 && radix <= 36 else ParseError.InvalidRadix
+
+pub fn parse_i64_dec(s: str) -> i64 ! ParseError
+    effects []
+
+pub fn parse_bool(s: str) -> bool ! ParseError
+    effects []
+
+pub fn i64_to_str(val: i64, mut out: StringBuf) -> i64 ! ParseError
+    effects [Mutate, AllocNative]
+    ensures out.len > old(out.len)
+
+pub fn u64_to_str(val: i64, mut out: StringBuf) -> i64 ! ParseError
+    effects [Mutate, AllocNative]
+    ensures out.len > old(out.len)
+
+pub fn bool_to_str(flag: bool) -> str
+    effects []
+```
+
+```jenny_test
+digit_value(53, 10) => 5
+digit_value(66, 16) => 11
+digit_value(99, 16) => 12
+digit_value(88, 16) => -1
+parse_i64("2026", 10) => 2026
+parse_i64("-42", 10) => -42
+parse_i64("ff", 16) => 255
+parse_i64("1010", 2) => 10
+parse_i64("", 10) => err(ParseError.Empty)
+parse_i64("12g", 10) => err(ParseError.InvalidDigit)
+parse_i64("10", 99) => err(ParseError.InvalidRadix)
+parse_u64("255", 10) => 255
+parse_u64("-1", 10) => err(ParseError.InvalidDigit)
+parse_i64_dec("98765") => 98765
+parse_bool("true") => true
+parse_bool("false") => false
+parse_bool("yes") => err(ParseError.InvalidBool)
+bool_to_str(true) => "true"
+bool_to_str(false) => "false"
+
+test "EX-STD-STR-PARSE-01: i64_to_str and u64_to_str into StringBuf" {
+    var sb = StringBuf.new()
+    i64_to_str(-2026, mut sb)!
+    assert(sb.equals_str("-2026"))
+    sb.truncate(0)!
+    u64_to_str(12345, mut sb)!
+    assert(sb.equals_str("12345"))
+    sb.drop_string()
+    assert(active_native_boxes() == 0)
+}
+```

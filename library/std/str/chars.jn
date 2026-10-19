@@ -1,0 +1,42 @@
+module std_str_chars
+
+pub fn char_is_ascii(cp: i64) -> bool {
+    return cp >= 0 && cp <= 127
+}
+
+pub fn char_is_digit(cp: i64) -> bool {
+    return cp >= 48 && cp <= 57
+}
+
+pub fn char_is_alpha_ascii(cp: i64) -> bool {
+    return (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
+}
+
+pub fn char_is_alnum_ascii(cp: i64) -> bool {
+    return char_is_digit(cp) || char_is_alpha_ascii(cp)
+}
+
+pub fn char_is_whitespace_ascii(cp: i64) -> bool {
+    return cp == 32 || (cp >= 9 && cp <= 13)
+}
+
+pub fn char_to_ascii_lower(cp: i64) -> i64 {
+    return if cp >= 65 && cp <= 90 { cp + 32 } else { cp }
+}
+
+pub fn char_to_ascii_upper(cp: i64) -> i64 {
+    return if cp >= 97 && cp <= 122 { cp - 32 } else { cp }
+}
+
+pub fn char_len_utf8(cp: i64) -> i64 ! CharError {
+    if cp <= 127 {
+        return 1
+    }
+    if cp <= 2047 {
+        return 2
+    }
+    if cp <= 65535 {
+        return 3
+    }
+    return 4
+}

@@ -22,11 +22,11 @@
 | **`std::str::str_view`** | [`str_view.jni`](./str_view.jni) | `8 / 8` ✅ | `0 / 8` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | **8 / 22** (`36.4%`) |
 | **`std::str::string_buf`** | [`string_buf.jni`](./string_buf.jni) | `13 / 13` ✅ | `0 / 9` 🎯 | `0 / 2` ⏳ | `0 / 0` ⏳ | **13 / 24** (`54.2%`) |
 | **`std::str::fmt`** | [`fmt.jni`](./fmt.jni) | `25 / 25` ✅ | `0 / 6` 🎯 | `0 / 3` ⏳ | `0 / 3` ⏳ | **25 / 37** (`67.6%`) |
-| **`std::str::chars`** | `chars.jni` | `0 / 8` 🎯 | `0 / 6` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **0 / 19** (`0.0%`) |
-| **`std::str::search`** | `search.jni` | `0 / 10` 🎯 | `0 / 8` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | **0 / 24** (`0.0%`) |
-| **`std::str::parse`** | `parse.jni` | `0 / 8` 🎯 | `0 / 6` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **0 / 19** (`0.0%`) |
-| **`std::str::cstr`** | `cstr.jni` | `0 / 8` 🎯 | `0 / 5` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 16** (`0.0%`) |
-| **子域合计** | **7 个模块** | **`46 / 80` (`57.5%`)** | **`0 / 48` (0%)** | **`0 / 21` (0%)** | **`0 / 12` (0%)** | **`46 / 161` (`28.6%`)** |
+| **`std::str::chars`** | [`chars.jni`](./chars.jni) | `8 / 8` ✅ | `0 / 6` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **8 / 19** (`42.1%`) |
+| **`std::str::search`** | [`search.jni`](./search.jni) | `10 / 10` ✅ | `0 / 8` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | **10 / 24** (`41.7%`) |
+| **`std::str::parse`** | [`parse.jni`](./parse.jni) | `8 / 8` ✅ | `0 / 6` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **8 / 19** (`42.1%`) |
+| **`std::str::cstr`** | [`cstr.jni`](./cstr.jni) | `8 / 8` ✅ | `0 / 5` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **8 / 16** (`50.0%`) |
+| **子域合计** | **7 个模块** | **`80 / 80` (`100%` ✅)** | **`0 / 48` (0%)** | **`0 / 21` (0%)** | **`0 / 12` (0%)** | **`80 / 161` (`49.7%`)** |
 
 ---
 
@@ -150,19 +150,19 @@
 
 ---
 
-## 6. `std::str::chars` 四阶段 API 清单 (`0 / 19`)
+## 6. `std::str::chars` 四阶段 API 清单 (`8 / 19`)
 
 > **意图说明**：字符（Unicode 码点，`i64`）分类与 UTF-8 编解码原语；全部为纯函数，无副作用，与 `StringBuf.push_utf8_codepoint` 正交（后者负责追加，本模块负责码点级编解码）。
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待完成)
-* `[ ]` `char_is_ascii(cp: i64) -> bool` — *契约：`ensures result == (cp >= 0 && cp <= 127)`*
-* `[ ]` `char_is_digit(cp: i64) -> bool` — *契约：`ensures result == (cp >= 48 && cp <= 57)`*
-* `[ ]` `char_is_alpha_ascii(cp: i64) -> bool` — *契约：仅 `A-Z` / `a-z` 返回 `true`*
-* `[ ]` `char_is_alnum_ascii(cp: i64) -> bool` — *契约：`ensures result == (char_is_digit(cp) || char_is_alpha_ascii(cp))`*
-* `[ ]` `char_is_whitespace_ascii(cp: i64) -> bool` — *契约：空格、制表、换行、垂直制表、换页、回车返回 `true`*
-* `[ ]` `char_to_ascii_lower(cp: i64) -> i64` — *契约：非大写 ASCII 原样返回*
-* `[ ]` `char_to_ascii_upper(cp: i64) -> i64` — *契约：非小写 ASCII 原样返回*
-* `[ ]` `char_len_utf8(cp: i64) -> i64 ! CharError` — *契约：`requires cp >= 0 && cp <= 1114111 && !(cp >= 55296 && cp <= 57343) else CharError.InvalidCodepoint`，`ensures result >= 1 && result <= 4`*
+### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
+* `[x]` `char_is_ascii(cp: i64) -> bool` — *契约：`ensures result == (cp >= 0 && cp <= 127)`*
+* `[x]` `char_is_digit(cp: i64) -> bool` — *契约：`ensures result == (cp >= 48 && cp <= 57)`*
+* `[x]` `char_is_alpha_ascii(cp: i64) -> bool` — *契约：仅 `A-Z` / `a-z` 返回 `true`*
+* `[x]` `char_is_alnum_ascii(cp: i64) -> bool` — *契约：`ensures result == (char_is_digit(cp) || char_is_alpha_ascii(cp))`*
+* `[x]` `char_is_whitespace_ascii(cp: i64) -> bool` — *契约：空格、制表、换行、垂直制表、换页、回车返回 `true`*
+* `[x]` `char_to_ascii_lower(cp: i64) -> i64` — *契约：非大写 ASCII 原样返回*
+* `[x]` `char_to_ascii_upper(cp: i64) -> i64` — *契约：非小写 ASCII 原样返回*
+* `[x]` `char_len_utf8(cp: i64) -> i64 ! CharError` — *契约：`requires cp >= 0 && cp <= 1114111 && !(cp >= 55296 && cp <= 57343) else CharError.InvalidCodepoint`，`ensures result >= 1 && result <= 4`*
 
 ### 🎯 Stage 2：UTF-8 编解码与边界判定 (`0 / 6` 待完成)
 * `[ ]` `char_is_valid_scalar(cp: i64) -> bool` — *契约：排除代理区 `U+D800..U+DFFF` 与超出 `U+10FFFF`*
@@ -183,21 +183,21 @@
 
 ---
 
-## 7. `std::str::search` 四阶段 API 清单 (`0 / 24`)
+## 7. `std::str::search` 四阶段 API 清单 (`10 / 24`)
 
 > **意图说明**：`str` 上的子串搜索、分割、替换与修剪自由函数；结果均为对原 `str` 的零拷贝窗口（`StrSliceView` 或下标），仅 `replace*` / `repeat` / `join` / `concat` 写入 `StringBuf`。已有 `StrSliceView.find_byte` / `trim_ascii` / `eq_ignore_ascii_case`（见 §3）与 `parse_*`（见 §3 与 §8）**保留不动、不在此重复添加**；本模块同类功能一律使用 `str_` / `trim_` 前缀自由函数命名以避免 `fn_key` 冲突。
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 10` 待完成)
-* `[ ]` `str_contains(hay: str, needle: str) -> bool` — *契约：`ensures result == (str_find(hay, needle, 0) >= 0)`*
-* `[ ]` `str_find(hay: str, needle: str, from_idx: i64) -> i64 ! SearchError` — *契约：`requires from_idx >= 0 && from_idx <= hay.len() else SearchError.OutOfRange`，未找到返回 `-1`*
-* `[ ]` `str_rfind(hay: str, needle: str) -> i64` — *契约：未找到返回 `-1`，空 `needle` 返回 `hay.len()`*
-* `[ ]` `str_find_char(hay: str, cp: i64, from_idx: i64) -> i64 ! SearchError` — *契约：`requires from_idx >= 0 && from_idx <= hay.len() else SearchError.OutOfRange`*
-* `[ ]` `str_count_matches(hay: str, needle: str) -> i64` — *契约：非重叠计数，空 `needle` 返回 `0`*
-* `[ ]` `trim_start(s: str) -> str` — *契约：`ensures result.len() <= s.len()`，去除前导 ASCII 空白*
-* `[ ]` `trim_end(s: str) -> str` — *契约：`ensures result.len() <= s.len()`，去除尾部 ASCII 空白*
-* `[ ]` `trim_both(s: str) -> str` — *契约：`ensures result.len() <= s.len()`*
-* `[ ]` `str_strip_prefix(s: str, prefix: str) -> str ! SearchError` — *契约：不匹配时 `SearchError.NotFound`，`ensures result.len() == s.len() - prefix.len()`*
-* `[ ]` `str_strip_suffix(s: str, suffix: str) -> str ! SearchError` — *契约：不匹配时 `SearchError.NotFound`，`ensures result.len() == s.len() - suffix.len()`*
+### 🟢 Stage 1：最小契约骨架 (`10 / 10` 已完成 ✅)
+* `[x]` `str_contains(hay: str, needle: str) -> bool` — *契约：`ensures result == (str_find(hay, needle, 0) >= 0)`*
+* `[x]` `str_find(hay: str, needle: str, from_idx: i64) -> i64 ! SearchError` — *契约：`requires from_idx >= 0 && from_idx <= hay.len() else SearchError.OutOfRange`，未找到返回 `-1`*
+* `[x]` `str_rfind(hay: str, needle: str) -> i64` — *契约：未找到返回 `-1`，空 `needle` 返回 `hay.len()`*
+* `[x]` `str_find_char(hay: str, cp: i64, from_idx: i64) -> i64 ! SearchError` — *契约：`requires from_idx >= 0 && from_idx <= hay.len() else SearchError.OutOfRange`*
+* `[x]` `str_count_matches(hay: str, needle: str) -> i64` — *契约：非重叠计数，空 `needle` 返回 `0`*
+* `[x]` `trim_start(s: str) -> str` — *契约：`ensures result.len() <= s.len()`，去除前导 ASCII 空白*
+* `[x]` `trim_end(s: str) -> str` — *契约：`ensures result.len() <= s.len()`，去除尾部 ASCII 空白*
+* `[x]` `trim_both(s: str) -> str` — *契约：`ensures result.len() <= s.len()`*
+* `[x]` `str_strip_prefix(s: str, prefix: str) -> str ! SearchError` — *契约：不匹配时 `SearchError.NotFound`，`ensures result.len() == s.len() - prefix.len()`*
+* `[x]` `str_strip_suffix(s: str, suffix: str) -> str ! SearchError` — *契约：不匹配时 `SearchError.NotFound`，`ensures result.len() == s.len() - suffix.len()`*
 
 ### 🎯 Stage 2：分割、迭代与替换 (`0 / 8` 待完成)
 * `[ ]` `str_split_once(s: str, delim: str) -> SplitPair ! SearchError` — *契约：`requires delim.len() > 0 else SearchError.EmptyPattern`，未找到报 `SearchError.NotFound`*
@@ -221,19 +221,19 @@
 
 ---
 
-## 8. `std::str::parse` 四阶段 API 清单 (`0 / 19`)
+## 8. `std::str::parse` 四阶段 API 清单 (`8 / 19`)
 
 > **意图说明**：数值/布尔解析与字符串化自由函数。已有 `StrSliceView.parse_i64` / `parse_u64`（§3 Stage 3）是视图局部辅助（需 `raw` 与边界校验），本模块函数直接作用于 `str` 并支持进制；二者保留并存，不互相替代。`FromStr` / `ToStr` 为契约 trait，分别由 `parse_*` 与 `*_to_str` 实现，并与 `std::str::fmt` 的 `ToStr` 特征对齐。
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待完成)
-* `[ ]` `parse_i64(s: str, radix: i64) -> i64 ! ParseError` — *契约：`requires radix >= 2 && radix <= 36 else ParseError.InvalidRadix`，空串报 `ParseError.Empty`，非法字符报 `ParseError.InvalidDigit`，溢出报 `ParseError.Overflow`*
-* `[ ]` `parse_u64(s: str, radix: i64) -> i64 ! ParseError` — *契约：同 `parse_i64`，拒绝前导 `-`，以 `i64` 位模式承载 `u64`*
-* `[ ]` `parse_i64_dec(s: str) -> i64 ! ParseError` — *契约：等价于 `parse_i64(s, 10)`*
-* `[ ]` `parse_bool(s: str) -> bool ! ParseError` — *契约：仅接受 `"true"` / `"false"`，否则 `ParseError.InvalidBool`*
-* `[ ]` `i64_to_str(val: i64, mut out: StringBuf) -> i64 ! ParseError` — *契约：十进制，`ensures out.len > old(out.len)`*
-* `[ ]` `u64_to_str(val: i64, mut out: StringBuf) -> i64 ! ParseError` — *契约：按无符号解释十进制输出*
-* `[ ]` `bool_to_str(flag: bool) -> str` — *契约：返回 `"true"` 或 `"false"`*
-* `[ ]` `digit_value(cp: i64, radix: i64) -> i64` — *契约：无效数位返回 `-1`，`ensures result == -1 || (result >= 0 && result < radix)`*
+### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
+* `[x]` `parse_i64(s: str, radix: i64) -> i64 ! ParseError` — *契约：`requires radix >= 2 && radix <= 36 else ParseError.InvalidRadix`，空串报 `ParseError.Empty`，非法字符报 `ParseError.InvalidDigit`，溢出报 `ParseError.Overflow`*
+* `[x]` `parse_u64(s: str, radix: i64) -> i64 ! ParseError` — *契约：同 `parse_i64`，拒绝前导 `-`，以 `i64` 位模式承载 `u64`*
+* `[x]` `parse_i64_dec(s: str) -> i64 ! ParseError` — *契约：等价于 `parse_i64(s, 10)`*
+* `[x]` `parse_bool(s: str) -> bool ! ParseError` — *契约：仅接受 `"true"` / `"false"`，否则 `ParseError.InvalidBool`*
+* `[x]` `i64_to_str(val: i64, mut out: StringBuf) -> i64 ! ParseError` — *契约：十进制，`ensures out.len > old(out.len)`*
+* `[x]` `u64_to_str(val: i64, mut out: StringBuf) -> i64 ! ParseError` — *契约：按无符号解释十进制输出*
+* `[x]` `bool_to_str(flag: bool) -> str` — *契约：返回 `"true"` 或 `"false"`*
+* `[x]` `digit_value(cp: i64, radix: i64) -> i64` — *契约：无效数位返回 `-1`，`ensures result == -1 || (result >= 0 && result < radix)`*
 
 ### 🎯 Stage 2：浮点与进制输出 (`0 / 6` 待完成)
 * `[ ]` `parse_f64(s: str) -> f64 ! ParseError` — *契约：接受十进制与科学计数法，`inf`/`nan` 拒绝并报 `ParseError.InvalidFloat`，空串报 `ParseError.Empty`*
@@ -254,19 +254,19 @@
 
 ---
 
-## 9. `std::str::cstr` 四阶段 API 清单 (`0 / 16`)
+## 9. `std::str::cstr` 四阶段 API 清单 (`8 / 16`)
 
 > **意图说明**：以 NUL 结尾的 FFI 字符串；`CStr` 为借用视图，`CString` 为拥有型缓冲（`own`）。与 `std::ffi::c_abi` 配合，仅在 FFI 边界使用，内部文本一律使用 `str`。
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待完成)
-* `[ ]` `CString.from_str_checked(s: str) -> CString ! CStrError` — *契约：`s` 含内部 NUL 报 `CStrError.InteriorNul`，`ensures result.len() == s.len()`*
-* `[ ]` `CString.new_empty() -> CString` — *契约：`ensures result.len() == 0`，仅含终止 NUL*
-* `[ ]` `CString.len(self) -> i64` — *契约：不含终止 NUL*
-* `[ ]` `CString.is_empty(self) -> bool` — *契约：`ensures result == (self.len() == 0)`*
-* `[ ]` `CString.as_ptr(self) -> *u8` — *契约：返回指针以 NUL 结尾，生命周期受 `self` 约束*
-* `[ ]` `CString.to_str(self) -> str ! CStrError` — *契约：非法 UTF-8 报 `CStrError.InvalidUtf8`*
-* `[ ]` `CString.drop_cstring(own self) -> i64` — *契约：释放底层缓冲，所有权终结*
-* `[ ]` `CStr.interior_nul_pos(s: str) -> i64` — *契约：返回首个 NUL 下标，无则 `-1`*
+### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
+* `[x]` `CString.from_str_checked(s: str) -> CString ! CStrError` — *契约：`s` 含内部 NUL 报 `CStrError.InteriorNul`，`ensures result.len() == s.len()`*
+* `[x]` `CString.new_empty() -> CString` — *契约：`ensures result.len() == 0`，仅含终止 NUL*
+* `[x]` `CString.len(self) -> i64` — *契约：不含终止 NUL*
+* `[x]` `CString.is_empty(self) -> bool` — *契约：`ensures result == (self.len() == 0)`*
+* `[x]` `CString.as_ptr(self) -> *u8` — *契约：返回指针以 NUL 结尾，生命周期受 `self` 约束*
+* `[x]` `CString.to_str(self) -> str ! CStrError` — *契约：非法 UTF-8 报 `CStrError.InvalidUtf8`*
+* `[x]` `CString.drop_cstring(own self) -> i64` — *契约：释放底层缓冲，所有权终结*
+* `[x]` `CStr.interior_nul_pos(s: str) -> i64` — *契约：返回首个 NUL 下标，无则 `-1`*
 
 ### 🎯 Stage 2：借用视图与 FFI 互转 (`0 / 5` 待完成)
 * `[ ]` `CStr.from_ptr_checked(p: *u8, max_len: i64) -> CStr ! CStrError` — *契约：`requires max_len >= 0 else CStrError.OutOfRange`，`max_len` 内无 NUL 报 `CStrError.MissingNul`*

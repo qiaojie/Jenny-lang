@@ -1,0 +1,81 @@
+# `std::str::search` — 零拷贝子串搜索、空白修剪与前后缀剥离 (`Zero-Copy String Search & Trim`)
+
+`std::str::search` 提供直接在 16 字节零拷贝切片视图 `str` 上运行的子串搜索（`str_contains`, `str_find`, `str_rfind`, `str_find_char`, `str_count_matches`）、ASCII 空白修剪（`trim_start`, `trim_end`, `trim_both`）以及受检前后缀剥离（`str_strip_prefix`, `str_strip_suffix`）原语。
+
+```jenny_decl
+module std_str_search
+
+pub error SearchError {
+    OutOfRange,
+    NotFound,
+    EmptyPattern,
+}
+
+pub fn str_contains(hay: str, needle: str) -> bool
+    effects []
+
+pub fn str_find(hay: str, needle: str, from_idx: i64) -> i64 ! SearchError
+    effects []
+    requires from_idx >= 0 && from_idx <= hay.len() else SearchError.OutOfRange
+    ensures result >= -1 && result <= hay.len()
+
+pub fn str_rfind(hay: str, needle: str) -> i64
+    effects []
+    ensures result >= -1 && result <= hay.len()
+
+pub fn str_find_char(hay: str, cp: i64, from_idx: i64) -> i64 ! SearchError
+    effects []
+    requires from_idx >= 0 && from_idx <= hay.len() else SearchError.OutOfRange
+    ensures result >= -1 && result < hay.len()
+
+pub fn str_count_matches(hay: str, needle: str) -> i64
+    effects []
+    ensures result >= 0
+
+pub fn trim_start(s: str) -> str
+    effects []
+    ensures result.len() <= s.len()
+
+pub fn trim_end(s: str) -> str
+    effects []
+    ensures result.len() <= s.len()
+
+pub fn trim_both(s: str) -> str
+    effects []
+    ensures result.len() <= s.len()
+
+pub fn str_strip_prefix(s: str, prefix: str) -> str ! SearchError
+    effects []
+    ensures result.len() == s.len() - prefix.len()
+
+pub fn str_strip_suffix(s: str, suffix: str) -> str ! SearchError
+    effects []
+    ensures result.len() == s.len() - suffix.len()
+```
+
+```jenny_test
+str_contains("spinning_jenny", "jenny") => true
+str_contains("spinning_jenny", "rust") => false
+str_find("ab_cd_ab", "ab", 0) => 0
+str_find("ab_cd_ab", "ab", 1) => 6
+str_find("ab_cd_ab", "xy", 0) => -1
+str_find("ab_cd_ab", "ab", 99) => err(SearchError.OutOfRange)
+str_rfind("ab_cd_ab", "ab") => 6
+str_find_char("hello", 108, 0) => 2
+str_count_matches("aaaa", "aa") => 2
+
+test "EX-STD-STR-SEARCH-01: trim_start, trim_end, trim_both, str_strip_prefix, and str_strip_suffix" {
+    val raw = "  jenny_v2  "
+    assert(trim_start(raw) == "jenny_v2  ")
+    assert(trim_end(raw) == "  jenny_v2")
+    assert(trim_both(raw) == "jenny_v2")
+
+    val p = str_strip_prefix("std::str::search", "std::")!
+    assert(p == "str::search")
+    val s = str_strip_suffix("search.jni", ".jni")!
+    assert(s == "search")
+
+    val bad_p = str_strip_prefix("search.jni", "std::")
+    assert(bad_p is Err(SearchError.NotFound))
+}
+```

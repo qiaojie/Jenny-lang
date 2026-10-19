@@ -91,7 +91,7 @@ export function emitJniHeaderFirewall(ast: ModuleAST, abiHash: string): string {
       if (p.name === "self" && p.ty in ast.enums) {
         cParams.push(`${mapCType(p.ty)} self`);
       } else if (p.name === "self") {
-        cParams.push(p.mode === "mut" ? `${p.ty}* JN_RESTRICT self` : `const ${p.ty}* self`);
+        cParams.push(p.mode === "mut" || p.mode === "own" ? `${p.ty}* JN_RESTRICT self` : `const ${p.ty}* self`);
       } else if (isStructPtrType(p.ty)) {
         cParams.push(`${mapCType(p.ty)} ${p.name}`);
       } else if (p.mode === "mut" && (p.ty === "Arena" || p.ty in ast.structs)) {

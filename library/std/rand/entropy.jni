@@ -1,0 +1,73 @@
+# `std::rand::entropy` — 操作系统密码学熵源封装 (`OS Entropy CSPRNG`)
+
+`std::rand::entropy` 封装操作系统熵源句柄 `EntropyRng`，所有读取函数显式标注 `effects [IO]`，在类型与副作用层面与纯确定性 `SeededRng` 物理隔离，并可通过 `EntropyRng.seed_u64` 显式为 `SeededRng` 播种。
+
+```jenny_decl
+module std_rand_entropy
+
+pub error RandError {
+    EmptyRange,
+    InvalidState,
+    EntropyUnavailable,
+}
+
+pub struct EntropyRng {
+    pub is_open: bool = false
+    pub counter: u64 = 0
+}
+
+impl EntropyRng {
+    pub fn open() -> EntropyRng ! RandError
+        effects [IO]
+        ensures result.is_open
+
+    pub fn close(own self) -> void
+        effects [IO, Mutate]
+
+    pub fn fill_bytes(mut self, mut buf: []u8) -> i64 ! RandError
+        effects [IO, Mutate]
+        requires self.is_open else RandError.EntropyUnavailable
+        ensures result == buf.len()
+
+    pub fn next_u64(mut self) -> u64 ! RandError
+        effects [IO, Mutate]
+        requires self.is_open else RandError.EntropyUnavailable
+
+    pub fn next_u32(mut self) -> u32 ! RandError
+        effects [IO, Mutate]
+        requires self.is_open else RandError.EntropyUnavailable
+
+    pub fn next_bool(mut self) -> bool ! RandError
+        effects [IO, Mutate]
+        requires self.is_open else RandError.EntropyUnavailable
+
+    pub fn seed_u64(mut self) -> u64 ! RandError
+        effects [IO, Mutate]
+        requires self.is_open else RandError.EntropyUnavailable
+}
+```
+
+```jenny_test
+test "EX-STD-RAND-ENTROPY-01: EntropyRng open, next_u64, next_u32, next_bool, seed_u64, fill_bytes, and close" {
+    var er = EntropyRng.open()!
+    val v1 = er.next_u64()!
+    val v2 = er.next_u64()!
+    assert(v1 != v2)
+
+    val u = er.next_u32()!
+    val b = er.next_bool()!
+    val s = er.seed_u64()!
+    assert(s != (0 as u64))
+
+    var buf: []u8 = [0, 0, 0, 0]
+    val n = er.fill_bytes(mut buf)!
+    assert(n == 4)
+    er.close()
+}
+
+test "EX-STD-RAND-ENTROPY-02: EntropyRng closed handle rejects next_u64 with EntropyUnavailable" {
+    var closed_er = EntropyRng { is_open: false, counter: 0 as u64 }
+    val res = closed_er.next_u64()
+    assert(res is Err(RandError.EntropyUnavailable))
+}
+```

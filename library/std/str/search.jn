@@ -1,0 +1,145 @@
+module std_str_search
+
+fn is_ascii_ws(b: i64) -> bool {
+    return b == 32 || (b >= 9 && b <= 13)
+}
+
+pub fn str_find(hay: str, needle: str, from_idx: i64) -> i64 ! SearchError {
+    val hlen = hay.len()
+    val nlen = needle.len()
+    if nlen == 0 {
+        return from_idx
+    }
+    if from_idx + nlen > hlen {
+        return -1
+    }
+    var i: i64 = from_idx
+    while i + nlen <= hlen {
+        val sub = hay.sub_str(i, nlen)
+        if sub.eq_str(needle) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn str_contains(hay: str, needle: str) -> bool {
+    val nlen = needle.len()
+    if nlen == 0 {
+        return true
+    }
+    val hlen = hay.len()
+    if nlen > hlen {
+        return false
+    }
+    var i: i64 = 0
+    while i + nlen <= hlen {
+        val sub = hay.sub_str(i, nlen)
+        if sub.eq_str(needle) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn str_rfind(hay: str, needle: str) -> i64 {
+    val hlen = hay.len()
+    val nlen = needle.len()
+    if nlen == 0 {
+        return hlen
+    }
+    if nlen > hlen {
+        return -1
+    }
+    var i: i64 = hlen - nlen
+    while i >= 0 {
+        val sub = hay.sub_str(i, nlen)
+        if sub.eq_str(needle) {
+            return i
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+pub fn str_find_char(hay: str, cp: i64, from_idx: i64) -> i64 ! SearchError {
+    val hlen = hay.len()
+    var i: i64 = from_idx
+    while i < hlen {
+        if hay.byte_at(i) == cp {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn str_count_matches(hay: str, needle: str) -> i64 {
+    val hlen = hay.len()
+    val nlen = needle.len()
+    if nlen == 0 || nlen > hlen {
+        return 0
+    }
+    var count: i64 = 0
+    var i: i64 = 0
+    while i + nlen <= hlen {
+        val sub = hay.sub_str(i, nlen)
+        if sub.eq_str(needle) {
+            count = count + 1
+            i = i + nlen
+        } else {
+            i = i + 1
+        }
+    }
+    return count
+}
+
+pub fn trim_start(s: str) -> str {
+    val n = s.len()
+    var i: i64 = 0
+    while i < n && is_ascii_ws(s.byte_at(i)) {
+        i = i + 1
+    }
+    return s.sub_str(i, n - i)
+}
+
+pub fn trim_end(s: str) -> str {
+    var end: i64 = s.len()
+    while end > 0 && is_ascii_ws(s.byte_at(end - 1)) {
+        end = end - 1
+    }
+    return s.sub_str(0, end)
+}
+
+pub fn trim_both(s: str) -> str {
+    val t1 = trim_start(s)
+    return trim_end(t1)
+}
+
+pub fn str_strip_prefix(s: str, prefix: str) -> str ! SearchError {
+    val slen = s.len()
+    val plen = prefix.len()
+    if plen > slen {
+        raise SearchError.NotFound
+    }
+    val head = s.sub_str(0, plen)
+    if !head.eq_str(prefix) {
+        raise SearchError.NotFound
+    }
+    return s.sub_str(plen, slen - plen)
+}
+
+pub fn str_strip_suffix(s: str, suffix: str) -> str ! SearchError {
+    val slen = s.len()
+    val suflen = suffix.len()
+    if suflen > slen {
+        raise SearchError.NotFound
+    }
+    val tail = s.sub_str(slen - suflen, suflen)
+    if !tail.eq_str(suffix) {
+        raise SearchError.NotFound
+    }
+    return s.sub_str(0, slen - suflen)
+}

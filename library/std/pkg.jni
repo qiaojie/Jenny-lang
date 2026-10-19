@@ -64,8 +64,14 @@ export module std::collections::lru_cache
 export module std::str::str_view
 export module std::str::string_buf
 export module std::str::fmt
+export module std::str::chars
+export module std::str::search
+export module std::str::parse
+export module std::str::cstr
 export module std::io::cursor
 export module std::io::buf_io
 export module std::io::path_buf
 export module std::codec::varint
+export module std::rand::seeded
+export module std::rand::entropy
 ```

@@ -20,25 +20,25 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (进阶) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::rand::seeded`** | [`seeded.jni`](./seeded.jni) | `0 / 8` 🎯 | `0 / 6` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **0 / 18** (`0.0%`) |
-| **`std::rand::entropy`** | [`entropy.jni`](./entropy.jni) | `0 / 7` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 14** (`0.0%`) |
-| **子域合计** | **2 个模块** | **`0 / 15` (0%)** | **`0 / 10` (0%)** | **`0 / 5` (0%)** | **`0 / 2` (0%)** | **`0 / 32` (`0.0%`)** |
+| **`std::rand::seeded`** | [`seeded.jni`](./seeded.jni) | `8 / 8` ✅ | `0 / 6` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **8 / 18** (`44.4%`) |
+| **`std::rand::entropy`** | [`entropy.jni`](./entropy.jni) | `7 / 7` ✅ | `0 / 4` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **7 / 14** (`50.0%`) |
+| **子域合计** | **2 个模块** | **`15 / 15` (`100%` ✅)** | **`0 / 10` (0%)** | **`0 / 5` (0%)** | **`0 / 2` (0%)** | **`15 / 32` (`46.9%`)** |
 
 ---
 
-## 3. `std::rand::seeded` 四阶段 API 清单 (`0 / 18`)
+## 3. `std::rand::seeded` 四阶段 API 清单 (`8 / 18`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待完成)
-* `[ ]` `SplitMix64.new(seed: u64) -> SplitMix64` — *契约：纯函数，`ensures` 相同 `seed` 产出相同序列*
-* `[ ]` `SplitMix64.next_u64(mut self) -> u64` — *契约：`ensures` 按 SplitMix64 参考算法推进 64 位状态，逐位确定*
-* `[ ]` `SeededRng.from_seed(seed: u64) -> SeededRng` — *契约：`ensures` 以 `SplitMix64` 展开 4 个状态字，且状态非全零*
-* `[ ]` `SeededRng.next_u64(mut self) -> u64` — *契约：`ensures` 按 xoshiro256\*\* 参考算法推进，逐位确定*
-* `[ ]` `SeededRng.next_u32(mut self) -> u32` — *契约：`ensures` 取 `next_u64` 的高 32 位*
-* `[ ]` `SeededRng.next_bool(mut self) -> bool` — *契约：`ensures` 取 `next_u64` 的最高位*
-* `[ ]` `SeededRng.next_f64(mut self) -> f64` — *契约：`ensures result >= 0.0 && result < 1.0`（53 位尾数均匀）*
-* `[ ]` `SeededRng.range_u64(mut self, lo: u64, hi: u64) -> u64 ! RandError` — *契约：`requires lo < hi else RandError.EmptyRange`，`ensures result >= lo && result < hi`*
+### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
+* `[x]` `SplitMix64.new(seed: u64) -> SplitMix64` — *契约：纯函数，`ensures` 相同 `seed` 产出相同序列*
+* `[x]` `SplitMix64.next_u64(mut self) -> u64` — *契约：`ensures` 按 SplitMix64 参考算法推进 64 位状态，逐位确定*
+* `[x]` `SeededRng.from_seed(seed: u64) -> SeededRng` — *契约：`ensures` 以 `SplitMix64` 展开 4 个状态字，且状态非全零*
+* `[x]` `SeededRng.next_u64(mut self) -> u64` — *契约：`ensures` 按 xoshiro256\*\* 参考算法推进，逐位确定*
+* `[x]` `SeededRng.next_u32(mut self) -> u32` — *契约：`ensures` 取 `next_u64` 的高 32 位*
+* `[x]` `SeededRng.next_bool(mut self) -> bool` — *契约：`ensures` 取 `next_u64` 的最高位*
+* `[x]` `SeededRng.next_f64(mut self) -> f64` — *契约：`ensures result >= 0.0 && result < 1.0`（53 位尾数均匀）*
+* `[x]` `SeededRng.range_u64(mut self, lo: u64, hi: u64) -> u64 ! RandError` — *契约：`requires lo < hi else RandError.EmptyRange`，`ensures result >= lo && result < hi`*
 
-### ⏳ Stage 2：无偏区间与洗牌辅助 (`0 / 6` 待完成)
+### 🎯 Stage 2：无偏区间与洗牌辅助 (`0 / 6` 待完成)
 * `[ ]` `SeededRng.range_i64(mut self, lo: i64, hi: i64) -> i64 ! RandError` — *契约：`requires lo < hi else RandError.EmptyRange`，`ensures result >= lo && result < hi`*
 * `[ ]` `SeededRng.below(mut self, bound: u64) -> u64 ! RandError` — *契约：`requires bound > 0 else RandError.EmptyRange`；采用拒绝采样，`ensures result < bound` 且无模偏差*
 * `[ ]` `SeededRng.shuffle_index(mut self, i: i64) -> i64 ! RandError` — *契约：`requires i > 0 else RandError.EmptyRange`，`ensures result >= 0 && result <= i`（Fisher–Yates 单步）*
@@ -56,16 +56,16 @@
 
 ---
 
-## 4. `std::rand::entropy` 四阶段 API 清单 (`0 / 14`)
+## 4. `std::rand::entropy` 四阶段 API 清单 (`7 / 14`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 7` 待完成)
-* `[ ]` `EntropyRng.open() -> EntropyRng ! RandError` — *契约：`effects [IO]`，系统熵源不可用时 `RandError.EntropyUnavailable`*
-* `[ ]` `EntropyRng.close(own self) -> void` — *契约：`effects [IO]`，转移所有权并释放句柄*
-* `[ ]` `EntropyRng.fill_bytes(mut self, mut buf: []u8) -> i64 ! RandError` — *契约：`effects [IO]`，`ensures` 返回值 `== buf.len()`，读取失败 `RandError.EntropyUnavailable`*
-* `[ ]` `EntropyRng.next_u64(mut self) -> u64 ! RandError` — *契约：`effects [IO]`，取自 OS CSPRNG*
-* `[ ]` `EntropyRng.next_u32(mut self) -> u32 ! RandError` — *契约：`effects [IO]`，取自 OS CSPRNG*
-* `[ ]` `EntropyRng.next_bool(mut self) -> bool ! RandError` — *契约：`effects [IO]`，取自 OS CSPRNG*
-* `[ ]` `EntropyRng.seed_u64(mut self) -> u64 ! RandError` — *契约：`effects [IO]`，专供 `SeededRng.from_seed` 显式取种*
+### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
+* `[x]` `EntropyRng.open() -> EntropyRng ! RandError` — *契约：`effects [IO]`，系统熵源不可用时 `RandError.EntropyUnavailable`*
+* `[x]` `EntropyRng.close(own self) -> void` — *契约：`effects [IO]`，转移所有权并释放句柄*
+* `[x]` `EntropyRng.fill_bytes(mut self, mut buf: []u8) -> i64 ! RandError` — *契约：`effects [IO]`，`ensures` 返回值 `== buf.len()`，读取失败 `RandError.EntropyUnavailable`*
+* `[x]` `EntropyRng.next_u64(mut self) -> u64 ! RandError` — *契约：`effects [IO]`，取自 OS CSPRNG*
+* `[x]` `EntropyRng.next_u32(mut self) -> u32 ! RandError` — *契约：`effects [IO]`，取自 OS CSPRNG*
+* `[x]` `EntropyRng.next_bool(mut self) -> bool ! RandError` — *契约：`effects [IO]`，取自 OS CSPRNG*
+* `[x]` `EntropyRng.seed_u64(mut self) -> u64 ! RandError` — *契约：`effects [IO]`，专供 `SeededRng.from_seed` 显式取种*
 
 ### ⏳ Stage 2：区间与浮点 (`0 / 4` 待完成)
 * `[ ]` `EntropyRng.range_u64(mut self, lo: u64, hi: u64) -> u64 ! RandError` — *契约：`effects [IO]`，`requires lo < hi else RandError.EmptyRange`，拒绝采样无偏*

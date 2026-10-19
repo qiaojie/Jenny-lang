@@ -44,7 +44,13 @@ allow_effects = []
 "std::str::str_view"          = { jni = "str/str_view.jni",          jn = "str/str_view.jn",          rs = "str/str_view.rs" }
 "std::str::string_buf"        = { jni = "str/string_buf.jni",        jn = "str/string_buf.jn",        rs = "str/string_buf.rs" }
 "std::str::fmt"               = { jni = "str/fmt.jni",               jn = "str/fmt.jn",               rs = "str/fmt.rs" }
+"std::str::chars"             = { jni = "str/chars.jni",             jn = "str/chars.jn",             rs = "str/chars.rs" }
+"std::str::search"            = { jni = "str/search.jni",            jn = "str/search.jn",            rs = "str/search.rs" }
+"std::str::parse"             = { jni = "str/parse.jni",             jn = "str/parse.jn",             rs = "str/parse.rs" }
+"std::str::cstr"              = { jni = "str/cstr.jni",              jn = "str/cstr.jn",              rs = "str/cstr.rs" }
 "std::io::cursor"             = { jni = "io/cursor.jni",             jn = "io/cursor.jn",             rs = "io/cursor.rs" }
 "std::io::buf_io"             = { jni = "io/buf_io.jni",             jn = "io/buf_io.jn",             rs = "io/buf_io.rs" }
 "std::io::path_buf"           = { jni = "io/path_buf.jni",           jn = "io/path_buf.jn",           rs = "io/path_buf.rs" }
 "std::codec::varint"          = { jni = "codec/varint.jni",          jn = "codec/varint.jn",          rs = "codec/varint.rs" }
+"std::rand::seeded"           = { jni = "rand/seeded.jni",           jn = "rand/seeded.jn",           rs = "rand/seeded.rs" }
+"std::rand::entropy"          = { jni = "rand/entropy.jni",          jn = "rand/entropy.jn",          rs = "rand/entropy.rs", allow_effects = "IO" }

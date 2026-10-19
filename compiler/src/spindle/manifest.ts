@@ -44,10 +44,16 @@ export const STD_MOD_ORDER: string[] = [
   "std::str::str_view",
   "std::str::string_buf",
   "std::str::fmt",
+  "std::str::chars",
+  "std::str::search",
+  "std::str::parse",
+  "std::str::cstr",
   "std::io::cursor",
   "std::io::buf_io",
   "std::io::path_buf",
   "std::codec::varint",
+  "std::rand::seeded",
+  "std::rand::entropy",
 ];
 
 const TOKEN_PATTERN =
@@ -313,13 +319,20 @@ export function validatePackageGraph(
       });
     }
 
+    const modAllowEffects = new Set<string>(allowEffects);
+    if (paths.allow_effects) {
+      for (const eff of paths.allow_effects.split("|")) {
+        if (eff.trim()) modAllowEffects.add(eff.trim());
+      }
+    }
+
     for (const [fkey, fspec] of Object.entries(ast.functions)) {
       for (const eff of fspec.effects) {
         if (
           RESTRICTED_CAPABILITY_EFFECTS.has(eff) &&
-          !allowEffects.has(eff)
+          !modAllowEffects.has(eff)
         ) {
-          const sortedAllow = JSON.stringify(Array.from(allowEffects).sort());
+          const sortedAllow = JSON.stringify(Array.from(modAllowEffects).sort());
           diags.push({
             code: "E0503_CAPABILITY_VIOLATION",
             severity: "error",

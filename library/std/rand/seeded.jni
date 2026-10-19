@@ -1,0 +1,89 @@
+# `std::rand::seeded` — 确定性伪随机数生成器 (`SplitMix64` & `xoshiro256**`)
+
+`std::rand::seeded` 提供 100% 跨平台位级可复现的确定性伪随机数生成器：
+1. **`SplitMix64` 种子扩展器**：将任意 64 位种子扩展为高熵初始状态；
+2. **`SeededRng` (`xoshiro256**`)**：256 位非全零状态不变式（`invariant self.s0 != 0 || self.s1 != 0 || self.s2 != 0 || self.s3 != 0`），纯函数无副作用（`effects [Mutate]`），支持整数、布尔、53 位均匀 `[0.0, 1.0)` 浮点数与受检半开区间采样。
+
+```jenny_decl
+module std_rand_seeded
+
+pub error RandError {
+    EmptyRange,
+    InvalidState,
+    EntropyUnavailable,
+}
+
+pub struct SplitMix64 {
+    pub state: u64 = 0
+}
+
+pub struct SeededRng {
+    pub s0: u64 = 1
+    pub s1: u64 = 2
+    pub s2: u64 = 3
+    pub s3: u64 = 4
+
+    invariant self.s0 != 0 || self.s1 != 0 || self.s2 != 0 || self.s3 != 0
+}
+
+impl SplitMix64 {
+    pub fn new(seed: u64) -> SplitMix64
+        effects []
+        ensures result.state == seed
+
+    pub fn next_u64(mut self) -> u64
+        effects [Mutate]
+}
+
+impl SeededRng {
+    pub fn from_seed(seed: u64) -> SeededRng
+        effects []
+        ensures result.s0 != 0 || result.s1 != 0 || result.s2 != 0 || result.s3 != 0
+
+    pub fn next_u64(mut self) -> u64
+        effects [Mutate]
+
+    pub fn next_u32(mut self) -> u32
+        effects [Mutate]
+
+    pub fn next_bool(mut self) -> bool
+        effects [Mutate]
+
+    pub fn next_f64(mut self) -> f64
+        effects [Mutate]
+        ensures result >= 0.0 && result < 1.0
+
+    pub fn range_u64(mut self, lo: u64, hi: u64) -> u64 ! RandError
+        effects [Mutate]
+        requires lo < hi else RandError.EmptyRange
+        ensures result >= lo && result < hi
+}
+```
+
+```jenny_test
+test "EX-STD-RAND-SEEDED-01: SplitMix64 and SeededRng deterministic sequence, next_f64, and range_u64" {
+    var sm1 = SplitMix64.new(42 as u64)
+    var sm2 = SplitMix64.new(42 as u64)
+    val a1 = sm1.next_u64()
+    val a2 = sm2.next_u64()
+    assert(a1 == a2 && a1 != (0 as u64))
+
+    var r1 = SeededRng.from_seed(2026 as u64)
+    var r2 = SeededRng.from_seed(2026 as u64)
+    assert(r1.next_u64() == r2.next_u64())
+    assert(r1.next_u32() == r2.next_u32())
+    assert(r1.next_bool() == r2.next_bool())
+
+    val f = r1.next_f64()
+    assert(f >= 0.0 && f < 1.0)
+
+    val bounded = r1.range_u64(10 as u64, 20 as u64)!
+    assert(bounded >= (10 as u64) && bounded < (20 as u64))
+}
+
+test "EX-STD-RAND-SEEDED-02: SeededRng.range_u64 rejects empty or inverted range" {
+    var r = SeededRng.from_seed(7 as u64)
+    val bad = r.range_u64(20 as u64, 10 as u64)
+    assert(bad is Err(RandError.EmptyRange))
+}
+```
