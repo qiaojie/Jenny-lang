@@ -249,6 +249,13 @@ $$R(y) = R_{\text{compile}}(y) + R_{\text{contract}}(y) + R_{\text{perf}}(y) - P
 * **Token 经济学长度惩罚项 $-\lambda \cdot \text{LengthPenalty}(y)$**：在所有 100% 通过编译与契约沙箱的候选代码 $y_i$ 中，**Token 越短、越善于复用 `@spin` 与 `.jnp` 模式库的实现，获得的净奖励最高**！
 * **双向自递归的正反馈奇点**：一方面，强化学习迫使模型自发淘汰冗余代码、内化 Jenny 的内存与契约直觉；另一方面，模型在成千上万次强化学习采样中暴露出的高频报错热力图与重复 AST 模式，又自动指导 Jenny 语言淘汰高摩擦语法、蒸馏出更高维的 `.jnp` 原语。**语言因模型而变得更精炼，模型因语言而变得更可靠。**
 
+> [!IMPORTANT]
+> **拒绝“画大饼”：全套自递归演进轨迹与实证数据均已开源可复现！**  
+> 上述五大量化指标、`v1.0 -> v2.0` 语法降噪对比实验、以及本地 3B 小模型在 `Jenny-Bench-25` 上的完整编译自愈轨迹，绝非纸面推演，而是已经完成了严格的学术级实证检验。完整实验设计、消融对比与逐模块原始数据可直接查阅我们的技术论文与实测报告：
+> * 📄 **中文技术论文全文**：[《Spinning Jenny：面向人机协同编程的文学化契约蓝图、双轨三态内存与自愈式编译系统》](../paper/spinning_jenny_paper_zh.md)
+> * 📄 **English Research Paper**：[*"Spinning Jenny: An AI-Native Systems Programming Language with Literate Contract Blueprints, Dual-Track Tri-Modal Memory, and Self-Healing Compilation"*](../paper/spinning_jenny_paper_en.md)
+> * 📊 **阶段性量化实测与跨语言对标报告**：[`v0.1` 25 模块跨语言回顾报告](../tests/jenny_v1_retrospective_and_cross_lang_comparison.md) · [`v0.2-alpha1` 标准库与 Spindle 报告](../tests/v0.2_alpha1_std_and_spindle_report.md) · [`v0.2-alpha2` 33,380 次 Fuzzing 与 SemVer 报告](../tests/v0.2_alpha2_std_and_semver_report.md)
+
 ---
 
 ## 三、Spinning Jenny 的六大核心架构创新
@@ -457,7 +464,7 @@ Jenny 的官方包管理器 **`Spindle`**（配置文件 `Tapestry.toml`、双�
 
 ## 四、硬核实证数据：40 个模块、33,380 次契约 Fuzzing 与本地 3B 小模型 100% 自愈
 
-Jenny 绝不是停留在纸面上的概念草案。我们已经使用 **Node.js v24 原生模块化 TypeScript（[`compiler/src/`](../../compiler/README.md)，共 19 个正交模块，零第三方 npm 依赖）+ LLVM `clang -O3` C99 原生后端**，完整建成了涵盖 25 个核心系统微基准（`Jenny-Bench-25`：`B01`~`B25`）与 15 个真实标准库模块（`Jenny-Std`：`std::{rt, ffi, mem, collections, str, io, codec}`）的编译与验证闭环：
+Jenny 绝不是停留在纸面上的概念草案或 PPT 构想。我们已经使用 **Node.js v24 原生模块化 TypeScript（[`compiler/src/`](../../compiler/README.md)，共 19 个正交模块，零第三方 npm 依赖）+ LLVM `clang -O3` C99 原生后端**，完整建成了涵盖 25 个核心系统微基准（`Jenny-Bench-25`：`B01`~`B25`）与 15 个真实标准库模块（`Jenny-Std`：`std::{rt, ffi, mem, collections, str, io, codec}`）的编译与验证闭环（完整学术论证与逐模块实测数据详见 **[中文技术论文](../paper/spinning_jenny_paper_zh.md)**、**[英文技术论文](../paper/spinning_jenny_paper_en.md)** 及复现实验脚本 [`measure_tokens.py`](../../benchmarks/eval/measure_tokens.py) / [`llm_eval_harness.py`](../../benchmarks/eval/llm_eval_harness.py)）：
 
 ### 4.1 Token 经济学与验证指标实测对比（Jenny vs Rust）
 
