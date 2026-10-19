@@ -53,18 +53,18 @@ flowchart LR
 
 | 层级 | 子域目录 | 子域分级清单路径 (`L2 Checklists`) | 包含模块 (`L3 Modules`) | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/RAII) | Stage 4 (v1.0 加固) | 总进度 |
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Layer 0**<br>*(标量原语层)* | **`std::prim`** | 📄 **[`./prim/CHECKLIST.md`](./prim/CHECKLIST.md)** | `limits`, `cast`, `endian`, `scalar` | `34 / 34` ✅ | `0 / 20` 🎯 | `0 / 11` ⏳ | `0 / 4` ⏳ | **34 / 69** (`49.3%`) |
+| **Layer 0**<br>*(标量原语层)* | **`std::prim`** | 📄 **[`./prim/CHECKLIST.md`](./prim/CHECKLIST.md)** | `limits`, `cast`, `endian`, `scalar` | `34 / 34` ✅ | `20 / 20` ✅ | `0 / 11` 🎯 | `0 / 4` ⏳ | **54 / 69** (`78.3%`) |
 | **Layer 0**<br>*(语言原语层)* | **`std::core`** | 📄 **[`./core/CHECKLIST.md`](./core/CHECKLIST.md)** | `option`, `result`, `error`, `tuple`, `range`, `cmp`, `any` | `56 / 56` ✅ | `35 / 35` ✅ | `0 / 16` 🎯 | `0 / 8` ⏳ | **91 / 115** (`79.1%`) |
 | **Layer 0**<br>*(底座原语层)* | **`std::rt`** | 📄 **[`./rt/CHECKLIST.md`](./rt/CHECKLIST.md)** | `intrinsics` | `22 / 22` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 2` ⏳ | **27 / 32** (`84.4%`) |
 | **Layer 0**<br>*(底座 FFI 层)* | **`std::ffi`** | 📄 **[`./ffi/CHECKLIST.md`](./ffi/CHECKLIST.md)** | `c_abi` | `13 / 13` ✅ | `5 / 5` ✅ | `0 / 2` 🎯 | `0 / 1` ⏳ | **18 / 21** (`85.7%`) |
-| **Layer 0**<br>*(编译期元编程层)* | **`std::spin`** | 📄 **[`./spin/CHECKLIST.md`](./spin/CHECKLIST.md)** | `reflect`, `tokens`, `emit` | `24 / 24` ✅ | `0 / 15` 🎯 | `0 / 8` ⏳ | `0 / 3` ⏳ | **24 / 50** (`48.0%`) |
+| **Layer 0**<br>*(编译期元编程层)* | **`std::spin`** | 📄 **[`./spin/CHECKLIST.md`](./spin/CHECKLIST.md)** | `reflect`, `tokens`, `emit` | `24 / 24` ✅ | `15 / 15` ✅ | `0 / 8` 🎯 | `0 / 3` ⏳ | **39 / 50** (`78.0%`) |
 | **Layer 1**<br>*(内存层)* | **`std::mem`** | 📄 **[`./mem/CHECKLIST.md`](./mem/CHECKLIST.md)** | `raw_buf`, `arena` | `14 / 14` ✅ | `9 / 9` ✅ | `0 / 3` 🎯 | `0 / 3` ⏳ | **23 / 29** (`79.3%`) |
-| **Layer 1**<br>*(数值层)* | **`std::math`** | 📄 **[`./math/CHECKLIST.md`](./math/CHECKLIST.md)** | `int`, `float` | `22 / 22` ✅ | `0 / 14` 🎯 | `0 / 7` ⏳ | `0 / 3` ⏳ | **22 / 46** (`47.8%`) |
-| **Layer 1**<br>*(切片层)* | **`std::slice`** | 📄 **[`./slice/CHECKLIST.md`](./slice/CHECKLIST.md)** | `ops`, `sort`, `search` | `28 / 28` ✅ | `0 / 16` 🎯 | `0 / 9` ⏳ | `0 / 4` ⏳ | **28 / 57** (`49.1%`) |
-| **Layer 1**<br>*(哈希层)* | **`std::hash`** | 📄 **[`./hash/CHECKLIST.md`](./hash/CHECKLIST.md)** | `hasher`, `fnv`, `siphash` | `27 / 27` ✅ | `0 / 15` 🎯 | `0 / 8` ⏳ | `0 / 4` ⏳ | **27 / 54** (`50.0%`) |
+| **Layer 1**<br>*(数值层)* | **`std::math`** | 📄 **[`./math/CHECKLIST.md`](./math/CHECKLIST.md)** | `int`, `float` | `22 / 22` ✅ | `14 / 14` ✅ | `0 / 7` 🎯 | `0 / 3` ⏳ | **36 / 46** (`78.3%`) |
+| **Layer 1**<br>*(切片层)* | **`std::slice`** | 📄 **[`./slice/CHECKLIST.md`](./slice/CHECKLIST.md)** | `ops`, `sort`, `search` | `28 / 28` ✅ | `16 / 16` ✅ | `0 / 9` 🎯 | `0 / 4` ⏳ | **44 / 57** (`77.2%`) |
+| **Layer 1**<br>*(哈希层)* | **`std::hash`** | 📄 **[`./hash/CHECKLIST.md`](./hash/CHECKLIST.md)** | `hasher`, `fnv`, `siphash` | `27 / 27` ✅ | `15 / 15` ✅ | `0 / 8` 🎯 | `0 / 4` ⏳ | **42 / 54** (`77.8%`) |
 | **Layer 2**<br>*(容器与文本层)* | **`std::collections`** | 📄 **[`./collections/CHECKLIST.md`](./collections/CHECKLIST.md)** | `vec`, `vec_deque`, `hash_map`, `lru_cache` | `45 / 45` ✅ | `32 / 32` ✅ | `0 / 13` 🎯 | `0 / 5` ⏳ | **77 / 95** (`81.1%`) |
-| **Layer 2**<br>*(容器与文本层)* | **`std::str`** | 📄 **[`./str/CHECKLIST.md`](./str/CHECKLIST.md)** | `str_view`, `string_buf`, `fmt`, `chars`, `search`, `parse`, `cstr` | `80 / 80` ✅ | `23 / 48` 🎯 | `0 / 21` ⏳ | `0 / 12` ⏳ | **103 / 161** (`64.0%`) |
-| **Layer 2**<br>*(随机数层)* | **`std::rand`** | 📄 **[`./rand/CHECKLIST.md`](./rand/CHECKLIST.md)** | `seeded`, `entropy` | `15 / 15` ✅ | `0 / 10` 🎯 | `0 / 5` ⏳ | `0 / 2` ⏳ | **15 / 32** (`46.9%`) |
+| **Layer 2**<br>*(容器与文本层)* | **`std::str`** | 📄 **[`./str/CHECKLIST.md`](./str/CHECKLIST.md)** | `str_view`, `string_buf`, `fmt`, `chars`, `search`, `parse`, `cstr` | `80 / 80` ✅ | `48 / 48` ✅ | `0 / 21` 🎯 | `0 / 12` ⏳ | **128 / 161** (`79.5%`) |
+| **Layer 2**<br>*(随机数层)* | **`std::rand`** | 📄 **[`./rand/CHECKLIST.md`](./rand/CHECKLIST.md)** | `seeded`, `entropy` | `15 / 15` ✅ | `10 / 10` ✅ | `0 / 5` 🎯 | `0 / 2` ⏳ | **25 / 32** (`78.1%`) |
 | **Layer 3**<br>*(流与编解码层)* | **`std::io`** | 📄 **[`./io/CHECKLIST.md`](./io/CHECKLIST.md)** | `cursor`, `buf_io`, `path_buf` | `22 / 22` ✅ | `18 / 18` ✅ | `0 / 6` 🎯 | `0 / 5` ⏳ | **40 / 51** (`78.4%`) |
 | **Layer 3**<br>*(流与编解码层)* | **`std::codec`** | 📄 **[`./codec/CHECKLIST.md`](./codec/CHECKLIST.md)** | `varint` *(注：`hex_base64`/`json_scan` 剥离至外部用户包)* | `7 / 7` ✅ | `8 / 8` ✅ | `0 / 1` 🎯 | `0 / 0` ⏳ | **15 / 16** (`93.8%`) |
 | **Layer 3**<br>*(平台时间层)* | **`std::time`** | 📄 **[`./time/CHECKLIST.md`](./time/CHECKLIST.md)** | `duration`, `instant`, `clock` | `0 / 22` 🎯 | `0 / 13` ⏳ | `0 / 7` ⏳ | `0 / 3` ⏳ | **0 / 45** (`0.0%`) |
@@ -74,7 +74,7 @@ flowchart LR
 | **Layer 3**<br>*(网络层)* | **`std::net`** | 📄 **[`./net/CHECKLIST.md`](./net/CHECKLIST.md)** | `addr`, `tcp`, `udp` | `0 / 28` 🎯 | `0 / 19` ⏳ | `0 / 10` ⏳ | `0 / 5` ⏳ | **0 / 62** (`0.0%`) |
 | **Layer 3**<br>*(OS 线程与同步层)* | **`std::thread`** | 📄 **[`./thread/CHECKLIST.md`](./thread/CHECKLIST.md)** | `atomic`, `os_thread`, `sync`, `os_sync` | `0 / 28` 🎯 | `0 / 16` ⏳ | `0 / 8` ⏳ | `0 / 4` ⏳ | **0 / 56** (`0.0%`) |
 | **Layer 4**<br>*(并发与并行层)* | **`std::fiber`** | 📄 **[`./fiber/CHECKLIST.md`](./fiber/CHECKLIST.md)** | `task`, `channel`, `sync`, `parallel` | `0 / 31` 🎯 | `0 / 20` ⏳ | `0 / 9` ⏳ | `0 / 4` ⏳ | **0 / 64** (`0.0%`) |
-| **合计** | **21 大核心子域** | **59 个模块 (43 已建 + 16 待建)** | — | **`409 / 576` (`71.01%`)** | **`135 / 354` (`38.14%`)** | **`0 / 165` (`0%`)** | **`0 / 81` (`0%`)** | **`544 / 1176` (`46.26%`)** |
+| **合计** | **21 大核心子域** | **59 个模块 (43 已建 + 16 待建)** | — | **`409 / 576` (`71.01%`)** | **`250 / 354` (`70.62%`)** | **`0 / 165` (`0%`)** | **`0 / 81` (`0%`)** | **`659 / 1176` (`56.04%`)** |
 
 *(注：本轮（2026-10-19）补建 `prim`、`spin`、`math`、`slice`、`hash`、`rand`、`time`、`fs`、`env`、`process`、`net` 11 个子域清单，并为 `str` 新增 `chars`、`search`、`parse`、`cstr` 4 个模块。**本轮仍未纳入清单的已知缺口**：`HashSet` / `BTreeMap` / `BTreeSet` / `BinaryHeap`、`iter` 适配器、`Clone` / `Default` / `From` / `Into` 基础 trait、`Box` / `Rc` / `Arc` / `Cell`，待范围确认后另起计划。)*
 

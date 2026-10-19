@@ -100,3 +100,37 @@ pub fn sort_median_of_three(xs: &[i64], a: i64, b: i64, c: i64) -> Result<i64, S
     }
     Ok(c)
 }
+
+#[inline]
+pub fn sort_ascending(xs: &mut [i64]) {
+    xs.sort();
+}
+
+#[inline]
+pub fn sort_unstable(xs: &mut [i64]) {
+    xs.sort_unstable();
+}
+
+#[inline]
+pub fn sort_descending(xs: &mut [i64]) {
+    xs.sort_by(|a, b| b.cmp(a));
+}
+
+#[inline]
+pub fn sort_by<F: Fn(i64, i64) -> i64>(xs: &mut [i64], cmp: F) {
+    for i in 1..xs.len() {
+        let key = xs[i];
+        let mut j = i;
+        while j > 0 && cmp(xs[j - 1], key) > 0 {
+            xs[j] = xs[j - 1];
+            j -= 1;
+        }
+        xs[j] = key;
+    }
+}
+
+#[inline]
+pub fn sort_is_sorted_by<F: Fn(i64, i64) -> i64>(xs: &[i64], cmp: F) -> bool {
+    xs.windows(2).all(|w| cmp(w[0], w[1]) <= 0)
+}
+

@@ -105,3 +105,85 @@ pub fn sort_median_of_three(xs: []i64, a: i64, b: i64, c: i64) -> i64 ! SliceErr
     }
     return c
 }
+
+fn sift_down(mut xs: []i64, root_in: i64, end_idx: i64) -> void {
+    var root = root_in
+    while root * 2 + 1 < end_idx {
+        val child = root * 2 + 1
+        var swap_idx = root
+        if xs[swap_idx] < xs[child] {
+            swap_idx = child
+        }
+        if child + 1 < end_idx && xs[swap_idx] < xs[child + 1] {
+            swap_idx = child + 1
+        }
+        if swap_idx == root {
+            return
+        }
+        val tmp = xs[root]
+        xs[root] = xs[swap_idx]
+        xs[swap_idx] = tmp
+        root = swap_idx
+    }
+    return
+}
+
+pub fn sort_ascending(mut xs: []i64) -> void {
+    sort_insertion(mut xs)
+    return
+}
+
+pub fn sort_unstable(mut xs: []i64) -> void {
+    val n = xs.len()
+    if n <= 1 {
+        return
+    }
+    var start = (n - 2) / 2
+    while start >= 0 {
+        sift_down(mut xs, start, n)
+        start = start - 1
+    }
+    var end_idx = n - 1
+    while end_idx > 0 {
+        val tmp = xs[0]
+        xs[0] = xs[end_idx]
+        xs[end_idx] = tmp
+        sift_down(mut xs, 0, end_idx)
+        end_idx = end_idx - 1
+    }
+    return
+}
+
+pub fn sort_descending(mut xs: []i64) -> void {
+    sort_insertion_desc(mut xs)
+    return
+}
+
+pub fn sort_by(mut xs: []i64, cmp: fn(i64, i64) -> i64) -> void {
+    var i = 1
+    val n = xs.len()
+    while i < n {
+        val key = xs[i]
+        var j = i
+        while j > 0 && cmp(xs[j - 1], key) > 0 {
+            xs[j] = xs[j - 1]
+            j = j - 1
+        }
+        xs[j] = key
+        i = i + 1
+    }
+    return
+}
+
+pub fn sort_is_sorted_by(xs: []i64, cmp: fn(i64, i64) -> i64) -> bool {
+    var i = 1
+    val n = xs.len()
+    while i < n {
+        if cmp(xs[i - 1], xs[i]) > 0 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+

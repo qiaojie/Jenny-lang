@@ -57,3 +57,25 @@ pub fn u8_to_hex_upper(nibble: u8) -> Result<u8, ScalarError> {
         Err(ScalarError::InvalidNibble)
     }
 }
+
+pub fn u8_from_hex_pair(hi_ascii: u8, lo_ascii: u8) -> Result<u8, ScalarError> {
+    let hi = u8_hex_nibble_value(hi_ascii)?;
+    let lo = u8_hex_nibble_value(lo_ascii)?;
+    Ok((hi << 4) | lo)
+}
+
+pub fn char_from_u32_checked(cp: u32) -> Result<char, ScalarError> {
+    char::from_u32(cp).ok_or(ScalarError::InvalidScalarValue)
+}
+
+pub fn char_to_u32_scalar(c: char) -> u32 {
+    c as u32
+}
+
+pub fn char_from_digit_radix(num: u32, radix: u32) -> Result<char, ScalarError> {
+    if !(2..=36).contains(&radix) || num >= radix {
+        Err(ScalarError::InvalidDigitRadix)
+    } else {
+        char::from_digit(num, radix).ok_or(ScalarError::InvalidDigitRadix)
+    }
+}

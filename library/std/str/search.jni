@@ -5,10 +5,31 @@
 ```jenny_decl
 module std_str_search
 
+import std::rt::intrinsics
+import std::mem::raw_buf
+import std::str::string_buf
+
 pub error SearchError {
     OutOfRange,
     NotFound,
     EmptyPattern,
+}
+
+pub struct SplitPair {
+    pub left: str = ""
+    pub right: str = ""
+}
+
+pub struct SplitIter {
+    pub raw: str = ""
+    pub delim: str = ""
+    pub cur_pos: i64 = 0
+    pub limit: i64 = 0
+    pub mode: i64 = 0
+    pub count: i64 = 0
+    pub first_part: str = ""
+
+    invariant self.cur_pos >= 0 && self.count >= 0
 }
 
 pub fn str_contains(hay: str, needle: str) -> bool
@@ -51,6 +72,44 @@ pub fn str_strip_prefix(s: str, prefix: str) -> str ! SearchError
 pub fn str_strip_suffix(s: str, suffix: str) -> str ! SearchError
     effects []
     ensures result.len() == s.len() - suffix.len()
+
+pub fn str_split_once(s: str, delim: str) -> SplitPair ! SearchError
+    effects []
+    requires delim.len() > 0 else SearchError.EmptyPattern
+    ensures result.left.len() + delim.len() + result.right.len() == s.len()
+
+pub fn str_split(s: str, delim: str) -> SplitIter ! SearchError
+    effects []
+    requires delim.len() > 0 else SearchError.EmptyPattern
+    ensures result.count >= 1
+
+pub fn str_splitn(s: str, delim: str, limit: i64) -> SplitIter ! SearchError
+    effects []
+    requires limit >= 1 && delim.len() > 0 else SearchError.EmptyPattern
+    ensures result.count >= 1 && result.count <= limit
+
+pub fn str_rsplit(s: str, delim: str) -> SplitIter ! SearchError
+    effects []
+    requires delim.len() > 0 else SearchError.EmptyPattern
+    ensures result.count >= 1
+
+pub fn str_lines(s: str) -> SplitIter
+    effects []
+    ensures result.count >= 0
+
+pub fn str_split_whitespace(s: str) -> SplitIter
+    effects []
+    ensures result.count >= 0
+
+pub fn str_replace(s: str, from: str, to: str, mut out: StringBuf) -> i64 ! SearchError
+    effects [Mutate, AllocNative]
+    requires from.len() > 0 else SearchError.EmptyPattern
+    ensures result >= 0
+
+pub fn str_replacen(s: str, from: str, to: str, limit: i64, mut out: StringBuf) -> i64 ! SearchError
+    effects [Mutate, AllocNative]
+    requires from.len() > 0 && limit >= 0 else SearchError.EmptyPattern
+    ensures result >= 0 && result <= limit
 ```
 
 ```jenny_test
@@ -77,5 +136,35 @@ test "EX-STD-STR-SEARCH-01: trim_start, trim_end, trim_both, str_strip_prefix, a
 
     val bad_p = str_strip_prefix("search.jni", "std::")
     assert(bad_p is Err(SearchError.NotFound))
+}
+
+test "EX-STD-STR-SEARCH-02: Stage 2 split_once, split, splitn, rsplit, lines, split_whitespace, replace, and replacen" {
+    val pair = str_split_once("key=val=extra", "=")!
+    assert(pair.left == "key" && pair.right == "val=extra")
+
+    val sp = str_split("a::b::c", "::")!
+    assert(sp.count == 3 && sp.first_part == "a")
+
+    val spn = str_splitn("a::b::c", "::", 2)!
+    assert(spn.count == 2 && spn.first_part == "a")
+
+    val rsp = str_rsplit("a::b::c", "::")!
+    assert(rsp.count == 3 && rsp.first_part == "c")
+
+    val lns = str_lines("first\nsecond\r\nthird\n")
+    assert(lns.count == 3 && lns.first_part == "first")
+
+    val ws = str_split_whitespace("  alpha   beta  gamma ")
+    assert(ws.count == 3 && ws.first_part == "alpha")
+
+    var sb = StringBuf.new()
+    val r1 = str_replace("foo_bar_foo", "foo", "baz", mut sb)!
+    assert(r1 == 2 && sb.equals_str("baz_bar_baz"))
+
+    sb.clear()
+    val r2 = str_replacen("foo_bar_foo", "foo", "baz", 1, mut sb)!
+    assert(r2 == 1 && sb.equals_str("baz_bar_foo"))
+    sb.drop_string()
+    assert(active_native_boxes() == 0)
 }
 ```

@@ -39,6 +39,27 @@ pub fn slice_fill(mut xs: []i64, value: i64) -> void
 
 pub fn slice_copy_from(mut dst: []i64, src: []i64) -> void ! SliceError
     requires dst.len() == src.len() else SliceError.LenMismatch
+
+pub fn slice_chunk_count(xs: []i64, size: i64) -> i64 ! SliceError
+    requires size > 0 else SliceError.ZeroSize
+    ensures result >= 0
+
+pub fn slice_chunk_bounds(xs: []i64, size: i64, chunk_idx: i64) -> (i64, i64) ! SliceError
+    requires size > 0 && chunk_idx >= 0 else SliceError.ZeroSize
+    ensures result.1 <= xs.len()
+
+pub fn slice_window_count(xs: []i64, size: i64) -> i64 ! SliceError
+    requires size > 0 else SliceError.ZeroSize
+    ensures result >= 0
+
+pub fn slice_window_at(xs: []i64, size: i64, start: i64) -> []i64 ! SliceError
+    requires size > 0 && start >= 0 && start + size <= xs.len() else SliceError.IndexOutOfRange
+
+pub fn slice_rotate_left(mut xs: []i64, k: i64) -> void ! SliceError
+    requires k >= 0 && k <= xs.len() else SliceError.IndexOutOfRange
+
+pub fn slice_rotate_right(mut xs: []i64, k: i64) -> void ! SliceError
+    requires k >= 0 && k <= xs.len() else SliceError.IndexOutOfRange
 ```
 
 ```jenny_test
@@ -74,5 +95,34 @@ test "slice_ops len, get, first, last, split_at, swap, reverse, fill, and copy_f
     assert(oob is Err(SliceError.IndexOutOfRange))
     val emp_err = slice_first(empty)
     assert(emp_err is Err(SliceError.Empty))
+}
+
+test "Stage 2 slice_chunk_count, slice_chunk_bounds, slice_window_count, slice_window_at, and rotate" {
+    var xs: []i64 = [10, 20, 30, 40, 50]
+    val cc = slice_chunk_count(xs, 2)!
+    assert(cc == 3)
+    val cb0 = slice_chunk_bounds(xs, 2, 0)!
+    assert(cb0.0 == 0 && cb0.1 == 2)
+    val cb2 = slice_chunk_bounds(xs, 2, 2)!
+    assert(cb2.0 == 4 && cb2.1 == 5)
+    val wc = slice_window_count(xs, 3)!
+    assert(wc == 3)
+    val win1 = slice_window_at(xs, 3, 1)!
+    assert(slice_len(win1) == 3)
+    val w0 = slice_first(win1)!
+    val w2 = slice_last(win1)!
+    assert(w0 == 20 && w2 == 40)
+    slice_rotate_left(mut xs, 2)!
+    val rl0 = slice_first(xs)!
+    val rl4 = slice_last(xs)!
+    assert(rl0 == 30 && rl4 == 20)
+    slice_rotate_right(mut xs, 2)!
+    val rr0 = slice_first(xs)!
+    val rr4 = slice_last(xs)!
+    assert(rr0 == 10 && rr4 == 50)
+    val zero_err = slice_chunk_count(xs, 0)
+    assert(zero_err is Err(SliceError.ZeroSize))
+    val rot_err = slice_rotate_left(mut xs, 6)
+    assert(rot_err is Err(SliceError.IndexOutOfRange))
 }
 ```

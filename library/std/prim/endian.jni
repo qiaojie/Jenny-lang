@@ -35,6 +35,24 @@ pub fn u16_from_be_bytes(b0: u8, b1: u8) -> u16
 
 pub fn u32_to_le_bytes(val: u32) -> [4]u8
     effects []
+
+pub fn u32_from_le_bytes(bytes: [4]u8) -> u32
+    effects []
+    ensures (result & 255).as<u8>() == bytes[0]
+
+pub fn u32_to_be_bytes(val: u32) -> [4]u8
+    effects []
+
+pub fn u32_from_be_bytes(bytes: [4]u8) -> u32
+    effects []
+    ensures ((result >> 24) & 255).as<u8>() == bytes[0]
+
+pub fn u64_to_le_bytes(val: u64) -> [8]u8
+    effects []
+
+pub fn u64_from_le_bytes(bytes: [8]u8) -> u64
+    effects []
+    ensures (result & 255).as<u8>() == bytes[0]
 ```
 
 ```jenny_test
@@ -57,10 +75,21 @@ test "EX-STD-PRIM-ENDIAN-01: tuple and fixed-array byte packing round-trip" {
     assert(be.1 == 52)
     assert(u16_from_be_bytes(be.0, be.1) == 4660)
 
-    val b4 = u32_to_le_bytes(305419896)
+    val b4: [4]u8 = u32_to_le_bytes(305419896)
     assert(b4[0] == 120)
     assert(b4[1] == 86)
     assert(b4[2] == 52)
     assert(b4[3] == 18)
+    assert(u32_from_le_bytes(b4) == 305419896)
+
+    val be4: [4]u8 = u32_to_be_bytes(305419896)
+    assert(be4[0] == 18)
+    assert(be4[3] == 120)
+    assert(u32_from_be_bytes(be4) == 305419896)
+
+    val b8: [8]u8 = u64_to_le_bytes(72623859790382856)
+    assert(b8[0] == 8)
+    assert(b8[7] == 1)
+    assert(u64_from_le_bytes(b8) == 72623859790382856)
 }
 ```

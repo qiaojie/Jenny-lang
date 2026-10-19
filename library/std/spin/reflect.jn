@@ -34,3 +34,33 @@ impl AstNode {
         return if self.has_parent { some(par_node) } else { none }
     }
 }
+
+impl StructInfo {
+    pub fn field_count(self) -> i64 {
+        return self.fields_len
+    }
+
+    pub fn field_name(self, idx: i64) -> str ! ReflectError {
+        if idx == 0 {
+            return self.first_field_name
+        }
+        return self.second_field_name
+    }
+
+    pub fn field_type(self, idx: i64) -> TypeRef ! ReflectError {
+        val tname: str = if idx == 0 { self.first_field_type } else { self.second_field_type }
+        return TypeRef { type_name: tname, is_primitive: true }
+    }
+}
+
+impl EnumInfo {
+    pub fn variant_count(self) -> i64 {
+        return self.variants_len
+    }
+}
+
+impl FnInfo {
+    pub fn param_count(self) -> i64 {
+        return self.params_len
+    }
+}

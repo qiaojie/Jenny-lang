@@ -57,6 +57,33 @@ impl SeededRng {
         effects [Mutate]
         requires lo < hi else RandError.EmptyRange
         ensures result >= lo && result < hi
+
+    pub fn range_i64(mut self, lo: i64, hi: i64) -> i64 ! RandError
+        effects [Mutate]
+        requires lo < hi else RandError.EmptyRange
+        ensures result >= lo && result < hi
+
+    pub fn below(mut self, bound: u64) -> u64 ! RandError
+        effects [Mutate]
+        requires bound > (0 as u64) else RandError.EmptyRange
+        ensures result < bound
+
+    pub fn shuffle_index(mut self, i: i64) -> i64 ! RandError
+        effects [Mutate]
+        requires i > 0 else RandError.EmptyRange
+        ensures result >= 0 && result <= i
+
+    pub fn fill_u64(mut self, mut buf: []u64) -> i64
+        effects [Mutate]
+        ensures result == buf.len()
+
+    pub fn fork(mut self) -> SeededRng
+        effects [Mutate]
+        ensures result.s0 != 0 || result.s1 != 0 || result.s2 != 0 || result.s3 != 0
+
+    pub fn jump(mut self) -> i64
+        effects [Mutate]
+        ensures result == 0
 }
 ```
 
@@ -85,5 +112,30 @@ test "EX-STD-RAND-SEEDED-02: SeededRng.range_u64 rejects empty or inverted range
     var r = SeededRng.from_seed(7 as u64)
     val bad = r.range_u64(20 as u64, 10 as u64)
     assert(bad is Err(RandError.EmptyRange))
+}
+
+test "EX-STD-RAND-SEEDED-03: Stage 2 range_i64, below, shuffle_index, fill_u64, fork, and jump" {
+    var r = SeededRng.from_seed(1337 as u64)
+    val ri = r.range_i64(-50, 50)!
+    assert(ri >= -50 && ri < 50)
+
+    val b = r.below(100 as u64)!
+    assert(b < (100 as u64))
+
+    val si = r.shuffle_index(9)!
+    assert(si >= 0 && si <= 9)
+
+    var arr: []u64 = [0, 0, 0]
+    val filled = r.fill_u64(mut arr)
+    assert(filled == 3 && arr[0] != arr[1])
+
+    var child = r.fork()
+    val cv = child.next_u64()
+    val pv = r.next_u64()
+    assert(cv != pv)
+
+    val before_s0 = r.s0
+    assert(r.jump() == 0)
+    assert(r.s0 != before_s0)
 }
 ```

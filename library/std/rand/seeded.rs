@@ -78,4 +78,75 @@ impl SeededRng {
         let span = hi - lo;
         Ok(lo + (self.next_u64() % span))
     }
+
+    pub fn below(&mut self, bound: u64) -> Result<u64, RandError> {
+        if bound == 0 {
+            return Err(RandError::EmptyRange);
+        }
+        let threshold = bound.wrapping_neg() % bound;
+        loop {
+            let r = self.next_u64();
+            if r >= threshold {
+                return Ok(r % bound);
+            }
+        }
+    }
+
+    pub fn range_i64(&mut self, lo: i64, hi: i64) -> Result<i64, RandError> {
+        if lo >= hi {
+            return Err(RandError::EmptyRange);
+        }
+        let span = (hi as i128 - lo as i128) as u64;
+        let r = self.below(span)?;
+        Ok(lo.wrapping_add(r as i64))
+    }
+
+    pub fn shuffle_index(&mut self, i: i64) -> Result<i64, RandError> {
+        if i <= 0 {
+            return Err(RandError::EmptyRange);
+        }
+        let r = self.below((i + 1) as u64)?;
+        Ok(r as i64)
+    }
+
+    pub fn fill_u64(&mut self, buf: &mut [u64]) -> i64 {
+        for slot in buf.iter_mut() {
+            *slot = self.next_u64();
+        }
+        buf.len() as i64
+    }
+
+    pub fn fork(&mut self) -> SeededRng {
+        let s = self.next_u64();
+        SeededRng::from_seed(s)
+    }
+
+    pub fn jump(&mut self) -> i64 {
+        const JUMP: [u64; 4] = [
+            0x180ec6d33cfd0aba,
+            0xd5a61266f0c9392c,
+            0xa9582618e03fc9aa,
+            0x39abdc4529b1661c,
+        ];
+        let mut s0 = 0u64;
+        let mut s1 = 0u64;
+        let mut s2 = 0u64;
+        let mut s3 = 0u64;
+        for &j in &JUMP {
+            for b in 0..64 {
+                if (j & (1u64 << b)) != 0 {
+                    s0 ^= self.s0;
+                    s1 ^= self.s1;
+                    s2 ^= self.s2;
+                    s3 ^= self.s3;
+                }
+                let _ = self.next_u64();
+            }
+        }
+        self.s0 = s0;
+        self.s1 = s1;
+        self.s2 = s2;
+        self.s3 = s3;
+        0
+    }
 }

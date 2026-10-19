@@ -1,7 +1,7 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
 > **最后更新**：2026-10-19  
-> **当前演进阶段**：**`v0.2-beta2` (Wave 2: Layer 0 `std::spin` 反射 + Layer 1 `std::{math, slice, hash}` Stage 1 + `std::{mem, core}` Stage 2，全库已建成 37 模块 / `414 / 1,176` APIs [`35.20%`]) 已完成 ✅（全仓 62/62 模块编译通过、573 条形式化契约、零内存泄漏通过全量 `--fuzz v2`）$\rightarrow$ 下一阶段目标：`v0.2-beta3` (Wave 3: Layer 2 `std::str` 扩展与 `std::rand` Stage 1 + `std::collections`/`std::str` Stage 2 + Layer 0/1 Stage 2 收口，详见 [`docs/plan/spec_compiler_std_coevolution_plan.md`](./docs/plan/spec_compiler_std_coevolution_plan.md))**
+> **当前演进阶段**：**`v0.2-beta3` (Wave 3: Layer 2 `std::str` 扩展与 `std::rand` Stage 1 + 全部 43 个已建模块 100% 完成 Stage 1 + Stage 2，全库达 `659 / 1,176` APIs [`56.04%`]) 已完成 ✅（全仓 68/68 模块编译通过、863 条形式化契约、零内存泄漏通过 44,859 次 `--fuzz v2`）$\rightarrow$ 下一阶段目标：`v0.2-beta4` (Wave 4: Layer 3 宿主 OS 五大子域 `time`, `fs`, `env`, `process`, `net` 与并发双域 `thread`, `fiber` Stage 1 + Stage 2，详见 [`docs/plan/spec_compiler_std_coevolution_plan.md`](./docs/plan/spec_compiler_std_coevolution_plan.md))**
 
 
 ---
@@ -123,3 +123,7 @@
   * **Step 2.1 `std::spin` Stage 1 (`Commit 39bfeb9`)**：新建 `std::spin::{reflect, tokens, emit}` 三模块（24 APIs），并在编译器中支持通用自定义可空类型 `T?` (`JnOpt_<T>`) 自动生成与指针空位优化 (`*T?` / `^T?`)；
   * **Step 2.2 `std::math`、`std::slice`、`std::hash` Stage 1 (`Commit 2c1070e`)**：新建 `std::math::{int, float}`（22 APIs）、`std::slice::{ops, sort, search}`（28 APIs）、`std::hash::{hasher, fnv, siphash}`（27 APIs）共 8 模块 77 APIs，支持原生 16 字节切片视图 `[]i64` / `[]u8` 与 `expr as <ScalarType>` 转型；
   * **Step 2.3 `std::mem` Stage 2 + `std::core` Stage 2**：完成 `std::mem::{raw_buf, arena}` Stage 2（+9 APIs 至 `23/29`）与 `std::core` 七模块 Stage 2（+35 APIs 至 `91/115`，含 16 槽位 `ErrorTrace` 因果调用栈）；全库已建成 **37 个标准库模块**，四步闭环对齐达 **`414 / 1,176` (`35.20%`)**（Stage 1 `360 / 576`，Stage 2 `54 / 354`），573 条形式化契约，全仓 **62/62 模块** 100% 通过编译、契约测试与 Fuzzing。
+* [x] **完成 Wave 3 (`v0.2-beta3`) Layer 2 字符串扩展/随机数 Stage 1 与全部 43 个已建模块 100% Stage 2 收口**（详见 [`docs/log/2026-10-19_wave3_beta3_layer2_execution_log.md`](./docs/log/2026-10-19_wave3_beta3_layer2_execution_log.md)、[`docs/tests/v0.2_beta3_wave3_layer2_report.md`](./docs/tests/v0.2_beta3_wave3_layer2_report.md)）：
+  * **Step 3.1 `std::str` 新增 4 模块 + `std::rand` 2 模块 Stage 1 (`Commit 2be7ac4`)**：新建 `std::str::{chars, search, parse, cstr}`（34 APIs）与 `std::rand::{seeded, entropy}`（15 APIs）共 6 模块 49 APIs，并支持 `Tapestry.toml` 模块级 `allow_effects` 细粒度能力沙箱与值结构体 `own self` 终结方法；
+  * **Step 3.2 容器/文本/IO/编解码 11 模块 Stage 2 (`Commit d3d7d67`)**：完成 `std::collections`（+32 APIs 至 `77/95`）、`std::str::{str_view, string_buf, fmt}`（+23 APIs）、`std::io`（+18 APIs 至 `40/51`）、`std::codec::varint`（+8 APIs 至 `15/16`）共 81 个 Stage 2 API；
+  * **Step 3.3 剩余 21 个已建模块 Stage 2 全面收口**：完成 `std::prim`（+20 APIs 至 `54/69`）、`std::spin`（+15 APIs 至 `39/50`）、`std::math`（+14 APIs 至 `36/46`）、`std::slice`（+16 APIs 至 `44/57`）、`std::hash`（+15 APIs 至 `42/54`）、`std::str::{chars, search, parse, cstr}`（+25 APIs，`std::str` 总计 `128/161`）、`std::rand`（+10 APIs 至 `25/32`）共 115 个 Stage 2 API，并在编译器中支持二元/谓词闭包（`fn(i64, i64) -> i64` / `fn(i64) -> bool`）、`[]u64` 切片与可变定长数组参数 `mut [N]T`；全库 **43 个已建标准库模块 100% 完成 Stage 1 + Stage 2**，累计 **`659 / 1,176` APIs (`56.04%`)**（Stage 1 `409 / 576` [`71.01%`]，Stage 2 `250 / 354` [`70.62%`]），863 条形式化契约，$\text{TCR}_{\text{impl}} = 0.7062$，全仓 **68/68 模块** 100% 通过编译、契约测试与 **44,859 次 `--fuzz v2`** 零内存泄漏。

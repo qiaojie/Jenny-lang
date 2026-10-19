@@ -42,6 +42,32 @@ pub fn char_len_utf8(cp: i64) -> i64 ! CharError
     effects []
     requires cp >= 0 && cp <= 1114111 && !(cp >= 55296 && cp <= 57343) else CharError.InvalidCodepoint
     ensures result >= 1 && result <= 4
+
+pub fn char_is_valid_scalar(cp: i64) -> bool
+    effects []
+    ensures result == (cp >= 0 && cp <= 1114111 && !(cp >= 55296 && cp <= 57343))
+
+pub fn utf8_encode_cp(cp: i64, mut out: [4]i64) -> i64 ! CharError
+    effects [Mutate]
+    requires char_is_valid_scalar(cp) else CharError.InvalidCodepoint
+    ensures result >= 1 && result <= 4
+
+pub fn utf8_decode_cp(s: str, offset: i64) -> i64 ! CharError
+    effects []
+    requires offset >= 0 && offset < s.len() else CharError.OutOfRange
+    ensures char_is_valid_scalar(result)
+
+pub fn utf8_decoded_len(s: str, offset: i64) -> i64 ! CharError
+    effects []
+    requires offset >= 0 && offset < s.len() else CharError.OutOfRange
+    ensures result >= 1 && result <= 4
+
+pub fn str_is_char_boundary(s: str, idx: i64) -> bool
+    effects []
+
+pub fn str_char_count(s: str) -> i64 ! CharError
+    effects []
+    ensures result >= 0 && result <= s.len()
 ```
 
 ```jenny_test
@@ -61,4 +87,37 @@ char_len_utf8(20013) => 3
 char_len_utf8(128640) => 4
 char_len_utf8(55296) => err(CharError.InvalidCodepoint)
 char_len_utf8(-1) => err(CharError.InvalidCodepoint)
+char_is_valid_scalar(945) => true
+char_is_valid_scalar(55296) => false
+char_is_valid_scalar(1114112) => false
+
+test "EX-STD-STR-CHARS-01: Stage 2 UTF-8 encode, decode, decoded_len, char_boundary, and char_count" {
+    var out: [4]i64 = [0, 0, 0, 0]
+    val n2 = utf8_encode_cp(945, mut out)!
+    assert(n2 == 2 && out[0] == 206 && out[1] == 177)
+
+    val n3 = utf8_encode_cp(20013, mut out)!
+    assert(n3 == 3 && out[0] == 228 && out[1] == 184 && out[2] == 173)
+
+    val sample = "α中a"
+    assert(utf8_decoded_len(sample, 0)! == 2)
+    assert(utf8_decode_cp(sample, 0)! == 945)
+    assert(utf8_decoded_len(sample, 2)! == 3)
+    assert(utf8_decode_cp(sample, 2)! == 20013)
+    assert(utf8_decoded_len(sample, 5)! == 1)
+    assert(utf8_decode_cp(sample, 5)! == 97)
+
+    assert(str_is_char_boundary(sample, 0))
+    assert(!str_is_char_boundary(sample, 1))
+    assert(str_is_char_boundary(sample, 2))
+    assert(!str_is_char_boundary(sample, 3))
+    assert(str_is_char_boundary(sample, 5))
+    assert(str_is_char_boundary(sample, 6))
+    assert(!str_is_char_boundary(sample, -1))
+    assert(!str_is_char_boundary(sample, 7))
+
+    assert(str_char_count(sample)! == 3)
+    val bad_off = utf8_decode_cp(sample, 99)
+    assert(bad_off is Err(CharError.OutOfRange))
+}
 ```

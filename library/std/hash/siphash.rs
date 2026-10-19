@@ -1,6 +1,17 @@
 // Rust reference counterpart for std::hash::siphash
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HashError {
+    InvalidKeyLen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hasher {
+    pub state: u64,
+    pub seed: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SipKey {
     pub k0: u64,
     pub k1: u64,
@@ -8,6 +19,8 @@ pub struct SipKey {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SipHasher13 {
+    pub k0: u64,
+    pub k1: u64,
     pub v0: u64,
     pub v1: u64,
     pub v2: u64,
@@ -35,11 +48,26 @@ impl SipKey {
     pub fn from_u64s(k0: u64, k1: u64) -> Self {
         Self { k0, k1 }
     }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, HashError> {
+        if bytes.len() != 16 {
+            return Err(HashError::InvalidKeyLen);
+        }
+        let mut k0 = 0u64;
+        let mut k1 = 0u64;
+        for i in 0..8 {
+            k0 |= (bytes[i] as u64) << (i * 8);
+            k1 |= (bytes[i + 8] as u64) << (i * 8);
+        }
+        Ok(Self { k0, k1 })
+    }
 }
 
 impl SipHasher13 {
     pub fn new_with_key(key: SipKey) -> Self {
         Self {
+            k0: key.k0,
+            k1: key.k1,
             v0: key.k0 ^ 0x736F6D6570736575,
             v1: key.k1 ^ 0x646F72616E646F6D,
             v2: key.k0 ^ 0x6C7967656E657261,
@@ -77,6 +105,10 @@ impl SipHasher13 {
         }
     }
 
+    pub fn write_i64(&mut self, v: i64) {
+        self.write_u64(v as u64);
+    }
+
     pub fn write_bytes(&mut self, data: &[u8]) {
         for &b in data {
             self.write_u8(b);
@@ -95,6 +127,23 @@ impl SipHasher13 {
         }
         v0 ^ v1 ^ v2 ^ v3
     }
+
+    pub fn reset(&mut self) {
+        self.v0 = self.k0 ^ 0x736F6D6570736575;
+        self.v1 = self.k1 ^ 0x646F72616E646F6D;
+        self.v2 = self.k0 ^ 0x6C7967656E657261;
+        self.v3 = self.k1 ^ 0x7465646279746573;
+        self.tail = 0;
+        self.ntail = 0;
+        self.total_len = 0;
+    }
+
+    pub fn as_hasher(self) -> Hasher {
+        Hasher {
+            state: self.finish(),
+            seed: self.k0 ^ self.k1,
+        }
+    }
 }
 
 pub fn sip13_hash_bytes(key: SipKey, data: &[u8]) -> u64 {
@@ -102,3 +151,10 @@ pub fn sip13_hash_bytes(key: SipKey, data: &[u8]) -> u64 {
     h.write_bytes(data);
     h.finish()
 }
+
+pub fn sip13_hash_u64(key: SipKey, v: u64) -> u64 {
+    let mut h = SipHasher13::new_with_key(key);
+    h.write_u64(v);
+    h.finish()
+}
+

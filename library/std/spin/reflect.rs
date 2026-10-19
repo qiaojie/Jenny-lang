@@ -129,3 +129,83 @@ impl<'a> AstNode<'a> {
         }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypeRef<'a> {
+    pub type_name: &'a str,
+    pub is_primitive: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StructInfo<'a> {
+    pub name: &'a str,
+    pub fields_len: i64,
+    pub first_field_name: &'a str,
+    pub first_field_type: &'a str,
+    pub second_field_name: &'a str,
+    pub second_field_type: &'a str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnumInfo<'a> {
+    pub name: &'a str,
+    pub variants_len: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FnInfo<'a> {
+    pub name: &'a str,
+    pub params_len: i64,
+}
+
+impl<'a> StructInfo<'a> {
+    #[inline]
+    pub fn field_count(&self) -> i64 {
+        assert!(self.fields_len >= 0);
+        self.fields_len
+    }
+
+    #[inline]
+    pub fn field_name(&self, idx: i64) -> Result<&'a str, ReflectError> {
+        if idx < 0 || idx >= self.field_count() {
+            return Err(ReflectError::IndexOutOfRange);
+        }
+        Ok(if idx == 0 {
+            self.first_field_name
+        } else {
+            self.second_field_name
+        })
+    }
+
+    #[inline]
+    pub fn field_type(&self, idx: i64) -> Result<TypeRef<'a>, ReflectError> {
+        if idx < 0 || idx >= self.field_count() {
+            return Err(ReflectError::IndexOutOfRange);
+        }
+        let tname = if idx == 0 {
+            self.first_field_type
+        } else {
+            self.second_field_type
+        };
+        Ok(TypeRef {
+            type_name: tname,
+            is_primitive: true,
+        })
+    }
+}
+
+impl<'a> EnumInfo<'a> {
+    #[inline]
+    pub fn variant_count(&self) -> i64 {
+        assert!(self.variants_len >= 0);
+        self.variants_len
+    }
+}
+
+impl<'a> FnInfo<'a> {
+    #[inline]
+    pub fn param_count(&self) -> i64 {
+        assert!(self.params_len >= 0);
+        self.params_len
+    }
+}

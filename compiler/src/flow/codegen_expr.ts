@@ -52,7 +52,13 @@ export function mapCType(ty: string): string {
       .split(",")
       .map((x) => x.trim())
       .filter(Boolean);
-    return "JnTuple_" + tElems.map((x) => x.replace(/[^A-Za-z0-9_]/g, "")).join("_");
+    return "JnTuple_" + tElems.map((x) => x.replace(/\[\]/g, "Slice_").replace(/[^A-Za-z0-9_]/g, "")).join("_");
+  }
+  if (/^fn\s*\(\s*i64\s*,\s*i64\s*\)/.test(jnTy)) {
+    return "JnFn_i64_i64_to_i64";
+  }
+  if (/^fn\s*\([^)]*\)\s*->\s*bool$/.test(jnTy)) {
+    return "JnFn_i64_to_bool";
   }
   if (/^fn\s*\(/.test(jnTy)) {
     return "JnFn_i64_to_i64";
@@ -435,7 +441,7 @@ export function translateExpr(
         (vTypes[recv] && /^\[\d+\]/.test(vTypes[recv])) ||
         (recv === "result" && currentFn && /^\[\d+\]/.test(currentFn.ret_ty));
       if (isValArr) {
-        return `${recv}.elems[${idxExpr}]`;
+        return `${recv}${pVars.has(recv) ? "->" : "."}elems[${idxExpr}]`;
       }
       return fullMatch;
     },

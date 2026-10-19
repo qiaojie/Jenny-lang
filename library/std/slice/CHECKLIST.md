@@ -25,14 +25,14 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/闭包) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::slice::ops`** | [`ops.jni`](./ops.jni) | `10 / 10` ✅ | `0 / 6` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **10 / 21** (`47.6%`) |
-| **`std::slice::sort`** | [`sort.jni`](./sort.jni) | `8 / 8` ✅ | `0 / 5` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **8 / 17** (`47.1%`) |
-| **`std::slice::search`** | [`search.jni`](./search.jni) | `10 / 10` ✅ | `0 / 5` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **10 / 19** (`52.6%`) |
-| **子域合计** | **3 个模块** | **`28 / 28` (100%)** | **`0 / 16` (0%)** | **`0 / 9` (0%)** | **`0 / 4` (0%)** | **`28 / 57` (`49.1%`)** |
+| **`std::slice::ops`** | [`ops.jni`](./ops.jni) | `10 / 10` ✅ | `6 / 6` ✅ | `0 / 3` 🎯 | `0 / 2` ⏳ | **16 / 21** (`76.2%`) |
+| **`std::slice::sort`** | [`sort.jni`](./sort.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 1` ⏳ | **13 / 17** (`76.5%`) |
+| **`std::slice::search`** | [`search.jni`](./search.jni) | `10 / 10` ✅ | `5 / 5` ✅ | `0 / 3` 🎯 | `0 / 1` ⏳ | **15 / 19** (`78.9%`) |
+| **子域合计** | **3 个模块** | **`28 / 28` (100%)** | **`16 / 16` (100% ✅)** | **`0 / 9` (0%)** | **`0 / 4` (0%)** | **`44 / 57` (`77.2%`)** |
 
 ---
 
-## 3. `std::slice::ops` 四阶段 API 清单 (`10 / 21`)
+## 3. `std::slice::ops` 四阶段 API 清单 (`16 / 21`)
 
 ### ✅ Stage 1：最小契约骨架 (`10 / 10` 已完成)
 * `[x]` `slice_len(xs: []i64) -> i64` — *契约：`ensures result >= 0`*
@@ -46,14 +46,14 @@
 * `[x]` `slice_fill(mut xs: []i64, value: i64) -> void` — *契约：`ensures forall i in 0..xs.len(): xs[i] == value`*
 * `[x]` `slice_copy_from(mut dst: []i64, src: []i64) -> void ! SliceError` — *契约：`requires dst.len() == src.len() else SliceError.LenMismatch`*
 
-### ⏳ Stage 2：分块、窗口与旋转 (`0 / 6` 待完成)
+### ✅ Stage 2：分块、窗口与旋转 (`6 / 6` 已完成)
 > **意图说明**：不分配迭代器对象，仅提供 `chunks` / `windows` 的边界与计数原语，由 Stage 3 迭代器统一消费。
-* `[ ]` `slice_chunk_count(xs: []i64, size: i64) -> i64 ! SliceError` — *契约：`requires size > 0 else SliceError.ZeroSize`，`ensures result == ceil(xs.len() / size)`*
-* `[ ]` `slice_chunk_bounds(xs: []i64, size: i64, chunk_idx: i64) -> (i64, i64) ! SliceError` — *契约：`requires size > 0 && chunk_idx >= 0 else SliceError.ZeroSize`，`ensures result.1 <= xs.len()`*
-* `[ ]` `slice_window_count(xs: []i64, size: i64) -> i64 ! SliceError` — *契约：`requires size > 0 else SliceError.ZeroSize`，`ensures result == max(0, xs.len() - size + 1)`*
-* `[ ]` `slice_window_at(xs: []i64, size: i64, start: i64) -> []i64 ! SliceError` — *契约：`requires start >= 0 && start + size <= xs.len() else SliceError.IndexOutOfRange`*
-* `[ ]` `slice_rotate_left(mut xs: []i64, k: i64) -> void ! SliceError` — *契约：`requires k >= 0 && k <= xs.len() else SliceError.IndexOutOfRange`*
-* `[ ]` `slice_rotate_right(mut xs: []i64, k: i64) -> void ! SliceError` — *契约：`requires k >= 0 && k <= xs.len() else SliceError.IndexOutOfRange`*
+* `[x]` `slice_chunk_count(xs: []i64, size: i64) -> i64 ! SliceError` — *契约：`requires size > 0 else SliceError.ZeroSize`，`ensures result == ceil(xs.len() / size)`*
+* `[x]` `slice_chunk_bounds(xs: []i64, size: i64, chunk_idx: i64) -> (i64, i64) ! SliceError` — *契约：`requires size > 0 && chunk_idx >= 0 else SliceError.ZeroSize`，`ensures result.1 <= xs.len()`*
+* `[x]` `slice_window_count(xs: []i64, size: i64) -> i64 ! SliceError` — *契约：`requires size > 0 else SliceError.ZeroSize`，`ensures result == max(0, xs.len() - size + 1)`*
+* `[x]` `slice_window_at(xs: []i64, size: i64, start: i64) -> []i64 ! SliceError` — *契约：`requires start >= 0 && start + size <= xs.len() else SliceError.IndexOutOfRange`*
+* `[x]` `slice_rotate_left(mut xs: []i64, k: i64) -> void ! SliceError` — *契约：`requires k >= 0 && k <= xs.len() else SliceError.IndexOutOfRange`*
+* `[x]` `slice_rotate_right(mut xs: []i64, k: i64) -> void ! SliceError` — *契约：`requires k >= 0 && k <= xs.len() else SliceError.IndexOutOfRange`*
 
 ### ⏳ Stage 3：泛型 `<T>` 版本 (`0 / 3` 待完成)
 * `[ ]` `slice_len_of<T>(xs: []T) -> i64` — *契约：与 `slice_len` 语义一致，单态化后零开销*
@@ -66,7 +66,7 @@
 
 ---
 
-## 4. `std::slice::sort` 四阶段 API 清单 (`8 / 17`)
+## 4. `std::slice::sort` 四阶段 API 清单 (`13 / 17`)
 
 ### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
 * `[x]` `sort_insertion(mut xs: []i64) -> void` — *契约：`ensures sort_is_sorted(xs)` 且为原输入的排列，稳定*
@@ -78,12 +78,12 @@
 * `[x]` `sort_is_sorted_range(xs: []i64, lo: i64, hi: i64) -> bool ! SliceError` — *契约：`requires 0 <= lo <= hi <= xs.len() else SliceError.IndexOutOfRange`*
 * `[x]` `sort_median_of_three(xs: []i64, a: i64, b: i64, c: i64) -> i64 ! SliceError` — *契约：`requires` 三个下标均在界内；返回中位数元素的下标*
 
-### ⏳ Stage 2：通用排序与比较闭包 (`0 / 5` 待完成)
-* `[ ]` `sort_ascending(mut xs: []i64) -> void` — *契约：`ensures sort_is_sorted(xs)`，稳定，最坏 `O(n log n)`（对应 Rust `sort`）*
-* `[ ]` `sort_unstable(mut xs: []i64) -> void` — *契约：`ensures sort_is_sorted(xs)`，不保证稳定，原地 `O(1)` 额外空间*
-* `[ ]` `sort_descending(mut xs: []i64) -> void` — *契约：`ensures sort_is_sorted_desc(xs)`*
-* `[ ]` `sort_by(mut xs: []i64, cmp: fn(i64, i64) -> i64) -> void` — *契约：`cmp` 必须为全序比较（负/零/正）；比较闭包无副作用，`effects []`*
-* `[ ]` `sort_is_sorted_by(xs: []i64, cmp: fn(i64, i64) -> i64) -> bool` — *契约：`effects []`，仅读*
+### ✅ Stage 2：通用排序与比较闭包 (`5 / 5` 已完成)
+* `[x]` `sort_ascending(mut xs: []i64) -> void` — *契约：`ensures sort_is_sorted(xs)`，稳定，最坏 `O(n log n)`（对应 Rust `sort`）*
+* `[x]` `sort_unstable(mut xs: []i64) -> void` — *契约：`ensures sort_is_sorted(xs)`，不保证稳定，原地 `O(1)` 额外空间*
+* `[x]` `sort_descending(mut xs: []i64) -> void` — *契约：`ensures sort_is_sorted_desc(xs)`*
+* `[x]` `sort_by(mut xs: []i64, cmp: fn(i64, i64) -> i64) -> void` — *契约：`cmp` 必须为全序比较（负/零/正）；比较闭包无副作用，`effects []`*
+* `[x]` `sort_is_sorted_by(xs: []i64, cmp: fn(i64, i64) -> i64) -> bool` — *契约：`effects []`，仅读*
 
 ### ⏳ Stage 3：选择与稳定归并 (`0 / 3` 待完成)
 * `[ ]` `sort_select_nth(mut xs: []i64, n: i64) -> i64 ! SliceError` — *契约：`requires n >= 0 && n < xs.len() else SliceError.IndexOutOfRange`，`ensures` 第 `n` 位为有序后的第 `n` 小元素，平均 `O(n)`*
@@ -95,7 +95,7 @@
 
 ---
 
-## 5. `std::slice::search` 四阶段 API 清单 (`10 / 19`)
+## 5. `std::slice::search` 四阶段 API 清单 (`15 / 19`)
 
 ### ✅ Stage 1：最小契约骨架 (`10 / 10` 已完成)
 * `[x]` `search_contains(xs: []i64, value: i64) -> bool` — *契约：`ensures result == exists i: xs[i] == value`*
@@ -109,12 +109,12 @@
 * `[x]` `search_equal(a: []i64, b: []i64) -> bool` — *契约：`ensures result == (a.len() == b.len() && forall i: a[i] == b[i])`*
 * `[x]` `search_min_index(xs: []i64) -> i64 ! SliceError` — *契约：`requires xs.len() > 0 else SliceError.Empty`，并列取最小下标*
 
-### ⏳ Stage 2：有序搜索与谓词 (`0 / 5` 待完成)
-* `[ ]` `search_binary(xs: []i64, value: i64) -> i64 ! SliceError` — *契约：`requires sort_is_sorted(xs)`；找到返回下标，否则 `SliceError.NotFound`*
-* `[ ]` `search_lower_bound(xs: []i64, value: i64) -> i64` — *契约：`requires sorted`，`ensures` 首个 `>= value` 的下标（可为 `xs.len()`）*
-* `[ ]` `search_upper_bound(xs: []i64, value: i64) -> i64` — *契约：`requires sorted`，`ensures` 首个 `> value` 的下标*
-* `[ ]` `search_partition_point(xs: []i64, pred: fn(i64) -> bool) -> i64` — *契约：`requires` 谓词在切片上单调（先真后假），`effects []`*
-* `[ ]` `search_position_by(xs: []i64, pred: fn(i64) -> bool) -> i64?` — *契约：首个满足谓词的下标，`effects []`*
+### ✅ Stage 2：有序搜索与谓词 (`5 / 5` 已完成)
+* `[x]` `search_binary(xs: []i64, value: i64) -> i64 ! SliceError` — *契约：`requires sort_is_sorted(xs)`；找到返回下标，否则 `SliceError.NotFound`*
+* `[x]` `search_lower_bound(xs: []i64, value: i64) -> i64` — *契约：`requires sorted`，`ensures` 首个 `>= value` 的下标（可为 `xs.len()`）*
+* `[x]` `search_upper_bound(xs: []i64, value: i64) -> i64` — *契约：`requires sorted`，`ensures` 首个 `> value` 的下标*
+* `[x]` `search_partition_point(xs: []i64, pred: fn(i64) -> bool) -> i64` — *契约：`requires` 谓词在切片上单调（先真后假），`effects []`*
+* `[x]` `search_position_by(xs: []i64, pred: fn(i64) -> bool) -> i64?` — *契约：首个满足谓词的下标，`effects []`*
 
 ### ⏳ Stage 3：泛型与比较闭包 (`0 / 3` 待完成)
 * `[ ]` `search_contains_of<T>(xs: []T, value: T) -> bool` — *契约：`T: Eq`*

@@ -134,3 +134,76 @@ impl<'a> TokenStream<'a> {
         })
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TokenCursor<'a> {
+    pub stream_len: i64,
+    pub cursor_pos: i64,
+    pub head_kind: TokenKind,
+    pub head_text: &'a str,
+    pub head_start: i64,
+    pub head_end: i64,
+    pub last_kind: TokenKind,
+    pub last_text: &'a str,
+    pub last_start: i64,
+    pub last_end: i64,
+}
+
+impl<'a> TokenCursor<'a> {
+    #[inline]
+    pub fn from_stream(s: TokenStream<'a>) -> Self {
+        Self {
+            stream_len: s.count,
+            cursor_pos: 0,
+            head_kind: s.head_kind,
+            head_text: s.head_text,
+            head_start: s.head_start,
+            head_end: s.head_end,
+            last_kind: s.last_kind,
+            last_text: s.last_text,
+            last_start: s.last_start,
+            last_end: s.last_end,
+        }
+    }
+
+    #[inline]
+    pub fn at_end(&self) -> bool {
+        self.cursor_pos >= self.stream_len
+    }
+
+    #[inline]
+    pub fn peek(&self) -> Option<Token<'a>> {
+        if self.at_end() {
+            return None;
+        }
+        let (k, txt, st, en) = if self.cursor_pos == 0 {
+            (self.head_kind, self.head_text, self.head_start, self.head_end)
+        } else {
+            (self.last_kind, self.last_text, self.last_start, self.last_end)
+        };
+        Some(Token {
+            tok_kind: k,
+            lexeme: txt,
+            span_start: st,
+            span_end: en,
+            span_line: 1,
+        })
+    }
+
+    #[inline]
+    pub fn advance(&mut self) -> Result<Token<'a>, TokenError> {
+        let tok = self.peek().ok_or(TokenError::UnexpectedEnd)?;
+        self.cursor_pos += 1;
+        Ok(tok)
+    }
+
+    #[inline]
+    pub fn expect(&mut self, kind: TokenKind) -> Result<Token<'a>, TokenError> {
+        let tok = self.peek().ok_or(TokenError::UnexpectedEnd)?;
+        if tok.kind() != kind {
+            return Err(TokenError::UnexpectedToken);
+        }
+        self.cursor_pos += 1;
+        Ok(tok)
+    }
+}

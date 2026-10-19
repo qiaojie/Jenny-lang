@@ -8,7 +8,7 @@ pub fn is_finite(x: f64) -> bool {
     if x != x {
         return false
     }
-    val diff = x - x
+    val diff: f64 = x - x
     return diff == 0.0
 }
 
@@ -78,3 +78,45 @@ pub fn f64_max(a: f64, b: f64) -> f64 {
     }
     return if a >= b { a } else { b }
 }
+
+pub fn to_bits(x: f64) -> u64 {
+    val fb = FloatBits { f: x }
+    return fb.u
+}
+
+pub fn from_bits(bits: u64) -> f64 {
+    val fb = FloatBits { u: bits }
+    return fb.f
+}
+
+pub fn is_infinite(x: f64) -> bool {
+    return !is_nan(x) && !is_finite(x)
+}
+
+pub fn f64_signum(x: f64) -> f64 {
+    if is_nan(x) {
+        return x
+    }
+    val sign_bit: u64 = to_bits(x) >> 63
+    return if sign_bit != 0 { -1.0 } else { 1.0 }
+}
+
+pub fn f64_clamp(x: f64, lo: f64, hi: f64) -> f64 ! MathError {
+    if is_nan(x) {
+        return x
+    }
+    if x < lo {
+        return lo
+    }
+    if x > hi {
+        return hi
+    }
+    return x
+}
+
+pub fn f64_copysign(mag: f64, sign: f64) -> f64 {
+    val mag_bits: u64 = (to_bits(mag) << 1) >> 1
+    val sign_bit: u64 = (to_bits(sign) >> 63) << 63
+    return from_bits(mag_bits | sign_bit)
+}
+

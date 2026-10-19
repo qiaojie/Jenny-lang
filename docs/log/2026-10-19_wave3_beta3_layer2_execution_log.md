@@ -46,4 +46,28 @@
    * `spindle std-check`：`544 / 1,176` APIs（`46.26%`），Stage 2 达 `135 / 354`（`38.14%`）；
    * `spindle audit`：43 个已建模块 `sandbox_verified: true`、726 条形式化契约、`overall_tcr_jn_vs_rust = 0.6116`。
 
+---
 
+## 3. Step 3.3 & `v0.2-beta3` Gate：补齐剩余 21 个已建模块的 Stage 2 生产核心 API（+115 APIs $\rightarrow$ `659 / 1,176`，43 个已建模块 100% 完成 Stage 1 + Stage 2）
+
+1. **编译器与运行时支持增强**：
+   * 在 `compiler/jenny-flow/jenny_rt.h` 中新增 `JnSlice_u64`（`[]u64` 原生切片）、`JnFn_i64_i64_to_i64`（二元比较闭包 `fn(i64, i64) -> i64`）与 `JnFn_i64_to_bool`（一元谓词闭包 `fn(i64) -> bool`）类型与调用宏；
+   * 在 `compiler/src/flow/codegen_expr.ts`、`compiler/src/flow/codegen_c99.ts` 与 `compiler/src/flow/codegen_harness.ts` 中支持：
+     * 二元与一元函数类型签名映射及闭包变量直接调用 `cmp(a, b)` / `pred(x)`；
+     * 可变定长值数组参数 `mut out: [N]T`（生成 `JnArr_N_T* JN_RESTRICT` 指针参数并自动通过 `out->elems[idx]` 解引用读写）；
+     * `([]i64, []i64)` 切片元组命名区分（`JnTuple_Slice_i64_Slice_i64` vs `JnTuple_i64_i64`），消除同模块共存时的 C99 重定义冲突。
+2. **21 个模块 Stage 2 全量实现与契约验证（+115 APIs）**：
+   * **Group A（`std::prim` + `std::spin`，7 模块，+35 APIs）**：
+     * `std::prim::{limits, cast, endian, scalar}`（+20 APIs $\rightarrow$ `54 / 69`，`78.3%`，Stage 2 `20 / 20` = `100%`）：补齐整数边界范围判定、受检/有损类型转换（`try_u64_to_i64`, `try_f64_to_i64`）、32/64 位大小端字节数组互转、十六进制字节对解析与 Unicode 标量值受检转换；
+     * `std::spin::{reflect, tokens, emit}`（+15 APIs $\rightarrow$ `39 / 50`，`78.0%`，Stage 2 `15 / 15` = `100%`）：补齐结构体/枚举/函数编译期反射自省、`TokenCursor` 词法流游标与 `EmitBuf` 块缩进/卫生标识符代码生成。
+   * **Group B（`std::math` + `std::slice` + `std::hash`，8 模块，+45 APIs）**：
+     * `std::math::{int, float}`（+14 APIs $\rightarrow$ `36 / 46`，`78.3%`，Stage 2 `14 / 14` = `100%`）：补齐 `max`, `clamp`, `pow`, `gcd`, `lcm`, `isqrt`, `rem_euclid`, `div_euclid` 以及基于 `@repr(C) pub union FloatBits` 的零开销 `to_bits`/`from_bits`/`f64_copysign`；
+     * `std::slice::{ops, sort, search}`（+16 APIs $\rightarrow$ `44 / 57`，`77.2%`，Stage 2 `16 / 16` = `100%`）：补齐分块/滑动窗口/原地旋转、原地堆排序 `sort_unstable`、自定义比较器 `sort_by`、二分上下界与谓词二分 `search_partition_point`；
+     * `std::hash::{hasher, fnv, siphash}`（+15 APIs $\rightarrow$ `42 / 54`，`77.8%`，Stage 2 `15 / 15` = `100%`）：补齐流式 `Hasher` 扩展写入（含防碰撞 `0xFF` 尾缀 `write_str`）、`fnv1_32`/`fnv1_64` 与 `SipHasher13` 64 位快捷哈希及动态特征视图转换。
+   * **Group C（`std::str` 新增 4 模块 + `std::rand` 2 模块，6 模块，+35 APIs）**：
+     * `std::str::{chars, search, parse, cstr}`（+25 APIs $\rightarrow$ `std::str` 总计 `128 / 161`，`79.5%`，Stage 2 `48 / 48` = `100%`）：补齐 UTF-8 编解码与字符边界校验、分割迭代器 `SplitIter` 与字符串替换、浮点数/前缀自动进制解析、`CStr` 指针受检构造与互转；
+     * `std::rand::{seeded, entropy}`（+10 APIs $\rightarrow$ `25 / 32`，`78.1%`，Stage 2 `10 / 10` = `100%`）：补齐无偏有界采样、Fisher-Yates 洗牌索引、批量填充、子流派生 `fork` 与 $2^{128}$ 步跨越 `jump`。
+3. **`v0.2-beta3` 准出全量验证结论**：
+   * `spindle std-check`：全库已实现 **`659 / 1,176` APIs（`56.04%`）**，其中 **Stage 1 `409 / 576`（`71.01%`）**、**Stage 2 `250 / 354`（`70.62%`）**；**全部 43 个已建标准库模块 100% 完成 Stage 1 与 Stage 2（`G1_stage2_api_complete = true`、`G2_contracts_verified = true`）**！
+   * `spindle audit`：43 个标准库模块 `sandbox_verified: true`（`0` 违规），形式化契约总数跃升至 **`863` 条**，`.jn` 相对 Rust 基线 Token 压缩比 **`TCR = 0.7062x`**（节省 `29.38%` 实现代码 Token）。
+   * `spindle mutate`：`6 / 6`（`100%`）包级与供应链故障注入全拦截。

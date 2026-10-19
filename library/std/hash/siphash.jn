@@ -8,11 +8,28 @@ impl SipKey {
     pub fn from_u64s(k0: u64, k1: u64) -> SipKey {
         return SipKey { k0: k0, k1: k1 }
     }
+
+    pub fn from_bytes(bytes: []u8) -> SipKey ! HashError {
+        var k0: u64 = 0
+        var k1: u64 = 0
+        var i: i64 = 0
+        while i < 8 {
+            val shift: u64 = (i * 8).as<u64>()
+            val b0: u8 = bytes[i]
+            val b1: u8 = bytes[i + 8]
+            k0 = k0 | (b0.as<u64>() << shift)
+            k1 = k1 | (b1.as<u64>() << shift)
+            i = i + 1
+        }
+        return SipKey { k0: k0, k1: k1 }
+    }
 }
 
 impl SipHasher13 {
     pub fn new_with_key(key: SipKey) -> SipHasher13 {
         return SipHasher13 {
+            k0: key.k0,
+            k1: key.k1,
             v0: key.k0 ^ 0x736F6D6570736575,
             v1: key.k1 ^ 0x646F72616E646F6D,
             v2: key.k0 ^ 0x6C7967656E657261,
@@ -24,8 +41,8 @@ impl SipHasher13 {
     }
 
     pub fn write_u8(mut self, v: u8) -> void {
-        val shift: u64 = (self.ntail * 8) as u64
-        self.tail = self.tail | ((v as u64) << shift)
+        val shift: u64 = (self.ntail * 8).as<u64>()
+        self.tail = self.tail | (v.as<u64>() << shift)
         self.ntail = self.ntail + 1
         self.total_len = self.total_len + 1
         if self.ntail == 8 {
@@ -48,15 +65,19 @@ impl SipHasher13 {
     }
 
     pub fn write_u32(mut self, v: u32) -> void {
-        self.write_u8((v & 255) as u8)
-        self.write_u8(((v >> 8) & 255) as u8)
-        self.write_u8(((v >> 16) & 255) as u8)
-        self.write_u8(((v >> 24) & 255) as u8)
+        self.write_u8((v & 255).as<u8>())
+        self.write_u8(((v >> 8) & 255).as<u8>())
+        self.write_u8(((v >> 16) & 255).as<u8>())
+        self.write_u8(((v >> 24) & 255).as<u8>())
     }
 
     pub fn write_u64(mut self, v: u64) -> void {
-        self.write_u32((v & 0xFFFFFFFF) as u32)
-        self.write_u32(((v >> 32) & 0xFFFFFFFF) as u32)
+        self.write_u32((v & 0xFFFFFFFF).as<u32>())
+        self.write_u32(((v >> 32) & 0xFFFFFFFF).as<u32>())
+    }
+
+    pub fn write_i64(mut self, v: i64) -> void {
+        self.write_u64(v.as<u64>())
     }
 
     pub fn write_bytes(mut self, data: []u8) -> void {
@@ -68,7 +89,7 @@ impl SipHasher13 {
     }
 
     pub fn finish(self) -> u64 {
-        val b: u64 = (((self.total_len & 255) as u64) << 56) | self.tail
+        val b: u64 = ((self.total_len & 255).as<u64>() << 56) | self.tail
         var v0: u64 = self.v0
         var v1: u64 = self.v1
         var v2: u64 = self.v2
@@ -102,6 +123,22 @@ impl SipHasher13 {
         }
         return v0 ^ v1 ^ v2 ^ v3
     }
+
+    pub fn reset(mut self) -> void {
+        self.v0 = self.k0 ^ 0x736F6D6570736575
+        self.v1 = self.k1 ^ 0x646F72616E646F6D
+        self.v2 = self.k0 ^ 0x6C7967656E657261
+        self.v3 = self.k1 ^ 0x7465646279746573
+        self.tail = 0
+        self.ntail = 0
+        self.total_len = 0
+    }
+
+    pub fn as_hasher(own self) -> Hasher {
+        val st: u64 = self.finish()
+        val sd: u64 = self.k0 ^ self.k1
+        return Hasher { state: st, seed: sd }
+    }
 }
 
 pub fn sip13_hash_bytes(key: SipKey, data: []u8) -> u64 {
@@ -109,3 +146,10 @@ pub fn sip13_hash_bytes(key: SipKey, data: []u8) -> u64 {
     h.write_bytes(data)
     return h.finish()
 }
+
+pub fn sip13_hash_u64(key: SipKey, v: u64) -> u64 {
+    var h = SipHasher13.new_with_key(key)
+    h.write_u64(v)
+    return h.finish()
+}
+

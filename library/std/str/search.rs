@@ -64,3 +64,89 @@ pub fn str_strip_prefix<'a>(s: &'a str, prefix: &str) -> Result<&'a str, SearchE
 pub fn str_strip_suffix<'a>(s: &'a str, suffix: &str) -> Result<&'a str, SearchError> {
     s.strip_suffix(suffix).ok_or(SearchError::NotFound)
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitPair<'a> {
+    pub left: &'a str,
+    pub right: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitIter<'a> {
+    pub parts: Vec<&'a str>,
+}
+
+pub fn str_split_once<'a>(s: &'a str, delim: &str) -> Result<SplitPair<'a>, SearchError> {
+    if delim.is_empty() {
+        return Err(SearchError::EmptyPattern);
+    }
+    let (left, right) = s.split_once(delim).ok_or(SearchError::NotFound)?;
+    Ok(SplitPair { left, right })
+}
+
+pub fn str_split<'a>(s: &'a str, delim: &'a str) -> Result<SplitIter<'a>, SearchError> {
+    if delim.is_empty() {
+        return Err(SearchError::EmptyPattern);
+    }
+    Ok(SplitIter {
+        parts: s.split(delim).collect(),
+    })
+}
+
+pub fn str_splitn<'a>(
+    s: &'a str,
+    delim: &'a str,
+    limit: i64,
+) -> Result<SplitIter<'a>, SearchError> {
+    if limit < 1 || delim.is_empty() {
+        return Err(SearchError::EmptyPattern);
+    }
+    Ok(SplitIter {
+        parts: s.splitn(limit as usize, delim).collect(),
+    })
+}
+
+pub fn str_rsplit<'a>(s: &'a str, delim: &'a str) -> Result<SplitIter<'a>, SearchError> {
+    if delim.is_empty() {
+        return Err(SearchError::EmptyPattern);
+    }
+    Ok(SplitIter {
+        parts: s.rsplit(delim).collect(),
+    })
+}
+
+pub fn str_lines(s: &str) -> SplitIter<'_> {
+    SplitIter {
+        parts: s.lines().collect(),
+    }
+}
+
+pub fn str_split_whitespace(s: &str) -> SplitIter<'_> {
+    SplitIter {
+        parts: s.split_whitespace().collect(),
+    }
+}
+
+pub fn str_replace(s: &str, from: &str, to: &str, out: &mut String) -> Result<i64, SearchError> {
+    if from.is_empty() {
+        return Err(SearchError::EmptyPattern);
+    }
+    let count = s.matches(from).count() as i64;
+    out.push_str(&s.replace(from, to));
+    Ok(count)
+}
+
+pub fn str_replacen(
+    s: &str,
+    from: &str,
+    to: &str,
+    limit: i64,
+    out: &mut String,
+) -> Result<i64, SearchError> {
+    if from.is_empty() || limit < 0 {
+        return Err(SearchError::EmptyPattern);
+    }
+    let count = s.matches(from).count().min(limit as usize) as i64;
+    out.push_str(&s.replacen(from, to, limit as usize));
+    Ok(count)
+}

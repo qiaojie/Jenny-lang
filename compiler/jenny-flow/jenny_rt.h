@@ -124,6 +124,11 @@ typedef struct JnSlice_u8 {
     int64_t  len;
 } JnSlice_u8;
 
+typedef struct JnSlice_u64 {
+    uint64_t* ptr;
+    int64_t   len;
+} JnSlice_u64;
+
 static inline JnSlice_i64 jn_slice_i64_sub(JnSlice_i64 xs, int64_t start, int64_t end) {
     JnSlice_i64 r = { xs.ptr ? (xs.ptr + start) : NULL, end - start };
     return r;
@@ -897,6 +902,16 @@ typedef struct JnFn_i64_to_i64 {
     const void* env;
     int64_t (*call)(const void* env, int64_t arg);
 } JnFn_i64_to_i64;
+
+typedef struct JnFn_i64_i64_to_i64 {
+    const void* env;
+    int64_t (*call)(const void* env, int64_t a, int64_t b);
+} JnFn_i64_i64_to_i64;
+
+typedef struct JnFn_i64_to_bool {
+    const void* env;
+    bool (*call)(const void* env, int64_t arg);
+} JnFn_i64_to_bool;
 
 typedef struct JnBoxFn_i64_to_i64 {
     void* env;

@@ -21,16 +21,29 @@ pub fn fnv1a_32(data: []u8) -> u32
 pub fn fnv1a_64(data: []u8) -> u64
     effects []
 
+pub fn fnv1_32(data: []u8) -> u32
+    effects []
+
+pub fn fnv1_64(data: []u8) -> u64
+    effects []
+
 impl Fnv32 {
     pub fn new() -> Fnv32
         effects []
         ensures result.state == 0x811C9DC5
+
+    pub fn write_u8(mut self, v: u8) -> void
+        effects []
 
     pub fn write_bytes(mut self, data: []u8) -> void
         effects []
 
     pub fn finish(self) -> u32
         effects []
+
+    pub fn reset(mut self) -> void
+        effects []
+        ensures self.state == 0x811C9DC5
 }
 
 impl Fnv64 {
@@ -46,6 +59,10 @@ impl Fnv64 {
 
     pub fn finish(self) -> u64
         effects []
+
+    pub fn reset(mut self) -> void
+        effects []
+        ensures self.state == 0xCBF29CE484222325
 }
 ```
 
@@ -71,5 +88,25 @@ test "FNV-1a 64-bit one-shot and streaming" {
     val bc: []u8 = [98, 99]
     s64.write_bytes(bc)
     assert(s64.finish() == h_one)
+}
+
+test "Stage 2 Fnv32.write_u8, reset, Fnv64.reset, fnv1_32, and fnv1_64" {
+    val empty: []u8 = []
+    assert(fnv1_32(empty) == 0x811C9DC5)
+    assert(fnv1_64(empty) == 0xCBF29CE484222325)
+    val abc: []u8 = [97, 98, 99]
+    assert(fnv1_32(abc) != fnv1a_32(abc))
+    assert(fnv1_64(abc) != fnv1a_64(abc))
+    var s32 = Fnv32.new()
+    s32.write_u8(97)
+    s32.write_u8(98)
+    s32.write_u8(99)
+    assert(s32.finish() == fnv1a_32(abc))
+    s32.reset()
+    assert(s32.finish() == 0x811C9DC5)
+    var s64 = Fnv64.new()
+    s64.write_bytes(abc)
+    s64.reset()
+    assert(s64.finish() == 0xCBF29CE484222325)
 }
 ```

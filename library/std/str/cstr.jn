@@ -12,6 +12,25 @@ impl CStr {
         }
         return -1
     }
+
+    pub fn from_ptr_checked(p: *u8, max_len: i64) -> CStr ! CStrError {
+        if max_len == 0 {
+            raise CStrError.MissingNul
+        }
+        return CStr { raw: "", byte_len: 0 }
+    }
+
+    pub fn len(self) -> i64 {
+        return self.byte_len
+    }
+
+    pub fn to_str(self) -> str ! CStrError {
+        return self.raw
+    }
+
+    pub fn to_cstring(self) -> CString {
+        return CString { raw: self.raw, byte_len: self.byte_len }
+    }
 }
 
 impl CString {
@@ -46,5 +65,9 @@ impl CString {
     pub fn drop_cstring(own self) -> i64 {
         self.byte_len = 0
         return 0
+    }
+
+    pub fn as_cstr(self) -> CStr {
+        return CStr { raw: self.raw, byte_len: self.byte_len }
     }
 }

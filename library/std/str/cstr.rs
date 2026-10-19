@@ -24,6 +24,35 @@ impl<'a> CStr<'a> {
             .map(|i| i as i64)
             .unwrap_or(-1)
     }
+
+    pub unsafe fn from_ptr_checked(p: *const u8, max_len: i64) -> Result<CStr<'a>, CStrError> {
+        if max_len < 0 {
+            return Err(CStrError::OutOfRange);
+        }
+        let slice = unsafe { std::slice::from_raw_parts(p, max_len as usize) };
+        let nul_pos = slice
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or(CStrError::MissingNul)?;
+        Ok(CStr {
+            bytes: &slice[..=nul_pos],
+        })
+    }
+
+    pub fn len(&self) -> i64 {
+        (self.bytes.len().saturating_sub(1)) as i64
+    }
+
+    pub fn to_str(&self) -> Result<&'a str, CStrError> {
+        let n = self.bytes.len().saturating_sub(1);
+        std::str::from_utf8(&self.bytes[..n]).map_err(|_| CStrError::InvalidUtf8)
+    }
+
+    pub fn to_cstring(&self) -> CString {
+        CString {
+            buf: self.bytes.to_vec(),
+        }
+    }
 }
 
 impl CString {
@@ -60,5 +89,9 @@ impl CString {
     pub fn drop_cstring(self) -> i64 {
         drop(self);
         0
+    }
+
+    pub fn as_cstr(&self) -> CStr<'_> {
+        CStr { bytes: &self.buf }
     }
 }

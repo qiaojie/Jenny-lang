@@ -30,6 +30,19 @@ pub fn sort_insertion_desc(mut xs: []i64) -> void
 
 pub fn sort_median_of_three(xs: []i64, a: i64, b: i64, c: i64) -> i64 ! SliceError
     requires a >= 0 && a < xs.len() && b >= 0 && b < xs.len() && c >= 0 && c < xs.len() else SliceError.IndexOutOfRange
+
+pub fn sort_ascending(mut xs: []i64) -> void
+    ensures sort_is_sorted(xs)
+
+pub fn sort_unstable(mut xs: []i64) -> void
+    ensures sort_is_sorted(xs)
+
+pub fn sort_descending(mut xs: []i64) -> void
+    ensures sort_is_sorted_desc(xs)
+
+pub fn sort_by(mut xs: []i64, cmp: fn(i64, i64) -> i64) -> void
+
+pub fn sort_is_sorted_by(xs: []i64, cmp: fn(i64, i64) -> i64) -> bool
 ```
 
 ```jenny_test
@@ -53,5 +66,20 @@ test "sort_insertion, sort_insertion_desc, sort_is_sorted, and sort_median_of_th
     assert(zr == true)
     val oob = sort_is_sorted_range(xs, 0, 10)
     assert(oob is Err(SliceError.IndexOutOfRange))
+}
+
+test "Stage 2 sort_ascending, sort_unstable, sort_descending, sort_by, and sort_is_sorted_by" {
+    var a1: []i64 = [50, 10, 40, 20, 30]
+    sort_ascending(mut a1)
+    assert(sort_is_sorted(a1) == true)
+    var a2: []i64 = [90, 20, 70, 10, 80, 30]
+    sort_unstable(mut a2)
+    assert(sort_is_sorted(a2) == true)
+    sort_descending(mut a2)
+    assert(sort_is_sorted_desc(a2) == true)
+    val cmp_asc = fn(a: i64, b: i64) -> i64 => a - b
+    assert(sort_is_sorted_by(a2, cmp_asc) == false)
+    sort_by(mut a2, cmp_asc)
+    assert(sort_is_sorted_by(a2, cmp_asc) == true)
 }
 ```

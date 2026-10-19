@@ -11,12 +11,21 @@ pub error EmitError {
     UnbalancedBlock
 }
 
+pub struct TokenStream {
+    count: i64 = 0
+    byte_len: i64 = 0
+    invariant self.count >= 0
+    invariant self.byte_len >= 0
+}
+
 pub struct EmitBuf {
     byte_len: i64 = 0
     indent_depth: i64 = 0
+    fresh_seq: i64 = 0
     last_slice: str = ""
     invariant self.byte_len >= 0
     invariant self.indent_depth >= 0
+    invariant self.fresh_seq >= 0
 }
 
 impl EmitBuf {
@@ -44,6 +53,26 @@ impl EmitBuf {
         ensures self.len() == old(self.len()) + levels * 4
 
     pub fn as_str(self) -> str
+
+    pub fn begin_block(mut self, header: str) -> i64
+        ensures self.indent_depth == old(self.indent_depth) + 1
+        ensures self.len() == old(self.len()) + header.len() + 3
+
+    pub fn end_block(mut self) -> i64 ! EmitError
+        requires self.indent_depth > 0 else EmitError.UnbalancedBlock
+        ensures self.indent_depth == old(self.indent_depth) - 1
+        ensures self.len() == old(self.len()) + 2
+
+    pub fn fresh_ident(mut self, prefix: str) -> str
+        ensures self.fresh_seq == old(self.fresh_seq) + 1
+        ensures result.len() > 0
+
+    pub fn put_str_lit(mut self, s: str) -> i64
+        ensures self.len() == old(self.len()) + s.len() + 2
+
+    pub fn to_tokens(self) -> TokenStream ! EmitError
+        requires self.indent_depth == 0 else EmitError.UnbalancedBlock
+        ensures result.byte_len == self.len()
 }
 ```
 
@@ -71,5 +100,27 @@ test "EmitBuf code emission, identifier hygiene, and indentation checks" {
     assert(bad_ident is Err(EmitError.InvalidIdent))
     val bad_ind = eb.indent(-1)
     assert(bad_ind is Err(EmitError.InvalidIndent))
+}
+
+test "EmitBuf Stage 2 block delimiters, fresh identifiers, string literals, and token conversion" {
+    var eb = EmitBuf.new()
+    val bad_end0 = eb.end_block()
+    assert(bad_end0 is Err(EmitError.UnbalancedBlock))
+
+    val b1 = eb.begin_block("fn demo()")
+    assert(b1 == 12)
+    val unbal_toks = eb.to_tokens()
+    assert(unbal_toks is Err(EmitError.UnbalancedBlock))
+
+    val id1 = eb.fresh_ident("tmp")
+    assert(id1.eq_str("tmp"))
+    val sl1 = eb.put_str_lit("ok")
+    assert(sl1 == 16)
+    val e1 = eb.end_block()!
+    assert(e1 == 18)
+
+    val ts = eb.to_tokens()!
+    assert(ts.byte_len == 18)
+    assert(ts.count == 1)
 }
 ```

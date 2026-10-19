@@ -46,6 +46,23 @@ pub fn sat_i64_to_i32(x: i64) -> i32
 
 pub fn trunc_i64_to_u8(x: i64) -> u8
     ensures result >= 0 && result <= 255
+
+pub fn trunc_i64_to_u16(x: i64) -> u16
+    ensures result >= 0 && result <= 65535
+
+pub fn trunc_i64_to_u32(x: i64) -> u32
+    ensures result >= 0 && result <= 4294967295
+
+pub fn try_u64_to_i64(x: u64) -> i64 ! CastError
+    requires x <= 9223372036854775807 else CastError.OutOfRange
+    ensures result >= 0
+
+pub fn try_f64_to_i64(x: f64) -> i64 ! CastError
+    requires x == x && x >= -9223372036854775808.0 && x < 9223372036854775808.0 else CastError.FloatOverflow
+
+pub fn i64_to_f64_lossy(x: i64) -> f64
+
+pub fn f64_to_f32_lossy(x: f64) -> f32
 ```
 
 ```jenny_test
@@ -64,6 +81,10 @@ test "EX-STD-PRIM-CAST-01: checked narrowing conversions succeed within scalar b
     assert(v_u32 == 3000000000)
     val v_usz = try_i64_to_usize(1024)!
     assert(v_usz == 1024)
+    val v_i64_from_u64 = try_u64_to_i64(123456)!
+    assert(v_i64_from_u64 == 123456)
+    val v_i64_from_f64 = try_f64_to_i64(-1024.75)!
+    assert(v_i64_from_f64 == -1024)
 }
 
 test "EX-STD-PRIM-CAST-02: checked narrowing rejects overflow and saturating/truncating conversions clamp or mask" {
@@ -73,10 +94,20 @@ test "EX-STD-PRIM-CAST-02: checked narrowing rejects overflow and saturating/tru
     assert(bad_u8 is Err(CastError.OutOfRange))
     val bad_usz = try_i64_to_usize(-5)
     assert(bad_usz is Err(CastError.NegativeToUnsigned))
+    val hi_u64: u64 = (9223372036854775807).as<u64>() + (1).as<u64>()
+    val bad_u64 = try_u64_to_i64(hi_u64)
+    assert(bad_u64 is Err(CastError.OutOfRange))
+    val bad_f64 = try_f64_to_i64(100000000000000000000.0)
+    assert(bad_f64 is Err(CastError.FloatOverflow))
 
     assert(sat_i64_to_u8(-20) == 0)
     assert(sat_i64_to_u8(300) == 255)
     assert(sat_i64_to_i32(5000000000) == 2147483647)
     assert(trunc_i64_to_u8(258) == 2)
+    assert(trunc_i64_to_u16(65539) == 3)
+    assert(trunc_i64_to_u32(4294967300) == 4)
+    val fl64: f64 = i64_to_f64_lossy(42)
+    val fl32: f32 = f64_to_f32_lossy(fl64)
+    assert(fl32.as<i64>() == 42)
 }
 ```

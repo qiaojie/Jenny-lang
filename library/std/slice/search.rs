@@ -54,3 +54,24 @@ pub fn search_min_index(xs: &[i64]) -> Result<i64, SliceError> {
     }
     Ok(best_idx as i64)
 }
+
+pub fn search_binary(xs: &[i64], value: i64) -> Result<i64, SliceError> {
+    xs.binary_search(&value).map(|i| i as i64).map_err(|_| SliceError::NotFound)
+}
+
+pub fn search_lower_bound(xs: &[i64], value: i64) -> i64 {
+    xs.partition_point(|&x| x < value) as i64
+}
+
+pub fn search_upper_bound(xs: &[i64], value: i64) -> i64 {
+    xs.partition_point(|&x| x <= value) as i64
+}
+
+pub fn search_partition_point<F: Fn(i64) -> bool>(xs: &[i64], pred: F) -> i64 {
+    xs.partition_point(|&x| pred(x)) as i64
+}
+
+pub fn search_position_by<F: Fn(i64) -> bool>(xs: &[i64], pred: F) -> Option<i64> {
+    xs.iter().position(|&x| pred(x)).map(|i| i as i64)
+}
+

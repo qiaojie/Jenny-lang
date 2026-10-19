@@ -64,4 +64,74 @@ impl SeededRng {
         val r = self.next_u64()
         return lo + (r % span)
     }
+
+    pub fn below(mut self, bound: u64) -> u64 ! RandError {
+        val threshold = ((0 as u64) - bound) % bound
+        while true {
+            val r = self.next_u64()
+            if r >= threshold {
+                return r % bound
+            }
+        }
+        return 0 as u64
+    }
+
+    pub fn range_i64(mut self, lo: i64, hi: i64) -> i64 ! RandError {
+        val span = (hi - lo) as u64
+        val r = self.below(span)!
+        return lo + r.as<i64>()
+    }
+
+    pub fn shuffle_index(mut self, i: i64) -> i64 ! RandError {
+        val bound = (i + 1) as u64
+        val r = self.below(bound)!
+        return r.as<i64>()
+    }
+
+    pub fn fill_u64(mut self, mut buf: []u64) -> i64 {
+        val n = buf.len()
+        var idx: i64 = 0
+        while idx < n {
+            buf[idx] = self.next_u64()
+            idx = idx + 1
+        }
+        return n
+    }
+
+    pub fn fork(mut self) -> SeededRng {
+        val child_seed = self.next_u64()
+        return SeededRng.from_seed(child_seed)
+    }
+
+    pub fn jump(mut self) -> i64 {
+        val j0: u64 = 0x180ec6d33cfd0aba
+        val j1: u64 = 0xd5a61266f0c9392c
+        val j2: u64 = 0xa9582618e03fc9aa
+        val j3: u64 = 0x39abdc4529b1661c
+        var a0: u64 = 0 as u64
+        var a1: u64 = 0 as u64
+        var a2: u64 = 0 as u64
+        var a3: u64 = 0 as u64
+        var w: i64 = 0
+        while w < 4 {
+            val mask = if w == 0 { j0 } else { if w == 1 { j1 } else { if w == 2 { j2 } else { j3 } } }
+            var b: u64 = 0 as u64
+            while b < (64 as u64) {
+                if (mask & ((1 as u64) << b)) != (0 as u64) {
+                    a0 = a0 ^ self.s0
+                    a1 = a1 ^ self.s1
+                    a2 = a2 ^ self.s2
+                    a3 = a3 ^ self.s3
+                }
+                val _ = self.next_u64()
+                b = b + (1 as u64)
+            }
+            w = w + 1
+        }
+        self.s0 = a0
+        self.s1 = a1
+        self.s2 = a2
+        self.s3 = a3
+        return 0
+    }
 }

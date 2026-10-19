@@ -50,3 +50,31 @@ pub fn sat_i64_to_i32(x: i64) -> i32 {
 pub fn trunc_i64_to_u8(x: i64) -> u8 {
     (x & 0xFF) as u8
 }
+
+pub fn trunc_i64_to_u16(x: i64) -> u16 {
+    (x & 0xFFFF) as u16
+}
+
+pub fn trunc_i64_to_u32(x: i64) -> u32 {
+    (x & 0xFFFF_FFFF) as u32
+}
+
+pub fn try_u64_to_i64(x: u64) -> Result<i64, CastError> {
+    i64::try_from(x).map_err(|_| CastError::OutOfRange)
+}
+
+pub fn try_f64_to_i64(x: f64) -> Result<i64, CastError> {
+    if x.is_nan() || x < (i64::MIN as f64) || x >= 9223372036854775808.0 {
+        Err(CastError::FloatOverflow)
+    } else {
+        Ok(x as i64)
+    }
+}
+
+pub fn i64_to_f64_lossy(x: i64) -> f64 {
+    x as f64
+}
+
+pub fn f64_to_f32_lossy(x: f64) -> f32 {
+    x as f32
+}

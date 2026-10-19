@@ -58,4 +58,35 @@ impl EntropyRng {
         }
         Ok(buf.len() as i64)
     }
+
+    pub fn range_u64(&mut self, lo: u64, hi: u64) -> Result<u64, RandError> {
+        if !self.is_open {
+            return Err(RandError::EntropyUnavailable);
+        }
+        if lo >= hi {
+            return Err(RandError::EmptyRange);
+        }
+        let span = hi - lo;
+        let threshold = span.wrapping_neg() % span;
+        loop {
+            let r = self.next_u64()?;
+            if r >= threshold {
+                return Ok(lo + (r % span));
+            }
+        }
+    }
+
+    pub fn next_f64(&mut self) -> Result<f64, RandError> {
+        let mant = self.next_u64()? >> 11;
+        Ok((mant as f64) / 9007199254740992.0)
+    }
+
+    pub fn fork_seeded(&mut self) -> Result<[u64; 4], RandError> {
+        let s = self.seed_u64()?;
+        Ok([s, s ^ 1, s ^ 2, s ^ 3])
+    }
+
+    pub fn available(&self) -> bool {
+        self.is_open
+    }
 }

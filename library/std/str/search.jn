@@ -1,5 +1,9 @@
 module std_str_search
 
+import std::rt::intrinsics
+import std::mem::raw_buf
+import std::str::string_buf
+
 fn is_ascii_ws(b: i64) -> bool {
     return b == 32 || (b >= 9 && b <= 13)
 }
@@ -142,4 +146,129 @@ pub fn str_strip_suffix(s: str, suffix: str) -> str ! SearchError {
         raise SearchError.NotFound
     }
     return s.sub_str(0, slen - suflen)
+}
+
+pub fn str_split_once(s: str, delim: str) -> SplitPair ! SearchError {
+    val pos = str_find(s, delim, 0)!
+    if pos < 0 {
+        raise SearchError.NotFound
+    }
+    val dlen = delim.len()
+    val slen = s.len()
+    val l = s.sub_str(0, pos)
+    val r = s.sub_str(pos + dlen, slen - pos - dlen)
+    return SplitPair { left: l, right: r }
+}
+
+pub fn str_split(s: str, delim: str) -> SplitIter ! SearchError {
+    val matches = str_count_matches(s, delim)
+    val segs = matches + 1
+    val pos = str_find(s, delim, 0)!
+    val fp: str = if pos >= 0 { s.sub_str(0, pos) } else { s }
+    return SplitIter { raw: s, delim: delim, cur_pos: 0, limit: 0, mode: 0, count: segs, first_part: fp }
+}
+
+pub fn str_splitn(s: str, delim: str, limit: i64) -> SplitIter ! SearchError {
+    val matches = str_count_matches(s, delim)
+    val raw_segs = matches + 1
+    val segs = if raw_segs > limit { limit } else { raw_segs }
+    val pos = str_find(s, delim, 0)!
+    val fp: str = if limit == 1 || pos < 0 { s } else { s.sub_str(0, pos) }
+    return SplitIter { raw: s, delim: delim, cur_pos: 0, limit: limit, mode: 1, count: segs, first_part: fp }
+}
+
+pub fn str_rsplit(s: str, delim: str) -> SplitIter ! SearchError {
+    val matches = str_count_matches(s, delim)
+    val segs = matches + 1
+    val rpos = str_rfind(s, delim)
+    val dlen = delim.len()
+    val slen = s.len()
+    val fp: str = if rpos >= 0 { s.sub_str(rpos + dlen, slen - rpos - dlen) } else { s }
+    return SplitIter { raw: s, delim: delim, cur_pos: slen, limit: 0, mode: 2, count: segs, first_part: fp }
+}
+
+pub fn str_lines(s: str) -> SplitIter {
+    val slen = s.len()
+    if slen == 0 {
+        return SplitIter { raw: s, delim: "\n", cur_pos: 0, limit: 0, mode: 3, count: 0, first_part: "" }
+    }
+    var eff_len: i64 = slen
+    if s.byte_at(eff_len - 1) == 10 {
+        eff_len = eff_len - 1
+    }
+    var lines: i64 = 1
+    var first_end: i64 = -1
+    var i: i64 = 0
+    while i < eff_len {
+        if s.byte_at(i) == 10 {
+            if first_end < 0 {
+                first_end = i
+            }
+            lines = lines + 1
+        }
+        i = i + 1
+    }
+    if first_end < 0 {
+        first_end = eff_len
+    }
+    if first_end > 0 && s.byte_at(first_end - 1) == 13 {
+        first_end = first_end - 1
+    }
+    val fp = s.sub_str(0, first_end)
+    return SplitIter { raw: s, delim: "\n", cur_pos: 0, limit: 0, mode: 3, count: lines, first_part: fp }
+}
+
+pub fn str_split_whitespace(s: str) -> SplitIter {
+    val n = s.len()
+    var i: i64 = 0
+    var count: i64 = 0
+    var fp: str = ""
+    while i < n {
+        while i < n && is_ascii_ws(s.byte_at(i)) {
+            i = i + 1
+        }
+        if i < n {
+            val start = i
+            while i < n && !is_ascii_ws(s.byte_at(i)) {
+                i = i + 1
+            }
+            if count == 0 {
+                fp = s.sub_str(start, i - start)
+            }
+            count = count + 1
+        }
+    }
+    return SplitIter { raw: s, delim: " ", cur_pos: 0, limit: 0, mode: 4, count: count, first_part: fp }
+}
+
+pub fn str_replacen(s: str, from: str, to: str, limit: i64, mut out: StringBuf) -> i64 ! SearchError {
+    val slen = s.len()
+    val flen = from.len()
+    var cur: i64 = 0
+    var replaced: i64 = 0
+    while replaced < limit && cur + flen <= slen {
+        val pos = str_find(s, from, cur)!
+        if pos < 0 {
+            val tail = s.sub_str(cur, slen - cur)
+            out.push_str(tail)!
+            return replaced
+        }
+        if pos > cur {
+            val mid = s.sub_str(cur, pos - cur)
+            out.push_str(mid)!
+        }
+        out.push_str(to)!
+        replaced = replaced + 1
+        cur = pos + flen
+    }
+    if cur < slen {
+        val rest = s.sub_str(cur, slen - cur)
+        out.push_str(rest)!
+    }
+    return replaced
+}
+
+pub fn str_replace(s: str, from: str, to: str, mut out: StringBuf) -> i64 ! SearchError {
+    val n = str_replacen(s, from, to, s.len() + 1, mut out)!
+    return n
 }

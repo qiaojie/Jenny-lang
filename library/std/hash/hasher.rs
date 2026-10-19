@@ -50,6 +50,26 @@ impl Hasher {
     pub fn reset(&mut self) {
         self.state = self.seed;
     }
+
+    pub fn write_u16(&mut self, v: u16) {
+        for &b in &v.to_le_bytes() {
+            self.write_u8(b);
+        }
+    }
+
+    pub fn write_bool(&mut self, v: bool) {
+        self.write_u8(if v { 1 } else { 0 });
+    }
+
+    pub fn write_str(&mut self, s: &str) {
+        self.write_bytes(s.as_bytes());
+        self.write_u8(0xFF);
+    }
+
+    pub fn write_len_prefix(&mut self, n: i64) {
+        debug_assert!(n >= 0);
+        self.write_u64(n as u64);
+    }
 }
 
 impl Hash {
@@ -62,8 +82,15 @@ impl BuildHasher {
     pub fn build_hasher(&self) -> Hasher {
         Hasher { state: self.seed, seed: self.seed }
     }
+
+    pub fn hash_one(&self, value: Hash) -> u64 {
+        let mut h = self.build_hasher();
+        value.hash_into(&mut h);
+        h.finish()
+    }
 }
 
 pub fn hasher_combine(seed: u64, h: u64) -> u64 {
     seed ^ h.wrapping_add(0x9E3779B97F4A7C15).wrapping_add(seed << 6).wrapping_add(seed >> 2)
 }
+

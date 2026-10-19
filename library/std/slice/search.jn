@@ -125,3 +125,75 @@ pub fn search_min_index(xs: []i64) -> i64 ! SliceError {
     }
     return best_idx
 }
+
+pub fn search_binary(xs: []i64, value: i64) -> i64 ! SliceError {
+    var lo: i64 = 0
+    var hi: i64 = xs.len()
+    while lo < hi {
+        val mid: i64 = lo + (hi - lo) / 2
+        val v: i64 = xs[mid]
+        if v == value {
+            return mid
+        }
+        if v < value {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    raise SliceError.NotFound
+}
+
+pub fn search_lower_bound(xs: []i64, value: i64) -> i64 {
+    var lo: i64 = 0
+    var hi: i64 = xs.len()
+    while lo < hi {
+        val mid: i64 = lo + (hi - lo) / 2
+        if xs[mid] < value {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+pub fn search_upper_bound(xs: []i64, value: i64) -> i64 {
+    var lo: i64 = 0
+    var hi: i64 = xs.len()
+    while lo < hi {
+        val mid: i64 = lo + (hi - lo) / 2
+        if xs[mid] <= value {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+pub fn search_partition_point(xs: []i64, pred: fn(i64) -> bool) -> i64 {
+    var lo: i64 = 0
+    var hi: i64 = xs.len()
+    while lo < hi {
+        val mid: i64 = lo + (hi - lo) / 2
+        if pred(xs[mid]) {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+pub fn search_position_by(xs: []i64, pred: fn(i64) -> bool) -> i64? {
+    var i: i64 = 0
+    while i < xs.len() {
+        if pred(xs[i]) {
+            return some(i)
+        }
+        i = i + 1
+    }
+    return none
+}
+

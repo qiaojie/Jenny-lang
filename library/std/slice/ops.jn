@@ -64,3 +64,71 @@ pub fn slice_copy_from(mut dst: []i64, src: []i64) -> void ! SliceError {
     }
     return
 }
+
+fn reverse_range(mut xs: []i64, lo_in: i64, hi_in: i64) -> void {
+    var lo = lo_in
+    var hi = hi_in - 1
+    while lo < hi {
+        val tmp = xs[lo]
+        xs[lo] = xs[hi]
+        xs[hi] = tmp
+        lo = lo + 1
+        hi = hi - 1
+    }
+    return
+}
+
+pub fn slice_chunk_count(xs: []i64, size: i64) -> i64 ! SliceError {
+    val n = xs.len()
+    if n == 0 {
+        return 0
+    }
+    return (n + size - 1) / size
+}
+
+pub fn slice_chunk_bounds(xs: []i64, size: i64, chunk_idx: i64) -> (i64, i64) ! SliceError {
+    val n = xs.len()
+    val start = chunk_idx * size
+    if start >= n {
+        raise SliceError.IndexOutOfRange
+    }
+    val end_raw = start + size
+    val end_idx = if end_raw <= n { end_raw } else { n }
+    return (start, end_idx)
+}
+
+pub fn slice_window_count(xs: []i64, size: i64) -> i64 ! SliceError {
+    val n = xs.len()
+    if n < size {
+        return 0
+    }
+    return n - size + 1
+}
+
+pub fn slice_window_at(xs: []i64, size: i64, start: i64) -> []i64 ! SliceError {
+    return xs.sub_slice(start, start + size)
+}
+
+pub fn slice_rotate_left(mut xs: []i64, k: i64) -> void ! SliceError {
+    val n = xs.len()
+    if k == 0 || k == n {
+        return
+    }
+    reverse_range(mut xs, 0, k)
+    reverse_range(mut xs, k, n)
+    reverse_range(mut xs, 0, n)
+    return
+}
+
+pub fn slice_rotate_right(mut xs: []i64, k: i64) -> void ! SliceError {
+    val n = xs.len()
+    if k == 0 || k == n {
+        return
+    }
+    val split = n - k
+    reverse_range(mut xs, 0, split)
+    reverse_range(mut xs, split, n)
+    reverse_range(mut xs, 0, n)
+    return
+}
+

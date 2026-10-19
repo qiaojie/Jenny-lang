@@ -239,6 +239,44 @@ export function emitExampleRunnersAndFuzzSuite(
         }
         const explTy = mDecl[2] ? mDecl[2].trim() : null;
         const rhs = mDecl[3].trim();
+        const mCl2 = /^fn\(\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*,\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*\)(?:\s*->\s*[A-Za-z0-9_]+)?\s*=>\s*(.+)$/.exec(rhs);
+        const mCl1 = /^fn\(\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*\)(?:\s*->\s*([A-Za-z0-9_]+))?\s*=>\s*(.+)$/.exec(rhs);
+        if (mCl2) {
+          const [pA, pB, cBodyRaw] = [mCl2[1], mCl2[2], mCl2[3].trim()];
+          const cid = `ex_${idx}_${bIdx}`;
+          const cBodyTrans = translateExpr(cBodyRaw, ast, null, null, exPtrVars, exVarTypes);
+          liftedClosuresDefs.push(
+            `typedef struct _JnClosureEnv_${cid} { int64_t _unused; } _JnClosureEnv_${cid};`,
+            `static int64_t _jn_closure_call_${cid}(const void* _raw_env, int64_t ${pA}, int64_t ${pB}) { (void)_raw_env; return ${cBodyTrans}; }`,
+            "",
+          );
+          exVarTypes[vname] = "fn(i64, i64) -> i64";
+          out.push(
+            `    _JnClosureEnv_${cid} _cenv_${cid} = (_JnClosureEnv_${cid}){ ._unused = 0 };`,
+            `    JnFn_i64_i64_to_i64 ${vname} = ((JnFn_i64_i64_to_i64){ .env = &_cenv_${cid}, .call = _jn_closure_call_${cid} });`,
+          );
+          bIdx += 1;
+          continue;
+        }
+        if (mCl1) {
+          const [pX, retTyRaw, cBodyRaw] = [mCl1[1], (mCl1[2] || "i64").trim(), mCl1[3].trim()];
+          const cid = `ex_${idx}_${bIdx}`;
+          const cBodyTrans = translateExpr(cBodyRaw, ast, null, null, exPtrVars, exVarTypes);
+          const cRet = retTyRaw === "bool" ? "bool" : "int64_t";
+          const fnStruct = retTyRaw === "bool" ? "JnFn_i64_to_bool" : "JnFn_i64_to_i64";
+          liftedClosuresDefs.push(
+            `typedef struct _JnClosureEnv_${cid} { int64_t _unused; } _JnClosureEnv_${cid};`,
+            `static ${cRet} _jn_closure_call_${cid}(const void* _raw_env, int64_t ${pX}) { (void)_raw_env; return ${cBodyTrans}; }`,
+            "",
+          );
+          exVarTypes[vname] = retTyRaw === "bool" ? "fn(i64) -> bool" : "fn(i64) -> i64";
+          out.push(
+            `    _JnClosureEnv_${cid} _cenv_${cid} = (_JnClosureEnv_${cid}){ ._unused = 0 };`,
+            `    ${fnStruct} ${vname} = ((${fnStruct}){ .env = &_cenv_${cid}, .call = _jn_closure_call_${cid} });`,
+          );
+          bIdx += 1;
+          continue;
+        }
         const mStructLit = /^([A-Za-z_][A-Za-z0-9_]*)\s*\{(.*)\}$/.exec(rhs);
         let cRhs = translateExpr(rhs, ast, null, null, exPtrVars, exVarTypes);
         const fnPrefix = cRhs.split("(")[0].trim();
@@ -256,10 +294,12 @@ export function emitExampleRunnersAndFuzzSuite(
           if (isStructPtrType(explTy)) {
             exPtrVars.add(vname);
           }
-          if ((explTy === "[]i64" || explTy === "[]u8") && rhs.startsWith("[") && rhs.endsWith("]")) {
+          if (/^\[\d+\]/.test(explTy) && rhs.startsWith("[") && rhs.endsWith("]")) {
+            cRhs = `((${cTy}){ .elems = { ${rhs.slice(1, -1)} } })`;
+          } else if ((explTy === "[]i64" || explTy === "[]u8" || explTy === "[]u64") && rhs.startsWith("[") && rhs.endsWith("]")) {
             const inner = rhs.slice(1, -1).trim();
-            const elemC = explTy === "[]u8" ? "uint8_t" : "int64_t";
-            const sliceC = explTy === "[]u8" ? "JnSlice_u8" : "JnSlice_i64";
+            const elemC = explTy === "[]u8" ? "uint8_t" : explTy === "[]u64" ? "uint64_t" : "int64_t";
+            const sliceC = explTy === "[]u8" ? "JnSlice_u8" : explTy === "[]u64" ? "JnSlice_u64" : "JnSlice_i64";
             if (!inner) {
               cRhs = `((${sliceC}){ .ptr = NULL, .len = 0 })`;
             } else {
@@ -356,6 +396,10 @@ export function emitExampleRunnersAndFuzzSuite(
         const cPty = mapCType(p.ty);
         if (p.ty === "bool") {
           out.push(`        ${cPty} ${p.name} = (_i + ${pIdx}) % 2 == 0;`);
+        } else if (p.ty === "char") {
+          out.push(
+            `        ${cPty} ${p.name} = (${cPty})((_seed * 0x2545F4914F6CDD1DULL) % 128ULL);`,
+          );
         } else {
           out.push(
             `        ${cPty} ${p.name} = (${cPty})((_i < 16) ? _bvals[(_i + ${pIdx} * 3) & 15] : (int64_t)((_seed * 0x2545F4914F6CDD1DULL) % 120ULL) - 20);`,

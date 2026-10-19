@@ -33,3 +33,23 @@ pub fn u16_from_be_bytes(b0: u8, b1: u8) -> u16 {
 pub fn u32_to_le_bytes(val: u32) -> [u8; 4] {
     val.to_le_bytes()
 }
+
+pub fn u32_from_le_bytes(bytes: [u8; 4]) -> u32 {
+    u32::from_le_bytes(bytes)
+}
+
+pub fn u32_to_be_bytes(val: u32) -> [u8; 4] {
+    val.to_be_bytes()
+}
+
+pub fn u32_from_be_bytes(bytes: [u8; 4]) -> u32 {
+    u32::from_be_bytes(bytes)
+}
+
+pub fn u64_to_le_bytes(val: u64) -> [u8; 8] {
+    val.to_le_bytes()
+}
+
+pub fn u64_from_le_bytes(bytes: [u8; 8]) -> u64 {
+    u64::from_le_bytes(bytes)
+}

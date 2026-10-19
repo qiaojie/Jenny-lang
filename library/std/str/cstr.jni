@@ -33,6 +33,23 @@ impl CStr {
     pub fn interior_nul_pos(s: str) -> i64
         effects []
         ensures result >= -1 && result < s.len()
+
+    pub fn from_ptr_checked(p: *u8, max_len: i64) -> CStr ! CStrError
+        effects []
+        requires max_len >= 0 else CStrError.OutOfRange
+        ensures result.byte_len >= 0 && result.byte_len < max_len
+
+    pub fn len(self) -> i64
+        effects []
+        ensures result == self.byte_len && result >= 0
+
+    pub fn to_str(self) -> str ! CStrError
+        effects []
+        ensures result.len() == self.byte_len
+
+    pub fn to_cstring(self) -> CString
+        effects []
+        ensures result.byte_len == self.byte_len
 }
 
 impl CString {
@@ -62,6 +79,10 @@ impl CString {
     pub fn drop_cstring(own self) -> i64
         effects [Mutate]
         ensures result == 0
+
+    pub fn as_cstr(self) -> CStr
+        effects []
+        ensures result.byte_len == self.byte_len
 }
 ```
 
@@ -81,5 +102,34 @@ test "EX-STD-STR-CSTR-01: CString.from_str_checked, new_empty, len, is_empty, as
     val s = cs.to_str()!
     assert(s == "jenny_c_abi")
     assert(cs.drop_cstring() == 0)
+}
+
+test "EX-STD-STR-CSTR-02: Stage 2 CString.as_cstr, CStr.len, CStr.to_str, CStr.to_cstring, and CStr.from_ptr_checked" {
+    val cs = CString.from_str_checked("ffi_bridge")!
+    val view = cs.as_cstr()
+    assert(view.len() == 10)
+    val vs = view.to_str()!
+    assert(vs == "ffi_bridge")
+
+    val cloned = view.to_cstring()
+    assert(cloned.len() == 10)
+    val cls = cloned.to_str()!
+    assert(cls == "ffi_bridge")
+    assert(cloned.drop_cstring() == 0)
+    assert(cs.drop_cstring() == 0)
+
+    val empty = CString.new_empty()
+    val p = empty.as_ptr()
+    val checked = CStr.from_ptr_checked(p, 8)!
+    assert(checked.len() == 0)
+    val chs = checked.to_str()!
+    assert(chs == "")
+
+    val missing = CStr.from_ptr_checked(p, 0)
+    assert(missing is Err(CStrError.MissingNul))
+
+    val oob = CStr.from_ptr_checked(p, -1)
+    assert(oob is Err(CStrError.OutOfRange))
+    assert(empty.drop_cstring() == 0)
 }
 ```

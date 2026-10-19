@@ -16,6 +16,15 @@ pub struct EntropyRng {
     pub counter: u64 = 0
 }
 
+pub struct SeededRng {
+    pub s0: u64 = 1
+    pub s1: u64 = 2
+    pub s2: u64 = 3
+    pub s3: u64 = 4
+
+    invariant self.s0 != 0 || self.s1 != 0 || self.s2 != 0 || self.s3 != 0
+}
+
 impl EntropyRng {
     pub fn open() -> EntropyRng ! RandError
         effects [IO]
@@ -44,6 +53,26 @@ impl EntropyRng {
     pub fn seed_u64(mut self) -> u64 ! RandError
         effects [IO, Mutate]
         requires self.is_open else RandError.EntropyUnavailable
+
+    pub fn range_u64(mut self, lo: u64, hi: u64) -> u64 ! RandError
+        effects [IO, Mutate]
+        requires self.is_open else RandError.EntropyUnavailable
+        requires lo < hi else RandError.EmptyRange
+        ensures result >= lo && result < hi
+
+    pub fn next_f64(mut self) -> f64 ! RandError
+        effects [IO, Mutate]
+        requires self.is_open else RandError.EntropyUnavailable
+        ensures result >= 0.0 && result < 1.0
+
+    pub fn fork_seeded(mut self) -> SeededRng ! RandError
+        effects [IO, Mutate]
+        requires self.is_open else RandError.EntropyUnavailable
+        ensures result.s0 != 0 || result.s1 != 0 || result.s2 != 0 || result.s3 != 0
+
+    pub fn available(self) -> bool
+        effects []
+        ensures result == self.is_open
 }
 ```
 
@@ -67,7 +96,26 @@ test "EX-STD-RAND-ENTROPY-01: EntropyRng open, next_u64, next_u32, next_bool, se
 
 test "EX-STD-RAND-ENTROPY-02: EntropyRng closed handle rejects next_u64 with EntropyUnavailable" {
     var closed_er = EntropyRng { is_open: false, counter: 0 as u64 }
+    assert(!closed_er.available())
     val res = closed_er.next_u64()
     assert(res is Err(RandError.EntropyUnavailable))
+}
+
+test "EX-STD-RAND-ENTROPY-03: Stage 2 range_u64, next_f64, fork_seeded, and available" {
+    var er = EntropyRng.open()!
+    assert(er.available())
+
+    val rv = er.range_u64(10 as u64, 50 as u64)!
+    assert(rv >= (10 as u64) && rv < (50 as u64))
+
+    val fv = er.next_f64()!
+    assert(fv >= 0.0 && fv < 1.0)
+
+    val child = er.fork_seeded()!
+    assert(child.s0 != (0 as u64) || child.s1 != (0 as u64))
+
+    val bad_range = er.range_u64(50 as u64, 10 as u64)
+    assert(bad_range is Err(RandError.EmptyRange))
+    er.close()
 }
 ```

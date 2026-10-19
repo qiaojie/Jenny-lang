@@ -5,6 +5,16 @@
 ```jenny_decl
 module std.hash.siphash
 
+pub error HashError {
+    InvalidKeyLen
+}
+
+pub struct Hasher {
+    state: u64,
+    seed: u64,
+    invariant self.state >= 0
+}
+
 pub struct SipKey {
     k0: u64,
     k1: u64,
@@ -12,6 +22,8 @@ pub struct SipKey {
 }
 
 pub struct SipHasher13 {
+    k0: u64 = 0,
+    k1: u64 = 0,
     v0: u64,
     v1: u64,
     v2: u64,
@@ -26,6 +38,10 @@ impl SipKey {
     pub fn from_u64s(k0: u64, k1: u64) -> SipKey
         effects []
         ensures result.k0 == k0 && result.k1 == k1
+
+    pub fn from_bytes(bytes: []u8) -> SipKey ! HashError
+        effects []
+        requires bytes.len() == 16 else HashError.InvalidKeyLen
 }
 
 impl SipHasher13 {
@@ -42,14 +58,27 @@ impl SipHasher13 {
     pub fn write_u64(mut self, v: u64) -> void
         effects []
 
+    pub fn write_i64(mut self, v: i64) -> void
+        effects []
+
     pub fn write_bytes(mut self, data: []u8) -> void
         effects []
 
     pub fn finish(self) -> u64
         effects []
+
+    pub fn reset(mut self) -> void
+        effects []
+        ensures self.ntail == 0 && self.total_len == 0
+
+    pub fn as_hasher(own self) -> Hasher
+        effects []
 }
 
 pub fn sip13_hash_bytes(key: SipKey, data: []u8) -> u64
+    effects []
+
+pub fn sip13_hash_u64(key: SipKey, v: u64) -> u64
     effects []
 ```
 
@@ -75,5 +104,24 @@ test "SipHasher13 write_u64 and key sensitivity" {
     h1.write_u64(0x1122334455667788)
     h2.write_u64(0x1122334455667788)
     assert(h1.finish() != h2.finish())
+}
+
+test "Stage 2 SipKey.from_bytes, SipHasher13.reset, write_i64, sip13_hash_u64, and as_hasher" {
+    val kb: []u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    val key = SipKey.from_bytes(kb)!
+    val expected_key = SipKey.from_u64s(0x0706050403020100, 0x0F0E0D0C0B0A0908)
+    assert(key.k0 == expected_key.k0 && key.k1 == expected_key.k1)
+    val bad_kb: []u8 = [1, 2, 3]
+    val bad_res = SipKey.from_bytes(bad_kb)
+    assert(bad_res is Err(HashError.InvalidKeyLen))
+    var h = SipHasher13.new_with_key(key)
+    h.write_i64(42)
+    val h42: u64 = h.finish()
+    assert(h42 == sip13_hash_u64(key, 42))
+    h.reset()
+    h.write_u64(42)
+    assert(h.finish() == h42)
+    val boxed = h.as_hasher()
+    assert(boxed.state == h42)
 }
 ```

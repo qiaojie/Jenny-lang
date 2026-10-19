@@ -54,3 +54,46 @@ pub fn f64_min(a: f64, b: f64) -> f64 {
 pub fn f64_max(a: f64, b: f64) -> f64 {
     a.max(b)
 }
+
+#[inline]
+pub fn to_bits(x: f64) -> u64 {
+    x.to_bits()
+}
+
+#[inline]
+pub fn from_bits(bits: u64) -> f64 {
+    f64::from_bits(bits)
+}
+
+#[inline]
+pub fn is_infinite(x: f64) -> bool {
+    x.is_infinite()
+}
+
+#[inline]
+pub fn f64_signum(x: f64) -> f64 {
+    x.signum()
+}
+
+#[inline]
+pub fn f64_clamp(x: f64, lo: f64, hi: f64) -> Result<f64, MathError> {
+    if lo.is_nan() || hi.is_nan() || lo > hi {
+        return Err(MathError::InvalidRange);
+    }
+    if x.is_nan() {
+        return Ok(x);
+    }
+    if x < lo {
+        Ok(lo)
+    } else if x > hi {
+        Ok(hi)
+    } else {
+        Ok(x)
+    }
+}
+
+#[inline]
+pub fn f64_copysign(mag: f64, sign: f64) -> f64 {
+    mag.copysign(sign)
+}
+

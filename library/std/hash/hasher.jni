@@ -43,6 +43,19 @@ impl Hasher {
     pub fn reset(mut self) -> void
         effects []
         ensures self.state == self.seed
+
+    pub fn write_u16(mut self, v: u16) -> void
+        effects []
+
+    pub fn write_bool(mut self, v: bool) -> void
+        effects []
+
+    pub fn write_str(mut self, s: str) -> void
+        effects []
+
+    pub fn write_len_prefix(mut self, n: i64) -> void
+        effects []
+        requires n >= 0
 }
 
 impl Hash {
@@ -54,6 +67,9 @@ impl BuildHasher {
     pub fn build_hasher(self) -> Hasher
         effects []
         ensures result.seed == self.seed && result.state == self.seed
+
+    pub fn hash_one(self, value: Hash) -> u64
+        effects []
 }
 
 pub fn hasher_combine(seed: u64, h: u64) -> u64
@@ -84,5 +100,37 @@ test "Hasher write_u32 write_u64 write_i64 write_bytes and Hash.hash_into" {
     h2.write_u64(123456789)
     assert(h1.finish() == h2.finish())
     assert(hasher_combine(1, 2) != hasher_combine(2, 1))
+}
+
+test "Stage 2 Hasher write_u16, write_bool, write_str, write_len_prefix, and BuildHasher.hash_one" {
+    val bh = BuildHasher { seed: 0xCBF29CE484222325 }
+    var h1 = bh.build_hasher()
+    h1.write_u16(0x0201)
+    var h2 = bh.build_hasher()
+    h2.write_u8(1)
+    h2.write_u8(2)
+    assert(h1.finish() == h2.finish())
+    h1.reset()
+    h2.reset()
+    h1.write_bool(true)
+    h2.write_u8(1)
+    assert(h1.finish() == h2.finish())
+    h1.reset()
+    h2.reset()
+    h1.write_str("ab")
+    h1.write_str("c")
+    h2.write_str("a")
+    h2.write_str("bc")
+    assert(h1.finish() != h2.finish())
+    h1.reset()
+    h2.reset()
+    h1.write_len_prefix(5)
+    h2.write_u64(5)
+    assert(h1.finish() == h2.finish())
+    val item = Hash { value: 987654321 }
+    val one_h: u64 = bh.hash_one(item)
+    var h3 = bh.build_hasher()
+    item.hash_into(mut h3)
+    assert(one_h == h3.finish())
 }
 ```

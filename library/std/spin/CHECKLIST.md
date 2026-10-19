@@ -21,14 +21,14 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (进阶) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::spin::reflect`** | [`reflect.jni`](./reflect.jni) | `8 / 8` ✅ | `0 / 5` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **8 / 17** (`47.1%`) |
-| **`std::spin::tokens`** | [`tokens.jni`](./tokens.jni) | `8 / 8` ✅ | `0 / 5` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **8 / 17** (`47.1%`) |
-| **`std::spin::emit`** | [`emit.jni`](./emit.jni) | `8 / 8` ✅ | `0 / 5` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **8 / 16** (`50.0%`) |
-| **子域合计** | **3 个模块** | **`24 / 24` (100%)** | **`0 / 15` (0%)** | **`0 / 8` (0%)** | **`0 / 3` (0%)** | **`24 / 50` (`48.0%`)** |
+| **`std::spin::reflect`** | [`reflect.jni`](./reflect.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 3` ⏳ | `0 / 1` ⏳ | **13 / 17** (`76.5%`) |
+| **`std::spin::tokens`** | [`tokens.jni`](./tokens.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 3` ⏳ | `0 / 1` ⏳ | **13 / 17** (`76.5%`) |
+| **`std::spin::emit`** | [`emit.jni`](./emit.jni) | `8 / 8` ✅ | `5 / 5` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **13 / 16** (`81.3%`) |
+| **子域合计** | **3 个模块** | **`24 / 24` (100%)** | **`15 / 15` (100%)** | **`0 / 8` (0%)** | **`0 / 3` (0%)** | **`39 / 50` (`78.0%`)** |
 
 ---
 
-## 3. `std::spin::reflect` 四阶段 API 清单 (`8 / 17`)
+## 3. `std::spin::reflect` 四阶段 API 清单 (`13 / 17`)
 
 ### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
 * `[x]` `AstNode.kind(self) -> AstKind` — *契约：纯函数，`ensures result` 为 `AstKind` 的合法变体*
@@ -40,12 +40,12 @@
 * `[x]` `AstNode.attr(self, key: str) -> str?` — *契约：`ensures` 属性不存在时返回 `none`*
 * `[x]` `AstNode.parent(self) -> AstNode?` — *契约：`ensures` 根节点返回 `none`*
 
-### ⏳ Stage 2：结构体 / 枚举 / 函数签名反射 (`0 / 5` 待完成)
-* `[ ]` `StructInfo.field_count(self) -> i64` — *契约：`ensures result >= 0`*
-* `[ ]` `StructInfo.field_name(self, idx: i64) -> str ! ReflectError` — *契约：`requires idx >= 0 && idx < self.field_count() else ReflectError.IndexOutOfRange`*
-* `[ ]` `StructInfo.field_type(self, idx: i64) -> TypeRef ! ReflectError` — *契约：`requires idx >= 0 && idx < self.field_count() else ReflectError.IndexOutOfRange`*
-* `[ ]` `EnumInfo.variant_count(self) -> i64` — *契约：`ensures result >= 0`*
-* `[ ]` `FnInfo.param_count(self) -> i64` — *契约：`ensures result >= 0`；参数模式（只读 / `mut` / `own`）由 `FnInfo.param_mode` 区分*
+### ✅ Stage 2：结构体 / 枚举 / 函数签名反射 (`5 / 5` 已完成)
+* `[x]` `StructInfo.field_count(self) -> i64` — *契约：`ensures result >= 0`*
+* `[x]` `StructInfo.field_name(self, idx: i64) -> str ! ReflectError` — *契约：`requires idx >= 0 && idx < self.field_count() else ReflectError.IndexOutOfRange`*
+* `[x]` `StructInfo.field_type(self, idx: i64) -> TypeRef ! ReflectError` — *契约：`requires idx >= 0 && idx < self.field_count() else ReflectError.IndexOutOfRange`*
+* `[x]` `EnumInfo.variant_count(self) -> i64` — *契约：`ensures result >= 0`*
+* `[x]` `FnInfo.param_count(self) -> i64` — *契约：`ensures result >= 0`；参数模式（只读 / `mut` / `own`）由 `FnInfo.param_mode` 区分*
 
 ### ⏳ Stage 3：契约与效应反射 (`0 / 3` 待完成)
 * `[ ]` `FnInfo.param_mode(self, idx: i64) -> ParamMode ! ReflectError` — *契约：`requires idx >= 0 && idx < self.param_count() else ReflectError.IndexOutOfRange`*
@@ -57,7 +57,7 @@
 
 ---
 
-## 4. `std::spin::tokens` 四阶段 API 清单 (`8 / 17`)
+## 4. `std::spin::tokens` 四阶段 API 清单 (`13 / 17`)
 
 ### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
 * `[x]` `TokenStream.new() -> TokenStream` — *契约：`ensures result.len() == 0`*
@@ -69,12 +69,12 @@
 * `[x]` `Token.span(self) -> Span` — *契约：`ensures result.start <= result.end`*
 * `[x]` `Token.is_kind(self, kind: TokenKind) -> bool` — *契约：`ensures result == (self.kind() == kind)`*
 
-### ⏳ Stage 2：游标式消费与匹配 (`0 / 5` 待完成)
-* `[ ]` `TokenCursor.from_stream(s: TokenStream) -> TokenCursor` — *契约：`ensures result.pos() == 0`*
-* `[ ]` `TokenCursor.peek(self) -> Token?` — *契约：`ensures` 到达末尾返回 `none`，且不移动游标*
-* `[ ]` `TokenCursor.advance(mut self) -> Token ! TokenError` — *契约：`requires !self.at_end() else TokenError.UnexpectedEnd`，`ensures self.pos() == old(self.pos()) + 1`*
-* `[ ]` `TokenCursor.at_end(self) -> bool` — *契约：`ensures result == (self.pos() >= stream.len())`*
-* `[ ]` `TokenCursor.expect(mut self, kind: TokenKind) -> Token ! TokenError` — *契约：`requires` 下一个 Token 种类等于 `kind` else `TokenError.UnexpectedToken`*
+### ✅ Stage 2：游标式消费与匹配 (`5 / 5` 已完成)
+* `[x]` `TokenCursor.from_stream(s: TokenStream) -> TokenCursor` — *契约：`ensures result.pos() == 0`*
+* `[x]` `TokenCursor.peek(self) -> Token?` — *契约：`ensures` 到达末尾返回 `none`，且不移动游标*
+* `[x]` `TokenCursor.advance(mut self) -> Token ! TokenError` — *契约：`requires !self.at_end() else TokenError.UnexpectedEnd`，`ensures self.pos() == old(self.pos()) + 1`*
+* `[x]` `TokenCursor.at_end(self) -> bool` — *契约：`ensures result == (self.pos() >= stream.len())`*
+* `[x]` `TokenCursor.expect(mut self, kind: TokenKind) -> Token ! TokenError` — *契约：`requires` 下一个 Token 种类等于 `kind` else `TokenError.UnexpectedToken`*
 
 ### ⏳ Stage 3：分隔符平衡与子流切分 (`0 / 3` 待完成)
 * `[ ]` `TokenCursor.skip_balanced(mut self) -> i64 ! TokenError` — *契约：`requires` 当前为开分隔符 else `TokenError.UnexpectedToken`；`ensures` 括号配对完整*
@@ -86,7 +86,7 @@
 
 ---
 
-## 5. `std::spin::emit` 四阶段 API 清单 (`8 / 16`)
+## 5. `std::spin::emit` 四阶段 API 清单 (`13 / 16`)
 
 ### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
 * `[x]` `EmitBuf.new() -> EmitBuf` — *契约：`ensures result.len() == 0`*
@@ -98,12 +98,12 @@
 * `[x]` `EmitBuf.indent(mut self, levels: i64) -> i64 ! EmitError` — *契约：`requires levels >= 0 else EmitError.InvalidIndent`*
 * `[x]` `EmitBuf.as_str(self) -> str` — *契约：`ensures result.len() == self.len()`*
 
-### ⏳ Stage 2：代码块与卫生标识符 (`0 / 5` 待完成)
-* `[ ]` `EmitBuf.begin_block(mut self, header: str) -> i64` — *契约：`ensures` 输出 `header {` 并增加缩进层级*
-* `[ ]` `EmitBuf.end_block(mut self) -> i64 ! EmitError` — *契约：`requires` 当前缩进层级 > 0 else `EmitError.UnbalancedBlock`*
-* `[ ]` `EmitBuf.fresh_ident(mut self, prefix: str) -> str` — *契约：`ensures` 同一 `EmitBuf` 内永不重复，且不与用户标识符冲突*
-* `[ ]` `EmitBuf.put_str_lit(mut self, s: str) -> i64` — *契约：`ensures` 对引号与控制字符正确转义*
-* `[ ]` `EmitBuf.to_tokens(self) -> TokenStream ! EmitError` — *契约：`requires` 块已全部闭合 else `EmitError.UnbalancedBlock`；`ensures` 结果可被 `std::spin::tokens` 无损重解析*
+### ✅ Stage 2：代码块与卫生标识符 (`5 / 5` 已完成)
+* `[x]` `EmitBuf.begin_block(mut self, header: str) -> i64` — *契约：`ensures` 输出 `header {` 并增加缩进层级*
+* `[x]` `EmitBuf.end_block(mut self) -> i64 ! EmitError` — *契约：`requires` 当前缩进层级 > 0 else `EmitError.UnbalancedBlock`*
+* `[x]` `EmitBuf.fresh_ident(mut self, prefix: str) -> str` — *契约：`ensures` 同一 `EmitBuf` 内永不重复，且不与用户标识符冲突*
+* `[x]` `EmitBuf.put_str_lit(mut self, s: str) -> i64` — *契约：`ensures` 对引号与控制字符正确转义*
+* `[x]` `EmitBuf.to_tokens(self) -> TokenStream ! EmitError` — *契约：`requires` 块已全部闭合 else `EmitError.UnbalancedBlock`；`ensures` 结果可被 `std::spin::tokens` 无损重解析*
 
 ### ⏳ Stage 3：声明级生成辅助 (`0 / 2` 待完成)
 * `[ ]` `EmitBuf.put_fn_sig(mut self, name: str, params: str, ret: str) -> i64 ! EmitError` — *契约：`requires` `name` 为合法标识符 else `EmitError.InvalidIdent`；参数遵循 v2.0 `x: T` / `mut x: T` / `own x: T` 写法*

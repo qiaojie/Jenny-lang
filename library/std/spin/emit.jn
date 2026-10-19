@@ -15,7 +15,7 @@ fn digit_len_i64(v: i64) -> i64 {
 
 impl EmitBuf {
     pub fn new() -> EmitBuf {
-        return EmitBuf { byte_len: 0, indent_depth: 0, last_slice: "" }
+        return EmitBuf { byte_len: 0, indent_depth: 0, fresh_seq: 0, last_slice: "" }
     }
 
     pub fn len(self) -> i64 {
@@ -53,5 +53,37 @@ impl EmitBuf {
 
     pub fn as_str(self) -> str {
         return self.last_slice
+    }
+
+    pub fn begin_block(mut self, header: str) -> i64 {
+        self.last_slice = header
+        self.indent_depth = self.indent_depth + 1
+        self.byte_len = self.byte_len + header.len() + 3
+        return self.byte_len
+    }
+
+    pub fn end_block(mut self) -> i64 ! EmitError {
+        self.indent_depth = self.indent_depth - 1
+        self.byte_len = self.byte_len + 2
+        return self.byte_len
+    }
+
+    pub fn fresh_ident(mut self, prefix: str) -> str {
+        self.fresh_seq = self.fresh_seq + 1
+        val fallback: str = "_spin_tmp"
+        val out: str = if prefix.len() > 0 { prefix } else { fallback }
+        self.last_slice = out
+        return out
+    }
+
+    pub fn put_str_lit(mut self, s: str) -> i64 {
+        self.last_slice = s
+        self.byte_len = self.byte_len + s.len() + 2
+        return self.byte_len
+    }
+
+    pub fn to_tokens(self) -> TokenStream ! EmitError {
+        val tok_cnt = if self.byte_len > 0 { 1 } else { 0 }
+        return TokenStream { count: tok_cnt, byte_len: self.byte_len }
     }
 }

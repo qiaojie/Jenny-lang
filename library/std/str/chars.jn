@@ -40,3 +40,130 @@ pub fn char_len_utf8(cp: i64) -> i64 ! CharError {
     }
     return 4
 }
+
+pub fn char_is_valid_scalar(cp: i64) -> bool {
+    return cp >= 0 && cp <= 1114111 && !(cp >= 55296 && cp <= 57343)
+}
+
+pub fn utf8_encode_cp(cp: i64, mut out: [4]i64) -> i64 ! CharError {
+    val b80 = 64 + 64
+    if cp <= 127 {
+        out[0] = cp
+        out[1] = 0
+        out[2] = 0
+        out[3] = 0
+        return 1
+    }
+    if cp <= 2047 {
+        out[0] = 192 | (cp >> 6)
+        out[1] = b80 | (cp & 63)
+        out[2] = 0
+        out[3] = 0
+        return 2
+    }
+    if cp <= 65535 {
+        out[0] = 224 | (cp >> 12)
+        out[1] = b80 | ((cp >> 6) & 63)
+        out[2] = b80 | (cp & 63)
+        out[3] = 0
+        return 3
+    }
+    out[0] = 240 | (cp >> 18)
+    out[1] = b80 | ((cp >> 12) & 63)
+    out[2] = b80 | ((cp >> 6) & 63)
+    out[3] = b80 | (cp & 63)
+    return 4
+}
+
+pub fn utf8_decoded_len(s: str, offset: i64) -> i64 ! CharError {
+    val slen = s.len()
+    val b0 = s.byte_at(offset)
+    if b0 <= 127 {
+        return 1
+    }
+    if (b0 & 224) == 192 {
+        if offset + 2 > slen {
+            raise CharError.InvalidUtf8
+        }
+        return 2
+    }
+    if (b0 & 240) == 224 {
+        if offset + 3 > slen {
+            raise CharError.InvalidUtf8
+        }
+        return 3
+    }
+    if (b0 & 248) == 240 {
+        if offset + 4 > slen {
+            raise CharError.InvalidUtf8
+        }
+        return 4
+    }
+    raise CharError.InvalidUtf8
+}
+
+pub fn utf8_decode_cp(s: str, offset: i64) -> i64 ! CharError {
+    val b80 = 64 + 64
+    val w = utf8_decoded_len(s, offset)!
+    val b0 = s.byte_at(offset)
+    if w == 1 {
+        return b0
+    }
+    val b1 = s.byte_at(offset + 1)
+    if (b1 & 192) != b80 {
+        raise CharError.InvalidUtf8
+    }
+    if w == 2 {
+        val cp2 = ((b0 & 31) << 6) | (b1 & 63)
+        if cp2 < b80 {
+            raise CharError.InvalidUtf8
+        }
+        return cp2
+    }
+    val b2 = s.byte_at(offset + 2)
+    if (b2 & 192) != b80 {
+        raise CharError.InvalidUtf8
+    }
+    if w == 3 {
+        val cp3 = ((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)
+        if cp3 < 2048 || !char_is_valid_scalar(cp3) {
+            raise CharError.InvalidUtf8
+        }
+        return cp3
+    }
+    val b3 = s.byte_at(offset + 3)
+    if (b3 & 192) != b80 {
+        raise CharError.InvalidUtf8
+    }
+    val cp4 = ((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)
+    if cp4 < 65536 || !char_is_valid_scalar(cp4) {
+        raise CharError.InvalidUtf8
+    }
+    return cp4
+}
+
+pub fn str_is_char_boundary(s: str, idx: i64) -> bool {
+    val slen = s.len()
+    if idx < 0 || idx > slen {
+        return false
+    }
+    if idx == 0 || idx == slen {
+        return true
+    }
+    val b = s.byte_at(idx)
+    val b80 = 64 + 64
+    return (b & 192) != b80
+}
+
+pub fn str_char_count(s: str) -> i64 ! CharError {
+    val slen = s.len()
+    var off: i64 = 0
+    var count: i64 = 0
+    while off < slen {
+        val _ = utf8_decode_cp(s, off)!
+        val w = utf8_decoded_len(s, off)!
+        off = off + w
+        count = count + 1
+    }
+    return count
+}

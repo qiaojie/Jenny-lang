@@ -10,7 +10,7 @@
       "module_id": "std::prim::limits",
       "module_decl": "std_prim_limits",
       "jni_rel": "prim/limits.jni",
-      "jni_abi_hash": "11859f9c6b776a00",
+      "jni_abi_hash": "9ae87933633f0330",
       "imports": [],
       "functions": [
         {
@@ -148,15 +148,124 @@
           "body_stmts": [
             "return 2147483647"
           ]
+        },
+        {
+          "key": "u32_max",
+          "name": "u32_max",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == 4294967295"
+          ],
+          "body_stmts": [
+            "return 4294967295"
+          ]
+        },
+        {
+          "key": "in_range_i8",
+          "name": "in_range_i8",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (x >= -128 && x <= 127)"
+          ],
+          "body_stmts": [
+            "return x >= -128 && x <= 127"
+          ]
+        },
+        {
+          "key": "in_range_u8",
+          "name": "in_range_u8",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (x >= 0 && x <= 255)"
+          ],
+          "body_stmts": [
+            "return x >= 0 && x <= 255"
+          ]
+        },
+        {
+          "key": "in_range_i16",
+          "name": "in_range_i16",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (x >= -32768 && x <= 32767)"
+          ],
+          "body_stmts": [
+            "return x >= -32768 && x <= 32767"
+          ]
+        },
+        {
+          "key": "in_range_i32",
+          "name": "in_range_i32",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (x >= -2147483648 && x <= 2147483647)"
+          ],
+          "body_stmts": [
+            "return x >= -2147483648 && x <= 2147483647"
+          ]
         }
       ],
-      "canonical_ast_sha256": "f582b10f195b81a2"
+      "canonical_ast_sha256": "a86845eb0c054707"
     },
     "std::prim::cast": {
       "module_id": "std::prim::cast",
       "module_decl": "std_prim_cast",
       "jni_rel": "prim/cast.jni",
-      "jni_abi_hash": "c7b2411718f17301",
+      "jni_abi_hash": "6c8c65d5b24ab5ee",
       "imports": [],
       "functions": [
         {
@@ -412,15 +521,151 @@
           "body_stmts": [
             "return (x & 255).as<u8>()"
           ]
+        },
+        {
+          "key": "trunc_i64_to_u16",
+          "name": "trunc_i64_to_u16",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u16",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0 && result <= 65535"
+          ],
+          "body_stmts": [
+            "return (x & 65535).as<u16>()"
+          ]
+        },
+        {
+          "key": "trunc_i64_to_u32",
+          "name": "trunc_i64_to_u32",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u32",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0 && result <= 4294967295"
+          ],
+          "body_stmts": [
+            "return (x & 4294967295).as<u32>()"
+          ]
+        },
+        {
+          "key": "try_u64_to_i64",
+          "name": "try_u64_to_i64",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "u64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CastError",
+          "effects": [],
+          "requires": [
+            "x <= 9223372036854775807"
+          ],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "return x.as<i64>()"
+          ]
+        },
+        {
+          "key": "try_f64_to_i64",
+          "name": "try_f64_to_i64",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "f64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CastError",
+          "effects": [],
+          "requires": [
+            "x == x && x >= -9223372036854775808.0 && x < 9223372036854775808.0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "return x.as<i64>()"
+          ]
+        },
+        {
+          "key": "i64_to_f64_lossy",
+          "name": "i64_to_f64_lossy",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "f64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return x.as<f64>()"
+          ]
+        },
+        {
+          "key": "f64_to_f32_lossy",
+          "name": "f64_to_f32_lossy",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "f64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "f32",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return x.as<f32>()"
+          ]
         }
       ],
-      "canonical_ast_sha256": "c811791d63cbd05d"
+      "canonical_ast_sha256": "427c5e7206842ca1"
     },
     "std::prim::endian": {
       "module_id": "std::prim::endian",
       "module_decl": "std_prim_endian",
       "jni_rel": "prim/endian.jni",
-      "jni_abi_hash": "82ce7602c97747ea",
+      "jni_abi_hash": "a6b23d909b438203",
       "imports": [],
       "functions": [
         {
@@ -624,15 +869,126 @@
           "body_stmts": [
             "return [(val & 255).as<u8>(), ((val >> 8) & 255).as<u8>(), ((val >> 16) & 255).as<u8>(), ((val >> 24) & 255).as<u8>()]"
           ]
+        },
+        {
+          "key": "u32_from_le_bytes",
+          "name": "u32_from_le_bytes",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "bytes",
+              "ty": "[4]u8",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u32",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "(result & 255).as<u8>() == bytes[0]"
+          ],
+          "body_stmts": [
+            "return bytes[0].as<u32>() | (bytes[1].as<u32>() << 8) | (bytes[2].as<u32>() << 16) | (bytes[3].as<u32>() << 24)"
+          ]
+        },
+        {
+          "key": "u32_to_be_bytes",
+          "name": "u32_to_be_bytes",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "val",
+              "ty": "u32",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "[4]u8",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return [((val >> 24) & 255).as<u8>(), ((val >> 16) & 255).as<u8>(), ((val >> 8) & 255).as<u8>(), (val & 255).as<u8>()]"
+          ]
+        },
+        {
+          "key": "u32_from_be_bytes",
+          "name": "u32_from_be_bytes",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "bytes",
+              "ty": "[4]u8",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u32",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "((result >> 24) & 255).as<u8>() == bytes[0]"
+          ],
+          "body_stmts": [
+            "return (bytes[0].as<u32>() << 24) | (bytes[1].as<u32>() << 16) | (bytes[2].as<u32>() << 8) | bytes[3].as<u32>()"
+          ]
+        },
+        {
+          "key": "u64_to_le_bytes",
+          "name": "u64_to_le_bytes",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "val",
+              "ty": "u64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "[8]u8",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return [(val & 255).as<u8>(), ((val >> 8) & 255).as<u8>(), ((val >> 16) & 255).as<u8>(), ((val >> 24) & 255).as<u8>(), ((val >> 32) & 255).as<u8>(), ((val >> 40) & 255).as<u8>(), ((val >> 48) & 255).as<u8>(), ((val >> 56) & 255).as<u8>()]"
+          ]
+        },
+        {
+          "key": "u64_from_le_bytes",
+          "name": "u64_from_le_bytes",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "bytes",
+              "ty": "[8]u8",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "(result & 255).as<u8>() == bytes[0]"
+          ],
+          "body_stmts": [
+            "return bytes[0].as<u64>() | (bytes[1].as<u64>() << 8) | (bytes[2].as<u64>() << 16) | (bytes[3].as<u64>() << 24) | (bytes[4].as<u64>() << 32) | (bytes[5].as<u64>() << 40) | (bytes[6].as<u64>() << 48) | (bytes[7].as<u64>() << 56)"
+          ]
         }
       ],
-      "canonical_ast_sha256": "762290534e299dba"
+      "canonical_ast_sha256": "1cdcd352de620e4d"
     },
     "std::prim::scalar": {
       "module_id": "std::prim::scalar",
       "module_decl": "std_prim_scalar",
       "jni_rel": "prim/scalar.jni",
-      "jni_abi_hash": "8cfea365157a88cd",
+      "jni_abi_hash": "d842681337aeca62",
       "imports": [],
       "functions": [
         {
@@ -837,9 +1193,117 @@
           "body_stmts": [
             "return if nibble < 10 { (48 + nibble).as<u8>() } else { (55 + nibble).as<u8>() }"
           ]
+        },
+        {
+          "key": "u8_from_hex_pair",
+          "name": "u8_from_hex_pair",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "hi_ascii",
+              "ty": "u8",
+              "mode": "borrow"
+            },
+            {
+              "name": "lo_ascii",
+              "ty": "u8",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u8",
+          "err_ty": "ScalarError",
+          "effects": [],
+          "requires": [
+            "u8_is_ascii_hexdigit(hi_ascii) && u8_is_ascii_hexdigit(lo_ascii)"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val hi = if hi_ascii <= 57 { hi_ascii - 48 } else if hi_ascii <= 70 { hi_ascii - 65 + 10 } else { hi_ascii - 97 + 10 }",
+            "val lo = if lo_ascii <= 57 { lo_ascii - 48 } else if lo_ascii <= 70 { lo_ascii - 65 + 10 } else { lo_ascii - 97 + 10 }",
+            "return ((hi << 4) | lo).as<u8>()"
+          ]
+        },
+        {
+          "key": "char_from_u32_checked",
+          "name": "char_from_u32_checked",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "cp",
+              "ty": "u32",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "char",
+          "err_ty": "ScalarError",
+          "effects": [],
+          "requires": [
+            "cp <= 1114111 && !(cp >= 55296 && cp <= 57343)"
+          ],
+          "ensures": [
+            "result == cp.as<char>()"
+          ],
+          "body_stmts": [
+            "return cp.as<char>()"
+          ]
+        },
+        {
+          "key": "char_to_u32_scalar",
+          "name": "char_to_u32_scalar",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "c",
+              "ty": "char",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u32",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result <= 1114111 && !(result >= 55296 && result <= 57343)"
+          ],
+          "body_stmts": [
+            "return c.as<u32>()"
+          ]
+        },
+        {
+          "key": "char_from_digit_radix",
+          "name": "char_from_digit_radix",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "num",
+              "ty": "u32",
+              "mode": "borrow"
+            },
+            {
+              "name": "radix",
+              "ty": "u32",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "char",
+          "err_ty": "ScalarError",
+          "effects": [],
+          "requires": [
+            "radix >= 2 && radix <= 36 && num < radix"
+          ],
+          "ensures": [
+            "(result >= (48).as<char>() && result <= (57).as<char>()) || (result >= (97).as<char>() && result <= (122).as<char>())"
+          ],
+          "body_stmts": [
+            "return if num < 10 { (48 + num).as<char>() } else { (87 + num).as<char>() }"
+          ]
         }
       ],
-      "canonical_ast_sha256": "db20f5a9c8b8321d"
+      "canonical_ast_sha256": "b2c8899bb6ad9c2e"
     },
     "std::core::option": {
       "module_id": "std::core::option",
@@ -3411,7 +3875,7 @@
       "module_id": "std::spin::reflect",
       "module_decl": "std_spin_reflect",
       "jni_rel": "spin/reflect.jni",
-      "jni_abi_hash": "de378daf37b43bc2",
+      "jni_abi_hash": "fe5a56fdffe93d79",
       "imports": [],
       "functions": [
         {
@@ -3598,15 +4062,144 @@
             "val par_node = AstNode { node_kind: self.parent_kind, ident: self.ident, has_name: true, span_start: 0, span_end: self.span_end, span_line: 1, children_len: 1, pub_vis: true, attr_key: \"\", attr_val: \"\", has_parent: false, parent_kind: AstKind.Module }",
             "return if self.has_parent { some(par_node) } else { none }"
           ]
+        },
+        {
+          "key": "StructInfo.field_count",
+          "name": "field_count",
+          "struct_owner": "StructInfo",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StructInfo",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "return self.fields_len"
+          ]
+        },
+        {
+          "key": "StructInfo.field_name",
+          "name": "field_name",
+          "struct_owner": "StructInfo",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StructInfo",
+              "mode": "borrow"
+            },
+            {
+              "name": "idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str",
+          "err_ty": "ReflectError",
+          "effects": [],
+          "requires": [
+            "idx >= 0 && idx < self.field_count()"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if idx == 0 {",
+            "return self.first_field_name",
+            "}",
+            "return self.second_field_name"
+          ]
+        },
+        {
+          "key": "StructInfo.field_type",
+          "name": "field_type",
+          "struct_owner": "StructInfo",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StructInfo",
+              "mode": "borrow"
+            },
+            {
+              "name": "idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "TypeRef",
+          "err_ty": "ReflectError",
+          "effects": [],
+          "requires": [
+            "idx >= 0 && idx < self.field_count()"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val tname: str = if idx == 0 { self.first_field_type } else { self.second_field_type }",
+            "return TypeRef { type_name: tname, is_primitive: true }"
+          ]
+        },
+        {
+          "key": "EnumInfo.variant_count",
+          "name": "variant_count",
+          "struct_owner": "EnumInfo",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EnumInfo",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "return self.variants_len"
+          ]
+        },
+        {
+          "key": "FnInfo.param_count",
+          "name": "param_count",
+          "struct_owner": "FnInfo",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FnInfo",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "return self.params_len"
+          ]
         }
       ],
-      "canonical_ast_sha256": "742b96badfc7d917"
+      "canonical_ast_sha256": "b4b7c75909ed6b90"
     },
     "std::spin::tokens": {
       "module_id": "std::spin::tokens",
       "module_decl": "std_spin_tokens",
       "jni_rel": "spin/tokens.jni",
-      "jni_abi_hash": "9cebd0f3f0ba8237",
+      "jni_abi_hash": "6d46015e5fbd6f1c",
       "imports": [],
       "functions": [
         {
@@ -3831,15 +4424,164 @@
             "span_line: 1",
             "}"
           ]
+        },
+        {
+          "key": "TokenCursor.from_stream",
+          "name": "from_stream",
+          "struct_owner": "TokenCursor",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "TokenStream",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "TokenCursor",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.cursor_pos == 0"
+          ],
+          "body_stmts": [
+            "return TokenCursor {",
+            "stream_len: s.count,",
+            "cursor_pos: 0,",
+            "head_kind: s.head_kind,",
+            "head_text: s.head_text,",
+            "head_start: s.head_start,",
+            "head_end: s.head_end,",
+            "last_kind: s.last_kind,",
+            "last_text: s.last_text,",
+            "last_start: s.last_start,",
+            "last_end: s.last_end",
+            "}"
+          ]
+        },
+        {
+          "key": "TokenCursor.peek",
+          "name": "peek",
+          "struct_owner": "TokenCursor",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TokenCursor",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Token?",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val k: TokenKind = if self.cursor_pos == 0 { self.head_kind } else { self.last_kind }",
+            "val txt: str = if self.cursor_pos == 0 { self.head_text } else { self.last_text }",
+            "val st = if self.cursor_pos == 0 { self.head_start } else { self.last_start }",
+            "val en = if self.cursor_pos == 0 { self.head_end } else { self.last_end }",
+            "val tok = Token { tok_kind: k, lexeme: txt, span_start: st, span_end: en, span_line: 1 }",
+            "return if self.cursor_pos >= self.stream_len { none } else { some(tok) }"
+          ]
+        },
+        {
+          "key": "TokenCursor.advance",
+          "name": "advance",
+          "struct_owner": "TokenCursor",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TokenCursor",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "Token",
+          "err_ty": "TokenError",
+          "effects": [],
+          "requires": [
+            "!self.at_end()"
+          ],
+          "ensures": [
+            "self.cursor_pos == old(self.cursor_pos) + 1"
+          ],
+          "body_stmts": [
+            "val k: TokenKind = if self.cursor_pos == 0 { self.head_kind } else { self.last_kind }",
+            "val txt: str = if self.cursor_pos == 0 { self.head_text } else { self.last_text }",
+            "val st = if self.cursor_pos == 0 { self.head_start } else { self.last_start }",
+            "val en = if self.cursor_pos == 0 { self.head_end } else { self.last_end }",
+            "self.cursor_pos = self.cursor_pos + 1",
+            "return Token { tok_kind: k, lexeme: txt, span_start: st, span_end: en, span_line: 1 }"
+          ]
+        },
+        {
+          "key": "TokenCursor.at_end",
+          "name": "at_end",
+          "struct_owner": "TokenCursor",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TokenCursor",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.cursor_pos >= self.stream_len)"
+          ],
+          "body_stmts": [
+            "return self.cursor_pos >= self.stream_len"
+          ]
+        },
+        {
+          "key": "TokenCursor.expect",
+          "name": "expect",
+          "struct_owner": "TokenCursor",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "TokenCursor",
+              "mode": "mut"
+            },
+            {
+              "name": "kind",
+              "ty": "TokenKind",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Token",
+          "err_ty": "TokenError",
+          "effects": [],
+          "requires": [
+            "!self.at_end()",
+            "(self.cursor_pos == 0 && self.head_kind == kind) || (self.cursor_pos > 0 && self.last_kind == kind)"
+          ],
+          "ensures": [
+            "result.kind() == kind"
+          ],
+          "body_stmts": [
+            "val k: TokenKind = if self.cursor_pos == 0 { self.head_kind } else { self.last_kind }",
+            "val txt: str = if self.cursor_pos == 0 { self.head_text } else { self.last_text }",
+            "val st = if self.cursor_pos == 0 { self.head_start } else { self.last_start }",
+            "val en = if self.cursor_pos == 0 { self.head_end } else { self.last_end }",
+            "self.cursor_pos = self.cursor_pos + 1",
+            "return Token { tok_kind: k, lexeme: txt, span_start: st, span_end: en, span_line: 1 }"
+          ]
         }
       ],
-      "canonical_ast_sha256": "a9e11369f7ccd312"
+      "canonical_ast_sha256": "f9998363d8d192a5"
     },
     "std::spin::emit": {
       "module_id": "std::spin::emit",
       "module_decl": "std_spin_emit",
       "jni_rel": "spin/emit.jni",
-      "jni_abi_hash": "f6ef884f2bd7c2e9",
+      "jni_abi_hash": "9f6ef0653b3e9eb4",
       "imports": [],
       "functions": [
         {
@@ -3886,7 +4628,7 @@
             "result.len() == 0"
           ],
           "body_stmts": [
-            "return EmitBuf { byte_len: 0, indent_depth: 0, last_slice: \"\" }"
+            "return EmitBuf { byte_len: 0, indent_depth: 0, fresh_seq: 0, last_slice: \"\" }"
           ]
         },
         {
@@ -4080,9 +4822,158 @@
           "body_stmts": [
             "return self.last_slice"
           ]
+        },
+        {
+          "key": "EmitBuf.begin_block",
+          "name": "begin_block",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "header",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "self.indent_depth == old(self.indent_depth) + 1",
+            "self.len() == old(self.len()) + header.len() + 3"
+          ],
+          "body_stmts": [
+            "self.last_slice = header",
+            "self.indent_depth = self.indent_depth + 1",
+            "self.byte_len = self.byte_len + header.len() + 3",
+            "return self.byte_len"
+          ]
+        },
+        {
+          "key": "EmitBuf.end_block",
+          "name": "end_block",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "EmitError",
+          "effects": [],
+          "requires": [
+            "self.indent_depth > 0"
+          ],
+          "ensures": [
+            "self.indent_depth == old(self.indent_depth) - 1",
+            "self.len() == old(self.len()) + 2"
+          ],
+          "body_stmts": [
+            "self.indent_depth = self.indent_depth - 1",
+            "self.byte_len = self.byte_len + 2",
+            "return self.byte_len"
+          ]
+        },
+        {
+          "key": "EmitBuf.fresh_ident",
+          "name": "fresh_ident",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "prefix",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "self.fresh_seq == old(self.fresh_seq) + 1",
+            "result.len() > 0"
+          ],
+          "body_stmts": [
+            "self.fresh_seq = self.fresh_seq + 1",
+            "val fallback: str = \"_spin_tmp\"",
+            "val out: str = if prefix.len() > 0 { prefix } else { fallback }",
+            "self.last_slice = out",
+            "return out"
+          ]
+        },
+        {
+          "key": "EmitBuf.put_str_lit",
+          "name": "put_str_lit",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "self.len() == old(self.len()) + s.len() + 2"
+          ],
+          "body_stmts": [
+            "self.last_slice = s",
+            "self.byte_len = self.byte_len + s.len() + 2",
+            "return self.byte_len"
+          ]
+        },
+        {
+          "key": "EmitBuf.to_tokens",
+          "name": "to_tokens",
+          "struct_owner": "EmitBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EmitBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "TokenStream",
+          "err_ty": "EmitError",
+          "effects": [],
+          "requires": [
+            "self.indent_depth == 0"
+          ],
+          "ensures": [
+            "result.byte_len == self.len()"
+          ],
+          "body_stmts": [
+            "val tok_cnt = if self.byte_len > 0 { 1 } else { 0 }",
+            "return TokenStream { count: tok_cnt, byte_len: self.byte_len }"
+          ]
         }
       ],
-      "canonical_ast_sha256": "d9915af10f60d0f8"
+      "canonical_ast_sha256": "1d272651aa25ebf9"
     },
     "std::rt::intrinsics": {
       "module_id": "std::rt::intrinsics",
@@ -5440,7 +6331,7 @@
       "module_id": "std::math::int",
       "module_decl": "std_math_int",
       "jni_rel": "math/int.jni",
-      "jni_abi_hash": "fa0f0f98bb7be300",
+      "jni_abi_hash": "ebbba15b8963256f",
       "imports": [],
       "functions": [
         {
@@ -5818,15 +6709,321 @@
           "body_stmts": [
             "return if a <= b { a } else { b }"
           ]
+        },
+        {
+          "key": "max",
+          "name": "max",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "a",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "b",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= a && result >= b"
+          ],
+          "body_stmts": [
+            "return if a >= b { a } else { b }"
+          ]
+        },
+        {
+          "key": "clamp",
+          "name": "clamp",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "lo",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "hi",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MathError",
+          "effects": [],
+          "requires": [
+            "lo <= hi"
+          ],
+          "ensures": [
+            "result >= lo && result <= hi"
+          ],
+          "body_stmts": [
+            "if x < lo {",
+            "return lo",
+            "}",
+            "if x > hi {",
+            "return hi",
+            "}",
+            "return x"
+          ]
+        },
+        {
+          "key": "pow",
+          "name": "pow",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "base",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "exp",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MathError",
+          "effects": [],
+          "requires": [
+            "exp >= 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if exp == 0 {",
+            "return 1",
+            "}",
+            "if base == 0 {",
+            "return 0",
+            "}",
+            "if base == 1 {",
+            "return 1",
+            "}",
+            "if base == -1 {",
+            "return if exp % 2 == 0 { 1 } else { -1 }",
+            "}",
+            "var acc: i64 = 1",
+            "var i: i64 = 0",
+            "while i < exp {",
+            "val next = checked_mul(acc, base)",
+            "if !next.has_val {",
+            "raise MathError.Overflow",
+            "}",
+            "acc = next.val",
+            "i = i + 1",
+            "}",
+            "return acc"
+          ]
+        },
+        {
+          "key": "gcd",
+          "name": "gcd",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "a",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "b",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MathError",
+          "effects": [],
+          "requires": [
+            "a > -9223372036854775807 - 1 && b > -9223372036854775807 - 1"
+          ],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "var x = if a < 0 { 0 - a } else { a }",
+            "var y = if b < 0 { 0 - b } else { b }",
+            "while y != 0 {",
+            "val r = x % y",
+            "x = y",
+            "y = r",
+            "}",
+            "return x"
+          ]
+        },
+        {
+          "key": "lcm",
+          "name": "lcm",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "a",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "b",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MathError",
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "val min_v: i64 = -9223372036854775807 - 1",
+            "if a == min_v || b == min_v {",
+            "raise MathError.Overflow",
+            "}",
+            "if a == 0 || b == 0 {",
+            "return 0",
+            "}",
+            "val g = gcd(a, b)?",
+            "val xa = if a < 0 { 0 - a } else { a }",
+            "val xb = if b < 0 { 0 - b } else { b }",
+            "val prod = checked_mul(xa / g, xb)",
+            "if !prod.has_val {",
+            "raise MathError.Overflow",
+            "}",
+            "return prod.val"
+          ]
+        },
+        {
+          "key": "isqrt",
+          "name": "isqrt",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MathError",
+          "effects": [],
+          "requires": [
+            "x >= 0"
+          ],
+          "ensures": [
+            "result >= 0 && result * result <= x"
+          ],
+          "body_stmts": [
+            "if x < 2 {",
+            "return x",
+            "}",
+            "var lo: i64 = 1",
+            "var hi: i64 = x / 2 + 1",
+            "var ans: i64 = 1",
+            "while lo <= hi {",
+            "val mid = lo + (hi - lo) / 2",
+            "if mid <= x / mid {",
+            "ans = mid",
+            "lo = mid + 1",
+            "} else {",
+            "hi = mid - 1",
+            "}",
+            "}",
+            "return ans"
+          ]
+        },
+        {
+          "key": "rem_euclid",
+          "name": "rem_euclid",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "a",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "b",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MathError",
+          "effects": [],
+          "requires": [
+            "b != 0"
+          ],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "val r = a % b",
+            "if r < 0 {",
+            "val abs_b = if b < 0 { 0 - b } else { b }",
+            "return r + abs_b",
+            "}",
+            "return r"
+          ]
+        },
+        {
+          "key": "div_euclid",
+          "name": "div_euclid",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "a",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "b",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MathError",
+          "effects": [],
+          "requires": [
+            "b != 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val q = a / b",
+            "val r = a % b",
+            "if r < 0 {",
+            "return if b > 0 { q - 1 } else { q + 1 }",
+            "}",
+            "return q"
+          ]
         }
       ],
-      "canonical_ast_sha256": "9ef6a42695e29195"
+      "canonical_ast_sha256": "90b14981056fccfe"
     },
     "std::math::float": {
       "module_id": "std::math::float",
       "module_decl": "std_math_float",
       "jni_rel": "math/float.jni",
-      "jni_abi_hash": "e902d69ecbda3178",
+      "jni_abi_hash": "90f67dcf32676d21",
       "imports": [],
       "functions": [
         {
@@ -6084,20 +7281,222 @@
             "if x != x {",
             "return false",
             "}",
-            "val diff = x - x",
+            "val diff: f64 = x - x",
             "return diff == 0.0"
+          ]
+        },
+        {
+          "key": "to_bits",
+          "name": "to_bits",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "f64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val fb = FloatBits { f: x }",
+            "return fb.u"
+          ]
+        },
+        {
+          "key": "from_bits",
+          "name": "from_bits",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "bits",
+              "ty": "u64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "f64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "to_bits(result) == bits"
+          ],
+          "body_stmts": [
+            "val fb = FloatBits { u: bits }",
+            "return fb.f"
+          ]
+        },
+        {
+          "key": "is_infinite",
+          "name": "is_infinite",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "f64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return !is_nan(x) && !is_finite(x)"
+          ]
+        },
+        {
+          "key": "f64_signum",
+          "name": "f64_signum",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "f64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "f64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if is_nan(x) {",
+            "return x",
+            "}",
+            "val sign_bit: u64 = to_bits(x) >> 63",
+            "return if sign_bit != 0 { -1.0 } else { 1.0 }"
+          ]
+        },
+        {
+          "key": "f64_clamp",
+          "name": "f64_clamp",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "x",
+              "ty": "f64",
+              "mode": "borrow"
+            },
+            {
+              "name": "lo",
+              "ty": "f64",
+              "mode": "borrow"
+            },
+            {
+              "name": "hi",
+              "ty": "f64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "f64",
+          "err_ty": "MathError",
+          "effects": [],
+          "requires": [
+            "!is_nan(lo) && !is_nan(hi) && lo <= hi"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if is_nan(x) {",
+            "return x",
+            "}",
+            "if x < lo {",
+            "return lo",
+            "}",
+            "if x > hi {",
+            "return hi",
+            "}",
+            "return x"
+          ]
+        },
+        {
+          "key": "f64_copysign",
+          "name": "f64_copysign",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "mag",
+              "ty": "f64",
+              "mode": "borrow"
+            },
+            {
+              "name": "sign",
+              "ty": "f64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "f64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val mag_bits: u64 = (to_bits(mag) << 1) >> 1",
+            "val sign_bit: u64 = (to_bits(sign) >> 63) << 63",
+            "return from_bits(mag_bits | sign_bit)"
           ]
         }
       ],
-      "canonical_ast_sha256": "7506a10bf31d608e"
+      "canonical_ast_sha256": "7812a194b25b42e3"
     },
     "std::slice::ops": {
       "module_id": "std::slice::ops",
       "module_decl": "std_slice_ops",
       "jni_rel": "slice/ops.jni",
-      "jni_abi_hash": "6d2b941b162728ae",
+      "jni_abi_hash": "fdf1df04811590f3",
       "imports": [],
       "functions": [
+        {
+          "key": "reverse_range",
+          "name": "reverse_range",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "mut"
+            },
+            {
+              "name": "lo_in",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "hi_in",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var lo = lo_in",
+            "var hi = hi_in - 1",
+            "while lo < hi {",
+            "val tmp = xs[lo]",
+            "xs[lo] = xs[hi]",
+            "xs[hi] = tmp",
+            "lo = lo + 1",
+            "hi = hi - 1",
+            "}",
+            "return"
+          ]
+        },
         {
           "key": "slice_len",
           "name": "slice_len",
@@ -6378,17 +7777,280 @@
             "}",
             "return"
           ]
+        },
+        {
+          "key": "slice_chunk_count",
+          "name": "slice_chunk_count",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "size",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SliceError",
+          "effects": [],
+          "requires": [
+            "size > 0"
+          ],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "val n = xs.len()",
+            "if n == 0 {",
+            "return 0",
+            "}",
+            "return (n + size - 1) / size"
+          ]
+        },
+        {
+          "key": "slice_chunk_bounds",
+          "name": "slice_chunk_bounds",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "size",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "chunk_idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "(i64, i64)",
+          "err_ty": "SliceError",
+          "effects": [],
+          "requires": [
+            "size > 0 && chunk_idx >= 0"
+          ],
+          "ensures": [
+            "result.1 <= xs.len()"
+          ],
+          "body_stmts": [
+            "val n = xs.len()",
+            "val start = chunk_idx * size",
+            "if start >= n {",
+            "raise SliceError.IndexOutOfRange",
+            "}",
+            "val end_raw = start + size",
+            "val end_idx = if end_raw <= n { end_raw } else { n }",
+            "return (start, end_idx)"
+          ]
+        },
+        {
+          "key": "slice_window_count",
+          "name": "slice_window_count",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "size",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SliceError",
+          "effects": [],
+          "requires": [
+            "size > 0"
+          ],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "val n = xs.len()",
+            "if n < size {",
+            "return 0",
+            "}",
+            "return n - size + 1"
+          ]
+        },
+        {
+          "key": "slice_window_at",
+          "name": "slice_window_at",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "size",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "start",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "[]i64",
+          "err_ty": "SliceError",
+          "effects": [],
+          "requires": [
+            "size > 0 && start >= 0 && start + size <= xs.len()"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "return xs.sub_slice(start, start + size)"
+          ]
+        },
+        {
+          "key": "slice_rotate_left",
+          "name": "slice_rotate_left",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "mut"
+            },
+            {
+              "name": "k",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": "SliceError",
+          "effects": [],
+          "requires": [
+            "k >= 0 && k <= xs.len()"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val n = xs.len()",
+            "if k == 0 || k == n {",
+            "return",
+            "}",
+            "reverse_range(mut xs, 0, k)",
+            "reverse_range(mut xs, k, n)",
+            "reverse_range(mut xs, 0, n)",
+            "return"
+          ]
+        },
+        {
+          "key": "slice_rotate_right",
+          "name": "slice_rotate_right",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "mut"
+            },
+            {
+              "name": "k",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": "SliceError",
+          "effects": [],
+          "requires": [
+            "k >= 0 && k <= xs.len()"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val n = xs.len()",
+            "if k == 0 || k == n {",
+            "return",
+            "}",
+            "val split = n - k",
+            "reverse_range(mut xs, 0, split)",
+            "reverse_range(mut xs, split, n)",
+            "reverse_range(mut xs, 0, n)",
+            "return"
+          ]
         }
       ],
-      "canonical_ast_sha256": "b1b0e3c15873e2fd"
+      "canonical_ast_sha256": "390deb6b9f4b3dde"
     },
     "std::slice::sort": {
       "module_id": "std::slice::sort",
       "module_decl": "std_slice_sort",
       "jni_rel": "slice/sort.jni",
-      "jni_abi_hash": "f4df2cf12a067220",
+      "jni_abi_hash": "8c4b24efde2540d6",
       "imports": [],
       "functions": [
+        {
+          "key": "sift_down",
+          "name": "sift_down",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "mut"
+            },
+            {
+              "name": "root_in",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "end_idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var root = root_in",
+            "while root * 2 + 1 < end_idx {",
+            "val child = root * 2 + 1",
+            "var swap_idx = root",
+            "if xs[swap_idx] < xs[child] {",
+            "swap_idx = child",
+            "}",
+            "if child + 1 < end_idx && xs[swap_idx] < xs[child + 1] {",
+            "swap_idx = child + 1",
+            "}",
+            "if swap_idx == root {",
+            "return",
+            "}",
+            "val tmp = xs[root]",
+            "xs[root] = xs[swap_idx]",
+            "xs[swap_idx] = tmp",
+            "root = swap_idx",
+            "}",
+            "return"
+          ]
+        },
         {
           "key": "sort_is_sorted",
           "name": "sort_is_sorted",
@@ -6682,15 +8344,175 @@
             "}",
             "return c"
           ]
+        },
+        {
+          "key": "sort_ascending",
+          "name": "sort_ascending",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "sort_is_sorted(xs)"
+          ],
+          "body_stmts": [
+            "sort_insertion(mut xs)",
+            "return"
+          ]
+        },
+        {
+          "key": "sort_unstable",
+          "name": "sort_unstable",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "sort_is_sorted(xs)"
+          ],
+          "body_stmts": [
+            "val n = xs.len()",
+            "if n <= 1 {",
+            "return",
+            "}",
+            "var start = (n - 2) / 2",
+            "while start >= 0 {",
+            "sift_down(mut xs, start, n)",
+            "start = start - 1",
+            "}",
+            "var end_idx = n - 1",
+            "while end_idx > 0 {",
+            "val tmp = xs[0]",
+            "xs[0] = xs[end_idx]",
+            "xs[end_idx] = tmp",
+            "sift_down(mut xs, 0, end_idx)",
+            "end_idx = end_idx - 1",
+            "}",
+            "return"
+          ]
+        },
+        {
+          "key": "sort_descending",
+          "name": "sort_descending",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "sort_is_sorted_desc(xs)"
+          ],
+          "body_stmts": [
+            "sort_insertion_desc(mut xs)",
+            "return"
+          ]
+        },
+        {
+          "key": "sort_by",
+          "name": "sort_by",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "mut"
+            },
+            {
+              "name": "cmp",
+              "ty": "fn(i64, i64) -> i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var i = 1",
+            "val n = xs.len()",
+            "while i < n {",
+            "val key = xs[i]",
+            "var j = i",
+            "while j > 0 && cmp(xs[j - 1], key) > 0 {",
+            "xs[j] = xs[j - 1]",
+            "j = j - 1",
+            "}",
+            "xs[j] = key",
+            "i = i + 1",
+            "}",
+            "return"
+          ]
+        },
+        {
+          "key": "sort_is_sorted_by",
+          "name": "sort_is_sorted_by",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "cmp",
+              "ty": "fn(i64, i64) -> i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var i = 1",
+            "val n = xs.len()",
+            "while i < n {",
+            "if cmp(xs[i - 1], xs[i]) > 0 {",
+            "return false",
+            "}",
+            "i = i + 1",
+            "}",
+            "return true"
+          ]
         }
       ],
-      "canonical_ast_sha256": "e48ad07641811cad"
+      "canonical_ast_sha256": "ec763a5f4bd6d316"
     },
     "std::slice::search": {
       "module_id": "std::slice::search",
       "module_decl": "std_slice_search",
       "jni_rel": "slice/search.jni",
-      "jni_abi_hash": "fde43cd8880a46e5",
+      "jni_abi_hash": "e9c19cd33ab07134",
       "imports": [],
       "functions": [
         {
@@ -7033,15 +8855,202 @@
             "}",
             "return best_idx"
           ]
+        },
+        {
+          "key": "search_binary",
+          "name": "search_binary",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "value",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SliceError",
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var lo: i64 = 0",
+            "var hi: i64 = xs.len()",
+            "while lo < hi {",
+            "val mid: i64 = lo + (hi - lo) / 2",
+            "val v: i64 = xs[mid]",
+            "if v == value {",
+            "return mid",
+            "}",
+            "if v < value {",
+            "lo = mid + 1",
+            "} else {",
+            "hi = mid",
+            "}",
+            "}",
+            "raise SliceError.NotFound"
+          ]
+        },
+        {
+          "key": "search_lower_bound",
+          "name": "search_lower_bound",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "value",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0 && result <= xs.len()"
+          ],
+          "body_stmts": [
+            "var lo: i64 = 0",
+            "var hi: i64 = xs.len()",
+            "while lo < hi {",
+            "val mid: i64 = lo + (hi - lo) / 2",
+            "if xs[mid] < value {",
+            "lo = mid + 1",
+            "} else {",
+            "hi = mid",
+            "}",
+            "}",
+            "return lo"
+          ]
+        },
+        {
+          "key": "search_upper_bound",
+          "name": "search_upper_bound",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "value",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0 && result <= xs.len()"
+          ],
+          "body_stmts": [
+            "var lo: i64 = 0",
+            "var hi: i64 = xs.len()",
+            "while lo < hi {",
+            "val mid: i64 = lo + (hi - lo) / 2",
+            "if xs[mid] <= value {",
+            "lo = mid + 1",
+            "} else {",
+            "hi = mid",
+            "}",
+            "}",
+            "return lo"
+          ]
+        },
+        {
+          "key": "search_partition_point",
+          "name": "search_partition_point",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "pred",
+              "ty": "fn(i64) -> bool",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0 && result <= xs.len()"
+          ],
+          "body_stmts": [
+            "var lo: i64 = 0",
+            "var hi: i64 = xs.len()",
+            "while lo < hi {",
+            "val mid: i64 = lo + (hi - lo) / 2",
+            "if pred(xs[mid]) {",
+            "lo = mid + 1",
+            "} else {",
+            "hi = mid",
+            "}",
+            "}",
+            "return lo"
+          ]
+        },
+        {
+          "key": "search_position_by",
+          "name": "search_position_by",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "pred",
+              "ty": "fn(i64) -> bool",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64?",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var i: i64 = 0",
+            "while i < xs.len() {",
+            "if pred(xs[i]) {",
+            "return some(i)",
+            "}",
+            "i = i + 1",
+            "}",
+            "return none"
+          ]
         }
       ],
-      "canonical_ast_sha256": "f4ba44790707cbcd"
+      "canonical_ast_sha256": "338395449a007093"
     },
     "std::hash::hasher": {
       "module_id": "std::hash::hasher",
       "module_decl": "std_hash_hasher",
       "jni_rel": "hash/hasher.jni",
-      "jni_abi_hash": "256d64100a80a04d",
+      "jni_abi_hash": "1518fef32142712c",
       "imports": [],
       "functions": [
         {
@@ -7067,7 +9076,7 @@
           "requires": [],
           "ensures": [],
           "body_stmts": [
-            "self.state = (self.state ^ (v as u64)) * 0x100000001B3"
+            "self.state = (self.state ^ v.as<u64>()) * 0x100000001B3"
           ]
         },
         {
@@ -7093,10 +9102,10 @@
           "requires": [],
           "ensures": [],
           "body_stmts": [
-            "val b0: u8 = (v & 255) as u8",
-            "val b1: u8 = ((v >> 8) & 255) as u8",
-            "val b2: u8 = ((v >> 16) & 255) as u8",
-            "val b3: u8 = ((v >> 24) & 255) as u8",
+            "val b0: u8 = (v & 255).as<u8>()",
+            "val b1: u8 = ((v >> 8) & 255).as<u8>()",
+            "val b2: u8 = ((v >> 16) & 255).as<u8>()",
+            "val b3: u8 = ((v >> 24) & 255).as<u8>()",
             "self.write_u8(b0)",
             "self.write_u8(b1)",
             "self.write_u8(b2)",
@@ -7126,8 +9135,8 @@
           "requires": [],
           "ensures": [],
           "body_stmts": [
-            "val lo: u32 = (v & 0xFFFFFFFF) as u32",
-            "val hi: u32 = ((v >> 32) & 0xFFFFFFFF) as u32",
+            "val lo: u32 = (v & 0xFFFFFFFF).as<u32>()",
+            "val hi: u32 = ((v >> 32) & 0xFFFFFFFF).as<u32>()",
             "self.write_u32(lo)",
             "self.write_u32(hi)"
           ]
@@ -7155,7 +9164,7 @@
           "requires": [],
           "ensures": [],
           "body_stmts": [
-            "self.write_u64(v as u64)"
+            "self.write_u64(v.as<u64>())"
           ]
         },
         {
@@ -7233,6 +9242,123 @@
           ]
         },
         {
+          "key": "Hasher.write_u16",
+          "name": "write_u16",
+          "struct_owner": "Hasher",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Hasher",
+              "mode": "mut"
+            },
+            {
+              "name": "v",
+              "ty": "u16",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val b0: u8 = (v & 255).as<u8>()",
+            "val b1: u8 = ((v >> 8) & 255).as<u8>()",
+            "self.write_u8(b0)",
+            "self.write_u8(b1)"
+          ]
+        },
+        {
+          "key": "Hasher.write_bool",
+          "name": "write_bool",
+          "struct_owner": "Hasher",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Hasher",
+              "mode": "mut"
+            },
+            {
+              "name": "v",
+              "ty": "bool",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val b: u8 = if v { 1 } else { 0 }",
+            "self.write_u8(b)"
+          ]
+        },
+        {
+          "key": "Hasher.write_str",
+          "name": "write_str",
+          "struct_owner": "Hasher",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Hasher",
+              "mode": "mut"
+            },
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var i: i64 = 0",
+            "val n: i64 = s.len()",
+            "while i < n {",
+            "val ch: i64 = s.byte_at(i)",
+            "self.write_u8(ch.as<u8>())",
+            "i = i + 1",
+            "}",
+            "self.write_u8(255)"
+          ]
+        },
+        {
+          "key": "Hasher.write_len_prefix",
+          "name": "write_len_prefix",
+          "struct_owner": "Hasher",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Hasher",
+              "mode": "mut"
+            },
+            {
+              "name": "n",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [
+            "n >= 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "self.write_u64(n.as<u64>())"
+          ]
+        },
+        {
           "key": "Hash.hash_into",
           "name": "hash_into",
           "struct_owner": "Hash",
@@ -7282,6 +9408,34 @@
           ]
         },
         {
+          "key": "BuildHasher.hash_one",
+          "name": "hash_one",
+          "struct_owner": "BuildHasher",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BuildHasher",
+              "mode": "borrow"
+            },
+            {
+              "name": "value",
+              "ty": "Hash",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var h = self.build_hasher()",
+            "value.hash_into(mut h)",
+            "return h.finish()"
+          ]
+        },
+        {
           "key": "hasher_combine",
           "name": "hasher_combine",
           "struct_owner": null,
@@ -7308,13 +9462,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "2ef42eb21aabffe4"
+      "canonical_ast_sha256": "3ef6f2e6c43b6037"
     },
     "std::hash::fnv": {
       "module_id": "std::hash::fnv",
       "module_decl": "std_hash_fnv",
       "jni_rel": "hash/fnv.jni",
-      "jni_abi_hash": "1a9fdb21c08df49c",
+      "jni_abi_hash": "809b744bbad795a2",
       "imports": [],
       "functions": [
         {
@@ -7338,7 +9492,7 @@
             "var h: u32 = 0x811C9DC5",
             "var i: i64 = 0",
             "while i < data.len() {",
-            "h = (h ^ (data[i] as u32)) * 0x01000193",
+            "h = (h ^ data[i].as<u32>()) * 0x01000193",
             "i = i + 1",
             "}",
             "return h"
@@ -7365,7 +9519,61 @@
             "var h: u64 = 0xCBF29CE484222325",
             "var i: i64 = 0",
             "while i < data.len() {",
-            "h = (h ^ (data[i] as u64)) * 0x100000001B3",
+            "h = (h ^ data[i].as<u64>()) * 0x100000001B3",
+            "i = i + 1",
+            "}",
+            "return h"
+          ]
+        },
+        {
+          "key": "fnv1_32",
+          "name": "fnv1_32",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "data",
+              "ty": "[]u8",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u32",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var h: u32 = 0x811C9DC5",
+            "var i: i64 = 0",
+            "while i < data.len() {",
+            "h = (h * 0x01000193) ^ data[i].as<u32>()",
+            "i = i + 1",
+            "}",
+            "return h"
+          ]
+        },
+        {
+          "key": "fnv1_64",
+          "name": "fnv1_64",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "data",
+              "ty": "[]u8",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var h: u64 = 0xCBF29CE484222325",
+            "var i: i64 = 0",
+            "while i < data.len() {",
+            "h = (h * 0x100000001B3) ^ data[i].as<u64>()",
             "i = i + 1",
             "}",
             "return h"
@@ -7386,6 +9594,32 @@
           ],
           "body_stmts": [
             "return Fnv32 { state: 0x811C9DC5 }"
+          ]
+        },
+        {
+          "key": "Fnv32.write_u8",
+          "name": "write_u8",
+          "struct_owner": "Fnv32",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Fnv32",
+              "mode": "mut"
+            },
+            {
+              "name": "v",
+              "ty": "u8",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "self.state = (self.state ^ v.as<u32>()) * 0x01000193"
           ]
         },
         {
@@ -7413,7 +9647,7 @@
           "body_stmts": [
             "var i: i64 = 0",
             "while i < data.len() {",
-            "self.state = (self.state ^ (data[i] as u32)) * 0x01000193",
+            "self.state = (self.state ^ data[i].as<u32>()) * 0x01000193",
             "i = i + 1",
             "}"
           ]
@@ -7437,6 +9671,29 @@
           "ensures": [],
           "body_stmts": [
             "return self.state"
+          ]
+        },
+        {
+          "key": "Fnv32.reset",
+          "name": "reset",
+          "struct_owner": "Fnv32",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Fnv32",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "self.state == 0x811C9DC5"
+          ],
+          "body_stmts": [
+            "self.state = 0x811C9DC5"
           ]
         },
         {
@@ -7479,7 +9736,7 @@
           "requires": [],
           "ensures": [],
           "body_stmts": [
-            "self.state = (self.state ^ (v as u64)) * 0x100000001B3"
+            "self.state = (self.state ^ v.as<u64>()) * 0x100000001B3"
           ]
         },
         {
@@ -7507,7 +9764,7 @@
           "body_stmts": [
             "var i: i64 = 0",
             "while i < data.len() {",
-            "self.state = (self.state ^ (data[i] as u64)) * 0x100000001B3",
+            "self.state = (self.state ^ data[i].as<u64>()) * 0x100000001B3",
             "i = i + 1",
             "}"
           ]
@@ -7532,15 +9789,38 @@
           "body_stmts": [
             "return self.state"
           ]
+        },
+        {
+          "key": "Fnv64.reset",
+          "name": "reset",
+          "struct_owner": "Fnv64",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Fnv64",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "self.state == 0xCBF29CE484222325"
+          ],
+          "body_stmts": [
+            "self.state = 0xCBF29CE484222325"
+          ]
         }
       ],
-      "canonical_ast_sha256": "8a0bffa9f83bdfb7"
+      "canonical_ast_sha256": "712abe8b93025727"
     },
     "std::hash::siphash": {
       "module_id": "std::hash::siphash",
       "module_decl": "std_hash_siphash",
       "jni_rel": "hash/siphash.jni",
-      "jni_abi_hash": "c55e7182c6d6481c",
+      "jni_abi_hash": "f2cfd508fa952dfd",
       "imports": [],
       "functions": [
         {
@@ -7598,6 +9878,40 @@
           ]
         },
         {
+          "key": "SipKey.from_bytes",
+          "name": "from_bytes",
+          "struct_owner": "SipKey",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "bytes",
+              "ty": "[]u8",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SipKey",
+          "err_ty": "HashError",
+          "effects": [],
+          "requires": [
+            "bytes.len() == 16"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "var k0: u64 = 0",
+            "var k1: u64 = 0",
+            "var i: i64 = 0",
+            "while i < 8 {",
+            "val shift: u64 = (i * 8).as<u64>()",
+            "val b0: u8 = bytes[i]",
+            "val b1: u8 = bytes[i + 8]",
+            "k0 = k0 | (b0.as<u64>() << shift)",
+            "k1 = k1 | (b1.as<u64>() << shift)",
+            "i = i + 1",
+            "}",
+            "return SipKey { k0: k0, k1: k1 }"
+          ]
+        },
+        {
           "key": "SipHasher13.new_with_key",
           "name": "new_with_key",
           "struct_owner": "SipHasher13",
@@ -7618,6 +9932,8 @@
           ],
           "body_stmts": [
             "return SipHasher13 {",
+            "k0: key.k0,",
+            "k1: key.k1,",
             "v0: key.k0 ^ 0x736F6D6570736575,",
             "v1: key.k1 ^ 0x646F72616E646F6D,",
             "v2: key.k0 ^ 0x6C7967656E657261,",
@@ -7651,8 +9967,8 @@
           "requires": [],
           "ensures": [],
           "body_stmts": [
-            "val shift: u64 = (self.ntail * 8) as u64",
-            "self.tail = self.tail | ((v as u64) << shift)",
+            "val shift: u64 = (self.ntail * 8).as<u64>()",
+            "self.tail = self.tail | (v.as<u64>() << shift)",
             "self.ntail = self.ntail + 1",
             "self.total_len = self.total_len + 1",
             "if self.ntail == 8 {",
@@ -7697,10 +10013,10 @@
           "requires": [],
           "ensures": [],
           "body_stmts": [
-            "self.write_u8((v & 255) as u8)",
-            "self.write_u8(((v >> 8) & 255) as u8)",
-            "self.write_u8(((v >> 16) & 255) as u8)",
-            "self.write_u8(((v >> 24) & 255) as u8)"
+            "self.write_u8((v & 255).as<u8>())",
+            "self.write_u8(((v >> 8) & 255).as<u8>())",
+            "self.write_u8(((v >> 16) & 255).as<u8>())",
+            "self.write_u8(((v >> 24) & 255).as<u8>())"
           ]
         },
         {
@@ -7726,8 +10042,34 @@
           "requires": [],
           "ensures": [],
           "body_stmts": [
-            "self.write_u32((v & 0xFFFFFFFF) as u32)",
-            "self.write_u32(((v >> 32) & 0xFFFFFFFF) as u32)"
+            "self.write_u32((v & 0xFFFFFFFF).as<u32>())",
+            "self.write_u32(((v >> 32) & 0xFFFFFFFF).as<u32>())"
+          ]
+        },
+        {
+          "key": "SipHasher13.write_i64",
+          "name": "write_i64",
+          "struct_owner": "SipHasher13",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SipHasher13",
+              "mode": "mut"
+            },
+            {
+              "name": "v",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "self.write_u64(v.as<u64>())"
           ]
         },
         {
@@ -7778,7 +10120,7 @@
           "requires": [],
           "ensures": [],
           "body_stmts": [
-            "val b: u64 = (((self.total_len & 255) as u64) << 56) | self.tail",
+            "val b: u64 = ((self.total_len & 255).as<u64>() << 56) | self.tail",
             "var v0: u64 = self.v0",
             "var v1: u64 = self.v1",
             "var v2: u64 = self.v2",
@@ -7814,6 +10156,58 @@
           ]
         },
         {
+          "key": "SipHasher13.reset",
+          "name": "reset",
+          "struct_owner": "SipHasher13",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SipHasher13",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "self.ntail == 0 && self.total_len == 0"
+          ],
+          "body_stmts": [
+            "self.v0 = self.k0 ^ 0x736F6D6570736575",
+            "self.v1 = self.k1 ^ 0x646F72616E646F6D",
+            "self.v2 = self.k0 ^ 0x6C7967656E657261",
+            "self.v3 = self.k1 ^ 0x7465646279746573",
+            "self.tail = 0",
+            "self.ntail = 0",
+            "self.total_len = 0"
+          ]
+        },
+        {
+          "key": "SipHasher13.as_hasher",
+          "name": "as_hasher",
+          "struct_owner": "SipHasher13",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SipHasher13",
+              "mode": "own"
+            }
+          ],
+          "ret_ty": "Hasher",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val st: u64 = self.finish()",
+            "val sd: u64 = self.k0 ^ self.k1",
+            "return Hasher { state: st, seed: sd }"
+          ]
+        },
+        {
           "key": "sip13_hash_bytes",
           "name": "sip13_hash_bytes",
           "struct_owner": null,
@@ -7840,9 +10234,37 @@
             "h.write_bytes(data)",
             "return h.finish()"
           ]
+        },
+        {
+          "key": "sip13_hash_u64",
+          "name": "sip13_hash_u64",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "key",
+              "ty": "SipKey",
+              "mode": "borrow"
+            },
+            {
+              "name": "v",
+              "ty": "u64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var h = SipHasher13.new_with_key(key)",
+            "h.write_u64(v)",
+            "return h.finish()"
+          ]
         }
       ],
-      "canonical_ast_sha256": "b2acb6b56fb14383"
+      "canonical_ast_sha256": "eace97280e84349c"
     },
     "std::mem::raw_buf": {
       "module_id": "std::mem::raw_buf",
@@ -13737,7 +16159,7 @@
       "module_id": "std::str::chars",
       "module_decl": "std_str_chars",
       "jni_rel": "str/chars.jni",
-      "jni_abi_hash": "a9e54f46cc022319",
+      "jni_abi_hash": "106cfad84de6c3ca",
       "imports": [],
       "functions": [
         {
@@ -13928,16 +16350,287 @@
             "}",
             "return 4"
           ]
+        },
+        {
+          "key": "char_is_valid_scalar",
+          "name": "char_is_valid_scalar",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "cp",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (cp >= 0 && cp <= 1114111 && !(cp >= 55296 && cp <= 57343))"
+          ],
+          "body_stmts": [
+            "return cp >= 0 && cp <= 1114111 && !(cp >= 55296 && cp <= 57343)"
+          ]
+        },
+        {
+          "key": "utf8_encode_cp",
+          "name": "utf8_encode_cp",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "cp",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "out",
+              "ty": "[4]i64",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CharError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "char_is_valid_scalar(cp)"
+          ],
+          "ensures": [
+            "result >= 1 && result <= 4"
+          ],
+          "body_stmts": [
+            "val b80 = 64 + 64",
+            "if cp <= 127 {",
+            "out[0] = cp",
+            "out[1] = 0",
+            "out[2] = 0",
+            "out[3] = 0",
+            "return 1",
+            "}",
+            "if cp <= 2047 {",
+            "out[0] = 192 | (cp >> 6)",
+            "out[1] = b80 | (cp & 63)",
+            "out[2] = 0",
+            "out[3] = 0",
+            "return 2",
+            "}",
+            "if cp <= 65535 {",
+            "out[0] = 224 | (cp >> 12)",
+            "out[1] = b80 | ((cp >> 6) & 63)",
+            "out[2] = b80 | (cp & 63)",
+            "out[3] = 0",
+            "return 3",
+            "}",
+            "out[0] = 240 | (cp >> 18)",
+            "out[1] = b80 | ((cp >> 12) & 63)",
+            "out[2] = b80 | ((cp >> 6) & 63)",
+            "out[3] = b80 | (cp & 63)",
+            "return 4"
+          ]
+        },
+        {
+          "key": "utf8_decode_cp",
+          "name": "utf8_decode_cp",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "offset",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CharError",
+          "effects": [],
+          "requires": [
+            "offset >= 0 && offset < s.len()"
+          ],
+          "ensures": [
+            "char_is_valid_scalar(result)"
+          ],
+          "body_stmts": [
+            "val b80 = 64 + 64",
+            "val w = utf8_decoded_len(s, offset)!",
+            "val b0 = s.byte_at(offset)",
+            "if w == 1 {",
+            "return b0",
+            "}",
+            "val b1 = s.byte_at(offset + 1)",
+            "if (b1 & 192) != b80 {",
+            "raise CharError.InvalidUtf8",
+            "}",
+            "if w == 2 {",
+            "val cp2 = ((b0 & 31) << 6) | (b1 & 63)",
+            "if cp2 < b80 {",
+            "raise CharError.InvalidUtf8",
+            "}",
+            "return cp2",
+            "}",
+            "val b2 = s.byte_at(offset + 2)",
+            "if (b2 & 192) != b80 {",
+            "raise CharError.InvalidUtf8",
+            "}",
+            "if w == 3 {",
+            "val cp3 = ((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)",
+            "if cp3 < 2048 || !char_is_valid_scalar(cp3) {",
+            "raise CharError.InvalidUtf8",
+            "}",
+            "return cp3",
+            "}",
+            "val b3 = s.byte_at(offset + 3)",
+            "if (b3 & 192) != b80 {",
+            "raise CharError.InvalidUtf8",
+            "}",
+            "val cp4 = ((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)",
+            "if cp4 < 65536 || !char_is_valid_scalar(cp4) {",
+            "raise CharError.InvalidUtf8",
+            "}",
+            "return cp4"
+          ]
+        },
+        {
+          "key": "utf8_decoded_len",
+          "name": "utf8_decoded_len",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "offset",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CharError",
+          "effects": [],
+          "requires": [
+            "offset >= 0 && offset < s.len()"
+          ],
+          "ensures": [
+            "result >= 1 && result <= 4"
+          ],
+          "body_stmts": [
+            "val slen = s.len()",
+            "val b0 = s.byte_at(offset)",
+            "if b0 <= 127 {",
+            "return 1",
+            "}",
+            "if (b0 & 224) == 192 {",
+            "if offset + 2 > slen {",
+            "raise CharError.InvalidUtf8",
+            "}",
+            "return 2",
+            "}",
+            "if (b0 & 240) == 224 {",
+            "if offset + 3 > slen {",
+            "raise CharError.InvalidUtf8",
+            "}",
+            "return 3",
+            "}",
+            "if (b0 & 248) == 240 {",
+            "if offset + 4 > slen {",
+            "raise CharError.InvalidUtf8",
+            "}",
+            "return 4",
+            "}",
+            "raise CharError.InvalidUtf8"
+          ]
+        },
+        {
+          "key": "str_is_char_boundary",
+          "name": "str_is_char_boundary",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val slen = s.len()",
+            "if idx < 0 || idx > slen {",
+            "return false",
+            "}",
+            "if idx == 0 || idx == slen {",
+            "return true",
+            "}",
+            "val b = s.byte_at(idx)",
+            "val b80 = 64 + 64",
+            "return (b & 192) != b80"
+          ]
+        },
+        {
+          "key": "str_char_count",
+          "name": "str_char_count",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CharError",
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 0 && result <= s.len()"
+          ],
+          "body_stmts": [
+            "val slen = s.len()",
+            "var off: i64 = 0",
+            "var count: i64 = 0",
+            "while off < slen {",
+            "val _ = utf8_decode_cp(s, off)!",
+            "val w = utf8_decoded_len(s, off)!",
+            "off = off + w",
+            "count = count + 1",
+            "}",
+            "return count"
+          ]
         }
       ],
-      "canonical_ast_sha256": "de9e7d9311e1181e"
+      "canonical_ast_sha256": "40b034763881559e"
     },
     "std::str::search": {
       "module_id": "std::str::search",
       "module_decl": "std_str_search",
       "jni_rel": "str/search.jni",
-      "jni_abi_hash": "84a9c852ed1b2a86",
-      "imports": [],
+      "jni_abi_hash": "225c9f1900e3a9b5",
+      "imports": [
+        "std::rt::intrinsics",
+        "std::mem::raw_buf",
+        "std::str::string_buf"
+      ],
       "functions": [
         {
           "key": "is_ascii_ws",
@@ -14336,16 +17029,375 @@
             "}",
             "return s.sub_str(0, slen - suflen)"
           ]
+        },
+        {
+          "key": "str_split_once",
+          "name": "str_split_once",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "delim",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SplitPair",
+          "err_ty": "SearchError",
+          "effects": [],
+          "requires": [
+            "delim.len() > 0"
+          ],
+          "ensures": [
+            "result.left.len() + delim.len() + result.right.len() == s.len()"
+          ],
+          "body_stmts": [
+            "val pos = str_find(s, delim, 0)!",
+            "if pos < 0 {",
+            "raise SearchError.NotFound",
+            "}",
+            "val dlen = delim.len()",
+            "val slen = s.len()",
+            "val l = s.sub_str(0, pos)",
+            "val r = s.sub_str(pos + dlen, slen - pos - dlen)",
+            "return SplitPair { left: l, right: r }"
+          ]
+        },
+        {
+          "key": "str_split",
+          "name": "str_split",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "delim",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SplitIter",
+          "err_ty": "SearchError",
+          "effects": [],
+          "requires": [
+            "delim.len() > 0"
+          ],
+          "ensures": [
+            "result.count >= 1"
+          ],
+          "body_stmts": [
+            "val matches = str_count_matches(s, delim)",
+            "val segs = matches + 1",
+            "val pos = str_find(s, delim, 0)!",
+            "val fp: str = if pos >= 0 { s.sub_str(0, pos) } else { s }",
+            "return SplitIter { raw: s, delim: delim, cur_pos: 0, limit: 0, mode: 0, count: segs, first_part: fp }"
+          ]
+        },
+        {
+          "key": "str_splitn",
+          "name": "str_splitn",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "delim",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "limit",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SplitIter",
+          "err_ty": "SearchError",
+          "effects": [],
+          "requires": [
+            "limit >= 1 && delim.len() > 0"
+          ],
+          "ensures": [
+            "result.count >= 1 && result.count <= limit"
+          ],
+          "body_stmts": [
+            "val matches = str_count_matches(s, delim)",
+            "val raw_segs = matches + 1",
+            "val segs = if raw_segs > limit { limit } else { raw_segs }",
+            "val pos = str_find(s, delim, 0)!",
+            "val fp: str = if limit == 1 || pos < 0 { s } else { s.sub_str(0, pos) }",
+            "return SplitIter { raw: s, delim: delim, cur_pos: 0, limit: limit, mode: 1, count: segs, first_part: fp }"
+          ]
+        },
+        {
+          "key": "str_rsplit",
+          "name": "str_rsplit",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "delim",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SplitIter",
+          "err_ty": "SearchError",
+          "effects": [],
+          "requires": [
+            "delim.len() > 0"
+          ],
+          "ensures": [
+            "result.count >= 1"
+          ],
+          "body_stmts": [
+            "val matches = str_count_matches(s, delim)",
+            "val segs = matches + 1",
+            "val rpos = str_rfind(s, delim)",
+            "val dlen = delim.len()",
+            "val slen = s.len()",
+            "val fp: str = if rpos >= 0 { s.sub_str(rpos + dlen, slen - rpos - dlen) } else { s }",
+            "return SplitIter { raw: s, delim: delim, cur_pos: slen, limit: 0, mode: 2, count: segs, first_part: fp }"
+          ]
+        },
+        {
+          "key": "str_lines",
+          "name": "str_lines",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SplitIter",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.count >= 0"
+          ],
+          "body_stmts": [
+            "val slen = s.len()",
+            "if slen == 0 {",
+            "return SplitIter { raw: s, delim: \"\\n\", cur_pos: 0, limit: 0, mode: 3, count: 0, first_part: \"\" }",
+            "}",
+            "var eff_len: i64 = slen",
+            "if s.byte_at(eff_len - 1) == 10 {",
+            "eff_len = eff_len - 1",
+            "}",
+            "var lines: i64 = 1",
+            "var first_end: i64 = -1",
+            "var i: i64 = 0",
+            "while i < eff_len {",
+            "if s.byte_at(i) == 10 {",
+            "if first_end < 0 {",
+            "first_end = i",
+            "}",
+            "lines = lines + 1",
+            "}",
+            "i = i + 1",
+            "}",
+            "if first_end < 0 {",
+            "first_end = eff_len",
+            "}",
+            "if first_end > 0 && s.byte_at(first_end - 1) == 13 {",
+            "first_end = first_end - 1",
+            "}",
+            "val fp = s.sub_str(0, first_end)",
+            "return SplitIter { raw: s, delim: \"\\n\", cur_pos: 0, limit: 0, mode: 3, count: lines, first_part: fp }"
+          ]
+        },
+        {
+          "key": "str_split_whitespace",
+          "name": "str_split_whitespace",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SplitIter",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.count >= 0"
+          ],
+          "body_stmts": [
+            "val n = s.len()",
+            "var i: i64 = 0",
+            "var count: i64 = 0",
+            "var fp: str = \"\"",
+            "while i < n {",
+            "while i < n && is_ascii_ws(s.byte_at(i)) {",
+            "i = i + 1",
+            "}",
+            "if i < n {",
+            "val start = i",
+            "while i < n && !is_ascii_ws(s.byte_at(i)) {",
+            "i = i + 1",
+            "}",
+            "if count == 0 {",
+            "fp = s.sub_str(start, i - start)",
+            "}",
+            "count = count + 1",
+            "}",
+            "}",
+            "return SplitIter { raw: s, delim: \" \", cur_pos: 0, limit: 0, mode: 4, count: count, first_part: fp }"
+          ]
+        },
+        {
+          "key": "str_replace",
+          "name": "str_replace",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "from",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "to",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "out",
+              "ty": "StringBuf",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SearchError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "from.len() > 0"
+          ],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "val n = str_replacen(s, from, to, s.len() + 1, mut out)!",
+            "return n"
+          ]
+        },
+        {
+          "key": "str_replacen",
+          "name": "str_replacen",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "from",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "to",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "limit",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "out",
+              "ty": "StringBuf",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SearchError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "from.len() > 0 && limit >= 0"
+          ],
+          "ensures": [
+            "result >= 0 && result <= limit"
+          ],
+          "body_stmts": [
+            "val slen = s.len()",
+            "val flen = from.len()",
+            "var cur: i64 = 0",
+            "var replaced: i64 = 0",
+            "while replaced < limit && cur + flen <= slen {",
+            "val pos = str_find(s, from, cur)!",
+            "if pos < 0 {",
+            "val tail = s.sub_str(cur, slen - cur)",
+            "out.push_str(tail)!",
+            "return replaced",
+            "}",
+            "if pos > cur {",
+            "val mid = s.sub_str(cur, pos - cur)",
+            "out.push_str(mid)!",
+            "}",
+            "out.push_str(to)!",
+            "replaced = replaced + 1",
+            "cur = pos + flen",
+            "}",
+            "if cur < slen {",
+            "val rest = s.sub_str(cur, slen - cur)",
+            "out.push_str(rest)!",
+            "}",
+            "return replaced"
+          ]
         }
       ],
-      "canonical_ast_sha256": "096fe9ec95615a7f"
+      "canonical_ast_sha256": "df28f6ac17384313"
     },
     "std::str::parse": {
       "module_id": "std::str::parse",
       "module_decl": "std_str_parse",
       "jni_rel": "str/parse.jni",
-      "jni_abi_hash": "05a0984f3eb53f24",
-      "imports": [],
+      "jni_abi_hash": "65d07539bc325638",
+      "imports": [
+        "std::rt::intrinsics",
+        "std::mem::raw_buf",
+        "std::str::string_buf"
+      ],
       "functions": [
         {
           "key": "digit_value",
@@ -14634,15 +17686,368 @@
           "body_stmts": [
             "return if flag { \"true\" } else { \"false\" }"
           ]
+        },
+        {
+          "key": "parse_f64",
+          "name": "parse_f64",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "f64",
+          "err_ty": "ParseError",
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val n = s.len()",
+            "if n == 0 {",
+            "raise ParseError.Empty",
+            "}",
+            "var idx: i64 = 0",
+            "var neg: bool = false",
+            "val first = s.byte_at(0)",
+            "if first == 45 {",
+            "neg = true",
+            "idx = 1",
+            "} else if first == 43 {",
+            "idx = 1",
+            "}",
+            "if idx >= n {",
+            "raise ParseError.InvalidFloat",
+            "}",
+            "var acc: f64 = 0.0",
+            "var int_digits: i64 = 0",
+            "while idx < n && s.byte_at(idx) >= 48 && s.byte_at(idx) <= 57 {",
+            "val d = s.byte_at(idx) - 48",
+            "acc = acc * 10.0 + d.as<f64>()",
+            "int_digits = int_digits + 1",
+            "idx = idx + 1",
+            "}",
+            "var frac_digits: i64 = 0",
+            "if idx < n {",
+            "val dot_ch = s.sub_str(idx, 1)",
+            "if dot_ch.eq_str(\".\") {",
+            "idx = idx + 1",
+            "var scale: f64 = 0.1",
+            "while idx < n && s.byte_at(idx) >= 48 && s.byte_at(idx) <= 57 {",
+            "val d = s.byte_at(idx) - 48",
+            "acc = acc + d.as<f64>() * scale",
+            "scale = scale * 0.1",
+            "frac_digits = frac_digits + 1",
+            "idx = idx + 1",
+            "}",
+            "if frac_digits == 0 {",
+            "raise ParseError.InvalidFloat",
+            "}",
+            "}",
+            "}",
+            "if int_digits == 0 && frac_digits == 0 {",
+            "raise ParseError.InvalidFloat",
+            "}",
+            "if idx < n {",
+            "val exp_ch = s.sub_str(idx, 1)",
+            "if exp_ch.eq_str(\"e\") || exp_ch.eq_str(\"E\") {",
+            "idx = idx + 1",
+            "var exp_neg: bool = false",
+            "if idx < n && s.byte_at(idx) == 45 {",
+            "exp_neg = true",
+            "idx = idx + 1",
+            "} else if idx < n && s.byte_at(idx) == 43 {",
+            "idx = idx + 1",
+            "}",
+            "var exp_digits: i64 = 0",
+            "var exp_val: i64 = 0",
+            "while idx < n && s.byte_at(idx) >= 48 && s.byte_at(idx) <= 57 {",
+            "exp_val = exp_val * 10 + (s.byte_at(idx) - 48)",
+            "exp_digits = exp_digits + 1",
+            "idx = idx + 1",
+            "}",
+            "if exp_digits == 0 || exp_val > 308 {",
+            "raise ParseError.InvalidFloat",
+            "}",
+            "var e_idx: i64 = 0",
+            "while e_idx < exp_val {",
+            "if exp_neg {",
+            "acc = acc / 10.0",
+            "} else {",
+            "acc = acc * 10.0",
+            "}",
+            "e_idx = e_idx + 1",
+            "}",
+            "}",
+            "}",
+            "if idx != n {",
+            "raise ParseError.InvalidFloat",
+            "}",
+            "return if neg { 0.0 - acc } else { acc }"
+          ]
+        },
+        {
+          "key": "f64_to_str",
+          "name": "f64_to_str",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "val",
+              "ty": "f64",
+              "mode": "borrow"
+            },
+            {
+              "name": "out",
+              "ty": "StringBuf",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ParseError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [],
+          "ensures": [
+            "out.len > old(out.len)"
+          ],
+          "body_stmts": [
+            "var v: f64 = val",
+            "if v < 0.0 {",
+            "out.push_byte(45)!",
+            "v = 0.0 - v",
+            "}",
+            "val int_part = v.as<i64>()",
+            "u64_to_str(int_part, mut out)!",
+            "val rem: f64 = v - int_part.as<f64>()",
+            "var scaled: i64 = (rem * 1000000.0 + 0.5).as<i64>()",
+            "out.push_str(\".\")!",
+            "if scaled == 0 {",
+            "val n0 = out.push_byte(48)!",
+            "return n0",
+            "}",
+            "var div: i64 = 100000",
+            "while div > 0 && scaled > 0 {",
+            "val d = scaled / div",
+            "out.push_byte(48 + d)!",
+            "scaled = scaled % div",
+            "div = div / 10",
+            "}",
+            "return out.len()"
+          ]
+        },
+        {
+          "key": "i64_to_str_radix",
+          "name": "i64_to_str_radix",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "radix",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "out",
+              "ty": "StringBuf",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ParseError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "radix >= 2 && radix <= 36"
+          ],
+          "ensures": [
+            "out.len > old(out.len)"
+          ],
+          "body_stmts": [
+            "var v: i64 = val",
+            "if v < 0 {",
+            "out.push_byte(45)!",
+            "v = 0 - v",
+            "}",
+            "if v == 0 {",
+            "val n0 = out.push_byte(48)!",
+            "return n0",
+            "}",
+            "var div: i64 = 1",
+            "while v / div >= radix {",
+            "div = div * radix",
+            "}",
+            "while div > 0 {",
+            "val d = v / div",
+            "val ch = if d < 10 { 48 + d } else { 97 + (d - 10) }",
+            "out.push_byte(ch)!",
+            "v = v % div",
+            "div = div / radix",
+            "}",
+            "return out.len()"
+          ]
+        },
+        {
+          "key": "parse_i64_prefix",
+          "name": "parse_i64_prefix",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "radix",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "ParsePrefix",
+          "err_ty": "ParseError",
+          "effects": [],
+          "requires": [
+            "radix >= 2 && radix <= 36"
+          ],
+          "ensures": [
+            "result.consumed >= 1 && result.consumed <= s.len()"
+          ],
+          "body_stmts": [
+            "val n = s.len()",
+            "if n == 0 {",
+            "raise ParseError.Empty",
+            "}",
+            "var idx: i64 = 0",
+            "var neg: bool = false",
+            "val first = s.byte_at(0)",
+            "if first == 45 {",
+            "neg = true",
+            "idx = 1",
+            "} else if first == 43 {",
+            "idx = 1",
+            "}",
+            "var acc: i64 = 0",
+            "var digits: i64 = 0",
+            "val max_div = 9223372036854775807 / radix",
+            "while idx < n {",
+            "val dv = digit_value(s.byte_at(idx), radix)",
+            "if dv < 0 {",
+            "if digits == 0 {",
+            "raise ParseError.Empty",
+            "}",
+            "val res_v = if neg { 0 - acc } else { acc }",
+            "return ParsePrefix { value: res_v, consumed: idx }",
+            "}",
+            "if acc > max_div {",
+            "raise ParseError.Overflow",
+            "}",
+            "acc = acc * radix + dv",
+            "digits = digits + 1",
+            "idx = idx + 1",
+            "}",
+            "if digits == 0 {",
+            "raise ParseError.Empty",
+            "}",
+            "val final_v = if neg { 0 - acc } else { acc }",
+            "return ParsePrefix { value: final_v, consumed: idx }"
+          ]
+        },
+        {
+          "key": "parse_i64_auto",
+          "name": "parse_i64_auto",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ParseError",
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val n = s.len()",
+            "if n == 0 {",
+            "raise ParseError.Empty",
+            "}",
+            "var start: i64 = 0",
+            "var neg: bool = false",
+            "val first = s.byte_at(0)",
+            "if first == 45 {",
+            "neg = true",
+            "start = 1",
+            "} else if first == 43 {",
+            "start = 1",
+            "}",
+            "val rem = n - start",
+            "if rem <= 0 {",
+            "raise ParseError.InvalidDigit",
+            "}",
+            "var radix: i64 = 10",
+            "if rem >= 2 {",
+            "val pfx = s.sub_str(start, 2)",
+            "if pfx.eq_str(\"0x\") || pfx.eq_str(\"0X\") {",
+            "radix = 16",
+            "start = start + 2",
+            "} else if pfx.eq_str(\"0o\") || pfx.eq_str(\"0O\") {",
+            "radix = 8",
+            "start = start + 2",
+            "} else if pfx.eq_str(\"0b\") || pfx.eq_str(\"0B\") {",
+            "radix = 2",
+            "start = start + 2",
+            "}",
+            "}",
+            "val body = s.sub_str(start, n - start)",
+            "val mag = parse_u64(body, radix)!",
+            "return if neg { 0 - mag } else { mag }"
+          ]
+        },
+        {
+          "key": "parse_u64_dec",
+          "name": "parse_u64_dec",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ParseError",
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val res = parse_u64(s, 10)!",
+            "return res"
+          ]
         }
       ],
-      "canonical_ast_sha256": "b8428059f78c3138"
+      "canonical_ast_sha256": "a26ca399515ed428"
     },
     "std::str::cstr": {
       "module_id": "std::str::cstr",
       "module_decl": "std_str_cstr",
       "jni_rel": "str/cstr.jni",
-      "jni_abi_hash": "8636b28664e32b7e",
+      "jni_abi_hash": "20ba0447784cf4cc",
       "imports": [],
       "functions": [
         {
@@ -14674,6 +18079,108 @@
             "i = i + 1",
             "}",
             "return -1"
+          ]
+        },
+        {
+          "key": "CStr.from_ptr_checked",
+          "name": "from_ptr_checked",
+          "struct_owner": "CStr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "p",
+              "ty": "*u8",
+              "mode": "borrow"
+            },
+            {
+              "name": "max_len",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "CStr",
+          "err_ty": "CStrError",
+          "effects": [],
+          "requires": [
+            "max_len >= 0"
+          ],
+          "ensures": [
+            "result.byte_len >= 0 && result.byte_len < max_len"
+          ],
+          "body_stmts": [
+            "if max_len == 0 {",
+            "raise CStrError.MissingNul",
+            "}",
+            "return CStr { raw: \"\", byte_len: 0 }"
+          ]
+        },
+        {
+          "key": "CStr.len",
+          "name": "len",
+          "struct_owner": "CStr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "CStr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.byte_len && result >= 0"
+          ],
+          "body_stmts": [
+            "return self.byte_len"
+          ]
+        },
+        {
+          "key": "CStr.to_str",
+          "name": "to_str",
+          "struct_owner": "CStr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "CStr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str",
+          "err_ty": "CStrError",
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.len() == self.byte_len"
+          ],
+          "body_stmts": [
+            "return self.raw"
+          ]
+        },
+        {
+          "key": "CStr.to_cstring",
+          "name": "to_cstring",
+          "struct_owner": "CStr",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "CStr",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "CString",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.byte_len == self.byte_len"
+          ],
+          "body_stmts": [
+            "return CString { raw: self.raw, byte_len: self.byte_len }"
           ]
         },
         {
@@ -14835,9 +18342,32 @@
             "self.byte_len = 0",
             "return 0"
           ]
+        },
+        {
+          "key": "CString.as_cstr",
+          "name": "as_cstr",
+          "struct_owner": "CString",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "CString",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "CStr",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.byte_len == self.byte_len"
+          ],
+          "body_stmts": [
+            "return CStr { raw: self.raw, byte_len: self.byte_len }"
+          ]
         }
       ],
-      "canonical_ast_sha256": "3ed94d7f706a22b4"
+      "canonical_ast_sha256": "f6d15ff510e89dba"
     },
     "std::io::cursor": {
       "module_id": "std::io::cursor",
@@ -16430,7 +19960,7 @@
       "module_id": "std::rand::seeded",
       "module_decl": "std_rand_seeded",
       "jni_rel": "rand/seeded.jni",
-      "jni_abi_hash": "300254fc89a02336",
+      "jni_abi_hash": "c3d01aad9d919071",
       "imports": [],
       "functions": [
         {
@@ -16684,15 +20214,242 @@
             "val r = self.next_u64()",
             "return lo + (r % span)"
           ]
+        },
+        {
+          "key": "SeededRng.range_i64",
+          "name": "range_i64",
+          "struct_owner": "SeededRng",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SeededRng",
+              "mode": "mut"
+            },
+            {
+              "name": "lo",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "hi",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "RandError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "lo < hi"
+          ],
+          "ensures": [
+            "result >= lo && result < hi"
+          ],
+          "body_stmts": [
+            "val span = (hi - lo) as u64",
+            "val r = self.below(span)!",
+            "return lo + r.as<i64>()"
+          ]
+        },
+        {
+          "key": "SeededRng.below",
+          "name": "below",
+          "struct_owner": "SeededRng",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SeededRng",
+              "mode": "mut"
+            },
+            {
+              "name": "bound",
+              "ty": "u64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u64",
+          "err_ty": "RandError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "bound > (0 as u64)"
+          ],
+          "ensures": [
+            "result < bound"
+          ],
+          "body_stmts": [
+            "val threshold = ((0 as u64) - bound) % bound",
+            "while true {",
+            "val r = self.next_u64()",
+            "if r >= threshold {",
+            "return r % bound",
+            "}",
+            "}",
+            "return 0 as u64"
+          ]
+        },
+        {
+          "key": "SeededRng.shuffle_index",
+          "name": "shuffle_index",
+          "struct_owner": "SeededRng",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SeededRng",
+              "mode": "mut"
+            },
+            {
+              "name": "i",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "RandError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "i > 0"
+          ],
+          "ensures": [
+            "result >= 0 && result <= i"
+          ],
+          "body_stmts": [
+            "val bound = (i + 1) as u64",
+            "val r = self.below(bound)!",
+            "return r.as<i64>()"
+          ]
+        },
+        {
+          "key": "SeededRng.fill_u64",
+          "name": "fill_u64",
+          "struct_owner": "SeededRng",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SeededRng",
+              "mode": "mut"
+            },
+            {
+              "name": "buf",
+              "ty": "[]u64",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == buf.len()"
+          ],
+          "body_stmts": [
+            "val n = buf.len()",
+            "var idx: i64 = 0",
+            "while idx < n {",
+            "buf[idx] = self.next_u64()",
+            "idx = idx + 1",
+            "}",
+            "return n"
+          ]
+        },
+        {
+          "key": "SeededRng.fork",
+          "name": "fork",
+          "struct_owner": "SeededRng",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SeededRng",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "SeededRng",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "result.s0 != 0 || result.s1 != 0 || result.s2 != 0 || result.s3 != 0"
+          ],
+          "body_stmts": [
+            "val child_seed = self.next_u64()",
+            "return SeededRng.from_seed(child_seed)"
+          ]
+        },
+        {
+          "key": "SeededRng.jump",
+          "name": "jump",
+          "struct_owner": "SeededRng",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SeededRng",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == 0"
+          ],
+          "body_stmts": [
+            "val j0: u64 = 0x180ec6d33cfd0aba",
+            "val j1: u64 = 0xd5a61266f0c9392c",
+            "val j2: u64 = 0xa9582618e03fc9aa",
+            "val j3: u64 = 0x39abdc4529b1661c",
+            "var a0: u64 = 0 as u64",
+            "var a1: u64 = 0 as u64",
+            "var a2: u64 = 0 as u64",
+            "var a3: u64 = 0 as u64",
+            "var w: i64 = 0",
+            "while w < 4 {",
+            "val mask = if w == 0 { j0 } else { if w == 1 { j1 } else { if w == 2 { j2 } else { j3 } } }",
+            "var b: u64 = 0 as u64",
+            "while b < (64 as u64) {",
+            "if (mask & ((1 as u64) << b)) != (0 as u64) {",
+            "a0 = a0 ^ self.s0",
+            "a1 = a1 ^ self.s1",
+            "a2 = a2 ^ self.s2",
+            "a3 = a3 ^ self.s3",
+            "}",
+            "val _ = self.next_u64()",
+            "b = b + (1 as u64)",
+            "}",
+            "w = w + 1",
+            "}",
+            "self.s0 = a0",
+            "self.s1 = a1",
+            "self.s2 = a2",
+            "self.s3 = a3",
+            "return 0"
+          ]
         }
       ],
-      "canonical_ast_sha256": "0d4ff1bad49809c7"
+      "canonical_ast_sha256": "f12b25ec080ded4f"
     },
     "std::rand::entropy": {
       "module_id": "std::rand::entropy",
       "module_decl": "std_rand_entropy",
       "jni_rel": "rand/entropy.jni",
-      "jni_abi_hash": "28f960582b71659e",
+      "jni_abi_hash": "8c7fc615be2269e7",
       "imports": [],
       "functions": [
         {
@@ -16910,9 +20667,145 @@
             "val r = self.next_u64()!",
             "return if r == (0 as u64) { 1 as u64 } else { r }"
           ]
+        },
+        {
+          "key": "EntropyRng.range_u64",
+          "name": "range_u64",
+          "struct_owner": "EntropyRng",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EntropyRng",
+              "mode": "mut"
+            },
+            {
+              "name": "lo",
+              "ty": "u64",
+              "mode": "borrow"
+            },
+            {
+              "name": "hi",
+              "ty": "u64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "u64",
+          "err_ty": "RandError",
+          "effects": [
+            "IO",
+            "Mutate"
+          ],
+          "requires": [
+            "self.is_open",
+            "lo < hi"
+          ],
+          "ensures": [
+            "result >= lo && result < hi"
+          ],
+          "body_stmts": [
+            "val span = hi - lo",
+            "val threshold = ((0 as u64) - span) % span",
+            "while true {",
+            "val r = self.next_u64()!",
+            "if r >= threshold {",
+            "return lo + (r % span)",
+            "}",
+            "}",
+            "return lo"
+          ]
+        },
+        {
+          "key": "EntropyRng.next_f64",
+          "name": "next_f64",
+          "struct_owner": "EntropyRng",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EntropyRng",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "f64",
+          "err_ty": "RandError",
+          "effects": [
+            "IO",
+            "Mutate"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "result >= 0.0 && result < 1.0"
+          ],
+          "body_stmts": [
+            "val r = self.next_u64()!",
+            "val mant = (r >> (11 as u64)) as i64",
+            "return mant.as<f64>() / 9007199254740992.0"
+          ]
+        },
+        {
+          "key": "EntropyRng.fork_seeded",
+          "name": "fork_seeded",
+          "struct_owner": "EntropyRng",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EntropyRng",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "SeededRng",
+          "err_ty": "RandError",
+          "effects": [
+            "IO",
+            "Mutate"
+          ],
+          "requires": [
+            "self.is_open"
+          ],
+          "ensures": [
+            "result.s0 != 0 || result.s1 != 0 || result.s2 != 0 || result.s3 != 0"
+          ],
+          "body_stmts": [
+            "val s = self.seed_u64()!",
+            "val a0 = mix_entropy_step(s)",
+            "val a1 = mix_entropy_step(a0)",
+            "val a2 = mix_entropy_step(a1)",
+            "var a3: u64 = mix_entropy_step(a2)",
+            "if a0 == (0 as u64) && a1 == (0 as u64) && a2 == (0 as u64) && a3 == (0 as u64) {",
+            "a3 = 1 as u64",
+            "}",
+            "return SeededRng { s0: a0, s1: a1, s2: a2, s3: a3 }"
+          ]
+        },
+        {
+          "key": "EntropyRng.available",
+          "name": "available",
+          "struct_owner": "EntropyRng",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EntropyRng",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.is_open"
+          ],
+          "body_stmts": [
+            "return self.is_open"
+          ]
         }
       ],
-      "canonical_ast_sha256": "0e5407de5b03a77d"
+      "canonical_ast_sha256": "2f696abf76958abb"
     }
   }
 }

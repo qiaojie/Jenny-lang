@@ -31,3 +31,23 @@ pub fn i32_min() -> i64 {
 pub fn i32_max() -> i64 {
     return 2147483647
 }
+
+pub fn u32_max() -> i64 {
+    return 4294967295
+}
+
+pub fn in_range_i8(x: i64) -> bool {
+    return x >= -128 && x <= 127
+}
+
+pub fn in_range_u8(x: i64) -> bool {
+    return x >= 0 && x <= 255
+}
+
+pub fn in_range_i16(x: i64) -> bool {
+    return x >= -32768 && x <= 32767
+}
+
+pub fn in_range_i32(x: i64) -> bool {
+    return x >= -2147483648 && x <= 2147483647
+}

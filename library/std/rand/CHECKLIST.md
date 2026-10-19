@@ -20,13 +20,13 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (进阶) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::rand::seeded`** | [`seeded.jni`](./seeded.jni) | `8 / 8` ✅ | `0 / 6` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **8 / 18** (`44.4%`) |
-| **`std::rand::entropy`** | [`entropy.jni`](./entropy.jni) | `7 / 7` ✅ | `0 / 4` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **7 / 14** (`50.0%`) |
-| **子域合计** | **2 个模块** | **`15 / 15` (`100%` ✅)** | **`0 / 10` (0%)** | **`0 / 5` (0%)** | **`0 / 2` (0%)** | **`15 / 32` (`46.9%`)** |
+| **`std::rand::seeded`** | [`seeded.jni`](./seeded.jni) | `8 / 8` ✅ | `6 / 6` ✅ | `0 / 3` ⏳ | `0 / 1` ⏳ | **14 / 18** (`77.8%`) |
+| **`std::rand::entropy`** | [`entropy.jni`](./entropy.jni) | `7 / 7` ✅ | `4 / 4` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **11 / 14** (`78.6%`) |
+| **子域合计** | **2 个模块** | **`15 / 15` (`100%` ✅)** | **`10 / 10` (`100%` ✅)** | **`0 / 5` (0%)** | **`0 / 2` (0%)** | **`25 / 32` (`78.1%`)** |
 
 ---
 
-## 3. `std::rand::seeded` 四阶段 API 清单 (`8 / 18`)
+## 3. `std::rand::seeded` 四阶段 API 清单 (`14 / 18`)
 
 ### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
 * `[x]` `SplitMix64.new(seed: u64) -> SplitMix64` — *契约：纯函数，`ensures` 相同 `seed` 产出相同序列*
@@ -38,13 +38,13 @@
 * `[x]` `SeededRng.next_f64(mut self) -> f64` — *契约：`ensures result >= 0.0 && result < 1.0`（53 位尾数均匀）*
 * `[x]` `SeededRng.range_u64(mut self, lo: u64, hi: u64) -> u64 ! RandError` — *契约：`requires lo < hi else RandError.EmptyRange`，`ensures result >= lo && result < hi`*
 
-### 🎯 Stage 2：无偏区间与洗牌辅助 (`0 / 6` 待完成)
-* `[ ]` `SeededRng.range_i64(mut self, lo: i64, hi: i64) -> i64 ! RandError` — *契约：`requires lo < hi else RandError.EmptyRange`，`ensures result >= lo && result < hi`*
-* `[ ]` `SeededRng.below(mut self, bound: u64) -> u64 ! RandError` — *契约：`requires bound > 0 else RandError.EmptyRange`；采用拒绝采样，`ensures result < bound` 且无模偏差*
-* `[ ]` `SeededRng.shuffle_index(mut self, i: i64) -> i64 ! RandError` — *契约：`requires i > 0 else RandError.EmptyRange`，`ensures result >= 0 && result <= i`（Fisher–Yates 单步）*
-* `[ ]` `SeededRng.fill_u64(mut self, mut buf: []u64) -> i64` — *契约：`ensures` 每个元素依序取自 `next_u64`，返回写入个数 `== buf.len()`*
-* `[ ]` `SeededRng.fork(mut self) -> SeededRng` — *契约：`ensures` 子生成器由父生成器一次 `next_u64` 播种，父子序列确定且互不相同*
-* `[ ]` `SeededRng.jump(mut self) -> i64` — *契约：`ensures` 状态前进 2^128 步（xoshiro256\*\* 参考 jump 多项式）*
+### 🟢 Stage 2：无偏区间与洗牌辅助 (`6 / 6` 已完成 ✅)
+* `[x]` `SeededRng.range_i64(mut self, lo: i64, hi: i64) -> i64 ! RandError` — *契约：`requires lo < hi else RandError.EmptyRange`，`ensures result >= lo && result < hi`*
+* `[x]` `SeededRng.below(mut self, bound: u64) -> u64 ! RandError` — *契约：`requires bound > 0 else RandError.EmptyRange`；采用拒绝采样，`ensures result < bound` 且无模偏差*
+* `[x]` `SeededRng.shuffle_index(mut self, i: i64) -> i64 ! RandError` — *契约：`requires i > 0 else RandError.EmptyRange`，`ensures result >= 0 && result <= i`（Fisher–Yates 单步）*
+* `[x]` `SeededRng.fill_u64(mut self, mut buf: []u64) -> i64` — *契约：`ensures` 每个元素依序取自 `next_u64`，返回写入个数 `== buf.len()`*
+* `[x]` `SeededRng.fork(mut self) -> SeededRng` — *契约：`ensures` 子生成器由父生成器一次 `next_u64` 播种，父子序列确定且互不相同*
+* `[x]` `SeededRng.jump(mut self) -> i64` — *契约：`ensures` 状态前进 2^128 步（xoshiro256\*\* 参考 jump 多项式）*
 
 ### ⏳ Stage 3：状态快照与长跳跃 (`0 / 3` 待完成)
 * `[ ]` `SeededRng.state_snapshot(self) -> [4]u64` — *契约：纯函数，`ensures` 不改变生成器状态*
@@ -56,7 +56,7 @@
 
 ---
 
-## 4. `std::rand::entropy` 四阶段 API 清单 (`7 / 14`)
+## 4. `std::rand::entropy` 四阶段 API 清单 (`11 / 14`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `EntropyRng.open() -> EntropyRng ! RandError` — *契约：`effects [IO]`，系统熵源不可用时 `RandError.EntropyUnavailable`*
@@ -67,11 +67,11 @@
 * `[x]` `EntropyRng.next_bool(mut self) -> bool ! RandError` — *契约：`effects [IO]`，取自 OS CSPRNG*
 * `[x]` `EntropyRng.seed_u64(mut self) -> u64 ! RandError` — *契约：`effects [IO]`，专供 `SeededRng.from_seed` 显式取种*
 
-### ⏳ Stage 2：区间与浮点 (`0 / 4` 待完成)
-* `[ ]` `EntropyRng.range_u64(mut self, lo: u64, hi: u64) -> u64 ! RandError` — *契约：`effects [IO]`，`requires lo < hi else RandError.EmptyRange`，拒绝采样无偏*
-* `[ ]` `EntropyRng.next_f64(mut self) -> f64 ! RandError` — *契约：`effects [IO]`，`ensures result >= 0.0 && result < 1.0`*
-* `[ ]` `EntropyRng.fork_seeded(mut self) -> SeededRng ! RandError` — *契约：`effects [IO]`，`ensures` 用一次 `seed_u64` 播种得到确定性子生成器*
-* `[ ]` `EntropyRng.available(self) -> bool` — *契约：纯查询，仅读取已缓存的句柄状态*
+### 🟢 Stage 2：区间与浮点 (`4 / 4` 已完成 ✅)
+* `[x]` `EntropyRng.range_u64(mut self, lo: u64, hi: u64) -> u64 ! RandError` — *契约：`effects [IO]`，`requires lo < hi else RandError.EmptyRange`，拒绝采样无偏*
+* `[x]` `EntropyRng.next_f64(mut self) -> f64 ! RandError` — *契约：`effects [IO]`，`ensures result >= 0.0 && result < 1.0`*
+* `[x]` `EntropyRng.fork_seeded(mut self) -> SeededRng ! RandError` — *契约：`effects [IO]`，`ensures` 用一次 `seed_u64` 播种得到确定性子生成器*
+* `[x]` `EntropyRng.available(self) -> bool` — *契约：纯查询，仅读取已缓存的句柄状态*
 
 ### ⏳ Stage 3：批量与阻塞语义 (`0 / 2` 待完成)
 * `[ ]` `EntropyRng.fill_u64(mut self, mut buf: []u64) -> i64 ! RandError` — *契约：`effects [IO]`，`ensures` 返回值 `== buf.len()`*

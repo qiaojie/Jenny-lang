@@ -106,7 +106,7 @@ export function transpileModuleToC99(ast: ModuleAST): string {
       if (p.name === "self" && p.ty in ast.enums) return `${mapCType(p.ty)} self`;
       if (p.name === "self") return p.mode === "mut" || p.mode === "own" ? `${p.ty}* JN_RESTRICT self` : `const ${p.ty}* self`;
       if (isStructPtrType(p.ty)) return `${mapCType(p.ty)} ${p.name}`;
-      if (p.mode === "mut" && (p.ty === "Arena" || p.ty in ast.structs)) return `${mapCType(p.ty)}* JN_RESTRICT ${p.name}`;
+      if (p.mode === "mut" && (p.ty === "Arena" || p.ty in ast.structs || /^\[\d+\]/.test(p.ty))) return `${mapCType(p.ty)}* JN_RESTRICT ${p.name}`;
       return `${mapCType(p.ty)} ${p.name}`;
     });
     out.push(`${retC} ${cFnName(fspec)}(${cParams.length > 0 ? cParams.join(", ") : "void"});`);
@@ -129,22 +129,38 @@ export function transpileModuleToC99(ast: ModuleAST): string {
 
   function synthesizeClosureLiteral(
     closureExpr: string,
-    fspec: FnSpec,
+    fspec: FnSpec | null,
     ptrVars: Set<string>,
     varTypes: Record<string, string>,
     ownBoxParams: string[],
     localOwnedBoxes: string[],
   ): [string[], string, string] | null {
-    const mCl = /^(\*|\^)?fn(?:\[([^\]]*)\])?\(\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*\)(?:\s*->\s*[A-Za-z0-9_]+)?\s*=>\s*(.+)$/.exec(closureExpr.trim());
+    const mCl2 = /^fn\(\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*,\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*\)(?:\s*->\s*[A-Za-z0-9_]+)?\s*=>\s*(.+)$/.exec(closureExpr.trim());
+    if (mCl2) {
+      const [pA, pB, cBodyRaw] = [mCl2[1], mCl2[2], mCl2[3].trim()];
+      const cid = closureSeq++;
+      liftedClosuresDefs.push(`typedef struct _JnClosureEnv_${cid} { int64_t _unused; } _JnClosureEnv_${cid};`);
+      const cBodyTrans = translateExpr(cBodyRaw, ast, fspec, null, ptrVars, varTypes);
+      liftedClosuresDefs.push(
+        `static int64_t _jn_closure_call_${cid}(const void* _raw_env, int64_t ${pA}, int64_t ${pB}) { (void)_raw_env; return ${cBodyTrans}; }`,
+        "",
+      );
+      return [
+        [`    _JnClosureEnv_${cid} _cenv_${cid} = (_JnClosureEnv_${cid}){ ._unused = 0 };`],
+        `((JnFn_i64_i64_to_i64){ .env = &_cenv_${cid}, .call = _jn_closure_call_${cid} })`,
+        "fn(i64, i64) -> i64",
+      ];
+    }
+    const mCl = /^(\*|\^)?fn(?:\[([^\]]*)\])?\(\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*\)(?:\s*->\s*([A-Za-z0-9_]+))?\s*=>\s*(.+)$/.exec(closureExpr.trim());
     if (!mCl) return null;
-    const [track, capListRaw, cParam, cBodyRaw] = [mCl[1] || "", mCl[2] || "", mCl[3], mCl[4].trim()];
+    const [track, capListRaw, cParam, retTyRaw, cBodyRaw] = [mCl[1] || "", mCl[2] || "", mCl[3], (mCl[4] || "i64").trim(), mCl[5].trim()];
     const ownCaps = [...capListRaw.matchAll(/\bown\s+([A-Za-z_][A-Za-z0-9_]*)\b/g)].map((m) => m[1]);
     for (const oc of ownCaps) {
       removeFromList(ownBoxParams, oc);
       removeFromList(localOwnedBoxes, oc);
     }
     const paramTyMap: Record<string, string> = {};
-    for (const p of fspec.params) paramTyMap[p.name] = p.ty;
+    if (fspec) for (const p of fspec.params) paramTyMap[p.name] = p.ty;
     const capturedVars: [string, string][] = [];
     for (const [vname, vty] of Object.entries(varTypes)) {
       if (vname !== cParam && (new RegExp(`\\b${vname}\\b`).test(cBodyRaw) || ownCaps.includes(vname))) {
@@ -161,8 +177,9 @@ export function transpileModuleToC99(ast: ModuleAST): string {
     let cBodyTrans = translateExpr(cBodyRaw, ast, fspec, null, ptrVars, varTypes);
     for (const [cvName] of capturedVars) cBodyTrans = cBodyTrans.replace(new RegExp(`\\b${cvName}\\b`, "g"), `_env->${cvName}`);
 
+    const cRetTy = retTyRaw === "bool" ? "bool" : "int64_t";
     liftedClosuresDefs.push(
-      `static int64_t _jn_closure_call_${cid}(const void* _raw_env, int64_t ${cParam}) {`,
+      `static ${cRetTy} _jn_closure_call_${cid}(const void* _raw_env, int64_t ${cParam}) {`,
       `    const _JnClosureEnv_${cid}* _env = (const _JnClosureEnv_${cid}*)_raw_env; (void)_env; return ${cBodyTrans};`,
       "}",
     );
@@ -190,10 +207,12 @@ export function transpileModuleToC99(ast: ModuleAST): string {
         "^fn(i64) -> i64",
       ];
     }
+    const fnStruct = retTyRaw === "bool" ? "JnFn_i64_to_bool" : "JnFn_i64_to_i64";
+    const fnJnTy = retTyRaw === "bool" ? "fn(i64) -> bool" : "fn(i64) -> i64";
     return [
       [`    _JnClosureEnv_${cid} _cenv_${cid} = (_JnClosureEnv_${cid}){ ${envInits} };`],
-      `((JnFn_i64_to_i64){ .env = &_cenv_${cid}, .call = _jn_closure_call_${cid} })`,
-      "fn(i64) -> i64",
+      `((${fnStruct}){ .env = &_cenv_${cid}, .call = _jn_closure_call_${cid} })`,
+      fnJnTy,
     ];
   }
 
@@ -221,7 +240,7 @@ export function transpileModuleToC99(ast: ModuleAST): string {
       } else if (isClosureType(p.ty)) {
         cParams.push(`${mapCType(p.ty)} ${p.name}`);
         if (p.mode === "own" && p.ty.startsWith("*fn(")) ownBoxFnParams.push(p.name);
-      } else if (p.mode === "mut" && (p.ty === "Arena" || p.ty in ast.structs)) {
+      } else if (p.mode === "mut" && (p.ty === "Arena" || p.ty in ast.structs || /^\[\d+\]/.test(p.ty))) {
         ptrVars.add(p.name);
         cParams.push(`${mapCType(p.ty)}* JN_RESTRICT ${p.name}`);
       } else {
@@ -566,7 +585,9 @@ export function transpileModuleToC99(ast: ModuleAST): string {
           cTy = mapCType(explTy);
           varTypes[vname] = explTy.startsWith("dyn ") || isClosureType(explTy) ? explTy : stripPtrAndOpt(explTy);
           if (isStructPtrType(explTy)) ptrVars.add(vname);
-          if (explTy.startsWith("dyn ") && rhs in varTypes && varTypes[rhs] in ast.structs) {
+          if (/^\[\d+\]/.test(explTy) && rhs.startsWith("[") && rhs.endsWith("]")) {
+            cRhs = `((${cTy}){ .elems = { ${rhs.slice(1, -1)} } })`;
+          } else if (explTy.startsWith("dyn ") && rhs in varTypes && varTypes[rhs] in ast.structs) {
             const tname = explTy.slice(4).trim();
             const argTy = varTypes[rhs];
             const ptrExpr = ptrVars.has(rhs) ? rhs : `&${rhs}`;

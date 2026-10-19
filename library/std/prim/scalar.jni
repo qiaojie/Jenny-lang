@@ -50,6 +50,24 @@ pub fn u8_to_hex_upper(nibble: u8) -> u8 ! ScalarError
     effects []
     requires nibble <= 15 else ScalarError.InvalidNibble
     ensures (result >= 48 && result <= 57) || (result >= 65 && result <= 70)
+
+pub fn u8_from_hex_pair(hi_ascii: u8, lo_ascii: u8) -> u8 ! ScalarError
+    effects []
+    requires u8_is_ascii_hexdigit(hi_ascii) && u8_is_ascii_hexdigit(lo_ascii) else ScalarError.InvalidHexByte
+
+pub fn char_from_u32_checked(cp: u32) -> char ! ScalarError
+    effects []
+    requires cp <= 1114111 && !(cp >= 55296 && cp <= 57343) else ScalarError.InvalidScalarValue
+    ensures result == cp.as<char>()
+
+pub fn char_to_u32_scalar(c: char) -> u32
+    effects []
+    ensures result <= 1114111 && !(result >= 55296 && result <= 57343)
+
+pub fn char_from_digit_radix(num: u32, radix: u32) -> char ! ScalarError
+    effects []
+    requires radix >= 2 && radix <= 36 && num < radix else ScalarError.InvalidDigitRadix
+    ensures (result >= (48).as<char>() && result <= (57).as<char>()) || (result >= (97).as<char>() && result <= (122).as<char>())
 ```
 
 ```jenny_test
@@ -73,4 +91,11 @@ u8_to_hex_lower(10) => 97
 u8_to_hex_lower(16) => err(ScalarError.InvalidNibble)
 u8_to_hex_upper(10) => 65
 u8_to_hex_upper(15) => 70
+u8_from_hex_pair(65, 102) => 175
+u8_from_hex_pair(120, 48) => err(ScalarError.InvalidHexByte)
+char_from_u32_checked(65) => (65).as<char>()
+char_from_u32_checked(55296) => err(ScalarError.InvalidScalarValue)
+char_to_u32_scalar((65).as<char>()) => 65
+char_from_digit_radix(14, 16) => (101).as<char>()
+char_from_digit_radix(16, 16) => err(ScalarError.InvalidDigitRadix)
 ```

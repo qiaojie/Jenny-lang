@@ -47,4 +47,38 @@ impl EntropyRng {
         }
         return n
     }
+
+    pub fn range_u64(mut self, lo: u64, hi: u64) -> u64 ! RandError {
+        val span = hi - lo
+        val threshold = ((0 as u64) - span) % span
+        while true {
+            val r = self.next_u64()!
+            if r >= threshold {
+                return lo + (r % span)
+            }
+        }
+        return lo
+    }
+
+    pub fn next_f64(mut self) -> f64 ! RandError {
+        val r = self.next_u64()!
+        val mant = (r >> (11 as u64)) as i64
+        return mant.as<f64>() / 9007199254740992.0
+    }
+
+    pub fn fork_seeded(mut self) -> SeededRng ! RandError {
+        val s = self.seed_u64()!
+        val a0 = mix_entropy_step(s)
+        val a1 = mix_entropy_step(a0)
+        val a2 = mix_entropy_step(a1)
+        var a3: u64 = mix_entropy_step(a2)
+        if a0 == (0 as u64) && a1 == (0 as u64) && a2 == (0 as u64) && a3 == (0 as u64) {
+            a3 = 1 as u64
+        }
+        return SeededRng { s0: a0, s1: a1, s2: a2, s3: a3 }
+    }
+
+    pub fn available(self) -> bool {
+        return self.is_open
+    }
 }

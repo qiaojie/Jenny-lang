@@ -19,6 +19,13 @@ pub error ParseError {
     InvalidPrecision,
 }
 
+pub struct ParsePrefix {
+    pub value: i64 = 0
+    pub consumed: i64 = 0
+
+    invariant self.consumed >= 0
+}
+
 pub fn digit_value(cp: i64, radix: i64) -> i64
     effects []
     ensures result == -1 || (result >= 0 && result < radix)
@@ -47,6 +54,29 @@ pub fn u64_to_str(val: i64, mut out: StringBuf) -> i64 ! ParseError
 
 pub fn bool_to_str(flag: bool) -> str
     effects []
+
+pub fn parse_f64(s: str) -> f64 ! ParseError
+    effects []
+
+pub fn f64_to_str(val: f64, mut out: StringBuf) -> i64 ! ParseError
+    effects [Mutate, AllocNative]
+    ensures out.len > old(out.len)
+
+pub fn i64_to_str_radix(val: i64, radix: i64, mut out: StringBuf) -> i64 ! ParseError
+    effects [Mutate, AllocNative]
+    requires radix >= 2 && radix <= 36 else ParseError.InvalidRadix
+    ensures out.len > old(out.len)
+
+pub fn parse_i64_prefix(s: str, radix: i64) -> ParsePrefix ! ParseError
+    effects []
+    requires radix >= 2 && radix <= 36 else ParseError.InvalidRadix
+    ensures result.consumed >= 1 && result.consumed <= s.len()
+
+pub fn parse_i64_auto(s: str) -> i64 ! ParseError
+    effects []
+
+pub fn parse_u64_dec(s: str) -> i64 ! ParseError
+    effects []
 ```
 
 ```jenny_test
@@ -69,6 +99,17 @@ parse_bool("false") => false
 parse_bool("yes") => err(ParseError.InvalidBool)
 bool_to_str(true) => "true"
 bool_to_str(false) => "false"
+parse_f64("3.25") => 3.25
+parse_f64("-12.5") => -12.5
+parse_f64("1.5e2") => 150.0
+parse_f64("") => err(ParseError.Empty)
+parse_f64("nan") => err(ParseError.InvalidFloat)
+parse_f64("inf") => err(ParseError.InvalidFloat)
+parse_i64_auto("0xff") => 255
+parse_i64_auto("0o77") => 63
+parse_i64_auto("0b1011") => 11
+parse_i64_auto("-42") => -42
+parse_u64_dec("4096") => 4096
 
 test "EX-STD-STR-PARSE-01: i64_to_str and u64_to_str into StringBuf" {
     var sb = StringBuf.new()
@@ -77,6 +118,29 @@ test "EX-STD-STR-PARSE-01: i64_to_str and u64_to_str into StringBuf" {
     sb.truncate(0)!
     u64_to_str(12345, mut sb)!
     assert(sb.equals_str("12345"))
+    sb.drop_string()
+    assert(active_native_boxes() == 0)
+}
+
+test "EX-STD-STR-PARSE-02: Stage 2 f64_to_str, i64_to_str_radix, and parse_i64_prefix" {
+    var sb = StringBuf.new()
+    f64_to_str(-12.5, mut sb)!
+    assert(sb.equals_str("-12.5"))
+
+    sb.clear()
+    i64_to_str_radix(255, 16, mut sb)!
+    assert(sb.equals_str("ff"))
+
+    sb.clear()
+    i64_to_str_radix(-10, 2, mut sb)!
+    assert(sb.equals_str("-1010"))
+
+    val pfx = parse_i64_prefix("429px", 10)!
+    assert(pfx.value == 429 && pfx.consumed == 3)
+
+    val bad_pfx = parse_i64_prefix("px429", 10)
+    assert(bad_pfx is Err(ParseError.Empty))
+
     sb.drop_string()
     assert(active_native_boxes() == 0)
 }

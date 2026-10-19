@@ -9,6 +9,12 @@ pub error MathError {
     InvalidRange
 }
 
+@repr(C)
+pub union FloatBits {
+    pub f: f64
+    pub u: u64
+}
+
 pub fn f64_abs(x: f64) -> f64
 
 pub fn f64_floor(x: f64) -> f64
@@ -28,6 +34,20 @@ pub fn f64_max(a: f64, b: f64) -> f64
 pub fn is_nan(x: f64) -> bool
 
 pub fn is_finite(x: f64) -> bool
+
+pub fn to_bits(x: f64) -> u64
+
+pub fn from_bits(bits: u64) -> f64
+    ensures to_bits(result) == bits
+
+pub fn is_infinite(x: f64) -> bool
+
+pub fn f64_signum(x: f64) -> f64
+
+pub fn f64_clamp(x: f64, lo: f64, hi: f64) -> f64 ! MathError
+    requires !is_nan(lo) && !is_nan(hi) && lo <= hi else MathError.InvalidRange
+
+pub fn f64_copysign(mag: f64, sign: f64) -> f64
 ```
 
 ```jenny_test
@@ -47,4 +67,25 @@ f64_min(1.5, 2.5) => 1.5
 f64_max(1.5, 2.5) => 2.5
 is_nan(1.0) => false
 is_finite(42.0) => true
+is_infinite(42.0) => false
+f64_signum(3.5) => 1.0
+f64_signum(-3.5) => -1.0
+f64_signum(0.0) => 1.0
+f64_clamp(2.5, 0.0, 5.0) => 2.5
+f64_clamp(-1.0, 0.0, 5.0) => 0.0
+f64_clamp(9.0, 0.0, 5.0) => 5.0
+f64_copysign(3.5, -1.0) => -3.5
+f64_copysign(-3.5, 1.0) => 3.5
+
+test "Stage 2 to_bits, from_bits, is_infinite, f64_signum(-0.0), and f64_clamp contracts" {
+    val one_bits: u64 = to_bits(1.0)
+    assert(from_bits(one_bits) == 1.0)
+    val neg_zero: f64 = f64_copysign(0.0, -1.0)
+    assert(f64_signum(neg_zero) == -1.0)
+    val pos_inf: f64 = from_bits(0x7FF0000000000000)
+    assert(is_infinite(pos_inf) == true)
+    assert(is_finite(pos_inf) == false)
+    val bad_clamp = f64_clamp(1.0, 5.0, 0.0)
+    assert(bad_clamp is Err(MathError.InvalidRange))
+}
 ```

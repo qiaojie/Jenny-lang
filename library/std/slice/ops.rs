@@ -71,3 +71,66 @@ pub fn slice_copy_from(dst: &mut [i64], src: &[i64]) -> Result<(), SliceError> {
     dst.copy_from_slice(src);
     Ok(())
 }
+
+#[inline]
+pub fn slice_chunk_count(xs: &[i64], size: i64) -> Result<i64, SliceError> {
+    if size <= 0 {
+        return Err(SliceError::ZeroSize);
+    }
+    let n = xs.len() as i64;
+    if n == 0 {
+        Ok(0)
+    } else {
+        Ok((n + size - 1) / size)
+    }
+}
+
+#[inline]
+pub fn slice_chunk_bounds(xs: &[i64], size: i64, chunk_idx: i64) -> Result<(i64, i64), SliceError> {
+    if size <= 0 || chunk_idx < 0 {
+        return Err(SliceError::ZeroSize);
+    }
+    let n = xs.len() as i64;
+    let start = chunk_idx * size;
+    if start >= n {
+        return Err(SliceError::IndexOutOfRange);
+    }
+    let end = (start + size).min(n);
+    Ok((start, end))
+}
+
+#[inline]
+pub fn slice_window_count(xs: &[i64], size: i64) -> Result<i64, SliceError> {
+    if size <= 0 {
+        return Err(SliceError::ZeroSize);
+    }
+    let n = xs.len() as i64;
+    Ok(if n < size { 0 } else { n - size + 1 })
+}
+
+#[inline]
+pub fn slice_window_at(xs: &[i64], size: i64, start: i64) -> Result<&[i64], SliceError> {
+    if size <= 0 || start < 0 || start + size > (xs.len() as i64) {
+        return Err(SliceError::IndexOutOfRange);
+    }
+    Ok(&xs[start as usize..(start + size) as usize])
+}
+
+#[inline]
+pub fn slice_rotate_left(xs: &mut [i64], k: i64) -> Result<(), SliceError> {
+    if k < 0 || (k as usize) > xs.len() {
+        return Err(SliceError::IndexOutOfRange);
+    }
+    xs.rotate_left(k as usize);
+    Ok(())
+}
+
+#[inline]
+pub fn slice_rotate_right(xs: &mut [i64], k: i64) -> Result<(), SliceError> {
+    if k < 0 || (k as usize) > xs.len() {
+        return Err(SliceError::IndexOutOfRange);
+    }
+    xs.rotate_right(k as usize);
+    Ok(())
+}
+

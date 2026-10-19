@@ -44,6 +44,24 @@ pub fn search_min_index(xs: []i64) -> i64 ! SliceError
     effects []
     requires xs.len() > 0 else SliceError.Empty
     ensures result >= 0 && result < xs.len()
+
+pub fn search_binary(xs: []i64, value: i64) -> i64 ! SliceError
+    effects []
+
+pub fn search_lower_bound(xs: []i64, value: i64) -> i64
+    effects []
+    ensures result >= 0 && result <= xs.len()
+
+pub fn search_upper_bound(xs: []i64, value: i64) -> i64
+    effects []
+    ensures result >= 0 && result <= xs.len()
+
+pub fn search_partition_point(xs: []i64, pred: fn(i64) -> bool) -> i64
+    effects []
+    ensures result >= 0 && result <= xs.len()
+
+pub fn search_position_by(xs: []i64, pred: fn(i64) -> bool) -> i64?
+    effects []
 ```
 
 ```jenny_test
@@ -77,5 +95,22 @@ test "search min max min_index and prefix suffix equal" {
     assert(search_ends_with(xs, suf))
     assert(search_equal(pre, pre))
     assert(!search_equal(pre, suf))
+}
+
+test "Stage 2 search_binary, search_lower_bound, search_upper_bound, search_partition_point, and search_position_by" {
+    val sorted: []i64 = [10, 20, 20, 30, 40]
+    val idx30 = search_binary(sorted, 30)!
+    assert(idx30 == 3)
+    val nf = search_binary(sorted, 25)
+    assert(nf is Err(SliceError.NotFound))
+    assert(search_lower_bound(sorted, 20) == 1)
+    assert(search_upper_bound(sorted, 20) == 3)
+    assert(search_lower_bound(sorted, 99) == 5)
+    val pred_lt30 = fn(x: i64) -> bool => x < 30
+    assert(search_partition_point(sorted, pred_lt30) == 3)
+    val pred_gt25 = fn(x: i64) -> bool => x > 25
+    val pos = search_position_by(sorted, pred_gt25)
+    val pos_val: i64 = pos ?? -1
+    assert(pos_val == 3)
 }
 ```

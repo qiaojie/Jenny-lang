@@ -1,5 +1,9 @@
 module std_str_parse
 
+import std::rt::intrinsics
+import std::mem::raw_buf
+import std::str::string_buf
+
 pub fn digit_value(cp: i64, radix: i64) -> i64 {
     if radix < 2 || radix > 36 {
         return -1
@@ -109,4 +113,219 @@ pub fn u64_to_str(val: i64, mut out: StringBuf) -> i64 ! ParseError {
 
 pub fn bool_to_str(flag: bool) -> str {
     return if flag { "true" } else { "false" }
+}
+
+pub fn parse_f64(s: str) -> f64 ! ParseError {
+    val n = s.len()
+    if n == 0 {
+        raise ParseError.Empty
+    }
+    var idx: i64 = 0
+    var neg: bool = false
+    val first = s.byte_at(0)
+    if first == 45 {
+        neg = true
+        idx = 1
+    } else if first == 43 {
+        idx = 1
+    }
+    if idx >= n {
+        raise ParseError.InvalidFloat
+    }
+    var acc: f64 = 0.0
+    var int_digits: i64 = 0
+    while idx < n && s.byte_at(idx) >= 48 && s.byte_at(idx) <= 57 {
+        val d = s.byte_at(idx) - 48
+        acc = acc * 10.0 + d.as<f64>()
+        int_digits = int_digits + 1
+        idx = idx + 1
+    }
+    var frac_digits: i64 = 0
+    if idx < n {
+        val dot_ch = s.sub_str(idx, 1)
+        if dot_ch.eq_str(".") {
+            idx = idx + 1
+            var scale: f64 = 0.1
+            while idx < n && s.byte_at(idx) >= 48 && s.byte_at(idx) <= 57 {
+                val d = s.byte_at(idx) - 48
+                acc = acc + d.as<f64>() * scale
+                scale = scale * 0.1
+                frac_digits = frac_digits + 1
+                idx = idx + 1
+            }
+            if frac_digits == 0 {
+                raise ParseError.InvalidFloat
+            }
+        }
+    }
+    if int_digits == 0 && frac_digits == 0 {
+        raise ParseError.InvalidFloat
+    }
+    if idx < n {
+        val exp_ch = s.sub_str(idx, 1)
+        if exp_ch.eq_str("e") || exp_ch.eq_str("E") {
+            idx = idx + 1
+            var exp_neg: bool = false
+            if idx < n && s.byte_at(idx) == 45 {
+                exp_neg = true
+                idx = idx + 1
+            } else if idx < n && s.byte_at(idx) == 43 {
+                idx = idx + 1
+            }
+            var exp_digits: i64 = 0
+            var exp_val: i64 = 0
+            while idx < n && s.byte_at(idx) >= 48 && s.byte_at(idx) <= 57 {
+                exp_val = exp_val * 10 + (s.byte_at(idx) - 48)
+                exp_digits = exp_digits + 1
+                idx = idx + 1
+            }
+            if exp_digits == 0 || exp_val > 308 {
+                raise ParseError.InvalidFloat
+            }
+            var e_idx: i64 = 0
+            while e_idx < exp_val {
+                if exp_neg {
+                    acc = acc / 10.0
+                } else {
+                    acc = acc * 10.0
+                }
+                e_idx = e_idx + 1
+            }
+        }
+    }
+    if idx != n {
+        raise ParseError.InvalidFloat
+    }
+    return if neg { 0.0 - acc } else { acc }
+}
+
+pub fn f64_to_str(val: f64, mut out: StringBuf) -> i64 ! ParseError {
+    var v: f64 = val
+    if v < 0.0 {
+        out.push_byte(45)!
+        v = 0.0 - v
+    }
+    val int_part = v.as<i64>()
+    u64_to_str(int_part, mut out)!
+    val rem: f64 = v - int_part.as<f64>()
+    var scaled: i64 = (rem * 1000000.0 + 0.5).as<i64>()
+    out.push_str(".")!
+    if scaled == 0 {
+        val n0 = out.push_byte(48)!
+        return n0
+    }
+    var div: i64 = 100000
+    while div > 0 && scaled > 0 {
+        val d = scaled / div
+        out.push_byte(48 + d)!
+        scaled = scaled % div
+        div = div / 10
+    }
+    return out.len()
+}
+
+pub fn i64_to_str_radix(val: i64, radix: i64, mut out: StringBuf) -> i64 ! ParseError {
+    var v: i64 = val
+    if v < 0 {
+        out.push_byte(45)!
+        v = 0 - v
+    }
+    if v == 0 {
+        val n0 = out.push_byte(48)!
+        return n0
+    }
+    var div: i64 = 1
+    while v / div >= radix {
+        div = div * radix
+    }
+    while div > 0 {
+        val d = v / div
+        val ch = if d < 10 { 48 + d } else { 97 + (d - 10) }
+        out.push_byte(ch)!
+        v = v % div
+        div = div / radix
+    }
+    return out.len()
+}
+
+pub fn parse_i64_prefix(s: str, radix: i64) -> ParsePrefix ! ParseError {
+    val n = s.len()
+    if n == 0 {
+        raise ParseError.Empty
+    }
+    var idx: i64 = 0
+    var neg: bool = false
+    val first = s.byte_at(0)
+    if first == 45 {
+        neg = true
+        idx = 1
+    } else if first == 43 {
+        idx = 1
+    }
+    var acc: i64 = 0
+    var digits: i64 = 0
+    val max_div = 9223372036854775807 / radix
+    while idx < n {
+        val dv = digit_value(s.byte_at(idx), radix)
+        if dv < 0 {
+            if digits == 0 {
+                raise ParseError.Empty
+            }
+            val res_v = if neg { 0 - acc } else { acc }
+            return ParsePrefix { value: res_v, consumed: idx }
+        }
+        if acc > max_div {
+            raise ParseError.Overflow
+        }
+        acc = acc * radix + dv
+        digits = digits + 1
+        idx = idx + 1
+    }
+    if digits == 0 {
+        raise ParseError.Empty
+    }
+    val final_v = if neg { 0 - acc } else { acc }
+    return ParsePrefix { value: final_v, consumed: idx }
+}
+
+pub fn parse_i64_auto(s: str) -> i64 ! ParseError {
+    val n = s.len()
+    if n == 0 {
+        raise ParseError.Empty
+    }
+    var start: i64 = 0
+    var neg: bool = false
+    val first = s.byte_at(0)
+    if first == 45 {
+        neg = true
+        start = 1
+    } else if first == 43 {
+        start = 1
+    }
+    val rem = n - start
+    if rem <= 0 {
+        raise ParseError.InvalidDigit
+    }
+    var radix: i64 = 10
+    if rem >= 2 {
+        val pfx = s.sub_str(start, 2)
+        if pfx.eq_str("0x") || pfx.eq_str("0X") {
+            radix = 16
+            start = start + 2
+        } else if pfx.eq_str("0o") || pfx.eq_str("0O") {
+            radix = 8
+            start = start + 2
+        } else if pfx.eq_str("0b") || pfx.eq_str("0B") {
+            radix = 2
+            start = start + 2
+        }
+    }
+    val body = s.sub_str(start, n - start)
+    val mag = parse_u64(body, radix)!
+    return if neg { 0 - mag } else { mag }
+}
+
+pub fn parse_u64_dec(s: str) -> i64 ! ParseError {
+    val res = parse_u64(s, 10)!
+    return res
 }

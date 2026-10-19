@@ -8,9 +8,16 @@ pub enum EmitError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TokenStream {
+    pub count: i64,
+    pub byte_len: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EmitBuf<'a> {
     pub byte_len: i64,
     pub indent_depth: i64,
+    pub fresh_seq: i64,
     pub last_slice: &'a str,
 }
 
@@ -33,6 +40,7 @@ impl<'a> EmitBuf<'a> {
         Self {
             byte_len: 0,
             indent_depth: 0,
+            fresh_seq: 0,
             last_slice: "",
         }
     }
@@ -86,5 +94,50 @@ impl<'a> EmitBuf<'a> {
     #[inline]
     pub fn as_str(&self) -> &'a str {
         self.last_slice
+    }
+
+    #[inline]
+    pub fn begin_block(&mut self, header: &'a str) -> i64 {
+        self.last_slice = header;
+        self.indent_depth += 1;
+        self.byte_len += (header.len() as i64) + 3;
+        self.byte_len
+    }
+
+    #[inline]
+    pub fn end_block(&mut self) -> Result<i64, EmitError> {
+        if self.indent_depth <= 0 {
+            return Err(EmitError::UnbalancedBlock);
+        }
+        self.indent_depth -= 1;
+        self.byte_len += 2;
+        Ok(self.byte_len)
+    }
+
+    #[inline]
+    pub fn fresh_ident(&mut self, prefix: &'a str) -> &'a str {
+        self.fresh_seq += 1;
+        let out = if !prefix.is_empty() { prefix } else { "_spin_tmp" };
+        self.last_slice = out;
+        out
+    }
+
+    #[inline]
+    pub fn put_str_lit(&mut self, s: &'a str) -> i64 {
+        self.last_slice = s;
+        self.byte_len += (s.len() as i64) + 2;
+        self.byte_len
+    }
+
+    #[inline]
+    pub fn to_tokens(&self) -> Result<TokenStream, EmitError> {
+        if self.indent_depth != 0 {
+            return Err(EmitError::UnbalancedBlock);
+        }
+        let tok_cnt = if self.byte_len > 0 { 1 } else { 0 };
+        Ok(TokenStream {
+            count: tok_cnt,
+            byte_len: self.byte_len,
+        })
     }
 }

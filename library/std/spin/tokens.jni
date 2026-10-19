@@ -77,6 +77,40 @@ impl TokenStream {
     pub fn get(self, idx: i64) -> Token ! TokenError
         requires idx >= 0 && idx < self.len() else TokenError.IndexOutOfRange
 }
+
+pub struct TokenCursor {
+    stream_len: i64 = 0
+    cursor_pos: i64 = 0
+    head_kind: TokenKind
+    head_text: str = ""
+    head_start: i64 = 0
+    head_end: i64 = 0
+    last_kind: TokenKind
+    last_text: str = ""
+    last_start: i64 = 0
+    last_end: i64 = 0
+    invariant self.stream_len >= 0
+    invariant self.cursor_pos >= 0
+}
+
+impl TokenCursor {
+    pub fn from_stream(s: TokenStream) -> TokenCursor
+        ensures result.cursor_pos == 0
+
+    pub fn peek(self) -> Token?
+
+    pub fn advance(mut self) -> Token ! TokenError
+        requires !self.at_end() else TokenError.UnexpectedEnd
+        ensures self.cursor_pos == old(self.cursor_pos) + 1
+
+    pub fn at_end(self) -> bool
+        ensures result == (self.cursor_pos >= self.stream_len)
+
+    pub fn expect(mut self, kind: TokenKind) -> Token ! TokenError
+        requires !self.at_end() else TokenError.UnexpectedEnd
+        requires (self.cursor_pos == 0 && self.head_kind == kind) || (self.cursor_pos > 0 && self.last_kind == kind) else TokenError.UnexpectedToken
+        ensures result.kind() == kind
+}
 ```
 
 ```jenny_test
@@ -108,5 +142,31 @@ test "Token and TokenStream construction and indexed queries" {
     assert(gs1.eq_str("Node"))
     val oob = ts.get(3)
     assert(oob is Err(TokenError.IndexOutOfRange))
+}
+
+test "TokenCursor Stage 2 peek, advance, at_end, and expect operations" {
+    var ts = TokenStream.new()
+    val t0 = Token { tok_kind: TokenKind.Keyword, lexeme: "struct", span_start: 0, span_end: 6, span_line: 1 }
+    val t1 = Token { tok_kind: TokenKind.Ident, lexeme: "Node", span_start: 7, span_end: 11, span_line: 1 }
+    val _ = ts.push(t0)
+    val _ = ts.push(t1)
+
+    var cur = TokenCursor.from_stream(ts)
+    assert(cur.at_end() == false)
+    val pk0 = cur.peek()
+    assert(pk0.has_val == true)
+
+    val bad_exp = cur.expect(TokenKind.Ident)
+    assert(bad_exp is Err(TokenError.UnexpectedToken))
+
+    val exp0 = cur.expect(TokenKind.Keyword)!
+    assert(exp0.kind() == TokenKind.Keyword)
+    val adv1 = cur.advance()!
+    assert(adv1.kind() == TokenKind.Ident)
+    assert(cur.at_end() == true)
+    val pk_end = cur.peek()
+    assert(pk_end.has_val == false)
+    val bad_adv = cur.advance()
+    assert(bad_adv is Err(TokenError.UnexpectedEnd))
 }
 ```

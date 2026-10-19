@@ -71,3 +71,51 @@ impl TokenStream {
         }
     }
 }
+
+impl TokenCursor {
+    pub fn from_stream(s: TokenStream) -> TokenCursor {
+        return TokenCursor {
+            stream_len: s.count,
+            cursor_pos: 0,
+            head_kind: s.head_kind,
+            head_text: s.head_text,
+            head_start: s.head_start,
+            head_end: s.head_end,
+            last_kind: s.last_kind,
+            last_text: s.last_text,
+            last_start: s.last_start,
+            last_end: s.last_end
+        }
+    }
+
+    pub fn at_end(self) -> bool {
+        return self.cursor_pos >= self.stream_len
+    }
+
+    pub fn peek(self) -> Token? {
+        val k: TokenKind = if self.cursor_pos == 0 { self.head_kind } else { self.last_kind }
+        val txt: str = if self.cursor_pos == 0 { self.head_text } else { self.last_text }
+        val st = if self.cursor_pos == 0 { self.head_start } else { self.last_start }
+        val en = if self.cursor_pos == 0 { self.head_end } else { self.last_end }
+        val tok = Token { tok_kind: k, lexeme: txt, span_start: st, span_end: en, span_line: 1 }
+        return if self.cursor_pos >= self.stream_len { none } else { some(tok) }
+    }
+
+    pub fn advance(mut self) -> Token ! TokenError {
+        val k: TokenKind = if self.cursor_pos == 0 { self.head_kind } else { self.last_kind }
+        val txt: str = if self.cursor_pos == 0 { self.head_text } else { self.last_text }
+        val st = if self.cursor_pos == 0 { self.head_start } else { self.last_start }
+        val en = if self.cursor_pos == 0 { self.head_end } else { self.last_end }
+        self.cursor_pos = self.cursor_pos + 1
+        return Token { tok_kind: k, lexeme: txt, span_start: st, span_end: en, span_line: 1 }
+    }
+
+    pub fn expect(mut self, kind: TokenKind) -> Token ! TokenError {
+        val k: TokenKind = if self.cursor_pos == 0 { self.head_kind } else { self.last_kind }
+        val txt: str = if self.cursor_pos == 0 { self.head_text } else { self.last_text }
+        val st = if self.cursor_pos == 0 { self.head_start } else { self.last_start }
+        val en = if self.cursor_pos == 0 { self.head_end } else { self.last_end }
+        self.cursor_pos = self.cursor_pos + 1
+        return Token { tok_kind: k, lexeme: txt, span_start: st, span_end: en, span_line: 1 }
+    }
+}

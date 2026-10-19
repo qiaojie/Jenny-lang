@@ -28,6 +28,21 @@ pub fn i32_min() -> i64
 
 pub fn i32_max() -> i64
     ensures result == 2147483647
+
+pub fn u32_max() -> i64
+    ensures result == 4294967295
+
+pub fn in_range_i8(x: i64) -> bool
+    ensures result == (x >= -128 && x <= 127)
+
+pub fn in_range_u8(x: i64) -> bool
+    ensures result == (x >= 0 && x <= 255)
+
+pub fn in_range_i16(x: i64) -> bool
+    ensures result == (x >= -32768 && x <= 32767)
+
+pub fn in_range_i32(x: i64) -> bool
+    ensures result == (x >= -2147483648 && x <= 2147483647)
 ```
 
 ```jenny_test
@@ -40,11 +55,22 @@ test "EX-STD-PRIM-LIMITS-01: 8-bit, 16-bit, and 32-bit integer boundary constant
     assert(u16_max() == 65535)
     assert(i32_min() == -2147483648)
     assert(i32_max() == 2147483647)
+    assert(u32_max() == 4294967295)
 }
 
-test "EX-STD-PRIM-LIMITS-02: two's complement span identities across bit widths" {
+test "EX-STD-PRIM-LIMITS-02: two's complement span identities and range predicates" {
     assert(i8_max() - i8_min() == u8_max())
     assert(i16_max() - i16_min() == u16_max())
+    assert(i32_max() - i32_min() == u32_max())
     assert(i32_max() + i32_min() == -1)
+
+    assert(in_range_i8(-128) == true)
+    assert(in_range_i8(128) == false)
+    assert(in_range_u8(255) == true)
+    assert(in_range_u8(-1) == false)
+    assert(in_range_i16(32767) == true)
+    assert(in_range_i16(32768) == false)
+    assert(in_range_i32(-2147483648) == true)
+    assert(in_range_i32(2147483648) == false)
 }
 ```
