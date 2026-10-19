@@ -1,0 +1,78 @@
+# `std::math::int` —— 确定性 `i64` 受检/回绕/饱和算术与整数数学原语蓝图
+
+本模块定义了 `Spinning Jenny (v2.0)` Layer 1 的 64 位有符号整数确定性算术原语（`checked_*`、`wrapping_*`、`saturating_*`、`abs`、`signum`、`min`）。所有函数均为零副作用纯函数（`effects []`），彻底消除 C/C++ 有符号整数溢出的未定义行为（UB）。
+
+```jenny_decl
+module std_math_int
+
+pub error MathError {
+    Overflow,
+    DivideByZero,
+    NegativeExponent,
+    NegativeInput,
+    InvalidRange
+}
+
+pub fn checked_add(a: i64, b: i64) -> i64?
+
+pub fn checked_sub(a: i64, b: i64) -> i64?
+
+pub fn checked_mul(a: i64, b: i64) -> i64?
+
+pub fn wrapping_add(a: i64, b: i64) -> i64
+
+pub fn wrapping_sub(a: i64, b: i64) -> i64
+
+pub fn wrapping_mul(a: i64, b: i64) -> i64
+
+pub fn saturating_add(a: i64, b: i64) -> i64
+
+pub fn saturating_sub(a: i64, b: i64) -> i64
+
+pub fn saturating_mul(a: i64, b: i64) -> i64
+
+pub fn abs(x: i64) -> i64 ! MathError
+    requires x > -9223372036854775807 - 1 else MathError.Overflow
+    ensures result >= 0
+
+pub fn signum(x: i64) -> i64
+    ensures result == -1 || result == 0 || result == 1
+
+pub fn min(a: i64, b: i64) -> i64
+    ensures result <= a && result <= b
+```
+
+```jenny_test
+wrapping_add(100, 200) => 300
+wrapping_sub(100, 250) => -150
+wrapping_mul(12, 12) => 144
+saturating_add(9223372036854775800, 100) => 9223372036854775807
+saturating_sub(-9223372036854775800, 100) => -9223372036854775808
+saturating_mul(3037000500, 3037000500) => 9223372036854775807
+abs(-42) => 42
+abs(0) => 0
+abs(42) => 42
+signum(-99) => -1
+signum(0) => 0
+signum(99) => 1
+min(10, 20) => 10
+min(-5, -12) => -12
+
+test "checked_add, checked_sub, and checked_mul overflow detection" {
+    val ok_add = checked_add(40, 2)
+    assert(ok_add.has_val == true)
+    assert(ok_add.val == 42)
+    val ovf_add = checked_add(9223372036854775807, 1)
+    assert(ovf_add.has_val == false)
+    val ok_sub = checked_sub(50, 8)
+    assert(ok_sub.has_val == true)
+    assert(ok_sub.val == 42)
+    val ovf_sub = checked_sub(-9223372036854775807 - 1, 1)
+    assert(ovf_sub.has_val == false)
+    val ok_mul = checked_mul(6, 7)
+    assert(ok_mul.has_val == true)
+    assert(ok_mul.val == 42)
+    val ovf_mul = checked_mul(3037000500, 3037000500)
+    assert(ovf_mul.has_val == false)
+}
+```

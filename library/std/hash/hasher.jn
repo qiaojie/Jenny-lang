@@ -1,0 +1,61 @@
+module std.hash.hasher
+
+impl Hasher {
+    pub fn write_u8(mut self, v: u8) -> void {
+        self.state = (self.state ^ (v as u64)) * 0x100000001B3
+    }
+
+    pub fn write_u32(mut self, v: u32) -> void {
+        val b0: u8 = (v & 255) as u8
+        val b1: u8 = ((v >> 8) & 255) as u8
+        val b2: u8 = ((v >> 16) & 255) as u8
+        val b3: u8 = ((v >> 24) & 255) as u8
+        self.write_u8(b0)
+        self.write_u8(b1)
+        self.write_u8(b2)
+        self.write_u8(b3)
+    }
+
+    pub fn write_u64(mut self, v: u64) -> void {
+        val lo: u32 = (v & 0xFFFFFFFF) as u32
+        val hi: u32 = ((v >> 32) & 0xFFFFFFFF) as u32
+        self.write_u32(lo)
+        self.write_u32(hi)
+    }
+
+    pub fn write_i64(mut self, v: i64) -> void {
+        self.write_u64(v as u64)
+    }
+
+    pub fn write_bytes(mut self, data: []u8) -> void {
+        var i: i64 = 0
+        while i < data.len() {
+            self.write_u8(data[i])
+            i = i + 1
+        }
+    }
+
+    pub fn finish(self) -> u64 {
+        return self.state
+    }
+
+    pub fn reset(mut self) -> void {
+        self.state = self.seed
+    }
+}
+
+impl Hash {
+    pub fn hash_into(self, mut state: Hasher) -> void {
+        state.write_u64(self.value)
+    }
+}
+
+impl BuildHasher {
+    pub fn build_hasher(self) -> Hasher {
+        return Hasher { state: self.seed, seed: self.seed }
+    }
+}
+
+pub fn hasher_combine(seed: u64, h: u64) -> u64 {
+    return seed ^ (h + 0x9E3779B97F4A7C15 + (seed << 6) + (seed >> 2))
+}

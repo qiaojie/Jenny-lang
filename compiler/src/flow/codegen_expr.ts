@@ -51,6 +51,10 @@ export function mapCType(ty: string): string {
     const base = jnTy.slice(0, -1).trim();
     return `JnOpt_${base}`;
   }
+  if (jnTy.startsWith("[]")) {
+    const elemClean = jnTy.slice(2).trim().replace(/[^A-Za-z0-9_]/g, "");
+    return `JnSlice_${elemClean}`;
+  }
   const mArr = /^\[(\d+)\](.+)$/.exec(jnTy);
   if (mArr) {
     const elemClean = mArr[2].trim().replace(/[^A-Za-z0-9_]/g, "");
@@ -410,6 +414,12 @@ export function translateExpr(
   s = s.replace(
     /\b([A-Za-z_][A-Za-z0-9_]*)\[([^\]]+)\]/g,
     (fullMatch, recv: string, idxExpr: string) => {
+      const isSlice =
+        (vTypes[recv] && vTypes[recv].startsWith("[]")) ||
+        (recv === "result" && currentFn && currentFn.ret_ty.startsWith("[]"));
+      if (isSlice) {
+        return `${recv}.ptr[${idxExpr}]`;
+      }
       const isValArr =
         (vTypes[recv] && /^\[\d+\]/.test(vTypes[recv])) ||
         (recv === "result" && currentFn && /^\[\d+\]/.test(currentFn.ret_ty));
@@ -435,6 +445,12 @@ export function translateExpr(
     /\b((?:[A-Za-z_][A-Za-z0-9_]*(?:\.|->))*[A-Za-z_][A-Za-z0-9_]*)\.len\(\)/g,
     (fullMatch, recv: string) => {
       const knownTy = resolveRecvTy(recv);
+      if (knownTy && knownTy.startsWith("[]")) {
+        return `(${recv}.len)`;
+      }
+      if ((recv === "result.f0" || recv === "result.f1") && currentFn && currentFn.ret_ty.includes("[]")) {
+        return `(${recv}.len)`;
+      }
       if (knownTy === "String") {
         return `${stringM.len ?? "jn_string_len"}(${recv})`;
       }
@@ -442,6 +458,20 @@ export function translateExpr(
         return fullMatch;
       }
       return `${strM.len ?? "jn_str_len"}(${recv})`;
+    },
+  );
+
+  s = s.replace(
+    /\b([A-Za-z_][A-Za-z0-9_]*)\.sub_slice\(([^)]+)\)/g,
+    (fullMatch, recv: string, args: string) => {
+      const knownTy = resolveRecvTy(recv);
+      if (knownTy === "[]i64") {
+        return `jn_slice_i64_sub(${recv}, ${args})`;
+      }
+      if (knownTy === "[]u8") {
+        return `jn_slice_u8_sub(${recv}, ${args})`;
+      }
+      return fullMatch;
     },
   );
 
@@ -516,7 +546,7 @@ export function translateExpr(
 
   // 7b. Handle call-site `mut x` and `own x` argument modifiers
   s = s.replace(/\bmut\s+([A-Za-z_][A-Za-z0-9_]*)\b/g, (_m, v: string) =>
-    pVars.has(v) ? v : `&${v}`,
+    pVars.has(v) || (vTypes[v] && vTypes[v].startsWith("[]")) ? v : `&${v}`,
   );
   s = s.replace(/\bown\s+([A-Za-z_][A-Za-z0-9_]*)\b/g, "$1");
 
@@ -552,10 +582,17 @@ export function translateExpr(
     return `jn_mk_str(${lit})`;
   });
 
-  // 9. Replace `x.as<T>()` or `(expr).as<T>()` with `((c_type)(x))`
+  // 9. Replace `x.as<T>()`, `(expr).as<T>()`, or `x as T` / `(expr) as T` with `((c_type)(x))`
   for (let pass = 0; pass < 2; pass++) {
     s = s.replace(
-      /(\((?:[^()]|\([^()]*\))*\)|[A-Za-z0-9_.]+)\.as<([A-Za-z0-9_]+)>\(\)/g,
+      /(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|[A-Za-z0-9_.\->\[\]]+)\.as<([A-Za-z0-9_]+)>\(\)/g,
+      (_m, inner: string, tyName: string) => {
+        const targetT = mapCType(tyName);
+        return `((${targetT})(${inner}))`;
+      },
+    );
+    s = s.replace(
+      /(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|[A-Za-z0-9_.\->\[\]]+)\s+as\s+(i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize|f16|bf16|f32|f64|bool|char|byte)\b/g,
       (_m, inner: string, tyName: string) => {
         const targetT = mapCType(tyName);
         return `((${targetT})(${inner}))`;
@@ -681,7 +718,7 @@ export function translateExpr(
         const ownerTy = fspec.struct_owner;
         const isEnumOwner = ownerTy in ast.enums;
         s = s.replace(
-          new RegExp(`\\b([A-Za-z_][A-Za-z0-9_]*)\\.${escapeRegExp(mname)}\\(((?:[^()]|\\([^()]*\\))*)\\)`, "g"),
+          new RegExp(`\\b([A-Za-z_][A-Za-z0-9_]*)\\.${escapeRegExp(mname)}\\(((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))*\\))*)\\)`, "g"),
           (fullMatch, recv: string, rawArgs: string) => {
             const args = rawArgs.trim();
             const knownTy =

@@ -25,26 +25,26 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/集成) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::hash::hasher`** | `hasher.jni` | `0 / 10` 🎯 | `0 / 5` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **0 / 19** (`0.0%`) |
-| **`std::hash::fnv`** | `fnv.jni` | `0 / 9` 🎯 | `0 / 5` ⏳ | `0 / 2` ⏳ | `0 / 1` ⏳ | **0 / 17** (`0.0%`) |
-| **`std::hash::siphash`** | `siphash.jni` | `0 / 8` 🎯 | `0 / 5` ⏳ | `0 / 3` ⏳ | `0 / 2` ⏳ | **0 / 18** (`0.0%`) |
-| **子域合计** | **3 个模块** | **`0 / 27` (0%)** | **`0 / 15` (0%)** | **`0 / 8` (0%)** | **`0 / 4` (0%)** | **`0 / 54` (`0.0%`)** |
+| **`std::hash::hasher`** | [`hasher.jni`](./hasher.jni) | `10 / 10` ✅ | `0 / 5` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **10 / 19** (`52.6%`) |
+| **`std::hash::fnv`** | [`fnv.jni`](./fnv.jni) | `9 / 9` ✅ | `0 / 5` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **9 / 17** (`52.9%`) |
+| **`std::hash::siphash`** | [`siphash.jni`](./siphash.jni) | `8 / 8` ✅ | `0 / 5` 🎯 | `0 / 3` ⏳ | `0 / 2` ⏳ | **8 / 18** (`44.4%`) |
+| **子域合计** | **3 个模块** | **`27 / 27` (100%)** | **`0 / 15` (0%)** | **`0 / 8` (0%)** | **`0 / 4` (0%)** | **`27 / 54` (`50.0%`)** |
 
 ---
 
-## 3. `std::hash::hasher` 四阶段 API 清单 (`0 / 19`)
+## 3. `std::hash::hasher` 四阶段 API 清单 (`10 / 19`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 10` 待完成)
-* `[ ]` `Hasher.write_u8(mut self, v: u8) -> void` — *契约：`effects []`，增量写入一个字节*
-* `[ ]` `Hasher.write_u32(mut self, v: u32) -> void` — *契约：按小端字节序写入 4 字节，跨平台结果一致*
-* `[ ]` `Hasher.write_u64(mut self, v: u64) -> void` — *契约：按小端字节序写入 8 字节*
-* `[ ]` `Hasher.write_i64(mut self, v: i64) -> void` — *契约：等价于 `write_u64(v as u64)`*
-* `[ ]` `Hasher.write_bytes(mut self, data: []u8) -> void` — *契约：等价于逐字节 `write_u8`，不写入长度前缀*
-* `[ ]` `Hasher.finish(self) -> u64` — *契约：只读，不改变状态；可重复调用得到相同结果*
-* `[ ]` `Hasher.reset(mut self) -> void` — *契约：`ensures` 状态等价于刚构造的哈希器*
-* `[ ]` `Hash.hash_into(self, mut state: Hasher) -> void` — *契约：`a == b` 蕴含 `hash(a) == hash(b)`（Eq/Hash 一致性）*
-* `[ ]` `BuildHasher.build_hasher(self) -> Hasher` — *契约：同一 `BuildHasher` 构造的哈希器对相同输入产出相同哈希*
-* `[ ]` `hasher_combine(seed: u64, h: u64) -> u64` — *契约：纯函数，非交换（顺序敏感），用于组合多个字段哈希*
+### ✅ Stage 1：最小契约骨架 (`10 / 10` 已完成)
+* `[x]` `Hasher.write_u8(mut self, v: u8) -> void` — *契约：`effects []`，增量写入一个字节*
+* `[x]` `Hasher.write_u32(mut self, v: u32) -> void` — *契约：按小端字节序写入 4 字节，跨平台结果一致*
+* `[x]` `Hasher.write_u64(mut self, v: u64) -> void` — *契约：按小端字节序写入 8 字节*
+* `[x]` `Hasher.write_i64(mut self, v: i64) -> void` — *契约：等价于 `write_u64(v as u64)`*
+* `[x]` `Hasher.write_bytes(mut self, data: []u8) -> void` — *契约：等价于逐字节 `write_u8`，不写入长度前缀*
+* `[x]` `Hasher.finish(self) -> u64` — *契约：只读，不改变状态；可重复调用得到相同结果*
+* `[x]` `Hasher.reset(mut self) -> void` — *契约：`ensures` 状态等价于刚构造的哈希器*
+* `[x]` `Hash.hash_into(self, mut state: Hasher) -> void` — *契约：`a == b` 蕴含 `hash(a) == hash(b)`（Eq/Hash 一致性）*
+* `[x]` `BuildHasher.build_hasher(self) -> Hasher` — *契约：同一 `BuildHasher` 构造的哈希器对相同输入产出相同哈希*
+* `[x]` `hasher_combine(seed: u64, h: u64) -> u64` — *契约：纯函数，非交换（顺序敏感），用于组合多个字段哈希*
 
 ### ⏳ Stage 2：扩展写入与便捷入口 (`0 / 5` 待完成)
 * `[ ]` `Hasher.write_u16(mut self, v: u16) -> void` — *契约：小端 2 字节*
@@ -63,18 +63,18 @@
 
 ---
 
-## 4. `std::hash::fnv` 四阶段 API 清单 (`0 / 17`)
+## 4. `std::hash::fnv` 四阶段 API 清单 (`9 / 17`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 9` 待完成)
-* `[ ]` `fnv1a_32(data: []u8) -> u32` — *契约：offset basis `0x811C9DC5`，prime `0x01000193`；空输入返回 basis*
-* `[ ]` `fnv1a_64(data: []u8) -> u64` — *契约：offset basis `0xCBF29CE484222325`，prime `0x100000001B3`；空输入返回 basis*
-* `[ ]` `Fnv32.new() -> Fnv32` — *契约：`ensures` 状态为 32 位 offset basis*
-* `[ ]` `Fnv32.write_bytes(mut self, data: []u8) -> void` — *契约：与一次性 `fnv1a_32` 分块等价*
-* `[ ]` `Fnv32.finish(self) -> u32` — *契约：只读，可重复调用*
-* `[ ]` `Fnv64.new() -> Fnv64` — *契约：`ensures` 状态为 64 位 offset basis*
-* `[ ]` `Fnv64.write_u8(mut self, v: u8) -> void` — *契约：`state = (state ^ v) * prime`*
-* `[ ]` `Fnv64.write_bytes(mut self, data: []u8) -> void` — *契约：任意分块写入结果与整块一次性一致*
-* `[ ]` `Fnv64.finish(self) -> u64` — *契约：只读，可重复调用*
+### ✅ Stage 1：最小契约骨架 (`9 / 9` 已完成)
+* `[x]` `fnv1a_32(data: []u8) -> u32` — *契约：offset basis `0x811C9DC5`，prime `0x01000193`；空输入返回 basis*
+* `[x]` `fnv1a_64(data: []u8) -> u64` — *契约：offset basis `0xCBF29CE484222325`，prime `0x100000001B3`；空输入返回 basis*
+* `[x]` `Fnv32.new() -> Fnv32` — *契约：`ensures` 状态为 32 位 offset basis*
+* `[x]` `Fnv32.write_bytes(mut self, data: []u8) -> void` — *契约：与一次性 `fnv1a_32` 分块等价*
+* `[x]` `Fnv32.finish(self) -> u32` — *契约：只读，可重复调用*
+* `[x]` `Fnv64.new() -> Fnv64` — *契约：`ensures` 状态为 64 位 offset basis*
+* `[x]` `Fnv64.write_u8(mut self, v: u8) -> void` — *契约：`state = (state ^ v) * prime`*
+* `[x]` `Fnv64.write_bytes(mut self, data: []u8) -> void` — *契约：任意分块写入结果与整块一次性一致*
+* `[x]` `Fnv64.finish(self) -> u64` — *契约：只读，可重复调用*
 
 ### ⏳ Stage 2：重置、变体与按位写入 (`0 / 5` 待完成)
 * `[ ]` `Fnv32.write_u8(mut self, v: u8) -> void` — *契约：同 `Fnv64.write_u8`，32 位参数*
@@ -92,17 +92,17 @@
 
 ---
 
-## 5. `std::hash::siphash` 四阶段 API 清单 (`0 / 18`)
+## 5. `std::hash::siphash` 四阶段 API 清单 (`8 / 18`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 8` 待完成)
-* `[ ]` `SipKey.from_u64s(k0: u64, k1: u64) -> SipKey` — *契约：纯函数，`ensures` 密钥保存 128 位*
-* `[ ]` `SipHasher13.new_with_key(key: SipKey) -> SipHasher13` — *契约：按 SipHash-1-3 初始化 `v0..v3`*
-* `[ ]` `SipHasher13.write_u8(mut self, v: u8) -> void` — *契约：增量缓冲，满 8 字节执行 1 轮压缩*
-* `[ ]` `SipHasher13.write_u32(mut self, v: u32) -> void` — *契约：小端 4 字节*
-* `[ ]` `SipHasher13.write_u64(mut self, v: u64) -> void` — *契约：小端 8 字节*
-* `[ ]` `SipHasher13.write_bytes(mut self, data: []u8) -> void` — *契约：任意分块等价于整块写入*
-* `[ ]` `SipHasher13.finish(self) -> u64` — *契约：只读（在副本上执行 3 轮终结），可重复调用*
-* `[ ]` `sip13_hash_bytes(key: SipKey, data: []u8) -> u64` — *契约：一次性入口，与流式结果一致，且与官方测试向量吻合*
+### ✅ Stage 1：最小契约骨架 (`8 / 8` 已完成)
+* `[x]` `SipKey.from_u64s(k0: u64, k1: u64) -> SipKey` — *契约：纯函数，`ensures` 密钥保存 128 位*
+* `[x]` `SipHasher13.new_with_key(key: SipKey) -> SipHasher13` — *契约：按 SipHash-1-3 初始化 `v0..v3`*
+* `[x]` `SipHasher13.write_u8(mut self, v: u8) -> void` — *契约：增量缓冲，满 8 字节执行 1 轮压缩*
+* `[x]` `SipHasher13.write_u32(mut self, v: u32) -> void` — *契约：小端 4 字节*
+* `[x]` `SipHasher13.write_u64(mut self, v: u64) -> void` — *契约：小端 8 字节*
+* `[x]` `SipHasher13.write_bytes(mut self, data: []u8) -> void` — *契约：任意分块等价于整块写入*
+* `[x]` `SipHasher13.finish(self) -> u64` — *契约：只读（在副本上执行 3 轮终结），可重复调用*
+* `[x]` `sip13_hash_bytes(key: SipKey, data: []u8) -> u64` — *契约：一次性入口，与流式结果一致，且与官方测试向量吻合*
 
 ### ⏳ Stage 2：重置、密钥构造与特征实现 (`0 / 5` 待完成)
 * `[ ]` `SipHasher13.reset(mut self) -> void` — *契约：保留密钥，清空缓冲与长度计数*

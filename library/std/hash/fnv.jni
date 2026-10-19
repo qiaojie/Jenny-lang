@@ -1,0 +1,75 @@
+# `std::hash::fnv` — FNV-1a 32/64 位一次性与流式哈希器
+
+`std::hash::fnv` 提供非加密极速 FNV-1a 32 位与 64 位一次性及增量流式哈希算法。
+
+```jenny_decl
+module std.hash.fnv
+
+pub struct Fnv32 {
+    state: u32,
+    invariant self.state >= 0
+}
+
+pub struct Fnv64 {
+    state: u64,
+    invariant self.state >= 0
+}
+
+pub fn fnv1a_32(data: []u8) -> u32
+    effects []
+
+pub fn fnv1a_64(data: []u8) -> u64
+    effects []
+
+impl Fnv32 {
+    pub fn new() -> Fnv32
+        effects []
+        ensures result.state == 0x811C9DC5
+
+    pub fn write_bytes(mut self, data: []u8) -> void
+        effects []
+
+    pub fn finish(self) -> u32
+        effects []
+}
+
+impl Fnv64 {
+    pub fn new() -> Fnv64
+        effects []
+        ensures result.state == 0xCBF29CE484222325
+
+    pub fn write_u8(mut self, v: u8) -> void
+        effects []
+
+    pub fn write_bytes(mut self, data: []u8) -> void
+        effects []
+
+    pub fn finish(self) -> u64
+        effects []
+}
+```
+
+```jenny_test
+test "FNV-1a 32-bit one-shot and streaming" {
+    val empty: []u8 = []
+    assert(fnv1a_32(empty) == 0x811C9DC5)
+    val abc: []u8 = [97, 98, 99]
+    val h_one: u32 = fnv1a_32(abc)
+    assert(h_one == 0x1A47E90B)
+    var s32 = Fnv32.new()
+    s32.write_bytes(abc)
+    assert(s32.finish() == h_one)
+}
+
+test "FNV-1a 64-bit one-shot and streaming" {
+    val empty: []u8 = []
+    assert(fnv1a_64(empty) == 0xCBF29CE484222325)
+    val abc: []u8 = [97, 98, 99]
+    val h_one: u64 = fnv1a_64(abc)
+    var s64 = Fnv64.new()
+    s64.write_u8(97)
+    val bc: []u8 = [98, 99]
+    s64.write_bytes(bc)
+    assert(s64.finish() == h_one)
+}
+```

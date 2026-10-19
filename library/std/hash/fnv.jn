@@ -1,0 +1,61 @@
+module std.hash.fnv
+
+pub fn fnv1a_32(data: []u8) -> u32 {
+    var h: u32 = 0x811C9DC5
+    var i: i64 = 0
+    while i < data.len() {
+        h = (h ^ (data[i] as u32)) * 0x01000193
+        i = i + 1
+    }
+    return h
+}
+
+pub fn fnv1a_64(data: []u8) -> u64 {
+    var h: u64 = 0xCBF29CE484222325
+    var i: i64 = 0
+    while i < data.len() {
+        h = (h ^ (data[i] as u64)) * 0x100000001B3
+        i = i + 1
+    }
+    return h
+}
+
+impl Fnv32 {
+    pub fn new() -> Fnv32 {
+        return Fnv32 { state: 0x811C9DC5 }
+    }
+
+    pub fn write_bytes(mut self, data: []u8) -> void {
+        var i: i64 = 0
+        while i < data.len() {
+            self.state = (self.state ^ (data[i] as u32)) * 0x01000193
+            i = i + 1
+        }
+    }
+
+    pub fn finish(self) -> u32 {
+        return self.state
+    }
+}
+
+impl Fnv64 {
+    pub fn new() -> Fnv64 {
+        return Fnv64 { state: 0xCBF29CE484222325 }
+    }
+
+    pub fn write_u8(mut self, v: u8) -> void {
+        self.state = (self.state ^ (v as u64)) * 0x100000001B3
+    }
+
+    pub fn write_bytes(mut self, data: []u8) -> void {
+        var i: i64 = 0
+        while i < data.len() {
+            self.state = (self.state ^ (data[i] as u64)) * 0x100000001B3
+            i = i + 1
+        }
+    }
+
+    pub fn finish(self) -> u64 {
+        return self.state
+    }
+}

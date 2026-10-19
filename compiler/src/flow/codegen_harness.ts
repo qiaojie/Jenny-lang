@@ -252,11 +252,21 @@ export function emitExampleRunnersAndFuzzSuite(
           cRhs = `(${sname}){ ${finits} }`;
         } else if (explTy) {
           cTy = mapCType(explTy);
-          exVarTypes[vname] = explTy.startsWith("dyn ") || isClosureType(explTy) ? explTy : stripPtrAndOpt(explTy);
+          exVarTypes[vname] = explTy.startsWith("dyn ") || explTy.startsWith("[]") || isClosureType(explTy) ? explTy : stripPtrAndOpt(explTy);
           if (isStructPtrType(explTy)) {
             exPtrVars.add(vname);
           }
-          if (explTy.startsWith("dyn ") && rhs in exVarTypes && exVarTypes[rhs] in ast.structs) {
+          if ((explTy === "[]i64" || explTy === "[]u8") && rhs.startsWith("[") && rhs.endsWith("]")) {
+            const inner = rhs.slice(1, -1).trim();
+            const elemC = explTy === "[]u8" ? "uint8_t" : "int64_t";
+            const sliceC = explTy === "[]u8" ? "JnSlice_u8" : "JnSlice_i64";
+            if (!inner) {
+              cRhs = `((${sliceC}){ .ptr = NULL, .len = 0 })`;
+            } else {
+              const elems = inner.split(",").map((e) => e.trim());
+              cRhs = `((${sliceC}){ .ptr = (${elemC}[]){ ${elems.join(", ")} }, .len = ${elems.length} })`;
+            }
+          } else if (explTy.startsWith("dyn ") && rhs in exVarTypes && exVarTypes[rhs] in ast.structs) {
             const tname = explTy.slice(4).trim();
             const argTy = exVarTypes[rhs];
             const ptrExpr = exPtrVars.has(rhs) ? rhs : `&${rhs}`;

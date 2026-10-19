@@ -1,0 +1,88 @@
+# `std::hash::hasher` — 增量哈希器、可哈希特征与哈希组合原语
+
+`std::hash::hasher` 定义增量状态机 `Hasher`、值哈希契约载体 `Hash`、哈希工厂 `BuildHasher` 以及顺序敏感的哈希混合原语 `hasher_combine`。
+
+```jenny_decl
+module std.hash.hasher
+
+pub struct Hasher {
+    state: u64,
+    seed: u64,
+    invariant self.state >= 0
+}
+
+pub struct Hash {
+    value: u64,
+    invariant self.value >= 0
+}
+
+pub struct BuildHasher {
+    seed: u64,
+    invariant self.seed >= 0
+}
+
+impl Hasher {
+    pub fn write_u8(mut self, v: u8) -> void
+        effects []
+
+    pub fn write_u32(mut self, v: u32) -> void
+        effects []
+
+    pub fn write_u64(mut self, v: u64) -> void
+        effects []
+
+    pub fn write_i64(mut self, v: i64) -> void
+        effects []
+
+    pub fn write_bytes(mut self, data: []u8) -> void
+        effects []
+
+    pub fn finish(self) -> u64
+        effects []
+
+    pub fn reset(mut self) -> void
+        effects []
+        ensures self.state == self.seed
+}
+
+impl Hash {
+    pub fn hash_into(self, mut state: Hasher) -> void
+        effects []
+}
+
+impl BuildHasher {
+    pub fn build_hasher(self) -> Hasher
+        effects []
+        ensures result.seed == self.seed && result.state == self.seed
+}
+
+pub fn hasher_combine(seed: u64, h: u64) -> u64
+    effects []
+```
+
+```jenny_test
+test "Hasher incremental writes finish and reset" {
+    val bh = BuildHasher { seed: 14695981039346656037 }
+    var h = bh.build_hasher()
+    val init_h: u64 = h.finish()
+    h.write_u8(42)
+    assert(h.finish() != init_h)
+    h.reset()
+    assert(h.finish() == init_h)
+}
+
+test "Hasher write_u32 write_u64 write_i64 write_bytes and Hash.hash_into" {
+    val bh = BuildHasher { seed: 0xCBF29CE484222325 }
+    var h1 = bh.build_hasher()
+    h1.write_u32(0x04030201)
+    var h2 = bh.build_hasher()
+    val bytes: []u8 = [1, 2, 3, 4]
+    h2.write_bytes(bytes)
+    assert(h1.finish() == h2.finish())
+    val item = Hash { value: 123456789 }
+    item.hash_into(mut h1)
+    h2.write_u64(123456789)
+    assert(h1.finish() == h2.finish())
+    assert(hasher_combine(1, 2) != hasher_combine(2, 1))
+}
+```

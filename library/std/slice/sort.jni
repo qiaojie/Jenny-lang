@@ -1,0 +1,57 @@
+# `std::slice::sort` —— 16 字节切片视图 `[]i64` 原地排序与有序判定蓝图
+
+本模块定义了 `Spinning Jenny (v2.0)` Layer 1 的零分配原地排序与有序性判定契约骨架（`sort_insertion`、`sort_insertion_desc`、`sort_insertion_range`、`sort_shift_insert`、`sort_is_sorted`、`sort_is_sorted_desc`、`sort_is_sorted_range`、`sort_median_of_three`）。
+
+```jenny_decl
+module std_slice_sort
+
+pub error SliceError {
+    IndexOutOfRange
+}
+
+pub fn sort_is_sorted(xs: []i64) -> bool
+
+pub fn sort_is_sorted_desc(xs: []i64) -> bool
+
+pub fn sort_is_sorted_range(xs: []i64, lo: i64, hi: i64) -> bool ! SliceError
+    requires lo >= 0 && lo <= hi && hi <= xs.len() else SliceError.IndexOutOfRange
+
+pub fn sort_shift_insert(mut xs: []i64, idx: i64) -> void ! SliceError
+    requires idx >= 0 && idx < xs.len() else SliceError.IndexOutOfRange
+
+pub fn sort_insertion_range(mut xs: []i64, lo: i64, hi: i64) -> void ! SliceError
+    requires lo >= 0 && lo <= hi && hi <= xs.len() else SliceError.IndexOutOfRange
+
+pub fn sort_insertion(mut xs: []i64) -> void
+    ensures sort_is_sorted(xs)
+
+pub fn sort_insertion_desc(mut xs: []i64) -> void
+    ensures sort_is_sorted_desc(xs)
+
+pub fn sort_median_of_three(xs: []i64, a: i64, b: i64, c: i64) -> i64 ! SliceError
+    requires a >= 0 && a < xs.len() && b >= 0 && b < xs.len() && c >= 0 && c < xs.len() else SliceError.IndexOutOfRange
+```
+
+```jenny_test
+test "sort_insertion, sort_insertion_desc, sort_is_sorted, and sort_median_of_three" {
+    var xs: []i64 = [40, 10, 30, 20]
+    assert(sort_is_sorted(xs) == false)
+    val med = sort_median_of_three(xs, 0, 1, 2)!
+    assert(med == 2)
+    sort_insertion(mut xs)
+    assert(sort_is_sorted(xs) == true)
+    val sr = sort_is_sorted_range(xs, 0, 4)!
+    assert(sr == true)
+    sort_insertion_desc(mut xs)
+    assert(sort_is_sorted_desc(xs) == true)
+    var ys: []i64 = [10, 30, 50, 20]
+    sort_shift_insert(mut ys, 3)!
+    assert(sort_is_sorted(ys) == true)
+    var zs: []i64 = [99, 30, 10, 20, 1]
+    sort_insertion_range(mut zs, 1, 4)!
+    val zr = sort_is_sorted_range(zs, 1, 4)!
+    assert(zr == true)
+    val oob = sort_is_sorted_range(xs, 0, 10)
+    assert(oob is Err(SliceError.IndexOutOfRange))
+}
+```

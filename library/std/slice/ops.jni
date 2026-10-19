@@ -1,0 +1,78 @@
+# `std::slice::ops` —— 16 字节栈绑定切片视图 `[]i64` 基础操作蓝图
+
+本模块定义了 `Spinning Jenny (v2.0)` Layer 1 对 16 字节栈绑定切片视图 `[]i64` 的基础读取、切分、交换、反转、填充与拷贝操作。遵循 v2.0 三态参数规范：只读切片直接写 `xs: []i64`，原地修改显式写 `mut xs: []i64`，严禁 `&` 借用符。
+
+```jenny_decl
+module std_slice_ops
+
+pub error SliceError {
+    IndexOutOfRange,
+    Empty,
+    LenMismatch,
+    ZeroSize
+}
+
+pub fn slice_len(xs: []i64) -> i64
+    ensures result >= 0
+
+pub fn slice_is_empty(xs: []i64) -> bool
+
+pub fn slice_get(xs: []i64, idx: i64) -> i64 ! SliceError
+    requires idx >= 0 && idx < xs.len() else SliceError.IndexOutOfRange
+
+pub fn slice_first(xs: []i64) -> i64 ! SliceError
+    requires xs.len() > 0 else SliceError.Empty
+
+pub fn slice_last(xs: []i64) -> i64 ! SliceError
+    requires xs.len() > 0 else SliceError.Empty
+
+pub fn slice_split_at(xs: []i64, mid: i64) -> ([]i64, []i64) ! SliceError
+    requires mid >= 0 && mid <= xs.len() else SliceError.IndexOutOfRange
+    ensures result.0.len() == mid
+
+pub fn slice_swap(mut xs: []i64, i: i64, j: i64) -> void ! SliceError
+    requires i >= 0 && i < xs.len() && j >= 0 && j < xs.len() else SliceError.IndexOutOfRange
+
+pub fn slice_reverse(mut xs: []i64) -> void
+
+pub fn slice_fill(mut xs: []i64, value: i64) -> void
+
+pub fn slice_copy_from(mut dst: []i64, src: []i64) -> void ! SliceError
+    requires dst.len() == src.len() else SliceError.LenMismatch
+```
+
+```jenny_test
+test "slice_ops len, get, first, last, split_at, swap, reverse, fill, and copy_from" {
+    var xs: []i64 = [10, 20, 30, 40]
+    val empty: []i64 = []
+    assert(slice_len(xs) == 4)
+    assert(slice_is_empty(xs) == false)
+    assert(slice_is_empty(empty) == true)
+    val v1 = slice_get(xs, 1)!
+    assert(v1 == 20)
+    val fst = slice_first(xs)!
+    assert(fst == 10)
+    val lst = slice_last(xs)!
+    assert(lst == 40)
+    val sp = slice_split_at(xs, 2)!
+    assert(slice_len(sp.0) == 2)
+    assert(slice_len(sp.1) == 2)
+    slice_swap(mut xs, 0, 3)!
+    val after_swap = slice_first(xs)!
+    assert(after_swap == 40)
+    slice_reverse(mut xs)
+    val after_rev = slice_last(xs)!
+    assert(after_rev == 40)
+    var dst: []i64 = [0, 0, 0, 0]
+    slice_fill(mut dst, 7)
+    val d0 = slice_first(dst)!
+    assert(d0 == 7)
+    slice_copy_from(mut dst, xs)!
+    val dc = slice_first(dst)!
+    assert(dc == 10)
+    val oob = slice_get(xs, 9)
+    assert(oob is Err(SliceError.IndexOutOfRange))
+    val emp_err = slice_first(empty)
+    assert(emp_err is Err(SliceError.Empty))
+}
+```

@@ -1,0 +1,81 @@
+# `std::slice::search` — 切片线性搜索、极值与前后缀匹配
+
+`std::slice::search` 提供 `[]i64` 切片的包含判定、正反向位置查找、频次统计、最值查询与前后缀相等比较。
+
+```jenny_decl
+module std.slice.search
+
+pub error SliceError {
+    Empty,
+    NotFound,
+}
+
+pub fn search_contains(xs: []i64, value: i64) -> bool
+    effects []
+
+pub fn search_position(xs: []i64, value: i64) -> i64?
+    effects []
+
+pub fn search_rposition(xs: []i64, value: i64) -> i64?
+    effects []
+
+pub fn search_count(xs: []i64, value: i64) -> i64
+    effects []
+    ensures result >= 0 && result <= xs.len()
+
+pub fn search_min(xs: []i64) -> i64 ! SliceError
+    effects []
+    requires xs.len() > 0 else SliceError.Empty
+
+pub fn search_max(xs: []i64) -> i64 ! SliceError
+    effects []
+    requires xs.len() > 0 else SliceError.Empty
+
+pub fn search_starts_with(xs: []i64, prefix: []i64) -> bool
+    effects []
+
+pub fn search_ends_with(xs: []i64, suffix: []i64) -> bool
+    effects []
+
+pub fn search_equal(a: []i64, b: []i64) -> bool
+    effects []
+
+pub fn search_min_index(xs: []i64) -> i64 ! SliceError
+    effects []
+    requires xs.len() > 0 else SliceError.Empty
+    ensures result >= 0 && result < xs.len()
+```
+
+```jenny_test
+test "search contains position rposition and count" {
+    val xs: []i64 = [10, 20, 30, 20, 40]
+    assert(search_contains(xs, 20))
+    assert(!search_contains(xs, 99))
+    val p1: i64? = search_position(xs, 20)
+    val v1: i64 = p1 ?? -1
+    assert(v1 == 1)
+    val p2: i64? = search_rposition(xs, 20)
+    val v2: i64 = p2 ?? -1
+    assert(v2 == 3)
+    val p3: i64? = search_position(xs, 99)
+    val v3: i64 = p3 ?? -1
+    assert(v3 == -1)
+    assert(search_count(xs, 20) == 2)
+}
+
+test "search min max min_index and prefix suffix equal" {
+    val xs: []i64 = [40, 10, 30, 10, 50]
+    val mn = search_min(xs)!
+    assert(mn == 10)
+    val mx = search_max(xs)!
+    assert(mx == 50)
+    val mi = search_min_index(xs)!
+    assert(mi == 1)
+    val pre: []i64 = [40, 10]
+    val suf: []i64 = [10, 50]
+    assert(search_starts_with(xs, pre))
+    assert(search_ends_with(xs, suf))
+    assert(search_equal(pre, pre))
+    assert(!search_equal(pre, suf))
+}
+```

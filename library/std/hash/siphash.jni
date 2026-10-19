@@ -1,0 +1,79 @@
+# `std::hash::siphash` — 带密钥抗 HashDoS 的 SipHash-1-3 哈希器
+
+`std::hash::siphash` 提供 128 位密钥载体 `SipKey` 与 SipHash-1-3 增量流式及一次性哈希实现。
+
+```jenny_decl
+module std.hash.siphash
+
+pub struct SipKey {
+    k0: u64,
+    k1: u64,
+    invariant self.k0 >= 0
+}
+
+pub struct SipHasher13 {
+    v0: u64,
+    v1: u64,
+    v2: u64,
+    v3: u64,
+    tail: u64,
+    ntail: i64,
+    total_len: i64,
+    invariant self.ntail >= 0 && self.ntail < 8 && self.total_len >= 0
+}
+
+impl SipKey {
+    pub fn from_u64s(k0: u64, k1: u64) -> SipKey
+        effects []
+        ensures result.k0 == k0 && result.k1 == k1
+}
+
+impl SipHasher13 {
+    pub fn new_with_key(key: SipKey) -> SipHasher13
+        effects []
+        ensures result.ntail == 0 && result.total_len == 0
+
+    pub fn write_u8(mut self, v: u8) -> void
+        effects []
+
+    pub fn write_u32(mut self, v: u32) -> void
+        effects []
+
+    pub fn write_u64(mut self, v: u64) -> void
+        effects []
+
+    pub fn write_bytes(mut self, data: []u8) -> void
+        effects []
+
+    pub fn finish(self) -> u64
+        effects []
+}
+
+pub fn sip13_hash_bytes(key: SipKey, data: []u8) -> u64
+    effects []
+```
+
+```jenny_test
+test "SipKey and SipHasher13 streaming vs one-shot consistency" {
+    val key = SipKey.from_u64s(0x0706050403020100, 0x0F0E0D0C0B0A0908)
+    val msg: []u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    val h_oneshot: u64 = sip13_hash_bytes(key, msg)
+    var stream = SipHasher13.new_with_key(key)
+    stream.write_u32(0x03020100)
+    stream.write_u32(0x07060504)
+    val tail_bytes: []u8 = [8, 9, 10]
+    stream.write_bytes(tail_bytes)
+    assert(stream.finish() == h_oneshot)
+    assert(stream.finish() == h_oneshot)
+}
+
+test "SipHasher13 write_u64 and key sensitivity" {
+    val k1 = SipKey.from_u64s(1, 2)
+    val k2 = SipKey.from_u64s(1, 3)
+    var h1 = SipHasher13.new_with_key(k1)
+    var h2 = SipHasher13.new_with_key(k2)
+    h1.write_u64(0x1122334455667788)
+    h2.write_u64(0x1122334455667788)
+    assert(h1.finish() != h2.finish())
+}
+```

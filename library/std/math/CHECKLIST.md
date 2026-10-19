@@ -20,27 +20,27 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (进阶) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::math::int`** | [`int.jni`](./int.jni) | `0 / 12` 🎯 | `0 / 8` ⏳ | `0 / 4` ⏳ | `0 / 2` ⏳ | **0 / 26** (`0.0%`) |
-| **`std::math::float`** | [`float.jni`](./float.jni) | `0 / 10` 🎯 | `0 / 6` ⏳ | `0 / 3` ⏳ | `0 / 1` ⏳ | **0 / 20** (`0.0%`) |
-| **子域合计** | **2 个模块** | **`0 / 22` (0%)** | **`0 / 14` (0%)** | **`0 / 7` (0%)** | **`0 / 3` (0%)** | **`0 / 46` (`0.0%`)** |
+| **`std::math::int`** | [`int.jni`](./int.jni) | `12 / 12` ✅ | `0 / 8` 🎯 | `0 / 4` ⏳ | `0 / 2` ⏳ | **12 / 26** (`46.2%`) |
+| **`std::math::float`** | [`float.jni`](./float.jni) | `10 / 10` ✅ | `0 / 6` 🎯 | `0 / 3` ⏳ | `0 / 1` ⏳ | **10 / 20** (`50.0%`) |
+| **子域合计** | **2 个模块** | **`22 / 22` (100%)** | **`0 / 14` (0%)** | **`0 / 7` (0%)** | **`0 / 3` (0%)** | **`22 / 46` (`47.8%`)** |
 
 ---
 
-## 3. `std::math::int` 四阶段 API 清单 (`0 / 26`)
+## 3. `std::math::int` 四阶段 API 清单 (`12 / 26`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 12` 待完成)
-* `[ ]` `checked_add(a: i64, b: i64) -> i64?` — *契约：`ensures` 溢出时返回 `none`，否则 `result == a + b`*
-* `[ ]` `checked_sub(a: i64, b: i64) -> i64?` — *契约：`ensures` 溢出时返回 `none`，否则 `result == a - b`*
-* `[ ]` `checked_mul(a: i64, b: i64) -> i64?` — *契约：`ensures` 溢出时返回 `none`，否则 `result == a * b`*
-* `[ ]` `wrapping_add(a: i64, b: i64) -> i64` — *契约：`ensures result == (a + b) mod 2^64`（二补码回绕）*
-* `[ ]` `wrapping_sub(a: i64, b: i64) -> i64` — *契约：`ensures result == (a - b) mod 2^64`*
-* `[ ]` `wrapping_mul(a: i64, b: i64) -> i64` — *契约：`ensures result == (a * b) mod 2^64`*
-* `[ ]` `saturating_add(a: i64, b: i64) -> i64` — *契约：`ensures` 溢出时钳制到 `i64::MIN` / `i64::MAX`*
-* `[ ]` `saturating_sub(a: i64, b: i64) -> i64` — *契约：`ensures` 溢出时钳制到 `i64::MIN` / `i64::MAX`*
-* `[ ]` `saturating_mul(a: i64, b: i64) -> i64` — *契约：`ensures` 溢出时钳制到 `i64::MIN` / `i64::MAX`*
-* `[ ]` `abs(x: i64) -> i64 ! MathError` — *契约：`requires x != i64::MIN else MathError.Overflow`，`ensures result >= 0`*
-* `[ ]` `signum(x: i64) -> i64` — *契约：`ensures result == -1 || result == 0 || result == 1`*
-* `[ ]` `min(a: i64, b: i64) -> i64` — *契约：`ensures result <= a && result <= b && (result == a || result == b)`*
+### ✅ Stage 1：最小契约骨架 (`12 / 12` 已完成)
+* `[x]` `checked_add(a: i64, b: i64) -> i64?` — *契约：`ensures` 溢出时返回 `none`，否则 `result == a + b`*
+* `[x]` `checked_sub(a: i64, b: i64) -> i64?` — *契约：`ensures` 溢出时返回 `none`，否则 `result == a - b`*
+* `[x]` `checked_mul(a: i64, b: i64) -> i64?` — *契约：`ensures` 溢出时返回 `none`，否则 `result == a * b`*
+* `[x]` `wrapping_add(a: i64, b: i64) -> i64` — *契约：`ensures result == (a + b) mod 2^64`（二补码回绕）*
+* `[x]` `wrapping_sub(a: i64, b: i64) -> i64` — *契约：`ensures result == (a - b) mod 2^64`*
+* `[x]` `wrapping_mul(a: i64, b: i64) -> i64` — *契约：`ensures result == (a * b) mod 2^64`*
+* `[x]` `saturating_add(a: i64, b: i64) -> i64` — *契约：`ensures` 溢出时钳制到 `i64::MIN` / `i64::MAX`*
+* `[x]` `saturating_sub(a: i64, b: i64) -> i64` — *契约：`ensures` 溢出时钳制到 `i64::MIN` / `i64::MAX`*
+* `[x]` `saturating_mul(a: i64, b: i64) -> i64` — *契约：`ensures` 溢出时钳制到 `i64::MIN` / `i64::MAX`*
+* `[x]` `abs(x: i64) -> i64 ! MathError` — *契约：`requires x != i64::MIN else MathError.Overflow`，`ensures result >= 0`*
+* `[x]` `signum(x: i64) -> i64` — *契约：`ensures result == -1 || result == 0 || result == 1`*
+* `[x]` `min(a: i64, b: i64) -> i64` — *契约：`ensures result <= a && result <= b && (result == a || result == b)`*
 
 ### ⏳ Stage 2：生产核心方法面补齐 (`0 / 8` 待完成)
 * `[ ]` `max(a: i64, b: i64) -> i64` — *契约：`ensures result >= a && result >= b && (result == a || result == b)`*
@@ -64,19 +64,19 @@
 
 ---
 
-## 4. `std::math::float` 四阶段 API 清单 (`0 / 20`)
+## 4. `std::math::float` 四阶段 API 清单 (`10 / 20`)
 
-### 🎯 Stage 1：最小契约骨架 (`0 / 10` 待完成)
-* `[ ]` `f64_abs(x: f64) -> f64` — *契约：`ensures` 清除符号位，`result >= 0.0 || is_nan(result)`*
-* `[ ]` `f64_floor(x: f64) -> f64` — *契约：`ensures` 非 NaN 时 `result <= x && x - result < 1.0`*
-* `[ ]` `f64_ceil(x: f64) -> f64` — *契约：`ensures` 非 NaN 时 `result >= x && result - x < 1.0`*
-* `[ ]` `f64_round(x: f64) -> f64` — *契约：`ensures` 就近取整、中点远离零（half away from zero）*
-* `[ ]` `f64_trunc(x: f64) -> f64` — *契约：`ensures` 向零取整，`f64_abs(result) <= f64_abs(x)`*
-* `[ ]` `f64_sqrt(x: f64) -> f64` — *契约：IEEE 754 正确舍入；`x < 0.0` 时返回 NaN，`ensures` 非 NaN 结果 `>= 0.0`*
-* `[ ]` `f64_min(a: f64, b: f64) -> f64` — *契约：任一操作数为 NaN 时返回另一个；`ensures` 非 NaN 时 `result <= a && result <= b`*
-* `[ ]` `f64_max(a: f64, b: f64) -> f64` — *契约：任一操作数为 NaN 时返回另一个；`ensures` 非 NaN 时 `result >= a && result >= b`*
-* `[ ]` `is_nan(x: f64) -> bool` — *契约：`ensures result == (x != x)`*
-* `[ ]` `is_finite(x: f64) -> bool` — *契约：`ensures result == (!is_nan(x) && !is_infinite(x))`*
+### ✅ Stage 1：最小契约骨架 (`10 / 10` 已完成)
+* `[x]` `f64_abs(x: f64) -> f64` — *契约：`ensures` 清除符号位，`result >= 0.0 || is_nan(result)`*
+* `[x]` `f64_floor(x: f64) -> f64` — *契约：`ensures` 非 NaN 时 `result <= x && x - result < 1.0`*
+* `[x]` `f64_ceil(x: f64) -> f64` — *契约：`ensures` 非 NaN 时 `result >= x && result - x < 1.0`*
+* `[x]` `f64_round(x: f64) -> f64` — *契约：`ensures` 就近取整、中点远离零（half away from zero）*
+* `[x]` `f64_trunc(x: f64) -> f64` — *契约：`ensures` 向零取整，`f64_abs(result) <= f64_abs(x)`*
+* `[x]` `f64_sqrt(x: f64) -> f64` — *契约：IEEE 754 正确舍入；`x < 0.0` 时返回 NaN，`ensures` 非 NaN 结果 `>= 0.0`*
+* `[x]` `f64_min(a: f64, b: f64) -> f64` — *契约：任一操作数为 NaN 时返回另一个；`ensures` 非 NaN 时 `result <= a && result <= b`*
+* `[x]` `f64_max(a: f64, b: f64) -> f64` — *契约：任一操作数为 NaN 时返回另一个；`ensures` 非 NaN 时 `result >= a && result >= b`*
+* `[x]` `is_nan(x: f64) -> bool` — *契约：`ensures result == (x != x)`*
+* `[x]` `is_finite(x: f64) -> bool` — *契约：`ensures result == (!is_nan(x) && !is_infinite(x))`*
 
 ### ⏳ Stage 2：位模式与符号操作 (`0 / 6` 待完成)
 * `[ ]` `to_bits(x: f64) -> u64` — *契约：`ensures` 返回 IEEE 754 binary64 位模式*

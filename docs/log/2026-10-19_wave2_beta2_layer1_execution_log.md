@@ -15,3 +15,18 @@
    * `library/std/spin/reflect.{jni,jn,rs}`（8 Stage 1 APIs）：实现 `AstKind`、`Span`、`AstNode` 的 `kind`、`name`、`span`、`child_count`、`child_at`、`is_pub`、`attr`、`parent`；
    * `library/std/spin/tokens.{jni,jn,rs}`（8 Stage 1 APIs）：实现 `TokenKind`、`Token`（`kind`, `text`, `span`, `is_kind`）与 `TokenStream`（`new`, `len`, `push`, `get`）；
    * `library/std/spin/emit.{jni,jn,rs}`（8 Stage 1 APIs）：实现 `EmitBuf`（`new`, `len`, `put_str`, `put_ident`, `put_i64`, `newline`, `indent`, `as_str`）。
+
+---
+
+## 2. Step 2.2：`std::math`、`std::slice`、`std::hash` Stage 1 全域实现（8 模块，77 APIs）
+
+1. **编译器原生切片视图 (`[]i64` / `[]u8`) 与 `as` 转型增强**：
+   * 在 `compiler/jenny-flow/jenny_rt.h` 中引入 16 字节胖指针视图 `JnSlice_i64` 与 `JnSlice_u8`（`{ T* ptr; int64_t len; }`）及子切片辅助函数 `jn_slice_i64_sub`、`jn_slice_u8_sub`，并在头文件末尾对 Windows `stdlib.h` 的 `min`/`max`/`abs` 宏做卫生隔离；
+   * 在 `compiler/src/flow/codegen_expr.ts` 与 `compiler/src/flow/codegen_harness.ts` 中支持 `[]T` 映射、`xs[i]` 元素读写、`xs.len()`、`xs.sub_slice(s, e)`、`test` 块栈上切片字面量 `val/var xs: []i64 = [...]` 以及中缀 `expr as <ScalarType>` 转型语法。
+2. **八模块实现与契约验证**：
+   * `std::math`（22 Stage 1 APIs）：`library/std/math/int.{jni,jn,rs}`（12 APIs：`checked_/wrapping_/saturating_ add/sub/mul`, `abs`, `signum`, `min`）与 `library/std/math/float.{jni,jn,rs}`（10 APIs：`f64_abs/floor/ceil/round/trunc/sqrt/min/max`, `is_nan`, `is_finite`）；
+   * `std::slice`（28 Stage 1 APIs）：`library/std/slice/ops.{jni,jn,rs}`（10 APIs）、`library/std/slice/sort.{jni,jn,rs}`（8 APIs）、`library/std/slice/search.{jni,jn,rs}`（10 APIs）；
+   * `std::hash`（27 Stage 1 APIs）：`library/std/hash/hasher.{jni,jn,rs}`（10 APIs）、`library/std/hash/fnv.{jni,jn,rs}`（9 APIs）、`library/std/hash/siphash.{jni,jn,rs}`（8 APIs）。
+3. **阶段审计结果**：
+   * `spindle std-check` 达到 `370 / 1,176` APIs（`31.46%`），涵盖 `37 / 59` 个模块，Stage 1 骨架完备度升至 `360 / 576`（`62.50%`）。
+

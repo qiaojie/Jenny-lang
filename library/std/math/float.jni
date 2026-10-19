@@ -1,0 +1,50 @@
+# `std::math::float` —— 确定性 IEEE 754 `f64` 浮点舍入、平方根与分类原语蓝图
+
+本模块定义了 `Spinning Jenny (v2.0)` Layer 1 的 64 位双精度浮点数（IEEE 754 binary64）纯函数数学原语，包含符号清除（`f64_abs`）、四类确定性舍入（`f64_floor`、`f64_ceil`、`f64_round`、`f64_trunc`）、平方根（`f64_sqrt`）、极值（`f64_min`、`f64_max`）以及 NaN/有限性判定（`is_nan`、`is_finite`）。
+
+```jenny_decl
+module std_math_float
+
+pub error MathError {
+    InvalidRange
+}
+
+pub fn f64_abs(x: f64) -> f64
+
+pub fn f64_floor(x: f64) -> f64
+
+pub fn f64_ceil(x: f64) -> f64
+
+pub fn f64_round(x: f64) -> f64
+
+pub fn f64_trunc(x: f64) -> f64
+
+pub fn f64_sqrt(x: f64) -> f64
+
+pub fn f64_min(a: f64, b: f64) -> f64
+
+pub fn f64_max(a: f64, b: f64) -> f64
+
+pub fn is_nan(x: f64) -> bool
+
+pub fn is_finite(x: f64) -> bool
+```
+
+```jenny_test
+f64_abs(-3.5) => 3.5
+f64_abs(3.5) => 3.5
+f64_floor(3.7) => 3.0
+f64_floor(-3.2) => -4.0
+f64_ceil(3.2) => 4.0
+f64_ceil(-3.7) => -3.0
+f64_round(2.5) => 3.0
+f64_round(-2.5) => -3.0
+f64_trunc(3.9) => 3.0
+f64_trunc(-3.9) => -3.0
+f64_sqrt(9.0) => 3.0
+f64_sqrt(16.0) => 4.0
+f64_min(1.5, 2.5) => 1.5
+f64_max(1.5, 2.5) => 2.5
+is_nan(1.0) => false
+is_finite(42.0) => true
+```

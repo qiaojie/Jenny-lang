@@ -47,6 +47,14 @@ export module std::spin::tokens
 export module std::spin::emit
 export module std::rt::intrinsics
 export module std::ffi::c_abi
+export module std::math::int
+export module std::math::float
+export module std::slice::ops
+export module std::slice::sort
+export module std::slice::search
+export module std::hash::hasher
+export module std::hash::fnv
+export module std::hash::siphash
 export module std::mem::raw_buf
 export module std::mem::arena
 export module std::collections::vec

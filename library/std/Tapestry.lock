@@ -3,9 +3,9 @@
   "package": "std",
   "version": "0.2.0-alpha2",
   "allow_effects": [],
-  "package_jni_abi_merkle_root": "e2b327f0a77574ef",
-  "package_jn_impl_merkle_root": "691ad2b70d26b5cf",
-  "module_count": 29,
+  "package_jni_abi_merkle_root": "e4eee7051db292b4",
+  "package_jn_impl_merkle_root": "5cec24f4dea5b16d",
+  "module_count": 37,
   "modules": {
     "std::prim::limits": {
       "jni": "prim/limits.jni",
@@ -138,6 +138,70 @@
       "effects": [
         "FFI"
       ]
+    },
+    "std::math::int": {
+      "jni": "math/int.jni",
+      "jn": "math/int.jn",
+      "jni_abi_hash": "fa0f0f98bb7be300",
+      "jn_impl_hash": "0359d3648cc4c50e",
+      "imports": [],
+      "effects": []
+    },
+    "std::math::float": {
+      "jni": "math/float.jni",
+      "jn": "math/float.jn",
+      "jni_abi_hash": "e902d69ecbda3178",
+      "jn_impl_hash": "d4a7a2fff3fc8008",
+      "imports": [],
+      "effects": []
+    },
+    "std::slice::ops": {
+      "jni": "slice/ops.jni",
+      "jn": "slice/ops.jn",
+      "jni_abi_hash": "6d2b941b162728ae",
+      "jn_impl_hash": "90fc3631b051942e",
+      "imports": [],
+      "effects": []
+    },
+    "std::slice::sort": {
+      "jni": "slice/sort.jni",
+      "jn": "slice/sort.jn",
+      "jni_abi_hash": "f4df2cf12a067220",
+      "jn_impl_hash": "c49eee03ad48a476",
+      "imports": [],
+      "effects": []
+    },
+    "std::slice::search": {
+      "jni": "slice/search.jni",
+      "jn": "slice/search.jn",
+      "jni_abi_hash": "fde43cd8880a46e5",
+      "jn_impl_hash": "96c63f55b6a4f656",
+      "imports": [],
+      "effects": []
+    },
+    "std::hash::hasher": {
+      "jni": "hash/hasher.jni",
+      "jn": "hash/hasher.jn",
+      "jni_abi_hash": "256d64100a80a04d",
+      "jn_impl_hash": "3340810e8d234b32",
+      "imports": [],
+      "effects": []
+    },
+    "std::hash::fnv": {
+      "jni": "hash/fnv.jni",
+      "jn": "hash/fnv.jn",
+      "jni_abi_hash": "1a9fdb21c08df49c",
+      "jn_impl_hash": "24c8dcfc5c7b7aaa",
+      "imports": [],
+      "effects": []
+    },
+    "std::hash::siphash": {
+      "jni": "hash/siphash.jni",
+      "jn": "hash/siphash.jn",
+      "jni_abi_hash": "c55e7182c6d6481c",
+      "jn_impl_hash": "328ca403f6c6cd2e",
+      "imports": [],
+      "effects": []
     },
     "std::mem::raw_buf": {
       "jni": "mem/raw_buf.jni",
