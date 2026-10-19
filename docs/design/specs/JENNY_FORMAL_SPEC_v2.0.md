@@ -1,0 +1,403 @@
+# 《Spinning Jenny (`Jenny`) 语言形式化规范参考手册 v2.0》
+# (The Spinning Jenny Formal Language Specification — Edition 2.0)
+
+> **规范性质**：规范性权威真值源（Normative Reference Specification, `v2.0-spec`）  
+> **配套分卷**：设计背景与跨语言对比详见 [`00_index_and_overview.md`](./00_index_and_overview.md) 及 `01` ~ `13` 分卷  
+> **约定记号**：文法采用 ISO/IEC 14977 扩展巴科斯范式（EBNF）；类型与副作用推导采用自然演绎法则 $\Gamma \vdash e : \tau \!\mid\! \varepsilon$；子类型与可转换关系记作 $\tau_1 <: \tau_2$。
+
+---
+
+## 1. 词法结构与双平面文件公理 (Lexical Structure & Dual-Plane File Axioms)
+
+### 1.1 源文件编码与双平面模块同构公理 (Dual-Plane Module Isomorphism)
+每个 Jenny 逻辑模块 $\mathcal{M}$ 由同目录下的两个 UTF-8 源文件正交构成：
+$$\mathcal{M} = \langle \mathcal{B}_{\text{blueprint}}(\texttt{<mod>.jni}),\; \mathcal{I}_{\text{impl}}(\texttt{<mod>.jn}) \rangle$$
+
+1. **蓝图文件 $\mathcal{B}_{\text{blueprint}}$（`.jni`）**：
+   * 顶层为标准 CommonMark Markdown 文本（**严禁使用 `///` 文档注释符号**）；
+   * 形式化代码划分为两个正交围栏块（向下兼容单一 ```` ```jenny ```` 块）：
+     * **声明与契约区（```` ```jenny_decl ````）**：仅允许包含 `module`、`import`、`pub import`、`pub error`、`pub enum`、`pub struct`（含 `invariant` 与 `delegate`）、`pub trait`、`impl` 契约头，以及无函数体的 `pub fn` / `pkg fn` 签名（含 `effects`、`requires`、`ensures`）。
+     * **验收与测试区（```` ```jenny_test ````）**：仅允许包含单行断言 `<expr> => <expected>`、错误断言 `<expr> => err(<ErrorVariant>)` 与多行有状态测试块 `test "<name>" { ... }`。
+2. **实现文件 $\mathcal{I}_{\text{impl}}$（`.jn`）**：
+   * 包含对 `.jni` 中所有非外部 `pub fn` / `pkg fn` 的具体函数体实现、模块内私有辅助函数（无可见性修饰符的 `fn`）、以及 `@spin` 编译期代码生成逻辑。
+   * **模块私有函数隔离铁律**：无修饰符的私有函数 `fn` **仅允许出现在 `.jn` 中**，严禁出现在 `.jni` 的 `jenny_decl` 中。
+3. **编译防火墙哈希不变量（ABI Firewall Hash Invariant）**：
+   $$\text{ABI\_Hash}(\mathcal{M}) = \text{SHA256}_{16}\big(\text{CanonicalTokens}(\text{ExtractDecl}(\mathcal{B}_{\text{blueprint}}))\big)$$
+   修改 `.jni` 的 Markdown 正文、修改 ```` ```jenny_test ```` 测试区、或修改 `.jn` 的实现体，均保证 $\text{ABI\_Hash}(\mathcal{M})$ 恒等不变，下游依赖模块**零重新编译**。
+4. **零信任盲测剥离公理（Zero-Trust Blind-Test Stripping）**：
+   向编码模型（Code Agent）提供生成上下文时，编译器必须执行映射 $\text{StripTest}(\mathcal{B}_{\text{blueprint}}) = \mathcal{B}_{\text{blueprint}} \setminus \texttt{jenny\_test}$，并通过静态字面量审计（`E0905_TEST_LITERAL_OVERFITTING`）拦截针对私有测试常量的硬编码分支。
+
+### 1.2 保留关键字全集 (Reserved Keywords)
+Jenny v2.0 共有 **42 个保留关键字**（严禁作为普通标识符）：
+
+| 类别 | 关键字列表 |
+| :--- | :--- |
+| **模块与可见性** | `module`, `import`, `pub`, `pkg`, `as`, `c` |
+| **类型与契约声明** | `struct`, `enum`, `error`, `trait`, `impl`, `type`, `delegate`, `dyn` |
+| **函数与霍尔契约** | `fn`, `iter`, `effects`, `mask`, `requires`, `ensures`, `invariant`, `old`, `result` |
+| **三态参数与绑定** | `val`, `var`, `mut`, `own`, `self`, `Self`, `in`, `move` |
+| **控制流与错误处理** | `if`, `else`, `match`, `is`, `guard`, `for`, `while`, `return`, `raise`, `try`, `yield`, `break`, `continue`, `test` |
+| **字面量与内建名** | `true`, `false`, `none`, `some`, `ok`, `err`, `void`, `never` |
+
+> **v2.0 禁用语法（静态报错 `E0101`–`E0107`）**：严禁出现 `&T`、`&mut T`、`&self`、`&mut self`、`&*T`、`&^T`、`view struct`、`<'a>` 生命周期标注、`let`、`if let`、`loop`、`defer`、`? :` 三元运算符、`++`/`--`、以及 Rust 风格的 `Option<T>` / `Result<T, E>` 显式枚举名。
+
+### 1.3 自动分号插入 (ASI) 形式化规则
+源码中语句默认以换行符 `\n` 终结（单行多语句可用 `;` 分隔）。当且仅当满足以下任一条件时，换行符 `\n` **不触发**语句终结（作为多行续行处理）：
+1. 当前行最后一个有效词法 Token 为二元中缀运算符（`+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `&`, `|`, `^`, `<<`, `>>`）、管道符 `|>`、逗号 `,`、冒号 `:` 或箭头 `->` / `=>`；
+2. 当前行处于未闭合的圆括号 `(...)`、方括号 `[...]` 或类型参数 `<...>` 内部；
+3. 下一行第一个有效词法 Token 为成员访问点号 `.`、管道符 `|>`、或契约子句关键字（`effects`, `mask`, `requires`, `ensures`, `else`）。
+
+### 1.4 运算符优先级与结合律全表 (Operator Precedence Table)
+由高（Level 1）至低（Level 12）排列：
+
+| 优先级 | 运算符类别 | 运算符符号 | 结合律 | 语义说明 |
+| :---: | :--- | :--- | :---: | :--- |
+| **1** | 后缀访问与传播 | `.` `()` `[]` `?` `.await` | 左结合 | 字段/方法调用、下标、错误/可空提前返回、异步挂起 |
+| **2** | 一元前缀 | `!` `-` `~` `*` `^` `try` | 右结合 | 逻辑非、取负、按位取反、原生堆构造 `*T{}`、托管堆构造 `^T{}` |
+| **3** | 乘除模 | `*` `/` `%` | 左结合 | 算术乘、除、取余（整数溢出 Debug 下默认 Trap） |
+| **4** | 加减 | `+` `-` | 左结合 | 算术加、减、字符串/切片拼接 |
+| **5** | 位移 | `<<` `>>` | 左结合 | 按位左移、算术/逻辑右移 |
+| **6** | 按位与 | `&` | 左结合 | 仅用于整数按位与（**严禁作为一元取地址运算符**） |
+| **7** | 按位异或 / 或 | `^` `\|` | 左结合 | 整数按位异或、按位或 |
+| **8** | 区间构造 | `..` `..=` | 无结合 | 左闭右开区间 `a..b`、闭区间 `a..=b` |
+| **9** | 比较与模式测试 | `==` `!=` `<` `<=` `>` `>=` `is` | 无结合 | 值相等/大小比较、**`x is Pattern` 代数解构与动态类型窄化** |
+| **10** | 逻辑与 / 逻辑或 | `&&` `\|\|` | 左结合 | 短路逻辑与（支持左侧 `x is P(v)` 向右侧传递绑定 `v`）、短路逻辑或 |
+| **11** | 空值合并与管道 | `??` `\|>` | 左结合 | 可空默认值 `opt ?? def`、数据流管道 `x \|> f(a, _)` |
+| **12** | 赋值语句 | `=` `+=` `-=` `*=` `/=` `%=` | 无结合 | 赋值仅可作为独立语句（Statement），不可嵌套于值表达式内 |
+
+---
+
+## 2. 上下文无关形式文法 (Complete Context-Free Grammar in EBNF)
+
+```ebnf
+(* ==================== 2.1 模块与导入 (Modules & Imports) ==================== *)
+ModuleFile      = [ ModuleDecl ] , { ImportDecl | TopLevelDecl | BlueprintTest } ;
+ModuleDecl      = "module" , ModulePath ;
+ModulePath      = Ident , { "::" , Ident } ;
+
+ImportDecl      = [ "pub" ] , "import" , ModulePath , [ "::" , "{" , IdentList , "}" ]
+                | "import" , "c" , StringLit , "as" , Ident ;
+IdentList       = Ident , { "," , Ident } ;
+
+TopLevelDecl    = ErrorDecl | EnumDecl | StructDecl | TraitDecl | ImplDecl
+                | FnDecl | SpinDecl ;
+
+(* ==================== 2.2 类型与契约声明 (Type & Contract Decls) ==================== *)
+Visibility      = "pub" | "pkg" ;
+
+ErrorDecl       = [ Visibility ] , "error" , Ident , "{" , ErrorVariant , { ("," | "\n") , ErrorVariant } , "}" ;
+ErrorVariant    = Ident , [ "(" , TypeList , ")" ] ;
+
+EnumDecl        = [ Visibility ] , "enum" , Ident , [ TypeParams ] , "{" , EnumVariant , { ("," | "\n") , EnumVariant } , "}" ;
+EnumVariant     = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
+
+StructDecl      = [ AttributeList ] , [ Visibility ] , "struct" , Ident , [ TypeParams ] , "{" ,
+                  { FieldDecl | InvariantClause | DelegateClause } , "}" ;
+FieldDecl       = [ Visibility ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
+InvariantClause = "invariant" , Expr ;
+DelegateClause  = "delegate" , TypePath , "to" , "self" , "." , Ident ;
+
+TraitDecl       = [ Visibility ] , "trait" , Ident , [ TypeParams ] , "{" ,
+                  { AssocTypeDecl | TraitMethodDecl } , "}" ;
+AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
+TraitMethodDecl = FnHeader , [ Block ] ;
+
+ImplDecl        = "impl" , [ TypeParams ] , TypePath , [ "for" , TypeExpr ] , "{" ,
+                  { DelegateClause | FnDecl } , "}" ;
+
+(* ==================== 2.3 函数、副作用与霍尔契约 (Functions & Contracts) ==================== *)
+FnDecl          = [ AttributeList ] , FnHeader , [ Block ] ;
+FnHeader        = [ Visibility ] , [ "iter" ] , "fn" , Ident , [ TypeParams ] ,
+                  "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] ,
+                  [ EffectClause ] , [ MaskClause ] , { ContractClause } ;
+
+ParamList       = Param , { "," , Param } , [ "," , VariadicParam ] | VariadicParam ;
+Param           = [ ParamMode ] , "self"
+                | [ ParamMode ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
+ParamMode       = "mut" | "own" ;
+VariadicParam   = "..." , Ident , ":" , TypeExpr ;
+
+ReturnSpec      = TypeExpr , [ "!" , ErrorSpec ] ;
+ErrorSpec       = TypePath | "(" , TypePath , { "|" , TypePath } , ")" | "" (* 简写 T! 等价于 T ! AnyError *) ;
+
+EffectClause    = "effects" , "[" , [ IdentList ] , "]" ;
+MaskClause      = "mask" , "[" , IdentList , "]" ;
+ContractClause  = "requires" , Expr , [ "else" , Expr ]
+                | "ensures" , Expr ;
+
+(* ==================== 2.4 类型表达式 (Type Expressions) ==================== *)
+TypeParams      = "<" , TypeParam , { "," , TypeParam } , ">" ;
+TypeParam       = Ident , [ ":" , TraitBounds ] ;
+TraitBounds     = TypePath , { "+" , TypePath } ;
+
+TypeExpr        = BaseType , [ "?" ] ;
+BaseType        = ScalarType
+                | "*" , [ "in" , "(" , Ident , ")" ] , BaseType      (* Native 唯一所有权堆 / Arena 分配 *)
+                | "^" , BaseType                                      (* Immix GC / ARC 托管共享句柄 *)
+                | "[" , IntLit , "]" , TypeExpr                       (* 编译期定长栈内联值数组 [N]T *)
+                | "[" , "]" , TypeExpr                                (* 16B 栈绑定非拥有借用切片 []T *)
+                | [ "*" | "^" | "mut" ] , "dyn" , TypePath            (* 三态 16B 动态多态胖指针 *)
+                | "(" , [ TypeExpr , { "," , TypeExpr } ] , ")"       (* 元组类型 *)
+                | [ "*" | "^" ] , "fn" , "(" , [ TypeList ] , ")" , "->" , ReturnSpec
+                | TypePath , [ "." , Ident ] ;                        (* 具名类型或关联类型投影 T.Item *)
+
+ScalarType      = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
+                | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
+                | "f16" | "f32" | "f64" | "bool" | "char" | "str" | "String" | "void" | "never" ;
+
+(* ==================== 2.5 语句与控制流 (Statements & Control Flow) ==================== *)
+Block           = "{" , { Stmt } , "}" ;
+Stmt            = ValStmt | VarStmt | AssignStmt | GuardStmt
+                | ForStmt | WhileStmt | ReturnStmt | RaiseStmt | YieldStmt
+                | BreakStmt | ContinueStmt | ExprStmt ;
+
+ValStmt         = "val" , Pattern , [ ":" , TypeExpr ] , "=" , Expr ;
+VarStmt         = "var" , Ident , [ ":" , TypeExpr ] , "=" , Expr ;
+AssignStmt      = LValue , ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) , Expr ;
+GuardStmt       = "guard" , Expr , "else" , Block ;                   (* else 块必须以 return/raise/break/continue 终结 *)
+ForStmt         = [ Label ] , "for" , Ident , [ "," , Ident ] , "in" , Expr , Block ;
+WhileStmt       = [ Label ] , "while" , Expr , Block ;
+ReturnStmt      = "return" , [ Expr ] ;
+RaiseStmt       = "raise" , Expr ;
+YieldStmt       = "yield" , Expr ;
+BreakStmt       = "break" , [ ":" , Ident ] ;
+ContinueStmt    = "continue" , [ ":" , Ident ] ;
+
+(* ==================== 2.6 表达式、模式与闭包 (Expressions, Patterns & Closures) ==================== *)
+Expr            = PipeExpr ;
+PipeExpr        = NullCoalesceExpr , { "|>" , CallExpr } ;
+NullCoalesceExpr= LogicOrExpr , { "??" , LogicOrExpr } ;
+LogicOrExpr     = LogicAndExpr , { "||" , LogicAndExpr } ;
+LogicAndExpr    = CompareExpr , { "&&" , CompareExpr } ;
+CompareExpr     = RangeExpr , [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) , RangeExpr
+                              | "is" , Pattern ] ;
+RangeExpr       = BitOrExpr , [ ( ".." | "..=" ) , BitOrExpr ] ;
+PrimaryExpr     = Literal | Ident | "self" | "result"
+                | "old" , "(" , Expr , ")"
+                | IfExpr | MatchExpr | ClosureExpr | StructInitExpr | SpinExpr
+                | "(" , Expr , { "," , Expr } , ")" ;
+
+IfExpr          = "if" , Expr , Block , [ "else" , ( IfExpr | Block ) ] ;
+MatchExpr       = "match" , Expr , "{" , MatchArm , { MatchArm } , "}" ;
+MatchArm        = Pattern , [ "if" , Expr ] , "=>" , ( Expr | Block ) ;
+
+ClosureExpr     = [ "*" | "^" ] , "fn" , [ "[" , "move" , IdentList , "]" ] ,
+                  "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] ,
+                  ( "=>" , Expr | Block ) ;
+
+Pattern         = "_" | Literal | Ident
+                | TypePath , [ "(" , PatternList , ")" | "{" , FieldPatternList , "}" ]
+                | "some" , "(" , Pattern , ")" | "none"
+                | "ok" , "(" , Pattern , ")"   | "err" , "(" , Pattern , ")" ;
+
+(* ==================== 2.7 @spin 元编程与 .jni 验收测试 (Metaprogramming & Tests) ==================== *)
+SpinDecl        = "@spin" , "fn" , Ident , "(" , [ ParamList ] , ")" , "->" , TypeExpr , Block
+                | "@spin" , "dsl" , Ident , "{" , { DslRule } , "}" ;
+SpinExpr        = "@spin" , "if" , Expr , Block , [ "else" , Block ]
+                | "@spin" , "expr" , Block ;
+
+BlueprintTest   = Expr , "=>" , ( "err" , "(" , TypePath , ")" | Expr )
+                | "test" , StringLit , Block ;
+```
+
+---
+
+## 3. 类型系统、无损拓宽与子类型公理 (Type System, Widening & Subtyping $\tau_1 <: \tau_2$)
+
+### 3.1 基础标量与同符号无损拓宽格 (Lossless Widening Lattice $\prec_{\text{widen}}$)
+编译器自动放行 **100% 零精度损失的同符号拓宽转换**，严禁隐式窄化或跨符号隐式转换：
+
+$$\begin{aligned}
+\texttt{i8} &\prec_{\text{widen}} \texttt{i16} \prec_{\text{widen}} \texttt{i32} \prec_{\text{widen}} \texttt{i64} \prec_{\text{widen}} \texttt{i128} \\
+\texttt{u8} &\prec_{\text{widen}} \texttt{u16} \prec_{\text{widen}} \texttt{u32} \prec_{\text{widen}} \texttt{u64} \prec_{\text{widen}} \texttt{u128} \\
+\texttt{f16} &\prec_{\text{widen}} \texttt{f32} \prec_{\text{widen}} \texttt{f64}
+\end{aligned}$$
+
+* **窄化与跨符号转换公理**：任何 $\tau_1 \not\prec_{\text{widen}} \tau_2$ 的数值转换（如 `i64 -> u8`、`u64 -> i64`、`f64 -> i64`）必须调用 `std::prim::cast` 中的显式契约函数（`try_i64_to_u8`、`sat_i64_to_u8`、`trunc_i64_to_u8`），严禁使用 C 风格 `(u8)x` 或 Rust 风格截断 `x as u8`（触发 `E0103_FORBIDDEN_RUST_CAST_AS`）。
+
+### 3.2 四级连续序列正交体系与借用投影 (Sequence Hierarchy)
+
+| 序列类型 | 物理表示与字节大小 (64-bit) | 所有权与可变性特征 | 自动借用退化规则 ($\tau <: \texttt{[]T}$) |
+| :--- | :--- | :--- | :--- |
+| **`[N]T`** | `N * sizeof(T)`（栈或结构体内联） | 编译期定长純值类型，零堆分配 | 传参给 `xs: []T` 时零拷贝退化为 `{ &arr[0], N }` |
+| **`[]T`** | `16 Bytes` (`{ ptr: *T, len: usize }`) | **二等公民栈绑定非拥有视图** | 自身即为借用切片视图 |
+| **`Array<T>`** | `16 Bytes` (`{ ptr: *T, len: usize }`) | 运行期定长分配（分配后 `len` 不可变） | 传参给 `xs: []T` 时零拷贝退化为 `[]T` |
+| **`Vec<T>`** | `24 Bytes` (`{ ptr: *T, len: usize, cap: usize }`) | 动态倍增扩容容器 | 传参给 `xs: []T` 时零拷贝截取 `[0..len]` 退化为 `[]T` |
+
+### 3.3 形式化子类型与隐式提升推导法则 (Subtyping & Coercion Rules)
+
+1. **可空提升法则 ($\text{T-OptLift}$)**：任意非空类型 $\tau$ 是其可空类型 $\tau?$ 的子类型：
+   $$\frac{\Gamma \vdash e : \tau}{\Gamma \vdash e : \tau?} \quad (\tau <: \tau?)$$
+2. **错误格向上擦除法则 ($\text{T-ErrUp}$)**：任意 `pub error` 声明的具体错误类型 $E_i$ 满足：
+   $$E_i <: (E_1 \mid \dots \mid E_k) <: (E_1 \mid \dots \mid \text{AnyError}) <: \text{AnyError}$$
+   由于所有错误值共享同构的 16 字节 `[error_id: u64, payload: u64]` 物理表示，后缀 `?` 在上述错误格上的向上传播为 **零机器指令（Zero-Instruction No-op）**。
+3. **显式名义 Trait 盖章与三态多态向上擦除 ($\text{T-DynUp}$)**：
+   * **拒绝隐式鸭子类型（No Structural Duck Typing）**：类型 $T$ 成为 `Trait` $I$ 的子类型，当且仅当存在显式声明 `impl I for T`（若 $T$ 已有同名同签名方法，允许书写零样板空块盖章 `impl I for T {}`）。
+   * **调用处隐式零装箱擦除**：当存在 `impl I for T` 时，值 $T$、原生堆指针 $*T$ 与托管句柄 $\hat{}T$ 在传参给 `elem: dyn I` 时自动隐式擦除为 16 字节栈借用胖指针 `{ data_ptr, &VTable_I_for_T }`，**100% 零堆分配（Zero-Boxing）**：
+     $$\frac{\Gamma \vdash \texttt{impl } I \texttt{ for } T \quad \Gamma \vdash v : T \lor *T \lor \hat{}T}{\Gamma \vdash v \hookrightarrow \texttt{dyn } I : \{ \text{addr}(v), \text{vtable}_{I,T} \}}$$
+4. **安全动态向下窄化法则 ($\text{T-DynDown}$)**：
+   对 `elem: dyn I`（或 `val: Any`）执行 `if elem is ConcreteType(x) { S }` 时，编译器生成比较指令 `elem.vtable->type_id == TYPE_ID(ConcreteType)`；在真分支 $S$ 的类型环境 $\Gamma'$ 中，$x$ 自动绑定为 `ConcreteType` 的只读借用视图：
+   $$\frac{\Gamma \vdash e : \texttt{dyn } I \quad \Gamma \vdash \texttt{impl } I \texttt{ for } T}{\Gamma,\; x : T \vdash S_{\text{then}} \text{ under guard } (e.\text{vtable}.\text{type\_id} == \text{Hash64}(T))}$$
+
+### 3.4 编译器内建内存三态合成特征 (Intrinsic Memory Traits)
+编译器对每个类型 $\tau$ 自动递归推导以下三个互斥或正交的内建特征（无需手写 `#[derive]`）：
+1. $\text{TrivialCopy}(\tau)$ $\iff$ $\tau$ 不含任何 $*U$、$\hat{}U$ 字段，且未定义自定义 `fn drop(own self)`；
+2. $\text{UniqueMove}(\tau)$ $\iff$ $\tau = *U$，或 $\tau$ 内部含有 $\text{UniqueMove}$ 字段，或定义了 `fn drop(own self)`；
+3. $\text{GcTrace}(\tau)$ $\iff$ $\tau = \hat{}U$，或 $\tau$ 内部含有 $\text{GcTrace}$ 字段（触发编译期生成 GC 指针位图与写屏障）。
+
+---
+
+## 4. 三态所有权、借用与词法区域演算 (Tri-Modal Ownership & Region Calculus)
+
+### 4.1 存储三态 $\times$ 参数三态正交矩阵
+Jenny 废除引用类型构造器 `&T`，将**物理存储位置**与**函数调用传递权限**完全正交解耦：
+
+| 参数传递模式 \ 物理存储类型 | **值与栈视图 (`T`)** | **原生独占堆 (`*T` / `*in(a) T`)** | **托管共享堆 (`^T`)** |
+| :--- | :--- | :--- | :--- |
+| **1. 默认只读借用 (`x: T` / `self`)** | 小标量传寄存器；大结构体/视图传只读指针；**函数内禁止修改字段**（违者报 `E0106`） | 借用底层地址只读访问，**不转移所有权**，调用后原 `*T` 保持 `Alive` | 只读借用托管指针，零引用计数/屏障开销 |
+| **2. 独占原地修改 (`mut x: T` / `mut self`)** | 传入独占可变指针，调用处必须显式标注 `f(mut v)`；**同作用域禁止别名并发借用**（违者报 `E0202`） | 独占原地修改堆对象内容，**不销毁所有权**，退出时校验 `invariant` | 原地修改托管对象字段（触发 Immix 写屏障） |
+| **3. 所有权转移 (`own x: T` / `own self`)** | 按值移交并消费（用于 `@scoped` 线性资源或 `fn drop(own self)`） | **正式移交唯一所有权**；调用后原变量状态立即置为 `Moved`，后续访问报 `E0201_USE_AFTER_OWN` | 移交句柄绑定（引用语义不变） |
+
+### 4.2 变量生命期状态自动机 (Ownership State Automaton)
+对任意含 $\text{UniqueMove}(\tau)$ 的局部绑定 $x$，编译器在控制流图（CFG）每个程序点维护状态 $\sigma(x) \in \{\texttt{Alive}, \texttt{Borrowed}(k), \texttt{MutBorrowed}, \texttt{Moved}\}$：
+1. **初始化**：`val x = *T{...}` $\implies \sigma(x) := \texttt{Alive}$；
+2. **只读借用传参 `f(x)`**：要求 $\sigma(x) \in \{\texttt{Alive}, \texttt{Borrowed}(k)\}$，调用期间不可与 `mut x` 重叠，调用返回后恢复 $\texttt{Alive}$；
+3. **可变借用传参 `f(mut x)`**：要求 $\sigma(x) == \texttt{Alive}$ 且当前无任何指向 $x$ 的活跃视图，调用返回后恢复 $\texttt{Alive}$；
+4. **所有权消费 `f(own x)` 或移动赋值 `val y = x`**：要求 $\sigma(x) == \texttt{Alive}$，执行后 **$\sigma(x) := \texttt{Moved}$**；
+5. **分支汇合（$\phi$-Join）**：若在某分支 $\sigma_{\text{then}}(x) == \texttt{Moved}$ 而在另一分支 $\sigma_{\text{else}}(x) == \texttt{Alive}$，则在分支汇合点自动在未移动分支末尾补齐 `drop(own x)`，汇合后状态统一为 $\texttt{Moved}$；若后续仍有读取 $x$，静态报错 **`E0201_USE_AFTER_OWN`**。
+
+### 4.3 二等公民栈视图零逃逸定理 (View Non-Escaping Theorem)
+定义谓词 $\text{IsView}(\tau)$：
+$$\text{IsView}(\tau) \iff \tau \in \{\texttt{str}, \texttt{[]T}, \texttt{dyn Trait}, \texttt{fn(A)->B}\} \;\lor\; \exists f \in \text{Fields}(\tau),\; \text{IsView}(\text{Type}(f))$$
+
+任何满足 $\text{IsView}(\tau)$ 的类型自动被编译器标记为**二等公民栈绑定视图（Stack-Bound View）**，并强制执行以下四条静态封锁公理（违者报 **`E0203_VIEW_STRUCT_ESCAPE`** 或 **`E0205_STACK_CLOSURE_ESCAPE`**）：
+1. **禁止堆驻留**：严禁构造 `*Tau` 或 `^Tau`（视图不可分配到原生堆或 GC 堆，但允许分配在词法受限的 `*in(arena) Tau` 且受 `arena` 作用域包裹）；
+2. **禁止写入长生命周期容器**：严禁将 $\text{IsView}(\tau)$ 存入非视图结构体字段或全局静态变量；
+3. **返回值区域包含律（Return Region Containment）**：若函数返回满足 $\text{IsView}(\tau_{\text{ret}})$ 的视图，则该视图的数据源必须来自函数的某个输入借用参数 $p_i$（$\rho(\text{result}) \subseteq \bigcap_i \rho(p_i)$），**严禁返回指向函数局部栈变量或局部 `*T` 的视图**；
+4. **源变量冻结律（Source Freezing）**：当局部视图 `val v = s.sub_slice(...)` 处于活跃期（后续仍有读取 `v`）时，源变量 `s` 禁止执行 `mut` 扩容或 `own` 销毁（违者报 `E0202_CONFLICTING_MUT_BORROW`）。
+
+---
+
+## 5. 代数副作用与受控阻断演算 (Algebraic Effects & Controlled Masking)
+
+### 5.1 十一维标准副作用能力集 ($\mathcal{E}_{\text{std}}$)
+$$\mathcal{E}_{\text{std}} = \{ \texttt{IO},\; \texttt{Net},\; \texttt{FileSystem},\; \texttt{Env},\; \texttt{Process},\; \texttt{Sync},\; \texttt{Async},\; \texttt{Parallel},\; \texttt{AllocNative},\; \texttt{AllocGC},\; \texttt{Unsafe} \}$$
+* 函数未书写 `effects [...]` 子句时，默认 $\varepsilon_{\text{decl}}(f) = \varnothing$（纯确定性函数，允许局部栈分配与纯计算）。
+
+### 5.2 副作用传播与 `mask [...]` 受控阻断公理
+设函数 $f$ 声明的对外副作用集为 $\varepsilon_{\text{decl}}(f)$，声明的受控阻断集为 $\mu_{\text{mask}}(f)$，函数体内所有语句与被调函数产生的原始副作用并集为 $\varepsilon_{\text{body}}(f)$。则类型检查器强制验证：
+$$\varepsilon_{\text{body}}(f) \setminus \mu_{\text{mask}}(f) \;\subseteq\; \varepsilon_{\text{decl}}(f)$$
+若差集非空，静态报错 **`E0204_UNDECLARED_EFFECT`**。
+
+同时，任何出现在 $\mu_{\text{mask}}(f)$ 中的被阻断副作用必须通过编译器静态完备性证明，否则拒绝阻断：
+1. **`mask [Sync]` 合法性条件**：函数体内部获取的所有锁守卫（`MutexGuard` / `RwLockGuard`）必须在函数返回前 100% 释放，**严禁通过返回值或参数逃逸出函数边界**（违者报 **`E0709_MASKED_LOCK_ESCAPE`**）；若在持锁期间调用了未知的外部接口/闭包，发出审计警告 **`W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC`**。
+2. **`mask [Unsafe]` 合法性条件**：函数内所有底层免检下标访问或裸指针偏移，必须由 `Jenny-BoundsProver` 基于前置条件 `requires` 与局部 `guard` 证明 **100% 落入有效内存边界内**（证明失败报 **`E0711_UNPROVEN_BOUNDS_CONTAINMENT`** 并输出具体反例赋值）。
+3. **包级供应链沙箱公理**：对于非根依赖包 $P$，其任意模块中出现的敏感宿主副作用必须满足：
+   $$\big(\varepsilon_{\text{decl}}(f) \cup \varepsilon_{\text{body}}(f)\big) \cap \{\texttt{IO}, \texttt{Net}, \texttt{FileSystem}, \texttt{Env}, \texttt{Process}, \texttt{Unsafe}\} \;\subseteq\; \text{allow\_effects}(P)$$
+   违者静态报错 **`E0503_CAPABILITY_VIOLATION`**。
+
+---
+
+## 6. 一等公民霍尔契约、里氏子类型与 `QF_LIA` 边界证明 (Hoare Contracts & Verification)
+
+### 6.1 霍尔三元组语义与自动织入规则
+对于所属结构体具有不变量 $I(\text{self}) = \bigwedge_k \text{inv}_k(\text{self})$、前置契约 $P(\vec{x}) = \bigwedge_i \text{req}_i(\vec{x})$、后置契约 $Q(\vec{x}, \text{old}(\vec{x}), \text{result}) = \bigwedge_j \text{ens}_j$ 的函数 $f$：
+1. **前置契约双模降低（`requires C else E.Variant`）**：
+   * 当带有 `else E.Variant` 时，编译器在函数入口第 0 行自动织入确定性守卫：`if !(C) { return err(E.Variant) }`（Release 模式下永久生效，零未定义行为）；
+   * 当省略 `else` 时，作为调用方静态证明义务与契约 Fuzzing 断言织入。
+2. **快照捕获与后置保证（`old(expr)` & `ensures`）**：
+   * 在函数入口执行任何语句前，自动对 `ensures` 中引用的所有 `old(e_m)` 求值并保存至只读栈槽 `__old_m`；
+   * 在函数每一个正常 `return val` 出口处，自动织入 `Q(x, __old, result)` 断言；若函数接收 `mut self` 或为构造器，同时自动织入结构体不变量断言 $I(\text{self})$。
+3. **原地修改后置契约完备性（`E0108_MISSING_ENSURES_FIELD_MUTATION`）**：
+   * 任何修改了结构体字段的 `pub fn (mut self)`，其 `ensures` 必须显式刻画受影响字段或状态变迁关系。
+
+### 6.2 里氏契约子类型公理 (`impl Trait for T` & `spindle semver-check`)
+当类型 $T$ 实现 `Trait` $I$ 的方法 $m$，或包版本升级（$m_{\text{old}} \to m_{\text{new}}$）时，必须满足以下三条里氏替换公理：
+1. **副作用不扩张（Effect Containment）**：$\varepsilon(m_{\text{impl}}) \setminus \mu(m_{\text{impl}}) \subseteq \varepsilon(m_{\text{trait}})$（破坏报 **`E0506_SEMVER_EFFECT_EXPANSION`**）；
+2. **前置条件不加严（Precondition Contravariance）**：$P_{\text{trait}}(\vec{x}) \implies P_{\text{impl}}(\vec{x})$（即实现不得要求调用方满足额外的未声明前置条件；破坏报 **`E0507_SEMVER_STRENGTHENED_REQUIRES`**）；
+3. **后置条件不削弱（Postcondition Covariance）**：$P_{\text{trait}}(\vec{x}) \wedge Q_{\text{impl}}(\vec{x}, r) \implies Q_{\text{trait}}(\vec{x}, r)$（破坏报 **`E0508_SEMVER_WEAKENED_ENSURES`**）。
+
+### 6.3 编译期 `QF_LIA` 数组边界完备性证明器 (`Jenny-BoundsProver`)
+对于函数体内任意序列访问 `buf[idx]`（访问跨度为 $w \ge 1$ 字节/元素），设到达该语句路径上的前置契约 `requires`、循环边界 `for i in a..b` 与 `if`/`guard` 分支条件构成的线性整数算术合取范式为 $\Phi_{\text{path}}$。编译器构造无量词线性整数算术（`QF_LIA`）反例查询公式：
+$$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} < 0 \;\lor\; \text{idx} + w > \text{buf.len}\big)$$
+* 若 $\Psi_{\text{unsafe}}$ **不可满足（UNSAT）**：编译期 100% 证明越界不可能发生，自动消除运行期边界检查指令；
+* 若 $\Psi_{\text{unsafe}}$ **可满足（SAT）** 且函数标有 `mask [Unsafe]`：拒绝编译，抛出 **`E0711_UNPROVEN_BOUNDS_CONTAINMENT`** 并输出满足 $\Psi_{\text{unsafe}}$ 的最小整数反例赋值（如 `buf.len = 4, offset = 1 => offset + 4 = 5 > 4`）。
+
+---
+
+## 7. 免 `Pin` 异步状态机与四道防死锁公理 (Concurrency & Deadlock-Freedom Axioms)
+
+### 7.1 位置无关延续体状态机降级 (Relocatable Continuation Lowering)
+得益于第 4 节禁止局部栈变量取址 `&x` 的公理，任何标有 `effects [Async]` 的函数 $f$ 其挂起栈帧 `<f>_Frame` 内部**不包含任何自引用指针（100% 位置无关）**，无需 Rust 的 `Pin<&mut Self>`：
+* 每个 `.await` 点分配唯一状态编号 `state_idx = 1..K`；
+* 当 `FiberScope` 取消或提前析构未完成协程时，直接以 `action = ACTION_CANCEL` 跳入当前 `state_idx`，逆序精确调用活跃局部 `*T` 变量的 `drop(own self)`，保证 **100% 零内存泄漏**。
+
+### 7.2 四道防死锁静态与运行期公理
+1. **跨 `.await` 持锁静态拦截（`E0705_OS_LOCK_HELD_ACROSS_AWAIT`）**：底层 OS 锁守卫标记为 `@non_suspendable`；若在其活跃作用域内出现 `.await` 挂起点，编译器直接报错拒绝编译；
+2. **跨 `.await` 借用线程局部存储拦截（`E0706_TLS_BORROW_ACROSS_AWAIT`）**：Fiber 恢复时可能迁移至其他 OS 工作线程，严禁局部 TLS 借用跨越 `.await`；
+3. **同线程重入死锁静态拦截（`E0707_SELF_REENTRANT_LOCK_DEADLOCK`）**：在同一调用链或同一作用域内对同一非重入锁对象二次加锁，静态报错；
+4. **双锁地址全序与等待图环路检测**：同时获取两把同类型锁必须使用按锁对象内存地址全序加锁的 `sync::lock_pair(mut a, mut b)`；慢路径争用时运行期执行 $O(D)$（深度上限 $D \le 16$）等待图环路扫描，发现环路立即返回 `SyncError.DeadlockCycleDetected` 而非永久挂起。
+
+---
+
+## 8. 物理内存布局与二进制 ABI 规范 (Physical Memory Layout & Binary ABI)
+
+以下为 64 位原生目标（`x86_64` / `aarch64`）下的规范性字节布局（所有多字段结构遵循确定性自然对齐）：
+
+| 语言类型 | 总字节数 | 对齐 | 字节偏移与物理字段布局 (`Offset: Field`) | ABI 不变量说明 |
+| :--- | :---: | :---: | :--- | :--- |
+| **`str`** | `16 B` | `8 B` | `0..8`: `ptr: *const u8`<br>`8..16`: `len: usize` | 只读 UTF-8 字节切片视图，无需以 `\0` 结尾，零堆分配 |
+| **`String`** | `24 B` | `8 B` | **Inline SSO ($\le 22\text{B}$)**：`0..22`: `inline_bytes[22]`, `22`: `\0`, `23`: `(len << 1) \| 1`<br>**Heap ($> 22\text{B}$)**：`0..8`: `ptr`, `8..16`: `len`, `16..24`: `cap_and_flag` | 长度 $\le 22$ 字节的字符串 **100% 栈内联零堆分配**，不可变值语义 |
+| **`[]T`** | `16 B` | `8 B` | `0..8`: `ptr: *T`<br>`8..16`: `len: usize` | 栈绑定非拥有连续切片视图 |
+| **`Vec<T>`** | `24 B` | `8 B` | `0..8`: `ptr: *T`<br>`8..16`: `len: usize`<br>`16..24`: `cap: usize` | 连续可扩展缓冲区，满足 `0 <= len <= cap` |
+| **`dyn Trait` / `*dyn` / `^dyn`** | `16 B` | `8 B` | `0..8`: `data_ptr: *void`<br>`8..16`: `vtable_ptr: *const VTable` | `VTable` 前 32 字节固定为：`[0..8] type_id: u64`（`[PkgHash32\|TypeHash32]`）、`[8..16] drop_fn`、`[16..24] size`、`[24..32] align`，其后为方法函数指针表 |
+| **`T?` (`Option<T>`)** | `8 B` 或 `sizeof(T)+align` | 对齐 `T` | **空位优化（Niche）**：当 `T` 为 `*U` / `^U` 时，以 `0x0` 表示 `none`（总大小 **8 字节**）；当 `T` 为 `bool` 时以 `0x2` 表示 `none`（**1 字节**）；满位宽 `i64` 为 `{ has_val: bool, val: i64 }`（16 字节） | 编译期自动选择最优空位表示，零堆装箱 |
+| **`T ! E` (`Result<T, E>`)** | `16 B` *(标量)* | `8 B` | **Ok 态 (`is_ok == 1`)**：`0..8`: `val: T`, `8..16`: `tag_and_meta`<br>**Err 态 (`is_ok == 0`)**：`0..8`: `error_id: u64` (`[TypeHash32\|VariantHash32]`), `8..16`: `payload_slot: u64` | **三阶小载荷优化（3-Tier SPO）**：载荷 $\le 8\text{B}$ 直接装入 `payload_slot`；$9\sim 64\text{B}$ 拷入纤程预置 256B `ErrorPayloadScratch` 槽（零 `malloc`）；$>64\text{B}$ 溢出至托管块 |
+| **`Any` (`std::core::any`)** | `16 B` | `8 B` | `0..4`: `kind: u32` (`Null/Bool/Int/Float/Str/Ptr/Extern`)<br>`4..8`: `type_hash: u32`<br>`8..16`: `payload: u64` | 标量 `bool`/`i64`/`f64` 100% 栈内联存储在 `payload` 中，**零堆装箱（Zero-Boxing）** |
+| **`TraceFrame`** | `8 B` | `8 B` | 单一 `u64` 位域：`[63..32] fn_sym_id: u32` \| `[31..30] frame_kind: u2` \| `[29..20] await_state: u10` \| `[19..0] line_no: u20` | 16 槽位纤程局部环形缓冲 `ErrorTrace` 仅占 **128 字节**，$O(1)$ 零堆分配异常回溯 |
+
+---
+
+## 9. 规范性编译器诊断码全集 (Normative Compiler Diagnostics Catalog)
+
+编译器在 `--ai-json` 模式下输出的诊断对象严格遵循 schema `{ code, line, token, message, fix_recipe }`：
+
+| 诊断码段 | 规范性错误/警告码 ID | 触发条件与形式化判定规则 |
+| :---: | :--- | :--- |
+| **Stage 1**<br>*(语法与契约核)* | `E0101_FORBIDDEN_REF_SYNTAX` | 源码中出现 v2.0 禁用的 `&T`、`&mut T`、`&self`、`&mut self` 或取地址 `&expr` |
+| | `E0102_FORBIDDEN_LET_BINDING` | 使用了 `let` 或 `if let`（必须统一使用 `val` / `var` 与 `if x is Pattern`） |
+| | `E0103_FORBIDDEN_RUST_CAST_AS` | 使用了不安全截断转换 `x as T`（必须使用无损拓宽或 `std::prim::cast`） |
+| | `E0104_MISSING_FUNCTION_IMPLEMENTATION` | `.jni` 的 `jenny_decl` 中声明的 `pub fn` / `pkg fn` 在 `.jn` 中缺失实现体 |
+| | `E0105_JNI_PARSE_ERROR` / `E0105_JN_PARSE_ERROR` | 违反第 2 节上下文无关文法（如缺少显式 `return`、括号不匹配、非法声明） |
+| | `E0106_READONLY_PARAM_MUTATION` | 对默认只读借用参数 `x: T` 或 `self` 执行了字段修改或传给 `mut` 形参 |
+| | `E0106_MISSING_TRY_OPERATOR` | 调用返回 `T ! E` 的函数时未书写 `?` 传播、未 `match` 处理或调用方无错误签名 |
+| | `E0107_FORBIDDEN_RUST_OPTION_RESULT` | 使用了 `Option<T>` / `Result<T, E>`（必须统一写 `T?` 与 `T ! E`） |
+| | `E0108_MISSING_ENSURES_FIELD_MUTATION` | 修改了结构体状态的 `pub fn (mut self)` 缺少刻画状态变迁的 `ensures` 后置契约 |
+| **Stage 2**<br>*(内存与借用核)* | `E0201_USE_AFTER_OWN` | 变量在通过 `own` 移交所有权或 `drop` 销毁后，后续控制流路径上仍被读取或二次释放 |
+| | `E0202_CONFLICTING_MUT_BORROW` | 同一词法作用域内存在活跃借用视图时对源容器执行 `mut` 变更，或并发传递重名 `mut` 参数 |
+| | `E0203_VIEW_STRUCT_ESCAPE` | 包含 `str` / `[]T` / `dyn Trait` 的二等公民栈视图逃逸出源数据词法作用域或被装箱至堆 |
+| | `E0204_UNDECLARED_EFFECT` | 函数体实际产生的副作用集 $\varepsilon_{\text{body}} \setminus \mu_{\text{mask}}$ 超出函数签名声明的 `effects [...]` |
+| | `E0205_STACK_CLOSURE_ESCAPE` | 默认按栈借用捕获的闭包 `fn(...)` 被作为返回值逃逸或存入堆结构 |
+| | `E0206_CLOSURE_MISSING_OWN_CAPTURE` | 逃逸闭包 `*fn` 捕获了唯一所有权指针 `*T` 但未显式书写 `[move ptr]` |
+| **Stage 3**<br>*(元编程与多态)* | `E0305_SPIN_GC_IN_BINARY_CODEC` | 对含 `^T` 托管指针的结构体应用二进制线速编解码 `@spin` 宏 |
+| | `E0306_SPIN_MUTATE_EXISTING_FIELD` | `@spin` 元程序试图篡改或删除原结构体已在 `.jni` 中声明的字段（违反纯增量原则） |
+| | `E0307_INVALID_DELEGATE_TARGET` | `delegate Trait to self.field` 指向的字段不存在或未实现目标 `Trait` |
+| | `E0308_UNKNOWN_STRUCT_FIELD` | 结构体字面量初始化或字段访问引用了未声明的字段名 |
+| | `E0309_VARIADIC_TRAIT_BOUND_UNSATISFIED` | 传入受限变参 `...args: Trait` 的实参类型未实现目标 `Trait` |
+| **Stage 4**<br>*(FFI 与边界)* | `E0401_FFI_IMPLICIT_RAW_PTR` | 将 Jenny 指针 `*T` 传给 C FFI 函数时未显式调用 `.as_raw_ptr()` |
+| | `E0402_FFI_MISSING_UNSAFE_EFFECT` | 调用外部 C FFI 函数但未声明 `effects [Unsafe]`（且未通过受检契约 `mask [Unsafe]`） |
+| | `E0403_FFI_GC_PTR_TO_C` | 试图将可被 Immix GC 移动的托管对象句柄 `^T` 直接传递给外部 C 函数 |
+| **Stage 5**<br>*(包管理与热替)* | `E0501_WILDCARD_IMPORT_FORBIDDEN` | 使用了通配符导入 `import pkg::*` 或模块缺少配对的 `.jni`/`.jn` 文件 |
+| | `E0502_CIRCULAR_DEPENDENCY` | 模块导入依赖图存在有向环（违反 DAG 分层约束） |
+| | `E0503_CAPABILITY_VIOLATION` | 模块使用了 `Tapestry.toml` 中 `allow_effects` 未授权的敏感宿主副作用 |
+| | `E0505_UNDECLARED_FFI_IMPORT` | 在未获 `allow_effects = ["Unsafe"]` 授权的业务模块中直接书写黑盒 `import c` |
+| | `E0506` / `E0507` / `E0508` / `E0509` | 违反第 6.2 节里氏契约语义版本法则（副作用扩张 / `requires` 加严 / `ensures` 削弱 / 行为退化） |
+| | `E0510_UNDECLARED_RT_INTRINSIC` | 调用了未在 `std::rt::intrinsics` 白盒蓝图中登记的编译器内建符号 |
+| | `E0511` / `E0512` / `E0513` / `E0514` | `Jenny-Dylib` 动态链接契约不兼容、结构体内存布局漂移、符号缺失或裸函数指针逃逸 |
+| **Stage 7**<br>*(并发与证明器)* | `E0705_OS_LOCK_HELD_ACROSS_AWAIT` | `@non_suspendable` 同步锁守卫跨越 `.await` 挂起点 |
+| | `E0706_TLS_BORROW_ACROSS_AWAIT` | 线程局部存储（TLS）借用视图跨越 `.await` 挂起点 |
+| | `E0707_SELF_REENTRANT_LOCK_DEADLOCK` | 同一执行流对同一非重入互斥锁重复加锁 |
+| | `E0709_MASKED_LOCK_ESCAPE` | 在标有 `mask [Sync]` 的函数中，内部获取的锁守卫逃逸出函数边界 |
+| | `W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC` | 在 `mask [Sync]` 持锁区间内调用了外部高延迟或未知接口（安全审计信标） |
+| | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | 标有 `mask [Unsafe]` 的函数内存在无法被 `QF_LIA` 证明器证伪越界的下标访问（附具体反例） |
+| **Stage 9**<br>*(盲测反作弊)* | `E0905_TEST_LITERAL_OVERFITTING` | `.jn` 实现代码中检测到针对 `jenny_test` 私有测试输入/输出字面量的硬编码走捷径 |

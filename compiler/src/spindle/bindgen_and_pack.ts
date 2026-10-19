@@ -510,17 +510,40 @@ export function cmdStdCheck(
   const manifest = parseTapestryToml(pkgDir);
   const modMap: Record<string, Record<string, string>> = manifest.modules ?? {};
 
-  let domainsOrder = [
+  const knownDomainOrder = [
+    "prim",
     "core",
     "rt",
     "ffi",
+    "spin",
     "mem",
+    "math",
+    "slice",
+    "hash",
     "collections",
     "str",
+    "rand",
     "io",
     "codec",
+    "time",
+    "fs",
+    "env",
+    "process",
+    "net",
     "thread",
     "fiber",
+  ];
+  const discoveredDomains = fs
+    .readdirSync(pkgDir, { withFileTypes: true })
+    .filter(
+      (e) =>
+        e.isDirectory() &&
+        fs.existsSync(path.join(pkgDir, e.name, "CHECKLIST.md")),
+    )
+    .map((e) => e.name);
+  let domainsOrder = [
+    ...knownDomainOrder.filter((d) => discoveredDomains.includes(d)),
+    ...discoveredDomains.filter((d) => !knownDomainOrder.includes(d)).sort(),
   ];
   if (targetDomain) {
     domainsOrder = domainsOrder.filter((d) => d === targetDomain);

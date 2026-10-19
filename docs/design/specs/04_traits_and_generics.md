@@ -1,7 +1,7 @@
 # Jenny 语言规范 —— 模块四：Trait 契约、泛型系统与容器适配 (Traits, Generics & Container Adaptation)
 
-> **状态**：已定稿 (v1.0-spec)  
-> **核心理念**：以显式受限泛型（Bounded Quantification）与 `trait` 多态契约为核心，结合编译器自动合成的内存三态特征（`TrivialCopy` / `UniqueMove` / `GcTrace`）与三位一体泛型编译策略，实现**“一套容器代码通吃双轨内存，零二进制体积膨胀”**。
+> **状态**：已定稿 (v2.0-spec)  
+> **核心理念**：以显式受限泛型（Bounded Quantification）与 `trait` 形式化多态契约为核心，结合里氏契约子类型检验（Liskov Contract Subtyping）、`delegate` 零样板委托、三态动态胖指针（`dyn` / `*dyn` / `^dyn`）与三位一体泛型编译策略，实现**“一套容器代码通吃双轨内存，零二进制体积膨胀”**。
 
 ---
 
@@ -12,23 +12,23 @@
 * **点号类型投影（告别 `<T as Trait>::Item`）**：在泛型签名与函数体中，一律通过直观的 **`T.Output`** 访问关联类型，彻底废除 Rust 中晦涩冗长的完全限定语法。
 * **包级孤儿规则（Package-Level Coherence）**：为保证全局类型系统的一致性（防止哈希表或排序算法在不同模块产生冲突实现），`impl Trait for Type` 必须定义在 **`Trait` 所属的包（Package）** 或 **`Type` 所属的包** 内部。
 
-```rust
+```jenny
 pub trait Codec {
     type Frame: Send // 关联类型声明
 
-    fn encode(&self, frame: &Self.Frame) -> *Buffer ! CodecError
-    fn decode(&self, raw: []u8) -> Self.Frame ! CodecError
+    fn encode(self, frame: Self.Frame) -> *Buffer ! CodecError
+    fn decode(self, raw: []u8) -> Self.Frame ! CodecError
 
-    // 默认方法实现
-    fn reset(&mut self) {
+    // 默认方法实现（v2.0 显式 mut self，严禁 &self / &mut self）
+    fn reset(mut self) {
         // default no-op
     }
 }
 
-// 泛型函数中直接通过 C.Frame 直观访问关联类型！
-pub fn transcode_one<C: Codec>(codec: &C, input: []u8) -> *Buffer ! CodecError {
+// 泛型函数中直接通过 C.Frame 直观访问关联类型（默认只读借用）！
+pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> *Buffer ! CodecError {
     val frame: C.Frame = codec.decode(input)?
-    return codec.encode(&frame)
+    return codec.encode(frame)
 }
 ```
 
@@ -40,7 +40,7 @@ pub fn transcode_one<C: Codec>(codec: &C, input: []u8) -> *Buffer ! CodecError {
 2. **`@operator("...")` 方法注解 + 高内聚领域 Trait**：
    * 避免将 `+`, `-`, `*`, `/`, `[]` 拆碎成二十多个单方法 Trait（如 Rust 的 `std::ops::*`）。直接在 `impl Type` 中使用 `@operator("+")` 绑定预定义安全运算符（`+`, `-`, `*`, `/`, `%`, `==`, `<=>`, `[]`, `[]=`），并通过 `Equatable`、`Comparable`、`Numeric` 进行高内聚泛型约束：
 
-```rust
+```jenny
 pub struct Vec3 {
     pub x: f64,
     pub y: f64,
@@ -62,14 +62,14 @@ impl Vec3 {
 ```
 
 ### 1.3 零样板组合复用：`delegate` 自动委托与 Trait Mixins
-为了在放弃传统类继承的同时，避免“组合模式”产生海量无意义的样板转发方法（防止浪费 AI Token 与污染上下文）：
+为了在放弃传统类继承（`class extends`）的同时，避免“组合模式”产生海量无意义的样板转发方法（防止浪费 AI Token 与污染上下文）：
 1. **`delegate` 结构体字段委托**：
    * 支持在 `struct` 内部或 `impl` 块中声明 **`delegate <TraitName> to self.<field>`**。
    * 编译器自动为外层结构体生成该 `Trait` 全部方法的零开销内联转发实现；若外层结构体需要覆写（Override）其中某几个特定方法，只需在 `impl <TraitName> for OuterStruct` 中单独写出需定制的方法即可！
 2. **高密度 Trait 默认方法织入（Trait Mixins）**：
    * 标准库广泛采用 Mixin 模式设计 Trait（如只实现 1 个底层原语方法，自动继承数十个派生组合算子）。
 
-```rust
+```jenny
 pub struct InstrumentedStore {
     engine: *RocksDbEngine,
     metrics: ^MetricsCollector,
@@ -89,26 +89,59 @@ impl StorageEngine for InstrumentedStore {
 }
 ```
 
+### 1.4 拒绝隐式鸭子类型（No Duck Typing）、空块契约盖章与里氏契约子类型法则 (Liskov Contract Subtyping)
+Jenny **严禁 Go 式的“纯隐式结构化接口匹配（Structural Duck Typing）”**，所有 Trait 绑定必须通过显式 `impl Trait for Type` 声明，原因与配套机制如下：
+
+1. **为什么严禁隐式鸭子类型？**
+   * 在 Jenny 中，`Trait` 并非单纯的“方法名签名表”，而是携带 **`effects` 副作用边界** 与 **`requires` / `ensures` 霍尔逻辑公理** 的形式化契约；同名方法（如 `Canvas.draw()` vs `Weapon.draw()`）语义可能截然相反。
+   * 纯隐式匹配会导致 AI 在阅读 `struct` 定义时无法获知其契约集合，且当重构修改某个方法签名时，极易引发远端动态类型探测（如 Go 的 `v, ok := x.(Flusher)`）在运行期**静默退化**而不报编译错误。
+2. **零样板“事后空块盖章”（Empty-Block Stamp `impl Trait for Type {}`）**：
+   * 若结构体 `Type` 自身已有的方法在名称与签名上已完全覆盖 `Trait` 的要求（例如事后为已有结构体适配新接口），无需重复书写转发方法体，只需在 `.jni` / `.jn` 中书写一行 **`impl Trait for Type {}`** 即可完成显式契约盖章，兼具 Go 的事后解耦便利与编译期静态校验。
+3. **里氏契约子类型检验（Liskov Substitution Principle Verification）**：
+   * 当声明 `impl Trait for Type` 时，编译器在定义处强制执行三项形式化兼容校验：
+     * **副作用子集律（Effect Subtyping）**：实现方法的 `effects` 集合必须是 `Trait` 方法声明 `effects` 的子集（若内部使用了锁或底层指针但对外保持纯接口，必须通过 `mask [Sync]` / `mask [Unsafe]` 显式消解并接受编译器证明器的逃逸/边界检验）；
+     * **前置条件逆变（Precondition Contravariance）**：实现方法的 `requires` 不得严于 `Trait` 方法声明的 `requires`（默认直接继承 `Trait` 的 `requires`）；
+     * **后置条件协变（Postcondition Covariance）**：实现方法的 `ensures` 必须至少蕴含（Imply）`Trait` 方法声明的 `ensures`，编译器自动将 `Trait` 的 `ensures` 断言织入具体方法返回路径与 `--fuzz` 压测中。
+
 ---
 
-## 2. 全三态动态分发胖指针 (`dyn` / `*dyn` / `^dyn Trait`)
+## 2. 全三态动态分发胖指针 (`dyn` / `*dyn` / `^dyn Trait`) 与上下转型规则
 
+### 2.1 三态胖指针物理布局与调用处隐式向上擦除 (Implicit Upcast)
 当需要运行时多态（如异构集合、插件接口或缩减代码体积）时，Jenny 使用显式的 `dyn Trait` 关键字（与静态泛型 `<T: Trait>` 清晰区分），并与模块一 v2.0 的三态内存模型完全对齐。所有 `dyn Trait` 在物理上均表示为 **16 字节胖指针 `{ data_ptr: *void, vtable_ptr: *VTable }`**：
 
 | 动态多态类型 | 物理归属与生命周期 | 核心工程特性 |
 | :--- | :--- | :--- |
-| **`dyn Trait` / `mut dyn Trait`**<br>*(用于函数参数)* | **栈绑定借用胖指针**<br>*(无需写 `&`)* | **零堆分配（Zero-Boxing）**：得益于参数默认只读借用规则，无论调用方手头是栈上值 `v`、原生堆 `*v` 还是托管堆 `^v`，均可直接零拷贝传入 `elem: dyn Drawable`！ |
+| **`dyn Trait` / `mut dyn Trait`**<br>*(用于函数参数)* | **栈绑定借用胖指针**<br>*(无需写 `&`)* | **调用处隐式擦除 & 零堆分配（Zero-Boxing）**：只要 `T` 声明了 `impl Trait for T`，调用方无论手头是栈上值 `v`、原生堆 `*v` 还是托管堆 `^v`，均可像 Go 一样**直接隐式传入 `elem: dyn Drawable`**（无需写 `as dyn Trait` 或装箱）！ |
 | **`*dyn Trait`** | **Native 堆唯一所有权多态对象** | `vtable` 头部固定内嵌具体类型的 `drop_and_dealloc` 函数指针；当 `*dyn Trait` 离开作用域时，通过虚表精准执行底层具体结构体的析构与原生堆释放。 |
 | **`^dyn Trait`** | **GC 托管堆共享多态句柄** | 支持构建复杂异构对象图（如 `^Array<^dyn Widget>`），由 GC / WasmGC 自动追踪底层具体对象的存活期。 |
 
-```rust
+```jenny
 pub trait Drawable {
-    fn draw(self, mut canvas: Canvas)
+    fn draw(self, mut canvas: Canvas) -> i64
 }
 
-// 参数直接写 elem: dyn Drawable（默认只读借用胖指针）：调用方传栈值、*Button 或 ^Sprite 均零堆分配！
-pub fn render_element(elem: dyn Drawable, mut canvas: Canvas) {
-    elem.draw(mut canvas)
+// 参数直接写 elem: dyn Drawable（默认只读借用胖指针）：
+// 调用方直接传 render_element(my_btn, mut canvas)，隐式向上擦除且 100% 零堆分配！
+pub fn render_element(elem: dyn Drawable, mut canvas: Canvas) -> i64 {
+    return elem.draw(mut canvas)
+}
+```
+
+### 2.2 基于 `VTable` 64 位类型指纹的安全向下转型 (`if elem is ConcreteType(v)`)
+为了在不引入 C++ 重量级 RTTI 字符串表的前提下，支持像 Go 的 `v, ok := x.(ConcreteType)` / `type switch` 一样安全的运行时向下转型（Downcasting）：
+1. **虚表头部内嵌 64 位确定性类型哈希（`type_id: u64`）**：
+   * 每个 `VTable` 的第 0 号槽位固定存储底层具体类型的 64 位复合 FNV-1a 指纹 `[PkgHash32 (高 32 位) | TypeHash32 (低 32 位)]`（占用仅 8 字节，零字符串符号膨胀）。
+2. **统一使用 `is` / `guard ... is` / `match` 模式窄化**：
+   * 严禁不安全的强制指针强转（C 风格 `(Button*)elem`）；对 `dyn Trait`、`*dyn Trait`、`^dyn Trait` 的向下还原统一使用 `is` 模式匹配，编译器生成 $O(1)$ 的 `elem.vtable->type_id == TYPE_ID_Button` 比较指令，并在分支内自动绑定窄化后的具体类型借用视图：
+
+```jenny
+pub fn inspect_widget(elem: dyn Drawable) -> i64 {
+    // O(1) 比较 vtable->type_id，匹配成功后 b 在块内自动窄化为只读借用的 Button
+    if elem is Button(b) {
+        return b.width * b.height
+    }
+    return 0
 }
 ```
 

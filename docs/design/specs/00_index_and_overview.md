@@ -1,12 +1,14 @@
-# 《Spinning Jenny (Jenny) 编程语言规范总纲 v1.0》
+# 《Spinning Jenny (Jenny) 编程语言规范总纲 v2.0》
 
 > *“1764, the Spinning Jenny wove the Industrial Revolution. Today, Jenny weaves Human Intent and AI Intelligence into Native & WebAssembly code.”*  
 > （1764年，珍妮纺纱机织就了工业革命的序幕；今天，Jenny 将人类意图与 AI 智慧交织为原生与 WebAssembly 代码。）
 
 ---
 
-## 🏛️ 最高设计宪章与工程演进路线 (Manifesto & Evolutionary Roadmap)
+## 🏛️ 最高设计宪章、形式化参考手册与工程演进路线 (Manifesto, Formal Spec & Roadmap)
 
+* **📐 [《Spinning Jenny (`Jenny`) 语言形式化规范参考手册 v2.0》 (`JENNY_FORMAL_SPEC_v2.0.md`)](./JENNY_FORMAL_SPEC_v2.0.md)**
+  * **单一事实真值源（Normative Reference Specification）**：浓缩全语言 42 个保留关键字、12 级运算符优先级、完整上下文无关文法（EBNF）、子类型与无损拓宽推导法则（$\tau_1 <: \tau_2$）、三态所有权状态自动机与视图零逃逸定理、代数副作用与 `mask [...]` 演算、霍尔契约里氏子类型公理与 `QF_LIA` 边界证明器、二进制 ABI 字节布局表及规范性诊断码全集（`E0101`–`E0905`）。
 * **[《Jenny 语言设计宪章与 AI 原生架构总纲》](../哲学与总纲.md)**
   * 确立“人类读原生 Markdown 蓝图（`.jni`）、AI 写形式化契约与实现（`.jn`）、编译器执行零信任契约验收”的第一性原理、六大架构法则与三步渐进式纺纱工作流。
 * **[《Jenny 渐进式实证演进方案与最小验证集 (v0.1 -> v1.0)》](../演进路线与最小验证集.md)**
@@ -24,10 +26,10 @@
    * **彻底废除 `&T` / `&mut T` / `&*T` 套娃引用类型**！解耦为“三态存储拓扑（`T` 值/视图、`*T` 原生独占堆、`^T` 托管共享堆）”与“三态参数传递意图（**默认只读借用**、`mut` 原地修改、`own` 显式移交所有权）”；编译器自动推导含切片的栈绑定视图（免手写 `view struct` 与 `'a`）、三轨闭包生命期（`fn` / `*fn[own]` / `^fn`）、`iter fn (yield)`、可插拔 Immix GC / ARC、`*in(arena)` 与 `@scoped` 线性资源。
 2. **[模块二：基础类型系统与代数数据类型 (ADT)](./02_types_and_adt.md)**
    * 标量类型与 `.as<T>()` 显式转换、元组与 `std::core::tuple`、四级连续序列正交区分（`[N]T` 编译期定长内联数组、`[]T` 16B 借用切片视图、`Array<T>` 16B 运行期定长堆数组、`Vec<T>` 24B 动态扩容容器）、**三级序列下标访问与编译期 `QF_LIA` 形式化边界证明器（`Jenny-BoundsProver`：Octagon 抽象解释 + 内嵌 `QF_LIA` VCG，已证路径 100% 零成本自动消除运行期边界检查，未证 `mask [Unsafe]` 拦截报错 `E0711_UNPROVEN_BOUNDS_CONTAINMENT` 并自动生成具体越界数值反例）**、24 字节 SSO 不可变 `String` 与 `str`、`struct` 字段默认值、三态接收者适配（`self` / `mut self` / `own self`）、带负载和类型 `enum`（与 `pub error` 职责解耦）、`T?` 三层可空架构（`std::core::option` 白盒契约 + 8 字节空位优化）、`match` 穷尽匹配、`is` 模式条件测试、`guard ... else` 线性守卫、以及 `std::core` 七大语言原语白盒底座与 16 字节免装箱受控动态类型 `std::core::any::Any`。
-3. **[模块三：词法、正交语法与控制流](./03_syntax_and_control_flow.md)**
-   * `val` / `var`、无分号续行规则、废除 `? :` 与 `++`、具名函数强制显式 `return`、`if/else` 与 `match` 值表达式、`for .. in` 与 `while` 唯一循环原语、100% 收口于 `drop(own self)` 的 RAII（不设 `defer`）、`fn(x) => ...` 闭包与 `*fn[own ptr]` 捕获、`x |> f(a, _)` 管道操作符。
-4. **[模块四：Trait 契约、泛型系统与容器适配](./04_traits_and_generics.md)**
-   * `trait` 关联类型与直观的 `T.Item` 点号投影、`delegate` 自动组合委托、包级孤儿规则、`@operator("+")` 方法注解与高内聚领域接口（`Numeric`/`Comparable`）、动态多态胖指针（`dyn Trait` / `*dyn Trait` / `^dyn Trait`）、Debug 默认字典传递 + Release 单态化 + `^T` 同构指针擦除、内建三态合成特征（`TrivialCopy`/`UniqueMove`/`GcTrace`）。
+3. **[模块三：词法、正交语法与控制流 (v2.0)](./03_syntax_and_control_flow.md)**
+   * `val` / `var`、无分号续行规则、废除 `? :` 与 `++`、具名函数强制显式 `return`、`if/else` 与 `match` 值表达式、`for .. in` 与 `while` 唯一循环原语、100% 收口于 `drop(own self)` 的 RAII（不设 `defer`）、`fn(x) => ...` 闭包与 `*fn[move ptr]` 捕获、`x |> f(a, _)` 管道操作符。
+4. **[模块四：Trait 契约、泛型系统与容器适配 (v2.0)](./04_traits_and_generics.md)**
+   * `trait` 关联类型与直观的 `T.Item` 点号投影、`delegate` 自动组合委托、包级孤儿规则、**拒绝隐式鸭子类型（No Duck Typing）与事后空块盖章（`impl Trait for Type {}`）**、**里氏契约子类型检验（Liskov Contract Subtyping：`effects` 子集律 + `requires` 逆变 + `ensures` 协变）**、`@operator("+")` 方法注解与高内聚领域接口（`Numeric`/`Comparable`）、三态动态多态胖指针（`dyn Trait` / `*dyn Trait` / `^dyn Trait` 调用处隐式向上擦除 + 基于 `VTable` 64 位 `type_id` 的 `if elem is ConcreteType(v)` $O(1)$ 安全向下转型）、Debug 默认字典传递 + Release 单态化 + `^T` 同构指针擦除、内建三态合成特征（`TrivialCopy`/`UniqueMove`/`GcTrace`）。
 5. **[模块五：三层渐进式错误截断与静态副作用契约系统 (v2.0)](./05_errors_and_effects.md)**
    * 一等公民 `pub error` 具名错误声明关键字与 64 位复合防冲突编码 `[TypeHash32 | VariantHash32]`；三层错误截断体系：底层精确错误 `T ! E`、抽象接口/领域层混合截断 `T ! (BizError | AnyError)`、顶层全截断简写 `T!`（`T ! AnyError`）；**16 字节同构值级多态（Tag-Indexed Value Polymorphism，`E -> AnyError` 零指令 No-op）**、**三阶小载荷优化（Three-Tier SPO：$\le 8\text{B}$ 寄存器位域直装、$9 \sim 64\text{B}$ 预置 256B `ErrorPayloadScratch` 纤程局部暂存槽零 `malloc`、$> 64\text{B}$ 托管块溢出，源码层载荷不限于 8 字节）**、编译器自动合成 `FmtInto` / `.format()` / `.format_with_trace()`（查 `.rodata` `__jn_error_registry` 静态分发表）、`if err is SpecificError` 动态向下还原、**Fiber-Local 零分配因果调用栈环（16 槽位 `ErrorTrace` RingBuffer，8 字节位域编码 `[fn_sym_id:32 | frame_kind:2 | await_state:10 | line_no:20]`）**、**`effects [IO, Net, Fs, Env, Process, Sync, Async, Parallel, AllocNative, AllocGC, Unsafe]` 静态能力契约**，以及**受控副作用阻断与代码审计信号机制（`mask [Sync]` / `mask [AllocNative]` / `mask [Unsafe]`，阻断副作用向 `trait` 抽象接口恶性传染并作为 `spindle audit` 一等安全审计信标，`E0709_MASKED_LOCK_ESCAPE` + `W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC` + `E0711_UNPROVEN_BOUNDS_CONTAINMENT`）**。
 6. **[模块六：`@spin` 编译期白盒元编程](./06_spin_metaprogramming.md)**
