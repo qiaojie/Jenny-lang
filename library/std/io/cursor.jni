@@ -57,6 +57,32 @@ impl IoCursor {
         effects [Mutate]
         ensures self.pos == 0 && self.filled == old(self.filled) && result == 0
 
+    pub fn is_eof(self) -> bool
+        effects []
+        ensures result == (self.pos == self.filled)
+
+    pub fn seek_relative(mut self, delta: i64) -> i64 ! CursorError
+        effects [Mutate]
+        requires self.pos + delta >= 0 && self.pos + delta <= self.filled else CursorError.InvalidSeek
+        ensures self.pos == old(self.pos) + delta && result == self.pos
+
+    pub fn seek_to_end(mut self) -> i64
+        effects [Mutate]
+        ensures self.pos == self.filled && result == self.pos
+
+    pub fn peek_word(self) -> i64 ! CursorError
+        effects []
+        requires self.pos < self.filled else CursorError.UnexpectedEof
+
+    pub fn truncate_filled(mut self, new_filled: i64) -> i64 ! CursorError
+        effects [Mutate]
+        requires new_filled >= 0 && new_filled <= self.filled else CursorError.InvalidSeek
+        ensures self.filled == new_filled && self.pos <= self.filled && result == self.filled
+
+    pub fn clear(mut self) -> i64
+        effects [Mutate]
+        ensures self.pos == 0 && self.filled == 0 && result == 0
+
     pub fn drop_cursor(mut self) -> i64
         effects [Mutate, AllocNative]
         ensures self.pos == 0 && self.filled == 0 && self.buf.cap == 0 && result == 0
@@ -91,6 +117,38 @@ impl IoCursor {
     assert(e3 is Err(CursorError.InvalidSeek))
     val e4 = cur.seek_to(-1)
     assert(e4 is Err(CursorError.InvalidSeek))
+    cur.drop_cursor()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-CURSOR-03: IoCursor Stage 2 is_eof, seek_relative, seek_to_end, peek_word, truncate_filled, and clear") {
+    var cur = IoCursor.with_capacity(6)!
+    assert(cur.is_eof())
+    cur.write_word(10)!
+    cur.write_word(20)!
+    cur.write_word(30)!
+    assert(cur.is_eof())
+    cur.rewind()
+    assert(!cur.is_eof())
+    assert(cur.peek_word()! == 10)
+    assert(cur.pos == 0)
+    assert(cur.seek_relative(2)! == 2)
+    assert(cur.peek_word()! == 30)
+    assert(cur.seek_relative(-1)! == 1)
+    assert(cur.peek_word()! == 20)
+    val bad_rel = cur.seek_relative(5)
+    assert(bad_rel is Err(CursorError.InvalidSeek))
+    assert(cur.seek_to_end() == 3)
+    assert(cur.is_eof())
+    val eof_peek = cur.peek_word()
+    assert(eof_peek is Err(CursorError.UnexpectedEof))
+    assert(cur.truncate_filled(2)! == 2)
+    assert(cur.pos == 2)
+    assert(cur.filled == 2)
+    val bad_trunc = cur.truncate_filled(3)
+    assert(bad_trunc is Err(CursorError.InvalidSeek))
+    assert(cur.clear() == 0)
+    assert(cur.pos == 0 && cur.filled == 0 && cur.is_eof())
     cur.drop_cursor()
     assert(active_native_boxes() == 0)
 }

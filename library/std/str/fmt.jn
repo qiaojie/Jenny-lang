@@ -161,4 +161,48 @@ impl FmtBuffer {
         self.arena_mark = -1
         return 0
     }
+
+    pub fn is_empty(self) -> bool {
+        return self.len == 0
+    }
+
+    pub fn remaining_capacity(self) -> i64 {
+        return self.cap - self.len
+    }
+
+    pub fn put_ascii_byte(mut self, ch: i64) -> i64 ! FmtError {
+        self.len = rt_raw_put_ascii_byte(self.buf.ptr, self.len, ch)
+        return self.len
+    }
+
+    pub fn put_repeat_byte(mut self, ch: i64, count: i64) -> i64 ! FmtError {
+        if count > 0 {
+            val _ = rt_raw_fill(self.buf.ptr, self.len, count, ch)
+            self.len += count
+        }
+        return self.len
+    }
+
+    pub fn put_pad_left_str(mut self, s: str, width: i64, pad_ch: i64) -> i64 ! FmtError {
+        val slen = s.len()
+        if width > slen {
+            val pad_cnt = width - slen
+            val _ = rt_raw_fill(self.buf.ptr, self.len, pad_cnt, pad_ch)
+            self.len += pad_cnt
+        }
+        self.len = rt_raw_put_str(self.buf.ptr, self.len, s)
+        return self.len
+    }
+
+    pub fn put_pad_right_str(mut self, s: str, width: i64, pad_ch: i64) -> i64 ! FmtError {
+        val slen = s.len()
+        self.len = rt_raw_put_str(self.buf.ptr, self.len, s)
+        if width > slen {
+            val pad_cnt = width - slen
+            val _ = rt_raw_fill(self.buf.ptr, self.len, pad_cnt, pad_ch)
+            self.len += pad_cnt
+        }
+        return self.len
+    }
 }
+

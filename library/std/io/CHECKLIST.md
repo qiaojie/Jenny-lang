@@ -19,14 +19,14 @@
 
 | 模块 ID | 蓝图文件 | Stage 1 (骨架) | Stage 2 (核心 API) | Stage 3 (泛型/Iter) | Stage 4 (v1.0 加固) | 模块总进度 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`std::io::cursor`** | [`cursor.jni`](./cursor.jni) | `8 / 8` ✅ | `0 / 6` 🎯 | `0 / 2` ⏳ | `0 / 2` ⏳ | **8 / 18** (`44.4%`) |
-| **`std::io::buf_io`** | [`buf_io.jni`](./buf_io.jni) | `7 / 7` ✅ | `0 / 6` 🎯 | `0 / 2` ⏳ | `0 / 1` ⏳ | **7 / 16** (`43.8%`) |
-| **`std::io::path_buf`** | [`path_buf.jni`](./path_buf.jni) | `7 / 7` ✅ | `0 / 6` 🎯 | `0 / 2` ⏳ | `0 / 2` ⏳ | **7 / 17** (`41.2%`) |
-| **子域合计** | **3 个模块** | **`22 / 22` (100%)** | **`0 / 18` (0%)** | **`0 / 6` (0%)** | **`0 / 5` (0%)** | **`22 / 51` (`43.1%`)** |
+| **`std::io::cursor`** | [`cursor.jni`](./cursor.jni) | `8 / 8` ✅ | `6 / 6` ✅ | `0 / 2` ⏳ | `0 / 2` ⏳ | **14 / 18** (`77.8%`) |
+| **`std::io::buf_io`** | [`buf_io.jni`](./buf_io.jni) | `7 / 7` ✅ | `6 / 6` ✅ | `0 / 2` ⏳ | `0 / 1` ⏳ | **13 / 16** (`81.3%`) |
+| **`std::io::path_buf`** | [`path_buf.jni`](./path_buf.jni) | `7 / 7` ✅ | `6 / 6` ✅ | `0 / 2` ⏳ | `0 / 2` ⏳ | **13 / 17** (`76.5%`) |
+| **子域合计** | **3 个模块** | **`22 / 22` (100%)** | **`18 / 18` (100%)** | **`0 / 6` (0%)** | **`0 / 5` (0%)** | **`40 / 51` (`78.4%`)** |
 
 ---
 
-## 3. `std::io::cursor` 四阶段 API 清单 (`8 / 18`)
+## 3. `std::io::cursor` 四阶段 API 清单 (`14 / 18`)
 
 ### 🟢 Stage 1：最小契约骨架 (`8 / 8` 已完成 ✅)
 * `[x]` `IoCursor.new() -> IoCursor`
@@ -38,16 +38,16 @@
 * `[x]` `IoCursor.rewind(mut self) -> i64`
 * `[x]` `IoCursor.drop_cursor(mut self) -> i64`
 
-### 🎯 Stage 2：生产核心方法面补齐 (`0 / 6` 待完成)
+### 🟢 Stage 2：生产核心方法面补齐 (`6 / 6` 已完成 ✅)
 > **意图说明**：剔除 `pos`/`filled`/`buf.cap` 等 `pub` 字段的平凡 Getter，聚焦 EOF 查询、相对偏移寻址（`seek_relative`）、跳至末尾、非破坏性窥视（`peek_word`）、已填充截断与清空重置。
-* `[ ]` `IoCursor.is_eof(self) -> bool` — *契约：`ensures result == (self.pos == self.filled)`*
-* `[ ]` `IoCursor.seek_relative(mut self, delta: i64) -> i64 ! CursorError` — *契约：`requires self.pos + delta >= 0 && self.pos + delta <= self.filled else CursorError.InvalidSeek`，`ensures self.pos == old(self.pos) + delta`*
-* `[ ]` `IoCursor.seek_to_end(mut self) -> i64` — *契约：`ensures self.pos == self.filled && result == self.pos`*
-* `[ ]` `IoCursor.peek_word(self) -> i64 ! CursorError` — *契约：`requires self.pos < self.filled else CursorError.UnexpectedEof`*
-* `[ ]` `IoCursor.truncate_filled(mut self, new_filled: i64) -> i64 ! CursorError` — *契约：`requires new_filled >= 0 && new_filled <= self.filled else CursorError.InvalidSeek`*
-* `[ ]` `IoCursor.clear(mut self) -> i64` — *契约：`ensures self.pos == 0 && self.filled == 0`*
+* `[x]` `IoCursor.is_eof(self) -> bool` — *契约：`ensures result == (self.pos == self.filled)`*
+* `[x]` `IoCursor.seek_relative(mut self, delta: i64) -> i64 ! CursorError` — *契约：`requires self.pos + delta >= 0 && self.pos + delta <= self.filled else CursorError.InvalidSeek`，`ensures self.pos == old(self.pos) + delta`*
+* `[x]` `IoCursor.seek_to_end(mut self) -> i64` — *契约：`ensures self.pos == self.filled && result == self.pos`*
+* `[x]` `IoCursor.peek_word(self) -> i64 ! CursorError` — *契约：`requires self.pos < self.filled else CursorError.UnexpectedEof`*
+* `[x]` `IoCursor.truncate_filled(mut self, new_filled: i64) -> i64 ! CursorError` — *契约：`requires new_filled >= 0 && new_filled <= self.filled else CursorError.InvalidSeek`*
+* `[x]` `IoCursor.clear(mut self) -> i64` — *契约：`ensures self.pos == 0 && self.filled == 0`*
 
-### ⏳ Stage 3：16 位小端序整数读写 (`0 / 2` 待完成)
+### 🎯 Stage 3：16 位小端序整数读写 (`0 / 2` 待完成)
 * `[ ]` `IoCursor.write_u16_le(mut self, val: i64) -> i64 ! CursorError`
 * `[ ]` `IoCursor.read_u16_le(mut self) -> i64 ! CursorError`
 
@@ -57,7 +57,7 @@
 
 ---
 
-## 4. `std::io::buf_io` 四阶段 API 清单 (`7 / 16`)
+## 4. `std::io::buf_io` 四阶段 API 清单 (`13 / 16`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `BufChannel.with_capacity(cap: i64) -> BufChannel ! BufIoError`
@@ -68,16 +68,16 @@
 * `[x]` `BufChannel.flush_all(mut self) -> i64`
 * `[x]` `BufChannel.drop_channel(mut self) -> i64`
 
-### 🎯 Stage 2：生产核心方法面补齐 (`0 / 6` 待完成)
+### 🟢 Stage 2：生产核心方法面补齐 (`6 / 6` 已完成 ✅)
 > **意图说明**：剔除 `buf.cap`/`flushed_count` 等 `pub` 字段 Getter，聚焦零容量构造、空判断、剩余可写水位、首帧窥视（`peek_frame`）、批量跳过（`skip_frames`）与清空重置。
-* `[ ]` `BufChannel.new() -> BufChannel` — *契约：`ensures result.read_pos == 0 && result.write_pos == 0 && result.buf.cap == 0`*
-* `[ ]` `BufChannel.is_empty(self) -> bool` — *契约：`ensures result == (self.read_pos == self.write_pos)`*
-* `[ ]` `BufChannel.available_write_cap(self) -> i64` — *契约：`ensures result == self.buf.cap - self.write_pos && result >= 0`*
-* `[ ]` `BufChannel.peek_frame(self) -> i64 ! BufIoError` — *契约：`requires self.read_pos < self.write_pos else BufIoError.BufferUnderflow`*
-* `[ ]` `BufChannel.skip_frames(mut self, count: i64) -> i64 ! BufIoError` — *契约：`requires count >= 0 && self.read_pos + count <= self.write_pos else BufIoError.BufferUnderflow`，`ensures self.read_pos == old(self.read_pos) + count`*
-* `[ ]` `BufChannel.clear_reset(mut self) -> i64` — *契约：`ensures self.read_pos == 0 && self.write_pos == 0`*
+* `[x]` `BufChannel.new() -> BufChannel` — *契约：`ensures result.read_pos == 0 && result.write_pos == 0 && result.buf.cap == 0`*
+* `[x]` `BufChannel.is_empty(self) -> bool` — *契约：`ensures result == (self.read_pos == self.write_pos)`*
+* `[x]` `BufChannel.available_write_cap(self) -> i64` — *契约：`ensures result == self.buf.cap - self.write_pos && result >= 0`*
+* `[x]` `BufChannel.peek_frame(self) -> i64 ! BufIoError` — *契约：`requires self.read_pos < self.write_pos else BufIoError.BufferUnderflow`*
+* `[x]` `BufChannel.skip_frames(mut self, count: i64) -> i64 ! BufIoError` — *契约：`requires count >= 0 && self.read_pos + count <= self.write_pos else BufIoError.BufferUnderflow`，`ensures self.read_pos == old(self.read_pos) + count`*
+* `[x]` `BufChannel.clear_reset(mut self) -> i64` — *契约：`ensures self.read_pos == 0 && self.write_pos == 0`*
 
-### ⏳ Stage 3：批量重复写入与预留 (`0 / 2` 待完成)
+### 🎯 Stage 3：批量重复写入与预留 (`0 / 2` 待完成)
 * `[ ]` `BufChannel.reserve(mut self, additional: i64) -> i64 ! BufIoError`
 * `[ ]` `BufChannel.write_repeat_frame(mut self, payload: i64, count: i64) -> i64 ! BufIoError`
 
@@ -86,7 +86,7 @@
 
 ---
 
-## 5. `std::io::path_buf` 四阶段 API 清单 (`7 / 17`)
+## 5. `std::io::path_buf` 四阶段 API 清单 (`13 / 17`)
 
 ### 🟢 Stage 1：最小契约骨架 (`7 / 7` 已完成 ✅)
 * `[x]` `PathBuf.new(is_abs: i64) -> PathBuf ! PathError`
@@ -97,14 +97,14 @@
 * `[x]` `PathBuf.leaf_segment(self) -> i64 ! PathError`
 * `[x]` `PathBuf.drop_path(mut self) -> i64`
 
-### 🎯 Stage 2：生产核心方法面补齐 (`0 / 6` 待完成)
+### 🟢 Stage 2：生产核心方法面补齐 (`6 / 6` 已完成 ✅)
 > **意图说明**：补齐绝对路径判断（剔除与 `!is_absolute()` 等价的 `is_relative`）、空路径判断、根段/父段/任意层级段读取以及清空重置。
-* `[ ]` `PathBuf.is_absolute(self) -> bool` — *契约：`ensures result == (self.is_abs == 1)`*
-* `[ ]` `PathBuf.is_empty(self) -> bool` — *契约：`ensures result == (self.depth == 0)`*
-* `[ ]` `PathBuf.root_segment(self) -> i64 ! PathError` — *契约：`requires self.depth > 0 else PathError.EmptyPath`*
-* `[ ]` `PathBuf.segment_at(self, idx: i64) -> i64 ! PathError` — *契约：`requires idx >= 0 && idx < self.depth else PathError.EmptyPath`*
-* `[ ]` `PathBuf.parent_segment(self) -> i64 ! PathError` — *契约：`requires self.depth >= 2 else PathError.EmptyPath`*
-* `[ ]` `PathBuf.clear(mut self) -> i64` — *契约：`ensures self.depth == 0`*
+* `[x]` `PathBuf.is_absolute(self) -> bool` — *契约：`ensures result == (self.is_abs == 1)`*
+* `[x]` `PathBuf.is_empty(self) -> bool` — *契约：`ensures result == (self.depth == 0)`*
+* `[x]` `PathBuf.root_segment(self) -> i64 ! PathError` — *契约：`requires self.depth > 0 else PathError.EmptyPath`*
+* `[x]` `PathBuf.segment_at(self, idx: i64) -> i64 ! PathError` — *契约：`requires idx >= 0 && idx < self.depth else PathError.EmptyPath`*
+* `[x]` `PathBuf.parent_segment(self) -> i64 ! PathError` — *契约：`requires self.depth >= 2 else PathError.EmptyPath`*
+* `[x]` `PathBuf.clear(mut self) -> i64` — *契约：`ensures self.depth == 0`*
 
 ### ⏳ Stage 3：前缀匹配与路径拼接 (`0 / 2` 待完成)
 * `[ ]` `PathBuf.has_prefix(self, prefix: PathBuf) -> bool`

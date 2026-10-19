@@ -169,12 +169,105 @@ impl HashMap {
         Err(MapError::KeyNotFound)
     }
 
+    pub fn contains_key(&self, key: i64) -> bool {
+        self.get(key).is_ok()
+    }
+
     pub fn drop_map(&mut self) -> isize {
         self.buf.release();
         self.cap = 0;
         self.len = 0;
         self.tombstones = 0;
         0
+    }
+
+    pub fn clear(&mut self) -> isize {
+        if self.cap > 0 {
+            let _ = self.buf.fill_range(0, self.cap * 3, 0);
+        }
+        self.len = 0;
+        self.tombstones = 0;
+        0
+    }
+
+    pub fn reserve(&mut self, additional: isize) -> Result<isize, MapError> {
+        if additional < 0 || self.len + additional > 196_608 {
+            return Err(MapError::CapacityOverflow);
+        }
+        let needed = self.len + additional;
+        if needed == 0 {
+            return Ok(self.cap);
+        }
+        if needed * 4 <= self.cap * 3 && (needed + self.tombstones) * 4 <= self.cap * 3 {
+            return Ok(self.cap);
+        }
+        let mut target_cap = if self.cap < 8 { 8 } else { self.cap };
+        while needed * 4 > target_cap * 3 {
+            target_cap *= 2;
+        }
+        if target_cap > 262_144 {
+            target_cap = 262_144;
+        }
+        self.rehash_to(target_cap)?;
+        Ok(self.cap)
+    }
+
+    pub fn get_or_default(&self, key: i64, default_val: i64) -> i64 {
+        self.get(key).unwrap_or(default_val)
+    }
+
+    pub fn try_insert(&mut self, key: i64, val: i64) -> Result<bool, MapError> {
+        if self.len >= 196_608 {
+            return Err(MapError::CapacityOverflow);
+        }
+        if self.contains_key(key) {
+            return Ok(false);
+        }
+        self.insert(key, val)?;
+        Ok(true)
+    }
+
+    pub fn upsert_add(&mut self, key: i64, delta: i64) -> Result<i64, MapError> {
+        if self.len >= 196_608 {
+            return Err(MapError::CapacityOverflow);
+        }
+        let cur = self.get_or_default(key, 0);
+        let next_val = cur + delta;
+        self.insert(key, next_val)?;
+        Ok(next_val)
+    }
+
+    pub fn shrink_to_fit(&mut self) -> Result<isize, MapError> {
+        if self.len == 0 {
+            self.buf.release();
+            self.cap = 0;
+            self.tombstones = 0;
+            return Ok(0);
+        }
+        let mut target_cap = 8;
+        while self.len * 4 > target_cap * 3 {
+            target_cap *= 2;
+        }
+        if target_cap < self.cap || self.tombstones > 0 {
+            self.rehash_to(target_cap)?;
+        }
+        Ok(self.cap)
+    }
+
+    pub fn equals(&self, other: &HashMap) -> bool {
+        if self.len != other.len {
+            return false;
+        }
+        for b in 0..self.cap {
+            if self.buf.read_at(b * 3).unwrap() == 1 {
+                let k = self.buf.read_at(b * 3 + 1).unwrap();
+                let v = self.buf.read_at(b * 3 + 2).unwrap();
+                if other.get(k) != Ok(v) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 }
 
@@ -209,4 +302,5 @@ mod tests {
         assert_eq!(m.drop_map(), 0);
     }
 }
+
 

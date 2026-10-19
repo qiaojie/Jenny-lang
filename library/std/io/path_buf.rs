@@ -38,6 +38,14 @@ impl PathBuf {
         self.depth
     }
 
+    pub fn is_absolute(&self) -> bool {
+        self.is_abs == 1
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.depth == 0
+    }
+
     pub fn push_segment(&mut self, seg_id: i64) -> Result<isize, PathError> {
         if seg_id <= 0 {
             return Err(PathError::InvalidSegment);
@@ -69,11 +77,37 @@ impl PathBuf {
         Ok(self.depth)
     }
 
+    pub fn root_segment(&self) -> Result<i64, PathError> {
+        if self.depth <= 0 {
+            return Err(PathError::EmptyPath);
+        }
+        Ok(self.buf.read_at(0)?)
+    }
+
+    pub fn segment_at(&self, idx: isize) -> Result<i64, PathError> {
+        if idx < 0 || idx >= self.depth {
+            return Err(PathError::EmptyPath);
+        }
+        Ok(self.buf.read_at(idx)?)
+    }
+
+    pub fn parent_segment(&self) -> Result<i64, PathError> {
+        if self.depth < 2 {
+            return Err(PathError::EmptyPath);
+        }
+        Ok(self.buf.read_at(self.depth - 2)?)
+    }
+
     pub fn leaf_segment(&self) -> Result<i64, PathError> {
         if self.depth <= 0 {
             return Err(PathError::EmptyPath);
         }
         Ok(self.buf.read_at(self.depth - 1)?)
+    }
+
+    pub fn clear(&mut self) -> isize {
+        self.depth = 0;
+        0
     }
 
     pub fn drop_path(&mut self) -> isize {
@@ -109,6 +143,28 @@ mod tests {
         assert_eq!(p.pop_segment(), Err(PathError::EmptyPath));
         assert_eq!(p.push_segment(0), Err(PathError::InvalidSegment));
         assert_eq!(p.push_segment(-5), Err(PathError::InvalidSegment));
+        assert_eq!(p.drop_path(), 0);
+    }
+
+    #[test]
+    fn ex_std_path_03_stage2_methods() {
+        let mut p = PathBuf::new(1).unwrap();
+        assert!(p.is_absolute());
+        assert!(p.is_empty());
+        assert_eq!(p.root_segment(), Err(PathError::EmptyPath));
+        p.push_segment(101).unwrap();
+        assert!(!p.is_empty());
+        assert_eq!(p.root_segment().unwrap(), 101);
+        assert_eq!(p.parent_segment(), Err(PathError::EmptyPath));
+        p.push_segment(202).unwrap();
+        p.push_segment(303).unwrap();
+        assert_eq!(p.root_segment().unwrap(), 101);
+        assert_eq!(p.segment_at(1).unwrap(), 202);
+        assert_eq!(p.parent_segment().unwrap(), 202);
+        assert_eq!(p.leaf_segment().unwrap(), 303);
+        assert_eq!(p.segment_at(3), Err(PathError::EmptyPath));
+        assert_eq!(p.clear(), 0);
+        assert!(p.is_empty());
         assert_eq!(p.drop_path(), 0);
     }
 }

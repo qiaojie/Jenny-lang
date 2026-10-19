@@ -91,4 +91,127 @@ impl Vec {
         self.len = 0
         return 0
     }
+
+    pub fn first(self) -> i64 ! VecError {
+        val item = self.buf.read_at(0)?
+        return item
+    }
+
+    pub fn last(self) -> i64 ! VecError {
+        val item = self.buf.read_at(self.len - 1)?
+        return item
+    }
+
+    pub fn swap_remove(mut self, idx: i64) -> i64 ! VecError {
+        val removed = self.buf.read_at(idx)?
+        val last_idx = self.len - 1
+        if idx < last_idx {
+            val last_val = self.buf.read_at(last_idx)?
+            self.buf.write_at(idx, last_val)?
+        }
+        self.len -= 1
+        return removed
+    }
+
+    pub fn swap(mut self, idx_a: i64, idx_b: i64) -> i64 ! VecError {
+        self.buf.swap_at(idx_a, idx_b)?
+        return 0
+    }
+
+    pub fn truncate(mut self, new_len: i64) -> i64 ! VecError {
+        self.len = new_len
+        return self.len
+    }
+
+    pub fn resize(mut self, new_len: i64, fill_val: i64) -> i64 ! VecError {
+        if new_len > self.len {
+            if new_len > self.buf.cap {
+                self.buf.grow(new_len)?
+            }
+            self.buf.fill_range(self.len, new_len - self.len, fill_val)?
+        }
+        self.len = new_len
+        return self.len
+    }
+
+    pub fn fill(mut self, val: i64) -> i64 {
+        if self.len > 0 {
+            self.buf.fill_range(0, self.len, val)!
+        }
+        return self.len
+    }
+
+    pub fn contains(self, target: i64) -> bool {
+        var i = 0
+        while i < self.len {
+            val item = self.buf.read_at(i)!
+            if item == target {
+                return true
+            }
+            i += 1
+        }
+        return false
+    }
+
+    pub fn index_of(self, target: i64) -> i64 {
+        var i = 0
+        while i < self.len {
+            val item = self.buf.read_at(i)!
+            if item == target {
+                return i
+            }
+            i += 1
+        }
+        return -1
+    }
+
+    pub fn reverse(mut self) -> i64 {
+        var left = 0
+        var right = self.len - 1
+        while left < right {
+            self.buf.swap_at(left, right)!
+            left += 1
+            right -= 1
+        }
+        return self.len
+    }
+
+    pub fn sort_asc(mut self) -> i64 {
+        var i = 1
+        while i < self.len {
+            val key_val = self.buf.read_at(i)!
+            var j = i - 1
+            var moving = 1
+            while j >= 0 && moving == 1 {
+                val cur = self.buf.read_at(j)!
+                if cur > key_val {
+                    self.buf.write_at(j + 1, cur)!
+                    j -= 1
+                } else {
+                    moving = 0
+                }
+            }
+            self.buf.write_at(j + 1, key_val)!
+            i += 1
+        }
+        return self.len
+    }
+
+    pub fn binary_search(self, target: i64) -> i64 {
+        var low = 0
+        var high = self.len - 1
+        while low <= high {
+            val mid = low + (high - low) / 2
+            val mid_val = self.buf.read_at(mid)!
+            if mid_val == target {
+                return mid
+            }
+            if mid_val < target {
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return -1
+    }
 }

@@ -23,3 +23,27 @@
    * `spindle std-check`：`463 / 1,176` APIs（`39.37%`），Stage 1 达 `409 / 576`（`71.01%`），`std::str` Stage 1 `80 / 80`（`100%`）、`std::rand` Stage 1 `15 / 15`（`100%`）；
    * `spindle audit`：43 个已建模块 `sandbox_verified: true`、617 条形式化契约、`overall_tcr_jn_vs_rust = 0.6198`。
 
+---
+
+## 2. Step 3.2：补齐 11 个已建容器/文本/IO/编解码模块的 Stage 2 生产核心 API（+81 APIs $\rightarrow$ `544 / 1,176`）
+
+1. **`std::collections` Stage 2（32 APIs，4 个模块达成 `G1_stage2_api_complete`）**：
+   * `std::collections::vec`（+12 APIs $\rightarrow$ `26 / 31`）：`first`, `last`, `swap_remove`, `swap`, `truncate`, `resize`, `fill`, `contains`, `index_of`, `reverse`, `sort_asc`, `binary_search`；
+   * `std::collections::vec_deque`（+7 APIs $\rightarrow$ `20 / 24`）：`front`, `back`, `set`, `swap`, `truncate`, `contains`, `make_contiguous`；
+   * `std::collections::hash_map`（+7 APIs $\rightarrow$ `18 / 23`）：`clear`, `reserve`, `get_or_default`, `try_insert`, `upsert_add`, `shrink_to_fit`, `equals`；
+   * `std::collections::lru_cache`（+6 APIs $\rightarrow$ `13 / 17`）：`is_full`, `contains_key`, `peek_mru_key`, `peek_lru_key`, `clear`, `remove`（支持删除后空闲槽位复用）。
+2. **`std::str::{str_view, string_buf, fmt}` Stage 2（23 APIs，3 个模块达成 `G1_stage2_api_complete`）**：
+   * `std::str::str_view`（+8 APIs $\rightarrow$ `16 / 22`）：`from_str`, `reset_full`, `equals_slice`, `starts_with`, `ends_with`, `take_prefix`, `take_suffix`, `to_sso_string`；
+   * `std::str::string_buf`（+9 APIs $\rightarrow$ `22 / 24`）：`is_empty`, `clear`, `reserve`, `pop_byte`, `push_i64`, `push_hex_u32`, `replace_byte`, `to_ascii_lowercase`, `to_ascii_uppercase`；
+   * `std::str::fmt`（+6 APIs $\rightarrow$ `31 / 37`）：`FmtBuffer.{is_empty, remaining_capacity, put_ascii_byte, put_repeat_byte, put_pad_left_str, put_pad_right_str}`。
+3. **`std::io` 与 `std::codec` Stage 2（26 APIs，4 个模块达成 `G1_stage2_api_complete`）**：
+   * `std::io::cursor`（+6 APIs $\rightarrow$ `14 / 18`）：`is_eof`, `seek_relative`, `seek_to_end`, `peek_word`, `truncate_filled`, `clear`；
+   * `std::io::buf_io`（+6 APIs $\rightarrow$ `13 / 16`）：`new`, `is_empty`, `available_write_cap`, `peek_frame`, `skip_frames`, `clear_reset`；
+   * `std::io::path_buf`（+6 APIs $\rightarrow$ `13 / 17`）：`is_absolute`, `is_empty`, `root_segment`, `segment_at`, `parent_segment`, `clear`；
+   * `std::codec::varint`（+8 APIs $\rightarrow$ `15 / 16`）：`encoded_size_u64`, `encoded_size_sint64`, `VarintStream.{new, is_empty, encode_sint64, decode_sint64, rewind_read, clear}`。
+4. **Step 3.2 量化验收结果**：
+   * 11 个升级模块全部通过 `--run` 原生 C99 编译与正反双向 `@example` 契约验证；
+   * `spindle std-check`：`544 / 1,176` APIs（`46.26%`），Stage 2 达 `135 / 354`（`38.14%`）；
+   * `spindle audit`：43 个已建模块 `sandbox_verified: true`、726 条形式化契约、`overall_tcr_jn_vs_rust = 0.6116`。
+
+

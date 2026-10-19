@@ -3,7 +3,7 @@
 ## 1. Architectural Intent & Rust `alloc::string::String` Comparison
 Rust's `alloc::string::String` wraps a `Vec<u8>` on the heap (always heap-allocating even for 2-byte strings) and moves ownership on every pass-by-value call.
 
-In Jenny's `std::str::string_buf`, `StringBuf` is the mutable buffer counterpart to Jenny's native `str` (16B borrowed slice) and `String` (24B SSO immutable value string). Built atop `std::mem::raw_buf::RawBuf`, `StringBuf` supports `push_str(s: str)`, `push_byte`, `push_repeat`, `equals_str(target: str)`, and `.to_sso_string() -> String` (which packs strings $\le 22$ bytes directly into a 24-byte stack-inline SSO `String` with 0 heap allocations, or freezes longer strings onto the Immix shared heap).
+In Jenny's `std::str::string_buf`, `StringBuf` is the mutable buffer counterpart to Jenny's native `str` (16B borrowed slice) and `String` (24B SSO immutable value string). Built atop `std::mem::raw_buf::RawBuf`, `StringBuf` supports `push_str(s: str)`, `push_byte`, `push_repeat`, `push_i64`, `push_hex_u32`, `replace_byte`, in-place ASCII case conversion (`to_ascii_lowercase` mapping `65..90` to `97..122` by `+32`, and `to_ascii_uppercase` mapping `97..122` to `65..90` by `-32`), `equals_str(target: str)`, and `.to_sso_string() -> String` (which packs strings $\le 22$ bytes directly into a 24-byte stack-inline SSO `String` with 0 heap allocations, or freezes longer strings onto the Immix shared heap).
 
 ```jenny
 module std_str_string_buf
@@ -83,6 +83,48 @@ impl StringBuf {
     pub fn drop_string(mut self) -> i64
         effects [Mutate, AllocNative]
         ensures self.len == 0 && self.buf.cap == 0 && result == 0
+
+    pub fn is_empty(self) -> bool
+        effects []
+        ensures result == (self.len == 0)
+
+    pub fn clear(mut self) -> i64
+        effects [Mutate]
+        ensures self.len == 0 && self.buf.cap == old(self.buf.cap) && result == 0
+
+    pub fn reserve(mut self, additional: i64) -> i64 ! StringError
+        effects [Mutate, AllocNative]
+        requires additional >= 0 && self.len + additional <= 1048576 else StringError.CapacityOverflow
+        ensures self.buf.cap >= self.len + additional && self.len == old(self.len) && result == self.buf.cap
+
+    pub fn pop_byte(mut self) -> i64 ! StringError
+        effects [Mutate]
+        requires self.len > 0 else StringError.IndexOutOfBounds
+        ensures self.len == old(self.len) - 1 && result >= 0 && result <= 127
+
+    pub fn push_i64(mut self, val: i64) -> i64 ! StringError
+        effects [Mutate, AllocNative]
+        requires self.len + 21 <= 1048576 else StringError.CapacityOverflow
+        ensures self.len > old(self.len) && self.len <= old(self.len) + 21 && result == self.len
+
+    pub fn push_hex_u32(mut self, val: i64, digits: i64) -> i64 ! StringError
+        effects [Mutate, AllocNative]
+        requires digits >= 1 && digits <= 8 else StringError.IndexOutOfBounds
+        requires self.len + digits <= 1048576 else StringError.CapacityOverflow
+        ensures self.len == old(self.len) + digits && result == self.len
+
+    pub fn replace_byte(mut self, from_byte: i64, to_byte: i64) -> i64 ! StringError
+        effects [Mutate]
+        requires from_byte >= 0 && from_byte <= 127 && to_byte >= 0 && to_byte <= 127 else StringError.InvalidAsciiByte
+        ensures self.len == old(self.len) && result >= 0 && result <= self.len
+
+    pub fn to_ascii_lowercase(mut self) -> i64
+        effects [Mutate]
+        ensures self.len == old(self.len) && result == self.len
+
+    pub fn to_ascii_uppercase(mut self) -> i64
+        effects [Mutate]
+        ensures self.len == old(self.len) && result == self.len
 }
 
 @example("EX-STD-STRBUF-01: StringBuf push_str, push_repeat, 24-byte SSO String freeze, FNV-1a hash, and drop") {
@@ -118,7 +160,7 @@ impl StringBuf {
     assert(e1 is Err(StringError.InvalidAsciiByte))
     val e2 = sb.push_byte(-5)
     assert(e2 is Err(StringError.InvalidAsciiByte))
-    sb.push_byte(65)!
+    sb.push_byte(66)!
     val e3 = sb.byte_at(1)
     assert(e3 is Err(StringError.IndexOutOfBounds))
     val e4 = sb.truncate(5)
@@ -126,4 +168,38 @@ impl StringBuf {
     sb.drop_string()
     assert(active_native_boxes() == 0)
 }
+
+@example("EX-STD-STRBUF-03: Stage 2 reserve, push_i64, push_hex_u32, replace_byte, ASCII case conversion, pop_byte, and clear") {
+    var sb = StringBuf.new()
+    assert(sb.is_empty())
+    assert(sb.reserve(16)! >= 16)
+    sb.push_str("Key_ID=")!
+    sb.push_i64(-42)!
+    sb.push_str("_0x")!
+    sb.push_hex_u32(48879, 4)!
+    assert(!sb.is_empty())
+    assert(sb.equals_str("Key_ID=-42_0xbeef"))
+
+    assert(sb.replace_byte(95, 58)! == 2)
+    assert(sb.equals_str("Key:ID=-42:0xbeef"))
+
+    sb.to_ascii_uppercase()
+    assert(sb.equals_str("KEY:ID=-42:0XBEEF"))
+    sb.to_ascii_lowercase()
+    assert(sb.equals_str("key:id=-42:0xbeef"))
+
+    val popped = sb.pop_byte()!
+    assert(popped == 102)
+    assert(sb.equals_str("key:id=-42:0xbee"))
+
+    val cap_before = sb.capacity()
+    assert(sb.clear() == 0)
+    assert(sb.is_empty())
+    assert(sb.capacity() == cap_before)
+    val empty_pop = sb.pop_byte()
+    assert(empty_pop is Err(StringError.IndexOutOfBounds))
+    sb.drop_string()
+    assert(active_native_boxes() == 0)
+}
 ```
+

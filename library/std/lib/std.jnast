@@ -8674,7 +8674,7 @@
       "module_id": "std::collections::vec",
       "module_decl": "std_collections_vec",
       "jni_rel": "collections/vec.jni",
-      "jni_abi_hash": "91145bd75a8029c8",
+      "jni_abi_hash": "9a7070a72b282ed8",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -9104,15 +9104,437 @@
             "self.len = 0",
             "return 0"
           ]
+        },
+        {
+          "key": "Vec.first",
+          "name": "first",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "VecError",
+          "effects": [],
+          "requires": [
+            "self.len > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val item = self.buf.read_at(0)?",
+            "return item"
+          ]
+        },
+        {
+          "key": "Vec.last",
+          "name": "last",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "VecError",
+          "effects": [],
+          "requires": [
+            "self.len > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val item = self.buf.read_at(self.len - 1)?",
+            "return item"
+          ]
+        },
+        {
+          "key": "Vec.swap_remove",
+          "name": "swap_remove",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "mut"
+            },
+            {
+              "name": "idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "VecError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "idx >= 0 && idx < self.len"
+          ],
+          "ensures": [
+            "self.len == old(self.len) - 1"
+          ],
+          "body_stmts": [
+            "val removed = self.buf.read_at(idx)?",
+            "val last_idx = self.len - 1",
+            "if idx < last_idx {",
+            "val last_val = self.buf.read_at(last_idx)?",
+            "self.buf.write_at(idx, last_val)?",
+            "}",
+            "self.len -= 1",
+            "return removed"
+          ]
+        },
+        {
+          "key": "Vec.swap",
+          "name": "swap",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "mut"
+            },
+            {
+              "name": "idx_a",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "idx_b",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "VecError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "idx_a >= 0 && idx_a < self.len && idx_b >= 0 && idx_b < self.len"
+          ],
+          "ensures": [
+            "self.len == old(self.len)"
+          ],
+          "body_stmts": [
+            "self.buf.swap_at(idx_a, idx_b)?",
+            "return 0"
+          ]
+        },
+        {
+          "key": "Vec.truncate",
+          "name": "truncate",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "mut"
+            },
+            {
+              "name": "new_len",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "VecError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "new_len >= 0 && new_len <= self.len"
+          ],
+          "ensures": [
+            "self.len == new_len"
+          ],
+          "body_stmts": [
+            "self.len = new_len",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "Vec.resize",
+          "name": "resize",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "mut"
+            },
+            {
+              "name": "new_len",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "fill_val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "VecError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "new_len >= 0 && new_len <= 1048576"
+          ],
+          "ensures": [
+            "self.len == new_len"
+          ],
+          "body_stmts": [
+            "if new_len > self.len {",
+            "if new_len > self.buf.cap {",
+            "self.buf.grow(new_len)?",
+            "}",
+            "self.buf.fill_range(self.len, new_len - self.len, fill_val)?",
+            "}",
+            "self.len = new_len",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "Vec.fill",
+          "name": "fill",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "mut"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.len == old(self.len) && result == self.len"
+          ],
+          "body_stmts": [
+            "if self.len > 0 {",
+            "self.buf.fill_range(0, self.len, val)!",
+            "}",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "Vec.contains",
+          "name": "contains",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "borrow"
+            },
+            {
+              "name": "target",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var i = 0",
+            "while i < self.len {",
+            "val item = self.buf.read_at(i)!",
+            "if item == target {",
+            "return true",
+            "}",
+            "i += 1",
+            "}",
+            "return false"
+          ]
+        },
+        {
+          "key": "Vec.index_of",
+          "name": "index_of",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "borrow"
+            },
+            {
+              "name": "target",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= -1 && result < self.len"
+          ],
+          "body_stmts": [
+            "var i = 0",
+            "while i < self.len {",
+            "val item = self.buf.read_at(i)!",
+            "if item == target {",
+            "return i",
+            "}",
+            "i += 1",
+            "}",
+            "return -1"
+          ]
+        },
+        {
+          "key": "Vec.reverse",
+          "name": "reverse",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.len == old(self.len)"
+          ],
+          "body_stmts": [
+            "var left = 0",
+            "var right = self.len - 1",
+            "while left < right {",
+            "self.buf.swap_at(left, right)!",
+            "left += 1",
+            "right -= 1",
+            "}",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "Vec.sort_asc",
+          "name": "sort_asc",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.len == old(self.len)"
+          ],
+          "body_stmts": [
+            "var i = 1",
+            "while i < self.len {",
+            "val key_val = self.buf.read_at(i)!",
+            "var j = i - 1",
+            "var moving = 1",
+            "while j >= 0 && moving == 1 {",
+            "val cur = self.buf.read_at(j)!",
+            "if cur > key_val {",
+            "self.buf.write_at(j + 1, cur)!",
+            "j -= 1",
+            "} else {",
+            "moving = 0",
+            "}",
+            "}",
+            "self.buf.write_at(j + 1, key_val)!",
+            "i += 1",
+            "}",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "Vec.binary_search",
+          "name": "binary_search",
+          "struct_owner": "Vec",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Vec",
+              "mode": "borrow"
+            },
+            {
+              "name": "target",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= -1 && result < self.len"
+          ],
+          "body_stmts": [
+            "var low = 0",
+            "var high = self.len - 1",
+            "while low <= high {",
+            "val mid = low + (high - low) / 2",
+            "val mid_val = self.buf.read_at(mid)!",
+            "if mid_val == target {",
+            "return mid",
+            "}",
+            "if mid_val < target {",
+            "low = mid + 1",
+            "} else {",
+            "high = mid - 1",
+            "}",
+            "}",
+            "return -1"
+          ]
         }
       ],
-      "canonical_ast_sha256": "561726d648b80727"
+      "canonical_ast_sha256": "4b2f97b7bba4400e"
     },
     "std::collections::vec_deque": {
       "module_id": "std::collections::vec_deque",
       "module_decl": "std_collections_vec_deque",
       "jni_rel": "collections/vec_deque.jni",
-      "jni_abi_hash": "37c15faae69d0cfa",
+      "jni_abi_hash": "af092a8b1a203967",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -9502,15 +9924,258 @@
             "self.len = 0",
             "return 0"
           ]
+        },
+        {
+          "key": "VecDeque.front",
+          "name": "front",
+          "struct_owner": "VecDeque",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VecDeque",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "DequeError",
+          "effects": [],
+          "requires": [
+            "self.len > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val item = self.buf.read_at(self.head)?",
+            "return item"
+          ]
+        },
+        {
+          "key": "VecDeque.back",
+          "name": "back",
+          "struct_owner": "VecDeque",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VecDeque",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "DequeError",
+          "effects": [],
+          "requires": [
+            "self.len > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val phys = (self.head + self.len - 1) % self.buf.cap",
+            "val item = self.buf.read_at(phys)?",
+            "return item"
+          ]
+        },
+        {
+          "key": "VecDeque.set",
+          "name": "set",
+          "struct_owner": "VecDeque",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VecDeque",
+              "mode": "mut"
+            },
+            {
+              "name": "logical_idx",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "DequeError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "logical_idx >= 0 && logical_idx < self.len"
+          ],
+          "ensures": [
+            "self.len == old(self.len)"
+          ],
+          "body_stmts": [
+            "val phys = (self.head + logical_idx) % self.buf.cap",
+            "self.buf.write_at(phys, val)?",
+            "return val"
+          ]
+        },
+        {
+          "key": "VecDeque.swap",
+          "name": "swap",
+          "struct_owner": "VecDeque",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VecDeque",
+              "mode": "mut"
+            },
+            {
+              "name": "idx_a",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "idx_b",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "DequeError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "idx_a >= 0 && idx_a < self.len && idx_b >= 0 && idx_b < self.len"
+          ],
+          "ensures": [
+            "self.len == old(self.len)"
+          ],
+          "body_stmts": [
+            "val phys_a = (self.head + idx_a) % self.buf.cap",
+            "val phys_b = (self.head + idx_b) % self.buf.cap",
+            "self.buf.swap_at(phys_a, phys_b)?",
+            "return 0"
+          ]
+        },
+        {
+          "key": "VecDeque.truncate",
+          "name": "truncate",
+          "struct_owner": "VecDeque",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VecDeque",
+              "mode": "mut"
+            },
+            {
+              "name": "new_len",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "DequeError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "new_len >= 0 && new_len <= self.len"
+          ],
+          "ensures": [
+            "self.len == new_len"
+          ],
+          "body_stmts": [
+            "self.len = new_len",
+            "if self.len == 0 {",
+            "self.head = 0",
+            "}",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "VecDeque.contains",
+          "name": "contains",
+          "struct_owner": "VecDeque",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VecDeque",
+              "mode": "borrow"
+            },
+            {
+              "name": "target",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "var i = 0",
+            "while i < self.len {",
+            "val phys = (self.head + i) % self.buf.cap",
+            "val item = self.buf.read_at(phys)!",
+            "if item == target {",
+            "return true",
+            "}",
+            "i += 1",
+            "}",
+            "return false"
+          ]
+        },
+        {
+          "key": "VecDeque.make_contiguous",
+          "name": "make_contiguous",
+          "struct_owner": "VecDeque",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VecDeque",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "DequeError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.head == 0 && self.len == old(self.len)"
+          ],
+          "body_stmts": [
+            "if self.head == 0 {",
+            "return self.len",
+            "}",
+            "if self.len == 0 {",
+            "self.head = 0",
+            "return 0",
+            "}",
+            "var new_buf = RawBuf.new(self.buf.cap)?",
+            "var i = 0",
+            "while i < self.len {",
+            "val phys = (self.head + i) % self.buf.cap",
+            "val item = self.buf.read_at(phys)?",
+            "new_buf.write_at(i, item)?",
+            "i += 1",
+            "}",
+            "self.buf.release()",
+            "self.buf = new_buf",
+            "self.head = 0",
+            "return self.len"
+          ]
         }
       ],
-      "canonical_ast_sha256": "10e33de046e0a0c6"
+      "canonical_ast_sha256": "ce775ab55b4d4c4d"
     },
     "std::collections::hash_map": {
       "module_id": "std::collections::hash_map",
       "module_decl": "std_collections_hash_map",
       "jni_rel": "collections/hash_map.jni",
-      "jni_abi_hash": "f692dbefe1b87bf0",
+      "jni_abi_hash": "33fb9afd2d231e5d",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -9941,15 +10606,311 @@
             "self.tombstones = 0",
             "return 0"
           ]
+        },
+        {
+          "key": "HashMap.clear",
+          "name": "clear",
+          "struct_owner": "HashMap",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "HashMap",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.len == 0 && self.tombstones == 0"
+          ],
+          "body_stmts": [
+            "if self.cap > 0 {",
+            "self.buf.fill_range(0, self.cap * 3, 0)!",
+            "}",
+            "self.len = 0",
+            "self.tombstones = 0",
+            "return 0"
+          ]
+        },
+        {
+          "key": "HashMap.reserve",
+          "name": "reserve",
+          "struct_owner": "HashMap",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "HashMap",
+              "mode": "mut"
+            },
+            {
+              "name": "additional",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MapError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "additional >= 0 && self.len + additional <= 196608"
+          ],
+          "ensures": [
+            "self.len == old(self.len) && (self.len + additional) * 4 <= self.cap * 3"
+          ],
+          "body_stmts": [
+            "val needed = self.len + additional",
+            "if needed == 0 {",
+            "return self.cap",
+            "}",
+            "if needed * 4 <= self.cap * 3 && (needed + self.tombstones) * 4 <= self.cap * 3 {",
+            "return self.cap",
+            "}",
+            "var target_cap = if self.cap < 8 { 8 } else { self.cap }",
+            "while needed * 4 > target_cap * 3 {",
+            "target_cap = target_cap * 2",
+            "}",
+            "if target_cap > 262144 {",
+            "target_cap = 262144",
+            "}",
+            "self.rehash_to(target_cap)?",
+            "return self.cap"
+          ]
+        },
+        {
+          "key": "HashMap.get_or_default",
+          "name": "get_or_default",
+          "struct_owner": "HashMap",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "HashMap",
+              "mode": "borrow"
+            },
+            {
+              "name": "key",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "default_val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.cap == 0 || self.len == 0 {",
+            "return default_val",
+            "}",
+            "var idx = ((key * 1103515245 + 12345) % self.cap + self.cap) % self.cap",
+            "var steps = 0",
+            "while steps < self.cap {",
+            "val st = self.buf.read_at(idx * 3)!",
+            "if st == 0 {",
+            "return default_val",
+            "}",
+            "if st == 1 {",
+            "val cur_k = self.buf.read_at(idx * 3 + 1)!",
+            "if cur_k == key {",
+            "val v = self.buf.read_at(idx * 3 + 2)!",
+            "return v",
+            "}",
+            "}",
+            "idx = (idx + 1) % self.cap",
+            "steps += 1",
+            "}",
+            "return default_val"
+          ]
+        },
+        {
+          "key": "HashMap.try_insert",
+          "name": "try_insert",
+          "struct_owner": "HashMap",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "HashMap",
+              "mode": "mut"
+            },
+            {
+              "name": "key",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "MapError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "self.len < 196608"
+          ],
+          "ensures": [
+            "self.len >= old(self.len)"
+          ],
+          "body_stmts": [
+            "if self.contains_key(key) {",
+            "return false",
+            "}",
+            "self.insert(key, val)?",
+            "return true"
+          ]
+        },
+        {
+          "key": "HashMap.upsert_add",
+          "name": "upsert_add",
+          "struct_owner": "HashMap",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "HashMap",
+              "mode": "mut"
+            },
+            {
+              "name": "key",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "delta",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MapError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "self.len < 196608"
+          ],
+          "ensures": [
+            "self.len >= old(self.len)"
+          ],
+          "body_stmts": [
+            "val cur = self.get_or_default(key, 0)",
+            "val next_val = cur + delta",
+            "self.insert(key, next_val)?",
+            "return next_val"
+          ]
+        },
+        {
+          "key": "HashMap.shrink_to_fit",
+          "name": "shrink_to_fit",
+          "struct_owner": "HashMap",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "HashMap",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "MapError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.len == old(self.len) && self.tombstones == 0"
+          ],
+          "body_stmts": [
+            "if self.len == 0 {",
+            "self.buf.release()",
+            "self.cap = 0",
+            "self.tombstones = 0",
+            "return 0",
+            "}",
+            "var target_cap = 8",
+            "while self.len * 4 > target_cap * 3 {",
+            "target_cap = target_cap * 2",
+            "}",
+            "if target_cap < self.cap || self.tombstones > 0 {",
+            "self.rehash_to(target_cap)?",
+            "}",
+            "return self.cap"
+          ]
+        },
+        {
+          "key": "HashMap.equals",
+          "name": "equals",
+          "struct_owner": "HashMap",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "HashMap",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "HashMap",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.len != other.len {",
+            "return false",
+            "}",
+            "var b = 0",
+            "while b < self.cap {",
+            "val st = self.buf.read_at(b * 3)!",
+            "if st == 1 {",
+            "val k = self.buf.read_at(b * 3 + 1)!",
+            "val v = self.buf.read_at(b * 3 + 2)!",
+            "if !other.contains_key(k) {",
+            "return false",
+            "}",
+            "val ov = other.get(k)!",
+            "if ov != v {",
+            "return false",
+            "}",
+            "}",
+            "b += 1",
+            "}",
+            "return true"
+          ]
         }
       ],
-      "canonical_ast_sha256": "b91a65d175c04fce"
+      "canonical_ast_sha256": "9eb67b446debf361"
     },
     "std::collections::lru_cache": {
       "module_id": "std::collections::lru_cache",
       "module_decl": "std_collections_lru_cache",
       "jni_rel": "collections/lru_cache.jni",
-      "jni_abi_hash": "99fca3c5537b690e",
+      "jni_abi_hash": "5991f5a87f2cb42d",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -10038,7 +10999,7 @@
             "Mutate"
           ],
           "requires": [
-            "slot >= 0 && slot < self.len"
+            "slot >= 0 && slot < self.capacity"
           ],
           "ensures": [
             "self.head == slot && self.len == old(self.len)"
@@ -10105,7 +11066,7 @@
           ],
           "body_stmts": [
             "var s = 0",
-            "while s < self.len {",
+            "while s < self.capacity {",
             "val active = self.buf.read_at(s * 5)?",
             "if active == 1 {",
             "val cur_k = self.buf.read_at(s * 5 + 1)?",
@@ -10118,7 +11079,16 @@
             "s += 1",
             "}",
             "if self.len < self.capacity {",
-            "val new_s = self.len",
+            "var new_s = 0",
+            "var found = 0",
+            "while new_s < self.capacity && found == 0 {",
+            "val slot_active = self.buf.read_at(new_s * 5)?",
+            "if slot_active == 0 {",
+            "found = 1",
+            "} else {",
+            "new_s += 1",
+            "}",
+            "}",
             "self.buf.write_at(new_s * 5, 1)?",
             "self.buf.write_at(new_s * 5 + 1, key)?",
             "self.buf.write_at(new_s * 5 + 2, val)?",
@@ -10173,7 +11143,7 @@
           ],
           "body_stmts": [
             "var s = 0",
-            "while s < self.len {",
+            "while s < self.capacity {",
             "val active = self.buf.read_at(s * 5)?",
             "if active == 1 {",
             "val cur_k = self.buf.read_at(s * 5 + 1)?",
@@ -10216,7 +11186,7 @@
           "ensures": [],
           "body_stmts": [
             "var s = 0",
-            "while s < self.len {",
+            "while s < self.capacity {",
             "val active = self.buf.read_at(s * 5)?",
             "if active == 1 {",
             "val cur_k = self.buf.read_at(s * 5 + 1)?",
@@ -10258,15 +11228,224 @@
             "self.tail = -1",
             "return 0"
           ]
+        },
+        {
+          "key": "LruCache.is_full",
+          "name": "is_full",
+          "struct_owner": "LruCache",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "LruCache",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.len == self.capacity)"
+          ],
+          "body_stmts": [
+            "return self.len == self.capacity"
+          ]
+        },
+        {
+          "key": "LruCache.contains_key",
+          "name": "contains_key",
+          "struct_owner": "LruCache",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "LruCache",
+              "mode": "borrow"
+            },
+            {
+              "name": "key",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.len == 0 || self.buf.cap == 0 {",
+            "return false",
+            "}",
+            "var s = 0",
+            "while s < self.capacity {",
+            "val active = self.buf.read_at(s * 5)!",
+            "if active == 1 {",
+            "val cur_k = self.buf.read_at(s * 5 + 1)!",
+            "if cur_k == key {",
+            "return true",
+            "}",
+            "}",
+            "s += 1",
+            "}",
+            "return false"
+          ]
+        },
+        {
+          "key": "LruCache.peek_mru_key",
+          "name": "peek_mru_key",
+          "struct_owner": "LruCache",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "LruCache",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "LruError",
+          "effects": [],
+          "requires": [
+            "self.len > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val k = self.buf.read_at(self.head * 5 + 1)?",
+            "return k"
+          ]
+        },
+        {
+          "key": "LruCache.peek_lru_key",
+          "name": "peek_lru_key",
+          "struct_owner": "LruCache",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "LruCache",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "LruError",
+          "effects": [],
+          "requires": [
+            "self.len > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val k = self.buf.read_at(self.tail * 5 + 1)?",
+            "return k"
+          ]
+        },
+        {
+          "key": "LruCache.clear",
+          "name": "clear",
+          "struct_owner": "LruCache",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "LruCache",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.len == 0"
+          ],
+          "body_stmts": [
+            "if self.buf.cap > 0 {",
+            "self.buf.fill_range(0, self.buf.cap, 0)!",
+            "}",
+            "self.len = 0",
+            "self.head = -1",
+            "self.tail = -1",
+            "self.mru_key = 0",
+            "return 0"
+          ]
+        },
+        {
+          "key": "LruCache.remove",
+          "name": "remove",
+          "struct_owner": "LruCache",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "LruCache",
+              "mode": "mut"
+            },
+            {
+              "name": "key",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "LruError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.len > 0"
+          ],
+          "ensures": [
+            "self.len == old(self.len) - 1"
+          ],
+          "body_stmts": [
+            "var s = 0",
+            "while s < self.capacity {",
+            "val active = self.buf.read_at(s * 5)?",
+            "if active == 1 {",
+            "val cur_k = self.buf.read_at(s * 5 + 1)?",
+            "if cur_k == key {",
+            "val v = self.buf.read_at(s * 5 + 2)?",
+            "val prev_s = self.buf.read_at(s * 5 + 3)?",
+            "val next_s = self.buf.read_at(s * 5 + 4)?",
+            "if prev_s >= 0 {",
+            "self.buf.write_at(prev_s * 5 + 4, next_s)?",
+            "} else {",
+            "self.head = next_s",
+            "}",
+            "if next_s >= 0 {",
+            "self.buf.write_at(next_s * 5 + 3, prev_s)?",
+            "} else {",
+            "self.tail = prev_s",
+            "}",
+            "self.buf.write_at(s * 5, 0)?",
+            "self.buf.write_at(s * 5 + 3, -1)?",
+            "self.buf.write_at(s * 5 + 4, -1)?",
+            "self.len -= 1",
+            "if self.head >= 0 {",
+            "val head_k = self.buf.read_at(self.head * 5 + 1)?",
+            "self.mru_key = head_k",
+            "} else {",
+            "self.mru_key = 0",
+            "}",
+            "return v",
+            "}",
+            "}",
+            "s += 1",
+            "}",
+            "raise LruError.KeyNotFound"
+          ]
         }
       ],
-      "canonical_ast_sha256": "c88934e0861885f2"
+      "canonical_ast_sha256": "7fc0bc39522c353d"
     },
     "std::str::str_view": {
       "module_id": "std::str::str_view",
       "module_decl": "std_str_str_view",
       "jni_rel": "str/str_view.jni",
-      "jni_abi_hash": "b1072deee797f52d",
+      "jni_abi_hash": "f4e2bd33e1536a02",
       "imports": [],
       "functions": [
         {
@@ -10506,15 +11685,286 @@
           "body_stmts": [
             "return raw.sub_str(self.start, self.len)"
           ]
+        },
+        {
+          "key": "StrSliceView.from_str",
+          "name": "from_str",
+          "struct_owner": "StrSliceView",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "StrSliceView",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.start == 0 && result.len == s.len() && result.source_cap == s.len()"
+          ],
+          "body_stmts": [
+            "val n = s.len()",
+            "return StrSliceView { start: 0, len: n, source_cap: n }"
+          ]
+        },
+        {
+          "key": "StrSliceView.reset_full",
+          "name": "reset_full",
+          "struct_owner": "StrSliceView",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StrSliceView",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.start == 0 && self.len == self.source_cap && result == self.len"
+          ],
+          "body_stmts": [
+            "self.start = 0",
+            "self.len = self.source_cap",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "StrSliceView.equals_slice",
+          "name": "equals_slice",
+          "struct_owner": "StrSliceView",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StrSliceView",
+              "mode": "borrow"
+            },
+            {
+              "name": "raw",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "target",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "StrError",
+          "effects": [],
+          "requires": [
+            "raw.len() == self.source_cap"
+          ],
+          "ensures": [
+            "!result || self.len == target.len()"
+          ],
+          "body_stmts": [
+            "if self.len != target.len() {",
+            "return false",
+            "}",
+            "val sub = raw.sub_str(self.start, self.len)",
+            "return sub.eq_str(target)"
+          ]
+        },
+        {
+          "key": "StrSliceView.starts_with",
+          "name": "starts_with",
+          "struct_owner": "StrSliceView",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StrSliceView",
+              "mode": "borrow"
+            },
+            {
+              "name": "raw",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "prefix",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "StrError",
+          "effects": [],
+          "requires": [
+            "raw.len() == self.source_cap"
+          ],
+          "ensures": [
+            "!result || prefix.len() <= self.len"
+          ],
+          "body_stmts": [
+            "val plen = prefix.len()",
+            "if plen > self.len {",
+            "return false",
+            "}",
+            "val sub = raw.sub_str(self.start, plen)",
+            "return sub.eq_str(prefix)"
+          ]
+        },
+        {
+          "key": "StrSliceView.ends_with",
+          "name": "ends_with",
+          "struct_owner": "StrSliceView",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StrSliceView",
+              "mode": "borrow"
+            },
+            {
+              "name": "raw",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "suffix",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "StrError",
+          "effects": [],
+          "requires": [
+            "raw.len() == self.source_cap"
+          ],
+          "ensures": [
+            "!result || suffix.len() <= self.len"
+          ],
+          "body_stmts": [
+            "val slen = suffix.len()",
+            "if slen > self.len {",
+            "return false",
+            "}",
+            "val sub = raw.sub_str(self.start + self.len - slen, slen)",
+            "return sub.eq_str(suffix)"
+          ]
+        },
+        {
+          "key": "StrSliceView.take_prefix",
+          "name": "take_prefix",
+          "struct_owner": "StrSliceView",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StrSliceView",
+              "mode": "mut"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "StrSliceView",
+          "err_ty": "StrError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "count >= 0 && count <= self.len"
+          ],
+          "ensures": [
+            "result.len == count && self.len == old(self.len) - count && self.start == old(self.start) + count"
+          ],
+          "body_stmts": [
+            "val head = StrSliceView { start: self.start, len: count, source_cap: self.source_cap }",
+            "self.start += count",
+            "self.len -= count",
+            "return head"
+          ]
+        },
+        {
+          "key": "StrSliceView.take_suffix",
+          "name": "take_suffix",
+          "struct_owner": "StrSliceView",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StrSliceView",
+              "mode": "mut"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "StrSliceView",
+          "err_ty": "StrError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "count >= 0 && count <= self.len"
+          ],
+          "ensures": [
+            "result.len == count && self.len == old(self.len) - count && result.start == self.start + self.len"
+          ],
+          "body_stmts": [
+            "val new_len = self.len - count",
+            "val tail = StrSliceView { start: self.start + new_len, len: count, source_cap: self.source_cap }",
+            "self.len = new_len",
+            "return tail"
+          ]
+        },
+        {
+          "key": "StrSliceView.to_sso_string",
+          "name": "to_sso_string",
+          "struct_owner": "StrSliceView",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StrSliceView",
+              "mode": "borrow"
+            },
+            {
+              "name": "raw",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "String",
+          "err_ty": "StrError",
+          "effects": [],
+          "requires": [
+            "raw.len() == self.source_cap"
+          ],
+          "ensures": [
+            "result.len() == self.len"
+          ],
+          "body_stmts": [
+            "val sub = raw.sub_str(self.start, self.len)",
+            "return String.from_str(sub)"
+          ]
         }
       ],
-      "canonical_ast_sha256": "543b92dc86341382"
+      "canonical_ast_sha256": "0a3d3c36955b785b"
     },
     "std::str::string_buf": {
       "module_id": "std::str::string_buf",
       "module_decl": "std_str_string_buf",
       "jni_rel": "str/string_buf.jni",
-      "jni_abi_hash": "b8294e208f73e013",
+      "jni_abi_hash": "15c43ea9fbda7ae0",
       "imports": [
         "std::rt::intrinsics",
         "std::mem::raw_buf"
@@ -10912,15 +12362,324 @@
             "self.len = 0",
             "return 0"
           ]
+        },
+        {
+          "key": "StringBuf.is_empty",
+          "name": "is_empty",
+          "struct_owner": "StringBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StringBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.len == 0)"
+          ],
+          "body_stmts": [
+            "return self.len == 0"
+          ]
+        },
+        {
+          "key": "StringBuf.clear",
+          "name": "clear",
+          "struct_owner": "StringBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StringBuf",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.len == 0 && self.buf.cap == old(self.buf.cap) && result == 0"
+          ],
+          "body_stmts": [
+            "self.len = 0",
+            "return 0"
+          ]
+        },
+        {
+          "key": "StringBuf.reserve",
+          "name": "reserve",
+          "struct_owner": "StringBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StringBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "additional",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "StringError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "additional >= 0 && self.len + additional <= 1048576"
+          ],
+          "ensures": [
+            "self.buf.cap >= self.len + additional && self.len == old(self.len) && result == self.buf.cap"
+          ],
+          "body_stmts": [
+            "val target = self.len + additional",
+            "if target > self.buf.cap {",
+            "self.buf.grow(target)?",
+            "}",
+            "return self.buf.cap"
+          ]
+        },
+        {
+          "key": "StringBuf.pop_byte",
+          "name": "pop_byte",
+          "struct_owner": "StringBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StringBuf",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "StringError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.len > 0"
+          ],
+          "ensures": [
+            "self.len == old(self.len) - 1 && result >= 0 && result <= 127"
+          ],
+          "body_stmts": [
+            "val last_idx = self.len - 1",
+            "val b = self.buf.read_at(last_idx)?",
+            "self.len = last_idx",
+            "return b"
+          ]
+        },
+        {
+          "key": "StringBuf.push_i64",
+          "name": "push_i64",
+          "struct_owner": "StringBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StringBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "StringError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "self.len + 21 <= 1048576"
+          ],
+          "ensures": [
+            "self.len > old(self.len) && self.len <= old(self.len) + 21 && result == self.len"
+          ],
+          "body_stmts": [
+            "if self.len + 21 > self.buf.cap {",
+            "self.buf.grow(self.len + 21)?",
+            "}",
+            "self.len = rt_raw_put_i64(self.buf.ptr, self.len, val)",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "StringBuf.push_hex_u32",
+          "name": "push_hex_u32",
+          "struct_owner": "StringBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StringBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "digits",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "StringError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "digits >= 1 && digits <= 8",
+            "self.len + digits <= 1048576"
+          ],
+          "ensures": [
+            "self.len == old(self.len) + digits && result == self.len"
+          ],
+          "body_stmts": [
+            "if self.len + digits > self.buf.cap {",
+            "self.buf.grow(self.len + digits)?",
+            "}",
+            "self.len = rt_raw_put_hex_u32(self.buf.ptr, self.len, val, digits)",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "StringBuf.replace_byte",
+          "name": "replace_byte",
+          "struct_owner": "StringBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StringBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "from_byte",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "to_byte",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "StringError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "from_byte >= 0 && from_byte <= 127 && to_byte >= 0 && to_byte <= 127"
+          ],
+          "ensures": [
+            "self.len == old(self.len) && result >= 0 && result <= self.len"
+          ],
+          "body_stmts": [
+            "var count = 0",
+            "var i = 0",
+            "while i < self.len {",
+            "val b = self.buf.read_at(i)?",
+            "if b == from_byte {",
+            "self.buf.write_at(i, to_byte)?",
+            "count += 1",
+            "}",
+            "i += 1",
+            "}",
+            "return count"
+          ]
+        },
+        {
+          "key": "StringBuf.to_ascii_lowercase",
+          "name": "to_ascii_lowercase",
+          "struct_owner": "StringBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StringBuf",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.len == old(self.len) && result == self.len"
+          ],
+          "body_stmts": [
+            "var i = 0",
+            "while i < self.len {",
+            "val b = rt_raw_get(self.buf.ptr, i)",
+            "if b >= 65 && b <= 90 {",
+            "val _ = rt_raw_set(self.buf.ptr, i, b + 32)",
+            "}",
+            "i += 1",
+            "}",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "StringBuf.to_ascii_uppercase",
+          "name": "to_ascii_uppercase",
+          "struct_owner": "StringBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "StringBuf",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.len == old(self.len) && result == self.len"
+          ],
+          "body_stmts": [
+            "var i = 0",
+            "while i < self.len {",
+            "val b = rt_raw_get(self.buf.ptr, i)",
+            "if b >= 97 && b <= 122 {",
+            "val _ = rt_raw_set(self.buf.ptr, i, b - 32)",
+            "}",
+            "i += 1",
+            "}",
+            "return self.len"
+          ]
         }
       ],
-      "canonical_ast_sha256": "d83933088d2a0698"
+      "canonical_ast_sha256": "f1a3d896a4cea20e"
     },
     "std::str::fmt": {
       "module_id": "std::str::fmt",
       "module_decl": "std_str_fmt",
       "jni_rel": "str/fmt.jni",
-      "jni_abi_hash": "94f67a03c0e1abd2",
+      "jni_abi_hash": "c774b2bea4317985",
       "imports": [
         "std::rt::intrinsics",
         "std::mem::raw_buf"
@@ -11752,9 +13511,227 @@
             "self.arena_mark = -1",
             "return 0"
           ]
+        },
+        {
+          "key": "FmtBuffer.is_empty",
+          "name": "is_empty",
+          "struct_owner": "FmtBuffer",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FmtBuffer",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.len == 0)"
+          ],
+          "body_stmts": [
+            "return self.len == 0"
+          ]
+        },
+        {
+          "key": "FmtBuffer.remaining_capacity",
+          "name": "remaining_capacity",
+          "struct_owner": "FmtBuffer",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FmtBuffer",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.cap - self.len && result >= 0"
+          ],
+          "body_stmts": [
+            "return self.cap - self.len"
+          ]
+        },
+        {
+          "key": "FmtBuffer.put_ascii_byte",
+          "name": "put_ascii_byte",
+          "struct_owner": "FmtBuffer",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FmtBuffer",
+              "mode": "mut"
+            },
+            {
+              "name": "ch",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FmtError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.len + 1 <= self.cap"
+          ],
+          "ensures": [
+            "self.len == old(self.len) + 1 && result == self.len"
+          ],
+          "body_stmts": [
+            "self.len = rt_raw_put_ascii_byte(self.buf.ptr, self.len, ch)",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "FmtBuffer.put_repeat_byte",
+          "name": "put_repeat_byte",
+          "struct_owner": "FmtBuffer",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FmtBuffer",
+              "mode": "mut"
+            },
+            {
+              "name": "ch",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FmtError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "count >= 0 && self.len + count <= self.cap"
+          ],
+          "ensures": [
+            "self.len == old(self.len) + count && result == self.len"
+          ],
+          "body_stmts": [
+            "if count > 0 {",
+            "val _ = rt_raw_fill(self.buf.ptr, self.len, count, ch)",
+            "self.len += count",
+            "}",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "FmtBuffer.put_pad_left_str",
+          "name": "put_pad_left_str",
+          "struct_owner": "FmtBuffer",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FmtBuffer",
+              "mode": "mut"
+            },
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "width",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "pad_ch",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FmtError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "width >= 0 && self.len + width <= self.cap && self.len + s.len() <= self.cap"
+          ],
+          "ensures": [
+            "self.len >= old(self.len) + s.len() && self.len >= old(self.len) + width && result == self.len"
+          ],
+          "body_stmts": [
+            "val slen = s.len()",
+            "if width > slen {",
+            "val pad_cnt = width - slen",
+            "val _ = rt_raw_fill(self.buf.ptr, self.len, pad_cnt, pad_ch)",
+            "self.len += pad_cnt",
+            "}",
+            "self.len = rt_raw_put_str(self.buf.ptr, self.len, s)",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "FmtBuffer.put_pad_right_str",
+          "name": "put_pad_right_str",
+          "struct_owner": "FmtBuffer",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FmtBuffer",
+              "mode": "mut"
+            },
+            {
+              "name": "s",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "width",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "pad_ch",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "FmtError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "width >= 0 && self.len + width <= self.cap && self.len + s.len() <= self.cap"
+          ],
+          "ensures": [
+            "self.len >= old(self.len) + s.len() && self.len >= old(self.len) + width && result == self.len"
+          ],
+          "body_stmts": [
+            "val slen = s.len()",
+            "self.len = rt_raw_put_str(self.buf.ptr, self.len, s)",
+            "if width > slen {",
+            "val pad_cnt = width - slen",
+            "val _ = rt_raw_fill(self.buf.ptr, self.len, pad_cnt, pad_ch)",
+            "self.len += pad_cnt",
+            "}",
+            "return self.len"
+          ]
         }
       ],
-      "canonical_ast_sha256": "3e525b0af84afe77"
+      "canonical_ast_sha256": "48f7e3f2a58318ed"
     },
     "std::str::chars": {
       "module_id": "std::str::chars",
@@ -12866,7 +14843,7 @@
       "module_id": "std::io::cursor",
       "module_decl": "std_io_cursor",
       "jni_rel": "io/cursor.jni",
-      "jni_abi_hash": "3d1b26c95e675c04",
+      "jni_abi_hash": "559f2926c220c0ff",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -13070,6 +15047,175 @@
           ]
         },
         {
+          "key": "IoCursor.is_eof",
+          "name": "is_eof",
+          "struct_owner": "IoCursor",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IoCursor",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.pos == self.filled)"
+          ],
+          "body_stmts": [
+            "return self.pos == self.filled"
+          ]
+        },
+        {
+          "key": "IoCursor.seek_relative",
+          "name": "seek_relative",
+          "struct_owner": "IoCursor",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IoCursor",
+              "mode": "mut"
+            },
+            {
+              "name": "delta",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CursorError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.pos + delta >= 0 && self.pos + delta <= self.filled"
+          ],
+          "ensures": [
+            "self.pos == old(self.pos) + delta && result == self.pos"
+          ],
+          "body_stmts": [
+            "self.pos += delta",
+            "return self.pos"
+          ]
+        },
+        {
+          "key": "IoCursor.seek_to_end",
+          "name": "seek_to_end",
+          "struct_owner": "IoCursor",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IoCursor",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.pos == self.filled && result == self.pos"
+          ],
+          "body_stmts": [
+            "self.pos = self.filled",
+            "return self.pos"
+          ]
+        },
+        {
+          "key": "IoCursor.peek_word",
+          "name": "peek_word",
+          "struct_owner": "IoCursor",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IoCursor",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CursorError",
+          "effects": [],
+          "requires": [
+            "self.pos < self.filled"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val v = self.buf.read_at(self.pos)?",
+            "return v"
+          ]
+        },
+        {
+          "key": "IoCursor.truncate_filled",
+          "name": "truncate_filled",
+          "struct_owner": "IoCursor",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IoCursor",
+              "mode": "mut"
+            },
+            {
+              "name": "new_filled",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CursorError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "new_filled >= 0 && new_filled <= self.filled"
+          ],
+          "ensures": [
+            "self.filled == new_filled && self.pos <= self.filled && result == self.filled"
+          ],
+          "body_stmts": [
+            "self.filled = new_filled",
+            "if self.pos > new_filled {",
+            "self.pos = new_filled",
+            "}",
+            "return self.filled"
+          ]
+        },
+        {
+          "key": "IoCursor.clear",
+          "name": "clear",
+          "struct_owner": "IoCursor",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "IoCursor",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.pos == 0 && self.filled == 0 && result == 0"
+          ],
+          "body_stmts": [
+            "self.pos = 0",
+            "self.filled = 0",
+            "return 0"
+          ]
+        },
+        {
           "key": "IoCursor.drop_cursor",
           "name": "drop_cursor",
           "struct_owner": "IoCursor",
@@ -13099,17 +15245,35 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "59325a9cf7504cc9"
+      "canonical_ast_sha256": "f0c3136c48b51c80"
     },
     "std::io::buf_io": {
       "module_id": "std::io::buf_io",
       "module_decl": "std_io_buf_io",
       "jni_rel": "io/buf_io.jni",
-      "jni_abi_hash": "e93e00cfa5fc5185",
+      "jni_abi_hash": "58f4a1e0c8bb3d6f",
       "imports": [
         "std::mem::raw_buf"
       ],
       "functions": [
+        {
+          "key": "BufChannel.new",
+          "name": "new",
+          "struct_owner": "BufChannel",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "BufChannel",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.read_pos == 0 && result.write_pos == 0 && result.buf.cap == 0"
+          ],
+          "body_stmts": [
+            "val b = RawBuf { ptr: 0, cap: 0 }",
+            "return BufChannel { buf: b, read_pos: 0, write_pos: 0, flushed_count: 0 }"
+          ]
+        },
         {
           "key": "BufChannel.with_capacity",
           "name": "with_capacity",
@@ -13159,6 +15323,52 @@
           ],
           "body_stmts": [
             "return self.write_pos - self.read_pos"
+          ]
+        },
+        {
+          "key": "BufChannel.is_empty",
+          "name": "is_empty",
+          "struct_owner": "BufChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BufChannel",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.read_pos == self.write_pos)"
+          ],
+          "body_stmts": [
+            "return self.read_pos == self.write_pos"
+          ]
+        },
+        {
+          "key": "BufChannel.available_write_cap",
+          "name": "available_write_cap",
+          "struct_owner": "BufChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BufChannel",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.buf.cap - self.write_pos && result >= 0"
+          ],
+          "body_stmts": [
+            "return self.buf.cap - self.write_pos"
           ]
         },
         {
@@ -13229,6 +15439,63 @@
           ]
         },
         {
+          "key": "BufChannel.peek_frame",
+          "name": "peek_frame",
+          "struct_owner": "BufChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BufChannel",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "BufIoError",
+          "effects": [],
+          "requires": [
+            "self.read_pos < self.write_pos"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val v = self.buf.read_at(self.read_pos)?",
+            "return v"
+          ]
+        },
+        {
+          "key": "BufChannel.skip_frames",
+          "name": "skip_frames",
+          "struct_owner": "BufChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BufChannel",
+              "mode": "mut"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "BufIoError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "count >= 0 && self.read_pos + count <= self.write_pos"
+          ],
+          "ensures": [
+            "self.read_pos == old(self.read_pos) + count && result == self.write_pos - self.read_pos"
+          ],
+          "body_stmts": [
+            "self.read_pos += count",
+            "return self.write_pos - self.read_pos"
+          ]
+        },
+        {
           "key": "BufChannel.compact",
           "name": "compact",
           "struct_owner": "BufChannel",
@@ -13289,6 +15556,33 @@
           ]
         },
         {
+          "key": "BufChannel.clear_reset",
+          "name": "clear_reset",
+          "struct_owner": "BufChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BufChannel",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.read_pos == 0 && self.write_pos == 0 && result == 0"
+          ],
+          "body_stmts": [
+            "self.read_pos = 0",
+            "self.write_pos = 0",
+            "return 0"
+          ]
+        },
+        {
           "key": "BufChannel.drop_channel",
           "name": "drop_channel",
           "struct_owner": "BufChannel",
@@ -13318,13 +15612,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "dfcef2872bc6f4ee"
+      "canonical_ast_sha256": "b8676f233ef03864"
     },
     "std::io::path_buf": {
       "module_id": "std::io::path_buf",
       "module_decl": "std_io_path_buf",
       "jni_rel": "io/path_buf.jni",
-      "jni_abi_hash": "bae08cead7045d3a",
+      "jni_abi_hash": "8f2bdb70a40952ca",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -13376,6 +15670,52 @@
           ],
           "body_stmts": [
             "return self.depth"
+          ]
+        },
+        {
+          "key": "PathBuf.is_absolute",
+          "name": "is_absolute",
+          "struct_owner": "PathBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.is_abs == 1)"
+          ],
+          "body_stmts": [
+            "return self.is_abs == 1"
+          ]
+        },
+        {
+          "key": "PathBuf.is_empty",
+          "name": "is_empty",
+          "struct_owner": "PathBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.depth == 0)"
+          ],
+          "body_stmts": [
+            "return self.depth == 0"
           ]
         },
         {
@@ -13475,6 +15815,83 @@
           ]
         },
         {
+          "key": "PathBuf.root_segment",
+          "name": "root_segment",
+          "struct_owner": "PathBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "PathError",
+          "effects": [],
+          "requires": [
+            "self.depth > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val v = self.buf.read_at(0)?",
+            "return v"
+          ]
+        },
+        {
+          "key": "PathBuf.segment_at",
+          "name": "segment_at",
+          "struct_owner": "PathBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            },
+            {
+              "name": "idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "PathError",
+          "effects": [],
+          "requires": [
+            "idx >= 0 && idx < self.depth"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val v = self.buf.read_at(idx)?",
+            "return v"
+          ]
+        },
+        {
+          "key": "PathBuf.parent_segment",
+          "name": "parent_segment",
+          "struct_owner": "PathBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "PathError",
+          "effects": [],
+          "requires": [
+            "self.depth >= 2"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val v = self.buf.read_at(self.depth - 2)?",
+            "return v"
+          ]
+        },
+        {
           "key": "PathBuf.leaf_segment",
           "name": "leaf_segment",
           "struct_owner": "PathBuf",
@@ -13496,6 +15913,32 @@
           "body_stmts": [
             "val v = self.buf.read_at(self.depth - 1)?",
             "return v"
+          ]
+        },
+        {
+          "key": "PathBuf.clear",
+          "name": "clear",
+          "struct_owner": "PathBuf",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "PathBuf",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.depth == 0 && result == 0"
+          ],
+          "body_stmts": [
+            "self.depth = 0",
+            "return 0"
           ]
         },
         {
@@ -13527,13 +15970,13 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "bf7d66b8962cb6bb"
+      "canonical_ast_sha256": "7244d0fdf82cabe9"
     },
     "std::codec::varint": {
       "module_id": "std::codec::varint",
       "module_decl": "std_codec_varint",
       "jni_rel": "codec/varint.jni",
-      "jni_abi_hash": "a7710187275eda2a",
+      "jni_abi_hash": "6843d2496a14dce4",
       "imports": [
         "std::mem::raw_buf"
       ],
@@ -13592,6 +16035,84 @@
           ]
         },
         {
+          "key": "encoded_size_u64",
+          "name": "encoded_size_u64",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CodecError",
+          "effects": [],
+          "requires": [
+            "val >= 0"
+          ],
+          "ensures": [
+            "result >= 1 && result <= 10"
+          ],
+          "body_stmts": [
+            "var rem = val",
+            "var count = 1",
+            "while rem >= 128 {",
+            "rem = rem / 128",
+            "count += 1",
+            "}",
+            "return count"
+          ]
+        },
+        {
+          "key": "encoded_size_sint64",
+          "name": "encoded_size_sint64",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 1 && result <= 10"
+          ],
+          "body_stmts": [
+            "var rem = zigzag_encode(val)",
+            "var count = 1",
+            "while rem >= 128 {",
+            "rem = rem / 128",
+            "count += 1",
+            "}",
+            "return count"
+          ]
+        },
+        {
+          "key": "VarintStream.new",
+          "name": "new",
+          "struct_owner": "VarintStream",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "VarintStream",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.read_off == 0 && result.write_off == 0 && result.buf.cap == 0"
+          ],
+          "body_stmts": [
+            "val b = RawBuf { ptr: 0, cap: 0 }",
+            "return VarintStream { buf: b, read_off: 0, write_off: 0 }"
+          ]
+        },
+        {
           "key": "VarintStream.with_capacity",
           "name": "with_capacity",
           "struct_owner": "VarintStream",
@@ -13640,6 +16161,29 @@
           ],
           "body_stmts": [
             "return self.write_off - self.read_off"
+          ]
+        },
+        {
+          "key": "VarintStream.is_empty",
+          "name": "is_empty",
+          "struct_owner": "VarintStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VarintStream",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.read_off == self.write_off)"
+          ],
+          "body_stmts": [
+            "return self.read_off == self.write_off"
           ]
         },
         {
@@ -13734,6 +16278,123 @@
           ]
         },
         {
+          "key": "VarintStream.encode_sint64",
+          "name": "encode_sint64",
+          "struct_owner": "VarintStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VarintStream",
+              "mode": "mut"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CodecError",
+          "effects": [
+            "Mutate",
+            "AllocNative"
+          ],
+          "requires": [
+            "self.write_off + 10 <= 1048576"
+          ],
+          "ensures": [
+            "self.write_off > old(self.write_off) && result == self.write_off - old(self.write_off)"
+          ],
+          "body_stmts": [
+            "val zz = zigzag_encode(val)",
+            "val written = self.encode_u64(zz)?",
+            "return written"
+          ]
+        },
+        {
+          "key": "VarintStream.decode_sint64",
+          "name": "decode_sint64",
+          "struct_owner": "VarintStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VarintStream",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "CodecError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.read_off < self.write_off"
+          ],
+          "ensures": [
+            "self.read_off > old(self.read_off)"
+          ],
+          "body_stmts": [
+            "val raw = self.decode_u64()?",
+            "val decoded = zigzag_decode(raw)?",
+            "return decoded"
+          ]
+        },
+        {
+          "key": "VarintStream.rewind_read",
+          "name": "rewind_read",
+          "struct_owner": "VarintStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VarintStream",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.read_off == 0 && self.write_off == old(self.write_off) && result == 0"
+          ],
+          "body_stmts": [
+            "self.read_off = 0",
+            "return 0"
+          ]
+        },
+        {
+          "key": "VarintStream.clear",
+          "name": "clear",
+          "struct_owner": "VarintStream",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "VarintStream",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.read_off == 0 && self.write_off == 0 && result == 0"
+          ],
+          "body_stmts": [
+            "self.read_off = 0",
+            "self.write_off = 0",
+            "return 0"
+          ]
+        },
+        {
           "key": "VarintStream.drop_stream",
           "name": "drop_stream",
           "struct_owner": "VarintStream",
@@ -13763,7 +16424,7 @@
           ]
         }
       ],
-      "canonical_ast_sha256": "0a63f21a2d344fcd"
+      "canonical_ast_sha256": "0d825b607e7b3281"
     },
     "std::rand::seeded": {
       "module_id": "std::rand::seeded",

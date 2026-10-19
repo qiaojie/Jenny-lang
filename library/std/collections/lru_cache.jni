@@ -53,7 +53,7 @@ impl LruCache {
 
     pub fn promote_slot(mut self, slot: i64) -> i64 ! LruError
         effects [Mutate]
-        requires slot >= 0 && slot < self.len else LruError.KeyNotFound
+        requires slot >= 0 && slot < self.capacity else LruError.KeyNotFound
         ensures self.head == slot && self.len == old(self.len)
 
     pub fn put(mut self, key: i64, val: i64) -> i64 ! LruError
@@ -72,6 +72,30 @@ impl LruCache {
     pub fn drop_cache(mut self) -> i64
         effects [Mutate]
         ensures self.len == 0 && self.buf.cap == 0
+
+    pub fn is_full(self) -> bool
+        effects []
+        ensures result == (self.len == self.capacity)
+
+    pub fn contains_key(self, key: i64) -> bool
+        effects []
+
+    pub fn peek_mru_key(self) -> i64 ! LruError
+        effects []
+        requires self.len > 0 else LruError.KeyNotFound
+
+    pub fn peek_lru_key(self) -> i64 ! LruError
+        effects []
+        requires self.len > 0 else LruError.KeyNotFound
+
+    pub fn clear(mut self) -> i64
+        effects [Mutate]
+        ensures self.len == 0
+
+    pub fn remove(mut self, key: i64) -> i64 ! LruError
+        effects [Mutate]
+        requires self.len > 0 else LruError.KeyNotFound
+        ensures self.len == old(self.len) - 1
 }
 
 @example("EX-STD-LRU-01: LruCache MRU promotion, bounded LRU tail eviction, and zero-leak drop") {
@@ -104,6 +128,35 @@ impl LruCache {
     var cache = LruCache.new(2)!
     val e1 = cache.get_promote(99)
     assert(e1 is Err(LruError.KeyNotFound))
+    cache.drop_cache()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-LRU-03: LruCache Stage 2 is_full, contains_key, peek_mru_key, peek_lru_key, remove, and clear") {
+    var cache = LruCache.new(3)!
+    assert(!cache.is_full())
+    cache.put(10, 100)!
+    cache.put(20, 200)!
+    cache.put(30, 300)!
+    assert(cache.is_full())
+    assert(cache.contains_key(20))
+    assert(!cache.contains_key(99))
+    assert(cache.peek_mru_key()! == 30)
+    assert(cache.peek_lru_key()! == 10)
+    val removed = cache.remove(20)!
+    assert(removed == 200)
+    assert(cache.len() == 2)
+    assert(!cache.is_full())
+    assert(!cache.contains_key(20))
+    assert(cache.peek_mru_key()! == 30)
+    assert(cache.peek_lru_key()! == 10)
+    cache.put(40, 400)!
+    assert(cache.is_full())
+    assert(cache.peek_mru_key()! == 40)
+    assert(cache.peek_lru_key()! == 10)
+    cache.clear()
+    assert(cache.len() == 0)
+    assert(!cache.contains_key(40))
     cache.drop_cache()
     assert(active_native_boxes() == 0)
 }

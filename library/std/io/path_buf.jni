@@ -35,6 +35,14 @@ impl PathBuf {
         effects []
         ensures result == self.depth && result >= 0
 
+    pub fn is_absolute(self) -> bool
+        effects []
+        ensures result == (self.is_abs == 1)
+
+    pub fn is_empty(self) -> bool
+        effects []
+        ensures result == (self.depth == 0)
+
     pub fn push_segment(mut self, seg_id: i64) -> i64 ! PathError
         effects [Mutate, AllocNative]
         requires seg_id > 0 else PathError.InvalidSegment
@@ -51,9 +59,25 @@ impl PathBuf {
         requires self.depth > 0 else PathError.TraversalEscape
         ensures self.depth == old(self.depth) - 1 && result == self.depth
 
+    pub fn root_segment(self) -> i64 ! PathError
+        effects []
+        requires self.depth > 0 else PathError.EmptyPath
+
+    pub fn segment_at(self, idx: i64) -> i64 ! PathError
+        effects []
+        requires idx >= 0 && idx < self.depth else PathError.EmptyPath
+
+    pub fn parent_segment(self) -> i64 ! PathError
+        effects []
+        requires self.depth >= 2 else PathError.EmptyPath
+
     pub fn leaf_segment(self) -> i64 ! PathError
         effects []
         requires self.depth > 0 else PathError.EmptyPath
+
+    pub fn clear(mut self) -> i64
+        effects [Mutate]
+        ensures self.depth == 0 && result == 0
 
     pub fn drop_path(mut self) -> i64
         effects [Mutate, AllocNative]
@@ -87,6 +111,31 @@ impl PathBuf {
     assert(e3 is Err(PathError.InvalidSegment))
     val e4 = p.push_segment(-5)
     assert(e4 is Err(PathError.InvalidSegment))
+    p.drop_path()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-PATH-03: PathBuf Stage 2 is_absolute, is_empty, root_segment, segment_at, parent_segment, and clear") {
+    var p = PathBuf.new(1)!
+    assert(p.is_absolute())
+    assert(p.is_empty())
+    val e_root = p.root_segment()
+    assert(e_root is Err(PathError.EmptyPath))
+    p.push_segment(101)!
+    assert(!p.is_empty())
+    assert(p.root_segment()! == 101)
+    val e_parent1 = p.parent_segment()
+    assert(e_parent1 is Err(PathError.EmptyPath))
+    p.push_segment(202)!
+    p.push_segment(303)!
+    assert(p.root_segment()! == 101)
+    assert(p.segment_at(1)! == 202)
+    assert(p.parent_segment()! == 202)
+    assert(p.leaf_segment()! == 303)
+    val e_oob = p.segment_at(3)
+    assert(e_oob is Err(PathError.EmptyPath))
+    assert(p.clear() == 0)
+    assert(p.is_empty() && p.depth() == 0)
     p.drop_path()
     assert(active_native_boxes() == 0)
 }

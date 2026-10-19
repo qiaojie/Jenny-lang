@@ -90,6 +90,36 @@ impl VecDeque {
     pub fn drop_deque(mut self) -> i64
         effects [Mutate, AllocNative]
         ensures self.len == 0 && self.buf.cap == 0 && self.head == 0
+
+    pub fn front(self) -> i64 ! DequeError
+        effects []
+        requires self.len > 0 else DequeError.EmptyDeque
+
+    pub fn back(self) -> i64 ! DequeError
+        effects []
+        requires self.len > 0 else DequeError.EmptyDeque
+
+    pub fn set(mut self, logical_idx: i64, val: i64) -> i64 ! DequeError
+        effects [Mutate]
+        requires logical_idx >= 0 && logical_idx < self.len else DequeError.IndexOutOfBounds
+        ensures self.len == old(self.len)
+
+    pub fn swap(mut self, idx_a: i64, idx_b: i64) -> i64 ! DequeError
+        effects [Mutate]
+        requires idx_a >= 0 && idx_a < self.len && idx_b >= 0 && idx_b < self.len else DequeError.IndexOutOfBounds
+        ensures self.len == old(self.len)
+
+    pub fn truncate(mut self, new_len: i64) -> i64 ! DequeError
+        effects [Mutate]
+        requires new_len >= 0 && new_len <= self.len else DequeError.IndexOutOfBounds
+        ensures self.len == new_len
+
+    pub fn contains(self, target: i64) -> bool
+        effects []
+
+    pub fn make_contiguous(mut self) -> i64 ! DequeError
+        effects [Mutate, AllocNative]
+        ensures self.head == 0 && self.len == old(self.len)
 }
 
 @example("EX-STD-DEQUE-01: VecDeque circular push_front, push_back, wrap-around 2x resize, and FIFO/LIFO pops") {
@@ -121,6 +151,32 @@ impl VecDeque {
     dq.push_back(42)!
     val e2 = dq.get(1)
     assert(e2 is Err(DequeError.IndexOutOfBounds))
+    dq.drop_deque()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-DEQUE-03: VecDeque Stage 2 front, back, set, swap, truncate, contains, and make_contiguous") {
+    var dq = VecDeque.with_capacity(4)!
+    dq.push_back(20)!
+    dq.push_back(30)!
+    dq.push_front(10)!
+    assert(dq.front()! == 10)
+    assert(dq.back()! == 30)
+    assert(dq.contains(20))
+    assert(!dq.contains(99))
+    dq.set(1, 25)!
+    assert(dq.get(1)! == 25)
+    dq.swap(0, 2)!
+    assert(dq.front()! == 30)
+    assert(dq.back()! == 10)
+    dq.make_contiguous()!
+    assert(dq.head == 0)
+    assert(dq.get(0)! == 30)
+    assert(dq.get(1)! == 25)
+    assert(dq.get(2)! == 10)
+    dq.truncate(2)!
+    assert(dq.len() == 2)
+    assert(dq.back()! == 25)
     dq.drop_deque()
     assert(active_native_boxes() == 0)
 }

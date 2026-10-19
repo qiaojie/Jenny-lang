@@ -136,6 +136,134 @@ impl Vec {
         self.len = 0;
         0
     }
+
+    pub fn first(&self) -> Result<i64, VecError> {
+        if self.len <= 0 {
+            return Err(VecError::EmptyVec);
+        }
+        Ok(self.buf.read_at(0)?)
+    }
+
+    pub fn last(&self) -> Result<i64, VecError> {
+        if self.len <= 0 {
+            return Err(VecError::EmptyVec);
+        }
+        Ok(self.buf.read_at(self.len - 1)?)
+    }
+
+    pub fn swap_remove(&mut self, idx: isize) -> Result<i64, VecError> {
+        if idx < 0 || idx >= self.len {
+            return Err(VecError::IndexOutOfBounds);
+        }
+        let removed = self.buf.read_at(idx)?;
+        let last_idx = self.len - 1;
+        if idx < last_idx {
+            let last_val = self.buf.read_at(last_idx)?;
+            self.buf.write_at(idx, last_val)?;
+        }
+        self.len -= 1;
+        Ok(removed)
+    }
+
+    pub fn swap(&mut self, idx_a: isize, idx_b: isize) -> Result<isize, VecError> {
+        if idx_a < 0 || idx_a >= self.len || idx_b < 0 || idx_b >= self.len {
+            return Err(VecError::IndexOutOfBounds);
+        }
+        self.buf.swap_at(idx_a, idx_b)?;
+        Ok(0)
+    }
+
+    pub fn truncate(&mut self, new_len: isize) -> Result<isize, VecError> {
+        if new_len < 0 || new_len > self.len {
+            return Err(VecError::IndexOutOfBounds);
+        }
+        self.len = new_len;
+        Ok(self.len)
+    }
+
+    pub fn resize(&mut self, new_len: isize, fill_val: i64) -> Result<isize, VecError> {
+        if !(0..=1_048_576).contains(&new_len) {
+            return Err(VecError::CapacityOverflow);
+        }
+        if new_len > self.len {
+            if new_len > self.buf.capacity() {
+                self.buf.grow(new_len)?;
+            }
+            self.buf.fill_range(self.len, new_len - self.len, fill_val)?;
+        }
+        self.len = new_len;
+        Ok(self.len)
+    }
+
+    pub fn fill(&mut self, val: i64) -> isize {
+        if self.len > 0 {
+            let _ = self.buf.fill_range(0, self.len, val);
+        }
+        self.len
+    }
+
+    pub fn contains(&self, target: i64) -> bool {
+        for i in 0..self.len {
+            if self.buf.read_at(i).unwrap() == target {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn index_of(&self, target: i64) -> isize {
+        for i in 0..self.len {
+            if self.buf.read_at(i).unwrap() == target {
+                return i;
+            }
+        }
+        -1
+    }
+
+    pub fn reverse(&mut self) -> isize {
+        let mut left = 0;
+        let mut right = self.len - 1;
+        while left < right {
+            let _ = self.buf.swap_at(left, right);
+            left += 1;
+            right -= 1;
+        }
+        self.len
+    }
+
+    pub fn sort_asc(&mut self) -> isize {
+        let mut i = 1;
+        while i < self.len {
+            let key_val = self.buf.read_at(i).unwrap();
+            let mut j = i - 1;
+            while j >= 0 && self.buf.read_at(j).unwrap() > key_val {
+                let cur = self.buf.read_at(j).unwrap();
+                let _ = self.buf.write_at(j + 1, cur);
+                j -= 1;
+            }
+            let _ = self.buf.write_at(j + 1, key_val);
+            i += 1;
+        }
+        self.len
+    }
+
+    pub fn binary_search(&self, target: i64) -> isize {
+        let mut low = 0;
+        let mut high = self.len - 1;
+        while low <= high {
+            let mid = low + (high - low) / 2;
+            let mid_val = self.buf.read_at(mid).unwrap();
+            if mid_val == target {
+                return mid;
+            }
+            if mid_val < target {
+                low = mid + 1;
+            } else {
+                high = mid - 1;
+            }
+        }
+        -1
+    }
 }
 
 #[cfg(test)]
@@ -172,4 +300,5 @@ mod tests {
         assert_eq!(v.drop_vec(), 0);
     }
 }
+
 

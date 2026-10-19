@@ -100,4 +100,71 @@ impl VecDeque {
         self.len = 0
         return 0
     }
+
+    pub fn front(self) -> i64 ! DequeError {
+        val item = self.buf.read_at(self.head)?
+        return item
+    }
+
+    pub fn back(self) -> i64 ! DequeError {
+        val phys = (self.head + self.len - 1) % self.buf.cap
+        val item = self.buf.read_at(phys)?
+        return item
+    }
+
+    pub fn set(mut self, logical_idx: i64, val: i64) -> i64 ! DequeError {
+        val phys = (self.head + logical_idx) % self.buf.cap
+        self.buf.write_at(phys, val)?
+        return val
+    }
+
+    pub fn swap(mut self, idx_a: i64, idx_b: i64) -> i64 ! DequeError {
+        val phys_a = (self.head + idx_a) % self.buf.cap
+        val phys_b = (self.head + idx_b) % self.buf.cap
+        self.buf.swap_at(phys_a, phys_b)?
+        return 0
+    }
+
+    pub fn truncate(mut self, new_len: i64) -> i64 ! DequeError {
+        self.len = new_len
+        if self.len == 0 {
+            self.head = 0
+        }
+        return self.len
+    }
+
+    pub fn contains(self, target: i64) -> bool {
+        var i = 0
+        while i < self.len {
+            val phys = (self.head + i) % self.buf.cap
+            val item = self.buf.read_at(phys)!
+            if item == target {
+                return true
+            }
+            i += 1
+        }
+        return false
+    }
+
+    pub fn make_contiguous(mut self) -> i64 ! DequeError {
+        if self.head == 0 {
+            return self.len
+        }
+        if self.len == 0 {
+            self.head = 0
+            return 0
+        }
+        var new_buf = RawBuf.new(self.buf.cap)?
+        var i = 0
+        while i < self.len {
+            val phys = (self.head + i) % self.buf.cap
+            val item = self.buf.read_at(phys)?
+            new_buf.write_at(i, item)?
+            i += 1
+        }
+        self.buf.release()
+        self.buf = new_buf
+        self.head = 0
+        return self.len
+    }
 }

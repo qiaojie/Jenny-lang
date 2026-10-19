@@ -81,6 +81,35 @@ impl HashMap {
     pub fn drop_map(mut self) -> i64
         effects [Mutate, AllocNative]
         ensures self.len == 0 && self.cap == 0 && self.buf.cap == 0
+
+    pub fn clear(mut self) -> i64
+        effects [Mutate]
+        ensures self.len == 0 && self.tombstones == 0
+
+    pub fn reserve(mut self, additional: i64) -> i64 ! MapError
+        effects [Mutate, AllocNative]
+        requires additional >= 0 && self.len + additional <= 196608 else MapError.CapacityOverflow
+        ensures self.len == old(self.len) && (self.len + additional) * 4 <= self.cap * 3
+
+    pub fn get_or_default(self, key: i64, default_val: i64) -> i64
+        effects []
+
+    pub fn try_insert(mut self, key: i64, val: i64) -> bool ! MapError
+        effects [Mutate, AllocNative]
+        requires self.len < 196608 else MapError.CapacityOverflow
+        ensures self.len >= old(self.len)
+
+    pub fn upsert_add(mut self, key: i64, delta: i64) -> i64 ! MapError
+        effects [Mutate, AllocNative]
+        requires self.len < 196608 else MapError.CapacityOverflow
+        ensures self.len >= old(self.len)
+
+    pub fn shrink_to_fit(mut self) -> i64 ! MapError
+        effects [Mutate, AllocNative]
+        ensures self.len == old(self.len) && self.tombstones == 0
+
+    pub fn equals(self, other: HashMap) -> bool
+        effects []
 }
 
 @example("EX-STD-MAP-01: HashMap open-addressing insert, 75% load-factor rehash, update, and tombstone remove") {
@@ -117,6 +146,31 @@ impl HashMap {
     val e2 = m.remove(99)
     assert(e2 is Err(MapError.KeyNotFound))
     m.drop_map()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-MAP-03: HashMap Stage 2 reserve, try_insert, upsert_add, get_or_default, equals, shrink_to_fit, and clear") {
+    var m1 = HashMap.new()
+    m1.reserve(10)!
+    assert(m1.capacity() >= 16)
+    assert(m1.try_insert(1, 10)!)
+    assert(!m1.try_insert(1, 99)!)
+    assert(m1.get_or_default(1, -1) == 10)
+    assert(m1.get_or_default(2, -1) == -1)
+    assert(m1.upsert_add(1, 5)! == 15)
+    assert(m1.upsert_add(2, 20)! == 20)
+    var m2 = HashMap.new()
+    m2.insert(2, 20)!
+    m2.insert(1, 15)!
+    assert(m1.equals(m2))
+    m1.shrink_to_fit()!
+    assert(m1.capacity() == 8)
+    assert(m1.equals(m2))
+    m1.clear()
+    assert(m1.is_empty())
+    assert(!m1.equals(m2))
+    m1.drop_map()
+    m2.drop_map()
     assert(active_native_boxes() == 0)
 }
 ```

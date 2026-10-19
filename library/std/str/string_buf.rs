@@ -147,6 +147,99 @@ impl StringBuf {
         self.len = 0;
         0
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn clear(&mut self) -> isize {
+        self.len = 0;
+        0
+    }
+
+    pub fn reserve(&mut self, additional: isize) -> Result<isize, StringError> {
+        if additional < 0 || self.len + additional > 1_048_576 {
+            return Err(StringError::CapacityOverflow);
+        }
+        let target = self.len + additional;
+        if target > self.buf.capacity() {
+            self.buf.grow(target)?;
+        }
+        Ok(self.buf.capacity())
+    }
+
+    pub fn pop_byte(&mut self) -> Result<i64, StringError> {
+        if self.len <= 0 {
+            return Err(StringError::IndexOutOfBounds);
+        }
+        let last_idx = self.len - 1;
+        let b = self.buf.read_at(last_idx)?;
+        self.len = last_idx;
+        Ok(b)
+    }
+
+    pub fn push_i64(&mut self, val: i64) -> Result<isize, StringError> {
+        if self.len + 21 > 1_048_576 {
+            return Err(StringError::CapacityOverflow);
+        }
+        let s = val.to_string();
+        self.push_str(&s)
+    }
+
+    pub fn push_hex_u32(&mut self, val: i64, digits: isize) -> Result<isize, StringError> {
+        if !(1..=8).contains(&digits) {
+            return Err(StringError::IndexOutOfBounds);
+        }
+        if self.len + digits > 1_048_576 {
+            return Err(StringError::CapacityOverflow);
+        }
+        if self.len + digits > self.buf.capacity() {
+            self.buf.grow(self.len + digits)?;
+        }
+        const HEX_LUT: &[u8; 16] = b"0123456789abcdef";
+        let u = val as u32;
+        for i in 0..digits {
+            let shift = ((digits - 1 - i) * 4) as u32;
+            let nib = ((u >> shift) & 0xF) as usize;
+            self.buf.write_at(self.len + i, HEX_LUT[nib] as i64)?;
+        }
+        self.len += digits;
+        Ok(self.len)
+    }
+
+    pub fn replace_byte(&mut self, from_byte: i64, to_byte: i64) -> Result<isize, StringError> {
+        if !(0..=127).contains(&from_byte) || !(0..=127).contains(&to_byte) {
+            return Err(StringError::InvalidAsciiByte);
+        }
+        let mut count = 0isize;
+        for i in 0..self.len {
+            if self.buf.read_at(i)? == from_byte {
+                self.buf.write_at(i, to_byte)?;
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    pub fn to_ascii_lowercase(&mut self) -> isize {
+        for i in 0..self.len {
+            let b = self.buf.read_at(i).unwrap_or(0);
+            if (65..=90).contains(&b) {
+                let _ = self.buf.write_at(i, b + 32);
+            }
+        }
+        self.len
+    }
+
+    pub fn to_ascii_uppercase(&mut self) -> isize {
+        for i in 0..self.len {
+            let b = self.buf.read_at(i).unwrap_or(0);
+            if (97..=122).contains(&b) {
+                let _ = self.buf.write_at(i, b - 32);
+            }
+        }
+        self.len
+    }
 }
 
 #[cfg(test)]
@@ -184,9 +277,41 @@ mod tests {
         let mut sb = StringBuf::with_capacity(4).unwrap();
         assert_eq!(sb.push_byte(200), Err(StringError::InvalidAsciiByte));
         assert_eq!(sb.push_byte(-5), Err(StringError::InvalidAsciiByte));
-        assert_eq!(sb.push_byte(65).unwrap(), 1);
+        assert_eq!(sb.push_byte(66).unwrap(), 1);
         assert_eq!(sb.byte_at(1), Err(StringError::IndexOutOfBounds));
         assert_eq!(sb.truncate(5), Err(StringError::IndexOutOfBounds));
         assert_eq!(sb.drop_string(), 0);
     }
+
+    #[test]
+    fn ex_std_strbuf_03_stage2_methods() {
+        let mut sb = StringBuf::new();
+        assert!(sb.is_empty());
+        assert!(sb.reserve(16).unwrap() >= 16);
+        sb.push_str("Key_ID=").unwrap();
+        sb.push_i64(-42).unwrap();
+        sb.push_str("_0x").unwrap();
+        sb.push_hex_u32(48879, 4).unwrap();
+        assert!(!sb.is_empty());
+        assert!(sb.equals_str("Key_ID=-42_0xbeef"));
+
+        assert_eq!(sb.replace_byte(95, 58).unwrap(), 2);
+        assert!(sb.equals_str("Key:ID=-42:0xbeef"));
+
+        sb.to_ascii_uppercase();
+        assert!(sb.equals_str("KEY:ID=-42:0XBEEF"));
+        sb.to_ascii_lowercase();
+        assert!(sb.equals_str("key:id=-42:0xbeef"));
+
+        assert_eq!(sb.pop_byte().unwrap(), 102);
+        assert!(sb.equals_str("key:id=-42:0xbee"));
+
+        let cap_before = sb.capacity();
+        assert_eq!(sb.clear(), 0);
+        assert!(sb.is_empty());
+        assert_eq!(sb.capacity(), cap_before);
+        assert_eq!(sb.pop_byte(), Err(StringError::IndexOutOfBounds));
+        assert_eq!(sb.drop_string(), 0);
+    }
 }
+

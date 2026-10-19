@@ -53,7 +53,7 @@ impl LruCache {
 
     pub fn put(mut self, key: i64, val: i64) -> i64 ! LruError {
         var s = 0
-        while s < self.len {
+        while s < self.capacity {
             val active = self.buf.read_at(s * 5)?
             if active == 1 {
                 val cur_k = self.buf.read_at(s * 5 + 1)?
@@ -66,7 +66,16 @@ impl LruCache {
             s += 1
         }
         if self.len < self.capacity {
-            val new_s = self.len
+            var new_s = 0
+            var found = 0
+            while new_s < self.capacity && found == 0 {
+                val slot_active = self.buf.read_at(new_s * 5)?
+                if slot_active == 0 {
+                    found = 1
+                } else {
+                    new_s += 1
+                }
+            }
             self.buf.write_at(new_s * 5, 1)?
             self.buf.write_at(new_s * 5 + 1, key)?
             self.buf.write_at(new_s * 5 + 2, val)?
@@ -93,7 +102,7 @@ impl LruCache {
 
     pub fn get_promote(mut self, key: i64) -> i64 ! LruError {
         var s = 0
-        while s < self.len {
+        while s < self.capacity {
             val active = self.buf.read_at(s * 5)?
             if active == 1 {
                 val cur_k = self.buf.read_at(s * 5 + 1)?
@@ -112,7 +121,7 @@ impl LruCache {
 
     pub fn peek(self, key: i64) -> i64 ! LruError {
         var s = 0
-        while s < self.len {
+        while s < self.capacity {
             val active = self.buf.read_at(s * 5)?
             if active == 1 {
                 val cur_k = self.buf.read_at(s * 5 + 1)?
@@ -132,5 +141,86 @@ impl LruCache {
         self.head = -1
         self.tail = -1
         return 0
+    }
+
+    pub fn is_full(self) -> bool {
+        return self.len == self.capacity
+    }
+
+    pub fn contains_key(self, key: i64) -> bool {
+        if self.len == 0 || self.buf.cap == 0 {
+            return false
+        }
+        var s = 0
+        while s < self.capacity {
+            val active = self.buf.read_at(s * 5)!
+            if active == 1 {
+                val cur_k = self.buf.read_at(s * 5 + 1)!
+                if cur_k == key {
+                    return true
+                }
+            }
+            s += 1
+        }
+        return false
+    }
+
+    pub fn peek_mru_key(self) -> i64 ! LruError {
+        val k = self.buf.read_at(self.head * 5 + 1)?
+        return k
+    }
+
+    pub fn peek_lru_key(self) -> i64 ! LruError {
+        val k = self.buf.read_at(self.tail * 5 + 1)?
+        return k
+    }
+
+    pub fn clear(mut self) -> i64 {
+        if self.buf.cap > 0 {
+            self.buf.fill_range(0, self.buf.cap, 0)!
+        }
+        self.len = 0
+        self.head = -1
+        self.tail = -1
+        self.mru_key = 0
+        return 0
+    }
+
+    pub fn remove(mut self, key: i64) -> i64 ! LruError {
+        var s = 0
+        while s < self.capacity {
+            val active = self.buf.read_at(s * 5)?
+            if active == 1 {
+                val cur_k = self.buf.read_at(s * 5 + 1)?
+                if cur_k == key {
+                    val v = self.buf.read_at(s * 5 + 2)?
+                    val prev_s = self.buf.read_at(s * 5 + 3)?
+                    val next_s = self.buf.read_at(s * 5 + 4)?
+                    if prev_s >= 0 {
+                        self.buf.write_at(prev_s * 5 + 4, next_s)?
+                    } else {
+                        self.head = next_s
+                    }
+                    if next_s >= 0 {
+                        self.buf.write_at(next_s * 5 + 3, prev_s)?
+                    } else {
+                        self.tail = prev_s
+                    }
+                    self.buf.write_at(s * 5, 0)?
+                    self.buf.write_at(s * 5 + 3, -1)?
+                    self.buf.write_at(s * 5 + 4, -1)?
+                    self.len -= 1
+                    if self.head >= 0 {
+                        val head_k = self.buf.read_at(self.head * 5 + 1)?
+                        self.mru_key = head_k
+                    } else {
+                        self.mru_key = 0
+                    }
+                    return v
+                }
+            }
+            s += 1
+        }
+        raise LruError.KeyNotFound
     }
 }

@@ -26,6 +26,10 @@ pub struct BufChannel {
 }
 
 impl BufChannel {
+    pub fn new() -> BufChannel
+        effects []
+        ensures result.read_pos == 0 && result.write_pos == 0 && result.buf.cap == 0
+
     pub fn with_capacity(cap: i64) -> BufChannel ! BufIoError
         effects [AllocNative]
         requires cap >= 0 && cap <= 1048576 else BufIoError.CapacityOverflow
@@ -34,6 +38,14 @@ impl BufChannel {
     pub fn unread_len(self) -> i64
         effects []
         ensures result == self.write_pos - self.read_pos && result >= 0
+
+    pub fn is_empty(self) -> bool
+        effects []
+        ensures result == (self.read_pos == self.write_pos)
+
+    pub fn available_write_cap(self) -> i64
+        effects []
+        ensures result == self.buf.cap - self.write_pos && result >= 0
 
     pub fn write_frame(mut self, payload: i64) -> i64 ! BufIoError
         effects [Mutate, AllocNative]
@@ -45,6 +57,15 @@ impl BufChannel {
         requires self.read_pos < self.write_pos else BufIoError.BufferUnderflow
         ensures self.read_pos == old(self.read_pos) + 1
 
+    pub fn peek_frame(self) -> i64 ! BufIoError
+        effects []
+        requires self.read_pos < self.write_pos else BufIoError.BufferUnderflow
+
+    pub fn skip_frames(mut self, count: i64) -> i64 ! BufIoError
+        effects [Mutate]
+        requires count >= 0 && self.read_pos + count <= self.write_pos else BufIoError.BufferUnderflow
+        ensures self.read_pos == old(self.read_pos) + count && result == self.write_pos - self.read_pos
+
     pub fn compact(mut self) -> i64 ! BufIoError
         effects [Mutate]
         ensures self.read_pos == 0 && self.write_pos == old(self.write_pos) - old(self.read_pos) && result == self.write_pos
@@ -52,6 +73,10 @@ impl BufChannel {
     pub fn flush_all(mut self) -> i64
         effects [Mutate]
         ensures self.read_pos == 0 && self.write_pos == 0 && self.flushed_count == old(self.flushed_count) + (old(self.write_pos) - old(self.read_pos)) && result == self.flushed_count
+
+    pub fn clear_reset(mut self) -> i64
+        effects [Mutate]
+        ensures self.read_pos == 0 && self.write_pos == 0 && result == 0
 
     pub fn drop_channel(mut self) -> i64
         effects [Mutate, AllocNative]
@@ -84,6 +109,37 @@ impl BufChannel {
     assert(ch.read_frame()! == 55)
     val e2 = ch.read_frame()
     assert(e2 is Err(BufIoError.BufferUnderflow))
+    ch.drop_channel()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-BUFIO-03: BufChannel Stage 2 new, is_empty, available_write_cap, peek_frame, skip_frames, and clear_reset") {
+    var zero_ch = BufChannel.new()
+    assert(zero_ch.is_empty())
+    assert(zero_ch.available_write_cap() == 0)
+    val e_peek0 = zero_ch.peek_frame()
+    assert(e_peek0 is Err(BufIoError.BufferUnderflow))
+    zero_ch.drop_channel()
+
+    var ch = BufChannel.with_capacity(5)!
+    assert(ch.is_empty())
+    assert(ch.available_write_cap() == 5)
+    ch.write_frame(11)!
+    ch.write_frame(22)!
+    ch.write_frame(33)!
+    assert(!ch.is_empty())
+    assert(ch.available_write_cap() == 2)
+    assert(ch.peek_frame()! == 11)
+    assert(ch.read_pos == 0)
+    assert(ch.skip_frames(2)! == 1)
+    assert(ch.peek_frame()! == 33)
+    val e_skip = ch.skip_frames(2)
+    assert(e_skip is Err(BufIoError.BufferUnderflow))
+    val e_neg = ch.skip_frames(-1)
+    assert(e_neg is Err(BufIoError.BufferUnderflow))
+    assert(ch.clear_reset() == 0)
+    assert(ch.is_empty())
+    assert(ch.available_write_cap() == 5)
     ch.drop_channel()
     assert(active_native_boxes() == 0)
 }

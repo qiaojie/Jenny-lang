@@ -220,6 +220,34 @@ impl FmtBuffer {
     pub fn drop_fmt(mut self) -> i64
         effects [Mutate]
         ensures self.len == 0 && self.cap == 0 && self.arena_mark == -1 && result == 0
+
+    pub fn is_empty(self) -> bool
+        effects []
+        ensures result == (self.len == 0)
+
+    pub fn remaining_capacity(self) -> i64
+        effects []
+        ensures result == self.cap - self.len && result >= 0
+
+    pub fn put_ascii_byte(mut self, ch: i64) -> i64 ! FmtError
+        effects [Mutate]
+        requires self.len + 1 <= self.cap else FmtError.BufferOverflow
+        ensures self.len == old(self.len) + 1 && result == self.len
+
+    pub fn put_repeat_byte(mut self, ch: i64, count: i64) -> i64 ! FmtError
+        effects [Mutate]
+        requires count >= 0 && self.len + count <= self.cap else FmtError.BufferOverflow
+        ensures self.len == old(self.len) + count && result == self.len
+
+    pub fn put_pad_left_str(mut self, s: str, width: i64, pad_ch: i64) -> i64 ! FmtError
+        effects [Mutate]
+        requires width >= 0 && self.len + width <= self.cap && self.len + s.len() <= self.cap else FmtError.BufferOverflow
+        ensures self.len >= old(self.len) + s.len() && self.len >= old(self.len) + width && result == self.len
+
+    pub fn put_pad_right_str(mut self, s: str, width: i64, pad_ch: i64) -> i64 ! FmtError
+        effects [Mutate]
+        requires width >= 0 && self.len + width <= self.cap && self.len + s.len() <= self.cap else FmtError.BufferOverflow
+        ensures self.len >= old(self.len) + s.len() && self.len >= old(self.len) + width && result == self.len
 }
 
 @example("EX-STD-FMT-01: bounded @spin variadic str::format with ToStr, FmtInto, and first-class format tuples") {
@@ -279,4 +307,27 @@ impl FmtBuffer {
     assert(fb.drop_fmt() == 0)
     assert(active_native_boxes() == 0)
 }
+
+@example("EX-STD-FMT-03: Stage 2 FmtBuffer is_empty, remaining_capacity, put_ascii_byte, put_repeat_byte, and left/right string padding") {
+    var fb = FmtBuffer.in_arena(24)!
+    assert(fb.is_empty())
+    assert(fb.remaining_capacity() == 24)
+    assert(fb.put_ascii_byte(91)! == 1)
+    assert(!fb.is_empty())
+    assert(fb.remaining_capacity() == 23)
+
+    assert(fb.put_pad_left_str("77", 5, 48)! == 6)
+    assert(fb.put_repeat_byte(124, 2)! == 8)
+    assert(fb.put_pad_right_str("ok", 5, 95)! == 13)
+    assert(fb.put_ascii_byte(93)! == 14)
+    assert(fb.remaining_capacity() == 10)
+    assert(fb.equals_str("[00077||ok___]"))
+
+    val e_ovf = fb.put_repeat_byte(95, 15)
+    assert(e_ovf is Err(FmtError.BufferOverflow))
+    assert(fb.drop_fmt() == 0)
+    assert(active_native_boxes() == 0)
+}
 ```
+
+

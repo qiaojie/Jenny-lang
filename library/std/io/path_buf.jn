@@ -12,6 +12,14 @@ impl PathBuf {
         return self.depth
     }
 
+    pub fn is_absolute(self) -> bool {
+        return self.is_abs == 1
+    }
+
+    pub fn is_empty(self) -> bool {
+        return self.depth == 0
+    }
+
     pub fn push_segment(mut self, seg_id: i64) -> i64 ! PathError {
         if self.depth == self.buf.cap {
             self.buf.grow(self.depth + 1)?
@@ -32,9 +40,29 @@ impl PathBuf {
         return self.depth
     }
 
+    pub fn root_segment(self) -> i64 ! PathError {
+        val v = self.buf.read_at(0)?
+        return v
+    }
+
+    pub fn segment_at(self, idx: i64) -> i64 ! PathError {
+        val v = self.buf.read_at(idx)?
+        return v
+    }
+
+    pub fn parent_segment(self) -> i64 ! PathError {
+        val v = self.buf.read_at(self.depth - 2)?
+        return v
+    }
+
     pub fn leaf_segment(self) -> i64 ! PathError {
         val v = self.buf.read_at(self.depth - 1)?
         return v
+    }
+
+    pub fn clear(mut self) -> i64 {
+        self.depth = 0
+        return 0
     }
 
     pub fn drop_path(mut self) -> i64 {

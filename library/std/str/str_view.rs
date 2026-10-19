@@ -73,12 +73,75 @@ impl StrSliceView {
     }
 
     pub fn slice_str<'a>(&self, raw: &'a str) -> Result<&'a str, StrError> {
-        if (raw.len() as isize) < self.start + self.len {
+        if (raw.len() as isize) != self.source_cap {
             return Err(StrError::SliceOutOfRange);
         }
         let s = self.start as usize;
         let e = (self.start + self.len) as usize;
         Ok(&raw[s..e])
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        let n = s.len() as isize;
+        Self {
+            start: 0,
+            len: n,
+            source_cap: n,
+        }
+    }
+
+    pub fn reset_full(&mut self) -> isize {
+        self.start = 0;
+        self.len = self.source_cap;
+        self.len
+    }
+
+    pub fn equals_slice(&self, raw: &str, target: &str) -> Result<bool, StrError> {
+        let sub = self.slice_str(raw)?;
+        Ok(sub == target)
+    }
+
+    pub fn starts_with(&self, raw: &str, prefix: &str) -> Result<bool, StrError> {
+        let sub = self.slice_str(raw)?;
+        Ok(sub.starts_with(prefix))
+    }
+
+    pub fn ends_with(&self, raw: &str, suffix: &str) -> Result<bool, StrError> {
+        let sub = self.slice_str(raw)?;
+        Ok(sub.ends_with(suffix))
+    }
+
+    pub fn take_prefix(&mut self, count: isize) -> Result<Self, StrError> {
+        if count < 0 || count > self.len {
+            return Err(StrError::SliceOutOfRange);
+        }
+        let head = Self {
+            start: self.start,
+            len: count,
+            source_cap: self.source_cap,
+        };
+        self.start += count;
+        self.len -= count;
+        Ok(head)
+    }
+
+    pub fn take_suffix(&mut self, count: isize) -> Result<Self, StrError> {
+        if count < 0 || count > self.len {
+            return Err(StrError::SliceOutOfRange);
+        }
+        let new_len = self.len - count;
+        let tail = Self {
+            start: self.start + new_len,
+            len: count,
+            source_cap: self.source_cap,
+        };
+        self.len = new_len;
+        Ok(tail)
+    }
+
+    pub fn to_sso_string(&self, raw: &str) -> Result<String, StrError> {
+        let sub = self.slice_str(raw)?;
+        Ok(sub.to_string())
     }
 }
 
@@ -123,4 +186,27 @@ mod tests {
         assert_eq!(view.sub_slice(8, 6), Err(StrError::SliceOutOfRange));
         assert_eq!(view.truncate_len(15), Err(StrError::SliceOutOfRange));
     }
+
+    #[test]
+    fn ex_std_strview_03_stage2_methods() {
+        let raw = "https://jenny.lang/std";
+        let mut v = StrSliceView::from_str(raw);
+        assert_eq!(v.len(), 22);
+        assert!(v.starts_with(raw, "https://").unwrap());
+        assert!(v.ends_with(raw, "/std").unwrap());
+        assert!(!v.starts_with(raw, "http://").unwrap());
+
+        let proto = v.take_prefix(8).unwrap();
+        assert!(proto.equals_slice(raw, "https://").unwrap());
+        let tail = v.take_suffix(4).unwrap();
+        assert!(tail.equals_slice(raw, "/std").unwrap());
+        assert!(v.equals_slice(raw, "jenny.lang").unwrap());
+
+        let host_sso = v.to_sso_string(raw).unwrap();
+        assert_eq!(host_sso, "jenny.lang");
+
+        assert_eq!(v.reset_full(), 22);
+        assert!(v.equals_slice(raw, "https://jenny.lang/std").unwrap());
+    }
 }
+

@@ -39,6 +39,29 @@ pub fn zigzag_decode(encoded: i64) -> Result<i64, CodecError> {
     }
 }
 
+pub fn encoded_size_u64(val: i64) -> Result<isize, CodecError> {
+    if val < 0 {
+        return Err(CodecError::NegativeUnsigned);
+    }
+    let mut rem = val;
+    let mut count = 1;
+    while rem >= 128 {
+        rem /= 128;
+        count += 1;
+    }
+    Ok(count)
+}
+
+pub fn encoded_size_sint64(val: i64) -> isize {
+    let mut rem = if val >= 0 { val * 2 } else { (-val) * 2 - 1 };
+    let mut count = 1;
+    while rem >= 128 {
+        rem /= 128;
+        count += 1;
+    }
+    count
+}
+
 pub struct VarintStream {
     buf: RawBuf,
     pub read_off: isize,
@@ -46,6 +69,14 @@ pub struct VarintStream {
 }
 
 impl VarintStream {
+    pub fn new() -> Self {
+        Self {
+            buf: RawBuf::new(0).unwrap(),
+            read_off: 0,
+            write_off: 0,
+        }
+    }
+
     pub fn with_capacity(cap: isize) -> Result<Self, CodecError> {
         if !(0..=1_048_576).contains(&cap) {
             return Err(CodecError::CapacityOverflow);
@@ -60,6 +91,10 @@ impl VarintStream {
 
     pub fn unread_bytes(&self) -> isize {
         self.write_off - self.read_off
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.read_off == self.write_off
     }
 
     pub fn encode_u64(&mut self, val: i64) -> Result<isize, CodecError> {
@@ -107,6 +142,27 @@ impl VarintStream {
         Err(CodecError::VarintOverflow)
     }
 
+    pub fn encode_sint64(&mut self, val: i64) -> Result<isize, CodecError> {
+        let zz = zigzag_encode(val)?;
+        self.encode_u64(zz)
+    }
+
+    pub fn decode_sint64(&mut self) -> Result<i64, CodecError> {
+        let raw = self.decode_u64()?;
+        zigzag_decode(raw)
+    }
+
+    pub fn rewind_read(&mut self) -> isize {
+        self.read_off = 0;
+        0
+    }
+
+    pub fn clear(&mut self) -> isize {
+        self.read_off = 0;
+        self.write_off = 0;
+        0
+    }
+
     pub fn drop_stream(&mut self) -> isize {
         self.buf.release();
         self.read_off = 0;
@@ -148,6 +204,36 @@ mod tests {
         assert_eq!(s.decode_u64(), Err(CodecError::UnexpectedEof));
         assert_eq!(s.encode_u64(-10), Err(CodecError::NegativeUnsigned));
         assert_eq!(zigzag_decode(-1), Err(CodecError::NegativeUnsigned));
+        assert_eq!(s.drop_stream(), 0);
+    }
+
+    #[test]
+    fn ex_std_varint_03_stage2_methods() {
+        assert_eq!(encoded_size_u64(0).unwrap(), 1);
+        assert_eq!(encoded_size_u64(127).unwrap(), 1);
+        assert_eq!(encoded_size_u64(300).unwrap(), 2);
+        assert_eq!(encoded_size_u64(-5), Err(CodecError::NegativeUnsigned));
+        assert_eq!(encoded_size_sint64(0), 1);
+        assert_eq!(encoded_size_sint64(-64), 1);
+        assert_eq!(encoded_size_sint64(-65), 2);
+
+        let mut s = VarintStream::new();
+        assert!(s.is_empty());
+        assert_eq!(s.encode_sint64(-64).unwrap(), 1);
+        assert_eq!(s.encode_sint64(-300).unwrap(), 2);
+        assert_eq!(s.encode_sint64(500).unwrap(), 2);
+        assert!(!s.is_empty());
+        assert_eq!(s.unread_bytes(), 5);
+        assert_eq!(s.decode_sint64().unwrap(), -64);
+        assert_eq!(s.decode_sint64().unwrap(), -300);
+        assert_eq!(s.decode_sint64().unwrap(), 500);
+        assert!(s.is_empty());
+        assert_eq!(s.rewind_read(), 0);
+        assert_eq!(s.unread_bytes(), 5);
+        assert_eq!(s.decode_sint64().unwrap(), -64);
+        assert_eq!(s.clear(), 0);
+        assert!(s.is_empty());
+        assert_eq!(s.decode_sint64(), Err(CodecError::UnexpectedEof));
         assert_eq!(s.drop_stream(), 0);
     }
 }

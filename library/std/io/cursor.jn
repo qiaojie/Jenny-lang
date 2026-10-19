@@ -45,6 +45,39 @@ impl IoCursor {
         return 0
     }
 
+    pub fn is_eof(self) -> bool {
+        return self.pos == self.filled
+    }
+
+    pub fn seek_relative(mut self, delta: i64) -> i64 ! CursorError {
+        self.pos += delta
+        return self.pos
+    }
+
+    pub fn seek_to_end(mut self) -> i64 {
+        self.pos = self.filled
+        return self.pos
+    }
+
+    pub fn peek_word(self) -> i64 ! CursorError {
+        val v = self.buf.read_at(self.pos)?
+        return v
+    }
+
+    pub fn truncate_filled(mut self, new_filled: i64) -> i64 ! CursorError {
+        self.filled = new_filled
+        if self.pos > new_filled {
+            self.pos = new_filled
+        }
+        return self.filled
+    }
+
+    pub fn clear(mut self) -> i64 {
+        self.pos = 0
+        self.filled = 0
+        return 0
+    }
+
     pub fn drop_cursor(mut self) -> i64 {
         self.buf.release()
         self.pos = 0

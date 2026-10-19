@@ -83,6 +83,49 @@ impl IoCursor {
         0
     }
 
+    pub fn is_eof(&self) -> bool {
+        self.pos == self.filled
+    }
+
+    pub fn seek_relative(&mut self, delta: isize) -> Result<isize, CursorError> {
+        let target = self.pos + delta;
+        if target < 0 || target > self.filled {
+            return Err(CursorError::InvalidSeek);
+        }
+        self.pos = target;
+        Ok(self.pos)
+    }
+
+    pub fn seek_to_end(&mut self) -> isize {
+        self.pos = self.filled;
+        self.pos
+    }
+
+    pub fn peek_word(&self) -> Result<i64, CursorError> {
+        if self.pos >= self.filled {
+            return Err(CursorError::UnexpectedEof);
+        }
+        let v = self.buf.read_at(self.pos)?;
+        Ok(v)
+    }
+
+    pub fn truncate_filled(&mut self, new_filled: isize) -> Result<isize, CursorError> {
+        if new_filled < 0 || new_filled > self.filled {
+            return Err(CursorError::InvalidSeek);
+        }
+        self.filled = new_filled;
+        if self.pos > new_filled {
+            self.pos = new_filled;
+        }
+        Ok(self.filled)
+    }
+
+    pub fn clear(&mut self) -> isize {
+        self.pos = 0;
+        self.filled = 0;
+        0
+    }
+
     pub fn drop_cursor(&mut self) -> isize {
         self.buf.release();
         self.pos = 0;
@@ -121,6 +164,37 @@ mod tests {
         assert_eq!(cur.read_word(), Err(CursorError::UnexpectedEof));
         assert_eq!(cur.seek_to(2), Err(CursorError::InvalidSeek));
         assert_eq!(cur.seek_to(-1), Err(CursorError::InvalidSeek));
+        assert_eq!(cur.drop_cursor(), 0);
+    }
+
+    #[test]
+    fn ex_std_cursor_03_stage2_methods() {
+        let mut cur = IoCursor::with_capacity(6).unwrap();
+        assert!(cur.is_eof());
+        assert_eq!(cur.write_word(10).unwrap(), 1);
+        assert_eq!(cur.write_word(20).unwrap(), 2);
+        assert_eq!(cur.write_word(30).unwrap(), 3);
+        assert!(cur.is_eof());
+        cur.rewind();
+        assert!(!cur.is_eof());
+        assert_eq!(cur.peek_word().unwrap(), 10);
+        assert_eq!(cur.pos, 0);
+        assert_eq!(cur.seek_relative(2).unwrap(), 2);
+        assert_eq!(cur.peek_word().unwrap(), 30);
+        assert_eq!(cur.seek_relative(-1).unwrap(), 1);
+        assert_eq!(cur.peek_word().unwrap(), 20);
+        assert_eq!(cur.seek_relative(5), Err(CursorError::InvalidSeek));
+        assert_eq!(cur.seek_to_end(), 3);
+        assert!(cur.is_eof());
+        assert_eq!(cur.peek_word(), Err(CursorError::UnexpectedEof));
+        assert_eq!(cur.truncate_filled(2).unwrap(), 2);
+        assert_eq!(cur.pos, 2);
+        assert_eq!(cur.filled, 2);
+        assert_eq!(cur.truncate_filled(3), Err(CursorError::InvalidSeek));
+        assert_eq!(cur.clear(), 0);
+        assert_eq!(cur.pos, 0);
+        assert_eq!(cur.filled, 0);
+        assert!(cur.is_eof());
         assert_eq!(cur.drop_cursor(), 0);
     }
 }

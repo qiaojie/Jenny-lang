@@ -145,6 +145,80 @@ impl VecDeque {
         self.len = 0;
         0
     }
+
+    pub fn front(&self) -> Result<i64, DequeError> {
+        if self.len <= 0 {
+            return Err(DequeError::EmptyDeque);
+        }
+        Ok(self.buf.read_at(self.head)?)
+    }
+
+    pub fn back(&self) -> Result<i64, DequeError> {
+        if self.len <= 0 {
+            return Err(DequeError::EmptyDeque);
+        }
+        let phys = (self.head + self.len - 1) % self.buf.capacity();
+        Ok(self.buf.read_at(phys)?)
+    }
+
+    pub fn set(&mut self, logical_idx: isize, val: i64) -> Result<i64, DequeError> {
+        if logical_idx < 0 || logical_idx >= self.len {
+            return Err(DequeError::IndexOutOfBounds);
+        }
+        let phys = (self.head + logical_idx) % self.buf.capacity();
+        Ok(self.buf.write_at(phys, val)?)
+    }
+
+    pub fn swap(&mut self, idx_a: isize, idx_b: isize) -> Result<isize, DequeError> {
+        if idx_a < 0 || idx_a >= self.len || idx_b < 0 || idx_b >= self.len {
+            return Err(DequeError::IndexOutOfBounds);
+        }
+        let phys_a = (self.head + idx_a) % self.buf.capacity();
+        let phys_b = (self.head + idx_b) % self.buf.capacity();
+        self.buf.swap_at(phys_a, phys_b)?;
+        Ok(0)
+    }
+
+    pub fn truncate(&mut self, new_len: isize) -> Result<isize, DequeError> {
+        if new_len < 0 || new_len > self.len {
+            return Err(DequeError::IndexOutOfBounds);
+        }
+        self.len = new_len;
+        if self.len == 0 {
+            self.head = 0;
+        }
+        Ok(self.len)
+    }
+
+    pub fn contains(&self, target: i64) -> bool {
+        for i in 0..self.len {
+            let phys = (self.head + i) % self.buf.capacity();
+            if self.buf.read_at(phys).unwrap() == target {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn make_contiguous(&mut self) -> Result<isize, DequeError> {
+        if self.head == 0 {
+            return Ok(self.len);
+        }
+        if self.len == 0 {
+            self.head = 0;
+            return Ok(0);
+        }
+        let mut new_buf = RawBuf::new(self.buf.capacity())?;
+        for i in 0..self.len {
+            let phys = (self.head + i) % self.buf.capacity();
+            let item = self.buf.read_at(phys)?;
+            new_buf.write_at(i, item)?;
+        }
+        self.buf.release();
+        self.buf = new_buf;
+        self.head = 0;
+        Ok(self.len)
+    }
 }
 
 #[cfg(test)]
@@ -180,4 +254,5 @@ mod tests {
         assert_eq!(dq.drop_deque(), 0);
     }
 }
+
 

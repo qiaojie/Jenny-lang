@@ -434,6 +434,61 @@ impl FmtBuffer {
         self.arena_mark = -1;
         0
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn remaining_capacity(&self) -> isize {
+        self.cap - self.len
+    }
+
+    pub fn put_ascii_byte(&mut self, ch: i64) -> Result<isize, FmtError> {
+        if self.len + 1 > self.cap {
+            return Err(FmtError::BufferOverflow);
+        }
+        self.buf.write_at(self.len, ch)?;
+        self.len += 1;
+        Ok(self.len)
+    }
+
+    pub fn put_repeat_byte(&mut self, ch: i64, count: isize) -> Result<isize, FmtError> {
+        if count < 0 || self.len + count > self.cap {
+            return Err(FmtError::BufferOverflow);
+        }
+        if count > 0 {
+            self.buf.fill_range(self.len, count, ch)?;
+            self.len += count;
+        }
+        Ok(self.len)
+    }
+
+    pub fn put_pad_left_str(&mut self, s: &str, width: isize, pad_ch: i64) -> Result<isize, FmtError> {
+        let slen = s.len() as isize;
+        if width < 0 || self.len + width > self.cap || self.len + slen > self.cap {
+            return Err(FmtError::BufferOverflow);
+        }
+        if width > slen {
+            let pad_cnt = width - slen;
+            self.buf.fill_range(self.len, pad_cnt, pad_ch)?;
+            self.len += pad_cnt;
+        }
+        self.put_str(s)
+    }
+
+    pub fn put_pad_right_str(&mut self, s: &str, width: isize, pad_ch: i64) -> Result<isize, FmtError> {
+        let slen = s.len() as isize;
+        if width < 0 || self.len + width > self.cap || self.len + slen > self.cap {
+            return Err(FmtError::BufferOverflow);
+        }
+        self.put_str(s)?;
+        if width > slen {
+            let pad_cnt = width - slen;
+            self.buf.fill_range(self.len, pad_cnt, pad_ch)?;
+            self.len += pad_cnt;
+        }
+        Ok(self.len)
+    }
 }
 
 #[cfg(test)]
@@ -496,5 +551,26 @@ mod tests {
         );
         assert_eq!(nested, "[id=-42,hex=0xbeef|admin|tx=98,765]");
     }
+
+    #[test]
+    fn ex_std_fmt_03_stage2_padding_and_repeat() {
+        let mut fb = FmtBuffer::in_arena(24).unwrap();
+        assert!(fb.is_empty());
+        assert_eq!(fb.remaining_capacity(), 24);
+        assert_eq!(fb.put_ascii_byte(91).unwrap(), 1);
+        assert!(!fb.is_empty());
+        assert_eq!(fb.remaining_capacity(), 23);
+
+        assert_eq!(fb.put_pad_left_str("77", 5, 48).unwrap(), 6);
+        assert_eq!(fb.put_repeat_byte(124, 2).unwrap(), 8);
+        assert_eq!(fb.put_pad_right_str("ok", 5, 95).unwrap(), 13);
+        assert_eq!(fb.put_ascii_byte(93).unwrap(), 14);
+        assert_eq!(fb.remaining_capacity(), 10);
+        assert!(fb.equals_str("[00077||ok___]"));
+
+        assert_eq!(fb.put_repeat_byte(95, 15), Err(FmtError::BufferOverflow));
+        assert_eq!(fb.drop_fmt(), 0);
+    }
 }
+
 

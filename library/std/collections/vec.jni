@@ -94,6 +94,57 @@ impl Vec {
     pub fn drop_vec(mut self) -> i64
         effects [Mutate, AllocNative]
         ensures self.len == 0 && self.buf.cap == 0
+
+    pub fn first(self) -> i64 ! VecError
+        effects []
+        requires self.len > 0 else VecError.EmptyVec
+
+    pub fn last(self) -> i64 ! VecError
+        effects []
+        requires self.len > 0 else VecError.EmptyVec
+
+    pub fn swap_remove(mut self, idx: i64) -> i64 ! VecError
+        effects [Mutate]
+        requires idx >= 0 && idx < self.len else VecError.IndexOutOfBounds
+        ensures self.len == old(self.len) - 1
+
+    pub fn swap(mut self, idx_a: i64, idx_b: i64) -> i64 ! VecError
+        effects [Mutate]
+        requires idx_a >= 0 && idx_a < self.len && idx_b >= 0 && idx_b < self.len else VecError.IndexOutOfBounds
+        ensures self.len == old(self.len)
+
+    pub fn truncate(mut self, new_len: i64) -> i64 ! VecError
+        effects [Mutate]
+        requires new_len >= 0 && new_len <= self.len else VecError.IndexOutOfBounds
+        ensures self.len == new_len
+
+    pub fn resize(mut self, new_len: i64, fill_val: i64) -> i64 ! VecError
+        effects [Mutate, AllocNative]
+        requires new_len >= 0 && new_len <= 1048576 else VecError.CapacityOverflow
+        ensures self.len == new_len
+
+    pub fn fill(mut self, val: i64) -> i64
+        effects [Mutate]
+        ensures self.len == old(self.len) && result == self.len
+
+    pub fn contains(self, target: i64) -> bool
+        effects []
+
+    pub fn index_of(self, target: i64) -> i64
+        effects []
+        ensures result >= -1 && result < self.len
+
+    pub fn reverse(mut self) -> i64
+        effects [Mutate]
+        ensures self.len == old(self.len)
+
+    pub fn sort_asc(mut self) -> i64
+        effects [Mutate]
+        ensures self.len == old(self.len)
+
+    pub fn binary_search(self, target: i64) -> i64
+        effects []
+        ensures result >= -1 && result < self.len
 }
 
 @example("EX-STD-VEC-01: Vec 2x geometric growth, insert_at, remove_at, pop, and zero-leak drop") {
@@ -131,6 +182,44 @@ impl Vec {
     assert(e2 is Err(VecError.IndexOutOfBounds))
     val e3 = v.insert_at(3, 77)
     assert(e3 is Err(VecError.IndexOutOfBounds))
+    v.drop_vec()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-VEC-03: Vec Stage 2 first, last, swap_remove, swap, resize, fill, reverse, sort_asc, and binary_search") {
+    var v = Vec.new()
+    v.resize(4, 7)!
+    assert(v.len() == 4)
+    assert(v.first()! == 7)
+    assert(v.last()! == 7)
+    v.fill(3)
+    assert(v.get(2)! == 3)
+    v.set(0, 40)!
+    v.set(1, 10)!
+    v.set(2, 30)!
+    v.set(3, 20)!
+    v.swap(0, 3)!
+    assert(v.first()! == 20)
+    assert(v.last()! == 40)
+    v.sort_asc()
+    assert(v.get(0)! == 10)
+    assert(v.get(1)! == 20)
+    assert(v.get(2)! == 30)
+    assert(v.get(3)! == 40)
+    assert(v.contains(30))
+    assert(!v.contains(99))
+    assert(v.index_of(30) == 2)
+    assert(v.index_of(99) == -1)
+    assert(v.binary_search(30) == 2)
+    assert(v.binary_search(99) == -1)
+    v.reverse()
+    assert(v.first()! == 40)
+    assert(v.last()! == 10)
+    val sr = v.swap_remove(0)!
+    assert(sr == 40)
+    assert(v.first()! == 10)
+    v.truncate(2)!
+    assert(v.len() == 2)
     v.drop_vec()
     assert(active_native_boxes() == 0)
 }

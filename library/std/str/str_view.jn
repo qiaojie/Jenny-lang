@@ -35,4 +35,61 @@ impl StrSliceView {
     pub fn slice_str(self, raw: str) -> str ! StrError {
         return raw.sub_str(self.start, self.len)
     }
+
+    pub fn from_str(s: str) -> StrSliceView {
+        val n = s.len()
+        return StrSliceView { start: 0, len: n, source_cap: n }
+    }
+
+    pub fn reset_full(mut self) -> i64 {
+        self.start = 0
+        self.len = self.source_cap
+        return self.len
+    }
+
+    pub fn equals_slice(self, raw: str, target: str) -> bool ! StrError {
+        if self.len != target.len() {
+            return false
+        }
+        val sub = raw.sub_str(self.start, self.len)
+        return sub.eq_str(target)
+    }
+
+    pub fn starts_with(self, raw: str, prefix: str) -> bool ! StrError {
+        val plen = prefix.len()
+        if plen > self.len {
+            return false
+        }
+        val sub = raw.sub_str(self.start, plen)
+        return sub.eq_str(prefix)
+    }
+
+    pub fn ends_with(self, raw: str, suffix: str) -> bool ! StrError {
+        val slen = suffix.len()
+        if slen > self.len {
+            return false
+        }
+        val sub = raw.sub_str(self.start + self.len - slen, slen)
+        return sub.eq_str(suffix)
+    }
+
+    pub fn take_prefix(mut self, count: i64) -> StrSliceView ! StrError {
+        val head = StrSliceView { start: self.start, len: count, source_cap: self.source_cap }
+        self.start += count
+        self.len -= count
+        return head
+    }
+
+    pub fn take_suffix(mut self, count: i64) -> StrSliceView ! StrError {
+        val new_len = self.len - count
+        val tail = StrSliceView { start: self.start + new_len, len: count, source_cap: self.source_cap }
+        self.len = new_len
+        return tail
+    }
+
+    pub fn to_sso_string(self, raw: str) -> String ! StrError {
+        val sub = raw.sub_str(self.start, self.len)
+        return String.from_str(sub)
+    }
 }
+

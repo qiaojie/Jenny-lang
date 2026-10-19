@@ -33,7 +33,20 @@ pub fn zigzag_decode(encoded: i64) -> i64 ! CodecError
     effects []
     requires encoded >= 0 else CodecError.NegativeUnsigned
 
+pub fn encoded_size_u64(val: i64) -> i64 ! CodecError
+    effects []
+    requires val >= 0 else CodecError.NegativeUnsigned
+    ensures result >= 1 && result <= 10
+
+pub fn encoded_size_sint64(val: i64) -> i64
+    effects []
+    ensures result >= 1 && result <= 10
+
 impl VarintStream {
+    pub fn new() -> VarintStream
+        effects []
+        ensures result.read_off == 0 && result.write_off == 0 && result.buf.cap == 0
+
     pub fn with_capacity(cap: i64) -> VarintStream ! CodecError
         effects [AllocNative]
         requires cap >= 0 && cap <= 1048576 else CodecError.CapacityOverflow
@@ -42,6 +55,10 @@ impl VarintStream {
     pub fn unread_bytes(self) -> i64
         effects []
         ensures result == self.write_off - self.read_off && result >= 0
+
+    pub fn is_empty(self) -> bool
+        effects []
+        ensures result == (self.read_off == self.write_off)
 
     pub fn encode_u64(mut self, val: i64) -> i64 ! CodecError
         effects [Mutate, AllocNative]
@@ -53,6 +70,24 @@ impl VarintStream {
         effects [Mutate]
         requires self.read_off < self.write_off else CodecError.UnexpectedEof
         ensures self.read_off > old(self.read_off) && result >= 0
+
+    pub fn encode_sint64(mut self, val: i64) -> i64 ! CodecError
+        effects [Mutate, AllocNative]
+        requires self.write_off + 10 <= 1048576 else CodecError.CapacityOverflow
+        ensures self.write_off > old(self.write_off) && result == self.write_off - old(self.write_off)
+
+    pub fn decode_sint64(mut self) -> i64 ! CodecError
+        effects [Mutate]
+        requires self.read_off < self.write_off else CodecError.UnexpectedEof
+        ensures self.read_off > old(self.read_off)
+
+    pub fn rewind_read(mut self) -> i64
+        effects [Mutate]
+        ensures self.read_off == 0 && self.write_off == old(self.write_off) && result == 0
+
+    pub fn clear(mut self) -> i64
+        effects [Mutate]
+        ensures self.read_off == 0 && self.write_off == 0 && result == 0
 
     pub fn drop_stream(mut self) -> i64
         effects [Mutate, AllocNative]
@@ -88,6 +123,38 @@ impl VarintStream {
     assert(e2 is Err(CodecError.NegativeUnsigned))
     val e3 = zigzag_decode(-1)
     assert(e3 is Err(CodecError.NegativeUnsigned))
+    s.drop_stream()
+    assert(active_native_boxes() == 0)
+}
+
+@example("EX-STD-VARINT-03: Stage 2 encoded_size_u64, encoded_size_sint64, VarintStream.new, is_empty, encode_sint64, decode_sint64, rewind_read, and clear") {
+    assert(encoded_size_u64(0)! == 1)
+    assert(encoded_size_u64(127)! == 1)
+    assert(encoded_size_u64(300)! == 2)
+    val e_neg = encoded_size_u64(-5)
+    assert(e_neg is Err(CodecError.NegativeUnsigned))
+    assert(encoded_size_sint64(0) == 1)
+    assert(encoded_size_sint64(-64) == 1)
+    assert(encoded_size_sint64(-65) == 2)
+
+    var s = VarintStream.new()
+    assert(s.is_empty())
+    assert(s.encode_sint64(-64)! == 1)
+    assert(s.encode_sint64(-300)! == 2)
+    assert(s.encode_sint64(500)! == 2)
+    assert(!s.is_empty())
+    assert(s.unread_bytes() == 5)
+    assert(s.decode_sint64()! == -64)
+    assert(s.decode_sint64()! == -300)
+    assert(s.decode_sint64()! == 500)
+    assert(s.is_empty())
+    assert(s.rewind_read() == 0)
+    assert(!s.is_empty() && s.unread_bytes() == 5)
+    assert(s.decode_sint64()! == -64)
+    assert(s.clear() == 0)
+    assert(s.is_empty() && s.unread_bytes() == 0)
+    val e_eof = s.decode_sint64()
+    assert(e_eof is Err(CodecError.UnexpectedEof))
     s.drop_stream()
     assert(active_native_boxes() == 0)
 }

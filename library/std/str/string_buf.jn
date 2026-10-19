@@ -90,4 +90,83 @@ impl StringBuf {
         self.len = 0
         return 0
     }
+
+    pub fn is_empty(self) -> bool {
+        return self.len == 0
+    }
+
+    pub fn clear(mut self) -> i64 {
+        self.len = 0
+        return 0
+    }
+
+    pub fn reserve(mut self, additional: i64) -> i64 ! StringError {
+        val target = self.len + additional
+        if target > self.buf.cap {
+            self.buf.grow(target)?
+        }
+        return self.buf.cap
+    }
+
+    pub fn pop_byte(mut self) -> i64 ! StringError {
+        val last_idx = self.len - 1
+        val b = self.buf.read_at(last_idx)?
+        self.len = last_idx
+        return b
+    }
+
+    pub fn push_i64(mut self, val: i64) -> i64 ! StringError {
+        if self.len + 21 > self.buf.cap {
+            self.buf.grow(self.len + 21)?
+        }
+        self.len = rt_raw_put_i64(self.buf.ptr, self.len, val)
+        return self.len
+    }
+
+    pub fn push_hex_u32(mut self, val: i64, digits: i64) -> i64 ! StringError {
+        if self.len + digits > self.buf.cap {
+            self.buf.grow(self.len + digits)?
+        }
+        self.len = rt_raw_put_hex_u32(self.buf.ptr, self.len, val, digits)
+        return self.len
+    }
+
+    pub fn replace_byte(mut self, from_byte: i64, to_byte: i64) -> i64 ! StringError {
+        var count = 0
+        var i = 0
+        while i < self.len {
+            val b = self.buf.read_at(i)?
+            if b == from_byte {
+                self.buf.write_at(i, to_byte)?
+                count += 1
+            }
+            i += 1
+        }
+        return count
+    }
+
+    pub fn to_ascii_lowercase(mut self) -> i64 {
+        var i = 0
+        while i < self.len {
+            val b = rt_raw_get(self.buf.ptr, i)
+            if b >= 65 && b <= 90 {
+                val _ = rt_raw_set(self.buf.ptr, i, b + 32)
+            }
+            i += 1
+        }
+        return self.len
+    }
+
+    pub fn to_ascii_uppercase(mut self) -> i64 {
+        var i = 0
+        while i < self.len {
+            val b = rt_raw_get(self.buf.ptr, i)
+            if b >= 97 && b <= 122 {
+                val _ = rt_raw_set(self.buf.ptr, i, b - 32)
+            }
+            i += 1
+        }
+        return self.len
+    }
 }
+

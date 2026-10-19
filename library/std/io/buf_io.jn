@@ -3,6 +3,11 @@ module std_io_buf_io
 import std::mem::raw_buf
 
 impl BufChannel {
+    pub fn new() -> BufChannel {
+        val b = RawBuf { ptr: 0, cap: 0 }
+        return BufChannel { buf: b, read_pos: 0, write_pos: 0, flushed_count: 0 }
+    }
+
     pub fn with_capacity(cap: i64) -> BufChannel ! BufIoError {
         val b = RawBuf.new(cap)?
         return BufChannel { buf: b, read_pos: 0, write_pos: 0, flushed_count: 0 }
@@ -10,6 +15,14 @@ impl BufChannel {
 
     pub fn unread_len(self) -> i64 {
         return self.write_pos - self.read_pos
+    }
+
+    pub fn is_empty(self) -> bool {
+        return self.read_pos == self.write_pos
+    }
+
+    pub fn available_write_cap(self) -> i64 {
+        return self.buf.cap - self.write_pos
     }
 
     pub fn write_frame(mut self, payload: i64) -> i64 ! BufIoError {
@@ -25,6 +38,16 @@ impl BufChannel {
         val v = self.buf.read_at(self.read_pos)?
         self.read_pos += 1
         return v
+    }
+
+    pub fn peek_frame(self) -> i64 ! BufIoError {
+        val v = self.buf.read_at(self.read_pos)?
+        return v
+    }
+
+    pub fn skip_frames(mut self, count: i64) -> i64 ! BufIoError {
+        self.read_pos += count
+        return self.write_pos - self.read_pos
     }
 
     pub fn compact(mut self) -> i64 ! BufIoError {
@@ -43,6 +66,12 @@ impl BufChannel {
         self.read_pos = 0
         self.write_pos = 0
         return self.flushed_count
+    }
+
+    pub fn clear_reset(mut self) -> i64 {
+        self.read_pos = 0
+        self.write_pos = 0
+        return 0
     }
 
     pub fn drop_channel(mut self) -> i64 {

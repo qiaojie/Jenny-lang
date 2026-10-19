@@ -61,6 +61,44 @@ impl StrSliceView {
         effects []
         requires raw.len() == self.source_cap else StrError.SliceOutOfRange
         ensures result.len() == self.len
+
+    pub fn from_str(s: str) -> StrSliceView
+        effects []
+        ensures result.start == 0 && result.len == s.len() && result.source_cap == s.len()
+
+    pub fn reset_full(mut self) -> i64
+        effects [Mutate]
+        ensures self.start == 0 && self.len == self.source_cap && result == self.len
+
+    pub fn equals_slice(self, raw: str, target: str) -> bool ! StrError
+        effects []
+        requires raw.len() == self.source_cap else StrError.SliceOutOfRange
+        ensures !result || self.len == target.len()
+
+    pub fn starts_with(self, raw: str, prefix: str) -> bool ! StrError
+        effects []
+        requires raw.len() == self.source_cap else StrError.SliceOutOfRange
+        ensures !result || prefix.len() <= self.len
+
+    pub fn ends_with(self, raw: str, suffix: str) -> bool ! StrError
+        effects []
+        requires raw.len() == self.source_cap else StrError.SliceOutOfRange
+        ensures !result || suffix.len() <= self.len
+
+    pub fn take_prefix(mut self, count: i64) -> StrSliceView ! StrError
+        effects [Mutate]
+        requires count >= 0 && count <= self.len else StrError.SliceOutOfRange
+        ensures result.len == count && self.len == old(self.len) - count && self.start == old(self.start) + count
+
+    pub fn take_suffix(mut self, count: i64) -> StrSliceView ! StrError
+        effects [Mutate]
+        requires count >= 0 && count <= self.len else StrError.SliceOutOfRange
+        ensures result.len == count && self.len == old(self.len) - count && result.start == self.start + self.len
+
+    pub fn to_sso_string(self, raw: str) -> String ! StrError
+        effects []
+        requires raw.len() == self.source_cap else StrError.SliceOutOfRange
+        ensures result.len() == self.len
 }
 
 @example("EX-STD-STRVIEW-01: StrSliceView zero-copy sub-slicing over native str, advance, and truncate") {
@@ -98,4 +136,27 @@ impl StrSliceView {
     val e5 = view.truncate_len(15)
     assert(e5 is Err(StrError.SliceOutOfRange))
 }
+
+@example("EX-STD-STRVIEW-03: Stage 2 from_str, prefix/suffix matching, take_prefix/take_suffix, reset_full, and to_sso_string") {
+    val raw = "https://jenny.lang/std"
+    var v = StrSliceView.from_str(raw)
+    assert(v.len() == 22)
+    assert(v.starts_with(raw, "https://")!)
+    assert(v.ends_with(raw, "/std")!)
+    assert(!v.starts_with(raw, "http://")!)
+
+    val proto = v.take_prefix(8)!
+    assert(proto.equals_slice(raw, "https://")!)
+    val tail = v.take_suffix(4)!
+    assert(tail.equals_slice(raw, "/std")!)
+    assert(v.equals_slice(raw, "jenny.lang")!)
+
+    val host_sso = v.to_sso_string(raw)!
+    assert(host_sso.is_sso())
+    assert(host_sso.eq_str("jenny.lang"))
+
+    assert(v.reset_full() == 22)
+    assert(v.equals_slice(raw, "https://jenny.lang/std")!)
+}
 ```
+

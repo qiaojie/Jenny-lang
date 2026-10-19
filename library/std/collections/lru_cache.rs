@@ -50,7 +50,7 @@ impl LruCache {
     }
 
     pub fn promote_slot(&mut self, slot: isize) -> Result<isize, LruError> {
-        if slot < 0 || slot >= self.len {
+        if slot < 0 || slot >= self.capacity {
             return Err(LruError::KeyNotFound);
         }
         self.mru_key = self.buf.read_at(slot * 5 + 1)?;
@@ -81,7 +81,7 @@ impl LruCache {
     }
 
     pub fn put(&mut self, key: i64, val: i64) -> Result<isize, LruError> {
-        for s in 0..self.len {
+        for s in 0..self.capacity {
             if self.buf.read_at(s * 5)? == 1 && self.buf.read_at(s * 5 + 1)? == key {
                 self.buf.write_at(s * 5 + 2, val)?;
                 self.promote_slot(s)?;
@@ -89,7 +89,10 @@ impl LruCache {
             }
         }
         if self.len < self.capacity {
-            let new_s = self.len;
+            let mut new_s = 0;
+            while new_s < self.capacity && self.buf.read_at(new_s * 5)? == 1 {
+                new_s += 1;
+            }
             self.buf.write_at(new_s * 5, 1)?;
             self.buf.write_at(new_s * 5 + 1, key)?;
             self.buf.write_at(new_s * 5 + 2, val)?;
@@ -118,7 +121,7 @@ impl LruCache {
         if self.len <= 0 {
             return Err(LruError::KeyNotFound);
         }
-        for s in 0..self.len {
+        for s in 0..self.capacity {
             if self.buf.read_at(s * 5)? == 1 && self.buf.read_at(s * 5 + 1)? == key {
                 let v = self.buf.read_at(s * 5 + 2)?;
                 self.hits += 1;
@@ -134,7 +137,7 @@ impl LruCache {
         if self.len <= 0 {
             return Err(LruError::KeyNotFound);
         }
-        for s in 0..self.len {
+        for s in 0..self.capacity {
             if self.buf.read_at(s * 5)? == 1 && self.buf.read_at(s * 5 + 1)? == key {
                 return Ok(self.buf.read_at(s * 5 + 2)?);
             }
@@ -148,6 +151,81 @@ impl LruCache {
         self.head = -1;
         self.tail = -1;
         0
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.len == self.capacity
+    }
+
+    pub fn contains_key(&self, key: i64) -> bool {
+        if self.len == 0 || self.buf.capacity() == 0 {
+            return false;
+        }
+        for s in 0..self.capacity {
+            if self.buf.read_at(s * 5).unwrap() == 1 && self.buf.read_at(s * 5 + 1).unwrap() == key {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn peek_mru_key(&self) -> Result<i64, LruError> {
+        if self.len <= 0 {
+            return Err(LruError::KeyNotFound);
+        }
+        Ok(self.buf.read_at(self.head * 5 + 1)?)
+    }
+
+    pub fn peek_lru_key(&self) -> Result<i64, LruError> {
+        if self.len <= 0 {
+            return Err(LruError::KeyNotFound);
+        }
+        Ok(self.buf.read_at(self.tail * 5 + 1)?)
+    }
+
+    pub fn clear(&mut self) -> isize {
+        if self.buf.capacity() > 0 {
+            let _ = self.buf.fill_range(0, self.buf.capacity(), 0);
+        }
+        self.len = 0;
+        self.head = -1;
+        self.tail = -1;
+        self.mru_key = 0;
+        0
+    }
+
+    pub fn remove(&mut self, key: i64) -> Result<i64, LruError> {
+        if self.len <= 0 {
+            return Err(LruError::KeyNotFound);
+        }
+        for s in 0..self.capacity {
+            if self.buf.read_at(s * 5)? == 1 && self.buf.read_at(s * 5 + 1)? == key {
+                let v = self.buf.read_at(s * 5 + 2)?;
+                let prev_s = self.buf.read_at(s * 5 + 3)? as isize;
+                let next_s = self.buf.read_at(s * 5 + 4)? as isize;
+                if prev_s >= 0 {
+                    self.buf.write_at(prev_s * 5 + 4, next_s as i64)?;
+                } else {
+                    self.head = next_s;
+                }
+                if next_s >= 0 {
+                    self.buf.write_at(next_s * 5 + 3, prev_s as i64)?;
+                } else {
+                    self.tail = prev_s;
+                }
+                self.buf.write_at(s * 5, 0)?;
+                self.buf.write_at(s * 5 + 3, -1)?;
+                self.buf.write_at(s * 5 + 4, -1)?;
+                self.len -= 1;
+                if self.head >= 0 {
+                    self.mru_key = self.buf.read_at(self.head * 5 + 1)?;
+                } else {
+                    self.mru_key = 0;
+                }
+                return Ok(v);
+            }
+        }
+        Err(LruError::KeyNotFound)
     }
 }
 
@@ -183,4 +261,5 @@ mod tests {
         assert_eq!(cache.drop_cache(), 0);
     }
 }
+
 
