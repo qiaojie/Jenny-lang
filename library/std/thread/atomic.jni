@@ -1,0 +1,131 @@
+# `std::thread::atomic` — 硬件原子原语与内存序模型 (`Hardware Atomics & MemoryOrder`)
+
+`std::thread::atomic` 提供 Layer 3 硬件级无锁原子操作（`AtomicI64`、`AtomicBool`）、C11/C++20 内存序模型（`MemoryOrder`）与自旋退让指令（`spin_loop_hint`）：
+1. **显式内存序与 `[Sync]` 副作用标签**：所有改变共享原子状态的写操作与读-改-写（RMW）操作（`store`、`fetch_add`、`fetch_sub`、`swap`、`compare_exchange`、`test_and_set`、`clear`）均显式声明 `effects [Sync, Mutate]`；只读加载 `load` 与构造器 `new` 为无副作用纯观察；
+2. **确定性 RMW 后置契约**：`fetch_add`、`fetch_sub`、`swap`、`test_and_set` 通过 `old(self.val)` / `old(self.flag)` 锁定原子更新前后的精确代数关系；`compare_exchange` 返回 `(bool, i64)` 二元组，同时给出 CAS 是否成功及操作前的旧值。
+
+```jenny_decl
+module std_thread_atomic
+
+pub enum MemoryOrder {
+    Relaxed,
+    Acquire,
+    Release,
+    AcqRel,
+    SeqCst,
+}
+
+pub struct AtomicI64 {
+    pub val: i64 = 0
+
+    invariant self.val >= -9223372036854775807
+}
+
+pub struct AtomicBool {
+    pub flag: bool = false
+}
+
+pub fn spin_loop_hint() -> void
+    effects [Sync]
+
+impl AtomicI64 {
+    pub fn new(initial: i64) -> AtomicI64
+        effects []
+        ensures result.val == initial
+
+    pub fn load(self, order: MemoryOrder) -> i64
+        effects []
+        ensures result == self.val
+
+    pub fn store(mut self, next_val: i64, order: MemoryOrder) -> void
+        effects [Sync, Mutate]
+        ensures self.val == next_val
+
+    pub fn fetch_add(mut self, delta: i64, order: MemoryOrder) -> i64
+        effects [Sync, Mutate]
+        ensures result == old(self.val) && self.val == old(self.val) + delta
+
+    pub fn compare_exchange(mut self, expected: i64, desired: i64, order: MemoryOrder) -> (bool, i64)
+        effects [Sync, Mutate]
+
+    pub fn fetch_sub(mut self, delta: i64, order: MemoryOrder) -> i64
+        effects [Sync, Mutate]
+        ensures result == old(self.val) && self.val == old(self.val) - delta
+
+    pub fn swap(mut self, next_val: i64, order: MemoryOrder) -> i64
+        effects [Sync, Mutate]
+        ensures result == old(self.val) && self.val == next_val
+}
+
+impl AtomicBool {
+    pub fn new(initial: bool) -> AtomicBool
+        effects []
+        ensures result.flag == initial
+
+    pub fn test_and_set(mut self, order: MemoryOrder) -> bool
+        effects [Sync, Mutate]
+        ensures result == old(self.flag) && self.flag == true
+
+    pub fn clear(mut self, order: MemoryOrder) -> void
+        effects [Sync, Mutate]
+        ensures self.flag == false
+}
+```
+
+```jenny_test
+test "EX-STD-THREAD-ATOMIC-01: Stage 1 AtomicI64 (new, load, store, fetch_add, compare_exchange) and AtomicBool (new, test_and_set)" {
+    val ord_rel = MemoryOrder.Release
+    val ord_acq = MemoryOrder.Acquire
+    val ord_ar = MemoryOrder.AcqRel
+    val ord_sc = MemoryOrder.SeqCst
+    val ord_rlx = MemoryOrder.Relaxed
+
+    var a = AtomicI64.new(10)
+    assert(a.load(ord_acq) == 10)
+
+    a.store(24, ord_rel)
+    assert(a.load(ord_sc) == 24)
+
+    val prev_add = a.fetch_add(8, ord_ar)
+    assert(prev_add == 24)
+    assert(a.load(ord_rlx) == 32)
+
+    val cas_ok = a.compare_exchange(32, 64, ord_sc)
+    assert(cas_ok.0 == true && cas_ok.1 == 32)
+    assert(a.load(ord_sc) == 64)
+
+    val cas_fail = a.compare_exchange(32, 100, ord_sc)
+    assert(cas_fail.0 == false && cas_fail.1 == 64)
+    assert(a.load(ord_sc) == 64)
+
+    var b = AtomicBool.new(false)
+    val old_b1 = b.test_and_set(ord_acq)
+    assert(!old_b1 && b.flag)
+    val old_b2 = b.test_and_set(ord_acq)
+    assert(old_b2 && b.flag)
+}
+
+test "EX-STD-THREAD-ATOMIC-02: Stage 2 AtomicI64 (fetch_sub, swap), AtomicBool.clear, and spin_loop_hint" {
+    val ord_acq = MemoryOrder.Acquire
+    val ord_rel = MemoryOrder.Release
+    val ord_ar = MemoryOrder.AcqRel
+    val ord_sc = MemoryOrder.SeqCst
+
+    var a = AtomicI64.new(50)
+    val prev_sub = a.fetch_sub(15, ord_ar)
+    assert(prev_sub == 50)
+    assert(a.load(ord_acq) == 35)
+
+    val prev_swap = a.swap(128, ord_sc)
+    assert(prev_swap == 35)
+    assert(a.load(ord_acq) == 128)
+
+    var flag = AtomicBool.new(true)
+    assert(flag.flag)
+    flag.clear(ord_rel)
+    assert(!flag.flag)
+
+    spin_loop_hint()
+    assert(active_native_boxes() == 0)
+}
+```

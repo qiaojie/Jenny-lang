@@ -72,9 +72,9 @@ flowchart LR
 | **Layer 3**<br>*(环境变量层)* | **`std::env`** | 📄 **[`./env/CHECKLIST.md`](./env/CHECKLIST.md)** | `args`, `vars` | `15 / 15` ✅ | `9 / 9` ✅ | `0 / 4` 🎯 | `0 / 2` ⏳ | **24 / 30** (`80.0%`) |
 | **Layer 3**<br>*(子进程层)* | **`std::process`** | 📄 **[`./process/CHECKLIST.md`](./process/CHECKLIST.md)** | `command`, `exit` | `17 / 17` ✅ | `11 / 11` ✅ | `0 / 6` 🎯 | `0 / 3` ⏳ | **28 / 37** (`75.7%`) |
 | **Layer 3**<br>*(网络层)* | **`std::net`** | 📄 **[`./net/CHECKLIST.md`](./net/CHECKLIST.md)** | `addr`, `tcp`, `udp` | `28 / 28` ✅ | `19 / 19` ✅ | `0 / 10` 🎯 | `0 / 5` ⏳ | **47 / 62** (`75.8%`) |
-| **Layer 3**<br>*(OS 线程与同步层)* | **`std::thread`** | 📄 **[`./thread/CHECKLIST.md`](./thread/CHECKLIST.md)** | `atomic`, `os_thread`, `sync`, `os_sync` | `0 / 28` 🎯 | `0 / 16` ⏳ | `0 / 8` ⏳ | `0 / 4` ⏳ | **0 / 56** (`0.0%`) |
-| **Layer 4**<br>*(并发与并行层)* | **`std::fiber`** | 📄 **[`./fiber/CHECKLIST.md`](./fiber/CHECKLIST.md)** | `task`, `channel`, `sync`, `parallel` | `0 / 31` 🎯 | `0 / 20` ⏳ | `0 / 9` ⏳ | `0 / 4` ⏳ | **0 / 64** (`0.0%`) |
-| **合计** | **21 大核心子域** | **64 个模块 (56 已建 + 8 待建)** | — | **`517 / 576` (`89.76%`)** | **`318 / 354` (`89.83%`)** | **`0 / 165` (`0%`)** | **`0 / 81` (`0%`)** | **`835 / 1176` (`71.00%`)** |
+| **Layer 3**<br>*(OS 线程与同步层)* | **`std::thread`** | 📄 **[`./thread/CHECKLIST.md`](./thread/CHECKLIST.md)** | `atomic`, `os_thread`, `sync`, `os_sync` | `28 / 28` ✅ | `16 / 16` ✅ | `0 / 8` 🎯 | `0 / 4` ⏳ | **44 / 56** (`78.6%`) |
+| **Layer 4**<br>*(并发与并行层)* | **`std::fiber`** | 📄 **[`./fiber/CHECKLIST.md`](./fiber/CHECKLIST.md)** | `task`, `channel`, `sync`, `parallel` | `31 / 31` ✅ | `20 / 20` ✅ | `0 / 9` 🎯 | `0 / 4` ⏳ | **51 / 64** (`79.7%`) |
+| **合计** | **21 大核心子域** | **64 个模块 (64 已建 + 0 待建)** | — | **`576 / 576` (`100.00%`)** | **`354 / 354` (`100.00%`)** | **`0 / 165` (`0%`)** | **`0 / 81` (`0%`)** | **`930 / 1176` (`79.08%`)** |
 
 *(注：本轮（2026-10-19）补建 `prim`、`spin`、`math`、`slice`、`hash`、`rand`、`time`、`fs`、`env`、`process`、`net` 11 个子域清单，并为 `str` 新增 `chars`、`search`、`parse`、`cstr` 4 个模块。**本轮仍未纳入清单的已知缺口**：`HashSet` / `BTreeMap` / `BTreeSet` / `BinaryHeap`、`iter` 适配器、`Clone` / `Default` / `From` / `Into` 基础 trait、`Box` / `Rc` / `Arc` / `Cell`，待范围确认后另起计划。)*
 

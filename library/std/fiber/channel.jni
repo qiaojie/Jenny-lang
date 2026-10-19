@@ -1,0 +1,138 @@
+# `std::fiber::channel` — 有界背压消息通道与单次触发通道 (`Bounded Backpressure Channel & Oneshot Channel`)
+
+`std::fiber::channel` 提供 Layer 4 纤程间零共享可变状态通信的通道底座：
+1. **有界背压队列 (`BoundedChannel`)**：强制守卫水位不变式 `0 <= len <= cap`；支持契约守卫的阻塞式 `send`/`recv`、非阻塞探测式 `try_send`/`try_recv` 以及平滑排空的 `close`（关闭后禁止新 `send`，但允许消费者继续 `recv` 排空已缓冲消息）；
+2. **一次性信令通道 (`OneshotChannel`)**：保证最多一次发送（`!has_sent else ChannelError.AlreadySent`），专为跨纤程 RPC 响应与单次完成通知设计。
+
+```jenny_decl
+module std_fiber_channel
+
+pub error ChannelError {
+    InvalidCapacity,
+    Closed,
+    Full,
+    Empty,
+    AlreadySent,
+}
+
+pub struct BoundedChannel {
+    pub cap: i64 = 1
+    pub len: i64 = 0
+    pub is_closed: bool = false
+    pub slot0: i64 = 0
+    pub slot1: i64 = 0
+    pub slot2: i64 = 0
+    pub slot3: i64 = 0
+
+    invariant self.cap > 0 && self.len >= 0 && self.len <= self.cap
+}
+
+pub struct OneshotChannel {
+    pub has_sent: bool = false
+    pub is_consumed: bool = false
+    pub val_slot: i64 = 0
+}
+
+impl BoundedChannel {
+    pub fn with_capacity(cap: i64) -> BoundedChannel ! ChannelError
+        effects []
+        requires cap > 0 else ChannelError.InvalidCapacity
+        ensures result.cap == cap && result.len == 0 && !result.is_closed
+
+    pub fn send(mut self, val: i64) -> i64 ! ChannelError
+        effects [Mutate]
+        requires !self.is_closed else ChannelError.Closed
+        requires self.len < self.cap else ChannelError.Full
+        ensures self.len == old(self.len) + 1
+
+    pub fn recv(mut self) -> i64 ! ChannelError
+        effects [Mutate]
+        requires self.len > 0 else ChannelError.Empty
+        ensures self.len == old(self.len) - 1
+
+    pub fn try_send(mut self, val: i64) -> bool
+        effects [Mutate]
+
+    pub fn try_recv(mut self) -> i64?
+        effects [Mutate]
+
+    pub fn close(mut self) -> i64
+        effects [Mutate]
+        ensures self.is_closed == true
+
+    pub fn len(self) -> i64
+        effects []
+        ensures result == self.len && result >= 0 && result <= self.cap
+
+    pub fn is_empty(self) -> bool
+        effects []
+        ensures result == (self.len == 0)
+
+    pub fn is_full(self) -> bool
+        effects []
+        ensures result == (self.len == self.cap)
+}
+
+impl OneshotChannel {
+    pub fn new() -> OneshotChannel
+        effects []
+        ensures !result.has_sent && !result.is_consumed
+
+    pub fn send_once(mut self, val: i64) -> i64 ! ChannelError
+        effects [Mutate]
+        requires !self.has_sent else ChannelError.AlreadySent
+        ensures self.has_sent && self.val_slot == val
+}
+```
+
+```jenny_test
+test "EX-STD-FIBER-CHANNEL-01: BoundedChannel Stage 1 with_capacity, send, recv, try_send, try_recv, close, and len" {
+    var ch = BoundedChannel.with_capacity(2)!
+    assert(ch.len() == 0)
+    assert(ch.is_empty())
+    assert(!ch.is_full())
+
+    assert(ch.send(10)! == 1)
+    assert(ch.try_send(20))
+    assert(ch.len() == 2)
+    assert(ch.is_full())
+    assert(!ch.try_send(30))
+
+    assert(ch.recv()! == 10)
+    assert(ch.len() == 1)
+    val r1 = ch.try_recv() ?? -1
+    assert(r1 == 20)
+    val r2 = ch.try_recv() ?? -1
+    assert(r2 == -1)
+
+    assert(ch.send(77)! == 1)
+    assert(ch.close() == 1)
+    assert(!ch.try_send(88))
+    assert(ch.recv()! == 77)
+    assert(ch.is_empty())
+}
+
+test "EX-STD-FIBER-CHANNEL-02: Stage 1 & Stage 2 error contracts (InvalidCapacity, Full, Empty, Closed, AlreadySent)" {
+    val bad_cap = BoundedChannel.with_capacity(0)
+    assert(bad_cap is Err(ChannelError.InvalidCapacity))
+
+    var ch = BoundedChannel.with_capacity(1)!
+    val emp_err = ch.recv()
+    assert(emp_err is Err(ChannelError.Empty))
+
+    val _ = ch.send(42)!
+    val full_err = ch.send(43)
+    assert(full_err is Err(ChannelError.Full))
+
+    val _ = ch.close()
+    val closed_err = ch.send(44)
+    assert(closed_err is Err(ChannelError.Closed))
+
+    var one = OneshotChannel.new()
+    assert(!one.has_sent)
+    assert(one.send_once(99)! == 99)
+    assert(one.has_sent && one.val_slot == 99)
+    val dup_send = one.send_once(100)
+    assert(dup_send is Err(ChannelError.AlreadySent))
+}
+```

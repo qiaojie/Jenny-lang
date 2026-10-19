@@ -1,0 +1,146 @@
+# `std::thread::os_sync` — 内核事件句柄、跨进程信号量与防崩溃鲁棒互斥锁 (`Kernel Event, Semaphore & Crash-Resilient RobustNamedMutex`)
+
+`std::thread::os_sync` 封装操作系统内核级事件句柄（`OsEvent`）、有界计数信号量（`OsSemaphore`）与跨进程防崩溃死锁互斥锁（`RobustNamedMutex`）：
+1. **内核事件通知与超时等待（`OsEvent`）**：抽象 Linux `eventfd` / Win32 `CreateEventW`，支持自动重置（`manual_reset == false`）与手动重置模式；`notify_signal` 置位事件唤醒等待方，`wait_timeout` 强制单调非负超时 `timeout_ms >= 0`（否则报 `SyncError.InvalidTimeout`）；
+2. **跨进程崩溃恢复（`RobustNamedMutex`）与有界信号量（`OsSemaphore`）**：`acquire_robust` 在检测到前任持锁进程崩溃（`prev_owner_crashed == true`）时接管锁所有权并返回 `SyncError.OwnerAbandoned`，调用方修复共享内存不变量后通过 `mark_consistent_and_unlock` 恢复一致性并解锁；`OsSemaphore` 严格执行 `0 <= permits <= max_permits` 许可配额守恒。
+
+```jenny_decl
+module std_thread_os_sync
+
+pub error SyncError {
+    InvalidTimeout,
+    InvalidShmKey,
+    OwnerAbandoned,
+    NotLockOwner,
+    InvalidPermitCount,
+    PermitOverflow,
+}
+
+pub struct OsEvent {
+    pub manual_reset: bool = false
+    pub is_signaled: bool = false
+
+    invariant self.is_signaled == true || self.is_signaled == false
+}
+
+pub struct RobustNamedMutex {
+    pub shm_key: i64 = 1
+    pub owner_pid: i64 = 0
+    pub is_locked: bool = false
+    pub is_abandoned: bool = false
+
+    invariant self.shm_key > 0 && self.owner_pid >= 0
+}
+
+pub struct OsSemaphore {
+    pub permits: i64 = 0
+    pub max_permits: i64 = 1
+
+    invariant self.max_permits > 0 && self.permits >= 0 && self.permits <= self.max_permits
+}
+
+impl OsEvent {
+    pub fn new(manual_reset: bool) -> OsEvent
+        effects []
+        ensures !result.is_signaled && result.manual_reset == manual_reset
+
+    pub fn notify_signal(mut self) -> void
+        effects [Sync, Mutate]
+        ensures self.is_signaled == true
+
+    pub fn wait_timeout(mut self, timeout_ms: i64) -> bool ! SyncError
+        effects [Sync, Mutate]
+        requires timeout_ms >= 0 else SyncError.InvalidTimeout
+}
+
+impl RobustNamedMutex {
+    pub fn open_or_create(shm_key: i64) -> RobustNamedMutex ! SyncError
+        effects []
+        requires shm_key > 0 else SyncError.InvalidShmKey
+        ensures result.shm_key == shm_key && !result.is_locked && !result.is_abandoned
+
+    pub fn acquire_robust(mut self, pid: i64, prev_owner_crashed: bool) -> i64 ! SyncError
+        effects [Sync, Mutate]
+        requires pid > 0 else SyncError.NotLockOwner
+
+    pub fn mark_consistent_and_unlock(mut self, pid: i64) -> void ! SyncError
+        effects [Sync, Mutate]
+        requires self.is_locked && self.owner_pid == pid else SyncError.NotLockOwner
+        ensures !self.is_abandoned && !self.is_locked && self.owner_pid == 0
+}
+
+impl OsSemaphore {
+    pub fn new(initial_permits: i64, max_permits: i64) -> OsSemaphore ! SyncError
+        effects []
+        requires initial_permits >= 0 && max_permits > 0 && initial_permits <= max_permits else SyncError.InvalidPermitCount
+        ensures result.permits == initial_permits && result.max_permits == max_permits
+
+    pub fn acquire_timeout(mut self, timeout_ms: i64) -> bool ! SyncError
+        effects [Sync, Mutate]
+        requires timeout_ms >= 0 else SyncError.InvalidTimeout
+
+    pub fn release_one(mut self) -> i64 ! SyncError
+        effects [Sync, Mutate]
+        requires self.permits < self.max_permits else SyncError.PermitOverflow
+        ensures self.permits == old(self.permits) + 1 && result == self.permits
+}
+```
+
+```jenny_test
+test "EX-STD-THREAD-OSSYNC-01: Stage 1 OsEvent (new, notify_signal, wait_timeout) and RobustNamedMutex (open_or_create, acquire_robust, mark_consistent_and_unlock)" {
+    var ev_auto = OsEvent.new(false)
+    assert(!ev_auto.is_signaled)
+    assert(!ev_auto.wait_timeout(10)!)
+    ev_auto.notify_signal()
+    assert(ev_auto.is_signaled)
+    assert(ev_auto.wait_timeout(10)!)
+    assert(!ev_auto.is_signaled)
+
+    var ev_man = OsEvent.new(true)
+    ev_man.notify_signal()
+    assert(ev_man.wait_timeout(10)!)
+    assert(ev_man.is_signaled)
+
+    var rmtx = RobustNamedMutex.open_or_create(1024)!
+    val owner = rmtx.acquire_robust(100, false)!
+    assert(owner == 100 && rmtx.is_locked && !rmtx.is_abandoned)
+    rmtx.mark_consistent_and_unlock(100)!
+    assert(!rmtx.is_locked && !rmtx.is_abandoned)
+}
+
+test "EX-STD-THREAD-OSSYNC-02: Stage 1 OwnerAbandoned crash recovery and error contracts (InvalidTimeout, InvalidShmKey, NotLockOwner)" {
+    var ev = OsEvent.new(false)
+    val e_tmo = ev.wait_timeout(-1)
+    assert(e_tmo is Err(SyncError.InvalidTimeout))
+
+    val e_shm = RobustNamedMutex.open_or_create(0)
+    assert(e_shm is Err(SyncError.InvalidShmKey))
+
+    var rmtx = RobustNamedMutex.open_or_create(64)!
+    val e_aban = rmtx.acquire_robust(200, true)
+    assert(e_aban is Err(SyncError.OwnerAbandoned))
+    assert(rmtx.is_abandoned && rmtx.is_locked && rmtx.owner_pid == 200)
+
+    val e_wrong_pid = rmtx.mark_consistent_and_unlock(100)
+    assert(e_wrong_pid is Err(SyncError.NotLockOwner))
+
+    rmtx.mark_consistent_and_unlock(200)!
+    assert(!rmtx.is_abandoned && !rmtx.is_locked)
+}
+
+test "EX-STD-THREAD-OSSYNC-03: Stage 2 OsSemaphore (new, acquire_timeout, release_one) and permit bounds" {
+    val bad_sem = OsSemaphore.new(4, 2)
+    assert(bad_sem is Err(SyncError.InvalidPermitCount))
+
+    var sem = OsSemaphore.new(1, 2)!
+    assert(sem.acquire_timeout(10)! && sem.permits == 0)
+    assert(!sem.acquire_timeout(10)! && sem.permits == 0)
+
+    assert(sem.release_one()! == 1)
+    assert(sem.release_one()! == 2)
+
+    val e_ovf = sem.release_one()
+    assert(e_ovf is Err(SyncError.PermitOverflow))
+    assert(active_native_boxes() == 0)
+}
+```

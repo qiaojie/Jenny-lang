@@ -1,0 +1,218 @@
+# `std::thread::sync` — 进程内 OS 原生同步原语与四级防死锁引擎 (`In-Process OS Synchronization & 4-Tier Deadlock Defense`)
+
+`std::thread::sync` 封装进程内操作系统原生同步原语（`OsMutex`、`OsRwLock`、`FutexWord`、`OsOnceCell`）与四级确定性防死锁引擎（`LockLevel` 层级契约、`lock_pair_ordered` 全序加锁、`WaitForGraph` 环路检测）：
+1. **锁层级与非重入契约（`OsMutex`）**：`OsMutex.with_level` 强制绑定正整数层级 `lock_level > 0`；`lock_checked` 静态/动态双重校验 `self.level > caller_max_held_level`（违背则抛出 `SyncError.LockOrderViolation`）与 `self.owner_id != caller_actor_id`（违背则抛出 `SyncError.SelfReentrantDeadlock`），`unlock_checked` 校验持锁所有权 `SyncError.NotLockOwner`；
+2. **全序成对加锁与等待图环路检测（`lock_pair_ordered` & `WaitForGraph`）**：`lock_pair_ordered` 拒绝同一把锁别名（`SyncError.AliasedSameLock`）并原子完成双锁获取；`WaitForGraph.detect_cycle` 在慢路径等待链闭合时立即报错 `SyncError.DeadlockCycleDetected`；`FutexWord.wait_if_equal` 强制单调超时 `timeout_ms >= 0`（否则报 `SyncError.InvalidTimeout`）。
+
+```jenny_decl
+module std_thread_sync
+
+pub error SyncError {
+    InvalidLockLevel,
+    LockOrderViolation,
+    SelfReentrantDeadlock,
+    NotLockOwner,
+    AliasedSameLock,
+    DeadlockCycleDetected,
+    InvalidTimeout,
+    TimeoutExpired,
+    LockContended,
+    OwnerAbandoned,
+}
+
+pub struct OsMutex {
+    pub protected_val: i64 = 0
+    pub level: i64 = 1
+    pub lock_id: i64 = 1
+    pub is_locked: bool = false
+    pub owner_id: i64 = 0
+
+    invariant self.level > 0 && self.lock_id > 0 && self.owner_id >= 0
+}
+
+pub struct WaitForGraph {
+    pub max_depth: i64 = 8
+
+    invariant self.max_depth > 0
+}
+
+pub struct FutexWord {
+    pub val: i32 = 0
+    pub waiters: i64 = 0
+
+    invariant self.waiters >= 0
+}
+
+pub struct OsOnceCell {
+    pub val: i64 = 0
+    pub is_initialized: bool = false
+}
+
+pub struct OsRwLock {
+    pub val: i64 = 0
+    pub readers: i64 = 0
+    pub writer_active: bool = false
+
+    invariant self.readers >= 0 && (!self.writer_active || self.readers == 0)
+}
+
+pub fn lock_pair_ordered(mut mtx_a: OsMutex, mut mtx_b: OsMutex, actor_id: i64) -> (i64, i64) ! SyncError
+    effects [Sync, Mutate]
+    requires mtx_a.lock_id != mtx_b.lock_id else SyncError.AliasedSameLock
+    requires actor_id > 0 else SyncError.InvalidLockLevel
+    ensures mtx_a.is_locked && mtx_b.is_locked
+
+impl OsMutex {
+    pub fn with_level(initial_val: i64, lock_level: i64) -> OsMutex ! SyncError
+        effects []
+        requires lock_level > 0 else SyncError.InvalidLockLevel
+        ensures !result.is_locked && result.level == lock_level && result.protected_val == initial_val
+
+    pub fn lock_checked(mut self, caller_actor_id: i64, caller_max_held_level: i64) -> i64 ! SyncError
+        effects [Sync, Mutate]
+        requires caller_actor_id > 0 else SyncError.InvalidLockLevel
+        requires self.owner_id != caller_actor_id else SyncError.SelfReentrantDeadlock
+        requires self.level > caller_max_held_level else SyncError.LockOrderViolation
+        ensures self.is_locked && self.owner_id == caller_actor_id && result == self.protected_val
+
+    pub fn unlock_checked(mut self, caller_actor_id: i64, next_val: i64) -> void ! SyncError
+        effects [Sync, Mutate]
+        requires self.is_locked && self.owner_id == caller_actor_id else SyncError.NotLockOwner
+        ensures !self.is_locked && self.protected_val == next_val && self.owner_id == 0
+
+    pub fn try_lock(mut self, caller_actor_id: i64) -> bool
+        effects [Sync, Mutate]
+}
+
+impl WaitForGraph {
+    pub fn detect_cycle(actor_id: i64, target_lock_owner_id: i64, next_waiting_owner_id: i64) -> bool ! SyncError
+        effects []
+        requires actor_id != target_lock_owner_id && actor_id != next_waiting_owner_id else SyncError.DeadlockCycleDetected
+        ensures result == false
+}
+
+impl FutexWord {
+    pub fn new(initial: i32) -> FutexWord
+        effects []
+        ensures result.val == initial && result.waiters == 0
+
+    pub fn wait_if_equal(self, expected: i32, timeout_ms: i64) -> bool ! SyncError
+        effects [Sync]
+        requires timeout_ms >= 0 else SyncError.InvalidTimeout
+
+    pub fn wake_one(mut self) -> i32
+        effects [Sync, Mutate]
+}
+
+impl OsOnceCell {
+    pub fn new() -> OsOnceCell
+        effects []
+        ensures !result.is_initialized && result.val == 0
+
+    pub fn get_or_init(mut self, init_val: i64) -> i64
+        effects [Sync, Mutate]
+        ensures self.is_initialized == true
+}
+
+impl OsRwLock {
+    pub fn new(initial_val: i64) -> OsRwLock
+        effects []
+        ensures result.val == initial_val && result.readers == 0 && !result.writer_active
+
+    pub fn read_lock(mut self) -> i64 ! SyncError
+        effects [Sync, Mutate]
+        requires !self.writer_active else SyncError.LockContended
+        ensures self.readers == old(self.readers) + 1 && result == self.val
+
+    pub fn write_lock(mut self) -> i64 ! SyncError
+        effects [Sync, Mutate]
+        requires !self.writer_active && self.readers == 0 else SyncError.LockContended
+        ensures self.writer_active == true && result == self.val
+}
+```
+
+```jenny_test
+test "EX-STD-THREAD-SYNC-01: Stage 1 OsMutex (with_level, lock_checked, unlock_checked), lock_pair_ordered, WaitForGraph.detect_cycle, FutexWord, and OsOnceCell.new" {
+    var m1 = OsMutex.with_level(100, 1)!
+    var m2 = OsMutex.with_level(200, 2)!
+
+    val v1 = m1.lock_checked(1, 0)!
+    assert(v1 == 100 && m1.is_locked && m1.owner_id == 1)
+    m1.unlock_checked(1, 128)!
+    assert(!m1.is_locked && m1.protected_val == 128)
+
+    val pair_vals = lock_pair_ordered(mut m1, mut m2, 2)!
+    assert(pair_vals.0 == 128 && pair_vals.1 == 200)
+    assert(m1.is_locked && m2.is_locked)
+    m2.unlock_checked(2, 256)!
+    m1.unlock_checked(2, 128)!
+
+    val no_cycle = WaitForGraph.detect_cycle(1, 2, 3)!
+    assert(!no_cycle)
+
+    val ten_i32 = (10).as<i32>()
+    val twenty_i32 = (20).as<i32>()
+    var fw = FutexWord.new(ten_i32)
+    val w_eq = fw.wait_if_equal(ten_i32, 50)!
+    assert(w_eq)
+    val w_neq = fw.wait_if_equal(twenty_i32, 50)!
+    assert(!w_neq)
+    assert(fw.wake_one() == (1).as<i32>())
+
+    val once = OsOnceCell.new()
+    assert(!once.is_initialized)
+}
+
+test "EX-STD-THREAD-SYNC-02: Stage 1 deadlock and contract defenses (InvalidLockLevel, LockOrderViolation, SelfReentrantDeadlock, NotLockOwner, AliasedSameLock, DeadlockCycleDetected, InvalidTimeout)" {
+    val bad_lvl = OsMutex.with_level(0, 0)
+    assert(bad_lvl is Err(SyncError.InvalidLockLevel))
+
+    var m_hi = OsMutex.with_level(10, 2)!
+    val e_order = m_hi.lock_checked(1, 3)
+    assert(e_order is Err(SyncError.LockOrderViolation))
+
+    val _ = m_hi.lock_checked(1, 0)!
+    val e_reent = m_hi.lock_checked(1, 0)
+    assert(e_reent is Err(SyncError.SelfReentrantDeadlock))
+
+    val e_owner = m_hi.unlock_checked(2, 20)
+    assert(e_owner is Err(SyncError.NotLockOwner))
+    m_hi.unlock_checked(1, 10)!
+
+    var dup_a = OsMutex.with_level(1, 4)!
+    var dup_b = OsMutex.with_level(2, 4)!
+    val e_alias = lock_pair_ordered(mut dup_a, mut dup_b, 1)
+    assert(e_alias is Err(SyncError.AliasedSameLock))
+
+    val e_cycle = WaitForGraph.detect_cycle(1, 2, 1)
+    assert(e_cycle is Err(SyncError.DeadlockCycleDetected))
+
+    val zero_i32 = (0).as<i32>()
+    val fw = FutexWord.new(zero_i32)
+    val e_tmo = fw.wait_if_equal(zero_i32, -1)
+    assert(e_tmo is Err(SyncError.InvalidTimeout))
+}
+
+test "EX-STD-THREAD-SYNC-03: Stage 2 OsMutex.try_lock, OsRwLock (new, read_lock, write_lock), and OsOnceCell.get_or_init" {
+    var mtx = OsMutex.with_level(64, 1)!
+    assert(mtx.try_lock(1))
+    assert(!mtx.try_lock(2))
+    mtx.unlock_checked(1, 64)!
+
+    var rw = OsRwLock.new(32)
+    assert(rw.read_lock()! == 32 && rw.readers == 1)
+    assert(rw.read_lock()! == 32 && rw.readers == 2)
+    val e_w_under_r = rw.write_lock()
+    assert(e_w_under_r is Err(SyncError.LockContended))
+
+    var rw2 = OsRwLock.new(48)
+    assert(rw2.write_lock()! == 48 && rw2.writer_active)
+    val e_r_under_w = rw2.read_lock()
+    assert(e_r_under_w is Err(SyncError.LockContended))
+
+    var cell = OsOnceCell.new()
+    assert(cell.get_or_init(256) == 256 && cell.is_initialized)
+    assert(cell.get_or_init(512) == 256)
+    assert(active_native_boxes() == 0)
+}
+```

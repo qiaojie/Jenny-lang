@@ -87,4 +87,12 @@ export module std::fs::meta
 export module std::net::addr
 export module std::net::tcp
 export module std::net::udp
+export module std::thread::atomic
+export module std::thread::os_thread
+export module std::thread::sync
+export module std::thread::os_sync
+export module std::fiber::task
+export module std::fiber::channel
+export module std::fiber::sync
+export module std::fiber::parallel
 ```

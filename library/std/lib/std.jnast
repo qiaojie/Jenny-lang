@@ -4,7 +4,7 @@
   "version": "0.2.0-alpha2",
   "shipped_jn_source_files": 0,
   "shipped_spun_files": 0,
-  "modules_count": 56,
+  "modules_count": 64,
   "modules": {
     "std::prim::limits": {
       "module_id": "std::prim::limits",
@@ -26543,6 +26543,3304 @@
         }
       ],
       "canonical_ast_sha256": "ce42d7132e19106e"
+    },
+    "std::thread::atomic": {
+      "module_id": "std::thread::atomic",
+      "module_decl": "std_thread_atomic",
+      "jni_rel": "thread/atomic.jni",
+      "jni_abi_hash": "f1da180d9018dfe1",
+      "imports": [],
+      "functions": [
+        {
+          "key": "spin_loop_hint",
+          "name": "spin_loop_hint",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [
+            "Sync"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val _ = 0"
+          ]
+        },
+        {
+          "key": "AtomicI64.new",
+          "name": "new",
+          "struct_owner": "AtomicI64",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "initial",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "AtomicI64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.val == initial"
+          ],
+          "body_stmts": [
+            "return AtomicI64 { val: initial }"
+          ]
+        },
+        {
+          "key": "AtomicI64.load",
+          "name": "load",
+          "struct_owner": "AtomicI64",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AtomicI64",
+              "mode": "borrow"
+            },
+            {
+              "name": "order",
+              "ty": "MemoryOrder",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.val"
+          ],
+          "body_stmts": [
+            "return self.val"
+          ]
+        },
+        {
+          "key": "AtomicI64.store",
+          "name": "store",
+          "struct_owner": "AtomicI64",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AtomicI64",
+              "mode": "mut"
+            },
+            {
+              "name": "next_val",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "order",
+              "ty": "MemoryOrder",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.val == next_val"
+          ],
+          "body_stmts": [
+            "self.val = next_val"
+          ]
+        },
+        {
+          "key": "AtomicI64.fetch_add",
+          "name": "fetch_add",
+          "struct_owner": "AtomicI64",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AtomicI64",
+              "mode": "mut"
+            },
+            {
+              "name": "delta",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "order",
+              "ty": "MemoryOrder",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == old(self.val) && self.val == old(self.val) + delta"
+          ],
+          "body_stmts": [
+            "val prev = self.val",
+            "self.val = prev + delta",
+            "return prev"
+          ]
+        },
+        {
+          "key": "AtomicI64.compare_exchange",
+          "name": "compare_exchange",
+          "struct_owner": "AtomicI64",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AtomicI64",
+              "mode": "mut"
+            },
+            {
+              "name": "expected",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "desired",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "order",
+              "ty": "MemoryOrder",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "(bool, i64)",
+          "err_ty": null,
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val prev = self.val",
+            "if prev == expected {",
+            "self.val = desired",
+            "return (true, prev)",
+            "}",
+            "return (false, prev)"
+          ]
+        },
+        {
+          "key": "AtomicI64.fetch_sub",
+          "name": "fetch_sub",
+          "struct_owner": "AtomicI64",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AtomicI64",
+              "mode": "mut"
+            },
+            {
+              "name": "delta",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "order",
+              "ty": "MemoryOrder",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == old(self.val) && self.val == old(self.val) - delta"
+          ],
+          "body_stmts": [
+            "val prev = self.val",
+            "self.val = prev - delta",
+            "return prev"
+          ]
+        },
+        {
+          "key": "AtomicI64.swap",
+          "name": "swap",
+          "struct_owner": "AtomicI64",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AtomicI64",
+              "mode": "mut"
+            },
+            {
+              "name": "next_val",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "order",
+              "ty": "MemoryOrder",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == old(self.val) && self.val == next_val"
+          ],
+          "body_stmts": [
+            "val prev = self.val",
+            "self.val = next_val",
+            "return prev"
+          ]
+        },
+        {
+          "key": "AtomicBool.new",
+          "name": "new",
+          "struct_owner": "AtomicBool",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "initial",
+              "ty": "bool",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "AtomicBool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.flag == initial"
+          ],
+          "body_stmts": [
+            "return AtomicBool { flag: initial }"
+          ]
+        },
+        {
+          "key": "AtomicBool.test_and_set",
+          "name": "test_and_set",
+          "struct_owner": "AtomicBool",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AtomicBool",
+              "mode": "mut"
+            },
+            {
+              "name": "order",
+              "ty": "MemoryOrder",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "result == old(self.flag) && self.flag == true"
+          ],
+          "body_stmts": [
+            "val prev = self.flag",
+            "self.flag = true",
+            "return prev"
+          ]
+        },
+        {
+          "key": "AtomicBool.clear",
+          "name": "clear",
+          "struct_owner": "AtomicBool",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AtomicBool",
+              "mode": "mut"
+            },
+            {
+              "name": "order",
+              "ty": "MemoryOrder",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.flag == false"
+          ],
+          "body_stmts": [
+            "self.flag = false"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "242004e9f65b57b0"
+    },
+    "std::thread::os_thread": {
+      "module_id": "std::thread::os_thread",
+      "module_decl": "std_thread_os_thread",
+      "jni_rel": "thread/os_thread.jni",
+      "jni_abi_hash": "053cb541949237a8",
+      "imports": [],
+      "functions": [
+        {
+          "key": "available_parallelism",
+          "name": "available_parallelism",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 1"
+          ],
+          "body_stmts": [
+            "return 8"
+          ]
+        },
+        {
+          "key": "current_os_thread_id",
+          "name": "current_os_thread_id",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= 1"
+          ],
+          "body_stmts": [
+            "return 1"
+          ]
+        },
+        {
+          "key": "yield_os_thread",
+          "name": "yield_os_thread",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [
+            "Sync"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val _ = 0"
+          ]
+        },
+        {
+          "key": "ThreadBuilder.new",
+          "name": "new",
+          "struct_owner": "ThreadBuilder",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "stack_kb",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "priority",
+              "ty": "ThreadPriority",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "ThreadBuilder",
+          "err_ty": "ThreadError",
+          "effects": [],
+          "requires": [
+            "stack_kb >= 64"
+          ],
+          "ensures": [
+            "result.stack_kb == stack_kb && result.pinned_core == -1"
+          ],
+          "body_stmts": [
+            "return ThreadBuilder {",
+            "stack_kb: stack_kb,",
+            "priority: priority,",
+            "pinned_core: -1",
+            "}"
+          ]
+        },
+        {
+          "key": "ThreadBuilder.pin_to_core",
+          "name": "pin_to_core",
+          "struct_owner": "ThreadBuilder",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ThreadBuilder",
+              "mode": "mut"
+            },
+            {
+              "name": "cpu_id",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "ThreadBuilder",
+          "err_ty": "ThreadError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "cpu_id >= 0"
+          ],
+          "ensures": [
+            "result.pinned_core == cpu_id"
+          ],
+          "body_stmts": [
+            "self.pinned_core = cpu_id",
+            "return ThreadBuilder {",
+            "stack_kb: self.stack_kb,",
+            "priority: self.priority,",
+            "pinned_core: cpu_id",
+            "}"
+          ]
+        },
+        {
+          "key": "ScopedThreadScope.new",
+          "name": "new",
+          "struct_owner": "ScopedThreadScope",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "max_threads",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "ScopedThreadScope",
+          "err_ty": "ThreadError",
+          "effects": [],
+          "requires": [
+            "max_threads > 0"
+          ],
+          "ensures": [
+            "result.active_threads == 0 && !result.is_joined && result.max_threads == max_threads"
+          ],
+          "body_stmts": [
+            "return ScopedThreadScope {",
+            "max_threads: max_threads,",
+            "active_threads: 0,",
+            "is_joined: false",
+            "}"
+          ]
+        },
+        {
+          "key": "ScopedThreadScope.spawn_scoped",
+          "name": "spawn_scoped",
+          "struct_owner": "ScopedThreadScope",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ScopedThreadScope",
+              "mode": "mut"
+            },
+            {
+              "name": "worker_id",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ThreadError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "!self.is_joined",
+            "self.active_threads < self.max_threads"
+          ],
+          "ensures": [
+            "self.active_threads == old(self.active_threads) + 1"
+          ],
+          "body_stmts": [
+            "self.active_threads = self.active_threads + 1",
+            "return worker_id"
+          ]
+        },
+        {
+          "key": "ScopedThreadScope.join_all",
+          "name": "join_all",
+          "struct_owner": "ScopedThreadScope",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ScopedThreadScope",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ThreadError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "!self.is_joined"
+          ],
+          "ensures": [
+            "self.active_threads == 0 && self.is_joined == true && result == old(self.active_threads)"
+          ],
+          "body_stmts": [
+            "val joined = self.active_threads",
+            "self.active_threads = 0",
+            "self.is_joined = true",
+            "return joined"
+          ]
+        },
+        {
+          "key": "ThreadLocalSlot.new",
+          "name": "new",
+          "struct_owner": "ThreadLocalSlot",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "default_val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "ThreadLocalSlot",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.default_val == default_val && result.bound_tid == 0"
+          ],
+          "body_stmts": [
+            "return ThreadLocalSlot {",
+            "default_val: default_val,",
+            "bound_tid: 0,",
+            "bound_val: default_val",
+            "}"
+          ]
+        },
+        {
+          "key": "ThreadLocalSlot.get_for_thread",
+          "name": "get_for_thread",
+          "struct_owner": "ThreadLocalSlot",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ThreadLocalSlot",
+              "mode": "borrow"
+            },
+            {
+              "name": "tid",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.bound_tid > 0 && self.bound_tid == tid {",
+            "return self.bound_val",
+            "}",
+            "return self.default_val"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "32f7209cf9493a3d"
+    },
+    "std::thread::sync": {
+      "module_id": "std::thread::sync",
+      "module_decl": "std_thread_sync",
+      "jni_rel": "thread/sync.jni",
+      "jni_abi_hash": "344b236978b2cba3",
+      "imports": [],
+      "functions": [
+        {
+          "key": "lock_pair_ordered",
+          "name": "lock_pair_ordered",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "mtx_a",
+              "ty": "OsMutex",
+              "mode": "mut"
+            },
+            {
+              "name": "mtx_b",
+              "ty": "OsMutex",
+              "mode": "mut"
+            },
+            {
+              "name": "actor_id",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "(i64, i64)",
+          "err_ty": "SyncError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "mtx_a.lock_id != mtx_b.lock_id",
+            "actor_id > 0"
+          ],
+          "ensures": [
+            "mtx_a.is_locked && mtx_b.is_locked"
+          ],
+          "body_stmts": [
+            "if mtx_a.is_locked || mtx_b.is_locked {",
+            "raise SyncError.LockContended",
+            "}",
+            "mtx_a.is_locked = true",
+            "mtx_a.owner_id = actor_id",
+            "mtx_b.is_locked = true",
+            "mtx_b.owner_id = actor_id",
+            "return (mtx_a.protected_val, mtx_b.protected_val)"
+          ]
+        },
+        {
+          "key": "OsMutex.with_level",
+          "name": "with_level",
+          "struct_owner": "OsMutex",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "initial_val",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "lock_level",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "OsMutex",
+          "err_ty": "SyncError",
+          "effects": [],
+          "requires": [
+            "lock_level > 0"
+          ],
+          "ensures": [
+            "!result.is_locked && result.level == lock_level && result.protected_val == initial_val"
+          ],
+          "body_stmts": [
+            "return OsMutex {",
+            "protected_val: initial_val,",
+            "level: lock_level,",
+            "lock_id: lock_level,",
+            "is_locked: false,",
+            "owner_id: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "OsMutex.lock_checked",
+          "name": "lock_checked",
+          "struct_owner": "OsMutex",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "OsMutex",
+              "mode": "mut"
+            },
+            {
+              "name": "caller_actor_id",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "caller_max_held_level",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SyncError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "caller_actor_id > 0",
+            "self.owner_id != caller_actor_id",
+            "self.level > caller_max_held_level"
+          ],
+          "ensures": [
+            "self.is_locked && self.owner_id == caller_actor_id && result == self.protected_val"
+          ],
+          "body_stmts": [
+            "if self.is_locked {",
+            "raise SyncError.LockContended",
+            "}",
+            "self.is_locked = true",
+            "self.owner_id = caller_actor_id",
+            "return self.protected_val"
+          ]
+        },
+        {
+          "key": "OsMutex.unlock_checked",
+          "name": "unlock_checked",
+          "struct_owner": "OsMutex",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "OsMutex",
+              "mode": "mut"
+            },
+            {
+              "name": "caller_actor_id",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "next_val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": "SyncError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "self.is_locked && self.owner_id == caller_actor_id"
+          ],
+          "ensures": [
+            "!self.is_locked && self.protected_val == next_val && self.owner_id == 0"
+          ],
+          "body_stmts": [
+            "self.is_locked = false",
+            "self.owner_id = 0",
+            "self.protected_val = next_val"
+          ]
+        },
+        {
+          "key": "OsMutex.try_lock",
+          "name": "try_lock",
+          "struct_owner": "OsMutex",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "OsMutex",
+              "mode": "mut"
+            },
+            {
+              "name": "caller_actor_id",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.is_locked || caller_actor_id <= 0 {",
+            "return false",
+            "}",
+            "self.is_locked = true",
+            "self.owner_id = caller_actor_id",
+            "return true"
+          ]
+        },
+        {
+          "key": "WaitForGraph.detect_cycle",
+          "name": "detect_cycle",
+          "struct_owner": "WaitForGraph",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "actor_id",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "target_lock_owner_id",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "next_waiting_owner_id",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "SyncError",
+          "effects": [],
+          "requires": [
+            "actor_id != target_lock_owner_id && actor_id != next_waiting_owner_id"
+          ],
+          "ensures": [
+            "result == false"
+          ],
+          "body_stmts": [
+            "return false"
+          ]
+        },
+        {
+          "key": "FutexWord.new",
+          "name": "new",
+          "struct_owner": "FutexWord",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "initial",
+              "ty": "i32",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "FutexWord",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.val == initial && result.waiters == 0"
+          ],
+          "body_stmts": [
+            "return FutexWord {",
+            "val: initial,",
+            "waiters: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "FutexWord.wait_if_equal",
+          "name": "wait_if_equal",
+          "struct_owner": "FutexWord",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FutexWord",
+              "mode": "borrow"
+            },
+            {
+              "name": "expected",
+              "ty": "i32",
+              "mode": "borrow"
+            },
+            {
+              "name": "timeout_ms",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "SyncError",
+          "effects": [
+            "Sync"
+          ],
+          "requires": [
+            "timeout_ms >= 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if self.val != expected {",
+            "return false",
+            "}",
+            "if timeout_ms == 0 {",
+            "raise SyncError.TimeoutExpired",
+            "}",
+            "return true"
+          ]
+        },
+        {
+          "key": "FutexWord.wake_one",
+          "name": "wake_one",
+          "struct_owner": "FutexWord",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FutexWord",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i32",
+          "err_ty": null,
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.waiters > 0 {",
+            "self.waiters = self.waiters - 1",
+            "}",
+            "return (1).as<i32>()"
+          ]
+        },
+        {
+          "key": "OsOnceCell.new",
+          "name": "new",
+          "struct_owner": "OsOnceCell",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "OsOnceCell",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "!result.is_initialized && result.val == 0"
+          ],
+          "body_stmts": [
+            "return OsOnceCell {",
+            "val: 0,",
+            "is_initialized: false",
+            "}"
+          ]
+        },
+        {
+          "key": "OsOnceCell.get_or_init",
+          "name": "get_or_init",
+          "struct_owner": "OsOnceCell",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "OsOnceCell",
+              "mode": "mut"
+            },
+            {
+              "name": "init_val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.is_initialized == true"
+          ],
+          "body_stmts": [
+            "if !self.is_initialized {",
+            "self.val = init_val",
+            "self.is_initialized = true",
+            "}",
+            "return self.val"
+          ]
+        },
+        {
+          "key": "OsRwLock.new",
+          "name": "new",
+          "struct_owner": "OsRwLock",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "initial_val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "OsRwLock",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.val == initial_val && result.readers == 0 && !result.writer_active"
+          ],
+          "body_stmts": [
+            "return OsRwLock {",
+            "val: initial_val,",
+            "readers: 0,",
+            "writer_active: false",
+            "}"
+          ]
+        },
+        {
+          "key": "OsRwLock.read_lock",
+          "name": "read_lock",
+          "struct_owner": "OsRwLock",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "OsRwLock",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SyncError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "!self.writer_active"
+          ],
+          "ensures": [
+            "self.readers == old(self.readers) + 1 && result == self.val"
+          ],
+          "body_stmts": [
+            "self.readers = self.readers + 1",
+            "return self.val"
+          ]
+        },
+        {
+          "key": "OsRwLock.write_lock",
+          "name": "write_lock",
+          "struct_owner": "OsRwLock",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "OsRwLock",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SyncError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "!self.writer_active && self.readers == 0"
+          ],
+          "ensures": [
+            "self.writer_active == true && result == self.val"
+          ],
+          "body_stmts": [
+            "self.writer_active = true",
+            "return self.val"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "98975dbd9aba256e"
+    },
+    "std::thread::os_sync": {
+      "module_id": "std::thread::os_sync",
+      "module_decl": "std_thread_os_sync",
+      "jni_rel": "thread/os_sync.jni",
+      "jni_abi_hash": "6bb19650e82a148d",
+      "imports": [],
+      "functions": [
+        {
+          "key": "OsEvent.new",
+          "name": "new",
+          "struct_owner": "OsEvent",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "manual_reset",
+              "ty": "bool",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "OsEvent",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "!result.is_signaled && result.manual_reset == manual_reset"
+          ],
+          "body_stmts": [
+            "return OsEvent {",
+            "manual_reset: manual_reset,",
+            "is_signaled: false",
+            "}"
+          ]
+        },
+        {
+          "key": "OsEvent.notify_signal",
+          "name": "notify_signal",
+          "struct_owner": "OsEvent",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "OsEvent",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": null,
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.is_signaled == true"
+          ],
+          "body_stmts": [
+            "self.is_signaled = true"
+          ]
+        },
+        {
+          "key": "OsEvent.wait_timeout",
+          "name": "wait_timeout",
+          "struct_owner": "OsEvent",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "OsEvent",
+              "mode": "mut"
+            },
+            {
+              "name": "timeout_ms",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "SyncError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "timeout_ms >= 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if self.is_signaled {",
+            "if !self.manual_reset {",
+            "self.is_signaled = false",
+            "}",
+            "return true",
+            "}",
+            "return false"
+          ]
+        },
+        {
+          "key": "RobustNamedMutex.open_or_create",
+          "name": "open_or_create",
+          "struct_owner": "RobustNamedMutex",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "shm_key",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "RobustNamedMutex",
+          "err_ty": "SyncError",
+          "effects": [],
+          "requires": [
+            "shm_key > 0"
+          ],
+          "ensures": [
+            "result.shm_key == shm_key && !result.is_locked && !result.is_abandoned"
+          ],
+          "body_stmts": [
+            "return RobustNamedMutex {",
+            "shm_key: shm_key,",
+            "owner_pid: 0,",
+            "is_locked: false,",
+            "is_abandoned: false",
+            "}"
+          ]
+        },
+        {
+          "key": "RobustNamedMutex.acquire_robust",
+          "name": "acquire_robust",
+          "struct_owner": "RobustNamedMutex",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "RobustNamedMutex",
+              "mode": "mut"
+            },
+            {
+              "name": "pid",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "prev_owner_crashed",
+              "ty": "bool",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SyncError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "pid > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "self.is_locked = true",
+            "self.owner_pid = pid",
+            "if prev_owner_crashed {",
+            "self.is_abandoned = true",
+            "raise SyncError.OwnerAbandoned",
+            "}",
+            "self.is_abandoned = false",
+            "return pid"
+          ]
+        },
+        {
+          "key": "RobustNamedMutex.mark_consistent_and_unlock",
+          "name": "mark_consistent_and_unlock",
+          "struct_owner": "RobustNamedMutex",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "RobustNamedMutex",
+              "mode": "mut"
+            },
+            {
+              "name": "pid",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "void",
+          "err_ty": "SyncError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "self.is_locked && self.owner_pid == pid"
+          ],
+          "ensures": [
+            "!self.is_abandoned && !self.is_locked && self.owner_pid == 0"
+          ],
+          "body_stmts": [
+            "self.is_abandoned = false",
+            "self.is_locked = false",
+            "self.owner_pid = 0"
+          ]
+        },
+        {
+          "key": "OsSemaphore.new",
+          "name": "new",
+          "struct_owner": "OsSemaphore",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "initial_permits",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "max_permits",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "OsSemaphore",
+          "err_ty": "SyncError",
+          "effects": [],
+          "requires": [
+            "initial_permits >= 0 && max_permits > 0 && initial_permits <= max_permits"
+          ],
+          "ensures": [
+            "result.permits == initial_permits && result.max_permits == max_permits"
+          ],
+          "body_stmts": [
+            "return OsSemaphore {",
+            "permits: initial_permits,",
+            "max_permits: max_permits",
+            "}"
+          ]
+        },
+        {
+          "key": "OsSemaphore.acquire_timeout",
+          "name": "acquire_timeout",
+          "struct_owner": "OsSemaphore",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "OsSemaphore",
+              "mode": "mut"
+            },
+            {
+              "name": "timeout_ms",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "SyncError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "timeout_ms >= 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if self.permits > 0 {",
+            "self.permits = self.permits - 1",
+            "return true",
+            "}",
+            "return false"
+          ]
+        },
+        {
+          "key": "OsSemaphore.release_one",
+          "name": "release_one",
+          "struct_owner": "OsSemaphore",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "OsSemaphore",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SyncError",
+          "effects": [
+            "Sync",
+            "Mutate"
+          ],
+          "requires": [
+            "self.permits < self.max_permits"
+          ],
+          "ensures": [
+            "self.permits == old(self.permits) + 1 && result == self.permits"
+          ],
+          "body_stmts": [
+            "self.permits = self.permits + 1",
+            "return self.permits"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "04cbcc295377088e"
+    },
+    "std::fiber::task": {
+      "module_id": "std::fiber::task",
+      "module_decl": "std_fiber_task",
+      "jni_rel": "fiber/task.jni",
+      "jni_abi_hash": "bee19ae072a9e704",
+      "imports": [],
+      "functions": [
+        {
+          "key": "SyncContext.new_strand_serial",
+          "name": "new_strand_serial",
+          "struct_owner": "SyncContext",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "max_queue_cap",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SyncContext",
+          "err_ty": "TaskError",
+          "effects": [],
+          "requires": [
+            "max_queue_cap > 0"
+          ],
+          "ensures": [
+            "result.mode == DispatchMode.StrandSerial && result.active_running == 0 && result.max_queue_cap == max_queue_cap"
+          ],
+          "body_stmts": [
+            "return SyncContext {",
+            "ctx_id: 1,",
+            "mode: DispatchMode.StrandSerial,",
+            "max_queue_cap: max_queue_cap,",
+            "queued_ready: 0,",
+            "active_running: 0,",
+            "virtual_clock_ms: 0,",
+            "thread_id: 0,",
+            "worker_threads: 1,",
+            "last_frame_id: 0,",
+            "is_shutdown: false",
+            "}"
+          ]
+        },
+        {
+          "key": "SyncContext.new_deterministic_sim",
+          "name": "new_deterministic_sim",
+          "struct_owner": "SyncContext",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "max_queue_cap",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "start_clock_ms",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SyncContext",
+          "err_ty": "TaskError",
+          "effects": [],
+          "requires": [
+            "max_queue_cap > 0 && start_clock_ms >= 0"
+          ],
+          "ensures": [
+            "result.mode == DispatchMode.DeterministicSim && result.virtual_clock_ms == start_clock_ms"
+          ],
+          "body_stmts": [
+            "return SyncContext {",
+            "ctx_id: 1,",
+            "mode: DispatchMode.DeterministicSim,",
+            "max_queue_cap: max_queue_cap,",
+            "queued_ready: 0,",
+            "active_running: 0,",
+            "virtual_clock_ms: start_clock_ms,",
+            "thread_id: 0,",
+            "worker_threads: 1,",
+            "last_frame_id: 0,",
+            "is_shutdown: false",
+            "}"
+          ]
+        },
+        {
+          "key": "SyncContext.post_continuation",
+          "name": "post_continuation",
+          "struct_owner": "SyncContext",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SyncContext",
+              "mode": "mut"
+            },
+            {
+              "name": "frame_id",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TaskError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "!self.is_shutdown",
+            "self.queued_ready < self.max_queue_cap"
+          ],
+          "ensures": [
+            "self.queued_ready == old(self.queued_ready) + 1"
+          ],
+          "body_stmts": [
+            "self.queued_ready = self.queued_ready + 1",
+            "self.last_frame_id = frame_id",
+            "return self.queued_ready"
+          ]
+        },
+        {
+          "key": "SyncContext.drain_ready",
+          "name": "drain_ready",
+          "struct_owner": "SyncContext",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SyncContext",
+              "mode": "mut"
+            },
+            {
+              "name": "max_steps",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TaskError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "max_steps > 0"
+          ],
+          "ensures": [
+            "self.active_running == 0 && result >= 0 && result <= max_steps"
+          ],
+          "body_stmts": [
+            "val ready = self.queued_ready",
+            "val drained = if ready < max_steps { ready } else { max_steps }",
+            "self.queued_ready = ready - drained",
+            "self.active_running = 0",
+            "return drained"
+          ]
+        },
+        {
+          "key": "SyncContext.new_thread_pinned",
+          "name": "new_thread_pinned",
+          "struct_owner": "SyncContext",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "thread_id",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "max_queue_cap",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SyncContext",
+          "err_ty": "TaskError",
+          "effects": [],
+          "requires": [
+            "thread_id > 0 && max_queue_cap > 0"
+          ],
+          "ensures": [
+            "result.mode == DispatchMode.ThreadPinned && result.thread_id == thread_id && result.active_running == 0"
+          ],
+          "body_stmts": [
+            "return SyncContext {",
+            "ctx_id: thread_id,",
+            "mode: DispatchMode.ThreadPinned,",
+            "max_queue_cap: max_queue_cap,",
+            "queued_ready: 0,",
+            "active_running: 0,",
+            "virtual_clock_ms: 0,",
+            "thread_id: thread_id,",
+            "worker_threads: 1,",
+            "last_frame_id: 0,",
+            "is_shutdown: false",
+            "}"
+          ]
+        },
+        {
+          "key": "SyncContext.new_work_stealing",
+          "name": "new_work_stealing",
+          "struct_owner": "SyncContext",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "worker_threads",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "max_queue_cap",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SyncContext",
+          "err_ty": "TaskError",
+          "effects": [],
+          "requires": [
+            "worker_threads > 0 && max_queue_cap > 0"
+          ],
+          "ensures": [
+            "result.mode == DispatchMode.WorkStealing && result.worker_threads == worker_threads && result.active_running == 0"
+          ],
+          "body_stmts": [
+            "return SyncContext {",
+            "ctx_id: 1,",
+            "mode: DispatchMode.WorkStealing,",
+            "max_queue_cap: max_queue_cap,",
+            "queued_ready: 0,",
+            "active_running: 0,",
+            "virtual_clock_ms: 0,",
+            "thread_id: 0,",
+            "worker_threads: worker_threads,",
+            "last_frame_id: 0,",
+            "is_shutdown: false",
+            "}"
+          ]
+        },
+        {
+          "key": "SyncContext.advance_virtual_clock",
+          "name": "advance_virtual_clock",
+          "struct_owner": "SyncContext",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SyncContext",
+              "mode": "mut"
+            },
+            {
+              "name": "delta_ms",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TaskError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.mode == DispatchMode.DeterministicSim && delta_ms >= 0"
+          ],
+          "ensures": [
+            "self.virtual_clock_ms == old(self.virtual_clock_ms) + delta_ms && result == self.virtual_clock_ms"
+          ],
+          "body_stmts": [
+            "self.virtual_clock_ms = self.virtual_clock_ms + delta_ms",
+            "return self.virtual_clock_ms"
+          ]
+        },
+        {
+          "key": "CompletionCell.new",
+          "name": "new",
+          "struct_owner": "CompletionCell",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "bound_ctx_id",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "CompletionCell",
+          "err_ty": "TaskError",
+          "effects": [],
+          "requires": [
+            "bound_ctx_id > 0"
+          ],
+          "ensures": [
+            "result.state == CompletionState.Pending && !result.has_waiter"
+          ],
+          "body_stmts": [
+            "return CompletionCell {",
+            "bound_ctx_id: bound_ctx_id,",
+            "state: CompletionState.Pending,",
+            "has_waiter: false,",
+            "waiter_frame_id: 0,",
+            "value_slot: 0,",
+            "err_code64: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "CompletionCell.register_waiter",
+          "name": "register_waiter",
+          "struct_owner": "CompletionCell",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "CompletionCell",
+              "mode": "mut"
+            },
+            {
+              "name": "frame_id",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "TaskError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "!self.has_waiter"
+          ],
+          "ensures": [
+            "self.has_waiter && self.waiter_frame_id == frame_id"
+          ],
+          "body_stmts": [
+            "self.has_waiter = true",
+            "self.waiter_frame_id = frame_id",
+            "return true"
+          ]
+        },
+        {
+          "key": "CompletionCell.complete_ok",
+          "name": "complete_ok",
+          "struct_owner": "CompletionCell",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "CompletionCell",
+              "mode": "mut"
+            },
+            {
+              "name": "sync_ctx",
+              "ty": "SyncContext",
+              "mode": "mut"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TaskError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.state == CompletionState.Pending"
+          ],
+          "ensures": [
+            "self.state == CompletionState.ResolvedOk && self.value_slot == val"
+          ],
+          "body_stmts": [
+            "if self.has_waiter {",
+            "if sync_ctx.is_shutdown {",
+            "raise TaskError.ContextClosed",
+            "}",
+            "if sync_ctx.queued_ready >= sync_ctx.max_queue_cap {",
+            "raise TaskError.QueueFull",
+            "}",
+            "sync_ctx.queued_ready = sync_ctx.queued_ready + 1",
+            "sync_ctx.last_frame_id = self.waiter_frame_id",
+            "self.state = CompletionState.ResolvedOk",
+            "self.value_slot = val",
+            "return 1",
+            "}",
+            "self.state = CompletionState.ResolvedOk",
+            "self.value_slot = val",
+            "return 0"
+          ]
+        },
+        {
+          "key": "CompletionCell.complete_err",
+          "name": "complete_err",
+          "struct_owner": "CompletionCell",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "CompletionCell",
+              "mode": "mut"
+            },
+            {
+              "name": "sync_ctx",
+              "ty": "SyncContext",
+              "mode": "mut"
+            },
+            {
+              "name": "err_code64",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TaskError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.state == CompletionState.Pending"
+          ],
+          "ensures": [
+            "self.state == CompletionState.ResolvedErr && self.err_code64 == err_code64"
+          ],
+          "body_stmts": [
+            "if self.has_waiter {",
+            "if sync_ctx.is_shutdown {",
+            "raise TaskError.ContextClosed",
+            "}",
+            "if sync_ctx.queued_ready >= sync_ctx.max_queue_cap {",
+            "raise TaskError.QueueFull",
+            "}",
+            "sync_ctx.queued_ready = sync_ctx.queued_ready + 1",
+            "sync_ctx.last_frame_id = self.waiter_frame_id",
+            "self.state = CompletionState.ResolvedErr",
+            "self.err_code64 = err_code64",
+            "return 1",
+            "}",
+            "self.state = CompletionState.ResolvedErr",
+            "self.err_code64 = err_code64",
+            "return 0"
+          ]
+        },
+        {
+          "key": "CompletionCell.await_result",
+          "name": "await_result",
+          "struct_owner": "CompletionCell",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "CompletionCell",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TaskError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.state != CompletionState.Abandoned"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if self.state == CompletionState.Pending {",
+            "raise TaskError.PendingNotReady",
+            "}",
+            "if self.state == CompletionState.ResolvedErr {",
+            "raise TaskError.ResolutionFailed",
+            "}",
+            "return self.value_slot"
+          ]
+        },
+        {
+          "key": "CompletionCell.try_complete_ok",
+          "name": "try_complete_ok",
+          "struct_owner": "CompletionCell",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "CompletionCell",
+              "mode": "mut"
+            },
+            {
+              "name": "sync_ctx",
+              "ty": "SyncContext",
+              "mode": "mut"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.state != CompletionState.Pending {",
+            "return false",
+            "}",
+            "self.state = CompletionState.ResolvedOk",
+            "self.value_slot = val",
+            "if self.has_waiter && !sync_ctx.is_shutdown && sync_ctx.queued_ready < sync_ctx.max_queue_cap {",
+            "sync_ctx.queued_ready = sync_ctx.queued_ready + 1",
+            "sync_ctx.last_frame_id = self.waiter_frame_id",
+            "}",
+            "return true"
+          ]
+        },
+        {
+          "key": "CompletionCell.abandon",
+          "name": "abandon",
+          "struct_owner": "CompletionCell",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "CompletionCell",
+              "mode": "mut"
+            },
+            {
+              "name": "sync_ctx",
+              "ty": "SyncContext",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.state != CompletionState.Pending"
+          ],
+          "body_stmts": [
+            "if self.state != CompletionState.Pending {",
+            "return 0",
+            "}",
+            "self.state = CompletionState.Abandoned",
+            "if self.has_waiter && !sync_ctx.is_shutdown && sync_ctx.queued_ready < sync_ctx.max_queue_cap {",
+            "sync_ctx.queued_ready = sync_ctx.queued_ready + 1",
+            "sync_ctx.last_frame_id = self.waiter_frame_id",
+            "return 1",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "FiberScope.new",
+          "name": "new",
+          "struct_owner": "FiberScope",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "max_concurrency",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "budget_ms",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "FiberScope",
+          "err_ty": "TaskError",
+          "effects": [],
+          "requires": [
+            "max_concurrency > 0 && budget_ms >= 0"
+          ],
+          "ensures": [
+            "result.total_spawned == 0 && result.active_count == 0"
+          ],
+          "body_stmts": [
+            "return FiberScope {",
+            "scope_id: 1,",
+            "max_concurrency: max_concurrency,",
+            "budget_ms: budget_ms,",
+            "total_spawned: 0,",
+            "active_count: 0,",
+            "completed_count: 0,",
+            "failed_count: 0,",
+            "cancelled_count: 0,",
+            "pending_ok_count: 0,",
+            "pending_err_count: 0,",
+            "sum_ok_vals: 0,",
+            "first_ok_val: 0,",
+            "has_first_ok: false,",
+            "first_err_code: 0,",
+            "is_closed: false,",
+            "cancel_triggered: false",
+            "}"
+          ]
+        },
+        {
+          "key": "FiberScope.spawn_val",
+          "name": "spawn_val",
+          "struct_owner": "FiberScope",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FiberScope",
+              "mode": "mut"
+            },
+            {
+              "name": "simulated_val",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "simulated_err_code",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "TaskHandle",
+          "err_ty": "TaskError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "!self.is_closed && !self.cancel_triggered"
+          ],
+          "ensures": [
+            "self.total_spawned == old(self.total_spawned) + 1"
+          ],
+          "body_stmts": [
+            "val next_id = self.total_spawned + 1",
+            "self.total_spawned = next_id",
+            "self.active_count = self.active_count + 1",
+            "if simulated_err_code == 0 {",
+            "self.pending_ok_count = self.pending_ok_count + 1",
+            "self.sum_ok_vals = self.sum_ok_vals + simulated_val",
+            "if !self.has_first_ok {",
+            "self.first_ok_val = simulated_val",
+            "self.has_first_ok = true",
+            "}",
+            "} else {",
+            "self.pending_err_count = self.pending_err_count + 1",
+            "if self.first_err_code == 0 {",
+            "self.first_err_code = simulated_err_code",
+            "}",
+            "}",
+            "return TaskHandle {",
+            "scope_id: self.scope_id,",
+            "task_id: next_id,",
+            "simulated_val: simulated_val,",
+            "simulated_err_code: simulated_err_code,",
+            "is_joined: false",
+            "}"
+          ]
+        },
+        {
+          "key": "FiberScope.join_all",
+          "name": "join_all",
+          "struct_owner": "FiberScope",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FiberScope",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TaskError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.active_count == 0 && self.is_closed == true"
+          ],
+          "body_stmts": [
+            "if self.pending_err_count > 0 {",
+            "val rest = self.active_count - 1",
+            "self.failed_count = self.failed_count + 1",
+            "self.cancelled_count = self.cancelled_count + rest",
+            "self.active_count = 0",
+            "self.pending_ok_count = 0",
+            "self.pending_err_count = 0",
+            "self.is_closed = true",
+            "self.cancel_triggered = true",
+            "raise TaskError.ChildFailed",
+            "}",
+            "self.completed_count = self.completed_count + self.pending_ok_count",
+            "self.active_count = 0",
+            "self.pending_ok_count = 0",
+            "self.pending_err_count = 0",
+            "self.is_closed = true",
+            "return self.sum_ok_vals"
+          ]
+        },
+        {
+          "key": "FiberScope.race_first",
+          "name": "race_first",
+          "struct_owner": "FiberScope",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FiberScope",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TaskError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.active_count == 0"
+          ],
+          "body_stmts": [
+            "if self.has_first_ok {",
+            "if self.active_count > 0 {",
+            "val cancelled_rest = self.active_count - 1",
+            "self.completed_count = self.completed_count + 1",
+            "self.cancelled_count = self.cancelled_count + cancelled_rest",
+            "if cancelled_rest > 0 {",
+            "self.cancel_triggered = true",
+            "}",
+            "self.active_count = 0",
+            "self.pending_ok_count = 0",
+            "self.pending_err_count = 0",
+            "}",
+            "self.is_closed = true",
+            "return self.first_ok_val",
+            "}",
+            "self.failed_count = self.failed_count + self.pending_err_count",
+            "self.active_count = 0",
+            "self.pending_ok_count = 0",
+            "self.pending_err_count = 0",
+            "self.is_closed = true",
+            "raise TaskError.AllChildrenFailed"
+          ]
+        },
+        {
+          "key": "FiberScope.settle_all",
+          "name": "settle_all",
+          "struct_owner": "FiberScope",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FiberScope",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "(i64, i64)",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.active_count == 0 && result.0 == self.completed_count && result.1 == self.failed_count"
+          ],
+          "body_stmts": [
+            "self.completed_count = self.completed_count + self.pending_ok_count",
+            "self.failed_count = self.failed_count + self.pending_err_count",
+            "self.active_count = 0",
+            "self.pending_ok_count = 0",
+            "self.pending_err_count = 0",
+            "self.is_closed = true",
+            "return (self.completed_count, self.failed_count)"
+          ]
+        },
+        {
+          "key": "FiberScope.cancel_token",
+          "name": "cancel_token",
+          "struct_owner": "FiberScope",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "FiberScope",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "CancelToken",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.is_cancelled == self.cancel_triggered && result.budget_ms == self.budget_ms"
+          ],
+          "body_stmts": [
+            "return CancelToken {",
+            "scope_id: self.scope_id,",
+            "budget_ms: self.budget_ms,",
+            "is_cancelled: self.cancel_triggered",
+            "}"
+          ]
+        },
+        {
+          "key": "CancelToken.check_cancelled",
+          "name": "check_cancelled",
+          "struct_owner": "CancelToken",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "CancelToken",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TaskError",
+          "effects": [],
+          "requires": [
+            "!self.is_cancelled"
+          ],
+          "ensures": [
+            "result == self.budget_ms"
+          ],
+          "body_stmts": [
+            "return self.budget_ms"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "be7639dcf28d5def"
+    },
+    "std::fiber::channel": {
+      "module_id": "std::fiber::channel",
+      "module_decl": "std_fiber_channel",
+      "jni_rel": "fiber/channel.jni",
+      "jni_abi_hash": "52026bf15aa29f9f",
+      "imports": [],
+      "functions": [
+        {
+          "key": "BoundedChannel.with_capacity",
+          "name": "with_capacity",
+          "struct_owner": "BoundedChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "cap",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "BoundedChannel",
+          "err_ty": "ChannelError",
+          "effects": [],
+          "requires": [
+            "cap > 0"
+          ],
+          "ensures": [
+            "result.cap == cap && result.len == 0 && !result.is_closed"
+          ],
+          "body_stmts": [
+            "return BoundedChannel {",
+            "cap: cap,",
+            "len: 0,",
+            "is_closed: false,",
+            "slot0: 0,",
+            "slot1: 0,",
+            "slot2: 0,",
+            "slot3: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "BoundedChannel.send",
+          "name": "send",
+          "struct_owner": "BoundedChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BoundedChannel",
+              "mode": "mut"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ChannelError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "!self.is_closed",
+            "self.len < self.cap"
+          ],
+          "ensures": [
+            "self.len == old(self.len) + 1"
+          ],
+          "body_stmts": [
+            "val idx = self.len",
+            "if idx == 0 {",
+            "self.slot0 = val",
+            "} else if idx == 1 {",
+            "self.slot1 = val",
+            "} else if idx == 2 {",
+            "self.slot2 = val",
+            "} else {",
+            "self.slot3 = val",
+            "}",
+            "self.len = idx + 1",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "BoundedChannel.recv",
+          "name": "recv",
+          "struct_owner": "BoundedChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BoundedChannel",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ChannelError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.len > 0"
+          ],
+          "ensures": [
+            "self.len == old(self.len) - 1"
+          ],
+          "body_stmts": [
+            "val v = self.slot0",
+            "self.slot0 = self.slot1",
+            "self.slot1 = self.slot2",
+            "self.slot2 = self.slot3",
+            "self.slot3 = 0",
+            "self.len = self.len - 1",
+            "return v"
+          ]
+        },
+        {
+          "key": "BoundedChannel.try_send",
+          "name": "try_send",
+          "struct_owner": "BoundedChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BoundedChannel",
+              "mode": "mut"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.is_closed || self.len >= self.cap {",
+            "return false",
+            "}",
+            "val idx = self.len",
+            "if idx == 0 {",
+            "self.slot0 = val",
+            "} else if idx == 1 {",
+            "self.slot1 = val",
+            "} else if idx == 2 {",
+            "self.slot2 = val",
+            "} else {",
+            "self.slot3 = val",
+            "}",
+            "self.len = idx + 1",
+            "return true"
+          ]
+        },
+        {
+          "key": "BoundedChannel.try_recv",
+          "name": "try_recv",
+          "struct_owner": "BoundedChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BoundedChannel",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64?",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.len <= 0 {",
+            "return none",
+            "}",
+            "val v = self.slot0",
+            "self.slot0 = self.slot1",
+            "self.slot1 = self.slot2",
+            "self.slot2 = self.slot3",
+            "self.slot3 = 0",
+            "self.len = self.len - 1",
+            "return some(v)"
+          ]
+        },
+        {
+          "key": "BoundedChannel.close",
+          "name": "close",
+          "struct_owner": "BoundedChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BoundedChannel",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.is_closed == true"
+          ],
+          "body_stmts": [
+            "self.is_closed = true",
+            "return self.len"
+          ]
+        },
+        {
+          "key": "BoundedChannel.len",
+          "name": "len",
+          "struct_owner": "BoundedChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BoundedChannel",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.len && result >= 0 && result <= self.cap"
+          ],
+          "body_stmts": [
+            "return self.len"
+          ]
+        },
+        {
+          "key": "BoundedChannel.is_empty",
+          "name": "is_empty",
+          "struct_owner": "BoundedChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BoundedChannel",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.len == 0)"
+          ],
+          "body_stmts": [
+            "return self.len == 0"
+          ]
+        },
+        {
+          "key": "BoundedChannel.is_full",
+          "name": "is_full",
+          "struct_owner": "BoundedChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "BoundedChannel",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.len == self.cap)"
+          ],
+          "body_stmts": [
+            "return self.len == self.cap"
+          ]
+        },
+        {
+          "key": "OneshotChannel.new",
+          "name": "new",
+          "struct_owner": "OneshotChannel",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "OneshotChannel",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "!result.has_sent && !result.is_consumed"
+          ],
+          "body_stmts": [
+            "return OneshotChannel {",
+            "has_sent: false,",
+            "is_consumed: false,",
+            "val_slot: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "OneshotChannel.send_once",
+          "name": "send_once",
+          "struct_owner": "OneshotChannel",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "OneshotChannel",
+              "mode": "mut"
+            },
+            {
+              "name": "val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ChannelError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "!self.has_sent"
+          ],
+          "ensures": [
+            "self.has_sent && self.val_slot == val"
+          ],
+          "body_stmts": [
+            "self.has_sent = true",
+            "self.val_slot = val",
+            "return val"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "d81281b83b2d796c"
+    },
+    "std::fiber::sync": {
+      "module_id": "std::fiber::sync",
+      "module_decl": "std_fiber_sync",
+      "jni_rel": "fiber/sync.jni",
+      "jni_abi_hash": "31b59be821afdfb9",
+      "imports": [],
+      "functions": [
+        {
+          "key": "AsyncMutex.new",
+          "name": "new",
+          "struct_owner": "AsyncMutex",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "initial_val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "AsyncMutex",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "!result.is_locked && result.protected_val == initial_val"
+          ],
+          "body_stmts": [
+            "return AsyncMutex {",
+            "is_locked: false,",
+            "protected_val: initial_val,",
+            "lock_epochs: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "AsyncMutex.lock_acquire",
+          "name": "lock_acquire",
+          "struct_owner": "AsyncMutex",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AsyncMutex",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SyncError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "!self.is_locked"
+          ],
+          "ensures": [
+            "self.is_locked == true && result == self.protected_val"
+          ],
+          "body_stmts": [
+            "self.is_locked = true",
+            "self.lock_epochs = self.lock_epochs + 1",
+            "return self.protected_val"
+          ]
+        },
+        {
+          "key": "AsyncMutex.unlock_release",
+          "name": "unlock_release",
+          "struct_owner": "AsyncMutex",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AsyncMutex",
+              "mode": "mut"
+            },
+            {
+              "name": "new_val",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SyncError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.is_locked"
+          ],
+          "ensures": [
+            "!self.is_locked && self.protected_val == new_val"
+          ],
+          "body_stmts": [
+            "self.is_locked = false",
+            "self.protected_val = new_val",
+            "return new_val"
+          ]
+        },
+        {
+          "key": "AsyncMutex.try_lock",
+          "name": "try_lock",
+          "struct_owner": "AsyncMutex",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AsyncMutex",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.is_locked {",
+            "return false",
+            "}",
+            "self.is_locked = true",
+            "self.lock_epochs = self.lock_epochs + 1",
+            "return true"
+          ]
+        },
+        {
+          "key": "AsyncSemaphore.new",
+          "name": "new",
+          "struct_owner": "AsyncSemaphore",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "max_permits",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "AsyncSemaphore",
+          "err_ty": "SyncError",
+          "effects": [],
+          "requires": [
+            "max_permits > 0"
+          ],
+          "ensures": [
+            "result.available == max_permits && result.max_permits == max_permits"
+          ],
+          "body_stmts": [
+            "return AsyncSemaphore {",
+            "max_permits: max_permits,",
+            "available: max_permits",
+            "}"
+          ]
+        },
+        {
+          "key": "AsyncSemaphore.acquire",
+          "name": "acquire",
+          "struct_owner": "AsyncSemaphore",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AsyncSemaphore",
+              "mode": "mut"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SyncError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "count > 0 && count <= self.available"
+          ],
+          "ensures": [
+            "self.available == old(self.available) - count"
+          ],
+          "body_stmts": [
+            "self.available = self.available - count",
+            "return self.available"
+          ]
+        },
+        {
+          "key": "AsyncSemaphore.release",
+          "name": "release",
+          "struct_owner": "AsyncSemaphore",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AsyncSemaphore",
+              "mode": "mut"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SyncError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "count > 0 && self.available + count <= self.max_permits"
+          ],
+          "ensures": [
+            "self.available == old(self.available) + count"
+          ],
+          "body_stmts": [
+            "self.available = self.available + count",
+            "return self.available"
+          ]
+        },
+        {
+          "key": "AsyncSemaphore.available_permits",
+          "name": "available_permits",
+          "struct_owner": "AsyncSemaphore",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AsyncSemaphore",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.available && result >= 0 && result <= self.max_permits"
+          ],
+          "body_stmts": [
+            "return self.available"
+          ]
+        },
+        {
+          "key": "AsyncSemaphore.try_acquire",
+          "name": "try_acquire",
+          "struct_owner": "AsyncSemaphore",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "AsyncSemaphore",
+              "mode": "mut"
+            },
+            {
+              "name": "count",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if count <= 0 || count > self.available {",
+            "return false",
+            "}",
+            "self.available = self.available - count",
+            "return true"
+          ]
+        },
+        {
+          "key": "WaitGroup.new",
+          "name": "new",
+          "struct_owner": "WaitGroup",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "WaitGroup",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.pending == 0"
+          ],
+          "body_stmts": [
+            "return WaitGroup {",
+            "pending: 0,",
+            "completed_total: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "WaitGroup.add_delta",
+          "name": "add_delta",
+          "struct_owner": "WaitGroup",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "WaitGroup",
+              "mode": "mut"
+            },
+            {
+              "name": "delta",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "SyncError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "self.pending + delta >= 0"
+          ],
+          "ensures": [
+            "self.pending == old(self.pending) + delta && result == self.pending"
+          ],
+          "body_stmts": [
+            "if delta < 0 {",
+            "self.completed_total = self.completed_total - delta",
+            "}",
+            "self.pending = self.pending + delta",
+            "return self.pending"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "f9bba492207354ee"
+    },
+    "std::fiber::parallel": {
+      "module_id": "std::fiber::parallel",
+      "module_decl": "std_fiber_parallel",
+      "jni_rel": "fiber/parallel.jni",
+      "jni_abi_hash": "062bdfe6da433539",
+      "imports": [],
+      "functions": [
+        {
+          "key": "par_chunk_bounds",
+          "name": "par_chunk_bounds",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "total_len",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "num_chunks",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "chunk_idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "(i64, i64)",
+          "err_ty": "ParallelError",
+          "effects": [],
+          "requires": [
+            "total_len >= 0 && num_chunks > 0 && chunk_idx >= 0 && chunk_idx < num_chunks"
+          ],
+          "ensures": [
+            "result.0 >= 0 && result.0 <= result.1 && result.1 <= total_len"
+          ],
+          "body_stmts": [
+            "val base = total_len / num_chunks",
+            "val rem = total_len % num_chunks",
+            "val extra_before = if chunk_idx < rem { chunk_idx } else { rem }",
+            "val chunk_len = if chunk_idx < rem { base + 1 } else { base }",
+            "val start_idx = chunk_idx * base + extra_before",
+            "val end_idx = start_idx + chunk_len",
+            "return (start_idx, end_idx)"
+          ]
+        },
+        {
+          "key": "par_reduce_sum",
+          "name": "par_reduce_sum",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "grain_size",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ParallelError",
+          "effects": [],
+          "requires": [
+            "grain_size > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val n = xs.len()",
+            "var total = 0",
+            "var chunk_start = 0",
+            "while chunk_start < n {",
+            "val raw_end = chunk_start + grain_size",
+            "val chunk_end = if raw_end < n { raw_end } else { n }",
+            "var i = chunk_start",
+            "var local_sum = 0",
+            "while i < chunk_end {",
+            "local_sum = local_sum + xs[i]",
+            "i = i + 1",
+            "}",
+            "total = total + local_sum",
+            "chunk_start = chunk_end",
+            "}",
+            "return total"
+          ]
+        },
+        {
+          "key": "par_reduce_min",
+          "name": "par_reduce_min",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "grain_size",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ParallelError",
+          "effects": [],
+          "requires": [
+            "grain_size > 0",
+            "xs.len() > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val n = xs.len()",
+            "var best = xs[0]",
+            "var chunk_start = 0",
+            "while chunk_start < n {",
+            "val raw_end = chunk_start + grain_size",
+            "val chunk_end = if raw_end < n { raw_end } else { n }",
+            "var i = chunk_start",
+            "while i < chunk_end {",
+            "val v = xs[i]",
+            "if v < best {",
+            "best = v",
+            "}",
+            "i = i + 1",
+            "}",
+            "chunk_start = chunk_end",
+            "}",
+            "return best"
+          ]
+        },
+        {
+          "key": "par_reduce_max",
+          "name": "par_reduce_max",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "grain_size",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ParallelError",
+          "effects": [],
+          "requires": [
+            "grain_size > 0",
+            "xs.len() > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val n = xs.len()",
+            "var best = xs[0]",
+            "var chunk_start = 0",
+            "while chunk_start < n {",
+            "val raw_end = chunk_start + grain_size",
+            "val chunk_end = if raw_end < n { raw_end } else { n }",
+            "var i = chunk_start",
+            "while i < chunk_end {",
+            "val v = xs[i]",
+            "if v > best {",
+            "best = v",
+            "}",
+            "i = i + 1",
+            "}",
+            "chunk_start = chunk_end",
+            "}",
+            "return best"
+          ]
+        },
+        {
+          "key": "par_count_ge",
+          "name": "par_count_ge",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "threshold",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "grain_size",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ParallelError",
+          "effects": [],
+          "requires": [
+            "grain_size > 0"
+          ],
+          "ensures": [
+            "result >= 0 && result <= xs.len()"
+          ],
+          "body_stmts": [
+            "val n = xs.len()",
+            "var count = 0",
+            "var chunk_start = 0",
+            "while chunk_start < n {",
+            "val raw_end = chunk_start + grain_size",
+            "val chunk_end = if raw_end < n { raw_end } else { n }",
+            "var i = chunk_start",
+            "while i < chunk_end {",
+            "if xs[i] >= threshold {",
+            "count = count + 1",
+            "}",
+            "i = i + 1",
+            "}",
+            "chunk_start = chunk_end",
+            "}",
+            "return count"
+          ]
+        },
+        {
+          "key": "par_map_scale_inplace",
+          "name": "par_map_scale_inplace",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "mut"
+            },
+            {
+              "name": "factor",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "grain_size",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ParallelError",
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [
+            "grain_size > 0"
+          ],
+          "ensures": [
+            "result == xs.len()"
+          ],
+          "body_stmts": [
+            "val n = xs.len()",
+            "var chunk_start = 0",
+            "while chunk_start < n {",
+            "val raw_end = chunk_start + grain_size",
+            "val chunk_end = if raw_end < n { raw_end } else { n }",
+            "var i = chunk_start",
+            "while i < chunk_end {",
+            "xs[i] = xs[i] * factor",
+            "i = i + 1",
+            "}",
+            "chunk_start = chunk_end",
+            "}",
+            "return n"
+          ]
+        },
+        {
+          "key": "par_all_ge",
+          "name": "par_all_ge",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "min_val",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "grain_size",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "ParallelError",
+          "effects": [],
+          "requires": [
+            "grain_size > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val n = xs.len()",
+            "var i = 0",
+            "while i < n {",
+            "if xs[i] < min_val {",
+            "return false",
+            "}",
+            "i = i + 1",
+            "}",
+            "return true"
+          ]
+        },
+        {
+          "key": "par_any_ge",
+          "name": "par_any_ge",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "xs",
+              "ty": "[]i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "min_val",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "grain_size",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": "ParallelError",
+          "effects": [],
+          "requires": [
+            "grain_size > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "val n = xs.len()",
+            "var i = 0",
+            "while i < n {",
+            "if xs[i] >= min_val {",
+            "return true",
+            "}",
+            "i = i + 1",
+            "}",
+            "return false"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "6936193be2a9bd90"
     }
   }
 }

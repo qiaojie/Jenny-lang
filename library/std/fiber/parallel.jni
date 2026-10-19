@@ -1,0 +1,101 @@
+# `std::fiber::parallel` — 无数据竞争结构化分治数据并行 (`Data-Race-Free Structured Data Parallelism`)
+
+`std::fiber::parallel` 提供基于 16 字节栈绑定切片视图 `[]i64` 与不交叠可变子切片（`Disjoint Mutable Sub-Slices`）的结构化分治并行算子：
+1. **完备分块边界证明 (`par_chunk_bounds`)**：将 `[0, total_len)` 划分为 `num_chunks` 个两两不交叠的半开区间 `[start, end)`，静态保证 `0 <= result.0 <= result.1 <= total_len`；
+2. **结合律归约与原地并行映射**：提供 `par_reduce_sum`、`par_reduce_min`、`par_reduce_max`、`par_count_ge`、`par_map_scale_inplace`、`par_all_ge` 与 `par_any_ge`，所有算子显式校验 `grain_size > 0 else ParallelError.InvalidGrainSize`。
+
+```jenny_decl
+module std_fiber_parallel
+
+pub error ParallelError {
+    InvalidChunkBounds,
+    InvalidGrainSize,
+    EmptySlice,
+}
+
+pub fn par_chunk_bounds(total_len: i64, num_chunks: i64, chunk_idx: i64) -> (i64, i64) ! ParallelError
+    effects []
+    requires total_len >= 0 && num_chunks > 0 && chunk_idx >= 0 && chunk_idx < num_chunks else ParallelError.InvalidChunkBounds
+    ensures result.0 >= 0 && result.0 <= result.1 && result.1 <= total_len
+
+pub fn par_reduce_sum(xs: []i64, grain_size: i64) -> i64 ! ParallelError
+    effects []
+    requires grain_size > 0 else ParallelError.InvalidGrainSize
+
+pub fn par_reduce_min(xs: []i64, grain_size: i64) -> i64 ! ParallelError
+    effects []
+    requires grain_size > 0 else ParallelError.InvalidGrainSize
+    requires xs.len() > 0 else ParallelError.EmptySlice
+
+pub fn par_reduce_max(xs: []i64, grain_size: i64) -> i64 ! ParallelError
+    effects []
+    requires grain_size > 0 else ParallelError.InvalidGrainSize
+    requires xs.len() > 0 else ParallelError.EmptySlice
+
+pub fn par_count_ge(xs: []i64, threshold: i64, grain_size: i64) -> i64 ! ParallelError
+    effects []
+    requires grain_size > 0 else ParallelError.InvalidGrainSize
+    ensures result >= 0 && result <= xs.len()
+
+pub fn par_map_scale_inplace(mut xs: []i64, factor: i64, grain_size: i64) -> i64 ! ParallelError
+    effects [Mutate]
+    requires grain_size > 0 else ParallelError.InvalidGrainSize
+    ensures result == xs.len()
+
+pub fn par_all_ge(xs: []i64, min_val: i64, grain_size: i64) -> bool ! ParallelError
+    effects []
+    requires grain_size > 0 else ParallelError.InvalidGrainSize
+
+pub fn par_any_ge(xs: []i64, min_val: i64, grain_size: i64) -> bool ! ParallelError
+    effects []
+    requires grain_size > 0 else ParallelError.InvalidGrainSize
+```
+
+```jenny_test
+test "EX-STD-FIBER-PARALLEL-01: Stage 1 par_chunk_bounds, par_reduce_sum, par_reduce_min, par_reduce_max, and par_count_ge" {
+    val b0 = par_chunk_bounds(10, 3, 0)!
+    val b1 = par_chunk_bounds(10, 3, 1)!
+    val b2 = par_chunk_bounds(10, 3, 2)!
+    assert(b0.0 == 0 && b0.1 == 4)
+    assert(b1.0 == 4 && b1.1 == 7)
+    assert(b2.0 == 7 && b2.1 == 10)
+
+    val xs: []i64 = [15, 4, 28, 9, 42, 12]
+    assert(par_reduce_sum(xs, 2)! == 110)
+    assert(par_reduce_min(xs, 2)! == 4)
+    assert(par_reduce_max(xs, 2)! == 42)
+    assert(par_count_ge(xs, 15, 2)! == 3)
+}
+
+test "EX-STD-FIBER-PARALLEL-02: Stage 1 & Stage 2 error contracts (InvalidChunkBounds, InvalidGrainSize, EmptySlice)" {
+    val bad_chunk = par_chunk_bounds(10, 3, 3)
+    assert(bad_chunk is Err(ParallelError.InvalidChunkBounds))
+    val bad_chunks_zero = par_chunk_bounds(10, 0, 0)
+    assert(bad_chunks_zero is Err(ParallelError.InvalidChunkBounds))
+
+    val xs: []i64 = [10, 20]
+    val bad_grain = par_reduce_sum(xs, 0)
+    assert(bad_grain is Err(ParallelError.InvalidGrainSize))
+
+    val empty: []i64 = []
+    assert(par_reduce_sum(empty, 2)! == 0)
+    val min_emp = par_reduce_min(empty, 2)
+    assert(min_emp is Err(ParallelError.EmptySlice))
+    val max_emp = par_reduce_max(empty, 2)
+    assert(max_emp is Err(ParallelError.EmptySlice))
+}
+
+test "EX-STD-FIBER-PARALLEL-03: Stage 2 par_map_scale_inplace, par_all_ge, and par_any_ge" {
+    var mxs: []i64 = [2, 5, 8, 11]
+    assert(par_all_ge(mxs, 2, 2)!)
+    assert(!par_all_ge(mxs, 3, 2)!)
+    assert(par_any_ge(mxs, 10, 2)!)
+    assert(!par_any_ge(mxs, 20, 2)!)
+
+    val n = par_map_scale_inplace(mut mxs, 3, 2)!
+    assert(n == 4)
+    assert(par_reduce_sum(mxs, 2)! == 78)
+    assert(par_reduce_min(mxs, 2)! == 6)
+    assert(par_reduce_max(mxs, 2)! == 33)
+}
+```

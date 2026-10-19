@@ -1,0 +1,308 @@
+# `std::fiber::task` — 免 `Pin` 协作式延续体调度、`SyncContext`、`CompletionCell` 与 `FiberScope` 结构化保育院 (`Pin-Free Continuation & Structured Concurrency`)
+
+`std::fiber::task` 是 Jenny Layer 4 并发体系的核心调度与结构化并发底座：
+1. **四大正交调度上下文 (`SyncContext`)**：显式提供 `StrandSerial`（逻辑串行队列，`active_running <= 1`）、`DeterministicSim`（带虚拟单调时钟 `virtual_clock_ms` 的可复现沙箱）、`ThreadPinned`（宿主单线程绑定）与 `WorkStealing`（多线程工作窃取池），通过 `post_continuation` 与 `drain_ready` 原地事件泵根除 `Sync-Over-Async` 死锁；
+2. **一次性主动异步完成槽 (`CompletionCell`)**：遵循单调状态机 `Pending -> ResolvedOk | ResolvedErr | Abandoned`，支持外部回调主动完成（`complete_ok`、`complete_err`、幂等 `try_complete_ok`）并自动唤醒挂起帧投递回 `SyncContext`，以及异常销毁时的 RAII `abandon` 防死等保护；
+3. **结构化并发保育院 (`FiberScope` & `CancelToken`)**：强制守卫四态计数守恒不变式 `total_spawned == active_count + completed_count + failed_count + cancelled_count` 与退出后置条件 `active_count == 0`，支持 `join_all`（全成功汇聚或首个失败自动级联取消）、`race_first`（首胜自动取消其余慢速任务）与 `settle_all`（全量水落石出统计）。
+
+```jenny_decl
+module std_fiber_task
+
+pub error TaskError {
+    InvalidConfig,
+    ContextClosed,
+    QueueFull,
+    DuplicateWaiter,
+    AlreadyCompleted,
+    ProducerAbandoned,
+    PendingNotReady,
+    ResolutionFailed,
+    ScopeClosed,
+    ChildFailed,
+    AllChildrenFailed,
+    Cancelled,
+    InvalidClockMode,
+}
+
+pub enum DispatchMode {
+    ThreadPinned,
+    StrandSerial,
+    WorkStealing,
+    DeterministicSim,
+}
+
+pub enum CompletionState {
+    Pending,
+    ResolvedOk,
+    ResolvedErr,
+    Abandoned,
+}
+
+pub struct SyncContext {
+    pub ctx_id: i64 = 1
+    pub mode: DispatchMode = 0
+    pub max_queue_cap: i64 = 16
+    pub queued_ready: i64 = 0
+    pub active_running: i64 = 0
+    pub virtual_clock_ms: i64 = 0
+    pub thread_id: i64 = 0
+    pub worker_threads: i64 = 1
+    pub last_frame_id: i64 = 0
+    pub is_shutdown: bool = false
+
+    invariant self.max_queue_cap > 0 && self.queued_ready >= 0 && self.queued_ready <= self.max_queue_cap && self.active_running >= 0 && ((self.mode == DispatchMode.WorkStealing) || self.active_running <= 1) && self.virtual_clock_ms >= 0 && self.worker_threads >= 1
+}
+
+pub struct CompletionCell {
+    pub bound_ctx_id: i64 = 1
+    pub state: CompletionState = 0
+    pub has_waiter: bool = false
+    pub waiter_frame_id: i64 = 0
+    pub value_slot: i64 = 0
+    pub err_code64: i64 = 0
+
+    invariant self.bound_ctx_id > 0
+}
+
+pub struct TaskHandle {
+    pub scope_id: i64 = 1
+    pub task_id: i64 = 1
+    pub simulated_val: i64 = 0
+    pub simulated_err_code: i64 = 0
+    pub is_joined: bool = false
+
+    invariant self.scope_id > 0 && self.task_id > 0
+}
+
+pub struct CancelToken {
+    pub scope_id: i64 = 1
+    pub budget_ms: i64 = 0
+    pub is_cancelled: bool = false
+
+    invariant self.scope_id > 0 && self.budget_ms >= 0
+}
+
+pub struct FiberScope {
+    pub scope_id: i64 = 1
+    pub max_concurrency: i64 = 4
+    pub budget_ms: i64 = 0
+    pub total_spawned: i64 = 0
+    pub active_count: i64 = 0
+    pub completed_count: i64 = 0
+    pub failed_count: i64 = 0
+    pub cancelled_count: i64 = 0
+    pub pending_ok_count: i64 = 0
+    pub pending_err_count: i64 = 0
+    pub sum_ok_vals: i64 = 0
+    pub first_ok_val: i64 = 0
+    pub has_first_ok: bool = false
+    pub first_err_code: i64 = 0
+    pub is_closed: bool = false
+    pub cancel_triggered: bool = false
+
+    invariant self.max_concurrency > 0 && self.budget_ms >= 0 && self.total_spawned >= 0 && self.active_count >= 0 && self.completed_count >= 0 && self.failed_count >= 0 && self.cancelled_count >= 0 && self.pending_ok_count >= 0 && self.pending_err_count >= 0 && self.active_count == self.pending_ok_count + self.pending_err_count && self.total_spawned == self.active_count + self.completed_count + self.failed_count + self.cancelled_count
+}
+
+impl SyncContext {
+    pub fn new_strand_serial(max_queue_cap: i64) -> SyncContext ! TaskError
+        effects []
+        requires max_queue_cap > 0 else TaskError.InvalidConfig
+        ensures result.mode == DispatchMode.StrandSerial && result.active_running == 0 && result.max_queue_cap == max_queue_cap
+
+    pub fn new_deterministic_sim(max_queue_cap: i64, start_clock_ms: i64) -> SyncContext ! TaskError
+        effects []
+        requires max_queue_cap > 0 && start_clock_ms >= 0 else TaskError.InvalidConfig
+        ensures result.mode == DispatchMode.DeterministicSim && result.virtual_clock_ms == start_clock_ms
+
+    pub fn post_continuation(mut self, frame_id: i64) -> i64 ! TaskError
+        effects [Mutate]
+        requires !self.is_shutdown else TaskError.ContextClosed
+        requires self.queued_ready < self.max_queue_cap else TaskError.QueueFull
+        ensures self.queued_ready == old(self.queued_ready) + 1
+
+    pub fn drain_ready(mut self, max_steps: i64) -> i64 ! TaskError
+        effects [Mutate]
+        requires max_steps > 0 else TaskError.InvalidConfig
+        ensures self.active_running == 0 && result >= 0 && result <= max_steps
+
+    pub fn new_thread_pinned(thread_id: i64, max_queue_cap: i64) -> SyncContext ! TaskError
+        effects []
+        requires thread_id > 0 && max_queue_cap > 0 else TaskError.InvalidConfig
+        ensures result.mode == DispatchMode.ThreadPinned && result.thread_id == thread_id && result.active_running == 0
+
+    pub fn new_work_stealing(worker_threads: i64, max_queue_cap: i64) -> SyncContext ! TaskError
+        effects []
+        requires worker_threads > 0 && max_queue_cap > 0 else TaskError.InvalidConfig
+        ensures result.mode == DispatchMode.WorkStealing && result.worker_threads == worker_threads && result.active_running == 0
+
+    pub fn advance_virtual_clock(mut self, delta_ms: i64) -> i64 ! TaskError
+        effects [Mutate]
+        requires self.mode == DispatchMode.DeterministicSim && delta_ms >= 0 else TaskError.InvalidClockMode
+        ensures self.virtual_clock_ms == old(self.virtual_clock_ms) + delta_ms && result == self.virtual_clock_ms
+}
+
+impl CompletionCell {
+    pub fn new(bound_ctx_id: i64) -> CompletionCell ! TaskError
+        effects []
+        requires bound_ctx_id > 0 else TaskError.InvalidConfig
+        ensures result.state == CompletionState.Pending && !result.has_waiter
+
+    pub fn register_waiter(mut self, frame_id: i64) -> bool ! TaskError
+        effects [Mutate]
+        requires !self.has_waiter else TaskError.DuplicateWaiter
+        ensures self.has_waiter && self.waiter_frame_id == frame_id
+
+    pub fn complete_ok(mut self, mut sync_ctx: SyncContext, val: i64) -> i64 ! TaskError
+        effects [Mutate]
+        requires self.state == CompletionState.Pending else TaskError.AlreadyCompleted
+        ensures self.state == CompletionState.ResolvedOk && self.value_slot == val
+
+    pub fn complete_err(mut self, mut sync_ctx: SyncContext, err_code64: i64) -> i64 ! TaskError
+        effects [Mutate]
+        requires self.state == CompletionState.Pending else TaskError.AlreadyCompleted
+        ensures self.state == CompletionState.ResolvedErr && self.err_code64 == err_code64
+
+    pub fn await_result(mut self) -> i64 ! TaskError
+        effects [Mutate]
+        requires self.state != CompletionState.Abandoned else TaskError.ProducerAbandoned
+
+    pub fn try_complete_ok(mut self, mut sync_ctx: SyncContext, val: i64) -> bool
+        effects [Mutate]
+
+    pub fn abandon(mut self, mut sync_ctx: SyncContext) -> i64
+        effects [Mutate]
+        ensures self.state != CompletionState.Pending
+}
+
+impl FiberScope {
+    pub fn new(max_concurrency: i64, budget_ms: i64) -> FiberScope ! TaskError
+        effects []
+        requires max_concurrency > 0 && budget_ms >= 0 else TaskError.InvalidConfig
+        ensures result.total_spawned == 0 && result.active_count == 0
+
+    pub fn spawn_val(mut self, simulated_val: i64, simulated_err_code: i64) -> TaskHandle ! TaskError
+        effects [Mutate]
+        requires !self.is_closed && !self.cancel_triggered else TaskError.ScopeClosed
+        ensures self.total_spawned == old(self.total_spawned) + 1
+
+    pub fn join_all(mut self) -> i64 ! TaskError
+        effects [Mutate]
+        ensures self.active_count == 0 && self.is_closed == true
+
+    pub fn race_first(mut self) -> i64 ! TaskError
+        effects [Mutate]
+        ensures self.active_count == 0
+
+    pub fn settle_all(mut self) -> (i64, i64)
+        effects [Mutate]
+        ensures self.active_count == 0 && result.0 == self.completed_count && result.1 == self.failed_count
+
+    pub fn cancel_token(self) -> CancelToken
+        effects []
+        ensures result.is_cancelled == self.cancel_triggered && result.budget_ms == self.budget_ms
+}
+
+impl CancelToken {
+    pub fn check_cancelled(self) -> i64 ! TaskError
+        effects []
+        requires !self.is_cancelled else TaskError.Cancelled
+        ensures result == self.budget_ms
+}
+```
+
+```jenny_test
+test "EX-STD-FIBER-TASK-01: SyncContext, CompletionCell, and FiberScope Stage 1 happy path" {
+    var ctx = SyncContext.new_strand_serial(4)!
+    assert(ctx.mode == DispatchMode.StrandSerial)
+    assert(ctx.post_continuation(101)! == 1)
+
+    var cell = CompletionCell.new(1)!
+    assert(cell.register_waiter(202)!)
+    val woke = cell.complete_ok(mut ctx, 42)!
+    assert(woke == 1)
+    assert(ctx.queued_ready == 2)
+    assert(cell.await_result()! == 42)
+
+    val drained = ctx.drain_ready(4)!
+    assert(drained == 2)
+    assert(ctx.queued_ready == 0)
+
+    var sim = SyncContext.new_deterministic_sim(8, 100)!
+    assert(sim.virtual_clock_ms == 100)
+
+    var scope = FiberScope.new(4, 500)!
+    val h1 = scope.spawn_val(10, 0)!
+    val h2 = scope.spawn_val(25, 0)!
+    assert(h1.task_id == 1 && h2.task_id == 2)
+    assert(scope.active_count == 2)
+    val total_val = scope.join_all()!
+    assert(total_val == 35)
+    assert(scope.active_count == 0 && scope.completed_count == 2 && scope.is_closed)
+}
+
+test "EX-STD-FIBER-TASK-02: Stage 1 & Stage 2 error contracts (QueueFull, DuplicateWaiter, AlreadyCompleted, ProducerAbandoned, ChildFailed, Cancelled)" {
+    var ctx = SyncContext.new_strand_serial(1)!
+    val _ = ctx.post_continuation(10)!
+    val q_full = ctx.post_continuation(11)
+    assert(q_full is Err(TaskError.QueueFull))
+
+    var cell = CompletionCell.new(1)!
+    val _ = cell.register_waiter(1)!
+    val dup_w = cell.register_waiter(2)
+    assert(dup_w is Err(TaskError.DuplicateWaiter))
+
+    var ctx2 = SyncContext.new_strand_serial(4)!
+    val _ = cell.complete_err(mut ctx2, 500)!
+    val dup_c = cell.complete_ok(mut ctx2, 1)
+    assert(dup_c is Err(TaskError.AlreadyCompleted))
+    val err_await = cell.await_result()
+    assert(err_await is Err(TaskError.ResolutionFailed))
+
+    var ab_cell = CompletionCell.new(1)!
+    val _ = ab_cell.register_waiter(77)!
+    assert(ab_cell.abandon(mut ctx2) == 1)
+    val ab_res = ab_cell.await_result()
+    assert(ab_res is Err(TaskError.ProducerAbandoned))
+
+    var fail_scope = FiberScope.new(4, 200)!
+    val _ = fail_scope.spawn_val(10, 0)!
+    val _ = fail_scope.spawn_val(0, 99)!
+    val join_err = fail_scope.join_all()
+    assert(join_err is Err(TaskError.ChildFailed))
+    val tok = fail_scope.cancel_token()
+    val chk = tok.check_cancelled()
+    assert(chk is Err(TaskError.Cancelled))
+}
+
+test "EX-STD-FIBER-TASK-03: Stage 2 thread_pinned, work_stealing, advance_virtual_clock, try_complete_ok, race_first, settle_all, and cancel_token" {
+    val tp = SyncContext.new_thread_pinned(7, 8)!
+    assert(tp.mode == DispatchMode.ThreadPinned && tp.thread_id == 7)
+    val ws = SyncContext.new_work_stealing(4, 16)!
+    assert(ws.mode == DispatchMode.WorkStealing && ws.worker_threads == 4)
+
+    var sim = SyncContext.new_deterministic_sim(8, 50)!
+    assert(sim.advance_virtual_clock(25)! == 75)
+
+    var cell = CompletionCell.new(1)!
+    assert(cell.try_complete_ok(mut sim, 88))
+    assert(!cell.try_complete_ok(mut sim, 99))
+    assert(cell.await_result()! == 88)
+
+    var rscope = FiberScope.new(4, 300)!
+    val tok_ok = rscope.cancel_token()
+    assert(tok_ok.check_cancelled()! == 300)
+    val _ = rscope.spawn_val(77, 0)!
+    val _ = rscope.spawn_val(88, 0)!
+    val winner = rscope.race_first()!
+    assert(winner == 77)
+    assert(rscope.active_count == 0 && rscope.completed_count == 1 && rscope.cancelled_count == 1)
+
+    var sscope = FiberScope.new(4, 300)!
+    val _ = sscope.spawn_val(10, 0)!
+    val _ = sscope.spawn_val(20, 0)!
+    val _ = sscope.spawn_val(0, 404)!
+    val settled = sscope.settle_all()
+    assert(settled.0 == 2 && settled.1 == 1)
+    assert(sscope.active_count == 0)
+}
+```

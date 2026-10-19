@@ -1,0 +1,62 @@
+module std_thread_atomic
+
+pub fn spin_loop_hint() -> void {
+    val _ = 0
+}
+
+impl AtomicI64 {
+    pub fn new(initial: i64) -> AtomicI64 {
+        return AtomicI64 { val: initial }
+    }
+
+    pub fn load(self, order: MemoryOrder) -> i64 {
+        return self.val
+    }
+
+    pub fn store(mut self, next_val: i64, order: MemoryOrder) -> void {
+        self.val = next_val
+    }
+
+    pub fn fetch_add(mut self, delta: i64, order: MemoryOrder) -> i64 {
+        val prev = self.val
+        self.val = prev + delta
+        return prev
+    }
+
+    pub fn compare_exchange(mut self, expected: i64, desired: i64, order: MemoryOrder) -> (bool, i64) {
+        val prev = self.val
+        if prev == expected {
+            self.val = desired
+            return (true, prev)
+        }
+        return (false, prev)
+    }
+
+    pub fn fetch_sub(mut self, delta: i64, order: MemoryOrder) -> i64 {
+        val prev = self.val
+        self.val = prev - delta
+        return prev
+    }
+
+    pub fn swap(mut self, next_val: i64, order: MemoryOrder) -> i64 {
+        val prev = self.val
+        self.val = next_val
+        return prev
+    }
+}
+
+impl AtomicBool {
+    pub fn new(initial: bool) -> AtomicBool {
+        return AtomicBool { flag: initial }
+    }
+
+    pub fn test_and_set(mut self, order: MemoryOrder) -> bool {
+        val prev = self.flag
+        self.flag = true
+        return prev
+    }
+
+    pub fn clear(mut self, order: MemoryOrder) -> void {
+        self.flag = false
+    }
+}

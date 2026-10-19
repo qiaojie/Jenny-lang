@@ -1,0 +1,80 @@
+module std_fiber_sync
+
+impl AsyncMutex {
+    pub fn new(initial_val: i64) -> AsyncMutex {
+        return AsyncMutex {
+            is_locked: false,
+            protected_val: initial_val,
+            lock_epochs: 0
+        }
+    }
+
+    pub fn lock_acquire(mut self) -> i64 ! SyncError {
+        self.is_locked = true
+        self.lock_epochs = self.lock_epochs + 1
+        return self.protected_val
+    }
+
+    pub fn unlock_release(mut self, new_val: i64) -> i64 ! SyncError {
+        self.is_locked = false
+        self.protected_val = new_val
+        return new_val
+    }
+
+    pub fn try_lock(mut self) -> bool {
+        if self.is_locked {
+            return false
+        }
+        self.is_locked = true
+        self.lock_epochs = self.lock_epochs + 1
+        return true
+    }
+}
+
+impl AsyncSemaphore {
+    pub fn new(max_permits: i64) -> AsyncSemaphore ! SyncError {
+        return AsyncSemaphore {
+            max_permits: max_permits,
+            available: max_permits
+        }
+    }
+
+    pub fn acquire(mut self, count: i64) -> i64 ! SyncError {
+        self.available = self.available - count
+        return self.available
+    }
+
+    pub fn release(mut self, count: i64) -> i64 ! SyncError {
+        self.available = self.available + count
+        return self.available
+    }
+
+    pub fn available_permits(self) -> i64 {
+        return self.available
+    }
+
+    pub fn try_acquire(mut self, count: i64) -> bool {
+        if count <= 0 || count > self.available {
+            return false
+        }
+        self.available = self.available - count
+        return true
+    }
+}
+
+impl WaitGroup {
+    pub fn new() -> WaitGroup {
+        return WaitGroup {
+            pending: 0,
+            completed_total: 0
+        }
+    }
+
+    pub fn add_delta(mut self, delta: i64) -> i64 ! SyncError {
+        if delta < 0 {
+            self.completed_total = self.completed_total - delta
+        }
+        self.pending = self.pending + delta
+        return self.pending
+    }
+}

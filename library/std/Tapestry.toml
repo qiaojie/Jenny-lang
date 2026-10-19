@@ -67,3 +67,11 @@ allow_effects = []
 "std::net::addr"              = { jni = "net/addr.jni",              jn = "net/addr.jn",              rs = "net/addr.rs" }
 "std::net::tcp"               = { jni = "net/tcp.jni",               jn = "net/tcp.jn",               rs = "net/tcp.rs", allow_effects = "Net" }
 "std::net::udp"               = { jni = "net/udp.jni",               jn = "net/udp.jn",               rs = "net/udp.rs", allow_effects = "Net" }
+"std::thread::atomic"         = { jni = "thread/atomic.jni",         jn = "thread/atomic.jn",         rs = "thread/atomic.rs", allow_effects = "Sync" }
+"std::thread::os_thread"      = { jni = "thread/os_thread.jni",      jn = "thread/os_thread.jn",      rs = "thread/os_thread.rs", allow_effects = "Sync" }
+"std::thread::sync"           = { jni = "thread/sync.jni",           jn = "thread/sync.jn",           rs = "thread/sync.rs", allow_effects = "Sync" }
+"std::thread::os_sync"        = { jni = "thread/os_sync.jni",        jn = "thread/os_sync.jn",        rs = "thread/os_sync.rs", allow_effects = "Sync" }
+"std::fiber::task"            = { jni = "fiber/task.jni",            jn = "fiber/task.jn",            rs = "fiber/task.rs", allow_effects = "Async|Sync" }
+"std::fiber::channel"         = { jni = "fiber/channel.jni",         jn = "fiber/channel.jn",         rs = "fiber/channel.rs", allow_effects = "Async|Sync" }
+"std::fiber::sync"            = { jni = "fiber/sync.jni",            jn = "fiber/sync.jn",            rs = "fiber/sync.rs", allow_effects = "Async|Sync" }
+"std::fiber::parallel"        = { jni = "fiber/parallel.jni",        jn = "fiber/parallel.jn",        rs = "fiber/parallel.rs", allow_effects = "Async|Sync" }

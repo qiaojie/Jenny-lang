@@ -1,0 +1,117 @@
+module std_thread_sync
+
+pub fn lock_pair_ordered(mut mtx_a: OsMutex, mut mtx_b: OsMutex, actor_id: i64) -> (i64, i64) ! SyncError {
+    if mtx_a.is_locked || mtx_b.is_locked {
+        raise SyncError.LockContended
+    }
+    mtx_a.is_locked = true
+    mtx_a.owner_id = actor_id
+    mtx_b.is_locked = true
+    mtx_b.owner_id = actor_id
+    return (mtx_a.protected_val, mtx_b.protected_val)
+}
+
+impl OsMutex {
+    pub fn with_level(initial_val: i64, lock_level: i64) -> OsMutex ! SyncError {
+        return OsMutex {
+            protected_val: initial_val,
+            level: lock_level,
+            lock_id: lock_level,
+            is_locked: false,
+            owner_id: 0
+        }
+    }
+
+    pub fn lock_checked(mut self, caller_actor_id: i64, caller_max_held_level: i64) -> i64 ! SyncError {
+        if self.is_locked {
+            raise SyncError.LockContended
+        }
+        self.is_locked = true
+        self.owner_id = caller_actor_id
+        return self.protected_val
+    }
+
+    pub fn unlock_checked(mut self, caller_actor_id: i64, next_val: i64) -> void ! SyncError {
+        self.is_locked = false
+        self.owner_id = 0
+        self.protected_val = next_val
+    }
+
+    pub fn try_lock(mut self, caller_actor_id: i64) -> bool {
+        if self.is_locked || caller_actor_id <= 0 {
+            return false
+        }
+        self.is_locked = true
+        self.owner_id = caller_actor_id
+        return true
+    }
+}
+
+impl WaitForGraph {
+    pub fn detect_cycle(actor_id: i64, target_lock_owner_id: i64, next_waiting_owner_id: i64) -> bool ! SyncError {
+        return false
+    }
+}
+
+impl FutexWord {
+    pub fn new(initial: i32) -> FutexWord {
+        return FutexWord {
+            val: initial,
+            waiters: 0
+        }
+    }
+
+    pub fn wait_if_equal(self, expected: i32, timeout_ms: i64) -> bool ! SyncError {
+        if self.val != expected {
+            return false
+        }
+        if timeout_ms == 0 {
+            raise SyncError.TimeoutExpired
+        }
+        return true
+    }
+
+    pub fn wake_one(mut self) -> i32 {
+        if self.waiters > 0 {
+            self.waiters = self.waiters - 1
+        }
+        return (1).as<i32>()
+    }
+}
+
+impl OsOnceCell {
+    pub fn new() -> OsOnceCell {
+        return OsOnceCell {
+            val: 0,
+            is_initialized: false
+        }
+    }
+
+    pub fn get_or_init(mut self, init_val: i64) -> i64 {
+        if !self.is_initialized {
+            self.val = init_val
+            self.is_initialized = true
+        }
+        return self.val
+    }
+}
+
+impl OsRwLock {
+    pub fn new(initial_val: i64) -> OsRwLock {
+        return OsRwLock {
+            val: initial_val,
+            readers: 0,
+            writer_active: false
+        }
+    }
+
+    pub fn read_lock(mut self) -> i64 ! SyncError {
+        self.readers = self.readers + 1
+        return self.val
+    }
+
+    pub fn write_lock(mut self) -> i64 ! SyncError {
+        self.writer_active = true
+        return self.val
+    }
+}

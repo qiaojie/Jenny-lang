@@ -390,6 +390,67 @@ export function validateStage2MemoryAndEffects(ast: ModuleAST, _rawJnText = ""):
         }
       }
     }
+
+    // 6. Check Wave 4 Concurrency Deadlock Prevention axioms (E0705, E0706, E0707)
+    const heldLocks = new Set<string>();
+    const heldTlsBorrows = new Set<string>();
+    for (const stmt of fn.body_lines) {
+      const s = stmt.trim();
+      if (!s) continue;
+      const mLockAcq = /\b([A-Za-z_][A-Za-z0-9_]*)\.(?:lock_checked|lock_acquire|read_lock|write_lock)\s*\(/.exec(s);
+      if (mLockAcq) {
+        const mtxVar = mLockAcq[1];
+        if (heldLocks.has(mtxVar)) {
+          diags.push({
+            code: "E0707_REENTRANT_LOCK_ACQUIRE",
+            severity: "error",
+            module: ast.name,
+            line: 1,
+            function: fn.name,
+            offending_token: s,
+            message: `Re-entrant lock acquisition detected on \`${mtxVar}\` in \`${k}\` without an intervening unlock! Jenny mutexes are strictly non-reentrant to guarantee deterministic lock hierarchy.`,
+            suggested_replacement: `// Unlock \`${mtxVar}\` before re-acquiring`,
+          });
+        }
+        heldLocks.add(mtxVar);
+      }
+      const mLockRel = /\b([A-Za-z_][A-Za-z0-9_]*)\.(?:unlock_checked|unlock_release|mark_consistent_and_unlock)\s*\(/.exec(s);
+      if (mLockRel) {
+        heldLocks.delete(mLockRel[1]);
+      }
+      const mTlsBorrow = /\b([A-Za-z_][A-Za-z0-9_]*)\.borrow_tls\s*\(/.exec(s);
+      if (mTlsBorrow) {
+        heldTlsBorrows.add(mTlsBorrow[1]);
+      }
+      if (/\b(?:await\b|\.await\b|await_result\s*\()/.test(s)) {
+        if (heldLocks.size > 0) {
+          const firstLock = [...heldLocks][0];
+          diags.push({
+            code: "E0705_LOCK_ACROSS_AWAIT",
+            severity: "error",
+            module: ast.name,
+            line: 1,
+            function: fn.name,
+            offending_token: s,
+            message: `Cannot hold synchronous lock \`${firstLock}\` across suspension point \`${s}\` in \`${k}\` (\`@non_suspendable\` violation)! Release \`${firstLock}\` before awaiting or use \`std::fiber::sync::AsyncMutex\`.`,
+            suggested_replacement: `${firstLock}.unlock_checked(...)`,
+          });
+        }
+        if (heldTlsBorrows.size > 0) {
+          const firstTls = [...heldTlsBorrows][0];
+          diags.push({
+            code: "E0706_TLS_BORROW_ACROSS_AWAIT",
+            severity: "error",
+            module: ast.name,
+            line: 1,
+            function: fn.name,
+            offending_token: s,
+            message: `Cannot hold \`ThreadLocal\` borrow \`${firstTls}\` across suspension point \`${s}\` in \`${k}\` because the fiber may resume on a different OS worker thread!`,
+            suggested_replacement: `// Copy value out of \`${firstTls}\` before suspension point`,
+          });
+        }
+      }
+    }
   }
 
   return diags;

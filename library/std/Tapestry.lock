@@ -3,9 +3,9 @@
   "package": "std",
   "version": "0.2.0-alpha2",
   "allow_effects": [],
-  "package_jni_abi_merkle_root": "2904594231be9d19",
-  "package_jn_impl_merkle_root": "81694673ea397595",
-  "module_count": 56,
+  "package_jni_abi_merkle_root": "fa8dcecbd1059eba",
+  "package_jn_impl_merkle_root": "2f2f3018edb9a2f9",
+  "module_count": 64,
   "modules": {
     "std::prim::limits": {
       "jni": "prim/limits.jni",
@@ -565,6 +565,78 @@
       "effects": [
         "Net"
       ]
+    },
+    "std::thread::atomic": {
+      "jni": "thread/atomic.jni",
+      "jn": "thread/atomic.jn",
+      "jni_abi_hash": "f1da180d9018dfe1",
+      "jn_impl_hash": "c4054bdb3c381200",
+      "imports": [],
+      "effects": [
+        "Sync"
+      ]
+    },
+    "std::thread::os_thread": {
+      "jni": "thread/os_thread.jni",
+      "jn": "thread/os_thread.jn",
+      "jni_abi_hash": "053cb541949237a8",
+      "jn_impl_hash": "4df34beb1cb8cfcf",
+      "imports": [],
+      "effects": [
+        "Sync"
+      ]
+    },
+    "std::thread::sync": {
+      "jni": "thread/sync.jni",
+      "jn": "thread/sync.jn",
+      "jni_abi_hash": "344b236978b2cba3",
+      "jn_impl_hash": "3f075ac71b03c012",
+      "imports": [],
+      "effects": [
+        "Sync"
+      ]
+    },
+    "std::thread::os_sync": {
+      "jni": "thread/os_sync.jni",
+      "jn": "thread/os_sync.jn",
+      "jni_abi_hash": "6bb19650e82a148d",
+      "jn_impl_hash": "94e3b577e3ff9d2c",
+      "imports": [],
+      "effects": [
+        "Sync"
+      ]
+    },
+    "std::fiber::task": {
+      "jni": "fiber/task.jni",
+      "jn": "fiber/task.jn",
+      "jni_abi_hash": "bee19ae072a9e704",
+      "jn_impl_hash": "ef3683b16921c67a",
+      "imports": [],
+      "effects": []
+    },
+    "std::fiber::channel": {
+      "jni": "fiber/channel.jni",
+      "jn": "fiber/channel.jn",
+      "jni_abi_hash": "52026bf15aa29f9f",
+      "jn_impl_hash": "ee7740dea639f78f",
+      "imports": [],
+      "effects": []
+    },
+    "std::fiber::sync": {
+      "jni": "fiber/sync.jni",
+      "jn": "fiber/sync.jn",
+      "jni_abi_hash": "31b59be821afdfb9",
+      "jn_impl_hash": "b85ec115de2e6bbc",
+      "imports": [],
+      "effects": []
+    },
+    "std::fiber::parallel": {
+      "jni": "fiber/parallel.jni",
+      "jn": "fiber/parallel.jn",
+      "jni_abi_hash": "062bdfe6da433539",
+      "jn_impl_hash": "05ae91b5f7cc6aa8",
+      "imports": [],
+      "effects": []
     }
   }
 }

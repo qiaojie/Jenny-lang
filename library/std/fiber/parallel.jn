@@ -1,0 +1,129 @@
+module std_fiber_parallel
+
+pub fn par_chunk_bounds(total_len: i64, num_chunks: i64, chunk_idx: i64) -> (i64, i64) ! ParallelError {
+    val base = total_len / num_chunks
+    val rem = total_len % num_chunks
+    val extra_before = if chunk_idx < rem { chunk_idx } else { rem }
+    val chunk_len = if chunk_idx < rem { base + 1 } else { base }
+    val start_idx = chunk_idx * base + extra_before
+    val end_idx = start_idx + chunk_len
+    return (start_idx, end_idx)
+}
+
+pub fn par_reduce_sum(xs: []i64, grain_size: i64) -> i64 ! ParallelError {
+    val n = xs.len()
+    var total = 0
+    var chunk_start = 0
+    while chunk_start < n {
+        val raw_end = chunk_start + grain_size
+        val chunk_end = if raw_end < n { raw_end } else { n }
+        var i = chunk_start
+        var local_sum = 0
+        while i < chunk_end {
+            local_sum = local_sum + xs[i]
+            i = i + 1
+        }
+        total = total + local_sum
+        chunk_start = chunk_end
+    }
+    return total
+}
+
+pub fn par_reduce_min(xs: []i64, grain_size: i64) -> i64 ! ParallelError {
+    val n = xs.len()
+    var best = xs[0]
+    var chunk_start = 0
+    while chunk_start < n {
+        val raw_end = chunk_start + grain_size
+        val chunk_end = if raw_end < n { raw_end } else { n }
+        var i = chunk_start
+        while i < chunk_end {
+            val v = xs[i]
+            if v < best {
+                best = v
+            }
+            i = i + 1
+        }
+        chunk_start = chunk_end
+    }
+    return best
+}
+
+pub fn par_reduce_max(xs: []i64, grain_size: i64) -> i64 ! ParallelError {
+    val n = xs.len()
+    var best = xs[0]
+    var chunk_start = 0
+    while chunk_start < n {
+        val raw_end = chunk_start + grain_size
+        val chunk_end = if raw_end < n { raw_end } else { n }
+        var i = chunk_start
+        while i < chunk_end {
+            val v = xs[i]
+            if v > best {
+                best = v
+            }
+            i = i + 1
+        }
+        chunk_start = chunk_end
+    }
+    return best
+}
+
+pub fn par_count_ge(xs: []i64, threshold: i64, grain_size: i64) -> i64 ! ParallelError {
+    val n = xs.len()
+    var count = 0
+    var chunk_start = 0
+    while chunk_start < n {
+        val raw_end = chunk_start + grain_size
+        val chunk_end = if raw_end < n { raw_end } else { n }
+        var i = chunk_start
+        while i < chunk_end {
+            if xs[i] >= threshold {
+                count = count + 1
+            }
+            i = i + 1
+        }
+        chunk_start = chunk_end
+    }
+    return count
+}
+
+pub fn par_map_scale_inplace(mut xs: []i64, factor: i64, grain_size: i64) -> i64 ! ParallelError {
+    val n = xs.len()
+    var chunk_start = 0
+    while chunk_start < n {
+        val raw_end = chunk_start + grain_size
+        val chunk_end = if raw_end < n { raw_end } else { n }
+        var i = chunk_start
+        while i < chunk_end {
+            xs[i] = xs[i] * factor
+            i = i + 1
+        }
+        chunk_start = chunk_end
+    }
+    return n
+}
+
+pub fn par_all_ge(xs: []i64, min_val: i64, grain_size: i64) -> bool ! ParallelError {
+    val n = xs.len()
+    var i = 0
+    while i < n {
+        if xs[i] < min_val {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn par_any_ge(xs: []i64, min_val: i64, grain_size: i64) -> bool ! ParallelError {
+    val n = xs.len()
+    var i = 0
+    while i < n {
+        if xs[i] >= min_val {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}

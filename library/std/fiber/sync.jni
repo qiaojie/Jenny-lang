@@ -1,0 +1,146 @@
+# `std::fiber::sync` — 纤程感知的异步互斥锁、有界信号量与等待组 (`Fiber-Aware AsyncMutex, AsyncSemaphore & WaitGroup`)
+
+`std::fiber::sync` 提供 Layer 4 协作式纤程专用的非 OS 阻塞同步原语（区别于 Layer 3 `std::thread::sync` 持有 `@non_suspendable` 守卫的内核同步锁）：
+1. **纤程排他锁 (`AsyncMutex`)**：允许跨 `.await` 挂起点安全持有，并在重入或状态违例时显式返回 `SyncError.WouldDeadlock` / `SyncError.NotLocked`；
+2. **有界许可信号量 (`AsyncSemaphore`)**：强制守卫 `0 <= available <= max_permits` 许可守恒不变式，拦截下溢（`InsufficientPermits`）与超发（`PermitOverflow`）；
+3. **结构化等待组 (`WaitGroup`)**：守卫 `pending >= 0` 不变式，通过 `add_delta` 拦截负计数下溢（`NegativeWaitGroupCounter`）。
+
+```jenny_decl
+module std_fiber_sync
+
+pub error SyncError {
+    WouldDeadlock,
+    NotLocked,
+    InvalidPermits,
+    InsufficientPermits,
+    PermitOverflow,
+    NegativeWaitGroupCounter,
+}
+
+pub struct AsyncMutex {
+    pub is_locked: bool = false
+    pub protected_val: i64 = 0
+    pub lock_epochs: i64 = 0
+
+    invariant self.lock_epochs >= 0
+}
+
+pub struct AsyncSemaphore {
+    pub max_permits: i64 = 1
+    pub available: i64 = 1
+
+    invariant self.max_permits > 0 && self.available >= 0 && self.available <= self.max_permits
+}
+
+pub struct WaitGroup {
+    pub pending: i64 = 0
+    pub completed_total: i64 = 0
+
+    invariant self.pending >= 0 && self.completed_total >= 0
+}
+
+impl AsyncMutex {
+    pub fn new(initial_val: i64) -> AsyncMutex
+        effects []
+        ensures !result.is_locked && result.protected_val == initial_val
+
+    pub fn lock_acquire(mut self) -> i64 ! SyncError
+        effects [Mutate]
+        requires !self.is_locked else SyncError.WouldDeadlock
+        ensures self.is_locked == true && result == self.protected_val
+
+    pub fn unlock_release(mut self, new_val: i64) -> i64 ! SyncError
+        effects [Mutate]
+        requires self.is_locked else SyncError.NotLocked
+        ensures !self.is_locked && self.protected_val == new_val
+
+    pub fn try_lock(mut self) -> bool
+        effects [Mutate]
+}
+
+impl AsyncSemaphore {
+    pub fn new(max_permits: i64) -> AsyncSemaphore ! SyncError
+        effects []
+        requires max_permits > 0 else SyncError.InvalidPermits
+        ensures result.available == max_permits && result.max_permits == max_permits
+
+    pub fn acquire(mut self, count: i64) -> i64 ! SyncError
+        effects [Mutate]
+        requires count > 0 && count <= self.available else SyncError.InsufficientPermits
+        ensures self.available == old(self.available) - count
+
+    pub fn release(mut self, count: i64) -> i64 ! SyncError
+        effects [Mutate]
+        requires count > 0 && self.available + count <= self.max_permits else SyncError.PermitOverflow
+        ensures self.available == old(self.available) + count
+
+    pub fn available_permits(self) -> i64
+        effects []
+        ensures result == self.available && result >= 0 && result <= self.max_permits
+
+    pub fn try_acquire(mut self, count: i64) -> bool
+        effects [Mutate]
+}
+
+impl WaitGroup {
+    pub fn new() -> WaitGroup
+        effects []
+        ensures result.pending == 0
+
+    pub fn add_delta(mut self, delta: i64) -> i64 ! SyncError
+        effects [Mutate]
+        requires self.pending + delta >= 0 else SyncError.NegativeWaitGroupCounter
+        ensures self.pending == old(self.pending) + delta && result == self.pending
+}
+```
+
+```jenny_test
+test "EX-STD-FIBER-SYNC-01: AsyncMutex, AsyncSemaphore, and WaitGroup Stage 1 & Stage 2 happy path" {
+    var mtx = AsyncMutex.new(100)
+    assert(!mtx.is_locked)
+    val v0 = mtx.lock_acquire()!
+    assert(v0 == 100 && mtx.is_locked)
+    assert(!mtx.try_lock())
+    val v1 = mtx.unlock_release(250)!
+    assert(v1 == 250 && !mtx.is_locked)
+    assert(mtx.try_lock())
+    val _ = mtx.unlock_release(300)!
+
+    var sem = AsyncSemaphore.new(4)!
+    assert(sem.available_permits() == 4)
+    assert(sem.acquire(2)! == 2)
+    assert(sem.try_acquire(1))
+    assert(sem.available_permits() == 1)
+    assert(!sem.try_acquire(2))
+    assert(sem.release(3)! == 4)
+
+    var wg = WaitGroup.new()
+    assert(wg.pending == 0)
+    assert(wg.add_delta(3)! == 3)
+    assert(wg.add_delta(-1)! == 2)
+    assert(wg.add_delta(-2)! == 0)
+}
+
+test "EX-STD-FIBER-SYNC-02: Stage 1 & Stage 2 error contracts (WouldDeadlock, NotLocked, InvalidPermits, InsufficientPermits, PermitOverflow, NegativeWaitGroupCounter)" {
+    var mtx = AsyncMutex.new(10)
+    val bad_unlock = mtx.unlock_release(20)
+    assert(bad_unlock is Err(SyncError.NotLocked))
+    val _ = mtx.lock_acquire()!
+    val bad_relock = mtx.lock_acquire()
+    assert(bad_relock is Err(SyncError.WouldDeadlock))
+
+    val bad_sem = AsyncSemaphore.new(0)
+    assert(bad_sem is Err(SyncError.InvalidPermits))
+
+    var sem = AsyncSemaphore.new(2)!
+    val bad_acq = sem.acquire(3)
+    assert(bad_acq is Err(SyncError.InsufficientPermits))
+    val bad_rel = sem.release(1)
+    assert(bad_rel is Err(SyncError.PermitOverflow))
+
+    var wg = WaitGroup.new()
+    val _ = wg.add_delta(1)!
+    val bad_wg = wg.add_delta(-2)
+    assert(bad_wg is Err(SyncError.NegativeWaitGroupCounter))
+}
+```

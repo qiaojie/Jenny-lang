@@ -67,6 +67,14 @@ export const STD_MOD_ORDER: string[] = [
   "std::net::addr",
   "std::net::tcp",
   "std::net::udp",
+  "std::thread::atomic",
+  "std::thread::os_thread",
+  "std::thread::sync",
+  "std::thread::os_sync",
+  "std::fiber::task",
+  "std::fiber::channel",
+  "std::fiber::sync",
+  "std::fiber::parallel",
 ];
 
 const TOKEN_PATTERN =

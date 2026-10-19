@@ -1,0 +1,158 @@
+# `std::thread::os_thread` — 1:1 操作系统内核线程、物理核亲和度与作用域线程 (`1:1 OS Threads, Core Affinity & Scoped Threads`)
+
+`std::thread::os_thread` 提供 1:1 操作系统原生内核线程配置（`ThreadBuilder`）、零 `'static` 生命周期约束的结构化作用域并发（`ScopedThreadScope`）与线程局部存储槽位（`ThreadLocalSlot`）：
+1. **栈尺寸与物理核亲和度受检构建（`ThreadBuilder`）**：`ThreadBuilder.new` 强制校验最小内核线程栈空间 `stack_kb >= 64`（否则返回 `ThreadError.InvalidStackSize`）；`pin_to_core(cpu_id)` 要求 `cpu_id >= 0`（否则返回 `ThreadError.InvalidCoreId`），支持将计算密集型或实时线程固定在指定物理核上；
+2. **结构化作用域线程生命周期（`ScopedThreadScope`）**：`spawn_scoped` 在作用域未关闭且活跃线程数未超限时派生子线程，允许子线程安全借用父线程栈帧数据；`join_all` 确定性回收所有活跃子线程并将 `active_threads` 归零、标记 `is_joined == true`。
+
+```jenny_decl
+module std_thread_os_thread
+
+pub error ThreadError {
+    InvalidStackSize,
+    InvalidCoreId,
+    ScopeLimitExceeded,
+    AlreadyJoined,
+    SpawnFailed,
+}
+
+pub enum ThreadPriority {
+    Background,
+    Normal,
+    High,
+    RealTime,
+}
+
+pub struct ThreadBuilder {
+    pub stack_kb: i64 = 64
+    pub priority: ThreadPriority = ThreadPriority.Normal
+    pub pinned_core: i64 = -1
+
+    invariant self.stack_kb >= 64 && self.pinned_core >= -1
+}
+
+pub struct ScopedThreadScope {
+    pub max_threads: i64 = 1
+    pub active_threads: i64 = 0
+    pub is_joined: bool = false
+
+    invariant self.max_threads > 0 && self.active_threads >= 0 && self.active_threads <= self.max_threads
+}
+
+pub struct ThreadLocalSlot {
+    pub default_val: i64 = 0
+    pub bound_tid: i64 = 0
+    pub bound_val: i64 = 0
+
+    invariant self.bound_tid >= 0
+}
+
+pub fn available_parallelism() -> i64
+    effects []
+    ensures result >= 1
+
+pub fn current_os_thread_id() -> i64
+    effects []
+    ensures result >= 1
+
+pub fn yield_os_thread() -> void
+    effects [Sync]
+
+impl ThreadBuilder {
+    pub fn new(stack_kb: i64, priority: ThreadPriority) -> ThreadBuilder ! ThreadError
+        effects []
+        requires stack_kb >= 64 else ThreadError.InvalidStackSize
+        ensures result.stack_kb == stack_kb && result.pinned_core == -1
+
+    pub fn pin_to_core(mut self, cpu_id: i64) -> ThreadBuilder ! ThreadError
+        effects [Mutate]
+        requires cpu_id >= 0 else ThreadError.InvalidCoreId
+        ensures result.pinned_core == cpu_id
+}
+
+impl ScopedThreadScope {
+    pub fn new(max_threads: i64) -> ScopedThreadScope ! ThreadError
+        effects []
+        requires max_threads > 0 else ThreadError.ScopeLimitExceeded
+        ensures result.active_threads == 0 && !result.is_joined && result.max_threads == max_threads
+
+    pub fn spawn_scoped(mut self, worker_id: i64) -> i64 ! ThreadError
+        effects [Sync, Mutate]
+        requires !self.is_joined else ThreadError.AlreadyJoined
+        requires self.active_threads < self.max_threads else ThreadError.ScopeLimitExceeded
+        ensures self.active_threads == old(self.active_threads) + 1
+
+    pub fn join_all(mut self) -> i64 ! ThreadError
+        effects [Sync, Mutate]
+        requires !self.is_joined else ThreadError.AlreadyJoined
+        ensures self.active_threads == 0 && self.is_joined == true && result == old(self.active_threads)
+}
+
+impl ThreadLocalSlot {
+    pub fn new(default_val: i64) -> ThreadLocalSlot
+        effects []
+        ensures result.default_val == default_val && result.bound_tid == 0
+
+    pub fn get_for_thread(self, tid: i64) -> i64
+        effects []
+}
+```
+
+```jenny_test
+test "EX-STD-THREAD-OSTHREAD-01: Stage 1 ThreadBuilder (new, pin_to_core), ScopedThreadScope (new, spawn_scoped, join_all), and available_parallelism" {
+    assert(available_parallelism() >= 1)
+
+    val prio_high = ThreadPriority.High
+    var tb = ThreadBuilder.new(128, prio_high)!
+    assert(tb.stack_kb == 128 && tb.pinned_core == -1)
+    val pinned = tb.pin_to_core(2)!
+    assert(pinned.pinned_core == 2)
+
+    var scope = ScopedThreadScope.new(2)!
+    assert(scope.active_threads == 0 && !scope.is_joined)
+
+    val w1 = scope.spawn_scoped(10)!
+    assert(w1 == 10 && scope.active_threads == 1)
+    val w2 = scope.spawn_scoped(20)!
+    assert(w2 == 20 && scope.active_threads == 2)
+
+    val joined_cnt = scope.join_all()!
+    assert(joined_cnt == 2 && scope.active_threads == 0 && scope.is_joined)
+}
+
+test "EX-STD-THREAD-OSTHREAD-02: Stage 1 contract violations (InvalidStackSize, InvalidCoreId, ScopeLimitExceeded, AlreadyJoined)" {
+    val prio_norm = ThreadPriority.Normal
+    val bad_tb = ThreadBuilder.new(32, prio_norm)
+    assert(bad_tb is Err(ThreadError.InvalidStackSize))
+
+    val prio_rt = ThreadPriority.RealTime
+    var tb = ThreadBuilder.new(64, prio_rt)!
+    val bad_pin = tb.pin_to_core(-1)
+    assert(bad_pin is Err(ThreadError.InvalidCoreId))
+
+    val bad_scope = ScopedThreadScope.new(0)
+    assert(bad_scope is Err(ThreadError.ScopeLimitExceeded))
+
+    var scope = ScopedThreadScope.new(1)!
+    val _ = scope.spawn_scoped(1)!
+    val over_spawn = scope.spawn_scoped(2)
+    assert(over_spawn is Err(ThreadError.ScopeLimitExceeded))
+
+    val _ = scope.join_all()!
+    val after_join = scope.spawn_scoped(3)
+    assert(after_join is Err(ThreadError.AlreadyJoined))
+}
+
+test "EX-STD-THREAD-OSTHREAD-03: Stage 2 current_os_thread_id, yield_os_thread, and ThreadLocalSlot (new, get_for_thread)" {
+    val tid = current_os_thread_id()
+    assert(tid >= 1)
+    yield_os_thread()
+
+    var tls = ThreadLocalSlot.new(64)
+    assert(tls.get_for_thread(tid) == 64)
+    tls.bound_tid = tid
+    tls.bound_val = 256
+    assert(tls.get_for_thread(tid) == 256)
+    assert(tls.get_for_thread(tid + 1) == 64)
+    assert(active_native_boxes() == 0)
+}
+```

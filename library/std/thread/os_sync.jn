@@ -1,0 +1,74 @@
+module std_thread_os_sync
+
+impl OsEvent {
+    pub fn new(manual_reset: bool) -> OsEvent {
+        return OsEvent {
+            manual_reset: manual_reset,
+            is_signaled: false
+        }
+    }
+
+    pub fn notify_signal(mut self) -> void {
+        self.is_signaled = true
+    }
+
+    pub fn wait_timeout(mut self, timeout_ms: i64) -> bool ! SyncError {
+        if self.is_signaled {
+            if !self.manual_reset {
+                self.is_signaled = false
+            }
+            return true
+        }
+        return false
+    }
+}
+
+impl RobustNamedMutex {
+    pub fn open_or_create(shm_key: i64) -> RobustNamedMutex ! SyncError {
+        return RobustNamedMutex {
+            shm_key: shm_key,
+            owner_pid: 0,
+            is_locked: false,
+            is_abandoned: false
+        }
+    }
+
+    pub fn acquire_robust(mut self, pid: i64, prev_owner_crashed: bool) -> i64 ! SyncError {
+        self.is_locked = true
+        self.owner_pid = pid
+        if prev_owner_crashed {
+            self.is_abandoned = true
+            raise SyncError.OwnerAbandoned
+        }
+        self.is_abandoned = false
+        return pid
+    }
+
+    pub fn mark_consistent_and_unlock(mut self, pid: i64) -> void ! SyncError {
+        self.is_abandoned = false
+        self.is_locked = false
+        self.owner_pid = 0
+    }
+}
+
+impl OsSemaphore {
+    pub fn new(initial_permits: i64, max_permits: i64) -> OsSemaphore ! SyncError {
+        return OsSemaphore {
+            permits: initial_permits,
+            max_permits: max_permits
+        }
+    }
+
+    pub fn acquire_timeout(mut self, timeout_ms: i64) -> bool ! SyncError {
+        if self.permits > 0 {
+            self.permits = self.permits - 1
+            return true
+        }
+        return false
+    }
+
+    pub fn release_one(mut self) -> i64 ! SyncError {
+        self.permits = self.permits + 1
+        return self.permits
+    }
+}

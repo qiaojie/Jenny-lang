@@ -1,0 +1,292 @@
+module std_fiber_task
+
+impl SyncContext {
+    pub fn new_strand_serial(max_queue_cap: i64) -> SyncContext ! TaskError {
+        return SyncContext {
+            ctx_id: 1,
+            mode: DispatchMode.StrandSerial,
+            max_queue_cap: max_queue_cap,
+            queued_ready: 0,
+            active_running: 0,
+            virtual_clock_ms: 0,
+            thread_id: 0,
+            worker_threads: 1,
+            last_frame_id: 0,
+            is_shutdown: false
+        }
+    }
+
+    pub fn new_deterministic_sim(max_queue_cap: i64, start_clock_ms: i64) -> SyncContext ! TaskError {
+        return SyncContext {
+            ctx_id: 1,
+            mode: DispatchMode.DeterministicSim,
+            max_queue_cap: max_queue_cap,
+            queued_ready: 0,
+            active_running: 0,
+            virtual_clock_ms: start_clock_ms,
+            thread_id: 0,
+            worker_threads: 1,
+            last_frame_id: 0,
+            is_shutdown: false
+        }
+    }
+
+    pub fn post_continuation(mut self, frame_id: i64) -> i64 ! TaskError {
+        self.queued_ready = self.queued_ready + 1
+        self.last_frame_id = frame_id
+        return self.queued_ready
+    }
+
+    pub fn drain_ready(mut self, max_steps: i64) -> i64 ! TaskError {
+        val ready = self.queued_ready
+        val drained = if ready < max_steps { ready } else { max_steps }
+        self.queued_ready = ready - drained
+        self.active_running = 0
+        return drained
+    }
+
+    pub fn new_thread_pinned(thread_id: i64, max_queue_cap: i64) -> SyncContext ! TaskError {
+        return SyncContext {
+            ctx_id: thread_id,
+            mode: DispatchMode.ThreadPinned,
+            max_queue_cap: max_queue_cap,
+            queued_ready: 0,
+            active_running: 0,
+            virtual_clock_ms: 0,
+            thread_id: thread_id,
+            worker_threads: 1,
+            last_frame_id: 0,
+            is_shutdown: false
+        }
+    }
+
+    pub fn new_work_stealing(worker_threads: i64, max_queue_cap: i64) -> SyncContext ! TaskError {
+        return SyncContext {
+            ctx_id: 1,
+            mode: DispatchMode.WorkStealing,
+            max_queue_cap: max_queue_cap,
+            queued_ready: 0,
+            active_running: 0,
+            virtual_clock_ms: 0,
+            thread_id: 0,
+            worker_threads: worker_threads,
+            last_frame_id: 0,
+            is_shutdown: false
+        }
+    }
+
+    pub fn advance_virtual_clock(mut self, delta_ms: i64) -> i64 ! TaskError {
+        self.virtual_clock_ms = self.virtual_clock_ms + delta_ms
+        return self.virtual_clock_ms
+    }
+}
+
+impl CompletionCell {
+    pub fn new(bound_ctx_id: i64) -> CompletionCell ! TaskError {
+        return CompletionCell {
+            bound_ctx_id: bound_ctx_id,
+            state: CompletionState.Pending,
+            has_waiter: false,
+            waiter_frame_id: 0,
+            value_slot: 0,
+            err_code64: 0
+        }
+    }
+
+    pub fn register_waiter(mut self, frame_id: i64) -> bool ! TaskError {
+        self.has_waiter = true
+        self.waiter_frame_id = frame_id
+        return true
+    }
+
+    pub fn complete_ok(mut self, mut sync_ctx: SyncContext, val: i64) -> i64 ! TaskError {
+        if self.has_waiter {
+            if sync_ctx.is_shutdown {
+                raise TaskError.ContextClosed
+            }
+            if sync_ctx.queued_ready >= sync_ctx.max_queue_cap {
+                raise TaskError.QueueFull
+            }
+            sync_ctx.queued_ready = sync_ctx.queued_ready + 1
+            sync_ctx.last_frame_id = self.waiter_frame_id
+            self.state = CompletionState.ResolvedOk
+            self.value_slot = val
+            return 1
+        }
+        self.state = CompletionState.ResolvedOk
+        self.value_slot = val
+        return 0
+    }
+
+    pub fn complete_err(mut self, mut sync_ctx: SyncContext, err_code64: i64) -> i64 ! TaskError {
+        if self.has_waiter {
+            if sync_ctx.is_shutdown {
+                raise TaskError.ContextClosed
+            }
+            if sync_ctx.queued_ready >= sync_ctx.max_queue_cap {
+                raise TaskError.QueueFull
+            }
+            sync_ctx.queued_ready = sync_ctx.queued_ready + 1
+            sync_ctx.last_frame_id = self.waiter_frame_id
+            self.state = CompletionState.ResolvedErr
+            self.err_code64 = err_code64
+            return 1
+        }
+        self.state = CompletionState.ResolvedErr
+        self.err_code64 = err_code64
+        return 0
+    }
+
+    pub fn await_result(mut self) -> i64 ! TaskError {
+        if self.state == CompletionState.Pending {
+            raise TaskError.PendingNotReady
+        }
+        if self.state == CompletionState.ResolvedErr {
+            raise TaskError.ResolutionFailed
+        }
+        return self.value_slot
+    }
+
+    pub fn try_complete_ok(mut self, mut sync_ctx: SyncContext, val: i64) -> bool {
+        if self.state != CompletionState.Pending {
+            return false
+        }
+        self.state = CompletionState.ResolvedOk
+        self.value_slot = val
+        if self.has_waiter && !sync_ctx.is_shutdown && sync_ctx.queued_ready < sync_ctx.max_queue_cap {
+            sync_ctx.queued_ready = sync_ctx.queued_ready + 1
+            sync_ctx.last_frame_id = self.waiter_frame_id
+        }
+        return true
+    }
+
+    pub fn abandon(mut self, mut sync_ctx: SyncContext) -> i64 {
+        if self.state != CompletionState.Pending {
+            return 0
+        }
+        self.state = CompletionState.Abandoned
+        if self.has_waiter && !sync_ctx.is_shutdown && sync_ctx.queued_ready < sync_ctx.max_queue_cap {
+            sync_ctx.queued_ready = sync_ctx.queued_ready + 1
+            sync_ctx.last_frame_id = self.waiter_frame_id
+            return 1
+        }
+        return 0
+    }
+}
+
+impl FiberScope {
+    pub fn new(max_concurrency: i64, budget_ms: i64) -> FiberScope ! TaskError {
+        return FiberScope {
+            scope_id: 1,
+            max_concurrency: max_concurrency,
+            budget_ms: budget_ms,
+            total_spawned: 0,
+            active_count: 0,
+            completed_count: 0,
+            failed_count: 0,
+            cancelled_count: 0,
+            pending_ok_count: 0,
+            pending_err_count: 0,
+            sum_ok_vals: 0,
+            first_ok_val: 0,
+            has_first_ok: false,
+            first_err_code: 0,
+            is_closed: false,
+            cancel_triggered: false
+        }
+    }
+
+    pub fn spawn_val(mut self, simulated_val: i64, simulated_err_code: i64) -> TaskHandle ! TaskError {
+        val next_id = self.total_spawned + 1
+        self.total_spawned = next_id
+        self.active_count = self.active_count + 1
+        if simulated_err_code == 0 {
+            self.pending_ok_count = self.pending_ok_count + 1
+            self.sum_ok_vals = self.sum_ok_vals + simulated_val
+            if !self.has_first_ok {
+                self.first_ok_val = simulated_val
+                self.has_first_ok = true
+            }
+        } else {
+            self.pending_err_count = self.pending_err_count + 1
+            if self.first_err_code == 0 {
+                self.first_err_code = simulated_err_code
+            }
+        }
+        return TaskHandle {
+            scope_id: self.scope_id,
+            task_id: next_id,
+            simulated_val: simulated_val,
+            simulated_err_code: simulated_err_code,
+            is_joined: false
+        }
+    }
+
+    pub fn join_all(mut self) -> i64 ! TaskError {
+        if self.pending_err_count > 0 {
+            val rest = self.active_count - 1
+            self.failed_count = self.failed_count + 1
+            self.cancelled_count = self.cancelled_count + rest
+            self.active_count = 0
+            self.pending_ok_count = 0
+            self.pending_err_count = 0
+            self.is_closed = true
+            self.cancel_triggered = true
+            raise TaskError.ChildFailed
+        }
+        self.completed_count = self.completed_count + self.pending_ok_count
+        self.active_count = 0
+        self.pending_ok_count = 0
+        self.pending_err_count = 0
+        self.is_closed = true
+        return self.sum_ok_vals
+    }
+
+    pub fn race_first(mut self) -> i64 ! TaskError {
+        if self.has_first_ok {
+            if self.active_count > 0 {
+                val cancelled_rest = self.active_count - 1
+                self.completed_count = self.completed_count + 1
+                self.cancelled_count = self.cancelled_count + cancelled_rest
+                if cancelled_rest > 0 {
+                    self.cancel_triggered = true
+                }
+                self.active_count = 0
+                self.pending_ok_count = 0
+                self.pending_err_count = 0
+            }
+            self.is_closed = true
+            return self.first_ok_val
+        }
+        self.failed_count = self.failed_count + self.pending_err_count
+        self.active_count = 0
+        self.pending_ok_count = 0
+        self.pending_err_count = 0
+        self.is_closed = true
+        raise TaskError.AllChildrenFailed
+    }
+
+    pub fn settle_all(mut self) -> (i64, i64) {
+        self.completed_count = self.completed_count + self.pending_ok_count
+        self.failed_count = self.failed_count + self.pending_err_count
+        self.active_count = 0
+        self.pending_ok_count = 0
+        self.pending_err_count = 0
+        self.is_closed = true
+        return (self.completed_count, self.failed_count)
+    }
+
+    pub fn cancel_token(self) -> CancelToken {
+        return CancelToken {
+            scope_id: self.scope_id,
+            budget_ms: self.budget_ms,
+            is_cancelled: self.cancel_triggered
+        }
+    }
+}
+
+impl CancelToken {
+    pub fn check_cancelled(self) -> i64 ! TaskError {
+        return self.budget_ms
+    }
+}
