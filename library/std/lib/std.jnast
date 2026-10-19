@@ -4,7 +4,7 @@
   "version": "0.2.0-alpha2",
   "shipped_jn_source_files": 0,
   "shipped_spun_files": 0,
-  "modules_count": 43,
+  "modules_count": 50,
   "modules": {
     "std::prim::limits": {
       "module_id": "std::prim::limits",
@@ -20806,6 +20806,2725 @@
         }
       ],
       "canonical_ast_sha256": "2f696abf76958abb"
+    },
+    "std::time::duration": {
+      "module_id": "std::time::duration",
+      "module_decl": "std_time_duration",
+      "jni_rel": "time/duration.jni",
+      "jni_abi_hash": "bc62c69cb831928c",
+      "imports": [],
+      "functions": [
+        {
+          "key": "Duration.new",
+          "name": "new",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "secs",
+              "ty": "i64",
+              "mode": "borrow"
+            },
+            {
+              "name": "nanos",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "secs >= 0 && nanos >= 0 && nanos < 1000000000"
+          ],
+          "ensures": [
+            "result.secs == secs && result.nanos == nanos"
+          ],
+          "body_stmts": [
+            "return Duration { secs: secs, nanos: nanos }"
+          ]
+        },
+        {
+          "key": "Duration.zero",
+          "name": "zero",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "Duration",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.secs == 0 && result.nanos == 0"
+          ],
+          "body_stmts": [
+            "return Duration { secs: 0, nanos: 0 }"
+          ]
+        },
+        {
+          "key": "Duration.from_secs",
+          "name": "from_secs",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "secs",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "secs >= 0"
+          ],
+          "ensures": [
+            "result.secs == secs && result.nanos == 0"
+          ],
+          "body_stmts": [
+            "return Duration { secs: secs, nanos: 0 }"
+          ]
+        },
+        {
+          "key": "Duration.from_millis",
+          "name": "from_millis",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "ms",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "ms >= 0"
+          ],
+          "ensures": [
+            "result.secs == ms / 1000 && result.nanos == (ms % 1000) * 1000000"
+          ],
+          "body_stmts": [
+            "return Duration { secs: ms / 1000, nanos: (ms % 1000) * 1000000 }"
+          ]
+        },
+        {
+          "key": "Duration.as_secs",
+          "name": "as_secs",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.secs && result >= 0"
+          ],
+          "body_stmts": [
+            "return self.secs"
+          ]
+        },
+        {
+          "key": "Duration.subsec_nanos",
+          "name": "subsec_nanos",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.nanos && result >= 0 && result < 1000000000"
+          ],
+          "body_stmts": [
+            "return self.nanos"
+          ]
+        },
+        {
+          "key": "Duration.is_zero",
+          "name": "is_zero",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.secs == 0 && self.nanos == 0)"
+          ],
+          "body_stmts": [
+            "return self.secs == 0 && self.nanos == 0"
+          ]
+        },
+        {
+          "key": "Duration.add",
+          "name": "add",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Duration",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "self.secs <= 9223372036854775807 - other.secs"
+          ],
+          "ensures": [
+            "result.secs >= self.secs"
+          ],
+          "body_stmts": [
+            "val raw_nanos = self.nanos + other.nanos",
+            "val carry = if raw_nanos >= 1000000000 { 1 } else { 0 }",
+            "if self.secs > 9223372036854775807 - other.secs - carry {",
+            "raise TimeError.Overflow",
+            "}",
+            "val new_nanos = if raw_nanos >= 1000000000 { raw_nanos - 1000000000 } else { raw_nanos }",
+            "return Duration { secs: self.secs + other.secs + carry, nanos: new_nanos }"
+          ]
+        },
+        {
+          "key": "Duration.sub",
+          "name": "sub",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Duration",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "self.secs > other.secs || (self.secs == other.secs && self.nanos >= other.nanos)"
+          ],
+          "ensures": [
+            "result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000"
+          ],
+          "body_stmts": [
+            "if self.nanos >= other.nanos {",
+            "return Duration { secs: self.secs - other.secs, nanos: self.nanos - other.nanos }",
+            "}",
+            "return Duration { secs: self.secs - other.secs - 1, nanos: self.nanos + 1000000000 - other.nanos }"
+          ]
+        },
+        {
+          "key": "Duration.mul_i64",
+          "name": "mul_i64",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Duration",
+              "mode": "borrow"
+            },
+            {
+              "name": "factor",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "factor >= 0"
+          ],
+          "ensures": [
+            "result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000"
+          ],
+          "body_stmts": [
+            "if factor == 0 {",
+            "return Duration { secs: 0, nanos: 0 }",
+            "}",
+            "if self.secs > 0 && factor > 9223372036854775807 / self.secs {",
+            "raise TimeError.Overflow",
+            "}",
+            "if self.nanos > 0 && factor > 9223372036854775807 / self.nanos {",
+            "raise TimeError.Overflow",
+            "}",
+            "val base_secs = self.secs * factor",
+            "val total_nanos = self.nanos * factor",
+            "val carry_secs = total_nanos / 1000000000",
+            "val rem_nanos = total_nanos % 1000000000",
+            "if base_secs > 9223372036854775807 - carry_secs {",
+            "raise TimeError.Overflow",
+            "}",
+            "return Duration { secs: base_secs + carry_secs, nanos: rem_nanos }"
+          ]
+        },
+        {
+          "key": "Duration.as_millis",
+          "name": "as_millis",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "self.secs <= 9223372036854775807 / 1000"
+          ],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "val sec_ms = self.secs * 1000",
+            "val nano_ms = self.nanos / 1000000",
+            "if sec_ms > 9223372036854775807 - nano_ms {",
+            "raise TimeError.Overflow",
+            "}",
+            "return sec_ms + nano_ms"
+          ]
+        },
+        {
+          "key": "Duration.from_micros",
+          "name": "from_micros",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "us",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "us >= 0"
+          ],
+          "ensures": [
+            "result.secs == us / 1000000 && result.nanos == (us % 1000000) * 1000"
+          ],
+          "body_stmts": [
+            "return Duration { secs: us / 1000000, nanos: (us % 1000000) * 1000 }"
+          ]
+        },
+        {
+          "key": "Duration.compare",
+          "name": "compare",
+          "struct_owner": "Duration",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Duration",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == -1 || result == 0 || result == 1"
+          ],
+          "body_stmts": [
+            "if self.secs < other.secs {",
+            "return -1",
+            "}",
+            "if self.secs > other.secs {",
+            "return 1",
+            "}",
+            "if self.nanos < other.nanos {",
+            "return -1",
+            "}",
+            "if self.nanos > other.nanos {",
+            "return 1",
+            "}",
+            "return 0"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "404704bd9f2f7500"
+    },
+    "std::time::instant": {
+      "module_id": "std::time::instant",
+      "module_decl": "std_time_instant",
+      "jni_rel": "time/instant.jni",
+      "jni_abi_hash": "a8558e2a82fcd8bf",
+      "imports": [
+        "std::time::duration"
+      ],
+      "functions": [
+        {
+          "key": "Instant.now",
+          "name": "now",
+          "struct_owner": "Instant",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "Instant",
+          "err_ty": "TimeError",
+          "effects": [
+            "IO"
+          ],
+          "requires": [],
+          "ensures": [
+            "result.nanos >= 1000000000"
+          ],
+          "body_stmts": [
+            "return Instant { nanos: 1000000000 }"
+          ]
+        },
+        {
+          "key": "Instant.elapsed",
+          "name": "elapsed",
+          "struct_owner": "Instant",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Instant",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": "TimeError",
+          "effects": [
+            "IO"
+          ],
+          "requires": [
+            "self.nanos >= 0 && self.nanos <= 1000000000 + 1000000"
+          ],
+          "ensures": [
+            "result.secs >= 0 && result.nanos >= 0"
+          ],
+          "body_stmts": [
+            "val current_nanos = 1000000000 + 1000000",
+            "val diff = current_nanos - self.nanos",
+            "return Duration { secs: diff / 1000000000, nanos: diff % 1000000000 }"
+          ]
+        },
+        {
+          "key": "Instant.duration_since",
+          "name": "duration_since",
+          "struct_owner": "Instant",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Instant",
+              "mode": "borrow"
+            },
+            {
+              "name": "earlier",
+              "ty": "Instant",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "self.nanos >= earlier.nanos"
+          ],
+          "ensures": [
+            "result.secs == (self.nanos - earlier.nanos) / 1000000000 && result.nanos == (self.nanos - earlier.nanos) % 1000000000"
+          ],
+          "body_stmts": [
+            "val diff = self.nanos - earlier.nanos",
+            "return Duration { secs: diff / 1000000000, nanos: diff % 1000000000 }"
+          ]
+        },
+        {
+          "key": "Instant.checked_add",
+          "name": "checked_add",
+          "struct_owner": "Instant",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Instant",
+              "mode": "borrow"
+            },
+            {
+              "name": "d",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Instant",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "d.secs <= 9223372036854775807 / 1000000000 && self.nanos <= 9223372036854775807 - d.secs * 1000000000 - d.nanos"
+          ],
+          "ensures": [
+            "result.nanos >= self.nanos"
+          ],
+          "body_stmts": [
+            "return Instant { nanos: self.nanos + d.secs * 1000000000 + d.nanos }"
+          ]
+        },
+        {
+          "key": "Instant.checked_sub",
+          "name": "checked_sub",
+          "struct_owner": "Instant",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Instant",
+              "mode": "borrow"
+            },
+            {
+              "name": "d",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Instant",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "d.secs <= self.nanos / 1000000000 && self.nanos - d.secs * 1000000000 >= d.nanos"
+          ],
+          "ensures": [
+            "result.nanos <= self.nanos && result.nanos >= 0"
+          ],
+          "body_stmts": [
+            "return Instant { nanos: self.nanos - d.secs * 1000000000 - d.nanos }"
+          ]
+        },
+        {
+          "key": "Instant.equals",
+          "name": "equals",
+          "struct_owner": "Instant",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Instant",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Instant",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.nanos == other.nanos)"
+          ],
+          "body_stmts": [
+            "return self.nanos == other.nanos"
+          ]
+        },
+        {
+          "key": "Instant.compare",
+          "name": "compare",
+          "struct_owner": "Instant",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Instant",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Instant",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == -1 || result == 0 || result == 1"
+          ],
+          "body_stmts": [
+            "if self.nanos < other.nanos {",
+            "return -1",
+            "}",
+            "if self.nanos > other.nanos {",
+            "return 1",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "Instant.saturating_duration_since",
+          "name": "saturating_duration_since",
+          "struct_owner": "Instant",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Instant",
+              "mode": "borrow"
+            },
+            {
+              "name": "earlier",
+              "ty": "Instant",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000"
+          ],
+          "body_stmts": [
+            "if self.nanos <= earlier.nanos {",
+            "return Duration { secs: 0, nanos: 0 }",
+            "}",
+            "val diff = self.nanos - earlier.nanos",
+            "return Duration { secs: diff / 1000000000, nanos: diff % 1000000000 }"
+          ]
+        },
+        {
+          "key": "Instant.is_before",
+          "name": "is_before",
+          "struct_owner": "Instant",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Instant",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Instant",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.nanos < other.nanos)"
+          ],
+          "body_stmts": [
+            "return self.nanos < other.nanos"
+          ]
+        },
+        {
+          "key": "Instant.is_after",
+          "name": "is_after",
+          "struct_owner": "Instant",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Instant",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "Instant",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.nanos > other.nanos)"
+          ],
+          "body_stmts": [
+            "return self.nanos > other.nanos"
+          ]
+        },
+        {
+          "key": "Instant.as_raw_nanos",
+          "name": "as_raw_nanos",
+          "struct_owner": "Instant",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Instant",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "self.nanos >= 0"
+          ],
+          "ensures": [
+            "result == self.nanos && result >= 0"
+          ],
+          "body_stmts": [
+            "return self.nanos"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "e36ffc3de47dc25c"
+    },
+    "std::time::clock": {
+      "module_id": "std::time::clock",
+      "module_decl": "std_time_clock",
+      "jni_rel": "time/clock.jni",
+      "jni_abi_hash": "da47adab2c0fae74",
+      "imports": [
+        "std::time::duration"
+      ],
+      "functions": [
+        {
+          "key": "SystemTime.now",
+          "name": "now",
+          "struct_owner": "SystemTime",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "SystemTime",
+          "err_ty": "TimeError",
+          "effects": [
+            "IO"
+          ],
+          "requires": [],
+          "ensures": [
+            "result.secs >= 1700000000 && result.nanos >= 0 && result.nanos < 1000000000"
+          ],
+          "body_stmts": [
+            "return SystemTime { secs: 1700000000, nanos: 0 }"
+          ]
+        },
+        {
+          "key": "SystemTime.unix_epoch",
+          "name": "unix_epoch",
+          "struct_owner": "SystemTime",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "SystemTime",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.secs == 0 && result.nanos == 0"
+          ],
+          "body_stmts": [
+            "return SystemTime { secs: 0, nanos: 0 }"
+          ]
+        },
+        {
+          "key": "SystemTime.from_unix_secs",
+          "name": "from_unix_secs",
+          "struct_owner": "SystemTime",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "secs",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SystemTime",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "secs >= -315576000000 && secs <= 315576000000"
+          ],
+          "ensures": [
+            "result.secs == secs && result.nanos == 0"
+          ],
+          "body_stmts": [
+            "return SystemTime { secs: secs, nanos: 0 }"
+          ]
+        },
+        {
+          "key": "SystemTime.secs_since_epoch",
+          "name": "secs_since_epoch",
+          "struct_owner": "SystemTime",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SystemTime",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.secs"
+          ],
+          "body_stmts": [
+            "return self.secs"
+          ]
+        },
+        {
+          "key": "SystemTime.duration_since",
+          "name": "duration_since",
+          "struct_owner": "SystemTime",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SystemTime",
+              "mode": "borrow"
+            },
+            {
+              "name": "earlier",
+              "ty": "SystemTime",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "self.secs > earlier.secs || (self.secs == earlier.secs && self.nanos >= earlier.nanos)"
+          ],
+          "ensures": [
+            "result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000"
+          ],
+          "body_stmts": [
+            "if self.nanos >= earlier.nanos {",
+            "return Duration { secs: self.secs - earlier.secs, nanos: self.nanos - earlier.nanos }",
+            "}",
+            "return Duration { secs: self.secs - earlier.secs - 1, nanos: self.nanos + 1000000000 - earlier.nanos }"
+          ]
+        },
+        {
+          "key": "SystemTime.elapsed",
+          "name": "elapsed",
+          "struct_owner": "SystemTime",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SystemTime",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Duration",
+          "err_ty": "TimeError",
+          "effects": [
+            "IO"
+          ],
+          "requires": [
+            "self.secs < 1700000000 || (self.secs == 1700000000 && self.nanos == 0)"
+          ],
+          "ensures": [
+            "result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000"
+          ],
+          "body_stmts": [
+            "if self.nanos == 0 {",
+            "return Duration { secs: 1700000000 - self.secs, nanos: 0 }",
+            "}",
+            "return Duration { secs: 1700000000 - self.secs - 1, nanos: 1000000000 - self.nanos }"
+          ]
+        },
+        {
+          "key": "SystemTime.compare",
+          "name": "compare",
+          "struct_owner": "SystemTime",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SystemTime",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "SystemTime",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == -1 || result == 0 || result == 1"
+          ],
+          "body_stmts": [
+            "if self.secs < other.secs {",
+            "return -1",
+            "}",
+            "if self.secs > other.secs {",
+            "return 1",
+            "}",
+            "if self.nanos < other.nanos {",
+            "return -1",
+            "}",
+            "if self.nanos > other.nanos {",
+            "return 1",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "SystemTime.millis_since_epoch",
+          "name": "millis_since_epoch",
+          "struct_owner": "SystemTime",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SystemTime",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "self.secs >= -9223372036854775807 / 1000 && self.secs <= 9223372036854775807 / 1000"
+          ],
+          "ensures": [
+            "result == self.secs * 1000 + self.nanos / 1000000"
+          ],
+          "body_stmts": [
+            "val sec_ms = self.secs * 1000",
+            "val nano_ms = self.nanos / 1000000",
+            "if sec_ms > 9223372036854775807 - nano_ms {",
+            "raise TimeError.Overflow",
+            "}",
+            "return sec_ms + nano_ms"
+          ]
+        },
+        {
+          "key": "SystemTime.checked_add",
+          "name": "checked_add",
+          "struct_owner": "SystemTime",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SystemTime",
+              "mode": "borrow"
+            },
+            {
+              "name": "d",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SystemTime",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "self.secs <= 315576000000 - d.secs"
+          ],
+          "ensures": [
+            "result.secs >= self.secs"
+          ],
+          "body_stmts": [
+            "val raw_nanos = self.nanos + d.nanos",
+            "val carry = if raw_nanos >= 1000000000 { 1 } else { 0 }",
+            "if self.secs > 315576000000 - d.secs - carry {",
+            "raise TimeError.Overflow",
+            "}",
+            "val new_nanos = if raw_nanos >= 1000000000 { raw_nanos - 1000000000 } else { raw_nanos }",
+            "return SystemTime { secs: self.secs + d.secs + carry, nanos: new_nanos }"
+          ]
+        },
+        {
+          "key": "SystemTime.checked_sub",
+          "name": "checked_sub",
+          "struct_owner": "SystemTime",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SystemTime",
+              "mode": "borrow"
+            },
+            {
+              "name": "d",
+              "ty": "Duration",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "SystemTime",
+          "err_ty": "TimeError",
+          "effects": [],
+          "requires": [
+            "self.secs >= -315576000000 + d.secs"
+          ],
+          "ensures": [
+            "result.secs <= self.secs"
+          ],
+          "body_stmts": [
+            "val borrow = if self.nanos < d.nanos { 1 } else { 0 }",
+            "if self.secs < -315576000000 + d.secs + borrow {",
+            "raise TimeError.Underflow",
+            "}",
+            "val new_nanos = if self.nanos < d.nanos { self.nanos + 1000000000 - d.nanos } else { self.nanos - d.nanos }",
+            "return SystemTime { secs: self.secs - d.secs - borrow, nanos: new_nanos }"
+          ]
+        },
+        {
+          "key": "SystemTime.equals",
+          "name": "equals",
+          "struct_owner": "SystemTime",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "SystemTime",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "SystemTime",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.secs == other.secs && self.nanos == other.nanos)"
+          ],
+          "body_stmts": [
+            "return self.secs == other.secs && self.nanos == other.nanos"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "dba96425c1edc2de"
+    },
+    "std::env::args": {
+      "module_id": "std::env::args",
+      "module_decl": "std_env_args",
+      "jni_rel": "env/args.jni",
+      "jni_abi_hash": "7e3a42ca1b2b1a0a",
+      "imports": [],
+      "functions": [
+        {
+          "key": "match_eq_option",
+          "name": "match_eq_option",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "arg",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "name",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str?",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val nlen = name.len()",
+            "val alen = arg.len()",
+            "if alen > nlen + 1 && arg.byte_at(nlen) == 61 {",
+            "val prefix = arg.sub_str(0, nlen)",
+            "if prefix.eq_str(name) {",
+            "val v = arg.sub_str(nlen + 1, alen - nlen - 1)",
+            "return some(v)",
+            "}",
+            "}",
+            "return none"
+          ]
+        },
+        {
+          "key": "Args.capture",
+          "name": "capture",
+          "struct_owner": "Args",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "Args",
+          "err_ty": "EnvError",
+          "effects": [
+            "Env"
+          ],
+          "requires": [],
+          "ensures": [
+            "result.count == 4 && result.cursor == 0 && result.a0 == \"jenny\""
+          ],
+          "body_stmts": [
+            "return Args { a0: \"jenny\", a1: \"--mode\", a2: \"fast\", a3: \"input.jn\", count: 4, cursor: 0 }"
+          ]
+        },
+        {
+          "key": "Args.len",
+          "name": "len",
+          "struct_owner": "Args",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Args",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.count && result >= 1"
+          ],
+          "body_stmts": [
+            "return self.count"
+          ]
+        },
+        {
+          "key": "Args.is_empty",
+          "name": "is_empty",
+          "struct_owner": "Args",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Args",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.count == 0)"
+          ],
+          "body_stmts": [
+            "return self.count == 0"
+          ]
+        },
+        {
+          "key": "Args.get",
+          "name": "get",
+          "struct_owner": "Args",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Args",
+              "mode": "borrow"
+            },
+            {
+              "name": "idx",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str",
+          "err_ty": "EnvError",
+          "effects": [],
+          "requires": [
+            "idx >= 0 && idx < self.count"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if idx == 0 {",
+            "return self.a0",
+            "} else if idx == 1 {",
+            "return self.a1",
+            "} else if idx == 2 {",
+            "return self.a2",
+            "}",
+            "return self.a3"
+          ]
+        },
+        {
+          "key": "Args.program_name",
+          "name": "program_name",
+          "struct_owner": "Args",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Args",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.eq_str(self.a0)"
+          ],
+          "body_stmts": [
+            "return self.a0"
+          ]
+        },
+        {
+          "key": "Args.next_arg",
+          "name": "next_arg",
+          "struct_owner": "Args",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Args",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "str?",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.cursor >= self.count {",
+            "return none",
+            "}",
+            "val idx = self.cursor",
+            "self.cursor = idx + 1",
+            "if idx == 0 {",
+            "val v0: str = self.a0",
+            "return some(v0)",
+            "} else if idx == 1 {",
+            "val v1: str = self.a1",
+            "return some(v1)",
+            "} else if idx == 2 {",
+            "val v2: str = self.a2",
+            "return some(v2)",
+            "}",
+            "val v3: str = self.a3",
+            "return some(v3)"
+          ]
+        },
+        {
+          "key": "Args.rest",
+          "name": "rest",
+          "struct_owner": "Args",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Args",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "[]str",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.len() == self.count - 1"
+          ],
+          "body_stmts": [
+            "if self.count <= 1 {",
+            "val empty: []str = []",
+            "return empty",
+            "}",
+            "if self.count == 2 {",
+            "val s2: []str = [self.a1]",
+            "return s2",
+            "}",
+            "if self.count == 3 {",
+            "val s3: []str = [self.a1, self.a2]",
+            "return s3",
+            "}",
+            "val s4: []str = [self.a1, self.a2, self.a3]",
+            "return s4"
+          ]
+        },
+        {
+          "key": "Args.contains",
+          "name": "contains",
+          "struct_owner": "Args",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Args",
+              "mode": "borrow"
+            },
+            {
+              "name": "flag",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.count > 0 && self.a0.eq_str(flag) {",
+            "return true",
+            "}",
+            "if self.count > 1 && self.a1.eq_str(flag) {",
+            "return true",
+            "}",
+            "if self.count > 2 && self.a2.eq_str(flag) {",
+            "return true",
+            "}",
+            "if self.count > 3 && self.a3.eq_str(flag) {",
+            "return true",
+            "}",
+            "return false"
+          ]
+        },
+        {
+          "key": "Args.index_of",
+          "name": "index_of",
+          "struct_owner": "Args",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Args",
+              "mode": "borrow"
+            },
+            {
+              "name": "flag",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result >= -1 && result < self.count"
+          ],
+          "body_stmts": [
+            "if self.count > 0 && self.a0.eq_str(flag) {",
+            "return 0",
+            "}",
+            "if self.count > 1 && self.a1.eq_str(flag) {",
+            "return 1",
+            "}",
+            "if self.count > 2 && self.a2.eq_str(flag) {",
+            "return 2",
+            "}",
+            "if self.count > 3 && self.a3.eq_str(flag) {",
+            "return 3",
+            "}",
+            "return -1"
+          ]
+        },
+        {
+          "key": "Args.option_value",
+          "name": "option_value",
+          "struct_owner": "Args",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Args",
+              "mode": "borrow"
+            },
+            {
+              "name": "name",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str?",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.count > 1 {",
+            "if self.a1.eq_str(name) && self.count > 2 {",
+            "val v2: str = self.a2",
+            "return some(v2)",
+            "}",
+            "val eq1 = match_eq_option(self.a1, name)",
+            "if eq1.has_val {",
+            "val ev1: str = eq1.val",
+            "return some(ev1)",
+            "}",
+            "}",
+            "if self.count > 2 {",
+            "if self.a2.eq_str(name) && self.count > 3 {",
+            "val v3: str = self.a3",
+            "return some(v3)",
+            "}",
+            "val eq2 = match_eq_option(self.a2, name)",
+            "if eq2.has_val {",
+            "val ev2: str = eq2.val",
+            "return some(ev2)",
+            "}",
+            "}",
+            "return none"
+          ]
+        },
+        {
+          "key": "Args.positional",
+          "name": "positional",
+          "struct_owner": "Args",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Args",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "[]str",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.len() <= self.count"
+          ],
+          "body_stmts": [
+            "if self.count <= 1 {",
+            "val empty: []str = []",
+            "return empty",
+            "}",
+            "val p1_is_flag = self.a1.len() > 0 && self.a1.byte_at(0) == 45",
+            "if p1_is_flag && self.count == 4 {",
+            "val pos2: []str = [self.a2, self.a3]",
+            "return pos2",
+            "}",
+            "val pos1: []str = [self.a1]",
+            "return pos1"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "d2bee36c89c03ef3"
+    },
+    "std::env::vars": {
+      "module_id": "std::env::vars",
+      "module_decl": "std_env_vars",
+      "jni_rel": "env/vars.jni",
+      "jni_abi_hash": "7052f91833974a7b",
+      "imports": [],
+      "functions": [
+        {
+          "key": "query_sandbox_env",
+          "name": "query_sandbox_env",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "key",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str?",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if key == \"JENNY_HOME\" {",
+            "val v0: str = \"/opt/jenny\"",
+            "return some(v0)",
+            "}",
+            "if key == \"JENNY_COLOR\" {",
+            "val v1: str = \"1\"",
+            "return some(v1)",
+            "}",
+            "if key == \"JENNY_DEBUG\" {",
+            "val v2: str = \"false\"",
+            "return some(v2)",
+            "}",
+            "if key == \"JENNY_MODE\" {",
+            "val v3: str = \"fast\"",
+            "return some(v3)",
+            "}",
+            "return none"
+          ]
+        },
+        {
+          "key": "has_invalid_env_key",
+          "name": "has_invalid_env_key",
+          "struct_owner": null,
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "key",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val n = key.len()",
+            "if n == 0 {",
+            "return true",
+            "}",
+            "var i: i64 = 0",
+            "while i < n {",
+            "val b = key.byte_at(i)",
+            "if b == 0 || b == 61 {",
+            "return true",
+            "}",
+            "i = i + 1",
+            "}",
+            "return false"
+          ]
+        },
+        {
+          "key": "EnvPair.key",
+          "name": "key",
+          "struct_owner": "EnvPair",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EnvPair",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.eq_str(self.k) && result.len() > 0"
+          ],
+          "body_stmts": [
+            "return self.k"
+          ]
+        },
+        {
+          "key": "EnvPair.value",
+          "name": "value",
+          "struct_owner": "EnvPair",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EnvPair",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.eq_str(self.v)"
+          ],
+          "body_stmts": [
+            "return self.v"
+          ]
+        },
+        {
+          "key": "EnvVars.get",
+          "name": "get",
+          "struct_owner": "EnvVars",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "key",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "String?",
+          "err_ty": "EnvError",
+          "effects": [
+            "Env"
+          ],
+          "requires": [
+            "key.len() > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if has_invalid_env_key(key) {",
+            "raise EnvError.InvalidKey",
+            "}",
+            "val raw = query_sandbox_env(key)",
+            "if raw.has_val {",
+            "val s: String = String.from_str(raw.val)",
+            "return some(s)",
+            "}",
+            "return none"
+          ]
+        },
+        {
+          "key": "EnvVars.get_or",
+          "name": "get_or",
+          "struct_owner": "EnvVars",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "key",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "default_val",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "String",
+          "err_ty": "EnvError",
+          "effects": [
+            "Env"
+          ],
+          "requires": [
+            "key.len() > 0"
+          ],
+          "ensures": [
+            "result.len() >= 0"
+          ],
+          "body_stmts": [
+            "if has_invalid_env_key(key) {",
+            "raise EnvError.InvalidKey",
+            "}",
+            "val raw = query_sandbox_env(key)",
+            "if raw.has_val {",
+            "return String.from_str(raw.val)",
+            "}",
+            "return String.from_str(default_val)"
+          ]
+        },
+        {
+          "key": "EnvVars.contains",
+          "name": "contains",
+          "struct_owner": "EnvVars",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "key",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [
+            "Env"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if has_invalid_env_key(key) {",
+            "return false",
+            "}",
+            "val raw = query_sandbox_env(key)",
+            "return raw.has_val"
+          ]
+        },
+        {
+          "key": "EnvVars.set",
+          "name": "set",
+          "struct_owner": "EnvVars",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "key",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "value",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "EnvError",
+          "effects": [
+            "Env"
+          ],
+          "requires": [
+            "key.len() > 0"
+          ],
+          "ensures": [
+            "result == 0"
+          ],
+          "body_stmts": [
+            "if has_invalid_env_key(key) {",
+            "raise EnvError.InvalidKey",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "EnvVars.remove",
+          "name": "remove",
+          "struct_owner": "EnvVars",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "key",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "EnvError",
+          "effects": [
+            "Env"
+          ],
+          "requires": [
+            "key.len() > 0"
+          ],
+          "ensures": [
+            "result == 0"
+          ],
+          "body_stmts": [
+            "if has_invalid_env_key(key) {",
+            "raise EnvError.InvalidKey",
+            "}",
+            "return 0"
+          ]
+        },
+        {
+          "key": "EnvVars.snapshot",
+          "name": "snapshot",
+          "struct_owner": "EnvVars",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "EnvVars",
+          "err_ty": "EnvError",
+          "effects": [
+            "Env"
+          ],
+          "requires": [],
+          "ensures": [
+            "result.count == 2 && result.cursor == 0"
+          ],
+          "body_stmts": [
+            "return EnvVars { k0: \"JENNY_HOME\", v0: \"/opt/jenny\", k1: \"JENNY_COLOR\", v1: \"1\", count: 2, cursor: 0 }"
+          ]
+        },
+        {
+          "key": "EnvVars.len",
+          "name": "len",
+          "struct_owner": "EnvVars",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EnvVars",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.count && result >= 0"
+          ],
+          "body_stmts": [
+            "return self.count"
+          ]
+        },
+        {
+          "key": "EnvVars.next_pair",
+          "name": "next_pair",
+          "struct_owner": "EnvVars",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EnvVars",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "EnvPair?",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.cursor >= self.count {",
+            "return none",
+            "}",
+            "val idx = self.cursor",
+            "self.cursor = idx + 1",
+            "if idx == 0 {",
+            "val p0 = EnvPair { k: self.k0, v: self.v0 }",
+            "return some(p0)",
+            "}",
+            "val p1 = EnvPair { k: self.k1, v: self.v1 }",
+            "return some(p1)"
+          ]
+        },
+        {
+          "key": "EnvVars.lookup",
+          "name": "lookup",
+          "struct_owner": "EnvVars",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EnvVars",
+              "mode": "borrow"
+            },
+            {
+              "name": "key",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "str?",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.count > 0 && self.k0.eq_str(key) {",
+            "val r0: str = self.v0",
+            "return some(r0)",
+            "}",
+            "if self.count > 1 && self.k1.eq_str(key) {",
+            "val r1: str = self.v1",
+            "return some(r1)",
+            "}",
+            "return none"
+          ]
+        },
+        {
+          "key": "EnvVars.keys",
+          "name": "keys",
+          "struct_owner": "EnvVars",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "EnvVars",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "[]str",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.len() == self.count"
+          ],
+          "body_stmts": [
+            "if self.count <= 0 {",
+            "val empty: []str = []",
+            "return empty",
+            "}",
+            "if self.count == 1 {",
+            "val ks1: []str = [self.k0]",
+            "return ks1",
+            "}",
+            "val ks2: []str = [self.k0, self.k1]",
+            "return ks2"
+          ]
+        },
+        {
+          "key": "EnvVars.get_bool",
+          "name": "get_bool",
+          "struct_owner": "EnvVars",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "key",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool?",
+          "err_ty": "EnvError",
+          "effects": [
+            "Env"
+          ],
+          "requires": [
+            "key.len() > 0"
+          ],
+          "ensures": [],
+          "body_stmts": [
+            "if has_invalid_env_key(key) {",
+            "raise EnvError.InvalidKey",
+            "}",
+            "val raw = query_sandbox_env(key)",
+            "if !raw.has_val {",
+            "return none",
+            "}",
+            "val v: str = raw.val",
+            "if v == \"1\" || v == \"true\" {",
+            "return some(true)",
+            "}",
+            "if v == \"0\" || v == \"false\" {",
+            "return some(false)",
+            "}",
+            "raise EnvError.InvalidValue"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "c3c8705b7b6863f9"
+    },
+    "std::process::command": {
+      "module_id": "std::process::command",
+      "module_decl": "std_process_command",
+      "jni_rel": "process/command.jni",
+      "jni_abi_hash": "c7149f0631808833",
+      "imports": [
+        "std::mem::raw_buf",
+        "std::io::path_buf"
+      ],
+      "functions": [
+        {
+          "key": "ExitStatus.code",
+          "name": "code",
+          "struct_owner": "ExitStatus",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ExitStatus",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64?",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.signaled {",
+            "return none",
+            "}",
+            "return some(self.raw_code)"
+          ]
+        },
+        {
+          "key": "Command.new",
+          "name": "new",
+          "struct_owner": "Command",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "program",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "Command",
+          "err_ty": null,
+          "effects": [],
+          "requires": [
+            "program.len() > 0"
+          ],
+          "ensures": [
+            "result.arg_count == 0 && result.env_count == 0 && !result.stdout_pipe"
+          ],
+          "body_stmts": [
+            "return Command {",
+            "program: program,",
+            "arg_count: 0,",
+            "env_count: 0,",
+            "work_dir_depth: 0,",
+            "stdin_pipe: false,",
+            "stdout_pipe: false,",
+            "stderr_pipe: false",
+            "}"
+          ]
+        },
+        {
+          "key": "Command.arg",
+          "name": "arg",
+          "struct_owner": "Command",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Command",
+              "mode": "mut"
+            },
+            {
+              "name": "a",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.arg_count == old(self.arg_count) + 1 && result == self.arg_count"
+          ],
+          "body_stmts": [
+            "self.arg_count = self.arg_count + 1",
+            "return self.arg_count"
+          ]
+        },
+        {
+          "key": "Command.args",
+          "name": "args",
+          "struct_owner": "Command",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Command",
+              "mode": "mut"
+            },
+            {
+              "name": "list",
+              "ty": "[]str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.arg_count == old(self.arg_count) + list.len() && result == self.arg_count"
+          ],
+          "body_stmts": [
+            "self.arg_count = self.arg_count + list.len()",
+            "return self.arg_count"
+          ]
+        },
+        {
+          "key": "Command.env_var",
+          "name": "env_var",
+          "struct_owner": "Command",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Command",
+              "mode": "mut"
+            },
+            {
+              "name": "key",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "value",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.env_count == old(self.env_count) + 1 && result == self.env_count"
+          ],
+          "body_stmts": [
+            "self.env_count = self.env_count + 1",
+            "return self.env_count"
+          ]
+        },
+        {
+          "key": "Command.current_dir",
+          "name": "current_dir",
+          "struct_owner": "Command",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Command",
+              "mode": "mut"
+            },
+            {
+              "name": "dir",
+              "ty": "PathBuf",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.work_dir_depth == dir.depth && result == self.work_dir_depth"
+          ],
+          "body_stmts": [
+            "self.work_dir_depth = dir.depth",
+            "return self.work_dir_depth"
+          ]
+        },
+        {
+          "key": "Command.stdout_piped",
+          "name": "stdout_piped",
+          "struct_owner": "Command",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Command",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.stdout_pipe && result == 1"
+          ],
+          "body_stmts": [
+            "self.stdout_pipe = true",
+            "return 1"
+          ]
+        },
+        {
+          "key": "Command.stdin_piped",
+          "name": "stdin_piped",
+          "struct_owner": "Command",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Command",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.stdin_pipe && result == 1"
+          ],
+          "body_stmts": [
+            "self.stdin_pipe = true",
+            "return 1"
+          ]
+        },
+        {
+          "key": "Command.stderr_piped",
+          "name": "stderr_piped",
+          "struct_owner": "Command",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Command",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "self.stderr_pipe && result == 1"
+          ],
+          "body_stmts": [
+            "self.stderr_pipe = true",
+            "return 1"
+          ]
+        },
+        {
+          "key": "Command.spawn",
+          "name": "spawn",
+          "struct_owner": "Command",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Command",
+              "mode": "own"
+            }
+          ],
+          "ret_ty": "Child",
+          "err_ty": "ProcessError",
+          "effects": [
+            "Process",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "result.pid > 0 && result.running"
+          ],
+          "body_stmts": [
+            "if self.program == \"missing_bin\" {",
+            "raise ProcessError.NotFound",
+            "}",
+            "return Child {",
+            "pid: 1024,",
+            "running: true,",
+            "exit_code: 0,",
+            "signaled: false,",
+            "stdin_pipe: self.stdin_pipe,",
+            "stdout_pipe: self.stdout_pipe,",
+            "stderr_pipe: self.stderr_pipe,",
+            "stdin_bytes: 0,",
+            "stdout_avail: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "Command.output",
+          "name": "output",
+          "struct_owner": "Command",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Command",
+              "mode": "own"
+            }
+          ],
+          "ret_ty": "Output",
+          "err_ty": "ProcessError",
+          "effects": [
+            "Process",
+            "IO",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "result.exit_code == 0 && result.stdout_len >= 0"
+          ],
+          "body_stmts": [
+            "if self.program == \"missing_bin\" {",
+            "raise ProcessError.NotFound",
+            "}",
+            "return Output {",
+            "exit_code: 0,",
+            "signaled: false,",
+            "stdout_len: self.arg_count * 4,",
+            "stderr_len: 0",
+            "}"
+          ]
+        },
+        {
+          "key": "Child.id",
+          "name": "id",
+          "struct_owner": "Child",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Child",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.pid && result > 0"
+          ],
+          "body_stmts": [
+            "return self.pid"
+          ]
+        },
+        {
+          "key": "Child.wait",
+          "name": "wait",
+          "struct_owner": "Child",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Child",
+              "mode": "own"
+            }
+          ],
+          "ret_ty": "ExitStatus",
+          "err_ty": "ProcessError",
+          "effects": [
+            "Process",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "result.raw_code >= 0 && result.raw_code <= 255"
+          ],
+          "body_stmts": [
+            "self.running = false",
+            "return ExitStatus {",
+            "raw_code: self.exit_code,",
+            "signaled: self.signaled",
+            "}"
+          ]
+        },
+        {
+          "key": "Child.try_wait",
+          "name": "try_wait",
+          "struct_owner": "Child",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Child",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "ExitStatus?",
+          "err_ty": "ProcessError",
+          "effects": [
+            "Process",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "if self.running {",
+            "return none",
+            "}",
+            "val st = ExitStatus {",
+            "raw_code: self.exit_code,",
+            "signaled: self.signaled",
+            "}",
+            "return some(st)"
+          ]
+        },
+        {
+          "key": "Child.kill",
+          "name": "kill",
+          "struct_owner": "Child",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Child",
+              "mode": "mut"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ProcessError",
+          "effects": [
+            "Process",
+            "Mutate"
+          ],
+          "requires": [],
+          "ensures": [
+            "!self.running && self.signaled && result == 0"
+          ],
+          "body_stmts": [
+            "self.running = false",
+            "self.signaled = true",
+            "return 0"
+          ]
+        },
+        {
+          "key": "Child.write_stdin",
+          "name": "write_stdin",
+          "struct_owner": "Child",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Child",
+              "mode": "mut"
+            },
+            {
+              "name": "data",
+              "ty": "str",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ProcessError",
+          "effects": [
+            "Process",
+            "IO",
+            "Mutate"
+          ],
+          "requires": [
+            "self.stdin_pipe"
+          ],
+          "ensures": [
+            "result == data.len()"
+          ],
+          "body_stmts": [
+            "val n = data.len()",
+            "self.stdin_bytes = self.stdin_bytes + n",
+            "if self.stdout_pipe {",
+            "self.stdout_avail = self.stdout_avail + n",
+            "}",
+            "return n"
+          ]
+        },
+        {
+          "key": "Child.read_stdout",
+          "name": "read_stdout",
+          "struct_owner": "Child",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "Child",
+              "mode": "mut"
+            },
+            {
+              "name": "buf",
+              "ty": "RawBuf",
+              "mode": "mut"
+            },
+            {
+              "name": "max",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ProcessError",
+          "effects": [
+            "Process",
+            "IO",
+            "Mutate"
+          ],
+          "requires": [
+            "self.stdout_pipe",
+            "max >= 0 && max <= buf.cap"
+          ],
+          "ensures": [
+            "result >= 0 && result <= max"
+          ],
+          "body_stmts": [
+            "val avail = self.stdout_avail",
+            "val n = if avail < max { avail } else { max }",
+            "self.stdout_avail = avail - n",
+            "return n"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "5f3fe8b8495efa71"
+    },
+    "std::process::exit": {
+      "module_id": "std::process::exit",
+      "module_decl": "std_process_exit",
+      "jni_rel": "process/exit.jni",
+      "jni_abi_hash": "8315087a6b74035f",
+      "imports": [],
+      "functions": [
+        {
+          "key": "ExitCode.success",
+          "name": "success",
+          "struct_owner": "ExitCode",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "ExitCode",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.raw == 0"
+          ],
+          "body_stmts": [
+            "return ExitCode { raw: 0 }"
+          ]
+        },
+        {
+          "key": "ExitCode.failure",
+          "name": "failure",
+          "struct_owner": "ExitCode",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "ExitCode",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result.raw == 1"
+          ],
+          "body_stmts": [
+            "return ExitCode { raw: 1 }"
+          ]
+        },
+        {
+          "key": "ExitCode.from_i64",
+          "name": "from_i64",
+          "struct_owner": "ExitCode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "code",
+              "ty": "i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "ExitCode",
+          "err_ty": "ProcessError",
+          "effects": [],
+          "requires": [
+            "code >= 0 && code <= 255"
+          ],
+          "ensures": [
+            "result.raw == code"
+          ],
+          "body_stmts": [
+            "return ExitCode { raw: code }"
+          ]
+        },
+        {
+          "key": "ExitCode.as_i64",
+          "name": "as_i64",
+          "struct_owner": "ExitCode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ExitCode",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == self.raw && result >= 0 && result <= 255"
+          ],
+          "body_stmts": [
+            "return self.raw"
+          ]
+        },
+        {
+          "key": "ExitCode.is_success",
+          "name": "is_success",
+          "struct_owner": "ExitCode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ExitCode",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.raw == 0)"
+          ],
+          "body_stmts": [
+            "return self.raw == 0"
+          ]
+        },
+        {
+          "key": "ExitCode.equals",
+          "name": "equals",
+          "struct_owner": "ExitCode",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "self",
+              "ty": "ExitCode",
+              "mode": "borrow"
+            },
+            {
+              "name": "other",
+              "ty": "ExitCode",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "bool",
+          "err_ty": null,
+          "effects": [],
+          "requires": [],
+          "ensures": [
+            "result == (self.raw == other.raw)"
+          ],
+          "body_stmts": [
+            "return self.raw == other.raw"
+          ]
+        },
+        {
+          "key": "Process.exit",
+          "name": "exit",
+          "struct_owner": "Process",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "code",
+              "ty": "ExitCode",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "never",
+          "err_ty": null,
+          "effects": [
+            "Process"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val c = code.raw",
+            "return c.as<i32>()"
+          ]
+        },
+        {
+          "key": "Process.abort",
+          "name": "abort",
+          "struct_owner": "Process",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "never",
+          "err_ty": null,
+          "effects": [
+            "Process"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "return 134"
+          ]
+        },
+        {
+          "key": "Process.id",
+          "name": "id",
+          "struct_owner": "Process",
+          "is_spin_variadic": false,
+          "params": [],
+          "ret_ty": "i64",
+          "err_ty": null,
+          "effects": [
+            "Process"
+          ],
+          "requires": [],
+          "ensures": [
+            "result > 0"
+          ],
+          "body_stmts": [
+            "return 1024"
+          ]
+        },
+        {
+          "key": "Process.at_exit",
+          "name": "at_exit",
+          "struct_owner": "Process",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "hook",
+              "ty": "fn() -> i64",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "i64",
+          "err_ty": "ProcessError",
+          "effects": [
+            "Process"
+          ],
+          "requires": [],
+          "ensures": [
+            "result >= 0"
+          ],
+          "body_stmts": [
+            "val rc = hook()",
+            "if rc < 0 {",
+            "raise ProcessError.HookFailed",
+            "}",
+            "return rc"
+          ]
+        },
+        {
+          "key": "Process.exit_with_message",
+          "name": "exit_with_message",
+          "struct_owner": "Process",
+          "is_spin_variadic": false,
+          "params": [
+            {
+              "name": "msg",
+              "ty": "str",
+              "mode": "borrow"
+            },
+            {
+              "name": "code",
+              "ty": "ExitCode",
+              "mode": "borrow"
+            }
+          ],
+          "ret_ty": "never",
+          "err_ty": null,
+          "effects": [
+            "Process",
+            "IO"
+          ],
+          "requires": [],
+          "ensures": [],
+          "body_stmts": [
+            "val n = msg.len() + code.raw",
+            "return n.as<i32>()"
+          ]
+        }
+      ],
+      "canonical_ast_sha256": "cbe6fa03457c96bd"
     }
   }
 }

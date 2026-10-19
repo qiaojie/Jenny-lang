@@ -241,6 +241,24 @@ export function emitExampleRunnersAndFuzzSuite(
         const rhs = mDecl[3].trim();
         const mCl2 = /^fn\(\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*,\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*\)(?:\s*->\s*[A-Za-z0-9_]+)?\s*=>\s*(.+)$/.exec(rhs);
         const mCl1 = /^fn\(\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_]+)?\s*\)(?:\s*->\s*([A-Za-z0-9_]+))?\s*=>\s*(.+)$/.exec(rhs);
+        const mCl0 = /^fn\(\s*\)(?:\s*->\s*[A-Za-z0-9_]+)?\s*=>\s*(.+)$/.exec(rhs);
+        if (mCl0) {
+          const cBodyRaw = mCl0[1].trim();
+          const cid = `ex_${idx}_${bIdx}`;
+          const cBodyTrans = translateExpr(cBodyRaw, ast, null, null, exPtrVars, exVarTypes);
+          liftedClosuresDefs.push(
+            `typedef struct _JnClosureEnv_${cid} { int64_t _unused; } _JnClosureEnv_${cid};`,
+            `static int64_t _jn_closure_call_${cid}(const void* _raw_env) { (void)_raw_env; return ${cBodyTrans}; }`,
+            "",
+          );
+          exVarTypes[vname] = "fn() -> i64";
+          out.push(
+            `    _JnClosureEnv_${cid} _cenv_${cid} = (_JnClosureEnv_${cid}){ ._unused = 0 };`,
+            `    JnFn_void_to_i64 ${vname} = ((JnFn_void_to_i64){ .env = &_cenv_${cid}, .call = _jn_closure_call_${cid} });`,
+          );
+          bIdx += 1;
+          continue;
+        }
         if (mCl2) {
           const [pA, pB, cBodyRaw] = [mCl2[1], mCl2[2], mCl2[3].trim()];
           const cid = `ex_${idx}_${bIdx}`;
@@ -296,14 +314,14 @@ export function emitExampleRunnersAndFuzzSuite(
           }
           if (/^\[\d+\]/.test(explTy) && rhs.startsWith("[") && rhs.endsWith("]")) {
             cRhs = `((${cTy}){ .elems = { ${rhs.slice(1, -1)} } })`;
-          } else if ((explTy === "[]i64" || explTy === "[]u8" || explTy === "[]u64") && rhs.startsWith("[") && rhs.endsWith("]")) {
+          } else if ((explTy === "[]i64" || explTy === "[]u8" || explTy === "[]u64" || explTy === "[]str") && rhs.startsWith("[") && rhs.endsWith("]")) {
             const inner = rhs.slice(1, -1).trim();
-            const elemC = explTy === "[]u8" ? "uint8_t" : explTy === "[]u64" ? "uint64_t" : "int64_t";
-            const sliceC = explTy === "[]u8" ? "JnSlice_u8" : explTy === "[]u64" ? "JnSlice_u64" : "JnSlice_i64";
+            const elemC = explTy === "[]u8" ? "uint8_t" : explTy === "[]u64" ? "uint64_t" : explTy === "[]str" ? "jn_str" : "int64_t";
+            const sliceC = explTy === "[]u8" ? "JnSlice_u8" : explTy === "[]u64" ? "JnSlice_u64" : explTy === "[]str" ? "JnSlice_str" : "JnSlice_i64";
             if (!inner) {
               cRhs = `((${sliceC}){ .ptr = NULL, .len = 0 })`;
             } else {
-              const elems = inner.split(",").map((e) => e.trim());
+              const elems = inner.split(",").map((e) => translateExpr(e.trim(), ast, null, null, exPtrVars, exVarTypes));
               cRhs = `((${sliceC}){ .ptr = (${elemC}[]){ ${elems.join(", ")} }, .len = ${elems.length} })`;
             }
           } else if (explTy.startsWith("dyn ") && rhs in exVarTypes && exVarTypes[rhs] in ast.structs) {

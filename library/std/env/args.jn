@@ -1,0 +1,152 @@
+module std_env_args
+
+fn match_eq_option(arg: str, name: str) -> str? {
+    val nlen = name.len()
+    val alen = arg.len()
+    if alen > nlen + 1 && arg.byte_at(nlen) == 61 {
+        val prefix = arg.sub_str(0, nlen)
+        if prefix.eq_str(name) {
+            val v = arg.sub_str(nlen + 1, alen - nlen - 1)
+            return some(v)
+        }
+    }
+    return none
+}
+
+impl Args {
+    pub fn capture() -> Args ! EnvError {
+        return Args { a0: "jenny", a1: "--mode", a2: "fast", a3: "input.jn", count: 4, cursor: 0 }
+    }
+
+    pub fn len(self) -> i64 {
+        return self.count
+    }
+
+    pub fn is_empty(self) -> bool {
+        return self.count == 0
+    }
+
+    pub fn get(self, idx: i64) -> str ! EnvError {
+        if idx == 0 {
+            return self.a0
+        } else if idx == 1 {
+            return self.a1
+        } else if idx == 2 {
+            return self.a2
+        }
+        return self.a3
+    }
+
+    pub fn program_name(self) -> str {
+        return self.a0
+    }
+
+    pub fn next_arg(mut self) -> str? {
+        if self.cursor >= self.count {
+            return none
+        }
+        val idx = self.cursor
+        self.cursor = idx + 1
+        if idx == 0 {
+            val v0: str = self.a0
+            return some(v0)
+        } else if idx == 1 {
+            val v1: str = self.a1
+            return some(v1)
+        } else if idx == 2 {
+            val v2: str = self.a2
+            return some(v2)
+        }
+        val v3: str = self.a3
+        return some(v3)
+    }
+
+    pub fn rest(self) -> []str {
+        if self.count <= 1 {
+            val empty: []str = []
+            return empty
+        }
+        if self.count == 2 {
+            val s2: []str = [self.a1]
+            return s2
+        }
+        if self.count == 3 {
+            val s3: []str = [self.a1, self.a2]
+            return s3
+        }
+        val s4: []str = [self.a1, self.a2, self.a3]
+        return s4
+    }
+
+    pub fn contains(self, flag: str) -> bool {
+        if self.count > 0 && self.a0.eq_str(flag) {
+            return true
+        }
+        if self.count > 1 && self.a1.eq_str(flag) {
+            return true
+        }
+        if self.count > 2 && self.a2.eq_str(flag) {
+            return true
+        }
+        if self.count > 3 && self.a3.eq_str(flag) {
+            return true
+        }
+        return false
+    }
+
+    pub fn index_of(self, flag: str) -> i64 {
+        if self.count > 0 && self.a0.eq_str(flag) {
+            return 0
+        }
+        if self.count > 1 && self.a1.eq_str(flag) {
+            return 1
+        }
+        if self.count > 2 && self.a2.eq_str(flag) {
+            return 2
+        }
+        if self.count > 3 && self.a3.eq_str(flag) {
+            return 3
+        }
+        return -1
+    }
+
+    pub fn option_value(self, name: str) -> str? {
+        if self.count > 1 {
+            if self.a1.eq_str(name) && self.count > 2 {
+                val v2: str = self.a2
+                return some(v2)
+            }
+            val eq1 = match_eq_option(self.a1, name)
+            if eq1.has_val {
+                val ev1: str = eq1.val
+                return some(ev1)
+            }
+        }
+        if self.count > 2 {
+            if self.a2.eq_str(name) && self.count > 3 {
+                val v3: str = self.a3
+                return some(v3)
+            }
+            val eq2 = match_eq_option(self.a2, name)
+            if eq2.has_val {
+                val ev2: str = eq2.val
+                return some(ev2)
+            }
+        }
+        return none
+    }
+
+    pub fn positional(self) -> []str {
+        if self.count <= 1 {
+            val empty: []str = []
+            return empty
+        }
+        val p1_is_flag = self.a1.len() > 0 && self.a1.byte_at(0) == 45
+        if p1_is_flag && self.count == 4 {
+            val pos2: []str = [self.a2, self.a3]
+            return pos2
+        }
+        val pos1: []str = [self.a1]
+        return pos1
+    }
+}

@@ -1,0 +1,139 @@
+# `std::time::clock` — 墙上时钟与 UNIX 纪元时间戳 (`Wall-Clock SystemTime`)
+
+`std::time::clock` 将相对 UNIX 纪元（1970-01-01T00:00:00Z）的墙上时钟读数封装为 `SystemTime`（`secs: i64` + `nanos: i64`，满足不变式 `self.nanos >= 0 && self.nanos < 1000000000`）：
+1. **墙上时钟回拨显式建模**：与单调时钟 `Instant` 正交隔离，`SystemTime` 可能因 NTP 校时发生回拨；当 `self < earlier` 时，`duration_since` 与 `elapsed` 确定性返回 `TimeError.ClockWentBackwards`；
+2. **纪元前后双向支持与受检算术**：`secs_since_epoch` 支持纪元前负数秒，而 `from_unix_secs`、`millis_since_epoch`、`checked_add` 与 `checked_sub` 对越界显式返回 `TimeError.OutOfRange`、`TimeError.Overflow` 或 `TimeError.Underflow`。
+
+```jenny_decl
+module std_time_clock
+
+import std::time::duration
+
+pub error TimeError {
+    InvalidDuration,
+    Overflow,
+    Underflow,
+    OutOfRange,
+    ClockWentBackwards,
+    ParseFailed,
+}
+
+pub struct SystemTime {
+    pub secs: i64 = 0
+    pub nanos: i64 = 0
+
+    invariant self.nanos >= 0 && self.nanos < 1000000000
+}
+
+impl SystemTime {
+    pub fn now() -> SystemTime ! TimeError
+        effects [IO]
+        ensures result.secs >= 1700000000 && result.nanos >= 0 && result.nanos < 1000000000
+
+    pub fn unix_epoch() -> SystemTime
+        effects []
+        ensures result.secs == 0 && result.nanos == 0
+
+    pub fn from_unix_secs(secs: i64) -> SystemTime ! TimeError
+        effects []
+        requires secs >= -315576000000 && secs <= 315576000000 else TimeError.OutOfRange
+        ensures result.secs == secs && result.nanos == 0
+
+    pub fn secs_since_epoch(self) -> i64
+        effects []
+        ensures result == self.secs
+
+    pub fn duration_since(self, earlier: SystemTime) -> Duration ! TimeError
+        effects []
+        requires self.secs > earlier.secs || (self.secs == earlier.secs && self.nanos >= earlier.nanos) else TimeError.ClockWentBackwards
+        ensures result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000
+
+    pub fn elapsed(self) -> Duration ! TimeError
+        effects [IO]
+        requires self.secs < 1700000000 || (self.secs == 1700000000 && self.nanos == 0) else TimeError.ClockWentBackwards
+        ensures result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000
+
+    pub fn compare(self, other: SystemTime) -> i64
+        effects []
+        ensures result == -1 || result == 0 || result == 1
+
+    pub fn millis_since_epoch(self) -> i64 ! TimeError
+        effects []
+        requires self.secs >= -9223372036854775807 / 1000 && self.secs <= 9223372036854775807 / 1000 else TimeError.Overflow
+        ensures result == self.secs * 1000 + self.nanos / 1000000
+
+    pub fn checked_add(self, d: Duration) -> SystemTime ! TimeError
+        effects []
+        requires self.secs <= 315576000000 - d.secs else TimeError.Overflow
+        ensures result.secs >= self.secs
+
+    pub fn checked_sub(self, d: Duration) -> SystemTime ! TimeError
+        effects []
+        requires self.secs >= -315576000000 + d.secs else TimeError.Underflow
+        ensures result.secs <= self.secs
+
+    pub fn equals(self, other: SystemTime) -> bool
+        effects []
+        ensures result == (self.secs == other.secs && self.nanos == other.nanos)
+}
+```
+
+```jenny_test
+test "EX-STD-TIME-CLK-01: SystemTime Stage 1 unix_epoch, from_unix_secs, secs_since_epoch, now, duration_since, elapsed, and compare" {
+    val ep = SystemTime.unix_epoch()
+    assert(ep.secs_since_epoch() == 0)
+
+    val pre = SystemTime.from_unix_secs(-3600)!
+    assert(pre.secs_since_epoch() == -3600)
+    assert(pre.compare(ep) == -1)
+    assert(ep.compare(pre) == 1)
+    assert(ep.compare(ep) == 0)
+
+    val t1 = SystemTime.from_unix_secs(1600000000)!
+    val t2 = SystemTime.from_unix_secs(1600000120)!
+    val d = t2.duration_since(t1)!
+    assert(d.as_secs() == 120 && d.subsec_nanos() == 0)
+
+    val cur = SystemTime.now()!
+    assert(cur.secs_since_epoch() >= 1600000120)
+    val el = t2.elapsed()!
+    assert(el.as_secs() >= 0)
+}
+
+test "EX-STD-TIME-CLK-02: SystemTime Stage 1 OutOfRange and ClockWentBackwards error contracts" {
+    val e_range_hi = SystemTime.from_unix_secs(500000000000)
+    assert(e_range_hi is Err(TimeError.OutOfRange))
+    val e_range_lo = SystemTime.from_unix_secs(-500000000000)
+    assert(e_range_lo is Err(TimeError.OutOfRange))
+
+    val earlier = SystemTime.from_unix_secs(100)!
+    val later = SystemTime.from_unix_secs(200)!
+    val e_back1 = earlier.duration_since(later)
+    assert(e_back1 is Err(TimeError.ClockWentBackwards))
+
+    val future_time = SystemTime.from_unix_secs(1800000000)!
+    val e_back2 = future_time.elapsed()
+    assert(e_back2 is Err(TimeError.ClockWentBackwards))
+}
+
+test "EX-STD-TIME-CLK-03: SystemTime Stage 2 millis_since_epoch, checked_add, checked_sub, and equals" {
+    val base = SystemTime.from_unix_secs(1000)!
+    val offset = Duration.new(25, 500000000)!
+    val moved = base.checked_add(offset)!
+    assert(moved.secs_since_epoch() == 1025)
+    assert(moved.millis_since_epoch()! == 1025500)
+
+    val restored = moved.checked_sub(offset)!
+    assert(restored.equals(base))
+    assert(!moved.equals(base))
+
+    val huge_dur = Duration.from_secs(315576000000)!
+    val e_add_ovf = base.checked_add(huge_dur)
+    assert(e_add_ovf is Err(TimeError.Overflow))
+
+    val early = SystemTime.from_unix_secs(-315575999990)!
+    val step = Duration.from_secs(100)!
+    val e_sub_und = early.checked_sub(step)
+    assert(e_sub_und is Err(TimeError.Underflow))
+}
+```

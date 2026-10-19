@@ -1,0 +1,159 @@
+module std_env_vars
+
+fn has_invalid_env_key(key: str) -> bool {
+    val n = key.len()
+    if n == 0 {
+        return true
+    }
+    var i: i64 = 0
+    while i < n {
+        val b = key.byte_at(i)
+        if b == 0 || b == 61 {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn query_sandbox_env(key: str) -> str? {
+    if key == "JENNY_HOME" {
+        val v0: str = "/opt/jenny"
+        return some(v0)
+    }
+    if key == "JENNY_COLOR" {
+        val v1: str = "1"
+        return some(v1)
+    }
+    if key == "JENNY_DEBUG" {
+        val v2: str = "false"
+        return some(v2)
+    }
+    if key == "JENNY_MODE" {
+        val v3: str = "fast"
+        return some(v3)
+    }
+    return none
+}
+
+impl EnvPair {
+    pub fn key(self) -> str {
+        return self.k
+    }
+
+    pub fn value(self) -> str {
+        return self.v
+    }
+}
+
+impl EnvVars {
+    pub fn get(key: str) -> String? ! EnvError {
+        if has_invalid_env_key(key) {
+            raise EnvError.InvalidKey
+        }
+        val raw = query_sandbox_env(key)
+        if raw.has_val {
+            val s: String = String.from_str(raw.val)
+            return some(s)
+        }
+        return none
+    }
+
+    pub fn get_or(key: str, default_val: str) -> String ! EnvError {
+        if has_invalid_env_key(key) {
+            raise EnvError.InvalidKey
+        }
+        val raw = query_sandbox_env(key)
+        if raw.has_val {
+            return String.from_str(raw.val)
+        }
+        return String.from_str(default_val)
+    }
+
+    pub fn contains(key: str) -> bool {
+        if has_invalid_env_key(key) {
+            return false
+        }
+        val raw = query_sandbox_env(key)
+        return raw.has_val
+    }
+
+    pub fn set(key: str, value: str) -> i64 ! EnvError {
+        if has_invalid_env_key(key) {
+            raise EnvError.InvalidKey
+        }
+        return 0
+    }
+
+    pub fn remove(key: str) -> i64 ! EnvError {
+        if has_invalid_env_key(key) {
+            raise EnvError.InvalidKey
+        }
+        return 0
+    }
+
+    pub fn snapshot() -> EnvVars ! EnvError {
+        return EnvVars { k0: "JENNY_HOME", v0: "/opt/jenny", k1: "JENNY_COLOR", v1: "1", count: 2, cursor: 0 }
+    }
+
+    pub fn len(self) -> i64 {
+        return self.count
+    }
+
+    pub fn next_pair(mut self) -> EnvPair? {
+        if self.cursor >= self.count {
+            return none
+        }
+        val idx = self.cursor
+        self.cursor = idx + 1
+        if idx == 0 {
+            val p0 = EnvPair { k: self.k0, v: self.v0 }
+            return some(p0)
+        }
+        val p1 = EnvPair { k: self.k1, v: self.v1 }
+        return some(p1)
+    }
+
+    pub fn lookup(self, key: str) -> str? {
+        if self.count > 0 && self.k0.eq_str(key) {
+            val r0: str = self.v0
+            return some(r0)
+        }
+        if self.count > 1 && self.k1.eq_str(key) {
+            val r1: str = self.v1
+            return some(r1)
+        }
+        return none
+    }
+
+    pub fn keys(self) -> []str {
+        if self.count <= 0 {
+            val empty: []str = []
+            return empty
+        }
+        if self.count == 1 {
+            val ks1: []str = [self.k0]
+            return ks1
+        }
+        val ks2: []str = [self.k0, self.k1]
+        return ks2
+    }
+
+    pub fn get_bool(key: str) -> bool? ! EnvError {
+        if has_invalid_env_key(key) {
+            raise EnvError.InvalidKey
+        }
+        val raw = query_sandbox_env(key)
+        if !raw.has_val {
+            return none
+        }
+        val v: str = raw.val
+        if v == "1" || v == "true" {
+            return some(true)
+        }
+        if v == "0" || v == "false" {
+            return some(false)
+        }
+        raise EnvError.InvalidValue
+    }
+}

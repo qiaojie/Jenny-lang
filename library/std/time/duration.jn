@@ -1,0 +1,97 @@
+module std_time_duration
+
+impl Duration {
+    pub fn new(secs: i64, nanos: i64) -> Duration ! TimeError {
+        return Duration { secs: secs, nanos: nanos }
+    }
+
+    pub fn zero() -> Duration {
+        return Duration { secs: 0, nanos: 0 }
+    }
+
+    pub fn from_secs(secs: i64) -> Duration ! TimeError {
+        return Duration { secs: secs, nanos: 0 }
+    }
+
+    pub fn from_millis(ms: i64) -> Duration ! TimeError {
+        return Duration { secs: ms / 1000, nanos: (ms % 1000) * 1000000 }
+    }
+
+    pub fn as_secs(self) -> i64 {
+        return self.secs
+    }
+
+    pub fn subsec_nanos(self) -> i64 {
+        return self.nanos
+    }
+
+    pub fn is_zero(self) -> bool {
+        return self.secs == 0 && self.nanos == 0
+    }
+
+    pub fn add(self, other: Duration) -> Duration ! TimeError {
+        val raw_nanos = self.nanos + other.nanos
+        val carry = if raw_nanos >= 1000000000 { 1 } else { 0 }
+        if self.secs > 9223372036854775807 - other.secs - carry {
+            raise TimeError.Overflow
+        }
+        val new_nanos = if raw_nanos >= 1000000000 { raw_nanos - 1000000000 } else { raw_nanos }
+        return Duration { secs: self.secs + other.secs + carry, nanos: new_nanos }
+    }
+
+    pub fn sub(self, other: Duration) -> Duration ! TimeError {
+        if self.nanos >= other.nanos {
+            return Duration { secs: self.secs - other.secs, nanos: self.nanos - other.nanos }
+        }
+        return Duration { secs: self.secs - other.secs - 1, nanos: self.nanos + 1000000000 - other.nanos }
+    }
+
+    pub fn mul_i64(self, factor: i64) -> Duration ! TimeError {
+        if factor == 0 {
+            return Duration { secs: 0, nanos: 0 }
+        }
+        if self.secs > 0 && factor > 9223372036854775807 / self.secs {
+            raise TimeError.Overflow
+        }
+        if self.nanos > 0 && factor > 9223372036854775807 / self.nanos {
+            raise TimeError.Overflow
+        }
+        val base_secs = self.secs * factor
+        val total_nanos = self.nanos * factor
+        val carry_secs = total_nanos / 1000000000
+        val rem_nanos = total_nanos % 1000000000
+        if base_secs > 9223372036854775807 - carry_secs {
+            raise TimeError.Overflow
+        }
+        return Duration { secs: base_secs + carry_secs, nanos: rem_nanos }
+    }
+
+    pub fn as_millis(self) -> i64 ! TimeError {
+        val sec_ms = self.secs * 1000
+        val nano_ms = self.nanos / 1000000
+        if sec_ms > 9223372036854775807 - nano_ms {
+            raise TimeError.Overflow
+        }
+        return sec_ms + nano_ms
+    }
+
+    pub fn from_micros(us: i64) -> Duration ! TimeError {
+        return Duration { secs: us / 1000000, nanos: (us % 1000000) * 1000 }
+    }
+
+    pub fn compare(self, other: Duration) -> i64 {
+        if self.secs < other.secs {
+            return -1
+        }
+        if self.secs > other.secs {
+            return 1
+        }
+        if self.nanos < other.nanos {
+            return -1
+        }
+        if self.nanos > other.nanos {
+            return 1
+        }
+        return 0
+    }
+}

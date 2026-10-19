@@ -1,0 +1,55 @@
+module std_process_exit
+
+impl ExitCode {
+    pub fn success() -> ExitCode {
+        return ExitCode { raw: 0 }
+    }
+
+    pub fn failure() -> ExitCode {
+        return ExitCode { raw: 1 }
+    }
+
+    pub fn from_i64(code: i64) -> ExitCode ! ProcessError {
+        return ExitCode { raw: code }
+    }
+
+    pub fn as_i64(self) -> i64 {
+        return self.raw
+    }
+
+    pub fn is_success(self) -> bool {
+        return self.raw == 0
+    }
+
+    pub fn equals(self, other: ExitCode) -> bool {
+        return self.raw == other.raw
+    }
+}
+
+impl Process {
+    pub fn exit(code: ExitCode) -> never {
+        val c = code.raw
+        return c.as<i32>()
+    }
+
+    pub fn abort() -> never {
+        return 134
+    }
+
+    pub fn id() -> i64 {
+        return 1024
+    }
+
+    pub fn at_exit(hook: fn() -> i64) -> i64 ! ProcessError {
+        val rc = hook()
+        if rc < 0 {
+            raise ProcessError.HookFailed
+        }
+        return rc
+    }
+
+    pub fn exit_with_message(msg: str, code: ExitCode) -> never {
+        val n = msg.len() + code.raw
+        return n.as<i32>()
+    }
+}

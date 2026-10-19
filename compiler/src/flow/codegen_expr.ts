@@ -28,6 +28,7 @@ const SCALAR_C_TYPES: Record<string, string> = {
   str: "jn_str",
   String: "JnString",
   void: "int32_t",
+  never: "int32_t",
   Arena: "JnArena",
 };
 
@@ -53,6 +54,9 @@ export function mapCType(ty: string): string {
       .map((x) => x.trim())
       .filter(Boolean);
     return "JnTuple_" + tElems.map((x) => x.replace(/\[\]/g, "Slice_").replace(/[^A-Za-z0-9_]/g, "")).join("_");
+  }
+  if (/^fn\s*\(\s*\)/.test(jnTy)) {
+    return "JnFn_void_to_i64";
   }
   if (/^fn\s*\(\s*i64\s*,\s*i64\s*\)/.test(jnTy)) {
     return "JnFn_i64_i64_to_i64";
@@ -685,6 +689,9 @@ export function translateExpr(
           const args = rawArgs.trim();
           if (args) {
             return `${vname}.call(${vname}.env, ${args})`;
+          }
+          if (/^fn\s*\(\s*\)/.test(vty.trim())) {
+            return `${vname}.call(${vname}.env)`;
           }
           return `${vname}.call(${vname}.env, 0)`;
         },

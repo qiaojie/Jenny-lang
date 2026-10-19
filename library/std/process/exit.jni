@@ -1,0 +1,118 @@
+# `std::process::exit` — 进程退出码值类型与受控终止语义 (`ExitCode & Process Termination`)
+
+`std::process::exit` 定义范围受检的进程退出码 `ExitCode`（`0..=255`）以及显式标注 `effects [Process]` 的进程终止与清理钩子原语：
+1. **范围受检退出码 (`ExitCode`)**：`ExitCode` 保证 `invariant self.raw >= 0 && self.raw <= 255`；`from_i64` 对越界值（如 `-1` 或 `256`）确定性返回 `ProcessError.InvalidExitCode`；
+2. **有序退出 vs 立即中止 (`Process.exit` vs `Process.abort`)**：`Process.at_exit` 注册清理钩子（钩子返回负值时报错 `ProcessError.HookFailed`）；`Process.exit` 与 `Process.exit_with_message`（如输出 `"fatal: config error"`）按逆序执行钩子后终止，`Process.abort` 立即终止且不运行钩子，`Process.id()` 返回正整数 PID（如沙箱默认值 `1024`）。
+
+```jenny_decl
+module std_process_exit
+
+pub error ProcessError {
+    InvalidExitCode,
+    HookFailed,
+}
+
+pub struct ExitCode {
+    pub raw: i64 = 0
+
+    invariant self.raw >= 0 && self.raw <= 255
+}
+
+pub struct Process {
+    pub pid: i64 = 1024
+
+    invariant self.pid > 0
+}
+
+impl ExitCode {
+    pub fn success() -> ExitCode
+        effects []
+        ensures result.raw == 0
+
+    pub fn failure() -> ExitCode
+        effects []
+        ensures result.raw == 1
+
+    pub fn from_i64(code: i64) -> ExitCode ! ProcessError
+        effects []
+        requires code >= 0 && code <= 255 else ProcessError.InvalidExitCode
+        ensures result.raw == code
+
+    pub fn as_i64(self) -> i64
+        effects []
+        ensures result == self.raw && result >= 0 && result <= 255
+
+    pub fn is_success(self) -> bool
+        effects []
+        ensures result == (self.raw == 0)
+
+    pub fn equals(self, other: ExitCode) -> bool
+        effects []
+        ensures result == (self.raw == other.raw)
+}
+
+impl Process {
+    pub fn exit(code: ExitCode) -> never
+        effects [Process]
+
+    pub fn abort() -> never
+        effects [Process]
+
+    pub fn id() -> i64
+        effects [Process]
+        ensures result > 0
+
+    pub fn at_exit(hook: fn() -> i64) -> i64 ! ProcessError
+        effects [Process]
+        ensures result >= 0
+
+    pub fn exit_with_message(msg: str, code: ExitCode) -> never
+        effects [Process, IO]
+}
+```
+
+```jenny_test
+test "EX-STD-PROCESS-EXIT-01: ExitCode.success, failure, from_i64, as_i64, is_success, Process.exit, and Process.abort" {
+    val ok = ExitCode.success()
+    assert(ok.as_i64() == 0)
+    assert(ok.is_success())
+
+    val fail = ExitCode.failure()
+    assert(fail.as_i64() == 1)
+    assert(!fail.is_success())
+
+    val custom = ExitCode.from_i64(127)!
+    assert(custom.as_i64() == 127)
+    assert(!custom.is_success())
+
+    Process.exit(ok)
+    Process.abort()
+}
+
+test "EX-STD-PROCESS-EXIT-02: ExitCode.from_i64 rejects out-of-range codes (< 0 or > 255) with InvalidExitCode" {
+    val e_neg = ExitCode.from_i64(-1)
+    assert(e_neg is Err(ProcessError.InvalidExitCode))
+
+    val e_hi = ExitCode.from_i64(256)
+    assert(e_hi is Err(ProcessError.InvalidExitCode))
+}
+
+test "EX-STD-PROCESS-EXIT-03: Stage 2 Process.id, Process.at_exit, Process.exit_with_message, and ExitCode.equals" {
+    assert(Process.id() == 1024)
+
+    val ok1 = ExitCode.success()
+    val ok2 = ExitCode.from_i64(0)!
+    val fail = ExitCode.failure()
+    assert(ok1.equals(ok2))
+    assert(!ok1.equals(fail))
+
+    val hook_ok = fn() -> i64 => 0
+    assert(Process.at_exit(hook_ok)! == 0)
+
+    val hook_bad = fn() -> i64 => -1
+    val e_hook = Process.at_exit(hook_bad)
+    assert(e_hook is Err(ProcessError.HookFailed))
+
+    Process.exit_with_message("fatal: config error", fail)
+}
+```

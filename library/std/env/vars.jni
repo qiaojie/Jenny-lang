@@ -1,0 +1,163 @@
+# `std::env::vars` — 进程环境变量受控读写与不可变快照 (`Process Environment Variables & Snapshot`)
+
+`std::env::vars` 提供进程环境变量的受控访问与不可变快照查询：
+1. **副作用显式边界 (`effects [Env]`)**：直接触达进程环境的 `get`、`get_or`、`contains`、`set`、`remove`、`snapshot`、`get_bool` 必须声明 `effects [Env]`（沙箱预置 `"JENNY_HOME"` $\to$ `"/opt/jenny"`、`"JENNY_COLOR"` $\to$ `"1"`、`"JENNY_DEBUG"` $\to$ `"false"`、`"JENNY_MODE"` $\to$ `"fast"`；未设置键如 `"MISSING_KEY"` 返回 `none` 或回退值 `"fallback_dir"`）；
+2. **键合法性契约 (`EnvError.InvalidKey`) 与布尔解析 (`EnvError.InvalidValue`)**：`set` / `remove` / `get` 校验键非空且不含 `'='`（如 `"BAD=KEY"`）与 NUL 字节；`get_bool` 识别 `"1"` / `"true"` 为 `some(true)`、`"0"` / `"false"` 为 `some(false)`，其余非布尔字符串（如 `"JENNY_MODE"` 的 `"fast"`）返回 `EnvError.InvalidValue`。
+
+```jenny_decl
+module std_env_vars
+
+pub error EnvError {
+    InvalidUnicode,
+    InvalidKey,
+    InvalidValue,
+}
+
+pub struct EnvPair {
+    pub k: str = "JENNY_HOME"
+    pub v: str = "/opt/jenny"
+
+    invariant self.k.len() > 0
+}
+
+pub struct EnvVars {
+    pub k0: str = "JENNY_HOME"
+    pub v0: str = "/opt/jenny"
+    pub k1: str = "JENNY_COLOR"
+    pub v1: str = "1"
+    pub count: i64 = 2
+    pub cursor: i64 = 0
+
+    invariant self.count >= 0 && self.count <= 2 && self.cursor >= 0 && self.cursor <= self.count
+}
+
+impl EnvPair {
+    pub fn key(self) -> str
+        effects []
+        ensures result.eq_str(self.k) && result.len() > 0
+
+    pub fn value(self) -> str
+        effects []
+        ensures result.eq_str(self.v)
+}
+
+impl EnvVars {
+    pub fn get(key: str) -> String? ! EnvError
+        effects [Env]
+        requires key.len() > 0 else EnvError.InvalidKey
+
+    pub fn get_or(key: str, default_val: str) -> String ! EnvError
+        effects [Env]
+        requires key.len() > 0 else EnvError.InvalidKey
+        ensures result.len() >= 0
+
+    pub fn contains(key: str) -> bool
+        effects [Env]
+
+    pub fn set(key: str, value: str) -> i64 ! EnvError
+        effects [Env]
+        requires key.len() > 0 else EnvError.InvalidKey
+        ensures result == 0
+
+    pub fn remove(key: str) -> i64 ! EnvError
+        effects [Env]
+        requires key.len() > 0 else EnvError.InvalidKey
+        ensures result == 0
+
+    pub fn snapshot() -> EnvVars ! EnvError
+        effects [Env]
+        ensures result.count == 2 && result.cursor == 0
+
+    pub fn len(self) -> i64
+        effects []
+        ensures result == self.count && result >= 0
+
+    pub fn next_pair(mut self) -> EnvPair?
+        effects [Mutate]
+
+    pub fn lookup(self, key: str) -> str?
+        effects []
+
+    pub fn keys(self) -> []str
+        effects []
+        ensures result.len() == self.count
+
+    pub fn get_bool(key: str) -> bool? ! EnvError
+        effects [Env]
+        requires key.len() > 0 else EnvError.InvalidKey
+}
+```
+
+```jenny_test
+test "EX-STD-ENV-VARS-01: EnvVars.get, get_or, contains, set, remove, snapshot, len, and next_pair" {
+    assert(EnvVars.contains("JENNY_HOME"))
+    assert(!EnvVars.contains("MISSING_KEY"))
+
+    val g1 = EnvVars.get("JENNY_HOME")!
+    assert(g1.has_val)
+    val s1: String = g1.val
+    assert(s1.eq_str("/opt/jenny"))
+
+    val g_none = EnvVars.get("MISSING_KEY")!
+    assert(!g_none.has_val)
+
+    val or_hit = EnvVars.get_or("JENNY_HOME", "fallback_dir")!
+    assert(or_hit.eq_str("/opt/jenny"))
+    val or_miss = EnvVars.get_or("MISSING_KEY", "fallback_dir")!
+    assert(or_miss.eq_str("fallback_dir"))
+
+    assert(EnvVars.set("JENNY_MODE", "fast")! == 0)
+    assert(EnvVars.remove("MISSING_KEY")! == 0)
+
+    var snap = EnvVars.snapshot()!
+    assert(snap.len() == 2)
+
+    val p0 = snap.next_pair()
+    assert(p0.has_val)
+    val pair0: EnvPair = p0.val
+    assert(pair0.key() == "JENNY_HOME" && pair0.value() == "/opt/jenny")
+
+    val p1 = snap.next_pair()
+    assert(p1.has_val)
+    val pair1: EnvPair = p1.val
+    assert(pair1.key() == "JENNY_COLOR" && pair1.value() == "1")
+
+    val p2 = snap.next_pair()
+    assert(!p2.has_val)
+}
+
+test "EX-STD-ENV-VARS-02: EnvVars rejects empty key or key containing '=' with EnvError.InvalidKey" {
+    val e_empty = EnvVars.set("", "fast")
+    assert(e_empty is Err(EnvError.InvalidKey))
+
+    val e_eq = EnvVars.set("BAD=KEY", "fast")
+    assert(e_eq is Err(EnvError.InvalidKey))
+
+    val e_rm = EnvVars.remove("BAD=KEY")
+    assert(e_rm is Err(EnvError.InvalidKey))
+}
+
+test "EX-STD-ENV-VARS-03: Stage 2 lookup, keys, EnvPair.key, EnvPair.value, and get_bool" {
+    val snap = EnvVars.snapshot()!
+    val lk1 = snap.lookup("JENNY_HOME")
+    assert(lk1.has_val && lk1.val == "/opt/jenny")
+
+    val lk_miss = snap.lookup("MISSING_KEY")
+    assert(!lk_miss.has_val)
+
+    val ks = snap.keys()
+    assert(ks.len() == 2)
+
+    val b_true = EnvVars.get_bool("JENNY_COLOR")!
+    assert(b_true.has_val && b_true.val)
+
+    val b_false = EnvVars.get_bool("JENNY_DEBUG")!
+    assert(b_false.has_val && !b_false.val)
+
+    val b_none = EnvVars.get_bool("MISSING_KEY")!
+    assert(!b_none.has_val)
+
+    val b_bad = EnvVars.get_bool("JENNY_MODE")
+    assert(b_bad is Err(EnvError.InvalidValue))
+}
+```

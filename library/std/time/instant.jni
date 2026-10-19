@@ -1,0 +1,135 @@
+# `std::time::instant` — 单调时钟与经过时间测量 (`Monotonic Clock Instant`)
+
+`std::time::instant` 将操作系统单调时钟读数封装为 `Instant`（`nanos: i64`，满足不变式 `self.nanos >= 0`），严格与可回拨的墙上时钟隔离：
+1. **单调性与显式副作用标签**：读取当前时刻 `Instant.now` 与测量耗时 `Instant.elapsed` 显式声明 `effects [IO]`；其余差值计算（`duration_since`、`saturating_duration_since`）与时刻偏移（`checked_add`、`checked_sub`）均为 `effects []` 纯函数；
+2. **受检下溢与饱和差值**：当 `self < earlier` 时，`duration_since` 确定性返回 `TimeError.Underflow`，而 `saturating_duration_since` 饱和归零返回 `Duration.zero()`。
+
+```jenny_decl
+module std_time_instant
+
+import std::time::duration
+
+pub error TimeError {
+    InvalidDuration,
+    Overflow,
+    Underflow,
+    OutOfRange,
+    ClockWentBackwards,
+    ParseFailed,
+}
+
+pub struct Instant {
+    pub nanos: i64 = 0
+
+    invariant self.nanos >= 0
+}
+
+impl Instant {
+    pub fn now() -> Instant ! TimeError
+        effects [IO]
+        ensures result.nanos >= 1000000000
+
+    pub fn elapsed(self) -> Duration ! TimeError
+        effects [IO]
+        requires self.nanos >= 0 && self.nanos <= 1000000000 + 1000000 else TimeError.Underflow
+        ensures result.secs >= 0 && result.nanos >= 0
+
+    pub fn duration_since(self, earlier: Instant) -> Duration ! TimeError
+        effects []
+        requires self.nanos >= earlier.nanos else TimeError.Underflow
+        ensures result.secs == (self.nanos - earlier.nanos) / 1000000000 && result.nanos == (self.nanos - earlier.nanos) % 1000000000
+
+    pub fn checked_add(self, d: Duration) -> Instant ! TimeError
+        effects []
+        requires d.secs <= 9223372036854775807 / 1000000000 && self.nanos <= 9223372036854775807 - d.secs * 1000000000 - d.nanos else TimeError.Overflow
+        ensures result.nanos >= self.nanos
+
+    pub fn checked_sub(self, d: Duration) -> Instant ! TimeError
+        effects []
+        requires d.secs <= self.nanos / 1000000000 && self.nanos - d.secs * 1000000000 >= d.nanos else TimeError.Underflow
+        ensures result.nanos <= self.nanos && result.nanos >= 0
+
+    pub fn equals(self, other: Instant) -> bool
+        effects []
+        ensures result == (self.nanos == other.nanos)
+
+    pub fn compare(self, other: Instant) -> i64
+        effects []
+        ensures result == -1 || result == 0 || result == 1
+
+    pub fn saturating_duration_since(self, earlier: Instant) -> Duration
+        effects []
+        ensures result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000
+
+    pub fn is_before(self, other: Instant) -> bool
+        effects []
+        ensures result == (self.nanos < other.nanos)
+
+    pub fn is_after(self, other: Instant) -> bool
+        effects []
+        ensures result == (self.nanos > other.nanos)
+
+    pub fn as_raw_nanos(self) -> i64 ! TimeError
+        effects []
+        requires self.nanos >= 0 else TimeError.Overflow
+        ensures result == self.nanos && result >= 0
+}
+```
+
+```jenny_test
+test "EX-STD-TIME-INST-01: Instant Stage 1 now, elapsed, checked_add, checked_sub, duration_since, equals, and compare" {
+    val t0 = Instant.now()!
+    val el = t0.elapsed()!
+    assert(el.as_secs() >= 0)
+
+    val step = Duration.new(2, 500000000)!
+    val t1 = t0.checked_add(step)!
+    assert(!t0.equals(t1))
+    assert(t0.compare(t1) == -1)
+    assert(t1.compare(t0) == 1)
+    assert(t1.compare(t1) == 0)
+
+    val span = t1.duration_since(t0)!
+    assert(span.as_secs() == 2 && span.subsec_nanos() == 500000000)
+
+    val back = t1.checked_sub(step)!
+    assert(back.equals(t0))
+}
+
+test "EX-STD-TIME-INST-02: Instant Stage 1 underflow and overflow error contracts" {
+    val t0 = Instant.now()!
+    val step = Duration.from_secs(5)!
+    val t1 = t0.checked_add(step)!
+
+    val e_under1 = t0.duration_since(t1)
+    assert(e_under1 is Err(TimeError.Underflow))
+
+    val e_under2 = t0.checked_sub(step)
+    assert(e_under2 is Err(TimeError.Underflow))
+
+    val huge = Duration.from_secs(9223372036854775800)!
+    val e_ovf = t0.checked_add(huge)
+    assert(e_ovf is Err(TimeError.Overflow))
+}
+
+test "EX-STD-TIME-INST-03: Instant Stage 2 saturating_duration_since, is_before, is_after, and as_raw_nanos" {
+    val t0 = Instant.now()!
+    val step = Duration.from_millis(1250)!
+    val t1 = t0.checked_add(step)!
+
+    assert(t0.is_before(t1))
+    assert(!t1.is_before(t0))
+    assert(t1.is_after(t0))
+    assert(!t0.is_after(t1))
+
+    val sat_zero = t0.saturating_duration_since(t1)
+    assert(sat_zero.is_zero())
+
+    val sat_pos = t1.saturating_duration_since(t0)
+    assert(sat_pos.as_secs() == 1 && sat_pos.subsec_nanos() == 250000000)
+
+    val raw0 = t0.as_raw_nanos()!
+    val raw1 = t1.as_raw_nanos()!
+    assert(raw1 > raw0)
+}
+```

@@ -583,10 +583,20 @@ export function transpileModuleToC99(ast: ModuleAST): string {
         let cTy = "int64_t";
         if (explTy) {
           cTy = mapCType(explTy);
-          varTypes[vname] = explTy.startsWith("dyn ") || isClosureType(explTy) ? explTy : stripPtrAndOpt(explTy);
+          varTypes[vname] = explTy.startsWith("dyn ") || explTy.startsWith("[]") || isClosureType(explTy) ? explTy : stripPtrAndOpt(explTy);
           if (isStructPtrType(explTy)) ptrVars.add(vname);
           if (/^\[\d+\]/.test(explTy) && rhs.startsWith("[") && rhs.endsWith("]")) {
             cRhs = `((${cTy}){ .elems = { ${rhs.slice(1, -1)} } })`;
+          } else if ((explTy === "[]i64" || explTy === "[]u8" || explTy === "[]u64" || explTy === "[]str") && rhs.startsWith("[") && rhs.endsWith("]")) {
+            const inner = rhs.slice(1, -1).trim();
+            const elemC = explTy === "[]u8" ? "uint8_t" : explTy === "[]u64" ? "uint64_t" : explTy === "[]str" ? "jn_str" : "int64_t";
+            const sliceC = explTy === "[]u8" ? "JnSlice_u8" : explTy === "[]u64" ? "JnSlice_u64" : explTy === "[]str" ? "JnSlice_str" : "JnSlice_i64";
+            if (!inner) {
+              cRhs = `((${sliceC}){ .ptr = NULL, .len = 0 })`;
+            } else {
+              const elems = inner.split(",").map((e) => translateExpr(e.trim(), ast, fspec, null, ptrVars, varTypes));
+              cRhs = `((${sliceC}){ .ptr = (${elemC}[]){ ${elems.join(", ")} }, .len = ${elems.length} })`;
+            }
           } else if (explTy.startsWith("dyn ") && rhs in varTypes && varTypes[rhs] in ast.structs) {
             const tname = explTy.slice(4).trim();
             const argTy = varTypes[rhs];
@@ -626,7 +636,7 @@ export function transpileModuleToC99(ast: ModuleAST): string {
 
       if (stmt.startsWith("requires ") || stmt.startsWith("ensures ")) continue;
 
-      if ((bIdx === blines.length - 1 || blines[bIdx + 1].startsWith("}")) && fspec.ret_ty !== "void" && !stmt.replaceAll("==", "").replaceAll("!=", "").replaceAll("<=", "").replaceAll(">=", "").includes("=")) {
+      if ((bIdx === blines.length - 1 || blines[bIdx + 1].startsWith("}")) && fspec.ret_ty !== "void" && fspec.ret_ty !== "never" && !stmt.replaceAll("==", "").replaceAll("!=", "").replaceAll("<=", "").replaceAll(">=", "").includes("=")) {
         const cRet = translateExpr(stmt, ast, fspec, null, ptrVars, varTypes);
         out.push(`    { ${mapCType(fspec.ret_ty)} result = ${cRet};`, ...emitExitChecks("result"), fspec.err_ty ? `    return (${retC}){ .is_err = false, .val = result }; }` : "    return result; }");
         continue;
@@ -635,7 +645,7 @@ export function transpileModuleToC99(ast: ModuleAST): string {
       out.push(`    ${translateExpr(stmt, ast, fspec, null, ptrVars, varTypes)};`);
     }
 
-    if (fspec.ret_ty === "void") {
+    if (fspec.ret_ty === "void" || fspec.ret_ty === "never") {
       out.push(...emitExitChecks(null), fspec.err_ty ? `    return (${retC}){ .is_err = false, .val = 0 };` : "    return 0;");
     }
     out.push("}", "");

@@ -1,0 +1,152 @@
+# `std::time::duration` — 纯值类型时间跨度与受检算术 (`Pure Value-Type Duration`)
+
+`std::time::duration` 将时间跨度建模为纯值类型 `Duration`（`secs: i64` + `nanos: i64`），强制执行结构不变式 `self.secs >= 0 && self.nanos >= 0 && self.nanos < 1000000000`：
+1. **零副作用纯函数**：所有构造、单位换算、加减数乘与比较方法均为 `effects []` 纯函数，完全脱离操作系统时钟；
+2. **显式溢出与下溢拦截**：`add`、`sub`、`mul_i64`、`as_millis` 在越界时确定性返回 `TimeError.Overflow`、`TimeError.Underflow` 或 `TimeError.InvalidDuration`，拒绝静默回绕或 panic。
+
+```jenny_decl
+module std_time_duration
+
+pub error TimeError {
+    InvalidDuration,
+    Overflow,
+    Underflow,
+    OutOfRange,
+    ClockWentBackwards,
+    ParseFailed,
+}
+
+pub struct Duration {
+    pub secs: i64 = 0
+    pub nanos: i64 = 0
+
+    invariant self.secs >= 0 && self.nanos >= 0 && self.nanos < 1000000000
+}
+
+impl Duration {
+    pub fn new(secs: i64, nanos: i64) -> Duration ! TimeError
+        effects []
+        requires secs >= 0 && nanos >= 0 && nanos < 1000000000 else TimeError.InvalidDuration
+        ensures result.secs == secs && result.nanos == nanos
+
+    pub fn zero() -> Duration
+        effects []
+        ensures result.secs == 0 && result.nanos == 0
+
+    pub fn from_secs(secs: i64) -> Duration ! TimeError
+        effects []
+        requires secs >= 0 else TimeError.InvalidDuration
+        ensures result.secs == secs && result.nanos == 0
+
+    pub fn from_millis(ms: i64) -> Duration ! TimeError
+        effects []
+        requires ms >= 0 else TimeError.InvalidDuration
+        ensures result.secs == ms / 1000 && result.nanos == (ms % 1000) * 1000000
+
+    pub fn as_secs(self) -> i64
+        effects []
+        ensures result == self.secs && result >= 0
+
+    pub fn subsec_nanos(self) -> i64
+        effects []
+        ensures result == self.nanos && result >= 0 && result < 1000000000
+
+    pub fn is_zero(self) -> bool
+        effects []
+        ensures result == (self.secs == 0 && self.nanos == 0)
+
+    pub fn add(self, other: Duration) -> Duration ! TimeError
+        effects []
+        requires self.secs <= 9223372036854775807 - other.secs else TimeError.Overflow
+        ensures result.secs >= self.secs
+
+    pub fn sub(self, other: Duration) -> Duration ! TimeError
+        effects []
+        requires self.secs > other.secs || (self.secs == other.secs && self.nanos >= other.nanos) else TimeError.Underflow
+        ensures result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000
+
+    pub fn mul_i64(self, factor: i64) -> Duration ! TimeError
+        effects []
+        requires factor >= 0 else TimeError.InvalidDuration
+        ensures result.secs >= 0 && result.nanos >= 0 && result.nanos < 1000000000
+
+    pub fn as_millis(self) -> i64 ! TimeError
+        effects []
+        requires self.secs <= 9223372036854775807 / 1000 else TimeError.Overflow
+        ensures result >= 0
+
+    pub fn from_micros(us: i64) -> Duration ! TimeError
+        effects []
+        requires us >= 0 else TimeError.InvalidDuration
+        ensures result.secs == us / 1000000 && result.nanos == (us % 1000000) * 1000
+
+    pub fn compare(self, other: Duration) -> i64
+        effects []
+        ensures result == -1 || result == 0 || result == 1
+}
+```
+
+```jenny_test
+test "EX-STD-TIME-DUR-01: Duration Stage 1 construction, accessors, and add" {
+    val z = Duration.zero()
+    assert(z.is_zero())
+    assert(z.as_secs() == 0)
+    assert(z.subsec_nanos() == 0)
+
+    val d1 = Duration.new(3, 400000000)!
+    assert(!d1.is_zero())
+    assert(d1.as_secs() == 3)
+    assert(d1.subsec_nanos() == 400000000)
+
+    val d2 = Duration.from_secs(5)!
+    assert(d2.as_secs() == 5 && d2.subsec_nanos() == 0)
+
+    val d3 = Duration.from_millis(2750)!
+    assert(d3.as_secs() == 2 && d3.subsec_nanos() == 750000000)
+
+    val sum = d1.add(d3)!
+    assert(sum.as_secs() == 6 && sum.subsec_nanos() == 150000000)
+}
+
+test "EX-STD-TIME-DUR-02: Duration Stage 1 error contracts for invalid inputs and overflow" {
+    val e1 = Duration.new(-1, 0)
+    assert(e1 is Err(TimeError.InvalidDuration))
+    val e2 = Duration.new(0, 1000000000)
+    assert(e2 is Err(TimeError.InvalidDuration))
+    val e3 = Duration.from_secs(-5)
+    assert(e3 is Err(TimeError.InvalidDuration))
+    val e4 = Duration.from_millis(-10)
+    assert(e4 is Err(TimeError.InvalidDuration))
+
+    val big = Duration.from_secs(9223372036854775800)!
+    val extra = Duration.from_secs(20)!
+    val e_ovf = big.add(extra)
+    assert(e_ovf is Err(TimeError.Overflow))
+}
+
+test "EX-STD-TIME-DUR-03: Duration Stage 2 sub, mul_i64, as_millis, from_micros, and compare" {
+    val a = Duration.new(4, 200000000)!
+    val b = Duration.new(1, 500000000)!
+    val diff = a.sub(b)!
+    assert(diff.as_secs() == 2 && diff.subsec_nanos() == 700000000)
+
+    val e_under = b.sub(a)
+    assert(e_under is Err(TimeError.Underflow))
+
+    val prod = b.mul_i64(3)!
+    assert(prod.as_secs() == 4 && prod.subsec_nanos() == 500000000)
+    assert(prod.as_millis()! == 4500)
+
+    val e_mul_neg = b.mul_i64(-2)
+    assert(e_mul_neg is Err(TimeError.InvalidDuration))
+
+    val us_dur = Duration.from_micros(3250000)!
+    assert(us_dur.as_secs() == 3 && us_dur.subsec_nanos() == 250000000)
+    val e_us = Duration.from_micros(-1)
+    assert(e_us is Err(TimeError.InvalidDuration))
+
+    assert(a.compare(b) == 1)
+    assert(b.compare(a) == -1)
+    assert(a.compare(a) == 0)
+}
+```

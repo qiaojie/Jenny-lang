@@ -74,4 +74,11 @@ export module std::io::path_buf
 export module std::codec::varint
 export module std::rand::seeded
 export module std::rand::entropy
+export module std::time::duration
+export module std::time::instant
+export module std::time::clock
+export module std::env::args
+export module std::env::vars
+export module std::process::command
+export module std::process::exit
 ```

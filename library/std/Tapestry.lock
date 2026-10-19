@@ -3,9 +3,9 @@
   "package": "std",
   "version": "0.2.0-alpha2",
   "allow_effects": [],
-  "package_jni_abi_merkle_root": "d77fd7760b5905af",
-  "package_jn_impl_merkle_root": "d65470d19da0fac5",
-  "module_count": 43,
+  "package_jni_abi_merkle_root": "ae7da644d3286dff",
+  "package_jn_impl_merkle_root": "7c8410cc97a55d27",
+  "module_count": 50,
   "modules": {
     "std::prim::limits": {
       "jni": "prim/limits.jni",
@@ -419,6 +419,83 @@
       "imports": [],
       "effects": [
         "IO"
+      ]
+    },
+    "std::time::duration": {
+      "jni": "time/duration.jni",
+      "jn": "time/duration.jn",
+      "jni_abi_hash": "bc62c69cb831928c",
+      "jn_impl_hash": "97e8f6220bd7a138",
+      "imports": [],
+      "effects": []
+    },
+    "std::time::instant": {
+      "jni": "time/instant.jni",
+      "jn": "time/instant.jn",
+      "jni_abi_hash": "a8558e2a82fcd8bf",
+      "jn_impl_hash": "58b8f4d97a8d5f97",
+      "imports": [
+        "std::time::duration"
+      ],
+      "effects": [
+        "IO"
+      ]
+    },
+    "std::time::clock": {
+      "jni": "time/clock.jni",
+      "jn": "time/clock.jn",
+      "jni_abi_hash": "da47adab2c0fae74",
+      "jn_impl_hash": "e0819fb9d00e27d6",
+      "imports": [
+        "std::time::duration"
+      ],
+      "effects": [
+        "IO"
+      ]
+    },
+    "std::env::args": {
+      "jni": "env/args.jni",
+      "jn": "env/args.jn",
+      "jni_abi_hash": "7e3a42ca1b2b1a0a",
+      "jn_impl_hash": "e46532191d9c4d3b",
+      "imports": [],
+      "effects": [
+        "Env"
+      ]
+    },
+    "std::env::vars": {
+      "jni": "env/vars.jni",
+      "jn": "env/vars.jn",
+      "jni_abi_hash": "7052f91833974a7b",
+      "jn_impl_hash": "b2835aa7be07f97f",
+      "imports": [],
+      "effects": [
+        "Env"
+      ]
+    },
+    "std::process::command": {
+      "jni": "process/command.jni",
+      "jn": "process/command.jn",
+      "jni_abi_hash": "c7149f0631808833",
+      "jn_impl_hash": "0f709f0bc1743c74",
+      "imports": [
+        "std::mem::raw_buf",
+        "std::io::path_buf"
+      ],
+      "effects": [
+        "IO",
+        "Process"
+      ]
+    },
+    "std::process::exit": {
+      "jni": "process/exit.jni",
+      "jn": "process/exit.jn",
+      "jni_abi_hash": "8315087a6b74035f",
+      "jn_impl_hash": "7cc3b9897d0f6969",
+      "imports": [],
+      "effects": [
+        "IO",
+        "Process"
       ]
     }
   }

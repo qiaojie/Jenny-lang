@@ -54,6 +54,13 @@ export const STD_MOD_ORDER: string[] = [
   "std::codec::varint",
   "std::rand::seeded",
   "std::rand::entropy",
+  "std::time::duration",
+  "std::time::instant",
+  "std::time::clock",
+  "std::env::args",
+  "std::env::vars",
+  "std::process::command",
+  "std::process::exit",
 ];
 
 const TOKEN_PATTERN =

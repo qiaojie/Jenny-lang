@@ -54,3 +54,10 @@ allow_effects = []
 "std::codec::varint"          = { jni = "codec/varint.jni",          jn = "codec/varint.jn",          rs = "codec/varint.rs" }
 "std::rand::seeded"           = { jni = "rand/seeded.jni",           jn = "rand/seeded.jn",           rs = "rand/seeded.rs" }
 "std::rand::entropy"          = { jni = "rand/entropy.jni",          jn = "rand/entropy.jn",          rs = "rand/entropy.rs", allow_effects = "IO" }
+"std::time::duration"         = { jni = "time/duration.jni",         jn = "time/duration.jn",         rs = "time/duration.rs" }
+"std::time::instant"          = { jni = "time/instant.jni",          jn = "time/instant.jn",          rs = "time/instant.rs", allow_effects = "IO" }
+"std::time::clock"            = { jni = "time/clock.jni",            jn = "time/clock.jn",            rs = "time/clock.rs", allow_effects = "IO" }
+"std::env::args"              = { jni = "env/args.jni",              jn = "env/args.jn",              rs = "env/args.rs", allow_effects = "Env" }
+"std::env::vars"              = { jni = "env/vars.jni",              jn = "env/vars.jn",              rs = "env/vars.rs", allow_effects = "Env" }
+"std::process::command"       = { jni = "process/command.jni",       jn = "process/command.jn",       rs = "process/command.rs", allow_effects = "Process|IO" }
+"std::process::exit"          = { jni = "process/exit.jni",          jn = "process/exit.jn",          rs = "process/exit.rs", allow_effects = "Process|IO" }

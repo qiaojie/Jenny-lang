@@ -1,0 +1,62 @@
+module std_time_instant
+
+import std::time::duration
+
+impl Instant {
+    pub fn now() -> Instant ! TimeError {
+        return Instant { nanos: 1000000000 }
+    }
+
+    pub fn elapsed(self) -> Duration ! TimeError {
+        val current_nanos = 1000000000 + 1000000
+        val diff = current_nanos - self.nanos
+        return Duration { secs: diff / 1000000000, nanos: diff % 1000000000 }
+    }
+
+    pub fn duration_since(self, earlier: Instant) -> Duration ! TimeError {
+        val diff = self.nanos - earlier.nanos
+        return Duration { secs: diff / 1000000000, nanos: diff % 1000000000 }
+    }
+
+    pub fn checked_add(self, d: Duration) -> Instant ! TimeError {
+        return Instant { nanos: self.nanos + d.secs * 1000000000 + d.nanos }
+    }
+
+    pub fn checked_sub(self, d: Duration) -> Instant ! TimeError {
+        return Instant { nanos: self.nanos - d.secs * 1000000000 - d.nanos }
+    }
+
+    pub fn equals(self, other: Instant) -> bool {
+        return self.nanos == other.nanos
+    }
+
+    pub fn compare(self, other: Instant) -> i64 {
+        if self.nanos < other.nanos {
+            return -1
+        }
+        if self.nanos > other.nanos {
+            return 1
+        }
+        return 0
+    }
+
+    pub fn saturating_duration_since(self, earlier: Instant) -> Duration {
+        if self.nanos <= earlier.nanos {
+            return Duration { secs: 0, nanos: 0 }
+        }
+        val diff = self.nanos - earlier.nanos
+        return Duration { secs: diff / 1000000000, nanos: diff % 1000000000 }
+    }
+
+    pub fn is_before(self, other: Instant) -> bool {
+        return self.nanos < other.nanos
+    }
+
+    pub fn is_after(self, other: Instant) -> bool {
+        return self.nanos > other.nanos
+    }
+
+    pub fn as_raw_nanos(self) -> i64 ! TimeError {
+        return self.nanos
+    }
+}

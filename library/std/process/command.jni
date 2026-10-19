@@ -1,0 +1,212 @@
+# `std::process::command` — 子进程构建器、管道通信与句柄回收 (`Subprocess Builder & Child Handle`)
+
+`std::process::command` 提供操作系统子进程的配置构建、派生（`spawn`）、管道 I/O 与确定性回收（`wait`）：
+1. **纯函数构建与显式 `[Process]` 边界**：`Command.new`（如 `"jenny"`）、`arg`（如 `"--check"`、 `"--version"`，不经 shell 解析杜绝命令注入）、`args`、`env_var`（如 `"JENNY_ENV"` $\to$ `"prod"`）、`current_dir`、`stdin_piped`、`stdout_piped`、`stderr_piped` 仅在内存中构建配置；一旦调用 `spawn`、`wait`、`try_wait`、`kill`、`output`，显式声明 `effects [Process]`（若可执行文件如 `"missing_bin"` 不存在则返回 `ProcessError.NotFound`）；
+2. **线性句柄 `own self` 与管道契约 (`ProcessError.PipeNotConfigured`)**：`Command.spawn(own self)` 与 `Child.wait(own self)` 消费所有权防止重复等待或僵尸进程；`write_stdin`（如写入 `"ping"`）与 `read_stdout` 要求对应管道已显式开启，否则返回 `ProcessError.PipeNotConfigured`。
+
+```jenny_decl
+module std_process_command
+
+import std::mem::raw_buf
+import std::io::path_buf
+
+pub error ProcessError {
+    NotFound,
+    PermissionDenied,
+    PipeNotConfigured,
+    InvalidArgument,
+    AlreadyExited,
+    IoFailure,
+}
+
+pub struct ExitStatus {
+    pub raw_code: i64 = 0
+    pub signaled: bool = false
+
+    invariant self.raw_code >= 0 && self.raw_code <= 255
+}
+
+pub struct Output {
+    pub exit_code: i64 = 0
+    pub signaled: bool = false
+    pub stdout_len: i64 = 0
+    pub stderr_len: i64 = 0
+
+    invariant self.exit_code >= 0 && self.exit_code <= 255 && self.stdout_len >= 0 && self.stderr_len >= 0
+}
+
+pub struct Command {
+    pub program: str = "jenny"
+    pub arg_count: i64 = 0
+    pub env_count: i64 = 0
+    pub work_dir_depth: i64 = 0
+    pub stdin_pipe: bool = false
+    pub stdout_pipe: bool = false
+    pub stderr_pipe: bool = false
+
+    invariant self.arg_count >= 0 && self.env_count >= 0 && self.work_dir_depth >= 0
+}
+
+pub struct Child {
+    pub pid: i64 = 1024
+    pub running: bool = true
+    pub exit_code: i64 = 0
+    pub signaled: bool = false
+    pub stdin_pipe: bool = false
+    pub stdout_pipe: bool = false
+    pub stderr_pipe: bool = false
+    pub stdin_bytes: i64 = 0
+    pub stdout_avail: i64 = 0
+
+    invariant self.pid > 0 && self.exit_code >= 0 && self.exit_code <= 255 && self.stdin_bytes >= 0 && self.stdout_avail >= 0
+}
+
+impl ExitStatus {
+    pub fn code(self) -> i64?
+        effects []
+}
+
+impl Command {
+    pub fn new(program: str) -> Command
+        effects []
+        requires program.len() > 0
+        ensures result.arg_count == 0 && result.env_count == 0 && !result.stdout_pipe
+
+    pub fn arg(mut self, a: str) -> i64
+        effects [Mutate]
+        ensures self.arg_count == old(self.arg_count) + 1 && result == self.arg_count
+
+    pub fn args(mut self, list: []str) -> i64
+        effects [Mutate]
+        ensures self.arg_count == old(self.arg_count) + list.len() && result == self.arg_count
+
+    pub fn env_var(mut self, key: str, value: str) -> i64
+        effects [Mutate]
+        ensures self.env_count == old(self.env_count) + 1 && result == self.env_count
+
+    pub fn current_dir(mut self, dir: PathBuf) -> i64
+        effects [Mutate]
+        ensures self.work_dir_depth == dir.depth && result == self.work_dir_depth
+
+    pub fn stdout_piped(mut self) -> i64
+        effects [Mutate]
+        ensures self.stdout_pipe && result == 1
+
+    pub fn stdin_piped(mut self) -> i64
+        effects [Mutate]
+        ensures self.stdin_pipe && result == 1
+
+    pub fn stderr_piped(mut self) -> i64
+        effects [Mutate]
+        ensures self.stderr_pipe && result == 1
+
+    pub fn spawn(own self) -> Child ! ProcessError
+        effects [Process, Mutate]
+        ensures result.pid > 0 && result.running
+
+    pub fn output(own self) -> Output ! ProcessError
+        effects [Process, IO, Mutate]
+        ensures result.exit_code == 0 && result.stdout_len >= 0
+}
+
+impl Child {
+    pub fn id(self) -> i64
+        effects []
+        ensures result == self.pid && result > 0
+
+    pub fn wait(own self) -> ExitStatus ! ProcessError
+        effects [Process, Mutate]
+        ensures result.raw_code >= 0 && result.raw_code <= 255
+
+    pub fn try_wait(mut self) -> ExitStatus? ! ProcessError
+        effects [Process, Mutate]
+
+    pub fn kill(mut self) -> i64 ! ProcessError
+        effects [Process, Mutate]
+        ensures !self.running && self.signaled && result == 0
+
+    pub fn write_stdin(mut self, data: str) -> i64 ! ProcessError
+        effects [Process, IO, Mutate]
+        requires self.stdin_pipe else ProcessError.PipeNotConfigured
+        ensures result == data.len()
+
+    pub fn read_stdout(mut self, mut buf: RawBuf, max: i64) -> i64 ! ProcessError
+        effects [Process, IO, Mutate]
+        requires self.stdout_pipe else ProcessError.PipeNotConfigured
+        requires max >= 0 && max <= buf.cap else ProcessError.InvalidArgument
+        ensures result >= 0 && result <= max
+}
+```
+
+```jenny_test
+test "EX-STD-PROCESS-CMD-01: Command builder (new, arg, args, env_var, current_dir, stdout_piped), spawn, Child.id, Child.wait, and ExitStatus.code" {
+    var cmd = Command.new("jenny")
+    assert(cmd.arg("--check") == 1)
+    val extra: []str = ["--version"]
+    assert(cmd.args(extra) == 2)
+    assert(cmd.env_var("JENNY_ENV", "prod") == 1)
+
+    var dir = PathBuf.new(1)!
+    dir.push_segment(10)!
+    assert(cmd.current_dir(dir) == 1)
+    assert(cmd.stdout_piped() == 1)
+
+    val child = cmd.spawn()!
+    assert(child.id() == 1024)
+    val st = child.wait()!
+    val c = st.code()
+    assert(c.has_val && c.val == 0)
+
+    dir.drop_path()
+    assert(active_native_boxes() == 0)
+}
+
+test "EX-STD-PROCESS-CMD-02: Command.spawn rejects missing binary with NotFound and Child.write_stdin rejects unpiped stdin" {
+    val bad_cmd = Command.new("missing_bin")
+    val bad_spawn = bad_cmd.spawn()
+    assert(bad_spawn is Err(ProcessError.NotFound))
+
+    val cmd2 = Command.new("jenny")
+    var child2 = cmd2.spawn()!
+    val bad_write = child2.write_stdin("ping")
+    assert(bad_write is Err(ProcessError.PipeNotConfigured))
+    val _ = child2.wait()!
+}
+
+test "EX-STD-PROCESS-CMD-03: Stage 2 stdin_piped, stderr_piped, write_stdin, read_stdout, try_wait, kill, and Command.output" {
+    var cmd = Command.new("jenny")
+    assert(cmd.stdin_piped() == 1)
+    assert(cmd.stdout_piped() == 1)
+    assert(cmd.stderr_piped() == 1)
+
+    var child = cmd.spawn()!
+    val tw0 = child.try_wait()!
+    assert(!tw0.has_val)
+
+    val nw = child.write_stdin("ping")!
+    assert(nw == 4)
+
+    var rbuf = RawBuf.new(8)!
+    val nr1 = child.read_stdout(mut rbuf, 4)!
+    assert(nr1 == 4)
+    val nr_eof = child.read_stdout(mut rbuf, 4)!
+    assert(nr_eof == 0)
+
+    assert(child.kill()! == 0)
+    assert(child.kill()! == 0)
+    val tw1 = child.try_wait()!
+    assert(tw1.has_val)
+    val killed_st: ExitStatus = tw1.val
+    val killed_code = killed_st.code()
+    assert(!killed_code.has_val)
+    val _ = child.wait()!
+
+    var cmd_out = Command.new("jenny")
+    cmd_out.arg("--version")
+    val out = cmd_out.output()!
+    assert(out.exit_code == 0 && out.stdout_len == 4)
+
+    rbuf.release()
+    assert(active_native_boxes() == 0)
+}
+```
