@@ -11,6 +11,7 @@
 
 传统编程语言建立在“人类手敲每一行代码”的旧假设之上，AI对于人类自然语言的模糊和不确定依靠脑补去生成代码，同时AI极快的生成速度远超人类逐行阅读与审计的生理极限，导致**人类与AI双双在黑暗中抓瞎**，被戏称为VibeCoding。是时候改变这种现状了， Jenny 从诞生之初就专为 **“人类与架构大模型定义意图与契约（`.jni`） $\times$ 编码小模型自动生成幕后实现（`.jn`） $\times$ 编译器执行零信任契约验收（`jenny`）”** 的新时代范式而设计。创新性的将五大硬核量化指标做为语言设计演化的目标，以数据驱动语言自进化。将代码的生产效率提升10倍以上，彻底解放AI时代的生产力。
 
+* 📰 **旗舰深度长文（强烈推荐）**：[《告别 Vibe Coding 的“黑暗森林”：为什么我们从第一性原理设计了 AI 原生系统级编程语言 Spinning Jenny？》](./docs/articles/introducing_spinning_jenny_zh.md)（[English Article](./docs/articles/introducing_spinning_jenny_en.md)）
 * **当前完成版本**：**`v0.1` (`Jenny-Proto v0.1.0`，已完成 ✅)** —— 详见 [`docs/roadmap/roadmap_v0.1.md`](./docs/roadmap/roadmap_v0.1.md) 与学术论文 [`docs/paper/spinning_jenny_paper_zh.md`](./docs/paper/spinning_jenny_paper_zh.md)（[English Paper](./docs/paper/spinning_jenny_paper_en.md)）。
 * **下一目标版本**：**`v0.2` (`Jenny-Std`：以构建 `std` 标准库为真实战场并全面对标 Rust `std`)** —— 详见 [`docs/roadmap/roadmap_v0.2.md`](./docs/roadmap/roadmap_v0.2.md)。
 
