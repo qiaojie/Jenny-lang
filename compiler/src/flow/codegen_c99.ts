@@ -1,4 +1,5 @@
 import type { FnSpec, ModuleAST } from "./ast.ts";
+import { computeTypeIdHash64 } from "./ast.ts";
 import { cFnName, isClosureType, isStructPtrType, mapCType, parseStructFieldInits, resultTypedefName, translateExpr } from "./codegen_expr.ts";
 import { emitExampleRunnersAndFuzzSuite } from "./codegen_harness.ts";
 
@@ -22,19 +23,8 @@ export function transpileModuleToC99(ast: ModuleAST): string {
   }
   out.push("} JnErrTag;");
   for (const ename of Object.keys(ast.enums)) out.push(`typedef int64_t ${ename};`);
-  const emittedTuples = new Set<string>();
-  for (const fn of Object.values(ast.functions)) {
-    for (const p of fn.params) {
-      const pty = p.ty.trim();
-      if (pty.startsWith("(") && pty.endsWith(")")) {
-        const tCname = mapCType(pty);
-        if (!emittedTuples.has(tCname)) {
-          emittedTuples.add(tCname);
-          const tElems = pty.slice(1, -1).split(",").map((x) => x.trim()).filter((x) => x.length > 0);
-          out.push(`typedef struct { ${tElems.map((te, idx) => `${mapCType(te)} f${idx};`).join(" ")} } ${tCname};`);
-        }
-      }
-    }
+  for (const sname of Object.keys(ast.structs)) {
+    out.push(`#define JN_TYPE_ID_${sname} ${computeTypeIdHash64(ast.name, sname)}`);
   }
   out.push("");
 
@@ -56,8 +46,36 @@ export function transpileModuleToC99(ast: ModuleAST): string {
     out.push("}", "");
   }
 
+  const emittedTuples = new Set<string>();
+  const emittedArrs = new Set<string>();
+  const emitCompositeTypedefIfNeeded = (rawTy: string): void => {
+    const ty = rawTy.trim();
+    if (ty.startsWith("(") && ty.endsWith(")")) {
+      const tCname = mapCType(ty);
+      if (!emittedTuples.has(tCname)) {
+        emittedTuples.add(tCname);
+        const tElems = ty.slice(1, -1).split(",").map((x) => x.trim()).filter((x) => x.length > 0);
+        out.push(`typedef struct { ${tElems.map((te, idx) => `${mapCType(te)} f${idx};`).join(" ")} } ${tCname};`);
+      }
+    } else {
+      const mArr = /^\[(\d+)\](.+)$/.exec(ty);
+      if (mArr) {
+        const aCname = mapCType(ty);
+        if (!emittedArrs.has(aCname)) {
+          emittedArrs.add(aCname);
+          out.push(`typedef struct { ${mapCType(mArr[2])} elems[${mArr[1]}]; } ${aCname};`);
+        }
+      }
+    }
+  };
+  for (const fn of Object.values(ast.functions)) {
+    for (const p of fn.params) emitCompositeTypedefIfNeeded(p.ty);
+    emitCompositeTypedefIfNeeded(fn.ret_ty);
+  }
+  if (emittedTuples.size > 0 || emittedArrs.size > 0) out.push("");
+
   for (const [tname, tdecl] of Object.entries(ast.traits)) {
-    out.push("typedef struct {");
+    out.push("typedef struct {", "    uint64_t type_id;");
     for (const [tmName, tmSpec] of Object.entries(tdecl.methods)) {
       const fpParams = ["void* self", ...tmSpec.params.filter((p) => p.name !== "self").map((p) => `${mapCType(p.ty)} ${p.name}`)];
       out.push(`    ${mapCType(tmSpec.ret_ty)} (*${tmName})(${fpParams.join(", ")});`);
@@ -76,6 +94,7 @@ export function transpileModuleToC99(ast: ModuleAST): string {
     if (fspec.is_spin_variadic) continue;
     const retC = fspec.err_ty ? resultTypedefName(fspec) : mapCType(fspec.ret_ty);
     const cParams = fspec.params.map((p) => {
+      if (p.name === "self" && p.ty in ast.enums) return `${mapCType(p.ty)} self`;
       if (p.name === "self") return p.mode === "mut" ? `${p.ty}* JN_RESTRICT self` : `const ${p.ty}* self`;
       if (isStructPtrType(p.ty)) return `${mapCType(p.ty)} ${p.name}`;
       if (p.mode === "mut" && (p.ty === "Arena" || p.ty in ast.structs)) return `${mapCType(p.ty)}* JN_RESTRICT ${p.name}`;
@@ -88,7 +107,7 @@ export function transpileModuleToC99(ast: ModuleAST): string {
   for (const [tname, tdecl] of Object.entries(ast.traits)) {
     for (const sname of Object.keys(ast.structs)) {
       if (Object.keys(tdecl.methods).every((tmName) => `${sname}.${tmName}` in ast.functions)) {
-        out.push(`static const JnVTable_${tname} JnVTable_${tname}_for_${sname} = {`);
+        out.push(`static const JnVTable_${tname} JnVTable_${tname}_for_${sname} = {`, `    .type_id = JN_TYPE_ID_${sname},`);
         for (const tmName of Object.keys(tdecl.methods)) out.push(`    .${tmName} = (void*)${sname}_${tmName},`);
         out.push("};", "");
       }
@@ -181,7 +200,9 @@ export function transpileModuleToC99(ast: ModuleAST): string {
 
     for (const p of fspec.params) {
       varTypes[p.name] = p.ty.startsWith("dyn ") || isClosureType(p.ty) ? p.ty : stripPtrAndOpt(p.ty);
-      if (p.name === "self") {
+      if (p.name === "self" && p.ty in ast.enums) {
+        cParams.push(`${mapCType(p.ty)} self`);
+      } else if (p.name === "self") {
         ptrVars.add("self");
         cParams.push(p.mode === "mut" ? `${p.ty}* JN_RESTRICT self` : `const ${p.ty}* self`);
         if (p.mode === "own") ownBoxParams.push("self");
@@ -350,6 +371,18 @@ export function transpileModuleToC99(ast: ModuleAST): string {
         continue;
       }
 
+      const mDowncast = /^(\}\s*else\s+if|else\s+if|if)\s+([A-Za-z_][A-Za-z0-9_]*)\s+is\s+([A-Za-z_][A-Za-z0-9_]*)\(([A-Za-z_][A-Za-z0-9_]*)\)\s*\{$/.exec(stmt);
+      if (mDowncast && mDowncast[3] in ast.structs) {
+        const [kw, dynVar, targetStruct, bindVar] = [mDowncast[1].trim(), mDowncast[2], mDowncast[3], mDowncast[4]];
+        ptrVars.add(bindVar);
+        varTypes[bindVar] = targetStruct;
+        out.push(
+          `    ${kw} ((${dynVar}.vtable != NULL) && (${dynVar}.vtable->type_id == JN_TYPE_ID_${targetStruct})) {`,
+          `        const ${targetStruct}* ${bindVar} = (const ${targetStruct}*)${dynVar}.data;`,
+        );
+        continue;
+      }
+
       if (stmt.startsWith("if ") && stmt.endsWith("{")) {
         out.push(`    if (${translateExpr(stmt.slice(3, -1).trim(), ast, fspec, null, ptrVars, varTypes)}) {`);
         continue;
@@ -512,14 +545,20 @@ export function transpileModuleToC99(ast: ModuleAST): string {
           out.push(...closSynth[0], `    ${mapCType(closSynth[2])} ${vname} = ${closSynth[1]};`);
           continue;
         }
-        const cRhs = translateExpr(rhs, ast, fspec, null, ptrVars, varTypes);
+        let cRhs = translateExpr(rhs, ast, fspec, null, ptrVars, varTypes);
         const fnPrefix = cRhs.split("(")[0].trim();
         const matchedSpec = Object.values(ast.functions).find((fs) => cFnName(fs) === fnPrefix) ?? null;
         let cTy = "int64_t";
         if (explTy) {
           cTy = mapCType(explTy);
-          varTypes[vname] = isClosureType(explTy) ? explTy : stripPtrAndOpt(explTy);
+          varTypes[vname] = explTy.startsWith("dyn ") || isClosureType(explTy) ? explTy : stripPtrAndOpt(explTy);
           if (isStructPtrType(explTy)) ptrVars.add(vname);
+          if (explTy.startsWith("dyn ") && rhs in varTypes && varTypes[rhs] in ast.structs) {
+            const tname = explTy.slice(4).trim();
+            const argTy = varTypes[rhs];
+            const ptrExpr = ptrVars.has(rhs) ? rhs : `&${rhs}`;
+            cRhs = `((JnDyn_${tname}){ .data = (void*)${ptrExpr}, .vtable = &JnVTable_${tname}_for_${argTy} })`;
+          }
         } else if (rhs.startsWith("Arena.new")) {
           cTy = "JnArena";
           varTypes[vname] = "Arena";

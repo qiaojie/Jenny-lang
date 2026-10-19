@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { FnSpec, ModuleAST } from "./ast.ts";
-import { ROOT_DIR } from "./ast.ts";
+import { ROOT_DIR, splitTopLevelCommas } from "./ast.ts";
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -53,7 +53,8 @@ export function mapCType(ty: string): string {
   }
   const mArr = /^\[(\d+)\](.+)$/.exec(jnTy);
   if (mArr) {
-    return mapCType(mArr[2]);
+    const elemClean = mArr[2].trim().replace(/[^A-Za-z0-9_]/g, "");
+    return `JnArr_${mArr[1]}_${elemClean}`;
   }
   const mapping: Record<string, string> = {
     i8: "int8_t",
@@ -62,11 +63,17 @@ export function mapCType(ty: string): string {
     u16: "uint16_t",
     i32: "int32_t",
     i64: "int64_t",
+    i128: "__int128",
     u32: "uint32_t",
     u64: "uint64_t",
+    u128: "unsigned __int128",
+    isize: "ptrdiff_t",
     usize: "size_t",
+    f16: "uint16_t",
+    f32: "float",
     f64: "double",
     bool: "bool",
+    char: "uint32_t",
     str: "jn_str",
     String: "JnString",
     void: "int32_t",
@@ -303,6 +310,50 @@ export function translateExpr(
   const hasI64Opt = Object.values(ast.functions).some((f) => f.params.some((p) => p.ty.includes("i64?")));
   s = s.replace(/\bnull\b/g, hasI64Opt ? "jn_null_i64()" : "NULL");
 
+  // 6b. Handle top-level fixed-size value array literal `[e0, e1, ...]` and tuple literal `(e0, e1, ...)`
+  if (
+    s.startsWith("[") &&
+    s.endsWith("]") &&
+    !s.includes(";") &&
+    currentFn &&
+    /^\[\d+\]/.test(currentFn.ret_ty)
+  ) {
+    const parts = splitTopLevelCommas(s.slice(1, -1));
+    const arrCName = mapCType(currentFn.ret_ty);
+    const transParts = parts.map((p) => translateExpr(p, ast, currentFn, oldMap, pVars, vTypes));
+    return `((${arrCName}){ .elems = { ${transParts.join(", ")} } })`;
+  }
+  if (
+    s.startsWith("(") &&
+    s.endsWith(")") &&
+    currentFn &&
+    currentFn.ret_ty.startsWith("(") &&
+    currentFn.ret_ty.endsWith(")")
+  ) {
+    let depth = 0;
+    let outerMatches = true;
+    for (let idx = 0; idx < s.length - 1; idx++) {
+      if (s[idx] === "(") depth += 1;
+      else if (s[idx] === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          outerMatches = false;
+          break;
+        }
+      }
+    }
+    if (outerMatches) {
+      const parts = splitTopLevelCommas(s.slice(1, -1));
+      if (parts.length >= 2 && !parts.some((p) => Object.keys(ast.enums).some((en) => p.startsWith(`${en}.`)))) {
+        const tupCName = mapCType(currentFn.ret_ty);
+        const transFields = parts.map(
+          (p, idx) => `.f${idx} = ${translateExpr(p, ast, currentFn, oldMap, pVars, vTypes)}`,
+        );
+        return `((${tupCName}){ ${transFields.join(", ")} })`;
+      }
+    }
+  }
+
   // 7. Handle built-in runtime functions & static constructors via `library/std/rt/builtin_dispatch.json`
   const bdisp = loadBuiltinDispatch();
   for (const [gCall, cCall] of Object.entries((bdisp.global_functions ?? {}) as Record<string, string>)) {
@@ -330,7 +381,7 @@ export function translateExpr(
     },
   );
 
-  // 7a. Handle first-class Tuple indexing and primitive type methods (`str`, `String`, `bool`) via dispatch table
+  // 7a. Handle first-class Tuple indexing (`.0`, `.1`) and value-array indexing (`arr[i]`)
   s = s.replace(
     /\b([A-Za-z_][A-Za-z0-9_]*)\.([0-9]+)\b/g,
     (fullMatch, recv: string, idxStr: string, offset: number, wholeStr: string) => {
@@ -343,10 +394,20 @@ export function translateExpr(
       if (quoteCount % 2 === 1) {
         return fullMatch;
       }
-      if (recv in vTypes && !vTypes[recv].startsWith("(")) {
-        return fullMatch;
-      }
       return `${recv}.f${idxStr}`;
+    },
+  );
+
+  s = s.replace(
+    /\b([A-Za-z_][A-Za-z0-9_]*)\[([^\]]+)\]/g,
+    (fullMatch, recv: string, idxExpr: string) => {
+      const isValArr =
+        (vTypes[recv] && /^\[\d+\]/.test(vTypes[recv])) ||
+        (recv === "result" && currentFn && /^\[\d+\]/.test(currentFn.ret_ty));
+      if (isValArr) {
+        return `${recv}.elems[${idxExpr}]`;
+      }
+      return fullMatch;
     },
   );
 
@@ -482,14 +543,16 @@ export function translateExpr(
     return `jn_mk_str(${lit})`;
   });
 
-  // 9. Replace `x.as<T>()` with `((c_type)(x))`
-  s = s.replace(
-    /([A-Za-z0-9_.]+)\.as<([A-Za-z0-9_]+)>\(\)/g,
-    (_m, inner: string, tyName: string) => {
-      const targetT = mapCType(tyName);
-      return `((${targetT})(${inner}))`;
-    },
-  );
+  // 9. Replace `x.as<T>()` or `(expr).as<T>()` with `((c_type)(x))`
+  for (let pass = 0; pass < 2; pass++) {
+    s = s.replace(
+      /(\((?:[^()]|\([^()]*\))*\)|[A-Za-z0-9_.]+)\.as<([A-Za-z0-9_]+)>\(\)/g,
+      (_m, inner: string, tyName: string) => {
+        const targetT = mapCType(tyName);
+        return `((${targetT})(${inner}))`;
+      },
+    );
+  }
 
   // 10. Replace Enum.Variant with ErrTag_Enum_Variant and lower first-class enum-tagged tuples `(val, Enum.X[, param])`
   for (const [ename, edecl] of Object.entries(ast.enums)) {
@@ -507,7 +570,15 @@ export function translateExpr(
     );
   }
 
-  // 11. Replace static Struct methods (`Struct.new(...)`, `Struct.decode_header(...)`) with `Struct_method(...)`
+  // 10b. Handle `elem is ConcreteStruct` O(1) 64-bit `type_id` check on `dyn Trait`
+  for (const sname of Object.keys(ast.structs)) {
+    s = s.replace(
+      new RegExp(`\\b([A-Za-z_][A-Za-z0-9_]*)\\s+is\\s+${escapeRegExp(sname)}\\b`, "g"),
+      `((($1).vtable != NULL) && (($1).vtable->type_id == JN_TYPE_ID_${sname}))`,
+    );
+  }
+
+  // 11. Replace static Struct/Enum methods (`Struct.new(...)`, `Struct.decode_header(...)`) with `Struct_method(...)`
   for (const sname of Object.keys(ast.structs)) {
     s = s.replace(new RegExp(`\\b${escapeRegExp(sname)}\\.new\\s*\\(`, "g"), `${sname}_new(`);
   }
@@ -592,13 +663,14 @@ export function translateExpr(
     }
   }
 
-  // 12. Replace method calls on structs (run 2 passes to support nested `self.m1(self.m2(x))`)
+  // 12. Replace method calls on structs and enums (run 2 passes to support nested `self.m1(self.m2(x))`)
   for (let pass = 0; pass < 2; pass++) {
     for (const fspec of Object.values(ast.functions)) {
       if (fspec.struct_owner && fspec.params.some((p) => p.name === "self")) {
         const mname = fspec.name;
         const cname = cFnName(fspec);
         const ownerTy = fspec.struct_owner;
+        const isEnumOwner = ownerTy in ast.enums;
         s = s.replace(
           new RegExp(`\\b([A-Za-z_][A-Za-z0-9_]*)\\.${escapeRegExp(mname)}\\(((?:[^()]|\\([^()]*\\))*)\\)`, "g"),
           (fullMatch, recv: string, rawArgs: string) => {
@@ -607,10 +679,10 @@ export function translateExpr(
               recv === "self" && currentFn && currentFn.struct_owner
                 ? currentFn.struct_owner
                 : vTypes[recv];
-            if (knownTy && knownTy in ast.structs && knownTy !== ownerTy) {
+            if (knownTy && (knownTy in ast.structs || knownTy in ast.enums) && knownTy !== ownerTy) {
               return fullMatch;
             }
-            const recvArg = pVars.has(recv) ? recv : `&${recv}`;
+            const recvArg = isEnumOwner ? recv : pVars.has(recv) ? recv : `&${recv}`;
             if (args) {
               return `${cname}(${recvArg}, ${args})`;
             }
@@ -623,19 +695,31 @@ export function translateExpr(
 
   // 12b. Wrap concrete struct arguments passed to `dyn Trait` parameters in 16-byte fat pointer `(JnDyn_Trait){ ... }`
   for (const fspec of Object.values(ast.functions)) {
-    if (!fspec.struct_owner && fspec.params.length === 1 && fspec.params[0].ty.startsWith("dyn ")) {
-      const tname = fspec.params[0].ty.slice(4).trim();
+    if (!fspec.struct_owner && fspec.params.some((p) => p.ty.startsWith("dyn "))) {
       const fname = fspec.name;
       s = s.replace(
-        new RegExp(`\\b${escapeRegExp(fname)}\\(([A-Za-z_][A-Za-z0-9_]*)\\)`, "g"),
-        (fullMatch, rawArg: string) => {
-          const arg = rawArg.trim();
-          const argTy = vTypes[arg];
-          if (argTy && argTy in ast.structs) {
-            const ptrExpr = pVars.has(arg) ? arg : `&${arg}`;
-            return `${fname}((JnDyn_${tname}){ .data = (void*)${ptrExpr}, .vtable = &JnVTable_${tname}_for_${argTy} })`;
+        new RegExp(`\\b${escapeRegExp(fname)}\\(((?:[^()]|\\([^()]*\\))*)\\)`, "g"),
+        (fullMatch, rawArgsStr: string) => {
+          const callArgs = splitTopLevelCommas(rawArgsStr);
+          if (callArgs.length !== fspec.params.length) {
+            return fullMatch;
           }
-          return fullMatch;
+          let changed = false;
+          const mappedArgs = callArgs.map((rawArg, pIdx) => {
+            const paramSpec = fspec.params[pIdx];
+            if (paramSpec.ty.startsWith("dyn ")) {
+              const tname = paramSpec.ty.slice(4).trim();
+              const arg = rawArg.trim();
+              const argTy = vTypes[arg];
+              if (argTy && argTy in ast.structs) {
+                changed = true;
+                const ptrExpr = pVars.has(arg) ? arg : `&${arg}`;
+                return `(JnDyn_${tname}){ .data = (void*)${ptrExpr}, .vtable = &JnVTable_${tname}_for_${argTy} }`;
+              }
+            }
+            return rawArg;
+          });
+          return changed ? `${fname}(${mappedArgs.join(", ")})` : fullMatch;
         },
       );
     }

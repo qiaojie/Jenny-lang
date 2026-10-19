@@ -480,6 +480,69 @@ export function validateStage3SpinAndTraits(ast: ModuleAST, rawJnText = ""): Dia
     }
   }
 
+  // 5. Liskov Contract Subtyping verification on `impl Trait for Type` (`JENNY_FORMAL_SPEC_v2.0.md` §3.4 & §5.4)
+  for (const ti of ast.trait_impls ?? []) {
+    const tdecl = ast.traits[ti.trait_name];
+    if (!tdecl) continue;
+    for (const [tmName, tmSpec] of Object.entries(tdecl.methods)) {
+      const implKey = `${ti.struct_name}.${tmName}`;
+      const implFn = ast.functions[implKey];
+      if (!implFn) continue;
+
+      // 5a. Effect subtyping: Effects(impl) \ Mask(impl) <= Effects(Trait)
+      const allowedEffects = new Set(tmSpec.effects);
+      const maskedEffects = new Set(implFn.masked_effects);
+      for (const eff of implFn.effects) {
+        if (!maskedEffects.has(eff) && !allowedEffects.has(eff)) {
+          diags.push({
+            code: "E0506_SEMVER_EFFECT_EXPANSION",
+            severity: "error",
+            module: ast.name,
+            line: 1,
+            function: implKey,
+            offending_token: `effects [${eff}]`,
+            message: `Liskov Effect Subtyping Violation in \`impl ${ti.trait_name} for ${ti.struct_name}\`: method \`${implKey}\` exposes unmasked effect \`${eff}\` not declared on \`${ti.trait_name}.${tmName}\`! Use \`mask [${eff}]\` if internally contained.`,
+            suggested_replacement: `mask [${eff}]`,
+          });
+        }
+      }
+
+      // 5b. Contravariant preconditions: impl cannot add stronger `requires` than Trait
+      const traitReqConds = new Set(tmSpec.requires.map((r) => r.cond.replace(/\s+/g, "")));
+      for (const req of implFn.requires) {
+        if (!traitReqConds.has(req.cond.replace(/\s+/g, ""))) {
+          diags.push({
+            code: "E0507_SEMVER_STRENGTHENED_REQUIRES",
+            severity: "error",
+            module: ast.name,
+            line: 1,
+            function: implKey,
+            offending_token: `requires ${req.cond}`,
+            message: `Liskov Precondition Violation in \`impl ${ti.trait_name} for ${ti.struct_name}\`: method \`${implKey}\` strengthens precondition with \`requires ${req.cond}\` not present in \`${ti.trait_name}.${tmName}\`!`,
+            suggested_replacement: `// Remove strengthened requires ${req.cond}`,
+          });
+        }
+      }
+
+      // 5c. Covariant postconditions: impl must preserve all `ensures` declared on Trait
+      const implEnsConds = new Set(implFn.ensures.map((e) => e.replace(/\s+/g, "")));
+      for (const tEns of tmSpec.ensures) {
+        if (!implEnsConds.has(tEns.replace(/\s+/g, ""))) {
+          diags.push({
+            code: "E0508_SEMVER_WEAKENED_ENSURES",
+            severity: "error",
+            module: ast.name,
+            line: 1,
+            function: implKey,
+            offending_token: `ensures ${tEns}`,
+            message: `Liskov Postcondition Violation in \`impl ${ti.trait_name} for ${ti.struct_name}\`: method \`${implKey}\` weakens postcondition by omitting \`ensures ${tEns}\` required by \`${ti.trait_name}.${tmName}\`!`,
+            suggested_replacement: `ensures ${tEns}`,
+          });
+        }
+      }
+    }
+  }
+
   return diags;
 }
 

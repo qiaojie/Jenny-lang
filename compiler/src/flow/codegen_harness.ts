@@ -22,6 +22,9 @@ export function emitJniHeaderFirewall(ast: ModuleAST, abiHash: string): string {
     '#include "../../compiler/jenny-flow/jenny_rt.h"',
     "",
   ];
+  for (const ename of Object.keys(ast.enums)) {
+    lines.push(`typedef int64_t ${ename};`);
+  }
   for (const [sname, sdecl] of Object.entries(ast.structs)) {
     const kw = sdecl.is_union ? "union" : "struct";
     lines.push(`typedef ${kw} ${sname} {`);
@@ -38,6 +41,32 @@ export function emitJniHeaderFirewall(ast: ModuleAST, abiHash: string): string {
     lines.push(`} ${sname};`);
     lines.push("");
   }
+  const emittedTuples = new Set<string>();
+  const emittedArrs = new Set<string>();
+  const emitCompositeTypedefIfNeeded = (rawTy: string): void => {
+    const ty = rawTy.trim();
+    if (ty.startsWith("(") && ty.endsWith(")")) {
+      const tCname = mapCType(ty);
+      if (!emittedTuples.has(tCname)) {
+        emittedTuples.add(tCname);
+        const tElems = ty.slice(1, -1).split(",").map((x) => x.trim()).filter((x) => x.length > 0);
+        lines.push(`typedef struct { ${tElems.map((te, idx) => `${mapCType(te)} f${idx};`).join(" ")} } ${tCname};`);
+      }
+    } else {
+      const mArr = /^\[(\d+)\](.+)$/.exec(ty);
+      if (mArr) {
+        const aCname = mapCType(ty);
+        if (!emittedArrs.has(aCname)) {
+          emittedArrs.add(aCname);
+          lines.push(`typedef struct { ${mapCType(mArr[2])} elems[${mArr[1]}]; } ${aCname};`);
+        }
+      }
+    }
+  };
+  for (const fn of Object.values(ast.functions)) {
+    for (const p of fn.params) emitCompositeTypedefIfNeeded(p.ty);
+    emitCompositeTypedefIfNeeded(fn.ret_ty);
+  }
   for (const fspec of Object.values(ast.functions)) {
     if (fspec.is_spin_variadic) {
       continue;
@@ -50,7 +79,9 @@ export function emitJniHeaderFirewall(ast: ModuleAST, abiHash: string): string {
     const retC = fspec.err_ty ? resultTypedefName(fspec) : mapCType(fspec.ret_ty);
     const cParams: string[] = [];
     for (const p of fspec.params) {
-      if (p.name === "self") {
+      if (p.name === "self" && p.ty in ast.enums) {
+        cParams.push(`${mapCType(p.ty)} self`);
+      } else if (p.name === "self") {
         cParams.push(p.mode === "mut" ? `${p.ty}* JN_RESTRICT self` : `const ${p.ty}* self`);
       } else if (isStructPtrType(p.ty)) {
         cParams.push(`${mapCType(p.ty)} ${p.name}`);
@@ -86,6 +117,37 @@ export function emitExampleRunnersAndFuzzSuite(
     while (bIdx < exLines.length) {
       const stmt = exLines[bIdx];
 
+      const mDowncast = /^(\}\s*else\s+if|else\s+if|if)\s+([A-Za-z_][A-Za-z0-9_]*)\s+is\s+([A-Za-z_][A-Za-z0-9_]*)\(([A-Za-z_][A-Za-z0-9_]*)\)\s*\{$/.exec(stmt);
+      if (mDowncast && mDowncast[3] in ast.structs) {
+        const [kw, dynVar, targetStruct, bindVar] = [mDowncast[1].trim(), mDowncast[2], mDowncast[3], mDowncast[4]];
+        exPtrVars.add(bindVar);
+        exVarTypes[bindVar] = targetStruct;
+        out.push(
+          `    ${kw} ((${dynVar}.vtable != NULL) && (${dynVar}.vtable->type_id == JN_TYPE_ID_${targetStruct})) {`,
+          `        const ${targetStruct}* ${bindVar} = (const ${targetStruct}*)${dynVar}.data;`,
+        );
+        bIdx += 1;
+        continue;
+      }
+
+      if (stmt.startsWith("if ") && stmt.endsWith("{")) {
+        const ifCond = stmt.slice(3, -1).trim();
+        out.push(`    if (${translateExpr(ifCond, ast, null, null, exPtrVars, exVarTypes)}) {`);
+        bIdx += 1;
+        continue;
+      }
+      if ((stmt.startsWith("} else if ") || stmt.startsWith("else if ")) && stmt.endsWith("{")) {
+        const prefix = stmt.startsWith("} else if ") ? "} else if " : "else if ";
+        out.push(`    ${prefix.trim()} (${translateExpr(stmt.slice(prefix.length, -1).trim(), ast, null, null, exPtrVars, exVarTypes)}) {`);
+        bIdx += 1;
+        continue;
+      }
+      if (stmt === "} else {" || stmt === "else {") {
+        out.push(`    ${stmt}`);
+        bIdx += 1;
+        continue;
+      }
+
       if (stmt.startsWith("while ") && stmt.endsWith("{")) {
         const wCond = stmt.slice("while ".length, -1).trim();
         out.push(`    while (${translateExpr(wCond, ast, null, null, exPtrVars, exVarTypes)}) {`);
@@ -99,7 +161,7 @@ export function emitExampleRunnersAndFuzzSuite(
       }
 
       const mAssertIs = /^assert\(([A-Za-z0-9_]+)\s+is\s+(?:Err\(([A-Za-z0-9_.]+)\)|([A-Za-z0-9_.]+))\)$/.exec(stmt);
-      if (mAssertIs) {
+      if (mAssertIs && !(mAssertIs[3] && mAssertIs[3] in ast.structs)) {
         const vname = mAssertIs[1];
         const errVariant = mAssertIs[2] || mAssertIs[3];
         const expectedTag = translateExpr(errVariant, ast, null, null, exPtrVars, exVarTypes);
@@ -168,15 +230,21 @@ export function emitExampleRunnersAndFuzzSuite(
         }
         const explTy = mDecl[2] ? mDecl[2].trim() : null;
         const rhs = mDecl[3].trim();
-        const cRhs = translateExpr(rhs, ast, null, null, exPtrVars, exVarTypes);
+        let cRhs = translateExpr(rhs, ast, null, null, exPtrVars, exVarTypes);
         const fnPrefix = cRhs.split("(")[0].trim();
         const matchedSpec = Object.values(ast.functions).find((fs) => cFnName(fs) === fnPrefix) ?? null;
         let cTy: string;
         if (explTy) {
           cTy = mapCType(explTy);
-          exVarTypes[vname] = isClosureType(explTy) ? explTy : stripPtrAndOpt(explTy);
+          exVarTypes[vname] = explTy.startsWith("dyn ") || isClosureType(explTy) ? explTy : stripPtrAndOpt(explTy);
           if (isStructPtrType(explTy)) {
             exPtrVars.add(vname);
+          }
+          if (explTy.startsWith("dyn ") && rhs in exVarTypes && exVarTypes[rhs] in ast.structs) {
+            const tname = explTy.slice(4).trim();
+            const argTy = exVarTypes[rhs];
+            const ptrExpr = exPtrVars.has(rhs) ? rhs : `&${rhs}`;
+            cRhs = `((JnDyn_${tname}){ .data = (void*)${ptrExpr}, .vtable = &JnVTable_${tname}_for_${argTy} })`;
           }
         } else if (rhs.startsWith("Arena.new")) {
           cTy = "JnArena";
@@ -213,7 +281,7 @@ export function emitExampleRunnersAndFuzzSuite(
           cTy = "jn_str";
           exVarTypes[vname] = "str";
         } else {
-          cTy = "int32_t";
+          cTy = "int64_t";
         }
         out.push(`    ${cTy} ${vname} = ${cRhs};`);
         bIdx += 1;
@@ -241,7 +309,7 @@ export function emitExampleRunnersAndFuzzSuite(
   out.push("    int _scalar_calls = 0;");
   out.push("    int _stateful_calls = 0;");
   out.push("    int _example_replays = 0;");
-  const scalarTys = new Set(["i64", "i32", "u32", "u16", "u8", "usize", "bool"]);
+  const scalarTys = new Set(["i64", "i32", "i16", "i8", "isize", "u64", "u32", "u16", "u8", "usize", "bool", "char"]);
   for (const fspec of Object.values(ast.functions)) {
     if (
       !fspec.struct_owner &&

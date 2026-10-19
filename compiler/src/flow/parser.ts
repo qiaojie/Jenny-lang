@@ -76,10 +76,18 @@ export function attachJnImplementations(ast: ModuleAST, jnText: string): void {
       continue;
     }
 
-    const mImpl = /^impl\s+(?:[A-Za-z0-9_]+\s+for\s+)?([A-Za-z0-9_]+)\s*\{/.exec(line);
+    const mImpl = /^(?:pub\s+)?impl\s+(?:([A-Za-z0-9_]+)\s+for\s+)?([A-Za-z0-9_]+)\s*\{(\s*\})?$/.exec(line);
     if (mImpl) {
-      const implTarget = mImpl[1];
-      currentImpl = implTarget in ast.structs ? implTarget : null;
+      const traitName = mImpl[1] || null;
+      const implTarget = mImpl[2];
+      if (traitName && !ast.trait_impls.some((ti) => ti.trait_name === traitName && ti.struct_name === implTarget)) {
+        ast.trait_impls.push({ trait_name: traitName, struct_name: implTarget });
+      }
+      if (mImpl[3]) {
+        currentImpl = null;
+      } else {
+        currentImpl = implTarget in ast.structs || implTarget in ast.enums ? implTarget : null;
+      }
       i += 1;
       continue;
     }

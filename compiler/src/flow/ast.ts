@@ -67,6 +67,11 @@ export interface TraitDecl {
   methods: Record<string, FnSpec>;
 }
 
+export interface TraitImplDecl {
+  trait_name: string;
+  struct_name: string;
+}
+
 export interface ExampleBlock {
   title: string;
   body_lines: string[];
@@ -88,6 +93,7 @@ export interface ModuleAST {
   name: string;
   enums: Record<string, EnumDecl>;
   traits: Record<string, TraitDecl>;
+  trait_impls: TraitImplDecl[];
   structs: Record<string, StructDecl>;
   functions: Record<string, FnSpec>;
   examples: ExampleBlock[];
@@ -96,6 +102,18 @@ export interface ModuleAST {
   tolerant_semicolons: number;
   spun_path: string | null;
   spin_bound_diagnostics: Diagnostic[];
+}
+
+export function computeTypeIdHash64(moduleName: string, structName: string): string {
+  const fqName = `${moduleName}::${structName}`;
+  let h = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  const mask64 = 0xffffffffffffffffn;
+  for (let i = 0; i < fqName.length; i++) {
+    h ^= BigInt(fqName.charCodeAt(i) & 0xff);
+    h = (h * prime) & mask64;
+  }
+  return `0x${h.toString(16).toUpperCase().padStart(16, "0")}ULL`;
 }
 
 export function createFieldDecl(
@@ -152,6 +170,7 @@ export function createModuleAST(name = "unnamed"): ModuleAST {
     name,
     enums: {},
     traits: {},
+    trait_impls: [],
     structs: {},
     functions: {},
     examples: [],
