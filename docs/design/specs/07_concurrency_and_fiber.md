@@ -37,7 +37,7 @@
 1. **四种正交派发模式 (`DispatchMode`)**：
    * **`DispatchMode.ThreadPinned`**：严格绑定原宿主线程恢复（适用于 UI 主线程、游戏帧循环、Wasm 单线程宿主，拥有线程独占的 `JnGcHeapDomain`）；
    * **`DispatchMode.StrandSerial`**：逻辑串行队列（Actor/Strand 模式：可在不同物理线程间整体迁移执行，但同一 `SyncContext` 内严格保证 **`active_running <= 1`**，拥有绑定于该 `Strand` 的私有 `JnGcHeapDomain`，天然保护域内所有 `^T` 托管对象免加锁安全读写与独立 GC 回收！）；
-   * **`DispatchMode.WorkStealing`**：多线程工作窃取池（仅允许只含纯值、`String`、`Frozen<T>` 深不可变共享对象、`*T` 独占指针及不含 `^U` 容器的 `Send` 协程，严禁捕获任何 `^T`、`weak ^T` 或满足 `ContainsManaged(T)` 的类型）；
+   * **`DispatchMode.WorkStealing`**：多线程工作窃取池（仅允许只含纯值、`String`、`Shared<T, Mode>` 跨线程同步共享对象、`*T` 独占指针及不含 `^U` 容器的 `Send` 协程，严禁捕获任何 `^T`、`weak ^T` 或满足 `ContainsManaged(T)` 的类型）；
    * **`DispatchMode.DeterministicSim`**：内置虚拟单调时钟 `virtual_clock_ms` 的确定性单步仿真队列（专用于 `@example` 编译期沙箱与确定性重放测试）。
 2. **核心数学不变式与免死锁事件泵 (`drain_ready` / `block_on`)**：
    * `SyncContext` 强制守卫不变式：`invariant (self.mode == DispatchMode.WorkStealing) || (self.active_running >= 0 && self.active_running <= 1)`；
@@ -74,10 +74,10 @@
 | 跨线程传递的数据类型 | 编译期并发检查规则 | 性能与安全收益 |
 | :--- | :--- | :--- |
 | **`*T`（原生唯一所有权指针，不含 `^U`）** | **天然 `Send`（`own` 显式移交）**：若 `ContainsManaged(T) == false`，跨线程传入 `s.spawn(fn[own ptr] ...)` 或写入 `ch.send(own ptr)` 时正式移交所有权，发送方立即丧失访问权。 | **零拷贝、零加锁、零引用计数开销**，在线程间极速传递百万像素缓冲区、音频帧或可变构建完的数据包。 |
-| **`Frozen<T>` 与 `String`（跨线程深不可变共享句柄）** | **天然 `Send + Sync` 且满足 `SharedValue`**：由 `own *T` 单向冻结（`Frozen.new(own ptr)` / `ptr.freeze()`，要求 `ContainsManaged(T) == false` 且无内部可变性）；只暴露只读点号透传（禁止 `mut`/`own` 方法），天然有向无环（DAG），底层采用原生堆 8B `atomic_rc` 确定性回收。 | 支持脱离词法作用域的**常驻多线程/跨 `Strand` Actor 无锁只读共享**（如 RCU 动态配置热更新、路由表、全局只读字典），**100% 免 GC 介入、零 STW、零数据竞争**。 |
+| **`Shared<T, Mode>` 与 `String`（跨线程四态同步共享句柄）** | **天然 `Send + Sync` 且满足 `SharedValue`**：由 `own *T` 单向升级（要求 `ContainsManaged(T) == false`），以标准第 2 泛型参数指定同步策略（省略默认 `Mode = ReadOnly`，以及 `RwLock`、`Mutex`、`Atomic`），底层采用原生堆单次紧凑分配 `[strong_rc:u32\|weak_rc:u32 \| sync_word \| T]`，100% 脱离 Immix GC。 | 彻底消灭 Rust `Arc<RwLock<T>>` / `Arc<Mutex<T>>` 双层装箱套娃；既支持常驻多线程无锁只读共享（`Shared<T>`），又支持一写多读、独占互斥与遗留系统 1:1 平滑移植。 |
 | **结构化只读切片与不可变原生借用 (`[]T` / `str` / `x: *T`)** | **天然 `Sync`（结构化作用域内只读共享）**：在 `FiberScope` 或 `ScopedThreadScope` 词法屏障内，允许多个工作窃取子任务并发只读借用父栈上的只读切片 `[]T`、`str` 或不含 `^U` 的 `*T` 树。 | 无需加锁与引用计数即可在同作用域多线程间零拷贝共享数据分片或只读树。 |
 | **所有 `^T` / `weak ^T` 托管引用及含托管复合体 (`ContainsManaged(T) == true`)** | **全量 `!Send` 且 `!Sync`（`E0704_MANAGED_HEAP_CROSS_THREAD_SEND`，严格绑定 `ThreadPinned` / `StrandSerial` 私有 `JnGcHeapDomain`）**！无论 `^T` 字段是 `val` 还是 `var`，编译器一律静态禁止任何 `^T`、`weak ^T`、`Vec<^T>` 或含 `^U` 的 `*T` 跨线程发送、共享或进入 `WorkStealing` 池。 | 1. 彻底堵死多线程并发读写同一托管堆对象导致的数据竞争；<br>2. 保证每个 `JnGcHeapDomain` 的句柄池（`root_rc++`/`--`）、`composite_roots` 双链表与 Immix 回收器 **100% 免锁、无原子指令、无全局 STW**！ |
-| **跨 `Strand` / 跨线程状态协同 (`Channel` vs 底层基础设施锁)** | **95% 业务代码零线程锁（Lock-Free by Construction）**：因为普通可变对象（`*T` 独占、`^T` 单域隔离）在类型系统层面被禁止跨线程并发可变共享，业务层直接通过 `BoundedChannel` 移交 `own *T` / `Frozen<T>` 或投递给 `StrandSerial` Actor 串行修改，**从根源上无需手写业务线程锁**；仅 5% 底层运行时基建（如实现 `Channel` 队列、工作窃取池、C FFI 硬件回调、`FiberScope`/`static` 共享计数器）才按需使用 `std::thread::sync` / `std::fiber::sync`。 | 彻底终结传统语言中 `Arc<Mutex<Node>>` 满天飞的锁争用与 AB-BA 死锁温床。 |
+| **跨 `Strand` / 跨线程状态协同 (`Channel` vs `Shared<T, Mode>`)** | 新建 AI 原生业务优先走 `BoundedChannel`（移交 `own *T` / 只读 `Shared<T>`）或 `StrandSerial` Actor 串行无锁修改；跨线程共享可变状态或移植遗留系统则统一走 **`Shared<T, RwLock>` / `Shared<T, Mutex>` / `Shared<T, Atomic>`**（强制经过受检同步原语与四道防死锁检验，严禁无保护裸改字段）。 | 兼顾新建系统的无锁高吞吐与 C++/Java/Go/Rust 遗留系统的 1:1 模块化平滑迁移。 |
 
 ---
 
@@ -106,6 +106,139 @@
 | **2. `std::thread::os_thread`**<br>*(1:1 内核线程与拓扑)* | • `OsThread`、`ThreadBuilder`（栈大小、优先级、`pin_to_core(cpu_id)` 物理核绑定）<br>• `ScopedThreadScope`（结构化借用父栈）<br>• `ThreadLocal<T>` | `pthread_create` + `sched_setaffinity` + `__thread` | `CreateThread` + `SetThreadAffinityMask` + `FlsAlloc` | `pthread_create` + `thread_policy_set` | 支撑硬实时线程独占物理核及 Immix GC / Scratch Arena 的线程局部存储（TLS） |
 | **3. `std::thread::sync`**<br>*(进程内 OS 原生同步)* | • `Futex` (`wait_u32`, `wake_one`, `wake_all`)<br>• `SpinLock<T>`、`OsMutex<T>`（支持 `PriorityInherit`）、`OsRwLock<T>`<br>• `OsCondvar`（强制单调时钟 `Duration`）、`OsOnce`、`OsBarrier` | `futex` + `pthread_mutex_t` (`PTHREAD_PRIO_INHERIT`) + `CLOCK_MONOTONIC` | `WaitOnAddress` + `SRWLOCK` / `CONDITION_VARIABLE` + `INIT_ONCE` | `__ulock_wait` + `os_unfair_lock` / `pthread_mutex_t` | 1. 支持 `.as_raw_os_ptr()` 零胶水直传 C FFI；<br>2. 优先级继承防止硬实时线程反转；<br>3. 强制绑定单调时钟免疫 NTP 回拨卡死 |
 | **4. `std::thread::os_sync`**<br>*(内核句柄与跨进程同步)* | • **`OsEvent`**（OS 线程 $\leftrightarrow$ Fiber 异步 Reactor 唤醒桥接）<br>• `OsSemaphore` / `NamedSemaphore`<br>• **`RobustNamedMutex`**（跨进程崩溃自动恢复锁）<br>• `FileAdvisoryLock` | **`eventfd`** + `sem_open` + `pthread_mutex_t` (`PROCESS_SHARED \| ROBUST`) + `flock` | **`CreateEventW`** + `CreateSemaphoreW` + Named `CreateMutexW` (`WAIT_ABANDONED`) + `LockFileEx` | `EVFILT_USER` + `sem_open` + `flock` | 1. `OsEvent` 既可阻塞 `wait()` 又可注册进 `std::fiber` 进行 `.await`；<br>2. `RobustNamedMutex` 在持锁进程崩溃时返回 `Err(SyncError.OwnerAbandoned)`，根绝跨进程死锁 |
+
+### 5.2 跨线程四态同步共享基础设施 (`Shared<T, Mode = ReadOnly>`) 与遗留系统 1:1 移植范式
+
+在 Rust 中，“跨线程引用计数生命周期（`Arc<T>`）”与“跨线程修改同步（`Mutex<T>` / `RwLock<T>`）”被拆分为两层，导致代码中充斥着 `Arc<RwLock<HashMap<K, Arc<Mutex<V>>>>>` 的双层套娃与二次装箱。
+
+Jenny 在不引入任何特殊泛型关键字的前提下，采用**标准双泛型参数 `Shared<T, Mode = ReadOnly>`**，将 **「只读（`ReadOnly`）」、「一写多读（`RwLock`）」、「独占互斥（`Mutex`）」、「硬件原子（`Atomic`）」** 四种跨线程同步模式与 8B 原子引用计数头 `[strong_rc: u32 | weak_rc: u32]` 紧凑内联于单次原生堆分配中（100% 脱离 Immix GC，配套 `WeakShared<T, Mode>` 破除跨线程环引用）：
+
+#### 1. 四种单一同步策略与混合大结构体代码示例
+
+```jenny
+// ============================================================================
+// 模式 1：只读共享 Shared<T>（省略第 2 参数，默认为 Shared<T, ReadOnly> —— 0 锁开销）
+// ============================================================================
+pub struct AppConfig {
+    pub host: String,
+    pub port: i64 = 8080,
+    pub max_workers: i64 = 16
+}
+
+impl AppConfig {
+    pub fn is_valid_port(self) -> bool {
+        return self.port > 0 && self.port < 65536
+    }
+}
+
+pub fn demo_read_only() -> i64 {
+    var raw = *AppConfig { host: "0.0.0.0", port: 9000, max_workers: 8 }
+    // 通过 own 消费独占指针，单向冻结为只读跨线程句柄
+    val cfg: Shared<AppConfig> = Shared.new(own raw)
+
+    // 拷贝自动织入 atomic_rc++；点号直接透传只读字段与只读 self 方法，0 锁开销！
+    val worker_cfg = cfg
+    if worker_cfg.is_valid_port() {
+        return worker_cfg.port
+    }
+    // ❌ 编译期拦截 E0106：只读 Shared<T> 严禁修改普通字段或调用 mut self 方法
+    // worker_cfg.port = 8081
+    return 0
+}
+
+// ============================================================================
+// 模式 2：一写多读共享 Shared<T, RwLock>（内联读写锁，单次堆分配零套娃）
+// ============================================================================
+pub struct RouteTable {
+    pub version: i64 = 1,
+    pub routes: HashMap<i64, i64>
+}
+
+pub fn demo_rw_shared() -> i64 ! SyncError
+    effects [Sync]
+{
+    var init_table = *RouteTable { version: 1, routes: HashMap.with_capacity(64)! }
+    val table: Shared<RouteTable, RwLock> = Shared.new_rw(own init_table)
+
+    // 多读线程并发进入：闭包参数 t 为默认只读借用
+    val ver = table.read(fn(t: RouteTable) -> i64 => t.version)?
+
+    // 单写线程独占进入：闭包参数 mut t 为原地修改借用
+    table.write(fn(mut t: RouteTable) -> void => {
+        t.version += 1
+        t.routes.insert(443, 8443)!
+    })?
+    return ver
+}
+
+// ============================================================================
+// 模式 3：独占互斥共享 Shared<T, Mutex>（自动接入四道防死锁与双锁全序 lock_pair）
+// ============================================================================
+pub struct Account {
+    pub id: i64,
+    pub balance: i64
+}
+
+pub fn transfer(from: Shared<Account, Mutex>, to: Shared<Account, Mutex>, amount: i64) -> bool ! SyncError
+    effects [Sync]
+{
+    // 按底层堆块内存地址升序依次加锁，100% 免疫 AB-BA 死锁（同地址立即返回 AliasedSameLock）
+    return Shared.lock_pair(from, to, fn(mut a: Account, mut b: Account) -> bool => {
+        if a.balance < amount { return false }
+        a.balance -= amount
+        b.balance += amount
+        return true
+    })?
+}
+
+// ============================================================================
+// 模式 4：原子共享 Shared<T, Atomic>（标量/枚举无锁硬件原子操作）
+// ============================================================================
+pub fn demo_atomic_shared() -> i64
+    effects [Sync]
+{
+    val counter: Shared<i64, Atomic> = Shared.new_atomic(0)
+    counter.fetch_add(1, MemoryOrder.Relaxed)
+    return counter.load(MemoryOrder.Acquire)
+}
+
+// ============================================================================
+// 模式 5：遗留系统混合大结构体（在只读 Shared<Service> 内按字段粒度组合 4 种策略）
+// ============================================================================
+pub struct ServerEngine {
+    pub worker_threads: i64 = 16,               // 1. 普通只读字段：直接无锁读取
+    pub active_conns: Atomic<i64>,              // 2. 硬件原子字段：lock xadd 无锁增减
+    pub route_map: RwLock<HashMap<i64, i64>>,   // 3. 细粒度一写多读字段
+    pub session_lru: Mutex<LruCache>            // 4. 细粒度独占互斥字段
+}
+
+pub fn handle_request(engine: Shared<ServerEngine>, route_id: i64) -> i64 ! SyncError
+    effects [Sync]
+{
+    val max_thr = engine.worker_threads
+    engine.active_conns.fetch_add(1, MemoryOrder.Relaxed)
+
+    val port = engine.route_map.read(fn(routes: HashMap<i64, i64>) -> i64 => {
+        return routes.get_or_default(route_id, 80)
+    })?
+
+    engine.session_lru.lock(fn(mut cache: LruCache) -> void => {
+        cache.put(route_id, port)!
+    })?
+    return port + max_thr
+}
+```
+
+#### 2. 遗留系统（C++ / Rust / Go / Java）跨语言 1:1 机械化移植对照表
+
+| 遗留系统并发与内存模式 | Jenny 1:1 映射类型 | 编译期与运行期安全保证 |
+| :--- | :--- | :--- |
+| 单线程 / Actor 内复杂可变图 (`Rc<RefCell<T>>` / 单线程指针图) | **`^T` + `weak ^T`** | 0 锁、0 原子指令，95% 单父/双向树 $O(1)$ 确定性释放 + Immix GC 兜底 |
+| 跨线程移交唯一所有权数据 (`std::unique_ptr<T>` / `Box<T>`) | **`own *T`** | 8B 指针零拷贝过户，发送方后续误用立即报 `E0201` |
+| 跨线程共享只读配置 / 快照 (`Arc<Config>` / `shared_ptr<const T>`) | **`Shared<T>`** *(默认 `ReadOnly`)* | 普通字段 100% 冻结只读（改字段报 `E0106`），原生堆原子 RC 确定性回收 |
+| 跨线程一写多读对象 (`Arc<RwLock<T>>` / `sync.RWMutex`) | **`Shared<T, RwLock>`** | 单次堆分配，闭包限定读/写借用作用域，静态禁止跨 `.await` 持锁（`E0705`） |
+| 跨线程独占互斥对象 (`Arc<Mutex<T>>` / `shared_ptr<T>` + `mutex`) | **`Shared<T, Mutex>`** | 单次堆分配，自动接入 `Shared.lock_pair`、`E0707` 重入拦截与等待图死锁环检测 |
+| 跨线程混合状态大服务 (`struct Server { Config; atomic; Mutex; ... }`) | **`Shared<Server>`**（内嵌 `Atomic<F>` / `RwLock<F>` / `Mutex<F>` 字段） | 只读字段 0 开销直读，可变字段强制经过细粒度原子或锁守卫，无需重构遗留架构 |
 
 ---
 

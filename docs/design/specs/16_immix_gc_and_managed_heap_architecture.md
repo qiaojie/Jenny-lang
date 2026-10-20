@@ -51,7 +51,7 @@ flowchart LR
 
 ### 1.2 逻辑堆域私有不变量（`ThreadPinned` / `StrandSerial`）与无条件 `!Send` 铁律 (`E0704`)
 * **堆域绑定（`JnGcHeapDomain`）与零原子开销**：`JnGcHandlePool` 与 `JnImmixHeap` 统称为一个 **逻辑堆域实例 (`JnGcHeapDomain`)**，为单个 **`ThreadPinned` OS 线程**或单个 **`SyncContext.StrandSerial` 逻辑串行域**私有（当某条 OS 工作线程恢复执行某个 `StrandSerial` 纤程时，线程本地指针 `tls_gc_domain` 自动切换指向该 `StrandSerial` 的专属 `JnGcHeapDomain`）。因此，`root_rc++ / --`、空闲句柄弹出与 Immix 洞内碰撞分配全部使用**普通非原子指令**，且 `jn_immix_collect()` 仅在当前堆域自身的 `effects [AllocGC]` 分配安全点同步触发，无需跨线程信号中断（Stop-The-World）。
-* **所有 `^T`、`weak ^T` 与 `ContainsManaged(T)` 类型无条件 `!Send`（`E0704`）**：因为 32 位句柄索引（含 `weak ^T` 的 `{ handle_idx, gen }`）与 8B Immix 裸指针均严格绑定于所属的私有 `JnGcHeapDomain`，**所有 `^T`、`weak ^T` 类型及内部传递性包含它们的复合类型（无论字段是只读 `val` 还是可变 `var`）一律静态标记为无条件 `!Send`**（禁止跨 `WorkStealing` 多线程池通道发送或被跨线程任务捕获，违者静态报 **`E0704`**）；跨线程传递数据的唯一合法路径是移交不含托管引用的独占 `own *T`、纯值 `T`、不可变原子 RC 的 `String`，或通过 **`Frozen.new(own *T)` / `ptr.freeze()` 单向冻结而成的跨线程深不可变共享句柄 `Frozen<T>`**（因冻结对象 100% 天然有向无环 DAG，直接驻留于原生堆并采用 8B `atomic_rc` 确定性回收，与任何线程的 `JnGcHeapDomain` 完全解耦）。
+* **所有 `^T`、`weak ^T` 与 `ContainsManaged(T)` 类型无条件 `!Send`（`E0704`）**：因为 32 位句柄索引（含 `weak ^T` 的 `{ handle_idx, gen }`）与 8B Immix 裸指针均严格绑定于所属的私有 `JnGcHeapDomain`，**所有 `^T`、`weak ^T` 类型及内部传递性包含它们的复合类型（无论字段是只读 `val` 还是可变 `var`）一律静态标记为无条件 `!Send`**（禁止跨 `WorkStealing` 多线程池通道发送或被跨线程任务捕获，违者静态报 **`E0704`**）；跨线程传递数据的唯一合法路径是移交不含托管引用的独占 `own *T`、纯值 `T`、不可变原子 RC 的 `String`，或通过 **`Shared<T, Mode = ReadOnly>`（`Shared.new(own *T)` / `Shared.new_rw(own *T)` / `Shared.new_mutex(own *T)` / `Shared.new_atomic(val)`）构建的跨线程四态同步共享句柄**（直接驻留于原生堆并采用 8B `[strong_rc:u32|weak_rc:u32]` 原子计数确定性回收，与任何线程的 `JnGcHeapDomain` 完全解耦）。
 
 ### 1.3 为什么 `^T` 语法不拆分为 `rc` 与 `gc`（而采用 2-bit `HEAP_STATE` + `weak ^T`）？
 

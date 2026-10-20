@@ -26,7 +26,7 @@
 | **`T`** | **内联值 / 视图 (Value / View)** | 调用栈 (Stack) 或直接内联于父容器内部 | 纯值类型按位拷贝（`TrivialCopy`）；若内部包含 `*U` 字段则具备唯一所有权属性（`UniqueMove`） | 基础标量、小型向量（`Vec3`）、不可变 SSO `String`、切片视图（`[]T` / `str`） |
 | **`*T`** | **原生独占指针 (Native Box Pointer)** | **Native Heap**（全局 `mimalloc`、自定义 `*in(arena)` 或 Wasm Linear Memory） | **唯一所有权（Single-Owner）**。离开词法作用域自动触发 `drop()` 并立即释放内存 | C 语言结构体零拷贝映射、音视频/图形缓冲区、硬实时零 GC 路径、跨线程 `own` 零拷贝移交 |
 | **`^T`** | **托管共享句柄 (Managed Shared Handle)** | **Managed Heap**（逻辑堆域私有 Immix GC + 2-bit 单父树级联释放，或 WasmGC `structref`） | **单域内多所有者自由共享**（无条件 `!Send`）。配套 `weak ^T` 代际弱引用，天然支持图结构与双向树 | 单线程/单 `Strand` Actor 内复杂业务领域图/树、UI 状态树、观察者列表 |
-| **`Frozen<T>`**<br>*(标准库冻结句柄)* | **跨线程深不可变共享句柄 (Frozen Shared Handle)** | **Native Heap**（8B `atomic_rc` 头 + 原生载荷，100% 脱离 Immix GC） | **由 `own *T` 单向冻结而成（`p.freeze()` / `Frozen.new(own p)`），深不可变只读共享（`SharedValue + Send + Sync`）** | 跨常驻线程/跨 Actor 零拷贝共享只读配置表（RCU）、路由表、全局只读资产树 |
+| **`Shared<T, Mode>`**<br>*(标准库跨线程句柄)* | **跨线程同步共享句柄 (Cross-Thread Shared Handle)** | **Native Heap**（8B 原子 RC 头 `[strong_rc:u32\|weak_rc:u32]` + 可选内联锁字 + 原生载荷，100% 脱离 Immix GC） | **由 `own *T` 单向升级而成（`SharedValue + Send + Sync`）**，支持四种同步策略：**默认 `ReadOnly`（`Shared<T>`）**、**`RwLock`（一写多读）**、**`Mutex`（独占互斥）**、**`Atomic`（硬件原子）** 及配套 `WeakShared<T, Mode>` | 跨常驻线程共享只读配置（RCU）、一写多读路由表、多核并发状态机及 C++/Java/Go/Rust 遗留系统 1:1 移植 |
 
 ---
 
@@ -272,7 +272,7 @@ pub fn parse_expr(mut arena: BumpArena, src: str) -> *in(arena) AstNode {
 
 ### 6.3 法则三：`*T` 独占堆、`SharedValue` 共享值全生命周期管理、跨堆隔离 (`E0208`) 与全量值结构体自动 RAII
 
-`*T`（原生独占堆对象，以及内部持有 `*U` 的满足 $\text{UniqueMove}(\tau)$ 的栈值结构体）遵循 **“单一所有权（Single-Owner） + 显式 `own` 接力转移 + 编译期 CFG 控制流自动织入析构（Zero-RC / Zero-GC）”**；而 `String`、`Frozen<T>`（跨线程深不可变冻结共享句柄）与 `^T`（以及仅含 `TrivialCopy` 与 `SharedValue` 字段的业务结构体）满足 **$\text{SharedValue}(\tau)$**，遵循 **“默认赋值自动 `retain` 共享（零 `E0211` 报错） + 显式 `own` 零 RC 移动 + 作用域出口自动 `release`”**，两者统一纳入 $\text{NeedsDrop}(\tau)$ 的五阶段确定性生命周期管理：
+`*T`（原生独占堆对象，以及内部持有 `*U` 的满足 $\text{UniqueMove}(\tau)$ 的栈值结构体）遵循 **“单一所有权（Single-Owner） + 显式 `own` 接力转移 + 编译期 CFG 控制流自动织入析构（Zero-RC / Zero-GC）”**；而 `String`、`Shared<T, Mode>`（跨线程同步共享句柄，默认 `Mode = ReadOnly`）与 `^T`（以及仅含 `TrivialCopy` 与 `SharedValue` 字段的业务结构体）满足 **$\text{SharedValue}(\tau)$**，遵循 **“默认赋值自动 `retain` 共享（零 `E0211` 报错） + 显式 `own` 零 RC 移动 + 作用域出口自动 `release`”**，两者统一纳入 $\text{NeedsDrop}(\tau)$ 的五阶段确定性生命周期管理：
 
 #### 1. `*T` 与 `NeedsDrop` 变量从诞生到销毁的五阶段状态机 ($\sigma(x)$)
 
@@ -307,11 +307,14 @@ Jenny 采用 **“显式定制钩子 `pub fn drop(own self)` + 字段状态感�
 4. **禁止含宿主阻塞副作用的 `drop` 进入 GC 托管堆、Arena 或 `static`（`E0213_SCOPED_RESOURCE_IN_GC_HEAP`）**：
    * 若结构体定制的 `fn drop(own self)` 声明了宿主 I/O 或同步副作用 `effects [IO | FileSystem | Net | Process | Sync]`，编译器自动将其推导为 `@scoped` 线性系统资源，**静态禁止将其分配为 `^T` 托管对象、装入 `^T` 字段、分配在 Arena 或声明为模块级 `static`**（防止 GC 清扫线程阻塞死锁或进程退出漏刷盘）。
 5. **错误载荷移动语义与丢弃自动清理（`T ! E` & `AnyError`）**：
-   * `raise` 与 `?` 传播的 16 字节错误值严格遵循 `own` 移动语义（冒泡期间 0 RC 波动）；当携带 `UniqueMove`、`String`、`Frozen<T>` 或 `^T` 的错误在错误处理分支中被捕获且未重新 `raise` 时，编译器在分支末尾自动调用 `__jn_error_registry[code].drop_payload_fn` 释放错误载荷。
-6. **跨线程深不可变冻结共享句柄（`Frozen<T>` —— 天然有向无环 DAG，100% 免 GC 纯原子引用计数）**：
-   * **单向不可逆冻结创建**：在单线程内使用独占可变 `*T` 完成数据构造后，通过消费唯一所有权的 `val f: Frozen<T> = Frozen.new(own box_ptr)`（或内置方法 `box_ptr.freeze()`）将其单向冻结为 `Frozen<T>`（原变量 `box_ptr` 立即置为 `Moved`）；
-   * **天然无环定理（DAG by Construction）与零 GC 耦合**：因为对象在冻结瞬间已封闭一切可变写入入口，它只能指向比它更早创建的不可变数据，**在数学上 100% 不可能形成引用环（Cycle）**！因此 `Frozen<T>` 直接驻留于原生堆（8B `atomic_rc` 头 + `T` 载荷），与线程私有的 Immix GC 堆及 `JnGcHandlePool` **100% 物理隔离（0 STW、0 句柄槽占用）**；
-   * **准入条件与只读点号透传**：要求 $\neg\text{ContainsManaged}(T)$（内部不含 `^U` 或 `weak ^U`，否则报 `E0704`）且不含同步锁/内部可变性原语；编译器内置支持对 `f: Frozen<T>` 直接通过点号 `.` 读取 `T` 的字段或调用 `T` 的只读 `self` 方法（静态禁止字段赋值与 `mut self` / `own self` 方法调用），并作为 `SharedValue + Send + Sync` 自动织入 `jn_frozen_retain` / `jn_frozen_release(ptr, __T_destroy)`。
+   * `raise` 与 `?` 传播的 16 字节错误值严格遵循 `own` 移动语义（冒泡期间 0 RC 波动）；当携带 `UniqueMove`、`String`、`Shared<T, Mode>` 或 `^T` 的错误在错误处理分支中被捕获且未重新 `raise` 时，编译器在分支末尾自动调用 `__jn_error_registry[code].drop_payload_fn` 释放错误载荷。
+6. **跨线程四态同步共享句柄（`Shared<T, Mode = ReadOnly>` —— 消除 `Arc<Mutex<T>>` 套娃，100% 免 GC 原生原子 RC）**：
+   * **零新语法特例（标准双泛型参数）**：`Shared<T, Mode>` 以第二个泛型参数显式标记跨线程并发同步策略（省略时默认 `Mode = ReadOnly`，即 `Shared<T>`），底层将 8B 原子计数头 `[strong_rc: u32 | weak_rc: u32]`、策略同步字与载荷 `T` **单次紧凑分配于原生堆**（0 二次装箱，与线程私有 Immix GC 100% 物理隔离，要求 $\neg\text{ContainsManaged}(T)$，否则报 `E0704`）：
+     1. **`Shared<T>`（默认 `ReadOnly` 只读冻结共享，0 锁开销）**：通过 `Shared.new(own box_ptr)`（或 `box_ptr.share()`）将独占 `*T` 单向冻结为只读共享句柄；支持直接通过点号 `.` 无锁读取 `T` 的普通只读字段与只读 `self` 方法（禁止修改普通字段或调用 `mut self` / `own self` 方法，违者报 `E0106`）；若 `T` 内部显式声明了字段级同步包装器（`Atomic<F>` / `AtomicI64`、`RwLock<F>`、`Mutex<F>`），因这些包装器的 `.fetch_add(self)` / `.read(self, ...)` / `.lock(self, ...)` 接收者为只读 `self`（带 `effects [Sync]`），允许在 `Shared<T>` 下直接点号调用，完美支撑遗留系统混合大结构体（如 `Shared<ServerEngine>`）；
+     2. **`Shared<T, RwLock>`（一写多读共享）**：通过 `Shared.new_rw(own box_ptr)` 创建，内嵌 OS 读写锁字；提供 `.read(self, fn(t: T) -> R) -> R ! SyncError`（多核并发只读借用）与 `.write(self, fn(mut t: T) -> R) -> R ! SyncError`（独占原地修改）；
+     3. **`Shared<T, Mutex>`（独占互斥共享）**：通过 `Shared.new_mutex(own box_ptr)` 创建，内嵌互斥锁字与锁层级元数据；提供 `.lock(self, fn(mut t: T) -> R) -> R ! SyncError` 与双锁地址全序原子获取 `Shared.lock_pair(a, b, fn(mut x, mut y) -> R)`，全自动接入模块七四道防死锁体系（`E0705` 跨 `.await` 持锁拦截、`E0707` 同线程重入拦截、`LockLevel` 校验与 $<30\text{ns}$ 等待图死锁环检测）；
+     4. **`Shared<T, Atomic>`（无锁硬件原子共享）**：通过 `Shared.new_atomic(val)` 创建（要求 `T` 为 $\le 8\text{B}$ `TrivialCopy` 标量/枚举），提供 `.load` / `.store` / `.swap` / `.compare_exchange` / `.fetch_add`；
+   * **自動生命周期与跨线程弱引用 (`WeakShared<T, Mode>`)**：`Shared<T, Mode>` 满足 `SharedValue + Send + Sync`（赋值自动织入 `jn_shared_retain`，`own` 零计数转移，退出作用域织入 `jn_shared_release`）；当 `Shared<Node, Mutex>` / `Shared<Node, RwLock>` 构造跨线程父子双向图时，提供 8B `WeakShared<T, Mode>`（`s.downgrade()` / `w.upgrade() -> Shared<T, Mode>?`）利用 `weak_rc: u32` 破除跨线程引用计数环。
 
 ---
 
