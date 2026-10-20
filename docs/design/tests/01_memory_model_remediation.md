@@ -192,7 +192,15 @@
   ```
 * **规范修补条文**：
   1. **GC 堆派生视图跨安全点禁令（`E0215_GC_VIEW_ACROSS_SAFEPOINT`）**：若视图变量 $v$（满足 $\text{IsView}(\text{Type}(v))$）的溯源集合 $\text{Origin}(v)$ 中包含任何满足 $\text{GcTrace}(\tau)$ 的变量（如 `^T` 托管对象或可能驻留 GC 堆的 `String`），则在 $v$ 的活跃区间 $\text{Live}(v)$ 内的任意程序点 $p$，**严禁执行任何具有 `effects [AllocGC]` 的分配或函数调用**（违者报 **`E0215_GC_VIEW_ACROSS_SAFEPOINT`**，引导 AI 将视图读取移至分配之后、提前提取标量结果、或克隆为独立 `String`）。
-  2. **24B SSO `String` 长文本模式的句柄池接入**：明确 24 字节不可变 `String`（`JnString`）在长文本模式（`len > 22`）下，其结构体内部存储的是 **`JnGcHandle` 32 位句柄槽位索引**（而非裸 Immix 指针）：拷贝长模式 `String` 时自动调用 `jn_gc_handle_retain(h)`，销毁时调用 `jn_gc_handle_release(h)`（由于 `String` 永不含有指向其他对象的内部指针，其 `HEAP_ESCAPED` 恒为 `0`，一旦最后一个 `String` 副本离开作用域，`root_rc` 归零即刻 $O(1)$ 确定性释放长文本占用的 Immix 行！）。
+  2. **16B 四态编码 SSO `String` 对称位域布局与双轨切片安全（`slice` vs `sub_string`）**：
+     * `String`（`JnString`）由原 24B 压缩为 **16 字节（128-bit，与 `str` 等宽，双寄存器传递，64B 缓存行精确对齐 4 个元素）**，最高 2 位 `tag : 2`（Bits `126..127`）4 个编码值 100% 满载区分四种形态：
+       1. **`static_mode` (`tag == 0b00`)**：`{ ro_ptr: 64, len: 62, tag: 2 }` —— 与 `str` 二进制位 100% 同构（0 指令转换，0 RC）；
+       2. **`heap_full_mode` (`tag == 0b01`)**：`{ ptr: 64, len: 62, tag: 2 }` —— 堆共享完整母串，头部 `JnStrHeapHdr { rc, hash_cache }` 恒位于 `((JnStrHeapHdr*)ptr) - 1`（`ptr - 8`），独享 `hdr->hash_cache` $O(1)$ 幂等哈希缓存；
+       3. **`sso_mode` (`tag == 0b10`)**：`{ inline_bytes[15]: 120, len: 4, reserved: 2, tag: 2 }` —— $0\sim 15$ 字节 100% 栈内联零堆分配；
+       4. **`heap_slice_mode` (`tag == 0b11`)**：`{ ptr: 64, len: 31, hdr_offset: 31, tag: 2 }` —— 堆共享引用计数子串，`len` 与 `hdr_offset` 严格对称各占 `31 bits`（上限同为 `2GiB`），通过 `ptr - hdr_offset` 定位母块 `hdr` 维护 `rc`，且求哈希时因 `tag == 0b11` 不触碰母串 `hdr->hash_cache`，彻底杜绝母子串哈希污染！
+     * **双轨切片防悬垂**：
+       * `s.slice(start, len) -> str` 返回借用视图（冻结 `s` 报 `E0202`；默认只读借用形参 `s: String` 传 `const JnString*` 保证 SSO 栈内地址有效；禁止从局部/`own`/临时右值 `String` 切出逃逸 `str` 报 `E0207`）；
+       * `s.sub_string(start, len, detach: bool = false) -> String` 返回拥有型子串（`len <= 15` 自动进 SSO 脱钩；`len > 15` 时默认 `detach = false` 在 `< 2GiB` 范围内通过 `hdr_offset + start` 与 `hdr->rc++` 零拷贝返回 `0b11` 共享子串；若显式传 `detach: true` 或对 $>2\text{GiB}$ 超大字符串切片超出 31-bit 阈值，则自动独立分配拷贝为 `0b01` 完整母串，从而无死角支持 62-bit 任意超大字符串）。
 
 ---
 

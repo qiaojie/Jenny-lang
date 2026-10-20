@@ -111,13 +111,69 @@ pub fn safe_read_u32_le(buf: []u8, offset: i64) -> u32 ! CodecError {
 * 所有的字符串字面量（如 `"hello"`）静态驻留于只读数据段（`.rodata`），其类型既是 `str`，也可零分配直接构造为 `String`。
 * 函数参数若仅需读取文本，**规范标准写法一律使用 `str`**（`String` 可零成本自动隐式降级为 `str`）。
 
-### 2.2 `String`（24 字节 SSO 不可变拥有型字符串）
-* **不可变值语义（`TrivialCopy` 级体验）**：`String` 一旦创建内容不可原地修改。赋值给新变量或传参时**绝不触发 Move 失效**，原变量依然可用。
-* **24 字节三态内联布局（Small String Optimization, SSO）**：
-  1. **小字符串（长度 $\le 23$ 字节）**：直接将 UTF-8 字节与 1 字节长度标记内联存储在 24 字节栈空间内，**零堆分配、零指针跳转、直接按位拷贝**！
-  2. **静态字面量（Static Literal）**：存储指向 `.rodata` 的指针与长度，零堆分配、零析构开销。
-  3. **长字符串（长度 $> 23$ 字节）**：指向带原子引用计数（或托管堆）的不可变 UTF-8 共享字节块；复制 `String` 仅增加轻量级共享计数或拷贝句柄，零内存复制。
-* **高频构建与修改**：当需要循环拼接或原地修改字节时，使用标准库的 `StringBuf` / `FmtBuffer`（位于 `std::str::{string_buf, fmt}`），构建完毕后调用 `.to_sso_string()` 零拷贝或内联转为 24 字节 `String`。
+### 2.2 `String`（16 字节四态编码 SSO 不可变拥有型字符串）
+* **不可变值语义与双寄存器 16B 对齐**：`String` 一旦创建内容不可原地修改，赋值给新变量或放入结构体时**绝不触发 Move 失效**。物理大小严格压缩为 **16 字节（128-bit，与 `str` 完全等宽）**，在 `x86_64` / `aarch64` 上 100% 通过两个 64 位寄存器（或单条 128-bit SIMD 寄存器）传参与返回，且每条 64B CPU 缓存行精确对齐存放 4 个 `String`（零跨行撕裂）。
+* **16 字节四态位域布局（Four-Tag Bit-Field Layout，最高 2 位 `tag : 2` 统一对齐于 Bits `126..127`）**：
+  ```c
+  #define JN_STR_TAG_STATIC      0x0U          /* 0b00: 形态 1 —— 静态只读字面量 (.rodata) */
+  #define JN_STR_TAG_HEAP_FULL   0x1U          /* 0b01: 形态 2 —— 堆共享完整母串 (62-bit len，hdr 恒在 ptr-8，启用 hash_cache) */
+  #define JN_STR_TAG_SSO         0x2U          /* 0b10: 形态 3 —— 栈内联小字符串 (0..15 字节) */
+  #define JN_STR_TAG_HEAP_SLICE  0x3U          /* 0b11: 形态 4 —— 堆共享引用计数子串 (< 2GiB 零拷贝共享，禁用母串 hash_cache) */
+  #define JN_STR_SLICE_LIMIT     0x80000000ULL /* 2^31 = 2GiB：超出此偏移或长度的子串自动退化为 detach=true (0b01 完整母串) */
+
+  typedef struct JnStrHeapHdr {
+      uint32_t rc;          /* 引用计数 (母串 0b01 与所有子串 0b11 共同维护，归零当场释放) */
+      uint32_t hash_cache;  /* 仅归完整母串 (0b01) 读写缓存的 32-bit 哈希值 (0 表示未计算；确定性幂等写) */
+      /* 紧随其后为 UTF-8 字节数组 uint8_t data[...] */
+  } JnStrHeapHdr;           /* 8 Bytes (位于整个堆块起始处) */
+
+  typedef union JnString {
+      struct { uint64_t word0; uint64_t word1; } raw;
+
+      /* 形态 1 (tag == 0b00)：静态 .rodata 字面量模式
+       * - 与 str { ptr, len } 二进制位 100% 完全同构（0 指令转换）！ */
+      struct {
+          const uint8_t* ro_ptr;          /* 64 bits: 指向 .rodata 段首字节 */
+          uint64_t       len : 62;        /* 62 bits: 字节长度 */
+          uint64_t       tag : 2;         /*  2 bits: 0b00 (JN_STR_TAG_STATIC) */
+      } static_mode;
+
+      /* 形态 2 (tag == 0b01)：堆共享完整母串模式 (> 15 字节)
+       * - 头部恒位于 ((JnStrHeapHdr*)ptr) - 1，且独享 hdr->hash_cache O(1) 哈希缓存！ */
+      struct {
+          const uint8_t* ptr;             /* 64 bits: 指向母串首字节 (即 hdr + 1) */
+          uint64_t       len : 62;        /* 62 bits: 母串字节长度 */
+          uint64_t       tag : 2;         /*  2 bits: 0b01 (JN_STR_TAG_HEAP_FULL) */
+      } heap_full_mode;
+
+      /* 形态 3 (tag == 0b10)：栈内联 SSO 小字符串模式 (0..15 字节) */
+      struct {
+          uint8_t inline_bytes[15];       /* 120 bits (15B): 内联 UTF-8 字节 (未用尾部清零) */
+          uint8_t len      : 4;           /*   4 bits:       内联字节长度 (0..15) */
+          uint8_t reserved : 2;           /*   2 bits:       恒为 0 */
+          uint8_t tag      : 2;           /*   2 bits:       0b10 (JN_STR_TAG_SSO) */
+      } sso_mode;
+
+      /* 形态 4 (tag == 0b11)：堆共享引用计数子串模式 (sub_string 且 detach == false, > 15 字节)
+       * - len (31 bits) 与 hdr_offset (31 bits) 严格对称一致 (均支持最大 2GiB)；
+       * - 求 hash 时因 tag == 0b11 直接计算当前切片哈希，绝不误用或污染母块 hdr->hash_cache！ */
+      struct {
+          const uint8_t* ptr;             /* 64 bits: 直接指向当前子串首字节 (读取零偏移加法) */
+          uint64_t       len        : 31; /* 31 bits: 当前子串字节长度 (0 .. 2GiB-1) */
+          uint64_t       hdr_offset : 31; /* 31 bits: 距块首 JnStrHeapHdr 的字节偏移 (8 .. 2GiB-1) */
+          uint64_t       tag        : 2;  /*  2 bits: 0b11 (JN_STR_TAG_HEAP_SLICE) */
+      } heap_slice_mode;
+  } JnString; /* 精确 16 Bytes (128 bits) */
+  ```
+* **双轨切片语义（借用视图 `slice` vs 拥有型子串 `sub_string`）**：
+  1. **零拷贝借用视图 `s.slice(start: i64, len: i64) -> str ! StrError`**：返回 16B `str` 视图（0 分配、0 RC），在视图存活期静态冻结源变量 `s`（`E0202`），默认只读借用形参 `s: String` 在 C ABI 下传只读指针 `const JnString*` 以保证 SSO 栈内地址在调用期与返回期有效，并禁止从局部/临时/`own` 的 `String` 返回逃逸视图（`E0207`）。
+  2. **拥有型子串 `s.sub_string(start: i64, len: i64, detach: bool = false) -> String ! StrError`**：
+     * 若 `len <= 15`：自动拷入返回的 `String` 内部 `sso_mode` (`0b10`)（0 堆分配，天然与母串脱钩）；
+     * 若 `len > 15` 且为 `static_mode` (`0b00`)：直接返回 `{ ro_ptr: s.ro_ptr + start, len: len, tag: 0b00 }`；
+     * 若 `len > 15` 且为 `heap_full_mode` (`0b01`) 或 `heap_slice_mode` (`0b11`)：
+       * 当 **`detach == false`（默认）且 `new_hdr_offset < 2GiB && len < 2GiB`** 时：定位母块 `hdr` 令 `hdr->rc++`，零拷贝返回 **`heap_slice_mode` (`tag = 0b11`)**：`{ ptr: s.ptr + start, len: len, hdr_offset: new_hdr_offset, tag: 0b11 }`（求哈希时不触碰母串 `hdr->hash_cache`）；
+       * 当 **`detach == true`（显式脱钩）或对 $>2\text{GiB}$ 超大字符串切片超出 31-bit 阈值（`new_hdr_offset >= 2GiB || len >= 2GiB`）** 时：自动分配独立紧凑的新堆块并拷贝 `len` 字节，返回全新的完整母串 **`heap_full_mode` (`tag = 0b01`，支持 62-bit 任意超大长度并独享新块 `hdr->hash_cache`)**！
+* **高频构建与修改**：当需要循环拼接或原地修改字节时，使用标准库的 `StringBuf` / `FmtBuffer`（位于 `std::str::{string_buf, fmt}`），构建完毕后调用 `.to_sso_string()` 零拷贝或内联转为 16 字节 `String`。
 
 ### 2.3 AI 原生零解析、编译期变参展开字符串格式化 (`str::format` & `std::str::fmt`)
 
