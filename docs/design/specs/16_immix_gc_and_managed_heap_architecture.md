@@ -46,20 +46,28 @@ flowchart LR
 
 | 维度 | **外部根引用 (`Stack` / `Arena` / `Native *T`)** | **托管堆内部引用 (`^A` 的字段 `pub next: ^B?`)** |
 | :--- | :--- | :--- |
-| **物理存储表示** | **`JnGcHandle`**（指向全局句柄池 `JnGcHandlePool` 的槽位索引/指针） | **直接对象地址 `B*`**（8 字节裸指针，直接指向 Immix 块内 `B` 的载荷） |
+| **物理存储表示** | **`JnGcHandle`**（32 位无符号句柄池槽位索引 `uint32_t`） | **直接对象地址 `B*`**（8 字节裸指针，直接指向 Immix 块内 `B` 的载荷） |
 | **引用计数行为** | 维护确定性外部根计数 **`root_rc`**：<br>• 绑定拷贝 `val y = x` 或存入 `*T`：`root_rc++`<br>• 离开栈作用域 `}` 或 `*T` 销毁：`raii_weaver` 自动织入 `root_rc--`<br>• **默认借用传参 `foo(x)` / `foo(mut x)`：`0` 次加减！** | **0 引用计数、0 句柄槽位占用！**<br>• 赋值 `a.next = b` 直接写入 `b` 的物理裸地址，并将 `b` 的 `FLAG_HEAP_ESCAPED` 置 `1` |
 | **解决的核心问题** | • **0% 调用栈扫描、0% 原生堆扫描**<br>• 当 `root_rc` 归零时，自动从活跃根链表 O(1) 摘除 | • **天然免疫环引用泄漏**（`A <-> B` 不增加 `root_rc`）<br>• 图内部跳转 `a.next.next` 零间接寻址开销 |
+
+### 1.2 线程与逻辑串行域（`ThreadPinned` / `StrandSerial`）私有堆不变量
+* **零原子开销与零跨线程 STW**：`JnGcHandlePool` 与 `JnImmixHeap` 实例为 **OS 线程（或 `SyncContext.StrandSerial` 逻辑串行域）私有**。因此，`root_rc++ / --`、空闲句柄弹出与 Immix 洞内碰撞分配全部使用**普通非原子指令**，且 `jn_immix_collect()` 仅在当前线程自身的 `effects [AllocGC]` 分配安全点同步触发，无需跨线程信号中断（Stop-The-World）。
+* **跨线程并发边界（`!Send`）**：含可变字段的 `^T` 托管图静态标记为 `!Send`（禁止跨 `WorkStealing` 线程池直接共享，违者报 `E0704`）；跨线程通道发送须移交独占 `*T`、纯值 `T` 或深冻结快照。
 
 ---
 
 ## 2. 核心数据结构：全局句柄池 (`JnGcHandlePool`) 与 Immix 块-行拓扑
 
-### 2.1 全局托管对象句柄池 (`JnGcHandlePool`)
+### 2.1 非搬迁分页式托管对象句柄池 (`JnGcHandlePool`)
 
-全局句柄池是一个按页动态扩展的紧凑槽位数组，通过侵入式索引同时维护两条 $O(1)$ 链表：**活跃根双向链表（`active_head`）** 与 **空闲槽位单向链表（`free_head`）**：
+为了彻底杜绝句柄池扩容时因 `realloc` 搬迁槽位数组导致外部持有的槽位地址悬垂，句柄池采用 **“32 位句柄索引 (`typedef uint32_t JnGcHandle`) + 非搬迁二级分页表 (`JnGcHandleSlot* pages[1024]`)”** 架构：每页固定分配 `4096` 个槽位（扩容时仅新增页指针，已有页物理地址永不改变），通过 `pages[h >> 12][h & 0xFFF]` 实现 $O(1)$ 无分支定位，并同时维护**活跃根双向链表（`active_head`）**与**空闲槽位单向链表（`free_head`）**：
 
 ```c
-#define JN_GC_HANDLE_NONE  0xFFFFFFFFU
+typedef uint32_t JnGcHandle;
+#define JN_GC_HANDLE_NONE      0xFFFFFFFFU
+#define JN_GC_HANDLE_IMMORTAL  0x80000000U  /* static 模块级静态根永生标志位 */
+#define JN_GC_POOL_PAGE_SHIFT  12U          /* 每页 2^12 = 4096 槽位 */
+#define JN_GC_POOL_PAGE_MASK   0xFFFU
 
 typedef struct JnGcHandleSlot {
     void*    obj_ptr;      /* 指向 Immix 托管堆中对象的真实载荷地址 (对象移动时仅需更新此处!) */
@@ -69,12 +77,16 @@ typedef struct JnGcHandleSlot {
 } JnGcHandleSlot;          /* 24 Bytes */
 
 typedef struct JnGcHandlePool {
-    JnGcHandleSlot* slots;        /* 连续槽位数组 */
-    uint32_t        capacity;     /* 当前总槽位数 */
+    JnGcHandleSlot* pages[1024];  /* 非搬迁二级分页表 (最多 4,194,304 个并发外部根，扩容零搬迁) */
+    uint32_t        page_count;   /* 已分配页数 */
     uint32_t        active_count; /* 当前 root_rc > 0 的活跃外部根总数 */
     uint32_t        active_head;  /* 活跃根链表头索引 (GC 阶段一的唯一扫描起点!) */
     uint32_t        free_head;    /* 空闲槽位链表头索引 (O(1) 分配新句柄) */
 } JnGcHandlePool;
+
+static inline JnGcHandleSlot* jn_gc_slot(JnGcHandle h) {
+    return &g_handle_pool.pages[h >> JN_GC_POOL_PAGE_SHIFT][h & JN_GC_POOL_PAGE_MASK];
+}
 ```
 
 ### 2.2 8 字节紧凑托管对象头 (`JnGcHeader`)
@@ -126,28 +138,37 @@ typedef struct JnImmixBlock {
 2. 调用 `jn_gc_handle_alloc(raw_ptr)` 从 `JnGcHandlePool.free_head` 弹出槽位 `h`，设置 `slot[h].obj_ptr = raw_ptr`、`slot[h].root_rc = 1`、`hdr->handle_idx = h`，并将 `h` 插入 `active_head` 活跃根链表；
 3. 在当前函数词法作用域退出处（`}`、`return`、`?` 分支），由 `mir/raii_weaver.ts` 自动织入 `jn_gc_handle_release(h)`。
 
-#### 操作 2：函数传参借用优化（`foo(node)` 与 `foo(mut node)` 零引用计数开销！）
+#### 操作 2：函数传参借用优化与 `effects [AllocGC]` 安全点协同（`foo(node)` 零引用计数开销！）
 * **利用 Jenny 默认只读借用与 `mut` 借用铁律**：
-  * 当父函数调用 `inspect(node)` 时，父函数栈帧上的 `node` 句柄在 `inspect` 执行全过程中必定保持 `root_rc >= 1`；
-  * 因此，传参给默认借用形参 `n: Node` 或 `mut n: Node` 时，**完全不需要调用 `retain` / `release` 修改 `root_rc`**！编译器甚至可以直接在调用点解引用 `slot[h].obj_ptr` 将裸指针传入纯计算子函数；
+  * 当父函数调用 `inspect(node)` 时，父函数栈帧上的 `node` 句柄 `h` 在 `inspect` 执行全过程中必定保持 `root_rc >= 1`；
+  * 因此，传参给默认借用形参 `n: ^Node` 或 `mut n: ^Node` 时，**完全不需要调用 `retain` / `release` 修改 `root_rc`**！
+  * **按被调函数 `effects` 静态分级传参**：
+    1. 若被调函数**不含 `effects [AllocGC]`**（纯计算/无 GC 安全点）：调用期间绝不可能触发 Immix 搬迁，编译器可直接在调用点解引用 `jn_gc_slot(h)->obj_ptr` 将裸指针 `Node* __restrict` 传入子函数，实现 0 间接寻址；
+    2. 若被调函数**含有 `effects [AllocGC]`**：调用期间可能触发 GC 碎片整理搬迁对象，因此形参直接传递 32 位句柄索引 `JnGcHandle h`（依然 **0 次 `root_rc` 加减**；若中途发生搬迁，`jn_gc_slot(h)->obj_ptr` 被 GC 自动更新，子函数访问 100% 免疫地址失效！）。
   * 只有当发生以下 **3 种外部所有权扩增/转移** 时，才操作句柄：
-    1. **新建外部别名（`val n2 = node` 或存入原生堆 `*A` / `Vec<^Node>`）**：调用 `jn_gc_handle_retain(h)` 执行 `slot[h].root_rc++`；
-    2. **显式移交（`consume(own node)` 或 `return node`）**：直接移交句柄索引 `h`，原变量置为 `Moved`（跳过当前作用域末尾的 `release`），**`root_rc` 不变（0 开销）**！
+    1. **新建外部别名（`val n2 = node` 或存入 Arena / 原生堆 `*A` / `Vec<^Node>`）**：调用 `jn_gc_handle_retain(h)` 执行 `jn_gc_slot(h)->root_rc++`；
+    2. **显式移交（`consume(own node)` 或 `return node`）**：直接移交句柄索引 `h`，原变量置为 `Moved`（跳过当前作用域末尾的 `release`），**`root_rc` 不变（0 开销）**；
+    3. **模块级 `static` 静态根初始化**：置位 `JN_GC_HANDLE_IMMORTAL` 常驻活跃根表，永不 `release`。
 
 #### 操作 3：写入托管对象内部字段 (`parent.next = child`)
 * 托管对象 `Node` 结构体在 C99 中的定义，其内部字段 `next` 直接声明为裸指针 `struct Node* next;`（而非 `JnGcHandle`）！
 * 当执行 `parent.next = child` 时，编译器生成：
   ```c
-  Node* child_raw = (Node*)g_handle_pool.slots[child_h].obj_ptr;
-  jn_gc_hdr(child_raw)->flags |= JN_GC_FLAG_HEAP_ESCAPED; /* 标记该对象已进入托管图内部 */
-  ((Node*)g_handle_pool.slots[parent_h].obj_ptr)->next = child_raw; /* 直接存裸地址，root_rc 不变! */
+  Node* child_raw = (Node*)jn_gc_slot(child_h)->obj_ptr;
+  jn_gc_hdr(child_raw)->flags |= JN_GC_FLAG_HEAP_ESCAPED; /* 粘性标记：该对象已进入托管图内部 */
+  ((Node*)jn_gc_slot(parent_h)->obj_ptr)->next = child_raw; /* 直接存裸地址，root_rc 不变! */
   ```
 
-#### 操作 4：从托管对象字段读取到外部栈变量 (`val cur = parent.next`)
-* 若仅作为临时链式读取（如 `val x = parent.next.id`）：直接通过裸指针连续解引用 `parent_raw->next->id`，**0 句柄操作**；
-* 若绑定为局部 `^Node` 变量 `val cur = parent.next`（其生命周期可能跨越后续分配点）：调用 `jn_gc_handle_acquire_raw(parent_raw->next)`：
-  * 检查 `hdr->handle_idx`：若 `!= JN_GC_HANDLE_NONE`，说明它已经在全局句柄池中有槽位了，直接令 `slot[hdr->handle_idx].root_rc++` 并返回该槽位；
-  * 若 `== JN_GC_HANDLE_NONE`（说明它是早先外部根已释放、仅靠图内部指针存活的内部节点），立即从句柄池 `free_head` $O(1)$ 分配一个新槽位绑定它（`root_rc = 1`），并在 `cur` 离开栈作用域时自动 `release`！
+#### 操作 4：从托管对象字段提取至外部（`jn_gc_handle_acquire_raw` 四大提升点全集）
+* **纯链式只读穿透（如 `val x = parent.next.id` 或传给无 `AllocGC` 的纯函数）**：直接通过裸指针连续解引用 `parent_raw->next->id`，**0 句柄操作**；
+* **跨越安全点的四大外部提取位置**：当堆内裸指针字段 `parent.next` 出现在以下任一位置时，编译器自动插入 `JnGcHandle h = jn_gc_handle_acquire_raw(parent_raw->next)`：
+  1. **绑定为局部栈变量**：`val cur = parent.next`；
+  2. **模式匹配解构提取**：`if parent.next is some(child)` 或 `guard parent.next is some(child)`；
+  3. **作为函数返回值**：`return parent.next`；
+  4. **作为含 `effects [AllocGC]` 调用的接收者或实参**（如 `parent.next.realloc_and_count()`，调用返回后在语句末尾自动 `release`）。
+* **严格保持 1:1 `handle_idx` 唯一槽位不变量**：`jn_gc_handle_acquire_raw` 首先检查 `hdr->handle_idx`：
+  * 若 `!= JN_GC_HANDLE_NONE`，说明该对象已在句柄池中有唯一槽位，直接令 `jn_gc_slot(hdr->handle_idx)->root_rc++` 并复用返回该槽位；
+  * 若 `== JN_GC_HANDLE_NONE`（说明它是外部根早已释放、仅靠图内部裸指针存活的节点），立即从 `free_head` $O(1)$ 分配新槽位并写回 `hdr->handle_idx = h`（`root_rc = 1`）！因此任何时刻**一个托管对象最多对应唯一一个 `handle_idx`**，疏散搬迁时仅需 $O(1)$ 单点回写！
 
 ---
 

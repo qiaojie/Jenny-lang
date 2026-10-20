@@ -271,34 +271,36 @@ Jenny 废除引用类型构造器 `&T`，将**物理存储位置**与**函数调
    * **可变绑定覆写自动先析构**：对 `var x` 执行覆写赋值 `x = new_val` 且当前 $\sigma(x) == \texttt{Alive}$ 时，编译器在赋新值前自动织入 `drop(own x_old)`，随后保持 $\sigma(x) := \texttt{Alive}$；
    * **跨堆所有权隔离公理（`E0208_MOVE_OUT_OF_SHARED_GC`）**：若左值路径 `e` 穿透了托管共享句柄 `^T`（如 `gc_node.unique_buf`），则严禁对其执行 `own e` 移出操作（因为 `^T` 可能存在其他共享别名，移出内部 `*U` 会破坏唯一所有权不变量）；`^T` 内部的 `*U` 字段仅允许借用访问、原地修改或随宿主 `^T` 在 GC 终结器 `finalize_fn` 中统一释放。
 5. **分支汇合（$\phi$-Join）、显式定制 `drop(own self)` 与两阶段级联析构（Two-Phase LIFO Cascading RAII）**：
-   * **显式定制钩子与字段状态感知兜底**：类型 $T$ 可显式定义 `pub fn drop(own self) -> void` 定制外部资源清理；编译器合成的底层析构器 `__T_destroy(self)` 严格分两阶段执行：（1）先执行用户定制的 `drop(own self)` 函数体（允许在体内通过 `own self.f` 提前移交特定字段所有权，使其状态变为 `Moved`）；（2）在 `drop` 末尾对所有仍处于 $\sigma(\text{self.}f_k) == \texttt{Alive}$ 的 $\text{UniqueMove}$ 成员字段按声明逆序（LIFO）自动追加调用 `f_k.drop()`，最后对 `*T` 调用 `jn_free_box`；
+   * **显式定制钩子与字段状态感知兜底（`E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP`）**：类型 $T$ 可显式定义 `pub fn drop(own self) -> void` 定制外部资源清理；编译器合成的底层析构器 `__T_destroy(self)` 严格分两阶段执行：（1）先执行用户定制的 `drop(own self)` 函数体（**仅允许在 `drop(own self)` 体内**通过 `own self.f` 提前移交特定字段所有权，在 `drop` 之外的任何方法或外部函数中拆解移动含自定义 `drop` 类型的字段静态报错 **`E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP`**）；（2）在 `drop` 末尾对所有仍处于 $\sigma(\text{self.}f_k) == \texttt{Alive}$ 的 $\text{UniqueMove}$ 成员字段按声明逆序（LIFO）自动追加调用 `f_k.drop()`，最后对 `*T` 调用 `jn_free_box`；而对无自定义 `drop` 的纯组合结构体，则按字段向量 $\vec{\sigma}(x)$ 支持 `PartiallyMoved` 状态的字段级覆写与汇合析构；
    * **显式提前销毁与自动作用域销毁统一**：支持在作用域中途显式调用 `x.drop()`（调用后 $\sigma(x) := \texttt{Moved}$），词法块退出 `}`、`return` 及 `?` 分支处仅对 $\sigma(x) == \texttt{Alive}$ 的变量自动织入析构；
-   * **禁止阻塞副作用 `drop` 驻留 GC 堆（`E0213_SCOPED_RESOURCE_IN_GC_HEAP`）**：若 $T$ 的 `drop(own self)` 含宿主阻塞副作用 `effects [IO | FileSystem | Net | Process | Sync]`，自动推导为 `@scoped` 线性资源，严禁分配为 `^T` 或存入 `^T` 字段；
-   * **不对称分支静态尾块补偿与动态 Drop Flag**：若在某分支 $\sigma_{\text{then}}(x) == \texttt{Moved}$ 而在另一分支 $\sigma_{\text{else}}(x) == \texttt{Alive}$，则在分支汇合点自动在未移动分支末尾补齐 `drop(own x)`（零运行期开销），汇合后状态统一为 $\texttt{Moved}$；仅对跨循环迭代的动态条件转移自动合成 1 字节栈上 `bool __drop_flag_x`；若 `Moved` 后仍有读取 $x$，静态报错 **`E0201_USE_AFTER_OWN`**。
+   * **禁止阻塞副作用 `drop` 驻留 GC 堆、Arena 或 `static`（`E0213_SCOPED_RESOURCE_IN_GC_HEAP`）**：若 $T$ 的 `drop(own self)` 含宿主阻塞副作用 `effects [IO | FileSystem | Net | Process | Sync]`，自动推导为 `@scoped` 线性资源，严禁分配为 `^T`、存入 `^T` 字段、分配在 Arena 或声明为模块级 `static`；
+   * **不对称分支静态尾块补偿、循环守恒律与动态 Drop Flag**：若在某分支 $\sigma_{\text{then}}(x) == \texttt{Moved}$ 而在另一分支 $\sigma_{\text{else}}(x) == \texttt{Alive}$，则在分支汇合点自动在未移动分支末尾补齐 `drop(own x)`（零运行期开销），汇合后状态统一为 $\texttt{Moved}$；循环回边上若消费了循环外声明的 $x$ 且未在回边前重赋值为 `Alive` 则报 **`E0201_USE_AFTER_OWN`**（仅对循环 `break` 出边条件消费或显式 `@allow(dynamic_drop)` 合成 1 字节栈上 `bool __drop_flag_x`）。
 
 ### 4.3 二等公民栈视图零逃逸定理与 $\text{Origin}(e)$ 溯源演算 (View Non-Escaping & Origin Calculus)
 定义谓词 $\text{IsView}(\tau)$：
 $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str}, \texttt{[]T}, \texttt{dyn Trait}, \texttt{fn(A)->B}\} \;\lor\; \exists f \in \text{Fields}(\tau),\; \text{IsView}(\text{Type}(f))$$
 
-对任意满足 $\text{IsView}(\tau)$ 的表达式 $e$，编译器静态推导其数据源根变量集合 $\text{Origin}(e) \subseteq \text{Vars} \cup \{\texttt{Static}\}$，并强制执行以下四条静态封锁公理（违者报 **`E0202_VIEW_INVALIDATION`**、**`E0203_VIEW_STRUCT_ESCAPE`**、**`E0205_STACK_CLOSURE_ESCAPE`** 或 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**）：
+对任意满足 $\text{IsView}(\tau)$ 的表达式 $e$，编译器静态推导其数据源根变量集合 $\text{Origin}(e) \subseteq \text{Vars} \cup \{\texttt{Static}\}$，并强制执行以下五条静态封锁公理（违者报 **`E0202_VIEW_INVALIDATION`**、**`E0203_VIEW_STRUCT_ESCAPE`**、**`E0205_STACK_CLOSURE_ESCAPE`**、**`E0207_LOCAL_VIEW_RETURN_ESCAPE`** 或 **`E0215_GC_VIEW_ACROSS_SAFEPOINT`**）：
 1. **禁止堆驻留**：严禁构造 `*Tau` 或 `^Tau`（视图不可分配到原生堆或 GC 堆，但允许分配在词法受限的 `*in(arena) Tau` 且受 `arena` 作用域包裹）；
-2. **禁止写入长生命周期容器**：严禁将 $\text{IsView}(\tau)$ 存入非视图结构体字段或全局静态变量；
-3. **返回值形参溯源包含律（Return Parameter Provenance — `E0207`）**：若函数 $f(p_1, \dots, p_n)$ 返回满足 $\text{IsView}(\tau_{\text{ret}})$ 的视图，则每个 `return e` 必须满足：
-   $$\text{Origin}(e) \;\subseteq\; \{p_1, \dots, p_n\} \cup \{\texttt{Static}\}$$
-   **严禁返回指向函数局部栈变量、局部定长数组 `[N]T` 或局部容器 `Vec<T>` 的视图**（违者报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**）；在调用处 `val r = f(a_1, ..., a_n)`，编译器自动令 $\text{Origin}(r) = \bigcup_{i:\,\text{CanProvideView}(\tau_i, \tau_{\text{ret}})} \text{Origin}(a_i)$，无需手写 `<'a>` 即可实现跨函数借用安全传导；
-4. **过程内活跃区间源变量冻结律（Liveness-Based Source Freezing — `E0202`）**：设局部视图变量 `val v = ...` 在 CFG 上的反向活跃区间（从定义点到任意分支最后一次读取 `v` 的程序点集合）为 $\text{Live}(v)$。在任意程序点 $p \in \text{Live}(v)$ 处，所有根源变量 $s \in \text{Origin}(v)$ 均处于 $\texttt{FrozenByView}(v)$ 状态，**严禁在 $p$ 处对 $s$ 执行 `mut s` 扩容/修改、`own s` 转移或重新赋值**（违者报 **`E0202_CONFLICTING_MUT_BORROW` / `E0202_VIEW_INVALIDATION`**）。
+2. **禁止写入长生命周期容器或错误载荷**：严禁将 $\text{IsView}(\tau)$ 存入非视图结构体字段、`pub error` 变体载荷、跨纤程通道或全局静态变量；
+3. **返回值形参溯源包含律与临时对象禁令（Return Parameter Provenance — `E0207`）**：若函数 $f(p_1, \dots, p_n)$ 返回满足 $\text{IsView}(\tau_{\text{ret}})$ 的视图，设合法形参集为 $\text{AllowedParams}(f) = \{ p_i \mid \text{Mode}(p_i) \in \{\texttt{Borrow}, \texttt{MutBorrow}\} \lor \text{IsView}(\text{Type}(p_i)) \}$，则每个 `return e` 必须满足：
+   $$\text{Origin}(e) \;\subseteq\; \text{AllowedParams}(f) \cup \{\texttt{Static}\}$$
+   **严禁返回指向函数局部栈变量、局部定长数组 `[N]T`、局部容器 `Vec<T>` 或将在函数退出时销毁底座的 `own` 形参（$\text{Mode}(p_i)=\texttt{Own} \land \text{UniqueMove}(\tau_i)$）的视图**（违者报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**）；在调用处 `val r = f(a_1, ..., a_n)`，编译器自动令 $\text{Origin}(r) = \bigcup_{i:\,\text{CanProvideView}(\tau_i, \tau_{\text{ret}})} \text{Origin}(a_i)$，且若被借用的实参 $a_i$ 为未绑定局部变量的 `UniqueMove` 右值临时对象且 $\text{Live}(r)$ 超出当前语句，同样报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**；
+4. **过程内活跃区间源变量冻结律（Liveness-Based Source Freezing — `E0202`）**：设局部视图变量 `val v = ...` 在 CFG 上的反向活跃区间为 $\text{Live}(v)$。在任意程序点 $p \in \text{Live}(v)$ 处，所有根源变量 $s \in \text{Origin}(v)$ 均处于 $\texttt{FrozenByView}(v)$ 状态，**严禁在 $p$ 处对 $s$ 执行 `mut s` 扩容/修改、`own s` 转移或重新赋值**（违者报 **`E0202_CONFLICTING_MUT_BORROW` / `E0202_VIEW_INVALIDATION`**）；
+5. **指向 GC 托管堆内部的视图禁止跨越 `AllocGC` 安全点（`E0215_GC_VIEW_ACROSS_SAFEPOINT`）**：若 $\text{Origin}(v)$ 中包含任何满足 $\text{GcTrace}(\tau)$ 的变量（如 `^T` 或长文本 `String`），则在 $\text{Live}(v)$ 区间内严禁执行任何含 `effects [AllocGC]` 的分配或函数调用（防止 Immix 压缩搬迁使视图底层指针悬垂）。
 
 ### 4.4 双轨 Arena 区域演算 (`*in(local) T` vs `*in(arena) T`) 与 AI 非逃逸诊断 (`W0210`)
-1. **轨道一：隐式线程帧栈分配 (`*in(local) T`) —— 编译器全自动帧回拨**：
+1. **轨道一：隐式线程帧栈分配 (`*in(local) T`) —— 编译器全自动帧回拨与循环迭代折叠**：
    * 溯源集合绑定为当前函数帧：$\text{Origin}(\texttt{*in(local) } T\{...\}) = \{\texttt{LocalFrame}\}$；
-   * 编译器检测到函数包含 `*in(local) T` 时，在函数入口自动织入 `size_t __mark = jn_local_arena_save()`；在所有 `return` 与 `?` 出口处，若 `T` 含外部资源（`!TrivialCopy(T)`）则先织入 `T_drop_fields(x)`，随后统一织入 `jn_local_arena_restore(__mark)`，实现 $O(1)$ 整帧自动回拨且调用者零手写释放代码；
-   * **静态封锁规则（`E0209_LOCAL_ARENA_ESCAPE`）**：由于 $\texttt{LocalFrame} \notin \text{Params}(f)$，任何 `*in(local) T` 指针严禁出现在 `return` 语句中、严禁通过 `own` 移交外部容器、严禁跨越 `.await` 挂起点、严禁出现在无局部重置的循环体内部。
+   * 编译器检测到函数包含 `*in(local) T` 时，在函数入口自动织入 `size_t __mark = jn_local_arena_save()`；在所有 `return` 与 `?` 出口处，若 `T` 含外部资源（`!TrivialCopy(T)`）则先织入 `T_drop_fields(x)`，随后统一织入 `jn_local_arena_restore(__mark)`；若 `*in(local) T` 严格闭合于循环体内部（未赋给循环外变量），编译器自动在单次迭代入口织入嵌套 `__loop_mark` 并在 `continue`/`break`/`return`/`?` 全部出边回拨；
+   * **静态封锁规则（`E0209_LOCAL_ARENA_ESCAPE`）**：任何 `*in(local) T` 指针严禁出现在 `return` 语句中、严禁赋值给外层/循环外局部变量、严禁通过 `own` 移交外部容器、严禁跨越 `.await` 挂起点。
 2. **轨道二：显式传递区域分配 (`*in(arena) T`) —— 编译器全自动区域清理**：
    * 溯源集合绑定为显式变量或形参 `arena`：$\text{Origin}(\texttt{*in(arena) } T\{...\}) = \{\texttt{arena}\}$；
    * 允许子函数签名显式声明 `fn build(mut a: BumpArena) -> *in(a) Node` 并向上 `return`；调用点 `val n = build(mut my_arena)` 自动完成形参-实参代换 $\text{Origin}(n) = \{\texttt{my\_arena}\}$；
-   * **零手写释放与 `cleanup_head` 自动兜底**：纯数据对象（`TrivialCopy(T)`）分配时仅碰撞指针（0 析构开销）；若 `T` 含外部资源（`*U` / `^U` / 自定义 `drop`），编译器在分配时自动将 `{ prev, &T_drop_fields }` 挂入 `arena.cleanup_head`；当外层 `my_arena` 变量离开词法作用域 `}` 时，编译器自动织入 `BumpArena_drop(&my_arena)`（先逆序执行 `cleanup_head` 析构内部外部资源，再 $O(1)$ 释放整块 Arena）；
-   * **Arena 变长容器尾端原地扩容与全局堆溢出降级（Spill-on-Conflict）**：分配在 `local_arena` 或显式 `arena` 中的变长容器（底层 `RawBuf`），初始在 Arena 内分配并在处于 Arena 尾端（`ptr + old_bytes == arena.bump_ptr`）且空间充足时执行**原地零拷贝推指针扩容**；一旦尾端被其他对象阻挡或 Arena 剩余空间不足，`RawBuf` 自动降级（Spill）至全局独占堆（后续扩容走全局堆 `realloc` 立即回收旧块，防止在 Arena 内堆积死区或撑爆 Arena），并在首次降级时自动挂入 `arena.cleanup_head`（或帧退出清理链），随 Arena 销毁时自动释放；
-   * 在 $\text{Live}(n)$ 活跃区间内静态冻结 `my_arena.reset()` / `own my_arena`（报 **`E0202_ARENA_INVALIDATION`**），并禁止 $n$ 逃逸出 `my_arena` 的词法作用域或伪装成全局 `*T`（报 **`E0209_ARENA_PTR_ESCAPE`**）。
+   * **跨区域指针写入先序律（`E0209_ARENA_PTR_ESCAPE`）**：将 $\text{Origin}=\{b\}$ 的指针写入 $\text{Origin}=\{a\}$ 的对象字段，合法当且仅当 $a \equiv b$ 或 $b$ 为严格先于 $a$ 声明的局部 `BumpArena`（$b \prec_{\text{decl}} a$，按 LIFO $a$ 先于 $b$ 销毁）；同级后声明兄弟 Arena、不同 Arena 形参互写或伪装转为 `own *T` 一律报 **`E0209_ARENA_PTR_ESCAPE`**；
+   * **零手写释放与 `cleanup_head` 自动兜底**：纯数据对象（`TrivialCopy(T)`）分配时仅碰撞指针（0 析构开销）；若 `T` 含外部资源（`*U` / `^U` / 自定义 `drop`），编译器在分配时自动将清理节点挂入 `arena.cleanup_head`；当外层 `my_arena` 离开作用域或调用 `my_arena.reset()` 时，自动先逆序执行 `cleanup_head` 再释放/回拨 Arena；
+   * **Arena 变长容器尾端原地扩容与全局堆溢出降级（Spill-on-Conflict）**：分配在 Arena 中的变长容器（底层 `RawBuf`），初始在 Arena 内分配并在处于 Arena 尾端且空间充足时执行**原地零拷贝推指针扩容**；一旦尾端受阻或空间不足，自动在所属 `arena` 固定块内分配 24B `JnArenaCleanupNode { prev, drop_fn, void* heap_data_ptr }` 挂入 `arena.cleanup_head`，并将数据缓冲区降级（Spill）至全局堆 `malloc`/`realloc`（若容器被提前显式 `drop` 则释放堆块并将 `heap_data_ptr = NULL` 防双重释放）；
+   * 在 $\text{Live}(n)$ 活跃区间内静态冻结 `my_arena.reset()` / `own my_arena`（报 **`E0202_ARENA_INVALIDATION`**）。
 3. **拒绝隐式逃逸改写与 AI 引导式警告（`W0210_PREFER_LOCAL_ARENA` & `@allow(heap_box)`）**：
    * 编译器绝不暗中将 `*T` 静默改写为 `*in(local) T`；若静态检测到局部 `*T` 未逃逸出当前函数、不在循环体内、不跨 `.await` 且不含 `@scoped` 句柄，则输出警告 **`W0210_PREFER_LOCAL_ARENA`** 引导 AI 显式改写为 `*in(local) T`（若确需独立堆生命周期，标注 **`@allow(heap_box)`** 显式抑制）。
 
@@ -389,7 +391,7 @@ $$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} 
 | 语言类型 | 总字节数 | 对齐 | 字节偏移与物理字段布局 (`Offset: Field`) | ABI 不变量说明 |
 | :--- | :---: | :---: | :--- | :--- |
 | **`str`** | `16 B` | `8 B` | `0..8`: `ptr: *const u8`<br>`8..16`: `len: usize` | 只读 UTF-8 字节切片视图，无需以 `\0` 结尾，零堆分配 |
-| **`String`** | `24 B` | `8 B` | **Inline SSO ($\le 22\text{B}$)**：`0..22`: `inline_bytes[22]`, `22`: `\0`, `23`: `(len << 1) \| 1`<br>**Heap ($> 22\text{B}$)**：`0..8`: `ptr`, `8..16`: `len`, `16..24`: `cap_and_flag` | 长度 $\le 22$ 字节的字符串 **100% 栈内联零堆分配**，不可变值语义 |
+| **`String`** | `24 B` | `8 B` | **Inline SSO ($\le 22\text{B}$)**：`0..22`: `inline_bytes[22]`, `22`: `\0`, `23`: `(len << 1) \| 1`<br>**Heap ($> 22\text{B}$)**：`0..4`: `gc_handle: JnGcHandle`, `4..8`: `flags`, `8..16`: `len`, `16..24`: `cap_and_tag` | 长度 $\le 22$ 字节的字符串 **100% 栈内联零堆分配**；$>22\text{B}$ 持有 `JnGcHandle` 句柄槽位（拷贝自动 `retain`，归零当场释放 Immix 行） |
 | **`[]T`** | `16 B` | `8 B` | `0..8`: `ptr: *T`<br>`8..16`: `len: usize` | 栈绑定非拥有连续切片视图 |
 | **`Vec<T>`** | `24 B` | `8 B` | `0..8`: `ptr: *T`<br>`8..16`: `len: usize`<br>`16..24`: `cap: usize` | 连续可扩展缓冲区，满足 `0 <= len <= cap` |
 | **`dyn Trait` / `*dyn` / `^dyn`** | `16 B` | `8 B` | `0..8`: `data_ptr: *void`<br>`8..16`: `vtable_ptr: *const VTable` | `VTable` 前 32 字节固定为：`[0..8] type_id: u64`（`[PkgHash32\|TypeHash32]`）、`[8..16] drop_fn`、`[16..24] size`、`[24..32] align`，其后为方法函数指针表 |
@@ -429,7 +431,9 @@ $$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} 
 | | `W0210_PREFER_LOCAL_ARENA` | 局部 `*T` 堆分配未逃逸出当前函数、不在循环体内且不跨 `.await`，提示 AI 显式改写为 `*in(local) T`（或标注 `@allow(heap_box)` 抑制） |
 | | `E0211_IMPLICIT_MOVE_FORBIDDEN` | 对满足 $\text{UniqueMove}(\tau)$ 的变量（`*T` 或含 `*U` 的值结构体）执行无 `own` 修饰的隐式拷贝赋值 `val y = x` |
 | | `E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN` | 闭包函数体内引用了未在 `fn[...]` 捕获列表中显式声明的外层变量，或嵌套闭包未按逐层显式接力律（Hop-by-Hop Relay）声明捕获 |
-| | `E0213_SCOPED_RESOURCE_IN_GC_HEAP` | 将标注 `@scoped` 或 `drop(own self)` 带有宿主阻塞副作用（`IO/FileSystem/Net/Process/Sync`）的线性资源类型分配为 `^T` 或存入 `^T` 字段 |
+| | `E0213_SCOPED_RESOURCE_IN_GC_HEAP` | 将标注 `@scoped` 或 `drop(own self)` 带有宿主阻塞副作用（`IO/FileSystem/Net/Process/Sync`）的线性资源类型分配为 `^T`、存入 `^T` 字段、分配在 Arena 或声明为 `static` |
+| | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | 在自定义 `pub fn drop(own self)` 函数体之外拆解移动（`own x.field`）该类型的成员字段 |
+| | `E0215_GC_VIEW_ACROSS_SAFEPOINT` | 指向 `^T` 或长文本 `String` 内部的切片视图在活跃区间 $\text{Live}(v)$ 内跨越 `effects [AllocGC]` 分配安全点 |
 | | `W0215_SUBOPTIMAL_CAPACITY_RESERVATION` | `@spin` AOP 容量画像（`--profile-cap`）检测到容器或 `BumpArena` 预留容量与实测 $P_{99}$ 峰值严重偏离（引发频繁扩容或 Arena Spill 降级），提示 AI 或 `jenny tune-cap --apply` 自动回填最优预留尺寸 |
 | **Stage 3**<br>*(元编程与多态)* | `E0305_SPIN_GC_IN_BINARY_CODEC` | 对含 `^T` 托管指针的结构体应用二进制线速编解码 `@spin` 宏 |
 | | `E0306_SPIN_MUTATE_EXISTING_FIELD` | `@spin` 元程序试图篡改或删除原结构体已在 `.jni` 中声明的字段（违反纯增量原则） |
