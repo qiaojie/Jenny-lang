@@ -152,8 +152,9 @@ pub fn parse_expr(mut arena: BumpArena, src: str) -> *in(arena) AstNode {
 
 当变长容器通过 `*in(local)` 或 `*in(arena)` 创建（或内嵌于 Arena 结构体中）时，其底层统一内存原语 `RawBuf` 自动绑定该 Arena 上下文，并遵循 **“初始同源分配 $\to$ 尾端原地零拷贝扩容 $\to$ 受阻/满载时自动溢出降级（Spill）至全局堆”** 的三级状态机：
 
-1. **阶段一：初始同源分配（Initial Arena Allocation）**：
-   * 容器头与初始内部数组 `RawBuf` 直接在所属的 `local_arena` 或显式 `arena` 中碰撞分配（`is_spilled = false`），**0 全局堆 `malloc`、0 析构链表挂载**；
+1. **阶段一：初始同源分配与元素级清理挂钩（Initial Arena Allocation & Element Drop Hook）**：
+   * 容器头与初始内部数组 `RawBuf` 直接在所属的 `local_arena` 或显式 `arena` 中碰撞分配（`is_spilled = false`），**0 全局堆 `malloc`**；
+   * **元素析构与缓冲区释放解耦**：若容器元素类型满足 $\text{NeedsDrop}(T)$（如 `Vec<String>`、`Vec<*Node>`、`Vec<^Widget>`），容器在创建时即在 `arena` 内注册 24B 清理节点 `JnArenaCleanupNode`，确保即使容器全程未触发全局堆 Spill，在 `arena` 重置/退出或 `v.drop()` 时也会遍历 `[0..len)` 逐一释放内部元素（如 `jn_str_release`）；若元素为纯标量 `TrivialCopy(T)`（如 `Vec<i64>`），初始阶段 **0 析构链表挂载**；
 2. **阶段二：尾端原地零拷贝扩容（In-Place Tail Bump Fast-Path）**：
    * 当容器调用 `push` 触发扩容且当前 `is_spilled == false` 时，运行时检查该 `RawBuf` 是否恰好处于当前 Arena 的最末端（`buf.ptr + old_bytes == arena.bump_ptr`）且 Arena 剩余空间充足；
    * **若满足（单容器连续构建时 99% 命中）**：直接将 `arena.bump_ptr` 向后推移新容量差值，**0 内存拷贝、0 旧块浪费、0 全局 `malloc`**；
@@ -161,9 +162,9 @@ pub fn parse_expr(mut arena: BumpArena, src: str) -> *in(arena) AstNode {
    * 若扩容时发现 `buf.ptr + old_bytes != arena.bump_ptr`（中间穿插分配了其他 Arena 对象堵住了尾部）或当前 Arena 剩余容量不足：
    * 为了**严防在 Arena 内反复分配新数组留下无法释放的僵尸死区或撑爆固定大小的 Arena**，`RawBuf` 立即自动**降级（Spill）至全局独占堆**：
      1. 调用全局堆分配器申请新容量并 `memcpy` 现有元素，将状态置为 `is_spilled = true`；
-     2. **首次降级时在 `BumpArena` 固定块内分配稳定清理槽位**：运行时在所属 `arena` 内部碰撞分配一个地址恒定的 24B 节点 `JnArenaCleanupNode { prev, drop_fn, void* heap_data_ptr }` 挂入 `arena.cleanup_head`（绝不内嵌在会被 `realloc` 搬迁的堆数据块头部，也绝不指向栈上可能移动的 `Vec` 变量地址）；
+     2. **首次降级时在 `BumpArena` 固定块内分配或激活稳定清理槽位**：运行时在所属 `arena` 内部碰撞分配一个地址恒定的 24B 节点 `JnArenaCleanupNode { prev, drop_fn, void* heap_data_ptr }` 挂入 `arena.cleanup_head`（绝不内嵌在会被 `realloc` 搬迁的堆数据块头部，也绝不指向栈上可能移动的 `Vec` 变量地址）；
      3. **后续再次扩容原地更新二级指针**：此后该容器若继续在全局堆上 `realloc`（如 `64 -> 128 -> 256...`），旧堆块当场回收并原地更新 `cleanup_node->heap_data_ptr = new_ptr`，链表前驱指针 100% 稳定；
-     4. **唯一所有者与提前 `drop` 幂等摘除（零 Double-Free）**：若容器在 `arena` 销毁前被显式调用 `v.drop()`，立即 `free(cleanup_node->heap_data_ptr)` 并将 `cleanup_node->heap_data_ptr = NULL`；当外层 `arena` 离开作用域执行 `BumpArena_drop(&arena)` 或调用 `arena.reset()` 时，遍历执行 `cleanup_head`（跳过 `NULL` 节点）并清空链表，确保精确一次释放！
+     4. **唯一所有者与提前 `drop` 幂等摘除（零 Double-Free）**：若容器在 `arena` 销毁前被显式调用 `v.drop()`，先对 `[0..len)` 活跃元素执行元素析构（当 $\text{NeedsDrop}(T)$ 时），再当 `is_spilled == true` 时 `free(cleanup_node->heap_data_ptr)` 并将清理节点置空失活；当外层 `arena` 离开作用域执行 `BumpArena_drop(&arena)` 或调用 `arena.reset()` 时，遍历执行 `cleanup_head`（跳过已失活节点）并清空链表，确保精确一次释放！
 
 #### 依托 `@spin` AOP 的容器与 Arena 峰值容量遥测及源码自动回填 (`W0215` & `jenny tune-cap`)
 
@@ -212,43 +213,44 @@ pub fn parse_expr(mut arena: BumpArena, src: str) -> *in(arena) AstNode {
   1. 编译器在双向类型推导阶段为每个满足 $\text{IsView}(\tau)$ 的表达式 $e$（包括 `str`、`[]T`、`dyn Trait`、栈闭包及含视图字段的栈绑定结构体）静态计算**数据源根变量集合** $\text{Origin}(e) \subseteq \text{Vars} \cup \{\texttt{Static}\}$：
      $$\begin{aligned}
      \text{Origin}(\text{Lit}_{\text{str}}) &= \{\texttt{Static}\} \\
+     \text{Origin}(x) &= \{x\} \quad (\text{当 } x \text{ 为 }\neg\text{IsView}(\tau) \text{ 的独立局部变量或形参，如 } \texttt{String} \text{ 或 } \texttt{Vec<T>}) \\
      \text{Origin}(x.\text{field}) &= \text{Origin}(x) \\
-     \text{Origin}(f(e_1, \dots, e_n)) &= \bigcup_{i:\, \text{CanHoldSource}(\tau_i, \tau_{\text{ret}})} \text{Origin}(e_i)
+     \text{Origin}(f(e_1, \dots, e_n)) &= \bigcup_{i:\, \text{CanHoldSource}(\tau_i, \tau_{\text{ret}})} \text{Origin}(e_i) \quad (\text{仅当 } \text{IsView}(\tau_{\text{ret}}) \text{ 为真})
      \end{aligned}$$
   2. 在控制流图（CFG）上，通过反向活跃变量分析（Backward Liveness Analysis）计算每个局部视图变量 $s$ 的**活跃区间** $\text{Live}(s)$（即从 `val s = ...` 定义点到 $s$ 在任意 CFG 分支上的**最后一次读取点 Last-Use** 之间的所有程序点）。
   3. **源变量冻结不变量与 GC 压缩安全点封锁 (`E0202_VIEW_INVALIDATION` & `E0215_GC_VIEW_ACROSS_SAFEPOINT`)**：
      * 在程序点 $p \in \text{Live}(s)$ 处，对任意根变量 $v \in \text{Origin}(s)$，其所有权状态机被锁定为 $\texttt{FrozenByView}(s)$。若在 $p$ 处对 $v$ 执行 `mut v` 原地可变借用、`own v` 所有权移交、或直接重新赋值 `v = ...`，编译器立即静态拒绝并报错 **`E0202_VIEW_INVALIDATION`**（属于 `E0202_CONFLICTING_MUT_BORROW` 的精确子诊断）。
-     * **指向 GC 托管堆内部的视图禁止跨越 `AllocGC` 安全点**：若 $\text{Origin}(s)$ 中包含任何满足 $\text{GcTrace}(\tau)$ 的变量（如 `^T` 托管对象或 $>22\text{B}$ 駐留 Immix 堆的 `String`），则在 $\text{Live}(s)$ 区间内严禁执行任何含 `effects [AllocGC]` 的分配或调用（防止 Immix 碎片整理搬迁底层字节导致视图指针悬垂，违者报 **`E0215_GC_VIEW_ACROSS_SAFEPOINT`**）。
+     * **指向 GC 托管堆内部的视图禁止跨越 `AllocGC` 安全点**：若 $\text{Origin}(s)$ 中包含任何满足 $\text{GcTrace}(\tau)$ 的变量（如 `^T` 托管对象，或直接穿透借用自 `^T` 内部 `String` 字段的 `gc_obj.title.as_str()`——因为该 `String` 字段可能处于 15B SSO 内联模式从而内嵌在可被 Immix 整理搬迁的 `^T` 对象体内），则在 $\text{Live}(s)$ 区间内严禁执行任何含 `effects [AllocGC]` 的分配或调用（违者报 **`E0215_GC_VIEW_ACROSS_SAFEPOINT`**；注：独立局部 `String` 变量的堆块位于原生 RC 堆而非 Immix 堆，满足 $\neg\text{GcTrace}(\texttt{String})$，故先执行 `val local_s = gc_obj.title` 栈拷贝后再取 `local_s.as_str()` 可 100% 安全跨越 GC 安全点）。
 
 ---
 
 ### 6.2 法则二：跨函数返回视图的形参溯源包含律与临时对象禁令 (`E0207_LOCAL_VIEW_RETURN_ESCAPE`)
 
-* **潜在风险场景**：为什么 Rust 需要 `'a` 生命周期标注？因为当函数 `fn pick(a: str, b: str) -> str` 返回切片视图时，编译器需要知道返回值究竟借用自哪个参数，同时防止函数返回指向函数内部局部栈数组 `[N]T`、局部容器 `Vec<T>` 或即将在函数出口销毁的 `own buf: StringBuf` 形参的切片。
+* **潜在风险场景**：为什么 Rust 需要 `'a` 生命周期标注？因为当函数 `fn pick(a: str, b: str) -> str` 返回切片视图时，编译器需要知道返回值究竟借用自哪个参数，同时防止函数返回指向函数内部局部栈数组 `[N]T`、局部容器 `Vec<T>`、局部 `String` 或即将在函数出口销毁的 `own buf: StringBuf` / `own s: String` 形参的切片。
 * **形式化判定规则（Return-View Parameter Provenance Law）**：
-  1. **局部栈视图与 `UniqueMove` 消费形参零逃逸封锁**：对函数 $f(p_1, \dots, p_n) \to \tau_{\text{ret}}$，设允许提供返回视图的合法形参集为：
+  1. **局部栈视图与非视图 `own` 消费形参零逃逸封锁**：对函数 $f(p_1, \dots, p_n) \to \tau_{\text{ret}}$，设允许提供返回视图的合法形参集为：
      $$\text{AllowedParams}(f) = \left\{\, p_i \;\middle|\; \text{Mode}(p_i) \in \{\texttt{Borrow}, \texttt{MutBorrow}\} \;\lor\; \text{IsView}(\text{Type}(p_i)) \,\right\}$$
      若返回类型满足 $\text{IsView}(\tau_{\text{ret}})$，则函数体内每一个 `return e` 语句必须满足：
      $$\text{Origin}(e) \;\subseteq\; \text{AllowedParams}(f) \cup \{\texttt{Static}\}$$
-     若 $\text{Origin}(e)$ 溯源到了函数内部定义的局部变量、局部定长数组 `[N]T`、局部容器，或将在函数退出时销毁底座的 `own` 形参（$\text{Mode}(p_i) = \texttt{Own} \land \text{UniqueMove}(\text{Type}(p_i))$，如 `own buf: StringBuf`），编译器静态拒绝并抛出 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**。
+     若 $\text{Origin}(e)$ 溯源到了函数内部定义的局部变量（含 `val sub: String = s.sub_string(...)`）、局部定长数组 `[N]T`、局部容器，或将在函数退出时销毁底座的非视图 `own` 形参（$\text{Mode}(p_i) = \texttt{Own} \land \neg\text{IsView}(\text{Type}(p_i))$，如 `own buf: StringBuf` 或 `own s: String`），编译器静态拒绝并抛出 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**。
   2. **调用处免 `<'a>` 保守交集绑定与语句级右值临时对象封锁**：
-     * 在调用点 `val r = f(a_1, ..., a_n)`，编译器自动将返回值 $r$ 的源集合保守推导为所有可能提供视图数据的输入实参源集合之并集：
+     * 在调用点 `val r = f(a_1, ..., a_n)`（当 $\text{IsView}(\tau_{\text{ret}})$ 为真时），编译器自动将返回值 $r$ 的源集合保守推导为所有可能提供视图数据的输入实参源集合之并集：
        $$\text{Origin}(r) \;=\; \bigcup_{i:\, \text{CanProvideView}(\text{Type}(p_i), \tau_{\text{ret}})} \text{Origin}(a_i)$$
-     * **语句级临时对象借用封锁**：若某个实参 $a_i$ 是未绑定局部变量的右值临时对象且满足 $\text{UniqueMove}(\text{Type}(a_i))$（在当前语句分号处即销毁，如 `val r: str = extract_str(make_string_buf())`），而返回值视图 $r$ 的活跃区间 $\text{Live}(r)$ 超出当前语句，则静态报错 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**（引导显式拆分为两行绑定局部变量）。
+     * **语句级临时对象借用封锁**：若某个实参 $a_i$ 是未绑定局部变量的非视图右值临时对象且满足 $\text{NeedsDrop}(\text{Type}(a_i))$（在当前语句分号处即销毁，如 `val r: str = get_string().as_str()` 或 `val r: str = extract_str(make_string_buf())`），而返回值视图 $r$ 的活跃区间 $\text{Live}(r)$ 超出当前语句，则静态报错 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**（引导显式拆分为两行绑定局部变量）。
 
 ---
 
-### 6.3 法则三：`*T` 独占堆全生命周期管理、跨堆隔离 (`E0208`) 与全量值结构体自动 RAII
+### 6.3 法则三：`*T` 独占堆、`SharedValue` 共享值全生命周期管理、跨堆隔离 (`E0208`) 与全量值结构体自动 RAII
 
-`*T`（原生独占堆对象，以及内部持有 `*U` 的满足 $\text{UniqueMove}(\tau)$ 的栈值结构体）遵循 **“单一所有权（Single-Owner） + 显式 `own` 接力转移 + 编译期 CFG 控制流自动织入析构（Zero-RC / Zero-GC）”** 的五阶段确定性生命周期管理：
+`*T`（原生独占堆对象，以及内部持有 `*U` 的满足 $\text{UniqueMove}(\tau)$ 的栈值结构体）遵循 **“单一所有权（Single-Owner） + 显式 `own` 接力转移 + 编译期 CFG 控制流自动织入析构（Zero-RC / Zero-GC）”**；而 `String` 与 `^T`（以及仅含 `TrivialCopy` 与 `SharedValue` 字段的业务结构体）满足 **$\text{SharedValue}(\tau)$**，遵循 **“默认赋值自动 `retain` 共享（零 `E0211` 报错） + 显式 `own` 零 RC 移动 + 作用域出口自动 `release`”**，两者统一纳入 $\text{NeedsDrop}(\tau)$ 的五阶段确定性生命周期管理：
 
-#### 1. `*T` 从诞生到销毁的五阶段状态机 ($\sigma(x)$)
+#### 1. `*T` 与 `NeedsDrop` 变量从诞生到销毁的五阶段状态机 ($\sigma(x)$)
 
 | 生命周期阶段 | 代码形态 | 编译期状态变迁 $\sigma(x)$ | 底层运行期指令与编译器织入行为 (`mir/raii_weaver.ts`) |
 | :--- | :--- | :--- | :--- |
 | **① 诞生**<br>*(Allocation)* | `val p = *Packet { ... }` | $\sigma(p) := \texttt{Alive}$ | 调用 `jn_alloc_box(sizeof(Packet))` 分配内存并初始化；`p` 成为该对象的**唯一合法所有者**。 |
-| **② 借用访问**<br>*(Borrowing)* | `inspect(p)`<br>`update(mut p)` | 调用期间：$\texttt{Borrowed}$ / $\texttt{MutBorrowed}$<br>返回后：恢复 **$\texttt{Alive}$** | 仅向子函数传递 8 字节裸地址，**零引用计数增减**；被调子函数严禁 `free` 或逃逸存储该指针，调用返回后所有权 100% 留在当前函数。 |
-| **③ 所有权转移**<br>*(Move via `own`)* | • `queue.push(own p)`<br>• `val p2 = own p`<br>• `return p`<br>• `p = *Packet { ... }` | $\sigma(p) := \texttt{Moved}$<br>*(覆写赋新值时维持 `Alive`)* | • **禁止隐式拷贝**：对 `UniqueMove` 类型直接写 `val p2 = p`（未写 `own`）触发 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**；<br>• **责任移交**：一旦执行 `own p` 或 `return p`，当前作用域出口不再释放 `p`；若后续代码再次访问 `p`，静态报错 **`E0201_USE_AFTER_OWN`**；<br>• **可变变量覆写自动先析构**：对 `var p` 重新赋新值前，编译器自动在赋值语句前织入 `Packet_drop(p_old)`，防止旧内存被覆盖泄漏。 |
+| **② 借用访问**<br>*(Borrowing)* | `inspect(p)`<br>`update(mut p)` | 调用期间：$\texttt{Borrowed}$ / $\texttt{MutBorrowed}$<br>返回后：恢复 **$\texttt{Alive}$** | 仅向子函数传递 8 字节裸地址（`String` 传 `const JnString*`），**零引用计数增减**；被调子函数严禁 `free` 或逃逸存储该指针，调用返回后所有权 100% 留在当前函数。 |
+| **③ 所有权转移**<br>*(Move via `own`)* | • `queue.push(own p)`<br>• `val p2 = own p`<br>• `return p`<br>• `p = *Packet { ... }` | $\sigma(p) := \texttt{Moved}$<br>*(覆写赋新值时维持 `Alive`)* | • **独占移动与共享拷贝分流**：对 `UniqueMove` 类型直接写 `val p2 = p`（未写 `own`）触发 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**；对 `SharedValue` 类型（如 `String`、`^T`）写 `val s2 = s` 自动织入 `retain` 拷贝，写 `val s2 = own s` 则零 RC 增减移交所有权；<br>• **责任移交**：一旦执行 `own p` 或 `return p`，当前作用域出口不再释放 `p`；若后续代码再次访问 `p`，静态报错 **`E0201_USE_AFTER_OWN`**；<br>• **可变变量覆写三步自赋值安全协议**：对 `var p` 执行 `p = rhs_expr` 时，严格按 **① 先求值 `val __tmp = rhs_expr` $\to$ ② 再释放 `drop(own p_old)` $\to$ ③ 最后写入 `p = __tmp`** 展开（保证 `s = s.sub_string(...)` 自引用覆写 100% 零 UAF）。 |
 | **④ 分支汇合与提前返回**<br>*(CFG Join & `?`)* | • `val h = parse(p)?`<br>• `if c { send(own p) } else { log(p) }` | 汇合点统一归一化 | • **`?` 与中途 `return` 展开**：在每个提前返回分支前，自动对当前所有 $\sigma(v) == \texttt{Alive}$ 的变量按逆序插入析构调用；<br>• **`if/else` 不对称转移静态尾块补偿**：若 `then` 分支末尾 $\sigma(p) == \texttt{Moved}$ 而 `else` 分支末尾 $\sigma(p) == \texttt{Alive}$，编译器直接在 `else` 块末尾大括号前自动补齐 `Packet_drop(p)`（零运行期开销），汇合后统一置为 `Moved`；<br>• **循环内动态条件转移**：仅在静态无法确定分支的循环跨步转移中，栈上自动合成 1 字节 `bool __drop_flag_p` 保护。 |
 | **⑤ 级联销毁**<br>*(Cascading Drop)* | 词法块结束 `}` | $\texttt{Alive} \to \text{Destroyed}$ | 按局部变量声明**逆序（LIFO，后创建先销毁）**调用编译器合成的 `T_drop(p)`：<br>1. 若类型定义了自定义 `fn drop(own self)`，先执行自定义清理；<br>2. **先内后外递归释放**：按字段逆序自动调用内部所有 `*U` 或 `UniqueMove` 值结构体字段的析构函数；<br>3. 最后调用 `jn_free_box(p, sizeof(T))` 归还自身堆块。 |
 

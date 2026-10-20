@@ -122,10 +122,10 @@ pub fn safe_read_u32_le(buf: []u8, offset: i64) -> u32 ! CodecError {
   #define JN_STR_SLICE_LIMIT     0x80000000ULL /* 2^31 = 2GiB：0b11 共享子串的偏移与长度硬上限 (detach=false 超限直接报错/panic，绝不隐式拷贝) */
 
   typedef struct JnStrHeapHdr {
-      uint32_t rc;          /* 引用计数 (母串 0b01 与所有子串 0b11 共同维护，归零当场释放) */
-      uint32_t hash_cache;  /* 仅归完整母串 (0b01) 读写缓存的 32-bit 哈希值 (0 表示未计算；确定性幂等写) */
+      _Atomic uint32_t rc;          /* 原子引用计数 (支持 String 跨线程 Send+Sync；释放时 rc==1 走非原子单所有者快路径) */
+      _Atomic uint32_t hash_cache;  /* 仅归完整母串 (0b01) 读写缓存的 32-bit 哈希值 (0 表示未计算；relaxed 幂等写) */
       /* 紧随其后为 UTF-8 字节数组 uint8_t data[...] */
-  } JnStrHeapHdr;           /* 8 Bytes (位于整个堆块起始处) */
+  } JnStrHeapHdr;                   /* 8 Bytes (位于整个堆块起始处) */
 
   typedef union JnString {
       struct { uint64_t word0; uint64_t word1; } raw;
@@ -173,6 +173,8 @@ pub fn safe_read_u32_le(buf: []u8, offset: i64) -> u32 ! CodecError {
      * 若 `len > 15` 且为 `heap_full_mode` (`0b01`) 或 `heap_slice_mode` (`0b11`)：
        * 当 **`detach == false`（默认）** 时：**严格执行零拷贝语义，绝不隐式分配拷贝**——若 `new_hdr_offset >= 2GiB || len >= 2GiB` 超出 31-bit 表示上限，直接触发契约违例 `panic` / 返回 `StrError.SliceLimitExceeded`；未超限时定位母块 `hdr` 令 `hdr->rc++`，零拷贝返回 **`heap_slice_mode` (`tag = 0b11`)**：`{ ptr: s.ptr + start, len: len, hdr_offset: new_hdr_offset, tag: 0b11 }`（求哈希时不触碰母串 `hdr->hash_cache`）；
        * 仅当调用者**显式传入 `detach == true`** 时：分配独立紧凑的新堆块并拷贝 `len` 字节，返回全新的完整母串 **`heap_full_mode` (`tag = 0b01`，支持 62-bit 长度并独享新块 `hdr->hash_cache`)**！
+* **跨线程并发安全（`Send + Sync`）与单所有者释放快路径**：`String` 一等支持跨 OS 线程与 Fiber 通道自由传递（`Send + Sync`）。`JnStrHeapHdr` 的 `rc` 采用原子计数，且在 `jn_str_release` 时内置**单所有者快路径**：先执行非锁加载 `if (atomic_load_explicit(&hdr->rc, memory_order_relaxed) == 1) { free(hdr); return; }`（90% 从未跨线程/跨变量共享的局部堆字符串在释放时 **0 `lock xadd` 原子总线锁开销**），仅当 `rc > 1` 时才执行 `atomic_fetch_sub_explicit(&hdr->rc, 1, memory_order_acq_rel)`。
+* **C FFI 零隐式 `\0` 边界**：`String`（满载 15B SSO 态或 `0b11` 共享子串态）与 `str` 均按显式 `len` 定界，**不保证末尾隐含 `\0` 字节**；向 C FFI（`*const c_char`）传参时必须显式通过 `std::str::cstr::{CStr, CString}` 校验内部无 NUL 并追加 `\0`。
 * **高频构建与修改**：当需要循环拼接或原地修改字节时，使用标准库的 `StringBuf` / `FmtBuffer`（位于 `std::str::{string_buf, fmt}`），构建完毕后调用 `.to_sso_string()` 零拷贝或内联转为 16 字节 `String`。
 
 ### 2.3 AI 原生零解析、编译期变参展开字符串格式化 (`str::format` & `std::str::fmt`)
@@ -195,7 +197,7 @@ pub fn safe_read_u32_le(buf: []u8, offset: i64) -> u32 ! CodecError {
      val price = str::format_with(Culture.DeDE, "total=", (1234567, FmtSpec.GroupedInt), " EUR")
      // 结果: "total=1.234.567 EUR"
      ```
-   * **编译期展开与 `Arena` 零动态内存分配**：编译器通过 `@spin` 变参模板元编程在编译期静态遍历 `...args` 的每个实参类型，自动在函数栈帧内的临时 `Arena`（Scratch Arena）上分配 `FmtBuffer` 完成直写，随后冻结为 24 字节 SSO `String`（$\le 22$ 字节 100% 栈内联，`> 22` 字节晋升至 Immix 块）并立即自动重置/销毁临时 `Arena`，全程 **零 `malloc`/`free` 堆分配、零格式串扫描、零虚表分派**。
+   * **编译期展开与 `Arena` 暂存**：编译器通过 `@spin` 变参模板元编程在编译期静态遍历 `...args` 的每个实参类型，自动在函数栈帧内的临时 `local_arena` 上分配 `FmtBuffer` 完成直写，随后冻结为 **16 字节四态 SSO `String`**（$\le 15$ 字节 100% 栈内联，`> 15` 字节分配为 `0b01` 完整母串堆块）并立即自动回拨临时 `local_arena`，全程 **零格式串扫描、零虚表分派**。
 
 2. **元组化强类型格式描述符 `(arg, format)` 与 `(arg, format, ...fmt_args)`**：
    * 彻底废除嵌在字符串里的 `"%04x"` 或 `"{:#06x}"` 隐式微语言，改用编译期强类型检查的元组：
