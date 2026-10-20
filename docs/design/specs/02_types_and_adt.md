@@ -126,19 +126,25 @@ $$\texttt{literal} \;<:\; \texttt{String} \;<:\; \texttt{str}$$
          uint64_t       tag : 2;   /*  2 bits: 恒为 0b00 (JN_STR_TAG_LITERAL) */
      } JnLiteral;                  /* 精确 16 Bytes (与 String 的 0b00 态、以及 str 视图 100% 二进制同构！) */
      ```
-   * **全局唯一只增不删池（`JnGlobalLiteralPool`）与 $O(1)$ 硬件级指令优势**：
-     * 全局字面量池由**编译期静态只读哈希表（`.rodata`）**与**运行期 64 分片并发永生池（`JnDynamicLiteralPool`，只增不删）**组成，严格保证**内容相同的字面量在全进程生命周期内拥有唯一的 `ro_ptr` 地址**；
-     * **相等比较 `lit1 == lit2` 恒为 $O(1)$ 单条指针比较指令**：直接编译为 `lit1.ro_ptr == lit2.ro_ptr`（彻底消灭 `strcmp` / `memcmp`）；
-     * **求哈希 `lit.hash()` 恒为 $O(1)$ 单条内存加载指令**：直接编译为 `((const uint32_t*)lit.ro_ptr)[-1]`（即读取 `*(ro_ptr - 4)`，0 循环计算、0 分支）；
-     * **内存属性**：`literal` 属于 `TrivialCopy`（永生 `'static`），**0 引用计数、0 析构、0 GC 扫描**，且 `literal?`（可空字面量）利用 `ro_ptr == NULL` 空位优化（Niche Optimization）保持 **16 字节零膨胀**。
-   * **运行期只读探测 `get_literal` vs 显式注册 `create_literal`（解析器零 `strcmp` 快路径与防 DoS 攻击）**：
+   * **“默认纯静态无锁 + 运行期按需开启全局动态池”双模式架构（Zero-Overhead Static-by-Default）**：
+     * **默认模式（仅开启编译期静态只读池 `.rodata`，0 线程同步开销）**：
+       * 99% 的解析器与业务程序只需匹配编译期已知的关键字/协议头。默认状态下，**全局动态字面量池处于关闭状态**，全局字面量池仅由编译期生成的 `.rodata` 静态只读开地址哈希表 `__jn_static_lit_table` 构成；
+       * 由于 `.rodata` 100% 只读不可变，**默认模式下多线程并发调用 `s.get_literal()` 完全不需要任何锁或原子同步（0 竞争、0 缓存行乒乓）**！
+     * **按需开启模式（显式调用 `literal::enable_dynamic_pool()` 开启运行期并发池）**：
+       * 仅当用户需要在运行期动态新增字面量并显式调用 **`literal::enable_dynamic_pool()`** 后，运行时才激活 64 分片并发永生池（`JnDynamicLiteralPool`，只增不删），严格保证内容相同的字面量在全进程生命周期内拥有唯一的 `ro_ptr` 地址；
+       * **相等比较 `lit1 == lit2` 恒为 $O(1)$ 单条指针比较指令**：直接编译为 `lit1.ro_ptr == lit2.ro_ptr`（彻底消灭 `strcmp` / `memcmp`）；
+       * **求哈希 `lit.hash()` 恒为 $O(1)$ 单条内存加载指令**：直接编译为 `((const uint32_t*)lit.ro_ptr)[-1]`（即读取 `*(ro_ptr - 4)`，0 循环计算、0 分支）；
+       * **内存属性**：`literal` 属于 `TrivialCopy`（永生 `'static`），**0 引用计数、0 析构、0 GC 扫描**，且 `literal?`（可空字面量）利用 `ro_ptr == NULL` 空位优化（Niche Optimization）保持 **16 字节零膨胀**。
+   * **运行期只读探测 `get_literal` vs 显式注册 `create_literal`（解析器零 `strcmp` 快路径与零隐式规则）**：
      `String` 与 `str` 均提供两个语义严格正交的字面量池方法：
      1. **`s.get_literal() -> literal?`（只读探测，不存在则返回 `null`，0 分配）**：
         * 若 `s` 已是 `tag == 0b00` 的 `String`，直接 $O(1)$ 返回 `some(s)`；
-        * 否则使用 32-bit Hash 先无锁探测 `.rodata` 静态字面量表，未命中再只读探测运行期动态字面量池；**若池中不存在该字面量，绝不分配或污染字面量池，直接返回 `null` (`none`)**！
-        * **典型高能场景（词法分析/路由/协议解析）**：解析器切出 `val tok: str = input.slice(start, len)` 后，先调 `guard tok.get_literal() is some(lit) else { return err(ParseError.UnknownKey) }`——未知非法输入在首步即被 `null` 拦截（且防止恶意输入撑爆永生池），合法输入拿到 `lit: literal` 后与字典/关键字表比对全程仅需 **64-bit 指针判等与读取 `*(ro_ptr - 4)` 预置 Hash，实现 0 `strcmp` 开销**！
-     2. **`s.create_literal() -> literal`（查找或动态注册新字面量）**：
-        * 若池中已存在则直接返回既有唯一 `literal`；若不存在，则在动态永生池的 64KB 线性块中分配 `JnLitHdr + len` 字节、写入 32-bit Hash 与内容并登记入池，返回新创建的唯一 `literal`。
+        * 否则使用 32-bit Hash 先无锁探测 `.rodata` 静态字面量表（若未开启全局动态池，未命中即刻返回 `null`，**100% 无锁**）；若已显式开启全局动态池，则在静态表未命中时继续探测动态字面量池；**若池中不存在该字面量，绝不分配或污染字面量池，直接返回 `null` (`none`)**！
+        * **典型高能场景（词法分析/路由/协议解析）**：解析器切出 `val tok: str = input.slice(start, len)` 后，先调 `guard tok.get_literal() is some(lit) else { return err(ParseError.UnknownKey) }`——未知非法输入在首步即被 `null` 拦截（无锁且防止恶意输入撑爆永生池），合法输入拿到 `lit: literal` 后与字典/关键字表比对全程仅需 **64-bit 指针判等与读取 `*(ro_ptr - 4)` 预置 Hash，实现 0 `strcmp` 开销**！
+     2. **`s.create_literal() -> literal ! StrError`（查找或动态注册新字面量）**：
+        * 若在 `.rodata` 静态表或动态池中已存在，直接返回既有唯一 `literal`；
+        * 若静态表中不存在且**用户未显式开启 `literal::enable_dynamic_pool()`**：遵循“零隐式魔法”铁律，直接报错返回 **`StrError.DynamicLiteralPoolDisabled` / `panic`**（绝不静默开启多线程锁）；
+        * 若已显式开启全局动态池：在动态永生池的 64KB 线性块中分配 `JnLitHdr + len` 字节、写入 32-bit Hash 与内容并登记入池，返回新创建的唯一 `literal`。
 2. **`str`（UTF-8 字符串借用切片视图，16 Bytes）**：
    * 物理布局：`{ ptr: *const u8, len: usize }`（16 字节，最高 2 位为 `0b00`）。
    * 函数参数若仅需只读访问文本且无需要求全局驻留，**规范标准写法一律使用 `str`**（`literal` 与 `String` 均可零成本自动退化为 `str`）。

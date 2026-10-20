@@ -279,7 +279,8 @@ pub fn match_http_method(raw_line: str, dict: HashMap<literal, i64>) -> i64 ! Pa
 ```
 * **推演结论（`R2-PATCH-8`）**：
   * `literal`（16B，`tag = 0b00`）满足 $\texttt{literal} <: \texttt{String} <: \texttt{str}$ 与 `TrivialCopy`；每个池化字面量在 `ro_ptr - 8` 处拥有与 `JnStrHeapHdr` 偏移同构的 `JnLitHdr { 0xFFFFFFFFU, hash }`，`ro_ptr - 4` 恒为非零 32-bit Hash；
-  * `s.get_literal() -> literal?`（以 `ro_ptr == NULL` 空位优化保持 16B）提供只读零分配探测，不存在返回 `null`；`s.create_literal() -> literal` 提供动态入池驻留；
+  * **默认纯静态无锁（Zero-Sync Static Pool by Default）+ 动态池运行期按需开启**：默认仅启用编译期 `.rodata` 静态字面量池（只读不可变，多线程并发调用 `s.get_literal()` 零同步锁开销）；仅当显式调用 `literal::enable_dynamic_pool()` 时才启用运行期动态并发池（若未开启动态池而调用 `s.create_literal()` 且未命中静态池，直接报 `StrError.DynamicLiteralPoolDisabled` / `panic`，遵循零隐式规则）；
+  * `s.get_literal() -> literal?`（以 `ro_ptr == NULL` 空位优化保持 16B）提供只读零分配探测，不存在返回 `null`；`s.create_literal() -> literal ! StrError` 提供动态入池驻留；
   * 对 `0b00` 字面量调用 `sub_string(start, len, detach: false)` 且 `len > 15` 时，返回 `0b11 (hdr_offset = 0)`，严禁直接返回未入池的 `0b00` 偏移指针，从而 100% 保护 `ro_ptr - 4` 哈希读取安全与全局池唯一性不变量。
 
 ---

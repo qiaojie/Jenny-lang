@@ -243,7 +243,7 @@ $$\begin{aligned}
 5. **字符串三态零成本子类型格 ($\text{T-StrSub}$)**：
    $$\texttt{literal} \;<:\; \texttt{String} \;<:\; \texttt{str}$$
    * `literal`（全局字面量池唯一驻留字面量，`tag = 0b00`）与 `String` 的 `literal_mode` (`0b00`)、以及 `str { ptr, len }` 二进制位模式 100% 同构，`literal -> String` 与 `literal -> str` 均为 **0 机器指令转换**；
-   * 反向提升通过显式调用 **`s.get_literal() -> literal?`**（只读探测全局池，不存在则返回 `null`，0 分配）或 **`s.create_literal() -> literal`**（查找或动态注册至全局只增不删字面量池）完成。
+   * **默认纯静态无锁 + 动态池运行期显式开启**：默认仅启用编译期 `.rodata` 静态字面量池（100% 只读无锁，无需任何多线程同步开销）；反向提升通过调用 **`s.get_literal() -> literal?`**（只读探测，不存在返回 `null`，0 分配）或 **`s.create_literal() -> literal ! StrError`**（需先显式调用 `literal::enable_dynamic_pool()` 开启运行期动态池，否则未命中静态池时直接报错 `StrError.DynamicLiteralPoolDisabled` / `panic`）完成。
 
 ### 3.4 编译器内建内存五态合成特征 (Intrinsic Memory Traits)
 编译器对每个类型 $\tau$ 自动递归推导以下五个正交或完备划分的内建特征（无需手写 `#[derive]`）：
