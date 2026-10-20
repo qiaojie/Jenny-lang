@@ -69,11 +69,11 @@
 ### 2.2 统一极简运行时底座（`jenny_rt.dll` / `libjenny_rt.so`）根除跨库堆分裂（消灭 ⑤）
 
 在动态链接模式下，主程序与所有 Jenny 动态库强制动态共享同一个极简运行时底座 **`jenny_rt.dll` / `libjenny_rt.so`**：
-* **统一分配器**：托管全局唯一的线程局部 Scratch Arena 栈（`rt_scratch_mark` / `rt_scratch_alloc` / `rt_scratch_release`）、64KB Immix 块池与 `*T` 原生堆分配器（`rt_raw_alloc` / `rt_raw_free`）。`A.dll` 创建的 `String` 或 `Vec` 传给 `B.dll` 或 `app.exe` 销毁，100% 落在同一物理分配器实例中。
+* **统一分配器与进程级字面量驻留池 (`JnProcessLiteralPool`)**：托管全局唯一的线程局部帧栈 `local_arena`、每堆域私有 Immix GC 堆、`*T` / `Shared<T, Mode>` 原生堆分配器，以及**进程级常驻字面量池 `JnProcessLiteralPool`（配合加载期 `__jn_dylib_lit_table` 自动驻留重定位）**。`A.dll` 创建的 `literal`、`String` 或 `Vec` 传给 `B.dll` 或 `app.exe` 使用或销毁，100% 落在同一物理运行时实例中。
 * **统一零开销跨库通道**：
-  * `str`：固定 **16 Bytes** (`{ ptr, len }`) 只读借用视图；
-  * `String`：固定 **24 Bytes** (`JnString` SSO 值类型，$\le 22$ 字节全在寄存器/栈值内联传递，0 堆指针)；
-  * `T ! E`：固定 **16 Bytes** (`JnAnyError` 寄存器内联值) + 线程局部 16 槽错误追踪环（`trace_depth()`），跨 `.dll` 传播错误无需 C++ 式的跨边界异常栈展开（Zero-Unwind）。
+  * `literal` & `str`：固定 **16 Bytes**（`literal` 在 DLL 加载期已重定位至主程序或 `jenny_rt.dll` 常驻池，跨 DLL 保持 $O(1)$ 单指令指针判等；`str` 为 `{ ptr, len }` 只读借用视图）；
+  * `String`：固定 **16 Bytes** (`JnString` 四态值类型：`0b10` $\le 15$ 字节全在寄存器/栈值内联传递，`0b00` 指向 `jenny_rt`/主程序常驻字面量池，`0b01`/`0b11` 分配在 `jenny_rt` 共享原生 RC 堆）；
+  * `T ! E`：固定 **16 Bytes** (`{ code: u64, payload: i64 }` 寄存器内联值) + 纤程局部 16 槽错误追踪环（`ErrorTrace`），跨 `.dll` 传播错误无需 C++ 式的跨边界异常栈展开（Zero-Unwind）。
 
 ---
 
@@ -151,15 +151,18 @@ flowchart TD
 
 在 .NET (`ALC`) 和 Java (`ClassLoader`) 中，动态库之所以极难干净卸载，是因为插件创建的对象实例头中含有指向插件元数据区的 `MethodTable*` 指针。而在 Jenny 中：
 
-1. **只读切片视图 (`str` / `[]T`) 受“栈绑定视图不逃逸铁律 (`E0201`)”静态封锁**：
-   * 动态库内部 `.rodata` 常量段的字符串字面量类型是 `str`；
-   * 编译器在静态检查期已经严禁将任何 `str`、`[]T` 或含切片的视图结构体存入堆对象（`*T` / `^T`）或全局状态；
-   * **结论**：一旦对动态库函数的调用返回，宿主堆中**在数学上绝不可能残留任何指向动态库 `.rodata` 段的 `str` 指针**！
-2. **值结构体 (`struct`) 与 `String` (24B SSO) 与动态库代码段 100% 零指针纠缠**：
-   * Jenny 的 `struct` 是纯数据聚合（无隐藏虚表指针），24B SSO `String` 要么栈内联（$\le 22$ 字节），要么分配在共享的 `jenny_rt` 底座中；
-   * **结论**：即便宿主长期持有动态库返回的 `String`、`Vec` 或业务 `struct`，这些数据也完全独立于动态库的虚拟内存页，动态库随时卸载都不会产生悬垂指针！
-3. **动态多态接口 (`dyn Trait`) 与闭包走句柄槽表代理**：
-   * 跨可热卸载动态库边界暴露的回调或 `dyn Trait`，其函数指针统一指向宿主侧维护的**导入函数槽表（`__jn_dylib_slots`）**，而非裸露的 `.text` 绝对地址。
+1. **只读切片视图 (`str` / `[]T`) 受“栈绑定视图不逃逸铁律 (`E0203` / `E0207`)”静态封锁**：
+   * 编译器在静态检查期已经严禁将任何 `str`、`[]T` 或含切片的视图结构体存入堆对象（`*T` / `^T` / `Shared<T, Mode>`）或全局状态；一旦对动态库函数的调用返回，宿主堆中绝不可能残留任何临时借用视图。
+2. **动态库加载期字面量表驻留重定位（`__jn_dylib_lit_table` $\to$ `jenny_rt.dll`）—— 彻底根除 `literal` 与 `String (0b00 / 0b11)` 热卸载 `.rodata` 悬垂**：
+   * **问题根源**：在 16 字节四态字符串体系（$\texttt{literal} <: \texttt{String} <: \texttt{str}$）中，一等公民 `literal`、`String` 的 `0b00` 字面量态以及 `0b11 (hdr_offset == 0)` 字面量子串态均可合法逃逸并长期驻留在宿主堆中。若 `plugin_v1.dll` 内的字面量直接指向该 DLL 自身的 `.rodata` 段，一旦 Step 5 执行 `dlclose` / `FreeLibrary` 卸载 `plugin_v1.dll`，宿主手里的 `literal` / `String` 将立即变成悬空指针（Use-After-Unload `SIGSEGV`），且跨 DLL 的同内容 `literal` 会因地址不同而破坏 `lit1 == lit2` 单指令指针判等！
+   * **加载期重定位根治机制**：编译 `--lib-type dylib` 时，编译器将该动态库内的所有字符串字面量（含错误变体名与符号名）汇总至该 DLL `.data` 段的**字面量描述符槽表 `JnLiteral __jn_dylib_lit_table[N]`**。在 `dylib::load` 握手阶段（任何导出函数被调用前），`jenny_rt.dll` 遍历该表：若字面量已在主程序 `.rodata`（`__jn_static_lit_table`）或 `jenny_rt.dll` 的进程级常驻池（`JnProcessLiteralPool`）中存在，则直接将 `__jn_dylib_lit_table[i].ro_ptr` **原地改写为既有常驻地址**；若尚不存在，则将 `[JnLitHdr (8B) + UTF-8 bytes]` 拷入 `jenny_rt.dll` 的 64KB 常驻块并改写 `ro_ptr`。
+   * **三大收益**：（a）`plugin_v1.dll` 运行期产生的任何 `literal`、`String (0b00 / 0b11)` 乃至字面量 `str`，从诞生起就 **100% 指向主程序或 `jenny_rt.dll` 的常驻内存，绝不指向 `plugin_v1.dll` 的 `.rodata`**，随时卸载 DLL 零悬垂；（b）跨任意数量 DLL 的 `lit1 == lit2` 恒保持 1 条指针比较指令；（c）`v1 -> v2 -> v3` 反复热更新时相同字面量自动去重命中，零内存泄漏。
+3. **值结构体 (`struct`) 与 16B `String` 与动态库代码段 100% 零指针纠缠**：
+   * Jenny 的 `struct` 是纯数据聚合（无隐藏虚表指针），16B `String` 要么栈内联（`0b10`，$\le 15$ 字节）、要么指向 `jenny_rt` 常驻字面量池（`0b00`）、要么分配在共享的 `jenny_rt` 原生 RC 堆中（`0b01` / `0b11`）；即便宿主长期持有动态库返回的 `String`、`Vec` 或业务 `struct`，动态库卸载也不会产生任何悬垂指针！
+4. **动态多态接口 (`dyn Trait`)、错误注册表与闭包走句柄槽表代理**：
+   * 跨可热卸载动态库边界暴露的回调、`dyn Trait` 或 `__jn_error_registry` 格式化/析构钩子，统一指向宿主/`jenny_rt.dll` 维护的**导入函数槽表（`__jn_dylib_slots`）**，而非裸露的 `.text` 绝对地址。
+5. **异构外部语言动态库（`ForeignDylib` —— C / C++ / Rust 编写的 DLL）安全边界**：
+   * 外部 C/C++/Rust DLL 不含 `__jn_dylib_manifest`，仅能通过 C ABI 返回裸指针 `*u8`（`const char*`）。编译器在 FFI 边界强制执行双保险：（a）`CStr.from_ptr_checked(p: *u8, ...)` 构造的零拷贝 `CStr` 标记为 `IsView(CStr) == true` 且赋予局部临时溯源 $\text{Origin}(\text{cstr}) = \{\texttt{Temp}_{\text{ffi}}\} \subseteq \text{Locals}(f)$，严禁 `return` 逃逸出当前函数（报 `E0207`）；（b）转为拥有型 `String`（`String.from_cstr` / `rt_str_from_raw`）或 `literal`（`create_literal`）时**强制深拷贝字节**至 `0b10` SSO、`0b01` `jenny_rt` 堆或 `JnDynamicLiteralPool`（绝不生成指向外部 DLL `.rodata` 的 `0b00` 态）；（c）若运行期动态加载外部 C 库且封装了需调用该 C 库 `free` 函数的资源结构体，必须由 `ForeignDylib` 作用域或 `Shared<ForeignDylib>` 引用计数保活至所有外部资源析构完毕后方可调用 `dlclose` / `FreeLibrary`。
 
 ---
 

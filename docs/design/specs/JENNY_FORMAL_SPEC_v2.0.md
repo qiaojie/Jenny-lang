@@ -240,10 +240,10 @@ $$\begin{aligned}
 4. **安全动态向下窄化法则 ($\text{T-DynDown}$)**：
    对 `elem: dyn I`（或 `val: Any`）执行 `if elem is ConcreteType(x) { S }` 时，编译器生成比较指令 `elem.vtable->type_id == TYPE_ID(ConcreteType)`；在真分支 $S$ 的类型环境 $\Gamma'$ 中，$x$ 自动绑定为 `ConcreteType` 的只读借用视图：
    $$\frac{\Gamma \vdash e : \texttt{dyn } I \quad \Gamma \vdash \texttt{impl } I \texttt{ for } T}{\Gamma,\; x : T \vdash S_{\text{then}} \text{ under guard } (e.\text{vtable}.\text{type\_id} == \text{Hash64}(T))}$$
-5. **字符串三态零成本子类型格 ($\text{T-StrSub}$)**：
+5. **字符串三态零成本子类型格 ($\text{T-StrSub}$) 与动态库字面量驻留重定位**：
    $$\texttt{literal} \;<:\; \texttt{String} \;<:\; \texttt{str}$$
-   * `literal`（全局字面量池唯一驻留字面量，`tag = 0b00`）与 `String` 的 `literal_mode` (`0b00`)、以及 `str { ptr, len }` 二进制位模式 100% 同构，`literal -> String` 与 `literal -> str` 均为 **0 机器指令转换**；
-   * **默认纯静态无锁 + 动态池运行期显式开启**：默认仅启用编译期 `.rodata` 静态字面量池（100% 只读无锁，无需任何多线程同步开销）；反向提升通过调用 **`s.get_literal() -> literal?`**（只读探测，不存在返回 `null`，0 分配）或 **`s.create_literal() -> literal ! StrError`**（需先显式调用 `literal::enable_dynamic_pool()` 开启运行期动态池，否则未命中静态池时直接报错 `StrError.DynamicLiteralPoolDisabled` / `panic`）完成。
+   * `literal`（全局字面量池唯一驻留字面量，`tag = 0b00`）与 16 字节四态 `String` 的 `literal_mode` (`0b00`)、以及 `str { ptr, len }` 二进制位模式 100% 同构，`literal -> String` 与 `literal -> str` 均为 **0 机器指令转换**；
+   * **默认纯静态无锁 + 动态池运行期显式开启 + `Jenny-Dylib` 加载期重定位**：默认仅启用编译期 `.rodata` 静态字面量池（100% 只读无锁，无需任何多线程同步开销）；反向提升通过调用 **`s.get_literal() -> literal?`**（只读探测，不存在返回 `null`，0 分配）或 **`s.create_literal() -> literal ! StrError`**（需先显式调用 `literal::enable_dynamic_pool()` 开启运行期动态池，否则未命中静态池时直接报错 `StrError.DynamicLiteralPoolDisabled` / `panic`）完成；当模块编译为可热卸载原生动态库（`Jenny-Dylib`）时，其内部字面量槽表 `__jn_dylib_lit_table` 在 `dylib::load` 阶段由 `jenny_rt.dll` 统一驻留并原地重定位至主程序/`jenny_rt` 的常驻字面量池（`JnProcessLiteralPool`），确保跨 DLL 的 `lit1 == lit2` 恒为单条指针比较指令且 DLL 卸载 `.rodata` 时宿主侧 100% 零悬垂；而外部异构 C FFI 裸指针 `*u8` 转为 `String` / `literal` 时强制深拷贝字节（严禁生成指向外部 DLL `.rodata` 的 `0b00` 态），且 `CStr.from_ptr_checked(p: *u8, ...)` 赋予局部临时溯源 $\text{Origin} = \{\texttt{Temp}_{\text{ffi}}\} \subseteq \text{Locals}(f)$（禁止跨函数返回逃逸 `E0207`）。
 
 ### 3.4 编译器内建内存五态合成特征 (Intrinsic Memory Traits)
 编译器对每个类型 $\tau$ 自动递归推导以下五个正交或完备划分的内建特征（无需手写 `#[derive]`）：

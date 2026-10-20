@@ -25,10 +25,13 @@ Jenny 在语言层完整支持 C99 的结构体、联合体与位域（Bitfields
 3. **`@extern_c("c_symbol")` 白盒契约绑定**：
    * 在 `.jni` 蓝图中通过 `@extern_c("c_symbol")` 将底层 C 函数绑定为携带 `requires`、`ensures` 与 `effects [FFI]` 的白盒函数签名，编译器自动生成契约检查包装器与 C 符号调用。
 
-### 1.3 严格的显式指针转换铁律 (`.as_raw_ptr()`)
-为了彻底杜绝 Jenny 的安全借用或指针（`T`、`*T`、`[]T`、`str`）在开发者不知情时隐式退化为失去生命周期保护的 C 裸指针：
+### 1.3 严格的显式指针转换铁律 (`.as_raw_ptr()`) 与外部 C 字符串/动态库防悬垂隔离
+为了彻底杜绝 Jenny 的安全借用或指针（`T`、`*T`、`[]T`、`str`）在开发者不知情时隐式退化为失去生命周期保护的 C 裸指针，并防止外部 C/C++/Rust 动态库（`ForeignDylib`）卸载导致字符串悬垂：
 1. 将 Jenny 的切片、`str` 或 `*T` 传递给底层 C FFI 函数时，**必须显式调用 `.as_raw_ptr()`**（违者触发 `E0401_FFI_IMPLICIT_RAW_PTR`）；
-2. 严禁将受管 GC 引用 `^T` 放入 `@repr(C)` 结构体/联合体或跨越 C FFI 边界传递（违者触发 `E0403_FFI_GC_PTR_TO_C`）。
+2. 严禁将受管 GC 引用 `^T` 放入 `@repr(C)` 结构体/联合体或跨越 C FFI 边界传递（违者触发 `E0403_FFI_GC_PTR_TO_C`）；
+3. **外部 C 字符串裸指针（`*u8` / `const char*`）的三重生命周期隔离**：
+   * `CStr` 本身属于二等公民栈绑定视图（$\text{IsView}(\texttt{CStr}) = \text{true}$），且通过 `CStr.from_ptr_checked(p: *u8, max_len)` 从 C 裸指针构造的视图强制赋予当前函数帧局部溯源 $\text{Origin}(\text{cstr}) = \{\texttt{Temp}_{\text{ffi}}\} \subseteq \text{Locals}(f)$（严禁将其视为 `'static` 或 `return` 逃逸出当前函数，违者报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`）；
+   * 将外部 `*u8` / `CStr` 转为拥有型 `String`（`String.from_cstr` / `rt_str_from_raw`）或 `literal`（`create_literal`）时，**强制深拷贝字节**至 16B `String` 的 `0b10` SSO 栈槽（$\le 15\text{B}$）、`jenny_rt` 共享堆 `0b01` 母块（$> 15\text{B}$）或 `JnDynamicLiteralPool`，**严禁将外部 C 指针包装为 `0b00 (JN_STR_TAG_LITERAL)`**，从而与外部 C DLL 的 `.rodata` 100% 物理脱钩。
 
 ```jenny
 module std_ffi_c_abi

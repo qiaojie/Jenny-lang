@@ -145,6 +145,9 @@ $$\texttt{literal} \;<:\; \texttt{String} \;<:\; \texttt{str}$$
         * 若在 `.rodata` 静态表或动态池中已存在，直接返回既有唯一 `literal`；
         * 若静态表中不存在且**用户未显式开启 `literal::enable_dynamic_pool()`**：遵循“零隐式魔法”铁律，直接报错返回 **`StrError.DynamicLiteralPoolDisabled` / `panic`**（绝不静默开启多线程锁）；
         * 若已显式开启全局动态池：在动态永生池的 64KB 线性块中分配 `JnLitHdr + len` 字节、写入 32-bit Hash 与内容并登记入池，返回新创建的唯一 `literal`。
+   * **原生动态库 (`Jenny-Dylib`) 加载期字面量表驻留重定位协议（`__jn_dylib_lit_table` —— 根除热卸载 `.rodata` 悬垂与跨 DLL 指针判等分裂，详见[分卷 13 §4.1](./13_dynamic_linking_and_semantic_hotswap.md)）**：
+     * 因为一等公民 `literal`、以及 `String` 的 `0b00` 字面量态与 `0b11 (hdr_offset == 0)` 字面量子串态可以合法逃逸出函数并长期驻留在宿主堆中，若动态库（`plugin.dll` / `.so`）直接将 `ro_ptr` 指向自身 `.rodata` 段，一旦该动态库执行 `dlclose` / `FreeLibrary` 热卸载，宿主侧持有的 `ro_ptr` 将立即沦为悬空指针（Use-After-Unload），且不同 DLL 间的同内容字面量会因 `.rodata` 地址不同而破坏 `lit1 == lit2` 单指令指针判等不变量；
+     * **加载期一次性驻留重定位**：编译为 `dylib` 的 Jenny 模块将本模块全部字符串字面量汇总至 `.data` 段的可重定位描述符表 `JnLiteral __jn_dylib_lit_table[N]`（代码内通过单条 RIP 相对指令读取该表项）；当 `jenny_rt.dll` 加载该动态库时（在任何导出函数被调用前），遍历 `__jn_dylib_lit_table[0..N]` 并将其统一驻留至主程序 `.rodata`（`__jn_static_lit_table`）或 `jenny_rt.dll` 托管的进程级永生字面量池（`JnProcessLiteralPool`），**原地将 `entry.ro_ptr` 改写为主程序/`jenny_rt.dll` 中的唯一常驻地址**。由此保证运行期热路径 `0` 锁、`0` 计数开销，`lit1 == lit2` 跨任意数量 DLL 恒为单条指针比较，且动态库随时卸载 `.rodata` 绝不导致宿主任何 `literal` 或 `String` 悬垂！
 2. **`str`（UTF-8 字符串借用切片视图，16 Bytes）**：
    * 物理布局：`{ ptr: *const u8, len: usize }`（16 字节，最高 2 位为 `0b00`）。
    * 函数参数若仅需只读访问文本且无需要求全局驻留，**规范标准写法一律使用 `str`**（`literal` 与 `String` 均可零成本自动退化为 `str`）。
@@ -233,7 +236,11 @@ $$\texttt{literal} \;<:\; \texttt{String} \;<:\; \texttt{str}$$
         free(hdr);
     }
     ```
-* **C FFI 零隐式 `\0` 边界**：`String`（满载 15B SSO 态或 `0b11` 共享子串态）与 `str` 均按显式 `len` 定界，**不保证末尾隐含 `\0` 字节**；向 C FFI（`*const c_char`）传参时必须显式通过 `std::str::cstr::{CStr, CString}` 校验内部无 NUL 并追加 `\0`。
+* **C FFI 零隐式 `\0` 边界与异构外部动态库（C/C++/Rust DLL）字符串物理隔离铁律**：
+  1. `String`（满载 15B SSO 态或 `0b11` 共享子串态）与 `str` 均按显式 `len` 定界，**不保证末尾隐含 `\0` 字节**；向 C FFI（`*const c_char`）传参时必须显式通过 `std::str::cstr::{CStr, CString}` 校验内部无 NUL 并追加 `\0`；
+  2. **异构外部 DLL（返回 `*u8` / `const char*`）的零污染与防悬垂隔离**：
+     * **零拷贝视图 `CStr` 强制局部帧溯源（禁止跨函数逃逸 `E0207`）**：`CStr` 属于二等公民栈绑定视图（$\text{IsView}(\texttt{CStr}) = \text{true}$，禁止存入堆或跨 `.await`，违反报 `E0203`）；当通过外部裸指针构造 `CStr.from_ptr_checked(p: *u8, max_len)` 时，编译器将其溯源集合强制标记为当前函数帧局部临时溯源 $\text{Origin}(\text{cstr}) = \{\texttt{Temp}_{\text{ffi}}\} \subseteq \text{Locals}(f)$（绝不视为 `'static`），故 `cstr` 与 `cstr.to_str()` 仅限在当前函数内临时只读消费，严禁 `return` 向上逃逸（违反报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**）；
+     * **转为 `String` 或 `literal` 强制深拷贝字节（100% 脱离外部 DLL 内存）**：将外部 `*u8` / `CStr` 转为拥有型 `String`（`rt_str_from_raw(p, len)` / `String.from_cstr(cstr)`）时，**严禁构造 `0b00 (JN_STR_TAG_LITERAL)` 或 `hdr_offset = 0` 的子串**，必须按长度将字节完整拷入 `0b10` SSO 栈槽（$\le 15\text{B}$）或 `jenny_rt` 共享堆 `0b01` 母块（$> 15\text{B}$）；同理调用 `cstr.to_str().create_literal()` 亦将字节完整拷入 `jenny_rt` 的 `JnDynamicLiteralPool`，从而确保即便外部 C/C++/Rust DLL 后续被 `dlclose` / `FreeLibrary` 卸载，Jenny 侧持有的任何 `String` 与 `literal` 均 100% 安全无悬垂。
 * **高频构建与修改**：当需要循环拼接或原地修改字节时，使用标准库的 `StringBuf` / `FmtBuffer`（位于 `std::str::{string_buf, fmt}`），构建完毕后调用 `.to_sso_string()` 零拷贝或内联转为 16 字节 `String`。
 
 ### 2.3 AI 原生零解析、编译期变参展开字符串格式化 (`str::format` & `std::str::fmt`)

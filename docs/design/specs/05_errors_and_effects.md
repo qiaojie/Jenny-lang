@@ -92,7 +92,7 @@ pub error SqlError {
 ### 3.3 多态流式格式化 (`FmtInto` / `.format()` / `.format_with_trace()`) 与按需自定义覆写
 1. **自动合成 `FmtInto` 与 `.rodata` 静态分发表**：
    * 编译器为每个 `pub error` 变体自动生成解包流式写出函数，并注册至只读段 `__jn_error_registry`：
-     * `SqlError.Deadlock.format()` $\rightarrow$ `"SqlError.Deadlock"`（17B $\le 22\text{B}$，走 24B `String` SSO 栈内联，**0 堆分配**）；
+     * `SqlError.Deadlock.format()` $\rightarrow$ `"SqlError.Deadlock"`（走 16B `String` 的 `0b00` 全局字面量态，或对 $\le 15\text{B}$ 短串如 `"SqlError.Closed"` 走 `0b10` SSO 栈内联，**0 堆分配**）；
      * `SqlError.SyntaxError { line: 10, col: 4 }.format()` $\rightarrow$ `"SqlError.SyntaxError(line: 10, col: 4)"`；
      * 即使被擦除为 `any_err: AnyError`，调用 `any_err.format()` 或直接传入 `std::str::fmt::format("失败原因: ", any_err)`，也会通过 `any_err.code` 查表自动还原出全部参数与嵌套子错误！
    * 调用 `err.format_with_trace(trace: ErrorTrace) -> String` 则在同一 `FmtBuffer` 中将**带参错误消息**与 **16 槽位因果 Continuation 调用栈**一并格式化输出。

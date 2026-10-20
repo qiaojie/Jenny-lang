@@ -103,7 +103,7 @@ Jenny 的 **“`.jni`（文学化蓝图）与 `.jn`（幕后实现）物理分�
 ### 4.4 Jenny 专属语法结构的 DWARF DIE 映射与调试器美化器 (`Pretty-Printers`)
 在 `Level 2 (split)` 与 `Level 3 (full)` 模式下，编译器生成定制的 DWARF DIE 描述符与 `.debug_gdb_scripts` / LLDB Formatters：
 1. **异步 Continuation 状态机帧 (`<Fn>_Frame`)**：对跨 `.await` 存活并被搬移至 `<Fn>_Frame` 的局部变量 `x`，生成基于帧指针偏移的 `DW_AT_location`（`DW_OP_fbreg + offsetof(<Fn>_Frame, x)`），使断点停在异步函数内任意挂起点后，`lldb`/`gdb` 的 `Locals` 面板能像普通同步函数一样直接展示所有局部变量与 `__state` 编号；
-2. **24 字节 SSO `String` 与 `^T` 托管句柄**：自动识别 `String` 的 SSO 栈内联标志位（$\le 22\text{B}$）与 Immix 堆指针，在调试器悬停时直接渲染可读文本；
+2. **16 字节四态 SSO `String` 与 `^T` 托管句柄**：自动识别 `String` 的四态标签（`0b00` 全局字面量、`0b01` 堆母串、`0b10` $\le 15\text{B}$ SSO 栈内联、`0b11` 共享子串）与 Immix 句柄池，在调试器悬停时直接渲染可读文本；
 3. **16 字节同构 `Error` / `AnyError`（三阶 SPO 载荷）**：调试器脚本自动按 `code` 检索进程内存中的 `__jn_error_registry` 并解包 Tier-1 寄存器位域或 Tier-2 `ErrorPayloadScratch` 暂存槽，直接展示 `SqlError.SyntaxError { line: 10, col: 4 }`；
 4. **Debug 字典传递泛型 (`@dynamic`)**：将隐式字典参数 `__vtable_T: *TypeDesc` 标记为 `DW_AT_artificial`，调试器读取 `TypeDesc` 动态格式化泛型变量 `x: T` 的真实值。
 

@@ -25,9 +25,9 @@
 1. **[模块一：AI 原生双轨内存与参数意图模型 (v2.0)](./01_memory_and_ownership.md)**
    * **彻底废除 `&T` / `&mut T` / `&*T` 套娃引用类型**！解耦为“三态存储拓扑（`T` 值/视图、`*T` 原生独占堆、`^T` 托管共享堆）”与“三态参数传递意图（**默认只读借用**、`mut` 原地修改、`own` 显式移交所有权）”；编译器自动推导含切片的栈绑定视图（免手写 `view struct` 与 `'a`）、三轨闭包生命期（`fn` / `*fn[own]` / `^fn`）、`iter fn (yield)`、可插拔 Immix GC / ARC、`*in(arena)` 与 `@scoped` 线性资源。
 2. **[模块二：基础类型系统与代数数据类型 (ADT)](./02_types_and_adt.md)**
-   * 标量类型与 `.as<T>()` 显式转换、元组与 `std::core::tuple`、四级连续序列正交区分（`[N]T` 编译期定长内联数组、`[]T` 16B 借用切片视图、`Array<T>` 16B 运行期定长堆数组、`Vec<T>` 24B 动态扩容容器）、**三级序列下标访问与编译期 `QF_LIA` 形式化边界证明器（`Jenny-BoundsProver`：Octagon 抽象解释 + 内嵌 `QF_LIA` VCG，已证路径 100% 零成本自动消除运行期边界检查，未证 `mask [Unsafe]` 拦截报错 `E0711_UNPROVEN_BOUNDS_CONTAINMENT` 并自动生成具体越界数值反例）**、24 字节 SSO 不可变 `String` 与 `str`、`struct` 字段默认值、三态接收者适配（`self` / `mut self` / `own self`）、带负载和类型 `enum`（与 `pub error` 职责解耦）、`T?` 三层可空架构（`std::core::option` 白盒契约 + 8 字节空位优化）、`match` 穷尽匹配、`is` 模式条件测试、`guard ... else` 线性守卫、以及 `std::core` 七大语言原语白盒底座与 16 字节免装箱受控动态类型 `std::core::any::Any`。
+   * 标量类型与 `.as<T>()` 显式转换、元组与 `std::core::tuple`、四级连续序列正交区分（`[N]T` 编译期定长内联数组、`[]T` 16B 借用切片视图、`Array<T>` 16B 运行期定长堆数组、`Vec<T>` 24B 动态扩容容器）、**三级序列下标访问与编译期 `QF_LIA` 形式化边界证明器（`Jenny-BoundsProver`：Octagon 抽象解释 + 内嵌 `QF_LIA` VCG，已证路径 100% 零成本自动消除运行期边界检查，未证 `mask [Unsafe]` 拦截报错 `E0711_UNPROVEN_BOUNDS_CONTAINMENT` 并自动生成具体越界数值反例）**、16 字节四态编码 SSO 不可变 `String`（$\le 15\text{B}$ 栈内联）与一等全局驻留字面量 `literal` 及 `str`（$\texttt{literal} <: \texttt{String} <: \texttt{str}$）、`struct` 字段默认值、三态接收者适配（`self` / `mut self` / `own self`）、带负载和类型 `enum`（与 `pub error` 职责解耦）、`T?` 三层可空架构（`std::core::option` 白盒契约 + 8 字节空位优化）、`match` 穷尽匹配、`is` 模式条件测试、`guard ... else` 线性守卫、以及 `std::core` 七大语言原语白盒底座与 16 字节免装箱受控动态类型 `std::core::any::Any`。
 3. **[模块三：词法、正交语法与控制流 (v2.0)](./03_syntax_and_control_flow.md)**
-   * `val` / `var`、无分号续行规则、废除 `? :` 与 `++`、具名函数强制显式 `return`、`if/else` 与 `match` 值表达式、`for .. in` 与 `while` 唯一循环原语、100% 收口于 `drop(own self)` 的 RAII（不设 `defer`）、`fn(x) => ...` 闭包与 `*fn[move ptr]` 捕获、`x |> f(a, _)` 管道操作符。
+   * `val` / `var`、无分号续行规则、废除 `? :` 与 `++`、具名函数强制显式 `return`、`if/else` 与 `match` 值表达式、`for .. in` 与 `while` 唯一循环原语、100% 收口于 `drop(own self)` 的 RAII（不设 `defer`）、`fn(x) => ...` 闭包与 `*fn[own ptr]` 捕获、`x |> f(a, _)` 管道操作符。
 4. **[模块四：Trait 契约、泛型系统与容器适配 (v2.0)](./04_traits_and_generics.md)**
    * `trait` 关联类型与直观的 `T.Item` 点号投影、`delegate` 自动组合委托、包级孤儿规则、**拒绝隐式鸭子类型（No Duck Typing）与事后空块盖章（`impl Trait for Type {}`）**、**里氏契约子类型检验（Liskov Contract Subtyping：`effects` 子集律 + `requires` 逆变 + `ensures` 协变）**、`@operator("+")` 方法注解与高内聚领域接口（`Numeric`/`Comparable`）、三态动态多态胖指针（`dyn Trait` / `*dyn Trait` / `^dyn Trait` 调用处隐式向上擦除 + 基于 `VTable` 64 位 `type_id` 的 `if elem is ConcreteType(v)` $O(1)$ 安全向下转型）、Debug 默认字典传递 + Release 单态化 + `^T` 同构指针擦除、内建三态合成特征（`TrivialCopy`/`UniqueMove`/`GcTrace`）。
 5. **[模块五：三层渐进式错误截断与静态副作用契约系统 (v2.0)](./05_errors_and_effects.md)**
@@ -118,7 +118,7 @@ pub struct FrameWindow {
 // 5. GC 托管业务图节点（^TrackNode：支持多所有者与图关联，跨堆持有 *PcmFrame）
 @apply(derive_memory_audit)
 pub struct TrackNode {
-    pub title: String,             // 24 字节 SSO 不可变字符串
+    pub title: String,             // 16 字节四态 SSO 不可变字符串 (<= 15B 栈内联)
     pub raw_frame: *PcmFrame,      // 唯一所有权原生音频帧
     pub next: ^TrackNode?,         // 前缀 ^ 优先级高于后缀 ?，等价于 (^TrackNode)?
 }
