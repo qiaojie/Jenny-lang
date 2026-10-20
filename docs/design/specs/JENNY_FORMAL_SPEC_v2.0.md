@@ -233,10 +233,10 @@ $$\begin{aligned}
 2. **错误格向上擦除法则 ($\text{T-ErrUp}$)**：任意 `pub error` 声明的具体错误类型 $E_i$ 满足：
    $$E_i <: (E_1 \mid \dots \mid E_k) <: (E_1 \mid \dots \mid \text{AnyError}) <: \text{AnyError}$$
    由于所有错误值共享同构的 16 字节 `[error_id: u64, payload: u64]` 物理表示，后缀 `?` 在上述错误格上的向上传播为 **零机器指令（Zero-Instruction No-op）**。
-3. **显式名义 Trait 盖章与三态多态向上擦除 ($\text{T-DynUp}$)**：
+3. **显式名义 Trait 盖章与单所有者多态向上擦除 ($\text{T-DynUp}$)**：
    * **拒绝隐式鸭子类型（No Structural Duck Typing）**：类型 $T$ 成为 `Trait` $I$ 的子类型，当且仅当存在显式声明 `impl I for T`（若 $T$ 已有同名同签名方法，允许书写零样板空块盖章 `impl I for T {}`）。
-   * **调用处隐式零装箱擦除**：当存在 `impl I for T` 时，值 $T$、原生堆指针 $*T$ 与托管句柄 $\hat{}T$ 在传参给 `elem: dyn I` 时自动隐式擦除为 16 字节栈借用胖指针 `{ data_ptr, &VTable_I_for_T }`，**100% 零堆分配（Zero-Boxing）**：
-     $$\frac{\Gamma \vdash \texttt{impl } I \texttt{ for } T \quad \Gamma \vdash v : T \lor *T \lor \hat{}T}{\Gamma \vdash v \hookrightarrow \texttt{dyn } I : \{ \text{addr}(v), \text{vtable}_{I,T} \}}$$
+   * **调用处隐式零装箱擦除**：当存在 `impl I for T` 时，栈值 $T$ 与原生独占指针 $*T$ 在传参给 `elem: dyn I` 时自动隐式擦除为 16 字节栈借用胖指针 `{ data_ptr, &VTable_I_for_T }`，**100% 零堆分配（Zero-Boxing）**（注：托管共享对象 $\hat{}T$ 因禁止创建栈借用视图 `dyn I`，统一使用托管多态句柄 $\hat{}\texttt{dyn } I$）：
+     $$\frac{\Gamma \vdash \texttt{impl } I \texttt{ for } T \quad \Gamma \vdash v : T \lor *T}{\Gamma \vdash v \hookrightarrow \texttt{dyn } I : \{ \text{addr}(v), \text{vtable}_{I,T} \}}$$
 4. **安全动态向下窄化法则 ($\text{T-DynDown}$)**：
    对 `elem: dyn I`（或 `val: Any`）执行 `if elem is ConcreteType(x) { S }` 时，编译器生成比较指令 `elem.vtable->type_id == TYPE_ID(ConcreteType)`；在真分支 $S$ 的类型环境 $\Gamma'$ 中，$x$ 自动绑定为 `ConcreteType` 的只读借用视图：
    $$\frac{\Gamma \vdash e : \texttt{dyn } I \quad \Gamma \vdash \texttt{impl } I \texttt{ for } T}{\Gamma,\; x : T \vdash S_{\text{then}} \text{ under guard } (e.\text{vtable}.\text{type\_id} == \text{Hash64}(T))}$$
@@ -288,14 +288,16 @@ Jenny 废除引用类型构造器 `&T`，将**物理存储位置**与**函数调
 定义谓词 $\text{IsView}(\tau)$：
 $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str}, \texttt{[]T}, \texttt{dyn Trait}, \texttt{fn(A)->B}\} \;\lor\; \exists f \in \text{Fields}(\tau),\; \text{IsView}(\text{Type}(f))$$
 
-对任意满足 $\text{IsView}(\tau)$ 的表达式 $e$，编译器静态推导其数据源根变量集合 $\text{Origin}(e) \subseteq \text{Vars} \cup \{\texttt{Static}\}$（注：对非视图类型变量绑定 `val x: Tau = ...` 且 $\neg\text{IsView}(\text{Tau})$，其自身作为独立数据根满足 $\text{Origin}(x) = \{x\}$，即使初始化右值借用了其他变量如 `val sub: String = s.sub_string(...)`，也不会将母变量 $s$ 污染带入 $\text{Origin}(\text{sub})$），并强制执行以下五条静态封锁公理（违者报 **`E0202_VIEW_INVALIDATION`**、**`E0203_VIEW_STRUCT_ESCAPE`**、**`E0205_STACK_CLOSURE_ESCAPE`**、**`E0207_LOCAL_VIEW_RETURN_ESCAPE`** 或 **`E0215_GC_VIEW_ACROSS_SAFEPOINT`**）：
+对任意满足 $\text{IsView}(\tau)$ 的表达式 $e$，编译器静态推导其数据源根变量集合 $\text{Origin}(e) \subseteq \text{Vars} \cup \{\texttt{Static}\}$（注：对非视图类型变量绑定 `val x: Tau = ...` 且 $\neg\text{IsView}(\text{Tau})$，其自身作为独立数据根满足 $\text{Origin}(x) = \{x\}$，即使初始化右值借用了其他变量如 `val sub: String = s.sub_string(...)`，也不会将母变量 $s$ 污染带入 $\text{Origin}(\text{sub})$），并强制执行以下五条静态封锁公理（违者报 **`E0202_VIEW_INVALIDATION`**、**`E0203_VIEW_STRUCT_ESCAPE`**、**`E0205_STACK_CLOSURE_ESCAPE`**、**`E0207_LOCAL_VIEW_RETURN_ESCAPE`** 或 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**）：
 1. **禁止堆驻留**：严禁构造 `*Tau` 或 `^Tau`（视图不可分配到原生堆或 GC 堆，但允许分配在词法受限的 `*in(arena) Tau` 且受 `arena` 作用域包裹）；
 2. **禁止写入长生命周期容器或错误载荷**：严禁将 $\text{IsView}(\tau)$ 存入非视图结构体字段、`pub error` 变体载荷、跨纤程通道或全局静态变量；
 3. **返回值形参溯源包含律与临时对象禁令（Return Parameter Provenance — `E0207`）**：若函数 $f(p_1, \dots, p_n)$ 返回满足 $\text{IsView}(\tau_{\text{ret}})$ 的视图，设合法形参集为 $\text{AllowedParams}(f) = \{ p_i \mid \text{Mode}(p_i) \in \{\texttt{Borrow}, \texttt{MutBorrow}\} \lor \text{IsView}(\text{Type}(p_i)) \}$，则每个 `return e` 必须满足：
    $$\text{Origin}(e) \;\subseteq\; \text{AllowedParams}(f) \cup \{\texttt{Static}\}$$
    **严禁返回指向函数局部栈变量、局部 `String`、未绑定局部变量的非视图临时表达式（如 `return s.sub_string(0, 5)!.as_str()`，其临时非视图返回值拥有语句级局部溯源 $\text{Origin} = \{\texttt{Temp}_{\text{stmt}}\} \subseteq \text{Locals}(f)$）、局部定长数组 `[N]T`、局部容器 `Vec<T>` 或将在函数退出时销毁底座的 `own` 非视图形参（$\text{Mode}(p_i)=\texttt{Own} \land \neg\text{IsView}(\tau_i)$，包括 `own buf: StringBuf` 与 `own s: String`）的视图**（违者报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**）；在调用处 `val r = f(a_1, ..., a_n)`（当 $\text{IsView}(\tau_{\text{ret}})$ 为真时），编译器自动令 $\text{Origin}(r) = \bigcup_{i:\,\text{CanProvideView}(\tau_i, \tau_{\text{ret}})} \text{Origin}(a_i)$，且若被借用的实参或接收者 $a_i$ 为未绑定局部变量的非视图右值临时对象（如 `val r = get_name().as_str()`、`val r = s.sub_string(0, 5)!.as_str()` 或 `make_buf().as_slice()`）且 $\text{Live}(r)$ 超出当前语句，同样报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**；
 4. **过程内活跃区间源变量冻结律（Liveness-Based Source Freezing — `E0202`）**：设局部视图变量 `val v = ...` 在 CFG 上的反向活跃区间为 $\text{Live}(v)$。在任意程序点 $p \in \text{Live}(v)$ 处，所有根源变量 $s \in \text{Origin}(v)$ 均处于 $\texttt{FrozenByView}(v)$ 状态，**严禁在 $p$ 处对 $s$ 执行 `mut s` 扩容/修改、`own s` 转移或重新赋值**（违者报 **`E0202_CONFLICTING_MUT_BORROW` / `E0202_VIEW_INVALIDATION`**）；
-5. **指向 GC 托管堆内部的视图禁止跨越 `AllocGC` 安全点（`E0215_GC_VIEW_ACROSS_SAFEPOINT`）**：若 $\text{Origin}(v)$ 中包含任何满足 $\text{GcTrace}(\tau)$ 的变量（如 `^T`，或直接穿透借用自 `^T` 内部 `String` 字段的 `gc_obj.title.as_str()`，因为该字段可能处于 15B SSO 内联态从而随 `^T` 被 Immix 整理搬迁），则在 $\text{Live}(v)$ 区间内严禁执行任何含 `effects [AllocGC]` 的分配或函数调用（违者报 **`E0215_GC_VIEW_ACROSS_SAFEPOINT`**；注：独立的局部 `String` 变量因堆块驻留原生 RC 堆满足 $\neg\text{GcTrace}(\texttt{String})$，故先执行 `val local_s = gc_obj.title` 栈拷贝后再取 `local_s.as_str()` 可 100% 安全跨越 GC 安全点）。
+5. **托管共享对象 `^T` 静态禁止创建任何视图（`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`）**：对任意满足 $\text{IsView}(\tau)$ 的表达式 $v$（含 `str`、`[]T`、`dyn Trait`、栈闭包及流式迭代视图），强制要求其所有数据源根变量均不含托管堆追踪对象：
+   $$\forall u \in \text{Origin}(v),\quad \neg\text{GcTrace}(\text{Type}(u))$$
+   **严禁从任何托管共享对象 `^T`（或内部含 `^U` 的结构体路径，如 `gc_obj.items.as_slice()`、`gc_obj.title.as_str()`）直接创建或借出任何视图**（违者静态报错 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**）。该公理同时保证：（a）所有可创建视图的源变量 $u \in \text{Origin}(v)$ 均为唯一所有者的栈值 `T` 或独占指针 `*T`（绝不存在多别名 `b = a` 绕过规则 4 的静态冻结检查）；（b）绝不存在指向 Immix 可移动托管堆内部的裸视图指针跨越 GC 安全点（注：独立局部 `String` 变量满足 $\neg\text{GcTrace}(\texttt{String})$，故先执行 `val local_s: String = gc_obj.title` 栈拷贝后再取 `local_s.as_str()` 完全合法）。
 
 ### 4.4 双轨 Arena 区域演算 (`*in(local) T` vs `*in(arena) T`) 与 AI 非逃逸诊断 (`W0210`)
 1. **轨道一：隐式线程帧栈分配 (`*in(local) T`) —— 编译器全自动帧回拨与循环迭代折叠**：
@@ -442,7 +444,7 @@ $$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} 
 | | `E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN` | 闭包函数体内引用了未在 `fn[...]` 捕获列表中显式声明的外层变量，或嵌套闭包未按逐层显式接力律（Hop-by-Hop Relay）声明捕获 |
 | | `E0213_SCOPED_RESOURCE_IN_GC_HEAP` | 将标注 `@scoped` 或 `drop(own self)` 带有宿主阻塞副作用（`IO/FileSystem/Net/Process/Sync`）的线性资源类型分配为 `^T`、存入 `^T` 字段、分配在 Arena 或声明为 `static` |
 | | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | 在自定义 `pub fn drop(own self)` 函数体之外拆解移动（`own x.field`）该类型的成员字段 |
-| | `E0215_GC_VIEW_ACROSS_SAFEPOINT` | 源集合 $\text{Origin}(v)$ 中含满足 $\text{GcTrace}(\tau)$ 的根变量（如直接借用自 `^T` 或含 `^U` 结构体内部的字段/SSO `String` 切片 `gc_obj.title.as_str()`）在活跃区间 $\text{Live}(v)$ 内跨越 `effects [AllocGC]` 分配安全点（注：栈上独立 `String` 变量为 $\neg\text{GcTrace}$，豁免此错误） |
+| | `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN` | 试图从满足 $\text{GcTrace}(\tau)$ 的托管共享对象 `^T`（或含 `^U` 的结构体路径，如 `gc_obj.items.as_slice()`、`gc_obj.title.as_str()`）直接创建或借出任何满足 $\text{IsView}$ 的二等公民视图（彻底阻断多别名修改悬垂与 GC 压缩移动悬垂；注：先将 `String` 拷入栈局部变量 `val s = gc_obj.title` 后再取 `s.as_str()` 满足 $\neg\text{GcTrace}(\texttt{String})$，完全合法） |
 | | `W0215_SUBOPTIMAL_CAPACITY_RESERVATION` | `@spin` AOP 容量画像（`--profile-cap`）检测到容器或 `BumpArena` 预留容量与实测 $P_{99}$ 峰值严重偏离（引发频繁扩容或 Arena Spill 降级），提示 AI 或 `jenny tune-cap --apply` 自动回填最优预留尺寸 |
 | **Stage 3**<br>*(元编程与多态)* | `E0305_SPIN_GC_IN_BINARY_CODEC` | 对含 `^T` 托管指针的结构体应用二进制线速编解码 `@spin` 宏 |
 | | `E0306_SPIN_MUTATE_EXISTING_FIELD` | `@spin` 元程序试图篡改或删除原结构体已在 `.jni` 中声明的字段（违反纯增量原则） |

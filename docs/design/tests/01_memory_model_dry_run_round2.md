@@ -219,38 +219,43 @@ pub fn parallel_word_check(ch: Channel<String>) -> i64 ! effects [Parallel, Asyn
 
 ---
 
-### 🔍 场景 4.2（边界深水区 — 发现 `R2-GAP-5`）：`^T`（或含 `^U` 的 `GcTrace` 结构体）内嵌 `String` 字段在 SSO 模式下的 GC 压缩陷阱
+### 🔍 场景 4.2（边界深水区 — 发现 `R2-GAP-5`）：托管共享对象 `^T` 多别名修改绕过视图冻结与 SSO `String` GC 压缩的双重陷阱 (`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`)
 ```jenny
 pub struct GcConfig {
-    pub name: String // 16 字节内联在 GcConfig 结构体内部！
+    pub name: String, // 16 字节内联在 GcConfig 结构体内部！
+    pub items: Vec<i64>
 }
 
 pub struct ConfigWrap {
     pub cfg: ^GcConfig // GcTrace(ConfigWrap) == true
 }
 
-pub fn gc_sso_string_view_hazard(w: ConfigWrap) -> i64 effects [AllocGC] {
-    // 🚨 关键拷问：虽然长 String (>15B) 的字节在不可移动的 JnStrHeapHdr 上，
-    // 但如果 w.cfg.name 恰好是一个 <= 15B 的短字符串（0b10 SSO 模式），
-    // 那么它的 15 个 UTF-8 字节就物理存放在 Immix 托管堆的 `w.cfg` 对象内部！
-    val view: str = w.cfg.name.as_str() // Origin(view) = {w} (GcTrace(w) == true!)
+pub fn gc_view_aliasing_and_safepoint_hazard(w: ConfigWrap) -> i64 effects [AllocGC] {
+    // 🚨 两大性命攸关的二阶陷阱：
+    // 陷阱 1（多别名修改绕过 Origin 冻结）：
+    //   托管对象允许自由拷贝共享句柄：`val a: ^GcConfig = w.cfg; val b: ^GcConfig = a`。
+    //   若允许 `val s: []i64 = a.items.as_slice()`，语法溯源 `Origin(s) = {a}` 只冻结了符号 `a`，
+    //   紧接着调用 `b.items.push(999)` 触发底层 realloc，将导致 `s` 立即 Use-After-Free！
+    // 陷阱 2（15B SSO 内联字节随 Immix 整理搬迁）：
+    //   若 `w.cfg.name` 处于 <= 15B 的 SSO 模式（0b10），其字节物理嵌在可移动的 `^GcConfig` 对象体内！
+    val view: str = w.cfg.name.as_str() // ❌ 编译器在此处直接报错 E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN！
     
-    // 下一行分配新的 GC 对象，触发 Immix 碎片整理将 `w.cfg` 搬迁到新物理地址：
-    val other = ^GcConfig { name: "new" } // ❌ 编译器必须在此处报错 E0215_GC_VIEW_ACROSS_SAFEPOINT！
+    val other = ^GcConfig { name: "new", items: Vec<i64>.new() }
     return view.len() + other.name.len()
 }
 
-// ✅ 正确的安全写法（零堆分配、100% 免疫 GC 搬迁）：
+// ✅ 正确的安全写法（先拷入栈值再创建视图，零堆分配、100% 免疫多别名篡改与 GC 搬迁）：
 pub fn gc_sso_string_view_safe(w: ConfigWrap) -> i64 effects [AllocGC] {
     val local_name: String = w.cfg.name   // 1. 先将 16B String 按值拷到当前栈帧局部变量 local_name
-    val view: str = local_name.as_str()   // 2. Origin(view) = {local_name}（¬GcTrace(String)：SSO 字节在栈上，Heap 字节在不可移动 RC 堆上！）
-    val other = ^GcConfig { name: "new" } // 3. ✅ 完全合法！即使 GC 搬迁了 w.cfg，view 的底层指针也纹丝不动！
+    val view: str = local_name.as_str()   // 2. Origin(view) = {local_name}（¬GcTrace(String)：单所有者栈变量，SSO 在栈上，Heap 在不可移动 RC 堆上！）
+    val other = ^GcConfig { name: "new", items: Vec<i64>.new() } // 3. ✅ 完全合法！
     return view.len() + other.name.len()
 }
 ```
-* **推演诊断（发现 `R2-GAP-5`）**：
-  * 只要 $\text{Origin}(v)$ 中存在满足 $\text{GcTrace}(\tau)$ 的根变量（无论是顶层 `^GcConfig` 还是内含 `^GcConfig` 的包装结构体 `ConfigWrap`），其内部的 `String` 字段都可能处于 `0b10` SSO 模式（字节嵌在可移动的 Immix 对象体内），故 `E0215_GC_VIEW_ACROSS_SAFEPOINT` 必须按 $\exists u \in \text{Origin}(v),\; \text{GcTrace}(\text{Type}(u))$ 判定；
-  * 而先执行 `val local_name: String = w.cfg.name` 拷到栈局部变量后，因 $\neg\text{GcTrace}(\texttt{String})$，`local_name.as_str()` 对四种标签（`0b00 / 0b01 / 0b10 / 0b11`）均 100% 安全豁免 `E0215`！
+* **推演诊断与拍板结论（`R2-PATCH-5`：托管共享对象静态禁止直接创建任何视图 `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`）**：
+  * **彻底干净的架构一刀切**：任何满足 $\text{IsView}(\tau)$ 的视图表达式 $v$（包括 `str`、`[]T`、`dyn Trait`、栈闭包及流式迭代视图），强制要求 $\forall u \in \text{Origin}(v),\; \neg\text{GcTrace}(\text{Type}(u))$——即**托管对象 `^T`（或含 `^U` 的结构体路径）静态禁止直接创建任何视图**（违者报 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**）！
+  * 这一规则将所有允许创建视图的数据源严格收敛于**唯一所有权的栈值 `T` 与独占堆 `*T`**，不仅消除了“指向 GC 堆的裸指针能否跨安全点”的心智负担，而且从数学上 100% 堵死了通过共享句柄别名 `b = a` 触发容器扩容导致的 Use-After-Free；
+  * 而对于 `^T` 内部的 `String` 字段，先执行 `val local_name: String = w.cfg.name` 拷到栈局部变量后，因 $\neg\text{GcTrace}(\texttt{String})$，对 `local_name.as_str()` 取视图在四种标签（`0b00 / 0b01 / 0b10 / 0b11`）下均 100% 安全！
   * 同时在模块 16（Immix GC §4.3）中明确：Immix 碎片整理搬迁存活对象时对 `String` 字段执行纯按位 `memcpy`（0 RC 波动，旧址不调 `finalize_fn`），仅在死对象回收时由 `finalize_fn` 调用 `jn_str_release`。
 
 ---
@@ -301,7 +306,7 @@ pub fn match_http_method(raw_line: str, dict: HashMap<literal, i64>) -> i64 ! Pa
 2. **`R2-PATCH-2`（分卷 01 §6.1 & 形式化规范 §4.3）**：明确跨函数 $\text{Origin}$ 传递仅适用于 $\text{IsView}(\tau_{\text{ret}})$；任何非视图局部变量绑定（如 `val sub: String = s.sub_string(...)`）或未绑定局部变量的非视图临时对象（如 `s.sub_string(0, 5)!.as_str()`）强制重置为局部溯源 $\subseteq \text{Locals}(f)$，并在 `E0207` 中排除所有 $\text{Mode}(p_i) = \texttt{Own} \land \neg\text{IsView}(\tau_i)$ 的形参。
 3. **`R2-PATCH-3`（分卷 01 §5.2 & 形式化规范 §4.4.2）**：明确 Arena 容器的元素级析构（当 `NeedsDrop(T)` 为真时遍历 `0..len`）与缓冲区溢出释放（仅当 `is_spilled == true` 时 `free(heap_data_ptr)`）正交解耦。
 4. **`R2-PATCH-4`（分卷 02 §2.2 & 形式化规范 §3.4）**：`JnStrHeapHdr` 的 `rc` 与 `hash_cache` 采用 `_Atomic uint32_t`，规定跨线程发布拷贝必须遵循 **`Retain-Before-Publish`**，并在 `release` 中采用 `atomic_load_explicit(&hdr->rc, memory_order_acquire) == 1` 单一所有者快路径（与前持有者的 `fetch_sub(acq_rel)` 建立同步），使 `String` 100% 满足 C11 内存模型下的 `Send + Sync`。
-5. **`R2-PATCH-5`（形式化规范 §4.3 法则 5 & §9 诊断表）**：精确界定 `E0215_GC_VIEW_ACROSS_SAFEPOINT` 的触发条件为 $\text{Origin}(v)$ 中存在满足 $\text{GcTrace}(\tau)$ 的根变量（如 `gc_doc.title.as_str()` 或 `wrap.cfg.name.as_str()`，因 SSO 字节嵌在可移动的 `^GcConfig` 内）；而栈上独立 `String` 变量 `local_s.as_str()`（$\neg\text{GcTrace}(\texttt{String})$）天然豁免 `E0215`。
+5. **`R2-PATCH-5`（形式化规范 §4.3 法则 5 & §9 诊断表）**：确立**托管共享对象禁创视图铁律（`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`）**——强制要求任何满足 $\text{IsView}(\tau)$ 的视图表达式满足 $\forall u \in \text{Origin}(v),\; \neg\text{GcTrace}(\text{Type}(u))$（静态禁止从 `^T` 或含 `^U` 的结构体直接创建任何视图，一举消除多别名 `b = a` 修改悬垂与 SSO `String` 跨 GC 压缩安全点悬垂）；而先拷入栈上独立 `String` 变量 `val local_s = gc_doc.title` 后再取 `local_s.as_str()`（$\neg\text{GcTrace}(\texttt{String})$）天然合法。
 6. **`R2-PATCH-6`（形式化规范 §4.2 规则 4 & 分卷 01 §6.3）**：左值覆写赋值强制遵循三步条件求值铁律（`① Eval RHS to __tmp -> ② If σ(LHS) == Alive then Drop Old LHS -> ③ Write LHS`），确保 `s = s.sub_string(...)` 零 UAF 且 `s = f(own s)` 零 Double-Free。
 7. **`R2-PATCH-7`（分卷 02 §2.1–§2.2）**：明文规定 16B `String` 与 `str` 不保证结尾 `\0`，C FFI 窄化需经由 `CStr` / `CString`。
 8. **`R2-PATCH-8`（分卷 02 §2.1 & 形式化规范 §3.3 / §8）**：确立 `literal <: String <: str` 一等字面量体系（默认纯静态无锁，动态池通过 `literal::enable_dynamic_pool()` 按需开启）、前置 8B `JnLitHdr`（`ro_ptr - 4` 预置 32-bit Hash）、`get_literal() -> literal?`（只读探测返回可空 16B `literal?`）与 `create_literal() -> literal ! StrError`（动态注册入池），以及字面量子串 `0b11 (hdr_offset = 0)` 哨兵规则。

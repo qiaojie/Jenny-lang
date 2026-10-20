@@ -117,8 +117,9 @@ impl<T> Array<T> {
 
 ## 5. 局部借用安全、跨堆互指与 `@scoped` 线性资源
 
-### 5.1 局部突变排他保护（防止容器扩容悬垂）
-* 在执行 `mut x` 原地修改调用期间，编译器在当前栈帧静态确保没有指向 `x` 内部连续缓冲区的活跃切片或迭代视图（无论 `x` 是栈值、`*Array` 还是 `^Array`），从根源上杜绝一边遍历容器一边 `push` 扩容导致的 Use-After-Free。
+### 5.1 局部突变排他保护与托管对象禁创视图铁律（防止容器扩容与多别名悬垂）
+* **单所有者栈值 `T` 与独占堆 `*T` 的视图冻结保护**：在执行 `mut x` 原地修改调用期间，编译器在当前栈帧静态确保没有指向 `x` 内部连续缓冲区的活跃切片或迭代视图（即 $\sigma(x) \ne \texttt{FrozenByView}(v)$，无论 `x` 是栈值 `T`、帧/区域对象 `*in(a) T` 还是原生独占指针 `*T`）。由于 `T` 与 `*T` 严格遵守唯一所有权（无其他局部变量别名），冻结符号 `x` 即从根源上 100% 杜绝了一边遍历容器一边 `push` 扩容导致的 Use-After-Free。
+* **托管共享对象 `^T` 禁止直接创建任何视图 (`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`)**：因为托管对象 `^T` 允许多别名自由共享（如 `val a: ^Node = ...; val b = a`）且随时可能被 Immix GC 压缩搬迁，若允许从 `a` 直接投影出二等公民视图（如 `[]U`、`str`、`dyn Trait` 或迭代视图），不仅跨越 GC 安全点会悬垂，更可能通过另一别名 `b` 触发原地修改/扩容绕过单变量名冻结检查！因此，**编译器静态禁止从任何满足 $\text{GcTrace}(\tau)$ 的托管对象 `^T`（或含 `^U` 的结构体路径）直接创建或借出任何满足 $\text{IsView}$ 的二等公民视图**（违者报 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**）。若需读取 `^T` 内部的 `String` 或标量数据，只需先将其按值拷贝到当前栈帧局部变量（如 `val s: String = gc_obj.title`，16B 栈拷贝，零堆分配），再对栈局部变量 `s` 创建视图 `s.as_str()`。
 * 而对于多个 `^T` 托管句柄之间的普通字段读写，完全允许像 Go/C# 一样自由别名操作。
 
 ### 5.2 双轨 Arena 区域分配体系 (`*in(local) T` 隐式帧栈 vs `*in(arena) T` 显式区域)
@@ -218,9 +219,11 @@ pub fn parse_expr(mut arena: BumpArena, src: str) -> *in(arena) AstNode {
      \text{Origin}(f(e_1, \dots, e_n)) &= \bigcup_{i:\, \text{CanHoldSource}(\tau_i, \tau_{\text{ret}})} \text{Origin}(e_i) \quad (\text{仅当 } \text{IsView}(\tau_{\text{ret}}) \text{ 为真})
      \end{aligned}$$
   2. 在控制流图（CFG）上，通过反向活跃变量分析（Backward Liveness Analysis）计算每个局部视图变量 $s$ 的**活跃区间** $\text{Live}(s)$（即从 `val s = ...` 定义点到 $s$ 在任意 CFG 分支上的**最后一次读取点 Last-Use** 之间的所有程序点）。
-  3. **源变量冻结不变量与 GC 压缩安全点封锁 (`E0202_VIEW_INVALIDATION` & `E0215_GC_VIEW_ACROSS_SAFEPOINT`)**：
-     * 在程序点 $p \in \text{Live}(s)$ 处，对任意根变量 $v \in \text{Origin}(s)$，其所有权状态机被锁定为 $\texttt{FrozenByView}(s)$。若在 $p$ 处对 $v$ 执行 `mut v` 原地可变借用、`own v` 所有权移交、或直接重新赋值 `v = ...`，编译器立即静态拒绝并报错 **`E0202_VIEW_INVALIDATION`**（属于 `E0202_CONFLICTING_MUT_BORROW` 的精确子诊断）。
-     * **指向 GC 托管堆内部的视图禁止跨越 `AllocGC` 安全点**：若 $\text{Origin}(s)$ 中包含任何满足 $\text{GcTrace}(\tau)$ 的变量（如 `^T` 托管对象，或直接穿透借用自 `^T` 内部 `String` 字段的 `gc_obj.title.as_str()`——因为该 `String` 字段可能处于 15B SSO 内联模式从而内嵌在可被 Immix 整理搬迁的 `^T` 对象体内），则在 $\text{Live}(s)$ 区间内严禁执行任何含 `effects [AllocGC]` 的分配或调用（违者报 **`E0215_GC_VIEW_ACROSS_SAFEPOINT`**；注：独立局部 `String` 变量的堆块位于原生 RC 堆而非 Immix 堆，满足 $\neg\text{GcTrace}(\texttt{String})$，故先执行 `val local_s = gc_obj.title` 栈拷贝后再取 `local_s.as_str()` 可 100% 安全跨越 GC 安全点）。
+  3. **源变量冻结不变量与托管对象禁创视图铁律 (`E0202_VIEW_INVALIDATION` & `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`)**：
+     * 在程序点 $p \in \text{Live}(s)$ 处，对任意根变量 $v \in \text{Origin}(s)$，其所有权状态机被锁定为 $\texttt{FrozenByView}(s)$。若在 $p$ 处对 $v$ 执行 `mut v` 原地可变借用、`own v` 所有权移交、或直接重新赋值 `v = ...`，编译器立即静态拒绝并报错 **`E0202_VIEW_INVALIDATION`**（属于 `E0202_CONFLICTING_MUT_BORROW` 的精确子诊断）。由于允许创建视图的根变量仅限于唯一所有权的栈值 `T` 与原生独占指针 `*T`（不含多别名 `^T`），基于变量名集合 $\text{Origin}(s)$ 的静态冻结在数学上 100% 完备。
+     * **托管共享对象 `^T` 静态禁止创建任何视图 (`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`)**：对于任意满足 $\text{IsView}(\tau)$ 的视图表达式 $s$（含 `str`、`[]T`、`dyn Trait`、栈闭包及流式迭代视图），必须满足：
+       $$\forall u \in \text{Origin}(s),\quad \neg\text{GcTrace}(\text{Type}(u))$$
+       即**严禁从任何托管对象 `^T`（或内部含 `^U` 的结构体路径，如 `gc_obj.items.as_slice()`、`gc_obj.title.as_str()`）直接创建或借出任何视图**（违者立即静态报错 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**）。这一公理同时在编译期一举消灭了两大隐患：（1）彻底杜绝通过另一共享句柄别名 `b = a` 修改容器绕过 $\text{Origin}(s) = \{a\}$ 冻结检查；（2）彻底杜绝指向 Immix 托管堆内部（包括内嵌于 `^T` 的 15B SSO `String` 字段）的裸指针跨越 GC 压缩安全点！若需对 `^T` 内部的 `String` 取 `str` 切片，只需先执行 `val local_s: String = gc_obj.title`（16B 栈拷贝，满足 $\neg\text{GcTrace}(\texttt{String})$），再调用 `local_s.as_str()`，即可 100% 免疫别名篡改与 GC 搬迁。
 
 ---
 
