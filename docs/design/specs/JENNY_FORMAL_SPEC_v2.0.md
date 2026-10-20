@@ -254,7 +254,7 @@ $$\begin{aligned}
    * **跨线程/跨通道发布序公理（Retain-Before-Publish Invariant）**：当将满足 $\text{SharedValue}(\tau) \land \text{Send}(\tau)$ 的值（如 `String` 或 `Shared<U, M>`）按拷贝方式跨线程或向并发通道发布时，发送方必须**先在本地持有活跃所有权期间完成 `jn_str_retain` / `jn_shared_retain`（`rc++`），随后以 `release` 语义将描述符整份写入通道**（或通过 `own` 零 RC 整份移交），接收方以 `acquire` 语义读取，严禁“先发布指针、对端取出后再补 `rc++`”；
 3. $\text{UniqueMove}(\tau)$ $\iff$ $\tau = *U$，或 $\tau$ 定义了自定义 `fn drop(own self)`，或 $\tau$ 内部含有 $\text{UniqueMove}$ 字段（严格唯一所有权，无 `own` 隐式拷贝静态触发 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**）；
 4. $\text{NeedsDrop}(\tau) \iff \text{SharedValue}(\tau) \lor \text{UniqueMove}(\tau)$：凡满足 $\text{NeedsDrop}(\tau)$ 的局部绑定、结构体字段、容器元素或 Arena 分配对象，在离开作用域、被覆写或容器销毁时均由编译器 `raii_weaver` 自动织入确定性释放（`jn_str_release` / 直接词法栈根 `jn_gc_handle_release` / `__T_destroy`；注：任何结构体字段 `^A`、`*B`、`*in(arena) B` 与容器 `Vec<^U>`、`HashMap<K, ^U>` 内部持有的 `^U` 统一存储零 `root_rc` 的 8B 裸指针并推进 2-bit `HEAP_STATE`：`HEAP_NONE (0) -> HEAP_UNIQUE (1) -> HEAP_SHARED (2)`；当父节点或容器销毁/覆写时，处于 `HEAP_UNIQUE` 且 `root_rc == 0` 的单父子节点当场 $O(1)$ 确定性级联释放，仅 `HEAP_SHARED` 多父/成环节点留待 Immix GC 批量回收）；
-5. $\text{GcTrace}(\tau)$ $\iff$ $\tau = \hat{}U$，或 $\tau$ 内部（含穿透 `*B`、`*in(arena) B`、`Vec<^U>`、`HashMap<K, ^U>`）含有 $\text{GcTrace}$ 字段：触发编译期生成跨堆穿透追踪函数 `trace_fn` 与写屏障，并在四类词法复合宿主（同步调用栈局部复合变量、`<Fn>_Frame` 异步协程帧、`BumpArena.gc_trace_head` 区域分配器、`static` 模块级复合变量）中自动挂接双向链表节点 `JnGcCompositeRoot { var_addr, trace_fn, prev, next }` 至当前 `JnGcHeapDomain` 的 `composite_roots`，彻底破除 `^A <-> *B` 与 `^A <-> Vec<^A>` 跨堆环死锁；同时所有满足 $\text{GcTrace}(\tau)$ 或包含 `weak ^U` 的类型（统称 $\text{ContainsManaged}(\tau)$）一律推导为 `!Send` 且 `!Sync`（`E0704`；注：`String` 的堆块位于原生 RC 堆而非 Immix 可移动块，故 $\neg\text{GcTrace}(\texttt{String})$）。
+5. $\text{GcTrace}(\tau)$ $\iff$ $\tau = \hat{}U$，或 $\tau$ 内部（含穿透 `*B`、`*in(arena) B`、`Vec<^U>`、`HashMap<K, ^U>`）含有 $\text{GcTrace}$ 字段（注：纯弱引用 `weak ^U` 及仅含 `weak ^U` 的容器如 `Vec<weak ^U>` 满足 $\neg\text{GcTrace}(\tau)$，**无需登记复合根亦无需扫描**）：触发编译期生成跨堆穿透追踪函数 `trace_fn` 与写屏障，并在四类词法复合宿主（同步调用栈局部复合变量、`<Fn>_Frame` 异步协程帧、`BumpArena.gc_trace_head` 区域分配器、`@tls static` 堆域级静态复合变量）中自动挂接双向链表节点 `JnGcCompositeRoot { var_addr, trace_fn, prev, next }` 至当前 `JnGcHeapDomain` 的 `composite_roots`，彻底破除 `^A <-> *B` 与 `^A <-> Vec<^A>` 跨堆环死锁；同时所有满足 $\text{GcTrace}(\tau)$ 或包含 `weak ^U` 的类型（统称 $\text{ContainsManaged}(\tau)$）一律推导为 `!Send` 且 `!Sync`，严禁跨线程发送或声明为无 `@tls` 的全局 `static`（全局 `static` 强制仅允许常量或 `Shared<T, Mode>`，违者报 `E0704`；注：`String` 的堆块位于原生 RC 堆而非 Immix 可移动块，故 $\neg\text{GcTrace}(\texttt{String})$）。
 
 ---
 
@@ -287,7 +287,7 @@ Jenny 废除引用类型构造器 `&T`，将**物理存储位置（`T` vs `*T` v
 5. **分支汇合（$\phi$-Join）、显式定制 `drop(own self)` 与两阶段级联析构（Two-Phase LIFO Cascading RAII）**：
    * **显式定制钩子与字段状态感知兜底（`E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP`）**：类型 $T$ 可显式定义 `pub fn drop(own self) -> void` 定制外部资源清理；编译器合成的底层析构器 `__T_destroy(self)` 严格分两阶段执行：（1）先执行用户定制的 `drop(own self)` 函数体（**仅允许在 `drop(own self)` 体内**通过 `own self.f` 提前移交特定字段所有权，在 `drop` 之外的任何方法或外部函数中拆解移动含自定义 `drop` 类型的字段静态报错 **`E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP`**）；（2）在 `drop` 末尾对所有仍处于 $\sigma(\text{self.}f_k) == \texttt{Alive}$ 的 $\text{NeedsDrop}$ 成员字段按声明逆序（LIFO）自动追加调用 `f_k.drop()` / `release`，最后对 `*T` 调用 `jn_free_box`；而对无自定义 `drop` 的纯组合结构体，则按字段向量 $\vec{\sigma}(x)$ 支持 `PartiallyMoved` 状态的字段级覆写与汇合析构；
    * **显式提前销毁与自动作用域销毁统一**：支持在作用域中途显式调用 `x.drop()`（调用后 $\sigma(x) := \texttt{Moved}$），词法块退出 `}`、`return` 及 `?` 分支处仅对 $\sigma(x) == \texttt{Alive}$ 的变量自动织入析构；
-   * **禁止阻塞副作用 `drop` 驻留 GC 堆、Arena 或 `static`（`E0213_SCOPED_RESOURCE_IN_GC_HEAP`）**：若 $T$ 的 `drop(own self)` 含宿主阻塞副作用 `effects [IO | FileSystem | Net | Process | Sync]`，自动推导为 `@scoped` 线性资源，严禁分配为 `^T`、存入 `^T` 字段、分配在 Arena 或声明为模块级 `static`；
+   * **禁止阻塞或 `AllocGC` 副作用 `drop` 驻留 GC 堆、Arena 或 `static`（`E0213_SCOPED_RESOURCE_IN_GC_HEAP`）**：若 $T$ 的 `drop(own self)` 含宿主阻塞或托管分配副作用 `effects [IO | FileSystem | Net | Process | Sync | AllocGC]`，自动推导为 `@scoped` 线性资源，严禁分配为 `^T`、存入 `^T` 字段、分配在 Arena 或声明为模块级 `static`（防止终结期阻塞死锁或 `AllocGC` 重入导致半销毁子树双释放）；
    * **不对称分支静态尾块补偿、循环守恒律与动态 Drop Flag**：若在某分支 $\sigma_{\text{then}}(x) == \texttt{Moved}$ 而在另一分支 $\sigma_{\text{else}}(x) == \texttt{Alive}$，则在分支汇合点自动在未移动分支末尾补齐 `drop(own x)`（零运行期开销），汇合后状态统一为 $\texttt{Moved}$；循环回边上若消费了循环外声明的 $x$ 且未在回边前重赋值为 `Alive` 则报 **`E0201_USE_AFTER_OWN`**（仅对循环 `break` 出边条件消费或显式 `@allow(dynamic_drop)` 合成 1 字节栈上 `bool __drop_flag_x`）。
 
 ### 4.3 二等公民栈视图零逃逸定理与 $\text{Origin}(e)$ 溯源演算 (View Non-Escaping & Origin Calculus)
@@ -303,7 +303,7 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str}, \texttt{[]T}, \texttt{dyn Tr
 4. **过程内活跃区间源变量冻结律（Liveness-Based Source Freezing — `E0202`）**：设局部视图变量 `val v = ...` 在 CFG 上的反向活跃区间为 $\text{Live}(v)$。在任意程序点 $p \in \text{Live}(v)$ 处，所有根源变量 $s \in \text{Origin}(v)$ 均处于 $\texttt{FrozenByView}(v)$ 状态，**严禁在 $p$ 处对 $s$ 执行 `mut s` 扩容/修改、`own s` 转移或重新赋值**（违者报 **`E0202_CONFLICTING_MUT_BORROW` / `E0202_VIEW_INVALIDATION`**）；
 5. **托管共享对象 `^T` 静态禁止创建任何视图（`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`）**：对任意满足 $\text{IsView}(\tau)$ 的表达式 $v$（含 `str`、`[]T`、`dyn Trait`、栈闭包及流式迭代视图），强制要求其所有数据源根变量均不含托管堆追踪对象：
    $$\forall u \in \text{Origin}(v),\quad \neg\text{GcTrace}(\text{Type}(u))$$
-   **严禁从任何托管共享对象 `^T`（或内部含 `^U` 的结构体路径，如 `gc_obj.items.as_slice()`、`gc_obj.title.as_str()`）直接创建或借出任何视图**（违者静态报错 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**）。该公理同时保证：（a）所有可创建视图的源变量 $u \in \text{Origin}(v)$ 均为唯一所有者的栈值 `T` 或独占指针 `*T`（绝不存在多别名 `b = a` 绕过规则 4 的静态冻结检查）；（b）绝不存在指向 Immix 可移动托管堆内部的裸视图指针跨越 GC 安全点（注 1：独立局部 `String` 变量满足 $\neg\text{GcTrace}(\texttt{String})$，故先执行 `val local_s: String = gc_obj.title` 栈拷贝后再取 `local_s.as_str()` 完全合法；注 2：对含 `GcTrace` 的容器或 `^T` 内部容器执行 `for child in node.children { ... }` 循环时，编译器统一基于**下标逐项索引**脱糖为 `var __idx = 0; while __idx < node.children.len() { val child = node.children.get(__idx)!; ...; __idx += 1 }`，不产生任何 `IsView` 切片借用，完全合法且天然免疫循环体内扩容或 GC 搬移）。
+   **严禁从任何托管共享对象 `^T`（或内部含 `^U` 的结构体路径，如 `gc_obj.items.as_slice()`、`gc_obj.title.as_str()`）直接创建或借出任何视图**（违者静态报错 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**）。该公理同时保证：（a）所有可创建视图的源变量 $u \in \text{Origin}(v)$ 均为唯一所有者的栈值 `T` 或独占指针 `*T`（绝不存在多别名 `b = a` 绕过规则 4 的静态冻结检查）；（b）绝不存在指向 Immix 可移动托管堆内部的裸视图指针跨越 GC 安全点（注 1：独立局部 `String` 变量满足 $\neg\text{GcTrace}(\texttt{String})$，故先执行 `val local_s: String = gc_obj.title` 栈拷贝后再取 `local_s.as_str()` 完全合法；注 2：对含 `GcTrace` 的容器或 `^T` 内部容器执行 `for` 循环时，编译器统一执行**无 `!` 错误通道的槽位索引脱糖**——线性容器脱糖为 `var __idx = 0; while __idx < c.len() { val child = c.__get_unchecked(__idx); ...; __idx += 1 }`，关联容器 `HashMap`/`LruCache` 脱糖为底层桶槽位 `[0..__slot_cap())` 扫描，不产生任何 `IsView` 切片借用，完全合法且天然免疫循环体内扩容或 GC 搬移）。
 
 ### 4.4 双轨 Arena 区域演算 (`*in(local) T` vs `*in(arena) T`) 与 AI 非逃逸诊断 (`W0210`)
 1. **轨道一：隐式线程帧栈分配 (`*in(local) T`) —— 编译器全自动帧回拨与循环迭代折叠**：
@@ -389,7 +389,7 @@ $$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} 
 
 ### 7.1 位置无关延续体状态机降级 (Relocatable Continuation Lowering)
 得益于第 4 节禁止局部栈变量取址 `&x` 的公理，任何标有 `effects [Async]` 的函数 $f$ 其挂起栈帧 `<f>_Frame` 内部**不包含任何自引用指针（100% 位置无关）**，无需 Rust 的 `Pin<&mut Self>`：
-* 每个 `.await` 点分配唯一状态编号 `state_idx = 1..K`；若 `<f>_Frame` 包含满足 $\text{GcTrace}$ 的复合字段，帧内联持有双链表节点 `__frame_gc_root: JnGcCompositeRoot`（帧在内存间搬移时仅需 $O(1)$ 更新 `frame.__frame_gc_root.var_addr = &frame`）；
+* 每个 `.await` 点分配唯一状态编号 `state_idx = 1..K`；若 `<f>_Frame` 包含满足 $\text{GcTrace}$ 的复合字段，帧内联持有双链表节点 `__frame_gc_root: JnGcCompositeRoot`（帧在内存间按值搬移至 `new_frame` 时调用 `jn_gc_relocate_composite_root(&new_frame->__frame_gc_root, new_frame)` $O(1)$ 同步修补双链表邻接指针 `prev->next`、`next->prev` 及 `var_addr`）；
 * 当 `FiberScope` 取消或提前析构未完成协程时，直接以 `action = ACTION_CANCEL` 跳入当前 `state_idx`，首先将 `frame.__frame_gc_root` 从 `composite_roots` 摘除并释放活跃直接 `^T` 句柄，随后逆序精确调用活跃局部 `*T` 变量的 `drop(own self)`，保证 **100% 零内存泄漏且零 GC 悬垂根**。
 
 ### 7.2 四道防死锁静态与运行期公理
@@ -450,7 +450,7 @@ $$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} 
 | | `W0210_PREFER_LOCAL_ARENA` | 局部 `*T` 堆分配未逃逸出当前函数、不在循环体内且不跨 `.await`，提示 AI 显式改写为 `*in(local) T`（或标注 `@allow(heap_box)` 抑制） |
 | | `E0211_IMPLICIT_MOVE_FORBIDDEN` | 对满足 $\text{UniqueMove}(\tau)$ 的变量（`*T` 或含 `*U` 的值结构体）执行无 `own` 修饰的隐式拷贝赋值 `val y = x` |
 | | `E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN` | 闭包函数体内引用了未在 `fn[...]` 捕获列表中显式声明的外层变量，或嵌套闭包未按逐层显式接力律（Hop-by-Hop Relay）声明捕获 |
-| | `E0213_SCOPED_RESOURCE_IN_GC_HEAP` | 将标注 `@scoped` 或 `drop(own self)` 带有宿主阻塞副作用（`IO/FileSystem/Net/Process/Sync`）的线性资源类型分配为 `^T`、存入 `^T` 字段、分配在 Arena 或声明为 `static` |
+| | `E0213_SCOPED_RESOURCE_IN_GC_HEAP` | 将标注 `@scoped` 或 `drop(own self)` 带有宿主阻塞或托管分配副作用（`IO/FileSystem/Net/Process/Sync/AllocGC`）的线性资源类型分配为 `^T`、存入 `^T` 字段、分配在 Arena 或声明为 `static` |
 | | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | 在自定义 `pub fn drop(own self)` 函数体之外拆解移动（`own x.field`）该类型的成员字段 |
 | | `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN` | 试图从满足 $\text{GcTrace}(\tau)$ 的托管共享对象 `^T`（或含 `^U` 的结构体路径，如 `gc_obj.items.as_slice()`、`gc_obj.title.as_str()`）直接创建或借出任何满足 $\text{IsView}$ 的二等公民视图（彻底阻断多别名修改悬垂与 GC 压缩移动悬垂；注：先将 `String` 拷入栈局部变量 `val s = gc_obj.title` 后再取 `s.as_str()` 满足 $\neg\text{GcTrace}(\texttt{String})$，完全合法） |
 | | `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` | 试图将 `*T` 或 `^T` 隐式脱壳擦除传给值形参 `: T`，或对托管对象内部字段发起 `mut gc_obj.field` 可变借用传参 / 借出 `UniqueMove` 子字段（强制跨函数传参显式标注 `T` / `*T` / `^T` 存储类型，杜绝多层传参类型信息丢失） |
@@ -470,7 +470,7 @@ $$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} 
 | | `E0506` / `E0507` / `E0508` / `E0509` | 违反第 6.2 节里氏契约语义版本法则（副作用扩张 / `requires` 加严 / `ensures` 削弱 / 行为退化） |
 | | `E0510_UNDECLARED_RT_INTRINSIC` | 调用了未在 `std::rt::intrinsics` 白盒蓝图中登记的编译器内建符号 |
 | | `E0511` / `E0512` / `E0513` / `E0514` | `Jenny-Dylib` 动态链接契约不兼容、结构体内存布局漂移、符号缺失或裸函数指针逃逸 |
-| **Stage 7**<br>*(并发与证明器)* | `E0704_MANAGED_HEAP_CROSS_THREAD_SEND` | 试图将 `^T` 托管引用或满足 `GcTrace(T)` / `ContainsManaged(T)` 的复合类型（如 `Vec<^T>`、含 `^U` 的 `*T`）跨 `WorkStealing` 线程发送或共享（所有托管与含托管类型一律 `!Send` 且 `!Sync`，绑定私有 `JnGcHeapDomain`） |
+| **Stage 7**<br>*(并发与证明器)* | `E0704_MANAGED_HEAP_CROSS_THREAD_SEND` | 试图将 `^T`、`weak ^T` 或满足 `ContainsManaged(T)` 的复合类型跨 `WorkStealing` 线程发送，或在无 `@tls` 的全局 `static` 中声明非 `Shared<T, Mode>` / 非编译期常量的可变或托管类型（托管静态变量必须显式标为 `@tls static`） |
 | | `E0705_OS_LOCK_HELD_ACROSS_AWAIT` | `@non_suspendable` 同步锁守卫跨越 `.await` 挂起点 |
 | | `E0706_TLS_BORROW_ACROSS_AWAIT` | 线程局部存储（TLS）借用视图跨越 `.await` 挂起点 |
 | | `E0707_SELF_REENTRANT_LOCK_DEADLOCK` | 同一执行流对同一非重入互斥锁重复加锁 |

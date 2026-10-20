@@ -13,13 +13,13 @@
 
 ### Jenny 的正交破局：词法根引用计数（Lexical Root RC） $\times$ 跨堆裸指针精确追踪（Cross-Heap Tracing）
 
-Jenny 洞察到一条铁律：**托管对象 `^A` 绝对不可能拥有一个调用栈帧或 `Arena`（`E0209` 静态禁止 Arena 指针逃逸入堆），因此只有词法栈（`Stack`）、`Arena` 与 `static` 全局变量才是真正的单向无环根（True Roots）！相反，原生独占堆 `*B` 与动态容器缓冲区 `Vec<^A>` 虽然在原生堆上，却可以被 `^A` 拥有（形成 `^A -> *B -> ^A` 或 `^A -> Vec<^A> -> ^A` 环路），因此 `*B` 与 `Vec<^A>` 属于堆图内部的可追踪边，绝不能对所含的 `^A` 增加 `root_rc`！**
+Jenny 洞察到一条铁律：**托管对象 `^A` 绝对不可能拥有一个调用栈帧或 `Arena`（`E0209` 静态禁止 Arena 指针逃逸入堆），因此只有词法栈（`Stack`）、`Arena` 与堆域局部静态变量（`@tls static`）才是真正的单向无环根（True Roots）！相反，原生独占堆 `*B` 与动态容器缓冲区 `Vec<^A>` 虽然在原生堆上，却可以被 `^A` 拥有（形成 `^A -> *B -> ^A` 或 `^A -> Vec<^A> -> ^A` 环路），因此 `*B` 与 `Vec<^A>` 属于堆图内部的可追踪边，绝不能对所含的 `^A` 增加 `root_rc`！**
 
 为此，`Jenny-Immix` 将 `^T` 的物理表示严格按**「词法根 vs 堆内边」**一分为二：
 
 ```mermaid
 flowchart LR
-    subgraph TrueRoots["词法根区域 (调用栈 / Arena / static —— 绝不可能被 ^T 反向拥有)"]
+    subgraph TrueRoots["词法根区域 (调用栈 / Arena / @tls static —— 绝不可能被 ^T 反向拥有)"]
         S1["栈变量 val n1: ^Node"]
         S2["栈变量 val n2: ^Node"]
         S3["栈上复合变量 var v: Vec<^Node>\n或 var b: *BoxWithGc\n(挂入栈上 g_composite_roots)"]
@@ -43,15 +43,19 @@ flowchart LR
     S3 -. "trace_fn 直连追踪" .-> ObjB
 ```
 
-| 维度 | **词法根区域 (`Stack` / `Async Frame` / `Arena` / `static`)** | **堆图与容器内部强引用 (`^A` 字段、`*B` 字段、`Vec<^B>` / `HashMap` 缓冲区)** | **托管弱引用 (`weak ^T` 字段/变量/容器)** |
+| 维度 | **词法根区域 (`Stack` / `Async Frame` / `Arena` / `@tls static`)** | **堆图与容器内部强引用 (`^A` 字段、`*B` 字段、`Vec<^B>` / `HashMap` 缓冲区)** | **托管弱引用 (`weak ^T` 字段/变量/容器)** |
 | :--- | :--- | :--- | :--- |
-| **物理存储表示** | • 直接 `^T` 绑定：存 **`JnGcHandle`**（32 位槽位索引 `uint32_t`）<br>• 含 `^U` 的复合根宿主（栈局部变量、跨 `.await` 的 `<Fn>_Frame`、`BumpArena`、线程本地 `static`）：挂接双向链表节点 **`JnGcCompositeRoot`** | **全语言唯一统一表示：直接对象地址 `B*`**（8 字节裸指针，直接指向 Immix 块内 `B` 的载荷；无论该 `*B` 或 `Vec<^B>` 位于栈、Arena、`static` 还是 `^A` 内部，其内部槽位与 `push`/`drop` 代码 100% 相同！） | **8 字节代际弱句柄对 `JnWeakGcRef { handle_idx: u32, gen: u32 }`**（满足 `TrivialCopy` 纯值语义，直接指向句柄池槽位与创建时代际号，绝不存裸指针） |
+| **物理存储表示** | • 直接 `^T` 绑定：存 **`JnGcHandle`**（32 位槽位索引 `uint32_t`）<br>• 满足 `GcTrace(T)` 的复合根宿主（栈局部变量、跨 `.await` 的 `<Fn>_Frame`、`BumpArena`、`@tls static`）：挂接双向链表节点 **`JnGcCompositeRoot`**（注：纯弱引用容器如 `Vec<weak ^T>` 满足 $\neg\text{GcTrace}$，**0 复合根登记**） | **全语言唯一统一表示：直接对象地址 `B*`**（8 字节裸指针，直接指向 Immix 块内 `B` 的载荷；无论该 `*B` 或 `Vec<^B>` 位于栈、Arena、`@tls static` 还是 `^A` 内部，其内部槽位与 `push`/`drop` 代码 100% 相同！） | **8 字节代际弱句柄对 `JnWeakGcRef { handle_idx: u32, gen: u32 }`**（满足 `TrivialCopy` 纯值语义，直接指向句柄池槽位与创建时代际号，绝不存裸指针） |
 | **引用计数与入度行为** | 仅直接 `^T` 根句柄维护 **`root_rc`**：<br>• 栈绑定拷贝 `val y = x`：`root_rc++`<br>• 离开栈作用域 `}`：`raii_weaver` 自动织入 `root_rc--`<br>• **默认借用传参 `foo(x)` / `foo(mut x)`：`0` 次加减！** | **0 引用计数、2-bit 单调堆入度状态机 (`HEAP_STATE`)！**<br>• 首次写入堆/容器槽位：`HEAP_NONE (0) -> HEAP_UNIQUE (1)`（单父树节点）<br>• 第二次写入堆/容器槽位：`HEAP_UNIQUE (1) -> HEAP_SHARED (2)`（多父/成环粘性态） | **0 引用计数、0 堆入度改变、0 追踪扫描！**<br>• 调用 `x.weak()` 仅置位 `JN_GC_FLAG_HAS_WEAK`，**绝不推进 `HEAP_STATE`**；拷贝与销毁 `weak ^T` 零指令开销 |
 | **解决的核心问题** | • **0% 盲目调用栈扫描**<br>• `root_rc == 0` 且处于 `HEAP_NONE` 时 $O(1)$ 当场立即释放 | • **单父树与容器（`HEAP_UNIQUE`）随父节点销毁或覆写 $O(1)$ 当场确定性级联释放，免进 GC**<br>• 多父共享与强引用环（`HEAP_SHARED`）完美破除同堆/跨堆死环 | • **父子双向树（DOM/AST）、双向链表、观察者模式回指边免进 `HEAP_SHARED` 图，整树 100% $O(1)$ 当场释放**<br>• Immix 搬迁对象时 **0% 弱表扫描**，自动同步新址 |
 
-### 1.2 逻辑堆域私有不变量（`ThreadPinned` / `StrandSerial`）与无条件 `!Send` 铁律 (`E0704`)
-* **堆域绑定（`JnGcHeapDomain`）与零原子开销**：`JnGcHandlePool` 与 `JnImmixHeap` 统称为一个 **逻辑堆域实例 (`JnGcHeapDomain`)**，为单个 **`ThreadPinned` OS 线程**或单个 **`SyncContext.StrandSerial` 逻辑串行域**私有（当某条 OS 工作线程恢复执行某个 `StrandSerial` 纤程时，线程本地指针 `tls_gc_domain` 自动切换指向该 `StrandSerial` 的专属 `JnGcHeapDomain`）。因此，`root_rc++ / --`、空闲句柄弹出与 Immix 洞内碰撞分配全部使用**普通非原子指令**，且 `jn_immix_collect()` 仅在当前堆域自身的 `effects [AllocGC]` 分配安全点同步触发，无需跨线程信号中断（Stop-The-World）。
+### 1.2 逻辑堆域私有不变量（`ThreadPinned` / `StrandSerial`）、无条件 `!Send` (`E0704`) 与模块级 `static` 线程模型分流
+* **堆域绑定（`JnGcHeapDomain`）与零原子开销**：`JnGcHandlePool` 与 `JnImmixHeap` 统称为一个 **逻辑堆域实例 (`JnGcHeapDomain`)**，为单个 **`ThreadPinned` OS 线程**或单个 **`SyncContext.StrandSerial` 逻辑串行域**私有（当某条 OS 工作线程恢复执行某个 `StrandSerial` 纤程时，线程本地指针 `tls_gc_domain` 自动切换指向该 `StrandSerial` 的专属 `JnGcHeapDomain`）。因此，`root_rc++ / --`、空闲句柄弹出与 Immix 洞内碰撞分配全部使用**普通非原子指令**，且 `jn_immix_collect()` 仅在当前堆域自身的 `effects [AllocGC]` 分配安全点（且 `in_finalizer == false`）同步触发，无需跨线程信号中断（Stop-The-World）。
 * **所有 `^T`、`weak ^T` 与 `ContainsManaged(T)` 类型无条件 `!Send`（`E0704`）**：因为 32 位句柄索引（含 `weak ^T` 的 `{ handle_idx, gen }`）与 8B Immix 裸指针均严格绑定于所属的私有 `JnGcHeapDomain`，**所有 `^T`、`weak ^T` 类型及内部传递性包含它们的复合类型（无论字段是只读 `val` 还是可变 `var`）一律静态标记为无条件 `!Send`**（禁止跨 `WorkStealing` 多线程池通道发送或被跨线程任务捕获，违者静态报 **`E0704`**）；跨线程传递数据的唯一合法路径是移交不含托管引用的独占 `own *T`、纯值 `T`、不可变原子 RC 的 `String`，或通过 **`Shared<T, Mode = ReadOnly>`（`Shared.new(own *T)` / `Shared.new_rw(own *T)` / `Shared.new_mutex(own *T)` / `Shared.new_atomic(val)`）构建的跨线程四态同步共享句柄**（直接驻留于原生堆并采用 8B `[strong_rc:u32|weak_rc:u32]` 原子计数确定性回收，与任何线程的 `JnGcHeapDomain` 完全解耦）。
+* **模块级 `static` 变量的线程模型显式分流（全局 `static` 强制 `Shared` vs `@tls static` 堆域私有）**：
+  为彻底堵死不同线程通过环境式访问同一个模块级 `static` 变量跨堆域读写 `^T`（导致线程 W2 拿线程 W1 的句柄索引查询 `W2.tls_gc_domain` 引发 Cross-Domain UAF），模块级静态变量必须按线程模型严格分流：
+  1. **全局跨线程共享静态变量（`static`）**：**强制仅允许编译期不可变常量（标量、`literal`、`String` 字面量）或 `Shared<T, Mode>` 跨线程同步共享句柄**！严禁在无 `@tls` 修饰的全局 `static` 中声明任何 `^T`、`weak ^T`、`ContainsManaged(T)`、裸 `*T` 或未包装可变容器（违者编译期直接报错 **`E0704_MANAGED_HEAP_CROSS_THREAD_SEND`**）；
+  2. **线程/逻辑堆域局部静态变量（`@tls static`）**：显式标注 `@tls static` 的模块级变量（如 `@tls static g_router: ^Router = ...` 或 `@tls static g_cache: Vec<^Node> = ...`）在每个 `JnGcHeapDomain` 首次访问时懒初始化一份**该堆域专属的独立实例**（其直接句柄 `JN_GC_RC_IMMORTAL` 或复合根 `JnGcCompositeRoot` 严格注册在当前 `tls_gc_domain` 内，不同线程/Strand 之间 100% 物理隔离），并受分卷 07 **`E0706_TLS_BORROW_ACROSS_AWAIT`** 静态保护（禁止在 `WorkStealing` 纤程中持有 `@tls static` 借用跨越 `.await`）。
 
 ### 1.3 为什么 `^T` 语法不拆分为 `rc` 与 `gc`（而采用 2-bit `HEAP_STATE` + `weak ^T`）？
 
@@ -105,8 +109,9 @@ typedef struct JnWeakGcRef {
     uint32_t gen;          /* 调用 x.weak() 时快照捕获的 slot->gen 代际号 */
 } JnWeakGcRef;             /* 精确 8 Bytes */
 
-/* 针对栈帧、异步续体帧 <Fn>_Frame、BumpArena 或 static 中传递性包含 ^U 的复合宿主 (ContainsManaged(T) == true)：
- * 采用双向链表 (prev / next)，支持任意顺序 (含非 LIFO 提前 drop 或协程取消 ACTION_CANCEL) O(1) 摘除！ */
+/* 针对栈帧、异步续体帧 <Fn>_Frame、BumpArena 或 @tls static 中传递性包含强托管引用的复合宿主 (GcTrace(T) == true)：
+ * 采用双向链表 (prev / next)，支持任意顺序 (含非 LIFO 提前 drop、续体帧按值搬迁改嫁或协程取消 ACTION_CANCEL) O(1) 维护！
+ * 注：仅含 weak ^U 的复合体 (如 Vec<weak ^Observer>) 满足 GcTrace(T) == false，无需登记复合根！ */
 typedef void (*JnGcVisitFn)(void** slot_addr);
 typedef void (*JnGcTraceFn)(void* obj_or_var, JnGcVisitFn visit);
 
@@ -124,10 +129,30 @@ typedef struct JnGcHandlePool {
     uint32_t           active_head;      /* 活跃句柄根链表头索引 (GC 阶段一扫描起点 1) */
     uint32_t           free_head;        /* 空闲槽位链表头索引 (O(1) 分配新句柄) */
     JnGcCompositeRoot* composite_roots;  /* 活跃复合根双向链表头 (GC 阶段一扫描起点 2) */
+    uint8_t            in_finalizer;     /* 终结/级联释放期重入守卫：为 1 时抑制触发 jn_immix_collect 防半销毁子树双释放 */
 } JnGcHandlePool;
 
 static inline JnGcHandleSlot* jn_gc_slot(JnGcHandle h) {
     return &tls_gc_domain->handle_pool.pages[h >> JN_GC_POOL_PAGE_SHIFT][h & JN_GC_POOL_PAGE_MASK];
+}
+
+static inline void jn_gc_handle_retain(JnGcHandle h) {
+    JnGcHandleSlot* slot = jn_gc_slot(h);
+    if (slot->root_rc >= JN_GC_RC_IMMORTAL) return; /* @tls static 永生根对称短路，防止配对 release 不递减导致计数上漂 */
+    slot->root_rc++;
+}
+
+/* 当内嵌 JnGcCompositeRoot 的宿主 (如 <Fn>_Frame) 按值 memcpy 搬迁至新地址时，O(1) 原地修补双链表邻接指针 */
+static inline void jn_gc_relocate_composite_root(JnGcCompositeRoot* new_node, void* new_var_addr) {
+    new_node->var_addr = new_var_addr;
+    if (new_node->prev != NULL) {
+        new_node->prev->next = new_node;
+    } else if (tls_gc_domain->handle_pool.composite_roots != NULL) {
+        tls_gc_domain->handle_pool.composite_roots = new_node;
+    }
+    if (new_node->next != NULL) {
+        new_node->next->prev = new_node;
+    }
 }
 ```
 
@@ -186,19 +211,19 @@ typedef struct JnImmixBlock {
 1. 调用 `jn_immix_alloc(sizeof(Node), TYPE_IDX_Node)` 在当前空闲洞碰撞分配对象 `raw_ptr`（初始 `flags = JN_GC_HEAP_NONE`）；
 2. 调用 `jn_gc_handle_alloc(raw_ptr)` 从 `JnGcHandlePool.free_head` 弹出槽位 `h`，设置 `jn_gc_slot(h)->obj_ptr = raw_ptr`、`jn_gc_slot(h)->root_rc = 1`、`hdr->handle_idx = h`，并将 `h` 插入 `active_head` 活跃根链表；
 3. 在当前函数词法作用域退出处（`}`、`return`、`?` 分支），由 `mir/raii_weaver.ts` 自动织入 `jn_gc_handle_release(h)`。
-* **四类复合根宿主 (`ContainsManaged(T) == true`) 的双向链表登记协议**：
-  凡内部传递性包含 `^U` 的非直接句柄复合类型（如 `Vec<^Node>`、`HashMap<K, ^Node>`、`*BoxWithGc`），其内部 `^U` 槽位在全语言**任何宿主下均统一存 8B 裸指针 `U*`**，并按所处根宿主执行双向链表 `JnGcCompositeRoot` 登记：
+* **四类复合根宿主 (`GcTrace(T) == true`) 的双向链表登记协议**：
+  凡内部传递性包含强托管引用 `^U` 的非直接句柄复合类型（满足 `GcTrace(T) == true`，如 `Vec<^Node>`、`HashMap<K, ^Node>`、`*BoxWithGc`；注：仅含 `weak ^U` 的复合类型如 `Vec<weak ^Observer>` 满足 `GcTrace(T) == false`，**无需登记复合根**），其内部 `^U` 槽位在全语言**任何宿主下均统一存 8B 裸指针 `U*`**，并按所处根宿主执行双向链表 `JnGcCompositeRoot` 登记：
   1. **同步 C 栈帧局部变量（如 `var v: Vec<^Node>`）**：
      * 声明时通过 `jn_gc_link_composite_root(&__root_v, &v, Vec_gc_ptr_trace)` 头插进入双向链表 `composite_roots`；
      * **支持非 LIFO 提前销毁与安全覆写**：若在中途执行 `v.drop()` 或 `own v` 移交，先把变量内部缓冲指针清零（`v.buf.ptr = NULL`）或调用双向链表摘除 `jn_gc_unlink_composite_root(&__root_v)`（通过 `prev/next` $O(1)$ 独立摘除当前节点，绝不误剪内层仍在活跃的其他复合根！）；在执行覆写 `v = rhs_expr` 期间，按三步协议在 `rhs_expr` 完全求值完毕后才清零并析构 `v` 的旧缓冲区，确保 `rhs_expr` 内部触发 GC 时旧缓冲区仍受追踪保护。
   2. **跨 `.await` 的可重定位异步续体帧 (`<Fn>_Frame`，见分卷 07)**：
-     * 跨越 `.await` 挂起点的 `ContainsManaged` 局部变量存储在扁平状态机帧 `<Fn>_Frame` 内部（绝不指向挂起后即失效的 C 栈槽）；
+     * 跨越 `.await` 挂起点的 `GcTrace` 局部变量存储在扁平状态机帧 `<Fn>_Frame` 内部（绝不指向挂起后即失效的 C 栈槽）；
      * `<Fn>_Frame` 自身内嵌一个 `JnGcCompositeRoot __frame_gc_root` 节点，绑定状态感知追踪函数 `<Fn>_Frame_trace(frame_ptr, visit)`（内部按 `switch (frame->__state)` 仅追踪当前挂起状态下存活的复合字段）；
-     * 当 `<Fn>_Frame` 发生重定位搬迁时，同步更新 `__frame_gc_root.var_addr = new_frame_ptr`；当纤程正常结束或触发 `ACTION_CANCEL` 取消释放时，**必须先调用 `jn_gc_unlink_composite_root(&frame->__frame_gc_root)` 摘除根节点，再 `free` 内部缓冲区与续体帧**（且 `ContainsManaged` 局部变量作为 `!Send` 仅允许在 `ThreadPinned` 或同一 `StrandSerial` 堆域内恢复）。
+     * **续体帧按值搬迁双链表原地改嫁协议**：因为 `__frame_gc_root` 内嵌于 `<Fn>_Frame` 体内，当 `<Fn>_Frame` 在队列扩容或槽位间按值 `memcpy` 搬迁至 `new_frame` 时，节点自身物理地址随之改变，**必须调用 `jn_gc_relocate_composite_root(&new_frame->__frame_gc_root, new_frame)` 同时将邻居指针 `prev->next`、`next->prev`（或链表头 `composite_roots`）$O(1)$ 改嫁至 `&new_frame->__frame_gc_root` 并更新 `var_addr`**；当纤程正常结束或触发 `ACTION_CANCEL` 取消释放时，**必须先调用 `jn_gc_unlink_composite_root(&frame->__frame_gc_root)` 摘除根节点，再 `free` 内部缓冲区与续体帧**（且 `ContainsManaged` 局部变量作为 `!Send` 仅允许在 `ThreadPinned` 或同一 `StrandSerial` 堆域内恢复）。
   3. **`BumpArena` 区域宿主 (`*in(arena) T` / `Vec<^Node>.in_arena`)**：
-     * 当在 `arena` 中分配满足 `ContainsManaged(T) == true` 的对象或容器时，编译器自动在 `arena` 内部碰撞分配一个 24B 追踪节点 `JnArenaGcTraceNode { obj_ptr, trace_fn, next }` 挂入 `arena.gc_trace_head`；
-     * `BumpArena` 自身在首次挂载 `gc_trace_head` 时通过内嵌的 `JnGcCompositeRoot` 链入当前堆域的 `composite_roots`，并在 `arena.reset()` 或 `BumpArena_drop(&arena)` 时先 $O(1)$ 从 `composite_roots` 摘除再整块回拨/释放 Arena！
-  4. **堆域级 `static` 复合变量**：在模块初始化时将静态 `JnGcCompositeRoot` 节点永久挂入当前堆域的 `composite_roots`。
+     * 当在 `arena` 中分配满足 `GcTrace(T) == true` 的对象或容器时，编译器自动在 `arena` 内部碰撞分配一个 24B 追踪节点 `JnArenaGcTraceNode { obj_ptr, trace_fn, next }` 挂入 `arena.gc_trace_head`；
+     * `BumpArena` 自身在首次挂载 `gc_trace_head` 时通过内嵌的 `JnGcCompositeRoot` 链入当前堆域的 `composite_roots`，并在 `arena.reset()` 或 `BumpArena_drop(&arena)` 时先 $O(1)$ 从 `composite_roots` 摘除再整块回拨/释放 Arena（注：Arena 整块回拨按设计追求 $O(1)$ 常数时间，不对内部 `gc_trace_head` 指向的 `HEAP_UNIQUE` 子节点做逐元素级联遍历，脱离根的孤立子节点统一留待下次 GC 回收）！
+  4. **堆域局部静态复合变量 (`@tls static`)**：在当前 `JnGcHeapDomain` 首次初始化该 `@tls static` 变量时，将其专属的 `JnGcCompositeRoot` 节点永久挂入当前 `tls_gc_domain->handle_pool.composite_roots`（无 `@tls` 的全局 `static` 静态禁止包含任何 `ContainsManaged` 类型，`E0704`）。
 
 #### 操作 2：函数传参借用优化、间接调用 ABI 与 `effects [AllocGC]` 安全点协同
 * **利用 Jenny 默认只读借用与 `mut` 借用铁律**：
@@ -211,16 +236,20 @@ typedef struct JnImmixBlock {
   * 只有当发生以下 **3 种词法句柄根所有权扩增/转移** 时，才操作句柄槽位：
     1. **新建直接栈变量别名（`val n2 = node`）**：调用 `jn_gc_handle_retain(h)` 执行 `jn_gc_slot(h)->root_rc++`；
     2. **显式移交（`consume(own node)` 或 `return node`）**：直接移交句柄索引 `h`，原变量置为 `Moved`（跳过当前作用域末尾的 `release`），**`root_rc` 不变（0 开销）**；
-    3. **模块级直接 `static` 根初始化**：将 `jn_gc_slot(h)->root_rc` 置为 `JN_GC_RC_IMMORTAL`（`0x80000000U`，保存在槽位内而非句柄索引 `h` 上），常驻 `active_head` 永不 `release`。
+    3. **堆域级 `@tls static` 直接根初始化**：将当前 `tls_gc_domain` 下该槽位的 `jn_gc_slot(h)->root_rc` 置为 `JN_GC_RC_IMMORTAL`（`0x80000000U`，保存在槽位内而非句柄索引 `h` 上），常驻 `active_head`（`jn_gc_handle_retain` 与 `jn_gc_handle_release` 均对 `root_rc >= JN_GC_RC_IMMORTAL` 对称短路返回，绝不发生计数漂移）。
 
-#### 操作 3：写入堆内字段或动态容器 (`parent.next = child` / `box_b.owner = child` / `vec.push(child)`) 与 2-bit 入度写屏障
+#### 操作 3：写入/移除堆内字段或动态容器 (`^Node { next: child }` / `parent.next = child` / `vec.push(child)` / `vec.pop()`) 与 2-bit 入度写屏障
 * 托管对象 `^Node`、原生独占盒 `*BoxB`（含 `*in(arena) BoxB`）以及标准库容器 `Vec<^Node>` / `HashMap<K, ^Node>` 在 C99 中的内部 `^U` 字段/元素槽位，**全语言统一声明为 8 字节裸指针 `struct Node*`（而非 `JnGcHandle`，绝不增减 `root_rc`）**！
 * **单调 2-bit 入度提升与旧值唯一子树当场回收写屏障（`jn_gc_write_barrier`）**：
-  当执行结构体字段赋值或容器元素写入（注意：容器内部 `realloc` 搬移既有元素缓冲区属于原槽位物理平移，直接 `memcpy` **不触发**写屏障，保持元素的 `HEAP_UNIQUE` 状态不变）时，编译器织入写屏障：
-  1. **严格先推进新写入对象 `new_raw` 的 `HEAP_STATE`**（必须在释放右值临时句柄 `child_h` 之前，且在检查旧值 `old_raw` 之前执行，天然免疫 `a.next = a.next` 自赋值）：
+  当执行以下任一**槽位写入操作**——**（a）结构体/枚举构造字面量中的 `^U` 字段初始化（如 `^Node { next: child }` 或 `*BoxB { owner: child }`）**、**（b）结构体字段赋值（`parent.next = child`）**、**（c）`mem::replace`**、或 **（d）容器元素插入/覆写（`vec.push(child)`、`vec.set(i, child)`、`map.insert(k, child)`）**（注意：容器内部 `realloc` 搬移既有元素缓冲区属于原槽位物理平移，直接 `memcpy` **不触发**写屏障，保持元素的 `HEAP_UNIQUE` 状态不变）时，编译器统一织入写屏障：
+  1. **同址自赋值短路（`if (new_raw == old_raw) return;`）**：若新写入地址与目标槽位原地址相同（如 `a.next = a.next`），直接短路返回，避免自赋值误将 `HEAP_UNIQUE` 晋升为 `HEAP_SHARED`（注：`HEAP_STATE` 按历史写入事件单调计数，像跨槽位 `swap` 或“从容器移除再重新插入”导致的保守晋升 `HEAP_SHARED` 属于已接受的静态近似，仅将该对象转为下次 GC 回收，**100% 内存安全**）；
+  2. **严格先推进新写入对象 `new_raw` 的 `HEAP_STATE`**（必须在释放右值临时句柄 `child_h` 之前，且在检查旧值 `old_raw` 之前执行）：
      * 若 `new_raw` 处于 `JN_GC_HEAP_NONE (0)` $\implies$ 升级为 **`JN_GC_HEAP_UNIQUE (1)`**（标记该对象全生命周期内首次进入堆/容器槽位）；
      * 若 `new_raw` 已处于 `JN_GC_HEAP_UNIQUE (1)` $\implies$ 升级为粘性态 **`JN_GC_HEAP_SHARED (2)`**（标记该对象被赋给第二个堆槽位或形成环路，正式进入共享 GC 图）。
-  2. **若被覆写的旧槽位 `old_raw != NULL` 仍处于 `JN_GC_HEAP_UNIQUE` 且无活跃栈根（`root_rc == 0`）**：说明被覆写的这个槽位就是全宇宙唯一指向 `old_raw` 的引用，当场调用 `jn_gc_reclaim_unique_subtree(old_raw)` 确定性释放 `old_raw` 及其单父子树！
+  3. **若被覆写的旧槽位 `old_raw != NULL` 仍处于 `JN_GC_HEAP_UNIQUE` 且无活跃栈根（`root_rc == 0`）**：说明被覆写的这个槽位就是全宇宙唯一指向 `old_raw` 的引用，当场调用 `jn_gc_reclaim_unique_cascade(old_raw)` 确定性释放 `old_raw` 及其单父子树！
+* **容器槽位移除操作族（`pop` / `remove` / `swap_remove` / `truncate` / `clear`）的对称回收协议**：
+  1. **直接丢弃型移除（`vec.clear()`、`vec.truncate(n)`、`map.clear()`，以及返回值未被调用方绑定的 `vec.pop()` / `vec.remove(i)` / `map.remove(k)`）**：对每一个从活跃槽位抹除的元素指针 `elem_raw`，立即调用 `jn_gc_try_reclaim_unique_subtree(elem_raw)`（若 `elem_raw` 处于 `HEAP_UNIQUE` 且 `root_rc == 0`，当场 $O(1)$ 级联释放，绝不留作浮动垃圾）；
+  2. **提取返回型移除（返回值被调用方绑定的 `val x = vec.pop()` / `val x = map.remove(k)`）**：在将元素从容器槽位抹除前，先通过操作 4 调用 `JnGcHandle h = jn_gc_handle_acquire_raw(elem_raw)` 将其绑定为调用方栈句柄（`root_rc >= 1`）；当后续 `x` 离开调用方栈作用域触发 `jn_gc_handle_release(h)` 使 `root_rc` 归零时，若该元素未再被写入其他槽位，也可直接回收。
   ```c
   static inline void jn_gc_promote_heap_state(void* obj) {
       if (obj == NULL) return;
@@ -233,9 +262,12 @@ typedef struct JnImmixBlock {
       }
   }
 
+  static inline void jn_gc_try_reclaim_unique_subtree(void* old_raw);
+
   static inline void jn_gc_write_barrier(void** target_slot, void* new_raw) {
-      jn_gc_promote_heap_state(new_raw); /* 1. 先推进 new_raw 的 2-bit 入度状态 (严防自赋值与临时句柄提前释放) */
       void* old_raw = *target_slot;
+      if (new_raw == old_raw) return;    /* 0. 同址自赋值 (a.next = a.next) 短路：保持 HEAP_UNIQUE 不误升且不自毁! */
+      jn_gc_promote_heap_state(new_raw); /* 1. 先推进 new_raw 的 2-bit 入度状态 (严防临时句柄提前释放) */
       *target_slot = new_raw;            /* 2. 直接写入 8B 裸地址，root_rc 绝不增加! */
       if (old_raw != NULL) {             /* 3. 若旧对象为 HEAP_UNIQUE 且 root_rc == 0，当场级联释放旧子树! */
           jn_gc_try_reclaim_unique_subtree(old_raw);
@@ -243,13 +275,14 @@ typedef struct JnImmixBlock {
   }
   ```
 
-#### 操作 4：从堆内字段或容器提取至外部栈变量（`jn_gc_handle_acquire_raw` 四大提升点全集）
+#### 操作 4：从堆内字段或容器提取至外部栈变量（`jn_gc_handle_acquire_raw` 五大提升点全集）
 * **纯链式只读穿透（如 `val x = parent.next.id` 或直接静态传给无 `AllocGC` 的纯函数）**：直接通过裸指针连续解引用 `parent_raw->next->id`，**0 句柄操作**；
-* **跨越安全点的四大外部提取位置**：当堆内裸指针字段/元素（`parent.next`、`box_b.owner`、`vec.get(i)`）出现在以下任一位置时，编译器自动插入 `JnGcHandle h = jn_gc_handle_acquire_raw(raw_ptr)`：
-  1. **绑定为局部栈变量**：`val cur = parent.next`；
+* **跨越安全点的五大外部提取位置**：当堆内裸指针字段/元素（`parent.next`、`box_b.owner`、`vec.get(i)`、`vec.pop()`）出现在以下任一位置时，编译器自动插入 `JnGcHandle h = jn_gc_handle_acquire_raw(raw_ptr)`：
+  1. **绑定为局部栈变量**：`val cur = parent.next` 或 `val item = vec.pop()!`；
   2. **模式匹配解构提取**：`if parent.next is some(child)` 或 `guard parent.next is some(child)`；
   3. **作为函数返回值**：`return parent.next`；
-  4. **作为含 `effects [AllocGC]` 调用或间接调用的接收者/实参**（如 `parent.next.realloc_and_count()`，调用返回后在语句末尾自动 `release`）。
+  4. **作为含 `effects [AllocGC]` 调用或间接调用的接收者/实参**（如 `parent.next.realloc_and_count()`，调用返回后在语句末尾自动 `release`）；
+  5. **对堆内裸指针路径调用 `.weak()` 降级（如 `val w = parent.child.weak()`）**：先临时调用 `h = jn_gc_handle_acquire_raw(parent_raw->child)` 分配/获取句柄槽位，再调用 `jn_gc_downgrade_weak(h)` 置位 `HAS_WEAK` 并快照 `{ handle_idx: h, gen: slot->gen }`，最后在语句末尾调用 `jn_gc_handle_release(h)`（此时因 `HAS_WEAK` 已置位，槽位以 `root_rc = 0` 继续驻留绑定直至目标对象销毁）。
 * **严格保持 1:1 `handle_idx` 唯一槽位不变量**：`jn_gc_handle_acquire_raw` 首先检查 `hdr->handle_idx`：
   * 若 `!= JN_GC_HANDLE_NONE`，说明该对象已在句柄池中有唯一槽位（若此前 `root_rc == 0` 因 `HAS_WEAK` 驻留，则将其重新链入 `active_head`），直接令 `jn_gc_slot(hdr->handle_idx)->root_rc++` 并复用返回该槽位；
   * 若 `== JN_GC_HANDLE_NONE`（说明它是外部根早已释放、仅靠图内部裸指针存活的节点），立即从 `free_head` $O(1)$ 分配新槽位并写回 `hdr->handle_idx = h`（`root_rc = 1`）！因此任何时刻**一个托管对象最多对应唯一一个 `handle_idx`**，疏散搬迁时仅需 $O(1)$ 单点回写！
@@ -291,6 +324,8 @@ static void jn_gc_reclaim_visit_child(void** child_slot) {
 }
 
 static void jn_gc_reclaim_unique_cascade(void* root_obj) {
+    uint8_t prev_in_fin = tls_gc_domain->handle_pool.in_finalizer;
+    tls_gc_domain->handle_pool.in_finalizer = 1; /* 终结期重入守卫：期间抑制触发 jn_immix_collect，防半销毁子树被二次释放 */
     jn_gc_mark_stack_push(root_obj);
     while (!jn_gc_mark_stack_empty()) {
         void* curr = jn_gc_mark_stack_pop();
@@ -300,6 +335,15 @@ static void jn_gc_reclaim_unique_cascade(void* root_obj) {
             desc->trace_fn(curr, jn_gc_reclaim_visit_child); /* 收集所有 HEAP_UNIQUE 单父子节点 */
         }
         jn_gc_destroy_single_obj(curr, hdr);
+    }
+    tls_gc_domain->handle_pool.in_finalizer = prev_in_fin;
+}
+
+static inline void jn_gc_try_reclaim_unique_subtree(void* old_raw) {
+    JnGcHeader* hdr = jn_gc_hdr(old_raw);
+    if ((hdr->flags & JN_GC_HEAP_STATE_MASK) == JN_GC_HEAP_UNIQUE &&
+        (hdr->handle_idx == JN_GC_HANDLE_NONE || jn_gc_slot(hdr->handle_idx)->root_rc == 0)) {
+        jn_gc_reclaim_unique_cascade(old_raw);
     }
 }
 
@@ -360,23 +404,33 @@ static inline void jn_gc_handle_release(JnGcHandle h) {
    * **标准库动态容器（`Vec<T>`、`VecDeque<T>`、`HashMap<K, V>`、`LruCache<K, V>`）**：遍历容器内当前处于活跃状态的 `[0..len)` 元素（或哈希表已占用桶位）：
      * 若元素类型本身是直接托管引用 `^U`，对元素槽位调用 `visit((void**)&buf[i])`；
      * 若元素类型是嵌套复合类型（如 `Vec<Vec<^Node>>`、`Vec<Pair<i64, ^Node>>`），则**对元素槽位递归调用 `ElemType_trace(&buf[i], visit)`**，严禁把内层容器结构体头当成 Immix 对象指针传给 `visit`！
-2. **`E0215` 禁创视图下的容器合规遍历范式（索引式 `for` 循环自动脱糖）**：
-   * 依据 `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`，任何托管对象 `^T` 或含 `^U` 的容器（`Vec<^Node>`、`gc_obj.items`）均静态禁止创建 `[]^Node` 切片视图或借用迭代视图（防止指向容器缓冲区的裸指针在多别名 `b.items.push(...)` 扩容重分配或 GC 疏散时悬垂）。
-   * 为了让开发者与 AI 能够完全自然地编写 `for child in gc_obj.items { ... }` 与 `for child in kids { ... }`，编译器在 `SurfaceAST -> CoreAST` 降级阶段对所有满足 `GcTrace` 的容器或 `^T` 成员路径上的 `for` 循环，**自动执行免视图的索引式脱糖（Index-Based Loop Lowering）**：
+2. **`E0215` 禁创视图下的容器合规遍历范式（线性与关联容器无错误通道 `for` 自动脱糖）**：
+   * 依据 `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`，任何托管对象 `^T` 或含 `^U` 的容器（`Vec<^Node>`、`HashMap<K, ^Node>`、`gc_obj.items`）均静态禁止创建 `[]^Node` 切片视图或借用迭代视图（防止指向容器缓冲区的裸指针在多别名 `b.items.push(...)` 扩容重分配或 GC 疏散时悬垂）。
+   * 为了让开发者与 AI 能够完全自然地编写 `for child in gc_obj.items { ... }` 与 `for (k, v) in gc_obj.table { ... }`（且**无需强迫宿主函数声明 `! Err` 错误返回通道**），编译器在 `SurfaceAST -> CoreAST` 降级阶段对所有满足 `GcTrace` 的容器或 `^T` 成员路径上的 `for` 循环，**自动执行免视图、免 `!` 错误通道的槽位索引脱糖（Infallible Slot-Index Loop Lowering）**：
      ```jenny
-     // 源码写法：
-     for child in gc_obj.items {
-         process(child)
-     }
-     // CoreAST 自动脱糖展开（0 视图创建，100% 符合 E0215）：
+     // 1. 线性序列容器 (Vec<^Node> / Array<^Node> / VecDeque<^Node>) 脱糖：
+     //    因为单堆域串行下 while 条件 __idx < c.len() 与紧随其后的 __get_unchecked(__idx) 之间绝无挂起点或外部插入，
+     //    0 <= __idx < c.len() 在数学上 100% 恒成立，故直接调用内部不可失败访问器 __get_unchecked(__idx)（无需 ! 错误通道）：
      var __idx: i64 = 0
      while __idx < gc_obj.items.len() {
-         val child: ^Node = gc_obj.items.get(__idx)! // 操作 4：每步提取并绑定局部根句柄 h
+         val child: ^Node = gc_obj.items.__get_unchecked(__idx) // 操作 4：提取并绑定局部根句柄 h
          process(child)
          __idx += 1
      } // 本轮迭代末尾自动释放 child 句柄 h
+
+     // 2. 非线性关联容器 (HashMap<K, ^Node> / LruCache<K, ^Node>) 脱糖：
+     //    按底层物理桶槽位 [0 .. __slot_cap()) 扫描已占用槽位，同样 0 视图创建、0 临时堆分配、0 错误通道：
+     var __slot: i64 = 0
+     while __slot < gc_obj.table.__slot_cap() {
+         if gc_obj.table.__is_slot_occupied(__slot) {
+             val k: K     = gc_obj.table.__slot_key_unchecked(__slot)
+             val v: ^Node = gc_obj.table.__slot_val_unchecked(__slot) // 操作 4：绑定局部根句柄 h
+             process_kv(k, v)
+         }
+         __slot += 1
+     }
      ```
-   * **双重安全收益**：该脱糖全程不产生任何 `IsView` 切片或悬垂裸指针；即便循环体内部通过另一共享别名 `b = gc_obj` 调用了 `b.items.push(...)` 导致底层 `Vec` 缓冲区 `realloc` 搬迁，或触发了 Immix GC 碎片整理搬迁所有 `^Node`，下一次迭代依然通过最新 `gc_obj.items.len()` 与 `get(__idx)` 安全读取，且当前迭代的 `child` 受局部句柄 `h` 保护，**100% 内存安全且零语法心智负担**！
+   * **双重安全收益**：该脱糖全程不产生任何 `IsView` 切片或悬垂裸指针，也不向宿主函数注入虚假的 `! Error` 签名传染；即便循环体内部通过另一共享别名 `b = gc_obj` 修改了容器导致底层缓冲区 `realloc` 搬迁，或触发了 Immix GC 碎片整理搬迁所有 `^Node`，下一次迭代依然通过最新 `len()` / `__slot_cap()` 安全读取，且当前迭代的 `child` / `v` 受局部句柄 `h` 保护，**100% 内存安全且零语法心智负担**！
 
 ### 3.5 零追踪成本代际弱引用 (`weak ^T`) 与双向树/观察者模式免入图架构
 
@@ -391,7 +445,8 @@ static inline void jn_gc_handle_release(JnGcHandle h) {
    * **满足 `TrivialCopy`（拷贝与销毁 `0` 开销，无需 `trace_fn` 扫描）**：`weak ^T` 不维护任何 `weak_rc` 引用计数，栈拷贝、结构体赋值与 `Vec<weak ^T>.drop()` 均为纯标量操作；且由于弱引用不保活目标对象，编译器的 `trace_fn` **完全跳过 `weak ^T` 字段**；
    * **绝对不触发入图（保持父节点 `HEAP_NONE` / `HEAP_UNIQUE`）**：将 `parent.weak()` 存入 `child.parent` 时，由于存的是 `{ handle_idx, gen }` 而非裸指针且不调用 `jn_gc_promote_heap_state`，父节点 `parent` 保持 `HEAP_NONE`、子节点 `child` 保持 `HEAP_UNIQUE`——**当树根离开作用域时，整棵双向树/双向链表 100% 走 `jn_gc_reclaim_unique_cascade` 当场 $O(1)$ 级联释放，完全无需进 GC 图**！
    * **Immix GC 搬迁对象时 `0%` 弱引用表扫描**：当目标对象被 Immix 疏散搬迁至 `new_addr` 时，阶段二原本就会执行 `jn_gc_slot(hdr->handle_idx)->obj_ptr = new_addr`；全堆哪怕有 10,000 个 `weak ^T` 指向该对象，也**无需扫描修正任何一个 `weak ^T`**，下次 `.upgrade()` 自动读取新地址！
-   * **同域绑定（`!Send` — `E0704`）**：`weak ^T` 索引当前 `JnGcHeapDomain` 的私有句柄池，因此与 `^T` 一样标记为 `ContainsManaged`（无条件 `!Send`），确保 `.upgrade()` 全程无锁、零原子开销。
+   * **同域绑定（`!Send` — `E0704`）**：`weak ^T` 索引当前 `JnGcHeapDomain` 的私有句柄池，因此与 `^T` 一样标记为 `ContainsManaged`（无条件 `!Send`），确保 `.upgrade()` 全程无锁、零原子开销；
+   * **32 位代际号 `gen` 按需递增不变量与 $2^{32}$ 回绕边界说明**：仅当对象头置有 `JN_GC_FLAG_HAS_WEAK` 时，销毁对象才执行 `slot->gen++`（若对象全生命周期从未调用过 `.weak()`，则世上绝不存在持有旧 `gen` 的 `weak ^T`，复用该槽位时保持原 `gen` 100% 安全）；对标 Unity DOTS / Flecs ECS 代际句柄工业惯例，同一槽位经历整整 $2^{32}$（42.9 亿）次带弱引用对象的完整“创建 $\to$ `.weak()` $\to$ 销毁”周期后发生 32 位无符号回绕属于已接受的理论边界。
 
 ```c
 /* 从强句柄 h (或堆内对象指针) 生成 8B 弱引用：O(1)，绝不改变 HEAP_STATE！ */
@@ -531,11 +586,14 @@ static void jn_gc_visit_slot(void** slot_addr) {
 ```
 随后主循环不断从 `MarkStack` 弹出 `obj` 并调用 `g_jn_gc_type_table[hdr->type_idx].trace_fn(obj, jn_gc_visit_slot)`，直到 `MarkStack` 清空。
 
-### 4.3 阶段三：级联终结（破除 `^A <-> *B` 跨堆环、失效 `weak ^T`）与块/行清扫 (`Sweep & Finalize`)
-1. **弱引用槽位失效与跨堆级联终结（`finalize_fn`）**：阶段二结束后，遍历所有未置位 `JN_GC_FLAG_MARKED` 且未置位 `JN_GC_FLAG_FORWARDED` 的死对象（包括同堆死环 `^A <-> ^B`、**跨堆死环 `^A -> *B -> ^A` / `^A -> Vec<^A> -> ^A`** 以及死掉的 `LOS` 大对象）：
+### 4.3 阶段三：级联终结（破除 `^A <-> *B` 跨堆环、失效 `weak ^T`、禁止终结期 `AllocGC` 重入）与块/行清扫 (`Sweep & Finalize`)
+1. **终结期禁止 `AllocGC` 重入双防线（`E0213` + `in_finalizer`）**：
+   * **编译期静态防线（`E0213_SCOPED_RESOURCE_IN_GC_HEAP`）**：任何被分配为 `^T` 或包含在 `^T` 内部的类型，其自定义 `pub fn drop(own self)` **静态禁止声明 `effects [AllocGC]`**（连同 `IO | FileSystem | Net | Process | Sync` 一并禁止），从源头阻止在 `finalize_fn` 中分配新托管对象触发重入 GC；
+   * **运行期纵深守卫（`in_finalizer`）**：阶段三清扫循环开始前设置 `tls_gc_domain->handle_pool.in_finalizer = 1`（清扫结束后恢复 `0`）；`jn_immix_alloc` 检测到 `in_finalizer != 0` 时绝不触发 `jn_immix_collect()`，彻底杜绝终结期 GC 重入与半销毁子树二次释放。
+2. **弱引用槽位失效与跨堆级联终结（`finalize_fn`）**：阶段二结束后，遍历所有未置位 `JN_GC_FLAG_MARKED` 且未置位 `JN_GC_FLAG_FORWARDED` 的死对象（包括同堆死环 `^A <-> ^B`、**跨堆死环 `^A -> *B -> ^A` / `^A -> Vec<^A> -> ^A`** 以及死掉的 `LOS` 大对象）：
    * 若死对象带有 `hdr->handle_idx != JN_GC_HANDLE_NONE`（因 `JN_GC_FLAG_HAS_WEAK` 驻留的弱引用槽位），当场将 `slot->obj_ptr = NULL`、递增 `slot->gen++` 并将槽位归还 `free_head`；
    * 同步调用 `type_desc->finalize_fn(obj)`，按逆序自动释放其内部持有的所有非 GC 外部资源字段——包括对 `*B` 与 `Vec<^A>` 调用 `__B_destroy` / `Vec_drop_buf` 归还原生堆内存，以及对 `String` 字段调用 `jn_str_release`（注意：阶段三清扫已直接覆盖所有未标记白对象，故 GC 清扫期间 `finalize_fn` 不再重复调用 `jn_gc_reclaim_unique_cascade`；且已被疏散的旧址副本带有 `JN_GC_FLAG_FORWARDED`，**绝不对其调用 `finalize_fn`**！）；
-2. **源块释放与行游标复位**：在所有入边已在阶段二 100% 完成转发地址刷新后，将 `JN_BLOCK_EVAC_SOURCE` 源块及全空块整块归还空闲块池，实现**64KB Immix 块内全部中小型托管对象（$\le 8\text{KB}$）100% 零锚定（Zero-Pinning）自由移动整理**！
+3. **源块释放与行游标复位**：在所有入边已在阶段二 100% 完成转发地址刷新后，将 `JN_BLOCK_EVAC_SOURCE` 源块及全空块整块归还空闲块池，实现**64KB Immix 块内全部中小型托管对象（$\le 8\text{KB}$）100% 零锚定（Zero-Pinning）自由移动整理**！
 
 ---
 
@@ -543,11 +601,11 @@ static void jn_gc_visit_slot(void** slot_addr) {
 
 | 编号 | 规则名称 | 编译器/运行时机制 | 解决的安全与性能问题 |
 | :---: | :--- | :--- | :--- |
-| **1** | **词法根 RC + 跨堆直连指针** | 词法根 `JnGcHandle` / `JnGcCompositeRoot` + 堆/容器内 `T*` 裸指针 | 免除盲目调用栈扫描，同时破除 `^A <-> ^B` 同堆环与 `^A <-> *B` / `^A <-> Vec<^A>` 跨堆死锁 |
+| **1** | **词法根 RC + 跨堆直连指针** | 词法根 `JnGcHandle` / `JnGcCompositeRoot`（仅针对 `GcTrace`）+ 堆/容器内 `T*` 裸指针 | 免除盲目调用栈扫描，同时破除 `^A <-> ^B` 同堆环与 `^A <-> *B` / `^A <-> Vec<^A>` 跨堆死锁 |
 | **2** | **借用传参零 RC 波动与间接调用句柄 ABI** | 直接调用纯函数传 `T*`，含 `AllocGC` 或间接/`dyn`/热插拔调用传 `JnGcHandle`（`0` RC 加减） | 90% 函数调用 `0` 引用计数操作，且动态分派/热插拔 100% 免疫 GC 搬迁悬垂 |
-| **3** | **2-bit 堆入度单父树当场级联释放** | `HEAP_NONE (0) -> HEAP_UNIQUE (1) -> HEAP_SHARED (2)` | 孤立对象与单父树/容器元素在根离开作用域或槽位覆写时**当场 $O(1)$ 级联释放，免进 GC** |
-| **4** | **8B 代际弱引用 (`weak ^T`)** | `JnWeakGcRef { handle_idx, gen }` + `slot->gen` ABA 校验 | 双向树/链表/观察者回指边**不推进 `HEAP_STATE`**（整树当场释放），拷贝 0 开销，GC 搬迁 0 弱表扫描 |
+| **3** | **2-bit 堆入度单父树当场级联释放** | `HEAP_NONE (0) -> HEAP_UNIQUE (1) -> HEAP_SHARED (2)`（覆盖构造初始化、赋值与容器 `pop/remove/clear`） | 孤立对象与单父树/容器元素在根离开作用域、槽位覆写或容器移除时**当场 $O(1)$ 级联释放，免进 GC** |
+| **4** | **8B 代际弱引用 (`weak ^T`)** | `JnWeakGcRef { handle_idx, gen }` + `slot->gen` ABA 校验（`Vec<weak ^T>` 免登记复合根） | 双向树/链表/观察者回指边**不推进 `HEAP_STATE`**（整树当场释放），拷贝 0 开销，GC 搬迁 0 弱表扫描 |
 | **5** | **跨堆所有权隔离 (`E0208`)** | 禁止对 `^T` 内部的 `*U` 字段执行 `own` 移出 | 确保 `finalize_fn` 级联释放 `*U` 时 100% 无 Double-Free |
-| **6** | **禁止阻塞资源进 GC (`E0213`)** | 含 `IO/Fs/Net/Sync` 副作用的 `drop` 禁止装入 `^T` | 确保 GC `finalize_fn` 100% 为纯内存操作，绝不阻塞或死锁 |
-| **7** | **托管对象禁创视图与索引式 `for` 脱糖 (`E0215`)** | 禁止从 `^T` / `GcTrace` 创建 `IsView`；`for x in c` 自动脱糖为 `len() + get(i)` | 彻底杜绝多别名扩容与 GC 压缩导致视图悬垂，同时保持 `for` 循环遍历自然可用 |
-| **8** | **显式参数存储类型 (`E0216`) & 无条件 `!Send` (`E0704`)** | 签名显式区分 `T`/`*T`/`^T`/`weak ^T`；所有含托管引用类型无条件 `!Send` | 死守 `.jni` 编译防火墙零模板膨胀，杜绝跨线程踩穿私有句柄池与非原子 `root_rc` |
+| **6** | **禁止阻塞与 `AllocGC` 析构进 GC (`E0213`)** | 含 `IO/Fs/Net/Process/Sync/AllocGC` 副作用的 `drop` 禁止装入 `^T` + `in_finalizer` 守卫 | 确保 `finalize_fn` 100% 为纯非重入内存释放，绝不阻塞、死锁或重入 GC 导致半销毁子树双释放 |
+| **7** | **托管对象禁创视图与无 `!` 槽位 `for` 脱糖 (`E0215`)** | 禁止从 `^T` / `GcTrace` 创建 `IsView`；`for` 自动按线性 `__get_unchecked` 或哈希桶槽位扫描脱糖 | 彻底杜绝多别名扩容与 GC 压缩导致视图悬垂，且遍历线性/关联容器无需宿主函数声明 `! Err` |
+| **8** | **显式存储 (`E0216`)、无条件 `!Send` 与 `static` 线程模型分流 (`E0704`)** | 签名显式区分 `T`/`*T`/`^T`/`weak ^T`；全局 `static` 强制仅限常量或 `Shared<T, Mode>`，托管静态根强制标 `@tls static` | 死守 `.jni` 编译防火墙，彻底封死跨线程通道传递与全局 `static` 环境式跨堆域穿透 |
