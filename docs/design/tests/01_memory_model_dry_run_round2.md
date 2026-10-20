@@ -7,6 +7,8 @@
 > * [`../specs/02_types_and_adt.md`](../specs/02_types_and_adt.md)（分卷 02 §2 字符串体系）
 > * [`../specs/16_immix_gc_and_managed_heap_architecture.md`](../specs/16_immix_gc_and_managed_heap_architecture.md)（分卷 16）
 > * [`../specs/JENNY_FORMAL_SPEC_v2.0.md`](../specs/JENNY_FORMAL_SPEC_v2.0.md)（形式化规范 v2.0）
+>
+> **演进修订说明（v2.0 Final Sync）**：本文档推演中的 `E0215_GC_VIEW_ACROSS_SAFEPOINT` 已在最终规范中收紧为无条件静态禁令 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**（彻底阻断从 `^T` 或 `GcTrace` 路径派生任何 `IsView` 视图，对 `GcTrace` 容器的 `for` 循环统一按索引脱糖）；同时 Arena 中的 `Vec<^Node>` 因内部存储零 `root_rc` 的 8B 裸指针，已从 `cleanup_head` 逐元素 `drop` 解耦至专用的 `arena.gc_trace_head`（`JnGcCompositeRoot`）追踪链。
 
 ---
 

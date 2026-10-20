@@ -11,6 +11,8 @@
 > * [`../specs/01_memory_and_ownership.md`](../specs/01_memory_and_ownership.md)（分卷 01）
 > * [`../specs/16_immix_gc_and_managed_heap_architecture.md`](../specs/16_immix_gc_and_managed_heap_architecture.md)（分卷 16）
 > * [`../specs/JENNY_FORMAL_SPEC_v2.0.md`](../specs/JENNY_FORMAL_SPEC_v2.0.md)（形式化规范 v2.0）
+>
+> **演进修订说明（v2.0 Final Sync）**：本文档中的早期过渡诊断名 `E0215_GC_VIEW_ACROSS_SAFEPOINT` 已在最终规范（分卷 01 §6.1、分卷 16 §5、形式化规范 §4.3）中升级为无条件静态封锁公理 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**（对 `GcTrace` 容器的 `for` 循环统一按索引脱糖）；同时结构体字段与容器内部的 `^T` 统一存储零 `root_rc` 的 8B 裸指针并由四类宿主的双链表 `JnGcCompositeRoot`（含 `arena.gc_trace_head`）追踪。
 
 ---
 

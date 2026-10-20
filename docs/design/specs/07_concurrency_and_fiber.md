@@ -20,9 +20,9 @@
    * 只有跨越了 `.await` 挂起点的参数、局部变量及子任务状态槽才会被打包进 `<Fn>_Frame`（外加 `__state: i32`，`0` 为初始态，`1..k` 为挂起恢复点，`-1` 为已完成，`-2` 为已取消）。
 2. **为什么 Jenny 的 Continuation 状态机 100% 位置无关（彻底消灭 Rust `Pin<&mut Self>`）？**
    * 在 Rust 中，允许在 `async fn` 内写 `let r = &local_x; foo().await;`，导致生成的 `Future` 结构体内部含有指向自身字段的裸指针（Self-Referential Struct），一旦按值移动就会悬垂，迫使全生态引入极其晦涩的 `Pin<&mut Self>` 与 `Unpin`。
-   * **在 Jenny v2.0 中，语法根源上废除了 `&x` 取局部变量地址**！跨 `.await` 存活的变量要么是纯值（`i64`、24B SSO `String`），要么是堆指针（`*T` / `^T`），要么是基于相对偏移的视图（`StrSliceView`）。因此 **Jenny 的每个 Continuation 状态机帧 100% 是可任意按值移动的重定位纯值结构体（Relocatable Value Struct）**，全语言永远不需要 `Pin`！
-3. **状态感知的 `ACTION_CANCEL` 精确析构表（Cancel-Safety RAII）**：
-   * 当外部 `FiberScope` 因 `race` 胜出或兄弟任务报错而向挂起中的状态机下达 `ACTION_CANCEL` 指令时，`<Fn>_step` 根据当前 `frame.__state` 精确释放该挂起点已分配但尚未消费的所有 `*T` 独占堆指针与 `@scoped` 资源，保证**中途取消 100% 零内存泄漏**。
+   * **在 Jenny v2.0 中，语法根源上废除了 `&x` 取局部变量地址**！跨 `.await` 存活的变量要么是纯值（`i64`、24B SSO `String`），要么是堆指针（`*T` / 直接 `^T` 4B `JnGcHandle`），要么是基于相对偏移的视图（`StrSliceView`）。因此 **Jenny 的每个 Continuation 状态机帧 100% 是可任意按值移动的重定位纯值结构体（Relocatable Value Struct）**，全语言永远不需要 `Pin`！（若帧内包含满足 `ContainsManaged(T)` 的复合变量如 `Vec<^Node>`，帧内联持有双向链表节点 `__frame_gc_root: JnGcCompositeRoot`，当协程帧在物理内存间搬移时仅需 $O(1)$ 将 `frame.__frame_gc_root.var_addr = &frame` 原地修正即可。）
+3. **状态感知的 `ACTION_CANCEL` 精确析构表与 GC 根摘除（Cancel-Safety RAII）**：
+   * 当外部 `FiberScope` 因 `race` 胜出或兄弟任务报错而向挂起中的状态机下达 `ACTION_CANCEL` 指令时，`<Fn>_step` 首先将 `frame.__frame_gc_root` 从所属 `JnGcHeapDomain` 的 `composite_roots` 双链表中 $O(1)$ 摘除，并对当前 `frame.__state` 活跃的直接 `^T` 句柄调用 `jn_gc_handle_release`，随后精确释放该挂起点已分配但尚未消费的所有 `*T` 独占堆指针与 `@scoped` 资源，保证**中途取消 100% 零内存泄漏且零 GC 悬垂根**。
 4. **沿着 Continuation 恢复链的逻辑因果调用栈（Causal `ErrorTrace`）**：
    * 每个 `Fiber` 控制块内嵌独立的 16 槽位 `ErrorTrace`（128 字节，Fiber-Local 隔离）；
    * 当子状态机返回 `POLL_ERR` 唤醒父状态机的 `.await?` 恢复分支（`case K:`）时，自动向 `ErrorTrace` 追加带有 **`AWAIT_PROP`** 类别与当前挂起点编号 `await_state = K` 的 8 字节 `TraceFrame`；跨协程 `join` 汇聚时自动执行 `stitch_from_child` 压入 **`SPAWN_JOIN`** 边界帧，使异步错误调用栈 100% 保持因果连续。
@@ -35,9 +35,9 @@
 当 Continuation 状态机在 `.await` 挂起、后台事件完成后，“下半段恢复代码排入哪个队列、在哪个线程上恢复？”由 **`SyncContext`** 决定：
 
 1. **四种正交派发模式 (`DispatchMode`)**：
-   * **`DispatchMode.ThreadPinned`**：严格绑定原宿主线程恢复（适用于 UI 主线程、游戏帧循环、Wasm 单线程宿主）；
-   * **`DispatchMode.StrandSerial`**：逻辑串行队列（Actor/Strand 模式：可在不同物理线程执行，但同一 `SyncContext` 内严格保证 **`active_running <= 1`**，天然保护含 `var` 可变字段的 `^T` 托管对象免加锁安全读写！）；
-   * **`DispatchMode.WorkStealing`**：多线程工作窃取池（仅允许只含 `*T` 独占指针或全 `val` 不可变 `^T` 的 `Send` 协程）；
+   * **`DispatchMode.ThreadPinned`**：严格绑定原宿主线程恢复（适用于 UI 主线程、游戏帧循环、Wasm 单线程宿主，拥有线程独占的 `JnGcHeapDomain`）；
+   * **`DispatchMode.StrandSerial`**：逻辑串行队列（Actor/Strand 模式：可在不同物理线程间整体迁移执行，但同一 `SyncContext` 内严格保证 **`active_running <= 1`**，拥有绑定于该 `Strand` 的私有 `JnGcHeapDomain`，天然保护域内所有 `^T` 托管对象免加锁安全读写与独立 GC 回收！）；
+   * **`DispatchMode.WorkStealing`**：多线程工作窃取池（仅允许只含纯值、`String`、`*T` 独占指针及不含 `^U` 容器的 `Send` 协程，严禁捕获任何 `^T` 或满足 `ContainsManaged(T)` 的类型）；
    * **`DispatchMode.DeterministicSim`**：内置虚拟单调时钟 `virtual_clock_ms` 的确定性单步仿真队列（专用于 `@example` 编译期沙箱与确定性重放测试）。
 2. **核心数学不变式与免死锁事件泵 (`drain_ready` / `block_on`)**：
    * `SyncContext` 强制守卫不变式：`invariant (self.mode == DispatchMode.WorkStealing) || (self.active_running >= 0 && self.active_running <= 1)`；
@@ -73,10 +73,10 @@
 
 | 跨线程传递的数据类型 | 编译期并发检查规则 | 性能与安全收益 |
 | :--- | :--- | :--- |
-| **`*T`（原生唯一所有权指针）** | **天然 `Send`（`own` 显式移交）**：跨线程传入 `s.spawn(fn[own ptr] ...)` 或写入 `ch.send(own ptr)` 时正式移交所有权，发送方立即丧失访问权。 | **零拷贝、零加锁、零引用计数开销**，在线程间极速传递百万像素缓冲区或音频帧。 |
-| **全 `val` 不可变的 `^T`** | **天然 `Send + Sync`（只读共享）**：若 `^T` 结构体及其递归字段全部声明为不可变 `val`，允许任意多线程同时持有 `^T` 句柄并发读取。 | 无需加锁即可在多线程间零拷贝共享全局配置树、路由表或只读字典。 |
-| **含 `var` 可变字段的 `^T`** | **严禁跨线程窃取（绑定 `ThreadPinned` / `StrandSerial`）**！编译器静态禁止含 `var` 字段的 `^T` 进入 `WorkStealing` 池或裸传给其他线程。 | 彻底堵死 Go / Java 中多个协程同时读写同一个堆对象导致的数据竞争与内存损坏漏洞！ |
-| **受同步原语保护的 `^T`** | 当可变状态被封装在 `std::fiber::sync` 的受控同步容器或通过 `Channel` 传递时，恢复跨线程协同能力。 | 强制所有跨线程可变状态修改必须经过编译期验证的同步契约或串行消息队列。 |
+| **`*T`（原生唯一所有权指针，不含 `^U`）** | **天然 `Send`（`own` 显式移交）**：若 `ContainsManaged(T) == false`，跨线程传入 `s.spawn(fn[own ptr] ...)` 或写入 `ch.send(own ptr)` 时正式移交所有权，发送方立即丧失访问权。 | **零拷贝、零加锁、零引用计数开销**，在线程间极速传递百万像素缓冲区、音频帧或只读数据树。 |
+| **结构化只读切片与不可变原生借用 (`[]T` / `str` / `x: *T`)** | **天然 `Sync`（结构化作用域内只读共享）**：在 `FiberScope` 或 `ScopedThreadScope` 词法屏障内，允许多个工作窃取子任务并发只读借用父栈上的只读切片 `[]T`、`str` 或不含 `^U` 的 `*T` 树。 | 无需加锁与引用计数即可在多线程间零拷贝共享全局配置树、路由表或数据分片。 |
+| **所有 `^T` 托管引用及含 `^U` 的复合体 (`ContainsManaged(T) == true`)** | **全量 `!Send` 且 `!Sync`（`E0704_MANAGED_HEAP_CROSS_THREAD_SEND`，严格绑定 `ThreadPinned` / `StrandSerial` 私有 `JnGcHeapDomain`）**！无论 `^T` 字段是 `val` 还是 `var`，编译器一律静态禁止任何 `^T`、`Vec<^T>` 或含 `^U` 的 `*T` 跨线程发送、共享或进入 `WorkStealing` 池。 | 1. 彻底堵死多线程并发读写同一托管堆对象导致的数据竞争；<br>2. 保证每个 `JnGcHeapDomain` 的句柄池（`root_rc++`/`--`）、`composite_roots` 双链表与 Immix 回收器 **100% 免锁、无原子指令、无全局 STW**！ |
+| **跨 `Strand` / 跨线程状态协同 (`Channel` / `AsyncMutex`)** | 不同 `StrandSerial` 域或 `WorkStealing` 线程之间通过 `BoundedChannel` / `OneshotChannel` 传递满足 `Send` 的纯值、`String` 或 `own *T` 消息，或通过 `AsyncMutex` 保护非托管共享状态。 | 强制所有跨线程状态交换必须经过编译期验证的 `own` 零拷贝移交或串行消息队列。 |
 
 ---
 

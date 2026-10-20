@@ -252,8 +252,8 @@ $$\begin{aligned}
    * **共享值赋值与传参语义**：允许无 `own` 直接赋值 `val y = x`（编译器自动织入轻量引用计数递增：`jn_str_retain` 或 `jn_gc_retain_root`，**绝不触发 `E0211_IMPLICIT_MOVE_FORBIDDEN`**）；若显式书写 `own x`，则执行 **0 引用计数波动的零成本所有权移交**（原变量置为 `Moved`）；默认只读借用传参 `foo(x)` 为 **0 引用计数波动**；
    * **跨线程/跨通道发布序公理（Retain-Before-Publish Invariant）**：当将满足 $\text{SharedValue}(\tau) \land \text{Send}(\tau)$ 的值（如 `String`）按拷贝方式跨线程或向并发通道发布时，发送方必须**先在本地持有活跃所有权期间完成 `jn_str_retain`（`rc++`），随后以 `release` 语义将 16B 描述符整份写入通道**（或通过 `own` 零 RC 整份移交），接收方以 `acquire` 语义读取，严禁“先发布指针、对端取出后再补 `rc++`”；
 3. $\text{UniqueMove}(\tau)$ $\iff$ $\tau = *U$，或 $\tau$ 定义了自定义 `fn drop(own self)`，或 $\tau$ 内部含有 $\text{UniqueMove}$ 字段（严格唯一所有权，无 `own` 隐式拷贝静态触发 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**）；
-4. $\text{NeedsDrop}(\tau) \iff \text{SharedValue}(\tau) \lor \text{UniqueMove}(\tau)$：凡满足 $\text{NeedsDrop}(\tau)$ 的局部绑定、结构体字段、容器元素或 Arena 分配对象，在离开作用域、被覆写或容器销毁时均由编译器 `raii_weaver` 自动织入确定性释放（`jn_str_release` / 词法栈根 `jn_gc_handle_release` / `__T_destroy`；注：堆对象 `^A`、`*B` 与容器 `Vec<^U>` 内部持有的 `^U` 直接存储零 `root_rc` 的 8B 裸指针并置 `HEAP_ESCAPED = 1`，销毁 `*B` 或 `Vec<^U>` 时无需逐元素释放句柄，直接 $O(1)$ 释放底层内存）；
-5. $\text{GcTrace}(\tau)$ $\iff$ $\tau = \hat{}U$，或 $\tau$ 内部（含穿透 `*B` 或 `Vec<^U>`）含有 $\text{GcTrace}$ 字段（触发编译期生成跨堆穿透追踪函数 `trace_fn` 与写屏障，并在栈上声明含 `GcTrace` 的复合变量如局部 `Vec<^U>` / `*B` 时自动挂接零分配栈根节点 `JnGcCompositeRoot`，彻底破除 `^A <-> *B` 与 `^A <-> Vec<^A>` 跨堆环死锁；注：`String` 的堆块位于原生 RC 堆而非 Immix 可移动块，故 $\neg\text{GcTrace}(\texttt{String})$）。
+4. $\text{NeedsDrop}(\tau) \iff \text{SharedValue}(\tau) \lor \text{UniqueMove}(\tau)$：凡满足 $\text{NeedsDrop}(\tau)$ 的局部绑定、结构体字段、容器元素或 Arena 分配对象，在离开作用域、被覆写或容器销毁时均由编译器 `raii_weaver` 自动织入确定性释放（`jn_str_release` / 直接词法栈根 `jn_gc_handle_release` / `__T_destroy`；注：任何结构体字段 `^A`、`*B`、`*in(arena) B` 与容器 `Vec<^U>`、`HashMap<K, ^U>` 内部持有的 `^U` 统一存储零 `root_rc` 的 8B 裸指针并置 `HEAP_ESCAPED = 1`，销毁 `*B` 或 `Vec<^U>` 时无需逐元素释放句柄，直接 $O(1)$ 释放底层内存）；
+5. $\text{GcTrace}(\tau)$（亦记作 $\text{ContainsManaged}(\tau)$）$\iff$ $\tau = \hat{}U$，或 $\tau$ 内部（含穿透 `*B`、`*in(arena) B`、`Vec<^U>`、`HashMap<K, ^U>`）含有 $\text{GcTrace}$ 字段：触发编译期生成跨堆穿透追踪函数 `trace_fn` 与写屏障，并在四类词法复合宿主（同步调用栈局部复合变量、`<Fn>_Frame` 异步协程帧、`BumpArena.gc_trace_head` 区域分配器、`static` 模块级复合变量）中自动挂接双向链表节点 `JnGcCompositeRoot { var_addr, trace_fn, prev, next }` 至当前 `JnGcHeapDomain` 的 `composite_roots`，彻底破除 `^A <-> *B` 与 `^A <-> Vec<^A>` 跨堆环死锁；同时所有满足 $\text{GcTrace}(\tau)$ 的类型一律推导为 `!Send` 且 `!Sync`（`E0704`；注：`String` 的堆块位于原生 RC 堆而非 Immix 可移动块，故 $\neg\text{GcTrace}(\texttt{String})$）。
 
 ---
 
@@ -264,7 +264,7 @@ Jenny 废除引用类型构造器 `&T`，将**物理存储位置（`T` vs `*T` v
 
 | 参数传递模式 \ 物理存储类型 | **栈内联值与视图 (`T`)** | **原生独占堆 (`*T` / `*in(a) T`)** | **托管共享堆 (`^T`)** |
 | :--- | :--- | :--- | :--- |
-| **1. 默认只读借用**<br>(`x: T` / `x: *T` / `x: ^T` 或 `self` / `*self` / `^self`) | $\le 16\text{B}$ 纯值传寄存器；$> 16\text{B}$ 栈结构体/`String` 自动传栈槽只读地址 `const T*`（`0` RC 开销）；**函数内禁止修改字段**（违者报 `E0106`） | 传递 8B 堆块地址 `const T*` 只读访问（兼容 `*in(local) T` 与 `*in(arena) T`），**不转移所有权、不 `free`**，调用后原 `*T` 保持 `Alive` | 传递 8B 托管句柄槽位 `JnGcHandle`，`0` 引用计数/屏障开销，调用后原 `^T` 保持 `Alive` |
+| **1. 默认只读借用**<br>(`x: T` / `x: *T` / `x: ^T` 或 `self` / `*self` / `^self`) | $\le 16\text{B}$ 纯值传寄存器；$> 16\text{B}$ 栈结构体/`String` 自动传栈槽只读地址 `const T*`（`0` RC 开销）；**函数内禁止修改字段**（违者报 `E0106`） | 传递 8B 堆块地址 `const T*` 只读访问（兼容 `*in(local) T` 与 `*in(arena) T`），**不转移所有权、不 `free`**，调用后原 `*T` 保持 `Alive` | 直接调用传 8B 裸对象地址 `const T*`（间接函数指针/`dyn Trait`/热更新边界保守传 4B `JnGcHandle`），`0` 引用计数/屏障开销，调用后原 `^T` 保持 `Alive` |
 | **2. 独占原地修改**<br>(`mut x: T` / `mut x: *T` / `mut x: ^T` 或 `mut self` / `mut *self` / `mut ^self`) | 自动传入栈变量可变地址 `T*`（原地修改栈变量，无需装箱为 `*T`）；调用处必须显式写 `f(mut v)`（并发借用冲突报 `E0202`） | 传入可变指针原地修改堆对象字段或重指向新堆块（兼容 Arena 指针字段修改），**不夺走所有权** | 原地修改托管对象字段（触发 Immix 写屏障） |
 | **3. 所有权转移**<br>(`own x: T` / `own x: *T` / `own x: ^T` 或 `own self` / `own *self` / `own ^self`) | 按值搬移 `sizeof(T)` 字节并消费（退出时仅析构内部字段，不 `free` 外壳） | **仅传 8B 地址（0 内存拷贝）正式移交唯一所有权**（退出时析构字段并调用 `jn_free_box` 释放堆块；禁止传入 Arena 指针 `E0209`） | 零 RC 增减移交根句柄绑定（原变量置为 `Moved`） |
 
@@ -302,19 +302,19 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str}, \texttt{[]T}, \texttt{dyn Tr
 4. **过程内活跃区间源变量冻结律（Liveness-Based Source Freezing — `E0202`）**：设局部视图变量 `val v = ...` 在 CFG 上的反向活跃区间为 $\text{Live}(v)$。在任意程序点 $p \in \text{Live}(v)$ 处，所有根源变量 $s \in \text{Origin}(v)$ 均处于 $\texttt{FrozenByView}(v)$ 状态，**严禁在 $p$ 处对 $s$ 执行 `mut s` 扩容/修改、`own s` 转移或重新赋值**（违者报 **`E0202_CONFLICTING_MUT_BORROW` / `E0202_VIEW_INVALIDATION`**）；
 5. **托管共享对象 `^T` 静态禁止创建任何视图（`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`）**：对任意满足 $\text{IsView}(\tau)$ 的表达式 $v$（含 `str`、`[]T`、`dyn Trait`、栈闭包及流式迭代视图），强制要求其所有数据源根变量均不含托管堆追踪对象：
    $$\forall u \in \text{Origin}(v),\quad \neg\text{GcTrace}(\text{Type}(u))$$
-   **严禁从任何托管共享对象 `^T`（或内部含 `^U` 的结构体路径，如 `gc_obj.items.as_slice()`、`gc_obj.title.as_str()`）直接创建或借出任何视图**（违者静态报错 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**）。该公理同时保证：（a）所有可创建视图的源变量 $u \in \text{Origin}(v)$ 均为唯一所有者的栈值 `T` 或独占指针 `*T`（绝不存在多别名 `b = a` 绕过规则 4 的静态冻结检查）；（b）绝不存在指向 Immix 可移动托管堆内部的裸视图指针跨越 GC 安全点（注：独立局部 `String` 变量满足 $\neg\text{GcTrace}(\texttt{String})$，故先执行 `val local_s: String = gc_obj.title` 栈拷贝后再取 `local_s.as_str()` 完全合法）。
+   **严禁从任何托管共享对象 `^T`（或内部含 `^U` 的结构体路径，如 `gc_obj.items.as_slice()`、`gc_obj.title.as_str()`）直接创建或借出任何视图**（违者静态报错 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**）。该公理同时保证：（a）所有可创建视图的源变量 $u \in \text{Origin}(v)$ 均为唯一所有者的栈值 `T` 或独占指针 `*T`（绝不存在多别名 `b = a` 绕过规则 4 的静态冻结检查）；（b）绝不存在指向 Immix 可移动托管堆内部的裸视图指针跨越 GC 安全点（注 1：独立局部 `String` 变量满足 $\neg\text{GcTrace}(\texttt{String})$，故先执行 `val local_s: String = gc_obj.title` 栈拷贝后再取 `local_s.as_str()` 完全合法；注 2：对含 `GcTrace` 的容器或 `^T` 内部容器执行 `for child in node.children { ... }` 循环时，编译器统一基于**下标逐项索引**脱糖为 `var __idx = 0; while __idx < node.children.len() { val child = node.children.get(__idx)!; ...; __idx += 1 }`，不产生任何 `IsView` 切片借用，完全合法且天然免疫循环体内扩容或 GC 搬移）。
 
 ### 4.4 双轨 Arena 区域演算 (`*in(local) T` vs `*in(arena) T`) 与 AI 非逃逸诊断 (`W0210`)
 1. **轨道一：隐式线程帧栈分配 (`*in(local) T`) —— 编译器全自动帧回拨与循环迭代折叠**：
    * 溯源集合绑定为当前函数帧：$\text{Origin}(\texttt{*in(local) } T\{...\}) = \{\texttt{LocalFrame}\}$；
    * 编译器检测到函数包含 `*in(local) T` 时，在函数入口自动织入 `size_t __mark = jn_local_arena_save()`；在所有 `return` 与 `?` 出口处，若 `T` 含外部资源（`NeedsDrop(T)`）则先织入 `T_drop_fields(x)`，随后统一织入 `jn_local_arena_restore(__mark)`；若 `*in(local) T` 严格闭合于循环体内部（未赋给循环外变量），编译器自动在单次迭代入口织入嵌套 `__loop_mark` 并在 `continue`/`break`/`return`/`?` 全部出边回拨；
    * **静态封锁规则（`E0209_LOCAL_ARENA_ESCAPE`）**：任何 `*in(local) T` 指针严禁出现在 `return` 语句中、严禁赋值给外层/循环外局部变量、严禁通过 `own` 移交外部容器、严禁跨越 `.await` 挂起点。
-2. **轨道二：显式传递区域分配 (`*in(arena) T`) —— 编译器全自动区域清理**：
+2. **轨道二：显式传递区域分配 (`*in(arena) T`) —— 编译器全自动区域清理与 GC 追踪双链解耦**：
    * 溯源集合绑定为显式变量或形参 `arena`：$\text{Origin}(\texttt{*in(arena) } T\{...\}) = \{\texttt{arena}\}$；
    * 允许子函数签名显式声明 `fn build(mut a: BumpArena) -> *in(a) Node` 并向上 `return`；调用点 `val n = build(mut my_arena)` 自动完成形参-实参代换 $\text{Origin}(n) = \{\texttt{my\_arena}\}$；
    * **跨区域指针写入先序律（`E0209_ARENA_PTR_ESCAPE`）**：将 $\text{Origin}=\{b\}$ 的指针写入 $\text{Origin}=\{a\}$ 的对象字段，合法当且仅当 $a \equiv b$ 或 $b$ 为严格先于 $a$ 声明的局部 `BumpArena`（$b \prec_{\text{decl}} a$，按 LIFO $a$ 先于 $b$ 销毁）；同级后声明兄弟 Arena、不同 Arena 形参互写或伪装转为 `own *T` 一律报 **`E0209_ARENA_PTR_ESCAPE`**；
-   * **零手写释放与 `cleanup_head` 自动兜底**：纯数据对象（`TrivialCopy(T)`）分配时仅碰撞指针（0 析构开销）；若 `T` 含外部资源（`NeedsDrop(T)`，如 `*U` / `^U` / `String` / 自定义 `drop`），编译器在分配时自动将清理节点挂入 `arena.cleanup_head`；当外层 `my_arena` 离开作用域或调用 `my_arena.reset()` 时，自动先逆序执行 `cleanup_head` 再释放/回拨 Arena；
-   * **Arena 变长容器尾端原地扩容与元素析构/缓冲区溢出解耦（Spill-on-Conflict & Element Drop Decoupling）**：分配在 Arena 中的变长容器（如 `Vec<T>`，底层 `RawBuf`），初始在 Arena 内分配并在处于 Arena 尾端且空间充足时执行**原地零拷贝推指针扩容**；若元素类型满足 $\text{NeedsDrop}(T)$（如 `Vec<String>`、`Vec<*Node>`、`Vec<^Widget>`），容器在初始创建时即在 `arena` 内注册 `JnArenaCleanupNode`，销毁时对 `[0..len)` 存活元素逐一执行 `T_drop(&elem[i])`，而对底层数组缓冲区则仅当发生过尾端受阻降级（`is_spilled == true`）时才调用 `free(heap_data_ptr)`（纯标量 `Vec<i64>` 仅在首次 Spill 时才挂入清理节点，未 Spill 时 100% 零清理节点开销）；
+   * **零手写释放、`cleanup_head` 析构链与 `gc_trace_head` 追踪链正交解耦**：纯数据对象（`TrivialCopy(T)`）分配时仅碰撞指针（0 析构开销）；若 `T` 含非平凡析构资源（`*U` / `String` / 自定义 `drop`），分配时自动将清理节点挂入 `arena.cleanup_head`；若 `T` 含托管引用（$\text{GcTrace}(T)$，如含 `^U` 字段的 `*in(arena) Node` 或 `Vec<^Widget>`），分配时自动将零堆分配追踪节点 `JnArenaGcTraceNode` 挂入 `arena.gc_trace_head`（`arena` 自身在首次挂载时向 `composite_roots` 双链表注册一次）；当外层 `my_arena` 离开作用域或调用 `my_arena.reset()` 时，自动先逆序执行 `cleanup_head`，并将 `gc_trace_head` $O(1)$ 清零及从 `composite_roots` 摘除；
+   * **Arena 变长容器尾端原地扩容与元素析构/GC 追踪解耦（Spill-on-Conflict & Element Drop Decoupling）**：分配在 Arena 中的变长容器（如 `Vec<T>`，底层 `RawBuf`），初始在 Arena 内分配并在处于 Arena 尾端且空间充足时执行**原地零拷贝推指针扩容**；若元素类型含非平凡析构（如 `Vec<String>`、`Vec<*Node>`），容器在初始创建时即在 `arena.cleanup_head` 注册 `JnArenaCleanupNode`，销毁时对 `[0..len)` 存活元素逐一执行 `T_drop(&elem[i])`；若元素类型为托管引用（如 `Vec<^Widget>`，底层存储零 `root_rc` 的 8B 裸指针），则无需逐元素 `T_drop`，而是挂入 `arena.gc_trace_head` 供 GC 精确扫描 `[0..len)` 槽位；而对底层数组缓冲区则仅当发生过尾端受阻降级（`is_spilled == true`）时才在 `cleanup_head` 中调用 `free(heap_data_ptr)`（纯标量 `Vec<i64>` 仅在首次 Spill 时才挂入清理节点，未 Spill 时 100% 零清理节点开销）；
    * 在 $\text{Live}(n)$ 活跃区间内静态冻结 `my_arena.reset()` / `own my_arena`（报 **`E0202_ARENA_INVALIDATION`**）。
 3. **拒绝隐式逃逸改写与 AI 引导式警告（`W0210_PREFER_LOCAL_ARENA` & `@allow(heap_box)`）**：
    * 编译器绝不暗中将 `*T` 静默改写为 `*in(local) T`；若静态检测到局部 `*T` 未逃逸出当前函数、不在循环体内、不跨 `.await` 且不含 `@scoped` 句柄，则输出警告 **`W0210_PREFER_LOCAL_ARENA`** 引导 AI 显式改写为 `*in(local) T`（若确需独立堆生命周期，标注 **`@allow(heap_box)`** 显式抑制）。
@@ -388,8 +388,8 @@ $$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} 
 
 ### 7.1 位置无关延续体状态机降级 (Relocatable Continuation Lowering)
 得益于第 4 节禁止局部栈变量取址 `&x` 的公理，任何标有 `effects [Async]` 的函数 $f$ 其挂起栈帧 `<f>_Frame` 内部**不包含任何自引用指针（100% 位置无关）**，无需 Rust 的 `Pin<&mut Self>`：
-* 每个 `.await` 点分配唯一状态编号 `state_idx = 1..K`；
-* 当 `FiberScope` 取消或提前析构未完成协程时，直接以 `action = ACTION_CANCEL` 跳入当前 `state_idx`，逆序精确调用活跃局部 `*T` 变量的 `drop(own self)`，保证 **100% 零内存泄漏**。
+* 每个 `.await` 点分配唯一状态编号 `state_idx = 1..K`；若 `<f>_Frame` 包含满足 $\text{GcTrace}$ 的复合字段，帧内联持有双链表节点 `__frame_gc_root: JnGcCompositeRoot`（帧在内存间搬移时仅需 $O(1)$ 更新 `frame.__frame_gc_root.var_addr = &frame`）；
+* 当 `FiberScope` 取消或提前析构未完成协程时，直接以 `action = ACTION_CANCEL` 跳入当前 `state_idx`，首先将 `frame.__frame_gc_root` 从 `composite_roots` 摘除并释放活跃直接 `^T` 句柄，随后逆序精确调用活跃局部 `*T` 变量的 `drop(own self)`，保证 **100% 零内存泄漏且零 GC 悬垂根**。
 
 ### 7.2 四道防死锁静态与运行期公理
 1. **跨 `.await` 持锁静态拦截（`E0705_OS_LOCK_HELD_ACROSS_AWAIT`）**：底层 OS 锁守卫标记为 `@non_suspendable`；若在其活跃作用域内出现 `.await` 挂起点，编译器直接报错拒绝编译；
@@ -416,7 +416,7 @@ $$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} 
 | **`T ! E` (`Result<T, E>`)** | `16 B` *(标量)* | `8 B` | **Ok 态 (`is_ok == 1`)**：`0..8`: `val: T`, `8..16`: `tag_and_meta`<br>**Err 态 (`is_ok == 0`)**：`0..8`: `error_id: u64` (`[TypeHash32\|VariantHash32]`), `8..16`: `payload_slot: u64` | **三阶小载荷优化（3-Tier SPO）**：载荷 $\le 8\text{B}$ 直接装入 `payload_slot`；$9\sim 64\text{B}$ 拷入纤程预置 256B `ErrorPayloadScratch` 槽（零 `malloc`）；$>64\text{B}$ 溢出至托管块 |
 | **`Any` (`std::core::any`)** | `16 B` | `8 B` | `0..4`: `kind: u32` (`Null/Bool/Int/Float/Str/Ptr/Extern`)<br>`4..8`: `type_hash: u32`<br>`8..16`: `payload: u64` | 标量 `bool`/`i64`/`f64` 100% 栈内联存储在 `payload` 中，**零堆装箱（Zero-Boxing）** |
 | **`TraceFrame`** | `8 B` | `8 B` | 单一 `u64` 位域：`[63..32] fn_sym_id: u32` \| `[31..30] frame_kind: u2` \| `[29..20] await_state: u10` \| `[19..0] line_no: u20` | 16 槽位纤程局部环形缓冲 `ErrorTrace` 仅占 **128 字节**，$O(1)$ 零堆分配异常回溯 |
-| **`JnGcHeader`**<br>*(Immix 托管对象头)* | `8 B` | `8 B` | `0..4`: `handle_idx: u32` (`JnGcHandlePool` 槽位索引)<br>`4..6`: `type_idx: u16`<br>`6..7`: `line_span: u8`<br>`7..8`: `flags: u8` (`Marked\|HeapEscaped\|Forwarded`) | 外部（栈/Arena/`*T`）持有全局句柄池 `JnGcHandle`（确定性 `root_rc` 维护根集合，**0% 栈扫描**）；托管堆内部 `^A -> ^B` 直接存 8B 裸对象地址并通过 `JnGcTypeDesc.trace_fn` 精确追踪 |
+| **`JnGcHeader`**<br>*(Immix 托管对象头)* | `8 B` | `8 B` | `0..4`: `handle_idx: u32` (`JnGcHandlePool` 槽位索引)<br>`4..6`: `type_idx: u16`<br>`6..7`: `line_span: u8` (`0xFF` 为 LOS 大对象)<br>`7..8`: `flags: u8` (`Marked\|HeapEscaped\|Forwarded`) | 直接词法根（栈局部变量、`static ^T`、协程帧直接 `^T`）持有 4B `JnGcHandle`（确定性 `root_rc` 维护根集合，`static` 置 `slot->root_rc = JN_GC_RC_IMMORTAL`，**0% 盲目栈扫描**）；所有结构体字段（`^A`、`*B`、`*in(arena) B`）与容器元素（`Vec<^U>`、`HashMap<K,^U>`）内部统一存储 8B 裸对象地址 `U*`，四类词法复合宿主（栈、`<Fn>_Frame`、`BumpArena.gc_trace_head`、`static`）通过双链表 `JnGcCompositeRoot` 注册并由 `trace_fn` 精确穿透追踪 |
 
 ---
 
@@ -467,7 +467,8 @@ $$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} 
 | | `E0506` / `E0507` / `E0508` / `E0509` | 违反第 6.2 节里氏契约语义版本法则（副作用扩张 / `requires` 加严 / `ensures` 削弱 / 行为退化） |
 | | `E0510_UNDECLARED_RT_INTRINSIC` | 调用了未在 `std::rt::intrinsics` 白盒蓝图中登记的编译器内建符号 |
 | | `E0511` / `E0512` / `E0513` / `E0514` | `Jenny-Dylib` 动态链接契约不兼容、结构体内存布局漂移、符号缺失或裸函数指针逃逸 |
-| **Stage 7**<br>*(并发与证明器)* | `E0705_OS_LOCK_HELD_ACROSS_AWAIT` | `@non_suspendable` 同步锁守卫跨越 `.await` 挂起点 |
+| **Stage 7**<br>*(并发与证明器)* | `E0704_MANAGED_HEAP_CROSS_THREAD_SEND` | 试图将 `^T` 托管引用或满足 `GcTrace(T)` / `ContainsManaged(T)` 的复合类型（如 `Vec<^T>`、含 `^U` 的 `*T`）跨 `WorkStealing` 线程发送或共享（所有托管与含托管类型一律 `!Send` 且 `!Sync`，绑定私有 `JnGcHeapDomain`） |
+| | `E0705_OS_LOCK_HELD_ACROSS_AWAIT` | `@non_suspendable` 同步锁守卫跨越 `.await` 挂起点 |
 | | `E0706_TLS_BORROW_ACROSS_AWAIT` | 线程局部存储（TLS）借用视图跨越 `.await` 挂起点 |
 | | `E0707_SELF_REENTRANT_LOCK_DEADLOCK` | 同一执行流对同一非重入互斥锁重复加锁 |
 | | `E0709_MASKED_LOCK_ESCAPE` | 在标有 `mask [Sync]` 的函数中，内部获取的锁守卫逃逸出函数边界 |
