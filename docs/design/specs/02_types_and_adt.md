@@ -102,44 +102,76 @@ pub fn safe_read_u32_le(buf: []u8, offset: i64) -> u32 ! CodecError {
 
 ---
 
-## 2. 字符串体系：`String`（SSO 不可变值）与 `str`（借用切片）
+## 2. 字符串体系：`literal`（全局唯一字面量）、`String`（16B 四态拥有型值）与 `str`（借用切片）
 
-在双轨内存架构下，为了避免业务代码中传递字符串时发生烦人的所有权转移（Move 掏空原变量），同时兼顾硬实时环境的性能，Jenny 采用 **“不可变 SSO `String` + 借用视图 `str` + 可变 `StringBuilder`”** 三位一体架构：
+在双轨内存架构下，为了同时兼顾**解析器/路由器 $O(1)$ 零 `strcmp` 比对**、**业务代码传递字符串零 Move 失效**与**硬实时环境零堆分配**，Jenny 采用 **“全局唯一池化 `literal` + 16B 四态 SSO `String` + 借用视图 `str` + 可变 `StringBuf`”** 四位一体架构，并确立零成本子类型退化格：
+$$\texttt{literal} \;<:\; \texttt{String} \;<:\; \texttt{str}$$
 
-### 2.1 `str`（UTF-8 字符串切片视图）
-* 物理布局：`{ ptr: *const u8, len: usize }`（16 字节，保证有效 UTF-8 编码）。
-* 所有的字符串字面量（如 `"hello"`）静态驻留于只读数据段（`.rodata`），其类型既是 `str`，也可零分配直接构造为 `String`。
-* 函数参数若仅需读取文本，**规范标准写法一律使用 `str`**（`String` 可零成本自动隐式降级为 `str`）。
+### 2.1 `literal`（前置 32-bit Hash 的全局唯一驻留字面量）与 `str`（借用切片视图）
+
+1. **`literal`（一等公民全局唯一字面量类型，16 Bytes）**：
+   * **前置 8B 对齐头（`JnLitHdr`）与 `ro_ptr - 4` 预置 32-bit Hash**：无论在编译期 `.rodata` 段还是运行期动态字面量池中，每个字面量的首字节指针 `ro_ptr` 均满足 8 字节对齐，且在其紧邻的前方 8 字节（`ro_ptr - 8`）放置与 `JnStrHeapHdr` 完全同构的头部——其中 **`ro_ptr - 4` 处恒存放已计算好的 32 位非零哈希值（若原始哈希算得 `0` 则归一为 `1`）**，`ro_ptr - 8` 处恒存放永生魔数 `0xFFFFFFFFU`：
+     ```c
+     #define JN_LIT_IMMORTAL_RC  0xFFFFFFFFU  /* 标识永生字面量（与 JnStrHeapHdr.rc 同偏移） */
+
+     typedef struct JnLitHdr {
+         uint32_t immortal_rc;  /* Offset -8 (ro_ptr - 8): 恒为 0xFFFFFFFFU */
+         uint32_t hash;         /* Offset -4 (ro_ptr - 4): 32-bit 哈希值 (编译期或入池时一次性算好，恒 != 0) */
+         /* Offset 0 (ro_ptr): uint8_t data[len] */
+     } JnLitHdr;                /* 8 Bytes */
+
+     typedef struct JnLiteral {
+         const uint8_t* ro_ptr;    /* 64 bits: 指向全局字面量池中唯一驻留的首字节 (非空指针 != NULL) */
+         uint64_t       len : 62;  /* 62 bits: 字节长度 */
+         uint64_t       tag : 2;   /*  2 bits: 恒为 0b00 (JN_STR_TAG_LITERAL) */
+     } JnLiteral;                  /* 精确 16 Bytes (与 String 的 0b00 态、以及 str 视图 100% 二进制同构！) */
+     ```
+   * **全局唯一只增不删池（`JnGlobalLiteralPool`）与 $O(1)$ 硬件级指令优势**：
+     * 全局字面量池由**编译期静态只读哈希表（`.rodata`）**与**运行期 64 分片并发永生池（`JnDynamicLiteralPool`，只增不删）**组成，严格保证**内容相同的字面量在全进程生命周期内拥有唯一的 `ro_ptr` 地址**；
+     * **相等比较 `lit1 == lit2` 恒为 $O(1)$ 单条指针比较指令**：直接编译为 `lit1.ro_ptr == lit2.ro_ptr`（彻底消灭 `strcmp` / `memcmp`）；
+     * **求哈希 `lit.hash()` 恒为 $O(1)$ 单条内存加载指令**：直接编译为 `((const uint32_t*)lit.ro_ptr)[-1]`（即读取 `*(ro_ptr - 4)`，0 循环计算、0 分支）；
+     * **内存属性**：`literal` 属于 `TrivialCopy`（永生 `'static`），**0 引用计数、0 析构、0 GC 扫描**，且 `literal?`（可空字面量）利用 `ro_ptr == NULL` 空位优化（Niche Optimization）保持 **16 字节零膨胀**。
+   * **运行期只读探测 `get_literal` vs 显式注册 `create_literal`（解析器零 `strcmp` 快路径与防 DoS 攻击）**：
+     `String` 与 `str` 均提供两个语义严格正交的字面量池方法：
+     1. **`s.get_literal() -> literal?`（只读探测，不存在则返回 `null`，0 分配）**：
+        * 若 `s` 已是 `tag == 0b00` 的 `String`，直接 $O(1)$ 返回 `some(s)`；
+        * 否则使用 32-bit Hash 先无锁探测 `.rodata` 静态字面量表，未命中再只读探测运行期动态字面量池；**若池中不存在该字面量，绝不分配或污染字面量池，直接返回 `null` (`none`)**！
+        * **典型高能场景（词法分析/路由/协议解析）**：解析器切出 `val tok: str = input.slice(start, len)` 后，先调 `guard tok.get_literal() is some(lit) else { return err(ParseError.UnknownKey) }`——未知非法输入在首步即被 `null` 拦截（且防止恶意输入撑爆永生池），合法输入拿到 `lit: literal` 后与字典/关键字表比对全程仅需 **64-bit 指针判等与读取 `*(ro_ptr - 4)` 预置 Hash，实现 0 `strcmp` 开销**！
+     2. **`s.create_literal() -> literal`（查找或动态注册新字面量）**：
+        * 若池中已存在则直接返回既有唯一 `literal`；若不存在，则在动态永生池的 64KB 线性块中分配 `JnLitHdr + len` 字节、写入 32-bit Hash 与内容并登记入池，返回新创建的唯一 `literal`。
+2. **`str`（UTF-8 字符串借用切片视图，16 Bytes）**：
+   * 物理布局：`{ ptr: *const u8, len: usize }`（16 字节，最高 2 位为 `0b00`）。
+   * 函数参数若仅需只读访问文本且无需要求全局驻留，**规范标准写法一律使用 `str`**（`literal` 与 `String` 均可零成本自动退化为 `str`）。
 
 ### 2.2 `String`（16 字节四态编码 SSO 不可变拥有型字符串）
-* **不可变值语义与双寄存器 16B 对齐**：`String` 一旦创建内容不可原地修改，赋值给新变量或放入结构体时**绝不触发 Move 失效**。物理大小严格压缩为 **16 字节（128-bit，与 `str` 完全等宽）**，在 `x86_64` / `aarch64` 上 100% 通过两个 64 位寄存器（或单条 128-bit SIMD 寄存器）传参与返回，且每条 64B CPU 缓存行精确对齐存放 4 个 `String`（零跨行撕裂）。
+* **不可变值语义与双寄存器 16B 对齐**：`String` 一旦创建内容不可原地修改，赋值给新变量或放入结构体时**绝不触发 Move 失效**。物理大小严格压缩为 **16 字节（128-bit，与 `literal`、`str` 完全等宽）**，在 `x86_64` / `aarch64` 上 100% 通过两个 64 位寄存器（或单条 128-bit SIMD 寄存器）传参与返回，且每条 64B CPU 缓存行精确对齐存放 4 个 `String`（零跨行撕裂）。
 * **16 字节四态位域布局（Four-Tag Bit-Field Layout，最高 2 位 `tag : 2` 统一对齐于 Bits `126..127`）**：
   ```c
-  #define JN_STR_TAG_STATIC      0x0U          /* 0b00: 形态 1 —— 静态只读字面量 (.rodata) */
+  #define JN_STR_TAG_LITERAL     0x0U          /* 0b00: 形态 1 —— 全局字面量池唯一驻留字面量 (ro_ptr-4 恒存 32-bit hash) */
   #define JN_STR_TAG_HEAP_FULL   0x1U          /* 0b01: 形态 2 —— 堆共享完整母串 (62-bit len，hdr 恒在 ptr-8，启用 hash_cache) */
   #define JN_STR_TAG_SSO         0x2U          /* 0b10: 形态 3 —— 栈内联小字符串 (0..15 字节) */
-  #define JN_STR_TAG_HEAP_SLICE  0x3U          /* 0b11: 形态 4 —— 堆共享引用计数子串 (< 2GiB 零拷贝共享，禁用母串 hash_cache) */
+  #define JN_STR_TAG_HEAP_SLICE  0x3U          /* 0b11: 形态 4 —— 共享子串 (< 2GiB 零拷贝共享，禁用母串 hash_cache) */
   #define JN_STR_SLICE_LIMIT     0x80000000ULL /* 2^31 = 2GiB：0b11 共享子串的偏移与长度硬上限 (detach=false 超限直接报错/panic，绝不隐式拷贝) */
 
   typedef struct JnStrHeapHdr {
-      _Atomic uint32_t rc;          /* 原子引用计数 (支持 String 跨线程 Send+Sync；释放时 rc==1 走非原子单所有者快路径) */
-      _Atomic uint32_t hash_cache;  /* 仅归完整母串 (0b01) 读写缓存的 32-bit 哈希值 (0 表示未计算；relaxed 幂等写) */
-      /* 紧随其后为 UTF-8 字节数组 uint8_t data[...] */
-  } JnStrHeapHdr;                   /* 8 Bytes (位于整个堆块起始处) */
+      _Atomic uint32_t rc;          /* Offset -8: 原子引用计数 (释放时 rc==1 走非原子单所有者快路径；字面量池中恒为 0xFFFFFFFFU) */
+      _Atomic uint32_t hash_cache;  /* Offset -4: 32-bit 哈希值 (0b00 字面量恒已预置；0b01 母串按需 relaxed 幂等写；0b11 子串禁用) */
+      /* Offset 0: 紧随其后为 UTF-8 字节数组 uint8_t data[...] */
+  } JnStrHeapHdr;                   /* 8 Bytes (与 JnLitHdr 100% 偏移同构) */
 
   typedef union JnString {
       struct { uint64_t word0; uint64_t word1; } raw;
 
-      /* 形态 1 (tag == 0b00)：静态 .rodata 字面量模式
-       * - 与 str { ptr, len } 二进制位 100% 完全同构（0 指令转换）！ */
+      /* 形态 1 (tag == 0b00)：全局字面量池驻留模式 (与 literal 及 str 二进制位 100% 完全同构，0 指令互转！)
+       * - 严格不变量：凡 tag == 0b00 的实例，必为全局字面量池中的完整条目，ro_ptr - 4 处必为有效 32-bit hash！ */
       struct {
-          const uint8_t* ro_ptr;          /* 64 bits: 指向 .rodata 段首字节 */
+          const uint8_t* ro_ptr;          /* 64 bits: 指向全局字面量池首字节 (ro_ptr - 4 为预置 hash) */
           uint64_t       len : 62;        /* 62 bits: 字节长度 */
-          uint64_t       tag : 2;         /*  2 bits: 0b00 (JN_STR_TAG_STATIC) */
-      } static_mode;
+          uint64_t       tag : 2;         /*  2 bits: 0b00 (JN_STR_TAG_LITERAL) */
+      } literal_mode;
 
       /* 形态 2 (tag == 0b01)：堆共享完整母串模式 (> 15 字节)
-       * - 头部恒位于 ((JnStrHeapHdr*)ptr) - 1，且独享 hdr->hash_cache O(1) 哈希缓存！ */
+       * - 头部恒位于 ((JnStrHeapHdr*)ptr) - 1，且独享 ptr - 4 处的 hdr->hash_cache O(1) 哈希缓存！ */
       struct {
           const uint8_t* ptr;             /* 64 bits: 指向母串首字节 (即 hdr + 1) */
           uint64_t       len : 62;        /* 62 bits: 母串字节长度 */
@@ -154,13 +186,15 @@ pub fn safe_read_u32_le(buf: []u8, offset: i64) -> u32 ! CodecError {
           uint8_t tag      : 2;           /*   2 bits:       0b10 (JN_STR_TAG_SSO) */
       } sso_mode;
 
-      /* 形态 4 (tag == 0b11)：堆共享引用计数子串模式 (sub_string 且 detach == false, > 15 字节)
+      /* 形态 4 (tag == 0b11)：零拷贝共享子串模式 (sub_string 且 detach == false, > 15 字节)
        * - len (31 bits) 与 hdr_offset (31 bits) 严格对称一致 (均支持最大 2GiB)；
-       * - 求 hash 时因 tag == 0b11 直接计算当前切片哈希，绝不误用或污染母块 hdr->hash_cache！ */
+       * - 若母串为堆块 (0b01/0b11)，hdr_offset >= 8 指向母块 JnStrHeapHdr 维护 rc；
+       * - 若母串为字面量 (0b00)，hdr_offset 置为哨兵 0 (免 rc 增减，同时避免将未入池子串伪装成 0b00 误读 ro_ptr-4 哈希)；
+       * - 求 hash 时因 tag == 0b11 直接计算当前切片哈希，绝不误读 ptr-4 或污染母块 hdr->hash_cache！ */
       struct {
           const uint8_t* ptr;             /* 64 bits: 直接指向当前子串首字节 (读取零偏移加法) */
           uint64_t       len        : 31; /* 31 bits: 当前子串字节长度 (0 .. 2GiB-1) */
-          uint64_t       hdr_offset : 31; /* 31 bits: 距块首 JnStrHeapHdr 的字节偏移 (8 .. 2GiB-1) */
+          uint64_t       hdr_offset : 31; /* 31 bits: 距母块 JnStrHeapHdr 的字节偏移 (8..2GiB-1；0 表示母串为永生字面量) */
           uint64_t       tag        : 2;  /*  2 bits: 0b11 (JN_STR_TAG_HEAP_SLICE) */
       } heap_slice_mode;
   } JnString; /* 精确 16 Bytes (128 bits) */
@@ -168,10 +202,12 @@ pub fn safe_read_u32_le(buf: []u8, offset: i64) -> u32 ! CodecError {
 * **双轨切片语义（借用视图 `slice` vs 拥有型子串 `sub_string`）**：
   1. **零拷贝借用视图 `s.slice(start: i64, len: i64) -> str ! StrError`**：返回 16B `str` 视图（0 分配、0 RC），在视图存活期静态冻结源变量 `s`（`E0202`），默认只读借用形参 `s: String` 在 C ABI 下传只读指针 `const JnString*` 以保证 SSO 栈内地址在调用期与返回期有效，并禁止从局部/临时/`own` 的 `String` 返回逃逸视图（`E0207`）。
   2. **拥有型子串 `s.sub_string(start: i64, len: i64, detach: bool = false) -> String ! StrError`**：
+     * 若 `start == 0 && len == s.len` 且 `detach == false`：直接返回 `s` 自身副本（若 `s` 为 `0b00` 则仍保持 `0b00` 完整字面量态）；
      * 若 `len <= 15`：自动拷入返回的 `String` 内部 `sso_mode` (`0b10`)（0 堆分配，天然与母串脱钩）；
-     * 若 `len > 15` 且为 `static_mode` (`0b00`)：直接返回 `{ ro_ptr: s.ro_ptr + start, len: len, tag: 0b00 }`；
-     * 若 `len > 15` 且为 `heap_full_mode` (`0b01`) 或 `heap_slice_mode` (`0b11`)：
-       * 当 **`detach == false`（默认）** 时：**严格执行零拷贝语义，绝不隐式分配拷贝**——若 `new_hdr_offset >= 2GiB || len >= 2GiB` 超出 31-bit 表示上限，直接触发契约违例 `panic` / 返回 `StrError.SliceLimitExceeded`；未超限时定位母块 `hdr` 令 `hdr->rc++`，零拷贝返回 **`heap_slice_mode` (`tag = 0b11`)**：`{ ptr: s.ptr + start, len: len, hdr_offset: new_hdr_offset, tag: 0b11 }`（求哈希时不触碰母串 `hdr->hash_cache`）；
+     * 若 `len > 15`：
+       * 当 **`detach == false`（默认）** 时：**严格执行零拷贝语义，绝不隐式分配拷贝**——若 `new_hdr_offset >= 2GiB || len >= 2GiB` 超出 31-bit 表示上限，直接触发契约违例 `panic` / 返回 `StrError.SliceLimitExceeded`；未超限时：
+         * 若母串为 `literal_mode` (`0b00`)（或 `hdr_offset == 0` 的字面量子串）：返回 **`heap_slice_mode` (`tag = 0b11, hdr_offset = 0`)**（0 RC 开销，且防止将未入池子串标为 `0b00` 破坏 `ro_ptr - 4` 哈希与全局唯一性）；
+         * 若母串为堆块 (`0b01` 或 `hdr_offset >= 8` 的 `0b11`)：定位母块 `hdr` 令 `hdr->rc++`，零拷贝返回 **`heap_slice_mode` (`tag = 0b11, hdr_offset = new_hdr_offset`)**；
        * 仅当调用者**显式传入 `detach == true`** 时：分配独立紧凑的新堆块并拷贝 `len` 字节，返回全新的完整母串 **`heap_full_mode` (`tag = 0b01`，支持 62-bit 长度并独享新块 `hdr->hash_cache`)**！
 * **跨线程并发安全（`Send + Sync`）与单所有者释放快路径**：`String` 一等支持跨 OS 线程与 Fiber 通道自由传递（`Send + Sync`）。`JnStrHeapHdr` 的 `rc` 采用原子计数，且在 `jn_str_release` 时内置**单所有者快路径**：先执行非锁加载 `if (atomic_load_explicit(&hdr->rc, memory_order_relaxed) == 1) { free(hdr); return; }`（90% 从未跨线程/跨变量共享的局部堆字符串在释放时 **0 `lock xadd` 原子总线锁开销**），仅当 `rc > 1` 时才执行 `atomic_fetch_sub_explicit(&hdr->rc, 1, memory_order_acq_rel)`。
 * **C FFI 零隐式 `\0` 边界**：`String`（满载 15B SSO 态或 `0b11` 共享子串态）与 `str` 均按显式 `len` 定界，**不保证末尾隐含 `\0` 字节**；向 C FFI（`*const c_char`）传参时必须显式通过 `std::str::cstr::{CStr, CString}` 校验内部无 NUL 并追加 `\0`。

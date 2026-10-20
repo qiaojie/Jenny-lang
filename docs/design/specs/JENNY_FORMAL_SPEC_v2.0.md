@@ -143,7 +143,7 @@ BaseType        = ScalarType
 
 ScalarType      = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
                 | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
-                | "f16" | "f32" | "f64" | "bool" | "char" | "str" | "String" | "void" | "never" ;
+                | "f16" | "f32" | "f64" | "bool" | "char" | "literal" | "str" | "String" | "void" | "never" ;
 
 (* ==================== 2.5 语句与控制流 (Statements & Control Flow) ==================== *)
 Block           = "{" , { Stmt } , "}" ;
@@ -240,10 +240,14 @@ $$\begin{aligned}
 4. **安全动态向下窄化法则 ($\text{T-DynDown}$)**：
    对 `elem: dyn I`（或 `val: Any`）执行 `if elem is ConcreteType(x) { S }` 时，编译器生成比较指令 `elem.vtable->type_id == TYPE_ID(ConcreteType)`；在真分支 $S$ 的类型环境 $\Gamma'$ 中，$x$ 自动绑定为 `ConcreteType` 的只读借用视图：
    $$\frac{\Gamma \vdash e : \texttt{dyn } I \quad \Gamma \vdash \texttt{impl } I \texttt{ for } T}{\Gamma,\; x : T \vdash S_{\text{then}} \text{ under guard } (e.\text{vtable}.\text{type\_id} == \text{Hash64}(T))}$$
+5. **字符串三态零成本子类型格 ($\text{T-StrSub}$)**：
+   $$\texttt{literal} \;<:\; \texttt{String} \;<:\; \texttt{str}$$
+   * `literal`（全局字面量池唯一驻留字面量，`tag = 0b00`）与 `String` 的 `literal_mode` (`0b00`)、以及 `str { ptr, len }` 二进制位模式 100% 同构，`literal -> String` 与 `literal -> str` 均为 **0 机器指令转换**；
+   * 反向提升通过显式调用 **`s.get_literal() -> literal?`**（只读探测全局池，不存在则返回 `null`，0 分配）或 **`s.create_literal() -> literal`**（查找或动态注册至全局只增不删字面量池）完成。
 
 ### 3.4 编译器内建内存五态合成特征 (Intrinsic Memory Traits)
 编译器对每个类型 $\tau$ 自动递归推导以下五个正交或完备划分的内建特征（无需手写 `#[derive]`）：
-1. $\text{TrivialCopy}(\tau)$ $\iff$ $\tau$ 为基础标量、二等视图（`str`、`[]T`、`dyn Trait`），或所有字段均满足 $\text{TrivialCopy}$ 且未定义自定义 `fn drop(own self)`（按位拷贝，零析构开销）；
+1. $\text{TrivialCopy}(\tau)$ $\iff$ $\tau$ 为基础标量、全局字面量 `literal`、二等视图（`str`、`[]T`、`dyn Trait`），或所有字段均满足 $\text{TrivialCopy}$ 且未定义自定义 `fn drop(own self)`（按位拷贝，零析构开销）；
 2. $\text{SharedValue}(\tau)$ $\iff$ $\tau \in \{\texttt{String}, \hat{}U\}$，或 $\tau$ 未定义自定义 `drop`、不含 $\text{UniqueMove}$ 字段且至少含有一个 $\text{SharedValue}$ 字段：
    * **共享值赋值与传参语义**：允许无 `own` 直接赋值 `val y = x`（编译器自动织入轻量引用计数递增：`jn_str_retain` 或 `jn_gc_retain_root`，**绝不触发 `E0211_IMPLICIT_MOVE_FORBIDDEN`**）；若显式书写 `own x`，则执行 **0 引用计数波动的零成本所有权移交**（原变量置为 `Moved`）；默认只读借用传参 `foo(x)` 为 **0 引用计数波动**；
 3. $\text{UniqueMove}(\tau)$ $\iff$ $\tau = *U$，或 $\tau$ 定义了自定义 `fn drop(own self)`，或 $\tau$ 内部含有 $\text{UniqueMove}$ 字段（严格唯一所有权，无 `own` 隐式拷贝静态触发 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**）；
@@ -393,8 +397,9 @@ $$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} 
 
 | 语言类型 | 总字节数 | 对齐 | 字节偏移与物理字段布局 (`Offset: Field`) | ABI 不变量说明 |
 | :--- | :---: | :---: | :--- | :--- |
+| **`literal`** | `16 B` | `8 B` | `0..8`: `ro_ptr: *const u8`<br>`8..16`: `len:62`, `tag:2 (0b00)` | 全局字面量池唯一驻留字面量（只增不删），`ro_ptr - 4` 恒存 32-bit Hash，`ro_ptr - 8` 为 `0xFFFFFFFF`；`lit1 == lit2` 为单指令指针比较，`lit.hash()` 为单指令读取 `*(ro_ptr - 4)`；`literal?` 以 `ro_ptr == NULL` 空位优化保持 16B；提供 `s.get_literal() -> literal?`（只读探测）与 `s.create_literal() -> literal`（动态注册） |
 | **`str`** | `16 B` | `8 B` | `0..8`: `ptr: *const u8`<br>`8..16`: `len: usize` | 只读 UTF-8 字节切片视图，无需以 `\0` 结尾，零堆分配 |
-| **`String`** | `16 B` | `8 B` | **四态位域联合体 (`tag:2` 对齐于 Bits `126..127`)**：<br>• **`static_mode (0b00)`**：`ro_ptr:64`, `len:62`, `tag:2`（与 `str` 二进制 100% 同构）<br>• **`heap_full_mode (0b01)`**：`ptr:64`, `len:62`, `tag:2`（完整母串，`hdr` 恒在 `ptr-8`，独享 `JnStrHeapHdr{rc,hash_cache}` $O(1)$ 哈希缓存）<br>• **`sso_mode (0b10)`**：`inline_bytes[15]:120`, `len:4`, `reserved:2`, `tag:2`<br>• **`heap_slice_mode (0b11)`**：`ptr:64`, `len:31`, `hdr_offset:31`, `tag:2`（零拷贝共享子串，`ptr - hdr_offset` 定位母块 `hdr` 维护 `rc`，求哈希时不使用母串 `hash_cache`） | 精确 **16 字节（双寄存器对齐，每 64B 缓存行对齐存放 4 个）**；支持 `sub_string(..., detach: bool = false)` 零拷贝共享（`0b11`）或显式脱钩（`0b01`） |
+| **`String`** | `16 B` | `8 B` | **四态位域联合体 (`tag:2` 对齐于 Bits `126..127`)**：<br>• **`literal_mode (0b00)`**：`ro_ptr:64`, `len:62`, `tag:2`（全局字面量池条目，与 `literal` / `str` 二进制 100% 同构，`ro_ptr-4` 恒存 32-bit Hash）<br>• **`heap_full_mode (0b01)`**：`ptr:64`, `len:62`, `tag:2`（完整母串，`hdr` 恒在 `ptr-8`，独享 `JnStrHeapHdr{rc,hash_cache}` $O(1)$ 哈希缓存）<br>• **`sso_mode (0b10)`**：`inline_bytes[15]:120`, `len:4`, `reserved:2`, `tag:2`<br>• **`heap_slice_mode (0b11)`**：`ptr:64`, `len:31`, `hdr_offset:31`, `tag:2`（零拷贝共享子串，`hdr_offset >= 8` 时定位母块 `hdr` 维护 `rc`，`hdr_offset == 0` 表示母串为永生字面量免 `rc`，求哈希时不使用 `ptr-4` 或母串 `hash_cache`） | 精确 **16 字节（双寄存器对齐，每 64B 缓存行对齐存放 4 个）**；支持 `sub_string(..., detach: bool = false)` 零拷贝共享（`0b11`）或显式脱钩（`0b01`） |
 | **`[]T`** | `16 B` | `8 B` | `0..8`: `ptr: *T`<br>`8..16`: `len: usize` | 栈绑定非拥有连续切片视图 |
 | **`Vec<T>`** | `24 B` | `8 B` | `0..8`: `ptr: *T`<br>`8..16`: `len: usize`<br>`16..24`: `cap: usize` | 连续可扩展缓冲区，满足 `0 <= len <= cap` |
 | **`dyn Trait` / `*dyn` / `^dyn`** | `16 B` | `8 B` | `0..8`: `data_ptr: *void`<br>`8..16`: `vtable_ptr: *const VTable` | `VTable` 前 32 字节固定为：`[0..8] type_id: u64`（`[PkgHash32\|TypeHash32]`）、`[8..16] drop_fn`、`[16..24] size`、`[24..32] align`，其后为方法函数指针表 |

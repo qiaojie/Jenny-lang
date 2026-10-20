@@ -23,6 +23,7 @@
 | **`R2-GAP-5`** | **指向 `^T` 内部 `String` 字段的 `str` 视图在 SSO 模式下的 GC 搬迁悬垂** | 🔴 致命 (GC UAF) | 虽长 `String`（`0b01`/`0b11`）在不可移动的 `JnStrHeapHdr` 上，但当 `gc_obj.title` 处于 **`0b10`（$\le 15\text{B}$ SSO 模式）** 时，其 15 字节物理内联在可被 Immix 搬迁的 `^GcObj` 内部！ | **确认 `E0215_GC_VIEW_ACROSS_SAFEPOINT` 对 `gc_obj.str_field.as_str()` 依然必须生效**；并给出零拷贝修复范式：先按值拷贝 16B 字符串到栈 `val t = gc_obj.title`，再取 `t.as_str()`（此时 SSO 字节位于栈上，100% 免疫 GC 搬迁） |
 | **`R2-GAP-6`** | **`s = s.sub_string(4, 20)` 自引用覆写的“先析构后求值”顺序陷阱** | 🔴 致命 (UAF) | §4.2 规则 4 规定“对 `Alive` 变量覆写前先织入 `drop(x_old)`”；若代码生成在求值右侧 `s.sub_string(...)` 之前就先 `drop(s)`（或将 `&s` 作为原地输出指针传入），当 `rc == 1` 时母串在切片前已被释放 | **三步覆写求值铁律（3-Step Overwrite Protocol）**：任何左值覆写 `lhs = rhs` 必须严格编译为：① `T __tmp = eval(rhs)`（先完成 `rc++`）；② `drop(lhs_old)`（再 `rc--`）；③ `lhs = __tmp` |
 | **`R2-GAP-7`** | **16B `String`（`15B` 满载 SSO 与 `0b11` 子串）无结尾 `\0` 的 C FFI 越界** | 🟠 中危 (FFI OOB) | 16B `String` 在 `sso_mode` 满 15 字节时第 15 字节为 `0x8F`（非 `\0`），`0b11` 子串末尾也是母串后续字符；若直接传指针给 C 的 `const char*` 会越界读 | **明文规定 `str` 与 `String` 均不保证 `\0` 结尾**：跨 C FFI 传递以 `\0` 结尾的字符串必须经由 `std::str::cstr::CString`（或 `*in(local)` 临时补 `\0`），禁止直接将 `String` 裸指针当作 C 字符串 |
+| **`R2-GAP-8`** | **`literal` 全局字面量池（`ro_ptr - 4` 32-bit Hash）与 `0b00` 子串切片及防 DoS 探测的冲突** | 🔴 致命 (Hash 脏读 / DoS) | （1）若对 `0b00` 字面量调 `sub_string(start, len)` 仍标为 `0b00`，`(ro_ptr+start)-4` 会误将前 4 个字符当成 Hash 且破坏全局池指针唯一性；<br>（2）若解析器查未知 Token 只有插入式池化，恶意输入会撑爆只增不删的永生池 | **确立 `literal <: String <: str`、`JnLitHdr`（`ro_ptr - 4` 存 Hash）与双方法隔离**：<br>1. `s.get_literal() -> literal?` 只读探测全局池（不存在返回 `null`，0 分配，解析器 0 `strcmp` 快路径）；<br>2. `s.create_literal() -> literal` 查找或动态入池；<br>3. `0b00` 字面量切 `>15B` 子串时标记为 `0b11 (hdr_offset = 0)`，严保 `0b00` 全局唯一与 `ro_ptr - 4` 哈希有效 |
 
 ---
 
@@ -262,11 +263,30 @@ pub fn ffi_cstr_boundary() -> void ! CStrError {
 * **推演结论（`R2-PATCH-7`）**：
   * 16B `String` 與 16B `str` 均定义为**长度前缀字节序列（Length-Prefixed UTF-8），不提供隐式结尾 `\0` 保证**。所有需要以 `\0` 结尾的 C FFI 调用必须显式使用 `std::str::cstr::{CStr, CString}`。
 
+### 场景 5.2：`literal` 全局字面量池、前置 32-bit Hash 与 `get_literal` / `create_literal` 解析器零 `strcmp` 快路径 (`R2-GAP-8`)
+```jenny
+pub fn match_http_method(raw_line: str, dict: HashMap<literal, i64>) -> i64 ! ParseError {
+    val tok: str = raw_line.slice(0, 4)!
+    // 1. 只读探测全局字面量池：若未知 Token 不在池中，直接返回 null（0 内存分配、防恶意输入撑爆永生池！）
+    guard tok.get_literal() is some(lit) else {
+        raise ParseError.UnknownToken
+    }
+    // 2. 拿到 lit: literal 后：
+    //    - lit.hash() 直接单指令读取 *(lit.ro_ptr - 4) 预置 32-bit Hash；
+    //    - 字典查找与键比较 (lit == key) 直接编译为单指令 64-bit 指针比较 (lit.ro_ptr == key.ro_ptr)，全程 0 strcmp！
+    return dict.get(lit) ?? -1
+}
+```
+* **推演结论（`R2-PATCH-8`）**：
+  * `literal`（16B，`tag = 0b00`）满足 $\texttt{literal} <: \texttt{String} <: \texttt{str}$ 与 `TrivialCopy`；每个池化字面量在 `ro_ptr - 8` 处拥有与 `JnStrHeapHdr` 偏移同构的 `JnLitHdr { 0xFFFFFFFFU, hash }`，`ro_ptr - 4` 恒为非零 32-bit Hash；
+  * `s.get_literal() -> literal?`（以 `ro_ptr == NULL` 空位优化保持 16B）提供只读零分配探测，不存在返回 `null`；`s.create_literal() -> literal` 提供动态入池驻留；
+  * 对 `0b00` 字面量调用 `sub_string(start, len, detach: false)` 且 `len > 15` 时，返回 `0b11 (hdr_offset = 0)`，严禁直接返回未入池的 `0b00` 偏移指针，从而 100% 保护 `ro_ptr - 4` 哈希读取安全与全局池唯一性不变量。
+
 ---
 
-## 6. 第二轮规范修补同步汇总 (`R2-PATCH-1` ~ `R2-PATCH-7`)
+## 6. 第二轮规范修补同步汇总 (`R2-PATCH-1` ~ `R2-PATCH-8`)
 
-本轮推演发现的 7 项二阶补丁直接合入规范：
+本轮推演发现的 8 项二阶补丁直接合入规范：
 1. **`R2-PATCH-1`（形式化规范 §3.4 & §4.2）**：将内建内存特征拆分为 `TrivialCopy`、`SharedValue`（`String`、`^T`，允许无 `own` 拷贝自动 `retain`、支持 `own` 零开销移动、且 `NeedsDrop = true`）、`UniqueMove`（`*T`，强制显式 `own` 否则报 `E0211`，且 `NeedsDrop = true`）。
 2. **`R2-PATCH-2`（分卷 01 §6.1 & 形式化规范 §4.3）**：明确跨函数 $\text{Origin}$ 传递仅适用于 $\text{IsView}(\tau_{\text{ret}})$；任何非视图局部变量绑定（如 `val sub: String = s.sub_string(...)`）强制重置 $\text{Origin}(\text{sub}) = \{\text{sub}\} \subseteq \text{Locals}(f)$，并在 `E0207` 中排除所有 $\text{Mode}(p_i) = \texttt{Own} \land \neg\text{IsView}(\tau_i)$ 的形参。
 3. **`R2-PATCH-3`（分卷 01 §5.2.4 & 形式化规范 §4.4.2）**：明确 Arena 容器的元素级析构（当 `NeedsDrop(T)` 为真时遍历 `0..len`）与缓冲区溢出释放（仅当 `is_spilled == true` 时 `free(heap_data_ptr)`）正交解耦。
@@ -274,3 +294,4 @@ pub fn ffi_cstr_boundary() -> void ! CStrError {
 5. **`R2-PATCH-5`（形式化规范 §4.3 法则 5）**：精确界定 `E0215_GC_VIEW_ACROSS_SAFEPOINT` 的触发条件为 $\text{Origin}(v)$ 中存在顶层类型为 `^T` 的托管堆根变量（如 `gc_doc.title.as_str()`，因 SSO 字节嵌在可移动的 `^GcDocument` 内）；而栈上独立 `String` 变量 `local_s.as_str()`（栈槽 + 不可移动 `JnStrHeapHdr`）天然豁免 `E0215`。
 6. **`R2-PATCH-6`（形式化规范 §4.2 规则 4）**：左值覆写赋值强制遵循三步求值铁律（`① Eval RHS to __tmp -> ② Drop Old LHS -> ③ Write LHS`），确保 `s = s.sub_string(...)` 等自引用覆写 100% 零 UAF。
 7. **`R2-PATCH-7`（分卷 02 §2.1–§2.2）**：明文规定 16B `String` 与 `str` 不保证结尾 `\0`，C FFI 窄化需经由 `CStr` / `CString`。
+8. **`R2-PATCH-8`（分卷 02 §2.1 & 形式化规范 §3.3 / §8）**：确立 `literal <: String <: str` 一等字面量体系、前置 8B `JnLitHdr`（`ro_ptr - 4` 预置 32-bit Hash）、`get_literal() -> literal?`（只读探测返回可空 16B `literal?`）与 `create_literal() -> literal`（动态注册入池），以及字面量子串 `0b11 (hdr_offset = 0)` 哨兵规则。
