@@ -80,9 +80,14 @@ pub error SqlError {
 
 | 载荷层级 | 变体参数总字节数 | 典型示例 | 物理存储与寻址机制 (`payload: i64`) | 堆分配开销 |
 | :--- | :---: | :--- | :--- | :---: |
-| **Tier 1：寄存器位域直装**<br>*(Inline Register Packing)* | **`0 ~ 8 Bytes`**<br>*(占 95%+ 错误变体)* | `UnexpectedEof`<br>`PoolTimedOut(i64)`<br>`SyntaxError { line: i32, col: i32 }`<br>`InvalidByte(u32, u8, u8)` | 编译器自动将单参或多参按位域打包进 64 位 `payload: i64` 寄存器（如 `(line << 32) \| col`），解构与格式化时直接寄存器移位掩码提取。 | **0 堆分配**<br>*(100% 纯寄存器)* |
-| **Tier 2：纤程局部暂存槽**<br>*(Fiber-Local Scratch Ring)* | **`9 ~ 64 Bytes`**<br>*(含 `String` / `str` / 多参数)* | `MissingColumn { table: str, column: str }` (32B)<br>`OutOfRange { idx: i64, min: i64, max: i64 }` (24B)<br>`KeyError { key: String, line: i64 }` (32B) | 每个 `Fiber` 控制块除 128B `ErrorTrace` 外，内嵌固定 **256B `ErrorPayloadScratch` 环形槽（4 槽 $\times$ 64B）**；`raise` 时将参数结构体 `memcpy` 至当前 Fiber 暂存槽，`payload: i64` 存放槽位指针。 | **0 `malloc` / 0 GC**<br>*(预置 Fiber 栈槽)* |
-| **Tier 3：托管堆溢出兜底**<br>*(Managed Overflow Box)* | **`> 64 Bytes`**<br>*(极罕见超重型错误上下文)* | 携带大型诊断快照结构体 | 编译器自动在 Immix 托管堆分配 `^PayloadStruct`，`payload: i64` 存放 8 字节托管句柄。 | 冷路径按需托管分配 |
+| **Tier 1：寄存器位域直装**<br>*(Inline Register Packing)* | **`0 ~ 8 Bytes`**<br>*(占 95%+ 错误变体)* | `UnexpectedEof`<br>`PoolTimedOut(i64)`<br>`SyntaxError { line: i32, col: i32 }`<br>`NodeFailed(^Node)` | 编译器自动将单参或多参按位域打包进 64 位 `payload: i64` 寄存器（如 `(line << 32) \| col`，`^T` 存 4B 直接句柄 `JnGcHandle` 零扩展），解构与格式化时直接寄存器移位掩码提取。 | **0 堆分配**<br>*(100% 纯寄存器)* |
+| **Tier 2：纤程局部暂存槽**<br>*(Fiber-Local Scratch Ring)* | **`9 ~ 64 Bytes`**<br>*(含 `String` / `^T` / 多参数)* | `OutOfRange { idx: i64, min: i64, max: i64 }` (24B)<br>`KeyError { key: String, line: i64 }` (24B) | 每个 `Fiber` 控制块除 128B `ErrorTrace` 外，内嵌固定 **256B `ErrorPayloadScratch` 环形槽（4 槽 $\times$ 64B）**；`raise` 时将参数结构体 `memcpy` 至当前 Fiber 暂存槽，`payload: i64` 存放槽位指针（注：编译期禁止 `IsView` 进入错误载荷，`E0203`）。 | **0 `malloc` / 0 GC**<br>*(预置 Fiber 栈槽)* |
+| **Tier 3：托管堆溢出兜底**<br>*(Managed Overflow Box)* | **`> 64 Bytes`**<br>*(极罕见超重型错误上下文)* | 携带大型诊断快照结构体 | 编译器自动在 Immix 托管堆分配 `^PayloadStruct`，`payload: i64` 存放零扩展的 4 字节托管句柄 `JnGcHandle`。 | 冷路径按需托管分配 |
+
+* **错误载荷所有权移动、GC 词法根句柄保持与未捕获丢弃自动析构（Payload RAII & GC Root Invariant）**：
+  * **禁止借用视图进入错误载荷（`E0203_VIEW_STRUCT_ESCAPE`）**：编译期静态禁止 `pub error` 变体包含 `IsView` 栈借用视图（如 `str`、`[]T`），强制使用拥有所有权的 `String`、`*T`、`Shared<T, Mode>` 或 `^T`，确保错误跨越任意多层函数栈帧向上冒泡时 100% 无悬垂指针；
+  * **`pub error` 载荷内 `^T` 字段保持 4B 直接词法句柄 `JnGcHandle`（不走堆内裸指针降级）**：无论是 Tier-1 寄存器内联、Tier-2 `ErrorPayloadScratch` 多字段打包，还是 Tier-3 自动装箱的外层 `^PayloadStruct`，错误载荷中携带的 `^T` 均**保持为 4B 直接词法句柄 `JnGcHandle`（`root_rc >= 1`，常驻 `active_head`）**，而非堆内 8B 裸指针；因此即使在错误冒泡或捕获处理期间触发 Immix GC 搬迁对象，句柄池槽位 `jn_gc_slot(h)->obj_ptr` 也会自动同步刷新，无需将 `ErrorPayloadScratch` 额外挂入 `composite_roots`；
+  * **冒泡期间零成本移动，消费/丢弃时自动析构**：当通过 `raise MyError.Failed(msg, pkt, node)` 构造错误并通过 `?` 传播时，`msg: String`、`pkt: *Packet` 或 `node: ^Node` 以 `own` 移动语义装入错误槽位（冒泡全过程 **0 次 RC 加减或深拷贝**）；当错误在 `match` / `catch` 分支中被捕获处理完毕（且未重新 `raise`）时，编译器自动根据全局错误元数据表 `__jn_error_registry[code].drop_payload_fn` 释放未移出的 `String`、`*T`、`Shared<T, Mode>` 或 `^T` 句柄（调用 `jn_gc_handle_release(h)`），实现 **100% 零内存泄漏**！
 
 ### 3.3 多态流式格式化 (`FmtInto` / `.format()` / `.format_with_trace()`) 与按需自定义覆写
 1. **自动合成 `FmtInto` 与 `.rodata` 静态分发表**：
