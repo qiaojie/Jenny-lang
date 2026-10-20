@@ -150,7 +150,12 @@ $$\texttt{literal} \;<:\; \texttt{String} \;<:\; \texttt{str}$$
    * 函数参数若仅需只读访问文本且无需要求全局驻留，**规范标准写法一律使用 `str`**（`literal` 与 `String` 均可零成本自动退化为 `str`）。
 
 ### 2.2 `String`（16 字节四态编码 SSO 不可变拥有型字符串）
-* **不可变值语义与双寄存器 16B 对齐**：`String` 一旦创建内容不可原地修改，赋值给新变量或放入结构体时**绝不触发 Move 失效**。物理大小严格压缩为 **16 字节（128-bit，与 `literal`、`str` 完全等宽）**，在 `x86_64` / `aarch64` 上 100% 通过两个 64 位寄存器（或单条 128-bit SIMD 寄存器）传参与返回，且每条 64B CPU 缓存行精确对齐存放 4 个 `String`（零跨行撕裂）。
+* **不可变值语义、16B 缓存行对齐与三态参数传递 ABI**：
+  * `String` 一旦创建内容不可原地修改，赋值给新变量或放入结构体时**绝不触发 Move 失效**。物理大小严格压缩为 **16 字节（128-bit，与 `literal`、`str` 完全等宽）**，每条 64B CPU 缓存行精确对齐存放 4 个 `String`（零跨行撕裂）；
+  * **参数传递与返回 ABI 铁律**：
+    1. **默认只读借用 `s: String` 传 `const JnString*`（单寄存器 8B 只读指针），可变借用 `mut s: String` 传 `JnString*`**：确保当 `s` 处于 `0b10` SSO 栈内联模式时，在被调函数内执行 `return s.slice(0, 4)` 切出的 `str` 视图始终指向**调用方原栈槽**而非被调函数临时副本，100% 杜绝返回后悬垂；
+    2. **所有权移交 `own s: String` 与函数返回值 `-> String`**：在 `x86_64` / `aarch64` 上直接通过**两个 64 位寄存器（或单条 128-bit SIMD 寄存器）按值传递**；
+    3. **析构分流**：`0b01` 释放 `((JnStrHeapHdr*)ptr) - 1`，`0b11`（当 `hdr_offset >= 8` 时）释放 `(JnStrHeapHdr*)(ptr - hdr_offset)`，而 `0b00`、`0b10` 与 `0b11 (hdr_offset == 0)` 的 `release` 为空操作。
 * **16 字节四态位域布局（Four-Tag Bit-Field Layout，最高 2 位 `tag : 2` 统一对齐于 Bits `126..127`）**：
   ```c
   #define JN_STR_TAG_LITERAL     0x0U          /* 0b00: 形态 1 —— 全局字面量池唯一驻留字面量 (ro_ptr-4 恒存 32-bit hash) */
@@ -215,7 +220,19 @@ $$\texttt{literal} \;<:\; \texttt{String} \;<:\; \texttt{str}$$
          * 若母串为 `literal_mode` (`0b00`)（或 `hdr_offset == 0` 的字面量子串）：返回 **`heap_slice_mode` (`tag = 0b11, hdr_offset = 0`)**（0 RC 开销，且防止将未入池子串标为 `0b00` 破坏 `ro_ptr - 4` 哈希与全局唯一性）；
          * 若母串为堆块 (`0b01` 或 `hdr_offset >= 8` 的 `0b11`)：定位母块 `hdr` 令 `hdr->rc++`，零拷贝返回 **`heap_slice_mode` (`tag = 0b11, hdr_offset = new_hdr_offset`)**；
        * 仅当调用者**显式传入 `detach == true`** 时：分配独立紧凑的新堆块并拷贝 `len` 字节，返回全新的完整母串 **`heap_full_mode` (`tag = 0b01`，支持 62-bit 长度并独享新块 `hdr->hash_cache`)**！
-* **跨线程并发安全（`Send + Sync`）与单所有者释放快路径**：`String` 一等支持跨 OS 线程与 Fiber 通道自由传递（`Send + Sync`）。`JnStrHeapHdr` 的 `rc` 采用原子计数，且在 `jn_str_release` 时内置**单所有者快路径**：先执行非锁加载 `if (atomic_load_explicit(&hdr->rc, memory_order_relaxed) == 1) { free(hdr); return; }`（90% 从未跨线程/跨变量共享的局部堆字符串在释放时 **0 `lock xadd` 原子总线锁开销**），仅当 `rc > 1` 时才执行 `atomic_fetch_sub_explicit(&hdr->rc, 1, memory_order_acq_rel)`。
+* **跨线程并发安全（`Send + Sync`）、`Retain-Before-Publish` 发布序与 C11 健全的单所有者释放快路径**：
+  * `String` 一等支持跨 OS 线程与 Fiber 通道自由传递（`Send + Sync`）。
+  * **跨线程发布序公理（Retain-Before-Publish Invariant）**：当按拷贝方式将 `String` 跨线程或推入并发通道时，发送方必须**先在本地持有活跃所有权期间执行 `jn_str_retain`（`atomic_fetch_add_explicit(&hdr->rc, 1, memory_order_relaxed)`），随后以 `release` 语义发布 16B 描述符**（或通过 `own` 零 RC 整份移交），接收方以 `acquire` 语义取得；严禁“先发布指针、对端取出后再补 `rc++`”。
+  * **C11 健全的单所有者快路径（`acquire` 读取 + `acq_rel` 递减）**：在 `Retain-Before-Publish` 不变量下，一旦观察到 `rc == 1`，必不存在其他线程并发递增 `rc`；为确保在“曾被共享、前一持有者刚刚通过 `fetch_sub(acq_rel)` 将 `rc` 从 `2` 减为 `1`”的场景下与前持有者释放前的 `hash_cache` 写入及字节读取建立 `synchronizes-with`（happens-before `free`），`jn_str_release` 采用 **`memory_order_acquire`** 加载判断单所有者：
+    ```c
+    if (atomic_load_explicit(&hdr->rc, memory_order_acquire) == 1u) {
+        free(hdr); /* x86_64 下为普通 mov 指令（0 lock xadd 总线锁），ARM64 下为 ldar，与前持有者 release 完全同步！ */
+        return;
+    }
+    if (atomic_fetch_sub_explicit(&hdr->rc, 1u, memory_order_acq_rel) == 1u) {
+        free(hdr);
+    }
+    ```
 * **C FFI 零隐式 `\0` 边界**：`String`（满载 15B SSO 态或 `0b11` 共享子串态）与 `str` 均按显式 `len` 定界，**不保证末尾隐含 `\0` 字节**；向 C FFI（`*const c_char`）传参时必须显式通过 `std::str::cstr::{CStr, CString}` 校验内部无 NUL 并追加 `\0`。
 * **高频构建与修改**：当需要循环拼接或原地修改字节时，使用标准库的 `StringBuf` / `FmtBuffer`（位于 `std::str::{string_buf, fmt}`），构建完毕后调用 `.to_sso_string()` 零拷贝或内联转为 16 字节 `String`。
 

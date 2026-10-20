@@ -19,9 +19,9 @@
 | **`R2-GAP-1`** | **`String` 在内建内存特征格（§3.4）中的归类悖论** | 🔴 致命 (Leak / 编译拒止) | §3.4 原仅定义 `TrivialCopy`、`UniqueMove`、`GcTrace` 三类：`String` 若归入 `TrivialCopy` 会漏调 `rc--` 泄漏；若归入 `UniqueMove` 则赋值 `val s2 = s1` 会误报 `E0211` 强制要求写 `own` | **正交拆分 `NeedsDrop(τ)` 与 `UniqueMove(τ)`，新增 `SharedValue(τ)` 特征**：`String` 满足 `SharedValue` 且 `NeedsDrop`（拷贝自动织入 `retain`、`own` 零开销移动、退出作用域/Arena/GC 自动 `release`，且免写 `own`） |
 | **`R2-GAP-2`** | **通过 `s.sub_string()` 绕过 `E0207` 视图返回检查的溯源穿透漏洞** | 🔴 致命 (UAF) | 若编译器对非视图返回值也套用 $\text{Origin}(f(x)) = \text{Origin}(x)$，则函数内 `val sub: String = param.sub_string(0, 5); return sub.as_str()` 会把局部 SSO 变量 `sub` 的 $\text{Origin}$ 误算为形参 `param` 而放行 | **非视图绑定溯源重置公理**：跨调用 $\text{Origin}$ 传递仅适用于 $\text{IsView}(\tau_{\text{ret}})$；任何非视图局部变量绑定 `val x: T = ...`（如 `String`）强制重置为新的局部存储根 $\text{Origin}(x) = \{x\} \subseteq \text{Locals}(f)$ |
 | **`R2-GAP-3`** | **`BumpArena` 中未触发 Spill 的 `Vec<String>` 漏释放元素 `rc`** | 🔴 致命 (Leak) | 第一轮 `PATCH-05` 规定 `Vec.in_arena` 在首次 Spill 到全局堆时才挂入 `arena.cleanup_head`；但若 `Vec<String>` 从未 Spill（缓冲区仍在 Arena 内），其内部元素的 `JnStrHeapHdr` 仍需 `rc--` | **容器缓冲区释放与元素级析构解耦**：当元素类型满足 `NeedsDrop(T)`（如 `Vec<String>`、`Vec<^Node>`、`Vec<*Node>`）时，即使 `is_spilled == false`，容器析构与 Arena 宿主清理也必须遍历 `0..len` 释放元素 |
-| **`R2-GAP-4`** | **`String` 跨线程发送（`Send`）时的 `JnStrHeapHdr.rc` 并发竞争** | 🔴 致命 (Data Race / UAF) | `^T` 托管对象是线程私有的（`!Send`），但 `String` 作为基础值类型必须允许跨线程通道发送（`Send + Sync`）；若 `JnStrHeapHdr.rc` 用普通非原子整数，多线程并发释放同一母串/子串将踩踏 `rc` | **`JnStrHeapHdr.rc` 原子计数 + 单一所有者（`rc == 1`）零原子快路径**：`release` 时先做 `relaxed` 读取，若 `rc == 1`（95% 未共享场景）直接免原子指令 `free`；仅当 `rc > 1` 时走 `acq_rel` 原子递减；`hash_cache` 采用 `relaxed` 原子读写 |
-| **`R2-GAP-5`** | **指向 `^T` 内部 `String` 字段的 `str` 视图在 SSO 模式下的 GC 搬迁悬垂** | 🔴 致命 (GC UAF) | 虽长 `String`（`0b01`/`0b11`）在不可移动的 `JnStrHeapHdr` 上，但当 `gc_obj.title` 处于 **`0b10`（$\le 15\text{B}$ SSO 模式）** 时，其 15 字节物理内联在可被 Immix 搬迁的 `^GcObj` 内部！ | **确认 `E0215_GC_VIEW_ACROSS_SAFEPOINT` 对 `gc_obj.str_field.as_str()` 依然必须生效**；并给出零拷贝修复范式：先按值拷贝 16B 字符串到栈 `val t = gc_obj.title`，再取 `t.as_str()`（此时 SSO 字节位于栈上，100% 免疫 GC 搬迁） |
-| **`R2-GAP-6`** | **`s = s.sub_string(4, 20)` 自引用覆写的“先析构后求值”顺序陷阱** | 🔴 致命 (UAF) | §4.2 规则 4 规定“对 `Alive` 变量覆写前先织入 `drop(x_old)`”；若代码生成在求值右侧 `s.sub_string(...)` 之前就先 `drop(s)`（或将 `&s` 作为原地输出指针传入），当 `rc == 1` 时母串在切片前已被释放 | **三步覆写求值铁律（3-Step Overwrite Protocol）**：任何左值覆写 `lhs = rhs` 必须严格编译为：① `T __tmp = eval(rhs)`（先完成 `rc++`）；② `drop(lhs_old)`（再 `rc--`）；③ `lhs = __tmp` |
+| **`R2-GAP-4`** | **`String` 跨线程发送（`Send`）时的 `JnStrHeapHdr.rc` 并发竞争与 C11 内存序** | 🔴 致命 (Data Race / UAF) | `^T` 托管对象是线程私有的（`!Send`），但 `String` 作为基础值类型必须允许跨线程通道发送（`Send + Sync`）；若 `JnStrHeapHdr.rc` 用非原子整数或 `relaxed == 1` 直接 `free` 而不与前持有者的 `release` 同步，会触发数据竞争 | **`JnStrHeapHdr.rc` 原子计数 + `Retain-Before-Publish` 发布序 + `acquire == 1` 单一所有者快路径**：跨线程发布拷贝必须先 `retain` 再 `release` 发布（或 `own` 零 RC 移交）；`release` 时先做 `atomic_load(acquire) == 1`（x86_64 为普通 `mov`，ARM64 为 `ldar`，与前持有者 `fetch_sub(acq_rel)` 建立同步），为 `1` 直接 `free`；`> 1` 时走 `fetch_sub(acq_rel)` |
+| **`R2-GAP-5`** | **指向 `^T`（或含 `^U` 的 `GcTrace` 结构体）内部 `String` 字段的 `str` 视图在 SSO 模式下的 GC 搬迁悬垂** | 🔴 致命 (GC UAF) | 虽长 `String`（`0b01`/`0b11`）在不可移动的 `JnStrHeapHdr` 上，但当 `gc_obj.title` 处于 **`0b10`（$\le 15\text{B}$ SSO 模式）** 时，其 15 字节物理内联在可被 Immix 搬迁的 `^GcObj` 内部！ | **确认 `E0215_GC_VIEW_ACROSS_SAFEPOINT` 对 $\text{Origin}(v)$ 含 `GcTrace` 根变量（如 `gc_obj.str_field.as_str()` 或 `wrap.cfg.name.as_str()`）必须生效**；并给出零堆分配修复范式：先按值拷贝 16B 字符串到栈 `val t = gc_obj.title`，再取 `t.as_str()`（此时 SSO 字节位于栈上，100% 免疫 GC 搬迁） |
+| **`R2-GAP-6`** | **`s = s.sub_string(4, 20)` 自引用覆写的“先析构后求值”与 `s = f(own s)` 消费右值双重释放陷阱** | 🔴 致命 (UAF / Double-Free) | §4.2 规则 4 规定“对 `Alive` 变量覆写前先织入 `drop(x_old)`”：（1）若在求值借用右值 `s.sub_string(...)` 前先 `drop(s)`，母串在切片前已被释放；（2）若右值通过 `own s` 消费了左值而第 2 步仍无条件 `drop(s_old)`，会导致二次释放 | **三步条件覆写求值铁律（3-Step Conditional Overwrite Protocol）**：任何左值覆写 `lhs = rhs` 严格编译为：① `T __tmp = eval(rhs)`；② **仅当第 1 步后仍满足 $\sigma(\text{lhs}) == \texttt{Alive}$ 时**执行 `drop(lhs_old)`（若右值已 `own` 消费左值则跳过）；③ `lhs = __tmp` 并置 $\sigma(\text{lhs}) := \texttt{Alive}$ |
 | **`R2-GAP-7`** | **16B `String`（`15B` 满载 SSO 与 `0b11` 子串）无结尾 `\0` 的 C FFI 越界** | 🟠 中危 (FFI OOB) | 16B `String` 在 `sso_mode` 满 15 字节时第 15 字节为 `0x8F`（非 `\0`），`0b11` 子串末尾也是母串后续字符；若直接传指针给 C 的 `const char*` 会越界读 | **明文规定 `str` 与 `String` 均不保证 `\0` 结尾**：跨 C FFI 传递以 `\0` 结尾的字符串必须经由 `std::str::cstr::CString`（或 `*in(local)` 临时补 `\0`），禁止直接将 `String` 裸指针当作 C 字符串 |
 | **`R2-GAP-8`** | **`literal` 全局字面量池（`ro_ptr - 4` 32-bit Hash）与 `0b00` 子串切片及防 DoS 探测的冲突** | 🔴 致命 (Hash 脏读 / DoS) | （1）若对 `0b00` 字面量调 `sub_string(start, len)` 仍标为 `0b00`，`(ro_ptr+start)-4` 会误将前 4 个字符当成 Hash 且破坏全局池指针唯一性；<br>（2）若解析器查未知 Token 只有插入式池化，恶意输入会撑爆只增不删的永生池 | **确立 `literal <: String <: str`、`JnLitHdr`（`ro_ptr - 4` 存 Hash）与双方法隔离**：<br>1. `s.get_literal() -> literal?` 只读探测全局池（不存在返回 `null`，0 分配，解析器 0 `strcmp` 快路径）；<br>2. `s.create_literal() -> literal` 查找或动态入池；<br>3. `0b00` 字面量切 `>15B` 子串时标记为 `0b11 (hdr_offset = 0)`，严保 `0b00` 全局唯一与 `ro_ptr - 4` 哈希有效 |
 
@@ -37,8 +37,9 @@ pub struct UserCard {
 }
 
 pub fn test_string_value_semantics() -> i64 {
-    val s1: String = "hello_sso"                            // 形态 3 (0b10 SSO, 9B)：0 堆分配
-    val s2: String = "this_is_a_long_heap_allocated_string" // 形态 2 (0b01 Heap Full, 36B)：rc = 1
+    val s0: String = "literal_str"                                         // 形态 1 (0b00 Literal)：驻留 .rodata，0 堆分配，0 RC
+    val s1: String = String.from_str("hello_sso")                          // 形态 3 (0b10 SSO, 9B)：栈内联，0 堆分配，0 RC
+    val s2: String = String.from_str("this_is_a_long_heap_allocated_string") // 形态 2 (0b01 Heap Full, 36B)：rc = 1
 
     // 1. 隐式按值拷贝（无需写 own，不触发 E0211_IMPLICIT_MOVE_FORBIDDEN！）
     val s3: String = s2    // 编译器自动织入 JnString_retain(&s2) -> hdr->rc 变为 2，s2 继续 Alive！
@@ -50,47 +51,54 @@ pub fn test_string_value_semantics() -> i64 {
     val card1 = UserCard { id: 1, name: s4 } // 自动织入 JnString_retain(&s4) -> hdr->rc 变为 3
     val card2 = card1                        // UserCard 同样是 SharedValue，自动 retain 内部 name -> hdr->rc 变为 4
 
-    return s1.len() + s2.len() + card2.name.len()
+    return s0.len() + s1.len() + s2.len() + card2.name.len()
     // 作用域结束，mir/raii_weaver.ts 按 LIFO 逆序织入 NeedsDrop 变量的析构：
     // - UserCard_drop(&card2) -> JnString_release -> rc = 3
     // - UserCard_drop(&card1) -> JnString_release -> rc = 2
     // - JnString_release(&s4) -> rc = 1
     // - s3 状态为 Moved（跳过！）
-    // - JnString_release(&s2) -> rc = 0 -> 触发单所有者快路径，立即调用 jn_free_str_block(hdr)！
+    // - JnString_release(&s2) -> atomic_load(acquire) == 1 -> 触发单所有者快路径，立即调用 jn_free_str_block(hdr)！
     // - JnString_release(&s1) -> tag == 0b10 (SSO)，无操作！
+    // - JnString_release(&s0) -> tag == 0b00 (Literal)，无操作！
 }
 ```
 * **推演诊断（发现 `R2-GAP-1`）**：
   * 对照《形式化规范 v2.0》§3.4，原先只定义了三个内建特征：`TrivialCopy`、`UniqueMove`、`GcTrace`。
   * 如果没有第 4 个特征区分“**需要析构（`NeedsDrop`）但允许隐式引用计数拷贝（`SharedValue`）**”与“**必须显式 `own` 移动（`UniqueMove`）**”，那么 `val s3 = s2` 和 `val card2 = card1` 要么因为 `UniqueMove` 被 `E0211` 报错拒绝，要么因为 `TrivialCopy` 而漏生成 `retain`/`release`！
 * **修补方案（`R2-PATCH-1`）**：
-  在形式化规范 §3.4 将内建内存特征格精确定义为四元组 $(\text{TrivialCopy}, \text{SharedValue}, \text{UniqueMove}, \text{NeedsDrop})$：
-  1. $\text{TrivialCopy}(\tau)$：纯标量、栈视图及仅含 `TrivialCopy` 字段的结构体/枚举（按位拷贝，`NeedsDrop = false`）；
+  在形式化规范 §3.4 将内建内存特征格精确定义为五元组 $(\text{TrivialCopy}, \text{SharedValue}, \text{UniqueMove}, \text{NeedsDrop}, \text{GcTrace})$：
+  1. $\text{TrivialCopy}(\tau)$：纯标量、`literal`、栈视图及仅含 `TrivialCopy` 字段的结构体/枚举（按位拷贝，`NeedsDrop = false`）；
   2. $\text{SharedValue}(\tau)$：`String`、`^T`，以及仅由 `TrivialCopy` 与 `SharedValue` 组合而成的结构体/枚举（**允许无 `own` 隐式拷贝**，拷贝时自动织入字段级 `retain`；同时支持显式 `own` 零开销移动；且满足 **`NeedsDrop = true`**，在作用域/Arena/GC 退出时自动织入字段级 `release`）；
-  3. $\text{UniqueMove}(\tau)$：`*T`、含自定义 `drop(own self)` 的类型、或含有任何 `UniqueMove` 字段的结构体/枚举（**禁止无 `own` 隐式拷贝 `E0211`**，且满足 **`NeedsDrop = true`**）。
+  3. $\text{UniqueMove}(\tau)$：`*T`、含自定义 `drop(own self)` 的类型、或含有任何 `UniqueMove` 字段的结构体/枚举（**禁止无 `own` 隐式拷贝 `E0211`**，且满足 **`NeedsDrop = true`**）；
+  4. $\text{NeedsDrop}(\tau) \iff \text{SharedValue}(\tau) \lor \text{UniqueMove}(\tau)$；
+  5. $\text{GcTrace}(\tau)$：`^T` 及含 `GcTrace` 字段的类型（注：$\neg\text{GcTrace}(\texttt{String})$）。
 
 ---
 
-### 🔍 场景 1.2（边界深水区 — 发现 `R2-GAP-6`）：对同一 `String` 变量执行自切片覆写 `s = s.sub_string(...)`
+### 🔍 场景 1.2（边界深水区 — 发现 `R2-GAP-6`）：对同一 `String` 变量执行自切片覆写 `s = s.sub_string(...)` 与消费右值 `s = identity(own s)`
 ```jenny
 pub fn self_substring_overwrite() -> i64 ! StrError {
     var s: String = String.from_str("0123456789_abcdefghij_klmnopqrstuvwxyz") // 0b01 Heap Full, rc = 1
     
-    // 连续两次对自身取子串并覆写自身：
+    // 1. 借用右值覆写：连续两次对自身取子串并覆写自身
     s = s.sub_string(5, 25)!  // 0b01 (rc=1) -> 0b11 Heap Slice (hdr_offset = 8 + 5 = 13, rc = 1)
     s = s.sub_string(2, 10)!  // 0b11 (rc=1) -> len=10 <= 15 -> 转为 0b10 SSO，同时原堆块 rc 归零立即释放！
+
+    // 2. 消费右值覆写：右值通过 own s 消费了左值
+    s = own s                 // 第 1 步后 σ(s) 变为 Moved，第 2 步自动跳过 drop(s_old)，防止 Double-Free！
     return s.len()
 }
 ```
 * **推演诊断（发现 `R2-GAP-6`）**：
-  * 看第 1 次覆写 `s = s.sub_string(5, 25)!`：在执行该语句前，`s` 所指向的 `JnStrHeapHdr` 的引用计数 `rc == 1`！
-  * 如果编译器在实现 §4.2 规则 4（“对 `var x` 覆写赋值前先织入 `drop(x_old)`”）时，错误地先释放旧 `s`（使 `rc` 变为 `0` 释放堆块）再去调用 `sub_string`，或者把 `&s` 作为 C 函数的返回值写入地址直接覆盖，就会导致 **Use-After-Free**！
-* **修补方案（`R2-PATCH-6`：三步覆写求值铁律）**：
-  * 任何针对 `NeedsDrop(τ)` 左值 `lhs` 的覆写赋值语句 `lhs = rhs_expr`，在 `mir/raii_weaver.ts` 与 C 代码生成中必须严格展开为**三步原子序列**：
+  * 看第 1 次覆写 `s = s.sub_string(5, 25)!`：在执行该语句前，`s` 所指向的 `JnStrHeapHdr` 的引用计数 `rc == 1`！如果编译器在求值右侧 `s.sub_string(...)` 前先释放旧 `s`（使 `rc` 变为 `0` 释放堆块），就会导致 **Use-After-Free**！
+  * 反之，若右值表达式通过 `own s` 消费了左值（如 `s = own s` 或 `s = identity(own s)`），第 1 步求值后 $\sigma(s)$ 已经变为 `Moved`；若第 2 步仍无条件执行 `drop(s_old)`，则会把刚移交给返回值的同一份所有权二次释放（**Double-Free**）！
+* **修补方案（`R2-PATCH-6`：三步条件覆写求值铁律）**：
+  * 任何针对 `NeedsDrop(τ)` 左值 `lhs` 的覆写赋值语句 `lhs = rhs_expr`，在 `mir/raii_weaver.ts` 与 C 代码生成中必须严格展开为**三步序列**：
     ```c
-    JnString __rhs_tmp = JnString_sub_string(&s, 5, 25, false); // 第 1 步：完整求值右侧表达式 (此时 hdr->rc 从 1 增至 2)
-    JnString_release(&s);                                       // 第 2 步：释放左值旧状态 (hdr->rc 从 2 减回 1；在第二次转 SSO 时从 1 减为 0 立即释放母块!)
-    s = __rhs_tmp;                                              // 第 3 步：写入新值
+    JnString __rhs_tmp = JnString_sub_string(&s, 5, 25, false); // 第 1 步：完整求值右侧表达式 (若借用 s 则已完成 rc++；若消费 own s 则 σ(s) 置为 Moved)
+    /* 第 2 步：编译期检查第 1 步结束后 σ(s) 是否仍为 Alive；仅当 σ(s) == Alive 时才织入旧值释放！ */
+    JnString_release(&s);
+    s = __rhs_tmp;                                              // 第 3 步：写入新值并置 σ(s) = Alive
     ```
 
 ---
@@ -99,11 +107,11 @@ pub fn self_substring_overwrite() -> i64 ! StrError {
 
 ### 场景 2.1：借用形参 `s: String` 返回 `str` vs 消费形参 `own s: String` 返回 `str`
 ```jenny
-// ✅ 合法：默认只读借用 s: String（C ABI 传 const JnString* s）
+// ✅ 合法：默认只读借用 s: String（C ABI 强制传 const JnString* s）
 pub fn prefix_view(s: String) -> str ! StrError {
     return s.slice(0, 4)!
     // 即使调用方传入的 s 是 0b10 SSO 模式，&s->sso_mode.inline_bytes[0] 指向的也是【调用方栈帧】上的 s，
-    // 返回后 100% 有效！
+    // 返回后 100% 有效！（注：own s: String 与 -> String 走双寄存器按值传递；只读/可变借用必须传指针！）
 }
 
 // ❌ 非法：消费型形参 own s: String（函数退出时销毁 s 的栈槽并 release 堆块）
@@ -117,29 +125,27 @@ pub fn bad_consume_and_slice(own s: String) -> str ! StrError {
 
 ---
 
-### 🔍 场景 2.2（边界深水区 — 发现 `R2-GAP-2`）：先调 `sub_string` 生成局部 `String` 再返回 `as_str()` 的溯源穿透陷阱
+### 🔍 场景 2.2（边界深水区 — 发现 `R2-GAP-2`）：先调 `sub_string` 生成局部/临时 `String` 再返回 `as_str()` 的溯源穿透陷阱
 ```jenny
 pub fn bad_sub_then_view(s: String) -> str ! StrError {
-    // s 是合法的只读借用形参 (Origin(s) = {s})
-    // 调用 sub_string 切出一个长度为 5 的拥有型子串 sub (因为 len=5 <= 15，sub 实际上是栈内联 SSO！)
+    // 情形 A：绑定到具名局部变量 sub
     val sub: String = s.sub_string(0, 5)!
-    
-    // 试图返回 sub 的借用视图：
-    return sub.as_str()
-    // 🚨 如果编译器把跨函数调用的 Origin 传递公式 Origin(f(s)) = Origin(s) 错误地应用到了
-    // 返回拥有型 String 的 `s.sub_string(0, 5)` 上，就会误以为 `Origin(sub) = {s}`，
-    // 从而放行 `return sub.as_str()`，导致返回指向当前函数栈局部变量 `sub` 的悬垂指针！
+    return sub.as_str() // ❌ E0207_LOCAL_VIEW_RETURN_ESCAPE (Origin(sub) = {sub} ⊆ Locals)
+}
+
+pub fn bad_temp_sub_view(s: String) -> str ! StrError {
+    // 情形 B：未绑定局部变量的非视图临时对象直接取视图返回
+    return s.sub_string(0, 5)!.as_str() // ❌ E0207_LOCAL_VIEW_RETURN_ESCAPE (Origin = {Temp_stmt} ⊆ Locals)
 }
 ```
 * **推演诊断（发现 `R2-GAP-2`）**：
-  * 这是一个非常精妙的类型系统边界！`s.slice(0, 5)` 返回的是视图 `str`（$\text{IsView}(\texttt{str}) = \text{true}$），它的底层字节仍然借用自 `s`，所以 $\text{Origin}(s\text{.slice}(0, 5)) = \text{Origin}(s) = \{s\}$。
-  * 但 `s.sub_string(0, 5)` 返回的是拥有型值 `String`（$\text{IsView}(\texttt{String}) = \text{false}$）！当它绑定到局部变量 `val sub: String` 时，`sub` 自身成为了一个新的存储宿主（尤其是当 `len <= 15` 转为 SSO 时，字节物理存放在 `sub` 的栈槽中；当 `len > 15` 时，其 `rc` 在函数返回 `sub` 析构时递减）！
-* **修补方案（`R2-PATCH-2`：非视图绑定溯源重置公理）**：
+  * `s.slice(0, 5)` 返回的是视图 `str`（$\text{IsView}(\texttt{str}) = \text{true}$），它的底层字节仍然借用自 `s`，所以 $\text{Origin}(s\text{.slice}(0, 5)) = \text{Origin}(s) = \{s\}$。
+  * 但 `s.sub_string(0, 5)` 返回的是拥有型值 `String`（$\text{IsView}(\texttt{String}) = \text{false}$）！无论是绑定到局部变量 `val sub: String` 还是作为未命名临时表达式 `s.sub_string(0, 5)!.as_str()`，它都构成了一个新的局部/语句级存储宿主（尤其是当 `len <= 15` 转为 SSO 时，字节物理存放在 `sub` 或临时返回槽中）！
+* **修补方案（`R2-PATCH-2`：非视图绑定与临时对象溯源重置公理）**：
   * 在分卷 01 §6.1 与形式化规范 §4.3 中明文锁定：
-    1. 跨函数调用的源集合传导公式 $\text{Origin}(f(e_1, \dots, e_n)) = \bigcup \text{Origin}(e_i)$ **仅当函数返回类型满足 $\text{IsView}(\tau_{\text{ret}}) == \text{true}$ 时成立**；
-    2. 对任何类型满足 $\neg\text{IsView}(\tau)$ 的局部变量定义 `val x: τ = init_expr`（例如 `val sub: String = ...`），无论 `init_expr` 为何，变量 $x$ 的溯源集合恒重置为自身局部根：
-       $$\neg\text{IsView}(\text{Type}(x)) \implies \text{Origin}(x) = \{x\} \subseteq \text{Locals}(f)$$
-    3. 因此，`sub.as_str()` 的 $\text{Origin}$ 为 $\{\text{sub}\} \subseteq \text{Locals}(f)$，`return sub.as_str()` 100% 被 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`** 拦截！
+    1. 跨函数调用的源集合传导公式 $\text{Origin}(f(e_1, \dots, e_n)) = \bigcup \text{Origin}(e_i)$ **仅当函数返回类型满足 $\text{IsView}(\tau_{\text{ret}}) == \text{true}$ 时成立**（若结构体同时含 `String` 与 `str` 字段如 `struct Label { name: String, body: str }`，则 $\text{IsView}(\texttt{Label}) = \text{true}$，视图字段仍正常传导 $\text{Origin}$）；
+    2. 对任何类型满足 $\neg\text{IsView}(\tau)$ 的具名局部变量 `val x: τ = init_expr` 或未命名右值临时表达式，其溯源集合恒重置为局部根（$\{x\}$ 或 $\{\texttt{Temp}_{\text{stmt}}\} \subseteq \text{Locals}(f)$）；
+    3. 因此，`return sub.as_str()`、`return s.sub_string(0, 5)!.as_str()` 以及跨语句存活的 `val v = s.sub_string(0, 5)!.as_str()` 均 100% 被 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`** 拦截！
 
 ---
 
@@ -163,95 +169,98 @@ pub fn build_doc_in_arena() -> i64 ! MemError {
 
     return doc.tags.len()
     // 🚨 作用域退出，BumpArena_drop(&arena) 执行：
-    // 如果誤以为“Vec.in_arena 只有发生 Spill 溢出到全局堆时才需要挂入 arena.cleanup_head”，
+    // 如果误以为“Vec.in_arena 只有发生 Spill 溢出到全局堆时才需要挂入 arena.cleanup_head”，
     // 那么此时 doc.tags 从未 Spill，arena 直接整块释放，
     // 就会漏掉对 doc.tags[0] 和 doc.tags[1] 调用 JnString_release，导致两个长字符串的 JnStrHeapHdr 永久内存泄漏！
 }
 ```
 * **推演诊断（发现 `R2-GAP-3`）**：
-  * 第一轮推演的 `PATCH-05` 解决了 `Vec<i64>.in_arena`（元素为 `TrivialCopy`）在 Spill 时的缓冲区释放问题，但忽略了**当容器元素类型 `T` 本身满足 `NeedsDrop(T)`（如 `Vec<String>`、`Vec<^Node>`、`Vec<*Node>`）时，即使容器缓冲区本身没有 Spill（仍留在 Arena 块内），容器内的 `0..len` 个存活元素依然持有外部堆/句柄资源**！
+  * 第一轮推演的 `PATCH-05` 解决了 `Vec<i64>.in_arena`（元素为 `TrivialCopy`）在 Spill 时的缓冲区释放问题，但忽略了**当容器元素类型 `T` 本身满足 `NeedsDrop(T)`（如 `Vec<String>`、`Vec<StringBuf>`、`Vec<^Node>`、`Vec<*Node>`）时，即使容器缓冲区本身没有 Spill（仍留在 Arena 块内），容器内的 `0..len` 个存活元素依然持有外部堆/句柄资源**！
 * **修补方案（`R2-PATCH-3`：Arena 容器的元素级析构与缓冲区溢出释放正交解耦）**：
-  1. **情况 A（元素为纯数据 `TrivialCopy(T)`，如 `Vec<i64>`、`StringBuf`）**：
+  1. **情况 A（元素为纯标量数据 `TrivialCopy(T)`，如 `Vec<i64>`）**：
      * 未发生 Spill 时：**0 清理节点**（`cleanup_head` 不挂任何钩子，退出时 $O(1)$ 整块回拨）；
-     * 首次发生 Spill 时：在 `arena` 内分配 `JnArenaCleanupNode` 挂入 `cleanup_head`，仅负责 `free(heap_data_ptr)`。
-  2. **情况 B（元素含外部资源 `NeedsDrop(T)`，如 `Vec<String>`、`Vec<^Node>`、`Vec<*Node>`）**：
-     * 若容器是栈局部变量 `var v = Vec<String>.in_arena(mut arena, 8)!`：因为 `NeedsDrop(Vec<String>) == true`，栈作用域退出时（先于 `arena` 销毁）自动运行 `Vec_drop(&v)`，遍历 `0..v.len` 逐个调用 `T_drop(&v.buf[i])`，若已 Spill 则同时释放 `heap_data_ptr` 并将清理节点置 `NULL`；
-     * 若容器内嵌在 `*in(arena) ArenaDoc` 结构体中：因为 `NeedsDrop(ArenaDoc) == true`，分配 `doc` 时编译器**无条件将 `ArenaDoc_drop_fields` 挂入 `arena.cleanup_head`**；当 `arena` 销毁时，`ArenaDoc_drop_fields` 遍历释放 `doc.tags[0..len]` 中的每个 `String`！
+     * 首次发生 Spill 时：在 `arena` 内分配 24B `JnArenaCleanupNode` 挂入 `cleanup_head`，仅负责 `free(heap_data_ptr)`。
+  2. **情况 B（元素含外部资源 `NeedsDrop(T)`，如 `Vec<String>`、`Vec<StringBuf>`、`Vec<^Node>`、`Vec<*Node>`）**：
+     * 容器在 Arena 中初始创建时即挂载 24B `JnArenaCleanupNode`；销毁时遍历 `0..v.len` 逐个调用 `T_drop(&v.buf[i])`，随后仅当 `is_spilled == true` 时释放 `heap_data_ptr` 并将清理节点失活置空。
 
 ---
 
 ## 4. 场景组四：16B `String` 与并发纤程 / 多线程及 Immix GC 交互 (`R2-GAP-4` & `R2-GAP-5`)
 
-### 🔍 场景 4.1（边界深水区 — 发现 `R2-GAP-4`）：`String` 跨 OS 线程共享时的 `rc` 与 `hash_cache` 线程安全
+### 🔍 场景 4.1（边界深水区 — 发现 `R2-GAP-4`）：`String` 跨 OS 线程共享时的 `rc`、`Retain-Before-Publish` 与 C11 `acquire` 单所有者快路径
 ```jenny
 pub fn parallel_word_check(ch: Channel<String>) -> i64 ! effects [Parallel, Async] {
     val base: String = String.from_str("shared_configuration_payload_over_15_bytes") // 0b01, rc = 1
     val sub: String  = base.sub_string(7, 21)!                                       // 0b11, rc = 2 (与 base 共享同一 JnStrHeapHdr!)
     
-    // 将 sub 发送给另一个 WorkStealing OS 工作线程消费，当前线程保留 base：
-    ch.send(sub)!
+    // 将 sub 通过 own 零 RC 移交给另一个 WorkStealing OS 工作线程消费（或按拷贝先 retain 再发布），当前线程保留 base：
+    ch.send(own sub)!
     return base.hash()
-    // 两个 OS 线程将并发读取/缓存 hdr->hash_cache，并在各自结束时并发递减同一个 hdr->rc！
+    // 两个 OS 线程将并发访问同一母块，并在各自结束时并发递减同一个 hdr->rc！
 }
 ```
 * **推演诊断（发现 `R2-GAP-4`）**：
-  * 在第一轮 `PATCH-09` 中，我们确定了 `^T` 托管对象属于线程/Strand 私有（`!Send`），因此 `JnGcHandleSlot.root_rc` 可以使用非原子整数。
-  * 但是 **`String` 是基础不可变值类型，必须满足 `Send + Sync`**（允许放入跨线程 `Channel<String>`、`AnyError` 或并行任务中）！
-  * 如果 `JnStrHeapHdr.rc` 使用普通非原子 `uint32_t`，当 `base` 和 `sub`（或 `val s2 = s1` 拷贝出的副本）跨越两个 OS 线程并发析构执行 `hdr->rc--` 时，就会发生 CPU 缓存行竞争，导致计数丢失（内存泄漏）或同时减到 0（Double-Free）！
-* **修补方案（`R2-PATCH-4`：带 `rc == 1` 单一所有者零原子快路径的原子引用计数）**：
-  * `JnStrHeapHdr` 严格定义为：
+  * `String` 作为基础不可变值类型必须满足 `Send + Sync`（允许放入跨线程 `Channel<String>`、`AnyError` 或并行任务中）。
+  * 这里存在两个关键并发要求：
+    1. **`Retain-Before-Publish` 发布序**：跨线程按拷贝共享 `String` 时，发送方必须先在本地完成 `retain`（`rc++`），再以 `release` 语义将 16B 描述符整份发布到通道（或通过 `own` 移交整份所有权），严禁“先发指针、对端取出后再补 `rc++`”；
+    2. **单所有者释放快路径的 C11 `acquire` 同步**：若 `jn_str_release` 使用 `atomic_load_explicit(&hdr->rc, memory_order_relaxed) == 1` 判断单所有者并直接 `free(hdr)`，在“曾经 `rc == 2`、另一线程刚通过 `fetch_sub(acq_rel)` 减为 `1`”的场景下，`relaxed` 读取无法与对端的 `release` 建立 `synchronizes-with`，对端释放前对 `hash_cache` 的写入或字节读取会与当前线程的 `free(hdr)` 产生 C11 数据竞争！
+* **修补方案（`R2-PATCH-4`：`Retain-Before-Publish` + `acquire` 单所有者快路径）**：
+  * `JnStrHeapHdr` 严格定义为 `_Atomic uint32_t rc` 与 `_Atomic uint32_t hash_cache`；
+  * 在 `jn_str_release` 中使用 **`memory_order_acquire`** 加载判断 `rc == 1`（在 `x86_64` 下仍编译为普通 `mov` 指令，0 `lock xadd` 总线锁；在 `aarch64` 下为 `ldar`），从而与前持有者的 `fetch_sub(acq_rel)` 严格建立 `synchronizes-with`：
     ```c
-    typedef struct JnStrHeapHdr {
-        _Atomic uint32_t rc;         /* 原子引用计数 */
-        _Atomic uint32_t hash_cache; /* 幂等原子哈希缓存 (memory_order_relaxed) */
-    } JnStrHeapHdr;
+    if (atomic_load_explicit(&hdr->rc, memory_order_acquire) == 1u) {
+        free(hdr); /* 与前持有者的 release 完全同步，且单线程未共享时 0 原子 RMW 开销！ */
+        return;
+    }
+    if (atomic_fetch_sub_explicit(&hdr->rc, 1u, memory_order_acq_rel) == 1u) {
+        free(hdr);
+    }
     ```
-  * **单线程零开销快路径（Single-Owner Fast-Path）**：
-    * 释放时先执行无锁普通读 `if (atomic_load_explicit(&hdr->rc, memory_order_relaxed) == 1)`：若当前 `rc == 1`（覆盖 95% 从未跨变量共享的独立长字符串），由于当前持有者是全宇宙唯一引用，不可能存在其他线程竞争，**直接跳过原子 `fetch_sub` 指令，当场调用 `jn_free_str_block(hdr)`**！
-    * 仅当 `rc > 1`（存在共享别名或子串）时，才执行 `if (atomic_fetch_sub_explicit(&hdr->rc, 1, memory_order_acq_rel) == 1) jn_free_str_block(hdr);`。
 
 ---
 
-### 🔍 场景 4.2（边界深水区 — 发现 `R2-GAP-5`）：`^T` 托管对象内嵌 `String` 字段在 SSO 模式下的 GC 压缩陷阱
+### 🔍 场景 4.2（边界深水区 — 发现 `R2-GAP-5`）：`^T`（或含 `^U` 的 `GcTrace` 结构体）内嵌 `String` 字段在 SSO 模式下的 GC 压缩陷阱
 ```jenny
 pub struct GcConfig {
     pub name: String // 16 字节内联在 GcConfig 结构体内部！
 }
 
-pub fn gc_sso_string_view_hazard(cfg: ^GcConfig) -> i64 effects [AllocGC] {
+pub struct ConfigWrap {
+    pub cfg: ^GcConfig // GcTrace(ConfigWrap) == true
+}
+
+pub fn gc_sso_string_view_hazard(w: ConfigWrap) -> i64 effects [AllocGC] {
     // 🚨 关键拷问：虽然长 String (>15B) 的字节在不可移动的 JnStrHeapHdr 上，
-    // 但如果 cfg.name 恰好是一个 <= 15B 的短字符串（0b10 SSO 模式），
-    // 那么它的 15 个 UTF-8 字节就物理存放在 Immix 托管堆的 `cfg` 对象内部！
-    val view: str = cfg.name.as_str() // Origin(view) = {cfg} (GcTrace(cfg) == true!)
+    // 但如果 w.cfg.name 恰好是一个 <= 15B 的短字符串（0b10 SSO 模式），
+    // 那么它的 15 个 UTF-8 字节就物理存放在 Immix 托管堆的 `w.cfg` 对象内部！
+    val view: str = w.cfg.name.as_str() // Origin(view) = {w} (GcTrace(w) == true!)
     
-    // 下一行分配新的 GC 对象，触发 Immix 碎片整理将 `cfg` 搬迁到新物理地址：
+    // 下一行分配新的 GC 对象，触发 Immix 碎片整理将 `w.cfg` 搬迁到新物理地址：
     val other = ^GcConfig { name: "new" } // ❌ 编译器必须在此处报错 E0215_GC_VIEW_ACROSS_SAFEPOINT！
     return view.len() + other.name.len()
 }
 
 // ✅ 正确的安全写法（零堆分配、100% 免疫 GC 搬迁）：
-pub fn gc_sso_string_view_safe(cfg: ^GcConfig) -> i64 effects [AllocGC] {
-    val local_name: String = cfg.name     // 1. 先将 16B String 按值拷到当前栈帧局部变量 local_name
-    val view: str = local_name.as_str()   // 2. Origin(view) = {local_name}（若为 SSO 则字节在栈上；若为 Heap 则在不可移动的 JnStrHeapHdr 上！）
-    val other = ^GcConfig { name: "new" } // 3. ✅ 完全合法！即使 GC 搬迁了 cfg，view 的底层指针也纹丝不动！
+pub fn gc_sso_string_view_safe(w: ConfigWrap) -> i64 effects [AllocGC] {
+    val local_name: String = w.cfg.name   // 1. 先将 16B String 按值拷到当前栈帧局部变量 local_name
+    val view: str = local_name.as_str()   // 2. Origin(view) = {local_name}（¬GcTrace(String)：SSO 字节在栈上，Heap 字节在不可移动 RC 堆上！）
+    val other = ^GcConfig { name: "new" } // 3. ✅ 完全合法！即使 GC 搬迁了 w.cfg，view 的底层指针也纹丝不动！
     return view.len() + other.name.len()
 }
 ```
 * **推演诊断（发现 `R2-GAP-5`）**：
-  * 这个场景证明了：把长字符串移出 Immix 堆后，**直接保存在栈上的 `local_name: String`** 切出的 `str` 视图确实不再受 `E0215` 限制（因为栈槽和 `JnStrHeapHdr` 都不会被 GC 搬迁）；
-  * 但是对于**存放在 `^T` 托管对象字段里的 `cfg.name`**，只要未先拷到栈局部变量就直接调 `cfg.name.as_str()`，由于 `cfg.name` 可能是 `0b10` SSO 模式（字节嵌在 `^GcConfig` 内部随 GC 搬迁），它的 $\text{Origin}$ 依然是 `cfg`（$\text{GcTrace}$），因此 **`E0215_GC_VIEW_ACROSS_SAFEPOINT` 对 `gc_obj.field.as_str()` 依然必不可少，而对栈上 `local_str.as_str()` 则可安全豁免**！
-  * 这再次印证了用 $\text{Origin}(v)$ 判定 `E0215` 的精确性：
-    * `cfg.name.as_str()` 的 $\text{Origin}$ 是 `{cfg}`（类型 `^GcConfig`，本身位于 Immix 可移动堆）$\implies$ 触发 `E0215`；
-    * `local_name.as_str()` 的 $\text{Origin}$ 是 `{local_name}`（类型 `String`，栈槽 + 不可移动 `JnStrHeapHdr`）$\implies$ **豁免 `E0215`**！
+  * 只要 $\text{Origin}(v)$ 中存在满足 $\text{GcTrace}(\tau)$ 的根变量（无论是顶层 `^GcConfig` 还是内含 `^GcConfig` 的包装结构体 `ConfigWrap`），其内部的 `String` 字段都可能处于 `0b10` SSO 模式（字节嵌在可移动的 Immix 对象体内），故 `E0215_GC_VIEW_ACROSS_SAFEPOINT` 必须按 $\exists u \in \text{Origin}(v),\; \text{GcTrace}(\text{Type}(u))$ 判定；
+  * 而先执行 `val local_name: String = w.cfg.name` 拷到栈局部变量后，因 $\neg\text{GcTrace}(\texttt{String})$，`local_name.as_str()` 对四种标签（`0b00 / 0b01 / 0b10 / 0b11`）均 100% 安全豁免 `E0215`！
+  * 同时在模块 16（Immix GC §4.3）中明确：Immix 碎片整理搬迁存活对象时对 `String` 字段执行纯按位 `memcpy`（0 RC 波动，旧址不调 `finalize_fn`），仅在死对象回收时由 `finalize_fn` 调用 `jn_str_release`。
 
 ---
 
-## 5. 场景组五：16B `String` 与 C FFI 边界安全 (`R2-GAP-7`)
+## 5. 场景组五：16B `String` 与 C FFI 边界安全及全局字面量池 (`R2-GAP-7` & `R2-GAP-8`)
 
 ### 场景 5.1：15 字节满载 SSO 与 `0b11` 子串的无 `\0` 结尾性质
 ```jenny
 pub fn ffi_cstr_boundary() -> void ! CStrError {
-    val s1: String = "123456789012345"               // 恰好 15 字节 SSO：Byte 0..14 为字符，Byte 15 为 0x8F（无 '\0'！）
+    val s1: String = String.from_str("123456789012345")          // 恰好 15 字节 SSO (0b10)：Byte 0..14 为字符，Byte 15 为 0x8F（无 '\0'！）
     val s2: String = "hello_world_long_string".sub_string(0, 5)! // 5B SSO 或 >15B 的 0b11 子串（末尾紧挨着母串后续字节，无 '\0'！）
 
     // 跨 C FFI 传递 NUL 结尾字符串时，必须显式通过 CString 或 CStr 转换：
@@ -261,7 +270,7 @@ pub fn ffi_cstr_boundary() -> void ! CStrError {
 }
 ```
 * **推演结论（`R2-PATCH-7`）**：
-  * 16B `String` 與 16B `str` 均定义为**长度前缀字节序列（Length-Prefixed UTF-8），不提供隐式结尾 `\0` 保证**。所有需要以 `\0` 结尾的 C FFI 调用必须显式使用 `std::str::cstr::{CStr, CString}`。
+  * 16B `String` 与 16B `str` 均定义为**长度前缀字节序列（Length-Prefixed UTF-8），不提供隐式结尾 `\0` 保证**。所有需要以 `\0` 结尾的 C FFI 调用必须显式使用 `std::str::cstr::{CStr, CString}`。
 
 ### 场景 5.2：`literal` 全局字面量池、前置 32-bit Hash 与 `get_literal` / `create_literal` 解析器零 `strcmp` 快路径 (`R2-GAP-8`)
 ```jenny
@@ -288,11 +297,11 @@ pub fn match_http_method(raw_line: str, dict: HashMap<literal, i64>) -> i64 ! Pa
 ## 6. 第二轮规范修补同步汇总 (`R2-PATCH-1` ~ `R2-PATCH-8`)
 
 本轮推演发现的 8 项二阶补丁直接合入规范：
-1. **`R2-PATCH-1`（形式化规范 §3.4 & §4.2）**：将内建内存特征拆分为 `TrivialCopy`、`SharedValue`（`String`、`^T`，允许无 `own` 拷贝自动 `retain`、支持 `own` 零开销移动、且 `NeedsDrop = true`）、`UniqueMove`（`*T`，强制显式 `own` 否则报 `E0211`，且 `NeedsDrop = true`）。
-2. **`R2-PATCH-2`（分卷 01 §6.1 & 形式化规范 §4.3）**：明确跨函数 $\text{Origin}$ 传递仅适用于 $\text{IsView}(\tau_{\text{ret}})$；任何非视图局部变量绑定（如 `val sub: String = s.sub_string(...)`）强制重置 $\text{Origin}(\text{sub}) = \{\text{sub}\} \subseteq \text{Locals}(f)$，并在 `E0207` 中排除所有 $\text{Mode}(p_i) = \texttt{Own} \land \neg\text{IsView}(\tau_i)$ 的形参。
-3. **`R2-PATCH-3`（分卷 01 §5.2.4 & 形式化规范 §4.4.2）**：明确 Arena 容器的元素级析构（当 `NeedsDrop(T)` 为真时遍历 `0..len`）与缓冲区溢出释放（仅当 `is_spilled == true` 时 `free(heap_data_ptr)`）正交解耦。
-4. **`R2-PATCH-4`（分卷 02 §2.2）**：`JnStrHeapHdr` 的 `rc` 与 `hash_cache` 采用 `_Atomic uint32_t`，并在 `release` 中内置 `atomic_load_explicit(&hdr->rc, memory_order_relaxed) == 1` 单一所有者免原子指令快路径，使 `String` 100% 满足跨线程 `Send + Sync`。
-5. **`R2-PATCH-5`（形式化规范 §4.3 法则 5）**：精确界定 `E0215_GC_VIEW_ACROSS_SAFEPOINT` 的触发条件为 $\text{Origin}(v)$ 中存在顶层类型为 `^T` 的托管堆根变量（如 `gc_doc.title.as_str()`，因 SSO 字节嵌在可移动的 `^GcDocument` 内）；而栈上独立 `String` 变量 `local_s.as_str()`（栈槽 + 不可移动 `JnStrHeapHdr`）天然豁免 `E0215`。
-6. **`R2-PATCH-6`（形式化规范 §4.2 规则 4）**：左值覆写赋值强制遵循三步求值铁律（`① Eval RHS to __tmp -> ② Drop Old LHS -> ③ Write LHS`），确保 `s = s.sub_string(...)` 等自引用覆写 100% 零 UAF。
+1. **`R2-PATCH-1`（形式化规范 §3.4 & §4.2）**：将内建内存特征定义为五元组 `TrivialCopy`、`SharedValue`（`String`、`^T`，允许无 `own` 拷贝自动 `retain`、支持 `own` 零开销移动、且 `NeedsDrop = true`）、`UniqueMove`（`*T`，强制显式 `own` 否则报 `E0211`，且 `NeedsDrop = true`）、`NeedsDrop`、`GcTrace`。
+2. **`R2-PATCH-2`（分卷 01 §6.1 & 形式化规范 §4.3）**：明确跨函数 $\text{Origin}$ 传递仅适用于 $\text{IsView}(\tau_{\text{ret}})$；任何非视图局部变量绑定（如 `val sub: String = s.sub_string(...)`）或未绑定局部变量的非视图临时对象（如 `s.sub_string(0, 5)!.as_str()`）强制重置为局部溯源 $\subseteq \text{Locals}(f)$，并在 `E0207` 中排除所有 $\text{Mode}(p_i) = \texttt{Own} \land \neg\text{IsView}(\tau_i)$ 的形参。
+3. **`R2-PATCH-3`（分卷 01 §5.2 & 形式化规范 §4.4.2）**：明确 Arena 容器的元素级析构（当 `NeedsDrop(T)` 为真时遍历 `0..len`）与缓冲区溢出释放（仅当 `is_spilled == true` 时 `free(heap_data_ptr)`）正交解耦。
+4. **`R2-PATCH-4`（分卷 02 §2.2 & 形式化规范 §3.4）**：`JnStrHeapHdr` 的 `rc` 与 `hash_cache` 采用 `_Atomic uint32_t`，规定跨线程发布拷贝必须遵循 **`Retain-Before-Publish`**，并在 `release` 中采用 `atomic_load_explicit(&hdr->rc, memory_order_acquire) == 1` 单一所有者快路径（与前持有者的 `fetch_sub(acq_rel)` 建立同步），使 `String` 100% 满足 C11 内存模型下的 `Send + Sync`。
+5. **`R2-PATCH-5`（形式化规范 §4.3 法则 5 & §9 诊断表）**：精确界定 `E0215_GC_VIEW_ACROSS_SAFEPOINT` 的触发条件为 $\text{Origin}(v)$ 中存在满足 $\text{GcTrace}(\tau)$ 的根变量（如 `gc_doc.title.as_str()` 或 `wrap.cfg.name.as_str()`，因 SSO 字节嵌在可移动的 `^GcConfig` 内）；而栈上独立 `String` 变量 `local_s.as_str()`（$\neg\text{GcTrace}(\texttt{String})$）天然豁免 `E0215`。
+6. **`R2-PATCH-6`（形式化规范 §4.2 规则 4 & 分卷 01 §6.3）**：左值覆写赋值强制遵循三步条件求值铁律（`① Eval RHS to __tmp -> ② If σ(LHS) == Alive then Drop Old LHS -> ③ Write LHS`），确保 `s = s.sub_string(...)` 零 UAF 且 `s = f(own s)` 零 Double-Free。
 7. **`R2-PATCH-7`（分卷 02 §2.1–§2.2）**：明文规定 16B `String` 与 `str` 不保证结尾 `\0`，C FFI 窄化需经由 `CStr` / `CString`。
-8. **`R2-PATCH-8`（分卷 02 §2.1 & 形式化规范 §3.3 / §8）**：确立 `literal <: String <: str` 一等字面量体系、前置 8B `JnLitHdr`（`ro_ptr - 4` 预置 32-bit Hash）、`get_literal() -> literal?`（只读探测返回可空 16B `literal?`）与 `create_literal() -> literal`（动态注册入池），以及字面量子串 `0b11 (hdr_offset = 0)` 哨兵规则。
+8. **`R2-PATCH-8`（分卷 02 §2.1 & 形式化规范 §3.3 / §8）**：确立 `literal <: String <: str` 一等字面量体系（默认纯静态无锁，动态池通过 `literal::enable_dynamic_pool()` 按需开启）、前置 8B `JnLitHdr`（`ro_ptr - 4` 预置 32-bit Hash）、`get_literal() -> literal?`（只读探测返回可空 16B `literal?`）与 `create_literal() -> literal ! StrError`（动态注册入池），以及字面量子串 `0b11 (hdr_offset = 0)` 哨兵规则。

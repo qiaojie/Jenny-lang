@@ -243,12 +243,12 @@ static void jn_gc_seed_roots_from_pool(void) {
 从 `MarkStack` 弹出对象 `obj`，查表调用编译器自动生成的 `JnGcTypeDesc.trace_fn(obj, jn_gc_visit_slot)`，直接遍历对象内部的 8 字节裸指针字段 `void** slot_addr`，将存活对象对应的 `JnImmixBlock.line_marks[line .. line + span]` 置为 `1`。
 
 ### 4.3 阶段三：级联终结、行回收与 100% 无障碍移动整理 (`Sweep & Zero-Pinning Evacuation`)
-1. **跨堆级联终结（`finalize_fn`）**：对所有未标记的死对象（包括互相引用的死环 `A <-> B`），在回收其 Immix 行之前同步调用 `type_desc->finalize_fn(obj)`，按逆序自动调用其内部持有的 `*U` 或 `UniqueMove` 值结构体的 `__U_destroy`；
+1. **跨堆级联终结（`finalize_fn`）**：对所有未标记的死对象（包括互相引用的死环 `A <-> B`），在回收其 Immix 行之前同步调用 `type_desc->finalize_fn(obj)`，按逆序自动释放其内部持有的所有非 GC 外部资源字段——包括对 `*U` 与 `UniqueMove` 值结构体调用 `__U_destroy`，以及对 `String` 字段调用 `jn_str_release`（注：堆内直连 `^U` 裸指针由 GC 统一追踪回收，不在 `finalize_fn` 中处理）；
 2. **100% 无障碍碎片整理（Zero-Pinning Defragmentation）**：
    * 在传统保守式 GC 中，被栈指向的对象无法移动（Pinned）；
    * 而在本架构下，外部世界只持有 `JnGcHandle`（槽位索引 `h`），绝不持有裸对象地址跨越 GC 安全点！
    * 因此，当某个高碎片块 `JN_BLOCK_EVAC_SOURCE` 中的存活对象 `obj` 需要被迁移到新地址 `new_addr` 时：
-     1. 按位拷贝对象至目标块 `new_addr`；
+     1. **纯按位搬迁（0 RC 波动、旧址不触发 `finalize_fn`）**：直接 `memcpy(new_addr, obj, desc->obj_size)` 按位拷贝对象至目标块 `new_addr`（对象内部的 `String` 字段直接按 16B 原样搬移，**绝不调用 `jn_str_retain`，也不对旧地址 `obj` 调用 `finalize_fn`**，且 `trace_fn` 不访问 `String` 的原生 RC 堆指针）；
      2. 若 `hdr->handle_idx != JN_GC_HANDLE_NONE`，直接执行 **`g_handle_pool.slots[hdr->handle_idx].obj_ptr = new_addr`**；
      3. 通过 `visit(void** slot_addr)` 自动将堆内父对象的直接裸指针更新为 `*slot_addr = new_addr`！
      * **全堆 100% 的托管对象均可随时被移动整理，彻底消除内存碎片！**
