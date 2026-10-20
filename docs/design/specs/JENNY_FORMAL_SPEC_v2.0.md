@@ -252,8 +252,8 @@ $$\begin{aligned}
    * **共享值赋值与传参语义**：允许无 `own` 直接赋值 `val y = x`（编译器自动织入轻量引用计数递增：`jn_str_retain` 或 `jn_gc_retain_root`，**绝不触发 `E0211_IMPLICIT_MOVE_FORBIDDEN`**）；若显式书写 `own x`，则执行 **0 引用计数波动的零成本所有权移交**（原变量置为 `Moved`）；默认只读借用传参 `foo(x)` 为 **0 引用计数波动**；
    * **跨线程/跨通道发布序公理（Retain-Before-Publish Invariant）**：当将满足 $\text{SharedValue}(\tau) \land \text{Send}(\tau)$ 的值（如 `String`）按拷贝方式跨线程或向并发通道发布时，发送方必须**先在本地持有活跃所有权期间完成 `jn_str_retain`（`rc++`），随后以 `release` 语义将 16B 描述符整份写入通道**（或通过 `own` 零 RC 整份移交），接收方以 `acquire` 语义读取，严禁“先发布指针、对端取出后再补 `rc++`”；
 3. $\text{UniqueMove}(\tau)$ $\iff$ $\tau = *U$，或 $\tau$ 定义了自定义 `fn drop(own self)`，或 $\tau$ 内部含有 $\text{UniqueMove}$ 字段（严格唯一所有权，无 `own` 隐式拷贝静态触发 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**）；
-4. $\text{NeedsDrop}(\tau) \iff \text{SharedValue}(\tau) \lor \text{UniqueMove}(\tau)$：凡满足 $\text{NeedsDrop}(\tau)$ 的局部绑定、结构体字段、容器元素或 Arena 分配对象，在离开作用域、被覆写或容器销毁时均由编译器 `raii_weaver` 自动织入确定性释放（`jn_str_release` / `jn_gc_release_root` / `__T_destroy`）；
-5. $\text{GcTrace}(\tau)$ $\iff$ $\tau = \hat{}U$，或 $\tau$ 内部含有 $\text{GcTrace}$ 字段（触发编译期生成 GC 指针追踪位图 `trace_fn` 与写屏障；注：`String` 的堆块位于原生 RC 堆而非 Immix 可移动块，故 $\neg\text{GcTrace}(\texttt{String})$）。
+4. $\text{NeedsDrop}(\tau) \iff \text{SharedValue}(\tau) \lor \text{UniqueMove}(\tau)$：凡满足 $\text{NeedsDrop}(\tau)$ 的局部绑定、结构体字段、容器元素或 Arena 分配对象，在离开作用域、被覆写或容器销毁时均由编译器 `raii_weaver` 自动织入确定性释放（`jn_str_release` / 词法栈根 `jn_gc_handle_release` / `__T_destroy`；注：堆对象 `^A`、`*B` 与容器 `Vec<^U>` 内部持有的 `^U` 直接存储零 `root_rc` 的 8B 裸指针并置 `HEAP_ESCAPED = 1`，销毁 `*B` 或 `Vec<^U>` 时无需逐元素释放句柄，直接 $O(1)$ 释放底层内存）；
+5. $\text{GcTrace}(\tau)$ $\iff$ $\tau = \hat{}U$，或 $\tau$ 内部（含穿透 `*B` 或 `Vec<^U>`）含有 $\text{GcTrace}$ 字段（触发编译期生成跨堆穿透追踪函数 `trace_fn` 与写屏障，并在栈上声明含 `GcTrace` 的复合变量如局部 `Vec<^U>` / `*B` 时自动挂接零分配栈根节点 `JnGcCompositeRoot`，彻底破除 `^A <-> *B` 与 `^A <-> Vec<^A>` 跨堆环死锁；注：`String` 的堆块位于原生 RC 堆而非 Immix 可移动块，故 $\neg\text{GcTrace}(\texttt{String})$）。
 
 ---
 

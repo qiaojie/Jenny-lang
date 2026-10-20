@@ -218,7 +218,7 @@ pub fn parse_expr(mut arena: BumpArena, src: str) -> *in(arena) AstNode {
 > 为了杜绝编译器暗中将 `*T` 改写为 Arena 导致的心智偏差（例如在循环内意外撑爆帧内存），Jenny **不做静默黑盒逃逸改写**。当 `verify/ownership_checker.ts` 检测到某个局部 `*T` 分配**未逃逸出当前函数、不在循环体内、不跨 `.await` 且不含外部 OS 句柄**时，编译器在 `--ai-json` 中发出结构化性能警告 **`W0210_PREFER_LOCAL_ARENA`**，引导 AI 将其显式改写为 `*in(local) T`；若开发者/AI 确实需要在内嵌子块退出时立即释放超大峰值内存，可显式标注 **`@allow(heap_box)`** 抑制该警告。
 
 ### 5.4 跨堆引用与 `@scoped` 线性作用域资源
-1. **跨堆互指自动维护**：`^A` 持有 `*B` 时由 GC 终结器 `finalize_fn` 自动级联触发 `*B.drop()`；外部栈/Arena/`*A` 持有 `^B` 时统一持有**全局托管句柄池 (`JnGcHandlePool`)** 中的引用计数根句柄（`root_rc` 由编译器 `raii_weaver` 确定性维护，彻底免除调用栈与原生堆扫描！）。
+1. **跨堆互指与环路自动破除（`^A <-> *B` & `^A <-> Vec<^A>`）**：`^A` 持有 `*B`（或 `Vec<^A>`）时由 GC 终结器 `finalize_fn` 自动级联触发 `*B.drop()`；词法栈/Arena/`static` 直接持有 `^B` 时持有**全局托管句柄池 (`JnGcHandlePool`)** 中的引用计数根句柄（`root_rc` 由编译器 `raii_weaver` 确定性维护），而 `*B` 与 `Vec<^B>` 内部持有 `^A` 时统一存储零 `root_rc` 的 8 字节裸指针并由 `trace_fn` 穿透追踪（栈上局部 `*B` / `Vec<^B>` 挂入零分配栈根链表 `composite_roots`），既彻底免除盲目调用栈扫描，又从根源上杜绝 `^A -> *B -> ^A` 跨堆死锁泄漏！
 2. **`@scoped` 线性系统资源**：标注了 `@scoped` 的类型（如 `File`、`Socket`、`MutexGuard`）静态禁止存入 `^T` 托管堆或 `*in(...)` Arena 中，强制在栈作用域退出或 `*T` 销毁瞬间确定性释放系统句柄。
 
 ---
@@ -312,16 +312,20 @@ Jenny 采用 **“显式定制钩子 `pub fn drop(own self)` + 字段状态感�
 
 为了彻底消灭传统 GC 的“全量调用栈扫描”与“全量引用计数环泄漏”，同时避免迫使开发者在 `rc` 与 `gc` 之间做二选一（全语言**只有唯一的 `^T` 类型，无 `^in(rc)` / `^in(gc)` 之分**），Jenny 融合 **Google V8 (`HandleScope`) / JVM JNI 跨 C 边界句柄表**、**Lean 4 / Swift 借用消除 RC**、**Immix (*PLDI 2008*)** 与 **RC-Immix / LXR (*OOPSLA 2013 / PLDI 2022*)**，对 `^T` 托管对象确立 **“外部边界句柄引用计数（`JnGcHandlePool`） + `HEAP_ESCAPED` 粘性位自适应分流 + 托管堆内直连裸指针追踪（`JnGcTypeDesc`）”** 的内外双态架构：
 
-#### 1. 内外双态表示与入图判定：外部 `JnGcHandle` (`root_rc`) vs 内部直连裸地址 `T*`
-* **外部根区域（调用栈、`*in(...)` Arena、原生堆 `*A` 字段、`Vec<^T>`）**：持有全局句柄池槽位索引 `JnGcHandle`，由编译器 `mir/raii_weaver.ts` 自动维护外部根引用计数 `root_rc`（新建别名/入容器 `root_rc++`，离开作用域 `root_rc--`，**默认借用传参 `foo(x)` / `foo(mut x)` 零加减开销**）。此时 `FLAG_HEAP_ESCAPED == 0`，一旦最后一个栈/容器引用离开作用域（`root_rc == 0`），**当场 $O(1)$ 确定性释放（等同于纯 RC）**。
-* **托管堆内部（`^A` 内部的 `pub next: ^B?` 字段）**：当 `B` 被写入另一个托管对象 `^A` 的字段（`a.next = b`）时判定为**入图**，写屏障将 `B` 的粘性位 `FLAG_HEAP_ESCAPED` 置为 `1`，并在 `a.next` 中**直接存储 8 字节裸对象地址 `B*`（不使用句柄、不维护堆内 `heap_rc`）**。若此后外部栈变量全部退出（`root_rc` 归零），仅回收句柄槽位而不释放 `B`，由存活根顺着堆内裸指针继续保活；若从图内重提回栈变量（`val s = a.next`），则通过 `hdr->handle_idx` 复用或按需重绑句柄槽位。既实现零间接寻址跳转，又避免了巨型树级联 `free` 卡顿与死环泄漏。
+#### 1. 词法根与堆内边双态表示：栈根 `JnGcHandle` (`root_rc`) vs 堆内直连裸地址 `T*`
+* **词法根区域（调用栈、`*in(...)` Arena、`static` 全局变量 —— 绝不可能被 `^T` 反向拥有）**：
+  * 直接 `^T` 变量持有全局句柄池槽位索引 `JnGcHandle`，由编译器 `mir/raii_weaver.ts` 自动维护词法根引用计数 `root_rc`（新建栈别名 `root_rc++`，离开作用域 `root_rc--`，**默认借用传参 `foo(x)` / `foo(mut x)` 零加减开销**）。此时 `FLAG_HEAP_ESCAPED == 0`，一旦最后一个栈变量离开作用域（`root_rc == 0`），**当场 $O(1)$ 确定性释放（等同于纯 RC）**。
+  * 若栈上声明了内部传递性包含 `^U` 的复合变量（如局部 `var v: Vec<^Node>` 或 `var b: *BoxWithGc`，编译器静态判定 `ContainsManaged(T) == true`），`mir/raii_weaver.ts` 在栈上内联挂接零堆分配节点 `JnGcCompositeRoot { &v, trace_fn, prev }` 至 `g_handle_pool.composite_roots`。
+* **动态堆图内部（`^A` 字段、`*B` 字段、`Vec<^B>` 缓冲区）**：当 `B` 被写入堆对象字段或容器（`a.next = b`、`box_b.owner = b` 或 `vec.push(b)`）时判定为**入图**，写屏障将 `B` 的粘性位 `FLAG_HEAP_ESCAPED` 置为 `1`，并**直接存储 8 字节裸对象地址 `B*`（不使用句柄、绝不增减 `root_rc`）**。
+  * **根除跨堆死环 (`^A -> *B -> ^A` & `^A -> Vec<^A> -> ^A`)**：因为 `*B` 和 `Vec<^A>` 不增加 `root_rc` 且由 `NodeA_trace` 穿透调用 `BoxB_trace` / `Vec_trace`，一旦外部栈变量 `a` 退出（`root_rc` 归零），整个跨堆环立即脱离根表，下次 GC 触发 `NodeA_finalize` 当场 `free(*B)` 并回收 `^A`；同时 `Vec<^T>.push` 零 RC 开销、`Vec<^T>.drop` 直接 $O(1)$ `free(buf)`！
+  * 若从图内重提回栈变量（`val s = a.next`），则通过 `hdr->handle_idx` 复用或按需重绑句柄槽位。
 
 ```c
 /* 编译器为每个含 ^T 分配的具体类型 T 自动生成静态只读描述符 */
 typedef struct JnGcTypeDesc {
     uint32_t type_id;                                       /* [PkgHash16 | TypeHash16] */
     uint32_t obj_size;                                      /* sizeof(T) 字节大小 */
-    void (*trace_fn)(void* obj, void (*visit)(void** slot));/* 递归扫描内部 ^U 直连裸指针槽位 */
+    void (*trace_fn)(void* obj, void (*visit)(void** slot));/* 递归扫描内部 ^U 及穿透 *B / Vec<^U> 的裸指针槽位 */
     void (*finalize_fn)(void* obj);                         /* 级联析构内部持有的 *U / UniqueMove 字段 */
 } JnGcTypeDesc;
 
@@ -333,11 +337,11 @@ typedef struct JnGcHeader {
 } JnGcHeader;
 ```
 
-#### 2. 零栈扫描三阶段精确回收与未入图对象 $O(1)$ 立即释放
-1. **未入图孤立对象当场释放快路径**：当外部句柄离开作用域使 `root_rc` 归零时，若 `(hdr->flags & FLAG_HEAP_ESCAPED) == 0`（从未被赋给其他 `^U` 的内部字段），当场立即执行 `finalize_fn` 并释放 Immix 行，无需等待 GC！
-2. **阶段一：从全局句柄池直接提取根集合（0% 调用栈扫描、0% 原生堆扫描）**：当触发 `jn_immix_collect()` 时，直接遍历 `JnGcHandlePool.active_head` 链表中 `root_rc > 0` 的活跃槽位，将 `slot->obj_ptr` 压入 `MarkStack`。
-3. **阶段二：堆内直连指针精确追踪**：从 `MarkStack` 弹出对象，调用 `type_desc->trace_fn(obj, visit)` 沿着堆内直接裸指针标记可达图与 128B `line_marks`。
-4. **阶段三：跨堆级联终结与 100% 无障碍移动整理**：对不可达白对象同步调用 `finalize_fn(obj)` 级联释放内部持有的 `*B` 原生资源；若需整理高碎片块，将存活对象移至 `new_addr` 并直接更新 `g_handle_pool.slots[hdr->handle_idx].obj_ptr = new_addr`（全堆 100% 对象均可自由移动，零 Pinned 死角）。
+#### 2. 零盲目栈扫描三阶段精确回收与未入图对象 $O(1)$ 立即释放
+1. **未入图孤立对象当场释放快路径**：当外部句柄离开作用域使 `root_rc` 归零时，若 `(hdr->flags & FLAG_HEAP_ESCAPED) == 0`（从未被赋给任何堆内字段），当场立即执行 `finalize_fn` 并释放 Immix 行，无需等待 GC！
+2. **阶段一：从词法根池直接提取根集合（0% 盲目调用栈扫描）**：当触发 `jn_immix_collect()` 时，直接遍历 `JnGcHandlePool.active_head`（`root_rc > 0` 的直接 `^T` 栈根）与 `composite_roots`（栈上活跃的 `Vec<^T>` / `*B` 复合根）。
+3. **阶段二：跨堆直连指针精确穿透追踪**：从 `MarkStack` 弹出对象，调用 `type_desc->trace_fn(obj, visit)` 沿着堆内直接裸指针（穿透拥有的 `*B` 与 `Vec<^U>`）标记可达图与 128B `line_marks`。
+4. **阶段三：跨堆级联终结与 100% 无障碍移动整理**：对不可达白对象同步调用 `finalize_fn(obj)` 级联释放内部持有的 `*B` 原生资源；若需整理高碎片块，将存活对象移至 `new_addr` 并直接更新 `g_handle_pool.slots[hdr->handle_idx].obj_ptr = new_addr` 及 `visit(slot)` 裸指针（全堆 100% 对象均可自由移动，零 Pinned 死角）。
 
 ---
 
