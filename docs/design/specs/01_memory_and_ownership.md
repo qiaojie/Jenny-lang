@@ -310,11 +310,11 @@ Jenny 采用 **“显式定制钩子 `pub fn drop(own self)` + 字段状态感�
 
 > **完整架构规范参见**：[《模块十六：全局句柄池确定性根计数 (`JnGcHandlePool`) 与 Immix 托管堆架构设计 (`Jenny-Immix GC`)》](./16_immix_gc_and_managed_heap_architecture.md)。
 
-为了彻底消灭传统 GC 的“全量调用栈扫描”与“全量引用计数环泄漏”，Jenny 对 `^T` 托管对象采用 **“外部边界句柄引用计数（`JnGcHandlePool`） + 托管堆内直连裸指针追踪（`JnGcTypeDesc`）”** 的内外双态架构：
+为了彻底消灭传统 GC 的“全量调用栈扫描”与“全量引用计数环泄漏”，同时避免迫使开发者在 `rc` 与 `gc` 之间做二选一（全语言**只有唯一的 `^T` 类型，无 `^in(rc)` / `^in(gc)` 之分**），Jenny 融合 **Google V8 (`HandleScope`) / JVM JNI 跨 C 边界句柄表**、**Lean 4 / Swift 借用消除 RC**、**Immix (*PLDI 2008*)** 与 **RC-Immix / LXR (*OOPSLA 2013 / PLDI 2022*)**，对 `^T` 托管对象确立 **“外部边界句柄引用计数（`JnGcHandlePool`） + `HEAP_ESCAPED` 粘性位自适应分流 + 托管堆内直连裸指针追踪（`JnGcTypeDesc`）”** 的内外双态架构：
 
-#### 1. 内外双态表示：外部 `JnGcHandle` (`root_rc`) vs 内部直连裸地址 `T*`
-* **外部根区域（调用栈、`*in(...)` Arena、原生堆 `*A` 字段、`Vec<^T>`）**：持有全局句柄池槽位索引 `JnGcHandle`，由编译器 `mir/raii_weaver.ts` 自动维护外部根引用计数 `root_rc`（新建别名/入容器 `root_rc++`，离开作用域 `root_rc--`，**默认借用传参 `foo(x)` / `foo(mut x)` 零加减开销**）。
-* **托管堆内部（`^A` 内部的 `pub next: ^B?` 字段）**：**不使用句柄、不增减 `root_rc`**，直接存储 8 字节裸对象地址 `B*`（并将 `B` 的 `FLAG_HEAP_ESCAPED` 置 `1`），既实现零间接寻址跳转，又天然支持双向链表与环状图回收。
+#### 1. 内外双态表示与入图判定：外部 `JnGcHandle` (`root_rc`) vs 内部直连裸地址 `T*`
+* **外部根区域（调用栈、`*in(...)` Arena、原生堆 `*A` 字段、`Vec<^T>`）**：持有全局句柄池槽位索引 `JnGcHandle`，由编译器 `mir/raii_weaver.ts` 自动维护外部根引用计数 `root_rc`（新建别名/入容器 `root_rc++`，离开作用域 `root_rc--`，**默认借用传参 `foo(x)` / `foo(mut x)` 零加减开销**）。此时 `FLAG_HEAP_ESCAPED == 0`，一旦最后一个栈/容器引用离开作用域（`root_rc == 0`），**当场 $O(1)$ 确定性释放（等同于纯 RC）**。
+* **托管堆内部（`^A` 内部的 `pub next: ^B?` 字段）**：当 `B` 被写入另一个托管对象 `^A` 的字段（`a.next = b`）时判定为**入图**，写屏障将 `B` 的粘性位 `FLAG_HEAP_ESCAPED` 置为 `1`，并在 `a.next` 中**直接存储 8 字节裸对象地址 `B*`（不使用句柄、不维护堆内 `heap_rc`）**。若此后外部栈变量全部退出（`root_rc` 归零），仅回收句柄槽位而不释放 `B`，由存活根顺着堆内裸指针继续保活；若从图内重提回栈变量（`val s = a.next`），则通过 `hdr->handle_idx` 复用或按需重绑句柄槽位。既实现零间接寻址跳转，又避免了巨型树级联 `free` 卡顿与死环泄漏。
 
 ```c
 /* 编译器为每个含 ^T 分配的具体类型 T 自动生成静态只读描述符 */

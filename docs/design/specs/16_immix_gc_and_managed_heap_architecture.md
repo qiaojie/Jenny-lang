@@ -54,6 +54,34 @@ flowchart LR
 * **零原子开销与零跨线程 STW**：`JnGcHandlePool` 与 `JnImmixHeap` 实例为 **OS 线程（或 `SyncContext.StrandSerial` 逻辑串行域）私有**。因此，`root_rc++ / --`、空闲句柄弹出与 Immix 洞内碰撞分配全部使用**普通非原子指令**，且 `jn_immix_collect()` 仅在当前线程自身的 `effects [AllocGC]` 分配安全点同步触发，无需跨线程信号中断（Stop-The-World）。
 * **跨线程并发边界（`!Send`）**：含可变字段的 `^T` 托管图静态标记为 `!Send`（禁止跨 `WorkStealing` 线程池直接共享，违者报 `E0704`）；跨线程通道发送须移交独占 `*T`、纯值 `T` 或深冻结快照。
 
+### 1.3 为什么 `^T` 语法不拆分为 `rc` 与 `gc`（且不对堆内边维护 `heap_rc`）？
+
+在设计演进中曾评估过：是否应当在创建时区分 `^in(rc) T` 与 `^in(gc) T`，或者对托管堆内部的边 `a.next = b` 也统一维护堆内引用计数 `heap_rc`（辅以周期性破环扫描）？经严格推演，**全量堆内引用计数（`heap_rc`）存在四大本质缺陷**，而通过单比特 `JN_GC_FLAG_HEAP_ESCAPED` 即可用**唯一统一的 `^T`** 同时兼顾 RC 与 GC 的全部优势：
+
+1. **存活树内部节点与死环的局部状态同构性（无法免追踪破环）**：
+   * 在一棵含 1,000,000 个节点的存活树/图中，只有根节点被栈变量直接持有（`root_rc == 1`），其余 **999,999 个存活内部节点全部满足 `root_rc == 0 && heap_rc == 1`**；
+   * 而两个互相指向的死环节点 `gc1 <-> gc2` 在外部根断开后，其局部计数同样是 **`root_rc == 0 && heap_rc == 1`**！
+   * 这意味着仅凭节点的局部引用计数，运行时根本无法区分“存活大树的内部节点”与“死环”，最终仍必须从 `root_rc > 0` 的根出发执行全图可达性追踪（或付出极高昂的 Bacon-Rajan 三色试探删除开销）。既然入图后终归要走可达性追踪，平时在堆内每次修改指针时维护 `heap_rc` 就纯属冗余开销。
+2. **堆内写屏障膨胀与多级指针跳转（Pointer-Chasing）惩罚**：
+   * 若堆内字段 `a.next` 也维护 `heap_rc`，每次执行 `a.next = b` 都必须先读取旧对象 `old = a.next`、将其 `heap_rc--`、判断是否为零并触发递归释放，再将 `b` 的 `heap_rc++`——原本 1 条机器指令的指针写入膨胀为 15+ 条带分支跳转的指令；若堆内字段存储句柄索引而非裸地址，遍历链表 `p = p.next.next` 每次跳转还会多出一层句柄表查表，缓存未命中率翻倍。
+3. **巨型图级联释放（Cascading Drop）导致的延迟毛刺**：
+   * 纯引用计数在释放一棵 50 万节点的树根时，会在业务主线程上同步递归触发 50 万次 `free()`，造成数毫秒至数十毫秒的硬卡顿；而 Immix 追踪回收对整块死掉的 64KB Block 仅需 $O(1)$ 位图清零即可瞬间复用。
+4. **单一 `^T` 的自适应双路径（零二选一心智负担）**：
+   * 程序员与 AI **无需在 `rc` 与 `gc` 之间做任何语法选择**，全语言只有一个 `^T`：
+     * **未进图的 `^T`（`HEAP_ESCAPED == 0`）**：自动表现为 100% 确定性 RC，最后一个栈变量离开 `{}` 使 `root_rc == 0` 的瞬间**当场 $O(1)$ 立即释放**；
+     * **进图的 `^T`（`HEAP_ESCAPED == 1`）**：堆内边零 RC 直接裸指针连接，失联子图与死环由 Immix 从 `active_head` 根表批量回收。
+
+### 1.4 工业界与学术界成熟先例谱系 (`Industry & Academic Lineage`)
+
+本模块的设计并非凭空生造，而是将过去 20 年工业界虚拟机与编程语言顶会（PLDI / OOPSLA）经过大规模生产验证的四大经典机制，针对 Jenny 的 **C99 原生编译后端**与**四级显式内存架构**做了正交组合：
+
+| 核心机制 | 工业界 / 学术界直接对标先例 | 在 Jenny 中的工程落盘与裁剪收益 |
+| :--- | :--- | :--- |
+| **1. 外部句柄池 (`JnGcHandlePool`) + 堆内直接裸指针** | • **Google V8** (`v8::Local<T>` / `Persistent<T>` HandleScope)<br>• **JVM JNI** (`jobject` Local/Global Reference Table)<br>• **.NET CLR** (`GCHandle` Table) | C99 后端交由 `gcc`/`clang` 编译，硬件调用栈对运行时是黑盒（无 JIT Stack Map）。采用 V8/JNI 同款的“栈拿句柄、堆内拿直接指针”，是在不侵入 C 编译器栈帧的前提下实现 **0% 栈扫描 + 100% 对象可移动整理 + 堆内裸指针全速遍历** 的工业标准解。 |
+| **2. 64KB 宏块 + 128B 行碰撞分配与机会主义疏散 (`>65%` 碎片才搬迁)** | • **Immix** (Blackburn & McKinley, ***PLDI 2008***，SIGPLAN 经典论文奖)<br>• **Scala Native** / **PyPy** / **MMTk** (OpenJDK/Ruby/Julia 收集器框架) | 99% 时间对象原地不动，直接在空闲洞（Holes）内以 CPU 碰撞指针（Bump Allocation，3 条指令）极速分配；仅对 `< 1%` 碎片率 $> 65\%$ 的块执行机会主义搬迁，吞吐量比传统 `malloc/free` 快 $5 \sim 10\times$。 |
+| **3. 默认借用传参消除 80%+ 引用计数操作** | • **Lean 4** (Ullrich & de Moura, *Counting Immutable Beans*, ***IFL 2019***)<br>• **Swift ARC** (`@borrowed` 参数传递约定) | Jenny 函数参数默认即为只读借用（`x: ^T`），父栈帧在子函数调用期间天然保持 `root_rc >= 1`，因此函数传参 **0 次 `retain/release`**。 |
+| **4. 边界 RC 当场释放 + `HEAP_ESCAPED` 粘性位 + Immix 追踪兜底** | • **Ulterior Reference Counting** (***OOPSLA 2003***)<br>• **RC-Immix** (Shahriyar et al., ***OOPSLA 2013***)<br>• **LXR** (Zhao, Blackburn & McKinley, ***PLDI 2022***)<br>• **CPython Untracked GC** / **Nim ORC** | 完整版 LXR (PLDI 2022) 需数万行并发写屏障缓冲日志来维护堆内 RC；而 Jenny 中 95% 对象已由 `T`（栈值）、`*T`（独占 Box）与 `*in(arena) T` 确定性消化，`^T` 仅占 `< 5%`。因此 Jenny 裁剪掉复杂的堆内 RC，仅用 **1-bit `HEAP_ESCAPED` 快路径 + 标准 Immix**（不到 800 行标准 C99），即可让未入图对象出作用域当场释放、入图对象零开销精确追踪。 |
+
 ---
 
 ## 2. 核心数据结构：全局句柄池 (`JnGcHandlePool`) 与 Immix 块-行拓扑
@@ -201,6 +229,22 @@ static inline void jn_gc_handle_release(uint32_t h) {
 }
 ```
 > **架构收益**：这意味着在 Jenny 中，即使程序员用 `^T` 分配了一个局部共享对象（只用栈变量传给几个子函数读了一下，没塞进复杂图结构），它在离开函数作用域的瞬间也会像 `*T` 一样 **100% 当场确定性释放，完全不产生 GC 垃圾**！
+
+### 3.3 入图判定边界与对象全生命周期状态机 (`HEAP_ESCAPED` Lifecycle State Machine)
+
+1. **编译期 100% 静态确定的入图判定准则**：
+   * **不算入图（`HEAP_ESCAPED` 保持为 `0`）**：创建对象 `val b = ^Node { ... }`、赋给其他栈变量 `val b2 = b`（仅 `root_rc++`）、借用传参 `foo(b)`（`0` 计数操作）、或存入原生堆容器 `vec.push(b)` / `box(b)`（容器内存储的仍是 32-bit `JnGcHandle`，仅 `root_rc++`）。
+   * **判定入图的唯一时刻（触发写屏障置 `HEAP_ESCAPED = 1`）**：当且仅当 `b` 被写入另一个托管对象 `^U` 的内部字段（如 `a.next = b` 或构造 `^Node { next: b }`）时，编译器织入写屏障将 `b` 的 `JN_GC_FLAG_HEAP_ESCAPED` 粘性位置为 `1`，并在 `a.next` 中直接写入 8 字节裸地址 `b_raw`。
+2. **入图后外部栈句柄与堆内裸指针的协同全生命周期流转表**：
+
+| 阶段与事件 | `root_rc`<br>*(栈/原生容器)* | `hdr->handle_idx` | 堆内入边<br>*(如 `a.next`)* | `HEAP_ESCAPED` | 运行时精确处理行为 |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **1. 刚创建并在栈/容器间传递** | $> 0$ | `#h` | 无 | `0` | 外部通过句柄 `#h` 访问，借用传参 `0` RC 波动 |
+| **2. 未入图，最后栈变量离开 `{}`** | $\to 0$ | `NONE` | 无 | `0` | ⚡ **快路径：回收句柄 `#h` 并当场 $O(1)$ 执行 `finalize_fn` + 释放对象内存，无需等 GC** |
+| **3. 执行 `a.next = b` 进图** | $> 0$ | `#h` | 有 (`b_raw`) | 置为 `1` | 栈变量仍通过 `#h` 访问；堆内 `a.next` 存 8B 裸指针 `b_raw` 全速直连 |
+| **4. 进图后，所有栈变量离开 `{}`** | $\to 0$ | 置为 `NONE` | 有 (`b_raw`) | `1` | 仅将句柄 `#h` 从 `active_head` 摘除归还空闲池；**因 `HEAP_ESCAPED == 1` 不释放对象**，`b` 由存活根 `a` 顺着 `a.next` 裸指针继续保活 |
+| **5. 从图内重新读回栈变量 (`val s = a.next`)** | $\to 1$ (或 `++`) | 复用 `#h` 或新分 `#h2` | 有 (`b_raw`) | `1` | `jn_gc_handle_acquire_raw` 检查 `hdr->handle_idx`：若已有槽位则 `root_rc++` 复用；若为 `NONE` 则 $O(1)$ 新分槽位并写回 `hdr->handle_idx`，重新受根表保护 |
+| **6. 外部根与堆内入边全部断开** | $0$ | `NONE` | 无 / 不可达 | `1` | 下次 Immix GC 从 `active_head` 追踪不到该对象，触发 `finalize_fn` 后随 64KB Block / 128B Line 位图批量 $O(1)$ 回收 |
 
 ---
 
