@@ -139,11 +139,11 @@ pub fn calc_rms(samples: []f32) -> f32 ! AudioError {
 pub fn process_tracks(nodes: []*PcmFrame, ratio: f64) -> []f32 ! AudioError 
     effects [Async, Parallel, IO, Unsafe] 
 {
-    // 结构化并发作用域：s: FiberScope 与 frame: PcmFrame 默认均为零拷贝只读借用，再无 &*PcmFrame 噪音！
+    // 结构化并发作用域：s: FiberScope 与 frame: *PcmFrame 默认均为零拷贝只读借用（显式标出 *PcmFrame 存储类型，但零 &*PcmFrame 套娃噪音）！
     val resampled_peaks = fiber::scope(fn(s: FiberScope) -> []f32 ! AudioError {
         val job: Fiber<[]f32 ! AudioError> = s.spawn(fn() -> []f32 ! AudioError {
             return nodes
-                |> par_map(fn(frame: PcmFrame) -> f32 => {
+                |> par_map(fn(frame: *PcmFrame) -> f32 => {
                     // 显式调用 .as_raw_ptr() 跨越 C 语言 FFI 边界
                     val code = libsr.src_simple_check(frame.samples.as_raw_ptr(), frame.length.as<i32>(), ratio)
                     return if code == 0 { 1.0 } else { 0.0 }

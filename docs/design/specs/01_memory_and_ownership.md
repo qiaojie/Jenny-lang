@@ -35,40 +35,62 @@ Jenny **彻底废除 `&T` 与 `&mut T` 引用类型符号**。在函数与方法
 
 | 参数声明语法 | 传递模式名称 | 语义契约与底层实现 | 调用方语法与 AI 友好度收益 |
 | :--- | :--- | :--- | :--- |
-| **`x: T`**<br>*(默认，无修饰符)* | **只读借用模式**<br>(Read-Only Borrow / `in`) | **90% 场景的默认行为**！函数仅读取 `x`，绝不修改它，也**绝不夺走它的所有权**。<br>• 底层实现：标量走寄存器传值；大结构体、`*T`、`^T` 自动由编译器按只读地址传入（零拷贝，且对 `T`/`*T` 自动适配）。 | 直接写 `foo(x)`。<br>🌟 **AI 零 Move 报错**：调用任何默认参数函数后，原变量 `x` **100% 继续有效**！且传参时 `*T`、`^T`、`T` 可自动解引用匹配 `x: T`！ |
-| **`mut x: T`**<br>*(或 `mut self`)* | **原地修改模式**<br>(In-Place Mutation / `inout`) | 函数需要在原地修改 `x` 的内容，但修改完后所有权仍归调用方。<br>• 底层实现：编译期传入可变借用指针，并在当前调用期间锁定独占性（防止容器重分配悬垂）。 | 调用方传入可变变量（如 `arr.push(...)` 或 `fill(mut buf)`），修改意图在签名上一目了然。 |
-| **`own x: T`**<br>*(或 `own self`)* | **所有权移交模式**<br>(Ownership Transfer / `sink`) | 函数正式**接管（吞掉）** `x` 的所有权（如将其存入容器、跨线程发送给别的 `Fiber`、或在 `drop(own self)` 中销毁）。 | **调用处必须显式写 `own x`**（如 `list.push(own chunk)`）！<br>🌟 **消灭隐式 Move 陷阱**：只有写了 `own` 的地方变量才会失效，人类与 AI 一眼看穿所有权去向！ |
+| **`x: T` / `x: *T` / `x: ^T`**<br>*(默认，无修饰符)* | **只读借用模式**<br>(Read-Only Borrow / `in`) | **90% 场景的默认行为**！函数仅读取 `x`，绝不修改它，也**绝不夺走它的所有权**。<br>• 底层实现：`x: T` 小值走寄存器传值，大结构体走栈槽只读地址 `const T*`；`x: *T` 传 8B 原生堆地址 `const T*`；`x: ^T` 传 8B 托管句柄槽位 `JnGcHandle`（`0` RC 开销）。 | 直接写 `foo(x)`。<br>🌟 **AI 零 Move 报错 & 零 `&*` 套娃**：调用任何默认参数函数后，原变量 `x` **100% 继续有效**！且无需写 `&*T` 或 `&^T`，直接写 `x: *T` / `x: ^T` 即代表只读借用！ |
+| **`mut x: T` / `mut x: *T` / `mut x: ^T`**<br>*(或 `mut self` / `mut *self` / `mut ^self`)* | **原地修改模式**<br>(In-Place Mutation / `inout`) | 函数需要在原地修改 `x` 的内容，但修改完后所有权仍归调用方。<br>• 底层实现：对 `T` 传入栈变量可变地址 `T*`（原地改栈值，无需装箱为 `*T`）；对 `*T` 传入堆可变指针；对 `^T` 传入托管句柄并触发写屏障。 | 调用方显式传入 `mut`（如 `arr.push(...)` 或 `fill(mut buf)`），修改意图在签名与调用处双端一目了然。 |
+| **`own x: T` / `own x: *T` / `own x: ^T`**<br>*(或 `own self` / `own *self` / `own ^self`)* | **所有权移交模式**<br>(Ownership Transfer / `sink`) | 函数正式**接管（吞掉）** `x` 的所有权（如将其存入容器、跨线程发送给别的 `Fiber`、或在 `drop` 中销毁并 `free`）。 | **调用处必须显式写 `own x`**（如 `list.push(own chunk)`）！<br>🌟 **消灭隐式 Move 陷阱**：只有写了 `own` 的地方变量才会失效，人类与 AI 一眼看穿所有权去向！ |
+
+### 3.1 显式参数存储类型铁律（拒绝跨存储域隐式类型擦除 `E0216`）与 `T` / `*T` / `^T` 传参边界
+
+在多层函数传参与模块化独立编译（仅依据 `.jni` 蓝图签名编译，不依赖跨模块函数体内联分析）中，**若允许将 `*T` 或 `^T` 隐式脱壳擦除为普通值参数 `: T` 传给子函数，会导致子函数彻底丧失对实参物理存储域（尤其是 `^T` 的多别名属性与 Immix GC 可移动属性）的静态感知**，从而绕过 `E0215` 禁创视图检查并在 GC 压缩时引发悬垂指针！同时，若将 `: T` 默认视为对 `{T, *T, ^T}` 的隐式泛型，则既会击穿 `.jni` 编译防火墙，又会导致 $3^N$ 机器码单态化膨胀。
+
+因此，Jenny 确立 **“显式参数存储类型铁律（Explicit Parameter Storage Types — `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`）”**：
+
+1. **签名存储类型所见即所得（零隐式跨存储域擦除）**：
+   * 函数形参声明为 `x: T`、`x: *T` 还是 `x: ^T`，调用方实参就必须匹配对应的存储类型（严禁将 `*T` 或 `^T` 隐式脱壳传给 `: T`，违者报 **`E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`**）；
+   * 在 `impl Foo` 成员方法中，接收者同样显式对应三态存储：**`self` / `mut self` / `own self`**（对应栈值 `Foo`）、**`*self` / `mut *self` / `own *self`**（对应独占堆 `*Foo`）、**`^self` / `mut ^self` / `own ^self`**（对应托管共享堆 `^Foo`）；
+   * **禁止借用 `^T` 内部子字段脱壳传参**：访问托管对象 `gc_node: ^T` 的内部字段 `gc_node.field` 传给只读参数 `fn f(x: Field)` 时，仅当 `Field` 满足 `TrivialCopy` 或 `SharedValue`（如 `i64`、`Point`、`String`、`^U`）时合法（语义为先按值拷贝到当前栈帧/寄存器再传参，与 `gc_node` 物理脱钩）；**静态禁止对 `^T` 的内部字段发起 `mut gc_node.field` 可变借用传参或借出内部 `UniqueMove` 字段**（同样报 **`E0216`**）。
+
+2. **参数类型 `T`（栈内联对象）与 `*T`（原生堆对象）的五大核心区别**：
+   * **核心认知**：**`T` 代表对象住在栈上（内联值），`*T` 代表对象住在原生堆/Arena 上（类似 `unique_ptr<T>` / `Box<T>`）**。对住在栈上的变量 `var a: T`，要实现零拷贝只读访问或原地修改，签名**直接写 `x: T` 和 `mut x: T`**（编译器在底层自动对栈变量传地址引用 `const T*` / `T*`），**绝不需要为了传引用而把栈变量装进 `*T`**！
+   * **区别 ① — `own` 移交成本与 `free` 责任**：`own x: T` 按值搬移 `sizeof(T)` 字节，退出时仅析构内部字段，绝不 `free` 外壳；`own x: *T` 恒定只传 **8 字节堆地址（1 个寄存器，0 内存拷贝）**，被调函数正式接管该堆块并在退出时调用 `jn_free_box(x, sizeof(T))` 释放堆块本身！
+   * **区别 ② — 只读借用 ABI**：`x: T` 对 $\le 16\text{B}$ 小值直接走 CPU 寄存器传值（0 内存解引用），仅对 $> 16\text{B}$ 栈结构体或 `String` 传 `const T*`；`x: *T` 无论 `T` 多大恒定传 8B 堆指针 `const T*`。
+   * **区别 ③ — `mut` 整盒重指向能力**：`mut x: T` 只能原地修改调用方栈槽内容；`mut x: *T` 既能改堆对象字段，也能执行 `x = *T { ... }` 销毁旧堆块并将调用方的指针变量重指向新堆块。
+   * **区别 ④ — 双轨 Arena 借用兼容**：通过 `*in(local) T` 或 `*in(arena) T` 分配的区域指针，可直接零成本传给借用形参 **`x: *T`** 和 **`mut x: *T`**（借用期不调 `free`），但静态禁止传给 `own x: *T`（由 `E0209` 拦截）。
+   * **区别 ⑤ — 默认非空与 `?` 零成本空位优化（Niche Optimization）**：
+     * **默认 100% 非空**：不带 `?` 的 `T`、`*T`、`^T` 在编译期绝对非空（严禁赋 `null`，函数内无需写防御性 `if p == null`）；
+     * **显式可空 `T?` / `*T?` / `^T?`**：末尾带 `?` 时允许赋值为 `null`，且强制先通过 `guard p != null else { ... }`、`if p != null`、`p?.field ?? def` 判空窄化后方可访问；
+     * **硬件级 8 字节空位优化**：`x: T?`（值类型）需额外占用 `bool has_val` 标签位；而 **`*T?` 与 `^T?` 直接用全零地址 `0x0` 表示 `null`，`sizeof(*T?) == sizeof(*T) == 8B`（0 额外内存开销）**，是递归树/图节点（如 `left: *AstNode? = null`）的标准形态。
 
 ### 代码对比：看看干掉 `&`、`&mut`、`&*`、`&^` 后的极致清爽！
 
-```rust
-// ❌ 旧版（Rust 混合风）：充满 &self、&mut self、&*PcmFrame、&^TrackNode 等符号噪音
+```jenny
+// ❌ 旧版（Rust 混合风）：充满 &self、&mut self、&*PcmFrame、&mut ^TrackNode 等符号噪音
 // pub fn process(node: &^TrackNode, frame: &*PcmFrame, out: &mut Buffer) -> usize
 
-// ✅ Jenny v2.0（AI 原生参数模式）：零 & 符号！意图自解释！
+// ✅ Jenny v2.0（AI 原生参数模式 + 显式存储类型）：零 & 符号！无隐式擦除暗坑！
 pub struct TrackNode {
     pub title: String,
-    pub frame: *PcmFrame,     // 独占拥有一帧原生音频
-    pub next: ^TrackNode?,    // 共享指向下一个托管图节点
+    pub frame: *PcmFrame,     // 独占拥有一帧原生音频 (永不为 null)
+    pub next: ^TrackNode? = null, // 可空共享指向下一个托管图节点 (8B 空位优化)
 }
 
-// 1. 默认只读借用：node 与 frame 均为只读借用，不转移所有权，且自动解引用适配 * 与 ^！
-pub fn inspect_node(node: TrackNode, frame: PcmFrame) -> usize 
+// 1. 默认只读借用：直接写 ^TrackNode 与 *PcmFrame，无 own 即为只读借用，调用后原变量 100% 存活！
+pub fn inspect_node(node: ^TrackNode, frame: *PcmFrame) -> usize 
     effects [] 
 {
     return frame.length
 }
 
-// 2. mut 原地修改 与 own 显式所有权接管：
+// 2. 栈内联值容器 Array<T>：self / mut self / own self 直接操作栈上容器头：
 impl<T> Array<T> {
-    // mut self 表示原地修改数组；own item 表示数组正式接管 item 的所有权！
+    // mut self 在底层自动传栈变量地址 Array<T>* 原地修改；own item 接管元素所有权！
     pub fn push(mut self, own item: T) {
         if self.len == self.cap { self.grow() }
         self.buf.write_at(self.len, own item)
         self.len += 1
     }
 
-    // self 默认只读借用；返回只读借用投影（或者可空拷贝）
+    // self 默认只读借用
     pub fn len(self) -> usize {
         return self.len
     }

@@ -112,7 +112,7 @@ FnHeader        = [ Visibility ] , [ "iter" ] , "fn" , Ident , [ TypeParams ] ,
                   [ EffectClause ] , [ MaskClause ] , { ContractClause } ;
 
 ParamList       = Param , { "," , Param } , [ "," , VariadicParam ] | VariadicParam ;
-Param           = [ ParamMode ] , "self"
+Param           = [ ParamMode ] , [ "*" | "^" ] , "self"
                 | [ ParamMode ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
 ParamMode       = "mut" | "own" ;
 VariadicParam   = "..." , Ident , ":" , TypeExpr ;
@@ -259,14 +259,19 @@ $$\begin{aligned}
 
 ## 4. 三态所有权、借用与词法区域演算 (Tri-Modal Ownership & Region Calculus)
 
-### 4.1 存储三态 $\times$ 参数三态正交矩阵
-Jenny 废除引用类型构造器 `&T`，将**物理存储位置**与**函数调用传递权限**完全正交解耦：
+### 4.1 存储三态 $\times$ 参数三态正交矩阵与显式存储类型铁律 (`E0216`)
+Jenny 废除引用类型构造器 `&T`，将**物理存储位置（`T` vs `*T` vs `^T`）**与**函数调用传递权限（默认只读 / `mut` / `own`）**完全正交解耦：
 
-| 参数传递模式 \ 物理存储类型 | **值与栈视图 (`T`)** | **原生独占堆 (`*T` / `*in(a) T`)** | **托管共享堆 (`^T`)** |
+| 参数传递模式 \ 物理存储类型 | **栈内联值与视图 (`T`)** | **原生独占堆 (`*T` / `*in(a) T`)** | **托管共享堆 (`^T`)** |
 | :--- | :--- | :--- | :--- |
-| **1. 默认只读借用 (`x: T` / `self`)** | 小标量传寄存器；大结构体/`String`/视图传只读指针（`0` RC 开销）；**函数内禁止修改字段**（违者报 `E0106`） | 借用底层地址只读访问，**不转移所有权**，调用后原 `*T` 保持 `Alive` | 只读借用托管指针，零引用计数/屏障开销 |
-| **2. 独占原地修改 (`mut x: T` / `mut self`)** | 传入独占可变指针，调用处必须显式标注 `f(mut v)`；**同作用域禁止别名并发借用**（违者报 `E0202`） | 独占原地修改堆对象内容，**不销毁所有权**，退出时校验 `invariant` | 原地修改托管对象字段（触发 Immix 写屏障） |
-| **3. 所有权转移 (`own x: T` / `own self`)** | 按值移交并消费（用于 `@scoped` 线性资源、`SharedValue` 零 RC 移交或 `fn drop(own self)`） | **正式移交唯一所有权**；调用后原变量状态立即置为 `Moved`，后续访问报 `E0201_USE_AFTER_OWN` | 零 RC 增减移交根句柄绑定（原变量置为 `Moved`） |
+| **1. 默认只读借用**<br>(`x: T` / `x: *T` / `x: ^T` 或 `self` / `*self` / `^self`) | $\le 16\text{B}$ 纯值传寄存器；$> 16\text{B}$ 栈结构体/`String` 自动传栈槽只读地址 `const T*`（`0` RC 开销）；**函数内禁止修改字段**（违者报 `E0106`） | 传递 8B 堆块地址 `const T*` 只读访问（兼容 `*in(local) T` 与 `*in(arena) T`），**不转移所有权、不 `free`**，调用后原 `*T` 保持 `Alive` | 传递 8B 托管句柄槽位 `JnGcHandle`，`0` 引用计数/屏障开销，调用后原 `^T` 保持 `Alive` |
+| **2. 独占原地修改**<br>(`mut x: T` / `mut x: *T` / `mut x: ^T` 或 `mut self` / `mut *self` / `mut ^self`) | 自动传入栈变量可变地址 `T*`（原地修改栈变量，无需装箱为 `*T`）；调用处必须显式写 `f(mut v)`（并发借用冲突报 `E0202`） | 传入可变指针原地修改堆对象字段或重指向新堆块（兼容 Arena 指针字段修改），**不夺走所有权** | 原地修改托管对象字段（触发 Immix 写屏障） |
+| **3. 所有权转移**<br>(`own x: T` / `own x: *T` / `own x: ^T` 或 `own self` / `own *self` / `own ^self`) | 按值搬移 `sizeof(T)` 字节并消费（退出时仅析构内部字段，不 `free` 外壳） | **仅传 8B 地址（0 内存拷贝）正式移交唯一所有权**（退出时析构字段并调用 `jn_free_box` 释放堆块；禁止传入 Arena 指针 `E0209`） | 零 RC 增减移交根句柄绑定（原变量置为 `Moved`） |
+
+* **显式参数存储类型与零跨存储域擦除公理（`E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`）**：
+  1. **严禁跨存储域隐式脱壳传参**：函数形参声明为 `T`、`*T` 还是 `^T`（以及方法接收者声明为 `self`、`*self` 还是 `^self`），调用方实参必须严格匹配对应存储域（仅 `*in(local) T` 与 `*in(arena) T` 可作为原生线性指针传给非消费借用形参 `x: *T` / `mut x: *T`）；**严禁将 `*T` 或 `^T` 隐式脱壳擦除传给 `: T` 形参**（违者静态报错 **`E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`**），确保任意多层调用链中的每一层函数仅凭自身 `.jni` 签名即可 $O(1)$ 静态获知实参存储拓扑（零 $3^N$ 隐式模板膨胀、100% 死守 `.jni` 编译防火墙）。
+  2. **严禁借用 `^T` 内部子字段脱壳传参**：对托管对象 `gc_obj: ^T` 的内部字段 `gc_obj.field` 传给值形参 `x: Field` 时，仅当 `Field` 满足 `TrivialCopy` 或 `SharedValue`（如标量、`String`、`^U`）时合法（语义为先按值拷贝到当前栈帧/寄存器再传参，与 `gc_obj` 物理脱钩）；**静态禁止对 `^T` 的内部字段发起 `mut gc_obj.field` 可变借用传参或借出内部 `UniqueMove` 字段**（违者同样报 **`E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`**）。
+  3. **默认非空与 `?` 空位优化（Niche Optimization）**：所有不带 `?` 的 `T`、`*T`、`^T` 编译期强制非空（严禁赋 `null`）；可空指针/句柄 `*T?`、`^T?`、`literal?` 直接以全零位模式 `0x0` 表示 `null`（`sizeof(*T?) == sizeof(*T) == 8B`，0 额外标签字节）。
 
 ### 4.2 变量生命期状态自动机与全量值结构体 RAII (Ownership State Automaton & Universal RAII)
 对任意满足 $\text{NeedsDrop}(\tau)$ 的局部绑定 $x$（包括 $\text{UniqueMove}(\tau)$ 独占资源与 $\text{SharedValue}(\tau)$ 共享值如 `String`、`^T`），编译器在控制流图（CFG）每个程序点维护状态 $\sigma(x) \in \{\texttt{Alive}, \texttt{Borrowed}(k), \texttt{FrozenByView}(s), \texttt{MutBorrowed}, \texttt{Moved}\}$：
@@ -328,7 +333,7 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str}, \texttt{[]T}, \texttt{dyn Tr
    * **字段捕获初始化器**：支持 `[copy alias = self.field]` 仅捕获结构体單一字段而不冻结整个 `self`。
 4. **接收方函数签名类型擦除（Fat-Pointer Signature Decoupling）**：
    * 捕获列表 `[...]` 仅属于闭包**值构造表达式**，接收方高阶函数形参签名永远只写 `f: fn(A) -> B`（或 `own f: *fn(A) -> B`、`f: ^fn(A) -> B`）；
-   * 任意捕获列表的闭包在传参给 `f: fn(A) -> B` 时均零堆分配擦除为统一 16 字节胖指针 `{ env_ptr, call_fn }`（满足子类型关系 `*fn(A)->B <: fn(A)->B` 且 `^fn(A)->B <: fn(A)->B`）。
+   * 单所有者不可移动的栈闭包与独占堆闭包在传参给借用形参 `f: fn(A) -> B` 时均零堆分配擦除为统一 16 字节胖指针 `{ env_ptr, call_fn }`（满足子类型关系 `*fn(A)->B <: fn(A)->B`；注：托管共享闭包 `^fn(A)->B` 作为 GC 托管对象严格遵循 `E0215`/`E0216`，保持 `^fn(A)->B` 句柄类型传递，禁止隐式脱壳擦除为栈裸指针视图 `fn(A)->B`）。
 
 ---
 
@@ -445,6 +450,7 @@ $$\Psi_{\text{unsafe}} \;\equiv\; \Phi_{\text{path}} \;\wedge\; \big(\text{idx} 
 | | `E0213_SCOPED_RESOURCE_IN_GC_HEAP` | 将标注 `@scoped` 或 `drop(own self)` 带有宿主阻塞副作用（`IO/FileSystem/Net/Process/Sync`）的线性资源类型分配为 `^T`、存入 `^T` 字段、分配在 Arena 或声明为 `static` |
 | | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | 在自定义 `pub fn drop(own self)` 函数体之外拆解移动（`own x.field`）该类型的成员字段 |
 | | `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN` | 试图从满足 $\text{GcTrace}(\tau)$ 的托管共享对象 `^T`（或含 `^U` 的结构体路径，如 `gc_obj.items.as_slice()`、`gc_obj.title.as_str()`）直接创建或借出任何满足 $\text{IsView}$ 的二等公民视图（彻底阻断多别名修改悬垂与 GC 压缩移动悬垂；注：先将 `String` 拷入栈局部变量 `val s = gc_obj.title` 后再取 `s.as_str()` 满足 $\neg\text{GcTrace}(\texttt{String})$，完全合法） |
+| | `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` | 试图将 `*T` 或 `^T` 隐式脱壳擦除传给值形参 `: T`，或对托管对象内部字段发起 `mut gc_obj.field` 可变借用传参 / 借出 `UniqueMove` 子字段（强制跨函数传参显式标注 `T` / `*T` / `^T` 存储类型，杜绝多层传参类型信息丢失） |
 | | `W0215_SUBOPTIMAL_CAPACITY_RESERVATION` | `@spin` AOP 容量画像（`--profile-cap`）检测到容器或 `BumpArena` 预留容量与实测 $P_{99}$ 峰值严重偏离（引发频繁扩容或 Arena Spill 降级），提示 AI 或 `jenny tune-cap --apply` 自动回填最优预留尺寸 |
 | **Stage 3**<br>*(元编程与多态)* | `E0305_SPIN_GC_IN_BINARY_CODEC` | 对含 `^T` 托管指针的结构体应用二进制线速编解码 `@spin` 宏 |
 | | `E0306_SPIN_MUTATE_EXISTING_FIELD` | `@spin` 元程序试图篡改或删除原结构体已在 `.jni` 中声明的字段（违反纯增量原则） |
