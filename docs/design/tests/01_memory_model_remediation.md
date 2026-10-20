@@ -200,7 +200,7 @@
        4. **`heap_slice_mode` (`tag == 0b11`)**：`{ ptr: 64, len: 31, hdr_offset: 31, tag: 2 }` —— 堆共享引用计数子串，`len` 与 `hdr_offset` 严格对称各占 `31 bits`（上限同为 `2GiB`），通过 `ptr - hdr_offset` 定位母块 `hdr` 维护 `rc`，且求哈希时因 `tag == 0b11` 不触碰母串 `hdr->hash_cache`，彻底杜绝母子串哈希污染！
      * **双轨切片防悬垂**：
        * `s.slice(start, len) -> str` 返回借用视图（冻结 `s` 报 `E0202`；默认只读借用形参 `s: String` 传 `const JnString*` 保证 SSO 栈内地址有效；禁止从局部/`own`/临时右值 `String` 切出逃逸 `str` 报 `E0207`）；
-       * `s.sub_string(start, len, detach: bool = false) -> String` 返回拥有型子串（`len <= 15` 自动进 SSO 脱钩；`len > 15` 时默认 `detach = false` 在 `< 2GiB` 范围内通过 `hdr_offset + start` 与 `hdr->rc++` 零拷贝返回 `0b11` 共享子串；若显式传 `detach: true` 或对 $>2\text{GiB}$ 超大字符串切片超出 31-bit 阈值，则自动独立分配拷贝为 `0b01` 完整母串，从而无死角支持 62-bit 任意超大字符串）。
+       * `s.sub_string(start, len, detach: bool = false) -> String ! StrError` 返回拥有型子串（`len <= 15` 自动进 SSO 脱钩；`len > 15` 时默认 `detach = false` 严格执行零拷贝共享返回 `0b11` 子串，若 `new_hdr_offset >= 2GiB || len >= 2GiB` 超出 31-bit 阈值则直接报错/panic 绝不隐式拷贝；仅当调用者显式传入 `detach: true` 时才独立分配拷贝为 `0b01` 完整母串）。
 
 ---
 

@@ -119,7 +119,7 @@ pub fn safe_read_u32_le(buf: []u8, offset: i64) -> u32 ! CodecError {
   #define JN_STR_TAG_HEAP_FULL   0x1U          /* 0b01: 形态 2 —— 堆共享完整母串 (62-bit len，hdr 恒在 ptr-8，启用 hash_cache) */
   #define JN_STR_TAG_SSO         0x2U          /* 0b10: 形态 3 —— 栈内联小字符串 (0..15 字节) */
   #define JN_STR_TAG_HEAP_SLICE  0x3U          /* 0b11: 形态 4 —— 堆共享引用计数子串 (< 2GiB 零拷贝共享，禁用母串 hash_cache) */
-  #define JN_STR_SLICE_LIMIT     0x80000000ULL /* 2^31 = 2GiB：超出此偏移或长度的子串自动退化为 detach=true (0b01 完整母串) */
+  #define JN_STR_SLICE_LIMIT     0x80000000ULL /* 2^31 = 2GiB：0b11 共享子串的偏移与长度硬上限 (detach=false 超限直接报错/panic，绝不隐式拷贝) */
 
   typedef struct JnStrHeapHdr {
       uint32_t rc;          /* 引用计数 (母串 0b01 与所有子串 0b11 共同维护，归零当场释放) */
@@ -171,8 +171,8 @@ pub fn safe_read_u32_le(buf: []u8, offset: i64) -> u32 ! CodecError {
      * 若 `len <= 15`：自动拷入返回的 `String` 内部 `sso_mode` (`0b10`)（0 堆分配，天然与母串脱钩）；
      * 若 `len > 15` 且为 `static_mode` (`0b00`)：直接返回 `{ ro_ptr: s.ro_ptr + start, len: len, tag: 0b00 }`；
      * 若 `len > 15` 且为 `heap_full_mode` (`0b01`) 或 `heap_slice_mode` (`0b11`)：
-       * 当 **`detach == false`（默认）且 `new_hdr_offset < 2GiB && len < 2GiB`** 时：定位母块 `hdr` 令 `hdr->rc++`，零拷贝返回 **`heap_slice_mode` (`tag = 0b11`)**：`{ ptr: s.ptr + start, len: len, hdr_offset: new_hdr_offset, tag: 0b11 }`（求哈希时不触碰母串 `hdr->hash_cache`）；
-       * 当 **`detach == true`（显式脱钩）或对 $>2\text{GiB}$ 超大字符串切片超出 31-bit 阈值（`new_hdr_offset >= 2GiB || len >= 2GiB`）** 时：自动分配独立紧凑的新堆块并拷贝 `len` 字节，返回全新的完整母串 **`heap_full_mode` (`tag = 0b01`，支持 62-bit 任意超大长度并独享新块 `hdr->hash_cache`)**！
+       * 当 **`detach == false`（默认）** 时：**严格执行零拷贝语义，绝不隐式分配拷贝**——若 `new_hdr_offset >= 2GiB || len >= 2GiB` 超出 31-bit 表示上限，直接触发契约违例 `panic` / 返回 `StrError.SliceLimitExceeded`；未超限时定位母块 `hdr` 令 `hdr->rc++`，零拷贝返回 **`heap_slice_mode` (`tag = 0b11`)**：`{ ptr: s.ptr + start, len: len, hdr_offset: new_hdr_offset, tag: 0b11 }`（求哈希时不触碰母串 `hdr->hash_cache`）；
+       * 仅当调用者**显式传入 `detach == true`** 时：分配独立紧凑的新堆块并拷贝 `len` 字节，返回全新的完整母串 **`heap_full_mode` (`tag = 0b01`，支持 62-bit 长度并独享新块 `hdr->hash_cache`)**！
 * **高频构建与修改**：当需要循环拼接或原地修改字节时，使用标准库的 `StringBuf` / `FmtBuffer`（位于 `std::str::{string_buf, fmt}`），构建完毕后调用 `.to_sso_string()` 零拷贝或内联转为 16 字节 `String`。
 
 ### 2.3 AI 原生零解析、编译期变参展开字符串格式化 (`str::format` & `std::str::fmt`)
