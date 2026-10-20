@@ -37,7 +37,7 @@
 1. **四种正交派发模式 (`DispatchMode`)**：
    * **`DispatchMode.ThreadPinned`**：严格绑定原宿主线程恢复（适用于 UI 主线程、游戏帧循环、Wasm 单线程宿主，拥有线程独占的 `JnGcHeapDomain`）；
    * **`DispatchMode.StrandSerial`**：逻辑串行队列（Actor/Strand 模式：可在不同物理线程间整体迁移执行，但同一 `SyncContext` 内严格保证 **`active_running <= 1`**，拥有绑定于该 `Strand` 的私有 `JnGcHeapDomain`，天然保护域内所有 `^T` 托管对象免加锁安全读写与独立 GC 回收！）；
-   * **`DispatchMode.WorkStealing`**：多线程工作窃取池（仅允许只含纯值、`String`、`*T` 独占指针及不含 `^U` 容器的 `Send` 协程，严禁捕获任何 `^T` 或满足 `ContainsManaged(T)` 的类型）；
+   * **`DispatchMode.WorkStealing`**：多线程工作窃取池（仅允许只含纯值、`String`、`Frozen<T>` 深不可变共享对象、`*T` 独占指针及不含 `^U` 容器的 `Send` 协程，严禁捕获任何 `^T`、`weak ^T` 或满足 `ContainsManaged(T)` 的类型）；
    * **`DispatchMode.DeterministicSim`**：内置虚拟单调时钟 `virtual_clock_ms` 的确定性单步仿真队列（专用于 `@example` 编译期沙箱与确定性重放测试）。
 2. **核心数学不变式与免死锁事件泵 (`drain_ready` / `block_on`)**：
    * `SyncContext` 强制守卫不变式：`invariant (self.mode == DispatchMode.WorkStealing) || (self.active_running >= 0 && self.active_running <= 1)`；
@@ -73,10 +73,11 @@
 
 | 跨线程传递的数据类型 | 编译期并发检查规则 | 性能与安全收益 |
 | :--- | :--- | :--- |
-| **`*T`（原生唯一所有权指针，不含 `^U`）** | **天然 `Send`（`own` 显式移交）**：若 `ContainsManaged(T) == false`，跨线程传入 `s.spawn(fn[own ptr] ...)` 或写入 `ch.send(own ptr)` 时正式移交所有权，发送方立即丧失访问权。 | **零拷贝、零加锁、零引用计数开销**，在线程间极速传递百万像素缓冲区、音频帧或只读数据树。 |
-| **结构化只读切片与不可变原生借用 (`[]T` / `str` / `x: *T`)** | **天然 `Sync`（结构化作用域内只读共享）**：在 `FiberScope` 或 `ScopedThreadScope` 词法屏障内，允许多个工作窃取子任务并发只读借用父栈上的只读切片 `[]T`、`str` 或不含 `^U` 的 `*T` 树。 | 无需加锁与引用计数即可在多线程间零拷贝共享全局配置树、路由表或数据分片。 |
-| **所有 `^T` 托管引用及含 `^U` 的复合体 (`ContainsManaged(T) == true`)** | **全量 `!Send` 且 `!Sync`（`E0704_MANAGED_HEAP_CROSS_THREAD_SEND`，严格绑定 `ThreadPinned` / `StrandSerial` 私有 `JnGcHeapDomain`）**！无论 `^T` 字段是 `val` 还是 `var`，编译器一律静态禁止任何 `^T`、`Vec<^T>` 或含 `^U` 的 `*T` 跨线程发送、共享或进入 `WorkStealing` 池。 | 1. 彻底堵死多线程并发读写同一托管堆对象导致的数据竞争；<br>2. 保证每个 `JnGcHeapDomain` 的句柄池（`root_rc++`/`--`）、`composite_roots` 双链表与 Immix 回收器 **100% 免锁、无原子指令、无全局 STW**！ |
-| **跨 `Strand` / 跨线程状态协同 (`Channel` / `AsyncMutex`)** | 不同 `StrandSerial` 域或 `WorkStealing` 线程之间通过 `BoundedChannel` / `OneshotChannel` 传递满足 `Send` 的纯值、`String` 或 `own *T` 消息，或通过 `AsyncMutex` 保护非托管共享状态。 | 强制所有跨线程状态交换必须经过编译期验证的 `own` 零拷贝移交或串行消息队列。 |
+| **`*T`（原生唯一所有权指针，不含 `^U`）** | **天然 `Send`（`own` 显式移交）**：若 `ContainsManaged(T) == false`，跨线程传入 `s.spawn(fn[own ptr] ...)` 或写入 `ch.send(own ptr)` 时正式移交所有权，发送方立即丧失访问权。 | **零拷贝、零加锁、零引用计数开销**，在线程间极速传递百万像素缓冲区、音频帧或可变构建完的数据包。 |
+| **`Frozen<T>` 与 `String`（跨线程深不可变共享句柄）** | **天然 `Send + Sync` 且满足 `SharedValue`**：由 `own *T` 单向冻结（`Frozen.new(own ptr)` / `ptr.freeze()`，要求 `ContainsManaged(T) == false` 且无内部可变性）；只暴露只读点号透传（禁止 `mut`/`own` 方法），天然有向无环（DAG），底层采用原生堆 8B `atomic_rc` 确定性回收。 | 支持脱离词法作用域的**常驻多线程/跨 `Strand` Actor 无锁只读共享**（如 RCU 动态配置热更新、路由表、全局只读字典），**100% 免 GC 介入、零 STW、零数据竞争**。 |
+| **结构化只读切片与不可变原生借用 (`[]T` / `str` / `x: *T`)** | **天然 `Sync`（结构化作用域内只读共享）**：在 `FiberScope` 或 `ScopedThreadScope` 词法屏障内，允许多个工作窃取子任务并发只读借用父栈上的只读切片 `[]T`、`str` 或不含 `^U` 的 `*T` 树。 | 无需加锁与引用计数即可在同作用域多线程间零拷贝共享数据分片或只读树。 |
+| **所有 `^T` / `weak ^T` 托管引用及含托管复合体 (`ContainsManaged(T) == true`)** | **全量 `!Send` 且 `!Sync`（`E0704_MANAGED_HEAP_CROSS_THREAD_SEND`，严格绑定 `ThreadPinned` / `StrandSerial` 私有 `JnGcHeapDomain`）**！无论 `^T` 字段是 `val` 还是 `var`，编译器一律静态禁止任何 `^T`、`weak ^T`、`Vec<^T>` 或含 `^U` 的 `*T` 跨线程发送、共享或进入 `WorkStealing` 池。 | 1. 彻底堵死多线程并发读写同一托管堆对象导致的数据竞争；<br>2. 保证每个 `JnGcHeapDomain` 的句柄池（`root_rc++`/`--`）、`composite_roots` 双链表与 Immix 回收器 **100% 免锁、无原子指令、无全局 STW**！ |
+| **跨 `Strand` / 跨线程状态协同 (`Channel` vs 底层基础设施锁)** | **95% 业务代码零线程锁（Lock-Free by Construction）**：因为普通可变对象（`*T` 独占、`^T` 单域隔离）在类型系统层面被禁止跨线程并发可变共享，业务层直接通过 `BoundedChannel` 移交 `own *T` / `Frozen<T>` 或投递给 `StrandSerial` Actor 串行修改，**从根源上无需手写业务线程锁**；仅 5% 底层运行时基建（如实现 `Channel` 队列、工作窃取池、C FFI 硬件回调、`FiberScope`/`static` 共享计数器）才按需使用 `std::thread::sync` / `std::fiber::sync`。 | 彻底终结传统语言中 `Arc<Mutex<Node>>` 满天飞的锁争用与 AB-BA 死锁温床。 |
 
 ---
 

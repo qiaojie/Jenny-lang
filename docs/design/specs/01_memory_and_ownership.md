@@ -24,8 +24,9 @@
 | 存储语法 | 规范名称 | 物理存储区域 | 所有权与赋值语义 | 核心应用场景 |
 | :--- | :--- | :--- | :--- | :--- |
 | **`T`** | **内联值 / 视图 (Value / View)** | 调用栈 (Stack) 或直接内联于父容器内部 | 纯值类型按位拷贝（`TrivialCopy`）；若内部包含 `*U` 字段则具备唯一所有权属性（`UniqueMove`） | 基础标量、小型向量（`Vec3`）、不可变 SSO `String`、切片视图（`[]T` / `str`） |
-| **`*T`** | **原生独占指针 (Native Box Pointer)** | **Native Heap**（全局 `mimalloc`、自定义 `*in(arena)` 或 Wasm Linear Memory） | **唯一所有权（Single-Owner）**。离开词法作用域自动触发 `drop()` 并立即释放内存 | C 语言结构体零拷贝映射、音视频/图形缓冲区、硬实时零 GC 路径 |
-| **`^T`** | **托管共享句柄 (Managed Shared Handle)** | **Managed Heap**（可插拔并发 Immix GC / 优化 ARC，或 WasmGC `structref`） | **多所有者自由共享**。赋值与传参仅拷贝轻量句柄，天然支持图结构与循环引用 | 复杂业务领域图/树结构、UI 状态树、闭包共享环境 |
+| **`*T`** | **原生独占指针 (Native Box Pointer)** | **Native Heap**（全局 `mimalloc`、自定义 `*in(arena)` 或 Wasm Linear Memory） | **唯一所有权（Single-Owner）**。离开词法作用域自动触发 `drop()` 并立即释放内存 | C 语言结构体零拷贝映射、音视频/图形缓冲区、硬实时零 GC 路径、跨线程 `own` 零拷贝移交 |
+| **`^T`** | **托管共享句柄 (Managed Shared Handle)** | **Managed Heap**（逻辑堆域私有 Immix GC + 2-bit 单父树级联释放，或 WasmGC `structref`） | **单域内多所有者自由共享**（无条件 `!Send`）。配套 `weak ^T` 代际弱引用，天然支持图结构与双向树 | 单线程/单 `Strand` Actor 内复杂业务领域图/树、UI 状态树、观察者列表 |
+| **`Frozen<T>`**<br>*(标准库冻结句柄)* | **跨线程深不可变共享句柄 (Frozen Shared Handle)** | **Native Heap**（8B `atomic_rc` 头 + 原生载荷，100% 脱离 Immix GC） | **由 `own *T` 单向冻结而成（`p.freeze()` / `Frozen.new(own p)`），深不可变只读共享（`SharedValue + Send + Sync`）** | 跨常驻线程/跨 Actor 零拷贝共享只读配置表（RCU）、路由表、全局只读资产树 |
 
 ---
 
@@ -271,7 +272,7 @@ pub fn parse_expr(mut arena: BumpArena, src: str) -> *in(arena) AstNode {
 
 ### 6.3 法则三：`*T` 独占堆、`SharedValue` 共享值全生命周期管理、跨堆隔离 (`E0208`) 与全量值结构体自动 RAII
 
-`*T`（原生独占堆对象，以及内部持有 `*U` 的满足 $\text{UniqueMove}(\tau)$ 的栈值结构体）遵循 **“单一所有权（Single-Owner） + 显式 `own` 接力转移 + 编译期 CFG 控制流自动织入析构（Zero-RC / Zero-GC）”**；而 `String` 与 `^T`（以及仅含 `TrivialCopy` 与 `SharedValue` 字段的业务结构体）满足 **$\text{SharedValue}(\tau)$**，遵循 **“默认赋值自动 `retain` 共享（零 `E0211` 报错） + 显式 `own` 零 RC 移动 + 作用域出口自动 `release`”**，两者统一纳入 $\text{NeedsDrop}(\tau)$ 的五阶段确定性生命周期管理：
+`*T`（原生独占堆对象，以及内部持有 `*U` 的满足 $\text{UniqueMove}(\tau)$ 的栈值结构体）遵循 **“单一所有权（Single-Owner） + 显式 `own` 接力转移 + 编译期 CFG 控制流自动织入析构（Zero-RC / Zero-GC）”**；而 `String`、`Frozen<T>`（跨线程深不可变冻结共享句柄）与 `^T`（以及仅含 `TrivialCopy` 与 `SharedValue` 字段的业务结构体）满足 **$\text{SharedValue}(\tau)$**，遵循 **“默认赋值自动 `retain` 共享（零 `E0211` 报错） + 显式 `own` 零 RC 移动 + 作用域出口自动 `release`”**，两者统一纳入 $\text{NeedsDrop}(\tau)$ 的五阶段确定性生命周期管理：
 
 #### 1. `*T` 与 `NeedsDrop` 变量从诞生到销毁的五阶段状态机 ($\sigma(x)$)
 
@@ -306,7 +307,11 @@ Jenny 采用 **“显式定制钩子 `pub fn drop(own self)` + 字段状态感�
 4. **禁止含宿主阻塞副作用的 `drop` 进入 GC 托管堆、Arena 或 `static`（`E0213_SCOPED_RESOURCE_IN_GC_HEAP`）**：
    * 若结构体定制的 `fn drop(own self)` 声明了宿主 I/O 或同步副作用 `effects [IO | FileSystem | Net | Process | Sync]`，编译器自动将其推导为 `@scoped` 线性系统资源，**静态禁止将其分配为 `^T` 托管对象、装入 `^T` 字段、分配在 Arena 或声明为模块级 `static`**（防止 GC 清扫线程阻塞死锁或进程退出漏刷盘）。
 5. **错误载荷移动语义与丢弃自动清理（`T ! E` & `AnyError`）**：
-   * `raise` 与 `?` 传播的 16 字节错误值严格遵循 `own` 移动语义（冒泡期间 0 RC 波动）；当携带 `UniqueMove`、`String` 或 `^T` 的错误在错误处理分支中被捕获且未重新 `raise` 时，编译器在分支末尾自动调用 `__jn_error_registry[code].drop_payload_fn` 释放错误载荷。
+   * `raise` 与 `?` 传播的 16 字节错误值严格遵循 `own` 移动语义（冒泡期间 0 RC 波动）；当携带 `UniqueMove`、`String`、`Frozen<T>` 或 `^T` 的错误在错误处理分支中被捕获且未重新 `raise` 时，编译器在分支末尾自动调用 `__jn_error_registry[code].drop_payload_fn` 释放错误载荷。
+6. **跨线程深不可变冻结共享句柄（`Frozen<T>` —— 天然有向无环 DAG，100% 免 GC 纯原子引用计数）**：
+   * **单向不可逆冻结创建**：在单线程内使用独占可变 `*T` 完成数据构造后，通过消费唯一所有权的 `val f: Frozen<T> = Frozen.new(own box_ptr)`（或内置方法 `box_ptr.freeze()`）将其单向冻结为 `Frozen<T>`（原变量 `box_ptr` 立即置为 `Moved`）；
+   * **天然无环定理（DAG by Construction）与零 GC 耦合**：因为对象在冻结瞬间已封闭一切可变写入入口，它只能指向比它更早创建的不可变数据，**在数学上 100% 不可能形成引用环（Cycle）**！因此 `Frozen<T>` 直接驻留于原生堆（8B `atomic_rc` 头 + `T` 载荷），与线程私有的 Immix GC 堆及 `JnGcHandlePool` **100% 物理隔离（0 STW、0 句柄槽占用）**；
+   * **准入条件与只读点号透传**：要求 $\neg\text{ContainsManaged}(T)$（内部不含 `^U` 或 `weak ^U`，否则报 `E0704`）且不含同步锁/内部可变性原语；编译器内置支持对 `f: Frozen<T>` 直接通过点号 `.` 读取 `T` 的字段或调用 `T` 的只读 `self` 方法（静态禁止字段赋值与 `mut self` / `own self` 方法调用），并作为 `SharedValue + Send + Sync` 自动织入 `jn_frozen_retain` / `jn_frozen_release(ptr, __T_destroy)`。
 
 ---
 
