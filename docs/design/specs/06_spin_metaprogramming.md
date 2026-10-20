@@ -306,6 +306,19 @@ Jenny 将切面挂载粒度细化为从宏观构建到微观语句块的 **5 个
 global_aspects = ["std::rt::audit::audit_memory_alloc"]
 ```
 
+#### 典型范式 1B：L1 全局构建级实现“动态容器与 Arena 峰值容量画像及源码自整定 (`profile_capacity`)”
+传统开发中，`BumpArena.new(cap)` 与 `Vec.with_capacity(cap)` 的预留尺寸往往靠人工盲猜（猜小了导致频繁扩容甚至从 Arena 溢出降级至全局堆，猜大了浪费内存）。通过 L1 全局切面 `std::rt::prof::profile_capacity`，编译器可在不改动一行 `.jn` 业务源码的前提下，在所有容器与 Arena 构造/析构处自动织入按源码坐标（`file:line:col`）聚合的峰值水位线探针：
+
+```jenny
+@spin pub fn profile_capacity(@target site: SpinCallSite, ...args: Any) -> site.Return {
+    val container = site.invoke(...args)
+    // 编译期自动注入调用点精确坐标 (file, line, col) 与初始预留容量，退出时自动汇总 P99/Max 水位线与 Arena Spill 次数
+    rt_cap_profiler_bind(container, site.file, site.line, site.col, site.initial_cap)
+    return container
+}
+```
+运行 `jenny test --profile-cap` 后，编译器根据实测 `.jenny-cache/cap_profile.json` 产出 **`W0215_SUBOPTIMAL_CAPACITY_RESERVATION`** 诊断，并支持通过 **`jenny tune-cap --apply`** 驱动双向 `AST Printer` 将实测黄金容量（$\text{next\_pow2}(P_{99})$）自动回填至 `.jn` 源码中，彻底消除拍脑袋预留容量！
+
 #### 典型范式 2：L4 批量挂载与 `@no_apply` 局部豁免
 当在 L2 / L3 / L4 批量挂载切面时，针对被调用上亿次的高频内联访问器（如 `len()`、`capacity()`），支持通过 `@no_apply(aspect_fn)` 在编译期静态豁免：
 ```jenny

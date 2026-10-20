@@ -76,36 +76,86 @@ Jenny 废除传统的三段式 `for (init; cond; step)`、`do-while` 以及冗�
 
 ---
 
-## 4. 闭包（Closures）与双轨内存捕获规则
+## 4. 闭包（Closures）：100% 显式捕获、多级嵌套法则与三轨胖指针解耦
 
-### 4.1 统一闭包语法（拒绝 `|x|` 竖线歧义）
-为了避免 Rust 的 `|x|` 语法与按位或 `|`、逻辑或 `||` 及管道符 `|>` 产生视觉与语法冲突，Jenny 复用 `fn` 关键字定义闭包：
-* **单表达式闭包**：`fn(x) => x * 2` 或带显式类型 `fn(x: i32) -> i32 => x * 2`
-* **多语句块闭包**：
-  ```jenny
-  val processor = fn(item: Record) -> bool {
-      if !item.is_valid() {
-          return false
-      }
-      return item.score > 60
-  }
-  ```
+传统编程语言（C++、Rust、Go、JS）的 Lambda 普遍采用**隐式变量捕获（Implicit Capture）**，导致三大顽疾：（1）Go/JS 顺手引用局部变量导致整个外层对象意外逃逸到 GC 堆；（2）Rust 根据闭包体内部代码隐式猜测 `&T`/`&mut T`/`Move` 捕获，引发难以排查的借用冲突和 `Fn`/`FnMut`/`FnOnce` 签名分裂；（3）C++ `[&]` 隐式引用逃逸直接导致悬垂指针崩溃。
 
-### 4.2 双轨内存下的闭包捕获与逃逸规则
-闭包对外部词法作用域变量的捕获策略，与模块一的双轨内存模型严密咬合：
+为此，Jenny 确立 **“构造处 100% 显式捕获列表 `[...]` + 签名处统一胖指针类型擦除 `fn(A) -> B`”** 的正交闭包架构：
 
-| 闭包使用场景 | 默认捕获行为 | 闭包自身的内存轨道与生命周期 |
+---
+
+### 4.1 统一闭包语法与“零隐式捕获”铁律 (`E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN`)
+
+为了避免 Rust `|x|` 语法与按位或 `|`、逻辑或 `||` 及管道符 `|>` 产生冲突，Jenny 统一使用 `fn` 关键字定义闭包，并强制执行**零隐式捕获铁律**：
+* **未写 `[...]` 的 `fn(x: i64) -> i64 => x * 2` 强制为 100% 纯函数（Zero-Capture）**：其函数体内**绝对禁止引用任何外层词法作用域的局部变量**；若访问了外层变量 `k` 却未在 `[...]` 中声明，编译器立即报错 **`E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN`**，并在 `fix_recipe` 中提示显式补齐 `fn[k](...)`。
+* **捕获列表 `[...]` 支持四种显式权限与重命名初始化器 `[mode alias = expr]`**：
+
+| 显式捕获项语法 | 捕获语义与外层变量状态 | 允许搭配的闭包存储轨道 |
 | :--- | :--- | :--- |
-| **1. 非逃逸局部闭包**（如直接传给 `map`/`filter`/`par_map`） | **默认按借用捕获（只读借用或 `mut` 独占借用）** | 闭包环境直接内联分配在当前栈帧（二等公民视图），**零堆分配**，不会移走外部 `*T` 的所有权。 |
-| **2. 逃逸闭包（仅捕获 `^T` 或 `TrivialCopy` 值）** | 自动复制句柄 `^T` 或按位拷贝基础值/`String` | 可被包装为托管闭包 **`^fn(A) -> B`**，自由存入结构体、跨函数返回或注册为 UI/异步事件回调。 |
-| **3. 逃逸闭包（需捕获唯一所有权 `*T`）** | **必须显式声明移动捕获列表 `fn[move ptr](...)`** | 将 `*T` 的唯一所有权正式移入闭包内部（外部原变量立即失效），此时闭包自身成为 **`*fn(A) -> B`（单次/独占所有权闭包）**，销毁时自动级联释放内部持有的 `*T`。 |
+| **无 `[...]`**<br>`fn(x: i64) => x + 1` | **零捕获纯函数（Pure Function）**<br>不捕获任何外层变量，底层 `env_ptr = NULL`。 | 可自由匹配 `fn`、`*fn`、`^fn`，**0 分配开销** |
+| **`[v]`** 或 **`[k = self.field]`** | **显式只读借用捕获（Read-Only Borrow）**<br>闭包内只读访问 `v`；在闭包活跃区间 $\text{Live}(c)$ 内，`v` 被锁定为只读借用（$\text{Origin}(c) \ni v$）。 | **仅限二等公民栈闭包 `fn(...)`**<br>（严禁逃逸出当前函数，违者报 `E0205`） |
+| **`[mut v]`** | **显式可变借用捕获（Mutable Borrow）**<br>闭包内可原地修改外层 `var v`；在 $\text{Live}(c)$ 内冻结外层对 `v` 的并发访问（防别名冲突 `E0202`）。 | **仅限二等公民栈闭包 `fn(...)`**<br>（严禁逃逸出当前函数，违者报 `E0205`） |
+| **`[copy v]`** 或 **`[copy k = self.field]`** | **显式按值拷贝捕获（TrivialCopy Value）**<br>要求 `v` 满足 $\text{TrivialCopy}$（标量、`String` 等），构造闭包时按值拷贝一份存入闭包环境，与外层变量彻底解耦。 | 栈闭包 `fn`、独占堆 `*fn`、区域 `*in(a) fn`、托管堆 `^fn` 均可 |
+| **`[own p]`** | **显式所有权移入捕获（Ownership Transfer）**<br>将满足 $\text{UniqueMove}$ 的 `*T` 或值结构体正式移入闭包环境，**外层原变量 `p` 立即变为 `Moved` 失效**！ | **独占堆闭包 `*fn(...)`**<br>或 **区域闭包 `*in(arena) fn(...)`**<br>（销毁闭包时自动级联 `drop(p)`） |
 
-```rust
-pub fn make_uploader(buf: *ImageBuffer, endpoint: String) -> *fn() -> bool {
-    // 逃逸闭包捕获唯一所有权指针 *ImageBuffer：必须使用 [move buf] 显式移入所有权！
-    return *fn[move buf]() -> bool {
-        return send_raw(endpoint, buf.pixels, buf.width * buf.height)
+---
+
+### 4.2 多级嵌套闭包捕获的四条自洽公理（消除 `Fn / FnMut / FnOnce` 分裂）
+
+当函数内部存在多级嵌套闭包（`outer_fn` $\to$ 闭包 `L1` $\to$ 闭包 `L2`）时，编译器强制执行以下四条正交传递法则，确保语法与生命周期 100% 零矛盾：
+
+1. **公理一：逐层显式接力律（Hop-by-Hop Explicit Relay）**
+   * 内层闭包 `L2` 只能捕获其**直接外层 `L1` 作用域中已存在的变量**；若 `L2` 需要使用 `outer_fn` 的变量 `x`，中间层 `L1` **必须显式在自己的捕获列表 `fn[x]` 中接力声明持有 `x`**，再由 `L2` 从 `L1` 捕获。这样任何一层闭包的头部 `[...]` 都是其 C99 环境结构体字段的 100% 完整清单。
+2. **公理二：捕获权限单调递减与重借用律（Permission Monotonicity & Reborrowing）**
+   * 内层闭包 `L2` 对变量 `v` 的捕获权限绝不能高于直接外层 `L1` 持有 `v` 的权限（$\text{Perm}(L_2, v) \le \text{Perm}(L_1, v)$）：
+     * 若 `L1` 为只读 `[v]` 或 `[copy v]` $\implies$ `L2` 只能写 `[v]` 或 `[copy v]`（写 `[mut v]` 或 `[own v]` 报 `E0106`）；
+     * 若 `L1` 为可变借用 `[mut v]` $\implies$ `L2` 可写 `[v]` 或 **`[mut v]`（栈上重借用 Reborrow）**：在 `L2` 存活期间临时冻结 `L1` 对 `v` 的直接访问，`L2` 结束后自动恢复 `L1` 的 `mut` 权限（但 `L2` 仍不可写 `[own v]`）。
+3. **公理三：`[own p]` 宿主成员绑定律（Owned Capture as Environment Field — 消灭 `FnOnce`）**
+   * 当外层闭包 `L1` 声明 `*fn[own pkt]()` 时，`pkt` 的唯一所有权**绑定在 `L1` 闭包对象自身的生命周期上**（随 `L1` 销毁而自动 `drop`）；
+   * 在 `L1` 的函数体内部（由于 `L1` 可能被多次调用），`pkt` 等同于 `self.pkt` 成员字段——允许在 `L1` 体内（及内层栈闭包 `L2` 中）无数次按 `[pkt]` 只读借用或 `[mut pkt]` 原地修改，但**静态禁止在 `L1` 体内写 `own pkt` 将其单独移出掏空**（防止第二次调用 `L1` 时发生 Use-After-Free）；
+   * 若确需在可重入闭包中实现“单次消费移出”，只需显式捕获可空槽位 `var slot: (*Packet)? = some(own pkt)` 并在体内调用 `if slot.take() is some(p) { ... }`，从而在**彻底免除 `Fn` / `FnMut` / `FnOnce` 三套闭包类型分裂**的同时保证 100% 内存安全。
+4. **公理四：结构体字段捕获初始化器（`[copy alias = self.field]`）**
+   * 在方法内编写闭包时，若只需捕获 `self` 的某个字段而非冻结整个 `self`，统一使用 `[copy limit = self.limit]` 或 `[slice = self. view]` 显式绑定局部别名。
+
+---
+
+### 4.3 为什么显式捕获列表 `[...]` 绝不污染接收方的函数类型签名？
+
+* **`fn[...](...)` 是“值构造语法”（Value Constructor），而 `fn(A) -> B` 是“函数接口类型”（Type Signature）**：
+  * 接收闭包的高阶函数（如 `sort_by`、`for_each`、`map`、`thread::spawn`），其参数类型签名里**永远不写 `[...]`**！
+  * 在底层 C99 ABI 中，同一轨道的所有闭包无论捕获了 0 个、1 个还是 10 个变量，均通过 **固定宽度胖指针（Fat Pointer）** 实现 100% 类型擦除（Type Erasure），高阶函数完全无需像 C++/Rust 那样为每个闭包膨胀一份模板单态化代码：
+
+| 接收方函数形参类型 | 接收方语义意图 | 调用方可传入的闭包值（子类型自动向上适配） | C99 物理 ABI 布局 |
+| :--- | :--- | :--- | :--- |
+| **`f: fn(A) -> B`**<br>*(95% 高阶函数：`map` / `filter` / `sort_by` / `for_each`)* | **仅在当前调用期间同步执行 `f`，绝不逃逸存储** | **通吃所有闭包！**<br>✅ 零捕获 `fn(...)`<br>✅ 栈借用 `fn[a, mut b](...)`<br>✅ 独占堆 `*fn[own p](...)` *(自动借用)*<br>✅ 托管堆 `^fn[node](...)` *(自动借用)* | **16 Bytes**<br>`{ void* env, Ret (*call)(void* env, A) }`<br>*(栈上构造 `__env` 结构体并传 `&__env`，100% 零堆分配！)* |
+| **`own f: *fn(A) -> B`**<br>*(如 `thread::spawn`、异步任务入队)* | **接管闭包唯一所有权，跨线程发送或延后销毁** | ✅ 零捕获 `fn(...)` *(`drop_fn = NULL`)*<br>✅ 独占堆 **`*fn[own p, copy k](...)`**<br>❌ **严禁传入栈借用 `fn[a](...)`** *(报 `E0205`)* | **24 Bytes**<br>`{ void* env, Ret (*call)(...), void (*drop_fn)(void* env) }`<br>*(销毁 `*fn` 时自动调用 `drop_fn(env)` 级联释放内部 `own p`)* |
+| **`f: ^fn(A) -> B`**<br>*(如 GUI 事件回调、长周期多方订阅)* | **多所有者共享保存回调** | ✅ 零捕获 `fn(...)`<br>✅ 托管堆 **`^fn[copy k, gc_node](...)`**<br>❌ **严禁传入栈借用 `fn[a]` 或独占 `*fn`** | **16 Bytes**<br>`{ void* gc_env, Ret (*call)(void* gc_env, A) }`<br>*(由 Immix GC 通过 `JnGcTypeDesc` 追踪 `gc_env`)* |
+
+```jenny
+// 1. 高阶函数签名：干净纯粹的 fn(i64) -> void，完全不受调用方捕获列表影响！
+pub fn for_each_item(xs: []i64, action: fn(i64) -> void) -> void {
+    for i in 0..xs.len() {
+        action(xs[i])
     }
+}
+
+// 2. 调用方 A：局部栈借用捕获 + 嵌套重借用
+pub fn sum_filtered(xs: []i64, min_val: i64) -> i64 {
+    var total: i64 = 0
+    // 构造处显式写 [min_val, mut total]；传给 for_each_item 时零堆分配擦除为 16B 胖指针
+    for_each_item(xs, fn[min_val, mut total](x: i64) -> void {
+        if x >= min_val {
+            total += x
+        }
+    })
+    return total
+}
+
+// 3. 调用方 B：跨函数逃逸闭包（强制 *fn 前缀 + [own / copy] 自包含捕获）
+pub fn make_uploader(own buf: *ImageBuffer, retry: i64) -> *fn() -> bool {
+    return *fn[own buf, copy retry]() -> bool {
+        return send_raw(buf, retry)
+    } // 当外层接收者销毁该 *fn 时，自动调用 drop_fn 释放 ImageBuffer！
 }
 ```
 

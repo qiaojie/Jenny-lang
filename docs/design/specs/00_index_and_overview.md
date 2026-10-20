@@ -20,7 +20,7 @@
 
 ## 📚 规范分卷索引 (Specification Volumes `v2.0-spec`)
 
-本目录收录了经过逐模块深度推演与拍板定稿的 **Jenny 语言核心规范（`v2.0-spec`，共 13 卷）**：
+本目录收录了经过逐模块深度推演与拍板定稿的 **Jenny 语言核心规范与编译器/运行时工程架构（`v2.0-spec`，共 16 卷）**：
 
 1. **[模块一：AI 原生双轨内存与参数意图模型 (v2.0)](./01_memory_and_ownership.md)**
    * **彻底废除 `&T` / `&mut T` / `&*T` 套娃引用类型**！解耦为“三态存储拓扑（`T` 值/视图、`*T` 原生独占堆、`^T` 托管共享堆）”与“三态参数传递意图（**默认只读借用**、`mut` 原地修改、`own` 显式移交所有权）”；编译器自动推导含切片的栈绑定视图（免手写 `view struct` 与 `'a`）、三轨闭包生命期（`fn` / `*fn[own]` / `^fn`）、`iter fn (yield)`、可插拔 Immix GC / ARC、`*in(arena)` 与 `@scoped` 线性资源。
@@ -48,6 +48,12 @@
     * 确立双文件（`<mod>.jni` + `<mod>.jn`）模块映射法则、禁止通配符导入（`E0501`）与环状依赖拦截（`E0502`）、**`pub import` 门面重导出与零成本按需符号穿透（Zero-Cost Barrel Forwarding）**、`Tapestry.toml` 包级 `allow_effects` 供应链权限沙箱（`E0503`）、`Tapestry.lock` 双哈希（仅针对 `jenny_decl` 的 `jni_abi_hash` + `jn_impl_hash`）与最小版本选择（MVS）、`spindle semver-check` 机械化契约语义版本校验（`E0504`）、`spindle pack` / `decompile` 统一 AST 归档（`lib/pkg.jnast`）与无损反编译，以及 `spindle context` AI 契约摘要导出协议。
 13. **[模块十三：语义契约驱动的原生动态链接、优雅降级与零泄漏热替换架构 (`Jenny-Dylib` 设计草案)](./13_dynamic_linking_and_semantic_hotswap.md)**
     * 系统拆解传统动态链接 6 大 DLL Hell 死穴与业界 5 大流派（含 .NET `ALC` 卸载泄漏根因）；确立“具象机器码进 `.dll` + `@spin` 薄模板进 `.jn_spin` 元数据 + 共享 `jenny_rt.dll` 底座”双层架构、运行期三级语义契约握手（$O(1)$ 整表哈希快路径 + 按需符号子图 `layout_hash` 与霍尔契约子类型校验 + 自动回退/`catch` 优雅降级与 `E0511`~`E0514` 结构化升级诊断），以及依托“视图不逃逸铁律”与导入函数槽表（`__jn_dylib_slots`）的五步原子热替换与 $O(1)$ 零泄漏立即卸载。
+14. **[模块十四：`jennyc` 编译器架构、模块设计与演进路线图 (`v2.0-arch`)](./14_compiler_architecture_and_design.md)**
+    * 确立面向高频语法演进的四大编译器架构法则：**（1）声明式语法真值表驱动（`jenny_grammar.spec.ts`）**、**（2）表面语法树（`Surface AST`）与极简核心语法树（`Core AST` / `Jenny-Core HIR`）双层解耦**、**（3）`.jni` 与 `.jn` 统一递归下降/Pratt 解析 + `Parser <-> Printer` 双向可逆同构（支持 `jenny migrate-syntax` 全仓源码秒级语法自动重写）**、**（4）TypeScript 判别联合类型 + `assertNever` 编译期穷尽锁**；定义 Layer 0 ~ Layer 7 端到端编译流水线与 `Phase C0` $\rightarrow$ `Phase C5` 正规化演进路线。
+15. **[模块十五：跨平台运行时平台抽象层与系统调用白盒契约架构 (`Jenny-PAL`)](./15_cross_platform_runtime_pal.md)**
+    * 确立“零封送标量 ABI + `RawBuf` 直通 + 标准化负错误码 `PalErrno` + 全栈白盒契约 (`std::rt::pal`)”四大公理；将全套操作系统宿主与内核并发能力收敛为 **7 大子域（`PAL-Time`、`PAL-Entropy`、`PAL-Env`、`PAL-Process`、`PAL-FS`、`PAL-Net`、`PAL-Sync`）、48 个正交 C 跨平台桥接原语（`compiler/runtime/jenny_pal.h` 覆盖 Windows Win32/Winsock2、POSIX Linux/macOS 与 WASI）**，并确立 Layer 3/4 标准库模块的物理真值环回测试准则。
+16. **[模块十六：全局句柄池确定性根计数 (`JnGcHandlePool`) 与 Immix 托管堆架构设计 (`Jenny-Immix GC`)](./16_immix_gc_and_managed_heap_architecture.md)**
+    * 确立“内外双态表示（Boundary RC + Intra-Heap Direct Pointer Tracing）”架构：**外部区域（调用栈、`*in(...)` Arena、原生堆 `*T`）持有指向全局托管句柄池（`JnGcHandlePool`）的引用计数根句柄（`root_rc` 由编译器 `raii_weaver` 确定性维护，默认借用传参 0 计数开销，未入图孤立对象 `root_rc == 0` 时 $O(1)$ 当场立即释放），而托管堆内部（`^A -> ^B`）直接使用零计数的 8 字节裸对象地址直连**；GC 启动时 **0% 调用栈扫描、0% 原生堆扫描**，直接从全局句柄池活跃根链表出发完成精确追踪、跨堆 `finalize_fn` 级联释放与 **100% 无障碍移动整理（Zero-Pinning Evacuation）**。
 
 ---
 

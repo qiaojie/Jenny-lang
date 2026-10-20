@@ -1,0 +1,245 @@
+# Jenny 语言规范 —— 模块十六：全局句柄池确定性根计数 (`JnGcHandlePool`) 与 Immix 托管堆架构设计 (`Jenny-Immix GC`)
+
+> **状态**：已定稿 (`v2.0-gc-arch`)  
+> **核心突破**：彻底摒弃传统的“保守式调用栈扫描（Conservative Stack Scanning）”与沉重的“LLVM Shadow Stack”；确立 **“内外双态表示（Dual-Representation）”** 架构 —— **外部区域（调用栈、`*in(...)` Arena、原生堆 `*T`）持有指向全局句柄池（`JnGcHandlePool`）的引用计数根句柄（`root_rc` 由编译器 `raii_weaver` 确定性维护），而托管堆内部（`^A -> ^B`）直接使用零计数的 8 字节裸对象地址直连**。GC 启动时 **0% 栈扫描、0% 原生堆扫描**，仅需从全局句柄池的活跃根链表出发即可完成 100% 精确图追踪与 100% 无障碍移动整理。
+
+---
+
+## 1. 设计哲学：为什么采用“全局句柄池 RC + 堆内直连追踪”？
+
+在传统垃圾回收器设计中，如何找到“根集合（Roots）”一直存在两条有严重缺陷的老路：
+1. **保守式栈扫描（如 Boehm GC / Nim / D）**：每次 GC 必须用 `setjmp` 倾倒寄存器并全量扫描调用栈 `[sp .. stack_bottom]`，不仅需要复杂的地址范围与魔数校验防伪指针误判，而且被栈指向的对象会被钉死（Pinned）无法移动整理；此外为了支持原生堆 `*A` 引用托管对象 `^B`，还必须额外维护跨堆根表；
+2. **全量引用计数（如 Python / Swift ARC / Rust `Rc`）**：如果连托管堆内部的 `^A -> ^B` 边也使用引用计数，一旦遇到双向链表、父子互指树或任意环状图（`A <-> B`），就会发生永久性环引用内存泄漏，且图内部遍历修改每次都要修改计数。
+
+### Jenny 的正交破局：边界引用计数（Boundary RC） $\times$ 堆内精确追踪（Intra-Heap Tracing）
+
+Jenny 洞察到：**环状引用只可能发生在托管堆内部（`^A <-> ^B`），而外部区域（调用栈局部变量、Arena、原生独占堆 `*T`）对托管对象的持有天然是树状/词法作用域受限的！**
+
+因此，`Jenny-Immix` 将 `^T` 的物理表示按**所处边界**一分为二：
+
+```mermaid
+flowchart LR
+    subgraph External["外部根区域 (调用栈 / Arena / 原生堆 *T)"]
+        S1["栈局部变量 val n1: ^Node"]
+        S2["栈局部变量 val n2: ^Node"]
+        N1["原生堆容器 Vec<^Node>"]
+    end
+
+    subgraph Pool["全局托管对象句柄池 (JnGcHandlePool)"]
+        H0["Slot #0\nroot_rc = 2\nobj_ptr ─────────┐"]
+        H1["Slot #1\nroot_rc = 1\nobj_ptr ───────┐ │"]
+    end
+
+    subgraph ImmixHeap["Immix 托管共享堆 (堆内 ^A -> ^B 直接存裸地址，0 句柄、0 引用计数!)"]
+        ObjA["^Node A (handle_idx = 0)\nnext: Node* ──────────►"]
+        ObjB["^Node B (handle_idx = NONE)\nprev: Node* ◄──────────\nnext: Node* ──────────►"]
+        ObjC["^Node C (handle_idx = 1)\nnext: NULL"]
+        ObjA <--> ObjB
+        ObjB --> ObjC
+    end
+
+    S1 & S2 --> H0
+    N1 --> H1
+    H0 --> ObjA
+    H1 --> ObjC
+```
+
+| 维度 | **外部根引用 (`Stack` / `Arena` / `Native *T`)** | **托管堆内部引用 (`^A` 的字段 `pub next: ^B?`)** |
+| :--- | :--- | :--- |
+| **物理存储表示** | **`JnGcHandle`**（指向全局句柄池 `JnGcHandlePool` 的槽位索引/指针） | **直接对象地址 `B*`**（8 字节裸指针，直接指向 Immix 块内 `B` 的载荷） |
+| **引用计数行为** | 维护确定性外部根计数 **`root_rc`**：<br>• 绑定拷贝 `val y = x` 或存入 `*T`：`root_rc++`<br>• 离开栈作用域 `}` 或 `*T` 销毁：`raii_weaver` 自动织入 `root_rc--`<br>• **默认借用传参 `foo(x)` / `foo(mut x)`：`0` 次加减！** | **0 引用计数、0 句柄槽位占用！**<br>• 赋值 `a.next = b` 直接写入 `b` 的物理裸地址，并将 `b` 的 `FLAG_HEAP_ESCAPED` 置 `1` |
+| **解决的核心问题** | • **0% 调用栈扫描、0% 原生堆扫描**<br>• 当 `root_rc` 归零时，自动从活跃根链表 O(1) 摘除 | • **天然免疫环引用泄漏**（`A <-> B` 不增加 `root_rc`）<br>• 图内部跳转 `a.next.next` 零间接寻址开销 |
+
+---
+
+## 2. 核心数据结构：全局句柄池 (`JnGcHandlePool`) 与 Immix 块-行拓扑
+
+### 2.1 全局托管对象句柄池 (`JnGcHandlePool`)
+
+全局句柄池是一个按页动态扩展的紧凑槽位数组，通过侵入式索引同时维护两条 $O(1)$ 链表：**活跃根双向链表（`active_head`）** 与 **空闲槽位单向链表（`free_head`）**：
+
+```c
+#define JN_GC_HANDLE_NONE  0xFFFFFFFFU
+
+typedef struct JnGcHandleSlot {
+    void*    obj_ptr;      /* 指向 Immix 托管堆中对象的真实载荷地址 (对象移动时仅需更新此处!) */
+    uint32_t root_rc;      /* 外部根持有计数 (栈变量 + Arena + 原生 *T 结构体持有数) */
+    uint32_t prev_active;  /* 活跃根双向链表前驱 (仅当 root_rc > 0 时有效) */
+    uint32_t next_slot;    /* root_rc > 0 时为活跃根后继；root_rc == 0 时为空闲槽 freelist 后继 */
+} JnGcHandleSlot;          /* 24 Bytes */
+
+typedef struct JnGcHandlePool {
+    JnGcHandleSlot* slots;        /* 连续槽位数组 */
+    uint32_t        capacity;     /* 当前总槽位数 */
+    uint32_t        active_count; /* 当前 root_rc > 0 的活跃外部根总数 */
+    uint32_t        active_head;  /* 活跃根链表头索引 (GC 阶段一的唯一扫描起点!) */
+    uint32_t        free_head;    /* 空闲槽位链表头索引 (O(1) 分配新句柄) */
+} JnGcHandlePool;
+```
+
+### 2.2 8 字节紧凑托管对象头 (`JnGcHeader`)
+
+每个分配在 Immix 块内的托管对象，其有效载荷 `payload_ptr` 前方 `-8` 字节存放 `JnGcHeader`：
+
+```c
+#define JN_GC_FLAG_MARKED        0x01U  /* GC 追踪存活标记位 */
+#define JN_GC_FLAG_HEAP_ESCAPED  0x02U  /* 该对象地址是否曾被写入任何托管对象 ^U 的内部字段 */
+#define JN_GC_FLAG_FORWARDED     0x04U  /* 碎片整理期间已迁出至新地址 */
+
+typedef struct JnGcHeader {
+    uint32_t handle_idx;   /* 反向关联的全局句柄池槽位 (若当前仅在图内部存活无外部根，则为 JN_GC_HANDLE_NONE) */
+    uint16_t type_idx;     /* 指向编译器生成的静态类型描述符表 g_jn_gc_type_table[type_idx] */
+    uint8_t  line_span;    /* 占用的 128B Immix Lines 数量 (0xFF 表示位于 >8KB 大对象空间 LOS) */
+    uint8_t  flags;        /* JN_GC_FLAG_* 位域 */
+} JnGcHeader;              /* 精确 8 Bytes */
+```
+
+### 2.3 Immix 64KB 宏块 (`JnImmixBlock`) 与 128B 缓存行 (`Line`)
+托管堆物理存储依然采用高效的 **64KB 宏块 $\times$ 512 个 128B 缓存行** 架构（超大对象 $>8\text{KB}$ 进入独立大对象链表 `LOS`）：
+* 注意：由于不再需要保守式栈扫描，**块头不再需要维护 `obj_start_bitmap` 位图和 `pinned_count` 锚定计数**，块元数据进一步精简！
+
+```c
+typedef struct JnImmixBlock {
+    uint16_t             live_lines;       /* 当前存活行数 (0..510) */
+    uint8_t              state;            /* EMPTY / RECYCLABLE / FULL / EVAC_SOURCE */
+    uint8_t              reserved;
+    uint16_t             hole_line_cursor; /* 当前空闲洞起始行 */
+    uint16_t             hole_line_limit;  /* 当前空闲洞结束行 */
+    uint8_t*             bump_ptr;         /* 当前洞内字节级碰撞指针 */
+    uint8_t*             bump_limit;       /* 当前洞内字节级上限指针 */
+    struct JnImmixBlock* next;
+    uint8_t              line_marks[512];  /* 每行 1B 标记：0 = Free, 1 = Live */
+    /* Line 2..511: 对象存储区 */
+} JnImmixBlock;
+```
+
+---
+
+## 3. 句柄生命周期与编译器自动织入法则 (`mir/raii_weaver.ts`)
+
+程序员和 AI 在编写 Jenny 代码时，只需像平时一样写 `^T`，编译器在底层自动区分**外部句柄操作**与**堆内直连指针操作**：
+
+### 3.1 四大基础操作的底层展开
+
+#### 操作 1：在外部创建托管对象 (`val node = ^Node { id: 1, next: none }`)
+1. 调用 `jn_immix_alloc(sizeof(Node), TYPE_IDX_Node)` 在当前空闲洞碰撞分配对象 `raw_ptr`；
+2. 调用 `jn_gc_handle_alloc(raw_ptr)` 从 `JnGcHandlePool.free_head` 弹出槽位 `h`，设置 `slot[h].obj_ptr = raw_ptr`、`slot[h].root_rc = 1`、`hdr->handle_idx = h`，并将 `h` 插入 `active_head` 活跃根链表；
+3. 在当前函数词法作用域退出处（`}`、`return`、`?` 分支），由 `mir/raii_weaver.ts` 自动织入 `jn_gc_handle_release(h)`。
+
+#### 操作 2：函数传参借用优化（`foo(node)` 与 `foo(mut node)` 零引用计数开销！）
+* **利用 Jenny 默认只读借用与 `mut` 借用铁律**：
+  * 当父函数调用 `inspect(node)` 时，父函数栈帧上的 `node` 句柄在 `inspect` 执行全过程中必定保持 `root_rc >= 1`；
+  * 因此，传参给默认借用形参 `n: Node` 或 `mut n: Node` 时，**完全不需要调用 `retain` / `release` 修改 `root_rc`**！编译器甚至可以直接在调用点解引用 `slot[h].obj_ptr` 将裸指针传入纯计算子函数；
+  * 只有当发生以下 **3 种外部所有权扩增/转移** 时，才操作句柄：
+    1. **新建外部别名（`val n2 = node` 或存入原生堆 `*A` / `Vec<^Node>`）**：调用 `jn_gc_handle_retain(h)` 执行 `slot[h].root_rc++`；
+    2. **显式移交（`consume(own node)` 或 `return node`）**：直接移交句柄索引 `h`，原变量置为 `Moved`（跳过当前作用域末尾的 `release`），**`root_rc` 不变（0 开销）**！
+
+#### 操作 3：写入托管对象内部字段 (`parent.next = child`)
+* 托管对象 `Node` 结构体在 C99 中的定义，其内部字段 `next` 直接声明为裸指针 `struct Node* next;`（而非 `JnGcHandle`）！
+* 当执行 `parent.next = child` 时，编译器生成：
+  ```c
+  Node* child_raw = (Node*)g_handle_pool.slots[child_h].obj_ptr;
+  jn_gc_hdr(child_raw)->flags |= JN_GC_FLAG_HEAP_ESCAPED; /* 标记该对象已进入托管图内部 */
+  ((Node*)g_handle_pool.slots[parent_h].obj_ptr)->next = child_raw; /* 直接存裸地址，root_rc 不变! */
+  ```
+
+#### 操作 4：从托管对象字段读取到外部栈变量 (`val cur = parent.next`)
+* 若仅作为临时链式读取（如 `val x = parent.next.id`）：直接通过裸指针连续解引用 `parent_raw->next->id`，**0 句柄操作**；
+* 若绑定为局部 `^Node` 变量 `val cur = parent.next`（其生命周期可能跨越后续分配点）：调用 `jn_gc_handle_acquire_raw(parent_raw->next)`：
+  * 检查 `hdr->handle_idx`：若 `!= JN_GC_HANDLE_NONE`，说明它已经在全局句柄池中有槽位了，直接令 `slot[hdr->handle_idx].root_rc++` 并返回该槽位；
+  * 若 `== JN_GC_HANDLE_NONE`（说明它是早先外部根已释放、仅靠图内部指针存活的内部节点），立即从句柄池 `free_head` $O(1)$ 分配一个新槽位绑定它（`root_rc = 1`），并在 `cur` 离开栈作用域时自动 `release`！
+
+---
+
+### 3.2 关键快路径：未入图孤立对象的 $O(1)$ 当场确定性释放 (`Immediate Deterministic Reclaim`)
+
+当外部变量离开作用域调用 `jn_gc_handle_release(h)` 使得 `slot[h].root_rc` 减为 `0` 时，运行时执行以下极速判断：
+
+```c
+static inline void jn_gc_handle_release(uint32_t h) {
+    JnGcHandleSlot* slot = &g_handle_pool.slots[h];
+    if (--slot->root_rc > 0) return;
+
+    /* root_rc 已归零：首先将该槽位从 active_head 活跃根链表 O(1) 摘除并归还 free_head */
+    void* obj = slot->obj_ptr;
+    jn_gc_pool_unlink_active_and_free(h);
+
+    JnGcHeader* hdr = jn_gc_hdr(obj);
+    hdr->handle_idx = JN_GC_HANDLE_NONE;
+
+    /* ⚡ 快路径：如果该对象从未被赋给任何托管对象的内部字段 (!(flags & HEAP_ESCAPED))，
+     * 说明此时全宇宙 100% 没有任何指针指向它！无需等待 GC，当场立即终结并释放！ */
+    if ((hdr->flags & JN_GC_FLAG_HEAP_ESCAPED) == 0) {
+        const JnGcTypeDesc* desc = &g_jn_gc_type_table[hdr->type_idx];
+        if (desc->finalize_fn != NULL) {
+            desc->finalize_fn(obj); /* 立即释放内部持有的 *B 原生资源 */
+        }
+        jn_immix_free_immediate(obj, hdr->line_span);
+    }
+    /* 若 flags & HEAP_ESCAPED != 0，说明它仍在某个托管图中，留在 Immix 堆中由后续追踪 GC 处理 */
+}
+```
+> **架构收益**：这意味着在 Jenny 中，即使程序员用 `^T` 分配了一个局部共享对象（只用栈变量传给几个子函数读了一下，没塞进复杂图结构），它在离开函数作用域的瞬间也会像 `*T` 一样 **100% 当场确定性释放，完全不产生 GC 垃圾**！
+
+---
+
+## 4. 三阶段精确回收与 100% 无障碍碎片整理流水线 (`Collection & Compaction Pipeline`)
+
+当托管图内部产生死环或脱离外部根的子图，使 Immix 分配达到水位线触发 `jn_immix_collect()` 时，收集流程变得空前简单高效：
+
+```mermaid
+sequenceDiagram
+    participant Pool as 全局句柄池 (JnGcHandlePool)
+    participant Mark as 精确标记器 (MarkStack)
+    participant Immix as Immix 托管堆与終结器
+
+    Note over Pool,Mark: [阶段一：精确根枚举 — O(active_roots)]<br/>0% 调用栈扫描！0% 原生堆扫描！
+    Pool->>Mark: 遍历 active_head 链表中所有 root_rc > 0 的槽位<br/>将 slot->obj_ptr 压入 MarkStack
+    Note over Mark,Immix: [阶段二：堆内直连裸指针追踪 — O(live_graph)]
+    Mark->>Immix: 弹出对象 obj，调用 g_jn_gc_type_table[type_idx].trace_fn(obj, visit)<br/>顺着对象内部的直接裸指针 ^B 递归标记可达节点与 128B Lines
+    Note over Pool,Immix: [阶段三：死对象级联终结与 100% 自由移动整理]
+    Immix->>Immix: 1. 对未标记白对象调用 finalize_fn(obj) 级联释放内部 *U 原生资源<br/>2. 若高碎片块需整理，将存活对象移至新地址 new_addr
+    Immix->>Pool: 3. 若移动的对象 hdr->handle_idx != NONE，<br/>直接更新 g_handle_pool.slots[handle_idx].obj_ptr = new_addr！
+```
+
+### 4.1 阶段一：从全局句柄池直接提取根集合 (`Exact Root Seeding`)
+```c
+static void jn_gc_seed_roots_from_pool(void) {
+    uint32_t curr = g_handle_pool.active_head;
+    while (curr != JN_GC_HANDLE_NONE) {
+        JnGcHandleSlot* slot = &g_handle_pool.slots[curr];
+        void* obj = slot->obj_ptr;
+        if (obj != NULL) {
+            jn_gc_mark_object(obj);
+        }
+        curr = slot->next_slot;
+    }
+}
+```
+* **性能对比**：无论调用栈有 100 层深、无论原生堆 `*T` 分配了 10GB 数据、无论有 10,000 个挂起协程，阶段一**只遍历 `g_handle_pool.active_head` 这条紧凑链表**（通常仅有几十到几百个活跃外部根，耗时 $< 100\text{ns}$）！
+
+### 4.2 阶段二：堆内直连裸指针精确追踪 (`Exact Intra-Heap Tracing`)
+从 `MarkStack` 弹出对象 `obj`，查表调用编译器自动生成的 `JnGcTypeDesc.trace_fn(obj, jn_gc_visit_slot)`，直接遍历对象内部的 8 字节裸指针字段 `void** slot_addr`，将存活对象对应的 `JnImmixBlock.line_marks[line .. line + span]` 置为 `1`。
+
+### 4.3 阶段三：级联终结、行回收与 100% 无障碍移动整理 (`Sweep & Zero-Pinning Evacuation`)
+1. **跨堆级联终结（`finalize_fn`）**：对所有未标记的死对象（包括互相引用的死环 `A <-> B`），在回收其 Immix 行之前同步调用 `type_desc->finalize_fn(obj)`，按逆序自动调用其内部持有的 `*U` 或 `UniqueMove` 值结构体的 `__U_destroy`；
+2. **100% 无障碍碎片整理（Zero-Pinning Defragmentation）**：
+   * 在传统保守式 GC 中，被栈指向的对象无法移动（Pinned）；
+   * 而在本架构下，外部世界只持有 `JnGcHandle`（槽位索引 `h`），绝不持有裸对象地址跨越 GC 安全点！
+   * 因此，当某个高碎片块 `JN_BLOCK_EVAC_SOURCE` 中的存活对象 `obj` 需要被迁移到新地址 `new_addr` 时：
+     1. 按位拷贝对象至目标块 `new_addr`；
+     2. 若 `hdr->handle_idx != JN_GC_HANDLE_NONE`，直接执行 **`g_handle_pool.slots[hdr->handle_idx].obj_ptr = new_addr`**；
+     3. 通过 `visit(void** slot_addr)` 自动将堆内父对象的直接裸指针更新为 `*slot_addr = new_addr`！
+     * **全堆 100% 的托管对象均可随时被移动整理，彻底消除内存碎片！**
+
+---
+
+## 5. 编译期静态防线与运行时协同总结
+
+| 编号 | 规则名称 | 编译器/运行时机制 | 解决的安全与性能问题 |
+| :---: | :--- | :--- | :--- |
+| **1** | **外部句柄 RC + 内部直连指针** | 外部 `JnGcHandle` (`root_rc`) + 内部 `T*` 裸指针 | 彻底免除调用栈与原生堆扫描，同时免除图内部引用计数与环泄漏 |
+| **2** | **借用传参零 RC 波动** | 默认传参 `x: T` / `mut x: T` 不触发 `retain/release` | 90% 函数调用 `0` 引用计数操作，性能与裸指针完全一致 |
+| **3** | **未入图孤立对象当场释放** | `root_rc == 0 && !(flags & HEAP_ESCAPED)` 立即回收 | 非逃逸入图的 `^T` 离开作用域瞬间 $O(1)$ 释放，不产生 GC 负担 |
+| **4** | **跨堆所有权隔离 (`E0208`)** | 禁止对 `^T` 内部的 `*U` 字段执行 `own` 移出 | 确保 `finalize_fn` 级联释放 `*U` 时 100% 无 Double-Free |
+| **5** | **禁止阻塞资源进 GC (`E0213`)** | 含 `IO/Fs/Net/Sync` 副作用的 `drop` 禁止装入 `^T` | 确保 GC `finalize_fn` 100% 为纯内存操作，绝不阻塞或死锁 |

@@ -121,13 +121,201 @@ impl<T> Array<T> {
 * 在执行 `mut x` 原地修改调用期间，编译器在当前栈帧静态确保没有指向 `x` 内部连续缓冲区的活跃切片或迭代视图（无论 `x` 是栈值、`*Array` 还是 `^Array`），从根源上杜绝一边遍历容器一边 `push` 扩容导致的 Use-After-Free。
 * 而对于多个 `^T` 托管句柄之间的普通字段读写，完全允许像 Go/C# 一样自由别名操作。
 
-### 5.2 原生堆 Arena 区域分配 (`*in(arena)`)
+### 5.2 双轨 Arena 区域分配体系 (`*in(local) T` 隐式帧栈 vs `*in(arena) T` 显式区域)
+
+为了兼顾“函数内临时大对象防爆栈的零样板分配”与“跨多层子函数构建阶段性树/图的零逃逸安全”，Jenny 提供两套正交的 Arena 区域分配机制：
+
+| 维度 | **轨道 1：隐式线程本地帧分配 (`*in(local) T`)** | **轨道 2：显式传递区域分配 (`*in(arena) T`)** |
+| :--- | :--- | :--- |
+| **物理存储位置** | 每个 OS 线程预置的 **TLS 线性帧栈 (`local_arena`)**（如 64MB 虚拟地址空间按需提交，彻底替代危险的 `alloca` 并防止硬件调用栈溢出） | 程序员显式创建的 `var arena = BumpArena.new(cap)` 线性区域 |
+| **传递方式** | **100% 隐式（Thread-Local）**，函数签名零参数污染 | **显式作为参数传递**（`mut arena: BumpArena`），归属关系在签名上一目了然 |
+| **编译器自动织入释放**<br>*(调用者零手写析构)* | 若编译器检测到函数体使用了 `*in(local) T`：<br>1. **函数入口**：自动织入 `size_t __mark = jn_local_arena_save();`<br>2. **所有 `return` / `?` 出口**：<br>   • 对纯数据对象（`TrivialCopy(T)`）：**生成 0 条单对象析构指令**；<br>   • 若 `T` 持有外部资源（`*U` / `^U` / 自定义 `drop`）：自动先织入 `T_drop_fields(x)` 释放内部资源；<br>   • 最后织入 **`jn_local_arena_restore(__mark)`**（1 条指令 $O(1)$ 整帧回拨）！ | **调用者无需手写任何释放代码**：<br>1. 子函数分配 `*in(arena) T` 时：若 `T` 为纯数据（95% 场景），仅碰撞指针；若 `T` 含外部资源（`*U` / `^U` / 自定义 `drop`），编译器自动在 `arena` 内挂入 16B 清理节点至 `arena.cleanup_head`；<br>2. 当外层定义 `var arena` 的词法作用域 `{ ... }` 结束时，编译器自动织入 **`BumpArena_drop(&arena)`**（先逆序执行 `cleanup_head` 析构内部外部资源，再 $O(1)$ 整块释放 Arena 内存）！ |
+| **静态作用域跟踪 ($\text{Origin}$)** | $\text{Origin}(\texttt{*in(local) } T\{...\}) = \{\texttt{LocalFrame}\}$<br>• 允许按只读/可变借用传给子函数（子函数使用嵌套 `__mark_child`，返回时回拨，不破坏父帧）；<br>• **严禁出现在 `return` 语句、外部容器 `own` 写入、循环体无重置累加或跨 `.await` 挂起点**（违者报 **`E0209_LOCAL_ARENA_ESCAPE`**） | $\text{Origin}(\texttt{*in(arena) } T\{...\}) = \{\texttt{arena}\}$<br>• **支持跨函数向上 `return`**（签名写 `fn parse(mut a: BumpArena) -> *in(a) Node`）；<br>• 当指针处于活跃区间 $\text{Live}(p)$ 时，静态冻结 `arena.reset()` / `own arena`（报 **`E0202_ARENA_INVALIDATION`**），并禁止逃逸出 `arena` 词法作用域（报 **`E0209_ARENA_PTR_ESCAPE`**） |
+
 ```rust
-var arena = Arena::with_capacity(64 * 1024)
-val packet = *in(arena) PacketHeader { magic: 0x4A4E, payload_len: 128 }
-// 离开 arena 作用域时 O(1) 整块回收，且编译器禁止 *in(arena) 指针逃逸出当前作用域
+// 1. 轨道 1：隐式帧栈 *in(local) T —— 零参数污染，函数退出 O(1) 自动回拨防爆栈
+pub fn decompress_frame(raw: []u8) -> i64 ! CodecError {
+    val scratch = *in(local) ScratchTable { ... } // 入口自动记录 __mark
+    fill_table(mut scratch, raw)?                 // 可安全借用给子函数
+    return compute_crc(scratch)
+} // <--- 编译器在所有出口自动织入 jn_local_arena_restore(__mark)！
+
+// 2. 轨道 2：显式区域 *in(arena) T —— 支持子函数分配并向上 return 给调用方
+pub fn parse_expr(mut arena: BumpArena, src: str) -> *in(arena) AstNode {
+    val tmp = *in(local) TokenScratch { ... }     // 临时缓冲走 local_arena，出函数即焚
+    val node = *in(arena) AstNode { kind: 1 }     // 产物分配在显式传入的 arena 上
+    return node                                   // ✅ 合法：Origin(node) = {arena} 属于函数形参！
+}
 ```
 
-### 5.3 跨堆引用与 `@scoped` 线性作用域资源
-1. **跨堆互指自动维护**：`^A` 持有 `*B` 时由 GC 终结器自动级联触发 `*B.drop()`；`*A` 持有 `^B` 时由编译器自动内联 **Cross-Heap Root Table**（Wasm 下映射为 `table<anyref>` 槽位索引）保护 `^B`。
-2. **`@scoped` 线性系统资源**：标注了 `@scoped` 的类型（如 `File`、`Socket`、`MutexGuard`）静态禁止存入 `^T` 托管堆，强制在栈作用域退出或 `*T` 销毁瞬间确定性释放系统句柄。
+#### Arena 变长容器（`Vec` / `HashMap` / `StringBuf`）三级自适应扩容与全局堆溢出降级协议
+
+当变长容器通过 `*in(local)` 或 `*in(arena)` 创建（或内嵌于 Arena 结构体中）时，其底层统一内存原语 `RawBuf` 自动绑定该 Arena 上下文，并遵循 **“初始同源分配 $\to$ 尾端原地零拷贝扩容 $\to$ 受阻/满载时自动溢出降级（Spill）至全局堆”** 的三级状态机：
+
+1. **阶段一：初始同源分配（Initial Arena Allocation）**：
+   * 容器头与初始内部数组 `RawBuf` 直接在所属的 `local_arena` 或显式 `arena` 中碰撞分配（`is_spilled = false`），**0 全局堆 `malloc`、0 析构链表挂载**；
+2. **阶段二：尾端原地零拷贝扩容（In-Place Tail Bump Fast-Path）**：
+   * 当容器调用 `push` 触发扩容且当前 `is_spilled == false` 时，运行时检查该 `RawBuf` 是否恰好处于当前 Arena 的最末端（`buf.ptr + old_bytes == arena.bump_ptr`）且 Arena 剩余空间充足；
+   * **若满足（单容器连续构建时 99% 命中）**：直接将 `arena.bump_ptr` 向后推移新容量差值，**0 内存拷贝、0 旧块浪费、0 全局 `malloc`**；
+3. **阶段三：尾端受阻或空间不足时自动降级至全局堆（Spill-to-Global-Heap Fallback）**：
+   * 若扩容时发现 `buf.ptr + old_bytes != arena.bump_ptr`（中间穿插分配了其他 Arena 对象堵住了尾部）或当前 Arena 剩余容量不足：
+   * 为了**严防在 Arena 内反复分配新数组留下无法释放的僵尸死区或撑爆固定大小的 Arena**，`RawBuf` 立即自动**降级（Spill）至全局独占堆**：
+     1. 调用全局堆分配器申请新容量并 `memcpy` 现有元素，将状态置为 `is_spilled = true`；
+     2. **首次降级时自动挂载清理节点**：运行时自动将该 `RawBuf` 的释放钩子挂入所属 `arena.cleanup_head`（或 `local_arena` 的当前函数帧清理链）；
+     3. **后续再次扩容全部走全局堆 `realloc`**：此后该容器若继续扩容（如 `64 -> 128 -> 256...`），旧的全局堆缓冲区在每次 `realloc` 时**当场立即被 `free` 回收**，Arena 内部零死区累积；
+     4. **退出作用域全自动释放**：当函数退出（`local_arena`）或外层 `arena` 离开作用域时，通过已挂载的 `cleanup_head` 自动将最后那块全局堆缓冲区 `free` 归还系统，调用者依然 **0 手写释放代码**！
+
+#### 依托 `@spin` AOP 的容器与 Arena 峰值容量遥测及源码自动回填 (`W0215` & `jenny tune-cap`)
+
+为了彻底告别传统开发中“拍脑袋盲猜 `with_capacity(N)` 和 `BumpArena.new(cap)` 大小”的痛点，Jenny 将双轨 Arena / 动态容器与[模块六](./06_spin_metaprogramming.md)的 **`@spin` L1 全局 AOP 切面**及[模块十四](./14_compiler_architecture_and_design.md)的 **`AST Printer` 双向重写器**结合，构建数据驱动的容量自整定闭环：
+
+1. **零侵入 `@spin` L1 容量探针织入（`--profile-cap`）**：
+   * 在测试、Fuzz 压测或基准运行时开启 `std::rt::prof::profile_capacity` 切面，编译器自动在每个 `BumpArena.new(...)`、`Vec`、`HashMap`、`StringBuf` 构造点与销毁点注入带源码行号坐标（`file:line:col`）的水位线探针；
+   * 实时统计每个调用点的：初始预留值 `configured_cap`、实测峰值分位数 `observed_p99 / max`、扩容次数 `realloc_count` 以及 **Arena 尾端受阻触发全局堆降级的次数 `arena_spill_count`**。
+2. **结构化反馈与一键源码回填（`W0215_SUBOPTIMAL_CAPACITY_RESERVATION` & `jenny tune-cap --apply`）**：
+   * 若某调用点因初始预留过小导致频繁扩容或触发了 `arena_spill_count > 0`（或预留过大浪费 $>8\times$ 内存），编译器输出 **`W0215_SUBOPTIMAL_CAPACITY_RESERVATION`** 并附带推荐黄金容量 $\text{recommended\_cap} = \text{next\_pow2}(P_{99})$；
+   * AI Agent 或 `jenny tune-cap --apply` 命令直接通过无损 `AST Printer` 将 `.jn` 源码中的 `Vec.new()` / `Vec.with_capacity(8)` 自动重写为实测最优值（如 `Vec.with_capacity(64)`），使 Arena 变长容器在首次分配时即 100% 命中最佳尺寸，彻底消除运行期扩容与全局堆 Spill！
+
+### 5.3 四级显式内存分配决策漏斗与 AI 审计警告 (`W0210_PREFER_LOCAL_ARENA`)
+
+有了栈内联值 `T` 与双轨 Arena（`*in(local) T` / `*in(arena) T`），**70%~80% 传统语言被迫使用 `malloc/free` 的临时对象在 Jenny 中完全无需触碰全局堆**。全语言遵循严格的**四级显式分配准则**：
+
+1. **第 1 级 — 硬件调用栈 (`T`)**：体积小（$\le 64\text{B}$）且编译期定长的纯值类型；
+2. **第 2 级 — 隐式线程帧栈 (`*in(local) T`)**：生命周期严格限制在当前函数（及其被调子函数）内、不向上 `return` 逃逸且不跨 `.await` 的中大型对象或临时缓冲区；
+3. **第 3 级 — 显式阶段区域 (`*in(arena) T`)**：跨多层子函数构建并向上返回、但随同一批次任务（如一次 HTTP 请求、一次 AST 解析）结束而整体销毁的树/图节点；
+4. **第 4 级 — 全局堆分配 (`*T` 原生独占堆 / `^T` Immix 托管共享堆)**：**仅用于以下刚需场景**：
+   * **向上逃逸的独立产物**：工厂函数创建并移交上层长期持有的独立对象（调用方未传入 `arena`）；
+   * **长生命周期且反复动态扩容/缩容的容器**：如全局存活的 `Vec<T>`、`HashMap<K,V>`、`StringBuf`（扩容时旧缓冲区必须立即通过 `*T` 单独 `free` 归还系统，不可堆积在未重置的 Arena 中）；
+   * **非 LIFO 乱序消亡与跨线程消息传递**：如通过 `Channel.send(own msg)` 发送给其他线程/协程的对象，或 LRU 缓存中被单独淘汰的条目；
+   * **多所有者共享且动态增删的环状图（`^T`）**：如长生命周期 GUI/DOM 状态树、双向链表、动态业务实体图。
+
+> [!TIP]
+> **拒绝编译器黑盒逃逸改写，采用 AI 显式引导诊断 (`W0210_PREFER_LOCAL_ARENA` & `@allow(heap_box)`)**：
+> 为了杜绝编译器暗中将 `*T` 改写为 Arena 导致的心智偏差（例如在循环内意外撑爆帧内存），Jenny **不做静默黑盒逃逸改写**。当 `verify/ownership_checker.ts` 检测到某个局部 `*T` 分配**未逃逸出当前函数、不在循环体内、不跨 `.await` 且不含外部 OS 句柄**时，编译器在 `--ai-json` 中发出结构化性能警告 **`W0210_PREFER_LOCAL_ARENA`**，引导 AI 将其显式改写为 `*in(local) T`；若开发者/AI 确实需要在内嵌子块退出时立即释放超大峰值内存，可显式标注 **`@allow(heap_box)`** 抑制该警告。
+
+### 5.4 跨堆引用与 `@scoped` 线性作用域资源
+1. **跨堆互指自动维护**：`^A` 持有 `*B` 时由 GC 终结器 `finalize_fn` 自动级联触发 `*B.drop()`；外部栈/Arena/`*A` 持有 `^B` 时统一持有**全局托管句柄池 (`JnGcHandlePool`)** 中的引用计数根句柄（`root_rc` 由编译器 `raii_weaver` 确定性维护，彻底免除调用栈与原生堆扫描！）。
+2. **`@scoped` 线性系统资源**：标注了 `@scoped` 的类型（如 `File`、`Socket`、`MutexGuard`）静态禁止存入 `^T` 托管堆或 `*in(...)` Arena 中，强制在栈作用域退出或 `*T` 销毁瞬间确定性释放系统句柄。
+
+---
+
+## 6. 内存安全形式化完备性证明与 GC 托管闭环设计 (Formal Soundness & Immix GC Completeness)
+
+为了确保 Jenny 在**彻底废除 `&T`、`&mut T` 与生命周期标注 `<'a>`** 的前提下，依然能从数学上严格保证 **100% 内存安全**（无悬垂指针 Use-After-Free、无二次释放 Double-Free、无确定性资源泄漏、无 GC 误回收），本节给出核心子演算 $\lambda_{\text{Jenny}}$ 的**四条静态与运行时完备性法则**及类型安全性证明（Progress & Preservation）。
+
+---
+
+### 6.1 法则一：过程内视图溯源集合 $\text{Origin}(e)$ 与活跃区间冻结 (`E0202_VIEW_INVALIDATION`)
+
+* **潜在风险场景**：若局部切片视图 `val s: []i64 = v.as_slice()` 借用了动态容器 `v` 的底层缓冲区，而在 `s` 尚未结束生命周期（后续仍有读取 `s`）时调用了 `v.push(42)`（触发 `mut v` 扩容重分配或 `own v` 销毁），`s` 将沦为悬垂指针。
+* **形式化判定规则（Intraprocedural View Origin Liveness Freeze）**：
+  1. 编译器在双向类型推导阶段为每个满足 $\text{IsView}(\tau)$ 的表达式 $e$（包括 `str`、`[]T`、`dyn Trait`、栈闭包及含视图字段的栈绑定结构体）静态计算**数据源根变量集合** $\text{Origin}(e) \subseteq \text{Vars} \cup \{\texttt{Static}\}$：
+     $$\begin{aligned}
+     \text{Origin}(\text{Lit}_{\text{str}}) &= \{\texttt{Static}\} \\
+     \text{Origin}(x.\text{field}) &= \text{Origin}(x) \\
+     \text{Origin}(f(e_1, \dots, e_n)) &= \bigcup_{i:\, \text{CanHoldSource}(\tau_i, \tau_{\text{ret}})} \text{Origin}(e_i)
+     \end{aligned}$$
+  2. 在控制流图（CFG）上，通过反向活跃变量分析（Backward Liveness Analysis）计算每个局部视图变量 $s$ 的**活跃区间** $\text{Live}(s)$（即从 `val s = ...` 定义点到 $s$ 在任意 CFG 分支上的**最后一次读取点 Last-Use** 之间的所有程序点）。
+  3. **源变量冻结不变量**：在程序点 $p \in \text{Live}(s)$ 处，对任意根变量 $v \in \text{Origin}(s)$，其所有权状态机被锁定为 $\texttt{FrozenByView}(s)$。若在 $p$ 处对 $v$ 执行 `mut v` 原地可变借用、`own v` 所有权移交、或直接重新赋值 `v = ...`，编译器立即静态拒绝并报错 **`E0202_VIEW_INVALIDATION`**（属于 `E0202_CONFLICTING_MUT_BORROW` 的精确子诊断）。
+
+---
+
+### 6.2 法则二：跨函数返回视图的形参溯源包含律 (`E0207_LOCAL_VIEW_RETURN_ESCAPE`)
+
+* **潜在风险场景**：为什么 Rust 需要 `'a` 生命周期标注？因为当函数 `fn pick(a: str, b: str) -> str` 返回切片视图时，编译器需要知道返回值究竟借用自哪个参数，同时防止函数返回指向函数内部局部栈数组 `[N]T` 或局部容器 `Vec<T>` 的切片。
+* **形式化判定规则（Return-View Parameter Provenance Law）**：
+  1. **局部栈视图零逃逸封锁**：对函数 $f(p_1, \dots, p_n) \to \tau_{\text{ret}}$，若返回类型满足 $\text{IsView}(\tau_{\text{ret}})$，则函数体内每一个 `return e` 语句必须满足：
+     $$\text{Origin}(e) \;\subseteq\; \{p_1, \dots, p_n\} \cup \{\texttt{Static}\}$$
+     若 $\text{Origin}(e) \cap \text{Locals}(f) \neq \varnothing$（即返回值溯源到了函数内部定义的局部变量、局部定长数组 `[N]T` 或局部创建的容器），编译器静态拒绝并抛出 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**。
+  2. **调用处免 `<'a>` 保守交集绑定**：在调用点 `val r = f(a_1, ..., a_n)`，编译器自动将返回值 $r$ 的源集合保守推导为所有可能提供视图数据的输入实参源集合之并集：
+     $$\text{Origin}(r) \;=\; \bigcup_{i:\, \text{CanProvideView}(\text{Type}(p_i), \tau_{\text{ret}})} \text{Origin}(a_i)$$
+     * **设计权衡与收益**：唯一牺牲的是极少数“传入两个容器 `f(v1, v2)` 只返回 `v1` 的切片，随后在切片存活期修改 `v2`”的刁钻场景（此时可通过拆分为两步或默认锁定 `v1, v2` 至切片最后一次读取解决），换取的是**全语言 100% 零 `<'a>` 生命周期符号与 100% 静态无悬垂返回保证**。
+
+---
+
+### 6.3 法则三：`*T` 独占堆全生命周期管理、跨堆隔离 (`E0208`) 与全量值结构体自动 RAII
+
+`*T`（原生独占堆对象，以及内部持有 `*U` 的满足 $\text{UniqueMove}(\tau)$ 的栈值结构体）遵循 **“单一所有权（Single-Owner） + 显式 `own` 接力转移 + 编译期 CFG 控制流自动织入析构（Zero-RC / Zero-GC）”** 的五阶段确定性生命周期管理：
+
+#### 1. `*T` 从诞生到销毁的五阶段状态机 ($\sigma(x)$)
+
+| 生命周期阶段 | 代码形态 | 编译期状态变迁 $\sigma(x)$ | 底层运行期指令与编译器织入行为 (`mir/raii_weaver.ts`) |
+| :--- | :--- | :--- | :--- |
+| **① 诞生**<br>*(Allocation)* | `val p = *Packet { ... }` | $\sigma(p) := \texttt{Alive}$ | 调用 `jn_alloc_box(sizeof(Packet))` 分配内存并初始化；`p` 成为该对象的**唯一合法所有者**。 |
+| **② 借用访问**<br>*(Borrowing)* | `inspect(p)`<br>`update(mut p)` | 调用期间：$\texttt{Borrowed}$ / $\texttt{MutBorrowed}$<br>返回后：恢复 **$\texttt{Alive}$** | 仅向子函数传递 8 字节裸地址，**零引用计数增减**；被调子函数严禁 `free` 或逃逸存储该指针，调用返回后所有权 100% 留在当前函数。 |
+| **③ 所有权转移**<br>*(Move via `own`)* | • `queue.push(own p)`<br>• `val p2 = own p`<br>• `return p`<br>• `p = *Packet { ... }` | $\sigma(p) := \texttt{Moved}$<br>*(覆写赋新值时维持 `Alive`)* | • **禁止隐式拷贝**：对 `UniqueMove` 类型直接写 `val p2 = p`（未写 `own`）触发 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**；<br>• **责任移交**：一旦执行 `own p` 或 `return p`，当前作用域出口不再释放 `p`；若后续代码再次访问 `p`，静态报错 **`E0201_USE_AFTER_OWN`**；<br>• **可变变量覆写自动先析构**：对 `var p` 重新赋新值前，编译器自动在赋值语句前织入 `Packet_drop(p_old)`，防止旧内存被覆盖泄漏。 |
+| **④ 分支汇合与提前返回**<br>*(CFG Join & `?`)* | • `val h = parse(p)?`<br>• `if c { send(own p) } else { log(p) }` | 汇合点统一归一化 | • **`?` 与中途 `return` 展开**：在每个提前返回分支前，自动对当前所有 $\sigma(v) == \texttt{Alive}$ 的变量按逆序插入析构调用；<br>• **`if/else` 不对称转移静态尾块补偿**：若 `then` 分支末尾 $\sigma(p) == \texttt{Moved}$ 而 `else` 分支末尾 $\sigma(p) == \texttt{Alive}$，编译器直接在 `else` 块末尾大括号前自动补齐 `Packet_drop(p)`（零运行期开销），汇合后统一置为 `Moved`；<br>• **循环内动态条件转移**：仅在静态无法确定分支的循环跨步转移中，栈上自动合成 1 字节 `bool __drop_flag_p` 保护。 |
+| **⑤ 级联销毁**<br>*(Cascading Drop)* | 词法块结束 `}` | $\texttt{Alive} \to \text{Destroyed}$ | 按局部变量声明**逆序（LIFO，后创建先销毁）**调用编译器合成的 `T_drop(p)`：<br>1. 若类型定义了自定义 `fn drop(own self)`，先执行自定义清理；<br>2. **先内后外递归释放**：按字段逆序自动调用内部所有 `*U` 或 `UniqueMove` 值结构体字段的析构函数；<br>3. 最后调用 `jn_free_box(p, sizeof(T))` 归还自身堆块。 |
+
+#### 2. 跨堆所有权隔离律 (`E0208_MOVE_OUT_OF_SHARED_GC`) 与全量值结构体自动 RAII
+
+* **跨堆所有权隔离（Rule 3a — `E0208_MOVE_OUT_OF_SHARED_GC`）**：
+  * 托管对象 `^Node` 允许存在多个共享别名句柄（`val n1 = node; val n2 = node`）。若允许通过 `own n1.raw_buf` 将 `^Node` 内部持有的独占资源 `*RawBuf`（或含 `*U` 的值结构体）单独移走并销毁，则别名 `n2.raw_buf` 将立即发生 Use-After-Free 或 Double-Free。
+  * 因此，任何位于托管共享对象 `^T` 内部的满足 $\text{UniqueMove}(\tau_f)$ 的字段 `obj.field`，**静态禁止作为 `own` 左值被单独移出**（写 `f(own gc_obj.unique_field)` 立即触发 **`E0208_MOVE_OUT_OF_SHARED_GC`**）。对 `^T` 内部的独占字段仅允许：（1）只读借用或 `mut` 原地修改；（2）整槽位原子置换（`mem::replace`）；（3）随宿主 `^T` 在 Immix GC `finalize_fn` 中统一释放。
+* **全量值结构体自动 RAII 织入（Rule 3b — Universal Value-Struct RAII）**：
+  * 自动作用域析构不仅作用于直接声明的 `*T` 裸独占指针，而且**统一作用于所有满足 $\text{UniqueMove}(\tau)$ 的栈值结构体**（即定义了 `fn drop(own self)` 或递归包含 `*U` 字段的 `StructType`，如 `RawBuf`、`Vec<T>`、`StringBuf`、`HashMap<K,V>`、`File`、`TcpStream`）。
+  * 编译器的 `mir/raii_weaver.ts` 在每个词法基本块退出边、显式 `return` 语句前、以及 `?` 错误提前传播分支处，对当前作用域内所有满足 $\sigma(x) == \texttt{Alive} \land \text{UniqueMove}(\text{Type}(x))$ 的局部变量严格按 **LIFO 逆序**自动织入析构调用，彻底消除手动调用 `.release()` / `.drop_vec()` 的遗漏风险。
+
+#### 3. 显式定制销毁钩子 (`pub fn drop(own self)`) 与编译器自动级联兜底 (`__T_destroy`)
+
+Jenny 采用 **“显式定制钩子 `pub fn drop(own self)` + 字段状态感知的两阶段自动级联析构”** 双层协同架构：
+1. **90% 组合型业务结构体免手写 `drop`**：若结构体仅组合了标准库容器或 `*U` 字段而无底层 OS 裸句柄，无需编写 `drop`，编译器自动合成递归按字段逆序释放的 `__T_destroy`。
+2. **10% 底层资源结构体显式定制 `pub fn drop(own self)`**：
+   * 封装了 OS 文件描述符、Socket、C 裸指针或自定义内存池的结构体，可在 `impl T` 中显式定义 `pub fn drop(own self) -> void`；
+   * **字段状态感知的两阶段析构（Field-State-Aware Two-Phase Destruction）**：
+     * **自动级联防漏释放**：在用户编写的 `fn drop(own self)` 函数体执行完毕后，编译器自动检查 `self` 的所有满足 $\text{UniqueMove}$ 的成员字段 $f_k$；凡是仍处于 $\sigma(\text{self.}f_k) == \texttt{Alive}$ 状态的字段，编译器**自动在 `drop` 末尾按字段声明逆序追加调用 $f_k\text{.drop()}$**（用户只需编写针对外部裸句柄的清理代码，绝不会因漏写成员字段释放而内存泄漏）；
+     * **支持在 `drop(own self)` 内主动转移成员字段**：因为接收者是真正的 `own self`（而非 Rust 受限的 `&mut self`），允许在定制 `drop` 体内将某个内部字段通过 `dead_letter.push(own self.pending_pkt)` 移交给其他容器消费；此时 $\sigma(\text{self.pending\_pkt})$ 变为 `Moved`，编译器末尾自动跳过该字段的释放，**100% 零 Double-Free**！
+3. **显式提前销毁 (`x.drop()`) 与自动作用域销毁无缝统一**：
+   * 开发者或 AI 可在作用域中途显式调用 `x.drop()` 提前释放资源（如提前关文件或释放大缓冲区）；由于 `drop` 签名为 `own self`，调用后 $\sigma(x)$ 立即置为 `Moved`，后续误用报 `E0201_USE_AFTER_OWN`，且到达作用域末尾 `}` 时编译器自动跳过已 `Moved` 的 `x`。
+4. **禁止含宿主阻塞副作用的 `drop` 进入 GC 托管堆（`E0213_SCOPED_RESOURCE_IN_GC_HEAP`）**：
+   * 若结构体定制的 `fn drop(own self)` 声明了宿主 I/O 或同步副作用 `effects [IO | FileSystem | Net | Process | Sync]`，编译器自动将其推导为 `@scoped` 线性系统资源，**静态禁止将其分配为 `^T` 托管对象或装入 `^T` 字段中**（防止 GC 清扫线程在 `finalize_fn` 中因阻塞 I/O 或锁争用而死锁）。
+
+---
+
+### 6.4 法则四：全局句柄池确定性根计数 (`JnGcHandlePool`) 与堆内直连 Immix 追踪闭环
+
+> **完整架构规范参见**：[《模块十六：全局句柄池确定性根计数 (`JnGcHandlePool`) 与 Immix 托管堆架构设计 (`Jenny-Immix GC`)》](./16_immix_gc_and_managed_heap_architecture.md)。
+
+为了彻底消灭传统 GC 的“全量调用栈扫描”与“全量引用计数环泄漏”，Jenny 对 `^T` 托管对象采用 **“外部边界句柄引用计数（`JnGcHandlePool`） + 托管堆内直连裸指针追踪（`JnGcTypeDesc`）”** 的内外双态架构：
+
+#### 1. 内外双态表示：外部 `JnGcHandle` (`root_rc`) vs 内部直连裸地址 `T*`
+* **外部根区域（调用栈、`*in(...)` Arena、原生堆 `*A` 字段、`Vec<^T>`）**：持有全局句柄池槽位索引 `JnGcHandle`，由编译器 `mir/raii_weaver.ts` 自动维护外部根引用计数 `root_rc`（新建别名/入容器 `root_rc++`，离开作用域 `root_rc--`，**默认借用传参 `foo(x)` / `foo(mut x)` 零加减开销**）。
+* **托管堆内部（`^A` 内部的 `pub next: ^B?` 字段）**：**不使用句柄、不增减 `root_rc`**，直接存储 8 字节裸对象地址 `B*`（并将 `B` 的 `FLAG_HEAP_ESCAPED` 置 `1`），既实现零间接寻址跳转，又天然支持双向链表与环状图回收。
+
+```c
+/* 编译器为每个含 ^T 分配的具体类型 T 自动生成静态只读描述符 */
+typedef struct JnGcTypeDesc {
+    uint32_t type_id;                                       /* [PkgHash16 | TypeHash16] */
+    uint32_t obj_size;                                      /* sizeof(T) 字节大小 */
+    void (*trace_fn)(void* obj, void (*visit)(void** slot));/* 递归扫描内部 ^U 直连裸指针槽位 */
+    void (*finalize_fn)(void* obj);                         /* 级联析构内部持有的 *U / UniqueMove 字段 */
+} JnGcTypeDesc;
+
+typedef struct JnGcHeader {
+    uint32_t handle_idx;  /* 反向绑定全局句柄池槽位 (若无外部根则为 0xFFFFFFFF) */
+    uint16_t type_idx;    /* 指向全局静态表 g_jn_gc_type_table[type_idx] */
+    uint8_t  line_span;   /* 占用的 128B Immix Lines 数量 */
+    uint8_t  flags;       /* bit 0: Marked; bit 1: HeapEscaped; bit 2: Forwarded */
+} JnGcHeader;
+```
+
+#### 2. 零栈扫描三阶段精确回收与未入图对象 $O(1)$ 立即释放
+1. **未入图孤立对象当场释放快路径**：当外部句柄离开作用域使 `root_rc` 归零时，若 `(hdr->flags & FLAG_HEAP_ESCAPED) == 0`（从未被赋给其他 `^U` 的内部字段），当场立即执行 `finalize_fn` 并释放 Immix 行，无需等待 GC！
+2. **阶段一：从全局句柄池直接提取根集合（0% 调用栈扫描、0% 原生堆扫描）**：当触发 `jn_immix_collect()` 时，直接遍历 `JnGcHandlePool.active_head` 链表中 `root_rc > 0` 的活跃槽位，将 `slot->obj_ptr` 压入 `MarkStack`。
+3. **阶段二：堆内直连指针精确追踪**：从 `MarkStack` 弹出对象，调用 `type_desc->trace_fn(obj, visit)` 沿着堆内直接裸指针标记可达图与 128B `line_marks`。
+4. **阶段三：跨堆级联终结与 100% 无障碍移动整理**：对不可达白对象同步调用 `finalize_fn(obj)` 级联释放内部持有的 `*B` 原生资源；若需整理高碎片块，将存活对象移至 `new_addr` 并直接更新 `g_handle_pool.slots[hdr->handle_idx].obj_ptr = new_addr`（全堆 100% 对象均可自由移动，零 Pinned 死角）。
+
+---
+
+### 6.5 核心内存安全定理与形式化归纳证明概要 (Soundness Theorems)
+
+在包含上述四条完备性法则的 $\lambda_{\text{Jenny}}$ 形式化语义下，设程序状态为三元组 $(\Sigma_{\text{native}}, \Sigma_{\text{gc}}, \mathcal{S}_{\text{stack}})$，我们有以下三条核心安全不变量（证明由类型系统对求值步 $e \mapsto e'$ 的结构归纳法给出）：
+
+1. **定理 1（独占原生堆零悬垂与精确一次释放 — Affine Native Heap Safety）**：
+   $$\forall \ell \in \text{dom}(\Sigma_{\text{native}}),\quad \left|\{ x \in \mathcal{S}_{\text{stack}} \cup \Sigma_{\text{native}} \cup \Sigma_{\text{gc}} \;\mid\; \text{Owns}(x, \ell) \land \sigma(x) = \texttt{Alive} \}\right| = 1$$
+   * **证明要点**：初始化 `*T` 产生唯一 `Alive` 所有者；默认传参 `x: T` 与可变传参 `mut x: T` 仅产生栈帧受限借用而不复制所有权；`own x` 将原绑定状态迁移为 `Moved`（法则三 `E0208` 阻止从共享 `^T` 中移出 `*U` 破坏唯一性）；作用域退出或 GC `finalize_fn` 恰好对每个 `Alive` 绑定执行一次 `drop`，故既不可能发生 Double-Free，也不可能发生 Use-After-Own。
+2. **定理 2（无 `'a` 栈绑定视图零逃逸与零失效 — View Non-Dangling Theorem）**：
+   $$\forall v \in \mathcal{S}_{\text{stack}} \text{ s.t. } \text{IsView}(\text{Type}(v)),\quad \text{At any read of } v:\; \text{Origin}(v) \subseteq \text{ValidRegions}(\mathcal{S}_{\text{stack}}, \Sigma)$$
+   * **证明要点**：法则二（`E0207`）归纳地保证了任何函数返回的视图其 $\text{Origin}$ 必收敛于调用栈上更外层的存活实参或 `'static`；视图被禁止装入 `*T` / `^T` 堆对象（`E0203`）；而在视图的活跃区间 $\text{Live}(v)$ 内，法则一（`E0202`）静态冻结了 $\text{Origin}(v)$ 中所有根容器的可变借用与销毁操作，故视图底层指针在最后一次读取前绝不可能发生重分配失效。
+3. **定理 3（托管堆活性保持与跨堆零泄漏 — Handle-Rooted GC Liveness & Termination）**：
+   * **证明要点**：任何在后续计算中可能被解引用的托管对象 $\ell_{\text{gc}} \in \Sigma_{\text{gc}}$，其外部根句柄必然在全局句柄池 `JnGcHandlePool` 中满足 `root_rc >= 1`，并经由堆内直连裸指针与 `JnGcTypeDesc.trace_fn` 传递可达；阶段一精确根池枚举与阶段二堆内追踪保证 $\ell_{\text{gc}}$ 在存活期绝不被回收；当 $\ell_{\text{gc}}$ 不可达（或未入图且 `root_rc == 0`）时，`finalize_fn` 保证其嵌套持有的 $\Sigma_{\text{native}}$ 独占资源被确定性释放。
