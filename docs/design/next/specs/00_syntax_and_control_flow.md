@@ -61,7 +61,7 @@
 | 级 | 类别 | 运算符 | 结合律 | 说明 |
 | :---: | :--- | :--- | :---: | :--- |
 | 1 | 后缀访问与传播 | `.` `()` `[]` `?.` `?` `.await` (deferred) | 左 | 字段/方法调用、下标、可空链式访问、错误/可空传播、异步挂起 |
-| 2 | 一元前缀 | `!` `-` `~` `*` `^` | 右 | 逻辑非、取负、按位取反、原生堆分配字面量 `*T{...}`、托管堆分配字面量 `^T{...}` (deferred) |
+| 2 | 一元前缀 | `!` `-` `~` `*` `^` (deferred) | 右 | 逻辑非、取负、按位取反、原生堆分配字面量 `*T{...}`；`^T{...}` 托管堆分配字面量随 GC 卷 deferred |
 | 3 | 乘除模 | `*` `/` `%` | 左 | 整数溢出 Debug 下 Trap |
 | 4 | 加减 | `+` `-` | 左 | 算术加减、字符串/切片拼接 |
 | 5 | 位移 | `<<` `>>` | 左 | |
@@ -409,7 +409,7 @@ StructDecl      = [ AttributeList ] , [ Visibility ] , "struct" , Ident , [ Type
 FieldDecl       = [ Visibility ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
 FieldList       = FieldDecl , { "," , FieldDecl } ;
 InvariantClause = "invariant" , Expr ;
-DelegateClause  = "delegate" , TypePath , "to" , "self" , "." , Ident ;
+DelegateClause  = "delegate" , TypePath , "to" , "self" , "." , Ident ;   (* deferred：随 next/01 卷回归，见附录 B.3 *)
 TraitDecl       = [ Visibility ] , "trait" , Ident , [ TypeParams ] , "{" ,
                   { AssocTypeDecl | TraitMethodDecl } , "}" ;
 AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
@@ -455,7 +455,7 @@ ScalarType      = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
                 | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
                 | "f16" | "f32" | "f64" | "bool" | "char"
                 | "literal" | "str" | "String" | "void" | "never" ;
-                (* i128 / u128 / f16 在 MVP 之外，vNext 全量保留 *)
+                (* i128 / u128 / f16 deferred：MVP 移出，vNext 全量保留 *)
 
 (* ==================== A.5 语句与控制流 ==================== *)
 Block           = "{" , { Stmt } , [ Expr ] , "}" ;      (* 尾表达式即块值，仅值位置有意义，§3.2 *)
@@ -582,7 +582,9 @@ Ident           = ( Letter | "_" ) , { Letter | Digit | "_" } ;
 
 ### B.2 `【待裁定】`清单
 
-1. **`try` 关键字去留**：保留待用（无产生式、无语义），候选方向为传播前缀或删除——§1.2 脚注。
+1. **`try` 关键字去留**：保留待用（无产生式、无语义），候选方向为传播前缀或删除——§1.2 脚注；
+2. **`Self` 关键字的引用点**（C1.1 `ebnf_sync` 检出的规范缺口）：§1.2 收录但附录 A 全文无 `"Self"` 字面量引用。候选方向：① trait 关联类型/方法中 `Self` 作为类型表达式产生式引入（需补 EBNF）；② 降级为上下文关键字；③ 移出保留字表。随 vNext 01 卷推演裁定；
+3. **上下文关键字的规范登记**（C1.1 检出）：`to`（`delegate ... to`）、`copy`（闭包捕获）、`local`（`*in(local)`）、`dsl`/`expr`（`@spin` 后）、`await`（`.await` 后缀）在 EBNF 中作为字面量使用但未收录于 §1.2 保留字表——Jenny 设计上它们是**上下文关键字**（仅特定文法位置作终结符，可作标识符），此设计意图本身待确认并在 §1.2 增设"上下文关键字"小节登记。
 
 （已裁定销项：`match` 臂分隔符 = `->`；优先级层级矛盾 = 按 EBNF 分层——均为 2026-10-21 编译器重构立项时落锤，见 §5.2 / §1.5 脚注。）
 

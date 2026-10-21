@@ -1,0 +1,14 @@
+{
+  "name": "jenny-compiler",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Spinning Jenny 编译器（表驱动架构，C1.1 语法真值源闭环切片）",
+  "type": "module",
+  "engines": {
+    "node": ">=24.15.0"
+  },
+  "scripts": {
+    "jenny": "node src/jenny.ts",
+    "test": "node tests/grammar/run_tests.ts"
+  }
+}

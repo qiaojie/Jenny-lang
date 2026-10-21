@@ -1,0 +1,839 @@
+// ============================================================================
+// ebnf_sync —— 语法真值源闭环核心工具（C1.1 切片）
+//
+// 真值源方向（计划 §1 反转裁定）：
+//   docs/design/next/specs/00_syntax_and_control_flow.md
+//     ├─ 附录 A 完整 ISO EBNF（```ebnf 围栏块）
+//     ├─ §1.2 保留关键字全集表（54 个，Markdown 表格）
+//     └─ §1.5 运算符优先级与结合律全表（14 级，Markdown 表格）
+//           │  机械解析
+//           ▼
+//   生成物（全部禁止手改）：
+//     ├─ compiler/src/grammar/jenny_grammar.spec.ts  强类型语法表
+//     ├─ compiler/GRAMMAR_CHECKLIST.md               产生式级实现清单
+//     └─ compiler/src/syntax/index.gen.ts            可插拔特性注册表骨架
+//
+// 四方一致性校验（grammar-check）：EBNF 产生式 ↔ 关键字表 ↔ 优先级表 ↔ 生成物。
+// 解析器只覆盖附录 A 实际用到的 ISO EBNF 语法：
+//   `=` `,` `|` `[]` `{}` `()`、字符串字面量 "..." 与 '...'（StringLit 产生式
+//   使用了单引号定界）、`(* ... *)` 注释、产生式终结符 `;`。不做泛化。
+// ============================================================================
+
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// ---------------------------------------------------------------------------
+// 路径与真值源定位
+// ---------------------------------------------------------------------------
+
+/** 仓库根目录（本文件位于 compiler/src/grammar/） */
+export function repoRoot(): string {
+  return fileURLToPath(new URL("../../..", import.meta.url));
+}
+
+export const SPEC_DOC_REL = "docs/design/next/specs/00_syntax_and_control_flow.md";
+export const SPEC_TABLE_REL = "compiler/src/grammar/jenny_grammar.spec.ts";
+export const CHECKLIST_REL = "compiler/GRAMMAR_CHECKLIST.md";
+export const REGISTRY_REL = "compiler/src/syntax/index.gen.ts";
+export const SYNTAX_DIR_REL = "compiler/src/syntax";
+
+// ---------------------------------------------------------------------------
+// 白名单（规范文本的已知歧义 / 数据缺口；每条附规范出处，严禁无出处新增）
+// ---------------------------------------------------------------------------
+
+/**
+ * 规则①反向豁免：§1.2 收录、但附录 A EBNF 全文未引用的保留字。
+ * - try：§1.2 裁定链脚注明示"保留待用"（全规范无产生式与语义定义），附录 B.2 待裁定 1。
+ * - Self：§1.2"三态参数与绑定"行收录，但附录 A 无任何 "Self" 字面量引用 —— 规范缺口，
+ *   待规范回填产生式（如 impl 块内 Self 别名）后从本白名单移除。
+ */
+const KEYWORD_UNREFERENCED_WHITELIST: ReadonlyMap<string, string> = new Map([
+  ["try", "§1.2 脚注：保留待用，附录 B.2 待裁定 1"],
+  ["Self", "规范缺口：§1.2 收录但附录 A 未引用（待规范回填）"],
+]);
+
+/**
+ * 规则①正向豁免：EBNF 中出现的类标识符字面量，但并非 §1.2 保留字
+ * （上下文关键字 / 词法示意标记）。均为规范缺口或上下文关键字设计：
+ * - to      DelegateClause "delegate T to self.x" 的上下文关键字，§1.2 未收录；
+ * - copy    CaptureItem [copy v] 捕获标记，§1.2 未收录；
+ * - local   AllocLiteral / ClosureExpr 的 *in(local) 上下文关键字；
+ * - dsl/expr SpinDecl / SpinExpr 中 @spin 后的上下文关键字；
+ * - await   ".await" 后缀的上下文关键字（deferred）；
+ * - e/E     FloatLit 指数标记（词法示意）。
+ */
+const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
+  "to",
+  "copy",
+  "local",
+  "dsl",
+  "expr",
+  "await",
+  "e",
+  "E",
+]);
+
+/**
+ * 规则②豁免：EBNF 中出现但不属于 §1.5 优先级表的符号字面量
+ * （纯标点 / 词法示意 / 元编程标记），逐一核对附录 A 实际用例后登记。
+ */
+const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
+  "(", ")", "[", "]", "{", "}", // 分组 / 块 / 下标 / 列表括号
+  ",", ":", "::", // 分隔与路径
+  "->", "=>", // 返回类型 / match 臂 / 闭包单行体 / 蓝图断言
+  "...", // VariadicParam
+  "_", // 管道占位 / 通配模式
+  "\\n", // EnumDecl / ErrorDecl 的换行分隔（EBNF 原文为反斜杠+n 两字符）
+  "@spin", // 元编程标记（单一字面量）
+  "0x", "0b", "0o", // IntLit 进制前缀（词法示意）
+  "\"", "'", // StringLit / CharLit 的引号字面量（词法示意）
+]);
+
+/**
+ * 规则③：整体 deferred（tier=vnext）的产生式。
+ * 判定依据 = 附录 A 产生式注释明示整体 deferred；登记项必须真的带 deferred 注释
+ * （防 staleness：规范撤销 deferred 标注时 check 会报白名单过期）。
+ */
+const WHOLE_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
+  ["YieldStmt", "附录 A 注释：仅 iter fn 体内合法，deferred，§7"],
+  ["DelegateClause", "附录 A 行内注释：deferred，随 next/01 卷回归（原 B.3 承诺缺口已于 C1.1 回填）"],
+]);
+
+/**
+ * 附录 B.3 承诺 deferred、但附录 A 产生式未标注的规范缺口。
+ * tier 按 B.3 承诺记为 vnext；不要求 EBNF 注释佐证（与上表不对称，属规范标注缺口）。
+ */
+const B3_DEFERRED_UNANNOTATED: ReadonlyMap<string, string> = new Map([
+  // 当前为空：DelegateClause 缺口已随 C1.1 规范回填闭合（移入 WHOLE_DEFERRED_PRODUCTIONS）。
+]);
+
+/**
+ * 部分 deferred 的产生式（tier 仍为 mvp，仅部分备选支 deferred）。
+ * 新出现带 deferred 注释的产生式若不在 整体/部分 两张表中，check 直接报错
+ * （规范演进时强制人工分诊，禁止静默归类）。
+ */
+const PARTIAL_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
+  ["FnHeader", '"iter" 前缀 deferred（产生式尾注）'],
+  ["BaseType", "in(arena) / ^T / weak ^T / dyn 三态 / *fn /^fn deferred（行内注释）"],
+  ["AllocLiteral", "^ 与 *in(...) deferred（行尾注释）"],
+  ["PostfixOp", '".await" 后缀 deferred（行内注释）'],
+  ["ClosureExpr", "* / ^ / in(...) 捕获前缀 deferred（行尾注释）"],
+  ["ScalarType", "i128 / u128 / f16 deferred（尾注）"],
+]);
+
+/**
+ * §1.5 优先级表算符级 deferred 补登（机械归属失败的说明列标注）。
+ * 当前为空：第 2 级一元 `^` 的 deferred 标注已随 C1.1 规范回填移入算符列，机械归属成功。
+ */
+const OPERATOR_DEFERRED_SUPPLEMENT: ReadonlyMap<string, string> = new Map([
+]);
+
+// ---------------------------------------------------------------------------
+// 类型
+// ---------------------------------------------------------------------------
+
+export type Tier = "mvp" | "vnext";
+export type Associativity = "left" | "right" | "none";
+
+export interface KeywordSpec {
+  readonly word: string;
+  readonly category: string;
+}
+
+export interface OperatorSpec {
+  readonly token: string;
+  readonly deferred: boolean;
+}
+
+export interface OperatorLevel {
+  readonly level: number; // 1 = 最高优先级
+  readonly category: string;
+  readonly associativity: Associativity;
+  readonly note: string;
+  readonly operators: readonly OperatorSpec[];
+}
+
+export interface Production {
+  readonly name: string;
+  readonly section: string; // 附录 A 小节号，如 "A.1"
+  readonly sectionTitle: string; // 小节中文标题
+  readonly literals: readonly string[]; // 引用的全部字符串字面量（去重、保序）
+  readonly comments: readonly string[]; // 产生式块内全部 (* ... *) 注释原文
+  readonly deferredAnnotated: boolean; // 注释中出现 "deferred" 字样
+}
+
+export interface ProductionSpec extends Production {
+  readonly tier: Tier;
+  readonly keywords: readonly string[]; // literals 中属于 §1.2 关键字表的子集
+  readonly operators: readonly string[]; // literals 中属于 §1.5 算符表的子集
+}
+
+export interface GrammarAnalysis {
+  readonly specHash: string; // 真值源文档 sha256（前 12 位，溯源用）
+  readonly keywords: readonly KeywordSpec[];
+  readonly declaredKeywordTotal: number | null; // §1.2 标题声明的总数
+  readonly operatorLevels: readonly OperatorLevel[];
+  readonly declaredLevelTotal: number | null; // §1.5 标题声明的级数
+  readonly productions: readonly ProductionSpec[];
+  readonly violations: readonly string[]; // 一致性违规（非空即 check 失败）
+  readonly notes: readonly string[]; // 白名单豁免等提示性信息（不失败）
+}
+
+// ---------------------------------------------------------------------------
+// Markdown 工具
+// ---------------------------------------------------------------------------
+
+/** 按未转义的 `|` 切分 Markdown 表格行（`\|` 为字面量竖线） */
+function splitTableRow(line: string): string[] {
+  return line.split(/(?<!\\)\|/).map((cell) => cell.trim());
+}
+
+/** 提取 `### x.y` 小节正文（到下一个同级或更高级标题为止） */
+function extractSection(doc: string, headingPrefix: string): string {
+  const start = doc.indexOf(headingPrefix);
+  if (start < 0) throw new Error(`规范文档缺少小节：${headingPrefix}`);
+  const rest = doc.slice(start);
+  const m = rest.slice(headingPrefix.length).match(/\n#{2,3} /);
+  return m ? rest.slice(0, headingPrefix.length + m.index!) : rest;
+}
+
+// ---------------------------------------------------------------------------
+// §1.2 关键字表解析
+// ---------------------------------------------------------------------------
+
+export function parseKeywordTable(section: string): {
+  keywords: KeywordSpec[];
+  declaredTotal: number | null;
+  violations: string[];
+} {
+  const violations: string[] = [];
+  const headLine = section.split("\n", 1)[0] ?? "";
+  const totalM = headLine.match(/共\s*(\d+)\s*个/);
+  const declaredTotal = totalM ? Number(totalM[1]) : null;
+
+  const keywords: KeywordSpec[] = [];
+  for (const line of section.split("\n")) {
+    if (!line.trimStart().startsWith("|")) continue;
+    const cells = splitTableRow(line);
+    // 行形如 | 类别（N） | `kw` `kw` ... | → cells = ["", 类别, 关键字, ""]
+    if (cells.length < 3) continue;
+    const catCell = cells[1] ?? "";
+    if (catCell === "类别" || catCell.includes("---")) continue;
+    const catM = catCell.match(/^(.*?)（(\d+)）$/);
+    const category = (catM ? catM[1] : catCell).trim();
+    const words = [...(cells[2] ?? "").matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    if (words.length === 0) continue;
+    if (catM && Number(catM[2]) !== words.length) {
+      violations.push(
+        `§1.2 类别「${category}」声明 ${catM[2]} 个关键字，实列 ${words.length} 个`,
+      );
+    }
+    for (const word of words) keywords.push({ word, category });
+  }
+
+  const seen = new Set<string>();
+  for (const { word } of keywords) {
+    if (seen.has(word)) violations.push(`§1.2 关键字重复收录：${word}`);
+    seen.add(word);
+  }
+  if (declaredTotal !== null && keywords.length !== declaredTotal) {
+    violations.push(`§1.2 标题声明共 ${declaredTotal} 个关键字，实列 ${keywords.length} 个`);
+  }
+  return { keywords, declaredTotal, violations };
+}
+
+// ---------------------------------------------------------------------------
+// §1.5 运算符优先级表解析
+// ---------------------------------------------------------------------------
+
+const ASSOC_MAP: Readonly<Record<string, Associativity>> = {
+  左: "left",
+  右: "right",
+  无结合: "none",
+};
+
+export function parseOperatorTable(section: string): {
+  levels: OperatorLevel[];
+  declaredTotal: number | null;
+  violations: string[];
+} {
+  const violations: string[] = [];
+  const headLine = section.split("\n", 1)[0] ?? "";
+  const totalM = headLine.match(/（\s*(\d+)\s*级/);
+  const declaredTotal = totalM ? Number(totalM[1]) : null;
+
+  const levels: OperatorLevel[] = [];
+  for (const line of section.split("\n")) {
+    if (!line.trimStart().startsWith("|")) continue;
+    const cells = splitTableRow(line);
+    // 行形如 | 级 | 类别 | 运算符 | 结合律 | 说明 |
+    if (cells.length < 6) continue;
+    const levelCell = cells[1] ?? "";
+    if (levelCell === "级" || levelCell.includes("---")) continue;
+    const level = Number(levelCell);
+    if (!Number.isInteger(level)) continue;
+    const category = (cells[2] ?? "").replaceAll("\\|", "|");
+    const opCell = cells[3] ?? "";
+    const associativity = ASSOC_MAP[(cells[4] ?? "").trim()];
+    if (associativity === undefined) {
+      violations.push(`§1.5 第 ${level} 级结合律无法识别：「${cells[4]}」`);
+      continue;
+    }
+    const note = (cells[5] ?? "").replaceAll("\\|", "|");
+    const operators: OperatorSpec[] = [];
+    for (const m of opCell.matchAll(/`([^`]+)`(\s*\(deferred\))?/g)) {
+      operators.push({
+        token: m[1].replaceAll("\\|", "|"),
+        deferred: m[2] !== undefined,
+      });
+    }
+    if (operators.length === 0) {
+      violations.push(`§1.5 第 ${level} 级运算符列为空`);
+      continue;
+    }
+    levels.push({ level, category, associativity, note, operators });
+  }
+
+  levels.sort((a, b) => a.level - b.level);
+  levels.forEach((lv, i) => {
+    if (lv.level !== i + 1) violations.push(`§1.5 优先级级号不连续：第 ${i + 1} 行实为 ${lv.level} 级`);
+  });
+  if (declaredTotal !== null && levels.length !== declaredTotal) {
+    violations.push(`§1.5 标题声明 ${declaredTotal} 级，实列 ${levels.length} 级`);
+  }
+  // 白名单补登：说明列里的 deferred 标注（见 OPERATOR_DEFERRED_SUPPLEMENT 注释）
+  for (const [key, reason] of OPERATOR_DEFERRED_SUPPLEMENT) {
+    const [lvStr, token] = key.split(":");
+    const lv = levels.find((l) => l.level === Number(lvStr));
+    const op = lv?.operators.find((o) => o.token === token);
+    if (!op) {
+      violations.push(`白名单过期：§1.5 第 ${lvStr} 级已找不到算符 ${token}（${reason}）`);
+    } else if (!op.deferred) {
+      levels[levels.indexOf(lv!)] = {
+        ...lv!,
+        operators: lv!.operators.map((o) => (o.token === token ? { ...o, deferred: true } : o)),
+      };
+    }
+  }
+  return { levels, declaredTotal, violations };
+}
+
+// ---------------------------------------------------------------------------
+// 附录 A EBNF 解析
+// ---------------------------------------------------------------------------
+
+/** 提取附录 A 的 ```ebnf 围栏块正文 */
+export function extractEbnfBlock(doc: string): string {
+  const appendix = doc.indexOf("## 附录 A");
+  if (appendix < 0) throw new Error("规范文档缺少「## 附录 A」");
+  const m = doc.slice(appendix).match(/```ebnf\n([\s\S]*?)```/);
+  if (!m) throw new Error("附录 A 中找不到 ```ebnf 围栏块");
+  return m[1];
+}
+
+interface Chunk {
+  section: string;
+  sectionTitle: string;
+  lines: string[];
+}
+
+/** 把 EBNF 块切成"产生式块"：产生式起始行 + 续行 + 尾随注释行 */
+function chunkProductions(block: string): Chunk[] {
+  const chunks: Chunk[] = [];
+  let section = "";
+  let sectionTitle = "";
+  let current: Chunk | null = null;
+  const flush = () => {
+    if (current) chunks.push(current);
+    current = null;
+  };
+  for (const line of block.split("\n")) {
+    const banner = line.match(/^\(\*\s*=+\s*(A\.\d+)\s+([^=]+?)\s*=+\s*\*\)\s*$/);
+    if (banner) {
+      flush();
+      section = banner[1];
+      sectionTitle = banner[2].trim();
+      continue;
+    }
+    if (/^([A-Za-z][A-Za-z0-9]*)\s*=/.test(line)) {
+      flush();
+      current = { section, sectionTitle, lines: [line] };
+      continue;
+    }
+    current?.lines.push(line);
+  }
+  flush();
+  return chunks;
+}
+
+/**
+ * 扫描单个产生式块：分离 `(* *)` 注释与字符串字面量（"..." 与 '...' 两种定界），
+ * 返回去除注释后的文本。注释不嵌套；字面量内不含同名定界符（附录 A 现状如此）。
+ */
+function scanChunk(text: string): {
+  cleaned: string;
+  comments: string[];
+  literals: string[];
+} {
+  const comments: string[] = [];
+  const literals: string[] = [];
+  let cleaned = "";
+  let i = 0;
+  while (i < text.length) {
+    if (text.startsWith("(*", i)) {
+      const end = text.indexOf("*)", i + 2);
+      if (end < 0) throw new Error(`注释未闭合：${text.slice(i, i + 40)}...`);
+      comments.push(text.slice(i + 2, end).trim());
+      cleaned += " ";
+      i = end + 2;
+    } else if (text[i] === '"' || text[i] === "'") {
+      const quote = text[i];
+      const end = text.indexOf(quote, i + 1);
+      if (end < 0) throw new Error(`字面量未闭合：${text.slice(i, i + 40)}...`);
+      literals.push(text.slice(i + 1, end));
+      cleaned += ` "${text.slice(i + 1, end)}" `;
+      i = end + 1;
+    } else {
+      cleaned += text[i];
+      i += 1;
+    }
+  }
+  return { cleaned, comments, literals };
+}
+
+export function parseProductions(block: string): Production[] {
+  const productions: Production[] = [];
+  for (const chunk of chunkProductions(block)) {
+    const { cleaned, comments, literals } = scanChunk(chunk.lines.join("\n"));
+    const m = cleaned.match(/^\s*([A-Za-z][A-Za-z0-9]*)\s*=[\s\S]*?;\s*$/);
+    if (!m) {
+      throw new Error(
+        `产生式块解析失败（缺少「名字 = ... ;」结构）：${chunk.lines[0]?.slice(0, 60)}`,
+      );
+    }
+    productions.push({
+      name: m[1],
+      section: chunk.section,
+      sectionTitle: chunk.sectionTitle,
+      literals: [...new Set(literals)],
+      comments,
+      deferredAnnotated: comments.some((c) => /deferred/i.test(c)),
+    });
+  }
+  return productions;
+}
+
+// ---------------------------------------------------------------------------
+// 四方一致性校验 + 分析总装
+// ---------------------------------------------------------------------------
+
+const IDENT_LIKE = /^[A-Za-z][A-Za-z0-9]*$/;
+
+export function analyzeSpec(doc: string): GrammarAnalysis {
+  const specHash = createHash("sha256").update(doc).digest("hex").slice(0, 12);
+  const violations: string[] = [];
+  const notes: string[] = [];
+
+  const kw = parseKeywordTable(extractSection(doc, "### 1.2"));
+  const op = parseOperatorTable(extractSection(doc, "### 1.5"));
+  violations.push(...kw.violations, ...op.violations);
+
+  const productions = parseProductions(extractEbnfBlock(doc));
+  const names = new Set<string>();
+  for (const p of productions) {
+    if (names.has(p.name)) violations.push(`附录 A 产生式重名：${p.name}`);
+    names.add(p.name);
+  }
+
+  const keywordSet = new Set(kw.keywords.map((k) => k.word));
+  const operatorTokenSet = new Set(op.levels.flatMap((l) => l.operators.map((o) => o.token)));
+  // ScalarType 的字面量是内建类型名而非保留字，规则①正向检查时排除
+  const scalarLiterals = new Set(productions.find((p) => p.name === "ScalarType")?.literals ?? []);
+
+  // 规则①正向：EBNF 类标识符字面量 ⊆ §1.2 关键字表（豁免：内建类型名 + 上下文关键字白名单）
+  const referencedKeywords = new Set<string>();
+  for (const p of productions) {
+    for (const lit of p.literals) {
+      if (!IDENT_LIKE.test(lit)) continue;
+      if (keywordSet.has(lit)) {
+        referencedKeywords.add(lit);
+      } else if (!scalarLiterals.has(lit) && !CONTEXTUAL_LITERAL_WHITELIST.has(lit)) {
+        violations.push(
+          `规则①：EBNF 字面量 "${lit}"（产生式 ${p.name}）是标识符形态，但不在 §1.2 关键字表 / 内建类型 / 白名单中`,
+        );
+      }
+    }
+  }
+  // 规则①反向：§1.2 每个保留字都应在 EBNF 中被引用（白名单豁免见表头注释）
+  for (const { word } of kw.keywords) {
+    if (referencedKeywords.has(word)) continue;
+    const reason = KEYWORD_UNREFERENCED_WHITELIST.get(word);
+    if (reason) {
+      notes.push(`规则①豁免：保留字 "${word}" 未在 EBNF 中引用（${reason}）`);
+    } else {
+      violations.push(`规则①：§1.2 保留字 "${word}" 未在附录 A EBNF 中被任何产生式引用`);
+    }
+  }
+
+  // 规则②：EBNF 算符形态字面量 ⊆ §1.5 优先级表（豁免：标点白名单）
+  for (const p of productions) {
+    for (const lit of p.literals) {
+      if (IDENT_LIKE.test(lit)) continue;
+      if (operatorTokenSet.has(lit)) continue;
+      if (!PUNCTUATION_LITERAL_WHITELIST.has(lit)) {
+        violations.push(
+          `规则②：EBNF 算符字面量 "${lit}"（产生式 ${p.name}）不在 §1.5 优先级表 / 标点白名单中`,
+        );
+      }
+    }
+  }
+
+  // 规则③：deferred 产生式集合 ↔ tier 表
+  for (const p of productions) {
+    const whole = WHOLE_DEFERRED_PRODUCTIONS.has(p.name);
+    const partial = PARTIAL_DEFERRED_PRODUCTIONS.has(p.name);
+    const unannotated = B3_DEFERRED_UNANNOTATED.has(p.name);
+    if (p.deferredAnnotated && !whole && !partial) {
+      violations.push(
+        `规则③：产生式 ${p.name} 带 deferred 注释但未在 整体/部分 deferred 白名单登记（规范演进需人工分诊）`,
+      );
+    }
+    if (whole && !p.deferredAnnotated) {
+      violations.push(`规则③：白名单登记 ${p.name} 为整体 deferred，但附录 A 已无 deferred 注释（白名单过期）`);
+    }
+    if (unannotated) {
+      notes.push(`规则③登记：${p.name} 依附录 B.3 承诺记为 vnext（${B3_DEFERRED_UNANNOTATED.get(p.name)}）`);
+    }
+  }
+
+  const specs: ProductionSpec[] = productions.map((p) => ({
+    ...p,
+    tier: WHOLE_DEFERRED_PRODUCTIONS.has(p.name) || B3_DEFERRED_UNANNOTATED.has(p.name) ? "vnext" : "mvp",
+    keywords: p.literals.filter((l) => keywordSet.has(l)),
+    operators: p.literals.filter((l) => operatorTokenSet.has(l)),
+  }));
+
+  return {
+    specHash,
+    keywords: kw.keywords,
+    declaredKeywordTotal: kw.declaredTotal,
+    operatorLevels: op.levels,
+    declaredLevelTotal: op.declaredTotal,
+    productions: specs,
+    violations,
+    notes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 生成物序列化
+// ---------------------------------------------------------------------------
+
+const q = (s: string): string => JSON.stringify(s);
+
+const GENERATED_BANNER = (hash: string): string =>
+  [
+    "// ============================================================================",
+    "// 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）",
+    `// 真值源：${SPEC_DOC_REL}（sha256 前 12 位: ${hash}）`,
+    "// 重新生成：cd compiler && node src/jenny.ts grammar-sync",
+    "// 校验漂移：cd compiler && node src/jenny.ts grammar-check",
+    "// ============================================================================",
+    "",
+  ].join("\n");
+
+function generateSpecTable(a: GrammarAnalysis): string {
+  const out: string[] = [GENERATED_BANNER(a.specHash)];
+  out.push('/** 特性门禁层级：mvp = MVP 内实现；vnext = deferred 特性（feature_gate 数据源） */');
+  out.push('export type Tier = "mvp" | "vnext";');
+  out.push("");
+  out.push("export interface KeywordSpec {");
+  out.push("  readonly word: string;");
+  out.push("  readonly category: string;");
+  out.push("}");
+  out.push("");
+  out.push(`/** §1.2 保留关键字全集（${a.keywords.length} 个，逐一对齐规范表格行序） */`);
+  out.push("export const KEYWORDS: readonly KeywordSpec[] = [");
+  for (const k of a.keywords) out.push(`  { word: ${q(k.word)}, category: ${q(k.category)} },`);
+  out.push("];");
+  out.push("");
+  out.push('export type Associativity = "left" | "right" | "none";');
+  out.push("");
+  out.push("export interface OperatorSpec {");
+  out.push("  readonly token: string;");
+  out.push("  readonly deferred: boolean;");
+  out.push("}");
+  out.push("");
+  out.push("export interface OperatorLevel {");
+  out.push("  readonly level: number; // 1 = 最高优先级");
+  out.push("  readonly category: string;");
+  out.push("  readonly associativity: Associativity;");
+  out.push("  readonly note: string;");
+  out.push("  readonly operators: readonly OperatorSpec[];");
+  out.push("}");
+  out.push("");
+  out.push(`/** §1.5 运算符优先级与结合律全表（${a.operatorLevels.length} 级，高 → 低） */`);
+  out.push("export const OPERATOR_LEVELS: readonly OperatorLevel[] = [");
+  for (const lv of a.operatorLevels) {
+    out.push("  {");
+    out.push(`    level: ${lv.level},`);
+    out.push(`    category: ${q(lv.category)},`);
+    out.push(`    associativity: ${q(lv.associativity)} as Associativity,`);
+    out.push(`    note: ${q(lv.note)},`);
+    out.push(
+      `    operators: [${lv.operators.map((o) => `{ token: ${q(o.token)}, deferred: ${o.deferred} }`).join(", ")}],`,
+    );
+    out.push("  },");
+  }
+  out.push("];");
+  out.push("");
+  out.push("export interface ProductionSpec {");
+  out.push("  readonly name: string;");
+  out.push("  readonly section: string; // 附录 A 小节号");
+  out.push("  readonly sectionTitle: string;");
+  out.push("  readonly tier: Tier;");
+  out.push("  readonly keywords: readonly string[]; // 引用的 §1.2 关键字");
+  out.push("  readonly operators: readonly string[]; // 引用的 §1.5 算符 token");
+  out.push("  readonly literals: readonly string[]; // 引用的全部字符串字面量");
+  out.push("  readonly deferredAnnotated: boolean; // 产生式注释含 deferred 字样");
+  out.push("}");
+  out.push("");
+  out.push(`/** 附录 A 产生式清单（共 ${a.productions.length} 条，按 EBNF 出现顺序） */`);
+  out.push("export const PRODUCTIONS: readonly ProductionSpec[] = [");
+  for (const p of a.productions) {
+    out.push("  {");
+    out.push(`    name: ${q(p.name)},`);
+    out.push(`    section: ${q(p.section)},`);
+    out.push(`    sectionTitle: ${q(p.sectionTitle)},`);
+    out.push(`    tier: ${q(p.tier)} as Tier,`);
+    out.push(`    keywords: [${p.keywords.map(q).join(", ")}],`);
+    out.push(`    operators: [${p.operators.map(q).join(", ")}],`);
+    out.push(`    literals: [${p.literals.map(q).join(", ")}],`);
+    out.push(`    deferredAnnotated: ${p.deferredAnnotated},`);
+    out.push("  },");
+  }
+  out.push("];");
+  out.push("");
+  out.push("/** 特性 tier 表：产生式名 → 门禁层级（feature_gate 的数据源） */");
+  out.push("export const FEATURE_TIERS: Readonly<Record<string, Tier>> = Object.fromEntries(");
+  out.push("  PRODUCTIONS.map((p) => [p.name, p.tier]),");
+  out.push(");");
+  out.push("");
+  return out.join("\n");
+}
+
+function generateChecklist(a: GrammarAnalysis): string {
+  const vnext = a.productions.filter((p) => p.tier === "vnext");
+  const out: string[] = [
+    "# GRAMMAR_CHECKLIST —— 语法特性实现清单",
+    "",
+    "> **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成；",
+    `> 真值源：\`${SPEC_DOC_REL}\`（sha256 前 12 位: ${a.specHash}）。`,
+    "> 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`。",
+    "",
+    `- 产生式总数：**${a.productions.length}**（附录 A 全量）`,
+    `- 关键字：**${a.keywords.length}** 个（§1.2）；运算符优先级：**${a.operatorLevels.length}** 级（§1.5）`,
+    `- vnext（deferred）产生式：${vnext.map((p) => `\`${p.name}\``).join("、") || "（无）"}`,
+    "- 实现状态八列在 C1.1 阶段全部为 ⬜；随 C1.2–C4 切片推进由生成器按注册表实测刷新。",
+    "",
+  ];
+  let section = "";
+  for (const p of a.productions) {
+    if (p.section !== section) {
+      section = p.section;
+      out.push(`## ${p.section} ${p.sectionTitle}`);
+      out.push("");
+      out.push(
+        "| 产生式 | EBNF 对齐 | tier | Lexer | Parser | Printer | Desugar | TypeCheck | Ownership | Codegen | 正反例 | 验证 |",
+      );
+      out.push("| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |");
+      out.push("");
+    }
+    // 表内空行保持一行一产生式；markdown 表格行之间不留空行
+    out.pop();
+    out.push(
+      `| \`${p.name}\` | ✅ | ${p.tier} | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |`,
+    );
+    out.push("");
+  }
+  out.push("## 已知留白与白名单（ebnf_sync 内置，附规范出处）");
+  out.push("");
+  for (const [word, reason] of KEYWORD_UNREFERENCED_WHITELIST) {
+    out.push(`- 保留字 \`${word}\` 未在 EBNF 引用（${reason}）`);
+  }
+  out.push(
+    `- 上下文关键字 / 词法示意字面量（非 §1.2 保留字）：${[...CONTEXTUAL_LITERAL_WHITELIST].map((c) => `\`${c}\``).join(" ")}`,
+  );
+  for (const [name, reason] of B3_DEFERRED_UNANNOTATED) {
+    out.push(`- \`${name}\`：${reason}`);
+  }
+  for (const [name, reason] of PARTIAL_DEFERRED_PRODUCTIONS) {
+    out.push(`- \`${name}\` 部分 deferred：${reason}`);
+  }
+  out.push("");
+  return out.join("\n");
+}
+
+function generateRegistry(a: GrammarAnalysis, featureDirs: readonly string[]): string {
+  const out: string[] = [GENERATED_BANNER(a.specHash)];
+  out.push('import type { SyntaxFeature } from "./feature.ts";');
+  out.push("");
+  if (featureDirs.length === 0) {
+    out.push("// 当前 syntax/ 下无特性模块（C1.1 切片只建骨架）。");
+    out.push("// 新增特性 = 建 syntax/<feature>/index.ts 并导出 `export const feature: SyntaxFeature`，");
+    out.push("// 然后跑 `node src/jenny.ts grammar-sync` 重新生成本注册表，骨架 0 行改动。");
+  } else {
+    for (const dir of featureDirs) {
+      out.push(`import { feature as feature_${dir.replaceAll("-", "_")} } from "./${dir}/index.ts";`);
+    }
+  }
+  out.push("");
+  out.push("/** 特性总表（静态聚合，保留判别联合 + assertNever 穷尽锁） */");
+  out.push("export const features: readonly SyntaxFeature[] = [");
+  for (const dir of featureDirs) out.push(`  feature_${dir.replaceAll("-", "_")},`);
+  out.push("];");
+  out.push("");
+  out.push("/** 按特性名索引（与语法表产生式名一一对应） */");
+  out.push("export const featureByName: ReadonlyMap<string, SyntaxFeature> = new Map(");
+  out.push("  features.map((f) => [f.name, f]),");
+  out.push(");");
+  out.push("");
+  return out.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// 注册表扫描 + 生成 / 校验入口
+// ---------------------------------------------------------------------------
+
+/** 扫描 syntax/<feature>/index.ts 特性模块目录（字典序，保证生成确定性） */
+export function scanFeatureDirs(root: string): string[] {
+  const dir = join(root, SYNTAX_DIR_REL);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => {
+      try {
+        return statSync(join(dir, name)).isDirectory() && existsSync(join(dir, name, "index.ts"));
+      } catch {
+        return false;
+      }
+    })
+    .sort();
+}
+
+export function generateArtifacts(root: string): Map<string, string> {
+  const doc = readFileSync(join(root, SPEC_DOC_REL), "utf8");
+  const analysis = analyzeSpec(doc);
+  return new Map([
+    [SPEC_TABLE_REL, generateSpecTable(analysis)],
+    [CHECKLIST_REL, generateChecklist(analysis)],
+    [REGISTRY_REL, generateRegistry(analysis, scanFeatureDirs(root))],
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// 行级 diff（LCS，供 drift 报告）
+// ---------------------------------------------------------------------------
+
+export function diffLines(expected: string, actual: string, context = 2): string[] {
+  const a = expected.split("\n");
+  const b = actual.split("\n");
+  // LCS 动态规划（生成物 ≤ 千行，O(n·m) 可接受）
+  const n = a.length;
+  const m = b.length;
+  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const ops: { tag: " " | "-" | "+"; line: string }[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      ops.push({ tag: " ", line: a[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      ops.push({ tag: "-", line: a[i] });
+      i++;
+    } else {
+      ops.push({ tag: "+", line: b[j] });
+      j++;
+    }
+  }
+  while (i < n) ops.push({ tag: "-", line: a[i++] });
+  while (j < m) ops.push({ tag: "+", line: b[j++] });
+  // 只保留差异附近 context 行
+  const keep = new Array<boolean>(ops.length).fill(false);
+  ops.forEach((op, k) => {
+    if (op.tag !== " ") {
+      for (let t = Math.max(0, k - context); t <= Math.min(ops.length - 1, k + context); t++) {
+        keep[t] = true;
+      }
+    }
+  });
+  const out: string[] = [];
+  let skipped = false;
+  ops.forEach((op, k) => {
+    if (keep[k]) {
+      out.push(`${op.tag} ${op.line}`);
+      skipped = false;
+    } else if (!skipped) {
+      out.push("  ...");
+      skipped = true;
+    }
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// sync / check
+// ---------------------------------------------------------------------------
+
+export function syncArtifacts(root: string): { written: string[] } {
+  const artifacts = generateArtifacts(root);
+  const written: string[] = [];
+  for (const [rel, content] of artifacts) {
+    const abs = join(root, rel);
+    if (existsSync(abs) && readFileSync(abs, "utf8") === content) continue; // 幂等：无变化不重写
+    writeFileSync(abs, content);
+    written.push(rel);
+  }
+  return { written };
+}
+
+export interface CheckResult {
+  ok: boolean;
+  problems: string[];
+  notes: string[];
+}
+
+export function checkArtifacts(root: string): CheckResult {
+  const problems: string[] = [];
+  const doc = readFileSync(join(root, SPEC_DOC_REL), "utf8");
+  const analysis = analyzeSpec(doc);
+  problems.push(...analysis.violations);
+  const artifacts = generateArtifacts(root);
+  for (const [rel, expected] of artifacts) {
+    const abs = join(root, rel);
+    if (!existsSync(abs)) {
+      problems.push(`生成物缺失：${rel}（跑 grammar-sync 生成）`);
+      continue;
+    }
+    const actual = readFileSync(abs, "utf8");
+    if (actual !== expected) {
+      problems.push(
+        `生成物漂移：${rel}\n${diffLines(expected, actual).slice(0, 60).join("\n")}`,
+      );
+    }
+  }
+  return { ok: problems.length === 0, problems, notes: [...analysis.notes] };
+}
+
+/** 供测试与调试：当前工作区相对路径清单 */
+export function artifactPaths(root: string): string[] {
+  return [...generateArtifacts(root).keys()].map((p) => relative(root, join(root, p)));
+}
