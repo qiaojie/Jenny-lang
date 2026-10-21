@@ -96,7 +96,19 @@
 
 **结论**：core/ 四卷复审闭环，可进入 surface/ 层誊写。
 
-## 8. 下一步
+## 8. surface/（L1）誊写与 M0 收口（同日第五批）
 
-- ~~M0 中期复审~~（已完成，见 ## 7 与 `docs/design/mvp/tests/m0_midterm_review.md`）；
-- 启动 `surface/`（L1 语义表面层）誊写，M0 准出后进入 M1（编译器切片）。
+**选材与切分**：旧 03 卷（语法/控制流/闭包）→ `surface/01`；旧 09 卷（蓝图双区/契约/盲测）+ 旧 12 卷 §1–§3/§6（包管理/能力沙箱）→ `surface/02`；`*T` 创建 API 缺口 + 旧 02 卷 API 表面 → `surface/03`。另建 `specs/README.md` 索引。
+
+**关键实现决策**：
+
+1. **新 effect 模型贯穿 surface/02**：旧 09/12 卷示例中的 `effects [...]` 签名子句全删；grant 只出现在 `Tapestry.toml`；E0503 并入 E0204；契约（requires/ensures/invariant）验证方式按 Q2 裁定写明为"Debug 运行期断言 + 诊断报告"两阶段迭代，Release 可关。
+2. **闭包砍栈轨道以外**：`surface/01` 只留 `fn[...]` 三种捕获（`[v]`/`[mut v]`/`[copy k]`），`[own p]` 与 *fn/^fn 、旧公理三随堆闭包 deferred；EBNF 补全落地 S2-PATCH-7（MaskStmt/UncheckStmt/CatchExpr/??/ClosureLit/GuardStmt），`.await`/`try` 不预留。
+3. **补齐 `*T` 创建 API**（## 5 遗留缺口）：分配字面量 `val p = *Packet { ... }`（`jn_alloc_box` + 字段初始化），与 core/02 §2.5 消费式解壳/出口析构闭环；OOM 错误化 deferred。
+4. **RingBuffer 范例 MVP 化**：`usize` → `i64`（S1-PATCH-1）、去 `effects`、去 `c_raw` FFI 依赖。
+
+**M0 准出自检**：core/ 四卷 + surface/ 三卷 + 索引齐备；中期复审 F1–F9 闭环；规范层交付物完整。剩余 M0 事项：无。
+
+## 9. 下一步
+
+- M1 编译器切片（类型 + 所有权，对应计划里程碑表）。
