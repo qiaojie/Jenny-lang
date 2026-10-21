@@ -134,3 +134,15 @@
 
 - vNext 四卷纸面推演（复用六步方法论，重点：卷 01 里氏推导集子集律跨模块场景、卷 02 §1.4 两阶段取消、卷 03 五场景 dry-run 骨架）；
 - M1 编译器切片（类型 + 所有权，对应 MVP 计划里程碑表）——vNext 卷不阻塞。
+
+## 12. 编译器重构立项（同日第七批）
+
+**起因**：用户裁定——先用完整 EBNF 解析（deferred 特性先不实现）；按旧 14 卷的表驱动架构迭代编译器；归档原型不复活，按新架构全新实现。
+
+**评估结论**（详见 [`docs/plan/compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md) §1）：14 卷四法则全部成立，需三处按 MVP 裁定改写——① 真值源方向反转：vNext 00 附录 A EBNF 为唯一真值源，`ebnf_sync.ts` 机械解析 EBNF 生成/校验语法表（收口 Q9）；② effect 校验器改推导器（推导制 + 产物元数据 + 6 标签）；③ 准出基线从已归档的 89 模块改为 seed_10 + 规范正反例语料。
+
+**核心机制**：产生式级特性门禁（Feature Gate）——语法表每条产生式带 `tier: "mvp" | "vnext"`，Parser 全量解析，独立 `feature_gate.ts` Pass 对 vnext 节点报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`（码号提议待落锤）；特性毕业 = 翻 tier + `assertNever` 穷尽锁标出待补分支。
+
+**随立项落锤的两项语法裁定**（回填 [`next/specs/00`](../design/next/specs/00_syntax_and_control_flow.md)）：优先级层级矛盾按 EBNF 分层（§1.5 表修订为 14 级：`&&`(10) > `||`(11) > `??`(12) > `|>`(13)）；`match` 臂分隔符 = `->`。附录 A EBNF 层级核验一致（`LogicOrExpr = LogicAndExpr { "||" ... }`、`PipeExpr = NullCoalesceExpr { "|>" ... }`）。
+
+**里程碑**：C1 前端（四切片：语法表+ebnf_sync → lexer+fence → rd_parser+surface_ast → printer+feature_gate）→ C2 语义底座（M1）→ C3 视图与后端（M2）→ C4 错误与副作用（M3）→ C5 门禁基准（M4）。技术栈 TypeScript on Node v24.15.0 原生 TS、零外部依赖；新代码落 `compiler/src/`。
