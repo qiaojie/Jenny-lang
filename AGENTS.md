@@ -10,7 +10,7 @@
 1. **[`MEMORY.md`](./MEMORY.md)** & **[`ROADMAP.md`](./ROADMAP.md)**：了解当前所处的演进阶段（Stage 0 ~ Stage 4）、里程碑完成状态、已锁定的核心设计决策与本地工具链路径。
 2. **[`docs/design/哲学与总纲.md`](./docs/design/哲学与总纲.md)**：理解 Jenny 的六大核心架构法则（`.jni` 文学化蓝图与 `.jn` 分离、一等公民契约、三态参数模式、Token 经济学、防膨胀构建、PL-LLM 联合演进）。
 3. **[`docs/design/演进路线与最小验证集.md`](./docs/design/演进路线与最小验证集.md)**：明确当前阶段的 In-Scope 特性子集与准出指标（Gate Criteria），严禁跨阶段过度工程化。
-4. **[`docs/design/specs/00_index_and_overview.md`](./docs/design/specs/00_index_and_overview.md)**：按需查阅 01 ~ 11 分卷详细语言规范。
+4. **语言规范入口（2026-10-21 起）**：现行规范为 [`docs/design/mvp/specs/`](./docs/design/mvp/specs/) 下的 **MVP（最小可验证核心）规范**（誊写撰写中，实施计划见 [`docs/plan/mvp_minimal_verifiable_plan.md`](./docs/plan/mvp_minimal_verifiable_plan.md)）；旧 v2.0 全套 17 分卷已归档冻结为只读证据存档（[`docs/design/archive/v2.0/specs/00_index_and_overview.md`](./docs/design/archive/v2.0/specs/00_index_and_overview.md)），仅作历史查证，严禁当作现行规范引用或修改。
 
 ---
 
@@ -63,7 +63,7 @@
 3. **保持 `MEMORY.md` 实时更新**：
    * 每当完成一个里程碑、拍板一项新的语言设计调整、或跑出一组新的基准实验数据后，Agent 必须主动将关键结论更新至 [`MEMORY.md`](./MEMORY.md)。
 4. **保持规范文档一致性**：
-   * 若语言特性发生演进，必须同步更新 `docs/design/specs/` 下对应的分卷文档以及 `00_index_and_overview.md`，绝不允许文档间出现互相矛盾的旧语法。
+   * 若语言特性发生演进，必须同步更新 `docs/design/mvp/specs/` 下对应的规范文档（归档目录 `docs/design/archive/` 为只读证据存档，严禁修改），绝不允许文档间出现互相矛盾的旧语法。
 5. **仓库内 Markdown 链接一律使用相对路径**：
    * 在项目仓库内落盘的所有 `.md` 文档（如 `README.md`、`AGENTS.md`、`MEMORY.md`、`docs/**/*.md`）中，文档间引用**必须使用标准相对路径**（如 `./docs/design/哲学与总纲.md` 或 `../plan/stage0_jenny_nano_plan.md`），**严禁在仓库 `.md` 文件内写入 `file:///f:/...` 本机绝对路径或 URL 编码的乱码文件名**，以保证 Git 仓库跨平台与 GitHub/GitLab 渲染的可移植性（仅在对话框聊天回复中才使用 IDE 要求的 `file:///` 链接）。
 6. **对外开源仓库 (`public/`) 全英文工作语言与 `docs/zh/` 双语归档铁律**：

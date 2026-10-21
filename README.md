@@ -61,7 +61,7 @@ jenny/
 ├── docs/                      # 全项目文档中心
 │   ├── roadmap/               # 按版本号管理的详细路线图 (roadmap_v0.1.md, roadmap_v0.2.md)
 │   ├── paper/                 # 学术论文中英双版与独立同行审稿档案
-│   ├── design/                # 顶层架构设计与语言规范文档 (specs/00 ~ 11)
+│   ├── design/                # 顶层架构设计与语言规范 (现行 MVP 规范: mvp/specs/；旧 v2.0 归档: archive/v2.0/)
 │   ├── plan/                  # 各阶段开工前的研发计划文档
 │   ├── log/                   # 开发过程日志与技术决策记录
 │   └── tests/                 # 测试用例矩阵、基准实测数据与验收报告
@@ -83,7 +83,7 @@ jenny/
 * **[《全局版本演进路线图总索引 (`v0.1 -> v1.0`)》](./ROADMAP.md)** · **[`v0.1` 归档](./docs/roadmap/roadmap_v0.1.md)** · **[`v0.2 (Jenny-Std)` 路线图](./docs/roadmap/roadmap_v0.2.md)**
 * **[《Jenny 语言设计宪章与 AI 原生架构总纲》](./docs/design/哲学与总纲.md)**
 * **[《渐进式实证演进方案与最小验证集》](./docs/design/演进路线与最小验证集.md)**
-* **[《规范总纲与 v2.0 全景代码展示》](./docs/design/specs/00_index_and_overview.md)**
+* **[《规范总纲与 v2.0 全景代码展示》](./docs/design/archive/v2.0/specs/00_index_and_overview.md)**（⚠️ 已归档冻结的历史版本；现行 MVP 规范见 [`docs/design/mvp/specs/`](./docs/design/mvp/specs/)，撰写中）
 
 ### 📋 `v0.1` 内部阶段计划、日志与测试验收 (`docs/{plan,log,tests}/`)
 * **Stage 0 (`v0.1.0-alpha1 Jenny-Nano`)**：[Plan](./docs/plan/stage0_jenny_nano_plan.md) · [Log](./docs/log/2026-10-17_stage0_execution_log.md) · [Acceptance Tests](./docs/tests/stage0_acceptance_criteria.md)
