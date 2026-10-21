@@ -155,3 +155,13 @@
 2. **可插拔语法特性**：新增特性不改骨架、只插 TS 文件。设计权衡——运行时动态 `import()` 插件会击穿法则四 `assertNever` 穷尽锁，故采用**生成式注册表**：`syntax/<feature>/index.ts` 导出统一 `SyntaxFeature` 接口（tokens/prattHooks/declParser/stmtParser/desugar/typecheck/ownership/codegen/corpusDir），`ebnf_sync` 扫描生成 `syntax/index.gen.ts` 静态注册表；骨架纯查表分发、零特性硬编码；文件级动态 + 类型级静态。明确非目标：不做运行时热插拔；特性模块间禁止互相 import。接口自身也数据驱动演进——C1 只实现前四个钩子，其余随 C2/C3 按需加入。
 
 已更新 [`compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md) §3.1/§3.2/§5/§7。
+
+## 14. C1.1 语法真值源闭环落地（同日第九批）
+
+**交付**：`compiler/src/grammar/ebnf_sync.ts`（839 行：EBNF/Markdown 机械解析 + 四方一致性校验 + 生成物序列化 + LCS diff）、`jenny.ts` CLI（`grammar-sync`/`grammar-check`）、生成物三件（`jenny_grammar.spec.ts` 1249 行 = 54 关键字 + 14 级算符 + 104 产生式 + tier 表；`GRAMMAR_CHECKLIST.md` 167 行八列状态全 ⬜；`syntax/index.gen.ts` 空注册表骨架）+ `syntax/feature.ts` 接口 + `tests/grammar/` 11 个正反例。
+
+**验收实测**：sync→check exit 0；二次 sync 幂等零 diff；篡改语法表/规范 §1.2/§1.5/EBNF deferred 注释四类反例全部检出并点名；11/11 自检通过。
+
+**两阶段迭代首次闭环**（实现摩擦 → 规范回填）：`ebnf_sync` 检出 7 项规范文本问题，其中 3 项机械性缺口已当场回填 vNext 00（DelegateClause 补 deferred 行内注释、§1.5 第 2 级 `^` 的 deferred 标注移入算符列、ScalarType 尾注措辞统一为 deferred），回填后白名单同步销项（B3_DEFERRED_UNANNOTATED 与 OPERATOR_DEFERRED_SUPPLEMENT 清空——绊线机制验证有效）；2 项设计性问题登记为卷 00 附录 B.2 待裁定 2/3（`Self` 关键字引用点缺失、上下文关键字设计意图确认与登记小节）；其余为解析器兼容性留白。
+
+**C1.1 准出**：✅。下一步 C1.2（lexer + fence_extractor）。
