@@ -150,24 +150,24 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
 | `Env` | 能力 | 环境变量、进程环境 | grant 边界 |
 | `Process` | 能力 | 子进程创建/管理 | grant 边界 |
 | `IO` | 能力 | 标准输入输出、系统时钟等其余非确定性外部交互 | grant 边界 |
-| `Unsafe` | 可消解 | 解引用裸 C 指针、`get_unchecked`/`set_unchecked`、调外部裸 C 函数 | `mask [Unsafe]` + 证明义务（§5.3） |
+| `Unsafe` | 可消解 | 解引用裸 C 指针、调外部裸 C 函数（下标免检由 `uncheck` 围栏承载，见 §5.3） | `mask [Unsafe]` 圈定 + 资源零逃逸义务（§5.3） |
 
 **已删除/降级**：`Mutate`（由 `mut`/所有权系统承载，S2-PATCH-5 方案 a）、`Async`（由函数种类承载，随并发 deferred）、`Parallel`（由类型域承载，随并发 deferred）、`AllocNative`/`AllocGC`（降级为推导诊断事实）。`Sync` 随并发整体 deferred，回归时走三层诊断架构（附录 B）。
 
 **纯函数**：推导集为空的函数即观测纯函数，编译器可据此做常量折叠/缓存等优化；纯度无需用户声明。
 
-### 5.3 `mask [Unsafe]` 与朴素 BoundsProver（L0 证明义务）
+### 5.3 `uncheck` 免检围栏、`mask [Unsafe]` 与朴素 BoundsProver（L0 证明义务）
 
-`mask [Unsafe]` 在**函数头**或**局部块**上显式圈定不安全操作的作用域，阻断 `Unsafe` 向上推导传播；它不是静默关闭检查，而是附带编译期证明义务：
+**`uncheck(seq1, ..., seqN)` 免检围栏**是边界免检的专用形态——语句块级，显式列出免检对象集合：
 
 ```jenny
 pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
     var acc: i64 = 0
-    mask [Unsafe] {
+    guard n <= buf.len else { return acc }   // guard 公理：n <= buf.len
+    uncheck(buf) {
         var i: i64 = 0
         while i < n {                        // guard 路径公理：循环条件 i < n
-            guard n <= buf.len else { return acc }  // guard 公理：n <= buf.len
-            acc = acc + buf.get_unchecked(i) // 区间代数：0 <= i < n <= buf.len ✅
+            acc = acc + buf[i]               // 免检脱糖：0 <= i < n <= buf.len ✅
             i = i + 1
         }
     }
@@ -175,10 +175,18 @@ pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
 }
 ```
 
-- **证明器能力边界（朴素版，不上 SMT）**：仅两类公理——(a) **guard 路径公理**：支配当前程序点的 `guard c else` / `if c` / 循环条件中的比较谓词作为已知事实注入；(b) **线性区间代数**：整型变量的常量区间沿赋值与 `+`/`-` 传播，校验下界（`>= 0`）、上界（`< len`）与加减溢出；
-- **证明失败即编译错误 `E0711_UNPROVEN_BOUNDS_CONTAINMENT`**：输出**具体越界反例**（如 "`i = n` 时 `get_unchecked(i)` 可能越界：`n` 无上界约束"）与 fix_recipe（补 `guard` / 改用默认下标 `buf[i]` 走运行期检查）；
-- **与两阶段迭代的衔接**：`mask [Unsafe]` 之外，默认下标 `buf[i]` 始终走运行期边界检查（core/01 下标三级模型）；证明器只服务于 `get_unchecked` 热路径的合法性，证明不了就退回默认下标，**不存在"必须证明才能编译"的编码路径**；
-- `mask` 块内获取的资源（裸指针、锁守卫等）严禁逃逸出作用域（逃逸即编译错误）。
+**围栏规则**：
+
+1. **列出集合 = 证明义务全集**：围栏内对列出序列的每次下标访问，编译器（朴素 BoundsProver）必须证明在界内；证明通过则脱糖为白盒免检原语 `get_unchecked`，且**不向函数推导集引入 `Unsafe`**（证明即消解）；
+2. **证明失败即编译错误 `E0711_UNPROVEN_BOUNDS_CONTAINMENT`**：输出具体越界反例与 fix_recipe（补 `guard` / 改用围栏外受检下标 `seq[i]`），**不回退运行期检查**——免检是显式契约，编译器不替用户含糊；
+3. **围栏内列出序列结构冻结**：禁 `push`/`remove`/`clear`/`own`/`mut`（违例报 `E0202` 围栏变体）——`len` 不变式是全部证明的前提；
+4. **未列出的序列照常被检**，与围栏外 `seq[i]` 语义一致。
+
+**证明器能力边界（朴素版，不上 SMT）**：仅两类公理——(a) **guard 路径公理**：支配当前程序点的 `guard c else` / `if c` / 循环条件中的比较谓词作为已知事实注入；(b) **线性区间代数**：整型变量在 **`i64` 域**内的常量区间沿赋值与 `+`/`-` 传播，校验下界（`>= 0`）与上界（`< len`）；遇可能溢出的中间运算按证明失败保守处理。
+
+**`mask [Unsafe]`** 保留给下标免检以外的 `Unsafe` 操作（解引用裸 C 指针、调外部裸 C 函数），函数头或块级圈定，阻断 `Unsafe` 向上推导；`mask` 块内获取的资源（裸指针等）严禁逃逸出作用域（逃逸即编译错误）。
+
+**与两阶段迭代的衔接**：`uncheck` 围栏之外，默认下标 `seq[i]` 始终走运行期边界检查（core/01 下标三级模型）；证明器只服务免检热路径的合法性，证明不了就退回受检下标，**不存在"必须证明才能编译"的编码路径**。
 
 ---
 
@@ -212,8 +220,13 @@ res catch err {
 fn leak() { net::get("...") }                    // 拒：推导含 Net，grant 未授予
 
 // ❌ 反例 5：证明义务不满足（E0711，附反例）
-mask [Unsafe] {
-    val x = buf.get_unchecked(i)                 // 拒：i 无 < buf.len 的支配 guard
+uncheck(buf) {
+    val x = buf[i]                               // 拒：i 无 < buf.len 的支配 guard
+}
+
+// ❌ 反例 6：围栏内结构修改（E0202 围栏变体）
+uncheck(v) {
+    v.push(own e)                                // 拒：len 不变式是证明前提
 }
 ```
 
@@ -227,7 +240,7 @@ mask [Unsafe] {
 | Effect 模型 | 全量推导 + 模块边界 `allow_effects` grant；签名无 `effects` 子句 | M4 实测：推导诊断 Heal@k 与误报率回填评估 |
 | 标签集 | 6 个（5 能力 + `Unsafe`）；`AllocNative`/`AllocGC` 为推导事实 | 并发回归时评审 `Sync` 接入 |
 | BoundsProver | 朴素版（guard 路径公理 + 线性区间代数），不上 SMT；E0711 带反例 | 误拒率实测后评估是否引入更强求解 |
-| 默认下标 | 运行期边界检查（两阶段迭代），证明器只管 `get_unchecked` | —（公理，不可回撤） |
+| 默认下标 | 运行期边界检查（两阶段迭代），证明器只管 `uncheck` 围栏内的免检访问 | —（公理，不可回撤） |
 
 ## 附录 B：与 deferred 特性的接口（回归时的衔接承诺）
 
