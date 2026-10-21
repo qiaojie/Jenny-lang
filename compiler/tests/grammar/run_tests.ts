@@ -28,8 +28,8 @@ async function test(name: string, fn: () => void | Promise<void>): Promise<void>
 
 // ---- 正例 1：真值源解析统计量（对齐 §1.2 / §1.5 / 附录 A） ------------------
 const analysis = analyzeSpec(doc);
-await test("附录 A 解析出 105 条产生式", () => {
-  assert.equal(analysis.productions.length, 105);
+await test("附录 A 解析出 106 条产生式", () => {
+  assert.equal(analysis.productions.length, 106);
 });
 await test("§1.2 关键字表 = 54 项，且与标题声明数一致", () => {
   assert.equal(analysis.keywords.length, 54);

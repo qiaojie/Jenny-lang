@@ -108,12 +108,12 @@ C1 拆四个递增切片，每片可独立验收：
 3. **C1.3** `rd_parser.ts` + `surface_ast.ts` + `syntax/` 首批特性模块（骨架只消费注册表；全量 EBNF → Surface AST）；
 4. **C1.4** `ast_printer.ts` + `feature_gate.ts` + C1 准出验收（往返恒等 + 门禁正反例 + seed_10 全解析 + `grammar-check` 零漂移）。
 
-**seed_10 迁移预判（C1.2 后实扫，20 个 `.jn`/`.jni` 文件）**：现行语法漂移三类——`usize` 9 文件（MVP 已统一 `i64`）、`invariant { }` 块形式 10 文件（附录 A 仅 `InvariantClause = "invariant" Expr` 单表达式形式）、`pub enum XxxError` 11 文件（MVP 铁律：错误类型必须 `pub error`）。**待裁定**：`invariant` 块形式高频出现（10/20），证明它是自然创作形态——建议附录 A 增补 `InvariantBlock = "invariant" , "{" , { Expr } , "}"` 表面糖（去糖为合取式），而非迁移 10 个文件；`usize`/`pub error` 两类按 MVP 裁定迁移源文件（C1.4 借 `ast_printer` 验证迁移后往返恒等）。
+**seed_10 迁移预判（C1.2 后实扫，20 个 `.jn`/`.jni` 文件）**：现行语法漂移三类——`usize` 9 文件（MVP 已统一 `i64`）、`invariant { }` 块形式 10 文件、`pub enum XxxError` 11 文件（MVP 铁律：错误类型必须 `pub error`）。**已裁定（2026-10-21，C1.4 前置落锤）**：`invariant` 块形式高频出现（10/20），证明它是自然创作形态——附录 A 已增补 `InvariantBlock = "invariant" , "{" , { Expr } , "}"` 表面糖（语义 = 各表达式合取，产生式总数 105→106），不迁移该形态；`usize`/`pub error` 两类按 MVP 裁定迁移源文件（C1.4 借 `ast_printer` 验证迁移后往返恒等）。
 
 ## 6. 待裁定项
 
 1. ~~vNext 00 卷两个 `【待裁定】`~~ **已裁定落锤（2026-10-21）**：优先级层级矛盾按 EBNF 分层（`&&` 紧于 `||`、`??` 紧于 `|>`，§1.5 表已修订为 14 级）；`match` 臂分隔符 = `->`（与 MVP core/02 一致，与闭包单行体 `=>` 区分）。两项已回填 [`next/specs/00`](../design/next/specs/00_syntax_and_control_flow.md) §1.5/§5.2/附录 B；
-2. **E0109 码号**：deferred 门禁诊断的码号与措辞（`E0109_DEFERRED_FEATURE_NOT_IN_MVP` 提议，C1.4 前落锤）；
+2. ~~**E0109 码号**~~ **已裁定（2026-10-21）**：deferred 门禁诊断 = **`E0109_DEFERRED_FEATURE_NOT_IN_MVP`**，`fix_recipe` 指明替代写法或 deferred 状态；
 3. **`@spin` 扩展器排期**：MVP 计划保留现有 `format` 等扩展，但新编译器无任何 `@spin` 实现积累；建议 C4 后单独评审（本计划不含）。
 
 ## 7. 风险

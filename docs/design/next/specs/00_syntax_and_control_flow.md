@@ -418,10 +418,11 @@ ErrorVariant    = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
 EnumDecl        = [ Visibility ] , "enum" , Ident , [ TypeParams ] , "{" , EnumVariant , { ( "," | "\n" ) , EnumVariant } , "}" ;
 EnumVariant     = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
 StructDecl      = [ AttributeList ] , [ Visibility ] , "struct" , Ident , [ TypeParams ] , "{" ,
-                  { FieldDecl | InvariantClause | DelegateClause } , "}" ;
+                  { FieldDecl | InvariantClause | InvariantBlock | DelegateClause } , "}" ;
 FieldDecl       = [ Visibility ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
 FieldList       = FieldDecl , { "," , FieldDecl } ;
 InvariantClause = "invariant" , Expr ;
+InvariantBlock  = "invariant" , "{" , { Expr } , "}" ;   (* 块形式 = 各表达式之合取；C1.4 前置裁定：seed_10 实扫 10/20 文件使用块形式，为自然创作形态 *)
 DelegateClause  = "delegate" , TypePath , "to" , "self" , "." , Ident ;   (* deferred：随 next/01 卷回归，见附录 B.3 *)
 TraitDecl       = [ Visibility ] , "trait" , Ident , [ TypeParams ] , "{" ,
                   { AssocTypeDecl | TraitMethodDecl } , "}" ;
