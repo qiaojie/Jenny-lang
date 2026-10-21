@@ -1,0 +1,21 @@
+# Jenny vNext 规范索引（deferred 特性回归目标文本）
+
+> **计划**：[`docs/plan/vnext_specs_plan.md`](../../../plan/vnext_specs_plan.md)
+> **定位**：本目录是 **vNext 候选规范**——MVP deferred 特性（见 [MVP 计划 §3.2](../../../plan/mvp_minimal_verifiable_plan.md)）回归时的目标文本，是**评审与纸面推演对象，不是实现依据**。MVP 准出前编译器不实现本目录任何超出 [`../mvp/specs/`](../mvp/specs/) 的特性。
+> **方法论**：与 MVP 同誊写纪律——v2.0 归档卷（[`../archive/v2.0/`](../../archive/v2.0/)）为只读证据，GAP 清单内段落禁止原样搬运，改写处加脚注"原设计／改写理由"，L2 性能措辞一律"目标值（待实测）"。
+> **推演产出**：落 `docs/design/next/tests/`（下一轮任务，尚未开始）。
+
+## 卷目
+
+| 卷 | 内容 | 关键裁定 |
+| :--- | :--- | :--- |
+| [00_syntax_and_control_flow.md](./00_syntax_and_control_flow.md) | 完整词法 / 54 关键字 / 12 级优先级 / 完整 EBNF / `iter fn` / 三轨闭包 | 关键字计数裁定（53→54）；S1-PATCH-5/7/10/11/14、S2-PATCH-7、S4-GAP-11 落地 |
+| [01_traits_and_generics.md](./01_traits_and_generics.md) | trait 关联类型 / 里氏法则 / `dyn` 三态 / 三位一体泛型编译 / 容器适配 | 推导集子集律（删 `effects` 签名子句）；`^v` 只许擦除为 `^dyn`；`JnTypeDict` 八元组；S2-PATCH-1/3/4/5/6/9 落地 |
+| [02_concurrency_and_fiber.md](./02_concurrency_and_fiber.md) | Fiber / `async`/`.await` / 四种 `SyncContext` / 通道 / 防死锁 | 删 `Async` 标签；Sync 三层诊断架构（编译期持锁分析 → DeterministicSim → 运行期等待图）；`mask [Sync]`；E0704 跨域；`Send`/`Sync` 域边界保持 L0 |
+| [03_gc_and_managed_heap.md](./03_gc_and_managed_heap.md) | Jenny-Immix vNext：非移动 mark-sweep + 全 8B 裸指针 + 影子帧根枚举 + 对象头 `root_rc` | 删句柄池/三档 ABI/转发指针；保留 `composite_roots`/`HEAP_STATE`/`weak` ABA；E0215 重写；全卷待 [GC 三阶段验证](../../../plan/gc_redesign_validation_plan.md) |
+
+## 与 MVP 规范的关系
+
+- 本目录各卷引用 MVP 公理层条文（[`../mvp/specs/core/`](../mvp/specs/core/)）而不复制；
+- 凡与 MVP 已裁定事项冲突的旧设计，以 MVP 裁定为准重写并加脚注；
+- 卷间概念依赖：00（语法）为各卷载体；01（trait）是 02（`Send`/`SyncContext`）与 03（`GcTrace`/`root_rc` 特征约束）的概念上游；03（GC）的 dry-run 是 02 §1 帧根/取消语义的前置。
