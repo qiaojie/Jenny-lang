@@ -44,7 +44,7 @@ pub error IoError {
 
 1. **静态防呆**：`T ! E` 错误侧、`raise` 语句仅接受 `error` 类型或 `AnyError`；误将普通 `enum` 当错误抛出即编译错误。
 2. **源码全限定路径 + 运行期 64 位复合码**：每个变体的运行期判别码为
-   $$\text{ErrorCode}_{64} = \big(\text{fnv1a}_{32}(\texttt{"pkg::mod::ErrorName"}) \ll 32\big) \;\middle|\; \text{fnv1a}_{32}(\texttt{"VariantName"})$$
+   $$\text{ErrorCode}_{64} = \big(\text{fnv1a}_{32}(\texttt{"pkg::mod::ErrorName"}) \ll 32\big) \;\mid|\; \text{fnv1a}_{32}(\texttt{"VariantName"})$$
    （a）跨模块同名变体高 32 位不同，错误并集在同一编码空间正交不重叠；（b）低 32 位用变体名哈希而非顺序下标，枚举中间插入新变体不破坏编码稳定性；（c）构建期执行全图 `TypeHash32` 唯一性扫描，静态拦截哈希碰撞。
 3. **编译器自动合成 `Error` 与 `FmtInto`**：任何 `pub error` 无需手写样板，自动获得 `.error_code() -> i64`、`.variant_name() -> str`、`.format() -> String`、`.to_any_error() -> AnyError`；需要定制文案时在 `impl XxxError` 中显式编写 `fmt_into` 覆写默认合成。
 
