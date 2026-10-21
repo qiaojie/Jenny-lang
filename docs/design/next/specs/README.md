@@ -1,7 +1,7 @@
 # Jenny vNext 规范索引（deferred 特性回归目标文本）
 
 > **计划**：[`docs/plan/vnext_specs_plan.md`](../../../plan/vnext_specs_plan.md)
-> **定位**：本目录是 **vNext 候选规范**——MVP deferred 特性（见 [MVP 计划 §3.2](../../../plan/mvp_minimal_verifiable_plan.md)）回归时的目标文本，是**评审与纸面推演对象，不是实现依据**。MVP 准出前编译器不实现本目录任何超出 [`../mvp/specs/`](../mvp/specs/) 的特性。
+> **定位**：本目录是 **vNext 候选规范**——MVP deferred 特性（见 [MVP 计划 §3.2](../../../plan/mvp_minimal_verifiable_plan.md)）回归时的目标文本，是**评审与纸面推演对象，不是实现依据**。MVP 准出前编译器不实现本目录任何超出 [`../mvp/specs/`](../../mvp/specs/) 的特性。
 > **方法论**：与 MVP 同誊写纪律——v2.0 归档卷（[`../archive/v2.0/`](../../archive/v2.0/)）为只读证据，GAP 清单内段落禁止原样搬运，改写处加脚注"原设计／改写理由"，L2 性能措辞一律"目标值（待实测）"。
 > **推演产出**：落 `docs/design/next/tests/`（下一轮任务，尚未开始）。
 
@@ -16,6 +16,6 @@
 
 ## 与 MVP 规范的关系
 
-- 本目录各卷引用 MVP 公理层条文（[`../mvp/specs/core/`](../mvp/specs/core/)）而不复制；
+- 本目录各卷引用 MVP 公理层条文（[`../mvp/specs/core/`](../../mvp/specs/core/)）而不复制；
 - 凡与 MVP 已裁定事项冲突的旧设计，以 MVP 裁定为准重写并加脚注；
 - 卷间概念依赖：00（语法）为各卷载体；01（trait）是 02（`Send`/`SyncContext`）与 03（`GcTrace`/`root_rc` 特征约束）的概念上游；03（GC）的 dry-run 是 02 §1 帧根/取消语义的前置。
