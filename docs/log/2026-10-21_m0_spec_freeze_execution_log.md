@@ -165,3 +165,15 @@
 **两阶段迭代首次闭环**（实现摩擦 → 规范回填）：`ebnf_sync` 检出 7 项规范文本问题，其中 3 项机械性缺口已当场回填 vNext 00（DelegateClause 补 deferred 行内注释、§1.5 第 2 级 `^` 的 deferred 标注移入算符列、ScalarType 尾注措辞统一为 deferred），回填后白名单同步销项（B3_DEFERRED_UNANNOTATED 与 OPERATOR_DEFERRED_SUPPLEMENT 清空——绊线机制验证有效）；2 项设计性问题登记为卷 00 附录 B.2 待裁定 2/3（`Self` 关键字引用点缺失、上下文关键字设计意图确认与登记小节）；其余为解析器兼容性留白。
 
 **C1.1 准出**：✅。下一步 C1.2（lexer + fence_extractor）。
+
+## 15. C1.2 词法器 + 围栏提取器落地（同日第十批）
+
+**交付**：`frontend/span.ts`（SourceSpan + 凶案现场渲染）、`fence_extractor.ts`（`.jni` 三态围栏提取 + 物理行号映射 + CRLF/嵌套反引号/未闭合防御）、`lexer.ts`（430 行表驱动词法器 + 独立 ASI pass）+ `tests/lexer/` 26 个正反例。
+
+**验收实测**：26/26 通过；MVP 样例模块零诊断 token 流 + span 抽样人工核对；grammar-check 与 11 项语法表自检零回归。
+
+**ASI 实现要点**：两阶段（Scanner 产原始流记 `newlineBefore` → `applyAsi` pass 按 next/00 §1.4 三条否定规则注入虚拟 semi）；续行算符集合数据源自语法表非手写。发现规范字面行为：`{` 不在规则③集合，契约行尾换行会注入冗余 semi——C1.3 parser 需跳过（测试已固化）。
+
+**两阶段迭代第二次闭环**：7 项词法缺口检出——4 项回填规范为 §1.6 注释与字面量细则（块注释不嵌套 / 七种转义全集并补 `EscapeSeq` 产生式（产生式总数 104→105）/ `_` 分隔两侧必为数字 / 进制前缀仅小写 / 字符串禁裸换行）；2 项设计问题登记附录 B.2 待裁定 4/5（ASI 规则② `<...>` 与小于号不可区分——C1.3 前需落锤；多行字符串语法）；`literal` 定性为内建类型名非字面量类别。
+
+**C1.2 准出**：✅。下一步 C1.3（rd_parser + surface_ast + 首批 syntax/ 特性模块）。
