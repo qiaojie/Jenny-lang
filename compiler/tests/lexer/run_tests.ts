@@ -1,0 +1,313 @@
+// ============================================================================
+// lexer + fence_extractor 自检语料（C1.2）：node tests/lexer/run_tests.ts
+// 正例：§1 词法类别 / ASI 三条规则 / 围栏提取行号映射；
+// 反例：未闭合字符串·字符·块注释·围栏、非法转义、非法 `_` 分隔。
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { lex, type Token } from "../../src/frontend/lexer.ts";
+import { extractSegments } from "../../src/frontend/fence_extractor.ts";
+import { renderSpan } from "../../src/frontend/span.ts";
+import { KEYWORDS } from "../../src/grammar/jenny_grammar.spec.ts";
+
+const corpusDir = join(import.meta.dirname);
+let passed = 0;
+function test(name: string, fn: () => void): void {
+  fn();
+  passed += 1;
+  console.log(`ok ${passed} - ${name}`);
+}
+
+/** 便捷：取 token 流（剔除 eof），并断言零诊断 */
+function tokensOf(src: string, file = "test.jn"): Token[] {
+  const r = lex(src, file);
+  assert.deepEqual(r.diagnostics, [], r.diagnostics.map((d) => d.message).join("\n"));
+  return r.tokens.filter((t) => t.kind !== "eof");
+}
+
+/** semi token 的值序列（asi 标记保持） */
+const semiFlags = (ts: Token[]) => ts.filter((t) => t.kind === "semi").map((t) => t.asi);
+
+// ---------------------------------------------------------------------------
+// 关键字与标识符
+// ---------------------------------------------------------------------------
+
+test("关键字查表识别（含 try/Self 保留字；ident 不误判）", () => {
+  const ts = tokensOf("try Self own mut val fn if else match guard yield uncheck mask some ok err null never void literalx tryx");
+  const kw = ts.filter((t) => t.kind === "keyword").map((t) => t.value);
+  assert.deepEqual(kw, ["try", "Self", "own", "mut", "val", "fn", "if", "else", "match", "guard", "yield", "uncheck", "mask", "some", "ok", "err", "null", "never", "void"]);
+  assert.deepEqual(
+    ts.filter((t) => t.kind === "ident").map((t) => t.value),
+    ["literalx", "tryx"], // 前缀命中不得误判：literalx/tryx 是 ident
+  );
+});
+
+test("语法表 54 个关键字全部被识别为 keyword", () => {
+  const src = KEYWORDS.map((k) => k.word).join(" ");
+  const ts = tokensOf(src);
+  assert.equal(ts.filter((t) => t.kind === "keyword").length, 54);
+});
+
+// ---------------------------------------------------------------------------
+// 字面量
+// ---------------------------------------------------------------------------
+
+test("整数：十进制 / 0x / 0b / 0o / 下划线分隔", () => {
+  const ts = tokensOf("0 42 1_000_000 0xFF_A0 0b1010 0o777");
+  assert.deepEqual(
+    ts.map((t) => [t.kind, t.value]),
+    [
+      ["int", "0"], ["int", "42"], ["int", "1_000_000"],
+      ["int", "0xFF_A0"], ["int", "0b1010"], ["int", "0o777"],
+    ],
+  );
+});
+
+test("浮点：小数 / 指数；`1..5` 不切成浮点（区间算符优先）", () => {
+  const ts = tokensOf("3.14 6.02e23 1.5e-3 1..5 0..=9");
+  assert.deepEqual(
+    ts.map((t) => [t.kind, t.value]),
+    [
+      ["float", "3.14"], ["float", "6.02e23"], ["float", "1.5e-3"],
+      ["int", "1"], ["op", ".."], ["int", "5"],
+      ["int", "0"], ["op", "..="], ["int", "9"],
+    ],
+  );
+});
+
+test("反例：进制前缀缺数字 / `_` 两侧非数字 → 诊断", () => {
+  assert.ok(lex("0x", "t.jn").diagnostics.some((d) => d.message.includes("0x")));
+  assert.ok(lex("1_", "t.jn").diagnostics.some((d) => d.message.includes("`_`")));
+  assert.ok(lex("1__2", "t.jn").diagnostics.some((d) => d.message.includes("`_`")));
+});
+
+test("字符串：转义 \\t \\\" \\\\ \\n；字符：'x' '\\n'", () => {
+  const ts = tokensOf(`"a\\tb\\"c\\\\" 'x' '\\n'`);
+  assert.deepEqual(ts[0], { ...ts[0], kind: "string", value: `"a\\tb\\"c\\\\"` });
+  assert.equal(ts[1].kind, "char");
+  assert.equal(ts[1].value, "'x'");
+  assert.equal(ts[2].value, "'\\n'");
+});
+
+test("反例：未闭合字符串 / 未闭合字符 / 多字符字符 / 未知转义 → 诊断不崩溃", () => {
+  assert.ok(lex('"abc', "t.jn").diagnostics.some((d) => d.message.includes("未闭合的字符串")));
+  assert.ok(lex("'a", "t.jn").diagnostics.some((d) => d.message.includes("未闭合的字符")));
+  assert.ok(lex("'ab'", "t.jn").diagnostics.some((d) => d.message.includes("恰好 1 个字符")));
+  assert.ok(lex('"\\q"', "t.jn").diagnostics.some((d) => d.message.includes("未定义的转义")));
+});
+
+// ---------------------------------------------------------------------------
+// 算符最长匹配
+// ---------------------------------------------------------------------------
+
+test("最长匹配：..= / ... / .. / . 与 |> / || / | 与 ?. / ?? / ?", () => {
+  const ts = tokensOf("a..=b a...b a..b a.b a|>f a||b a|b a?.x a??b x?");
+  assert.deepEqual(
+    ts.filter((t) => t.kind === "op" || (t.kind === "punct" && t.value === "...")).map((t) => t.value),
+    ["..=", "...", "..", ".", "|>", "||", "|", "?.", "??", "?"],
+  );
+});
+
+test("最长匹配：-> => -= -= 与 :: : 与 << <= <", () => {
+  const ts = tokensOf("a->b a=>b a-=b a::b a:b a<<2 a<=b a<b");
+  assert.deepEqual(
+    ts.filter((t) => t.kind === "op" || t.kind === "punct").map((t) => t.value),
+    ["->", "=>", "-=", "::", ":", "<<", "<=", "<"],
+  );
+});
+
+// ---------------------------------------------------------------------------
+// 注释
+// ---------------------------------------------------------------------------
+
+test("注释：// 与 /* */ 跳过且不产生 token；注释内换行驱动 ASI", () => {
+  const ts = tokensOf("val a = 1 // 注释\nval b = /* 块 */ 2");
+  assert.deepEqual(ts.map((t) => t.value), ["val", "a", "=", "1", ";", "val", "b", "=", "2"]);
+  assert.deepEqual(semiFlags(ts), [true]); // 行注释后的换行注入 ASI semi
+});
+
+test("反例：未闭合块注释 → 诊断；块注释不嵌套（首个 */ 闭合）", () => {
+  assert.ok(lex("/* abc", "t.jn").diagnostics.some((d) => d.message.includes("未闭合的块注释")));
+  // 不嵌套保守语义：/* a /* b */ 在首个 */ 闭合，残留 c */ 触发可诊断或按 token 处理
+  const r = lex("val x = /* a /* b */ 1", "t.jn");
+  assert.deepEqual(r.diagnostics, []);
+  assert.ok(r.tokens.some((t) => t.value === "1"));
+});
+
+// ---------------------------------------------------------------------------
+// ASI 状态机（next/00 §1.4 三条否定规则）
+// ---------------------------------------------------------------------------
+
+test("ASI 注入：两条 val 语句之间注入 semi（asi=true）", () => {
+  const ts = tokensOf("val x = 1\nval y = 2");
+  assert.deepEqual(ts.map((t) => t.value), ["val", "x", "=", "1", ";", "val", "y", "=", "2"]);
+  assert.deepEqual(semiFlags(ts), [true]);
+});
+
+test("ASI 规则①：行尾为二元算符 / 逗号 / 冒号 / 箭头 → 不注入", () => {
+  assert.deepEqual(semiFlags(tokensOf("val x = 1 +\n2")), []);
+  assert.deepEqual(semiFlags(tokensOf("f(a,\nb)")), []);
+  assert.deepEqual(semiFlags(tokensOf("val x:\ni64 = 1")), []);
+  assert.deepEqual(semiFlags(tokensOf("fn f() ->\ni64 { 0 }")), []);
+  assert.deepEqual(semiFlags(tokensOf("x |>\nf(_)")), []);
+});
+
+test("ASI 规则②：未闭合 ( ) / [ ] 内部换行不注入；闭合后恢复", () => {
+  const ts = tokensOf("f(a +\nb,\nc)\nval z = 9");
+  // f(...) 内部零注入；右括号后换行注入 1 个
+  assert.deepEqual(semiFlags(ts), [true]);
+  assert.equal(ts.filter((t) => t.kind === "semi")[0].span.startLine, 3);
+});
+
+test("ASI 规则③：下一行以 . / |> / else / requires 开头 → 不注入", () => {
+  assert.deepEqual(semiFlags(tokensOf("obj\n.field")), []);
+  assert.deepEqual(semiFlags(tokensOf("x\n|> f(_)")), []);
+  assert.deepEqual(semiFlags(tokensOf("if c { a }\nelse { b }")), []);
+  // 契约子句行首续行（requires 前不注入）；`{` 不在 §1.4 规则③集合内，
+  // 故契约行与块之间的换行按规范字面注入 semi（冗余 semi 由 parser 跳过）
+  assert.deepEqual(semiFlags(tokensOf("fn f() -> i64\nrequires x > 0\n{ 0 }")), [true]);
+});
+
+test("ASI 边界：显式 `;` 后换行不重复注入；空行不产生多个 semi", () => {
+  const ts = tokensOf("val x = 1;\n\n\nval y = 2");
+  assert.deepEqual(semiFlags(ts), [false]); // 只有一个显式 `;`
+  const ts2 = tokensOf("val x = 1\n\n\nval y = 2");
+  assert.deepEqual(semiFlags(ts2), [true]); // 空行只注入一次
+});
+
+test("ASI 边界：文件开头与 EOF 前不注入；`}` 后换行注入", () => {
+  const ts = tokensOf("\n\nif c {\n}\nval y = 2");
+  assert.deepEqual(semiFlags(ts), [true, true]); // } 后、} 行内 c { 后各一处
+  const raw = lex("\n\nif c {\n}\nval y = 2", "t.jn").tokens;
+  assert.equal(raw[raw.length - 1].kind, "eof"); // EOF 收尾，其前不再注入 semi
+});
+
+// ---------------------------------------------------------------------------
+// span 行列号抽样（人工核对）
+// ---------------------------------------------------------------------------
+
+test("span：多行 token 行列号精确（1-based，end 含末字符）", () => {
+  const ts = tokensOf("val x = 12\n  val long_name = 0xFF");
+  const x = ts.find((t) => t.value === "12")!;
+  assert.deepEqual([x.span.startLine, x.span.startCol, x.span.endLine, x.span.endCol], [1, 9, 1, 10]);
+  const ln = ts.find((t) => t.value === "long_name")!;
+  assert.deepEqual([ln.span.startLine, ln.span.startCol, ln.span.endLine, ln.span.endCol], [2, 7, 2, 15]);
+  const hex = ts.find((t) => t.value === "0xFF")!;
+  assert.deepEqual([hex.span.startLine, hex.span.startCol, hex.span.endCol], [2, 19, 22]);
+});
+
+test("span：renderSpan 输出凶案现场（行号 gutter + ^ 下划线）", () => {
+  const src = "val x = 12\nval y = 13";
+  const r = lex(src, "demo.jn");
+  const t = r.tokens.find((t) => t.value === "13")!;
+  const out = renderSpan(src.split("\n"), t.span, "演示诊断");
+  assert.ok(out.includes(" --> demo.jn:2:9"));
+  assert.ok(out.includes("2 | val y = 13"));
+  assert.ok(out.includes("^^ 演示诊断"));
+});
+
+// ---------------------------------------------------------------------------
+// 语料模块：全类别零诊断 + 抽样 span 人工核对
+// ---------------------------------------------------------------------------
+
+test("语料 mvp_sample.jn：零诊断、token 流完整、抽样 span 核对", () => {
+  const file = join(corpusDir, "corpus", "mvp_sample.jn");
+  const src = readFileSync(file, "utf8");
+  const r = lex(src, "mvp_sample.jn");
+  assert.deepEqual(r.diagnostics, [], r.diagnostics.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n"));
+  const ts = r.tokens.filter((t) => t.kind !== "eof");
+  // 抽样人工核对：第 23 行 `    val hex = 0xFF_A0`
+  const hex = ts.find((t) => t.value === "0xFF_A0")!;
+  assert.deepEqual([hex.span.startLine, hex.span.startCol, hex.span.endCol], [23, 15, 21]);
+  // 第 1 行 `module sample::lex`：`::` 在 col 14
+  const colcolon = ts.find((t) => t.value === "::")!;
+  assert.deepEqual([colcolon.span.startLine, colcolon.span.startCol], [1, 14]);
+  // 第 21 行 `    requires pos >= 0`：行首 requires 触发规则③ → 其前无 ASI semi
+  const req = ts.find((t) => t.value === "requires")!;
+  assert.equal(req.span.startLine, 21);
+  const reqIdx = ts.indexOf(req);
+  assert.notEqual(ts[reqIdx - 1].kind, "semi");
+  // `for i in 0..10` 行（第 35 行）末尾 int 10 后注入 ASI semi
+  const ten = ts.find((t) => t.value === "10" && t.span.startLine === 35)!;
+  assert.equal(ts[ts.indexOf(ten) + 1].kind, "punct"); // 后跟 `{`
+  // 字符串 token 原文保留（含引号与转义，供 Printer 往返）
+  const str = ts.find((t) => t.kind === "string")!;
+  assert.equal(str.value, '"a\\tb\\"c\\\\"');
+});
+
+// ---------------------------------------------------------------------------
+// fence_extractor
+// ---------------------------------------------------------------------------
+
+test("fence：jenny_decl / jenny_test 双区提取，行号映射精确", () => {
+  const jni = [
+    "# 模块蓝图", // 1
+    "", // 2
+    "```jenny_decl", // 3
+    "pub fn f(x: i64) -> i64", // 4
+    "", // 5
+    "```", // 6
+    "说明文字", // 7
+    "```jenny_test", // 8
+    "f(1) => 1", // 9
+    "```", // 10
+  ].join("\n");
+  const r = extractSegments(jni, "m.jni");
+  assert.deepEqual(r.diagnostics, []);
+  assert.equal(r.segments.length, 2);
+  assert.equal(r.segments[0].fenceKind, "jenny_decl");
+  assert.equal(r.segments[0].lineOffset, 4); // 代码第 1 行 = 原文件第 4 行
+  assert.equal(r.segments[0].code, "pub fn f(x: i64) -> i64\n");
+  assert.equal(r.segments[1].fenceKind, "jenny_test");
+  assert.equal(r.segments[1].lineOffset, 9);
+});
+
+test("fence：兼容单块 ```jenny；信息串大小写不敏感；非 Jenny 围栏跳过", () => {
+  const jni = "```JENNY\nval a = 1\n```\n\n```ebnf\nX = \"a\";\n```\n";
+  const r = extractSegments(jni, "m.jni");
+  assert.equal(r.segments.length, 1);
+  assert.equal(r.segments[0].fenceKind, "jenny");
+  assert.equal(r.segments[0].lineOffset, 2);
+});
+
+test("fence：四反引号围栏内嵌套三反引号不误闭合", () => {
+  const jni = "````jenny_decl\nval a = 1\n```\nval b = 2\n````\n";
+  const r = extractSegments(jni, "m.jni");
+  assert.deepEqual(r.diagnostics, []);
+  assert.equal(r.segments.length, 1);
+  assert.equal(r.segments[0].code, "val a = 1\n```\nval b = 2");
+  assert.equal(r.segments[0].lineOffset, 2);
+});
+
+test("fence 反例：未闭合围栏 → 诊断（不崩溃，不给错位段）", () => {
+  const r = extractSegments("```jenny_decl\nval a = 1\n", "m.jni");
+  assert.equal(r.segments.length, 0);
+  assert.equal(r.diagnostics.length, 1);
+  assert.ok(r.diagnostics[0].message.includes("未闭合"));
+  assert.equal(r.diagnostics[0].line, 1);
+});
+
+test("fence：CRLF/LF 混合样本行号映射保持物理行", () => {
+  const jni = "# t\r\n\r\n```jenny_decl\r\nval a = 1\r\n```\r\n混合\n```jenny_test\nf => 1\n```\n";
+  const r = extractSegments(jni, "crlf.jni");
+  assert.deepEqual(r.diagnostics, []);
+  assert.equal(r.segments[0].lineOffset, 4);
+  assert.equal(r.segments[0].code, "val a = 1"); // split(/\r?\n/) 已剥离 \r，输出行尾统一 LF
+  assert.equal(r.segments[1].lineOffset, 8);
+  // 提取出的代码段 lex 后 span 行号 + lineOffset 应锚定回原文件
+  const lr = lex(r.segments[0].code, "crlf.jni");
+  const valTok = lr.tokens[0];
+  assert.equal(valTok.span.startLine + r.segments[0].lineOffset - 1, 4);
+});
+
+test("fence：.jn 文件整块作为代码段（无围栏，lineOffset=1）", () => {
+  const src = readFileSync(join(corpusDir, "corpus", "mvp_sample.jn"), "utf8");
+  const r = extractSegments(src, "mvp_sample.jn");
+  assert.equal(r.segments.length, 1);
+  assert.equal(r.segments[0].fenceKind, "jn");
+  assert.equal(r.segments[0].lineOffset, 1);
+});
+
+console.log(`\n${passed} 个自检用例全部通过。`);

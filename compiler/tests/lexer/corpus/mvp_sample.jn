@@ -1,0 +1,62 @@
+module sample::lex
+
+pub import std::vec::{Vec}
+
+// 行注释：词法类别覆盖样例
+/* 块注释
+   跨行延续 */
+
+pub error LexError {
+    UnexpectedChar { ch: char }
+    Eof
+}
+
+pub struct Token {
+    kind: i32
+    line: i64
+    invariant line >= 0
+}
+
+pub fn scan(src: str, mut pos: i64 = 0) -> i64 ! LexError
+    requires pos >= 0
+{
+    val hex = 0xFF_A0
+    val bin = 0b1010
+    val oct = 0o777
+    val dec = 1_000_000
+    val pi = 3.14
+    val big = 6.02e23
+    val ch = 'x'
+    val esc = '\n'
+    val text = "a\tb\"c\\"
+    val half = 0..10
+    val closed = 0..=9
+    var total = 0
+    for i in 0..10 {
+        total += i * 2 % 3
+    }
+    while total < 100 && total != 42 {
+        total += 1
+    }
+    val cond = total > 50 || total <= 20
+    val bits = 0b1100 & 0b1010 | 0b0001 ^ 1
+    val shifted = 1 << 4 >> 2
+    val neg = -total
+    val inv = !cond
+    val flip = ~bits
+    val generic = Vec<i64>
+    val opt = null
+    val merged = opt ?? 0
+    val piped = src |> len(_)
+    val unit = 1
+    total -= unit
+    total *= 2
+    total /= 1
+    total %= 7
+    total = total + 1
+    if total is i64 {
+        return total
+    } else {
+        raise LexError::Eof
+    }
+}
