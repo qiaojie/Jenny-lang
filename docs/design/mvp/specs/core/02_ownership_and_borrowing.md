@@ -107,6 +107,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
    - ② 仅当仍 $\sigma(x) == \texttt{Alive}$ 时织入 `drop(own x_old)`；
    - ③ 写入 `x = __tmp`，置 $\texttt{Alive}$。
    同时保证 `s = s.sub_string(...)`（右值借用左值）零 UAF 与 `s = f(own s)` 零二次释放。
+8. **视图冻结进出（`FrozenByView`）**：视图创建时其 $\text{Origin}$ 源进入 $\texttt{FrozenByView}$（触发条件与 $\text{Live}$ 计算见 03 卷 §3.2），视图的 $\text{Live}$ 结束时恢复 $\texttt{Alive}$（多视图共源时，全部视图的 $\text{Live}$ 均结束后方恢复）；冻结期允许的转移见 §2.1 前提列（默认借用放行，`mut`/`own`/重赋值拒绝）。
 
 ### 3.2 两阶段级联析构（LIFO RAII）
 
@@ -149,6 +150,8 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 | `dyn` 向下转型（deferred） | `if d is Concrete(v)`：`v` 借用绑定 | 规则相同，随 `dyn` 回归直接适用 |
 
 共同推论：绑定 $b$ 可作为视图源——对 $b$ 取切片（如 `b.as_str()`）产生的视图，其 $\text{Origin}$ 经 $b$ 追溯到宿主，纳入 03 卷冻结规则。
+
+**`own` 标记的消费型模式绑定**：`match` / `if is` / `guard is` 的载荷绑定可写 `own` 标记（如 `if err is E.Failed(own pkt)`），使绑定成为消费绑定（获得完整所有权，不受三禁忌约束）；合法前提是该位置的值本身可消费（如 `catch` 持有的错误值、`for own` 的消费容器），否则报 `E0211` 的绑定变体。
 
 ### 4.4 for 迭代冻结公理（裁定落地，取代旧 E0215 特判脱糖）
 
