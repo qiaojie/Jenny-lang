@@ -177,3 +177,15 @@
 **两阶段迭代第二次闭环**：7 项词法缺口检出——4 项回填规范为 §1.6 注释与字面量细则（块注释不嵌套 / 七种转义全集并补 `EscapeSeq` 产生式（产生式总数 104→105）/ `_` 分隔两侧必为数字 / 进制前缀仅小写 / 字符串禁裸换行）；2 项设计问题登记附录 B.2 待裁定 4/5（ASI 规则② `<...>` 与小于号不可区分——C1.3 前需落锤；多行字符串语法）；`literal` 定性为内建类型名非字面量类别。
 
 **C1.2 准出**：✅。下一步 C1.3（rd_parser + surface_ast + 首批 syntax/ 特性模块）。
+
+## 16. C1.3 全量解析器落地（同日第十一批，中途 429 中断一次后后台续跑完成）
+
+**交付**：`surface_ast.ts`（671 行全构造判别联合 + 通用 walker）、`rd_parser.ts`（901 行骨架：注册表构建/Pratt 查表/mark-reset 回溯/synchronize 多诊断恢复）、**12 个 syntax/ 特性模块**（共 1107 行：core_decl/fn_contract/types/core_stmt/control_flow/patterns/closures/expr_core/pipeline/errors_propagation/async_syntax/spin_meta，covers 合计 99 + A.8 词法 6 = 105 ✓）、`feature.ts` 钩子签名收紧、`ebnf_sync` 增注册表交叉校验（covers 未知/重复→problem）、CLI `parse <file> [--ai-json]`（fence 分段 + lineOffset 映射）。
+
+**验收实测（主线独立复验）**：parser 14/14（105 产生式覆盖登记、99 正例片段、deferred 构造全可解析、反例 5 条、CLI 冒烟 3 条）；lexer 26/26、grammar 11/11 零回归；`grammar-check` exit 0（含注册表交叉校验）；sync 幂等。
+
+**调试期三个真实 bug**：`@spin` nud 未消费触发 token；契约子句表达式把函数体 `{` 吞作 StructInit（`parseCondExpr` 抑制）；`synchronize()` 零进展死循环（强制前进）。
+
+**两阶段迭代第三次闭环**：7 项解析器侧规范缺口——登记 B.2 待裁定 6（EBNF 产生式缺口族：AttributeList/DslRule/TypeArgs/PathExpr/`f<T>(x)` 归属）与 7（消歧规则追认：some/ok/err 上下文关键字化、条件位置 StructInit 抑制、裸 Ident 绑定消歧、块尾值×ASI 解读）。注意：seed_10 之外发现的 `Vec<i64>` 裸泛型表达式位置问题与 B.2-6 同源。
+
+**C1.3 准出**：✅。下一步 C1.4（ast_printer + feature_gate + seed_10 迁移 + C1 准出），前置待裁定：invariant 块形式语法糖（计划 §5 预判，10/20 文件实扫支持增补）。
