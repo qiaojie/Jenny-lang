@@ -86,8 +86,8 @@ jenny/
 * **[《规范总纲与 v2.0 全景代码展示》](./docs/design/archive/v2.0/specs/00_index_and_overview.md)**（⚠️ 已归档冻结的历史版本；现行 MVP 规范见 [`docs/design/mvp/specs/`](./docs/design/mvp/specs/)，撰写中）
 
 ### 📋 `v0.1` 内部阶段计划、日志与测试验收 (`docs/{plan,log,tests}/`)
-* **Stage 0 (`v0.1.0-alpha1 Jenny-Nano`)**：[Plan](./docs/plan/stage0_jenny_nano_plan.md) · [Log](./docs/log/2026-10-17_stage0_execution_log.md) · [Acceptance Tests](./docs/tests/stage0_acceptance_criteria.md)
-* **Stage 1 (`v0.1.0-alpha2 Jenny-Flow`) & Phase 1 LLM 实测**：[Stage 1 Plan](./docs/plan/stage1_jenny_flow_plan.md) · [Stage 1 Tests](./docs/tests/stage1_acceptance_criteria.md) · [Phase 1 Ollama 3B 实测报告](./docs/tests/phase1_local_llm_eval_report.md)
-* **Stage 2 (`v0.1.0-beta1 Jenny-Mem`)**：[Plan](./docs/plan/stage2_jenny_mem_plan.md) · [跨语言生命期实证基线](./docs/design/对象生命期管理_AI跨语言痛点与实证基线.md) · [Acceptance Tests](./docs/tests/stage2_acceptance_criteria.md)
-* **Stage 3 (`v0.1.0-beta2 Jenny-Spin`)**：[Plan](./docs/plan/stage3_jenny_spin_plan.md) · [Log](./docs/log/2026-10-17_stage3_execution_log.md) · [Acceptance Tests](./docs/tests/stage3_acceptance_criteria.md)
-* **Stage 4 (`v0.1.0 Jenny-Native`) & 横向对比**：[Plan](./docs/plan/stage4_jenny_native_plan.md) · [Acceptance Tests](./docs/tests/stage4_acceptance_criteria.md) · [`v0.1` 回顾与 Rust/Go 横向对比](./docs/tests/jenny_v1_retrospective_and_cross_lang_comparison.md)
+* **Stage 0 (`v0.1.0-alpha1 Jenny-Nano`)**：[Plan](./docs/plan/archive/stage0_jenny_nano_plan.md) · [Log](./docs/log/2026-10-17_stage0_execution_log.md) · [Acceptance Tests](./docs/tests/stage0_acceptance_criteria.md)
+* **Stage 1 (`v0.1.0-alpha2 Jenny-Flow`) & Phase 1 LLM 实测**：[Stage 1 Plan](./docs/plan/archive/stage1_jenny_flow_plan.md) · [Stage 1 Tests](./docs/tests/stage1_acceptance_criteria.md) · [Phase 1 Ollama 3B 实测报告](./docs/tests/phase1_local_llm_eval_report.md)
+* **Stage 2 (`v0.1.0-beta1 Jenny-Mem`)**：[Plan](./docs/plan/archive/stage2_jenny_mem_plan.md) · [跨语言生命期实证基线](./docs/design/对象生命期管理_AI跨语言痛点与实证基线.md) · [Acceptance Tests](./docs/tests/stage2_acceptance_criteria.md)
+* **Stage 3 (`v0.1.0-beta2 Jenny-Spin`)**：[Plan](./docs/plan/archive/stage3_jenny_spin_plan.md) · [Log](./docs/log/2026-10-17_stage3_execution_log.md) · [Acceptance Tests](./docs/tests/stage3_acceptance_criteria.md)
+* **Stage 4 (`v0.1.0 Jenny-Native`) & 横向对比**：[Plan](./docs/plan/archive/stage4_jenny_native_plan.md) · [Acceptance Tests](./docs/tests/stage4_acceptance_criteria.md) · [`v0.1` 回顾与 Rust/Go 横向对比](./docs/tests/jenny_v1_retrospective_and_cross_lang_comparison.md)
