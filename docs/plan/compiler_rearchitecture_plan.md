@@ -33,14 +33,61 @@
 
 - **语言/运行时**：TypeScript（判别联合 + `assertNever` 是法则四的载体）on Node `v24.15.0` 原生 TS 执行，零外部依赖（延续归档原型技术栈，降低工具链风险）；
 - **新代码落盘 `compiler/src/`**（归档原型在 `compiler/archive/`，只读参考）：
-  - `grammar/`：`jenny_grammar.spec.ts`（关键字/算符/门禁 tier 表）+ `ebnf_sync.ts`（EBNF 真值源解析与漂移校验）；
-  - `frontend/`：`span.ts` / `fence_extractor.ts` / `lexer.ts`（含 ASI 状态机）/ `surface_ast.ts` / `rd_parser.ts`（递归下降 + 表驱动 Pratt）/ `ast_printer.ts` / `feature_gate.ts`；
+  - `grammar/`：`jenny_grammar.spec.ts`（关键字/算符/门禁 tier 表）+ `ebnf_sync.ts`（EBNF 真值源解析与漂移校验 + 清单/注册表生成，见 §3.1）；
+  - `syntax/`：**可插拔语法特性目录**（见 §3.2）——每个特性一个子目录，导出统一 `SyntaxFeature` 接口对象；`index.gen.ts` 为生成式注册表（由 `ebnf_sync` 重新生成，禁止手改）；
+  - `frontend/`：`span.ts` / `fence_extractor.ts` / `lexer.ts`（含 ASI 状态机）/ `surface_ast.ts` / `rd_parser.ts`（递归下降 + 表驱动 Pratt，**骨架只消费 `syntax/` 注册表，无特性硬编码**）/ `ast_printer.ts` / `feature_gate.ts`；
   - `hir/`：`core_ast.ts` / `desugar.ts`（`@spin` 扩展器 deferred 至 M3 后评审）；
   - `sema/`：`symbol_table.ts` / `typecheck.ts`（双向推导 + 无损拓宽格）；
   - `verify/`：`ownership_checker.ts` / `view_origin_checker.ts` / `effect_inferencer.ts` / `bounds_prover.ts`（朴素区间代数，不上 SMT）；
   - `mir/`：`raii_weaver.ts`（LIFO 织入）；`monomorphize.ts`（单态化，字典传递 deferred）；
   - `backend/`：`c99_types.ts` / `c99_codegen.ts` / `harness_codegen.ts`；
   - `spindle/` 包管理轨 **deferred**（MVP 不含包管理，`allow_effects` 暂以模块旁注文件承载，M3 前裁定）。
+
+### 3.1 语法清单生成（`compiler/GRAMMAR_CHECKLIST.md`，用户裁定 2026-10-21）
+
+语法表是唯一数据源，`ebnf_sync` 附带生成 **`compiler/GRAMMAR_CHECKLIST.md`**——每特性一行，直观展示实现状态（与 `library/std/CHECKLIST.md` 四阶闭环纪律同构）：
+
+| 列 | 内容 |
+| :--- | :--- |
+| 特性 / 产生式 | EBNF 产生式名 ↔ 语法表条目双向对齐（漂移即标红） |
+| `tier` | `mvp` / `vnext`（门禁状态） |
+| 实现状态列 | Lexer / Parser / Printer / Desugar / TypeCheck / Ownership / Codegen / 正反例语料，逐列 ✅/⬜ |
+| 验证 | 关联的正反例语料文件与最近通过状态 |
+
+配套命令 `node compiler/src/jenny.ts grammar-check`：重新生成清单并与现文件比对，漂移或状态倒退即非零退出（纳入 C5 门禁）。清单是**生成物**，禁止手改。
+
+### 3.2 可插拔语法特性架构（生成式注册表，用户裁定 2026-10-21）
+
+**目标**：新增/修改语法特性不改编译器骨架，只往 `syntax/` 目录插入新 TS 文件。
+
+**设计权衡**：运行时动态 `import()` 插件会击穿法则四（判别联合 + `assertNever` 编译期穷尽锁）——动态注册使 TypeScript 无法在编译期发现未处理的 `kind`。故采用**生成式注册表**：文件级动态（插文件即生效）、类型级静态（类型安全与穷尽检查全保留）。
+
+- **特性模块契约**：`syntax/<feature>/index.ts` 导出统一 `SyntaxFeature` 对象：
+
+```ts
+export interface SyntaxFeature {
+  readonly name: string;                    // 与语法表条目一一对应
+  readonly tier: "mvp" | "vnext";           // 门禁标记（feature_gate 的数据源）
+  readonly tokens?: TokenSpec[];            // 词法层贡献（新关键字/符号）
+  readonly prattHooks?: {                   // 表达式层：Pratt nud/led 钩子
+    readonly nud?: Record<string, NudHandler>;
+    readonly led?: Record<string, LedHandler>;
+  };
+  readonly declParser?: DeclParseHandler;   // 顶层声明解析（按首关键字分发）
+  readonly stmtParser?: StmtParseHandler;   // 语句解析
+  readonly desugar?: DesugarHandler;        // Surface → Core 映射
+  readonly typecheck?: TypeCheckHandler;    // sema 分支
+  readonly ownership?: OwnershipHandler;    // verify 分支
+  readonly codegen?: CodegenHandler;        // backend 分支
+  readonly corpusDir?: string;              // 正反例语料目录
+}
+```
+
+- **骨架零硬编码**：`rd_parser.ts` 的表达式层是纯 Pratt 查表（按 token 查注册表 nud/led）；声明/语句层按首关键字分发到特性模块；sema/verify/backend 各 Pass 同样按节点 `kind` 查注册表分发；骨架中**不允许出现任何 `if (kw === "match")` 式特性硬编码**；
+- **注册表生成**：`ebnf_sync` 扫描 `syntax/*/index.ts` 重新生成 `syntax/index.gen.ts`（静态 `import` 列表 + 特性总表 + tier 门禁表 + `GRAMMAR_CHECKLIST.md`），新增特性 = 建目录 + 跑生成器，骨架 0 行改动；
+- **穷尽性兜底**：特性模块内对自有节点类型的 `switch` 尾部仍放 `assertNever`；注册表生成时校验每个特性的 `name` 与语法表/EBNF 产生式一一对应，孤儿特性或缺失实现列在清单上直接可见。
+
+**明确的非目标**：不做运行时热插拔（编辑器/LSP 场景暂无需求）；特性模块间禁止互相 import（依赖只能通过 Core AST 节点类型传递）。
 
 ## 4. 里程碑映射（对齐 MVP 计划 §4，细化编译器侧）
 
@@ -56,10 +103,10 @@
 
 C1 拆四个递增切片，每片可独立验收：
 
-1. **C1.1** `grammar/` 语法表 + `ebnf_sync.ts`（先建真值源闭环：解析附录 A EBNF → 生成关键字/算符表 → 校验一致）；
-2. **C1.2** `lexer.ts` + `span.ts` + `fence_extractor.ts`（ASI 状态机 + `.jni` 围栏提取行号映射）；
-3. **C1.3** `rd_parser.ts` + `surface_ast.ts`（全量 EBNF → Surface AST）；
-4. **C1.4** `ast_printer.ts` + `feature_gate.ts` + C1 准出验收（往返恒等 + 门禁正反例 + seed_10 全解析）。
+1. **C1.1** `grammar/` 语法表 + `ebnf_sync.ts`（先建真值源闭环：解析附录 A EBNF → 生成关键字/算符表 → 校验一致 → 生成 `GRAMMAR_CHECKLIST.md` 与 `syntax/index.gen.ts` 注册表骨架）；
+2. **C1.2** `lexer.ts` + `span.ts` + `fence_extractor.ts`（ASI 状态机 + `.jni` 围栏提取行号映射；token 流由注册表聚合各特性 `tokens` 贡献）；
+3. **C1.3** `rd_parser.ts` + `surface_ast.ts` + `syntax/` 首批特性模块（骨架只消费注册表；全量 EBNF → Surface AST）；
+4. **C1.4** `ast_printer.ts` + `feature_gate.ts` + C1 准出验收（往返恒等 + 门禁正反例 + seed_10 全解析 + `grammar-check` 零漂移）。
 
 ## 6. 待裁定项
 
@@ -72,6 +119,8 @@ C1 拆四个递增切片，每片可独立验收：
 | 风险 | 缓解 |
 | :--- | :--- |
 | 附录 A EBNF 标注"待推演"，实现中暴露文法摩擦 | 按两阶段迭代纪律：发现即回填规范（追认流程），`ebnf_sync` 保证同步；C1 准出④的往返恒等是最强回归网 |
+| 可插拔架构过度工程化（特性模块接口过早固化，真实需求出现时返工） | `SyntaxFeature` 接口在 C1 只实现 tokens/prattHooks/declParser/stmtParser 四个钩子，desugar/typecheck/codegen 钩子随 C2/C3 按需加入接口（接口本身也是数据驱动演进的） |
+| 注册表生成器自身成为单点故障（生成错误静默扩散） | `grammar-check` 双向校验（EBNF ↔ 语法表 ↔ 注册表 ↔ 清单四方一致），纳入 C5 门禁 |
 | `fence_extractor` 行号映射与 Markdown 围栏变体（` ```jenny ` 兼容）边界情况多 | C1.2 切片内建 fuzz 语料（畸形围栏/嵌套反引号/CRLF） |
 | ASI 状态机与 Pratt 解析在 `??`/`|>` 低优先级右操作数上的交互（`a ?? b \|> f()`） | 依赖 §6 裁定 1 落锤后在语法表中固化优先级，附专項正反例 |
 | TypeScript 判别联合在大型联合类型上 `switch` 性能/编辑器体验 | 节点 kind 用字符串字面量 + `const` 断言，必要时按层拆分联合（Surface/Core 本就分层） |

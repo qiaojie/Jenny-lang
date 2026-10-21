@@ -146,3 +146,12 @@
 **随立项落锤的两项语法裁定**（回填 [`next/specs/00`](../design/next/specs/00_syntax_and_control_flow.md)）：优先级层级矛盾按 EBNF 分层（§1.5 表修订为 14 级：`&&`(10) > `||`(11) > `??`(12) > `|>`(13)）；`match` 臂分隔符 = `->`。附录 A EBNF 层级核验一致（`LogicOrExpr = LogicAndExpr { "||" ... }`、`PipeExpr = NullCoalesceExpr { "|>" ... }`）。
 
 **里程碑**：C1 前端（四切片：语法表+ebnf_sync → lexer+fence → rd_parser+surface_ast → printer+feature_gate）→ C2 语义底座（M1）→ C3 视图与后端（M2）→ C4 错误与副作用（M3）→ C5 门禁基准（M4）。技术栈 TypeScript on Node v24.15.0 原生 TS、零外部依赖；新代码落 `compiler/src/`。
+
+## 13. 编译器计划增补：语法清单生成 + 可插拔特性架构（同日第八批）
+
+**用户裁定两条**：
+
+1. **语法清单生成**：语法表附带生成 `compiler/GRAMMAR_CHECKLIST.md`（每特性一行：EBNF 对齐状态 / tier 门禁 / Lexer…Codegen 逐列实现状态 / 正反例语料），配 `grammar-check` 命令校验漂移，与 `library/std/CHECKLIST.md` 纪律同构；清单为生成物禁止手改。
+2. **可插拔语法特性**：新增特性不改骨架、只插 TS 文件。设计权衡——运行时动态 `import()` 插件会击穿法则四 `assertNever` 穷尽锁，故采用**生成式注册表**：`syntax/<feature>/index.ts` 导出统一 `SyntaxFeature` 接口（tokens/prattHooks/declParser/stmtParser/desugar/typecheck/ownership/codegen/corpusDir），`ebnf_sync` 扫描生成 `syntax/index.gen.ts` 静态注册表；骨架纯查表分发、零特性硬编码；文件级动态 + 类型级静态。明确非目标：不做运行时热插拔；特性模块间禁止互相 import。接口自身也数据驱动演进——C1 只实现前四个钩子，其余随 C2/C3 按需加入。
+
+已更新 [`compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md) §3.1/§3.2/§5/§7。
