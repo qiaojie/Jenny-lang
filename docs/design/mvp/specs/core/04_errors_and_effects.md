@@ -1,0 +1,239 @@
+# MVP 规范 · core/04：错误与副作用（Errors & Effects）
+
+> **层级**：L0 安全公理层（修改必须伴随纸面推演复审 + 编译器正反例测试）
+> **验证状态**：誊写自旧卷已过推演部分 + GAP 修复重写；待 M0 复审
+> **旧卷出处**：`archive/v2.0/specs/05_errors_and_effects.md` §2/§3/§5/§6；`JENNY_FORMAL_SPEC_v2.0.md` §3.3/§5
+> **GAP 修复**：S2-PATCH-5（删 `Mutate`、补能力四维细分）由 Effect 新模型整体消化；S2-GAP-2（`ErrorPayloadScratch` 环形覆写）由"仅 Tier-1"合法规避，S2-PATCH-2 转为 Tier-2 重设计前置约束（附录 B）
+> **新裁定落地**：Effect 推导 + 边界授予模型、签名移除 `effects [...]` 子句、标签集 11→6、E0204/E0503 合并、朴素 BoundsProver（2026-10-21，见 MEMORY.md）
+> **MVP 边界**：本卷只覆盖 Tier-1（≤8B 寄存器载荷）错误与原生轨道 effect 推导。错误 Tier-2/3、`ErrorTrace`、`dyn`/dylib 动态缝、`Sync` 与并发诊断、里氏契约（E0506–E0509）均为 deferred，本卷不引用、不预留语法。
+
+---
+
+## 1. 三层渐进式错误截断（`T ! E` / `T ! (E | AnyError)` / `T!`）
+
+单一封闭错误枚举在深层调用链上会引发"错误雪球"（底层新增一个错误，全链签名级联修改）；Jenny 在语言层提供三层错误粒度，每层只暴露该层真正关心的错误集合。
+
+| 架构层级 | 签名语法 | 语义 | 典型场景 |
+| :--- | :--- | :--- | :--- |
+| 底层确定性模块（封闭精确） | `T ! E` 或 `T ! (E1 \| E2)` | 错误集合编译期封闭，调用方可 `match` 穷尽 | 数据结构、编解码器、算法原语 |
+| 领域服务层（业务显式 + 基础设施截断） | `T ! (BizError \| AnyError)` | 调用方必须显式关心 `BizError`；实现内部任何底层错误经 `?` 自动截断吸收进 `AnyError` | 核心领域服务、跨模块边界 |
+| 顶层应用 / 入口（全截断） | `T!`（`T ! AnyError` 简写） | 自动吸收调用链上任意错误 | CLI 入口 `main() -> void!`、业务编排、测试函数 |
+
+**类型修饰符结合优先级**：前缀内存轨道修饰符（`*`、`[]`）结合优先级严格高于后缀 `?` 与 `!`：`*User?` ≡ `(*User)?`，`*Buffer ! IoError` ≡ `(*Buffer) ! IoError`。
+
+### 1.1 `pub error` 一等公民与 64 位复合错误码
+
+`error` 关键字声明具名错误域，与普通数据枚举 `enum` 正交解耦：
+
+```jenny
+// 普通业务枚举：0,1,2 连续序号，严禁出现在 T ! E 右侧或 raise 语句中
+pub enum ConnState { Idle, Connecting, Established }
+
+// 具名错误域：变体可带载荷（MVP 限 Tier-1，见 §2.2）
+pub error AuthError {
+    InvalidCredentials,
+    TokenExpired,
+}
+
+pub error IoError {
+    UnexpectedEof,
+    TimedOut(i64),                       // 8B：直入 payload 寄存器
+    SyntaxError { line: i32, col: i32 }, // 4+4=8B：位域打包进同一寄存器
+}
+```
+
+1. **静态防呆**：`T ! E` 错误侧、`raise` 语句仅接受 `error` 类型或 `AnyError`；误将普通 `enum` 当错误抛出即编译错误。
+2. **源码全限定路径 + 运行期 64 位复合码**：每个变体的运行期判别码为
+   $$\text{ErrorCode}_{64} = \big(\text{fnv1a}_{32}(\texttt{"pkg::mod::ErrorName"}) \ll 32\big) \;\middle|\; \text{fnv1a}_{32}(\texttt{"VariantName"})$$
+   （a）跨模块同名变体高 32 位不同，错误并集在同一编码空间正交不重叠；（b）低 32 位用变体名哈希而非顺序下标，枚举中间插入新变体不破坏编码稳定性；（c）构建期执行全图 `TypeHash32` 唯一性扫描，静态拦截哈希碰撞。
+3. **编译器自动合成 `Error` 与 `FmtInto`**：任何 `pub error` 无需手写样板，自动获得 `.error_code() -> i64`、`.variant_name() -> str`、`.format() -> String`、`.to_any_error() -> AnyError`；需要定制文案时在 `impl XxxError` 中显式编写 `fmt_into` 覆写默认合成。
+
+---
+
+## 2. 16 字节同构错误 ABI 与 Tier-1 载荷
+
+### 2.1 同构 16B 双寄存器 ABI：`E -> AnyError` 是零指令向上转型
+
+所有具名 `pub error` 与顶层擦除容器 `AnyError` 共享同一 16 字节值结构 `{ code: u64, payload: i64 }`（目标：常驻 `RAX`+`RDX` 双寄存器，待实测回填）：
+
+1. 具名错误 `err: IoError` 是编译期静态单态值，`err.format()` 直接静态内联，零查表；
+2. `IoError -> AnyError` 向上转型物理布局完全一致，**无任何分配与转换指令**，两个寄存器原封不动返回；
+3. `AnyError` 的 `code` 双角色：热路径作 RTTI 判别标签（`if e is IoError` 即单条移位比较 `(e.code >> 32) == TYPE_HASH`）；冷路径作只读描述符表索引，仅当真正调用 `format()` 时才查 `.rodata` 的 `__jn_error_registry` 多态解包。
+
+### 2.2 MVP 仅 Tier-1：载荷总字节数 ≤ 8B（S2-GAP-2 合法规避）
+
+旧设计的三阶 SPO（Tier-2 纤程局部暂存环 / Tier-3 托管装箱）已被推演证明存在槽位生命周期协议缺口（S2-GAP-2：环形覆写导致载荷串台与双重释放）。MVP 采取最保守切片：
+
+- **变体载荷参数总字节数 ≤ 8B**：编译器按位域打包进 `payload: i64`（如 `(line << 32) | col`；`*T` 实参存 8B 指针），解构与格式化直接移位掩码提取，零堆分配；
+- **载荷 > 8B 直接编译错误**：报 `E0217_PAYLOAD_TIER_UNSUPPORTED`（"暂不支持：载荷 X 字节 > 8B，请收标量化或改为返回结构体"），附 fix_recipe 引导改写（多字段收标量 / 分离查询通道 / 调用方预供缓冲）。**严禁静默降级**到任何 Tier-2 机制——Tier-2 回归时必须以 S2-PATCH-2（槽位所有权绑定错误值、满槽溢出）为前置约束重新设计（附录 B）；
+- 推论：`String`（16B）不能作为错误载荷——需携带文本上下文时，载荷存错误码/偏移量等标量，文本由 `format()` 覆写或日志通道承载。
+
+### 2.3 载荷所有权与安全铁律
+
+- **禁视图入载荷（`E0203_VIEW_STRUCT_ESCAPE` 错误变体）**：变体载荷严禁包含 `IsView` 类型（`str`、`[]T`、含视图字段的 struct），强制使用拥有所有权的标量、`*T`；错误跨越任意多层栈帧冒泡后不得存在悬垂指针（此条为 L0 公理，不因 Tier 扩展而放松）；
+- **own 移动装入、捕获后自动析构**：`raise MyError.Failed(pkt)` 以 `own` 移动语义装入载荷（冒泡全程零拷贝）；错误在 `catch` 分支处理完毕（且未重新 `raise`）时，编译器依据 `__jn_error_registry[code].drop_payload_fn` 自动释放未移出的 `*T` 载荷，零泄漏；
+- **载荷借用绑定**：`if err is IoError.SyntaxError(line, col)` 解包出的标量载荷按值拷贝绑定；对 `*T` 载荷的解包绑定是**借用绑定**（core/02 §4.6：三禁忌适用，禁 `own`/逃逸——需要接管时显式 `own` 转交，转交后 `catch` 出口不再自动析构该载荷）。
+
+---
+
+## 3. 类型安全的向下还原（`if err is SpecificError`）
+
+`AnyError.code` 完整保留 64 位复合码，`catch` 捕获后可用 `is` 模式匹配 O(1) 还原底层具名错误并自动解包载荷：
+
+```jenny
+pub error AuthError {
+    InvalidCredentials,
+    TokenExpired,
+}
+
+// 领域服务层：显式业务错误 + AnyError 截断底层基础设施故障
+pub fn authenticate(store: UserStore, token: String) -> Session ! (AuthError | AnyError) {
+    val user = store.lookup(token)?        // store 的底层 IoError 自动截断进 AnyError
+    if !user.verify(token) {
+        raise AuthError.InvalidCredentials
+    }
+    return user.new_session()
+}
+
+// 顶层：全截断签名，catch 中按粒度分层处理
+pub fn login_handler(store: UserStore, token: String) -> i64! {
+    val session = authenticate(store, own token) catch err {
+        // 1. 精确匹配显式业务错误
+        if err is AuthError.InvalidCredentials || err is AuthError.TokenExpired {
+            return 401
+        }
+        // 2. 穿透 AnyError 向下还原底层错误并解包载荷
+        if err is IoError.TimedOut(wait_ms) {
+            log_warn(fmt::format("存储超时(ms): ", wait_ms))
+            return 503
+        }
+        // 3. 其余未知错误继续向上抛出
+        raise err
+    }
+    return 200
+}
+```
+
+---
+
+## 4. 抛出、传播与恢复语法（`raise` / `?` / `??` / `catch`）
+
+| 语法 | 语义 |
+| :--- | :--- |
+| `raise <err>` | 显式抛出；自动装入 `error` 变体或擦除为 `AnyError`（载荷 own 移动） |
+| `expr?` | 传播：对 `T ! E` 在出错时以当前函数错误类型返回（`E -> AnyError` 零指令截断）；对 `T?` 在 `null` 时以当前函数返回类型的 `null` 提前返回 |
+| `opt ?? fallback` | `T?` 默认值回退；右操作数可为 `return` / `break` / `continue` 提前中断 |
+| `res catch [err] { ... }` | `T ! E` / `T!` 就地拦截恢复；简写 `val port = parse(s) catch 8080` |
+
+`?` 与 `catch` 在词法块出口同样触发 core/02 §3.2 的 LIFO 级联析构；`catch` 分支内对 `err` 的使用遵循 §2.3 的绑定与析构规则。
+
+---
+
+## 5. Effect 体系：全量推导 + 模块边界授予（新裁定落地）
+
+### 5.1 为什么是推导制而非声明制
+
+旧设计的逐函数 `effects [...]` 声明制已被否定：修改实现即破坏契约签名（强传染 churn），而"上限语义"又会诱导保守的过度声明、使检查失去意义。新模型：
+
+- **effect 全量编译期推导**（ground truth 不可撒谎）：函数体实际触及的能力由编译器沿调用图推导，**函数签名不再书写 `effects [...]` 子句**；
+- **唯一检查点是模块能力授予边界**：模块在 `Tapestry.toml` 声明 `allow_effects = [...]`（grant）；
+  - 推导集 − grant ≠ ∅（越界使用未授予能力）→ 报 **`E0204_EFFECT_GRANT_VIOLATION`**（合并旧 E0204/E0503），诊断列出越界标签、首次引入的函数与调用链；
+  - grant − 推导集 ≠ ∅（过度授予）→ 审计警告，供 `spindle audit` 收敛最小授权；
+- **推导诊断事实**：`AllocNative` 等纯实现事实仍被推导并进入诊断输出（`--ai-json`），但不构成 grant 义务、不进任何签名。
+
+### 5.2 标签集（11→6）
+
+| 标签 | 类别 | 触发条件 | 检查方式 |
+| :--- | :--- | :--- | :--- |
+| `Net` | 能力 | 网络收发 | grant 边界 |
+| `FileSystem` | 能力 | 文件读写 | grant 边界 |
+| `Env` | 能力 | 环境变量、进程环境 | grant 边界 |
+| `Process` | 能力 | 子进程创建/管理 | grant 边界 |
+| `IO` | 能力 | 标准输入输出、系统时钟等其余非确定性外部交互 | grant 边界 |
+| `Unsafe` | 可消解 | 解引用裸 C 指针、`get_unchecked`/`set_unchecked`、调外部裸 C 函数 | `mask [Unsafe]` + 证明义务（§5.3） |
+
+**已删除/降级**：`Mutate`（由 `mut`/所有权系统承载，S2-PATCH-5 方案 a）、`Async`（由函数种类承载，随并发 deferred）、`Parallel`（由类型域承载，随并发 deferred）、`AllocNative`/`AllocGC`（降级为推导诊断事实）。`Sync` 随并发整体 deferred，回归时走三层诊断架构（附录 B）。
+
+**纯函数**：推导集为空的函数即观测纯函数，编译器可据此做常量折叠/缓存等优化；纯度无需用户声明。
+
+### 5.3 `mask [Unsafe]` 与朴素 BoundsProver（L0 证明义务）
+
+`mask [Unsafe]` 在**函数头**或**局部块**上显式圈定不安全操作的作用域，阻断 `Unsafe` 向上推导传播；它不是静默关闭检查，而是附带编译期证明义务：
+
+```jenny
+pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
+    var acc: i64 = 0
+    mask [Unsafe] {
+        var i: i64 = 0
+        while i < n {                        // guard 路径公理：循环条件 i < n
+            guard n <= buf.len else { return acc }  // guard 公理：n <= buf.len
+            acc = acc + buf.get_unchecked(i) // 区间代数：0 <= i < n <= buf.len ✅
+            i = i + 1
+        }
+    }
+    return acc
+}
+```
+
+- **证明器能力边界（朴素版，不上 SMT）**：仅两类公理——(a) **guard 路径公理**：支配当前程序点的 `guard c else` / `if c` / 循环条件中的比较谓词作为已知事实注入；(b) **线性区间代数**：整型变量的常量区间沿赋值与 `+`/`-` 传播，校验下界（`>= 0`）、上界（`< len`）与加减溢出；
+- **证明失败即编译错误 `E0711_UNPROVEN_BOUNDS_CONTAINMENT`**：输出**具体越界反例**（如 "`i = n` 时 `get_unchecked(i)` 可能越界：`n` 无上界约束"）与 fix_recipe（补 `guard` / 改用默认下标 `buf[i]` 走运行期检查）；
+- **与两阶段迭代的衔接**：`mask [Unsafe]` 之外，默认下标 `buf[i]` 始终走运行期边界检查（core/01 下标三级模型）；证明器只服务于 `get_unchecked` 热路径的合法性，证明不了就退回默认下标，**不存在"必须证明才能编译"的编码路径**；
+- `mask` 块内获取的资源（裸指针、锁守卫等）严禁逃逸出作用域（逃逸即编译错误）。
+
+---
+
+## 6. 规范性正反例语料（M3 门禁验收基准）
+
+```jenny
+// ✅ 正例：Tier-1 载荷 + 三层截断 + 向下还原
+pub error NetError { Refused, TimedOut(i64) }
+fn ping(host: str) -> i64 ! NetError { ... }
+fn health(host: str) -> i64! {            // AnyError 截断
+    val ms = ping(host) catch err {
+        if err is NetError.TimedOut(t) { return -t }
+        raise err
+    }
+    return ms
+}
+
+// ❌ 反例 1：载荷 > 8B（E0217）
+pub error Bad1 { Context { msg: String } }      // 拒：String 16B > 8B，暂不支持
+
+// ❌ 反例 2：视图入载荷（E0203 错误变体）
+pub error Bad2 { Failed { snippet: str } }      // 拒：str 是栈绑定视图，冒泡后悬垂
+
+// ❌ 反例 3：own 借用载荷绑定（E0211 绑定变体）
+res catch err {
+    if err is IoError.Failed(pkt) { sink(own pkt) }  // 拒：pkt 是借用绑定
+}
+
+// ❌ 反例 4：越界能力（E0204）
+// Tapestry.toml: allow_effects = ["FileSystem"]
+fn leak() { net::get("...") }                    // 拒：推导含 Net，grant 未授予
+
+// ❌ 反例 5：证明义务不满足（E0711，附反例）
+mask [Unsafe] {
+    val x = buf.get_unchecked(i)                 // 拒：i 无 < buf.len 的支配 guard
+}
+```
+
+---
+
+## 附录 A：本卷已裁定取舍（冻结依据）
+
+| 裁决 | 结论 | 回撤条件 |
+| :--- | :--- | :--- |
+| 错误载荷 | 仅 Tier-1（≤8B），>8B 编译错误 E0217 | Tier-2 重设计落地后替换（前置约束 S2-PATCH-2） |
+| Effect 模型 | 全量推导 + 模块边界 `allow_effects` grant；签名无 `effects` 子句 | M4 实测：推导诊断 Heal@k 与误报率回填评估 |
+| 标签集 | 6 个（5 能力 + `Unsafe`）；`AllocNative`/`AllocGC` 为推导事实 | 并发回归时评审 `Sync` 接入 |
+| BoundsProver | 朴素版（guard 路径公理 + 线性区间代数），不上 SMT；E0711 带反例 | 误拒率实测后评估是否引入更强求解 |
+| 默认下标 | 运行期边界检查（两阶段迭代），证明器只管 `get_unchecked` | —（公理，不可回撤） |
+
+## 附录 B：与 deferred 特性的接口（回归时的衔接承诺）
+
+- **错误 Tier-2/3**：回归前置约束 = S2-PATCH-2（槽位所有权绑定错误值、满槽溢出托管装箱），且 §2.3 的载荷安全铁律（禁视图、own 移动、自动析构）必须逐条重验；
+- **`ErrorTrace`（因果轨迹环）**：回归前置约束 = S2-PATCH-11（第 0 帧根因帧钉住、深度饱和语义）；`format_with_trace` 与调用栈查询 API 随其回归；
+- **`Sync` 与并发诊断**：回归时按三层架构接入——编译期持锁区间分析 + 锁序警告 → `DeterministicSim` 确定性调度枚举死锁反例 → 运行期等待图兜底，全层 `--ai-json` 结构化输出；`mask [Sync]` 的守卫零逃逸义务（旧 E0709）届时重审；
+- **动态缝（`dyn` / dylib / 宿主回调）**：effect 双通道裁定——静态可推导部分编译期闭合，动态缝走运行期强制（加载期 manifest 校验 + PAL mediation 点），不违反 L0 铁律；里氏契约诊断（E0506–E0509）随 `dyn` 回归重审；
+- **`^T` 载荷与跨域传播**：`^T` 入错误载荷（旧 Tier-1 4B 句柄）与跨堆域错误汇聚（S2-PATCH-8 / 旧 E0704）随 GC 计划（`gc_redesign_validation_plan.md`）回归，届时载荷 ABI 单列评审；
+- **`E0213`（`drop` 副作用禁区）**：随并发/`^T` 回归一并重定。

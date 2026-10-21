@@ -1,7 +1,7 @@
 # M0 规范冻结 · 执行日志（2026-10-21）
 
 > **计划**：[`docs/plan/mvp_minimal_verifiable_plan.md`](../plan/mvp_minimal_verifiable_plan.md)
-> **本日志覆盖**：M0 开工首日 —— 裁定落盘 + `core/02_ownership_and_borrowing.md` 誊写
+> **本日志覆盖**：M0 开工首日 —— 裁定落盘 + L0 公理层四卷誊写（core/01–04）
 
 ## 1. 裁定落盘
 
@@ -42,7 +42,25 @@
 
 **摩擦点**：S1-PATCH-6 与 MVP 边界冲突（视图容器需 Arena）——已按"GAP 修复方案依赖 deferred 特性时，该特性场景整体推迟"原则处理，此原则值得在后续誊写中复用。
 
-## 4. 下一步
+## 4. 誊写 `core/04_errors_and_effects.md`（同日第三批，L0 公理层四卷齐）
 
-- 誊写 `core/04_errors_and_effects.md`（Tier-1 错误 + 推导式 effect + 朴素 BoundsProver + mask [Unsafe]），L0 公理层四卷即齐；
-- 之后 M0 中期复审：重点压测 02/03 在 `FrozenByView` 边界的咬合、04 的 effect 推导与 grant 校验闭环。
+**选材**：旧 05 卷 §2（三层截断）/§2.3（`pub error` + 64 位复合码）/§3.1（16B ABI）/§3.4（`is` 向下还原）/§5（raise/?/??/catch）誊写；§3.2（三阶 SPO）与 §6（effects 声明制）两处按裁定**整节重写**。
+
+**关键实现决策**：
+
+1. **Tier-1 only 切片**：三阶 SPO 只保留 Tier-1（≤8B 寄存器位域），>8B 载荷新增编译错误 `E0217_PAYLOAD_TIER_UNSUPPORTED`（含 fix_recipe），严禁静默降级——S2-GAP-2（暂存环覆写串台）以"不实现即无洞"方式合法规避，S2-PATCH-2 转为 Tier-2 回归前置约束写入附录 B。推论显式写明：`String`（16B）不能作错误载荷。
+2. **Effect 新模型整节重写**：删除逐函数 `effects [...]` 声明制，改为全量推导 + 模块边界 `allow_effects` grant（越界报 E0204，合并旧 E0503；过度授予给审计警告）；标签集 11→6（`Net/FileSystem/Env/Process/IO` + 可消解 `Unsafe`），`Mutate`/`Async`/`Parallel` 删除，`AllocNative`/`AllocGC` 降级推导事实，`Sync` 随并发 deferred（附录 B 写入三层诊断架构衔接承诺）。
+3. **朴素 BoundsProver 落地**：证明能力严格限定为 guard 路径公理 + 线性区间代数（不上 SMT）；`mask [Unsafe]` 内证明失败报 E0711 并输出具体越界反例；明确与两阶段迭代的衔接——默认下标永远走运行期检查，证明器只服务 `get_unchecked`，不存在"必须证明才能编译"的编码路径。
+4. **示例重写**：旧 `handle_login_request` 示例含 `dyn`/`.await`/`effects [...]` 三处 deferred/废弃语法，改写为 `authenticate`/`login_handler` 纯同步版本；§5.3 新增 `mask [Unsafe]` + BoundsProver 正例。
+5. **载荷安全铁律保留**：禁视图入载荷（E0203 错误变体）、own 移动装入、catch 后 `drop_payload_fn` 自动析构；解包 `*T` 载荷为借用绑定（显式衔接 core/02 §4.6 三禁忌）。
+
+**摩擦点记录**：
+
+- `E0217` 为新造诊断码（旧码表无"特性暂不支持"类），语义定位是"MVP 切片边界错误"而非永久语言规则，Tier-2 回归时该码应自然消亡——已写入附录 A 回撤条件；
+- 旧 05 卷 §3.3 的 `--debug-info=none` 反逆向模式引用模块十，属工具链/L1 层内容，本卷未誊写，留 surface/ 层处理；
+- `?` 对 `T?` 的传播（S2-PATCH-12 `T-OptPropagate`）已在 §4 表格一行内落地，未单列法则节——形式化推导规则整体留给编译器实现文档，L0 规范只承诺可观察语义。
+
+## 5. 下一步
+
+- **M0 中期复审**：压测 02/03 在 `FrozenByView` 边界的咬合、04 的推导/grant 闭环与 E0217 边界诊断，产出落 `docs/design/mvp/tests/`；
+- 之后启动 `surface/`（L1 语义表面层）誊写，M0 准出后进入 M1（编译器切片）。
