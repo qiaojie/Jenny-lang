@@ -1,0 +1,593 @@
+# vNext 规范 · 00：语法与控制流完整版（Syntax & Control Flow, Full Edition）
+
+> **层级**：vNext 候选规范——评审与纸面推演对象，**不是实现依据**（MVP 准出前编译器不实现本卷任何超出 [`../mvp/specs/`](../../mvp/specs/) 的特性）；节内标注 L0（安全公理）/ L1（语义表面）/ L2（性能主张）。
+> **验证状态**：誊写自旧卷已过推演部分 + GAP 修复重写。已落地 PATCH：**S1-PATCH-5**（`^fn` 裸捕获裁定，§6.1）、**S1-PATCH-7**（关键字计数统一，§1.2）、**S1-PATCH-10**（`iter fn` 语义补全，§7）、**S1-PATCH-11**（急切/惰性裁定，§8.3）、**S1-PATCH-14**（EBNF 表达式层级补全，附录 A）、**S2-PATCH-7**（块级 `mask`/`catch`/`.await`/`??` 产生式，附录 A 完整版）、**S4-GAP-11**（块尾值产生式，§3.2 + 附录 A `Block`）。**待推演项**：§7 生成器五问闭环、§6 三轨闭包 ABI、附录 A 全量文法均需下一轮推演（产出落 `docs/design/next/tests/`）。
+> **旧卷出处映射**：[`../archive/v2.0/specs/03_syntax_and_control_flow.md`](../../archive/v2.0/specs/03_syntax_and_control_flow.md) 全卷 → §1.1/§1.3/§2/§4/§6/§8；[`../archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md`](../../archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md) §1.1–§1.4（词法/关键字/ASI/优先级）→ §1，§2（CFG）→ 附录 A；[`../archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §4.2（`iter fn` 示例）→ §7；[`../archive/v2.0/specs/05_errors_and_effects.md`](../../archive/v2.0/specs/05_errors_and_effects.md) §5（错误语法汇总）→ §3.4。
+> **回归前置条件**：模式绑定/遍历/捕获的绑定语义以 MVP [`../mvp/specs/core/02_ownership_and_borrowing.md`](../../mvp/specs/core/02_ownership_and_borrowing.md) §4.6 借用绑定演算为唯一权威（本卷只引用、不复制）；`.await` 语义见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md)；`^T`/`^fn` 堆域语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)；`dyn`/泛型语义见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)。
+> **与 MVP 的关系**：本卷是 [`../mvp/specs/surface/01_syntax_control_flow.md`](../../mvp/specs/surface/01_syntax_control_flow.md) 的**超集，零矛盾**；凡与 MVP 不一致的旧设计，已按 MVP 裁定重写并加脚注（"原设计／改写理由"）。MVP deferred 特性（`*fn`/`^fn`/`own` 捕获、`iter fn`、`.await`、`try`、`dyn`、`^T`、Arena 轨道）在本卷正文中一律带 **(deferred)** 徽章。
+
+---
+
+## 目录
+
+1. 词法结构（关键字全集 / 禁用语法 / ASI / 12 级优先级）
+2. 声明与函数
+3. 表达式体系
+4. 控制流
+5. 模式匹配与 `guard` / `if is`
+6. 闭包（三轨完整版）
+7. 生成器 `iter fn` / `yield`（deferred，S1-PATCH-10 落地）
+8. 管道操作符 `|>`
+9. 语言铁律速查（违反即错）
+10. 附录 A：完整 ISO EBNF（S1-PATCH-14 + S2-PATCH-7 完整版）
+11. 附录 B：PATCH 落地清单、`【待裁定】`清单与 deferred 衔接承诺
+
+---
+
+## 1. 词法结构（L1）
+
+### 1.1 源文件与双平面
+
+每个 Jenny 逻辑模块由同目录 `<mod>.jni`（文学化蓝图，顶层为原生 Markdown，形式化代码分 ```` ```jenny_decl ```` 声明区与 ```` ```jenny_test ```` 测试区）与 `<mod>.jn`（实现）双平面构成；双平面公理、盲测剥离与 ABI 哈希不变量见 [`../mvp/specs/surface/02_modules_and_blueprint.md`](../../mvp/specs/surface/02_modules_and_blueprint.md)，本卷不重复。源码编码 UTF-8。
+
+### 1.2 保留关键字全集（共 54 个，S1-PATCH-7 落地）
+
+| 类别 | 关键字 |
+| :--- | :--- |
+| 模块与可见性（6） | `module` `import` `pub` `pkg` `as` `c` |
+| 类型与契约声明（9） | `struct` `enum` `error` `trait` `impl` `type` `delegate` `dyn` `weak` |
+| 函数与霍尔契约（8） | `fn` `iter` `mask` `requires` `ensures` `invariant` `old` `result` |
+| 三态参数与绑定（7） | `val` `var` `mut` `own` `self` `Self` `in` |
+| 控制流、错误与边界（16） | `if` `else` `match` `is` `guard` `for` `while` `return` `raise` `catch` `yield` `break` `continue` `test` `uncheck` `try` |
+| 字面量与内建名（8） | `true` `false` `null` `some` `ok` `err` `void` `never` |
+
+> **计数裁定脚注（S1-GAP-7）**：旧形式化规范 §1.2 正文声称"共 42 个"，表内实列 53 个，自相矛盾。本卷裁定链：旧表 53 − `move`（S1-PATCH-7：文法零使用，移出保留字表）− `effects`（effect 推导制删除签名子句，见 §2.2 脚注）− `none`（MVP 各卷已统一为 `null`，见下）＋ `null`（MVP 现行空值字面量，旧表遗漏）＋ `catch`（旧 05 卷长期使用，旧表遗漏）＋ `uncheck`（M0 新增免检围栏）＋ `weak`（类型表达式产生式长期使用，旧表遗漏）= **54**。其中 **`try` 为保留待用**：旧优先级表将其列为一元前缀但全规范无任何产生式与语义定义，本卷不为其补产生式，去留见附录 B`【待裁定】`。
+> **`null` / `none` 裁定脚注**：原设计以 `some(v)` / `none` 配对表示可空；MVP core/01 §6、core/02 §2.4、surface/03 一致使用 `null`（如 `guard p != null else { ... }`），改写理由是空位优化下 `0x0` 字面量语义更直接。本卷以 MVP 为准：`null` 为唯一空值字面量，`some(v)` 保留为构造/模式形式。MVP core/01 §8 例证中的大写 `Some(v)` 统一为小写 `some(v)`（与关键字表一致）。
+
+### 1.3 禁用语法清单（静态报错 `E0101`–`E0107`，L0）
+
+严禁出现：`&T` / `&mut T` / `&self` / `&mut self` / `&*T` / `&^T`（`E0101`）；`let` / `if let`（`E0102`）；`x as T` C/Rust 风格截断转换（`E0103`）；`view struct` 与 `<'a>` 生命周期标注；`loop` / `defer`；`? :` 三元运算符；`++` / `--`；`Option<T>` / `Result<T, E>` 显式枚举名（`E0107`，统一写 `T?` 与 `T ! E`）；`#if`（统一用 `@spin if`，见 §3.6）。
+
+### 1.4 分号省略与续行（ASI）
+
+语句以换行符 `\n` 自然终结；单行多语句才用 `;` 分隔。当且仅当满足以下任一条件时，换行**不触发**语句终结：
+
+1. 当前行最后一个有效 Token 为二元中缀运算符、管道符 `|>`、逗号 `,`、冒号 `:` 或箭头 `->` / `=>`；
+2. 当前行处于未闭合的 `(...)`、`[...]` 或 `<...>` 内部；
+3. 下一行第一个有效 Token 为 `.`、`|>` 或契约子句关键字（`mask`、`requires`、`ensures`、`else`）。
+
+### 1.5 运算符优先级与结合律全表（12 级，高 → 低）
+
+| 级 | 类别 | 运算符 | 结合律 | 说明 |
+| :---: | :--- | :--- | :---: | :--- |
+| 1 | 后缀访问与传播 | `.` `()` `[]` `?.` `?` `.await` (deferred) | 左 | 字段/方法调用、下标、可空链式访问、错误/可空传播、异步挂起 |
+| 2 | 一元前缀 | `!` `-` `~` `*` `^` | 右 | 逻辑非、取负、按位取反、原生堆分配字面量 `*T{...}`、托管堆分配字面量 `^T{...}` (deferred) |
+| 3 | 乘除模 | `*` `/` `%` | 左 | 整数溢出 Debug 下 Trap |
+| 4 | 加减 | `+` `-` | 左 | 算术加减、字符串/切片拼接 |
+| 5 | 位移 | `<<` `>>` | 左 | |
+| 6 | 按位与 | `&` | 左 | **严禁作为一元取地址运算符** |
+| 7 | 按位异或 / 或 | `^` `\|` | 左 | 两者同级、左结合（旧表原样保留） |
+| 8 | 区间构造 | `..` `..=` | 无结合 | 左闭右开 / 闭区间 |
+| 9 | 比较与模式测试 | `==` `!=` `<` `<=` `>` `>=` `is` | 无结合 | `x is Pattern` 见 §5 |
+| 10 | 逻辑与 / 或 | `&&` `\|\|` | 左 | 短路；`&&` 支持左侧 `x is P(v)` 向右侧传递绑定 `v` |
+| 11 | 空值合并与管道 | `??` `\|>` | 左 | `opt ?? def`、`x \|> f(a, _)` |
+| 12 | 赋值 | `=` `+=` `-=` `*=` `/=` `%=` | 无结合 | 赋值仅为独立语句，不可嵌套于值表达式 |
+
+> **旧表移除项**：一元前缀 `try`（保留待用，见 §1.2 脚注）；后缀 `!`（旧 07 卷示例中的 `cache.put(...)!` 形式在优先级表与文法中均无定义，本卷不予承认——错误传播唯一后缀为 `?`）。
+> **`【待裁定】`（表-文法层级矛盾）**：旧表第 10 级将 `&&` 与 `\|\|` 列为同级左结合，第 11 级将 `??` 与 `\|>` 列为同级；而旧形式化 §2 EBNF 将它们分为两层（`&&` 紧于 `\|\|`，`??` 紧于 `\|>`）。两种解读下 `a \|\| b && c`、`a ?? b \|> f()` 的结合结果不同。附录 A 暂按通行惯例与旧 EBNF 分层（`&&` 紧于 `\|\|`、`??` 紧于 `\|>`），正式裁定前以此为准推演。
+
+---
+
+## 2. 声明与函数（L1）
+
+### 2.1 `val` / `var` 与类型推导
+
+- `val`：不可变绑定（默认推荐）；`var`：可变绑定。废除 `const` / `let`；
+- **局部变量双向类型推导**（`val count = 0`）；**函数签名、方法签名、结构体字段禁止省略类型**（100% 上下文局部性）；
+- `val` 右侧模式（解构绑定）见附录 A `ValStmt`；解构出的绑定语义同 §5（借用绑定 / `own` 消费绑定，规则见 [core/02 §4.6](../../mvp/specs/core/02_ownership_and_borrowing.md)）。
+
+### 2.2 函数签名：三态参数、具名/默认参数、显式 `return`
+
+- 参数三态（默认只读借用 / `mut` / `own`）与方法接收者规则（`self` / `mut self` / `own self`，只标意图不标存储域）以 [core/02 §2](../../mvp/specs/core/02_ownership_and_borrowing.md) 为权威，本卷只给文法（附录 A `Param` / `FnHeader`）；
+- **调用处具名参数** `param: expr`：**裸布尔字面量实参与跳过前方默认参数时必须书写参数名标签**；默认参数在声明处给出，调用处可省略尾部默认参数；
+- 返回类型非 `void` 的具名函数与多行闭包，**所有控制流出口必须显式 `return expr`**（与 §3.2 的块尾值规则不冲突：`return` 约束的是函数体出口，块尾值约束的是值位置分支块）。
+
+> **`effects` 子句删除脚注**：原设计 `FnHeader` 含 `EffectClause = "effects" "[" ... "]"`；按 2026-10-21 effect 推导 + 边界授予裁定（全量编译期推导，检查点收敛到模块 `allow_effects`），函数签名不再携带 `effects [...]`，附录 A `FnHeader` 已删除该产生式，关键字 `effects` 同步移出保留字表（§1.2）。块级/函数级 `mask [...]` 保留（`MaskClause` / `MaskStmt`）。
+> **接收者存储语法废止脚注**：原设计 `Param` 允许 `[ParamMode] ["*"|"^"] "self"`（`own *self` / `own ^self`）；按 MVP core/02 §2.5 裁定，接收者只标意图、类型恒为 `impl` 目标 `T`，禁止 `impl *T`，存储标注不产生任何语义（`own self` 作用于 `*T` 实参 = 消费式解壳），故附录 A `Param` 只保留 `[ParamMode] "self"`。
+
+### 2.3 `pub error` / `pub enum` / `pub struct` / `pub trait` / `impl` 声明
+
+文法见附录 A §A.2。语义分属：`error` 三层签名与 `AnyError` 见 [core/04](../../mvp/specs/core/04_errors_and_effects.md)（vNext Tier-2/3 deferred）；`trait`/泛型/`delegate` 见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)。`pub error` 载荷绑定双态（借用 / `own` 消费）见 §5.3。
+
+---
+
+## 3. 表达式体系（L1）
+
+### 3.1 `if` / `match` 是一等值表达式
+
+`if / else` 与 `match` 可直接参与赋值或 `return`，取代三元运算符：
+
+```jenny
+pub fn clamp_score(raw: i32) -> i32 {
+    val normalized = if raw < 0 { 0 } else if raw > 100 { 100 } else { raw }
+    return normalized
+}
+```
+
+### 3.2 块尾值规则（S4-GAP-11 落地）
+
+`Block = "{" { Stmt } [ Expr ] "}"`：块的**尾表达式**（无 `;`、无 `return`）即该块的值。约束：
+
+- 尾表达式仅在**值位置**的块中有意义：`if`/`match` 分支块、`fn(...) => expr` 的多行等价块；
+- **具名函数体与多行闭包体不受尾值规则豁免**：返回非 `void` 时所有出口仍须显式 `return`（§2.2）；函数体尾部的裸表达式不产生返回值（报"未使用的值"警告，不写 `return` 即视为丢弃）；
+- `@spin` L5 块切面（`@apply(...) { ... }`）仅作语句使用，不产生块值（S4-GAP-11 的另一可选修复方向，本卷采用"值位置尾值 + L5 限语句"组合）。
+
+### 3.3 字面量与构造表达式
+
+- 标量字面量：整数（含 `0x`/`0b`/`0o` 前缀与 `_` 分隔）、浮点、字符、字符串、`true` / `false` / `null`；
+- 数组字面量 `[e1, e2, ...]`、元组 `(e1, e2, ...)`、结构体字面量 `TypePath { field: expr, ... }`（支持字段名简写 `{ field }`）；
+- **堆分配字面量**：`*T { ... }`（原生独占堆，MVP 已落地）；`^T { ... }`（托管堆，deferred，语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)）；`*in(arena) T { ... }`（区域，deferred）。
+
+### 3.4 错误与可空操作符：`?` / `??` / `catch`
+
+语义权威为 [core/04 §4](../../mvp/specs/core/04_errors_and_effects.md)，本卷给出文法与优先级位置（附录 A `PostfixOp` / `NullCoalesceExpr` / `CatchExpr`）：
+
+| 形式 | 语义 |
+| :--- | :--- |
+| `expr?` | 传播：`T ! E` 出错时以当前函数错误类型返回；`T?` 为 `null` 时提前返回 `null` |
+| `opt ?? fallback` | `T?` 默认值回退；右操作数可为 `return [expr]` / `break` / `continue` 提前中断（S2-PATCH-7） |
+| `res catch [err] { ... }` | `T ! E` / `T!` 就地拦截恢复；简写 `val port = parse(s) catch 8080` |
+| `p?.field` | 可空链式访问，`p == null` 时整体求值为 `null` |
+
+`catch` 是低优先级后缀构造，作用于其左侧完整表达式（含 `.await` 链）：`provider.authenticate(token).await catch err { ... }` 解析为 `(provider.authenticate(token).await) catch err { ... }`。
+
+### 3.5 下标与调用
+
+- 下标 `seq[i]`：下标表达式允许任意整型，语义三级模型（`get` / `get_opt` / `seq[i]` / `uncheck` 围栏免检）见 [core/01 §2](../../mvp/specs/core/01_types.md)；
+- 调用 `f(a, b)`、方法 `x.m(a)`、具名实参 `f(ratio: 0.5)`（§2.2 强制具名规则）；
+- `old(expr)` 与 `result` 仅出现在 `ensures` / `invariant` 契约上下文中。
+
+### 3.6 `@spin` 编译期表达式
+
+`@spin if cond { ... } else { ... }`（编译期条件分支，**取代旧 `#if`**）、`@spin expr { ... }`、`@spin fn` / `@spin dsl` 声明；落盘目录 `.spun/`。文法见附录 A §A.7，语义见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md) 与元编程卷。
+
+### 3.7 挂起表达式 `.await`（deferred）
+
+`Expr.await` 产生式见附录 A `PostfixOp`；语义（挂起点、帧编号、取消协议）全部见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md)，本卷不展开。
+
+---
+
+## 4. 控制流（L1）
+
+### 4.1 循环原语：`for .. in` 与 `while`
+
+废除三段式 `for`、`do-while`、`loop`：
+
+1. **区间迭代**：`for i in 0..n`（左闭右开）、`for i in 0..=n`（闭区间）；
+2. **容器遍历**：`for item in c`（元素借用绑定）、`for own item in own c`（消费式遍历）、`for i, item in c.enumerate()`（双绑定，见 §7.4 与 `iter fn` 的关系）；
+3. **条件循环**：`while cond { ... }`；无限循环统一写 `while true { ... }`（编译器静态识别并享有与专用 `loop` 等同的到达性分析与 `never` 推导——其 MIR 等价性的**性能主张为目标值，待实测回填**）；
+4. **标签跳转**：循环标签写为 `:outer for ...` / `:outer while ...`，跳出写 `break :outer` / `continue :outer`。
+
+**迭代冻结与三态遍历的语义权威**（冻结公理、`for own` 消费移交、提前 `break` 的剩余元素析构）为 [core/02 §4.4–§4.5](../../mvp/specs/core/02_ownership_and_borrowing.md)，本卷不复制条文。
+
+### 4.2 `guard` 提前返回
+
+- `guard cond else { ... }`：`else` 块必须以 `return` / `break` / `continue` / `raise` 发散（`never` 收口）；
+- `guard x is Pattern else { ... }`：解构绑定延续到 `guard` 之后的整个剩余作用域，绑定语义见 §5.3。
+
+### 4.3 不设 `defer`
+
+一切资源清理收口于 `fn drop(own self)` 的 RAII 级联析构（[core/02 §3.2](../../mvp/specs/core/02_ownership_and_borrowing.md)）——同一语义只保留一种写法，且避免 `defer` 在循环体内的误用陷阱。
+
+---
+
+## 5. 模式匹配与 `guard` / `if is`（语法 L1；绑定语义引用 L0）
+
+### 5.1 模式语法全集
+
+```ebnf
+Pattern = "_" | Literal | "null"
+        | [ "val" | "own" ] , Ident
+        | TypePath , [ "(" , PatternList , ")" | "{" , FieldPatternList , "}" ]
+        | "some" , "(" , Pattern , ")"
+        | "ok" , "(" , Pattern , ")" | "err" , "(" , Pattern , ")" ;
+```
+
+- 通配 `_`、字面量模式（含字符串字面量，求值序见 [core/01 §3.2](../../mvp/specs/core/01_types.md)）、`null` 模式；
+- 绑定模式：裸标识符 `v`、显式 `val v`、消费 `own v`（§5.3）；
+- 变体模式：`E.A(v)`（位置负载）、`E.A { field, other: p }`（具名负载，字段名简写或 `名: 子模式`）；
+- 可空/结果构造模式：`some(p)` / `ok(p)` / `err(p)`。
+
+> **`val` 绑定标记脚注**：MVP core/02 §4.3 示例写 `E.A(val v)`，core/04 §2.3 示例写裸标识符 `IoError.SyntaxError(line, col)`。本卷统一：**裸标识符与 `val v` 完全等价**，均引入借用绑定（`val` 为可选的显式标记，与局部绑定声明镜像）；`own v` 才是语义不同的消费绑定。
+
+### 5.2 `match`：穷尽性与值表达式
+
+- `match` 必须**穷尽**（编译期检查，缺分支报错；`_` 通配收口）；严禁 `if let` 旧语法；
+- `match` 臂形式为 `Pattern [if guard_expr] -> (Expr | Block)`（作为值表达式时各臂类型必须一致）：
+
+```jenny
+val desc = match ev {
+    NetEvent.Ping(ms) if ms > 1000 -> "slow"
+    NetEvent.Ping(_) -> "ok"
+    _ -> "other"
+}
+```
+
+> **`【待裁定】`（`match` 臂分隔符）**：原设计（旧形式化 §2.6、旧 02 卷示例）使用 `=>`；MVP core/02 §4.3/§5 示例统一使用 `->`。无显式裁定记录。本卷以现行 MVP core/02 为准采用 `->`（同时与闭包单行体 `=>` 形成区分）；若复审裁定恢复 `=>`，仅需替换附录 A `MatchArm` 一个终结符。
+
+### 5.3 绑定语义（引用 L0，不复制条文）
+
+`match` / `if x is P` / `guard x is P else` 三处引入的解构绑定，其所有权语义**统一由 [core/02 §4.6 借用绑定演算](../../mvp/specs/core/02_ownership_and_borrowing.md) 规定**：
+
+- 默认（裸标识符 / `val` 标记）= **借用绑定**：类型不变、状态 `Borrowed(host)`、三禁忌（禁 `own` / 禁 `mut` / 禁逃逸），宿主在对应分支/表达式求值期间锁定；`TrivialCopy` 载荷按值拷贝绑定、`SharedValue` 载荷自动 retain（绑定为独立新值）；
+- **`own` 标记 = 消费型模式绑定**（如 `if err is E.Failed(own pkt)`）：获得完整所有权，合法前提是该位置的值本身可消费；
+- `&&` 链中 `x is P(v) && v.field > 0`：左侧绑定向右侧传递（优先级表第 10 级）。
+
+### 5.4 `if is` / `guard is`
+
+```jenny
+if node.next is some(p) { visit(p) }           // p 为借用绑定，分支体内锁定 node.next
+guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
+// payload 绑定延续至 guard 之后的剩余作用域
+```
+
+---
+
+## 6. 闭包（三轨完整版；`*fn` / `^fn` / `own` 捕获 deferred）
+
+### 6.1 零隐式捕获铁律（`E0212`）与捕获项全集
+
+闭包统一用 `fn` 关键字（避免 `|x|` 与 `|` / `||` / `|>` 冲突）。**未写 `[...]` 的闭包强制零捕获**（纯函数，`env_ptr = NULL`）；引用外层变量而未声明即报 `E0212`，`fix_recipe` 提示补齐 `fn[k](...)`。捕获项全集（含栈轨以外，标注 deferred）：
+
+| 捕获语法 | 语义 | 外层变量状态 | 允许轨道 |
+| :--- | :--- | :--- | :--- |
+| 无 `[...]` | 零捕获纯函数 | 无 | `fn` / `*fn` / `^fn`（后两者 deferred） |
+| `fn[v](...)` / `fn[k = expr](...)` | 只读借用捕获 | `v` 在闭包存活期锁定为借用（[core/02 §4.6](../../mvp/specs/core/02_ownership_and_borrowing.md)） | 仅栈轨 `fn`（禁逃逸，`E0205`） |
+| `fn[mut w](...)` | 可变借用捕获 | 要求 `var w` 且 `σ(w) = Alive`，闭包存活期独占锁定 | 仅栈轨 `fn`（禁逃逸，`E0205`） |
+| `fn[copy k](...)` / `fn[copy alias = expr](...)` | 按值拷贝捕获，要求 `TrivialCopy(k) ∨ SharedValue(k)`（后者织入 `retain`，S1-PATCH-12） | 与外层彻底解耦，不构成借用绑定 | 全部轨道 |
+| `fn[own p](...)` (deferred) | 所有权移入捕获（要求 `UniqueMove` 或值结构体） | `p` 立即置 `Moved`；闭包销毁时级联 `drop` | `*fn` / `*in(arena) fn` |
+| `^fn[h](...)`，`h: ^T` (deferred) | **托管句柄拷贝捕获**：为 `h` acquire 一个新词法根（`root_rc` 语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)），闭包销毁时对称 release | 与外层句柄各自持有根 | 仅 `^fn` |
+
+> **`^fn` 裸捕获裁定脚注（S1-GAP-5 / S1-PATCH-5 落地）**：原设计矛盾——03 §4.1 表规定裸 `[v]` = 只读借用捕获且"仅限栈闭包"，而 03 §4.3 与旧形式化 §4.5.2 均写 `^fn[copy k, gc_node](...)`（裸标识符 `gc_node` 按上表应解释为借用，与 `^fn` 可逃逸直接冲突）。**裁定**：采用推演报告建议的"显式重载"方案——捕获项语义由（捕获模式 × 值类型 × 闭包轨道）三元组唯一决定；**裸标识符 `h` 仅当其类型为 `^T` 且闭包轨道为 `^fn` 时重载为"托管句柄拷贝捕获"**，其余位置裸标识符一律为只读借用捕获（栈轨）。该重载在旧 `E0215` 框架下的原始顾虑（GC 搬迁悬垂）已随 GC vNext 非移动化消亡，规则保留的独立理由：`^fn` 环境必须是自包含堆对象，借用栈帧变量违反其逃逸语义。
+> **`[copy v]` 特征裁定脚注（S1-PATCH-12）**：原设计 03 §4.1 称 `[copy v]` "要求 `TrivialCopy`（标量、`String` 等）"——`String` 实为 `SharedValue`（按位拷贝不 `retain` 即双释放）。已按 MVP core/02 §1 修正为 `TrivialCopy ∨ SharedValue`。
+
+### 6.2 多级嵌套捕获四公理
+
+1. **逐层显式接力**：内层闭包只能捕获直接外层作用域已有的变量；需要更外层变量时，中间层必须在自己的 `[...]` 中接力——每层闭包头部的 `[...]` 都是其环境结构体字段的完整清单；
+2. **权限单调递减与重借用**：`Perm(L2, v) ≤ Perm(L1, v)`；`[v]`/`[copy v]` 之内不能再 `[mut v]`（违者 `E0106`）；`[mut v]` 之内 `[mut v]` 构成栈上重借用，内层存活期冻结外层直接访问；
+3. **`[own p]` 宿主成员绑定（消灭 `FnOnce` 分裂）**（deferred，随 `*fn` 回归）：`own p` 绑定在闭包对象自身生命周期上（随闭包销毁而 `drop`）；在闭包体内 `p` 视同成员字段，允许内层栈闭包按 `[p]` / `[mut p]` 借用，但**静态禁止在可重入闭包体内 `own p` 将其单独移出**；单次消费范式 = 捕获可空槽位 `(*T)?` 并在体内 `if slot.take() is some(p) { ... }`；
+4. **字段捕获初始化器**：方法内捕获 `self` 的字段用 `[copy limit = self.limit]` 显式别名，不冻结整个 `self`。
+
+### 6.3 签名擦除与三轨 ABI
+
+- `fn[...](...)` 是**值构造语法**；`fn(A) -> B` 是**函数接口类型**。接收方高阶函数的形参签名**永远不写 `[...]`**；
+- 子类型适配：`*fn(A)->B <: fn(A)->B`（独占堆闭包可自动借用上行为栈接口）；`^fn(A)->B` 保持托管类型传递，禁止脱壳擦除为栈接口（deferred，规则衔接 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)）；
+
+| 接收方形参类型 | 意图 | 可传入的闭包值 | 物理布局（结构性事实） |
+| :--- | :--- | :--- | :--- |
+| `f: fn(A) -> B` | 仅调用期同步执行，绝不逃逸存储 | 零捕获 `fn(...)`、栈借用 `fn[a, mut b](...)`、`*fn[...]`（自动借用，deferred）、`^fn`（deferred，仅按适配规则） | 16B `{ env, call }` |
+| `own f: *fn(A) -> B` (deferred) | 接管唯一所有权，跨线程发送或延后销毁 | 零捕获 `fn(...)`、`*fn[own p, copy k](...)`；严禁栈借用闭包（`E0205`） | 24B `{ env, call, drop_fn }` |
+| `f: ^fn(A) -> B` (deferred) | 多所有者共享保存回调 | 零捕获 `fn(...)`、`^fn[copy k, h](...)`；严禁栈借用闭包与 `*fn` | 16B `{ gc_env, call }` |
+
+> **L2 措辞降级**：原设计称栈闭包传参"100% 零堆分配"——该主张改写为**目标值（待实测）**：栈轨环境在调用方栈帧构造、不触发堆分配是设计意图，实际指令级证据待 M4 基准回填。16B/24B 布局为结构性 ABI 事实，不属于性能主张。
+
+```jenny
+pub fn for_each_item(xs: []i64, action: fn(i64) -> void) -> void {
+    for i in 0..xs.len { action(xs[i]) }
+}
+
+pub fn sum_filtered(xs: []i64, min_val: i64) -> i64 {
+    var total: i64 = 0
+    for_each_item(xs, fn[min_val, mut total](x: i64) -> void {
+        if x >= min_val { total += x }
+    })
+    return total
+}
+
+// (deferred) 逃逸闭包：*fn + [own]/[copy] 自包含捕获
+pub fn make_uploader(own buf: *ImageBuffer, retry: i64) -> *fn() -> bool {
+    return *fn[own buf, copy retry]() -> bool {
+        return send_raw(buf, retry)
+    }
+}
+```
+
+### 6.4 栈闭包禁逃逸（`E0205`）
+
+含借用捕获的闭包是栈绑定视图（`IsView` 为真），服从 [core/03](../../mvp/specs/core/03_views_and_origin.md) 全部视图公理：不得 `return`、不得存入容器、不得赋给比源长寿的绑定。
+
+---
+
+## 7. 生成器 `iter fn` / `yield`（deferred；S1-PATCH-10 落地）
+
+> **deferred 回归前置条件**：(a) [core/02 §4.6](../../mvp/specs/core/02_ownership_and_borrowing.md) 借用绑定演算（已落地，是元素绑定语义载体）；(b) MVP M2 控制流编译器切片完成；(c) 本节五问闭环经 vNext 纸面推演（落 `docs/design/next/tests/`）复审通过后才进入实现。
+
+### 7.1 语法
+
+`iter fn` 在 `FnHeader` 上以 `iter` 前缀标记（附录 A），函数体内可使用 `yield expr`（`YieldStmt`）：
+
+```jenny
+impl<T> Vec<T> {
+    pub iter fn iter(self) -> T {
+        for i in 0..self.len {
+            yield self[i]
+        }
+    }
+}
+```
+
+### 7.2 核心裁定：`iter fn` 调用是原位展开的语法构造，**不是值**
+
+针对 S1-GAP-10 的五个开放问题，逐问裁定：
+
+1. **可逃逸性**：`iter fn` 的调用表达式**不产生值、无类型**，不能赋给变量、不能作为参数/返回值、不能存入容器。它只能出现在两个语法位置：(a) `for ... in <iter-call>` 的迭代源位置；(b) `|>` 惰性管道的流源位置（§8.3）。出现在其他任何位置静态拒绝（语法位置约束，诊断码随编译器切片分配）。
+2. **非融合降级路径**：**不存在**。"流融合"不是优化而是**定义**：`for x in c.iter() { body }` 的语义恒等于将 `iter` 体原位展开为循环骨架、将 `body` 代入 `yield` 点的代码。不存在"融合不成立时的备选语义"，因此程序语义不依赖优化层级。
+3. **跨 `yield` 资源的析构时点**：由定义直接确定——`iter fn` 体内跨 `yield` 存活的 `NeedsDrop` 局部量，其析构时点 = 原位展开后等价代码的词法作用域出口，与手写循环完全一致；确定性 RAII 不被破坏。
+4. **提前退出清理序**：消费者在 `for` 体内 `break` / `return` / `raise` / `?` 时，清理按展开后代码的词法嵌套序执行：迭代体局部量（内层）先按声明逆序析构，生成器跨 `yield` 局部量（外层）随后按声明逆序析构，整体严格 LIFO。
+5. **`for x in c` 与 `iter fn` 的脱糖关系**：两条路径按迭代源形态分流——
+   - `for x in c`（`c` 为容器值/借用）：元素借用绑定遍历（[core/02 §4.6](../../mvp/specs/core/02_ownership_and_borrowing.md)），循环期容器结构冻结；
+   - `for x in c.iter()`（`iter fn` 调用）：原位展开；
+   - `for i, item in c.enumerate()`：`enumerate()` 本身即 `iter fn`，每次 `yield` 产出二元负载，`for` 的双绑定形态对其进行解构。
+
+### 7.3 `yield` 的绑定规则
+
+- `yield expr` 产出的元素在消费者侧以**借用绑定**接收（三禁忌适用）；`TrivialCopy` / `SharedValue` 元素按 §5.3 的拷贝/retain 规则绑定；
+- **严禁 `yield own <元素>`**（把容器元素的 `UniqueMove` 所有权移出会造成二次迭代的双释放）——`UniqueMove` 元素容器经 `iter fn` 遍历时，元素投影为只读借用绑定；消费式移交的唯一合法形态是 `for own x in own c`（core/02 §4.5）。
+
+---
+
+## 8. 管道操作符 `|>`（L1）
+
+### 8.1 脱糖规则
+
+左结合，将嵌套调用转为从左到右的数据流：
+
+1. **第一参数注入**：`x |> foo()` ⟹ `foo(x)`；`x |> bar(a, b)` ⟹ `bar(x, a, b)`；
+2. **`_` 占位符**：`x |> write_to(stream, _, timeout)` ⟹ `write_to(stream, x, timeout)`；每个 `|>` 右侧最多一个 `_`（左侧只求值一次）。
+
+`|>` 右侧必须是调用形态（附录 A `PipeRhs`），实参可带 `_` 占位符或具名标签。
+
+### 8.2 示例
+
+```jenny
+val report = raw_text
+    |> trim()
+    |> split('\n')
+    |> map(fn(line) => parse_entry(line))
+    |> filter(fn(entry) => entry.is_active)
+```
+
+（`fn(x) => expr` 为单行闭包简写，等价于 `fn(x) -> T { return expr }`。）
+
+### 8.3 急切 / 惰性裁定（S1-PATCH-11 落地）
+
+- **`std` 容器的 `map` / `filter` 等为急切求值**：逐层构造中间集合，中间产物为普通局部容器，按词法 LIFO 析构——析构时点可推导、可观察；
+- **惰性流由 `iter fn` 管道承担**（§7，`iter fn` 调用可作为 `|>` 链的流源原位展开）；
+- 中间集合若元素为视图（如 `split` 产出 `str` 的集合），其容器整体传染为视图、缓冲归属与 `Origin` 并集传播的规则属视图演算范畴，以 [core/03](../../mvp/specs/core/03_views_and_origin.md) 及 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md) 为权威，本卷不展开（S1-PATCH-6 的落点在类型/视图卷）。
+
+---
+
+## 9. 语言铁律速查（违反即错）
+
+1. 严禁 `&T` / `&mut T` / `&self` / `&mut self` / `&*T` / `&^T`；参数与接收者默认只读借用，原地修改写 `mut`、接管所有权写 `own`；
+2. 严禁 `view struct` 与 `<'a>` 生命周期标注；
+3. 严禁 `? :` 三元运算符（条件取值用 `if` 值表达式）；严禁 `++` / `--`；
+4. 严禁 `if let` / `let`（统一 `val` / `var` / `if x is Pattern`）；
+5. `if` / `match` 是值表达式；具名函数与多行闭包返回非 `void` 时所有出口必须显式 `return`；
+6. `@spin if` 取代 `#if`；编译期元编程统一 `@spin`，落盘 `.spun/`；
+7. 闭包零隐式捕获（`E0212`）；接收方签名永不写 `[...]`；
+8. 赋值仅为语句，不可嵌套于值表达式；
+9. 具名错误必须 `pub error` 声明，普通 `enum` 严禁用于 `T ! E` / `raise`。
+
+---
+
+## 附录 A：完整 ISO EBNF（S1-PATCH-14 + S2-PATCH-7 完整版落地）
+
+> 相对旧形式化 §2 的补全：表达式层级全链（`BitAnd`/`BitOr`/`Shift`/`Add`/`Mul`/`Unary`/`Postfix`/`Call`）、`CatchExpr`、`MaskStmt`、`UncheckStmt`、`??` 提前中断右操作数、`AwaitOp`、`StructInitExpr`/`AllocLiteral`/`SpinExpr` 产生式、`PatternList`/`FieldPatternList`、字面量展开、`Label`、`TypeArgs`。删除项：`EffectClause`（推导制裁定）、接收者存储前缀（core/02 §2.5 裁定）。`iter`/`.await`/`^`/`weak`/`*in`/`*fn`/`^fn`/`dyn` 相关产生式为 **deferred 特性**的文法预留，实现以对应 vNext 卷推演通过为准。
+
+```ebnf
+(* ==================== A.1 模块与导入 ==================== *)
+ModuleFile      = [ ModuleDecl ] , { ImportDecl | TopLevelDecl | BlueprintTest } ;
+ModuleDecl      = "module" , ModulePath ;
+ModulePath      = Ident , { "::" , Ident } ;
+ImportDecl      = [ "pub" ] , "import" , ModulePath , [ "::" , "{" , IdentList , "}" ]
+                | "import" , "c" , StringLit , "as" , Ident ;
+IdentList       = Ident , { "," , Ident } ;
+TopLevelDecl    = ErrorDecl | EnumDecl | StructDecl | TraitDecl | ImplDecl
+                | FnDecl | SpinDecl ;
+
+(* ==================== A.2 类型与契约声明 ==================== *)
+Visibility      = "pub" | "pkg" ;
+ErrorDecl       = [ Visibility ] , "error" , Ident , "{" , ErrorVariant , { ( "," | "\n" ) , ErrorVariant } , "}" ;
+ErrorVariant    = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
+EnumDecl        = [ Visibility ] , "enum" , Ident , [ TypeParams ] , "{" , EnumVariant , { ( "," | "\n" ) , EnumVariant } , "}" ;
+EnumVariant     = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
+StructDecl      = [ AttributeList ] , [ Visibility ] , "struct" , Ident , [ TypeParams ] , "{" ,
+                  { FieldDecl | InvariantClause | DelegateClause } , "}" ;
+FieldDecl       = [ Visibility ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
+FieldList       = FieldDecl , { "," , FieldDecl } ;
+InvariantClause = "invariant" , Expr ;
+DelegateClause  = "delegate" , TypePath , "to" , "self" , "." , Ident ;
+TraitDecl       = [ Visibility ] , "trait" , Ident , [ TypeParams ] , "{" ,
+                  { AssocTypeDecl | TraitMethodDecl } , "}" ;
+AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
+TraitMethodDecl = FnHeader , [ Block ] ;
+ImplDecl        = "impl" , [ TypeParams ] , TypePath , [ "for" , TypeExpr ] , "{" ,
+                  { DelegateClause | FnDecl } , "}" ;
+
+(* ==================== A.3 函数、参数与契约 ==================== *)
+FnDecl          = [ AttributeList ] , FnHeader , [ Block ] ;
+FnHeader        = [ Visibility ] , [ "iter" ] , "fn" , Ident , [ TypeParams ] ,
+                  "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] ,
+                  [ MaskClause ] , { ContractClause } ;
+                (* 注：原 EffectClause 已按推导制裁定删除；"iter" 为 deferred *)
+ParamList       = Param , { "," , Param } , [ "," , VariadicParam ] | VariadicParam ;
+Param           = [ ParamMode ] , "self"
+                | [ ParamMode ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
+ParamMode       = "mut" | "own" ;
+VariadicParam   = "..." , Ident , ":" , TypeExpr ;
+ReturnSpec      = TypeExpr , [ "!" , ErrorSpec ] ;
+ErrorSpec       = TypePath | "(" , TypePath , { "|" , TypePath } , ")" | (* 空：T! ≡ T ! AnyError *) ;
+MaskClause      = "mask" , "[" , IdentList , "]" ;
+ContractClause  = "requires" , Expr , [ "else" , Expr ]
+                | "ensures" , Expr ;
+
+(* ==================== A.4 类型表达式 ==================== *)
+TypeParams      = "<" , TypeParam , { "," , TypeParam } , ">" ;
+TypeParam       = Ident , [ ":" , TraitBounds ] ;
+TraitBounds     = TypePath , { "+" , TypePath } ;
+TypeExpr        = BaseType , [ "?" ] ;
+BaseType        = ScalarType
+                | "*" , [ "in" , "(" , Ident , ")" ] , BaseType      (* 原生独占堆；in(arena) deferred *)
+                | [ "weak" ] , "^" , BaseType                         (* 托管堆 ^T / weak ^T：deferred *)
+                | "[" , IntLit , "]" , TypeExpr                       (* 定长栈数组 [N]T *)
+                | "[" , "]" , TypeExpr                                (* 切片视图 []T *)
+                | [ "*" | "^" | "mut" ] , "dyn" , TypePath            (* dyn 三态：deferred *)
+                | "(" , [ TypeExpr , { "," , TypeExpr } ] , ")"       (* 元组 / 分组 *)
+                | [ "*" | "^" ] , "fn" , "(" , [ TypeList ] , ")" , "->" , ReturnSpec
+                                                                    (* *fn / ^fn：deferred *)
+                | TypePath , [ "." , Ident ] ;                        (* 具名类型 / 关联类型投影 *)
+TypePath        = Ident , { "::" , Ident } , [ "<" , TypeList , ">" ] ;
+TypeList        = TypeExpr , { "," , TypeExpr } ;
+ScalarType      = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
+                | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
+                | "f16" | "f32" | "f64" | "bool" | "char"
+                | "literal" | "str" | "String" | "void" | "never" ;
+                (* i128 / u128 / f16 在 MVP 之外，vNext 全量保留 *)
+
+(* ==================== A.5 语句与控制流 ==================== *)
+Block           = "{" , { Stmt } , [ Expr ] , "}" ;      (* 尾表达式即块值，仅值位置有意义，§3.2 *)
+Stmt            = ValStmt | VarStmt | AssignStmt | GuardStmt
+                | ForStmt | WhileStmt | ReturnStmt | RaiseStmt | YieldStmt
+                | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | ExprStmt ;
+ValStmt         = "val" , Pattern , [ ":" , TypeExpr ] , "=" , Expr ;
+VarStmt         = "var" , Ident , [ ":" , TypeExpr ] , "=" , Expr ;
+AssignStmt      = LValue , AssignOp , Expr ;
+AssignOp        = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
+LValue          = Ident , { "." , Ident | "[" , Expr , "]" } ;
+GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue *)
+ForStmt         = [ Label ] , "for" , [ "own" ] , Ident , [ "," , [ "own" ] , Ident ]
+                , "in" , [ "own" ] , Expr , Block ;
+WhileStmt       = [ Label ] , "while" , Expr , Block ;
+Label           = ":" , Ident ;                          (* :outer for ... / break :outer *)
+ReturnStmt      = "return" , [ Expr ] ;
+RaiseStmt       = "raise" , Expr ;
+YieldStmt       = "yield" , Expr ;                       (* 仅 iter fn 体内合法，deferred，§7 *)
+BreakStmt       = "break" , [ ":" , Ident ] ;
+ContinueStmt    = "continue" , [ ":" , Ident ] ;
+MaskStmt        = "mask" , "[" , IdentList , "]" , Block ;          (* S2-PATCH-7 *)
+UncheckStmt     = "uncheck" , "(" , IdentList , ")" , Block ;       (* MVP 免检围栏，core/04 §5.3 *)
+ExprStmt        = Expr ;
+
+(* ==================== A.6 表达式、模式与闭包 ==================== *)
+Expr            = CatchExpr ;
+CatchExpr       = PipeExpr , [ "catch" , [ Ident ] , ( Block | Expr ) ] ;   (* S2-PATCH-7 *)
+PipeExpr        = NullCoalesceExpr , { "|>" , PipeRhs } ;
+PipeRhs         = PrimaryExpr , "(" , [ PipeArg , { "," , PipeArg } ] , ")" ;
+PipeArg         = [ Ident , ":" ] , ( Expr | "_" ) ;     (* "_" 至多一个，仅 |> 右侧 *)
+NullCoalesceExpr= LogicOrExpr , { "??" , CoalesceRhs } ;
+CoalesceRhs     = LogicOrExpr
+                | "return" , [ Expr ] | "break" , [ ":" , Ident ] | "continue" , [ ":" , Ident ] ;
+LogicOrExpr     = LogicAndExpr , { "||" , LogicAndExpr } ;
+LogicAndExpr    = CompareExpr , { "&&" , CompareExpr } ; (* 左侧 is 绑定向右侧传递 *)
+CompareExpr     = RangeExpr , [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) , RangeExpr
+                              | "is" , Pattern ] ;                       (* 无结合 *)
+RangeExpr       = BitOrExpr , [ ( ".." | "..=" ) , BitOrExpr ] ;         (* 无结合 *)
+BitOrExpr       = BitAndExpr , { ( "|" | "^" ) , BitAndExpr } ;          (* 第 7 级同级左结合 *)
+BitAndExpr      = ShiftExpr , { "&" , ShiftExpr } ;
+ShiftExpr       = AddExpr , { ( "<<" | ">>" ) , AddExpr } ;
+AddExpr         = MulExpr , { ( "+" | "-" ) , MulExpr } ;
+MulExpr         = UnaryExpr , { ( "*" | "/" | "%" ) , UnaryExpr } ;
+UnaryExpr       = ( "!" | "-" | "~" ) , UnaryExpr
+                | AllocLiteral
+                | PostfixExpr ;
+AllocLiteral    = ( "*" | "^" | "*" , "in" , "(" , ( "local" | Ident ) , ")" )
+                , TypePath , "{" , FieldInitList , "}" ;  (* ^ / *in(...)：deferred *)
+PostfixExpr     = PrimaryExpr , { PostfixOp } ;
+PostfixOp       = "(" , [ ArgList ] , ")"                (* 调用，含具名实参 *)
+                | "[" , Expr , "]"                       (* 下标 *)
+                | "." , Ident                            (* 字段 / 方法名 *)
+                | "?." , Ident                           (* 可空链式访问 *)
+                | "?"                                    (* 错误 / 可空传播 *)
+                | "." , "await" ;                        (* S2-PATCH-7；deferred，见 next/02 *)
+ArgList         = Arg , { "," , Arg } ;
+Arg             = [ Ident , ":" ] , Expr ;
+CallExpr        = PostfixExpr ;                          (* 供 PipeExpr 层级引用 *)
+PrimaryExpr     = Literal | Ident | "self" | "result" | "null"
+                | "old" , "(" , Expr , ")"
+                | IfExpr | MatchExpr | ClosureExpr | StructInitExpr | SpinExpr
+                | "(" , Expr , { "," , Expr } , ")"      (* 分组 / 元组 *)
+                | ArrayLit ;
+Literal         = IntLit | FloatLit | StringLit | CharLit | "true" | "false" ;
+ArrayLit        = "[" , Expr , { "," , Expr } , "]" ;
+StructInitExpr  = TypePath , "{" , FieldInitList , "}" ;
+FieldInitList   = FieldInit , { "," , FieldInit } ;
+FieldInit       = Ident , [ ":" , Expr ] ;               (* 支持 { field } 简写 *)
+IfExpr          = "if" , Expr , Block , [ "else" , ( IfExpr | Block ) ] ;
+MatchExpr       = "match" , Expr , "{" , MatchArm , { MatchArm } , "}" ;
+MatchArm        = Pattern , [ "if" , Expr ] , "->" , ( Expr | Block ) ;   (* 【待裁定】-> vs => *)
+ClosureExpr     = [ "*" , [ "in" , "(" , ( "local" | Ident ) , ")" ] | "^" ] ,
+                  "fn" , [ "[" , CaptureList , "]" ] ,
+                  "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] ,
+                  ( "=>" , Expr | Block ) ;              (* * / ^ / in(...)：deferred *)
+CaptureList     = CaptureItem , { "," , CaptureItem } ;
+CaptureItem     = [ "mut" | "own" | "copy" ] , Ident , [ "=" , Expr ] ;
+Pattern         = "_" | Literal | "null"
+                | [ "val" | "own" ] , Ident
+                | TypePath , [ "(" , PatternList , ")" | "{" , FieldPatternList , "}" ]
+                | "some" , "(" , Pattern , ")"
+                | "ok" , "(" , Pattern , ")" | "err" , "(" , Pattern , ")" ;
+PatternList     = Pattern , { "," , Pattern } ;
+FieldPatternList= FieldPattern , { "," , FieldPattern } ;
+FieldPattern    = [ "val" | "own" ] , Ident              (* { field } 简写，可带绑定标记 *)
+                | Ident , ":" , Pattern ;
+
+(* ==================== A.7 @spin 元编程与 .jni 验收测试 ==================== *)
+SpinDecl        = "@spin" , "fn" , Ident , "(" , [ ParamList ] , ")" , "->" , TypeExpr , Block
+                | "@spin" , "dsl" , Ident , "{" , { DslRule } , "}" ;
+SpinExpr        = "@spin" , "if" , Expr , Block , [ "else" , Block ]
+                | "@spin" , "expr" , Block ;
+BlueprintTest   = Expr , "=>" , ( "err" , "(" , TypePath , ")" | Expr )
+                | "test" , StringLit , Block ;
+
+(* ==================== A.8 词法元素（示意） ==================== *)
+IntLit          = DecDigits | "0x" , HexDigits | "0b" , BinDigits | "0o" , OctDigits ;
+                (* 各进制均允许 "_" 视觉分隔 *)
+FloatLit        = DecDigits , "." , DecDigits , [ ( "e" | "E" ) , [ "+" | "-" ] , DecDigits ] ;
+StringLit       = '"' , { CharNoQuote | EscapeSeq } , '"' ;
+CharLit         = "'" , ( CharNoQuote | EscapeSeq ) , "'" ;
+Ident           = ( Letter | "_" ) , { Letter | Digit | "_" } ;
+```
+
+---
+
+## 附录 B：PATCH 落地清单、待裁定清单与 deferred 衔接
+
+### B.1 本卷落地的 PATCH
+
+| PATCH | 落点 | 内容 |
+| :--- | :--- | :--- |
+| S1-PATCH-5 | §6.1 脚注 | `^fn` 裸捕获 = 托管句柄拷贝捕获的显式重载裁定 |
+| S1-PATCH-7 | §1.2 | 关键字全集统一为 54 个（裁定链见脚注） |
+| S1-PATCH-10 | §7 | `iter fn` = 原位展开语法构造（非值），五问闭环 |
+| S1-PATCH-11 | §8.3 | `map`/`filter` 急切 + 惰性流归 `iter fn` 管道 |
+| S1-PATCH-12 | §6.1 脚注 | `[copy v]` 要求 `TrivialCopy ∨ SharedValue`（对齐 MVP） |
+| S1-PATCH-14 | 附录 A | 表达式层级全链与缺失产生式补全 |
+| S2-PATCH-7 | 附录 A | `MaskStmt` / `CatchExpr` / `AwaitOp` / `??` 提前中断产生式（完整版；MVP surface/01 附录 A 为子集版） |
+| S4-GAP-11 | §3.2 + `Block` | 块尾值产生式；L5 块切面限语句 |
+
+（S1-PATCH-3 / S1-PATCH-15 的实体内容在 MVP core/02 §4.6，本卷按纪律只引用不复制。）
+
+### B.2 `【待裁定】`清单
+
+1. **`match` 臂分隔符**：`->`（MVP core/02 范例，本卷采用）vs `=>`（旧形式化 §2.6）——§5.2 脚注；
+2. **优先级表-文法层级矛盾**：第 10 级 `&&`/`\|\|`、第 11 级 `??`/`\|>` 的"同级合并"与 EBNF 分层之取舍——§1.5 脚注；
+3. **`try` 关键字去留**：保留待用（无产生式、无语义），候选方向为传播前缀或删除——§1.2 脚注。
+
+### B.3 deferred 特性衔接承诺
+
+- **`*fn` / `^fn` / `own` 捕获**：回归时恢复 §6.1 捕获表后两行、§6.2 公理三与 §6.3 ABI 行，语义衔接 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)；
+- **`iter fn` / `yield`**：回归前置条件见 §7 节首；
+- **`.await` / `try`**：`.await` 语义随 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md) 回归；`try` 见待裁定 3；
+- **`dyn` 三态 / 泛型 / `delegate`**：见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)；
+- **L2 性能主张**（栈闭包零堆分配、`while true` MIR 等价等）：一律以"目标值（待实测）"措辞，实测数据回填后方可升格。
