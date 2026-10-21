@@ -1,0 +1,210 @@
+# MVP 规范 · core/02：所有权与借用（Ownership & Borrowing）
+
+> **层级**：L0 安全公理层（修改必须伴随纸面推演复审 + 编译器正反例测试）
+> **验证状态**：誊写自旧卷已过推演部分 + GAP 修复重写；待 M0 复审
+> **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §2/§3/§6.3；`JENNY_FORMAL_SPEC_v2.0.md` §4.1/§4.2/§4.5
+> **GAP 修复**：S1-PATCH-3（模式绑定所有权）、S1-PATCH-12（`String ∈ SharedValue`）、S1-PATCH-15（UniqueMove 容器遍历范式）——三处致命缺口由本卷 §4.6 统一收口
+> **新裁定落地**：own 传参易主语义、死槽置 NULL 时机、for 迭代冻结公理、借用终点词法先行、调用点同形诊断承载（2026-10-21，见 MEMORY.md）
+> **MVP 边界**：本卷只覆盖栈值 `T` 与原生独占堆 `*T`。`^T`/GC、Arena 双轨、`Shared`、`*fn`/`^fn` 闭包、`dyn` 均为 deferred，本卷不引用、不预留语法。
+
+---
+
+## 1. 类型特征四分法与视图谓词（全卷判定的词汇表）
+
+编译器对每个类型 $\tau$ 静态推导以下特征，全部可由字段递归判定，零用户标注：
+
+| 特征 | 定义 | 典型成员 |
+| :--- | :--- | :--- |
+| $\text{TrivialCopy}(\tau)$ | 纯位模式，按位拷贝即语义拷贝，无析构义务 | 标量、`bool`、定长数组 `[N]i64`、纯标量 struct |
+| $\text{UniqueMove}(\tau)$ | 含唯一所有权资源，移动必须显式 `own`，赋值即转移 | `*U`、`Vec<T>`、`StringBuf`、含 `*U` 字段的 struct |
+| $\text{SharedValue}(\tau)$ | 赋值自动 `retain` 共享拷贝（零 `E0211` 报错），`own` 为零计数移动 | **`String`（S1-PATCH-12 裁定归此类）**；`^T`、`Shared` deferred |
+| $\text{NeedsDrop}(\tau)$ | $\text{UniqueMove}(\tau) \lor \text{SharedValue}(\tau) \lor$ 定义了 `pub fn drop(own self)` | 上两类的并集加自定义 drop |
+
+三特征互斥判定优先级：$\text{NeedsDrop} \supseteq \text{UniqueMove} \cup \text{SharedValue}$；一个类型不可同时满足 $\text{UniqueMove}$ 与 $\text{SharedValue}$。
+
+视图谓词 $\text{IsView}(\tau)$（`str`、`[]T`、栈闭包、含视图字段的 struct）的完整规则见 `core/03_views_and_origin.md`；本卷仅在状态机中引用其冻结状态。
+
+---
+
+## 2. 参数传递三态（意图维度）
+
+废除 `&T` / `&mut T` / `<'a>`。函数签名通过参数前缀声明**对实参的意图**；存储类型（`T` / `*T`）与传递意图正交。
+
+### 2.1 三态语义表
+
+| 声明 | 意图 | 调用处语法 | 对调用方变量的影响 | 前提条件 |
+| :--- | :--- | :--- | :--- | :--- |
+| `x: T` / `x: *T`（默认） | 只读借用 | `f(x)` | 无。调用后 `x` 100% 继续有效 | $\sigma(x) \in \{\texttt{Alive}, \texttt{Borrowed}, \texttt{FrozenByView}\}$ |
+| `mut x: T` / `mut x: *T` | 原地修改 | `f(mut x)`（调用处必须显式 `mut`） | 调用期间独占借用，返回后恢复 | $\sigma(x) == \texttt{Alive}$（无活跃视图、无其他借用） |
+| `own x: T` / `own x: *T` | 所有权移交 | `f(own x)`（调用处必须显式 `own`） | `x` 置 $\texttt{Moved}$，之后使用报 `E0201` | $\sigma(x) == \texttt{Alive}$ |
+
+### 2.2 own 传参的易主语义（裁定落地）
+
+`own` 传参是**根的易主**，不是"调用方先释放、被调方再获取"：
+
+1. 不产生"先 `--` 后 `++`"的中间态——`own` 移交前后，被移交根的数量恒定（净零）；
+2. 调用点之后，调用方绑定立即置 $\texttt{Moved}$；`*T` 实参对应的栈槽位**由编译器在词法最后一次使用之后置 NULL**（死槽优化不得提前，否则破坏"借用调用由调用方根覆盖整个调用期"的前提）；
+3. 被调方参数成为新根，在其作用域出口统一析构。
+
+同一规则适用于 `return x` 与 `val y = own x`。
+
+### 2.3 显式参数存储类型铁律（`E0216`）
+
+形参声明为 `T` 还是 `*T`，实参必须严格匹配对应存储域；**严禁将 `*T` 隐式脱壳擦除传给 `: T` 形参**（违者报 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`）。保证每层函数仅凭自身 `.jni` 签名即可 $O(1)$ 获知实参存储拓扑，死守 `.jni` 编译防火墙。
+
+### 2.4 默认非空与空位优化
+
+- 不带 `?` 的 `T`、`*T` 编译期强制非空（严禁赋 `null`）；
+- `*T?` 以全零地址 `0x0` 表示 `null`（`sizeof(*T?) == 8B`，零额外开销），访问前必须经 `guard p != null else {...}` / `if p != null` / `p?.field ?? def` 窄化；
+- `T?`（值类型可空）的空位策略见 `core/01_types.md`。
+
+---
+
+## 3. 所有权状态自动机
+
+对任意满足 $\text{NeedsDrop}(\tau)$ 的局部绑定 $x$，编译器在 CFG 每个程序点维护：
+
+$$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}(k),\; \texttt{FrozenByView}(s),\; \texttt{Moved}\}$$
+
+其中 $k$ 为借用者标识（参数、绑定或闭包），$s$ 为视图变量（见 03 卷）。
+
+### 3.1 状态转移规则
+
+1. **初始化**：`val x = ...` / `var x = ...` $\Rightarrow \sigma(x) := \texttt{Alive}$；
+2. **只读借用传参 `f(x)`**：调用期间 $\texttt{Borrowed}(f.x)$，返回后恢复原状态；
+3. **可变借用传参 `f(mut x)`**：要求 $\texttt{Alive}$；调用期间 $\texttt{MutBorrowed}(f.x)$，返回后恢复 $\texttt{Alive}$；
+4. **所有权消费**（`f(own x)` / `val y = own x` / `return x`）：要求 $\texttt{Alive}$，之后 $\sigma(x) := \texttt{Moved}$，本作用域出口不再析构；
+5. **独占/共享分流（`E0211_IMPLICIT_MOVE_FORBIDDEN`）**：
+   - $\text{UniqueMove}(\tau)$：写 `val y = x`（无 `own`）静态拒绝；
+   - $\text{SharedValue}(\tau)$：写 `val y = x` 自动织入 `retain` 拷贝，$\sigma(x)$ 保持 $\texttt{Alive}$；
+6. **分支汇合（$\phi$-Join）**：若 then 分支末 $\sigma(x) == \texttt{Moved}$ 而 else 分支末为 $\texttt{Alive}$，编译器在 else 块末尾静态补齐 `drop(own x)`，汇合后统一为 $\texttt{Moved}$（零运行期开销）；循环回边上消费循环外变量且未在回边前重赋 $\texttt{Alive}$ 的，报 `E0201_USE_AFTER_OWN`；
+7. **覆写三步自赋值安全协议**：对 `var x`（$\text{NeedsDrop}$）执行 `x = rhs`：
+   - ① 先求值 `val __tmp = rhs`（若 `rhs` 通过 `own x` 消费了左值，此时 $\sigma(x)$ 已为 $\texttt{Moved}$）；
+   - ② 仅当仍 $\sigma(x) == \texttt{Alive}$ 时织入 `drop(own x_old)`；
+   - ③ 写入 `x = __tmp`，置 $\texttt{Alive}$。
+   同时保证 `s = s.sub_string(...)`（右值借用左值）零 UAF 与 `s = f(own s)` 零二次释放。
+
+### 3.2 两阶段级联析构（LIFO RAII）
+
+- 词法块退出 `}`、`return`、`?` 分支处，对作用域内所有 $\sigma(x) == \texttt{Alive}$ 的 $\text{NeedsDrop}$ 变量按**声明逆序**织入析构；
+- 类型可定义 `pub fn drop(own self) -> void` 定制清理；编译器合成析构分两阶段：（1）执行用户 `drop` 体（**仅允许在 `drop` 体内** `own self.f` 移交字段）；（2）末尾对仍处于 $\texttt{Alive}$ 的 $\text{NeedsDrop}$ 字段按声明逆序自动追加析构；
+- 在 `drop` 之外的任何位置对含自定义 `drop` 的类型执行字段级 `own x.field` 拆解，报 **`E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP`**；
+- 显式 `x.drop()` 提前销毁：调用后 $\sigma(x) := \texttt{Moved}$，作用域出口自动跳过。
+
+---
+
+## 4. §4.6 借用绑定演算（Borrow Binding Calculus）—— 新增核心章节
+
+> 本节统一收口旧规范三处致命缺口：模式绑定所有权未定义（S1-GAP-3）、`String` 误归类导致的拷贝歧义（S1-GAP-12）、`UniqueMove` 元素容器无合法遍历范式（S1-GAP-15）。原则：**隐式可以，规则必须写全**——不引入任何用户侧新语法，但绑定的状态语义在此完整定义。
+
+### 4.1 定义
+
+**借用绑定**是从一个已存活宿主中投影出的局部绑定 $b$：
+
+- 类型不变：$\text{Type}(b) = \text{Type}(\text{被绑定部分})$，**不引入新类型**；
+- 状态标记：$\sigma(b) := \texttt{Borrowed}(\text{host})$，其中 host 为宿主变量（或宿主内的路径）；
+- 宿主联动：$b$ 存活期间，宿主被锁定，$\sigma(\text{host}) \in \{\texttt{FrozenByView}, \texttt{Borrowed}\}$ 族，禁止对宿主 `own` / `mut` / 重新赋值。
+
+### 4.2 三禁忌
+
+借用绑定 $b$ 在其存活区间内：
+
+1. **禁 `own`**：`f(own b)` 报 `E0211` 的绑定变体（绑定不持有所有权，无可移交之物）；
+2. **禁 `mut`**：`f(mut b)` 报 `E0106` 的绑定变体（只读投影，宿主未被 `mut` 授权）；
+3. **禁逃逸**：`b` 不得存入容器、不得赋给比宿主更长寿的绑定、不得 `return`（视图层面的逃逸规则见 03 卷 `E0203`/`E0207`）。
+
+若需要拥有副本，用户显式写出：`val owned = b.clone()`（`SharedValue` 类型也可 `val owned = b`，自动 retain——因为结果是独立新值，不再是借用绑定）。
+
+### 4.3 四个产生点（统一规则，逐一落实）
+
+| 产生点 | 绑定形态 | 宿主锁定范围 |
+| :--- | :--- | :--- |
+| `match` 解构 | `match x { E.A(val v) -> ... }`：`v` 为负载的借用绑定 | 整个 `match` 表达式求值期间锁定 `x` |
+| `if x is P` / `guard x is P else` | `if x is E.A(v) { ... }`：`v` 借用绑定 | 对应分支体期间锁定 `x` |
+| `for` 元素 | `for item in c { ... }`：`item` 为元素的借用绑定 | 整个循环期间锁定容器 `c`（见 4.4 冻结公理） |
+| `dyn` 向下转型（deferred） | `if d is Concrete(v)`：`v` 借用绑定 | 规则相同，随 `dyn` 回归直接适用 |
+
+共同推论：绑定 $b$ 可作为视图源——对 $b$ 取切片（如 `b.as_str()`）产生的视图，其 $\text{Origin}$ 经 $b$ 追溯到宿主，纳入 03 卷冻结规则。
+
+### 4.4 for 迭代冻结公理（裁定落地，取代旧 E0215 特判脱糖）
+
+`for item in c` 循环期间，容器 `c` **结构只读**：
+
+- 禁止 `c.push(...)` / `c.remove(...)` / `c.clear()` 等结构修改（报 `E0202` 的迭代变体）；
+- 允许通过 `item` 只读访问元素；允许修改与 `c` 无关的任何变量；
+- 需要"迭代中修改"的合法范式（诊断 fix_recipe 应引导至）：索引循环 `for i in 0..c.len()`、先收集后修改（collect-then-modify）、双缓冲。
+
+### 4.5 消费式遍历（S1-PATCH-15）
+
+对 `UniqueMove` 元素容器，提供两条合法范式：
+
+```jenny
+// 范式 A：借用遍历（默认）—— 只读访问，容器存活
+for node in vec_of_boxes {
+    inspect(node)          // node: *Node 的借用绑定，禁 own/mut/逃逸
+}
+
+// 范式 B：消费式遍历 —— 容器与元素一并移交，循环内可 own 元素
+for own node in own vec_of_boxes {
+    sink(own node)         // 合法：node 是消费绑定，非借用绑定
+}
+// 循环后 vec_of_boxes 为 Moved
+```
+
+`for own x in own c` 要求 $\sigma(c) == \texttt{Alive}$，循环后 $c$ 置 $\texttt{Moved}$；元素按槽位顺序逐一移交，提前 `break`/`return` 时剩余元素随容器残骸按 RAII 规则析构。
+
+### 4.6 闭包捕获中的借用（栈闭包 `fn[...]`）
+
+- **零隐式捕获（`E0212`）**：闭包体引用的外层变量必须 100% 显式列在 `fn[...]` 捕获清单中；无清单的 `fn(...)` 强制零捕获；
+- **捕获即借用绑定**：`fn[v]` 中 `v` 为只读借用绑定（三禁忌适用）；`fn[mut w]` 为可变借用，要求 $\sigma(w) == \texttt{Alive}$ 且闭包存活期间 `w` 锁定；`fn[copy k]` 要求 $\text{TrivialCopy}(k) \lor \text{SharedValue}(k)$（S1-PATCH-12），结果是对 `k` 的独立拷贝，**不构成借用绑定**；
+- **栈闭包禁逃逸（`E0205`）**：含借用捕获的闭包是栈绑定视图，不得 `return`、不得存入容器（详细规则见 03 卷）；
+- **嵌套接力**：内层闭包需要外层变量时，中间层必须在自己的 `[...]` 中显式接力；权限单调不增。
+
+---
+
+## 5. 规范性正反例语料（M0 复审与 M1 门禁的验收基准）
+
+每条规则的正反例在 M1 落地为编译器测试，此处给出最小锚点：
+
+```jenny
+// ✅ 正例：借用绑定只读使用
+match pkt {
+    Packet.Data(val payload) -> { print(payload.len) }
+}
+
+// ❌ 反例 1：own 借用绑定（E0211 绑定变体）
+match pkt {
+    Packet.Data(val payload) -> { sink(own payload) }   // 拒：payload 是借用绑定
+}
+
+// ❌ 反例 2：迭代期结构修改（E0202 迭代变体）
+for item in v {
+    v.push(own e)                                       // 拒：冻结公理
+}
+
+// ✅ 正例：消费式遍历
+for own node in own nodes { sink(own node) }
+
+// ❌ 反例 3：use-after-own（E0201，诊断必须同时指出调用点与签名出处）
+consume(own a)
+print(a)                                                // 拒：a 已于上一行 own 移走
+```
+
+---
+
+## 附录 A：本卷已裁定取舍（冻结依据）
+
+| 裁决 | 结论 | 回撤条件 |
+| :--- | :--- | :--- |
+| 借用终点 | 规范基线 = 词法作用域（保守）；编译器放宽到末次使用须走规范追认 | seed_10 误拒实测 |
+| 调用点同形 | `own` 调用点不加标注；E0201 诊断三要素承载 | E0201 Heal@k 中位数 > 2 时在 L1 层引入标注 |
+| own 传参 | 易主语义，无中间态 | —（公理，不可回撤） |
+| for 迭代 | 冻结公理（结构只读） | 误拒模式实测后评估 |
+| 返回视图 Origin | 分层规则（0 源禁止 / 1 源直通 / 多源联合）——细则在 03 卷 | M4 实测决定签名级逃生舱 |
+
+## 附录 B：与 deferred 特性的接口（回归时的衔接承诺）
+
+- **`dyn` 窄化**：§4.6 产生点第 4 行直接适用，回归时零新增规则；
+- **`^T` / GC（vNext）**：借用绑定不动 `root_rc`（词法根覆盖调用期）；死槽置 NULL 时机规则（§2.2）是 GC 影子帧正确性的前提；
+- **Arena**：`*in(local) T` / `*in(arena) T` 借用传给 `x: *T` / `mut x: *T` 形参的规则回归时补入 §2；
+- **`Shared<T, Mode>`**：归 `SharedValue`，§3.1 规则 5 的分流自动覆盖。
