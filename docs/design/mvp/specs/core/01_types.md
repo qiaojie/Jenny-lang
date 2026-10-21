@@ -1,0 +1,145 @@
+# MVP 规范 · core/01：类型底座（Types & ADT）
+
+> **层级**：L0 安全公理层（特征划分、空位规则、子类型格）+ L1 表面层（默认值语法糖等）
+> **验证状态**：誊写自旧卷已过推演部分 + GAP 修复重写；待 M0 复审
+> **旧卷出处**：`archive/v2.0/specs/02_types_and_adt.md`；`JENNY_FORMAL_SPEC_v2.0.md` §3/§8
+> **GAP 修复**：S1-PATCH-1（`len: i64` 统一）、S1-PATCH-4（下标类型规则）、S1-PATCH-8（enum ABI 与空位表）、S1-PATCH-9（`str` 位宽与 `==`/`hash` 求值序）、S1-PATCH-13（Array 示例 → Vec）
+> **MVP 边界**：无 `Array<T>`（砍）、无 `HashMap` 等容器、无 `Any`、无 dylib 字面量重定位、`String` 仅 `0b00/0b01/0b10` 三态（`0b11` 共享子串 deferred，`sub_string` 初期退化为拷贝）。边界证明器的完整规则在 `core/04_errors_and_effects.md`。
+
+---
+
+## 1. 标量类型与数值转换
+
+| 类别 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| 有符号整数 | `i8` `i16` `i32` `i64` `i128` | 二进制补码；Debug 默认溢出 Trap |
+| 无符号整数 | `u8` `u16` `u32` `u64` `u128` | 字节数据统一 `u8`（无 `byte` 别名） |
+| 平台字长 | `isize` `usize` | 与指针等宽，专用于内存偏移 |
+| 浮点 | `f16` `f32` `f64` | IEEE-754 |
+| 布尔/字符 | `bool` `char` | `bool` 1B；`char` 4B（Unicode 标量值） |
+| 单元/底 | `void` `never` | `never` 用于发散分支（`raise`/`return`/无限循环） |
+
+**转换铁律**：
+- 同符号无损拓宽自动完成（`u8→u16→…`、`i8→…→i64`、`f32→f64`）；
+- 窄化、浮点转整、跨符号转换**必须显式** `.as<T>()`（或带检查的 `.try_as<T>()?`）；
+- 下标表达式类型规则（S1-PATCH-4）：下标允许任意整型表达式，编译期统一按 `i128` 数学整数注入验证条件；运行期边界检查以单条无符号比较同时覆盖负值与超界。
+
+## 2. 序列类型三级（`[N]T` / `[]T` / `Vec<T>`）
+
+| 类型 | 布局 | 语义 |
+| :--- | :--- | :--- |
+| `[N]T` | `N * sizeof(T)`，内联于栈/结构体 | 编译期定长；字面量 `[1,2,3]`、重复初始化 `[0; 256]`；与 C 数组 1:1；可零成本降级为 `[]T` |
+| `[]T` | 16B `{ ptr, len: 62bit, tag: 2bit=0b00 }`（S1-PATCH-9） | 借用切片视图，`IsView` 为真，规则见 03 卷 |
+| `Vec<T>` | 24B `{ buf: RawBuf, len: i64, cap: i64 }`（S1-PATCH-1：`len/cap` 统一 `i64` 有符号，杜绝 `len-4` 无符号回绕击穿守卫） | 动态扩容，契约 `0 <= len && len <= cap`；`UniqueMove` |
+
+**下标访问三级模型**：
+
+| 形态 | 签名 | 语义 |
+| :--- | :--- | :--- |
+| `seq.get(i)` / `seq.get_opt(i)` | `-> T ! BoundsError` / `-> T?` | 100% 受检，错误值返回 |
+| `seq[i]` | `-> T` | 语义上 100% 受边界保护；证明器得证时消去运行期分支，否则保留单条无符号比较 |
+| `seq.get_unchecked(i)` | `requires 0 <= i && i < self.len` | 免检原语，仅允许出现在 `mask [Unsafe]` 内且通过边界证明（`E0711`），细则见 04 卷 |
+
+## 3. 字符串三态：`literal` / `String` / `str`
+
+子类型退化格：`literal <: String <: str`（零成本向上退化）。
+
+### 3.1 `literal`（16B 全局唯一驻留字面量，`TrivialCopy`）
+
+- 布局：`{ ro_ptr, len: 62bit, tag: 2bit = 0b00 }`，`ro_ptr - 4` 预置 32-bit 非零哈希；
+- `lit1 == lit2` 恒为单条指针比较；`lit.hash()` 恒为单条加载；
+- 默认仅编译期 `.rodata` 静态池（只读无锁）；运行期动态池须显式 `literal::enable_dynamic_pool()` 开启；
+- `s.get_literal() -> literal?` 只读探测（不存在返回 `null`，0 分配）；`s.create_literal() -> literal ! StrError` 查找或注册（动态池未开启时报 `StrError.DynamicLiteralPoolDisabled`）；
+- `literal?` 以 `ro_ptr == 0x0` 空位优化，保持 16B。
+
+### 3.2 `String`（16B 不可变拥有型字符串，`SharedValue`）
+
+MVP 三态位域布局（最高 2 位 `tag` 对齐于 bits 126..127）：
+
+| tag | 形态 | 释放语义 |
+| :--- | :--- | :--- |
+| `0b00` | 字面量态（与 `literal`/`str` 二进制同构，零指令互转） | 空操作 |
+| `0b01` | 原生 RC 堆母串（>15B），头 `{ rc: u32, hash_cache: u32 }` 恒在 `ptr - 8` | `rc` 递减至 1 时释放 |
+| `0b10` | 栈内联 SSO（0..15B，15B 内联字节 + 4bit len） | 空操作 |
+
+- `SharedValue` 语义（S1-PATCH-12）：赋值 `val b = a` 自动 `retain`（`0b01` 态 `rc++`，其余态为空操作），`own` 为零计数移动；**绝不隐式 Move 失效**；
+- `==` 与 `hash` 求值序（S1-PATCH-9）：`==` 先比 `tag`/`len`，`0b00` 态指针判等短路，其余按字节内容比较；`hash()` 对 `0b00` 读预置哈希，`0b01` 用 `hash_cache`（幂等写），`0b10` 即时计算；
+- 默认借用传参 `s: String` 传只读指针（保证 SSO 态栈内地址在调用期有效）；`own`/返回按 16B 双寄存器传值；
+- 字符串 `+` / `str::format` 等操作产生堆分配，属**推导型实现事实**（effect 体系见 04 卷），不进签名；
+- `sub_string` 在 MVP 退化为拷贝（`0b11` 零拷贝共享子串 deferred，回归时按旧卷协议加回）。
+
+### 3.3 `str`（16B 借用切片视图）
+
+`{ ptr: *const u8, len: 62bit, tag: 2bit = 0b00 }`；`literal` 与 `String` 零成本退化为 `str`；`IsView(str)` 为真，溯源与逃逸规则见 03 卷。只读文本参数的规范写法一律是 `str`。
+
+## 4. `struct`：字段默认值与三态接收者
+
+```jenny
+pub struct HttpClientConfig {
+    pub host: String = "localhost",
+    pub port: u16 = 443,
+    pub api_key: String,          // 无默认值：构造时必填
+}
+
+val cfg = HttpClientConfig { api_key: "sk-01", port: 8080 }
+```
+
+默认允许编译器重排字段消除对齐空洞；`@repr(C)` 强制 C ABI 布局（供 FFI）。
+
+方法接收者三态（废除 `&self`/`&mut self`），与 core/02 §2 参数三态一致：
+
+| 接收者 | 意图 | 调用方适配 |
+| :--- | :--- | :--- |
+| `self`（默认） | 只读借用 | 栈值 `v`、`*v` 均可直接 `v.method()` |
+| `mut self` | 原地修改 | 要求调用方持有可变绑定 |
+| `own self` | 消费/销毁 | `drop(own self)`、`into_xxx(own self)` |
+
+## 5. `enum`：代数和类型、ABI 与 `error` 职责解耦
+
+```jenny
+pub enum NetEvent {
+    Connected,
+    Ping(u64),
+    Message { sender: String, payload: *Buffer },
+}
+```
+
+- 纯数据 `pub enum` 使用紧凑连续序号判别式（跳转表）；**严禁**用于 `T ! E` / `raise`——具名错误专属 `pub error`（见 04 卷）；
+- ABI（S1-PATCH-8 落地）：`enum` 布局为 `{ tag, payload union }`，判别式取能容纳变体数的最小位宽（`u8`/`u16`/`u32`），负载按最大变体对齐。
+
+## 6. 可空 `T?` 三层架构与空位表
+
+1. 语法层：`T?`、`null`、`x ?? default`、`if x is Some(v)`；
+2. 白盒层：`T?` 确定性解糖为 `std::core::option::Option<T>`；
+3. 后端空位优化（S1-PATCH-8 空位表）：
+
+| `T` | `T?` 表示 | 大小 |
+| :--- | :--- | :--- |
+| `*U` / 函数指针 | 全零地址 `0x0` = `null` | 8B（零膨胀） |
+| `bool` / 有限 `enum` | 非法位模式（`0x02` / 判别式空值） | 与原类型等大 |
+| `String` / `i64` 等满位宽值 | `{ tag: u8, val: T }` 宽带标签（S1-GAP-8：`String` 无全零非法态，`0b10` 全零 = 合法空串） | 按对齐拓宽 |
+
+## 7. 元组
+
+匿名积类型 `(T1, T2, ...)`，栈内联，`.0`/`.1` 访问，`val (a, b) = pair` 解构，多返回值载体；解糖至 `std::core::tuple` 白盒底座（`Pair`/`Triple`/变参 `Tuple<...Ts>`），具备 `Eq`/`Ord`/`Hash` 契约。
+
+## 8. 白盒底座映射（MVP 子集）
+
+| 语法糖 | 白盒模块 | 说明 |
+| :--- | :--- | :--- |
+| `T?` `null` `??` | `std::core::option` | `Option<T>`，空位优化 |
+| `T ! E` `?` | `std::core::result` | `Result<T, E>`，双寄存器 ABI |
+| `(A, B)` | `std::core::tuple` | 积类型 |
+| `a..b` `a..=b` | `std::core::range` | 区间 |
+| `==` `<` | `std::core::cmp` | `Eq`/`Ord`/`Hash` |
+
+`std::core::any::Any` 与 `std::core::error` 的细节分别 deferred / 见 04 卷。
+
+---
+
+## 附录 A：deferred 特性衔接承诺
+
+- `String` `0b11` 共享子串：回归时按旧卷 `sub_string` 协议加回，位域布局已预留 tag；
+- `Array<T>`：若实测证明 `Vec` 无法满足定长堆数组场景，再评估回归；
+- dylib 字面量加载期重定位：随动态链接特性回归；
+- `Any`、更多容器、格式化体系：属 surface/ 层或后 MVP 特性。

@@ -1,0 +1,111 @@
+# MVP 规范 · core/03：视图与溯源（Views & Origin Calculus）
+
+> **层级**：L0 安全公理层
+> **验证状态**：誊写自旧卷已过推演部分 + GAP 修复重写；待 M0 复审
+> **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §4/§6.1/§6.2；`JENNY_FORMAL_SPEC_v2.0.md` §4.3
+> **新裁定落地**：返回视图 Origin 分层规则（0 源禁止 / 1 源直通 / 多源联合）；借用终点词法基线；视图元素容器处置（见 §1.3）
+> **MVP 边界**：无 `^T`（旧 E0215 托管对象条款整类不适用）、无 Arena（视图元素容器随之 deferred）、无 `dyn`、无 FFI `CStr` 溯源。
+
+---
+
+## 1. 视图谓词 `IsView`
+
+### 1.1 定义
+
+$$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn(A)->B（含借用捕获）}\} \;\lor\; \exists f \in \text{Fields}(\tau),\; \text{IsView}(\text{Type}(f))$$
+
+视图是**非拥有的栈绑定借用投影**：零堆分配、零 RC、生命周期严格小于源。
+
+### 1.2 结构体视图传染（自动推导，零标注）
+
+含 `str` / `[]T` 字段的 `struct` 自动判定为栈绑定视图（无需 `view` 关键字），继承全部视图约束。
+
+### 1.3 视图元素容器（MVP 裁定：deferred）
+
+`Vec<str>` 这类"元素为视图的容器"需要 Arena 轨道承载底层缓冲（旧 S1-PATCH-6 方案依赖 Arena），而 Arena 在 MVP deferred。因此：
+
+- **MVP 禁止构造视图元素容器**（`Vec<str>`、`Vec<[]T>` 报 `E0203`）；
+- `split` 类 API 在 MVP 返回**拥有型元素**（`Vec<String>`）；
+- 回归条件：Arena（至少 `*in(local)` 轨道）落地后，按"元素为视图 → 容器整体传染为视图 + Origin 并集传播"规则加回。
+
+## 2. `Origin(e)` 溯源演算
+
+对每个满足 $\text{IsView}$ 的表达式 $e$，编译器静态计算数据源根变量集合 $\text{Origin}(e) \subseteq \text{Vars} \cup \{\texttt{Static}\}$：
+
+$$\begin{aligned}
+\text{Origin}(\text{字符串字面量}) &= \{\texttt{Static}\} \\
+\text{Origin}(x.\text{field}) &= \text{Origin}(x) \\
+\text{Origin}(\text{借用绑定 } b) &= \text{Origin}(\text{host}(b)) \quad\text{（经 core/02 §4.6 追溯至宿主）} \\
+\text{Origin}(f(e_1,\dots,e_n)) &= \text{由 §3.3 分层规则确定}
+\end{aligned}$$
+
+非视图类型的独立局部绑定是自身的数据根（$\text{Origin}(x) = \{x\}$），不因初始化右值借用他变量而被污染（`val sub: String = s.sub_string(...)` 不传染 `s`）。
+
+## 3. 五条静态封锁公理
+
+### 3.1 禁止堆驻留（`E0203_VIEW_STRUCT_ESCAPE`）
+
+视图不得：装箱为 `*View`；存入非视图结构体字段、错误载荷、全局 `static`；不得 `return` 给比源更长寿的宿主（见 3.3）。
+
+### 3.2 活跃区间源冻结（`E0202_VIEW_INVALIDATION`）
+
+- 局部视图 `val v = ...` 的**活跃区间 $\text{Live}(v)$ 基线 = 词法作用域**（从定义点到所在块结束）——这是规范基线（裁定：先紧后松）；
+- 编译器实现可将活跃区间放宽至 CFG 末次使用（反向活跃分析），但放宽必须经规范追认后方可放行（防规范/实现漂移）；
+- 在 $p \in \text{Live}(v)$ 处，对任意 $s \in \text{Origin}(v)$：禁止 `f(mut s)`、`own s`、`s = ...` 重赋值（违者 `E0202`）；
+- 因可创建视图的源必为唯一所有者（栈值 `T` / 独占 `*T`），按变量名的静态冻结完备（无多别名绕过）。
+
+### 3.3 返回视图的分层溯源规则（`E0207_LOCAL_VIEW_RETURN_ESCAPE`）—— 裁定落地
+
+设 $f(p_1,\dots,p_n) \to \tau_{\text{ret}}$ 且 $\text{IsView}(\tau_{\text{ret}})$：
+
+1. **无视图源参数**（无 $p_i$ 能提供视图数据）→ **禁止返回视图**，每个 `return e` 必须满足 $\text{Origin}(e) = \{\texttt{Static}\}$，否则 `E0207`；
+2. **恰一个视图源参数**（含 `self`）→ 返回视图直通：$\text{Origin}(\text{ret}) = \text{Origin}(p_i)$，合法当且仅当每个 `return e` 满足 $\text{Origin}(e) \subseteq \text{Origin}(p_i) \cup \{\texttt{Static}\}$；
+3. **多个视图源参数** → 联合规则：函数体内每个 `return e` 须满足 $\text{Origin}(e) \subseteq \bigcup_i \text{Origin}(p_i) \cup \{\texttt{Static}\}$；**调用处** $\text{Origin}(r) = \bigcup_i \text{Origin}(a_i)$（保守并集，已知误拒代价由 M4 实测评估）。
+
+三层均禁止的公共项：返回指向函数局部变量、局部定长数组/容器、语句级非视图临时对象（$\text{Origin} = \{\texttt{Temp}_{\text{stmt}}\}$）、以及将在函数出口销毁底座的 `own` 非视图形参的视图（一律 `E0207`）。
+
+> **deferred 逃生舱**：签名级 Origin 标注（如 `-> str from haystack`）已预留设计位置，是否启用由 M4 对第 3 层误拒案例的实测决定（2026-10-21 裁定）。
+
+### 3.4 语句级临时对象封锁
+
+若实参/接收者是未绑定局部变量的非视图右值临时对象（`val r = get_name().as_str()`），其在语句分号处销毁；视图活跃区间超出该语句即报 `E0207`，fix_recipe 引导拆两行（`val n = get_name()` 先绑定）。
+
+### 3.5 栈闭包逃逸（`E0205_STACK_CLOSURE_ESCAPE`）
+
+含借用捕获的栈闭包 `fn[v](...)` 是视图（$\text{Origin}(c) = \{v, \dots\}$），服从全部视图封锁公理：不得 `return`、不得存入容器、不得赋给比源长寿的绑定。
+
+## 4. 规范性正反例语料
+
+```jenny
+// ✅ 正例 1：单源直通
+fn slice_of(s: str, from: i64, len: i64) -> str ! StrError { ... }
+val head = slice_of(text, 0, 4)     // Origin(head) = {text}
+
+// ❌ 反例 1：多源联合下的临时对象绑架（已知保守误拒，fix_recipe 引导拆行）
+val r = pick(a, make_temp())        // 拒：Origin(r) ∋ Temp_stmt
+
+// ❌ 反例 2：视图活跃期内修改源（E0202）
+val s = v.as_slice()
+v.push(own e)                       // 拒：v 被 s 冻结
+print(s[0])
+
+// ❌ 反例 3：视图逃逸入堆（E0203）
+val boxed = *HeaderView { ... }     // 拒：视图禁堆驻留
+
+// ❌ 反例 4：返回局部源视图（E0207）
+fn bad() -> str {
+    val local = String.from(...)
+    return local.as_str()           // 拒：Origin ⊆ Locals(f)
+}
+```
+
+## 5. 与 core/02 的边界
+
+- 冻结状态 `FrozenByView(s)` 的**状态机条目**定义在 02 卷 §3（σ 的取值域）；**何时进入冻结**（Live 计算、冻结触发条件）定义在本卷 §3.2——两卷通过该状态名耦合，修改任一侧须同步复审另一侧；
+- 借用绑定（02 卷 §4.6）可作为中国转视图源：绑定 $b$ 上产生的视图经 $b$ 溯源至宿主，适用本卷全部公理。
+
+## 附录 A：deferred 特性衔接承诺
+
+- **`^T` 回归**：旧 E0215"托管对象禁创视图"的多别名条款在 GC vNext 下重新评估（移动条款已随可移动性放弃删除），回归时在本卷新增一节；
+- **Arena 回归**：`*in(arena) T` 的 Origin 规则（`{arena}` 根、跨区域写入先序律）按旧卷 §5.2 加回；视图元素容器随之解禁；
+- **FFI `CStr`**：`Origin = {Temp_ffi}` 局部临时溯源规则随 FFI 章节回归。

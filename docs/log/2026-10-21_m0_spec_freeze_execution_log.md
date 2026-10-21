@@ -25,7 +25,24 @@
 - 旧形式化 §4.2 状态机中 `FrozenByView` 与视图规则强耦合，本卷只引用冻结状态、规则主体留 03 卷——两卷的边界（冻结谓词在哪定义）誊写 03 卷时需留意一致性；
 - 旧 01 卷 §6.3 的 GC 相关内容与所有权规则交织较深，剥离后 `覆写三步协议` 中"复合根全程驻留"子句失去承载对象，已按 GC vNext 计划改写为"死槽置 NULL 时机"版本（附录 B 注明衔接）。
 
-## 3. 下一步
+## 3. 誊写 `core/01_types.md` 与 `core/03_views_and_origin.md`（同日第二批）
 
-- 誊写 `core/01_types.md`（类型底座：标量/struct/enum/元组/T?/序列/字符串三态）；
-- 然后 `core/03_views_and_origin.md`（IsView 谓词 + Origin 演算 + E0202/03/07 + 返回 Origin 分层规则落地）。
+**`core/01_types.md`**（选材：旧 02 卷 + 形式化 §3/§8）：
+
+1. **GAP 修复落地**：`len/cap: i64` 统一（S1-PATCH-1）；下标任意整型 + `i128` 注入 VC + 单条无符号比较覆盖负值（S1-PATCH-4）；`str` 位宽 `{ptr, len:62, tag:2=0b00}`（S1-PATCH-9）补齐 `String` 的 `==`/`hash` 求值序；enum ABI `{tag, payload union}` 判别式最小位宽 + `T?` 空位表（S1-PATCH-8，含 `String?` 宽带标签的裁定依据）。
+2. **MVP 裁剪**：砍 `Array<T>`、`Any`、`0b11` 共享子串（`sub_string` 退化拷贝）、dylib 重定位、`@spin` 格式化体系（留 surface/）；字符串堆分配操作改注为"推导型实现事实"（effect 新模型下不进签名）。
+3. **下标三级模型保留**（get/get? / 默认下标 / get_unchecked+mask），证明器细节指向 04 卷。
+
+**`core/03_views_and_origin.md`**（选材：旧 01 卷 §4/§6.1/§6.2 + 形式化 §4.3）：
+
+1. **返回 Origin 分层规则落地**（0 源禁止 / 1 源直通 / 多源联合），逃生舱 deferred 写入正文锚点；
+2. **借用终点词法基线**写入 §3.2（Live 基线=词法作用域，放宽需追认）；
+3. **新裁定：视图元素容器（`Vec<str>`）在 MVP 禁止**——旧 S1-PATCH-6 方案依赖 Arena 缓冲，Arena deferred 故整体推迟，`split` 类 API 暂返回 `Vec<String>`（已记入衔接承诺）；
+4. **02/03 卷边界显式化**（§5）：`FrozenByView` 状态条目归 02（σ 定义域），Live 计算与冻结触发归 03，回应上一批日志的摩擦点。
+
+**摩擦点**：S1-PATCH-6 与 MVP 边界冲突（视图容器需 Arena）——已按"GAP 修复方案依赖 deferred 特性时，该特性场景整体推迟"原则处理，此原则值得在后续誊写中复用。
+
+## 4. 下一步
+
+- 誊写 `core/04_errors_and_effects.md`（Tier-1 错误 + 推导式 effect + 朴素 BoundsProver + mask [Unsafe]），L0 公理层四卷即齐；
+- 之后 M0 中期复审：重点压测 02/03 在 `FrozenByView` 边界的咬合、04 的 effect 推导与 grant 校验闭环。
