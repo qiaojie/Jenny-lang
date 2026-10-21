@@ -86,13 +86,13 @@ val cfg = HttpClientConfig { api_key: "sk-01", port: 8080 }
 
 默认允许编译器重排字段消除对齐空洞；`@repr(C)` 强制 C ABI 布局（供 FFI）。
 
-方法接收者三态（废除 `&self`/`&mut self`），与 core/02 §2 参数三态一致：
+方法接收者三态（废除 `&self`/`&mut self`），与 core/02 §2 参数三态一致；接收者只标意图、**不标存储域**（方法只挂在值类型 `T` 上，禁止 `impl *T`；调用点自动脱壳一层的完整规则与语义矩阵见 core/02 §2.5）：
 
 | 接收者 | 意图 | 调用方适配 |
 | :--- | :--- | :--- |
 | `self`（默认） | 只读借用 | 栈值 `v`、`*v` 均可直接 `v.method()` |
-| `mut self` | 原地修改 | 要求调用方持有可变绑定 |
-| `own self` | 消费/销毁 | `drop(own self)`、`into_xxx(own self)` |
+| `mut self` | 原地修改 | 要求调用方持有可变绑定；`*v` 调用时原地改 pointee，壳不可重指向 |
+| `own self` | 消费/销毁 | `drop(own self)`、`into_xxx(own self)`；`*v` 调用时为消费式解壳（移出 pointee 并释放堆壳） |
 
 ## 5. `enum`：代数和类型、ABI 与 `error` 职责解耦
 

@@ -52,11 +52,29 @@
 
 形参声明为 `T` 还是 `*T`，实参必须严格匹配对应存储域；**严禁将 `*T` 隐式脱壳擦除传给 `: T` 形参**（违者报 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`）。保证每层函数仅凭自身 `.jni` 签名即可 $O(1)$ 获知实参存储拓扑，死守 `.jni` 编译防火墙。
 
+**唯一例外：方法接收者**——`p.method()` 允许在调用点自动脱壳一层，规则与论证见 §2.5；普通参数（含自由函数、闭包实参）无任何例外。
+
 ### 2.4 默认非空与空位优化
 
 - 不带 `?` 的 `T`、`*T` 编译期强制非空（严禁赋 `null`）；
 - `*T?` 以全零地址 `0x0` 表示 `null`（`sizeof(*T?) == 8B`，零额外开销），访问前必须经 `guard p != null else {...}` / `if p != null` / `p?.field ?? def` 窄化；
 - `T?`（值类型可空）的空位策略见 `core/01_types.md`。
+
+### 2.5 方法接收者：意图标注与存储适配（`E0216` 唯一例外）
+
+1. **接收者只标意图、不标存储域**：方法只声明在值类型 `T` 上（`impl T`），接收者仅写 `self` / `mut self` / `own self`；MVP 禁止 `impl *T`（为指针本身声明方法），杜绝 `p.foo()` 的分派歧义。旧卷的 `own *self` / `own ^self` 接收者存储语法废止，理由见第 4 条。
+2. **调用点自动脱壳一层**：`v.m()`（`v: T`）与 `p.m()`（`p: *T`）调用同一方法。适配全部发生在调用点——被调方编译时看到的恒为"对 `T` 的借用/独占/消费"，函数体 codegen 与实参存储无关，故 §2.3 保护的 `.jni` 防火墙不破（普通参数无此例外）。
+3. **三态 × 两存储语义矩阵**：
+
+| 接收者 | 实参：栈值 `v: T` | 实参：`p: *T` |
+| :--- | :--- | :--- |
+| `self` | 只读借用栈值 | 只读借用 pointee（传 8B 指针）；调用期 $\sigma(p) = \texttt{Borrowed}$ |
+| `mut self` | 原地改栈槽（要求 `var` + $\texttt{Alive}$） | 原地改 pointee；调用期 $\sigma(p) = \texttt{MutBorrowed}$；方法体内 `self = ...` 重写 pointee 内容，**壳不可重指向**（需重指向时改用 `mut x: *T` 形参的自由函数） |
+| `own self` | 按值移入，`v` 置 $\texttt{Moved}$ | **消费式解壳**：pointee 按值移入方法体，堆壳随即释放（`jn_free_box`），`p` 置 $\texttt{Moved}$ |
+
+4. **消费式解壳的唯一性论证**（为何不需要 `own *self`）：`*T` 堆壳无其他所有者，pointee 被消费后壳必然且只能释放——语义被调用点存储唯一决定，存储标注不携带任何信息，故不设接收者存储语法。
+5. **析构闭环同源**：`p.drop()`（`p: *T`）即 `own self` 的消费式解壳（析构 pointee + 释放堆壳）；`*T` 变量在词法作用域出口的自动析构亦为此同一动作（§3.2 的 LIFO 织入对 `*T` 即"先内后外 + 释放堆块"）。
+6. **冻结交互**：宿主处于 $\texttt{FrozenByView}$ 时仅可调用 `self` 方法；`mut self` / `own self` 报 `E0202`。
 
 ---
 
@@ -188,6 +206,19 @@ for own node in own nodes { sink(own node) }
 // ❌ 反例 3：use-after-own（E0201，诊断必须同时指出调用点与签名出处）
 consume(own a)
 print(a)                                                // 拒：a 已于上一行 own 移走
+
+// ✅ 正例：接收者自动脱壳与消费式解壳（§2.5）
+var p = *Node { val: 1 }
+print(p.len())                                          // self 方法：借 pointee
+p.relabel("x")                                          // mut self 方法：原地改 pointee
+p.drop()                                                // own self：析构 pointee + 释放堆壳
+
+// ❌ 反例 4：普通参数隐式脱壳（E0216，接收者以外的位置无例外）
+fn take_val(n: Node) -> void { ... }
+take_val(p)                                             // 拒：*Node 不能隐式脱壳传给 : Node
+
+// ❌ 反例 5：为指针类型声明方法（MVP 禁止 impl *T）
+impl *Node { fn foo(self) -> void { ... } }             // 拒：方法只挂在值类型上
 ```
 
 ---
@@ -201,6 +232,7 @@ print(a)                                                // 拒：a 已于上一�
 | own 传参 | 易主语义，无中间态 | —（公理，不可回撤） |
 | for 迭代 | 冻结公理（结构只读） | 误拒模式实测后评估 |
 | 返回视图 Origin | 分层规则（0 源禁止 / 1 源直通 / 多源联合）——细则在 03 卷 | M4 实测决定签名级逃生舱 |
+| 接收者存储适配 | `self` 只标意图不标存储域；E0216 唯一例外；`own self` 作用于 `*T` = 消费式解壳（§2.5）；禁止 `impl *T` | M1 实测 pointee 大对象 move-out 拷贝成本不可接受时，再评估恢复 `own *self` |
 
 ## 附录 B：与 deferred 特性的接口（回归时的衔接承诺）
 
