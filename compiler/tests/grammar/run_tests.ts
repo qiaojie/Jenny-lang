@@ -20,52 +20,52 @@ import {
 const root = repoRoot();
 const doc = readFileSync(join(root, SPEC_DOC_REL), "utf8");
 let passed = 0;
-function test(name: string, fn: () => void): void {
-  fn();
+async function test(name: string, fn: () => void | Promise<void>): Promise<void> {
+  await fn();
   passed += 1;
   console.log(`ok ${passed} - ${name}`);
 }
 
 // ---- 正例 1：真值源解析统计量（对齐 §1.2 / §1.5 / 附录 A） ------------------
 const analysis = analyzeSpec(doc);
-test("附录 A 解析出 105 条产生式", () => {
+await test("附录 A 解析出 105 条产生式", () => {
   assert.equal(analysis.productions.length, 105);
 });
-test("§1.2 关键字表 = 54 项，且与标题声明数一致", () => {
+await test("§1.2 关键字表 = 54 项，且与标题声明数一致", () => {
   assert.equal(analysis.keywords.length, 54);
   assert.equal(analysis.declaredKeywordTotal, 54);
 });
-test("§1.5 优先级表 = 14 级，级号 1..14 连续", () => {
+await test("§1.5 优先级表 = 14 级，级号 1..14 连续", () => {
   assert.equal(analysis.operatorLevels.length, 14);
   assert.deepEqual(
     analysis.operatorLevels.map((l) => l.level),
     Array.from({ length: 14 }, (_, i) => i + 1),
   );
 });
-test("一致性校验零违规（白名单豁免仅作提示）", () => {
+await test("一致性校验零违规（白名单豁免仅作提示）", () => {
   assert.deepEqual(analysis.violations, []);
   assert.ok(analysis.notes.length > 0); // try / Self / DelegateClause 豁免提示存在
 });
-test("deferred tier：YieldStmt / DelegateClause 为 vnext，其余 mvp", () => {
+await test("deferred tier：YieldStmt / DelegateClause 为 vnext，其余 mvp", () => {
   const vnext = analysis.productions.filter((p) => p.tier === "vnext").map((p) => p.name);
   assert.deepEqual(vnext.sort(), ["DelegateClause", "YieldStmt"]);
 });
 
 // ---- 正例 2：当前工作区 grammar-check 四方一致 ------------------------------
-test("checkArtifacts：真实工作区零漂移", () => {
-  const r = checkArtifacts(root);
+await test("checkArtifacts：真实工作区零漂移", async () => {
+  const r = await checkArtifacts(root);
   assert.ok(r.ok, r.problems.join("\n"));
 });
 
 // ---- 正例 3：生成幂等 --------------------------------------------------------
-test("generateArtifacts 两次生成逐字节一致（幂等）", () => {
+await test("generateArtifacts 两次生成逐字节一致（幂等）", () => {
   const a = generateArtifacts(root);
   const b = generateArtifacts(root);
   assert.deepEqual([...a.entries()], [...b.entries()]);
 });
 
 // ---- 反例 1：篡改语法表生成物 → 漂移检出 ------------------------------------
-test("篡改关键字表某行（module → modul）被 diff 检出并点名", () => {
+await test("篡改关键字表某行（module → modul）被 diff 检出并点名", () => {
   const expected = generateArtifacts(root).get(SPEC_TABLE_REL)!;
   const tampered = expected.replace('{ word: "module"', '{ word: "modul"');
   assert.notEqual(tampered, expected);
@@ -75,7 +75,7 @@ test("篡改关键字表某行（module → modul）被 diff 检出并点名", (
 });
 
 // ---- 反例 2：篡改规范文档 §1.2（删除 guard）→ 规则① 双向违规 ----------------
-test("规范文档删掉保留字 guard → 规则①违规且点名 guard", () => {
+await test("规范文档删掉保留字 guard → 规则①违规且点名 guard", () => {
   const tampered = doc.replace("`is` `guard`", "`is`"); // §1.2 表格中删除 guard
   assert.notEqual(tampered, doc);
   const a2 = analyzeSpec(tampered);
@@ -90,7 +90,7 @@ test("规范文档删掉保留字 guard → 规则①违规且点名 guard", () 
 });
 
 // ---- 反例 3：规范文档 §1.5 篡改优先级 token（|> → ||>）→ 规则②违规 ---------
-test("规范文档改掉 |> 算符 → EBNF 引用的 |> 不在优先级表", () => {
+await test("规范文档改掉 |> 算符 → EBNF 引用的 |> 不在优先级表", () => {
   const tampered = doc.replace("`\\|>`", "`\\|\\|>`"); // §1.5 第 13 级 |> → ||>
   assert.notEqual(tampered, doc);
   const a3 = analyzeSpec(tampered);
@@ -101,7 +101,7 @@ test("规范文档改掉 |> 算符 → EBNF 引用的 |> 不在优先级表", ()
 });
 
 // ---- 反例 4：EBNF 新增未分诊的 deferred 注释 → 规则③违规 --------------------
-test("EBNF 给 ReturnStmt 加 deferred 注释 → 规则③强制人工分诊", () => {
+await test("EBNF 给 ReturnStmt 加 deferred 注释 → 规则③强制人工分诊", () => {
   const tampered = doc.replace(
     'ReturnStmt      = "return" , [ Expr ] ;',
     'ReturnStmt      = "return" , [ Expr ] ;  (* deferred *)',

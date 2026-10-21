@@ -1,0 +1,901 @@
+// ============================================================================
+// rd_parser —— 统一递归下降 + 表驱动 Pratt 解析器骨架（C1.3）
+//
+// 骨架纪律（计划 §3.2）：
+//   - 表达式层纯 Pratt 查注册表 nud/led，优先级数据源自 §1.5 生成表；
+//   - 声明/语句层按首 token 查注册表分发，骨架无任何 `if (kw === "match")`
+//     式特性硬编码；仅有的回退是文法通用构造：表达式语句/赋值语句（语句
+//     位置无关键字前缀的兜底）与蓝图断言 `expr => ...`（模块位置兜底）；
+//   - 基质（跨特性共享、不构成"特性"的文法子程序）在骨架内：类型表达式、
+//     模式、参数列表、FnHeader、Block。新增"特性"不需要改这些；
+//   - 跳过 C1.2 已固化的冗余 ASI semi（契约行尾、块前、声明/语句边界）；
+//   - 单条错误后恢复到下一声明/语句边界（synchronize），收集多诊断。
+// ============================================================================
+
+import { makeSpan, mergeSpans, type SourceSpan } from "./span.ts";
+import type { Token } from "./lexer.ts";
+import type {
+  Block,
+  CallArg,
+  ContractClause,
+  ErrorSpec,
+  Expr,
+  FieldInit,
+  FieldPattern,
+  LValue,
+  ModuleFile,
+  Param,
+  Pattern,
+  ReturnSpec,
+  Stmt,
+  TopDecl,
+  TypeExpr,
+  TypeName,
+  TypeParam,
+  VariadicParam,
+  Visibility,
+} from "./surface_ast.ts";
+import {
+  NUD_IDENT,
+  NUD_LITERAL,
+  tableBp,
+  type DeclParseHandler,
+  type LedSpec,
+  type NudHandler,
+  type StmtParseHandler,
+  type SyntaxFeature,
+} from "../syntax/feature.ts";
+import { features } from "../syntax/index.gen.ts";
+
+// ---------------------------------------------------------------------------
+// 注册表聚合
+// ---------------------------------------------------------------------------
+
+export interface Registry {
+  readonly nud: ReadonlyMap<string, NudHandler>;
+  readonly led: ReadonlyMap<string, LedSpec>;
+  readonly decl: ReadonlyMap<string, DeclParseHandler>;
+  readonly stmt: ReadonlyMap<string, StmtParseHandler>;
+}
+
+export function buildRegistry(feats: readonly SyntaxFeature[]): Registry {
+  const nud = new Map<string, NudHandler>();
+  const led = new Map<string, LedSpec>();
+  const decl = new Map<string, DeclParseHandler>();
+  const stmt = new Map<string, StmtParseHandler>();
+  const dup = (kind: string, key: string, feat: string): never => {
+    throw new Error(`注册表冲突：${kind}["${key}"] 被特性 ${feat} 重复注册`);
+  };
+  for (const f of feats) {
+    for (const [k, h] of Object.entries(f.prattHooks?.nud ?? {})) {
+      if (nud.has(k)) dup("nud", k, f.name);
+      nud.set(k, h);
+    }
+    for (const [k, h] of Object.entries(f.prattHooks?.led ?? {})) {
+      if (led.has(k)) dup("led", k, f.name);
+      led.set(k, h);
+    }
+    for (const [k, h] of Object.entries(f.declParser ?? {})) {
+      if (decl.has(k)) dup("declParser", k, f.name);
+      decl.set(k, h);
+    }
+    for (const [k, h] of Object.entries(f.stmtParser ?? {})) {
+      if (stmt.has(k)) dup("stmtParser", k, f.name);
+      stmt.set(k, h);
+    }
+  }
+  return { nud, led, decl, stmt };
+}
+
+// ---------------------------------------------------------------------------
+// 诊断与错误恢复
+// ---------------------------------------------------------------------------
+
+export interface ParseDiagnostic {
+  readonly message: string;
+  readonly span: SourceSpan;
+}
+
+export interface ParseResult {
+  readonly file: ModuleFile;
+  readonly diagnostics: readonly ParseDiagnostic[];
+}
+
+/** 内部控制流异常：诊断已入列，抛至语句/声明边界恢复 */
+class ParseError extends Error {}
+
+const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%="]);
+
+// ---------------------------------------------------------------------------
+// Parser
+// ---------------------------------------------------------------------------
+
+export class Parser {
+  private pos = 0;
+  readonly diagnostics: ParseDiagnostic[] = [];
+  /** 条件位置（if/while/guard/match  scrutinnee/for-iter）抑制 `T {` 被吃成
+   *  StructInit——EBNF 在该位置的固有歧义，按惯例保守消歧（见 C1.3 报告） */
+  suppressStructInit = false;
+
+  private readonly tokens: readonly Token[];
+  private readonly registry: Registry;
+  private readonly file: string;
+
+  constructor(tokens: readonly Token[], registry: Registry, file: string) {
+    this.tokens = tokens;
+    this.registry = registry;
+    this.file = file;
+  }
+
+  // ---------------- 基础 ----------------
+
+  peek(offset = 0): Token {
+    const i = Math.max(0, Math.min(this.pos + offset, this.tokens.length - 1));
+    return this.tokens[i];
+  }
+  next(): Token {
+    const t = this.peek();
+    if (t.kind !== "eof") this.pos += 1;
+    return t;
+  }
+  atEof(): boolean {
+    return this.peek().kind === "eof";
+  }
+  at(value: string): boolean {
+    return this.peek().value === value;
+  }
+  atKind(kind: Token["kind"]): boolean {
+    return this.peek().kind === kind;
+  }
+  atAny(values: readonly string[]): boolean {
+    return values.includes(this.peek().value);
+  }
+  skipSemis(): void {
+    while (this.peek().kind === "semi") this.next();
+  }
+  /** 回溯标记：记录 pos 与诊断数（试探性解析失败时回滚诊断） */
+  mark(): { pos: number; diags: number } {
+    return { pos: this.pos, diags: this.diagnostics.length };
+  }
+  reset(m: { pos: number; diags: number }): void {
+    this.pos = m.pos;
+    this.diagnostics.length = m.diags;
+  }
+  error(message: string, span: SourceSpan): never {
+    this.diagnostics.push({ message, span });
+    throw new ParseError(message);
+  }
+  expect(value: string, what?: string): Token {
+    const t = this.peek();
+    if (t.value !== value) {
+      this.error(`期望 ${what ?? `\`${value}\``}，得到 ${describeToken(t)}`, t.span);
+    }
+    return this.next();
+  }
+  expectIdent(what = "标识符"): Token {
+    const t = this.peek();
+    if (t.kind !== "ident") this.error(`期望${what}，得到 ${describeToken(t)}`, t.span);
+    return this.next();
+  }
+  /** 当前 token 是否可充当类型路径段（ident 或 void/never 标量关键字） */
+  private atTypeNameStart(): boolean {
+    const t = this.peek();
+    return t.kind === "ident" || t.value === "void" || t.value === "never";
+  }
+
+  // ---------------- 错误恢复 ----------------
+
+  /** 跳到下一语句/声明边界：semi（消费）或 `}`（留待上层消费）或 eof */
+  synchronize(): void {
+    while (!this.atEof()) {
+      const t = this.peek();
+      if (t.kind === "semi") {
+        this.next();
+        return;
+      }
+      if (t.value === "}") return;
+      this.next();
+    }
+  }
+
+  // ---------------- 顶层：ModuleFile ----------------
+
+  parseModuleFile(): ModuleFile {
+    const start = this.peek().span;
+    let moduleDecl: TopDecl | null = null;
+    const items: TopDecl[] = [];
+    while (!this.atEof()) {
+      this.skipSemis();
+      if (this.atEof()) break;
+      try {
+        const tok = this.peek();
+        const handler = this.registry.decl.get(tok.value);
+        let decl: TopDecl;
+        if (handler) {
+          decl = handler(this, null);
+        } else {
+          // 模块位置兜底：蓝图断言 `expr => ...`（BlueprintTest 第一备选）
+          const expr = this.parseExpr(0);
+          if (this.at("=>")) {
+            this.next();
+            decl = this.parseBlueprintAssertTail(expr);
+          } else {
+            this.error(
+              `期望顶层声明（module/import/struct/enum/error/trait/impl/fn/test 等），得到表达式 \`${firstTokenText(expr)}\``,
+              expr.span,
+            );
+          }
+        }
+        if (decl.kind === "ModuleDecl") {
+          if (moduleDecl !== null || items.length > 0) {
+            this.diagnostics.push({ message: "module 声明必须是文件首个声明", span: decl.span });
+          } else {
+            moduleDecl = decl;
+            continue;
+          }
+        }
+        items.push(decl);
+      } catch (e) {
+        if (!(e instanceof ParseError)) throw e;
+        const before = this.pos;
+        this.synchronize();
+        if (this.pos === before && !this.atEof()) this.next(); // 无进展时强制前进，防死循环
+      }
+    }
+    const end = this.peek().span;
+    return {
+      kind: "ModuleFile",
+      module: moduleDecl as ModuleFile["module"],
+      items,
+      span: mergeSpans(start, end),
+    };
+  }
+
+  /** 注册表再分发（pub/pkg 可见性前缀后的二次分发；骨架通用机制） */
+  dispatchDecl(vis: Visibility | null): TopDecl {
+    const tok = this.peek();
+    const handler = this.registry.decl.get(tok.value);
+    if (!handler) {
+      this.error(`可见性修饰后期望声明关键字，得到 ${describeToken(tok)}`, tok.span);
+    }
+    return handler(this, vis);
+  }
+
+  private parseBlueprintAssertTail(expr: Expr): TopDecl {
+    // 已消费 `=>`；尾部：`err ( TypePath )` 或 Expr
+    if (this.at("err") && this.peek(1).value === "(") {
+      this.next(); // err
+      this.next(); // (
+      const errorType = this.parseTypeName();
+      this.expect(")");
+      return {
+        kind: "BlueprintAssert",
+        expr,
+        expected: null,
+        errorType,
+        span: mergeSpans(expr.span, this.peek(-1).span),
+      };
+    }
+    const expected = this.parseExpr(0);
+    return {
+      kind: "BlueprintAssert",
+      expr,
+      expected,
+      errorType: null,
+      span: mergeSpans(expr.span, expected.span),
+    };
+  }
+
+  // ---------------- 语句 ----------------
+
+  parseStmt(): Stmt {
+    this.skipSemis();
+    const tok = this.peek();
+    const handler = this.registry.stmt.get(tok.value);
+    if (handler) return handler(this);
+    // 骨架回退：表达式语句 / 赋值语句（无关键字前缀的文法通用构造）
+    const expr = this.parseExpr(0);
+    if (ASSIGN_OPS.has(this.peek().value)) {
+      const opTok = this.next();
+      const value = this.parseExpr(0);
+      return {
+        kind: "AssignStmt",
+        target: this.exprToLValue(expr),
+        op: opTok.value,
+        value,
+        span: mergeSpans(expr.span, value.span),
+      };
+    }
+    return { kind: "ExprStmt", expr, span: expr.span };
+  }
+
+  private exprToLValue(expr: Expr): LValue {
+    const path: LValue["path"][number][] = [];
+    let cur: Expr = expr;
+    for (;;) {
+      if (cur.kind === "FieldExpr") {
+        path.unshift({ kind: "field", name: cur.name, span: cur.span });
+        cur = cur.target;
+      } else if (cur.kind === "IndexExpr") {
+        path.unshift({ kind: "index", index: cur.index, span: cur.span });
+        cur = cur.target;
+      } else if (cur.kind === "IdentExpr") {
+        return { kind: "LValue", base: cur.name, path, span: expr.span };
+      } else {
+        this.error("赋值目标必须是标识符 / 字段 / 下标链（LValue）", expr.span);
+      }
+    }
+  }
+
+  // ---------------- Block（§3.2 块尾值） ----------------
+
+  parseBlock(): Block {
+    const open = this.expect("{", "块起始 `{`");
+    const stmts: Stmt[] = [];
+    let tail: Expr | null = null;
+    for (;;) {
+      this.skipSemis();
+      if (this.atEof()) this.error("未闭合的块（缺少 `}`）", open.span);
+      if (this.at("}")) break;
+      let stmt: Stmt | null = null;
+      try {
+        stmt = this.parseStmt();
+      } catch (e) {
+        if (!(e instanceof ParseError)) throw e;
+        const before = this.pos;
+        this.synchronize();
+        if (this.pos === before && !this.atEof()) this.next(); // 无进展时强制前进，防死循环
+        continue;
+      }
+      // 尾值判定：ExprStmt 之后至多跟 ASI 注入 semi 即 `}`（显式 `;` 则贬为语句）
+      if (stmt.kind === "ExprStmt") {
+        const save = this.pos;
+        let explicitSemi = false;
+        while (this.peek().kind === "semi") {
+          if (this.peek().asi === false) explicitSemi = true;
+          this.next();
+        }
+        if (this.at("}") && !explicitSemi) {
+          tail = stmt.expr;
+          break;
+        }
+        this.pos = save;
+      }
+      stmts.push(stmt);
+    }
+    const close = this.expect("}");
+    return { kind: "Block", stmts, tail, span: mergeSpans(open.span, close.span) };
+  }
+
+  // ---------------- 表达式（Pratt，纯注册表查表） ----------------
+
+  parseExpr(minBp = 0): Expr {
+    const tok = this.peek();
+    const key =
+      tok.kind === "int" || tok.kind === "float" || tok.kind === "string" || tok.kind === "char"
+        ? NUD_LITERAL
+        : tok.kind === "ident"
+          ? NUD_IDENT
+          : tok.value;
+    const nud = this.registry.nud.get(key);
+    if (!nud) this.error(`期望表达式，得到 ${describeToken(tok)}`, tok.span);
+    let left = nud(this, tok);
+    for (;;) {
+      const t = this.peek();
+      const led = this.registry.led.get(t.value);
+      if (!led) break;
+      const bp = led.bp ?? tableBp(t.value);
+      if (bp === undefined || bp < minBp) break;
+      left = led.fn(this, left, t, bp);
+    }
+    return left;
+  }
+
+  /** 条件位置表达式（抑制 StructInit 歧义；见 suppressStructInit 注释） */
+  parseCondExpr(): Expr {
+    const saved = this.suppressStructInit;
+    this.suppressStructInit = true;
+    try {
+      return this.parseExpr(0);
+    } finally {
+      this.suppressStructInit = saved;
+    }
+  }
+
+  // ---------------- 基质：类型表达式（A.4） ----------------
+
+  parseTypeExpr(): TypeExpr {
+    const base = this.parseBaseType();
+    if (this.at("?")) {
+      const q = this.next();
+      return { kind: "TypeNullable", inner: base, span: mergeSpans(base.span, q.span) };
+    }
+    return base;
+  }
+
+  private parseBaseType(): TypeExpr {
+    const tok = this.peek();
+    // "*" ["in" "(" Ident ")"] BaseType / "*fn" / "*" "dyn"
+    if (tok.value === "*") {
+      this.next();
+      let arena: string | null = null;
+      if (this.at("in") && this.peek(1).value === "(") {
+        this.next();
+        this.next();
+        arena = this.expectIdent("区域名").value; // *in(arena)（deferred）
+        this.expect(")");
+      }
+      if (this.at("fn")) return this.parseTypeFn("*", tok.span);
+      if (this.at("dyn")) return this.parseTypeDyn("*", tok.span);
+      const inner = this.parseBaseType();
+      return { kind: "TypeStar", arena, inner, span: mergeSpans(tok.span, inner.span) };
+    }
+    // ["weak"] "^" BaseType / "^fn" / "^" "dyn"
+    if (tok.value === "weak" || tok.value === "^") {
+      const weak = tok.value === "weak";
+      if (weak) this.next();
+      const caret = this.expect("^");
+      if (this.at("fn")) return this.parseTypeFn("^", tok.span);
+      if (this.at("dyn")) return this.parseTypeDyn("^", tok.span);
+      const inner = this.parseBaseType();
+      return { kind: "TypeCaret", weak, inner, span: mergeSpans(caret.span, inner.span) };
+    }
+    if (tok.value === "mut" && this.peek(1).value === "dyn") {
+      this.next();
+      return this.parseTypeDyn("mut", tok.span);
+    }
+    if (tok.value === "dyn") return this.parseTypeDyn(null, tok.span);
+    // "[" IntLit "]" TypeExpr / "[" "]" TypeExpr
+    if (tok.value === "[") {
+      this.next();
+      if (this.at("]")) {
+        this.next();
+        const elem = this.parseTypeExpr();
+        return { kind: "TypeSlice", elem, span: mergeSpans(tok.span, elem.span) };
+      }
+      const len = this.peek();
+      if (len.kind !== "int") this.error(`定长数组长度期望整数字面量，得到 ${describeToken(len)}`, len.span);
+      this.next();
+      this.expect("]");
+      const elem = this.parseTypeExpr();
+      return { kind: "TypeArray", len: len.value, elem, span: mergeSpans(tok.span, elem.span) };
+    }
+    // "(" [TypeExpr {"," TypeExpr}] ")"
+    if (tok.value === "(") {
+      this.next();
+      const items: TypeExpr[] = [];
+      this.skipSemis();
+      if (!this.at(")")) {
+        for (;;) {
+          items.push(this.parseTypeExpr());
+          if (!this.at(",")) break;
+          this.next();
+          this.skipSemis();
+        }
+      }
+      const close = this.expect(")");
+      return { kind: "TypeTuple", items, span: mergeSpans(tok.span, close.span) };
+    }
+    // ScalarType / TypePath ["." Ident]
+    if (this.atTypeNameStart()) return this.parseTypeName();
+    this.error(`期望类型表达式，得到 ${describeToken(tok)}`, tok.span);
+  }
+
+  /** TypePath = Ident {"::" Ident} ["<" TypeList ">"]，可选 "." Ident 投影 */
+  parseTypeName(): TypeName {
+    const first = this.peek();
+    if (!this.atTypeNameStart()) this.error(`期望类型名，得到 ${describeToken(first)}`, first.span);
+    const path: string[] = [this.next().value];
+    while (this.at("::")) {
+      this.next();
+      path.push(this.expectIdent("类型路径段").value);
+    }
+    const typeArgs: TypeExpr[] = [];
+    if (this.at("<")) {
+      this.next();
+      this.skipSemis();
+      for (;;) {
+        typeArgs.push(this.parseTypeExpr());
+        if (!this.at(",")) break;
+        this.next();
+        this.skipSemis();
+      }
+      this.expect(">", "泛型实参列表闭合 `>`");
+    }
+    let projection: string | null = null;
+    let end = this.peek(-1).span;
+    if (this.at(".")) {
+      this.next();
+      projection = this.expectIdent("关联类型名").value;
+      end = this.peek(-1).span;
+    }
+    return {
+      kind: "TypeName",
+      path,
+      typeArgs,
+      projection,
+      span: mergeSpans(first.span, end),
+    };
+  }
+
+  private parseTypeFn(track: "*" | "^", start: SourceSpan): TypeExpr {
+    this.expect("fn");
+    this.expect("(");
+    const params: TypeExpr[] = [];
+    this.skipSemis();
+    if (!this.at(")")) {
+      for (;;) {
+        params.push(this.parseTypeExpr());
+        if (!this.at(",")) break;
+        this.next();
+        this.skipSemis();
+      }
+    }
+    this.expect(")");
+    this.expect("->");
+    const ret = this.parseReturnSpec();
+    return { kind: "TypeFn", track, params, ret, span: mergeSpans(start, ret.span) };
+  }
+
+  private parseTypeDyn(mode: "*" | "^" | "mut" | null, start: SourceSpan): TypeExpr {
+    this.expect("dyn");
+    const target = this.parseTypeName();
+    return { kind: "TypeDyn", mode, target, span: mergeSpans(start, target.span) };
+  }
+
+  /** TypeParams = "<" TypeParam {"," TypeParam} ">"；TypeParam = Ident [":" Bounds] */
+  parseTypeParams(): TypeParam[] {
+    const params: TypeParam[] = [];
+    this.expect("<");
+    this.skipSemis();
+    for (;;) {
+      const nameTok = this.expectIdent("类型形参名");
+      let bounds: TypeName[] | null = null;
+      if (this.at(":")) {
+        this.next();
+        bounds = [this.parseTypeName()];
+        while (this.at("+")) {
+          this.next();
+          bounds.push(this.parseTypeName());
+        }
+      }
+      params.push({ kind: "TypeParam", name: nameTok.value, bounds, span: nameTok.span });
+      if (!this.at(",")) break;
+      this.next();
+      this.skipSemis();
+    }
+    this.expect(">", "类型形参列表闭合 `>`");
+    return params;
+  }
+
+  /** ReturnSpec = TypeExpr ["!" ErrorSpec]；ErrorSpec 空备选 = T! ≡ T ! AnyError */
+  parseReturnSpec(): ReturnSpec {
+    const type = this.parseTypeExpr();
+    let error: ErrorSpec | null = null;
+    let end = type.span;
+    if (this.at("!")) {
+      const bang = this.next();
+      end = bang.span;
+      if (this.at("(")) {
+        this.next();
+        const targets: TypeName[] = [this.parseTypeName()];
+        while (this.at("|")) {
+          this.next();
+          targets.push(this.parseTypeName());
+        }
+        const close = this.expect(")");
+        error = { kind: "ErrorUnion", targets, span: mergeSpans(bang.span, close.span) };
+      } else if (this.atTypeNameStart()) {
+        const target = this.parseTypeName();
+        error = { kind: "ErrorSingle", target, span: mergeSpans(bang.span, target.span) };
+      } else {
+        error = { kind: "ErrorAny", span: bang.span };
+      }
+      end = error.span;
+    }
+    return { kind: "ReturnSpec", type, error, span: mergeSpans(type.span, end) };
+  }
+
+  // ---------------- 基质：参数与函数头（A.3） ----------------
+
+  /** ParamList = Param {"," Param} ["," VariadicParam] | VariadicParam */
+  parseParamList(): { params: Param[]; variadic: VariadicParam | null } {
+    const params: Param[] = [];
+    let variadic: VariadicParam | null = null;
+    this.skipSemis();
+    if (this.at(")")) return { params, variadic };
+    for (;;) {
+      this.skipSemis();
+      if (this.at("...")) {
+        const dots = this.next();
+        const name = this.expectIdent("可变参数名");
+        this.expect(":");
+        const type = this.parseTypeExpr();
+        variadic = { kind: "VariadicParam", name: name.value, type, span: mergeSpans(dots.span, type.span) };
+        break;
+      }
+      params.push(this.parseParam());
+      if (!this.at(",")) break;
+      this.next();
+    }
+    return { params, variadic };
+  }
+
+  private parseParam(): Param {
+    const start = this.peek().span;
+    let mode: "mut" | "own" | null = null;
+    if (this.atAny(["mut", "own"])) mode = this.next().value as "mut" | "own";
+    if (this.at("self")) {
+      const selfTok = this.next();
+      return { kind: "Param", mode, name: "self", isSelf: true, type: null, default: null, span: mergeSpans(start, selfTok.span) };
+    }
+    const name = this.expectIdent("形参名");
+    this.expect(":", "形参类型标注 `:`（签名禁止省略类型，§2.1）");
+    const type = this.parseTypeExpr();
+    let def: Expr | null = null;
+    let end = type.span;
+    if (this.at("=")) {
+      this.next();
+      def = this.parseExpr(0);
+      end = def.span;
+    }
+    return { kind: "Param", mode, name: name.value, isSelf: false, type, default: def, span: mergeSpans(start, end) };
+  }
+
+  /**
+   * FnHeader [Block]：fn 声明 / trait 方法 / impl 方法共用（isIter 由调用方
+   * 按首关键字分发给出；契约行尾冗余 ASI semi 在此跳过）。
+   */
+  parseFnDecl(vis: Visibility | null, isIter: boolean): TopDecl {
+    const fnTok = this.expect("fn");
+    const name = this.expectIdent("函数名");
+    const typeParams = this.at("<") ? this.parseTypeParams() : [];
+    this.expect("(", "形参列表 `(`");
+    const { params, variadic } = this.parseParamList();
+    this.expect(")", "形参列表闭合 `)`");
+    let ret: ReturnSpec | null = null;
+    if (this.at("->")) {
+      this.next();
+      ret = this.parseReturnSpec();
+    }
+    let mask: string[] | null = null;
+    const contracts: ContractClause[] = [];
+    for (;;) {
+      this.skipSemis(); // C1.2 已固化：契约行尾注入的冗余 semi 在此吸收
+      if (this.at("mask")) {
+        const maskTok = this.next();
+        this.expect("[");
+        mask = [this.expectIdent("mask 能力名").value];
+        while (this.at(",")) {
+          this.next();
+          mask.push(this.expectIdent("mask 能力名").value);
+        }
+        this.expect("]");
+        void maskTok;
+      } else if (this.at("requires")) {
+        const req = this.next();
+        const expr = this.parseCondExpr(); // 抑制 StructInit：函数体 `{` 归属头后块
+        let elseExpr: Expr | null = null;
+        let end = expr.span;
+        if (this.at("else")) {
+          this.next();
+          elseExpr = this.parseCondExpr();
+          end = elseExpr.span;
+        }
+        contracts.push({ kind: "RequiresClause", expr, elseExpr, span: mergeSpans(req.span, end) });
+      } else if (this.at("ensures")) {
+        const ens = this.next();
+        const expr = this.parseCondExpr();
+        contracts.push({ kind: "EnsuresClause", expr, span: mergeSpans(ens.span, expr.span) });
+      } else {
+        break;
+      }
+    }
+    this.skipSemis(); // 头与块之间（块另起一行时 ASI 注入的冗余 semi）
+    const body = this.at("{") ? this.parseBlock() : null;
+    const lastClause = contracts.at(-1);
+    const end = body?.span ?? lastClause?.span ?? ret?.span ?? this.peek(-1).span;
+    return {
+      kind: "FnDecl",
+      vis,
+      isIter,
+      name: name.value,
+      typeParams,
+      params,
+      variadic,
+      ret,
+      mask,
+      contracts,
+      body,
+      span: mergeSpans(fnTok.span, end),
+    };
+  }
+
+  // ---------------- 基质：模式（A.6） ----------------
+
+  parsePattern(): Pattern {
+    const tok = this.peek();
+    if (tok.value === "_") {
+      this.next();
+      return { kind: "PatternWildcard", span: tok.span };
+    }
+    if (tok.kind === "int" || tok.kind === "float" || tok.kind === "string" || tok.kind === "char") {
+      this.next();
+      return { kind: "PatternLiteral", litKind: tok.kind, value: tok.value, span: tok.span };
+    }
+    if (tok.value === "true" || tok.value === "false") {
+      this.next();
+      return { kind: "PatternLiteral", litKind: "bool", value: tok.value, span: tok.span };
+    }
+    if (tok.value === "null") {
+      this.next();
+      return { kind: "PatternLiteral", litKind: "null", value: tok.value, span: tok.span };
+    }
+    if (tok.value === "val" || tok.value === "own") {
+      const modeTok = this.next();
+      const name = this.expectIdent("绑定名");
+      return {
+        kind: "PatternBinding",
+        mode: modeTok.value as "val" | "own",
+        name: name.value,
+        span: mergeSpans(modeTok.span, name.span),
+      };
+    }
+    if (tok.value === "some" || tok.value === "ok" || tok.value === "err") {
+      this.next();
+      this.expect("(");
+      const inner = this.parsePattern();
+      const close = this.expect(")");
+      const kind = tok.value === "some" ? "PatternSome" : tok.value === "ok" ? "PatternOk" : "PatternErr";
+      return { kind, inner, span: mergeSpans(tok.span, close.span) } as Pattern;
+    }
+    // TypePath ["(" PatternList ")" | "{" FieldPatternList "}"]
+    // 消歧（EBNF 重叠）：裸 Ident 按绑定模式（§5.1 惯例），后跟 ::/< /( /{ 按变体
+    if (
+      tok.kind === "ident" &&
+      !["::", "<", "(", "{"].includes(this.peek(1).value)
+    ) {
+      this.next();
+      return { kind: "PatternBinding", mode: null, name: tok.value, span: tok.span };
+    }
+    const type = this.parseTypeName();
+    if (this.at("(")) {
+      this.next();
+      const items: Pattern[] = [];
+      this.skipSemis();
+      if (!this.at(")")) {
+        for (;;) {
+          items.push(this.parsePattern());
+          if (!this.at(",")) break;
+          this.next();
+          this.skipSemis();
+        }
+      }
+      const close = this.expect(")");
+      return { kind: "PatternVariant", type, tuple: items, record: null, span: mergeSpans(type.span, close.span) };
+    }
+    // 记录模式 `{ ... }` 与条件位置块起始的歧义同 StructInit：
+    // suppressStructInit 时把 `is Foo` 后的 `{` 留给 if/while 块（保守消歧）
+    if (this.at("{") && !this.suppressStructInit) {
+      this.next();
+      const fields: FieldPattern[] = [];
+      this.skipSemis();
+      if (!this.at("}")) {
+        for (;;) {
+          fields.push(this.parseFieldPattern());
+          if (!this.at(",")) break;
+          this.next();
+          this.skipSemis();
+        }
+      }
+      const close = this.expect("}");
+      return { kind: "PatternVariant", type, tuple: null, record: fields, span: mergeSpans(type.span, close.span) };
+    }
+    return { kind: "PatternVariant", type, tuple: null, record: null, span: type.span };
+  }
+
+  private parseFieldPattern(): FieldPattern {
+    const start = this.peek().span;
+    let mode: "val" | "own" | null = null;
+    if (this.atAny(["val", "own"])) mode = this.next().value as "val" | "own";
+    const name = this.expectIdent("字段模式名");
+    if (this.at(":")) {
+      this.next();
+      const pattern = this.parsePattern();
+      return { kind: "FieldPattern", mode, name: name.value, pattern, span: mergeSpans(start, pattern.span) };
+    }
+    return { kind: "FieldPattern", mode, name: name.value, pattern: null, span: mergeSpans(start, name.span) };
+  }
+
+  // ---------------- 基质：FieldInit / ArgList（构造与调用共用） ----------------
+
+  /** "{" [FieldInit {"," FieldInit}] "}"（结构体字面量 / 堆分配字面量共用） */
+  parseFieldInitList(): { fields: FieldInit[]; open: Token; close: Token } {
+    const open = this.expect("{");
+    const fields: FieldInit[] = [];
+    this.skipSemis();
+    if (!this.at("}")) {
+      for (;;) {
+        const name = this.expectIdent("字段名");
+        let value: Expr | null = null;
+        let end = name.span;
+        if (this.at(":")) {
+          this.next();
+          value = this.parseExpr(0);
+          end = value.span;
+        }
+        fields.push({ kind: "FieldInit", name: name.value, value, span: mergeSpans(name.span, end) });
+        if (!this.at(",")) break;
+        this.next();
+        this.skipSemis();
+      }
+    }
+    this.skipSemis();
+    const close = this.expect("}");
+    return { fields, open, close };
+  }
+
+  /** ArgList = Arg {"," Arg}；Arg = [Ident ":"] Expr（具名实参） */
+  parseCallArgs(): CallArg[] {
+    const args: CallArg[] = [];
+    this.skipSemis();
+    if (this.at(")")) return args;
+    for (;;) {
+      const start = this.peek().span;
+      let name: string | null = null;
+      if (this.peek().kind === "ident" && this.peek(1).value === ":") {
+        name = this.next().value;
+        this.next(); // :
+      }
+      const value = this.parseExpr(0);
+      args.push({ kind: "CallArg", name, value, span: mergeSpans(start, value.span) });
+      if (!this.at(",")) break;
+      this.next();
+      this.skipSemis();
+    }
+    return args;
+  }
+
+  // ---------------- 工具 ----------------
+
+  /** 已消费 token 回看（供特性 handler 取上一个 token 的 span） */
+  spanOfLast(): SourceSpan {
+    return this.tokens[Math.max(0, this.pos - 1)].span;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 描述辅助
+// ---------------------------------------------------------------------------
+
+function describeToken(t: Token): string {
+  if (t.kind === "eof") return "文件末尾";
+  return `\`${t.value}\`（${t.kind}，${t.span.startLine}:${t.span.startCol}）`;
+}
+
+function firstTokenText(expr: Expr): string {
+  switch (expr.kind) {
+    case "IdentExpr":
+      return expr.name;
+    case "LiteralExpr":
+      return expr.value;
+    default:
+      return expr.kind;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 入口：默认注册表（消费 syntax/index.gen.ts 生成式注册表）
+// ---------------------------------------------------------------------------
+
+let defaultRegistry: Registry | null = null;
+export function getRegistry(): Registry {
+  defaultRegistry ??= buildRegistry(features);
+  return defaultRegistry;
+}
+
+export function parseTokens(tokens: readonly Token[], file: string): ParseResult {
+  const parser = new Parser(tokens, getRegistry(), file);
+  const moduleFile = parser.parseModuleFile();
+  return { file: moduleFile, diagnostics: parser.diagnostics };
+}

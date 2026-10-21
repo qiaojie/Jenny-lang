@@ -1,0 +1,6 @@
+// bad_sample.jn —— C1.3 CLI 反例语料：非法 token 序列，parse 必须退出 1
+module bad
+
+fn broken( -> i64 {
+  return 1
+}

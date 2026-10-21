@@ -1,0 +1,671 @@
+// ============================================================================
+// surface_ast —— Surface AST 节点类型全集（C1.3）
+// 判别联合：kind 字符串字面量 + 每节点携带 SourceSpan；覆盖附录 A 全部
+// 105 条产生式的构造。deferred 构造（^T / .await / iter fn / dyn / *fn 等）
+// 同样建模——可解析，门禁拦截归 feature_gate（C1.4）。
+// ============================================================================
+
+import type { SourceSpan } from "./span.ts";
+
+interface Node {
+  readonly span: SourceSpan;
+}
+
+// ---------------------------------------------------------------------------
+// A.4 类型表达式
+// ---------------------------------------------------------------------------
+
+export type TypeExpr =
+  | TypeName
+  | TypeNullable
+  | TypeStar
+  | TypeCaret
+  | TypeArray
+  | TypeSlice
+  | TypeDyn
+  | TypeTuple
+  | TypeFn;
+
+/** 具名类型 / 标量 / 泛型应用 / 关联类型投影（TypePath ["." Ident]） */
+export interface TypeName extends Node {
+  readonly kind: "TypeName";
+  readonly path: readonly string[]; // `a::b::C`
+  readonly typeArgs: readonly TypeExpr[]; // <T, U>
+  readonly projection: string | null; // `.Assoc`
+}
+export interface TypeNullable extends Node {
+  readonly kind: "TypeNullable";
+  readonly inner: TypeExpr; // T?
+}
+export interface TypeStar extends Node {
+  readonly kind: "TypeStar"; // *T（原生独占堆）
+  readonly arena: string | null; // *in(arena)（deferred）
+  readonly inner: TypeExpr;
+}
+export interface TypeCaret extends Node {
+  readonly kind: "TypeCaret"; // ^T / weak ^T（deferred）
+  readonly weak: boolean;
+  readonly inner: TypeExpr;
+}
+export interface TypeArray extends Node {
+  readonly kind: "TypeArray"; // [N]T
+  readonly len: string; // IntLit 原文
+  readonly elem: TypeExpr;
+}
+export interface TypeSlice extends Node {
+  readonly kind: "TypeSlice"; // []T
+  readonly elem: TypeExpr;
+}
+export interface TypeDyn extends Node {
+  readonly kind: "TypeDyn"; // [*|^|mut] dyn Path（deferred）
+  readonly mode: "*" | "^" | "mut" | null;
+  readonly target: TypeName;
+}
+export interface TypeTuple extends Node {
+  readonly kind: "TypeTuple"; // (T, U)；空 = 单元组
+  readonly items: readonly TypeExpr[];
+}
+export interface TypeFn extends Node {
+  readonly kind: "TypeFn"; // [*|^] fn (Args) -> Ret（*fn/^fn deferred）
+  readonly track: "*" | "^" | null;
+  readonly params: readonly TypeExpr[];
+  readonly ret: ReturnSpec;
+}
+
+/** ReturnSpec = TypeExpr ["!" ErrorSpec] */
+export interface ReturnSpec extends Node {
+  readonly kind: "ReturnSpec";
+  readonly type: TypeExpr;
+  readonly error: ErrorSpec | null;
+}
+export type ErrorSpec = ErrorAny | ErrorSingle | ErrorUnion;
+export interface ErrorAny extends Node {
+  readonly kind: "ErrorAny"; // T! ≡ T ! AnyError
+}
+export interface ErrorSingle extends Node {
+  readonly kind: "ErrorSingle";
+  readonly target: TypeName;
+}
+export interface ErrorUnion extends Node {
+  readonly kind: "ErrorUnion"; // (E1 | E2)
+  readonly targets: readonly TypeName[];
+}
+
+// ---------------------------------------------------------------------------
+// A.6 表达式
+// ---------------------------------------------------------------------------
+
+export type Expr =
+  | LiteralExpr
+  | IdentExpr
+  | PathExpr
+  | SelfExpr
+  | ResultExpr
+  | NullExpr
+  | OldExpr
+  | UnaryExpr
+  | BinaryExpr
+  | IsTestExpr
+  | DivergeExpr
+  | CallExpr
+  | IndexExpr
+  | FieldExpr
+  | OptChainExpr
+  | PropagateExpr
+  | AwaitExpr
+  | PipeExpr
+  | CatchExpr
+  | IfExpr
+  | MatchExpr
+  | ClosureExpr
+  | StructInitExpr
+  | AllocLiteralExpr
+  | ArrayLitExpr
+  | GroupExpr
+  | TupleExpr
+  | SpinExpr
+  | ErrorExpr;
+
+export interface LiteralExpr extends Node {
+  readonly kind: "LiteralExpr";
+  readonly litKind: "int" | "float" | "string" | "char" | "bool";
+  readonly value: string; // 源码原文（raw），供 Printer 往返
+}
+export interface IdentExpr extends Node {
+  readonly kind: "IdentExpr";
+  readonly name: string;
+}
+/**
+ * 表达式位置的 `a::b::C` 路径（如枚举变体引用 `LexError::Eof`）。
+ * 保守扩展：附录 A PrimaryExpr 只有单个 Ident，无路径表达式产生式
+ * （规范缺口，见 C1.3 报告）；形态复用 TypePath 的 `::` 链。
+ */
+export interface PathExpr extends Node {
+  readonly kind: "PathExpr";
+  readonly path: readonly string[];
+}
+export interface SelfExpr extends Node {
+  readonly kind: "SelfExpr";
+}
+export interface ResultExpr extends Node {
+  readonly kind: "ResultExpr";
+}
+export interface NullExpr extends Node {
+  readonly kind: "NullExpr";
+}
+export interface OldExpr extends Node {
+  readonly kind: "OldExpr"; // old(expr)（契约语境）
+  readonly inner: Expr;
+}
+export interface UnaryExpr extends Node {
+  readonly kind: "UnaryExpr";
+  readonly op: "!" | "-" | "~";
+  readonly operand: Expr;
+}
+/** 全部二元中缀（算术/位/移位/区间/比较/逻辑/?? 合并）；op 原文 */
+export interface BinaryExpr extends Node {
+  readonly kind: "BinaryExpr";
+  readonly op: string;
+  readonly left: Expr;
+  readonly right: Expr;
+}
+/** x is Pattern（§5.4，无结合） */
+export interface IsTestExpr extends Node {
+  readonly kind: "IsTestExpr";
+  readonly target: Expr;
+  readonly pattern: Pattern;
+}
+/** `??` 右操作数的提前中断形式：return [e] / break [:l] / continue [:l] */
+export interface DivergeExpr extends Node {
+  readonly kind: "DivergeExpr";
+  readonly form: "return" | "break" | "continue";
+  readonly value: Expr | null;
+  readonly label: string | null;
+}
+export interface CallArg extends Node {
+  readonly kind: "CallArg";
+  readonly name: string | null; // 具名实参标签
+  readonly value: Expr;
+}
+export interface CallExpr extends Node {
+  readonly kind: "CallExpr";
+  readonly callee: Expr;
+  readonly args: readonly CallArg[];
+}
+export interface IndexExpr extends Node {
+  readonly kind: "IndexExpr";
+  readonly target: Expr;
+  readonly index: Expr;
+}
+export interface FieldExpr extends Node {
+  readonly kind: "FieldExpr";
+  readonly target: Expr;
+  readonly name: string;
+}
+export interface OptChainExpr extends Node {
+  readonly kind: "OptChainExpr"; // p?.field
+  readonly target: Expr;
+  readonly name: string;
+}
+export interface PropagateExpr extends Node {
+  readonly kind: "PropagateExpr"; // expr?
+  readonly inner: Expr;
+}
+export interface AwaitExpr extends Node {
+  readonly kind: "AwaitExpr"; // expr.await（deferred）
+  readonly inner: Expr;
+}
+export interface PipeArg extends Node {
+  readonly kind: "PipeArg";
+  readonly name: string | null;
+  readonly value: Expr | null; // null = `_` 占位（至多一个）
+}
+export interface PipeExpr extends Node {
+  readonly kind: "PipeExpr"; // x |> f(a, _)
+  readonly left: Expr;
+  readonly callee: Expr; // EBNF PipeRhs：PrimaryExpr
+  readonly args: readonly PipeArg[];
+}
+export interface CatchExpr extends Node {
+  readonly kind: "CatchExpr"; // expr catch [err] (Block | Expr)
+  readonly inner: Expr;
+  readonly binder: string | null;
+  readonly body: Expr | Block;
+}
+export interface IfExpr extends Node {
+  readonly kind: "IfExpr";
+  readonly cond: Expr;
+  readonly then: Block;
+  readonly elseBranch: Block | IfExpr | null;
+}
+export interface MatchArm extends Node {
+  readonly kind: "MatchArm";
+  readonly pattern: Pattern;
+  readonly guard: Expr | null; // `if` 守卫
+  readonly body: Expr | Block; // `->` 右侧
+}
+export interface MatchExpr extends Node {
+  readonly kind: "MatchExpr";
+  readonly scrutinee: Expr;
+  readonly arms: readonly MatchArm[];
+}
+export interface CaptureItem extends Node {
+  readonly kind: "CaptureItem";
+  readonly mode: "mut" | "own" | "copy" | null; // copy 捕获见 §6.1 脚注
+  readonly name: string;
+  readonly init: Expr | null;
+}
+export interface ClosureExpr extends Node {
+  readonly kind: "ClosureExpr";
+  readonly track: "*" | "^" | null; // * / ^ 轨道（deferred）；null = 栈闭包
+  readonly arena: string | null; // * in(arena)（deferred；"local" 或区域名）
+  readonly captures: readonly CaptureItem[];
+  readonly params: readonly Param[];
+  readonly variadic: VariadicParam | null;
+  readonly ret: ReturnSpec | null;
+  readonly body: Expr | Block; // `=> expr` 单行体 或 块
+}
+export interface FieldInit extends Node {
+  readonly kind: "FieldInit";
+  readonly name: string;
+  readonly value: Expr | null; // null = `{ field }` 简写
+}
+export interface StructInitExpr extends Node {
+  readonly kind: "StructInitExpr"; // TypePath { ... }
+  readonly type: TypeName;
+  readonly fields: readonly FieldInit[];
+}
+/** 堆分配字面量 *T{...}（MVP）；^T{...} / *in(arena)T{...}（deferred） */
+export interface AllocLiteralExpr extends Node {
+  readonly kind: "AllocLiteralExpr";
+  readonly track: "*" | "^";
+  readonly arena: string | null; // "local" 或区域名（deferred）
+  readonly type: TypeName;
+  readonly fields: readonly FieldInit[];
+}
+export interface ArrayLitExpr extends Node {
+  readonly kind: "ArrayLitExpr";
+  readonly items: readonly Expr[];
+}
+export interface GroupExpr extends Node {
+  readonly kind: "GroupExpr"; // (expr)
+  readonly inner: Expr;
+}
+export interface TupleExpr extends Node {
+  readonly kind: "TupleExpr"; // (a, b, ...)
+  readonly items: readonly Expr[];
+}
+/** @spin if c {..} [else {..}] / @spin expr {..} */
+export interface SpinExpr extends Node {
+  readonly kind: "SpinExpr";
+  readonly form: "if" | "expr";
+  readonly cond: Expr | null;
+  readonly then: Block;
+  readonly elseBranch: Block | null;
+}
+/** 解析失败的占位节点（错误恢复后继续收集诊断，不首错即死） */
+export interface ErrorExpr extends Node {
+  readonly kind: "ErrorExpr";
+}
+
+// ---------------------------------------------------------------------------
+// A.6 模式
+// ---------------------------------------------------------------------------
+
+export type Pattern =
+  | PatternWildcard
+  | PatternLiteral
+  | PatternBinding
+  | PatternVariant
+  | PatternSome
+  | PatternOk
+  | PatternErr;
+
+export interface PatternWildcard extends Node {
+  readonly kind: "PatternWildcard"; // _
+}
+export interface PatternLiteral extends Node {
+  readonly kind: "PatternLiteral"; // Literal | "null"
+  readonly litKind: "int" | "float" | "string" | "char" | "bool" | "null";
+  readonly value: string;
+}
+export interface PatternBinding extends Node {
+  readonly kind: "PatternBinding"; // [val|own] Ident
+  readonly mode: "val" | "own" | null;
+  readonly name: string;
+}
+export interface FieldPattern extends Node {
+  readonly kind: "FieldPattern";
+  readonly mode: "val" | "own" | null; // { field } 简写可带绑定标记
+  readonly name: string;
+  readonly pattern: Pattern | null; // null = 简写
+}
+export interface PatternVariant extends Node {
+  readonly kind: "PatternVariant"; // TypePath [(...)|{...}]
+  readonly type: TypeName;
+  readonly tuple: readonly Pattern[] | null;
+  readonly record: readonly FieldPattern[] | null;
+}
+export interface PatternSome extends Node {
+  readonly kind: "PatternSome";
+  readonly inner: Pattern;
+}
+export interface PatternOk extends Node {
+  readonly kind: "PatternOk";
+  readonly inner: Pattern;
+}
+export interface PatternErr extends Node {
+  readonly kind: "PatternErr";
+  readonly inner: Pattern;
+}
+
+// ---------------------------------------------------------------------------
+// A.5 语句与控制流
+// ---------------------------------------------------------------------------
+
+export interface Block extends Node {
+  readonly kind: "Block";
+  readonly stmts: readonly Stmt[];
+  readonly tail: Expr | null; // 块尾值（§3.2；判定：末尾 ExprStmt 且无显式 `;`）
+}
+
+export type Stmt =
+  | ValStmt
+  | VarStmt
+  | AssignStmt
+  | GuardStmt
+  | ForStmt
+  | WhileStmt
+  | ReturnStmt
+  | RaiseStmt
+  | YieldStmt
+  | BreakStmt
+  | ContinueStmt
+  | MaskStmt
+  | UncheckStmt
+  | ExprStmt;
+
+export interface ValStmt extends Node {
+  readonly kind: "ValStmt";
+  readonly pattern: Pattern;
+  readonly typeAnn: TypeExpr | null;
+  readonly value: Expr;
+}
+export interface VarStmt extends Node {
+  readonly kind: "VarStmt";
+  readonly name: string;
+  readonly typeAnn: TypeExpr | null;
+  readonly value: Expr;
+}
+export type LValueSeg =
+  | { readonly kind: "field"; readonly name: string; readonly span: SourceSpan }
+  | { readonly kind: "index"; readonly index: Expr; readonly span: SourceSpan };
+export interface LValue extends Node {
+  readonly kind: "LValue";
+  readonly base: string;
+  readonly path: readonly LValueSeg[];
+}
+export interface AssignStmt extends Node {
+  readonly kind: "AssignStmt";
+  readonly target: LValue;
+  readonly op: string; // = += -= *= /= %=
+  readonly value: Expr;
+}
+export interface GuardStmt extends Node {
+  readonly kind: "GuardStmt";
+  readonly cond: Expr; // 含 `x is Pattern` 形式（IsTestExpr）
+  readonly elseBlock: Block;
+}
+export interface ForStmt extends Node {
+  readonly kind: "ForStmt";
+  readonly label: string | null; // :outer
+  readonly itemMode: "own" | null;
+  readonly item: string;
+  readonly secondMode: "own" | null; // for i, item in ...
+  readonly second: string | null;
+  readonly iterMode: "own" | null; // in own c
+  readonly iter: Expr;
+  readonly body: Block;
+}
+export interface WhileStmt extends Node {
+  readonly kind: "WhileStmt";
+  readonly label: string | null;
+  readonly cond: Expr;
+  readonly body: Block;
+}
+export interface ReturnStmt extends Node {
+  readonly kind: "ReturnStmt";
+  readonly value: Expr | null;
+}
+export interface RaiseStmt extends Node {
+  readonly kind: "RaiseStmt";
+  readonly value: Expr;
+}
+export interface YieldStmt extends Node {
+  readonly kind: "YieldStmt"; // 仅 iter fn 体内合法（deferred）
+  readonly value: Expr;
+}
+export interface BreakStmt extends Node {
+  readonly kind: "BreakStmt";
+  readonly label: string | null;
+}
+export interface ContinueStmt extends Node {
+  readonly kind: "ContinueStmt";
+  readonly label: string | null;
+}
+export interface MaskStmt extends Node {
+  readonly kind: "MaskStmt"; // mask [Caps] { ... }
+  readonly capabilities: readonly string[];
+  readonly body: Block;
+}
+export interface UncheckStmt extends Node {
+  readonly kind: "UncheckStmt"; // uncheck (Idents) { ... }
+  readonly names: readonly string[];
+  readonly body: Block;
+}
+export interface ExprStmt extends Node {
+  readonly kind: "ExprStmt";
+  readonly expr: Expr;
+}
+
+// ---------------------------------------------------------------------------
+// A.1–A.3 / A.7 声明
+// ---------------------------------------------------------------------------
+
+export type Visibility = "pub" | "pkg";
+
+export interface ModuleDecl extends Node {
+  readonly kind: "ModuleDecl";
+  readonly path: readonly string[];
+}
+export interface ImportDecl extends Node {
+  readonly kind: "ImportDecl"; // [pub] import a::b[::{X, Y}]
+  readonly isPub: boolean;
+  readonly path: readonly string[];
+  readonly names: readonly string[] | null;
+}
+export interface ImportCDecl extends Node {
+  readonly kind: "ImportCDecl"; // import c "..." as alias
+  readonly target: string; // StringLit 原文
+  readonly alias: string;
+}
+export interface VariantDecl extends Node {
+  readonly kind: "VariantDecl"; // error / enum 变体共用形态
+  readonly name: string;
+  readonly tuplePayload: readonly TypeExpr[] | null;
+  readonly recordPayload: readonly FieldDecl[] | null;
+}
+export interface ErrorDecl extends Node {
+  readonly kind: "ErrorDecl";
+  readonly vis: Visibility | null;
+  readonly name: string;
+  readonly variants: readonly VariantDecl[];
+}
+export interface EnumDecl extends Node {
+  readonly kind: "EnumDecl";
+  readonly vis: Visibility | null;
+  readonly name: string;
+  readonly typeParams: readonly TypeParam[];
+  readonly variants: readonly VariantDecl[];
+}
+export interface FieldDecl extends Node {
+  readonly kind: "FieldDecl";
+  readonly vis: Visibility | null;
+  readonly name: string;
+  readonly type: TypeExpr;
+  readonly default: Expr | null;
+}
+export interface InvariantClause extends Node {
+  readonly kind: "InvariantClause"; // invariant expr
+  readonly expr: Expr;
+}
+export interface DelegateClause extends Node {
+  readonly kind: "DelegateClause"; // delegate T to self.x（deferred）
+  readonly target: TypeName;
+  readonly member: string;
+}
+export type StructMember = FieldDecl | InvariantClause | DelegateClause;
+export interface StructDecl extends Node {
+  readonly kind: "StructDecl";
+  readonly vis: Visibility | null;
+  readonly name: string;
+  readonly typeParams: readonly TypeParam[];
+  readonly members: readonly StructMember[];
+}
+export interface TypeParam extends Node {
+  readonly kind: "TypeParam";
+  readonly name: string;
+  readonly bounds: readonly TypeName[] | null; // T: A + B
+}
+export interface AssocTypeDecl extends Node {
+  readonly kind: "AssocTypeDecl"; // type Name [: Bounds]
+  readonly name: string;
+  readonly bounds: readonly TypeName[] | null;
+}
+export interface Param extends Node {
+  readonly kind: "Param";
+  readonly mode: "mut" | "own" | null;
+  readonly name: string; // "self" 或形参名
+  readonly isSelf: boolean;
+  readonly type: TypeExpr | null; // self 无类型标注
+  readonly default: Expr | null;
+}
+export interface VariadicParam extends Node {
+  readonly kind: "VariadicParam"; // ...name: T
+  readonly name: string;
+  readonly type: TypeExpr;
+}
+export type ContractClause = RequiresClause | EnsuresClause;
+export interface RequiresClause extends Node {
+  readonly kind: "RequiresClause"; // requires expr [else expr]
+  readonly expr: Expr;
+  readonly elseExpr: Expr | null;
+}
+export interface EnsuresClause extends Node {
+  readonly kind: "EnsuresClause"; // ensures expr
+  readonly expr: Expr;
+}
+export interface FnDecl extends Node {
+  readonly kind: "FnDecl"; // 具名函数 / trait 方法（body=null）/ impl 方法共用
+  readonly vis: Visibility | null;
+  readonly isIter: boolean; // iter fn（deferred）
+  readonly name: string;
+  readonly typeParams: readonly TypeParam[];
+  readonly params: readonly Param[];
+  readonly variadic: VariadicParam | null;
+  readonly ret: ReturnSpec | null;
+  readonly mask: readonly string[] | null; // mask [...]
+  readonly contracts: readonly ContractClause[];
+  readonly body: Block | null;
+}
+export type TraitMember = AssocTypeDecl | FnDecl;
+export interface TraitDecl extends Node {
+  readonly kind: "TraitDecl";
+  readonly vis: Visibility | null;
+  readonly name: string;
+  readonly typeParams: readonly TypeParam[];
+  readonly members: readonly TraitMember[];
+}
+export type ImplMember = DelegateClause | FnDecl;
+export interface ImplDecl extends Node {
+  readonly kind: "ImplDecl";
+  readonly typeParams: readonly TypeParam[];
+  readonly target: TypeName;
+  readonly forType: TypeExpr | null; // impl T for U
+  readonly members: readonly ImplMember[];
+}
+/** @spin fn name(...) -> T { ... } */
+export interface SpinFnDecl extends Node {
+  readonly kind: "SpinFnDecl";
+  readonly name: string;
+  readonly params: readonly Param[];
+  readonly ret: TypeExpr;
+  readonly body: Block;
+}
+/** @spin dsl Name { ... }：DslRule 产生式规范未定义（缺口），保守存原文 */
+export interface SpinDslDecl extends Node {
+  readonly kind: "SpinDslDecl";
+  readonly name: string;
+  readonly rulesRaw: string;
+}
+/** 蓝图断言：expr => expected / expr => err(TypePath) */
+export interface BlueprintAssert extends Node {
+  readonly kind: "BlueprintAssert";
+  readonly expr: Expr;
+  readonly expected: Expr | null;
+  readonly errorType: TypeName | null; // => err(X)
+}
+/** test "描述" { ... } */
+export interface BlueprintTestBlock extends Node {
+  readonly kind: "BlueprintTestBlock";
+  readonly desc: string; // StringLit 原文
+  readonly body: Block;
+}
+
+export type TopDecl =
+  | ModuleDecl
+  | ImportDecl
+  | ImportCDecl
+  | ErrorDecl
+  | EnumDecl
+  | StructDecl
+  | TraitDecl
+  | ImplDecl
+  | FnDecl
+  | SpinFnDecl
+  | SpinDslDecl
+  | BlueprintAssert
+  | BlueprintTestBlock;
+
+export interface ModuleFile extends Node {
+  readonly kind: "ModuleFile";
+  readonly module: ModuleDecl | null;
+  readonly items: readonly TopDecl[];
+}
+
+// ---------------------------------------------------------------------------
+// 遍历辅助（CLI 摘要 / 测试统计用）
+// ---------------------------------------------------------------------------
+
+/** 统计 AST 中各 kind 节点数（浅遍历声明/语句/表达式的通用 walker） */
+export function countNodeKinds(root: ModuleFile): Map<string, number> {
+  const counts = new Map<string, number>();
+  const bump = (kind: string) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  const seen = new Set<object>();
+  const walk = (v: unknown): void => {
+    if (v === null || typeof v !== "object" || seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) {
+      for (const item of v) walk(item);
+      return;
+    }
+    const rec = v as Record<string, unknown>;
+    if (typeof rec.kind === "string" && rec.span !== undefined) bump(rec.kind);
+    for (const [k, val] of Object.entries(rec)) {
+      if (k === "span") continue;
+      walk(val);
+    }
+  };
+  walk(root);
+  return counts;
+}

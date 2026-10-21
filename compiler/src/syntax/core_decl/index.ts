@@ -1,0 +1,277 @@
+// ============================================================================
+// core_decl —— 模块结构与类型/契约声明特性（附录 A.1 + A.2）
+// module / import / pub / pkg / error / enum / struct / trait / impl
+// ============================================================================
+
+import { mergeSpans } from "../../frontend/span.ts";
+import type { Parser } from "../../frontend/rd_parser.ts";
+import type {
+  FieldDecl,
+  ImplMember,
+  StructMember,
+  TopDecl,
+  TraitMember,
+  TypeExpr,
+  VariantDecl,
+  Visibility,
+} from "../../frontend/surface_ast.ts";
+import type { SyntaxFeature } from "../feature.ts";
+
+function parseModulePath(p: Parser): string[] {
+  const path = [p.expectIdent("模块路径段").value];
+  while (p.at("::") && p.peek(1).kind === "ident") {
+    p.next();
+    path.push(p.next().value);
+  }
+  return path;
+}
+
+function parseModuleDecl(p: Parser): TopDecl {
+  const kw = p.expect("module");
+  const path = parseModulePath(p);
+  return { kind: "ModuleDecl", path, span: mergeSpans(kw.span, p.spanOfLast()) };
+}
+
+function parseImport(p: Parser, vis: Visibility | null): TopDecl {
+  const kw = p.expect("import");
+  if (p.at("c")) {
+    p.next();
+    const target = p.peek();
+    if (target.kind !== "string") p.error(`import c 后期望字符串字面量，得到 \`${target.value}\``, target.span);
+    p.next();
+    p.expect("as");
+    const alias = p.expectIdent("C 导入别名");
+    return { kind: "ImportCDecl", target: target.value, alias: alias.value, span: mergeSpans(kw.span, alias.span) };
+  }
+  const path = parseModulePath(p);
+  let names: string[] | null = null;
+  let end = p.spanOfLast();
+  if (p.at("::") && p.peek(1).value === "{") {
+    p.next();
+    p.next();
+    names = [p.expectIdent("导入符号名").value];
+    while (p.at(",")) {
+      p.next();
+      names.push(p.expectIdent("导入符号名").value);
+    }
+    p.expect("}");
+    end = p.spanOfLast();
+  }
+  return { kind: "ImportDecl", isPub: vis === "pub", path, names, span: mergeSpans(kw.span, end) };
+}
+
+/** pub/pkg 可见性前缀：消费后经骨架注册表二次分发 */
+function parseVisibility(p: Parser): TopDecl {
+  const visTok = p.next();
+  return p.dispatchDecl(visTok.value as Visibility);
+}
+
+function parseFieldDecl(p: Parser): FieldDecl {
+  const start = p.peek().span;
+  let vis: Visibility | null = null;
+  if (p.atAny(["pub", "pkg"])) vis = p.next().value as Visibility;
+  const name = p.expectIdent("字段名");
+  p.expect(":", "字段类型标注 `:`");
+  const type = p.parseTypeExpr();
+  let def = null;
+  let end = type.span;
+  if (p.at("=")) {
+    p.next();
+    def = p.parseExpr(0);
+    end = def.span;
+  }
+  return { kind: "FieldDecl", vis, name: name.value, type, default: def, span: mergeSpans(start, end) };
+}
+
+function parseDelegateClause(p: Parser): StructMember & { kind: "DelegateClause" } {
+  const kw = p.expect("delegate");
+  const target = p.parseTypeName();
+  p.expect("to"); // 上下文关键字（§1.2 未收录，B.2 待裁定 3）
+  p.expect("self");
+  p.expect(".");
+  const member = p.expectIdent("委托目标字段名");
+  return { kind: "DelegateClause", target, member: member.value, span: mergeSpans(kw.span, member.span) };
+}
+
+function parseVariant(p: Parser): VariantDecl {
+  const name = p.expectIdent("变体名");
+  let tuplePayload: TypeExpr[] | null = null;
+  let recordPayload: FieldDecl[] | null = null;
+  let end = name.span;
+  if (p.at("(")) {
+    p.next();
+    tuplePayload = [];
+    p.skipSemis();
+    if (!p.at(")")) {
+      for (;;) {
+        tuplePayload.push(p.parseTypeExpr());
+        if (!p.at(",")) break;
+        p.next();
+        p.skipSemis();
+      }
+    }
+    p.expect(")");
+    end = p.spanOfLast();
+  } else if (p.at("{")) {
+    p.next();
+    recordPayload = [];
+    p.skipSemis();
+    if (!p.at("}")) {
+      for (;;) {
+        recordPayload.push(parseFieldDecl(p));
+        if (!p.at(",")) break;
+        p.next();
+        p.skipSemis();
+      }
+    }
+    p.expect("}");
+    end = p.spanOfLast();
+  }
+  return { kind: "VariantDecl", name: name.value, tuplePayload, recordPayload, span: mergeSpans(name.span, end) };
+}
+
+/** 变体列表：EBNF 分隔符为 ( "," | "\n" )，换行已被 ASI 译为 semi */
+function parseVariantBlock(p: Parser): VariantDecl[] {
+  p.expect("{");
+  const variants: VariantDecl[] = [];
+  for (;;) {
+    p.skipSemis();
+    if (p.at("}")) break;
+    variants.push(parseVariant(p));
+    if (p.at(",")) p.next();
+  }
+  p.expect("}");
+  return variants;
+}
+
+function parseErrorDecl(p: Parser, vis: Visibility | null): TopDecl {
+  const kw = p.expect("error");
+  const name = p.expectIdent("错误类型名");
+  const variants = parseVariantBlock(p);
+  return { kind: "ErrorDecl", vis, name: name.value, variants, span: mergeSpans(kw.span, p.spanOfLast()) };
+}
+
+function parseEnumDecl(p: Parser, vis: Visibility | null): TopDecl {
+  const kw = p.expect("enum");
+  const name = p.expectIdent("枚举名");
+  const typeParams = p.at("<") ? p.parseTypeParams() : [];
+  const variants = parseVariantBlock(p);
+  return { kind: "EnumDecl", vis, name: name.value, typeParams, variants, span: mergeSpans(kw.span, p.spanOfLast()) };
+}
+
+function parseStructDecl(p: Parser, vis: Visibility | null): TopDecl {
+  const kw = p.expect("struct");
+  const name = p.expectIdent("结构体名");
+  const typeParams = p.at("<") ? p.parseTypeParams() : [];
+  p.skipSemis();
+  p.expect("{");
+  const members: StructMember[] = [];
+  for (;;) {
+    p.skipSemis();
+    if (p.at("}")) break;
+    if (p.at("invariant")) {
+      const inv = p.next();
+      const expr = p.parseExpr(0);
+      members.push({ kind: "InvariantClause", expr, span: mergeSpans(inv.span, expr.span) });
+    } else if (p.at("delegate")) {
+      members.push(parseDelegateClause(p));
+    } else {
+      members.push(parseFieldDecl(p));
+    }
+  }
+  p.expect("}");
+  return { kind: "StructDecl", vis, name: name.value, typeParams, members, span: mergeSpans(kw.span, p.spanOfLast()) };
+}
+
+/** trait / impl 共用的成员函数头（FnHeader [Block]，含 [Visibility] ["iter"]） */
+function parseMemberFn(p: Parser): TopDecl {
+  let vis: Visibility | null = null;
+  if (p.atAny(["pub", "pkg"])) vis = p.next().value as Visibility;
+  let isIter = false;
+  if (p.at("iter")) {
+    p.next();
+    isIter = true;
+  }
+  return p.parseFnDecl(vis, isIter);
+}
+
+function parseTraitDecl(p: Parser, vis: Visibility | null): TopDecl {
+  const kw = p.expect("trait");
+  const name = p.expectIdent("trait 名");
+  const typeParams = p.at("<") ? p.parseTypeParams() : [];
+  p.skipSemis();
+  p.expect("{");
+  const members: TraitMember[] = [];
+  for (;;) {
+    p.skipSemis();
+    if (p.at("}")) break;
+    if (p.at("type")) {
+      const typeKw = p.next();
+      const assoc = p.expectIdent("关联类型名");
+      let bounds = null;
+      let end = assoc.span;
+      if (p.at(":")) {
+        p.next();
+        bounds = [p.parseTypeName()];
+        while (p.at("+")) {
+          p.next();
+          bounds.push(p.parseTypeName());
+        }
+        end = p.spanOfLast();
+      }
+      members.push({ kind: "AssocTypeDecl", name: assoc.value, bounds, span: mergeSpans(typeKw.span, end) });
+    } else {
+      members.push(parseMemberFn(p) as TraitMember);
+    }
+  }
+  p.expect("}");
+  return { kind: "TraitDecl", vis, name: name.value, typeParams, members, span: mergeSpans(kw.span, p.spanOfLast()) };
+}
+
+function parseImplDecl(p: Parser): TopDecl {
+  const kw = p.expect("impl");
+  const typeParams = p.at("<") ? p.parseTypeParams() : [];
+  const target = p.parseTypeName();
+  let forType = null;
+  if (p.at("for")) {
+    p.next();
+    forType = p.parseTypeExpr();
+  }
+  p.skipSemis();
+  p.expect("{");
+  const members: ImplMember[] = [];
+  for (;;) {
+    p.skipSemis();
+    if (p.at("}")) break;
+    if (p.at("delegate")) {
+      members.push(parseDelegateClause(p));
+    } else {
+      members.push(parseMemberFn(p) as ImplMember);
+    }
+  }
+  p.expect("}");
+  return { kind: "ImplDecl", typeParams, target, forType, members, span: mergeSpans(kw.span, p.spanOfLast()) };
+}
+
+export const feature: SyntaxFeature = {
+  name: "core_decl",
+  tier: "mvp",
+  covers: [
+    "ModuleFile", "ModuleDecl", "ModulePath", "ImportDecl", "IdentList", "TopLevelDecl",
+    "Visibility", "ErrorDecl", "ErrorVariant", "EnumDecl", "EnumVariant", "StructDecl",
+    "FieldDecl", "FieldList", "InvariantClause", "DelegateClause", "TraitDecl",
+    "AssocTypeDecl", "TraitMethodDecl", "ImplDecl",
+  ],
+  declParser: {
+    module: (p) => parseModuleDecl(p),
+    import: (p, vis) => parseImport(p, vis),
+    pub: (p) => parseVisibility(p),
+    pkg: (p) => parseVisibility(p),
+    error: (p, vis) => parseErrorDecl(p, vis),
+    enum: (p, vis) => parseEnumDecl(p, vis),
+    struct: (p, vis) => parseStructDecl(p, vis),
+    trait: (p, vis) => parseTraitDecl(p, vis),
+    impl: (p) => parseImplDecl(p),
+  },
+  corpusDir: "tests/parser/corpus",
+};

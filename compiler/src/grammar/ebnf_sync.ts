@@ -22,7 +22,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // ---------------------------------------------------------------------------
 // 路径与真值源定位
@@ -705,6 +705,11 @@ function generateRegistry(a: GrammarAnalysis, featureDirs: readonly string[]): s
   out.push("  features.map((f) => [f.name, f]),");
   out.push(");");
   out.push("");
+  out.push("/** 全部特性登记覆盖的产生式名并集（grammar-check 交叉校验用） */");
+  out.push("export const coveredProductions: ReadonlySet<string> = new Set(");
+  out.push("  features.flatMap((f) => f.covers),");
+  out.push(");");
+  out.push("");
   return out.join("\n");
 }
 
@@ -816,7 +821,44 @@ export interface CheckResult {
   notes: string[];
 }
 
-export function checkArtifacts(root: string): CheckResult {
+/**
+ * 注册表 ↔ 语法表交叉校验（计划 §3.2：孤儿特性/缺失实现直接可见）。
+ * 动态导入磁盘上的 index.gen.ts（漂移时先报漂移，导入失败仅追加问题）。
+ */
+async function validateRegistry(root: string, analysis: GrammarAnalysis, problems: string[], notes: string[]): Promise<void> {
+  const regAbs = join(root, REGISTRY_REL);
+  if (!existsSync(regAbs)) return; // 缺失已在漂移检查中报告
+  let features: readonly { name: string; tier: string; covers: readonly string[] }[];
+  try {
+    const mod = (await import(`${pathToFileURL(regAbs).href}?v=${Date.now()}`)) as {
+      features: typeof features;
+    };
+    features = mod.features;
+  } catch (e) {
+    problems.push(`注册表导入失败（index.gen.ts 或其特性模块无法加载）：${e}`);
+    return;
+  }
+  const prodNames = new Set(analysis.productions.map((p) => p.name));
+  const covered = new Set<string>();
+  for (const f of features) {
+    for (const c of f.covers ?? []) {
+      if (!prodNames.has(c)) {
+        problems.push(`注册表：特性 "${f.name}" 的 covers 引用了不存在的产生式 "${c}"`);
+      } else if (covered.has(c)) {
+        problems.push(`注册表：产生式 "${c}" 被多个特性重复登记 covers`);
+      }
+      covered.add(c);
+    }
+  }
+  const uncovered = [...prodNames].filter((n) => !covered.has(n));
+  if (uncovered.length > 0) {
+    notes.push(
+      `注册表 covers 未登记 ${uncovered.length} 条产生式（A.8 词法元素由 lexer 持有，无需特性登记）：${uncovered.join(", ")}`,
+    );
+  }
+}
+
+export async function checkArtifacts(root: string): Promise<CheckResult> {
   const problems: string[] = [];
   const doc = readFileSync(join(root, SPEC_DOC_REL), "utf8");
   const analysis = analyzeSpec(doc);
@@ -835,7 +877,9 @@ export function checkArtifacts(root: string): CheckResult {
       );
     }
   }
-  return { ok: problems.length === 0, problems, notes: [...analysis.notes] };
+  const notes = [...analysis.notes];
+  await validateRegistry(root, analysis, problems, notes);
+  return { ok: problems.length === 0, problems, notes };
 }
 
 /** 供测试与调试：当前工作区相对路径清单 */

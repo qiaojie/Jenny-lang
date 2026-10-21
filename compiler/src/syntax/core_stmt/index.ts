@@ -1,0 +1,92 @@
+// ============================================================================
+// core_stmt —— 基础语句特性（附录 A.5 主体）
+// val / var / return / raise / break / continue / mask / uncheck
+// ============================================================================
+
+import { mergeSpans } from "../../frontend/span.ts";
+import type { Parser } from "../../frontend/rd_parser.ts";
+import type { Stmt } from "../../frontend/surface_ast.ts";
+import type { SyntaxFeature } from "../feature.ts";
+
+function parseIdentList(p: Parser, open: string, close: string): string[] {
+  p.expect(open);
+  const names = [p.expectIdent("名称").value];
+  while (p.at(",")) {
+    p.next();
+    names.push(p.expectIdent("名称").value);
+  }
+  p.expect(close);
+  return names;
+}
+
+function atStmtEnd(p: Parser): boolean {
+  return p.peek().kind === "semi" || p.at("}") || p.atEof();
+}
+
+export const feature: SyntaxFeature = {
+  name: "core_stmt",
+  tier: "mvp",
+  covers: [
+    "Block", "Stmt", "ValStmt", "VarStmt", "AssignStmt", "AssignOp", "LValue", "Label",
+    "ReturnStmt", "RaiseStmt", "BreakStmt", "ContinueStmt", "MaskStmt", "UncheckStmt", "ExprStmt",
+  ],
+  stmtParser: {
+    val: (p): Stmt => {
+      const kw = p.next();
+      const pattern = p.parsePattern();
+      let typeAnn = null;
+      if (p.at(":")) {
+        p.next();
+        typeAnn = p.parseTypeExpr();
+      }
+      p.expect("=", "`val` 绑定必须初始化（`=`）");
+      const value = p.parseExpr(0);
+      return { kind: "ValStmt", pattern, typeAnn, value, span: mergeSpans(kw.span, value.span) };
+    },
+    var: (p): Stmt => {
+      const kw = p.next();
+      const name = p.expectIdent("变量名");
+      let typeAnn = null;
+      if (p.at(":")) {
+        p.next();
+        typeAnn = p.parseTypeExpr();
+      }
+      p.expect("=", "`var` 绑定必须初始化（`=`）");
+      const value = p.parseExpr(0);
+      return { kind: "VarStmt", name: name.value, typeAnn, value, span: mergeSpans(kw.span, value.span) };
+    },
+    return: (p): Stmt => {
+      const kw = p.next();
+      const value = atStmtEnd(p) ? null : p.parseExpr(0);
+      return { kind: "ReturnStmt", value, span: mergeSpans(kw.span, value?.span ?? kw.span) };
+    },
+    raise: (p): Stmt => {
+      const kw = p.next();
+      const value = p.parseExpr(0);
+      return { kind: "RaiseStmt", value, span: mergeSpans(kw.span, value.span) };
+    },
+    break: (p): Stmt => {
+      const kw = p.next();
+      const label = p.at(":") ? (p.next(), p.expectIdent("跳转标签").value) : null;
+      return { kind: "BreakStmt", label, span: mergeSpans(kw.span, p.spanOfLast()) };
+    },
+    continue: (p): Stmt => {
+      const kw = p.next();
+      const label = p.at(":") ? (p.next(), p.expectIdent("跳转标签").value) : null;
+      return { kind: "ContinueStmt", label, span: mergeSpans(kw.span, p.spanOfLast()) };
+    },
+    mask: (p): Stmt => {
+      const kw = p.next();
+      const capabilities = parseIdentList(p, "[", "]");
+      const body = p.parseBlock();
+      return { kind: "MaskStmt", capabilities, body, span: mergeSpans(kw.span, body.span) };
+    },
+    uncheck: (p): Stmt => {
+      const kw = p.next();
+      const names = parseIdentList(p, "(", ")");
+      const body = p.parseBlock();
+      return { kind: "UncheckStmt", names, body, span: mergeSpans(kw.span, body.span) };
+    },
+  },
+  corpusDir: "tests/parser/corpus",
+};

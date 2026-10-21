@@ -1,0 +1,35 @@
+# sample 蓝图（C1.3 解析器 .jni 双区正例语料）
+
+本蓝图演示文学化 `.jni` 的双区结构：第一章 `jenny_decl` 承载声明与契约，
+第二章 `jenny_test` 承载验收断言。本段 Markdown 叙述不参与编译。
+
+## 声明与契约
+
+```jenny_decl
+module sample::calc
+
+pub error CalcError {
+  DivByZero
+  Overflow { a: i64, b: i64 }
+}
+
+pub fn add(a: i64, b: i64) -> i64
+
+pub fn div(a: i64, b: i64) -> i64 ! CalcError
+  requires b != 0
+  ensures result * b <= a
+```
+
+## 验收与测试
+
+单行断言简写 `<expr> => <expected>`，错误断言 `<expr> => err(<E>)`：
+
+```jenny_test
+add(1, 2) => 3
+div(10, 2) => 5
+div(1, 0) => err(CalcError)
+test "add 冒烟" {
+  val x = add(1, 2)
+  val y = add(x, 3)
+}
+```

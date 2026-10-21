@@ -1,0 +1,121 @@
+// ============================================================================
+// control_flow —— 控制流特性（A.5 的 guard/for/while/Label + A.6 的 if/match）
+// if / match 是一等值表达式（§3.1），以 nud 钩子注册；guard/for/while 与
+// 标签前缀 `:outer` 以 stmt 钩子注册。
+// ============================================================================
+
+import { mergeSpans } from "../../frontend/span.ts";
+import type { Parser } from "../../frontend/rd_parser.ts";
+import type { Block, Expr, IfExpr, MatchArm, Stmt } from "../../frontend/surface_ast.ts";
+import type { SyntaxFeature } from "../feature.ts";
+
+function parseIfExpr(p: Parser): IfExpr {
+  const kw = p.expect("if");
+  const cond = p.parseCondExpr();
+  const then = p.parseBlock();
+  let elseBranch: Block | IfExpr | null = null;
+  let end = then.span;
+  if (p.at("else")) {
+    p.next();
+    elseBranch = p.at("if") ? parseIfExpr(p) : p.parseBlock();
+    end = elseBranch.span;
+  }
+  return { kind: "IfExpr", cond, then, elseBranch, span: mergeSpans(kw.span, end) };
+}
+
+function parseMatchExpr(p: Parser): Expr {
+  const kw = p.expect("match");
+  const scrutinee = p.parseCondExpr();
+  p.skipSemis();
+  p.expect("{");
+  const arms: MatchArm[] = [];
+  for (;;) {
+    p.skipSemis();
+    if (p.at("}")) break;
+    const pattern = p.parsePattern();
+    let guard = null;
+    if (p.at("if")) {
+      p.next();
+      guard = p.parseExpr(0);
+    }
+    p.expect("->", "match 臂分隔符 `->`（§6 裁定，与闭包单行体 `=>` 区分）");
+    const body = p.at("{") ? p.parseBlock() : p.parseExpr(0);
+    arms.push({
+      kind: "MatchArm",
+      pattern,
+      guard,
+      body,
+      span: mergeSpans(pattern.span, body.span),
+    });
+  }
+  const close = p.expect("}");
+  return { kind: "MatchExpr", scrutinee, arms, span: mergeSpans(kw.span, close.span) };
+}
+
+function parseFor(p: Parser, label: string | null, start: ReturnType<Parser["peek"]>["span"]): Stmt {
+  p.expect("for");
+  const itemMode = p.at("own") ? (p.next(), "own" as const) : null;
+  const item = p.expectIdent("迭代变量名");
+  let secondMode: "own" | null = null;
+  let second: string | null = null;
+  if (p.at(",")) {
+    p.next();
+    secondMode = p.at("own") ? (p.next(), "own" as const) : null;
+    second = p.expectIdent("第二迭代变量名").value;
+  }
+  p.expect("in");
+  const iterMode = p.at("own") ? (p.next(), "own" as const) : null;
+  const iter = p.parseCondExpr();
+  const body = p.parseBlock();
+  return {
+    kind: "ForStmt",
+    label,
+    itemMode,
+    item: item.value,
+    secondMode,
+    second,
+    iterMode,
+    iter,
+    body,
+    span: mergeSpans(start, body.span),
+  };
+}
+
+function parseWhile(p: Parser, label: string | null, start: ReturnType<Parser["peek"]>["span"]): Stmt {
+  p.expect("while");
+  const cond = p.parseCondExpr();
+  const body = p.parseBlock();
+  return { kind: "WhileStmt", label, cond, body, span: mergeSpans(start, body.span) };
+}
+
+export const feature: SyntaxFeature = {
+  name: "control_flow",
+  tier: "mvp",
+  covers: ["GuardStmt", "ForStmt", "WhileStmt", "IfExpr", "MatchExpr", "MatchArm"],
+  prattHooks: {
+    nud: {
+      if: (p) => parseIfExpr(p),
+      match: (p) => parseMatchExpr(p),
+    },
+  },
+  stmtParser: {
+    guard: (p): Stmt => {
+      const kw = p.next();
+      const cond = p.parseCondExpr();
+      p.expect("else", "guard 的 `else` 发散块");
+      const elseBlock = p.parseBlock();
+      return { kind: "GuardStmt", cond, elseBlock, span: mergeSpans(kw.span, elseBlock.span) };
+    },
+    for: (p): Stmt => parseFor(p, null, p.peek().span),
+    while: (p): Stmt => parseWhile(p, null, p.peek().span),
+    // 标签前缀：`:outer for ...` / `:outer while ...`（Label = ":" Ident）
+    ":": (p): Stmt => {
+      const colon = p.next();
+      const label = p.expectIdent("循环标签名");
+      if (p.at("for")) return parseFor(p, label.value, colon.span);
+      if (p.at("while")) return parseWhile(p, label.value, colon.span);
+      p.error(`标签 \`:${label.value}\` 后期望 \`for\` 或 \`while\``, p.peek().span);
+    },
+  },
+  corpusDir: "tests/parser/corpus",
+};

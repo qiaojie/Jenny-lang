@@ -7,50 +7,121 @@
 // 由 ebnf_sync 扫描聚合成 index.gen.ts 注册表（生成式注册表：
 // 文件级动态、类型级静态，保留判别联合 + assertNever 穷尽锁）。
 //
-// C1.1 阶段说明：handler 签名涉及的 Token / Surface AST / Core AST 类型
-// 在 C1.2 / C1.3 / C2 切片才落地，现阶段以 unknown 占位保持接口形状与
-// 计划 §3.2 一致；对应切片落地时逐字段收紧为具体类型。
+// C1.3：handler 签名由 unknown 占位收紧为真实类型（Token / Surface AST /
+// Parser 上下文）。declParser / stmtParser 采用"首关键字 → handler"记录表
+// 形态（§3.2"按首关键字分发"的落地）；covers 登记本特性覆盖的附录 A
+// 产生式名，供 grammar-check 交叉校验（孤儿特性/未知产生式即报错）。
+// desugar/typecheck/ownership/codegen 钩子随 C2/C3 落地时启用。
 // ============================================================================
 
 import type { Tier } from "../grammar/jenny_grammar.spec.ts";
+import { OPERATOR_LEVELS } from "../grammar/jenny_grammar.spec.ts";
+import { mergeSpans } from "../frontend/span.ts";
+import type { Token } from "../frontend/lexer.ts";
+import type { Expr, Stmt, TopDecl, Visibility, BinaryExpr } from "../frontend/surface_ast.ts";
+import type { Parser } from "../frontend/rd_parser.ts";
 
-/** 词法层贡献：新关键字 / 符号的 token 声明（C1.2 lexer 收紧为具体定义） */
+// ---------------------------------------------------------------------------
+// 词法 / 表达式钩子
+// ---------------------------------------------------------------------------
+
+/** 词法层贡献：新关键字 / 符号的 token 声明（C1.2 lexer 表驱动后的预留口） */
 export interface TokenSpec {
   readonly kind: string;
   readonly literal?: string;
 }
 
-/** Pratt nud 钩子（前缀/字面量位置），key 为 token kind */
-export type NudHandler = (ctx: unknown) => unknown;
-/** Pratt led 钩子（中缀/后缀位置），key 为 token kind */
-export type LedHandler = (ctx: unknown) => unknown;
-/** 顶层声明解析（按首关键字分发） */
-export type DeclParseHandler = (ctx: unknown) => unknown;
-/** 语句解析 */
-export type StmtParseHandler = (ctx: unknown) => unknown;
-/** Surface → Core 脱糖映射 */
-export type DesugarHandler = (node: unknown) => unknown;
-/** sema 分支 */
-export type TypeCheckHandler = (node: unknown, ctx: unknown) => unknown;
-/** verify / ownership 分支 */
-export type OwnershipHandler = (node: unknown, ctx: unknown) => unknown;
-/** backend 分支 */
+/** Pratt nud 钩子（前缀/原子位置）；注册键为 token.value，字面量/标识符用
+ *  NUD_LITERAL / NUD_IDENT 哨兵键（定义在本契约模块以避免运行期循环依赖） */
+export const NUD_LITERAL = "<literal>";
+export const NUD_IDENT = "<ident>";
+export type NudHandler = (p: Parser, tok: Token) => Expr;
+/** Pratt led 钩子（中缀/后缀位置）；bp 由骨架按 §1.5 表查得后传入 */
+export type LedHandler = (p: Parser, left: Expr, tok: Token, bp: number) => Expr;
+export interface LedSpec {
+  readonly fn: LedHandler;
+  /** 显式优先级（缺省按 §1.5 表查 token.value；表外 token 如 `(`、`catch` 必填） */
+  readonly bp?: number;
+}
+
+// ---------------------------------------------------------------------------
+// 声明 / 语句钩子（首关键字分发）
+// ---------------------------------------------------------------------------
+
+export type DeclParseHandler = (p: Parser, vis: Visibility | null) => TopDecl;
+export type StmtParseHandler = (p: Parser) => Stmt;
+
+// ---------------------------------------------------------------------------
+// 后续 Pass 钩子（C2/C3 落地；签名中的 Core AST / 上下文类型届时收紧）
+// ---------------------------------------------------------------------------
+
+export type DesugarHandler = (node: Expr | Stmt | TopDecl) => unknown;
+export type TypeCheckHandler = (node: Expr | Stmt | TopDecl, ctx: unknown) => unknown;
+export type OwnershipHandler = (node: Expr | Stmt | TopDecl, ctx: unknown) => unknown;
 export type CodegenHandler = (node: unknown, ctx: unknown) => unknown;
 
+// ---------------------------------------------------------------------------
+// 特性契约
+// ---------------------------------------------------------------------------
+
 export interface SyntaxFeature {
-  readonly name: string; // 与语法表条目（EBNF 产生式名）一一对应
+  readonly name: string; // 特性名（分节内聚，如 core_decl / control_flow）
   readonly tier: Tier; // 门禁标记（feature_gate 的数据源）
+  readonly covers: readonly string[]; // 本特性覆盖的附录 A 产生式名（grammar-check 交叉校验）
   readonly tokens?: readonly TokenSpec[]; // 词法层贡献（新关键字/符号）
   readonly prattHooks?: {
-    // 表达式层：Pratt nud/led 钩子
     readonly nud?: Readonly<Record<string, NudHandler>>;
-    readonly led?: Readonly<Record<string, LedHandler>>;
+    readonly led?: Readonly<Record<string, LedSpec>>;
   };
-  readonly declParser?: DeclParseHandler; // 顶层声明解析（按首关键字分发）
-  readonly stmtParser?: StmtParseHandler; // 语句解析
+  readonly declParser?: Readonly<Record<string, DeclParseHandler>>; // 顶层声明（按首关键字分发）
+  readonly stmtParser?: Readonly<Record<string, StmtParseHandler>>; // 语句（按首关键字分发）
   readonly desugar?: DesugarHandler; // Surface → Core 映射
   readonly typecheck?: TypeCheckHandler; // sema 分支
   readonly ownership?: OwnershipHandler; // verify 分支
   readonly codegen?: CodegenHandler; // backend 分支
   readonly corpusDir?: string; // 正反例语料目录
+}
+
+// ---------------------------------------------------------------------------
+// Pratt 辅助工厂（特性共用；数据源自 §1.5 生成表，非手写副本）
+// ---------------------------------------------------------------------------
+
+/** 查 §1.5 表得 token 的结合强度：bp = (15 - level) * 10（level 1 最紧 = 140） */
+export function tableBp(tokenValue: string): number | undefined {
+  for (const lv of OPERATOR_LEVELS) {
+    if (lv.operators.some((o) => o.token === tokenValue)) return (15 - lv.level) * 10;
+  }
+  return undefined;
+}
+
+function tableAssoc(tokenValue: string): "left" | "right" | "none" {
+  for (const lv of OPERATOR_LEVELS) {
+    if (lv.operators.some((o) => o.token === tokenValue)) return lv.associativity;
+  }
+  throw new Error(`tableAssoc：${tokenValue} 不在 §1.5 算符表`);
+}
+
+/**
+ * 造标准二元中缀 led：左结合/无结合右操作数 minBp = bp+1（无结合级链式写法
+ * 留给外层报错），右结合 = bp。供 expr_core 批量注册 §1.5 第 3~13 级中缀。
+ */
+export function binaryLed(op: string): LedSpec {
+  const bp = tableBp(op);
+  if (bp === undefined) throw new Error(`binaryLed：${op} 不在 §1.5 算符表`);
+  const assoc = tableAssoc(op);
+  return {
+    bp,
+    fn: (p, left, tok, bp0) => {
+      p.next(); // 算符
+      const right = p.parseExpr(assoc === "right" ? bp0 : bp0 + 1);
+      const node: BinaryExpr = {
+        kind: "BinaryExpr",
+        op: tok.value,
+        left,
+        right,
+        span: mergeSpans(left.span, right.span),
+      };
+      return node;
+    },
+  };
 }

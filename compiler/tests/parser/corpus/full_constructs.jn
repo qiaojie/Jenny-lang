@@ -1,0 +1,95 @@
+// full_constructs.jn —— C1.3 解析器全构造正例语料
+// 覆盖：模块/导入三形态、error/enum/struct/trait/impl、契约与 mask、
+// 语句全集、表达式全层级、模式、闭包捕获三态、deferred 构造（iter/yield/^T/dyn/.await/*in）
+module corpus::full
+
+import std::io::{read, write}
+pub import std::vec::{Vec}
+import c "libm.so" as libm
+
+pub error LexError {
+  Eof
+  BadChar(i64, u32)
+  At { line: i64, col: i64 }
+}
+
+pub enum Option<T> {
+  Some(T)
+  None
+}
+
+pub struct Point {
+  x: i64
+  pub y: i64 = 0
+  invariant x >= 0
+}
+
+struct Inner {
+  reader: Reader
+  delegate Read to self.reader
+}
+
+pub trait Show {
+  type Item: Clone
+  fn show(self) -> String
+  fn describe(self) -> String {
+    return self.show()
+  }
+}
+
+impl Show for Point {
+  fn show(self) -> String {
+    return "point"
+  }
+}
+
+fn classify(x: i64, mut acc: i64, own tag: String, ...rest: i64) -> i64 ! (LexError | IoError)
+  mask [Sync]
+  requires x > 0 else 0
+  ensures result >= old(acc)
+{
+  var total: i64 = 0
+  val maybe: i64? = null
+  total = maybe ?? 0
+  guard x is i64 else {
+    return 0
+  }
+  :outer for own k, v in own rest {
+    if v > 10 {
+      break :outer
+    } else {
+      total += v
+    }
+  }
+  while total < 100 && total != 42 {
+    total += 1
+  }
+  val r = match x {
+    0 -> 1
+    Some(s) if s > 0 -> s
+    Point { px, py: 0 } -> px
+    _ -> {
+      2
+    }
+  }
+  val f = fn[own tag](y: i64) -> i64 => y + 1
+  val heap = ^Point { x: 1, y: 2 }
+  val piped = rest |> len(_)
+  mask [Sync] {
+    total += 1
+  }
+  uncheck (read) {
+    read()
+  }
+  total
+}
+
+iter fn gen(n: i64) -> i64 {
+  for i in 0..n {
+    yield i
+  }
+}
+
+fn types(p: *i64, q: weak ^Point, d: dyn Show, cb: *fn(i64) -> i64, a: [4]i64, s: []i64) -> void {
+  return
+}
