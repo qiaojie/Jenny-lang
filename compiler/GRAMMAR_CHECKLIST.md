@@ -1,10 +1,10 @@
 # GRAMMAR_CHECKLIST —— 语法特性实现清单
 
 > **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成；
-> 真值源：`docs/design/next/specs/00_syntax_and_control_flow.md`（sha256 前 12 位: 35fdfd409529）。
+> 真值源：`docs/design/next/specs/00_syntax_and_control_flow.md`（sha256 前 12 位: 96830cc0d95e）。
 > 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`。
 
-- 产生式总数：**104**（附录 A 全量）
+- 产生式总数：**105**（附录 A 全量）
 - 关键字：**54** 个（§1.2）；运算符优先级：**14** 级（§1.5）
 - vnext（deferred）产生式：`DelegateClause`、`YieldStmt`
 - 实现状态八列在 C1.1 阶段全部为 ⬜；随 C1.2–C4 切片推进由生成器按注册表实测刷新。
@@ -151,13 +151,14 @@
 | `FloatLit` | ✅ | mvp | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `StringLit` | ✅ | mvp | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `CharLit` | ✅ | mvp | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `EscapeSeq` | ✅ | mvp | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `Ident` | ✅ | mvp | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 
 ## 已知留白与白名单（ebnf_sync 内置，附规范出处）
 
 - 保留字 `try` 未在 EBNF 引用（§1.2 脚注：保留待用，附录 B.2 待裁定 1）
 - 保留字 `Self` 未在 EBNF 引用（规范缺口：§1.2 收录但附录 A 未引用（待规范回填））
-- 上下文关键字 / 词法示意字面量（非 §1.2 保留字）：`to` `copy` `local` `dsl` `expr` `await` `e` `E`
+- 上下文关键字 / 词法示意字面量（非 §1.2 保留字）：`to` `copy` `local` `dsl` `expr` `await` `e` `E` `n` `t` `r`
 - `FnHeader` 部分 deferred："iter" 前缀 deferred（产生式尾注）
 - `BaseType` 部分 deferred：in(arena) / ^T / weak ^T / dyn 三态 / *fn /^fn deferred（行内注释）
 - `AllocLiteral` 部分 deferred：^ 与 *in(...) deferred（行尾注释）

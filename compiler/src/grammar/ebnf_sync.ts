@@ -63,6 +63,7 @@ const KEYWORD_UNREFERENCED_WHITELIST: ReadonlyMap<string, string> = new Map([
  * - dsl/expr SpinDecl / SpinExpr 中 @spin 后的上下文关键字；
  * - await   ".await" 后缀的上下文关键字（deferred）；
  * - e/E     FloatLit 指数标记（词法示意）。
+ * - n/t/r   EscapeSeq 转义字符（词法示意，字符级，§1.6）。
  */
 const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "to",
@@ -73,6 +74,9 @@ const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "await",
   "e",
   "E",
+  "n",
+  "t",
+  "r",
 ]);
 
 /**
@@ -89,6 +93,7 @@ const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "@spin", // 元编程标记（单一字面量）
   "0x", "0b", "0o", // IntLit 进制前缀（词法示意）
   "\"", "'", // StringLit / CharLit 的引号字面量（词法示意）
+  "\\", "0", // EscapeSeq 转义引导符与 \0（词法示意，§1.6）
 ]);
 
 /**
