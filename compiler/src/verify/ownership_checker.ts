@@ -21,7 +21,7 @@ export type SemaCode =
   | "E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP";
 
 export interface SemaDiagnostic {
-  readonly code: SemaCode;
+  readonly code: string;
   readonly message: string;
   readonly fixRecipe: string;
   readonly span: SourceSpan;

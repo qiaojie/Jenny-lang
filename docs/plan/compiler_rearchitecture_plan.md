@@ -1,6 +1,6 @@
 # 编译器重构立项：表驱动架构 + 完整 EBNF 门禁解析（M1 前置计划）
 
-> **状态**：v0.2（2026-10-22 起 C2.1；C1 已完成）
+> **状态**：v0.3（2026-10-22 起 C2.2；C2.1 与 C1 已完成）
 > **输入依据**：
 > - 用户裁定（2026-10-21 对话）："先用完整的 EBNF 来解析，deferred 特性先不实现；按 14 卷的架构方案迭代编译器；原有编译器代码已归档，按新架构重新实现"
 > - 旧 14 卷 [`docs/design/archive/v2.0/specs/14_compiler_architecture_and_design.md`](../design/archive/v2.0/specs/14_compiler_architecture_and_design.md)（表驱动语法真值源 + Surface/Core 双层 AST 架构）
@@ -108,10 +108,10 @@ C1 拆四个递增切片，每片可独立验收：
 3. **C1.3** `rd_parser.ts` + `surface_ast.ts` + `syntax/` 首批特性模块（骨架只消费注册表；全量 EBNF → Surface AST）；
 4. **C1.4** `ast_printer.ts` + `feature_gate.ts` + C1 准出验收（往返恒等 + 门禁正反例 + seed_10 全解析 + `grammar-check` 零漂移）。
 
-C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦截 / 0 误报）。内部分四个递增切片。**C2.1 已落地（2026-10-22）**，日志见 [`../log/2026-10-22_c2_1_ownership_slice.md`](../log/2026-10-22_c2_1_ownership_slice.md)。不宣称整段准出。下一步 C2.2，不开工 C2.3 与 C3–C5：
+C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦截 / 0 误报）。内部分四个递增切片。**C2.1、C2.2 已落地（2026-10-22）**，日志见 [`../log/2026-10-22_c2_1_ownership_slice.md`](../log/2026-10-22_c2_1_ownership_slice.md)、[`../log/2026-10-22_c2_2_syntax_diagnostics.md`](../log/2026-10-22_c2_2_syntax_diagnostics.md)。不宣称整段准出，不开工 C2.3 与 C3–C5：
 
-1. **C2.1 调用点三态进文法 + 直线所有权**（已落地）。附录 A 回填 `f(mut x)` / `f(own x)` / `val y = own x`（内联进既有 `Arg` 与 `UnaryExpr`，产生式总数保持 106）。Surface 增加 `CallArg.mode` 与 `OwnExpr`。`hir/desugar.ts` 集中做 M1 子集脱糖；`SyntaxFeature` 的 desugar/typecheck/ownership 钩子本片仍是 `unknown`（特性模块与 `hir/` 若在种类未稳定时互指，会和注册表形成环）。C2.2 再按节点 kind 拆回。`verify/ownership_checker.ts` 做符号表与直线状态：E0106 / E0201 / E0211 / E0214。验收是直线正反例语料，外加 seed_10 冒烟（检查器不抛；诊断只计数，不要求为零）。
-2. **C2.2 禁用语法与 ensures**。E0101–E0105、E0107、E0108。E0106 仍是 C2.1 的只读修改检查。不新造诊断码。
+1. **C2.1 调用点三态进文法 + 直线所有权**（已落地）。附录 A 回填 `f(mut x)` / `f(own x)` / `val y = own x`（内联进既有 `Arg` 与 `UnaryExpr`，产生式总数保持 106）。Surface 增加 `CallArg.mode` 与 `OwnExpr`。`hir/desugar.ts` 集中做 M1 子集脱糖；`SyntaxFeature` 的 desugar/typecheck/ownership 钩子本片仍是 `unknown`（特性模块与 `hir/` 若在种类未稳定时互指，会和注册表形成环）。钩子拆回另定；C2.2 不拆。`verify/ownership_checker.ts` 做符号表与直线状态：E0106 / E0201 / E0211 / E0214。验收是直线正反例语料，外加 seed_10 冒烟（检查器不抛；诊断只计数，不要求为零）。
+2. **C2.2 禁用语法与 ensures**（已落地）。E0101–E0105、E0107、E0108。E0106 仍是 C2.1 的只读修改检查。不新造诊断码。
 3. **C2.3** CFG 汇合、覆写三步、LIFO RAII。§4.6 视图绑定与 E0207 留 C3。
 4. **C2.4** 把 seed_10 冒烟收成 M1 准出（正反例 100% 拦截 / 0 误报）。
 
@@ -127,6 +127,21 @@ C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦
 - `if` / `while` / `for` / `guard` / `mask` / `uncheck` / `match` 的体内用克隆的作用域栈：里面的移交不外溢。这是 C2.3 之前的下近似，单分支移交后汇合点的使用本片抓不到。直线语料上检查器是可靠的。循环前已经移交的绑定，循环体内能看见。
 - 未解析的具名类型按 TrivialCopy，避免对 seed 里尚未建全的名字误报 E0211。`*T` 即使 pointee 未声明也是 UniqueMove。`Vec` / `String` 按类型名归类。`str` / `[]T` 本片按描述符的 TrivialCopy 处理（E0207 留 C3）。
 - 不实现 E0216、视图来源、效果推导、C99、`@spin`。不新造 E0110/E0111 之类的码。
+
+**C2.2 实现口径（写死，避免和 C2.1 / 论文口径打架）**：
+
+- 不新造诊断码。E0106 仍是 C2.1 的只读修改检查。形式化表里相邻的 `E0106_MISSING_TRY_OPERATOR` 是旧原型的可失败调用检查，本片不实现。
+- 禁用形不回填成合法产生式。`&` 仍是按位与，产生式总数保持 106。`a & b` 与 `&&` 不报 E0101。
+- **E0101_FORBIDDEN_REF_SYNTAX**：类型位置、形参位置、表达式前缀上的 `&` / `&mut`，覆盖 `&T`、`&mut T`、`&self`、`&mut self`、`&*T`、`&^T`、`&expr`。命中后剥掉 `&` 和紧跟的 `mut` 再继续解析，避免连锁语法错误。按位 `&` 走既有中缀，不进这条。
+- **E0102_FORBIDDEN_LET_BINDING**：语句开头的 `let`（含 `let mut`）和 `if let`。按 `val` 与普通 `if` 条件恢复。不把别的标识符当成 `let`。
+- **E0103_FORBIDDEN_RUST_CAST_AS**：表达式中缀 `x as T`。不报 `import c "..." as name`，不报 `.as<T>()` / `.try_as<T>()`。恢复成既有 `CastExpr`。
+- **E0104_MISSING_FUNCTION_IMPLEMENTATION**：同目录同茎的 `.jni` 与 `.jn` 都解析成功时才配对。`jenny_decl` 与单块 `jenny` 里的 `pub fn` / `pkg fn`，在 `.jn` 没有同键函数体则报。键是 `Owner.name`（`impl` 目标路径末段；`impl Trait for T` 用 `T`）或自由函数名。trait 方法不要求本模块给出函数体。`jenny_test` 不参与配对。没有兄弟文件的片段不报。
+- **E0105_JNI_PARSE_ERROR / E0105_JN_PARSE_ERROR**：词法与语法诊断按路径后缀打码，原文保留。E0109 仍是 E0109。带 E0105 的段不跑语义。
+- **E0107_FORBIDDEN_RUST_OPTION_RESULT**：类型位置的类型名最后一段恰好是 `Option` 或 `Result`。不报 `EvalResult` 这类更长的名字，不报 `ok(...)` / `some(...)` / `err(...)`。
+- **E0108_MISSING_ENSURES_FIELD_MUTATION**：按形式化 §6.1 第 3 条与诊断表，不按论文 §3.3 的反向检查。`pub fn` 且形参为 `mut self`，函数体里对 `self` 的字段或下标做赋值或复合赋值，并且该函数自己和配对蓝图都没有任何 `ensures`，才报。私有函数、`pkg fn`、只读 `self`、没有这类赋值的，不报。有任意一条 `ensures` 即通过：不检查它是否点名被改字段，也不做全路径覆盖。论文口径（有 `ensures` 但某分支没赋值）和只经 `self.method()` 间接改字段，本片不报。不做 SMT / `QF_LIA`。
+- `view struct`、生命周期、三元、`#if` 不单独立码。`loop` / `defer` 今天不是关键字，`loop { }` 会按结构体字面量解析，本片不把它收成新的诊断。`++` / `--` 这类非法记号仍走 E0105。
+- 诊断放在 `verify/syntax_checker.ts`。`SyntaxFeature` 钩子保持 `unknown`。不实现 E0216、视图、效果推导、C99、`@spin`。不开工 C2.3。
+- seed_10 冒烟：解析仍须零诊断；E0107 必须为零。E0104 与 E0108 只计数。配对时蓝图上的 `ensures` 算数；只看 `.jn` 时契约在蓝图上，E0108 会响，这不是误报。本片计数不是 C2 准出。
 
 **seed_10 迁移预判（C1.2 后实扫，20 个 `.jn`/`.jni` 文件）**：现行语法漂移三类——`usize` 9 文件（MVP 已统一 `i64`）、`invariant { }` 块形式 10 文件、`pub enum XxxError` 11 文件（MVP 铁律：错误类型必须 `pub error`）。**已裁定（2026-10-21，C1.4 前置落锤）**：`invariant` 块形式高频出现（10/20），证明它是自然创作形态——附录 A 已增补 `InvariantBlock = "invariant" , "{" , { Expr } , "}"` 表面糖（语义 = 各表达式合取，产生式总数 105→106），不迁移该形态；`usize`/`pub error` 两类按 MVP 裁定迁移源文件（C1.4 借 `ast_printer` 验证迁移后往返恒等）。
 

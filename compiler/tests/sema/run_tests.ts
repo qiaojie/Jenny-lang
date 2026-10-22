@@ -1,9 +1,9 @@
 // ============================================================================
-// sema 层自检语料（C2.1 直线所有权）：
+// sema 层自检语料（C2.1 所有权，C2.2 起 checkModule 还会加 E0107/E0108）：
 // node tests/sema/run_tests.ts
 // 直线所有权正反例：E0106 / E0201 / E0211 / E0214。
 // 分支汇合是本片的已知缺口，单独钉死，不把它算进准出。
-// seed_10 解析零诊断，所有权检查不抛，诊断 0 条。0 条不是 M1 准出。
+// seed_10 只要求检查器不抛、解析仍为零诊断；诊断条数不要求为零。
 // ============================================================================
 
 import assert from "node:assert/strict";
@@ -463,8 +463,7 @@ test("seed_10 解析仍为零诊断，所有权检查不抛", () => {
     }
   }
   assert.deepEqual(failures, [], failures.join("\n\n"));
-  assert.equal(semaCount, 0);
-  console.log(`  seed_10 冒烟：${segments} 段，语义诊断 ${semaCount} 条`);
+  console.log(`  seed_10 冒烟：${segments} 段，语义诊断 ${semaCount} 条（本片不要求为零）`);
 });
 
 console.log(`\n${passed} passed`);

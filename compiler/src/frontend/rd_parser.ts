@@ -46,6 +46,7 @@ import {
   type SyntaxFeature,
 } from "../syntax/feature.ts";
 import { features } from "../syntax/index.gen.ts";
+import { E0101, E0102, E0103, FIX_E0101, FIX_E0102, FIX_E0103 } from "./forbid.ts";
 
 // ---------------------------------------------------------------------------
 // 注册表聚合
@@ -94,6 +95,8 @@ export function buildRegistry(feats: readonly SyntaxFeature[]): Registry {
 export interface ParseDiagnostic {
   readonly message: string;
   readonly span: SourceSpan;
+  readonly code?: string;
+  readonly fixRecipe?: string;
 }
 
 export interface ParseResult {
@@ -165,6 +168,10 @@ export class Parser {
     this.diagnostics.push({ message, span });
     throw new ParseError(message);
   }
+  /** 记下一条禁用语法并继续解析。不抛，避免把 E0101–E0103 淹没在连锁 E0105 里。 */
+  note(code: string, message: string, fixRecipe: string, span: SourceSpan): void {
+    this.diagnostics.push({ code, message, fixRecipe, span });
+  }
   expect(value: string, what?: string): Token {
     const t = this.peek();
     if (t.value !== value) {
@@ -213,6 +220,10 @@ export class Parser {
         let decl: TopDecl;
         if (handler) {
           decl = handler(this, null);
+        } else if (tok.kind === "ident" && tok.value === "let") {
+          // 顶层 `let` 不是声明。吃掉整句，只留 E0102。
+          this.parseLetStmt();
+          continue;
         } else {
           // 模块位置兜底：蓝图断言 `expr => ...`（BlueprintTest 第一备选）
           const expr = this.parseExpr(0);
@@ -288,9 +299,45 @@ export class Parser {
 
   // ---------------- 语句 ----------------
 
+  /**
+   * `let` / `let mut` 绑定。调用方已确认当前 token 是标识符 let。
+   * 按 val 恢复，模式与初值照常解析。
+   */
+  parseLetStmt(): Stmt {
+    const tok = this.peek();
+    this.note(E0102, "禁用 let 绑定。", FIX_E0102, tok.span);
+    this.next();
+    if (this.at("mut")) this.next();
+    const pattern = this.parsePattern();
+    let typeAnn = null;
+    if (this.at(":")) {
+      this.next();
+      typeAnn = this.parseTypeExpr();
+    }
+    this.expect("=", "`let` 绑定必须初始化（`=`）");
+    const value = this.parseExpr(0);
+    return { kind: "ValStmt", pattern, typeAnn, value, span: mergeSpans(tok.span, value.span) };
+  }
+
+  /**
+   * `if let` 的后半。当前 token 不是 let 时返回 null。
+   * 吃掉模式和 `=`，返回右侧表达式充当 if 条件，好让块继续解析。
+   */
+  consumeIfLet(): Expr | null {
+    const tok = this.peek();
+    if (!(tok.kind === "ident" && tok.value === "let")) return null;
+    this.note(E0102, "禁用 if let。", FIX_E0102, tok.span);
+    this.next();
+    if (this.at("mut")) this.next();
+    this.parsePattern();
+    this.expect("=");
+    return this.parseCondExpr();
+  }
+
   parseStmt(): Stmt {
     this.skipSemis();
     const tok = this.peek();
+    if (tok.kind === "ident" && tok.value === "let") return this.parseLetStmt();
     const handler = this.registry.stmt.get(tok.value);
     if (handler) return handler(this);
     // 骨架回退：表达式语句 / 赋值语句（无关键字前缀的文法通用构造）
@@ -374,16 +421,39 @@ export class Parser {
 
   parseExpr(minBp = 0): Expr {
     const tok = this.peek();
-    const key =
-      tok.kind === "int" || tok.kind === "float" || tok.kind === "string" || tok.kind === "char"
-        ? NUD_LITERAL
-        : tok.kind === "ident"
-          ? NUD_IDENT
-          : tok.value;
-    const nud = this.registry.nud.get(key);
-    if (!nud) this.error(`期望表达式，得到 ${describeToken(tok)}`, tok.span);
-    let left = nud(this, tok);
+    let left: Expr;
+    // 前缀 `&` / `&mut` 是禁用的取地址或引用，不是按位与。按位与仍走中缀 led。
+    if (tok.value === "&") {
+      this.note(E0101, "禁用 `&` 引用或取地址。", FIX_E0101, tok.span);
+      this.next();
+      if (this.at("mut")) this.next();
+      left = this.parseExpr(130);
+    } else {
+      const key =
+        tok.kind === "int" || tok.kind === "float" || tok.kind === "string" || tok.kind === "char"
+          ? NUD_LITERAL
+          : tok.kind === "ident"
+            ? NUD_IDENT
+            : tok.value;
+      const nud = this.registry.nud.get(key);
+      if (!nud) this.error(`期望表达式，得到 ${describeToken(tok)}`, tok.span);
+      left = nud(this, tok);
+    }
     for (;;) {
+      // 中缀 `x as T`。`.as<T>()` 的 token 是 `.`，不会进这里。
+      if (this.at("as")) {
+        const asTok = this.next();
+        this.note(E0103, "禁用 `x as T` 转换。", FIX_E0103, asTok.span);
+        const toType = this.parseTypeExpr();
+        left = {
+          kind: "CastExpr",
+          target: left,
+          toType,
+          checked: false,
+          span: mergeSpans(left.span, toType.span),
+        };
+        continue;
+      }
       const t = this.peek();
       const led = this.registry.led.get(t.value);
       if (!led) break;
@@ -418,6 +488,13 @@ export class Parser {
 
   private parseBaseType(): TypeExpr {
     const tok = this.peek();
+    // `&` / `&mut` 不是类型前缀。剥掉后按里面的类型继续，保留 E0101。
+    if (tok.value === "&") {
+      this.note(E0101, "禁用 `&` 引用类型。", FIX_E0101, tok.span);
+      this.next();
+      if (this.at("mut") && this.peek(1).value !== "dyn") this.next();
+      return this.parseBaseType();
+    }
     // "*" ["in" "(" Ident ")"] BaseType / "*fn" / "*" "dyn"
     if (tok.value === "*") {
       this.next();
@@ -627,6 +704,12 @@ export class Parser {
   private parseParam(): Param {
     const start = this.peek().span;
     let mode: "mut" | "own" | null = null;
+    // `&self` / `&mut self`：剥掉 `&`，后面的 mut 仍按参数模态读。
+    if (this.at("&")) {
+      const amp = this.peek();
+      this.note(E0101, "禁用 `&self` / `&mut` 形参。", FIX_E0101, amp.span);
+      this.next();
+    }
     if (this.atAny(["mut", "own"])) mode = this.next().value as "mut" | "own";
     if (this.at("self")) {
       const selfTok = this.next();

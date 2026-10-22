@@ -3,15 +3,16 @@
 // 运行：node src/jenny.ts <subcommand>   （Node v24.15.0 原生 TS，零依赖）
 // ============================================================================
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
 import { extractSegments, type CodeSegment } from "./frontend/fence_extractor.ts";
 import { lex } from "./frontend/lexer.ts";
-import { parseTokens } from "./frontend/rd_parser.ts";
+import { parseTokens, type ParseDiagnostic } from "./frontend/rd_parser.ts";
 import { featureGate } from "./frontend/feature_gate.ts";
 import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { renderSpan, makeSpan, type SourceSpan } from "./frontend/span.ts";
-import { checkModule } from "./sema/check.ts";
+import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule } from "./sema/check.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 
@@ -23,13 +24,14 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
   node src/jenny.ts parse <file>    解析单个 .jn / .jni（jenny_decl/jenny_test 双区），
                                     打印 AST 摘要与诊断；--ai-json 输出机器可读 JSON；
                                     默认启用 deferred 门禁（E0109），--allow-vnext 旁路
-  node src/jenny.ts check <file>    在 parse 之上跑直线所有权。
-                                    该段已有词法或语法诊断时跳过语义
+  node src/jenny.ts check <file>    在 parse 之上跑直线所有权，以及 E0104/E0107/E0108。
+                                    同目录同茎的 .jni 与 .jn 会配对。
+                                    带 E0105 的段跳过语义，避免在残缺 AST 上误报
   node src/jenny.ts help            打印本说明
 `;
 
 // ---------------------------------------------------------------------------
-// parse / check 子命令
+// parse 子命令
 // ---------------------------------------------------------------------------
 
 interface CliDiagnostic {
@@ -42,7 +44,19 @@ interface CliDiagnostic {
 interface SegmentOutcome {
   readonly segment: CodeSegment;
   readonly ast: ModuleFile;
-  readonly diagnostics: readonly CliDiagnostic[];
+  readonly diagnostics: CliDiagnostic[];
+}
+
+interface LoadedFile {
+  readonly file: string;
+  readonly lines: readonly string[];
+  readonly fenceDiags: readonly { message: string; file: string; line: number }[];
+  readonly segs: SegmentOutcome[];
+}
+
+interface MappedDiag {
+  readonly lines: readonly string[];
+  readonly diag: CliDiagnostic;
 }
 
 /** 段内 span → 原文件 span（行号加 lineOffset - 1） */
@@ -67,32 +81,43 @@ function declSummary(ast: ModuleFile): string {
   return [...head, ...names].join("; ");
 }
 
-function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
-  const file = args.find((a) => !a.startsWith("--"));
-  const aiJson = args.includes("--ai-json");
-  const allowVnext = args.includes("--allow-vnext");
-  const runSema = cmd === "check";
-  if (!file) {
-    console.error(`用法：node src/jenny.ts ${cmd} <file.jn|.jni> [--ai-json] [--allow-vnext]`);
-    return 1;
-  }
-  const src = readFileSync(file, "utf8");
-  const srcLines = src.split(/\r?\n/);
-  const { segments, diagnostics: fenceDiags } = extractSegments(src, file);
+function showMessage(d: CliDiagnostic): string {
+  if (d.code !== null && !d.message.includes(d.code)) return `[${d.code}] ${d.message}`;
+  return d.message;
+}
 
-  const outcomes: SegmentOutcome[] = segments.map((segment) => {
+function fromParse(file: string, d: ParseDiagnostic): CliDiagnostic {
+  if (d.code !== undefined) {
+    return { message: d.message, span: d.span, code: d.code, fixRecipe: d.fixRecipe ?? null };
+  }
+  return { message: d.message, span: d.span, code: parseErrorCode(file), fixRecipe: FIX_E0105 };
+}
+
+function siblingPath(file: string): string | null {
+  if (file.endsWith(".jni")) return `${file.slice(0, -".jni".length)}.jn`;
+  if (file.endsWith(".jn")) return `${file.slice(0, -".jn".length)}.jni`;
+  return null;
+}
+
+function isBlueprintFence(kind: string): boolean {
+  return kind === "jenny_decl" || kind === "jenny";
+}
+
+function loadFile(file: string, allowVnext: boolean): LoadedFile {
+  const src = readFileSync(file, "utf8");
+  const { segments, diagnostics: fenceDiags } = extractSegments(src, file);
+  const segs: SegmentOutcome[] = segments.map((segment) => {
     const lexed = lex(segment.code, file);
     const parsed = parseTokens(lexed.tokens, file);
     const diagnostics: CliDiagnostic[] = [
       ...lexed.diagnostics.map((d) => ({
         message: `[词法] ${d.message}`,
         span: d.span,
-        code: null,
-        fixRecipe: null,
+        code: parseErrorCode(file),
+        fixRecipe: FIX_E0105,
       })),
-      ...parsed.diagnostics.map((d) => ({ message: d.message, span: d.span, code: null, fixRecipe: null })),
+      ...parsed.diagnostics.map((d) => fromParse(file, d)),
     ];
-    const syntaxCount = diagnostics.length;
     if (!allowVnext) {
       for (const g of featureGate(parsed.file)) {
         diagnostics.push({
@@ -103,9 +128,40 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
         });
       }
     }
-    if (runSema && syntaxCount === 0) {
-      for (const s of checkModule(parsed.file)) {
-        diagnostics.push({
+    return { segment, ast: parsed.file, diagnostics };
+  });
+  return { file, lines: src.split(/\r?\n/), fenceDiags, segs };
+}
+
+function fileClean(loaded: LoadedFile): boolean {
+  return loaded.fenceDiags.length === 0 && loaded.segs.every((s) => !s.diagnostics.some((d) => blocksSema(d.code)));
+}
+
+function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
+  const file = args.find((a) => !a.startsWith("--"));
+  const aiJson = args.includes("--ai-json");
+  const allowVnext = args.includes("--allow-vnext");
+  const runSema = cmd === "check";
+  if (!file) {
+    console.error(`用法：node src/jenny.ts ${cmd} <file.jn|.jni> [--ai-json] [--allow-vnext]`);
+    return 1;
+  }
+  const current = loadFile(file, allowVnext);
+  const sibPath = siblingPath(file);
+  const sibling = runSema && sibPath !== null && existsSync(sibPath) ? loadFile(sibPath, allowVnext) : null;
+  const jniSide = file.endsWith(".jni") ? current : sibling;
+  const jnSide = file.endsWith(".jn") ? current : sibling;
+  const pairOk = sibling !== null && jniSide !== null && jnSide !== null && fileClean(jniSide) && fileClean(jnSide);
+  const paired: MappedDiag[] = [];
+
+  if (runSema) {
+    const localBlueprints = pairOk && file.endsWith(".jn") && jniSide !== null
+      ? jniSide.segs.filter((s) => isBlueprintFence(s.segment.fenceKind)).map((s) => s.ast)
+      : [];
+    for (const seg of current.segs) {
+      if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
+      for (const s of checkModule(seg.ast, localBlueprints)) {
+        seg.diagnostics.push({
           message: `[${s.code}] ${s.message}`,
           span: s.span,
           code: s.code,
@@ -113,18 +169,53 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
         });
       }
     }
-    return { segment, ast: parsed.file, diagnostics };
-  });
+    if (pairOk && jniSide !== null && jnSide !== null) {
+      const impls = jnSide.segs.filter((s) => s.segment.fenceKind === "jn").map((s) => s.ast);
+      const blueprints = jniSide.segs.filter((s) => isBlueprintFence(s.segment.fenceKind)).map((s) => s.ast);
+      for (const seg of jniSide.segs) {
+        if (!isBlueprintFence(seg.segment.fenceKind)) continue;
+        for (const d of checkMissingImpls([seg.ast], impls)) {
+          const diag: CliDiagnostic = {
+            message: `[${d.code}] ${d.message}`,
+            span: d.span,
+            code: d.code,
+            fixRecipe: d.fixRecipe,
+          };
+          if (jniSide === current) seg.diagnostics.push(diag);
+          else paired.push({ lines: jniSide.lines, diag: { ...diag, span: toFileSpan(d.span, seg.segment) } });
+        }
+      }
+      if (jniSide === current) {
+        for (const seg of jnSide.segs) {
+          if (seg.segment.fenceKind !== "jn") continue;
+          for (const d of checkMissingEnsures(seg.ast, blueprints)) {
+            paired.push({
+              lines: jnSide.lines,
+              diag: {
+                message: `[${d.code}] ${d.message}`,
+                span: toFileSpan(d.span, seg.segment),
+                code: d.code,
+                fixRecipe: d.fixRecipe,
+              },
+            });
+          }
+        }
+      }
+    }
+  }
 
-  const totalDiags = fenceDiags.length + outcomes.reduce((n, o) => n + o.diagnostics.length, 0);
+  const totalDiags =
+    current.fenceDiags.length +
+    current.segs.reduce((n, o) => n + o.diagnostics.length, 0) +
+    paired.length;
 
   if (aiJson) {
     console.log(
       JSON.stringify(
         {
           file,
-          fenceDiagnostics: fenceDiags,
-          segments: outcomes.map((o) => ({
+          fenceDiagnostics: current.fenceDiags,
+          segments: current.segs.map((o) => ({
             fenceKind: o.segment.fenceKind,
             lineOffset: o.segment.lineOffset,
             topLevelDecls: o.ast.items.length,
@@ -137,6 +228,12 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
               span: toFileSpan(d.span, o.segment),
             })),
           })),
+          pairedDiagnostics: paired.map((p) => ({
+            message: p.diag.message,
+            code: p.diag.code,
+            fixRecipe: p.diag.fixRecipe,
+            span: p.diag.span,
+          })),
           diagnosticCount: totalDiags,
         },
         null,
@@ -146,10 +243,10 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
     return totalDiags > 0 ? 1 : 0;
   }
 
-  for (const fd of fenceDiags) {
+  for (const fd of current.fenceDiags) {
     console.error(`✗ [围栏] ${fd.message}（${fd.file}:${fd.line}）`);
   }
-  for (const o of outcomes) {
+  for (const o of current.segs) {
     const label = o.segment.fenceKind === "jn" ? file : `${file}#${o.segment.fenceKind}`;
     const kinds = countNodeKinds(o.ast);
     const nodeTotal = [...kinds.values()].reduce((a, b) => a + b, 0);
@@ -157,9 +254,13 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
     console.log(`  声明：${declSummary(o.ast) || "（无）"}`);
     for (const d of o.diagnostics) {
       const span = toFileSpan(d.span, o.segment);
-      console.error(renderSpan(srcLines, span, d.message));
+      console.error(renderSpan(current.lines, span, showMessage(d)));
       if (d.fixRecipe !== null) console.error(`  = 修复建议：${d.fixRecipe}`);
     }
+  }
+  for (const p of paired) {
+    console.error(renderSpan(p.lines, p.diag.span, showMessage(p.diag)));
+    if (p.diag.fixRecipe !== null) console.error(`  = 修复建议：${p.diag.fixRecipe}`);
   }
   if (totalDiags === 0) {
     console.log(`${cmd}：零诊断通过。`);

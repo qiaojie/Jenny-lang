@@ -11,7 +11,7 @@ import type { SyntaxFeature } from "../feature.ts";
 
 function parseIfExpr(p: Parser): IfExpr {
   const kw = p.expect("if");
-  const cond = p.parseCondExpr();
+  const cond = p.consumeIfLet() ?? p.parseCondExpr();
   const then = p.parseBlock();
   let elseBranch: Block | IfExpr | null = null;
   let end = then.span;

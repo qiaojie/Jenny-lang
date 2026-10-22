@@ -11,9 +11,9 @@
 // Parser 上下文）。declParser / stmtParser 采用"首关键字 → handler"记录表
 // 形态（§3.2"按首关键字分发"的落地）；covers 登记本特性覆盖的附录 A
 // 产生式名，供 grammar-check 交叉校验（孤儿特性/未知产生式即报错）。
-// desugar/typecheck/ownership/codegen 钩子签名在 C2.1 仍是 unknown：
+// desugar/typecheck/ownership/codegen 钩子签名在 C2.1 起保持 unknown：
 // 脱糖由 hir/desugar.ts 集中完成，避免特性模块在 Core 种类未稳定时
-// 与 hir/注册表互相引用。C2.2 再按节点 kind 拆回特性模块。
+// 与 hir/注册表互相引用。C2.2 的诊断不拆回这些钩子。
 // ============================================================================
 
 import type { Tier } from "../grammar/jenny_grammar.spec.ts";
@@ -54,7 +54,7 @@ export type DeclParseHandler = (p: Parser, vis: Visibility | null) => TopDecl;
 export type StmtParseHandler = (p: Parser) => Stmt;
 
 // ---------------------------------------------------------------------------
-// 后续 Pass 钩子（C2.1 脱糖走 hir/desugar.ts，此处签名保持 unknown）
+// 后续 Pass 钩子（脱糖走 hir/desugar.ts，诊断走 verify/，此处签名保持 unknown）
 // ---------------------------------------------------------------------------
 
 export type DesugarHandler = (node: Expr | Stmt | TopDecl) => unknown;

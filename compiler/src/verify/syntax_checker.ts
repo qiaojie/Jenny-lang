@@ -1,0 +1,174 @@
+// ============================================================================
+// syntax_checker —— C2.2 语法与契约诊断
+// E0101 / E0102 / E0103 / E0105 在解析器里恢复并打码。
+// 这里做需要 AST 或双文件的三条：E0104、E0107、E0108。
+// E0106 仍在 ownership_checker.ts，不在这里重做。
+//
+// E0108 按形式化表：改了字段的 pub fn (mut self) 缺少 ensures。
+// 论文里“有 ensures 但某条路径没赋值”不是本片。有任意 ensures 即通过。
+// 只经 self.method() 间接改字段，本片看不见。
+// ============================================================================
+
+import type { SourceSpan } from "../frontend/span.ts";
+import type { SemaDiagnostic } from "./ownership_checker.ts";
+import {
+  E0104,
+  E0107,
+  E0108,
+  FIX_E0104,
+  FIX_E0107,
+  FIX_E0108,
+} from "../frontend/forbid.ts";
+import type { Block, FnDecl, ImplDecl, ModuleFile, TypeExpr } from "../frontend/surface_ast.ts";
+
+export interface FnFact {
+  readonly key: string;
+  readonly vis: "pub" | "pkg" | null;
+  readonly inTrait: boolean;
+  readonly hasBody: boolean;
+  readonly hasEnsures: boolean;
+  readonly mutSelf: boolean;
+  readonly mutatesField: boolean;
+  readonly span: SourceSpan;
+}
+
+function typeTail(t: TypeExpr): string | null {
+  if (t.kind === "TypeName") return t.path[t.path.length - 1] ?? null;
+  if (t.kind === "TypeNullable") return typeTail(t.inner);
+  return null;
+}
+
+function implOwner(d: ImplDecl): string | null {
+  if (d.forType !== null) return typeTail(d.forType);
+  return d.target.path[d.target.path.length - 1] ?? null;
+}
+
+function fnKey(owner: string | null, name: string): string {
+  return owner !== null ? `${owner}.${name}` : name;
+}
+
+function walk(v: unknown, fn: (rec: Record<string, unknown>) => void): void {
+  if (v === null || typeof v !== "object") return;
+  if (Array.isArray(v)) {
+    for (const item of v) walk(item, fn);
+    return;
+  }
+  const rec = v as Record<string, unknown>;
+  if (typeof rec.kind === "string") fn(rec);
+  for (const [k, val] of Object.entries(rec)) {
+    if (k === "span") continue;
+    walk(val, fn);
+  }
+}
+
+/** 直线存在性：体内任一处对 self 字段或下标赋值都算改了状态。 */
+function mutatesSelfField(body: Block): boolean {
+  let found = false;
+  walk(body, (rec) => {
+    if (found || rec.kind !== "AssignStmt") return;
+    const target = rec.target as { base?: string; path?: unknown[] } | undefined;
+    if (target?.base === "self" && Array.isArray(target.path) && target.path.length > 0) found = true;
+  });
+  return found;
+}
+
+function factOf(fn: FnDecl, owner: string | null, inTrait: boolean): FnFact {
+  return {
+    key: fnKey(owner, fn.name),
+    vis: fn.vis,
+    inTrait,
+    hasBody: fn.body !== null,
+    hasEnsures: fn.contracts.some((c) => c.kind === "EnsuresClause"),
+    mutSelf: fn.params.some((p) => p.isSelf && p.mode === "mut"),
+    mutatesField: fn.body !== null && mutatesSelfField(fn.body),
+    span: fn.span,
+  };
+}
+
+export function indexFns(file: ModuleFile): FnFact[] {
+  const out: FnFact[] = [];
+  for (const item of file.items) {
+    if (item.kind === "FnDecl") out.push(factOf(item, null, false));
+    else if (item.kind === "ImplDecl") {
+      const owner = implOwner(item);
+      for (const m of item.members) {
+        if (m.kind === "FnDecl") out.push(factOf(m, owner, false));
+      }
+    } else if (item.kind === "TraitDecl") {
+      for (const m of item.members) {
+        if (m.kind === "FnDecl") out.push(factOf(m, item.name, true));
+      }
+    }
+  }
+  return out;
+}
+
+/** 类型名最后一段恰好是 Option 或 Result。EvalResult 不在此列。 */
+export function checkForbiddenTypes(file: ModuleFile): SemaDiagnostic[] {
+  const out: SemaDiagnostic[] = [];
+  walk(file, (rec) => {
+    if (rec.kind !== "TypeName") return;
+    const path = rec.path as readonly string[];
+    const name = path[path.length - 1];
+    if (name !== "Option" && name !== "Result") return;
+    const span = rec.span as SourceSpan;
+    out.push({
+      code: E0107,
+      message: `禁用 Rust 类型名 ${name}`,
+      fixRecipe: FIX_E0107,
+      span,
+    });
+  });
+  return out;
+}
+
+/**
+ * pub + mut self + 对 self 字段赋值 + 自身和蓝图都没有 ensures → E0108。
+ * 蓝图文件只传 jenny_decl / 单块 jenny 的 AST。
+ */
+export function checkMissingEnsures(file: ModuleFile, blueprints: readonly ModuleFile[] = []): SemaDiagnostic[] {
+  const covered = new Set<string>();
+  for (const b of blueprints) {
+    for (const f of indexFns(b)) {
+      if (f.hasEnsures) covered.add(f.key);
+    }
+  }
+  const out: SemaDiagnostic[] = [];
+  for (const f of indexFns(file)) {
+    if (f.vis !== "pub" || !f.mutSelf || !f.mutatesField) continue;
+    if (f.hasEnsures || covered.has(f.key)) continue;
+    out.push({
+      code: E0108,
+      message: `pub fn ${f.key} 改了 self 的字段，但没有 ensures`,
+      fixRecipe: FIX_E0108,
+      span: f.span,
+    });
+  }
+  return out;
+}
+
+/** 蓝图 pub/pkg 函数在实现文件里没有同键函数体。trait 方法跳过。 */
+export function checkMissingImpls(blueprints: readonly ModuleFile[], impls: readonly ModuleFile[]): SemaDiagnostic[] {
+  const have = new Set<string>();
+  for (const file of impls) {
+    for (const f of indexFns(file)) {
+      if (f.hasBody) have.add(f.key);
+    }
+  }
+  const out: SemaDiagnostic[] = [];
+  const seen = new Set<string>();
+  for (const file of blueprints) {
+    for (const f of indexFns(file)) {
+      if (f.inTrait || (f.vis !== "pub" && f.vis !== "pkg") || seen.has(f.key)) continue;
+      seen.add(f.key);
+      if (have.has(f.key)) continue;
+      out.push({
+        code: E0104,
+        message: `蓝图里的 ${f.vis} fn ${f.key} 在 .jn 里没有函数体`,
+        fixRecipe: FIX_E0104,
+        span: f.span,
+      });
+    }
+  }
+  return out;
+}
