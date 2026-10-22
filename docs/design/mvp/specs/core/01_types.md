@@ -4,6 +4,7 @@
 > **验证状态**：誊写自旧卷已过推演部分 + GAP 修复重写；待 M0 复审
 > **旧卷出处**：`archive/v2.0/specs/02_types_and_adt.md`；`JENNY_FORMAL_SPEC_v2.0.md` §3/§8
 > **GAP 修复**：S1-PATCH-1（`len: i64` 统一）、S1-PATCH-4（下标类型规则）、S1-PATCH-8（enum ABI 与空位表）、S1-PATCH-9（`str` 位宽与 `==`/`hash` 求值序）、S1-PATCH-13（Array 示例 → Vec）
+> **F 批次修订**（2026-10-22）：F2（下标元素所有权三分流）、F3（解包三分流）、F6（默认值约束）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../../plan/mvp_spec_remediation_plan.md)
 > **MVP 边界**：无 `i128`/`u128`/`f16`、无 `Array<T>`（砍）、无 `HashMap` 等容器、无 `Any`、无 dylib 字面量重定位、`String` 仅 `0b00/0b01/0b10` 三态（`0b11` 共享子串 deferred，`sub_string` 初期退化为拷贝）。边界证明器的完整规则在 `core/04_errors_and_effects.md`。
 
 ---
@@ -39,6 +40,14 @@
 | `seq.get(i)` / `seq.get_opt(i)` | `-> T ! BoundsError` / `-> T?` | 100% 受检，错误值返回 |
 | `seq[i]` | `-> T` | 语义上 100% 受边界保护；证明器得证时消去运行期分支，否则保留单条无符号比较 |
 | `uncheck(seq1, seq2) { ... }` | 显式免检围栏（语句块） | 围栏内对**列出序列**的下标脱糖为白盒免检原语 `get_unchecked`；编译器必须证明围栏内对列出序列的全部访问在界内，证明失败报 `E0711`（附越界反例），**不回退运行期检查**；细则见 04 卷 §5.3 |
+
+**元素所有权三分流（2026-10-22 F2 修订）**：`seq[i]` / `seq.get(i)` 的返回绑定按元素类型分流（签名 `-> T` 不变，差异在绑定状态）：
+
+| 元素类型 | 返回语义 |
+| :--- | :--- |
+| `TrivialCopy` | 按值拷贝 |
+| `SharedValue` | 自动 `retain` 拷贝 |
+| `UniqueMove` | 返回**借用绑定**（core/02 §4.6：宿主 = 容器，三禁忌，锁定至绑定死亡）——`Vec<*T>` 等独占元素**禁止**经下标/`get` 按值取出（否则与 `E0211` 自相矛盾）；拿走元素只走 `pop(mut self) -> T?` / `*T?` 位置的 `.take()` / `for own` 整消费 drain（位置分类立法见 core/02 §3.3） |
 
 ## 3. 字符串三态：`literal` / `String` / `str`
 
@@ -86,6 +95,8 @@ val cfg = HttpClientConfig { api_key: "sk-01", port: 8080 }
 
 默认允许编译器重排字段消除对齐空洞；`@repr(C)` 强制 C ABI 布局（供 FFI）。
 
+**默认值约束（2026-10-22 F6 配套修订）**：构造时省略字段 = 走默认值；无默认值字段必填，省略即编译错误「构造不完整」。**非空 `*T` 字段不可能有合法默认值**（core/02 §2.4 禁 `null`，堆对象非编译期常量），故必须显式 `own` 传入（`Pair { a: own p }`）；`*T?` 字段可写 `= null` 默认，省略即空槽；`Vec` 等 `UniqueMove` 值字段同理——要么编译期可构造默认值，要么必填且显式 `own`；`String`（`SharedValue`）可写 `= ""`，传现存绑定按 retain 拷贝，无需 `own`。字面量字段初始化的 `own` 规则见 core/02 §3.1.4。
+
 方法接收者三态（废除 `&self`/`&mut self`），与 core/02 §2 参数三态一致；接收者只标意图、**不标存储域**（方法只挂在值类型 `T` 上，禁止 `impl *T`；调用点自动脱壳一层的完整规则与语义矩阵见 core/02 §2.5）：
 
 | 接收者 | 意图 | 调用方适配 |
@@ -118,6 +129,8 @@ pub enum NetEvent {
 | `*U` / 函数指针 | 全零地址 `0x0` = `null` | 8B（零膨胀） |
 | `bool` / 有限 `enum` | 非法位模式（`0x02` / 判别式空值） | 与原类型等大 |
 | `String` / `i64` 等满位宽值 | `{ tag: u8, val: T }` 宽带标签（S1-GAP-8：`String` 无全零非法态，`0b10` 全零 = 合法空串） | 按对齐拓宽 |
+
+4. **解包三分流（2026-10-22 F3 修订）**：`x ?? default` 与 `expr?` 的 some 路径对载荷按类型分流——`UniqueMove` 载荷 = **消费**（宿主置 `Moved`）；`TrivialCopy` 拷贝；`SharedValue` retain——与 core/02 §3.1.5 同一条三分流的延伸。`*T?` 是唯一能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签等）消费解包后宿主整体 `Moved`，出口只析构新根。
 
 ## 7. 元组
 

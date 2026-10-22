@@ -4,6 +4,7 @@
 > **验证状态**：誊写自旧卷已过推演部分 + 补齐 `*T` 创建 API 缺口；待 M0 准出
 > **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §6.3（分配字面量）；`archive/v2.0/specs/02_types_and_adt.md`（Vec/String API 表面）
 > **GAP 修复**：core/02 誊写日志遗留缺口——"MVP 规范未写 `*T` 的创建 API"，由本卷 §1 补齐
+> **F 批次修订**（2026-10-22）：F1（§3 `SlotBuf<T>` 用户层槽位通道）、F2（§2 元素三分流注明）、F6（§1.1 构造显式 `own` 引）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../../plan/mvp_spec_remediation_plan.md)
 > **MVP 边界**：仅列 core/ 四卷与 seed_10 所需的最小 API 表面；容器全家族（`HashMap`/`VecDeque` 等）、格式化体系（`std::str::fmt` 三层）、`mem::` 原语全集均属后 MVP。
 
 ---
@@ -17,7 +18,7 @@ val p = *Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: *Packet�
 ```
 
 - 语法形态与结构体字面量一致，前置 `*` 表示分配在原生堆（底层 `jn_alloc_box(sizeof(T))` + 字段初始化）；
-- 字段缺省值规则与栈结构体字面量一致（core/01 §4）；分配失败属宿主级事件（MVP：直接 trap，OOM 错误化 deferred）；
+- 字段缺省值规则与栈结构体字面量一致（core/01 §4）；`UniqueMove` 字段必须显式 `own` 传入（core/02 §3.1.4 F6 规则），非空 `*T` 字段无合法默认值；分配失败属宿主级事件（MVP：直接 trap，OOM 错误化 deferred）；
 - **创建即唯一所有者**：此后生命周期完全服从 core/02 状态机——借用/`mut`/`own`、作用域出口"析构 pointee + 释放堆壳"（core/02 §2.5/§3.2）、`p.drop()` 提前销毁。
 
 ### 1.2 与 `*T?` 的配合
@@ -35,9 +36,24 @@ val p = *Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: *Packet�
 | 下标/切片 | `v[i]` / `v.get(i)` / `v.as_slice() -> []T` | 三级模型见 core/01 §2；`as_slice` 溯源 `Origin = {v}` |
 | 遍历 | `for x in v` / `for own x in own v` | 借用/消费双范式（core/02 §4.5） |
 
-元素为 `NeedsDrop` 类型时，容器销毁自动逐元素析构（core/02 §3.2 合成析构）。
+元素为 `NeedsDrop` 类型时，容器销毁自动逐元素析构（core/02 §3.2 合成析构）。**元素所有权三分流（2026-10-22 F2 注明）**：`v[i]` / `v.get(i)` 的返回按元素类型分流——`TrivialCopy` 按值、`SharedValue` retain、`UniqueMove` 借用绑定（core/01 §2 表）；拿走元素只走 `pop` / `for own` drain。`pop` 腾空槽位的合法性依据 = 外置活性边界（core/02 §3.3 第三类，白盒分层，非语法豁免）。
 
-## 3. `String` / `str` / `literal` 最小 API 表面
+## 3. `SlotBuf<T>`：用户层槽位能力通道（2026-10-22 F1 落地）
+
+`std::core::slots` 白盒类型——堆上定容量 + 逐槽占用位图，向用户层暴露与 `Vec` 内部对等的槽位腾空/填入能力（自建内联栈/freelist/对象池）；表面层依然无「从活位置移出」的语法通道（core/02 §3.3 L0 公理不动）：
+
+| 操作 | 签名 | 语义 |
+| :--- | :--- | :--- |
+| 创建 | `SlotBuf.new<T>(cap: i64) -> SlotBuf<T>` | 全槽空 |
+| 填入 | `put(mut self, own x: T) -> i64 ! CapacityError` | 占用一空槽，返回槽位下标 |
+| 取走 | `take(mut self, idx: i64) -> T?` | 腾空槽位（占用位清除）；空槽/越界返回 `null` |
+| 查询 | `is_occupied(self, idx: i64) -> bool` / `len(self) -> i64` / `cap(self) -> i64` | 活槽计数 / 定容量 |
+| 遍历 | `for x in buf` / `for own x in own buf` | 活槽位借用遍历 / drain（core/02 §4.5 双范式） |
+
+- **边界**：仅堆上（内联 `[N]` 槽位是结构性活位置，给不了）；较 `[N]*T` 多一张占用位图；
+- 元素为 `NeedsDrop` 时，销毁自动逐活槽析构；`GcTrace` 复合体属性随 vNext GC 规则登记（next/03 §7 规则 5 清单）。
+
+## 4. `String` / `str` / `literal` 最小 API 表面
 
 | 操作 | 签名 | 备注 |
 | :--- | :--- | :--- |
@@ -48,7 +64,7 @@ val p = *Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: *Packet�
 | 拼接 | `a + b -> String` | 堆分配为推导诊断事实（core/04 §5.1） |
 | 字面量 | `s.get_literal() -> literal?` / `s.create_literal() -> literal ! StrError` | 动态池未开启报 `StrError.DynamicLiteralPoolDisabled` |
 
-## 4. `T?` 与 `T ! E` 的语法糖对照
+## 5. `T?` 与 `T ! E` 的语法糖对照
 
 | 语法 | 解糖 | 出处 |
 | :--- | :--- | :--- |
