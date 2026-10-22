@@ -2,7 +2,7 @@
 // desugar —— Surface → C2.1 Core（集中 walker）
 // 特性模块的 desugar 钩子不启用：feature.ts 若 import 本目录，
 // 而本目录再回到注册表，会成环。C2.2 的诊断不走这些钩子。
-// 控制流体收成 island / branch / loop，不在这里做状态判断。
+// 控制流体收成 island / branch / loop。汇合在 ownership_checker，不在这里做。
 // ============================================================================
 
 import type {
@@ -150,11 +150,12 @@ export function desugarExpr(e: Expr): CoreExpr {
     case "IfExpr": {
       const arms: CoreStmt[][] = [armStmts(e.then)];
       if (e.elseBranch !== null) arms.push(armStmts(e.elseBranch));
-      return { kind: "branch", cond: desugarExpr(e.cond), arms, span: e.span };
+      return { kind: "branch", cond: desugarExpr(e.cond), arms, fallthrough: e.elseBranch === null, span: e.span };
     }
     case "MatchExpr":
       return {
         kind: "branch",
+        fallthrough: false,
         cond: desugarExpr(e.scrutinee),
         arms: e.arms.map((arm) => {
           const body = armStmts(arm.body);
@@ -180,6 +181,7 @@ export function desugarExpr(e: Expr): CoreExpr {
         kind: "branch",
         cond: desugarExpr(e.inner),
         arms: [armStmts(e.body)],
+        fallthrough: true,
         span: e.span,
       };
     case "ClosureExpr": {
@@ -191,7 +193,7 @@ export function desugarExpr(e: Expr): CoreExpr {
       const arms: CoreStmt[][] = [armStmts(e.then)];
       if (e.elseBranch !== null) arms.push(armStmts(e.elseBranch));
       const cond = e.cond !== null ? desugarExpr(e.cond) : { kind: "literal" as const, span: e.span };
-      return { kind: "branch", cond, arms, span: e.span };
+      return { kind: "branch", cond, arms, fallthrough: e.elseBranch === null, span: e.span };
     }
     default:
       return { kind: "opaque", span: e.span };
@@ -279,6 +281,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
             kind: "branch",
             cond: desugarExpr(s.cond),
             arms: [[desugarBlock(s.elseBlock)]],
+            fallthrough: true,
             span: s.span,
           },
           span: s.span,
@@ -323,8 +326,9 @@ function desugarStmt(s: Stmt): CoreStmt[] {
         },
       ];
     case "BreakStmt":
+      return [{ kind: "break", span: s.span }];
     case "ContinueStmt":
-      return [];
+      return [{ kind: "continue", span: s.span }];
     default:
       return [];
   }

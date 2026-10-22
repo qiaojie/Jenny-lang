@@ -1,10 +1,10 @@
 // ============================================================================
-// ownership_checker —— C2.1 直线所有权
+// ownership_checker —— C2.3 所有权
 // 诊断只用既有码：E0106 / E0201 / E0211 / E0214。
 //
-// 本片不做 CFG 汇合、覆写三步和 LIFO RAII（C2.3），不做视图绑定（C3）。
-// if / while / for / guard / mask / match 体内是克隆过的作用域：
-// 里面的移交不外溢。直线代码上下面的规则是可靠的。
+// 分支按路径汇合：任一未发散路径把 NeedsDrop 留成 Moved，汇合后就是 Moved。
+// 循环回边上看见这种移交，报 E0201。块出口和 return 按声明逆序静默析构。
+// mask / uncheck / 闭包仍是岛，体内移交不外溢。视图与借用绑定留 C3。
 //
 // 自定义 drop、字段却全是平凡值的结构体，规范里只是 NeedsDrop，
 // 既不是 UniqueMove 也不是 SharedValue。复制它会双析构，所以本片
@@ -40,6 +40,12 @@ const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
 const E0214 = "E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP";
 
 type Storage = "trivial" | "unique" | "shared";
+type Flow = "fall" | "return" | "break" | "continue";
+
+interface LoopExits {
+  breaks: Binding[][][];
+  continues: Binding[][][];
+}
 
 interface Binding {
   name: string;
@@ -69,6 +75,8 @@ function combine(parts: readonly Storage[]): Storage {
 class Checker {
   readonly diagnostics: SemaDiagnostic[] = [];
   private stack: Binding[][] = [];
+  private flow: Flow = "fall";
+  private loops: LoopExits[] = [];
   private inDrop = false;
   private selfType: string | null = null;
   private readonly model: DesugarResult;
@@ -184,6 +192,8 @@ class Checker {
   private checkFn(fn: CoreFn): void {
     this.inDrop = fn.isDrop;
     this.selfType = fn.owner;
+    this.flow = "fall";
+    this.loops = [];
     this.stack = [
       fn.params.map((p) => ({
         name: p.name,
@@ -195,27 +205,161 @@ class Checker {
       })),
     ];
     this.checkStmt(fn.body);
+    if (this.flow !== "return") this.dropFrame(0);
     this.stack = [];
+    this.flow = "fall";
     this.inDrop = false;
     this.selfType = null;
   }
 
   private checkStmts(stmts: readonly CoreStmt[]): void {
-    for (const s of stmts) this.checkStmt(s);
+    for (const s of stmts) {
+      if (this.flow !== "fall") return;
+      this.checkStmt(s);
+    }
   }
 
   private checkBlock(stmts: readonly CoreStmt[]): void {
     this.stack.push([]);
     this.checkStmts(stmts);
+    if (this.flow !== "return") this.dropFrame(this.stack.length - 1);
     this.stack.pop();
   }
 
-  /** 克隆整个栈。体内对绑定的修改丢弃，父作用域看不见。 */
+  private cloneOf(stack: Binding[][]): Binding[][] {
+    return stack.map((frame) => frame.map((b) => ({ ...b })));
+  }
+
+  /** NeedsDrop 且仍由调用方拥有、尚未移交。平凡值和借用形参不析构。 */
+  private needsDrop(b: Binding): boolean {
+    return b.owned && b.storage !== "trivial" && b.state === "alive";
+  }
+
+  /** 声明逆序。已经 Moved 的跳过，避免和显式 own / drop 双重释放。 */
+  private dropFrame(i: number): void {
+    const frame = this.stack[i];
+    if (frame === undefined) return;
+    for (let j = frame.length - 1; j >= 0; j--) {
+      const b = frame[j];
+      if (b !== undefined && this.needsDrop(b)) b.state = "moved";
+    }
+  }
+
+  private dropAll(): void {
+    for (let i = this.stack.length - 1; i >= 0; i--) this.dropFrame(i);
+  }
+
+  private jumpLoop(kind: "break" | "continue"): void {
+    const loop = this.loops[this.loops.length - 1];
+    if (loop === undefined) return;
+    const shot = this.cloneOf(this.stack);
+    if (kind === "break") loop.breaks.push(shot);
+    else loop.continues.push(shot);
+    this.flow = kind;
+  }
+
+  /** 任一路径 Moved 则目标 Moved；全部 Alive 才回到 Alive。 */
+  private phiMoved(dest: Binding[][], alts: readonly Binding[][][]): void {
+    if (alts.length === 0) return;
+    for (let i = 0; i < dest.length; i++) {
+      const frame = dest[i];
+      if (frame === undefined) continue;
+      for (let j = 0; j < frame.length; j++) {
+        const slot = frame[j];
+        if (slot === undefined) continue;
+        const states = alts.map((alt) => alt[i]?.[j]?.state ?? "moved");
+        if (states.some((s) => s === "moved")) slot.state = "moved";
+        else if (states.every((s) => s === "alive")) slot.state = "alive";
+      }
+    }
+  }
+
+  private checkBranch(e: Extract<CoreExpr, { kind: "branch" }>): void {
+    this.checkExpr(e.cond);
+    if (this.flow !== "fall") return;
+    const parent = this.stack;
+    const saved = this.flow;
+    const normal: Binding[][][] = [];
+    let returned = false;
+    for (const arm of e.arms) {
+      this.stack = this.cloneOf(parent);
+      this.flow = "fall";
+      this.checkStmts(arm);
+      if (this.flow === "fall") normal.push(this.stack);
+      else if (this.flow === "return") returned = true;
+    }
+    this.stack = parent;
+    this.flow = saved;
+    if (e.fallthrough) normal.push(parent);
+    if (normal.length === 0 && returned) {
+      this.flow = "return";
+      return;
+    }
+    this.phiMoved(parent, normal);
+  }
+
+  private checkLoop(e: Extract<CoreExpr, { kind: "loop" }>): void {
+    if (e.cond !== null) this.checkExpr(e.cond);
+    if (this.flow !== "fall") return;
+    const parent = this.stack;
+    const entry = this.cloneOf(parent);
+    const bucket: LoopExits = { breaks: [], continues: [] };
+    this.loops.push(bucket);
+    const saved = this.flow;
+    this.stack = this.cloneOf(parent);
+    this.flow = "fall";
+    this.checkStmts(e.body);
+    const bodyFlow = this.flow;
+    const bodyStack = this.stack;
+    this.loops.pop();
+    this.stack = parent;
+    this.flow = saved;
+    const backEdges = [...bucket.continues];
+    if (bodyFlow === "fall") backEdges.push(bodyStack);
+    this.noteBackEdges(parent, entry, backEdges, e.span);
+    this.phiMoved(parent, bucket.breaks);
+  }
+
+  private noteBackEdges(
+    parent: Binding[][],
+    entry: Binding[][],
+    edges: readonly Binding[][][],
+    span: SourceSpan,
+  ): void {
+    const reported = new Set<string>();
+    for (const edge of edges) {
+      for (let i = 0; i < entry.length; i++) {
+        const frame = entry[i];
+        if (frame === undefined) continue;
+        for (let j = 0; j < frame.length; j++) {
+          const was = frame[j];
+          const now = edge[i]?.[j];
+          if (was === undefined || now === undefined) continue;
+          if (was.state !== "alive" || now.state !== "moved") continue;
+          if (!was.owned || was.storage === "trivial") continue;
+          if (!reported.has(was.name)) {
+            reported.add(was.name);
+            this.err(E0201, span, `循环回边上看见 ${was.name} 已移交。下一次迭代还会用到它`);
+          }
+          const live = parent[i]?.[j];
+          if (live !== undefined) live.state = "moved";
+        }
+      }
+    }
+  }
+
+  /** 岛：mask / uncheck / 闭包。栈、控制流和 break 都不外溢。 */
   private island(body: readonly CoreStmt[]): void {
-    const saved = this.stack;
-    this.stack = saved.map((frame) => frame.map((b) => ({ ...b })));
+    const savedStack = this.stack;
+    const savedFlow = this.flow;
+    const savedLoops = this.loops;
+    this.stack = this.cloneOf(savedStack);
+    this.flow = "fall";
+    this.loops = [];
     this.checkStmts(body);
-    this.stack = saved;
+    this.stack = savedStack;
+    this.flow = savedFlow;
+    this.loops = savedLoops;
   }
 
   private checkStmt(st: CoreStmt): void {
@@ -231,6 +375,14 @@ class Checker {
         break;
       case "return":
         this.checkReturn(st.value, st.span);
+        this.dropAll();
+        this.flow = "return";
+        break;
+      case "break":
+        this.jumpLoop("break");
+        break;
+      case "continue":
+        this.jumpLoop("continue");
         break;
       case "expr":
         this.checkExpr(st.expr);
@@ -276,7 +428,9 @@ class Checker {
       return;
     }
     if (st.fields.length === 0 && !st.indexed) {
-      // 根赋值结束时绑定重新 Alive。rhs 在赋值前就已经 Moved、并且 rhs 自己报了错时，不把尸体复活。
+      // 覆写三步：右值已经求过。仍 Alive 的旧值在此静默析构，然后标回 Alive。
+      // 右值用 own 消费了左值时，状态已是 Moved，不再析构旧值，直接标回 Alive。
+      // 进入前已 Moved、右值又撞上它并新报了错的，不复活。
       if (before === "moved" && b.state === "moved" && this.diagnostics.length > n0) return;
       b.state = "alive";
       return;
@@ -570,12 +724,10 @@ class Checker {
         for (const f of e.fields) this.checkExpr(f);
         break;
       case "branch":
-        this.checkExpr(e.cond);
-        for (const arm of e.arms) this.island(arm);
+        this.checkBranch(e);
         break;
       case "loop":
-        if (e.cond !== null) this.checkExpr(e.cond);
-        this.island(e.body);
+        this.checkLoop(e);
         break;
       case "island":
         this.island(e.body);

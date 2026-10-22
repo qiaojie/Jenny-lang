@@ -1,6 +1,6 @@
 # 编译器重构立项：表驱动架构 + 完整 EBNF 门禁解析（M1 前置计划）
 
-> **状态**：v0.3（2026-10-22 起 C2.2；C2.1 与 C1 已完成）
+> **状态**：v0.4（2026-10-22 起 C2.3；C2.1 与 C2.2 已完成）
 > **输入依据**：
 > - 用户裁定（2026-10-21 对话）："先用完整的 EBNF 来解析，deferred 特性先不实现；按 14 卷的架构方案迭代编译器；原有编译器代码已归档，按新架构重新实现"
 > - 旧 14 卷 [`docs/design/archive/v2.0/specs/14_compiler_architecture_and_design.md`](../design/archive/v2.0/specs/14_compiler_architecture_and_design.md)（表驱动语法真值源 + Surface/Core 双层 AST 架构）
@@ -108,11 +108,11 @@ C1 拆四个递增切片，每片可独立验收：
 3. **C1.3** `rd_parser.ts` + `surface_ast.ts` + `syntax/` 首批特性模块（骨架只消费注册表；全量 EBNF → Surface AST）；
 4. **C1.4** `ast_printer.ts` + `feature_gate.ts` + C1 准出验收（往返恒等 + 门禁正反例 + seed_10 全解析 + `grammar-check` 零漂移）。
 
-C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦截 / 0 误报）。内部分四个递增切片。**C2.1、C2.2 已落地（2026-10-22）**，日志见 [`../log/2026-10-22_c2_1_ownership_slice.md`](../log/2026-10-22_c2_1_ownership_slice.md)、[`../log/2026-10-22_c2_2_syntax_diagnostics.md`](../log/2026-10-22_c2_2_syntax_diagnostics.md)。不宣称整段准出，不开工 C2.3 与 C3–C5：
+C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦截 / 0 误报）。内部分四个递增切片。**C2.1、C2.2、C2.3 已落地（2026-10-22）**，日志见 [`../log/2026-10-22_c2_1_ownership_slice.md`](../log/2026-10-22_c2_1_ownership_slice.md)、[`../log/2026-10-22_c2_2_syntax_diagnostics.md`](../log/2026-10-22_c2_2_syntax_diagnostics.md)、[`../log/2026-10-22_c2_3_cfg_raii.md`](../log/2026-10-22_c2_3_cfg_raii.md)。不宣称整段准出。下一步 C2.4，不开工 C3–C5：
 
 1. **C2.1 调用点三态进文法 + 直线所有权**（已落地）。附录 A 回填 `f(mut x)` / `f(own x)` / `val y = own x`（内联进既有 `Arg` 与 `UnaryExpr`，产生式总数保持 106）。Surface 增加 `CallArg.mode` 与 `OwnExpr`。`hir/desugar.ts` 集中做 M1 子集脱糖；`SyntaxFeature` 的 desugar/typecheck/ownership 钩子本片仍是 `unknown`（特性模块与 `hir/` 若在种类未稳定时互指，会和注册表形成环）。钩子拆回另定；C2.2 不拆。`verify/ownership_checker.ts` 做符号表与直线状态：E0106 / E0201 / E0211 / E0214。验收是直线正反例语料，外加 seed_10 冒烟（检查器不抛；诊断只计数，不要求为零）。
 2. **C2.2 禁用语法与 ensures**（已落地）。E0101–E0105、E0107、E0108。E0106 仍是 C2.1 的只读修改检查。不新造诊断码。
-3. **C2.3** CFG 汇合、覆写三步、LIFO RAII。§4.6 视图绑定与 E0207 留 C3。
+3. **C2.3 CFG 汇合、覆写三步、LIFO RAII**（已落地）。`if` / `match` 的移交汇合到分支之后；`while` / `for` 的回边消费报 E0201。覆写先算右值。块出口、`return` 按声明逆序静默析构仍 Alive 的 NeedsDrop。§4 借用绑定、视图与 E0207 留 C3。
 4. **C2.4** 把 seed_10 冒烟收成 M1 准出（正反例 100% 拦截 / 0 误报）。
 
 **C2.1 实现口径（写死，避免下一片重开）**：
@@ -142,6 +142,17 @@ C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦
 - `view struct`、生命周期、三元、`#if` 不单独立码。`loop` / `defer` 今天不是关键字，`loop { }` 会按结构体字面量解析，本片不把它收成新的诊断。`++` / `--` 这类非法记号仍走 E0105。
 - 诊断放在 `verify/syntax_checker.ts`。`SyntaxFeature` 钩子保持 `unknown`。不实现 E0216、视图、效果推导、C99、`@spin`。不开工 C2.3。
 - seed_10 冒烟：解析仍须零诊断；E0107 必须为零。E0104 与 E0108 只计数。配对时蓝图上的 `ensures` 算数；只看 `.jn` 时契约在蓝图上，E0108 会响，这不是误报。本片计数不是 C2 准出。
+
+**C2.3 实现口径（写死，避免和 C2.1 的岛式下近似打架）**：
+
+- 不新造诊断码。汇合与回边只报已有的 E0201；织入的 `drop` 不报诊断。
+- **分支汇合**：`if` / `match` / `guard` / `catch` / `@spin if` 的每条臂在克隆栈上检查。`return` 的臂不参与汇合。没有 `else` 的 `if`、`guard`、`catch` 有一条隐式落空路径，状态等于进入分支时。有 `else` 的 `if` 和 `match` 没有这条隐式路径。任一未发散路径末是 Moved，汇合后就是 Moved（Alive 的那条路径在末尾被静默 drop）。全部 Alive 则汇合后 Alive。
+- **循环回边**：`while` / `for` 体正常落到回边，或 `continue`，若把进入循环时仍 Alive 的外层 NeedsDrop 留成 Moved，在循环处报 E0201，并把该绑定标成 Moved。`break` 不是回边；它和零次迭代做同样的汇合，不另报一条回边诊断。循环后的使用若踩到这个 Moved，再报 E0201。
+- **`return` 不穿出循环**。循环可以零次执行，`return` 只结束那一条路径。两臂都 `return` 时，分支之后的代码不再检查。
+- **覆写三步**：根赋值先求值右值。右值用 `own` 把左值消费掉时，不再析构旧值，然后把左值标回 Alive（`s = f(own s)`）。进入赋值前已经 Moved、右值又撞上它并报了错的，不复活。字段赋值不复活根绑定。
+- **LIFO**：块退出、`break`、`continue` 时，该块里仍 Alive 的 owned NeedsDrop 按声明逆序标成 Moved。`return` 先消费返回值，再从内到外对所有层做同样的静默析构。已经 Moved 的跳过，避免和显式 `x.drop()` / `own` 双重释放。平凡值、非 owned 的借用形参不析构。用户 `drop` 体内的字段第二阶段仍不追踪字段状态，E0214 规则不变。
+- `mask` / `uncheck` / 闭包仍是 island，体内移交不外溢。`for` 的元素绑定不建（借用绑定留 C3）。`for own` 的容器在循环前按 cond 上的 `own` 移交。`?` 与 `?? return` 不单建失败边。循环外的 `break` / `continue` 忽略。
+- 不实现视图、FrozenByView、E0202、E0207、E0216。seed_10 冒烟仍只要求检查器不抛、解析零诊断；所有权诊断只计数。
 
 **seed_10 迁移预判（C1.2 后实扫，20 个 `.jn`/`.jni` 文件）**：现行语法漂移三类——`usize` 9 文件（MVP 已统一 `i64`）、`invariant { }` 块形式 10 文件、`pub enum XxxError` 11 文件（MVP 铁律：错误类型必须 `pub error`）。**已裁定（2026-10-21，C1.4 前置落锤）**：`invariant` 块形式高频出现（10/20），证明它是自然创作形态——附录 A 已增补 `InvariantBlock = "invariant" , "{" , { Expr } , "}"` 表面糖（语义 = 各表达式合取，产生式总数 105→106），不迁移该形态；`usize`/`pub error` 两类按 MVP 裁定迁移源文件（C1.4 借 `ast_printer` 验证迁移后往返恒等）。
 

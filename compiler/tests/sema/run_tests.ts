@@ -2,7 +2,7 @@
 // sema 层自检语料（C2.1 所有权，C2.2 起 checkModule 还会加 E0107/E0108）：
 // node tests/sema/run_tests.ts
 // 直线所有权正反例：E0106 / E0201 / E0211 / E0214。
-// 分支汇合是本片的已知缺口，单独钉死，不把它算进准出。
+// 分支汇合、循环回边、覆写三步、LIFO 析构在 C2.3。视图留 C3。
 // seed_10 只要求检查器不抛、解析仍为零诊断；诊断条数不要求为零。
 // ============================================================================
 
@@ -345,20 +345,281 @@ fn bad(own b: Buf) {
   );
 });
 
-test("已知缺口：单分支里的 own 不外溢到汇合点之后", () => {
+test("单分支 own 在汇合后是 Moved", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
 fn take(own p: *Node) {}
 fn use(p: *Node) {}
-fn hole(own p: *Node) {
+fn bad(own p: *Node) {
   if flag {
     take(own p)
   }
   use(p)
 }
 `),
+    [E0201],
+  );
+});
+
+test("两分支都 own，汇合后使用报 E0201", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn bad(own p: *Node) {
+  if flag {
+    take(own p)
+  } else {
+    take(own p)
+  }
+  use(p)
+}
+`),
+    [E0201],
+  );
+});
+
+test("两分支都不 own，汇合后可以使用", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  if flag {
+    use(p)
+  } else {
+    use(p)
+  }
+  use(p)
+}
+`),
     [],
+  );
+});
+
+test("单分支里 own 之后又赋回，汇合后可以使用", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn make() -> *Node { return null }
+fn use(p: *Node) {}
+fn good() {
+  var p: *Node = make()
+  if flag {
+    take(own p)
+    p = make()
+  }
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("一臂 return 把 own 带走，落空路径仍可用", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  if flag {
+    return p
+  }
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("两臂都 return 时，后面的使用不再检查", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  if flag {
+    return p
+  } else {
+    return p
+  }
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("guard 的 else 返回后，落空路径仍可用", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  guard flag else {
+    take(own p)
+    return
+  }
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("match 一臂 own、另一臂不用，汇合后报 E0201", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn bad(own p: *Node) {
+  match flag {
+    true -> take(own p)
+    _ -> use(p)
+  }
+  use(p)
+}
+`),
+    [E0201],
+  );
+});
+
+test("循环体内 own 且不赋回，回边报 E0201", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn bad(own p: *Node) {
+  while flag {
+    take(own p)
+  }
+}
+`),
+    [E0201],
+  );
+});
+
+test("循环体内 own 后赋回，回边不报，循环后可用", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn make() -> *Node { return null }
+fn use(p: *Node) {}
+fn good() {
+  var p: *Node = make()
+  while flag {
+    take(own p)
+    p = make()
+  }
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("break 带走 own 不是回边，循环后使用报 E0201", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn bad(own p: *Node) {
+  while flag {
+    take(own p)
+    break
+  }
+  use(p)
+}
+`),
+    [E0201],
+  );
+});
+
+test("continue 前 own，回边报 E0201", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn bad(own p: *Node) {
+  while flag {
+    take(own p)
+    continue
+  }
+}
+`),
+    [E0201],
+  );
+});
+
+test("覆写三步：s = f(own s) 之后仍可用", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn give(own p: *Node) -> *Node { return p }
+fn make() -> *Node { return null }
+fn use(p: *Node) {}
+fn good() {
+  var p: *Node = make()
+  p = give(own p)
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("覆写三步：进入前已 Moved 的右值不复活", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn give(own p: *Node) -> *Node { return p }
+fn make() -> *Node { return null }
+fn use(p: *Node) {}
+fn bad() {
+  var p: *Node = make()
+  take(own p)
+  p = give(own p)
+  use(p)
+}
+`),
+    [E0201, E0201],
+  );
+});
+
+test("显式 drop 之后作用域出口不再报第二条", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+impl Node {
+  fn drop(own self) {}
+}
+fn good(own p: Node) {
+  p.drop()
+}
+`),
+    [],
+  );
+});
+
+test("for own 的容器在循环后是 Moved", () => {
+  assert.deepEqual(
+    check(`
+fn usev(xs: Vec) {}
+fn bad(own xs: Vec) {
+  for own item in own xs {
+  }
+  usev(xs)
+}
+`),
+    [E0201],
   );
 });
 

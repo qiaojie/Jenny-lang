@@ -1,7 +1,7 @@
 // ============================================================================
 // core_ast —— C2.1 的 Core 子集
-// 只覆盖直线所有权要看的构造。控制流收成 branch / loop / island，
-// 检查器对它们克隆作用域，移交不外溢（汇合留 C2.3）。
+// 控制流收成 branch / loop / island。branch 的 fallthrough 表示
+// 还有一条不进入任何臂的路径（无 else 的 if、guard、catch）。
 // 本文件不 import 语法注册表，避免和 syntax/feature.ts 成环。
 // ============================================================================
 
@@ -34,7 +34,14 @@ export type CoreExpr =
   | { readonly kind: "seq"; readonly exprs: readonly CoreExpr[]; readonly span: SourceSpan }
   | { readonly kind: "struct"; readonly typeName: string; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
   | { readonly kind: "alloc"; readonly typeName: string; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
-  | { readonly kind: "branch"; readonly cond: CoreExpr; readonly arms: readonly (readonly CoreStmt[])[]; readonly span: SourceSpan }
+  | {
+      readonly kind: "branch";
+      readonly cond: CoreExpr;
+      readonly arms: readonly (readonly CoreStmt[])[];
+      /** 真：还有一条保持进入时状态的落空路径 */
+      readonly fallthrough: boolean;
+      readonly span: SourceSpan;
+    }
   | { readonly kind: "loop"; readonly cond: CoreExpr | null; readonly body: readonly CoreStmt[]; readonly span: SourceSpan }
   | { readonly kind: "island"; readonly body: readonly CoreStmt[]; readonly span: SourceSpan }
   | { readonly kind: "ret"; readonly value: CoreExpr | null; readonly span: SourceSpan }
@@ -61,6 +68,8 @@ export type CoreStmt =
       readonly span: SourceSpan;
     }
   | { readonly kind: "return"; readonly value: CoreExpr | null; readonly span: SourceSpan }
+  | { readonly kind: "break"; readonly span: SourceSpan }
+  | { readonly kind: "continue"; readonly span: SourceSpan }
   | { readonly kind: "expr"; readonly expr: CoreExpr; readonly span: SourceSpan }
   | { readonly kind: "block"; readonly stmts: readonly CoreStmt[]; readonly span: SourceSpan };
 
