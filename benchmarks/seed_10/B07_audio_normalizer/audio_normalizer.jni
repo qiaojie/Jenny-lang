@@ -3,7 +3,7 @@
 本模块实现一个 16-bit PCM 音频采样点的增益放大与硬限幅器（Hard-Clipping Normalizer）。
 所有归一化后的采样值严格受限于 `[-32768, 32767]` 区间内，若发生削波（Clipping）则自动累加削波计数器 `clipped_samples`。
 
-```jenny
+```jenny_decl
 module audio_normalizer
 
 pub error AudioError {
@@ -33,6 +33,9 @@ impl NormalizerState {
         ensures self.processed_samples == old(self.processed_samples) + 1
         ensures result >= -32768 && result <= 32767
 }
+```
+
+```jenny_test
 
 test "EX-B07-01: PCM sample gain amplification and hard-clipping protection" {
     var norm = NormalizerState.new(48000)

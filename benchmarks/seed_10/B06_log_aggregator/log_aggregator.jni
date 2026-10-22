@@ -3,7 +3,7 @@
 本模块实现一个高吞吐流式日志聚合器 `LogAggregator`，对传入的日志级别（`1=Info, 2=Warn, 3=Error`）与请求耗时（`latency_ms`）进行实时汇总。
 通过 `invariant` 保证 `error_count <= total_logs` 且最大延迟不低于零；通过 `ensures` 校验每次摄入日志后计数器的单调递增性。
 
-```jenny
+```jenny_decl
 module log_aggregator
 
 pub error LogError {
@@ -41,6 +41,9 @@ impl LogAggregator {
     pub fn is_unhealthy(self, max_allowed_errors: i64) -> bool
         ensures result == (self.error_count > max_allowed_errors)
 }
+```
+
+```jenny_test
 
 test "EX-B06-01: streaming log ingestion and peak latency tracking" {
     var agg = LogAggregator.new()

@@ -5,7 +5,7 @@
 2. **领域服务层（Tier 2 混合错误截断）**：`settle_order` 先调用 `val available = query_stock(sku_id)?`，若 `quantity > available` 则触发 `OrderBizError::OutOfStock`；计算 `gross_cents = quantity * unit_cents`，若 `discount_cents > gross_cents` 触发 `OrderBizError::CouponExceedsGross`，否则返回 `OrderReceipt`。
 3. **顶层入口网关（Tier 3 全截断简写）**：`checkout_endpoint` 以默认单价 `unit_cents = 2000`、默认优惠 `discount_cents = 200` 调用 `val receipt = settle_order(order_id, sku_id, quantity, 2000, 200)?`，并返回 `receipt.final_cents`。
 
-```jenny
+```jenny_decl
 module order_pipeline
 
 pub error DbError {
@@ -52,6 +52,9 @@ pub fn settle_order(
 
 pub fn checkout_endpoint(order_id: i64, sku_id: i32, quantity: i32) -> i64!
     ensures result >= 0
+```
+
+```jenny_test
 
 test "EX-B05-01: 3-tier error truncation and normal order settlement" {
     val receipt = settle_order(1001, 42, 3, 2000, 500)

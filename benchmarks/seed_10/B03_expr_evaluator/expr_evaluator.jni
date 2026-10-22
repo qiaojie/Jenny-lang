@@ -3,7 +3,7 @@
 本模块实现一个算术表达式求值与结果限幅器（Clamping Evaluator），支持加法（`op_code == 1`）、减法（`op_code == 2`）、乘法（`op_code == 3`）和整数除法（`op_code == 4`）。
 通过一等公民契约拦截除零错误（`DivisionByZero`）与非法操作符（`InvalidOpCode`），并保证限幅后的输出严格落在 `[min_bound, max_bound]` 闭区间内。
 
-```jenny
+```jenny_decl
 module expr_evaluator
 
 pub error EvalError {
@@ -39,6 +39,9 @@ pub fn eval_and_clamp(
     requires min_bound <= max_bound else EvalError::InvalidBounds
     ensures result.clamped_value >= min_bound
     ensures result.clamped_value <= max_bound
+```
+
+```jenny_test
 
 test "EX-B03-01: arithmetic evaluation and clamping invariants" {
     val sum = eval_binary(1, 40, 2)

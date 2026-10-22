@@ -10,7 +10,7 @@
    - 写入 (`push`) 前若缓冲区已满，直接通过前置契约 `requires ... else RingError::Full` 拦截并返回确定性错误；成功后置契约保证 `self.len == old(self.len) + 1`。
    - 读取 (`pop`) 前若缓冲区为空，通过前置契约 `requires ... else RingError::Empty` 拦截；成功后置契约保证 `self.len == old(self.len) - 1`。
 
-```jenny
+```jenny_decl
 module ring_buffer
 
 pub error RingError {
@@ -56,6 +56,9 @@ impl RingBuffer {
         requires self.len > 0 else RingError::Empty
         ensures self.len == old(self.len)
 }
+```
+
+```jenny_test
 
 test "EX-B01-01: normal push, peek, pop and wrap-around" {
     var rb = RingBuffer.new()

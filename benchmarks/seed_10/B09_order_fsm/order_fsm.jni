@@ -8,7 +8,7 @@
 
 每次合法状态跃迁强制递增版本号 `version`（`ensures self.version == old(self.version) + 1`）。
 
-```jenny
+```jenny_decl
 module order_fsm
 
 pub error FsmError {
@@ -56,6 +56,9 @@ impl OrderStateMachine {
         ensures self.state == 4
         ensures self.version == old(self.version) + 1
 }
+```
+
+```jenny_test
 
 test "EX-B09-01: valid lifecycle Created -> Paid -> Shipped -> Delivered" {
     var fsm = OrderStateMachine.new(9001)

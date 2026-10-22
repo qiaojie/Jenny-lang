@@ -3,7 +3,7 @@
 本模块实现一个支持 TTL（生存时间）过期判定、访问时间戳推进与命中/未命中计数的内存缓存槽控制器 `CacheSlot`。
 重点考察 `mut self` 原地状态更新、单调递增计数器后置契约（`old(self.hits) + 1`）以及过期键拦截。
 
-```jenny
+```jenny_decl
 module lru_ttl_cache
 
 pub error CacheError {
@@ -43,6 +43,9 @@ impl CacheSlot {
         requires now_ms >= self.last_access_ms else CacheError::InvalidTtl
         ensures self.expires_at_ms == now_ms + extra_ttl_ms
 }
+```
+
+```jenny_test
 
 test "EX-B04-01: cache hit, LRU timestamp advance, and TTL refresh" {
     var slot = CacheSlot.new(101, 9999, 1000, 500)

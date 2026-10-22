@@ -3,7 +3,7 @@
 本模块实现一个带容量配额限制（`quota_bytes`）与读写审计埋点计数的存储装饰器 `TrackedStorage`。
 通过 `invariant` 保证已用字节数 `used_bytes` 永远不超过总配额 `quota_bytes`，并通过 `ensures` 校验每次读写操作后审计计数与已用容量的精确变动。
 
-```jenny
+```jenny_decl
 module storage_decorator
 
 pub error StorageError {
@@ -40,6 +40,9 @@ impl TrackedStorage {
         ensures self.read_ops == old(self.read_ops) + 1
         ensures result == self.used_bytes
 }
+```
+
+```jenny_test
 
 test "EX-B08-01: storage quota tracking and telemetry counters" {
     var store = TrackedStorage.new(1024)

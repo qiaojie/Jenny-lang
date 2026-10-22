@@ -10,7 +10,7 @@
    - `parse_request` 要求输入字节长度 `raw_len > 0`，否则立即返回 `ParseError::EmptyInput`；
    - 解析成功后，后置契约 `ensures` 强制校验 `result.method.len > 0` 且 `result.path.len > 0`。
 
-```jenny
+```jenny_decl
 module http_parser
 
 pub error ParseError {
@@ -49,6 +49,9 @@ pub fn parse_request(
 
 pub fn is_post_with_body(req: HttpRequest) -> bool
     ensures result == (req.content_length > 0)
+```
+
+```jenny_test
 
 test "EX-B02-01: valid zero-copy HTTP/1.1 request parsing" {
     val req = parse_request("POST", "/api/v1/spin", 1, 128)

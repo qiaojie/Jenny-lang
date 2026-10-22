@@ -3,7 +3,7 @@
 本模块实现多数据源并发竞速（`select_fastest_replica`）与双路全量聚合（`aggregate_both_sources`）的超时熔断判定逻辑。
 通过 `requires` 保证超时阈值 `timeout_ms > 0` 且各副本延迟非负，通过 `invariant` 与 `ensures` 保证任何胜出或聚合结果的延迟严格不超过 `timeout_ms`。
 
-```jenny
+```jenny_decl
 module concurrent_aggregator
 
 pub error AggError {
@@ -43,6 +43,9 @@ pub fn aggregate_both_sources(
 ) -> i64 ! AggError
     requires timeout_ms > 0 else AggError::InvalidTimeout
     requires lat_a_ms >= 0 && lat_b_ms >= 0 else AggError::NegativeLatency
+```
+
+```jenny_test
 
 test "EX-B10-01: replica race selection and dual-source aggregation within SLA" {
     val race1 = select_fastest_replica(85, 32, 100)
