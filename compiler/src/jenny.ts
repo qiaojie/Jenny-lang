@@ -11,6 +11,7 @@ import { parseTokens } from "./frontend/rd_parser.ts";
 import { featureGate } from "./frontend/feature_gate.ts";
 import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { renderSpan, makeSpan, type SourceSpan } from "./frontend/span.ts";
+import { checkModule } from "./sema/check.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 
@@ -22,11 +23,13 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
   node src/jenny.ts parse <file>    解析单个 .jn / .jni（jenny_decl/jenny_test 双区），
                                     打印 AST 摘要与诊断；--ai-json 输出机器可读 JSON；
                                     默认启用 deferred 门禁（E0109），--allow-vnext 旁路
+  node src/jenny.ts check <file>    在 parse 之上跑直线所有权。
+                                    该段已有词法或语法诊断时跳过语义
   node src/jenny.ts help            打印本说明
 `;
 
 // ---------------------------------------------------------------------------
-// parse 子命令
+// parse / check 子命令
 // ---------------------------------------------------------------------------
 
 interface CliDiagnostic {
@@ -64,12 +67,13 @@ function declSummary(ast: ModuleFile): string {
   return [...head, ...names].join("; ");
 }
 
-function cmdParse(args: string[]): number {
+function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
   const file = args.find((a) => !a.startsWith("--"));
   const aiJson = args.includes("--ai-json");
   const allowVnext = args.includes("--allow-vnext");
+  const runSema = cmd === "check";
   if (!file) {
-    console.error("用法：node src/jenny.ts parse <file.jn|.jni> [--ai-json] [--allow-vnext]");
+    console.error(`用法：node src/jenny.ts ${cmd} <file.jn|.jni> [--ai-json] [--allow-vnext]`);
     return 1;
   }
   const src = readFileSync(file, "utf8");
@@ -88,6 +92,7 @@ function cmdParse(args: string[]): number {
       })),
       ...parsed.diagnostics.map((d) => ({ message: d.message, span: d.span, code: null, fixRecipe: null })),
     ];
+    const syntaxCount = diagnostics.length;
     if (!allowVnext) {
       for (const g of featureGate(parsed.file)) {
         diagnostics.push({
@@ -95,6 +100,16 @@ function cmdParse(args: string[]): number {
           span: g.span,
           code: g.code,
           fixRecipe: g.fixRecipe,
+        });
+      }
+    }
+    if (runSema && syntaxCount === 0) {
+      for (const s of checkModule(parsed.file)) {
+        diagnostics.push({
+          message: `[${s.code}] ${s.message}`,
+          span: s.span,
+          code: s.code,
+          fixRecipe: s.fixRecipe,
         });
       }
     }
@@ -147,10 +162,10 @@ function cmdParse(args: string[]): number {
     }
   }
   if (totalDiags === 0) {
-    console.log("parse：零诊断通过。");
+    console.log(`${cmd}：零诊断通过。`);
     return 0;
   }
-  console.error(`parse：共 ${totalDiags} 条诊断。`);
+  console.error(`${cmd}：共 ${totalDiags} 条诊断。`);
   return 1;
 }
 
@@ -183,7 +198,9 @@ async function main(argv: string[]): Promise<number> {
       return 1;
     }
     case "parse":
-      return cmdParse(argv.slice(1));
+      return cmdFrontend(argv.slice(1), "parse");
+    case "check":
+      return cmdFrontend(argv.slice(1), "check");
     case "help":
     case "--help":
     case "-h":

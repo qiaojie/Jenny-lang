@@ -167,6 +167,12 @@ export const feature: SyntaxFeature = {
       "!": unaryNud("!"),
       "-": unaryNud("-"),
       "~": unaryNud("~"),
+      // own expr（core/02 §2.2）。调用实参上的 own 由 parseCallArgs 吃掉，不进这里。
+      own: (p, tok) => {
+        p.next();
+        const inner = p.parseExpr(130);
+        return { kind: "OwnExpr", inner, span: mergeSpans(tok.span, inner.span) };
+      },
     },
     led: {
       ...Object.fromEntries(BINARY_OPS.map((op) => [op, binaryLed(op)])),

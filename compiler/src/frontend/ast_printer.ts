@@ -64,6 +64,7 @@ function bpOf(e: Expr): number {
     case "IsTestExpr":
       return tableBp("is")!;
     case "UnaryExpr":
+    case "OwnExpr":
       return BP_UNARY;
     case "CallExpr":
     case "IndexExpr":
@@ -170,7 +171,11 @@ function printFieldInit(f: FieldInit, ind: string): string {
 
 function printCallArgs(args: readonly CallArg[], ind: string): string {
   return args
-    .map((a) => `${a.name !== null ? `${a.name}: ` : ""}${printExpr(a.value, 0, ind)}`)
+    .map((a) => {
+      const name = a.name !== null ? `${a.name}: ` : "";
+      const mode = a.mode !== null ? `${a.mode} ` : "";
+      return `${name}${mode}${printExpr(a.value, 0, ind)}`;
+    })
     .join(", ");
 }
 
@@ -232,6 +237,9 @@ function printExpr(e: Expr, ctx: number, ind: string): string {
       break;
     case "UnaryExpr":
       s = `${e.op}${printExpr(e.operand, BP_UNARY, ind)}`;
+      break;
+    case "OwnExpr":
+      s = `own ${printExpr(e.inner, BP_UNARY, ind)}`;
       break;
     case "BinaryExpr": {
       const bp = tableBp(e.op)!;

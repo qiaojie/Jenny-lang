@@ -1,0 +1,407 @@
+// ============================================================================
+// desugar —— Surface → C2.1 Core（集中 walker）
+// 特性模块的 desugar 钩子不启用：feature.ts 若 import 本目录，
+// 而本目录再回到注册表，会成环。C2.2 的诊断不走这些钩子。
+// 控制流体收成 island / branch / loop，不在这里做状态判断。
+// ============================================================================
+
+import type {
+  Block,
+  Expr,
+  FieldInit,
+  FnDecl,
+  ImplDecl,
+  ModuleFile,
+  Stmt,
+  StructDecl,
+  TypeExpr,
+} from "../frontend/surface_ast.ts";
+import type { SourceSpan } from "../frontend/span.ts";
+import type {
+  CoreArg,
+  CoreExpr,
+  CoreFn,
+  CoreParam,
+  CoreStmt,
+  CoreType,
+  DesugarResult,
+  FnSig,
+  StructInfo,
+} from "./core_ast.ts";
+
+const unknown = (): CoreType => ({ kind: "unknown" });
+
+function coreType(t: TypeExpr | null): CoreType | null {
+  if (t === null) return null;
+  switch (t.kind) {
+    case "TypeName":
+      return {
+        kind: "name",
+        name: t.path[t.path.length - 1] ?? "",
+        args: t.typeArgs.map((a) => coreType(a) ?? unknown()),
+      };
+    case "TypeStar":
+      return { kind: "star", inner: coreType(t.inner) ?? unknown() };
+    case "TypeNullable":
+      return { kind: "nullable", inner: coreType(t.inner) ?? unknown() };
+    case "TypeSlice":
+      return { kind: "slice", elem: coreType(t.elem) ?? unknown() };
+    case "TypeArray":
+      return { kind: "array", elem: coreType(t.elem) ?? unknown() };
+    case "TypeTuple":
+      return { kind: "tuple", items: t.items.map((i) => coreType(i) ?? unknown()) };
+    case "TypeCaret":
+    case "TypeDyn":
+    case "TypeFn":
+      return unknown();
+  }
+}
+
+function typeNameOf(t: TypeExpr): string | null {
+  switch (t.kind) {
+    case "TypeName":
+      return t.path[t.path.length - 1] ?? null;
+    case "TypeNullable":
+      return typeNameOf(t.inner);
+    default:
+      return null;
+  }
+}
+
+function seq(span: SourceSpan, exprs: readonly CoreExpr[]): CoreExpr {
+  if (exprs.length === 1) return exprs[0];
+  return { kind: "seq", exprs, span };
+}
+
+function fieldExprs(fields: readonly FieldInit[]): CoreExpr[] {
+  const out: CoreExpr[] = [];
+  for (const f of fields) {
+    out.push(f.value !== null ? desugarExpr(f.value) : { kind: "ident", name: f.name, span: f.span });
+  }
+  return out;
+}
+
+function armStmts(body: Expr | Block): CoreStmt[] {
+  if (body.kind === "Block") return [desugarBlock(body)];
+  return [{ kind: "expr", expr: desugarExpr(body), span: body.span }];
+}
+
+export function desugarExpr(e: Expr): CoreExpr {
+  switch (e.kind) {
+    case "LiteralExpr":
+    case "NullExpr":
+    case "ResultExpr":
+      return { kind: "literal", span: e.span };
+    case "IdentExpr":
+      return { kind: "ident", name: e.name, span: e.span };
+    case "SelfExpr":
+      return { kind: "self", span: e.span };
+    case "PathExpr":
+    case "ErrorExpr":
+      return { kind: "opaque", span: e.span };
+    case "GroupExpr":
+      return desugarExpr(e.inner);
+    case "OwnExpr":
+      return { kind: "own", inner: desugarExpr(e.inner), span: e.span };
+    case "UnaryExpr":
+      return desugarExpr(e.operand);
+    case "PropagateExpr":
+    case "AwaitExpr":
+    case "OldExpr":
+      return desugarExpr(e.inner);
+    case "CastExpr":
+      return desugarExpr(e.target);
+    case "OptChainExpr":
+      return { kind: "field", target: desugarExpr(e.target), name: e.name, span: e.span };
+    case "FieldExpr":
+      return { kind: "field", target: desugarExpr(e.target), name: e.name, span: e.span };
+    case "IndexExpr":
+      return seq(e.span, [desugarExpr(e.target), desugarExpr(e.index)]);
+    case "BinaryExpr":
+      return seq(e.span, [desugarExpr(e.left), desugarExpr(e.right)]);
+    case "IsTestExpr":
+      return desugarExpr(e.target);
+    case "TupleExpr":
+    case "ArrayLitExpr":
+      return seq(e.span, e.items.map(desugarExpr));
+    case "CallExpr":
+      return {
+        kind: "call",
+        callee: desugarExpr(e.callee),
+        args: e.args.map(
+          (a): CoreArg => ({ mode: a.mode, expr: desugarExpr(a.value), span: a.span }),
+        ),
+        span: e.span,
+      };
+    case "StructInitExpr":
+      return {
+        kind: "struct",
+        typeName: e.type.path[e.type.path.length - 1] ?? "",
+        fields: fieldExprs(e.fields),
+        span: e.span,
+      };
+    case "AllocLiteralExpr":
+      return {
+        kind: "alloc",
+        typeName: e.type.path[e.type.path.length - 1] ?? "",
+        fields: fieldExprs(e.fields),
+        span: e.span,
+      };
+    case "IfExpr": {
+      const arms: CoreStmt[][] = [armStmts(e.then)];
+      if (e.elseBranch !== null) arms.push(armStmts(e.elseBranch));
+      return { kind: "branch", cond: desugarExpr(e.cond), arms, span: e.span };
+    }
+    case "MatchExpr":
+      return {
+        kind: "branch",
+        cond: desugarExpr(e.scrutinee),
+        arms: e.arms.map((arm) => {
+          const body = armStmts(arm.body);
+          if (arm.guard === null) return body;
+          return [{ kind: "expr", expr: desugarExpr(arm.guard), span: arm.guard.span }, ...body];
+        }),
+        span: e.span,
+      };
+    case "DivergeExpr":
+      return {
+        kind: "ret",
+        value: e.form === "return" && e.value !== null ? desugarExpr(e.value) : null,
+        span: e.span,
+      };
+    case "PipeExpr":
+      return seq(e.span, [
+        desugarExpr(e.left),
+        desugarExpr(e.callee),
+        ...e.args.filter((a) => a.value !== null).map((a) => desugarExpr(a.value!)),
+      ]);
+    case "CatchExpr":
+      return {
+        kind: "branch",
+        cond: desugarExpr(e.inner),
+        arms: [armStmts(e.body)],
+        span: e.span,
+      };
+    case "ClosureExpr": {
+      const inits = e.captures.filter((c) => c.init !== null).map((c) => desugarExpr(c.init!));
+      const body = armStmts(e.body);
+      return seq(e.span, [...inits, { kind: "island", body, span: e.span }]);
+    }
+    case "SpinExpr": {
+      const arms: CoreStmt[][] = [armStmts(e.then)];
+      if (e.elseBranch !== null) arms.push(armStmts(e.elseBranch));
+      const cond = e.cond !== null ? desugarExpr(e.cond) : { kind: "literal" as const, span: e.span };
+      return { kind: "branch", cond, arms, span: e.span };
+    }
+    default:
+      return { kind: "opaque", span: e.span };
+  }
+}
+
+function desugarBlock(b: Block): CoreStmt {
+  const stmts: CoreStmt[] = [];
+  for (const s of b.stmts) stmts.push(...desugarStmt(s));
+  if (b.tail !== null) stmts.push({ kind: "expr", expr: desugarExpr(b.tail), span: b.tail.span });
+  return { kind: "block", stmts, span: b.span };
+}
+
+function desugarStmt(s: Stmt): CoreStmt[] {
+  switch (s.kind) {
+    case "ValStmt": {
+      const init = desugarExpr(s.value);
+      if (s.pattern.kind === "PatternBinding") {
+        return [
+          {
+            kind: "bind",
+            name: s.pattern.name,
+            mutable: false,
+            consuming: s.pattern.mode === "own",
+            ty: coreType(s.typeAnn),
+            init,
+            span: s.span,
+          },
+        ];
+      }
+      return [{ kind: "expr", expr: init, span: s.span }];
+    }
+    case "VarStmt":
+      return [
+        {
+          kind: "bind",
+          name: s.name,
+          mutable: true,
+          consuming: false,
+          ty: coreType(s.typeAnn),
+          init: desugarExpr(s.value),
+          span: s.span,
+        },
+      ];
+    case "AssignStmt": {
+      const fields: string[] = [];
+      const indexes: CoreExpr[] = [];
+      let indexed = false;
+      for (const seg of s.target.path) {
+        if (seg.kind === "field") fields.push(seg.name);
+        else {
+          indexed = true;
+          indexes.push(desugarExpr(seg.index));
+        }
+      }
+      return [
+        {
+          kind: "assign",
+          base: s.target.base,
+          fields,
+          indexed,
+          indexes,
+          value: desugarExpr(s.value),
+          span: s.span,
+        },
+      ];
+    }
+    case "ReturnStmt":
+      return [
+        {
+          kind: "return",
+          value: s.value !== null ? desugarExpr(s.value) : null,
+          span: s.span,
+        },
+      ];
+    case "RaiseStmt":
+    case "YieldStmt":
+    case "ExprStmt":
+      return [{ kind: "expr", expr: desugarExpr(s.kind === "ExprStmt" ? s.expr : s.value), span: s.span }];
+    case "GuardStmt":
+      return [
+        {
+          kind: "expr",
+          expr: {
+            kind: "branch",
+            cond: desugarExpr(s.cond),
+            arms: [[desugarBlock(s.elseBlock)]],
+            span: s.span,
+          },
+          span: s.span,
+        },
+      ];
+    case "WhileStmt":
+      return [
+        {
+          kind: "expr",
+          expr: {
+            kind: "loop",
+            cond: desugarExpr(s.cond),
+            body: [desugarBlock(s.body)],
+            span: s.span,
+          },
+          span: s.span,
+        },
+      ];
+    case "ForStmt":
+      return [
+        {
+          kind: "expr",
+          expr: {
+            kind: "loop",
+            cond:
+              s.iterMode === "own"
+                ? { kind: "own", inner: desugarExpr(s.iter), span: s.iter.span }
+                : desugarExpr(s.iter),
+            body: [desugarBlock(s.body)],
+            span: s.span,
+          },
+          span: s.span,
+        },
+      ];
+    case "MaskStmt":
+    case "UncheckStmt":
+      return [
+        {
+          kind: "expr",
+          expr: { kind: "island", body: [desugarBlock(s.body)], span: s.span },
+          span: s.span,
+        },
+      ];
+    case "BreakStmt":
+    case "ContinueStmt":
+      return [];
+    default:
+      return [];
+  }
+}
+
+function structInfo(d: StructDecl): StructInfo {
+  return {
+    name: d.name,
+    fields: d.members
+      .filter((m) => m.kind === "FieldDecl")
+      .map((m) => ({ name: m.name, ty: coreType(m.type) ?? unknown() })),
+  };
+}
+
+function implOwner(d: ImplDecl): string | null {
+  if (d.forType !== null) return typeNameOf(d.forType);
+  return d.target.path[d.target.path.length - 1] ?? null;
+}
+
+function addFn(
+  fn: FnDecl,
+  owner: string | null,
+  sigs: Map<string, FnSig>,
+  userDrop: Set<string>,
+  fns: CoreFn[],
+): void {
+  const params: CoreParam[] = fn.params.map((p) => ({
+    name: p.name,
+    isSelf: p.isSelf,
+    mode: p.mode,
+    ty: p.isSelf && owner !== null ? { kind: "name", name: owner, args: [] } : coreType(p.type),
+    span: p.span,
+  }));
+  sigs.set(owner !== null ? `${owner}.${fn.name}` : fn.name, { params });
+  const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
+  if (isDrop && owner !== null) userDrop.add(owner);
+  if (fn.body === null) return;
+  fns.push({
+    name: fn.name,
+    owner,
+    isDrop,
+    params,
+    ret: fn.ret !== null ? coreType(fn.ret.type) : null,
+    body: desugarBlock(fn.body),
+    span: fn.span,
+  });
+}
+
+/** 先收齐结构体、签名和 drop，再带着函数体返回。检查器第二遍才看体。 */
+export function desugarModule(file: ModuleFile): DesugarResult {
+  const structs = new Map<string, StructInfo>();
+  const sigs = new Map<string, FnSig>();
+  const userDrop = new Set<string>();
+  const fns: CoreFn[] = [];
+  for (const item of file.items) {
+    switch (item.kind) {
+      case "StructDecl":
+        structs.set(item.name, structInfo(item));
+        break;
+      case "FnDecl":
+        addFn(item, null, sigs, userDrop, fns);
+        break;
+      case "ImplDecl": {
+        const owner = implOwner(item);
+        for (const m of item.members) {
+          if (m.kind === "FnDecl") addFn(m, owner, sigs, userDrop, fns);
+        }
+        break;
+      }
+      case "TraitDecl":
+        for (const m of item.members) {
+          if (m.kind === "FnDecl") addFn(m, item.name, sigs, userDrop, fns);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  return { structs, sigs, userDrop, fns };
+}

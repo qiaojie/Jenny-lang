@@ -1,0 +1,470 @@
+// ============================================================================
+// sema 层自检语料（C2.1 直线所有权）：
+// node tests/sema/run_tests.ts
+// 直线所有权正反例：E0106 / E0201 / E0211 / E0214。
+// 分支汇合是本片的已知缺口，单独钉死，不把它算进准出。
+// seed_10 解析零诊断，所有权检查不抛，诊断 0 条。0 条不是 M1 准出。
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { printModule, astEquivalent } from "../../src/frontend/ast_printer.ts";
+import { extractSegments } from "../../src/frontend/fence_extractor.ts";
+import { lex } from "../../src/frontend/lexer.ts";
+import { parseTokens } from "../../src/frontend/rd_parser.ts";
+import type { ModuleFile } from "../../src/frontend/surface_ast.ts";
+import { checkModule } from "../../src/sema/check.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const seedRoot = join(here, "..", "..", "..", "benchmarks", "seed_10");
+
+let passed = 0;
+function test(name: string, fn: () => void): void {
+  fn();
+  passed += 1;
+  console.log(`ok ${passed} - ${name}`);
+}
+
+function parseSrc(src: string): { ast: ModuleFile; diagnostics: { message: string }[] } {
+  const lx = lex(src, "t.jn");
+  const pr = parseTokens(lx.tokens, "t.jn");
+  return {
+    ast: pr.file,
+    diagnostics: [
+      ...lx.diagnostics.map((d) => ({ message: d.message })),
+      ...pr.diagnostics.map((d) => ({ message: d.message })),
+    ],
+  };
+}
+
+function check(src: string): string[] {
+  const { ast, diagnostics } = parseSrc(src);
+  assert.deepEqual(
+    diagnostics.map((d) => d.message),
+    [],
+    "语料本身应能解析",
+  );
+  const sema = checkModule(ast);
+  for (const d of sema) {
+    assert.ok(d.message.length > 0, d.code);
+    assert.ok(d.fixRecipe.length > 0, `${d.code} 缺少 fixRecipe`);
+  }
+  return sema.map((d) => d.code);
+}
+
+function walk(v: unknown, fn: (node: { kind: string } & Record<string, unknown>) => void): void {
+  if (v === null || typeof v !== "object") return;
+  if (Array.isArray(v)) {
+    for (const item of v) walk(item, fn);
+    return;
+  }
+  const rec = v as { kind?: string } & Record<string, unknown>;
+  if (typeof rec.kind === "string") fn(rec as { kind: string } & Record<string, unknown>);
+  for (const val of Object.values(rec)) walk(val, fn);
+}
+
+const E0106 = "E0106_READONLY_PARAM_MUTATION";
+const E0201 = "E0201_USE_AFTER_OWN";
+const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
+const E0214 = "E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP";
+
+test("正例：own 形参按 own 移交后不再使用", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn good(own p: *Node) {
+  take(own p)
+}
+`),
+    [],
+  );
+});
+
+test("正例：String 赋值是 retain，源仍可用", () => {
+  assert.deepEqual(
+    check(`
+fn use(s: String) {}
+fn good(s: String) {
+  val t = s
+  use(t)
+  use(s)
+}
+`),
+    [],
+  );
+});
+
+test("正例：平凡 i64 可以复制", () => {
+  assert.deepEqual(
+    check(`
+fn use(x: i64) {}
+fn good(x: i64) {
+  val y = x
+  use(y)
+  use(x)
+}
+`),
+    [],
+  );
+});
+
+test("正例：平凡 own 不把源标成 Moved", () => {
+  assert.deepEqual(
+    check(`
+fn take(own x: i64) {}
+fn use(x: i64) {}
+fn good(own x: i64) {
+  take(own x)
+  use(x)
+}
+`),
+    [],
+  );
+});
+
+test("正例：drop 体内可以 own 字段", () => {
+  assert.deepEqual(
+    check(`
+struct Buf { ptr: *u8 }
+fn free(own p: *u8) {}
+impl Buf {
+  fn drop(own self) {
+    free(own self.ptr)
+  }
+}
+`),
+    [],
+  );
+});
+
+test("正例：mut 形参可以改字段和本地 var", () => {
+  assert.deepEqual(
+    check(`
+struct S { n: i64 }
+fn good(mut s: S) {
+  s.n = 1
+  var x = 0
+  x = 1
+}
+`),
+    [],
+  );
+});
+
+test("正例：分组 (own x) 仍算移交；*T 上的 mut self 不要求壳是 var", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+impl Node {
+  fn bump(mut self) {
+    self.v = 1
+  }
+}
+fn good(own p: *Node) {
+  take((own p))
+}
+fn ok_ptr(p: *Node) {
+  p.bump()
+}
+fn ok_var() {
+  var s = Node { v: 0 }
+  s.bump()
+}
+`),
+    [],
+  );
+});
+
+test("反例：UniqueMove 的 val y = x 报 E0211，且不标 Moved", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn use(p: *Node) {}
+fn bad(p: *Node) {
+  val q = p
+  use(p)
+}
+`),
+    [E0211],
+  );
+});
+
+test("反例：own 形参的调用点缺 own", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn bad(own p: *Node) {
+  take(p)
+}
+`),
+    [E0211],
+  );
+});
+
+test("反例：只读借用不能 own", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn bad(p: *Node) {
+  take(own p)
+}
+`),
+    [E0211],
+  );
+});
+
+test("反例：own 实参不能传给非 own 形参", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn read(p: *Node) {}
+fn bad(own p: *Node) {
+  read(own p)
+}
+`),
+    [E0211],
+  );
+});
+
+test("反例：移交后再使用只报 E0201", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn bad(own p: *Node) {
+  take(own p)
+  use(p)
+}
+`),
+    [E0201],
+  );
+});
+
+test("反例：String 的 own 会移交", () => {
+  assert.deepEqual(
+    check(`
+fn take(own s: String) {}
+fn use(s: String) {}
+fn bad(own s: String) {
+  take(own s)
+  use(s)
+}
+`),
+    [E0201],
+  );
+});
+
+test("反例：只读形参、val、只读 self 字段不能赋值", () => {
+  assert.deepEqual(
+    check(`
+struct S { n: i64 }
+fn bad(x: i64) {
+  val y = 1
+  x = 2
+  y = 3
+}
+impl S {
+  fn get(self) {
+    self.n = 1
+  }
+}
+`),
+    [E0106, E0106, E0106],
+  );
+});
+
+test("反例：mut 形参缺 mut、只读形参多写 mut", () => {
+  assert.deepEqual(
+    check(`
+fn edit(mut x: i64) {}
+fn read(x: i64) {}
+fn bad(x: i64) {
+  edit(x)
+  read(mut x)
+}
+`),
+    [E0106, E0106],
+  );
+});
+
+test("反例：val 接收者调用 mut self", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+impl Node {
+  fn bump(mut self) {
+    self.v = 1
+  }
+}
+fn bad() {
+  val s = Node { v: 0 }
+  s.bump()
+}
+`),
+    [E0106],
+  );
+});
+
+test("反例：自定义 drop 的结构不能在 drop 外拆字段", () => {
+  assert.deepEqual(
+    check(`
+struct Buf { ptr: *u8 }
+fn free(own p: *u8) {}
+impl Buf {
+  fn drop(own self) {
+    free(own self.ptr)
+  }
+}
+fn bad(own b: Buf) {
+  val p = own b.ptr
+}
+`),
+    [E0214],
+  );
+});
+
+test("反例：自定义 drop 且字段平凡时，复制走 E0211", () => {
+  assert.deepEqual(
+    check(`
+struct Buf { n: i64 }
+impl Buf {
+  fn drop(own self) {}
+}
+fn bad(own b: Buf) {
+  val dup = b
+}
+`),
+    [E0211],
+  );
+});
+
+test("已知缺口：单分支里的 own 不外溢到汇合点之后", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn hole(own p: *Node) {
+  if flag {
+    take(own p)
+  }
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("循环能看见进入循环之前的移交", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn bad(own p: *Node) {
+  take(own p)
+  while flag {
+    use(p)
+  }
+}
+`),
+    [E0201],
+  );
+});
+
+test("f(own x) 的 own 记在 CallArg.mode 上，val y = own x 才是 OwnExpr", () => {
+  const { ast, diagnostics } = parseSrc(`
+fn take(own p: *i64) {}
+fn f(own p: *i64) {
+  take(own p)
+  val y = own p
+}
+`);
+  assert.equal(diagnostics.length, 0);
+  const args: { mode: unknown; value: { kind: string } }[] = [];
+  let ownExprs = 0;
+  walk(ast, (node) => {
+    if (node.kind === "CallArg") args.push(node as unknown as { mode: unknown; value: { kind: string } });
+    if (node.kind === "OwnExpr") ownExprs += 1;
+  });
+  const owned = args.filter((a) => a.mode === "own");
+  assert.equal(owned.length, 1);
+  assert.equal(owned[0].value.kind, "IdentExpr");
+  assert.equal(ownExprs, 1);
+});
+
+test("调用点三态与 own 表达式可以往返打印", () => {
+  const src = `
+fn take(own p: *i64) {}
+fn f(own p: *i64) {
+  take(own p)
+  val y = own x
+}
+`;
+  const first = parseSrc(src);
+  assert.equal(first.diagnostics.length, 0);
+  const printed = printModule(first.ast);
+  const second = parseSrc(printed);
+  assert.deepEqual(
+    second.diagnostics.map((d) => d.message),
+    [],
+    printed,
+  );
+  assert.ok(astEquivalent(first.ast, second.ast), printed);
+});
+
+test("mut 不是表达式前缀", () => {
+  const { diagnostics } = parseSrc(`
+fn f() {
+  val y = mut x
+}
+`);
+  assert.ok(diagnostics.length > 0);
+});
+
+test("seed_10 解析仍为零诊断，所有权检查不抛", () => {
+  const files: string[] = [];
+  const walkDir = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walkDir(p);
+      else if (name.endsWith(".jn") || name.endsWith(".jni")) files.push(p);
+    }
+  };
+  walkDir(seedRoot);
+  assert.ok(files.length >= 20, `seed 文件过少：${files.length}`);
+  let segments = 0;
+  let semaCount = 0;
+  const failures: string[] = [];
+  for (const file of files) {
+    const src = readFileSync(file, "utf8");
+    const extracted = extractSegments(src, file);
+    for (const seg of extracted.segments) {
+      const lx = lex(seg.code, file);
+      const pr = parseTokens(lx.tokens, file);
+      const parseDiags = [...lx.diagnostics, ...pr.diagnostics];
+      if (parseDiags.length > 0) {
+        failures.push(`${file}#${seg.fenceKind}\n${parseDiags.map((d) => d.message).join("\n")}`);
+        continue;
+      }
+      try {
+        semaCount += checkModule(pr.file).length;
+      } catch (e) {
+        failures.push(`${file}#${seg.fenceKind} 检查器抛出 ${e instanceof Error ? e.message : String(e)}`);
+      }
+      segments += 1;
+    }
+  }
+  assert.deepEqual(failures, [], failures.join("\n\n"));
+  assert.equal(semaCount, 0);
+  console.log(`  seed_10 冒烟：${segments} 段，语义诊断 ${semaCount} 条`);
+});
+
+console.log(`\n${passed} passed`);

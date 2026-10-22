@@ -104,6 +104,7 @@ export type Expr =
   | NullExpr
   | OldExpr
   | UnaryExpr
+  | OwnExpr
   | BinaryExpr
   | IsTestExpr
   | DivergeExpr
@@ -163,6 +164,11 @@ export interface UnaryExpr extends Node {
   readonly op: "!" | "-" | "~";
   readonly operand: Expr;
 }
+/** `own expr`：表达式位置易主（core/02 §2.2）。调用点 `f(own x)` 不走本节点，见 CallArg.mode。 */
+export interface OwnExpr extends Node {
+  readonly kind: "OwnExpr";
+  readonly inner: Expr;
+}
 /** 全部二元中缀（算术/位/移位/区间/比较/逻辑/?? 合并）；op 原文 */
 export interface BinaryExpr extends Node {
   readonly kind: "BinaryExpr";
@@ -186,6 +192,7 @@ export interface DivergeExpr extends Node {
 export interface CallArg extends Node {
   readonly kind: "CallArg";
   readonly name: string | null; // 具名实参标签
+  readonly mode: "mut" | "own" | null; // 调用点三态（core/02 §2.1）；f(own x) 的 own 在这里，不进 value
   readonly value: Expr;
 }
 export interface CallExpr extends Node {

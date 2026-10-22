@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/next/specs/00_syntax_and_control_flow.md（sha256 前 12 位: eef4838ca753）
+// 真值源：docs/design/next/specs/00_syntax_and_control_flow.md（sha256 前 12 位: 7279e37fd7a0）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -946,9 +946,9 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     section: "A.6",
     sectionTitle: "表达式、模式与闭包",
     tier: "mvp" as Tier,
-    keywords: [],
+    keywords: ["own"],
     operators: ["!", "-", "~"],
-    literals: ["!", "-", "~"],
+    literals: ["!", "-", "~", "own"],
     deferredAnnotated: false,
   },
   {
@@ -996,9 +996,9 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     section: "A.6",
     sectionTitle: "表达式、模式与闭包",
     tier: "mvp" as Tier,
-    keywords: [],
+    keywords: ["mut", "own"],
     operators: [],
-    literals: [":"],
+    literals: [":", "mut", "own"],
     deferredAnnotated: false,
   },
   {

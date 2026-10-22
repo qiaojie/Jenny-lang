@@ -514,7 +514,7 @@ BitAndExpr      = ShiftExpr , { "&" , ShiftExpr } ;
 ShiftExpr       = AddExpr , { ( "<<" | ">>" ) , AddExpr } ;
 AddExpr         = MulExpr , { ( "+" | "-" ) , MulExpr } ;
 MulExpr         = UnaryExpr , { ( "*" | "/" | "%" ) , UnaryExpr } ;
-UnaryExpr       = ( "!" | "-" | "~" ) , UnaryExpr
+UnaryExpr       = ( "!" | "-" | "~" | "own" ) , UnaryExpr (* own expr：core/02 §2.2；C2.1 回填。mut 不是表达式前缀 *)
                 | AllocLiteral
                 | PostfixExpr ;
 AllocLiteral    = ( "*" | "^" | "*" , "in" , "(" , ( "local" | Ident ) , ")" )
@@ -528,7 +528,7 @@ PostfixOp       = "(" , [ ArgList ] , ")"                (* 调用，含具名�
                 | "." , ( "as" | "try_as" ) , "<" , TypeExpr , ">" , "(" , ")"  (* 显式标量转换，MVP core/01 §2 强制；C1.4 回填 *)
                 | "." , "await" ;                        (* S2-PATCH-7；deferred，见 next/02 *)
 ArgList         = Arg , { "," , Arg } ;
-Arg             = [ Ident , ":" ] , Expr ;
+Arg             = [ Ident , ":" ] , [ "mut" | "own" ] , Expr ; (* 调用点三态 f(mut x) / f(own x)：core/02 §2.1；C2.1 回填 *)
 CallExpr        = PostfixExpr ;                          (* 供 PipeExpr 层级引用 *)
 PrimaryExpr     = Literal | Ident | "self" | "result" | "null"
                 | "old" , "(" , Expr , ")"
@@ -609,6 +609,8 @@ Ident           = ( Letter | "_" ) , { Letter | Digit | "_" } ;
 9. **枚举变体记录载荷的尾逗号宽容度**（C1.4 检出）：EBNF 结构体成员无逗号、变体记录载荷必须逗号；解析器当前对变体块尾逗号宽容接受（EBNF 外）。候选：① 严格化报错；② EBNF 追认可选尾逗号。随 vNext 推演裁定。
 
 （已裁定销项（C1.4 回填）：`self` 作 `LValue` 基部——`LValue = ("self" | Ident), {...}` 已修订；`.as<T>()`/`.try_as<T>()` 显式转换——`PostfixOp` 已增补产生式，对接 MVP core/01 §2；模式/表达式位置的 `XxxError.Variant` 点路径——统一迁移为 `::` 路径，表达式位置点路径的语义区分移交 sema 阶段。）
+
+（已裁定销项（C2.1 回填）：调用点三态与表达式 `own`——`Arg` 增补 `[ "mut" | "own" ]`，`UnaryExpr` 增补 `"own"`，对接 MVP core/02 §2.1/§2.2。`mut` 不是表达式前缀，`val y = mut x` 仍是语法错误。）
 
 （已裁定销项：`match` 臂分隔符 = `->`；优先级层级矛盾 = 按 EBNF 分层——均为 2026-10-21 编译器重构立项时落锤，见 §5.2 / §1.5 脚注。）
 

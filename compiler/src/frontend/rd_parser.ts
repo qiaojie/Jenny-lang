@@ -838,7 +838,7 @@ export class Parser {
     return { fields, open, close };
   }
 
-  /** ArgList = Arg {"," Arg}；Arg = [Ident ":"] Expr（具名实参） */
+  /** ArgList = Arg {"," Arg}；Arg = [Ident ":"] ["mut"|"own"] Expr（core/02 §2.1） */
   parseCallArgs(): CallArg[] {
     const args: CallArg[] = [];
     this.skipSemis();
@@ -850,8 +850,14 @@ export class Parser {
         name = this.next().value;
         this.next(); // :
       }
+      // own/mut 是关键字，必须在 parseExpr 之前吃掉。f(own x) 的 own 记在 mode 上，
+      // 不再让 nud 把它做成 OwnExpr，否则打印往返会变成 f(own own x)。
+      let mode: "mut" | "own" | null = null;
+      if (this.at("mut") || this.at("own")) {
+        mode = this.next().value as "mut" | "own";
+      }
       const value = this.parseExpr(0);
-      args.push({ kind: "CallArg", name, value, span: mergeSpans(start, value.span) });
+      args.push({ kind: "CallArg", name, mode, value, span: mergeSpans(start, value.span) });
       if (!this.at(",")) break;
       this.next();
       this.skipSemis();
