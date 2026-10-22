@@ -201,3 +201,11 @@
 **两阶段迭代第四、五次闭环**：C1.4 检出并回填——`LValue` 补 `self` 基部（seed_10 实扫 25+ 处）；`PostfixOp` 补 `.as<T>()`/`.try_as<T>()`（MVP core/01 §2 强制的显式转换，含 `try_as < n` 回溯消歧）。新登记 B.2 待裁定 8/9（测试区解包惯用法载体、变体载荷尾逗号宽容度）。
 
 **C1 准出**：✅ 全四项红线达成。下一步 C2（core_ast/desugar/sema/所有权检查，M1 主体）。
+
+## 18. seed_10 .jni 双区化（同日第十三批，用户评审检出）
+
+**起因**：用户发现 C1.4 迁移改了围栏内语法但未拆分 `jenny_decl`/`jenny_test` 双区（AGENTS.md §3.3 宪章）。根因：C1.4 任务书未列入此项，且 fence_extractor 向后兼容单块 ` ```jenny `，无任何机制强制拆分——教训：兼容路径会使宪章性约束静默失效，后续考虑在 verify 层加"单块 jenny 围栏 → W 级提示拆双区" lint。
+
+**执行**：10 个 `.jni` 逐一拆分（decl 区：module/pub error/struct+invariant/fn 签名+契约；test 区：全部 `test "..."` 块），代码零改动纯搬家；拆分前后逐文件 AST 节点统计快照对比，唯一差异为 ModuleFile 段数 1→2；往返恒等 24→**34/34 段**全过。c1_gate 6/6、parser 17/17、grammar 11/11、check exit 0。
+
+**附带发现**：`benchmarks/eval/llm_eval_harness.py` 本就按双区编写（盲测剥离 jenny_test），本次拆分补齐了它的数据前提。
