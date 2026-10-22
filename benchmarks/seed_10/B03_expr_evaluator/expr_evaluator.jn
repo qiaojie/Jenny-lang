@@ -21,6 +21,6 @@ pub fn eval_and_clamp(
         raw_value: raw,
         clamped_value: clamped,
         min_bound: min_bound,
-        max_bound: max_bound,
+        max_bound: max_bound
     }
 }

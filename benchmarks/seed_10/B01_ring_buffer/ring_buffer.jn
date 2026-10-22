@@ -7,7 +7,7 @@ impl RingBuffer {
             head: 0,
             tail: 0,
             len: 0,
-            capacity: 8,
+            capacity: 8
         }
     }
 
@@ -19,8 +19,8 @@ impl RingBuffer {
         return self.len == self.capacity
     }
 
-    pub fn push(mut self, val: i32) -> void ! RingError {
-        self.data[self.tail] = val
+    pub fn push(mut self, value: i32) -> void ! RingError {
+        self.data[self.tail] = value
         self.tail = (self.tail + 1) % self.capacity
         self.len += 1
     }

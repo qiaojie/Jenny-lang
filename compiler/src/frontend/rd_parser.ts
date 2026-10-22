@@ -319,10 +319,13 @@ export class Parser {
       } else if (cur.kind === "IndexExpr") {
         path.unshift({ kind: "index", index: cur.index, span: cur.span });
         cur = cur.target;
-      } else if (cur.kind === "IdentExpr") {
-        return { kind: "LValue", base: cur.name, path, span: expr.span };
+      } else if (cur.kind === "IdentExpr" || cur.kind === "SelfExpr") {
+        // self 基部：EBNF LValue = Ident 起（未含 self，规范缺口）；
+        // 方法内 `self.x = v` 是自然形态，保守扩展基部允许 self（C1.4 报告）
+        const base = cur.kind === "SelfExpr" ? "self" : cur.name;
+        return { kind: "LValue", base, path, span: expr.span };
       } else {
-        this.error("赋值目标必须是标识符 / 字段 / 下标链（LValue）", expr.span);
+        this.error("赋值目标必须是标识符 / self / 字段 / 下标链（LValue）", expr.span);
       }
     }
   }

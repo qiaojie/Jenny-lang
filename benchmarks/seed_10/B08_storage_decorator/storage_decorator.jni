@@ -6,17 +6,17 @@
 ```jenny
 module storage_decorator
 
-pub enum StorageError {
+pub error StorageError {
     QuotaExceeded,
     InvalidPayloadSize,
     InvalidQuota,
 }
 
 pub struct TrackedStorage {
-    pub quota_bytes: usize,
-    pub used_bytes: usize = 0,
-    pub read_ops: usize = 0,
-    pub write_ops: usize = 0,
+    pub quota_bytes: i64
+    pub used_bytes: i64 = 0
+    pub read_ops: i64 = 0
+    pub write_ops: i64 = 0
 
     invariant {
         self.quota_bytes > 0
@@ -25,29 +25,29 @@ pub struct TrackedStorage {
 }
 
 impl TrackedStorage {
-    pub fn new(quota_bytes: usize) -> TrackedStorage ! StorageError
-        requires quota_bytes > 0 else StorageError.InvalidQuota
+    pub fn new(quota_bytes: i64) -> TrackedStorage ! StorageError
+        requires quota_bytes > 0 else StorageError::InvalidQuota
         ensures result.used_bytes == 0
         ensures result.write_ops == 0
 
-    pub fn write_block(mut self, payload_bytes: usize) -> usize ! StorageError
-        requires payload_bytes > 0 else StorageError.InvalidPayloadSize
-        requires self.used_bytes + payload_bytes <= self.quota_bytes else StorageError.QuotaExceeded
+    pub fn write_block(mut self, payload_bytes: i64) -> i64 ! StorageError
+        requires payload_bytes > 0 else StorageError::InvalidPayloadSize
+        requires self.used_bytes + payload_bytes <= self.quota_bytes else StorageError::QuotaExceeded
         ensures self.write_ops == old(self.write_ops) + 1
         ensures self.used_bytes == old(self.used_bytes) + payload_bytes
 
-    pub fn read_block(mut self) -> usize
+    pub fn read_block(mut self) -> i64
         ensures self.read_ops == old(self.read_ops) + 1
         ensures result == self.used_bytes
 }
 
-@example("EX-B08-01: storage quota tracking and telemetry counters") {
-    var store = TrackedStorage.new(1024)!
-    val u1 = store.write_block(256)!
+test "EX-B08-01: storage quota tracking and telemetry counters" {
+    var store = TrackedStorage.new(1024)
+    val u1 = store.write_block(256)
     assert(u1 == 256)
     assert(store.write_ops == 1)
 
-    val u2 = store.write_block(512)!
+    val u2 = store.write_block(512)
     assert(u2 == 768)
     assert(store.write_ops == 2)
 
@@ -56,15 +56,15 @@ impl TrackedStorage {
     assert(store.read_ops == 1)
 }
 
-@example("EX-B08-02: reject quota overflow and empty writes") {
-    var store = TrackedStorage.new(500)!
-    store.write_block(400)!
+test "EX-B08-02: reject quota overflow and empty writes" {
+    var store = TrackedStorage.new(500)
+    store.write_block(400)
 
     val over_err = store.write_block(200)
-    assert(over_err is StorageError.QuotaExceeded)
+    assert(over_err is StorageError::QuotaExceeded)
     assert(store.used_bytes == 400)
 
     val zero_err = store.write_block(0)
-    assert(zero_err is StorageError.InvalidPayloadSize)
+    assert(zero_err is StorageError::InvalidPayloadSize)
 }
 ```

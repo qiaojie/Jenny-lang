@@ -25,5 +25,26 @@ export const feature: SyntaxFeature = {
       return { kind: "YieldStmt", value, span: mergeSpans(kw.span, value.span) };
     },
   },
+  gate: [
+    {
+      nodeKind: "YieldStmt",
+      production: "YieldStmt",
+      reason: "`yield` 仅 `iter fn` 体内合法，`iter fn` 为 vNext deferred（next/00 §7）",
+      fixRecipe: "MVP 替代：普通 fn 返回数组（`[]T`）收集结果",
+    },
+    {
+      nodeKind: "FnDecl",
+      matches: (n) => (n as { isIter: boolean }).isIter,
+      production: "FnHeader",
+      reason: "`iter fn` 生成器为 vNext deferred（next/00 §7，S1-PATCH-10）",
+      fixRecipe: "MVP 替代：普通 fn 返回数组（`[]T`）收集结果",
+    },
+    {
+      nodeKind: "AwaitExpr",
+      production: "PostfixOp",
+      reason: "`.await` 后缀 deferred（随 next/02 并发卷回归）",
+      fixRecipe: "MVP 无纤程：改为同步调用",
+    },
+  ],
   corpusDir: "tests/parser/corpus",
 };

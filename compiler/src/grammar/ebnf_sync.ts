@@ -38,6 +38,12 @@ export const SPEC_TABLE_REL = "compiler/src/grammar/jenny_grammar.spec.ts";
 export const CHECKLIST_REL = "compiler/GRAMMAR_CHECKLIST.md";
 export const REGISTRY_REL = "compiler/src/syntax/index.gen.ts";
 export const SYNTAX_DIR_REL = "compiler/src/syntax";
+export const COVERAGE_TABLE_REL = "compiler/tests/parser/coverage_table.ts";
+
+/** A.8 词法元素：Parser 列不适用（词法器持有，无特性登记要求） */
+const LEXICAL_PRODUCTION_NAMES: ReadonlySet<string> = new Set([
+  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident",
+]);
 
 // ---------------------------------------------------------------------------
 // 白名单（规范文本的已知歧义 / 数据缺口；每条附规范出处，严禁无出处新增）
@@ -94,6 +100,7 @@ const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "0x", "0b", "0o", // IntLit 进制前缀（词法示意）
   "\"", "'", // StringLit / CharLit 的引号字面量（词法示意）
   "\\", "0", // EscapeSeq 转义引导符与 \0（词法示意，§1.6）
+  "try_as", // PostfixOp 显式可败转换 .try_as<T>()（MVP core/01 §2 强制，上下文关键字形态）
 ]);
 
 /**
@@ -629,7 +636,7 @@ function generateSpecTable(a: GrammarAnalysis): string {
   return out.join("\n");
 }
 
-function generateChecklist(a: GrammarAnalysis): string {
+function generateChecklist(a: GrammarAnalysis, parserReady: ReadonlySet<string>): string {
   const vnext = a.productions.filter((p) => p.tier === "vnext");
   const out: string[] = [
     "# GRAMMAR_CHECKLIST —— 语法特性实现清单",
@@ -641,7 +648,9 @@ function generateChecklist(a: GrammarAnalysis): string {
     `- 产生式总数：**${a.productions.length}**（附录 A 全量）`,
     `- 关键字：**${a.keywords.length}** 个（§1.2）；运算符优先级：**${a.operatorLevels.length}** 级（§1.5）`,
     `- vnext（deferred）产生式：${vnext.map((p) => `\`${p.name}\``).join("、") || "（无）"}`,
-    "- 实现状态八列在 C1.1 阶段全部为 ⬜；随 C1.2–C4 切片推进由生成器按注册表实测刷新。",
+    "- 状态列回填规则（C1.4 起）：**Lexer** = 词法器表驱动全覆盖（✅ 全部）；",
+    "  **Parser** = 产生式已被特性模块 covers 登记且 `tests/parser/coverage_table.ts` 有正例 → ✅",
+    "  （A.8 词法元素 Parser 列记 `—`，由 lexer 持有）；其余列保持 ⬜，随 C2+ 切片回填。",
     "",
   ];
   let section = "";
@@ -658,8 +667,9 @@ function generateChecklist(a: GrammarAnalysis): string {
     }
     // 表内空行保持一行一产生式；markdown 表格行之间不留空行
     out.pop();
+    const parserMark = LEXICAL_PRODUCTION_NAMES.has(p.name) ? "—" : parserReady.has(p.name) ? "✅" : "⬜";
     out.push(
-      `| \`${p.name}\` | ✅ | ${p.tier} | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |`,
+      `| \`${p.name}\` | ✅ | ${p.tier} | ✅ | ${parserMark} | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |`,
     );
     out.push("");
   }
@@ -732,12 +742,43 @@ export function scanFeatureDirs(root: string): string[] {
     .sort();
 }
 
+/**
+ * 静态扫描特性模块 covers（生成期同步数据源；covers 是字符串字面量数组，
+ * 词法抽取即可。checkArtifacts 另用运行期动态 import 交叉校验，扫错即漂移报错）。
+ */
+export function scanFeatureCovers(root: string): Set<string> {
+  const covered = new Set<string>();
+  for (const dir of scanFeatureDirs(root)) {
+    const src = readFileSync(join(root, SYNTAX_DIR_REL, dir, "index.ts"), "utf8");
+    const m = /covers:\s*\[([\s\S]*?)\]/.exec(src);
+    if (m) for (const [, name] of m[1].matchAll(/"(\w+)"/g)) covered.add(name);
+  }
+  return covered;
+}
+
+/** 静态扫描 parser 覆盖语料（coverage_table.ts 的条目名 = 有正例的产生式） */
+export function scanCorpusCoverage(root: string): Set<string> {
+  const abs = join(root, COVERAGE_TABLE_REL);
+  if (!existsSync(abs)) return new Set();
+  const src = readFileSync(abs, "utf8");
+  const names = new Set<string>();
+  for (const [, name] of src.matchAll(/^\s*\["(\w+)",/gm)) names.add(name);
+  return names;
+}
+
+/** Parser 列 ✅ 判定集：covers 登记 ∧ 语料有正例（C1.4 回填规则） */
+export function parserReadyProductions(root: string): Set<string> {
+  const covered = scanFeatureCovers(root);
+  const corpus = scanCorpusCoverage(root);
+  return new Set([...covered].filter((n) => corpus.has(n)));
+}
+
 export function generateArtifacts(root: string): Map<string, string> {
   const doc = readFileSync(join(root, SPEC_DOC_REL), "utf8");
   const analysis = analyzeSpec(doc);
   return new Map([
     [SPEC_TABLE_REL, generateSpecTable(analysis)],
-    [CHECKLIST_REL, generateChecklist(analysis)],
+    [CHECKLIST_REL, generateChecklist(analysis, parserReadyProductions(root))],
     [REGISTRY_REL, generateRegistry(analysis, scanFeatureDirs(root))],
   ]);
 }
@@ -854,6 +895,16 @@ async function validateRegistry(root: string, analysis: GrammarAnalysis, problem
   if (uncovered.length > 0) {
     notes.push(
       `注册表 covers 未登记 ${uncovered.length} 条产生式（A.8 词法元素由 lexer 持有，无需特性登记）：${uncovered.join(", ")}`,
+    );
+  }
+  // C1.4：GRAMMAR_CHECKLIST 的 Parser 列由静态扫描派生；扫描集 ≠ 运行期注册表集
+  // 即词法抽取失真（特性模块 covers 写法偏离字面量数组约定），视为漂移。
+  const scanned = scanFeatureCovers(root);
+  if (scanned.size !== covered.size || [...scanned].some((n) => !covered.has(n))) {
+    problems.push(
+      `静态扫描 covers（${scanned.size} 条）与运行期注册表 covers（${covered.size} 条）不一致：` +
+        `仅扫描到 [${[...scanned].filter((n) => !covered.has(n)).join(", ")}]，` +
+        `仅运行期有 [${[...covered].filter((n) => !scanned.has(n)).join(", ")}]`,
     );
   }
 }

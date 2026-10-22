@@ -1,6 +1,6 @@
 // ============================================================================
 // parser 层自检语料（C1.3）：node tests/parser/run_tests.ts
-// 正例：附录 A 105 条产生式每条至少一个可解析片段（A.8 六条词法元素由
+// 正例：附录 A 106 条产生式每条至少一个可解析片段（A.8 六条词法元素由
 //       tests/lexer 覆盖），全构造语料与 .jni 双区语料零诊断；
 // 反例：非法 token 序列 → 带 span 诊断；错误恢复 → 多诊断且好声明存活。
 // 零依赖（node:assert / node:child_process 为内置模块），Node v24 原生 TS 直接运行。
@@ -29,126 +29,10 @@ function test(name: string, fn: () => void): void {
   console.log(`ok ${passed} - ${name}`);
 }
 
-// ---------------------------------------------------------------------------
-// 覆盖表：附录 A 每条非词法产生式至少一个正例片段（A.8 词法元素见 tests/lexer）
-// 包装器：M = 模块文件；FN = fn 体语句；EX = val 绑定右侧表达式。
-// 注意：`c` 是 §1.2 保留关键字（import c），不可用作标识符。
-// ---------------------------------------------------------------------------
+// 覆盖表数据已抽至 ./coverage_table.ts（c1_gate / 工具链共用）
+import { COVERAGE, LEXICAL_PRODUCTIONS } from "./coverage_table.ts";
+
 const M = (body: string) => `module t\n${body}\n`;
-const FN = (body: string) => M(`fn __f() {\n${body}\n}`);
-const EX = (expr: string) => FN(`val __v = ${expr}`);
-
-const COVERAGE: ReadonlyArray<readonly [string, string]> = [
-  // ---- A.1 模块与导入
-  ["ModuleFile", M(`fn f() {}`)],
-  ["ModuleDecl", `module a::b::cc\n`],
-  ["ModulePath", `module a::b::cc\n`],
-  ["ImportDecl", M(`import std::io::{read, write}\npub import std::vec::{Vec}\nimport c "libfoo.so" as foo`)],
-  ["IdentList", M(`import std::io::{read, write}`)],
-  ["TopLevelDecl", M(`fn f() {}`)],
-  // ---- A.2 类型与契约声明
-  ["Visibility", M(`pub fn a() {}\npkg fn b() {}`)],
-  ["ErrorDecl", M(`pub error LexError {\n  Eof\n  BadChar(i64, u32)\n  At { line: i64, col: i64 }\n}`)],
-  ["ErrorVariant", M(`error E {\n  A\n  B(i64)\n  C { code: i64 }\n}`)],
-  ["EnumDecl", M(`pub enum Option<T> {\n  Some(T)\n  None\n}`)],
-  ["EnumVariant", M(`enum E {\n  A\n  B(i64, bool)\n  C { x: i64 }\n}`)],
-  ["StructDecl", M(`pub struct Point {\n  x: i64\n  pub y: i64 = 0\n  invariant x >= 0\n}`)],
-  ["FieldDecl", M(`struct S {\n  pub a: i64 = 1\n  b: []i64\n}`)],
-  ["FieldList", M(`error E {\n  A { code: i64, msg: String }\n}`)],
-  ["InvariantClause", M(`struct S {\n  x: i64\n  invariant x > 0\n}`)],
-  ["DelegateClause", M(`struct S {\n  inner: R\n  delegate Read to self.inner\n}`)],
-  ["TraitDecl", M(`pub trait Show {\n  fn show(self) -> String\n}`)],
-  ["AssocTypeDecl", M(`trait Iter {\n  type Item: Clone + Send\n}`)],
-  ["TraitMethodDecl", M(`trait T {\n  fn a(self) -> i64\n  fn b(self) -> i64 {\n    return 1\n  }\n}`)],
-  ["ImplDecl", M(`impl<T> Vec<T> {\n  fn len(self) -> i64 {\n    return 0\n  }\n}\nimpl Show for Point {\n  fn show(self) -> String {\n    return "p"\n  }\n}`)],
-  // ---- A.3 函数、参数与契约
-  ["FnDecl", M(`fn add(a: i64, b: i64) -> i64 {\n  return a + b\n}`)],
-  ["FnHeader", M(`fn f(a: i64) -> i64 requires a > 0 ensures result > 0 {\n  return a\n}`)],
-  ["ParamList", M(`fn f(a: i64, b: String, ...rest: i64) {}`)],
-  ["Param", M(`fn f(mut a: i64, own s: String, d: i64 = 3) {}\nimpl S {\n  fn m(mut self) {}\n}`)],
-  ["ParamMode", M(`fn f(mut a: i64, own b: i64) {}`)],
-  ["VariadicParam", M(`fn f(...args: i64) {}`)],
-  ["ReturnSpec", M(`fn f() -> i64 ! LexError {\n  return 1\n}`)],
-  ["ErrorSpec", M(`fn a() -> i64 ! (LexError | IoError) {\n  return 1\n}\nfn b() -> i64! {\n  return 2\n}`)],
-  ["MaskClause", M(`fn f() -> i64 mask [Sync, AllocNative] {\n  return 0\n}`)],
-  ["ContractClause", M(`fn f(x: i64) -> i64 requires x > 0 else 0 ensures result >= x {\n  return x\n}`)],
-  // ---- A.4 类型表达式
-  ["TypeParams", M(`fn f<T: Clone + Send, U>(x: T, y: U) -> T {\n  return x\n}`)],
-  ["TypeParam", M(`fn f<T>(x: T) {}`)],
-  ["TraitBounds", M(`trait A {\n  type T: Clone + Send + Sync\n}`)],
-  ["TypeExpr", M(`fn f(x: i64?) {}`)],
-  ["BaseType", M(`fn f(a: *i64, b: *in(arena) Node, cc: ^Node, d: weak ^Node, e: [4]i64, f: []i64, g: dyn Show, h: mut dyn Show, i: *dyn Show, t: (i64, bool), cb: *fn(i64) -> i64, p: Iterator.Item) {}`)],
-  ["TypePath", M(`fn f(v: std::vec::Vec<i64>) {}`)],
-  ["TypeList", M(`fn f(v: Vec<(i64, bool), String>) {}`)],
-  ["ScalarType", M(`fn f(a: i8, b: u128, cc: f64, d: bool, e: char, s: str, g: String, h: literal) -> void {}`)],
-  // ---- A.5 语句与控制流
-  ["Block", M(`fn f() -> i64 {\n  42\n}`)],
-  ["Stmt", FN(`var a = 1\na += 1`)],
-  ["ValStmt", FN(`val x = 1\nval own y = x\nval Point { a, b: 0 } = p`)],
-  ["VarStmt", FN(`var y: i64 = 0`)],
-  ["AssignStmt", FN(`a.b[0] += 1\nx = 2`)],
-  ["AssignOp", FN(`a += 1\na -= 1\na *= 2\na /= 2\na %= 2\na = 0`)],
-  ["LValue", FN(`a.b[1].cc = 3`)],
-  ["GuardStmt", M(`fn f(x: i64?) -> i64 {\n  guard x is Some(v) else {\n    return 0\n  }\n  return v\n}`)],
-  ["ForStmt", FN(`:outer for own k, v in own map {\n  break :outer\n}\nfor i in 0..10 {\n}`)],
-  ["WhileStmt", FN(`:w while x < 10 {\n  continue :w\n}`)],
-  ["Label", FN(`:outer for i in xs {\n  break :outer\n}`)],
-  ["ReturnStmt", M(`fn f() -> i64 {\n  return 1\n}\nfn g() {\n  return\n}`)],
-  ["RaiseStmt", FN(`raise LexError::Eof`)],
-  ["YieldStmt", M(`iter fn gen(n: i64) -> i64 {\n  for i in 0..n {\n    yield i\n  }\n}`)],
-  ["BreakStmt", FN(`for i in xs {\n  break\n}\n:outer for i in xs {\n  break :outer\n}`)],
-  ["ContinueStmt", FN(`while true {\n  continue\n}`)],
-  ["MaskStmt", FN(`mask [Sync] {\n  x += 1\n}`)],
-  ["UncheckStmt", FN(`uncheck (foo, bar) {\n  foo()\n}`)],
-  ["ExprStmt", FN(`foo(1, 2);\nbar()`)],
-  // ---- A.6 表达式、模式与闭包
-  ["Expr", EX(`1 + 2`)],
-  ["CatchExpr", FN(`val a = mayFail() catch e {\n  return 0\n}\nval b = mayFail() catch 42`)],
-  ["PipeExpr", EX(`src |> len(_)`)],
-  ["PipeRhs", EX(`src |> len(_) |> add(1, _)`)],
-  ["PipeArg", EX(`src |> add(1, y: _) |> f(_)`)],
-  ["NullCoalesceExpr", EX(`a ?? 0 ?? b`)],
-  ["CoalesceRhs", M(`fn f(x: i64?) -> i64 {\n  val a = x ?? return 0\n  for i in xs {\n    val b = x ?? break\n    val cc = x ?? continue\n  }\n  return a\n}`)],
-  ["LogicOrExpr", EX(`a || b || cc`)],
-  ["LogicAndExpr", EX(`x is Some(v) && v > 0`)],
-  ["CompareExpr", EX(`a == b\nval cc = 1`)],
-  ["RangeExpr", EX(`0..10\nval b = 0..=9`)],
-  ["BitOrExpr", EX(`a | b ^ cc`)],
-  ["BitAndExpr", EX(`a & b`)],
-  ["ShiftExpr", EX(`a << 2 >> 1`)],
-  ["AddExpr", EX(`a + b - cc`)],
-  ["MulExpr", EX(`a * b / cc % d`)],
-  ["UnaryExpr", EX(`-x + !flag + ~bits`)],
-  ["AllocLiteral", EX(`^Point { x: 1, y: 2 }\nval b = *Node { v: 0 }\nval cc = *in(local) Node { v: 0 }\nval d = *in(arena) Node { v: 0 }`)],
-  ["PostfixExpr", EX(`a.b[0](1, 2)?.cc?`)],
-  ["PostfixOp", EX(`task.await\nval b = a.b\nval cc = a[0]\nval d = f(1)\nval e = x?.y\nval g = z?`)],
-  ["ArgList", EX(`f(1, name: 2, 3)`)],
-  ["Arg", EX(`f(label: 42)`)],
-  ["CallExpr", EX(`f(x)(y)`)],
-  ["PrimaryExpr", M(`impl S {\n  fn f(self, x: i64) -> i64 requires x > 0 ensures result > old(x) {\n    val a = null\n    val b = (1, 2)\n    return self.x\n  }\n}`)],
-  ["Literal", EX(`true\nval b = false\nval cc = 1_000\nval d = 0xFF\nval e = 1.5e-3\nval f = "s"\nval g = 'x'`)],
-  ["ArrayLit", EX(`[1, 2, 3]`)],
-  ["StructInitExpr", EX(`Point { x: 1, y }`)],
-  ["FieldInitList", EX(`Point { x: 1, y: 2 }`)],
-  ["FieldInit", EX(`Point { x, y: 2 }`)],
-  ["IfExpr", EX(`if cc { 1 } else if d { 2 } else { 3 }`)],
-  ["MatchExpr", EX(`match x {\n  Some(v) if v > 0 -> v\n  _ -> 0\n}`)],
-  ["MatchArm", EX(`match x {\n  0 -> 1\n  Point { a, b: 2 } -> a\n  _ -> {\n    3\n  }\n}`)],
-  ["ClosureExpr", EX(`fn(x: i64) => x + 1\nval b = fn[cc](y: i64) -> i64 {\n  return cc + y\n}\nval d = ^fn[own s]() => 0\nval e = *in(local) fn() => 0`)],
-  ["CaptureList", EX(`fn[own a, mut b, copy cc = 1]() => a`)],
-  ["CaptureItem", EX(`fn[copy x, own y = foo()]() => x`)],
-  ["Pattern", EX(`match x {\n  _ -> 0\n}\nval a = match y {\n  0 -> 0\n  null -> 1\n  val v -> v\n  own w -> 0\n  Some(s) -> s\n  Point { px, py: 0 } -> px\n  some(z) -> z\n  ok(o) -> o\n  err(e) -> 0\n}`)],
-  ["PatternList", EX(`match x {\n  Pair(a, b) -> a\n  _ -> 0\n}`)],
-  ["FieldPatternList", EX(`match x {\n  Point { x, own y, z: 0 } -> x\n  _ -> 0\n}`)],
-  ["FieldPattern", EX(`match x {\n  Point { val a, b: _ } -> a\n  _ -> 0\n}`)],
-  // ---- A.7 @spin 元编程与 .jni 验收测试
-  ["SpinDecl", M(`@spin fn gen(x: i64) -> i64 {\n  return x\n}\n@spin dsl rules {\n  foo => bar { baz }\n}`)],
-  ["SpinExpr", EX(`@spin if cond {\n  1\n} else {\n  2\n}\nval b = @spin expr {\n  3\n}`)],
-  ["BlueprintTest", M(`fn add(a: i64, b: i64) -> i64 {\n  return a + b\n}\nadd(1, 2) => 3\nbomb() => err(LexError)\ntest "smoke" {\n  val x = 1\n}`)],
-];
-
-/** A.8 词法元素（由 tests/lexer 的语料覆盖，parser 层不重复） */
-const LEXICAL_PRODUCTIONS = new Set(["IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident"]);
 
 function parse(src: string, file: string): { ast: ModuleFile; diagnostics: ParseDiagnostic[] } {
   const lr = lex(src, file);
@@ -165,10 +49,10 @@ function parse(src: string, file: string): { ast: ModuleFile; diagnostics: Parse
 const fmtDiags = (ds: readonly ParseDiagnostic[]): string =>
   ds.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n");
 
-// ---- 正例 1：覆盖表完备性（105 条产生式无一遗漏） ---------------------------
-test("覆盖表条目 = 105 条产生式全集（A.8 六条词法元素豁免）", () => {
+// ---- 正例 1：覆盖表完备性（106 条产生式无一遗漏） ---------------------------
+test("覆盖表条目 = 106 条产生式全集（A.8 六条词法元素豁免）", () => {
   const all = new Set(PRODUCTIONS.map((p) => p.name));
-  assert.equal(all.size, 105);
+  assert.equal(all.size, 106);
   const covered = new Set(COVERAGE.map(([n]) => n));
   for (const [name] of COVERAGE) {
     assert.ok(all.has(name), `覆盖表条目 ${name} 不是附录 A 产生式名`);
@@ -185,8 +69,8 @@ test("覆盖表每条产生式均在生成式注册表 covers 中登记", () => 
   }
 });
 
-// ---- 正例 2：覆盖表 99 个片段全部零诊断解析 ---------------------------------
-test("覆盖表 99 个正例片段全部零诊断", () => {
+// ---- 正例 2：覆盖表 100 个片段全部零诊断解析 ---------------------------------
+test("覆盖表 100 个正例片段全部零诊断", () => {
   const failures: string[] = [];
   for (const [name, src] of COVERAGE) {
     const { ast, diagnostics } = parse(src, `<${name}>`);
@@ -258,6 +142,30 @@ test("语料 sample.jni：jenny_decl / jenny_test 双区提取并零诊断解析
   assert.ok(errAssert.kind === "BlueprintAssert" && errAssert.errorType !== null, "第三条断言应为 err(E) 形态");
 });
 
+// ---- 正例 6：.as<T>() / .try_as<T>() 显式转换（C1.4 回填，MVP） --------------
+test("正例：.as/.try_as 解析为 CastExpr；`m.try_as < n` 消歧为比较而非 cast", () => {
+  const src = M(
+    `fn f(x: i64, m: i64, n: i64) -> i64 {\n` +
+      `  val a = x.as<i64>()\n` +
+      `  val b = x.try_as<u8>()?\n` +
+      `  val cmp = m.try_as < n\n` +
+      `  return a\n}`,
+  );
+  const { ast, diagnostics } = parse(src, "<cast>");
+  assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
+  const kinds = countNodeKinds(ast);
+  assert.equal(kinds.get("CastExpr"), 2, "应有 2 个 CastExpr（as + try_as 各一）");
+  const fn = ast.items[0];
+  assert.ok(fn.kind === "FnDecl" && fn.body !== null);
+  const cmpStmt = fn.body.stmts[2];
+  assert.ok(cmpStmt.kind === "ValStmt", "第三句应是 val 绑定");
+  const cmp = cmpStmt.value;
+  assert.ok(
+    cmp.kind === "BinaryExpr" && cmp.op === "<" && cmp.left.kind === "FieldExpr" && cmp.left.name === "try_as",
+    "`m.try_as < n` 应解析为 FieldExpr(try_as) < n 的比较，而非 cast",
+  );
+});
+
 // ---- 反例 1：非法 token 序列 → 带 span 诊断 ----------------------------------
 test("反例：非法 token 序列产出带 span 的诊断", () => {
   const { diagnostics } = parse(M(`fn f( -> i64 {}`), "<bad1>");
@@ -275,6 +183,16 @@ test("反例：val 缺少初始化表达式 → 诊断指向 `=` 之后", () => 
 test("反例：类型位置出现语句关键字 → 诊断", () => {
   const { diagnostics } = parse(M(`fn f(x: return) {}`), "<bad3>");
   assert.ok(diagnostics.length > 0);
+});
+
+test("反例：`.as<>()` 空类型实参 → 诊断", () => {
+  const { diagnostics } = parse(M(`fn f(x: i64) {\n  val v = x.as<>()\n}`), "<bad-cast1>");
+  assert.ok(diagnostics.length > 0, "空类型实参应产出诊断");
+});
+
+test("反例：`.as<i64>` 缺少空实参列表 `()` → 诊断", () => {
+  const { diagnostics } = parse(M(`fn f(x: i64) {\n  val v = x.as<i64>\n}`), "<bad-cast2>");
+  assert.ok(diagnostics.length > 0, "缺少 `()` 应产出诊断");
 });
 
 // ---- 反例 2：错误恢复 —— 多诊断收集，好声明存活 -------------------------------
@@ -301,10 +219,12 @@ test("反例：块内坏语句恢复后，后续语句与块尾值仍解析", ()
 });
 
 // ---- CLI 冒烟：node src/jenny.ts parse（human + --ai-json） ------------------
-test("CLI：parse full_constructs.jn 人类可读输出零诊断退出 0", () => {
+test("CLI：parse full_constructs.jn --allow-vnext 人类可读输出零诊断退出 0", () => {
+  // full_constructs.jn 故意含 deferred 构造（^T{...}/iter fn/dyn/delegate 等）：
+  // 默认门禁下 exit 1 且报 E0109（门禁正反例归 c1_gate），此处走旁路验证纯解析。
   const out = execFileSync(
     process.execPath,
-    [join(compilerDir, "src", "jenny.ts"), "parse", join(corpusDir, "full_constructs.jn")],
+    [join(compilerDir, "src", "jenny.ts"), "parse", join(corpusDir, "full_constructs.jn"), "--allow-vnext"],
     { cwd: compilerDir, encoding: "utf8" },
   );
   assert.ok(out.includes("零诊断通过"), out);

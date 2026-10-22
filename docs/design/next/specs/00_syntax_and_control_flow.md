@@ -480,7 +480,7 @@ ValStmt         = "val" , Pattern , [ ":" , TypeExpr ] , "=" , Expr ;
 VarStmt         = "var" , Ident , [ ":" , TypeExpr ] , "=" , Expr ;
 AssignStmt      = LValue , AssignOp , Expr ;
 AssignOp        = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
-LValue          = Ident , { "." , Ident | "[" , Expr , "]" } ;
+LValue          = ( "self" | Ident ) , { "." , Ident | "[" , Expr , "]" } ;   (* self 基部：C1.4 回填，seed_10 实扫 25+ 处 self.x = v *)
 GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue *)
 ForStmt         = [ Label ] , "for" , [ "own" ] , Ident , [ "," , [ "own" ] , Ident ]
                 , "in" , [ "own" ] , Expr , Block ;
@@ -525,6 +525,7 @@ PostfixOp       = "(" , [ ArgList ] , ")"                (* 调用，含具名�
                 | "." , Ident                            (* 字段 / 方法名 *)
                 | "?." , Ident                           (* 可空链式访问 *)
                 | "?"                                    (* 错误 / 可空传播 *)
+                | "." , ( "as" | "try_as" ) , "<" , TypeExpr , ">" , "(" , ")"  (* 显式标量转换，MVP core/01 §2 强制；C1.4 回填 *)
                 | "." , "await" ;                        (* S2-PATCH-7；deferred，见 next/02 *)
 ArgList         = Arg , { "," , Arg } ;
 Arg             = [ Ident , ":" ] , Expr ;
@@ -603,7 +604,11 @@ Ident           = ( Letter | "_" ) , { Letter | Digit | "_" } ;
 4. ~~ASI 规则②的 `<...>` 与小于号词法不可区分~~ **已裁定（2026-10-21）**：规则②删去 `<...>`，泛型跨行靠逗号续行，词法只跟踪 `(`/`[` 深度——§1.4 已修订；
 5. **多行字符串语法**（C1.2 检出）：全规范未定义。候选方向：① 不支持（现状）；② 反引号模板串；③ 三引号串。涉及 Token 经济学实测，随 vNext 推演裁定；
 6. **EBNF 产生式缺口族**（C1.3 检出）：`AttributeList` 被 `StructDecl`/`FnDecl` 引用但无产生式（解析器按零属性处理）；`DslRule` 无产生式（`@spin dsl` 体暂按原文捕获）；`TypeArgs` 仅导言提及无产生式（复用 `TypePath` 内联 `<TypeList>`）；表达式位置无路径产生式 `a::b::C`（解析器保守新增 `PathExpr` 扩展）；调用泛型实参 `f<T>(x)` 与裸泛型类型表达式 `Vec<i64>` 在表达式位置的归属未定（`Vec < i64 >` 会被解析为比较链）。统一随 vNext 推演裁定后回填 EBNF；
-7. **模式/表达式消歧规则的规范追认**（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；StructInit 在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）。
+7. **模式/表达式消歧规则的规范追认**（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；StructInit 在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；
+8. **蓝图测试的"失败即 panic 解包"惯用法载体**（C1.4 检出）：v1 语料中的后缀 `!` 解包已随文法无此产生式而剥除，但"测试里断言调用成功并取回 Ok 值继续操作"是高频惯用法，当前只能 `catch`/`??` 显式处理，Token 成本高。候选方向：① `jenny_test` 区内允许后缀 `!`（测试专用解包，失败即测试失败）；② `?? panic` 显式化；③ 不提供，保持显式。随 vNext 推演裁定；
+9. **枚举变体记录载荷的尾逗号宽容度**（C1.4 检出）：EBNF 结构体成员无逗号、变体记录载荷必须逗号；解析器当前对变体块尾逗号宽容接受（EBNF 外）。候选：① 严格化报错；② EBNF 追认可选尾逗号。随 vNext 推演裁定。
+
+（已裁定销项（C1.4 回填）：`self` 作 `LValue` 基部——`LValue = ("self" | Ident), {...}` 已修订；`.as<T>()`/`.try_as<T>()` 显式转换——`PostfixOp` 已增补产生式，对接 MVP core/01 §2；模式/表达式位置的 `XxxError.Variant` 点路径——统一迁移为 `::` 路径，表达式位置点路径的语义区分移交 sema 阶段。）
 
 （已裁定销项：`match` 臂分隔符 = `->`；优先级层级矛盾 = 按 EBNF 分层——均为 2026-10-21 编译器重构立项时落锤，见 §5.2 / §1.5 脚注。）
 

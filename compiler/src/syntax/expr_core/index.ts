@@ -1,7 +1,7 @@
 // ============================================================================
 // expr_core —— 表达式主干特性（A.6）：字面量/标识符/路径/分组/元组/数组/
 // 结构体字面量/一元前缀/§1.5 第 3~13 级中缀（is、??、|> 除外，各归其主）/
-// 后缀链（调用/下标/字段）。
+// 后缀链（调用/下标/字段/.as<T>()/.try_as<T>() 显式转换）。
 // ============================================================================
 
 import { makeSpan, mergeSpans } from "../../frontend/span.ts";
@@ -197,6 +197,33 @@ export const feature: SyntaxFeature = {
             // .await（deferred，async_syntax 语料归属；解析本身在 PostfixOp 主干）
             p.next();
             return { kind: "AwaitExpr", inner: left, span: mergeSpans(left.span, t.span) };
+          }
+          // .as<T>() / .try_as<T>() 显式标量转换（MVP，PostfixOp 备选支，C1.4 回填）
+          if (t.value === "as") {
+            // `as` 是 §1.2 保留字，不可作字段名：直接 commit，序列不干净即诊断
+            p.next();
+            p.expect("<", "`.as<` 类型实参起始 `<`");
+            const toType = p.parseTypeExpr();
+            p.expect(">", "类型实参列表闭合 `>`");
+            p.expect("(", "`.as<T>()` 的空实参列表 `()`");
+            const close = p.expect(")");
+            return { kind: "CastExpr", target: left, toType, checked: false, span: mergeSpans(left.span, close.span) };
+          }
+          if (t.value === "try_as") {
+            // `try_as` 是 ident，`x.try_as < y`（字段访问 + 比较）合法：
+            // 回溯尝试，仅当 `< TypeExpr > ( )` 干净解析才采纳 cast，否则回落 FieldExpr
+            const mark = p.mark();
+            try {
+              p.next();
+              p.expect("<");
+              const toType = p.parseTypeExpr();
+              p.expect(">");
+              p.expect("(");
+              const close = p.expect(")");
+              return { kind: "CastExpr", target: left, toType, checked: true, span: mergeSpans(left.span, close.span) };
+            } catch {
+              p.reset(mark); // 非 cast 形态：回落字段访问，`<` 交给中缀比较
+            }
           }
           if (t.kind !== "ident") {
             p.error(`\`.\` 后期望字段/方法名，得到 \`${t.value}\``, t.span);

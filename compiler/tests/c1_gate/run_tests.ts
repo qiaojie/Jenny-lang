@@ -1,0 +1,163 @@
+// ============================================================================
+// C1 准出验收（C1.4 收官）：node tests/c1_gate/run_tests.ts
+// ① seed_10 全 20 文件解析零诊断（默认门禁 = parse + feature_gate 双双干净）
+// ② 往返恒等：corpus + seed_10 全部文件 parse(print(ast)) ≡ ast（结构等价）
+// ③ 门禁正反例：deferred 构造报 E0109 且 fix_recipe 非空；MVP 近邻构造不误报
+// ④ grammar-check exit 0
+// 零依赖（node:assert / node:child_process 内置），Node v24 原生 TS 直接运行。
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { printModule, astEquivalent } from "../../src/frontend/ast_printer.ts";
+import { extractSegments } from "../../src/frontend/fence_extractor.ts";
+import { E0109, featureGate, validateGateRules } from "../../src/frontend/feature_gate.ts";
+import { lex } from "../../src/frontend/lexer.ts";
+import { parseTokens } from "../../src/frontend/rd_parser.ts";
+import type { ModuleFile } from "../../src/frontend/surface_ast.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const compilerDir = join(here, "..", "..");
+const repoDir = join(compilerDir, "..");
+const seedDir = join(repoDir, "benchmarks", "seed_10");
+const corpusDir = join(compilerDir, "tests", "parser", "corpus");
+
+let passed = 0;
+function test(name: string, fn: () => void): void {
+  fn();
+  passed += 1;
+  console.log(`ok ${passed} - ${name}`);
+}
+
+/** 文件 → 段列表（含 fence 提取），每段独立 lex+parse */
+function parseFileSegments(file: string): { seg: string; ast: ModuleFile; problems: string[] }[] {
+  const src = readFileSync(file, "utf8");
+  const { segments, diagnostics: fenceDiags } = extractSegments(src, file);
+  assert.deepEqual(fenceDiags, [], `${file} 围栏提取诊断`);
+  return segments.map((s) => {
+    const lr = lex(s.code, file);
+    const pr = parseTokens(lr.tokens, file);
+    const problems = [
+      ...lr.diagnostics.map((d) => `[词法] ${d.message} @${d.span.startLine + s.lineOffset - 1}`),
+      ...pr.diagnostics.map((d) => `${d.message} @${d.span.startLine + s.lineOffset - 1}:${d.span.startCol}`),
+    ];
+    return { seg: s.fenceKind, ast: pr.file, problems };
+  });
+}
+
+const seed10Files = readdirSync(seedDir)
+  .flatMap((d) => [join(seedDir, d, `${d.slice(4)}.jn`), join(seedDir, d, `${d.slice(4)}.jni`)])
+  .filter((f) => {
+    try {
+      readFileSync(f);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+const corpusFiles = ["full_constructs.jn", "sample.jni"].map((f) => join(corpusDir, f));
+const lexerCorpus = join(compilerDir, "tests", "lexer", "corpus", "mvp_sample.jn");
+
+// ---- ① seed_10 全 20 文件解析零诊断（默认门禁） -------------------------------
+test("① seed_10 全 20 文件：解析零诊断且门禁零 E0109", () => {
+  assert.equal(seed10Files.length, 20, `seed_10 应有 20 个 .jn/.jni，实际 ${seed10Files.length}`);
+  const failures: string[] = [];
+  for (const f of seed10Files) {
+    for (const { seg, ast, problems } of parseFileSegments(f)) {
+      if (problems.length > 0) failures.push(`${f}#${seg}:\n  ${problems.join("\n  ")}`);
+      const gate = featureGate(ast);
+      if (gate.length > 0) {
+        failures.push(`${f}#${seg}: 门禁命中 vnext ${gate.map((g) => g.production).join(",")}（seed_10 是 MVP 基线语料，不应含 deferred 构造）`);
+      }
+    }
+  }
+  assert.deepEqual(failures, [], failures.join("\n"));
+});
+
+// ---- ② 往返恒等：corpus + seed_10 全部文件 parse(print(ast)) ≡ ast ----------
+test("② 往返恒等：corpus + seed_10 全部文件/段 parse(print(ast)) ≡ ast", () => {
+  const targets = [...corpusFiles, lexerCorpus, ...seed10Files];
+  let total = 0;
+  const failures: string[] = [];
+  for (const f of targets) {
+    for (const { seg, ast, problems } of parseFileSegments(f)) {
+      total += 1;
+      const label = `${f}#${seg}`;
+      if (problems.length > 0) {
+        failures.push(`${label} 首遍解析即有诊断：${problems[0]}`);
+        continue;
+      }
+      const printed = printModule(ast);
+      const lr2 = lex(printed, `${label}（打印）`);
+      const pr2 = parseTokens(lr2.tokens, `${label}（打印）`);
+      if (lr2.diagnostics.length + pr2.diagnostics.length > 0) {
+        failures.push(`${label} 回读诊断：${[...lr2.diagnostics, ...pr2.diagnostics][0].message}`);
+        continue;
+      }
+      if (!astEquivalent(ast, pr2.file)) failures.push(`${label} 结构不等价`);
+    }
+  }
+  console.log(`  往返恒等实测：${total - failures.length}/${total} 段通过`);
+  assert.deepEqual(failures, [], failures.join("\n"));
+});
+
+// ---- ③ 门禁正反例 -----------------------------------------------------------
+const M = (body: string) => `module t\n${body}\n`;
+const GATE_NEGATIVES: ReadonlyArray<readonly [string, string, string]> = [
+  // [用例名, 源码, 命中的产生式]
+  ["^T{...} 托管堆分配", M(`fn f() {\n  val p = ^Point { x: 1 }\n}`), "AllocLiteral"],
+  [".await 后缀", M(`fn f() {\n  val v = task.await\n}`), "PostfixOp"],
+  ["iter fn 声明", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "FnHeader"],
+  ["yield 语句", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "YieldStmt"],
+  ["fn[own x] 捕获", M(`fn f() {\n  val cl = fn[own x]() => 1\n}`), "CaptureItem"],
+  ["dyn T 类型", M(`fn f(d: dyn Show) {}`), "BaseType"],
+  ["weak ^T 类型", M(`fn f(w: weak ^Node) {}`), "BaseType"],
+  ["*in(arena) 分配", M(`fn f() {\n  val p = *in(arena) Node { v: 0 }\n}`), "AllocLiteral"],
+  ["*in(arena) 类型", M(`fn f(p: *in(arena) Node) {}`), "BaseType"],
+  ["delegate 委托", M(`struct S {\n  inner: R\n  delegate Read to self.inner\n}`), "DelegateClause"],
+];
+
+test("③ 门禁反例：10 条 deferred 构造各报 E0109 且 fix_recipe 非空", () => {
+  for (const [name, src, production] of GATE_NEGATIVES) {
+    const pr = parseTokens(lex(src, `<${name}>`).tokens, `<${name}>`);
+    assert.deepEqual(pr.diagnostics, [], `${name} 应可解析（门禁 ≠ 语法错误）`);
+    const gate = featureGate(pr.file);
+    const hit = gate.find((g) => g.production === production);
+    assert.ok(hit, `${name} 应命中产生式 ${production} 的门禁规则`);
+    assert.equal(hit.code, E0109);
+    assert.ok(hit.fixRecipe.length > 0, `${name} fix_recipe 不得为空`);
+    assert.ok(hit.message.length > 0 && hit.span.startLine >= 1, `${name} 须附原因与凶案现场 span`);
+  }
+});
+
+test("③ 门禁正例：MVP 近邻构造不误报（*T{...} / fn[x] / mut 捕获 / 栈闭包 / 裸错误签名）", () => {
+  const src = M(
+    `fn f(p: *Node, n: i64) -> i64! {\n` +
+      `  val heap = *Node { v: 0 }\n` +
+      `  val a = fn[x](y: i64) => x + y\n` +
+      `  val b = fn[mut z]() {\n    z += 1\n  }\n` +
+      `  val r0 = g(n)?\n` +
+      `  return r0\n}`,
+  );
+  const pr = parseTokens(lex(src, "<mvp>").tokens, "<mvp>");
+  assert.deepEqual(pr.diagnostics, []);
+  assert.deepEqual(featureGate(pr.file), [], "MVP 构造不得触发 E0109");
+});
+
+test("③ 门禁规则自洽：production 全在 FEATURE_TIERS 且 vnext 产生式全覆盖", () => {
+  assert.deepEqual(validateGateRules(), []);
+});
+
+// ---- ④ grammar-check exit 0 --------------------------------------------------
+test("④ grammar-check 退出码 0（四方一致 + 注册表交叉校验）", () => {
+  const out = execFileSync(process.execPath, [join(compilerDir, "src", "jenny.ts"), "grammar-check"], {
+    cwd: compilerDir,
+    encoding: "utf8",
+  });
+  assert.ok(out.includes("零漂移"), out);
+});
+
+console.log(`\n${passed} 个准出用例全部通过。`);

@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
 import { extractSegments, type CodeSegment } from "./frontend/fence_extractor.ts";
 import { lex } from "./frontend/lexer.ts";
-import { parseTokens, type ParseDiagnostic } from "./frontend/rd_parser.ts";
+import { parseTokens } from "./frontend/rd_parser.ts";
+import { featureGate } from "./frontend/feature_gate.ts";
 import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { renderSpan, makeSpan, type SourceSpan } from "./frontend/span.ts";
 
@@ -19,7 +20,8 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
   node src/jenny.ts grammar-check   四方一致性校验（EBNF ↔ 关键字表 ↔ 优先级表 ↔ 生成物）
                                     + 注册表 covers 交叉校验；漂移或缺失即非零退出
   node src/jenny.ts parse <file>    解析单个 .jn / .jni（jenny_decl/jenny_test 双区），
-                                    打印 AST 摘要与诊断；--ai-json 输出机器可读 JSON
+                                    打印 AST 摘要与诊断；--ai-json 输出机器可读 JSON；
+                                    默认启用 deferred 门禁（E0109），--allow-vnext 旁路
   node src/jenny.ts help            打印本说明
 `;
 
@@ -27,10 +29,17 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 // parse 子命令
 // ---------------------------------------------------------------------------
 
+interface CliDiagnostic {
+  readonly message: string;
+  readonly span: SourceSpan;
+  readonly code: string | null; // E0109 等门禁码；语法诊断 null
+  readonly fixRecipe: string | null;
+}
+
 interface SegmentOutcome {
   readonly segment: CodeSegment;
   readonly ast: ModuleFile;
-  readonly diagnostics: readonly ParseDiagnostic[];
+  readonly diagnostics: readonly CliDiagnostic[];
 }
 
 /** 段内 span → 原文件 span（行号加 lineOffset - 1） */
@@ -58,8 +67,9 @@ function declSummary(ast: ModuleFile): string {
 function cmdParse(args: string[]): number {
   const file = args.find((a) => !a.startsWith("--"));
   const aiJson = args.includes("--ai-json");
+  const allowVnext = args.includes("--allow-vnext");
   if (!file) {
-    console.error("用法：node src/jenny.ts parse <file.jn|.jni> [--ai-json]");
+    console.error("用法：node src/jenny.ts parse <file.jn|.jni> [--ai-json] [--allow-vnext]");
     return 1;
   }
   const src = readFileSync(file, "utf8");
@@ -69,10 +79,25 @@ function cmdParse(args: string[]): number {
   const outcomes: SegmentOutcome[] = segments.map((segment) => {
     const lexed = lex(segment.code, file);
     const parsed = parseTokens(lexed.tokens, file);
-    const diagnostics: ParseDiagnostic[] = [
-      ...lexed.diagnostics.map((d) => ({ message: `[词法] ${d.message}`, span: d.span })),
-      ...parsed.diagnostics,
+    const diagnostics: CliDiagnostic[] = [
+      ...lexed.diagnostics.map((d) => ({
+        message: `[词法] ${d.message}`,
+        span: d.span,
+        code: null,
+        fixRecipe: null,
+      })),
+      ...parsed.diagnostics.map((d) => ({ message: d.message, span: d.span, code: null, fixRecipe: null })),
     ];
+    if (!allowVnext) {
+      for (const g of featureGate(parsed.file)) {
+        diagnostics.push({
+          message: `[${g.code}] ${g.message}`,
+          span: g.span,
+          code: g.code,
+          fixRecipe: g.fixRecipe,
+        });
+      }
+    }
     return { segment, ast: parsed.file, diagnostics };
   });
 
@@ -92,6 +117,8 @@ function cmdParse(args: string[]): number {
             nodeKinds: Object.fromEntries(countNodeKinds(o.ast)),
             diagnostics: o.diagnostics.map((d) => ({
               message: d.message,
+              code: d.code,
+              fixRecipe: d.fixRecipe,
               span: toFileSpan(d.span, o.segment),
             })),
           })),
@@ -116,6 +143,7 @@ function cmdParse(args: string[]): number {
     for (const d of o.diagnostics) {
       const span = toFileSpan(d.span, o.segment);
       console.error(renderSpan(srcLines, span, d.message));
+      if (d.fixRecipe !== null) console.error(`  = 修复建议：${d.fixRecipe}`);
     }
   }
   if (totalDiags === 0) {

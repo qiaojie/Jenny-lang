@@ -7,23 +7,23 @@
 1. **零动态分配**：内部采用固定长度数组 `[8]i32` 内联存储，读写指针通过模运算回绕。
 2. **结构不变量 (`invariant`)**：当前元素数量 `len` 永远不超过固定容量 `capacity`（即 `8`），且 `head` 与 `tail` 索引始终位于 `[0, capacity)` 区间内。
 3. **契约防线**：
-   - 写入 (`push`) 前若缓冲区已满，直接通过前置契约 `requires ... else RingError.Full` 拦截并返回确定性错误；成功后置契约保证 `self.len == old(self.len) + 1`。
-   - 读取 (`pop`) 前若缓冲区为空，通过前置契约 `requires ... else RingError.Empty` 拦截；成功后置契约保证 `self.len == old(self.len) - 1`。
+   - 写入 (`push`) 前若缓冲区已满，直接通过前置契约 `requires ... else RingError::Full` 拦截并返回确定性错误；成功后置契约保证 `self.len == old(self.len) + 1`。
+   - 读取 (`pop`) 前若缓冲区为空，通过前置契约 `requires ... else RingError::Empty` 拦截；成功后置契约保证 `self.len == old(self.len) - 1`。
 
 ```jenny
 module ring_buffer
 
-pub enum RingError {
+pub error RingError {
     Full,
     Empty,
 }
 
 pub struct RingBuffer {
-    pub data: [8]i32,
-    pub head: usize = 0,
-    pub tail: usize = 0,
-    pub len: usize = 0,
-    pub capacity: usize = 8,
+    pub data: [8]i32
+    pub head: i64 = 0
+    pub tail: i64 = 0
+    pub len: i64 = 0
+    pub capacity: i64 = 8
 
     invariant {
         self.capacity == 8
@@ -44,54 +44,54 @@ impl RingBuffer {
     pub fn is_full(self) -> bool
         ensures result == (self.len == self.capacity)
 
-    pub fn push(mut self, val: i32) -> void ! RingError
-        requires self.len < self.capacity else RingError.Full
+    pub fn push(mut self, value: i32) -> void ! RingError
+        requires self.len < self.capacity else RingError::Full
         ensures self.len == old(self.len) + 1
 
     pub fn pop(mut self) -> i32 ! RingError
-        requires self.len > 0 else RingError.Empty
+        requires self.len > 0 else RingError::Empty
         ensures self.len == old(self.len) - 1
 
     pub fn peek(self) -> i32 ! RingError
-        requires self.len > 0 else RingError.Empty
+        requires self.len > 0 else RingError::Empty
         ensures self.len == old(self.len)
 }
 
-@example("EX-B01-01: normal push, peek, pop and wrap-around") {
+test "EX-B01-01: normal push, peek, pop and wrap-around" {
     var rb = RingBuffer.new()
     assert(rb.is_empty())
 
-    rb.push(10)!
-    rb.push(20)!
-    rb.push(30)!
+    rb.push(10)
+    rb.push(20)
+    rb.push(30)
     assert(rb.len == 3)
-    assert(rb.peek()! == 10)
+    assert(rb.peek() == 10)
 
-    val first = rb.pop()!
+    val first = rb.pop()
     assert(first == 10)
     assert(rb.len == 2)
 
-    val second = rb.pop()!
-    val third = rb.pop()!
+    val second = rb.pop()
+    val third = rb.pop()
     assert(second == 20)
     assert(third == 30)
     assert(rb.is_empty())
 }
 
-@example("EX-B01-02: boundary conditions Full and Empty errors") {
+test "EX-B01-02: boundary conditions Full and Empty errors" {
     var rb = RingBuffer.new()
     val empty_res = rb.pop()
-    assert(empty_res is RingError.Empty)
+    assert(empty_res is RingError::Empty)
 
     var i: i32 = 0
     while i < 8 {
-        rb.push(i * 10)!
+        rb.push(i * 10)
         i += 1
     }
     assert(rb.is_full())
 
     val full_res = rb.push(999)
-    assert(full_res is RingError.Full)
+    assert(full_res is RingError::Full)
     assert(rb.len == 8)
 }
 ```

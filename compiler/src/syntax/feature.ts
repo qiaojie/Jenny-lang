@@ -61,6 +61,26 @@ export type OwnershipHandler = (node: Expr | Stmt | TopDecl, ctx: unknown) => un
 export type CodegenHandler = (node: unknown, ctx: unknown) => unknown;
 
 // ---------------------------------------------------------------------------
+// deferred 门禁规则（C1.4 feature_gate 的数据源）
+// ---------------------------------------------------------------------------
+
+/**
+ * 门禁规则：命中即报 E0109_DEFERRED_FEATURE_NOT_IN_MVP。
+ * 规则声明在**拥有该构造的特性模块内**（新增 deferred 特性 = 新模块自带
+ * gate 数据，feature_gate.ts 0 行改动）。`production` 必须是附录 A 产生式名
+ * （tier 以语法表 FEATURE_TIERS 交叉校验）；整产生式 deferred（如 YieldStmt）
+ * 省略 matches，产生式内子形态 deferred（如 AllocLiteral 的 `^` 轨道）用
+ * matches 判别。
+ */
+export interface GateRule {
+  readonly nodeKind: string; // Surface AST 节点 kind
+  readonly matches?: (node: unknown) => boolean; // 缺省 = 该 kind 全部命中
+  readonly production: string; // 附录 A 产生式名
+  readonly reason: string; // 一句话原因（诊断正文）
+  readonly fixRecipe: string; // MVP 替代写法 / deferred 状态说明
+}
+
+// ---------------------------------------------------------------------------
 // 特性契约
 // ---------------------------------------------------------------------------
 
@@ -75,6 +95,7 @@ export interface SyntaxFeature {
   };
   readonly declParser?: Readonly<Record<string, DeclParseHandler>>; // 顶层声明（按首关键字分发）
   readonly stmtParser?: Readonly<Record<string, StmtParseHandler>>; // 语句（按首关键字分发）
+  readonly gate?: readonly GateRule[]; // deferred 门禁规则（feature_gate 数据源）
   readonly desugar?: DesugarHandler; // Surface → Core 映射
   readonly typecheck?: TypeCheckHandler; // sema 分支
   readonly ownership?: OwnershipHandler; // verify 分支

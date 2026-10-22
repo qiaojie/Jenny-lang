@@ -1,22 +1,22 @@
 module storage_decorator
 
 impl TrackedStorage {
-    pub fn new(quota_bytes: usize) -> TrackedStorage ! StorageError {
+    pub fn new(quota_bytes: i64) -> TrackedStorage ! StorageError {
         return TrackedStorage {
             quota_bytes: quota_bytes,
             used_bytes: 0,
             read_ops: 0,
-            write_ops: 0,
+            write_ops: 0
         }
     }
 
-    pub fn write_block(mut self, payload_bytes: usize) -> usize ! StorageError {
+    pub fn write_block(mut self, payload_bytes: i64) -> i64 ! StorageError {
         self.used_bytes += payload_bytes
         self.write_ops += 1
         return self.used_bytes
     }
 
-    pub fn read_block(mut self) -> usize {
+    pub fn read_block(mut self) -> i64 {
         self.read_ops += 1
         return self.used_bytes
     }

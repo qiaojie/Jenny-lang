@@ -7,10 +7,10 @@ pub fn parse_request(
     content_length: i64
 ) -> HttpRequest ! ParseError {
     guard raw_path.len > 0 else {
-        raise ParseError.MissingPath
+        raise ParseError::MissingPath
     }
     guard version_minor == 0 || version_minor == 1 else {
-        raise ParseError.InvalidVersion
+        raise ParseError::InvalidVersion
     }
     val ver_str = if version_minor == 1 { "HTTP/1.1" } else { "HTTP/1.0" }
     val ka = version_minor == 1
@@ -19,7 +19,7 @@ pub fn parse_request(
         path: raw_path,
         version: ver_str,
         content_length: content_length,
-        keep_alive: ka,
+        keep_alive: ka
     }
 }
 

@@ -6,6 +6,7 @@
 import { mergeSpans } from "../../frontend/span.ts";
 import type { Parser } from "../../frontend/rd_parser.ts";
 import type {
+  Expr,
   FieldDecl,
   ImplMember,
   StructMember,
@@ -171,8 +172,21 @@ function parseStructDecl(p: Parser, vis: Visibility | null): TopDecl {
     if (p.at("}")) break;
     if (p.at("invariant")) {
       const inv = p.next();
-      const expr = p.parseExpr(0);
-      members.push({ kind: "InvariantClause", expr, span: mergeSpans(inv.span, expr.span) });
+      if (p.at("{")) {
+        // InvariantBlock：invariant { expr ... }（各表达式之合取，C1.4 裁定）
+        p.next();
+        const exprs: Expr[] = [];
+        for (;;) {
+          p.skipSemis();
+          if (p.at("}")) break;
+          exprs.push(p.parseExpr(0));
+        }
+        const close = p.expect("}");
+        members.push({ kind: "InvariantBlock", exprs, span: mergeSpans(inv.span, close.span) });
+      } else {
+        const expr = p.parseExpr(0);
+        members.push({ kind: "InvariantClause", expr, span: mergeSpans(inv.span, expr.span) });
+      }
     } else if (p.at("delegate")) {
       members.push(parseDelegateClause(p));
     } else {
@@ -259,7 +273,7 @@ export const feature: SyntaxFeature = {
   covers: [
     "ModuleFile", "ModuleDecl", "ModulePath", "ImportDecl", "IdentList", "TopLevelDecl",
     "Visibility", "ErrorDecl", "ErrorVariant", "EnumDecl", "EnumVariant", "StructDecl",
-    "FieldDecl", "FieldList", "InvariantClause", "DelegateClause", "TraitDecl",
+    "FieldDecl", "FieldList", "InvariantClause", "InvariantBlock", "DelegateClause", "TraitDecl",
     "AssocTypeDecl", "TraitMethodDecl", "ImplDecl",
   ],
   declParser: {
@@ -273,5 +287,13 @@ export const feature: SyntaxFeature = {
     trait: (p, vis) => parseTraitDecl(p, vis),
     impl: (p) => parseImplDecl(p),
   },
+  gate: [
+    {
+      nodeKind: "DelegateClause",
+      production: "DelegateClause",
+      reason: "`delegate T to self.x` 委托 deferred（随 next/01 卷回归，附录 B.3）",
+      fixRecipe: "MVP 替代：在 impl 块中手写转发方法",
+    },
+  ],
   corpusDir: "tests/parser/corpus",
 };

@@ -1,7 +1,7 @@
 // ============================================================================
 // surface_ast —— Surface AST 节点类型全集（C1.3）
 // 判别联合：kind 字符串字面量 + 每节点携带 SourceSpan；覆盖附录 A 全部
-// 105 条产生式的构造。deferred 构造（^T / .await / iter fn / dyn / *fn 等）
+// 106 条产生式的构造。deferred 构造（^T / .await / iter fn / dyn / *fn 等）
 // 同样建模——可解析，门禁拦截归 feature_gate（C1.4）。
 // ============================================================================
 
@@ -113,6 +113,7 @@ export type Expr =
   | OptChainExpr
   | PropagateExpr
   | AwaitExpr
+  | CastExpr
   | PipeExpr
   | CatchExpr
   | IfExpr
@@ -214,6 +215,13 @@ export interface PropagateExpr extends Node {
 export interface AwaitExpr extends Node {
   readonly kind: "AwaitExpr"; // expr.await（deferred）
   readonly inner: Expr;
+}
+/** x.as<T>()（checked=false，强制）/ x.try_as<T>()（checked=true，可失败）：显式标量转换（C1.4 回填，MVP） */
+export interface CastExpr extends Node {
+  readonly kind: "CastExpr";
+  readonly target: Expr;
+  readonly toType: TypeExpr;
+  readonly checked: boolean; // true = try_as，false = as
 }
 export interface PipeArg extends Node {
   readonly kind: "PipeArg";
@@ -519,12 +527,16 @@ export interface InvariantClause extends Node {
   readonly kind: "InvariantClause"; // invariant expr
   readonly expr: Expr;
 }
+export interface InvariantBlock extends Node {
+  readonly kind: "InvariantBlock"; // invariant { expr ... }（各表达式之合取）
+  readonly exprs: readonly Expr[];
+}
 export interface DelegateClause extends Node {
   readonly kind: "DelegateClause"; // delegate T to self.x（deferred）
   readonly target: TypeName;
   readonly member: string;
 }
-export type StructMember = FieldDecl | InvariantClause | DelegateClause;
+export type StructMember = FieldDecl | InvariantClause | InvariantBlock | DelegateClause;
 export interface StructDecl extends Node {
   readonly kind: "StructDecl";
   readonly vis: Visibility | null;

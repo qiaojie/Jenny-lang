@@ -16,7 +16,9 @@ function expectSpin(p: Parser, at: ReturnType<Parser["peek"]>): void {
   void at;
 }
 
-/** DslRule 无产生式（规范缺口）：配对花括号内原文捕获 */
+/** DslRule 无产生式（规范缺口）：配对花括号内原文捕获。
+ *  ASI 注入的 semi 是词法噪声而非 dsl 内容，过滤之（否则 Printer 往返
+ *  每轮多出一圈边界分号，rulesRaw 不稳定）。 */
 function captureRawBlock(p: Parser): string {
   p.expect("{");
   let depth = 1;
@@ -24,6 +26,7 @@ function captureRawBlock(p: Parser): string {
   for (;;) {
     const t = p.next();
     if (t.kind === "eof") p.error("未闭合的 @spin dsl 块", t.span);
+    if (t.kind === "semi") continue;
     if (t.value === "{") depth += 1;
     if (t.value === "}") {
       depth -= 1;

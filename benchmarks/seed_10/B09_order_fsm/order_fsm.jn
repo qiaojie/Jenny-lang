@@ -6,7 +6,7 @@ impl OrderStateMachine {
             order_id: order_id,
             state: 0,
             version: 1,
-            paid_cents: 0,
+            paid_cents: 0
         }
     }
 

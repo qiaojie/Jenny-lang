@@ -9,7 +9,7 @@ impl CacheSlot {
             expires_at_ms: exp,
             last_access_ms: now_ms,
             hits: 0,
-            misses: 0,
+            misses: 0
         }
     }
 

@@ -122,5 +122,41 @@ export const feature: SyntaxFeature = {
       "^": caretNud,
     },
   },
+  gate: [
+    {
+      nodeKind: "AllocLiteralExpr",
+      matches: (n) => (n as { track: string }).track === "^",
+      production: "AllocLiteral",
+      reason: "`^T{...}` 托管堆分配 deferred（随 next/03 GC 卷回归）",
+      fixRecipe: "MVP 替代：`*T{...}` 原生独占堆分配",
+    },
+    {
+      nodeKind: "AllocLiteralExpr",
+      matches: (n) => (n as { arena: string | null }).arena !== null,
+      production: "AllocLiteral",
+      reason: "`*in(arena)` 区域分配 deferred",
+      fixRecipe: "MVP 替代：`*T{...}` 原生独占堆分配",
+    },
+    {
+      nodeKind: "ClosureExpr",
+      matches: (n) => {
+        const c = n as { track: string | null; arena: string | null };
+        return c.track !== null || c.arena !== null;
+      },
+      production: "ClosureExpr",
+      reason: "`*fn` / `^fn` / `*in(arena) fn` 闭包轨道 deferred（§6.3 三轨 ABI 未推演）",
+      fixRecipe: "MVP 替代：栈闭包 `fn[...](...) => ...`",
+    },
+    {
+      nodeKind: "CaptureItem",
+      matches: (n) => {
+        const mode = (n as { mode: string | null }).mode;
+        return mode === "own" || mode === "copy";
+      },
+      production: "CaptureItem",
+      reason: "`own` / `copy` 捕获 deferred（§6.1 脚注，附录 B.3）",
+      fixRecipe: "MVP 替代：默认借用捕获（`fn[x]`）或 `mut` 捕获",
+    },
+  ],
   corpusDir: "tests/parser/corpus",
 };
