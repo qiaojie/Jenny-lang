@@ -70,7 +70,7 @@
 - **规范改动**：
   1. core/03 §3.2 禁令名单扩到**根之下会释放/覆盖视图所指向存储的位置写入**：`box.ptr = null`、`box.ptr = other`、`box.ptr.take()` 等在 `Live(v)` 内报 E0202（例 7 修法一）。
   2. core/02 §4.3 产生点补窄化锁：`if p != null` / `guard p != null` / `p?.` 在窄化区域（then 分支体 / guard 延续 / `?.` 链内）锁住被窄化位置，机制与路径宿主锁同一条（R4）。
-  3. core/02 §2.2 死槽澄清两句（R1）：置 NULL 仅适用于 `Moved` 死槽（Alive 绑定只有出口析构一个动作）；该动作不得早于任何 Origin 含该绑定的视图的 `Live`（E0202 已蕴含，写明即可）。
+  3. core/02 §2.2 死槽澄清三句（R1 + I1 衔接修正）：(a) 置 NULL 仅适用于 `Moved` 死槽，**时机 = 移交点（不晚于其后第一个分配安全点）**——`own` 移交即词法末次使用，满足"不得提前"；Alive 绑定只有出口析构一个动作，无置 NULL；(b) 该动作不得早于任何 Origin 含该绑定的视图的 `Live`（E0202 已蕴含，写明即可）；(c) 严禁读成"Moved 槽留到出口才置 NULL"——GC 影子帧语义下旧槽残留指针会被追踪，而新主可能已释放对象（追踪已释放指针 = 崩溃），vNext 03 §3.1.1 的正确性依赖移交点置 NULL。
   4. core/03 §3.2 或 02 §3.2 补出口时序一句（原例 9）：块出口先结束相关视图的 `Live`，再析构源。
 - **验证**：`field_bool`（反）、`field_pattern`（反，机制已覆盖转门禁）、`ends_together`（正）。
 
@@ -101,6 +101,7 @@
 5. **`format()`**：沿链从外到内打印每层变体名 + 标量；空槽按 F4"载荷已取"渲染。
 6. **诊断码归属（已落锤 2026-10-22）**：新立 **`E0218_ERROR_PARENT_CHAIN_VIOLATION`** 聚合 parent 链声明形错误——编译器强制检查：变体至多一个名为 `parent` 的字段、`parent` 字段类型必须是 `AnyError` 或具名 `error`（写死字段名 `parent`，别的名字不成链、不享受节点布局）；兄弟标量超 8B 仍归 `E0217`；`parent` 缺 `own` 归 `E0211`；`parent: str` 归类型错误 + `E0203`。
 7. 附录 A 登记裁决；附录 B 补一句：`ErrorTrace` 回归时与 parent 链在 `format()` 汇合打印，两者正交。
+8. **GC 衔接条款（I2）**：含 `parent` 变体的错误类型传递性含 `AnyError`（其载荷可能是 `^T`）→ 该错误类型 **`GcTrace` = true**；`catch` 持有的此类错误值按复合根登记（或等效追踪通道），节点内 `AnyError` 载荷纳入 `trace_fn` 穿透；`drop_payload_fn` 沿链递归析构与追踪路径同构。vNext 03 §7 错误载荷段与 dry-run 场景 5 须扩展覆盖 parent 链（见 §5 衔接评估）。
 
 ### 2.3 编译器实现位置（归 C4）
 
@@ -144,7 +145,32 @@ F9（物理层传参）──→ 文本先行，C5 codegen 实测回填
 3. **parent 链提案 §6 剩余开放点**：~~字段名写死 `parent`（已落锤）~~、~~`into_parent` 进合成方法（已落锤——拆链唯一通道，设计意图见 §2.2 第 4 条）~~、`format` 文案（留 C4 实现时定）。
 4. **E0214 扩展的诊断文案分档**：原义（自定义 drop 类型）与扩展义（无 drop 类型的非空 UniqueMove 字段）共用一码分两档文案，还是新立一码（本方案建议共用 E0214 分档，避免码膨胀）。
 
-## 5. 明确不做
+## 5. 与 vNext 托管堆（next/03）衔接评估（2026-10-22）
+
+对 F1–F9 + parent 链逐项核对 [`../design/next/specs/03_gc_and_managed_heap.md`](../design/next/specs/03_gc_and_managed_heap.md) 后的结论：**衔接成立，3 个问题已处理**（I1 修 F8 措辞、I2 补 parent 链 GC 条款、I3 登记 SlotBuf）。
+
+**天然吻合的触点**：
+
+| 修复项 | vNext 03 对应 | 关系 |
+| :--- | :--- | :--- |
+| F1 结构性活位置禁令 | §9 第 5 条 `E0208`（禁对 `^T` 内 `*U` 字段 own 移出） | F1 是 E0208 的泛化；豁免 (a)（drop 体内）承接 `finalize_fn` 级联释放 |
+| F1 字段覆写三步 | §4.2 写屏障次序铁律（先入度后 release） | 同一次序纪律，落地后两套机制同源 |
+| F2 元素三分流（SharedValue → retain） | §4.1 新别名织入（影子槽 + `root_rc++`）、§8.4 提取即词法根 | `Vec<^Node>` 的 `v[i]` retain 语义一致 |
+| F3 解包三分流 | §1.1 `^T?` 空位 `0x0`、§2.2 词法根纪律 | `^T` 归 SharedValue 分支（retain），消费型 `own` = 零计数易主 |
+| F8 路径冻结 / 窄化锁 | §8.5 E0215 只读放宽开放问题 | F8 的路径级锁正是 §8.5 放宽所需机制，正向铺路 |
+| F6 构造显式 own | §4.2 写屏障触发点含字面量初始化 | 互不干扰；`^T` 字段 SharedValue 走 retain |
+| String 三态 | §7"String 按位语义保留" | 不受影响 |
+| parent 链 16B ABI / `into_parent` | §7 错误载荷段 | 错误链为原生 `*T`，无 GC 依赖 |
+
+**已处理的 3 个问题**：
+
+1. **I1（F8 措辞修正，见 F8 第 3 条）**：Moved 死槽置 NULL 时机 = 移交点，严禁读成"出口同一动作"——影子帧语义下残留指针会被 GC 追踪，而新主可能已释放对象。
+2. **I2（parent 链 GC 条款，见 §2.2 第 8 条）**：`ErrorNode` 内 `AnyError` 载荷可能是 `^T` → 含 parent 变体的错误类型 `GcTrace = true`，catch 绑定按复合根登记；GC 卷 §7 与 dry-run 场景 5 须扩展覆盖。
+3. **I3（SlotBuf 登记）**：`SlotBuf<^U>` 为 GcTrace 复合体，GC 卷 §7 规则 5 白盒容器清单须补 `SlotBuf`（trace_fn 遍历占用槽位）。
+
+**遗留观察项（不阻塞）**：`^T` 归 SharedValue 后，F1 的部分移出禁令对它不适用（`val y = obj.field` 是 retain 拷贝，无移出问题）——衔接自然，但规范落地时要在 F1 小节写明"本禁令只约束 UniqueMove 位置"。
+
+## 6. 明确不做
 
 - 不恢复 Tier-2 / `ErrorTrace` / 纤程暂存环；不引入托管指针或 GC 依赖。
 - 不改 16B 错误 ABI、不改 `?` 的传播语义（不自动包 parent）。

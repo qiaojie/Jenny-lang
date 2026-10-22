@@ -504,6 +504,8 @@ static void jn_gc_visit_slot(void** slot_addr) {
 
 **`pub error` 载荷中的 `^T`**：错误值经 `raise`/`?` 以 `own` 语义冒泡（Tier-1 ≤ 8B 寄存器直传裸指针；更大载荷见 [`mvp/specs/core/04_errors_and_effects.md`](../../mvp/specs/core/04_errors_and_effects.md) 分层 ABI）。载荷内 `^T` 遵循统一词法根纪律：`raise` 构造点建立词法根（影子槽 + `root_rc`），冒泡全程 `own` 易主（计数净零），`catch`/`match` 消费绑定死亡时正常 `release`。跨 Tier-2 scratch 槽位期间根登记的精确织入位置为 **`【待 dry-run 裁定】`**（阶段 1 场景 5 覆盖）。[^errorsyntax]
 
+**parent 链衔接（2026-10-22 登记，对接 [`docs/plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §2/§5）**：含 `parent` 变体的错误类型经 `*ErrorNode` 传递性持有 `AnyError`（其载荷可能是 `^T`）→ 该错误类型 **`GcTrace` = true**；`catch` 持有的此类错误值按复合根登记（或等效追踪通道），`trace_fn` 穿透 `*ErrorNode` 直至链尾（原生 `*T` 节点走规则 2 的显式工作栈，严禁 C 栈递归）；`drop_payload_fn` 的沿链递归析构与追踪路径同构。`SlotBuf<^U>`（MVP 新增白盒槽位缓冲）同为 GcTrace 复合体，按规则 5 遍历占用槽位。dry-run 场景 5 须扩展覆盖 parent 链。
+
 ---
 
 ## 8. `E0215` 重写：托管对象禁创视图（L0）
@@ -628,6 +630,7 @@ while __slot < gc_obj.table.__slot_cap() {
 | 11 | §6.5 | 碎片率新风险：堆膨胀比 < 1.5× 目标值的实测裁定（阶段 2 指标 3；超标预案 = 可选 `^in(compact)` 域） |
 | 12 | §7 | 错误载荷 `^T` 跨 Tier-2 scratch 槽位期间的根登记织入位置（场景 5） |
 | 13 | §8.5 | `E0215` 只读放宽条款（词法根 + 容器只读前提下的借视图） |
+| 14 | §7 | parent 链错误值的复合根登记协议细节与 `*ErrorNode` 追踪穿透（场景 5 扩展覆盖）；`SlotBuf<^U>` 的 trace_fn 形态 |
 
 ---
 
