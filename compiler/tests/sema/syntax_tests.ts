@@ -1,7 +1,7 @@
 // ============================================================================
 // sema 层自检语料（C2.2）：node tests/sema/syntax_tests.ts
 // E0101–E0105、E0107、E0108 的正反例。E0106 仍由 run_tests.ts 覆盖。
-// seed_10：解析零诊断，E0107 必须为零；E0104 / E0108 只打印。
+// seed_10：解析零诊断，E0107 必须为零；配对 E0104 / E0108 必须为零。未配对 E0108 只打印。
 // ============================================================================
 
 import assert from "node:assert/strict";
@@ -437,7 +437,7 @@ test("++ 仍是普通语法错误，不新造诊断码", () => {
   assert.deepEqual(codes.filter((c) => c !== E0105_JN), []);
 });
 
-test("seed_10 解析仍为零诊断，E0107 为零，E0104/E0108 只计数", () => {
+test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零", () => {
   const files: string[] = [];
   const walkDir = (dir: string): void => {
     for (const name of readdirSync(dir)) {
@@ -515,6 +515,8 @@ test("seed_10 解析仍为零诊断，E0107 为零，E0104/E0108 只计数", () 
 
   assert.deepEqual(failures, [], failures.join("\n\n"));
   assert.equal(e0107, 0, "seed_10 不应误报 E0107");
+  assert.equal(e0104, 0, "seed_10 配对不应误报 E0104");
+  assert.equal(pairedE0108, 0, "seed_10 配对不应误报 E0108");
   console.log(
     `  seed_10 语法冒烟：${segments} 段，E0107 ${e0107}，E0104 ${e0104}，配对 E0108 ${pairedE0108}，未配对 E0108 ${unpairedE0108}`,
   );
