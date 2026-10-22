@@ -24,6 +24,8 @@
    * 在开发与调试过程中，必须在 `docs/log/` 下记录开发日志（包含关键实现决策、遇到的语法/编译摩擦点、修复方案及演进轨迹）。
 3. **测试与量化验收归档 (`docs/tests/`)**：
    * 功能或实验完成后，必须在 `docs/tests/` 下记录完整的测试用例、量化实测数据（如 **TCR** Token 压缩比、**$\text{Pass}@1 / \text{Heal}@k$**、契约拦截率）与准出验收结论。
+4. **按切片提交 Git（[`docs/plan/git_commit_convention.md`](./docs/plan/git_commit_convention.md)）**：
+   * 编译器重构从 C1 起，一个切片一次 `feat`，落地日志与 `MEMORY.md` 在其后的 `docs` 提交。功能落地后即提交，不把未提交实现留在工作区跨切片累积。
 
 ---
 
