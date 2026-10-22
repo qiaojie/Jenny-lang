@@ -189,3 +189,15 @@
 **两阶段迭代第三次闭环**：7 项解析器侧规范缺口——登记 B.2 待裁定 6（EBNF 产生式缺口族：AttributeList/DslRule/TypeArgs/PathExpr/`f<T>(x)` 归属）与 7（消歧规则追认：some/ok/err 上下文关键字化、条件位置 StructInit 抑制、裸 Ident 绑定消歧、块尾值×ASI 解读）。注意：seed_10 之外发现的 `Vec<i64>` 裸泛型表达式位置问题与 B.2-6 同源。
 
 **C1.3 准出**：✅。下一步 C1.4（ast_printer + feature_gate + seed_10 迁移 + C1 准出），前置待裁定：invariant 块形式语法糖（计划 §5 预判，10/20 文件实扫支持增补）。
+
+## 17. C1.4 收官与 C1 整体验收（同日第十二批）
+
+**交付**：`ast_printer.ts`（605 行，优先级全部查生成表零手写副本；附 `astEquivalent` 结构等价比较器）、`feature_gate.ts`（103 行，**文件内零节点名/零特性名**——规则全部来自特性模块 `gate` 数组，通用 walker 命中报 E0109 + fix_recipe；新增 deferred 特性 0 行门禁代码改动）、`tests/c1_gate/` 准出脚本 6 用例、InvariantBlock 解析支持、GRAMMAR_CHECKLIST 状态列回填（Lexer 全 ✅ / Parser 按 covers∧语料正例驱动 ✅/⬜）。
+
+**C1 准出验收（主线独立复验全过）**：① seed_10 **20/20 文件解析零诊断、门禁零 E0109**（证明 seed_10 无 vnext 构造）；② **往返恒等 24/24 段**（corpus 4 + seed_10 20，`parse(print(ast)) ≡ ast`）；③ 门禁 10 条 deferred 反例各报 E0109 + fix_recipe，MVP 近邻零误报；④ grammar-check exit 0；既有套件 lexer 26 / grammar 11 / parser 17 全绿；sync 幂等。
+
+**seed_10 迁移**（20 文件，语义保持最小改动）：`usize→i64`、`pub enum XxxError→pub error`、`XxxError.Variant` 点路径→`::`、`@example(...)→test "..."`、文法外后缀 `!` 剥除、结构体字段尾逗号清理；`.rs` 参照零改动；`invariant {}` 块形式未动（语法糖已落锤）。
+
+**两阶段迭代第四、五次闭环**：C1.4 检出并回填——`LValue` 补 `self` 基部（seed_10 实扫 25+ 处）；`PostfixOp` 补 `.as<T>()`/`.try_as<T>()`（MVP core/01 §2 强制的显式转换，含 `try_as < n` 回溯消歧）。新登记 B.2 待裁定 8/9（测试区解包惯用法载体、变体载荷尾逗号宽容度）。
+
+**C1 准出**：✅ 全四项红线达成。下一步 C2（core_ast/desugar/sema/所有权检查，M1 主体）。
