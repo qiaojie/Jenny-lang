@@ -119,6 +119,8 @@ export class Parser {
   /** 条件位置（if/while/guard/match  scrutinnee/for-iter）抑制 `T {` 被吃成
    *  StructInit——EBNF 在该位置的固有歧义，按惯例保守消歧（见 C1.3 报告） */
   suppressStructInit = false;
+  /** 循环标号栈（内层在尾）。break/continue 的标号必须匹配其中一层（E0105） */
+  readonly loopLabels: (string | null)[] = [];
 
   private readonly tokens: readonly Token[];
   private readonly registry: Registry;

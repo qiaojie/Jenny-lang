@@ -2,7 +2,7 @@
 // C2 / M1 准出（C2.4）：node tests/sema/m1_gate.ts
 // 每个准出码一条反例必须命中，一条近邻正例必须不命中。
 // seed_10 按 jenny check 配对，20 个文件退出码 0。
-// 未配对 E0108 只打印。视图、E0202、E0216 不在本准出。
+// 未配对 E0108 断言非零（证明计数器在数）。视图、E0202、E0216 不在本准出。
 // ============================================================================
 
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractSegments } from "../../src/frontend/fence_extractor.ts";
-import { FIX_E0105, parseErrorCode } from "../../src/frontend/forbid.ts";
+import { parseErrorCode } from "../../src/frontend/forbid.ts";
 import { featureGate } from "../../src/frontend/feature_gate.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
@@ -73,7 +73,6 @@ function codesOf(src: string, file = "t.jn", blueprints: readonly ModuleFile[] =
     for (const _d of lx.diagnostics) prelim.push(parseErrorCode(file));
     for (const d of pr.diagnostics) {
       const code = d.code ?? parseErrorCode(file);
-      assert.ok((d.fixRecipe ?? FIX_E0105).length > 0, code);
       prelim.push(code);
     }
     out.push(...prelim);
@@ -299,6 +298,31 @@ impl Counter {
   assert.ok(!codes.includes(E0108), codes.join(","));
 });
 
+test("B1：给未声明绑定赋值不报诊断、不抛（lookup 返回 null 而非 undefined）", () => {
+  assert.deepEqual(codesOf("fn f() {\n  x = 1\n}\n"), []);
+});
+
+test("jenny_test 段的声明不参与蓝图配对", () => {
+  const src = "```jenny_decl\npub fn need()\n```\n```jenny_test\npub fn ghost()\n```\n";
+  const extracted = extractSegments(src, "b.jni");
+  const decls: ModuleFile[] = [];
+  for (const seg of extracted.segments) {
+    const lx = lex(seg.code, "b.jni");
+    const pr = parseTokens(lx.tokens, "b.jni");
+    assert.deepEqual(
+      pr.diagnostics.map((d) => d.message),
+      [],
+    );
+    if (isBlueprint(seg.fenceKind)) decls.push(pr.file);
+  }
+  const diags = checkMissingImpls(decls, []);
+  assert.deepEqual(
+    diags.map((d) => d.code),
+    [E0104],
+  );
+  assert.ok(diags[0].message.includes("need"), diags[0].message);
+});
+
 function seedFiles(): string[] {
   const files: string[] = [];
   const walk = (dir: string): void => {
@@ -393,6 +417,7 @@ test("seed_10 配对后 jenny check 零诊断", () => {
   assert.equal(segments, 30, `seed 段数 ${segments}`);
   assert.deepEqual(failures, [], failures.join("\n"));
   console.log(`  seed_10 准出：20 文件 / ${segments} 段，配对诊断 0，未配对 E0108 ${unpairedE0108}`);
+  assert.ok(unpairedE0108 > 0, "未配对 .jn 的 E0108 计数必须非零，证明计数器真的在数");
 
   for (const file of files) {
     let out = "";

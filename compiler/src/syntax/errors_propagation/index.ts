@@ -49,6 +49,9 @@ export const feature: SyntaxFeature = {
               return { kind: "BinaryExpr", op: "??", left, right: diverge, span: mergeSpans(left.span, diverge.span) };
             }
             const label = p.at(":") ? (p.next(), p.expectIdent("跳转标签").value) : null;
+            if (label !== null && !p.loopLabels.includes(label)) {
+              p.error(`跳转标签 \`:${label}\` 未匹配任何外层循环`, kw.span);
+            }
             const diverge: Expr = {
               kind: "DivergeExpr",
               form: kw.value as "break" | "continue",

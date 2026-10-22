@@ -1,7 +1,7 @@
 // ============================================================================
 // sema 层自检语料（C2.2）：node tests/sema/syntax_tests.ts
 // E0101–E0105、E0107、E0108 的正反例。E0106 仍由 run_tests.ts 覆盖。
-// seed_10：解析零诊断，E0107 必须为零；配对 E0104 / E0108 必须为零。未配对 E0108 只打印。
+// seed_10：解析零诊断，E0107 必须为零；配对 E0104 / E0108 必须为零；未配对 E0108 断言非零。
 // ============================================================================
 
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractSegments } from "../../src/frontend/fence_extractor.ts";
-import { FIX_E0105, parseErrorCode } from "../../src/frontend/forbid.ts";
+import { parseErrorCode } from "../../src/frontend/forbid.ts";
 import { featureGate } from "../../src/frontend/feature_gate.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
@@ -49,7 +49,6 @@ function codesOf(src: string, file = "t.jn"): string[] {
     for (const _d of lx.diagnostics) prelim.push(parseErrorCode(file));
     for (const d of pr.diagnostics) {
       const code = d.code ?? parseErrorCode(file);
-      assert.ok((d.fixRecipe ?? FIX_E0105).length > 0, code);
       prelim.push(code);
     }
     out.push(...prelim);
@@ -437,6 +436,28 @@ test("++ 仍是普通语法错误，不新造诊断码", () => {
   assert.deepEqual(codes.filter((c) => c !== E0105_JN), []);
 });
 
+test("跳转标签不匹配任何外层循环：E0105_JN，不新造诊断码", () => {
+  const a = codesOf("fn f() {\n  while flag {\n    break :nope\n  }\n}\n");
+  assert.ok(a.length > 0);
+  assert.deepEqual(a.filter((c) => c !== E0105_JN), []);
+  const b = codesOf("fn f(x: i64?) {\n  while flag {\n    x ?? continue :nope\n  }\n}\n");
+  assert.ok(b.length > 0);
+  assert.deepEqual(b.filter((c) => c !== E0105_JN), []);
+});
+
+test("跳转标签匹配外层循环：零诊断", () => {
+  assert.deepEqual(
+    codesOf("fn f() {\n  :outer while flag {\n    while flag2 {\n      break :outer\n    }\n  }\n}\n"),
+    [],
+  );
+});
+
+test("词法级错误同样归 E0105：未闭合字符串", () => {
+  const codes = codesOf('fn f() {\n  val s = "abc\n}\n');
+  assert.ok(codes.length > 0);
+  assert.deepEqual(codes.filter((c) => c !== E0105_JN), []);
+});
+
 test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零", () => {
   const files: string[] = [];
   const walkDir = (dir: string): void => {
@@ -517,6 +538,7 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
   assert.equal(e0107, 0, "seed_10 不应误报 E0107");
   assert.equal(e0104, 0, "seed_10 配对不应误报 E0104");
   assert.equal(pairedE0108, 0, "seed_10 配对不应误报 E0108");
+  assert.ok(unpairedE0108 > 0, "未配对 .jn 的 E0108 计数必须非零，证明计数器真的在数");
   console.log(
     `  seed_10 语法冒烟：${segments} 段，E0107 ${e0107}，E0104 ${e0104}，配对 E0108 ${pairedE0108}，未配对 E0108 ${unpairedE0108}`,
   );

@@ -9,6 +9,11 @@
 // 自定义 drop、字段却全是平凡值的结构体，规范里只是 NeedsDrop，
 // 既不是 UniqueMove 也不是 SharedValue。复制它会双析构，所以本片
 // 把它判成 UniqueMove，`val y = x` 走 E0211。
+//
+// C2.5：raise 与 return 同构（投递值、全量析构、发散）；标号 break/continue
+// 把快照直接投递进目标循环的 bucket；`?? 发散` 的失败边克隆走一遍再还原；
+// |> 按被调首参模式消费左侧；enum/error 负载参与存储归类；调用返回类型
+// 进签名，绑定初始化能推出 *T / Vec / String。
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
@@ -43,6 +48,7 @@ type Storage = "trivial" | "unique" | "shared";
 type Flow = "fall" | "return" | "break" | "continue";
 
 interface LoopExits {
+  label: string | null;
   breaks: Binding[][][];
   continues: Binding[][][];
 }
@@ -114,12 +120,22 @@ class Checker {
         if (this.model.userDrop.has(ty.name)) return "unique";
         if (ty.name === "String") return "shared";
         if (ty.name === "Vec") return "unique";
+        if (seen.has(ty.name)) return "trivial";
         const st = this.model.structs.get(ty.name);
-        if (!st || seen.has(ty.name)) return "trivial";
-        seen.add(ty.name);
-        const parts = st.fields.map((f) => this.classify(f.ty, seen));
-        seen.delete(ty.name);
-        return combine(parts);
+        if (st !== undefined) {
+          seen.add(ty.name);
+          const parts = st.fields.map((f) => this.classify(f.ty, seen));
+          seen.delete(ty.name);
+          return combine(parts);
+        }
+        const en = this.model.enums.get(ty.name);
+        if (en !== undefined) {
+          seen.add(ty.name);
+          const parts = en.flatMap((payload) => payload.map((t) => this.classify(t, seen)));
+          seen.delete(ty.name);
+          return combine(parts);
+        }
+        return "trivial";
       }
     }
   }
@@ -249,8 +265,20 @@ class Checker {
     for (let i = this.stack.length - 1; i >= 0; i--) this.dropFrame(i);
   }
 
-  private jumpLoop(kind: "break" | "continue"): void {
-    const loop = this.loops[this.loops.length - 1];
+  /** 无标号投最内层；有标号从内向外找匹配循环，找不到就忽略（解析器已拦）。 */
+  private jumpLoop(kind: "break" | "continue", label: string | null): void {
+    let loop: LoopExits | undefined;
+    if (label === null) {
+      loop = this.loops[this.loops.length - 1];
+    } else {
+      for (let i = this.loops.length - 1; i >= 0; i--) {
+        const candidate = this.loops[i];
+        if (candidate !== undefined && candidate.label === label) {
+          loop = candidate;
+          break;
+        }
+      }
+    }
     if (loop === undefined) return;
     const shot = this.cloneOf(this.stack);
     if (kind === "break") loop.breaks.push(shot);
@@ -303,7 +331,7 @@ class Checker {
     if (this.flow !== "fall") return;
     const parent = this.stack;
     const entry = this.cloneOf(parent);
-    const bucket: LoopExits = { breaks: [], continues: [] };
+    const bucket: LoopExits = { label: e.label, breaks: [], continues: [] };
     this.loops.push(bucket);
     const saved = this.flow;
     this.stack = this.cloneOf(parent);
@@ -378,11 +406,17 @@ class Checker {
         this.dropAll();
         this.flow = "return";
         break;
+      case "raise":
+        // 与 return 同构：投递值按返回规则消费，随后全量析构并发散。
+        this.checkReturn(st.value, st.span);
+        this.dropAll();
+        this.flow = "return";
+        break;
       case "break":
-        this.jumpLoop("break");
+        this.jumpLoop("break", st.label);
         break;
       case "continue":
-        this.jumpLoop("continue");
+        this.jumpLoop("continue", st.label);
         break;
       case "expr":
         this.checkExpr(st.expr);
@@ -393,6 +427,15 @@ class Checker {
   private inferType(e: CoreExpr): CoreType | null {
     if (e.kind === "struct") return { kind: "name", name: e.typeName, args: [] };
     if (e.kind === "alloc") return { kind: "star", inner: { kind: "name", name: e.typeName, args: [] } };
+    if (e.kind === "call") {
+      if (e.callee.kind === "ident") return this.model.sigs.get(e.callee.name)?.ret ?? null;
+      if (e.callee.kind === "field") {
+        const tyName = this.receiverTypeName(e.callee.target);
+        if (tyName === null) return null;
+        return this.model.sigs.get(`${tyName}.${e.callee.name}`)?.ret ?? null;
+      }
+      return null;
+    }
     const path = this.rootPath(e);
     if (path === null) return null;
     const b = this.lookup(path.name);
@@ -422,7 +465,7 @@ class Checker {
     const before = b?.state;
     const n0 = this.diagnostics.length;
     this.consumeInit(st.value, false);
-    if (b === undefined) return;
+    if (b === null) return;
     if (!b.mutable) {
       this.err(E0106, st.span, `不能给只读绑定 ${st.base} 赋值`);
       return;
@@ -693,6 +736,57 @@ class Checker {
     for (const a of call.args) this.checkExpr(a.expr);
   }
 
+  /** `left |> callee(args)`：left 占被调的第一个位置参数，按其模式消费。 */
+  private checkPipe(e: Extract<CoreExpr, { kind: "pipe" }>): void {
+    let sig: FnSig | undefined;
+    if (e.callee.kind === "ident") {
+      sig = this.model.sigs.get(e.callee.name);
+    } else if (e.callee.kind === "field") {
+      const tyName = this.receiverTypeName(e.callee.target);
+      this.checkExpr(e.callee.target);
+      if (tyName !== null) sig = this.model.sigs.get(`${tyName}.${e.callee.name}`);
+    } else {
+      this.checkExpr(e.callee);
+    }
+    if (sig === undefined) {
+      this.checkExpr(e.left);
+      for (const a of e.args) this.checkExpr(a.expr);
+      return;
+    }
+    const params =
+      e.callee.kind === "field" && sig.params[0]?.isSelf === true ? sig.params.slice(1) : sig.params;
+    const first = params[0];
+    if (first === undefined || first.mode === null) {
+      this.checkExpr(e.left);
+    } else if (first.mode === "own") {
+      this.ownPlace(e.left);
+    } else {
+      if (this.alreadyMoved(e.left)) this.err(E0201, e.left.span, "实参已移交");
+      else if (!this.placeMutable(e.left)) {
+        this.err(E0106, e.left.span, `调用 mut 形参 ${first.name} 需要 var 或 mut 绑定`);
+      }
+      if (this.rootPath(e.left) === null) this.checkExpr(e.left);
+    }
+    for (const a of e.args) this.checkExpr(a.expr);
+  }
+
+  /** `left ?? return/break/continue`：失败边克隆现场走一遍，随后还原。 */
+  private checkCoalesce(e: Extract<CoreExpr, { kind: "coalesce" }>): void {
+    this.checkExpr(e.left);
+    const savedStack = this.stack;
+    const savedFlow = this.flow;
+    this.stack = this.cloneOf(savedStack);
+    this.flow = "fall";
+    if (e.form === "return") {
+      this.checkReturn(e.value, e.span);
+      this.dropAll();
+    } else {
+      this.jumpLoop(e.form, e.label);
+    }
+    this.stack = savedStack;
+    this.flow = savedFlow;
+  }
+
   private checkExpr(e: CoreExpr): void {
     switch (e.kind) {
       case "literal":
@@ -716,6 +810,12 @@ class Checker {
       case "call":
         this.checkCall(e);
         break;
+      case "pipe":
+        this.checkPipe(e);
+        break;
+      case "coalesce":
+        this.checkCoalesce(e);
+        break;
       case "seq":
         for (const x of e.exprs) this.checkExpr(x);
         break;
@@ -731,9 +831,6 @@ class Checker {
         break;
       case "island":
         this.island(e.body);
-        break;
-      case "ret":
-        this.checkReturn(e.value, e.span);
         break;
     }
   }

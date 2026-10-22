@@ -66,7 +66,13 @@ function parseFor(p: Parser, label: string | null, start: ReturnType<Parser["pee
   p.expect("in");
   const iterMode = p.at("own") ? (p.next(), "own" as const) : null;
   const iter = p.parseCondExpr();
-  const body = p.parseBlock();
+  p.loopLabels.push(label);
+  let body: Block;
+  try {
+    body = p.parseBlock();
+  } finally {
+    p.loopLabels.pop();
+  }
   return {
     kind: "ForStmt",
     label,
@@ -84,7 +90,13 @@ function parseFor(p: Parser, label: string | null, start: ReturnType<Parser["pee
 function parseWhile(p: Parser, label: string | null, start: ReturnType<Parser["peek"]>["span"]): Stmt {
   p.expect("while");
   const cond = p.parseCondExpr();
-  const body = p.parseBlock();
+  p.loopLabels.push(label);
+  let body: Block;
+  try {
+    body = p.parseBlock();
+  } finally {
+    p.loopLabels.pop();
+  }
   return { kind: "WhileStmt", label, cond, body, span: mergeSpans(start, body.span) };
 }
 

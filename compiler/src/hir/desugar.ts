@@ -3,10 +3,14 @@
 // 特性模块的 desugar 钩子不启用：feature.ts 若 import 本目录，
 // 而本目录再回到注册表，会成环。C2.2 的诊断不走这些钩子。
 // 控制流体收成 island / branch / loop。汇合在 ownership_checker，不在这里做。
+// C2.5：&&/|| 收成 branch 短路模型，?? + Diverge 收成 coalesce，
+// |> 收成 pipe，raise / 标号跳转各自成节点，enum/error 负载进 model。
 // ============================================================================
 
 import type {
   Block,
+  EnumDecl,
+  ErrorDecl,
   Expr,
   FieldInit,
   FnDecl,
@@ -86,6 +90,10 @@ function armStmts(body: Expr | Block): CoreStmt[] {
   return [{ kind: "expr", expr: desugarExpr(body), span: body.span }];
 }
 
+function exprStmt(e: CoreExpr): CoreStmt {
+  return { kind: "expr", expr: e, span: e.span };
+}
+
 export function desugarExpr(e: Expr): CoreExpr {
   switch (e.kind) {
     case "LiteralExpr":
@@ -117,8 +125,29 @@ export function desugarExpr(e: Expr): CoreExpr {
       return { kind: "field", target: desugarExpr(e.target), name: e.name, span: e.span };
     case "IndexExpr":
       return seq(e.span, [desugarExpr(e.target), desugarExpr(e.index)]);
-    case "BinaryExpr":
-      return seq(e.span, [desugarExpr(e.left), desugarExpr(e.right)]);
+    case "BinaryExpr": {
+      const left = desugarExpr(e.left);
+      // `x ?? return/break/continue`：失败边在检查器里单独走一遍再还原。
+      if (e.op === "??" && e.right.kind === "DivergeExpr") {
+        return {
+          kind: "coalesce",
+          left,
+          form: e.right.form,
+          value: e.right.form === "return" && e.right.value !== null ? desugarExpr(e.right.value) : null,
+          label: e.right.label,
+          span: e.span,
+        };
+      }
+      const right = desugarExpr(e.right);
+      // && / || 收成 branch：右臂只在条件满足时求值，复用 branch 的路径汇合。
+      if (e.op === "&&") {
+        return { kind: "branch", cond: left, arms: [[exprStmt(right)]], fallthrough: true, span: e.span };
+      }
+      if (e.op === "||") {
+        return { kind: "branch", cond: left, arms: [[], [exprStmt(right)]], fallthrough: false, span: e.span };
+      }
+      return seq(e.span, [left, right]);
+    }
     case "IsTestExpr":
       return desugarExpr(e.target);
     case "TupleExpr":
@@ -164,18 +193,16 @@ export function desugarExpr(e: Expr): CoreExpr {
         }),
         span: e.span,
       };
-    case "DivergeExpr":
+    case "PipeExpr":
       return {
-        kind: "ret",
-        value: e.form === "return" && e.value !== null ? desugarExpr(e.value) : null,
+        kind: "pipe",
+        left: desugarExpr(e.left),
+        callee: desugarExpr(e.callee),
+        args: e.args
+          .filter((a) => a.value !== null)
+          .map((a): CoreArg => ({ mode: null, expr: desugarExpr(a.value!), span: a.span })),
         span: e.span,
       };
-    case "PipeExpr":
-      return seq(e.span, [
-        desugarExpr(e.left),
-        desugarExpr(e.callee),
-        ...e.args.filter((a) => a.value !== null).map((a) => desugarExpr(a.value!)),
-      ]);
     case "CatchExpr":
       return {
         kind: "branch",
@@ -270,6 +297,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
         },
       ];
     case "RaiseStmt":
+      return [{ kind: "raise", value: desugarExpr(s.value), span: s.span }];
     case "YieldStmt":
     case "ExprStmt":
       return [{ kind: "expr", expr: desugarExpr(s.kind === "ExprStmt" ? s.expr : s.value), span: s.span }];
@@ -295,6 +323,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
             kind: "loop",
             cond: desugarExpr(s.cond),
             body: [desugarBlock(s.body)],
+            label: s.label,
             span: s.span,
           },
           span: s.span,
@@ -311,6 +340,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
                 ? { kind: "own", inner: desugarExpr(s.iter), span: s.iter.span }
                 : desugarExpr(s.iter),
             body: [desugarBlock(s.body)],
+            label: s.label,
             span: s.span,
           },
           span: s.span,
@@ -326,9 +356,9 @@ function desugarStmt(s: Stmt): CoreStmt[] {
         },
       ];
     case "BreakStmt":
-      return [{ kind: "break", span: s.span }];
+      return [{ kind: "break", label: s.label, span: s.span }];
     case "ContinueStmt":
-      return [{ kind: "continue", span: s.span }];
+      return [{ kind: "continue", label: s.label, span: s.span }];
     default:
       return [];
   }
@@ -341,6 +371,15 @@ function structInfo(d: StructDecl): StructInfo {
       .filter((m) => m.kind === "FieldDecl")
       .map((m) => ({ name: m.name, ty: coreType(m.type) ?? unknown() })),
   };
+}
+
+/** 每个变体的负载类型：tuple 负载逐个，record 负载取字段类型，无负载为空表。 */
+function variantPayloads(d: EnumDecl | ErrorDecl): CoreType[][] {
+  return d.variants.map((v) => {
+    if (v.tuplePayload !== null) return v.tuplePayload.map((t) => coreType(t) ?? unknown());
+    if (v.recordPayload !== null) return v.recordPayload.map((f) => coreType(f.type) ?? unknown());
+    return [];
+  });
 }
 
 function implOwner(d: ImplDecl): string | null {
@@ -362,7 +401,8 @@ function addFn(
     ty: p.isSelf && owner !== null ? { kind: "name", name: owner, args: [] } : coreType(p.type),
     span: p.span,
   }));
-  sigs.set(owner !== null ? `${owner}.${fn.name}` : fn.name, { params });
+  const ret = coreType(fn.ret !== null ? fn.ret.type : null);
+  sigs.set(owner !== null ? `${owner}.${fn.name}` : fn.name, { params, ret });
   const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
   if (isDrop && owner !== null) userDrop.add(owner);
   if (fn.body === null) return;
@@ -371,7 +411,7 @@ function addFn(
     owner,
     isDrop,
     params,
-    ret: fn.ret !== null ? coreType(fn.ret.type) : null,
+    ret,
     body: desugarBlock(fn.body),
     span: fn.span,
   });
@@ -380,6 +420,7 @@ function addFn(
 /** 先收齐结构体、签名和 drop，再带着函数体返回。检查器第二遍才看体。 */
 export function desugarModule(file: ModuleFile): DesugarResult {
   const structs = new Map<string, StructInfo>();
+  const enums = new Map<string, CoreType[][]>();
   const sigs = new Map<string, FnSig>();
   const userDrop = new Set<string>();
   const fns: CoreFn[] = [];
@@ -387,6 +428,10 @@ export function desugarModule(file: ModuleFile): DesugarResult {
     switch (item.kind) {
       case "StructDecl":
         structs.set(item.name, structInfo(item));
+        break;
+      case "EnumDecl":
+      case "ErrorDecl":
+        enums.set(item.name, variantPayloads(item));
         break;
       case "FnDecl":
         addFn(item, null, sigs, userDrop, fns);
@@ -407,5 +452,5 @@ export function desugarModule(file: ModuleFile): DesugarResult {
         break;
     }
   }
-  return { structs, sigs, userDrop, fns };
+  return { structs, enums, sigs, userDrop, fns };
 }

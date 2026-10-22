@@ -690,6 +690,387 @@ fn f() {
   assert.ok(diagnostics.length > 0);
 });
 
+// ---------------------------------------------------------------------------
+// C2.5 独立评审修复：B1 + M1–M7
+// ---------------------------------------------------------------------------
+
+test("B1 岛语义：mask / uncheck / 闭包内移交不外溢", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  mask [Sync] {
+    take(own p)
+  }
+  use(p)
+}
+`),
+    [],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  uncheck (p) {
+    take(own p)
+  }
+  use(p)
+}
+`),
+    [],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  val f = fn() {
+    take(own p)
+  }
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("B1 catch 汇合：catch 臂内 own 在汇合后是 Moved，不动则不报", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn mayFail() -> i64! { return 0 }
+fn bad(own p: *Node) {
+  mayFail() catch {
+    take(own p)
+  }
+  use(p)
+}
+`),
+    [E0201],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn use(p: *Node) {}
+fn mayFail() -> i64! { return 0 }
+fn good(own p: *Node) {
+  mayFail() catch {
+    use(p)
+  }
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("M1 ?? return 的失败边消费不外溢，成功边一切照旧", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn use(p: *Node) {}
+fn good(own p: *Node, x: *Node?) {
+  val v = x ?? return p
+  use(p)
+}
+`),
+    [],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn bad(p: *Node, x: *Node?) {
+  x ?? return p
+}
+`),
+    [E0211],
+  );
+});
+
+test("M1 ?? break/continue：成功边不消费，失败边快照进目标循环", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn use(p: *Node) {}
+fn good(own p: *Node, x: *Node?) {
+  while flag {
+    val v = x ?? break
+    use(p)
+  }
+}
+`),
+    [],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn bad(own p: *Node, x: *Node?) {
+  while flag {
+    take(own p)
+    x ?? continue
+  }
+}
+`),
+    [E0201],
+  );
+});
+
+test("M2 raise 是发散边：臂内 own 不污染落空路径；借用 raise 报 E0211", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+error Err { X }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  if flag {
+    take(own p)
+    raise Err::X
+  }
+  use(p)
+}
+`),
+    [],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn bad(p: *Node) {
+  raise p
+}
+`),
+    [E0211],
+  );
+});
+
+test("M3 && / || 短路：右臂 own 走 branch 汇合，只读借用不报", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn bad(own p: *Node) {
+  if flag && take(own p) {
+  }
+  use(p)
+}
+`),
+    [E0201],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn bad(own p: *Node) {
+  if flag && take(own p) {
+    use(p)
+  }
+}
+`),
+    [E0201],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn pred(p: *Node) -> bool { return true }
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  if flag && pred(p) {
+  }
+  if flag || pred(p) {
+  }
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("M4 调用返回类型进签名：val p = make() 之后可追踪移交", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn make() -> *Node { return null }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn bad() {
+  val p = make()
+  take(own p)
+  use(p)
+}
+`),
+    [E0201],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+impl Node {
+  fn next(self) -> *Node { return null }
+}
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn bad(own p: *Node) {
+  val q = p.next()
+  take(own q)
+  use(q)
+}
+`),
+    [E0201],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn use(p: *Node) {}
+fn good() {
+  val p = mystery()
+  take2(own p)
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("M5 标号跳转投递到目标循环：continue :outer 只报一条回边", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn bad(own p: *Node) {
+  :outer while flag {
+    while flag2 {
+      take(own p)
+      continue :outer
+    }
+  }
+}
+`),
+    [E0201],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  :outer while flag {
+    if flag2 {
+      break :outer
+    }
+    use(p)
+  }
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("M6 |> 按被调首参模式消费左侧", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: *Node) {}
+fn use(p: *Node) {}
+fn bad(own p: *Node) {
+  p |> take()
+  use(p)
+}
+`),
+    [E0201],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn read(p: *Node) {}
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  p |> read()
+  use(p)
+}
+`),
+    [],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn use(p: *Node) {}
+fn good(own p: *Node) {
+  p |> mystery()
+  use(p)
+}
+`),
+    [],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn edit(mut p: *Node) {}
+fn bad(p: *Node) {
+  p |> edit()
+}
+`),
+    [E0106],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn make() -> *Node { return null }
+fn edit(mut p: *Node) {}
+fn use(p: *Node) {}
+fn good() {
+  var p: *Node = make()
+  p |> edit()
+  use(p)
+}
+`),
+    [],
+  );
+});
+
+test("M7 enum / error 负载参与归类：UniqueMove 负载禁复制，平凡负载可复制，递归不死循环", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+enum Wrap { Box(*Node), Empty }
+fn bad(own w: Wrap) {
+  val w2 = w
+}
+`),
+    [E0211],
+  );
+  assert.deepEqual(
+    check(`
+enum E { A(i64), B }
+fn use_e(e: E) {}
+fn good(own e: E) {
+  val e2 = e
+  use_e(e)
+  use_e(e2)
+}
+`),
+    [],
+  );
+  assert.deepEqual(
+    check(`
+enum A { Bx(B) }
+struct B { a: A }
+fn good(own x: A) {
+  val y = x
+}
+`),
+    [],
+  );
+});
+
 test("seed_10 解析仍为零诊断，所有权检查不抛", () => {
   const files: string[] = [];
   const walkDir = (dir: string): void => {

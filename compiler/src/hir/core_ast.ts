@@ -42,9 +42,31 @@ export type CoreExpr =
       readonly fallthrough: boolean;
       readonly span: SourceSpan;
     }
-  | { readonly kind: "loop"; readonly cond: CoreExpr | null; readonly body: readonly CoreStmt[]; readonly span: SourceSpan }
+  | {
+      readonly kind: "loop";
+      readonly cond: CoreExpr | null;
+      readonly body: readonly CoreStmt[];
+      readonly label: string | null;
+      readonly span: SourceSpan;
+    }
   | { readonly kind: "island"; readonly body: readonly CoreStmt[]; readonly span: SourceSpan }
-  | { readonly kind: "ret"; readonly value: CoreExpr | null; readonly span: SourceSpan }
+  | {
+      /** `left ?? return/break/continue`：失败边投递到目标，成功边还原现场 */
+      readonly kind: "coalesce";
+      readonly left: CoreExpr;
+      readonly form: "return" | "break" | "continue";
+      readonly value: CoreExpr | null;
+      readonly label: string | null;
+      readonly span: SourceSpan;
+    }
+  | {
+      /** `left |> callee(args)`：left 依被调首参的模式消费 */
+      readonly kind: "pipe";
+      readonly left: CoreExpr;
+      readonly callee: CoreExpr;
+      readonly args: readonly CoreArg[];
+      readonly span: SourceSpan;
+    }
   | { readonly kind: "opaque"; readonly span: SourceSpan };
 
 export type CoreStmt =
@@ -68,8 +90,9 @@ export type CoreStmt =
       readonly span: SourceSpan;
     }
   | { readonly kind: "return"; readonly value: CoreExpr | null; readonly span: SourceSpan }
-  | { readonly kind: "break"; readonly span: SourceSpan }
-  | { readonly kind: "continue"; readonly span: SourceSpan }
+  | { readonly kind: "raise"; readonly value: CoreExpr | null; readonly span: SourceSpan }
+  | { readonly kind: "break"; readonly label: string | null; readonly span: SourceSpan }
+  | { readonly kind: "continue"; readonly label: string | null; readonly span: SourceSpan }
   | { readonly kind: "expr"; readonly expr: CoreExpr; readonly span: SourceSpan }
   | { readonly kind: "block"; readonly stmts: readonly CoreStmt[]; readonly span: SourceSpan };
 
@@ -103,10 +126,13 @@ export interface FnSig {
     readonly mode: ParamMode;
     readonly ty: CoreType | null;
   }[];
+  readonly ret: CoreType | null;
 }
 
 export interface DesugarResult {
   readonly structs: ReadonlyMap<string, StructInfo>;
+  /** enum / error 名 → 各变体的负载类型列表（tuple 负载多类型，record 负载取字段类型） */
+  readonly enums: ReadonlyMap<string, readonly (readonly CoreType[])[]>;
   readonly sigs: ReadonlyMap<string, FnSig>;
   readonly userDrop: ReadonlySet<string>;
   readonly fns: readonly CoreFn[];

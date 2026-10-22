@@ -23,6 +23,13 @@ function atStmtEnd(p: Parser): boolean {
   return p.peek().kind === "semi" || p.at("}") || p.atEof();
 }
 
+/** 跳转标签必须匹配某个正在解析的外层循环（含本层，循环体入栈于 control_flow） */
+function checkJumpLabel(p: Parser, label: string | null, span: ReturnType<Parser["peek"]>["span"]): void {
+  if (label !== null && !p.loopLabels.includes(label)) {
+    p.error(`跳转标签 \`:${label}\` 未匹配任何外层循环`, span);
+  }
+}
+
 export const feature: SyntaxFeature = {
   name: "core_stmt",
   tier: "mvp",
@@ -68,11 +75,13 @@ export const feature: SyntaxFeature = {
     break: (p): Stmt => {
       const kw = p.next();
       const label = p.at(":") ? (p.next(), p.expectIdent("跳转标签").value) : null;
+      checkJumpLabel(p, label, kw.span);
       return { kind: "BreakStmt", label, span: mergeSpans(kw.span, p.spanOfLast()) };
     },
     continue: (p): Stmt => {
       const kw = p.next();
       const label = p.at(":") ? (p.next(), p.expectIdent("跳转标签").value) : null;
+      checkJumpLabel(p, label, kw.span);
       return { kind: "ContinueStmt", label, span: mergeSpans(kw.span, p.spanOfLast()) };
     },
     mask: (p): Stmt => {
