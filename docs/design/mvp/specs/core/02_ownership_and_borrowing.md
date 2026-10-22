@@ -284,6 +284,54 @@ val n2 = p_opt ?? make_node()                             // p_opt: *Node? → �
 if p_opt != null {
     p_opt = null                                          // 拒：窄化锁
 }
+
+// ❌ 反例 11：下标取出独占元素后 own（E0211 绑定变体，F2）
+val n = v[0]                                              // v: Vec<*Node> → n 是借用绑定（宿主 = v）
+sink(own n)                                               // 拒：借用绑定禁 own
+
+// ✅ 正例：下标借用只读使用（F2）
+val n2 = v[0]
+inspect(n2)                                               // 合法：只读，绑定死亡后容器解锁
+
+// ✅ 正例：SharedValue 元素下标 retain（F2）
+val s = vs.get(i)                                         // vs: Vec<String> → retain 拷贝，独立新值
+
+// ✅ 正例：drop 体内拆字段（F1 豁免 a）
+impl Pair {
+    pub fn drop(own self) -> void {
+        release(own self.a)                               // 合法：宿主正在死亡
+    }
+}
+
+// ❌ 反例 12：内联数组元素单独移出（E0214，F1）
+val x0 = own arr[0]                                       // arr: [4]*Node —— 拒：结构性活位置
+
+// ✅ 正例：元组解构整消费（F1：整体解构无空洞）
+val (fa, fb) = pair_val                                   // 组件各成新根，宿主整体 Moved
+
+// ✅ 正例：Vec 外置边界腾空（F1 第三类）
+v.push(own n1)
+val m = v.pop()                                           // 合法：pop 收缩 len 边界，腾空槽位入死区
+
+// ❌ 反例 13：用户 struct 内手写数组腾空（E0214，F1 边界）
+// struct Pool { slots: [8]*Node }
+val s0 = own pool.slots[i]                                // 拒：结构性位置无位图——要槽位语义用 SlotBuf（surface/03 §3）
+
+// ❌ 反例 14：构造不完整（F6 配套）
+val c = HttpClientConfig { port: 8080 }                   // 拒：api_key 无默认值，必填
+
+// ✅ 正例：空位字段省略（F6 配套）
+val s1 = Slot { }                                         // ptr: *Node? = null，省略即空槽
+
+// ✅ 正例：消费型模式出口只析构新根（F3）
+if p_opt is some(own n) {
+    sink(own n)
+}                                                         // 出口无重复析构；p_opt 置 null（空位特例）
+
+// ❌ 反例 15：只读命中 MutBorrowed（E0106 变体，F7）
+f(mut a, a)                                               // 拒：第二位置命中第一位置的独占借用
+// ✅ 正例：双只读（F7）
+f(a, a)                                                   // 合法
 ```
 
 ---

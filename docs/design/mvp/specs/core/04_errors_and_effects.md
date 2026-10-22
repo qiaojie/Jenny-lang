@@ -261,7 +261,12 @@ res catch err {
     if err is OrderError.Rejected(code, own parent) {              // 消耗整枚外层
         log(parent.format())                                       // parent: AnyError，可再 is 匹配
     }
+}
+
+// ✅ 正例：拆链透传（独立场景）
+res catch err {
     val cause = err.into_parent()                                  // 拆链：剥壳透传，err 置 Moved
+    return report(own cause)
 }
 
 // ❌ 反例 7：parent 缺 own（E0211）

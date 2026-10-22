@@ -116,6 +116,21 @@ fn make_inc() -> fn(i64) -> i64 {
 // ❌ 反例 6：路径级冻结（E0202，F8 扩展）
 val sv = box.ptr.as_str()                    // Origin(sv) = {box}
 box.ptr = null                               // 拒：根之下覆盖视图所指向存储
+
+// ❌ 反例 7：字段覆写冻结（E0202，F8）
+val nv = box.name.as_str()
+box.name = String.from("x")                  // 拒：覆写三步只保证旧值安全析构，不解冻结
+
+// ❌ 反例 8：模式绑定存活期改写宿主（E0202，F8）
+match pkt {
+    Packet.Data(val payload) -> { pkt = requeue(pkt) }   // 拒：payload 存活期 pkt 锁定
+}
+
+// ✅ 正例 6：视图与源同点死亡（F8 出口时序）
+fn last_char(s: String) -> char {
+    val v = s.as_str()
+    return v[v.len - 1]                      // 出口先结束 v 的 Live，再析构 s——合法
+}
 ```
 
 ## 5. 与 core/02 的边界
