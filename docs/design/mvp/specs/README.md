@@ -11,6 +11,7 @@
 
 | 卷 | 内容 | 关键裁定 |
 | :--- | :--- | :--- |
+| [00_memory_model.md](./core/00_memory_model.md) | **内存模型总纲**：五存储域 + 池化子结构、统一生命周期、跨域引用矩阵、静/动态借阅轨道、线程共享 | 总纲/宪法卷；各域机制委托专卷；静态/动态可判定性边界首次落位（2026-10-23） |
 | [01_types.md](./core/01_types.md) | 标量/序列三级/字符串三态/struct/enum/`T?`/元组 | S1-PATCH-1/4/8/9；无 `i128`/`u128`/`f16` |
 | [02_ownership_and_borrowing.md](./core/02_ownership_and_borrowing.md) | 参数三态、所有权状态机、RAII、§4.6 借用绑定演算、§2.5 接收者存储适配 | own 易主语义；for 冻结公理；E0216 + 接收者唯一例外 |
 | [03_views_and_origin.md](./core/03_views_and_origin.md) | `IsView`、Origin 演算、五条封锁公理 | 返回视图分层规则；借用终点词法基线 |
