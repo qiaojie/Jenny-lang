@@ -5,6 +5,7 @@
 > **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §4/§6.1/§6.2；`JENNY_FORMAL_SPEC_v2.0.md` §4.3
 > **新裁定落地**：返回视图 Origin 分层规则（0 源禁止 / 1 源直通 / 多源联合）；借用终点词法基线；视图元素容器处置（见 §1.3）
 > **F 批次修订**（2026-10-22）：F5（闭包视图谓词两分）、F8（路径级冻结扩展 + 出口时序）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../../plan/mvp_spec_remediation_plan.md)
+> **2026-10-23 Arena 借阅模型重建模**：§3.1 E0203 从"位置禁令"精化为"寿命比较禁令" + 同域豁免【vNext】；附录 A Arena 回归条款改写（local 并入栈域、显式 arena = 单所有者批量借阅域）。
 > **MVP 边界**：无 `^T`（旧 E0215 托管对象条款整类不适用）、无 Arena（视图元素容器随之 deferred）、无 `dyn`、无 FFI `CStr` 溯源。
 
 ---
@@ -29,7 +30,7 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn
 
 - **MVP 禁止构造视图元素容器**（`Vec<str>`、`Vec<[]T>` 报 `E0203`）；
 - `split` 类 API 在 MVP 返回**拥有型元素**（`Vec<String>`）；
-- 回归条件：Arena（至少 `*in(local)` 轨道）落地后，按"元素为视图 → 容器整体传染为视图 + Origin 并集传播"规则加回。
+- 回归条件：Arena（至少 `*in(local)` 轨道）落地后，按"元素为视图 → 容器整体传染为视图 + Origin 并集传播"规则加回；显式 arena 场景叠加 §3.1 同域豁免（`Origin = {arena}` 元素可存于同域容器），细则见 [`../../next/specs/04_arena.md`](../../next/specs/04_arena.md)。
 
 ## 2. `Origin(e)` 溯源演算
 
@@ -46,9 +47,13 @@ $$\begin{aligned}
 
 ## 3. 五条静态封锁公理
 
-### 3.1 禁止堆驻留（`E0203_VIEW_STRUCT_ESCAPE`）
+### 3.1 禁止超寿命驻留（`E0203_VIEW_STRUCT_ESCAPE`）—— 2026-10-23 精化
 
-视图不得：装箱为 `*View`；存入非视图结构体字段、错误载荷、全局 `static`；不得 `return` 给比源更长寿的宿主（见 3.3）。
+**基本形（寿命比较禁令）**：视图不得驻留于**比其 Origin 源更长寿的位置**。以下枚举禁令均为该基本形的推论（堆/static/错误载荷恒比栈源长寿）：
+
+- 装箱为 `*View`；存入非视图结构体字段、错误载荷、全局 `static`；`return` 给比源更长寿的宿主（见 3.3）。
+
+**同域豁免【vNext】**（2026-10-23 Arena 借阅模型重建模）：`Origin = {arena}` 的显式 arena 引用可存入**同一 arena** 的对象（同寿命互指，AST/IR 图场景；细则见 [`../../next/specs/04_arena.md](../../next/specs/04_arena.md)）；跨域存储仍禁。MVP 无 Arena，本豁免不影响 MVP 子集。
 
 ### 3.2 活跃区间源冻结（`E0202_VIEW_INVALIDATION`）
 
@@ -141,7 +146,7 @@ fn last_char(s: String) -> char {
 ## 附录 A：deferred 特性衔接承诺
 
 - **`^T` 回归**：旧 E0215"托管对象禁创视图"的多别名条款在 GC vNext 下重新评估（移动条款已随可移动性放弃删除），回归时在本卷新增一节；
-- **Arena 回归**：`*in(arena) T` 的 Origin 规则（`{arena}` 根、跨区域写入先序律）按旧卷 §5.2 加回；视图元素容器随之解禁；
+- **Arena 回归**：按 2026-10-23 借阅模型重建模——`*in(local) T` 并入栈域（引用 = 普通栈视图，`Origin = {LocalFrame}`，本卷公理直接覆盖，无新增规则）；`*in(arena) T` 为单所有者批量借阅域（引用 `Origin = {arena}`，§3.1 同域豁免），细则见 [`../../next/specs/04_arena.md`](../../next/specs/04_arena.md)；视图元素容器随之解禁（§1.3）；
 - **FFI `CStr`**：`Origin = {Temp_ffi}` 局部临时溯源规则随 FFI 章节回归。
 
 ## 附录 B：与 Rust 显式生命周期（`'a`）的能力对照与补救通道
