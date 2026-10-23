@@ -13,6 +13,9 @@
 | [01_traits_and_generics.md](./01_traits_and_generics.md) | trait 关联类型 / 里氏法则 / `dyn` 三态 / 三位一体泛型编译 / 容器适配 | 推导集子集律（删 `effects` 签名子句）；`^v` 只许擦除为 `^dyn`；`JnTypeDict` 八元组；S2-PATCH-1/3/4/5/6/9 落地 |
 | [02_concurrency_and_fiber.md](./02_concurrency_and_fiber.md) | Fiber / `async`/`.await` / 四种 `SyncContext` / 通道 / 防死锁 | 删 `Async` 标签；Sync 三层诊断架构（编译期持锁分析 → DeterministicSim → 运行期等待图）；`mask [Sync]`；E0704 跨域；`Send`/`Sync` 域边界保持 L0 |
 | [03_gc_and_managed_heap.md](./03_gc_and_managed_heap.md) | Jenny-Immix vNext：非移动 mark-sweep + 全 8B 裸指针 + 影子帧根枚举 + 对象头 `root_rc` | 删句柄池/三档 ABI/转发指针；保留 `composite_roots`/`HEAP_STATE`/`weak` ABA；E0215 重写；全卷待 [GC 三阶段验证](../../../plan/gc_redesign_validation_plan.md) |
+| [04_arena.md](./04_arena.md)（**草案**，待评审推演） | Arena 双轨：`*in(local) T` 隐式帧栈 vs `*in(arena) T` 显式 `BumpArena`；三步析构序；`{arena}` Origin 与视图元素容器解禁 | 固化 next/03 §3.2 + core/03 §1.3/附录 A；🔬 9 条待拍板（core/00 附录 B 第 3 条）；计划 [`next_memory_model_volumes_plan.md`](../../../plan/next_memory_model_volumes_plan.md) |
+| [05_handle_and_runtime_borrow.md](./05_handle_and_runtime_borrow.md)（**草案**，待评审推演） | `Handle<T>` 共享句柄（8B `{idx,gen}` + 池侧表 + 读写借阅锁）+ `BorrowGuard<T>` 运行期借阅 fallback | 固化方案 §7/§8 共 14 条落锤裁定；🔬 14 条待拍板（04 推演建议 + core/00 附录 B 第 4/8 条） |
+| [06_domain_boundary.md](./06_domain_boundary.md)（**草案**，待评审推演） | Part A 跨域迁移通道（`*T` ↔ `^T` 显式搬迁 API，**全节候选提案**）；Part B 外来内存域 `*raw T` 细则骨架 | Part A 无既有裁定全 🔬；Part B 固化 core/00 §4.1 铁律 4；🔬 12 条（core/00 附录 B 第 1/5 条） |
 
 ## 与 MVP 规范的关系
 
