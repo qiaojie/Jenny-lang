@@ -5,7 +5,7 @@
 > **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §4/§6.1/§6.2；`JENNY_FORMAL_SPEC_v2.0.md` §4.3
 > **新裁定落地**：返回视图 Origin 分层规则（0 源禁止 / 1 源直通 / 多源联合）；借用终点词法基线；视图元素容器处置（见 §1.3）
 > **F 批次修订**（2026-10-22）：F5（闭包视图谓词两分）、F8（路径级冻结扩展 + 出口时序）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../../plan/mvp_spec_remediation_plan.md)
-> **2026-10-23 Arena 两轮收敛**：§3.1 E0203 从"位置禁令"精化为"寿命比较禁令" + 同域豁免【vNext】；附录 A Arena 条款改写——local arena 蒸发为栈动态分配 API（`stack.alloc`，next/07，零新类型构造器），显式 arena = 单所有者批量借阅域（`arena T`，记号更名 🔬 待命名提案批量拍板追认）。
+> **2026-10-23 Arena 三轮收敛**：§3.1 E0203 从"位置禁令"精化为"寿命比较禁令" + 同域豁免【vNext】（第三轮起 `arena T` 转运行期校验胖指针、离开 `IsView` 家族，豁免的 arena 动机被吸收，原则保留）；附录 A Arena 条款改写——local arena 蒸发为栈动态分配 API（`stack.alloc`，next/07，零新类型构造器），显式 arena = 单所有者批量借阅域（`arena T` 16B 胖指针，记号更名 🔬 待命名提案批量拍板追认）。
 > **MVP 边界**：无 `^T`（旧 E0215 托管对象条款整类不适用）、无 Arena（视图元素容器随之 deferred）、无 `dyn`、无 FFI `CStr` 溯源。
 
 ---
@@ -30,7 +30,7 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn
 
 - **MVP 禁止构造视图元素容器**（`Vec<str>`、`Vec<[]T>` 报 `E0203`）；
 - `split` 类 API 在 MVP 返回**拥有型元素**（`Vec<String>`）；
-- 回归条件：栈动态分配（`stack.alloc`，next/07）或显式 arena（`arena T`，next/04）落地后，按"元素为视图 → 容器整体传染为视图 + Origin 并集传播"规则加回；显式 arena 场景叠加 §3.1 同域豁免（`Origin = {arena}` 元素可存于同域容器）。
+- 回归条件：栈动态分配（`stack.alloc`，next/07）或显式 arena（next/04）落地后，按"元素为视图 → 容器整体传染为视图 + Origin 并集传播"规则加回。第三轮注：`arena T` 元素（运行期校验胖指针、非视图）入容器**天然合法**，无需豁免。
 
 ## 2. `Origin(e)` 溯源演算
 
@@ -53,7 +53,7 @@ $$\begin{aligned}
 
 - 装箱为 `*View`；存入非视图结构体字段、错误载荷、全局 `static`；`return` 给比源更长寿的宿主（见 3.3）。
 
-**同域豁免【vNext】**（2026-10-23 Arena 借阅模型重建模）：`Origin = {arena}` 的显式 arena 引用可存入**同一 arena** 的对象（同寿命互指，AST/IR 图场景；细则见 [`../../next/specs/04_arena.md](../../next/specs/04_arena.md)）；跨域存储仍禁。MVP 无 Arena，本豁免不影响 MVP 子集。
+**同域豁免【vNext】**（2026-10-23 Arena 借阅模型重建模）：`Origin = {arena}` 的显式 arena 引用可存入**同一 arena** 的对象（同寿命互指，AST/IR 图场景）；跨域存储仍禁。**第三轮注**：`arena T` 转为运行期校验胖指针后不再经本豁免（非视图、活性由控制块运行期校验，细则见 [`../../next/specs/04_arena.md`](../../next/specs/04_arena.md)）；本豁免原则保留给未来纯静态场景。MVP 无 Arena，本豁免不影响 MVP 子集。
 
 ### 3.2 活跃区间源冻结（`E0202_VIEW_INVALIDATION`）
 
@@ -146,7 +146,7 @@ fn last_char(s: String) -> char {
 ## 附录 A：deferred 特性衔接承诺
 
 - **`^T` 回归**：旧 E0215"托管对象禁创视图"的多别名条款在 GC vNext 下重新评估（移动条款已随可移动性放弃删除），回归时在本卷新增一节；
-- **Arena 回归**：按 2026-10-23 两轮收敛——栈动态分配（原 local arena）蒸发为 intrinsic API（`stack.alloc<T>(n) -> []T`，`Origin = {LocalFrame}` 栈视图，本卷公理直接覆盖、零新增规则，细则见 [`../../next/specs/07_stack_dynamic_alloc.md`](../../next/specs/07_stack_dynamic_alloc.md)）；显式 arena（`arena T`）为单所有者批量借阅域（`Origin = {arena}`，§3.1 同域豁免，细则见 [`../../next/specs/04_arena.md`](../../next/specs/04_arena.md)）；视图元素容器随之解禁（§1.3）；
+- **Arena 回归**：按 2026-10-23 三轮收敛——栈动态分配（原 local arena）蒸发为 intrinsic API（`stack.alloc<T>(n) -> []T`，`Origin = {LocalFrame}` 栈视图，本卷公理直接覆盖、零新增规则，细则见 [`../../next/specs/07_stack_dynamic_alloc.md`](../../next/specs/07_stack_dynamic_alloc.md)）；显式 arena（`arena T`）为单所有者批量借阅域，第三轮定为 **16B 运行期校验胖指针**（离开 `IsView` 家族、自引用结构零标注合法、活性由控制块校验、变异走域级借阅计数，细则见 [`../../next/specs/04_arena.md`](../../next/specs/04_arena.md)）；视图元素容器随之解禁（§1.3）；
 - **FFI `CStr`**：`Origin = {Temp_ffi}` 局部临时溯源规则随 FFI 章节回归。
 
 ## 附录 B：与 Rust 显式生命周期（`'a`）的能力对照与补救通道
