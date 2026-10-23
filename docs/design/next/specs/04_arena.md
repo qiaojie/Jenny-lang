@@ -11,6 +11,7 @@
 > **旧卷出处映射**（只读证据存档）：[`archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §5.2 与 [`archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md`](../../archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md) §4.4——"双轨"轨道 1 已蒸发（第二轮），混血建模与否静态立法已被第一轮否弃，静态生命期约束路径已被第三轮降级为优化、第四轮补完标注通道，旧卷仅作机制史证。
 > **回归前置条件**：① next/03 页首三阶段验证通过；② 本卷附录 🔬 清单逐项拍板（含检查消除实测与计数粒度、标注统一定形）；③ core/00/core/03 对端条文同步修订（主线）。在此之前本卷仅为评审与推演对象。
 > **命名纪律**：记号 `arena T` 保留（命名提案 [`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) P1 局部先行落地，🔬 待批量拍板追认）；标注语法（`from` / 字段锚定）的统一定形 🔬 待同批拍板（§4.6）；库类型名 `BumpArena` 不动。
+> **第五轮候选登记（未拍板）**：附录 D 登记用户品牌参数（brand parameter）提案——L2 字段锚定的类型级提升，🔬 全节未拍板（附录 B 第 17–20 条）；拍板前 §4.4 三级体系为现行文本。
 > **MVP 边界衔接**：MVP 无 Arena；本卷与 MVP 不一致处以 MVP 裁定为准。
 
 ---
@@ -236,7 +237,7 @@ typedef struct JnArenaControl {
 | :--- | :--- | :--- | :--- |
 | **L0 局部推导（零标注）** | 无标注；函数体内 Origin 流分析（复用 core/03 既有机制） | 无（纯推导） | alloc→deref 同作用域自动消除；最常见场景免费 |
 | **L1 签名级 `from`** | `fn visit(a: BumpArena, n: arena Node) -> arena Node from a` | **定义处校验**（收窄约束：实现体须满足声明——与 core/03 §3.3 deferred 逃生舱同源同族） | 声明参数/返回值从属于某 arena 绑定；调用处因 `a` 调用期必存活，`n` 的解引用检查整片消除 |
-| **L2 字段级锚定** | `root: arena(self.arena) Node` | **构造点流分析校验** | struct 字段从属声明；宿主活着则字段解引用免校验（自引用 Document 模式热循环优化，§5）；从参数来的值凭其自身标注传播 |
+| **L2 字段级锚定** | `root: arena(self.arena) Node` | **构造点流分析校验** | struct 字段从属声明；宿主活着则字段解引用免校验（自引用 Document 模式热循环优化，§5）；从参数来的值凭其自身标注传播（🔬 可能被附录 D 品牌参数提案吸收，见 D.6） |
 
 ```jenny
 // L1：签名级 from —— 声明参数 n 与返回值从属于 arena 绑定 a
@@ -444,6 +445,10 @@ pub fn serve(doc: *Document) -> str ! ServeError {
 | 14 | §4.3 | **虚假标注诊断码**（第四轮新增）：定义处/构造点校验失败的 `E` 编号与 fix_recipe 形态（引导删除标注或修正从属关系），指向 core/00 附录 B 第 3 条 |
 | 15 | §4.4 | **泛型/`dyn` 边界处标注传播规则**（第四轮新增）：泛型实例化与 `dyn` 虚调用边界的 `from`/锚定标注是否/如何穿透；不可穿透处的回退语义（留运行期检查，不报警），指向 core/00 附录 B 第 3 条 |
 | 16 | §4.6 | **诊断 debug id**（第四轮登记）：控制块 debug id 的生成与确定性编码（禁止裸地址前提下的 arena 逻辑身份），指向 core/00 附录 B 第 3 条 |
+| 17 | 附录 D | **品牌参数提案整体拍板**（2026-10-23 第五轮用户提案）：采纳 / 否决 / 修改；采纳则 L2 字段锚定被吸收（附录 D.6）、`from` 获语义底座（§4.6 标注家族统一性问题消解），指向 core/00 附录 B 第 3 条 |
+| 18 | 附录 D.5 | **品牌语法形态**：候选 A `struct Node brand 'a`（关键字轨）/ 候选 B `struct Node from 'a`（并入 `from` 家族）；`<'a>` 形态已否（v2.0 铁律 + 与泛型 `<T>` 视觉混淆 + 诱发 Rust 生命周期错误心智暗示）；与第 13 条（标注语法统一）同批拍板 |
+| 19 | 附录 D.4 | **生成性（generativity）铸造规则**：词法铸造（品牌名 = `val arena = BumpArena.new()` 绑定名）的具体规则；多品牌限制（建议先限单品牌）；伪造品牌的静态拒绝完备性——品牌是消除证据，伪造即 UB 通道 |
+| 20 | 附录 D.1 / D.7 | **arena 分配容器语义**：`arena('a) Vec<arena('a) Node>` 的缓冲区归属（缓冲区进 arena 才兑现紧凑布局收益）；泛型容器类型自身是否需要品牌参数（预判：不需要，品牌骑在元素类型上） |
 
 ### C. 迁至 07 卷的 🔬（本卷留指针，不变）
 
@@ -452,6 +457,80 @@ pub fn serve(doc: *Document) -> str ! ServeError {
 | 帧容量预算数值 | [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md) 附录第 2 条 |
 | `NeedsDrop` 元素帧出口逆序逐元素析构织入义务 | [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md) 附录第 4 条 |
 | `stack.alloc` 定名 / 错误通道 / 跨 `.await` 论证 | [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md) 附录第 1/3/5 条 |
+
+### D. 品牌参数（brand parameter）候选提案（2026-10-23 第五轮用户提案，🔬 全节未拍板）
+
+> **地位**：候选提案，全节 🔬（附录 B 第 17–20 条）。**未拍板，不是实现依据**；拍板前 §4.4 三级体系（L0/L1/L2）为现行文本。
+> **提案动机**（用户）：给带 arena 字段的 struct 添加一个标注，使编译器能静态推导出 struct 内 fields 的 arena 同源性——同 Rust 的接口染色思路。
+
+#### D.1 提案形态（用户示例，经类型修正）
+
+```jenny
+// 候选语法 A：brand 关键字轨（🔬 第 18 条，见 D.5）
+struct Node brand 'a {
+    name: String
+    parent: arena('a) Node
+    childs: arena('a) Vec<arena('a) Node>   // 🔬 容器缓冲区归属（第 20 条）
+}
+
+struct Document brand 'a {
+    arena: BumpArena brand 'a
+    root: arena('a) Node
+
+    fn find(self, name: str) -> arena('a) Node ! StrError {
+        for node in self.root.childs.iter() {
+            if node.name == name {
+                return node                 // 返回 arena('a) Node——品牌随类型自动传播给调用方
+            }
+        }
+        raise StrError.NotFound             // 修正：原示例缺未命中路径
+    }
+}
+```
+
+**对用户原示例的三处类型修正**：① 返回类型 `Node<'a>` → `arena('a) Node`——迭代产物是 arena 指针而非值，`Node` 含 `String` 非 Copy 不能按值返回；② `name` 参数补类型标注 `str`（显式参数类型铁律）；③ 补未命中路径。
+
+#### D.2 本质定位
+
+Rust 社区 generativity branding（GhostCell 模式）的**窄化版**——品牌参数语义远窄于 Rust `'a`：纯名义相等，**无型变、无 outlives、无子类型**。本质是 §4.4 L2 字段锚定的**类型级提升**：把逐字段的构造点流分析校验，提升为类型层面的名义匹配。
+
+#### D.3 收益（相对 L1/L2）
+
+1. **标注密度 O(字段数) → O(1)**：一个品牌参数覆盖 struct 全部字段与所有方法签名；
+2. **分离编译闭合**：品牌住在类型里，跨模块签名自带从属信息，调用方零推导（`-> arena('a) Node` 即完整契约）；
+3. **校验退化为名义匹配**：同源性检查从"构造点流分析证明 `root.ctrl == self.arena.ctrl`"退化为品牌变量相等判断，编译器实现大幅简化；
+4. **返回值从属自动传播**：L1 `from` 要逐函数手写的事，品牌随类型自动完成。
+
+#### D.4 边界声明（诚实点）
+
+1. **品牌证同源性（ctrl 身份），不证存活**：`doc.arena.reset()` 之后所有 `arena('a)` 指针逻辑失效，品牌系统不阻止——消除存活检查仍需按绑定的失效区间流证明（分配点到使用点之间无 `reset`/drop）。品牌使"哪个控制块"廉价化，"还活着吗"仍是流分析问题。运行期校验兜底（§4.1）不变；**虚假品牌 = 编译错误**，verified-not-trusted 原则（§4.3 子原则 1）原样适用；
+2. **生成性（generativity）是健全性前提**：每个 `BumpArena` 实例必须铸造**全新品牌**，禁止两个 arena 共享品牌——否则 `a1.reset()` 污染品牌下 a2 的对象，消除即沦为 UB 通道。Jenny 无借用检查器，候选铸造规则 = **词法铸造**：品牌名 = `val arena = BumpArena.new()` 的绑定名（🔬 第 19 条）。
+
+#### D.5 语法候选（🔬 第 18 条）
+
+| 候选 | 形态 | 评估 |
+| :--- | :--- | :--- |
+| **A：brand 关键字轨** | `struct Node brand 'a { ... }` | 与命名提案 P1 关键字轨同向；语义自明 |
+| **B：from 家族并入** | `struct Node from 'a { ... }` | **额外收益**：品牌参数成为 `from` 的语义底座（`from x` = 匿名品牌绑定到 x），§4.6"标注家族统一"问题直接消解 |
+| ~~`<'a>` 形态~~ | `struct Node<'a>` | **已否**：v2.0 铁律明禁 `<'a>`；与泛型 `<T>` 视觉混淆；诱发"这是 Rust 生命周期"的错误心智暗示（语义窄得多） |
+
+#### D.6 与 L1/L2 的关系（若采纳）
+
+- **吸收 L2**：L2 字段锚定退化为品牌参数的单字段无参特例，`arena(self.arena) Node` 写法废止；
+- **取代 arena 场景的 L1**：`-> arena('a) Node` 内嵌从属信息，无需 `from a`；视图场景的 `from`（core/03 §3.3 R2 逃生舱）**不动**；
+- §4.4 三级体系修订为"L0 局部推导 / 品牌参数 / （L1 残部）"，§4.5 消除规则表增加品牌名义匹配行。
+
+#### D.7 待补规则清单（拍板前置）
+
+- 多品牌（`brand 'a, 'b`）允许否——建议先限单品牌；
+- 品牌不变性：精确匹配、无协变（保持简单）；
+- `own`/移动 `Document brand 'a`：品牌跟随值；控制块堆置地址稳定（第三轮第 9 条），移动天然合法；
+- 品牌 × 泛型容器：`Vec<arena('a) Node>` 品牌骑在元素类型上、容器自身无品牌参数（预判）；arena 分配容器（`arena('a) Vec<...>`）缓冲区归属须定义（🔬 第 20 条）；
+- 品牌 × `Send`/`dyn`：域私有 `!Send` 不变；`dyn` 擦除后品牌不可穿透，回退运行期检查（与第 15 条同型）。
+
+#### D.8 决策建议路径
+
+先专项 dry-run（重点攻两个对抗场景：**生成性铸造规则**——品牌伪造/混用的静态拒绝完备性；**reset 失效区间**——品牌同源性证明与存活证明的分工边界）→ 拍板 → 若采纳则修订 §4.4/§4.5。
 
 ---
 
