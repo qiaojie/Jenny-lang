@@ -52,7 +52,7 @@
 | `^T` | **`gc T`** | 托管堆 | 🔬 备选 `managed T`（长）/`ref T`（C# 撞词且语义不同，否） |
 | `weak ^T` | **`weak gc T`** | 托管堆弱引用 | 关键字叠加，组合正交 |
 | `*raw T` | **`raw T`** | 外来内存 | 顺带解决附录 B 第 5 条 (a) 定名 |
-| `*in(arena) T` | **`arena T`** | Arena | 🔬 `*in(local) T` → `local T` 或 `arena(local) T` 待拍板 |
+| `*in(arena) T` | **`arena T`** | Arena | 2026-10-23 **局部先行落地**于 next/04 草案（待批量拍板追认）；`*in(local) T` 已蒸发为 `stack.alloc` API（零新类型，不再需要记号） |
 | `Handle<T>` | **`handle T`** | 池化子结构 | 携带 !Send/借阅锁内建立法 → 按 P1 转关键字 |
 | `BorrowGuard<T>` | **`borrow T`** 或 **`guard T`** | 运行期借阅 | 🔬 与 `guard ... else` 控制流关键字撞词风险，倾向 `borrow T` |
 | `Shared<T, Mode>` | **`shared T` / `shared(mutex) T`** | 跨线程共享 | 🔬 Mode 语法待拍板；`WeakShared` → `weak shared T` |

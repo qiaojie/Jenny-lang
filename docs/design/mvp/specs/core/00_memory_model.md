@@ -14,9 +14,9 @@ Jenny 的全部数据居住在**六个存储域**与一类**池化子结构**中
 
 | 域 | 语法/形态 | 分配者 | 死亡触发 | 活性追踪 | 线程亲和 | Tier |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **栈**（Stack） | `val`/`var` 绑定、函数帧；`*in(local) T`（vNext：动态尺寸栈分配扩展，alloca 替代物——对象即栈上临时变量，引用为普通栈视图 `Origin = {LocalFrame}`） | 进入词法作用域 | **词法出口**（LIFO 级联析构；local arena 帧返回时 `restore` 批量回拨） | σ 状态机（编译期，零运行期成本） | 帧私有，天然 `!Send`（借用可跨线程传址，受 Send 规则约束） | 【MVP】；`*in(local)` 扩展【vNext】 |
+| **栈**（Stack） | `val`/`var` 绑定、函数帧；栈动态分配 `stack.alloc<T>(n) -> []T`（vNext：alloca 替代物，返回 `Origin = {LocalFrame}` 栈视图——**零新类型构造器**，单对象用 `var`，动态尺寸用切片） | 进入词法作用域 | **词法出口**（LIFO 级联析构；动态分配帧返回时 `restore` 批量回拨） | σ 状态机（编译期，零运行期成本） | 帧私有，天然 `!Send`（借用可跨线程传址，受 Send 规则约束） | 【MVP】；栈动态分配【vNext】（专卷草案 next/07） |
 | **原生独占堆**（Native Heap） | `*T`、`*T?` | 分配字面量 `*T{...}`（`jn_alloc_box`） | **唯一所有者死亡**（出口析构 / `own` 消费 / `p.drop()`） | σ 状态机 + 位置级立法（core/02 §3.3） | 随所有者；`Send` 按结构归纳 | 【MVP】 |
-| **Arena**（显式，`BumpArena`） | `*in(arena) T` | 显式 `BumpArena` 分配 | **域复位**：`BumpArena` 销毁或 `reset()`，`cleanup_head` 逆序跑析构链；对象无个体析构权 | **单所有者 + 批量借阅**（2026-10-23 重建模）：arena 绑定是唯一所有者，对象引用 = 对 arena 内存的借阅（`Origin = {arena}`，core/03 溯源演算管辖），零逐对象计数 | 域私有 `!Send` | 【vNext】（专卷草案 next/04；附录 B 第 3 条） |
+| **Arena**（显式，`BumpArena`） | `arena T`（🔬 记号更名自 `*in(arena) T`，命名提案 P1 局部先行落地，待批量拍板追认） | 显式 `BumpArena` 分配（`arena.alloc(T{...})`） | **域复位**：`BumpArena` 销毁或 `reset()`，`cleanup_head` 逆序跑析构链；对象无个体析构权 | **单所有者 + 批量借阅**（2026-10-23 重建模）：arena 绑定是唯一所有者，对象引用 = 对 arena 内存的借阅（`arena T` 归 `IsView` 家族，`Origin = {arena}`，core/03 溯源演算管辖），零逐对象计数 | 域私有 `!Send` | 【vNext】（专卷草案 next/04；附录 B 第 3 条） |
 | **托管堆**（Managed Heap） | `^T`、`^T?`、`weak ^T` | `^T{...}` 分配于 `JnGcHeapDomain` 域（Immix vNext，非移动） | 双通道：**root_rc 归零 / 单父树级联当场释放**（热路径免 GC）；`HEAP_SHARED` 不可达对象由 mark-sweep 回收 | 对象头 `root_rc` + 影子帧根枚举 + 四类复合根登记；`weak` 侧表 ABA | **域 `!Send`**——对象与句柄不得跨线程 | 【vNext】 |
 | **外来内存**（Foreign / FFI） | `*raw T`（C 裸指针；🔬 定名与可空表示待拍板） | 外部（C `malloc` / 第三方库 / OS API） | **外部约定**（Jenny 从不自动释放外来内存） | 无——用户担保区（§2.3） | 外部约定 | 【deferred】（白盒桥接 `E0505`/`E0510` 条文骨架见 surface/02；`CStr` 溯源见 core/03 附录 A；细则随 FFI 专章回归，附录 B 第 5 条） |
 | **静态区**（Static） | `static`、`@tls static` | 程序启动 | 进程终止（`@tls static`：域终止） | 编译期常量 / `Shared` 自身机制 / `@tls` 槽位 | `static` 全局共享（限常量或 `Shared`）；`@tls static` 域私有（随 Strand 迁移，`E0704` 强制分流） | `static` 常量【MVP】；`Shared`/`@tls`【vNext】 |
@@ -28,7 +28,7 @@ Jenny 的全部数据居住在**六个存储域**与一类**池化子结构**中
 2. **死亡确定性谱系**：词法确定性（栈/`*T`/Arena）→ 计数当场性（`String` RC、`^T` root_rc、单父树级联）→ 可达性回收（`HEAP_SHARED` mark-sweep）→ 显式失效（`Handle.release`）。越靠右越晚确定，成本与灵活性递增——Jenny 的默认在谱系最左端，右移一律显式 opt-in。
 3. **原生错误链是原生堆对象图**：parent 链 `ErrorNode`（core/04 §2.4）是原生堆独占树，不依赖任何 GC 机制。
 4. **外来内存零元数据前提**：`*raw T` 无对象头（半径限制 c，附录 B 第 4 条），Jenny 的三条元数据通道（对象头/域级侧表/编译期槽位）对其一律不适用——无计数、无析构、无活性追踪，活性与释放时机由外部约定担保；诊断构建如需追踪只能走**地址键侧表** opt-in，且必须与正常对象头方案解耦。
-5. **Arena 双轨的语义分裂（2026-10-23 借阅模型重建模）**：两条轨道不是"同一机制的两种触发位置"，而是**所有权语义不同**的两个物——`*in(local) T` 并入栈域（动态尺寸栈扩展，引用 = 普通栈视图，逃逸禁令为既有视图公理推论，不单独立法）；显式 `*in(arena) T` 是**单所有者批量借阅域**（arena 持有内存，对象引用 = `Origin = {arena}` 的借阅，变异走普通借阅纪律：默认只读共享 + `mut` 独占；build-once-read-many 是自然结果；变异密集场景导向 `Handle` 池）。配套：E0203 从"位置禁令"精化为"寿命比较禁令"（§4.1 铁律 1）。
+5. **Arena 语义分裂与栈动态分配（2026-10-23 两轮拍板）**：原"Arena 双轨"概念解散——**栈动态分配**（原 `*in(local) T`）蒸发为零新类型的 intrinsic API（`stack.alloc<T>(n) -> []T` 栈视图，逃逸安全由 core/03 既有公理全覆盖；专卷草案 next/07）；**显式 arena**（`arena T`）= 单所有者批量借阅域（arena 持有内存，对象引用 = `Origin = {arena}` 的借阅，归 `IsView` 家族；变异走普通借阅纪律：默认只读共享 + `mut` 独占，build-once-read-many 是自然结果；变异密集场景导向 `Handle` 池）。配套：E0203 从"位置禁令"精化为"寿命比较禁令"（§4.1 铁律 1）；`arena T` 记号为命名提案 P1 局部先行（🔬 待批量拍板追认）。
 
 ## 2. 统一对象生命周期
 
@@ -178,7 +178,8 @@ core/00（本卷：内存模型总纲）
  ├─ core/04 错误与 effect（parent 链、载荷、推导事实）
  ├─ surface/03 创建 API（*T 字面量、Vec、SlotBuf）
  ├─ next/03 托管堆（^T、GC、weak、复合根）
- ├─ next/04 Arena 草案（local 栈扩展、显式借阅域、三步析构序）
+ ├─ next/04 Arena 草案（显式借阅域 `arena T`、三步析构序）
+ ├─ next/07 栈动态分配草案（`stack.alloc` 零新类型方案）
  ├─ next/05 Handle/运行期借阅草案（池侧表、读写借阅锁、BorrowGuard、rcheck）
  ├─ next/06 域际边界草案（跨域迁移候选提案、*raw T 细则）
  ├─ next/02 并发（Send/Sync、Shared、E0704、Sync 三层诊断）
@@ -209,7 +210,7 @@ core/00（本卷：内存模型总纲）
 
 1. **跨域迁移通道未定义**：原生对象 ↔ 托管对象的显式搬迁 API（新分配 + 逐字段拷贝的具体形态）两卷均无（§4.1 铁律 2 只有原则）。
 2. **`String` RC 原子性前提未明文**：core/01 §3.2 未写 MVP 单线程假设与跨线程处置（next/tests/02 🟡 同款）。
-3. **Arena 卷缺位**：~~无 vNext 专卷~~ → 专卷草案已落盘（next/04，2026-10-23），且按**借阅模型重建模**（§1 裁决要点 5：local 并入栈域、显式 arena = 单所有者批量借阅域、E0203 精化为寿命比较）；待评审与纸面推演通过后复核本卷 §1/§4.1 的 Arena 行。
+3. **Arena 卷缺位**：~~无 vNext 专卷~~ → 草案已落盘并按**借阅模型**重建模（2026-10-23 两轮拍板：local 轨蒸发为栈动态分配 API，专卷拆分 next/04 纯显式 arena + next/07 栈动态分配；§1 裁决要点 5）；待评审与纸面推演通过后复核本卷 §1/§4.1 的 Arena 行。
 4. **对象元信息三通道与负偏移头泛化**（用户提案评估登记）：负偏移隐藏头在 Jenny 已有三先例（String 0b01 `{rc,hash_cache}` @ ptr-8；literal 哈希 @ ro_ptr-4；`^T` 对象头 root_rc）。元信息应按通道选择载体：**对象头**=强制性逐对象状态（^T root_rc、String rc）；**域级侧表**=稀疏 opt-in 状态（weak/Handle/运行期借阅计数——next/tests/04 F-2 已权衡"堆壳头加一字"与分离编译冲突，类型是否被借阅是全程序知识）；**编译期槽位**=栈绑定。**半径限制**：(a) 视图/内部指针够不到头（切片指向中段，负偏移无界）；(b) 栈对象无头；(c) FFI 外来内存无头；(d) TrivialCopy 无分配。**待拍板**：(i) 堆全域统一头（每个 `jn_alloc_box` 带 8B 元信息字，支持运行期借阅计数与诊断追踪，但与 §8.2-3 "无全民税"裁定对撞）vs 04 推演的域级侧表方案；(ii) 诊断构建分配头（`{site_id, size}`，仅诊断构建注入、Release 剥离、不进语言规范——追踪泄漏点位与双重释放）。
 5. **外来内存域缺位已补骨架、细则待 FFI 专章**：本卷 §1 域表、§3.2 表示矩阵、§4.1 铁律 4 已补外来内存行/条；遗留待裁定——(a) `*raw T` 定名与可空表示（默认可空 vs `*raw T?`）；(b) `CStr`/`Temp_ffi` 溯源细则（core/03 附录 A）；(c) 白盒桥接 `E0505`/`E0510`、`bindgen-c`、`@repr(C)` 细则（surface/02）；(d) `Send`/`Sync` 结构归纳对 `*raw T` 的基例（建议默认 `!Send`，显式担保豁免——与 next/tests/02 F-02 显式否定基例同一裁定）。
 
