@@ -1,6 +1,6 @@
 # 命名统一 N1：规范化类型项导出与迁移前基线
 
-> **状态**：开工（2026-10-24）。
+> **状态**：**完成**（2026-10-24）——前置修复 `f03ce04`、实现 `2ac4f10`、tag `pre-naming-unification`；日志 [`../log/2026-10-24_naming_n1.md`](../log/2026-10-24_naming_n1.md)。
 > **上游**：[`./naming_unification_proposal.md`](./naming_unification_proposal.md) §8.1 N1（差分路线，拍板 `a0e963b`）；N0 收口 `361310e`。
 > **下游**：N2 一次性迁移后，用同一导出器导出新语料，与本基线做结构差分（N3）。
 
