@@ -21,11 +21,11 @@ new [ "(" 运行期选项 ")" ] <类型头> <值>
 | `shared Config` | `new shared own cfg` | `shared.new(own cfg)` |
 | `shared(mutex) Account` | `new shared(mutex) acct` | `shared.new_mutex(acct)` |
 | `shared(rwlock) Table` | `new shared(rwlock) t` | `shared.new_rwlock(t)` |
-| `shared(atomic) i64` | `new shared(atomic) 0` | `shared.new_atomic(0)` |
+| `shared(atomic) i64` | `new shared(atomic) i64 { 0 }` | `shared.new_atomic(0)` |
 | `handle Session` | `new handle sess` | `handle.alloc(sess)` |
 | `arena('a) Node` / `arena Node` | `new arena(a) Node { kind: 1 }` | `a.alloc(Node { ... })`（🔬 候选） |
-| `heap i64` | `new heap 42` | 无（现行写不出） |
-| `heap [3]i64` | `new heap [1, 2, 3]` | 无 |
+| `heap i64` | `new heap i64 { 42 }` | 无（现行写不出）；`new heap 42` 不合法，见 [`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md) §4 |
+| `heap [3]i64` | `new heap [3]i64 { 1, 2, 3 }` | 无 |
 | 已有值搬上堆 | `new heap own p` | 无 |
 | 带层级的锁 | `new(level: 3) shared(mutex) acct` | `shared.new_mutex(acct, 3)` |
 
@@ -39,9 +39,10 @@ new [ "(" 运行期选项 ")" ] <类型头> <值>
 
 `new` 后面的值按普通传参规则移交给新对象（core/02 §2.1 三态）：
 
-- 字面量与临时值（struct 字面量、`[1, 2, 3]`、函数返回值）直接移入，编译器可原地构造，不产生拷贝；
+- **值必须类型可见**（[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md) §4）：struct 字面量、类型构造 `T { 值 }`、已声明的变量；裸字面量 `new heap 42` 不合法；
+- 字面量与临时值（struct 字面量、`[3]i64 { 1, 2, 3 }`、函数返回值）直接移入，编译器可原地构造，不产生拷贝；
 - 具名的 `UniqueMove` 绑定必须写 `own`：`new heap own p`，之后 σ(p) = Moved；漏写 `own` 报现有的 `own` 缺失诊断；
-- `TrivialCopy` 值按值拷贝：`new shared(atomic) n`；
+- `TrivialCopy` 值按值拷贝：`new shared(atomic) n`、`new shared(atomic) i64 { 0 }`；
 - `SharedValue` 值 retain。
 
 ## 3. 文法
