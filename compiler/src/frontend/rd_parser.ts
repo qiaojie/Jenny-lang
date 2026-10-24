@@ -527,6 +527,8 @@ export class Parser {
       return this.parseTypeDyn("mut", tok.span);
     }
     if (tok.value === "dyn") return this.parseTypeDyn(null, tok.span);
+    // 栈闭包接口类型 "fn" "(" [TypeList] ")" "->" ReturnSpec（MVP；*fn/^fn 走上面两支）
+    if (tok.value === "fn") return this.parseTypeFn(null, tok.span);
     // "[" IntLit "]" TypeExpr / "[" "]" TypeExpr
     if (tok.value === "[") {
       this.next();
@@ -600,7 +602,7 @@ export class Parser {
     };
   }
 
-  private parseTypeFn(track: "*" | "^", start: SourceSpan): TypeExpr {
+  private parseTypeFn(track: "*" | "^" | null, start: SourceSpan): TypeExpr {
     this.expect("fn");
     this.expect("(");
     const params: TypeExpr[] = [];

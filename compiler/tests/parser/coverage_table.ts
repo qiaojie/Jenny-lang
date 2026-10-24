@@ -49,7 +49,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["TypeParam", M(`fn f<T>(x: T) {}`)],
   ["TraitBounds", M(`trait A {\n  type T: Clone + Send + Sync\n}`)],
   ["TypeExpr", M(`fn f(x: i64?) {}`)],
-  ["BaseType", M(`fn f(a: *i64, b: *in(arena) Node, cc: ^Node, d: weak ^Node, e: [4]i64, f: []i64, g: dyn Show, h: mut dyn Show, i: *dyn Show, t: (i64, bool), cb: *fn(i64) -> i64, p: Iterator.Item) {}`)],
+  ["BaseType", M(`fn f(a: *i64, b: *in(arena) Node, cc: ^Node, d: weak ^Node, e: [4]i64, f: []i64, g: dyn Show, h: mut dyn Show, i: *dyn Show, t: (i64, bool), cb: *fn(i64) -> i64, sf: fn(i64) -> i64?, p: Iterator.Item) {}`)],
   ["TypePath", M(`fn f(v: std::vec::Vec<i64>) {}`)],
   ["TypeList", M(`fn f(v: Vec<(i64, bool), String>) {}`)],
   ["ScalarType", M(`fn f(a: i8, b: u128, cc: f64, d: bool, e: char, s: str, g: String, h: literal) -> void {}`)],

@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractSegments } from "../../src/frontend/fence_extractor.ts";
 import { lex } from "../../src/frontend/lexer.ts";
+import { featureGate } from "../../src/frontend/feature_gate.ts";
 import { parseTokens, type ParseDiagnostic } from "../../src/frontend/rd_parser.ts";
 import { countNodeKinds, type ModuleFile } from "../../src/frontend/surface_ast.ts";
 import { PRODUCTIONS } from "../../src/grammar/jenny_grammar.spec.ts";
@@ -100,6 +101,18 @@ test("deferred 构造解析出对应 AST 节点", () => {
   }
   const iter = ast.items.find((d) => d.kind === "FnDecl" && d.name === "gen");
   assert.ok(iter && iter.kind === "FnDecl" && iter.isIter, "gen 应是 iter fn");
+});
+
+test("栈闭包接口类型 fn(A) -> B：TypeFn(track=null)，返回 B? 归返回类型，不触发门禁", () => {
+  const { ast, diagnostics } = parse(M(`fn apply(f: fn(i64) -> i64?, x: i64) -> i64 {\n  return x\n}`), "<stack-fn>");
+  assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
+  const decl = ast.items[0];
+  assert.ok(decl.kind === "FnDecl");
+  const t = decl.params[0];
+  const ty = t.type;
+  assert.ok(ty !== null && ty.kind === "TypeFn" && ty.track === null, "形参应是栈闭包 TypeFn");
+  assert.ok(ty.ret.type.kind === "TypeNullable", "fn(A) -> B? 的 ? 属于返回类型（提案 §3 P3 第 3 条）");
+  assert.deepEqual(featureGate(ast), [], "栈闭包类型是 MVP 构造");
 });
 
 // ---- 正例 4：全构造语料 full_constructs.jn 零诊断 ----------------------------
