@@ -61,7 +61,7 @@ Brand      = "'" , Ident ;                           (* A.8 词法元素 *)
 
 范围：MVP core/surface、next/00–07 与 next README、`docs/design/命名.md`（品牌叙事，§9 第 9 条）、seed_10、`compiler/tests/**/corpus`、`compiler/tests/naming/corpus_old.jn`（路径不变，基线按路径对位）、编译器诊断文案与测试片段。
 
-**范围外**（记入日志，N3 后跟进）：`README.md`、`ROADMAP.md`、`library/std/`（v0.2 旧原型语料）、`docs/design/next/tests/` dry-run 报告与全部历史日志/计划/archive。
+**范围外**（2026-10-24 用户裁定：`library/std/`、`README.md`、`ROADMAP.md` 暂不动，**待语言规范大致稳定、纸面推演通过后再开始构建与同步**；其余记入日志）：`README.md`、`ROADMAP.md`、`library/std/`（v0.2 旧原型语料）、`docs/design/next/tests/` dry-run 报告与全部历史日志/计划/archive。
 
 ## 5. 切片与提交
 
