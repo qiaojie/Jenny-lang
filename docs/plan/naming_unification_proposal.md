@@ -108,7 +108,7 @@
 - `raw`：外来地址；
 - `arena`：Arena 域内引用；
 - `handle`：池槽句柄；
-- `borrow`：运行期借阅 guard；
+- `borrow`：运行期借用 guard；
 - `shared`：跨线程共享所有权包装。
 
 域所有者、库容器和声明修饰词不必与上述构造器同名或同层。
@@ -142,7 +142,7 @@
 | :--- | :--- | :--- |
 | `Handle<T>` | `handle T` | **内建 null（`idx = -1`）**，不引入 `handle? T`；空值与 gen 失效值观测等价，语义由 next/05 C15 独立拍板 |
 | `BorrowGuard<T>` / `BorrowGuard<T>?` | `borrow T` / `borrow? T` | 读 guard；`UniqueMove/!Send` 不变 |
-| `MutBorrowGuard<T>` / `MutBorrowGuard<T>?` | **`mut borrow T`** / **`mut borrow? T`** | 初稿遗漏的写 guard；`mut` 表示写借阅，不是参数模式 |
+| `MutBorrowGuard<T>` / `MutBorrowGuard<T>?` | **`mut borrow T`** / **`mut borrow? T`** | 初稿遗漏的写 guard；`mut` 表示写借用，不是参数模式 |
 | `Shared<T>` | `shared T` | 默认 `ReadOnly` 不变 |
 | `Shared<T, Mutex>` | `shared(mutex) T` | 内联锁与 API 语义不变 |
 | `Shared<T, RwLock>` | `shared(rwlock) T` | 不额外发明缩写 |

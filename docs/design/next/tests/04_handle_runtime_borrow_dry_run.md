@@ -1,6 +1,6 @@
-# vNext 纸面推演 04：`Handle<T>` 共享句柄与运行期借阅 fallback（BorrowGuard）
+# vNext 纸面推演 04：`Handle<T>` 共享句柄与运行期借用 fallback（BorrowGuard）
 
-> **推演对象**：[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §7（`Handle<T>`，含 §7.1 借阅锁机制）与 §8（运行期借阅，含 §8.1 关键分岔、§8.2 五条健全性条件、§8.5 panic 确定性诊断定位、§8.6 显式声明 + 逃逸警告 + 强制安全性申明）。两份设计文本不在 next/ 卷内，本推演是其写入 vNext 规范前的纸面前置。
+> **推演对象**：[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §7（`Handle<T>`，含 §7.1 借用锁机制）与 §8（运行期借用，含 §8.1 关键分岔、§8.2 五条健全性条件、§8.5 panic 确定性诊断定位、§8.6 显式声明 + 逃逸警告 + 强制安全性申明）。两份设计文本不在 next/ 卷内，本推演是其写入 vNext 规范前的纸面前置。
 > **交叉检验基准**：MVP [`../../mvp/specs/core/01_types.md`](../../mvp/specs/core/01_types.md)（特征四分法、下标三分流）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../../mvp/specs/core/02_ownership_and_borrowing.md)（σ 状态机、借用绑定演算）、[`../../mvp/specs/core/03_views_and_origin.md`](../../mvp/specs/core/03_views_and_origin.md)（视图公理）、[`../../mvp/specs/core/04_errors_and_effects.md`](../../mvp/specs/core/04_errors_and_effects.md)（`catch`/`?` 出口析构、Tier-1 载荷）；vNext [`../specs/00_syntax_and_control_flow.md`](../specs/00_syntax_and_control_flow.md)（关键字与文法）、[`../specs/02_concurrency_and_fiber.md`](../specs/02_concurrency_and_fiber.md)（`Send`/`Sync`、`E0704`、static 分流）、[`../specs/03_gc_and_managed_heap.md`](../specs/03_gc_and_managed_heap.md)（`JnGcHeapDomain`、weak 侧表、`GcTrace`）。
 > **日期**：2026-10-22。**方法**：场景构造后对照条文纸面执行（与 [`../../mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.md`](../../mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.md) 同一纪律）。本文件不改规范、不改方案，发现只登记。
 
@@ -10,7 +10,7 @@
 
 **有条件通过。** 0 个 🔴，4 个 🟠，7 个 🟡。
 
-两项提案的核心机制在纸面上闭环：gen 与借阅锁的双窗口互补无重叠无空隙（§2.4）；abort 级 trap 与错误系统的隔离成立（§2.1）；guard 作为 UniqueMove 一等值并入 σ 状态机**不需要新增任何状态**（§2.6）——§8.1「fallback 的实质 = 把借阅不确定性转化为 guard 的所有权确定性」的论断经验证成立；`!Send` 裁定与 next/02 §5.1 结构归纳、next/03 §2.4 域亲和先例完全同构（§2.7）。
+两项提案的核心机制在纸面上闭环：gen 与借用锁的双窗口互补无重叠无空隙（§2.4）；abort 级 trap 与错误系统的隔离成立（§2.1）；guard 作为 UniqueMove 一等值并入 σ 状态机**不需要新增任何状态**（§2.6）——§8.1「fallback 的实质 = 把借用不确定性转化为 guard 的所有权确定性」的论断经验证成立；`!Send` 裁定与 next/02 §5.1 结构归纳、next/03 §2.4 域亲和先例完全同构（§2.7）。
 
 4 个 🟠 均为**规则未写全 / 边界未分清**，无一需要机制返工，全部可在规范撰写期以文本补丁闭合：陈旧句柄二次 release 语义未定（F-1）；§8.2 第 3 条「堆壳头加一字」与分离编译冲突（F-2）；条件 4/5 的「编译错误 vs 运行期 trap」边界未按通道划清（F-3）；§8.5 的 release 裁剪分叉必须按通道拆分，普通对象通道裁剪即 UAF（F-4）。
 
@@ -31,8 +31,8 @@ pub struct Session {
 
 // Handle<T> 固有操作（白盒底座，推导自提案文本）：
 //   Handle<T>.alloc(own v: T) -> Handle<T>     池槽位分配，建立 gen
-//   h.get() -> BorrowGuard<T>?                读借阅：gen 校验 + 读锁（计数 +1），失配得 null
-//   h.get_mut() -> MutBorrowGuard<T>?         写借阅：gen 校验 + 写锁（计数 = -1）
+//   h.get() -> BorrowGuard<T>?                读借用：gen 校验 + 读锁（计数 +1），失配得 null
+//   h.get_mut() -> MutBorrowGuard<T>?         写借用：gen 校验 + 写锁（计数 = -1）
 //   h.release() -> void                       逻辑失效：gen++，槽位入同类型 freelist
 // BorrowGuard<T>：UniqueMove、!Copy、!Send；析构即解锁（计数对称回退）
 ```
@@ -80,14 +80,14 @@ fn alias_blind(h: Handle<Session>) -> void {
 ```jenny
 fn coherence(v: Vec<Session>, i: i64) -> void {
     val s = v.as_slice()                // σ(v) := FrozenByView(s)（core/03 §3.2）
-    // 此处对 v[i] 申请冲突的运行期写借阅（普通对象通道）：
+    // 此处对 v[i] 申请冲突的运行期写借用（普通对象通道）：
     // rcheck(v) { val g = borrow_mut(v[i]) ... }
     // → 编译错误，非运行期 trap：v 的 FrozenByView 是静态知识，条件 5 直接拒绝
     print(s.len())
 }
 ```
 
-**纸面执行**：Frozen/MutBorrowed 状态下的冲突运行期借阅申请在编译期可判定 ⟹ 报编译错误；运行期借阅只在静态知识缺席处（动态下标、擦除载荷、词法外逃逸）启用。误报面检查：正确程序不会在静态冻结期申请冲突借阅，故「正确程序永不触发」不误伤。**闭环成立。**（其互补边界——什么留给运行期 trap——见发现 F-3。）
+**纸面执行**：Frozen/MutBorrowed 状态下的冲突运行期借用申请在编译期可判定 ⟹ 报编译错误；运行期借用只在静态知识缺席处（动态下标、擦除载荷、词法外逃逸）启用。误报面检查：正确程序不会在静态冻结期申请冲突借用，故「正确程序永不触发」不误伤。**闭环成立。**（其互补边界——什么留给运行期 trap——见发现 F-3。）
 
 ### 2.4 gen 与锁的双窗口互补 ✅（本推演最核心的正向结论）
 
@@ -164,7 +164,7 @@ static SESSION: Handle<Session>                    // 拒：全局 static 仅允
 ```
 
 **纸面执行**：裁定后果逐条核对——
-1. next/02 §5.1 归纳规则的基例表新增一行即可承载（`Handle<T>`、`BorrowGuard<T>` ⇒ ¬Send ∧ ¬Sync），与 `^T`/`weak ^T` 的「域亲和性，非移动性」论证逐字同构：借阅计数非原子 + 池索引绑定私有域 ⟹ 跨线程发送即跨域 UAF。
+1. next/02 §5.1 归纳规则的基例表新增一行即可承载（`Handle<T>`、`BorrowGuard<T>` ⇒ ¬Send ∧ ¬Sync），与 `^T`/`weak ^T` 的「域亲和性，非移动性」论证逐字同构：借用计数非原子 + 池索引绑定私有域 ⟹ 跨线程发送即跨域 UAF。
 2. **StrandSerial 迁移一致性**：`@tls static` 为域局部、随域迁移（next/02 §2.1）；Handle 池同为域级 ⟹ 域随 Strand 迁移时池一并走，挂起帧内的 Handle/guard 不失效。WorkStealing 无线程私有域，由 `spawn_parallel` 的 Send 约束在入口静态拦截。
 3. **错误载荷**：Handle 8B TrivialCopy 可入 Tier-1 载荷，但跨域错误汇聚点（`SPAWN_JOIN` 嫁接等）对 `!Send` 载荷报 `E0704`（next/02 §1.5-4/§3-3）——通道齐全。
 4. **跨线程共享的合法出路**有明示：Shared 通道（§8.4-3），与 next/03 §2.4「跨线程唯一合法路径」清单兼容。**闭环成立**，无悬空后果。
@@ -212,7 +212,7 @@ fn checkout_bad(h: Handle<Session>) -> BorrowGuard<Session> { ... }
 | 域私有 | 域弱侧表、!Send | 域级池、!Send | 同构 |
 | 差异 | 需强根持有者 | 无强根、显式 release | 提案已自述 |
 
-池底座 = SlotBuf + 一列 gen 数组 + 一列借阅计数，侧表合并承载 weak 与 Handle 的收敛方向在纸面无矛盾。**闭环成立**（GC 注册的衍生义务见 F-11）。
+池底座 = SlotBuf + 一列 gen 数组 + 一列借用计数，侧表合并承载 weak 与 Handle 的收敛方向在纸面无矛盾。**闭环成立**（GC 注册的衍生义务见 F-11）。
 
 ---
 
@@ -233,7 +233,7 @@ fn double_release(h: Handle<Session>) -> void {
 
 **涉及条款**：方案 §7.1 子决策（「trap（建议，等价 use-after-free 检测）还是静默返回」未定）；§8.5（漏报 = 静默损坏）。
 
-**分析**：若静默返回，「释放错了句柄」这一编程缺陷完全无诊断，直接违反 §8.5 自己立下的「漏报 = 静默损坏」原则——且该场景的真实危害不是内存安全（gen 兜底），而是**业务层面的所有权错乱**（调用方以为对象已释放，实际释放的是别人的句柄或什么都没释放）。trap 的边际成本为零：release 本就必须读槽位做 gen 校验（否则无法区分「第一次合法 release」与「陈旧 release」），失配即 panic 只是校验失败分支的走向选择。另有一条方案完全未写的次序问题：release 需**先 gen 校验、后锁校验**——顺序反了会对「陈旧句柄 + 槽位被复用且正被借阅」报出误导性的锁违约（指向新主的 guard 点位），违反 §8.5 诊断可信性。
+**分析**：若静默返回，「释放错了句柄」这一编程缺陷完全无诊断，直接违反 §8.5 自己立下的「漏报 = 静默损坏」原则——且该场景的真实危害不是内存安全（gen 兜底），而是**业务层面的所有权错乱**（调用方以为对象已释放，实际释放的是别人的句柄或什么都没释放）。trap 的边际成本为零：release 本就必须读槽位做 gen 校验（否则无法区分「第一次合法 release」与「陈旧 release」），失配即 panic 只是校验失败分支的走向选择。另有一条方案完全未写的次序问题：release 需**先 gen 校验、后锁校验**——顺序反了会对「陈旧句柄 + 槽位被复用且正被借用」报出误导性的锁违约（指向新主的 guard 点位），违反 §8.5 诊断可信性。
 
 **修复建议**：裁定 trap；规范写明 release 的校验次序（gen → 锁）与两档诊断文案（`HANDLE_STALE_RELEASE` / `HANDLE_BORROW_VIOLATION` 或等效定名）。
 
@@ -242,11 +242,11 @@ fn double_release(h: Handle<Session>) -> void {
 **场景**：
 
 ```jenny
-// 模块 A（库作者）：从未想过运行期借阅
+// 模块 A（库作者）：从未想过运行期借用
 pub struct Doc { pub pages: Vec<Page> }
 pub fn load(path: str) -> *Doc ! IoError { ... }
 
-// 模块 B（应用层）：对 *Doc 走 rcheck 运行期借阅
+// 模块 B（应用层）：对 *Doc 走 rcheck 运行期借用
 rcheck(doc) {
     val g = borrow_mut(doc)   // 计数在哪？堆壳头要有字——但 A 编译时不知道
 }
@@ -254,9 +254,9 @@ rcheck(doc) {
 
 **涉及条款**：方案 §8.2-3（「栈绑定加隐式计数槽、堆壳头加一字」「无全民税」）。
 
-**分析**：「堆壳头加一字」使 `*T` 的堆布局依赖**全程序**知识（是否存在任何对该类型的运行期借阅点）——模块 A 单独编译时无法确定 `*Doc` 的头布局；要么全民加字（违背「无全民税」自身条款），要么跨模块布局漂移（二进制产物不一致）。这是计数位置规则里唯一跨编译单元的部分，栈侧与池侧（F-2.5 ✅）都无此问题。
+**分析**：「堆壳头加一字」使 `*T` 的堆布局依赖**全程序**知识（是否存在任何对该类型的运行期借用点）——模块 A 单独编译时无法确定 `*Doc` 的头布局；要么全民加字（违背「无全民税」自身条款），要么跨模块布局漂移（二进制产物不一致）。这是计数位置规则里唯一跨编译单元的部分，栈侧与池侧（F-2.5 ✅）都无此问题。
 
-**修复建议**：二选一——(a) 计数入**域级侧表**（对象地址 → 计数，与 weak 表同构，正是方案 §7「域级槽位侧表一处实现三处受益」的第四次受益），布局零侵入、按借用点付费，天然满足条件 3；(b) 类型声明处 opt-in（如 `struct Doc` 加标记使壳头带字），把「会被运行期借阅」提升为类型的编译期可见属性，模块边界稳定。倾向 (a)，与收敛方向一致。
+**修复建议**：二选一——(a) 计数入**域级侧表**（对象地址 → 计数，与 weak 表同构，正是方案 §7「域级槽位侧表一处实现三处受益」的第四次受益），布局零侵入、按借用点付费，天然满足条件 3；(b) 类型声明处 opt-in（如 `struct Doc` 加标记使壳头带字），把「会被运行期借用」提升为类型的编译期可见属性，模块边界稳定。倾向 (a)，与收敛方向一致。
 
 ### F-3 🟠 条件 4/5 的「编译错误 vs 运行期 trap」边界未按通道划清
 
@@ -285,7 +285,7 @@ fn boundary(x: *Doc) -> void {
 **场景**：
 
 ```jenny
-// release 构建裁剪了借阅计数（分叉 b）之后：
+// release 构建裁剪了借用计数（分叉 b）之后：
 fn channel_handle(h: Handle<Session>) -> void {
     val g = h.get() ?? return
     val h2 = h
@@ -303,7 +303,7 @@ fn channel_plain(x: *Doc) -> void {
 }
 ```
 
-**涉及条款**：方案 §8.5 遗留分叉（(a) 常开 vs (b) release 裁剪）；§7 裁定点 1；§7.1 子决策（uncheck 围栏豁免借阅计数）。
+**涉及条款**：方案 §8.5 遗留分叉（(a) 常开 vs (b) release 裁剪）；§7 裁定点 1；§7.1 子决策（uncheck 围栏豁免借用计数）。
 
 **分析**：这是本次推演发现的**裁定点间隐藏耦合**：(b) 方案的安全可行性完全由裁定点 1 担保——「逻辑失效 + 物理回收延迟到池销毁 + 同类型复用」使得 Handle 通道摘掉计数后最坏退化为逻辑串台，不构成内存不安全；普通对象通道无任何等效兜底（`drop`/作用域出口立即物理释放），裁剪计数 = 摘掉唯一的 UAF 防线。同理，§7.1 的 `uncheck` 豁免围栏子决策继承同一拆分：对 Handle 通道豁免 = 用户担保无冲突别名（同 @safe 哲学）；对普通对象通道豁免 = UAF 通道。**方案按现状把 (b) 写成全局构建选项是不安全的。**
 
@@ -319,7 +319,7 @@ fn channel_plain(x: *Doc) -> void {
 
 **涉及条款**：方案 §7（`{ idx: i32, gen: i32 }`）；next/03 §5.1（`entry_idx: u32, gen: u32`）。
 
-**分析**：weak 侧表用 u32 并明文声明 2³² 回绕边界；Handle 写 i32 且未声明回绕语义，三合一实现时必撞此差异。另借阅计数（读者数）的位宽与溢出边界方案未提——2³¹ 个并发读者不可达，属理论边界，但规范应像 weak 表一样写一句「已接受边界」。
+**分析**：weak 侧表用 u32 并明文声明 2³² 回绕边界；Handle 写 i32 且未声明回绕语义，三合一实现时必撞此差异。另借用计数（读者数）的位宽与溢出边界方案未提——2³¹ 个并发读者不可达，属理论边界，但规范应像 weak 表一样写一句「已接受边界」。
 
 **修复建议**：统一为 u32，补一行回绕边界声明（引用 next/03 §5.3 先例）。
 
@@ -339,7 +339,7 @@ fn channel_plain(x: *Doc) -> void {
 
 **修复建议**：规范修订时定稿布局；若取 8B，需在 core/04 附录 B 补一句 guard 载荷的出口解锁织入点。
 
-### F-9 🟡 池销毁协议未写：域拆解时的借阅计数不变式
+### F-9 🟡 池销毁协议未写：域拆解时的借用计数不变式
 
 **场景**：
 
@@ -396,7 +396,7 @@ fn channel_plain(x: *Doc) -> void {
 推演证据：
 
 1. **`dyn` 已被占用且语义不同**：next/00 关键字表（54 个）中 `dyn` 为 trait 对象擦除（TypeExpr 产生式 `[ "*" | "^" | "mut" ] "dyn" TypePath`，[../specs/00_syntax_and_control_flow.md](../specs/00_syntax_and_control_flow.md) A.4）。`dyn val` 在文法上无冲突（Stmt 产生式不以 `dyn` 开头，LL 可分流），但「动态派发」与「动态检查」共用一个关键字是持续的语义误导。
-2. **前缀形式标错位置**（实质理由）：§8.2-3 要求**被借对象**携带计数槽，而 `dyn val g = ...` 标记的是 **guard 绑定**——计数位置与标记位置分离，编译器需从右值反推目标对象集合，多对象借阅（`borrow(a) + borrow(b)`）还需另立规则。围栏形式 `rcheck(a, b) { ... }` 直接列出目标对象集合，与 `uncheck(seq1, ..., seqN)` 的「列出集合 = 义务全集」（core/04 §5.3）精确对偶——这正是方案自己追求的「反向对偶」。
+2. **前缀形式标错位置**（实质理由）：§8.2-3 要求**被借对象**携带计数槽，而 `dyn val g = ...` 标记的是 **guard 绑定**——计数位置与标记位置分离，编译器需从右值反推目标对象集合，多对象借用（`borrow(a) + borrow(b)`）还需另立规则。围栏形式 `rcheck(a, b) { ... }` 直接列出目标对象集合，与 `uncheck(seq1, ..., seqN)` 的「列出集合 = 义务全集」（core/04 §5.3）精确对偶——这正是方案自己追求的「反向对偶」。
 3. **代价**：`rcheck` 需新增保留字（54→55）或按上下文关键字处理；`uncheck` 是先例，成本已验证可接受。
 
 ---

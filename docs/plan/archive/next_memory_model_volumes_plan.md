@@ -18,7 +18,7 @@
 | 卷 | 目标文件 | 主要选材 | 性质 |
 | :--- | :--- | :--- | :--- |
 | **04 Arena 双轨** | `next/specs/04_arena.md` | next/03 §3.2（机制出处）；core/00 §1 域表/§4.1 Arena 行；core/03 §1.3（视图元素容器 deferred 与回归条件）+ 附录 A（`{arena}` 根、跨区域写入先序律）；archive 旧卷 §5.2 | **固化已有机制**为专卷 |
-| **05 Handle 与运行期借阅** | `next/specs/05_handle_and_runtime_borrow.md` | [`./mvp_spec_remediation_plan.md`](../mvp_spec_remediation_plan.md) §7/§8（权威方案）；[`../design/next/tests/04_handle_runtime_borrow_dry_run.md`](../../design/next/tests/04_handle_runtime_borrow_dry_run.md)（推演建议）；core/00 §6 | **固化已落锤裁定**；推演建议标 🔬 待拍板 |
+| **05 Handle 与运行期借用** | `next/specs/05_handle_and_runtime_borrow.md` | [`./mvp_spec_remediation_plan.md`](../mvp_spec_remediation_plan.md) §7/§8（权威方案）；[`../design/next/tests/04_handle_runtime_borrow_dry_run.md`](../../design/next/tests/04_handle_runtime_borrow_dry_run.md)（推演建议）；core/00 §6 | **固化已落锤裁定**；推演建议标 🔬 待拍板 |
 | **06 域际边界** | `next/specs/06_domain_boundary.md` | core/00 §4.1 铁律 2/4、附录 B 第 1/5 条；core/04 §5.3；core/03 附录 A；surface/02 FFI 骨架 | Part A 跨域迁移 API = **新提案**（无已落锤裁定，全节标 🔬）；Part B 外来内存细则 = 骨架细化 |
 
 ## 3. 撰写纪律

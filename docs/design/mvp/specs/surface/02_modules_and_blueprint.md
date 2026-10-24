@@ -132,4 +132,4 @@ test "fifo_and_full_guard" {
 
 - **契约差分与热替换**（`spindle semver-check`、`E0506`–`E0509`、`.jnast` 发布、`--diff` 模糊门禁）：随 dyn/热替换章节回归；
 - **FFI 白盒桥接**（`E0505`/`E0510`、`bindgen-c`、`@repr(C)`）：条文骨架保留，细则随 FFI 章节回归；
-- **纯 `.jni` 蓝图借阅（`[blueprints]`）**：后 MVP 范式，不预留语法。
+- **纯 `.jni` 蓝图借用（`[blueprints]`）**：后 MVP 范式，不预留语法。

@@ -155,7 +155,7 @@ jenny_workspace/
 
 1. **接口契约包（`.jni` Contract Spec）与多实现提供方（`.jn` Providers）解耦（终结菱形依赖类型分裂）**：
    * 允许一个包仅发布共享的核心数据结构与 Trait 契约（如 `std::io::stream.jni`，拥有全局唯一的 `jni_abi_hash`），不同的底层实现包为该 `.jni` 提供各自的 `.jn` 实现。不同库之间只通过恒定的 `.jni` 契约类型通信，彻底消灭 Rust 中“因为底层依赖版本不同导致同名结构体类型不兼容”的顽疾。
-2. **纯 `.jni` 蓝图借阅模式 (`[blueprints]` —— 零外部运行时依赖)**：
+2. **纯 `.jni` 蓝图借用模式 (`[blueprints]` —— 零外部运行时依赖)**：
    * 针对几十到几百行规模的通用算法或数据结构（如令牌桶限流器、重试状态机、布隆过滤器），开发者无需引入外部黑盒代码包，只需在 `Tapestry.toml` 的 `[blueprints]` 中引入社区经过千锤百炼的 **纯 `.jni` 契约与 `@example` 验收蓝图**，由本地编码模型直接按需合成并经编译器 100% 验真出本地 `.jn` 实现，彻底消灭 `left-pad` 式的微包供应链风险。
 3. **纯 `.jni` 蓝图门面发布与统一规范化 AST 归档库 (`spindle pack` & `spindle decompile`)**：
    * **发布包不携带散落的 `.jn` 源码或 `.spun` 展开文件**：通过 `spindle pack` 打包发布的依赖包，其目录树仅暴露 `Tapestry.toml`、`Tapestry.lock`、**纯 `.jni` 文学化蓝图文件树**以及单个统一的**预编译规范化 AST 归档库 `lib/<pkg>.jnast`**。

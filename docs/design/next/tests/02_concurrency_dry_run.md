@@ -174,7 +174,7 @@ async fn leak_handle(ctx: SyncContext, h: Handle<Session>) -> void {
 
 **涉及条款**：本卷 §5.1；[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §8.4 第 3 条（2026-10-22 落锤：`BorrowGuard` 为 UniqueMove、`!Copy`、**`!Send`**，`Handle<T>` 同理 `!Send`）；next/03 §2.4（`weak ^T` 无条件 `!Send` 的先例）。
 
-**分析**：`Handle<T>` 与 `BorrowGuard` 的物理形态都是标量聚合（`{i32, i32}` 或索引+计数指针），按 §5.1 结构归纳只能落在「聚合 ⇒ ∧字段」一路，**误判 `Send ∧ Sync`**——与落锤裁定直接矛盾。其 `!Send` 的理由（绑定域级池、借阅计数非原子）是**域亲和性**而非结构性质，与 `weak ^T` 完全同构：next/03 §2.4 当年也踩过「`weak ^T` 结构上是 `TrivialCopy` 故结构归纳误判」的坑（R2-§2.1），修法是**点名列入无条件 `!Send` 基例**。本卷 §5.1 只有 `^U`/`weak ^U` 的点名基例，没有一般的「声明级否定标记优先于结构归纳」条款，因此 `!Send` 机制**不能自然承载**这两个新类型——必须立法后方可承载，承载后全部既有执行点（`spawn_parallel`/通道/`complete_ok`/`static` 分流）自动生效，无需新增检查点。
+**分析**：`Handle<T>` 与 `BorrowGuard` 的物理形态都是标量聚合（`{i32, i32}` 或索引+计数指针），按 §5.1 结构归纳只能落在「聚合 ⇒ ∧字段」一路，**误判 `Send ∧ Sync`**——与落锤裁定直接矛盾。其 `!Send` 的理由（绑定域级池、借用计数非原子）是**域亲和性**而非结构性质，与 `weak ^T` 完全同构：next/03 §2.4 当年也踩过「`weak ^T` 结构上是 `TrivialCopy` 故结构归纳误判」的坑（R2-§2.1），修法是**点名列入无条件 `!Send` 基例**。本卷 §5.1 只有 `^U`/`weak ^U` 的点名基例，没有一般的「声明级否定标记优先于结构归纳」条款，因此 `!Send` 机制**不能自然承载**这两个新类型——必须立法后方可承载，承载后全部既有执行点（`spawn_parallel`/通道/`complete_ok`/`static` 分流）自动生效，无需新增检查点。
 
 **修复建议**：§5.1 增设基例：「类型声明携带 `!Send`/`!Sync` 否定标注（或编译器内建否定名单）时优先于一切结构归纳」，并将 `Handle<U>`、`BorrowGuard<U>` 列入内建名单；同时补一条 `¬Sync`——落锤只写了 `!Send`，但跨线程**只读共享** `Handle` 同样会经 `get()` 触及域私有池，`Sync` 必须同否（建议与修复方案 §8.4 第 3 条同步补记）。
 
