@@ -113,3 +113,29 @@
 | [`dot_path_unification_proposal.md`](./dot_path_unification_proposal.md) | v2 | 每段泛型 `PathSeg`；名字解析全集与跨层遮蔽禁令；resolved AST 先于 desugar；ABI 字符串改 `.` 并单列差分；构造器词空出值命名空间；`::` 门禁 |
 
 所有新诊断只给名称，码号待注册表（D10）。下一步：用户确认四份 v2 → 写合并迁移切片计划（含诊断码注册表、L0 推演、门禁映射、§4 正反例、新基线）。
+
+## 8. 第三轮（用户复审 Round 2）处置
+
+> 输入：[`../tests/2026-10-25_language_surface_proposals_independent_review_round2.md`](../tests/2026-10-25_language_surface_proposals_independent_review_round2.md)，首轮 18 项核销、6 项有后续边界；新发现 🔴 R1–R2 / 🟠 R3–R10 / 🟡 N1–N3，结论“有条件退回修订”。
+
+### 8.1 直接修订（修法唯一）
+
+| 项 | 修法 |
+| :--- | :--- |
+| R2 `fiber.scope` 示例 | 改为借用父帧范式：`process_all(pkts: Vec<heap Packet>)` 只读接收，外层 `fn[pkts, config](mut s: FiberScope)`，`for p in pkts`，内层 `fn[p, config]`；消费式示例另用 `spawn_parallel` + `heap fn[own …]`。承接审计 🟠-7：新增结构化并发闭包例外——`FiberScope.spawn_local` 可保存栈闭包至作用域汇合，前提是子任务闭包全部捕获项的 Origin 位于 `fiber.scope` 调用之外的帧（作用域体闭包内声明的局部不得被子任务借用捕获）；列入 L0 推演 |
+| R5 构造头标量全集 | 新增 `ConstructableScalar`：整数、浮点、`bool`、`char`；`literal` / `str` / `String` / `void` / `never` 不可用 `T { v }` |
+| R7 自由函数 / 常量 | 名字种类新增“值声明”：自由函数、常量及其成员导入绑定（`import std.io.{read}`）；resolved AST 区分函数值引用与直接调用 |
+| R9 池销毁重入 | 池增 `Destroying` 状态：销毁期 `new handle` 确定性 panic（`HANDLE_POOL_DESTROYING`）；按确定顺序逐槽 gen++ → 脱离工作集 → 析构；钩子 `invalidate` 未处理槽走普通协议并移出工作集，`invalidate` 已处理槽按陈旧句柄 panic；列入 L0 推演 |
+| R10 `Self` 与段泛型 | 首段接受 `Self`；泛型实参只能附着于类型 / 关联类型段，模块段带实参报 `GENERIC_ARGS_ON_MODULE`；补 `T.Iter.Item` 正例 |
+| N1 `NEW_NOT_CONSTRUCTIBLE` 不可达 | `NewHead` 为错误恢复接受 `gc(weak)` / `shared(…, weak)` / `borrow[(mut)]` / `raw`，由语义阶段报该诊断 |
+| N2 `own own` | `NewOperand = UnaryExpr`（`own` 已在 `UnaryExpr` 中）；连续 `own own` 由良构检查拒绝（通用规则） |
+| N3 措辞 | §2.1 改为“`new` 接管操作数：`TrivialCopy` 复制，其余为临时值或显式 `own`，不做隐式 retain” |
+
+### 8.2 待用户裁定
+
+| # | 问题 | 选项 | 建议 |
+| :---: | :--- | :--- | :--- |
+| E1 | 泛型 `new` 的语义（R1）与泛型产生的嵌套（R3），须一起定 | (a) **按定义处静态类型解释（参数化）**：泛型 `T` 不解壳、不判重复装盒，`new heap own x`（`x: T`）恒为 `heap T`，以 `heap U` 实例化即得 `heap heap U`；消费式解壳只对定义处已知的具体 `heap T`；实例化不重新解释 `new`。直接嵌套禁令仍只管源码，运行层须支持谓词允许的全部泛型嵌套（`handle gc T` 的池追踪、借返回与析构，保留 next/05 A-14；`heap gc T` 的 next/03 F-1 由 🔬 变为必须关闭）；(b) 实例化后重检：撤回泛型豁免，泛型函数须声明“类型实参不得为引用构造器”约束 | **(a)** |
+| E2 | 品牌化 arena 结果的可见性（R4） | (a) 结果类型由 `a` 的类型决定：`a: BumpArena<'a>` → `arena('a) V`，`a: BumpArena` → `arena V`，删除“品牌宿主语境”；品牌化结果**必须标注** `val x: arena('a) Node = …`；(b) 把实例品牌列为“本行可见”的受控例外 | **(a)** |
+| E3 | 泛型名义构造（R6） | (a) 免标注须写全泛型实参 `Box<i64> { value: 1 }`（构造头对 `PathSeg<…> … {` 试探解析，不触及附录 B.2 第 6 条的泛型调用）；省略实参时须声明标注；(b) 从字段推导泛型实参，免标注 | **(a)** |
+| E4 | 跨层唯一性的范围（R8，连带 R7） | (a) 扩展：泛型形参、嵌套类型声明不得与任一可见模块 / 类型同名；局部值绑定也不得与可见的值声明（自由函数、常量、导入成员）同名；(b) 只扩展到泛型形参与嵌套类型，值绑定可遮蔽值声明；(c) 不扩展，收窄“含义永不改变”的承诺 | **(a)** |
