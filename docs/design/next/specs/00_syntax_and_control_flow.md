@@ -99,6 +99,21 @@
 
 ---
 
+### 1.7 存储/引用构造器的结构良构规则（2026-10-24 命名统一 N2.5，L1）
+
+文法允许构造器递归组合（提案 P7），以下病态组合由语义层拒绝或告警。**`W` 开头的码是结构化警告：照常打印，不计入 `jenny check` 退出码**（与 next/02 `W0708` 同一定位）。
+
+| 码 | 级别 | 触发 | 修复 |
+| :--- | :--- | :--- | :--- |
+| `E0301_REDUNDANT_HANDLE_NULLABLE` | 错误 | `handle? T`：句柄已内建 null（next/05 C15），再叠加 Option 冗余 | 写 `handle T`；指向可空值写 `handle T?` |
+| `E0302_NULLABLE_DYN` | 错误 | `dyn P?` / `heap dyn P?`：不定长 trait 对象不能作 Option 载荷 | 可空的堆上多态写 `heap? dyn P` / `gc? dyn P` |
+| `E0303_BRAND_OUTSIDE_BUMPARENA` | 错误 | 品牌实参 `'a` 出现在 `BumpArena<'a>` 以外的类型实参位（next/04 第六轮第 20 条） | 去掉品牌；品牌引用写 `arena('a) T` |
+| `W0301_BOXED_OPTION_SUSPECT` | 警告 | `heap T?` / `gc T?` / `handle T?`：装箱的是 `Option<T>`，多为想写 `heap? T` 的误写 | 写 `heap? T`；确需装 Option 写分组 `heap (T?)` |
+| `W0302_NONCANONICAL_SHARED` | 警告 | `shared(readonly) T`、`shared Atomic<T>` 非规范形（提案 §4.2） | 写 `shared T` / `shared(atomic) T` |
+
+- **构造器参数表**的取值与顺序错误（`heap(weak) T`、`gc(mut) T`、`shared(weak, mutex) T`、`shared(mutex, rwlock) T`）在解析阶段报针对性 `E0105`：`weak` 只用于 `gc` / `shared` 且在 `shared` 中固定尾置。
+- **不在本节**：`shared` 的 `Send(T) ∧ ¬ContainsManaged(T)` 前提（next/02 §5.1）与 `heap gc T` 的追踪限制需要具名类型解析与谓词推导，随 C3 之后的类型检查器落地，码号届时登记。
+
 ## 2. 声明与函数（L1）
 
 ### 2.1 `val` / `var` 与类型推导

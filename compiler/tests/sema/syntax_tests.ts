@@ -5,6 +5,9 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -545,5 +548,48 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
   if (e0104Msgs.length > 0) console.log(e0104Msgs.join("\n"));
   if (e0108Msgs.length > 0) console.log(e0108Msgs.join("\n"));
 });
+
+// ---- 命名统一 N2.5：存储/引用构造器结构良构（next/00 §1.7）---------------------
+{
+  const E0301 = "E0301_REDUNDANT_HANDLE_NULLABLE";
+  const E0302 = "E0302_NULLABLE_DYN";
+  const E0303 = "E0303_BRAND_OUTSIDE_BUMPARENA";
+  const W0301 = "W0301_BOXED_OPTION_SUSPECT";
+  const W0302 = "W0302_NONCANONICAL_SHARED";
+  const G = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
+  expectCodes("W0301 反例：heap T? 装箱 Option", "fn f(a: heap Node?) {}\n", [W0301]);
+  expectCodes("W0301 近邻：heap? T 不告警", "fn f(a: heap? Node) {}\n", []);
+  expectCodes("W0301 近邻：分组 heap (T?) 显式意图不告警", "fn f(a: heap (Node?)) {}\n", []);
+  expectCodes("W0301 反例：handle T? 同样告警", "fn f(a: handle Node?) {}\n", [G, W0301]);
+  expectCodes("E0301 反例：handle? T 冗余可空", "fn f(a: handle? Node) {}\n", [G, E0301]);
+  expectCodes("E0301 近邻：handle T 不报", "fn f(a: handle Node) {}\n", [G]);
+  expectCodes("E0302 反例：heap dyn P? 只报 E0302 不叠加 W0301", "fn f(a: heap dyn Show?) {}\n", [G, E0302]);
+  expectCodes("E0302 近邻：heap? dyn P 合法", "fn f(a: heap? dyn Show) {}\n", [G]);
+  expectCodes("E0303 反例：品牌实参不在 BumpArena 位置", "fn f(a: Vec<'a>) {}\n", [G, E0303]);
+  expectCodes("E0303 近邻：BumpArena<'a> 与 arena('a) T 合法", "fn f(mut a: BumpArena<'a>, n: arena('a) Node) {}\n", [G, G]);
+  expectCodes("W0302 反例：shared(readonly) T 非规范形", "fn f(a: shared(readonly) Node) {}\n", [G, W0302]);
+  expectCodes("W0302 反例：shared Atomic<T> 非规范形", "fn f(a: shared Atomic<i64>) {}\n", [G, W0302]);
+  expectCodes("W0302 近邻：shared(atomic) T 规范形", "fn f(a: shared(atomic) i64) {}\n", [G]);
+
+  test("警告不计入 jenny check 退出码；错误照常退出 1", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jenny-wf-"));
+    const warnOnly = join(dir, "warn.jn");
+    const withErr = join(dir, "err.jn");
+    writeFileSync(warnOnly, "module t\nfn f(a: heap Node?) {}\n");
+    writeFileSync(withErr, "module t\nfn f(a: heap Node?, b: Option<i64>) {}\n");
+    const cli = join(here, "..", "..", "src", "jenny.ts");
+    const out = execFileSync(process.execPath, [cli, "check", warnOnly, "--ai-json"], { encoding: "utf8" });
+    const report = JSON.parse(out);
+    assert.equal(report.warningCount, 1);
+    assert.equal(report.errorCount, 0);
+    let status = 0;
+    try {
+      execFileSync(process.execPath, [cli, "check", withErr, "--ai-json"], { encoding: "utf8" });
+    } catch (e) {
+      status = (e as { status: number }).status;
+    }
+    assert.equal(status, 1, "含 E0107 时仍应退出 1");
+  });
+}
 
 console.log(`\n${passed} passed`);

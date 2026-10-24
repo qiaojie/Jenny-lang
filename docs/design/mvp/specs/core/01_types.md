@@ -131,10 +131,11 @@ pub enum NetEvent {
 | `String` / `i64` 等满位宽值 | `{ tag: u8, val: T }` 宽带标签（S1-GAP-8：`String` 无全零非法态，`0b10` 全零 = 合法空串） | 按对齐拓宽 |
 
 4. **解包三分流（2026-10-22 F3 修订）**：`x ?? default` 与 `expr?` 的 some 路径对载荷按类型分流——`UniqueMove` 载荷 = **消费**（宿主置 `Moved`）；`TrivialCopy` 拷贝；`SharedValue` retain——与 core/02 §3.1.5 同一条三分流的延伸。`heap? T` 是唯一能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签等）消费解包后宿主整体 `Moved`，出口只析构新根。
+5. **引用构造器上的可空挂载（2026-10-24 命名统一提案 P3）**：`?` 挂在紧邻的完整引用构造器上——`heap? T` = `Option<heap T>`（指针本身可空，享受上表空位优化）；`heap T?` = `heap Option<T>`（堆上装一个可空值）。后者多为“想写可空指针”的误写，报结构化警告 `W0301_BOXED_OPTION_SUSPECT`（不影响退出码）；确需装箱 Option 时写分组形式 `heap (T?)`（语义与 `heap T?` 相同，仅表达意图）以消除警告。不得写 `heap Option<T>`（`Option` 显式名为 `E0107`）。良构规则全集见 next/00 §1.7。
 
 ## 7. 元组
 
-匿名积类型 `(T1, T2, ...)`，栈内联，`.0`/`.1` 访问，`val (a, b) = pair` 解构，多返回值载体；解糖至 `std::core::tuple` 白盒底座（`Pair`/`Triple`/变参 `Tuple<...Ts>`），具备 `Eq`/`Ord`/`Hash` 契约。
+匿名积类型 `(T1, T2, ...)`（至少两项；**单元素圆括号 `(T)` 是分组，不是一元组**——与表达式 `(e)` 一致，2026-10-24 命名统一 N2.5 明确），栈内联，`.0`/`.1` 访问，`val (a, b) = pair` 解构，多返回值载体；解糖至 `std::core::tuple` 白盒底座（`Pair`/`Triple`/变参 `Tuple<...Ts>`），具备 `Eq`/`Ord`/`Hash` 契约。
 
 ## 8. 白盒底座映射（MVP 子集）
 

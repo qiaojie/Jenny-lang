@@ -654,6 +654,16 @@ export class Parser {
         (ctor === "arena" && p1.kind === "brand") ||
         (ctor === "borrow" && p1.value === "mut") ||
         (ctor === "shared" && (p1.value === "weak" || SHARED_MODES.has(p1.value))));
+    // 参数形态写在不接受它的构造器上（heap(weak) / gc(mut) / handle('a) …）：针对性诊断（提案 §5.3 第 1 条）
+    if (!hasParams && this.at("(") && (p1.kind === "brand" || p1.value === "weak" || p1.value === "mut" || SHARED_MODES.has(p1.value))) {
+      const allowed: Record<string, string> = {
+        gc: "只接受 `gc(weak)`",
+        arena: "只接受品牌 `arena('a)`",
+        borrow: "只接受 `borrow(mut)`",
+        shared: "只接受 Mode 与尾置 `weak`",
+      };
+      this.error(`\`${ctor}\` ${allowed[ctor] ?? "不接受构造器参数"}，得到 \`${p1.value}\`（\`weak\` 只用于 \`gc\` / \`shared\`）`, p1.span);
+    }
     if (hasParams) {
       this.next(); // (
       if (ctor === "arena") {

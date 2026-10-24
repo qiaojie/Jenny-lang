@@ -1,0 +1,110 @@
+// ============================================================================
+// type_wellformed —— 存储/引用构造器的结构良构检查（命名统一 N2.5）
+// 依据：next/00 §1.7；docs/plan/naming_n25_wellformed_plan.md。
+// 只看类型 AST 本身：不解析具名类型定义，不推导 Send / ContainsManaged
+// （shared 前提与 heap gc T 的追踪限制归 C3 之后的类型检查器）。
+// W 开头的码是结构化警告，CLI 不计入退出码。
+// ============================================================================
+
+import type { SourceSpan } from "../frontend/span.ts";
+import type { ModuleFile, TypeExpr } from "../frontend/surface_ast.ts";
+import type { SemaDiagnostic } from "./ownership_checker.ts";
+
+export const E0301 = "E0301_REDUNDANT_HANDLE_NULLABLE";
+export const E0302 = "E0302_NULLABLE_DYN";
+export const E0303 = "E0303_BRAND_OUTSIDE_BUMPARENA";
+export const W0301 = "W0301_BOXED_OPTION_SUSPECT";
+export const W0302 = "W0302_NONCANONICAL_SHARED";
+
+const FIX: Record<string, string> = {
+  [E0301]: "handle T 已内建 null（idx = -1），去掉 ?：写 handle T；要指向可空值写 handle T?。",
+  [E0302]: "trait 对象不定长，不能放进 Option。可空的堆上多态写 heap? dyn P（或 gc? dyn P）。",
+  [E0303]: "品牌实参 'a 只能写在 BumpArena<'a> 与 arena('a) T 里；其余位置去掉品牌。",
+  [W0301]: "这里装箱的是 Option<T>。想要可空引用写 heap? T；确实要装 Option 写 heap (T?) 消除本警告。",
+  [W0302]: "写规范形：shared(readonly) T 写成 shared T，shared Atomic<T> 写成 shared(atomic) T。",
+};
+
+const TYPE_KINDS: ReadonlySet<string> = new Set([
+  "TypeName", "TypeNullable", "TypeRef", "TypeBrand", "TypeArray", "TypeSlice", "TypeDyn", "TypeTuple", "TypeFn",
+]);
+
+function diag(out: SemaDiagnostic[], code: string, message: string, span: SourceSpan): void {
+  out.push({ code, message, fixRecipe: FIX[code], span });
+}
+
+/** 递归检查一棵类型树；brandOk = 当前节点处在 BumpArena<...> 的实参位 */
+function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean): void {
+  switch (t.kind) {
+    case "TypeBrand":
+      if (!brandOk) diag(out, E0303, `品牌实参 '${t.name} 不在 BumpArena<'a> 位置`, t.span);
+      return;
+    case "TypeNullable":
+      if (t.inner.kind === "TypeRef" && t.inner.ctor === "handle") {
+        diag(out, E0301, "handle? T 叠加了冗余的可空：句柄自身已含 null", t.span);
+      }
+      if (t.inner.kind === "TypeDyn") diag(out, E0302, "dyn 对象不能作 Option 载荷", t.span);
+      checkType(t.inner, out, false);
+      return;
+    case "TypeRef":
+      // inner 直接是 T?（不经分组括号）才告警；heap (T?) 是显式意图
+      // inner 是 dyn? 时由 E0302 报，不重复告警
+      if ((t.ctor === "heap" || t.ctor === "gc" || t.ctor === "handle") && t.inner.kind === "TypeNullable" && t.inner.inner.kind !== "TypeDyn") {
+        diag(out, W0301, `${t.ctor} T? 装箱的是 Option<T>，疑似想写 ${t.ctor}? T`, t.span);
+      }
+      if (t.ctor === "shared") {
+        const atomicInner =
+          t.params.length === 0 && t.inner.kind === "TypeName" && t.inner.path.length === 1 &&
+          t.inner.path[0] === "Atomic" && t.inner.typeArgs.length === 1;
+        if (t.params.includes("readonly") || atomicInner) diag(out, W0302, "shared 类型未写成规范形", t.span);
+      }
+      checkType(t.inner, out, false);
+      return;
+    case "TypeName": {
+      const isArena = t.path[t.path.length - 1] === "BumpArena";
+      for (const a of t.typeArgs) checkType(a, out, isArena);
+      return;
+    }
+    case "TypeArray":
+    case "TypeSlice":
+      checkType(t.elem, out, false);
+      return;
+    case "TypeTuple":
+      for (const i of t.items) checkType(i, out, false);
+      return;
+    case "TypeFn":
+      for (const p of t.params) checkType(p, out, false);
+      checkType(t.ret.type, out, false);
+      return;
+    case "TypeDyn":
+      return;
+  }
+}
+
+/** 收集模块里每棵最外层类型树并检查（子类型由 checkType 递归，不重复收集） */
+export function checkTypeWellformed(file: ModuleFile): SemaDiagnostic[] {
+  const out: SemaDiagnostic[] = [];
+  const seen = new Set<object>();
+  const walk = (v: unknown): void => {
+    if (v === null || typeof v !== "object" || seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) {
+      for (const item of v) walk(item);
+      return;
+    }
+    const rec = v as Record<string, unknown>;
+    if (typeof rec.kind === "string" && TYPE_KINDS.has(rec.kind)) {
+      checkType(v as TypeExpr, out, false);
+      return;
+    }
+    for (const [k, val] of Object.entries(rec)) {
+      if (k !== "span") walk(val);
+    }
+  };
+  walk(file);
+  return out;
+}
+
+/** W 开头的码是结构化警告：打印但不计入退出码（next/00 §1.7） */
+export function isWarningCode(code: string | null): boolean {
+  return code !== null && code.startsWith("W");
+}

@@ -57,6 +57,8 @@ function coreType(t: TypeExpr | null): CoreType | null {
     case "TypeArray":
       return { kind: "array", elem: coreType(t.elem) ?? unknown() };
     case "TypeTuple":
+      // 单元素圆括号是分组，不是一元组（core/01 §7；附录 A“元组 / 分组”）
+      if (t.items.length === 1) return coreType(t.items[0]);
       return { kind: "tuple", items: t.items.map((i) => coreType(i) ?? unknown()) };
     case "TypeBrand":
     case "TypeDyn":

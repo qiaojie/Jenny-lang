@@ -96,7 +96,7 @@
 4. `T ! E` 与 `?` 的优先级保持 core/04 现行规定，并加入差分测试；
 5. **文法允许不等于语义允许**。无定义的 `gc(weak) T?`、`heap(weak) T` 等由良构规则拒绝，见 §5。
 6. **静默误用 lint（2026-10-24 拍板）**：Kotlin/Swift/TS 习惯中 `Foo?` 即“可空引用”，模型表达“可空堆指针”时极易写成 `heap T?`；该写法合法（指向 Option 的盒子），**不报错但语义错**。`handle T?` 同理——句柄已内建 null，再挂 pointee Option 几乎总是误写。建议：
-   - 新增警告：`heap T?` / `handle T?`（及 `gc T?`）提示“该类型装箱的是 `Option<T>`；是否想写 `heap? T`？”，附 fix_recipe；确有需要时可显式写 `heap Option<T>` 消除警告；
+   - 新增警告：`heap T?` / `handle T?`（及 `gc T?`）提示“该类型装箱的是 `Option<T>`；是否想写 `heap? T`？”，附 fix_recipe；确有需要时写分组形式 `heap (T?)` 消除警告（N2.5 修正：原写 `heap Option<T>`，但 `Option<T>` 是 `E0107` 禁用写法）；
    - N3 在 seed_10 上实测该混淆的发生率，作为准出数据（§8.3）；
    - 不定长类型的 Option（如 `heap dyn Trait?`）由语义层拒绝，可空胖指针写 `heap? dyn Trait`。
 
@@ -351,7 +351,7 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 - `gc T` / `gc? T` / `gc(weak) T` / `gc(weak)? T` 及非法 `heap(weak)` 等组合拒绝；
 - `handle T` / `handle T?`：内建 null 与 pointee Option 的 AST 区分；`handle? T` 必须被语义层拒绝；null、失效观测规范化与只读接收者行为不因改名漂移；
 - `borrow T` / `borrow(mut) T` 及其可空返回；`mut g: borrow T` 与 `g: borrow(mut) T` 的 AST 区分；按拍板的 guard 写权限规则，只读借入写 guard 后写 `T` 的接受/拒绝；
-- `heap T?` / `handle T?` / `gc T?` 误用警告与 fix_recipe；`heap Option<T>` 不告警；`heap dyn Trait?` 被拒；
+- `heap T?` / `handle T?` / `gc T?` 误用警告与 fix_recipe；分组 `heap (T?)` 不告警；`heap dyn Trait?` 被拒；
 - Shared 非规范形（`shared(readonly) T`、`shared Atomic<T>`）的 printer 规范化；
 - 表达式位置 `heap` / `gc` 消歧：同名局部变量的方法调用与构造字面量共存；带括号参数构造器的字面量被拒；
 - Shared 四种 Mode 与全部 `shared(weak)` / `shared(mode, weak)` 组合，含参数顺序错误的拒绝用例；

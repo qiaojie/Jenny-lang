@@ -1,6 +1,6 @@
 # 命名统一 N2.5：存储/引用构造器的良构检查与误用 lint
 
-> **状态**：开工（2026-10-24）。
+> **状态**：**完成**（2026-10-24）；日志见 [`../log/2026-10-24_naming_n25.md`](../log/2026-10-24_naming_n25.md)。
 > **上游**：[`./naming_unification_proposal.md`](./naming_unification_proposal.md) §3 P3 第 6 条、§5、§8.2；N2 主切片 `9869102`（[`./naming_n2_migration_plan.md`](./naming_n2_migration_plan.md) §5 第 4 条）。
 > **下游**：N3 指标实测（TCR、`heap T?` / `heap? T` 混淆率）。
 

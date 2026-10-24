@@ -13,7 +13,7 @@ import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { renderSpan, makeSpan, type SourceSpan } from "./frontend/span.ts";
 import { exportFileTerms } from "./frontend/term_export.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule } from "./sema/check.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode } from "./sema/check.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 
@@ -212,6 +212,11 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
     current.fenceDiags.length +
     current.segs.reduce((n, o) => n + o.diagnostics.length, 0) +
     paired.length;
+  // W 开头的结构化警告打印但不计入退出码（next/00 §1.7）
+  const warnings =
+    current.segs.reduce((n, o) => n + o.diagnostics.filter((d) => isWarningCode(d.code)).length, 0) +
+    paired.filter((p) => isWarningCode(p.diag.code)).length;
+  const errors = totalDiags - warnings;
 
   if (aiJson) {
     console.log(
@@ -239,12 +244,14 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
             span: p.diag.span,
           })),
           diagnosticCount: totalDiags,
+          errorCount: errors,
+          warningCount: warnings,
         },
         null,
         2,
       ),
     );
-    return totalDiags > 0 ? 1 : 0;
+    return errors > 0 ? 1 : 0;
   }
 
   for (const fd of current.fenceDiags) {
@@ -270,7 +277,11 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
     console.log(`${cmd}：零诊断通过。`);
     return 0;
   }
-  console.error(`${cmd}：共 ${totalDiags} 条诊断。`);
+  if (errors === 0) {
+    console.log(`${cmd}：通过，${warnings} 条警告。`);
+    return 0;
+  }
+  console.error(`${cmd}：共 ${totalDiags} 条诊断（${errors} 错误，${warnings} 警告）。`);
   return 1;
 }
 

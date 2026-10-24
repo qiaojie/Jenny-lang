@@ -125,11 +125,15 @@ test("RefCtor 可空挂载：heap? T = Option<heap T>，heap T? = heap Option<T>
   assert.ok(c !== null && c.kind === "TypeNullable" && c.inner.kind === "TypeRef" && c.inner.params.join(",") === "mutex,weak");
 });
 
-test("构造器参数表错误给出针对性诊断：shared 参数顺序 / 第二参数非 weak", () => {
+test("构造器参数表错误给出针对性诊断：shared 参数顺序 / 第二参数非 weak / 参数写错构造器", () => {
   const order = parse(M(`fn f(a: shared(weak, mutex) Node) {}`), "<order>").diagnostics;
   assert.ok(order.some((d) => d.message.includes("Mode 在前")), fmtDiags(order));
   const second = parse(M(`fn f(a: shared(mutex, rwlock) Node) {}`), "<second>").diagnostics;
   assert.ok(second.some((d) => d.message.includes("第二参数只能是")), fmtDiags(second));
+  const misplaced = parse(M(`fn f(a: heap(weak) Node) {}`), "<misplaced>").diagnostics;
+  assert.ok(misplaced.some((d) => d.message.includes("`heap` 不接受构造器参数")), fmtDiags(misplaced));
+  const wrongParam = parse(M(`fn f(a: gc(mut) Node) {}`), "<wrong>").diagnostics;
+  assert.ok(wrongParam.some((d) => d.message.includes("只接受 `gc(weak)`")), fmtDiags(wrongParam));
 });
 
 test("值命名空间不保留域词：heap / gc / weak / c 可作标识符，.weak() 可作方法名", () => {
