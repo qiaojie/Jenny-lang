@@ -1,6 +1,6 @@
 # Jenny 类型记号统一提案 v2：存储与引用构造器的关键字化
 
-> **状态**：**已拍板，进入 N0**（2026-10-23 初稿；2026-10-24 v2 评审修订；2026-10-24 v2.1 补入拍板建议；**2026-10-24 用户拍板**：§9 全部按建议采纳，第 3 条选 `borrow(mut) T`，第 4 条选候选 A，第 11 条选差分路线）。N2 规范迁移完成前，现行规范记号仍为 `*T` / `^T` / `Handle<T>` 等，见 §10。
+> **状态**：**已拍板，N0 完成，下一步 N1**（2026-10-23 初稿；2026-10-24 v2 评审修订；2026-10-24 v2.1 补入拍板建议；**2026-10-24 用户拍板**：§9 全部按建议采纳，第 3 条选 `borrow(mut) T`，第 4 条选候选 A，第 11 条选差分路线）。N2 规范迁移完成前，现行规范记号仍为 `*T` / `^T` / `Handle<T>` 等，见 §10。
 > **修订依据**：初稿评审 + Arena 第六轮拍板（品牌参数、瘦指针）+ Handle/Shared/dyn/闭包全量盘点。v2.1 补入：命名空间边界与表达式消歧（P1）、`heap T?` / `handle T?` 误用 lint（P3）、写 guard 候选 `borrow(mut) T` 与 guard 写权限决策项（§4.2、§9 第 4 条）、Shared 规范形（§4.2）、工厂 API 函数级映射草案（§6.3）、迁移路线备选（§8.1）。
 > **迁移时序**：拍板后、编译器 C3/C4 开工前完成；迁移计划见 §8。
 > **关联**：[`./archive/memory_model_volume_plan.md`](./archive/memory_model_volume_plan.md)、[`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md)、[`../design/next/specs/04_arena.md`](../design/next/specs/04_arena.md)、[`../design/命名.md`](../design/命名.md)。
@@ -284,10 +284,10 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 **规则（2026-10-24 拍板）**：
 
 1. **带括号参数的构造器没有表达式字面量**：`shared(mutex) T{...}`、`gc(weak) T{...}` 不合法——`shared(mutex)` 在表达式位置与函数调用同形。这类值一律经模块函数构造。
-2. **弱引用只经降级获得**：`gc(weak)` / `shared(..., weak)` 值仅由内建降级方法产生（方法名见下表待确认 B），不提供直接构造。
+2. **弱引用只经降级获得**：`gc(weak)` / `shared(..., weak)` 值仅由内建降级方法 `.weak()` 产生（下表 B），不提供直接构造。
 3. **仅 `heap` / `gc` 保留字面量构造**（§6.2），二者是最高频分配形态。
 
-**函数级映射表（N0 定稿稿，2026-10-24，待用户确认后进入 N2）**。规则已拍板；入口逐条核对 next/02 §6、next/03 §5.2、next/05 §2：
+**函数级映射表（N0 定稿，2026-10-24 用户确认 A / B）**。规则已拍板；入口逐条核对 next/02 §6、next/03 §5.2、next/05 §2：
 
 | 现行 | 迁移后 | 出处 | 备注 |
 | :--- | :--- | :--- | :--- |
@@ -296,17 +296,17 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 | `h.get()` / `h.get_mut()` | 不变；返回 `borrow? T` / `borrow(mut)? T` | next/05 §2.3 | |
 | `Shared.new(v)` | `shared.new(v) -> shared T` | next/02 §6.1 | |
 | `Shared.new_mutex(v[, level])` | `shared.new_mutex(v[, level]) -> shared(mutex) T` | next/02 §6.4 | |
-| `Shared.new_rw(v[, level])` | **`shared.new_rwlock(v[, level]) -> shared(rwlock) T`** | next/02 §6.4 | **待确认 A**：随类型参数 `rwlock` 改名，不保留 `new_rw` |
+| `Shared.new_rw(v[, level])` | **`shared.new_rwlock(v[, level]) -> shared(rwlock) T`** | next/02 §6.4 | **已确认 A**：随类型参数 `rwlock` 改名，不保留 `new_rw`；N2 执行 |
 | `Shared.new_atomic(v[, level])` | `shared.new_atomic(v[, level]) -> shared(atomic) T` | next/02 §6.1/§6.4 | |
 | `Shared.lock_pair(a, b, f)` / `lock_all` | `shared.lock_pair(a, b, f)` / `shared.lock_all(...)` | next/02 §6.1/§6.4 | |
-| `obj.weak() -> weak ^T` | **`obj.weak() -> gc(weak) T`** | next/03 §5.2 | **待确认 B**：沿用现行 `.weak()`，不改名为 `.downgrade()` |
-| （未定义）`WeakShared` 的获得方式 | **`s.weak() -> shared(mode, weak) T`** | next/02 §5.1/§6 | **待确认 B**：next/02 只有类型与 `weak_rc` 布局，缺降级入口；N0 发现的规范缺口 |
-| `w.upgrade()` / `w.is_alive()` | 不变；返回 `gc? T` / `shared(mode)? T` | next/03 §5.2；next/02 | `shared(weak)` 的 `upgrade` 与 `is_alive` 随 B 一并回填 next/02 |
+| `obj.weak() -> weak ^T` | **`obj.weak() -> gc(weak) T`** | next/03 §5.2 | **已确认 B**：沿用现行 `.weak()`，不改名为 `.downgrade()` |
+| （未定义）`WeakShared` 的获得方式 | **`s.weak() -> shared(mode, weak) T`** | next/02 §5.1/§6 | **已确认 B**：N0 发现的规范缺口，已以现行记号 `s.weak() -> WeakShared<T, Mode>` 回填 next/02 §6.5 |
+| `w.upgrade()` / `w.is_alive()` | 不变；返回 `gc? T` / `shared(mode)? T` | next/03 §5.2；next/02 | `WeakShared` 的 `upgrade` / `is_alive` 已回填 next/02 §6.5 |
 | `*Node.from(...)` / `^Node.from(...)` | **暂不迁移，保留 🔬** | next/06 | 跨域迁移表面未定，不阻塞 N2 |
 
-**待确认 A（`new_rw` → `new_rwlock`）**：建议改名。工厂名与类型参数 `shared(rwlock)` 同词，模型从类型推工厂名不需要记缩写。
+**A（`new_rw` → `new_rwlock`，2026-10-24 确认）**：工厂名与类型参数 `shared(rwlock)` 同词，模型从类型推工厂名不需要记缩写。
 
-**待确认 B（降级方法名）**：§9 第 8 条拍板文字写的是 `.downgrade()`，但 next/03 §5.2 早已定义 `obj.weak() -> weak ^T`。建议**统一用 `.weak()`**：沿用现行规范、比 `.downgrade()` 短、与构造器参数 `gc(weak)` / `shared(..., weak)` 同词；Shared 降级入口同名补入 next/02。确认后 §9 第 8 条措辞改为“弱引用只经内建降级方法 `.weak()` 获得”。
+**B（降级方法名，2026-10-24 确认）**：§9 第 8 条原拍板文字写的是 `.downgrade()`，但 next/03 §5.2 早已定义 `obj.weak() -> weak ^T`。**统一用 `.weak()`**：沿用现行规范、比 `.downgrade()` 短、与构造器参数 `gc(weak)` / `shared(..., weak)` 同词；Shared 降级入口同名补入 next/02 §6.5；§9 第 8 条措辞已同步。
 
 ### 6.4 空位、ABI 与元数据
 
@@ -337,7 +337,7 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 采用**差分路线**（2026-10-24 拍板；否决 N1 双读窗口：项目无外部用户，语料只有规范与 seed_10，兼容词法代码迟早要删）。
 
 1. **N0：规范清理与工厂 API 定稿**
-   清理旧 Arena/reset 与 `*in(local)` / `*in(arena)` 残留（§7 末条）；回填 §9 第 4 条 guard 写权限规则到 next/05 §4；补齐 `shared(rwlock)` 构造入口；定稿 §6.3 函数表并交用户确认。N0 只做现行记号下的语义清理，不引入新拼写。
+   清理旧 Arena/reset 与 `*in(local)` / `*in(arena)` 残留（§7 末条）；回填 §9 第 4 条 guard 写权限规则到 next/05 §4；核对工厂入口（`shared(rwlock)` 入口实为现行 `Shared.new_rw`）并补 `WeakShared` 降级/升级入口；定稿 §6.3 函数表并交用户确认。**（2026-10-24 完成：`d638bfe` + 本次回填）**N0 只做现行记号下的语义清理，不引入新拼写。
 2. **N1：基线快照**
    给现行编译器补“规范化类型项导出”（把类型 AST 投影为与拼写无关的语义项，如 `Ref(heap, Option(i64))`，新旧编译器共用同一投影格式），对全量语料（seed_10 + 规范代码块）导出基线后打 git tag `pre-naming-unification`。
 3. **N2：一次性迁移**
@@ -383,7 +383,7 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 5. **Shared**：`shared T`、`shared(mutex) T`、`shared(rwlock) T`、`shared(atomic) T`、**`shared(weak) T` / `shared(mode, weak) T`** 定稿，`weak` 固定为最后一个参数；printer 规范形省略 `readonly`，`shared Atomic<T>` 统一为 `shared(atomic) T`（§4.2）。
 6. **可空与嵌套规则**：采纳 §3 P3“紧邻完整引用构造器”与 §5 递归良构规则；增设 `heap T?` / `handle T?` / `gc T?` 误用警告与 fix_recipe，N3 实测混淆率（§3 P3 第 6 条）。
 7. **库边界**：`ThreadLocal` / `FiberLocal` 保持泛型，不引入 `tls` / `fls`；其余 §4.4 类型保持不动。
-8. **构造与工厂 API**：§6.2 值构造映射与 §6.3 三条规则拍板（带括号参数的构造器无表达式字面量、弱引用只经 `.downgrade()`、仅 `heap` / `gc` 保留字面量）。**函数级映射表归 N0 定稿**，经用户确认后才进入 N2；next/06 跨域迁移表面可标 🔬 暂不迁移。
+8. **构造与工厂 API**：§6.2 值构造映射与 §6.3 三条规则拍板（带括号参数的构造器无表达式字面量、弱引用只经内建降级方法 `.weak()` 获得、仅 `heap` / `gc` 保留字面量）。**函数级映射表已于 N0 定稿**（2026-10-24 用户确认：A `new_rw` → `new_rwlock`；B 降级方法统一 `.weak()`，不用 `.downgrade()`）；next/06 跨域迁移表面标 🔬 暂不迁移。
 9. **品牌叙事**：保留 `docs/design/命名.md` 的“经线 / 纬线”双股意象为历史典故，意象改挂域词（原生堆 / 托管堆），不再绑定 `*` / `^`；随 N2 修订。
 10. **暂不映射项**：`^in(compact)` 保持未来预案；`*in(arena) fn` 单独立项，不阻塞本次统一。
 11. **迁移时序与路线**：在 C3/C4 前完成；采用**差分路线**（§8.1），不设双读窗口。

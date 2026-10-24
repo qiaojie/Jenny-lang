@@ -299,6 +299,21 @@ pub fn demo_atomic() -> i64 {
 - 单锁获取契约 `requires self.level > current_max_held_level() else SyncError.LockOrderViolation`；`lock_pair` / `lock_all` 内部按地址全序获取，对**同层级锁豁免**该契约（修复旧示例 `transfer` 在同层级下必然失败的自相矛盾）；
 - 未绑定层级的嵌套加锁走 §8.1 的编译期诊断（`W0708`），不构成契约失败。
 
+### 6.5 `WeakShared<T, Mode>`：降级与升级（2026-10-24 回填，L1）
+
+> **本节验证状态**：入口形态由命名统一提案（[`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) §6.3 待确认 B，2026-10-24 拍板）补齐——此前本卷只有 `WeakShared` 类型（§5.1 基例）与 §5.1 布局中的 `weak_rc` 字段，缺获得与升级入口；方法名与 next/03 §5.2 托管弱引用 `obj.weak()` 同名。原子内存序与 `T` 析构/块释放的竞态细节 🔬 待实现期推演。
+
+```jenny
+s.weak()      -> WeakShared<T, Mode>      // 降级：weak_rc 原子 +1；不改变 strong_rc
+w.upgrade()   -> Shared<T, Mode>?         // 升级：strong_rc > 0 时原子 +1 并返回强引用，否则 null
+w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
+```
+
+- **唯一获得途径**：`WeakShared` 只经 `s.weak()` 产生，不提供直接构造（与 `obj.weak() -> weak ^T` 同规则）；
+- **生命期分离**：`strong_rc` 归零即析构 `T`；`weak_rc` 与 `strong_rc` 均归零才释放整块——破除跨线程环引用的依据（§5.1）；
+- **谓词**：`WeakShared<T, Mode>` 归 `SharedValue`（赋值自动 `weak_rc` retain），`Send + Sync`（§5.1 基例）；与 `weak ^T` 不同，跨线程合法、计数原子；
+- 升级成功后的 `Shared<T, Mode>` 照常受 Mode 约束（读写须经 `read` / `write` / `lock`）。
+
 ---
 
 ## 7. `std::fiber` 与 `std::thread` 子域
