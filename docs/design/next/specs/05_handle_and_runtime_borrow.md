@@ -9,7 +9,7 @@
 > **旧卷先例（只读证据，非选材）**：旧 `JnGcHandlePool` 被拒的记录见 [`archive/v2.0/specs/16_immix_gc_and_managed_heap_architecture.md`](../../archive/v2.0/specs/16_immix_gc_and_managed_heap_architecture.md) 与 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md) §0.1（放弃句柄/裸指针双表示）；`Handle<T>` 是用户显式选择的独立类型，与旧"普遍表示"问题无关（方案 §7）。
 > **回归前置条件**：① 附录 A 全部 🔬 项拍板（首要：裁定点 1/2、F-4 通道拆分、rcheck 定名）；② 拍板结论回填 [`mvp/specs/core/00_memory_model.md`](../../mvp/specs/core/00_memory_model.md) §6 与附录 B 第 8 条；③ 持证据回写 `mvp/specs/` 定稿。本卷在此之前仅为评审与推演对象。
 > **MVP 边界衔接**：MVP 无 `Handle<T>`/`BorrowGuard<T>`；本卷引用 MVP 公理层条文（σ 状态机、级联析构、特征四分法）而不复制，凡冲突以 MVP 裁定为准。
-> **记号约定**：命名统一提案（[`docs/plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md)）未拍板，本卷沿用现行符号（`*T`、`^T`、`Handle<T>`、`BorrowGuard<T>`），不抢先换记号。
+> **记号约定**：命名统一提案（[`docs/plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md)）已于 2026-10-24 拍板，待 N2 批量迁移；本卷沿用现行符号（`*T`、`^T`、`Handle<T>`、`BorrowGuard<T>` / `MutBorrowGuard<T>`），不抢先换记号。
 
 ---
 
@@ -195,6 +195,7 @@ h.get_mut() -> MutBorrowGuard<Session>?   // 写借用：空值/gen 校验 + 写
 
 - **`UniqueMove`、`!Copy`、`!Send`**（方案 §8.4-3 落锤）：guard 拷贝由 core/02 §3.1.5 `E0211` 拦截；`own g` 易主由 σ 照常跟踪。
 - **存在理由**（方案 §8.1 关键分岔）：「静态证明不了」分两种——**别名不确定**（句柄副本、擦除载荷、运行期下标 `v[i]`）借用区间仍词法可知，运行期锁直接有效；**区间不确定**（借用要逃逸出词法作用域：`return`、存容器）连何时解锁都不知道 ⟹ 必须把借用**具现为首等值**。fallback 的实质 = 把「`T` 的借用不确定性」转化为「guard 的所有权确定性」——这是它能并入现有体系而不破坏状态机的根本原因（04 推演 §2.6 验证成立）。
+- **写权限随 guard 绑定权限（2026-10-24 命名提案 §9 第 4 条拍板，候选 A）**：经 `MutBorrowGuard<T>` 写 `T` 须对 guard 持有 `mut` 或 `own` 权限——`mut g: MutBorrowGuard<T>`、`own g: MutBorrowGuard<T>` 形参可写，局部绑定按 core/02 现行 `val`/`var` 规则（与 `*T` 局部绑定同口径）；默认只读借入的 `g: MutBorrowGuard<T>` 只能读 `T`，与 core/02 参数默认只读借用总则一致，不设例外。只读借入写 guard 而从未写入给出警告（建议改为 `BorrowGuard<T>` 或调整参数模式），警告码随 vNext 警告码族编号定。
 - **统一形态**：`h.get()`/`get_mut()` 与普通对象 `rcheck` 围栏内的借用返回**同一 guard 类型族**（`BorrowGuard<T>` / `MutBorrowGuard<T>`），同一运行期原语、同一类 trap（方案 §8.3）。
 
 ### 4.2 σ 自动机零扩展与全出口解锁（L0）

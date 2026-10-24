@@ -10,7 +10,7 @@
 > - 搬迁目标侧（托管堆分配与对象头）：[`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md) §1–§4；
 > - `Send`/`Sync` 显式否定基例缺口：[`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md) F-02。
 > **回归前置条件**：① 本卷经评审与纸面 dry-run（产出落 [`../tests/`](../tests/)），Part A 候选形态拍板；② Part B 所引 `mask [Unsafe]`/`Temp_ffi`/FFI 条文以 MVP 各卷现行文本为准复核零冲突；③ 拍板后持证据回写 `mvp/specs/` 定稿（core/00 附录 B 第 1/5 条销号）。在此之前本卷仅为评审与推演对象。
-> **纪律声明**：已落锤裁定忠实固化，不发明新语义；待拍板项一律 🔬 标注并指回 core/00 附录 B 条目编号；沿用现行符号（`*T`、`^T`、`*in(arena) T`、`Handle<T>`、`BorrowGuard<T>`），命名统一提案（[`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md)）未拍板，本卷不抢先换记号；性能类措辞一律为"目标值（待实测）"。
+> **纪律声明**：已落锤裁定忠实固化，不发明新语义；待拍板项一律 🔬 标注并指回 core/00 附录 B 条目编号；沿用现行符号（`*T`、`^T`、`arena T`、`Handle<T>`、`BorrowGuard<T>`），命名统一提案（[`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md)）已于 2026-10-24 拍板，待 N2 批量迁移，本卷不抢先换记号；性能类措辞一律为"目标值（待实测）"。
 
 ---
 

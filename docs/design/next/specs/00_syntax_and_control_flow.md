@@ -141,7 +141,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 - 标量字面量：整数（含 `0x`/`0b`/`0o` 前缀与 `_` 分隔）、浮点、字符、字符串、`true` / `false` / `null`；
 - 数组字面量 `[e1, e2, ...]`、元组 `(e1, e2, ...)`、结构体字面量 `TypePath { field: expr, ... }`（支持字段名简写 `{ field }`）；
-- **堆分配字面量**：`*T { ... }`（原生独占堆，MVP 已落地）；`^T { ... }`（托管堆，deferred，语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)）；`*in(arena) T { ... }`（区域，deferred）。
+- **堆分配字面量**：`*T { ... }`（原生独占堆，MVP 已落地）；`^T { ... }`（托管堆，deferred，语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)）；Arena 不设分配字面量，经 `BumpArena` API 分配（`arena.alloc(T{...})`，见 [`./04_arena.md`](./04_arena.md)）；附录 A `AllocLiteral` / `ClosureExpr` / `BaseType` 中的 `*in(...)` 分支是待清理残留，随命名统一提案 N2 重写类型文法时删除。
 
 ### 3.4 错误与可空操作符：`?` / `??` / `catch`
 
@@ -260,7 +260,7 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 | `fn[v](...)` / `fn[k = expr](...)` | 只读借用捕获 | `v` 在闭包存活期锁定为借用（[core/02 §4.6](../../mvp/specs/core/02_ownership_and_borrowing.md)） | 仅栈轨 `fn`（禁逃逸，`E0205`） |
 | `fn[mut w](...)` | 可变借用捕获 | 要求 `var w` 且 `σ(w) = Alive`，闭包存活期独占锁定 | 仅栈轨 `fn`（禁逃逸，`E0205`） |
 | `fn[copy k](...)` / `fn[copy alias = expr](...)` | 按值拷贝捕获，要求 `TrivialCopy(k) ∨ SharedValue(k)`（后者织入 `retain`，S1-PATCH-12） | 与外层彻底解耦，不构成借用绑定 | 全部轨道 |
-| `fn[own p](...)` (deferred) | 所有权移入捕获（要求 `UniqueMove` 或值结构体） | `p` 立即置 `Moved`；闭包销毁时级联 `drop` | `*fn` / `*in(arena) fn` |
+| `fn[own p](...)` (deferred) | 所有权移入捕获（要求 `UniqueMove` 或值结构体） | `p` 立即置 `Moved`；闭包销毁时级联 `drop` | `*fn` / `*in(arena) fn`（🔬 闭包 × Arena 语义单独立项，命名提案 §4.5） |
 | `^fn[h](...)`，`h: ^T` (deferred) | **托管句柄拷贝捕获**：为 `h` acquire 一个新词法根（`root_rc` 语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)），闭包销毁时对称 release | 与外层句柄各自持有根 | 仅 `^fn` |
 
 > **`^fn` 裸捕获裁定脚注（S1-GAP-5 / S1-PATCH-5 落地）**：原设计矛盾——03 §4.1 表规定裸 `[v]` = 只读借用捕获且"仅限栈闭包"，而 03 §4.3 与旧形式化 §4.5.2 均写 `^fn[copy k, gc_node](...)`（裸标识符 `gc_node` 按上表应解释为借用，与 `^fn` 可逃逸直接冲突）。**裁定**：采用推演报告建议的"显式重载"方案——捕获项语义由（捕获模式 × 值类型 × 闭包轨道）三元组唯一决定；**裸标识符 `h` 仅当其类型为 `^T` 且闭包轨道为 `^fn` 时重载为"托管句柄拷贝捕获"**，其余位置裸标识符一律为只读借用捕获（栈轨）。该重载在旧 `E0215` 框架下的原始顾虑（GC 搬迁悬垂）已随 GC vNext 非移动化消亡，规则保留的独立理由：`^fn` 环境必须是自包含堆对象，借用栈帧变量违反其逃逸语义。
@@ -600,7 +600,7 @@ Ident           = ( Letter | "_" ) , { Letter | Digit | "_" } ;
 
 1. **`try` 关键字去留**：保留待用（无产生式、无语义），候选方向为传播前缀或删除——§1.2 脚注；
 2. **`Self` 关键字的引用点**（C1.1 `ebnf_sync` 检出的规范缺口）：§1.2 收录但附录 A 全文无 `"Self"` 字面量引用。候选方向：① trait 关联类型/方法中 `Self` 作为类型表达式产生式引入（需补 EBNF）；② 降级为上下文关键字；③ 移出保留字表。随 vNext 01 卷推演裁定；
-3. **上下文关键字的规范登记**（C1.1 检出）：`to`（`delegate ... to`）、`copy`（闭包捕获）、`local`（`*in(local)`）、`dsl`/`expr`（`@spin` 后）、`await`（`.await` 后缀）在 EBNF 中作为字面量使用但未收录于 §1.2 保留字表——Jenny 设计上它们是**上下文关键字**（仅特定文法位置作终结符，可作标识符），此设计意图本身待确认并在 §1.2 增设"上下文关键字"小节登记；
+3. **上下文关键字的规范登记**（C1.1 检出）：`to`（`delegate ... to`）、`copy`（闭包捕获）、`local`（`*in(local)`；栈动态分配已蒸发为 `stack.alloc`，N2 移出 EBNF）、`dsl`/`expr`（`@spin` 后）、`await`（`.await` 后缀）在 EBNF 中作为字面量使用但未收录于 §1.2 保留字表——Jenny 设计上它们是**上下文关键字**（仅特定文法位置作终结符，可作标识符），此设计意图本身待确认并在 §1.2 增设"上下文关键字"小节登记；命名统一提案（2026-10-24 拍板）的存储/引用构造器 `heap`/`gc`/`raw`/`arena`/`handle`/`borrow`/`shared` 同属类型上下文关键字，N2 一并登记；
 4. ~~ASI 规则②的 `<...>` 与小于号词法不可区分~~ **已裁定（2026-10-21）**：规则②删去 `<...>`，泛型跨行靠逗号续行，词法只跟踪 `(`/`[` 深度——§1.4 已修订；
 5. **多行字符串语法**（C1.2 检出）：全规范未定义。候选方向：① 不支持（现状）；② 反引号模板串；③ 三引号串。涉及 Token 经济学实测，随 vNext 推演裁定；
 6. **EBNF 产生式缺口族**（C1.3 检出）：`AttributeList` 被 `StructDecl`/`FnDecl` 引用但无产生式（解析器按零属性处理）；`DslRule` 无产生式（`@spin dsl` 体暂按原文捕获）；`TypeArgs` 仅导言提及无产生式（复用 `TypePath` 内联 `<TypeList>`）；表达式位置无路径产生式 `a::b::C`（解析器保守新增 `PathExpr` 扩展）；调用泛型实参 `f<T>(x)` 与裸泛型类型表达式 `Vec<i64>` 在表达式位置的归属未定（`Vec < i64 >` 会被解析为比较链）。统一随 vNext 推演裁定后回填 EBNF；

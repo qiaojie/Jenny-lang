@@ -355,5 +355,5 @@ f(a, a)                                                   // 合法
 
 - **`dyn` 窄化**：§4.6 产生点第 4 行直接适用，回归时零新增规则；
 - **`^T` / GC（vNext）**：借用绑定不动 `root_rc`（词法根覆盖调用期）；死槽置 NULL 时机规则（§2.2）是 GC 影子帧正确性的前提；
-- **Arena**：`*in(local) T` / `*in(arena) T` 借用传给 `x: *T` / `mut x: *T` 形参的规则回归时补入 §2；
+- **Arena**：`arena T` 为运行期校验 16B 胖指针（next/04 第三轮），是值而非 `*T` 的存储适配，与参数三态的衔接以 next/04 为准，回归时补入 §2；原 `*in(local) T` 已蒸发为 `stack.alloc<T>(n) -> []T`（next/07），由 core/03 视图规则覆盖；
 - **`Shared<T, Mode>`**：归 `SharedValue`，§3.1 规则 5 的分流自动覆盖。

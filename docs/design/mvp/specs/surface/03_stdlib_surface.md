@@ -80,4 +80,4 @@ val p = *Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: *Packet�
 - **`mem::` 原语全集**（`alloc_array`/`free_array`/`replace`/`write_at`/`read_at`）：随 `std::mem` 誊写回归；`*T` 分配字面量是唯一语言级创建入口；
 - **OOM 错误化**（分配返回 `! AllocError`）：需先评『全局分配失败策略』，后 MVP；
 - **容器家族与格式化体系**：`HashMap`/`VecDeque`/`StringBuf`、`std::str::fmt` 三层架构随标准库建设节奏回归；
-- **Arena 分配入口**（`*in(local)` / `*in(arena)`）：fast-follow，回归时本卷 §1 新增一节。
+- **Arena 与栈动态分配入口**（`BumpArena` / `arena.alloc(T{...})`，next/04；`stack.alloc<T>(n) -> []T`，next/07）：fast-follow，回归时本卷 §1 新增一节。

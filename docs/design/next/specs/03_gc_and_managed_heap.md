@@ -205,7 +205,7 @@ typedef struct JnGcCompositeRoot {
 
 1. **同步栈帧局部复合变量**（如 `var v: Vec<^Node>`）：声明时 `jn_gc_link_composite_root` 头插入链；词法退出边（`}`、`return`、`?`、`break`、`continue`）或终态 `v.drop()` 处 `jn_gc_unlink_composite_root` 经 `prev/next` **O(1) 独立摘除当前节点**（绝不误剪内层仍活跃节点——R1-§4 修复语义保留）。中途 `own v` 移交时**不摘节点**，仅将 `v` 内部缓冲原地清零（`trace_fn` 见空即安全空操作），由接收方复合根接力；覆写 `v = rhs` 遵循 MVP core/02 §3.1 第 7 条三步协议，右值求值完毕前旧缓冲区全程受追踪保护。
 2. **异步续体帧复合字段**：见 §3.3。
-3. **`BumpArena` 区域宿主**（`*in(arena) T` / 容器 `.in_arena`，随 Arena 特性回归）：arena 内分配 `GcTrace` 对象/容器时，在 arena 内碰撞分配追踪节点挂入 `arena.gc_trace_head`；`BumpArena` 自身经内嵌 `JnGcCompositeRoot` 链入当前域。`arena.reset()`/析构的**三步严格析构序**原样保留：① 先摘除 GC 复合根并 `gc_trace_head = NULL`（O(1) 切断扫描入口，孤立子节点留待下次 GC）；② 逆序执行 `cleanup_head` 释放已 Spill 缓冲区与外部资源（期间处 `in_finalizer` 守卫，绝不触发 GC）；③ 回拨 `bump_ptr` 或释放底层块。
+3. **`BumpArena` 区域宿主**（`arena T` / `arena('a) T`，专卷 [`./04_arena.md`](./04_arena.md)）：arena 内分配 `GcTrace` 对象/容器时，在 arena 内碰撞分配追踪节点挂入 `arena.gc_trace_head`；`BumpArena` 自身经内嵌 `JnGcCompositeRoot` 链入当前域。域销毁（`BumpArena` 值析构；`reset()` 已由 next/04 第五轮第 18 条移除）的**三步严格析构序**：① 先摘除 GC 复合根并 `gc_trace_head = NULL`（O(1) 切断扫描入口，孤立子节点留待下次 GC）；② 逆序执行 `cleanup_head` 释放已 Spill 缓冲区与外部资源（期间处 `in_finalizer` 守卫，绝不触发 GC）；③ 向 OS 释放底层块（无 bump 回拨）。含第 0 步存活标志失效的完整序以 next/04 §2 为准。
 4. **`@tls static` 复合变量**：当前域首次初始化时永久挂入 `composite_roots`。
 
 ### 3.3 异步续体帧：影子槽数组 + 摘除/重注册协议（替代旧"改嫁"）

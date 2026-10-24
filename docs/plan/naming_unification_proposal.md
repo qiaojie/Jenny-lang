@@ -284,24 +284,29 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 **规则（2026-10-24 拍板）**：
 
 1. **带括号参数的构造器没有表达式字面量**：`shared(mutex) T{...}`、`gc(weak) T{...}` 不合法——`shared(mutex)` 在表达式位置与函数调用同形。这类值一律经模块函数构造。
-2. **弱引用只经降级获得**：`gc(weak)` / `shared(..., weak)` 值仅由 `.downgrade()` 产生，不提供直接构造。
+2. **弱引用只经降级获得**：`gc(weak)` / `shared(..., weak)` 值仅由内建降级方法产生（方法名见下表待确认 B），不提供直接构造。
 3. **仅 `heap` / `gc` 保留字面量构造**（§6.2），二者是最高频分配形态。
 
-**函数级映射草案**（现行入口取自 next/02、next/03、next/05）。规则已拍板；**函数表由 N0 定稿，经用户确认后才进入 N2**：
+**函数级映射表（N0 定稿稿，2026-10-24，待用户确认后进入 N2）**。规则已拍板；入口逐条核对 next/02 §6、next/03 §5.2、next/05 §2：
 
-| 现行 | 建议 | 出处 |
-| :--- | :--- | :--- |
-| `Handle<T>.alloc(v)` | `handle.alloc(v) -> handle T` | next/05 §2.1 |
-| `h.get()` / `h.get_mut()` | 不变；返回 `borrow? T` / `borrow(mut)? T` | next/05 §2.2 |
-| `Shared.new(v)` | `shared.new(v) -> shared T` | next/02 |
-| `Shared.new_mutex(v)` | `shared.new_mutex(v) -> shared(mutex) T` | next/02 |
-| `Shared.new_atomic(v)` | `shared.new_atomic(v) -> shared(atomic) T` | next/02 |
-| `Shared.lock_pair(a, b)` | `shared.lock_pair(a, b)` | next/02 |
-| `WeakShared` 构造 | `s.downgrade() -> shared(mode, weak) T` | next/02 |
-| `w.upgrade()` | 不变；返回 `gc? T` / `shared(mode)? T` | next/03、next/02 |
-| `*Node.from(...)` / `^Node.from(...)` | 待定，不得假定 `heap Node.from(...)` 合法 | next/06 |
+| 现行 | 迁移后 | 出处 | 备注 |
+| :--- | :--- | :--- | :--- |
+| `Handle<T>.alloc(v)` | `handle.alloc(v) -> handle T` | next/05 §2.1 | 池仍以当前域为隐式上下文 |
+| `h.release()` | 不变 | next/05 §2.2 | |
+| `h.get()` / `h.get_mut()` | 不变；返回 `borrow? T` / `borrow(mut)? T` | next/05 §2.3 | |
+| `Shared.new(v)` | `shared.new(v) -> shared T` | next/02 §6.1 | |
+| `Shared.new_mutex(v[, level])` | `shared.new_mutex(v[, level]) -> shared(mutex) T` | next/02 §6.4 | |
+| `Shared.new_rw(v[, level])` | **`shared.new_rwlock(v[, level]) -> shared(rwlock) T`** | next/02 §6.4 | **待确认 A**：随类型参数 `rwlock` 改名，不保留 `new_rw` |
+| `Shared.new_atomic(v[, level])` | `shared.new_atomic(v[, level]) -> shared(atomic) T` | next/02 §6.1/§6.4 | |
+| `Shared.lock_pair(a, b, f)` / `lock_all` | `shared.lock_pair(a, b, f)` / `shared.lock_all(...)` | next/02 §6.1/§6.4 | |
+| `obj.weak() -> weak ^T` | **`obj.weak() -> gc(weak) T`** | next/03 §5.2 | **待确认 B**：沿用现行 `.weak()`，不改名为 `.downgrade()` |
+| （未定义）`WeakShared` 的获得方式 | **`s.weak() -> shared(mode, weak) T`** | next/02 §5.1/§6 | **待确认 B**：next/02 只有类型与 `weak_rc` 布局，缺降级入口；N0 发现的规范缺口 |
+| `w.upgrade()` / `w.is_alive()` | 不变；返回 `gc? T` / `shared(mode)? T` | next/03 §5.2；next/02 | `shared(weak)` 的 `upgrade` 与 `is_alive` 随 B 一并回填 next/02 |
+| `*Node.from(...)` / `^Node.from(...)` | **暂不迁移，保留 🔬** | next/06 | 跨域迁移表面未定，不阻塞 N2 |
 
-`shared(rwlock)` 的构造入口在 next/02 中未见独立工厂，N0 一并补齐。next/06 跨域迁移表面若 N0 仍未定，标“暂不迁移，保留 🔬”，不阻塞 N2。
+**待确认 A（`new_rw` → `new_rwlock`）**：建议改名。工厂名与类型参数 `shared(rwlock)` 同词，模型从类型推工厂名不需要记缩写。
+
+**待确认 B（降级方法名）**：§9 第 8 条拍板文字写的是 `.downgrade()`，但 next/03 §5.2 早已定义 `obj.weak() -> weak ^T`。建议**统一用 `.weak()`**：沿用现行规范、比 `.downgrade()` 短、与构造器参数 `gc(weak)` / `shared(..., weak)` 同词；Shared 降级入口同名补入 next/02。确认后 §9 第 8 条措辞改为“弱引用只经内建降级方法 `.weak()` 获得”。
 
 ### 6.4 空位、ABI 与元数据
 

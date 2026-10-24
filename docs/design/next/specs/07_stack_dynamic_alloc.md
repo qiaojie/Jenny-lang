@@ -9,7 +9,7 @@
 > - 旧卷机制史证：[`archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §5.2 轨道 1（`*in(local) T` 对比表、save/restore 织入、循环折叠）——只读证据存档，类型构造器形态已废止。
 > **回归前置条件**：① 本卷附录 🔬 清单逐项拍板（定名、帧容量预算、错误通道、`NeedsDrop` 织入）；② 跨 `.await` 论证经下一轮 dry-run 对抗核验（附录第 5 条）。在此之前本卷仅为评审与推演对象。
 > **MVP 边界衔接**：MVP 无栈动态分配（栈槽位尺寸编译期可知）；本卷与 MVP 不一致处以 MVP 裁定为准。
-> **命名纪律**：`stack.alloc` 为候选定名（🔬 附录第 1 条，随命名统一提案 [`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) 批量拍板）；返回值类型 `[]T` 是现行切片记号，无新记号。
+> **命名纪律**：`stack.alloc` 为候选定名（🔬 附录第 1 条，独立待拍板：命名统一提案 [`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) 2026-10-24 拍板时将其列为不动项（§4.4），未裁定 intrinsic/std 归属与命名空间占用）；返回值类型 `[]T` 是现行切片记号，无新记号。
 
 ---
 
@@ -116,7 +116,7 @@ fn process_request(req: Request) -> Response ! ProcessError {
 
 | # | 位置 | 待拍板项 |
 | :---: | :--- | :--- |
-| 1 | §2 / 页首 | **定名与命名空间**：`stack.alloc<T>(n)` 为候选形态（intrinsic vs `std` 库函数、`stack` 命名空间占用与否），随命名统一提案 [`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) 批量拍板（与 04 卷 `arena T` 记号追认同批），指向 core/00 附录 B 第 3 条 |
+| 1 | §2 / 页首 | **定名与命名空间**：`stack.alloc<T>(n)` 为候选形态（intrinsic vs `std` 库函数、`stack` 命名空间占用与否），原定随命名统一提案批量拍板；该提案 2026-10-24 拍板时将 `stack.alloc` 列为不动项（§4.4），未覆盖本条，**改为独立待拍板**，指向 core/00 附录 B 第 3 条 |
 | 2 | §2.3 | **帧容量预算数值**：`local_arena` 虚拟预留大小（旧卷 64MB 仅为史证）、按需提交粒度、单帧/帧链预算上限——目标值待实测，指向 core/00 附录 B 第 3 条 |
 | 3 | §2.4/§2.5 | **超帧预算错误通道形态 + 元素初始化语义**：panic vs 签名错误通道 vs 编译期容量承诺（§2 候选 (a)/(b)/(c)）；零初始化 vs 逐元素默认值初始化，与第 4 条联动裁定，指向 core/00 附录 B 第 3 条 |
 | 4 | §3.2 | **`NeedsDrop` 元素帧出口逆序逐元素析构的织入义务**：运行期回 loop 形态（`len` 动态）vs 分配点登记清理节点；与 `?` 出口、循环折叠出边的汇合织入完备性，指向 core/00 附录 B 第 3 条 |
