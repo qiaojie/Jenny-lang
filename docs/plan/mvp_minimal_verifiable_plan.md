@@ -57,7 +57,7 @@
    - 每个 MVP 规范文件页首标注：层级（L0/L1）、验证状态（已推演 / 待推演 / 待实测回填）、旧卷出处映射（誊写自哪卷哪节）；
    - MVP 外特性不进入新规范正文，仅保留在本计划 §3.2 deferred 清单，防止实现期范围蠕动。
 3. **公理层 PATCH 落地**：誊写 `core/` 时同步落地 **S1-PATCH-1/3/12/15、S2-PATCH-1/3/5**（详见两份 Step 报告 §6 汇总表）；S2-PATCH-2 因 MVP 只做 Tier-1 错误载荷而暂缓，转为 Tier-2 重新设计时的前置约束记录。
-4. **推迟特性回归**：`^T` / GC 按 [`gc_redesign_validation_plan.md`](./gc_redesign_validation_plan.md) 三阶段验证后回归；其余 deferred 特性在 MVP 准出后逐项评审加回。
+4. **推迟特性回归**：`^T` / GC 按 [`gc_redesign_validation_plan.md`](./backlog/gc_redesign_validation_plan.md) 三阶段验证后回归；其余 deferred 特性在 MVP 准出后逐项评审加回。
 
 ---
 
@@ -108,7 +108,7 @@
 
 ## 6. 遗留开放问题（不在本计划范围）
 
-结论报告 §6 的 Q4（`^T` 是否保留移动式 GC/双表示——已由 [`gc_redesign_validation_plan.md`](./gc_redesign_validation_plan.md) 裁定：放弃两者）、Q5（`literal` 独立类型存废）、Q7（冷路径是否接受简单实现）、Q8（`@spin`/热替换哈希边界收窄）、Q9（单一真值源生成机制）——在 MVP 验证完成后，带着实测数据另行裁定。
+结论报告 §6 的 Q4（`^T` 是否保留移动式 GC/双表示——已由 [`gc_redesign_validation_plan.md`](./backlog/gc_redesign_validation_plan.md) 裁定：放弃两者）、Q5（`literal` 独立类型存废）、Q7（冷路径是否接受简单实现）、Q8（`@spin`/热替换哈希边界收窄）、Q9（单一真值源生成机制）——在 MVP 验证完成后，带着实测数据另行裁定。
 
 ## 7. 风险
 

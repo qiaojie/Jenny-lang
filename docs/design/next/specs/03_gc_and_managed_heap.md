@@ -2,7 +2,7 @@
 
 > **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。**
 > **验证状态**：**全卷草案**——待阶段 1 纸面 dry-run + 阶段 2 C99 原型实测，不阻塞 MVP；L2 性能数字一律为**目标值（待实测）**；每章附本节验证状态行。
-> **语义骨架权威来源**：[`docs/plan/gc_redesign_validation_plan.md`](../../../plan/gc_redesign_validation_plan.md)（用户已裁定：放弃可移动性与句柄/裸指针双表示；非移动 mark-sweep + 全 8B 裸指针 + 影子帧根枚举 + 对象头 `root_rc` + 按需侧表代际弱引用）。骨架未覆盖的细节一律标 **`【待 dry-run 裁定】`**，本卷不发明具体数值承诺。
+> **语义骨架权威来源**：[`docs/plan/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)（用户已裁定：放弃可移动性与句柄/裸指针双表示；非移动 mark-sweep + 全 8B 裸指针 + 影子帧根枚举 + 对象头 `root_rc` + 按需侧表代际弱引用）。骨架未覆盖的细节一律标 **`【待 dry-run 裁定】`**，本卷不发明具体数值承诺。
 > **旧卷出处映射**：
 > - 主体选材：[`archive/v2.0/specs/16_immix_gc_and_managed_heap_architecture.md`](../../archive/v2.0/specs/16_immix_gc_and_managed_heap_architecture.md)（已归档冻结，只读）；
 > - 缺陷证据：[`archive/v2.0/review/16_immix_gc_architecture.review1.md`](../../archive/v2.0/review/16_immix_gc_architecture.review1.md)、[`archive/v2.0/review/16_immix_gc_architecture.review2.md`](../../archive/v2.0/review/16_immix_gc_architecture.review2.md)（下称 R1 / R2）；

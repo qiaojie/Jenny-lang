@@ -2,7 +2,7 @@
 # (`Spec <-> Compiler <-> Std` Co-Evolution Master Plan)
 
 > **计划编号**：`PLAN-2026-10-19-COEVO`  
-> **基准真值源**：[`../design/specs/JENNY_FORMAL_SPEC_v2.0.md`](../design/specs/JENNY_FORMAL_SPEC_v2.0.md) · [`../../library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)  
+> **基准真值源**：[`../design/specs/JENNY_FORMAL_SPEC_v2.0.md`](../../design/specs/JENNY_FORMAL_SPEC_v2.0.md) · [`../../library/std/CHECKLIST.md`](../../../library/std/CHECKLIST.md)
 > **当前基线状态**：
 > * **形式化规范**：已完成《形式化规范参考手册 v2.0》（9 章，覆盖 EBNF、类型与子类型公理、三态所有权、11 维副作用、霍尔契约与 `QF_LIA` 证明器、ABI 布局及 `E0101`–`E0905` 诊断码）；
 > * **编译器**：TypeScript 编译器（`compiler/src/flow/` + `compiler/src/spindle/`）已实现约 **65%** 规范核心（双平面哈希、盲测防作弊 `E0905`、三态借用与移动检查 `E0101`–`E0206`、`mask` 与 `QF_LIA` 边界证明器 `E0709`–`E0711`、`semver-check` `E0506`–`E0508`），但存在 **20% 原型级简化**（行级正则解析、部分标量类型缺失、泛型与自动 `drop` 未通用化）与 **15% 远期特性待建**（`dyn` 向下转型 `is`、异步状态机降级、死锁检查 `E0705`–`E0707`）；
@@ -28,7 +28,7 @@ flowchart LR
 ```
 
 1. **禁止无编译器支撑的伪标准库**：标准库每一层（Layer 0 $\to$ Layer 4）开工前，必须先在编译器中兑现该层所需的类型、语法与契约检查能力；
-2. **禁止脱离形式化规范的编译器特判**：编译器严禁针对单个 Benchmark 写死正则黑魔法，任何语法/类型支持必须严格对齐 [`JENNY_FORMAL_SPEC_v2.0.md`](../design/specs/JENNY_FORMAL_SPEC_v2.0.md) 的产生式与推导规则；
+2. **禁止脱离形式化规范的编译器特判**：编译器严禁针对单个 Benchmark 写死正则黑魔法，任何语法/类型支持必须严格对齐 [`JENNY_FORMAL_SPEC_v2.0.md`](../../design/specs/JENNY_FORMAL_SPEC_v2.0.md) 的产生式与推导规则；
 3. **波次准出硬门禁（Wave Exit Gate）**：每一波次结束时，`node compiler/src/jenny.ts --mutate`、`node compiler/src/jenny.ts --fuzz` 与 `node compiler/src/jenny.ts std-check` 必须 100% 零错误通过。
 
 ---
@@ -105,8 +105,8 @@ flowchart LR
 
 | 波次 | 里程碑 | 核心交付成果 | 累计完成 API (`std-check`) | 验收报告 | 状态 |
 | :---: | :---: | :--- | :---: | :--- | :---: |
-| **Wave 1** | `v0.2-beta1` | 19 种标量原语、`(T1, T2)` 值元组、`[N]T` 固定数组、Liskov 契约子类型检查、`dyn Trait` 64-bit `type_id` 向下转型；`std::prim` + `std::core` Stage 1 + `rt`/`ffi` Stage 2 | `269 / 1,176` (`22.87%`) | [`v0.2_beta1_wave1_layer0_report.md`](../tests/v0.2_beta1_wave1_layer0_report.md) | ✅ 已完成 |
-| **Wave 2** | `v0.2-beta2` | `std::spin`、`std::math`、`std::slice`、`std::hash` Stage 1 + `std::mem` & `std::core` Stage 2 | `414 / 1,176` (`35.20%`) | [`v0.2_beta2_wave2_layer1_report.md`](../tests/v0.2_beta2_wave2_layer1_report.md) | ✅ 已完成 |
-| **Wave 3** | `v0.2-beta3` | `std::str::{chars,search,parse,cstr}` 与 `std::rand::{seeded,entropy}` Stage 1 + 已建 39 模块 Stage 2 全覆盖 | `659 / 1,176` (`56.04%`) | [`v0.2_beta3_wave3_layer2_report.md`](../tests/v0.2_beta3_wave3_layer2_report.md) | ✅ 已完成 |
-| **Wave 4** | `v0.2-beta4` (`v0.3`) | `std::time`、`std::env`、`std::process`、`std::fs`、`std::net`、`std::thread`、`std::fiber` Stage 1 + Stage 2（全 64 模块 Stage 1 & 2 100%） | `930 / 1,176` (`79.08%`) | [`v0.2_beta4_wave4_layer3_4_report.md`](../tests/v0.2_beta4_wave4_layer3_4_report.md) | ✅ 已完成 |
-| **Wave 5** | `v1.0` | 全 21 子域、64 模块 Stage 3 (`165/165`) + Stage 4 (`81/81`) 全量收口；64/64 无损 AST Round-Trip (`spindle decompile`)；89/89 模块 C99 编译 + `48,679` 步契约 Fuzzing 零泄漏 | **`1,176 / 1,176` (`100.00%`)** | [`v1.0_wave5_std_100pct_report.md`](../tests/v1.0_wave5_std_100pct_report.md) | ✅ 已完成 |
+| **Wave 1** | `v0.2-beta1` | 19 种标量原语、`(T1, T2)` 值元组、`[N]T` 固定数组、Liskov 契约子类型检查、`dyn Trait` 64-bit `type_id` 向下转型；`std::prim` + `std::core` Stage 1 + `rt`/`ffi` Stage 2 | `269 / 1,176` (`22.87%`) | [`v0.2_beta1_wave1_layer0_report.md`](../../tests/v0.2_beta1_wave1_layer0_report.md) | ✅ 已完成 |
+| **Wave 2** | `v0.2-beta2` | `std::spin`、`std::math`、`std::slice`、`std::hash` Stage 1 + `std::mem` & `std::core` Stage 2 | `414 / 1,176` (`35.20%`) | [`v0.2_beta2_wave2_layer1_report.md`](../../tests/v0.2_beta2_wave2_layer1_report.md) | ✅ 已完成 |
+| **Wave 3** | `v0.2-beta3` | `std::str::{chars,search,parse,cstr}` 与 `std::rand::{seeded,entropy}` Stage 1 + 已建 39 模块 Stage 2 全覆盖 | `659 / 1,176` (`56.04%`) | [`v0.2_beta3_wave3_layer2_report.md`](../../tests/v0.2_beta3_wave3_layer2_report.md) | ✅ 已完成 |
+| **Wave 4** | `v0.2-beta4` (`v0.3`) | `std::time`、`std::env`、`std::process`、`std::fs`、`std::net`、`std::thread`、`std::fiber` Stage 1 + Stage 2（全 64 模块 Stage 1 & 2 100%） | `930 / 1,176` (`79.08%`) | [`v0.2_beta4_wave4_layer3_4_report.md`](../../tests/v0.2_beta4_wave4_layer3_4_report.md) | ✅ 已完成 |
+| **Wave 5** | `v1.0` | 全 21 子域、64 模块 Stage 3 (`165/165`) + Stage 4 (`81/81`) 全量收口；64/64 无损 AST Round-Trip (`spindle decompile`)；89/89 模块 C99 编译 + `48,679` 步契约 Fuzzing 零泄漏 | **`1,176 / 1,176` (`100.00%`)** | [`v1.0_wave5_std_100pct_report.md`](../../tests/v1.0_wave5_std_100pct_report.md) | ✅ 已完成 |

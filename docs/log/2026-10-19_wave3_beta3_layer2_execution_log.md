@@ -1,6 +1,6 @@
 # 2026-10-19 Wave 3 (`v0.2-beta3`) 执行日志：Layer 2 字符串扩展、随机数与容器/文本 Stage 2 演进
 
-> **关联计划**：[`../plan/spec_compiler_std_coevolution_plan.md`](../plan/spec_compiler_std_coevolution_plan.md)  
+> **关联计划**：[`../plan/archive/spec_compiler_std_coevolution_plan.md`](../plan/archive/spec_compiler_std_coevolution_plan.md)
 > **目标里程碑**：`v0.2-beta3`（Wave 3 Step 3.1 ~ Step 3.3）
 
 ---

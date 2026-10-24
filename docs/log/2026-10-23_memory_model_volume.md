@@ -1,7 +1,7 @@
 # 开发日志：core/00 内存模型总纲卷（2026-10-23）
 
 > **任务**：用户复审发现结构性缺口——语言无内存模型专卷，栈/Arena/原生堆/托管堆/跨线程共享规则散在五处。补一卷总纲。
-> **交付**：计划 [`../plan/memory_model_volume_plan.md`](../plan/memory_model_volume_plan.md)；卷本体 [`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md)；提交 `adf7ae4`（卷）+ `5700628`（复审修补）。
+> **交付**：计划 [`../plan/archive/memory_model_volume_plan.md`](../plan/archive/memory_model_volume_plan.md)；卷本体 [`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md)；提交 `adf7ae4`（卷）+ `5700628`（复审修补）。
 
 ## 定位决策
 

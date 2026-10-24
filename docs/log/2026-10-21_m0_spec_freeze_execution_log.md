@@ -115,7 +115,7 @@
 
 ## 10. vNext 层规范四卷补全（同日第六批）
 
-**起因**：用户要求继续补充规范四个领域——语法和控制流（完整版）、Traits/Generics & 容器适配、协程与线程模型、GC。按 MVP 计划 §2.1"MVP 外特性不进入 `mvp/specs/` 正文"的边界，立项 [`docs/plan/vnext_specs_plan.md`](../plan/vnext_specs_plan.md)：四卷以 **vNext 候选规范**（deferred 特性回归目标文本）落盘 `docs/design/next/specs/`，是评审/推演对象而非实现依据。
+**起因**：用户要求继续补充规范四个领域——语法和控制流（完整版）、Traits/Generics & 容器适配、协程与线程模型、GC。按 MVP 计划 §2.1"MVP 外特性不进入 `mvp/specs/` 正文"的边界，立项 [`docs/plan/vnext_specs_plan.md`](../plan/archive/vnext_specs_plan.md)：四卷以 **vNext 候选规范**（deferred 特性回归目标文本）落盘 `docs/design/next/specs/`，是评审/推演对象而非实现依据。
 
 **执行方式**：四卷并行起草（子代理分工），完成后主代理统一质检（链接有效性全量校验、残留语法扫描、裁定落地抽查）。
 

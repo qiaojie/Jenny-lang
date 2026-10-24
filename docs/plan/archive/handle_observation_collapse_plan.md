@@ -2,7 +2,7 @@
 
 > **日期**：2026-10-24
 > **状态**：用户已拍板语义方向，执行规范修订
-> **目标文本**：[`../design/next/specs/05_handle_and_runtime_borrow.md`](../design/next/specs/05_handle_and_runtime_borrow.md)、[`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md)
+> **目标文本**：[`../design/next/specs/05_handle_and_runtime_borrow.md`](../../design/next/specs/05_handle_and_runtime_borrow.md)、[`../design/mvp/specs/core/00_memory_model.md`](../../design/mvp/specs/core/00_memory_model.md)
 
 ## 1. 目标
 

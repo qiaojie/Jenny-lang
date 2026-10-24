@@ -1,6 +1,6 @@
 # 2026-10-19 Wave 5 (`v0.4` $\rightarrow$ `v1.0`) 执行日志：全库 Stage 3 + Stage 4 100% 满配 (`1,176 / 1,176` APIs) 与工业级收口
 
-> **关联计划**：[`../plan/spec_compiler_std_coevolution_plan.md`](../plan/spec_compiler_std_coevolution_plan.md)  
+> **关联计划**：[`../plan/archive/spec_compiler_std_coevolution_plan.md`](../plan/archive/spec_compiler_std_coevolution_plan.md)
 > **目标里程碑**：`v0.4` $\rightarrow$ `v1.0`（Wave 5 Step 5.1 ~ Step 5.3：完成全库 21 大子域、64 个模块的 Stage 3 [`165` APIs] + Stage 4 [`81` APIs] 共 `246` 个剩余 API，达成 **`1,176 / 1,176` (`100.00%`)** 全量标准库收口）
 
 ---

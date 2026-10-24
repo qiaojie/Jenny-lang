@@ -2,9 +2,9 @@
 
 > **状态**：待评审（v0.1 草案）
 > **输入依据**：
-> - [《v2.0 全量纸面推演结论报告》](../design/archive/v2.0/tests/v2.0_spec_dry_run_conclusion_report.md) 痛点 2（`^T` 为微优化付出指数级规则代价）与 §6 Q4（`^T` 是否继续采用移动式 GC 与句柄/裸指针双表示）
+> - [《v2.0 全量纸面推演结论报告》](../../design/archive/v2.0/tests/v2.0_spec_dry_run_conclusion_report.md) 痛点 2（`^T` 为微优化付出指数级规则代价）与 §6 Q4（`^T` 是否继续采用移动式 GC 与句柄/裸指针双表示）
 > - 用户裁定（2026-10-21 对话）：**可移动性放弃**；句柄的原始动机仅为"降低根扫描开销"，该动机由影子栈等价承接。
-> - [MVP 计划](./mvp_minimal_verifiable_plan.md)：本计划对应其中 `deferred` 的 `^T`/GC 部分，在 MVP 验证完成后启动；纸面推演（第 1 阶段）可提前进行。
+> - [MVP 计划](../mvp_minimal_verifiable_plan.md)：本计划对应其中 `deferred` 的 `^T`/GC 部分，在 MVP 验证完成后启动；纸面推演（第 1 阶段）可提前进行。
 > **本文档职责**：给出 `^T` 重设计的语义骨架、旧缺陷消除对照、三阶段验证路径与准出指标。
 
 ---

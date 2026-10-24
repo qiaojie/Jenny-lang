@@ -5,7 +5,7 @@
 > **誊写来源**：[`../../archive/v2.0/specs/04_traits_and_generics.md`](../../archive/v2.0/specs/04_traits_and_generics.md)（182 行全量）；[`../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md`](../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md)（S2 推演报告）。
 > **已落地 PATCH**：S2-PATCH-1（§2.1）、S2-PATCH-3（§2.1/§2.2）、S2-PATCH-4（§2.3）、S2-PATCH-5（§4.1，`Mutate` 删除已由 MVP effect 新模型消化）、S2-PATCH-6（§3.2）、S2-PATCH-9（§4 整节重写）；改写点①（effect 推导制）贯穿全卷。
 > **旧卷出处映射**：本卷 §1 ← 旧 04 §1（誊写 + 改写点①）；§2 ← 旧 04 §2（S2-PATCH-1/3/4）；§3 ← 旧 04 §3（S2-PATCH-6 + L2 措辞降级）；§4 ← 旧 04 §4（S2-PATCH-5/9 整节重写）。
-> **回归前置条件**：(1) MVP 准出（M0–M4）；(2) `^dyn` / 托管容器相关条款依赖 [GC 重设计验证计划](../../../plan/gc_redesign_validation_plan.md) 阶段 1 dry-run + 阶段 2 原型实测准出；(3) 字典传递/单态化双模式的性能目标值依赖编译器 L2 后端落地后实测回填。
+> **回归前置条件**：(1) MVP 准出（M0–M4）；(2) `^dyn` / 托管容器相关条款依赖 [GC 重设计验证计划](../../../plan/backlog/gc_redesign_validation_plan.md) 阶段 1 dry-run + 阶段 2 原型实测准出；(3) 字典传递/单态化双模式的性能目标值依赖编译器 L2 后端落地后实测回填。
 > **MVP 依赖**：本卷直接引用而不复制 MVP 公理层条文——[core/01 类型底座](../../mvp/specs/core/01_types.md)（特征四分法、`String ∈ SharedValue`）、[core/02 所有权与借用](../../mvp/specs/core/02_ownership_and_borrowing.md)（§2.5 接收者存储适配、§4.6 借用绑定演算、for 迭代冻结公理）、[core/04 错误与副作用](../../mvp/specs/core/04_errors_and_effects.md)（§5 effect 推导 + 边界授予）。
 
 ---
@@ -130,7 +130,7 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 
 ### 2.1 三态胖指针物理布局与调用处隐式向上擦除（Implicit Upcast）
 
-当需要运行时多态（如异构集合、插件接口或缩减代码体积）时，Jenny 使用显式的 `dyn Trait` 关键字（与静态泛型 `<T: Trait>` 清晰区分），并与三态内存模型完全对齐。GC vNext 裁定（非移动 mark-sweep + **全 8B 裸指针**，见 [GC 重设计验证计划 §2.1](../../../plan/gc_redesign_validation_plan.md)）下，三种 `dyn Trait` 在物理上统一表示为 **16 字节胖指针 `{ data_ptr: *void, vtable_ptr: *const VTable }`**[^3]：
+当需要运行时多态（如异构集合、插件接口或缩减代码体积）时，Jenny 使用显式的 `dyn Trait` 关键字（与静态泛型 `<T: Trait>` 清晰区分），并与三态内存模型完全对齐。GC vNext 裁定（非移动 mark-sweep + **全 8B 裸指针**，见 [GC 重设计验证计划 §2.1](../../../plan/backlog/gc_redesign_validation_plan.md)）下，三种 `dyn Trait` 在物理上统一表示为 **16 字节胖指针 `{ data_ptr: *void, vtable_ptr: *const VTable }`**[^3]：
 
 | 动态多态类型 | 物理归属与生命周期 | 核心工程特性 |
 | :--- | :--- | :--- |
@@ -159,7 +159,7 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：^v 禁止擦除为栈借�
 
 > [^3] **S2-PATCH-3 落地与理由更替**：S2 推演发现旧 16B 布局中 `data_ptr` 无句柄槽位、无法承载移动式 GC 的词法根（S2-GAP-3），原 PATCH-3 方案为 `^dyn` 单列 `{ handle: u32, vtable_ptr }` ABI。该方案的前提（句柄/裸指针双表示）已随 GC vNext"全 8B 裸指针"裁定整体消亡——裸指针地址恒定，16B `{ data_ptr, vtable_ptr }` 对三态 `dyn` 直接成立，虚调用 ABI 为单跳间接 `call vtable->slot[i](data_ptr, args...)`，无句柄池解引用，S2-GAP-3 整类消除。
 >
-> [^4] **S2-PATCH-1 落地与理由更替**：S2 推演的原禁止理由是"GC 压缩搬迁导致栈上 `data_ptr` 悬垂"——该理由随 GC vNext 放弃可移动性（[GC 计划 §1](../../../plan/gc_redesign_validation_plan.md)）**已经消亡**。禁止规则保留，理由更替为**多别名绕过借用绑定边界**：栈值 `v` / 原生 `*v` 擦除为 `dyn Trait` 时借用锚定唯一词法宿主，宿主在调用期被状态机锁定；而 `^T` 是 `SharedValue` 多别名类型（`val b = a` 自由复制指针），从 `^v` 物化的栈借用胖指针持有对象地址却不构成对任何词法变量的可追踪借用——别名 `b` 仍可在调用期对同一对象发起结构修改（例如在 `for item in ^vec` 迭代冻结公理锁定期间，经另一别名 `push`），冻结公理（core/02 §4.4）与借用绑定边界被整体绕过。此与 GC 计划 §2.5 保留的 `E0215`"多别名绕过冻结"条款同源。
+> [^4] **S2-PATCH-1 落地与理由更替**：S2 推演的原禁止理由是"GC 压缩搬迁导致栈上 `data_ptr` 悬垂"——该理由随 GC vNext 放弃可移动性（[GC 计划 §1](../../../plan/backlog/gc_redesign_validation_plan.md)）**已经消亡**。禁止规则保留，理由更替为**多别名绕过借用绑定边界**：栈值 `v` / 原生 `*v` 擦除为 `dyn Trait` 时借用锚定唯一词法宿主，宿主在调用期被状态机锁定；而 `^T` 是 `SharedValue` 多别名类型（`val b = a` 自由复制指针），从 `^v` 物化的栈借用胖指针持有对象地址却不构成对任何词法变量的可追踪借用——别名 `b` 仍可在调用期对同一对象发起结构修改（例如在 `for item in ^vec` 迭代冻结公理锁定期间，经另一别名 `push`），冻结公理（core/02 §4.4）与借用绑定边界被整体绕过。此与 GC 计划 §2.5 保留的 `E0215`"多别名绕过冻结"条款同源。
 
 ### 2.2 `VTable` 头部布局
 

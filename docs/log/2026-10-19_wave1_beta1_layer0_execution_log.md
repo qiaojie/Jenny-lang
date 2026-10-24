@@ -1,7 +1,7 @@
 # 开发日志：Wave 1 (`v0.2-beta1`) — Layer 0 编译器规范闭环与 `std::prim` / `std::core` / `std::rt` / `std::ffi` 建设
 
 > **日期**：2026-10-19  
-> **对应计划**：[`../plan/spec_compiler_std_coevolution_plan.md`](../plan/spec_compiler_std_coevolution_plan.md) Wave 1 (`Step 1.1` ~ `Step 1.3`)  
+> **对应计划**：[`../plan/archive/spec_compiler_std_coevolution_plan.md`](../plan/archive/spec_compiler_std_coevolution_plan.md) Wave 1 (`Step 1.1` ~ `Step 1.3`)
 > **对应规范**：[`../design/specs/JENNY_FORMAL_SPEC_v2.0.md`](../design/specs/JENNY_FORMAL_SPEC_v2.0.md)
 
 ---

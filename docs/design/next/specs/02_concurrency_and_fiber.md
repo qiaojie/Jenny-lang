@@ -4,7 +4,7 @@
 > **验证状态**：誊写自旧 07 卷已过推演部分 + 按 07 卷推演报告 S3-PATCH-1 ~ 25 重写 + 六项 2026-10-21 裁定落地（见各节脚注）；**本卷未经纸面推演**，待推演项见附录 B / C
 > **誊写来源**：[`../../archive/v2.0/specs/07_concurrency_and_fiber.md`](../../archive/v2.0/specs/07_concurrency_and_fiber.md)（281 行全量）
 > **推演依据**：[`../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md`](../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md)（S3-GAP-1 ~ 25；GAP 清单内段落均已按对应 PATCH 重写，未原样搬运）
-> **上游依赖**：MVP 公理层 [`../../mvp/specs/core/01_types.md`](../../mvp/specs/core/01_types.md)（类型底座）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../../mvp/specs/core/02_ownership_and_borrowing.md)（所有权状态机、§4.6 借用绑定演算）、[`../../mvp/specs/core/03_views_and_origin.md`](../../mvp/specs/core/03_views_and_origin.md)（视图与 Origin）、[`../../mvp/specs/core/04_errors_and_effects.md`](../../mvp/specs/core/04_errors_and_effects.md)（effect 推导制）；trait 体系 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)（`Send`/`Sync` 标记特征、泛型约束文法）；GC vNext [`../../../plan/gc_redesign_validation_plan.md`](../../../plan/gc_redesign_validation_plan.md)（非移动 mark-sweep + 全 8B 裸指针 + 影子帧根 + 对象头 `root_rc`）
+> **上游依赖**：MVP 公理层 [`../../mvp/specs/core/01_types.md`](../../mvp/specs/core/01_types.md)（类型底座）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../../mvp/specs/core/02_ownership_and_borrowing.md)（所有权状态机、§4.6 借用绑定演算）、[`../../mvp/specs/core/03_views_and_origin.md`](../../mvp/specs/core/03_views_and_origin.md)（视图与 Origin）、[`../../mvp/specs/core/04_errors_and_effects.md`](../../mvp/specs/core/04_errors_and_effects.md)（effect 推导制）；trait 体系 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)（`Send`/`Sync` 标记特征、泛型约束文法）；GC vNext [`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)（非移动 mark-sweep + 全 8B 裸指针 + 影子帧根 + 对象头 `root_rc`）
 > **回归前置条件**：见附录 C（MVP 准出 + GC vNext 阶段 1/2 验证 + 本卷纸面推演 0 🔴）
 
 ---
@@ -47,7 +47,7 @@
 2. **活跃变量打包**：仅在单个基本块内使用、未跨越 `.await` 的临时变量保留为寄存器局部；跨越挂起点的参数、局部变量与子任务状态槽打包进帧。**`NeedsDrop` 变量的隐式析构点计入活跃区间**：凡词法作用域跨越 `.await` 的 `NeedsDrop` 局部一律进帧（S3-PATCH-14），保证取消路径的析构表（§1.4）与同步路径完全一致；
 3. **子任务状态槽一律以指针形式存放**（子帧独立分配），帧内不内联嵌套子帧（S3-PATCH-7 附带条款）；配合 GC vNext 的影子帧方案，`<Fn>_Frame` 的 `^T` 字段区整体作为一段影子槽数组注册/摘除，帧按值搬移时**只需重新注册帧地址**，不再需要旧设计的 `jn_gc_relocate_composite_root` 改嫁协议。
 
-> 【改写脚注】原设计：旧 07 卷 §1.2.2 含帧内复合根双链表改嫁（`jn_gc_relocate_composite_root`）。／改写理由：GC vNext 已裁定为非移动 mark-sweep + 影子帧根枚举（见 [`../../../plan/gc_redesign_validation_plan.md`](../../../plan/gc_redesign_validation_plan.md) §2.2、§3 对照表 R3-GAP-2 消除项），改嫁协议整类删除；子帧指针化同时消除"嵌套根改嫁悬垂"（S3-GAP-7 附带发现）。
+> 【改写脚注】原设计：旧 07 卷 §1.2.2 含帧内复合根双链表改嫁（`jn_gc_relocate_composite_root`）。／改写理由：GC vNext 已裁定为非移动 mark-sweep + 影子帧根枚举（见 [`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md) §2.2、§3 对照表 R3-GAP-2 消除项），改嫁协议整类删除；子帧指针化同时消除"嵌套根改嫁悬垂"（S3-GAP-7 附带发现）。
 
 ### 1.3 帧位置无关性：语义承诺与 L2 实现目标（裁定 5）
 
@@ -76,7 +76,7 @@
 1. 每个 `Fiber` 控制块内嵌独立的 16 槽位 `ErrorTrace`（Fiber-Local 隔离）；子状态机返回 `POLL_ERR` 唤醒父状态机 `.await?` 恢复分支时，追加带 `AWAIT_PROP` 类别与挂起点编号的 `TraceFrame`；跨协程 `join` 汇聚时执行 `stitch_from_child` 压入 `SPAWN_JOIN` 边界帧，异步错误因果栈保持连续。
 2. `TraceFrame.await_state` 位宽（10 bit，`0..1023`）与 `__state` 上界不一致：按 `min(state_idx, 1023)` **饱和存储**，且编译期对挂起点超过 1023 个的函数发出诊断（S3-PATCH-15）。
 3. **载荷搬迁（S3-PATCH-11）**：`SPAWN_JOIN` 嫁接点把子 Fiber 的 Tier-2 错误载荷从其槽位 `memcpy` 至父 Fiber 空闲槽并改写 `payload` 指针；子 Fiber 控制块在其错误被父 Fiber 消费（或完成搬迁）之前不得释放。
-4. **跨域载荷静态拦截（裁定 6 载荷条款）**：凡跨越 `JnGcHeapDomain` 的错误汇聚点（`join`/`.await?` 的 `SPAWN_JOIN` 嫁接、`CompletionSender::complete_err` 跨上下文投递、通道 `send` 携带的错误值），载荷类型 $\tau$ 若满足 $\text{ContainsManaged}(\tau)$（含 `^T` / `weak ^T` / 含托管字段的聚合），**静态报 `E0704`**。拦截依据是**域亲和性**而非 GC 移动性：GC vNext 下 `^T` 为 8B 裸指针、地址恒定，但对象头 `root_rc` 的免锁增减、`composite_roots` 双链表与弱引用侧表均为**域私有**结构，跨域读写即数据竞争与 UAF（见 [`../../../plan/gc_redesign_validation_plan.md`](../../../plan/gc_redesign_validation_plan.md) §1.4"域隔离不变"、§2）。
+4. **跨域载荷静态拦截（裁定 6 载荷条款）**：凡跨越 `JnGcHeapDomain` 的错误汇聚点（`join`/`.await?` 的 `SPAWN_JOIN` 嫁接、`CompletionSender::complete_err` 跨上下文投递、通道 `send` 携带的错误值），载荷类型 $\tau$ 若满足 $\text{ContainsManaged}(\tau)$（含 `^T` / `weak ^T` / 含托管字段的聚合），**静态报 `E0704`**。拦截依据是**域亲和性**而非 GC 移动性：GC vNext 下 `^T` 为 8B 裸指针、地址恒定，但对象头 `root_rc` 的免锁增减、`composite_roots` 双链表与弱引用侧表均为**域私有**结构，跨域读写即数据竞争与 UAF（见 [`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md) §1.4"域隔离不变"、§2）。
 
 > 【改写脚注】原设计：旧 07 卷 §1.2.4 仅规定轨迹嫁接，未规定载荷搬迁；旧推演（S3-GAP-11）发现跨纤程 Tier-2 载荷悬垂无拦截。／改写理由：S3-PATCH-11 + 裁定 6；拦截论证按 GC vNext 重写，不依赖"移动式 GC"。Tier-2 载荷本身的回归前置约束仍为 S2-PATCH-2（见 core/04 附录 B）。
 

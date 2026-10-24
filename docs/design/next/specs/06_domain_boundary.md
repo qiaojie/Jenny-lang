@@ -123,7 +123,7 @@ fn bad3(own h: *SliceHolder) -> void {
 
 ## Part B：外来内存域细则骨架（core/00 骨架细化，【deferred】）
 
-> **本节验证状态**：core/00 §1 域表、§3.2 表示矩阵、§4.1 铁律 4 已补外来内存行/条（**已落锤骨架，本 Part 细化展开、不改语义**）；遗留裁定点全部 🔬 标注并指回 core/00 附录 B 第 5 条。FFI 完整章节（`bindgen-c`/调用约定/回调细节）不在本卷范围（见 [`../../../plan/next_memory_model_volumes_plan.md`](../../../plan/next_memory_model_volumes_plan.md) §5 显式不做）。
+> **本节验证状态**：core/00 §1 域表、§3.2 表示矩阵、§4.1 铁律 4 已补外来内存行/条（**已落锤骨架，本 Part 细化展开、不改语义**）；遗留裁定点全部 🔬 标注并指回 core/00 附录 B 第 5 条。FFI 完整章节（`bindgen-c`/调用约定/回调细节）不在本卷范围（见 [`../../../plan/archive/next_memory_model_volumes_plan.md`](../../../plan/archive/next_memory_model_volumes_plan.md) §5 显式不做）。
 
 ### B.1 `*raw T` 类型定义
 

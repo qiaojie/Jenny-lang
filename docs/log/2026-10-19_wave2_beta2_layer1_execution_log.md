@@ -1,6 +1,6 @@
 # 2026-10-19 Wave 2 (`v0.2-beta2`) 执行日志：Layer 0 `@spin` 反射与 Layer 1 数值/切片/哈希/内存演进
 
-> **关联计划**：[`../plan/spec_compiler_std_coevolution_plan.md`](../plan/spec_compiler_std_coevolution_plan.md)  
+> **关联计划**：[`../plan/archive/spec_compiler_std_coevolution_plan.md`](../plan/archive/spec_compiler_std_coevolution_plan.md)
 > **目标里程碑**：`v0.2-beta2`（Wave 2 Step 2.1 ~ Step 2.3）
 
 ---

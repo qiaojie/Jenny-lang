@@ -2,7 +2,7 @@
 
 > **状态**：v1.0（2026-10-23 创建）
 > **输入依据**：用户裁定（2026-10-23 对话）："在 next 中把规范中还没有方案的内存模型补上，先生成草案，供稍后评审和推演"
-> **缺口登记出处**：[`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md) 附录 B 第 1/3/5 条 + §6
+> **缺口登记出处**：[`../design/mvp/specs/core/00_memory_model.md`](../../design/mvp/specs/core/00_memory_model.md) 附录 B 第 1/3/5 条 + §6
 
 ---
 
@@ -11,14 +11,14 @@
 - 三卷落盘于 `docs/design/next/specs/`，编号 04/05/06，与现有 00–03 平级；
 - **草案 = 评审与纸面推演对象，不是实现依据**；页首标注验证状态与出处，沿用现有 next 卷格式；
 - **不改动任何现有规范卷**（mvp/ 与 next/00–03 均不动）；交叉引用按目标路径相对链接；
-- 命名提案（[`./naming_unification_proposal.md`](./naming_unification_proposal.md)）未拍板，草案**沿用现行符号**（`*T`/`^T`/`*in(arena) T`），不抢先换记号。
+- 命名提案（[`./naming_unification_proposal.md`](../naming_unification_proposal.md)）未拍板，草案**沿用现行符号**（`*T`/`^T`/`*in(arena) T`），不抢先换记号。
 
 ## 2. 三卷范围与选材
 
 | 卷 | 目标文件 | 主要选材 | 性质 |
 | :--- | :--- | :--- | :--- |
 | **04 Arena 双轨** | `next/specs/04_arena.md` | next/03 §3.2（机制出处）；core/00 §1 域表/§4.1 Arena 行；core/03 §1.3（视图元素容器 deferred 与回归条件）+ 附录 A（`{arena}` 根、跨区域写入先序律）；archive 旧卷 §5.2 | **固化已有机制**为专卷 |
-| **05 Handle 与运行期借阅** | `next/specs/05_handle_and_runtime_borrow.md` | [`./mvp_spec_remediation_plan.md`](./mvp_spec_remediation_plan.md) §7/§8（权威方案）；[`../design/next/tests/04_handle_runtime_borrow_dry_run.md`](../design/next/tests/04_handle_runtime_borrow_dry_run.md)（推演建议）；core/00 §6 | **固化已落锤裁定**；推演建议标 🔬 待拍板 |
+| **05 Handle 与运行期借阅** | `next/specs/05_handle_and_runtime_borrow.md` | [`./mvp_spec_remediation_plan.md`](../mvp_spec_remediation_plan.md) §7/§8（权威方案）；[`../design/next/tests/04_handle_runtime_borrow_dry_run.md`](../../design/next/tests/04_handle_runtime_borrow_dry_run.md)（推演建议）；core/00 §6 | **固化已落锤裁定**；推演建议标 🔬 待拍板 |
 | **06 域际边界** | `next/specs/06_domain_boundary.md` | core/00 §4.1 铁律 2/4、附录 B 第 1/5 条；core/04 §5.3；core/03 附录 A；surface/02 FFI 骨架 | Part A 跨域迁移 API = **新提案**（无已落锤裁定，全节标 🔬）；Part B 外来内存细则 = 骨架细化 |
 
 ## 3. 撰写纪律

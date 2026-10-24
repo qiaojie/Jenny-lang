@@ -1,6 +1,6 @@
 # 2026-10-19 Wave 4 (`v0.2-beta4` / `v0.3`) 执行日志：Layer 3 宿主 OS 五大子域与并发双域 Stage 1+2 全量演进
 
-> **关联计划**：[`../plan/spec_compiler_std_coevolution_plan.md`](../plan/spec_compiler_std_coevolution_plan.md)  
+> **关联计划**：[`../plan/archive/spec_compiler_std_coevolution_plan.md`](../plan/archive/spec_compiler_std_coevolution_plan.md)
 > **目标里程碑**：`v0.2-beta4` / `v0.3`（Wave 4 Step 4.1 ~ Step 4.3：完成全部 21 个子域、64 个模块的 Stage 1 + Stage 2 共 `930 / 1,176` APIs）
 
 ---

@@ -2,7 +2,7 @@
 
 > **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。**
 > **验证状态**：**全卷草案**——本卷是**评审与纸面推演对象，不是实现依据**。已落锤裁定（标注 ✅ 落锤）忠实固化自权威方案文本；推演报告中的全部"建议/修复建议"一律标 **`【待拍板】`**（🔬），本卷不发明任何新语义；L2 性能措辞一律为**目标值（待实测）**；每章附本节验证状态行。
-> **2026-10-24 用户拍板**：`Handle<T>` 内建空值与观测规范化（C15）——空值与失效值对用户不可区分，观测发现 gen 失效时当前槽位规范化为 null；运行时内部写回不向用户暴露 `unsafe`、不要求 `get(mut self)`。本条取代原“恒非空”与 `Handle<T>?` 空位候选，实施计划见 [`../../../plan/handle_observation_collapse_plan.md`](../../../plan/handle_observation_collapse_plan.md)。
+> **2026-10-24 用户拍板**：`Handle<T>` 内建空值与观测规范化（C15）——空值与失效值对用户不可区分，观测发现 gen 失效时当前槽位规范化为 null；运行时内部写回不向用户暴露 `unsafe`、不要求 `get(mut self)`。本条取代原“恒非空”与 `Handle<T>?` 空位候选，实施计划见 [`../../../plan/archive/handle_observation_collapse_plan.md`](../../../plan/archive/handle_observation_collapse_plan.md)。
 > **权威方案来源（已落锤部分写死）**：[`docs/plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §7（`Handle<T>`，含 §7.1 借阅锁机制，下称"方案 §7"）与 §8（运行期借阅 fallback，含 §8.1–§8.6，下称"方案 §8"）——2026-10-22 评估完毕、已落锤 vNext。
 > **推演出处（建议部分 🔬 待拍板）**：[`docs/design/next/tests/04_handle_runtime_borrow_dry_run.md`](../tests/04_handle_runtime_borrow_dry_run.md)（下称"04 推演"；结论：有条件通过，0 🔴 / 4 🟠 / 7 🟡）。
 > **内存模型定位来源**：[`mvp/specs/core/00_memory_model.md`](../../mvp/specs/core/00_memory_model.md) §6（动态借阅轨道五条定位）、§2.3（静态/动态边界）、§3.2（表示矩阵 Handle/BorrowGuard 行）、附录 B 第 4 条（对象元信息三通道）与第 8 条（Handle 裁定点待拍板登记）。

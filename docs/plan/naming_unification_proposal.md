@@ -3,7 +3,7 @@
 > **状态**：**修订稿，待拍板**（2026-10-23 初稿；2026-10-24 v2 评审修订）。拍板前不改动任何现行规范，现行记号仍为 `*T` / `^T` / `Handle<T>` 等。
 > **修订依据**：初稿评审 + Arena 第六轮拍板（品牌参数、瘦指针）+ Handle/Shared/dyn/闭包全量盘点。
 > **迁移时序**：拍板后、编译器 C3/C4 开工前完成；迁移计划见 §8。
-> **关联**：[`./memory_model_volume_plan.md`](./memory_model_volume_plan.md)、[`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md)、[`../design/next/specs/04_arena.md`](../design/next/specs/04_arena.md)、[`../design/命名.md`](../design/命名.md)。
+> **关联**：[`./archive/memory_model_volume_plan.md`](./archive/memory_model_volume_plan.md)、[`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md)、[`../design/next/specs/04_arena.md`](../design/next/specs/04_arena.md)、[`../design/命名.md`](../design/命名.md)。
 
 ---
 
