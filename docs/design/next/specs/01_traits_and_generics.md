@@ -1,7 +1,7 @@
 # vNext 规范 · 01：Trait 契约、泛型系统与容器适配（Traits, Generics & Container Adaptation）
 
 > **层级**：vNext 候选规范（deferred 特性回归时的目标文本；节内标注 L0 公理 / L1 表面 / L2 性能）。MVP 准出前编译器不实现本卷任何特性。
-> **验证状态**：誊写自旧 04 卷已过推演主干 + 按 S2 推演 PATCH 清单重写；**本卷整体待 vNext 纸面推演**（产出落 `docs/design/next/tests/`，为下一轮任务）。
+> **验证状态**：誊写自旧 04 卷已过推演主干 + 按 S2 推演 PATCH 清单重写；**纸面推演已完成**（[`../tests/01_traits_dry_run.md`](../tests/01_traits_dry_run.md)，2026-10-22；缺陷销项台账待建，见审计 🟠-11）。
 > **誊写来源**：[`../../archive/v2.0/specs/04_traits_and_generics.md`](../../archive/v2.0/specs/04_traits_and_generics.md)（182 行全量）；[`../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md`](../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md)（S2 推演报告）。
 > **已落地 PATCH**：S2-PATCH-1（§2.1）、S2-PATCH-3（§2.1/§2.2）、S2-PATCH-4（§2.3）、S2-PATCH-5（§4.1，`Mutate` 删除已由 MVP effect 新模型消化）、S2-PATCH-6（§3.2）、S2-PATCH-9（§4 整节重写）；改写点①（effect 推导制）贯穿全卷。
 > **旧卷出处映射**：本卷 §1 ← 旧 04 §1（誊写 + 改写点①）；§2 ← 旧 04 §2（S2-PATCH-1/3/4）；§3 ← 旧 04 §3（S2-PATCH-6 + L2 措辞降级）；§4 ← 旧 04 §4（S2-PATCH-5/9 整节重写）。
@@ -263,7 +263,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 | :--- | :--- | :--- |
 | **`heap Vec<Vec3>`** | 原生堆 | 纯连续字节块，扩容直接 `realloc`，销毁时一次性 `free` 缓冲区（`@spin if T is NeedsDrop` 的元素级析构分支在编译期被静态裁剪消除）。 |
 | **`heap Vec<heap AudioChunk>`** | 原生堆 | 唯一所有权容器持有唯一所有权元素；销毁 `heap Vec` 时自动遍历 `drop` 释放每一个 `heap AudioChunk`。 |
-| **`gc Vec<gc User>`** | GC 托管堆 | 全托管业务列表，适用同构指针擦除优化（§3.1），缓冲区注册复合根（`composite_roots`，GC 计划 §2.2）由 GC 自动追踪回收。 |
+| **`gc Vec<gc User>`** | GC 托管堆 | 全托管业务列表，适用同构指针擦除优化（§3 第 1 条），缓冲区注册复合根（`composite_roots`，GC 计划 §2.2）由 GC 自动追踪回收。 |
 | **`gc Vec<heap RawFrame>`** | GC 托管堆持有原生元素 | 当外层 `gc Vec` 被 GC 回收时，终结器自动遍历触发内部所有 `heap RawFrame` 的 `drop` 释放原生内存。 |
 
 容器实现内部以编译期元编程分流特征分支（统一使用 `@spin if`，旧 `#if` 语法已废除）：

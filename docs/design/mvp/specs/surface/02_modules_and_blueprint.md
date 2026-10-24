@@ -70,7 +70,7 @@ pub error RingError {
 }
 
 pub struct RingBuffer<T: TrivialCopy> {
-    buf: *T,                  // 元素存储（cap 个槽位）
+    buf: heap T,               // 元素存储（cap 个槽位）
     cap: i64,
     len: i64 = 0,
     head: i64 = 0,
@@ -81,7 +81,7 @@ pub struct RingBuffer<T: TrivialCopy> {
 }
 
 impl<T: TrivialCopy> RingBuffer<T> {
-    pub fn with_capacity(cap: i64) -> *RingBuffer<T> ! RingError
+    pub fn with_capacity(cap: i64) -> heap RingBuffer<T> ! RingError
         requires cap > 0 else RingError.InvalidCapacity
         ensures  result.len == 0
 
@@ -107,7 +107,7 @@ test "fifo_and_full_guard" {
 ```
 ````
 
-（实现 `.jn` 中 `requires` 校验、边界检查与 `invariant` 均由编译器织入；`buf` 的分配/释放见 surface/03 的 `heap T` 与 `RawBuf` API。）
+（实现 `.jn` 中 `requires` 校验、边界检查与 `invariant` 均由编译器织入；`buf` 的分配/释放：surface/03 目前只有单对象 `heap T{...}`，定长连续缓冲区 API 尚未定义（规范缺口，已登记审计日志）。）
 
 ## 6. 零信任盲测隔离（AI 工程纪律）
 

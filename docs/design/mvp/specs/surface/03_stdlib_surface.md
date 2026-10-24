@@ -17,7 +17,7 @@
 val p = heap Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: heap Packet，σ(p) = Alive
 ```
 
-- 语法形态与结构体字面量一致，前置 `*` 表示分配在原生堆（底层 `jn_alloc_box(sizeof(T))` + 字段初始化）；
+- 语法形态与结构体字面量一致，前置 `heap` 表示分配在原生堆（底层 `jn_alloc_box(sizeof(T))` + 字段初始化）；
 - 字段缺省值规则与栈结构体字面量一致（core/01 §4）；`UniqueMove` 字段必须显式 `own` 传入（core/02 §3.1.4 F6 规则），非空 `heap T` 字段无合法默认值；分配失败属宿主级事件（MVP：直接 trap，OOM 错误化 deferred）；
 - **创建即唯一所有者**：此后生命周期完全服从 core/02 状态机——借用/`mut`/`own`、作用域出口"析构 pointee + 释放堆壳"（core/02 §2.5/§3.2）、`p.drop()` 提前销毁。
 
@@ -50,7 +50,7 @@ val p = heap Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: heap
 | 查询 | `is_occupied(self, idx: i64) -> bool` / `len(self) -> i64` / `cap(self) -> i64` | 活槽计数 / 定容量 |
 | 遍历 | `for x in buf` / `for own x in own buf` | 活槽位借用遍历 / drain（core/02 §4.5 双范式） |
 
-- **边界**：仅堆上（内联 `[N]` 槽位是结构性活位置，给不了）；较 `[N]*T` 多一张占用位图；
+- **边界**：仅堆上（内联 `[N]` 槽位是结构性活位置，给不了）；较 `[N]heap T` 多一张占用位图；
 - 元素为 `NeedsDrop` 时，销毁自动逐活槽析构；`GcTrace` 复合体属性随 vNext GC 规则登记（next/03 §7 规则 5 清单）。
 
 ## 4. `String` / `str` / `literal` 最小 API 表面

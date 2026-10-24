@@ -6,7 +6,7 @@
 > **GAP 修复**：S1-PATCH-3（模式绑定所有权）、S1-PATCH-12（`String ∈ SharedValue`）、S1-PATCH-15（UniqueMove 容器遍历范式）——三处致命缺口由本卷 §4.6 统一收口
 > **新裁定落地**：own 传参易主语义、死槽置 NULL 时机、for 迭代冻结公理、借用终点词法先行、调用点同形诊断承载（2026-10-21，见 MEMORY.md）
 > **F 批次修订**（2026-10-22）：F1（§3.3 位置级立法 + E0214 扩展两档）、F3（消费型模式置 Moved）、F6（字面量字段 `own`）、F7（调用内进入序）、F8（死槽澄清 + 窄化锁）、F9（§2.6 物理层）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../../plan/mvp_spec_remediation_plan.md)
-> **MVP 边界**：本卷只覆盖栈值 `T` 与原生独占堆 `heap T`。`gc T`/GC、Arena 双轨、`Shared`、`heap fn`/`gc fn` 闭包、`dyn` 均为 deferred，本卷不引用、不预留语法。
+> **MVP 边界**：本卷只覆盖栈值 `T` 与原生独占堆 `heap T`。`gc T`/GC、Arena 双轨、`shared(mode) T`、`heap fn`/`gc fn` 闭包、`dyn` 均为 deferred，本卷不引用、不预留语法。
 
 ---
 
@@ -18,7 +18,7 @@
 | :--- | :--- | :--- |
 | $\text{TrivialCopy}(\tau)$ | 纯位模式，按位拷贝即语义拷贝，无析构义务 | 标量、`bool`、定长数组 `[N]i64`、纯标量 struct |
 | $\text{UniqueMove}(\tau)$ | 含唯一所有权资源，移动必须显式 `own`，赋值即转移 | `heap U`、`Vec<T>`、`StringBuf`、含 `heap U` 字段的 struct |
-| $\text{SharedValue}(\tau)$ | 赋值自动 `retain` 共享拷贝（零 `E0211` 报错），`own` 为零计数移动 | **`String`（S1-PATCH-12 裁定归此类）**；`gc T`、`Shared` deferred |
+| $\text{SharedValue}(\tau)$ | 赋值自动 `retain` 共享拷贝（零 `E0211` 报错），`own` 为零计数移动 | **`String`（S1-PATCH-12 裁定归此类）**；`gc T`、`shared(mode) T` deferred |
 | $\text{NeedsDrop}(\tau)$ | $\text{UniqueMove}(\tau) \lor \text{SharedValue}(\tau) \lor$ 定义了 `pub fn drop(own self)` | 上两类的并集加自定义 drop |
 
 三特征互斥判定优先级：$\text{NeedsDrop} \supseteq \text{UniqueMove} \cup \text{SharedValue}$；一个类型不可同时满足 $\text{UniqueMove}$ 与 $\text{SharedValue}$。
@@ -241,7 +241,7 @@ consume(own a)
 print(a)                                                // 拒：a 已于上一行 own 移走
 
 // ✅ 正例：接收者自动脱壳与消费式解壳（§2.5）
-var p = heap Node { val: 1 }
+var p = heap Node { value: 1 }
 print(p.len())                                          // self 方法：借 pointee
 p.relabel("x")                                          // mut self 方法：原地改 pointee
 p.drop()                                                // own self：析构 pointee + 释放堆壳
@@ -304,7 +304,7 @@ impl Pair {
 }
 
 // ❌ 反例 12：内联数组元素单独移出（E0214，F1）
-val x0 = own arr[0]                                       // arr: [4]*Node —— 拒：结构性活位置
+val x0 = own arr[0]                                       // arr: [4]heap Node —— 拒：结构性活位置
 
 // ✅ 正例：元组解构整消费（F1：整体解构无空洞）
 val (fa, fb) = pair_val                                   // 组件各成新根，宿主整体 Moved
@@ -314,7 +314,7 @@ v.push(own n1)
 val m = v.pop()                                           // 合法：pop 收缩 len 边界，腾空槽位入死区
 
 // ❌ 反例 13：用户 struct 内手写数组腾空（E0214，F1 边界）
-// struct Pool { slots: [8]*Node }
+// struct Pool { slots: [8]heap Node }
 val s0 = own pool.slots[i]                                // 拒：结构性位置无位图——要槽位语义用 SlotBuf（surface/03 §3）
 
 // ❌ 反例 14：构造不完整（F6 配套）

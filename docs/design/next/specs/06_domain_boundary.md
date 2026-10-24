@@ -53,9 +53,9 @@ val p = *Node.from(own g)?
 ```jenny
 // 例：原生子树整体迁入托管域
 struct Node {
-    val id: i64
-    val name: String
-    val next: heap? Node    // 原生子图：穿透深拷贝（§A.3 规则 1）
+    id: i64
+    name: String
+    next: heap? Node    // 原生子图：穿透深拷贝（§A.3 规则 1）
 }
 
 fn migrate(own p: heap Node) -> gc Node ! {
@@ -113,7 +113,7 @@ fn bad2(p: heap Node) -> void {
 }
 
 // ❌ 反例 3：视图字段禁迁
-struct SliceHolder { val buf: []u8 }   // 含视图字段
+struct SliceHolder { buf: []u8 }       // 含视图字段
 fn bad3(own h: heap SliceHolder) -> void {
     val g = gc_from(own h)?   // ❌ 编译错误（E0203 变体）：视图字段不可跨域迁移
 }
@@ -134,7 +134,7 @@ fn bad3(own h: heap SliceHolder) -> void {
 | 所有权义务 | **无所有权、无析构**：Jenny 从不自动释放外来内存；无计数、无活性追踪（外来内存零元数据前提，core/00 §1 裁决要点 4） | 已裁定 |
 | 分配者 / 死亡触发 | 外部（C `malloc` / 第三方库 / OS API）；释放时机由外部约定 | 已裁定（core/00 §1） |
 | 可空表示 | 默认可空 vs `raw T?` 独立可空形式 | 🔬 待拍板（core/00 附录 B 第 5 条 (a)） |
-| 定名 | `raw T` 记号本身 | 🔬 待拍板（core/00 附录 B 第 5 条 (a)；命名统一提案未拍板，本卷沿用现行记号） |
+| 定名 | `raw T` 记号本身 | ✅ 已拍板（命名统一提案 2026-10-24，[`naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md)） |
 | 线程亲和 | 外部约定；`Send`/`Sync` 基例建议见 §B.4 | 🔬（基例部分） |
 | 诊断构建 | 如需追踪只能走**地址键侧表** opt-in，且必须与正常对象头方案解耦 | 已裁定（core/00 §1 裁决要点 4） |
 
@@ -186,7 +186,7 @@ fn bad_escape(p: raw CBuf) -> raw u8 {
 
 core/00 附录 B 第 5 条 (d) 登记的建议（**未拍板**）：`raw T` 的 `Send`/`Sync` 结构归纳基例——**默认 `!Send` + 显式担保豁免**。理由：`raw T` 虽为 `TrivialCopy` 标量值，但指向的外来内存的线程亲和由外部约定，结构归纳（标量 ⇒ `Send`）会误判安全；默认 `!Send` 迫使跨线程传递外来指针必须显式担保。
 
-该基例与 [`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md) F-02 的「显式否定标记优先于结构归纳」基例属**同一裁定通道**：F-02 为 `Handle`/`BorrowGuard` 增设的否定基例落地后，`raw T` 自然挂入同一机制。🔬 待拍板（core/00 附录 B 第 5 条 (d) + next/tests/02 F-02）。
+该基例与 [`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md) F-02 的「显式否定标记优先于结构归纳」基例属**同一裁定通道**：F-02 为 `handle T`/`borrow T` 增设的否定基例落地后，`raw T` 自然挂入同一机制。🔬 待拍板（core/00 附录 B 第 5 条 (d) + next/tests/02 F-02）。
 
 ---
 
@@ -201,7 +201,7 @@ core/00 附录 B 第 5 条 (d) 登记的建议（**未拍板**）：`raw T` 的 
 | 5 | §A.3 规则 5 | GcTrace 复合字段迁入时的复合根/trace_fn 登记织入点 | core/00 附录 B 第 1 条 |
 | 6 | §A.3 规则 7 | `handle T`/`borrow T` 字段的跨域迁移语义 | core/00 附录 B 第 1 条（与第 8 条 Handle 裁定点联动） |
 | 7 | §A.4 | 迁移失败时序（先分配后消费 vs 回滚） | core/00 附录 B 第 1 条 |
-| 8 | §B.1 | `raw T` 定名与可空表示（默认可空 vs `raw T?`） | core/00 附录 B 第 5 条 (a) |
+| 8 | §B.1 | `raw T` 可空表示（默认可空 vs `raw T?`；定名已拍板） | core/00 附录 B 第 5 条 (a) |
 | 9 | §B.3 (b) | Jenny 对象地址交给 C 侧的取址 API 形态与 `mask` 义务 | core/00 附录 B 第 5 条 |
 | 10 | §B.3 (c) | `CStr`/`Temp_ffi` 溯源细则 | core/00 附录 B 第 5 条 (b) |
 | 11 | §B.4 | `raw T` 的 `Send`/`Sync` 基例（默认 `!Send` + 显式担保豁免） | core/00 附录 B 第 5 条 (d) + next/tests/02 F-02 |

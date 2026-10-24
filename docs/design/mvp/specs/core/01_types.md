@@ -120,7 +120,7 @@ pub enum NetEvent {
 
 ## 6. 可空 `T?` 三层架构与空位表
 
-1. 语法层：`T?`、`null`、`x ?? default`、`if x is Some(v)`；
+1. 语法层：`T?`、`null`、`x ?? default`、`if x is some(v)`；
 2. 白盒层：`T?` 确定性解糖为 `std::core::option::Option<T>`；
 3. 后端空位优化（S1-PATCH-8 空位表）：
 

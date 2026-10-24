@@ -87,7 +87,7 @@
 #define JN_GC_LOS_LINE_SPAN      0xFFU  /* line_span 哨兵：对象位于 >8KB 大对象空间 LOS */
 
 typedef struct JnGcHeader {
-    uint32_t root_rc;    /* 词法根持有计数（存活的直接 ^T 词法绑定数；借用参数期不计） */
+    uint32_t root_rc;    /* 词法根持有计数（存活的直接 gc T 词法绑定数；借用参数期不计） */
     uint16_t type_idx;   /* 编译器生成的静态类型描述符表 g_jn_gc_type_table 下标 */
     uint8_t  line_span;  /* 占用的 128B Immix 行数（0xFF = LOS） */
     uint8_t  flags;      /* JN_GC_FLAG_* 与 JN_GC_HEAP_* 位域 */
@@ -104,7 +104,7 @@ typedef struct JnGcHeader {
 
 $$\text{root\_rc}(obj) \equiv \#\{\,obj\text{ 的存活词法强绑定}\,\} \quad (\text{不含借用参数期、不含堆内边、不含 }weak)$$
 
-1. **建立绑定**：`val y = x`（`x: gc T`）、模式绑定 `if x is Some(v)`、`for` 元素绑定、错误载荷捕获绑定——凡产生新的存活词法 `gc T` 绑定，织入 `jn_gc_root_retain`（`root_rc++`）；绑定死亡（词法作用域出口）织入 `jn_gc_root_release`（`root_rc--`）。织入位置与旧设计 `raii_weaver` 完全一致，仅目标从句柄槽位改为对象头。
+1. **建立绑定**：`val y = x`（`x: gc T`）、模式绑定 `if x is some(v)`、`for` 元素绑定、错误载荷捕获绑定——凡产生新的存活词法 `gc T` 绑定，织入 `jn_gc_root_retain`（`root_rc++`）；绑定死亡（词法作用域出口）织入 `jn_gc_root_release`（`root_rc--`）。织入位置与旧设计 `raii_weaver` 完全一致，仅目标从句柄槽位改为对象头。
 2. **借用参数期不计数**：默认借用形参 `x: gc T` / `mut x: gc T` 在调用期间不动 `root_rc`（调用方绑定覆盖整个调用期，§1.2）。
 3. **`own` 易主不计数**：所有权移交是根的易主，`root_rc` 净零（MVP core/02 §2.2）。
 4. **永生短路**：`@tls static` 直接根置 `root_rc = JN_GC_RC_IMMORTAL`，`retain`/`release` 对 `root_rc >= JN_GC_RC_IMMORTAL` 对称短路返回，绝不发生计数漂移（机制同旧设计，仅存储位置随迁）。
@@ -167,14 +167,14 @@ typedef struct JnGcHeapDomain {
 ```c
 typedef struct JnGcShadowFrame {
     struct JnGcShadowFrame* prev;   /* 链接到 tls_gc_domain->shadow_top */
-    uint32_t count;                 /* 本帧 ^T 槽位数 */
+    uint32_t count;                 /* 本帧 gc T 槽位数 */
     void*    slots[];               /* count 个槽位，存当前裸指针值（死槽置 NULL） */
 } JnGcShadowFrame;
 
 /* 函数序言（编译器织入，O(1)） */
 __shadow.prev = tls_gc_domain->shadow_top;
 tls_gc_domain->shadow_top = &__shadow;
-/* ... 函数体：每个 ^T 绑定的写入同时更新对应 slots[i] ... */
+/* ... 函数体：每个 gc T 绑定的写入同时更新对应 slots[i] ... */
 /* 函数尾声（含 return / ? 传播 / 分支汇合全部退出边，O(1)） */
 tls_gc_domain->shadow_top = __shadow.prev;
 ```
@@ -299,11 +299,11 @@ static inline void jn_gc_write_barrier(void** target_slot, void* new_raw) {
 ```c
 static inline void jn_gc_destroy_single_obj(void* obj, JnGcHeader* hdr) {
     if (hdr->flags & JN_GC_FLAG_HAS_WEAK) {
-        jn_gc_weak_table_invalidate(obj);  /* 弱表项 gen++ 且 obj_ptr = NULL（§5），O(1) 失效全部 weak ^T */
+        jn_gc_weak_table_invalidate(obj);  /* 弱表项 gen++ 且 obj_ptr = NULL（§5），O(1) 失效全部 gc(weak) T */
     }
     const JnGcTypeDesc* desc = &g_jn_gc_type_table[hdr->type_idx];
     if (desc->finalize_fn != NULL) {
-        desc->finalize_fn(obj); /* 逆序释放内部 *B / Vec 缓冲区 / String（E0208/E0213 保证无环外所有权与无重入） */
+        desc->finalize_fn(obj); /* 逆序释放内部 heap B / Vec 缓冲区 / String（E0208/E0213 保证无环外所有权与无重入） */
     }
     jn_immix_free_immediate(obj, hdr->line_span);
 }
@@ -397,7 +397,7 @@ typedef struct JnWeakGcRef {
 ### 5.2 三个内建操作
 
 1. **降级 `obj.weak() -> gc(weak) T`**：置对象头 `HAS_WEAK`；在所属域 `JnGcWeakTable` 注册（或复用该对象已有）表项 `{ obj_ptr, gen }`；返回 `{ entry_idx, gen }` 快照。**绝不推进 `HEAP_STATE`、绝不改变 `root_rc`**——这是双向树/观察者回指边免入图的关键（§4.2）。
-2. **升级 `w.upgrade() -> gc? T`**：O(1) ABA 校验 `entry.gen == w.gen && entry.obj_ptr != NULL`；存活则 `jn_gc_root_retain(obj)` 并绑定新词法根（影子槽），返回 `Some(obj)`；已释放返回 `null`。
+2. **升级 `w.upgrade() -> gc? T`**：O(1) ABA 校验 `entry.gen == w.gen && entry.obj_ptr != NULL`；存活则 `jn_gc_root_retain(obj)` 并绑定新词法根（影子槽），返回该对象（非 `null`）；已释放返回 `null`。
 3. **活性探测 `w.is_alive() -> bool`**：同一校验的只读版，不动 `root_rc`。
 
 ```c

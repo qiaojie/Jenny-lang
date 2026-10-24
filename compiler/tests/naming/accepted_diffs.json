@@ -2,6 +2,14 @@
  "note": "N3 已确认差异：迁移后全量导出与 pre-naming-unification 基线的不一致必须恰好等于本清单，逐条有据（docs/log/2026-10-24_naming_n2.md）。",
  "accepted": [
   {
+   "diff": "docs/design/next/specs/00_syntax_and_control_flow.md#4：诊断数 6 → 0",
+   "reason": "审计第 1 批 🟡-1：§7.1 `iter fn` 示例函数名 `iter`（保留字）改为 `items`，片段由解析失败转为干净解析"
+  },
+  {
+   "diff": "docs/design/next/specs/00_syntax_and_control_flow.md#4：多出位点 L346 Vec<T>",
+   "reason": "同上：片段干净解析后 `impl<T> Vec<T>` 的类型位点进入导出"
+  },
+  {
    "diff": "docs/design/next/specs/02_concurrency_and_fiber.md#5：诊断数 2 → 3",
    "reason": "§6.5 WeakShared API 签名清单（伪代码片段）：`s.weak()` 原在保留字 `weak` 处中断，降级后解析至行尾，片段诊断数 2 → 3"
   },
@@ -60,6 +68,22 @@
   {
    "diff": "docs/design/next/specs/04_arena.md#5：L635 str ≠ L626 BumpArena<'a>",
    "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/06_domain_boundary.md#1：诊断数 4 → 0",
+   "reason": "审计第 1 批 🟡-1：§A.2 结构体字段误写 `val id: i64` 等改为 `id: i64`，片段转为干净解析"
+  },
+  {
+   "diff": "docs/design/next/specs/06_domain_boundary.md#1：L61 heap(Node) ≠ L56 i64",
+   "reason": "同上：干净解析后字段类型位点进入导出，位点序列错位"
+  },
+  {
+   "diff": "docs/design/next/specs/06_domain_boundary.md#2：诊断数 3 → 1",
+   "reason": "审计第 1 批 🟡-1：§A.6 `struct SliceHolder { val buf: []u8 }` 去掉误写的 `val`，诊断数下降"
+  },
+  {
+   "diff": "docs/design/next/specs/06_domain_boundary.md#2：L117 heap(SliceHolder) ≠ L116 []u8",
+   "reason": "同上：字段类型位点 `[]u8` 进入导出，位点序列错位"
   },
   {
    "diff": "docs/design/next/specs/06_domain_boundary.md#3：诊断数 9 → 0",

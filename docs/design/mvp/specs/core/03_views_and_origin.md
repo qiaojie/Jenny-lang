@@ -55,7 +55,7 @@ $$\begin{aligned}
 
 - 装箱为 `heap View`；存入非视图结构体字段、错误载荷、全局 `static`；`return` 给比源更长寿的宿主（见 3.3）。
 
-**同域豁免【vNext】**（2026-10-23 Arena 借用模型重建模）：`Origin = {arena}` 的显式 arena 引用可存入**同一 arena** 的对象（同寿命互指，AST/IR 图场景）；跨域存储仍禁。**第三轮注**：`arena T` 转为运行期校验胖指针后不再经本豁免（非视图、活性由控制块运行期校验，细则见 [`../../next/specs/04_arena.md`](../../next/specs/04_arena.md)）；本豁免原则保留给未来纯静态场景。MVP 无 Arena，本豁免不影响 MVP 子集。
+**同域豁免【vNext】**（2026-10-23 Arena 借用模型重建模）：`Origin = {arena}` 的显式 arena 引用可存入**同一 arena** 的对象（同寿命互指，AST/IR 图场景）；跨域存储仍禁。**第三轮注**：`arena T` 转为运行期校验胖指针后不再经本豁免（非视图、活性由控制块运行期校验，细则见 [`../../next/specs/04_arena.md`](../../../next/specs/04_arena.md)）；本豁免原则保留给未来纯静态场景。MVP 无 Arena，本豁免不影响 MVP 子集。
 
 ### 3.2 活跃区间源冻结（`E0202_VIEW_INVALIDATION`）
 
@@ -90,7 +90,7 @@ $$\begin{aligned}
 
 ```jenny
 // ✅ 正例 1：单源直通
-fn slice_of(s: str, from: i64, len: i64) -> str ! StrError { ... }
+fn slice_of(s: str, start: i64, len: i64) -> str ! StrError { ... }
 val head = slice_of(text, 0, 4)     // Origin(head) = {text}
 
 // ❌ 反例 1：多源联合下的临时对象绑架（已知保守误拒，fix_recipe 引导拆行）
@@ -106,7 +106,7 @@ val boxed = heap HeaderView { ... }     // 拒：视图禁堆驻留
 
 // ❌ 反例 4：返回局部源视图（E0207）
 fn bad() -> str {
-    val local = String.from(...)
+    val local = String.from_str(...)
     return local.as_str()           // 拒：Origin ⊆ Locals(f)
 }
 
@@ -126,7 +126,7 @@ box.ptr = null                               // 拒：根之下覆盖视图所�
 
 // ❌ 反例 7：字段覆写冻结（E0202，F8）
 val nv = box.name.as_str()
-box.name = String.from("x")                  // 拒：覆写三步只保证旧值安全析构，不解冻结
+box.name = String.from_str("x")              // 拒：覆写三步只保证旧值安全析构，不解冻结
 
 // ❌ 反例 8：模式绑定存活期改写宿主（E0202，F8）
 match pkt {
@@ -143,12 +143,12 @@ fn last_char(s: String) -> char {
 ## 5. 与 core/02 的边界
 
 - 冻结状态 `FrozenByView(s)` 的**状态机条目**定义在 02 卷 §3（σ 的取值域）；**何时进入冻结**（Live 计算、冻结触发条件）定义在本卷 §3.2——两卷通过该状态名耦合，修改任一侧须同步复审另一侧；
-- 借用绑定（02 卷 §4.6）可作为中国转视图源：绑定 $b$ 上产生的视图经 $b$ 溯源至宿主，适用本卷全部公理。
+- 借用绑定（02 卷 §4.6）可作为中转视图源：绑定 $b$ 上产生的视图经 $b$ 溯源至宿主，适用本卷全部公理。
 
 ## 附录 A：deferred 特性衔接承诺
 
 - **`gc T` 回归**：旧 E0215"托管对象禁创视图"的多别名条款在 GC vNext 下重新评估（移动条款已随可移动性放弃删除），回归时在本卷新增一节；
-- **Arena 回归**：按 2026-10-23 三轮收敛——栈动态分配（原 local arena）蒸发为 intrinsic API（`stack.alloc<T>(n) -> []T`，`Origin = {LocalFrame}` 栈视图，本卷公理直接覆盖、零新增规则，细则见 [`../../next/specs/07_stack_dynamic_alloc.md`](../../next/specs/07_stack_dynamic_alloc.md)）；显式 arena（`arena T`）为单所有者批量借用域，第三轮定为 **16B 运行期校验胖指针**（离开 `IsView` 家族、自引用结构零标注合法、活性由控制块校验、变异走域级借用计数，细则见 [`../../next/specs/04_arena.md`](../../next/specs/04_arena.md)）；视图元素容器随之解禁（§1.3）；
+- **Arena 回归**：按 2026-10-23 三轮收敛——栈动态分配（原 local arena）蒸发为 intrinsic API（`stack.alloc<T>(n) -> []T`，`Origin = {LocalFrame}` 栈视图，本卷公理直接覆盖、零新增规则，细则见 [`../../next/specs/07_stack_dynamic_alloc.md`](../../../next/specs/07_stack_dynamic_alloc.md)）；显式 arena（`arena T`）为单所有者批量借用域，第三轮定为 **16B 运行期校验胖指针**（离开 `IsView` 家族、自引用结构零标注合法、活性由控制块校验、变异走域级借用计数，细则见 [`../../next/specs/04_arena.md`](../../../next/specs/04_arena.md)）；视图元素容器随之解禁（§1.3）；
 - **FFI `CStr`**：`Origin = {Temp_ffi}` 局部临时溯源规则随 FFI 章节回归。
 
 ## 附录 B：与 Rust 显式生命周期（`'a`）的能力对照与补救通道
@@ -163,7 +163,7 @@ fn last_char(s: String) -> char {
 | ② 分离编译下签名即完整契约 | Origin 是流分析，`.jni` 只写 `-> str` 时调用方只能保守并集 | ❌ ①的模块边界投影 | 同 R2 |
 | ③ 多字段不同寿命的视图结构体（`Ctx<'a,'b>`） | Origin 根级并集，无逐字段分离，整体冻结到最短源 | ❌ 部分损失（保守误拒） | R3 字段级精度 / R4 Arena 域化 |
 | ④ HRTB（`for<'a> Fn(&'a str)`） | F5 参数层规则（只覆盖本次调用）等价覆盖常见用途 | △ 大半保住；高阶"返回可用于任意源的闭包"写不出 | R5 运行期借用 |
-| ⑤ outlives / 型变（`'a: 'b`、协变） | 无继承子类型体系，需求≈0；Arena 用词法域复位替代 `'arena` | ✅ 基本无损失 | — |
+| ⑤ outlives / 型变（`'a: 'b`、协变） | 无继承子类型体系，需求≈0；Arena 用品牌参数 `BumpArena<'a>`（纯名义相等，无 outlives，next/04 第六轮）替代 `'arena` | ✅ 基本无损失 | — |
 | ⑥ "程序员比检查器懂得多"的显式通道 | 两阶段迭代替代（诊断 → 重构/降级） | △ 换形式；复杂借用图高阶 API 代价真实存在 | R0–R5 阶梯 |
 
 ### B.2 补救通道阶梯（收益/代价对照）
@@ -177,7 +177,7 @@ fn last_char(s: String) -> char {
 | **R2 签名级 Origin 标注**（`-> str from haystack`，deferred） | 精确恢复 ①②；零运行期成本；复用现有 Origin 机制；`.jni` 契约完整化；关键字轨与命名提案同向 | 规范 +1 构造、检查器 +1 规则；**非信任标注**——定义处须校验实现体满足声明（收窄约束），调用处按声明溯源，分离编译闭合 | ①②（多源参数选择性返回） |
 | **R3 字段级 Origin 精度** | 治③，零标注零运行期成本 | 编译器/规范复杂度显著上升（路径树、部分冻结），诊断更难解释，边际收益递减 | ③；MVP 不值得，vNext 视实测 |
 | **R4 Arena 域化**（vNext） | 把"不同寿命"变"同寿命"——问题类消失而非被解；与 §1.3 视图元素容器回归联动 | 依赖 Arena 落地（deferred）；改变分配策略为批量死亡 | ③的结构性场景（解析器上下文、IR 图） |
-| **R5 运行期借用**（`rcheck`/`BorrowGuard`，vNext） | 完全通用，可表达真动态借用图 | 计数槽位/侧表开销、abort 级 panic 风险、显式声明负担、`!Send` 传染、逃逸审计（`@safe`） | **II 类专属**；对 I 类是错配 |
+| **R5 运行期借用**（`rcheck`/`borrow T`，vNext） | 完全通用，可表达真动态借用图 | 计数槽位/侧表开销、abort 级 panic 风险、显式声明负担、`!Send` 传染、逃逸审计（`@safe`） | **II 类专属**；对 I 类是错配 |
 
 ### B.3 决策阶梯与 M4 判据
 
@@ -193,7 +193,7 @@ Arena 第三轮收敛后，`from` 标注获得**独立于 R2 误拒修复的第�
 - **L1 签名级 `from x`**：跨函数边界的从属声明（如 `fn make_node(a: Arena) -> arena(a) Node`）；
 - **L2 字段级锚定**（`arena(self.arena) Node`）：自引用结构体内字段的从属声明。
 
-三条硬性原则：① 标注**必须被校验**——定义处检查实现体满足声明，**虚假标注 = 编译错误**（非信任标注，与 R2 语义一致：收窄约束而非断言信任）；② **回退运行期检查是安全默认**——静态推不出只损失性能、不产生诊断噪音（不报警、不引导）；③ **消除率进 `--ai-json`** 指标，供 M 系评审实测。细则见 [`../../next/specs/04_arena.md`](../../next/specs/04_arena.md) §4.3。
+三条硬性原则：① 标注**必须被校验**——定义处检查实现体满足声明，**虚假标注 = 编译错误**（非信任标注，与 R2 语义一致：收窄约束而非断言信任）；② **回退运行期检查是安全默认**——静态推不出只损失性能、不产生诊断噪音（不报警、不引导）；③ **消除率进 `--ai-json`** 指标，供 M 系评审实测。细则见 [`../../next/specs/04_arena.md`](../../../next/specs/04_arena.md) §4.3。
 
 由此 **M4 判据扩展**为二元实测：误拒频率（原判据，决定是否启用 R2 修复通道）+ arena 检查消除率（新判据，若大量 arena 场景静态可证，标注通道价值独立成立）。两动机合流意味着 `from` 与 `arena(a)` / `arena(self.x)` 的语法**必须统一设计**——禁止出现"返回溯源一套语法、arena 从属另一套语法"的双轨。
 

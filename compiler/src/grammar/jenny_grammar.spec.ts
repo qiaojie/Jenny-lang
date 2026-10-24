@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/next/specs/00_syntax_and_control_flow.md（sha256 前 12 位: 96e0924d9c22）
+// 真值源：docs/design/next/specs/00_syntax_and_control_flow.md（sha256 前 12 位: 47cfb659e5dc）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -97,8 +97,8 @@ export const OPERATOR_LEVELS: readonly OperatorLevel[] = [
     level: 2,
     category: "一元前缀",
     associativity: "right" as Associativity,
-    note: "逻辑非、取负、按位取反、原生堆分配字面量 `heap T{...}`；`gc T{...}` 托管堆分配字面量随 GC 卷 deferred",
-    operators: [{ token: "!", deferred: false }, { token: "-", deferred: false }, { token: "~", deferred: false }, { token: "*", deferred: false }, { token: "^", deferred: true }],
+    note: "逻辑非、取负、按位取反；构造前缀 `heap T{...}`（原生堆分配字面量，上下文关键字，不属算符）同级结合；`gc T{...}` 托管堆分配字面量随 GC 卷 deferred",
+    operators: [{ token: "!", deferred: false }, { token: "-", deferred: false }, { token: "~", deferred: false }],
   },
   {
     level: 3,
