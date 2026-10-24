@@ -1,0 +1,3274 @@
+{
+ "files": [
+  {
+   "file": "benchmarks/seed_10/B01_ring_buffer/ring_buffer.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 3,
+       "term": "RingBuffer"
+      },
+      {
+       "line": 4,
+       "term": "RingBuffer"
+      },
+      {
+       "line": 5,
+       "term": "RingBuffer"
+      },
+      {
+       "line": 14,
+       "term": "bool"
+      },
+      {
+       "line": 18,
+       "term": "bool"
+      },
+      {
+       "line": 22,
+       "term": "i32"
+      },
+      {
+       "line": 22,
+       "term": "void"
+      },
+      {
+       "line": 22,
+       "term": "RingError"
+      },
+      {
+       "line": 28,
+       "term": "i32"
+      },
+      {
+       "line": 28,
+       "term": "RingError"
+      },
+      {
+       "line": 35,
+       "term": "i32"
+      },
+      {
+       "line": 35,
+       "term": "RingError"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B01_ring_buffer/ring_buffer.jni",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 22,
+       "term": "[8]i32"
+      },
+      {
+       "line": 23,
+       "term": "i64"
+      },
+      {
+       "line": 24,
+       "term": "i64"
+      },
+      {
+       "line": 25,
+       "term": "i64"
+      },
+      {
+       "line": 26,
+       "term": "i64"
+      },
+      {
+       "line": 36,
+       "term": "RingBuffer"
+      },
+      {
+       "line": 37,
+       "term": "RingBuffer"
+      },
+      {
+       "line": 41,
+       "term": "bool"
+      },
+      {
+       "line": 44,
+       "term": "bool"
+      },
+      {
+       "line": 47,
+       "term": "i32"
+      },
+      {
+       "line": 47,
+       "term": "void"
+      },
+      {
+       "line": 47,
+       "term": "RingError"
+      },
+      {
+       "line": 51,
+       "term": "i32"
+      },
+      {
+       "line": 51,
+       "term": "RingError"
+      },
+      {
+       "line": 55,
+       "term": "i32"
+      },
+      {
+       "line": 55,
+       "term": "RingError"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_test",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 87,
+       "term": "RingError::Empty"
+      },
+      {
+       "line": 89,
+       "term": "i32"
+      },
+      {
+       "line": 97,
+       "term": "RingError::Full"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B02_http_parser/http_parser.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 4,
+       "term": "str"
+      },
+      {
+       "line": 5,
+       "term": "str"
+      },
+      {
+       "line": 6,
+       "term": "i32"
+      },
+      {
+       "line": 7,
+       "term": "i64"
+      },
+      {
+       "line": 8,
+       "term": "HttpRequest"
+      },
+      {
+       "line": 8,
+       "term": "ParseError"
+      },
+      {
+       "line": 17,
+       "term": "HttpRequest"
+      },
+      {
+       "line": 26,
+       "term": "HttpRequest"
+      },
+      {
+       "line": 26,
+       "term": "bool"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B02_http_parser/http_parser.jni",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 25,
+       "term": "str"
+      },
+      {
+       "line": 26,
+       "term": "str"
+      },
+      {
+       "line": 27,
+       "term": "str"
+      },
+      {
+       "line": 28,
+       "term": "i64"
+      },
+      {
+       "line": 29,
+       "term": "bool"
+      },
+      {
+       "line": 39,
+       "term": "str"
+      },
+      {
+       "line": 40,
+       "term": "str"
+      },
+      {
+       "line": 41,
+       "term": "i32"
+      },
+      {
+       "line": 42,
+       "term": "i64"
+      },
+      {
+       "line": 43,
+       "term": "HttpRequest"
+      },
+      {
+       "line": 43,
+       "term": "ParseError"
+      },
+      {
+       "line": 50,
+       "term": "HttpRequest"
+      },
+      {
+       "line": 50,
+       "term": "bool"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_test",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 68,
+       "term": "ParseError::EmptyInput"
+      },
+      {
+       "line": 71,
+       "term": "ParseError::MissingPath"
+      },
+      {
+       "line": 74,
+       "term": "ParseError::InvalidVersion"
+      },
+      {
+       "line": 77,
+       "term": "ParseError::NegativeLength"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B03_expr_evaluator/expr_evaluator.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 3,
+       "term": "i32"
+      },
+      {
+       "line": 3,
+       "term": "i64"
+      },
+      {
+       "line": 3,
+       "term": "i64"
+      },
+      {
+       "line": 3,
+       "term": "i64"
+      },
+      {
+       "line": 3,
+       "term": "EvalError"
+      },
+      {
+       "line": 11,
+       "term": "i32"
+      },
+      {
+       "line": 12,
+       "term": "i64"
+      },
+      {
+       "line": 13,
+       "term": "i64"
+      },
+      {
+       "line": 14,
+       "term": "i64"
+      },
+      {
+       "line": 15,
+       "term": "i64"
+      },
+      {
+       "line": 16,
+       "term": "EvalResult"
+      },
+      {
+       "line": 16,
+       "term": "EvalError"
+      },
+      {
+       "line": 20,
+       "term": "EvalResult"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B03_expr_evaluator/expr_evaluator.jni",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 17,
+       "term": "i64"
+      },
+      {
+       "line": 18,
+       "term": "i64"
+      },
+      {
+       "line": 19,
+       "term": "i64"
+      },
+      {
+       "line": 28,
+       "term": "i32"
+      },
+      {
+       "line": 28,
+       "term": "i64"
+      },
+      {
+       "line": 28,
+       "term": "i64"
+      },
+      {
+       "line": 28,
+       "term": "i64"
+      },
+      {
+       "line": 28,
+       "term": "EvalError"
+      },
+      {
+       "line": 33,
+       "term": "i32"
+      },
+      {
+       "line": 34,
+       "term": "i64"
+      },
+      {
+       "line": 35,
+       "term": "i64"
+      },
+      {
+       "line": 36,
+       "term": "i64"
+      },
+      {
+       "line": 37,
+       "term": "i64"
+      },
+      {
+       "line": 38,
+       "term": "EvalResult"
+      },
+      {
+       "line": 38,
+       "term": "EvalError"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_test",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 60,
+       "term": "EvalError::DivisionByZero"
+      },
+      {
+       "line": 63,
+       "term": "EvalError::InvalidOpCode"
+      },
+      {
+       "line": 66,
+       "term": "EvalError::InvalidBounds"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B04_lru_ttl_cache/lru_ttl_cache.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 3,
+       "term": "CacheSlot"
+      },
+      {
+       "line": 4,
+       "term": "i64"
+      },
+      {
+       "line": 4,
+       "term": "i64"
+      },
+      {
+       "line": 4,
+       "term": "i64"
+      },
+      {
+       "line": 4,
+       "term": "i64"
+      },
+      {
+       "line": 4,
+       "term": "CacheSlot"
+      },
+      {
+       "line": 4,
+       "term": "CacheError"
+      },
+      {
+       "line": 6,
+       "term": "CacheSlot"
+      },
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 16,
+       "term": "CacheError"
+      },
+      {
+       "line": 22,
+       "term": "i64"
+      },
+      {
+       "line": 22,
+       "term": "i64"
+      },
+      {
+       "line": 22,
+       "term": "void"
+      },
+      {
+       "line": 22,
+       "term": "CacheError"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B04_lru_ttl_cache/lru_ttl_cache.jni",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 17,
+       "term": "i64"
+      },
+      {
+       "line": 18,
+       "term": "i64"
+      },
+      {
+       "line": 19,
+       "term": "i64"
+      },
+      {
+       "line": 20,
+       "term": "i64"
+      },
+      {
+       "line": 21,
+       "term": "i64"
+      },
+      {
+       "line": 28,
+       "term": "CacheSlot"
+      },
+      {
+       "line": 29,
+       "term": "i64"
+      },
+      {
+       "line": 29,
+       "term": "i64"
+      },
+      {
+       "line": 29,
+       "term": "i64"
+      },
+      {
+       "line": 29,
+       "term": "i64"
+      },
+      {
+       "line": 29,
+       "term": "CacheSlot"
+      },
+      {
+       "line": 29,
+       "term": "CacheError"
+      },
+      {
+       "line": 35,
+       "term": "i64"
+      },
+      {
+       "line": 35,
+       "term": "i64"
+      },
+      {
+       "line": 35,
+       "term": "i64"
+      },
+      {
+       "line": 35,
+       "term": "CacheError"
+      },
+      {
+       "line": 41,
+       "term": "i64"
+      },
+      {
+       "line": 41,
+       "term": "i64"
+      },
+      {
+       "line": 41,
+       "term": "void"
+      },
+      {
+       "line": 41,
+       "term": "CacheError"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_test",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 71,
+       "term": "CacheError::KeyMismatch"
+      },
+      {
+       "line": 74,
+       "term": "CacheError::EntryExpired"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B05_order_pipeline/order_pipeline.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 3,
+       "term": "i32"
+      },
+      {
+       "line": 3,
+       "term": "i32"
+      },
+      {
+       "line": 3,
+       "term": "DbError"
+      },
+      {
+       "line": 11,
+       "term": "i64"
+      },
+      {
+       "line": 12,
+       "term": "i32"
+      },
+      {
+       "line": 13,
+       "term": "i64"
+      },
+      {
+       "line": 14,
+       "term": "i64"
+      },
+      {
+       "line": 15,
+       "term": "i64"
+      },
+      {
+       "line": 16,
+       "term": "OrderReceipt"
+      },
+      {
+       "line": 16,
+       "term": "OrderBizError"
+      },
+      {
+       "line": 16,
+       "term": "AnyError"
+      },
+      {
+       "line": 26,
+       "term": "OrderReceipt"
+      },
+      {
+       "line": 34,
+       "term": "i64"
+      },
+      {
+       "line": 34,
+       "term": "i32"
+      },
+      {
+       "line": 34,
+       "term": "i32"
+      },
+      {
+       "line": 34,
+       "term": "i64"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B05_order_pipeline/order_pipeline.jni",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 23,
+       "term": "i64"
+      },
+      {
+       "line": 24,
+       "term": "i64"
+      },
+      {
+       "line": 25,
+       "term": "i64"
+      },
+      {
+       "line": 26,
+       "term": "i64"
+      },
+      {
+       "line": 36,
+       "term": "i32"
+      },
+      {
+       "line": 36,
+       "term": "i32"
+      },
+      {
+       "line": 36,
+       "term": "DbError"
+      },
+      {
+       "line": 41,
+       "term": "i64"
+      },
+      {
+       "line": 42,
+       "term": "i32"
+      },
+      {
+       "line": 43,
+       "term": "i64"
+      },
+      {
+       "line": 44,
+       "term": "i64"
+      },
+      {
+       "line": 45,
+       "term": "i64"
+      },
+      {
+       "line": 46,
+       "term": "OrderReceipt"
+      },
+      {
+       "line": 46,
+       "term": "OrderBizError"
+      },
+      {
+       "line": 46,
+       "term": "AnyError"
+      },
+      {
+       "line": 53,
+       "term": "i64"
+      },
+      {
+       "line": 53,
+       "term": "i32"
+      },
+      {
+       "line": 53,
+       "term": "i32"
+      },
+      {
+       "line": 53,
+       "term": "i64"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_test",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 69,
+       "term": "OrderBizError::OutOfStock"
+      },
+      {
+       "line": 72,
+       "term": "DbError::ConnectionTimeout"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B06_log_aggregator/log_aggregator.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 3,
+       "term": "LogAggregator"
+      },
+      {
+       "line": 4,
+       "term": "LogAggregator"
+      },
+      {
+       "line": 5,
+       "term": "LogAggregator"
+      },
+      {
+       "line": 14,
+       "term": "i32"
+      },
+      {
+       "line": 14,
+       "term": "i64"
+      },
+      {
+       "line": 14,
+       "term": "void"
+      },
+      {
+       "line": 14,
+       "term": "LogError"
+      },
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 17,
+       "term": "i64"
+      },
+      {
+       "line": 25,
+       "term": "i64"
+      },
+      {
+       "line": 25,
+       "term": "bool"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B06_log_aggregator/log_aggregator.jni",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 15,
+       "term": "i64"
+      },
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 17,
+       "term": "i64"
+      },
+      {
+       "line": 18,
+       "term": "i64"
+      },
+      {
+       "line": 19,
+       "term": "i64"
+      },
+      {
+       "line": 29,
+       "term": "LogAggregator"
+      },
+      {
+       "line": 30,
+       "term": "LogAggregator"
+      },
+      {
+       "line": 34,
+       "term": "i32"
+      },
+      {
+       "line": 34,
+       "term": "i64"
+      },
+      {
+       "line": 34,
+       "term": "void"
+      },
+      {
+       "line": 34,
+       "term": "LogError"
+      },
+      {
+       "line": 41,
+       "term": "i64"
+      },
+      {
+       "line": 41,
+       "term": "bool"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_test",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 64,
+       "term": "LogError::InvalidLevel"
+      },
+      {
+       "line": 67,
+       "term": "LogError::NegativeLatency"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B07_audio_normalizer/audio_normalizer.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 3,
+       "term": "NormalizerState"
+      },
+      {
+       "line": 4,
+       "term": "i32"
+      },
+      {
+       "line": 4,
+       "term": "NormalizerState"
+      },
+      {
+       "line": 4,
+       "term": "AudioError"
+      },
+      {
+       "line": 5,
+       "term": "NormalizerState"
+      },
+      {
+       "line": 12,
+       "term": "i64"
+      },
+      {
+       "line": 12,
+       "term": "i64"
+      },
+      {
+       "line": 12,
+       "term": "i64"
+      },
+      {
+       "line": 12,
+       "term": "i64"
+      },
+      {
+       "line": 12,
+       "term": "AudioError"
+      },
+      {
+       "line": 15,
+       "term": "i64"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B07_audio_normalizer/audio_normalizer.jni",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 15,
+       "term": "i32"
+      },
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 17,
+       "term": "i64"
+      },
+      {
+       "line": 25,
+       "term": "NormalizerState"
+      },
+      {
+       "line": 26,
+       "term": "i32"
+      },
+      {
+       "line": 26,
+       "term": "NormalizerState"
+      },
+      {
+       "line": 26,
+       "term": "AudioError"
+      },
+      {
+       "line": 31,
+       "term": "i64"
+      },
+      {
+       "line": 31,
+       "term": "i64"
+      },
+      {
+       "line": 31,
+       "term": "i64"
+      },
+      {
+       "line": 31,
+       "term": "i64"
+      },
+      {
+       "line": 31,
+       "term": "AudioError"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_test",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 55,
+       "term": "AudioError::InvalidSampleRate"
+      },
+      {
+       "line": 59,
+       "term": "AudioError::InvalidGain"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B08_storage_decorator/storage_decorator.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 3,
+       "term": "TrackedStorage"
+      },
+      {
+       "line": 4,
+       "term": "i64"
+      },
+      {
+       "line": 4,
+       "term": "TrackedStorage"
+      },
+      {
+       "line": 4,
+       "term": "StorageError"
+      },
+      {
+       "line": 5,
+       "term": "TrackedStorage"
+      },
+      {
+       "line": 13,
+       "term": "i64"
+      },
+      {
+       "line": 13,
+       "term": "i64"
+      },
+      {
+       "line": 13,
+       "term": "StorageError"
+      },
+      {
+       "line": 19,
+       "term": "i64"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B08_storage_decorator/storage_decorator.jni",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 17,
+       "term": "i64"
+      },
+      {
+       "line": 18,
+       "term": "i64"
+      },
+      {
+       "line": 19,
+       "term": "i64"
+      },
+      {
+       "line": 27,
+       "term": "TrackedStorage"
+      },
+      {
+       "line": 28,
+       "term": "i64"
+      },
+      {
+       "line": 28,
+       "term": "TrackedStorage"
+      },
+      {
+       "line": 28,
+       "term": "StorageError"
+      },
+      {
+       "line": 33,
+       "term": "i64"
+      },
+      {
+       "line": 33,
+       "term": "i64"
+      },
+      {
+       "line": 33,
+       "term": "StorageError"
+      },
+      {
+       "line": 39,
+       "term": "i64"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_test",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 67,
+       "term": "StorageError::QuotaExceeded"
+      },
+      {
+       "line": 71,
+       "term": "StorageError::InvalidPayloadSize"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B09_order_fsm/order_fsm.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 3,
+       "term": "OrderStateMachine"
+      },
+      {
+       "line": 4,
+       "term": "i64"
+      },
+      {
+       "line": 4,
+       "term": "OrderStateMachine"
+      },
+      {
+       "line": 5,
+       "term": "OrderStateMachine"
+      },
+      {
+       "line": 13,
+       "term": "i64"
+      },
+      {
+       "line": 13,
+       "term": "void"
+      },
+      {
+       "line": 13,
+       "term": "FsmError"
+      },
+      {
+       "line": 19,
+       "term": "void"
+      },
+      {
+       "line": 19,
+       "term": "FsmError"
+      },
+      {
+       "line": 24,
+       "term": "void"
+      },
+      {
+       "line": 24,
+       "term": "FsmError"
+      },
+      {
+       "line": 29,
+       "term": "void"
+      },
+      {
+       "line": 29,
+       "term": "FsmError"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B09_order_fsm/order_fsm.jni",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 21,
+       "term": "i64"
+      },
+      {
+       "line": 22,
+       "term": "i32"
+      },
+      {
+       "line": 23,
+       "term": "i64"
+      },
+      {
+       "line": 24,
+       "term": "i64"
+      },
+      {
+       "line": 33,
+       "term": "OrderStateMachine"
+      },
+      {
+       "line": 34,
+       "term": "i64"
+      },
+      {
+       "line": 34,
+       "term": "OrderStateMachine"
+      },
+      {
+       "line": 38,
+       "term": "i64"
+      },
+      {
+       "line": 38,
+       "term": "void"
+      },
+      {
+       "line": 38,
+       "term": "FsmError"
+      },
+      {
+       "line": 44,
+       "term": "void"
+      },
+      {
+       "line": 44,
+       "term": "FsmError"
+      },
+      {
+       "line": 49,
+       "term": "void"
+      },
+      {
+       "line": 49,
+       "term": "FsmError"
+      },
+      {
+       "line": 54,
+       "term": "void"
+      },
+      {
+       "line": 54,
+       "term": "FsmError"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_test",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 84,
+       "term": "FsmError::InvalidTransition"
+      },
+      {
+       "line": 90,
+       "term": "FsmError::AlreadyTerminal"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B10_concurrent_aggregator/concurrent_aggregator.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 4,
+       "term": "i64"
+      },
+      {
+       "line": 5,
+       "term": "i64"
+      },
+      {
+       "line": 6,
+       "term": "i64"
+      },
+      {
+       "line": 7,
+       "term": "RaceOutcome"
+      },
+      {
+       "line": 7,
+       "term": "AggError"
+      },
+      {
+       "line": 9,
+       "term": "i32"
+      },
+      {
+       "line": 13,
+       "term": "RaceOutcome"
+      },
+      {
+       "line": 21,
+       "term": "i64"
+      },
+      {
+       "line": 22,
+       "term": "i64"
+      },
+      {
+       "line": 23,
+       "term": "i64"
+      },
+      {
+       "line": 24,
+       "term": "i64"
+      },
+      {
+       "line": 25,
+       "term": "i64"
+      },
+      {
+       "line": 26,
+       "term": "i64"
+      },
+      {
+       "line": 26,
+       "term": "AggError"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "benchmarks/seed_10/B10_concurrent_aggregator/concurrent_aggregator.jni",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 17,
+       "term": "i32"
+      },
+      {
+       "line": 18,
+       "term": "i64"
+      },
+      {
+       "line": 19,
+       "term": "i64"
+      },
+      {
+       "line": 29,
+       "term": "i64"
+      },
+      {
+       "line": 30,
+       "term": "i64"
+      },
+      {
+       "line": 31,
+       "term": "i64"
+      },
+      {
+       "line": 32,
+       "term": "RaceOutcome"
+      },
+      {
+       "line": 32,
+       "term": "AggError"
+      },
+      {
+       "line": 38,
+       "term": "i64"
+      },
+      {
+       "line": 39,
+       "term": "i64"
+      },
+      {
+       "line": 40,
+       "term": "i64"
+      },
+      {
+       "line": 41,
+       "term": "i64"
+      },
+      {
+       "line": 42,
+       "term": "i64"
+      },
+      {
+       "line": 43,
+       "term": "i64"
+      },
+      {
+       "line": 43,
+       "term": "AggError"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_test",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 65,
+       "term": "AggError::AllReplicasTimedOut"
+      },
+      {
+       "line": 68,
+       "term": "AggError::SourceTimedOut"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "compiler/tests/lexer/corpus/mvp_sample.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 10,
+       "term": "char"
+      },
+      {
+       "line": 15,
+       "term": "i32"
+      },
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 20,
+       "term": "str"
+      },
+      {
+       "line": 20,
+       "term": "i64"
+      },
+      {
+       "line": 20,
+       "term": "i64"
+      },
+      {
+       "line": 20,
+       "term": "LexError"
+      },
+      {
+       "line": 47,
+       "term": "Vec<i64>"
+      },
+      {
+       "line": 57,
+       "term": "i64"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "compiler/tests/naming/corpus_old.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 8,
+       "term": "i64"
+      },
+      {
+       "line": 12,
+       "term": "heap(Node)"
+      },
+      {
+       "line": 12,
+       "term": "?(heap(Node))"
+      },
+      {
+       "line": 12,
+       "term": "heap(?(Node))"
+      },
+      {
+       "line": 12,
+       "term": "void"
+      },
+      {
+       "line": 16,
+       "term": "gc(Node)"
+      },
+      {
+       "line": 16,
+       "term": "?(gc(Node))"
+      },
+      {
+       "line": 16,
+       "term": "gc[weak](Node)"
+      },
+      {
+       "line": 16,
+       "term": "?(gc[weak](Node))"
+      },
+      {
+       "line": 16,
+       "term": "void"
+      },
+      {
+       "line": 20,
+       "term": "arena(Node)"
+      },
+      {
+       "line": 20,
+       "term": "void"
+      },
+      {
+       "line": 24,
+       "term": "handle(Node)"
+      },
+      {
+       "line": 24,
+       "term": "handle(?(Node))"
+      },
+      {
+       "line": 24,
+       "term": "void"
+      },
+      {
+       "line": 27,
+       "term": "borrow(Node)"
+      },
+      {
+       "line": 27,
+       "term": "?(borrow(Node))"
+      },
+      {
+       "line": 27,
+       "term": "borrow[mut](Node)"
+      },
+      {
+       "line": 27,
+       "term": "?(borrow[mut](Node))"
+      },
+      {
+       "line": 27,
+       "term": "void"
+      },
+      {
+       "line": 31,
+       "term": "shared(Node)"
+      },
+      {
+       "line": 31,
+       "term": "shared(Node)"
+      },
+      {
+       "line": 31,
+       "term": "shared[mutex](Node)"
+      },
+      {
+       "line": 31,
+       "term": "shared[rwlock](Node)"
+      },
+      {
+       "line": 31,
+       "term": "shared[atomic](i64)"
+      },
+      {
+       "line": 31,
+       "term": "shared[atomic](i64)"
+      },
+      {
+       "line": 31,
+       "term": "?(shared[mutex](Node))"
+      },
+      {
+       "line": 31,
+       "term": "void"
+      },
+      {
+       "line": 35,
+       "term": "shared[weak](Node)"
+      },
+      {
+       "line": 35,
+       "term": "shared[mutex,weak](Node)"
+      },
+      {
+       "line": 35,
+       "term": "shared[rwlock,weak](Node)"
+      },
+      {
+       "line": 35,
+       "term": "shared[atomic,weak](i64)"
+      },
+      {
+       "line": 35,
+       "term": "void"
+      },
+      {
+       "line": 39,
+       "term": "dyn Show"
+      },
+      {
+       "line": 39,
+       "term": "dyn[mut] Show"
+      },
+      {
+       "line": 39,
+       "term": "heap(dyn Show)"
+      },
+      {
+       "line": 39,
+       "term": "gc(dyn Show)"
+      },
+      {
+       "line": 39,
+       "term": "void"
+      },
+      {
+       "line": 42,
+       "term": "fn(i64) -> i64"
+      },
+      {
+       "line": 42,
+       "term": "heap(fn(i64) -> i64)"
+      },
+      {
+       "line": 42,
+       "term": "gc(fn(i64) -> i64)"
+      },
+      {
+       "line": 42,
+       "term": "fn(i64) -> ?(i64)"
+      },
+      {
+       "line": 42,
+       "term": "void"
+      },
+      {
+       "line": 46,
+       "term": "Vec<heap(Node)>"
+      },
+      {
+       "line": 46,
+       "term": "handle(gc(Node))"
+      },
+      {
+       "line": 46,
+       "term": "heap(gc(Node))"
+      },
+      {
+       "line": 46,
+       "term": "gc(heap(Node))"
+      },
+      {
+       "line": 46,
+       "term": "shared(heap(Node))"
+      },
+      {
+       "line": 46,
+       "term": "void"
+      },
+      {
+       "line": 50,
+       "term": "void"
+      },
+      {
+       "line": 51,
+       "term": "alloc heap Node"
+      },
+      {
+       "line": 52,
+       "term": "alloc gc Node"
+      },
+      {
+       "line": 53,
+       "term": "closure heap"
+      },
+      {
+       "line": 53,
+       "term": "i64"
+      },
+      {
+       "line": 54,
+       "term": "closure gc"
+      },
+      {
+       "line": 54,
+       "term": "i64"
+      },
+      {
+       "line": 55,
+       "term": "factory shared.new"
+      },
+      {
+       "line": 56,
+       "term": "factory shared.new_mutex"
+      },
+      {
+       "line": 57,
+       "term": "factory shared.new_rwlock"
+      },
+      {
+       "line": 58,
+       "term": "factory shared.new_atomic"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "compiler/tests/parser/corpus/bad_sample.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 2,
+     "sites": []
+    }
+   ]
+  },
+  {
+   "file": "compiler/tests/parser/corpus/full_constructs.jn",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jn",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 13,
+       "term": "i64"
+      },
+      {
+       "line": 13,
+       "term": "u32"
+      },
+      {
+       "line": 14,
+       "term": "i64"
+      },
+      {
+       "line": 14,
+       "term": "i64"
+      },
+      {
+       "line": 18,
+       "term": "T"
+      },
+      {
+       "line": 23,
+       "term": "i64"
+      },
+      {
+       "line": 24,
+       "term": "i64"
+      },
+      {
+       "line": 29,
+       "term": "Reader"
+      },
+      {
+       "line": 30,
+       "term": "Read"
+      },
+      {
+       "line": 34,
+       "term": "Clone"
+      },
+      {
+       "line": 35,
+       "term": "String"
+      },
+      {
+       "line": 36,
+       "term": "String"
+      },
+      {
+       "line": 41,
+       "term": "Show"
+      },
+      {
+       "line": 41,
+       "term": "Point"
+      },
+      {
+       "line": 42,
+       "term": "String"
+      },
+      {
+       "line": 47,
+       "term": "i64"
+      },
+      {
+       "line": 47,
+       "term": "i64"
+      },
+      {
+       "line": 47,
+       "term": "String"
+      },
+      {
+       "line": 47,
+       "term": "i64"
+      },
+      {
+       "line": 47,
+       "term": "i64"
+      },
+      {
+       "line": 47,
+       "term": "LexError"
+      },
+      {
+       "line": 47,
+       "term": "IoError"
+      },
+      {
+       "line": 52,
+       "term": "i64"
+      },
+      {
+       "line": 53,
+       "term": "?(i64)"
+      },
+      {
+       "line": 70,
+       "term": "Some"
+      },
+      {
+       "line": 71,
+       "term": "Point"
+      },
+      {
+       "line": 76,
+       "term": "closure stack"
+      },
+      {
+       "line": 76,
+       "term": "i64"
+      },
+      {
+       "line": 76,
+       "term": "i64"
+      },
+      {
+       "line": 77,
+       "term": "alloc gc Point"
+      },
+      {
+       "line": 79,
+       "term": "i64"
+      },
+      {
+       "line": 80,
+       "term": "u8"
+      },
+      {
+       "line": 90,
+       "term": "i64"
+      },
+      {
+       "line": 90,
+       "term": "i64"
+      },
+      {
+       "line": 96,
+       "term": "heap(i64)"
+      },
+      {
+       "line": 96,
+       "term": "gc[weak](Point)"
+      },
+      {
+       "line": 96,
+       "term": "dyn Show"
+      },
+      {
+       "line": 96,
+       "term": "heap(fn(i64) -> i64)"
+      },
+      {
+       "line": 96,
+       "term": "[4]i64"
+      },
+      {
+       "line": 96,
+       "term": "[]i64"
+      },
+      {
+       "line": 96,
+       "term": "void"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "compiler/tests/parser/corpus/sample.jni",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 13,
+       "term": "i64"
+      },
+      {
+       "line": 13,
+       "term": "i64"
+      },
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 16,
+       "term": "i64"
+      },
+      {
+       "line": 18,
+       "term": "i64"
+      },
+      {
+       "line": 18,
+       "term": "i64"
+      },
+      {
+       "line": 18,
+       "term": "i64"
+      },
+      {
+       "line": 18,
+       "term": "CalcError"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_test",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 30,
+       "term": "CalcError"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "docs/design/mvp/specs/README.md",
+   "segments": []
+  },
+  {
+   "file": "docs/design/mvp/specs/core/00_memory_model.md",
+   "segments": []
+  },
+  {
+   "file": "docs/design/mvp/specs/core/01_types.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 4,
+     "sites": []
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 113,
+       "term": "u64"
+      },
+      {
+       "line": 114,
+       "term": "String"
+      },
+      {
+       "line": 114,
+       "term": "heap(Buffer)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "docs/design/mvp/specs/core/02_ownership_and_borrowing.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 6,
+     "sites": []
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny",
+     "diagnostics": 53,
+     "sites": [
+      {
+       "line": 250,
+       "term": "Node"
+      },
+      {
+       "line": 250,
+       "term": "void"
+      },
+      {
+       "line": 300,
+       "term": "Pair"
+      },
+      {
+       "line": 301,
+       "term": "void"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "docs/design/mvp/specs/core/03_views_and_origin.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 17,
+     "sites": [
+      {
+       "line": 93,
+       "term": "str"
+      },
+      {
+       "line": 93,
+       "term": "i64"
+      },
+      {
+       "line": 93,
+       "term": "i64"
+      },
+      {
+       "line": 93,
+       "term": "str"
+      },
+      {
+       "line": 93,
+       "term": "StrError"
+      },
+      {
+       "line": 108,
+       "term": "str"
+      },
+      {
+       "line": 119,
+       "term": "fn(i64) -> i64"
+      },
+      {
+       "line": 120,
+       "term": "closure stack"
+      },
+      {
+       "line": 120,
+       "term": "i64"
+      },
+      {
+       "line": 120,
+       "term": "i64"
+      },
+      {
+       "line": 137,
+       "term": "String"
+      },
+      {
+       "line": 137,
+       "term": "char"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "docs/design/mvp/specs/core/04_errors_and_effects.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 41,
+       "term": "i64"
+      },
+      {
+       "line": 42,
+       "term": "i32"
+      },
+      {
+       "line": 42,
+       "term": "i32"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny",
+     "diagnostics": 6,
+     "sites": [
+      {
+       "line": 105,
+       "term": "UserStore"
+      },
+      {
+       "line": 105,
+       "term": "String"
+      },
+      {
+       "line": 105,
+       "term": "Session"
+      },
+      {
+       "line": 105,
+       "term": "AuthError"
+      },
+      {
+       "line": 105,
+       "term": "AnyError"
+      },
+      {
+       "line": 114,
+       "term": "UserStore"
+      },
+      {
+       "line": 114,
+       "term": "String"
+      },
+      {
+       "line": 114,
+       "term": "i64"
+      }
+     ]
+    },
+    {
+     "index": 2,
+     "fenceKind": "jenny",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 182,
+       "term": "[]i64"
+      },
+      {
+       "line": 182,
+       "term": "i64"
+      },
+      {
+       "line": 182,
+       "term": "i64"
+      },
+      {
+       "line": 183,
+       "term": "i64"
+      },
+      {
+       "line": 186,
+       "term": "i64"
+      }
+     ]
+    },
+    {
+     "index": 3,
+     "fenceKind": "jenny",
+     "diagnostics": 33,
+     "sites": [
+      {
+       "line": 215,
+       "term": "i64"
+      },
+      {
+       "line": 216,
+       "term": "str"
+      },
+      {
+       "line": 216,
+       "term": "i64"
+      },
+      {
+       "line": 216,
+       "term": "NetError"
+      },
+      {
+       "line": 217,
+       "term": "str"
+      },
+      {
+       "line": 217,
+       "term": "i64"
+      },
+      {
+       "line": 226,
+       "term": "String"
+      },
+      {
+       "line": 229,
+       "term": "str"
+      },
+      {
+       "line": 253,
+       "term": "i64"
+      },
+      {
+       "line": 253,
+       "term": "AnyError"
+      },
+      {
+       "line": 254,
+       "term": "Order"
+      },
+      {
+       "line": 254,
+       "term": "Receipt"
+      },
+      {
+       "line": 254,
+       "term": "OrderError"
+      },
+      {
+       "line": 276,
+       "term": "str"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "docs/design/mvp/specs/surface/01_syntax_control_flow.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 39,
+       "term": "i32"
+      },
+      {
+       "line": 39,
+       "term": "i32"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 100,
+       "term": "[]i64"
+      },
+      {
+       "line": 100,
+       "term": "fn(i64) -> void"
+      },
+      {
+       "line": 100,
+       "term": "void"
+      },
+      {
+       "line": 104,
+       "term": "[]i64"
+      },
+      {
+       "line": 104,
+       "term": "i64"
+      },
+      {
+       "line": 104,
+       "term": "i64"
+      },
+      {
+       "line": 105,
+       "term": "i64"
+      },
+      {
+       "line": 106,
+       "term": "closure stack"
+      },
+      {
+       "line": 106,
+       "term": "i64"
+      },
+      {
+       "line": 106,
+       "term": "void"
+      }
+     ]
+    },
+    {
+     "index": 2,
+     "fenceKind": "jenny",
+     "diagnostics": 1,
+     "sites": []
+    }
+   ]
+  },
+  {
+   "file": "docs/design/mvp/specs/surface/02_modules_and_blueprint.md",
+   "segments": []
+  },
+  {
+   "file": "docs/design/mvp/specs/surface/03_stdlib_surface.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 2,
+     "sites": []
+    }
+   ]
+  },
+  {
+   "file": "docs/design/next/specs/00_syntax_and_control_flow.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 126,
+       "term": "i32"
+      },
+      {
+       "line": 126,
+       "term": "i32"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny",
+     "diagnostics": 5,
+     "sites": []
+    },
+    {
+     "index": 2,
+     "fenceKind": "jenny",
+     "diagnostics": 3,
+     "sites": []
+    },
+    {
+     "index": 3,
+     "fenceKind": "jenny",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 290,
+       "term": "[]i64"
+      },
+      {
+       "line": 290,
+       "term": "fn(i64) -> void"
+      },
+      {
+       "line": 290,
+       "term": "void"
+      },
+      {
+       "line": 294,
+       "term": "[]i64"
+      },
+      {
+       "line": 294,
+       "term": "i64"
+      },
+      {
+       "line": 294,
+       "term": "i64"
+      },
+      {
+       "line": 295,
+       "term": "i64"
+      },
+      {
+       "line": 296,
+       "term": "closure stack"
+      },
+      {
+       "line": 296,
+       "term": "i64"
+      },
+      {
+       "line": 296,
+       "term": "void"
+      },
+      {
+       "line": 303,
+       "term": "heap(ImageBuffer)"
+      },
+      {
+       "line": 303,
+       "term": "i64"
+      },
+      {
+       "line": 303,
+       "term": "heap(fn() -> bool)"
+      },
+      {
+       "line": 304,
+       "term": "closure heap"
+      },
+      {
+       "line": 304,
+       "term": "bool"
+      }
+     ]
+    },
+    {
+     "index": 4,
+     "fenceKind": "jenny",
+     "diagnostics": 6,
+     "sites": []
+    },
+    {
+     "index": 5,
+     "fenceKind": "jenny",
+     "diagnostics": 1,
+     "sites": []
+    }
+   ]
+  },
+  {
+   "file": "docs/design/next/specs/01_traits_and_generics.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 3,
+     "sites": [
+      {
+       "line": 35,
+       "term": "Codec"
+      },
+      {
+       "line": 35,
+       "term": "C"
+      },
+      {
+       "line": 35,
+       "term": "[]u8"
+      },
+      {
+       "line": 35,
+       "term": "heap(Buffer)"
+      },
+      {
+       "line": 35,
+       "term": "CodecError"
+      },
+      {
+       "line": 36,
+       "term": "C.Frame"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny",
+     "diagnostics": 5,
+     "sites": [
+      {
+       "line": 63,
+       "term": "Vec3"
+      },
+      {
+       "line": 63,
+       "term": "Vec3"
+      },
+      {
+       "line": 64,
+       "term": "Vec3"
+      },
+      {
+       "line": 68,
+       "term": "f64"
+      },
+      {
+       "line": 68,
+       "term": "Vec3"
+      },
+      {
+       "line": 69,
+       "term": "Vec3"
+      }
+     ]
+    },
+    {
+     "index": 2,
+     "fenceKind": "jenny",
+     "diagnostics": 7,
+     "sites": []
+    },
+    {
+     "index": 3,
+     "fenceKind": "jenny",
+     "diagnostics": 2,
+     "sites": [
+      {
+       "line": 145,
+       "term": "Canvas"
+      },
+      {
+       "line": 145,
+       "term": "i64"
+      },
+      {
+       "line": 151,
+       "term": "dyn Drawable"
+      },
+      {
+       "line": 151,
+       "term": "Canvas"
+      },
+      {
+       "line": 151,
+       "term": "i64"
+      }
+     ]
+    },
+    {
+     "index": 4,
+     "fenceKind": "jenny",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 188,
+       "term": "dyn Drawable"
+      },
+      {
+       "line": 188,
+       "term": "i64"
+      },
+      {
+       "line": 190,
+       "term": "Button"
+      }
+     ]
+    },
+    {
+     "index": 5,
+     "fenceKind": "jenny",
+     "diagnostics": 1,
+     "sites": [
+      {
+       "line": 273,
+       "term": "T"
+      },
+      {
+       "line": 273,
+       "term": "void"
+      },
+      {
+       "line": 275,
+       "term": "GcTrace"
+      },
+      {
+       "line": 278,
+       "term": "SharedValue"
+      }
+     ]
+    },
+    {
+     "index": 6,
+     "fenceKind": "jenny",
+     "diagnostics": 20,
+     "sites": [
+      {
+       "line": 291,
+       "term": "Codec"
+      },
+      {
+       "line": 291,
+       "term": "JsonCodec"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "docs/design/next/specs/02_concurrency_and_fiber.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 4,
+     "sites": []
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 5,
+     "sites": []
+    },
+    {
+     "index": 2,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 5,
+     "sites": []
+    },
+    {
+     "index": 3,
+     "fenceKind": "jenny_decl",
+     "diagnostics": 2,
+     "sites": [
+      {
+       "line": 169,
+       "term": "FiberScope"
+      },
+      {
+       "line": 172,
+       "term": "fn() -> void"
+      },
+      {
+       "line": 172,
+       "term": "void"
+      },
+      {
+       "line": 176,
+       "term": "heap(fn() -> void)"
+      },
+      {
+       "line": 176,
+       "term": "void"
+      },
+      {
+       "line": 176,
+       "term": "TaskError"
+      }
+     ]
+    },
+    {
+     "index": 4,
+     "fenceKind": "jenny",
+     "diagnostics": 4,
+     "sites": [
+      {
+       "line": 247,
+       "term": "i64"
+      },
+      {
+       "line": 248,
+       "term": "alloc heap AppConfig"
+      },
+      {
+       "line": 249,
+       "term": "shared(AppConfig)"
+      },
+      {
+       "line": 249,
+       "term": "factory shared.new"
+      },
+      {
+       "line": 262,
+       "term": "shared[mutex](Account)"
+      },
+      {
+       "line": 262,
+       "term": "shared[mutex](Account)"
+      },
+      {
+       "line": 262,
+       "term": "i64"
+      },
+      {
+       "line": 262,
+       "term": "bool"
+      },
+      {
+       "line": 262,
+       "term": "SyncError"
+      },
+      {
+       "line": 264,
+       "term": "factory shared.lock_pair"
+      },
+      {
+       "line": 264,
+       "term": "closure stack"
+      },
+      {
+       "line": 264,
+       "term": "Account"
+      },
+      {
+       "line": 264,
+       "term": "Account"
+      },
+      {
+       "line": 264,
+       "term": "bool"
+      },
+      {
+       "line": 273,
+       "term": "i64"
+      },
+      {
+       "line": 274,
+       "term": "shared[atomic](i64)"
+      },
+      {
+       "line": 274,
+       "term": "factory shared.new_atomic"
+      }
+     ]
+    },
+    {
+     "index": 5,
+     "fenceKind": "jenny",
+     "diagnostics": 2,
+     "sites": []
+    },
+    {
+     "index": 6,
+     "fenceKind": "jenny",
+     "diagnostics": 17,
+     "sites": [
+      {
+       "line": 433,
+       "term": "shared[mutex](Account)"
+      },
+      {
+       "line": 433,
+       "term": "i64"
+      },
+      {
+       "line": 433,
+       "term": "SyncError"
+      },
+      {
+       "line": 434,
+       "term": "closure stack"
+      },
+      {
+       "line": 434,
+       "term": "Account"
+      },
+      {
+       "line": 434,
+       "term": "i64"
+      },
+      {
+       "line": 438,
+       "term": "shared[mutex](Account)"
+      },
+      {
+       "line": 438,
+       "term": "str"
+      },
+      {
+       "line": 438,
+       "term": "SyncError"
+      },
+      {
+       "line": 439,
+       "term": "closure stack"
+      },
+      {
+       "line": 439,
+       "term": "Account"
+      },
+      {
+       "line": 439,
+       "term": "str"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "docs/design/next/specs/03_gc_and_managed_heap.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 4,
+     "sites": [
+      {
+       "line": 426,
+       "term": "i64"
+      },
+      {
+       "line": 427,
+       "term": "?(gc[weak](DomNode))"
+      },
+      {
+       "line": 428,
+       "term": "Vec<gc(DomNode)>"
+      },
+      {
+       "line": 431,
+       "term": "i64"
+      },
+      {
+       "line": 432,
+       "term": "alloc gc DomNode"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny",
+     "diagnostics": 11,
+     "sites": []
+    }
+   ]
+  },
+  {
+   "file": "docs/design/next/specs/04_arena.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 6,
+     "sites": [
+      {
+       "line": 127,
+       "term": "BumpArena"
+      },
+      {
+       "line": 127,
+       "term": "str"
+      },
+      {
+       "line": 127,
+       "term": "arena"
+      },
+      {
+       "line": 132,
+       "term": "str"
+      },
+      {
+       "line": 132,
+       "term": "i64"
+      },
+      {
+       "line": 132,
+       "term": "ParseError"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny",
+     "diagnostics": 25,
+     "sites": []
+    },
+    {
+     "index": 2,
+     "fenceKind": "jenny",
+     "diagnostics": 3,
+     "sites": [
+      {
+       "line": 313,
+       "term": "str"
+      },
+      {
+       "line": 313,
+       "term": "Document"
+      },
+      {
+       "line": 313,
+       "term": "ParseError"
+      },
+      {
+       "line": 318,
+       "term": "Document"
+      },
+      {
+       "line": 321,
+       "term": "heap(Document)"
+      },
+      {
+       "line": 321,
+       "term": "str"
+      },
+      {
+       "line": 321,
+       "term": "ServeError"
+      }
+     ]
+    },
+    {
+     "index": 3,
+     "fenceKind": "jenny",
+     "diagnostics": 11,
+     "sites": [
+      {
+       "line": 344,
+       "term": "str"
+      },
+      {
+       "line": 344,
+       "term": "Document"
+      },
+      {
+       "line": 344,
+       "term": "ParseError"
+      },
+      {
+       "line": 349,
+       "term": "Document"
+      }
+     ]
+    },
+    {
+     "index": 4,
+     "fenceKind": "jenny",
+     "diagnostics": 17,
+     "sites": []
+    },
+    {
+     "index": 5,
+     "fenceKind": "jenny",
+     "diagnostics": 27,
+     "sites": [
+      {
+       "line": 635,
+       "term": "str"
+      },
+      {
+       "line": 635,
+       "term": "Document"
+      },
+      {
+       "line": 635,
+       "term": "ParseError"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "docs/design/next/specs/05_handle_and_runtime_borrow.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 1,
+     "sites": []
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny",
+     "diagnostics": 2,
+     "sites": []
+    },
+    {
+     "index": 2,
+     "fenceKind": "jenny",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 208,
+       "term": "handle(Session)"
+      },
+      {
+       "line": 208,
+       "term": "bool"
+      },
+      {
+       "line": 208,
+       "term": "i64"
+      },
+      {
+       "line": 208,
+       "term": "DbError"
+      }
+     ]
+    },
+    {
+     "index": 3,
+     "fenceKind": "jenny",
+     "diagnostics": 2,
+     "sites": [
+      {
+       "line": 251,
+       "term": "Vec<Session>"
+      },
+      {
+       "line": 251,
+       "term": "i64"
+      },
+      {
+       "line": 251,
+       "term": "void"
+      }
+     ]
+    },
+    {
+     "index": 4,
+     "fenceKind": "jenny",
+     "diagnostics": 2,
+     "sites": [
+      {
+       "line": 269,
+       "term": "handle(Session)"
+      },
+      {
+       "line": 269,
+       "term": "borrow(Session)"
+      },
+      {
+       "line": 274,
+       "term": "handle(Session)"
+      },
+      {
+       "line": 274,
+       "term": "borrow(Session)"
+      }
+     ]
+    },
+    {
+     "index": 5,
+     "fenceKind": "jenny",
+     "diagnostics": 5,
+     "sites": []
+    }
+   ]
+  },
+  {
+   "file": "docs/design/next/specs/06_domain_boundary.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 2,
+     "sites": [
+      {
+       "line": 31,
+       "term": "heap(Node)"
+      },
+      {
+       "line": 31,
+       "term": "gc(Node)"
+      },
+      {
+       "line": 32,
+       "term": "gc(Node)"
+      },
+      {
+       "line": 32,
+       "term": "heap(Node)"
+      }
+     ]
+    },
+    {
+     "index": 1,
+     "fenceKind": "jenny",
+     "diagnostics": 4,
+     "sites": [
+      {
+       "line": 61,
+       "term": "heap(Node)"
+      },
+      {
+       "line": 61,
+       "term": "gc(Node)"
+      }
+     ]
+    },
+    {
+     "index": 2,
+     "fenceKind": "jenny",
+     "diagnostics": 3,
+     "sites": [
+      {
+       "line": 99,
+       "term": "heap(Node)"
+      },
+      {
+       "line": 99,
+       "term": "gc(Node)"
+      },
+      {
+       "line": 105,
+       "term": "gc(Node)"
+      },
+      {
+       "line": 105,
+       "term": "void"
+      },
+      {
+       "line": 106,
+       "term": "heap(Node)"
+      },
+      {
+       "line": 106,
+       "term": "void"
+      },
+      {
+       "line": 111,
+       "term": "heap(Node)"
+      },
+      {
+       "line": 111,
+       "term": "void"
+      },
+      {
+       "line": 117,
+       "term": "heap(SliceHolder)"
+      },
+      {
+       "line": 117,
+       "term": "void"
+      }
+     ]
+    },
+    {
+     "index": 3,
+     "fenceKind": "jenny",
+     "diagnostics": 9,
+     "sites": []
+    }
+   ]
+  },
+  {
+   "file": "docs/design/next/specs/07_stack_dynamic_alloc.md",
+   "segments": [
+    {
+     "index": 0,
+     "fenceKind": "jenny",
+     "diagnostics": 0,
+     "sites": [
+      {
+       "line": 38,
+       "term": "Request"
+      },
+      {
+       "line": 38,
+       "term": "Response"
+      },
+      {
+       "line": 38,
+       "term": "ProcessError"
+      },
+      {
+       "line": 40,
+       "term": "[]u8"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "docs/design/next/specs/README.md",
+   "segments": []
+  }
+ ]
+}

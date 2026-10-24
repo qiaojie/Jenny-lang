@@ -11,6 +11,7 @@ import { parseTokens, type ParseDiagnostic } from "./frontend/rd_parser.ts";
 import { featureGate } from "./frontend/feature_gate.ts";
 import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { renderSpan, makeSpan, type SourceSpan } from "./frontend/span.ts";
+import { exportFileTerms } from "./frontend/term_export.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule } from "./sema/check.ts";
 
@@ -27,6 +28,9 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
   node src/jenny.ts check <file>    在 parse 之上跑直线所有权，以及 E0104/E0107/E0108。
                                     同目录同茎的 .jni 与 .jn 会配对。
                                     带 E0105 的段跳过语义，避免在残缺 AST 上误报
+  node src/jenny.ts type-terms <file...>
+                                    规范化类型项导出（命名统一 N1）：按段列出存储/引用
+                                    构造位点的拼写无关语义项；--json 输出机器可读 JSON
   node src/jenny.ts help            打印本说明
 `;
 
@@ -271,6 +275,30 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
 }
 
 // ---------------------------------------------------------------------------
+// type-terms 子命令
+// ---------------------------------------------------------------------------
+
+function cmdTypeTerms(args: string[]): number {
+  const files = args.filter((a) => !a.startsWith("--"));
+  if (files.length === 0) {
+    console.error("用法：node src/jenny.ts type-terms <file...> [--json]");
+    return 1;
+  }
+  const exports = files.map((f) => exportFileTerms(readFileSync(f, "utf8"), f));
+  if (args.includes("--json")) {
+    console.log(JSON.stringify({ files: exports }, null, 2));
+    return 0;
+  }
+  for (const fe of exports) {
+    for (const seg of fe.segments) {
+      console.log(`段 ${fe.file}#${seg.index}（${seg.fenceKind}，${seg.diagnostics} 诊断，${seg.sites.length} 位点）`);
+      for (const s of seg.sites) console.log(`  L${s.line}  ${s.term}`);
+    }
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------------------
 // 入口
 // ---------------------------------------------------------------------------
 
@@ -302,6 +330,8 @@ async function main(argv: string[]): Promise<number> {
       return cmdFrontend(argv.slice(1), "parse");
     case "check":
       return cmdFrontend(argv.slice(1), "check");
+    case "type-terms":
+      return cmdTypeTerms(argv.slice(1));
     case "help":
     case "--help":
     case "-h":

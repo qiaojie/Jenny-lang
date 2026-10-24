@@ -1,0 +1,59 @@
+// 命名统一 N1 专用映射语料（旧拼写）
+// 覆盖 docs/plan/naming_unification_proposal.md §4 中现行文法能表达的每一行映射；
+// 每个函数一组，形参类型即被测位点。N2 由迁移脚本改写为新拼写后，语义项序列
+// 必须与 tests/naming/baseline/pre_naming_unification.json 逐项相等。
+// 现行文法表达不了的 `*raw T` 不在此列；`Shared<Atomic<i64> >` 的空格绕开 `>>` 词法缺口（见 N1 日志）。
+
+struct Node {
+    id: i64
+}
+
+// §4.1 原生堆与可空挂载：*T / *T? / *(T?)
+fn heap_forms(p1: *Node, p2: *Node?, p3: *(Node?)) -> void {
+}
+
+// §4.1 托管堆与弱引用：^T / ^T? / weak ^T / weak ^T?
+fn gc_forms(p1: ^Node, p2: ^Node?, p3: weak ^Node, p4: weak ^Node?) -> void {
+}
+
+// §4.1 Arena：*in(arena) T → arena T
+fn arena_forms(p1: *in(arena) Node) -> void {
+}
+
+// §4.2 Handle 与 guard
+fn handle_forms(p1: Handle<Node>, p2: Handle<Node?>) -> void {
+}
+
+fn guard_forms(p1: BorrowGuard<Node>, p2: BorrowGuard<Node>?, p3: MutBorrowGuard<Node>, p4: MutBorrowGuard<Node>?) -> void {
+}
+
+// §4.2 Shared 四态与规范形
+fn shared_forms(p1: Shared<Node>, p2: Shared<Node, ReadOnly>, p3: Shared<Node, Mutex>, p4: Shared<Node, RwLock>, p5: Shared<i64, Atomic>, p6: Shared<Atomic<i64> >, p7: Shared<Node, Mutex>?) -> void {
+}
+
+// §4.2 WeakShared 全 Mode
+fn weak_shared_forms(p1: WeakShared<Node>, p2: WeakShared<Node, Mutex>, p3: WeakShared<Node, RwLock>, p4: WeakShared<i64, Atomic>) -> void {
+}
+
+// §4.3 dyn 与闭包轨道
+fn dyn_forms(p1: dyn Show, p2: mut dyn Show, p3: *dyn Show, p4: ^dyn Show) -> void {
+}
+
+fn fn_forms(p1: fn(i64) -> i64, p2: *fn(i64) -> i64, p3: ^fn(i64) -> i64, p4: fn(i64) -> i64?) -> void {
+}
+
+// §5.2 递归组合（文法层可拼写，良构由语义层判定）
+fn nested_forms(p1: Vec<*Node>, p2: Handle<^Node>, p3: *^Node, p4: ^*Node, p5: Shared<*Node>) -> void {
+}
+
+// §6.2 值构造与 §6.3 工厂
+fn construct_forms() -> void {
+    val v1 = *Node { id: 1 }
+    val v2 = ^Node { id: 2 }
+    val v3 = *fn[]() -> i64 { return 1 }
+    val v4 = ^fn[]() -> i64 { return 2 }
+    val v5 = Shared.new(1)
+    val v6 = Shared.new_mutex(1)
+    val v7 = Shared.new_rw(1)
+    val v8 = Shared.new_atomic(1)
+}
