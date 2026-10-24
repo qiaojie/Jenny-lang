@@ -1,13 +1,13 @@
 {
 	"folders": [
 		{
-			"path": "."
+			"name":"current branch", "path": "."
 		},
 		{
-			"path": "../workspace"
+			"name":"worktrees", "path": "../.worktrees/jenny"
 		},
 		{
-			"path": "../.."
+			"name":"home", "path": "../.."
 		}
 	],
 	"settings": {}
