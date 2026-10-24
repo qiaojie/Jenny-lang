@@ -1,7 +1,7 @@
 # Jenny 类型记号统一提案 v2：存储与引用构造器的关键字化
 
-> **状态**：**修订稿，待拍板**（2026-10-23 初稿；2026-10-24 v2 评审修订）。拍板前不改动任何现行规范，现行记号仍为 `*T` / `^T` / `Handle<T>` 等。
-> **修订依据**：初稿评审 + Arena 第六轮拍板（品牌参数、瘦指针）+ Handle/Shared/dyn/闭包全量盘点。
+> **状态**：**修订稿，待拍板**（2026-10-23 初稿；2026-10-24 v2 评审修订；2026-10-24 v2.1 补入拍板建议）。拍板前不改动任何现行规范，现行记号仍为 `*T` / `^T` / `Handle<T>` 等。
+> **修订依据**：初稿评审 + Arena 第六轮拍板（品牌参数、瘦指针）+ Handle/Shared/dyn/闭包全量盘点。v2.1 补入：命名空间边界与表达式消歧（P1）、`heap T?` / `handle T?` 误用 lint（P3）、写 guard 候选 `borrow(mut) T` 与 guard 写权限决策项（§4.2、§9 第 4 条）、Shared 规范形（§4.2）、工厂 API 函数级映射草案（§6.3）、迁移路线备选（§8.1）。
 > **迁移时序**：拍板后、编译器 C3/C4 开工前完成；迁移计划见 §8。
 > **关联**：[`./archive/memory_model_volume_plan.md`](./archive/memory_model_volume_plan.md)、[`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md)、[`../design/next/specs/04_arena.md`](../design/next/specs/04_arena.md)、[`../design/命名.md`](../design/命名.md)。
 
@@ -59,7 +59,9 @@
 
 `heap`、`gc`、`raw`、`arena`、`handle`、`borrow`、`shared` 等只在**类型表达式与对应构造表达式的规定位置**具有内建含义。
 
-- 不建议把它们加入全局保留字表；`val arena = ...`、`obj.handle`、`shared.read()` 等普通标识符/模块路径是否合法由词法与表达式文法独立决定。
+- 不建议把它们加入全局保留字表；`val arena = ...`、`obj.handle`、`shared.read()` 等普通标识符/模块路径是否合法由词法与表达式文法独立决定。seed_10 已有 `val raw = ...`（B03），全局保留会直接破坏现行语料。
+- **命名空间边界（v2.1 建议）**：这些词在**类型命名空间保留**——不得用作类型名、类型别名、泛型参数名；在**值命名空间不保留**——可作局部变量、字段、方法与模块路径。类型位置因此无需前瞻消歧。
+- **表达式位置消歧（v2.1 建议）**：只有 `heap` / `gc` 具有值构造形态（§6.2），需在表达式中识别。规则：表达式起始的 `heap` / `gc` 后随类型起始 token（大写标识符、`fn`、`dyn`）时按构造器解析，否则按普通标识符解析（如 `val heap = PriorityQueue...` 后的 `heap.push(x)`）。N1 须加歧义回归用例。
 - 编译器在类型 AST 中为它们设置独立节点，不将它们伪装成 `TypePath` 泛型别名。
 - `weak`、`mut`、`dyn`、`own` 等现有关键字保持原义，不与新规则混用。
 
@@ -81,6 +83,7 @@
 | `handle T` | 内建 null，不再叠加 Option | `Handle<T>` |
 | `handle T?` | `handle Option<T>`，仅在语义允许时成立 | `Handle<T?>` |
 | `borrow? T` | `Option<borrow T>`，如 `get()` 的失败返回 | `BorrowGuard<T>?` |
+| `borrow(mut)? T` | `Option<borrow(mut) T>`，如 `get_mut()` 的失败返回 | `MutBorrowGuard<T>?` |
 | `arena('a)? T` | `Option<arena('a) T>`——品牌引用值可空 | 新增拼写，语义与空位须另行确认 |
 | `shared(mutex)? T` | `Option<shared(mutex) T>` | `Shared<T, Mutex>?` |
 | `i64?` | `Option<i64>` | 不变 |
@@ -92,6 +95,10 @@
 3. 函数返回类型仍按原优先级解析：`fn(A) -> B?` 是返回 `B?`；整个函数类型可空须写 `(fn(A) -> B)?`；
 4. `T ! E` 与 `?` 的优先级保持 core/04 现行规定，并加入差分测试；
 5. **文法允许不等于语义允许**。无定义的 `gc(weak) T?`、`heap(weak) T` 等由良构规则拒绝，见 §5。
+6. **静默误用 lint（v2.1 建议）**：Kotlin/Swift/TS 习惯中 `Foo?` 即“可空引用”，模型表达“可空堆指针”时极易写成 `heap T?`；该写法合法（指向 Option 的盒子），**不报错但语义错**。`handle T?` 同理——句柄已内建 null，再挂 pointee Option 几乎总是误写。建议：
+   - 新增警告：`heap T?` / `handle T?`（及 `gc T?`）提示“该类型装箱的是 `Option<T>`；是否想写 `heap? T`？”，附 fix_recipe；确有需要时可显式写 `heap Option<T>` 消除警告；
+   - N3 在 seed_10 上实测该混淆的发生率，作为准出数据（§8.3）；
+   - 不定长类型的 Option（如 `heap dyn Trait?`）由语义层拒绝，可空胖指针写 `heap? dyn Trait`。
 
 ### P4 参数三态与借用标注不动
 
@@ -142,7 +149,7 @@
 | :--- | :--- | :--- |
 | `Handle<T>` | `handle T` | **内建 null（`idx = -1`）**，不引入 `handle? T`；空值与 gen 失效值观测等价，语义由 next/05 C15 独立拍板 |
 | `BorrowGuard<T>` / `BorrowGuard<T>?` | `borrow T` / `borrow? T` | 读 guard；`UniqueMove/!Send` 不变 |
-| `MutBorrowGuard<T>` / `MutBorrowGuard<T>?` | **`mut borrow T`** / **`mut borrow? T`** | 初稿遗漏的写 guard；`mut` 表示写借用，不是参数模式 |
+| `MutBorrowGuard<T>` / `MutBorrowGuard<T>?` | **`borrow(mut) T`** / **`borrow(mut)? T`**（v2.1 建议；备选 `mut borrow T` / `mut borrow? T`） | 初稿遗漏的写 guard；`mut` 是锁种类参数，不是参数模式 |
 | `Shared<T>` | `shared T` | 默认 `ReadOnly` 不变 |
 | `Shared<T, Mutex>` | `shared(mutex) T` | 内联锁与 API 语义不变 |
 | `Shared<T, RwLock>` | `shared(rwlock) T` | 不额外发明缩写 |
@@ -152,7 +159,25 @@
 
 `gc(weak)` 与 `shared(mode, weak)` 使用同一“域词 + 括号参数”规则；不再保留 `weak gc` / `weak shared` 前缀拼写。
 
-`mut borrow T` 是本提案的**建议定名**，需在拍板清单中单独确认；不采用 `guard T`，避免与 `guard ... else` 的控制流心智混淆。
+**Shared 规范形（v2.1 建议）**：每个类型只有一种 printer 输出形态，保证 TCR 测量与 AI 输出稳定：
+
+- 显式 `shared(readonly) T` / `shared(readonly, weak) T` 文法接受，printer 规范化为 `shared T` / `shared(weak) T`；
+- `shared(atomic) T` 与 `shared Atomic<T>` 等价，printer 统一输出 `shared(atomic) T`；
+- 非规范形可给 info 级提示，不作为错误。
+
+**写 guard 定名（v2.1 建议 `borrow(mut) T`）**，需在拍板清单中单独确认；不采用 `guard T`，避免与 `guard ... else` 的控制流心智混淆。理由：
+
+1. **与 weak 形式一致**：§9 第 2、5 条建议否决 `weak gc` / `weak shared` 前缀，统一为“域词 + 括号参数”；写 guard 同理，否则 `mut` 成为唯一前缀例外。
+2. **两轴视觉分离**：参数模式轴（`own` / `mut` / 默认，管 guard 值本身如何传递）与锁种类轴（读 / 写，管 guard 对 `T` 的权限）正交，可任意组合。`mut g: borrow T`（可原地改写的读 guard 绑定）与 `g: borrow(mut) T`（只读借入的写 guard）语义完全不同；括号把锁种类框在类型内部，`mut g: borrow(mut) T` 的两个 `mut` 不相邻，比 `mut g: mut borrow T` 更难被人和模型混读。拼写只能做到视觉分离，概念混淆仍须由 guard 写权限规则（下条）与诊断兜底。
+3. **可空形态规整**：`borrow(mut)? T` 直接套用 P3；`mut borrow? T` 的 `?` 落在构造器中间。
+4. `mut dyn Trait` 不构成反例：它是栈绑定借用的模式标注，不是存储/引用构造器，保持不动。
+
+**guard 写权限规则（待拍板，与定名同批裁定）**：next/05 §4 未规定“经默认只读借用持有的写 guard 能否写 `T`”。两个候选：
+
+- **候选 A：写 `T` 需对 guard 有 `mut` 权限**（Rust `&RefMut<T>` 只得 `&T` 的类比）。与“参数默认只读借用”总则一致；代价是写入方参数须写 `mut g: borrow(mut) T` 或 `own g: borrow(mut) T`，`g: borrow(mut) T` 作为参数近乎无用（仅可读，却占着写锁）。
+- **候选 B：guard 自带写权限，与借入方式无关**。参数签名更短；代价是参数模式在 guard 上失效，与默认只读借用总则冲突，需在 core/02 增设例外。
+
+建议倾向**候选 A**，并对“只读借入写 guard 却从未写入”给出警告（建议改为 `borrow T` 或调整参数模式）。无论选哪个，写入方都可能出现双 `mut`，这正是选 `borrow(mut)` 拼写的理由之一。
 
 ### 4.3 dyn、闭包与品牌 Arena
 
@@ -218,7 +243,7 @@ shared U 合法要求：
 
 1. `weak` 目前只允许作为 `gc(weak)` 与 `shared(..., weak)` 的构造器参数；`heap(weak) T`、`raw(weak) T`、`handle(weak) T` 等由类型检查器拒绝，独立前缀 `weak gc T` / `weak shared T` 不再使用。
 2. `shared T` / `shared(mode) T` / `shared(mode, weak) T` 继续要求 `Send(T)` 且 `¬ContainsManaged(T)`；参数顺序错误（如 `shared(weak, mutex) T`）是文法/构造器参数错误，不是谓词错误。
-3. `mut borrow T` 与 `borrow T` 是 guard 类型族；`mut` 在这里不构成参数三态，也不允许推广成任意类型的前缀。
+3. `borrow T` 与 `borrow(mut) T` 是 guard 类型族；`mut` 在这里是锁种类参数，不构成参数三态，`borrow` 的参数表只接受 `mut`。（若拍板采用备选 `mut borrow T`，则 `mut` 不允许推广成除 `borrow` / `dyn` 外任意类型的前缀。）
 4. `arena('a) T` 的品牌名义相等、每求值新鲜、调用级实例化、写一次三件套、瘦元素容器禁离宿主等规则原样保留。
 5. `raw T`、`borrow T`、`shared T`、`arena T` 的可空表示尚未全部裁定；**命名迁移只登记形式，不替这些 🔬 选择空位。** `handle T` 不在此列：next/05 C15 已独立拍板内建 null（`idx = -1`），因此 `handle? T` 是语义层拒绝的冗余叠加，不进入类型 AST 的合法组合；`handle T?` 仍表示指向 `Option<T>` 的句柄，与句柄自身空值正交。
 
@@ -254,7 +279,29 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 
 `handle T` / `shared T` 不再是 `TypePath`，原有 `Handle<T>.alloc`、`Shared.new/new_atomic/lock_pair` 不能直接照搬。
 
-**建议方向**：类型构造器不承担值命名空间职责，工厂函数移入明确模块/内建 API 命名空间；类型拼写与库模块路径可以同名但处于不同语法位置。具体路径与兼容别名在迁移计划中单独列出，是批量迁移前的阻塞项，不得留给实现者自由发挥。
+**建议方向**：类型构造器不承担值命名空间职责，工厂函数移入明确模块/内建 API 命名空间；类型拼写与库模块路径可以同名但处于不同语法位置（依赖 P1 的命名空间边界：值命名空间中 `handle` / `shared` 是普通模块路径）。具体路径与兼容别名是批量迁移前的阻塞项，不得留给实现者自由发挥。
+
+**规则（v2.1 建议）**：
+
+1. **带括号参数的构造器没有表达式字面量**：`shared(mutex) T{...}`、`gc(weak) T{...}` 不合法——`shared(mutex)` 在表达式位置与函数调用同形。这类值一律经模块函数构造。
+2. **弱引用只经降级获得**：`gc(weak)` / `shared(..., weak)` 值仅由 `.downgrade()` 产生，不提供直接构造。
+3. **仅 `heap` / `gc` 保留字面量构造**（§6.2），二者是最高频分配形态。
+
+**函数级映射草案**（现行入口取自 next/02、next/03、next/05；N0 须逐条确认并补全签名）：
+
+| 现行 | 建议 | 出处 |
+| :--- | :--- | :--- |
+| `Handle<T>.alloc(v)` | `handle.alloc(v) -> handle T` | next/05 §2.1 |
+| `h.get()` / `h.get_mut()` | 不变；返回 `borrow? T` / `borrow(mut)? T` | next/05 §2.2 |
+| `Shared.new(v)` | `shared.new(v) -> shared T` | next/02 |
+| `Shared.new_mutex(v)` | `shared.new_mutex(v) -> shared(mutex) T` | next/02 |
+| `Shared.new_atomic(v)` | `shared.new_atomic(v) -> shared(atomic) T` | next/02 |
+| `Shared.lock_pair(a, b)` | `shared.lock_pair(a, b)` | next/02 |
+| `WeakShared` 构造 | `s.downgrade() -> shared(mode, weak) T` | next/02 |
+| `w.upgrade()` | 不变；返回 `gc? T` / `shared(mode)? T` | next/03、next/02 |
+| `*Node.from(...)` / `^Node.from(...)` | 待定，不得假定 `heap Node.from(...)` 合法 | next/06 |
+
+`shared(rwlock)` 的构造入口在 next/02 中未见独立工厂，N0 一并补齐。
 
 ### 6.4 空位、ABI 与元数据
 
@@ -291,12 +338,23 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 4. **N3：差分验收并移除旧符号**
    全量测试通过后删除旧记号的 parser/lexer 入口，再开始 C3/C4。
 
+**备选路线（v2.1 建议，跳过 N1 双读）**：项目无外部用户，语料只有规范与 seed_10，双读窗口的兼容词法代码迟早要删。可改为：
+
+1. 迁移前给旧编译器打 git tag，导出全量语料 AST；
+2. 机械脚本一次性改写语料（规范代码块 + seed_10）；
+3. 新编译器重新导出 AST，与 tag 版做结构差分。
+
+差分验收口径（§8.3）不变，省掉一段临时双语法实现。拍板时二选一。
+
 ### 8.2 必测差分用例
 
 - `heap T` / `heap? T` / `heap T?` 三者的 AST 与 ABI；
 - `gc T` / `gc? T` / `gc(weak) T` / `gc(weak)? T` 及非法 `heap(weak)` 等组合拒绝；
 - `handle T` / `handle T?`：内建 null 与 pointee Option 的 AST 区分；`handle? T` 必须被语义层拒绝；null、失效观测规范化与只读接收者行为不因改名漂移；
-- `borrow T` / `mut borrow T` 及其可空返回；
+- `borrow T` / `borrow(mut) T` 及其可空返回；`mut g: borrow T` 与 `g: borrow(mut) T` 的 AST 区分；按拍板的 guard 写权限规则，只读借入写 guard 后写 `T` 的接受/拒绝；
+- `heap T?` / `handle T?` / `gc T?` 误用警告与 fix_recipe；`heap Option<T>` 不告警；`heap dyn Trait?` 被拒；
+- Shared 非规范形（`shared(readonly) T`、`shared Atomic<T>`）的 printer 规范化；
+- 表达式位置 `heap` / `gc` 消歧：同名局部变量的方法调用与构造字面量共存；带括号参数构造器的字面量被拒；
 - Shared 四种 Mode 与全部 `shared(weak)` / `shared(mode, weak)` 组合，含参数顺序错误的拒绝用例；
 - 嵌套良构：`heap gc T`、`gc heap T`、`shared heap T` 能形成递归 AST；`shared heap gc T` 由递归谓词拒绝，诊断包含外层构造器、类型路径和失败谓词；
 - 裸 `dyn`、三态 `dyn`、三轨闭包及函数返回 `B?`；
@@ -310,22 +368,24 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 - 新旧输入映射到等价 AST/语义；不是仅比较替换后的文本；
 - `node src/jenny.ts grammar-check` 通过，checklist 由真值源重新生成；
 - 项目现有标准测试命令全绿；
-- 在 seed_10 上记录 TCR、token 增量与诊断变化；预期 SHR/HCS 收益必须实测，不预先宣称达成。
+- 在 seed_10 上记录 TCR、token 增量与诊断变化；预期 SHR/HCS 收益必须实测，不预先宣称达成；
+- 单列 `heap T?` / `heap? T` 混淆发生率（模型生成样本），作为 P3 第 6 条 lint 的有效性数据。
 
 ---
 
 ## 9. 待拍板清单（含建议）
 
-1. **总方向**：采纳 P1/P2/P6/P7；P1 采用**类型上下文关键字**，不做全局保留；P7 已确认“文法允许递归组合、语义层阻止病态组合”。
+1. **总方向**：采纳 P1/P2/P6/P7；P1 采用**类型上下文关键字**，不做全局保留；P7 已确认“文法允许递归组合、语义层阻止病态组合”。**v2.1 建议**：域词在类型命名空间保留、值命名空间不保留；表达式位置仅 `heap` / `gc` 按“后随类型起始 token”消歧（§3 P1）。
 2. **核心域词与 weak 形式**：`heap` / `gc` / `raw` / `arena` 建议定稿；`box` / `managed` 不采用；弱 GC 引用采纳 **`gc(weak) T` / `gc(weak)? T`**，不采用 `weak gc` / `weak? gc`。
-3. **Handle/guard**：`handle T`、`borrow T` 建议定稿；写 guard 建议 `mut borrow T`，需单独确认。**Handle 内建空值已由 next/05 C15 独立拍板**：不引入 `handle? T`，这不是命名提案重新裁决的未决项。
-4. **Shared**：`shared T`、`shared(mutex) T`、`shared(rwlock) T`、`shared(atomic) T` 及 **`shared(weak) T` / `shared(mode, weak) T`** 建议定稿；`weak` 固定为最后一个参数。
-5. **可空与嵌套规则**：采纳 §3 P3 的“紧邻完整引用构造器”解释及 §5 的递归良构规则；不合法组合由类型检查器拒绝，不为补齐矩阵而发明语义。
-6. **库边界**：`ThreadLocal` / `FiberLocal` 保持泛型，不引入 `tls` / `fls`；其余 §4.4 类型保持不动。
-7. **构造与工厂 API**：确认 §6.2 的值构造映射和 §6.3 的模块/API 方向，并在迁移计划中给出完整函数级映射。
-8. **品牌叙事**：`docs/design/命名.md` 的“`*T` 经线 / `^T` 纬线”双股意象改为域词叙事，或保留为历史典故。
-9. **暂不映射项**：`^in(compact)` 保持未来预案；`*in(arena) fn` 单独立项，不阻塞本次统一。
-10. **迁移时序**：按 §8 在 C3/C4 前完成；旧符号仅存在于 N1–N3 的临时兼容窗口。
+3. **Handle/guard 定名**：`handle T`、`borrow T` 建议定稿。写 guard **v2.1 建议 `borrow(mut) T` / `borrow(mut)? T`**（备选 `mut borrow T`），理由见 §4.2。**Handle 内建空值已由 next/05 C15 独立拍板**：不引入 `handle? T`，这不是命名提案重新裁决的未决项。
+4. **guard 写权限规则（v2.1 新增，与第 3 条同批裁定）**：经默认只读借用持有的写 guard 能否写 `T`。建议**候选 A**——写 `T` 需对 guard 有 `mut` / `own` 权限，与参数默认只读借用总则一致；“只读借入写 guard 却未写入”给警告。候选 B（guard 自带写权限）需在 core/02 增设例外，不推荐。详见 §4.2；裁定结果须回填 next/05 §4。
+5. **Shared**：`shared T`、`shared(mutex) T`、`shared(rwlock) T`、`shared(atomic) T` 及 **`shared(weak) T` / `shared(mode, weak) T`** 建议定稿；`weak` 固定为最后一个参数。**v2.1 建议**：printer 规范形——`readonly` 省略、`shared Atomic<T>` 统一为 `shared(atomic) T`（§4.2）。
+6. **可空与嵌套规则**：采纳 §3 P3 的“紧邻完整引用构造器”解释及 §5 的递归良构规则；不合法组合由类型检查器拒绝，不为补齐矩阵而发明语义。**v2.1 建议**：增设 `heap T?` / `handle T?` / `gc T?` 误用警告与 fix_recipe，N3 实测混淆率（§3 P3 第 6 条）。
+7. **库边界**：`ThreadLocal` / `FiberLocal` 保持泛型，不引入 `tls` / `fls`；其余 §4.4 类型保持不动。
+8. **构造与工厂 API**：确认 §6.2 的值构造映射与 §6.3 规则——带括号参数的构造器无表达式字面量、弱引用只经 `.downgrade()`、仅 `heap` / `gc` 保留字面量；确认 §6.3 函数级映射草案并补齐 `shared(rwlock)` 入口与 next/06 跨域迁移表面。**属 N0 阻塞项，拍板时须定到函数级**。
+9. **品牌叙事**：**v2.1 建议**保留 `docs/design/命名.md` 的“经线 / 纬线”双股意象为历史典故，意象改挂域词（原生堆 / 托管堆），不再绑定 `*` / `^` 符号。
+10. **暂不映射项**：`^in(compact)` 保持未来预案；`*in(arena) fn` 单独立项，不阻塞本次统一。
+11. **迁移时序**：按 §8 在 C3/C4 前完成。**v2.1 建议**在两条路线中二选一：N1 双读窗口，或 tag 版 AST 导出 + 一次性机械改写 + 结构差分（§8.1 备选路线，推荐后者）。
 
 ---
 
