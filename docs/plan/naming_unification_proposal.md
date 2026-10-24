@@ -1,6 +1,6 @@
 # Jenny 类型记号统一提案 v2：存储与引用构造器的关键字化
 
-> **状态**：**已拍板，N0 / N1 完成，下一步 N2**（2026-10-23 初稿；2026-10-24 v2 评审修订；2026-10-24 v2.1 补入拍板建议；**2026-10-24 用户拍板**：§9 全部按建议采纳，第 3 条选 `borrow(mut) T`，第 4 条选候选 A，第 11 条选差分路线）。N2 规范迁移完成前，现行规范记号仍为 `*T` / `^T` / `Handle<T>` 等，见 §10。
+> **状态**：**已拍板，N0 / N1 完成，N2 进行中**（2026-10-23 初稿；2026-10-24 v2 评审修订；2026-10-24 v2.1 补入拍板建议；**2026-10-24 用户拍板**：§9 全部按建议采纳，第 3 条选 `borrow(mut) T`，第 4 条选候选 A，第 11 条选差分路线）。N2 规范迁移完成前，现行规范记号仍为 `*T` / `^T` / `Handle<T>` 等，见 §10。
 > **修订依据**：初稿评审 + Arena 第六轮拍板（品牌参数、瘦指针）+ Handle/Shared/dyn/闭包全量盘点。v2.1 补入：命名空间边界与表达式消歧（P1）、`heap T?` / `handle T?` 误用 lint（P3）、写 guard 候选 `borrow(mut) T` 与 guard 写权限决策项（§4.2、§9 第 4 条）、Shared 规范形（§4.2）、工厂 API 函数级映射草案（§6.3）、迁移路线备选（§8.1）。
 > **迁移时序**：拍板后、编译器 C3/C4 开工前完成；迁移计划见 §8。
 > **关联**：[`./archive/memory_model_volume_plan.md`](./archive/memory_model_volume_plan.md)、[`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md)、[`../design/next/specs/04_arena.md`](../design/next/specs/04_arena.md)、[`../design/命名.md`](../design/命名.md)。
@@ -387,6 +387,7 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 9. **品牌叙事**：保留 `docs/design/命名.md` 的“经线 / 纬线”双股意象为历史典故，意象改挂域词（原生堆 / 托管堆），不再绑定 `*` / `^`；随 N2 修订。
 10. **暂不映射项**：`^in(compact)` 保持未来预案；`*in(arena) fn` 单独立项，不阻塞本次统一。
 11. **迁移时序与路线**：在 C3/C4 前完成；采用**差分路线**（§8.1），不设双读窗口。
+12. **`c` / `weak` 降为上下文关键字（2026-10-24 补充拍板）**：`c` 只在 `import c` 中是关键字；`weak` 只在 `gc(weak)` / `shared(..., weak)` 参数表中是关键字，`.weak()` 方法名因此可解析。§1.2 保留字 54 → 52。执行见 [`./naming_n2_migration_plan.md`](./naming_n2_migration_plan.md)。
 
 ---
 
