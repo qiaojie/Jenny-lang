@@ -1,6 +1,6 @@
 # 对象创建统一提案：`new <类型头> <值>`
 
-> **状态**：**方向已拍板**（2026-10-24，见 §8）；细节项 §7 待拍板。拍板前不改现行规范与编译器。
+> **状态**：**已拍板**（2026-10-24，见 §8，§7 细节按建议采纳）；待联合评审后实施。拍板前不改现行规范与编译器。
 > **动因**：用户评审 surface/03 时指出创建写法混乱、缺少明确动词。现行写法有四种形态：分配字面量 `heap T{...}`、模块函数 `shared.new(v)` / `handle.alloc(v)` / `stack.alloc<T>(n)`、类型静态函数 `Vec.new()` / `BumpArena.new(cap)`、实例方法 `arena.alloc(T{...})`；动词 `new` / `alloc` 混用，`heap` 只能分配 struct。
 > **关联**：[`./dot_path_unification_proposal.md`](./dot_path_unification_proposal.md)（路径分隔符，已拍板未实施）；[`./naming_unification_proposal.md`](./naming_unification_proposal.md) §6.2 / §6.3（本提案取代其中的分配字面量与工厂函数表）。
 
@@ -130,3 +130,4 @@ MVP（core/00 §3.2）的模型是：**`Vec<T>` / `String` 是值**，24B 头部
 2. **形态**：`new <类型头> <值>`，类型头与类型标注同形，不加括号（不采用 `new(heap) T`、`new(shared(mutex)) T` 的嵌套形态）。
 3. **运行期选项**：`level` 等非类型参数放在 `new(...)` 选项括号中，例如 `new(level: 3) shared(mutex) acct`。
 4. **栈动态分配**（用户原话：“就用 new stack，只允许创建大小未知的数组，其他类型要么报错要么警告，你决定吧”）：`new stack [n]T { fill: v }` 取代 `stack.alloc<T>(n)`，结果 `[]T`。按建议同时采纳填充标记 `fill:` 与元素限定 `TrivialCopy`；非数组与非 `TrivialCopy` 元素报错，编译期常量长度给警告（§4.1 第 5 条）。
+5. **§7 细节按建议采纳**（用户 2026-10-24：先把细节按建议定掉，再做联合评审）：① 堆闭包写 `new heap fn[...]`；② `new arena(a)` 中实例 `a` 对应品牌 `'a`；③ 选项一律具名，未知选项报错，新增选项须经提案；④ 取代的工厂函数不保留别名；⑥ 与路径分隔符统一、声明处类型可见、`drop` 语句合并为同一迁移切片。（第 5 条已由本节第 4 条裁定。）

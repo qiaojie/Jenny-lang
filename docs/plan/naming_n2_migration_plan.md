@@ -1,6 +1,6 @@
 # 命名统一 N2：类型文法重写与一次性迁移
 
-> **状态**：**主切片完成**（2026-10-24）；N2.5 良构检查与 lint 待开工。日志 [`../log/2026-10-24_naming_n2.md`](../log/2026-10-24_naming_n2.md)。
+> **状态**：**主切片完成**（2026-10-24）；N2.5 良构检查与 lint 已完成（[`./naming_n25_wellformed_plan.md`](./naming_n25_wellformed_plan.md)）。日志 [`../log/2026-10-24_naming_n2.md`](../log/2026-10-24_naming_n2.md)。
 > **上游**：[`./naming_unification_proposal.md`](./naming_unification_proposal.md) §8.1 N2；N1 基线 tag `pre-naming-unification`（[`./naming_n1_type_term_baseline.md`](./naming_n1_type_term_baseline.md)）。
 > **下游**：N3 差分验收（`tests/naming/run_tests.ts` 第 5 项 + §8.2 用例 + §8.3 指标）。
 
