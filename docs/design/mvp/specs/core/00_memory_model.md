@@ -79,7 +79,7 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 | `str` / `[]T` / 栈闭包 | 16B `{ptr,len}` / 胖指针 | 视图（`IsView`） | 无（Origin 静态溯源） | 【MVP】 |
 | `^T` | 8B 裸指针（域内） | `SharedValue` | 对象头 `root_rc`（非原子，域私有） | 【vNext】 |
 | `weak ^T` | 8B `{entry_idx, gen}` | `TrivialCopy` | 侧表 ABA 代际号 | 【vNext】 |
-| `Handle<T>` | 8B `{idx: i32, gen: i32}` | `TrivialCopy` | 池槽 gen + 读写借阅计数 | 【vNext】 |
+| `Handle<T>` | 8B `{idx: i32, gen: i32}`；`idx = -1` 内建 null；失效观测可内部写回当前槽位 | `TrivialCopy`（含 Handle 特有内建内部可变性） | 池槽 gen + 读写借阅计数 | 【vNext】 |
 | `arena T` | **16B 胖指针** `{ctrl: *ArenaControl, obj: *T}`（自描述借阅，控制块堆置地址稳定、物理回收延迟到域拆解） | `TrivialCopy` | 控制块存活标志（解引用校验，失效 abort 级 panic）+ 域级借阅计数（变异互斥）；静态 Origin 仅用于检查消除优化 🔬 | 【vNext】 |
 | `BorrowGuard<T>` | 指针 + 计数槽位（编译器可知） | `UniqueMove`，`!Copy` | 被借对象的读写借阅计数 | 【vNext】 |
 | `Shared<T, Mode>` | 按 Mode（原子 RC / 锁） | `SharedValue` | 原子计数 / 锁 | 【vNext】（deferred 于 MVP） |
@@ -127,7 +127,7 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 
 静态轨道理性失效率的显式承接层——已落锤部分见修复方案 §7/§8，建议部分见 [04 号推演](../../../next/tests/04_handle_runtime_borrow_dry_run.md)（待拍板项以 🔬 标注，附录 B 第 8 条），本卷固化其内存模型定位：
 
-1. **`Handle<T>`**：8B `{idx, gen}`，索引域级池（🔬 池粒度 = 域级每类型一池——裁定点 2，04 号推演建议，待拍板）；`release` 只做 `gen++`（🔬 逻辑失效 + 同类型槽位复用、物理回收延迟到池销毁——裁定点 1，04 号推演建议写死，待拍板）；`get()`/`get_mut()` 借出视图/守卫，经**读写借阅计数**锁定（读共享写独占，冲突 panic——已落锤）。
+1. **`Handle<T>`**：8B `{idx, gen}`，索引域级池（🔬 池粒度 = 域级每类型一池——裁定点 2，04 号推演建议，待拍板）；`idx = -1` 内建 null，空值与 gen 失效值对用户不可区分，观测失效时规范化当前槽位为 null（C15，已落锤）；副本独立规范化但观测结果一致，内部写回不要求 `mut self`、不改变 `val` 语义、不暴露用户级 `unsafe`；`release` 只做 `gen++`（🔬 逻辑失效 + 同类型槽位复用、物理回收延迟到池销毁——裁定点 1，04 号推演建议写死，待拍板）；空值与失效句柄 `release()` 使用同一 panic；`get()`/`get_mut()` 对二者返回空 guard，有效句柄经**读写借阅计数**锁定（读共享写独占，冲突 panic——已落锤）。
 2. **`BorrowGuard<T>`**：运行期借阅的首等值形态（`UniqueMove`、`!Copy`、`!Send`）；把「`T` 的借阅不确定性」转化为「guard 的所有权确定性」——σ 自动机零扩展，全部出口路径（含 `?`）由级联析构机制解锁。
 3. **panic 级确定性诊断**：锁违约 = abort 级 panic（不可 `catch`，否则 catch 后用悬垂 guard 即 UAF）；定位为诊断机制非安全网——逻辑正确性归用户，误报不可接受，消息携逻辑点位与句柄逻辑值（不用裸地址，保证确定性）。
 4. **显式声明制**：运行期借阅必须显式标记（推荐形态 `rcheck(x, ...)` 围栏带对象清单），逃逸默认警告 + `@safe("安全性申明")` 消除；编译器不做任何静默运行期借阅。
@@ -155,9 +155,9 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 | `bool` / 有限 `enum` | 非法位模式 | 与原类型等大 | 【MVP】 |
 | `String` / `i64` 等满位宽值 | `{ tag: u8, val: T }` 宽带标签 | 按对齐拓宽 | 【MVP】 |
 | `weak ^U`（vNext） | `upgrade() -> ^U?` 代际失配得 `null`；`weak ^U?` 以保留 `entry_idx` 编码 `null`（具体编码待 dry-run 裁定，next/03 §5.1） | 8B | 【vNext】 |
-| `Handle<T>`（vNext） | 句柄本身恒非空；`get()` 失效得 `null`/空 guard | 8B | 【vNext】 |
+| `Handle<T>`（vNext） | **内建 null**：`idx = -1`；gen 失效是未规范化中间态，观测发现失效时将当前槽位规范化为 null；空值与失效值对用户不可区分 | 8B（零膨胀，不再另设 `Handle<T>?`） | 【vNext】 |
 
-空位语义铁律（core/02 §2.4）：不带 `?` 的类型编译期强制非空；访问 `T?` 必须窄化（`if p != null` / `guard ... else` / `?.` / `??`）；窄化区域锁被窄化位置（F8 窄化锁）。
+空位语义铁律（core/02 §2.4）：除 **`Handle<T>` 内建可空**这一显式例外，不带 `?` 的类型编译期强制非空；访问 `T?` 必须窄化（`if p != null` / `guard ... else` / `?.` / `??`）；Handle 的空值比较与支持的可空窄化先执行观测规范化，普通拷贝、赋值、传参和存储不要求立即规范化；窄化区域锁被窄化位置（F8 窄化锁）。Handle 的失效规范化是内建内部可变性，不改变 `val` 语义，也不向用户暴露 `unsafe`。
 
 ## 9. 分层合规与引用关系
 

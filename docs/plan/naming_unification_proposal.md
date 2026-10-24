@@ -78,7 +78,7 @@
 | `heap? T` | `Option<heap T>`——引用值本身可空 | `*T?` |
 | `heap T?` | `heap Option<T>`——引用指向可空值 | `*(T?)` |
 | `gc(weak)? T` | `Option<gc(weak) T>`——弱引用值可空 | `weak ^T?` |
-| `handle? T` | `Option<handle T>` | `Handle<T>?` |
+| `handle T` | 内建 null，不再叠加 Option | `Handle<T>` |
 | `handle T?` | `handle Option<T>`，仅在语义允许时成立 | `Handle<T?>` |
 | `borrow? T` | `Option<borrow T>`，如 `get()` 的失败返回 | `BorrowGuard<T>?` |
 | `arena('a)? T` | `Option<arena('a) T>`——品牌引用值可空 | 新增拼写，语义与空位须另行确认 |
@@ -140,7 +140,7 @@
 
 | 现行 | 提案 | 说明 |
 | :--- | :--- | :--- |
-| `Handle<T>` / `Handle<T>?` | `handle T` / `handle? T` | 句柄恒非空基类型不变；可空句柄空位 🔬 保留 |
+| `Handle<T>` | `handle T` | **内建 null（`idx = -1`）**，不引入 `handle? T`；空值与 gen 失效值观测等价，语义由 next/05 C15 独立拍板 |
 | `BorrowGuard<T>` / `BorrowGuard<T>?` | `borrow T` / `borrow? T` | 读 guard；`UniqueMove/!Send` 不变 |
 | `MutBorrowGuard<T>` / `MutBorrowGuard<T>?` | **`mut borrow T`** / **`mut borrow? T`** | 初稿遗漏的写 guard；`mut` 表示写借阅，不是参数模式 |
 | `Shared<T>` | `shared T` | 默认 `ReadOnly` 不变 |
@@ -220,7 +220,7 @@ shared U 合法要求：
 2. `shared T` / `shared(mode) T` / `shared(mode, weak) T` 继续要求 `Send(T)` 且 `¬ContainsManaged(T)`；参数顺序错误（如 `shared(weak, mutex) T`）是文法/构造器参数错误，不是谓词错误。
 3. `mut borrow T` 与 `borrow T` 是 guard 类型族；`mut` 在这里不构成参数三态，也不允许推广成任意类型的前缀。
 4. `arena('a) T` 的品牌名义相等、每求值新鲜、调用级实例化、写一次三件套、瘦元素容器禁离宿主等规则原样保留。
-5. `raw T`、`handle T`、`borrow T`、`shared T`、`arena T` 的可空表示尚未全部裁定；**命名迁移只登记形式，不替这些 🔬 选择空位。**
+5. `raw T`、`borrow T`、`shared T`、`arena T` 的可空表示尚未全部裁定；**命名迁移只登记形式，不替这些 🔬 选择空位。** `handle T` 不在此列：next/05 C15 已独立拍板内建 null（`idx = -1`），因此 `handle? T` 是语义层拒绝的冗余叠加，不进入类型 AST 的合法组合；`handle T?` 仍表示指向 `Option<T>` 的句柄，与句柄自身空值正交。
 
 ---
 
@@ -295,6 +295,7 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 
 - `heap T` / `heap? T` / `heap T?` 三者的 AST 与 ABI；
 - `gc T` / `gc? T` / `gc(weak) T` / `gc(weak)? T` 及非法 `heap(weak)` 等组合拒绝；
+- `handle T` / `handle T?`：内建 null 与 pointee Option 的 AST 区分；`handle? T` 必须被语义层拒绝；null、失效观测规范化与只读接收者行为不因改名漂移；
 - `borrow T` / `mut borrow T` 及其可空返回；
 - Shared 四种 Mode 与全部 `shared(weak)` / `shared(mode, weak)` 组合，含参数顺序错误的拒绝用例；
 - 嵌套良构：`heap gc T`、`gc heap T`、`shared heap T` 能形成递归 AST；`shared heap gc T` 由递归谓词拒绝，诊断包含外层构造器、类型路径和失败谓词；
@@ -317,7 +318,7 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 
 1. **总方向**：采纳 P1/P2/P6/P7；P1 采用**类型上下文关键字**，不做全局保留；P7 已确认“文法允许递归组合、语义层阻止病态组合”。
 2. **核心域词与 weak 形式**：`heap` / `gc` / `raw` / `arena` 建议定稿；`box` / `managed` 不采用；弱 GC 引用采纳 **`gc(weak) T` / `gc(weak)? T`**，不采用 `weak gc` / `weak? gc`。
-3. **Handle/guard**：`handle T`、`borrow T` 建议定稿；写 guard 建议 `mut borrow T`，需单独确认。
+3. **Handle/guard**：`handle T`、`borrow T` 建议定稿；写 guard 建议 `mut borrow T`，需单独确认。**Handle 内建空值已由 next/05 C15 独立拍板**：不引入 `handle? T`，这不是命名提案重新裁决的未决项。
 4. **Shared**：`shared T`、`shared(mutex) T`、`shared(rwlock) T`、`shared(atomic) T` 及 **`shared(weak) T` / `shared(mode, weak) T`** 建议定稿；`weak` 固定为最后一个参数。
 5. **可空与嵌套规则**：采纳 §3 P3 的“紧邻完整引用构造器”解释及 §5 的递归良构规则；不合法组合由类型检查器拒绝，不为补齐矩阵而发明语义。
 6. **库边界**：`ThreadLocal` / `FiberLocal` 保持泛型，不引入 `tls` / `fls`；其余 §4.4 类型保持不动。
