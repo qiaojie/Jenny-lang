@@ -1,9 +1,10 @@
 # 释放写法统一提案：`drop x` 语句
 
-> **状态**：**已拍板**（2026-10-24，见 §7）；待实施。实施前不改现行规范与编译器。
-> **动因**：释放侧的写法与语义不统一——`drop` 既是用户析构钩子 `pub fn drop(own self)` 又是调用方的 `x.drop()`，定义了钩子后 `x.drop()` 跑完整合成析构还是只跑钩子体未定义；同一个 `drop` 对唯一所有权值是“销毁”、对共享值只能是“放掉一份引用”，规范未写明；`gc T` / `shared` / guard 的显式释放无规定；句柄 `h.release()` 实为“所有副本一起失效”，与引用计数语境下 `release` = “计数减 1”的习惯相反；对无可释放内容的值（`arena T`、`handle T`、切片、`raw T`）写 `drop` 的行为未定义。
-> **关联**：[`./new_expression_proposal.md`](./new_expression_proposal.md)（创建侧 `new`，本提案为对称的释放侧）；[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md)。
-> **A/B/C 取舍**：偏 A——一条定义覆盖全部可释放类型，模型不必按类型记不同的释放动作；B 不变（析构钩子不可直接调用，杜绝二次析构）；C 无关。
+> **状态**：**修订稿 v2**（2026-10-25，按 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md) 处置两轮评审），待用户确认通过实施闸口。原三条已于 2026-10-24 拍板（§9），修订内容见 §10。实施前不改现行规范与编译器。
+> **动因**：释放侧的写法与语义不统一——`drop` 既是用户析构钩子 `pub fn drop(own self)` 又是调用方的 `x.drop()`，定义了钩子后 `x.drop()` 跑完整合成析构还是只跑钩子体未定义；同一个 `drop` 对唯一所有权值是“销毁”、对共享值只能是“放掉一份引用”，规范未写明；`gc T` / `shared` / guard 的显式释放无规定；句柄 `h.release()` 实为“所有副本一起失效”，与引用计数语境下 `release` = “计数减 1”的习惯相反，且失效时池中值何时析构未定义；对无可释放内容的值写 `drop` 的行为未定义；`FiberScope` 依赖“可挂起的异步析构”。
+> **关联**：[`./new_expression_proposal.md`](./new_expression_proposal.md)（对称的创建侧）；[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md)。
+> **A/B/C 取舍**：偏 A——一条定义覆盖全部可释放类型；B 加强（钩子不可直接调用杜绝二次析构，异步析构禁止消除隐式挂起点）；C 无关。
+> **诊断码**：只给诊断名称；码号按修订计划 D10 在注册表建立后分配（`drop` 相关归 `E02xx` 所有权族，`drop(x)` 写法门禁归 `E01xx`）。
 
 ---
 
@@ -17,38 +18,42 @@ val p = new heap Packet { id: 1, ttl: 64 }
 drop p            // 析构 pointee 并释放堆壳；此后 p 不可再用
 ```
 
-释放后发生什么由类型决定，`drop` 本身只表示“这个值我不要了”（与 Rust `drop` 语义一致，见 §6）：
+释放后发生什么由类型决定，`drop` 本身只表示“这个值我不要了”（与 Rust `drop` 语义一致，见 §7）：
 
 | 类型 | `drop x` 的效果 |
 | :--- | :--- |
 | 栈值（`NeedsDrop`）、`Vec`、`SlotBuf` | 完整合成析构：先执行用户 `drop` 钩子体，再按声明逆序析构剩余 `NeedsDrop` 字段 / 元素（core/02 §3.2 两阶段） |
 | `heap T` | 同上，并释放堆壳（core/02 §2.5 第 5 条“消费式解壳”） |
-| `String` | 引用计数减 1，归零才释放 |
+| `String` | 按三态（core/01 §3.2）：RC 堆母串态计数减 1、归零释放；字面量态与 SSO 态为空操作 |
 | `gc T` | 放掉这个词法根（`root_rc--`）；对象可能当场级联释放（无根且单父树），也可能由其他根 / 父槽位继续持有，或留给 GC |
 | `shared(mode) T` | `strong_rc--`；归零析构 `T`，`strong_rc` 与 `weak_rc` 皆归零才释放整块 |
-| `shared(mode, weak) T` | `weak_rc--` |
+| `shared(mode, weak) T` | `weak_rc--`（它是 `SharedValue`，持有计数；与之相对，`gc(weak) T` 是 `TrivialCopy`，靠侧表代际号、不计数，故 `drop` 报错，见 §4） |
 | guard（`borrow T` / `borrow(mut) T`） | 提前解锁（读计数 −1 / 写锁复位） |
 | `BumpArena` | 整域销毁：第 0 步存活标志失效，再按三步析构序（next/04 §2） |
 
-## 2. 文法
+## 2. 文法与前提
 
 ```ebnf
-DropStmt = "drop" , Ident ;
+DropStmt = "drop" , PostfixExpr ;          (* 语义阶段只接受局部绑定名与 self *)
 ```
 
-- **`drop` 为上下文关键字**：仅在语句开头且后随标识符时生效（与 `new`、`heap`、`weak`、`c` 同理，AGENTS.md §4 第 11 条）；其他位置 `drop` 仍可作普通标识符。
-- **操作数只能是局部绑定名**（含 `self`，限 `own self` 方法内）。字段、元组组件、数组元素是结构性活位置，单独释放会留下空洞，按 core/02 §3.3 报 `E0214`；要提前释放字段，在 `drop` 钩子体外不允许，需整体释放宿主或改用 `T?` 字段配合 `.take()`。
-- **所有权前提沿用 core/02**：只能 `drop` 自己拥有且处于 `Alive` 的绑定。默认只读形参、`mut` 形参不拥有值，`drop` 报现有的所有权诊断；冻结中的宿主报 `E0202`；已 Moved 的绑定报 `E0201`。
+- **`drop` 为上下文关键字**：仅在语句开头且后随表达式起始 Token（非 `(`）时生效（与 `new`、`heap`、`weak`、`c` 同理，AGENTS.md §4 第 11 条）；其他位置 `drop` 仍可作普通标识符。`drop(x)` 函数调用形态见 §3。
+- **操作数只能是局部绑定名或 `self`**：文法接受 `PostfixExpr`，以便对字段给出针对性诊断——字段、元组组件、数组元素是结构性活位置，单独释放会留下空洞，报 `E0214`（core/02 §3.3）；要提前释放字段，在钩子外不允许，需整体释放宿主或改用 `T?` 字段配合 `.take()`。
+- **所有权前提沿用 core/02**：只能 `drop` 自己拥有且处于 `Alive` 的绑定。默认只读形参、`mut` 形参不拥有值，报现有所有权诊断；冻结中的宿主报 `E0202`；已 Moved 的绑定报 `E0201`。
+- **`self`**：`own self` 方法内允许 `drop self`，之后 `self` 为 Moved；**析构钩子 `pub fn drop(own self)` 体内禁止 `drop self`**，报 `DROP_SELF_IN_DROP_HOOK`——钩子体内再执行 `self` 的出口动作即再次调用钩子，递归且二次析构。钩子体内可以 `drop` 已经 `own self.f` 移出的局部字段值（core/02 §3.3 豁免 (a)）。
+- **运行期借用中的 `drop`**：对处于 `rcheck` 围栏借出状态的对象写 `drop`，按 next/05 已登记规则处理——词法可判的冲突编译报错，动态别名冲突运行期 trap；不只做 σ 迁移。
 
-## 3. 析构钩子不可直接调用
+## 3. 析构钩子不可直接调用；`drop(x)` 写法门禁
 
 - 用户定义的 `pub fn drop(own self) -> void` 仅作为析构钩子，由编译器在作用域出口与 `drop x` 处调用。
-- **直接调用 `x.drop()` 报错** `E0117_DIRECT_DROP_HOOK_CALL`，fix_recipe：改写 `drop x`。理由：直接调用只会执行钩子体，剩余字段不析构（泄漏），且绕过 σ 状态迁移可能导致二次析构（Rust 同类规则 E0040）。
-- 搜 `new ` 可找到全部创建，搜 `drop ` 可找到全部提前释放。
+- **直接调用 `x.drop()` 报错** `DIRECT_DROP_HOOK_CALL`。理由：直接调用只会执行钩子体，剩余字段不析构（泄漏），且绕过 σ 状态迁移可能导致二次析构（Rust 同类规则 E0040）。
+- **fix_recipe 只在 `drop x` 前提满足时给出**“改写 `drop x`”：`x` 是字段时引导整体释放宿主（否则会落入 `E0214`）；`x` 是默认只读或 `mut` 形参时引导调整参数模式为 `own`（否则会落入所有权错误）。
+- **`drop(x)` 函数调用形态**（Rust 习惯）报门禁诊断 `FORBIDDEN_FN_STYLE_DROP`（`E01xx`，与 `E0101`–`E0103`、`E0107` 同族；修订计划 D11），提示改写 `drop x`。用户自定义名为 `drop` 的自由函数不在此列（名字解析命中用户函数时按普通调用）。
+- 搜 `new ` 可找到全部显式域对象创建，搜 `drop ` 可找到全部提前释放。
 
 ## 4. 无可释放内容的值：报错并指向正确写法
 
-`E0116_DROP_NOTHING_TO_RELEASE`：对 `TrivialCopy` 值或视图写 `drop` 没有任何效果，基本都是误以为能释放背后的对象，故报错：
+`DROP_NOTHING_TO_RELEASE`：对 `TrivialCopy` 值或视图写 `drop` 没有任何效果，基本都是误以为能释放背后的对象，故报错：
 
 | 写法 | 诊断提示 |
 | :--- | :--- |
@@ -59,18 +64,68 @@ DropStmt = "drop" , Ident ;
 | `drop w`（`gc(weak) T`） | 弱引用不持有对象，无需释放 |
 | `drop n`（标量、纯标量 struct） | 平凡值无需释放 |
 
-## 5. 句柄失效：`h.release()` 改名为 `h.invalidate()`
+## 5. 句柄：`h.invalidate()` 与池中值的精确一次析构
 
-- 语义不变（next/05 §2.2，🔬 附录 A-1 / A-3 仍待拍板）：只做 gen++ 逻辑失效，**所有副本一起失效**，槽位入同类型 freelist，物理回收延迟到池销毁。
-- 改名理由：`release` 在引用计数语境中指“计数减 1”，与“全体失效”相反；`invalidate` 准确描述逻辑失效且不暗示内存当场归还。
-- 保留方法形态而不用 `drop`：它作用于池中对象，而非结束某个绑定的所有权；句柄本身是 `TrivialCopy`，`drop h` 按 §4 报错。
-- 相关诊断名（`HANDLE_STALE_RELEASE` 等，next/05 §2.2）随之改为 `HANDLE_STALE_INVALIDATE` 或统一的 invalid-handle 定名，码族仍留 vNext 定夺。
+### 5.1 改名
 
-### 5.1 取出类方法不属释放
+`h.release()` 改名为 `h.invalidate()`：`release` 在引用计数语境中指“计数减 1”，与“所有副本一起失效”相反；`invalidate` 准确描述逻辑失效且不暗示内存当场归还。保留方法形态而不用 `drop`：它作用于池中对象，而非结束某个绑定；句柄本身是 `TrivialCopy`，`drop h` 按 §4 报错。
 
-`opt.take()`、`buf.take(idx)`、`v.pop()` 把值取出交给调用方，取出的值随后按其绑定的作用域规则释放。保留原名，规范中明确划归“取出”，与释放区分。
+### 5.2 池是值的拥有者
 
-## 6. 命名依据
+`new handle own v` 把 `v` 移入池槽，**池拥有槽中的 `T`**。`invalidate` 的完整协议（写入 next/05 §2.2）：
+
+1. **校验**：先空值 / gen 校验，后锁校验（next/05 §2.2 校验次序，附录 A-3）；空句柄或 gen 失配、锁定期调用分别 panic（诊断名沿 next/05，`HANDLE_STALE_RELEASE` 改为 `HANDLE_STALE_INVALIDATE`）；
+2. **进入 `Invalidating`**：gen++，此后任何副本的 `get()` / `get_mut()` 得 `null`，且阻止析构期间重入；
+3. **完整合成析构旧 `T`**：执行 `T` 的钩子与字段析构；`T` 含 `gc` 字段时按 next/03 做堆内边移除与写屏障；`T` 含 `heap` 字段时随之释放；
+4. **清空槽位**，然后才把槽位放入同类型 freelist；
+5. **池销毁**：只析构仍 occupied 的槽；freelist 中的槽已在第 3 步析构过，不得再次析构。
+
+由此保证每个池中值**恰好析构一次**。物理内存仍延迟到池销毁时回收（next/05 附录 A-1 不变）；“同类型复用”的论证不变。
+
+### 5.3 取出类方法不属释放
+
+`opt.take()`、`buf.take(idx)`、`v.pop()` 把值取出交给调用方，取出的值随后按其绑定的作用域规则释放。保留原名，规范中明确划归“取出”。
+
+## 6. 同步析构公理：语言中不存在异步析构（L0）
+
+> 用户 2026-10-25：“异步析构的类型听上去是个危险的特性，是否应该完全禁止？”——裁定完全禁止。
+
+### 6.1 公理
+
+**所有析构动作同步完成，不含挂起点。** 作用域出口、`drop x`、取消步进中的 LIFO 析构（next/02 §1.4 第 2 步）都不会在 `}` 或 `drop` 处挂起。
+
+- 析构钩子不得为 `async`，钩子体内不得出现 `.await`，违者报 `ASYNC_DROP_FORBIDDEN`；
+- 某类资源的清理确需等待（汇合子任务、刷写远端）时，必须暴露为**显式可 `.await` 的 API**，由调用方在写出的挂起点完成，不得藏进析构。
+
+理由：异步析构让作用域结束处出现看不见的挂起点——违背“挂起必须写 `.await`”的显式挂起原则，使以 `.await` 为锚点的静态检查（`E0705` 持锁跨挂起、`E0712` 帧视图跨挂起）漏检；值在同步上下文死亡时只能阻塞或拒绝，后者要求“含异步析构”属性传染所有容器与字段；析构等待中再遇取消需要额外中间状态（next/02 附录 B-2）。
+
+### 6.2 `FiberScope` 改为作用域函数形态
+
+现行 next/02 §4 的 `FiberScope` 是可持有的值，离开作用域时“可挂起地”等待子任务（§1.4 第 3 条）。改为：
+
+```jenny
+import std.fiber
+
+async fn process_all(own pkts: Vec<heap Packet>) -> void ! TaskError {
+    val config: Config = load_config()
+    fiber.scope(fn(mut s: FiberScope) -> void {
+        for own p in own pkts {
+            s.spawn_local(fn[own p]() -> void { handle(own p, config) })   // 可借用父帧的 config
+        }
+    }).await?                     // 汇合点：显式、看得见
+    return
+}
+```
+
+- **汇合点是写出来的 `.await`**：`fiber.scope(...)` 在闭包体执行完、全部子任务结束后才返回；挂起发生在该 `.await`，现有跨挂起检查直接适用。
+- **`FiberScope` 不可持有**：它只以借用形参 `mut s` 出现在作用域函数的闭包里，无公开构造，不能 `own`、存入字段或返回；“`drop` 一个 scope”不再可能。
+- **借用父帧仍然安全**：被借用的父帧局部（如 `config`）活得比 `fiber.scope(...)` 调用更久，子任务对其借用有词法保证——这正是原 `FiberScope` 要提供的能力。
+- **汇合策略**：`join_all`（任一失败即取消其余并抛首个错误）、`race_first`、`settle_all` 改为作用域函数的变体（候选 `fiber.scope` / `fiber.scope_race` / `fiber.scope_settle`），具体 API 在修订 next/02 时给出。
+- **取消路径**：持有作用域调用的帧被取消时，作用域函数的帧按 next/02 §1.4 两阶段取消协议先取消子任务、再等待其终止——这是运行时取消协议的一部分，不是某个值的析构。next/02 附录 B-2 随之缩小为“被取消的作用域调用如何等待子任务”，不再涉及值的析构与类型传染。
+- 不需要新语法：只用现有闭包、借用形参与 `.await`（与 Kotlin `coroutineScope { }`、Swift `withTaskGroup`、Trio nursery 同一模式）。
+- 顺带修正 next/02 §10 正例 1：`scope: FiberScope` 为默认只读形参却调用 `mut self` 方法 `spawn_parallel`，属规范缺陷，随本形态消失。
+
+## 7. 命名依据
 
 | 语言 | 动词 | 释放的是什么 | 不采用的原因 |
 | :--- | :--- | :--- | :--- |
@@ -80,29 +135,51 @@ DropStmt = "drop" , Ident ;
 
 Jenny 与 Rust 的差别只在形态：用语句 `drop x` 而非函数 `drop(x)`，以与 `new` 对称、便于搜索。
 
-## 7. 拍板结论（2026-10-24，用户裁定）
-
-> 用户原话：“好的，三条都按你的建议来”。
-
-1. **显式释放写成语句 `drop x`**，定义为“提前执行作用域出口动作”；用户 `drop` 钩子不可直接调用，`x.drop()` 报错（§3）。
-2. **句柄 `h.release()` 改名为 `h.invalidate()`**（§5）。
-3. **对无可释放内容的值写 `drop` 报错**，提示指向正确写法（§4）。
-
-## 8. 影响面与实施
+## 8. 影响面、L0 推演与实施
 
 | 对象 | 改动 |
 | :--- | :--- |
 | next/00 | 附录 A 增 `DropStmt`；§1.2 上下文关键字段落增 `drop` |
-| core/02 | §2.5 第 5 条、§3.2 末条改为 `drop x` 与钩子不可直接调用；示例 `p.drop()` → `drop p` |
-| core/00 | §3.2 矩阵“计数机制”列与 §1 域表中 `take` / `release` 措辞；§9.2 释放写法 |
-| surface/03 | §1.1 “`p.drop()` 提前销毁” → `drop p`；新增“释放与取出”小节汇总 §1 / §4 / §5.1 |
-| next/03 | `gc T` 的 `drop` 语义（§1 表）写入生命周期章节 |
-| next/02 | `shared` / 弱引用的 `drop` 语义写入 §6 |
+| core/02 | §2.5 第 5 条、§3.2 末条改为 `drop x`、钩子不可直接调用、钩子内禁止 `drop self`；§3.2 增同步析构公理；示例 `p.drop()` → `drop p` |
+| core/00 | §1 域表与 §3.2 矩阵 `take` / `release` 措辞；§6 正文 `release` → `invalidate`；§9 释放写法 |
+| core/01 | §3.2 `String` 三态的 `drop` 行为 |
+| surface/03 | §1.1 “`p.drop()` 提前销毁” → `drop p`；新增“释放与取出”小节 |
+| next/02 | §1.4 第 3 条删除“异步析构”；§4 `FiberScope` 改作用域函数形态；附录 B-2 缩小；`shared` / 弱引用的 `drop` 语义写入 §6；§10 正例 1 改写 |
+| next/03 | `gc T` 的 `drop` 语义写入生命周期章节；池载荷含 `gc` 字段时的边移除 |
 | next/04 | §2 `BumpArena` 显式 `drop`；`v.drop()` 容器提前释放措辞 |
-| next/05 | `release` → `invalidate`（§2.2、附录 A、诊断名）；guard 的 `drop` 语义写入 §4 |
-| 编译器 | `DropStmt` 解析与 σ 迁移（与作用域出口共用析构织入）；`E0116` / `E0117`；ownership_checker 现有 `.drop()` 处理改为语句 |
+| next/05 | `release` → `invalidate`（§2.2、附录 A、诊断名）；§2.2 写入 §5.2 精确一次析构协议；guard 的 `drop` 语义写入 §4；`rcheck` 借出中的 `drop` |
+| 编译器 | `DropStmt` 解析与 σ 迁移（与作用域出口共用析构织入）；ownership_checker 现有 `.drop()` 处理改为语句；§2–§4、§6.1 诊断；`drop(x)` 门禁 |
 | 语料 | 编译器测试语料 5 处 `.drop()`；seed_10 无 |
 
-**码号**：`E0116_DROP_NOTHING_TO_RELEASE`、`E0117_DIRECT_DROP_HOOK_CALL`，已核对未被占用（`E0110`–`E0115` 已由路径分隔符、声明处类型可见、`new stack` 预留），随诊断码注册表（审计 🟠-1）一并登记。
+**L0 纸面推演（落地前必须完成，AGENTS.md §3.2 第 3 条）**：
 
-**时序**：与路径分隔符统一、`new` 表达式、声明处类型可见合并为同一迁移切片（建议，见 [`./new_expression_proposal.md`](./new_expression_proposal.md) §7 第 6 条）。
+1. `drop x` 与作用域出口动作的同一性，含 φ-Join（一支 `drop`、另一支不 `drop`）、循环内 `drop`、`?` 出口；
+2. 钩子内 `drop self` 的拒绝与 `own self.f` 豁免的边界；
+3. 池的 `invalidate` 协议：重入 `get`、析构期 panic、freelist 复用、池销毁，析构恰好一次；
+4. `new` 消费式解壳（`new shared own raw`）后旧壳恰好释放一次；
+5. 同步析构公理与 `FiberScope` 作用域函数形态在取消路径下的行为（next/02 §1.4）；
+6. `rcheck` 借出期间的 `drop`。
+
+**时序**：与路径分隔符统一、`new` 表达式、声明处类型可见合并为同一迁移切片。
+
+## 9. 拍板结论（2026-10-24，用户裁定）
+
+> 用户原话：“好的，三条都按你的建议来”。
+
+1. **显式释放写成语句 `drop x`**，定义为“提前执行作用域出口动作”；用户 `drop` 钩子不可直接调用，`x.drop()` 报错。
+2. **句柄 `h.release()` 改名为 `h.invalidate()`**。
+3. **对无可释放内容的值写 `drop` 报错**，提示指向正确写法。
+
+## 10. 修订记录
+
+**v2（2026-10-25）**，依据修订计划（D1–D11 用户 2026-10-25 “其他建议都没有问题”；异步析构完全禁止与 `FiberScope` 作用域函数形态用户 2026-10-25 “同意”）：
+
+- 钩子内禁止 `drop self`（`DROP_SELF_IN_DROP_HOOK`），文法改为 `"drop" , PostfixExpr` 并接受 `self`（评审 B3 / 自评 🔴-2、🟡-2）；
+- 新增 §5.2 池中值精确一次析构协议（B4）；
+- 新增 §6 同步析构公理与 `FiberScope` 作用域函数形态，取代原“拒绝 `drop` 异步析构类型”的处置（B6，用户 2026-10-25 升级为完全禁止）；
+- `String` 的 `drop` 按三态展开（N3）；`DIRECT_DROP_HOOK_CALL` 的 fix_recipe 有条件给出，`rcheck` 借出中的 `drop` 纳入 next/05 冲突规则（N4）；
+- `drop(x)` 写法门禁 `FORBIDDEN_FN_STYLE_DROP`（D11）；
+- 写明 `shared(mode, weak)` 可 `drop` 而 `gc(weak)` 报错的理由（🟡-7）；
+- 新增 L0 推演清单（🟠-7）；影响面补 core/00 §6、core/01、next/02（N6）；
+- §2 两条补充规则（操作数限局部绑定名与 `self`；只能 `drop` 拥有且 `Alive` 的绑定）经用户独立评审 §5 第 3 条核验成立，视为确认；
+- 诊断只给名称，码号待注册表（D10）。
