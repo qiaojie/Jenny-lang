@@ -20,7 +20,7 @@
 | 领域服务层（业务显式 + 基础设施截断） | `T ! (BizError \| AnyError)` | 调用方必须显式关心 `BizError`；实现内部任何底层错误经 `?` 自动截断吸收进 `AnyError` | 核心领域服务、跨模块边界 |
 | 顶层应用 / 入口（全截断） | `T!`（`T ! AnyError` 简写） | 自动吸收调用链上任意错误 | CLI 入口 `main() -> void!`、业务编排、测试函数 |
 
-**类型修饰符结合优先级**：前缀内存轨道修饰符（`*`、`[]`）结合优先级严格高于后缀 `?` 与 `!`：`*User?` ≡ `(*User)?`，`*Buffer ! IoError` ≡ `(*Buffer) ! IoError`。
+**类型修饰符结合规则**（2026-10-24 命名统一提案 P3 修订）：可空 `?` 挂在紧邻的完整引用构造器上——`heap? User` ≡ `Option<heap User>`（引用本身可空），`heap User?` ≡ `heap Option<User>`（指向可空值）；切片 `[]T?` 的 `?` 属于元素类型。错误通道 `!` 的结合优先级低于全部类型构造：`heap Buffer ! IoError` ≡ `(heap Buffer) ! IoError`；函数类型 `fn(A) -> B?` 的 `?` 属于返回类型。
 
 ### 1.1 `pub error` 一等公民与 64 位复合错误码
 
@@ -66,17 +66,17 @@ pub error IoError {
 
 旧设计的三阶 SPO（Tier-2 纤程局部暂存环 / Tier-3 托管装箱）已被推演证明存在槽位生命周期协议缺口（S2-GAP-2：环形覆写导致载荷串台与双重释放）。MVP 采取最保守切片：
 
-- **变体载荷参数总字节数 ≤ 8B**：编译器按位域打包进 `payload: i64`（如 `(line << 32) | col`；`*T` 实参存 8B 指针），解构与格式化直接移位掩码提取，零堆分配；
+- **变体载荷参数总字节数 ≤ 8B**：编译器按位域打包进 `payload: i64`（如 `(line << 32) | col`；`heap T` 实参存 8B 指针），解构与格式化直接移位掩码提取，零堆分配；
 - **载荷 > 8B 直接编译错误**：报 `E0217_PAYLOAD_TIER_UNSUPPORTED`（"暂不支持：载荷 X 字节 > 8B，请收标量化或改为返回结构体"），附 fix_recipe 引导改写（多字段收标量 / 分离查询通道 / 调用方预供缓冲）。**严禁静默降级**到任何 Tier-2 机制——Tier-2 回归时必须以 S2-PATCH-2（槽位所有权绑定错误值、满槽溢出）为前置约束重新设计（附录 B）；
 - 推论：`String`（16B）不能作为错误载荷——需携带文本上下文时，载荷存错误码/偏移量等标量，文本由 `format()` 覆写或日志通道承载。
-- **parent 变体（2026-10-22 落地）**：变体声明 `parent` 字段时，`payload` = `*ErrorNode`（8B，仍合规 Tier-1，`E -> AnyError` 零指令转型不变）；节点布局 `{ scalars: 8B, parent: AnyError }`（24B），节点内兄弟标量仍 ≤8B（超限仍 `E0217`）；`parent` 字段不计入兄弟标量的 8B 限额；无 parent 变体布局不变——热路径零分配由结构保证。
+- **parent 变体（2026-10-22 落地）**：变体声明 `parent` 字段时，`payload` = `heap ErrorNode`（8B，仍合规 Tier-1，`E -> AnyError` 零指令转型不变）；节点布局 `{ scalars: 8B, parent: AnyError }`（24B），节点内兄弟标量仍 ≤8B（超限仍 `E0217`）；`parent` 字段不计入兄弟标量的 8B 限额；无 parent 变体布局不变——热路径零分配由结构保证。
 
 ### 2.3 载荷所有权与安全铁律
 
-- **禁视图入载荷（`E0203_VIEW_STRUCT_ESCAPE` 错误变体）**：变体载荷严禁包含 `IsView` 类型（`str`、`[]T`、含视图字段的 struct），强制使用拥有所有权的标量、`*T`；错误跨越任意多层栈帧冒泡后不得存在悬垂指针（此条为 L0 公理，不因 Tier 扩展而放松）；
-- **own 移动装入、捕获后自动析构**：`raise MyError.Failed(pkt)` 以 `own` 移动语义装入载荷（冒泡全程零拷贝）；错误在 `catch` 分支处理完毕（且未重新 `raise`）时，编译器依据 `__jn_error_registry[code].drop_payload_fn` 自动释放未移出的 `*T` 载荷，零泄漏；
-- **载荷绑定的双态**：`if err is IoError.SyntaxError(line, col)` 解包出的标量载荷按值拷贝绑定；对 `*T` 等 `NeedsDrop` 载荷，无标记的解包绑定是**借用绑定**（core/02 §4.6 三禁忌）；需要接管时写 **`own` 标记的消费型模式绑定**——`if err is IoError.Failed(own pkt)`，`pkt` 获得完整所有权（可移交、可逃逸），合法前提是该位置的值本身可消费（`catch` 的 `err` 由处理方持有，合法）；转交后 `catch` 出口不再自动析构该载荷。
-- **载荷槽清零（2026-10-22 F4 修订）**：`*T` 载荷被 `own` 解包时，错误值的载荷槽**物理清零**（i64 置 0）；`drop_payload_fn` 与 `format()` 对空槽按「载荷已取」处理；re-raise 携空槽合法——`own` 解包后 `raise err` 不会在下层 `catch` 触发二次释放（`*T` 载荷的非空性使全零可用，与 core/02 §2.4 空位规则同源）。
+- **禁视图入载荷（`E0203_VIEW_STRUCT_ESCAPE` 错误变体）**：变体载荷严禁包含 `IsView` 类型（`str`、`[]T`、含视图字段的 struct），强制使用拥有所有权的标量、`heap T`；错误跨越任意多层栈帧冒泡后不得存在悬垂指针（此条为 L0 公理，不因 Tier 扩展而放松）；
+- **own 移动装入、捕获后自动析构**：`raise MyError.Failed(pkt)` 以 `own` 移动语义装入载荷（冒泡全程零拷贝）；错误在 `catch` 分支处理完毕（且未重新 `raise`）时，编译器依据 `__jn_error_registry[code].drop_payload_fn` 自动释放未移出的 `heap T` 载荷，零泄漏；
+- **载荷绑定的双态**：`if err is IoError.SyntaxError(line, col)` 解包出的标量载荷按值拷贝绑定；对 `heap T` 等 `NeedsDrop` 载荷，无标记的解包绑定是**借用绑定**（core/02 §4.6 三禁忌）；需要接管时写 **`own` 标记的消费型模式绑定**——`if err is IoError.Failed(own pkt)`，`pkt` 获得完整所有权（可移交、可逃逸），合法前提是该位置的值本身可消费（`catch` 的 `err` 由处理方持有，合法）；转交后 `catch` 出口不再自动析构该载荷。
+- **载荷槽清零（2026-10-22 F4 修订）**：`heap T` 载荷被 `own` 解包时，错误值的载荷槽**物理清零**（i64 置 0）；`drop_payload_fn` 与 `format()` 对空槽按「载荷已取」处理；re-raise 携空槽合法——`own` 解包后 `raise err` 不会在下层 `catch` 触发二次释放（`heap T` 载荷的非空性使全零可用，与 core/02 §2.4 空位规则同源）。
 
 ### 2.4 具名错误 parent 链（2026-10-22 落地）
 
@@ -87,7 +87,7 @@ pub error IoError {
 3. **`into_parent(own self) -> AnyError`**（编译器合成方法族新增）：**拆链的唯一合法通道**——消费外层错误，把节点内 16B parent 原样移进返回寄存器并释放节点壳（零额外指令），供中间层「拆掉自己这层壳、透传原因」（链可缩短，不单调增长）。只读看一层用 `is` 借用匹配；只读按值返回 parent 会复制载荷指针成双所有者，**不提供**。由编译器合成是因为节点布局为编译器私有知识，用户代码无合法途径进入节点。
 4. **`format()`**：沿链从外到内打印每层变体名 + 标量；空槽按「载荷已取」渲染（§2.3）；文案细节留 C4 实现时定。`ErrorTrace` 回归时与 parent 链在 `format()` 汇合打印，两者正交（附录 B）。
 5. **effect**：节点分配只发生在显式 `raise ... parent:` 一次，`AllocNative` 按推导事实出现在该 `raise` 的推导集，不进签名（§5.1 兼容）。
-6. **GC 衔接（I2）**：含 `parent` 变体的错误类型传递性含 `AnyError`（其载荷可能是 `^T`）→ 该错误类型 `GcTrace = true`；`catch` 持有的此类错误值按复合根登记，节点内 `AnyError` 载荷纳入 `trace_fn` 穿透；vNext 03 §7 错误载荷段与 dry-run 场景 5 须扩展覆盖。
+6. **GC 衔接（I2）**：含 `parent` 变体的错误类型传递性含 `AnyError`（其载荷可能是 `gc T`）→ 该错误类型 `GcTrace = true`；`catch` 持有的此类错误值按复合根登记，节点内 `AnyError` 载荷纳入 `trace_fn` 穿透；vNext 03 §7 错误载荷段与 dry-run 场景 5 须扩展覆盖。
 
 ---
 
@@ -303,5 +303,5 @@ res catch err {
 - **`ErrorTrace`（因果轨迹环）**：回归前置约束 = S2-PATCH-11（第 0 帧根因帧钉住、深度饱和语义）；`format_with_trace` 与调用栈查询 API 随其回归；与 parent 链（§2.4）正交，回归时两者在 `format()` 汇合打印；
 - **`Sync` 与并发诊断**：回归时按三层架构接入——编译期持锁区间分析 + 锁序警告 → `DeterministicSim` 确定性调度枚举死锁反例 → 运行期等待图兜底，全层 `--ai-json` 结构化输出；`mask [Sync]` 的守卫零逃逸义务（旧 E0709）届时重审；
 - **动态缝（`dyn` / dylib / 宿主回调）**：effect 双通道裁定——静态可推导部分编译期闭合，动态缝走运行期强制（加载期 manifest 校验 + PAL mediation 点），不违反 L0 铁律；里氏契约诊断（E0506–E0509）随 `dyn` 回归重审；
-- **`^T` 载荷与跨域传播**：`^T` 入错误载荷（旧 Tier-1 4B 句柄）与跨堆域错误汇聚（S2-PATCH-8 / 旧 E0704）随 GC 计划（`gc_redesign_validation_plan.md`）回归，届时载荷 ABI 单列评审；
-- **`E0213`（`drop` 副作用禁区）**：随并发/`^T` 回归一并重定。
+- **`gc T` 载荷与跨域传播**：`gc T` 入错误载荷（旧 Tier-1 4B 句柄）与跨堆域错误汇聚（S2-PATCH-8 / 旧 E0704）随 GC 计划（`gc_redesign_validation_plan.md`）回归，届时载荷 ABI 单列评审；
+- **`E0213`（`drop` 副作用禁区）**：随并发/`gc T` 回归一并重定。

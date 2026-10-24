@@ -2,7 +2,7 @@
 // coverage_table —— 附录 A 产生式覆盖表（C1.3/C1.4 共用数据模块）
 // 每条非词法产生式至少一个可解析正例片段（A.8 词法元素由 tests/lexer 覆盖）。
 // 包装器：M = 模块文件；FN = fn 体语句；EX = val 绑定右侧表达式。
-// 注意：`c` 是 §1.2 保留关键字（import c），不可用作标识符。
+// 注意：`c` / `weak` 自 2026-10-24 起是上下文关键字（next/00 §1.2），可作普通标识符。
 // ============================================================================
 
 const M = (body: string) => `module t\n${body}\n`;
@@ -49,8 +49,13 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["TypeParam", M(`fn f<T>(x: T) {}`)],
   ["TraitBounds", M(`trait A {\n  type T: Clone + Send + Sync\n}`)],
   ["TypeExpr", M(`fn f(x: i64?) {}`)],
-  ["BaseType", M(`fn f(a: *i64, b: *in(arena) Node, cc: ^Node, d: weak ^Node, e: [4]i64, f: []i64, g: dyn Show, h: mut dyn Show, i: *dyn Show, t: (i64, bool), cb: *fn(i64) -> i64, sf: fn(i64) -> i64?, p: Iterator.Item) {}`)],
+  ["BaseType", M(`fn f(a: heap i64, b: arena Node, cc: gc Node, d: gc(weak) Node, e: [4]i64, f: []i64, g: dyn Show, h: mut dyn Show, i: heap dyn Show, t: (i64, bool), cb: heap fn(i64) -> i64, sf: fn(i64) -> i64?, p: Iterator.Item) {}`)],
+  ["RefCtor", M(`fn f(a: heap i64, b: gc(weak) Node, c: raw u8, d: arena('a) Node, e: handle Node, g: borrow(mut) Node, h: shared(mutex) Node) {}`)],
+  ["SharedArgs", M(`fn f(a: shared(rwlock, weak) Node, b: shared(weak) Node) {}`)],
+  ["SharedMode", M(`fn f(a: shared(readonly) Node, b: shared(atomic) i64) {}`)],
   ["TypePath", M(`fn f(v: std::vec::Vec<i64>) {}`)],
+  ["TypeArgList", M(`fn f(m: HashMap<String, Vec<Vec<i64>>>) {}`)],
+  ["TypeArg", M(`fn f(mut a: BumpArena<'a>, n: arena('a) Node) {}`)],
   ["TypeList", M(`fn f(v: Vec<(i64, bool), String>) {}`)],
   ["ScalarType", M(`fn f(a: i8, b: u128, cc: f64, d: bool, e: char, s: str, g: String, h: literal) -> void {}`)],
   // ---- A.5 语句与控制流
@@ -91,7 +96,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["AddExpr", EX(`a + b - cc`)],
   ["MulExpr", EX(`a * b / cc % d`)],
   ["UnaryExpr", EX(`-x + !flag + ~bits + own x`)],
-  ["AllocLiteral", EX(`^Point { x: 1, y: 2 }\nval b = *Node { v: 0 }\nval cc = *in(local) Node { v: 0 }\nval d = *in(arena) Node { v: 0 }`)],
+  ["AllocLiteral", EX(`gc Point { x: 1, y: 2 }\nval b = heap Node { v: 0 }`)],
   ["PostfixExpr", EX(`a.b[0](1, 2)?.cc?`)],
   ["PostfixOp", EX(`task.await\nval b = a.b\nval cc = a[0]\nval d = f(1)\nval e = x?.y\nval g = z?\nval h = x.as<i64>()\nval i = s.try_as<u8>()?\nval j = m.try_as < n`)],
   ["ArgList", EX(`f(1, name: 2, 3)`)],
@@ -106,7 +111,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["IfExpr", EX(`if cc { 1 } else if d { 2 } else { 3 }`)],
   ["MatchExpr", EX(`match x {\n  Some(v) if v > 0 -> v\n  _ -> 0\n}`)],
   ["MatchArm", EX(`match x {\n  0 -> 1\n  Point { a, b: 2 } -> a\n  _ -> {\n    3\n  }\n}`)],
-  ["ClosureExpr", EX(`fn(x: i64) => x + 1\nval b = fn[cc](y: i64) -> i64 {\n  return cc + y\n}\nval d = ^fn[own s]() => 0\nval e = *in(local) fn() => 0`)],
+  ["ClosureExpr", EX(`fn(x: i64) => x + 1\nval b = fn[cc](y: i64) -> i64 {\n  return cc + y\n}\nval d = gc fn[own s]() => 0\nval e = heap fn() => 0`)],
   ["CaptureList", EX(`fn[own a, mut b, copy cc = 1]() => a`)],
   ["CaptureItem", EX(`fn[copy x, own y = foo()]() => x`)],
   ["Pattern", EX(`match x {\n  _ -> 0\n}\nval a = match y {\n  0 -> 0\n  null -> 1\n  val v -> v\n  own w -> 0\n  Some(s) -> s\n  Point { px, py: 0 } -> px\n  some(z) -> z\n  ok(o) -> o\n  err(e) -> 0\n}`)],
@@ -121,5 +126,5 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
 
 /** A.8 词法元素（由 tests/lexer 的语料覆盖，parser 层不重复） */
 export const LEXICAL_PRODUCTIONS: ReadonlySet<string> = new Set([
-  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident",
+  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident", "Brand",
 ]);

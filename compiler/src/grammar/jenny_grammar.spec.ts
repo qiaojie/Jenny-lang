@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/next/specs/00_syntax_and_control_flow.md（sha256 前 12 位: 2704dd559999）
+// 真值源：docs/design/next/specs/00_syntax_and_control_flow.md（sha256 前 12 位: 9899ca2a17c3）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -13,14 +13,13 @@ export interface KeywordSpec {
   readonly category: string;
 }
 
-/** §1.2 保留关键字全集（54 个，逐一对齐规范表格行序） */
+/** §1.2 保留关键字全集（52 个，逐一对齐规范表格行序） */
 export const KEYWORDS: readonly KeywordSpec[] = [
   { word: "module", category: "模块与可见性" },
   { word: "import", category: "模块与可见性" },
   { word: "pub", category: "模块与可见性" },
   { word: "pkg", category: "模块与可见性" },
   { word: "as", category: "模块与可见性" },
-  { word: "c", category: "模块与可见性" },
   { word: "struct", category: "类型与契约声明" },
   { word: "enum", category: "类型与契约声明" },
   { word: "error", category: "类型与契约声明" },
@@ -29,7 +28,6 @@ export const KEYWORDS: readonly KeywordSpec[] = [
   { word: "type", category: "类型与契约声明" },
   { word: "delegate", category: "类型与契约声明" },
   { word: "dyn", category: "类型与契约声明" },
-  { word: "weak", category: "类型与契约声明" },
   { word: "fn", category: "函数与霍尔契约" },
   { word: "iter", category: "函数与霍尔契约" },
   { word: "mask", category: "函数与霍尔契约" },
@@ -99,7 +97,7 @@ export const OPERATOR_LEVELS: readonly OperatorLevel[] = [
     level: 2,
     category: "一元前缀",
     associativity: "right" as Associativity,
-    note: "逻辑非、取负、按位取反、原生堆分配字面量 `*T{...}`；`^T{...}` 托管堆分配字面量随 GC 卷 deferred",
+    note: "逻辑非、取负、按位取反、原生堆分配字面量 `heap T{...}`；`gc T{...}` 托管堆分配字面量随 GC 卷 deferred",
     operators: [{ token: "!", deferred: false }, { token: "-", deferred: false }, { token: "~", deferred: false }, { token: "*", deferred: false }, { token: "^", deferred: true }],
   },
   {
@@ -199,7 +197,7 @@ export interface ProductionSpec {
   readonly deferredAnnotated: boolean; // 产生式注释含 deferred 字样
 }
 
-/** 附录 A 产生式清单（共 106 条，按 EBNF 出现顺序） */
+/** 附录 A 产生式清单（共 112 条，按 EBNF 出现顺序） */
 export const PRODUCTIONS: readonly ProductionSpec[] = [
   {
     name: "ModuleFile",
@@ -236,7 +234,7 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     section: "A.1",
     sectionTitle: "模块与导入",
     tier: "mvp" as Tier,
-    keywords: ["pub", "import", "c", "as"],
+    keywords: ["pub", "import", "as"],
     operators: [],
     literals: ["pub", "import", "::", "{", "}", "c", "as"],
     deferredAnnotated: false,
@@ -556,10 +554,40 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     section: "A.4",
     sectionTitle: "类型表达式",
     tier: "mvp" as Tier,
-    keywords: ["in", "weak", "mut", "dyn", "fn"],
-    operators: ["*", "^", "."],
-    literals: ["*", "in", "(", ")", "weak", "^", "[", "]", "mut", "dyn", ",", "fn", "->", "."],
+    keywords: ["mut", "dyn", "fn"],
+    operators: ["?", "."],
+    literals: ["?", "[", "]", "mut", "dyn", "(", ",", ")", "fn", "->", "."],
     deferredAnnotated: true,
+  },
+  {
+    name: "RefCtor",
+    section: "A.4",
+    sectionTitle: "类型表达式",
+    tier: "mvp" as Tier,
+    keywords: ["mut"],
+    operators: [],
+    literals: ["heap", "gc", "(", "weak", ")", "raw", "arena", "handle", "borrow", "mut", "shared"],
+    deferredAnnotated: false,
+  },
+  {
+    name: "SharedArgs",
+    section: "A.4",
+    sectionTitle: "类型表达式",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: [",", "weak"],
+    deferredAnnotated: false,
+  },
+  {
+    name: "SharedMode",
+    section: "A.4",
+    sectionTitle: "类型表达式",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: ["readonly", "mutex", "rwlock", "atomic"],
+    deferredAnnotated: false,
   },
   {
     name: "TypePath",
@@ -570,6 +598,26 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     operators: ["<", ">"],
     literals: ["::", "<", ">"],
     deferredAnnotated: false,
+  },
+  {
+    name: "TypeArgList",
+    section: "A.4",
+    sectionTitle: "类型表达式",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: [","],
+    deferredAnnotated: false,
+  },
+  {
+    name: "TypeArg",
+    section: "A.4",
+    sectionTitle: "类型表达式",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: [],
+    deferredAnnotated: true,
   },
   {
     name: "TypeList",
@@ -956,9 +1004,9 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     section: "A.6",
     sectionTitle: "表达式、模式与闭包",
     tier: "mvp" as Tier,
-    keywords: ["in"],
-    operators: ["*", "^"],
-    literals: ["*", "^", "in", "(", "local", ")", "{", "}"],
+    keywords: [],
+    operators: [],
+    literals: ["heap", "gc", "{", "}"],
     deferredAnnotated: true,
   },
   {
@@ -1106,9 +1154,9 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     section: "A.6",
     sectionTitle: "表达式、模式与闭包",
     tier: "mvp" as Tier,
-    keywords: ["in", "fn"],
-    operators: ["*", "^"],
-    literals: ["*", "in", "(", "local", ")", "^", "fn", "[", "]", "->", "=>"],
+    keywords: ["fn"],
+    operators: [],
+    literals: ["heap", "gc", "fn", "[", "]", "(", ")", "->", "=>"],
     deferredAnnotated: true,
   },
   {
@@ -1259,6 +1307,16 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     keywords: [],
     operators: [],
     literals: ["_"],
+    deferredAnnotated: false,
+  },
+  {
+    name: "Brand",
+    section: "A.8",
+    sectionTitle: "词法元素（示意）",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: ["'"],
     deferredAnnotated: false,
   },
 ];

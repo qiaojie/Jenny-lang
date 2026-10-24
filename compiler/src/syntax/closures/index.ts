@@ -1,8 +1,8 @@
 // ============================================================================
 // closures —— 闭包与堆分配字面量特性（A.6 ClosureExpr/CaptureList/
-// CaptureItem/AllocLiteral）。`*`/`^` 前缀在 nud 单键上必须同时消歧
-// `*fn[...]` 闭包与 `*T{...}` 分配（以及 deferred 的 `^fn`/`^T`/`*in(arena)`），
-// 故两类构造同居一个特性模块（前缀 nud 唯一注册点）。
+// CaptureItem/AllocLiteral）。`heap`/`gc` 前缀在 nud 单键上必须同时消歧
+// `heap fn[...]` 闭包、`heap T{...}` 分配与同名普通标识符（命名统一提案 P1：
+// 类型上下文关键字，值命名空间不保留），故两类构造同居一个特性模块。
 // ============================================================================
 
 import { mergeSpans, type SourceSpan } from "../../frontend/span.ts";
@@ -12,7 +12,7 @@ import type { CaptureItem, Expr } from "../../frontend/surface_ast.ts";
 import type { SyntaxFeature } from "../feature.ts";
 
 /** ClosureExpr = 前缀 "fn" ["[" CaptureList "]"] "(" [ParamList] ")" ["->" ReturnSpec] ("=>" Expr | Block) */
-function parseClosure(p: Parser, track: "*" | "^" | null, arena: string | null, start: SourceSpan): Expr {
+function parseClosure(p: Parser, track: "heap" | "gc" | null, start: SourceSpan): Expr {
   p.expect("fn");
   const captures: CaptureItem[] = [];
   if (p.at("[")) {
@@ -62,7 +62,6 @@ function parseClosure(p: Parser, track: "*" | "^" | null, arena: string | null, 
   return {
     kind: "ClosureExpr",
     track,
-    arena,
     captures,
     params,
     variadic,
@@ -72,39 +71,26 @@ function parseClosure(p: Parser, track: "*" | "^" | null, arena: string | null, 
   };
 }
 
-/** `*` nud：`*fn` / `*in(arena) fn` 闭包 与 `*T{...}` / `*in(arena) T{...}` 分配的消歧点 */
-function starNud(p: Parser, tok: Token): Expr {
-  p.next();
-  let arena: string | null = null;
-  if (p.at("in") && p.peek(1).value === "(") {
+/**
+ * `heap` / `gc` nud：其后紧跟 `fn` → 轨道闭包；紧跟类型名（大写首字母标识符或
+ * `ident ::` 路径）→ 分配字面量；否则是普通标识符（如 `val heap = PriorityQueue.new()`
+ * 后的 `heap.push(x)`）。ASI 已在换行处注入 `;`，跨行不会误连。
+ */
+function ctorNud(p: Parser, tok: Token): Expr {
+  const track = tok.value as "heap" | "gc";
+  const n1 = p.peek(1);
+  if (n1.value === "fn") {
     p.next();
-    p.next();
-    arena = p.expectIdent("区域名（或 local）").value; // deferred
-    p.expect(")");
+    return parseClosure(p, track, tok.span);
   }
-  if (p.at("fn")) return parseClosure(p, "*", arena, tok.span);
-  const type = p.parseTypeName();
-  const { fields, close } = p.parseFieldInitList();
-  return {
-    kind: "AllocLiteralExpr",
-    track: "*",
-    arena,
-    type,
-    fields,
-    span: mergeSpans(tok.span, close.span),
-  };
-}
-
-/** `^` nud：`^fn` 闭包（deferred）与 `^T{...}` 托管堆分配（deferred）的消歧点 */
-function caretNud(p: Parser, tok: Token): Expr {
+  const typeStart = n1.kind === "ident" && (/^[A-Z]/.test(n1.value) || p.peek(2).value === "::");
+  if (!typeStart) return p.parseIdentNud(tok);
   p.next();
-  if (p.at("fn")) return parseClosure(p, "^", null, tok.span);
   const type = p.parseTypeName();
   const { fields, close } = p.parseFieldInitList();
   return {
     kind: "AllocLiteralExpr",
-    track: "^",
-    arena: null,
+    track,
     type,
     fields,
     span: mergeSpans(tok.span, close.span),
@@ -113,38 +99,28 @@ function caretNud(p: Parser, tok: Token): Expr {
 
 export const feature: SyntaxFeature = {
   name: "closures",
-  tier: "mvp", // 栈轨道 fn[...] 为 MVP；* / ^ / in(...) 轨道 deferred（门禁归 C1.4）
+  tier: "mvp", // 栈轨道 fn[...] 与 heap T{...} 为 MVP；heap fn / gc 轨道与 gc 分配 deferred
   covers: ["ClosureExpr", "CaptureList", "CaptureItem", "AllocLiteral"],
   prattHooks: {
     nud: {
-      fn: (p, tok) => parseClosure(p, null, null, tok.span),
-      "*": starNud,
-      "^": caretNud,
+      fn: (p, tok) => parseClosure(p, null, tok.span),
+      heap: ctorNud,
+      gc: ctorNud,
     },
   },
   gate: [
     {
       nodeKind: "AllocLiteralExpr",
-      matches: (n) => (n as { track: string }).track === "^",
+      matches: (n) => (n as { track: string }).track === "gc",
       production: "AllocLiteral",
-      reason: "`^T{...}` 托管堆分配 deferred（随 next/03 GC 卷回归）",
-      fixRecipe: "MVP 替代：`*T{...}` 原生独占堆分配",
-    },
-    {
-      nodeKind: "AllocLiteralExpr",
-      matches: (n) => (n as { arena: string | null }).arena !== null,
-      production: "AllocLiteral",
-      reason: "`*in(arena)` 区域分配 deferred",
-      fixRecipe: "MVP 替代：`*T{...}` 原生独占堆分配",
+      reason: "`gc T{...}` 托管堆分配 deferred（随 next/03 GC 卷回归）",
+      fixRecipe: "MVP 替代：`heap T{...}` 原生独占堆分配",
     },
     {
       nodeKind: "ClosureExpr",
-      matches: (n) => {
-        const c = n as { track: string | null; arena: string | null };
-        return c.track !== null || c.arena !== null;
-      },
+      matches: (n) => (n as { track: string | null }).track !== null,
       production: "ClosureExpr",
-      reason: "`*fn` / `^fn` / `*in(arena) fn` 闭包轨道 deferred（§6.3 三轨 ABI 未推演）",
+      reason: "`heap fn` / `gc fn` 闭包轨道 deferred（§6.3 三轨 ABI 未推演）",
       fixRecipe: "MVP 替代：栈闭包 `fn[...](...) => ...`",
     },
     {

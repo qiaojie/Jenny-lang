@@ -11,34 +11,42 @@ export const feature: SyntaxFeature = {
   tier: "mvp",
   covers: [
     "TypeParams", "TypeParam", "TraitBounds", "TypeExpr",
-    "BaseType", "TypePath", "TypeList", "ScalarType",
+    "BaseType", "RefCtor", "SharedArgs", "SharedMode",
+    "TypePath", "TypeArgList", "TypeArg", "TypeList", "ScalarType",
   ],
   gate: [
     {
-      nodeKind: "TypeCaret",
+      nodeKind: "TypeRef",
+      // 内层 dyn 由 TypeDyn 规则统一报（每构造一条门禁，与旧 *dyn / ^dyn 同数）
+      matches: (n) => {
+        const r = n as { ctor: string; inner: { kind: string } };
+        return r.ctor !== "heap" && r.inner.kind !== "TypeDyn";
+      },
+      production: "RefCtor",
+      reason: "`gc` / `raw` / `arena` / `handle` / `borrow` / `shared` 存储/引用构造器 deferred（随 next/02–06 卷回归）",
+      fixRecipe: "MVP 替代：`heap T` 原生独占堆",
+    },
+    {
+      nodeKind: "TypeRef",
+      matches: (n) => {
+        const r = n as { ctor: string; inner: { kind: string } };
+        return r.ctor === "heap" && r.inner.kind === "TypeFn";
+      },
       production: "BaseType",
-      reason: "`^T` / `weak ^T` 托管堆类型 deferred（随 next/03 GC 卷回归）",
-      fixRecipe: "MVP 替代：`*T` 原生独占堆",
+      reason: "`heap fn` 函数指针轨道类型 deferred（§6.3 三轨 ABI 未推演）",
+      fixRecipe: "MVP 替代：泛型闭包参数（`fn f<F>(...)`, 形态随 core 卷）",
     },
     {
       nodeKind: "TypeDyn",
       production: "BaseType",
-      reason: "`dyn T` trait 对象三态 deferred（随 next/01 卷回归）",
+      reason: "`dyn T` trait 对象 deferred（随 next/01 卷回归）",
       fixRecipe: "MVP 替代：泛型静态分派 `fn f<T: Show>(x: T)`",
     },
     {
-      nodeKind: "TypeStar",
-      matches: (n) => (n as { arena: string | null }).arena !== null,
-      production: "BaseType",
-      reason: "`*in(arena)` 区域类型 deferred",
-      fixRecipe: "MVP 替代：`*T` 原生独占堆",
-    },
-    {
-      nodeKind: "TypeFn",
-      matches: (n) => (n as { track: string | null }).track !== null,
-      production: "BaseType",
-      reason: "`*fn` / `^fn` 函数指针轨道类型 deferred（§6.3 三轨 ABI 未推演）",
-      fixRecipe: "MVP 替代：泛型闭包参数（`fn f<F>(...)`, 形态随 core 卷）",
+      nodeKind: "TypeBrand",
+      production: "TypeArg",
+      reason: "Arena 品牌实参 `'a` deferred（随 next/04 卷回归）",
+      fixRecipe: "MVP 无 Arena：去掉品牌实参",
     },
   ],
   corpusDir: "tests/parser/corpus",

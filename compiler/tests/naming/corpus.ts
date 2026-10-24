@@ -13,6 +13,7 @@ import type { TermExport } from "../../src/frontend/type_terms.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 export const repoRootDir = join(here, "..", "..", "..");
 export const BASELINE_PATH = join(here, "baseline", "pre_naming_unification.json");
+export const ACCEPTED_PATH = join(here, "accepted_diffs.json");
 
 const ROOTS: readonly { readonly dir: string; readonly exts: readonly string[] }[] = [
   { dir: "benchmarks/seed_10", exts: [".jn", ".jni"] },

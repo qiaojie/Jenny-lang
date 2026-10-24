@@ -8,7 +8,7 @@
 > - 缺陷证据：[`archive/v2.0/review/16_immix_gc_architecture.review1.md`](../../archive/v2.0/review/16_immix_gc_architecture.review1.md)、[`archive/v2.0/review/16_immix_gc_architecture.review2.md`](../../archive/v2.0/review/16_immix_gc_architecture.review2.md)（下称 R1 / R2）；
 > - 痛点裁定：[`archive/v2.0/tests/v2.0_spec_dry_run_conclusion_report.md`](../../archive/v2.0/tests/v2.0_spec_dry_run_conclusion_report.md) 痛点 2 与 §6 Q4。
 > **回归前置条件**（= 验证计划三阶段）：① 阶段 1：五场景纸面 dry-run 0 个 🔴 且旧 GAP 对照表无"仍存在"项；② 阶段 2：~500–800 行 C99 运行时原型三指标全绿（10⁶ 混合负载 fuzz 零泄漏零双释、暂停/吞吐对照、长稳碎片堆膨胀比 < 1.5× 目标值）；③ 阶段 3：持证据回写 `mvp/specs/` 定稿。本卷在此之前仅为评审与推演对象。
-> **MVP 边界衔接**：MVP 无 `^T`（见 [`mvp/specs/core/03_views_and_origin.md`](../../mvp/specs/core/03_views_and_origin.md) 页首边界声明）；本卷与 MVP 不一致处以 MVP 裁定为准重写，改写处加脚注"原设计 / 改写理由"。
+> **MVP 边界衔接**：MVP 无 `gc T`（见 [`mvp/specs/core/03_views_and_origin.md`](../../mvp/specs/core/03_views_and_origin.md) 页首边界声明）；本卷与 MVP 不一致处以 MVP 裁定为准重写，改写处加脚注"原设计 / 改写理由"。
 
 ---
 
@@ -19,24 +19,24 @@
 ### 0.1 四项设计取舍（已拍板，冻结依据）
 
 1. **放弃可移动性**：Immix 退化为**标记-清扫（mark-sweep）**，不做疏散/压缩。对象地址恒定 ⟹ 跨分配安全点驻留裸指针天然安全，旧设计第二类失败模式（移动瞬间存在非追踪指针）**整类消除**。
-2. **放弃句柄/裸指针双表示**：`^T` 在**一切场合**（栈局部、参数、返回值、结构体字段、容器元素、错误载荷、`^dyn`）统一为 **8B 裸指针**。旧设计第一类失败模式（表示转换无协议）**整类消除**。
+2. **放弃句柄/裸指针双表示**：`gc T` 在**一切场合**（栈局部、参数、返回值、结构体字段、容器元素、错误载荷、`gc dyn`）统一为 **8B 裸指针**。旧设计第一类失败模式（表示转换无协议）**整类消除**。
 3. **保留三个在旧推演中表现最好的机制**：
    - `composite_roots` 复合根双链表（§3.2，四类宿主原样保留）；
    - `HEAP_NONE / HEAP_UNIQUE / HEAP_SHARED` 2-bit 单父树当场级联释放（§4.2/§4.3，语义逐字保留，仅 `root_rc` 读取位置从句柄槽位改为对象头）；
-   - `weak ^T` 的 ABA 代际号思想（§5，改为按需侧表 `JnGcWeakTable` 实现，不再占用句柄槽位空隙）。
+   - `gc(weak) T` 的 ABA 代际号思想（§5，改为按需侧表 `JnGcWeakTable` 实现，不再占用句柄槽位空隙）。
 4. **域隔离不变**：每线程/每 `StrandSerial` 私有 `JnGcHeapDomain`、全部托管类型无条件 `!Send`（`E0704`）、全局 `static` 与 `@tls static` 分流（§2.4），全部原样保留。
 
 ### 0.2 旧缺陷消除对照表
 
 | 旧缺陷（出处） | 状态 | 消除方式 |
 | :--- | :--- | :--- |
-| S2-GAP-3（`^dyn` 无句柄槽位可绑） | ✅ 消除 | 统一 8B 裸指针，`^dyn` 16B `{ data_ptr, vtable_ptr }` 自然成立（§1） |
+| S2-GAP-3（`gc dyn` 无句柄槽位可绑） | ✅ 消除 | 统一 8B 裸指针，`gc dyn` 16B `{ data_ptr, vtable_ptr }` 自然成立（§1） |
 | S1-GAP-3 案例 B（模式绑定隐式 acquire 无协议） | ✅ 消除 | 绑定即指针拷贝入影子槽 + `root_rc++` 统一词法根纪律，无任何 acquire 协议（§4.1） |
-| R3-GAP-2（异步帧搬移邻居改嫁） | ✅ 消除 | 帧 `^T` 字段区 = 影子槽数组；搬移 = 摘除/重注册，无指针改嫁（§3.3） |
+| R3-GAP-2（异步帧搬移邻居改嫁） | ✅ 消除 | 帧 `gc T` 字段区 = 影子槽数组；搬移 = 摘除/重注册，无指针改嫁（§3.3） |
 | S3-GAP-8（取消路径"先摘根再析构"GC 窗口） | ✅ 消除 | 根在帧上，帧析构与根摘除同点（§3.3） |
 | 三档传参 ABI 全部边界规则（含 R2-§2.2 间接调用保守档） | ✅ 删除 | 地址恒定，一律传 8B 裸指针（§1.2） |
 | 句柄池 4B/8B 尺寸歧义（S6-GAP-13） | ✅ 消除 | 无句柄 |
-| R1-§2.1（复合根挂在 C 栈 vs 无栈帧冲突） | ✅ 消除 | 异步帧直接 `^T` 字段走影子槽；复合字段节点搬移协议见 §3.3 |
+| R1-§2.1（复合根挂在 C 栈 vs 无栈帧冲突） | ✅ 消除 | 异步帧直接 `gc T` 字段走影子槽；复合字段节点搬移协议见 §3.3 |
 | R1-§2.3（疏散回写无通道）/ R2-§2.3（LOS 与"100% 可移动"矛盾） | ✅ 消除 | 无疏散、无转发指针；LOS 语义随非移动天然一致（§2.3） |
 | R2-§2.1（`!Send` 限定词自相矛盾） | ✅ 已在旧卷修复并继承 | 无条件 `!Send`（§2.4） |
 | `E0215` 移动条款 | ✅ 删除 | §8（保留并重论证多别名条款） |
@@ -46,23 +46,23 @@
 
 ## 1. 统一表示与 ABI（L0 表示公理 / L1 表面）
 
-> **本节验证状态**：骨架 §2.1 直接展开；`^dyn` 布局经 S2-GAP-3 修复确认；待阶段 1 场景 4（`^dyn Widget` 异构容器）复核。
+> **本节验证状态**：骨架 §2.1 直接展开；`gc dyn` 布局经 S2-GAP-3 修复确认；待阶段 1 场景 4（`gc dyn Widget` 异构容器）复核。
 
 ### 1.1 唯一表示公理
 
-**`^T` = 8B 裸指针（64-bit 目标），全语言唯一表示。** 栈局部变量、函数参数、返回值、结构体字段、容器元素、`pub error` 错误载荷、`^dyn Trait` 的 `data_ptr`，物理上均为指向 Immix 块内（或 LOS）对象载荷的 8B 地址，**无任何场合使用句柄索引或双表示**。可空 `^T?` 以全零地址 `0x0` 空位优化（与 [`mvp/specs/core/01_types.md`](../../mvp/specs/core/01_types.md) §6 空位表一致，8B 零膨胀）。
+**`gc T` = 8B 裸指针（64-bit 目标），全语言唯一表示。** 栈局部变量、函数参数、返回值、结构体字段、容器元素、`pub error` 错误载荷、`gc dyn Trait` 的 `data_ptr`，物理上均为指向 Immix 块内（或 LOS）对象载荷的 8B 地址，**无任何场合使用句柄索引或双表示**。可空 `gc? T` 以全零地址 `0x0` 空位优化（与 [`mvp/specs/core/01_types.md`](../../mvp/specs/core/01_types.md) §6 空位表一致，8B 零膨胀）。
 
 推论：
 
-- **跨分配安全点驻留裸指针合法**：对象地址终身恒定，编译器可将 `^T` 值自由驻留于寄存器或栈槽跨越任意调用点，无需旧设计"跨 `AllocGC` 安全点零裸指针驻留铁律"及其全部派生规则（先求值右值后解引用左值槽位、容器原地方法地址重算等）。[^abi]
+- **跨分配安全点驻留裸指针合法**：对象地址终身恒定，编译器可将 `gc T` 值自由驻留于寄存器或栈槽跨越任意调用点，无需旧设计"跨 `AllocGC` 安全点零裸指针驻留铁律"及其全部派生规则（先求值右值后解引用左值槽位、容器原地方法地址重算等）。[^abi]
 - **生命周期安全改由根枚举承接**：裸指针值的安全性不再靠"句柄间接 + 搬迁回写"，而靠"每个存活词法绑定都在影子帧槽位中可见"（§3）——只要对象仍有任何存活引用，它必定从某个影子槽或复合根经 `trace_fn` 可达，GC 不会回收它；地址恒定则保证该指针值永不过期。
-- **`^dyn Trait`**：16B `{ data_ptr: 8B 裸指针, vtable_ptr }`（特征体系见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)），无需任何特殊槽位协议。
+- **`gc dyn Trait`**：16B `{ data_ptr: 8B 裸指针, vtable_ptr }`（特征体系见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)），无需任何特殊槽位协议。
 
 ### 1.2 传参 ABI：三档删除，一律 8B
 
-旧设计按被调函数副作用闭包分三档传参（纯函数传裸指针 / 含 `AllocGC` 传句柄 / 间接调用保守传句柄）。**本卷全部删除**：直接调用、间接调用（`fn` 指针）、`dyn` 虚调用、热替换边界一律传 8B 裸指针，调用约定与 `*T` 完全同构。
+旧设计按被调函数副作用闭包分三档传参（纯函数传裸指针 / 含 `AllocGC` 传句柄 / 间接调用保守传句柄）。**本卷全部删除**：直接调用、间接调用（`fn` 指针）、`dyn` 虚调用、热替换边界一律传 8B 裸指针，调用约定与 `heap T` 完全同构。
 
-- **默认借用传参零计数不变**：`f(x)` / `f(mut x)`（`x: ^T`）在调用期间由调用方词法根覆盖（调用方绑定在调用期间必然存活，见 [`mvp/specs/core/02_ownership_and_borrowing.md`](../../mvp/specs/core/02_ownership_and_borrowing.md) §2 三态语义），被调方对参数 **0 次 `root_rc` 加减**——Lean 4 / Swift ARC 同款借用优化保留。
+- **默认借用传参零计数不变**：`f(x)` / `f(mut x)`（`x: gc T`）在调用期间由调用方词法根覆盖（调用方绑定在调用期间必然存活，见 [`mvp/specs/core/02_ownership_and_borrowing.md`](../../mvp/specs/core/02_ownership_and_borrowing.md) §2 三态语义），被调方对参数 **0 次 `root_rc` 加减**——Lean 4 / Swift ARC 同款借用优化保留。
 - **`own` 移交零计数不变**：`f(own x)` / `return x` 是**根的易主**而非"先释放再获取"（MVP core/02 §2.2 已裁定为公理），`root_rc` 净零变化。
 - 间接调用与 `dyn` 调用的安全性论证从"保守传句柄"改为"地址恒定 + 调用方根覆盖"：无论被调实现是否触发 GC，实参对象因调用方影子槽存活而不被回收，且地址永不改变。[^abi]
 
@@ -104,8 +104,8 @@ typedef struct JnGcHeader {
 
 $$\text{root\_rc}(obj) \equiv \#\{\,obj\text{ 的存活词法强绑定}\,\} \quad (\text{不含借用参数期、不含堆内边、不含 }weak)$$
 
-1. **建立绑定**：`val y = x`（`x: ^T`）、模式绑定 `if x is Some(v)`、`for` 元素绑定、错误载荷捕获绑定——凡产生新的存活词法 `^T` 绑定，织入 `jn_gc_root_retain`（`root_rc++`）；绑定死亡（词法作用域出口）织入 `jn_gc_root_release`（`root_rc--`）。织入位置与旧设计 `raii_weaver` 完全一致，仅目标从句柄槽位改为对象头。
-2. **借用参数期不计数**：默认借用形参 `x: ^T` / `mut x: ^T` 在调用期间不动 `root_rc`（调用方绑定覆盖整个调用期，§1.2）。
+1. **建立绑定**：`val y = x`（`x: gc T`）、模式绑定 `if x is Some(v)`、`for` 元素绑定、错误载荷捕获绑定——凡产生新的存活词法 `gc T` 绑定，织入 `jn_gc_root_retain`（`root_rc++`）；绑定死亡（词法作用域出口）织入 `jn_gc_root_release`（`root_rc--`）。织入位置与旧设计 `raii_weaver` 完全一致，仅目标从句柄槽位改为对象头。
+2. **借用参数期不计数**：默认借用形参 `x: gc T` / `mut x: gc T` 在调用期间不动 `root_rc`（调用方绑定覆盖整个调用期，§1.2）。
 3. **`own` 易主不计数**：所有权移交是根的易主，`root_rc` 净零（MVP core/02 §2.2）。
 4. **永生短路**：`@tls static` 直接根置 `root_rc = JN_GC_RC_IMMORTAL`，`retain`/`release` 对 `root_rc >= JN_GC_RC_IMMORTAL` 对称短路返回，绝不发生计数漂移（机制同旧设计，仅存储位置随迁）。
 5. **`root_rc == 0` ≠ 死亡**：仅表示"无词法根直接持有"；对象仍可能被堆内父槽位（`HEAP_UNIQUE`/`HEAP_SHARED`）持有而存活。`root_rc` 只服务**确定性快路径释放**（§4.3），**正确性兜底永远由影子帧 + GC 追踪承担**——即使 `root_rc` 快路径不触发，对象也只会推迟到 GC 回收，绝不泄漏、绝不提前释放。
@@ -149,8 +149,8 @@ typedef struct JnGcHeapDomain {
 以下条款**逐字继承旧设计**（两轮评审均确认正确，本卷仅改表述对齐新表示）：
 
 - **堆域私有与零原子开销**：`JnGcHeapDomain` 为单个 `ThreadPinned` OS 线程或单个 `SyncContext.StrandSerial` 逻辑串行域私有（纤程恢复时 `tls_gc_domain` 切换指向其专属域，见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md)）。`root_rc++/--`、影子帧链操作、洞内碰撞分配全部使用**普通非原子指令**；收集仅在当前域自身的分配安全点同步触发，无跨线程信号（无 Stop-The-World）。
-- **无条件 `!Send`（`E0704`）**：所有 `^T`、`weak ^T` 与传递性包含它们的复合类型（无论字段只读还是可变）**一律无条件 `!Send`**。理由（R2-§2.1 修复版）：裸指针与弱表项索引均严格绑定所属私有域，跨线程发送即跨域 UAF；`root_rc` 的非原子增减也会踩穿线程私有不变量。跨线程传递的唯一合法路径：独占 `own *T`、纯值 `T`、不可变原子 RC 的 `String`、`Shared<T, Mode>` 同步句柄。
-- **模块级 `static` 分流**：全局 `static` 仅限编译期常量或 `Shared<T, Mode>`（违者 `E0704`）；`@tls static` 变量在每个域首次访问时懒初始化该域专属实例（直接根 `root_rc = JN_GC_RC_IMMORTAL` 或复合根注册在当前域），并受 `E0706_TLS_BORROW_ACROSS_AWAIT` 静态保护（条款见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md)）。
+- **无条件 `!Send`（`E0704`）**：所有 `gc T`、`gc(weak) T` 与传递性包含它们的复合类型（无论字段只读还是可变）**一律无条件 `!Send`**。理由（R2-§2.1 修复版）：裸指针与弱表项索引均严格绑定所属私有域，跨线程发送即跨域 UAF；`root_rc` 的非原子增减也会踩穿线程私有不变量。跨线程传递的唯一合法路径：独占 `own heap T`、纯值 `T`、不可变原子 RC 的 `String`、`shared(mode) T` 同步句柄。
+- **模块级 `static` 分流**：全局 `static` 仅限编译期常量或 `shared(mode) T`（违者 `E0704`）；`@tls static` 变量在每个域首次访问时懒初始化该域专属实例（直接根 `root_rc = JN_GC_RC_IMMORTAL` 或复合根注册在当前域），并受 `E0706_TLS_BORROW_ACROSS_AWAIT` 静态保护（条款见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md)）。
 
 ---
 
@@ -162,7 +162,7 @@ typedef struct JnGcHeapDomain {
 
 ### 3.1 直接根：影子帧 `JnGcShadowFrame`
 
-编译器将函数内**全部直接 `^T` 词法绑定**（局部变量、模式绑定、`own` 接收的形参）集中布局到栈帧的 root 区，函数入口织入一次注册、出口织入一次摘除：
+编译器将函数内**全部直接 `gc T` 词法绑定**（局部变量、模式绑定、`own` 接收的形参）集中布局到栈帧的 root 区，函数入口织入一次注册、出口织入一次摘除：
 
 ```c
 typedef struct JnGcShadowFrame {
@@ -179,15 +179,15 @@ tls_gc_domain->shadow_top = &__shadow;
 tls_gc_domain->shadow_top = __shadow.prev;
 ```
 
-1. **槽位即绑定**：每个 `^T` 词法绑定对应固定槽位；绑定写入/覆写时同步写槽；绑定死亡或 `own` 移走后槽位置 NULL（时机遵守 §2.2 第 6 条）。
+1. **槽位即绑定**：每个 `gc T` 词法绑定对应固定槽位；绑定写入/覆写时同步写槽；绑定死亡或 `own` 移走后槽位置 NULL（时机遵守 §2.2 第 6 条）。
 2. **单向 LIFO 链**：C 栈帧物理地址稳定（C 栈帧不移动），故单链足够；摘除严格发生在帧销毁点，与帧同生共死。
 3. **同步栈帧零搬迁问题**：R1-§2.1 指出的"复合根挂 C 栈地址 vs 无栈可搬迁帧"冲突，对**同步帧**不成立（C 帧不动），对**异步帧**由 §3.3 的独立协议解决。
-4. **与寄存器分配的冲突**：影子帧要求 `^T` 局部在槽位中有最新值，可能与寄存器分配冲突。缓解原则（验证计划 §6）：原型阶段先手工模拟；编译器落地时允许"优化掉已死槽位"但必须保持槽位值语义正确（死槽位置 NULL）。具体逃逸分析规则为 **`【待 dry-run 裁定】`**。
-5. **借用形参可豁免登记**：默认借用形参 `x: ^T` 的安全性由调用方槽位覆盖（§1.2），编译器**允许**（非必须）将其排除在本帧 `slots[]` 之外以缩小帧；是否豁免不影响正确性，只影响根枚举工作量。豁免规则的具体形态为 **`【待 dry-run 裁定】`**。
+4. **与寄存器分配的冲突**：影子帧要求 `gc T` 局部在槽位中有最新值，可能与寄存器分配冲突。缓解原则（验证计划 §6）：原型阶段先手工模拟；编译器落地时允许"优化掉已死槽位"但必须保持槽位值语义正确（死槽位置 NULL）。具体逃逸分析规则为 **`【待 dry-run 裁定】`**。
+5. **借用形参可豁免登记**：默认借用形参 `x: gc T` 的安全性由调用方槽位覆盖（§1.2），编译器**允许**（非必须）将其排除在本帧 `slots[]` 之外以缩小帧；是否豁免不影响正确性，只影响根枚举工作量。豁免规则的具体形态为 **`【待 dry-run 裁定】`**。
 
 ### 3.2 复合根 `JnGcCompositeRoot`（四类宿主，原样保留）
 
-凡内部传递性包含强托管引用 `^U` 的复合类型（满足特征约束 `GcTrace(T)`，见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)；如 `Vec<^Node>`、`HashMap<K, ^Node>`、`*BoxWithGc`），其内部 `^U` 槽位全语言统一存 8B 裸指针，且**不增减 `root_rc`**（堆内边语义，§4.2），由编译器生成的 `trace_fn` 穿透追踪。注：仅含 `weak ^U` 的复合体（如 `Vec<weak ^Observer>`）满足 $\neg\text{GcTrace}$，**0 复合根登记**。
+凡内部传递性包含强托管引用 `gc U` 的复合类型（满足特征约束 `GcTrace(T)`，见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)；如 `Vec<gc Node>`、`HashMap<K, gc Node>`、`heap BoxWithGc`），其内部 `gc U` 槽位全语言统一存 8B 裸指针，且**不增减 `root_rc`**（堆内边语义，§4.2），由编译器生成的 `trace_fn` 穿透追踪。注：仅含 `gc(weak) U` 的复合体（如 `Vec<gc(weak) Observer>`）满足 $\neg\text{GcTrace}$，**0 复合根登记**。
 
 ```c
 typedef void (*JnGcVisitFn)(void** slot_addr);
@@ -203,7 +203,7 @@ typedef struct JnGcCompositeRoot {
 
 四类宿主登记协议（誊写自旧卷 §3.1 操作 1，经 R1-§4 修复的任意顺序摘除语义）：
 
-1. **同步栈帧局部复合变量**（如 `var v: Vec<^Node>`）：声明时 `jn_gc_link_composite_root` 头插入链；词法退出边（`}`、`return`、`?`、`break`、`continue`）或终态 `v.drop()` 处 `jn_gc_unlink_composite_root` 经 `prev/next` **O(1) 独立摘除当前节点**（绝不误剪内层仍活跃节点——R1-§4 修复语义保留）。中途 `own v` 移交时**不摘节点**，仅将 `v` 内部缓冲原地清零（`trace_fn` 见空即安全空操作），由接收方复合根接力；覆写 `v = rhs` 遵循 MVP core/02 §3.1 第 7 条三步协议，右值求值完毕前旧缓冲区全程受追踪保护。
+1. **同步栈帧局部复合变量**（如 `var v: Vec<gc Node>`）：声明时 `jn_gc_link_composite_root` 头插入链；词法退出边（`}`、`return`、`?`、`break`、`continue`）或终态 `v.drop()` 处 `jn_gc_unlink_composite_root` 经 `prev/next` **O(1) 独立摘除当前节点**（绝不误剪内层仍活跃节点——R1-§4 修复语义保留）。中途 `own v` 移交时**不摘节点**，仅将 `v` 内部缓冲原地清零（`trace_fn` 见空即安全空操作），由接收方复合根接力；覆写 `v = rhs` 遵循 MVP core/02 §3.1 第 7 条三步协议，右值求值完毕前旧缓冲区全程受追踪保护。
 2. **异步续体帧复合字段**：见 §3.3。
 3. **`BumpArena` 区域宿主**（`arena T` / `arena('a) T`，专卷 [`./04_arena.md`](./04_arena.md)）：arena 内分配 `GcTrace` 对象/容器时，在 arena 内碰撞分配追踪节点挂入 `arena.gc_trace_head`；`BumpArena` 自身经内嵌 `JnGcCompositeRoot` 链入当前域。域销毁（`BumpArena` 值析构；`reset()` 已由 next/04 第五轮第 18 条移除）的**三步严格析构序**：① 先摘除 GC 复合根并 `gc_trace_head = NULL`（O(1) 切断扫描入口，孤立子节点留待下次 GC）；② 逆序执行 `cleanup_head` 释放已 Spill 缓冲区与外部资源（期间处 `in_finalizer` 守卫，绝不触发 GC）；③ 向 OS 释放底层块（无 bump 回拨）。含第 0 步存活标志失效的完整序以 next/04 §2 为准。
 4. **`@tls static` 复合变量**：当前域首次初始化时永久挂入 `composite_roots`。
@@ -212,7 +212,7 @@ typedef struct JnGcCompositeRoot {
 
 跨越 `.await` 挂起点的局部变量存储在扁平状态机帧 `<Fn>_Frame` 内（绝不指向挂起后即失效的 C 栈槽）：
 
-1. **直接 `^T` 字段区 = 一段影子槽数组**：编译器将帧内全部直接 `^T` 字段连续布局为槽区；该槽区经一个**地址稳定的登记节点**（存于纤程控制块等不随帧搬移的存储中，节点内记录 `{ base: 槽区地址, count }`）注册到当前域根集合。帧按值 `memcpy` 搬移时**只需把登记节点的 `base` 改写为新地址**——槽内指针值不受影响，**无邻居指针改嫁**（R3-GAP-2 消除）。登记节点的具体存储位置（纤程控制块内嵌 vs 域侧注册表）为 **`【待 dry-run 裁定】`**。
+1. **直接 `gc T` 字段区 = 一段影子槽数组**：编译器将帧内全部直接 `gc T` 字段连续布局为槽区；该槽区经一个**地址稳定的登记节点**（存于纤程控制块等不随帧搬移的存储中，节点内记录 `{ base: 槽区地址, count }`）注册到当前域根集合。帧按值 `memcpy` 搬移时**只需把登记节点的 `base` 改写为新地址**——槽内指针值不受影响，**无邻居指针改嫁**（R3-GAP-2 消除）。登记节点的具体存储位置（纤程控制块内嵌 vs 域侧注册表）为 **`【待 dry-run 裁定】`**。
 2. **帧内复合字段（`GcTrace` 的 `Vec` 等）**：其内嵌 `JnGcCompositeRoot` 节点随帧搬移时执行**三步搬移协议**：① 搬移代码在旧地址先 `jn_gc_unlink_composite_root` 摘除全部根节点；② `memcpy` 帧；③ 在新地址重新 `jn_gc_link_composite_root` 并更新 `var_addr`。窗口 ①–③ 内**严禁出现分配安全点**（搬移代码为运行时内部纯内存操作，此性质 **`【待 dry-run 裁定】`** 由阶段 1 场景 2 对抗验证）。
 3. **取消路径（`ACTION_CANCEL`）同点摘除**：纤程正常结束或取消释放帧时，**先摘除全部根登记（影子槽登记节点 + 复合根节点），再逆序析构帧内字段并释放帧**——根摘除与帧析构同点，旧设计"先析构后摘根"的 GC 窗口（S3-GAP-8）消除。`ContainsManaged` 局部变量作为 `!Send` 仅允许在 `ThreadPinned` 或同一 `StrandSerial` 域内恢复（见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md)）。
 4. **状态感知追踪**：`<Fn>_Frame` 的追踪按 `switch (frame->__state)` 仅追踪当前挂起状态下存活的字段（誊写自旧设计，语义不变）。
@@ -248,7 +248,7 @@ static void jn_gc_seed_roots(JnGcHeapDomain* dom) {
 
 | 事件 | 织入动作 | `root_rc` 变化 |
 | :--- | :--- | :--- |
-| 创建对象 `val n = ^Node { ... }` | `jn_immix_alloc` + 写入影子槽 | 初始 1 |
+| 创建对象 `val n = gc Node { ... }` | `jn_immix_alloc` + 写入影子槽 | 初始 1 |
 | 新别名 `val y = x` / 模式绑定 / `for` 元素绑定 | 影子槽写入 + `jn_gc_root_retain` | `++` |
 | 借用传参 `f(x)` / `f(mut x)` | 无 | 0（调用方根覆盖） |
 | `own` 移交 `f(own x)` / `return x` | 源槽位置 NULL（词法末次使用后） | 净零（易主） |
@@ -260,7 +260,7 @@ static void jn_gc_seed_roots(JnGcHeapDomain* dom) {
 
 **三态流转准则**（编译期 100% 静态可判定触发点）：
 
-- **保持 `HEAP_NONE`**：创建、栈别名、借用传参、**创建弱引用**（`weak ^T` 仅置 `HAS_WEAK`，绝不推进状态机）；
+- **保持 `HEAP_NONE`**：创建、栈别名、借用传参、**创建弱引用**（`gc(weak) T` 仅置 `HAS_WEAK`，绝不推进状态机）；
 - **`HEAP_NONE → HEAP_UNIQUE`**：对象首次被强写入堆/容器槽位（结构体/枚举构造字面量字段初始化、`parent.next = child`、`vec.push(own child)`、`map.insert`、`set`、下标赋值、`mem::replace`——R1-§5 修复的触发点全集保留）；
 - **`HEAP_UNIQUE → HEAP_SHARED`（粘性）**：第二次强写入堆槽位（多父 DAG、强环）。保守晋升（如跨槽 `swap`、移除再插入）属已接受静态近似，仅将该对象转为 GC 回收，100% 内存安全。
 
@@ -357,22 +357,22 @@ static inline void jn_gc_root_release(void* obj) {
 
 | 阶段与事件 | `root_rc` | 堆/容器强入边 | `HEAP_STATE` | 运行时行为 |
 | :--- | :---: | :---: | :---: | :--- |
-| 1. 刚创建 / 仅词法绑定 + `weak ^T` 持有 | > 0 | 0 次写入 | `HEAP_NONE` | 经影子槽访问；任意多 `weak ^T` 回指不推进状态机 |
+| 1. 刚创建 / 仅词法绑定 + `gc(weak) T` 持有 | > 0 | 0 次写入 | `HEAP_NONE` | 经影子槽访问；任意多 `gc(weak) T` 回指不推进状态机 |
 | 2. 最后词法绑定退出（`HEAP_NONE`） | → 0 | 0 次写入 | `HEAP_NONE` | ⚡ 快路径 1：当场 O(1) 级联释放整棵单父子树，0 GC |
 | 3. 首次强写入堆槽位（`p.child = b` / `vec.push(own b)`） | ≥ 0 | 唯一父槽位 | → `HEAP_UNIQUE` | 堆槽位存 8B 裸指针；`b` 标记为严格单父树节点 |
 | 4. 父销毁/槽位覆写/容器移除时 `b` 为 `HEAP_UNIQUE` 且 `root_rc == 0` | 0 | 唯一父槽位移除 | `HEAP_UNIQUE` | ⚡ 快路径 2：当场 O(1) 级联释放 `b` 及其子树，0 GC |
 | 5. 第二次强写入（多父 / 强环） | ≥ 0 | ≥ 2 次写入 | → `HEAP_SHARED`（粘性） | 进入共享图，由 `trace_fn` 追踪保活 |
-| 6. `HEAP_SHARED` 子图或跨堆环 `^A <-> *B` 脱离全部词法根 | 0 | 仅死环内部互指 | `HEAP_SHARED` | 下次收集追踪不到：`finalize_fn` 释放 `*B`、弱表项 `gen++`、批量回收行 |
+| 6. `HEAP_SHARED` 子图或跨堆环 `gc A <-> heap B` 脱离全部词法根 | 0 | 仅死环内部互指 | `HEAP_SHARED` | 下次收集追踪不到：`finalize_fn` 释放 `heap B`、弱表项 `gen++`、批量回收行 |
 
 ---
 
-## 5. 代际弱引用 `weak ^T`：按需侧表（L1）
+## 5. 代际弱引用 `gc(weak) T`：按需侧表（L1）
 
 > **本节验证状态**：骨架 §2.4 展开（ABA 思想保留，实现从句柄槽位空隙改为侧表——新写）；对象→表项反向定位、空位编码为 **`【待 dry-run 裁定】`**；待阶段 1 场景 1（弱引用失效）复核。
 
 ### 5.1 类型与表示
 
-- **`weak ^T`**：8B 纯值 `JnWeakGcRef { entry_idx: u32, gen: u32 }`，满足 `TrivialCopy`（拷贝/销毁 0 指令、0 RC 开销）；可空 `weak ^T?` 以保留 `entry_idx` 值表示 `null`（具体编码 **`【待 dry-run 裁定】`**，零位宽膨胀为约束）；
+- **`gc(weak) T`**：8B 纯值 `JnWeakGcRef { entry_idx: u32, gen: u32 }`，满足 `TrivialCopy`（拷贝/销毁 0 指令、0 RC 开销）；可空 `gc(weak)? T` 以保留 `entry_idx` 值表示 `null`（具体编码 **`【待 dry-run 裁定】`**，零位宽膨胀为约束）；
 - **默认零开销**：从未调用过 `.weak()` 的对象无任何弱引用成本（无表项、无标记）。
 
 ```c
@@ -396,8 +396,8 @@ typedef struct JnWeakGcRef {
 
 ### 5.2 三个内建操作
 
-1. **降级 `obj.weak() -> weak ^T`**：置对象头 `HAS_WEAK`；在所属域 `JnGcWeakTable` 注册（或复用该对象已有）表项 `{ obj_ptr, gen }`；返回 `{ entry_idx, gen }` 快照。**绝不推进 `HEAP_STATE`、绝不改变 `root_rc`**——这是双向树/观察者回指边免入图的关键（§4.2）。
-2. **升级 `w.upgrade() -> ^T?`**：O(1) ABA 校验 `entry.gen == w.gen && entry.obj_ptr != NULL`；存活则 `jn_gc_root_retain(obj)` 并绑定新词法根（影子槽），返回 `Some(obj)`；已释放返回 `null`。
+1. **降级 `obj.weak() -> gc(weak) T`**：置对象头 `HAS_WEAK`；在所属域 `JnGcWeakTable` 注册（或复用该对象已有）表项 `{ obj_ptr, gen }`；返回 `{ entry_idx, gen }` 快照。**绝不推进 `HEAP_STATE`、绝不改变 `root_rc`**——这是双向树/观察者回指边免入图的关键（§4.2）。
+2. **升级 `w.upgrade() -> gc? T`**：O(1) ABA 校验 `entry.gen == w.gen && entry.obj_ptr != NULL`；存活则 `jn_gc_root_retain(obj)` 并绑定新词法根（影子槽），返回 `Some(obj)`；已释放返回 `null`。
 3. **活性探测 `w.is_alive() -> bool`**：同一校验的只读版，不动 `root_rc`。
 
 ```c
@@ -411,10 +411,10 @@ void* jn_gc_upgrade_weak(JnWeakGcRef w) {
 
 ### 5.3 架构性质与边界
 
-- **对象销毁时 O(1) 失效**：无论级联释放（§4.3）还是 GC 清扫（§6.4），销毁带 `HAS_WEAK` 的对象即 `entry->gen++`、`entry->obj_ptr = NULL`，表项回收进 freelist；全部现存 `weak ^T` 因 `gen` 失配瞬间失效，**0% 弱表扫描**。
+- **对象销毁时 O(1) 失效**：无论级联释放（§4.3）还是 GC 清扫（§6.4），销毁带 `HAS_WEAK` 的对象即 `entry->gen++`、`entry->obj_ptr = NULL`，表项回收进 freelist；全部现存 `gc(weak) T` 因 `gen` 失配瞬间失效，**0% 弱表扫描**。
 - **1:1 表项不变量**：一个对象任一时刻至多一个弱表项（多次 `.weak()` 复用同项、快照同一 `gen`）。对象→表项的反向定位机制（候选：§2.1 头部 16B 对齐冗余 4B 存 `weak_entry_idx`；或域侧哈希索引）为 **`【待 dry-run 裁定】`**。
-- **免复合根登记**：`Vec<weak ^T>` 等纯弱容器 $\neg\text{GcTrace}$（§3.2）。
-- **同域绑定**：`weak ^T` 与 `^T` 同为无条件 `!Send`（`E0704`，§2.4），`.upgrade()` 全程无锁零原子。
+- **免复合根登记**：`Vec<gc(weak) T>` 等纯弱容器 $\neg\text{GcTrace}$（§3.2）。
+- **同域绑定**：`gc(weak) T` 与 `gc T` 同为无条件 `!Send`（`E0704`，§2.4），`.upgrade()` 全程无锁零原子。
 - **32 位 `gen` 回绕边界声明（继承 R3-GAP-8 已接受限制）**：仅带 `HAS_WEAK` 的对象销毁才 `gen++`；同一表项经历整整 $2^{32}$ 次"创建 → `.weak()` → 销毁"完整周期后发生回绕，对标 Unity DOTS / Flecs 代际句柄工业惯例，属**已接受理论边界**。
 - **极端多弱场景的表膨胀**：侧表只增不缩 + freelist 复用 + 对象销毁即清项；膨胀上界由阶段 1 场景 1 覆盖验证。
 
@@ -424,13 +424,13 @@ void* jn_gc_upgrade_weak(JnWeakGcRef w) {
 // 带 parent 弱回指的 DOM / AST 树：整树走 HEAP_UNIQUE 当场级联释放，0 GC 介入
 pub struct DomNode {
     pub id: i64
-    pub parent: weak ^DomNode? = null  // 弱回指：不推进父节点 HEAP_STATE
-    pub children: Vec<^DomNode>        // 强引用持有子节点：每个子节点仅写入 1 次，HEAP_UNIQUE
+    pub parent: gc(weak)? DomNode = null  // 弱回指：不推进父节点 HEAP_STATE
+    pub children: Vec<gc DomNode>        // 强引用持有子节点：每个子节点仅写入 1 次，HEAP_UNIQUE
 }
 
 pub fn build_and_drop_dom() -> i64 {
-    val root = ^DomNode { id: 1, parent: null, children: Vec.new() }
-    val child = ^DomNode { id: 2, parent: root.weak(), children: Vec.new() }
+    val root = gc DomNode { id: 1, parent: null, children: Vec.new() }
+    val child = gc DomNode { id: 2, parent: root.weak(), children: Vec.new() }
     root.children.push(own child)   // child 升为 HEAP_UNIQUE；root 仍为 HEAP_NONE
     return root.children.len()
 } // 函数退出：root（HEAP_NONE，root_rc→0）当场释放 → 级联当场释放 child（HEAP_UNIQUE），0 字节留给 GC
@@ -445,7 +445,7 @@ pub fn build_and_drop_dom() -> i64 {
 ### 6.1 触发策略
 
 1. **水位线触发**：分配路径上当前洞耗尽且无 `RECYCLABLE` 块可复用时，在当前域**分配安全点**同步触发 `jn_immix_collect()`（仅当前域、无跨线程信号、无 STW 协调）。具体水位线阈值与堆增长策略（向 OS 申请新块 vs 先收集的判定）为 **`【待 dry-run 裁定】`**，本卷不承诺数值。[^effects]
-2. **终结期禁重入双防线（誊写保留）**：① 编译期 `E0213`——任何可进入 `^T` 的类型，其 `pub fn drop(own self)` 静态禁止含 `IO | FileSystem | Net | Process | Sync` 与托管分配副作用（MVP core/04 的 effect 推导体系承载该判定）；② 运行期 `in_finalizer` 守卫——级联释放与清扫期间 `jn_immix_alloc` 绝不触发收集。
+2. **终结期禁重入双防线（誊写保留）**：① 编译期 `E0213`——任何可进入 `gc T` 的类型，其 `pub fn drop(own self)` 静态禁止含 `IO | FileSystem | Net | Process | Sync` 与托管分配副作用（MVP core/04 的 effect 推导体系承载该判定）；② 运行期 `in_finalizer` 守卫——级联释放与清扫期间 `jn_immix_alloc` 绝不触发收集。
 
 ### 6.2 阶段一：精确根种子化
 
@@ -467,12 +467,12 @@ static void jn_gc_visit_slot(void** slot_addr) {
 }
 ```
 
-主循环弹出工作项 `{ ptr, trace_fn }`：`trace_fn != NULL`（`*B` 盒链、嵌套容器经 `jn_gc_mark_stack_push_custom` 压入的非 GC 复合节点）则直接调用；否则查 `g_jn_gc_type_table[hdr->type_idx].trace_fn`。与旧设计的差异：**删除情况 1（转发自愈）与情况 3（疏散搬迁）全部分支**——地址恒定，槽位值永不失效、永不改写。
+主循环弹出工作项 `{ ptr, trace_fn }`：`trace_fn != NULL`（`heap B` 盒链、嵌套容器经 `jn_gc_mark_stack_push_custom` 压入的非 GC 复合节点）则直接调用；否则查 `g_jn_gc_type_table[hdr->type_idx].trace_fn`。与旧设计的差异：**删除情况 1（转发自愈）与情况 3（疏散搬迁）全部分支**——地址恒定，槽位值永不失效、永不改写。
 
 ### 6.4 阶段三：清扫与级联终结
 
 1. 置 `in_finalizer = 1`；
-2. 遍历块/LOS 中全部未标记白对象（含同堆死环 `^A <-> ^B`、跨堆死环 `^A -> *B -> ^A` / `^A -> Vec<^A> -> ^A`）：若带 `HAS_WEAK` 则弱表项 `gen++` 失效；调用 `finalize_fn` 按逆序释放内部 `*B` / 容器缓冲区 / `String`；归还行/块；
+2. 遍历块/LOS 中全部未标记白对象（含同堆死环 `gc A <-> gc B`、跨堆死环 `gc A -> heap B -> gc A` / `gc A -> Vec<gc A> -> gc A`）：若带 `HAS_WEAK` 则弱表项 `gen++` 失效；调用 `finalize_fn` 按逆序释放内部 `heap B` / 容器缓冲区 / `String`；归还行/块；
 3. 死行复位为洞、全空块归还空闲块池；清 `MARKED` 位；恢复 `in_finalizer`。
 
 ### 6.5 L2 性能目标（全部为目标值，待阶段 2 实测）
@@ -494,17 +494,17 @@ static void jn_gc_visit_slot(void** slot_addr) {
 
 编译器对所有满足 `GcTrace(T)` 的类型自动生成 `T_trace(void* ptr, JnGcVisitFn visit)`。`trace_fn` 与 `visit` 均为**纯只读内存遍历器**：绝不分配托管对象、绝不修改根链表结构、绝不重入触发 GC。五条归纳规则：
 
-1. **直接托管引用（`^U` 与 `^U?`）**：槽位非空（`^U?` 空位为 `0x0`）时 `visit((void**)slot_addr)`；只有真正指向托管对象的槽位才能传给 `visit`；
-2. **独占原生盒（`*B` / `*B?`）—— 显式工作栈防 C 栈溢出**：严禁 C 栈递归调用 `B_trace(self->b, visit)`；非空时 `jn_gc_mark_stack_push_custom(self->b, B_trace)` 压入 `MarkStack` 立即返回（绝不对 `malloc` 的 `*B` 本体地址调 `visit`——其前方无 `JnGcHeader`）；
+1. **直接托管引用（`gc U` 与 `gc? U`）**：槽位非空（`gc? U` 空位为 `0x0`）时 `visit((void**)slot_addr)`；只有真正指向托管对象的槽位才能传给 `visit`；
+2. **独占原生盒（`heap B` / `heap? B`）—— 显式工作栈防 C 栈溢出**：严禁 C 栈递归调用 `B_trace(self->b, visit)`；非空时 `jn_gc_mark_stack_push_custom(self->b, B_trace)` 压入 `MarkStack` 立即返回（绝不对 `malloc` 的 `heap B` 本体地址调 `visit`——其前方无 `JnGcHeader`）；
 3. **内联结构体/元组/定长数组**：对内部所有 `GcTrace` 成员依次调用各自 `trace_fn`（嵌套层数编译期有限，C 栈深度 $O(1)$）；
 4. **带标签 `enum` / `Option<T>` / `Result<T, E>`**：先读判别式，仅追踪当前活跃变体中含 `GcTrace` 的载荷字段；
-5. **标准库动态容器（`Vec<T>` / `VecDeque<T>` / `HashMap<K, V>` / `LruCache<K, V>`）**：遍历活跃 `[0..len)` 元素（或已占用桶位）：元素为 `^U` 时 `visit(&buf[i])`；元素为嵌套复合类型时将元素工作项压入 `MarkStack`（或扁平内联类型直接内联展开），严禁把内层容器结构体头当成托管对象指针传给 `visit`。
+5. **标准库动态容器（`Vec<T>` / `VecDeque<T>` / `HashMap<K, V>` / `LruCache<K, V>`）**：遍历活跃 `[0..len)` 元素（或已占用桶位）：元素为 `gc U` 时 `visit(&buf[i])`；元素为嵌套复合类型时将元素工作项压入 `MarkStack`（或扁平内联类型直接内联展开），严禁把内层容器结构体头当成托管对象指针传给 `visit`。
 
 **`String` 按位语义保留**：`String` 字段不是托管边（其 RC 堆母串在原生堆），`trace_fn` 不追踪 `String` 内部指针；对象无搬迁，`String` 的 16B 按位语义天然不受 GC 影响。
 
-**`pub error` 载荷中的 `^T`**：错误值经 `raise`/`?` 以 `own` 语义冒泡（Tier-1 ≤ 8B 寄存器直传裸指针；更大载荷见 [`mvp/specs/core/04_errors_and_effects.md`](../../mvp/specs/core/04_errors_and_effects.md) 分层 ABI）。载荷内 `^T` 遵循统一词法根纪律：`raise` 构造点建立词法根（影子槽 + `root_rc`），冒泡全程 `own` 易主（计数净零），`catch`/`match` 消费绑定死亡时正常 `release`。跨 Tier-2 scratch 槽位期间根登记的精确织入位置为 **`【待 dry-run 裁定】`**（阶段 1 场景 5 覆盖）。[^errorsyntax]
+**`pub error` 载荷中的 `gc T`**：错误值经 `raise`/`?` 以 `own` 语义冒泡（Tier-1 ≤ 8B 寄存器直传裸指针；更大载荷见 [`mvp/specs/core/04_errors_and_effects.md`](../../mvp/specs/core/04_errors_and_effects.md) 分层 ABI）。载荷内 `gc T` 遵循统一词法根纪律：`raise` 构造点建立词法根（影子槽 + `root_rc`），冒泡全程 `own` 易主（计数净零），`catch`/`match` 消费绑定死亡时正常 `release`。跨 Tier-2 scratch 槽位期间根登记的精确织入位置为 **`【待 dry-run 裁定】`**（阶段 1 场景 5 覆盖）。[^errorsyntax]
 
-**parent 链衔接（2026-10-22 登记，对接 [`docs/plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §2/§5）**：含 `parent` 变体的错误类型经 `*ErrorNode` 传递性持有 `AnyError`（其载荷可能是 `^T`）→ 该错误类型 **`GcTrace` = true**；`catch` 持有的此类错误值按复合根登记（或等效追踪通道），`trace_fn` 穿透 `*ErrorNode` 直至链尾（原生 `*T` 节点走规则 2 的显式工作栈，严禁 C 栈递归）；`drop_payload_fn` 的沿链递归析构与追踪路径同构。`SlotBuf<^U>`（MVP 新增白盒槽位缓冲）同为 GcTrace 复合体，按规则 5 遍历占用槽位。dry-run 场景 5 须扩展覆盖 parent 链。
+**parent 链衔接（2026-10-22 登记，对接 [`docs/plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §2/§5）**：含 `parent` 变体的错误类型经 `heap ErrorNode` 传递性持有 `AnyError`（其载荷可能是 `gc T`）→ 该错误类型 **`GcTrace` = true**；`catch` 持有的此类错误值按复合根登记（或等效追踪通道），`trace_fn` 穿透 `heap ErrorNode` 直至链尾（原生 `heap T` 节点走规则 2 的显式工作栈，严禁 C 栈递归）；`drop_payload_fn` 的沿链递归析构与追踪路径同构。`SlotBuf<gc U>`（MVP 新增白盒槽位缓冲）同为 GcTrace 复合体，按规则 5 遍历占用槽位。dry-run 场景 5 须扩展覆盖 parent 链。
 
 ---
 
@@ -514,7 +514,7 @@ static void jn_gc_visit_slot(void** slot_addr) {
 
 ### 8.1 条款全文
 
-**`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**：禁止从 `^T` 托管对象（含经 `^T` 路径到达的字段与内部容器，如 `gc_obj.items.as_slice()`、`gc_obj.title.as_str()`）创建任何 `IsView` 视图（切片 `[]T`、`str` 及一切栈绑定视图，视图谓词与 Origin 演算见 [`mvp/specs/core/03_views_and_origin.md`](../../mvp/specs/core/03_views_and_origin.md)）。
+**`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**：禁止从 `gc T` 托管对象（含经 `gc T` 路径到达的字段与内部容器，如 `gc_obj.items.as_slice()`、`gc_obj.title.as_str()`）创建任何 `IsView` 视图（切片 `[]T`、`str` 及一切栈绑定视图，视图谓词与 Origin 演算见 [`mvp/specs/core/03_views_and_origin.md`](../../mvp/specs/core/03_views_and_origin.md)）。
 
 ### 8.2 删除条款：GC 搬迁悬垂
 
@@ -522,20 +522,20 @@ static void jn_gc_visit_slot(void** slot_addr) {
 
 ### 8.3 保留条款：多别名绕过冻结（重新论证，对接 MVP 冻结公理）
 
-保留理由与移动无关，源于 MVP 已裁定的两条公理在 `^T` 别名下的不完备性：
+保留理由与移动无关，源于 MVP 已裁定的两条公理在 `gc T` 别名下的不完备性：
 
-1. **`^T ∈ SharedValue`，词法名冻结对有别名宿主不完备**。[`mvp/specs/core/03_views_and_origin.md`](../../mvp/specs/core/03_views_and_origin.md) §3.2 的冻结完备性论证依赖"视图源为唯一所有者（栈值 `T` / 独占 `*T`），按变量名静态冻结即完备（无别名绕过）"；`String` 因不可变 + RC 保活而豁免。但 `^T` 是**可变** SharedValue（`val b = a` 自动 `retain`，§2.2）：视图 `s = gc_obj.items.as_slice()` 将 `gc_obj` 冻结，别名 `b = gc_obj` 却可执行 `b.items.push(own n)` 绕过冻结，触发 `Vec` 缓冲区 `realloc`，使 `s` 指向已释放内存——**该悬垂路径与 GC 是否移动对象完全无关**，故条款必须保留。
-2. **for 循环容器冻结公理同样按名冻结**。[`mvp/specs/core/02_ownership_and_borrowing.md`](../../mvp/specs/core/02_ownership_and_borrowing.md) §4.4 裁定 `for item in c` 期间容器 `c` 结构只读；该冻结作用于容器绑定名。对栈上 `Vec<^Node>`（`UniqueMove`，无别名）名冻结完备；但 `gc_obj.items`（经 `^T` 路径到达的容器）可被 `gc_obj` 的任意别名绕过——同一不完备性。
+1. **`gc T ∈ SharedValue`，词法名冻结对有别名宿主不完备**。[`mvp/specs/core/03_views_and_origin.md`](../../mvp/specs/core/03_views_and_origin.md) §3.2 的冻结完备性论证依赖"视图源为唯一所有者（栈值 `T` / 独占 `heap T`），按变量名静态冻结即完备（无别名绕过）"；`String` 因不可变 + RC 保活而豁免。但 `gc T` 是**可变** SharedValue（`val b = a` 自动 `retain`，§2.2）：视图 `s = gc_obj.items.as_slice()` 将 `gc_obj` 冻结，别名 `b = gc_obj` 却可执行 `b.items.push(own n)` 绕过冻结，触发 `Vec` 缓冲区 `realloc`，使 `s` 指向已释放内存——**该悬垂路径与 GC 是否移动对象完全无关**，故条款必须保留。
+2. **for 循环容器冻结公理同样按名冻结**。[`mvp/specs/core/02_ownership_and_borrowing.md`](../../mvp/specs/core/02_ownership_and_borrowing.md) §4.4 裁定 `for item in c` 期间容器 `c` 结构只读；该冻结作用于容器绑定名。对栈上 `Vec<gc Node>`（`UniqueMove`，无别名）名冻结完备；但 `gc_obj.items`（经 `gc T` 路径到达的容器）可被 `gc_obj` 的任意别名绕过——同一不完备性。
 
 ### 8.4 合规遍历范式：`GcTrace` 容器的槽位索引 `for` 脱糖
 
-为让 `for child in gc_obj.items { ... }` / `for (k, v) in gc_obj.table { ... }` 自然可用（且不向宿主函数注入虚假错误通道），编译器在 SurfaceAST → CoreAST 降级阶段对满足 `GcTrace` 的容器及 `^T` 成员路径上的 `for` 循环，自动执行**免视图、免错误通道的槽位索引脱糖**（每次迭代重新读取 `len()`/槽位容量，当轮元素经操作提取绑定为词法根）：
+为让 `for child in gc_obj.items { ... }` / `for (k, v) in gc_obj.table { ... }` 自然可用（且不向宿主函数注入虚假错误通道），编译器在 SurfaceAST → CoreAST 降级阶段对满足 `GcTrace` 的容器及 `gc T` 成员路径上的 `for` 循环，自动执行**免视图、免错误通道的槽位索引脱糖**（每次迭代重新读取 `len()`/槽位容量，当轮元素经操作提取绑定为词法根）：
 
 ```jenny
 // 1. 线性序列容器脱糖（单堆域串行下 __idx < c.len() 与取元素之间无挂起点，0 <= __idx < len 恒成立）：
 var __idx: i64 = 0
 while __idx < gc_obj.items.len() {
-    val child: ^Node = gc_obj.items.__get_unchecked(__idx)  // 提取即建立词法根（影子槽 + root_rc++）
+    val child: gc Node = gc_obj.items.__get_unchecked(__idx)  // 提取即建立词法根（影子槽 + root_rc++）
     process(child)
     __idx += 1
 } // 本轮迭代末尾释放 child 词法根
@@ -545,7 +545,7 @@ var __slot: i64 = 0
 while __slot < gc_obj.table.__slot_cap() {
     if gc_obj.table.__is_slot_occupied(__slot) {
         val k: K     = gc_obj.table.__slot_key_unchecked(__slot)
-        val v: ^Node = gc_obj.table.__slot_val_unchecked(__slot)
+        val v: gc Node = gc_obj.table.__slot_val_unchecked(__slot)
         process_kv(k, v)
     }
     __slot += 1
@@ -556,7 +556,7 @@ while __slot < gc_obj.table.__slot_cap() {
 
 ### 8.5 开放问题（`【待 dry-run 裁定】`）
 
-是否可放宽为："允许从 `^T` 借视图，但要求视图活跃区间内源对象存在词法根且容器结构只读"（只读遍历场景）——留待阶段 1 dry-run 结合别名分析可行性裁定。裁定前规范口径维持 §8.1 全禁。
+是否可放宽为："允许从 `gc T` 借视图，但要求视图活跃区间内源对象存在词法根且容器结构只读"（只读遍历场景）——留待阶段 1 dry-run 结合别名分析可行性裁定。裁定前规范口径维持 §8.1 全禁。
 
 ---
 
@@ -566,14 +566,14 @@ while __slot < gc_obj.table.__slot_cap() {
 
 | 编号 | 规则 | 机制 | 解决的问题 |
 | :---: | :--- | :--- | :--- |
-| 1 | **统一 8B 裸指针 + 影子帧/复合根精确根枚举** | `JnGcShadowFrame` 链 + `JnGcCompositeRoot` 双链表 + `trace_fn` | 0% 盲扫；破除 `^A <-> ^B` 同堆环与 `^A <-> *B` / `^A <-> Vec<^A>` 跨堆死锁；热路径零间接 |
+| 1 | **统一 8B 裸指针 + 影子帧/复合根精确根枚举** | `JnGcShadowFrame` 链 + `JnGcCompositeRoot` 双链表 + `trace_fn` | 0% 盲扫；破除 `gc A <-> gc B` 同堆环与 `gc A <-> heap B` / `gc A <-> Vec<gc A>` 跨堆死锁；热路径零间接 |
 | 2 | **借用传参零 RC + `own` 易主零 RC** | 调用方词法根覆盖调用期；MVP core/02 §2.2 | 绝大多数调用 0 计数操作；间接/`dyn` 调用因地址恒定天然安全 |
 | 3 | **2-bit 堆入度单父树当场级联释放** | `HEAP_NONE → HEAP_UNIQUE → HEAP_SHARED` + 写屏障 + 移除族对称协议 | 孤立对象与单父树/容器元素当场 O(1) 释放，免进 GC |
 | 4 | **8B 代际弱引用（按需侧表）** | `JnWeakGcRef { entry_idx, gen }` + `JnGcWeakTable` ABA 校验 | 回指边免入图（整树当场释放）；拷贝 0 开销；对象销毁 O(1) 失效、0% 弱表扫描；默认零开销 |
-| 5 | **跨堆所有权隔离（`E0208`）** | 禁止对 `^T` 内部的 `*U` 字段执行 `own` 移出 | `finalize_fn` 级联释放 `*U` 时无 Double-Free |
+| 5 | **跨堆所有权隔离（`E0208`）** | 禁止对 `gc T` 内部的 `heap U` 字段执行 `own` 移出 | `finalize_fn` 级联释放 `heap U` 时无 Double-Free |
 | 6 | **禁阻塞/分配析构进 GC（`E0213`）+ `in_finalizer` 守卫** | effect 推导静态判定 + 运行期重入守卫 | `finalize_fn` 纯非重入内存释放，不阻塞、不死锁、不重入 GC |
 | 7 | **托管对象禁创视图 + 槽位索引 `for` 脱糖（`E0215` 重写版）** | §8：删移动条款，保留多别名绕过冻结条款 | 杜绝别名绕过冻结公理导致的视图悬垂；遍历无需宿主函数错误通道 |
-| 8 | **显式存储（`E0216`）、无条件 `!Send` 与 `static` 分流（`E0704`/`E0706`）** | 签名显式区分 `T`/`*T`/`^T`/`weak ^T`；全局 `static` 限常量或 `Shared<T, Mode>`；托管静态根强制 `@tls static` | 封死跨线程通道传递与全局 `static` 环境式跨域穿透 |
+| 8 | **显式存储（`E0216`）、无条件 `!Send` 与 `static` 分流（`E0704`/`E0706`）** | 签名显式区分 `T`/`heap T`/`gc T`/`gc(weak) T`；全局 `static` 限常量或 `shared(mode) T`；托管静态根强制 `@tls static` | 封死跨线程通道传递与全局 `static` 环境式跨域穿透 |
 
 ---
 
@@ -583,11 +583,11 @@ while __slot < gc_obj.table.__slot_cap() {
 
 | 场景 | 覆盖的本卷条款 |
 | :--- | :--- |
-| 1. 双向树 + `weak ^T` 回指：构造/遍历/整树释放/弱失效 | §4.2 状态机、§4.3 级联释放、§5 侧表（含表膨胀上界） |
-| 2. Fiber 取消：`ACTION_CANCEL` 中途帧影子槽 + 复合根 + 局部 `*T` 逆序析构序 | §3.3 异步帧协议（含搬移窗口无安全点裁定项）、§3.1 死槽时机 |
-| 3. 跨堆环 `^A <-> *B <-> ^A`：finalize 级联与 GC 追踪闭环 | §6.2–6.4 三阶段、§7 规则 2（工作栈防溢出）、`E0208`/`E0213` |
-| 4. `^dyn Widget` 异构容器：虚调用 + `is` 向下转型 + 转型绑定借用锚定 | §1.1 `^dyn` 布局、§3 根枚举、MVP core/02 §4.6 借用绑定（对接 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)） |
-| 5. 错误载荷 `^T`：Tier-1 内联 8B 指针 + 跨栈冒泡 + 捕获丢弃析构 | §7 错误载荷段、§2.2 `root_rc` 不变式（含 scratch 槽织入裁定项） |
+| 1. 双向树 + `gc(weak) T` 回指：构造/遍历/整树释放/弱失效 | §4.2 状态机、§4.3 级联释放、§5 侧表（含表膨胀上界） |
+| 2. Fiber 取消：`ACTION_CANCEL` 中途帧影子槽 + 复合根 + 局部 `heap T` 逆序析构序 | §3.3 异步帧协议（含搬移窗口无安全点裁定项）、§3.1 死槽时机 |
+| 3. 跨堆环 `gc A <-> heap B <-> gc A`：finalize 级联与 GC 追踪闭环 | §6.2–6.4 三阶段、§7 规则 2（工作栈防溢出）、`E0208`/`E0213` |
+| 4. `gc dyn Widget` 异构容器：虚调用 + `is` 向下转型 + 转型绑定借用锚定 | §1.1 `gc dyn` 布局、§3 根枚举、MVP core/02 §4.6 借用绑定（对接 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)） |
+| 5. 错误载荷 `gc T`：Tier-1 内联 8B 指针 + 跨栈冒泡 + 捕获丢弃析构 | §7 错误载荷段、§2.2 `root_rc` 不变式（含 scratch 槽织入裁定项） |
 
 **准出**：0 个 🔴，且 §0.2 对照表无"仍存在"项；随后进入阶段 2（C99 原型，三指标见页首回归前置条件）。
 
@@ -598,12 +598,12 @@ while __slot < gc_obj.table.__slot_cap() {
 | # | 机制 | 旧设计（archive v2.0 分卷 16） | vNext 设计（本卷） | 理由 |
 | :---: | :--- | :--- | :--- | :--- |
 | 1 | 对象移动性 | Immix 单趟标记-疏散；碎片率 > 65% 块机会主义搬迁；旧载荷首 8B 转发指针 + `FORWARDED` 自愈 | 非移动 mark-sweep；地址终身恒定；无转发指针 | 用户裁定放弃可移动性；第二类失败模式（移动瞬间非追踪指针）整类消除；R1-§2.3 疏散回写通道缺陷、R2-§2.3 LOS 矛盾随之消除 |
-| 2 | `^T` 物理表示 | 词法根 4B 句柄索引 / 堆内边 8B 裸指针**双表示** | **一切场合 8B 裸指针** | 第一类失败模式（表示转换无协议）整类消除；S2-GAP-3（`^dyn` 无槽位）、S6-GAP-13（句柄尺寸歧义）消除 |
+| 2 | `gc T` 物理表示 | 词法根 4B 句柄索引 / 堆内边 8B 裸指针**双表示** | **一切场合 8B 裸指针** | 第一类失败模式（表示转换无协议）整类消除；S2-GAP-3（`gc dyn` 无槽位）、S6-GAP-13（句柄尺寸歧义）消除 |
 | 3 | 根枚举 | `JnGcHandlePool` 非搬迁分页句柄池 + `active_head` 活跃链表 | `JnGcShadowFrame` 影子帧链（O(1) 注册/摘除）+ 复合根 | 句柄原始动机（免盲扫根枚举）由影子帧等价承接，且热路径解引用零间接 |
 | 4 | `root_rc` 存储 | 句柄池槽位 `slot->root_rc`（24B 槽位） | 对象头 `JnGcHeader.root_rc`（对象同址） | 无句柄池；释放判定免间接寻址 |
-| 5 | 传参 ABI | 三档：Tier-1 纯函数裸指针 / Tier-2 含 `AllocGC` 传句柄 / Tier-3 间接·`dyn`·热插拔保守传句柄 | 一律 8B 裸指针（与 `*T` 同构） | 地址恒定 ⟹ 跨安全点裸指针天然安全；R2-§2.2 间接调用约定缺失问题整类消除 |
+| 5 | 传参 ABI | 三档：Tier-1 纯函数裸指针 / Tier-2 含 `AllocGC` 传句柄 / Tier-3 间接·`dyn`·热插拔保守传句柄 | 一律 8B 裸指针（与 `heap T` 同构） | 地址恒定 ⟹ 跨安全点裸指针天然安全；R2-§2.2 间接调用约定缺失问题整类消除 |
 | 6 | 跨安全点规则 | "零裸指针驻留铁律" + 先求值右值后解引用左值 + 容器原地方法地址重算 | 全部删除 | 地址恒定 |
-| 7 | 异步帧根 | 帧内嵌复合根节点，按值搬移须 `jn_gc_relocate_composite_root` 邻居改嫁 | 直接 `^T` 字段 = 影子槽数组（稳定登记节点改 `base`）；复合字段 = 摘除/重注册三步协议 | R3-GAP-2（搬移改嫁）、S3-GAP-8（取消路径 GC 窗口）消除 |
+| 7 | 异步帧根 | 帧内嵌复合根节点，按值搬移须 `jn_gc_relocate_composite_root` 邻居改嫁 | 直接 `gc T` 字段 = 影子槽数组（稳定登记节点改 `base`）；复合字段 = 摘除/重注册三步协议 | R3-GAP-2（搬移改嫁）、S3-GAP-8（取消路径 GC 窗口）消除 |
 | 8 | 弱引用实现 | 复用句柄槽位尾 4B 空隙存 `gen`（零膨胀依赖句柄池存在） | 按需侧表 `JnGcWeakTable { obj_ptr, gen }`；未调 `.weak()` 零成本 | 无句柄槽位可复用；ABA 代际思想保留 |
 | 9 | `E0215` | 移动悬垂条款 + 多别名绕过冻结条款 | 删移动条款；保留多别名条款并对接 MVP core/02 §4.4 / core/03 §3.2 重新论证 | 移动不存在；多别名绕过与移动无关、依然成立（§8） |
 | 10 | `HEAP_STATE` 三态机 + 级联释放 | `NONE → UNIQUE → SHARED` + 写屏障 + 当场级联 | **逐字保留**（仅 `root_rc == 0` 判定从句柄槽改读对象头） | 推演中表现最好的机制，用户裁定保留 |
@@ -625,12 +625,12 @@ while __slot < gc_obj.table.__slot_cap() {
 | 6 | §3.1 | 借用形参豁免影子槽登记的具体规则 |
 | 7 | §3.3 | 异步帧影子槽登记节点的存储位置（纤程控制块内嵌 vs 域侧注册表） |
 | 8 | §3.3 | 帧搬移三步协议窗口 ①–③ 内无分配安全点的对抗验证（场景 2） |
-| 9 | §5.1 | `weak ^T?` 空位的具体编码（约束：零位宽膨胀） |
+| 9 | §5.1 | `gc(weak)? T` 空位的具体编码（约束：零位宽膨胀） |
 | 10 | §6.1 | 收集水位线阈值与堆增长策略（禁止预设数值） |
 | 11 | §6.5 | 碎片率新风险：堆膨胀比 < 1.5× 目标值的实测裁定（阶段 2 指标 3；超标预案 = 可选 `^in(compact)` 域） |
-| 12 | §7 | 错误载荷 `^T` 跨 Tier-2 scratch 槽位期间的根登记织入位置（场景 5） |
+| 12 | §7 | 错误载荷 `gc T` 跨 Tier-2 scratch 槽位期间的根登记织入位置（场景 5） |
 | 13 | §8.5 | `E0215` 只读放宽条款（词法根 + 容器只读前提下的借视图） |
-| 14 | §7 | parent 链错误值的复合根登记协议细节与 `*ErrorNode` 追踪穿透（场景 5 扩展覆盖）；`SlotBuf<^U>` 的 trace_fn 形态 |
+| 14 | §7 | parent 链错误值的复合根登记协议细节与 `heap ErrorNode` 追踪穿透（场景 5 扩展覆盖）；`SlotBuf<gc U>` 的 trace_fn 形态 |
 
 ---
 

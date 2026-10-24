@@ -4,7 +4,7 @@
 // 真值源方向（计划 §1 反转裁定）：
 //   docs/design/next/specs/00_syntax_and_control_flow.md
 //     ├─ 附录 A 完整 ISO EBNF（```ebnf 围栏块）
-//     ├─ §1.2 保留关键字全集表（54 个，Markdown 表格）
+//     ├─ §1.2 保留关键字全集表（52 个，Markdown 表格）
 //     └─ §1.5 运算符优先级与结合律全表（14 级，Markdown 表格）
 //           │  机械解析
 //           ▼
@@ -42,7 +42,7 @@ export const COVERAGE_TABLE_REL = "compiler/tests/parser/coverage_table.ts";
 
 /** A.8 词法元素：Parser 列不适用（词法器持有，无特性登记要求） */
 const LEXICAL_PRODUCTION_NAMES: ReadonlySet<string> = new Set([
-  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident",
+  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident", "Brand",
 ]);
 
 // ---------------------------------------------------------------------------
@@ -63,18 +63,34 @@ const KEYWORD_UNREFERENCED_WHITELIST: ReadonlyMap<string, string> = new Map([
 /**
  * 规则①正向豁免：EBNF 中出现的类标识符字面量，但并非 §1.2 保留字
  * （上下文关键字 / 词法示意标记）。均为规范缺口或上下文关键字设计：
- * - to      DelegateClause "delegate T to self.x" 的上下文关键字，§1.2 未收录；
- * - copy    CaptureItem [copy v] 捕获标记，§1.2 未收录；
- * - local   AllocLiteral / ClosureExpr 的 *in(local) 上下文关键字；
+ * 上下文关键字全集登记于 §1.2“上下文关键字”段落（2026-10-24 命名统一提案 P1 拍板）：
+ * - heap/gc/raw/arena/handle/borrow/shared  RefCtor 存储/引用构造器（AllocLiteral / ClosureExpr 用 heap/gc）；
+ * - weak    RefCtor gc(weak) / SharedArgs 尾置参数（2026-10-24 由保留字降级）；
+ * - readonly/mutex/rwlock/atomic  SharedMode；
+ * - c       ImportDecl "import c"（2026-10-24 由保留字降级）；
+ * - to      DelegateClause "delegate T to self.x"；
+ * - copy    CaptureItem [copy v] 捕获标记；
  * - dsl/expr SpinDecl / SpinExpr 中 @spin 后的上下文关键字；
  * - await   ".await" 后缀的上下文关键字（deferred）；
  * - e/E     FloatLit 指数标记（词法示意）。
  * - n/t/r   EscapeSeq 转义字符（词法示意，字符级，§1.6）。
  */
 const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
+  "heap",
+  "gc",
+  "raw",
+  "arena",
+  "handle",
+  "borrow",
+  "shared",
+  "weak",
+  "readonly",
+  "mutex",
+  "rwlock",
+  "atomic",
+  "c",
   "to",
   "copy",
-  "local",
   "dsl",
   "expr",
   "await",
@@ -128,10 +144,12 @@ const B3_DEFERRED_UNANNOTATED: ReadonlyMap<string, string> = new Map([
  */
 const PARTIAL_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["FnHeader", '"iter" 前缀 deferred（产生式尾注）'],
-  ["BaseType", "in(arena) / ^T / weak ^T / dyn 三态 / *fn /^fn deferred（行内注释）"],
-  ["AllocLiteral", "^ 与 *in(...) deferred（行尾注释）"],
+  ["BaseType", "heap 以外的 RefCtor / heap dyn / heap fn / dyn 两态 deferred（行内注释）"],
+  ["RefCtor", "heap 为 MVP，gc/raw/arena/handle/borrow/shared deferred（门禁按构造器判定）"],
+  ["TypeArg", "Brand 实参 deferred（行尾注释）"],
+  ["AllocLiteral", "gc 分配 deferred（行尾注释）"],
   ["PostfixOp", '".await" 后缀 deferred（行内注释）'],
-  ["ClosureExpr", "* / ^ / in(...) 捕获前缀 deferred（行尾注释）"],
+  ["ClosureExpr", "heap / gc 轨道前缀 deferred（行尾注释）"],
   ["ScalarType", "i128 / u128 / f16 deferred（尾注）"],
 ]);
 

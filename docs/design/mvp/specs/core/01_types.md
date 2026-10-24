@@ -47,7 +47,7 @@
 | :--- | :--- |
 | `TrivialCopy` | 按值拷贝 |
 | `SharedValue` | 自动 `retain` 拷贝 |
-| `UniqueMove` | 返回**借用绑定**（core/02 §4.6：宿主 = 容器，三禁忌，锁定至绑定死亡）——`Vec<*T>` 等独占元素**禁止**经下标/`get` 按值取出（否则与 `E0211` 自相矛盾）；拿走元素只走 `pop(mut self) -> T?` / `*T?` 位置的 `.take()` / `for own` 整消费 drain（位置分类立法见 core/02 §3.3） |
+| `UniqueMove` | 返回**借用绑定**（core/02 §4.6：宿主 = 容器，三禁忌，锁定至绑定死亡）——`Vec<heap T>` 等独占元素**禁止**经下标/`get` 按值取出（否则与 `E0211` 自相矛盾）；拿走元素只走 `pop(mut self) -> T?` / `heap? T` 位置的 `.take()` / `for own` 整消费 drain（位置分类立法见 core/02 §3.3） |
 
 ## 3. 字符串三态：`literal` / `String` / `str`
 
@@ -95,15 +95,15 @@ val cfg = HttpClientConfig { api_key: "sk-01", port: 8080 }
 
 默认允许编译器重排字段消除对齐空洞；`@repr(C)` 强制 C ABI 布局（供 FFI）。
 
-**默认值约束（2026-10-22 F6 配套修订）**：构造时省略字段 = 走默认值；无默认值字段必填，省略即编译错误「构造不完整」。**非空 `*T` 字段不可能有合法默认值**（core/02 §2.4 禁 `null`，堆对象非编译期常量），故必须显式 `own` 传入（`Pair { a: own p }`）；`*T?` 字段可写 `= null` 默认，省略即空槽；`Vec` 等 `UniqueMove` 值字段同理——要么编译期可构造默认值，要么必填且显式 `own`；`String`（`SharedValue`）可写 `= ""`，传现存绑定按 retain 拷贝，无需 `own`。字面量字段初始化的 `own` 规则见 core/02 §3.1.4。
+**默认值约束（2026-10-22 F6 配套修订）**：构造时省略字段 = 走默认值；无默认值字段必填，省略即编译错误「构造不完整」。**非空 `heap T` 字段不可能有合法默认值**（core/02 §2.4 禁 `null`，堆对象非编译期常量），故必须显式 `own` 传入（`Pair { a: own p }`）；`heap? T` 字段可写 `= null` 默认，省略即空槽；`Vec` 等 `UniqueMove` 值字段同理——要么编译期可构造默认值，要么必填且显式 `own`；`String`（`SharedValue`）可写 `= ""`，传现存绑定按 retain 拷贝，无需 `own`。字面量字段初始化的 `own` 规则见 core/02 §3.1.4。
 
-方法接收者三态（废除 `&self`/`&mut self`），与 core/02 §2 参数三态一致；接收者只标意图、**不标存储域**（方法只挂在值类型 `T` 上，禁止 `impl *T`；调用点自动脱壳一层的完整规则与语义矩阵见 core/02 §2.5）：
+方法接收者三态（废除 `&self`/`&mut self`），与 core/02 §2 参数三态一致；接收者只标意图、**不标存储域**（方法只挂在值类型 `T` 上，禁止 `impl heap T`；调用点自动脱壳一层的完整规则与语义矩阵见 core/02 §2.5）：
 
 | 接收者 | 意图 | 调用方适配 |
 | :--- | :--- | :--- |
-| `self`（默认） | 只读借用 | 栈值 `v`、`*v` 均可直接 `v.method()` |
-| `mut self` | 原地修改 | 要求调用方持有可变绑定；`*v` 调用时原地改 pointee，壳不可重指向 |
-| `own self` | 消费/销毁 | `drop(own self)`、`into_xxx(own self)`；`*v` 调用时为消费式解壳（移出 pointee 并释放堆壳） |
+| `self`（默认） | 只读借用 | 栈值 `v`、`v: heap T` 均可直接 `v.method()` |
+| `mut self` | 原地修改 | 要求调用方持有可变绑定；`v: heap T` 调用时原地改 pointee，壳不可重指向 |
+| `own self` | 消费/销毁 | `drop(own self)`、`into_xxx(own self)`；`v: heap T` 调用时为消费式解壳（移出 pointee 并释放堆壳） |
 
 ## 5. `enum`：代数和类型、ABI 与 `error` 职责解耦
 
@@ -111,7 +111,7 @@ val cfg = HttpClientConfig { api_key: "sk-01", port: 8080 }
 pub enum NetEvent {
     Connected,
     Ping(u64),
-    Message { sender: String, payload: *Buffer },
+    Message { sender: String, payload: heap Buffer },
 }
 ```
 
@@ -126,11 +126,11 @@ pub enum NetEvent {
 
 | `T` | `T?` 表示 | 大小 |
 | :--- | :--- | :--- |
-| `*U` / 函数指针 | 全零地址 `0x0` = `null` | 8B（零膨胀） |
+| `heap U` / 函数指针 | 全零地址 `0x0` = `null` | 8B（零膨胀） |
 | `bool` / 有限 `enum` | 非法位模式（`0x02` / 判别式空值） | 与原类型等大 |
 | `String` / `i64` 等满位宽值 | `{ tag: u8, val: T }` 宽带标签（S1-GAP-8：`String` 无全零非法态，`0b10` 全零 = 合法空串） | 按对齐拓宽 |
 
-4. **解包三分流（2026-10-22 F3 修订）**：`x ?? default` 与 `expr?` 的 some 路径对载荷按类型分流——`UniqueMove` 载荷 = **消费**（宿主置 `Moved`）；`TrivialCopy` 拷贝；`SharedValue` retain——与 core/02 §3.1.5 同一条三分流的延伸。`*T?` 是唯一能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签等）消费解包后宿主整体 `Moved`，出口只析构新根。
+4. **解包三分流（2026-10-22 F3 修订）**：`x ?? default` 与 `expr?` 的 some 路径对载荷按类型分流——`UniqueMove` 载荷 = **消费**（宿主置 `Moved`）；`TrivialCopy` 拷贝；`SharedValue` retain——与 core/02 §3.1.5 同一条三分流的延伸。`heap? T` 是唯一能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签等）消费解包后宿主整体 `Moved`，出口只析构新根。
 
 ## 7. 元组
 

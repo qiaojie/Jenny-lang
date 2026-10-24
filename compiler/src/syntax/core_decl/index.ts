@@ -35,7 +35,7 @@ function parseModuleDecl(p: Parser): TopDecl {
 
 function parseImport(p: Parser, vis: Visibility | null): TopDecl {
   const kw = p.expect("import");
-  if (p.at("c")) {
+  if (p.peek().kind === "ident" && p.at("c") && p.peek(1).kind === "string") { // `c` 是上下文关键字（next/00 §1.2）
     p.next();
     const target = p.peek();
     if (target.kind !== "string") p.error(`import c 后期望字符串字面量，得到 \`${target.value}\``, target.span);
@@ -147,14 +147,14 @@ function parseVariantBlock(p: Parser): VariantDecl[] {
 
 function parseErrorDecl(p: Parser, vis: Visibility | null): TopDecl {
   const kw = p.expect("error");
-  const name = p.expectIdent("错误类型名");
+  const name = p.expectTypeDeclName("错误类型名");
   const variants = parseVariantBlock(p);
   return { kind: "ErrorDecl", vis, name: name.value, variants, span: mergeSpans(kw.span, p.spanOfLast()) };
 }
 
 function parseEnumDecl(p: Parser, vis: Visibility | null): TopDecl {
   const kw = p.expect("enum");
-  const name = p.expectIdent("枚举名");
+  const name = p.expectTypeDeclName("枚举名");
   const typeParams = p.at("<") ? p.parseTypeParams() : [];
   const variants = parseVariantBlock(p);
   return { kind: "EnumDecl", vis, name: name.value, typeParams, variants, span: mergeSpans(kw.span, p.spanOfLast()) };
@@ -162,7 +162,7 @@ function parseEnumDecl(p: Parser, vis: Visibility | null): TopDecl {
 
 function parseStructDecl(p: Parser, vis: Visibility | null): TopDecl {
   const kw = p.expect("struct");
-  const name = p.expectIdent("结构体名");
+  const name = p.expectTypeDeclName("结构体名");
   const typeParams = p.at("<") ? p.parseTypeParams() : [];
   p.skipSemis();
   p.expect("{");
@@ -211,7 +211,7 @@ function parseMemberFn(p: Parser): TopDecl {
 
 function parseTraitDecl(p: Parser, vis: Visibility | null): TopDecl {
   const kw = p.expect("trait");
-  const name = p.expectIdent("trait 名");
+  const name = p.expectTypeDeclName("trait 名");
   const typeParams = p.at("<") ? p.parseTypeParams() : [];
   p.skipSemis();
   p.expect("{");
@@ -221,7 +221,7 @@ function parseTraitDecl(p: Parser, vis: Visibility | null): TopDecl {
     if (p.at("}")) break;
     if (p.at("type")) {
       const typeKw = p.next();
-      const assoc = p.expectIdent("关联类型名");
+      const assoc = p.expectTypeDeclName("关联类型名");
       let bounds = null;
       let end = assoc.span;
       if (p.at(":")) {

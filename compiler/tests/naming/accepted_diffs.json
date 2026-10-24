@@ -1,0 +1,73 @@
+{
+ "note": "N3 已确认差异：迁移后全量导出与 pre-naming-unification 基线的不一致必须恰好等于本清单，逐条有据（docs/log/2026-10-24_naming_n2.md）。",
+ "accepted": [
+  {
+   "diff": "docs/design/next/specs/02_concurrency_and_fiber.md#5：诊断数 2 → 3",
+   "reason": "§6.5 WeakShared API 签名清单（伪代码片段）：`s.weak()` 原在保留字 `weak` 处中断，降级后解析至行尾，片段诊断数 2 → 3"
+  },
+  {
+   "diff": "docs/design/next/specs/03_gc_and_managed_heap.md#0：诊断数 4 → 0",
+   "reason": "`root.weak()`：`weak` 原为保留字，旧解析器在此中断并丢失后续位点；§9 第 12 条降为上下文关键字后可解析，补出 `gc DomNode { ... }` 分配位点"
+  },
+  {
+   "diff": "docs/design/next/specs/03_gc_and_managed_heap.md#0：多出位点 L433 alloc gc DomNode",
+   "reason": "`root.weak()`：`weak` 原为保留字，旧解析器在此中断并丢失后续位点；§9 第 12 条降为上下文关键字后可解析，补出 `gc DomNode { ... }` 分配位点"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#0：诊断数 6 → 0",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#0：L127 arena ≠ L127 arena(AstNode)",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#1：诊断数 25 → 0",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#1：多出位点 L267 BumpArena<'a>",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#2：诊断数 3 → 0",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#2：L313 str ≠ L308 BumpArena",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#3：诊断数 11 → 1",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#3：L344 str ≠ L339 BumpArena<'a>",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#4：诊断数 17 → 12",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#4：多出位点 L527 str",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#5：诊断数 27 → 6",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#5：L635 str ≠ L626 BumpArena<'a>",
+   "reason": "next/04 迁移前已按 P1 局部先行写成新拼写 `arena T` / `arena('a) T` / `BumpArena<'a>`，旧解析器无法解析（基线为坏段）；N2 后正确解析，位点与诊断数随之变化"
+  },
+  {
+   "diff": "docs/design/next/specs/06_domain_boundary.md#3：诊断数 9 → 0",
+   "reason": "`*raw T` 在旧文法中无分支（基线解析失败）；迁移为 `raw T` 后可解析，补出 `raw(CBuf)` 位点"
+  },
+  {
+   "diff": "docs/design/next/specs/06_domain_boundary.md#3：多出位点 L156 raw(CBuf)",
+   "reason": "`*raw T` 在旧文法中无分支（基线解析失败）；迁移为 `raw T` 后可解析，补出 `raw(CBuf)` 位点"
+  }
+ ]
+}

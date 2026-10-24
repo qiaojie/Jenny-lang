@@ -5,7 +5,7 @@
 > **誊写来源**：[`../../archive/v2.0/specs/04_traits_and_generics.md`](../../archive/v2.0/specs/04_traits_and_generics.md)（182 行全量）；[`../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md`](../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md)（S2 推演报告）。
 > **已落地 PATCH**：S2-PATCH-1（§2.1）、S2-PATCH-3（§2.1/§2.2）、S2-PATCH-4（§2.3）、S2-PATCH-5（§4.1，`Mutate` 删除已由 MVP effect 新模型消化）、S2-PATCH-6（§3.2）、S2-PATCH-9（§4 整节重写）；改写点①（effect 推导制）贯穿全卷。
 > **旧卷出处映射**：本卷 §1 ← 旧 04 §1（誊写 + 改写点①）；§2 ← 旧 04 §2（S2-PATCH-1/3/4）；§3 ← 旧 04 §3（S2-PATCH-6 + L2 措辞降级）；§4 ← 旧 04 §4（S2-PATCH-5/9 整节重写）。
-> **回归前置条件**：(1) MVP 准出（M0–M4）；(2) `^dyn` / 托管容器相关条款依赖 [GC 重设计验证计划](../../../plan/backlog/gc_redesign_validation_plan.md) 阶段 1 dry-run + 阶段 2 原型实测准出；(3) 字典传递/单态化双模式的性能目标值依赖编译器 L2 后端落地后实测回填。
+> **回归前置条件**：(1) MVP 准出（M0–M4）；(2) `gc dyn` / 托管容器相关条款依赖 [GC 重设计验证计划](../../../plan/backlog/gc_redesign_validation_plan.md) 阶段 1 dry-run + 阶段 2 原型实测准出；(3) 字典传递/单态化双模式的性能目标值依赖编译器 L2 后端落地后实测回填。
 > **MVP 依赖**：本卷直接引用而不复制 MVP 公理层条文——[core/01 类型底座](../../mvp/specs/core/01_types.md)（特征四分法、`String ∈ SharedValue`）、[core/02 所有权与借用](../../mvp/specs/core/02_ownership_and_borrowing.md)（§2.5 接收者存储适配、§4.6 借用绑定演算、for 迭代冻结公理）、[core/04 错误与副作用](../../mvp/specs/core/04_errors_and_effects.md)（§5 effect 推导 + 边界授予）。
 
 ---
@@ -22,7 +22,7 @@
 pub trait Codec {
     type Frame: Send // 关联类型声明
 
-    fn encode(self, frame: Self.Frame) -> *Buffer ! CodecError
+    fn encode(self, frame: Self.Frame) -> heap Buffer ! CodecError
     fn decode(self, raw: []u8) -> Self.Frame ! CodecError
 
     // 默认方法实现（v2.0 显式 mut self，严禁 &self / &mut self）
@@ -32,7 +32,7 @@ pub trait Codec {
 }
 
 // 泛型函数中直接通过 C.Frame 直观访问关联类型（默认只读借用）！
-pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> *Buffer ! CodecError {
+pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecError {
     val frame: C.Frame = codec.decode(input)?
     return codec.encode(frame)
 }
@@ -78,14 +78,14 @@ impl Vec3 {
 1. **`delegate` 结构体字段委托**：
    - 支持在 `struct` 内部或 `impl` 块中声明 **`delegate <TraitName> to self.<field>`**；
    - 编译器自动为外层结构体生成该 `Trait` 全部方法的内联转发实现（设计目标：零开销，待实测）；若外层结构体需要覆写（Override）其中某几个特定方法，只需在 `impl <TraitName> for OuterStruct` 中单独写出需定制的方法即可；
-   - 委托目标字段经方法接收者自动脱壳一层调用（core/02 §2.5），字段为 `*T` / `^T` 时无需额外语法。
+   - 委托目标字段经方法接收者自动脱壳一层调用（core/02 §2.5），字段为 `heap T` / `gc T` 时无需额外语法。
 2. **高密度 Trait 默认方法织入（Trait Mixins）**：
    - 标准库广泛采用 Mixin 模式设计 Trait（如只实现 1 个底层原语方法，自动继承数十个派生组合算子）。
 
 ```jenny
 pub struct InstrumentedStore {
-    engine: *RocksDbEngine,
-    metrics: ^MetricsCollector,
+    engine: heap RocksDbEngine,
+    metrics: gc MetricsCollector,
 
     // 一行代码将 StorageEngine 的 15 个方法全部委托给 self.engine，仅覆写 put 方法！
     delegate StorageEngine to self.engine
@@ -126,7 +126,7 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 
 ---
 
-## 2. 三态动态分发胖指针（`dyn` / `*dyn` / `^dyn Trait`）与上下转型规则（L0 公理层）
+## 2. 三态动态分发胖指针（`dyn` / `heap dyn` / `gc dyn Trait`）与上下转型规则（L0 公理层）
 
 ### 2.1 三态胖指针物理布局与调用处隐式向上擦除（Implicit Upcast）
 
@@ -134,11 +134,11 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 
 | 动态多态类型 | 物理归属与生命周期 | 核心工程特性 |
 | :--- | :--- | :--- |
-| **`dyn Trait` / `mut dyn Trait`**<br>（用于函数参数） | **栈绑定借用胖指针**<br>（无需写 `&`） | **调用处隐式擦除 & 零堆分配（设计目标，待实测）**：只要 `T` 声明了 `impl Trait for T`，调用方手头是栈上值 `v` 或原生堆 `*v`，均可像 Go 一样**直接隐式传入 `elem: dyn Drawable`**（无需写 `as dyn Trait` 或装箱）；借用关系锚定唯一词法宿主，调用期间宿主进入 `Borrowed` 锁定（core/02 §3.1）。**托管对象 `^v` 不在此列**（见下条）。 |
-| **`*dyn Trait`** | **Native 堆唯一所有权多态对象** | `vtable` 头部固定内嵌具体类型的 `drop_and_dealloc` 函数指针；当 `*dyn Trait` 离开作用域时，通过虚表精准执行底层具体结构体的析构与原生堆释放。 |
-| **`^dyn Trait`** | **GC 托管堆共享多态指针** | 布局 `{ data_ptr, vtable_ptr }` 直接成立：`data_ptr` 为托管堆对象 8B 裸指针（地址恒定，跨 `AllocGC` 安全点驻留合法）；`^dyn` 局部变量进影子帧槽位参与根枚举（GC 计划 §2.2），`data_ptr` 经虚表头部类型描述参与 GC 追踪。支持构建复杂异构对象图（如 `^Vec<^dyn Widget>`）。 |
+| **`dyn Trait` / `mut dyn Trait`**<br>（用于函数参数） | **栈绑定借用胖指针**<br>（无需写 `&`） | **调用处隐式擦除 & 零堆分配（设计目标，待实测）**：只要 `T` 声明了 `impl Trait for T`，调用方手头是栈上值 `v` 或原生堆值（`v: heap T`），均可像 Go 一样**直接隐式传入 `elem: dyn Drawable`**（无需写 `as dyn Trait` 或装箱）；借用关系锚定唯一词法宿主，调用期间宿主进入 `Borrowed` 锁定（core/02 §3.1）。**托管对象（`v: gc T`）不在此列**（见下条）。 |
+| **`heap dyn Trait`** | **Native 堆唯一所有权多态对象** | `vtable` 头部固定内嵌具体类型的 `drop_and_dealloc` 函数指针；当 `heap dyn Trait` 离开作用域时，通过虚表精准执行底层具体结构体的析构与原生堆释放。 |
+| **`gc dyn Trait`** | **GC 托管堆共享多态指针** | 布局 `{ data_ptr, vtable_ptr }` 直接成立：`data_ptr` 为托管堆对象 8B 裸指针（地址恒定，跨 `AllocGC` 安全点驻留合法）；`gc dyn` 局部变量进影子帧槽位参与根枚举（GC 计划 §2.2），`data_ptr` 经虚表头部类型描述参与 GC 追踪。支持构建复杂异构对象图（如 `gc Vec<gc dyn Widget>`）。 |
 
-**`^v` 的擦除限制（S2-PATCH-1 落地）**：托管共享对象 `^v` **只能隐式向上擦除为 `^dyn Trait`**（托管多态指针），**严禁擦除为栈借用 `dyn Trait`**（违者报 `E0215` 多别名变体）[^4]：
+**`gc T` 值的擦除限制（S2-PATCH-1 落地）**：托管共享对象（`v: gc T`）**只能隐式向上擦除为 `gc dyn Trait`**（托管多态指针），**严禁擦除为栈借用 `dyn Trait`**（违者报 `E0215` 多别名变体）[^4]：
 
 ```jenny
 pub trait Drawable {
@@ -146,20 +146,20 @@ pub trait Drawable {
 }
 
 // 参数直接写 elem: dyn Drawable（默认只读借用胖指针）：
-// 调用方传 render_element(my_btn, mut canvas)（my_btn 为栈值或 *Button），
+// 调用方传 render_element(my_btn, mut canvas)（my_btn 为栈值或 heap Button），
 // 隐式向上擦除，设计目标零堆分配（待实测）。
 pub fn render_element(elem: dyn Drawable, mut canvas: Canvas) -> i64 {
     return elem.draw(mut canvas)
 }
 
 // 托管对象走托管多态指针：
-val w: ^dyn Drawable = my_gc_btn   // ✅ ^Button -> ^dyn Drawable 隐式擦除
-render_element(my_gc_btn, mut canvas)  // ❌ E0215：^v 禁止擦除为栈借用 dyn Trait
+val w: gc dyn Drawable = my_gc_btn   // ✅ gc Button -> gc dyn Drawable 隐式擦除
+render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈借用 dyn Trait
 ```
 
-> [^3] **S2-PATCH-3 落地与理由更替**：S2 推演发现旧 16B 布局中 `data_ptr` 无句柄槽位、无法承载移动式 GC 的词法根（S2-GAP-3），原 PATCH-3 方案为 `^dyn` 单列 `{ handle: u32, vtable_ptr }` ABI。该方案的前提（句柄/裸指针双表示）已随 GC vNext"全 8B 裸指针"裁定整体消亡——裸指针地址恒定，16B `{ data_ptr, vtable_ptr }` 对三态 `dyn` 直接成立，虚调用 ABI 为单跳间接 `call vtable->slot[i](data_ptr, args...)`，无句柄池解引用，S2-GAP-3 整类消除。
+> [^3] **S2-PATCH-3 落地与理由更替**：S2 推演发现旧 16B 布局中 `data_ptr` 无句柄槽位、无法承载移动式 GC 的词法根（S2-GAP-3），原 PATCH-3 方案为 `gc dyn` 单列 `{ handle: u32, vtable_ptr }` ABI。该方案的前提（句柄/裸指针双表示）已随 GC vNext"全 8B 裸指针"裁定整体消亡——裸指针地址恒定，16B `{ data_ptr, vtable_ptr }` 对三态 `dyn` 直接成立，虚调用 ABI 为单跳间接 `call vtable->slot[i](data_ptr, args...)`，无句柄池解引用，S2-GAP-3 整类消除。
 >
-> [^4] **S2-PATCH-1 落地与理由更替**：S2 推演的原禁止理由是"GC 压缩搬迁导致栈上 `data_ptr` 悬垂"——该理由随 GC vNext 放弃可移动性（[GC 计划 §1](../../../plan/backlog/gc_redesign_validation_plan.md)）**已经消亡**。禁止规则保留，理由更替为**多别名绕过借用绑定边界**：栈值 `v` / 原生 `*v` 擦除为 `dyn Trait` 时借用锚定唯一词法宿主，宿主在调用期被状态机锁定；而 `^T` 是 `SharedValue` 多别名类型（`val b = a` 自由复制指针），从 `^v` 物化的栈借用胖指针持有对象地址却不构成对任何词法变量的可追踪借用——别名 `b` 仍可在调用期对同一对象发起结构修改（例如在 `for item in ^vec` 迭代冻结公理锁定期间，经另一别名 `push`），冻结公理（core/02 §4.4）与借用绑定边界被整体绕过。此与 GC 计划 §2.5 保留的 `E0215`"多别名绕过冻结"条款同源。
+> [^4] **S2-PATCH-1 落地与理由更替**：S2 推演的原禁止理由是"GC 压缩搬迁导致栈上 `data_ptr` 悬垂"——该理由随 GC vNext 放弃可移动性（[GC 计划 §1](../../../plan/backlog/gc_redesign_validation_plan.md)）**已经消亡**。禁止规则保留，理由更替为**多别名绕过借用绑定边界**：栈值 `v` / 原生堆值 `v: heap T` 擦除为 `dyn Trait` 时借用锚定唯一词法宿主，宿主在调用期被状态机锁定；而 `gc T` 是 `SharedValue` 多别名类型（`val b = a` 自由复制指针），从 `gc T` 值物化的栈借用胖指针持有对象地址却不构成对任何词法变量的可追踪借用——别名 `b` 仍可在调用期对同一对象发起结构修改（例如在 `for item in v`（`v: gc Vec<T>`） 迭代冻结公理锁定期间，经另一别名 `push`），冻结公理（core/02 §4.4）与借用绑定边界被整体绕过。此与 GC 计划 §2.5 保留的 `E0215`"多别名绕过冻结"条款同源。
 
 ### 2.2 `VTable` 头部布局
 
@@ -168,7 +168,7 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：^v 禁止擦除为栈借�
 | 槽位 | 字段 | 用途 |
 | :--- | :--- | :--- |
 | 头 0 | `type_id: u64` | 64 位复合 FNV-1a 类型指纹 `[PkgHash32（高 32 位） \| TypeHash32（低 32 位）]`，向下转型判别（§2.3），占用仅 8 字节，零字符串符号膨胀 |
-| 头 1 | `drop_fn` | 具体类型的析构函数指针（`*dyn` 精确析构释放） |
+| 头 1 | `drop_fn` | 具体类型的析构函数指针（`heap dyn` 精确析构释放） |
 | 头 2 | `size: u64` | 具体类型尺寸（释放与字典传递复用） |
 | 头 3 | `align: u64` | 对齐要求 |
 | 4.. | 方法槽 | 按 trait 方法声明序排列 |
@@ -178,11 +178,11 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：^v 禁止擦除为栈借�
 为了在不引入 C++ 重量级 RTTI 字符串表的前提下，支持像 Go 的 `v, ok := x.(ConcreteType)` / `type switch` 一样安全的运行时向下转型（Downcasting）：
 
 1. **统一使用 `is` / `guard ... is` / `match` 模式窄化**：
-   - 严禁不安全的强制指针强转（C 风格 `(Button*)elem`）；对 `dyn Trait`、`*dyn Trait`、`^dyn Trait` 的向下还原统一使用 `is` 模式匹配，编译器生成 $O(1)$ 的 `elem.vtable->type_id == TYPE_ID_Button` 比较指令；
+   - 严禁不安全的强制指针强转（C 风格 `(Button*)elem`）；对 `dyn Trait`、`heap dyn Trait`、`gc dyn Trait` 的向下还原统一使用 `is` 模式匹配，编译器生成 $O(1)$ 的 `elem.vtable->type_id == TYPE_ID_Button` 比较指令；
 2. **窄化绑定 = 借用绑定（S2-PATCH-4 落地）**[^5]：
    - `if elem is Button(b)` 中 `b` 为 [core/02 §4.6](../../mvp/specs/core/02_ownership_and_borrowing.md) 定义的**借用绑定**：类型为 `Button`、状态 $\sigma(b) = \texttt{Borrowed}(\text{elem})$，适用三禁忌（禁 `own` / 禁 `mut` / 禁逃逸），宿主 `elem` 在分支体期间锁定；
-   - 对 `*dyn Trait` 向下转型，`b` 借用原生堆对象，受借用方存活期保护；对 `^dyn Trait` 向下转型，`b` 的借用锚定托管对象——其词法根已由影子帧覆盖调用期（GC 计划 §2.2），绑定不动 `root_rc`（core/02 附录 B 的 deferred 衔接承诺）；
-   - **`own` 消费型模式绑定可用**：`if e is E.Failed(own pkt)` 使绑定获得完整所有权（不受三禁忌约束），合法前提是该位置的值本身可消费（core/02 §4.6；core/04 §2.3 的错误载荷为先例）。对 `*dyn Trait` 消费绑定意味着接管堆所有权；对 `dyn Trait`（栈借用胖指针）不存在可消费值，`own` 标记一律报 `E0211` 绑定变体。
+   - 对 `heap dyn Trait` 向下转型，`b` 借用原生堆对象，受借用方存活期保护；对 `gc dyn Trait` 向下转型，`b` 的借用锚定托管对象——其词法根已由影子帧覆盖调用期（GC 计划 §2.2），绑定不动 `root_rc`（core/02 附录 B 的 deferred 衔接承诺）；
+   - **`own` 消费型模式绑定可用**：`if e is E.Failed(own pkt)` 使绑定获得完整所有权（不受三禁忌约束），合法前提是该位置的值本身可消费（core/02 §4.6；core/04 §2.3 的错误载荷为先例）。对 `heap dyn Trait` 消费绑定意味着接管堆所有权；对 `dyn Trait`（栈借用胖指针）不存在可消费值，`own` 标记一律报 `E0211` 绑定变体。
 
 ```jenny
 pub fn inspect_widget(elem: dyn Drawable) -> i64 {
@@ -204,19 +204,19 @@ Jenny **严禁 C++ 风格的鸭子类型无约束模板**，所有泛型类型�
 
 在后端代码生成阶段，Jenny 采用**三位一体按需分级编译策略**，设计目标是既根治 Rust 开发态单态化导致的中间文件膨胀与编译缓慢，又保证生产发布的吞吐量与 Wasm 体积（各项量化指标均为**目标值，待实测**）：
 
-1. **同构指针擦除优化（Polymorphic Pointer Erasure，针对 `^T` 全模式永久开启）**：
-   - GC vNext 下所有 `^User`、`^Order` 在物理上统一为 8B 裸指针且具有完全相同的 GC 写屏障语义[^6]，编译器在 Debug 与 Release 后端均自动将 `Vec<^User>`、`Vec<^Order>` 的机器码实现合并指向同一份底层 `Vec<^GcObject>` 机器码模板——静态类型 100% 安全，二进制膨胀目标为零（待实测）。
+1. **同构指针擦除优化（Polymorphic Pointer Erasure，针对 `gc T` 全模式永久开启）**：
+   - GC vNext 下所有 `gc User`、`gc Order` 在物理上统一为 8B 裸指针且具有完全相同的 GC 写屏障语义[^6]，编译器在 Debug 与 Release 后端均自动将 `Vec<gc User>`、`Vec<gc Order>` 的机器码实现合并指向同一份底层 `Vec<gc GcObject>` 机器码模板——静态类型 100% 安全，二进制膨胀目标为零（待实测）。
 2. **字典传递模式（Dictionary Passing，Debug 开发态默认开启 & `@dynamic` 显式开启）**：
    - **Debug / AI 自愈验证模式默认策略**：在 `jenny check`、`jenny weave` 与 `--debug` 构建时，值类型泛型默认采用字典传递（隐式传入 `JnTypeDict` 类型描述符，见 §3.2），每个泛型函数全局**仅编译 1 次**，目标是消除大部分中间代码与调试符号膨胀（具体比例待实测）；
    - **生产态显式 `@dynamic`**：当泛型函数标注 `@dynamic`（或开启 `-Oz` Wasm 极限体积编译模式）时，在 Release 下同样保持单份机器码输出。
-3. **静态单态化（Monomorphization，`--release` 生产态针对值类型与 `*T` 自动开启）**：
-   - 在 `--release` 构建下，对于未标记 `@dynamic` 的 `Vec<i32>`、`Vec<Vec3>` 等值类型与 `*T` 泛型，编译器自动生成专用机器码并完全内联方法调用，以解锁 LLVM SIMD 自动向量化（目标值，待实测）。
+3. **静态单态化（Monomorphization，`--release` 生产态针对值类型与 `heap T` 自动开启）**：
+   - 在 `--release` 构建下，对于未标记 `@dynamic` 的 `Vec<i32>`、`Vec<Vec3>` 等值类型与 `heap T` 泛型，编译器自动生成专用机器码并完全内联方法调用，以解锁 LLVM SIMD 自动向量化（目标值，待实测）。
 
 > [^6] **与旧卷差异**：旧 04 卷本条的成立依据是"4B 句柄 / 8B 裸指针双表示下全等宽"；GC vNext 已废除双表示（全 8B 裸指针），同构擦除的成立性更强、且不再依赖句柄池。
 
 ### 3.2 字典传递类型描述符 `JnTypeDict` 规范布局（S2-PATCH-6 落地）
 
-S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携带完整的复制/析构/引用计数/追踪协议，则同一份泛型机器码在 `Vec<String>` / `Vec<^Node>` 上必然丢失 retain 或写屏障，酿成内存错误。规范布局固定为**八元组**：
+S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携带完整的复制/析构/引用计数/追踪协议，则同一份泛型机器码在 `Vec<String>` / `Vec<gc Node>` 上必然丢失 retain 或写屏障，酿成内存错误。规范布局固定为**八元组**：
 
 | 字段 | 类型 | 各特征下的织入义务 |
 | :--- | :--- | :--- |
@@ -226,7 +226,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 | `drop_fn` | 函数指针或 null | `NeedsDrop` 必载（元素级析构）；`TrivialCopy` 为 null（销毁无元素级义务） |
 | `retain_fn` | 函数指针或 null | `SharedValue` 必载（如 `String` 的 `jn_str_retain`），缺失即 rc 漏加 → Double-Free；其余为 null |
 | `release_fn` | 函数指针或 null | `SharedValue` 必载，与 `retain_fn` 配对 |
-| `trace_fn` | 函数指针或 null | `GcTrace` 必载（按指针位图追踪元素内的 `^U`）；其余为 null |
+| `trace_fn` | 函数指针或 null | `GcTrace` 必载（按指针位图追踪元素内的 `gc U`）；其余为 null |
 | `gc_write_barrier_flag: u8` | 标量 | `GcTrace` 置 1：元素写入路径织入写屏障；置 0 时同一份机器码跳过屏障分支 |
 
 **双模式逐指令等价不变式**：单态化（Release）与字典传递（Debug）两种编译模式，对同一程序点的 `retain` / `release` / `drop` / 写屏障的**触发次数与先后顺序必须逐指令等价**（可观察析构时点不变式）；两模式允许的差异仅限于分派形式（静态直接调用 vs 描述符间接调用）与内联深度。该不变式是 Debug/Release 行为一致性的验收基准，随 vNext 推演与编译器落地逐点核验。
@@ -244,15 +244,15 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 | 特征 | 定义 | 典型成员 |
 | :--- | :--- | :--- |
 | `TrivialCopy` | 纯位模式，按位拷贝即语义拷贝，无析构义务 | 标量、`bool`、定长数组 `[N]i64`、纯标量 struct（如 `Vec3`） |
-| `UniqueMove` | 含唯一所有权资源，移动必须显式 `own`，赋值即转移 | `*U`、`Vec<T>`、`StringBuf`、含 `*U` 字段的 struct |
-| `SharedValue` | 赋值自动 `retain` 共享拷贝（零 `E0211` 报错），`own` 为零计数移动 | **`String`（S1-PATCH-12 裁定归此类）**、`^T`、`Shared<T, Mode>` |
-| `GcTrace`（vNext 新增，随 GC 回归） | 本身为 `^U` 或内部含有 `^U` 的类型 | `^User`、含 `^U` 字段的 struct、`^dyn Trait` |
+| `UniqueMove` | 含唯一所有权资源，移动必须显式 `own`，赋值即转移 | `heap U`、`Vec<T>`、`StringBuf`、含 `heap U` 字段的 struct |
+| `SharedValue` | 赋值自动 `retain` 共享拷贝（零 `E0211` 报错），`own` 为零计数移动 | **`String`（S1-PATCH-12 裁定归此类）**、`gc T`、`shared(mode) T` |
+| `GcTrace`（vNext 新增，随 GC 回归） | 本身为 `gc U` 或内部含有 `gc U` 的类型 | `gc User`、含 `gc U` 字段的 struct、`gc dyn Trait` |
 | `NeedsDrop` | $\text{UniqueMove} \lor \text{SharedValue} \lor$ 定义了 `pub fn drop(own self)` | 上两类的并集加自定义 drop |
 
 判定规则（沿用 MVP core/02 §1，扩一条）：
 
 - 三特征互斥判定优先级：$\text{NeedsDrop} \supseteq \text{UniqueMove} \cup \text{SharedValue}$；一个类型不可同时满足 $\text{UniqueMove}$ 与 $\text{SharedValue}$；
-- **`GcTrace` 与前四者正交**：`^T` 同时满足 $\text{SharedValue} \land \text{GcTrace}$（共享语义 + GC 追踪义务）；容器实现须分别响应"所有权/计数协议"与"追踪/屏障协议"两个维度；
+- **`GcTrace` 与前四者正交**：`gc T` 同时满足 $\text{SharedValue} \land \text{GcTrace}$（共享语义 + GC 追踪义务）；容器实现须分别响应"所有权/计数协议"与"追踪/屏障协议"两个维度；
 - **`Mutate` 特征已删除**（S2-PATCH-5 方案 a）：`mut self` 的可变性由参数三态与 `E0106` 静态表达，不属于类型特征，也不属于 effect 标签（MVP core/04 §5.2 标签集 11→6 已同步删除）。
 
 ### 4.2 通用容器的正交组合矩阵
@@ -261,10 +261,10 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 
 | 容器实例类型 | 容器控制块与连续缓冲区位置 | 内部元素 `T` 的管理策略 |
 | :--- | :--- | :--- |
-| **`*Vec<Vec3>`** | 原生堆 | 纯连续字节块，扩容直接 `realloc`，销毁时一次性 `free` 缓冲区（`@spin if T is NeedsDrop` 的元素级析构分支在编译期被静态裁剪消除）。 |
-| **`*Vec<*AudioChunk>`** | 原生堆 | 唯一所有权容器持有唯一所有权元素；销毁 `*Vec` 时自动遍历 `drop` 释放每一个 `*AudioChunk`。 |
-| **`^Vec<^User>`** | GC 托管堆 | 全托管业务列表，适用同构指针擦除优化（§3.1），缓冲区注册复合根（`composite_roots`，GC 计划 §2.2）由 GC 自动追踪回收。 |
-| **`^Vec<*RawFrame>`** | GC 托管堆持有原生元素 | 当外层 `^Vec` 被 GC 回收时，终结器自动遍历触发内部所有 `*RawFrame` 的 `drop` 释放原生内存。 |
+| **`heap Vec<Vec3>`** | 原生堆 | 纯连续字节块，扩容直接 `realloc`，销毁时一次性 `free` 缓冲区（`@spin if T is NeedsDrop` 的元素级析构分支在编译期被静态裁剪消除）。 |
+| **`heap Vec<heap AudioChunk>`** | 原生堆 | 唯一所有权容器持有唯一所有权元素；销毁 `heap Vec` 时自动遍历 `drop` 释放每一个 `heap AudioChunk`。 |
+| **`gc Vec<gc User>`** | GC 托管堆 | 全托管业务列表，适用同构指针擦除优化（§3.1），缓冲区注册复合根（`composite_roots`，GC 计划 §2.2）由 GC 自动追踪回收。 |
+| **`gc Vec<heap RawFrame>`** | GC 托管堆持有原生元素 | 当外层 `gc Vec` 被 GC 回收时，终结器自动遍历触发内部所有 `heap RawFrame` 的 `drop` 释放原生内存。 |
 
 容器实现内部以编译期元编程分流特征分支（统一使用 `@spin if`，旧 `#if` 语法已废除）：
 
@@ -294,11 +294,11 @@ impl Codec for JsonCodec {}
 var btn = Button { width: 3, height: 4 }
 print(render_element(btn, mut canvas))
 
-// ✅ 正例 3：^v 擦除为 ^dyn Trait（托管多态指针）
-val w: ^dyn Drawable = my_gc_btn
+// ✅ 正例 3：gc T 值擦除为 gc dyn Trait（托管多态指针）
+val w: gc dyn Drawable = my_gc_btn
 
-// ❌ 反例 1：^v 擦除为栈借用 dyn Trait（E0215 多别名变体，S2-PATCH-1）
-render_element(my_gc_btn, mut canvas)     // 拒：^v 只许擦除为 ^dyn Drawable
+// ❌ 反例 1：gc T 值擦除为栈借用 dyn Trait（E0215 多别名变体，S2-PATCH-1）
+render_element(my_gc_btn, mut canvas)     // 拒：gc T 值只许擦除为 gc dyn Drawable
 
 // ✅ 正例 4：向下转型借用绑定（S2-PATCH-4）
 if elem is Button(b) { print(b.width) }
@@ -331,8 +331,8 @@ val a: Array<i64> = ...                   // 拒：定长 Array<T> 已砍，用 
 | 计划 §3 改写点 | 落地位置 | 溯源 |
 | :--- | :--- | :--- |
 | ① 全卷删 `effects [...]` 签名子句；里氏法则一改写为推导集子集律 | §1.3 示例（脚注 1）、§1.4.3 法则一（脚注 2） | MVP core/04 §5 effect 推导制（2026-10-21 裁定） |
-| ② S2-PATCH-1：`^v` 只许擦除为 `^dyn Trait` | §2.1 表格 + 擦除限制段（脚注 4：理由由"GC 搬迁悬垂"更替为"多别名绕过冻结公理"） | S2-GAP-1；GC 计划 §1/§2.5 |
-| ③ S2-PATCH-3：`^dyn` 16B `{data_ptr, vtable}` 成立 | §2.1 表格 `^dyn` 行（脚注 3） | S2-GAP-3；GC 计划 §2.1/§3 |
+| ② S2-PATCH-1：`gc T` 值只许擦除为 `gc dyn Trait` | §2.1 表格 + 擦除限制段（脚注 4：理由由"GC 搬迁悬垂"更替为"多别名绕过冻结公理"） | S2-GAP-1；GC 计划 §1/§2.5 |
+| ③ S2-PATCH-3：`gc dyn` 16B `{data_ptr, vtable}` 成立 | §2.1 表格 `gc dyn` 行（脚注 3） | S2-GAP-3；GC 计划 §2.1/§3 |
 | ④ S2-PATCH-4：向下转型绑定 = 借用绑定；`own` 消费绑定可用 | §2.3（脚注 5） | S2-GAP-4；core/02 §4.6；core/04 §2.3 |
 | ⑤ S2-PATCH-5/9：删 `Mutate`、五特征表对齐 MVP、`#if`→`@spin if`、`Array`→`Vec`、`usize`→`i64` | §4.1/§4.2 整节重写 | S2-GAP-5/9；S1-PATCH-1/12/13 |
 | ⑥ S2-PATCH-6：`JnTypeDict` 八元组 + 双模式逐指令等价不变式 | §3.2 | S2-GAP-6 |
@@ -341,4 +341,4 @@ val a: Array<i64> = ...                   // 拒：定长 Array<T> 已砍，用 
 
 1. **`E0509`（行为退化）的归宿**（S2-GAP-10，§1.4.3 末条）：增补第四条里氏法则（`jenny_test` 差分行为保持）vs 下沉至 `spindle semver-check` 工具侧——随 vNext 推演裁定。
 2. **抽象 trait 方法效果上限的表达粒度**（§1.4.3 法则一）：本卷默认取 trait 定义包整包 `allow_effects` 作为上限；是否需要逐方法级更细的上限表达机制（及对应语法位置），待 vNext 推演以真实跨模块场景检验误拒/漏检后裁定。
-3. **`dyn Trait` 参数与 `for` 遍历的交互**（§2.1 脚注 4 的边界）：GC 计划 §2.5 留有开放问题"是否可放宽为允许从 `^T` 借视图（要求视图活跃区间内源对象存在词法根且容器结构只读）"——若该放宽成立，`^v → dyn Trait` 的限制是否同步放宽，随 GC 阶段 1 dry-run 一并裁定，本卷当前取禁止（保守）。
+3. **`dyn Trait` 参数与 `for` 遍历的交互**（§2.1 脚注 4 的边界）：GC 计划 §2.5 留有开放问题"是否可放宽为允许从 `gc T` 借视图（要求视图活跃区间内源对象存在词法根且容器结构只读）"——若该放宽成立，`gc T` 值 → `dyn Trait` 的限制是否同步放宽，随 GC 阶段 1 dry-run 一并裁定，本卷当前取禁止（保守）。

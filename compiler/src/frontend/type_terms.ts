@@ -3,12 +3,13 @@
 //
 // 依据：docs/plan/naming_unification_proposal.md §4/§6.3（已拍板映射）与
 // docs/plan/naming_n1_type_term_baseline.md §3。把迁移面上的存储/引用构造
-// 位点投影为与拼写无关的语义项：`*T` 与 N2 后的 `heap T` 投到同一个
-// `heap(T)`。N1 只识别现行旧拼写；N2 在同一模块补新拼写，N3 用
-// compareExports 对照 pre-naming-unification 基线。
+// 位点投影为与拼写无关的语义项：N1 基线由旧拼写 `*T` 投出 `heap(T)`，N2 起
+// 由新拼写 `heap T` 投出同一项；N3 用 compareExports 对照 pre-naming-unification
+// 基线。旧名 Handle<T> / Shared<T, M> 等不再特判——漏迁的旧写法按普通泛型
+// 输出，在差分中暴露。旧拼写投影规则见 tag pre-naming-unification 版本。
 //
-// 构造器统一写 `ctor[params](inner)`；单元素圆括号视为分组（承接
-// `*(T?)` ≡ heap(?(T))，现行 parser 把 `(T)` 产成单元素 TypeTuple）。
+// 构造器统一写 `ctor[params](inner)`；单元素圆括号视为分组（`(T)` 产成单元素
+// TypeTuple，附录 A 注释“元组 / 分组”）。
 // ============================================================================
 
 import type {
@@ -18,13 +19,14 @@ import type {
   ReturnSpec,
   TypeExpr,
   TypeName,
+  TypeRef,
 } from "./surface_ast.ts";
 
 const TYPE_KINDS: ReadonlySet<string> = new Set([
   "TypeName",
   "TypeNullable",
-  "TypeStar",
-  "TypeCaret",
+  "TypeRef",
+  "TypeBrand",
   "TypeArray",
   "TypeSlice",
   "TypeDyn",
@@ -32,63 +34,26 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
   "TypeFn",
 ]);
 
-/** Shared 的 Mode 实参 → 构造器参数；ReadOnly 是默认，规范形省略（提案 §4.2） */
-const SHARED_MODES: Readonly<Record<string, string | null>> = {
-  ReadOnly: null,
-  Mutex: "mutex",
-  RwLock: "rwlock",
-  Atomic: "atomic",
-};
-
-/** Shared 工厂：现行名 → 已确认的迁移后名（提案 §6.3 A） */
-const SHARED_FACTORIES: Readonly<Record<string, string>> = {
-  new: "new",
-  new_mutex: "new_mutex",
-  new_rw: "new_rwlock",
-  new_atomic: "new_atomic",
-  lock_pair: "lock_pair",
-  lock_all: "lock_all",
-};
+/** Shared 工厂（提案 §6.3 定稿名） */
+const SHARED_FACTORIES: ReadonlySet<string> = new Set(["new", "new_mutex", "new_rwlock", "new_atomic", "lock_pair", "lock_all"]);
 
 function ctor(name: string, params: readonly string[], inner: string): string {
   return params.length > 0 ? `${name}[${params.join(",")}](${inner})` : `${name}(${inner})`;
 }
 
-/** 单段、无投影的具名类型名；用于识别 Handle / Shared 等内建构造器 */
-function bareName(t: TypeExpr): string | null {
-  if (t.kind !== "TypeName" || t.path.length !== 1 || t.projection !== null) return null;
-  return t.path[0];
-}
-
-function sharedTerm(name: string, args: readonly TypeExpr[]): string | null {
-  const weak = name === "WeakShared";
-  if (args.length < 1 || args.length > 2) return null;
-  let inner = args[0];
-  let mode: string | null = null;
-  if (args.length === 2) {
-    const m = bareName(args[1]);
-    if (m === null || !(m in SHARED_MODES)) return null;
-    mode = SHARED_MODES[m];
-  } else if (inner.kind === "TypeName" && bareName(inner) === "Atomic" && inner.typeArgs.length === 1) {
-    // Shared<Atomic<T>> ≡ Shared<T, Atomic>，规范形 shared[atomic](T)
-    mode = "atomic";
+function refTerm(t: TypeRef): string {
+  if (t.brand !== null) return ctor(t.ctor, [`'${t.brand}`], typeTerm(t.inner));
+  const params = t.params.filter((p) => p !== "readonly"); // readonly 是默认（提案 §4.2 规范形）
+  let inner = t.inner;
+  // shared Atomic<T> ≡ shared(atomic) T（规范形）
+  if (t.ctor === "shared" && params.length === 0 && inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "Atomic" && inner.typeArgs.length === 1) {
+    params.push("atomic");
     inner = inner.typeArgs[0];
   }
-  const params = [...(mode !== null ? [mode] : []), ...(weak ? ["weak"] : [])];
-  return ctor("shared", params, typeTerm(inner));
+  return ctor(t.ctor, params, typeTerm(inner));
 }
 
 function nameTerm(t: TypeName): string {
-  const name = bareName(t);
-  if (name !== null && t.typeArgs.length === 1) {
-    if (name === "Handle") return ctor("handle", [], typeTerm(t.typeArgs[0]));
-    if (name === "BorrowGuard") return ctor("borrow", [], typeTerm(t.typeArgs[0]));
-    if (name === "MutBorrowGuard") return ctor("borrow", ["mut"], typeTerm(t.typeArgs[0]));
-  }
-  if (name === "Shared" || name === "WeakShared") {
-    const s = sharedTerm(name, t.typeArgs);
-    if (s !== null) return s;
-  }
   let s = t.path.join("::");
   if (t.typeArgs.length > 0) s += `<${t.typeArgs.map(typeTerm).join(", ")}>`;
   if (t.projection !== null) s += `.${t.projection}`;
@@ -117,30 +82,21 @@ export function typeTerm(t: TypeExpr): string {
       return nameTerm(t);
     case "TypeNullable":
       return `?(${typeTerm(t.inner)})`;
-    case "TypeStar":
-      // 区域名不进语义项：*in(x) T 与新记号 arena T 对齐
-      return ctor(t.arena !== null ? "arena" : "heap", [], typeTerm(t.inner));
-    case "TypeCaret":
-      return ctor("gc", t.weak ? ["weak"] : [], typeTerm(t.inner));
+    case "TypeRef":
+      return refTerm(t);
+    case "TypeBrand":
+      return `'${t.name}`;
     case "TypeArray":
       return `[${t.len}]${typeTerm(t.elem)}`;
     case "TypeSlice":
       return `[]${typeTerm(t.elem)}`;
-    case "TypeDyn": {
-      const dyn = `dyn${t.mode === "mut" ? "[mut]" : ""} ${nameTerm(t.target)}`;
-      if (t.mode === "*") return ctor("heap", [], dyn);
-      if (t.mode === "^") return ctor("gc", [], dyn);
-      return dyn;
-    }
+    case "TypeDyn":
+      return `dyn${t.mode === "mut" ? "[mut]" : ""} ${nameTerm(t.target)}`;
     case "TypeTuple":
       if (t.items.length === 1) return typeTerm(t.items[0]);
       return `(${t.items.map(typeTerm).join(", ")})`;
-    case "TypeFn": {
-      const fn = `fn(${t.params.map(typeTerm).join(", ")}) -> ${returnTerm(t.ret)}`;
-      if (t.track === "*") return ctor("heap", [], fn);
-      if (t.track === "^") return ctor("gc", [], fn);
-      return fn;
-    }
+    case "TypeFn":
+      return `fn(${t.params.map(typeTerm).join(", ")}) -> ${returnTerm(t.ret)}`;
   }
 }
 
@@ -153,19 +109,15 @@ export interface TermSite {
   readonly term: string;
 }
 
-function trackName(track: "*" | "^" | null, arena: string | null): string {
-  if (arena !== null) return "arena";
-  if (track === "*") return "heap";
-  if (track === "^") return "gc";
-  return "stack";
+function trackName(track: "heap" | "gc" | null): string {
+  return track ?? "stack";
 }
 
 function factoryName(e: Expr): string | null {
   if (e.kind !== "CallExpr" || e.callee.kind !== "FieldExpr") return null;
   const target = e.callee.target;
-  if (target.kind !== "IdentExpr" || target.name !== "Shared") return null;
-  const mapped = SHARED_FACTORIES[e.callee.name];
-  return mapped === undefined ? null : `shared.${mapped}`;
+  if (target.kind !== "IdentExpr" || target.name !== "shared") return null;
+  return SHARED_FACTORIES.has(e.callee.name) ? `shared.${e.callee.name}` : null;
 }
 
 /**
@@ -191,14 +143,14 @@ export function collectTermSites(root: ModuleFile): TermSite[] {
         return;
       }
       if (kind === "AllocLiteralExpr") {
-        const e = v as { track: "*" | "^"; arena: string | null; type: TypeName; fields: unknown };
-        sites.push({ line, term: `alloc ${trackName(e.track, e.arena)} ${nameTerm(e.type)}` });
+        const e = v as { track: "heap" | "gc"; type: TypeName; fields: unknown };
+        sites.push({ line, term: `alloc ${trackName(e.track)} ${nameTerm(e.type)}` });
         walk(e.fields);
         return;
       }
       if (kind === "ClosureExpr") {
-        const e = v as { track: "*" | "^" | null; arena: string | null };
-        sites.push({ line, term: `closure ${trackName(e.track, e.arena)}` });
+        const e = v as { track: "heap" | "gc" | null };
+        sites.push({ line, term: `closure ${trackName(e.track)}` });
       }
       const f = factoryName(v as Expr);
       if (f !== null) sites.push({ line, term: `factory ${f}` });

@@ -6,7 +6,7 @@
 > - 拍板裁定：2026-10-23 第二轮第 1 条（local arena 蒸发为零新类型构造器，见 [`./04_arena.md`](./04_arena.md) §0.1 第 6 条）；
 > - 内存模型定位：[`mvp/specs/core/00_memory_model.md`](../../mvp/specs/core/00_memory_model.md) §1 域表**栈行**（词法出口 LIFO 级联析构、σ 状态机零运行期成本、帧私有）——本卷不是独立存储域，是栈域的动态尺寸扩展；
 > - 视图公理承载：[`mvp/specs/core/03_views_and_origin.md`](../../mvp/specs/core/03_views_and_origin.md) §3（五条静态封锁公理）——逃逸/返回/冻结全部为其推论（§5），本卷不单独立法；
-> - 旧卷机制史证：[`archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §5.2 轨道 1（`*in(local) T` 对比表、save/restore 织入、循环折叠）——只读证据存档，类型构造器形态已废止。
+> - 旧卷机制史证：[`archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §5.2 轨道 1（`arena T` 对比表、save/restore 织入、循环折叠）——只读证据存档，类型构造器形态已废止。
 > **回归前置条件**：① 本卷附录 🔬 清单逐项拍板（定名、帧容量预算、错误通道、`NeedsDrop` 织入）；② 跨 `.await` 论证经下一轮 dry-run 对抗核验（附录第 5 条）。在此之前本卷仅为评审与推演对象。
 > **MVP 边界衔接**：MVP 无栈动态分配（栈槽位尺寸编译期可知）；本卷与 MVP 不一致处以 MVP 裁定为准。
 > **命名纪律**：`stack.alloc` 为候选定名（🔬 附录第 1 条，独立待拍板：命名统一提案 [`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) 2026-10-24 拍板时将其列为不动项（§4.4），未裁定 intrinsic/std 归属与命名空间占用）；返回值类型 `[]T` 是现行切片记号，无新记号。
@@ -17,7 +17,7 @@
 
 > **本节验证状态**：誊写 2026-10-23 第二轮拍板（已生效，无需再推演）。
 
-1. **零新类型构造器**：不再有 `*in(local) T`。论证（拍板原文）：栈上单对象本来有 `var`；local arena 唯一新增能力是**运行期尺寸分配**，其天然形态是切片视图——因此方案收敛为一个 intrinsic API，类型系统零扩展。
+1. **零新类型构造器**：不再有 `arena T`。论证（拍板原文）：栈上单对象本来有 `var`；local arena 唯一新增能力是**运行期尺寸分配**，其天然形态是切片视图——因此方案收敛为一个 intrinsic API，类型系统零扩展。
 2. **API 形态**：`stack.alloc<T>(n: i64) -> []T`（🔬 定名与命名空间，附录第 1 条），返回 `Origin = {LocalFrame}` 的栈视图。
 3. **零立法原则**：逃逸禁令由 core/03 既有公理（`E0203` 寿命比较精化版 / `E0207` 返回分层 / `E0202` 冻结）**全覆盖**（§5），本卷不新增任何 `E` 编号规则；旧 `E0209_LOCAL_ARENA_ESCAPE` 随概念移除废止。
 4. **保留机制**：帧出口自动回拨（save/restore 织入，§3）与循环迭代级折叠（§4）从原 04 卷 local 轨原样迁入。

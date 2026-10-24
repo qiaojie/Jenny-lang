@@ -5,7 +5,7 @@
 > **旧卷出处**：`archive/v2.0/specs/03_syntax_and_control_flow.md` 全卷
 > **GAP 修复**：S2-PATCH-7（EBNF 产生式补全，落地为附录 A）
 > **F 批次修订**（2026-10-22）：F5（§4.3 闭包谓词两分同步句）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../../plan/mvp_spec_remediation_plan.md)
-> **MVP 边界**：闭包仅栈轨道 `fn[...]`（`*fn`/`^fn`/own 捕获 deferred）；无 `.await`/`try`；无 `dyn`。安全公理（E0201/E0202/E0211/E0212/E0205 等）的判定规则在 core/ 卷，本卷只给语法形态。
+> **MVP 边界**：闭包仅栈轨道 `fn[...]`（`heap fn`/`gc fn`/own 捕获 deferred）；无 `.await`/`try`；无 `dyn`。安全公理（E0201/E0202/E0211/E0212/E0205 等）的判定规则在 core/ 卷，本卷只给语法形态。
 
 ---
 
@@ -75,7 +75,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 - 闭包统一用 `fn` 关键字（避免 Rust `|x|` 与 `|`/`||`/`|>` 冲突）；
 - **未写 `[...]` 的闭包强制零捕获**：引用外层变量而未声明即报 `E0212`，fix_recipe 提示补齐 `fn[k](...)`；
-- MVP 支持的三种捕获（`[own p]` 随 `*fn` deferred）：
+- MVP 支持的三种捕获（`[own p]` 随 `heap fn` deferred）：
 
 | 捕获语法 | 语义 | 外层变量状态 |
 | :--- | :--- | :--- |
@@ -89,7 +89,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 2. **权限单调递减**：内层捕获权限不得高于外层所持（`[v]`/`[copy v]` 之内不能再 `[mut v]`，违者 `E0106`）；`[mut v]` 的内层 `[mut v]` 构成栈上重借用，内层存活期冻结外层直接访问；
 3. **字段初始化器**：方法内捕获 `self` 的字段用 `[copy limit = self.limit]` 显式别名，不冻结整个 `self`。
 
-（旧卷公理三"`[own p]` 宿主绑定"随 `*fn` deferred，回归时加回。）
+（旧卷公理三"`[own p]` 宿主绑定"随 `heap fn` deferred，回归时加回。）
 
 ### 4.3 栈闭包禁逃逸（`E0205`）与接收方签名
 
@@ -147,6 +147,6 @@ GuardStmt   = "guard" , Expr , "else" , Block ;                (* Block 必须�
 
 ## 附录 B：deferred 特性衔接承诺
 
-- **`*fn` / `^fn` 堆闭包**：回归时恢复 `[own p]` 捕获、旧卷公理三（宿主绑定律）与 24B/16B 胖指针 ABI 行；
+- **`heap fn` / `gc fn` 堆闭包**：回归时恢复 `[own p]` 捕获、旧卷公理三（宿主绑定律）与 24B/16B 胖指针 ABI 行；
 - **`.await` / `try`**：随并发章节回归，届时补 `AwaitExpr` 产生式；
 - **`while true` 的 MIR 等价性**：L2 性能主张，实测回填。

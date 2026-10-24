@@ -108,15 +108,15 @@ test("② 往返恒等：corpus + seed_10 全部文件/段 parse(print(ast)) ≡
 const M = (body: string) => `module t\n${body}\n`;
 const GATE_NEGATIVES: ReadonlyArray<readonly [string, string, string]> = [
   // [用例名, 源码, 命中的产生式]
-  ["^T{...} 托管堆分配", M(`fn f() {\n  val p = ^Point { x: 1 }\n}`), "AllocLiteral"],
+  ["gc T{...} 托管堆分配", M(`fn f() {\n  val p = gc Point { x: 1 }\n}`), "AllocLiteral"],
   [".await 后缀", M(`fn f() {\n  val v = task.await\n}`), "PostfixOp"],
   ["iter fn 声明", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "FnHeader"],
   ["yield 语句", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "YieldStmt"],
   ["fn[own x] 捕获", M(`fn f() {\n  val cl = fn[own x]() => 1\n}`), "CaptureItem"],
   ["dyn T 类型", M(`fn f(d: dyn Show) {}`), "BaseType"],
-  ["weak ^T 类型", M(`fn f(w: weak ^Node) {}`), "BaseType"],
-  ["*in(arena) 分配", M(`fn f() {\n  val p = *in(arena) Node { v: 0 }\n}`), "AllocLiteral"],
-  ["*in(arena) 类型", M(`fn f(p: *in(arena) Node) {}`), "BaseType"],
+  ["gc(weak) T 类型", M(`fn f(w: gc(weak) Node) {}`), "RefCtor"],
+  ["arena T 类型", M(`fn f(p: arena Node) {}`), "RefCtor"],
+  ["heap fn 轨道类型", M(`fn f(cb: heap fn(i64) -> i64) {}`), "BaseType"],
   ["delegate 委托", M(`struct S {\n  inner: R\n  delegate Read to self.inner\n}`), "DelegateClause"],
 ];
 
@@ -133,10 +133,10 @@ test("③ 门禁反例：10 条 deferred 构造各报 E0109 且 fix_recipe 非�
   }
 });
 
-test("③ 门禁正例：MVP 近邻构造不误报（*T{...} / fn[x] / mut 捕获 / 栈闭包 / 裸错误签名）", () => {
+test("③ 门禁正例：MVP 近邻构造不误报（heap T{...} / fn[x] / mut 捕获 / 栈闭包 / 裸错误签名）", () => {
   const src = M(
-    `fn f(p: *Node, n: i64) -> i64! {\n` +
-      `  val heap = *Node { v: 0 }\n` +
+    `fn f(p: heap Node, n: i64) -> i64! {\n` +
+      `  val heap = heap Node { v: 0 }\n` +
       `  val a = fn[x](y: i64) => x + y\n` +
       `  val b = fn[mut z]() {\n    z += 1\n  }\n` +
       `  val r0 = g(n)?\n` +

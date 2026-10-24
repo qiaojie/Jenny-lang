@@ -1,59 +1,59 @@
-// 命名统一 N1 专用映射语料（旧拼写）
-// 覆盖 docs/plan/naming_unification_proposal.md §4 中现行文法能表达的每一行映射；
-// 每个函数一组，形参类型即被测位点。N2 由迁移脚本改写为新拼写后，语义项序列
-// 必须与 tests/naming/baseline/pre_naming_unification.json 逐项相等。
-// 现行文法表达不了的 `*raw T` 不在此列；`Shared<Atomic<i64> >` 的空格绕开 `>>` 词法缺口（见 N1 日志）。
+// 命名统一专用映射语料（N1 以旧拼写建基线，N2 由迁移脚本改写为新拼写；路径保持不变以便按路径对位）
+// 覆盖 docs/plan/naming_unification_proposal.md §4 的每一行映射；每个函数一组，形参类型即被测位点。
+// 语义项序列必须与 tests/naming/baseline/pre_naming_unification.json 逐项相等（N3 判据）。
+// 旧拼写对照见 tag pre-naming-unification 版本的本文件。
+// `raw T` 在 N1 旧文法中无分支，未收入（不影响基线对位）；`shared(atomic) i64` 源自旧写法 `Shared<Atomic<i64> >`。
 
 struct Node {
     id: i64
 }
 
-// §4.1 原生堆与可空挂载：*T / *T? / *(T?)
-fn heap_forms(p1: *Node, p2: *Node?, p3: *(Node?)) -> void {
+// §4.1 原生堆与可空挂载：heap T / heap? T / heap T?（旧 *T / *T? / *(T?)）
+fn heap_forms(p1: heap Node, p2: heap? Node, p3: heap Node?) -> void {
 }
 
-// §4.1 托管堆与弱引用：^T / ^T? / weak ^T / weak ^T?
-fn gc_forms(p1: ^Node, p2: ^Node?, p3: weak ^Node, p4: weak ^Node?) -> void {
+// §4.1 托管堆与弱引用：gc T / gc? T / gc(weak) T / gc(weak)? T（旧 ^T / ^T? / weak ^T / weak ^T?）
+fn gc_forms(p1: gc Node, p2: gc? Node, p3: gc(weak) Node, p4: gc(weak)? Node) -> void {
 }
 
-// §4.1 Arena：*in(arena) T → arena T
-fn arena_forms(p1: *in(arena) Node) -> void {
+// §4.1 Arena：arena T（旧 *in(arena) T）
+fn arena_forms(p1: arena Node) -> void {
 }
 
 // §4.2 Handle 与 guard
-fn handle_forms(p1: Handle<Node>, p2: Handle<Node?>) -> void {
+fn handle_forms(p1: handle Node, p2: handle Node?) -> void {
 }
 
-fn guard_forms(p1: BorrowGuard<Node>, p2: BorrowGuard<Node>?, p3: MutBorrowGuard<Node>, p4: MutBorrowGuard<Node>?) -> void {
+fn guard_forms(p1: borrow Node, p2: borrow? Node, p3: borrow(mut) Node, p4: borrow(mut)? Node) -> void {
 }
 
 // §4.2 Shared 四态与规范形
-fn shared_forms(p1: Shared<Node>, p2: Shared<Node, ReadOnly>, p3: Shared<Node, Mutex>, p4: Shared<Node, RwLock>, p5: Shared<i64, Atomic>, p6: Shared<Atomic<i64> >, p7: Shared<Node, Mutex>?) -> void {
+fn shared_forms(p1: shared Node, p2: shared Node, p3: shared(mutex) Node, p4: shared(rwlock) Node, p5: shared(atomic) i64, p6: shared(atomic) i64, p7: shared(mutex)? Node) -> void {
 }
 
 // §4.2 WeakShared 全 Mode
-fn weak_shared_forms(p1: WeakShared<Node>, p2: WeakShared<Node, Mutex>, p3: WeakShared<Node, RwLock>, p4: WeakShared<i64, Atomic>) -> void {
+fn weak_shared_forms(p1: shared(weak) Node, p2: shared(mutex, weak) Node, p3: shared(rwlock, weak) Node, p4: shared(atomic, weak) i64) -> void {
 }
 
 // §4.3 dyn 与闭包轨道
-fn dyn_forms(p1: dyn Show, p2: mut dyn Show, p3: *dyn Show, p4: ^dyn Show) -> void {
+fn dyn_forms(p1: dyn Show, p2: mut dyn Show, p3: heap dyn Show, p4: gc dyn Show) -> void {
 }
 
-fn fn_forms(p1: fn(i64) -> i64, p2: *fn(i64) -> i64, p3: ^fn(i64) -> i64, p4: fn(i64) -> i64?) -> void {
+fn fn_forms(p1: fn(i64) -> i64, p2: heap fn(i64) -> i64, p3: gc fn(i64) -> i64, p4: fn(i64) -> i64?) -> void {
 }
 
 // §5.2 递归组合（文法层可拼写，良构由语义层判定）
-fn nested_forms(p1: Vec<*Node>, p2: Handle<^Node>, p3: *^Node, p4: ^*Node, p5: Shared<*Node>) -> void {
+fn nested_forms(p1: Vec<heap Node>, p2: handle gc Node, p3: heap gc Node, p4: gc heap Node, p5: shared heap Node) -> void {
 }
 
 // §6.2 值构造与 §6.3 工厂
 fn construct_forms() -> void {
-    val v1 = *Node { id: 1 }
-    val v2 = ^Node { id: 2 }
-    val v3 = *fn[]() -> i64 { return 1 }
-    val v4 = ^fn[]() -> i64 { return 2 }
-    val v5 = Shared.new(1)
-    val v6 = Shared.new_mutex(1)
-    val v7 = Shared.new_rw(1)
-    val v8 = Shared.new_atomic(1)
+    val v1 = heap Node { id: 1 }
+    val v2 = gc Node { id: 2 }
+    val v3 = heap fn[]() -> i64 { return 1 }
+    val v4 = gc fn[]() -> i64 { return 2 }
+    val v5 = shared.new(1)
+    val v6 = shared.new_mutex(1)
+    val v7 = shared.new_rwlock(1)
+    val v8 = shared.new_atomic(1)
 }

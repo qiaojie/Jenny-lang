@@ -1,6 +1,6 @@
 // ============================================================================
 // parser 层自检语料（C1.3）：node tests/parser/run_tests.ts
-// 正例：附录 A 106 条产生式每条至少一个可解析片段（A.8 六条词法元素由
+// 正例：附录 A 112 条产生式每条至少一个可解析片段（A.8 六条词法元素由
 //       tests/lexer 覆盖），全构造语料与 .jni 双区语料零诊断；
 // 反例：非法 token 序列 → 带 span 诊断；错误恢复 → 多诊断且好声明存活。
 // 零依赖（node:assert / node:child_process 为内置模块），Node v24 原生 TS 直接运行。
@@ -50,10 +50,10 @@ function parse(src: string, file: string): { ast: ModuleFile; diagnostics: Parse
 const fmtDiags = (ds: readonly ParseDiagnostic[]): string =>
   ds.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n");
 
-// ---- 正例 1：覆盖表完备性（106 条产生式无一遗漏） ---------------------------
-test("覆盖表条目 = 106 条产生式全集（A.8 六条词法元素豁免）", () => {
+// ---- 正例 1：覆盖表完备性（112 条产生式无一遗漏） ---------------------------
+test("覆盖表条目 = 112 条产生式全集（A.8 七条词法元素豁免）", () => {
   const all = new Set(PRODUCTIONS.map((p) => p.name));
-  assert.equal(all.size, 106);
+  assert.equal(all.size, 112);
   const covered = new Set(COVERAGE.map(([n]) => n));
   for (const [name] of COVERAGE) {
     assert.ok(all.has(name), `覆盖表条目 ${name} 不是附录 A 产生式名`);
@@ -81,12 +81,11 @@ test("覆盖表 100 个正例片段全部零诊断", () => {
   assert.deepEqual(failures, [], failures.join("\n\n"));
 });
 
-// ---- 正例 3：deferred 构造可解析（^T{...} / .await / iter fn / fn[own x] / dyn / *in）
+// ---- 正例 3：deferred 构造可解析（gc T{...} / .await / iter fn / fn[own x] / dyn / heap fn）
 test("deferred 构造解析出对应 AST 节点", () => {
   const src = M(
-    `fn f(cb: *fn(i64) -> i64, d: dyn Show, w: weak ^Node) -> i64 {\n` +
-      `  val heap = ^Point { x: 1 }\n` +
-      `  val native = *in(arena) Node { v: 0 }\n` +
+    `fn f(cb: heap fn(i64) -> i64, d: dyn Show, w: gc(weak) Node) -> i64 {\n` +
+      `  val heap = gc Point { x: 1 }\n` +
       `  val done = task.await\n` +
       `  val cl = fn[own w](x: i64) => x\n` +
       `  return 0\n` +
@@ -96,23 +95,78 @@ test("deferred 构造解析出对应 AST 节点", () => {
   const { ast, diagnostics } = parse(src, "<deferred>");
   assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
   const kinds = countNodeKinds(ast);
-  for (const k of ["AllocLiteralExpr", "AwaitExpr", "YieldStmt", "ClosureExpr", "CaptureItem", "TypeDyn", "TypeFn", "TypeCaret"]) {
+  for (const k of ["AllocLiteralExpr", "AwaitExpr", "YieldStmt", "ClosureExpr", "CaptureItem", "TypeDyn", "TypeFn", "TypeRef"]) {
     assert.ok((kinds.get(k) ?? 0) > 0, `缺少 ${k} 节点`);
   }
   const iter = ast.items.find((d) => d.kind === "FnDecl" && d.name === "gen");
   assert.ok(iter && iter.kind === "FnDecl" && iter.isIter, "gen 应是 iter fn");
 });
 
-test("栈闭包接口类型 fn(A) -> B：TypeFn(track=null)，返回 B? 归返回类型，不触发门禁", () => {
+test("栈闭包接口类型 fn(A) -> B：TypeFn（无 RefCtor 包裹），返回 B? 归返回类型，不触发门禁", () => {
   const { ast, diagnostics } = parse(M(`fn apply(f: fn(i64) -> i64?, x: i64) -> i64 {\n  return x\n}`), "<stack-fn>");
   assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
   const decl = ast.items[0];
   assert.ok(decl.kind === "FnDecl");
   const t = decl.params[0];
   const ty = t.type;
-  assert.ok(ty !== null && ty.kind === "TypeFn" && ty.track === null, "形参应是栈闭包 TypeFn");
+  assert.ok(ty !== null && ty.kind === "TypeFn", "形参应是栈闭包 TypeFn");
   assert.ok(ty.ret.type.kind === "TypeNullable", "fn(A) -> B? 的 ? 属于返回类型（提案 §3 P3 第 3 条）");
   assert.deepEqual(featureGate(ast), [], "栈闭包类型是 MVP 构造");
+});
+
+test("RefCtor 可空挂载：heap? T = Option<heap T>，heap T? = heap Option<T>（P3）", () => {
+  const { ast, diagnostics } = parse(M(`fn f(a: heap? Node, b: heap Node?, c: shared(mutex, weak)? Node) {}`), "<refctor>");
+  assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
+  const decl = ast.items[0];
+  assert.ok(decl.kind === "FnDecl");
+  const [a, b, c] = decl.params.map((p) => p.type);
+  assert.ok(a !== null && a.kind === "TypeNullable" && a.inner.kind === "TypeRef" && a.inner.ctor === "heap");
+  assert.ok(b !== null && b.kind === "TypeRef" && b.inner.kind === "TypeNullable");
+  assert.ok(c !== null && c.kind === "TypeNullable" && c.inner.kind === "TypeRef" && c.inner.params.join(",") === "mutex,weak");
+});
+
+test("构造器参数表错误给出针对性诊断：shared 参数顺序 / 第二参数非 weak", () => {
+  const order = parse(M(`fn f(a: shared(weak, mutex) Node) {}`), "<order>").diagnostics;
+  assert.ok(order.some((d) => d.message.includes("Mode 在前")), fmtDiags(order));
+  const second = parse(M(`fn f(a: shared(mutex, rwlock) Node) {}`), "<second>").diagnostics;
+  assert.ok(second.some((d) => d.message.includes("第二参数只能是")), fmtDiags(second));
+});
+
+test("值命名空间不保留域词：heap / gc / weak / c 可作标识符，.weak() 可作方法名", () => {
+  const src = M(
+    `fn f(c: i64) -> i64 {\n` +
+      `  val heap = PriorityQueue.new()\n` +
+      `  heap.push(c)\n` +
+      `  val weak = obj.weak()\n` +
+      `  val gc = heap Node { v: 1 }\n` +
+      `  return c\n` +
+      `}`,
+  );
+  const { ast, diagnostics } = parse(src, "<names>");
+  assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
+  const kinds = countNodeKinds(ast);
+  assert.equal(kinds.get("AllocLiteralExpr"), 1, "只有 heap Node { ... } 是分配字面量");
+});
+
+test("类型命名空间保留域词：struct heap / 泛型形参 shared 报诊断", () => {
+  const d1 = parse(M(`struct heap {\n  x: i64\n}`), "<s>").diagnostics;
+  assert.ok(d1.some((d) => d.message.includes("类型命名空间保留")), fmtDiags(d1));
+  const d2 = parse(M(`fn f<shared>(x: i64) {}`), "<g>").diagnostics;
+  assert.ok(d2.some((d) => d.message.includes("类型命名空间保留")), fmtDiags(d2));
+});
+
+test("嵌套泛型 >> 闭合与品牌实参：Vec<Vec<i64>> / BumpArena<'a> / arena('a) T", () => {
+  const { ast, diagnostics } = parse(M(`fn f(v: Vec<Vec<i64>>, mut a: BumpArena<'a>, n: arena('a) Node) -> shared Atomic<i64> {\n  return x.as<Vec<i64>>()\n}`), "<nest>");
+  assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
+  const kinds = countNodeKinds(ast);
+  assert.equal(kinds.get("TypeBrand"), 1);
+  assert.equal(kinds.get("TypeRef"), 2);
+});
+
+test("import c 仅在其后为字符串时是 C 导入；import c::x 是普通模块路径", () => {
+  const { ast, diagnostics } = parse(`module t\nimport c "libfoo.so" as foo\nimport c::util\n`, "<importc>");
+  assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
+  assert.deepEqual(ast.items.map((d) => d.kind), ["ImportCDecl", "ImportDecl"]);
 });
 
 // ---- 正例 4：全构造语料 full_constructs.jn 零诊断 ----------------------------
@@ -126,7 +180,7 @@ test("语料 full_constructs.jn：零诊断，关键节点齐全", () => {
     "InvariantClause", "DelegateClause", "TraitDecl", "AssocTypeDecl", "ImplDecl",
     "RequiresClause", "EnsuresClause", "GuardStmt", "ForStmt", "WhileStmt", "MatchExpr",
     "ClosureExpr", "AllocLiteralExpr", "PipeExpr", "MaskStmt", "UncheckStmt", "YieldStmt",
-    "TypeDyn", "TypeStar", "TypeCaret", "TypeFn", "BreakStmt",
+    "TypeDyn", "TypeRef", "TypeFn", "BreakStmt",
   ]) {
     assert.ok((kinds.get(k) ?? 0) > 0, `full_constructs.jn 缺少 ${k} 节点`);
   }
@@ -233,7 +287,7 @@ test("反例：块内坏语句恢复后，后续语句与块尾值仍解析", ()
 
 // ---- CLI 冒烟：node src/jenny.ts parse（human + --ai-json） ------------------
 test("CLI：parse full_constructs.jn --allow-vnext 人类可读输出零诊断退出 0", () => {
-  // full_constructs.jn 故意含 deferred 构造（^T{...}/iter fn/dyn/delegate 等）：
+  // full_constructs.jn 故意含 deferred 构造（gc T{...}/iter fn/dyn/delegate 等）：
   // 默认门禁下 exit 1 且报 E0109（门禁正反例归 c1_gate），此处走旁路验证纯解析。
   const out = execFileSync(
     process.execPath,

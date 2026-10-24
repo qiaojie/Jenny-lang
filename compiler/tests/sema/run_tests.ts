@@ -74,8 +74,8 @@ test("正例：own 形参按 own 移交后不再使用", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn good(own p: *Node) {
+fn take(own p: heap Node) {}
+fn good(own p: heap Node) {
   take(own p)
 }
 `),
@@ -128,8 +128,8 @@ fn good(own x: i64) {
 test("正例：drop 体内可以 own 字段", () => {
   assert.deepEqual(
     check(`
-struct Buf { ptr: *u8 }
-fn free(own p: *u8) {}
+struct Buf { ptr: heap u8 }
+fn free(own p: heap u8) {}
 impl Buf {
   fn drop(own self) {
     free(own self.ptr)
@@ -154,20 +154,20 @@ fn good(mut s: S) {
   );
 });
 
-test("正例：分组 (own x) 仍算移交；*T 上的 mut self 不要求壳是 var", () => {
+test("正例：分组 (own x) 仍算移交；heap T 上的 mut self 不要求壳是 var", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
+fn take(own p: heap Node) {}
 impl Node {
   fn bump(mut self) {
     self.v = 1
   }
 }
-fn good(own p: *Node) {
+fn good(own p: heap Node) {
   take((own p))
 }
-fn ok_ptr(p: *Node) {
+fn ok_ptr(p: heap Node) {
   p.bump()
 }
 fn ok_var() {
@@ -183,8 +183,8 @@ test("反例：UniqueMove 的 val y = x 报 E0211，且不标 Moved", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn use(p: *Node) {}
-fn bad(p: *Node) {
+fn use(p: heap Node) {}
+fn bad(p: heap Node) {
   val q = p
   use(p)
 }
@@ -197,8 +197,8 @@ test("反例：own 形参的调用点缺 own", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn bad(own p: heap Node) {
   take(p)
 }
 `),
@@ -210,8 +210,8 @@ test("反例：只读借用不能 own", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn bad(p: *Node) {
+fn take(own p: heap Node) {}
+fn bad(p: heap Node) {
   take(own p)
 }
 `),
@@ -223,8 +223,8 @@ test("反例：own 实参不能传给非 own 形参", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn read(p: *Node) {}
-fn bad(own p: *Node) {
+fn read(p: heap Node) {}
+fn bad(own p: heap Node) {
   read(own p)
 }
 `),
@@ -236,9 +236,9 @@ test("反例：移交后再使用只报 E0201", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
   take(own p)
   use(p)
 }
@@ -315,8 +315,8 @@ fn bad() {
 test("反例：自定义 drop 的结构不能在 drop 外拆字段", () => {
   assert.deepEqual(
     check(`
-struct Buf { ptr: *u8 }
-fn free(own p: *u8) {}
+struct Buf { ptr: heap u8 }
+fn free(own p: heap u8) {}
 impl Buf {
   fn drop(own self) {
     free(own self.ptr)
@@ -349,9 +349,9 @@ test("单分支 own 在汇合后是 Moved", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
   if flag {
     take(own p)
   }
@@ -366,9 +366,9 @@ test("两分支都 own，汇合后使用报 E0201", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
   if flag {
     take(own p)
   } else {
@@ -385,8 +385,8 @@ test("两分支都不 own，汇合后可以使用", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   if flag {
     use(p)
   } else {
@@ -403,11 +403,11 @@ test("单分支里 own 之后又赋回，汇合后可以使用", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn make() -> *Node { return null }
-fn use(p: *Node) {}
+fn take(own p: heap Node) {}
+fn make() -> heap Node { return null }
+fn use(p: heap Node) {}
 fn good() {
-  var p: *Node = make()
+  var p: heap Node = make()
   if flag {
     take(own p)
     p = make()
@@ -423,8 +423,8 @@ test("一臂 return 把 own 带走，落空路径仍可用", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   if flag {
     return p
   }
@@ -439,8 +439,8 @@ test("两臂都 return 时，后面的使用不再检查", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   if flag {
     return p
   } else {
@@ -457,9 +457,9 @@ test("guard 的 else 返回后，落空路径仍可用", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   guard flag else {
     take(own p)
     return
@@ -475,9 +475,9 @@ test("match 一臂 own、另一臂不用，汇合后报 E0201", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
   match flag {
     true -> take(own p)
     _ -> use(p)
@@ -493,8 +493,8 @@ test("循环体内 own 且不赋回，回边报 E0201", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn bad(own p: heap Node) {
   while flag {
     take(own p)
   }
@@ -508,11 +508,11 @@ test("循环体内 own 后赋回，回边不报，循环后可用", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn make() -> *Node { return null }
-fn use(p: *Node) {}
+fn take(own p: heap Node) {}
+fn make() -> heap Node { return null }
+fn use(p: heap Node) {}
 fn good() {
-  var p: *Node = make()
+  var p: heap Node = make()
   while flag {
     take(own p)
     p = make()
@@ -528,9 +528,9 @@ test("break 带走 own 不是回边，循环后使用报 E0201", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
   while flag {
     take(own p)
     break
@@ -546,8 +546,8 @@ test("continue 前 own，回边报 E0201", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn bad(own p: heap Node) {
   while flag {
     take(own p)
     continue
@@ -562,11 +562,11 @@ test("覆写三步：s = f(own s) 之后仍可用", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn give(own p: *Node) -> *Node { return p }
-fn make() -> *Node { return null }
-fn use(p: *Node) {}
+fn give(own p: heap Node) -> heap Node { return p }
+fn make() -> heap Node { return null }
+fn use(p: heap Node) {}
 fn good() {
-  var p: *Node = make()
+  var p: heap Node = make()
   p = give(own p)
   use(p)
 }
@@ -579,12 +579,12 @@ test("覆写三步：进入前已 Moved 的右值不复活", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn give(own p: *Node) -> *Node { return p }
-fn make() -> *Node { return null }
-fn use(p: *Node) {}
+fn take(own p: heap Node) {}
+fn give(own p: heap Node) -> heap Node { return p }
+fn make() -> heap Node { return null }
+fn use(p: heap Node) {}
 fn bad() {
-  var p: *Node = make()
+  var p: heap Node = make()
   take(own p)
   p = give(own p)
   use(p)
@@ -627,9 +627,9 @@ test("循环能看见进入循环之前的移交", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
   take(own p)
   while flag {
     use(p)
@@ -642,8 +642,8 @@ fn bad(own p: *Node) {
 
 test("f(own x) 的 own 记在 CallArg.mode 上，val y = own x 才是 OwnExpr", () => {
   const { ast, diagnostics } = parseSrc(`
-fn take(own p: *i64) {}
-fn f(own p: *i64) {
+fn take(own p: heap i64) {}
+fn f(own p: heap i64) {
   take(own p)
   val y = own p
 }
@@ -663,8 +663,8 @@ fn f(own p: *i64) {
 
 test("调用点三态与 own 表达式可以往返打印", () => {
   const src = `
-fn take(own p: *i64) {}
-fn f(own p: *i64) {
+fn take(own p: heap i64) {}
+fn f(own p: heap i64) {
   take(own p)
   val y = own x
 }
@@ -698,9 +698,9 @@ test("B1 岛语义：mask / uncheck / 闭包内移交不外溢", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   mask [Sync] {
     take(own p)
   }
@@ -712,9 +712,9 @@ fn good(own p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   uncheck (p) {
     take(own p)
   }
@@ -726,9 +726,9 @@ fn good(own p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   val f = fn() {
     take(own p)
   }
@@ -743,10 +743,10 @@ test("B1 catch 汇合：catch 臂内 own 在汇合后是 Moved，不动则不报
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
 fn mayFail() -> i64! { return 0 }
-fn bad(own p: *Node) {
+fn bad(own p: heap Node) {
   mayFail() catch {
     take(own p)
   }
@@ -758,9 +758,9 @@ fn bad(own p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn use(p: *Node) {}
+fn use(p: heap Node) {}
 fn mayFail() -> i64! { return 0 }
-fn good(own p: *Node) {
+fn good(own p: heap Node) {
   mayFail() catch {
     use(p)
   }
@@ -775,8 +775,8 @@ test("M1 ?? return 的失败边消费不外溢，成功边一切照旧", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn use(p: *Node) {}
-fn good(own p: *Node, x: *Node?) {
+fn use(p: heap Node) {}
+fn good(own p: heap Node, x: heap? Node) {
   val v = x ?? return p
   use(p)
 }
@@ -786,7 +786,7 @@ fn good(own p: *Node, x: *Node?) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn bad(p: *Node, x: *Node?) {
+fn bad(p: heap Node, x: heap? Node) {
   x ?? return p
 }
 `),
@@ -798,8 +798,8 @@ test("M1 ?? break/continue：成功边不消费，失败边快照进目标循环
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn use(p: *Node) {}
-fn good(own p: *Node, x: *Node?) {
+fn use(p: heap Node) {}
+fn good(own p: heap Node, x: heap? Node) {
   while flag {
     val v = x ?? break
     use(p)
@@ -811,8 +811,8 @@ fn good(own p: *Node, x: *Node?) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn bad(own p: *Node, x: *Node?) {
+fn take(own p: heap Node) {}
+fn bad(own p: heap Node, x: heap? Node) {
   while flag {
     take(own p)
     x ?? continue
@@ -828,9 +828,9 @@ test("M2 raise 是发散边：臂内 own 不污染落空路径；借用 raise �
     check(`
 struct Node { v: i64 }
 error Err { X }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   if flag {
     take(own p)
     raise Err::X
@@ -843,7 +843,7 @@ fn good(own p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn bad(p: *Node) {
+fn bad(p: heap Node) {
   raise p
 }
 `),
@@ -855,9 +855,9 @@ test("M3 && / || 短路：右臂 own 走 branch 汇合，只读借用不报", ()
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
   if flag && take(own p) {
   }
   use(p)
@@ -868,9 +868,9 @@ fn bad(own p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
   if flag && take(own p) {
     use(p)
   }
@@ -881,9 +881,9 @@ fn bad(own p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn pred(p: *Node) -> bool { return true }
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn pred(p: heap Node) -> bool { return true }
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   if flag && pred(p) {
   }
   if flag || pred(p) {
@@ -899,9 +899,9 @@ test("M4 调用返回类型进签名：val p = make() 之后可追踪移交", ()
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn make() -> *Node { return null }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
+fn make() -> heap Node { return null }
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
 fn bad() {
   val p = make()
   take(own p)
@@ -914,11 +914,11 @@ fn bad() {
     check(`
 struct Node { v: i64 }
 impl Node {
-  fn next(self) -> *Node { return null }
+  fn next(self) -> heap Node { return null }
 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
   val q = p.next()
   take(own q)
   use(q)
@@ -929,7 +929,7 @@ fn bad(own p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn use(p: *Node) {}
+fn use(p: heap Node) {}
 fn good() {
   val p = mystery()
   take2(own p)
@@ -944,8 +944,8 @@ test("M5 标号跳转投递到目标循环：continue :outer 只报一条回边"
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn bad(own p: heap Node) {
   :outer while flag {
     while flag2 {
       take(own p)
@@ -959,8 +959,8 @@ fn bad(own p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   :outer while flag {
     if flag2 {
       break :outer
@@ -978,9 +978,9 @@ test("M6 |> 按被调首参模式消费左侧", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
   p |> take()
   use(p)
 }
@@ -990,9 +990,9 @@ fn bad(own p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn read(p: *Node) {}
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn read(p: heap Node) {}
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   p |> read()
   use(p)
 }
@@ -1002,8 +1002,8 @@ fn good(own p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn use(p: *Node) {}
-fn good(own p: *Node) {
+fn use(p: heap Node) {}
+fn good(own p: heap Node) {
   p |> mystery()
   use(p)
 }
@@ -1013,8 +1013,8 @@ fn good(own p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn edit(mut p: *Node) {}
-fn bad(p: *Node) {
+fn edit(mut p: heap Node) {}
+fn bad(p: heap Node) {
   p |> edit()
 }
 `),
@@ -1023,11 +1023,11 @@ fn bad(p: *Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn make() -> *Node { return null }
-fn edit(mut p: *Node) {}
-fn use(p: *Node) {}
+fn make() -> heap Node { return null }
+fn edit(mut p: heap Node) {}
+fn use(p: heap Node) {}
 fn good() {
-  var p: *Node = make()
+  var p: heap Node = make()
   p |> edit()
   use(p)
 }
@@ -1040,7 +1040,7 @@ test("M7 enum / error 负载参与归类：UniqueMove 负载禁复制，平凡�
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-enum Wrap { Box(*Node), Empty }
+enum Wrap { Box(heap Node), Empty }
 fn bad(own w: Wrap) {
   val w2 = w
 }

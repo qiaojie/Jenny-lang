@@ -32,6 +32,8 @@ import type {
   TypeExpr,
   TypeName,
   TypeParam,
+  TypeRef,
+  RefCtorName,
   VariadicParam,
   Visibility,
 } from "./surface_ast.ts";
@@ -109,6 +111,10 @@ class ParseError extends Error {}
 
 const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%="]);
 
+/** 存储/引用构造器（类型上下文关键字，next/00 §1.2 上下文关键字段落） */
+export const REF_CTORS: ReadonlySet<string> = new Set(["heap", "gc", "raw", "arena", "handle", "borrow", "shared"]);
+const SHARED_MODES: ReadonlySet<string> = new Set(["readonly", "mutex", "rwlock", "atomic"]);
+
 // ---------------------------------------------------------------------------
 // Parser
 // ---------------------------------------------------------------------------
@@ -122,12 +128,12 @@ export class Parser {
   /** 循环标号栈（内层在尾）。break/continue 的标号必须匹配其中一层（E0105） */
   readonly loopLabels: (string | null)[] = [];
 
-  private readonly tokens: readonly Token[];
+  private readonly tokens: Token[]; // 可变副本：类型上下文拆分 `>>`
   private readonly registry: Registry;
   private readonly file: string;
 
   constructor(tokens: readonly Token[], registry: Registry, file: string) {
-    this.tokens = tokens;
+    this.tokens = [...tokens];
     this.registry = registry;
     this.file = file;
   }
@@ -186,6 +192,32 @@ export class Parser {
     if (t.kind !== "ident") this.error(`期望${what}，得到 ${describeToken(t)}`, t.span);
     return this.next();
   }
+  /** 类型声明名 / 泛型形参名：域词在类型命名空间保留（命名统一提案 P1）。记诊断但不抛 */
+  expectTypeDeclName(what: string): Token {
+    const t = this.expectIdent(what);
+    if (REF_CTORS.has(t.value)) {
+      this.diagnostics.push({
+        message: `\`${t.value}\` 是存储/引用构造器，在类型命名空间保留，不能用作${what}`,
+        span: t.span,
+      });
+    }
+    return t;
+  }
+
+  /** 表达式位置的普通标识符 nud（供 heap / gc 构造前缀消歧失败时回落） */
+  parseIdentNud(tok: Token): Expr {
+    return this.registry.nud.get(NUD_IDENT)!(this, tok);
+  }
+
+  /** 类型上下文的 `>>`：拆成两个 `>`（嵌套泛型闭合，如 Vec<Vec<i64>>） */
+  splitShr(): void {
+    const t = this.peek();
+    if (t.value !== ">>") return;
+    const first: Token = { ...t, value: ">", span: { ...t.span, endCol: t.span.startCol } };
+    const second: Token = { ...t, value: ">", newlineBefore: false, span: { ...t.span, startCol: t.span.startCol + 1 } };
+    this.tokens.splice(this.pos, 1, first, second);
+  }
+
   /** 当前 token 是否可充当类型路径段（ident 或 void/never 标量关键字） */
   private atTypeNameStart(): boolean {
     const t = this.peek();
@@ -435,7 +467,7 @@ export class Parser {
         tok.kind === "int" || tok.kind === "float" || tok.kind === "string" || tok.kind === "char"
           ? NUD_LITERAL
           : tok.kind === "ident"
-            ? NUD_IDENT
+            ? this.registry.nud.has(tok.value) ? tok.value : NUD_IDENT // heap / gc 构造前缀消歧（closures 特性）
             : tok.value;
       const nud = this.registry.nud.get(key);
       if (!nud) this.error(`期望表达式，得到 ${describeToken(tok)}`, tok.span);
@@ -497,38 +529,15 @@ export class Parser {
       if (this.at("mut") && this.peek(1).value !== "dyn") this.next();
       return this.parseBaseType();
     }
-    // "*" ["in" "(" Ident ")"] BaseType / "*fn" / "*" "dyn"
-    if (tok.value === "*") {
-      this.next();
-      let arena: string | null = null;
-      if (this.at("in") && this.peek(1).value === "(") {
-        this.next();
-        this.next();
-        arena = this.expectIdent("区域名").value; // *in(arena)（deferred）
-        this.expect(")");
-      }
-      if (this.at("fn")) return this.parseTypeFn("*", tok.span);
-      if (this.at("dyn")) return this.parseTypeDyn("*", tok.span);
-      const inner = this.parseBaseType();
-      return { kind: "TypeStar", arena, inner, span: mergeSpans(tok.span, inner.span) };
-    }
-    // ["weak"] "^" BaseType / "^fn" / "^" "dyn"
-    if (tok.value === "weak" || tok.value === "^") {
-      const weak = tok.value === "weak";
-      if (weak) this.next();
-      const caret = this.expect("^");
-      if (this.at("fn")) return this.parseTypeFn("^", tok.span);
-      if (this.at("dyn")) return this.parseTypeDyn("^", tok.span);
-      const inner = this.parseBaseType();
-      return { kind: "TypeCaret", weak, inner, span: mergeSpans(caret.span, inner.span) };
-    }
+    // RefCtor ["?"] TypeExpr（命名统一提案）
+    if (tok.kind === "ident" && REF_CTORS.has(tok.value)) return this.parseRefType();
     if (tok.value === "mut" && this.peek(1).value === "dyn") {
       this.next();
       return this.parseTypeDyn("mut", tok.span);
     }
     if (tok.value === "dyn") return this.parseTypeDyn(null, tok.span);
-    // 栈闭包接口类型 "fn" "(" [TypeList] ")" "->" ReturnSpec（MVP；*fn/^fn 走上面两支）
-    if (tok.value === "fn") return this.parseTypeFn(null, tok.span);
+    // 栈闭包接口类型 "fn" "(" [TypeList] ")" "->" ReturnSpec（heap fn / gc fn 经 RefCtor 包裹）
+    if (tok.value === "fn") return this.parseTypeFn(tok.span);
     // "[" IntLit "]" TypeExpr / "[" "]" TypeExpr
     if (tok.value === "[") {
       this.next();
@@ -579,11 +588,18 @@ export class Parser {
       this.next();
       this.skipSemis();
       for (;;) {
-        typeArgs.push(this.parseTypeExpr());
+        // TypeArg = TypeExpr | Brand（Brand 仅 BumpArena<'a> 品牌染色位，语义层判定）
+        if (this.atKind("brand")) {
+          const b = this.next();
+          typeArgs.push({ kind: "TypeBrand", name: b.value.slice(1), span: b.span });
+        } else {
+          typeArgs.push(this.parseTypeExpr());
+        }
         if (!this.at(",")) break;
         this.next();
         this.skipSemis();
       }
+      this.splitShr();
       this.expect(">", "泛型实参列表闭合 `>`");
     }
     let projection: string | null = null;
@@ -602,7 +618,7 @@ export class Parser {
     };
   }
 
-  private parseTypeFn(track: "*" | "^" | null, start: SourceSpan): TypeExpr {
+  private parseTypeFn(start: SourceSpan): TypeExpr {
     this.expect("fn");
     this.expect("(");
     const params: TypeExpr[] = [];
@@ -618,10 +634,57 @@ export class Parser {
     this.expect(")");
     this.expect("->");
     const ret = this.parseReturnSpec();
-    return { kind: "TypeFn", track, params, ret, span: mergeSpans(start, ret.span) };
+    return { kind: "TypeFn", params, ret, span: mergeSpans(start, ret.span) };
   }
 
-  private parseTypeDyn(mode: "*" | "^" | "mut" | null, start: SourceSpan): TypeExpr {
+  /**
+   * RefCtor ["?"] TypeExpr。构造器参数表：gc(weak) / arena('a) / borrow(mut) /
+   * shared(Mode[, weak] | weak)。`(` 后不是该构造器的合法参数词时，`(` 属于内层类型
+   * （如 `heap (i64, bool)`）。参数取值/顺序错误给出针对性诊断（P7：文法层只拒 malformed）。
+   */
+  private parseRefType(): TypeExpr {
+    const ctorTok = this.next();
+    const ctor = ctorTok.value as RefCtorName;
+    const params: string[] = [];
+    let brand: string | null = null;
+    const p1 = this.peek(1);
+    const hasParams =
+      this.at("(") &&
+      ((ctor === "gc" && p1.value === "weak") ||
+        (ctor === "arena" && p1.kind === "brand") ||
+        (ctor === "borrow" && p1.value === "mut") ||
+        (ctor === "shared" && (p1.value === "weak" || SHARED_MODES.has(p1.value))));
+    if (hasParams) {
+      this.next(); // (
+      if (ctor === "arena") {
+        brand = this.next().value.slice(1);
+      } else if (ctor === "shared") {
+        const first = this.next();
+        params.push(first.value);
+        if (first.value === "weak") {
+          if (this.at(",")) this.error("`shared(...)` 参数顺序：Mode 在前、`weak` 固定尾置（如 `shared(mutex, weak)`）", this.peek().span);
+        } else if (this.at(",")) {
+          this.next();
+          const second = this.peek();
+          if (second.value !== "weak") {
+            this.error(`\`shared(...)\` 第二参数只能是 \`weak\`，得到 ${describeToken(second)}`, second.span);
+          }
+          params.push(this.next().value);
+        }
+      } else {
+        params.push(this.next().value); // weak / mut
+      }
+      this.expect(")", `\`${ctor}(...)\` 参数表闭合 \`)\``);
+    }
+    let nullable: SourceSpan | null = null;
+    if (this.at("?")) nullable = this.next().span;
+    const inner = this.parseTypeExpr();
+    const ref: TypeRef = { kind: "TypeRef", ctor, params, brand, inner, span: mergeSpans(ctorTok.span, inner.span) };
+    if (nullable === null) return ref;
+    return { kind: "TypeNullable", inner: ref, span: ref.span };
+  }
+
+  private parseTypeDyn(mode: "mut" | null, start: SourceSpan): TypeExpr {
     this.expect("dyn");
     const target = this.parseTypeName();
     return { kind: "TypeDyn", mode, target, span: mergeSpans(start, target.span) };
@@ -633,7 +696,7 @@ export class Parser {
     this.expect("<");
     this.skipSemis();
     for (;;) {
-      const nameTok = this.expectIdent("类型形参名");
+      const nameTok = this.expectTypeDeclName("类型形参名");
       let bounds: TypeName[] | null = null;
       if (this.at(":")) {
         this.next();

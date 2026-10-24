@@ -107,7 +107,7 @@ test "fifo_and_full_guard" {
 ```
 ````
 
-（实现 `.jn` 中 `requires` 校验、边界检查与 `invariant` 均由编译器织入；`buf` 的分配/释放见 surface/03 的 `*T` 与 `RawBuf` API。）
+（实现 `.jn` 中 `requires` 校验、边界检查与 `invariant` 均由编译器织入；`buf` 的分配/释放见 surface/03 的 `heap T` 与 `RawBuf` API。）
 
 ## 6. 零信任盲测隔离（AI 工程纪律）
 

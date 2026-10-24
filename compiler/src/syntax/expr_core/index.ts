@@ -50,6 +50,7 @@ function pathNud(p: Parser, tok: Token): Expr {
         p.next();
         p.skipSemis();
       }
+      p.splitShr();
       p.expect(">");
       if (p.at("{")) {
         typeArgs = args;
@@ -210,6 +211,7 @@ export const feature: SyntaxFeature = {
             p.next();
             p.expect("<", "`.as<` 类型实参起始 `<`");
             const toType = p.parseTypeExpr();
+            p.splitShr();
             p.expect(">", "类型实参列表闭合 `>`");
             p.expect("(", "`.as<T>()` 的空实参列表 `()`");
             const close = p.expect(")");
@@ -223,6 +225,7 @@ export const feature: SyntaxFeature = {
               p.next();
               p.expect("<");
               const toType = p.parseTypeExpr();
+              p.splitShr();
               p.expect(">");
               p.expect("(");
               const close = p.expect(")");

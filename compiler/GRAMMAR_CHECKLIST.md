@@ -1,11 +1,11 @@
 # GRAMMAR_CHECKLIST —— 语法特性实现清单
 
 > **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成；
-> 真值源：`docs/design/next/specs/00_syntax_and_control_flow.md`（sha256 前 12 位: 2704dd559999）。
+> 真值源：`docs/design/next/specs/00_syntax_and_control_flow.md`（sha256 前 12 位: 9899ca2a17c3）。
 > 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`。
 
-- 产生式总数：**106**（附录 A 全量）
-- 关键字：**54** 个（§1.2）；运算符优先级：**14** 级（§1.5）
+- 产生式总数：**112**（附录 A 全量）
+- 关键字：**52** 个（§1.2）；运算符优先级：**14** 级（§1.5）
 - vnext（deferred）产生式：`DelegateClause`、`YieldStmt`
 - 状态列回填规则（C1.4 起）：**Lexer** = 词法器表驱动全覆盖（✅ 全部）；
   **Parser** = 产生式已被特性模块 covers 登记且 `tests/parser/coverage_table.ts` 有正例 → ✅
@@ -66,7 +66,12 @@
 | `TraitBounds` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `TypeExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `BaseType` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `RefCtor` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `SharedArgs` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `SharedMode` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `TypePath` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `TypeArgList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `TypeArg` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `TypeList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `ScalarType` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 
@@ -156,15 +161,18 @@
 | `CharLit` | ✅ | mvp | ✅ | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `EscapeSeq` | ✅ | mvp | ✅ | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `Ident` | ✅ | mvp | ✅ | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `Brand` | ✅ | mvp | ✅ | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 
 ## 已知留白与白名单（ebnf_sync 内置，附规范出处）
 
 - 保留字 `try` 未在 EBNF 引用（§1.2 脚注：保留待用，附录 B.2 待裁定 1）
 - 保留字 `Self` 未在 EBNF 引用（规范缺口：§1.2 收录但附录 A 未引用（待规范回填））
-- 上下文关键字 / 词法示意字面量（非 §1.2 保留字）：`to` `copy` `local` `dsl` `expr` `await` `e` `E` `n` `t` `r`
+- 上下文关键字 / 词法示意字面量（非 §1.2 保留字）：`heap` `gc` `raw` `arena` `handle` `borrow` `shared` `weak` `readonly` `mutex` `rwlock` `atomic` `c` `to` `copy` `dsl` `expr` `await` `e` `E` `n` `t` `r`
 - `FnHeader` 部分 deferred："iter" 前缀 deferred（产生式尾注）
-- `BaseType` 部分 deferred：in(arena) / ^T / weak ^T / dyn 三态 / *fn /^fn deferred（行内注释）
-- `AllocLiteral` 部分 deferred：^ 与 *in(...) deferred（行尾注释）
+- `BaseType` 部分 deferred：heap 以外的 RefCtor / heap dyn / heap fn / dyn 两态 deferred（行内注释）
+- `RefCtor` 部分 deferred：heap 为 MVP，gc/raw/arena/handle/borrow/shared deferred（门禁按构造器判定）
+- `TypeArg` 部分 deferred：Brand 实参 deferred（行尾注释）
+- `AllocLiteral` 部分 deferred：gc 分配 deferred（行尾注释）
 - `PostfixOp` 部分 deferred：".await" 后缀 deferred（行内注释）
-- `ClosureExpr` 部分 deferred：* / ^ / in(...) 捕获前缀 deferred（行尾注释）
+- `ClosureExpr` 部分 deferred：heap / gc 轨道前缀 deferred（行尾注释）
 - `ScalarType` 部分 deferred：i128 / u128 / f16 deferred（尾注）

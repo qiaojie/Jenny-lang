@@ -190,17 +190,17 @@ impl Counter {
     positive: () =>
       codesOf(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn good(own p: *Node) {
+fn take(own p: heap Node) {}
+fn good(own p: heap Node) {
   take(own p)
 }
 `),
     negative: () =>
       codesOf(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn use(p: *Node) {}
-fn bad(own p: *Node) {
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
   take(own p)
   use(p)
 }
@@ -211,16 +211,16 @@ fn bad(own p: *Node) {
     positive: () =>
       codesOf(`
 struct Node { v: i64 }
-fn take(own p: *Node) {}
-fn good(own p: *Node) {
+fn take(own p: heap Node) {}
+fn good(own p: heap Node) {
   take(own p)
 }
 `),
     negative: () =>
       codesOf(`
 struct Node { v: i64 }
-fn use(p: *Node) {}
-fn bad(p: *Node) {
+fn use(p: heap Node) {}
+fn bad(p: heap Node) {
   val q = p
   use(p)
 }
@@ -230,8 +230,8 @@ fn bad(p: *Node) {
     code: E0214,
     positive: () =>
       codesOf(`
-struct Buf { ptr: *u8 }
-fn free(own p: *u8) {}
+struct Buf { ptr: heap u8 }
+fn free(own p: heap u8) {}
 impl Buf {
   fn drop(own self) {
     free(own self.ptr)
@@ -240,8 +240,8 @@ impl Buf {
 `),
     negative: () =>
       codesOf(`
-struct Buf { ptr: *u8 }
-fn free(own p: *u8) {}
+struct Buf { ptr: heap u8 }
+fn free(own p: heap u8) {}
 impl Buf {
   fn drop(own self) {
     free(own self.ptr)

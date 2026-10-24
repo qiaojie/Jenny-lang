@@ -44,8 +44,12 @@ function coreType(t: TypeExpr | null): CoreType | null {
         name: t.path[t.path.length - 1] ?? "",
         args: t.typeArgs.map((a) => coreType(a) ?? unknown()),
       };
-    case "TypeStar":
-      return { kind: "star", inner: coreType(t.inner) ?? unknown() };
+    case "TypeRef":
+      // MVP 语义只认 heap（原 *T）；其余构造器 deferred，语义层按未知处理
+      if (t.ctor === "heap" && t.inner.kind !== "TypeDyn" && t.inner.kind !== "TypeFn") {
+        return { kind: "star", inner: coreType(t.inner) ?? unknown() };
+      }
+      return unknown();
     case "TypeNullable":
       return { kind: "nullable", inner: coreType(t.inner) ?? unknown() };
     case "TypeSlice":
@@ -54,7 +58,7 @@ function coreType(t: TypeExpr | null): CoreType | null {
       return { kind: "array", elem: coreType(t.elem) ?? unknown() };
     case "TypeTuple":
       return { kind: "tuple", items: t.items.map((i) => coreType(i) ?? unknown()) };
-    case "TypeCaret":
+    case "TypeBrand":
     case "TypeDyn":
     case "TypeFn":
       return unknown();

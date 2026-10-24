@@ -1,6 +1,6 @@
 # Jenny 类型记号统一提案 v2：存储与引用构造器的关键字化
 
-> **状态**：**已拍板，N0 / N1 完成，N2 进行中**（2026-10-23 初稿；2026-10-24 v2 评审修订；2026-10-24 v2.1 补入拍板建议；**2026-10-24 用户拍板**：§9 全部按建议采纳，第 3 条选 `borrow(mut) T`，第 4 条选候选 A，第 11 条选差分路线）。N2 规范迁移完成前，现行规范记号仍为 `*T` / `^T` / `Handle<T>` 等，见 §10。
+> **状态**：**已拍板，N0 / N1 / N2 完成，N3 余项（N2.5 良构检查、TCR 与混淆率实测）待做**（2026-10-23 初稿；2026-10-24 v2 评审修订；2026-10-24 v2.1 补入拍板建议；**2026-10-24 用户拍板**：§9 全部按建议采纳，第 3 条选 `borrow(mut) T`，第 4 条选候选 A，第 11 条选差分路线）。N2 规范迁移完成前，现行规范记号仍为 `*T` / `^T` / `Handle<T>` 等，见 §10。
 > **修订依据**：初稿评审 + Arena 第六轮拍板（品牌参数、瘦指针）+ Handle/Shared/dyn/闭包全量盘点。v2.1 补入：命名空间边界与表达式消歧（P1）、`heap T?` / `handle T?` 误用 lint（P3）、写 guard 候选 `borrow(mut) T` 与 guard 写权限决策项（§4.2、§9 第 4 条）、Shared 规范形（§4.2）、工厂 API 函数级映射草案（§6.3）、迁移路线备选（§8.1）。
 > **迁移时序**：拍板后、编译器 C3/C4 开工前完成；迁移计划见 §8。
 > **关联**：[`./archive/memory_model_volume_plan.md`](./archive/memory_model_volume_plan.md)、[`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md)、[`../design/next/specs/04_arena.md`](../design/next/specs/04_arena.md)、[`../design/命名.md`](../design/命名.md)。
@@ -391,12 +391,9 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 
 ---
 
-## 10. 拍板后、迁移完成前的规范效力
+## 10. 规范效力（2026-10-24 N2 完成后）
 
-本提案已拍板，但**在 N2 完成前仍不是现行语言规范**：
-
-- 现行规范与 seed_10 继续使用 `*T` / `^T` / `Handle<T>` / `BorrowGuard<T>` 等旧记号，直到 N2 一次性迁移；
-- `heap/gc/raw/handle/borrow/shared` 的新拼写在 N2 前不得写进现行示例冒充合法语法；新起草的计划与评审文档可引用新拼写，但须注明“命名提案已拍板、待 N2 迁移”；
-- `arena T` 是唯一已局部先行落地的域词，本次拍板即追认；
-- `BumpArena<'a>` / `arena('a) T` 已由 Arena 第六轮拍板，不属于本提案裁决对象；
+- **新记号即现行规范**：MVP core/surface、next/00–07、seed_10 与编译器均已切换为 `heap` / `gc` / `raw` / `arena` / `handle` / `borrow` / `shared` 新拼写；旧符号 `*T` / `^T` / `weak ^T` / `*in(...)` 与 `Handle<T>` / `Shared<T, M>` / `BorrowGuard<T>` 等的解析入口已删除。
+- 旧记号只保留在历史语境（“更名自”“原设计”等）、物理布局描述（C 风格 `*const u8`）与暂不迁移项（next/06 `.from` 跨域表面、`^in(compact)` 预案）中，逐条见 N2 日志。
+- `archive/`、开发日志、既有评审与 dry-run 报告、`README.md` / `ROADMAP.md` / `library/std/` 不在本次迁移范围（N2 计划 §4）。
 - 所有 🔬 保持原归属与拍板流程，不因本提案自动解决。

@@ -44,10 +44,10 @@ test("关键字查表识别（含 try/Self 保留字；ident 不误判）", () =
   );
 });
 
-test("语法表 54 个关键字全部被识别为 keyword", () => {
+test("语法表 52 个关键字全部被识别为 keyword", () => {
   const src = KEYWORDS.map((k) => k.word).join(" ");
   const ts = tokensOf(src);
-  assert.equal(ts.filter((t) => t.kind === "keyword").length, 54);
+  assert.equal(ts.filter((t) => t.kind === "keyword").length, 52);
 });
 
 // ---------------------------------------------------------------------------
@@ -91,9 +91,22 @@ test("字符串：转义 \\t \\\" \\\\ \\n；字符：'x' '\\n'", () => {
   assert.equal(ts[2].value, "'\\n'");
 });
 
+test("品牌 token：'a / 'arena 为 brand，'a' 仍是字符字面量（A.8 Brand）", () => {
+  const ts = lex("arena('a) BumpArena<'arena> 'a'", "t.jn").tokens.filter((t) => t.kind !== "semi" && t.kind !== "eof");
+  assert.deepEqual(ts.map((t) => [t.kind, t.value]), [
+    ["ident", "arena"], ["punct", "("], ["brand", "'a"], ["punct", ")"],
+    ["ident", "BumpArena"], ["op", "<"], ["brand", "'arena"], ["op", ">"], ["char", "'a'"],
+  ]);
+});
+
+test("上下文关键字：c / weak / heap 等按 ident 产出（next/00 §1.2）", () => {
+  const ts = lex("c weak heap gc shared mutex", "t.jn").tokens.filter((t) => t.kind !== "semi" && t.kind !== "eof");
+  assert.ok(ts.every((t) => t.kind === "ident"));
+});
+
 test("反例：未闭合字符串 / 未闭合字符 / 多字符字符 / 未知转义 → 诊断不崩溃", () => {
   assert.ok(lex('"abc', "t.jn").diagnostics.some((d) => d.message.includes("未闭合的字符串")));
-  assert.ok(lex("'a", "t.jn").diagnostics.some((d) => d.message.includes("未闭合的字符")));
+  assert.ok(lex("'1", "t.jn").diagnostics.some((d) => d.message.includes("未闭合的字符")));
   assert.ok(lex("'ab'", "t.jn").diagnostics.some((d) => d.message.includes("恰好 1 个字符")));
   assert.ok(lex('"\\q"', "t.jn").diagnostics.some((d) => d.message.includes("未定义的转义")));
 });

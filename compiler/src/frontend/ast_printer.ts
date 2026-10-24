@@ -37,6 +37,7 @@ import type {
   TraitMember,
   TypeExpr,
   TypeName,
+  TypeRef,
   TypeParam,
   VariantDecl,
   VariadicParam,
@@ -95,22 +96,32 @@ function printType(t: TypeExpr): string {
     case "TypeName":
       return printTypeName(t);
     case "TypeNullable":
+      // ? 挂紧邻的完整引用构造器（P3）：heap? T；函数类型整体可空须加括号
+      if (t.inner.kind === "TypeRef") return `${printRefHead(t.inner)}? ${printType(t.inner.inner)}`;
+      if (t.inner.kind === "TypeFn") return `(${printType(t.inner)})?`;
       return `${printType(t.inner)}?`;
-    case "TypeStar":
-      return `*${t.arena !== null ? `in(${t.arena}) ` : ""}${printType(t.inner)}`;
-    case "TypeCaret":
-      return `${t.weak ? "weak " : ""}^${printType(t.inner)}`;
+    case "TypeRef":
+      return `${printRefHead(t)} ${printType(t.inner)}`;
+    case "TypeBrand":
+      return `'${t.name}`;
     case "TypeArray":
       return `[${t.len}]${printType(t.elem)}`;
     case "TypeSlice":
       return `[]${printType(t.elem)}`;
     case "TypeDyn":
-      return `${t.mode !== null ? `${t.mode} ` : ""}dyn ${printTypeName(t.target)}`;
+      return `${t.mode !== null ? "mut " : ""}dyn ${printTypeName(t.target)}`;
     case "TypeTuple":
       return `(${t.items.map(printType).join(", ")})`;
     case "TypeFn":
-      return `${t.track ?? ""}fn(${t.params.map(printType).join(", ")}) -> ${printReturnSpec(t.ret)}`;
+      return `fn(${t.params.map(printType).join(", ")}) -> ${printReturnSpec(t.ret)}`;
   }
+}
+
+/** 构造器头：heap / gc(weak) / arena('a) / borrow(mut) / shared(mutex, weak)；readonly 是默认，规范形省略 */
+function printRefHead(t: TypeRef): string {
+  if (t.brand !== null) return `${t.ctor}('${t.brand})`;
+  const params = t.params.filter((p) => p !== "readonly");
+  return params.length > 0 ? `${t.ctor}(${params.join(", ")})` : t.ctor;
 }
 
 function printErrorSpec(e: ErrorSpec): string {
@@ -312,10 +323,7 @@ function printExpr(e: Expr, ctx: number, ind: string): string {
       break;
     }
     case "ClosureExpr": {
-      let head = "";
-      if (e.track !== null) head += e.track;
-      if (e.arena !== null) head += `in(${e.arena}) `;
-      head += "fn";
+      let head = e.track !== null ? `${e.track} fn` : "fn";
       if (e.captures.length > 0) head += `[${e.captures.map((c) => printCapture(c, ind)).join(", ")}]`;
       head += `(${printParams(e.params, e.variadic, ind)})`;
       if (e.ret !== null) head += ` -> ${printReturnSpec(e.ret)}`;
@@ -326,9 +334,7 @@ function printExpr(e: Expr, ctx: number, ind: string): string {
       s = `${printTypeName(e.type)} { ${e.fields.map((f) => printFieldInit(f, ind)).join(", ")} }`;
       break;
     case "AllocLiteralExpr": {
-      let head = e.track;
-      if (e.arena !== null) head += `in(${e.arena}) `;
-      s = `${head}${printTypeName(e.type)} { ${e.fields.map((f) => printFieldInit(f, ind)).join(", ")} }`;
+      s = `${e.track} ${printTypeName(e.type)} { ${e.fields.map((f) => printFieldInit(f, ind)).join(", ")} }`;
       break;
     }
     case "ArrayLitExpr":

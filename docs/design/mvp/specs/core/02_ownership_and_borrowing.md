@@ -6,7 +6,7 @@
 > **GAP 修复**：S1-PATCH-3（模式绑定所有权）、S1-PATCH-12（`String ∈ SharedValue`）、S1-PATCH-15（UniqueMove 容器遍历范式）——三处致命缺口由本卷 §4.6 统一收口
 > **新裁定落地**：own 传参易主语义、死槽置 NULL 时机、for 迭代冻结公理、借用终点词法先行、调用点同形诊断承载（2026-10-21，见 MEMORY.md）
 > **F 批次修订**（2026-10-22）：F1（§3.3 位置级立法 + E0214 扩展两档）、F3（消费型模式置 Moved）、F6（字面量字段 `own`）、F7（调用内进入序）、F8（死槽澄清 + 窄化锁）、F9（§2.6 物理层）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../../plan/mvp_spec_remediation_plan.md)
-> **MVP 边界**：本卷只覆盖栈值 `T` 与原生独占堆 `*T`。`^T`/GC、Arena 双轨、`Shared`、`*fn`/`^fn` 闭包、`dyn` 均为 deferred，本卷不引用、不预留语法。
+> **MVP 边界**：本卷只覆盖栈值 `T` 与原生独占堆 `heap T`。`gc T`/GC、Arena 双轨、`Shared`、`heap fn`/`gc fn` 闭包、`dyn` 均为 deferred，本卷不引用、不预留语法。
 
 ---
 
@@ -17,8 +17,8 @@
 | 特征 | 定义 | 典型成员 |
 | :--- | :--- | :--- |
 | $\text{TrivialCopy}(\tau)$ | 纯位模式，按位拷贝即语义拷贝，无析构义务 | 标量、`bool`、定长数组 `[N]i64`、纯标量 struct |
-| $\text{UniqueMove}(\tau)$ | 含唯一所有权资源，移动必须显式 `own`，赋值即转移 | `*U`、`Vec<T>`、`StringBuf`、含 `*U` 字段的 struct |
-| $\text{SharedValue}(\tau)$ | 赋值自动 `retain` 共享拷贝（零 `E0211` 报错），`own` 为零计数移动 | **`String`（S1-PATCH-12 裁定归此类）**；`^T`、`Shared` deferred |
+| $\text{UniqueMove}(\tau)$ | 含唯一所有权资源，移动必须显式 `own`，赋值即转移 | `heap U`、`Vec<T>`、`StringBuf`、含 `heap U` 字段的 struct |
+| $\text{SharedValue}(\tau)$ | 赋值自动 `retain` 共享拷贝（零 `E0211` 报错），`own` 为零计数移动 | **`String`（S1-PATCH-12 裁定归此类）**；`gc T`、`Shared` deferred |
 | $\text{NeedsDrop}(\tau)$ | $\text{UniqueMove}(\tau) \lor \text{SharedValue}(\tau) \lor$ 定义了 `pub fn drop(own self)` | 上两类的并集加自定义 drop |
 
 三特征互斥判定优先级：$\text{NeedsDrop} \supseteq \text{UniqueMove} \cup \text{SharedValue}$；一个类型不可同时满足 $\text{UniqueMove}$ 与 $\text{SharedValue}$。
@@ -29,15 +29,15 @@
 
 ## 2. 参数传递三态（意图维度）
 
-废除 `&T` / `&mut T` / `<'a>`。函数签名通过参数前缀声明**对实参的意图**；存储类型（`T` / `*T`）与传递意图正交。
+废除 `&T` / `&mut T` / `<'a>`。函数签名通过参数前缀声明**对实参的意图**；存储类型（`T` / `heap T`）与传递意图正交。
 
 ### 2.1 三态语义表
 
 | 声明 | 意图 | 调用处语法 | 对调用方变量的影响 | 前提条件 |
 | :--- | :--- | :--- | :--- | :--- |
-| `x: T` / `x: *T`（默认） | 只读借用 | `f(x)` | 无。调用后 `x` 100% 继续有效 | $\sigma(x) \in \{\texttt{Alive}, \texttt{Borrowed}, \texttt{FrozenByView}\}$ |
-| `mut x: T` / `mut x: *T` | 原地修改 | `f(mut x)`（调用处必须显式 `mut`） | 调用期间独占借用，返回后恢复 | $\sigma(x) == \texttt{Alive}$（无活跃视图、无其他借用） |
-| `own x: T` / `own x: *T` | 所有权移交 | `f(own x)`（调用处必须显式 `own`） | `x` 置 $\texttt{Moved}$，之后使用报 `E0201` | $\sigma(x) == \texttt{Alive}$ |
+| `x: T` / `x: heap T`（默认） | 只读借用 | `f(x)` | 无。调用后 `x` 100% 继续有效 | $\sigma(x) \in \{\texttt{Alive}, \texttt{Borrowed}, \texttt{FrozenByView}\}$ |
+| `mut x: T` / `mut x: heap T` | 原地修改 | `f(mut x)`（调用处必须显式 `mut`） | 调用期间独占借用，返回后恢复 | $\sigma(x) == \texttt{Alive}$（无活跃视图、无其他借用） |
+| `own x: T` / `own x: heap T` | 所有权移交 | `f(own x)`（调用处必须显式 `own`） | `x` 置 $\texttt{Moved}$，之后使用报 `E0201` | $\sigma(x) == \texttt{Alive}$ |
 
 **调用内进入序（2026-10-22 F7 修订）**：同一调用内，**接收者最先进入借用态，实参从左到右依次进入**；后续位置命中已借用/已移交的同根绑定，按对应码拒绝——`own` 命中已借用/已移交 → `E0201`；`mut` 命中已借用 → `E0106`；只读借用命中 `MutBorrowed` → `E0106` 变体。据此 `p.extend(own p)`、`f(mut a, mut a)`、`f(mut a, a)` 均被拒，`f(a, a)` 双只读合法。
 
@@ -46,7 +46,7 @@
 `own` 传参是**根的易主**，不是"调用方先释放、被调方再获取"：
 
 1. 不产生"先 `--` 后 `++`"的中间态——`own` 移交前后，被移交根的数量恒定（净零）；
-2. 调用点之后，调用方绑定立即置 $\texttt{Moved}$；`*T` 实参对应栈槽的置 NULL **时机 = 移交点**（不晚于其后第一个分配安全点）——`own` 移交即词法末次使用，满足「不得提前」（提前会破坏"借用调用由调用方根覆盖整个调用期"的前提）；
+2. 调用点之后，调用方绑定立即置 $\texttt{Moved}$；`heap T` 实参对应栈槽的置 NULL **时机 = 移交点**（不晚于其后第一个分配安全点）——`own` 移交即词法末次使用，满足「不得提前」（提前会破坏"借用调用由调用方根覆盖整个调用期"的前提）；
 3. 被调方参数成为新根，在其作用域出口统一析构。
 
 同一规则适用于 `return x` 与 `val y = own x`。
@@ -55,43 +55,43 @@
 
 ### 2.3 显式参数存储类型铁律（`E0216`）
 
-形参声明为 `T` 还是 `*T`，实参必须严格匹配对应存储域；**严禁将 `*T` 隐式脱壳擦除传给 `: T` 形参**（违者报 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`）。
+形参声明为 `T` 还是 `heap T`，实参必须严格匹配对应存储域；**严禁将 `heap T` 隐式脱壳擦除传给 `: T` 形参**（违者报 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`）。
 
 **动机审计（2026-10-21 重写）**：本规则的原始动机是 GC 时代的"`^T` 句柄与堆指针擦除后不可区分 + 压缩搬迁导致脱壳借用悬垂"——该动机已随 GC vNext（非移动、全裸指针）消亡。规则保留的依据更换为三条独立于 GC 的理由：
 
-1. **指针与 pointee 是两个语义对象**：`*T` 有身份（地址）、可重指向、自带所有权事件（壳的分配/释放），pointee 没有；隐式脱壳会让 `f(p)` 在调用点看不出传的是"盒子"还是"内容"；
+1. **指针与 pointee 是两个语义对象**：`heap T` 有身份（地址）、可重指向、自带所有权事件（壳的分配/释放），pointee 没有；隐式脱壳会让 `f(p)` 在调用点看不出传的是"盒子"还是"内容"；
 2. **边界规则防爆**：一旦允许隐式脱壳，就必须逐点定义它在参数/赋值/`return`/容器元素/字段访问各位置是否生效（每位置一条规则）；E0216 用一条"存储跨越永远显式"封死全部位置，仅接收者一个论证过的例外（§2.5）；
-3. **`mut x: *T`（可重指向壳）与 `mut x: T`（原地改内容）是两种不同的 API**：允许隐式脱壳会使 `f(mut p)` 在两种形参并存时产生分派歧义。
+3. **`mut x: heap T`（可重指向壳）与 `mut x: T`（原地改内容）是两种不同的 API**：允许隐式脱壳会使 `f(mut p)` 在两种形参并存时产生分派歧义。
 
 **唯一例外：方法接收者**——`p.method()` 允许在调用点自动脱壳一层，规则与论证见 §2.5；普通参数（含自由函数、闭包实参）无任何例外。
 
 ### 2.4 默认非空与空位优化
 
-- 不带 `?` 的 `T`、`*T` 编译期强制非空（严禁赋 `null`）；
-- `*T?` 以全零地址 `0x0` 表示 `null`（`sizeof(*T?) == 8B`，零额外开销），访问前必须经 `guard p != null else {...}` / `if p != null` / `p?.field ?? def` 窄化；
+- 不带 `?` 的 `T`、`heap T` 编译期强制非空（严禁赋 `null`）；
+- `heap? T` 以全零地址 `0x0` 表示 `null`（`sizeof(heap? T) == 8B`，零额外开销），访问前必须经 `guard p != null else {...}` / `if p != null` / `p?.field ?? def` 窄化；
 - `T?`（值类型可空）的空位策略见 `core/01_types.md`。
 
 ### 2.5 方法接收者：意图标注与存储适配（`E0216` 唯一例外）
 
-1. **接收者只标意图、不标存储域**：方法只声明在值类型 `T` 上（`impl T`），接收者仅写 `self` / `mut self` / `own self`；MVP 禁止 `impl *T`（为指针本身声明方法），杜绝 `p.foo()` 的分派歧义。旧卷的 `own *self` / `own ^self` 接收者存储语法废止，理由见第 4 条。
-2. **调用点自动脱壳一层**：`v.m()`（`v: T`）与 `p.m()`（`p: *T`）调用同一方法。此例外不触发 §2.3 的三条禁令理由：脱壳位置唯一（接收者），不引发逐位置边界规则；禁止 `impl *T` 使方法分派零歧义；`own self` 的语义被调用点存储唯一决定（第 4 条），无"盒子还是内容"歧义。
+1. **接收者只标意图、不标存储域**：方法只声明在值类型 `T` 上（`impl T`），接收者仅写 `self` / `mut self` / `own self`；MVP 禁止 `impl heap T`（为指针本身声明方法），杜绝 `p.foo()` 的分派歧义。旧卷的 `own *self` / `own ^self` 接收者存储语法废止，理由见第 4 条。
+2. **调用点自动脱壳一层**：`v.m()`（`v: T`）与 `p.m()`（`p: heap T`）调用同一方法。此例外不触发 §2.3 的三条禁令理由：脱壳位置唯一（接收者），不引发逐位置边界规则；禁止 `impl heap T` 使方法分派零歧义；`own self` 的语义被调用点存储唯一决定（第 4 条），无"盒子还是内容"歧义。
 3. **三态 × 两存储语义矩阵**：
 
-| 接收者 | 实参：栈值 `v: T` | 实参：`p: *T` |
+| 接收者 | 实参：栈值 `v: T` | 实参：`p: heap T` |
 | :--- | :--- | :--- |
 | `self` | 只读借用栈值 | 只读借用 pointee（传 8B 指针）；调用期 $\sigma(p) = \texttt{Borrowed}$ |
-| `mut self` | 原地改栈槽（要求 `var` + $\texttt{Alive}$） | 原地改 pointee；调用期 $\sigma(p) = \texttt{MutBorrowed}$；方法体内 `self = ...` 重写 pointee 内容，**壳不可重指向**（需重指向时改用 `mut x: *T` 形参的自由函数） |
+| `mut self` | 原地改栈槽（要求 `var` + $\texttt{Alive}$） | 原地改 pointee；调用期 $\sigma(p) = \texttt{MutBorrowed}$；方法体内 `self = ...` 重写 pointee 内容，**壳不可重指向**（需重指向时改用 `mut x: heap T` 形参的自由函数） |
 | `own self` | 按值移入，`v` 置 $\texttt{Moved}$ | **消费式解壳**：pointee 按值移入方法体，堆壳随即释放（`jn_free_box`），`p` 置 $\texttt{Moved}$ |
 
-4. **消费式解壳的唯一性论证**（为何不需要 `own *self`）：`*T` 堆壳无其他所有者，pointee 被消费后壳必然且只能释放——语义被调用点存储唯一决定，存储标注不携带任何信息，故不设接收者存储语法。
-5. **析构闭环同源**：`p.drop()`（`p: *T`）即 `own self` 的消费式解壳（析构 pointee + 释放堆壳）；`*T` 变量在词法作用域出口的自动析构亦为此同一动作（§3.2 的 LIFO 织入对 `*T` 即"先内后外 + 释放堆块"）。
+4. **消费式解壳的唯一性论证**（为何不需要 `own heap self`）：`heap T` 堆壳无其他所有者，pointee 被消费后壳必然且只能释放——语义被调用点存储唯一决定，存储标注不携带任何信息，故不设接收者存储语法。
+5. **析构闭环同源**：`p.drop()`（`p: heap T`）即 `own self` 的消费式解壳（析构 pointee + 释放堆壳）；`heap T` 变量在词法作用域出口的自动析构亦为此同一动作（§3.2 的 LIFO 织入对 `heap T` 即"先内后外 + 释放堆块"）。
 6. **冻结交互**：宿主处于 $\texttt{FrozenByView}$ 时仅可调用 `self` 方法；`mut self` / `own self` 报 `E0202`。
 
 ### 2.6 物理层传参约定（2026-10-22 F9 落地）
 
 - `mut x: T`（栈值）：传调用方位置的地址；
-- `own x: T`：按值移交（被调方析构）；`own x: *T`：移交 8B 指针（被调方释放壳）；返回拥有值同规则；
-- 默认借用不产生所有者：`UniqueMove` 与「内部地址须在调用期保持有效」的类型传地址；`x: *T` 传 8B 指针；`TrivialCopy` 可进寄存器；
+- `own x: T`：按值移交（被调方析构）；`own x: heap T`：移交 8B 指针（被调方释放壳）；返回拥有值同规则；
+- 默认借用不产生所有者：`UniqueMove` 与「内部地址须在调用期保持有效」的类型传地址；`x: heap T` 传 8B 指针；`TrivialCopy` 可进寄存器；
 - 不加传参关键字；要副本须显式拷贝/retain。
 
 ---
@@ -132,8 +132,8 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 **判据**：禁止的不是「从活对象移出」，而是「**移出后在类型层面留下不可表示的空洞**」。按活性界定方式，位置分三类：
 
-1. **结构性活位置**（struct 字段、元组组件、`[N]T` 元素）：活性无条件跟随宿主，无哨兵可划，空洞不可表示 → **禁止单独 `own`**，违者报 `E0214`（两档文案见 §3.2）。豁免：(a) 宿主正在死亡——`drop` 体内 `own self.f`；(b) 宿主整体 $\texttt{Moved}$ 后的载荷/元素 drain（`for own`、消费型模式按 §4.3）。**本禁令只约束 `UniqueMove` 位置**——`SharedValue` 字段读取是 retain 拷贝，无移出问题（为 vNext `^T` 衔接预留）。
-2. **空位可表示位置**（`*T?` 字段/元素、`Option`）：`null` 即合法空洞，`.take()` / 写 `null` 合法。
+1. **结构性活位置**（struct 字段、元组组件、`[N]T` 元素）：活性无条件跟随宿主，无哨兵可划，空洞不可表示 → **禁止单独 `own`**，违者报 `E0214`（两档文案见 §3.2）。豁免：(a) 宿主正在死亡——`drop` 体内 `own self.f`；(b) 宿主整体 $\texttt{Moved}$ 后的载荷/元素 drain（`for own`、消费型模式按 §4.3）。**本禁令只约束 `UniqueMove` 位置**——`SharedValue` 字段读取是 retain 拷贝，无移出问题（为 vNext `gc T` 衔接预留）。
+2. **空位可表示位置**（`heap? T` 字段/元素、`Option`）：`null` 即合法空洞，`.take()` / 写 `null` 合法。
 3. **外置活性边界位置**（`Vec` 的 `[0,len)`）：槽位活性由外置哨兵 `len` 界定（`[0,len)` 活 / `[len,cap)` 死区），`pop` 等收缩边界的操作合法腾空——**这不是 `Vec` 的语法豁免，而是分层**：`Vec` 属 `std::core` 白盒底座，内部用表面层之下的原语（`mem::` 裸槽位读写 + `mask [Unsafe]` 证明义务）实现，检查器对白盒层不做表面所有权逐行验证（其正确性由契约 + 推演保证）。用户层同等能力通道 = `SlotBuf<T>`（surface/03 §3）：表面层无「从活位置移出」的语法通道，但可用白盒槽位自建内联栈/freelist/对象池。
 
 覆写三步在字段/下标左值上的安全性由本禁令保证：被写位置在写入前总是 $\texttt{Alive}$，§3.1.7 三步永不面对空洞。
@@ -175,7 +175,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 **窄化锁（2026-10-22 F8 修订）**：`if p != null` / `guard p != null else` / `p?.` 在窄化区域（then 分支体 / guard 延续 / `?.` 链内）**锁住被窄化位置**——窄化期内对 `p` 的 `own` / `mut` / 重赋值报 `E0202`，机制与路径宿主锁同一条。
 
-**`own` 标记的消费型模式绑定**：`match` / `if is` / `guard is` 的载荷绑定可写 `own` 标记（如 `if err is E.Failed(own pkt)`），使绑定成为消费绑定（获得完整所有权，不受三禁忌约束）；合法前提是该位置的值本身可消费（如 `catch` 持有的错误值、`for own` 的消费容器），否则报 `E0211` 的绑定变体。**消费型 `own` 模式使被匹配值整体置 $\texttt{Moved}$**（2026-10-22 F3 修订）：`*T?` 是唯一能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签、含 `SharedValue` 载荷的 enum）宿主必须整体 $\texttt{Moved}$，出口只析构新根。
+**`own` 标记的消费型模式绑定**：`match` / `if is` / `guard is` 的载荷绑定可写 `own` 标记（如 `if err is E.Failed(own pkt)`），使绑定成为消费绑定（获得完整所有权，不受三禁忌约束）；合法前提是该位置的值本身可消费（如 `catch` 持有的错误值、`for own` 的消费容器），否则报 `E0211` 的绑定变体。**消费型 `own` 模式使被匹配值整体置 $\texttt{Moved}$**（2026-10-22 F3 修订）：`heap? T` 是唯一能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签、含 `SharedValue` 载荷的 enum）宿主必须整体 $\texttt{Moved}$，出口只析构新根。
 
 ### 4.4 for 迭代冻结公理（裁定落地，取代旧 E0215 特判脱糖）
 
@@ -192,7 +192,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 ```jenny
 // 范式 A：借用遍历（默认）—— 只读访问，容器存活
 for node in vec_of_boxes {
-    inspect(node)          // node: *Node 的借用绑定，禁 own/mut/逃逸
+    inspect(node)          // node: heap Node 的借用绑定，禁 own/mut/逃逸
 }
 
 // 范式 B：消费式遍历 —— 容器与元素一并移交，循环内可 own 元素
@@ -241,17 +241,17 @@ consume(own a)
 print(a)                                                // 拒：a 已于上一行 own 移走
 
 // ✅ 正例：接收者自动脱壳与消费式解壳（§2.5）
-var p = *Node { val: 1 }
+var p = heap Node { val: 1 }
 print(p.len())                                          // self 方法：借 pointee
 p.relabel("x")                                          // mut self 方法：原地改 pointee
 p.drop()                                                // own self：析构 pointee + 释放堆壳
 
 // ❌ 反例 4：普通参数隐式脱壳（E0216，接收者以外的位置无例外）
 fn take_val(n: Node) -> void { ... }
-take_val(p)                                             // 拒：*Node 不能隐式脱壳传给 : Node
+take_val(p)                                             // 拒：heap Node 不能隐式脱壳传给 : Node
 
-// ❌ 反例 5：为指针类型声明方法（MVP 禁止 impl *T）
-impl *Node { fn foo(self) -> void { ... } }             // 拒：方法只挂在值类型上
+// ❌ 反例 5：为指针类型声明方法（MVP 禁止 impl heap T）
+impl heap Node { fn foo(self) -> void { ... } }             // 拒：方法只挂在值类型上
 
 // ── 2026-10-22 F 批次锚点 ──
 
@@ -259,7 +259,7 @@ impl *Node { fn foo(self) -> void { ... } }             // 拒：方法只挂在
 val pa = own pair.a                                       // 拒：留下类型层面不可表示的空洞
 
 // ✅ 正例：空位可表示位置取走（F1 第二类）
-val n = slot.ptr.take()                                   // slot.ptr: *Node?，null 即合法空洞
+val n = slot.ptr.take()                                   // slot.ptr: heap? Node，null 即合法空洞
 
 // ✅ 正例：字段覆写三步（F1 配套）
 p.a = make_node()                                         // 先算右值 → 析构旧 a → 写入
@@ -277,8 +277,8 @@ f(mut a, mut a)                                           // 拒：第二位置�
 val q = s_opt ?? ""                                       // s_opt: String? 无空位 → 宿主整体 Moved
 use(s_opt)                                                // 拒
 
-// ✅ 正例：*T? 空位特例（F3）
-val n2 = p_opt ?? make_node()                             // p_opt: *Node? → 置 null 留合法空槽，p_opt 仍 Alive（值为 null）
+// ✅ 正例：heap? T 空位特例（F3）
+val n2 = p_opt ?? make_node()                             // p_opt: heap? Node → 置 null 留合法空槽，p_opt 仍 Alive（值为 null）
 
 // ❌ 反例 10：窄化期内改写被窄化位置（E0202，F8 窄化锁）
 if p_opt != null {
@@ -286,7 +286,7 @@ if p_opt != null {
 }
 
 // ❌ 反例 11：下标取出独占元素后 own（E0211 绑定变体，F2）
-val n = v[0]                                              // v: Vec<*Node> → n 是借用绑定（宿主 = v）
+val n = v[0]                                              // v: Vec<heap Node> → n 是借用绑定（宿主 = v）
 sink(own n)                                               // 拒：借用绑定禁 own
 
 // ✅ 正例：下标借用只读使用（F2）
@@ -321,7 +321,7 @@ val s0 = own pool.slots[i]                                // 拒：结构性位�
 val c = HttpClientConfig { port: 8080 }                   // 拒：api_key 无默认值，必填
 
 // ✅ 正例：空位字段省略（F6 配套）
-val s1 = Slot { }                                         // ptr: *Node? = null，省略即空槽
+val s1 = Slot { }                                         // ptr: heap? Node = null，省略即空槽
 
 // ✅ 正例：消费型模式出口只析构新根（F3）
 if p_opt is some(own n) {
@@ -345,15 +345,15 @@ f(a, a)                                                   // 合法
 | own 传参 | 易主语义，无中间态 | —（公理，不可回撤） |
 | for 迭代 | 冻结公理（结构只读） | 误拒模式实测后评估 |
 | 返回视图 Origin | 分层规则（0 源禁止 / 1 源直通 / 多源联合）——细则在 03 卷 | M4 实测决定签名级逃生舱 |
-| 接收者存储适配 | `self` 只标意图不标存储域；E0216 唯一例外；`own self` 作用于 `*T` = 消费式解壳（§2.5）；禁止 `impl *T` | M1 实测 pointee 大对象 move-out 拷贝成本不可接受时，再评估恢复 `own *self` |
+| 接收者存储适配 | `self` 只标意图不标存储域；E0216 唯一例外；`own self` 作用于 `heap T` = 消费式解壳（§2.5）；禁止 `impl heap T` | M1 实测 pointee 大对象 move-out 拷贝成本不可接受时，再评估恢复 `own heap self` |
 | 部分移出（2026-10-22 F1） | 三类位置立法（结构性禁移 / 空位可取 / 外置边界白盒腾空）；`E0214` 一码两档；用户层通道 `SlotBuf<T>` | 白盒分层被实测击穿时 |
-| 构造右值（2026-10-22 F6） | 字面量字段初始化强制显式 `own`；非空 `*T` 字段无合法默认值 | — |
+| 构造右值（2026-10-22 F6） | 字面量字段初始化强制显式 `own`；非空 `heap T` 字段无合法默认值 | — |
 | 调用内进入序（2026-10-22 F7） | 接收者优先，实参从左到右 | — |
-| 解包/消费模式（2026-10-22 F3） | 三分流；无空位类型宿主整体 `Moved`；`*T?` 空位置 `null` 特例 | — |
+| 解包/消费模式（2026-10-22 F3） | 三分流；无空位类型宿主整体 `Moved`；`heap? T` 空位置 `null` 特例 | — |
 
 ## 附录 B：与 deferred 特性的接口（回归时的衔接承诺）
 
 - **`dyn` 窄化**：§4.6 产生点第 4 行直接适用，回归时零新增规则；
-- **`^T` / GC（vNext）**：借用绑定不动 `root_rc`（词法根覆盖调用期）；死槽置 NULL 时机规则（§2.2）是 GC 影子帧正确性的前提；
-- **Arena**：`arena T` 为运行期校验 16B 胖指针（next/04 第三轮），是值而非 `*T` 的存储适配，与参数三态的衔接以 next/04 为准，回归时补入 §2；原 `*in(local) T` 已蒸发为 `stack.alloc<T>(n) -> []T`（next/07），由 core/03 视图规则覆盖；
-- **`Shared<T, Mode>`**：归 `SharedValue`，§3.1 规则 5 的分流自动覆盖。
+- **`gc T` / GC（vNext）**：借用绑定不动 `root_rc`（词法根覆盖调用期）；死槽置 NULL 时机规则（§2.2）是 GC 影子帧正确性的前提；
+- **Arena**：`arena T` 为运行期校验 16B 胖指针（next/04 第三轮），是值而非 `heap T` 的存储适配，与参数三态的衔接以 next/04 为准，回归时补入 §2；原 `*in(local) T` 已蒸发为 `stack.alloc<T>(n) -> []T`（next/07），由 core/03 视图规则覆盖；
+- **`shared(mode) T`**：归 `SharedValue`，§3.1 规则 5 的分流自动覆盖。

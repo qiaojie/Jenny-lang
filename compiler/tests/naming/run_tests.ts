@@ -1,8 +1,8 @@
 // ============================================================================
 // 命名统一 N1 自检：node tests/naming/run_tests.ts
 // 投影：提案 §4 每行旧记号 → 规范语义项（表驱动）；
-// 语料：专用映射语料零诊断；全量导出与 pre-naming-unification 基线结构等价
-//       （N2 前防漂移；N2 扩展新拼写投影后同一断言即 N3 差分判据）；
+// 语料：专用映射语料零诊断；N3 差分——全量导出与 pre-naming-unification 基线
+//       的差异恰好等于 accepted_diffs.json（逐条有据），基线冻结不重生成；
 // 比较器：篡改项 / 增删段 / 缺文件能被 compareExports 检出并点名。
 // ============================================================================
 
@@ -13,7 +13,7 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { exportFileTerms } from "../../src/frontend/term_export.ts";
 import { collectTermSites, compareExports, type TermExport } from "../../src/frontend/type_terms.ts";
-import { BASELINE_PATH, exportCorpus, repoRootDir } from "./corpus.ts";
+import { ACCEPTED_PATH, BASELINE_PATH, exportCorpus, repoRootDir } from "./corpus.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -31,42 +31,43 @@ function termOf(type: string): string {
   return collectTermSites(pr.file)[0].term;
 }
 
-// 提案 §4 映射表（旧拼写 → 语义项）；语义项即迁移后拼写的结构化形态
+// 提案 §4 映射表（新拼写 → 语义项）。语义项与 N1 基线中旧拼写的投影逐行相同：
+// 旧侧对照见 tag pre-naming-unification 的本文件（`*Node?` → ?(heap(Node)) 等）。
 const MAPPING: readonly (readonly [string, string])[] = [
-  ["*Node", "heap(Node)"],
-  ["*Node?", "?(heap(Node))"],
-  ["*(Node?)", "heap(?(Node))"],
-  ["^Node", "gc(Node)"],
-  ["^Node?", "?(gc(Node))"],
-  ["weak ^Node", "gc[weak](Node)"],
-  ["weak ^Node?", "?(gc[weak](Node))"],
-  ["*in(arena) Node", "arena(Node)"],
-  ["Handle<Node>", "handle(Node)"],
-  ["Handle<Node?>", "handle(?(Node))"],
-  ["BorrowGuard<Node>", "borrow(Node)"],
-  ["BorrowGuard<Node>?", "?(borrow(Node))"],
-  ["MutBorrowGuard<Node>", "borrow[mut](Node)"],
-  ["MutBorrowGuard<Node>?", "?(borrow[mut](Node))"],
-  ["Shared<Node>", "shared(Node)"],
-  ["Shared<Node, ReadOnly>", "shared(Node)"],
-  ["Shared<Node, Mutex>", "shared[mutex](Node)"],
-  ["Shared<Node, RwLock>", "shared[rwlock](Node)"],
-  ["Shared<i64, Atomic>", "shared[atomic](i64)"],
-  ["Shared<Atomic<i64> >", "shared[atomic](i64)"],
-  ["Shared<Node, Mutex>?", "?(shared[mutex](Node))"],
-  ["WeakShared<Node>", "shared[weak](Node)"],
-  ["WeakShared<Node, RwLock>", "shared[rwlock,weak](Node)"],
+  ["heap Node", "heap(Node)"],
+  ["heap? Node", "?(heap(Node))"],
+  ["heap Node?", "heap(?(Node))"],
+  ["gc Node", "gc(Node)"],
+  ["gc? Node", "?(gc(Node))"],
+  ["gc(weak) Node", "gc[weak](Node)"],
+  ["gc(weak)? Node", "?(gc[weak](Node))"],
+  ["arena Node", "arena(Node)"],
+  ["handle Node", "handle(Node)"],
+  ["handle Node?", "handle(?(Node))"],
+  ["borrow Node", "borrow(Node)"],
+  ["borrow? Node", "?(borrow(Node))"],
+  ["borrow(mut) Node", "borrow[mut](Node)"],
+  ["borrow(mut)? Node", "?(borrow[mut](Node))"],
+  ["shared Node", "shared(Node)"],
+  ["shared(readonly) Node", "shared(Node)"],
+  ["shared(mutex) Node", "shared[mutex](Node)"],
+  ["shared(rwlock) Node", "shared[rwlock](Node)"],
+  ["shared(atomic) i64", "shared[atomic](i64)"],
+  ["shared Atomic<i64>", "shared[atomic](i64)"],
+  ["shared(mutex)? Node", "?(shared[mutex](Node))"],
+  ["shared(weak) Node", "shared[weak](Node)"],
+  ["shared(rwlock, weak) Node", "shared[rwlock,weak](Node)"],
   ["dyn Show", "dyn Show"],
   ["mut dyn Show", "dyn[mut] Show"],
-  ["*dyn Show", "heap(dyn Show)"],
-  ["^dyn Show", "gc(dyn Show)"],
+  ["heap dyn Show", "heap(dyn Show)"],
+  ["gc dyn Show", "gc(dyn Show)"],
   ["fn(i64) -> i64", "fn(i64) -> i64"],
   ["fn(i64) -> i64?", "fn(i64) -> ?(i64)"],
-  ["*fn(i64) -> i64 ! IoError", "heap(fn(i64) -> i64 ! IoError)"],
-  ["^fn(i64) -> i64", "gc(fn(i64) -> i64)"],
-  ["Vec<*Node>", "Vec<heap(Node)>"],
-  ["Handle<^Node>", "handle(gc(Node))"],
-  ["Shared<*Node>", "shared(heap(Node))"],
+  ["heap fn(i64) -> i64 ! IoError", "heap(fn(i64) -> i64 ! IoError)"],
+  ["gc fn(i64) -> i64", "gc(fn(i64) -> i64)"],
+  ["Vec<heap Node>", "Vec<heap(Node)>"],
+  ["handle gc Node", "handle(gc(Node))"],
+  ["shared heap Node", "shared(heap(Node))"],
 ];
 
 test(`投影：提案 §4 映射 ${MAPPING.length} 行逐行命中`, () => {
@@ -74,15 +75,16 @@ test(`投影：提案 §4 映射 ${MAPPING.length} 行逐行命中`, () => {
   assert.deepEqual(wrong, []);
 });
 
-test("投影：非内建构造器的同名泛型不误判（路径 / 实参数 / Mode 名不符时按结构输出）", () => {
-  assert.equal(termOf("std::Handle<Node>"), "std::Handle<Node>");
-  assert.equal(termOf("Handle<Node, i64>"), "Handle<Node, i64>");
-  assert.equal(termOf("Shared<Node, Spin>"), "Shared<Node, Spin>");
+test("投影：漏迁的旧名泛型按普通泛型输出（差分中暴露），品牌参与语义项", () => {
+  assert.equal(termOf("Handle<Node>"), "Handle<Node>");
+  assert.equal(termOf("Shared<Node, Mutex>"), "Shared<Node, Mutex>");
+  assert.equal(termOf("arena('a) Node"), "arena['a](Node)");
+  assert.equal(termOf("BumpArena<'a>"), "BumpArena<'a>");
   assert.equal(termOf("(i64, bool)"), "(i64, bool)");
 });
 
-test("位点：分配字面量 / 闭包轨道 / Shared 工厂按源序收集，new_rw 投影为 new_rwlock", () => {
-  const src = "module t\nfn f() -> void {\n  val a = *Node { id: 1 }\n  val b = fn[](x: i64) => x\n  val c1 = Shared.new_rw(1)\n}\n";
+test("位点：分配字面量 / 闭包轨道 / shared 工厂按源序收集", () => {
+  const src = "module t\nfn f() -> void {\n  val a = heap Node { id: 1 }\n  val b = fn[](x: i64) => x\n  val c1 = shared.new_rwlock(1)\n}\n";
   const pr = parseTokens(lex(src, "<sites>").tokens, "<sites>");
   const terms = collectTermSites(pr.file).map((s) => s.term);
   assert.deepEqual(terms, ["void", "alloc heap Node", "closure stack", "i64", "factory shared.new_rwlock"]);
@@ -99,10 +101,12 @@ test("专用映射语料 corpus_old.jn：零诊断，覆盖全部构造器族", 
   }
 });
 
-test("全量导出与 pre-naming-unification 基线结构等价", () => {
+test("N3 差分：全量导出与 pre-naming-unification 基线的差异恰好等于已确认清单（逐条有据）", () => {
   const baseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8")) as TermExport;
+  const accepted = (JSON.parse(readFileSync(ACCEPTED_PATH, "utf8")) as { accepted: { diff: string; reason: string }[] }).accepted;
+  assert.ok(accepted.every((a) => a.reason.length > 0), "每条已确认差异必须附理由");
   const diffs = compareExports(baseline, exportCorpus());
-  assert.deepEqual(diffs, [], `与基线不一致：\n${diffs.join("\n")}`);
+  assert.deepEqual(diffs, accepted.map((a) => a.diff), `与已确认清单不一致：\n${diffs.join("\n")}`);
 });
 
 test("compareExports：篡改语义项 / 增删段 / 缺文件均被检出并点名", () => {

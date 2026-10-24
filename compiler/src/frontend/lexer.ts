@@ -2,7 +2,8 @@
 // lexer —— 表驱动词法器（C1.2）
 //
 // 数据源（全部来自 C1.1 生成物，禁止手写副本）：
-//   - KEYWORDS（§1.2，54 个；try/Self 等词法层全识别，语义留白归 parser）
+//   - KEYWORDS（§1.2，52 个；try/Self 等词法层全识别，语义留白归 parser；
+//     上下文关键字 heap/gc/weak/c 等按 ident 产出，由 parser 按位置识别）
 //   - OPERATOR_LEVELS（§1.5，14 级；多字符算符最长匹配）
 //
 // ASI 状态机：严格实现 next/00 §1.4 的三条否定规则（换行不触发终结当且仅当
@@ -32,6 +33,7 @@ export type TokenKind =
   | "float"
   | "string"
   | "char"
+  | "brand" // Arena 品牌 'a（A.8 Brand：' + 标识符且其后不是 '）
   | "op" // §1.5 算符表中的符号 token
   | "punct" // 结构符号：() [] {} , : :: -> => ... @
   | "semi" // 语句终结符：显式 `;`（asi=false）或 ASI 注入（asi=true）
@@ -202,7 +204,8 @@ class Scanner {
         continue;
       }
       if (c === "'") {
-        this.scanChar();
+        if (this.atBrand()) this.scanBrand();
+        else this.scanChar();
         continue;
       }
       if (this.scanSymbol()) continue;
@@ -335,6 +338,23 @@ class Scanner {
     }
     this.error("未闭合的字符串字面量", this.spanFrom(sl, sc));
     this.push("string", this.src.slice(start, this.pos), this.spanFrom(sl, sc));
+  }
+
+  /** `'a` 品牌 vs `'a'` 字符：' 后是标识符串且串后不是 ' 才是品牌 */
+  private atBrand(): boolean {
+    let i = this.pos + 1;
+    if (i >= this.src.length || !isIdentStart(this.src[i])) return false;
+    while (i < this.src.length && isIdentPart(this.src[i])) i += 1;
+    return this.src[i] !== "'";
+  }
+
+  private scanBrand(): void {
+    const sl = this.line;
+    const sc = this.col;
+    const start = this.pos;
+    this.advance(); // '
+    while (this.pos < this.src.length && isIdentPart(this.peek())) this.advance();
+    this.push("brand", this.src.slice(start, this.pos), this.spanFrom(sl, sc));
   }
 
   private scanChar(): void {

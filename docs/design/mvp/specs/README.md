@@ -25,7 +25,7 @@
 | :--- | :--- |
 | [01_syntax_control_flow.md](./surface/01_syntax_control_flow.md) | 词法、控制流、栈闭包、`|>`、EBNF 补全 |
 | [02_modules_and_blueprint.md](./surface/02_modules_and_blueprint.md) | `.jni`/`.jn` 双平面、契约与两阶段验证、`allow_effects`、盲测隔离 |
-| [03_stdlib_surface.md](./surface/03_stdlib_surface.md) | `*T` 创建/释放、Vec/String/Option/Result 最小 API 表面、`SlotBuf<T>` 槽位通道 |
+| [03_stdlib_surface.md](./surface/03_stdlib_surface.md) | `heap T` 创建/释放、Vec/String/Option/Result 最小 API 表面、`SlotBuf<T>` 槽位通道 |
 
 ## deferred 总清单
 

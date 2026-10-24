@@ -1,7 +1,7 @@
 // ============================================================================
 // surface_ast —— Surface AST 节点类型全集（C1.3）
 // 判别联合：kind 字符串字面量 + 每节点携带 SourceSpan；覆盖附录 A 全部
-// 106 条产生式的构造。deferred 构造（^T / .await / iter fn / dyn / *fn 等）
+// 产生式的构造。deferred 构造（gc T / .await / iter fn / dyn / heap fn 等）
 // 同样建模——可解析，门禁拦截归 feature_gate（C1.4）。
 // ============================================================================
 
@@ -18,8 +18,8 @@ interface Node {
 export type TypeExpr =
   | TypeName
   | TypeNullable
-  | TypeStar
-  | TypeCaret
+  | TypeRef
+  | TypeBrand
   | TypeArray
   | TypeSlice
   | TypeDyn
@@ -37,15 +37,20 @@ export interface TypeNullable extends Node {
   readonly kind: "TypeNullable";
   readonly inner: TypeExpr; // T?
 }
-export interface TypeStar extends Node {
-  readonly kind: "TypeStar"; // *T（原生独占堆）
-  readonly arena: string | null; // *in(arena)（deferred）
+/** 存储/引用构造器 RefCtor TypeExpr（命名统一提案）：`heap T` / `gc(weak) T` / `arena('a) T` / `shared(mutex, weak) T` …
+ *  `heap? T` 解析为 TypeNullable(TypeRef)；`heap T?` 解析为 TypeRef(inner = TypeNullable) */
+export type RefCtorName = "heap" | "gc" | "raw" | "arena" | "handle" | "borrow" | "shared";
+export interface TypeRef extends Node {
+  readonly kind: "TypeRef";
+  readonly ctor: RefCtorName;
+  readonly params: readonly string[]; // weak / mut / readonly|mutex|rwlock|atomic（源序）
+  readonly brand: string | null; // arena('a) 的品牌名（不含 '）
   readonly inner: TypeExpr;
 }
-export interface TypeCaret extends Node {
-  readonly kind: "TypeCaret"; // ^T / weak ^T（deferred）
-  readonly weak: boolean;
-  readonly inner: TypeExpr;
+/** 品牌实参 `'a`（仅 BumpArena<'a> 品牌染色位，语义层判定；deferred） */
+export interface TypeBrand extends Node {
+  readonly kind: "TypeBrand";
+  readonly name: string; // 不含 '
 }
 export interface TypeArray extends Node {
   readonly kind: "TypeArray"; // [N]T
@@ -57,8 +62,8 @@ export interface TypeSlice extends Node {
   readonly elem: TypeExpr;
 }
 export interface TypeDyn extends Node {
-  readonly kind: "TypeDyn"; // [*|^|mut] dyn Path（deferred）
-  readonly mode: "*" | "^" | "mut" | null;
+  readonly kind: "TypeDyn"; // [mut] dyn Path（deferred）；heap dyn / gc dyn 为 TypeRef 包裹
+  readonly mode: "mut" | null;
   readonly target: TypeName;
 }
 export interface TypeTuple extends Node {
@@ -66,8 +71,7 @@ export interface TypeTuple extends Node {
   readonly items: readonly TypeExpr[];
 }
 export interface TypeFn extends Node {
-  readonly kind: "TypeFn"; // [*|^] fn (Args) -> Ret（*fn/^fn deferred）
-  readonly track: "*" | "^" | null;
+  readonly kind: "TypeFn"; // fn (Args) -> Ret 栈闭包接口；heap fn / gc fn 为 TypeRef 包裹（deferred）
   readonly params: readonly TypeExpr[];
   readonly ret: ReturnSpec;
 }
@@ -272,8 +276,7 @@ export interface CaptureItem extends Node {
 }
 export interface ClosureExpr extends Node {
   readonly kind: "ClosureExpr";
-  readonly track: "*" | "^" | null; // * / ^ 轨道（deferred）；null = 栈闭包
-  readonly arena: string | null; // * in(arena)（deferred；"local" 或区域名）
+  readonly track: "heap" | "gc" | null; // heap / gc 轨道（deferred）；null = 栈闭包
   readonly captures: readonly CaptureItem[];
   readonly params: readonly Param[];
   readonly variadic: VariadicParam | null;
@@ -290,11 +293,10 @@ export interface StructInitExpr extends Node {
   readonly type: TypeName;
   readonly fields: readonly FieldInit[];
 }
-/** 堆分配字面量 *T{...}（MVP）；^T{...} / *in(arena)T{...}（deferred） */
+/** 堆分配字面量 heap T{...}（MVP）；gc T{...}（deferred）；Arena 无分配字面量 */
 export interface AllocLiteralExpr extends Node {
   readonly kind: "AllocLiteralExpr";
-  readonly track: "*" | "^";
-  readonly arena: string | null; // "local" 或区域名（deferred）
+  readonly track: "heap" | "gc";
   readonly type: TypeName;
   readonly fields: readonly FieldInit[];
 }

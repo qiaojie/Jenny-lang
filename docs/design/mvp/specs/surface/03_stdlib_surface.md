@@ -1,29 +1,29 @@
-# MVP 规范 · surface/03：标准库表面与 `*T` 创建（Stdlib Surface & Heap Allocation）
+# MVP 规范 · surface/03：标准库表面与 `heap T` 创建（Stdlib Surface & Heap Allocation）
 
 > **层级**：L1 语义表面层（允许跟随实现迭代，迭代后回填规范）
-> **验证状态**：誊写自旧卷已过推演部分 + 补齐 `*T` 创建 API 缺口；待 M0 准出
+> **验证状态**：誊写自旧卷已过推演部分 + 补齐 `heap T` 创建 API 缺口；待 M0 准出
 > **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §6.3（分配字面量）；`archive/v2.0/specs/02_types_and_adt.md`（Vec/String API 表面）
-> **GAP 修复**：core/02 誊写日志遗留缺口——"MVP 规范未写 `*T` 的创建 API"，由本卷 §1 补齐
+> **GAP 修复**：core/02 誊写日志遗留缺口——"MVP 规范未写 `heap T` 的创建 API"，由本卷 §1 补齐
 > **F 批次修订**（2026-10-22）：F1（§3 `SlotBuf<T>` 用户层槽位通道）、F2（§2 元素三分流注明）、F6（§1.1 构造显式 `own` 引）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../../plan/mvp_spec_remediation_plan.md)
 > **MVP 边界**：仅列 core/ 四卷与 seed_10 所需的最小 API 表面；容器全家族（`HashMap`/`VecDeque` 等）、格式化体系（`std::str::fmt` 三层）、`mem::` 原语全集均属后 MVP。
 
 ---
 
-## 1. `*T` 原生独占堆：创建与释放
+## 1. `heap T` 原生独占堆：创建与释放
 
 ### 1.1 分配字面量
 
 ```jenny
-val p = *Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: *Packet，σ(p) = Alive
+val p = heap Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: heap Packet，σ(p) = Alive
 ```
 
 - 语法形态与结构体字面量一致，前置 `*` 表示分配在原生堆（底层 `jn_alloc_box(sizeof(T))` + 字段初始化）；
-- 字段缺省值规则与栈结构体字面量一致（core/01 §4）；`UniqueMove` 字段必须显式 `own` 传入（core/02 §3.1.4 F6 规则），非空 `*T` 字段无合法默认值；分配失败属宿主级事件（MVP：直接 trap，OOM 错误化 deferred）；
+- 字段缺省值规则与栈结构体字面量一致（core/01 §4）；`UniqueMove` 字段必须显式 `own` 传入（core/02 §3.1.4 F6 规则），非空 `heap T` 字段无合法默认值；分配失败属宿主级事件（MVP：直接 trap，OOM 错误化 deferred）；
 - **创建即唯一所有者**：此后生命周期完全服从 core/02 状态机——借用/`mut`/`own`、作用域出口"析构 pointee + 释放堆壳"（core/02 §2.5/§3.2）、`p.drop()` 提前销毁。
 
-### 1.2 与 `*T?` 的配合
+### 1.2 与 `heap? T` 的配合
 
-递归结构的空位写法：`left: *AstNode? = null`（8B 空位优化，core/01 §6）；窄化规则见 core/02 §2.4。
+递归结构的空位写法：`left: heap? AstNode = null`（8B 空位优化，core/01 §6）；窄化规则见 core/02 §2.4。
 
 ## 2. `Vec<T>` 最小 API 表面
 
@@ -77,7 +77,7 @@ val p = *Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: *Packet�
 
 ## 附录 A：deferred 特性衔接承诺
 
-- **`mem::` 原语全集**（`alloc_array`/`free_array`/`replace`/`write_at`/`read_at`）：随 `std::mem` 誊写回归；`*T` 分配字面量是唯一语言级创建入口；
+- **`mem::` 原语全集**（`alloc_array`/`free_array`/`replace`/`write_at`/`read_at`）：随 `std::mem` 誊写回归；`heap T` 分配字面量是唯一语言级创建入口；
 - **OOM 错误化**（分配返回 `! AllocError`）：需先评『全局分配失败策略』，后 MVP；
 - **容器家族与格式化体系**：`HashMap`/`VecDeque`/`StringBuf`、`std::str::fmt` 三层架构随标准库建设节奏回归；
 - **Arena 与栈动态分配入口**（`BumpArena` / `arena.alloc(T{...})`，next/04；`stack.alloc<T>(n) -> []T`，next/07）：fast-follow，回归时本卷 §1 新增一节。
