@@ -34,6 +34,7 @@
 | `feat(spec+compiler)` | 一条语言裁定和编译器 / 生成物同一次落地 | `d5a1a4e` InvariantBlock，106 产生式 |
 | `docs` | feat 之后的落地日志。里程碑时加上 MEMORY | `dadf9bf`、`715265a`、`eb1cc0a`、`1930ec6`、`ab7be06` |
 | `docs(compiler)` | 只改 `compiler/README.md`。不再跟一条日志提交 | `9582660` |
+| `docs(agents)` | 修订 `AGENTS.md` 宪章。可带同一次的 `MEMORY.md` 条目与因章节变动而改的引用注释；不跟日志提交 | 2026-10-24 §3 去细则、新增 v2.0 教训 |
 | `refactor(bench)` | 只改基准或 seed，没有编译器功能。后面单独跟一条 `docs:` 日志 | `cdcd256` 双区化，随后 `ab7be06` |
 
 新的 type 或 scope 先补进本表再用。这条线上不用 `fix`、`test`、`chore`，也不用无 type 的一句英文。

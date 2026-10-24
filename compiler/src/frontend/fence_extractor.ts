@@ -1,7 +1,7 @@
 // ============================================================================
 // fence_extractor —— .jni 文学化蓝图围栏代码段提取（C1.2）
 //
-// 依据：AGENTS.md §3.3（.jni 双区规范：```jenny_decl 声明区 + ```jenny_test
+// 依据：MVP surface/02 §2（.jni 双区规范：```jenny_decl 声明区 + ```jenny_test
 // 验收区，向下兼容单块 ```jenny）与 next/00 §1.1（双平面公理）。
 //
 // 输出保持物理行号映射：代码段第 1 行 = 原文件第 lineOffset 行（1-based），
@@ -35,7 +35,7 @@ export interface ExtractResult {
 const JENNY_FENCES: Readonly<Record<string, FenceKind>> = {
   jenny_decl: "jenny_decl",
   jenny_test: "jenny_test",
-  jenny: "jenny", // 兼容单块（向下兼容，AGENTS.md §3.3）
+  jenny: "jenny", // 兼容单块（向下兼容，surface/02 §2）
 };
 
 /** 围栏开启行：` ```jenny_decl ` / ```` ````java ```` 等；返回 {tick 数, info 小写} */
