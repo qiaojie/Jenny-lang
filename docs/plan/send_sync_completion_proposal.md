@@ -132,6 +132,7 @@ next/02 §5.1 用五路规则判定 `Send` / `Sync`：基例名单、`heap U`、
 | :-: | :--- | :--- | :--- |
 | Q1 | `ContainsManaged` 去留 | (a) 退役，各处改写为 `Send` / `Sync` 条件；(b) 保留并给出定义 | **(a)**：新规则下它与 `¬Send` 重合，保留会形成两套判定，现行定义还漏掉了 `handle` / `arena` |
 | Q2 | `AnyError` 的 Send 判定 | (a) 在跨域汇聚点按推导出的可能载荷集判定，复用 effect 推导与编译产物元数据通道；(b) `AnyError` 一律 `¬Send`，跨域只能传具名错误；(c) 禁止把载荷含域绑定类型的错误擦除为 `AnyError` | **(a)**，判定机制细节随阶段 3 的子任务错误回传设计一并写定：跨线程传 `AnyError` 的主场景是并行子任务失败后把错误交回父任务（`join_all` 抛出首个错误，next/02 §4 规则 6；`SyncContext.spawn_parallel` 的纤程类型为 `Fiber<void ! AnyError>`），其次是 `CompletionSender<T ! AnyError>` 跨上下文 `complete_err`。(b) 会让并行子任务的失败无法回到父任务；(c) 与 next/03 允许 `gc` 载荷的裁定冲突。注意：`fiber.scope` 的 `spawn_parallel` 现收 `heap fn() -> void`，子任务没有错误通道，与规则 6 矛盾（台账 SI-15，阶段 3） |
+|  | **Q2 更新（2026-10-25）**：用户提出错误载荷限定为平凡值，已另立[错误载荷提案](./error_payload_plain_value_proposal.md)。该提案拍板后 `AnyError` 恒 `Send ∧ Sync`，判定表第 11 行随之改写，本题撤销 |  |
 | Q3 | 用户自定义“要求可发送闭包”的 API | (a) 暂不支持：跨线程派发只经内建入口，用户泛型 API 用 `<T: Send>` 传数据；(b) 本阶段为函数接口类型设计约束文法 | **(a)**：不新增文法，需求出现后再立提案 |
 | Q4 | `raw T` 默认判定 | (a) 默认 `¬Send ∧ ¬Sync`，豁免随阶段 4；(b) 本阶段就设计豁免 | **(a)** |
 | Q5 | `fn[copy v]` 捕获视图 | (a) 报错，新登记诊断码（建议 `E0225_COPY_CAPTURE_NOT_COPYABLE`，同时覆盖其他不满足 `TrivialCopy ∨ SharedValue` 的 `copy` 捕获）；(b) 视图按位复制，允许 `copy` 捕获（闭包仍是栈闭包，受视图规则约束） | **(a)**：`copy` 捕获的语义是“与外层彻底解耦”，视图做不到；(b) 会让 `copy` 一词在视图上名不副实 |
