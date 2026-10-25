@@ -1,6 +1,6 @@
 # arena 与 `new stack` 批量裁定单（阶段 3A）
 
-> **状态**：**已拍板并落地**（2026-10-25）。第七轮、第八轮（§5 运行期借用只读化）、第九轮（§6 arena 对象不需要析构）均已落地；增量推演 08–10 号，无未决项。
+> **状态**：**已拍板并落地**（2026-10-25）。第七至第十轮均已落地（§5 只读化、§6 不需要析构、§7 arena 字符串）；增量推演 08–10 号，无未决项。
 > **范围**：[next/04 Arena](../design/specs/next/04_arena.md) 附录 B 中归属阶段 3 的条目，[next/07 栈动态分配](../design/specs/next/07_stack_dynamic_alloc.md) 附录第 3、5 条，以及本次复查的新发现（AR-1～AR-3、ST-1）。实测项（next/04 第 5、11 条，next/07 第 2 条）不在本单。
 > **上游**：[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md) 阶段 3 细化；[handle 批量裁定单](./handle_batch_decisions.md)（方案二与失败语义，下文多处对齐）。
 
@@ -117,4 +117,10 @@ next/04（§1.2 表示、§2 销毁步骤、§3 控制表、§4.1–§4.2、§6�
 | 未取 | “只允许平凡类型”：文本只能存整数偏移、容器需新类型，代价超过收益 |
 
 增量推演：[10 号](../design/specs/tests/10_arena_storable_delta_dry_run.md)。
+
+## 7. 第十轮：arena 字符串（2026-10-25，用户裁定）
+
+> 起因：用户指出第九轮禁掉 arena 内 `String` 后最常见场景失去承接，提议开口子用 core/01 延期的 `0b11` 零拷贝共享子串（实现可延期），“论证下来太复杂的话用 arena str 切片来替代”。
+
+论证结论：`0b11` 方案不可行——`String` 可自由复制、`Send`，指向 arena 的 `String` 复制出 arena 后要么对域计数（析构不再平凡、触及 `!Send` 的 arena 表），要么复制语义随状态变化；且会成为第五种 `String` 状态（R-B）。采用 **`arena str`**：24B `{idx, gen, ptr, len}`，`new arena(mut a) str { s }` 复制一次，`s[i..j]` 同域零拷贝子串，读取得 `str` 视图并持读者计数，只读；品牌字段 16B。无新语法（现行文法已可解析）。`arena []T` 登记为候选（next/04 附录 B 第 22 条）。
 

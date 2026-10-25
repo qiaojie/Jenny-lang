@@ -1,7 +1,7 @@
 # Jenny vNext 规范 · 04：Arena（`arena T`：运行期校验胖指针 + 单所有者批量分配域）
 
 > **成熟度**：候选（2026-10-25 第七轮批量裁定、08 号增量推演 0 🔴 后由草案升级；目录不代表成熟度，汇总见[总索引](../README.md) §2）
-> **2026-10-25 第七轮批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/arena_stack_batch_decisions.md)，§0.1 第 27–33 条）：取消单独的控制块，元数据放首块头部，域销毁后只留可复用的 8B 表项；从 arena 对象派生的借用按普通对象运行期借用（next/05 §7）处理，根对象 = 整个域；不带品牌的 `arena T` 逃逸须 `@safe` 申明；附录 B 的阶段 3 条目全部收口（第 1 条随 next/03 回收路线）。**同日第八轮**（§0.1 第 34–38 条）：非平凡 arena 对象创建后只读；平凡对象经 `arena(mut) T` 可写、不可取视图；容器冻结进 arena，取消扩容 / Spill 协议；域级计数只剩读者。**同日第九轮**（§0.1 第 39–42 条）：arena 对象类型须满足 `ArenaStorable`（不需要析构、不含 `gc` 内容），域销毁不执行任何析构，清理链、`gc` 追踪链与复合根整体删除。
+> **2026-10-25 第七轮批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/arena_stack_batch_decisions.md)，§0.1 第 27–33 条）：取消单独的控制块，元数据放首块头部，域销毁后只留可复用的 8B 表项；从 arena 对象派生的借用按普通对象运行期借用（next/05 §7）处理，根对象 = 整个域；不带品牌的 `arena T` 逃逸须 `@safe` 申明；附录 B 的阶段 3 条目全部收口（第 1 条随 next/03 回收路线）。**同日第八轮**（§0.1 第 34–38 条）：非平凡 arena 对象创建后只读；平凡对象经 `arena(mut) T` 可写、不可取视图；容器冻结进 arena，取消扩容 / Spill 协议；域级计数只剩读者。**同日第九轮**（§0.1 第 39–42 条）：arena 对象类型须满足 `ArenaStorable`（不需要析构、不含 `gc` 内容），域销毁不执行任何析构，清理链、`gc` 追踪链与复合根整体删除。**第十轮**（§0.1 第 43–44 条）：arena 文本用 `arena str`（24B arena 切片，创建时复制一次，之后子串零拷贝），不采用 `String` `0b11` 共享子串。
 > **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。本卷是评审与纸面推演对象，不是实现依据。**
 > **验证状态**：**全卷草案**——2026-10-23/24 六轮用户拍板：第一轮借用模型重建模、第二轮概念收敛（local 轨蒸发迁至 [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md)、记号定 `arena T`）、第三轮 `arena T` 改为运行期校验 16B 胖指针（离开 `IsView` 家族，自引用结构零标注合法）、**第四轮静态标注作为检查消除的优化通道**（三级溯源标注体系，§4.3–§4.6）、**第五轮 reset 移除与非空拥有字段同寿**（`reset()` API 移除、域唯一死亡触发 = 值析构，§2；宿主活 = arena 活，§4.5）、**第六轮品牌参数与瘦指针拍板落地**（品牌 = token 式类型染色 `BumpArena<'a>` 候选 C 采纳；F-01–F-05 修复；D.9 瘦指针采纳，边界 ABI 恒 16B / 品牌字段 8B，§4.4–§4.6、附录 D；dry-run [`../tests/04_arena_brand_dry_run.md`](../tests/04_arena_brand_dry_run.md)"补规则后可拍板"落地）——见 §0.1。保留机制（三步析构序、`!Send`、托管堆衔接）未动。L2 性能数字一律为**目标值（待实测）**；每章附本节验证状态行。
 > **机制权威出处**：
@@ -95,6 +95,11 @@
 40. **域销毁不执行任何析构**：销毁序缩为“检查读者计数 → `gen++` → 释放全部块”，成本只与块数有关；清理链 `cleanup_head`、清理节点、销毁期 `in_finalizer` 守卫与 `E0213` 的 arena 投影删除——域销毁时不运行用户代码。
 41. **arena 与 gc 解耦**：arena 内无 `gc` 内容，`gc_trace_head` 追踪链与首块头部内嵌的复合根删除，arena 不再是 next/03 §3.2 的复合根宿主（第 3 类移除）；反方向（`gc` 对象字段持 `arena T`）不变（§6.1）；附录第 1 条（销毁跳过逐对象级联的完备性）随之关闭，不再依赖 next/03 回收路线。
 42. **取代**：第八轮第 37 条中“元素需要析构时登记清理链”“`String` 字段维持堆缓冲区 + RC”两句作废；需要拥有资源的数据放在 arena 外，以 `handle T` 或侧表关联；文本优先用指向源缓冲区的 `str` 视图或驻留表 ID。
+
+**第十轮：arena 字符串（两条，2026-10-25，用户裁定；[裁定单](../../../plan/arena_stack_batch_decisions.md §7）**
+
+43. **`arena str`：arena 内的字符串**（§6.5）：`arena str` / `arena('a) str` 为 24B `{ idx: u32, gen: u32, ptr, len }`，`TrivialCopy`、`ArenaStorable`、不是视图（有效性由代际号校验，与 `arena T` 同）；`new arena(mut a) str { s }` 把 `s`（`str` / `literal` / `String`）的字节复制进 arena 一次；`s[i..j]` 产出同域的 `arena str`，**零拷贝、O(1)**；读取时解引用为 `str` 视图，按 §4.2 持读者计数（静态可证所有者存活时消除）；只读，`arena(mut) str` 报 `E0323`；品牌字段存储为 16B `{ ptr, len }`（`(idx, gen)` 由宿主给出，同附录 D.9）。
+44. **不采用 `String` `0b11` 共享子串**：`String` 是可自由复制、可跨线程（`Send`）的拥有型值；指向 arena 内存的 `String` 一旦被复制出 arena 对象就会比域长寿，要么对域计数（`String` 的释放要触及 arena 表，析构不再平凡，与第 39 条冲突，且 arena 为 `!Send`），要么复制出 arena 时深拷贝（复制语义随内部状态变化）；`0b11` 本身也是 core/01 附录 A 登记的高复杂度区，再加 arena 变体即第五种 `String` 状态（AGENTS.md §4 第 3 条 R-B）。`arena str` 承接全部需求：创建时复制一次，之后共享与取子串零成本。
 
 ### 0.2 保留不动的已核验机制（六轮裁定均不触及）
 
@@ -474,7 +479,8 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 | :--- | :-: | :--- |
 | 栈值 `T`（内联字段） | ✅ 仅 `ArenaStorable` | 不需要析构、不含 `gc` 内容（第九轮第 39 条）；否则 `E0327` |
 | `heap U` | ❌ `E0327` | 需要析构（第九轮） |
-| `String` | ❌ `E0327` | 需要析构（RC 母串）；文本用指向源缓冲区的 `str` 视图或驻留表 ID |
+| `String` | ❌ `E0327` | 需要析构（RC 母串）；文本用 `arena str`（§6.5）或指向源缓冲区的 `str` 视图 |
+| `arena str` | ✅ | 24B arena 切片，无析构（第十轮第 43 条，§6.5） |
 | `Vec<U>` | ✅ 冻结只读，`U` 须 `ArenaStorable` | 进入 arena 时元素搬进 arena 缓冲区（§8.2）；arena 对象从不单独析构，故无需析构 |
 | `arena U`（同域或他域） | ✅ | 胖指针值存储；失效由解引用校验兜底（跨域先序律静态禁令已废止，§0.3） |
 | 视图（`str` / `[]T`） | 寿命比较 | 视图公理对视图本身不变（core/03 §3）：源比域长寿则合法，否则 `E0203` |
@@ -482,7 +488,34 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 | `handle T` | ✅ | `TrivialCopy`、无析构，域销毁不触及句柄表（附录第 2 条关闭） |
 | `borrow T` / `shared(m) T` | ❌ `E0327` | 需要析构（解锁 / RC） |
 
-**`ArenaStorable(T)` 的判定**按结构归纳：标量、`literal`、`arena U`、`handle U`、视图为基例；struct / enum / 元组 / 定长数组 / `T?` 当且仅当全部成员满足；`Vec<U>` 当且仅当 `U` 满足（冻结形态）；其余类型构造与自定义 `drop` 的类型不满足。检查点：`new arena(mut a) T` 的 `T`、`arena T` / `arena(mut) T` 类型中的 `T`；源码写出的具体类型在定义处检查，泛型实例化后再检查一次（与 next/00 §1.7.1 两次检查同一时机，10 号推演 D-1），违者均报 `E0327`。
+**`ArenaStorable(T)` 的判定**按结构归纳：标量、`literal`、`arena U`、`arena str`、`handle U`、视图为基例；struct / enum / 元组 / 定长数组 / `T?` 当且仅当全部成员满足；`Vec<U>` 当且仅当 `U` 满足（冻结形态）；其余类型构造与自定义 `drop` 的类型不满足。检查点：`new arena(mut a) T` 的 `T`、`arena T` / `arena(mut) T` 类型中的 `T`；源码写出的具体类型在定义处检查，泛型实例化后再检查一次（与 next/00 §1.7.1 两次检查同一时机，10 号推演 D-1），违者均报 `E0327`。
+
+### 6.5 `arena str`：arena 字符串（第十轮）
+
+```jenny
+struct Ident {
+    name: arena('a) str          // 品牌字段：存储 16B {ptr, len}
+    line: i64
+}
+
+fn intern_ident(mut a: BumpArena<'a>, raw: str) -> arena('a) str {
+    val s: arena('a) str = new arena(mut a) str { raw }   // 字节复制进 arena 一次
+    return s[0..raw.len()]                                // 子串：同域、零拷贝、O(1)
+}
+```
+
+| 性质 | 规则 |
+| :--- | :--- |
+| 表示 | 24B `{ idx: u32, gen: u32, ptr, len }`；品牌字段 16B `{ ptr, len }` |
+| 类型谓词 | `TrivialCopy`、`ArenaStorable`、`¬IsView`、`!Send`（同 `arena T`） |
+| 创建 | `new arena(mut a) str { s }`，`s` 为 `str` / `literal` / `String`，复制字节；空串不分配 |
+| 子串 | `s[i..j]` → 同域 `arena str`，零拷贝、O(1)；越界 trap（同 `str`） |
+| 读取 | 需要 `str` 处隐式解引用：先校验代际号（失效 abort `ARENA_STALE_ACCESS`），得到的 `str` 视图按 §4.2 持读者计数 |
+| 可写性 | 只读；`arena(mut) str` 报 `E0323` |
+| 相等 / 哈希 | 按内容，与 `str` 一致 |
+| 逃逸 | 同 `arena T`：不带品牌逃逸须 `@safe`（§4.7） |
+
+`arena []T`（元素满足 `ArenaStorable` 的 arena 切片）可沿同一机制取代冻结 `Vec`，登记为候选（附录 B 第 22 条），本轮不落地。
 
 ### 6.3 视图元素容器承载（core/03 §1.3 联动不变）
 
@@ -595,6 +628,7 @@ arena 对象不含 `gc` 内容（§6.2），不登记追踪节点、不内嵌复
 | 16 | §4.6 | ~~已关闭（第七轮第 28 条：`(idx, gen)`）~~ 原文：**诊断 debug id**（第四轮登记）：控制块 debug id 的生成与确定性编码（禁止裸地址前提下的 arena 逻辑身份）；收窄 panic 联动（第六轮第 26 条 F-09），指向 core/00 附录 B 第 3 条 |
 | 20 | 附录 D.1 / D.7 | ~~已关闭（第七轮第 32 条；第八轮第 37 条：容器冻结进 arena，元素搬进 arena 缓冲区，容器类型无需品牌参数）~~ 原文：**arena 分配容器语义**（存续）：`arena('a) Vec<arena('a) Node>` 的缓冲区归属（缓冲区进 arena 才兑现紧凑布局收益）；泛型容器类型自身是否需要品牌参数（预判：不需要，品牌骑在元素类型上）。注：**元素瘦化立法已由第六轮第 26 条落地**（瘦元素容器禁离品牌宿主 + `to_fat()` 逃生舱），缓冲区归属本身仍 🔬 |
 | 21 | §2 / 附录 D | ~~已关闭（第七轮第 32 条：不加 API，块复用由实现透明完成）~~ 原文：**底层块复用逃逸舱 `recycle` 候选**（第五轮登记）：`fn recycle(own self) -> BumpArena` 消费旧域返回新域、内部复用底层块；API 形态与内部复用策略待拍板，指向 core/00 附录 B 第 3 条 |
+| 22 | §6.5 | **`arena []T` 候选**（第十轮登记）：元素满足 `ArenaStorable` 的 24B arena 切片，可取代冻结 `Vec`（无 `Vec` 头、子切片零拷贝）；待 `arena str` 回归实测后评估 |
 
 ### C. 迁至 07 卷的 🔬（本卷留指针，不变）
 

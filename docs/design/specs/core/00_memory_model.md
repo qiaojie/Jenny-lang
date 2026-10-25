@@ -84,6 +84,7 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 | `handle T` | 8B `{idx: u32, gen: u32}`；`idx = u32::MAX` 内建 null；失效观测可内部写回当前槽位 | `TrivialCopy`（含 Handle 特有内建内部可变性） | 句柄表项 gen / `type_id` + 读写借用计数 | 【vNext】 |
 | `arena T` | **16B 胖指针** `{idx: u32, gen: u32, obj}`（表项挂执行载体，gen 饱和即退役，2026-10-25） | `TrivialCopy` | 表项代际号（解引用校验，失效 abort）+ 域级读者计数；只读，`arena(mut) T` 仅限平凡类型（2026-10-25）；不带品牌逃逸须 `@safe`；静态分析只用于检查消除 | 【vNext】 |
 | `arena('a) T`（品牌，`BumpArena<'a>` 拥有者内） | **字段存储语境 8B**（仅 `obj`，`(idx, gen)` 由品牌拥有者给出）；加载 / 跨边界展宽为 16B，**边界 ABI 恒 16B**（next/04 §0.1 第 26 条） | `TrivialCopy` | 同 `arena T`（品牌静态校验同域，虚假品牌 = 编译错误） | 【vNext】 |
+| `arena str` / `arena('a) str`（vNext） | 24B `{idx, gen, ptr, len}`；品牌字段 16B `{ptr, len}` | `TrivialCopy`、`ArenaStorable`、非视图 | 表项代际号；子串同域零拷贝；读取得 `str` 视图并持读者计数（next/04 §6.5） | 【vNext】 |
 | `borrow T` | 指针 + 计数槽位（编译器可知） | `UniqueMove`，`!Copy` | 被借对象的读写借用计数 | 【vNext】 |
 | `borrow(mut) T` | 同 `borrow T`（guard 物理布局 8B / 16B 🔬，next/05 附录 A-8） | `UniqueMove`，`!Copy` | 写锁（计数 := -1，排他）；经 guard 写 `T` 须对 guard 持 `mut` / `own`（next/05 §4，候选 A） | 【vNext】 |
 | `shared(mode) T` | 按 Mode（原子 RC / 锁） | `SharedValue` | 原子计数 / 锁 | 【vNext】（deferred 于 MVP） |
@@ -104,7 +105,7 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 | 栈绑定 | ✅ | ✅ | ✅ | ✅（同帧，视图栈绑定） | ✅（GcTrace 复合根登记）🔬 | ✅ | ✅（TrivialCopy 胖指针，next/04 §6） | ✅ | ✅ |
 | 原生堆对象 `heap T` 字段 | ✅ | ✅（原生对象图，core/02 §3.3 立法） | ✅ | ❌（`E0203`） | 🔬（复合值入原生堆 = 03 卷推演 F-1） | ✅ | ✅（自由存入，解引用运行期校验） | ⚠️（不带品牌须 `@safe` 申明，带品牌无法存入非品牌宿主；解引用运行期校验，next/04 §4.7） | ⚠️ 逃逸警告 + `@safe` 申明（next/05 §5.2） |
 | `gc T` 对象字段（vNext） | ✅ | ✅（8B 裸指针穿透，GC 追踪经 MarkStack） | ✅（GcTrace 容器穿透） | ❌（`E0215`/`E0203`） | ✅（堆内边，写屏障维护 `HEAP_STATE`） | ✅ | ✅ | ⚠️（同左；不进 `trace_fn`，next/04 §6.1） | ⚠️ 同左 |
-| Arena 对象字段（vNext） | ✅ 仅 `ArenaStorable`（不需要析构、不含 `gc`；否则 `E0327`） | ❌ `E0327` | `Vec` 冻结只读（元素须 `ArenaStorable`）；`String` ❌ `E0327` | ✅ 源比域长寿（`E0203` 寿命比较） | ❌ `E0327`（arena 与 gc 解耦） | ✅ | ✅ | ❌ `E0327` | ❌ `E0327` |
+| Arena 对象字段（vNext） | ✅ 仅 `ArenaStorable`（不需要析构、不含 `gc`；否则 `E0327`） | ❌ `E0327` | `Vec` 冻结只读（元素须 `ArenaStorable`）；`String` ❌ `E0327`，文本用 `arena str` | ✅ 源比域长寿（`E0203` 寿命比较） | ❌ `E0327`（arena 与 gc 解耦） | ✅ | ✅ | ❌ `E0327` | ❌ `E0327` |
 | `static` | 仅常量 | ❌（非常量独占资源禁全局） | 仅常量 | ❌ | ❌（域对象禁全局根，`@tls` 例外） | ❌ | ❌（域私有，next/04 §7） | ✅（全局 `static` 限常量或 `shared(mode) T`，next/02 §2.1） | ❌ |
 | `@tls static`（vNext） | ✅ | ✅ | ✅ | ❌ | ✅（槽位 `root_rc` 置 `IMMORTAL`） | ✅ | ❌（next/04 §7） | 🔬 | ❌ |
 | 错误载荷（2026-10-25 限定平凡值，core/04 §2.2–§2.3） | 寄存器载荷仅 `TrivialCopy ∧ Send` 的值，≤ 8B | ❌（`E0217`；`parent` 与字符串字段所在的节点 `heap ErrorNode` 由编译器管理，除外） | `String` ✅（进节点）；`Vec` ❌（`E0217`） | ❌（`E0203`，冒泡后悬垂） | ❌（`E0217`） | ❌（`TrivialCopy` 但 `¬Send`，`E0217`） | ❌（`E0217`） | ❌（`E0217`） | ❌ |
