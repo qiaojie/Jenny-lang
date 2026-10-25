@@ -10,7 +10,7 @@
 - **路线**：v2.0 规范经六步推演确认 100 项缺陷（🔴24 / 🟠46 / 🟡30）后整体归档冻结（[`docs/design/archive/v2.0/`](./docs/design/archive/v2.0/)），转向 MVP 重写：规范按 L0 安全公理 / L1 语义表面 / L2 性能主张三层冻结，“编译期尽力证明 + 运行期检测 + 诊断修正”两阶段迭代（[`docs/plan/mvp_minimal_verifiable_plan.md`](./docs/plan/mvp_minimal_verifiable_plan.md)）。
 - **规范**：MVP 现行规范 [`docs/design/mvp/specs/`](./docs/design/mvp/specs/)（`core/` = L0、`surface/` = L1，M0 已冻结）；vNext 候选规范 [`docs/design/next/specs/`](./docs/design/next/specs/)（00–08 卷，评审与推演对象，不是实现依据）。
 - **编译器**（[`docs/plan/compiler_rearchitecture_plan.md`](./docs/plan/compiler_rearchitecture_plan.md)）：C1 前端、C2 语义底座（M1）已准出，C2.5 评审修复完成；**C3–C5 未开工**（C3 = 视图与后端，挂账 M8/M9 配对键、泛型字段实参替换等）。
-- **进行中：语言表面统一合并迁移**（[`docs/plan/surface_unification_migration_plan.md`](./docs/plan/surface_unification_migration_plan.md)）：S0 计划、S1 L0 推演、S2 诊断码注册表、S3 基线（tag `pre-surface-unification`）已完成；**下一步 S4** 语法切换，再 S5 语义规则与首版诊断。S4 落地前现行规范与编译器仍是旧写法（`::`、`heap T{…}`、`x.drop()`、`h.release()` 等）。
+- **进行中：语言表面统一合并迁移**（[`docs/plan/surface_unification_migration_plan.md`](./docs/plan/surface_unification_migration_plan.md)）：S0–S4 已完成：S4（`d893bae`）把路径统一为 `.`、对象创建统一为 `new`、释放统一为 `drop x`、合并构造文法、`for` 标注，名字解析器先于 desugar，**现行规范与编译器已是新写法**。**下一步 S5** 语义规则回填与首版诊断（组合矩阵、声明处类型可见与补标注、`new` / `drop` 良构、`fiber.scope`、池协议）。
 - **其他未决**：规范一致性审计第 2 批其余项与第 3–5 批（第 5 批 🟠-1 已随 S2 完成，[`docs/tests/2026-10-24_spec_consistency_audit.md`](./docs/tests/2026-10-24_spec_consistency_audit.md) §4.1）；next/04 🔬 17 条、next/05 附录 A、next/06 / next/07 待评审推演；GC vNext 三阶段验证未排期（[`docs/plan/backlog/gc_redesign_validation_plan.md`](./docs/plan/backlog/gc_redesign_validation_plan.md)）。
 - **暂缓（用户裁定）**：`library/std/`（v0.2 原型语料）、`README.md`、`ROADMAP.md` 不迁移不修订，待规范大致稳定、纸面推演通过后再构建与同步，期间不要当作遗漏处理（AGENTS.md §5 第 2 条 Checklist 纪律暂不触发）；命名统一 N3 指标实测（TCR 等）暂缓；`public/` 不同步。
 
@@ -57,11 +57,11 @@
 
 - `Send` / `Sync` 跨线程拦截保持 L0；`Sync` 三层诊断（编译期持锁分析 → `DeterministicSim` → 运行期等待图）；删 `Async` 标签，由函数种类承载。
 
-### 3.6 语言表面统一四提案（v3.1 已过实施闸口，待 S4 / S5 落地）
+### 3.6 语言表面统一四提案（v3.1；语法已于 S4 落地，语义规则待 S5）
 
 各提案 §“拍板结论”与修订记录为准：[路径](./docs/plan/dot_path_unification_proposal.md)、[new](./docs/plan/new_expression_proposal.md)、[声明类型可见](./docs/plan/declared_type_visibility_proposal.md)、[drop](./docs/plan/drop_statement_proposal.md)；处置过程见 [`docs/plan/surface_proposals_revision_plan.md`](./docs/plan/surface_proposals_revision_plan.md)。
 
-- **路径**：`.` 是唯一分隔符，`::` 删除（门禁 E0110）；名字四类（值绑定 / 值声明 / 类型 / 模块），跨层唯一性（E0316 / E0317），resolver 先于 desugar；`TypePath` 每段可带泛型、首段可为 `Self`（E0318）；错误码哈希串改 `"pkg.mod.E"`；`lock_pair` / `lock_all` 迁 `std.sync`。
+- **路径**（S4 已落地，规则见 surface/02 §7）：`.` 是唯一分隔符，`::` 删除（门禁 E0110）；名字四类（值绑定 / 值声明 / 类型 / 模块），跨层唯一性（E0316 / E0317），resolver 先于 desugar；`TypePath` 每段可带泛型、首段可为 `Self`（E0318）；错误码哈希串改 `"pkg.mod.E"`；`lock_pair` / `lock_all` 迁 `std.sync`。
 - **new**：`new [(选项)] <类型头> <值>`，类型头与类型标注同形，`level` 放选项括号；消费式解壳（`new shared own raw`）；`new` 接管操作数、不隐式 retain；arena 结果类型由 `a` 的类型决定，品牌化结果须标注；`new stack [n]T { fill: v }` 只做运行期长度栈数组；**引用构造器不得直接嵌套**（E0304），**泛型实例化后再检查**（E0305，报在实例化点），派生约束进蓝图摘要与 `--ai-json`。
 - **声明处类型可见**：结果类型须在声明行可见（标注或名义构造，泛型须写全实参）；字面量按上下文约束定型，**不设默认类型**；`ConstructExpr` 合并构造文法，删 `[v; N]`。
 - **drop**：`drop x` = 提前执行作用域出口动作；钩子不可直接调用；钩子体不得整体消费 / 覆写 `self`，移出字段后不得整体使用 `self`；对无可释放内容的值报错；`h.release()` → `h.invalidate()`；池 `invalidate` 与 `Destroying` 协议（恰好析构一次或确定性报告泄漏）。
@@ -79,6 +79,8 @@
 - **推演**：L0 改动必须纸面推演；发现缺陷修订后只复推受影响项；结论分“成立 / 需补规则 / 不成立”，不成立即停。
 - **总纲与汇总类文字**：每条断言可溯源，“已落锤 / 建议 / 待拍板”口吻须与来源一致。
 - **检查器首跑全绿**：先用反例确认它确实在检查，再信任正例结果。
+- **类型检查**：仓库无 tsc；可用 VS Code Server 自带 TypeScript（`~/.vscode-server/**/node_modules/typescript/lib/typescript.js`）的编译 API 加 Node 模块桩声明做类型检查，以“改动前基线 + 差集”方式驱动大范围 AST 改动。
+- **反向确认时不要用 `git checkout <文件>` 还原临时篡改**：会把未提交的新改动一起冲掉；先备份再改、用备份恢复。
 - **新关键字**优先做成上下文关键字，避免误伤值命名空间。
 - **工具细节**：Write / Edit 前必须先用 Read 读过该文件（Bash `cat` 不算）；仓库内 Markdown 一律相对链接。
 - **提交**：按 [`docs/plan/git_commit_convention.md`](./docs/plan/git_commit_convention.md)；feat 之后单独 `docs:` 落地日志；`docs(compiler)` / `docs(agents)` 单独提交。
@@ -107,4 +109,4 @@
 - **命名统一** N0（`d638bfe` / `361310e`）→ N1（`2ac4f10`，tag `pre-naming-unification`）→ N2（`9869102`）→ N2.5（`bb5f231`），2026-10-24：[`日志`](./docs/log/2026-10-24_naming_n25.md)。
 - **规范一致性审计**（2026-10-24）与第 1 批机械修复（`a600955`）：[`报告`](./docs/tests/2026-10-24_spec_consistency_audit.md)。
 - **语言表面四提案**：拍板（2026-10-24）→ 两轮评审 v2 → 复审 v3 → S1 推演 v3.1（`3e65ad6`，2026-10-25）：[`日志`](./docs/log/2026-10-25_surface_proposals_revision.md)。
-- **表面统一 S1 L0 推演**（`b83f2df` / `8383013`）、**S2 诊断码注册表**（`ecda8b4`）、**S3 基线**（`c47d570`，tag `pre-surface-unification`），2026-10-25：[`S1 日志`](./docs/log/2026-10-25_surface_unification_s1.md)、[`S2 日志`](./docs/log/2026-10-25_surface_unification_s2.md)、[`S3 日志`](./docs/log/2026-10-25_surface_unification_s3.md)。
+- **表面统一 S1 L0 推演**（`b83f2df` / `8383013`）、**S2 诊断码注册表**（`ecda8b4`）、**S3 基线**（`c47d570`，tag `pre-surface-unification`）、**S4 语法切换**（`d893bae`，124 产生式），2026-10-25：[`S1 日志`](./docs/log/2026-10-25_surface_unification_s1.md)、[`S2 日志`](./docs/log/2026-10-25_surface_unification_s2.md)、[`S3 日志`](./docs/log/2026-10-25_surface_unification_s3.md)、[`S4 日志`](./docs/log/2026-10-25_surface_unification_s4.md)。
