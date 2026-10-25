@@ -230,7 +230,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 对 `UniqueMove` 元素容器，提供两条合法范式：
 
-```jenny
+```jenny fragment
 // 范式 A：借用遍历（默认）—— 只读访问，容器存活
 for node in vec_of_boxes {
     inspect(node)          // node: heap Node 的借用绑定，禁 own/mut/逃逸
@@ -260,7 +260,7 @@ for own node in own vec_of_boxes {
 
 每条规则的正反例在 M1 落地为编译器测试，此处给出最小锚点：
 
-```jenny
+```jenny fragment
 // ✅ 正例：借用绑定只读使用
 match pkt {
     Packet.Data(val payload) -> { print(payload.len) }

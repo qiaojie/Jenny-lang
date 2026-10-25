@@ -24,7 +24,8 @@ export type TypeExpr =
   | TypeSlice
   | TypeDyn
   | TypeTuple
-  | TypeFn;
+  | TypeFn
+  | TypeResult;
 
 /**
  * 具名类型 / 标量 / 泛型应用 / 模块限定 / 关联类型投影，统一为点分 TypePath
@@ -87,7 +88,14 @@ export interface TypeTuple extends Node {
 export interface TypeFn extends Node {
   readonly kind: "TypeFn"; // fn (Args) -> Ret 栈闭包接口；heap fn / gc fn 为 TypeRef 包裹（deferred）
   readonly params: readonly TypeExpr[];
+  readonly paramModes: readonly ("mut" | "own" | null)[]; // 与 params 等长：fn(mut T)（2026-10-25 1C G2）
   readonly ret: ReturnSpec;
+}
+/** 类型实参位置的错误联合 `T ! E`（仅出现在 TypeArg，2026-10-25 1C G6） */
+export interface TypeResult extends Node {
+  readonly kind: "TypeResult";
+  readonly ok: TypeExpr;
+  readonly error: ErrorSpec;
 }
 
 /** ReturnSpec = TypeExpr ["!" ErrorSpec] */
@@ -591,8 +599,16 @@ export interface DelegateClause extends Node {
   readonly member: string;
 }
 export type StructMember = FieldDecl | InvariantClause | InvariantBlock | DelegateClause;
+/** `@名字` / `@名字(参数, …)`；名字与附着位置由 next/09 登记（2026-10-25 1C G4） */
+export interface Attribute extends Node {
+  readonly kind: "Attribute";
+  readonly name: string;
+  readonly args: readonly { readonly kind: "string" | "ident" | "literal"; readonly text: string }[];
+  readonly hasParens: boolean;
+}
 export interface StructDecl extends Node {
   readonly kind: "StructDecl";
+  readonly attrs: readonly Attribute[];
   readonly vis: Visibility | null;
   readonly name: string;
   readonly typeParams: readonly TypeParam[];
@@ -633,8 +649,10 @@ export interface EnsuresClause extends Node {
 }
 export interface FnDecl extends Node {
   readonly kind: "FnDecl"; // 具名函数 / trait 方法（body=null）/ impl 方法共用
+  readonly attrs: readonly Attribute[];
   readonly vis: Visibility | null;
   readonly isIter: boolean; // iter fn（deferred）
+  readonly isAsync: boolean; // async fn（deferred，上下文关键字，2026-10-25 1C G1）
   readonly name: string;
   readonly typeParams: readonly TypeParam[];
   readonly params: readonly Param[];
@@ -659,6 +677,15 @@ export interface ImplDecl extends Node {
   readonly target: TypeName;
   readonly forType: TypeExpr | null; // impl T for U
   readonly members: readonly ImplMember[];
+}
+/** [属性] [可见性] static 名: 类型 = 初始化式（2026-10-25 1C G3） */
+export interface StaticDecl extends Node {
+  readonly kind: "StaticDecl";
+  readonly attrs: readonly Attribute[];
+  readonly vis: Visibility | null;
+  readonly name: string;
+  readonly type: TypeExpr;
+  readonly value: Expr;
 }
 /** @spin fn name(...) -> T { ... } */
 export interface SpinFnDecl extends Node {
@@ -698,6 +725,7 @@ export type TopDecl =
   | TraitDecl
   | ImplDecl
   | FnDecl
+  | StaticDecl
   | SpinFnDecl
   | SpinDslDecl
   | BlueprintAssert

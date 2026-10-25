@@ -46,6 +46,7 @@
 | `E0109` | `E0109_DEFERRED_FEATURE_NOT_IN_MVP` | E | 现行 | next/00 附录 A（产生式 tier）、MVP 计划 §3.2 | 使用 MVP 范围外（`vnext`）的构造（已实现） |
 | `E0110` | `E0110_FORBIDDEN_COLONCOLON_PATH` | E | 现行 | next/00 §1.3、surface/02 §7 | 使用已删除的 `::` 路径分隔符（已实现，按 `.` 恢复） |
 | `E0111` | `E0111_FORBIDDEN_FN_STYLE_DROP` | E | 现行 | next/00 §1.3 | `drop(x)` 函数调用形态（未命中用户函数 `drop`）（已实现，名字解析阶段） |
+| `E0112` | `E0112_UNKNOWN_ATTRIBUTE` | E | 现行 | next/00 §2.4、next/09 | 属性名未在 next/09 登记、附着位置不在登记范围内或参数形态不符；退役属性同码并给出替代写法（2026-10-25） |
 | `E0201` | `E0201_USE_AFTER_OWN` | E | 现行 | core/02 §3.1 | 使用已 `Moved` 的绑定；循环回边消费循环外变量（已实现） |
 | `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移 |
 | `E0203` | `E0203_VIEW_STRUCT_ESCAPE` | E | 现行 | core/03 §3.1 | 视图驻留于比其 Origin 更长寿的位置 |

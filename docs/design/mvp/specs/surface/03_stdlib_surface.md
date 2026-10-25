@@ -14,7 +14,7 @@
 
 ### 1.1 `new heap`
 
-```jenny
+```jenny fragment
 val p = new heap Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: heap Packet，σ(p) = Alive
 val n = new heap i64 { 42 }                    // 标量装盒：类型构造 i64 { 42 }
 val q: heap Packet = new heap own p0           // 操作数为变量：p0 须为 Packet，声明须标注（结果类型不在本行）
@@ -36,7 +36,7 @@ val q: heap Packet = new heap own p0           // 操作数为变量：p0 须为
 - **释放**：语句 `drop x` 提前执行 `x` 的作用域出口动作，之后 σ(x) = Moved（core/02 §3.4）——`heap T` 析构 pointee 并释放堆壳，`Vec` / `SlotBuf` / 自定义 `drop` 的栈值做完整合成析构，`String` 按三态释放。用户定义的 `pub fn drop(own self)` 只是析构钩子，不能直接调用（`E0220`）；对 `TrivialCopy` 值或视图写 `drop` 报 `E0221`；`drop(x)` 函数调用形态报 `E0111`。
 - **取出**：`opt.take()`（`heap? T` / `T?` 槽位取出并留 `null`）、`v.pop()`、`buf.take(idx)`（`SlotBuf`）把值交给调用方，取出的值随后按其绑定的作用域规则释放——它们不是释放操作。
 
-```jenny
+```jenny fragment
 var buf: Vec<u8> = Vec.with_capacity(4096)
 ...
 drop buf                        // 提前释放缓冲区
@@ -47,7 +47,7 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 
 | 操作 | 签名 | 备注 |
 | :--- | :--- | :--- |
-| 创建 | `Vec.new<T>() -> Vec<T>` / `Vec.with_capacity<T>(cap: i64) -> Vec<T>` | `len = 0` |
+| 创建 | `Vec.new() -> Vec<T>` / `Vec.with_capacity(cap: i64) -> Vec<T>` | `len = 0`；`T` 属于类型 `Vec<T>`，由声明标注或调用上下文给出（`val v: Vec<i64> = Vec.new()`，表达式位置不写类型实参，next/00 §2.2） |
 | 追加 | `push(mut self, own item: T) -> void` | 扩容语义为实现细节（L2）；迭代冻结见 core/02 §4.4 |
 | 弹出 | `pop(mut self) -> T?` | 空返回 `null` |
 | 查询 | `len(self) -> i64` / `cap(self) -> i64` | 契约 `0 <= len && len <= cap` |
@@ -62,7 +62,7 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 
 | 操作 | 签名 | 语义 |
 | :--- | :--- | :--- |
-| 创建 | `SlotBuf.new<T>(cap: i64) -> SlotBuf<T>` | 全槽空 |
+| 创建 | `SlotBuf.new(cap: i64) -> SlotBuf<T>` | 全槽空；`T` 由声明标注给出 |
 | 填入 | `put(mut self, own x: T) -> i64 ! CapacityError` | 占用一空槽，返回槽位下标 |
 | 取走 | `take(mut self, idx: i64) -> T?` | 腾空槽位（占用位清除）；空槽/越界返回 `null` |
 | 查询 | `is_occupied(self, idx: i64) -> bool` / `len(self) -> i64` / `cap(self) -> i64` | 活槽计数 / 定容量 |

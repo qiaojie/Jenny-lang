@@ -20,7 +20,7 @@ Jenny 的全部数据居住在**六个存储域**与一类**池化子结构**中
 | **托管堆**（Managed Heap） | `gc T`、`gc? T`、`gc(weak) T` | `new gc T{...}` 分配于 `JnGcHeapDomain` 域（Immix vNext，非移动） | 双通道：**root_rc 归零 / 单父树级联当场释放**（热路径免 GC）；`HEAP_SHARED` 不可达对象由 mark-sweep 回收 | 对象头 `root_rc` + 影子帧根枚举 + 四类复合根登记；`weak` 侧表 ABA | **域 `!Send`**——对象与引用不得跨线程 | 【vNext】 |
 | **外来内存**（Foreign / FFI） | `raw T`（C 裸指针；定名已拍板——命名统一提案；🔬 可空表示待拍板） | 外部（C `malloc` / 第三方库 / OS API） | **外部约定**（Jenny 从不自动释放外来内存） | 无——用户担保区（§2.3） | 外部约定 | 【deferred】（白盒桥接 `E0505`/`E0510` 条文骨架见 surface/02；`CStr` 溯源见 core/03 附录 A；细则随 FFI 专章回归，附录 B 第 5 条） |
 | **静态区**（Static） | `static`、`@tls static` | 程序启动 | 进程终止（`@tls static`：域终止） | 编译期常量 / `shared(mode) T` 自身机制 / `@tls` 槽位 | `static` 全局共享（限常量或 `shared(mode) T`）；`@tls static` 域私有（随 Strand 迁移，`E0704` 强制分流） | `static` 常量【MVP】；`shared(mode) T`/`@tls`【vNext】 |
-| **池化子结构** | `SlotBuf<T>`（MVP）/ `handle T` 池（vNext） | `SlotBuf`：用户显式创建（`SlotBuf.new<T>(cap)`，堆上定容量 + 占用位图）；`handle T` 池：域级槽位侧表（位图 + gen 列） | `take`/`invalidate` 逻辑失效；`handle T` 侧物理回收延迟到池销毁 | `SlotBuf`：占用位图；`handle T` 侧：位图 + 代际号 `gen` + 借用计数 | `SlotBuf`：无线程亲和特判（按结构归纳）；`handle T` 池随域 `!Send` | `SlotBuf`【MVP】；`handle T`【vNext】 |
+| **池化子结构** | `SlotBuf<T>`（MVP）/ `handle T` 池（vNext） | `SlotBuf`：用户显式创建（`SlotBuf.new(cap)`，堆上定容量 + 占用位图）；`handle T` 池：域级槽位侧表（位图 + gen 列） | `take`/`invalidate` 逻辑失效；`handle T` 侧物理回收延迟到池销毁 | `SlotBuf`：占用位图；`handle T` 侧：位图 + 代际号 `gen` + 借用计数 | `SlotBuf`：无线程亲和特判（按结构归纳）；`handle T` 池随域 `!Send` | `SlotBuf`【MVP】；`handle T`【vNext】 |
 
 **裁决要点**：
 

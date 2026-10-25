@@ -65,6 +65,7 @@ function coreType(t: TypeExpr | null): CoreType | null {
     case "TypeBrand":
     case "TypeDyn":
     case "TypeFn":
+    case "TypeResult":
       return unknown();
   }
 }

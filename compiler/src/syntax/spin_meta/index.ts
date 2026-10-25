@@ -37,6 +37,22 @@ function captureRawBlock(p: Parser): string {
   return raw.join(" ");
 }
 
+/**
+ * 顶层 `@`：`@spin` 走元编程声明；其余为属性列表（next/00 §2.4，2026-10-25 1C G4），
+ * 解析后经骨架注册表分发其后的声明并挂上属性（特性间不互相 import）。
+ */
+function parseAtDecl(p: Parser): TopDecl {
+  if (p.peek(1).value === "spin") return parseSpinDecl(p);
+  const attrs = p.parseAttributeList();
+  const decl = p.dispatchDecl(null);
+  if (decl.kind === "FnDecl" || decl.kind === "StructDecl" || decl.kind === "StaticDecl") {
+    p.checkAttributes(attrs, decl.kind);
+    return { ...decl, attrs: [...attrs, ...decl.attrs], span: mergeSpans(attrs[0].span, decl.span) };
+  }
+  p.checkAttributes(attrs, null);
+  return decl;
+}
+
 function parseSpinDecl(p: Parser): TopDecl {
   const at = p.next(); // @
   expectSpin(p, at);
@@ -94,7 +110,7 @@ export const feature: SyntaxFeature = {
   tier: "mvp",
   covers: ["SpinDecl", "SpinExpr", "BlueprintTest"],
   declParser: {
-    "@": (p) => parseSpinDecl(p),
+    "@": (p) => parseAtDecl(p),
     test: (p): TopDecl => {
       const kw = p.next();
       const desc = p.peek();

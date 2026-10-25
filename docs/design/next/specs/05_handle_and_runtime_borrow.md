@@ -109,7 +109,7 @@ core/00 §6 确立的动态借用轨道五条定位（Handle 语义、guard 首�
 
 ### 2.2 `invalidate`：逻辑失效 🔬【待拍板】（附录 A-1）
 
-```jenny
+```jenny fragment
 h.invalidate() -> void
 ```
 
@@ -161,7 +161,7 @@ h.invalidate() -> void
 
 ### 2.3 `get()` / `get_mut()`：可空借用入口
 
-```jenny
+```jenny fragment
 h.get()     -> borrow? Session      // 读借用：空值/gen 校验 + 读锁（计数 +1）
 h.get_mut() -> borrow(mut)? Session   // 写借用：空值/gen 校验 + 写锁（计数 := -1）
 ```
@@ -304,7 +304,7 @@ fn checkout_ok(h: handle Session) -> borrow Session {
     return h.get() ?? unreachable_empty_pool()     // 标注带必填申明文字 → 消警
 }
 
-@safe                                            // ❌ 空标注：不消警（协议明文）
+@safe                                            // ❌ 空标注：缺少必填申明文字（协议明文“空标注不消警”；next/09 按参数形态不符报 E0112，待确认）
 fn checkout_bad(h: handle Session) -> borrow Session {
     return h.get() ?? unreachable_empty_pool()
 }
@@ -363,7 +363,7 @@ async fn leak(h: handle Session) -> void {
 }
 
 // ❌ 反例 2：全局 static 持有 Handle（E0704 static 分流）
-static SESSION: handle Session                    // 拒：全局 static 仅允许常量或 shared(mode) T
+static SESSION: handle Session = null   // 拒：全局 static 仅允许常量或 shared(mode) T
 ```
 
 ---

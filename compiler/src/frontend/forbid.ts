@@ -13,6 +13,7 @@ export const E0107 = "E0107_FORBIDDEN_RUST_OPTION_RESULT";
 export const E0108 = "E0108_MISSING_ENSURES_FIELD_MUTATION";
 export const E0110 = "E0110_FORBIDDEN_COLONCOLON_PATH";
 export const E0111 = "E0111_FORBIDDEN_FN_STYLE_DROP";
+export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 export const E0223 = "E0223_OWN_REPEATED";
 
 export const FIX_E0101 = "删掉 `&` / `&mut`。只读借用直接写类型或 self，要改就写 mut。";
@@ -23,6 +24,7 @@ export const FIX_E0105 = "按这条诊断补上缺失的记号，或删掉非法
 export const FIX_E0107 = "可空写 T?，失败写 T ! E。不要写 Option 或 Result。";
 export const FIX_E0110 = "路径分隔符已统一为 `.`：把 `::` 改成 `.`（如 `RingError.Full`、`import std.io.{read}`）。";
 export const FIX_E0111 = "释放写成语句 `drop x`，不要写 `drop(x)`。";
+export const FIX_E0112 = "属性以 next/09 属性登记表为准：检查拼写、附着位置（函数 / 结构体 / static 声明）与参数形态。";
 export const FIX_E0223 = "`own` 只写一次。";
 export const FIX_E0108 = "这个 pub fn (mut self) 改了字段。在签名上加 ensures，写明字段怎么变。";
 

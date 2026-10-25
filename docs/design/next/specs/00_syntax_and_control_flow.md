@@ -49,7 +49,9 @@
 - **存储/引用构造器**：`heap` `gc` `raw` `arena` `handle` `borrow` `shared`——在类型位置一律按构造器解析（类型命名空间保留：不得用作类型名、类型别名与泛型形参名），在 `new` 之后作类型头；值命名空间不保留，可作局部名（[路径提案](../../../plan/dot_path_unification_proposal.md) §6）；
 - **创建、释放与构造**（2026-10-24 拍板，S4 落地）：`new`（其后紧跟 `NewHead` 首词，或紧跟 `(` 且配对 `)` 之后紧跟 `NewHead` 首词时生效，前瞻不跨语句终结）；`stack`（仅作 `new` 类型头）；`drop`（仅在语句开头、后随表达式起始记号且不是 `(` 时生效）；`fill`（仅 `InitList` 中的 `fill:`）；
 - **构造器参数**：`weak`（仅 `gc(weak)` / `shared(..., weak)`）、`readonly` `mutex` `rwlock` `atomic`（仅 `shared(...)`）；`borrow(mut)` 中的 `mut` 仍是保留字；
-- **其他**：`c`（仅 `import c "..." as X`）、`to`（`delegate ... to`）、`copy`（闭包捕获）、`dsl` / `expr`（`@spin` 之后）、`await`（`.await` 后缀）。
+- **其他**：`c`（仅 `import c "..." as X`）、`to`（`delegate ... to`）、`copy`（闭包捕获）、`dsl` / `expr`（`@spin` 之后）、`await`（`.await` 后缀）、`async`（仅 `fn` 之前，deferred，2026-10-25）、`static`（仅顶层声明开头，含属性之后，2026-10-25）。
+
+**deferred 关键字**（00 推演 🟡-9）：表中 `iter`、`yield`（§7）、`dyn`、`delegate`（next/01）、`try`（附录 B.2 第 1 条）已保留但为 deferred，MVP 编译器遇到即报 `E0109`。
 
 ### 1.3 禁用语法清单（静态报错 `E0101`–`E0107`、`E0110`、`E0111`、`E0223`，L0）
 
@@ -83,6 +85,8 @@
 | 12 | 空值合并 | `??` | 左 | `opt ?? def`，右操作数可提前中断（`return`/`break`/`continue`） |
 | 13 | 管道 | `\|>` | 左 | `x \|> f(a, _)` |
 | 14 | 赋值 | `=` `+=` `-=` `*=` `/=` `%=` | 无结合 | 赋值仅为独立语句，不可嵌套于值表达式 |
+
+> **`catch` 的位置**（00 推演 🟡-1）：`catch` 是作用于其左侧完整表达式的低优先级后缀构造（§3.4），低于第 13 级 `|>`、高于赋值；`x |> f() catch e { … }` 等价于 `(x |> f()) catch e { … }`。不单列表行。
 
 > **旧表移除项**：一元前缀 `try`（保留待用，见 §1.2 脚注）；后缀 `!`（旧 07 卷示例中的 `cache.put(...)!` 形式在优先级表与文法中均无定义，本卷不予承认——错误传播唯一后缀为 `?`）。
 > **裁定（2026-10-21，编译器重构立项时落锤）**：优先级表与 EBNF 层级矛盾——旧表第 10 级将 `&&` 与 `\|\|` 列为同级、第 11 级将 `??` 与 `\|>` 列为同级，旧 EBNF 分两层。**裁定按 EBNF 分层（`&&` 紧于 `\|\|`、`??` 紧于 `\|>`）**，理由：通行语言惯例（C/JS/Rust 皆然），AI 模型心智模型亦训练于此；附录 A 与语法表以此为准，§1.5 优先级表已按分层修订。
@@ -155,7 +159,7 @@
   5. `new <类型头> <名义构造>`：`new heap Packet { … }`、`new heap i64 { 42 }`、`new stack [n]u8 { fill: 0 }`；`new arena(mut a) …` 仅当 `a` 的声明类型写为不带品牌的 `BumpArena` 时免标注，品牌化结果（`a: BumpArena<'a>` → `arena('a) V`）必须标注；
   6. 签名完整写出的闭包字面量：`fn(x: i64) -> i64 => x + 1`。
 
-  上述构造头若是泛型 struct / 枚举，免标注的前提是本行写出全部类型实参（`val b = Box<i64> { value: 1 }`）；省略实参时须标注（`val b: Box<i64> = Box { value: 1 }`），实参由标注提供，不从字段推导。泛型枚举的位置 / 单元变体（`Maybe.Some(1)`）是表达式位置路径，内联类型实参归附录 B.2 第 6 条，故须标注。其余初始化式——变量引用（含 `own x`）、函数 / 方法 / 静态函数调用、关联常量、运算、`if` / `match` 表达式、裸字面量、`new` 作用于非名义构造（`new heap own p`）——都须标注，违者报 `E0311_DECL_TYPE_NOT_VISIBLE`。判定只用语法形态与名字解析，**不需要类型推导**。
+  上述构造头若是泛型 struct / 枚举，免标注的前提是本行写出全部类型实参（`val b = Box<i64> { value: 1 }`）；省略实参时须标注（`val b: Box<i64> = Box { value: 1 }`），实参由标注提供，不从字段推导。泛型枚举的位置 / 单元变体（`Maybe.Some(1)`）是表达式位置路径，表达式位置不支持类型实参（§2.2），故须标注。其余初始化式——变量引用（含 `own x`）、函数 / 方法 / 静态函数调用、关联常量、运算、`if` / `match` 表达式、裸字面量、`new` 作用于非名义构造（`new heap own p`）——都须标注，违者报 `E0311_DECL_TYPE_NOT_VISIBLE`。判定只用语法形态与名字解析，**不需要类型推导**。
 - **不受规则一约束的绑定**：模式绑定（`if x is some(v)`、`match` 分支、`val (a, b) = pair` 解构、`catch e`）、`for` 元素变量、形参与字段、闭包形参——它们的类型由被解构 / 被遍历的值或所在签名决定。`for` 变量可逐个标注（`for i: i64 in 0..10`、`for own k: K, own v: V in own m`）；纯字面量区间必须标注（规则二）。
 - **规则二：字面量按上下文约束定型，不设默认类型**：表达式中的字面量不写类型，由上下文约束求解；没有任何约束时报 `E0312_LITERAL_TYPE_UNDETERMINED`，不默认 `i64` / `f64`。约束来源与求解规则见 [core/01 §1.1](../../mvp/specs/core/01_types.md)。
 - **`static`**：规则一同样适用，但附录 A 尚无 `StaticDecl` 产生式（附录 B.2 第 10 条），随产生式补入生效；
@@ -169,12 +173,20 @@
 - **调用处具名参数** `param: expr`：**裸布尔字面量实参与跳过前方默认参数时必须书写参数名标签**；默认参数在声明处给出，调用处可省略尾部默认参数；
 - 返回类型非 `void` 的具名函数与多行闭包，**所有控制流出口必须显式 `return expr`**（与 §3.2 的块尾值规则不冲突：`return` 约束的是函数体出口，块尾值约束的是值位置分支块）。
 
+- **错误类型作泛型参数**（2026-10-25，[文法缺口提案](../../../plan/grammar_gaps_proposal.md) G6）：类型形参不写 `<T ! E>`，错误类型是普通形参 `<T, E: Error>`；类型实参位置可写错误联合 `Fiber<void ! AnyError>`、`CompletionSender<T ! E>`。错误联合仍只出现在返回位置与类型实参位置。
+- **不支持表达式位置的类型实参**（G5）：`Vec.new<i64>()`、`Vec<i64>.new()` 都不是合法写法；类型由声明处标注或调用上下文给出（`val v: Vec<i64> = Vec.new()`，规则一本就要求此处标注）。构造头 `Box<i64> { value: 1 }` 属类型位置，不受影响。
+
 > **`effects` 子句删除脚注**：原设计 `FnHeader` 含 `EffectClause = "effects" "[" ... "]"`；按 2026-10-21 effect 推导 + 边界授予裁定（全量编译期推导，检查点收敛到模块 `allow_effects`），函数签名不再携带 `effects [...]`，附录 A `FnHeader` 已删除该产生式，关键字 `effects` 同步移出保留字表（§1.2）。块级/函数级 `mask [...]` 保留（`MaskClause` / `MaskStmt`）。
 > **接收者存储语法废止脚注**：原设计 `Param` 允许 `[ParamMode] ["*"|"^"] "self"`（`own *self` / `own ^self`）；按 MVP core/02 §2.5 裁定，接收者只标意图、类型恒为 `impl` 目标 `T`，禁止 `impl heap T`，存储标注不产生任何语义（`own self` 作用于 `heap T` 实参 = 消费式解壳），故附录 A `Param` 只保留 `[ParamMode] "self"`。
 
 ### 2.3 `pub error` / `pub enum` / `pub struct` / `pub trait` / `impl` 声明
 
 文法见附录 A §A.2。语义分属：`error` 三层签名与 `AnyError` 见 [core/04](../../mvp/specs/core/04_errors_and_effects.md)（vNext Tier-2/3 deferred）；`trait`/泛型/`delegate` 见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)。`pub error` 载荷绑定双态（借用 / `own` 消费）见 §5.3。
+
+### 2.4 `static` 声明与属性（2026-10-25 文法缺口提案 G3 / G4）
+
+- **`static`**：`[属性] [可见性] static 名: 类型 = 初始化式`。`static` 是上下文关键字（只在顶层声明开头生效），类型标注与初始化式都必写，绑定不可重赋值。全局 `static` 只允许常量或 `shared(mode) T`、`@tls static` 为域局部（[next/02 §5.2](./02_concurrency_and_fiber.md)）；**MVP 只放行常量形态**（`static MAX: i64 = 1024`），`shared` 与 `@tls` 形态随 vNext。可变全局状态经 `shared` 的锁或内部可变容器表达，不设 `static var`。
+- **属性**：`@名字` 或 `@名字(参数, …)`，可附着于函数、结构体与 `static` 声明之前。文法只定外形；**有哪些属性、能附着在哪里、参数是什么，以 [next/09 属性登记表](./09_attributes_registry.md) 为单一真值源**，各属性的语义写在其所属专卷。未登记的属性名、放错位置或参数不符报 `E0112_UNKNOWN_ATTRIBUTE`。`@spin` 是保留名，走自己的产生式（§3.6、附录 A.7）。
 
 ---
 
@@ -263,13 +275,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 ### 5.1 模式语法全集
 
-```ebnf
-Pattern = "_" | Literal | "null"
-        | [ "val" | "own" ] , Ident
-        | TypePath , [ "(" , PatternList , ")" | "{" , FieldPatternList , "}" ]
-        | "some" , "(" , Pattern , ")"
-        | "ok" , "(" , Pattern , ")" | "err" , "(" , Pattern , ")" ;
-```
+产生式见附录 A `Pattern` / `PatternList` / `FieldPatternList`（单一真值源；2026-10-25 删除本节重抄的副本，审计 🟠-8）。
 
 - 通配 `_`、字面量模式（含字符串字面量，求值序见 [core/01 §3.2](../../mvp/specs/core/01_types.md)）、`null` 模式；
 - 绑定模式：裸标识符 `v`、显式 `val v`、消费 `own v`（§5.3）；
@@ -285,7 +291,7 @@ Pattern = "_" | Literal | "null"
 - `match` 必须**穷尽**（编译期检查，缺分支报错；`_` 通配收口）；严禁 `if let` 旧语法；
 - `match` 臂形式为 `Pattern [if guard_expr] -> (Expr | Block)`（作为值表达式时各臂类型必须一致）：
 
-```jenny
+```jenny fragment
 val desc = match ev {
     NetEvent.Ping(ms) if ms > 1000 -> "slow"
     NetEvent.Ping(_) -> "ok"
@@ -305,7 +311,7 @@ val desc = match ev {
 
 ### 5.4 `if is` / `guard is`
 
-```jenny
+```jenny fragment
 if node.next is some(p) { visit(p) }           // p 为借用绑定，分支体内锁定 node.next
 guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 // payload 绑定延续至 guard 之后的剩余作用域
@@ -318,6 +324,8 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 ### 6.1 零隐式捕获铁律（`E0212`）与捕获项全集
 
 闭包统一用 `fn` 关键字（避免 `|x|` 与 `|` / `||` / `|>` 冲突）。**未写 `[...]` 的闭包强制零捕获**（纯函数，`env_ptr = NULL`）；引用外层变量而未声明即报 `E0212`，`fix_recipe` 提示补齐 `fn[k](...)`。捕获项全集（含栈轨以外，标注 deferred）：
+
+**闭包参数类型可省略的唯一情形**（2026-10-25 G7）：闭包字面量**直接作为实参**、且对应形参（含 `|>` 注入后的形参）是已知的函数接口类型时，参数类型由该接口类型逐位给出，可以省略；其余位置（绑定到变量、作返回值、存入字段）必须写全。期望类型只来自被调函数的形参类型，不来自返回值或后续使用。
 
 | 捕获语法 | 语义 | 外层变量状态 | 允许轨道 |
 | :--- | :--- | :--- | :--- |
@@ -341,7 +349,7 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 
 ### 6.3 签名擦除与三轨 ABI
 
-- `fn[...](...)` 是**值构造语法**；`fn(A) -> B` 是**函数接口类型**。接收方高阶函数的形参签名**永远不写 `[...]`**；
+- `fn[...](...)` 是**值构造语法**；`fn(A) -> B` 是**函数接口类型**。接收方高阶函数的形参签名**永远不写 `[...]`**；接口类型的参数可带模式、不写名字：`fn(mut FiberScope) -> void ! TaskError`（2026-10-25 G2）；
 - 子类型适配：`heap fn(A)->B <: fn(A)->B`（独占堆闭包可自动借用上行为栈接口）；`gc fn(A) -> B` 保持托管类型传递，禁止脱壳擦除为栈接口（deferred，规则衔接 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)）；
 
 | 接收方形参类型 | 意图 | 可传入的闭包值 | 物理布局（结构性事实） |
@@ -430,7 +438,7 @@ impl<T> Vec<T> {
 
 ### 8.2 示例
 
-```jenny
+```jenny fragment
 val report = raw_text
     |> trim()
     |> split('\n')
@@ -438,7 +446,7 @@ val report = raw_text
     |> filter(fn(entry) => entry.is_active)
 ```
 
-（`fn(x) => expr` 为单行闭包简写，等价于 `fn(x) -> T { return expr }`。）
+（`fn(x) => expr` 为单行闭包简写，等价于 `fn(x) -> T { return expr }`；此处参数省略类型，依据 §6.1：闭包直接作实参，形参类型由 `map` 的签名给出。）
 
 ### 8.3 急切 / 惰性裁定（S1-PATCH-11 落地）
 
@@ -475,18 +483,22 @@ ImportDecl      = [ "pub" ] , "import" , ModulePath , [ "." , "{" , IdentList , 
                 | "import" , "c" , StringLit , "as" , Ident ;
 IdentList       = Ident , { "," , Ident } ;
 TopLevelDecl    = ErrorDecl | EnumDecl | StructDecl | TraitDecl | ImplDecl
-                | FnDecl | SpinDecl ;
+                | FnDecl | StaticDecl | SpinDecl ;
+StaticDecl      = [ AttributeList ] , [ Visibility ] , "static" , Ident , ":" , TypeExpr , "=" , Expr ;   (* static 为上下文关键字；类型与初始化式必写，§2.4 *)
+AttributeList   = Attribute , { Attribute } ;
+Attribute       = "@" , Ident , [ "(" , [ AttrArg , { "," , AttrArg } ] , ")" ] ;   (* 属性名、附着位置与参数由 next/09 属性登记表登记；spin 为保留名，走 SpinDecl / SpinExpr *)
+AttrArg         = Literal | Ident ;
 
 (* ==================== A.2 类型与契约声明 ==================== *)
 Visibility      = "pub" | "pkg" ;
-ErrorDecl       = [ Visibility ] , "error" , Ident , "{" , ErrorVariant , { ( "," | "\n" ) , ErrorVariant } , "}" ;
+ErrorDecl       = [ Visibility ] , "error" , Ident , "{" , ErrorVariant , { ( "," | "\n" ) , ErrorVariant } , [ "," ] , "}" ;
 ErrorVariant    = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
-EnumDecl        = [ Visibility ] , "enum" , Ident , [ TypeParams ] , "{" , EnumVariant , { ( "," | "\n" ) , EnumVariant } , "}" ;
+EnumDecl        = [ Visibility ] , "enum" , Ident , [ TypeParams ] , "{" , EnumVariant , { ( "," | "\n" ) , EnumVariant } , [ "," ] , "}" ;
 EnumVariant     = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
 StructDecl      = [ AttributeList ] , [ Visibility ] , "struct" , Ident , [ TypeParams ] , "{" ,
-                  { FieldDecl | InvariantClause | InvariantBlock | DelegateClause } , "}" ;
+                  { ( FieldDecl | InvariantClause | InvariantBlock | DelegateClause ) , [ "," ] } , "}" ;   (* 成员以换行或逗号分隔，允许尾逗号（2026-10-25 1C G9） *)
 FieldDecl       = [ Visibility ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
-FieldList       = FieldDecl , { "," , FieldDecl } ;
+FieldList       = FieldDecl , { ( "," | "\n" ) , FieldDecl } , [ "," ] ;
 InvariantClause = "invariant" , Expr ;
 InvariantBlock  = "invariant" , "{" , { Expr } , "}" ;   (* 块形式 = 各表达式之合取；C1.4 前置裁定：seed_10 实扫 10/20 文件使用块形式，为自然创作形态 *)
 DelegateClause  = "delegate" , TypePath , "to" , "self" , "." , Ident ;   (* deferred：随 next/01 卷回归，见附录 B.3 *)
@@ -499,10 +511,10 @@ ImplDecl        = "impl" , [ TypeParams ] , TypePath , [ "for" , TypeExpr ] , "{
 
 (* ==================== A.3 函数、参数与契约 ==================== *)
 FnDecl          = [ AttributeList ] , FnHeader , [ Block ] ;
-FnHeader        = [ Visibility ] , [ "iter" ] , "fn" , Ident , [ TypeParams ] ,
+FnHeader        = [ Visibility ] , [ "async" | "iter" ] , "fn" , Ident , [ TypeParams ] ,
                   "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] ,
                   [ MaskClause ] , { ContractClause } ;
-                (* 注：原 EffectClause 已按推导制裁定删除；"iter" 为 deferred *)
+                (* 注：原 EffectClause 已按推导制裁定删除；"iter" 与 "async"（上下文关键字，next/02 §1.1）为 deferred *)
 ParamList       = Param , { "," , Param } , [ "," , VariadicParam ] | VariadicParam ;
 Param           = [ ParamMode ] , "self"
                 | [ ParamMode ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
@@ -525,7 +537,7 @@ BaseType        = ScalarType
                 | "[" , "]" , TypeExpr                                (* 切片视图 []T *)
                 | [ "mut" ] , "dyn" , TypePath                        (* 栈借用 dyn / mut dyn：deferred *)
                 | "(" , [ TypeExpr , { "," , TypeExpr } ] , ")"       (* 元组 / 分组 *)
-                | "fn" , "(" , [ TypeList ] , ")" , "->" , ReturnSpec (* 栈闭包接口类型 *)
+                | "fn" , "(" , [ FnTypeParam , { "," , FnTypeParam } ] , ")" , "->" , ReturnSpec (* 栈闭包接口类型；参数可带模式 fn(mut T)（2026-10-25 1C G2） *)
                 | TypePath ;                                          (* 具名类型 / 模块限定 / 关联类型投影，统一点分 *)
 RefCtor         = "heap"                                              (* 原生独占堆 *)
                 | "gc" , [ "(" , "weak" , ")" ]                       (* 托管堆 / 代际弱引用 *)
@@ -540,7 +552,8 @@ TypePath        = PathHead , { "." , PathSeg } ;                      (* 逐段�
 PathHead        = "Self" | PathSeg ;
 PathSeg         = Ident , [ "<" , TypeArgList , ">" ] ;               (* 实参只许附着于泛型类型 / 关联类型段，模块段报 E0318 *)
 TypeArgList     = TypeArg , { "," , TypeArg } ;
-TypeArg         = TypeExpr | Brand ;                                  (* Brand 实参 deferred：仅 BumpArena<'a> 品牌染色位，语义层判定 *)
+TypeArg         = TypeExpr , [ "!" , ErrorSpec ] | Brand ;           (* 类型实参可为错误联合 Fiber<void ! AnyError>（1C G6）；Brand 实参 deferred：仅 BumpArena<'a> 品牌染色位，语义层判定 *)
+FnTypeParam     = [ ParamMode ] , TypeExpr ;
 TypeList        = TypeExpr , { "," , TypeExpr } ;
 ScalarType      = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
                 | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
@@ -618,8 +631,7 @@ PostfixOp       = "(" , [ ArgList ] , ")"                (* 调用，含具名�
                 | "." , ( "as" | "try_as" ) , "<" , TypeExpr , ">" , "(" , ")"  (* 显式标量转换，MVP core/01 §2 强制；C1.4 回填 *)
                 | "." , "await" ;                        (* S2-PATCH-7；deferred，见 next/02 *)
 ArgList         = Arg , { "," , Arg } ;
-Arg             = [ Ident , ":" ] , [ "mut" | "own" ] , Expr ; (* 调用点三态 f(mut x) / f(own x)：core/02 §2.1；C2.1 回填 *)
-CallExpr        = PostfixExpr ;                          (* 供 PipeExpr 层级引用 *)
+Arg             = [ Ident , ":" ] , [ "mut" | "own" ] , Expr ; (* 调用点三态 f(mut x) / f(own x)：core/02 §2.1；C2.1 回填。实参中的 own 按本修饰符解析，UnaryExpr 的前缀 own 只用于值位置（00 推演 🟡-2） *)
 PrimaryExpr     = Literal | Ident | "self" | "result" | "null"
                 | "old" , "(" , Expr , ")"
                 | IfExpr | MatchExpr | ClosureExpr | ConstructExpr | SpinExpr
@@ -644,8 +656,10 @@ IfExpr          = "if" , Expr , Block , [ "else" , ( IfExpr | Block ) ] ;
 MatchExpr       = "match" , Expr , "{" , MatchArm , { MatchArm } , "}" ;
 MatchArm        = Pattern , [ "if" , Expr ] , "->" , ( Expr | Block ) ;
 ClosureExpr     = "fn" , [ "[" , CaptureList , "]" ] ,
-                  "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] ,
+                  "(" , [ ClosureParamList ] , ")" , [ "->" , ReturnSpec ] ,
                   ( "=>" , Expr | Block ) ;              (* 堆闭包写 new heap fn[...]，经 NewOperand 到达 *)
+ClosureParamList = ClosureParam , { "," , ClosureParam } ;
+ClosureParam    = [ ParamMode ] , Ident , [ ":" , TypeExpr ] ;   (* 省略类型仅当闭包字面量直接作实参且对应形参为已知函数接口类型，§6.1（1C G7） *)
 CaptureList     = CaptureItem , { "," , CaptureItem } ;
 CaptureItem     = [ "mut" | "own" | "copy" ] , Ident , [ "=" , Expr ] ;
 Pattern         = "_" | Literal | "null"
@@ -703,12 +717,12 @@ Brand           = "'" , Ident ;                                       (* Arena �
 3. ~~**上下文关键字的规范登记**（C1.1 检出）~~ **已裁定（2026-10-24，命名统一提案 P1 与 §9 第 12 条）**：上下文关键字设计确认，§1.2 增设“上下文关键字”段落登记全集（含 `c` / `weak` 降级与七个存储/引用构造器）；`local` 随栈动态分配蒸发为 `stack.alloc` 移出文法；
 4. ~~ASI 规则②的 `<...>` 与小于号词法不可区分~~ **已裁定（2026-10-21）**：规则②删去 `<...>`，泛型跨行靠逗号续行，词法只跟踪 `(`/`[` 深度——§1.4 已修订；
 5. **多行字符串语法**（C1.2 检出）：全规范未定义。候选方向：① 不支持（现状）；② 反引号模板串；③ 三引号串。涉及 Token 经济学实测，随 vNext 推演裁定；
-6. **EBNF 产生式缺口族**（C1.3 检出）：`AttributeList` 被 `StructDecl`/`FnDecl` 引用但无产生式（解析器按零属性处理）；`DslRule` 无产生式（`@spin dsl` 体暂按原文捕获）；`TypeArgs` 仅导言提及无产生式（复用 `TypePath` 内联 `<TypeList>`）；~~表达式位置无路径产生式~~（2026-10-25 S4：路径统一为 `.`，表达式中的 `a.b.C` 是后缀 `.` 链，由名字解析分类，`PathExpr` 删除）；调用泛型实参 `f<T>(x)` 与裸泛型类型表达式 `Vec<i64>` 在表达式位置的归属未定（`Vec < i64 >` 会被解析为比较链）。统一随 vNext 推演裁定后回填 EBNF；
+6. ~~**EBNF 产生式缺口族**~~ **部分裁定（2026-10-25，[文法缺口提案](../../../plan/grammar_gaps_proposal.md)）**：`AttributeList` 已补产生式并由 next/09 登记属性（G4）；表达式位置类型实参裁定为不支持（G5）；`DslRule` 仍无产生式（`@spin dsl` 体按原文捕获），保留待裁定。
 7. **模式/表达式消歧规则的规范追认**（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；构造表达式在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块；2026-10-25 S4 起覆盖全部构造形态：点分路径记录字面量、类型构造、数组构造、`new … { … }`，需要构造时加括号）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；
-8. **蓝图测试的"失败即 panic 解包"惯用法载体**（C1.4 检出）：v1 语料中的后缀 `!` 解包已随文法无此产生式而剥除，但"测试里断言调用成功并取回 Ok 值继续操作"是高频惯用法，当前只能 `catch`/`??` 显式处理，Token 成本高。候选方向：① `jenny_test` 区内允许后缀 `!`（测试专用解包，失败即测试失败）；② `?? panic` 显式化；③ 不提供，保持显式。随 vNext 推演裁定；
-9. **枚举变体记录载荷的尾逗号宽容度**（C1.4 检出）：EBNF 结构体成员无逗号、变体记录载荷必须逗号；解析器当前对变体块尾逗号宽容接受（EBNF 外）。候选：① 严格化报错；② EBNF 追认可选尾逗号。随 vNext 推演裁定；
-10. **`static` 声明无产生式**（2026-10-25 表面统一 S5 登记）：next/02 散文使用全局 `static` / `@tls static`，附录 A 无 `StaticDecl`；规则一（§2.1）对 `static` 的适用随产生式补入生效；
-11. **函数接口类型不能写形参模式**（2026-10-25 S1 推演登记）：`fn(TypeList) -> ReturnSpec` 只列类型，写不出 `fn(mut s: FiberScope)`（next/02 §4 `fiber.scope`）与 `fn(mut t: T) -> R ! E`（next/02 §6 `lock` 闭包）；候选：`TypeList` 元素允许前缀 `mut` / `own`，随 next/02 修订裁定。
+8. ~~**蓝图测试的"失败即 panic 解包"惯用法载体**~~ **已裁定（2026-10-25，G8）**：不提供后缀 `!`；蓝图测试用 `表达式 => 期望值` / `=> err(E)` 断言（附录 A `BlueprintTest`）。
+9. ~~**枚举变体记录载荷的尾逗号宽容度**~~ **已裁定（2026-10-25，G9）**：结构体成员、枚举 / 错误变体、变体记录载荷统一为逗号或换行分隔、允许尾逗号。
+10. ~~**`static` 声明无产生式**~~ **已裁定（2026-10-25，G3）**：附录 A 补 `StaticDecl`，见 §2.4。
+11. ~~**函数接口类型不能写形参模式**~~ **已裁定（2026-10-25，G2）**：接口类型参数写 `[ParamMode] TypeExpr`，如 `fn(mut FiberScope)`。
 
 （已裁定销项（C1.4 回填）：`self` 作 `LValue` 基部——`LValue = ("self" | Ident), {...}` 已修订；`.as<T>()`/`.try_as<T>()` 显式转换——`PostfixOp` 已增补产生式，对接 MVP core/01 §2；模式/表达式位置的 `XxxError.Variant` 点路径——C1.4 曾统一迁移为 `::` 路径；2026-10-24 路径提案拍板改为 `.` 唯一分隔符、`::` 删除，2026-10-25 S4 落地，点分路径由名字解析阶段分类（surface/02 §7）。）
 

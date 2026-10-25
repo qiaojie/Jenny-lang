@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
 import { checkRegistry, syncRegistry, REGISTRY_GEN_REL } from "./diagnostics/registry_sync.ts";
+import { checkAttrRegistry, syncAttrRegistry, ATTR_GEN_REL } from "./attributes/registry_sync.ts";
 import { extractSegments, type CodeSegment } from "./frontend/fence_extractor.ts";
 import { lex } from "./frontend/lexer.ts";
 import { parseTokens, type ParseDiagnostic } from "./frontend/rd_parser.ts";
@@ -26,6 +27,8 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
   node src/jenny.ts diag-sync       解析诊断码注册表（next/08），重新生成 registry.gen.ts（幂等）
   node src/jenny.ts diag-check      注册表自洽 + 生成物一致 + 编译器全名已登记 +
                                     规范正文的码与全名和注册表一致；问题即非零退出
+  node src/jenny.ts attr-sync       解析属性登记表（next/09），重新生成 attributes/registry.gen.ts（幂等）
+  node src/jenny.ts attr-check      登记表自洽 + 生成物一致 + 规范代码块中的 @名字 均已登记
   node src/jenny.ts parse <file>    解析单个 .jn / .jni（jenny_decl/jenny_test 双区），
                                     打印 AST 摘要与诊断；--ai-json 输出机器可读 JSON；
                                     默认启用 deferred 门禁（E0109），--allow-vnext 旁路
@@ -81,7 +84,7 @@ function toFileSpan(span: SourceSpan, seg: CodeSegment): SourceSpan {
 
 function declSummary(ast: ModuleFile): string {
   const names = ast.items.map((d) => {
-    const rec = d as Record<string, unknown>;
+    const rec = d as unknown as Record<string, unknown>;
     const name = typeof rec.name === "string" ? ` ${rec.name}` : "";
     return `${d.kind}${name}`;
   });
@@ -353,6 +356,21 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       console.error(`diag-check：发现 ${problems.length} 处问题：`);
+      for (const p of problems) console.error(`✗ ${p}`);
+      return 1;
+    }
+    case "attr-sync": {
+      const { written } = syncAttrRegistry(root);
+      console.log(written ? `attr-sync：已生成 ${ATTR_GEN_REL}` : "attr-sync：生成物已是最新，无写入（幂等）。");
+      return 0;
+    }
+    case "attr-check": {
+      const { ok, problems, reg } = checkAttrRegistry(root);
+      if (ok) {
+        console.log(`attr-check：登记表 ${reg.attributes.length} 个属性，生成物与规范引用一致。`);
+        return 0;
+      }
+      console.error(`attr-check：发现 ${problems.length} 处问题：`);
       for (const p of problems) console.error(`✗ ${p}`);
       return 1;
     }

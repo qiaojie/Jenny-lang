@@ -12,7 +12,7 @@ export const feature: SyntaxFeature = {
   covers: [
     "TypeParams", "TypeParam", "TraitBounds", "TypeExpr",
     "BaseType", "RefCtor", "SharedArgs", "SharedMode",
-    "TypePath", "PathHead", "PathSeg", "TypeArgList", "TypeArg", "TypeList", "ScalarType",
+    "TypePath", "PathHead", "PathSeg", "TypeArgList", "TypeArg", "TypeList", "ScalarType", "FnTypeParam",
   ],
   gate: [
     {

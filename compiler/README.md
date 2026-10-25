@@ -24,12 +24,12 @@ grammar/jenny_grammar.spec.ts 【生成物】关键字表 / 算符表 / tier 表
    │  同一次 sync 生成
    ▼
 syntax/index.gen.ts 【生成物】特性注册表（扫描 syntax/*/index.ts 聚合）
-compiler/GRAMMAR_CHECKLIST.md 【生成物】附录 A 全部产生式（当前 124 条）× 8 列实现状态
+compiler/GRAMMAR_CHECKLIST.md 【生成物】附录 A 全部产生式（当前 130 条）× 8 列实现状态
 ```
 
 ```
 compiler/src/
-├── jenny.ts               # CLI：grammar-sync / grammar-check / diag-sync / diag-check / parse [--ai-json] [--allow-vnext]
+├── jenny.ts               # CLI：grammar-sync / grammar-check / diag-sync / diag-check / attr-sync / attr-check / parse [--ai-json] [--allow-vnext]
 ├── grammar/ebnf_sync.ts   # 文法真值源解析、一致性校验、三类生成物生成（手写）
 ├── resolve/resolver.ts    # 名字解析（作用域表、唯一性诊断 E0316–E0318、点分路径分类），在 desugar 之前运行
 ├── diagnostics/           # registry_sync.ts 解析诊断码注册表并校验引用（手写）；registry.gen.ts 【生成物】
@@ -67,6 +67,8 @@ node src/jenny.ts grammar-sync     # 规范 → 生成物（幂等）
 node src/jenny.ts grammar-check    # 只校验：EBNF↔关键字表↔算符表↔生成物↔注册表五方一致，漂移非零退出
 node src/jenny.ts diag-sync        # 诊断码注册表 next/08 → diagnostics/registry.gen.ts（幂等）
 node src/jenny.ts diag-check       # 只校验：注册表自洽 + 生成物 + 编译器全名 + 规范码与全名一致，问题非零退出
+node src/jenny.ts attr-sync        # 属性登记表 next/09 → attributes/registry.gen.ts（幂等）
+node src/jenny.ts attr-check       # 只校验：登记表自洽 + 生成物 + 规范代码块中的 @名字 均已登记
 node src/jenny.ts parse <file.jn|.jni> [--ai-json] [--allow-vnext]
 node tests/grammar/run_tests.ts    # 另有 lexer / parser / c1_gate / naming / sema / diagnostics / surface 同构入口
 ```
@@ -75,4 +77,5 @@ node tests/grammar/run_tests.ts    # 另有 lexer / parser / c1_gate / naming / 
 
 - **C1（2026-10-21 验收通过）**：前端全量——完整 EBNF 106 产生式可解析（含 deferred 构造）、E0109 门禁、seed_10 20/20 零诊断、往返恒等 24/24 段。验收数据见 [`docs/log/2026-10-21_m0_spec_freeze_execution_log.md`](../docs/log/2026-10-21_m0_spec_freeze_execution_log.md) §14–§17；
 - **表面统一 S4（2026-10-25）**：路径统一为 `.`、`new` 表达式（`syntax/new_expr`）、`drop x` 语句、合并构造文法 `ConstructExpr`、名字解析器；附录 A 124 产生式。见 [`docs/log/2026-10-25_surface_unification_s4.md`](../docs/log/2026-10-25_surface_unification_s4.md)；
+- **vNext 成熟化 1C 文法缺口（2026-10-25）**：`async fn`、函数接口类型参数模式、`static` 声明、属性 `AttributeList`（名单由 next/09 登记，`attributes/registry_sync.ts` + `attr-sync` / `attr-check`，未登记报 `E0112`）、类型实参错误联合 `TypeResult`、闭包参数可省略类型、成员逗号 / 尾逗号；删 `CallExpr`；`ebnf_sync` 增规则⑤引用闭合；`fence_extractor` 识别 `jenny fragment`；附录 A 130 产生式。
 - **C2–C5**：语义底座 / 视图与后端 / 错误与副作用 / 门禁基准，见立项计划 §4。

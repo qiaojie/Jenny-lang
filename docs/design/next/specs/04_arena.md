@@ -354,7 +354,7 @@ pub fn parse_expr_in(mut arena: BumpArena<'a>, src: str) -> arena('a) AstNode ! 
 }
 
 pub fn parse_document(src: str) -> Document ! ParseError {
-    var arena: BumpArena<'a> = BumpArena<'a>.new(4096)   // 每求值铸造新鲜品牌 'a（第 21 条）
+    var arena: BumpArena<'a> = BumpArena.new(4096)   // 每求值铸造新鲜品牌 'a（第 21 条）；品牌由声明给出，表达式位置不写类型实参
     val root: arena('a) AstNode = parse_expr_in(mut arena, src)?   // 品牌静态匹配，免收窄校验
     var index: HashMap<String, arena('a) AstNode> = HashMap.new()
     index.insert(String.from("root"), root)
@@ -524,7 +524,7 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 
 #### D.1 提案形态（用户示例，经类型修正）
 
-```jenny
+```jenny fragment
 // 候选语法 A：brand 关键字轨（未取——第六轮第 20 条拍板候选 C，见 D.5/D.10；本示例为史证形态，现行形态见 §4.4）
 struct Node brand 'a {
     name: String
@@ -628,9 +628,9 @@ Rust 社区 generativity branding（GhostCell 模式）的**窄化版**——品
 
 **形态**：品牌参数挂在 **`BumpArena` 类型**上（GhostCell token 式），而非 struct 上：
 
-```jenny
+```jenny fragment
 // 局部变量直接染色——无需包 struct
-var arena: BumpArena<'a> = BumpArena<'a>.new()   // 每次求值铸造新鲜 'a（F-01 修复语义）
+var arena: BumpArena<'a> = BumpArena.new()   // 每次求值铸造新鲜 'a（F-01 修复语义）
 val p: arena('a) Node = new arena(mut arena) Node { ... }
 
 // struct 内：品牌作用域由 BumpArena<'a> 字段隐式张开（第六轮第 20 条拍板）

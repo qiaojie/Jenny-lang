@@ -17,6 +17,11 @@ export const feature: SyntaxFeature = {
       p.next(); // iter
       return p.parseFnDecl(vis, true);
     },
+    // async fn（上下文关键字，只在 fn 之前生效；next/02 §1.1，2026-10-25 1C G1）
+    async: (p, vis) => {
+      p.next(); // async
+      return p.parseFnDecl(vis, false, true);
+    },
   },
   stmtParser: {
     yield: (p): Stmt => {
@@ -38,6 +43,13 @@ export const feature: SyntaxFeature = {
       production: "FnHeader",
       reason: "`iter fn` 生成器为 vNext deferred（next/00 §7，S1-PATCH-10）",
       fixRecipe: "MVP 替代：普通 fn 返回数组（`[]T`）收集结果",
+    },
+    {
+      nodeKind: "FnDecl",
+      matches: (n) => (n as { isAsync: boolean }).isAsync,
+      production: "FnHeader",
+      reason: "`async fn` 为 vNext deferred（next/02 §1.1）",
+      fixRecipe: "MVP 无纤程：改为同步函数",
     },
     {
       nodeKind: "AwaitExpr",

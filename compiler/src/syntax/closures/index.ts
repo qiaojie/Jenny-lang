@@ -44,7 +44,7 @@ function parseClosure(p: Parser, start: SourceSpan): Expr {
     p.expect("]");
   }
   p.expect("(");
-  const { params, variadic } = p.parseParamList();
+  const { params, variadic } = p.parseParamList({ untyped: true }); // ClosureParam 可省略类型（1C G7，语义层判定）
   p.expect(")");
   let ret = null;
   if (p.at("->")) {
@@ -72,7 +72,7 @@ function parseClosure(p: Parser, start: SourceSpan): Expr {
 export const feature: SyntaxFeature = {
   name: "closures",
   tier: "mvp",
-  covers: ["ClosureExpr", "CaptureList", "CaptureItem"],
+  covers: ["ClosureExpr", "CaptureList", "CaptureItem", "ClosureParamList", "ClosureParam"],
   prattHooks: {
     nud: {
       fn: (p, tok) => parseClosure(p, tok.span),

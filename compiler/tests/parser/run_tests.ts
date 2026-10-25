@@ -50,10 +50,10 @@ function parse(src: string, file: string): { ast: ModuleFile; diagnostics: Parse
 const fmtDiags = (ds: readonly ParseDiagnostic[]): string =>
   ds.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n");
 
-// ---- 正例 1：覆盖表完备性（124 条产生式无一遗漏） ---------------------------
-test("覆盖表条目 = 124 条产生式全集（A.8 七条词法元素豁免）", () => {
+// ---- 正例 1：覆盖表完备性（130 条产生式无一遗漏） ---------------------------
+test("覆盖表条目 = 130 条产生式全集（A.8 七条词法元素豁免）", () => {
   const all = new Set(PRODUCTIONS.map((p) => p.name));
-  assert.equal(all.size, 124);
+  assert.equal(all.size, 130);
   const covered = new Set(COVERAGE.map(([n]) => n));
   for (const [name] of COVERAGE) {
     assert.ok(all.has(name), `覆盖表条目 ${name} 不是附录 A 产生式名`);
@@ -238,6 +238,59 @@ test("正例：.as/.try_as 解析为 CastExpr；`m.try_as < n` 消歧为比较�
 });
 
 // ---- 反例 1：非法 token 序列 → 带 span 诊断 ----------------------------------
+// ---- 1C 文法缺口（2026-10-25）-------------------------------------------------
+test("1C 正例：async fn / 接口类型参数模式 / T ! E 实参 / static / 成员逗号与尾逗号 / 闭包省略参数类型", () => {
+  const src = M(
+    `pub async fn scope(body: fn(mut FiberScope) -> void ! TaskError) -> void ! TaskError {}\n` +
+      `fn spawn(own f: Fiber<void ! AnyError>, c: CompletionSender<i64 ! (IoError | NetError)>) {}\n` +
+      `static MAX: i64 = 1024\n` +
+      `struct P { x: i64, y: i64, }\n` +
+      `enum E { A, B, }\n` +
+      `fn g(xs: []i64) -> i64 {\n  return reduce(xs, fn(acc, x) => acc + x)\n}`,
+  );
+  const { ast, diagnostics } = parse(src, "<1c-pos>");
+  assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
+  const scope = ast.items.find((d) => d.kind === "FnDecl" && d.name === "scope");
+  if (scope === undefined || scope.kind !== "FnDecl") throw new Error("缺少 scope 声明");
+  assert.ok(scope.isAsync, "scope 应是 async fn");
+  const ty = scope.params[0].type;
+  assert.ok(ty !== null && ty.kind === "TypeFn" && ty.paramModes[0] === "mut", "接口类型参数模式 mut");
+  const kinds = countNodeKinds(ast);
+  for (const k of ["TypeResult", "StaticDecl"]) assert.ok((kinds.get(k) ?? 0) > 0, `缺少 ${k} 节点`);
+  const gate = featureGate(ast);
+  assert.ok(gate.some((g) => g.production === "FnHeader" && g.message.includes("async")), "async fn 须报 E0109");
+  assert.ok(!gate.some((g) => g.production === "StaticDecl"), "static 常量是 MVP 构造");
+});
+
+test("1C 反例：属性按 next/09 校验（未登记 / 退役 / 位置 / 参数形态），vnext 属性走 E0109 门禁", () => {
+  const cases: [string, string][] = [
+    [`@foo fn f() {}`, "未在 next/09 登记"],
+    [`@derive(Eq) struct S {}`, "已退役"],
+    [`@tls fn f() {}`, "不能附着在此处"],
+    [`@safe fn f() {}`, "参数形态不符"],
+    [`@apply fn f() {}`, "保留名"],
+  ];
+  for (const [body, want] of cases) {
+    const { diagnostics } = parse(M(body), "<1c-attr>");
+    assert.ok(
+      diagnostics.some((d) => d.code === "E0112_UNKNOWN_ATTRIBUTE" && d.message.includes(want)),
+      `${body} 应报 E0112（${want}）：\n${fmtDiags(diagnostics)}`,
+    );
+  }
+  const ok = parse(M(`@safe("guard 随会话表归还")\npub fn f() {}\n@tls static C: i64 = 0`), "<1c-attr-ok>");
+  assert.deepEqual(ok.diagnostics, [], fmtDiags(ok.diagnostics));
+  const fn = ok.ast.items[0];
+  assert.ok(fn.kind === "FnDecl" && fn.attrs.length === 1 && fn.vis === "pub", "属性在可见性之前");
+  assert.equal(featureGate(ok.ast).filter((g) => g.production === "Attribute").length, 2, "@safe / @tls 为 vnext");
+});
+
+test("1C 反例：具名函数形参仍须写类型；static 须写类型与初始化式", () => {
+  for (const body of [`fn f(a) {}`, `static X = 1`, `static X: i64`]) {
+    const { diagnostics } = parse(M(body), "<1c-neg>");
+    assert.ok(diagnostics.length > 0, `${body} 应报诊断`);
+  }
+});
+
 test("反例：非法 token 序列产出带 span 的诊断", () => {
   const { diagnostics } = parse(M(`fn f( -> i64 {}`), "<bad1>");
   assert.ok(diagnostics.length > 0, "应产出诊断");

@@ -179,6 +179,34 @@ test("S5 补标注差分（post_s4 → post_s5 快照）：差异恰好等于 ac
   assert.equal(r.annotated, 23);
 });
 
+// ---- 1C 文法缺口：pre_1c → post_1c 只许“解析得更多” -------------------------
+test("1C 差分（pre_1c → post_1c 快照）：每段诊断数不增；基线零诊断段五流不变；变化段 15 个", () => {
+  const load = (n: string, sha: string): SurfaceExport => {
+    const path = join(repoRootDir, `compiler/tests/surface/baseline/${n}.json`);
+    assert.equal(createHash("sha256").update(readFileSync(path)).digest("hex"), sha, `${n} 基线不得重生成`);
+    return JSON.parse(readFileSync(path, "utf8")) as SurfaceExport;
+  };
+  const pre = load("pre_1c", "75bff2a29e0b421574308d959795b824d44230100a1965b30240f97cd6ea1edd");
+  const post = load("post_1c", "70d2571278b1f2d85d9649894897c8bfc878fbbb182ec8de96ddc6a2d1051791");
+  const byFile = new Map(post.files.map((f) => [f.file, f]));
+  let changed = 0;
+  for (const bf of pre.files) {
+    const cf = byFile.get(bf.file);
+    if (cf === undefined) throw new Error(`${bf.file} 在 post_1c 中缺失`);
+    assert.equal(cf.segments.length, bf.segments.length, `${bf.file} 段数不变`);
+    bf.segments.forEach((bs, i) => {
+      const cs = cf.segments[i];
+      assert.ok(cs.diagnostics <= bs.diagnostics, `${bf.file}#${bs.index} 诊断数增加 ${bs.diagnostics}→${cs.diagnostics}`);
+      const same = (["type", "path", "new", "drop", "decl"] as const).every(
+        (k) => bs.streams[k].map((x) => x.term).join("|") === cs.streams[k].map((x) => x.term).join("|"),
+      );
+      if (bs.diagnostics === 0) assert.ok(same, `${bf.file}#${bs.index} 原零诊断段五流变化`);
+      if (!same || cs.diagnostics !== bs.diagnostics) changed += 1;
+    });
+  }
+  assert.equal(changed, 15);
+});
+
 // ---- 语法层正反例（S4 细化计划 §6 第 4 条） -----------------------------------
 const M = (body: string): string => `module t\n${body}\n`;
 function parseDiags(src: string): string[] {

@@ -6,6 +6,7 @@
 import { mergeSpans } from "../../frontend/span.ts";
 import type { Parser } from "../../frontend/rd_parser.ts";
 import type {
+  Attribute,
   Expr,
   FieldDecl,
   ImplMember,
@@ -18,6 +19,7 @@ import type {
 } from "../../frontend/surface_ast.ts";
 import type { SyntaxFeature } from "../feature.ts";
 import { E0110, FIX_E0110 } from "../../frontend/forbid.ts";
+import { ATTRIBUTES } from "../../attributes/registry.gen.ts";
 
 /** ModulePath = Ident {"." Ident}（S4）；`::` 报 E0110 后按 `.` 继续 */
 function parseModulePath(p: Parser): string[] {
@@ -120,15 +122,15 @@ function parseVariant(p: Parser): VariantDecl {
   } else if (p.at("{")) {
     p.next();
     recordPayload = [];
-    p.skipSemis();
-    if (!p.at("}")) {
-      for (;;) {
-        recordPayload.push(parseFieldDecl(p));
-        if (!p.at(",")) break;
-        p.next();
-        p.skipSemis();
-      }
+    // FieldList：逗号或换行分隔，允许尾逗号（2026-10-25 1C G9）
+    for (;;) {
+      p.skipSemis();
+      if (p.at("}")) break;
+      recordPayload.push(parseFieldDecl(p));
+      if (p.at(",")) p.next();
+      else if (!p.atKind("semi")) break;
     }
+    p.skipSemis();
     p.expect("}");
     end = p.spanOfLast();
   }
@@ -164,7 +166,7 @@ function parseEnumDecl(p: Parser, vis: Visibility | null): TopDecl {
   return { kind: "EnumDecl", vis, name: name.value, typeParams, variants, span: mergeSpans(kw.span, p.spanOfLast()) };
 }
 
-function parseStructDecl(p: Parser, vis: Visibility | null): TopDecl {
+function parseStructDecl(p: Parser, vis: Visibility | null, attrs: readonly Attribute[] = []): TopDecl {
   const kw = p.expect("struct");
   const name = p.expectTypeDeclName("结构体名");
   const typeParams = p.at("<") ? p.parseTypeParams() : [];
@@ -196,21 +198,39 @@ function parseStructDecl(p: Parser, vis: Visibility | null): TopDecl {
     } else {
       members.push(parseFieldDecl(p));
     }
+    if (p.at(",")) p.next(); // 成员以换行或逗号分隔，允许尾逗号（2026-10-25 1C G9）
   }
   p.expect("}");
-  return { kind: "StructDecl", vis, name: name.value, typeParams, members, span: mergeSpans(kw.span, p.spanOfLast()) };
+  return { kind: "StructDecl", attrs, vis, name: name.value, typeParams, members, span: mergeSpans(kw.span, p.spanOfLast()) };
 }
 
 /** trait / impl 共用的成员函数头（FnHeader [Block]，含 [Visibility] ["iter"]） */
 function parseMemberFn(p: Parser): TopDecl {
+  const attrs = p.parseAttributeList();
   let vis: Visibility | null = null;
   if (p.atAny(["pub", "pkg"])) vis = p.next().value as Visibility;
   let isIter = false;
+  let isAsync = false;
   if (p.at("iter")) {
     p.next();
     isIter = true;
+  } else if (p.at("async") && p.peek(1).value === "fn") {
+    p.next(); // async：上下文关键字（2026-10-25 1C G1）
+    isAsync = true;
   }
-  return p.parseFnDecl(vis, isIter);
+  p.checkAttributes(attrs, "FnDecl");
+  return p.parseFnDecl(vis, isIter, isAsync, attrs);
+}
+
+/** StaticDecl = [AttributeList] [Visibility] "static" Ident ":" TypeExpr "=" Expr（2026-10-25 1C G3） */
+function parseStaticDecl(p: Parser, vis: Visibility | null, attrs: readonly Attribute[] = []): TopDecl {
+  const kw = p.next(); // static（上下文关键字）
+  const name = p.expectIdent("static 名");
+  p.expect(":", "static 类型标注 `:`（模块级声明禁止省略类型，next/00 §2.4）");
+  const type = p.parseTypeExpr();
+  p.expect("=", "static 初始化式 `=`（初始化式必写，next/00 §2.4）");
+  const value = p.parseExpr(0);
+  return { kind: "StaticDecl", attrs, vis, name: name.value, type, value, span: mergeSpans(attrs[0]?.span ?? kw.span, value.span) };
 }
 
 function parseTraitDecl(p: Parser, vis: Visibility | null): TopDecl {
@@ -278,7 +298,7 @@ export const feature: SyntaxFeature = {
     "ModuleFile", "ModuleDecl", "ModulePath", "ImportDecl", "IdentList", "TopLevelDecl",
     "Visibility", "ErrorDecl", "ErrorVariant", "EnumDecl", "EnumVariant", "StructDecl",
     "FieldDecl", "FieldList", "InvariantClause", "InvariantBlock", "DelegateClause", "TraitDecl",
-    "AssocTypeDecl", "TraitMethodDecl", "ImplDecl",
+    "AssocTypeDecl", "TraitMethodDecl", "ImplDecl", "StaticDecl", "AttributeList", "Attribute", "AttrArg",
   ],
   declParser: {
     module: (p) => parseModuleDecl(p),
@@ -288,10 +308,19 @@ export const feature: SyntaxFeature = {
     error: (p, vis) => parseErrorDecl(p, vis),
     enum: (p, vis) => parseEnumDecl(p, vis),
     struct: (p, vis) => parseStructDecl(p, vis),
+    static: (p, vis) => parseStaticDecl(p, vis),
     trait: (p, vis) => parseTraitDecl(p, vis),
     impl: (p) => parseImplDecl(p),
   },
   gate: [
+    {
+      nodeKind: "Attribute",
+      // 登记状态为 vnext 的属性（next/09）；未登记 / 退役 / 预留由解析阶段报 E0112
+      matches: (n) => ATTRIBUTES.find((a) => a.name === (n as { name: string }).name)?.status === "vnext",
+      production: "Attribute",
+      reason: "该属性随 vNext 特性回归（状态见 next/09 属性登记表）",
+      fixRecipe: "MVP 中去掉该属性",
+    },
     {
       nodeKind: "DelegateClause",
       production: "DelegateClause",

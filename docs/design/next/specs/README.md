@@ -18,6 +18,7 @@
 | [05_handle_and_runtime_borrow.md](./05_handle_and_runtime_borrow.md)（**草案**，推演已完成） | `handle T` 共享句柄（8B `{idx,gen}` + 池侧表 + 读写借用锁）+ `borrow T` 运行期借用 fallback | 固化方案 §7/§8 共 C1–C15 共 15 条落锤裁定；🔬 14 条待拍板（04 推演建议 + core/00 附录 B 第 4/8 条） |
 | [08_diagnostics_registry.md](./08_diagnostics_registry.md) | **诊断码注册表**（MVP 与 vNext 共用的单一真值源）：编译期码号 / 全名 / 状态 / 定义处、变体名与退役名、运行期 panic 名 | 审计 🟠-1 关闭；`diag-sync` 生成、`diag-check` 校验规范与编译器引用 |
 | [06_domain_boundary.md](./06_domain_boundary.md)（**草案**，待评审推演） | Part A 跨域迁移通道（`heap T` ↔ `gc T` 显式搬迁 API，**全节候选提案**）；Part B 外来内存域 `raw T` 细则骨架 | Part A 无既有裁定全 🔬；Part B 固化 core/00 §4.1 铁律 4；🔬 12 条（core/00 附录 B 第 1/5 条） |
+| [09_attributes_registry.md](./09_attributes_registry.md) | **属性登记表**（MVP 与 vNext 共用的单一真值源）：属性名 / 状态 / 附着位置 / 参数 / 定义处 | 2026-10-25 文法缺口提案 G4 新立；`attr-sync` / `attr-check` 校验 |
 
 ## 与 MVP 规范的关系
 

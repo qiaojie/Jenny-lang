@@ -41,6 +41,7 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
   "TypeDyn",
   "TypeTuple",
   "TypeFn",
+  "TypeResult",
 ]);
 
 const dotted = (s: string): string => s.split("::").join(".");

@@ -15,6 +15,7 @@
 import { makeSpan, mergeSpans, type SourceSpan } from "./span.ts";
 import type { Token } from "./lexer.ts";
 import type {
+  Attribute,
   Block,
   CallArg,
   ConstructHead,
@@ -50,7 +51,8 @@ import {
   type SyntaxFeature,
 } from "../syntax/feature.ts";
 import { features } from "../syntax/index.gen.ts";
-import { E0101, E0102, E0103, E0110, E0223, FIX_E0101, FIX_E0102, FIX_E0103, FIX_E0110, FIX_E0223 } from "./forbid.ts";
+import { E0101, E0102, E0103, E0110, E0112, E0223, FIX_E0101, FIX_E0102, FIX_E0103, FIX_E0110, FIX_E0112, FIX_E0223 } from "./forbid.ts";
+import { ATTRIBUTES } from "../attributes/registry.gen.ts";
 
 // ---------------------------------------------------------------------------
 // 注册表聚合
@@ -617,7 +619,14 @@ export class Parser {
         const b = this.next();
         args.push({ kind: "TypeBrand", name: b.value.slice(1), span: b.span });
       } else {
-        args.push(this.parseTypeExpr());
+        const ok = this.parseTypeExpr();
+        if (this.at("!")) {
+          // TypeArg = TypeExpr ["!" ErrorSpec]：类型实参位置的错误联合（2026-10-25 1C G6）
+          const error = this.parseErrorSpecAfterBang();
+          args.push({ kind: "TypeResult", ok, error, span: mergeSpans(ok.span, error.span) });
+        } else {
+          args.push(ok);
+        }
       }
       if (!this.at(",")) break;
       this.next();
@@ -632,9 +641,13 @@ export class Parser {
     this.expect("fn");
     this.expect("(");
     const params: TypeExpr[] = [];
+    const paramModes: ("mut" | "own" | null)[] = [];
     this.skipSemis();
     if (!this.at(")")) {
       for (;;) {
+        // FnTypeParam = [ParamMode] TypeExpr（2026-10-25 1C G2）；`mut dyn` 是类型本身，不当模式
+        const isMode = this.atAny(["mut", "own"]) && !(this.at("mut") && this.peek(1).value === "dyn");
+        paramModes.push(isMode ? (this.next().value as "mut" | "own") : null);
         params.push(this.parseTypeExpr());
         if (!this.at(",")) break;
         this.next();
@@ -644,7 +657,7 @@ export class Parser {
     this.expect(")");
     this.expect("->");
     const ret = this.parseReturnSpec();
-    return { kind: "TypeFn", params, ret, span: mergeSpans(start, ret.span) };
+    return { kind: "TypeFn", params, paramModes, ret, span: mergeSpans(start, ret.span) };
   }
 
   /**
@@ -736,6 +749,26 @@ export class Parser {
   }
 
   /** ReturnSpec = TypeExpr ["!" ErrorSpec]；ErrorSpec 空备选 = T! ≡ T ! AnyError */
+  /** "!" ErrorSpec：返回位置与类型实参位置共用；空 ErrorSpec = AnyError */
+  parseErrorSpecAfterBang(): ErrorSpec {
+    const bang = this.expect("!");
+    if (this.at("(")) {
+      this.next();
+      const targets: TypeName[] = [this.parseTypeName()];
+      while (this.at("|")) {
+        this.next();
+        targets.push(this.parseTypeName());
+      }
+      const close = this.expect(")");
+      return { kind: "ErrorUnion", targets, span: mergeSpans(bang.span, close.span) };
+    }
+    if (this.atTypeNameStart()) {
+      const target = this.parseTypeName();
+      return { kind: "ErrorSingle", target, span: mergeSpans(bang.span, target.span) };
+    }
+    return { kind: "ErrorAny", span: bang.span };
+  }
+
   parseReturnSpec(): ReturnSpec {
     const type = this.parseTypeExpr();
     let error: ErrorSpec | null = null;
@@ -766,7 +799,7 @@ export class Parser {
   // ---------------- 基质：参数与函数头（A.3） ----------------
 
   /** ParamList = Param {"," Param} ["," VariadicParam] | VariadicParam */
-  parseParamList(): { params: Param[]; variadic: VariadicParam | null } {
+  parseParamList(opts: { untyped?: boolean } = {}): { params: Param[]; variadic: VariadicParam | null } {
     const params: Param[] = [];
     let variadic: VariadicParam | null = null;
     this.skipSemis();
@@ -781,14 +814,15 @@ export class Parser {
         variadic = { kind: "VariadicParam", name: name.value, type, span: mergeSpans(dots.span, type.span) };
         break;
       }
-      params.push(this.parseParam());
+      params.push(this.parseParam(opts.untyped === true));
       if (!this.at(",")) break;
       this.next();
     }
     return { params, variadic };
   }
 
-  private parseParam(): Param {
+  /** untyped：闭包参数可省略类型（ClosureParam，2026-10-25 1C G7；能否省略由语义层按期望函数类型判定） */
+  private parseParam(untyped = false): Param {
     const start = this.peek().span;
     let mode: "mut" | "own" | null = null;
     // `&self` / `&mut self`：剥掉 `&`，后面的 mut 仍按参数模态读。
@@ -803,6 +837,9 @@ export class Parser {
       return { kind: "Param", mode, name: "self", isSelf: true, type: null, default: null, span: mergeSpans(start, selfTok.span) };
     }
     const name = this.expectIdent("形参名");
+    if (untyped && !this.at(":")) {
+      return { kind: "Param", mode, name: name.value, isSelf: false, type: null, default: null, span: mergeSpans(start, name.span) };
+    }
     this.expect(":", "形参类型标注 `:`（签名禁止省略类型，§2.1）");
     const type = this.parseTypeExpr();
     let def: Expr | null = null;
@@ -819,7 +856,7 @@ export class Parser {
    * FnHeader [Block]：fn 声明 / trait 方法 / impl 方法共用（isIter 由调用方
    * 按首关键字分发给出；契约行尾冗余 ASI semi 在此跳过）。
    */
-  parseFnDecl(vis: Visibility | null, isIter: boolean): TopDecl {
+  parseFnDecl(vis: Visibility | null, isIter: boolean, isAsync = false, attrs: readonly Attribute[] = []): TopDecl {
     const fnTok = this.expect("fn");
     const name = this.expectIdent("函数名");
     const typeParams = this.at("<") ? this.parseTypeParams() : [];
@@ -870,8 +907,10 @@ export class Parser {
     const end = body?.span ?? lastClause?.span ?? ret?.span ?? this.peek(-1).span;
     return {
       kind: "FnDecl",
+      attrs,
       vis,
       isIter,
+      isAsync,
       name: name.value,
       typeParams,
       params,
@@ -882,6 +921,65 @@ export class Parser {
       body,
       span: mergeSpans(fnTok.span, end),
     };
+  }
+
+  // ---------------- 基质：属性（next/00 §2.4、next/09） ----------------
+
+  /** AttributeList = Attribute {Attribute}；Attribute = "@" Ident ["(" [AttrArg {"," AttrArg}] ")"]。`@spin` 不在此列 */
+  parseAttributeList(): Attribute[] {
+    const attrs: Attribute[] = [];
+    while (this.at("@") && this.peek(1).value !== "spin") {
+      const at = this.next();
+      const name = this.expectIdent("属性名");
+      const args: { kind: "string" | "ident" | "literal"; text: string }[] = [];
+      let hasParens = false;
+      let end = name.span;
+      if (this.at("(")) {
+        hasParens = true;
+        this.next();
+        if (!this.at(")")) {
+          for (;;) {
+            const t = this.next();
+            if (t.kind === "string") args.push({ kind: "string", text: t.value });
+            else if (t.kind === "ident") args.push({ kind: "ident", text: t.value });
+            else if (t.kind === "int" || t.kind === "float" || t.kind === "char" || t.value === "true" || t.value === "false") {
+              args.push({ kind: "literal", text: t.value });
+            } else this.error(`属性参数只能是字面量或标识符，得到 ${describeToken(t)}`, t.span);
+            if (!this.at(",")) break;
+            this.next();
+          }
+        }
+        end = this.expect(")", "属性参数表闭合 `)`").span;
+      }
+      attrs.push({ kind: "Attribute", name: name.value, args, hasParens, span: mergeSpans(at.span, end) });
+      this.skipSemis();
+    }
+    return attrs;
+  }
+
+  /** 按 next/09 登记表校验名字、附着位置与参数形态（E0112）；vnext 状态由特性门禁报 E0109 */
+  checkAttributes(attrs: readonly Attribute[], position: "FnDecl" | "StructDecl" | "StaticDecl" | null): void {
+    for (const a of attrs) {
+      const spec = ATTRIBUTES.find((x) => x.name === a.name);
+      if (spec === undefined) {
+        this.note(E0112, `属性 \`@${a.name}\` 未在 next/09 登记。`, FIX_E0112, a.span);
+        continue;
+      }
+      if (spec.status === "退役" || spec.status === "预留" || spec.status === "保留名") {
+        const why = spec.status === "退役" ? "已退役" : spec.status === "预留" ? "仅为预留名，尚无语义" : "是保留名，不是普通属性";
+        this.note(E0112, `属性 \`@${a.name}\` ${why}（next/09）。`, FIX_E0112, a.span);
+        continue;
+      }
+      if (position === null || !spec.positions.includes(position)) {
+        this.note(E0112, `属性 \`@${a.name}\` 不能附着在此处（登记位置：${spec.positions.join(" / ")}）。`, FIX_E0112, a.span);
+      }
+      const shapeOk =
+        spec.arg === "none" ? !a.hasParens || a.args.length === 0
+        : spec.arg === "string" ? a.args.length === 1 && a.args[0].kind === "string"
+        : spec.arg === "ident" ? a.args.length === 1 && a.args[0].kind === "ident"
+        : true;
+      if (!shapeOk) this.note(E0112, `属性 \`@${a.name}\` 参数形态不符（登记为 ${spec.arg}）。`, FIX_E0112, a.span);
+    }
   }
 
   // ---------------- 基质：模式（A.6） ----------------

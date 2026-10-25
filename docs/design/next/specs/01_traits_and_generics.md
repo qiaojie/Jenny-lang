@@ -94,9 +94,9 @@ pub struct InstrumentedStore {
 
 impl StorageEngine for InstrumentedStore {
     // 仅定制需要埋点的 put 方法，其余 14 个方法由 delegate 自动合成
-    pub fn put(mut self, key: str, val: []u8) -> void ! StoreError {
+    pub fn put(mut self, key: str, value: []u8) -> void ! StoreError {
         self.metrics.increment("store.put")
-        return self.engine.put(key, val)
+        return self.engine.put(key, value)
     }
 }
 ```
@@ -141,7 +141,7 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 
 **`gc T` 值的擦除限制（S2-PATCH-1 落地）**：托管共享对象（`v: gc T`）**只能隐式向上擦除为 `gc dyn Trait`**（托管多态指针），**严禁擦除为栈借用 `dyn Trait`**（违者报 `E0215` 多别名变体）[^4]：
 
-```jenny
+```jenny fragment
 pub trait Drawable {
     fn draw(self, mut canvas: Canvas) -> i64
 }
@@ -274,7 +274,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 
 容器实现内部以编译期元编程分流特征分支（统一使用 `@spin if`，旧 `#if` 语法已废除）：
 
-```jenny
+```jenny fragment
 // std 容器内部的特征分流示意（白盒实现层）
 pub fn push(mut self, own elem: T) -> void {
     ...
@@ -320,7 +320,7 @@ res catch err {
 // ❌ 反例 3：里氏推导集子集律违例（E0506）
 // trait 定义包 allow_effects = ["FileSystem"]，实现体推导集含 Net
 impl StorageEngine for NetBackedStore {
-    pub fn put(mut self, key: str, val: []u8) -> void ! StoreError {
+    pub fn put(mut self, key: str, value: []u8) -> void ! StoreError {
         net.replicate(key, val)          // 拒：推导集 ∋ Net ⊄ 上限 {FileSystem}
     }
 }

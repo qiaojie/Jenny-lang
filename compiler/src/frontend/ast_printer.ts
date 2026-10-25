@@ -15,6 +15,7 @@
 
 import { tableBp } from "../syntax/feature.ts";
 import type {
+  Attribute,
   Block,
   CallArg,
   ConstructHead,
@@ -114,8 +115,17 @@ function printType(t: TypeExpr): string {
     case "TypeTuple":
       return `(${t.items.map(printType).join(", ")})`;
     case "TypeFn":
-      return `fn(${t.params.map(printType).join(", ")}) -> ${printReturnSpec(t.ret)}`;
+      return `fn(${t.params.map((p, i) => `${t.paramModes[i] !== null ? `${t.paramModes[i]} ` : ""}${printType(p)}`).join(", ")}) -> ${printReturnSpec(t.ret)}`;
+    case "TypeResult":
+      return `${printType(t.ok)} ${printErrorSpec(t.error)}`;
   }
+}
+
+/** 属性列表（next/09）：每个属性后接一个空格，与其后的声明同行 */
+function printAttrs(attrs: readonly Attribute[]): string {
+  return attrs
+    .map((a) => `@${a.name}${a.hasParens ? `(${a.args.map((x) => x.text).join(", ")})` : ""} `)
+    .join("");
 }
 
 /** 构造器头：heap / gc(weak) / arena('a) / borrow(mut) / shared(mutex, weak)；readonly 是默认，规范形省略 */
@@ -531,7 +541,7 @@ function printContract(c: ContractClause, ind: string): string {
 
 /** FnHeader（含契约换行布局）+ 可选块体；trait 方法无块 = 纯签名 */
 function printFnDecl(d: Extract<TopDecl, { kind: "FnDecl" }>, ind: string): string {
-  let head = `${ind}${printVis(d.vis)}${d.isIter ? "iter " : ""}fn ${d.name}${printTypeParams(d.typeParams)}`;
+  let head = `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}${d.isIter ? "iter " : ""}${d.isAsync ? "async " : ""}fn ${d.name}${printTypeParams(d.typeParams)}`;
   head += `(${printParams(d.params, d.variadic, ind)})`;
   if (d.ret !== null) head += ` -> ${printReturnSpec(d.ret)}`;
   if (d.mask !== null) head += ` mask [${d.mask.join(", ")}]`;
@@ -572,9 +582,9 @@ function printTopDecl(d: TopDecl, ind: string): string {
       return `${ind}${printVis(d.vis)}${kw} ${d.name}${d.kind === "EnumDecl" ? printTypeParams(d.typeParams) : ""} {\n${variants}\n${ind}}`;
     }
     case "StructDecl": {
-      if (d.members.length === 0) return `${ind}${printVis(d.vis)}struct ${d.name}${printTypeParams(d.typeParams)} {}`;
+      if (d.members.length === 0) return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}struct ${d.name}${printTypeParams(d.typeParams)} {}`;
       const members = d.members.map((m) => printStructMember(m, inner)).join("\n");
-      return `${ind}${printVis(d.vis)}struct ${d.name}${printTypeParams(d.typeParams)} {\n${members}\n${ind}}`;
+      return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}struct ${d.name}${printTypeParams(d.typeParams)} {\n${members}\n${ind}}`;
     }
     case "TraitDecl": {
       const members = d.members.map((m) => printTraitMember(m, inner)).join("\n");
@@ -588,6 +598,8 @@ function printTopDecl(d: TopDecl, ind: string): string {
     }
     case "FnDecl":
       return printFnDecl(d, ind);
+    case "StaticDecl":
+      return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}static ${d.name}: ${printType(d.type)} = ${printExpr(d.value, 0, ind)}`;
     case "SpinFnDecl":
       return `${ind}@spin fn ${d.name}(${printParams(d.params, null, ind)}) -> ${printType(d.ret)} ${printBlock(d.body, ind)}`;
     case "SpinDslDecl":

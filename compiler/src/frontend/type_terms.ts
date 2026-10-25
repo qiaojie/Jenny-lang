@@ -32,6 +32,7 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
   "TypeDyn",
   "TypeTuple",
   "TypeFn",
+  "TypeResult",
 ]);
 
 
@@ -92,7 +93,9 @@ export function typeTerm(t: TypeExpr): string {
       if (t.items.length === 1) return typeTerm(t.items[0]);
       return `(${t.items.map(typeTerm).join(", ")})`;
     case "TypeFn":
-      return `fn(${t.params.map(typeTerm).join(", ")}) -> ${returnTerm(t.ret)}`;
+      return `fn(${t.params.map((p, i) => `${t.paramModes[i] !== null ? `${t.paramModes[i]} ` : ""}${typeTerm(p)}`).join(", ")}) -> ${returnTerm(t.ret)}`;
+    case "TypeResult":
+      return `${typeTerm(t.ok)} ! ${errorTerm(t.error)}`;
   }
 }
 

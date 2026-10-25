@@ -25,6 +25,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0109", fullName: "E0109_DEFERRED_FEATURE_NOT_IN_MVP", level: "E", status: "现行" },
   { code: "E0110", fullName: "E0110_FORBIDDEN_COLONCOLON_PATH", level: "E", status: "现行" },
   { code: "E0111", fullName: "E0111_FORBIDDEN_FN_STYLE_DROP", level: "E", status: "现行" },
+  { code: "E0112", fullName: "E0112_UNKNOWN_ATTRIBUTE", level: "E", status: "现行" },
   { code: "E0201", fullName: "E0201_USE_AFTER_OWN", level: "E", status: "现行" },
   { code: "E0202", fullName: "E0202_VIEW_INVALIDATION", level: "E", status: "现行" },
   { code: "E0203", fullName: "E0203_VIEW_STRUCT_ESCAPE", level: "E", status: "现行" },

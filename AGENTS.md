@@ -15,6 +15,7 @@
    * **vNext 候选规范**：[`docs/design/next/specs/`](./docs/design/next/specs/)——评审与纸面推演对象，**不是实现依据**；
    * **文法单一真值源**：[`docs/design/next/specs/00_syntax_and_control_flow.md`](./docs/design/next/specs/00_syntax_and_control_flow.md) §1.2 关键字表、§1.5 优先级表与附录 A EBNF；编译器语法表由 `node src/jenny.ts grammar-sync` 生成、`grammar-check` 校验，禁止手改生成物；
    * **诊断码单一真值源**：[`docs/design/next/specs/08_diagnostics_registry.md`](./docs/design/next/specs/08_diagnostics_registry.md)（MVP 与 vNext 共用）；新诊断先登记再使用，编译器码表由 `node src/jenny.ts diag-sync` 生成、`diag-check` 校验规范与编译器引用；
+   * **属性单一真值源**：[`docs/design/next/specs/09_attributes_registry.md`](./docs/design/next/specs/09_attributes_registry.md)（MVP 与 vNext 共用）；新属性先登记再使用，编译器属性表由 `node src/jenny.ts attr-sync` 生成、`attr-check` 校验规范中的 `@名字` 均已登记；
    * **进行中的语言变更**：先看 `docs/plan/` 下状态为“已拍板 / 进行中”的提案，拍板结论以提案 §“拍板结论”为准；
    * **v2.0 归档**：全套 17 分卷已冻结为只读证据存档（[`docs/design/archive/v2.0/`](./docs/design/archive/v2.0/)），仅作历史查证，严禁当作现行规范引用或修改。
 

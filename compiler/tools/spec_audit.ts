@@ -135,7 +135,8 @@ function d3(docs: readonly Doc[]): Finding[] {
       const at = seg.lineOffset;
       if (diags.length > 0) {
         const first = diags[0];
-        out.push({ dim: "D3", file: d.rel, line: at, what: `段#${idx} 解析诊断 ${diags.length}`, text: `L${first.span.startLine + at - 1}: ${first.message}` });
+        // ```jenny fragment：有意不完整的片段，单列 D3f，不计入 D3（审计 🟡-5）
+        out.push({ dim: seg.fragment ? "D3f" : "D3", file: d.rel, line: at, what: `段#${idx} 解析诊断 ${diags.length}`, text: `L${first.span.startLine + at - 1}: ${first.message}` });
         return;
       }
       const sema = checkModule(p.file).filter((s) => !blocksSema(s.code));
@@ -199,7 +200,7 @@ const all = [...d1(docs), ...d2(docs), ...d3(docs), ...d4(docs), ...d5(docs)];
 if (process.argv.includes("--json")) {
   console.log(JSON.stringify(all, null, 1));
 } else {
-  for (const dim of ["D1", "D2", "D3", "D4", "D5"]) {
+  for (const dim of ["D1", "D2", "D3", "D3f", "D4", "D5"]) {
     const xs = all.filter((f) => f.dim === dim);
     console.log(`\n## ${dim}（${xs.length}）`);
     for (const f of xs) console.log(`- ${f.file.replace("docs/design/", "")}${f.line ? `:${f.line}` : ""} ${f.what} :: ${f.text}`);

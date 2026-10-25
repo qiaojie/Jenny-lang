@@ -90,7 +90,7 @@ $$\begin{aligned}
 
 ## 4. 规范性正反例语料
 
-```jenny
+```jenny fragment
 // ✅ 正例 1：单源直通
 fn slice_of(s: str, start: i64, len: i64) -> str ! StrError { ... }
 val head: str = slice_of(text, 0, 4)?   // Origin(head) = {text}

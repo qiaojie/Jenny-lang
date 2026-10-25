@@ -110,7 +110,7 @@
 
 `SyncContext.mode` 是运行期枚举值，不能作为 `Send` 检查的依据；`E0704` 落在**调用点的形参约束**上：
 
-```jenny_decl
+```jenny_decl fragment
 pub struct SyncContext { ... }
 
 impl SyncContext {
@@ -130,7 +130,7 @@ impl SyncContext {
 
 旧 `CompletionCell` 拆分为生产端与等待端一对句柄，共享状态块按原子引用计数管理：
 
-```jenny_decl
+```jenny_decl fragment
 pub error TaskError {
     AlreadyCompleted,
     CompletionAbandoned,
@@ -140,11 +140,11 @@ pub error TaskError {
 }
 
 /// 生产端：UniqueMove；析构即 Abandoned（RAII 防死等仅对生产端生效）
-pub struct CompletionSender<T ! E> { ... }
+pub struct CompletionSender<T, E: Error> { ... }
 /// 等待端：UniqueMove；.await 消费
-pub struct CompletionFuture<T ! E> { ... }
+pub struct CompletionFuture<T, E: Error> { ... }
 
-pub fn completion_channel<T ! E>() -> (CompletionSender<T ! E>, CompletionFuture<T ! E>)
+pub fn completion_channel<T, E: Error>() -> (CompletionSender<T ! E>, CompletionFuture<T ! E>)
 ```
 
 **契约（L0）**：
@@ -163,11 +163,11 @@ pub fn completion_channel<T ! E>() -> (CompletionSender<T ! E>, CompletionFuture
 
 > 改写理由：原 `FiberScope` 是可持有的值，离开作用域时“可挂起地”等待子任务（异步析构）。用户 2026-10-25 裁定语言中不存在异步析构（[core/02 §3.4](../../mvp/specs/core/02_ownership_and_borrowing.md) 第 7 条），结构化并发改为**作用域函数**形态；子任务借用父帧的安全条件经 S1 推演补齐（[报告](../../../tests/2026-10-25_surface_unification_l0_dry_run.md) 第 5 项）。来源 [drop 提案](../../../plan/drop_statement_proposal.md) v3.1 §6.2。
 
-```jenny_decl
+```jenny_decl fragment
 pub struct FiberScope { ... }          // 无公开构造；只以借用形参 mut s 出现在作用域体闭包里
 
 /// 运行作用域体（同步执行），再等待全部子任务结束后返回；汇合点 = 调用处写出的 .await
-pub async fn scope(body: fn(mut s: FiberScope) -> void ! TaskError) -> void ! TaskError
+pub async fn scope(body: fn(mut FiberScope) -> void ! TaskError) -> void ! TaskError
 
 impl FiberScope {
     /// 结构化同域入队：实参须为闭包字面量，可借用 fiber.scope 调用之外的父帧数据
@@ -177,7 +177,7 @@ impl FiberScope {
 }
 ```
 
-（`fn(mut s: FiberScope)` 中的形参模式是 [next/00](./00_syntax_and_control_flow.md) 附录 B.2 第 11 条登记的文法缺口，与 §6 `lock` 闭包同一问题。）
+（函数接口类型的参数可带模式、不写名字：`fn(mut FiberScope)`，[next/00](./00_syntax_and_control_flow.md) §6.3；附录 B.2 第 11 条已于 2026-10-25 裁定。）
 
 **借用父帧**（`spawn_local` 的本来用途）：
 
@@ -363,7 +363,7 @@ pub fn demo_atomic() -> i64 {
 ### 6.3 阻塞语义与闭包错误通道（S3-PATCH-19，L0）
 
 - `shared(mutex/rwlock) T` 的锁**只阻塞 OS 线程、从不挂起 Fiber**：不存在无 `.await` 的隐式挂起点（坚守 §1.1 显式挂起原则），持锁方永远不会是挂起中的 Fiber，争用等待可被 §8.4 等待图完整观测；Fiber 感知的异步锁一律走 `std.fiber.sync.AsyncMutex`，其守卫获取写为显式 `.await`；
-- 闭包错误通道：闭包签名为 `fn(mut t: T) -> R ! E`，`lock`/`write`/`read` 返回 `R ! (E | SyncError)`；闭包以错误退出时**同样织入解锁**（错误路径解锁是 `lock` 实现的语义义务，不进签名）。
+- 闭包错误通道：闭包接口类型为 `fn(mut T) -> R ! E`，`lock`/`write`/`read` 返回 `R ! (E | SyncError)`；闭包以错误退出时**同样织入解锁**（错误路径解锁是 `lock` 实现的语义义务，不进签名）。
 
 ### 6.4 `LockLevel` 层级契约（S3-PATCH-18 修订，L1）
 
@@ -382,7 +382,7 @@ pub fn demo_atomic() -> i64 {
 
 > **本节验证状态**：入口形态由命名统一提案（[`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) §6.3 待确认 B，2026-10-24 拍板）补齐——此前本卷只有 `shared(mode, weak) T` 类型（§5.1 基例）与 §5.1 布局中的 `weak_rc` 字段，缺获得与升级入口；方法名与 next/03 §5.2 托管弱引用 `obj.weak()` 同名。原子内存序与 `T` 析构/块释放的竞态细节 🔬 待实现期推演。
 
-```jenny
+```jenny fragment
 s.weak()      -> shared(mode, weak) T      // 降级：weak_rc 原子 +1；不改变 strong_rc
 w.upgrade()   -> shared(mode)? T         // 升级：strong_rc > 0 时原子 +1 并返回强引用，否则 null
 w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
@@ -540,7 +540,7 @@ async fn bad_view() -> i64 {
 }
 
 // ❌ 反例 4：模块级可变 static 未分流（E0704）
-static cache: HashMap<i64, i64>      // 拒：全局 static 仅允许常量或 shared(mode) T
+static cache: HashMap<i64, i64> = HashMap.new() // 拒：全局 static 仅允许常量或 shared(mode) T
 
 // ❌ 反例 5：静态不可判定的嵌套加锁 → W0708 结构化警告（非错误）
 fn nested(a: shared(mutex) Account, b: shared(mutex) Account) -> void ! SyncError {

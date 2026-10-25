@@ -145,6 +145,11 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         for (const p of t.params) walkType(stack, p);
         walkType(stack, t.ret.type);
         return;
+      case "TypeResult":
+        walkType(stack, t.ok);
+        if (t.error.kind === "ErrorSingle") checkTypeName(stack, t.error.target);
+        else if (t.error.kind === "ErrorUnion") for (const e of t.error.targets) checkTypeName(stack, e);
+        return;
       case "TypeBrand":
         return;
     }

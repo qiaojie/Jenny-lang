@@ -117,7 +117,7 @@ pub fn sum_filtered(xs: []i64, min_val: i64) -> i64 {
 1. **第一参数注入**：`x |> foo()` ⟹ `foo(x)`；`x |> bar(a, b)` ⟹ `bar(x, a, b)`；
 2. **`_` 占位符**：`x |> write_to(stream, _, timeout)` ⟹ `write_to(stream, x, timeout)`；每个 `|>` 右侧最多一个 `_`（左侧只求值一次）。
 
-```jenny
+```jenny fragment
 val report = raw_text
     |> trim()
     |> split('\n')
@@ -129,21 +129,9 @@ val report = raw_text
 
 ---
 
-## 附录 A：EBNF 产生式补全（S2-PATCH-7 落地，MVP 子集）
+## 附录 A：文法
 
-```ebnf
-MaskStmt    = "mask" , "[" , IdentList , "]" , Block ;
-UncheckStmt = "uncheck" , "(" , IdentList , ")" , Block ;
-CatchExpr   = Expr , "catch" , [ Ident ] , ( Block | Expr ) ;
-NullCoalesce= Expr , "??" , ( Expr | "return" [ Expr ] | "break" | "continue" ) ;
-ClosureLit  = "fn" , [ "[" , CaptureList , "]" ] , "(" , [ ParamList ] , ")"
-              , [ "->" , Type ] , ( Block | "=>" , Expr ) ;
-CaptureList = Capture , { "," , Capture } ;
-Capture     = [ "mut" | "copy" ] , Ident , [ "=" , Expr ] ;   (* "own" 捕获随 *fn deferred *)
-GuardStmt   = "guard" , Expr , "else" , Block ;                (* Block 必须发散 *)
-```
-
-（`.await` / `try` / 块级以外的前缀形态随并发 deferred。）
+本卷不再维护产生式。全部产生式（含 MVP 子集）以 [next/00 附录 A](../../../next/specs/00_syntax_and_control_flow.md) 为单一真值源，MVP 范围由产生式级 `tier` 标注区分（2026-10-25 删除原“EBNF 产生式补全”副本，审计 🟠-8；原副本的 `ClosureLit` / `NullCoalesce` 等名字与真值源不一致，并残留旧记号）。
 
 ## 附录 B：deferred 特性衔接承诺
 

@@ -26,7 +26,7 @@ Jenny 的原生独占堆（`heap T`，唯一所有者 + 词法确定性死亡）
 
 以下两种形态互为备选，**形态本身待拍板**：
 
-```jenny
+```jenny fragment
 // 🔬 候选形态甲：自由函数式（对称双向）
 pub fn gc_from(own p: heap Node) -> gc Node !     // 原生 → 托管
 pub fn heap_from(own g: gc Node) -> heap Node !   // 托管 → 原生
@@ -94,7 +94,7 @@ fn migrate(own p: heap Node) -> gc Node ! {
 
 ### A.6 正反例（🔬 候选语料）
 
-```jenny
+```jenny fragment
 // ✅ 正例：显式搬迁，own 消费源
 fn promote(own p: heap Node) -> gc Node ! {
     val g: gc Node = gc_from(own p)?   // 分配失败时 p 不被消费，? 传播后 p 随帧级联析构

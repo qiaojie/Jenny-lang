@@ -83,7 +83,7 @@ export const feature: SyntaxFeature = {
   covers: [
     "Expr", "LogicOrExpr", "LogicAndExpr", "CompareExpr", "RangeExpr", "BitOrExpr",
     "BitAndExpr", "ShiftExpr", "AddExpr", "MulExpr", "UnaryExpr", "PostfixExpr",
-    "PostfixOp", "ArgList", "Arg", "CallExpr", "PrimaryExpr", "Literal", "ArrayLit",
+    "PostfixOp", "ArgList", "Arg", "PrimaryExpr", "Literal", "ArrayLit",
     "ConstructExpr", "ConstructHead", "ConstructableScalar", "ArrayHead", "InitList", "FieldInit", "PosInit",
   ],
   prattHooks: {

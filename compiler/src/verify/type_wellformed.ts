@@ -25,7 +25,7 @@ const FIX: Record<string, string> = {
 };
 
 const TYPE_KINDS: ReadonlySet<string> = new Set([
-  "TypeName", "TypeNullable", "TypeRef", "TypeBrand", "TypeArray", "TypeSlice", "TypeDyn", "TypeTuple", "TypeFn",
+  "TypeName", "TypeNullable", "TypeRef", "TypeBrand", "TypeArray", "TypeSlice", "TypeDyn", "TypeTuple", "TypeFn", "TypeResult",
 ]);
 
 function diag(out: SemaDiagnostic[], code: string, message: string, span: SourceSpan): void {
@@ -76,6 +76,9 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean): void {
     case "TypeFn":
       for (const p of t.params) checkType(p, out, false);
       checkType(t.ret.type, out, false);
+      return;
+    case "TypeResult":
+      checkType(t.ok, out, false);
       return;
     case "TypeDyn":
       return;

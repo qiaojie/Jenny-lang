@@ -19,6 +19,8 @@ export interface CodeSegment {
   readonly lineOffset: number; // code 第 1 行对应原文件的行号（1-based）
   readonly fenceKind: FenceKind;
   readonly fenceLine: number; // 围栏开启行行号（jn 整块时为 1）
+  /** 信息串第二个词为 fragment（```jenny fragment）：依赖上下文、不可独立解析的片段（2026-10-25 1C，审计 🟡-5） */
+  readonly fragment?: boolean;
 }
 
 export interface FenceDiagnostic {
@@ -39,10 +41,10 @@ const JENNY_FENCES: Readonly<Record<string, FenceKind>> = {
 };
 
 /** 围栏开启行：` ```jenny_decl ` / ```` ````java ```` 等；返回 {tick 数, info 小写} */
-function matchFenceOpen(line: string): { ticks: number; info: string } | null {
-  const m = line.match(/^\s*(`{3,})\s*([A-Za-z0-9_+-]*)\s*$/);
+function matchFenceOpen(line: string): { ticks: number; info: string; fragment: boolean } | null {
+  const m = line.match(/^\s*(`{3,})\s*([A-Za-z0-9_+-]*)(?:\s+([A-Za-z0-9_+-]+))?\s*$/);
   if (!m) return null;
-  return { ticks: m[1].length, info: m[2].toLowerCase() };
+  return { ticks: m[1].length, info: m[2].toLowerCase(), fragment: (m[3] ?? "").toLowerCase() === "fragment" };
 }
 
 /** 围栏闭合行：纯反引号串且长度 >= 开启长度（嵌套反引号防御的核心规则） */
@@ -100,6 +102,7 @@ export function extractSegments(text: string, file: string): ExtractResult {
         lineOffset: fenceLine + 1, // 代码第 1 行 = 开启行下一行
         fenceKind: kind,
         fenceLine,
+        ...(open.fragment ? { fragment: true } : {}),
       });
     }
     i = close + 1;

@@ -114,7 +114,7 @@ MVP 三态位域布局（最高 2 位 `tag` 对齐于 bits 126..127）：
 
 ## 4. `struct`：字段默认值与三态接收者
 
-```jenny
+```jenny fragment
 pub struct HttpClientConfig {
     pub host: String = "localhost",
     pub port: u16 = 443,

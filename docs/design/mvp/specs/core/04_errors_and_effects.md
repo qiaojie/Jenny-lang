@@ -212,7 +212,7 @@ pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
 
 ## 6. 规范性正反例语料（M3 门禁验收基准）
 
-```jenny
+```jenny fragment
 // ✅ 正例：Tier-1 载荷 + 三层截断 + 向下还原
 pub error NetError { Refused, TimedOut(i64) }
 fn ping(host: str) -> i64 ! NetError { ... }

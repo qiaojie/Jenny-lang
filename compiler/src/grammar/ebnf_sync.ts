@@ -97,6 +97,8 @@ const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "dsl",
   "expr",
   "await",
+  "async", // FnHeader async fn（上下文关键字，2026-10-25 1C G1）
+  "static", // StaticDecl（上下文关键字，2026-10-25 1C G3）
   "e",
   "E",
   "n",
@@ -108,6 +110,18 @@ const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
  * 规则②豁免：EBNF 中出现但不属于 §1.5 优先级表的符号字面量
  * （纯标点 / 词法示意 / 元编程标记），逐一核对附录 A 实际用例后登记。
  */
+/** 规则⑤豁免：引用但无产生式的非终结符（A.8 词法示意符号 + 已登记的规范缺口） */
+const UNDEFINED_REF_WHITELIST: ReadonlyMap<string, string> = new Map([
+  ["Letter", "A.8 词法示意"],
+  ["Digit", "A.8 词法示意"],
+  ["DecDigits", "A.8 词法示意"],
+  ["HexDigits", "A.8 词法示意"],
+  ["BinDigits", "A.8 词法示意"],
+  ["OctDigits", "A.8 词法示意"],
+  ["CharNoQuote", "A.8 词法示意"],
+  ["DslRule", "next/00 附录 B.2 第 6 条：@spin dsl 规则体无产生式，解析器按原文捕获"],
+]);
+
 const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "(", ")", "[", "]", "{", "}", // 分组 / 块 / 下标 / 列表括号
   ",", ":", // 分隔（路径分隔符 "." 属 §1.5 第 1 级后缀访问；"::" 已删除）
@@ -116,6 +130,7 @@ const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "_", // 管道占位 / 通配模式
   "\\n", // EnumDecl / ErrorDecl 的换行分隔（EBNF 原文为反斜杠+n 两字符）
   "@spin", // 元编程标记（单一字面量）
+  "@", // 属性前缀 Attribute（2026-10-25 1C G4）
   "0x", "0b", "0o", // IntLit 进制前缀（词法示意）
   "\"", "'", // StringLit / CharLit 的引号字面量（词法示意）
   "\\", "0", // EscapeSeq 转义引导符与 \0（词法示意，§1.6）
@@ -196,6 +211,7 @@ export interface Production {
   readonly literals: readonly string[]; // 引用的全部字符串字面量（去重、保序）
   readonly comments: readonly string[]; // 产生式块内全部 (* ... *) 注释原文
   readonly deferredAnnotated: boolean; // 注释中出现 "deferred" 字样
+  readonly refs: readonly string[]; // 右部引用的非终结符名（去字面量与注释后的大写开头标识符）
 }
 
 export interface ProductionSpec extends Production {
@@ -454,6 +470,7 @@ export function parseProductions(block: string): Production[] {
       literals: [...new Set(literals)],
       comments,
       deferredAnnotated: comments.some((c) => /deferred/i.test(c)),
+      refs: [...new Set([...cleaned.replace(/^\s*[A-Za-z][A-Za-z0-9]*\s*=/, "").replace(/"[^"]*"|'[^']*'/g, " ").matchAll(/\b[A-Z][A-Za-z0-9]*\b/g)].map((x) => x[0]))],
     });
   }
   return productions;
@@ -485,6 +502,16 @@ export function analyzeSpec(doc: string): GrammarAnalysis {
     if (names.has(p.name)) violations.push(`附录 A 产生式重名：${p.name}`);
     names.add(p.name);
   }
+
+  // 规则⑤：引用闭合——右部引用的非终结符必须有产生式（00 推演 🟡-8；白名单见 UNDEFINED_REF_WHITELIST）
+  for (const p of productions) {
+    for (const r of p.refs) {
+      if (names.has(r)) continue;
+      const why = UNDEFINED_REF_WHITELIST.get(r);
+      if (why === undefined) violations.push(`规则⑤：产生式 ${p.name} 引用了未定义的非终结符 ${r}`);
+    }
+  }
+  for (const [r, why] of UNDEFINED_REF_WHITELIST) notes.push(`规则⑤豁免：${r}（${why}）`);
 
   const keywordSet = new Set(kw.keywords.map((k) => k.word));
   const operatorTokenSet = new Set(op.levels.flatMap((l) => l.operators.map((o) => o.token)));

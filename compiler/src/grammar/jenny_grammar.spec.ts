@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/next/specs/00_syntax_and_control_flow.md（sha256 前 12 位: 26806b5c8c53）
+// 真值源：docs/design/next/specs/00_syntax_and_control_flow.md（sha256 前 12 位: 9867679d8542）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -197,7 +197,7 @@ export interface ProductionSpec {
   readonly deferredAnnotated: boolean; // 产生式注释含 deferred 字样
 }
 
-/** 附录 A 产生式清单（共 124 条，按 EBNF 出现顺序） */
+/** 附录 A 产生式清单（共 130 条，按 EBNF 出现顺序） */
 export const PRODUCTIONS: readonly ProductionSpec[] = [
   {
     name: "ModuleFile",
@@ -251,6 +251,46 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
   },
   {
     name: "TopLevelDecl",
+    section: "A.1",
+    sectionTitle: "模块与导入",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: [],
+    deferredAnnotated: false,
+  },
+  {
+    name: "StaticDecl",
+    section: "A.1",
+    sectionTitle: "模块与导入",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: ["="],
+    literals: ["static", ":", "="],
+    deferredAnnotated: false,
+  },
+  {
+    name: "AttributeList",
+    section: "A.1",
+    sectionTitle: "模块与导入",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: [],
+    deferredAnnotated: false,
+  },
+  {
+    name: "Attribute",
+    section: "A.1",
+    sectionTitle: "模块与导入",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: ["@", "(", ",", ")"],
+    deferredAnnotated: false,
+  },
+  {
+    name: "AttrArg",
     section: "A.1",
     sectionTitle: "模块与导入",
     tier: "mvp" as Tier,
@@ -316,7 +356,7 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     tier: "mvp" as Tier,
     keywords: ["struct"],
     operators: [],
-    literals: ["struct", "{", "}"],
+    literals: ["struct", "{", ",", "}"],
     deferredAnnotated: false,
   },
   {
@@ -336,7 +376,7 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     tier: "mvp" as Tier,
     keywords: [],
     operators: [],
-    literals: [","],
+    literals: [",", "\\n"],
     deferredAnnotated: false,
   },
   {
@@ -426,7 +466,7 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     tier: "mvp" as Tier,
     keywords: ["iter", "fn"],
     operators: [],
-    literals: ["iter", "fn", "(", ")", "->"],
+    literals: ["async", "iter", "fn", "(", ")", "->"],
     deferredAnnotated: true,
   },
   {
@@ -635,9 +675,19 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     sectionTitle: "类型表达式",
     tier: "mvp" as Tier,
     keywords: [],
+    operators: ["!"],
+    literals: ["!"],
+    deferredAnnotated: true,
+  },
+  {
+    name: "FnTypeParam",
+    section: "A.4",
+    sectionTitle: "类型表达式",
+    tier: "mvp" as Tier,
+    keywords: [],
     operators: [],
     literals: [],
-    deferredAnnotated: true,
+    deferredAnnotated: false,
   },
   {
     name: "TypeList",
@@ -1130,16 +1180,6 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     deferredAnnotated: false,
   },
   {
-    name: "CallExpr",
-    section: "A.6",
-    sectionTitle: "表达式、模式与闭包",
-    tier: "mvp" as Tier,
-    keywords: [],
-    operators: [],
-    literals: [],
-    deferredAnnotated: false,
-  },
-  {
     name: "PrimaryExpr",
     section: "A.6",
     sectionTitle: "表达式、模式与闭包",
@@ -1277,6 +1317,26 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     keywords: ["fn"],
     operators: [],
     literals: ["fn", "[", "]", "(", ")", "->", "=>"],
+    deferredAnnotated: false,
+  },
+  {
+    name: "ClosureParamList",
+    section: "A.6",
+    sectionTitle: "表达式、模式与闭包",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: [","],
+    deferredAnnotated: false,
+  },
+  {
+    name: "ClosureParam",
+    section: "A.6",
+    sectionTitle: "表达式、模式与闭包",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: [":"],
     deferredAnnotated: false,
   },
   {

@@ -41,8 +41,8 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：80 码（退役 3），6 别名，4 panic 名", () => {
-  assert.equal(reg.diagnostics.length, 80);
+test("统计：81 码（退役 3），6 别名，4 panic 名", () => {
+  assert.equal(reg.diagnostics.length, 81);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
   assert.equal(reg.aliases.length, 6);
   assert.equal(reg.panics.length, 4);
@@ -50,15 +50,15 @@ test("统计：80 码（退役 3），6 别名，4 panic 名", () => {
 
 test("生成物与注册表一致，且可被编译器导入", () => {
   assert.equal(readFileSync(join(root, "compiler/src/diagnostics/registry.gen.ts"), "utf8"), generateRegistryTs(reg));
-  assert.equal(DIAGNOSTICS.length, 80);
+  assert.equal(DIAGNOSTICS.length, 81);
   assert.equal(VARIANT_NAMES.E0105_JN_PARSE_ERROR, "E0105");
 });
 
-test("编译器全部全名已登记（现有 24 个名字全覆盖，S4 增 E0110 / E0111 / E0223 / E0316–E0318）", () => {
+test("编译器全部全名已登记（现有 25 个名字全覆盖，S4 增 E0110 / E0111 / E0223 / E0316–E0318，1C 增 E0112）", () => {
   const files = loadCompilerSources(root);
   assert.deepEqual(scanCompilerSources(files, reg), []);
   const used = new Set(files.flatMap((f) => [...f.text.matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)].map((m) => m[1])));
-  assert.equal(used.size, 24);
+  assert.equal(used.size, 25);
 });
 
 test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录）", () => {
