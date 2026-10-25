@@ -91,7 +91,7 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 | `T?` / `null` / `x ?? d` / `if x is some(v)` | `std.core.option.Option<T>` | core/01 §6/§8 |
 | `T ! E` / `expr?` / `catch` | `std.core.result.Result<T, E>` | core/04 §4 |
 
-`std.core.option` 提供 `some(v)` / `null`、`.take()`（可空槽位移出，供"单次消费"范式）等基础操作；错误侧 API（`error_code`/`format` 等）由编译器合成（core/04 §1.1）。
+`std.core.option` 提供 `some(v)` / `null`、`.take()`（可空槽位移出，供"单次消费"范式）等基础操作；错误侧 API（`error_code`/`format` 等）由编译器合成（core/04 §1.1）；`format_with_trace()` 随 `ErrorTrace` 回归（vNext，core/04 §2.5），只在绑定该错误的 `catch` 块内附带轨迹。
 
 ---
 

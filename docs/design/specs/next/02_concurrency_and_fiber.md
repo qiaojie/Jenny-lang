@@ -1,7 +1,7 @@
 # vNext 规范 · 02：协程（Fiber）与线程模型（Concurrency & Fiber）
 
 > **成熟度**：候选（2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
-> **2026-10-25 阶段 3B 批量裁定**（[并发批量裁定单](../../../plan/concurrency_batch_decisions.md)）：effect 标签 `Sync` 更名为 `Lock`；`AsyncMutex` 进入等待图、仿真层“全体阻塞即死锁”判据；`E0712` 改为静态规则；`async fn` 的 `mut` 形参全出口写回；`Channel` / `LocalChannel` 分流；`FiberScope.spawn_parallel` 允许只读借用父帧；附录 B-1、B-2、B-3、B-5 关闭。
+> **2026-10-25 阶段 3B 批量裁定**（[并发批量裁定单](../../../plan/concurrency_batch_decisions.md)）：effect 标签 `Sync` 更名为 `Lock`；`AsyncMutex` 进入等待图、仿真层“全体阻塞即死锁”判据；`E0712` 改为静态规则；`async fn` 的 `mut` 形参全出口写回；`Channel` / `LocalChannel` 分流；`FiberScope.spawn_parallel` 允许只读借用父帧；附录 B-1、B-2、B-3、B-5 关闭。**3D**（[子任务错误与 `ErrorTrace` 提案](../../../plan/subtask_error_and_trace_proposal.md)）：子任务错误经 `fiber.scope` 回传（首个错误胜出）、非结构化投递返回 `CompletionFuture`、未观察错误钩子；`ErrorTrace` 规则定稿于 core/04 §2.5。
 > **层级**：vNext 候选（deferred 特性回归时的目标文本，**非 MVP 实现依据**；节内按 L0 公理 / L1 表面 / L2 实现目标标注）
 > **验证状态**：誊写自旧 07 卷已过推演部分 + 按 07 卷推演报告 S3-PATCH-1 ~ 25 重写 + 六项 2026-10-21 裁定落地（见各节脚注）；**纸面推演已完成**（[`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md)，2026-10-22；缺陷状态见[缺陷销项台账](../tests/defect_ledger.md)）；未决项见附录 B / C
 > **誊写来源**：[`../../archive/v2.0/specs/07_concurrency_and_fiber.md`](../../archive/v2.0/specs/07_concurrency_and_fiber.md)（281 行全量）
@@ -77,8 +77,8 @@
 
 ### 1.5 跨协程因果 `ErrorTrace` 与错误载荷跨域拦截（L0）
 
-1. 每个 `Fiber` 控制块内嵌独立的 16 槽位 `ErrorTrace`（Fiber-Local 隔离）；子状态机返回 `POLL_ERR` 唤醒父状态机 `.await?` 恢复分支时，追加带 `AWAIT_PROP` 类别与挂起点编号的 `TraceFrame`；跨协程 `join` 汇聚时执行 `stitch_from_child` 压入 `SPAWN_JOIN` 边界帧，异步错误因果栈保持连续。
-2. `TraceFrame.await_state` 位宽（10 bit，`0..1023`）与 `__state` 上界不一致：按 `min(state_idx, 1023)` **饱和存储**，且编译期对挂起点超过 1023 个的函数发出诊断（S3-PATCH-15）。
+1. **轨迹规则见 [core/04 §2.5](../core/04_errors_and_effects.md)**（2026-10-25 3D 定稿）：每个执行上下文（纤程控制块；纤程外的代码用 OS 线程局部）持有 K 层 × N 帧的定长轨迹存储，不分配；`.await?` 恢复分支追加 `AWAIT_PROP` 帧（带挂起点编号）；`fiber.scope` 返回子任务错误时把子任务轨迹复制进父上下文当前层并追加 `SPAWN_JOIN`（子任务已终止，汇合提供先行发生关系）；`complete_err` 不携带轨迹，等待端以 `COMPLETION` 为根帧开始新轨迹。
+2. 挂起点编号 10 bit（`0..1023`），按 `min(state_idx, 1023)` **饱和存储**，编译期对挂起点超过 1023 个的函数发出诊断（S3-PATCH-15）。
 3. **载荷随值传递（2026-10-25 改写）**：错误载荷限定为 ≤ 8B 的平凡值（[core/04 §2.2](../core/04_errors_and_effects.md)，[错误载荷提案](../../../plan/error_payload_plain_value_proposal.md)），随 16B 错误值按位复制，`SPAWN_JOIN` 嫁接点无载荷槽位需要搬迁；`parent` 链节点（`heap ErrorNode`）随错误值 `own` 移交。原 S3-PATCH-11 的 Tier-2 载荷 `memcpy` 搬迁条款作废（Tier-2 回归时载荷同样限平凡值，按值复制）。
 4. **跨域错误由类型规则保证（2026-10-25 改写）**：`AnyError` 与具名错误恒满足 `Send`（§5.1 判定表第 11 行）；跨域汇聚点（`join` / `.await?` 的 `SPAWN_JOIN` 嫁接、`CompletionSender.complete_err` 跨上下文投递、通道 `send` 携带的错误值）不再需要逐载荷拦截。原条款（按 `ContainsManaged(τ)` 拦截 `gc T` 载荷）的域亲和理由由载荷限定从结构上满足。
 
@@ -116,15 +116,17 @@
 pub struct SyncContext { ... }
 
 impl SyncContext {
-    /// 同域投递：接受 !Send 帧（Frame 可含 gc T 等托管状态）
-    pub fn spawn_local(self, own fiber: Fiber<void ! AnyError>) -> void
+    /// 同域投递：接受 !Send 帧（Frame 可含 gc T 等托管状态）；返回等待端，丢弃即分离（2026-10-25 3D）
+    pub fn spawn_local<T, E: Error>(self, own fiber: Fiber<T ! E>) -> CompletionFuture<T, E>
 
     /// WorkStealing 投递：帧类型必须满足 Send，且推导集不含 AllocGC、AllocHandle、AccessDomainLocal
-    pub fn spawn_parallel(self, own fiber: Fiber<void ! AnyError>) -> void ! TaskError
+    pub fn spawn_parallel<T: Send, E: Error>(self, own fiber: Fiber<T ! E>) -> CompletionFuture<T, E> ! TaskError
 }
 ```
 
 `spawn_parallel` 的形参约束要求帧类型 `<Fn>_Frame` 满足特征 `Send`（§5.1 归纳规则直接适用于帧类型），不满足即 **`E0704`**；`spawn_local` 无 `Send` 约束，但帧的恢复保证落在同一域。`FiberScope` 的对应入口见 §4。
+
+**结果与分离**（2026-10-25 3D，SI-15）：投递返回等待端 `CompletionFuture`（§3），`.await` 取得结果或错误；丢弃等待端即分离，任务继续运行，之后若以错误结束，错误交给所属 `SyncContext` 的**未观察错误钩子**：总是写一条诊断事件（携带任务的轨迹），默认策略为继续运行，用户可改设为 abort。
 
 ---
 
@@ -169,13 +171,13 @@ pub fn completion_channel<T, E: Error>() -> (CompletionSender<T ! E>, Completion
 pub struct FiberScope { ... }          // 无公开构造；只以借用形参 mut s 出现在作用域体闭包里
 
 /// 运行作用域体（同步执行），再等待全部子任务结束后返回；汇合点 = 调用处写出的 .await
-pub async fn scope(body: fn(mut FiberScope) -> void ! TaskError) -> void ! TaskError
+pub async fn scope(body: fn(mut FiberScope) -> void ! AnyError) -> void ! AnyError
 
 impl FiberScope {
     /// 结构化同域入队：实参须为闭包字面量，可借用 fiber.scope 调用之外的父帧数据
-    pub fn spawn_local(mut self, f: fn() -> void) -> void
+    pub fn spawn_local(mut self, f: fn() -> void ! AnyError) -> void
     /// 结构化 WorkStealing 入队：实参须为闭包字面量；own 捕获满足 Send，只读借用捕获满足 Sync 且 Origin 在 fiber.scope 之外（2026-10-25 B-3）；禁止 mut 捕获（违者 E0704）
-    pub fn spawn_parallel(mut self, f: fn() -> void) -> void ! TaskError
+    pub fn spawn_parallel(mut self, f: fn() -> void ! AnyError) -> void ! TaskError
 }
 ```
 
@@ -186,11 +188,11 @@ impl FiberScope {
 ```jenny
 import std.fiber
 
-async fn process_all(pkts: Vec<heap Packet>) -> void ! TaskError {
+async fn process_all(pkts: Vec<heap Packet>) -> void ! AnyError {
     val config: Config = load_config()
-    fiber.scope(fn[pkts, config](mut s: FiberScope) -> void ! TaskError {
+    fiber.scope(fn[pkts, config](mut s: FiberScope) -> void ! AnyError {
         for p in pkts {                                               // p：借用绑定，Origin = {pkts}
-            s.spawn_local(fn[p, config]() -> void { inspect(p, config) })
+            s.spawn_local(fn[p, config]() -> void ! AnyError { inspect(p, config) })
         }
     }).await?                                                         // 汇合点：显式、看得见
     return
@@ -202,11 +204,11 @@ async fn process_all(pkts: Vec<heap Packet>) -> void ! TaskError {
 ```jenny
 import std.fiber
 
-async fn consume(own pkt: heap Packet) -> void ! TaskError {
+async fn consume(own pkt: heap Packet) -> void ! AnyError {
     var slot: heap? Packet = own pkt
-    fiber.scope(fn[mut slot](mut s: FiberScope) -> void ! TaskError {
+    fiber.scope(fn[mut slot](mut s: FiberScope) -> void ! AnyError {
         if slot.take() is some(p) {                                   // 单次消费范式（next/00 §6.2 公理 3）
-            s.spawn_parallel(fn[own p]() -> void { finish(own p) })?   // own 捕获：heap Packet 需满足 Send
+            s.spawn_parallel(fn[own p]() -> void ! AnyError { finish(own p) })?   // own 捕获：heap Packet 需满足 Send
         }
     }).await?
     return
@@ -231,16 +233,22 @@ async fn consume(own pkt: heap Packet) -> void ! TaskError {
    3. `mut` 捕获：禁止（`E0704`）——多线程可变混叠只能经 `shared(mode) T`。
 
    ```jenny
-   async fn sum_parallel(data: Vec<i64>) -> i64 ! TaskError {
+   async fn sum_parallel(data: Vec<i64>) -> i64 ! AnyError {
        var total: shared(atomic) i64 = new shared(atomic) 0
-       fiber.scope(fn[data, total](mut s: FiberScope) -> void ! TaskError {
-           s.spawn_parallel(fn[data, total]() -> void { total.add(sum_range(data, 0, data.len() / 2)) })?
-           s.spawn_parallel(fn[data, total]() -> void { total.add(sum_range(data, data.len() / 2, data.len())) })?
+       fiber.scope(fn[data, total](mut s: FiberScope) -> void ! AnyError {
+           s.spawn_parallel(fn[data, total]() -> void ! AnyError { total.add(sum_range(data, 0, data.len() / 2)) })?
+           s.spawn_parallel(fn[data, total]() -> void ! AnyError { total.add(sum_range(data, data.len() / 2, data.len())) })?
        }).await?
        return total.load()
    }
    ```
-6. **汇合策略**：`join_all`（任一失败即向其余活跃兄弟广播 `Cancelled`，驱动两阶段取消后抛出首个错误，含 `SPAWN_JOIN` 嫁接的 `ErrorTrace` 与搬迁载荷，§1.5）、`race_first`（首个成功者胜出，其余兄弟进入两阶段取消，汇合保证其终止后才返回）、`settle_all`（等待全部结束，返回成功 / 失败统计）改为作用域函数的变体，候选 `fiber.scope` / `fiber.scope_race` / `fiber.scope_settle`（具体 API 🔬）。
+6. **错误回传：首个错误胜出**（2026-10-25 3D，SI-15）：
+   1. 作用域体或任一子任务以错误结束时，作用域向其余活跃子任务广播取消（§1.4 两阶段取消），等全部子任务终止后，`fiber.scope(...)` 返回**该错误本身**（保留原始错误码，可 `is` 还原），并按 §1.5 拼接其轨迹；
+   2. “首个”按作用域观察到的先后：`ThreadPinned` / `StrandSerial` / `DeterministicSim` 下确定可复现；`WorkStealing` 下几乎同时失败时取哪个不确定，属并行本身的不确定性，不另作承诺；
+   3. **次生错误**：首个错误之后其余子任务的错误不返回，每个记一条诊断事件（携带其轨迹）；因取消而结束（`TaskError.Cancelled`）不算错误；
+   4. **结果值**：子任务返回 `void`；需要结果时 `spawn_local` 用 `[mut w]` 捕获写回作用域外的变量（规则 4.2），`spawn_parallel` 用 `shared(mode) T` 或 `Channel`；
+   5. 竞速（`race_first`）与全量结算（`settle_all`）不在规范内，作为标准库 API 另行设计；
+   6. **不失败的子任务**（12 号推演 D-2）：`spawn_local` / `spawn_parallel` 的实参可以是 `-> void` 的闭包字面量，按永不以错误结束的 `-> void ! AnyError` 处理；只在这两个内建投递入口放宽，不建立一般的函数类型子类型规则（随 next/01 函数类型规则另议）。
 7. **取消检查**（2026-10-25 SI-13：不再作为用户可持有的 `CancelToken` 值）：取消标志内嵌于 Fiber 控制块，自由函数 `fiber.check_alive(elapsed_ms: i64) -> void ! TaskError` 读取当前纤程的取消信号与超时预算（`TaskError.Cancelled` / `TaskError.DeadlineExceeded`），一行式 `fiber.check_alive(budget)?`。
 8. **四态计数守恒**：作用域内部维持 `total_spawned == active_count + completed_count + failed_count + cancelled_count`，`fiber.scope` 返回时 `active_count == 0`（经 §1.4 两阶段取消协议达成）。
 
@@ -527,11 +535,11 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 ```jenny
 // ✅ 正例 1：结构化并发 + own 移交 + 显式捕获（2026-10-25 改写：作用域函数形态；
 //    原写法以只读形参 scope: FiberScope 调用 mut self 方法 spawn_parallel，属规范缺陷）
-async fn process_one(own pkt: heap Packet) -> void ! TaskError {
+async fn process_one(own pkt: heap Packet) -> void ! AnyError {
     var slot: heap? Packet = own pkt
-    fiber.scope(fn[mut slot](mut s: FiberScope) -> void ! TaskError {
+    fiber.scope(fn[mut slot](mut s: FiberScope) -> void ! AnyError {
         if slot.take() is some(p) {
-            s.spawn_parallel(fn[own p]() -> void { finish(own p) })?
+            s.spawn_parallel(fn[own p]() -> void ! AnyError { finish(own p) })?
         }
     }).await?
     return
@@ -550,11 +558,11 @@ pub fn peek_name(acct: shared(mutex) Account) -> str ! SyncError {
 }
 
 // ❌ 反例 2：托管对象跨域投递（E0704；2026-10-25 改写：原示例把 heap fn 传给接收 Fiber 的 SyncContext.spawn_parallel）
-async fn leak(own node: gc Node) -> void ! TaskError {
+async fn leak(own node: gc Node) -> void ! AnyError {
     var slot: gc? Node = own node
-    fiber.scope(fn[mut slot](mut s: FiberScope) -> void ! TaskError {
+    fiber.scope(fn[mut slot](mut s: FiberScope) -> void ! AnyError {
         if slot.take() is some(n) {
-            s.spawn_parallel(fn[own n]() -> void { inspect(n) })?    // 拒：own 捕获 gc Node 为 !Send
+            s.spawn_parallel(fn[own n]() -> void ! AnyError { inspect(n) })?    // 拒：own 捕获 gc Node 为 !Send
         }
     }).await?
     return

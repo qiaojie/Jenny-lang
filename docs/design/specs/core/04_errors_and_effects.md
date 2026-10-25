@@ -8,7 +8,7 @@
 > **新裁定落地**：Effect 推导 + 边界授予模型、签名移除 `effects [...]` 子句、标签集 11→6、E0204/E0503 合并、朴素 BoundsProver（2026-10-21，见 MEMORY.md）
 > **错误载荷限定平凡值**（2026-10-25，[错误载荷提案](../../../plan/error_payload_plain_value_proposal.md)）：载荷只能是 `TrivialCopy ∧ Send` 的值，`heap T` 载荷与 F4 载荷槽清零随之删除，错误类型不再 `GcTrace`。
 > **F 批次修订**（2026-10-22）：parent 链落地（§1.1/§2.2/§2.4，E0218 新立）、F4（载荷槽清零，2026-10-25 随 `heap T` 载荷删除）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md)，提案见 [`../../../review/error_parent_chain_proposal.md`](../../review/error_parent_chain_proposal.md)
-> **MVP 边界**：本卷只覆盖 Tier-1（≤8B 寄存器载荷）错误与原生轨道 effect 推导。错误 Tier-2/3、`ErrorTrace`、`dyn`/dylib 动态缝、`Sync` 与并发诊断、里氏契约（E0506–E0509）均为 deferred，本卷不引用、不预留语法。
+> **MVP 边界**：本卷只覆盖 Tier-1（≤8B 寄存器载荷）错误与原生轨道 effect 推导。错误 Tier-2/3、`ErrorTrace`（规则见 §2.5【vNext】）、`dyn`/dylib 动态缝、`Sync` 与并发诊断、里氏契约（E0506–E0509）均为 deferred，本卷不引用、不预留语法。
 
 ---
 
@@ -93,9 +93,33 @@ pub error IoError {
 1. **声明规则（`E0218_ERROR_PARENT_CHAIN_VIOLATION`，新立）**：变体至多一个名为 `parent` 的字段；`parent` 类型必须是 `AnyError` 或具名 `error`（字段名写死 `parent`，别的名字不成链、不享受节点布局）；兄弟标量超 8B 仍归 `E0217`；`parent` 缺 `own` 归 `E0211`；`parent: str` 归类型错误 + `E0203`。
 2. **所有权三条**：(a) `raise` 的 `parent:` 实参必须 `own`，移交后源绑定置 $\texttt{Moved}$；(b) `own parent` 解包（`if err is Rejected { reason, own parent }`；具名字段变体只能用字段模式解构，2026-10-25 D4）**消耗整枚外层错误**——外层兄弟标量随其析构，禁止「掏空 parent 留下活外层」（与 core/02 §3.3 结构性活位置禁令同一条）；(c) `drop_payload_fn` 对 parent 变体沿链递归析构（实现为迭代：沿 parent 指针逐层释放，防深链爆栈）。
 3. **`into_parent(own self) -> AnyError`**（编译器合成方法族新增）：**拆链的唯一合法通道**——消费外层错误，把节点内 16B parent 原样移进返回寄存器并释放节点壳（零额外指令），供中间层「拆掉自己这层壳、透传原因」（链可缩短，不单调增长）。只读看一层用 `is` 借用匹配；只读按值返回 parent 会复制载荷指针成双所有者，**不提供**。由编译器合成是因为节点布局为编译器私有知识，用户代码无合法途径进入节点。
-4. **`format()`**（2026-10-25 E3 改写）：沿链从外到内逐层输出该层的 `message()`，以 `": "` 连接（如 `下单失败: 连接超时`）；不可覆写。`ErrorTrace` 回归时由 `format_with_trace` 追加轨迹，与 parent 链正交（附录 B）。
+4. **`format()`**（2026-10-25 E3 改写）：沿链从外到内逐层输出该层的 `message()`，以 `": "` 连接（如 `下单失败: 连接超时`）；不可覆写。`format_with_trace` 另追加轨迹，与 parent 链正交（§2.5）。
 5. **effect**：节点分配只发生在构造节点变体的 `raise`（带 `parent:` 或字符串字段）一次，`AllocNative` 按推导事实出现在该 `raise` 的推导集，不进签名（§5.1 兼容）。
 6. ~~**GC 衔接（I2）**~~ **删除（2026-10-25）**：载荷限定平凡值后，错误类型（含 `parent` 链）不含托管引用，不满足 `GcTrace`。
+
+### 2.5 `ErrorTrace`：执行上下文内的因果轨迹【vNext】
+
+> 2026-10-25 定稿（[子任务错误与 `ErrorTrace` 提案](../../../plan/subtask_error_and_trace_proposal.md)，台账 ET-1）。MVP 编译器不实现；约束：错误值保持 16B 平凡值，轨迹不进错误值，内建机制对用户不透明。
+
+1. **存储**：每个执行上下文（纤程控制块；纤程外的代码用 OS 线程局部）持有 **K 层 × N 帧**的定长轨迹存储，目标值 K = 2、N = 16（待实测）；帧 8B `{ site: u32, kind_and_state: u32 }`——`site` 为编译期分配的源码位置序号，`kind` ∈ `RAISE` / `PROPAGATE` / `AWAIT_PROP` / `RERAISE` / `WRAP` / `SPAWN_JOIN` / `COMPLETION` / `RERAISE_STORED`，`state` 为挂起点编号（饱和到 1023）；不含地址，确定可复现。存储位置（内嵌或从载体的定长池取用）属实现；对用户无对象、无分配、无失败——池耗尽时该次轨迹标记为不可用，错误照常传播。
+2. **生命周期**：
+
+   | 事件 | 动作 |
+   | :--- | :--- |
+   | `raise` 新错误（不带 `parent`） | 当前层开始新轨迹，第 0 帧 `RAISE` 钉住（根因帧，S2-PATCH-11） |
+   | `?` / 函数以错误返回 | 追加 `PROPAGATE` |
+   | `.await?` 恢复分支 | 追加 `AWAIT_PROP`（带挂起点编号） |
+   | `catch err { … raise err }` 原样再抛 | 追加 `RERAISE`，轨迹延续 |
+   | `raise E.Y { parent: own err }` 包装 | 追加 `WRAP`，轨迹延续，根因帧不变 |
+   | `raise` 的错误不是本层正在处理的错误（存储后再抛） | 开始新轨迹，第 0 帧 `RERAISE_STORED` |
+   | `catch` 块正常结束 | 清空本层轨迹 |
+   | 帧数超过 N | 第 0 帧保留，其余环形覆盖最旧帧，记丢弃计数 |
+
+3. **嵌套**：进入 `catch` 块时正在处理的错误的轨迹冻结在当前层，块内新发生的错误使用下一层，块正常结束时弹出；嵌套深于 K 层时更深层错误的轨迹不可用，外层不受影响；
+4. **存储后再抛**：轨迹属于执行上下文、不随错误值移动；“是否本层正在处理的错误”只看语法——`raise` 的操作数是本层 `catch` 绑定的名字，或沿本 `catch` 块内局部绑定之间的 `own` 移交链得到的名字（12 号推演 D-1），即为原样再抛；移交到块外存储（字段、容器、`Result`）的不在链上；否则为存储后再抛，开始新轨迹并在诊断输出中标明；
+5. **跨纤程 / 跨线程**：见 next/02 §1.5（`SPAWN_JOIN` 复制子任务轨迹；`complete_err` 不携带轨迹，等待端以 `COMPLETION` 为根帧）；
+6. **读取**：编译器合成 `err.format_with_trace() -> String`，只在绑定 `err` 的 `catch` 块内读取该层轨迹，在别处调用等同 `format()`；进程以未处理错误结束、诊断事件与审计输出自动附带轨迹；不提供程序化遍历 API；
+7. **常开**：轨迹只在错误路径上写入，正常路径零成本，不分调试 / 发布两套语义。
 
 ---
 
@@ -326,7 +350,7 @@ res catch err {
 ## 附录 B：与 deferred 特性的接口（回归时的衔接承诺）
 
 - **错误 Tier-2/3**：回归时载荷仍限平凡值（§2.3），只放宽尺寸；原前置约束 S2-PATCH-2 中的槽位所有权与托管装箱随载荷限定不再需要；
-- **`ErrorTrace`（因果轨迹环）**：回归前置约束 = S2-PATCH-11（第 0 帧根因帧钉住、深度饱和语义）；`format_with_trace` 与调用栈查询 API 随其回归；与 parent 链（§2.4）正交，回归时两者在 `format()` 汇合打印；
+- **`ErrorTrace`（因果轨迹）**：2026-10-25 规则定稿于 §2.5（含 S2-PATCH-11 根因帧钉住与饱和语义）；调用栈程序化查询 API 不提供；与 parent 链（§2.4）正交，回归时两者在 `format()` 汇合打印；
 - **`Lock` 与并发诊断**（effect 标签 2026-10-25 由 `Sync` 更名，与特征 `Sync` 消歧）：回归时按三层架构接入——编译期持锁区间分析 + 锁序警告 → `DeterministicSim` 确定性调度枚举死锁反例 → 运行期等待图兜底，全层 `--ai-json` 结构化输出；`mask [Lock]` 的守卫零逃逸义务（旧 E0709）届时重审；
 - **动态缝（`dyn` / dylib / 宿主回调）**：effect 双通道裁定——静态可推导部分编译期闭合，动态缝走运行期强制（加载期 manifest 校验 + PAL mediation 点），不违反 L0 铁律；里氏契约诊断（E0506–E0509）随 `dyn` 回归重审；
 - **`gc T` 载荷与跨域传播**：`gc T` 入错误载荷（旧 Tier-1 4B 句柄）与跨堆域错误汇聚（S2-PATCH-8 / 旧 E0704）随 GC 计划（`gc_redesign_validation_plan.md`）回归，届时载荷 ABI 单列评审；

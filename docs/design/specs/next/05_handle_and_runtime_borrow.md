@@ -342,12 +342,13 @@ fn checkout_bad(h: handle Session) -> borrow Session ! HandleError {
 4. **跨线程共享的唯一合法出路**：`shared(mode) T`（原子 RC / 锁，按 Mode 裁定）通道——见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md) §5 与 next/03 §2.4「跨线程唯一合法路径」清单（04 推演 §2.7-4 兼容确认）。
 
 ```jenny
-// ❌ 反例 1：跨域投递 guard（E0704）
-async fn leak(h: handle Session) -> void {
-    val g: borrow Session = h.get() catch e { return }
-    ctx.spawn_parallel(new heap fn[own g]() -> void {      // 拒：BorrowGuard !Send，帧类型归纳失败
-        print(g.user_id)
-    })
+// ❌ 反例 1：跨线程借用 guard（E0704；2026-10-25 改写：原示例把 heap fn 传给接收 Fiber 的 SyncContext.spawn_parallel）
+async fn leak(h: handle Session) -> void ! AnyError {
+    val g: borrow Session = h.get()?
+    fiber.scope(fn[g](mut s: FiberScope) -> void ! AnyError {
+        s.spawn_parallel(fn[g]() -> void ! AnyError { print(g.user_id) })?   // 拒：只读借用捕获要求 Sync，borrow Session 为 ¬Sync
+    }).await?
+    return
 }
 
 // ❌ 反例 2：全局 static 持有 Handle（E0704 static 分流）
