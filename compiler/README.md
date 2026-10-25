@@ -29,13 +29,14 @@ compiler/GRAMMAR_CHECKLIST.md 【生成物】106 产生式 × 8 列实现状态
 
 ```
 compiler/src/
-├── jenny.ts               # CLI：grammar-sync / grammar-check / parse [--ai-json] [--allow-vnext]
-├── grammar/ebnf_sync.ts   # 真值源解析、一致性校验、三类生成物生成（手写，唯一直接读规范文本处）
+├── jenny.ts               # CLI：grammar-sync / grammar-check / diag-sync / diag-check / parse [--ai-json] [--allow-vnext]
+├── grammar/ebnf_sync.ts   # 文法真值源解析、一致性校验、三类生成物生成（手写）
+├── diagnostics/           # registry_sync.ts 解析诊断码注册表并校验引用（手写）；registry.gen.ts 【生成物】
 ├── frontend/              # 骨架：span / fence_extractor / lexer(ASI) / surface_ast / rd_parser(Pratt) / ast_printer / feature_gate
 ├── syntax/                # 可插拔特性目录：每特性一子目录，导出 SyntaxFeature（见 §3）
 │   ├── feature.ts         # SyntaxFeature 接口定义（手写）
 │   └── index.gen.ts       # 【生成物】注册表
-├── tests/                 # tests/{grammar,lexer,parser,c1_gate}/ 正反例语料驱动
+├── tests/                 # tests/{grammar,lexer,parser,c1_gate,naming,sema,diagnostics}/ 正反例语料驱动
 └── hir/ sema/ verify/ mir/ backend/   # C2+ 逐层落地（见立项计划 §4）
 ```
 
@@ -63,8 +64,10 @@ compiler/src/
 cd compiler
 node src/jenny.ts grammar-sync     # 规范 → 生成物（幂等）
 node src/jenny.ts grammar-check    # 只校验：EBNF↔关键字表↔算符表↔生成物↔注册表五方一致，漂移非零退出
+node src/jenny.ts diag-sync        # 诊断码注册表 next/08 → diagnostics/registry.gen.ts（幂等）
+node src/jenny.ts diag-check       # 只校验：注册表自洽 + 生成物 + 编译器全名 + 规范码与全名一致，问题非零退出
 node src/jenny.ts parse <file.jn|.jni> [--ai-json] [--allow-vnext]
-node tests/grammar/run_tests.ts    # 另有 lexer / parser / c1_gate 同构入口
+node tests/grammar/run_tests.ts    # 另有 lexer / parser / c1_gate / naming / sema / diagnostics 同构入口
 ```
 
 ## 5. 演进记录
