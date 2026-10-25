@@ -25,6 +25,8 @@
 
 视图谓词 $\text{IsView}(\tau)$（`str`、`[]T`、栈闭包、含视图字段的 struct）的完整规则见 `core/03_views_and_origin.md`；本卷仅在状态机中引用其冻结状态。
 
+**视图与四特征正交**（2026-10-25，[Send / Sync 补全提案](../../../../plan/send_sync_completion_proposal.md) Q5）：视图赋值按位复制，得到同源的新视图（`Origin` 不变，core/03 §2），不属于 $\text{TrivialCopy}$ / $\text{UniqueMove}$ / $\text{SharedValue}$；因此 `fn[copy v]` 不接受视图（`E0225_COPY_CAPTURE_NOT_COPYABLE`），捕获视图写借用捕获 `fn[v]`。
+
 ---
 
 ## 2. 参数传递三态（意图维度）
@@ -214,7 +216,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 **窄化锁（2026-10-22 F8 修订）**：`if p != null` / `guard p != null else` / `p?.` 在窄化区域（then 分支体 / guard 延续 / `?.` 链内）**锁住被窄化位置**——窄化期内对 `p` 的 `own` / `mut` / 重赋值报 `E0202`，机制与路径宿主锁同一条。
 
-**`own` 标记的消费型模式绑定**：`match` / `if is` / `guard is` 的载荷绑定可写 `own` 标记（如 `if err is E.Failed(own pkt)`），使绑定成为消费绑定（获得完整所有权，不受三禁忌约束）；合法前提是该位置的值本身可消费（如 `catch` 持有的错误值、`for own` 的消费容器），否则报 `E0211` 的绑定变体。**消费型 `own` 模式使被匹配值整体置 $\texttt{Moved}$**（2026-10-22 F3 修订）：`heap? T` 是唯一能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签、含 `SharedValue` 载荷的 enum）宿主必须整体 $\texttt{Moved}$，出口只析构新根。
+**`own` 标记的消费型模式绑定**：`match` / `if is` / `guard is` 的载荷绑定可写 `own` 标记（如 `if msg is Message.Data(own buf)`），使绑定成为消费绑定（获得完整所有权，不受三禁忌约束）；合法前提是该位置的值本身可消费（如本地拥有的值、`catch` 持有的错误值的 `parent`、`for own` 的消费容器），否则报 `E0211` 的绑定变体。**消费型 `own` 模式使被匹配值整体置 $\texttt{Moved}$**（2026-10-22 F3 修订）：`heap? T` 是唯一能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签、含 `SharedValue` 载荷的 enum）宿主必须整体 $\texttt{Moved}$，出口只析构新根。
 
 ### 4.4 for 迭代冻结公理（裁定落地，取代旧 E0215 特判脱糖）
 
@@ -246,7 +248,7 @@ for own node in own vec_of_boxes {
 ### 4.6 闭包捕获中的借用（栈闭包 `fn[...]`）
 
 - **零隐式捕获（`E0212`）**：闭包体引用的外层变量必须 100% 显式列在 `fn[...]` 捕获清单中；无清单的 `fn(...)` 强制零捕获；
-- **捕获即借用绑定**：`fn[v]` 中 `v` 为只读借用绑定（三禁忌适用）；`fn[mut w]` 为可变借用，要求 $\sigma(w) == \texttt{Alive}$ 且闭包存活期间 `w` 锁定；`fn[copy k]` 要求 $\text{TrivialCopy}(k) \lor \text{SharedValue}(k)$（S1-PATCH-12），结果是对 `k` 的独立拷贝，**不构成借用绑定**；
+- **捕获即借用绑定**：`fn[v]` 中 `v` 为只读借用绑定（三禁忌适用）；`fn[mut w]` 为可变借用，要求 $\sigma(w) == \texttt{Alive}$ 且闭包存活期间 `w` 锁定；`fn[copy k]` 要求 $\text{TrivialCopy}(k) \lor \text{SharedValue}(k)$（S1-PATCH-12；不满足——含视图——报 `E0225`），结果是对 `k` 的独立拷贝，**不构成借用绑定**；
 - **栈闭包禁逃逸（`E0205`）**：含借用捕获的闭包是栈绑定视图，不得 `return`、不得存入容器（详细规则见 03 卷）；
 - **嵌套接力**：内层闭包需要外层变量时，中间层必须在自己的 `[...]` 中显式接力；权限单调不增。
 

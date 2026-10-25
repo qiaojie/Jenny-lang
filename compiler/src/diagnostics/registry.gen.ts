@@ -38,7 +38,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0214", fullName: "E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP", level: "E", status: "现行" },
   { code: "E0215", fullName: "E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN", level: "E", status: "vnext" },
   { code: "E0216", fullName: "E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN", level: "E", status: "现行" },
-  { code: "E0217", fullName: "E0217_PAYLOAD_TIER_UNSUPPORTED", level: "E", status: "现行" },
+  { code: "E0217", fullName: "E0217_PAYLOAD_NOT_PLAIN", level: "E", status: "现行" },
   { code: "E0218", fullName: "E0218_ERROR_PARENT_CHAIN_VIOLATION", level: "E", status: "现行" },
   { code: "E0219", fullName: "E0219_DROP_HOOK_CONSUMES_SELF", level: "E", status: "现行" },
   { code: "E0220", fullName: "E0220_DIRECT_DROP_HOOK_CALL", level: "E", status: "现行" },
@@ -46,6 +46,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0222", fullName: "E0222_ASYNC_DROP_FORBIDDEN", level: "E", status: "vnext" },
   { code: "E0223", fullName: "E0223_OWN_REPEATED", level: "E", status: "现行" },
   { code: "E0224", fullName: "E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL", level: "E", status: "vnext" },
+  { code: "E0225", fullName: "E0225_COPY_CAPTURE_NOT_COPYABLE", level: "E", status: "现行" },
   { code: "E0301", fullName: "E0301_REDUNDANT_HANDLE_NULLABLE", level: "E", status: "现行" },
   { code: "E0302", fullName: "E0302_NULLABLE_DYN", level: "E", status: "现行" },
   { code: "E0303", fullName: "E0303_BRAND_OUTSIDE_BUMPARENA", level: "E", status: "现行" },
@@ -104,6 +105,7 @@ export const RETIRED_NAMES: Readonly<Record<string, string>> = {
   E0202_ARENA_INVALIDATION: "E0202",
   E0209_ARENA_PTR_ESCAPE: "E0209",
   E0209_LOCAL_ARENA_ESCAPE: "E0209",
+  E0217_PAYLOAD_TIER_UNSUPPORTED: "E0217",
 };
 
 export const PANIC_NAMES: readonly string[] = [

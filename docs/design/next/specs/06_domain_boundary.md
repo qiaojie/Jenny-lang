@@ -135,7 +135,7 @@ fn bad3(own h: heap SliceHolder) -> void {
 | 分配者 / 死亡触发 | 外部（C `malloc` / 第三方库 / OS API）；释放时机由外部约定 | 已裁定（core/00 §1） |
 | 可空表示 | 默认可空 vs `raw T?` 独立可空形式 | 🔬 待拍板（core/00 附录 B 第 5 条 (a)） |
 | 定名 | `raw T` 记号本身 | ✅ 已拍板（命名统一提案 2026-10-24，[`naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md)） |
-| 线程亲和 | 外部约定；`Send`/`Sync` 基例建议见 §B.4 | 🔬（基例部分） |
+| 线程亲和 | 外部约定；默认 `¬Send ∧ ¬Sync`（§B.4） | 🔬（豁免机制） |
 | 诊断构建 | 如需追踪只能走**地址键侧表** opt-in，且必须与正常对象头方案解耦 | 已裁定（core/00 §1 裁决要点 4） |
 
 ### B.2 `mask [Unsafe]` 义务（引用 core/04 §5.3，已裁定）
@@ -182,13 +182,11 @@ fn bad_escape(p: raw CBuf) -> raw u8 {
 
 **(c) C buffer 投影为视图走 `Origin = {Temp_ffi}`（已裁定骨架）**：外来缓冲投影为 `[]u8`/`str` 视图时，溯源根为 `Origin = {Temp_ffi}` 局部临时（core/03 附录 A，随 FFI 章节回归）——即该视图按局部临时溯源规则冻结与封锁，不得堆驻留、不得 `return` 给比调用点长寿的宿主。`CStr`（C 侧 NUL 结尾字符串）的 `Temp_ffi` 溯源细则 🔬 待拍板（core/00 附录 B 第 5 条 (b)）。
 
-### B.4 `Send`/`Sync` 基例建议（🔬）
+### B.4 `Send`/`Sync` 基例（默认判定 2026-10-25 拍板；豁免机制 🔬）
 
-core/00 附录 B 第 5 条 (d) 登记的建议（**未拍板**）：`raw T` 的 `Send`/`Sync` 结构归纳基例——**默认 `!Send` + 显式担保豁免**。理由：`raw T` 虽为 `TrivialCopy` 标量值，但指向的外来内存的线程亲和由外部约定，结构归纳（标量 ⇒ `Send`）会误判安全；默认 `!Send` 迫使跨线程传递外来指针必须显式担保。
+`raw T` 默认 `¬Send ∧ ¬Sync`（[next/02 §5.1](./02_concurrency_and_fiber.md) 判定表第 4 行；[Send / Sync 补全提案](../../../plan/send_sync_completion_proposal.md) Q4）。理由：`raw T` 虽为 `TrivialCopy` 标量值，但指向的外来内存的线程亲和由外部约定，按结构判为可发送会误判安全。
 
-该基例与 [`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md) F-02 的「显式否定标记优先于结构归纳」基例属**同一裁定通道**：F-02 为 `handle T`/`borrow T` 增设的否定基例落地后，`raw T` 自然挂入同一机制。🔬 待拍板（core/00 附录 B 第 5 条 (d) + next/tests/02 F-02）。
-
----
+🔬 待定：显式担保豁免机制（跨线程传递外来指针时由用户担保），随本卷 FFI 部分一并定义。
 
 ## 附录 A：待拍板清单（与 core/00 附录 B 双向可追）
 
@@ -204,7 +202,7 @@ core/00 附录 B 第 5 条 (d) 登记的建议（**未拍板**）：`raw T` 的 
 | 8 | §B.1 | `raw T` 可空表示（默认可空 vs `raw T?`；定名已拍板） | core/00 附录 B 第 5 条 (a) |
 | 9 | §B.3 (b) | Jenny 对象地址交给 C 侧的取址 API 形态与 `mask` 义务 | core/00 附录 B 第 5 条 |
 | 10 | §B.3 (c) | `CStr`/`Temp_ffi` 溯源细则 | core/00 附录 B 第 5 条 (b) |
-| 11 | §B.4 | `raw T` 的 `Send`/`Sync` 基例（默认 `!Send` + 显式担保豁免） | core/00 附录 B 第 5 条 (d) + next/tests/02 F-02 |
+| 11 | §B.4 | `raw T` 显式担保豁免机制（默认 `¬Send ∧ ¬Sync` 已于 2026-10-25 拍板） | core/00 附录 B 第 5 条 (d) + next/tests/02 F-02 |
 | 12 | Part B 全节 | FFI 白盒桥接 `E0505`/`E0510`、`bindgen-c`、`@repr(C)` 细则 | core/00 附录 B 第 5 条 (c) + surface/02 附录 B（**本卷显式不做**，随 FFI 专章） |
 
 ## 附录 B：本卷固化的已落锤裁定索引（非 🔬 部分溯源）

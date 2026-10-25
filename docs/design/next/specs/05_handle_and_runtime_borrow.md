@@ -58,7 +58,7 @@ core/00 §6 确立的动态借用轨道五条定位（Handle 语义、guard 首�
 - **`TrivialCopy`**：`val h2 = h` 合法，无 retain、无 `E0211`；副本间无任何词法关联——这是借用锁（§3）存在的根本原因（方案 §7.1 推论 2）。`TrivialCopy` 只规定按位复制，不承诺位模式永久不变或可被常量折叠（§1.2 的内部可变性例外）。
 - **内建空值**：`idx = -1` 表示 null，`gen` 在空值中无意义。`handle T` 自身包含空值，**不再另设 `handle? T` 作为句柄空值形式**；空值初始化显式写 `var h: handle Session = null`，不引入无初始化声明。
 - **无所有权、无析构**：句柄不拥有池槽位；`invalidate` 是显式操作（§2.2），句柄绑定的死亡不触发任何动作。
-- **可入 Tier-1 错误载荷**：8B `TrivialCopy` 满足 core/04 §2.2 载荷约束；跨域汇聚点对 `!Send` 载荷报 `E0704`（§8）。
+- **不可入错误载荷**（2026-10-25 错误载荷提案）：`handle T` 虽为 8B `TrivialCopy`，但域绑定、`¬Send`，不满足 core/04 §2.2 的载荷限定 `TrivialCopy ∧ Send`（`E0217`）；错误里放业务标识（如会话号），句柄留在调用方。
 
 ### 1.2 空值与失效值的观测等价、规范化与内部写回（C15）
 
@@ -346,9 +346,9 @@ fn checkout_bad(h: handle Session) -> borrow Session {
 
 ## 8. 线程规则：`!Send` 与跨线程出路（L0）
 
-> **本节验证状态**：C11 落锤；04 推演 §2.7 核验闭环（与 next/02 §5.1 结构归纳、next/03 §2.4 域亲和先例逐字同构）；`Send` 归纳基例缺口已登记于 core/00 附录 B 第 7 条（02 卷推演 F-02），不属本卷 🔬。
+> **本节验证状态**：C11 落锤；04 推演 §2.7 核验闭环（与 next/02 §5.1 结构归纳、next/03 §2.4 域亲和先例逐字同构）；`Send` 归纳基例缺口（02 卷推演 F-02）已于 2026-10-25 关闭（next/02 §5.1 判定表第 3 行）。
 
-1. **`handle T` 与 `borrow T` 均 `!Send`（且 `¬Sync`）**：借用计数非原子 + 池索引绑定私有域 ⟹ 跨线程发送即跨域 UAF（方案 §8.4-3 落锤）。`Send`/`Sync` 结构归纳的基例表新增一行即可承载（next/02 §5.1，显式否定基例缺口见 core/00 附录 B 第 7 条）。
+1. **`handle T` 与 `borrow T` 均 `!Send`（且 `¬Sync`）**：借用计数非原子 + 池索引绑定私有域 ⟹ 跨线程发送即跨域 UAF（方案 §8.4-3 落锤）。已列入 next/02 §5.1 判定表第 3 行（域绑定，2026-10-25）。
 2. **跨域投递静态拦截**：`spawn_parallel` 的 Send 约束在入口报 `E0704`；全局 `static` 仅允许常量或 `shared(mode) T`（next/02 §5.2 分流），持有 `handle T` 的全局 static 同样 `E0704`。
 3. **StrandSerial 迁移一致性**：`@tls static` 域局部、随域迁移（next/02 §2.1）；Handle 池同为域级 ⟹ 域随 Strand 迁移时池一并走，挂起帧内的 Handle/guard 不失效。WorkStealing 无线程私有域，由 `spawn_parallel` 入口静态拦截。
 4. **跨线程共享的唯一合法出路**：`shared(mode) T`（原子 RC / 锁，按 Mode 裁定）通道——见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md) §5 与 next/03 §2.4「跨线程唯一合法路径」清单（04 推演 §2.7-4 兼容确认）。

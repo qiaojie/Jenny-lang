@@ -1,6 +1,6 @@
 # 提案：错误载荷限定为平凡值
 
-> **状态**：**待拍板**（2026-10-25 起草；方向由用户提出：“规定 Error 里的载荷只能是 TrivialCopy 的，Error 的生命期管理也简单了，没有必要在 Error 里塞入复杂的对象”）。拍板前不改规范；裁定项见 §6。
+> **状态**：**已拍板并落地**（2026-10-25；拍板结论：Q1 限定条件为 `TrivialCopy ∧ Send`；Q2 `parent` 链保留为唯一例外；Q3 沿用 `E0217` 扩义并改名 `E0217_PAYLOAD_NOT_PLAIN`，旧名登记为退役名。起草时方向由用户提出：“规定 Error 里的载荷只能是 TrivialCopy 的，Error 的生命期管理也简单了，没有必要在 Error 里塞入复杂的对象”）。拍板前不改规范；裁定项见 §6。
 > **计划**：[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md) 阶段 1；消解 [Send / Sync 补全提案](./send_sync_completion_proposal.md) Q2。
 > **层级**：L0（MVP core/04 §2.2–§2.4 载荷所有权条款）。
 

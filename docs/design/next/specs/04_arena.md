@@ -409,7 +409,7 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 
 > **本节验证状态**：誊写自 core/00 §7.1（2026-10-22 落锤；第三轮第 14 条重申不变）；纤程迁移交互 🔬（附录第 10 条）。
 
-- **落锤条款（core/00 §7.1）**：托管堆域、`handle T` 池、**Arena 均 `!Send`**——计数非原子、池/域绑定线程；`arena T` 胖指针（含域私有 `ctrl`）、`BumpArena` 句柄一律不得跨线程；
+- **落锤条款（core/00 §7.1）**：托管堆域、`handle T` 池、**Arena 均 `!Send`**——计数非原子、池/域绑定线程；`arena T` 胖指针（含域私有 `ctrl`）、`BumpArena` 句柄一律不得跨线程；判定见 [next/02 §5.1](./02_concurrency_and_fiber.md) 判定表第 3 行（`¬Send ∧ ¬Sync`，2026-10-25）；
 - **非原子性依据（第三轮后加强）**：域级借用计数 `borrow_count` 为普通非原子指令（§4.2），与 `root_rc` 同款前提——跨线程发送即踩穿线程私有不变量；
 - **纤程迁移交互 🔬（附录第 10 条）**：`mut arena: BumpArena` 与胖指针跨 `.await`、纤程在 `StrandSerial` 域内迁移时与 next/02 `E0706` 族条款的覆盖关系，留待评审。
 

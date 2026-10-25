@@ -506,9 +506,9 @@ static void jn_gc_visit_slot(void** slot_addr) {
 
 **`String` 按位语义保留**：`String` 字段不是托管边（其 RC 堆母串在原生堆），`trace_fn` 不追踪 `String` 内部指针；对象无搬迁，`String` 的 16B 按位语义天然不受 GC 影响。
 
-**`pub error` 载荷中的 `gc T`**：错误值经 `raise`/`?` 以 `own` 语义冒泡（Tier-1 ≤ 8B 寄存器直传裸指针；更大载荷见 [`mvp/specs/core/04_errors_and_effects.md`](../../mvp/specs/core/04_errors_and_effects.md) 分层 ABI）。载荷内 `gc T` 遵循统一词法根纪律：`raise` 构造点建立词法根（影子槽 + `root_rc`），冒泡全程 `own` 易主（计数净零），`catch`/`match` 消费绑定死亡时正常 `release`。跨 Tier-2 scratch 槽位期间根登记的精确织入位置为 **`【待 dry-run 裁定】`**（阶段 1 场景 5 覆盖）。[^errorsyntax]
+**错误值不含托管引用**（2026-10-25 改写，[错误载荷提案](../../../plan/error_payload_plain_value_proposal.md)）：错误载荷限定为 `TrivialCopy ∧ Send` 的平凡值（core/04 §2.2），`gc T` 不能作载荷；带 `parent` 的错误经 `heap ErrorNode` 持有的也只是平凡载荷的链，因此错误类型**不满足 `GcTrace`**，无需冒泡词法根、catch 复合根登记或 `trace_fn` 穿透（原“`pub error` 载荷中的 `gc T`”与“parent 链衔接”两段作废；03 推演 F-4 / F-5、附录 B 第 12 条随之作废）。
 
-**parent 链衔接（2026-10-22 登记，对接 [`docs/plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §2/§5）**：含 `parent` 变体的错误类型经 `heap ErrorNode` 传递性持有 `AnyError`（其载荷可能是 `gc T`）→ 该错误类型 **`GcTrace` = true**；`catch` 持有的此类错误值按复合根登记（或等效追踪通道），`trace_fn` 穿透 `heap ErrorNode` 直至链尾（原生 `heap T` 节点走规则 2 的显式工作栈，严禁 C 栈递归）；`drop_payload_fn` 的沿链递归析构与追踪路径同构。`SlotBuf<gc U>`（MVP 新增白盒槽位缓冲）同为 GcTrace 复合体，按规则 5 遍历占用槽位。dry-run 场景 5 须扩展覆盖 parent 链。
+**`SlotBuf<gc U>`**（MVP 白盒槽位缓冲）是 `GcTrace` 复合体，按规则 5 遍历占用槽位。
 
 ---
 
@@ -632,13 +632,12 @@ while __slot < gc_obj.table.__slot_cap() {
 | 9 | §5.1 | `gc(weak)? T` 空位的具体编码（约束：零位宽膨胀） |
 | 10 | §6.1 | 收集水位线阈值与堆增长策略（禁止预设数值） |
 | 11 | §6.5 | 碎片率新风险：堆膨胀比 < 1.5× 目标值的实测裁定（阶段 2 指标 3；超标预案 = 可选 `^in(compact)` 域） |
-| 12 | §7 | 错误载荷 `gc T` 跨 Tier-2 scratch 槽位期间的根登记织入位置（场景 5） |
+| 12 | §7 | ~~错误载荷 `gc T` 跨 Tier-2 scratch 槽位期间的根登记织入位置~~ **作废（2026-10-25）**：错误载荷限定平凡值，不含 `gc T` |
 | 13 | §8.5 | `E0215` 只读放宽条款（词法根 + 容器只读前提下的借视图） |
-| 14 | §7 | parent 链错误值的复合根登记协议细节与 `heap ErrorNode` 追踪穿透（场景 5 扩展覆盖）；`SlotBuf<gc U>` 的 trace_fn 形态 |
+| 14 | §7 | `SlotBuf<gc U>` 的 trace_fn 形态（parent 链部分 2026-10-25 作废：错误值不含托管引用） |
 
 ---
 
 [^abi]: **原设计**：旧卷 §3.1 操作 2——按 `effects [AllocGC]` 传递闭包分三档传参 + "跨安全点零裸指针驻留铁律"。**改写理由**：① 可移动性已裁定放弃，地址恒定使裸指针跨安全点天然安全；② MVP core/04 已裁定 `effects` 不进签名（推导诊断事实），按签名副作用分档的前提不复存在。
 [^effects]: **原设计**：旧卷以显式 `effects [AllocGC]` 签名子句标注分配安全点。**改写理由**：MVP core/04 §4 裁定 `AllocGC` 降级为推导诊断事实、不进签名；安全点改由编译器对函数体的分配副作用推导闭包识别，语义等价。
 [^e0215]: **原设计**：旧卷 `E0215` 双条款（GC 搬迁悬垂 + 多别名绕过冻结）。**改写理由**：验证计划 §2.5 裁定——移动已不存在，搬迁条款删除；多别名条款与移动无关，对接 MVP core/02 §4.4 冻结公理与 core/03 §3.2 冻结完备性论证重新论证保留。
-[^errorsyntax]: **原设计**：旧卷示例使用 `expr!` 传播与 `none` 空值。**改写理由**：MVP surface/01 裁定传播后缀为 `expr?`，core/01 §6 裁定可空空值为 `null`；本卷全部示例按 MVP 语法重写。旧卷"错误载荷保持 4B 句柄"特例随统一 8B 裸指针删除。

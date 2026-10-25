@@ -1,6 +1,8 @@
 # 提案：Send / Sync 判定补全（vNext 成熟化 1A）
 
-> **状态**：**待拍板**（2026-10-25 起草）。拍板前不改规范；裁定项见 §7。
+> **状态**：**已拍板并落地**（2026-10-25）。
+>
+> **拍板结论**（用户 2026-10-25）：Q1 `ContainsManaged` 退役；Q2 由[错误载荷提案](./error_payload_plain_value_proposal.md)消解，`AnyError` 恒 `Send ∧ Sync`；Q3 不支持用户自定义“要求可发送闭包”的 API；Q4 `raw T` 默认 `¬Send ∧ ¬Sync`，豁免随阶段 4；Q5 `fn[copy v]` 捕获视图报 `E0225`。另：用户要求把“`Send` 是许可、交出方式由 `own` 决定”写进规范（next/02 §5.1 判定原则第 3 条）。
 > **计划**：[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md) 阶段 1 切片 1A。
 > **依据**：[02 并发推演](../design/next/tests/02_concurrency_dry_run.md) F-01 / F-02 / F-03 / F-15；[05 结构归纳全类型核查](../design/next/tests/05_structural_induction_coverage.md) SI-1、SI-1′、SI-2、SI-3、SI-4、SI-5、SI-9、SI-10、SI-11、SI-12、SI-14；core/00 附录 B 第 2、7 条。
 > **层级**：L0（跨线程 / 跨域拦截是静态硬保证，MVP Q2 裁定）。

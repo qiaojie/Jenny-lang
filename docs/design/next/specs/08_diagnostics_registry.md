@@ -59,7 +59,7 @@
 | `E0214` | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | E | 现行 | core/02 §3.2–§3.3 | 钩子外对结构性活位置单独 `own`（两档文案）（已实现） |
 | `E0215` | `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN` | E | vnext | next/03 §8 | 从 `gc T` 托管对象创建视图 |
 | `E0216` | `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` | E | 现行 | core/02 §2.3 | `heap T` 隐式脱壳传给 `: T` 形参 |
-| `E0217` | `E0217_PAYLOAD_TIER_UNSUPPORTED` | E | 现行 | core/04 §2.2 | 错误载荷超过 Tier-1 的 8B |
+| `E0217` | `E0217_PAYLOAD_NOT_PLAIN` | E | 现行 | core/04 §2.2、§2.3 | 错误载荷超过 Tier-1 的 8B，或不满足 `TrivialCopy ∧ Send`（2026-10-25 扩义，规范已落地，编译器待补） |
 | `E0218` | `E0218_ERROR_PARENT_CHAIN_VIOLATION` | E | 现行 | core/04 §2.4 | 错误变体 `parent` 字段声明违规 |
 | `E0219` | `E0219_DROP_HOOK_CONSUMES_SELF` | E | 现行 | core/02 §3.4 第 5 条 | 析构钩子体内整体消费或整体覆写 `self`（规范已落地，编译器待补） |
 | `E0220` | `E0220_DIRECT_DROP_HOOK_CALL` | E | 现行 | core/02 §3.4 第 4 条 | 直接调用析构钩子 `x.drop()`（规范已落地，编译器待补） |
@@ -67,6 +67,7 @@
 | `E0222` | `E0222_ASYNC_DROP_FORBIDDEN` | E | vnext | core/02 §3.4 第 7 条（随 `async fn` 文法） | 析构钩子为 `async` 或含 `.await`（规范已落地，编译器待补） |
 | `E0223` | `E0223_OWN_REPEATED` | E | 现行 | next/00 §1.3、附录 A `NewOperand` | `own` 连续叠用（已实现） |
 | `E0224` | `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL` | E | vnext | next/02 §4 规则 4.3 | `spawn_local` 实参不是闭包字面量（规范已落地，编译器待补） |
+| `E0225` | `E0225_COPY_CAPTURE_NOT_COPYABLE` | E | 现行 | core/02 §1、§4.6 | `fn[copy k]` 的 `k` 不满足 `TrivialCopy ∨ SharedValue`（含视图）（2026-10-25，规范已落地，编译器待补） |
 | `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 冗余可空（已实现） |
 | `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |
 | `E0303` | `E0303_BRAND_OUTSIDE_BUMPARENA` | E | 现行 | next/00 §1.7 | 品牌实参不在 `BumpArena<'a>` 位置（已实现） |
@@ -124,6 +125,7 @@
 | `E0202_ARENA_INVALIDATION` | `E0202` | 退役 | next/04 第五轮废止（`reset()` 移除）；同码现行名为 `VIEW_INVALIDATION` |
 | `E0209_ARENA_PTR_ESCAPE` | `E0209` | 退役 | next/04 第五轮废止 |
 | `E0209_LOCAL_ARENA_ESCAPE` | `E0209` | 退役 | next/04 / next/07 废止（local arena 蒸发） |
+| `E0217_PAYLOAD_TIER_UNSUPPORTED` | `E0217` | 退役 | 2026-10-25 错误载荷限定平凡值，判定扩义后改名为 `PAYLOAD_NOT_PLAIN` |
 
 ## 4. 运行期 panic 名
 

@@ -113,7 +113,7 @@
 | `W0302_NONCANONICAL_SHARED` | 警告 | `shared(readonly) T`、`shared Atomic<T>` 非规范形（提案 §4.2） | 写 `shared T` / `shared(atomic) T` |
 
 - **构造器参数表**的取值与顺序错误（`heap(weak) T`、`gc(mut) T`、`shared(weak, mutex) T`、`shared(mutex, rwlock) T`）在解析阶段报针对性 `E0105`：`weak` 只用于 `gc` / `shared` 且在 `shared` 中固定尾置。
-- **不在本节**：`shared` 的 `Send(T) ∧ ¬ContainsManaged(T)` 前提（next/02 §5.1）需要具名类型解析与谓词推导，随 C3 之后的类型检查器落地。（`heap gc T` 一类直接嵌套已由 §1.7.1 结构规则禁止。）
+- **不在本节**：`shared(mode) T` 的前提（next/02 §5.1 判定表第 7 行：按模式要求 `Send(T)` 或 `Send(T) ∧ Sync(T)`）需要具名类型解析与谓词推导，随 C3 之后的类型检查器落地。（`heap gc T` 一类直接嵌套已由 §1.7.1 结构规则禁止。）
 
 #### 1.7.1 构造器组合矩阵（2026-10-25 表面统一 S5，L1；编译器待补）
 
@@ -131,7 +131,7 @@
 | `arena` / `arena('a)` | ✅ | 🔬 next/04 §8.2 | ❌ | 🔬 | ❌ | ❌ | 🔬 |
 | `handle` | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ⚠️ `W0301`（`handle? T` 为 `E0301`） |
 | `borrow` / `borrow(mut)` | ✅ 只经 `get()` 或围栏 | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| `shared(m)` | ✅ 需 `Send ∧ ¬ContainsManaged` | ✅ 同左 | ❌ | 🔬 | ❌ | ❌ | ✅ 锁保护的可空槽位 |
+| `shared(m)` | ✅ 按模式需 `Send` / `Send ∧ Sync`（next/02 §5.1） | ✅ 同左 | ❌ | 🔬 | ❌ | ❌ | ✅ 锁保护的可空槽位 |
 | `shared(m, weak)` | ✅ 只经 `.weak()` | ✅ | ❌ | 🔬 | ❌ | ❌ | ✅ |
 
    附加约束沿用现行规则：`shared(atomic)` 的内层限原子可用标量；`gc` 的内层须可追踪；`arena('a)` 的品牌规则不变。
@@ -296,7 +296,7 @@ val desc = match ev {
 `match` / `if x is P` / `guard x is P else` 三处引入的解构绑定，其所有权语义**统一由 [core/02 §4.6 借用绑定演算](../../mvp/specs/core/02_ownership_and_borrowing.md) 规定**：
 
 - 默认（裸标识符 / `val` 标记）= **借用绑定**：类型不变、状态 `Borrowed(host)`、三禁忌（禁 `own` / 禁 `mut` / 禁逃逸），宿主在对应分支/表达式求值期间锁定；`TrivialCopy` 载荷按值拷贝绑定、`SharedValue` 载荷自动 retain（绑定为独立新值）；
-- **`own` 标记 = 消费型模式绑定**（如 `if err is E.Failed(own pkt)`）：获得完整所有权，合法前提是该位置的值本身可消费；
+- **`own` 标记 = 消费型模式绑定**（如 `if msg is Message.Data(own buf)`）：获得完整所有权，合法前提是该位置的值本身可消费；
 - `&&` 链中 `x is P(v) && v.field > 0`：左侧绑定向右侧传递（优先级表第 10 级）。
 
 ### 5.4 `if is` / `guard is`
@@ -320,7 +320,7 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 | 无 `[...]` | 零捕获纯函数 | 无 | `fn` / `heap fn` / `gc fn`（后两者 deferred） |
 | `fn[v](...)` / `fn[k = expr](...)` | 只读借用捕获 | `v` 在闭包存活期锁定为借用（[core/02 §4.6](../../mvp/specs/core/02_ownership_and_borrowing.md)） | 仅栈轨 `fn`（禁逃逸，`E0205`） |
 | `fn[mut w](...)` | 可变借用捕获 | 要求 `var w` 且 `σ(w) = Alive`，闭包存活期独占锁定 | 仅栈轨 `fn`（禁逃逸，`E0205`） |
-| `fn[copy k](...)` / `fn[copy alias = expr](...)` | 按值拷贝捕获，要求 `TrivialCopy(k) ∨ SharedValue(k)`（后者织入 `retain`，S1-PATCH-12） | 与外层彻底解耦，不构成借用绑定 | 全部轨道 |
+| `fn[copy k](...)` / `fn[copy alias = expr](...)` | 按值拷贝捕获，要求 `TrivialCopy(k) ∨ SharedValue(k)`（后者织入 `retain`，S1-PATCH-12）；不满足（含视图）报 `E0225` | 与外层彻底解耦，不构成借用绑定 | 全部轨道 |
 | `fn[own p](...)` (deferred) | 所有权移入捕获（要求 `UniqueMove` 或值结构体） | `p` 立即置 `Moved`；闭包销毁时级联 `drop` | `heap fn` / `arena fn`（🔬 闭包 × Arena 语义单独立项，命名提案 §4.5） |
 | `new gc fn[h](...)`，`h: gc T` (deferred) | **托管句柄拷贝捕获**：为 `h` acquire 一个新词法根（`root_rc` 语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)），闭包销毁时对称 release | 与外层句柄各自持有根 | 仅 `gc fn` |
 

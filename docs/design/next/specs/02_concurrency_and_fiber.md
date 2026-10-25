@@ -77,8 +77,8 @@
 
 1. 每个 `Fiber` 控制块内嵌独立的 16 槽位 `ErrorTrace`（Fiber-Local 隔离）；子状态机返回 `POLL_ERR` 唤醒父状态机 `.await?` 恢复分支时，追加带 `AWAIT_PROP` 类别与挂起点编号的 `TraceFrame`；跨协程 `join` 汇聚时执行 `stitch_from_child` 压入 `SPAWN_JOIN` 边界帧，异步错误因果栈保持连续。
 2. `TraceFrame.await_state` 位宽（10 bit，`0..1023`）与 `__state` 上界不一致：按 `min(state_idx, 1023)` **饱和存储**，且编译期对挂起点超过 1023 个的函数发出诊断（S3-PATCH-15）。
-3. **载荷搬迁（S3-PATCH-11）**：`SPAWN_JOIN` 嫁接点把子 Fiber 的 Tier-2 错误载荷从其槽位 `memcpy` 至父 Fiber 空闲槽并改写 `payload` 指针；子 Fiber 控制块在其错误被父 Fiber 消费（或完成搬迁）之前不得释放。
-4. **跨域载荷静态拦截（裁定 6 载荷条款）**：凡跨越 `JnGcHeapDomain` 的错误汇聚点（`join`/`.await?` 的 `SPAWN_JOIN` 嫁接、`CompletionSender.complete_err` 跨上下文投递、通道 `send` 携带的错误值），载荷类型 $\tau$ 若满足 $\text{ContainsManaged}(\tau)$（含 `gc T` / `gc(weak) T` / 含托管字段的聚合），**静态报 `E0704`**。拦截依据是**域亲和性**而非 GC 移动性：GC vNext 下 `gc T` 为 8B 裸指针、地址恒定，但对象头 `root_rc` 的免锁增减、`composite_roots` 双链表与弱引用侧表均为**域私有**结构，跨域读写即数据竞争与 UAF（见 [`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md) §1.4"域隔离不变"、§2）。
+3. **载荷随值传递（2026-10-25 改写）**：错误载荷限定为 ≤ 8B 的平凡值（[core/04 §2.2](../../mvp/specs/core/04_errors_and_effects.md)，[错误载荷提案](../../../plan/error_payload_plain_value_proposal.md)），随 16B 错误值按位复制，`SPAWN_JOIN` 嫁接点无载荷槽位需要搬迁；`parent` 链节点（`heap ErrorNode`）随错误值 `own` 移交。原 S3-PATCH-11 的 Tier-2 载荷 `memcpy` 搬迁条款作废（Tier-2 回归时载荷同样限平凡值，按值复制）。
+4. **跨域错误由类型规则保证（2026-10-25 改写）**：`AnyError` 与具名错误恒满足 `Send`（§5.1 判定表第 11 行）；跨域汇聚点（`join` / `.await?` 的 `SPAWN_JOIN` 嫁接、`CompletionSender.complete_err` 跨上下文投递、通道 `send` 携带的错误值）不再需要逐载荷拦截。原条款（按 `ContainsManaged(τ)` 拦截 `gc T` 载荷）的域亲和理由由载荷限定从结构上满足。
 
 > 【改写脚注】原设计：旧 07 卷 §1.2.4 仅规定轨迹嫁接，未规定载荷搬迁；旧推演（S3-GAP-11）发现跨纤程 Tier-2 载荷悬垂无拦截。／改写理由：S3-PATCH-11 + 裁定 6；拦截论证按 GC vNext 重写，不依赖"移动式 GC"。Tier-2 载荷本身的回归前置约束仍为 S2-PATCH-2（见 core/04 附录 B）。
 
@@ -97,7 +97,7 @@
 | `WorkStealing` | 多线程工作窃取池 | **worker 无线程私有托管域**——投递入口静态要求帧 `Send` 且推导集不含 `AllocGC`（S3-PATCH-2 方案 b：WorkStealing 只跑纯原生数据，零运行期成本） |
 | `DeterministicSim` | 内置虚拟单调时钟的确定性单步仿真队列（`@example` 编译期沙箱与确定性重放测试） | 语义上等价于单个 `ThreadPinned` 域 + 虚拟时钟；`shared(mode) T` 锁退化为无竞争快路径（争用即确定性报 `SyncError.DeadlockCycleDetected`）；推导集含 `IO`/`Net`/`FileSystem`/`Env`/`Process` 的函数静态禁止投递（S3-PATCH-5） |
 
-**同域不变式（L0）**：`ContainsManaged` 的局部状态只允许在**同一个** `JnGcHeapDomain` 内创建、挂起与恢复；跨域传递一律经 §5 的 `Send` 检查（S3-PATCH-1 第 4 条，将旧 GC 卷括注提升为正文不变式）。
+**同域不变式（L0）**：域绑定类型（§5.1 判定表第 3 行）及含有它们的局部状态只允许在**同一个** `JnGcHeapDomain` 内创建、挂起与恢复；跨域传递一律经 §5 的 `Send` 检查（S3-PATCH-1 第 4 条，将旧 GC 卷括注提升为正文不变式）。
 
 **全局 `static shared(mode) T` 初始化（S3-PATCH-6）**：`static` 的 `shared(mode) T` 经 `OsOnce` 语义懒初始化（首次访问线程安全）；全局 `static` **永不析构**（`T.drop` 不执行，`E0213` 对 `static` 不传递），文档与诊断须显式说明。
 
@@ -236,22 +236,47 @@ async fn consume(own pkt: heap Packet) -> void ! TaskError {
 
 跨线程/跨域数据竞争的拦截**保持编译期静态硬保证**，不下沉为运行期检查（MVP Q2 裁定）。特征 `Send`/`Sync` 的 trait 化表述与约束文法见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)，本卷定义其结构归纳规则（S3-PATCH-1 第 1 条——旧卷仅有结论、无规则）：
 
-### 5.1 结构归纳规则
+### 5.1 判定规则（2026-10-25 Send / Sync 补全提案拍板落地）
 
-$$
-\begin{aligned}
-&\text{Send}(\tau),\ \text{Sync}(\tau) \text{ 按结构归纳：}\\
-&\quad \tau \in \{\text{标量},\ \texttt{literal},\ \texttt{String},\ \texttt{shared(mode) U},\ \texttt{shared(mode, weak) U}\} \Rightarrow \text{Send} \land \text{Sync}\\
-&\quad \texttt{heap U}:\ \text{Send} \iff \text{Send}(U)\\
-&\quad \texttt{gc U},\ \texttt{gc(weak) U} \Rightarrow \lnot\text{Send} \land \lnot\text{Sync} \quad(\text{域亲和性，非移动性，见 §1.5})\\
-&\quad \text{聚合}(\tau_1,\dots,\tau_n):\ \text{Send} \iff \bigwedge_i \text{Send}(\tau_i)\ \ (\text{Sync 同理})\\
-&\quad \text{擦除类型}\ (\texttt{heap fn},\ \texttt{heap dyn\ Trait},\ \text{含捕获的 } \texttt{fn[...]}) \Rightarrow \text{默认 } \lnot\text{Send}
-\end{aligned}
-$$
+> 改写理由：原规则是正向枚举 + 默认落入“聚合”一路，漏判视图（[02 推演](../tests/02_concurrency_dry_run.md) F-01）与域绑定类型（F-02，[05 核查](../tests/05_structural_induction_coverage.md) SI-1′）；`Sync` 只写了“同理”；`shared` 基例与前提条文矛盾（SI-4）；`ContainsManaged` 无定义（SI-3）。现改为封闭判定，见 [Send / Sync 补全提案](../../../plan/send_sync_completion_proposal.md)。
 
-- **擦除类型放行条件**：仅当接收方签名显式声明 `Send` 约束、且**构造点**静态验证全部捕获项/具体类型满足 `Send` 时放行；`Send` 约束只作静态检查，不进字典传递的运行期描述符（与 [`./01_traits_and_generics.md`](./01_traits_and_generics.md) 的 `JnTypeDict` 约定一致）；
-- **`String` 为 `Send + Sync`**（不可变 + 原生 RC 原子增减，与 MVP 归 `SharedValue` 一致）；
-- **`shared(mode) T` 前提**：要求 `Send(T)` 且 `¬ContainsManaged(T)`；布局为原生堆单次紧凑分配 `[strong_rc:u32 | weak_rc:u32 | sync_word | T]`，100% 脱离托管堆；配套 `shared(mode, weak) T` 破除跨线程环引用。
+**判定原则**：
+
+1. **封闭**：下表对每一类类型构造给出 `Send` 与 `Sync` 的规则；新增类型构造必须同批补行。实现遇到无规则的构造报内部错误（规范缺口），不得按任何一路默认放行。
+2. **三个否定来源**，优先于一切结构归纳：
+   - **视图**：$\text{IsView}(\tau) \Rightarrow \lnot\text{Send}(\tau) \land \lnot\text{Sync}(\tau)$。视图无 retain，离开源所在的帧即悬垂；同域内借给子任务走 `fiber.scope` / `spawn_local` 的既有协议（§4）。
+   - **域绑定**：值的有效性依赖所属堆域里的非原子结构（对象头计数、池、控制块、复合根链表），内建名单见下表第 3 行。
+   - **外来指针**：`raw U` 默认否定；显式担保豁免的机制随 FFI 专章定义（[`./06_domain_boundary.md`](./06_domain_boundary.md) §B.4）。
+3. **`Send` 是许可，不是传递方式**：`Send(τ)` 只回答“`τ` 的值能否交给另一个域”。怎么交由执行点的参数模式决定：内建投递入口一律接收 `own`，于是按值的特征走 core/02 的 `own` 规则——`UniqueMove` 是所有权移交（发送方绑定置 `Moved`，堆对象不搬、不拷贝，只交出指针）；`TrivialCopy` 按位复制；`SharedValue` 是零计数移动。发送方想保留一份时先赋值得到副本（`String` / `shared` 为原子 retain），再 `own` 交出副本。没有隐式深拷贝。交出之后两个线程之间仍然共享的部分（`String` 母串、`shared` 块）必须线程安全，这正是下表把 `String` / `shared` 判为可发送、把 `gc` 判为不可发送的依据。
+4. **`Sync` 的含义**：$\text{Sync}(\tau)$ 指同一个 `τ` 值可以被多个线程**同时只读访问**。Jenny 没有共享引用，`Sync` 只在语言自己让多个线程共享同一个值的位置被要求：`shared(readonly)` / `shared(rwlock)` 的载荷（下表第 7 行）与全局 `static` 常量。`Send` 与 `Sync` 分别判定，互不蕴含。
+
+**判定表**：
+
+| # | 类型构造 | `Send` | `Sync` |
+| :-: | :--- | :--- | :--- |
+| 1 | 标量、`bool`、`char`、`literal`、`String` | 是 | 是（`String` 的前提：`0b01` 态 RC 原子增减，[core/01 §3.2](../../mvp/specs/core/01_types.md)） |
+| 2 | 视图：`str`、`[]T`、`fn(A) -> B`（栈接口与栈闭包）、`dyn Trait` / `mut dyn Trait`（栈胖指针）、含视图字段或载荷的聚合 | 否 | 否 |
+| 3 | 域绑定：`gc U`、`gc? U`、`gc(weak) U`、`gc fn`、`gc dyn Trait`、`handle U`、`borrow U`、`borrow(mut) U`、`arena U`、`arena('a) U`、`BumpArena`、`BumpArena<'a>` | 否 | 否 |
+| 4 | `raw U` | 否（默认；豁免机制见 next/06 §B.4） | 否 |
+| 5 | `heap U`、`heap? U` | $\iff \text{Send}(U)$ | $\iff \text{Sync}(U)$ |
+| 6 | 聚合与和类型：struct、元组、`[N]T`、enum、`T?`、`T ! E`、具名 `error` | 全部字段 / 元素 / 变体载荷均 `Send` | 全部均 `Sync` |
+| 7 | `shared(readonly) U`、`shared(rwlock) U` 及其 `weak` | $\iff \text{Send}(U) \land \text{Sync}(U)$ | 同左 |
+| 7′ | `shared(mutex) U` 及其 `weak` | $\iff \text{Send}(U)$ | 同左 |
+| 7″ | `shared(atomic) U` | 是（`U` 限原子可用标量，[next/00 §1.7.1](./00_syntax_and_control_flow.md)） | 是 |
+| 8 | 标准库白盒容器：`Vec<T>`、`SlotBuf<T>`、`VecDeque<T>`、`HashMap<K, V>`、`LruCache<K, V>` | 按类型实参：`Send(T)`（`HashMap` / `LruCache` 为 `Send(K) ∧ Send(V)`）；内部缓冲指针不参与判定 | 按类型实参的 `Sync` |
+| 9 | 擦除类型：`heap fn(A) -> B`、`heap dyn Trait` | 默认否；在内建投递入口的构造点逐个检查捕获项 / 具体类型，全部 `Send` 则放行 | 否（独占值，不被共享） |
+| 10 | `Fiber<T ! E>` | $\iff \text{Send}(\texttt{<Fn>\_Frame})$，帧类型按第 6 行归纳其活跃变量 | 否 |
+| 11 | `AnyError` | 是：错误载荷限定 `TrivialCopy ∧ Send`（[core/04 §2.2](../../mvp/specs/core/04_errors_and_effects.md)），`parent` 节点为 `heap ErrorNode`，按第 5 行随载荷可发送 | 是 |
+| 12 | 泛型形参 `T` | 定义处只有声明了 `T: Send` 约束才可当作满足；实例化处检查 | 同左（`T: Sync`） |
+| 13 | `FiberScope` | 不可持有（§4 规则 2），不出现在跨域位置 | — |
+| 14 | `CancelToken`、`CompletionSender`、`CompletionFuture` | 待定（缺陷台账 SI-13，成熟化计划阶段 3） | 待定 |
+
+**约束与静态执行点**：
+
+- **内建投递入口是静态执行点**：`spawn_parallel`（§2.3 / §4）、通道 `send`、`complete_ok` / `complete_err`、跨域错误汇聚点（§1.5）。编译器在这些位置检查实参（及擦除类型的构造点）满足 `Send`，不满足报 **`E0704`**。
+- **`Send` / `Sync` 作泛型约束**：`<T: Send>` / `<T: Sync>` 是内建标记特征，由编译器按本表推导，用户不能实现或否定（[`./01_traits_and_generics.md`](./01_traits_and_generics.md) §1）；用户可借此写“接收可跨线程数据”的泛型 API（`fn post<T: Send>(own msg: T)`）。违反报在实例化点。
+- **不支持**用户自定义“要求可发送闭包”的 API（函数接口类型上无约束文法）；跨线程派发闭包只经内建入口（提案 Q3，2026-10-25）。
+- **`ContainsManaged` 退役**（提案 Q1，2026-10-25）：原以 `¬ContainsManaged` 表达的前提（`shared` 载荷、全局 `static`、跨域错误载荷）一律改写为本表的 `Send` / `Sync` 条件——新规则下二者重合，且原谓词按字面漏掉 `handle` / `arena`。
 
 ### 5.2 `E0704` 跨域条款与 `static` 分流（裁定 4，L0）
 
@@ -261,7 +286,7 @@ $$
 
 | 声明 | 允许内容 | 违者 |
 | :--- | :--- | :--- |
-| 全局共享 `static` | 仅允许**常量**（编译期可求值、无运行期初始化副作用）或 `shared(mode) T`（且 `T: Send`、`¬ContainsManaged(T)`）；懒初始化与永不析构见 §2.1 | `E0704` |
+| 全局共享 `static` | 仅允许**常量**（编译期可求值、无运行期初始化副作用）或满足 §5.1 判定表第 7 行的 `shared(mode) T`（即 `Send(shared(mode) T)`）；懒初始化与永不析构见 §2.1 | `E0704` |
 | 线程/域私有 `@tls static` | 允许含 `gc T` 的托管对象——实例随 `JnGcHeapDomain` 一份（**域局部**，非 OS 线程局部，随 Strand 迁移）；`@tls static` 根按 GC vNext 置 `JN_GC_RC_IMMORTAL` | 缺 `@tls` 而含托管/可变非 `shared(mode) T` 状态 → `E0704` |
 
 > 【改写脚注】原设计：旧 07 卷 §3 表将 `E0704` 触发条件写为"跨 `WorkStealing` 线程发送"。／改写理由：S3-GAP-1——合法与否取决于收发双方堆域是否同一，按种类书写留下 `ThreadPinned`↔`ThreadPinned` 的跨域 UAF 空洞；裁定 4 将 `static` 分流提升为显式条款。
