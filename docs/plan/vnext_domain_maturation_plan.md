@@ -122,7 +122,7 @@ GC 验证计划阶段 2 的 C99 原型三指标、arena 检查消除率、对象
 | 阶段 | 状态 |
 | :--- | :--- |
 | 0 台账与清障 | 完成（2026-10-25）：台账建立；审计 🔴-2、🟠-15、🟠-14 前半修复，🟠-7 核销 |
-| 1 基础层 | 下一步 |
+| 1 基础层 | 进行中：1B 完成（[05 号核查](../design/next/tests/05_structural_induction_coverage.md)）；1A 提案待拍板（[`send_sync_completion_proposal.md`](./send_sync_completion_proposal.md)）；1C / 1D 待起草 |
 | 2a gc | 未开始 |
 | 2b handle | 未开始 |
 | 3 arena / new stack / shared | 未开始 |
