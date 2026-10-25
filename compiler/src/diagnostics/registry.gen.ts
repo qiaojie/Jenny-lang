@@ -65,6 +65,8 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0316", fullName: "E0316_NAME_SHADOWS_OUTER_NAME", level: "E", status: "现行" },
   { code: "E0317", fullName: "E0317_DUPLICATE_NAME", level: "E", status: "现行" },
   { code: "E0318", fullName: "E0318_GENERIC_ARGS_ON_MODULE", level: "E", status: "现行" },
+  { code: "E0319", fullName: "E0319_PATTERN_SHAPE_MISMATCH", level: "E", status: "现行" },
+  { code: "E0320", fullName: "E0320_REFUTABLE_PATTERN_IN_VAL", level: "E", status: "现行" },
   { code: "E0501", fullName: "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE", level: "E", status: "现行" },
   { code: "E0502", fullName: "E0502_CIRCULAR_DEPENDENCY", level: "E", status: "现行" },
   { code: "E0504", fullName: "E0504_UNEXPORTED_MODULE", level: "E", status: "现行" },

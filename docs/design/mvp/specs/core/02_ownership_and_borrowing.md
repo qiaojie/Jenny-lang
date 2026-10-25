@@ -16,8 +16,8 @@
 
 | 特征 | 定义 | 典型成员 |
 | :--- | :--- | :--- |
-| $\text{TrivialCopy}(\tau)$ | 纯位模式，按位拷贝即语义拷贝，无析构义务 | 标量、`bool`、定长数组 `[N]i64`、纯标量 struct |
-| $\text{UniqueMove}(\tau)$ | 含唯一所有权资源，移动必须显式 `own`，赋值即转移 | `heap U`、`Vec<T>`、`StringBuf`、含 `heap U` 字段的 struct |
+| $\text{TrivialCopy}(\tau)$ | 纯位模式，按位拷贝即语义拷贝，无析构义务（且未定义 `drop` 钩子） | 标量、`bool`、定长数组 `[N]i64`、纯标量 struct |
+| $\text{UniqueMove}(\tau)$ | 含唯一所有权资源，**或定义了 `drop` 钩子**（2026-10-25，即使字段全是标量：按位复制会让钩子执行两次），移动必须显式 `own`，赋值即转移 | `heap U`、`Vec<T>`、`StringBuf`、含 `heap U` 字段的 struct |
 | $\text{SharedValue}(\tau)$ | 赋值自动 `retain` 共享拷贝（零 `E0211` 报错），`own` 为零计数移动 | **`String`（S1-PATCH-12 裁定归此类）**；`gc T`、`shared(mode) T` deferred |
 | $\text{NeedsDrop}(\tau)$ | $\text{UniqueMove}(\tau) \lor \text{SharedValue}(\tau) \lor$ 定义了 `pub fn drop(own self)` | 上两类的并集加自定义 drop |
 
@@ -144,7 +144,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 **判据**：禁止的不是「从活对象移出」，而是「**移出后在类型层面留下不可表示的空洞**」。按活性界定方式，位置分三类：
 
-1. **结构性活位置**（struct 字段、元组组件、`[N]T` 元素）：活性无条件跟随宿主，无哨兵可划，空洞不可表示 → **禁止单独 `own`**，违者报 `E0214`（两档文案见 §3.2）。豁免：(a) 宿主正在死亡——`drop` 体内 `own self.f`；(b) 宿主整体 $\texttt{Moved}$ 后的载荷/元素 drain（`for own`、消费型模式按 §4.3）。**本禁令只约束 `UniqueMove` 位置**——`SharedValue` 字段读取是 retain 拷贝，无移出问题（为 vNext `gc T` 衔接预留）。
+1. **结构性活位置**（struct 字段、元组组件、`[N]T` 元素）：活性无条件跟随宿主，无哨兵可划，空洞不可表示 → **禁止单独 `own`**，违者报 `E0214`（宿主独占时；`own` 的操作数路径经过 `gc` 引用等共享宿主时改报 `E0208`，2026-10-25 所有权细则提案 D2）（两档文案见 §3.2）。豁免：(a) 宿主正在死亡——`drop` 体内 `own self.f`；(b) 宿主整体 $\texttt{Moved}$ 后的载荷/元素 drain（`for own`、消费型模式按 §4.3）。**本禁令只约束 `UniqueMove` 位置**——`SharedValue` 字段读取是 retain 拷贝，无移出问题（为 vNext `gc T` 衔接预留）。
 2. **空位可表示位置**（`heap? T` 字段/元素、`Option`）：`null` 即合法空洞，`.take()` / 写 `null` 合法。
 3. **外置活性边界位置**（`Vec` 的 `[0,len)`）：槽位活性由外置哨兵 `len` 界定（`[0,len)` 活 / `[len,cap)` 死区），`pop` 等收缩边界的操作合法腾空——**这不是 `Vec` 的语法豁免，而是分层**：`Vec` 属 `std.core` 白盒底座，内部用表面层之下的原语（`std.mem` 裸槽位读写 + `mask [Unsafe]` 证明义务）实现，检查器对白盒层不做表面所有权逐行验证（其正确性由契约 + 推演保证）。用户层同等能力通道 = `SlotBuf<T>`（surface/03 §3）：表面层无「从活位置移出」的语法通道，但可用白盒槽位自建内联栈/freelist/对象池。
 
@@ -243,12 +243,14 @@ for own node in own vec_of_boxes {
 // 循环后 vec_of_boxes 为 Moved
 ```
 
+**两处 `own` 同时出现或同时省略**（2026-10-25，[所有权细则提案](../../../../plan/ownership_details_proposal.md) D1）：`for own x in c`（从借用的容器取走元素，调用方之后析构 `c` 即二次释放）与 `for x in own c`（消费容器却借用元素）都报 `E0211`（绑定变体），fix_recipe 给出“两处都写 `own`”与“两处都不写”两种改法；双绑定（`for i, x in c.enumerate()`）只有最后一个绑定可以带 `own`，下标恒为按值绑定。
+
 `for own x in own c` 要求 $\sigma(c) == \texttt{Alive}$，循环后 $c$ 置 $\texttt{Moved}$；元素按槽位顺序逐一移交，提前 `break`/`return` 时剩余元素随容器残骸按 RAII 规则析构。
 
 ### 4.6 闭包捕获中的借用（栈闭包 `fn[...]`）
 
 - **零隐式捕获（`E0212`）**：闭包体引用的外层变量必须 100% 显式列在 `fn[...]` 捕获清单中；无清单的 `fn(...)` 强制零捕获；
-- **捕获即借用绑定**：`fn[v]` 中 `v` 为只读借用绑定（三禁忌适用）；`fn[mut w]` 为可变借用，要求 $\sigma(w) == \texttt{Alive}$ 且闭包存活期间 `w` 锁定；`fn[copy k]` 要求 $\text{TrivialCopy}(k) \lor \text{SharedValue}(k)$（S1-PATCH-12；不满足——含视图——报 `E0225`），结果是对 `k` 的独立拷贝，**不构成借用绑定**；
+- **捕获即借用绑定**：`fn[v]` 中 `v` 为只读借用绑定（三禁忌适用）；`fn[mut w]` 为可变借用，要求 $\sigma(w) == \texttt{Alive}$ 且闭包存活期间 `w` 锁定；`fn[copy k]` 要求 $\text{TrivialCopy}(k) \lor \text{SharedValue}(k)$（S1-PATCH-12；不满足——含视图——报 `E0225`），结果是对 `k` 的独立拷贝，**不构成借用绑定**； 只读借用捕获的初始化器是右值时（`fn[k = make_config()]`），闭包借用的是语句级临时对象，core/03 §3.4 直接适用：闭包活过本语句即报 `E0207`，改写为 `fn[copy k = …]` 或先绑定（2026-10-25 D6）；
 - **栈闭包禁逃逸（`E0205`）**：含借用捕获的闭包是栈绑定视图，不得 `return`、不得存入容器（详细规则见 03 卷）；
 - **嵌套接力**：内层闭包需要外层变量时，中间层必须在自己的 `[...]` 中显式接力；权限单调不增。
 

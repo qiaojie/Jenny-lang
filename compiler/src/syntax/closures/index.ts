@@ -83,11 +83,11 @@ export const feature: SyntaxFeature = {
       nodeKind: "CaptureItem",
       matches: (n) => {
         const mode = (n as { mode: string | null }).mode;
-        return mode === "own" || mode === "copy";
+        return mode === "own"; // copy 捕获属 MVP（core/02 §4.6；2026-10-25 所有权细则提案 D3）
       },
       production: "CaptureItem",
-      reason: "`own` / `copy` 捕获 deferred（§6.1 脚注，附录 B.3）",
-      fixRecipe: "MVP 替代：默认借用捕获（`fn[x]`）或 `mut` 捕获",
+      reason: "`own` 捕获 deferred（随 `heap fn`，next/00 §6.1、附录 B.3）",
+      fixRecipe: "MVP 替代：默认借用捕获（`fn[x]`）、`mut` 捕获或 `copy` 捕获",
     },
   ],
   corpusDir: "tests/parser/corpus",

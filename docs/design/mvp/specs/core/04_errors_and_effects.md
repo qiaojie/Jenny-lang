@@ -84,7 +84,7 @@ pub error IoError {
 错误包装的标准形态：`raise OrderError.Rejected { reason: code, parent: own err }`。链是**独占树**——当前错误值为唯一根，parent 先于新错误存在故循环构造不出——与 core/02 独占模型同构，**不需要托管**。
 
 1. **声明规则（`E0218_ERROR_PARENT_CHAIN_VIOLATION`，新立）**：变体至多一个名为 `parent` 的字段；`parent` 类型必须是 `AnyError` 或具名 `error`（字段名写死 `parent`，别的名字不成链、不享受节点布局）；兄弟标量超 8B 仍归 `E0217`；`parent` 缺 `own` 归 `E0211`；`parent: str` 归类型错误 + `E0203`。
-2. **所有权三条**：(a) `raise` 的 `parent:` 实参必须 `own`，移交后源绑定置 $\texttt{Moved}$；(b) `own parent` 解包（`if err is Rejected(reason, own parent)`）**消耗整枚外层错误**——外层兄弟标量随其析构，禁止「掏空 parent 留下活外层」（与 core/02 §3.3 结构性活位置禁令同一条）；(c) `drop_payload_fn` 对 parent 变体沿链递归析构（实现为迭代：沿 parent 指针逐层释放，防深链爆栈）。
+2. **所有权三条**：(a) `raise` 的 `parent:` 实参必须 `own`，移交后源绑定置 $\texttt{Moved}$；(b) `own parent` 解包（`if err is Rejected { reason, own parent }`；具名字段变体只能用字段模式解构，2026-10-25 D4）**消耗整枚外层错误**——外层兄弟标量随其析构，禁止「掏空 parent 留下活外层」（与 core/02 §3.3 结构性活位置禁令同一条）；(c) `drop_payload_fn` 对 parent 变体沿链递归析构（实现为迭代：沿 parent 指针逐层释放，防深链爆栈）。
 3. **`into_parent(own self) -> AnyError`**（编译器合成方法族新增）：**拆链的唯一合法通道**——消费外层错误，把节点内 16B parent 原样移进返回寄存器并释放节点壳（零额外指令），供中间层「拆掉自己这层壳、透传原因」（链可缩短，不单调增长）。只读看一层用 `is` 借用匹配；只读按值返回 parent 会复制载荷指针成双所有者，**不提供**。由编译器合成是因为节点布局为编译器私有知识，用户代码无合法途径进入节点。
 4. **`format()`**：沿链从外到内打印每层变体名 + 标量；空槽按「载荷已取」渲染（§2.3）；文案细节留 C4 实现时定。`ErrorTrace` 回归时与 parent 链在 `format()` 汇合打印，两者正交（附录 B）。
 5. **effect**：节点分配只发生在显式 `raise ... parent:` 一次，`AllocNative` 按推导事实出现在该 `raise` 的推导集，不进签名（§5.1 兼容）。
@@ -259,7 +259,7 @@ fn place(o: Order) -> Receipt ! OrderError {
     return r
 }
 res catch err {
-    if err is OrderError.Rejected(code, own parent) {              // 消耗整枚外层
+    if err is OrderError.Rejected { reason: code, own parent } {   // 消耗整枚外层
         log(parent.format())                                       // parent: AnyError，可再 is 匹配
     }
 }

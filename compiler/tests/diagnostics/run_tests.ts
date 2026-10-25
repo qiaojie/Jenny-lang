@@ -41,8 +41,8 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：78 码（退役 3），6 别名，4 panic 名", () => {
-  assert.equal(reg.diagnostics.length, 78);
+test("统计：80 码（退役 3），6 别名，4 panic 名", () => {
+  assert.equal(reg.diagnostics.length, 80);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
   assert.equal(reg.aliases.length, 6);
   assert.equal(reg.panics.length, 4);
@@ -50,7 +50,7 @@ test("统计：78 码（退役 3），6 别名，4 panic 名", () => {
 
 test("生成物与注册表一致，且可被编译器导入", () => {
   assert.equal(readFileSync(join(root, "compiler/src/diagnostics/registry.gen.ts"), "utf8"), generateRegistryTs(reg));
-  assert.equal(DIAGNOSTICS.length, 78);
+  assert.equal(DIAGNOSTICS.length, 80);
   assert.equal(VARIANT_NAMES.E0105_JN_PARSE_ERROR, "E0105");
 });
 

@@ -52,11 +52,11 @@
 | `E0204` | `E0204_EFFECT_GRANT_VIOLATION` | E | 现行 | core/04 §5.1 | 效果推导集超出模块授予（合并旧 `E0503`） |
 | `E0205` | `E0205_STACK_CLOSURE_ESCAPE` | E | 现行 | core/03 §3.5 | 含借用捕获的栈闭包逃逸（`return`、存入、`fn` 形参被存储） |
 | `E0207` | `E0207_LOCAL_VIEW_RETURN_ESCAPE` | E | 现行 | core/03 §3.3 | 返回 Origin 不满足分层溯源规则的视图 |
-| `E0208` | `E0208_MOVE_OUT_OF_SHARED_GC` | E | vnext | next/03 §9 第 5 条 | 对 `gc T` 内部的 `heap U` 字段执行 `own` 移出（与 `E0214` 覆盖面重叠，界定待审计第 4 批） |
-| `E0211` | `E0211_IMPLICIT_MOVE_FORBIDDEN` | E | 现行 | core/02 §3.1 第 5 条 | `UniqueMove` 值无 `own` 的隐式移动（已实现） |
+| `E0208` | `E0208_MOVE_OUT_OF_SHARED_GC` | E | vnext | next/03 §9 第 5 条 | `own` 的操作数路径经过 `gc` 引用（共享宿主），单独移出任何字段；宿主独占时归 `E0214`（2026-10-25 界定） |
+| `E0211` | `E0211_IMPLICIT_MOVE_FORBIDDEN` | E | 现行 | core/02 §3.1 第 5 条 | `UniqueMove` 值无 `own` 的隐式移动；绑定变体：借用绑定或借用来源交出所有权，含 `for` 两处 `own` 不配对（2026-10-25 补，编译器待补）（主体已实现） |
 | `E0212` | `E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN` | E | 现行 | core/02 §4.6、next/00 §6.1 | 闭包体引用未列入捕获清单的外层变量 |
 | `E0213` | `E0213_FINALIZER_SIDE_EFFECT_FORBIDDEN` | E | 待重定 | core/04 附录 B、next/03 §4 | `drop` / 终结期副作用禁区（禁终结期 `AllocGC` 重入），随并发 / `gc T` 回归重定（next/02 附录 B-5） |
-| `E0214` | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | E | 现行 | core/02 §3.2–§3.3 | 钩子外对结构性活位置单独 `own`（两档文案）（已实现） |
+| `E0214` | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | E | 现行 | core/02 §3.2–§3.3 | 钩子外对**独占宿主**的结构性活位置单独 `own`（两档文案）；经 `gc` 路径的归 `E0208`（已实现） |
 | `E0215` | `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN` | E | vnext | next/03 §8 | 从 `gc T` 托管对象创建视图 |
 | `E0216` | `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` | E | 现行 | core/02 §2.3 | `heap T` 隐式脱壳传给 `: T` 形参 |
 | `E0217` | `E0217_PAYLOAD_NOT_PLAIN` | E | 现行 | core/04 §2.2、§2.3 | 错误载荷超过 Tier-1 的 8B，或不满足 `TrivialCopy ∧ Send`（2026-10-25 扩义，规范已落地，编译器待补） |
@@ -86,6 +86,8 @@
 | `E0316` | `E0316_NAME_SHADOWS_OUTER_NAME` | E | 现行 | surface/02 §7 第 3 条 | 内层名字与可见的外层名字同名（已实现） |
 | `E0317` | `E0317_DUPLICATE_NAME` | E | 现行 | surface/02 §7 第 3 条 | 同一作用域内模块 / 类型 / 值声明同名（已实现模块级） |
 | `E0318` | `E0318_GENERIC_ARGS_ON_MODULE` | E | 现行 | surface/02 §7 第 5 条 | 泛型实参附着在模块路径段（已实现首段） |
+| `E0319` | `E0319_PATTERN_SHAPE_MISMATCH` | E | 现行 | next/00 §5.1 | 位置模式套具名字段变体、字段模式套元组变体、位置模式个数不符（2026-10-25，规范已落地，编译器待补） |
+| `E0320` | `E0320_REFUTABLE_PATTERN_IN_VAL` | E | 现行 | next/00 §2.1 | `val` 中使用可反驳模式（2026-10-25，规范已落地，编译器待补） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |

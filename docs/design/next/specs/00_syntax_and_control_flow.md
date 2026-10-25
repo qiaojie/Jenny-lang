@@ -161,6 +161,8 @@
 - **`static`**：规则一同样适用，但附录 A 尚无 `StaticDecl` 产生式（附录 B.2 第 10 条），随产生式补入生效；
 - `val` 右侧模式（解构绑定）见附录 A `ValStmt`；解构出的绑定语义同 §5（借用绑定 / `own` 消费绑定，规则见 [core/02 §4.6](../../mvp/specs/core/02_ownership_and_borrowing.md)）。
 
+- **`val` 只接受不可反驳模式**（2026-10-25，[所有权细则提案](../../../plan/ownership_details_proposal.md) D5）：标识符、`_`、元组解构、结构体字段解构（子模式也须不可反驳）。字面量、`null`、`some` / `ok` / `err`、枚举 / 错误变体模式写在 `val` 中报 `E0320_REFUTABLE_PATTERN_IN_VAL`，改写为 `guard x is P else { … }` 或 `if x is P { … }`；不采用“匹配失败即 panic”。
+
 ### 2.2 函数签名：三态参数、具名/默认参数、显式 `return`
 
 - 参数三态（默认只读借用 / `mut` / `own`）与方法接收者规则（`self` / `mut self` / `own self`，只标意图不标存储域）以 [core/02 §2](../../mvp/specs/core/02_ownership_and_borrowing.md) 为权威，本卷只给文法（附录 A `Param` / `FnHeader`）；
@@ -276,6 +278,8 @@ Pattern = "_" | Literal | "null"
 
 > **`val` 绑定标记脚注**：MVP core/02 §4.3 示例写 `E.A(val v)`，core/04 §2.3 示例写裸标识符 `IoError.SyntaxError(line, col)`。本卷统一：**裸标识符与 `val v` 完全等价**，均引入借用绑定（`val` 为可选的显式标记，与局部绑定声明镜像）；`own v` 才是语义不同的消费绑定。
 
+**模式形状规则**（2026-10-25 D4）：具名字段变体（`Rejected { reason, parent }`）只能用字段模式解构，元组变体只能用位置模式；形状不符（位置模式套具名变体、字段模式套元组变体、位置模式个数与声明不符）报 `E0319_PATTERN_SHAPE_MISMATCH`。
+
 ### 5.2 `match`：穷尽性与值表达式
 
 - `match` 必须**穷尽**（编译期检查，缺分支报错；`_` 通配收口）；严禁 `if let` 旧语法；
@@ -320,7 +324,7 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 | 无 `[...]` | 零捕获纯函数 | 无 | `fn` / `heap fn` / `gc fn`（后两者 deferred） |
 | `fn[v](...)` / `fn[k = expr](...)` | 只读借用捕获 | `v` 在闭包存活期锁定为借用（[core/02 §4.6](../../mvp/specs/core/02_ownership_and_borrowing.md)） | 仅栈轨 `fn`（禁逃逸，`E0205`） |
 | `fn[mut w](...)` | 可变借用捕获 | 要求 `var w` 且 `σ(w) = Alive`，闭包存活期独占锁定 | 仅栈轨 `fn`（禁逃逸，`E0205`） |
-| `fn[copy k](...)` / `fn[copy alias = expr](...)` | 按值拷贝捕获，要求 `TrivialCopy(k) ∨ SharedValue(k)`（后者织入 `retain`，S1-PATCH-12）；不满足（含视图）报 `E0225` | 与外层彻底解耦，不构成借用绑定 | 全部轨道 |
+| `fn[copy k](...)` / `fn[copy alias = expr](...)` | 按值拷贝捕获，要求 `TrivialCopy(k) ∨ SharedValue(k)`（后者织入 `retain`，S1-PATCH-12）；不满足（含视图）报 `E0225`；只读借用捕获 `fn[k = expr]` 的初始化器为右值时按语句级临时封锁处理（core/03 §3.4，`E0207`） | 与外层彻底解耦，不构成借用绑定 | 全部轨道 |
 | `fn[own p](...)` (deferred) | 所有权移入捕获（要求 `UniqueMove` 或值结构体） | `p` 立即置 `Moved`；闭包销毁时级联 `drop` | `heap fn` / `arena fn`（🔬 闭包 × Arena 语义单独立项，命名提案 §4.5） |
 | `new gc fn[h](...)`，`h: gc T` (deferred) | **托管句柄拷贝捕获**：为 `h` acquire 一个新词法根（`root_rc` 语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)），闭包销毁时对称 release | 与外层句柄各自持有根 | 仅 `gc fn` |
 
@@ -556,7 +560,7 @@ AssignOp        = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
 LValue          = ( "self" | Ident ) , { "." , Ident | "[" , Expr , "]" } ;   (* self 基部：C1.4 回填，seed_10 实扫 25+ 处 self.x = v *)
 GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue *)
 ForStmt         = [ Label ] , "for" , ForBinding , [ "," , ForBinding ] , "in" , [ "own" ] , Expr , Block ;
-ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;
+ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;   (* 元素与源的 own 须同时出现或同时省略，双绑定仅末位可带 own：语义层判定 E0211，core/02 §4.5 *)
 WhileStmt       = [ Label ] , "while" , Expr , Block ;
 Label           = ":" , Ident ;                          (* :outer for ... / break :outer *)
 ReturnStmt      = "return" , [ Expr ] ;
