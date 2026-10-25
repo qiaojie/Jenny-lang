@@ -55,6 +55,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["TypeExpr", M(`fn f(x: i64?) {}`)],
   ["BaseType", M(`fn f(a: heap i64, b: arena Node, cc: gc Node, d: gc(weak) Node, e: [4]i64, f: []i64, g: dyn Show, h: mut dyn Show, i: heap dyn Show, t: (i64, bool), cb: heap fn(i64) -> i64, sf: fn(i64) -> i64?, p: Iterator.Item) {}`)],
   ["RefCtor", M(`fn f(a: heap i64, b: gc(weak) Node, c: raw u8, d: arena('a) Node, e: handle Node, g: borrow(mut) Node, h: shared(mutex) Node) {}`)],
+  ["ArenaArgs", M(`fn f(a: arena(mut) Cell, b: arena('a) Node, c: arena(mut, 'a) Cell) {}`)],
   ["SharedArgs", M(`fn f(a: shared(rwlock, weak) Node, b: shared(weak) Node) {}`)],
   ["SharedMode", M(`fn f(a: shared(readonly) Node, b: shared(atomic) i64) {}`)],
   ["TypePath", M(`fn f(v: std.vec.Vec<i64>, o: Foo<i64>.Output, i: T.Iter.Item) {}`)],

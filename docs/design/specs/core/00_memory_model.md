@@ -17,7 +17,7 @@ Jenny 的全部数据居住在**六个存储域**与一类**池化子结构**中
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **栈**（Stack） | `val`/`var` 绑定、函数帧；栈动态分配 `new stack [n]T { fill: v }` → `[]T`（vNext：alloca 替代物，返回 `Origin = {LocalFrame}` 栈视图——**零新类型构造器**，单对象用 `var`，动态尺寸用切片） | 进入词法作用域 | **词法出口**（LIFO 级联析构；动态分配帧返回时 `restore` 批量回拨） | σ 状态机（编译期，零运行期成本） | 帧私有，天然 `!Send`（借用可跨线程传址，受 Send 规则约束） | 【MVP】；栈动态分配【vNext】（专卷草案 next/07） |
 | **原生独占堆**（Native Heap） | `heap T`、`heap? T` | `new heap T { … }`（`jn_alloc_box`） | **唯一所有者死亡**（出口析构 / `own` 消费 / `drop p`） | σ 状态机 + 位置级立法（core/02 §3.3） | 随所有者；`Send` 按结构归纳 | 【MVP】 |
-| **Arena**（显式，`BumpArena`） | `arena T`（**16B 胖指针** `{idx, gen, obj}`，自描述借用；记号更名自 `*in(arena) T`，2026-10-24 随命名提案拍板追认） | 显式 `BumpArena` 分配（`new arena(mut a) T{...}`） | **域销毁**：`BumpArena` 值析构（`reset()` 已移除，复用 = 销毁 + 重绑定新值）；先检查借用计数，再 `gen++`，`cleanup_head` 逆序跑析构链，释放全部块；对象无个体析构权 | **单所有者 + 批量借用，运行期校验**：元数据在首块头部，域销毁后只留可复用的 8B 表项（2026-10-25）；解引用比较表项代际号，失效即 abort；派生借用与 `mut` 使用走域级借用计数（普通对象运行期借用的特例，根对象 = 域）；不带品牌的指针逃逸须 `@safe`；静态分析与品牌只用于检查消除；非空拥有字段同寿 | 域私有 `!Send`；arena 表挂执行载体 | 【vNext】（候选卷 next/04） |
+| **Arena**（显式，`BumpArena`） | `arena T`（**16B 胖指针** `{idx, gen, obj}`，自描述借用；记号更名自 `*in(arena) T`，2026-10-24 随命名提案拍板追认） | 显式 `BumpArena` 分配（`new arena(mut a) T{...}`） | **域销毁**：`BumpArena` 值析构（`reset()` 已移除，复用 = 销毁 + 重绑定新值）；先检查借用计数，再 `gen++`，`cleanup_head` 逆序跑析构链，释放全部块；对象无个体析构权 | **单所有者 + 批量借用，运行期校验**：元数据在首块头部，域销毁后只留可复用的 8B 表项（2026-10-25）；解引用比较表项代际号，失效即 abort；非平凡对象创建后只读、平凡对象经 `arena(mut) T` 可写且不可取视图；派生借用持域级读者计数（普通对象运行期借用的特例，根对象 = 域）；容器冻结进 arena；不带品牌的指针逃逸须 `@safe`；静态分析与品牌只用于检查消除；非空拥有字段同寿 | 域私有 `!Send`；arena 表挂执行载体 | 【vNext】（候选卷 next/04） |
 | **托管堆**（Managed Heap） | `gc T`、`gc? T`、`gc(weak) T` | `new gc T{...}` 分配于 `JnGcHeapDomain` 域（Immix vNext，非移动） | 双通道：**root_rc 归零 / 单父树级联当场释放**（热路径免 GC）；`HEAP_SHARED` 不可达对象由 mark-sweep 回收 | 对象头 `root_rc` + 影子帧根枚举 + 四类复合根登记；`weak` 侧表 ABA | **域 `!Send`**——对象与引用不得跨线程 | 【vNext】 |
 | **外来内存**（Foreign / FFI） | `raw T`（C 裸指针；定名已拍板——命名统一提案；🔬 可空表示待拍板） | 外部（C `malloc` / 第三方库 / OS API） | **外部约定**（Jenny 从不自动释放外来内存） | 无——用户担保区（§2.3） | 外部约定 | 【deferred】（白盒桥接 `E0505`/`E0510` 条文骨架见 surface/02；`CStr` 溯源见 core/03 附录 A；细则随 FFI 专章回归，附录 B 第 5 条） |
 | **静态区**（Static） | `static`、`@tls static` | 程序启动 | 进程终止（`@tls static`：域终止） | 编译期常量 / `shared(mode) T` 自身机制 / `@tls` 槽位 | `static` 全局共享（限常量或 `shared(mode) T`）；`@tls static` 域私有（随 Strand 迁移，`E0704` 强制分流） | `static` 常量【MVP】；`shared(mode) T`/`@tls`【vNext】 |
@@ -82,7 +82,7 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 | `gc T` | 8B 裸指针（域内） | `SharedValue` | 对象头 `root_rc`（非原子，域私有） | 【vNext】 |
 | `gc(weak) T` | 8B `{entry_idx, gen}` | `TrivialCopy` | 侧表 ABA 代际号 | 【vNext】 |
 | `handle T` | 8B `{idx: u32, gen: u32}`；`idx = u32::MAX` 内建 null；失效观测可内部写回当前槽位 | `TrivialCopy`（含 Handle 特有内建内部可变性） | 句柄表项 gen / `type_id` + 读写借用计数 | 【vNext】 |
-| `arena T` | **16B 胖指针** `{idx: u32, gen: u32, obj}`（表项挂执行载体，gen 饱和即退役，2026-10-25） | `TrivialCopy` | 表项代际号（解引用校验，失效 abort）+ 域级借用计数；不带品牌逃逸须 `@safe`；静态分析只用于检查消除 | 【vNext】 |
+| `arena T` | **16B 胖指针** `{idx: u32, gen: u32, obj}`（表项挂执行载体，gen 饱和即退役，2026-10-25） | `TrivialCopy` | 表项代际号（解引用校验，失效 abort）+ 域级读者计数；只读，`arena(mut) T` 仅限平凡类型（2026-10-25）；不带品牌逃逸须 `@safe`；静态分析只用于检查消除 | 【vNext】 |
 | `arena('a) T`（品牌，`BumpArena<'a>` 拥有者内） | **字段存储语境 8B**（仅 `obj`，`(idx, gen)` 由品牌拥有者给出）；加载 / 跨边界展宽为 16B，**边界 ABI 恒 16B**（next/04 §0.1 第 26 条） | `TrivialCopy` | 同 `arena T`（品牌静态校验同域，虚假品牌 = 编译错误） | 【vNext】 |
 | `borrow T` | 指针 + 计数槽位（编译器可知） | `UniqueMove`，`!Copy` | 被借对象的读写借用计数 | 【vNext】 |
 | `borrow(mut) T` | 同 `borrow T`（guard 物理布局 8B / 16B 🔬，next/05 附录 A-8） | `UniqueMove`，`!Copy` | 写锁（计数 := -1，排他）；经 guard 写 `T` 须对 guard 持 `mut` / `own`（next/05 §4，候选 A） | 【vNext】 |
@@ -135,7 +135,7 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 1. **`handle T`**：8B `{idx: u32, gen: u32}`，索引**每域一张的统一句柄表**（表项 `{ptr, gen, type_id, borrow}`，2026-10-25 拍板）；`idx = u32::MAX` 内建 null，空值与失效值对用户不可区分，观测失效时规范化当前槽位为 null（C15）；`invalidate` 先校验后改状态：gen++、析构并即时回收对象、表项跨类型复用（`get()` 校验 `type_id`）；`get()` / `get_mut()` / `invalidate()` 的失败返回 `HandleError`（`Invalid` / `Borrowed`），有效句柄经**读写借用计数**锁定（读共享写独占）。
 2. **`borrow T`**：运行期借用的首等值形态（`UniqueMove`、`!Copy`、`!Send`）；把「`T` 的借用不确定性」转化为「guard 的所有权确定性」——σ 自动机零扩展，全部出口路径（含 `?`）由级联析构机制解锁。
 3. **失败语义与确定性诊断**（2026-10-25 改写）：handle 通道的失败是可处理的错误（`HandleError`）——每个操作先校验、后改状态，失败不留半改状态；普通对象通道中无法拒绝执行的隐式冲突为 abort 级（`RUNTIME_BORROW_VIOLATION`）；诊断与错误信息携逻辑点位与句柄逻辑值（不用裸地址），调试构建记录诊断事件。
-4. **显式声明制**：运行期借用必须显式标记（推荐形态 `rcheck(x, ...)` 围栏带对象清单），逃逸默认警告 + `@safe("安全性申明")` 消除；编译器不做任何静默运行期借用。
+4. **显式声明制**：运行期借用必须显式标记（`rcheck(x, ...)` 围栏带对象清单，只产生读借用，2026-10-25），逃逸默认警告 + `@safe("安全性申明")` 消除；编译器不做任何静默运行期借用。
 5. **健全性五条件**（方案 §8.2，2026-10-25 修订条件 1）：失败不留半改状态（handle 通道返回错误、无法拒绝者 abort）、读写分离、计数位置编译期可知（无全民税）、锁粒度 = 根对象、层间相干性（静态知识存在处不许 fallback）。
 
 ## 7. 线程模型与跨线程共享【vNext 为主】

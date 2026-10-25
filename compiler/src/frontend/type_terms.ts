@@ -41,7 +41,7 @@ function ctor(name: string, params: readonly string[], inner: string): string {
 }
 
 function refTerm(t: TypeRef): string {
-  if (t.brand !== null) return ctor(t.ctor, [`'${t.brand}`], typeTerm(t.inner));
+  if (t.brand !== null) return ctor(t.ctor, [...t.params, `'${t.brand}`], typeTerm(t.inner));
   const params = t.params.filter((p) => p !== "readonly"); // readonly 是默认（提案 §4.2 规范形）
   let inner = t.inner;
   // shared Atomic<T> ≡ shared(atomic) T（规范形）

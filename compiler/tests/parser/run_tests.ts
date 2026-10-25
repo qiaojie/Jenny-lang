@@ -16,6 +16,7 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { featureGate } from "../../src/frontend/feature_gate.ts";
 import { parseTokens, type ParseDiagnostic } from "../../src/frontend/rd_parser.ts";
 import { countNodeKinds, type ModuleFile } from "../../src/frontend/surface_ast.ts";
+import { printModule } from "../../src/frontend/ast_printer.ts";
 import { PRODUCTIONS } from "../../src/grammar/jenny_grammar.spec.ts";
 import { coveredProductions } from "../../src/syntax/index.gen.ts";
 
@@ -50,10 +51,10 @@ function parse(src: string, file: string): { ast: ModuleFile; diagnostics: Parse
 const fmtDiags = (ds: readonly ParseDiagnostic[]): string =>
   ds.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n");
 
-// ---- 正例 1：覆盖表完备性（131 条产生式无一遗漏） ---------------------------
-test("覆盖表条目 = 131 条产生式全集（A.8 七条词法元素豁免）", () => {
+// ---- 正例 1：覆盖表完备性（132 条产生式无一遗漏） ---------------------------
+test("覆盖表条目 = 132 条产生式全集（A.8 七条词法元素豁免）", () => {
   const all = new Set(PRODUCTIONS.map((p) => p.name));
-  assert.equal(all.size, 131);
+  assert.equal(all.size, 132);
   const covered = new Set(COVERAGE.map(([n]) => n));
   for (const [name] of COVERAGE) {
     assert.ok(all.has(name), `覆盖表条目 ${name} 不是附录 A 产生式名`);
@@ -165,6 +166,15 @@ test("嵌套泛型 >> 闭合与品牌实参：Vec<Vec<i64>> / BumpArena<'a> / ar
   const kinds = countNodeKinds(ast);
   assert.equal(kinds.get("TypeBrand"), 1);
   assert.equal(kinds.get("TypeRef"), 2);
+});
+
+test("ArenaArgs：arena(mut) / arena(mut, 'a) 往返打印；品牌在前加 mut 报顺序诊断", () => {
+  const { ast, diagnostics } = parse(M(`fn f(a: arena(mut) Cell, c: arena(mut, 'a) Cell, n: arena('a) Node) {}`), "<arena>");
+  assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
+  const out = printModule(ast);
+  assert.ok(out.includes("arena(mut) Cell") && out.includes("arena(mut, 'a) Cell") && out.includes("arena('a) Node"), out);
+  const bad = parse(M(`fn f(c: arena('a, mut) Cell) {}`), "<arena-bad>").diagnostics;
+  assert.ok(bad.some((d) => d.message.includes("`mut` 在前")), fmtDiags(bad));
 });
 
 test("import c 仅在其后为字符串时是 C 导入；import c.x 是普通模块路径", () => {

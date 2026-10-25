@@ -92,6 +92,10 @@
 | `E0320` | `E0320_REFUTABLE_PATTERN_IN_VAL` | E | 现行 | next/00 §2.1 | `val` 中使用可反驳模式（2026-10-25，规范已落地，编译器待补） |
 | `E0321` | `E0321_BRAND_MISMATCH` | E | vnext | next/04 §4.3、§4.6 | 品牌名义不相等的赋值 / 实参 / 返回（虚假品牌；2026-10-25） |
 | `E0322` | `E0322_ARENA_REF_OUTLIVES_DOMAIN` | E | vnext | next/04 §4.7 | 返回或外存的 `arena T` 所属域由当前函数局部拥有、在出口必然销毁（2026-10-25） |
+| `E0323` | `E0323_ARENA_MUT_NON_TRIVIAL` | E | vnext | next/04 §4.2 | `arena(mut) T` 的 `T` 不满足 `TrivialCopy ∧ ¬IsView`（2026-10-25） |
+| `E0324` | `E0324_ARENA_WRITE_THROUGH_READONLY` | E | vnext | next/04 §4.2 | 经只读 `arena T` 写字段或调用 `mut self` 方法，或把 `arena T` 当作 `arena(mut) T` 使用（2026-10-25） |
+| `E0325` | `E0325_ARENA_BORROW_OF_TRIVIAL` | E | vnext | next/04 §4.2 | 从平凡 arena 对象取视图 / 借用（平凡对象读字段一律复制，2026-10-25） |
+| `E0326` | `E0326_RCHECK_MUT_BORROW` | E | vnext | next/05 §5.1 | `rcheck` 围栏内把借用绑定写成 `borrow(mut) T`（围栏只产生读借用，2026-10-25） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
@@ -140,13 +144,13 @@
 
 | 名 | 状态 | 定义处 | 判定 |
 | :--- | :--- | :--- | :--- |
-| `RUNTIME_BORROW_VIOLATION` | vnext | next/05 §3.1、§7 | 普通对象通道：`rcheck` 内取 guard 与已存在借用冲突，或逃逸 guard 存活时根对象被析构、`own` 移交、`mut` 改写（2026-10-25；handle 通道的同类冲突改为返回 `HandleError.Borrowed`） |
+| `RUNTIME_BORROW_VIOLATION` | vnext | next/05 §3.1、§7 | 普通对象通道：guard 存活（含逃逸后）时根对象被析构、`own` 移交、`mut` 改写（`rcheck` 只产生读借用，2026-10-25）（2026-10-25；handle 通道的同类冲突改为返回 `HandleError.Borrowed`） |
 | `HANDLE_BORROW_VIOLATION` | 退役 | next/05 §3.1 | 2026-10-25：handle 通道冲突改为返回错误，普通对象通道改名为 `RUNTIME_BORROW_VIOLATION` |
 | `HANDLE_STALE_RELEASE` | 退役 | next/05 §2.2 | 2026-10-25 S4 随 `h.release()` → `h.invalidate()` 更名为下一行 |
 | `HANDLE_STALE_INVALIDATE` | 退役 | next/05 §2.2 | 2026-10-25：空句柄或失效句柄的 `invalidate` 改为返回 `HandleError.Invalid` |
 | `HANDLE_POOL_DESTROYING` | vnext | next/05 §2.2.1 | 域销毁、句柄表处于 `Destroying` 期间执行 `new handle` |
 | `ARENA_STALE_ACCESS` | vnext | next/04 §4.1 | 经 `arena T` 解引用时所属域已销毁（表项代际号不等；2026-10-25） |
-| `ARENA_BORROW_VIOLATION` | vnext | next/04 §4.2、§2 | arena 域级借用冲突，或派生借用存活时域被销毁（2026-10-25） |
+| `ARENA_BORROW_VIOLATION` | vnext | next/04 §4.2、§2 | 派生借用存活时 arena 域被销毁（2026-10-25；同日只读化后无读写冲突） |
 | `STACK_ALLOC_FAILED` | vnext | next/07 §2 第 4 条 | `new stack` 内存耗尽、`n < 0` 或超过单次分配上限（2026-10-25） |
 
 ## 5. 维护规则

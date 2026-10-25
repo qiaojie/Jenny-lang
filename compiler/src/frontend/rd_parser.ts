@@ -661,7 +661,7 @@ export class Parser {
   }
 
   /**
-   * RefCtor ["?"] TypeExpr。构造器参数表：gc(weak) / arena('a) / borrow(mut) /
+   * RefCtor ["?"] TypeExpr。构造器参数表：gc(weak) / arena(mut | 'a | mut, 'a) / borrow(mut) /
    * shared(Mode[, weak] | weak)。`(` 后不是该构造器的合法参数词时，`(` 属于内层类型
    * （如 `heap (i64, bool)`）。参数取值/顺序错误给出针对性诊断（P7：文法层只拒 malformed）。
    */
@@ -674,14 +674,14 @@ export class Parser {
     const hasParams =
       this.at("(") &&
       ((ctor === "gc" && p1.value === "weak") ||
-        (ctor === "arena" && p1.kind === "brand") ||
+        (ctor === "arena" && (p1.kind === "brand" || p1.value === "mut")) ||
         (ctor === "borrow" && p1.value === "mut") ||
         (ctor === "shared" && (p1.value === "weak" || SHARED_MODES.has(p1.value))));
     // 参数形态写在不接受它的构造器上（heap(weak) / gc(mut) / handle('a) …）：针对性诊断（提案 §5.3 第 1 条）
     if (!hasParams && this.at("(") && (p1.kind === "brand" || p1.value === "weak" || p1.value === "mut" || SHARED_MODES.has(p1.value))) {
       const allowed: Record<string, string> = {
         gc: "只接受 `gc(weak)`",
-        arena: "只接受品牌 `arena('a)`",
+        arena: "只接受 `arena(mut)`、品牌 `arena('a)` 或 `arena(mut, 'a)`",
         borrow: "只接受 `borrow(mut)`",
         shared: "只接受 Mode 与尾置 `weak`",
       };
@@ -690,7 +690,20 @@ export class Parser {
     if (hasParams) {
       this.next(); // (
       if (ctor === "arena") {
-        brand = this.next().value.slice(1);
+        // ArenaArgs = "mut" [ "," Brand ] | Brand（mut 固定在前，2026-10-25 平凡对象可写特例）
+        const first = this.next();
+        if (first.value === "mut") {
+          params.push("mut");
+          if (this.at(",")) {
+            this.next();
+            const b = this.peek();
+            if (b.kind !== "brand") this.error(`\`arena(mut, ...)\` 第二参数只能是品牌，得到 ${describeToken(b)}`, b.span);
+            brand = this.next().value.slice(1);
+          }
+        } else {
+          brand = first.value.slice(1);
+          if (this.at(",")) this.error("`arena(...)` 参数顺序：`mut` 在前、品牌在后（如 `arena(mut, 'a)`）", this.peek().span);
+        }
       } else if (ctor === "shared") {
         const first = this.next();
         params.push(first.value);

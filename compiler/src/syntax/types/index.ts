@@ -11,7 +11,7 @@ export const feature: SyntaxFeature = {
   tier: "mvp",
   covers: [
     "TypeParams", "TypeParam", "TraitBounds", "TypeExpr",
-    "BaseType", "RefCtor", "SharedArgs", "SharedMode",
+    "BaseType", "RefCtor", "ArenaArgs", "SharedArgs", "SharedMode",
     "TypePath", "PathHead", "PathSeg", "TypeArgList", "TypeArg", "TypeList", "ScalarType", "FnTypeParam",
   ],
   gate: [

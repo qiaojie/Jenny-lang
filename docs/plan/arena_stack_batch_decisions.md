@@ -1,6 +1,6 @@
 # arena 与 `new stack` 批量裁定单（阶段 3A）
 
-> **状态**：**已拍板并落地**（2026-10-25）。AR-1、AR-2、AR-3、07/3 与不带品牌逃逸须申明由用户裁定，其余按建议。增量推演 [08 号](../design/specs/tests/08_arena_stack_decisions_delta_dry_run.md)：D-1、D-2 已修；**D-3（域级粒度误报面）待裁定**。
+> **状态**：**已拍板并落地**（2026-10-25）。第七轮（AR-1～AR-3、07/3、不带品牌逃逸须申明及 §2 各条）与第八轮（§5 运行期借用只读化）均已落地；增量推演 08、09 号，无未决项。
 > **范围**：[next/04 Arena](../design/specs/next/04_arena.md) 附录 B 中归属阶段 3 的条目，[next/07 栈动态分配](../design/specs/next/07_stack_dynamic_alloc.md) 附录第 3、5 条，以及本次复查的新发现（AR-1～AR-3、ST-1）。实测项（next/04 第 5、11 条，next/07 第 2 条）不在本单。
 > **上游**：[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md) 阶段 3 细化；[handle 批量裁定单](./handle_batch_decisions.md)（方案二与失败语义，下文多处对齐）。
 
@@ -85,3 +85,21 @@ print(s)                       // s 指向已释放内存
 ## 4. 落地范围（拍板后同一切片）
 
 next/04（§1.2 表示、§2 销毁步骤、§3 控制表、§4.1–§4.2、§6、§7、§8.1、附录 B）；next/07（§3.1 织入、§5.1、附录）；core/00（域表 Arena 行、表示矩阵、附录 B 第 3 条）；next/02（arena 表挂执行载体）；next/08（`BRAND_MISMATCH`、两个 panic 名）；台账 C.6、C.9；增量推演 08 号。
+
+## 5. 第八轮：运行期借用只读化（2026-10-25，用户裁定）
+
+> 起因：AR-5 讨论 `arena T` 写权限时，用户指出“即使是静态借用也要明确写 `mut` 才可以写入”，随后提出“规范先禁止可变的运行期借用，本来就是一个逃生手段，不宜添加过多的特性”，并补充带品牌的 arena 对象同样不可变（“要变就去 arena 里重新申请一个改绑定”，arena `Vec` 的增删边界情况太多），以及“只有值类型的平凡对象可以 `mut`”。
+
+| 项 | 裁定 |
+| :--- | :--- |
+| `rcheck` 普通对象通道 | 只产生 `borrow T`；`borrow(mut) T` 绑定报 `E0326`；普通对象的修改走静态 `mut` |
+| 非平凡 arena 对象（含带品牌的） | 创建后只读；“修改”= 新申请 + 改写 arena 外的绑定 / 字段 |
+| 平凡 arena 对象（`TrivialCopy ∧ ¬IsView`） | 经 `arena(mut) T` / `arena(mut, 'a) T` 可写（文法 `ArenaArgs`）；不可取视图，只读使用按值复制（09 号推演 D-1）；写入不查计数 |
+| arena 容器 | 进入 arena 时冻结，元素搬进 arena 缓冲区；删除 §8.2 扩容 / Spill 协议与提前 `drop` 幂等摘除 |
+| 域级计数 | 只剩读者，唯一用途是销毁检查 |
+| handle | 保留 `get_mut()`，可变需求统一收到 handle |
+| 诊断 | `E0323_ARENA_MUT_NON_TRIVIAL`、`E0324_ARENA_WRITE_THROUGH_READONLY`、`E0325_ARENA_BORROW_OF_TRIVIAL`、`E0326_RCHECK_MUT_BORROW` |
+| 收口 | 08/D-3 消失；AR-5 原案被取代；next/04 附录第 6、11 条关闭 |
+
+增量推演：[09 号](../design/specs/tests/09_arena_readonly_delta_dry_run.md)。
+

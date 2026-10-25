@@ -134,9 +134,10 @@
 | `gc` / `gc?` | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ⚠️ `W0301` |
 | `gc(weak)` | ✅ 只经 `.weak()` | ✅ | ❌ | 🔬 | ❌ | ❌ | ⚠️ |
 | `raw` | ✅（C 布局） | ❌ | ❌ | ❌ | 🔬 C 函数指针另议 | ❌ | 🔬 可空表示未定 |
-| `arena` / `arena('a)` | ✅ | 🔬 next/04 §8.2 | ❌ | 🔬 | ❌ | ❌ | 🔬 |
+| `arena` / `arena('a)` | ✅ 非平凡对象只读 | ✅ 冻结只读（next/04 §8.2） | ❌ | 🔬 | ❌ | ❌ | 🔬 |
+| `arena(mut)` / `arena(mut, 'a)` | ✅ 仅平凡类型（否则 `E0323`，next/04 §4.2） | ❌ `E0323` | ❌ | ❌ | ❌ | ❌ | 🔬 |
 | `handle` | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ⚠️ `W0301`（`handle? T` 为 `E0301`） |
-| `borrow` / `borrow(mut)` | ✅ 只经 `get()` 或围栏 | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `borrow` / `borrow(mut)` | ✅ 只经 `get()` / `get_mut()` 或围栏（围栏只产生 `borrow`） | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `shared(m)` | ✅ 按模式需 `Send` / `Send ∧ Sync`（next/02 §5.1） | ✅ 同左 | ❌ | 🔬 | ❌ | ❌ | ✅ 锁保护的可空槽位 |
 | `shared(m, weak)` | ✅ 只经 `.weak()` | ✅ | ❌ | 🔬 | ❌ | ❌ | ✅ |
 
@@ -544,10 +545,11 @@ BaseType        = ScalarType
 RefCtor         = "heap"                                              (* 原生独占堆 *)
                 | "gc" , [ "(" , "weak" , ")" ]                       (* 托管堆 / 代际弱引用 *)
                 | "raw"                                               (* 外来地址 *)
-                | "arena" , [ "(" , Brand , ")" ]                     (* Arena 域内引用 / 品牌引用 *)
+                | "arena" , [ "(" , ArenaArgs , ")" ]                 (* Arena 域内引用 / 品牌引用；mut 仅限平凡类型（next/04 §4.2，2026-10-25） *)
                 | "handle"                                            (* 池槽句柄（内建 null） *)
                 | "borrow" , [ "(" , "mut" , ")" ]                    (* 运行期读 / 写借用 guard *)
                 | "shared" , [ "(" , SharedArgs , ")" ] ;             (* 跨线程共享 *)
+ArenaArgs       = "mut" , [ "," , Brand ] | Brand ;                   (* mut 固定在前：arena(mut) / arena('a) / arena(mut, 'a)；门禁随 RefCtor *)
 SharedArgs      = SharedMode , [ "," , "weak" ] | "weak" ;            (* weak 固定尾置；仅经 shared 构造器可达，门禁随 RefCtor *)
 SharedMode      = "readonly" | "mutex" | "rwlock" | "atomic" ;        (* readonly 为默认，规范形省略；门禁随 RefCtor *)
 TypePath        = PathHead , { "." , PathSeg } ;                      (* 逐段由名字解析分类（surface/02 §7）*)
