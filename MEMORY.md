@@ -10,7 +10,7 @@
 - **路线**：v2.0 规范经六步推演确认 100 项缺陷（🔴24 / 🟠46 / 🟡30）后整体归档冻结（[`docs/design/archive/v2.0/`](./docs/design/archive/v2.0/)），转向 MVP 重写：规范按 L0 安全公理 / L1 语义表面 / L2 性能主张三层冻结，“编译期尽力证明 + 运行期检测 + 诊断修正”两阶段迭代（[`docs/plan/mvp_minimal_verifiable_plan.md`](./docs/plan/mvp_minimal_verifiable_plan.md)）。
 - **规范**：MVP 现行规范 [`docs/design/mvp/specs/`](./docs/design/mvp/specs/)（`core/` = L0、`surface/` = L1，M0 已冻结）；vNext 候选规范 [`docs/design/next/specs/`](./docs/design/next/specs/)（00–08 卷，评审与推演对象，不是实现依据）。
 - **编译器**（[`docs/plan/compiler_rearchitecture_plan.md`](./docs/plan/compiler_rearchitecture_plan.md)）：C1 前端、C2 语义底座（M1）已准出，C2.5 评审修复完成；**C3–C5 未开工**（C3 = 视图与后端，挂账 M8/M9 配对键、泛型字段实参替换等）。
-- **进行中：语言表面统一合并迁移**（[`docs/plan/surface_unification_migration_plan.md`](./docs/plan/surface_unification_migration_plan.md)）：S0–S4 已完成：S4（`d893bae`）把路径统一为 `.`、对象创建统一为 `new`、释放统一为 `drop x`、合并构造文法、`for` 标注，名字解析器先于 desugar，**现行规范与编译器已是新写法**。**进行中 S5**：语义规则回填（组合矩阵、声明处类型可见与规范示例补标注、`new` / `drop` 规则、`fiber.scope`、池协议），编译器诊断推迟（[`docs/plan/surface_unification_s5_plan.md`](./docs/plan/surface_unification_s5_plan.md)）。
+- **已完成：语言表面统一合并迁移**（[`docs/plan/surface_unification_migration_plan.md`](./docs/plan/surface_unification_migration_plan.md)）：S0–S4 已完成：S4（`d893bae`）把路径统一为 `.`、对象创建统一为 `new`、释放统一为 `drop x`、合并构造文法、`for` 标注，名字解析器先于 desugar，**现行规范与编译器已是新写法**。**S5 已完成**（`192258e`）：13 卷规范回填语义规则（组合矩阵、声明处类型可见、字面量定型、`new` / `drop` 规则、`fiber.scope`、池两个协议），注册表 18 码状态改为现行 / vnext 并注明“编译器待补”，规范示例补标注 46 处；编译器语义检查按用户裁定推迟到规范稳定后另立切片（判定口径留在 [`docs/plan/surface_unification_s5_plan.md`](./docs/plan/surface_unification_s5_plan.md) §4），seed_10 与编译器测试语料的补标注随之推迟。下一步：审计第 2 批其余项与第 3–5 批。
 - **其他未决**：规范一致性审计第 2 批其余项与第 3–5 批（第 5 批 🟠-1 已随 S2 完成，[`docs/tests/2026-10-24_spec_consistency_audit.md`](./docs/tests/2026-10-24_spec_consistency_audit.md) §4.1）；next/04 🔬 17 条、next/05 附录 A、next/06 / next/07 待评审推演；GC vNext 三阶段验证未排期（[`docs/plan/backlog/gc_redesign_validation_plan.md`](./docs/plan/backlog/gc_redesign_validation_plan.md)）。
 - **暂缓（用户裁定）**：`library/std/`（v0.2 原型语料）、`README.md`、`ROADMAP.md` 不迁移不修订，待规范大致稳定、纸面推演通过后再构建与同步，期间不要当作遗漏处理（AGENTS.md §5 第 2 条 Checklist 纪律暂不触发）；命名统一 N3 指标实测（TCR 等）暂缓；`public/` 不同步。
 
@@ -57,7 +57,7 @@
 
 - `Send` / `Sync` 跨线程拦截保持 L0；`Sync` 三层诊断（编译期持锁分析 → `DeterministicSim` → 运行期等待图）；删 `Async` 标签，由函数种类承载。
 
-### 3.6 语言表面统一四提案（v3.1；语法已于 S4 落地，语义规则待 S5）
+### 3.6 语言表面统一四提案（v3.1；语法 S4、语义规则 S5 均已写入规范，编译器语义检查待补）
 
 各提案 §“拍板结论”与修订记录为准：[路径](./docs/plan/dot_path_unification_proposal.md)、[new](./docs/plan/new_expression_proposal.md)、[声明类型可见](./docs/plan/declared_type_visibility_proposal.md)、[drop](./docs/plan/drop_statement_proposal.md)；处置过程见 [`docs/plan/surface_proposals_revision_plan.md`](./docs/plan/surface_proposals_revision_plan.md)。
 
