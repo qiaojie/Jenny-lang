@@ -49,7 +49,7 @@
 | [next/02 并发与纤程](./next/02_concurrency_and_fiber.md) | Fiber、`fiber.scope`、`SyncContext`、Send / Sync 封闭判定、`shared(mode) T` | 候选 |
 | [next/03 GC 与托管堆](./next/03_gc_and_managed_heap.md) | 非移动 mark-sweep、影子帧根、对象头 `root_rc`、写屏障 | 候选（推演结论“不通过”，见台账） |
 | [next/04 Arena](./next/04_arena.md) | `arena T` 运行期校验胖指针、品牌参数、三步析构序 | 草案 |
-| [next/05 Handle 与运行期借用](./next/05_handle_and_runtime_borrow.md) | `handle T`、池协议、`borrow T`、`rcheck` | 草案 |
+| [next/05 Handle 与运行期借用](./next/05_handle_and_runtime_borrow.md) | `handle T` 统一句柄表、`HandleError`、`borrow T`、`rcheck` | 候选（2026-10-25 由草案升级） |
 | [next/06 域际边界](./next/06_domain_boundary.md) | 跨域迁移通道、外来内存 `raw T` | 草案 |
 | [next/07 栈动态分配](./next/07_stack_dynamic_alloc.md) | `new stack [n]T { fill: v }` | 草案 |
 | [next/08 诊断码注册表](./next/08_diagnostics_registry.md) | 全语言诊断码与 panic 名（`diag-sync` / `diag-check`） | **现行**（单一真值源） |

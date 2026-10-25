@@ -50,10 +50,10 @@ function parse(src: string, file: string): { ast: ModuleFile; diagnostics: Parse
 const fmtDiags = (ds: readonly ParseDiagnostic[]): string =>
   ds.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n");
 
-// ---- 正例 1：覆盖表完备性（130 条产生式无一遗漏） ---------------------------
-test("覆盖表条目 = 130 条产生式全集（A.8 七条词法元素豁免）", () => {
+// ---- 正例 1：覆盖表完备性（131 条产生式无一遗漏） ---------------------------
+test("覆盖表条目 = 131 条产生式全集（A.8 七条词法元素豁免）", () => {
   const all = new Set(PRODUCTIONS.map((p) => p.name));
-  assert.equal(all.size, 130);
+  assert.equal(all.size, 131);
   const covered = new Set(COVERAGE.map(([n]) => n));
   for (const [name] of COVERAGE) {
     assert.ok(all.has(name), `覆盖表条目 ${name} 不是附录 A 产生式名`);

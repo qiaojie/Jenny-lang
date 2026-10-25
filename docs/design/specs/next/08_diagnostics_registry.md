@@ -138,10 +138,11 @@
 
 | 名 | 状态 | 定义处 | 判定 |
 | :--- | :--- | :--- | :--- |
-| `HANDLE_BORROW_VIOLATION` | vnext | next/05 §2.2、§3.1 | 锁定期 `invalidate`，或读写冲突借用 |
+| `RUNTIME_BORROW_VIOLATION` | vnext | next/05 §3.1、§7 | 普通对象通道：`rcheck` 内取 guard 与已存在借用冲突，或逃逸 guard 存活时根对象被析构、`own` 移交、`mut` 改写（2026-10-25；handle 通道的同类冲突改为返回 `HandleError.Borrowed`） |
+| `HANDLE_BORROW_VIOLATION` | 退役 | next/05 §3.1 | 2026-10-25：handle 通道冲突改为返回错误，普通对象通道改名为 `RUNTIME_BORROW_VIOLATION` |
 | `HANDLE_STALE_RELEASE` | 退役 | next/05 §2.2 | 2026-10-25 S4 随 `h.release()` → `h.invalidate()` 更名为下一行 |
-| `HANDLE_STALE_INVALIDATE` | vnext | next/05 §2.2 | 空句柄或 gen 失配的 `invalidate` |
-| `HANDLE_POOL_DESTROYING` | vnext | next/05 §2.2.2 | 池销毁期 `new handle` |
+| `HANDLE_STALE_INVALIDATE` | 退役 | next/05 §2.2 | 2026-10-25：空句柄或失效句柄的 `invalidate` 改为返回 `HandleError.Invalid` |
+| `HANDLE_POOL_DESTROYING` | vnext | next/05 §2.2.1 | 域销毁、句柄表处于 `Destroying` 期间执行 `new handle` |
 
 ## 5. 维护规则
 

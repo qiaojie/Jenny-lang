@@ -113,6 +113,7 @@ export const RETIRED_NAMES: Readonly<Record<string, string>> = {
 };
 
 export const PANIC_NAMES: readonly string[] = [
+  "RUNTIME_BORROW_VIOLATION",
   "HANDLE_BORROW_VIOLATION",
   "HANDLE_STALE_RELEASE",
   "HANDLE_STALE_INVALIDATE",

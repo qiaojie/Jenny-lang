@@ -86,6 +86,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["ContinueStmt", FN(`while true {\n  continue\n}`)],
   ["MaskStmt", FN(`mask [Sync] {\n  x += 1\n}`)],
   ["UncheckStmt", FN(`uncheck (foo, bar) {\n  foo()\n}`)],
+  ["RcheckStmt", FN(`rcheck(v) {\n  val g: borrow Session = v[i]\n}\nval rcheck: i64 = 1`)],
   ["ExprStmt", FN(`foo(1, 2);\nbar()`)],
   // ---- A.6 表达式、模式与闭包
   ["Expr", EX(`1 + 2`)],

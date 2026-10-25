@@ -378,6 +378,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
       ];
     case "MaskStmt":
     case "UncheckStmt":
+    case "RcheckStmt":
       return [
         {
           kind: "expr",

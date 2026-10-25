@@ -99,6 +99,7 @@ const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "await",
   "async", // FnHeader async fn（上下文关键字，2026-10-25 1C G1）
   "static", // StaticDecl（上下文关键字，2026-10-25 1C G3）
+  "rcheck", // RcheckStmt 运行期借用围栏（上下文关键字，2026-10-25）
   "some", // Pattern / 构造：some(p)（2026-10-25 E1 由保留字降为上下文关键字）
   "ok",
   "err",
@@ -147,6 +148,7 @@ const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
  */
 const WHOLE_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["YieldStmt", "附录 A 注释：仅 iter fn 体内合法，deferred，§7"],
+  ["RcheckStmt", "附录 A 注释：运行期借用围栏，deferred，next/05 §5.1（2026-10-25）"],
   ["DelegateClause", "附录 A 行内注释：deferred，随 next/01 卷回归（原 B.3 承诺缺口已于 C1.1 回填）"],
   ["NewOption", "附录 A 行尾注释：new(...) 具名运行期选项 deferred（new 提案 §6）"],
   ["NewHeadRecovery", "附录 A 行尾注释：仅为错误恢复，deferred（new 提案 §2.3 / §6）"],

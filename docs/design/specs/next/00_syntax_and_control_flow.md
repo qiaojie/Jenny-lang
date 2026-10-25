@@ -50,7 +50,7 @@
 - **存储/引用构造器**：`heap` `gc` `raw` `arena` `handle` `borrow` `shared`——在类型位置一律按构造器解析（类型命名空间保留：不得用作类型名、类型别名与泛型形参名），在 `new` 之后作类型头；值命名空间不保留，可作局部名（[路径提案](../../../plan/dot_path_unification_proposal.md) §6）；
 - **创建、释放与构造**（2026-10-24 拍板，S4 落地）：`new`（其后紧跟 `NewHead` 首词，或紧跟 `(` 且配对 `)` 之后紧跟 `NewHead` 首词时生效，前瞻不跨语句终结）；`stack`（仅作 `new` 类型头）；`drop`（仅在语句开头、后随表达式起始记号且不是 `(` 时生效）；`fill`（仅 `InitList` 中的 `fill:`）；
 - **构造器参数**：`weak`（仅 `gc(weak)` / `shared(..., weak)`）、`readonly` `mutex` `rwlock` `atomic`（仅 `shared(...)`）；`borrow(mut)` 中的 `mut` 仍是保留字；
-- **其他**：`c`（仅 `import c "..." as X`）、`to`（`delegate ... to`）、`copy`（闭包捕获）、`dsl` / `expr`（`@spin` 之后）、`await`（`.await` 后缀）、`async`（仅 `fn` 之前，deferred，2026-10-25）、`static`（仅顶层声明开头，含属性之后，2026-10-25）。
+- **其他**：`c`（仅 `import c "..." as X`）、`to`（`delegate ... to`）、`copy`（闭包捕获）、`dsl` / `expr`（`@spin` 之后）、`await`（`.await` 后缀）、`async`（仅 `fn` 之前，deferred，2026-10-25）、`static`（仅顶层声明开头，含属性之后，2026-10-25）、`rcheck`（仅语句开头、其后紧跟 `(`，运行期借用围栏，deferred，2026-10-25）。
 - **结果与可空构造**（2026-10-25，[错误类型补充提案](../../../plan/error_type_refinements_proposal.md) E1）：`some` / `ok` / `err` 只在模式位置与构造表达式位置（其后紧跟 `(`）是终结符；其余位置是普通标识符，可作变量、`catch` 绑定（`catch err { … }`）、字段与参数名。
 
 **deferred 关键字**（00 推演 🟡-9）：表中 `iter`、`yield`（§7）、`dyn`、`delegate`（next/01）、`try`（附录 B.2 第 1 条）已保留但为 deferred，MVP 编译器遇到即报 `E0109`。
@@ -567,7 +567,7 @@ ScalarType      = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
 Block           = "{" , { Stmt } , [ Expr ] , "}" ;      (* 尾表达式即块值，仅值位置有意义，§3.2 *)
 Stmt            = ValStmt | VarStmt | AssignStmt | GuardStmt
                 | ForStmt | WhileStmt | ReturnStmt | RaiseStmt | YieldStmt
-                | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | DropStmt | ExprStmt ;
+                | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | RcheckStmt | DropStmt | ExprStmt ;
 ValStmt         = "val" , Pattern , [ ":" , TypeExpr ] , "=" , Expr ;
 VarStmt         = "var" , Ident , [ ":" , TypeExpr ] , "=" , Expr ;
 AssignStmt      = LValue , AssignOp , Expr ;
@@ -585,6 +585,7 @@ BreakStmt       = "break" , [ ":" , Ident ] ;
 ContinueStmt    = "continue" , [ ":" , Ident ] ;
 MaskStmt        = "mask" , "[" , IdentList , "]" , Block ;          (* S2-PATCH-7 *)
 UncheckStmt     = "uncheck" , "(" , IdentList , ")" , Block ;       (* MVP 免检围栏，core/04 §5.3 *)
+RcheckStmt      = "rcheck" , "(" , IdentList , ")" , Block ;        (* 运行期借用围栏（deferred，next/05 §5.1）；rcheck 为上下文关键字，2026-10-25 *)
 DropStmt        = "drop" , PostfixExpr ;                 (* 提前执行作用域出口动作；语义阶段只接受局部绑定名与 self *)
 ExprStmt        = Expr ;
 

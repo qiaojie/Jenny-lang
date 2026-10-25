@@ -35,7 +35,7 @@ export const feature: SyntaxFeature = {
   tier: "mvp",
   covers: [
     "Block", "Stmt", "ValStmt", "VarStmt", "AssignStmt", "AssignOp", "LValue", "Label",
-    "ReturnStmt", "RaiseStmt", "BreakStmt", "ContinueStmt", "MaskStmt", "UncheckStmt", "DropStmt", "ExprStmt",
+    "ReturnStmt", "RaiseStmt", "BreakStmt", "ContinueStmt", "MaskStmt", "UncheckStmt", "RcheckStmt", "DropStmt", "ExprStmt",
   ],
   stmtParser: {
     // DropStmt = "drop" PostfixExpr（S4）。`drop` 是上下文关键字：仅在语句开头、后随标识符或
@@ -105,6 +105,22 @@ export const feature: SyntaxFeature = {
       const body = p.parseBlock();
       return { kind: "UncheckStmt", names, body, span: mergeSpans(kw.span, body.span) };
     },
+    // rcheck：上下文关键字，只在语句开头且其后紧跟 `(` 时是运行期借用围栏（next/05 §5.1）
+    rcheck: (p): Stmt => {
+      if (p.peek(1).value !== "(") return p.parseExprOrAssignStmt();
+      const kw = p.next();
+      const names = parseIdentList(p, "(", ")");
+      const body = p.parseBlock();
+      return { kind: "RcheckStmt", names, body, span: mergeSpans(kw.span, body.span) };
+    },
   },
+  gate: [
+    {
+      nodeKind: "RcheckStmt",
+      production: "RcheckStmt",
+      reason: "`rcheck` 运行期借用围栏为 vNext deferred（next/05 §5.1）",
+      fixRecipe: "MVP 替代：静态借用（借用绑定、`mut` 传参）；需要长期持有的引用改用 `handle T`（vNext）",
+    },
+  ],
   corpusDir: "tests/parser/corpus",
 };

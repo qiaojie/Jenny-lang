@@ -41,11 +41,11 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：82 码（退役 3），6 别名，4 panic 名", () => {
+test("统计：82 码（退役 3），6 别名，5 panic 名", () => {
   assert.equal(reg.diagnostics.length, 82);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
   assert.equal(reg.aliases.length, 6);
-  assert.equal(reg.panics.length, 4);
+  assert.equal(reg.panics.length, 5);
 });
 
 test("生成物与注册表一致，且可被编译器导入", () => {

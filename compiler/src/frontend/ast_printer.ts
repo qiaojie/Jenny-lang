@@ -481,6 +481,8 @@ function printStmt(stmt: Stmt, ind: string): string {
       return `${ind}mask [${stmt.capabilities.join(", ")}] ${printBlock(stmt.body, ind)}`;
     case "UncheckStmt":
       return `${ind}uncheck (${stmt.names.join(", ")}) ${printBlock(stmt.body, ind)}`;
+    case "RcheckStmt":
+      return `${ind}rcheck (${stmt.names.join(", ")}) ${printBlock(stmt.body, ind)}`;
     case "ExprStmt":
       return `${ind}${printExpr(stmt.expr, 0, ind)}`;
   }

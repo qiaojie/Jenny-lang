@@ -28,8 +28,8 @@ async function test(name: string, fn: () => void | Promise<void>): Promise<void>
 
 // ---- 正例 1：真值源解析统计量（对齐 §1.2 / §1.5 / 附录 A） ------------------
 const analysis = analyzeSpec(doc);
-await test("附录 A 解析出 130 条产生式", () => {
-  assert.equal(analysis.productions.length, 130);
+await test("附录 A 解析出 131 条产生式", () => {
+  assert.equal(analysis.productions.length, 131);
 });
 await test("§1.2 关键字表 = 49 项，且与标题声明数一致", () => {
   assert.equal(analysis.keywords.length, 49);
@@ -46,9 +46,9 @@ await test("一致性校验零违规（白名单豁免仅作提示）", () => {
   assert.deepEqual(analysis.violations, []);
   assert.ok(analysis.notes.length > 0); // try / DelegateClause 等豁免提示存在
 });
-await test("deferred tier：YieldStmt / DelegateClause / NewOption / NewHeadRecovery 为 vnext，其余 mvp", () => {
+await test("deferred tier：YieldStmt / DelegateClause / NewOption / NewHeadRecovery / RcheckStmt 为 vnext，其余 mvp", () => {
   const vnext = analysis.productions.filter((p) => p.tier === "vnext").map((p) => p.name);
-  assert.deepEqual(vnext.sort(), ["DelegateClause", "NewHeadRecovery", "NewOption", "YieldStmt"]);
+  assert.deepEqual(vnext.sort(), ["DelegateClause", "NewHeadRecovery", "NewOption", "RcheckStmt", "YieldStmt"]);
 });
 
 // ---- 正例 2：当前工作区 grammar-check 四方一致 ------------------------------

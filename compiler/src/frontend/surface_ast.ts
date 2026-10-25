@@ -445,6 +445,7 @@ export type Stmt =
   | ContinueStmt
   | MaskStmt
   | UncheckStmt
+  | RcheckStmt
   | DropStmt
   | ExprStmt;
 
@@ -521,6 +522,12 @@ export interface ContinueStmt extends Node {
 export interface MaskStmt extends Node {
   readonly kind: "MaskStmt"; // mask [Caps] { ... }
   readonly capabilities: readonly string[];
+  readonly body: Block;
+}
+/** rcheck (Idents) { ... }：运行期借用围栏（deferred，next/05 §5.1；2026-10-25） */
+export interface RcheckStmt extends Node {
+  readonly kind: "RcheckStmt";
+  readonly names: readonly string[];
   readonly body: Block;
 }
 export interface UncheckStmt extends Node {
