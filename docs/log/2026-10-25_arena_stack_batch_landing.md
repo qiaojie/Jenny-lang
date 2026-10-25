@@ -40,3 +40,10 @@
 - 删除：清理链、销毁期 `in_finalizer`、`E0213` arena 投影、`gc_trace_head` 与内嵌复合根；next/03 §3.2 第 3 类宿主移除但编号不重排（next/05、core/00 对“第 5 类”等引用不变）；06 号推演加后续注记，正文不改。
 - 10/D-1：泛型形参下 `ArenaStorable` 定义处无法判定 → 与 §1.7.1 同样定义处 + 实例化后两次检查。
 - 验收：8 套件全绿；grammar-check、diag-check（89 码）、attr-check 通过；seed_10 0 失败；spec_audit D3 仍 3（含第八轮已登记的 `link` 示例编译器缺口）。
+
+## 第十轮：arena 字符串（同日）
+
+- 起因：用户指出第九轮禁 `String` 后 arena 最常见场景失去承接（这是我在第九轮中低估的代价：只给了“源码 `str` 视图或驻留表 ID”两条出路）；提议用延期的 `String` `0b11` 零拷贝共享子串，太复杂则用 `arena str` 切片。
+- 论证：`0b11` 不可行——`String` 可自由复制且 `Send`，指向 arena 的 `String` 复制出 arena 后无法在不触及 arena 表或不改变复制语义的前提下保持有效；还会成为第五种 `String` 状态（R-B）。
+- 采用 `arena str`：24B，创建时复制一次，之后共享与取子串零成本；读取复用 §4.2 读者计数；无新语法（`arena str` 与 `new arena(mut a) str { s }` 现行文法已可解析，只被 `E0109` 门禁拦截）。`arena []T` 登记候选。
+- 验收：8 套件全绿；grammar-check（矩阵文本变化后重生成）、diag-check、attr-check 通过；seed_10 0 失败；next/04 §6.5 新示例无解析诊断。
