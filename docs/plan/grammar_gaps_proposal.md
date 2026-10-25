@@ -39,14 +39,19 @@
   - `static` 目前**不在**关键字表（§1.2 核实），按原则 3 做**上下文关键字**：只在顶层声明开头（含 `@tls` 之后）生效，值命名空间不受影响，保留字仍为 52 个；产生式 `tier: vnext`，MVP 只放行常量形态（next/02 §5.2 分流表第一行中的“常量”）——是否在 MVP 放行见 Q3。
 - 现有反例 `static cache: HashMap<i64, i64>`（无初始化式）同步补上初始化式，保持“拒的理由只有一个”。
 
-### G4 属性 `AttributeList`（B.2 第 6 条）
+### G4 属性 `AttributeList`（B.2 第 6 条）——新立属性登记卷
 
-- 现状：`StructDecl` / `FnDecl` 引用 `AttributeList` 但无产生式；规范实际使用 `@tls`（33 处）、`@safe("…")`（16）、`@operator("+")`（6）、`@repr(C)`（5）、`@dynamic`（4）、`@non_suspendable`（3）、`@example`（1）。`@spin` 有自己的产生式。
-- 方案：`AttributeList = Attribute , { Attribute } ; Attribute = "@" , Ident , [ "(" , [ AttrArg , { "," , AttrArg } ] , ")" ] ; AttrArg = Literal | Ident ;`
-  - 文法只定外形，**属性名单由语义层登记**：next/00 新增一张“属性登记表”（名字、可附着位置、参数、出处卷、tier），未登记的属性名报错（新码，Q4）；
-  - 附着位置补到 `StaticDecl`（`@tls`）、`FnDecl`、`StructDecl`；语句级 `@safe("…")`（next/05 §5.2 guard 逃逸申明）附着在 `ValStmt` / `VarStmt` 前；
-  - `@spin` 保持独立产生式，不进属性表。
-- 理由：属性是开放集合，写进 EBNF 会频繁改文法；登记表让编译器能拒绝拼错的属性名（SHR）。
+- **现状**：`StructDecl` / `FnDecl` 引用 `AttributeList` 但无产生式。规范实际使用 `@tls`（33 处）、`@safe("…")`（16）、`@operator("+")`（6）、`@repr(C)`（5）、`@dynamic`（4）、`@non_suspendable`（3）、`@example`（1），另有已废除的 `@derive`（next/01 §1.2）与 `@spin` 切面 `@apply(...)`（next/00 §3）。它们散落在 next/00–06 各卷，没有一处能查到“语言有哪些属性、能写在哪里、参数是什么”。
+- **方案**（用户 2026-10-25 提出单独成卷）：
+  1. **文法只定外形**（next/00 附录 A）：`AttributeList = Attribute , { Attribute } ; Attribute = "@" , Ident , [ "(" , [ AttrArg , { "," , AttrArg } ] , ")" ] ; AttrArg = Literal | Ident ;`，附着位置为 `FnDecl`、`StructDecl`、`StaticDecl`（G3）以及 `ValStmt` / `VarStmt` 之前（语句级 `@safe("…")`，next/05 §5.2）；
+  2. **新立 next/09《属性登记表》**，作为属性的单一真值源，与 next/08 诊断码注册表同一模式：
+     - 每行一个属性：名字、可附着位置、参数形态、tier（MVP / vNext）、状态（现行 / vnext / 预留 / 退役）、一句话作用、**语义出处卷**；
+     - 登记卷只管“有哪些、写在哪、参数是什么”，**属性的语义规则仍写在所属机制的专卷**（`@tls` 在 next/02、`@safe` 在 next/05、`@repr` 在 next/06 …），避免同一规则两处维护（R-E）；
+     - 已废除的写法登记为“退役”（`@derive`：基础能力由编译器自动合成），写了就报错并给出改法；
+     - `@spin` 及其子形态（`@spin if` / `@spin fn` / `@spin dsl` / `@spin expr`）有独立产生式，在登记表中列为**保留名**，防止被当作普通属性或被同名属性占用；`@apply` 随 `@spin` 切面归属同列；
+  3. **工具**：编译器 `attr-sync` 从登记表生成属性表、`attr-check` 校验规范中出现的 `@名字` 均已登记、编译器引用均有出处（复用 `diag-sync` / `diag-check` 的实现方式）；
+  4. 未登记的属性名报新码（Q4），放错位置或参数不符报同一码的变体。
+- **理由**：属性是开放集合，写进 EBNF 会频繁改文法；散在各卷又找不到全貌。登记卷让人和模型都能一处查全，也让编译器能拒绝拼错的属性名（SHR）。
 
 ### G5 表达式位置的泛型实参（B.2 第 6 条；surface/03 §2–§3；next/04）
 
@@ -102,7 +107,7 @@
 | Q1 | G2 接口类型参数：只写模式 / 模式加可选名字 | **只写模式**：`fn(mut FiberScope) -> …` |
 | Q2 | G5 表达式位置类型实参：不支持 / 首段带实参 / 专用记号 | **不支持**，由声明标注与调用上下文给出 |
 | Q3 | G3 `static`：MVP 是否放行常量形态 | **放行常量**（`static MAX: i64 = 1024`）：MVP 规范已写“`static` 常量【MVP】”（core/00 §1），缺的只是产生式；`shared` 与 `@tls` 形态随 vNext |
-| Q4 | G4 未登记属性名的诊断 | **新登记码**（建议 `E0112_UNKNOWN_ATTRIBUTE`，E01 文法族下一空号） |
+| Q4 | G4 未登记属性名的诊断；登记卷编号 | **新登记码** `E0112_UNKNOWN_ATTRIBUTE`（E01 文法族下一空号，位置 / 参数不符为其变体）；登记卷编为 **next/09**，MVP 与 vNext 共用（同 next/08） |
 | Q5 | G7 闭包参数省略类型：按期望函数类型省略 / 一律写 | **按期望函数类型省略**，规则限定在“闭包字面量直接作实参” |
 | Q6 | G8 后缀 `!`：不提供 / 提供 | **不提供** |
 | Q7 | G9 分隔符：统一逗号或换行 + 尾逗号 / 结构体仅换行 | **统一** |
@@ -110,7 +115,7 @@
 
 ## 5. 落地方式
 
-- 同批修改：next/00（关键字表上下文关键字说明、§1.5 注、附录 A 产生式、附录 B.2 销项、属性登记表）、surface/01（删第二份 EBNF、§5 闭包示例按裁定）、surface/02 §5（G8）、surface/03（G5 签名）、next/02（G2 / G6 写法）、next/04（G5）、next/05（`@safe` 附着位置）；
+- 同批修改：新立 next/09 属性登记表并接入 `attr-sync` / `attr-check`；next/00（关键字表上下文关键字说明、§1.5 注、附录 A 产生式、附录 B.2 销项）；各卷属性首次出现处加指向 next/09 的链接、surface/01（删第二份 EBNF、§5 闭包示例按裁定）、surface/02 §5（G8）、surface/03（G5 签名）、next/02（G2 / G6 写法）、next/04（G5）、next/05（`@safe` 附着位置）；
 - 文法真值源变更后 `grammar-sync` 生成、`grammar-check` 校验；编译器按新产生式更新解析（属语法切换，按 2026-10-25 裁定须同步），语义检查（属性登记、闭包参数推导、`static` 常量判定）推迟；
 - 跨卷示例改写先导出 `surface_terms` 快照作基线，改后做结构差分，差异逐条登记；
 - 验收：解析器正反例、`grammar-check`、`diag-check`、全量测试、seed_10；审计 D3 预期下降（G1、G2、G5、G6、G8 消除的解析失败段），实测回填。
