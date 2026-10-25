@@ -88,6 +88,7 @@
 - next/04 arena：与 gc（附录 B 第 1、7 项）、handle（第 2 项）的交互，粒度、控制块回收时机、跨 `.await`、虚假标注诊断码等语义项；实测项移入实测档；
 - next/07 new stack：预算数值移入实测档；超预算错误通道**交用户裁定**；跨 `.await` 与 next/02 推演合并；
 - next/02 shared 与并发：附录 B 五项与附录 C 要求的三项推演。
+- 并行子任务的错误回传（台账 SI-15）与 `ErrorTrace` 设计（台账 ET-1）同批：错误值保持 16B 平凡值（2026-10-25 错误载荷提案），轨迹作为内建、对用户不透明的运行期元数据单独存放。
 
 ### 阶段 4：跨域迁移与 FFI（next/06）
 
@@ -122,7 +123,7 @@ GC 验证计划阶段 2 的 C99 原型三指标、arena 检查消除率、对象
 | 阶段 | 状态 |
 | :--- | :--- |
 | 0 台账与清障 | 完成（2026-10-25）：台账建立；审计 🔴-2、🟠-15、🟠-14 前半修复，🟠-7 核销 |
-| 1 基础层 | 进行中：1B 完成（[05 号核查](../design/next/tests/05_structural_induction_coverage.md)）；1A 提案待拍板（[`send_sync_completion_proposal.md`](./send_sync_completion_proposal.md)）；1C / 1D 待起草 |
+| 1 基础层 | 进行中：1B 完成；1A（Send / Sync）与错误载荷限定平凡值已拍板落地（2026-10-25）；1C / 1D 待起草 |
 | 2a gc | 未开始 |
 | 2b handle | 未开始 |
 | 3 arena / new stack / shared | 未开始 |

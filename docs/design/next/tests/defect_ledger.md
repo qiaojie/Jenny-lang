@@ -142,6 +142,7 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 | SI-12 🟠 | 标准容器 Send / Sync 须按元素归纳，未点名 | P1 | 已修 | 2026-10-25 Send / Sync 补全提案落地：判定表第 8 行 |
 | SI-13 🟡 | `CancelToken`、`CompletionSender` / `CompletionFuture` 特征与 Send 未写；通道 `send` 被列为 `E0704` 执行点，但 next/02 没有给出通道类型与 `send` 签名（2026-10-25 补记） | P3 | 未修 | — |
 | SI-14 🟡 | 泛型形参定义处特征判定；`Send` 作约束的文法与语义 | P1 / T | 部分 | 2026-10-25 Send / Sync 补全提案落地：`Send` / `Sync` 作约束（判定表第 12 行、next/01 §1）；定义处特征判定层级仍属 T |
+| ET-1 | **`ErrorTrace` 实现与语义待定**（用户 2026-10-25 提出：“还没有想清楚怎么实现，是否会有动态对象管理；这是内建机制，对用户不透明”）：现行方向为执行上下文内的定长轨迹环（next/02 §1.5 第 1–2 条；core/04 附录 B S2-PATCH-11），尚缺何时重置 / 追加、catch 内再抛与嵌套错误、`parent` 包装、存储后再抛、跨纤程 / 跨线程拼接、构建模式取舍的完整规则 | P3 | 未修 | 与 SI-15 子任务错误回传同批设计；约束：错误值保持 16B 平凡值，轨迹不进错误值 |
 | SI-15 🟠 | `fiber.scope` 的 `spawn_parallel` / `spawn_local` 收 `heap fn() -> void` / `fn() -> void`，子任务没有错误通道，与 next/02 §4 规则 6“`join_all` 抛出首个错误”矛盾；`SyncContext.spawn_parallel(own fiber: Fiber<void ! AnyError>)` 的子任务错误去向（join API）也未定义（2026-10-25 起草 1A 时发现） | P3 | 未修 | 子任务错误回传设计（阶段 3）；`AnyError` 跨线程判定部分已由错误载荷提案关闭 |
 
 ## B. 规范一致性审计（2026-10-24）未处置项
