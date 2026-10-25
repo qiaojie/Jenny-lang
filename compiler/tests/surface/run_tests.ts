@@ -207,6 +207,38 @@ test("1C 差分（pre_1c → post_1c 快照）：每段诊断数不增；基线�
   assert.equal(changed, 15);
 });
 
+// ---- 2026-10-25 规范目录重组（V2）：只移动、不改内容 ---------------------------
+test("目录重组差分（post_1c → post_reorg 快照，按 reorg_rename_map 换算路径）：44 文件除行号外逐项相等；被合并的两份旧索引无代码段", () => {
+  const load = (n: string, sha: string): SurfaceExport => {
+    const path = join(repoRootDir, `compiler/tests/surface/baseline/${n}.json`);
+    assert.equal(createHash("sha256").update(readFileSync(path)).digest("hex"), sha, `${n} 基线不得重生成`);
+    return JSON.parse(readFileSync(path, "utf8")) as SurfaceExport;
+  };
+  const pre = load("post_1c", "70d2571278b1f2d85d9649894897c8bfc878fbbb182ec8de96ddc6a2d1051791"); // 重组前语料即 post_1c，同一文件
+  const post = load("post_reorg", "512fae14cdb95e7c17e50952dc558d6298631cb74c34ceedbc38bdb58a7734b1");
+  const map = JSON.parse(readFileSync(join(repoRootDir, "compiler/tests/surface/reorg_rename_map.json"), "utf8")) as {
+    fmap: Record<string, string>;
+    merged: Record<string, string>;
+  };
+  const noLines = (x: unknown): string =>
+    JSON.stringify(x, (k, v) => (k === "line" || k === "fenceLine" || k === "lineOffset" ? undefined : v));
+  const byFile = new Map(post.files.map((f) => [f.file, f]));
+  let equal = 0;
+  for (const f of pre.files) {
+    if (f.file in map.merged) {
+      assert.equal(f.segments.length, 0, `${f.file} 被合并却含代码段`);
+      continue;
+    }
+    const g = byFile.get(map.fmap[f.file] ?? f.file);
+    if (g === undefined) throw new Error(`${f.file} 在 post_reorg 中缺失`);
+    byFile.delete(g.file);
+    assert.equal(noLines({ s: g.segments, o: g.outside, a: g.abi }), noLines({ s: f.segments, o: f.outside, a: f.abi }), `${f.file} 内容变化`);
+    equal += 1;
+  }
+  assert.deepEqual([...byFile.keys()], [], "post_reorg 多出文件");
+  assert.equal(equal, 44);
+});
+
 // ---- 语法层正反例（S4 细化计划 §6 第 4 条） -----------------------------------
 const M = (body: string): string => `module t\n${body}\n`;
 function parseDiags(src: string): string[] {

@@ -79,7 +79,7 @@ fn managed<T>(own x: T) -> gc T {
 - 内层使用 `config`，自身未捕获，外层也未接力，违反多级捕获规则；
 - 内层是普通栈闭包 `fn[own p]`，但 `[own]` 捕获只允许 `heap fn` / `arena fn`；不能简单补成 `fn[pkts, config]`，只读借用捕获也不允许 `for own p in own pkts`。
 
-规则出处：[`next/00:274-295`](../design/next/specs/00_syntax_and_control_flow.md)。
+规则出处：[`next/00:274-295`](../design/specs/next/00_syntax_and_control_flow.md)。
 
 **建议**：把该例改成 `spawn_local` 真正擅长的“借用父帧”范式，而不是消费父值：
 
@@ -130,7 +130,7 @@ fn visit(mut a: BumpArena<'a>) -> arena('a) Node {
 
 ### 🟠 R5. `ScalarType` 全集进入构造文法，但构造语义只覆盖数值类型
 
-`ConstructHead = ScalarType`：[`declared_type_visibility_proposal.md:92-119`](../plan/declared_type_visibility_proposal.md)。现行 `ScalarType` 还包含 `literal`、`str`、`String`、`void`、`never`：[`next/00:498-501`](../design/next/specs/00_syntax_and_control_flow.md)。因此以下形态都进入文法并会被当成名义构造：
+`ConstructHead = ScalarType`：[`declared_type_visibility_proposal.md:92-119`](../plan/declared_type_visibility_proposal.md)。现行 `ScalarType` 还包含 `literal`、`str`、`String`、`void`、`never`：[`next/00:498-501`](../design/specs/next/00_syntax_and_control_flow.md)。因此以下形态都进入文法并会被当成名义构造：
 
 ```jenny
 val a = str { source }

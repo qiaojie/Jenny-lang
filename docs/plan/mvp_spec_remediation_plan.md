@@ -2,8 +2,8 @@
 
 > **状态**：v1.1（2026-10-22 立项；全部待落锤项已拍板，**core/01–04 修订动工**）
 > **输入**：
-> - 推演原稿 [`../design/mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.md`](../design/mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.md)（§6 六条补洞优先级）
-> - 评审与补充推演 [`../design/mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.review1.md`](../design/mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.review1.md)（R1–R5 修正 + 补 1–9 新场景，合并优先级 9 条）
+> - 推演原稿 [`../design/mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.md`](../design/specs/tests/mvp_lifetime_exclusive_borrow_dry_run.md)（§6 六条补洞优先级）
+> - 评审与补充推演 [`../design/mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.review1.md`](../design/specs/tests/mvp_lifetime_exclusive_borrow_dry_run.review1.md)（R1–R5 修正 + 补 1–9 新场景，合并优先级 9 条）
 > - 新提案 [`../design/review/error_parent_chain_proposal.md`](../design/review/error_parent_chain_proposal.md)（具名错误 parent 链）
 > **纪律**：本批改动以规范文本为主（core/01–04），编译器实现按 C3/C4 切片承接；每条规范改动必须带正反例语料（两阶段迭代纪律）。本文件落锤前不改规范。
 
@@ -147,7 +147,7 @@ F9（物理层传参）──→ 文本先行，C5 codegen 实测回填
 
 ## 5. 与 vNext 托管堆（next/03）衔接评估（2026-10-22）
 
-对 F1–F9 + parent 链逐项核对 [`../design/next/specs/03_gc_and_managed_heap.md`](../design/next/specs/03_gc_and_managed_heap.md) 后的结论：**衔接成立，3 个问题已处理**（I1 修 F8 措辞、I2 补 parent 链 GC 条款、I3 登记 SlotBuf）。
+对 F1–F9 + parent 链逐项核对 [`../design/next/specs/03_gc_and_managed_heap.md`](../design/specs/next/03_gc_and_managed_heap.md) 后的结论：**衔接成立，3 个问题已处理**（I1 修 F8 措辞、I2 补 parent 链 GC 条款、I3 登记 SlotBuf）。
 
 **天然吻合的触点**：
 

@@ -2,7 +2,7 @@
 
 - 计划：[`../plan/surface_unification_migration_plan.md`](../plan/surface_unification_migration_plan.md) §3；实现提交 `ecda8b4`。
 - 交付：
-  - 注册表卷 [`../design/next/specs/08_diagnostics_registry.md`](../design/next/specs/08_diagnostics_registry.md)：§2 编译期 77 码、§3 变体名 / 退役名 5 个、§4 运行期 panic 名 4 个；状态六种（现行 / vnext / 已分配 / 待重定 / 预留 / 退役）；
+  - 注册表卷 [`../design/next/specs/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)：§2 编译期 77 码、§3 变体名 / 退役名 5 个、§4 运行期 panic 名 4 个；状态六种（现行 / vnext / 已分配 / 待重定 / 预留 / 退役）；
   - `compiler/src/diagnostics/registry_sync.ts` + 生成物 `registry.gen.ts`；`jenny.ts diag-sync` / `diag-check`；
   - `compiler/tests/diagnostics/run_tests.ts` 13 项（正例 6、反例 7：篡改注册表五类、编译器样本、规范样本）；
   - `tools/spec_audit.ts` D2 改为复用注册表校验；next / mvp README 与 surface/02 附录 A 加指针。

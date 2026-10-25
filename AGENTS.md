@@ -11,11 +11,10 @@
 2. **[`docs/design/哲学与总纲.md`](./docs/design/哲学与总纲.md)**：理解 Jenny 的六大核心架构法则（`.jni` 文学化蓝图与 `.jn` 分离、一等公民契约、三态参数模式、Token 经济学、防膨胀构建、PL-LLM 联合演进）。
 3. **[`docs/design/演进路线与最小验证集.md`](./docs/design/演进路线与最小验证集.md)**：明确当前阶段的 In-Scope 特性子集与准出指标（Gate Criteria），严禁跨阶段过度工程化。
 4. **语言规范入口**：语言规则只以规范为准，本文件不复述（见 §3.1）。
-   * **现行规范**：[`docs/design/mvp/specs/`](./docs/design/mvp/specs/)（MVP；`core/` = L0 安全公理层，`surface/` = L1 语义表面层；实施计划见 [`docs/plan/mvp_minimal_verifiable_plan.md`](./docs/plan/mvp_minimal_verifiable_plan.md)）；
-   * **vNext 候选规范**：[`docs/design/next/specs/`](./docs/design/next/specs/)——评审与纸面推演对象，**不是实现依据**；
-   * **文法单一真值源**：[`docs/design/next/specs/00_syntax_and_control_flow.md`](./docs/design/next/specs/00_syntax_and_control_flow.md) §1.2 关键字表、§1.5 优先级表与附录 A EBNF；编译器语法表由 `node src/jenny.ts grammar-sync` 生成、`grammar-check` 校验，禁止手改生成物；
-   * **诊断码单一真值源**：[`docs/design/next/specs/08_diagnostics_registry.md`](./docs/design/next/specs/08_diagnostics_registry.md)（MVP 与 vNext 共用）；新诊断先登记再使用，编译器码表由 `node src/jenny.ts diag-sync` 生成、`diag-check` 校验规范与编译器引用；
-   * **属性单一真值源**：[`docs/design/next/specs/09_attributes_registry.md`](./docs/design/next/specs/09_attributes_registry.md)（MVP 与 vNext 共用）；新属性先登记再使用，编译器属性表由 `node src/jenny.ts attr-sync` 生成、`attr-check` 校验规范中的 `@名字` 均已登记；
+   * **规范入口**：[`docs/design/specs/README.md`](./docs/design/specs/README.md)（2026-10-25 目录重组）。`core/`（L0 安全公理层）、`surface/`（L1 语义表面层）、`next/`（扩展卷组）只是卷组名，**目录不代表成熟度**：成熟度看卷首“成熟度”行（现行 = 实现依据；候选 / 草案 = 评审与纸面推演对象，不是实现依据），第一版编译器的实现范围看总索引“MVP 范围索引”与节级【MVP】标注；实施计划见 [`docs/plan/mvp_minimal_verifiable_plan.md`](./docs/plan/mvp_minimal_verifiable_plan.md)；
+   * **文法单一真值源**：[`docs/design/specs/next/00_syntax_and_control_flow.md`](./docs/design/specs/next/00_syntax_and_control_flow.md) §1.2 关键字表、§1.5 优先级表与附录 A EBNF；编译器语法表由 `node src/jenny.ts grammar-sync` 生成、`grammar-check` 校验，禁止手改生成物；
+   * **诊断码单一真值源**：[`docs/design/specs/next/08_diagnostics_registry.md`](./docs/design/specs/next/08_diagnostics_registry.md)（MVP 与 vNext 共用）；新诊断先登记再使用，编译器码表由 `node src/jenny.ts diag-sync` 生成、`diag-check` 校验规范与编译器引用；
+   * **属性单一真值源**：[`docs/design/specs/next/09_attributes_registry.md`](./docs/design/specs/next/09_attributes_registry.md)（MVP 与 vNext 共用）；新属性先登记再使用，编译器属性表由 `node src/jenny.ts attr-sync` 生成、`attr-check` 校验规范中的 `@名字` 均已登记；
    * **进行中的语言变更**：先看 `docs/plan/` 下状态为“已拍板 / 进行中”的提案，拍板结论以提案 §“拍板结论”为准；
    * **v2.0 归档**：全套 17 分卷已冻结为只读证据存档（[`docs/design/archive/v2.0/`](./docs/design/archive/v2.0/)），仅作历史查证，严禁当作现行规范引用或修改。
 
@@ -92,7 +91,7 @@ v2.0 的 17 卷规范经六步全量纸面推演，确认 **100 项缺陷（🔴
    * 每当完成一个里程碑、拍板一项新的语言设计调整、或跑出一组新的基准实验数据后，Agent 必须主动将关键结论更新至 [`MEMORY.md`](./MEMORY.md)。
    * MEMORY.md 只记当前有效的结论、工作纪律与环境；完成的里程碑压成一行索引（细节留在 `docs/log/`）；被取代的裁定与过时内容移入 [`docs/memo/`](./docs/memo/) 归档，不在 MEMORY.md 中并存新旧两种说法。
 4. **保持规范文档一致性**：
-   * 若语言特性发生演进，必须同步更新 `docs/design/mvp/specs/` 与 `docs/design/next/specs/` 下所有受影响的规范文档（归档目录 `docs/design/archive/` 为只读证据存档，严禁修改），绝不允许文档间出现互相矛盾的旧语法。
+   * 若语言特性发生演进，必须同步更新 `docs/design/specs/` 下所有受影响的规范文档（归档目录 `docs/design/archive/` 为只读证据存档，严禁修改），绝不允许文档间出现互相矛盾的旧语法。
 5. **仓库内 Markdown 链接一律使用相对路径**：
    * 在项目仓库内落盘的所有 `.md` 文档（如 `README.md`、`AGENTS.md`、`MEMORY.md`、`docs/**/*.md`）中，文档间引用**必须使用标准相对路径**（如 `./docs/design/哲学与总纲.md` 或 `../plan/archive/stage0_jenny_nano_plan.md`），**严禁在仓库 `.md` 文件内写入 `file:///f:/...` 本机绝对路径或 URL 编码的乱码文件名**，以保证 Git 仓库跨平台与 GitHub/GitLab 渲染的可移植性（仅在对话框聊天回复中才使用 IDE 要求的 `file:///` 链接）。
 6. **对外开源仓库 (`public/`) 全英文工作语言与 `docs/zh/` 双语归档铁律**：

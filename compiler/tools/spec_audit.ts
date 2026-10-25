@@ -25,23 +25,23 @@ const root = resolve(here, "..", "..");
 
 interface Doc {
   readonly rel: string; // 相对仓库根
-  readonly key: string; // core/02、surface/01、next/04、mvp/README、next/README
+  readonly key: string; // core/02、surface/01、next/04、README（总索引）
   readonly lines: readonly string[];
   readonly sections: ReadonlySet<string>; // "3"、"3.1"、"A"、"B"
 }
 
 function listSpecs(): string[] {
   const out: string[] = [];
-  for (const d of ["docs/design/mvp/specs", "docs/design/mvp/specs/core", "docs/design/mvp/specs/surface", "docs/design/next/specs"]) {
+  for (const d of ["docs/design/specs", "docs/design/specs/core", "docs/design/specs/surface", "docs/design/specs/next"]) {
     for (const f of readdirSync(join(root, d))) if (f.endsWith(".md")) out.push(`${d}/${f}`);
   }
   return out.sort();
 }
 
 function keyOf(rel: string): string {
-  const m = /(core|surface)\/(\d\d)_/.exec(rel) ?? /next\/specs\/(\d\d)_/.exec(rel);
-  if (m === null) return rel.includes("/mvp/") ? "mvp/README" : "next/README";
-  return m.length === 3 ? `${m[1]}/${m[2]}` : `next/${m[1]}`;
+  // 2026-10-25 目录重组：docs/design/specs/{core,surface,next}/NN_*.md，卷号即 卷组/NN
+  const m = /specs\/(core|surface|next)\/(\d\d)_/.exec(rel);
+  return m === null ? "README" : `${m[1]}/${m[2]}`;
 }
 
 function sectionsOf(lines: readonly string[]): Set<string> {
@@ -116,7 +116,7 @@ function d2(_docs: readonly Doc[]): Finding[] {
     const m = /^(\S+):(\d+) (.*)$/.exec(what);
     return m
       ? { dim: "D2", file: m[1], line: Number(m[2]), what: m[3], text: "" }
-      : { dim: "D2", file: "docs/design/next/specs/08_diagnostics_registry.md", line: 0, what, text: "" };
+      : { dim: "D2", file: "docs/design/specs/next/08_diagnostics_registry.md", line: 0, what, text: "" };
   });
 }
 

@@ -1,0 +1,43 @@
+# 属性登记表（MVP 与 vNext 共用，单一真值源）
+
+> **成熟度**：现行（单一真值源）（2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
+> **定位**：全语言属性（`@名字` / `@名字(参数, …)`）的**唯一登记处**（2026-10-25 [文法缺口提案](../../../plan/grammar_gaps_proposal.md) G4，用户提出单独成卷）。在此之前属性散落在 next/00–06 各卷，无处可查全貌。
+> **规则出处不变**：本卷只登记“有哪些属性、能附着在哪里、参数是什么、状态如何”；属性的语义规则仍写在“定义处”所指的专卷，本卷不复述。
+> **文法**：属性的外形由 [next/00 附录 A](./00_syntax_and_control_flow.md) `AttributeList` / `Attribute` / `AttrArg` 给出，附着位置为 `FnDecl`、`StructDecl`、`StaticDecl`；§2 表格中的“附着位置”只能取这三者的子集。
+> **诊断**：未登记的属性名、附着位置不在登记范围内、参数形态不符，报 `E0112_UNKNOWN_ATTRIBUTE`；登记状态为 `vnext` 的属性在 MVP 编译中报 `E0109`（deferred 门禁）；`退役` 属性报 `E0112` 并给出替代写法。
+> **机器校验**：`cd compiler && node src/jenny.ts attr-sync` 由 §2 表格生成 `compiler/src/attributes/registry.gen.ts`；`attr-check` 校验生成物一致，且 `docs/design/specs/` 下 core / surface / next 三个卷组（不含 `tests/` 推演报告） 正文代码块中出现的每个 `@名字` 均已登记（保留名同样计入）。
+
+---
+
+## 1. 状态
+
+| 状态 | 含义 |
+| :--- | :--- |
+| `现行` | MVP 规范中的属性，当前生效 |
+| `vnext` | vNext 候选规范中的属性，随对应特性回归生效；MVP 编译报 `E0109` |
+| `预留` | 名字已被规范提及，尚无附着位置与语义条文；写了报 `E0112` |
+| `退役` | 已废除的写法；写了报 `E0112`，诊断给出替代写法 |
+| `保留名` | 有独立产生式的元编程标记，不是普通属性；不得被登记为属性或被同名属性占用 |
+
+## 2. 登记表
+
+| 属性 | 状态 | 附着位置 | 参数 | 定义处 | 作用 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `@tls` | vnext | StaticDecl | 无 | next/02 §5.2、§7.2 | 域局部静态（随 `JnGcHeapDomain`，Strand 迁移时随域走）；允许含托管对象 |
+| `@safe` | vnext | FnDecl | 一个字符串字面量（必填，空串不消警） | next/05 §5.2 | 申明 guard 逃逸的安全性，消除逃逸警告；申明文字接入诊断输出 |
+| `@operator` | vnext | FnDecl | 一个字符串字面量（运算符） | next/01 §1.2 | 把 `impl` 中的方法绑定到运算符（`@operator("+")`、`@operator("==")`） |
+| `@dynamic` | vnext | FnDecl | 无 | next/01 §3 | 泛型函数在 Release 下也采用字典传递，保持单份机器码 |
+| `@non_suspendable` | vnext | StructDecl | 无 | next/02 §8.1 | 标记守卫类型：其活跃区间不得跨越 `.await`（`E0705`）；结构归纳传染 |
+| `@repr` | vnext | StructDecl | 一个标识符（`C`） | surface/02 附录 B、next/06 Part B | FFI 布局约定；细则随 FFI 专章 |
+| `@example` | 预留 | — | — | next/02 §2.1（`DeterministicSim` 表，仅提及） | 编译期沙箱与确定性重放测试的入口，形态未定 |
+| `@derive` | 退役 | — | — | next/01 §1.2 | 已废除：`Eq` / `Hash` / `Debug` / `Clone` 等基础能力由编译器自动合成，删掉即可 |
+| `@spin` | 保留名 | — | — | next/00 §3.6、附录 A.7 | 编译期元编程标记（`@spin if` / `@spin expr` / `@spin fn` / `@spin dsl`） |
+| `@apply` | 保留名 | — | — | next/00 §3.2 | `@spin` L5 块切面，仅作语句（deferred） |
+
+## 3. 维护规则
+
+1. **先登记，再使用**：规范新增属性必须先在 §2 登记（状态、附着位置、参数、定义处），再在专卷写语义；`attr-check` 拒绝未登记的名字。
+2. **附着位置只取文法允许的位置**（`FnDecl`、`StructDecl`、`StaticDecl`）；需要新的附着位置时先改 next/00 附录 A。
+3. **语义只写一处**：本卷“作用”列是一句话摘要，规则以定义处为准；两者冲突时修本卷。
+4. **退役不删行**：退役属性保留行与替代写法，名字不得复用。
+5. **表格格式**：§2 每行六列，属性名用反引号包裹且以 `@` 开头；`attr-sync` 按此解析。

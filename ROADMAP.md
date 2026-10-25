@@ -34,7 +34,7 @@ flowchart LR
 ## 3. 当前版本状态摘要 (`v0.1` 已完成 $\rightarrow$ 准备启动 `v0.2`)
 
 ### 3.1 `v0.1` (`Jenny-Proto`) 已交付成果清单
-* **语言规范**：[`docs/design/哲学与总纲.md`](./docs/design/哲学与总纲.md) 与全套 v2.0 规范（[`docs/design/archive/v2.0/specs/`](./docs/design/archive/v2.0/specs/)，2026-10-21 起归档冻结；现行 MVP 规范撰写中，见 [`docs/design/mvp/specs/`](./docs/design/mvp/specs/)）。
+* **语言规范**：[`docs/design/哲学与总纲.md`](./docs/design/哲学与总纲.md) 与全套 v2.0 规范（[`docs/design/archive/v2.0/specs/`](./docs/design/archive/v2.0/specs/)，2026-10-21 起归档冻结；现行 MVP 规范撰写中，见 [`docs/design/mvp/specs/`](./docs/design/specs/)）。
 * **原型编译器**：[`compiler/archive/python/jenny-nano/jenny_nano.py`](./compiler/archive/python/jenny-nano/jenny_nano.py) 与 [`compiler/archive/python/jenny-flow/jenny_flow.py`](./compiler/archive/python/jenny-flow/jenny_flow.py) + C99 运行时 [`jenny_rt.h`](./compiler/archive/python/jenny-flow/jenny_rt.h)。
 * **25 模块微基准集 (`B01`~`B25`)**：[`benchmarks/`](./benchmarks/) 下共 75 个 `.jni` / `.jn` / `.rs` 源码文件，全部通过 `clang -std=c11 -O3` 原生编译、49 个 `@example` 沙箱、26 项故障回归（13 运行时 + 13 静态）与 `2,480` 次 `--fuzz` 调用。
 * **技术论文与同行评审档案**：[`docs/paper/spinning_jenny_paper_zh.md`](./docs/paper/spinning_jenny_paper_zh.md)、[`docs/paper/spinning_jenny_paper_en.md`](./docs/paper/spinning_jenny_paper_en.md)、[`docs/paper/spinning_jenny_paper_review.md`](./docs/archive/spinning_jenny_paper_review.md) 与 [`docs/paper/review_v2.md`](./docs/archive/review_v2.md)。

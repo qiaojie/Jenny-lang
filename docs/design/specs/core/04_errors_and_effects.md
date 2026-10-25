@@ -1,0 +1,309 @@
+# MVP 规范 · core/04：错误与副作用（Errors & Effects）
+
+> **成熟度**：现行（2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
+> **层级**：L0 安全公理层（修改必须伴随纸面推演复审 + 编译器正反例测试）
+> **验证状态**：誊写自旧卷已过推演部分 + GAP 修复重写；待 M0 复审
+> **旧卷出处**：`archive/v2.0/specs/05_errors_and_effects.md` §2/§3/§5/§6；`JENNY_FORMAL_SPEC_v2.0.md` §3.3/§5
+> **GAP 修复**：S2-PATCH-5（删 `Mutate`、补能力四维细分）由 Effect 新模型整体消化；S2-GAP-2（`ErrorPayloadScratch` 环形覆写）由"仅 Tier-1"合法规避，S2-PATCH-2 转为 Tier-2 重设计前置约束（附录 B）
+> **新裁定落地**：Effect 推导 + 边界授予模型、签名移除 `effects [...]` 子句、标签集 11→6、E0204/E0503 合并、朴素 BoundsProver（2026-10-21，见 MEMORY.md）
+> **错误载荷限定平凡值**（2026-10-25，[错误载荷提案](../../../plan/error_payload_plain_value_proposal.md)）：载荷只能是 `TrivialCopy ∧ Send` 的值，`heap T` 载荷与 F4 载荷槽清零随之删除，错误类型不再 `GcTrace`。
+> **F 批次修订**（2026-10-22）：parent 链落地（§1.1/§2.2/§2.4，E0218 新立）、F4（载荷槽清零，2026-10-25 随 `heap T` 载荷删除）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md)，提案见 [`../../../review/error_parent_chain_proposal.md`](../../review/error_parent_chain_proposal.md)
+> **MVP 边界**：本卷只覆盖 Tier-1（≤8B 寄存器载荷）错误与原生轨道 effect 推导。错误 Tier-2/3、`ErrorTrace`、`dyn`/dylib 动态缝、`Sync` 与并发诊断、里氏契约（E0506–E0509）均为 deferred，本卷不引用、不预留语法。
+
+---
+
+## 1. 三层渐进式错误截断（`T ! E` / `T ! (E | AnyError)` / `T!`）
+
+单一封闭错误枚举在深层调用链上会引发"错误雪球"（底层新增一个错误，全链签名级联修改）；Jenny 在语言层提供三层错误粒度，每层只暴露该层真正关心的错误集合。
+
+| 架构层级 | 签名语法 | 语义 | 典型场景 |
+| :--- | :--- | :--- | :--- |
+| 底层确定性模块（封闭精确） | `T ! E` 或 `T ! (E1 \| E2)` | 错误集合编译期封闭，调用方可 `match` 穷尽 | 数据结构、编解码器、算法原语 |
+| 领域服务层（业务显式 + 基础设施截断） | `T ! (BizError \| AnyError)` | 调用方必须显式关心 `BizError`；实现内部任何底层错误经 `?` 自动截断吸收进 `AnyError` | 核心领域服务、跨模块边界 |
+| 顶层应用 / 入口（全截断） | `T!`（`T ! AnyError` 简写） | 自动吸收调用链上任意错误 | CLI 入口 `main() -> void!`、业务编排、测试函数 |
+
+**类型修饰符结合规则**（2026-10-24 命名统一提案 P3 修订）：可空 `?` 挂在紧邻的完整引用构造器上——`heap? User` ≡ `Option<heap User>`（引用本身可空），`heap User?` ≡ `heap Option<User>`（指向可空值）；切片 `[]T?` 的 `?` 属于元素类型。错误通道 `!` 的结合优先级低于全部类型构造：`heap Buffer ! IoError` ≡ `(heap Buffer) ! IoError`；函数类型 `fn(A) -> B?` 的 `?` 属于返回类型。
+
+### 1.1 `pub error` 一等公民与 64 位复合错误码
+
+`error` 关键字声明具名错误域，与普通数据枚举 `enum` 正交解耦：
+
+```jenny
+// 普通业务枚举：0,1,2 连续序号，严禁出现在 T ! E 右侧或 raise 语句中
+pub enum ConnState { Idle, Connecting, Established }
+
+// 具名错误域：变体可带载荷（MVP 限 Tier-1，见 §2.2）
+pub error AuthError {
+    InvalidCredentials,
+    TokenExpired,
+}
+
+pub error IoError {
+    UnexpectedEof,
+    TimedOut(i64),                       // 8B：直入 payload 寄存器
+    SyntaxError { line: i32, col: i32 }, // 4+4=8B：位域打包进同一寄存器
+}
+```
+
+1. **静态防呆**：`T ! E` 错误侧、`raise` 语句仅接受 `error` 类型或 `AnyError`；误将普通 `enum` 当错误抛出即编译错误。
+2. **源码全限定路径 + 运行期 64 位复合码**：每个变体的运行期判别码为
+   $$\text{ErrorCode}_{64} = \big(\text{fnv1a}_{32}(\texttt{"pkg.mod.ErrorName"}) \ll 32\big) \;\mid|\; \text{fnv1a}_{32}(\texttt{"VariantName"})$$
+   （a）跨模块同名变体高 32 位不同，错误并集在同一编码空间正交不重叠；（b）低 32 位用变体名哈希而非顺序下标，枚举中间插入新变体不破坏编码稳定性；（c）构建期执行全图 `TypeHash32` 唯一性扫描，静态拦截哈希碰撞；（d）哈希输入串以 `.` 分隔（2026-10-25 随路径分隔符统一由 `"pkg::mod::ErrorName"` 改为 `"pkg.mod.ErrorName"`，所有具名错误的码值一次性变化，新旧串与码值对照表见 [`compiler/tests/surface/abi_strings.json`](../../../../compiler/tests/surface/abi_strings.json)）。
+3. **编译器自动合成 `Error` 与 `FmtInto`**：任何 `pub error` 无需手写样板，自动获得 `.error_code() -> i64`、`.variant_name() -> str`、`.format() -> String`、`.to_any_error() -> AnyError`；需要定制文案时在 `impl XxxError` 中显式编写 `fmt_into` 覆写默认合成。
+4. **parent 链（2026-10-22 落地）**：变体可声明至多一个名为 `parent` 的字段（类型必须是 `AnyError` 或具名 `error`），获得节点布局与合成方法 `into_parent(own self) -> AnyError`（拆链唯一通道）；声明规则由 `E0218` 强制，物理布局、所有权与 `format()` 链式打印细则见 §2.4。
+
+---
+
+## 2. 16 字节同构错误 ABI 与 Tier-1 载荷
+
+### 2.1 同构 16B 双寄存器 ABI：`E -> AnyError` 是零指令向上转型
+
+所有具名 `pub error` 与顶层擦除容器 `AnyError` 共享同一 16 字节值结构 `{ code: u64, payload: i64 }`（目标：常驻 `RAX`+`RDX` 双寄存器，待实测回填）：
+
+1. 具名错误 `err: IoError` 是编译期静态单态值，`err.format()` 直接静态内联，零查表；
+2. `IoError -> AnyError` 向上转型物理布局完全一致，**无任何分配与转换指令**，两个寄存器原封不动返回；
+3. `AnyError` 的 `code` 双角色：热路径作 RTTI 判别标签（`if e is IoError` 即单条移位比较 `(e.code >> 32) == TYPE_HASH`）；冷路径作只读描述符表索引，仅当真正调用 `format()` 时才查 `.rodata` 的 `__jn_error_registry` 多态解包。
+
+### 2.2 MVP 仅 Tier-1：载荷总字节数 ≤ 8B（S2-GAP-2 合法规避）
+
+旧设计的三阶 SPO（Tier-2 纤程局部暂存环 / Tier-3 托管装箱）已被推演证明存在槽位生命周期协议缺口（S2-GAP-2：环形覆写导致载荷串台与双重释放）。MVP 采取最保守切片：
+
+- **变体载荷参数总字节数 ≤ 8B**：编译器按位域打包进 `payload: i64`（如 `(line << 32) | col`），解构与格式化直接移位掩码提取，零堆分配；
+- **载荷 > 8B 直接编译错误**：报 `E0217_PAYLOAD_NOT_PLAIN`（"暂不支持：载荷 X 字节 > 8B，请收标量化或改为返回结构体"），附 fix_recipe 引导改写（多字段收标量 / 分离查询通道 / 调用方预供缓冲）。**严禁静默降级**到任何 Tier-2 机制——Tier-2 回归时必须以 S2-PATCH-2（槽位所有权绑定错误值、满槽溢出）为前置约束重新设计（附录 B）；
+- 推论：`String`（16B）不能作为错误载荷——需携带文本上下文时，载荷存错误码/偏移量等标量，文本由 `format()` 覆写或日志通道承载。
+- **parent 变体（2026-10-22 落地）**：变体声明 `parent` 字段时，`payload` = `heap ErrorNode`（8B，仍合规 Tier-1，`E -> AnyError` 零指令转型不变）；节点布局 `{ scalars: 8B, parent: AnyError }`（24B），节点内兄弟标量仍 ≤8B（超限仍 `E0217`）；`parent` 字段不计入兄弟标量的 8B 限额；无 parent 变体布局不变——热路径零分配由结构保证。
+
+### 2.3 载荷所有权与安全铁律
+
+- **载荷限定平凡值（2026-10-25，`E0217`）**：变体载荷字段（`parent` 除外，§2.4）必须满足 $\text{TrivialCopy} \land \text{Send}$——标量、`bool`、`char` 及只由它们组成的 struct / 元组 / 定长数组 / enum。`handle T`、`gc(weak) T`、`raw T` 虽是 8B `TrivialCopy`，但域绑定或指向外来内存（`¬Send`，next/02 §5.1 判定表第 3、4 行），同样被拒。需要把对象交回调用方时，可能失败的函数在成功之前不接管所有权（参数用借用），或在返回值中交回（如 `-> heap? Msg ! SendError`）。
+- **禁视图入载荷（`E0203_VIEW_STRUCT_ESCAPE` 错误变体）**：视图不是平凡值，由上一条已排除；视图载荷优先报本码。错误跨越任意多层栈帧冒泡后不得存在悬垂指针（L0 公理，不因 Tier 扩展而放松）。
+- **按值装入、按值解包**：`raise` 把载荷随 16B 错误值按位装入；`if err is IoError.SyntaxError(line, col)` 解包出的载荷按值拷贝绑定。错误值没有载荷析构义务，`__jn_error_registry[code].drop_payload_fn` 只负责释放 `parent` 节点（§2.4）。原“`own` 移动装入、自动析构”“载荷绑定双态”“载荷槽清零（F4）”三条随 `heap T` 载荷一并删除（2026-10-25）。
+- **错误值的特征归属**（2026-10-25）：不含 `parent` 变体的具名错误是 `TrivialCopy`（16B 按位值）；含 `parent` 变体的具名错误与 `AnyError`（可能承载 `parent` 节点）是 `UniqueMove`——赋值即移交，`raise err` 再抛、`own parent` 解包、`into_parent` 均按移交处理（§2.4）。
+
+### 2.4 具名错误 parent 链（2026-10-22 落地）
+
+错误包装的标准形态：`raise OrderError.Rejected { reason: code, parent: own err }`。链是**独占树**——当前错误值为唯一根，parent 先于新错误存在故循环构造不出——与 core/02 独占模型同构，**不需要托管**。
+
+1. **声明规则（`E0218_ERROR_PARENT_CHAIN_VIOLATION`，新立）**：变体至多一个名为 `parent` 的字段；`parent` 类型必须是 `AnyError` 或具名 `error`（字段名写死 `parent`，别的名字不成链、不享受节点布局）；兄弟标量超 8B 仍归 `E0217`；`parent` 缺 `own` 归 `E0211`；`parent: str` 归类型错误 + `E0203`。
+2. **所有权三条**：(a) `raise` 的 `parent:` 实参必须 `own`，移交后源绑定置 $\texttt{Moved}$；(b) `own parent` 解包（`if err is Rejected { reason, own parent }`；具名字段变体只能用字段模式解构，2026-10-25 D4）**消耗整枚外层错误**——外层兄弟标量随其析构，禁止「掏空 parent 留下活外层」（与 core/02 §3.3 结构性活位置禁令同一条）；(c) `drop_payload_fn` 对 parent 变体沿链递归析构（实现为迭代：沿 parent 指针逐层释放，防深链爆栈）。
+3. **`into_parent(own self) -> AnyError`**（编译器合成方法族新增）：**拆链的唯一合法通道**——消费外层错误，把节点内 16B parent 原样移进返回寄存器并释放节点壳（零额外指令），供中间层「拆掉自己这层壳、透传原因」（链可缩短，不单调增长）。只读看一层用 `is` 借用匹配；只读按值返回 parent 会复制载荷指针成双所有者，**不提供**。由编译器合成是因为节点布局为编译器私有知识，用户代码无合法途径进入节点。
+4. **`format()`**：沿链从外到内打印每层变体名 + 标量；空槽按「载荷已取」渲染（§2.3）；文案细节留 C4 实现时定。`ErrorTrace` 回归时与 parent 链在 `format()` 汇合打印，两者正交（附录 B）。
+5. **effect**：节点分配只发生在显式 `raise ... parent:` 一次，`AllocNative` 按推导事实出现在该 `raise` 的推导集，不进签名（§5.1 兼容）。
+6. ~~**GC 衔接（I2）**~~ **删除（2026-10-25）**：载荷限定平凡值后，错误类型（含 `parent` 链）不含托管引用，不满足 `GcTrace`。
+
+---
+
+## 3. 类型安全的向下还原（`if err is SpecificError`）
+
+`AnyError.code` 完整保留 64 位复合码，`catch` 捕获后可用 `is` 模式匹配 O(1) 还原底层具名错误并自动解包载荷：
+
+```jenny
+pub error AuthError {
+    InvalidCredentials,
+    TokenExpired,
+}
+
+// 领域服务层：显式业务错误 + AnyError 截断底层基础设施故障
+pub fn authenticate(store: UserStore, token: String) -> Session ! (AuthError | AnyError) {
+    val user: User = store.lookup(token)?        // store 的底层 IoError 自动截断进 AnyError
+    if !user.verify(token) {
+        raise AuthError.InvalidCredentials
+    }
+    return user.new_session()
+}
+
+// 顶层：全截断签名，catch 中按粒度分层处理
+pub fn login_handler(store: UserStore, token: String) -> i64! {
+    val session: Session = authenticate(store, own token) catch err {
+        // 1. 精确匹配显式业务错误
+        if err is AuthError.InvalidCredentials || err is AuthError.TokenExpired {
+            return 401
+        }
+        // 2. 穿透 AnyError 向下还原底层错误并解包载荷
+        if err is IoError.TimedOut(wait_ms) {
+            log_warn(fmt.format("存储超时(ms): ", wait_ms))
+            return 503
+        }
+        // 3. 其余未知错误继续向上抛出
+        raise err
+    }
+    return 200
+}
+```
+
+---
+
+## 4. 抛出、传播与恢复语法（`raise` / `?` / `??` / `catch`）
+
+| 语法 | 语义 |
+| :--- | :--- |
+| `raise <err>` | 显式抛出；自动装入 `error` 变体或擦除为 `AnyError`（载荷 own 移动） |
+| `expr?` | 传播：对 `T ! E` 在出错时以当前函数错误类型返回（`E -> AnyError` 零指令截断）；对 `T?` 在 `null` 时以当前函数返回类型的 `null` 提前返回 |
+| `opt ?? fallback` | `T?` 默认值回退；右操作数可为 `return` / `break` / `continue` 提前中断 |
+| `res catch [err] { ... }` | `T ! E` / `T!` 就地拦截恢复；简写 `val port = parse(s) catch 8080` |
+
+`?` 与 `catch` 在词法块出口同样触发 core/02 §3.2 的 LIFO 级联析构；`catch` 分支内对 `err` 的使用遵循 §2.3 的绑定与析构规则。
+
+---
+
+## 5. Effect 体系：全量推导 + 模块边界授予（新裁定落地）
+
+### 5.1 为什么是推导制而非声明制
+
+旧设计的逐函数 `effects [...]` 声明制已被否定：修改实现即破坏契约签名（强传染 churn），而"上限语义"又会诱导保守的过度声明、使检查失去意义。新模型：
+
+- **effect 全量编译期推导**（ground truth 不可撒谎）：函数体实际触及的能力由编译器沿调用图推导，**函数签名不再书写 `effects [...]` 子句**；推导遇递归调用环时取强连通分量上的**最小不动点**（标签单调递增、集合有限，必终止）；闭包体照常推导，单态化实例各自独立推导（同一泛型函数配不同闭包实参 = 不同推导集），高阶透传由此自然成立；
+- **推导结果的跨模块载体 = 编译产物，不是 `.jni`**（2026-10-21 裁定）：推导出的 effect 集合作为编译器派生元数据附着在**模块编译产物**中（与目标文件/包清单一同产出）；`.jni` 保持纯创作平面，零机器生成物污染；跨模块推导只读依赖模块的产物元数据，不读函数体，`.jni` 防火墙不破；**模块发布时执行安全性校验**——推导集 vs grant 复核 + 产物元数据与源码重新推导的一致性校验，防止产物被篡改或滞后；
+- **唯一检查点是模块能力授予边界**：模块在 `Tapestry.toml` 声明 `allow_effects = [...]`（grant）；
+  - 推导集 − grant ≠ ∅（越界使用未授予能力）→ 报 **`E0204_EFFECT_GRANT_VIOLATION`**（合并旧 E0204/E0503），诊断列出越界标签、首次引入的函数与调用链；
+  - grant − 推导集 ≠ ∅（过度授予）→ 审计警告，供 `spindle audit` 收敛最小授权；
+- **推导诊断事实**：`AllocNative` 等纯实现事实仍被推导并进入诊断输出（`--ai-json`），但不构成 grant 义务、不进任何签名。
+- **派生约束事实**（2026-10-25 表面统一 S5；编译器待补）：泛型函数 / 类型的类型形参直接出现在引用构造器之下时（`heap T`、`new gc own x` 中 `x: T` 等），派生事实“`T` 不得为引用构造器类型”，与上一条同样进入蓝图摘要与 `--ai-json`、不进签名；它属于模块对外契约，变化须出现在蓝图摘要差分中。实例化违反时报 `E0305`，规则见 [next/00 §1.7.1](../next/00_syntax_and_control_flow.md)。
+
+### 5.2 标签集（11→6）
+
+| 标签 | 类别 | 触发条件 | 检查方式 |
+| :--- | :--- | :--- | :--- |
+| `Net` | 能力 | 网络收发 | grant 边界 |
+| `FileSystem` | 能力 | 文件读写 | grant 边界 |
+| `Env` | 能力 | 环境变量、进程环境 | grant 边界 |
+| `Process` | 能力 | 子进程创建/管理 | grant 边界 |
+| `IO` | 能力 | 标准输入输出、系统时钟等其余非确定性外部交互 | grant 边界 |
+| `Unsafe` | 可消解 | 解引用裸 C 指针、调外部裸 C 函数（下标免检由 `uncheck` 围栏承载，见 §5.3） | `mask [Unsafe]` 圈定 + 资源零逃逸义务（§5.3） |
+
+**已删除/降级**：`Mutate`（由 `mut`/所有权系统承载，S2-PATCH-5 方案 a）、`Async`（由函数种类承载，随并发 deferred）、`Parallel`（由类型域承载，随并发 deferred）、`AllocNative`/`AllocGC`（降级为推导诊断事实）。`Sync` 随并发整体 deferred，回归时走三层诊断架构（附录 B）。
+
+**未消解 `Unsafe` 的边界处理**：推导集中残留的 `Unsafe` 与能力类标签同构——模块 grant 须显式包含 `Unsafe`，否则报 `E0204`；`mask [Unsafe]` / `uncheck` 围栏是把 `Unsafe` 从推导集中消除的仅有途径。
+
+**纯函数**：推导集为空的函数即观测纯函数，编译器可据此做常量折叠/缓存等优化；纯度无需用户声明。
+
+### 5.3 `uncheck` 免检围栏、`mask [Unsafe]` 与朴素 BoundsProver（L0 证明义务）
+
+**`uncheck(seq1, ..., seqN)` 免检围栏**是边界免检的专用形态——语句块级，显式列出免检对象集合：
+
+```jenny
+pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
+    var acc: i64 = 0
+    guard n <= buf.len else { return acc }   // guard 公理：n <= buf.len
+    uncheck(buf) {
+        var i: i64 = 0
+        while i < n {                        // guard 路径公理：循环条件 i < n
+            acc = acc + buf[i]               // 免检脱糖：0 <= i < n <= buf.len ✅
+            i = i + 1
+        }
+    }
+    return acc
+}
+```
+
+**围栏规则**：
+
+1. **列出集合 = 证明义务全集**：围栏内对列出序列的每次下标访问，编译器（朴素 BoundsProver）必须证明在界内；证明通过则脱糖为白盒免检原语 `get_unchecked`，且**不向函数推导集引入 `Unsafe`**（证明即消解）；
+2. **证明失败即编译错误 `E0711_UNPROVEN_BOUNDS_CONTAINMENT`**：输出具体越界反例与 fix_recipe（补 `guard` / 改用围栏外受检下标 `seq[i]`），**不回退运行期检查**——免检是显式契约，编译器不替用户含糊；
+3. **围栏内列出序列及其 `Origin` 源结构冻结**：禁 `push`/`remove`/`clear`/`own`/`mut`（违例报 `E0202` 围栏变体）——`len` 不变式是全部证明的前提；列出项为视图时，其 `Origin` 源（03 卷 §2）同等冻结，与 §3.2 的视图冻结取并集；
+4. **未列出的序列照常被检**，与围栏外 `seq[i]` 语义一致。
+
+**证明器能力边界（朴素版，不上 SMT）**：仅两类公理——(a) **guard 路径公理**：支配当前程序点的 `guard c else` / `if c` / 循环条件中的比较谓词作为已知事实注入；(b) **线性区间代数**：整型变量在 **`i64` 域**内的常量区间沿赋值与 `+`/`-` 传播，校验下界（`>= 0`）与上界（`< len`）；遇可能溢出的中间运算按证明失败保守处理。
+
+**`mask [Unsafe]`** 保留给下标免检以外的 `Unsafe` 操作（解引用裸 C 指针、调外部裸 C 函数），函数头或块级圈定，阻断 `Unsafe` 向上推导；`mask` 块内获取的资源（裸指针等）严禁逃逸出作用域（逃逸即编译错误）。
+
+**与两阶段迭代的衔接**：`uncheck` 围栏之外，默认下标 `seq[i]` 始终走运行期边界检查（core/01 下标三级模型）；证明器只服务免检热路径的合法性，证明不了就退回受检下标，**不存在"必须证明才能编译"的编码路径**。
+
+---
+
+## 6. 规范性正反例语料（M3 门禁验收基准）
+
+```jenny fragment
+// ✅ 正例：Tier-1 载荷 + 三层截断 + 向下还原
+pub error NetError { Refused, TimedOut(i64) }
+fn ping(host: str) -> i64 ! NetError { ... }
+fn health(host: str) -> i64! {            // AnyError 截断
+    val ms: i64 = ping(host) catch err {
+        if err is NetError.TimedOut(t) { return -t }
+        raise err
+    }
+    return ms
+}
+
+// ❌ 反例 1：载荷 > 8B（E0217）
+pub error Bad1 { Context { msg: String } }      // 拒：String 不是平凡值（且 16B > 8B）
+
+// ❌ 反例 2：视图入载荷（E0203 错误变体）
+pub error Bad2 { Failed { snippet: str } }      // 拒：str 是栈绑定视图，冒泡后悬垂
+
+// ❌ 反例 3：非平凡载荷（E0217，2026-10-25 载荷限定平凡值）
+pub error Bad4 { Failed(heap Packet) }          // 拒：UniqueMove 不是平凡值——对象留在调用方，错误里放标识
+pub error Bad5 { Stale(handle Session) }        // 拒：TrivialCopy 但域绑定 ¬Send
+
+// ❌ 反例 4：越界能力（E0204）
+// Tapestry.toml: allow_effects = ["FileSystem"]
+fn leak() { net.get("...") }                    // 拒：推导含 Net，grant 未授予
+
+// ❌ 反例 5：证明义务不满足（E0711，附反例）
+uncheck(buf) {
+    val x: u8 = buf[i]                               // 拒：i 无 < buf.len 的支配 guard
+}
+
+// ❌ 反例 6：围栏内结构修改（E0202 围栏变体）
+uncheck(v) {
+    v.push(own e)                                // 拒：len 不变式是证明前提
+}
+
+// ── 2026-10-22 parent 链锚点 ──
+
+// ✅ 正例：parent 链包装、消耗解包与拆链
+pub error OrderError { Rejected { reason: i64, parent: AnyError } }
+fn place(o: Order) -> Receipt ! OrderError {
+    val r: Receipt = persist(o) catch err {
+        raise OrderError.Rejected { reason: 1, parent: own err }   // err 置 Moved
+    }
+    return r
+}
+res catch err {
+    if err is OrderError.Rejected { reason: code, own parent } {   // 消耗整枚外层
+        log(parent.format())                                       // parent: AnyError，可再 is 匹配
+    }
+}
+
+// ✅ 正例：拆链透传（独立场景）
+res catch err {
+    val cause: AnyError = err.into_parent()                                  // 拆链：剥壳透传，err 置 Moved
+    return report(own cause)
+}
+
+// ❌ 反例 7：parent 缺 own（E0211）
+raise OrderError.Rejected { reason: 1, parent: err }              // 拒：parent 必须 own
+
+// ❌ 反例 8：parent 声明违规（E0218）
+pub error Bad3 { Failed { parent: str } }                         // 拒：parent 必须是 error/AnyError
+
+// ✅ 正例：解包载荷后原样 re-raise（载荷是平凡值，没有所有权状态）
+res catch err {
+    if err is IoError.TimedOut(t) {
+        log_timeout(t)
+        raise err
+    }
+}
+```
+
+---
+
+## 附录 A：本卷已裁定取舍（冻结依据）
+
+| 裁决 | 结论 | 回撤条件 |
+| :--- | :--- | :--- |
+| 错误载荷 | 仅 Tier-1（≤8B），>8B 编译错误 E0217 | Tier-2 重设计落地后替换（前置约束 S2-PATCH-2） |
+| Effect 模型 | 全量推导 + 模块边界 `allow_effects` grant；签名无 `effects` 子句 | M4 实测：推导诊断 Heal@k 与误报率回填评估 |
+| 标签集 | 6 个（5 能力 + `Unsafe`）；`AllocNative`/`AllocGC` 为推导事实 | 并发回归时评审 `Sync` 接入 |
+| BoundsProver | 朴素版（guard 路径公理 + 线性区间代数），不上 SMT；E0711 带反例 | 误拒率实测后评估是否引入更强求解 |
+| 默认下标 | 运行期边界检查（两阶段迭代），证明器只管 `uncheck` 围栏内的免检访问 | —（公理，不可回撤） |
+| parent 链（2026-10-22） | 字段名写死 `parent`、限 `error`/`AnyError`（`E0218`）；节点 24B 布局，热路径零分配保持；`into_parent` 为拆链唯一通道；载荷槽清零（F4） | Tier-2 回归时复审交互 |
+
+## 附录 B：与 deferred 特性的接口（回归时的衔接承诺）
+
+- **错误 Tier-2/3**：回归时载荷仍限平凡值（§2.3），只放宽尺寸；原前置约束 S2-PATCH-2 中的槽位所有权与托管装箱随载荷限定不再需要；
+- **`ErrorTrace`（因果轨迹环）**：回归前置约束 = S2-PATCH-11（第 0 帧根因帧钉住、深度饱和语义）；`format_with_trace` 与调用栈查询 API 随其回归；与 parent 链（§2.4）正交，回归时两者在 `format()` 汇合打印；
+- **`Sync` 与并发诊断**：回归时按三层架构接入——编译期持锁区间分析 + 锁序警告 → `DeterministicSim` 确定性调度枚举死锁反例 → 运行期等待图兜底，全层 `--ai-json` 结构化输出；`mask [Sync]` 的守卫零逃逸义务（旧 E0709）届时重审；
+- **动态缝（`dyn` / dylib / 宿主回调）**：effect 双通道裁定——静态可推导部分编译期闭合，动态缝走运行期强制（加载期 manifest 校验 + PAL mediation 点），不违反 L0 铁律；里氏契约诊断（E0506–E0509）随 `dyn` 回归重审；
+- **`gc T` 载荷与跨域传播**：`gc T` 入错误载荷（旧 Tier-1 4B 句柄）与跨堆域错误汇聚（S2-PATCH-8 / 旧 E0704）随 GC 计划（`gc_redesign_validation_plan.md`）回归，届时载荷 ABI 单列评审；
+- **`E0213`（`drop` 副作用禁区）**：随并发/`gc T` 回归一并重定。

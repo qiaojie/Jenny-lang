@@ -1,0 +1,38 @@
+{
+ "fmap": {
+  "docs/design/mvp/specs/core/00_memory_model.md": "docs/design/specs/core/00_memory_model.md",
+  "docs/design/mvp/specs/core/01_types.md": "docs/design/specs/core/01_types.md",
+  "docs/design/mvp/specs/core/02_ownership_and_borrowing.md": "docs/design/specs/core/02_ownership_and_borrowing.md",
+  "docs/design/mvp/specs/core/03_views_and_origin.md": "docs/design/specs/core/03_views_and_origin.md",
+  "docs/design/mvp/specs/core/04_errors_and_effects.md": "docs/design/specs/core/04_errors_and_effects.md",
+  "docs/design/mvp/specs/surface/01_syntax_control_flow.md": "docs/design/specs/surface/01_syntax_control_flow.md",
+  "docs/design/mvp/specs/surface/02_modules_and_blueprint.md": "docs/design/specs/surface/02_modules_and_blueprint.md",
+  "docs/design/mvp/specs/surface/03_stdlib_surface.md": "docs/design/specs/surface/03_stdlib_surface.md",
+  "docs/design/next/specs/00_syntax_and_control_flow.md": "docs/design/specs/next/00_syntax_and_control_flow.md",
+  "docs/design/next/specs/01_traits_and_generics.md": "docs/design/specs/next/01_traits_and_generics.md",
+  "docs/design/next/specs/02_concurrency_and_fiber.md": "docs/design/specs/next/02_concurrency_and_fiber.md",
+  "docs/design/next/specs/03_gc_and_managed_heap.md": "docs/design/specs/next/03_gc_and_managed_heap.md",
+  "docs/design/next/specs/04_arena.md": "docs/design/specs/next/04_arena.md",
+  "docs/design/next/specs/05_handle_and_runtime_borrow.md": "docs/design/specs/next/05_handle_and_runtime_borrow.md",
+  "docs/design/next/specs/06_domain_boundary.md": "docs/design/specs/next/06_domain_boundary.md",
+  "docs/design/next/specs/07_stack_dynamic_alloc.md": "docs/design/specs/next/07_stack_dynamic_alloc.md",
+  "docs/design/next/specs/08_diagnostics_registry.md": "docs/design/specs/next/08_diagnostics_registry.md",
+  "docs/design/next/specs/09_attributes_registry.md": "docs/design/specs/next/09_attributes_registry.md",
+  "docs/design/mvp/tests/m0_midterm_review.md": "docs/design/specs/tests/m0_midterm_review.md",
+  "docs/design/mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.md": "docs/design/specs/tests/mvp_lifetime_exclusive_borrow_dry_run.md",
+  "docs/design/mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.review1.md": "docs/design/specs/tests/mvp_lifetime_exclusive_borrow_dry_run.review1.md",
+  "docs/design/next/tests/00_syntax_dry_run.md": "docs/design/specs/tests/00_syntax_dry_run.md",
+  "docs/design/next/tests/01_traits_dry_run.md": "docs/design/specs/tests/01_traits_dry_run.md",
+  "docs/design/next/tests/02_concurrency_dry_run.md": "docs/design/specs/tests/02_concurrency_dry_run.md",
+  "docs/design/next/tests/03_gc_dry_run.md": "docs/design/specs/tests/03_gc_dry_run.md",
+  "docs/design/next/tests/04_arena_brand_dry_run.md": "docs/design/specs/tests/04_arena_brand_dry_run.md",
+  "docs/design/next/tests/04_handle_runtime_borrow_dry_run.md": "docs/design/specs/tests/04_handle_runtime_borrow_dry_run.md",
+  "docs/design/next/tests/05_structural_induction_coverage.md": "docs/design/specs/tests/05_structural_induction_coverage.md",
+  "docs/design/next/tests/README.md": "docs/design/specs/tests/README.md",
+  "docs/design/next/tests/defect_ledger.md": "docs/design/specs/tests/defect_ledger.md"
+ },
+ "merged": {
+  "docs/design/mvp/specs/README.md": "docs/design/specs/README.md",
+  "docs/design/next/specs/README.md": "docs/design/specs/README.md"
+ }
+}

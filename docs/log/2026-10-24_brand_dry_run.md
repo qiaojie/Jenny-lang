@@ -1,6 +1,6 @@
 # 开发日志 2026-10-24：Arena 品牌参数与瘦指针专项 dry-run
 
-> 对应测试归档：[`../design/next/tests/04_arena_brand_dry_run.md`](../design/next/tests/04_arena_brand_dry_run.md)（459 行，19 场景 + 8 项机制核验通过）。
+> 对应测试归档：[`../design/next/tests/04_arena_brand_dry_run.md`](../design/specs/tests/04_arena_brand_dry_run.md)（459 行，19 场景 + 8 项机制核验通过）。
 > 推演对象：next/04 附录 D 两候选提案（品牌参数 D.1–D.8 / 品牌瘦指针 D.9），固定地面 = 五轮 19 条已拍板裁定。
 
 ## 结论

@@ -8,9 +8,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-export const REGISTRY_DOC_REL = "docs/design/next/specs/08_diagnostics_registry.md";
+export const REGISTRY_DOC_REL = "docs/design/specs/next/08_diagnostics_registry.md";
 export const REGISTRY_GEN_REL = "compiler/src/diagnostics/registry.gen.ts";
-export const SPEC_DIRS_REL = ["docs/design/mvp/specs", "docs/design/next/specs"] as const;
+export const SPEC_DIRS_REL = ["docs/design/specs/core", "docs/design/specs/surface", "docs/design/specs/next"] as const; // 2026-10-25 目录重组：只扫规范卷，不含 specs/tests
 export const COMPILER_SRC_REL = "compiler/src";
 
 export const STATUSES = ["现行", "vnext", "已分配", "待重定", "预留", "退役"] as const;

@@ -1,6 +1,6 @@
 # 开发日志：vNext 成熟化 · 阶段 1——1D 所有权细则、1C 文法缺口落地（2026-10-25）
 
-> 提案：[所有权细则](../plan/ownership_details_proposal.md)（`2e6c065`）、[文法缺口](../plan/grammar_gaps_proposal.md)（`b3d0ef9`）；新卷：[next/09 属性登记表](../design/next/specs/09_attributes_registry.md)；台账：[`defect_ledger.md`](../design/next/tests/defect_ledger.md) §A.1、§A.8、§B、§C.2。
+> 提案：[所有权细则](../plan/ownership_details_proposal.md)（`2e6c065`）、[文法缺口](../plan/grammar_gaps_proposal.md)（`b3d0ef9`）；新卷：[next/09 属性登记表](../design/specs/next/09_attributes_registry.md)；台账：[`defect_ledger.md`](../design/specs/tests/defect_ledger.md) §A.1、§A.8、§B、§C.2。
 
 ## 1. 1D 所有权细则（`2e6c065`）
 

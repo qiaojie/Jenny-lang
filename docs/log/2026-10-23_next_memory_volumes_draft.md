@@ -1,7 +1,7 @@
 # 开发日志：vNext 内存模型缺位三卷草案（2026-10-23）
 
 > 计划：[`../plan/archive/next_memory_model_volumes_plan.md`](../plan/archive/next_memory_model_volumes_plan.md)（`e9ca66f`）
-> 交付：[`../design/next/specs/04_arena.md`](../design/next/specs/04_arena.md)、[`../design/next/specs/05_handle_and_runtime_borrow.md`](../design/next/specs/05_handle_and_runtime_borrow.md)、[`../design/next/specs/06_domain_boundary.md`](../design/next/specs/06_domain_boundary.md) + 索引更新
+> 交付：[`../design/next/specs/04_arena.md`](../design/specs/next/04_arena.md)、[`../design/next/specs/05_handle_and_runtime_borrow.md`](../design/specs/next/05_handle_and_runtime_borrow.md)、[`../design/next/specs/06_domain_boundary.md`](../design/specs/next/06_domain_boundary.md) + 索引更新
 
 ## 1. 背景
 

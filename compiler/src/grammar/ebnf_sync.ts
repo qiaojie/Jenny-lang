@@ -2,7 +2,7 @@
 // ebnf_sync —— 语法真值源闭环核心工具（C1.1 切片）
 //
 // 真值源方向（计划 §1 反转裁定）：
-//   docs/design/next/specs/00_syntax_and_control_flow.md
+//   docs/design/specs/next/00_syntax_and_control_flow.md
 //     ├─ 附录 A 完整 ISO EBNF（```ebnf 围栏块）
 //     ├─ §1.2 保留关键字全集表（52 个，Markdown 表格）
 //     └─ §1.5 运算符优先级与结合律全表（14 级，Markdown 表格）
@@ -33,7 +33,7 @@ export function repoRoot(): string {
   return fileURLToPath(new URL("../../..", import.meta.url));
 }
 
-export const SPEC_DOC_REL = "docs/design/next/specs/00_syntax_and_control_flow.md";
+export const SPEC_DOC_REL = "docs/design/specs/next/00_syntax_and_control_flow.md";
 export const SPEC_TABLE_REL = "compiler/src/grammar/jenny_grammar.spec.ts";
 export const CHECKLIST_REL = "compiler/GRAMMAR_CHECKLIST.md";
 export const REGISTRY_REL = "compiler/src/syntax/index.gen.ts";

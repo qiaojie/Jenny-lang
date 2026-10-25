@@ -1,6 +1,6 @@
 # 提案：具名错误的 parent 异常链
 
-> **状态**：提案。未改 [`../mvp/specs/core/04_errors_and_effects.md`](../mvp/specs/core/04_errors_and_effects.md)。未拍板前不进规范。
+> **状态**：提案。未改 [`../mvp/specs/core/04_errors_and_effects.md`](../specs/core/04_errors_and_effects.md)。未拍板前不进规范。
 > **日期**：2026-10-22。
 > **对照**：core/04 §1–§2、§4；core/02 的 `*T` 独占与 `own` 移交。旧卷 `ErrorTrace` 是调用栈环，不是本提案。
 

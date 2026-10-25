@@ -4,7 +4,7 @@
 > **输入依据**：
 > - 用户裁定（2026-10-21 对话）："先用完整的 EBNF 来解析，deferred 特性先不实现；按 14 卷的架构方案迭代编译器；原有编译器代码已归档，按新架构重新实现"
 > - 旧 14 卷 [`docs/design/archive/v2.0/specs/14_compiler_architecture_and_design.md`](../design/archive/v2.0/specs/14_compiler_architecture_and_design.md)（表驱动语法真值源 + Surface/Core 双层 AST 架构）
-> - 完整文法：[`docs/design/next/specs/00_syntax_and_control_flow.md`](../design/next/specs/00_syntax_and_control_flow.md) 附录 A（ISO EBNF，deferred 产生式带徽章）
+> - 完整文法：[`docs/design/next/specs/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md) 附录 A（ISO EBNF，deferred 产生式带徽章）
 > - [MVP 计划](./mvp_minimal_verifiable_plan.md)（M1–M4 里程碑、准出指标、§7 风险表）
 
 ---
@@ -182,7 +182,7 @@ C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦
 
 ## 6. 待裁定项
 
-1. ~~vNext 00 卷两个 `【待裁定】`~~ **已裁定落锤（2026-10-21）**：优先级层级矛盾按 EBNF 分层（`&&` 紧于 `||`、`??` 紧于 `|>`，§1.5 表已修订为 14 级）；`match` 臂分隔符 = `->`（与 MVP core/02 一致，与闭包单行体 `=>` 区分）。两项已回填 [`next/specs/00`](../design/next/specs/00_syntax_and_control_flow.md) §1.5/§5.2/附录 B；
+1. ~~vNext 00 卷两个 `【待裁定】`~~ **已裁定落锤（2026-10-21）**：优先级层级矛盾按 EBNF 分层（`&&` 紧于 `||`、`??` 紧于 `|>`，§1.5 表已修订为 14 级）；`match` 臂分隔符 = `->`（与 MVP core/02 一致，与闭包单行体 `=>` 区分）。两项已回填 [`next/specs/00`](../design/specs/next/00_syntax_and_control_flow.md) §1.5/§5.2/附录 B；
 2. ~~**E0109 码号**~~ **已裁定（2026-10-21）**：deferred 门禁诊断 = **`E0109_DEFERRED_FEATURE_NOT_IN_MVP`**，`fix_recipe` 指明替代写法或 deferred 状态；
 3. **`@spin` 扩展器排期**：MVP 计划保留现有 `format` 等扩展，但新编译器无任何 `@spin` 实现积累；建议 C4 后单独评审（本计划不含）。
 

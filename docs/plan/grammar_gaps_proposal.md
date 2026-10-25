@@ -2,7 +2,7 @@
 
 > **状态**：**已拍板并落地**（2026-10-25，用户“好的”，Q1–Q7 均按建议；G4 按用户意见新立 next/09 属性登记卷）。落地中发现三项待确认（台账 §A.8：`catch err` 绑定名与保留字冲突、空 `@safe` 的处置、`test` 块按 `-> void!` 处理）。
 > **计划**：[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md) 阶段 1 切片 1C。
-> **依据**：[规范一致性审计](../tests/2026-10-24_spec_consistency_audit.md) 🟠-3、🟠-4、🟠-8、🟡-5；[00 语法推演](../design/next/tests/00_syntax_dry_run.md) 🟡-1/2/3/8/9；next/00 附录 B.2 第 6、9、10、11 条；[台账](../design/next/tests/defect_ledger.md) §A.1、§B、§C.2。
+> **依据**：[规范一致性审计](../tests/2026-10-24_spec_consistency_audit.md) 🟠-3、🟠-4、🟠-8、🟡-5；[00 语法推演](../design/specs/tests/00_syntax_dry_run.md) 🟡-1/2/3/8/9；next/00 附录 B.2 第 6、9、10、11 条；[台账](../design/specs/tests/defect_ledger.md) §A.1、§B、§C.2。
 > **范围外**：`iter fn`（00/🟠-2，随 `iter` deferred）、多行字符串、`try` 去留、模式 / 表达式消歧追认（B.2 第 1、5、7 条，语法专项）。
 
 ---

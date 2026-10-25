@@ -20,8 +20,9 @@ const ROOTS: readonly { readonly dir: string; readonly exts: readonly string[] }
   { dir: "compiler/tests/lexer/corpus", exts: [".jn", ".jni"] },
   { dir: "compiler/tests/parser/corpus", exts: [".jn", ".jni"] },
   { dir: "compiler/tests/naming", exts: [".jn"] },
-  { dir: "docs/design/mvp/specs", exts: [".md"] },
-  { dir: "docs/design/next/specs", exts: [".md"] },
+  { dir: "docs/design/specs/core", exts: [".md"] },
+  { dir: "docs/design/specs/surface", exts: [".md"] },
+  { dir: "docs/design/specs/next", exts: [".md"] },
 ];
 
 function walk(abs: string, exts: readonly string[], out: string[]): void {

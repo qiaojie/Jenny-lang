@@ -3,7 +3,7 @@
 > **状态**：**已拍板，N0 / N1 / N2 / N2.5 完成；N3 指标实测（TCR、混淆率）按 2026-10-24 用户裁定暂缓，先聚焦规范自洽性与完备性**（2026-10-23 初稿；2026-10-24 v2 评审修订；2026-10-24 v2.1 补入拍板建议；**2026-10-24 用户拍板**：§9 全部按建议采纳，第 3 条选 `borrow(mut) T`，第 4 条选候选 A，第 11 条选差分路线）。N2 规范迁移完成前，现行规范记号仍为 `*T` / `^T` / `Handle<T>` 等，见 §10。
 > **修订依据**：初稿评审 + Arena 第六轮拍板（品牌参数、瘦指针）+ Handle/Shared/dyn/闭包全量盘点。v2.1 补入：命名空间边界与表达式消歧（P1）、`heap T?` / `handle T?` 误用 lint（P3）、写 guard 候选 `borrow(mut) T` 与 guard 写权限决策项（§4.2、§9 第 4 条）、Shared 规范形（§4.2）、工厂 API 函数级映射草案（§6.3）、迁移路线备选（§8.1）。
 > **迁移时序**：拍板后、编译器 C3/C4 开工前完成；迁移计划见 §8。
-> **关联**：[`./archive/memory_model_volume_plan.md`](./archive/memory_model_volume_plan.md)、[`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md)、[`../design/next/specs/04_arena.md`](../design/next/specs/04_arena.md)、[`../design/命名.md`](../design/命名.md)。
+> **关联**：[`./archive/memory_model_volume_plan.md`](./archive/memory_model_volume_plan.md)、[`../design/mvp/specs/core/00_memory_model.md`](../design/specs/core/00_memory_model.md)、[`../design/next/specs/04_arena.md`](../design/specs/next/04_arena.md)、[`../design/命名.md`](../design/命名.md)。
 
 ---
 

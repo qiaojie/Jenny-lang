@@ -1,0 +1,102 @@
+# MVP 规范 · surface/03：标准库表面、`new` 表达式与释放（Stdlib Surface, `new` & `drop`）
+
+> **成熟度**：现行（2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
+> **层级**：L1 语义表面层（允许跟随实现迭代，迭代后回填规范）
+> **验证状态**：誊写自旧卷已过推演部分 + 补齐 `heap T` 创建 API 缺口；待 M0 准出
+> **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §6.3（分配字面量）；`archive/v2.0/specs/02_types_and_adt.md`（Vec/String API 表面）
+> **GAP 修复**：core/02 誊写日志遗留缺口——"MVP 规范未写 `heap T` 的创建 API"，由本卷 §1 补齐
+> **F 批次修订**（2026-10-22）：F1（§3 `SlotBuf<T>` 用户层槽位通道）、F2（§2 元素三分流注明）、F6（§1.1 构造显式 `own` 引）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md)
+> **表面统一修订**（2026-10-25 S4 / S5）：§1 改为“`new` 表达式”（MVP 内 `new heap`），新增 §1.3“释放与取出”；规则本体见 core/02 §2.2.1 / §3.4。
+> **MVP 边界**：仅列 core/ 四卷与 seed_10 所需的最小 API 表面；容器全家族（`HashMap`/`VecDeque` 等）、格式化体系（`std.str.fmt` 三层）、`std.mem` 原语全集均属后 MVP。
+
+---
+
+## 1. `new` 表达式（MVP：`new heap`）与释放
+
+### 1.1 `new heap`
+
+```jenny fragment
+val p = new heap Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: heap Packet，σ(p) = Alive
+val n = new heap i64 { 42 }                    // 标量装盒：类型构造 i64 { 42 }
+val q: heap Packet = new heap own p0           // 操作数为变量：p0 须为 Packet，声明须标注（结果类型不在本行）
+```
+
+- 形态 `new <类型头> <值>`，类型头与类型标注同形（[next/00 §3.3](../next/00_syntax_and_control_flow.md)）；MVP 只有 `heap` 类型头，`gc` / `shared` / `handle` / `arena` / `stack` 与 `new(...)` 选项为 deferred（`E0109`）。`heap` 表示分配在原生堆（底层 `jn_alloc_box(sizeof(T))` + 初始化）；
+- 操作数规则见 core/02 §2.2.1：`TrivialCopy` 复制，其余为临时值或显式 `own`，不隐式 retain；`new heap own p` 且 `p: heap T` 报 `E0306`；
+- 声明处类型可见（next/00 §2.1）：操作数是名义构造（记录字面量、类型构造、数组构造）时声明可免标注，否则须标注；`new heap 42` 不合法——裸字面量不是名义构造，`heap` 也不为字面量提供类型；
+- 字段缺省值规则与栈结构体字面量一致（core/01 §4）；`UniqueMove` 字段必须显式 `own` 传入（core/02 §3.1.4 F6 规则），非空 `heap T` 字段无合法默认值；分配失败属宿主级事件（MVP：直接 trap，OOM 错误化 deferred）；
+- **创建即唯一所有者**：此后生命周期完全服从 core/02 状态机——借用/`mut`/`own`、作用域出口"析构 pointee + 释放堆壳"（core/02 §2.5/§3.2）、`drop p` 提前销毁；
+- `heap` 的直接内层不能是另一个引用构造器（`heap heap T` 报 `E0304`，core/01 §6 第 6 条）。
+
+### 1.2 与 `heap? T` 的配合
+
+递归结构的空位写法：`left: heap? AstNode = null`（8B 空位优化，core/01 §6）；窄化规则见 core/02 §2.4。
+
+### 1.3 释放与取出
+
+- **释放**：语句 `drop x` 提前执行 `x` 的作用域出口动作，之后 σ(x) = Moved（core/02 §3.4）——`heap T` 析构 pointee 并释放堆壳，`Vec` / `SlotBuf` / 自定义 `drop` 的栈值做完整合成析构，`String` 按三态释放。用户定义的 `pub fn drop(own self)` 只是析构钩子，不能直接调用（`E0220`）；对 `TrivialCopy` 值或视图写 `drop` 报 `E0221`；`drop(x)` 函数调用形态报 `E0111`。
+- **取出**：`opt.take()`（`heap? T` / `T?` 槽位取出并留 `null`）、`v.pop()`、`buf.take(idx)`（`SlotBuf`）把值交给调用方，取出的值随后按其绑定的作用域规则释放——它们不是释放操作。
+
+```jenny fragment
+var buf: Vec<u8> = Vec.with_capacity(4096)
+...
+drop buf                        // 提前释放缓冲区
+buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
+```
+
+## 2. `Vec<T>` 最小 API 表面
+
+| 操作 | 签名 | 备注 |
+| :--- | :--- | :--- |
+| 创建 | `Vec.new() -> Vec<T>` / `Vec.with_capacity(cap: i64) -> Vec<T>` | `len = 0`；`T` 属于类型 `Vec<T>`，由声明标注或调用上下文给出（`val v: Vec<i64> = Vec.new()`，表达式位置不写类型实参，next/00 §2.2） |
+| 追加 | `push(mut self, own item: T) -> void` | 扩容语义为实现细节（L2）；迭代冻结见 core/02 §4.4 |
+| 弹出 | `pop(mut self) -> T?` | 空返回 `null` |
+| 查询 | `len(self) -> i64` / `cap(self) -> i64` | 契约 `0 <= len && len <= cap` |
+| 下标/切片 | `v[i]` / `v.get(i)` / `v.as_slice() -> []T` | 三级模型见 core/01 §2；`as_slice` 溯源 `Origin = {v}` |
+| 遍历 | `for x in v` / `for own x in own v` | 借用/消费双范式（core/02 §4.5） |
+
+元素为 `NeedsDrop` 类型时，容器销毁自动逐元素析构（core/02 §3.2 合成析构）。**元素所有权三分流（2026-10-22 F2 注明）**：`v[i]` / `v.get(i)` 的返回按元素类型分流——`TrivialCopy` 按值、`SharedValue` retain、`UniqueMove` 借用绑定（core/01 §2 表）；拿走元素只走 `pop` / `for own` drain。`pop` 腾空槽位的合法性依据 = 外置活性边界（core/02 §3.3 第三类，白盒分层，非语法豁免）。
+
+## 3. `SlotBuf<T>`：用户层槽位能力通道（2026-10-22 F1 落地）
+
+`std.core.slots` 白盒类型——堆上定容量 + 逐槽占用位图，向用户层暴露与 `Vec` 内部对等的槽位腾空/填入能力（自建内联栈/freelist/对象池）；表面层依然无「从活位置移出」的语法通道（core/02 §3.3 L0 公理不动）：
+
+| 操作 | 签名 | 语义 |
+| :--- | :--- | :--- |
+| 创建 | `SlotBuf.new(cap: i64) -> SlotBuf<T>` | 全槽空；`T` 由声明标注给出 |
+| 填入 | `put(mut self, own x: T) -> i64 ! CapacityError` | 占用一空槽，返回槽位下标 |
+| 取走 | `take(mut self, idx: i64) -> T?` | 腾空槽位（占用位清除）；空槽/越界返回 `null` |
+| 查询 | `is_occupied(self, idx: i64) -> bool` / `len(self) -> i64` / `cap(self) -> i64` | 活槽计数 / 定容量 |
+| 遍历 | `for x in buf` / `for own x in own buf` | 活槽位借用遍历 / drain（core/02 §4.5 双范式） |
+
+- **边界**：仅堆上（内联 `[N]` 槽位是结构性活位置，给不了）；较 `[N]heap T` 多一张占用位图；
+- 元素为 `NeedsDrop` 时，销毁自动逐活槽析构；`GcTrace` 复合体属性随 vNext GC 规则登记（next/03 §7 规则 5 清单）。
+
+## 4. `String` / `str` / `literal` 最小 API 表面
+
+| 操作 | 签名 | 备注 |
+| :--- | :--- | :--- |
+| 构造 | `String.from_str(s: str) -> String` | 拷贝入 SSO/堆 |
+| 借用视图 | `s.as_str() -> str` / `s.slice(start: i64, len: i64) -> str ! StrError` | 溯源 `Origin = {s}`，core/03 |
+| 拥有子串 | `s.sub_string(start: i64, len: i64) -> String ! StrError` | **MVP 为拷贝语义**（`0b11` deferred，core/01 §3.2） |
+| 查询 | `len(self) -> i64` / `hash(self) -> u64` / `==` | 求值序见 core/01 §3.2 |
+| 拼接 | `a + b -> String` | 堆分配为推导诊断事实（core/04 §5.1） |
+| 字面量 | `s.get_literal() -> literal?` / `s.create_literal() -> literal ! StrError` | 动态池未开启报 `StrError.DynamicLiteralPoolDisabled` |
+
+## 5. `T?` 与 `T ! E` 的语法糖对照
+
+| 语法 | 解糖 | 出处 |
+| :--- | :--- | :--- |
+| `T?` / `null` / `x ?? d` / `if x is some(v)` | `std.core.option.Option<T>` | core/01 §6/§8 |
+| `T ! E` / `expr?` / `catch` | `std.core.result.Result<T, E>` | core/04 §4 |
+
+`std.core.option` 提供 `some(v)` / `null`、`.take()`（可空槽位移出，供"单次消费"范式）等基础操作；错误侧 API（`error_code`/`format` 等）由编译器合成（core/04 §1.1）。
+
+---
+
+## 附录 A：deferred 特性衔接承诺
+
+- **`std.mem` 原语全集**（`alloc_array`/`free_array`/`replace`/`write_at`/`read_at`）：随 `std.mem` 誊写回归；`new heap` 表达式是唯一语言级创建入口；
+- **OOM 错误化**（分配返回 `! AllocError`）：需先评『全局分配失败策略』，后 MVP；
+- **容器家族与格式化体系**：`HashMap`/`VecDeque`/`StringBuf`、`std.str.fmt` 三层架构随标准库建设节奏回归；
+- **Arena 与栈动态分配入口**（`BumpArena` / `new arena(mut a) T{...}`，next/04；`new stack [n]T { fill: v }` → `[]T`，next/07）：fast-follow，回归时本卷 §1 新增一节。

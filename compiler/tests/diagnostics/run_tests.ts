@@ -63,8 +63,9 @@ test("编译器全部全名已登记（现有 25 个名字全覆盖，S4 增 E01
 
 test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录）", () => {
   const docs = loadSpecDocs(root);
-  assert.ok(docs.some((d) => d.path.startsWith("docs/design/mvp/specs/")));
-  assert.ok(docs.some((d) => d.path.startsWith("docs/design/next/specs/")));
+  assert.ok(docs.some((d) => d.path.startsWith("docs/design/specs/core/")));
+  assert.ok(docs.some((d) => d.path.startsWith("docs/design/specs/next/")));
+  assert.ok(!docs.some((d) => d.path.startsWith("docs/design/specs/tests/")), "推演报告不属规范正文");
   assert.ok(!docs.some((d) => d.path === REGISTRY_DOC_REL), "注册表自身不参与扫描");
   assert.deepEqual(scanSpecDocs(docs, reg), []);
 });

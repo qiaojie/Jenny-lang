@@ -8,9 +8,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-export const ATTR_DOC_REL = "docs/design/next/specs/09_attributes_registry.md";
+export const ATTR_DOC_REL = "docs/design/specs/next/09_attributes_registry.md";
 export const ATTR_GEN_REL = "compiler/src/attributes/registry.gen.ts";
-export const SPEC_DIRS_REL = ["docs/design/mvp/specs", "docs/design/next/specs"] as const;
+export const SPEC_DIRS_REL = ["docs/design/specs/core", "docs/design/specs/surface", "docs/design/specs/next"] as const; // 2026-10-25 目录重组：只扫规范卷，不含 specs/tests
 
 export const ATTR_STATUSES = ["现行", "vnext", "预留", "退役", "保留名"] as const;
 export type AttrStatus = (typeof ATTR_STATUSES)[number];

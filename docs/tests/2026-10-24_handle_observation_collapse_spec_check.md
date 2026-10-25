@@ -1,6 +1,6 @@
 # Handle 内建空值与观测规范化 · 规范一致性验收（2026-10-24）
 
-> **对象**：[`../design/next/specs/05_handle_and_runtime_borrow.md`](../design/next/specs/05_handle_and_runtime_borrow.md)、[`../design/mvp/specs/core/00_memory_model.md`](../design/mvp/specs/core/00_memory_model.md)、[`../plan/naming_unification_proposal.md`](../plan/naming_unification_proposal.md)
+> **对象**：[`../design/next/specs/05_handle_and_runtime_borrow.md`](../design/specs/next/05_handle_and_runtime_borrow.md)、[`../design/mvp/specs/core/00_memory_model.md`](../design/specs/core/00_memory_model.md)、[`../plan/naming_unification_proposal.md`](../plan/naming_unification_proposal.md)
 > **依据**：[`../plan/archive/handle_observation_collapse_plan.md`](../plan/archive/handle_observation_collapse_plan.md)
 > **方式**：规范条文核销、跨文档检索、相对链接检查、`git diff --check`
 > **边界**：本轮仅修改规范与命名提案，**没有 Handle 运行期实现，也没有执行运行期实测或编译器测试**。下表“通过”均指规范定义与交叉引用一致，不表示实现已验证。

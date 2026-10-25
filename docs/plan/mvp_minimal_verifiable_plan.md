@@ -45,7 +45,7 @@
 
 ### 2.1 冻结与誊写执行细则（M0 工作方式）
 
-**旧卷冻结、新卷誊写**：v2.0 全量规范（17 分卷 + 形式化手册）已于 Commit `a336146` 整体移入 [`docs/design/archive/v2.0/`](../design/archive/v2.0/) 冻结为只读证据存档；MVP 规范**不在旧卷上原地修改**，而是重新撰写至 [`docs/design/mvp/specs/`](../design/mvp/specs/)。
+**旧卷冻结、新卷誊写**：v2.0 全量规范（17 分卷 + 形式化手册）已于 Commit `a336146` 整体移入 [`docs/design/archive/v2.0/`](../design/archive/v2.0/) 冻结为只读证据存档；MVP 规范**不在旧卷上原地修改**，而是重新撰写至 [`docs/design/mvp/specs/`](../design/specs/)。
 
 1. **目录布局**：
    - `docs/design/mvp/specs/core/`（L0 安全公理层）：`01_types.md`（类型底座）、`02_ownership_and_borrowing.md`（所有权状态机 + §4.6 借用绑定演算）、`03_views_and_origin.md`（视图溯源）、`04_errors_and_effects.md`（Tier-1 错误 + 瘦版 effects）；

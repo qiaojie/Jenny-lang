@@ -8,10 +8,10 @@
 ## 1. 当前状态
 
 - **路线**：v2.0 规范经六步推演确认 100 项缺陷（🔴24 / 🟠46 / 🟡30）后整体归档冻结（[`docs/design/archive/v2.0/`](./docs/design/archive/v2.0/)），转向 MVP 重写：规范按 L0 安全公理 / L1 语义表面 / L2 性能主张三层冻结，“编译期尽力证明 + 运行期检测 + 诊断修正”两阶段迭代（[`docs/plan/mvp_minimal_verifiable_plan.md`](./docs/plan/mvp_minimal_verifiable_plan.md)）。
-- **规范**：MVP 现行规范 [`docs/design/mvp/specs/`](./docs/design/mvp/specs/)（`core/` = L0、`surface/` = L1，M0 已冻结）；vNext 候选规范 [`docs/design/next/specs/`](./docs/design/next/specs/)（00–08 卷，评审与推演对象，不是实现依据）。
+- **规范**：单一入口 [`docs/design/specs/README.md`](./docs/design/specs/README.md)（2026-10-25 目录重组 V2：拆除 `mvp/` 目录，MVP 只保留为总索引中的“MVP 范围索引”与节级【MVP】标注）；卷组 `core/`（L0）、`surface/`（L1）、`next/`（扩展卷组），卷号沿用；**目录不代表成熟度**，以卷首“成熟度”行为准（现行 = 实现依据；候选 / 草案 = 评审对象）；推演报告与缺陷台账在 `docs/design/specs/tests/`。
 - **编译器**（[`docs/plan/compiler_rearchitecture_plan.md`](./docs/plan/compiler_rearchitecture_plan.md)）：C1 前端、C2 语义底座（M1）已准出，C2.5 评审修复完成；**C3–C5 未开工**（C3 = 视图与后端，挂账 M8/M9 配对键、泛型字段实参替换等）。
 - **已完成：语言表面统一合并迁移**（[`docs/plan/surface_unification_migration_plan.md`](./docs/plan/surface_unification_migration_plan.md)）：S0–S4 已完成：S4（`d893bae`）把路径统一为 `.`、对象创建统一为 `new`、释放统一为 `drop x`、合并构造文法、`for` 标注，名字解析器先于 desugar，**现行规范与编译器已是新写法**。**S5 已完成**（`192258e`）：13 卷规范回填语义规则（组合矩阵、声明处类型可见、字面量定型、`new` / `drop` 规则、`fiber.scope`、池两个协议），注册表 18 码状态改为现行 / vnext 并注明“编译器待补”，规范示例补标注 46 处；编译器语义检查按用户裁定推迟到规范稳定后另立切片（判定口径留在 [`docs/plan/surface_unification_s5_plan.md`](./docs/plan/surface_unification_s5_plan.md) §4），seed_10 与编译器测试语料的补标注随之推迟。下一步：审计第 2 批其余项与第 3–5 批。
-- **进行中：vNext 存储域成熟化**（[`docs/plan/vnext_domain_maturation_plan.md`](./docs/plan/vnext_domain_maturation_plan.md)，用户 2026-10-25 确认）：阶段 0 台账与清障（已完成，[`docs/design/next/tests/defect_ledger.md`](./docs/design/next/tests/defect_ledger.md) 为 vNext 缺陷状态的唯一台账）→ 1 基础层（已完成：Send/Sync 封闭判定、错误载荷平凡值、所有权细则、文法缺口 + next/09 属性登记卷）→ 规范目录重组（V2，拆 `mvp/` 只留 MVP 范围索引，下一步）（Send/Sync、文法缺口）→ 2a gc ∥ 2b handle → 3 arena / new stack / shared → 4 跨域迁移 / FFI → 5 跨卷收口（域策略提案 + 最佳实践指南）。
+- **进行中：vNext 存储域成熟化**（[`docs/plan/vnext_domain_maturation_plan.md`](./docs/plan/vnext_domain_maturation_plan.md)，用户 2026-10-25 确认）：阶段 0 台账与清障（已完成，[`docs/design/specs/tests/defect_ledger.md`](./docs/design/specs/tests/defect_ledger.md) 为 vNext 缺陷状态的唯一台账）→ 1 基础层（已完成：Send/Sync 封闭判定、错误载荷平凡值、所有权细则、文法缺口 + next/09 属性登记卷）→ 规范目录重组（V2，已执行）→ 阶段 2a gc ∥ 2b handle（下一步）（Send/Sync、文法缺口）→ 2a gc ∥ 2b handle → 3 arena / new stack / shared → 4 跨域迁移 / FFI → 5 跨卷收口（域策略提案 + 最佳实践指南）。
 - **其他未决**：规范一致性审计第 2 批其余项与第 3–5 批（第 5 批 🟠-1 已随 S2 完成，[`docs/tests/2026-10-24_spec_consistency_audit.md`](./docs/tests/2026-10-24_spec_consistency_audit.md) §4.1）；next/04 🔬 17 条、next/05 附录 A、next/06 / next/07 待评审推演；GC vNext 三阶段验证未排期（[`docs/plan/backlog/gc_redesign_validation_plan.md`](./docs/plan/backlog/gc_redesign_validation_plan.md)）。
 - **暂缓（用户裁定）**：`library/std/`（v0.2 原型语料）、`README.md`、`ROADMAP.md` 不迁移不修订，待规范大致稳定、纸面推演通过后再构建与同步，期间不要当作遗漏处理（AGENTS.md §5 第 2 条 Checklist 纪律暂不触发）；命名统一 N3 指标实测（TCR 等）暂缓；`public/` 不同步。
 
@@ -106,12 +106,12 @@
 
 - **原型期**：v0.1 Jenny-Proto Stage 0–4；v0.2-alpha1/alpha2（Jenny-Std + Spindle）；v1.0 标准库 21 子域 / 64 模块 / 1176 API（原型语料，现暂缓）。
 - **v2.0 归档**（`13b48d2` / `a336146`，2026-10-21）：100 项缺陷结论报告 [`v2.0_spec_dry_run_conclusion_report.md`](./docs/design/archive/v2.0/tests/v2.0_spec_dry_run_conclusion_report.md)。
-- **M0 规范冻结**（2026-10-21）：core/ 四卷 + surface/ 三卷；中期复审 [`m0_midterm_review.md`](./docs/design/mvp/tests/m0_midterm_review.md)。
+- **M0 规范冻结**（2026-10-21）：core/ 四卷 + surface/ 三卷；中期复审 [`m0_midterm_review.md`](./docs/design/specs/tests/m0_midterm_review.md)。
 - **vNext 四卷 + 推演**（2026-10-21 / 22，`60ce353`）：[`docs/log/2026-10-22_next_dry_run.md`](./docs/log/2026-10-22_next_dry_run.md)。
 - **编译器 C1**（`53abf06`，2026-10-21）/ **C2 M1 准出**（`d805c60`，2026-10-22，[`验收`](./docs/tests/2026-10-22_c2_m1_acceptance.md)）/ **C2.5 评审修复**（[`日志`](./docs/log/2026-10-22_c2_5_review_fixes.md)）。
 - **F 批次规范修订**（`0ee0b93` / `566a1ab`，2026-10-22）：[`日志`](./docs/log/2026-10-22_f_batch_spec_revision.md)。
 - **core/00 内存模型总纲**（`adf7ae4` / `5700628`，2026-10-23）：[`日志`](./docs/log/2026-10-23_memory_model_volume.md)。
-- **Arena 六轮 + 品牌 dry-run**（2026-10-23 / 24）：[`日志`](./docs/log/2026-10-23_next_memory_volumes_draft.md)、[`品牌推演`](./docs/design/next/tests/04_arena_brand_dry_run.md)。
+- **Arena 六轮 + 品牌 dry-run**（2026-10-23 / 24）：[`日志`](./docs/log/2026-10-23_next_memory_volumes_draft.md)、[`品牌推演`](./docs/design/specs/tests/04_arena_brand_dry_run.md)。
 - **命名统一** N0（`d638bfe` / `361310e`）→ N1（`2ac4f10`，tag `pre-naming-unification`）→ N2（`9869102`）→ N2.5（`bb5f231`），2026-10-24：[`日志`](./docs/log/2026-10-24_naming_n25.md)。
 - **规范一致性审计**（2026-10-24）与第 1 批机械修复（`a600955`）：[`报告`](./docs/tests/2026-10-24_spec_consistency_audit.md)。
 - **语言表面四提案**：拍板（2026-10-24）→ 两轮评审 v2 → 复审 v3 → S1 推演 v3.1（`3e65ad6`，2026-10-25）：[`日志`](./docs/log/2026-10-25_surface_proposals_revision.md)。
