@@ -1,6 +1,6 @@
 # 语言表面统一：合并迁移切片计划
 
-> **状态**：**计划稿，待用户确认**（2026-10-25）。四份提案 v3 已通过实施闸口（用户 2026-10-25 “我复核完了，可以开始写合并迁移计划”）。
+> **状态**：**已确认；S1 推演完成但未准出**（2026-10-25，第 5 项不成立，S-2 待用户裁定，见 [`../tests/2026-10-25_surface_unification_l0_dry_run.md`](../tests/2026-10-25_surface_unification_l0_dry_run.md)）。四份提案 v3 已通过实施闸口（用户 2026-10-25 “我复核完了，可以开始写合并迁移计划”）；§8 Q1–Q4 用户 2026-10-25 “按建议开始”。
 > **上游**：[`./dot_path_unification_proposal.md`](./dot_path_unification_proposal.md)、[`./new_expression_proposal.md`](./new_expression_proposal.md)、[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md)、[`./drop_statement_proposal.md`](./drop_statement_proposal.md)（均 v3）；修订计划 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md)（D10 注册表、§4 联合正反例、§5 第 5 条）。
 > **先例**：命名统一 N1–N3（[`./naming_n1_type_term_baseline.md`](./naming_n1_type_term_baseline.md)、[`./naming_n2_migration_plan.md`](./naming_n2_migration_plan.md)）——拼写无关基线 → 旧解析器定位改写 → 切换编译器 → 结构差分。
 > **范围外**（沿用 2026-10-24 用户裁定）：`library/std/`、`README.md`、`ROADMAP.md`、`docs/design/archive/`、`docs/design/next/tests/` 推演报告与全部历史日志 / 计划；N3 指标（TCR 等）实测继续暂缓。
@@ -207,4 +207,4 @@ S1 若补了规则，一并回填并在日志指向推演报告。
 | Q3 | 切片划分 | S4 语法切换、S5 语义规则两刀（§1 理由）；S1 推演最先做 |
 | Q4 | §3.3 暂定码号 | 按表分配，S2 校验后定稿 |
 
-全部同意回“按建议”即可，之后从 S1 开工。
+**裁定（2026-10-25）**：用户“按建议开始”——Q1–Q4 全部按建议。
