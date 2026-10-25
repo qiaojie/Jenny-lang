@@ -11,7 +11,7 @@
 - **规范**：MVP 现行规范 [`docs/design/mvp/specs/`](./docs/design/mvp/specs/)（`core/` = L0、`surface/` = L1，M0 已冻结）；vNext 候选规范 [`docs/design/next/specs/`](./docs/design/next/specs/)（00–08 卷，评审与推演对象，不是实现依据）。
 - **编译器**（[`docs/plan/compiler_rearchitecture_plan.md`](./docs/plan/compiler_rearchitecture_plan.md)）：C1 前端、C2 语义底座（M1）已准出，C2.5 评审修复完成；**C3–C5 未开工**（C3 = 视图与后端，挂账 M8/M9 配对键、泛型字段实参替换等）。
 - **已完成：语言表面统一合并迁移**（[`docs/plan/surface_unification_migration_plan.md`](./docs/plan/surface_unification_migration_plan.md)）：S0–S4 已完成：S4（`d893bae`）把路径统一为 `.`、对象创建统一为 `new`、释放统一为 `drop x`、合并构造文法、`for` 标注，名字解析器先于 desugar，**现行规范与编译器已是新写法**。**S5 已完成**（`192258e`）：13 卷规范回填语义规则（组合矩阵、声明处类型可见、字面量定型、`new` / `drop` 规则、`fiber.scope`、池两个协议），注册表 18 码状态改为现行 / vnext 并注明“编译器待补”，规范示例补标注 46 处；编译器语义检查按用户裁定推迟到规范稳定后另立切片（判定口径留在 [`docs/plan/surface_unification_s5_plan.md`](./docs/plan/surface_unification_s5_plan.md) §4），seed_10 与编译器测试语料的补标注随之推迟。下一步：审计第 2 批其余项与第 3–5 批。
-- **进行中：vNext 存储域成熟化**（[`docs/plan/vnext_domain_maturation_plan.md`](./docs/plan/vnext_domain_maturation_plan.md)，用户 2026-10-25 确认）：阶段 0 台账与清障（已完成，[`docs/design/next/tests/defect_ledger.md`](./docs/design/next/tests/defect_ledger.md) 为 vNext 缺陷状态的唯一台账）→ 1 基础层（下一步）（Send/Sync、文法缺口）→ 2a gc ∥ 2b handle → 3 arena / new stack / shared → 4 跨域迁移 / FFI → 5 跨卷收口（域策略提案 + 最佳实践指南）。
+- **进行中：vNext 存储域成熟化**（[`docs/plan/vnext_domain_maturation_plan.md`](./docs/plan/vnext_domain_maturation_plan.md)，用户 2026-10-25 确认）：阶段 0 台账与清障（已完成，[`docs/design/next/tests/defect_ledger.md`](./docs/design/next/tests/defect_ledger.md) 为 vNext 缺陷状态的唯一台账）→ 1 基础层（已完成：Send/Sync 封闭判定、错误载荷平凡值、所有权细则、文法缺口 + next/09 属性登记卷）→ 规范目录重组（V2，拆 `mvp/` 只留 MVP 范围索引，下一步）（Send/Sync、文法缺口）→ 2a gc ∥ 2b handle → 3 arena / new stack / shared → 4 跨域迁移 / FFI → 5 跨卷收口（域策略提案 + 最佳实践指南）。
 - **其他未决**：规范一致性审计第 2 批其余项与第 3–5 批（第 5 批 🟠-1 已随 S2 完成，[`docs/tests/2026-10-24_spec_consistency_audit.md`](./docs/tests/2026-10-24_spec_consistency_audit.md) §4.1）；next/04 🔬 17 条、next/05 附录 A、next/06 / next/07 待评审推演；GC vNext 三阶段验证未排期（[`docs/plan/backlog/gc_redesign_validation_plan.md`](./docs/plan/backlog/gc_redesign_validation_plan.md)）。
 - **暂缓（用户裁定）**：`library/std/`（v0.2 原型语料）、`README.md`、`ROADMAP.md` 不迁移不修订，待规范大致稳定、纸面推演通过后再构建与同步，期间不要当作遗漏处理（AGENTS.md §5 第 2 条 Checklist 纪律暂不触发）；命名统一 N3 指标实测（TCR 等）暂缓；`public/` 不同步。
 
@@ -75,6 +75,7 @@
 
 - 真值源反转：next/00 附录 A EBNF → `ebnf_sync.ts` 生成语法表 / 清单 / 注册表；产生式级 `tier: mvp | vnext`，vnext 构造报 E0109；`syntax/` 可插拔特性模块，特性间禁止互相 import。
 - 优先级 14 级（`&&` > `||` > `??` > `|>`）；`match` 臂分隔符 `->`；`W` 码不计退出码。
+- **1C 文法（2026-10-25）**：`async` / `static` 为上下文关键字；函数接口类型参数写模式不写名字 `fn(mut T)`；类型实参可写 `T ! E`，类型形参写 `<T, E: Error>`；**表达式位置不写类型实参**（`val v: Vec<i64> = Vec.new()`）；闭包参数仅在直接作实参且形参为已知函数类型时可省类型；不提供后缀 `!`；成员逗号或换行分隔、允许尾逗号；属性名单以 next/09 为单一真值源（`attr-sync` / `attr-check`，未登记 `E0112`）；规范代码块用 ```` ```jenny fragment ```` 标记不可独立解析的片段（审计 D3f 单列）。
 
 ## 4. 工作纪律与经验（项目特有，补充 AGENTS.md）
 

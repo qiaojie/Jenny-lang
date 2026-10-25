@@ -123,7 +123,7 @@ GC 验证计划阶段 2 的 C99 原型三指标、arena 检查消除率、对象
 | 阶段 | 状态 |
 | :--- | :--- |
 | 0 台账与清障 | 完成（2026-10-25）：台账建立；审计 🔴-2、🟠-15、🟠-14 前半修复，🟠-7 核销 |
-| 1 基础层 | 进行中：1B 完成；1A（Send / Sync）与错误载荷限定平凡值已拍板落地（2026-10-25）；1C 提案待拍板（[`grammar_gaps_proposal.md`](./grammar_gaps_proposal.md)）；1D 提案待拍板（[`ownership_details_proposal.md`](./ownership_details_proposal.md)） |
+| 1 基础层 | 完成（2026-10-25）：1B 核查；1A Send / Sync、错误载荷限定平凡值、1D 所有权细则、1C 文法缺口均已落地；待确认三项见台账 §A.8；下一步为规范目录重组（V2），之后进入阶段 2 |
 | 2a gc | 未开始 |
 | 2b handle | 未开始 |
 | 3 arena / new stack / shared | 未开始 |
