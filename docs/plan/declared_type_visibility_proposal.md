@@ -1,6 +1,6 @@
 # 声明处类型可见提案：结果类型本行可见，字面量按上下文约束定型
 
-> **状态**：**修订稿 v2**（2026-10-25，按 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md) 处置两轮评审），待用户确认通过实施闸口。方向与细节已于 2026-10-24 拍板（§10），修订内容见 §11。实施前不改现行规范与编译器。
+> **状态**：**修订稿 v3**（2026-10-25，v2 按 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md) 处置两轮评审，v3 按其 §8 处置复审 Round 2），待用户针对 v3 改动点复核后通过实施闸口。方向与细节已于 2026-10-24 拍板（§10），修订内容见 §11。实施前不改现行规范与编译器。
 > **动因**：① 规范没有规定整数 / 浮点字面量的类型（core/01、next/00 只有 `IntLit` / `FloatLit` 的词法），`val x = 42` 的类型无规则可依，属“隐式可以，规则必须写全”（AGENTS.md §3.2 第 1 条）的缺口；② 用户裁定：作为 AI 原生语言，不必为少打几个字设默认类型，**定义变量和创建对象时要写明类型**，以减少模型对类型的臆测。
 > **关联**：[`./new_expression_proposal.md`](./new_expression_proposal.md)（`new` 结果类型 §2.2）；[`./dot_path_unification_proposal.md`](./dot_path_unification_proposal.md)（名字解析，规则一判定依赖它）；[`./drop_statement_proposal.md`](./drop_statement_proposal.md)。
 > **A/B/C 取舍**（AGENTS.md §4 第 1 条）：偏 A 中“模型少犯错”的一面——多写少量标注，换取声明处类型无需推理；B 中性；C 无关。Token 代价按 L2 纪律为“目标：影响可忽略（待实测）”。
@@ -16,10 +16,12 @@
 
 1. struct / 变体记录字面量：`Point { x: 1, y: 2 }`、`NetEvent.Message { sender: s, payload: own b }`；
 2. 变体构造：位置变体 `NetEvent.Ping(1)`、单元变体 `NetEvent.Connected`——判据是该路径**经名字解析为枚举 / 错误变体**，不是“首段为类型名”（`Limits.MAX` 这类关联常量、`Type.func()` 静态函数都不算）；
-3. 类型构造 `T { 值 }`：`i64 { 42 }`（§3）；
+3. 类型构造 `T { 值 }`：`i64 { 42 }`，`T` 限 `ConstructableScalar`（§3）；
 4. 数组构造 `[N]T { … }`：`[3]i64 { 1, 2, 3 }`、`[256]u8 { fill: 0 }`（§3）；
-5. `new <类型头> <名义构造>`：`new heap Packet { … }`、`new heap i64 { 42 }`、`new stack [n]u8 { fill: 0 }`；
+5. `new <类型头> <名义构造>`：`new heap Packet { … }`、`new heap i64 { 42 }`、`new stack [n]u8 { fill: 0 }`；`new arena(mut a) …` 仅当 `a` 的声明类型写为不带品牌的 `BumpArena` 时免标注——`a: BumpArena<'a>` 时结果为 `arena('a) V`，`'a` 不在本行，**必须标注**（修订计划 §8.2 E2；new 提案 §3.3）；`a` 为模式或 `for` 绑定、声明处未写类型时同样须标注；
 6. 签名完整写出的闭包字面量：`fn(x: i64) -> i64 => x + 1`（形参与返回类型均写明）。
+
+**泛型名义构造须写全泛型实参**（修订计划 §8.2 E3）：第 1、2、5 条的构造头若是泛型 struct / 枚举，免标注的前提是本行写出全部类型实参——`val b = Box<i64> { value: 1 }`、`val h = new heap Box<i64> { value: 1 }`、记录变体 `val m = Msg<i64>.Data { body: 1 }`。泛型枚举的位置变体与单元变体（`Maybe.Some(1)`）是表达式位置路径，在其中写类型实参属附录 B.2 第 6 条（表达式位置泛型实参）的范围，本提案不开放，故这两种须标注：`val e: Maybe<i64> = Maybe.Some(1)`。省略实参（`Box { value: i64 { 1 } }`）时结果类型 `Box<i64>` 不在本行，须标注 `val b: Box<i64> = Box { value: 1 }`；此时实参由标注提供，不从字段推导。
 
 **须标注**：变量引用（含 `own x`）、普通函数调用、静态函数调用、关联常量、运算表达式、`if` / `match` 表达式、裸字面量、`new` 作用于非名义构造（`new heap own p`、`new heap Vec.new()`）。
 
@@ -33,7 +35,7 @@ val e = RingError.BufferFull                    // 变体构造：免标注
 val x = 42                                      // ❌ DECL_TYPE_NOT_VISIBLE
 ```
 
-**判定方式**：语法形态 + 名字解析（区分变体与关联常量、静态函数），**不需要类型推导**。名字解析由路径分隔符提案引入的作用域表提供。操作数与标注类型是否匹配是普通类型检查，不属本规则。
+**判定方式**：语法形态 + 名字解析（区分变体与关联常量、静态函数；泛型构造头是否写全实参；`new arena` 的 `a` 解析到的绑定其声明类型是否写为不带品牌的 `BumpArena`），**不需要类型推导**。名字解析由路径分隔符提案引入的作用域表提供。操作数与标注类型是否匹配是普通类型检查，不属本规则。
 
 **`static`**：规则同样适用，但现行 next/00 附录 A 没有 `static` 声明产生式（只在 next/02 散文中出现），随 `StaticDecl` 产生式补入时一并生效；登记为文法缺口。
 
@@ -96,9 +98,13 @@ val x = 42                                      // ❌ DECL_TYPE_NOT_VISIBLE
 ```ebnf
 PrimaryExpr     = … | ConstructExpr | ArrayLit | … ;     (* 删去原 StructInitExpr，并入 ConstructExpr *)
 ConstructExpr   = ConstructHead , "{" , [ InitList ] , "}" ;
-ConstructHead   = TypePath                               (* struct / 变体记录 / 标量别名；点分路径见路径提案 *)
-                | ScalarType                             (* i64 { 42 } *)
+ConstructHead   = TypePath                               (* struct / 变体记录 / 标量别名；点分路径与每段泛型实参见路径提案 *)
+                | ConstructableScalar                    (* i64 { 42 } *)
                 | ArrayHead ;
+ConstructableScalar
+                = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
+                | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
+                | "f16" | "f32" | "f64" | "bool" | "char" ;
 ArrayHead       = "[" , Expr , "]" , TypeExpr ;          (* 长度须为编译期常量；仅 new stack 操作数可为运行期表达式 *)
 InitList        = FieldInit , { "," , FieldInit }
                 | PosInit , { "," , PosInit }
@@ -111,6 +117,8 @@ ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;
 
 ### 3.2 消歧与检查
 
+- **`ConstructableScalar` 与 `ScalarType` 分开**（复审 R5）：类型构造只接受数值标量、`bool`、`char`。`literal`、`str`、`String`、`void`、`never` 不能用 `T { v }`：`String` 继续走 `String.from_str(s)` 等既有构造函数；`str` / `literal` 是视图，Origin 来自源值，没有“构造”；`void` / `never` 没有可构造的值。写出 `str { s }`、`void { 0 }` 等时，构造头不是 `ConstructableScalar`，按 `TypePath` 路线也解析不到可构造的类型，报 `CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE`。由此 `new heap never { 0 }` 也不会进入 new 提案 §5 矩阵的“值类型”列。
+- **泛型构造头**：`TypePath` 的每段可带泛型实参（路径提案 §4 `PathSeg`），`Box<i64> { … }` 中 `<` 在 `ConstructHead` 内按类型实参试探解析，整条 `TypePath` 之后紧跟 `{` 才成立，否则回退为表达式（`a < b`）。该试探只发生在构造头，不触及表达式位置的泛型调用（next/00 附录 B.2 第 6 条）。
 - **数组构造头与数组字面量**：`PrimaryExpr` 遇 `[` 时**试探解析** `"[" Expr "]" TypeExpr "{"`——只有完整匹配才是数组构造；否则按 `ArrayLit` 解析。由此 `[a][0]`（下标单元素数组字面量）、`[x]` 均不受影响；`[3][2]i64 { … }` 按嵌套数组构造解析。
 - **初始化项按构造头种类在语义阶段解释**：
   - 构造头为 struct / 变体记录：只接受 `FieldInit`（`Ident` 单独出现为字段简写 `x: x`）；
@@ -133,6 +141,7 @@ ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;
 | `LITERAL_TYPE_UNDETERMINED` | 规则二 | — | ✅ |
 | `LITERAL_OUT_OF_RANGE` | 规则二 | 仅“字面量直接对标注 / 字段”的简单情形 | ✅ 全部 |
 | `CONSTRUCT_INIT_MISMATCH` | §3 | ✅ | — |
+| `CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE` | §3.2 | ✅ | — |
 
 首版只承诺缺标注诊断；带推得类型的 fix_recipe 与完整定型随类型检查器交付。违反规则一 / 二均为**错误**。
 
@@ -174,6 +183,11 @@ for i: i64 in 0..10 { }                  // ✅
 val f: f32 = 16777217                    // ❌ f32 不能精确表示
 val ev = NetEvent.Ping(1)                // ✅ 变体构造
 val lim = Limits.MAX                     // ❌ 关联常量须标注
+val bx = Box<i64> { value: 1 }           // ✅ 泛型实参写全
+val by = Box { value: i64 { 1 } }        // ❌ DECL_TYPE_NOT_VISIBLE（Box<i64> 不在本行）
+val bz: Box<i64> = Box { value: 1 }      // ✅ 实参由标注提供
+val s1 = str { line }                    // ❌ CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE
+val v1 = void { 0 }                      // ❌ CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE
 ```
 
 ## 9. 关闭与取代
@@ -201,3 +215,10 @@ val lim = Limits.MAX                     // ❌ 关联常量须标注
 - 新增 §3 合并构造文法：`ConstructExpr` 取代 `StructInitExpr`，数组构造头试探解析，初始化项按构造头解释，条件位置抑制扩展（M3 / 🔴-1 / 🟡-1）；删除 `[v; N]`（D3）；`ForBinding` 逐变量标注（🟡-8）；
 - 诊断分期：首版只承诺缺标注（N5）；`static` 无产生式登记为缺口（N5）；
 - 示例按合并规则重写（M12）；诊断只给名称（D10）；迁移计数排除 Rust 对照文件（N6）。
+
+**v3（2026-10-25）**，依据修订计划 §8（复审 Round 2；E2–E4 用户 2026-10-25 “按建议实施”）：
+
+- §3 新增 `ConstructableScalar`，类型构造只接受数值标量、`bool`、`char`；`literal` / `str` / `String` / `void` / `never` 报 `CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE`（R5）；
+- §1 第 5 条：`new arena` 的品牌化结果须标注，判据为 `a` 的声明类型（R4 / E2）；
+- §1 新增“泛型名义构造须写全泛型实参”，省略时须标注、不从字段推导；§3.2 构造头内泛型实参试探解析（R6 / E3）；
+- §8 正反例补泛型构造与不可构造标量。

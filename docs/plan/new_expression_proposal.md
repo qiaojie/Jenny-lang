@@ -1,6 +1,6 @@
 # 对象创建统一提案：`new <类型头> <值>`
 
-> **状态**：**修订稿 v2**（2026-10-25，按 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md) 处置两轮评审），待用户确认通过实施闸口。方向与细节已于 2026-10-24 拍板（§10），修订内容见 §11。实施前不改现行规范与编译器。
+> **状态**：**修订稿 v3**（2026-10-25，v2 按 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md) 处置两轮评审，v3 按其 §8 处置复审 Round 2），待用户针对 v3 改动点复核后通过实施闸口。方向与细节已于 2026-10-24 拍板（§10），修订内容见 §11。实施前不改现行规范与编译器。
 > **动因**：用户评审 surface/03 时指出创建写法混乱、缺少明确动词。现行写法有四种形态：分配字面量 `heap T{...}`、模块函数 `shared.new(v)` / `handle.alloc(v)` / `stack.alloc<T>(n)`、类型静态函数 `Vec.new()` / `BumpArena.new(cap)`、实例方法 `arena.alloc(T{...})`；动词 `new` / `alloc` 混用，`heap` 只能分配 struct。
 > **关联**：[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md)（结果类型本行可见、构造表达式文法 §3）；[`./drop_statement_proposal.md`](./drop_statement_proposal.md)（对称的释放侧）；[`./dot_path_unification_proposal.md`](./dot_path_unification_proposal.md)；[`./naming_unification_proposal.md`](./naming_unification_proposal.md) §5.2 / §6.2 / §6.3（本提案取代其中的分配字面量、工厂函数表与“必须支持 `handle gc T`”）。
 > **诊断码**：本提案只给诊断**名称**；码号按修订计划 D10 在诊断码注册表建立后按码族分配（`new` 相关归 `E03xx` 良构族）。
@@ -41,15 +41,15 @@ new [ "(" 运行期选项 ")" ] <类型头> <值>
 
 ### 2.1 操作数的传递
 
-`new` 后面的值按普通传参规则移交给新对象（core/02 §2.1 三态）：
+`new` 接管操作数（不是普通传参：普通传参对 `SharedValue` 会隐式 retain，`new` 不会）：
 
 - **`TrivialCopy` 值按位复制**：`new shared(atomic) i64 { 0 }`、`new heap n`（`n: i64`）；
-- **其余值一律须为临时值或写 `own`**：临时值（struct 字面量、类型构造、函数返回值）直接移入，编译器可原地构造；具名绑定须写 `new heap own p`，之后 σ(p) = Moved，漏写报现有的 `own` 缺失诊断。这一条覆盖 `UniqueMove`、`SharedValue`，也覆盖“有自定义 `drop` 但不含唯一资源”的 `NeedsDrop` 类型——后者若按位复制会让钩子执行两次（core/02 §1 特征分类的既有缺口，不在此处放宽）；
+- **其余值一律须为临时值或写 `own`**：临时值（struct 字面量、类型构造、函数返回值）直接移入，编译器可原地构造；具名绑定须写 `new heap own p`，之后 σ(p) = Moved，漏写报现有的 `own` 缺失诊断；**不做隐式 retain**。这一条覆盖 `UniqueMove`、`SharedValue`（共享值也不能默认复制进新对象），也覆盖“有自定义 `drop` 但不含唯一资源”的 `NeedsDrop` 类型——后者若按位复制会让钩子执行两次（core/02 §1 特征分类的既有缺口，不在此处放宽）；
 - **声明处的类型可见性由声明规则统一裁定**（[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md) §1）：`new` 不再另设操作数白名单。操作数是名义构造时声明可免标注；是变量、函数返回、`Vec.new()`、运算表达式时，声明必须标注，例如 `val q: heap Packet = new heap own p`、`val v: heap Vec<i64> = new heap Vec.new()`。操作数类型与期望类型是否匹配由语义检查判定。
 
 ### 2.2 逐类型头的结果类型
 
-记操作数类型为 `V`。结果类型还须通过 §5 构造器组合矩阵；不通过即报矩阵对应诊断。
+记操作数类型为 `V`，**按定义处的静态类型解释**。结果类型还须通过 §5 构造器组合矩阵；不通过即报矩阵对应诊断。
 
 | 类型头 | `V` 为值类型 / 容器 / `fn` | `V = heap T`（须 `own`） | `V` 为其他引用构造器类型、视图、guard | 附加前提 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -61,9 +61,12 @@ new [ "(" 运行期选项 ")" ] <类型头> <值>
 | `stack` | 仅 `[n]T { fill: v }`，结果 `[]T`（§4.1） | 错误 | 错误 | 元素 `TrivialCopy` ∧ `¬IsView` |
 
 - **消费式解壳**与 core/02 §2.5 第 3 条 `own self` 的消费式解壳同义：`heap T` 的内容按值移入新对象，堆壳随即释放。这一条使旧写法 `shared.new(own raw)`（`raw: heap AppConfig` → `shared AppConfig`，next/02 §6.1）可以机械迁移为 `new shared own raw`，结果类型不变。
+- **`V` 为泛型形参 `T`**（修订计划 §8.3 E1）：按“值类型”列解释——不解壳、不判重复装盒，`new heap own x`（`x: T`）结果恒为 `heap T`，`new gc own x` 恒为 `gc T`；消费式解壳只作用于定义处已知的具体 `heap T`。实例化不重新解释 `new`；以 `heap U` 实例化得到的 `heap heap U` / `gc heap U` 由 §5.4 实例化后检查拒绝。
 - **`dyn` 由声明处隐式向上擦除得到**（next/01 §2.1）：`val s: heap dyn Shape = new heap own circle`，`new` 本身不写 `dyn`。
 
 ### 2.3 不能用 `new` 创建的构造器
+
+文法为错误恢复接受这些类型头（§3.1 `NewHeadRecovery`），由语义阶段报 `NEW_NOT_CONSTRUCTIBLE`：
 
 | 写法 | 诊断名 | 正确途径 |
 | :--- | :--- | :--- |
@@ -86,10 +89,18 @@ NewHead     = "heap"
             | "shared" , [ "(" , SharedMode , ")" ]
             | "handle"
             | "arena" , "(" , "mut" , Ident , ")"
-            | "stack" ;
-NewOperand  = [ "own" ] , UnaryExpr ;                    (* 含 ClosureExpr、构造表达式 *)
+            | "stack"
+            | NewHeadRecovery ;
+NewHeadRecovery
+            = "gc" , "(" , "weak" , ")"                  (* 仅为错误恢复：语义阶段报 NEW_NOT_CONSTRUCTIBLE *)
+            | "shared" , "(" , [ SharedMode , "," ] , "weak" , ")"
+            | "borrow" , [ "(" , "mut" , ")" ]
+            | "raw" ;
+NewOperand  = UnaryExpr ;                                (* own 由 UnaryExpr 提供；含 ClosureExpr、构造表达式 *)
 ```
 
+- **`own` 只出现一次**：`NewOperand = UnaryExpr`，`own` 来自 `UnaryExpr` 的前缀分支。`new heap own own p` 文法可达，由通用良构规则“`own` 不得连续叠用”拒绝（不限于 `new`，`f(own own p)` 同样拒绝）。
+- **`NewHeadRecovery`**：`gc(weak)` / `shared(…, weak)` / `borrow` / `raw` 只为给出针对性诊断而进入文法，语义阶段一律报 `NEW_NOT_CONSTRUCTIBLE`（§2.3），不会产生结果类型。`new` 的上下文关键字判定（§3.2）把这些词也算作 `NewHead` 首词。
 - **删除** `AllocLiteral`；`ClosureExpr` 去掉 `[ "heap" | "gc" ]` 前缀——堆闭包写 `new heap fn[...]`，经 `UnaryExpr → PostfixExpr → PrimaryExpr → ClosureExpr` 到达。
 - **构造表达式**（struct / 变体记录字面量、类型构造 `T { v }`、数组构造 `[N]T { … }`、`new stack` 的动态长度头）的产生式统一在 [`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md) §3 给出，本提案引用之。
 
@@ -103,7 +114,7 @@ NewOperand  = [ "own" ] , UnaryExpr ;                    (* 含 ClosureExpr、�
 ### 3.3 选项与 arena 参数
 
 - **选项一律具名**，当前只有 `level: u16`，只对 `shared(mutex)` / `shared(rwlock)` / `shared(atomic)` 有效；未知选项或对其他类型头写选项报 `NEW_UNKNOWN_OPTION`。新增选项须经提案。
-- **arena 参数**（修订计划 D5）：只接受**命名绑定**，必须写 `mut`——分配推进 bump 游标，是对域所有者的 `mut` 借用，按调用点三态显式书写；借用只在本次 `new` 求值期间。品牌来自**该实例**（next/04 §0.1 第 21 条 F-01：品牌身份是每次求值新鲜的名义常量，随实例而非随本次 `new`；第 23 条：参数 `mut a: BumpArena<'a>` 在调用处实例化），不是本次 `new` 新铸；在品牌宿主语境中结果为 `arena('a) T`，否则为 16B 胖指针 `arena T`。branded → unbranded 的展宽按类型转换规则处理，不由目标存储语境猜测结果类型。临时值（`new arena(mut BumpArena.new(4096)) …`）因非命名绑定被文法拒绝，避免语句末析构后只剩可预期 panic 的引用。
+- **arena 参数**（修订计划 D5）：只接受**命名绑定**，必须写 `mut`——分配推进 bump 游标，是对域所有者的 `mut` 借用，按调用点三态显式书写；借用只在本次 `new` 求值期间。品牌来自**该实例**（next/04 §0.1 第 21 条 F-01：品牌身份是每次求值新鲜的名义常量，随实例而非随本次 `new`；第 23 条：参数 `mut a: BumpArena<'a>` 在调用处实例化），不是本次 `new` 新铸。**结果类型只由 `a` 的类型决定**（修订计划 §8.2 E2）：`a: BumpArena<'a>` → `arena('a) V`；`a: BumpArena` → 16B 胖指针 `arena V`。目标位置只做 branded → unbranded 展宽等既有转换，不参与结果类型判定。**品牌化结果必须标注**：`val x: arena('a) Node = new arena(mut a) Node { kind: 1 }`——`'a` 只出现在 `a` 的声明处，不在本行（类型可见提案 §1 第 5 条）。临时值（`new arena(mut BumpArena.new(4096)) …`）因非命名绑定被文法拒绝，避免语句末析构后只剩可预期 panic 的引用。
 - **求值次序**：选项 → 类型头参数 → 操作数，各求值一次，自左向右。
 
 ## 4. 不收进 `new` 的创建
@@ -146,7 +157,7 @@ fn process_request(req: Request) -> Response ! ProcessError {
 - 内层为 guard 或视图：已被作用域与溯源规则禁止；
 - `handle gc T`（可失效句柄指向托管对象）：写成 `handle NodeRef`、`struct NodeRef { node: gc Node }` 语义相同、意图更清楚，`h.get()` 返回 `borrow NodeRef` 而非 `borrow gc Node`。**取代命名统一提案 §5.2 “必须支持 `handle gc T`”的表述。**
 
-**检查范围**：只检查源码写出的类型（类型别名展开后）；泛型实例化产生的嵌套不报错（如 `fn boxed<T>(own x: T) -> heap T` 以 `heap U` 实例化得 `heap heap U`），否则泛型代码会因调用方类型而报错。
+**检查范围**：源码写出的类型（类型别名展开后）在定义处检查，报 `NESTED_REF_CTOR`；泛型实例化产生的类型在实例化后再检查一次，报 `NESTED_REF_CTOR_IN_INSTANTIATION`（§5.4）。任何途径都产生不了直接嵌套。
 
 ### 5.2 矩阵（外层构造器 × 直接内层）
 
@@ -168,6 +179,29 @@ fn process_request(req: Request) -> Response ! ProcessError {
 
 完整矩阵写入 next/00 §1.7“类型良构规则”（良构规则单一真值源）；MVP 只有 `heap` 一行，写入 core/01 §6；core/00 §4.1 持有矩阵补 `arena` / `shared` / `borrow` 三列，并注明它管的是“经字段 / 容器组合”。实现并入 `compiler/src/verify/type_wellformed.ts`（N2.5 已有结构检查器）。
 
+### 5.4 泛型实例化后检查（用户 2026-10-25 裁定，修订计划 §8.3 E1）
+
+> 用户原话：“编译器应该在泛型类型实例化之后做一次检查，出现病态组合予以报错，这能防止用户无意识中写出不合理的代码”。
+
+1. **检查对象**：类型实参代入后，实例化签名、函数体中出现的每个类型（含 `new` 结果类型、局部绑定类型、字段类型）以及泛型类型实例的字段类型，都须通过 §5.2 矩阵。
+2. **报告位置**：违者报 `NESTED_REF_CTOR_IN_INSTANTIATION`（`E03xx`），**报在实例化点**（调用方或类型实参所在处），附实例化链：泛型定义位置、出问题的类型表达式、代入关系（`T := heap U`）。嵌套实例化逐层列出。
+3. **与编译模式无关**：单态化、字典传递、擦除三种泛型编译模式（next/01 §3）一律在类型层检查。
+4. **派生约束公开（E1′）**：类型形参只要直接出现在引用构造器之下（`heap T`、`new gc own x` 中 `x: T` 等），编译器即为它派生事实“`T` 不得为引用构造器类型”，按 core/04 §5“推导诊断事实”先例写入蓝图摘要与 `--ai-json`；不进签名，不要求作者手写约束。调用方在写调用前即可看到限制，实例化点的诊断引用该事实。派生事实沿调用传递：泛型函数 `f<T>` 以 `T` 实例化另一个带该事实的泛型时，`f` 的 `T` 同样获得该事实。
+5. **R3 关闭**：`handle gc T`、`heap gc T` 等在源码、别名、泛型任一途径都不可产生。经字段组合的等价拓扑（`handle NodeRef`、`heap Wrapper` 含 `gc` 字段）仍然存在，故 next/05 附录 A-14 改述为“池载荷含 `gc` 内容时的复合根登记”而保留；next/03 F-1 维持 🔬 原状。
+
+```jenny
+fn boxed<T>(own x: T) -> heap T {          // 派生事实：T 不得为引用构造器类型
+    return new heap own x                  // 定义处：结果 heap T，不报错
+}
+fn forward<T>(own x: T) -> void { ... }
+
+val a: heap i64 = boxed(i64 { 1 })         // ✅ T := i64
+val p = new heap Packet { id: 1, ttl: 64 }
+forward(boxed(own p))                      // ❌ NESTED_REF_CTOR_IN_INSTANTIATION：报在 boxed(own p)，T := heap Packet，boxed 的 heap T 成为 heap heap Packet
+val q = new heap Packet { id: 2, ttl: 64 }
+val b: heap heap Packet = boxed(own q)     // ❌ NESTED_REF_CTOR：标注本身就是源码嵌套，定义处检查先报
+```
+
 ## 6. MVP 门禁
 
 MVP 只放行 `new heap` 的非闭包操作数；`new heap fn` 随堆闭包轨道 deferred。`new gc` / `new shared` / `new handle` / `new arena` / `new stack` 与 `new(...)` 选项由 `E0109_DEFERRED_FEATURE_NOT_IN_MVP` 拦截，与现行 `gc T{...}`、`heap fn` 门禁一致。
@@ -180,14 +214,15 @@ MVP 只放行 `new heap` 的非闭包操作数；`new heap fn` 随堆闭包轨�
 | core/00 | §1 域表与 §9 全域创建写法；§4.1 持有矩阵补列 |
 | core/01、core/02、core/03 | 示例 `heap T{...}` → `new heap T{...}`；core/01 §6 `heap` 行矩阵；core/03 栈分配衔接 |
 | surface/03 | §1 改为“`new` 表达式”（MVP 内 `new heap`），标题去掉“`heap T` 创建”；附录 A 衔接承诺改写 |
-| next/01 | §4.2 容器矩阵按 §4 重写 |
+| next/01 | §4.2 容器矩阵按 §4 重写；§3 泛型补 §5.4 实例化后检查与派生事实 |
+| core/04 | §5 推导诊断事实增“类型形参不得为引用构造器类型”一类 |
 | next/02 | §6 工厂函数改为 `new shared(...)`；§6.4 `level` 改为 `new(level: n)`；堆闭包 `new heap fn`；`lock_pair` / `lock_all` 迁入 `std.sync`（路径提案 D9） |
 | next/03 | `gc T{...}` → `new gc T{...}` |
 | next/04 | §1.3 分配 API 改为 `new arena(mut a) T{...}`，附录第 4 条关闭；§8.2 与附录第 20 条加注 |
-| next/05 | `handle.alloc(v)` → `new handle own v`，补创建示例与 §2.2 结果类型 |
+| next/05 | `handle.alloc(v)` → `new handle own v`，补创建示例与 §2.2 结果类型；附录 A-14 改述为“池载荷含 `gc` 内容时的复合根登记” |
 | next/07 | 全卷 `stack.alloc<T>(n)` → `new stack [n]T { fill: v }`，附录第 1 / 3 后半 / 4 条关闭 |
 | 命名统一提案 | §5.2 / §6.2 / §6.3 加注“已由本提案取代” |
-| 编译器 | `closures` 的 `heap` / `gc` 构造前缀 nud 换成 `new` nud；`ast_printer`、`desugar`、`type_terms`（`NewExpr` 位点）、`ebnf_sync` 上下文白名单；`type_wellformed` 增 `NESTED_REF_CTOR`；§2.2 / §2.3 / §4.1 诊断；`E0109` 门禁映射 |
+| 编译器 | `closures` 的 `heap` / `gc` 构造前缀 nud 换成 `new` nud（含 `NewHeadRecovery`）；`ast_printer`、`desugar`、`type_terms`（`NewExpr` 位点）、`ebnf_sync` 上下文白名单；`type_wellformed` 增 `NESTED_REF_CTOR`；§5.4 实例化后检查与派生事实（随泛型实例化交付，进蓝图摘要与 `--ai-json`）；`own` 连续叠用良构检查；§2.2 / §2.3 / §4.1 诊断；`E0109` 门禁映射 |
 | 语料 | 规范中分配字面量约 14 处、工厂 / 释放调用约 47 处、`heap` / `gc` 闭包约 12 处；seed_10 无 |
 
 ## 8. 正反例（随迁移切片落入编译器测试）
@@ -203,8 +238,12 @@ val h: handle heap Packet = new handle own p3           // ❌ NESTED_REF_CTOR�
 var s = new stack [n]u8 { fill: 0 }                     // ✅ []u8
 val t = new stack [n]str { fill: line.as_str() }        // ❌ NEW_STACK_ELEMENT_NOT_PLAIN（视图元素）
 val u = new stack [256]u8 { fill: 0 }                   // ⚠️ NEW_STACK_CONSTANT_LENGTH
-val w = new gc(weak) Node { id: 1 }                     // ❌ NEW_NOT_CONSTRUCTIBLE
-val x = new arena(mut a) Node { kind: 1 }               // ✅ a 为命名绑定
+val w = new gc(weak) Node { id: 1 }                     // ❌ NEW_NOT_CONSTRUCTIBLE（NewHeadRecovery）
+val w2: raw Packet = new raw own p4                     // ❌ NEW_NOT_CONSTRUCTIBLE
+val o: heap Packet = new heap own own p5                // ❌ own 不得连续叠用
+val x = new arena(mut a) Node { kind: 1 }               // ✅ a: BumpArena，结果 arena Node 本行可见
+val x2: arena('a) Node = new arena(mut ba) Node { kind: 1 } // ✅ ba: BumpArena<'a>，品牌化结果须标注
+val x3 = new arena(mut ba) Node { kind: 1 }             // ❌ DECL_TYPE_NOT_VISIBLE（'a 不在本行）
 val y = new arena(mut BumpArena.new(64)) Node { kind: 1 } // ❌ 文法：arena 参数须为命名绑定
 val z = new(level: 3) heap Packet { id: 1, ttl: 1 }     // ❌ NEW_UNKNOWN_OPTION
 ```
@@ -214,7 +253,8 @@ val z = new(level: 3) heap Packet { id: 1, ttl: 1 }     // ❌ NEW_UNKNOWN_OPTIO
 ## 9. 关闭与取代
 
 - 关闭 next/04 附录第 4 条（`arena.alloc` 方法形态）、next/07 附录第 1 / 3 后半 / 4 条；
-- 取代命名统一提案 §5.2（`handle gc T`）、§6.2（分配字面量）、§6.3（工厂函数表）。
+- 取代命名统一提案 §5.2（`handle gc T`）、§6.2（分配字面量）、§6.3（工厂函数表）；
+- 关闭复审 R3（`handle gc T` 经泛型产生）：§5.4 实例化后检查使其不可产生。
 
 ## 10. 拍板结论（2026-10-24，用户裁定）
 
@@ -240,3 +280,12 @@ val z = new(level: 3) heap Packet { id: 1, ttl: 1 }     // ❌ NEW_UNKNOWN_OPTIO
 - 新增 §6 MVP 门禁（🟠-7）；
 - 原则 3 措辞改为“统一显式存储域对象创建”，不承诺“找全部分配”（N2 / 🟡-3）；
 - 诊断只给名称，码号待注册表（D10）；影响面补 core/00、core/03、next/07、next/00 正文、next/04 §8.2（N6）。
+
+**v3（2026-10-25）**，依据修订计划 §8（复审 Round 2；E1 用户 2026-10-25 裁定实例化后重检，E1′ / E2–E4 用户 2026-10-25 “按建议实施”）：
+
+- §2.2 结果矩阵按定义处静态类型解释，泛型形参 `T` 不解壳、不判重复装盒（R1 / E1）；
+- §5.1 撤回“泛型实例化产生的嵌套不报错”，新增 §5.4 实例化后检查 `NESTED_REF_CTOR_IN_INSTANTIATION`（报在实例化点，附实例化链）与派生约束公开（E1′）；R3 关闭，next/05 A-14 改述保留（R1 / R3 / E1）；
+- §3.3 arena 结果类型只由 `a` 的类型决定，删除“品牌宿主语境”，品牌化结果须标注（R4 / E2）；
+- §3.1 `NewHeadRecovery` 使 `NEW_NOT_CONSTRUCTIBLE` 可达（N1）；`NewOperand = UnaryExpr`，`own own` 由通用良构规则拒绝（N2）；
+- §2.1 改述为“`new` 接管操作数，不做隐式 retain”（N3）；
+- §8 正反例补 arena 品牌、`new raw`、`own own`；影响面补 core/04、next/01、next/05。

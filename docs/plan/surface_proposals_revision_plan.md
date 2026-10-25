@@ -1,6 +1,6 @@
 # 四份语言表面提案修订计划（两轮评审合并处置）
 
-> **状态**：**修订完成，待用户确认实施闸口**（2026-10-25）。D1–D11、异步析构完全禁止、构造器组合矩阵均已拍板；四份提案已出 v2 修订稿（见 §7）。
+> **状态**：**第三轮修订完成，待用户针对 v3 改动点复核**（2026-10-25）。D1–D11、异步析构完全禁止、构造器组合矩阵、E1（实例化后重检）、E1′ 与 E2–E4 均已拍板；四份提案已出 v3 修订稿（见 §8.5）。
 > **输入**：
 > - 第一轮（主线自评）：[`../tests/2026-10-24_creation_release_joint_review.md`](../tests/2026-10-24_creation_release_joint_review.md)，🔴 2 / 🟠 7 / 🟡 9；
 > - 第二轮（用户独立评审）：[`../tests/2026-10-25_language_surface_proposals_independent_review.md`](../tests/2026-10-25_language_surface_proposals_independent_review.md)，🔴 B1–B6 / 🟠 M1–M12 / 🟡 N1–N6，结论“有条件退回修订”。
@@ -88,6 +88,7 @@
 - `for i: i64 in 0..10`、`val a: [3]i64 = [1, 2, 3]`、元组、全未知分支、`never` 分支、`val total: i16 = small + 200`、`max(3, i64 { 5 })` 与 `max(i64 { 3 }, 5)` 等价；
 - `Foo<T>.Output`、`m.Foo<T>.Output`、嵌套作用域遮蔽（拒）、模式绑定遮蔽（拒）、真实字段链 vs 错误变体的 desugar 差分；
 - 条件位置四种花括号形态的抑制；`new(level: 3) shared(mutex) own acct`、未知选项（拒）。
+- 第三轮补充：`boxed<T>` 以 `heap U` 实例化（拒，报在实例化点）与派生事实；`new arena` 品牌化结果未标注（拒）；`Box { … }` 未写实参（拒）与 `Box<i64> { … }`（准）；`str { s }` / `void { 0 }`（拒）；`new heap own own p`（拒）；`new gc(weak)` / `new raw`（`NEW_NOT_CONSTRUCTIBLE`）；`import std.io.{read}` 后 `read()` 与局部 `read`（拒）；`fn f<http>` 遮蔽模块（拒）；`std<i64>.codec.Foo`（拒）；`Self.Frame`、`T.Iter.Item`（准）；`fiber.scope` 借用父帧（准）、子任务借用作用域体局部（拒）、两个子任务 `[mut w]`（拒）；池 `Destroying` 期 `new handle`（panic）与钩子内 `invalidate`。
 
 ## 5. 执行顺序
 
@@ -150,3 +151,27 @@
 2. **实例化后检查**：类型实参代入后，实例化签名、函数体（含 `new` 结果类型、局部类型、字段类型）与泛型类型的字段中出现的每个类型都须通过 new 提案 §5 组合矩阵；违者报 `NESTED_REF_CTOR_IN_INSTANTIATION`，**报在实例化点**，附实例化链（泛型定义位置、出问题的类型表达式、代入关系）。三种泛型编译模式（单态化 / 字典传递 / 擦除，next/01 §3）一律在类型层检查，与代码生成方式无关。
 3. **R3 随之关闭**：`handle gc T`、`heap gc T` 等在任何途径（源码、别名、泛型）都不可产生；但经字段组合的等价拓扑（`handle NodeRef`、`heap Wrapper` 含 `gc` 字段）仍存在，故 next/05 A-14 改述为“池载荷含 `gc` 内容时的复合根登记”而保留，next/03 F-1 维持 🔬 原状。
 4. **E1′ 待确认——派生约束公开**：调用方只看 `.jni` 蓝图时，无法预知泛型函数体内的 `new heap own x` 会拒绝 `T = heap U`。建议编译器为每个“直接出现在引用构造器下”的类型形参派生事实“`T` 不得为引用构造器类型”，按 core/04 §5 “推导诊断事实”先例进入蓝图摘要与 `--ai-json`，不进签名、不要求手写约束；实例化点的诊断引用该事实。
+
+### 8.4 E1′ 与 E2–E4 裁定（2026-10-25）
+
+> 用户原话：“好的，按建议实施”。
+
+- **E1′**：派生约束公开——类型形参直接出现在引用构造器下即派生“`T` 不得为引用构造器类型”，进蓝图摘要与 `--ai-json`，不进签名；
+- **E2**：选 (a)——arena 结果类型只由 `a` 的类型决定，删除“品牌宿主语境”，品牌化结果须标注；
+- **E3**：选 (a)——免标注的泛型名义构造须写全泛型实参，省略时须标注，不从字段推导；
+- **E4**：选 (a)——泛型形参、嵌套类型声明不得与可见模块 / 类型同名，值绑定不得与可见值声明同名。
+
+### 8.5 v3 修订结果（2026-10-25）
+
+只改复审涉及的点位，不全文重写；各提案 §修订记录新增 v3 条目。
+
+| 提案 | 版本 | 改动点 |
+| :--- | :--- | :--- |
+| [`new_expression_proposal.md`](./new_expression_proposal.md) | v3 | §2.1 措辞（N3）；§2.2 泛型形参按定义处类型（E1）；§3.1 `NewHeadRecovery`（N1）、`NewOperand = UnaryExpr`（N2）；§3.3 arena 结果类型（E2）；§5.1 检查范围、新增 §5.4 实例化后检查与派生事实（E1 / E1′，R3 关闭）；§8 正反例 |
+| [`declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md) | v3 | §1 第 5 条 arena 品牌（E2）；§1 泛型名义构造须写全实参（E3）；§3 `ConstructableScalar` 与 `CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE`（R5）、构造头泛型试探解析；§8 正反例 |
+| [`drop_statement_proposal.md`](./drop_statement_proposal.md) | v3 | §5.2.1 池 `Destroying` 协议（R9）；§6.2 示例重写与结构化并发闭包例外（R2）；L0 清单第 3、5 项 |
+| [`dot_path_unification_proposal.md`](./dot_path_unification_proposal.md) | v3 | §3.1 值声明（R7）与跨层唯一性扩展（E4）；§3.2 `Self`、泛型附着位置、`T.Iter.Item`（R10）；§3.3 resolved AST 五类；§4 `PathHead` |
+
+**新登记的既有缺口**：函数接口类型 `fn(TypeList)` 不能写形参模式（`fiber.scope` 的 `fn(mut s: FiberScope)`、next/02 §6 `lock` 闭包 `fn(mut t: T)` 均依赖），随 next/02 修订补。
+
+下一步：用户针对上表改动点复核 → 通过实施闸口 → 写合并迁移切片计划。

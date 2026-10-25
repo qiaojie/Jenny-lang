@@ -1,6 +1,6 @@
 # 释放写法统一提案：`drop x` 语句
 
-> **状态**：**修订稿 v2**（2026-10-25，按 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md) 处置两轮评审），待用户确认通过实施闸口。原三条已于 2026-10-24 拍板（§9），修订内容见 §10。实施前不改现行规范与编译器。
+> **状态**：**修订稿 v3**（2026-10-25，v2 按 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md) 处置两轮评审，v3 按其 §8 处置复审 Round 2），待用户针对 v3 改动点复核后通过实施闸口。原三条已于 2026-10-24 拍板（§9），修订内容见 §10。实施前不改现行规范与编译器。
 > **动因**：释放侧的写法与语义不统一——`drop` 既是用户析构钩子 `pub fn drop(own self)` 又是调用方的 `x.drop()`，定义了钩子后 `x.drop()` 跑完整合成析构还是只跑钩子体未定义；同一个 `drop` 对唯一所有权值是“销毁”、对共享值只能是“放掉一份引用”，规范未写明；`gc T` / `shared` / guard 的显式释放无规定；句柄 `h.release()` 实为“所有副本一起失效”，与引用计数语境下 `release` = “计数减 1”的习惯相反，且失效时池中值何时析构未定义；对无可释放内容的值写 `drop` 的行为未定义；`FiberScope` 依赖“可挂起的异步析构”。
 > **关联**：[`./new_expression_proposal.md`](./new_expression_proposal.md)（对称的创建侧）；[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md)。
 > **A/B/C 取舍**：偏 A——一条定义覆盖全部可释放类型；B 加强（钩子不可直接调用杜绝二次析构，异步析构禁止消除隐式挂起点）；C 无关。
@@ -78,9 +78,23 @@ DropStmt = "drop" , PostfixExpr ;          (* 语义阶段只接受局部绑定�
 2. **进入 `Invalidating`**：gen++，此后任何副本的 `get()` / `get_mut()` 得 `null`，且阻止析构期间重入；
 3. **完整合成析构旧 `T`**：执行 `T` 的钩子与字段析构；`T` 含 `gc` 字段时按 next/03 做堆内边移除与写屏障；`T` 含 `heap` 字段时随之释放；
 4. **清空槽位**，然后才把槽位放入同类型 freelist；
-5. **池销毁**：只析构仍 occupied 的槽；freelist 中的槽已在第 3 步析构过，不得再次析构。
+5. **池销毁**：只析构仍 occupied 的槽；freelist 中的槽已在第 3 步析构过，不得再次析构。销毁期协议见 §5.2.1。
 
 由此保证每个池中值**恰好析构一次**。物理内存仍延迟到池销毁时回收（next/05 附录 A-1 不变）；“同类型复用”的论证不变。
+
+#### 5.2.1 池销毁期协议（复审 R9）
+
+池销毁会运行用户钩子，钩子可能再次 `new handle` 或 `invalidate` 其他槽。为此池增加 **`Destroying`** 状态：
+
+1. **进入 `Destroying`**：此后对该池的 `new handle` 确定性 panic（`HANDLE_POOL_DESTROYING`）。销毁期不接受新分配，工作集只减不增，扫描必然终止。
+2. **工作集**：进入 `Destroying` 时所有 occupied 槽构成工作集。按**槽号升序**逐槽处理：gen++ → 将该槽移出工作集 → 完整合成析构 → 清空槽位。顺序固定，析构可复现。
+3. **钩子内 `invalidate` 其他槽**：
+   - 目标槽仍在工作集中：按 §5.2 普通协议（校验 → gen++ → 析构 → 清槽），并移出工作集，之后扫描不再处理它；
+   - 目标槽已被处理（已 gen++）：属陈旧句柄，按 §5.2 第 1 步 panic（`HANDLE_STALE_INVALIDATE`）。
+4. **钩子内 `get()` / `get_mut()`**：已处理槽返回 `null`；未处理槽照常返回——它仍是活值。
+5. 工作集清空后才回收池的物理内存。
+
+每个槽在第 2 步或第 3 步中恰好进入析构一次，两条路径都先移出工作集再析构，故销毁期仍满足“恰好析构一次”。
 
 ### 5.3 取出类方法不属释放
 
@@ -103,23 +117,51 @@ DropStmt = "drop" , PostfixExpr ;          (* 语义阶段只接受局部绑定�
 
 现行 next/02 §4 的 `FiberScope` 是可持有的值，离开作用域时“可挂起地”等待子任务（§1.4 第 3 条）。改为：
 
+**借用父帧**（`spawn_local` 的本来用途）：
+
 ```jenny
 import std.fiber
 
-async fn process_all(own pkts: Vec<heap Packet>) -> void ! TaskError {
+async fn process_all(pkts: Vec<heap Packet>) -> void ! TaskError {
     val config: Config = load_config()
-    fiber.scope(fn(mut s: FiberScope) -> void {
-        for own p in own pkts {
-            s.spawn_local(fn[own p]() -> void { handle(own p, config) })   // 可借用父帧的 config
+    fiber.scope(fn[pkts, config](mut s: FiberScope) -> void ! TaskError {
+        for p in pkts {                                               // p：借用绑定，Origin = {pkts}
+            s.spawn_local(fn[p, config]() -> void { inspect(p, config) })
         }
-    }).await?                     // 汇合点：显式、看得见
+    }).await?                                                         // 汇合点：显式、看得见
     return
 }
 ```
 
+- `pkts` 为默认只读形参，`config` 为父帧局部；外层闭包以只读借用捕获二者，内层闭包逐层接力捕获 `p` 与 `config`（next/00 §6.2 公理 1）。两层都是栈闭包。
+
+**消费父值**（移交所有权给并行子任务）改用 `spawn_parallel`，走 `heap fn` + `[own]` 轨道（next/00 §6.1）：
+
+```jenny
+async fn consume(own pkt: heap Packet) -> void ! TaskError {
+    var slot: heap? Packet = own pkt
+    fiber.scope(fn[mut slot](mut s: FiberScope) -> void ! TaskError {
+        if slot.take() is some(p) {                                   // 单次消费范式（next/00 §6.2 公理 3）
+            s.spawn_parallel(new heap fn[own p]() -> void { finish(own p) })?   // heap Packet 需满足 Send
+        }
+    }).await?
+    return
+}
+```
+
+- 栈闭包不能 `[own]` 捕获，故外层闭包以 `[mut slot]` 借用可空槽位，在体内 `take()` 取出后移入 `heap fn`。
+
+**规则**：
+
 - **汇合点是写出来的 `.await`**：`fiber.scope(...)` 在闭包体执行完、全部子任务结束后才返回；挂起发生在该 `.await`，现有跨挂起检查直接适用。
 - **`FiberScope` 不可持有**：它只以借用形参 `mut s` 出现在作用域函数的闭包里，无公开构造，不能 `own`、存入字段或返回；“`drop` 一个 scope”不再可能。
-- **借用父帧仍然安全**：被借用的父帧局部（如 `config`）活得比 `fiber.scope(...)` 调用更久，子任务对其借用有词法保证——这正是原 `FiberScope` 要提供的能力。
+- **作用域体闭包**：是 `fiber.scope` 的 `fn` 形参，只在本次调用内执行，符合 core/03 §1.1 参数层规则，无需例外。其接口类型写作 `fn(mut s: FiberScope) -> void ! TaskError`；附录 A 的 `fn(TypeList)` 尚不能表达形参模式，与 next/02 §6 `lock` 闭包 `fn(mut t: T)` 是同一既有文法缺口，登记，随 next/02 修订一并补。
+- **结构化并发闭包例外**（承接审计 🟠-7）：core/03 §1.1 参数层规则规定 `fn` 形参只覆盖本次调用、不得存入。`FiberScope.spawn_local` 是唯一受控例外——它可以把栈闭包保存到所属 `fiber.scope` 调用的汇合点。前提与后果：
+  1. **捕获 Origin 在作用域之外**：子任务闭包全部捕获项（含逐层接力的捕获）的 Origin 必须位于 `fiber.scope` 调用之外的帧。作用域体闭包内声明的局部（含 `s` 本身、循环中新建的值）不得被子任务借用捕获，违者报 `E0205`。示例中 `p` 的 Origin 是 `pkts`（`process_all` 的形参），合法。
+  2. **借用延长到汇合点**：子任务闭包的捕获借用从 `spawn_local` 起持续到 `fiber.scope` 调用返回。因此多个子任务可共享只读捕获；两个子任务 `[mut w]` 同一变量，或子任务 `[mut w]` 期间作用域体再访问 `w`，按现有借用冲突规则报错。
+  3. **为何安全**：被借用源活得比 `fiber.scope(...)` 调用更久，而该调用不早于全部子任务结束返回；取消路径同样先等子任务终止（下文“取消路径”）。
+  4. 列入 §8 L0 推演第 5 项。
+- `spawn_parallel` 不受此例外影响：仍只收 `own heap fn`，禁止借用捕获父帧（next/02 §4）。
 - **汇合策略**：`join_all`（任一失败即取消其余并抛首个错误）、`race_first`、`settle_all` 改为作用域函数的变体（候选 `fiber.scope` / `fiber.scope_race` / `fiber.scope_settle`），具体 API 在修订 next/02 时给出。
 - **取消路径**：持有作用域调用的帧被取消时，作用域函数的帧按 next/02 §1.4 两阶段取消协议先取消子任务、再等待其终止——这是运行时取消协议的一部分，不是某个值的析构。next/02 附录 B-2 随之缩小为“被取消的作用域调用如何等待子任务”，不再涉及值的析构与类型传染。
 - 不需要新语法：只用现有闭包、借用形参与 `.await`（与 Kotlin `coroutineScope { }`、Swift `withTaskGroup`、Trio nursery 同一模式）。
@@ -140,14 +182,15 @@ Jenny 与 Rust 的差别只在形态：用语句 `drop x` 而非函数 `drop(x)`
 | 对象 | 改动 |
 | :--- | :--- |
 | next/00 | 附录 A 增 `DropStmt`；§1.2 上下文关键字段落增 `drop` |
+| core/03 | §1.1 参数层规则注明 `spawn_local` 受控例外（指向 next/02 §4） |
 | core/02 | §2.5 第 5 条、§3.2 末条改为 `drop x`、钩子不可直接调用、钩子内禁止 `drop self`；§3.2 增同步析构公理；示例 `p.drop()` → `drop p` |
 | core/00 | §1 域表与 §3.2 矩阵 `take` / `release` 措辞；§6 正文 `release` → `invalidate`；§9 释放写法 |
 | core/01 | §3.2 `String` 三态的 `drop` 行为 |
 | surface/03 | §1.1 “`p.drop()` 提前销毁” → `drop p`；新增“释放与取出”小节 |
-| next/02 | §1.4 第 3 条删除“异步析构”；§4 `FiberScope` 改作用域函数形态；附录 B-2 缩小；`shared` / 弱引用的 `drop` 语义写入 §6；§10 正例 1 改写 |
+| next/02 | §1.4 第 3 条删除“异步析构”；§4 `FiberScope` 改作用域函数形态，`spawn_local` 结构化并发闭包例外；附录 B-2 缩小；`fn` 接口类型形参模式缺口登记；`shared` / 弱引用的 `drop` 语义写入 §6；§10 正例 1 改写 |
 | next/03 | `gc T` 的 `drop` 语义写入生命周期章节；池载荷含 `gc` 字段时的边移除 |
 | next/04 | §2 `BumpArena` 显式 `drop`；`v.drop()` 容器提前释放措辞 |
-| next/05 | `release` → `invalidate`（§2.2、附录 A、诊断名）；§2.2 写入 §5.2 精确一次析构协议；guard 的 `drop` 语义写入 §4；`rcheck` 借出中的 `drop` |
+| next/05 | `release` → `invalidate`（§2.2、附录 A、诊断名）；§2.2 写入 §5.2 精确一次析构协议与 §5.2.1 池 `Destroying` 协议；guard 的 `drop` 语义写入 §4；`rcheck` 借出中的 `drop` |
 | 编译器 | `DropStmt` 解析与 σ 迁移（与作用域出口共用析构织入）；ownership_checker 现有 `.drop()` 处理改为语句；§2–§4、§6.1 诊断；`drop(x)` 门禁 |
 | 语料 | 编译器测试语料 5 处 `.drop()`；seed_10 无 |
 
@@ -155,9 +198,9 @@ Jenny 与 Rust 的差别只在形态：用语句 `drop x` 而非函数 `drop(x)`
 
 1. `drop x` 与作用域出口动作的同一性，含 φ-Join（一支 `drop`、另一支不 `drop`）、循环内 `drop`、`?` 出口；
 2. 钩子内 `drop self` 的拒绝与 `own self.f` 豁免的边界；
-3. 池的 `invalidate` 协议：重入 `get`、析构期 panic、freelist 复用、池销毁，析构恰好一次；
+3. 池的 `invalidate` 协议：重入 `get`、析构期 panic、freelist 复用、池销毁，析构恰好一次；池 `Destroying` 期的重入分配、重入 `invalidate`（工作集内 / 已处理）、钩子 panic（§5.2.1）；
 4. `new` 消费式解壳（`new shared own raw`）后旧壳恰好释放一次；
-5. 同步析构公理与 `FiberScope` 作用域函数形态在取消路径下的行为（next/02 §1.4）；
+5. 同步析构公理与 `FiberScope` 作用域函数形态在取消路径下的行为（next/02 §1.4）；结构化并发闭包例外：捕获 Origin 判定（含逐层接力）、借用延长到汇合点后的冲突检查、取消路径下借用源的存活（§6.2）；
 6. `rcheck` 借出期间的 `drop`。
 
 **时序**：与路径分隔符统一、`new` 表达式、声明处类型可见合并为同一迁移切片。
@@ -183,3 +226,10 @@ Jenny 与 Rust 的差别只在形态：用语句 `drop x` 而非函数 `drop(x)`
 - 新增 L0 推演清单（🟠-7）；影响面补 core/00 §6、core/01、next/02（N6）；
 - §2 两条补充规则（操作数限局部绑定名与 `self`；只能 `drop` 拥有且 `Alive` 的绑定）经用户独立评审 §5 第 3 条核验成立，视为确认；
 - 诊断只给名称，码号待注册表（D10）。
+
+**v3（2026-10-25）**，依据修订计划 §8（复审 Round 2；E1–E4 用户 2026-10-25 裁定）：
+
+- §6.2 示例重写（R2）：借用父帧范式 `fn[pkts, config]` → `fn[p, config]`，`pkts` 改为只读形参；消费范式另立，用 `[mut slot]` + `take()` + `spawn_parallel(new heap fn[own p])`；
+- §6.2 新增结构化并发闭包例外：`spawn_local` 可保存栈闭包至汇合点，前提是子任务全部捕获 Origin 在 `fiber.scope` 调用之外，借用延长到汇合点（R2 / 审计 🟠-7）；登记 `fn` 接口类型不能写形参模式的既有文法缺口；
+- 新增 §5.2.1 池 `Destroying` 协议：销毁期 `new handle` panic（`HANDLE_POOL_DESTROYING`），按槽号升序逐槽 gen++ → 移出工作集 → 析构，钩子内 `invalidate` 分工作集内 / 已处理两种情形（R9）；
+- L0 推演清单第 3、5 项扩充；影响面补 core/03、next/02、next/05。
