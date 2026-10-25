@@ -124,7 +124,7 @@ GC 验证计划阶段 2 的 C99 原型三指标、arena 检查消除率、对象
 | :--- | :--- |
 | 0 台账与清障 | 完成（2026-10-25）：台账建立；审计 🔴-2、🟠-15、🟠-14 前半修复，🟠-7 核销 |
 | 1 基础层 | 完成（2026-10-25）：1B 核查；1A Send / Sync、错误载荷限定平凡值、1D 所有权细则、1C 文法缺口均已落地；待确认三项见台账 §A.8；规范目录重组（V2）已执行；下一步进入阶段 2 |
-| 2a gc | 进行中：结构性根因分析与路线对比已出（[`gc_structural_route_decision.md`](./gc_structural_route_decision.md)），待裁定 |
+| 2a gc | 进行中：路线对比已出（[`gc_structural_route_decision.md`](./gc_structural_route_decision.md)）；根枚举完备性推演完成（[06 号](../design/specs/tests/06_gc_root_enumeration_dry_run.md)，R1–R7 待拍板修复）；路线待裁定 |
 | 2b handle | 进行中：批量裁定单已出（[`handle_batch_decisions.md`](./handle_batch_decisions.md)），待拍板 |
 | 3 arena / new stack / shared | 未开始 |
 | 4 跨域迁移 / FFI | 未开始 |
