@@ -36,7 +36,7 @@ compiler/src/
 ├── syntax/                # 可插拔特性目录：每特性一子目录，导出 SyntaxFeature（见 §3）
 │   ├── feature.ts         # SyntaxFeature 接口定义（手写）
 │   └── index.gen.ts       # 【生成物】注册表
-├── tests/                 # tests/{grammar,lexer,parser,c1_gate,naming,sema,diagnostics}/ 正反例语料驱动
+├── tests/                 # tests/{grammar,lexer,parser,c1_gate,naming,sema,diagnostics,surface}/ 正反例语料驱动
 └── hir/ sema/ verify/ mir/ backend/   # C2+ 逐层落地（见立项计划 §4）
 ```
 
@@ -67,7 +67,7 @@ node src/jenny.ts grammar-check    # 只校验：EBNF↔关键字表↔算符表
 node src/jenny.ts diag-sync        # 诊断码注册表 next/08 → diagnostics/registry.gen.ts（幂等）
 node src/jenny.ts diag-check       # 只校验：注册表自洽 + 生成物 + 编译器全名 + 规范码与全名一致，问题非零退出
 node src/jenny.ts parse <file.jn|.jni> [--ai-json] [--allow-vnext]
-node tests/grammar/run_tests.ts    # 另有 lexer / parser / c1_gate / naming / sema / diagnostics 同构入口
+node tests/grammar/run_tests.ts    # 另有 lexer / parser / c1_gate / naming / sema / diagnostics / surface 同构入口
 ```
 
 ## 5. 演进记录
