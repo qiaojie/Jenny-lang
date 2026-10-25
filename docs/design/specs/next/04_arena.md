@@ -1,17 +1,17 @@
 # Jenny vNext 规范 · 04：Arena（`arena T`：运行期校验胖指针 + 单所有者批量分配域）
 
 > **成熟度**：候选（2026-10-25 第七轮批量裁定、08 号增量推演 0 🔴 后由草案升级；目录不代表成熟度，汇总见[总索引](../README.md) §2）
-> **2026-10-25 第七轮批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/arena_stack_batch_decisions.md)，§0.1 第 27–33 条）：取消单独的控制块，元数据放首块头部，域销毁后只留可复用的 8B 表项；从 arena 对象派生的借用按普通对象运行期借用（next/05 §7）处理，根对象 = 整个域；不带品牌的 `arena T` 逃逸须 `@safe` 申明；附录 B 的阶段 3 条目全部收口（第 1 条随 next/03 回收路线）。**同日第八轮**（§0.1 第 34–38 条）：非平凡 arena 对象创建后只读；平凡对象经 `arena(mut) T` 可写、不可取视图；容器冻结进 arena，取消扩容 / Spill 协议；域级计数只剩读者。
+> **2026-10-25 第七轮批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/arena_stack_batch_decisions.md)，§0.1 第 27–33 条）：取消单独的控制块，元数据放首块头部，域销毁后只留可复用的 8B 表项；从 arena 对象派生的借用按普通对象运行期借用（next/05 §7）处理，根对象 = 整个域；不带品牌的 `arena T` 逃逸须 `@safe` 申明；附录 B 的阶段 3 条目全部收口（第 1 条随 next/03 回收路线）。**同日第八轮**（§0.1 第 34–38 条）：非平凡 arena 对象创建后只读；平凡对象经 `arena(mut) T` 可写、不可取视图；容器冻结进 arena，取消扩容 / Spill 协议；域级计数只剩读者。**同日第九轮**（§0.1 第 39–42 条）：arena 对象类型须满足 `ArenaStorable`（不需要析构、不含 `gc` 内容），域销毁不执行任何析构，清理链、`gc` 追踪链与复合根整体删除。
 > **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。本卷是评审与纸面推演对象，不是实现依据。**
 > **验证状态**：**全卷草案**——2026-10-23/24 六轮用户拍板：第一轮借用模型重建模、第二轮概念收敛（local 轨蒸发迁至 [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md)、记号定 `arena T`）、第三轮 `arena T` 改为运行期校验 16B 胖指针（离开 `IsView` 家族，自引用结构零标注合法）、**第四轮静态标注作为检查消除的优化通道**（三级溯源标注体系，§4.3–§4.6）、**第五轮 reset 移除与非空拥有字段同寿**（`reset()` API 移除、域唯一死亡触发 = 值析构，§2；宿主活 = arena 活，§4.5）、**第六轮品牌参数与瘦指针拍板落地**（品牌 = token 式类型染色 `BumpArena<'a>` 候选 C 采纳；F-01–F-05 修复；D.9 瘦指针采纳，边界 ABI 恒 16B / 品牌字段 8B，§4.4–§4.6、附录 D；dry-run [`../tests/04_arena_brand_dry_run.md`](../tests/04_arena_brand_dry_run.md)"补规则后可拍板"落地）——见 §0.1。保留机制（三步析构序、`!Send`、托管堆衔接）未动。L2 性能数字一律为**目标值（待实测）**；每章附本节验证状态行。
 > **机制权威出处**：
 > - 拍板裁定：2026-10-23/24 六轮共二十六条（§0.1）；
-> - 保留机制主出处：[`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md) §3.2 第 3 条（`gc_trace_head` 追踪链、三步严格析构序）；
+> - 原保留机制出处：[`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md) §3.2 第 3 条（`gc_trace_head` 追踪链、三步严格析构序；第九轮起 arena 不含 `gc` 内容，二者删除）；
 > - 运行期校验与诊断纪律：[`./05_handle_and_runtime_borrow.md`](./05_handle_and_runtime_borrow.md)（abort 级 panic、逻辑点位不用裸地址、诊断机制非安全网、逻辑正确性归用户；失效检测的“表项 + 代际号”与 next/05 句柄表同构，第七轮第 28 条）；
 > - 内存模型定位：[`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) §1 域表 Arena 行、§2.2 析构两阶段、§7.1 域亲和落锤（2026-10-22）——**§1/§3.2/§4.1 的对端条文（域表 Arena 行、表示矩阵、引用矩阵）由主线按第三/四轮措辞同步修订**；
 > - 视图公理与 `from` 逃生舱：[`mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md) §3（五条静态封锁公理）、§3.3（签名级 Origin 标注 `-> str from x` deferred 逃生舱）——第四轮 L1 `from` 标注与其同源同族（§4.6）；`E0203` 同域豁免条款的动机已被第三轮吸收，对端标注由主线承载（§6）。
 > **旧卷出处映射**（只读证据存档）：[`archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §5.2 与 [`archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md`](../../archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md) §4.4——"双轨"轨道 1 已蒸发（第二轮），混血建模与否静态立法已被第一轮否弃，静态生命期约束路径已被第三轮降级为优化、第四轮补完标注通道，旧卷仅作机制史证。
-> **回归前置条件**：① next/03 页首三阶段验证通过（附录第 1 条随其回收路线收口）；② ~~本卷附录 🔬 清单逐项拍板~~（2026-10-25 第七轮完成，余实测项第 5、11 条）；③ core/00 / core/03 对端条文同步修订（2026-10-25 已随第七轮同批修订）。
+> **回归前置条件**：① ~~next/03 页首三阶段验证通过~~（第九轮起 arena 不含 `gc` 内容，不再依赖 next/03）；② ~~本卷附录 🔬 清单逐项拍板~~（2026-10-25 第七轮完成，余实测项第 5、11 条）；③ core/00 / core/03 对端条文同步修订（2026-10-25 已随第七轮同批修订）。
 > **命名纪律**：记号 `arena T` 保留（命名提案 [`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) P1 局部先行落地，2026-10-24 随提案拍板追认）；标注家族分工已定（第六轮：arena 场景 = 品牌参数 `BumpArena<'a>`，视图场景 = `from`，§4.6）；库类型名 `BumpArena` 不动。
 > **第五轮第 18/19 条已拍板**：arena 不可 reset（`reset()` API 移除，域唯一死亡触发 = `BumpArena` 值析构，§2）；非空拥有字段同寿（`BumpArena` 作 struct 非空拥有字段则宿主活 = arena 活，§4.5）。**第六轮第 20–26 条已拍板**：品牌参数提案采纳——token 式类型染色 `BumpArena<'a>`（候选 C，附录 D.10；`<'a>` 为品牌染色位受控例外，struct 级 `<'a>` 维持否决）；F-01–F-05 修复落地（每求值新鲜铸造、写一次三件套、参数品牌声明、kill 点实例化溯源、禁止部分解构）；D.9 品牌瘦指针同批采纳（品牌字段 8B 存储、加载展宽，边界 ABI 恒 16B）——dry-run [`../tests/04_arena_brand_dry_run.md`](../tests/04_arena_brand_dry_run.md)"补规则后可拍板"落地。`recycle` 底层块复用逃逸舱仍为候选（🔬 附录 B 第 21 条）。§4.4–§4.6 已按拍板修订为现行文本。
 > **MVP 边界衔接**：MVP 无 Arena；本卷与 MVP 不一致处以 MVP 裁定为准。
@@ -89,12 +89,19 @@
 37. **容器冻结进 arena**：`Vec` 值进入 arena（作为对象 `new arena(mut a) own v`，或作为 arena 对象的字段）时，元素整体搬进 arena 内新分配的缓冲区，此后只读；元素需要析构时登记清理链，域销毁时析构；`String` 字段维持原表示（堆缓冲区 + RC，经清理链释放），不新增表示形态。§8.2 三级扩容 / Spill 降级协议与 §2 提前 `drop` 幂等摘除删除；容器在堆上构造好再冻结。
 38. **收口**：08 号推演 D-3（域级粒度误报面）随第 34–36 条消失；第七轮复查中的 AR-5 原案（所有类型可 `arena(mut)`）被第 35 条取代；附录第 6、11 条关闭，第 20 条按第 37 条改写。
 
+**第九轮：arena 对象不需要析构（四条，2026-10-25，用户裁定；[裁定单](../../../plan/arena_stack_batch_decisions.md §6；增量推演 [10 号](../tests/10_arena_storable_delta_dry_run.md)）**
+
+39. **`ArenaStorable(T) = ¬NeedsDrop(T) ∧ ¬GcTrace(T)`**：arena 对象及其字段只能是不需要析构、不含 `gc` 内容的类型——标量、定长数组、`arena U`、`handle U`、`T?` 等平凡值及只含这些的 struct；`str` / `[]T` 视图字段（源须比域长寿，`E0203`）；元素满足 `ArenaStorable` 的冻结 `Vec<U>`（缓冲区在 arena 内，arena 对象从不单独析构，故无需析构）。禁止 `String`、`heap U`、`borrow T`、`shared(m) T`、自定义 `drop` 的类型与含 `gc U` 的类型；违者在 `new arena(mut a) T` 与 `arena T` 类型出现处报 `E0327`。理由：域整体回收若还要逐对象析构，arena 的批量回收价值即失（用户）。
+40. **域销毁不执行任何析构**：销毁序缩为“检查读者计数 → `gen++` → 释放全部块”，成本只与块数有关；清理链 `cleanup_head`、清理节点、销毁期 `in_finalizer` 守卫与 `E0213` 的 arena 投影删除——域销毁时不运行用户代码。
+41. **arena 与 gc 解耦**：arena 内无 `gc` 内容，`gc_trace_head` 追踪链与首块头部内嵌的复合根删除，arena 不再是 next/03 §3.2 的复合根宿主（第 3 类移除）；反方向（`gc` 对象字段持 `arena T`）不变（§6.1）；附录第 1 条（销毁跳过逐对象级联的完备性）随之关闭，不再依赖 next/03 回收路线。
+42. **取代**：第八轮第 37 条中“元素需要析构时登记清理链”“`String` 字段维持堆缓冲区 + RC”两句作废；需要拥有资源的数据放在 arena 外，以 `handle T` 或侧表关联；文本优先用指向源缓冲区的 `str` 视图或驻留表 ID。
+
 ### 0.2 保留不动的已核验机制（六轮裁定均不触及）
 
-- **三步严格析构序**（next/03 §3.2 第 3 条）：① 摘除 GC 复合根并 `gc_trace_head = NULL` → ② 逆序执行 `cleanup_head` → ③ 向 OS 释放底层块（第五轮第 18 条后无回拨重置分支，§2）；
-- **域级元数据字段集**（bump 状态、`cleanup_head`、`gc_trace_head`、内嵌 `JnGcCompositeRoot`）——字段不变；第三轮迁入堆置控制块，第七轮第 28 条改放首块头部（§3）；
+- ~~**三步严格析构序**（next/03 §3.2 第 3 条）~~：第九轮第 40 条缩为“检查计数 → `gen++` → 释放全部块”（§2）；
+- **域级元数据**：第九轮后只剩 bump 状态与块链表，放首块头部（§3）；`cleanup_head`、`gc_trace_head`、内嵌 `JnGcCompositeRoot` 删除；
 - **域私有 `!Send`**（§7）；
-- **与托管堆的衔接**（`gc_trace_head` 追踪链 + 内嵌复合根，§8）；
+- ~~**与托管堆的衔接**（`gc_trace_head` 追踪链 + 内嵌复合根，§8）~~：第九轮第 41 条删除；
 - **批量死亡与逐对象零计数**：域内对象无对象头、无 `root_rc`、无逐对象标记位（§3.3）。
 
 ### 0.3 旧静态规则的最终地位（六轮收敛后）
@@ -129,6 +136,7 @@
 1. **唯一所有者**：`var arena = BumpArena.new(cap)` 绑定是域内存的唯一所有者（`UniqueMove` 句柄，§3.1）；域内对象无个体所有权、无个体析构权，死亡统一发生在域销毁点（§2）；
 2. **分配产物 = 16B 胖指针借用句柄**：`new arena(mut a) T { ... }` 产出 `arena T` = `{ idx, gen, obj }`（§1.2；`T` 平凡时为 `arena(mut) T`，§4.2），`TrivialCopy`，自由拷贝；不带品牌的指针逃逸出当前函数须 `@safe` 申明（§4.7）；
 2a. **只读为原则**（第八轮）：非平凡对象创建后只读；平凡对象经 `arena(mut) T` 可写（§4.2）；
+2b. **对象不需要析构**（第九轮）：对象类型须满足 `ArenaStorable`（§6.2），域销毁不逐对象析构；
 3. **有效性 = 运行期校验兜底**：胖指针的安全性由解引用时的表项代际号校验担保（§4.1，L0 安全兜底不可旁路）；静态标注仅为消除优化（§4.3）；
 4. **批量死亡**：内存峰值 = 域存活期累计分配量；域内对象无法单独提前释放；
 5. **显式传递**：arena 经 `mut a: BumpArena<'a>` 形参显式传递，分配产物署品牌 `arena('a) T` 向上 `return`，无需申明；不带品牌的形参 `mut a: BumpArena` 也合法，但其产物向上返回属逃逸，须 `@safe`（§4.7）。
@@ -168,23 +176,21 @@ fn compile_unit(src: str) -> i64 ! ParseError {
 
 ---
 
-## 2. 域销毁语义与三步析构序（L0）
+## 2. 域销毁语义（L0）
 
-> **本节验证状态**：三步序誊写自 next/03 §3.2 第 3 条；第五轮第 18 条：`reset()` 移除，域唯一死亡触发 = 值析构；**第七轮第 27/28 条**：销毁前检查借用计数，失效改为表项 `gen++`，块全部释放。
+> **本节验证状态**：第五轮第 18 条：`reset()` 移除，域唯一死亡触发 = 值析构；第七轮第 27/28 条：销毁前检查计数，失效改为表项 `gen++`；**第九轮第 40 条**：不执行任何析构，原三步序中的摘根与清理链步骤删除。
 
 **域销毁（Domain Destruction）**是 arena 域唯一的死亡触发（第五轮第 18 条）：`BumpArena` 值析构——词法作用域出口织入 `BumpArena_drop(&arena)`、显式 `drop arena`（语句，= 提前执行出口动作，[core/02 §3.4](../core/02_ownership_and_borrowing.md)）、或 `own` 移交终点（字段覆写/变量重绑定即旧值析构）。**`reset()` API 已从规范移除**——移除后 arena 生命期 = 其所有者生命期（词法可知），类型推导/消除分析大幅简化。
 
 **销毁前提（第七轮第 27/28 条）**：不需要静态独占访问；销毁先检查表项借用计数（派生借用仍存活即 abort，§4.2），再 `gen++` 使全部残存胖指针失效（逻辑失效即时），此后经胖指针的解引用 abort（`ARENA_STALE_ACCESS`，§4.1）。
 
-**严格析构序**（三步序保留，前置两步）：
+**销毁序**（第九轮第 40 条）：
 
-- **检查**：表项 `borrow != 0` → abort（`ARENA_BORROW_VIOLATION`）；词法可判的情形已在编译期以 `E0202` 拒绝；
-0. **逻辑失效**：表项 `gen++`（1 条写指令，O(1)）；gen 到上限的表项标记退役、不进 freelist（§3.2）；
-1. **先摘 GC 根**：从当前域 `composite_roots` 双链表摘除首块头部内嵌的 `JnGcCompositeRoot`（O(1)），并置 `gc_trace_head = NULL`——切断 GC 扫描入口；孤立子节点留待下次 GC 回收（next/03 §2.2 第 5 条），**销毁不做逐对象 `HEAP_UNIQUE` 级联遍历**（完备性随 next/03 附录 C 回收路线收口，附录第 1 条）；
-2. **逆序执行 `cleanup_head`**：沿清理链逆序执行各节点 `drop_fn`（冻结容器的元素析构、`String` RC 母串、`heap U` 独占子对象、存入 arena 对象的 `borrow T` guard——析构即解锁其句柄）；全程 `in_finalizer` 守卫，绝不触发 GC；`drop_fn` 静态约束与 `E0213` 同源；
-3. **释放全部底层块**（含首块，元数据随之消失）；表项未退役则进 freelist。O(块数)，无逐对象访问。
+1. **检查**：表项读者计数 ≠ 0 → abort（`ARENA_BORROW_VIOLATION`）；词法可判的情形已在编译期以 `E0202` 拒绝；
+2. **逻辑失效**：表项 `gen++`（1 条写指令，O(1)）；gen 到上限的表项标记退役、不进 freelist（§3.2）；
+3. **释放全部底层块**（含首块，元数据随之消失）；表项未退役则进 freelist。O(块数)，无逐对象访问，不运行用户代码。
 
-**次序论证（誊写保留）**：先摘根再析构——清理期间若有 GC 发生不会经 `gc_trace_head` 追踪到半销毁对象。与 next/03 §3.3 异步帧"根摘除与帧析构同点"同构。
+对象类型满足 `ArenaStorable`（§6.2），没有需要析构的内容，也没有 `gc` 内容需要摘根；原三步序（摘 GC 根 → 逆序清理链 → 释放块）中的前两步与其次序论证随第九轮删除。
 
 **重新使用模式（第五轮第 18 条）**：想要"reset"语义 = 销毁旧 arena 并重新绑定新值——`a = BumpArena.new(cap)`（变量重绑定）或字段覆写；重绑定即旧域值析构（旧品牌死亡）、新域铸造（新表项或复用表项、新品牌），生成性由重绑定自动获得（附录 D.4）。底层块复用不设 API（第七轮第 32 条）：实现可在执行载体上缓存释放的块，供后续 `BumpArena.new` 取用，移入实测档。
 
@@ -206,34 +212,17 @@ typedef struct BumpArena {
     uint32_t              gen;    /* 本域的代际号 */
 } BumpArena;
 
-typedef struct JnArenaCleanupNode {
-    struct JnArenaCleanupNode* prev;
-    void (*drop_fn)(void* heap_data_ptr);
-    void* heap_data_ptr;                      /* 需要析构的数据（冻结容器的元素、String 母串、heap 子对象、guard） */
-} JnArenaCleanupNode;                         /* 24B，域内碰撞分配，地址恒定 */
-
-typedef struct JnArenaGcTraceNode {
-    void*                     var_addr;
-    JnGcTraceFn               trace_fn;       /* 编译器生成的穿透追踪函数（next/03 §7） */
-    struct JnArenaGcTraceNode* next;
-} JnArenaGcTraceNode;                         /* 域内碰撞分配，零堆分配 */
-
 typedef struct JnArenaHeader {                /* 位于首块起始处，随首块释放 */
     uint8_t*             bump_ptr;
     uint8_t*             bump_limit;
-    JnArenaCleanupNode*  cleanup_head;
-    JnArenaGcTraceNode*  gc_trace_head;
-    JnGcCompositeRoot    __gc_root;           /* 内嵌复合根：trace_fn 穿透 gc_trace_head（§8.1） */
     /* ... 底层块链表（布局属实现，§3.4） ... */
-} JnArenaHeader;
+} JnArenaHeader;                              /* 第九轮：清理链、gc 追踪链与内嵌复合根删除 */
 ```
 
 设计要点：
 
-- **句柄可移动、头部不动**：`BumpArena` 句柄可自由移动（入 `Document` 字段、`own` 移交、随 struct 整体搬迁）；头部在首块内，地址终身稳定，复合根与清理链挂在这里不受句柄移动影响；**已发出的胖指针不引用句柄也不引用头部**，只引用表项与对象；
+- **句柄可移动、头部不动**：`BumpArena` 句柄可自由移动（入 `Document` 字段、`own` 移交、随 struct 整体搬迁）；头部在首块内，地址终身稳定；**已发出的胖指针不引用句柄也不引用头部**，只引用表项与对象；
 - **派生借用存活期间禁止移动句柄？** 不禁止：计数在表项（§3.2），句柄移动不改变表项，移交合法；
-- **清理/追踪节点地址恒定**（誊写保留）：节点在域内固定块碰撞分配，绝不内嵌于会被 `realloc` 搬迁的堆数据块头部；
-- **双链正交解耦**（誊写保留）：`cleanup_head` 与 `gc_trace_head` 物理分离。
 
 ### 3.2 arena 表：销毁后唯一留存的元数据
 
@@ -252,7 +241,7 @@ typedef struct JnArenaHeader {                /* 位于首块起始处，随首�
 ### 3.3 逐对象零计数与谱系定位
 
 - **域内对象无逐对象元数据**：无对象头、无 `root_rc`、无标记位；存活单元是整个域；死亡触发 = 值析构（词法作用域出口织入 `BumpArena_drop` / 显式 `drop` / 字段覆写 / 重绑定，静态可定位），销毁成本与对象数无关（目标值，待实测）；
-- **活性追踪 = 编译期注入清理链**：按 `TrivialCopy` / `NeedsDrop` / `GcTrace` 三分静态挂链，运行期不做逐对象活性判定；
+- **无活性追踪**（第九轮）：对象类型不需要析构、不含 `gc` 内容，域销毁直接释放块，运行期不做逐对象处理；
 - **谱系定位**：域内存的**回收**仍居死亡确定性谱系最左端词法确定性档（core/00 §1）；**引用的有效性判定**为运行期校验（表项代际号 + 借用计数），与 `handle T` 同属"显式失效"右端的机制族。
 
 ### 3.4 底层块管理（附录第 9 条）
@@ -280,7 +269,7 @@ typedef struct JnArenaHeader {                /* 位于首块起始处，随首�
 
 | 对象类型 | 经 `arena T` | 经 `arena(mut) T` | 取视图 / 借用 |
 | :--- | :--- | :--- | :--- |
-| 非平凡（含 `String` / `Vec` / `heap U` / 视图字段） | 只读 | 类型不成立（`E0323`） | 允许，持读计数（下文） |
+| 非平凡（含视图字段或冻结 `Vec`；第九轮起不含需要析构的成员） | 只读 | 类型不成立（`E0323`） | 允许，持读计数（下文） |
 | 平凡：`TrivialCopy(T) ∧ ¬IsView(T)` | 只读（写入报 `E0324`） | 可写：字段赋值、`mut self` 方法 | 不允许，读字段一律复制（`E0325`） |
 
 - `new arena(mut a) T { … }` 对平凡 `T` 产出 `arena(mut) T`（品牌化时 `arena(mut, 'a) T`），否则产出 `arena T`；
@@ -483,13 +472,17 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 
 | 被引用者 | 裁定 | 机制与理由 |
 | :--- | :-: | :--- |
-| 栈值 `T`（内联字段） | ✅ | 随域销毁批量死亡；`NeedsDrop(T)` 经 `cleanup_head`（§3.1） |
-| `heap U` | ✅ | 域销毁经 `cleanup_head` 逆序级联释放；`E0213` 约束不变 |
-| `String` / `Vec` | ✅（只读） | `String`：堆缓冲区 + RC，经 `cleanup_head` 释放；`Vec`：进入 arena 时元素搬进 arena 缓冲区并冻结（第八轮第 37 条，§8.2） |
+| 栈值 `T`（内联字段） | ✅ 仅 `ArenaStorable` | 不需要析构、不含 `gc` 内容（第九轮第 39 条）；否则 `E0327` |
+| `heap U` | ❌ `E0327` | 需要析构（第九轮） |
+| `String` | ❌ `E0327` | 需要析构（RC 母串）；文本用指向源缓冲区的 `str` 视图或驻留表 ID |
+| `Vec<U>` | ✅ 冻结只读，`U` 须 `ArenaStorable` | 进入 arena 时元素搬进 arena 缓冲区（§8.2）；arena 对象从不单独析构，故无需析构 |
 | `arena U`（同域或他域） | ✅ | 胖指针值存储；失效由解引用校验兜底（跨域先序律静态禁令已废止，§0.3） |
 | 视图（`str` / `[]T`） | 寿命比较 | 视图公理对视图本身不变（core/03 §3）：源比域长寿则合法，否则 `E0203` |
-| `gc U` | ✅ | `gc_trace_head` 追踪链（§8.1） |
-| `handle T` | ✅ | `TrivialCopy`、无析构，域销毁不触及句柄表；存入的 `borrow T` guard 经 `cleanup_head` 析构即解锁；两套计数相互独立（附录第 2 条关闭） |
+| `gc U` | ❌ `E0327` | arena 与 gc 解耦（第九轮第 41 条） |
+| `handle T` | ✅ | `TrivialCopy`、无析构，域销毁不触及句柄表（附录第 2 条关闭） |
+| `borrow T` / `shared(m) T` | ❌ `E0327` | 需要析构（解锁 / RC） |
+
+**`ArenaStorable(T)` 的判定**按结构归纳：标量、`literal`、`arena U`、`handle U`、视图为基例；struct / enum / 元组 / 定长数组 / `T?` 当且仅当全部成员满足；`Vec<U>` 当且仅当 `U` 满足（冻结形态）；其余类型构造与自定义 `drop` 的类型不满足。检查点：`new arena(mut a) T` 的 `T`、`arena T` / `arena(mut) T` 类型中的 `T`；源码写出的具体类型在定义处检查，泛型实例化后再检查一次（与 next/00 §1.7.1 两次检查同一时机，10 号推演 D-1），违者均报 `E0327`。
 
 ### 6.3 视图元素容器承载（core/03 §1.3 联动不变）
 
@@ -512,28 +505,23 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 
 ---
 
-## 8. 与托管堆的衔接（L0）
+## 8. 与托管堆的关系与容器冻结（L0）
 
-> **本节验证状态**：誊写自 next/03 §3.2 第 3 条 + 旧卷 §5.2（保留不动）；计数豁免完备性随 next/03 附录 C 回收路线收口（附录第 1 条）；Spill 判定为实测项（附录第 11 条）。
+> **本节验证状态**：第九轮第 41 条：arena 内无 `gc` 内容，原 §8.1 追踪链与 §8.3 `in_finalizer` 守卫删除；§8.2 容器冻结按第九轮限定元素类型。
 
-### 8.1 arena 内 `GcTrace` 对象的追踪链
+### 8.1 arena 与 gc 解耦（第九轮第 41 条）
 
-- **登记**：arena 内分配 `GcTrace(T)` 对象/容器时，域内碰撞分配 `JnArenaGcTraceNode` 挂入首块头部 `gc_trace_head`；头部内嵌 `JnGcCompositeRoot` 链入当前域 `composite_roots`（首次挂载注册一次），`trace_fn` 穿透全链；
-- **堆内边语义**：arena 内 `gc U` 槽位统一存零 `root_rc` 的 8B 裸指针（next/03 §3.2）；写入经 `jn_gc_write_barrier` 维护 `HEAP_STATE`（next/03 §4.2）；
-- **销毁切断**：第 ① 步摘除 `__gc_root` 并置 `gc_trace_head = NULL`（§2），孤立子节点留待下次 GC——**释放底层块时不做逐元素 `HEAP_UNIQUE` 级联遍历**（完备性随 next/03 附录 C 回收路线收口，附录第 1 条）；
-- **跨堆环破除**：`gc A` 与 arena 内对象互指的环经显式工作栈 `MarkStack` 穿透（next/03 §7 规则 2），严禁 C 栈递归；
-- **`gc U` 对象持 `arena T` 字段**的反向边：不进 `trace_fn`（§6.1，附录第 7 条关闭）。
+arena 对象不含 `gc` 内容（§6.2），不登记追踪节点、不内嵌复合根，域销毁不与 GC 交互；arena 不是 next/03 §3.2 的复合根宿主。反方向不变：`gc` 对象字段可持 `arena T`，不进 `trace_fn`（§6.1）。原 `gc_trace_head` 追踪链、跨堆环 `MarkStack` 穿透条款随之删除。
 
-### 8.2 容器冻结（第八轮第 37 条；原三级扩容与 Spill 降级协议删除）
+### 8.2 容器冻结（第八轮第 37 条，第九轮限定）
 
-1. **冻结**：`Vec` 值进入 arena——作为对象（`val f: arena('a) Vec<arena('a) Node> = new arena(mut a) own v`）或作为 arena 对象的字段——时，在 arena 内分配恰好容纳全部元素的缓冲区，元素整体搬入，原堆缓冲区释放；此后只读；
-2. **元素析构**：元素 `NeedsDrop` 时，在 arena 内分配地址恒定的 `JnArenaCleanupNode` 挂入 `cleanup_head`，域销毁第 ② 步逆序析构元素；缓冲区随块释放，不单独 `free`；
-3. **元素含 `gc` 内容**：同 §8.1 登记追踪节点；
-4. **构造方式**：容器在堆上（普通 `Vec`）或局部构造好，再冻结；arena 内不提供 `push` / 删除。
+1. **冻结**：元素满足 `ArenaStorable` 的 `Vec` 值进入 arena——作为对象（`val f: arena('a) Vec<arena('a) Node> = new arena(mut a) own v`）或作为 arena 对象的字段——时，在 arena 内分配恰好容纳全部元素的缓冲区，元素整体搬入，原堆缓冲区释放；此后只读；
+2. **无需析构**：元素不需要析构，缓冲区随块释放；
+3. **构造方式**：容器在堆上（普通 `Vec`）或局部构造好，再冻结；arena 内不提供 `push` / 删除。
 
 ### 8.3 `in_finalizer` 守卫
 
-域销毁第 ② 步全程处于当前域 `in_finalizer` 守卫内（next/03 §6.1），与 `E0213` 编译期半构成双防线。
+第九轮第 40 条删除：域销毁不运行用户代码。
 
 ---
 
@@ -555,7 +543,7 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 | 规则 | 地位 | 出处 |
 | :--- | :--- | :--- |
 | 溯源标注体系（L0 局部推导 / 品牌参数 token 式染色 / L1 `from` 留视图场景）+ kill 点实例化溯源 | **检查消除优化，正确性零承担**；标注必校验（虚假 = 编译错误）、回退为默认（无警告）；kill 点条款为现行地面补丁（不依赖品牌即生效）；🔬 消除率待实测 | 第三轮第 11 条 + 第四轮第 15–17 条 + 第六轮第 20/21/25/26 条（§4.3–§4.6） |
-| `E0213`（arena 投影） | 保留：禁阻塞/`AllocGC` 副作用 `drop` 驻留 Arena | 旧卷 §5.2 / core/02（誊写） |
+| `ArenaStorable` 与 `E0327` | arena 对象不需要析构、不含 `gc` 内容；原 `E0213` arena 投影随之删除 | 第九轮第 39–41 条（§6.2） |
 | 域私有 `!Send`（`E0704` 同族） | 保留：`arena T`、`BumpArena` 禁跨线程 | core/00 §7.1 + 第三轮第 14 条 |
 | 视图公理（`E0203`/`E0207`/`E0202`） | 对视图本身不变；**不适用于 `arena T`**（非视图）；从 arena 对象派生的视图照常受约束，另持域级计数（§4.2） | core/03 §3；第三轮第 13 条；第七轮第 27 条 |
 | 逃逸申明与 `E0322` | 不带品牌的 `arena T` 逃逸须 `@safe`；所有者必然先死报 `E0322` | 第七轮第 30 条（§4.7） |
@@ -564,7 +552,7 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 
 ## 附录：待拍板清单（🔬 汇总，2026-10-24 第六轮后复审）
 
-> 全部条目指回 [`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) 附录 B **第 3 条**。**2026-10-25 第七轮**：阶段 3 条目全部收口（§0.1 第 27–33 条）；第 1 条随 next/03 回收路线；第 3 条归 next/06（阶段 4）；第 5 条为实测项；第 11 条随第八轮关闭。
+> 全部条目指回 [`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) 附录 B **第 3 条**。**2026-10-25 第七轮**：阶段 3 条目全部收口（§0.1 第 27–33 条）；第 1 条随第九轮关闭；第 3 条归 next/06（阶段 4）；第 5 条为实测项；第 11 条随第八轮关闭。
 
 ### A. 已由 2026-10-23/24 四轮/五轮/六轮裁定解决（登记备查，不再待拍板）
 
@@ -590,7 +578,7 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 
 | # | 位置 | 待拍板项 |
 | :---: | :--- | :--- |
-| 1 | §8.1 | **随 next/03 附录 C 回收路线收口**（第七轮第 32 条）：路线 C（纯追踪）下天然完备；带 RC 的路线在路线裁定时补论证。原文：**逐对象计数豁免的完备性论证**（存续）：域销毁跳过逐元素 `HEAP_UNIQUE` 级联的完备性——"摘根后域内 `gc U` 槽位不再被任何存活路径读取"（含 `gc(weak) U` 升级窗口），指向 core/00 附录 B 第 3 条 |
+| 1 | §8.1 | ~~已关闭（第九轮第 41 条：arena 内无 `gc` 内容，天然成立）~~ **逐对象计数豁免的完备性论证**（存续）：域销毁跳过逐元素 `HEAP_UNIQUE` 级联的完备性——"摘根后域内 `gc U` 槽位不再被任何存活路径读取"（含 `gc(weak) U` 升级窗口），指向 core/00 附录 B 第 3 条 |
 | 2 | §6.2 | ~~已关闭（第七轮第 32 条，§6.2）~~ 原文：**与 `handle T` 借用计数通道的交互**（存续）：`handle T` 字段入域时域销毁与未决借用的处置；arena 域级计数与 `handle T` 池计数双通道并存时的嵌套使用纪律，指向 core/00 附录 B 第 3/8 条 |
 | 3 | §6.4 | **跨域迁移 API 形态**（存续）：归 [`./06_domain_boundary.md`](./06_domain_boundary.md)，指向 core/00 附录 B 第 1/3 条 |
 | 4 | §1.3 | ~~**分配 API 表面形态**~~ **已关闭（2026-10-24 `new` 提案拍板，2026-10-25 S4 落地）**：`new arena(mut a) T { ... }`；原候选 `arena.alloc(T{...})` 方法形态废止（溯源标注子项此前已消解） |

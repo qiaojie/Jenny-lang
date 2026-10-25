@@ -23,7 +23,7 @@
 1. **放弃可移动性**：Immix 退化为**标记-清扫（mark-sweep）**，不做疏散/压缩。对象地址恒定 ⟹ 跨分配安全点驻留裸指针天然安全，旧设计第二类失败模式（移动瞬间存在非追踪指针）**整类消除**。
 2. **放弃句柄/裸指针双表示**：`gc T` 在**一切场合**（栈局部、参数、返回值、结构体字段、容器元素、错误载荷、`gc dyn`）统一为 **8B 裸指针**。旧设计第一类失败模式（表示转换无协议）**整类消除**。
 3. **保留三个在旧推演中表现最好的机制**：
-   - `composite_roots` 复合根双链表（§3.2，原四类宿主保留，2026-10-25 补入句柄表与纤程局部区为六类）；
+   - `composite_roots` 复合根双链表（§3.2，原四类宿主保留，2026-10-25 补入句柄表与纤程局部区为六类；同日 next/04 第九轮移除第 3 类 `BumpArena`，现为五类，编号不重排）；
    - `HEAP_NONE / HEAP_UNIQUE / HEAP_SHARED` 2-bit 单父树当场级联释放（§4.2/§4.3，语义逐字保留，仅 `root_rc` 读取位置从句柄槽位改为对象头）；
    - `gc(weak) T` 的 ABA 代际号思想（§5，改为按需侧表 `JnGcWeakTable` 实现，不再占用句柄槽位空隙）。
 4. **域隔离不变**：每线程/每 `StrandSerial` 私有 `JnGcHeapDomain`、全部托管类型无条件 `!Send`（`E0704`）、全局 `static` 与 `@tls static` 分流（§2.4），全部原样保留。
@@ -190,7 +190,7 @@ tls_gc_domain->shadow_top = __shadow.prev;
 6. **安全点活跃集公理**（2026-10-25，06 号推演 R1，L0）：在每个分配安全点，所有仍然存活的 `gc` 值——包括没有名字的值：表达式临时值、实参求值的中间值、正在返回的值、方法链上的临时接收者、构造中已求值但复合值尚未成形的字段、作借用实参或模式 / 遍历宿主的临时值——都必须位于已登记的根中。编译器为跨越安全点的无名 `gc` 值分配帧内临时槽（与影子槽同区登记，生命期到其最后一次使用），含 `gc` 的无名复合值同理登记为复合根。**跨越安全点**指该值的定义与最后一次使用之间存在至少一个分配安全点（含被调函数内部的安全点）。
 7. **析构与摘根的次序**（2026-10-25，06 号推演 R5，L0）：作用域退出时，按 LIFO **逐个变量先析构、再摘除其根**（影子槽置 NULL 或复合根摘除），两步之间不得出现分配安全点；不得在析构其余变量之前整体摘除根登记。理由：析构钩子可能分配并触发收集，尚未析构的变量此时必须仍在根中；“析构后的对象仍挂在根上”由“析构后立即摘除”排除。异步帧的取消路径同此规则（§3.3 第 3 条）。
 
-### 3.2 复合根 `JnGcCompositeRoot`（宿主清单，2026-10-25 由四类扩为六类）
+### 3.2 复合根 `JnGcCompositeRoot`（宿主清单，2026-10-25 由四类扩为六类，同日移除第 3 类，现五类）
 
 凡内部传递性包含强托管引用 `gc U` 的复合类型（满足特征约束 `GcTrace(T)`，见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)；如 `Vec<gc Node>`、`HashMap<K, gc Node>`、`heap BoxWithGc`），其内部 `gc U` 槽位全语言统一存 8B 裸指针，且**不增减 `root_rc`**（堆内边语义，§4.2），由编译器生成的 `trace_fn` 穿透追踪。注：仅含 `gc(weak) U` 的复合体（如 `Vec<gc(weak) Observer>`）满足 $\neg\text{GcTrace}$，**0 复合根登记**。
 
@@ -199,7 +199,7 @@ typedef void (*JnGcVisitFn)(void** slot_addr);
 typedef void (*JnGcTraceFn)(void* obj_or_var, JnGcVisitFn visit);
 
 typedef struct JnGcCompositeRoot {
-    void*                     var_addr; /* 复合变量/帧/Arena 追踪表地址（提前 drop/own 移走则宿主负责清空内容，trace_fn 见空即返） */
+    void*                     var_addr; /* 复合变量/帧/句柄表等宿主地址（提前 drop/own 移走则宿主负责清空内容，trace_fn 见空即返） */
     JnGcTraceFn               trace_fn; /* 编译器为该宿主类型生成的精确穿透追踪函数（§7） */
     struct JnGcCompositeRoot* prev;     /* 双向链表前驱 */
     struct JnGcCompositeRoot* next;     /* 双向链表后继 */
@@ -210,7 +210,7 @@ typedef struct JnGcCompositeRoot {
 
 1. **同步栈帧局部复合变量**（如 `var v: Vec<gc Node>`）：声明时 `jn_gc_link_composite_root` 头插入链；词法退出边（`}`、`return`、`?`、`break`、`continue`）或终态 `drop v` 处 `jn_gc_unlink_composite_root` 经 `prev/next` **O(1) 独立摘除当前节点**（绝不误剪内层仍活跃节点——R1-§4 修复语义保留）。中途 `own v` 移交时**不摘节点**，仅将 `v` 内部缓冲原地清零（`trace_fn` 见空即安全空操作），由接收方复合根接力；覆写 `v = rhs` 遵循 MVP core/02 §3.1 第 7 条三步协议，右值求值完毕前旧缓冲区全程受追踪保护。
 2. **异步续体帧复合字段**：见 §3.3。
-3. **`BumpArena` 区域宿主**（`arena T` / `arena('a) T`，专卷 [`./04_arena.md`](./04_arena.md)）：arena 内分配 `GcTrace` 对象/容器时，在 arena 内碰撞分配追踪节点挂入 `arena.gc_trace_head`；arena 首块头部内嵌的 `JnGcCompositeRoot` 链入当前域（2026-10-25 next/04 第七轮：原控制块取消）。域销毁（`BumpArena` 值析构；`reset()` 已由 next/04 第五轮第 18 条移除）的**三步严格析构序**：① 先摘除 GC 复合根并 `gc_trace_head = NULL`（O(1) 切断扫描入口，孤立子节点留待下次 GC）；② 逆序执行 `cleanup_head` 释放已 Spill 缓冲区与外部资源（期间处 `in_finalizer` 守卫，绝不触发 GC）；③ 向 OS 释放底层块（无 bump 回拨）。含销毁前借用计数检查与第 0 步 `gen++` 的完整序以 next/04 §2 为准。
+3. ~~**`BumpArena` 区域宿主**~~ **已移除（2026-10-25，next/04 第九轮第 41 条）**：arena 对象类型须满足 `ArenaStorable`（不含 `gc` 内容），arena 不再登记复合根；编号保留不重排，其余各类引用不变。
 4. **`@tls static`**：复合变量在当前域首次初始化时永久挂入 `composite_roots`；**直接 `gc T` 的 `@tls static`** 同样在域初始化时登记为永久根（2026-10-25，06 号推演 R3），不依赖计数保活。
 5. **句柄表**（2026-10-25，06 号推演 R2；同日随 next/05 方案二改为统一句柄表）：域的句柄表在创建时整体登记；追踪时遍历被占用的表项，按表项 `type_id` 取该类型的 `trace_fn` 追踪其对象（不含 `gc` 的类型 `trace_fn` 为空）；句柄表销毁时摘除（next/05 §2.2.1）。
 6. **纤程局部区**（2026-10-25，06 号推演 R3）：`FiberLocal<T>` 中 `T` 满足 `GcTrace` 时，纤程控制块的局部区作为复合根随纤程登记、随纤程结束摘除；`ThreadLocal<T>` 禁止含托管引用（`E0713`，next/02 §7.2）。
@@ -627,7 +627,7 @@ while __slot < gc_obj.table.__slot_cap() {
 | 8 | 弱引用实现 | 复用句柄槽位尾 4B 空隙存 `gen`（零膨胀依赖句柄池存在） | 按需侧表 `JnGcWeakTable { obj_ptr, gen }`；未调 `.weak()` 零成本 | 无句柄槽位可复用；ABA 代际思想保留 |
 | 9 | `E0215` | 移动悬垂条款 + 多别名绕过冻结条款 | 删移动条款；保留多别名条款并对接 MVP core/02 §4.4 / core/03 §3.2 重新论证 | 移动不存在；多别名绕过与移动无关、依然成立（§8） |
 | 10 | `HEAP_STATE` 三态机 + 级联释放 | `NONE → UNIQUE → SHARED` + 写屏障 + 当场级联 | **逐字保留**（仅 `root_rc == 0` 判定从句柄槽改读对象头） | 推演中表现最好的机制，用户裁定保留 |
-| 11 | `composite_roots` 四类宿主 | 栈复合变量 / 异步帧复合字段 / `BumpArena` / `@tls static` 双链表 | **原样保留**（含 R1-§4 任意顺序摘除、arena 三步析构序） | 同上 |
+| 11 | `composite_roots` 四类宿主 | 栈复合变量 / 异步帧复合字段 / `BumpArena`（2026-10-25 移除，next/04 第九轮） / `@tls static` 双链表 | **原样保留**（含 R1-§4 任意顺序摘除、arena 三步析构序） | 同上 |
 | 12 | 域隔离 | `JnGcHeapDomain` 私有、无条件 `!Send`（`E0704`）、`static`/`@tls static` 分流 | **原样保留** | 同上；R2-§2.1 限定词修复已继承 |
 | 13 | 永生根 | `JN_GC_RC_IMMORTAL` 于句柄槽位 `root_rc` | 同值于对象头 `root_rc`，对称短路不变 | 机制随迁 |
 | 14 | LOS 语义 | 不搬迁（与"100% 可移动"声明矛盾，R2-§2.3） | 非移动下天然一致；无"可移动"声明 | 矛盾随非移动裁定消除 |

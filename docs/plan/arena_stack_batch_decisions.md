@@ -1,6 +1,6 @@
 # arena 与 `new stack` 批量裁定单（阶段 3A）
 
-> **状态**：**已拍板并落地**（2026-10-25）。第七轮（AR-1～AR-3、07/3、不带品牌逃逸须申明及 §2 各条）与第八轮（§5 运行期借用只读化）均已落地；增量推演 08、09 号，无未决项。
+> **状态**：**已拍板并落地**（2026-10-25）。第七轮、第八轮（§5 运行期借用只读化）、第九轮（§6 arena 对象不需要析构）均已落地；增量推演 08–10 号，无未决项。
 > **范围**：[next/04 Arena](../design/specs/next/04_arena.md) 附录 B 中归属阶段 3 的条目，[next/07 栈动态分配](../design/specs/next/07_stack_dynamic_alloc.md) 附录第 3、5 条，以及本次复查的新发现（AR-1～AR-3、ST-1）。实测项（next/04 第 5、11 条，next/07 第 2 条）不在本单。
 > **上游**：[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md) 阶段 3 细化；[handle 批量裁定单](./handle_batch_decisions.md)（方案二与失败语义，下文多处对齐）。
 
@@ -102,4 +102,19 @@ next/04（§1.2 表示、§2 销毁步骤、§3 控制表、§4.1–§4.2、§6�
 | 收口 | 08/D-3 消失；AR-5 原案被取代；next/04 附录第 6、11 条关闭 |
 
 增量推演：[09 号](../design/specs/tests/09_arena_readonly_delta_dry_run.md)。
+
+## 6. 第九轮：arena 对象不需要析构（2026-10-25，用户裁定）
+
+> 起因：用户指出“arena 整体回收的时候如果还要对每个 arena 对象调用析构，这个代价太大了”，提议 arena 对象类型只能是不需要析构的类型。
+
+| 项 | 裁定 |
+| :--- | :--- |
+| 类型约束 | `ArenaStorable(T) = ¬NeedsDrop(T) ∧ ¬GcTrace(T)`：平凡值、视图字段（源比域长寿）、元素满足约束的冻结 `Vec`；禁 `String` / `heap` / `borrow` / `shared` / 自定义 `drop` / `gc`；`E0327`，定义处与实例化后两次检查 |
+| 域销毁 | 检查读者计数 → `gen++` → 释放全部块；不运行用户代码 |
+| 删除 | 清理链与清理节点、销毁期 `in_finalizer`、`E0213` arena 投影、`gc_trace_head` 与内嵌复合根；next/03 §3.2 第 3 类宿主 |
+| 解耦 | arena 不再依赖 gc 回收路线；next/04 附录第 1 条关闭 |
+| 文本 | 指向源缓冲区的 `str` 视图或驻留表 ID；拥有资源的数据放 arena 外，以 `handle T` 或侧表关联 |
+| 未取 | “只允许平凡类型”：文本只能存整数偏移、容器需新类型，代价超过收益 |
+
+增量推演：[10 号](../design/specs/tests/10_arena_storable_delta_dry_run.md)。
 

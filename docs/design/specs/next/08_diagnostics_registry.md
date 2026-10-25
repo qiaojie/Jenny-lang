@@ -96,6 +96,7 @@
 | `E0324` | `E0324_ARENA_WRITE_THROUGH_READONLY` | E | vnext | next/04 §4.2 | 经只读 `arena T` 写字段或调用 `mut self` 方法，或把 `arena T` 当作 `arena(mut) T` 使用（2026-10-25） |
 | `E0325` | `E0325_ARENA_BORROW_OF_TRIVIAL` | E | vnext | next/04 §4.2 | 从平凡 arena 对象取视图 / 借用（平凡对象读字段一律复制，2026-10-25） |
 | `E0326` | `E0326_RCHECK_MUT_BORROW` | E | vnext | next/05 §5.1 | `rcheck` 围栏内把借用绑定写成 `borrow(mut) T`（围栏只产生读借用，2026-10-25） |
+| `E0327` | `E0327_ARENA_TYPE_NOT_STORABLE` | E | vnext | next/04 §6.2 | arena 对象或其成员类型不满足 `ArenaStorable`（需要析构或含 `gc` 内容；2026-10-25） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |

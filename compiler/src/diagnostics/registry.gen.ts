@@ -74,6 +74,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0324", fullName: "E0324_ARENA_WRITE_THROUGH_READONLY", level: "E", status: "vnext" },
   { code: "E0325", fullName: "E0325_ARENA_BORROW_OF_TRIVIAL", level: "E", status: "vnext" },
   { code: "E0326", fullName: "E0326_RCHECK_MUT_BORROW", level: "E", status: "vnext" },
+  { code: "E0327", fullName: "E0327_ARENA_TYPE_NOT_STORABLE", level: "E", status: "vnext" },
   { code: "E0501", fullName: "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE", level: "E", status: "现行" },
   { code: "E0502", fullName: "E0502_CIRCULAR_DEPENDENCY", level: "E", status: "现行" },
   { code: "E0504", fullName: "E0504_UNEXPORTED_MODULE", level: "E", status: "现行" },
