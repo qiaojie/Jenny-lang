@@ -37,17 +37,17 @@ const semiFlags = (ts: Token[]) => ts.filter((t) => t.kind === "semi").map((t) =
 test("关键字查表识别（含 try/Self 保留字；ident 不误判）", () => {
   const ts = tokensOf("try Self own mut val fn if else match guard yield uncheck mask some ok err null never void literalx tryx");
   const kw = ts.filter((t) => t.kind === "keyword").map((t) => t.value);
-  assert.deepEqual(kw, ["try", "Self", "own", "mut", "val", "fn", "if", "else", "match", "guard", "yield", "uncheck", "mask", "some", "ok", "err", "null", "never", "void"]);
+  assert.deepEqual(kw, ["try", "Self", "own", "mut", "val", "fn", "if", "else", "match", "guard", "yield", "uncheck", "mask", "null", "never", "void"]);
   assert.deepEqual(
     ts.filter((t) => t.kind === "ident").map((t) => t.value),
-    ["literalx", "tryx"], // 前缀命中不得误判：literalx/tryx 是 ident
+    ["some", "ok", "err", "literalx", "tryx"], // some/ok/err 自 2026-10-25 为上下文关键字（E1）；前缀命中不得误判：literalx/tryx 是 ident
   );
 });
 
-test("语法表 52 个关键字全部被识别为 keyword", () => {
+test("语法表 49 个关键字全部被识别为 keyword", () => {
   const src = KEYWORDS.map((k) => k.word).join(" ");
   const ts = tokensOf(src);
-  assert.equal(ts.filter((t) => t.kind === "keyword").length, 52);
+  assert.equal(ts.filter((t) => t.kind === "keyword").length, 49);
 });
 
 // ---------------------------------------------------------------------------

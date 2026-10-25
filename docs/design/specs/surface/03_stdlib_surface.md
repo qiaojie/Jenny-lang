@@ -81,6 +81,7 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 | 拥有子串 | `s.sub_string(start: i64, len: i64) -> String ! StrError` | **MVP 为拷贝语义**（`0b11` deferred，core/01 §3.2） |
 | 查询 | `len(self) -> i64` / `hash(self) -> u64` / `==` | 求值序见 core/01 §3.2 |
 | 拼接 | `a + b -> String` | 堆分配为推导诊断事实（core/04 §5.1） |
+| 标量转字符串 | `x.to_string() -> String`（整数、浮点、`bool`、`char`） | 2026-10-25 最小 API（[错误类型补充提案](../../../plan/error_type_refinements_proposal.md) Q5，供错误 `message` 格式化）；整数十进制、浮点最短往返表示、`bool` 为 `true` / `false`；完整格式化体系随 `std.str.fmt` 回归 |
 | 字面量 | `s.get_literal() -> literal?` / `s.create_literal() -> literal ! StrError` | 动态池未开启报 `StrError.DynamicLiteralPoolDisabled` |
 
 ## 5. `T?` 与 `T ! E` 的语法糖对照

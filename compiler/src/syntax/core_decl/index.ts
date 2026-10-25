@@ -100,7 +100,7 @@ function parseDelegateClause(p: Parser): StructMember & { kind: "DelegateClause"
   return { kind: "DelegateClause", target, member: member.value, span: mergeSpans(kw.span, member.span) };
 }
 
-function parseVariant(p: Parser): VariantDecl {
+function parseVariant(p: Parser, allowMessage: boolean): VariantDecl {
   const name = p.expectIdent("变体名");
   let tuplePayload: TypeExpr[] | null = null;
   let recordPayload: FieldDecl[] | null = null;
@@ -134,17 +134,27 @@ function parseVariant(p: Parser): VariantDecl {
     p.expect("}");
     end = p.spanOfLast();
   }
-  return { kind: "VariantDecl", name: name.value, tuplePayload, recordPayload, span: mergeSpans(name.span, end) };
+  let message: string | null = null;
+  if (p.at("=")) {
+    // ErrorVariant = … ["=" StringLit]：错误变体文案（2026-10-25 E3）；enum 变体无此后缀
+    const eq = p.next();
+    if (!allowMessage) p.error("只有 `error` 变体可以声明文案 `= \"…\"`（enum 变体没有显式判别值）", eq.span);
+    const lit = p.peek();
+    if (lit.kind !== "string") p.error(`变体文案须为字符串字面量，得到 \`${lit.value}\``, lit.span);
+    message = p.next().value;
+    end = lit.span;
+  }
+  return { kind: "VariantDecl", name: name.value, tuplePayload, recordPayload, message, span: mergeSpans(name.span, end) };
 }
 
 /** 变体列表：EBNF 分隔符为 ( "," | "\n" )，换行已被 ASI 译为 semi */
-function parseVariantBlock(p: Parser): VariantDecl[] {
+function parseVariantBlock(p: Parser, allowMessage = false): VariantDecl[] {
   p.expect("{");
   const variants: VariantDecl[] = [];
   for (;;) {
     p.skipSemis();
     if (p.at("}")) break;
-    variants.push(parseVariant(p));
+    variants.push(parseVariant(p, allowMessage));
     if (p.at(",")) p.next();
   }
   p.expect("}");
@@ -154,7 +164,7 @@ function parseVariantBlock(p: Parser): VariantDecl[] {
 function parseErrorDecl(p: Parser, vis: Visibility | null): TopDecl {
   const kw = p.expect("error");
   const name = p.expectTypeDeclName("错误类型名");
-  const variants = parseVariantBlock(p);
+  const variants = parseVariantBlock(p, true);
   return { kind: "ErrorDecl", vis, name: name.value, variants, span: mergeSpans(kw.span, p.spanOfLast()) };
 }
 

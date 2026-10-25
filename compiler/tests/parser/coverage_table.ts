@@ -24,7 +24,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   // ---- A.2 类型与契约声明
   ["Visibility", M(`pub fn a() {}\npkg fn b() {}`)],
   ["ErrorDecl", M(`pub error LexError {\n  Eof\n  BadChar(i64, u32)\n  At { line: i64, col: i64 }\n}`)],
-  ["ErrorVariant", M(`error E {\n  A\n  B(i64)\n  C { code: i64 }\n}`)],
+  ["ErrorVariant", M(`error E {\n  A = "文案"\n  B(i64)\n  C { code: i64, path: String } = "带字符串字段",\n}`)],
   ["EnumDecl", M(`pub enum Option<T> {\n  Some(T)\n  None\n}`)],
   ["EnumVariant", M(`enum E {\n  A\n  B(i64, bool)\n  C { x: i64 }\n}`)],
   ["StructDecl", M(`pub struct Point {\n  x: i64\n  pub y: i64 = 0\n  invariant x >= 0\n}\nstruct Q { a: i64, b: i64, }`)],

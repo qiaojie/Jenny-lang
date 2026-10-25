@@ -291,6 +291,30 @@ test("1C 反例：具名函数形参仍须写类型；static 须写类型与初�
   }
 });
 
+// ---- 错误类型补充 E1 / E3（2026-10-25）--------------------------------------------
+test("E1：some / ok / err 是上下文关键字——可作 catch 绑定与变量名，后跟 ( 时仍是模式 / 构造", () => {
+  const src = M(
+    `fn f(o: i64?) -> i64 {\n` +
+      `  val err: i64 = 1\n` +
+      `  val v: i64 = load() catch err {\n    return err.error_code()\n  }\n` +
+      `  if o is some(x) {\n    return x\n  }\n` +
+      `  return v + err\n}`,
+  );
+  const { ast, diagnostics } = parse(src, "<e1>");
+  assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
+  const kinds = countNodeKinds(ast);
+  assert.ok((kinds.get("CatchExpr") ?? 0) === 1 && (kinds.get("PatternSome") ?? 0) === 1);
+});
+
+test("E3：错误变体文案 = \"…\"；enum 变体写文案报诊断", () => {
+  const ok = parse(M(`pub error IoError {\n  TimedOut(i64) = "操作超时"\n  NotFound { path: String } = "文件不存在"\n}`), "<e3>");
+  assert.deepEqual(ok.diagnostics, [], fmtDiags(ok.diagnostics));
+  const decl = ok.ast.items[0];
+  assert.ok(decl.kind === "ErrorDecl" && decl.variants[1].message === '"文件不存在"');
+  const bad = parse(M(`enum Color {\n  Red = "红"\n}`), "<e3-neg>");
+  assert.ok(bad.diagnostics.some((d) => d.message.includes("只有 `error` 变体")), fmtDiags(bad.diagnostics));
+});
+
 test("反例：非法 token 序列产出带 span 的诊断", () => {
   const { diagnostics } = parse(M(`fn f( -> i64 {}`), "<bad1>");
   assert.ok(diagnostics.length > 0, "应产出诊断");

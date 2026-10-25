@@ -99,6 +99,9 @@ const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "await",
   "async", // FnHeader async fn（上下文关键字，2026-10-25 1C G1）
   "static", // StaticDecl（上下文关键字，2026-10-25 1C G3）
+  "some", // Pattern / 构造：some(p)（2026-10-25 E1 由保留字降为上下文关键字）
+  "ok",
+  "err",
   "e",
   "E",
   "n",

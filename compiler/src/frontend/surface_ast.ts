@@ -564,6 +564,7 @@ export interface VariantDecl extends Node {
   readonly name: string;
   readonly tuplePayload: readonly TypeExpr[] | null;
   readonly recordPayload: readonly FieldDecl[] | null;
+  readonly message: string | null; // 错误变体文案 `= "…"`（StringLit 原文，message() 的默认来源，2026-10-25 E3）；enum 恒为 null
 }
 export interface ErrorDecl extends Node {
   readonly kind: "ErrorDecl";

@@ -1012,7 +1012,8 @@ export class Parser {
         span: mergeSpans(modeTok.span, name.span),
       };
     }
-    if (tok.value === "some" || tok.value === "ok" || tok.value === "err") {
+    // some / ok / err：上下文关键字，仅当其后紧跟 `(` 时是结果 / 可空模式（2026-10-25 E1）
+    if ((tok.value === "some" || tok.value === "ok" || tok.value === "err") && this.peek(1).value === "(") {
       this.next();
       this.expect("(");
       const inner = this.parsePattern();

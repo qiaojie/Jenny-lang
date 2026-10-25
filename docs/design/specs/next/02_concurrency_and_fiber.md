@@ -267,7 +267,7 @@ async fn consume(own pkt: heap Packet) -> void ! TaskError {
 | 8 | 标准库白盒容器：`Vec<T>`、`SlotBuf<T>`、`VecDeque<T>`、`HashMap<K, V>`、`LruCache<K, V>` | 按类型实参：`Send(T)`（`HashMap` / `LruCache` 为 `Send(K) ∧ Send(V)`）；内部缓冲指针不参与判定 | 按类型实参的 `Sync` |
 | 9 | 擦除类型：`heap fn(A) -> B`、`heap dyn Trait` | 默认否；在内建投递入口的构造点逐个检查捕获项 / 具体类型，全部 `Send` 则放行 | 否（独占值，不被共享） |
 | 10 | `Fiber<T ! E>` | $\iff \text{Send}(\texttt{<Fn>\_Frame})$，帧类型按第 6 行归纳其活跃变量 | 否 |
-| 11 | `AnyError` | 是：错误载荷限定 `TrivialCopy ∧ Send`（[core/04 §2.2](../core/04_errors_and_effects.md)），`parent` 节点为 `heap ErrorNode`，按第 5 行随载荷可发送 | 是 |
+| 11 | `AnyError` | 是：寄存器载荷限定 `TrivialCopy ∧ Send`（[core/04 §2.2](../core/04_errors_and_effects.md)）；节点（`parent` 与 `String` / `literal` 字符串字段）为 `heap ErrorNode`，字段均 `Send`，按第 5 行可发送 | 是 |
 | 12 | 泛型形参 `T` | 定义处只有声明了 `T: Send` 约束才可当作满足；实例化处检查 | 同左（`T: Sync`） |
 | 13 | `FiberScope` | 不可持有（§4 规则 2），不出现在跨域位置 | — |
 | 14 | `CancelToken`、`CompletionSender`、`CompletionFuture` | 待定（缺陷台账 SI-13，成熟化计划阶段 3） | 待定 |

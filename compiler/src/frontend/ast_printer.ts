@@ -505,6 +505,7 @@ function printVariant(v: VariantDecl, ind: string): string {
   let s = `${ind}${v.name}`;
   if (v.tuplePayload !== null) s += `(${v.tuplePayload.map(printType).join(", ")})`;
   if (v.recordPayload !== null) s += ` { ${v.recordPayload.map((f) => printFieldDeclInline(f, ind)).join(", ")} }`;
+  if (v.message !== null) s += ` = ${v.message}`;
   return s;
 }
 

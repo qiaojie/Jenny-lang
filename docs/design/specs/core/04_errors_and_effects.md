@@ -39,9 +39,10 @@ pub error AuthError {
 }
 
 pub error IoError {
-    UnexpectedEof,
-    TimedOut(i64),                       // 8B：直入 payload 寄存器
-    SyntaxError { line: i32, col: i32 }, // 4+4=8B：位域打包进同一寄存器
+    UnexpectedEof = "意外的文件结尾",                        // 变体文案：message() 的默认来源
+    TimedOut(i64) = "操作超时",                              // 8B：直入 payload 寄存器
+    SyntaxError { line: i32, col: i32 } = "语法错误",        // 4+4=8B：位域打包进同一寄存器
+    NotFound { path: String } = "文件不存在",                // 字符串字段：进节点（§2.2）
 }
 ```
 
@@ -49,7 +50,12 @@ pub error IoError {
 2. **源码全限定路径 + 运行期 64 位复合码**：每个变体的运行期判别码为
    $$\text{ErrorCode}_{64} = \big(\text{fnv1a}_{32}(\texttt{"pkg.mod.ErrorName"}) \ll 32\big) \;\mid|\; \text{fnv1a}_{32}(\texttt{"VariantName"})$$
    （a）跨模块同名变体高 32 位不同，错误并集在同一编码空间正交不重叠；（b）低 32 位用变体名哈希而非顺序下标，枚举中间插入新变体不破坏编码稳定性；（c）构建期执行全图 `TypeHash32` 唯一性扫描，静态拦截哈希碰撞；（d）哈希输入串以 `.` 分隔（2026-10-25 随路径分隔符统一由 `"pkg::mod::ErrorName"` 改为 `"pkg.mod.ErrorName"`，所有具名错误的码值一次性变化，新旧串与码值对照表见 [`compiler/tests/surface/abi_strings.json`](../../../../compiler/tests/surface/abi_strings.json)）。
-3. **编译器自动合成 `Error` 与 `FmtInto`**：任何 `pub error` 无需手写样板，自动获得 `.error_code() -> i64`、`.variant_name() -> str`、`.format() -> String`、`.to_any_error() -> AnyError`；需要定制文案时在 `impl XxxError` 中显式编写 `fmt_into` 覆写默认合成。
+3. **编译器自动合成的方法**：任何 `pub error` 无需手写样板，自动获得 `.error_code() -> i64`、`.variant_name() -> str`、`.message() -> String`、`.declared_message() -> String`、`.format() -> String`、`.to_any_error() -> AnyError`。可读文案（2026-10-25，[错误类型补充提案](../../../plan/error_type_refinements_proposal.md) E3）：
+   - **`message()`** 返回**本层**错误的可读描述，不含 `parent` 链。来源优先级：用户在 `impl XxxError` 中写的 `pub fn message(self) -> String`（格式化函数，覆盖整个类型，须对全部变体给出结果）> 变体声明的文案 `Variant … = "…"` > 兜底文案（类型限定的变体名，如 `IoError.TimedOut`，载荷不自动渲染）；
+   - **`declared_message()`** 返回该变体声明的文案（未声明时为兜底文案），供覆写的 `message` 对部分变体沿用声明文案；
+   - 来自文案的消息以 `String` 字面量态返回，不分配；格式化函数可能分配，`AllocNative` 作推导诊断事实；
+   - **`format()`** 固定为整条链的组合：从外到内逐层输出 `message()`，以 `": "` 连接（§2.4 第 4 条）；**不可覆写**，定制只经 `message`（原 `fmt_into` 覆写条款删除）；
+   - `AnyError.message()` / `format()` 经 `__jn_error_registry` 描述符动态分派（描述符含 `message` 函数指针）。
 4. **parent 链（2026-10-22 落地）**：变体可声明至多一个名为 `parent` 的字段（类型必须是 `AnyError` 或具名 `error`），获得节点布局与合成方法 `into_parent(own self) -> AnyError`（拆链唯一通道）；声明规则由 `E0218` 强制，物理布局、所有权与 `format()` 链式打印细则见 §2.4。
 
 ---
@@ -70,15 +76,15 @@ pub error IoError {
 
 - **变体载荷参数总字节数 ≤ 8B**：编译器按位域打包进 `payload: i64`（如 `(line << 32) | col`），解构与格式化直接移位掩码提取，零堆分配；
 - **载荷 > 8B 直接编译错误**：报 `E0217_PAYLOAD_NOT_PLAIN`（"暂不支持：载荷 X 字节 > 8B，请收标量化或改为返回结构体"），附 fix_recipe 引导改写（多字段收标量 / 分离查询通道 / 调用方预供缓冲）。**严禁静默降级**到任何 Tier-2 机制——Tier-2 回归时必须以 S2-PATCH-2（槽位所有权绑定错误值、满槽溢出）为前置约束重新设计（附录 B）；
-- 推论：`String`（16B）不能作为错误载荷——需携带文本上下文时，载荷存错误码/偏移量等标量，文本由 `format()` 覆写或日志通道承载。
-- **parent 变体（2026-10-22 落地）**：变体声明 `parent` 字段时，`payload` = `heap ErrorNode`（8B，仍合规 Tier-1，`E -> AnyError` 零指令转型不变）；节点布局 `{ scalars: 8B, parent: AnyError }`（24B），节点内兄弟标量仍 ≤8B（超限仍 `E0217`）；`parent` 字段不计入兄弟标量的 8B 限额；无 parent 变体布局不变——热路径零分配由结构保证。
+- **字符串字段进节点**（2026-10-25 E2）：变体字段类型为 `String` 或 `literal` 时，该变体采用节点布局（与 `parent` 相同）——载荷槽存 `heap ErrorNode`（8B），节点内依次放兄弟标量（≤ 8B）、字符串字段、可选 `parent`；寄存器载荷与无节点变体的热路径不变。
+- **节点变体**（`parent` 2026-10-22 落地；字符串字段 2026-10-25 E2）：变体声明 `parent` 字段或字符串字段时，`payload` = `heap ErrorNode`（8B，仍合规 Tier-1，`E -> AnyError` 零指令转型不变）；节点布局 `{ scalars: 8B, strings…, parent?: AnyError }`，节点内兄弟标量仍 ≤8B（超限仍 `E0217`）；`parent` 与字符串字段不计入兄弟标量的 8B 限额；无节点变体布局不变——热路径零分配由结构保证。
 
 ### 2.3 载荷所有权与安全铁律
 
-- **载荷限定平凡值（2026-10-25，`E0217`）**：变体载荷字段（`parent` 除外，§2.4）必须满足 $\text{TrivialCopy} \land \text{Send}$——标量、`bool`、`char` 及只由它们组成的 struct / 元组 / 定长数组 / enum。`handle T`、`gc(weak) T`、`raw T` 虽是 8B `TrivialCopy`，但域绑定或指向外来内存（`¬Send`，next/02 §5.1 判定表第 3、4 行），同样被拒。需要把对象交回调用方时，可能失败的函数在成功之前不接管所有权（参数用借用），或在返回值中交回（如 `-> heap? Msg ! SendError`）。
+- **载荷限定平凡值（2026-10-25，`E0217`）**：变体载荷字段（`parent` 与 `String` / `literal` 字符串字段除外，二者进节点，§2.2 / §2.4）必须满足 $\text{TrivialCopy} \land \text{Send}$——标量、`bool`、`char` 及只由它们组成的 struct / 元组 / 定长数组 / enum。`handle T`、`gc(weak) T`、`raw T` 虽是 8B `TrivialCopy`，但域绑定或指向外来内存（`¬Send`，next/02 §5.1 判定表第 3、4 行），同样被拒。需要把对象交回调用方时，可能失败的函数在成功之前不接管所有权（参数用借用），或在返回值中交回（如 `-> heap? Msg ! SendError`）。
 - **禁视图入载荷（`E0203_VIEW_STRUCT_ESCAPE` 错误变体）**：视图不是平凡值，由上一条已排除；视图载荷优先报本码。错误跨越任意多层栈帧冒泡后不得存在悬垂指针（L0 公理，不因 Tier 扩展而放松）。
-- **按值装入、按值解包**：`raise` 把载荷随 16B 错误值按位装入；`if err is IoError.SyntaxError(line, col)` 解包出的载荷按值拷贝绑定。错误值没有载荷析构义务，`__jn_error_registry[code].drop_payload_fn` 只负责释放 `parent` 节点（§2.4）。原“`own` 移动装入、自动析构”“载荷绑定双态”“载荷槽清零（F4）”三条随 `heap T` 载荷一并删除（2026-10-25）。
-- **错误值的特征归属**（2026-10-25）：不含 `parent` 变体的具名错误是 `TrivialCopy`（16B 按位值）；含 `parent` 变体的具名错误与 `AnyError`（可能承载 `parent` 节点）是 `UniqueMove`——赋值即移交，`raise err` 再抛、`own parent` 解包、`into_parent` 均按移交处理（§2.4）。
+- **按值装入、按值解包**：`raise` 把载荷随 16B 错误值按位装入；`if err is IoError.SyntaxError(line, col)` 解包出的载荷按值拷贝绑定。错误值没有寄存器载荷的析构义务，`__jn_error_registry[code].drop_payload_fn` 只负责释放节点：对字符串字段计数减一，沿 `parent` 链递归（§2.4）。字符串字段的解包（`if err is IoError.NotFound { path }`）按 `SharedValue` 载荷绑定规则 retain 得到独立值，不消耗错误值（next/00 §5.3）。原“`own` 移动装入、自动析构”“载荷绑定双态”“载荷槽清零（F4）”三条随 `heap T` 载荷一并删除（2026-10-25）。
+- **错误值的特征归属**（2026-10-25）：不含节点变体（`parent` 或字符串字段）的具名错误是 `TrivialCopy`（16B 按位值）；含节点变体的具名错误与 `AnyError`（可能承载节点）是 `UniqueMove`——赋值即移交，`raise err` 再抛、`own parent` 解包、`into_parent` 均按移交处理（§2.4）。
 
 ### 2.4 具名错误 parent 链（2026-10-22 落地）
 
@@ -87,8 +93,8 @@ pub error IoError {
 1. **声明规则（`E0218_ERROR_PARENT_CHAIN_VIOLATION`，新立）**：变体至多一个名为 `parent` 的字段；`parent` 类型必须是 `AnyError` 或具名 `error`（字段名写死 `parent`，别的名字不成链、不享受节点布局）；兄弟标量超 8B 仍归 `E0217`；`parent` 缺 `own` 归 `E0211`；`parent: str` 归类型错误 + `E0203`。
 2. **所有权三条**：(a) `raise` 的 `parent:` 实参必须 `own`，移交后源绑定置 $\texttt{Moved}$；(b) `own parent` 解包（`if err is Rejected { reason, own parent }`；具名字段变体只能用字段模式解构，2026-10-25 D4）**消耗整枚外层错误**——外层兄弟标量随其析构，禁止「掏空 parent 留下活外层」（与 core/02 §3.3 结构性活位置禁令同一条）；(c) `drop_payload_fn` 对 parent 变体沿链递归析构（实现为迭代：沿 parent 指针逐层释放，防深链爆栈）。
 3. **`into_parent(own self) -> AnyError`**（编译器合成方法族新增）：**拆链的唯一合法通道**——消费外层错误，把节点内 16B parent 原样移进返回寄存器并释放节点壳（零额外指令），供中间层「拆掉自己这层壳、透传原因」（链可缩短，不单调增长）。只读看一层用 `is` 借用匹配；只读按值返回 parent 会复制载荷指针成双所有者，**不提供**。由编译器合成是因为节点布局为编译器私有知识，用户代码无合法途径进入节点。
-4. **`format()`**：沿链从外到内打印每层变体名 + 标量；空槽按「载荷已取」渲染（§2.3）；文案细节留 C4 实现时定。`ErrorTrace` 回归时与 parent 链在 `format()` 汇合打印，两者正交（附录 B）。
-5. **effect**：节点分配只发生在显式 `raise ... parent:` 一次，`AllocNative` 按推导事实出现在该 `raise` 的推导集，不进签名（§5.1 兼容）。
+4. **`format()`**（2026-10-25 E3 改写）：沿链从外到内逐层输出该层的 `message()`，以 `": "` 连接（如 `下单失败: 连接超时`）；不可覆写。`ErrorTrace` 回归时由 `format_with_trace` 追加轨迹，与 parent 链正交（附录 B）。
+5. **effect**：节点分配只发生在构造节点变体的 `raise`（带 `parent:` 或字符串字段）一次，`AllocNative` 按推导事实出现在该 `raise` 的推导集，不进签名（§5.1 兼容）。
 6. ~~**GC 衔接（I2）**~~ **删除（2026-10-25）**：载荷限定平凡值后，错误类型（含 `parent` 链）不含托管引用，不满足 `GcTrace`。
 
 ---
@@ -114,7 +120,7 @@ pub fn authenticate(store: UserStore, token: String) -> Session ! (AuthError | A
 
 // 顶层：全截断签名，catch 中按粒度分层处理
 pub fn login_handler(store: UserStore, token: String) -> i64! {
-    val session: Session = authenticate(store, own token) catch err {
+    val session: Session = authenticate(store, token) catch err {   // authenticate 只读借用 token（2026-10-25 修正：原写 own token 与其形参不符）
         // 1. 精确匹配显式业务错误
         if err is AuthError.InvalidCredentials || err is AuthError.TokenExpired {
             return 401
@@ -226,7 +232,7 @@ fn health(host: str) -> i64! {            // AnyError 截断
 }
 
 // ❌ 反例 1：载荷 > 8B（E0217）
-pub error Bad1 { Context { msg: String } }      // 拒：String 不是平凡值（且 16B > 8B）
+pub error Bad1 { Context { buf: Vec<u8> } }     // 拒：Vec 不是平凡值，也不是可进节点的字符串字段
 
 // ❌ 反例 2：视图入载荷（E0203 错误变体）
 pub error Bad2 { Failed { snippet: str } }      // 拒：str 是栈绑定视图，冒泡后悬垂
@@ -276,6 +282,23 @@ raise OrderError.Rejected { reason: 1, parent: err }              // 拒：paren
 
 // ❌ 反例 8：parent 声明违规（E0218）
 pub error Bad3 { Failed { parent: str } }                         // 拒：parent 必须是 error/AnyError
+
+// ✅ 正例：字符串字段与可读文案（2026-10-25 E2 / E3）
+pub error ConfigError {
+    Missing { key: String } = "缺少配置项"
+    BadPort(i64) = "端口无效"
+}
+impl ConfigError {
+    pub fn message(self) -> String {
+        match self {
+            ConfigError.Missing { key } -> "缺少配置项：" + key
+            ConfigError.BadPort(p) -> "端口无效：" + p.to_string()
+        }
+    }
+}
+fn load(key: String) -> i64 ! ConfigError {
+    raise ConfigError.Missing { key: key }                         // 节点分配一次
+}
 
 // ✅ 正例：解包载荷后原样 re-raise（载荷是平凡值，没有所有权状态）
 res catch err {

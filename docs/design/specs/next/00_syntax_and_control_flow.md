@@ -31,7 +31,7 @@
 
 每个 Jenny 逻辑模块由同目录 `<mod>.jni`（文学化蓝图，顶层为原生 Markdown，形式化代码分 ```` ```jenny_decl ```` 声明区与 ```` ```jenny_test ```` 测试区）与 `<mod>.jn`（实现）双平面构成；双平面公理、盲测剥离与 ABI 哈希不变量见 [`../mvp/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md)，本卷不重复。源码编码 UTF-8。
 
-### 1.2 保留关键字全集（共 52 个，S1-PATCH-7 落地；2026-10-24 `c` / `weak` 降为上下文关键字）
+### 1.2 保留关键字全集（共 49 个，S1-PATCH-7 落地；2026-10-24 `c` / `weak`、2026-10-25 `some` / `ok` / `err` 降为上下文关键字）
 
 | 类别 | 关键字 |
 | :--- | :--- |
@@ -40,7 +40,7 @@
 | 函数与霍尔契约（8） | `fn` `iter` `mask` `requires` `ensures` `invariant` `old` `result` |
 | 三态参数与绑定（7） | `val` `var` `mut` `own` `self` `Self` `in` |
 | 控制流、错误与边界（16） | `if` `else` `match` `is` `guard` `for` `while` `return` `raise` `catch` `yield` `break` `continue` `test` `uncheck` `try` |
-| 字面量与内建名（8） | `true` `false` `null` `some` `ok` `err` `void` `never` |
+| 字面量与内建名（5） | `true` `false` `null` `void` `never` |
 
 > **计数裁定脚注（S1-GAP-7）**：旧形式化规范 §1.2 正文声称"共 42 个"，表内实列 53 个，自相矛盾。本卷裁定链：旧表 53 − `move`（S1-PATCH-7：文法零使用，移出保留字表）− `effects`（effect 推导制删除签名子句，见 §2.2 脚注）− `none`（MVP 各卷已统一为 `null`，见下）＋ `null`（MVP 现行空值字面量，旧表遗漏）＋ `catch`（旧 05 卷长期使用，旧表遗漏）＋ `uncheck`（M0 新增免检围栏）＋ `weak`（类型表达式产生式长期使用，旧表遗漏）= **54**；2026-10-24 命名统一提案 − `c` − `weak`（降为上下文关键字，见下）= **52**。其中 **`try` 为保留待用**：旧优先级表将其列为一元前缀但全规范无任何产生式与语义定义，本卷不为其补产生式，去留见附录 B`【待裁定】`。
 > **`null` / `none` 裁定脚注**：原设计以 `some(v)` / `none` 配对表示可空；MVP core/01 §6、core/02 §2.4、surface/03 一致使用 `null`（如 `guard p != null else { ... }`），改写理由是空位优化下 `0x0` 字面量语义更直接。本卷以 MVP 为准：`null` 为唯一空值字面量，`some(v)` 保留为构造/模式形式。MVP core/01 §8 例证中的大写 `Some(v)` 统一为小写 `some(v)`（与关键字表一致）。
@@ -51,6 +51,7 @@
 - **创建、释放与构造**（2026-10-24 拍板，S4 落地）：`new`（其后紧跟 `NewHead` 首词，或紧跟 `(` 且配对 `)` 之后紧跟 `NewHead` 首词时生效，前瞻不跨语句终结）；`stack`（仅作 `new` 类型头）；`drop`（仅在语句开头、后随表达式起始记号且不是 `(` 时生效）；`fill`（仅 `InitList` 中的 `fill:`）；
 - **构造器参数**：`weak`（仅 `gc(weak)` / `shared(..., weak)`）、`readonly` `mutex` `rwlock` `atomic`（仅 `shared(...)`）；`borrow(mut)` 中的 `mut` 仍是保留字；
 - **其他**：`c`（仅 `import c "..." as X`）、`to`（`delegate ... to`）、`copy`（闭包捕获）、`dsl` / `expr`（`@spin` 之后）、`await`（`.await` 后缀）、`async`（仅 `fn` 之前，deferred，2026-10-25）、`static`（仅顶层声明开头，含属性之后，2026-10-25）。
+- **结果与可空构造**（2026-10-25，[错误类型补充提案](../../../plan/error_type_refinements_proposal.md) E1）：`some` / `ok` / `err` 只在模式位置与构造表达式位置（其后紧跟 `(`）是终结符；其余位置是普通标识符，可作变量、`catch` 绑定（`catch err { … }`）、字段与参数名。
 
 **deferred 关键字**（00 推演 🟡-9）：表中 `iter`、`yield`（§7）、`dyn`、`delegate`（next/01）、`try`（附录 B.2 第 1 条）已保留但为 deferred，MVP 编译器遇到即报 `E0109`。
 
@@ -493,7 +494,7 @@ AttrArg         = Literal | Ident ;
 (* ==================== A.2 类型与契约声明 ==================== *)
 Visibility      = "pub" | "pkg" ;
 ErrorDecl       = [ Visibility ] , "error" , Ident , "{" , ErrorVariant , { ( "," | "\n" ) , ErrorVariant } , [ "," ] , "}" ;
-ErrorVariant    = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
+ErrorVariant    = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] , [ "=" , StringLit ] ;   (* 变体文案，message() 的默认来源（2026-10-25 E3） *)
 EnumDecl        = [ Visibility ] , "enum" , Ident , [ TypeParams ] , "{" , EnumVariant , { ( "," | "\n" ) , EnumVariant } , [ "," ] , "}" ;
 EnumVariant     = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
 StructDecl      = [ AttributeList ] , [ Visibility ] , "struct" , Ident , [ TypeParams ] , "{" ,
@@ -701,7 +702,7 @@ Brand           = "'" , Ident ;                                       (* Arena �
 | PATCH | 落点 | 内容 |
 | :--- | :--- | :--- |
 | S1-PATCH-5 | §6.1 脚注 | `gc fn` 裸捕获 = 托管句柄拷贝捕获的显式重载裁定 |
-| S1-PATCH-7 | §1.2 | 关键字全集统一为 54 个（裁定链见脚注；2026-10-24 命名统一降 `c` / `weak` 后为 52 个） |
+| S1-PATCH-7 | §1.2 | 关键字全集统一为 54 个（裁定链见脚注；2026-10-24 命名统一降 `c` / `weak` 后为 52 个）；2026-10-25 降 `some` / `ok` / `err` 后为 49 |
 | S1-PATCH-10 | §7 | `iter fn` = 原位展开语法构造（非值），五问闭环 |
 | S1-PATCH-11 | §8.3 | `map`/`filter` 急切 + 惰性流归 `iter fn` 管道 |
 | S1-PATCH-12 | §6.1 脚注 | `[copy v]` 要求 `TrivialCopy ∨ SharedValue`（对齐 MVP） |
@@ -719,7 +720,7 @@ Brand           = "'" , Ident ;                                       (* Arena �
 4. ~~ASI 规则②的 `<...>` 与小于号词法不可区分~~ **已裁定（2026-10-21）**：规则②删去 `<...>`，泛型跨行靠逗号续行，词法只跟踪 `(`/`[` 深度——§1.4 已修订；
 5. **多行字符串语法**（C1.2 检出）：全规范未定义。候选方向：① 不支持（现状）；② 反引号模板串；③ 三引号串。涉及 Token 经济学实测，随 vNext 推演裁定；
 6. ~~**EBNF 产生式缺口族**~~ **部分裁定（2026-10-25，[文法缺口提案](../../../plan/grammar_gaps_proposal.md)）**：`AttributeList` 已补产生式并由 next/09 登记属性（G4）；表达式位置类型实参裁定为不支持（G5）；`DslRule` 仍无产生式（`@spin dsl` 体按原文捕获），保留待裁定。
-7. **模式/表达式消歧规则的规范追认**（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；构造表达式在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块；2026-10-25 S4 起覆盖全部构造形态：点分路径记录字面量、类型构造、数组构造、`new … { … }`，需要构造时加括号）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；
+7. **模式/表达式消歧规则的规范追认**（2026-10-25 部分追认：`some` / `ok` / `err` 已降为上下文关键字，见 §1.2，[错误类型补充提案](../../../plan/error_type_refinements_proposal.md) E1；构造表达式在条件位置抑制等其余条目仍待追认）（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；构造表达式在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块；2026-10-25 S4 起覆盖全部构造形态：点分路径记录字面量、类型构造、数组构造、`new … { … }`，需要构造时加括号）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；
 8. ~~**蓝图测试的"失败即 panic 解包"惯用法载体**~~ **已裁定（2026-10-25，G8）**：不提供后缀 `!`；蓝图测试用 `表达式 => 期望值` / `=> err(E)` 断言（附录 A `BlueprintTest`）。
 9. ~~**枚举变体记录载荷的尾逗号宽容度**~~ **已裁定（2026-10-25，G9）**：结构体成员、枚举 / 错误变体、变体记录载荷统一为逗号或换行分隔、允许尾逗号。
 10. ~~**`static` 声明无产生式**~~ **已裁定（2026-10-25，G3）**：附录 A 补 `StaticDecl`，见 §2.4。
