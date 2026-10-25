@@ -142,6 +142,7 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 | SI-12 🟠 | 标准容器 Send / Sync 须按元素归纳，未点名 | P1 | 未修 | 1A |
 | SI-13 🟡 | `CancelToken`、`CompletionSender` / `CompletionFuture` 特征与 Send 未写；通道 `send` 被列为 `E0704` 执行点，但 next/02 没有给出通道类型与 `send` 签名（2026-10-25 补记） | P3 | 未修 | — |
 | SI-14 🟡 | 泛型形参定义处特征判定；`Send` 作约束的文法与语义 | P1 / T | 未修 | = 01/🟠-4；约束落点随 1A |
+| SI-15 🟠 | `fiber.scope` 的 `spawn_parallel` / `spawn_local` 收 `heap fn() -> void` / `fn() -> void`，子任务没有错误通道，与 next/02 §4 规则 6“`join_all` 抛出首个错误”矛盾；`SyncContext.spawn_parallel(own fiber: Fiber<void ! AnyError>)` 的子任务错误去向（join API）也未定义（2026-10-25 起草 1A 时发现） | P3 | 未修 | 子任务错误回传设计；决定 `AnyError` 跨线程判定（1A Q2）的落地机制 |
 
 ## B. 规范一致性审计（2026-10-24）未处置项
 
