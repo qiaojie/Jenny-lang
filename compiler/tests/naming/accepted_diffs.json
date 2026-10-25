@@ -92,6 +92,10 @@
   {
    "diff": "docs/design/next/specs/06_domain_boundary.md#3：多出位点 L156 raw(CBuf)",
    "reason": "`*raw T` 在旧文法中无分支（基线解析失败）；迁移为 `raw T` 后可解析，补出 `raw(CBuf)` 位点"
+  },
+  {
+   "diff": "docs/design/next/specs/08_diagnostics_registry.md：基线中没有该文件",
+   "reason": "表面统一 S2 新增诊断码注册表卷（无 jenny 代码围栏，导出为空），不属命名迁移面"
   }
  ]
 }

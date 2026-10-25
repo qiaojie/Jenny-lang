@@ -5,6 +5,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
+import { checkRegistry, syncRegistry, REGISTRY_GEN_REL } from "./diagnostics/registry_sync.ts";
 import { extractSegments, type CodeSegment } from "./frontend/fence_extractor.ts";
 import { lex } from "./frontend/lexer.ts";
 import { parseTokens, type ParseDiagnostic } from "./frontend/rd_parser.ts";
@@ -22,6 +23,9 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
                                     语法表 / GRAMMAR_CHECKLIST / syntax 注册表（幂等）
   node src/jenny.ts grammar-check   四方一致性校验（EBNF ↔ 关键字表 ↔ 优先级表 ↔ 生成物）
                                     + 注册表 covers 交叉校验；漂移或缺失即非零退出
+  node src/jenny.ts diag-sync       解析诊断码注册表（next/08），重新生成 registry.gen.ts（幂等）
+  node src/jenny.ts diag-check      注册表自洽 + 生成物一致 + 编译器全名已登记 +
+                                    规范正文的码与全名和注册表一致；问题即非零退出
   node src/jenny.ts parse <file>    解析单个 .jn / .jni（jenny_decl/jenny_test 双区），
                                     打印 AST 摘要与诊断；--ai-json 输出机器可读 JSON；
                                     默认启用 deferred 门禁（E0109），--allow-vnext 旁路
@@ -335,6 +339,21 @@ async function main(argv: string[]): Promise<number> {
       }
       console.error(`grammar-check：发现 ${problems.length} 处问题：`);
       for (const p of problems) console.error(`\n✗ ${p}`);
+      return 1;
+    }
+    case "diag-sync": {
+      const { written } = syncRegistry(root);
+      console.log(written ? `diag-sync：已生成 ${REGISTRY_GEN_REL}` : "diag-sync：生成物已是最新，无写入（幂等）。");
+      return 0;
+    }
+    case "diag-check": {
+      const { ok, problems, reg } = checkRegistry(root);
+      if (ok) {
+        console.log(`diag-check：注册表 ${reg.diagnostics.length} 码 / ${reg.aliases.length} 别名 / ${reg.panics.length} panic 名，生成物、编译器与规范引用一致。`);
+        return 0;
+      }
+      console.error(`diag-check：发现 ${problems.length} 处问题：`);
+      for (const p of problems) console.error(`✗ ${p}`);
       return 1;
     }
     case "parse":

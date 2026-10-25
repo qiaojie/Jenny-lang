@@ -27,6 +27,8 @@
 | [02_modules_and_blueprint.md](./surface/02_modules_and_blueprint.md) | `.jni`/`.jn` 双平面、契约与两阶段验证、`allow_effects`、盲测隔离 |
 | [03_stdlib_surface.md](./surface/03_stdlib_surface.md) | `heap T` 创建/释放、Vec/String/Option/Result 最小 API 表面、`SlotBuf<T>` 槽位通道 |
 
+全语言诊断码（含 MVP）统一登记于 [`../../next/specs/08_diagnostics_registry.md`](../../next/specs/08_diagnostics_registry.md)，各卷只写判定规则。
+
 ## deferred 总清单
 
 见 [MVP 计划 §3.2](../../../plan/mvp_minimal_verifiable_plan.md)；各卷附录 A/B 记录回归时的衔接承诺。

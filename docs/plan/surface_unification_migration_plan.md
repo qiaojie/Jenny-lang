@@ -1,6 +1,6 @@
 # 语言表面统一：合并迁移切片计划
 
-> **状态**：**已确认；S1 准出**（2026-10-25：首轮第 5 项不成立，S-2 用户裁定选 (a)，提案 v3.1 修订后复推第 2、5 项成立，见 [`../tests/2026-10-25_surface_unification_l0_dry_run.md`](../tests/2026-10-25_surface_unification_l0_dry_run.md) §5）。下一步 S2。四份提案 v3 已通过实施闸口（用户 2026-10-25 “我复核完了，可以开始写合并迁移计划”）；§8 Q1–Q4 用户 2026-10-25 “按建议开始”。
+> **状态**：**已确认；S1 准出**（2026-10-25：首轮第 5 项不成立，S-2 用户裁定选 (a)，提案 v3.1 修订后复推第 2、5 项成立，见 [`../tests/2026-10-25_surface_unification_l0_dry_run.md`](../tests/2026-10-25_surface_unification_l0_dry_run.md) §5）。S2 已落地（诊断码注册表 next/08，`diag-sync` / `diag-check`）；下一步 S3。四份提案 v3 已通过实施闸口（用户 2026-10-25 “我复核完了，可以开始写合并迁移计划”）；§8 Q1–Q4 用户 2026-10-25 “按建议开始”。
 > **上游**：[`./dot_path_unification_proposal.md`](./dot_path_unification_proposal.md)、[`./new_expression_proposal.md`](./new_expression_proposal.md)、[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md)、[`./drop_statement_proposal.md`](./drop_statement_proposal.md)（均 v3）；修订计划 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md)（D10 注册表、§4 联合正反例、§5 第 5 条）。
 > **先例**：命名统一 N1–N3（[`./naming_n1_type_term_baseline.md`](./naming_n1_type_term_baseline.md)、[`./naming_n2_migration_plan.md`](./naming_n2_migration_plan.md)）——拼写无关基线 → 旧解析器定位改写 → 切换编译器 → 结构差分。
 > **范围外**（沿用 2026-10-24 用户裁定）：`library/std/`、`README.md`、`ROADMAP.md`、`docs/design/archive/`、`docs/design/next/tests/` 推演报告与全部历史日志 / 计划；N3 指标（TCR 等）实测继续暂缓。
@@ -90,6 +90,8 @@
 ### 3.4 准出
 
 `diag-check` 退出 0；全量套件、`grammar-check`、seed_10 20/20 不变；审计脚本 D2 未登记码 0 条。S2 只登记，不改任何诊断的行为。
+
+**结果（2026-10-25）**：注册表 77 码（现行 31 / 已分配 24 / vnext 15 / 预留 3 / 退役 3 / 待重定 1）、5 个别名（变体 2、退役 3）、4 个 panic 名；新增 `tests/diagnostics`（13 项）；审计 D2 33 → 0。与 §3.3 暂定表的差异：E0224 由 S1 新增；`E0219` 改名 `DROP_HOOK_CONSUMES_SELF`；其余码号按暂定表定稿。E0105 在编译器中按文件种类用两个变体名，注册表以 `E0105_PARSE_ERROR` 为全名并登记两个变体。
 
 ## 4. S3：拼写无关基线
 

@@ -1,0 +1,125 @@
+// ============================================================================
+// 诊断码注册表自检（表面统一 S2）：node tests/diagnostics/run_tests.ts
+// 正例：注册表解析统计、生成物一致、编译器与规范引用全部登记；
+// 反例：篡改注册表 / 编译器样本 / 规范样本 → 必须检出并点名。
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { repoRoot } from "../../src/grammar/ebnf_sync.ts";
+import {
+  checkRegistry,
+  generateRegistryTs,
+  loadCompilerSources,
+  loadSpecDocs,
+  parseRegistry,
+  scanCompilerSources,
+  scanSpecDocs,
+  REGISTRY_DOC_REL,
+} from "../../src/diagnostics/registry_sync.ts";
+import { DIAGNOSTICS, VARIANT_NAMES } from "../../src/diagnostics/registry.gen.ts";
+
+const root = repoRoot();
+const doc = readFileSync(join(root, REGISTRY_DOC_REL), "utf8");
+const reg = parseRegistry(doc);
+let passed = 0;
+function test(name: string, fn: () => void): void {
+  fn();
+  passed += 1;
+  console.log(`ok ${passed} - ${name}`);
+}
+
+/** 把注册表中的一行替换掉，返回解析违规 */
+function tamper(from: string, to: string): readonly string[] {
+  assert.ok(doc.includes(from), `样本行不存在：${from}`);
+  return parseRegistry(doc.replace(from, to)).violations;
+}
+
+// ---- 正例 -------------------------------------------------------------------
+test("注册表自洽、无违规", () => {
+  assert.deepEqual(reg.violations, []);
+});
+
+test("统计：77 码（退役 3），5 别名，4 panic 名", () => {
+  assert.equal(reg.diagnostics.length, 77);
+  assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
+  assert.equal(reg.aliases.length, 5);
+  assert.equal(reg.panics.length, 4);
+});
+
+test("生成物与注册表一致，且可被编译器导入", () => {
+  assert.equal(readFileSync(join(root, "compiler/src/diagnostics/registry.gen.ts"), "utf8"), generateRegistryTs(reg));
+  assert.equal(DIAGNOSTICS.length, 77);
+  assert.equal(VARIANT_NAMES.E0105_JN_PARSE_ERROR, "E0105");
+});
+
+test("编译器全部全名已登记（现有 18 个名字全覆盖）", () => {
+  const files = loadCompilerSources(root);
+  assert.deepEqual(scanCompilerSources(files, reg), []);
+  const used = new Set(files.flatMap((f) => [...f.text.matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)].map((m) => m[1])));
+  assert.equal(used.size, 18);
+});
+
+test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录）", () => {
+  const docs = loadSpecDocs(root);
+  assert.ok(docs.some((d) => d.path.startsWith("docs/design/mvp/specs/")));
+  assert.ok(docs.some((d) => d.path.startsWith("docs/design/next/specs/")));
+  assert.ok(!docs.some((d) => d.path === REGISTRY_DOC_REL), "注册表自身不参与扫描");
+  assert.deepEqual(scanSpecDocs(docs, reg), []);
+});
+
+test("diag-check 全量通过", () => {
+  const r = checkRegistry(root);
+  assert.deepEqual(r.problems, []);
+});
+
+// ---- 反例：注册表 -------------------------------------------------------------
+const ROW_E0201 = "| `E0201` | `E0201_USE_AFTER_OWN` | E | 现行 |";
+
+test("码号重复 → 检出", () => {
+  const v = tamper(ROW_E0201, "| `E0202` | `E0202_USE_AFTER_OWN` | E | 现行 |");
+  assert.ok(v.some((x) => x.includes("码号重复：E0202")), v.join("\n"));
+});
+
+test("全名前缀与码号不符 → 检出", () => {
+  const v = tamper(ROW_E0201, "| `E0201` | `E0299_USE_AFTER_OWN` | E | 现行 |");
+  assert.ok(v.some((x) => x.includes("E0201 全名须为")), v.join("\n"));
+});
+
+test("级别与前缀不符、状态非法 → 检出", () => {
+  assert.ok(tamper(ROW_E0201, "| `E0201` | `E0201_USE_AFTER_OWN` | W | 现行 |").some((x) => x.includes("级别 W 与码号前缀不符")));
+  assert.ok(tamper(ROW_E0201, "| `E0201` | `E0201_USE_AFTER_OWN` | E | 已实现 |").some((x) => x.includes("状态非法")));
+});
+
+test("退役码仍带全名 → 检出", () => {
+  const v = tamper("| `E0503` | — | E | 退役 |", "| `E0503` | `E0503_OLD` | E | 退役 |");
+  assert.ok(v.some((x) => x.includes("E0503 已退役")), v.join("\n"));
+});
+
+test("别名指向未登记的码 → 检出", () => {
+  const v = tamper("| `E0105_JN_PARSE_ERROR` | `E0105` |", "| `E0199_JN_PARSE_ERROR` | `E0199` |");
+  assert.ok(v.some((x) => x.includes("所属码 E0199 未在 §2 登记")), v.join("\n"));
+});
+
+// ---- 反例：编译器与规范样本 -----------------------------------------------------
+test("编译器使用未登记名 / 退役名 → 检出并点名", () => {
+  const out = scanCompilerSources(
+    [{ path: "x.ts", text: 'const a = "E0201_USE_AFTER_MOVE";\nconst b = "E0209_ARENA_PTR_ESCAPE";\nconst c = "E0105_JN_PARSE_ERROR";' }],
+    reg,
+  );
+  assert.deepEqual(out, ["x.ts:1 编译器诊断名未登记 E0201_USE_AFTER_MOVE", "x.ts:2 编译器使用退役名 E0209_ARENA_PTR_ESCAPE"]);
+});
+
+test("规范引用未登记码 / 全名不符 → 检出；退役名与裸码放行", () => {
+  const out = scanSpecDocs(
+    [{
+      path: "s.md",
+      text: "见 `E0299`。\n违者 `E0201_USE_AFTER_MOVE`。\n旧名 `E0202_ARENA_INVALIDATION` 已废止，现行 `E0202`。\n`W0301_BOXED_OPTION_SUSPECT`",
+    }],
+    reg,
+  );
+  assert.deepEqual(out, ["s.md:1 码未登记 E0299", "s.md:2 全名与注册表不符 E0201_USE_AFTER_MOVE（登记为 E0201_USE_AFTER_OWN）"]);
+});
+
+console.log(`\n${passed} 项全部通过`);

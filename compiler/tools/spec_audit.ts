@@ -4,7 +4,7 @@
 // 依据：docs/plan/spec_consistency_audit_plan.md §2。只读，不改规范。
 // 运行：node tools/spec_audit.ts [--json]   （cwd = compiler/）
 //   D1 交叉引用：卷限定的 §x.y 引用是否命中目标卷标题；仓库内相对链接是否存在
-//   D2 诊断码：同码多名、只有裸码无全名、编译器实现码在规范中无定义
+//   D2 诊断码：以注册表 next/08 为真值源——注册表自洽、规范与编译器引用的码和全名均已登记且一致
 //   D3 示例代码：jenny 围栏解析诊断数；干净段再跑语义检查与良构检查
 //   D4 残留：已删除 / 已改判机制关键词命中行（人工判定是否历史语境）
 //   D5 未决项：🔬 / 待拍板 / 待裁定 行，标出“已解决/已拍板”同行仍挂标记者
@@ -18,6 +18,7 @@ import { extractSegments } from "../src/frontend/fence_extractor.ts";
 import { lex } from "../src/frontend/lexer.ts";
 import { parseTokens } from "../src/frontend/rd_parser.ts";
 import { checkModule, blocksSema } from "../src/sema/check.ts";
+import { loadRegistry, referenceProblems } from "../src/diagnostics/registry_sync.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -108,53 +109,15 @@ function d1(docs: readonly Doc[]): Finding[] {
 // D2 诊断码
 // ---------------------------------------------------------------------------
 
-function d2(docs: readonly Doc[]): Finding[] {
-  const out: Finding[] = [];
-  const names = new Map<string, Map<string, string[]>>(); // code → fullName → files
-  const bare = new Map<string, string[]>();
-  for (const d of docs) {
-    d.lines.forEach((l, i) => {
-      for (const m of l.matchAll(/\b([EW]\d{4})(_[A-Z][A-Z0-9_]*)?/g)) {
-        const at = `${d.key}:${i + 1}`;
-        if (m[2] !== undefined) {
-          const full = m[1] + m[2];
-          const byName = names.get(m[1]) ?? new Map<string, string[]>();
-          byName.set(full, [...(byName.get(full) ?? []), at]);
-          names.set(m[1], byName);
-        } else {
-          bare.set(m[1], [...(bare.get(m[1]) ?? []), at]);
-        }
-      }
-    });
-  }
-  for (const [code, byName] of names) {
-    if (byName.size > 1) {
-      out.push({
-        dim: "D2", file: "-", line: 0, what: `同码多名 ${code}`,
-        text: [...byName].map(([n, at]) => `${n} @${at.slice(0, 3).join(",")}${at.length > 3 ? "…" : ""}`).join(" | "),
-      });
-    }
-  }
-  for (const [code, at] of bare) {
-    if (!names.has(code)) out.push({ dim: "D2", file: "-", line: 0, what: `只有裸码、无全名定义 ${code}`, text: at.slice(0, 6).join(",") });
-  }
-  // 编译器实现码 ↔ 规范
-  const srcCodes = new Set<string>();
-  const walk = (dir: string) => {
-    for (const f of readdirSync(dir, { withFileTypes: true })) {
-      const p = join(dir, f.name);
-      if (f.isDirectory()) walk(p);
-      else if (f.name.endsWith(".ts") && !f.name.endsWith(".spec.ts")) {
-        for (const m of readFileSync(p, "utf8").matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)) srcCodes.add(m[1]);
-      }
-    }
-  };
-  walk(join(root, "compiler", "src"));
-  const specFull = new Set([...names.values()].flatMap((m) => [...m.keys()]));
-  for (const c of [...srcCodes].sort()) {
-    if (!specFull.has(c)) out.push({ dim: "D2", file: "compiler/src", line: 0, what: `编译器码在规范中无同名定义 ${c}`, text: "" });
-  }
-  return out;
+function d2(_docs: readonly Doc[]): Finding[] {
+  // 以诊断码注册表（next/08）为真值源：注册表自洽 + 规范 / 编译器引用一致（与 diag-check 同一实现）
+  const reg = loadRegistry(root);
+  return [...reg.violations, ...referenceProblems(root, reg)].map((what) => {
+    const m = /^(\S+):(\d+) (.*)$/.exec(what);
+    return m
+      ? { dim: "D2", file: m[1], line: Number(m[2]), what: m[3], text: "" }
+      : { dim: "D2", file: "docs/design/next/specs/08_diagnostics_registry.md", line: 0, what, text: "" };
+  });
 }
 
 // ---------------------------------------------------------------------------

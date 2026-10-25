@@ -197,6 +197,7 @@ jenny 围栏 52 段中 37 段解析失败。分类：片段写法（顶层语句
 
 | 批次 | 状态 |
 | :--- | :--- |
+| 第 5 批（部分提前） | 🟠-1 **已完成（2026-10-25，表面统一 S2）**：诊断码注册表 [`../design/next/specs/08_diagnostics_registry.md`](../design/next/specs/08_diagnostics_registry.md) + `diag-sync` / `diag-check`，审计脚本 D2 改读注册表，33 → 0；🟠-2 中 `E0202` / `E0209` 一码多义以“退役名”登记关闭，`E0208` / `E0214` 界定仍归第 4 批；🟠-8、🟠-11 与脚本扩展未做 |
 | 第 1 批 | **已完成（2026-10-24）**，日志 [`../log/2026-10-24_spec_audit_batch1.md`](../log/2026-10-24_spec_audit_batch1.md)。复跑脚本：D1 失效链接 4 → 0，D3 解析失败段 37 → 35；全量测试、`grammar-check`、seed_10 20/20 通过。附带发现：surface/03 缺定长连续缓冲区 API（surface/02 §5 范例 `buf` 无出处），并入第 3 批 |
 | 第 2 批 | 🔴-1 改由路径分隔符统一提案处置（[`../plan/dot_path_unification_proposal.md`](../plan/dot_path_unification_proposal.md)，已拍板，`.` 为唯一分隔符）；其余项排在该提案迁移之后 |
 | 第 3–5 批 | 待拍板 |

@@ -1,0 +1,144 @@
+# 诊断码注册表（MVP 与 vNext 共用，单一真值源）
+
+> **定位**：全语言编译期诊断码与运行期 panic 名的**唯一登记处**（审计 🟠-1，[`../../../tests/2026-10-24_spec_consistency_audit.md`](../../../tests/2026-10-24_spec_consistency_audit.md)；迁移计划 [`../../../plan/surface_unification_migration_plan.md`](../../../plan/surface_unification_migration_plan.md) §3 S2）。与 [`./00_syntax_and_control_flow.md`](./00_syntax_and_control_flow.md) 文法真值源同级，MVP 规范与 vNext 候选规范共用。
+> **规则出处不变**：本卷只登记码号、全名、状态与一句话判定；判定的完整规则仍写在“定义处”所指的规范卷。各卷正文引用码号时可写裸码或全名，全名必须与本卷一致。
+> **机器校验**：`cd compiler && node src/jenny.ts diag-sync` 由 §2–§4 三张表生成 `compiler/src/diagnostics/registry.gen.ts`；`diag-check` 校验：生成物一致；编译器源码出现的每个全名都已登记且未退役；规范正文（`docs/design/mvp/specs/`、`docs/design/next/specs/`）出现的每个码与全名都已登记，全名与本卷一致（或为本卷登记的变体名 / 退役名）。**表格行格式即解析格式**，修改时保持列序。
+
+---
+
+## 1. 码族与状态
+
+**码族**（码号前三位）：
+
+| 码族 | 范围 |
+| :--- | :--- |
+| `E01xx` | 前端：他语言写法与禁用语法门禁、解析错误、蓝图配对、MVP 门禁 |
+| `E02xx` | 所有权、借用、视图、闭包捕获、效果授予、错误载荷 |
+| `E03xx` | 类型良构、定型、名字解析 |
+| `E05xx` | 模块、包、契约差分、FFI 桥接 |
+| `E07xx` | 并发、锁、`.await`、边界证明 |
+| `E09xx` | AI 工程纪律（盲测、反硬编码） |
+| `W0xxx` | 结构化警告，按所属码族编号，不计 `jenny check` 退出码（next/00 §1.7） |
+
+**状态**：
+
+| 状态 | 含义 |
+| :--- | :--- |
+| `现行` | MVP 规范中的规则，当前生效（编译器是否已实现见“判定”列括注） |
+| `vnext` | vNext 候选规范中的规则，随对应特性回归生效 |
+| `已分配` | 已拍板提案中的新诊断，码号已分配，规范与编译器尚未落地（随所注切片落地后改为 `现行` / `vnext`） |
+| `待重定` | 规则已登记但判定条文待重写（不得新增引用） |
+| `预留` | 码号保留，暂无判定条文 |
+| `退役` | 已废止；码号不得复用，正文只能在叙述历史时提及 |
+
+## 2. 编译期诊断
+
+| 码 | 全名 | 级别 | 状态 | 定义处 | 判定 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `E0101` | `E0101_FORBIDDEN_REF_SYNTAX` | E | 现行 | next/00 §1.3 | 出现 `&T` / `&mut T` / `&self` 等引用记号（已实现） |
+| `E0102` | `E0102_FORBIDDEN_LET_BINDING` | E | 现行 | next/00 §1.3 | 出现 `let` / `if let`（已实现） |
+| `E0103` | `E0103_FORBIDDEN_RUST_CAST_AS` | E | 现行 | next/00 §1.3 | 出现 `x as T` 截断转换（已实现） |
+| `E0104` | `E0104_MISSING_FUNCTION_IMPLEMENTATION` | E | 现行 | surface/02 §1 | `.jni` 声明的 `pub fn` / `pkg fn` 在配对 `.jn` 中无函数体（已实现） |
+| `E0105` | `E0105_PARSE_ERROR` | E | 现行 | next/00 附录 A、§1.7 | 词法 / 语法错误，含构造器参数表取值与顺序错误；按文件种类分 `.jn` / `.jni` 两个变体名（§3）（已实现） |
+| `E0106` | `E0106_READONLY_PARAM_MUTATION` | E | 现行 | core/02 §2.1、§4.2 | 经只读形参 / 只读借用绑定修改，或 `mut` 命中已借用位置（已实现直线情形） |
+| `E0107` | `E0107_FORBIDDEN_RUST_OPTION_RESULT` | E | 现行 | next/00 §1.3 | 写出 `Option<T>` / `Result<T, E>` 显式枚举名（已实现） |
+| `E0108` | `E0108_MISSING_ENSURES_FIELD_MUTATION` | E | 现行 | surface/02 §3 | 修改字段的 `pub fn (mut self)` 缺 `ensures`（已实现） |
+| `E0109` | `E0109_DEFERRED_FEATURE_NOT_IN_MVP` | E | 现行 | next/00 附录 A（产生式 tier）、MVP 计划 §3.2 | 使用 MVP 范围外（`vnext`）的构造（已实现） |
+| `E0110` | `E0110_FORBIDDEN_COLONCOLON_PATH` | E | 已分配 | 路径提案 §4（S4 落地） | 使用已删除的 `::` 路径分隔符 |
+| `E0111` | `E0111_FORBIDDEN_FN_STYLE_DROP` | E | 已分配 | drop 提案 §3（S4 落地） | `drop(x)` 函数调用形态（未命中用户函数 `drop`） |
+| `E0201` | `E0201_USE_AFTER_OWN` | E | 现行 | core/02 §3.1 | 使用已 `Moved` 的绑定；循环回边消费循环外变量（已实现） |
+| `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移 |
+| `E0203` | `E0203_VIEW_STRUCT_ESCAPE` | E | 现行 | core/03 §3.1 | 视图驻留于比其 Origin 更长寿的位置 |
+| `E0204` | `E0204_EFFECT_GRANT_VIOLATION` | E | 现行 | core/04 §5.1 | 效果推导集超出模块授予（合并旧 `E0503`） |
+| `E0205` | `E0205_STACK_CLOSURE_ESCAPE` | E | 现行 | core/03 §3.5 | 含借用捕获的栈闭包逃逸（`return`、存入、`fn` 形参被存储） |
+| `E0207` | `E0207_LOCAL_VIEW_RETURN_ESCAPE` | E | 现行 | core/03 §3.3 | 返回 Origin 不满足分层溯源规则的视图 |
+| `E0208` | `E0208_MOVE_OUT_OF_SHARED_GC` | E | vnext | next/03 §9 第 5 条 | 对 `gc T` 内部的 `heap U` 字段执行 `own` 移出（与 `E0214` 覆盖面重叠，界定待审计第 4 批） |
+| `E0211` | `E0211_IMPLICIT_MOVE_FORBIDDEN` | E | 现行 | core/02 §3.1 第 5 条 | `UniqueMove` 值无 `own` 的隐式移动（已实现） |
+| `E0212` | `E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN` | E | 现行 | core/02 §4.6、next/00 §6.1 | 闭包体引用未列入捕获清单的外层变量 |
+| `E0213` | `E0213_FINALIZER_SIDE_EFFECT_FORBIDDEN` | E | 待重定 | core/04 附录 B、next/03 §4 | `drop` / 终结期副作用禁区（禁终结期 `AllocGC` 重入），随并发 / `gc T` 回归重定（next/02 附录 B-5） |
+| `E0214` | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | E | 现行 | core/02 §3.2–§3.3 | 钩子外对结构性活位置单独 `own`（两档文案）（已实现） |
+| `E0215` | `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN` | E | vnext | next/03 §8 | 从 `gc T` 托管对象创建视图 |
+| `E0216` | `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` | E | 现行 | core/02 §2.3 | `heap T` 隐式脱壳传给 `: T` 形参 |
+| `E0217` | `E0217_PAYLOAD_TIER_UNSUPPORTED` | E | 现行 | core/04 §2.2 | 错误载荷超过 Tier-1 的 8B |
+| `E0218` | `E0218_ERROR_PARENT_CHAIN_VIOLATION` | E | 现行 | core/04 §2.4 | 错误变体 `parent` 字段声明违规 |
+| `E0219` | `E0219_DROP_HOOK_CONSUMES_SELF` | E | 已分配 | drop 提案 §2（S5 落地） | 析构钩子体内整体消费或整体覆写 `self` |
+| `E0220` | `E0220_DIRECT_DROP_HOOK_CALL` | E | 已分配 | drop 提案 §3（S5 落地） | 直接调用析构钩子 `x.drop()` |
+| `E0221` | `E0221_DROP_NOTHING_TO_RELEASE` | E | 已分配 | drop 提案 §4（S5 落地） | 对 `TrivialCopy` 值或视图写 `drop` |
+| `E0222` | `E0222_ASYNC_DROP_FORBIDDEN` | E | 已分配 | drop 提案 §6.1（随 `async fn` 文法落地） | 析构钩子为 `async` 或含 `.await` |
+| `E0223` | `E0223_OWN_REPEATED` | E | 已分配 | new 提案 §3.1（S4 落地） | `own` 连续叠用 |
+| `E0224` | `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL` | E | 已分配 | drop 提案 §6.2（随 `fiber.scope` 落地） | `spawn_local` 实参不是闭包字面量 |
+| `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 冗余可空（已实现） |
+| `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |
+| `E0303` | `E0303_BRAND_OUTSIDE_BUMPARENA` | E | 现行 | next/00 §1.7 | 品牌实参不在 `BumpArena<'a>` 位置（已实现） |
+| `E0304` | `E0304_NESTED_REF_CTOR` | E | 已分配 | new 提案 §5.1（S5 落地） | 源码写出的引用构造器直接嵌套 |
+| `E0305` | `E0305_NESTED_REF_CTOR_IN_INSTANTIATION` | E | 已分配 | new 提案 §5.4（C3+ 落地） | 泛型实例化后出现引用构造器直接嵌套，报在实例化点 |
+| `E0306` | `E0306_NEW_REDUNDANT_HEAP_BOX` | E | 已分配 | new 提案 §2.2（S5 落地） | `new heap own p`，`p: heap T` |
+| `E0307` | `E0307_NEW_NOT_CONSTRUCTIBLE` | E | 已分配 | new 提案 §2.3（S5 落地） | `new` 作用于弱引用 / `borrow` / `raw` 类型头 |
+| `E0308` | `E0308_NEW_UNKNOWN_OPTION` | E | 已分配 | new 提案 §3.3（S5 落地） | 未知 `new(...)` 选项或对不接受选项的类型头写选项 |
+| `E0309` | `E0309_NEW_STACK_REQUIRES_FILL_ARRAY` | E | 已分配 | new 提案 §4.1（S5 落地） | `new stack` 操作数不是 `[n]T { fill: v }` |
+| `E0310` | `E0310_NEW_STACK_ELEMENT_NOT_PLAIN` | E | 已分配 | new 提案 §4.1（S5 落地） | `new stack` 元素需要析构或含视图 |
+| `E0311` | `E0311_DECL_TYPE_NOT_VISIBLE` | E | 已分配 | 类型可见提案 §1（S5 落地） | 声明的结果类型不在本行可见 |
+| `E0312` | `E0312_LITERAL_TYPE_UNDETERMINED` | E | 已分配 | 类型可见提案 §2（C3+ 落地） | 字面量无任何类型约束 |
+| `E0313` | `E0313_LITERAL_OUT_OF_RANGE` | E | 已分配 | 类型可见提案 §2.3–§2.4（S5 简单情形） | 字面量超出目标类型范围或不能精确表示 |
+| `E0314` | `E0314_CONSTRUCT_INIT_MISMATCH` | E | 已分配 | 类型可见提案 §3.2（S5 落地） | 构造初始化项与构造头种类不符 |
+| `E0315` | `E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE` | E | 已分配 | 类型可见提案 §3.2（S5 落地） | 构造头不可构造（`str` / `void` 等） |
+| `E0316` | `E0316_NAME_SHADOWS_OUTER_NAME` | E | 已分配 | 路径提案 §3.1（S4 落地） | 内层名字与可见的外层名字同名 |
+| `E0317` | `E0317_DUPLICATE_NAME` | E | 已分配 | 路径提案 §3.1（S4 落地） | 同一作用域内模块 / 类型 / 值声明同名 |
+| `E0318` | `E0318_GENERIC_ARGS_ON_MODULE` | E | 已分配 | 路径提案 §3.2（S4 落地） | 泛型实参附着在模块路径段 |
+| `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
+| `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
+| `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
+| `E0505` | `E0505_UNDECLARED_FFI_IMPORT` | E | 预留 | surface/02 附录 B | FFI 白盒桥接，细则随 FFI 专章回归 |
+| `E0506` | `E0506_IMPL_EFFECT_EXCEEDS_TRAIT` | E | vnext | next/01 §1.4 | 实现方法推导效果集超出 trait 方法效果上限 |
+| `E0507` | `E0507_IMPL_PRECONDITION_STRENGTHENED` | E | vnext | next/01 §1.4 | 实现方法 `requires` 严于 trait 声明 |
+| `E0508` | `E0508_IMPL_POSTCONDITION_WEAKENED` | E | vnext | next/01 §1.4 | 实现方法 `ensures` 未蕴含 trait 声明 |
+| `E0509` | `E0509_SEMVER_BEHAVIORAL_REGRESSION` | E | 预留 | next/01 §1.4、附录 | 行为退化，归宿待裁定（S2-GAP-10） |
+| `E0510` | `E0510_UNDECLARED_RT_INTRINSIC` | E | 预留 | surface/02 附录 B | FFI 白盒桥接，细则随 FFI 专章回归 |
+| `E0701` | `E0701_AWAIT_OUTSIDE_ASYNC` | E | vnext | next/02 §9 | 非 `async fn` 中使用 `.await` |
+| `E0703` | `E0703_REENTRANT_BLOCK_ON` | E | vnext | next/02 §9 | Continuation 内重入 `block_on` |
+| `E0704` | `E0704_CROSS_DOMAIN_SEND` | E | vnext | next/02 §5、§9 | 跨域传递不满足 `Send` 的数据 |
+| `E0705` | `E0705_LOCK_ACROSS_AWAIT` | E | vnext | next/02 §8.1、§9 | 守卫跨 `.await`，或临界区闭包体内 `.await` |
+| `E0706` | `E0706_TLS_BORROW_ACROSS_AWAIT` | E | vnext | next/02 §7.2、§9 | 线程局部借用跨 `.await` |
+| `E0707` | `E0707_REENTRANT_LOCK_ACQUIRE` | E | vnext | next/02 §8.1、§9 | 静态可证的同锁重入 / 读→写升级 |
+| `E0709` | `E0709_MASKED_SYNC_ESCAPE` | E | vnext | next/02 §8.2、§9 | 守卫 / 许可 / 临界区借用逃逸出 `mask [Sync]` 或临界区 |
+| `E0711` | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | E | 现行 | core/04 §5.3 | `uncheck` 围栏内访问未证明在界内 |
+| `E0712` | `E0712_FRAME_VIEW_ACROSS_AWAIT` | E | vnext | next/02 §1.3、§9 | 帧驻留源视图跨 `.await` |
+| `E0905` | `E0905_TEST_LITERAL_OVERFITTING` | E | 现行 | surface/02 §6 | `.jn` 中出现 `jenny_test` 专用字面量 |
+| `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现） |
+| `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |
+| `W0303` | `W0303_NEW_STACK_CONSTANT_LENGTH` | W | 已分配 | new 提案 §4.1（S5 落地） | `new stack` 长度为编译期常量 |
+| `W0708` | `W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER` | W | vnext | next/02 §8.1、§9 | 嵌套加锁未走全序获取且未声明层级 |
+| `W0710` | `W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC` | W | vnext | next/02 §8.2 | `mask [Sync]` 下的外部调用 |
+| `E0209` | — | E | 退役 | next/04 §0（第五轮） | 原 `ARENA_PTR_ESCAPE` / `LOCAL_ARENA_ESCAPE` 静态禁令已废止，码号不复用 |
+| `E0503` | — | E | 退役 | core/04 §5.1 | 已并入 `E0204` |
+| `E0708` | — | E | 退役 | next/02 §9 | 原悬空码号，已实体化为 `W0708` |
+
+## 3. 变体名与退役名
+
+全名之外允许出现在规范或编译器中的名字。变体名与所属码同义，按语境细分；退役名只能出现在叙述历史的正文中，编译器不得使用。
+
+| 名 | 所属码 | 种类 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `E0105_JN_PARSE_ERROR` | `E0105` | 变体 | `.jn` 实现文件的解析错误（编译器 `forbid.ts`） |
+| `E0105_JNI_PARSE_ERROR` | `E0105` | 变体 | `.jni` 蓝图文件的解析错误 |
+| `E0202_ARENA_INVALIDATION` | `E0202` | 退役 | next/04 第五轮废止（`reset()` 移除）；同码现行名为 `VIEW_INVALIDATION` |
+| `E0209_ARENA_PTR_ESCAPE` | `E0209` | 退役 | next/04 第五轮废止 |
+| `E0209_LOCAL_ARENA_ESCAPE` | `E0209` | 退役 | next/04 / next/07 废止（local arena 蒸发） |
+
+## 4. 运行期 panic 名
+
+运行期 panic 为 abort 级、不可 `catch`，不占编译期码号；消息携带逻辑点位与句柄逻辑值（next/05 §3.2）。
+
+| 名 | 状态 | 定义处 | 判定 |
+| :--- | :--- | :--- | :--- |
+| `HANDLE_BORROW_VIOLATION` | vnext | next/05 §2.2、§3.1 | 锁定期 `release` / `invalidate`，或读写冲突借用 |
+| `HANDLE_STALE_RELEASE` | vnext | next/05 §2.2 | 空句柄或 gen 失配的 `release`（S4 随 `invalidate` 更名为下一行） |
+| `HANDLE_STALE_INVALIDATE` | 已分配 | drop 提案 §5.2（S4 落地） | 空句柄或 gen 失配的 `invalidate` |
+| `HANDLE_POOL_DESTROYING` | 已分配 | drop 提案 §5.2.1（S5 落地） | 池销毁期 `new handle` |
+
+## 5. 维护规则
+
+1. **新增码**：先在提案中给诊断名，拍板后在本卷登记（状态 `已分配`），码号取该码族下一个未用号；不得复用退役码号。
+2. **落地**：对应切片落地时把状态改为 `现行` 或 `vnext`，定义处改为规范卷章节。
+3. **退役**：状态改 `退役`、全名改 `—`，原全名移入 §3 作退役名。
+4. **校验**：修改本卷后跑 `diag-sync`，提交前 `diag-check` 必须退出 0。
