@@ -64,7 +64,7 @@
 20. **品牌参数提案采纳——token 式类型染色（候选 C，附录 D.10）**：品牌挂 `BumpArena<'a>` 类型（GhostCell token 式）；`<'a>` 此处为**品牌染色位**（纯名义标签、无型变、无 outlives、无子类型），是 v2.0"严禁 `<'a>`"铁律的**受控例外**（仅限品牌染色位，Rust 式生命周期参数仍禁）；struct 级 `<'a>` 形态维持否决。struct 体内品牌作用域由 `BumpArena<'a>` 字段隐式张开；struct 类型对外携带隐式存在性品牌参数（每返回新鲜）。表达力代价知情接受：独立实例不可同容器共处（GhostCell 固有边界），逃生舱 = 未品牌 `arena T`（16B + 运行期校验）恒在场。**元数据义务（dry-run F-07）**：品牌作为类型实例成分进入泛型单态化元数据与 `.jni` 分离编译元数据（含 `jni_abi_hash`）。
 21. **F-01 铸造规则（健全性阻塞项修复）**：品牌身份 = **每求值新鲜名义常量**（铸造点位 × 实例版本/SSA 到达定义）；词法绑定名降级为诊断显示名；签名品牌参数按**每次调用新鲜实例化**（全称量化语义，`fn parse() -> Document` 读作"返回某个全新 'a"）；CFG 汇合/循环回边处实例不同即保守判不等（误判等 = UB 通道）。dry-run 证伪的"词法铸造（品牌名=绑定名）"措辞正式废止（附录 D.4 第 2 条）。
 22. **F-02 写一次规则并入第 19 条**：品牌宿主的 arena 字段三件套——**不可置空、不可单独销毁、不可单独覆写**（构造后写一次；变更只能整体重建宿主）。第 19 条内部矛盾（覆写合法 vs 同寿前提）消解。
-23. **F-03 参数品牌声明**：`mut a: BumpArena<'a>` 即参数品牌声明（调用处 'a 实例化为实参实例品牌；函数体内 `a.alloc` 产物得品牌 'a；返回值可署 `arena('a) T`）；D.6"品牌取代 arena 场景 L1 from"承诺由此兑现；视图场景 `from` 不动（core/03 §3.3 deferred 维持）。
+23. **F-03 参数品牌声明**：`mut a: BumpArena<'a>` 即参数品牌声明（调用处 'a 实例化为实参实例品牌；函数体内 `new arena(mut a) T { … }` 产物得品牌 'a（原写作 `a.alloc`，2026-10-25 S4 改为 `new` 表达式）；返回值可署 `arena('a) T`）；D.6"品牌取代 arena 场景 L1 from"承诺由此兑现；视图场景 `from` 不动（core/03 §3.3 deferred 维持）。
 24. **F-05 解构切断同寿证明**：品牌宿主**禁止部分解构**——只能整体 `own` 移交（品牌跟随值，控制块地址稳定，移动合法）；提取 arena 字段即宿主重建（写一次规则的推论）。
 25. **F-04 kill 点实例化溯源（现行地面补丁，不依赖品牌提案）**：§4.5 消除规则表补 kill 点条款——溯源单位 = （绑定， 实例版本）而非绑定名；kill 点（重绑定/字段覆写/显式 drop）使被 kill 实例的全部派生消除证明即时失效；CFG 汇合/循环回边保守判不等。
 26. **D.9 瘦指针采纳（随品牌同批）**：品牌字段 8B 存储、加载展宽；第三轮第 11 条修订为"**边界 ABI 恒 16B**；字段存储语境品牌类 8B"——表示 = （类型 × 存储语境） 二元函数（F-08 措辞修复）；瘦元素容器立法（F-06）：**瘦元素容器禁离品牌宿主**（类型级规则：`Vec<arena('a) T>` 等不得作为返回/`own` 出宿主的值类型），显式 `to_fat()` O(n) 转换为逃生舱；"展宽零成本"降格为标量级承诺；收窄 panic 入诊断纪律（F-09，与 arena debug id 联动）；瘦指针一切使用（解引用/比较/哈希/打印）逻辑上先展宽，相等 = obj 地址比较、哈希 = obj 地址哈希（胖瘦一致，F-10）。
@@ -336,21 +336,27 @@ pub fn serve(doc: heap Document) -> str ! ServeError {
 3. 析构安全：`Document` 析构按声明逆序——`index`/`root` 是 `TrivialCopy` 16B 值（无析构体、无隐式解引用），`arena` 字段最后析构触发域销毁（§2）；销毁后残存的胖指针副本若被解引用，由存活标志兜底 panic——**内存安全不依赖字段析构序的正确使用**；
 4. 代价：每次解引用一次存活读（可静态消除处免除，§4.3–§4.5）。
 
-> **热循环优化（可选，第六轮拍板形态）**：`Document` 可按 §4.4 品牌参数染色（`arena: BumpArena<'a>` + `root: arena('a) Node`）——宿主活着则字段解引用免校验（名义匹配 + 同寿三件套）；不加标注则逐次解引用走 §4.1 存活校验，回退安全、无警告无报错（§4.3 子原则 2）。
+> **热循环优化（可选，第六轮拍板形态）**：`Document` 可按 §4.4 品牌参数染色（`arena: BumpArena<'a>` + `root: arena('a) AstNode`）——宿主活着则字段解引用免校验（名义匹配 + 同寿三件套）；不加标注则逐次解引用走 §4.1 存活校验，回退安全、无警告无报错（§4.3 子原则 2）。
 
 **品牌形态（第六轮第 20–24 条拍板）**：
 
 ```jenny
 pub struct Document {
     arena: BumpArena<'a>                 // 品牌作用域由本字段隐式张开；写一次三件套（第 22 条）
-    root: arena('a) Node                 // 瘦存储 8B（第 26 条）；同源性 = 名义匹配
-    index: HashMap<String, arena('a) Node>
+    root: arena('a) AstNode              // 瘦存储 8B（第 26 条）；同源性 = 名义匹配
+    index: HashMap<String, arena('a) AstNode>
+}
+
+// 参数品牌声明（第 23 条）：调用处 'a 实例化为实参的品牌，返回值署同一品牌
+pub fn parse_expr_in(mut arena: BumpArena<'a>, src: str) -> arena('a) AstNode ! ParseError {
+    val node: arena('a) AstNode = new arena(mut arena) AstNode { kind: 1 }
+    return node
 }
 
 pub fn parse_document(src: str) -> Document ! ParseError {
     var arena: BumpArena<'a> = BumpArena<'a>.new(4096)   // 每求值铸造新鲜品牌 'a（第 21 条）
-    val root: arena('a) Node = parse_expr(mut arena, src)?
-    var index: HashMap<String, arena('a) Node> = HashMap.new()
+    val root: arena('a) AstNode = parse_expr_in(mut arena, src)?   // 品牌静态匹配，免收窄校验
+    var index: HashMap<String, arena('a) AstNode> = HashMap.new()
     index.insert(String.from("root"), root)
     return Document { arena: arena, root: root, index: index }  // own 移交句柄入字段，品牌跟随值
 }

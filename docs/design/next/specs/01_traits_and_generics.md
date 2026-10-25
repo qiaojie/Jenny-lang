@@ -1,7 +1,7 @@
 # vNext 规范 · 01：Trait 契约、泛型系统与容器适配（Traits, Generics & Container Adaptation）
 
 > **层级**：vNext 候选规范（deferred 特性回归时的目标文本；节内标注 L0 公理 / L1 表面 / L2 性能）。MVP 准出前编译器不实现本卷任何特性。
-> **验证状态**：誊写自旧 04 卷已过推演主干 + 按 S2 推演 PATCH 清单重写；**纸面推演已完成**（[`../tests/01_traits_dry_run.md`](../tests/01_traits_dry_run.md)，2026-10-22；缺陷销项台账待建，见审计 🟠-11）。
+> **验证状态**：誊写自旧 04 卷已过推演主干 + 按 S2 推演 PATCH 清单重写；**纸面推演已完成**（[`../tests/01_traits_dry_run.md`](../tests/01_traits_dry_run.md)，2026-10-22；缺陷状态见[缺陷销项台账](../tests/defect_ledger.md)）。
 > **誊写来源**：[`../../archive/v2.0/specs/04_traits_and_generics.md`](../../archive/v2.0/specs/04_traits_and_generics.md)（182 行全量）；[`../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md`](../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md)（S2 推演报告）。
 > **已落地 PATCH**：S2-PATCH-1（§2.1）、S2-PATCH-3（§2.1/§2.2）、S2-PATCH-4（§2.3）、S2-PATCH-5（§4.1，`Mutate` 删除已由 MVP effect 新模型消化）、S2-PATCH-6（§3.2）、S2-PATCH-9（§4 整节重写）；改写点①（effect 推导制）贯穿全卷。
 > **旧卷出处映射**：本卷 §1 ← 旧 04 §1（誊写 + 改写点①）；§2 ← 旧 04 §2（S2-PATCH-1/3/4）；§3 ← 旧 04 §3（S2-PATCH-6 + L2 措辞降级）；§4 ← 旧 04 §4（S2-PATCH-5/9 整节重写）。

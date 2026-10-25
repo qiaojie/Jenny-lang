@@ -166,12 +166,15 @@ test("compareSurface 迁移模式：旧 path 落为 chain 报差异；chain → 
 });
 
 // ---- S5：相对 S4 后基线只允许补标注 ------------------------------------------
-test("S5 补标注差分：post_s4 基线冻结；差异恰好等于 accepted_diffs_s5.json；补标注 23 处", () => {
+// S5 落地后语料继续演进，S5 的证据固定为两份冻结快照之间的差分（同 S4 测试）
+test("S5 补标注差分（post_s4 → post_s5 快照）：差异恰好等于 accepted_diffs_s5.json；补标注 23 处", () => {
   const path = join(repoRootDir, "compiler/tests/surface/baseline/post_s4.json");
   assert.equal(createHash("sha256").update(readFileSync(path)).digest("hex"), "5fff750db4289322d341182397172b9f7a6cb0273d9e5f5393d7b0a9ed3d387e", "post_s4 基线不得重生成（tag surface-s4 内容）");
+  const s5path = join(repoRootDir, "compiler/tests/surface/baseline/post_s5.json");
+  assert.equal(createHash("sha256").update(readFileSync(s5path)).digest("hex"), "7540c27cb532ff83a3766303cdc2e73e39e4236b1760ec33e3a82e2321e5224c", "post_s5 基线不得重生成（tag surface-s5 内容）");
   const accepted = (JSON.parse(readFileSync(join(repoRootDir, "compiler/tests/surface/accepted_diffs_s5.json"), "utf8")) as { accepted: { diff: string; reason: string }[] }).accepted;
   assert.ok(accepted.every((a) => a.reason.length > 0));
-  const r = compareAnnotationOnly(JSON.parse(readFileSync(path, "utf8")) as SurfaceExport, exportCorpus());
+  const r = compareAnnotationOnly(JSON.parse(readFileSync(path, "utf8")) as SurfaceExport, JSON.parse(readFileSync(s5path, "utf8")) as SurfaceExport);
   assert.deepEqual(r.diffs, accepted.map((a) => a.diff), r.diffs.join("\n"));
   assert.equal(r.annotated, 23);
 });
