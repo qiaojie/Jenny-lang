@@ -296,7 +296,7 @@ fn coherence(v: Vec<Session>, i: i64) -> void {
 ### 5.2 逃逸警告 + `@safe` 强制申明协议（L0 落锤）
 
 - **逃逸即默认警告**：guard 被 `return` / 存入堆或更长寿结构即触发默认警告（建议码族 `W_xxx_GUARD_ESCAPE`，编号随规范修订定）——这是有意的表达力红利（方案 §8.3）：现行 `E0203`/`E0207` 的硬拒绝变为「运行期检查 + 可观测成本」，非词法借用首次可表示。
-- **消警须标注 + 必填申明文字**：`@safe("guard 寿命受 session 表约束：invalidate 前全部归还")`——**申明文字为必填字符串，空标注不消警**（协议明文）。警告可压、责任不可隐。
+- **消警须标注 + 必填申明文字**：`@safe("guard 寿命受 session 表约束：invalidate 前全部归还")`——**申明文字为必填字符串，空标注报 `E0112`**（2026-10-25 用户确认收紧：原协议为“空标注不消警”，现按 next/09 参数形态不符报错）。警告可压、责任不可隐。
 - **审计聚合**：全部 guard 点位 + 逃逸点位 + 各自安全性申明汇入诊断/审计报告，供两阶段迭代的评审环节消费（方案 §8.6-4）；另设禁 fallback 标注供性能关键区强制静态（与 `uncheck` 反向对偶，方案 §8.3 刹车）。
 
 ```jenny
@@ -305,7 +305,7 @@ fn checkout_ok(h: handle Session) -> borrow Session {
     return h.get() ?? unreachable_empty_pool()     // 标注带必填申明文字 → 消警
 }
 
-@safe                                            // ❌ 空标注：缺少必填申明文字（协议明文“空标注不消警”；next/09 按参数形态不符报 E0112，待确认）
+@safe                                            // ❌ 空标注：缺少必填申明文字，报 E0112（next/09 参数形态不符；2026-10-25 用户确认，比原协议“不消警”更严）
 fn checkout_bad(h: handle Session) -> borrow Session {
     return h.get() ?? unreachable_empty_pool()
 }
