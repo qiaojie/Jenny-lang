@@ -34,7 +34,8 @@ next/02 §5.1 用五路规则判定 `Send` / `Sync`：基例名单、`heap U`、
    - **视图**：`IsView(τ) ⇒ ¬Send(τ) ∧ ¬Sync(τ)`。视图无 retain，离开源所在的帧即悬垂；同域内借给子任务走 `fiber.scope` / `spawn_local` 的既有协议，不损失表达力。
    - **域绑定**：值的有效性依赖其所属堆域里的非原子结构（对象头计数、池、控制块、复合根链表）。内建名单见 3.2 第 3 行，`⇒ ¬Send ∧ ¬Sync`。
    - **外来指针**：`raw U ⇒ ¬Send ∧ ¬Sync`（默认）。显式担保豁免的机制随 FFI 专章（阶段 4）定义。
-3. **`Sync` 的含义**：`Sync(τ)` 指同一个 `τ` 值可以被多个线程**同时只读访问**。Jenny 没有共享引用，`Sync` 只在语言自己让多个线程共享同一个值的位置被要求：`shared(readonly) U` 与 `shared(rwlock) U` 的载荷（3.2 第 7 行）、全局 `static` 常量。`Send` 与 `Sync` 分别判定，互不蕴含。
+3. **`Send` 是许可，不是传递方式**：`Send(τ)` 只回答“`τ` 的值能否交给另一个域”，不规定怎么交。怎么交由执行点的参数模式决定：内建投递入口一律接收 `own`（`spawn_parallel(own fiber)`、`complete_ok(own self, own val: T)`），于是按值的特征走现行 `own` 规则——`UniqueMove` 是所有权移交（发送方绑定置 `Moved`，堆对象本身不搬、不拷贝，只交出指针）；`TrivialCopy` 按位复制；`SharedValue` 是零计数移动（core/02 §1）。发送方想保留一份时，先赋值得到副本（`String` / `shared` 为原子 retain），再 `own` 交出副本。没有隐式深拷贝。
+4. **`Sync` 的含义**：`Sync(τ)` 指同一个 `τ` 值可以被多个线程**同时只读访问**。Jenny 没有共享引用，`Sync` 只在语言自己让多个线程共享同一个值的位置被要求：`shared(readonly) U` 与 `shared(rwlock) U` 的载荷（3.2 第 7 行）、全局 `static` 常量。`Send` 与 `Sync` 分别判定，互不蕴含。
 
 ### 3.2 判定表
 

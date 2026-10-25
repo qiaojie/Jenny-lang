@@ -140,7 +140,7 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 | SI-10 🟡 | 栈胖指针 `dyn Trait` 不在视图清单 | P1 | 未修 | = 01/🟡-3（阶段由 T 改为随 1A 处理） |
 | SI-11 🟡 | `String` Send + Sync 的原子性前提 | P1 | 未修 | = 02/F-15 |
 | SI-12 🟠 | 标准容器 Send / Sync 须按元素归纳，未点名 | P1 | 未修 | 1A |
-| SI-13 🟡 | `CancelToken`、`CompletionSender` / `CompletionFuture` 特征与 Send 未写 | P3 | 未修 | — |
+| SI-13 🟡 | `CancelToken`、`CompletionSender` / `CompletionFuture` 特征与 Send 未写；通道 `send` 被列为 `E0704` 执行点，但 next/02 没有给出通道类型与 `send` 签名（2026-10-25 补记） | P3 | 未修 | — |
 | SI-14 🟡 | 泛型形参定义处特征判定；`Send` 作约束的文法与语义 | P1 / T | 未修 | = 01/🟠-4；约束落点随 1A |
 
 ## B. 规范一致性审计（2026-10-24）未处置项
