@@ -17,10 +17,13 @@ import type {
   Visibility,
 } from "../../frontend/surface_ast.ts";
 import type { SyntaxFeature } from "../feature.ts";
+import { E0110, FIX_E0110 } from "../../frontend/forbid.ts";
 
+/** ModulePath = Ident {"." Ident}（S4）；`::` 报 E0110 后按 `.` 继续 */
 function parseModulePath(p: Parser): string[] {
   const path = [p.expectIdent("模块路径段").value];
-  while (p.at("::") && p.peek(1).kind === "ident") {
+  while ((p.at(".") || p.at("::")) && p.peek(1).kind === "ident") {
+    if (p.at("::")) p.note(E0110, "路径分隔符 `::` 已删除。", FIX_E0110, p.peek().span);
     p.next();
     path.push(p.next().value);
   }
@@ -47,7 +50,8 @@ function parseImport(p: Parser, vis: Visibility | null): TopDecl {
   const path = parseModulePath(p);
   let names: string[] | null = null;
   let end = p.spanOfLast();
-  if (p.at("::") && p.peek(1).value === "{") {
+  if ((p.at(".") || p.at("::")) && p.peek(1).value === "{") {
+    if (p.at("::")) p.note(E0110, "路径分隔符 `::` 已删除。", FIX_E0110, p.peek().span);
     p.next();
     p.next();
     names = [p.expectIdent("导入符号名").value];

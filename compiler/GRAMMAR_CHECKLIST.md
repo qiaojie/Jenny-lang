@@ -1,12 +1,12 @@
 # GRAMMAR_CHECKLIST —— 语法特性实现清单
 
 > **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成；
-> 真值源：`docs/design/next/specs/00_syntax_and_control_flow.md`（sha256 前 12 位: 47cfb659e5dc）。
+> 真值源：`docs/design/next/specs/00_syntax_and_control_flow.md`（sha256 前 12 位: 5d0cf2484c7e）。
 > 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`。
 
-- 产生式总数：**112**（附录 A 全量）
+- 产生式总数：**124**（附录 A 全量）
 - 关键字：**52** 个（§1.2）；运算符优先级：**14** 级（§1.5）
-- vnext（deferred）产生式：`DelegateClause`、`YieldStmt`
+- vnext（deferred）产生式：`DelegateClause`、`YieldStmt`、`NewOption`、`NewHeadRecovery`
 - 状态列回填规则（C1.4 起）：**Lexer** = 词法器表驱动全覆盖（✅ 全部）；
   **Parser** = 产生式已被特性模块 covers 登记且 `tests/parser/coverage_table.ts` 有正例 → ✅
   （A.8 词法元素 Parser 列记 `—`，由 lexer 持有）；其余列保持 ⬜，随 C2+ 切片回填。
@@ -70,6 +70,8 @@
 | `SharedArgs` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `SharedMode` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `TypePath` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `PathHead` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `PathSeg` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `TypeArgList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `TypeArg` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `TypeList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
@@ -88,6 +90,7 @@
 | `LValue` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `GuardStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `ForStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `ForBinding` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `WhileStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `Label` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `ReturnStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
@@ -97,6 +100,7 @@
 | `ContinueStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `MaskStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `UncheckStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `DropStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `ExprStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 
 ## A.6 表达式、模式与闭包
@@ -120,7 +124,11 @@
 | `AddExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `MulExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `UnaryExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `AllocLiteral` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `NewExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `NewOption` | ✅ | vnext | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `NewHead` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `NewHeadRecovery` | ✅ | vnext | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `NewOperand` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `PostfixExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `PostfixOp` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `ArgList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
@@ -129,9 +137,13 @@
 | `PrimaryExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `Literal` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `ArrayLit` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `StructInitExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `FieldInitList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `ConstructExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `ConstructHead` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `ConstructableScalar` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `ArrayHead` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `InitList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `FieldInit` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `PosInit` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `IfExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `MatchExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `MatchArm` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
@@ -166,13 +178,11 @@
 ## 已知留白与白名单（ebnf_sync 内置，附规范出处）
 
 - 保留字 `try` 未在 EBNF 引用（§1.2 脚注：保留待用，附录 B.2 待裁定 1）
-- 保留字 `Self` 未在 EBNF 引用（规范缺口：§1.2 收录但附录 A 未引用（待规范回填））
-- 上下文关键字 / 词法示意字面量（非 §1.2 保留字）：`heap` `gc` `raw` `arena` `handle` `borrow` `shared` `weak` `readonly` `mutex` `rwlock` `atomic` `c` `to` `copy` `dsl` `expr` `await` `e` `E` `n` `t` `r`
+- 上下文关键字 / 词法示意字面量（非 §1.2 保留字）：`heap` `gc` `raw` `arena` `handle` `borrow` `shared` `new` `stack` `drop` `fill` `weak` `readonly` `mutex` `rwlock` `atomic` `c` `to` `copy` `dsl` `expr` `await` `e` `E` `n` `t` `r`
 - `FnHeader` 部分 deferred："iter" 前缀 deferred（产生式尾注）
 - `BaseType` 部分 deferred：heap 以外的 RefCtor / heap dyn / heap fn / dyn 两态 deferred（行内注释）
 - `RefCtor` 部分 deferred：heap 为 MVP，gc/raw/arena/handle/borrow/shared deferred（门禁按构造器判定）
 - `TypeArg` 部分 deferred：Brand 实参 deferred（行尾注释）
-- `AllocLiteral` 部分 deferred：gc 分配 deferred（行尾注释）
+- `NewHead` 部分 deferred：heap 为 MVP；gc / shared / handle / arena / stack deferred（行尾注释，门禁按类型头判定）
 - `PostfixOp` 部分 deferred：".await" 后缀 deferred（行内注释）
-- `ClosureExpr` 部分 deferred：heap / gc 轨道前缀 deferred（行尾注释）
 - `ScalarType` 部分 deferred：i128 / u128 / f16 deferred（尾注）

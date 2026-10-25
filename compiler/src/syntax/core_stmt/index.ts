@@ -1,6 +1,6 @@
 // ============================================================================
 // core_stmt —— 基础语句特性（附录 A.5 主体）
-// val / var / return / raise / break / continue / mask / uncheck
+// val / var / return / raise / break / continue / mask / uncheck / drop
 // ============================================================================
 
 import { mergeSpans } from "../../frontend/span.ts";
@@ -35,9 +35,18 @@ export const feature: SyntaxFeature = {
   tier: "mvp",
   covers: [
     "Block", "Stmt", "ValStmt", "VarStmt", "AssignStmt", "AssignOp", "LValue", "Label",
-    "ReturnStmt", "RaiseStmt", "BreakStmt", "ContinueStmt", "MaskStmt", "UncheckStmt", "ExprStmt",
+    "ReturnStmt", "RaiseStmt", "BreakStmt", "ContinueStmt", "MaskStmt", "UncheckStmt", "DropStmt", "ExprStmt",
   ],
   stmtParser: {
+    // DropStmt = "drop" PostfixExpr（S4）。`drop` 是上下文关键字：仅在语句开头、后随标识符或
+    // self 时生效；`drop(x)`、`drop = 1`、`drop.x` 等回落为普通表达式 / 赋值语句。
+    drop: (p): Stmt => {
+      const n1 = p.peek(1);
+      if (!(n1.kind === "ident" || n1.value === "self") || n1.newlineBefore) return p.parseExprOrAssignStmt();
+      const kw = p.next();
+      const target = p.parseExpr(140); // PostfixExpr：只吃后缀链，不吃中缀
+      return { kind: "DropStmt", target, span: mergeSpans(kw.span, target.span) };
+    },
     val: (p): Stmt => {
       const kw = p.next();
       const pattern = p.parsePattern();

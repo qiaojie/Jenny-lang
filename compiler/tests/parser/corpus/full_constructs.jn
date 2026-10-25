@@ -2,10 +2,10 @@
 // 覆盖：模块/导入三形态、error/enum/struct/trait/impl、契约与 mask、
 // 语句全集、表达式全层级（含 .as<T>()/.try_as<T>() 显式转换）、模式、
 // 闭包捕获三态、deferred 构造（iter/yield/gc T/dyn/.await/heap fn）
-module corpus::full
+module corpus.full
 
-import std::io::{read, write}
-pub import std::vec::{Vec}
+import std.io.{read, write}
+pub import std.vec.{Vec}
 import c "libm.so" as libm
 
 pub error LexError {
@@ -74,7 +74,7 @@ fn classify(x: i64, mut acc: i64, own tag: String, ...rest: i64) -> i64 ! (LexEr
     }
   }
   val f = fn[own tag](y: i64) -> i64 => y + 1
-  val heap = gc Point { x: 1, y: 2 }
+  val heap = new gc Point { x: 1, y: 2 }
   val piped = rest |> len(_)
   val wide = x.as<i64>()
   val narrow = total.try_as<u8>()?

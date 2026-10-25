@@ -2,7 +2,7 @@ module order_pipeline
 
 pub fn query_stock(sku_id: i32) -> i32 ! DbError {
     guard sku_id != 999 else {
-        raise DbError::ConnectionTimeout
+        raise DbError.ConnectionTimeout
     }
     return 10
 }
@@ -16,11 +16,11 @@ pub fn settle_order(
 ) -> OrderReceipt ! (OrderBizError | AnyError) {
     val available = query_stock(sku_id)?
     guard quantity <= available else {
-        raise OrderBizError::OutOfStock
+        raise OrderBizError.OutOfStock
     }
     val gross = quantity * unit_cents
     guard discount_cents <= gross else {
-        raise OrderBizError::CouponExceedsGross
+        raise OrderBizError.CouponExceedsGross
     }
     val final_amt = gross - discount_cents
     return OrderReceipt {

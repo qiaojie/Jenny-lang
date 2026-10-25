@@ -5,7 +5,7 @@
 > **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §6.3（分配字面量）；`archive/v2.0/specs/02_types_and_adt.md`（Vec/String API 表面）
 > **GAP 修复**：core/02 誊写日志遗留缺口——"MVP 规范未写 `heap T` 的创建 API"，由本卷 §1 补齐
 > **F 批次修订**（2026-10-22）：F1（§3 `SlotBuf<T>` 用户层槽位通道）、F2（§2 元素三分流注明）、F6（§1.1 构造显式 `own` 引）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../../plan/mvp_spec_remediation_plan.md)
-> **MVP 边界**：仅列 core/ 四卷与 seed_10 所需的最小 API 表面；容器全家族（`HashMap`/`VecDeque` 等）、格式化体系（`std::str::fmt` 三层）、`mem::` 原语全集均属后 MVP。
+> **MVP 边界**：仅列 core/ 四卷与 seed_10 所需的最小 API 表面；容器全家族（`HashMap`/`VecDeque` 等）、格式化体系（`std.str.fmt` 三层）、`std.mem` 原语全集均属后 MVP。
 
 ---
 
@@ -14,12 +14,12 @@
 ### 1.1 分配字面量
 
 ```jenny
-val p = heap Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: heap Packet，σ(p) = Alive
+val p = new heap Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: heap Packet，σ(p) = Alive
 ```
 
 - 语法形态与结构体字面量一致，前置 `heap` 表示分配在原生堆（底层 `jn_alloc_box(sizeof(T))` + 字段初始化）；
 - 字段缺省值规则与栈结构体字面量一致（core/01 §4）；`UniqueMove` 字段必须显式 `own` 传入（core/02 §3.1.4 F6 规则），非空 `heap T` 字段无合法默认值；分配失败属宿主级事件（MVP：直接 trap，OOM 错误化 deferred）；
-- **创建即唯一所有者**：此后生命周期完全服从 core/02 状态机——借用/`mut`/`own`、作用域出口"析构 pointee + 释放堆壳"（core/02 §2.5/§3.2）、`p.drop()` 提前销毁。
+- **创建即唯一所有者**：此后生命周期完全服从 core/02 状态机——借用/`mut`/`own`、作用域出口"析构 pointee + 释放堆壳"（core/02 §2.5/§3.2）、`drop p` 提前销毁。
 
 ### 1.2 与 `heap? T` 的配合
 
@@ -40,7 +40,7 @@ val p = heap Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: heap
 
 ## 3. `SlotBuf<T>`：用户层槽位能力通道（2026-10-22 F1 落地）
 
-`std::core::slots` 白盒类型——堆上定容量 + 逐槽占用位图，向用户层暴露与 `Vec` 内部对等的槽位腾空/填入能力（自建内联栈/freelist/对象池）；表面层依然无「从活位置移出」的语法通道（core/02 §3.3 L0 公理不动）：
+`std.core.slots` 白盒类型——堆上定容量 + 逐槽占用位图，向用户层暴露与 `Vec` 内部对等的槽位腾空/填入能力（自建内联栈/freelist/对象池）；表面层依然无「从活位置移出」的语法通道（core/02 §3.3 L0 公理不动）：
 
 | 操作 | 签名 | 语义 |
 | :--- | :--- | :--- |
@@ -68,16 +68,16 @@ val p = heap Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: heap
 
 | 语法 | 解糖 | 出处 |
 | :--- | :--- | :--- |
-| `T?` / `null` / `x ?? d` / `if x is some(v)` | `std::core::option::Option<T>` | core/01 §6/§8 |
-| `T ! E` / `expr?` / `catch` | `std::core::result::Result<T, E>` | core/04 §4 |
+| `T?` / `null` / `x ?? d` / `if x is some(v)` | `std.core.option.Option<T>` | core/01 §6/§8 |
+| `T ! E` / `expr?` / `catch` | `std.core.result.Result<T, E>` | core/04 §4 |
 
-`std::core::option` 提供 `some(v)` / `null`、`.take()`（可空槽位移出，供"单次消费"范式）等基础操作；错误侧 API（`error_code`/`format` 等）由编译器合成（core/04 §1.1）。
+`std.core.option` 提供 `some(v)` / `null`、`.take()`（可空槽位移出，供"单次消费"范式）等基础操作；错误侧 API（`error_code`/`format` 等）由编译器合成（core/04 §1.1）。
 
 ---
 
 ## 附录 A：deferred 特性衔接承诺
 
-- **`mem::` 原语全集**（`alloc_array`/`free_array`/`replace`/`write_at`/`read_at`）：随 `std::mem` 誊写回归；`heap T` 分配字面量是唯一语言级创建入口；
+- **`std.mem` 原语全集**（`alloc_array`/`free_array`/`replace`/`write_at`/`read_at`）：随 `std.mem` 誊写回归；`heap T` 分配字面量是唯一语言级创建入口；
 - **OOM 错误化**（分配返回 `! AllocError`）：需先评『全局分配失败策略』，后 MVP；
-- **容器家族与格式化体系**：`HashMap`/`VecDeque`/`StringBuf`、`std::str::fmt` 三层架构随标准库建设节奏回归；
-- **Arena 与栈动态分配入口**（`BumpArena` / `arena.alloc(T{...})`，next/04；`stack.alloc<T>(n) -> []T`，next/07）：fast-follow，回归时本卷 §1 新增一节。
+- **容器家族与格式化体系**：`HashMap`/`VecDeque`/`StringBuf`、`std.str.fmt` 三层架构随标准库建设节奏回归；
+- **Arena 与栈动态分配入口**（`BumpArena` / `new arena(mut a) T{...}`，next/04；`new stack [n]T { fill: v }` → `[]T`，next/07）：fast-follow，回归时本卷 §1 新增一节。

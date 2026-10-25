@@ -57,7 +57,7 @@
 
 - 布局：`{ ro_ptr, len: 62bit, tag: 2bit = 0b00 }`，`ro_ptr - 4` 预置 32-bit 非零哈希；
 - `lit1 == lit2` 恒为单条指针比较；`lit.hash()` 恒为单条加载；
-- 默认仅编译期 `.rodata` 静态池（只读无锁）；运行期动态池须显式 `literal::enable_dynamic_pool()` 开启；
+- 默认仅编译期 `.rodata` 静态池（只读无锁）；运行期动态池须显式 `literal.enable_dynamic_pool()` 开启；
 - `s.get_literal() -> literal?` 只读探测（不存在返回 `null`，0 分配）；`s.create_literal() -> literal ! StrError` 查找或注册（动态池未开启时报 `StrError.DynamicLiteralPoolDisabled`）；
 - `literal?` 以 `ro_ptr == 0x0` 空位优化，保持 16B。
 
@@ -74,7 +74,7 @@ MVP 三态位域布局（最高 2 位 `tag` 对齐于 bits 126..127）：
 - `SharedValue` 语义（S1-PATCH-12）：赋值 `val b = a` 自动 `retain`（`0b01` 态 `rc++`，其余态为空操作），`own` 为零计数移动；**绝不隐式 Move 失效**；
 - `==` 与 `hash` 求值序（S1-PATCH-9）：`==` 先比 `tag`/`len`，`0b00` 态指针判等短路，其余按字节内容比较；`hash()` 对 `0b00` 读预置哈希，`0b01` 用 `hash_cache`（幂等写），`0b10` 即时计算；
 - 默认借用传参 `s: String` 传只读指针（保证 SSO 态栈内地址在调用期有效）；`own`/返回按 16B 双寄存器传值；
-- 字符串 `+` / `str::format` 等操作产生堆分配，属**推导型实现事实**（effect 体系见 04 卷），不进签名；
+- 字符串 `+` / `str.format` 等操作产生堆分配，属**推导型实现事实**（effect 体系见 04 卷），不进签名；
 - `sub_string` 在 MVP 退化为拷贝（`0b11` 零拷贝共享子串 deferred，回归时按旧卷协议加回）。
 
 ### 3.3 `str`（16B 借用切片视图）
@@ -121,7 +121,7 @@ pub enum NetEvent {
 ## 6. 可空 `T?` 三层架构与空位表
 
 1. 语法层：`T?`、`null`、`x ?? default`、`if x is some(v)`；
-2. 白盒层：`T?` 确定性解糖为 `std::core::option::Option<T>`；
+2. 白盒层：`T?` 确定性解糖为 `std.core.option.Option<T>`；
 3. 后端空位优化（S1-PATCH-8 空位表）：
 
 | `T` | `T?` 表示 | 大小 |
@@ -135,19 +135,19 @@ pub enum NetEvent {
 
 ## 7. 元组
 
-匿名积类型 `(T1, T2, ...)`（至少两项；**单元素圆括号 `(T)` 是分组，不是一元组**——与表达式 `(e)` 一致，2026-10-24 命名统一 N2.5 明确），栈内联，`.0`/`.1` 访问，`val (a, b) = pair` 解构，多返回值载体；解糖至 `std::core::tuple` 白盒底座（`Pair`/`Triple`/变参 `Tuple<...Ts>`），具备 `Eq`/`Ord`/`Hash` 契约。
+匿名积类型 `(T1, T2, ...)`（至少两项；**单元素圆括号 `(T)` 是分组，不是一元组**——与表达式 `(e)` 一致，2026-10-24 命名统一 N2.5 明确），栈内联，`.0`/`.1` 访问，`val (a, b) = pair` 解构，多返回值载体；解糖至 `std.core.tuple` 白盒底座（`Pair`/`Triple`/变参 `Tuple<...Ts>`），具备 `Eq`/`Ord`/`Hash` 契约。
 
 ## 8. 白盒底座映射（MVP 子集）
 
 | 语法糖 | 白盒模块 | 说明 |
 | :--- | :--- | :--- |
-| `T?` `null` `??` | `std::core::option` | `Option<T>`，空位优化 |
-| `T ! E` `?` | `std::core::result` | `Result<T, E>`，双寄存器 ABI |
-| `(A, B)` | `std::core::tuple` | 积类型 |
-| `a..b` `a..=b` | `std::core::range` | 区间 |
-| `==` `<` | `std::core::cmp` | `Eq`/`Ord`/`Hash` |
+| `T?` `null` `??` | `std.core.option` | `Option<T>`，空位优化 |
+| `T ! E` `?` | `std.core.result` | `Result<T, E>`，双寄存器 ABI |
+| `(A, B)` | `std.core.tuple` | 积类型 |
+| `a..b` `a..=b` | `std.core.range` | 区间 |
+| `==` `<` | `std.core.cmp` | `Eq`/`Ord`/`Hash` |
 
-`std::core::any::Any` 与 `std::core::error` 的细节分别 deferred / 见 04 卷。
+`std.core.any.Any` 与 `std.core.error` 的细节分别 deferred / 见 04 卷。
 
 ---
 

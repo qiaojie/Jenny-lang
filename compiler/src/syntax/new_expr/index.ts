@@ -1,0 +1,137 @@
+// ============================================================================
+// new_expr —— 对象创建特性（A.6 NewExpr/NewOption/NewHead/NewHeadRecovery/
+// NewOperand，表面统一 S4）。`new` 是上下文关键字：其后紧跟 NewHead 首词，或紧跟
+// `(` 且配对 `)` 之后紧跟 NewHead 首词时才生效，前瞻不跨语句终结（ASI 注入的 `;`）；
+// 否则按普通标识符回落（`val new = 1` 等）。操作数为 UnaryExpr（§1.5 第 2 级）。
+// 门禁：只放行 `new heap` + 非闭包操作数；其余类型头、`new(...)` 选项、堆闭包与
+// 错误恢复形态报 E0109（new 提案 §6）。
+// ============================================================================
+
+import { mergeSpans } from "../../frontend/span.ts";
+import type { Token } from "../../frontend/lexer.ts";
+import type { Parser } from "../../frontend/rd_parser.ts";
+import type { Expr, NewHead, NewOption } from "../../frontend/surface_ast.ts";
+import type { SyntaxFeature } from "../feature.ts";
+
+const HEAD_WORDS: ReadonlySet<string> = new Set(["heap", "gc", "shared", "handle", "arena", "stack", "borrow", "raw"]);
+const SHARED_MODES: ReadonlySet<string> = new Set(["readonly", "mutex", "rwlock", "atomic"]);
+
+/** `new` 是否处于创建语境（只看记号，不消费） */
+function atNewContext(p: Parser): boolean {
+  const n1 = p.peek(1);
+  if (n1.kind === "ident" && HEAD_WORDS.has(n1.value)) return true;
+  if (n1.value !== "(") return false;
+  let depth = 0;
+  for (let i = 1; ; i++) {
+    const t = p.peek(i);
+    if (t.kind === "eof" || t.kind === "semi") return false;
+    if (t.value === "(") depth++;
+    else if (t.value === ")" && --depth === 0) {
+      const after = p.peek(i + 1);
+      return after.kind === "ident" && HEAD_WORDS.has(after.value);
+    }
+  }
+}
+
+function parseOptions(p: Parser): NewOption[] {
+  const options: NewOption[] = [];
+  if (!p.at("(")) return options;
+  p.next();
+  p.skipSemis();
+  for (;;) {
+    const name = p.expectIdent("new 选项名");
+    p.expect(":", "new 选项 `名: 值`");
+    const value = p.parseExpr(0);
+    options.push({ kind: "NewOption", name: name.value, value, span: mergeSpans(name.span, value.span) });
+    if (!p.at(",")) break;
+    p.next();
+    p.skipSemis();
+  }
+  p.expect(")", "new 选项列表闭合 `)`");
+  return options;
+}
+
+/** NewHead | NewHeadRecovery。`heap` / `gc` / `handle` / `stack` 后的 `(` 属于操作数 */
+function parseHead(p: Parser): NewHead {
+  const tok = p.expectIdent("new 类型头");
+  if (!HEAD_WORDS.has(tok.value)) p.error(`期望 new 类型头（heap / gc / shared / handle / arena / stack），得到 \`${tok.value}\``, tok.span);
+  const ctor = tok.value as NewHead["ctor"];
+  const params: string[] = [];
+  let arena: string | null = null;
+  let recovery = ctor === "borrow" || ctor === "raw";
+  const head = (): NewHead => ({ kind: "NewHead", ctor, params, arena, recovery, span: mergeSpans(tok.span, p.spanOfLast()) });
+  if (ctor === "gc" && p.at("(") && p.peek(1).value === "weak") {
+    p.next();
+    params.push(p.next().value);
+    p.expect(")");
+    recovery = true;
+  } else if (ctor === "shared" && p.at("(") && (SHARED_MODES.has(p.peek(1).value) || p.peek(1).value === "weak")) {
+    p.next();
+    params.push(p.next().value);
+    if (p.at(",")) {
+      p.next();
+      const w = p.expect("weak", "`shared(mode, weak)` 尾置 `weak`");
+      params.push(w.value);
+    }
+    if (params.includes("weak")) recovery = true;
+    p.expect(")", "`shared(...)` 参数表闭合 `)`");
+  } else if (ctor === "borrow" && p.at("(") && p.peek(1).value === "mut") {
+    p.next();
+    params.push(p.next().value);
+    p.expect(")");
+  } else if (ctor === "arena") {
+    p.expect("(", "`new arena(mut a)` 的 arena 参数");
+    p.expect("mut", "arena 参数须写 `mut`（分配推进 bump 游标，new 提案 §3.3）");
+    arena = p.expectIdent("arena 绑定名（须为命名绑定）").value;
+    p.expect(")", "arena 参数闭合 `)`");
+  }
+  return head();
+}
+
+function newNud(p: Parser, tok: Token): Expr {
+  if (!atNewContext(p)) return p.parseIdentNud(tok);
+  p.next(); // new
+  const options = parseOptions(p);
+  const head = parseHead(p);
+  const operand = p.parseExpr(130); // NewOperand = UnaryExpr（§1.5 第 2 级 bp）
+  return { kind: "NewExpr", options, head, operand, span: mergeSpans(tok.span, operand.span) };
+}
+
+export const feature: SyntaxFeature = {
+  name: "new_expr",
+  tier: "mvp", // new heap（非闭包操作数）为 MVP；其余类型头、选项、堆闭包 deferred
+  covers: ["NewExpr", "NewOption", "NewHead", "NewHeadRecovery", "NewOperand"],
+  prattHooks: {
+    nud: { new: newNud },
+  },
+  gate: [
+    {
+      nodeKind: "NewOption",
+      production: "NewOption",
+      reason: "`new(...)` 运行期选项 deferred（当前只有 shared 的 level，随 next/02 回归）",
+      fixRecipe: "MVP 中删去选项括号",
+    },
+    {
+      nodeKind: "NewHead",
+      matches: (n) => (n as { recovery: boolean }).recovery,
+      production: "NewHeadRecovery",
+      reason: "弱引用 / guard / 外来指针不能经 new 创建（new 提案 §2.3）",
+      fixRecipe: "弱引用经 `.weak()` 降级；guard 经 `h.get()` / 运行期借用围栏；外来指针只来自 FFI",
+    },
+    {
+      nodeKind: "NewHead",
+      matches: (n) => !(n as { recovery: boolean }).recovery && (n as { ctor: string }).ctor !== "heap",
+      production: "NewHead",
+      reason: "`new` 的 gc / shared / handle / arena / stack 类型头 deferred（随对应 vNext 卷回归）",
+      fixRecipe: "MVP 替代：`new heap T { ... }` 原生独占堆",
+    },
+    {
+      nodeKind: "NewExpr",
+      matches: (n) => (n as { operand: { kind: string } }).operand.kind === "ClosureExpr",
+      production: "NewExpr",
+      reason: "堆闭包 `new heap fn[...]` deferred（§6.3 三轨 ABI 未推演）",
+      fixRecipe: "MVP 替代：栈闭包 `fn[...](...) => ...`",
+    },
+  ],
+  corpusDir: "tests/parser/corpus",
+};

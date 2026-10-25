@@ -1,0 +1,451 @@
+// ============================================================================
+// resolver —— 名字解析（语言表面统一 S4；规则见 surface/02 §7、路径提案 §3）
+//
+// 在 desugar 之前运行，输出侧表而不改写 AST：
+//   kinds：点分链（FieldExpr）→ 分类；desugar 把非字段类去糖为 opaque 引用；
+//   diagnostics：E0316（内层名字与可见外层名字冲突）/ E0317（同一作用域内
+//     模块、类型、值声明同名）/ E0318（泛型实参附着于模块段）/ E0111（drop(x)）。
+// 名字四类：值绑定 / 值声明（自由函数、常量、成员导入）/ 类型 / 模块。蓝图不可用
+// 的外部成员登记为 external（种类未知，迁移计划 Q2）：唯一性照常检查，以它为首段
+// 的路径按 opaque 处理。首段在可见作用域里找不到时记 unresolved：不报错（未声明
+// 名字的诊断归 C3 类型检查器），desugar 按字段链处理，与 S4 之前一致。
+// ============================================================================
+
+import type { SourceSpan } from "../frontend/span.ts";
+import type { Block, Expr, FnDecl, ModuleFile, Pattern, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../frontend/surface_ast.ts";
+import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
+
+export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";
+
+/** 首段名字的种类 */
+type NameKind = "value" | "value-decl" | "type" | "module" | "external";
+
+export interface ResolveDiagnostic {
+  readonly code: string;
+  readonly message: string;
+  readonly fixRecipe: string;
+  readonly span: SourceSpan;
+}
+
+export interface ResolveResult {
+  /** 每条点分链最外层 FieldExpr → 首段决定的路径分类（surface_terms 投影用） */
+  readonly chains: Map<object, PathKind>;
+  /** desugar 应按 opaque 引用处理的 FieldExpr 节点 */
+  readonly opaque: Set<object>;
+  readonly diagnostics: ResolveDiagnostic[];
+}
+
+export const E0316 = "E0316_NAME_SHADOWS_OUTER_NAME";
+export const E0317 = "E0317_DUPLICATE_NAME";
+export const E0318 = "E0318_GENERIC_ARGS_ON_MODULE";
+
+/**
+ * prelude：现行内建名（core/01 标量与字符串、surface/03 Vec / SlotBuf、next/04 BumpArena、
+ * core/04 AnyError）与包根 std。
+ */
+const PRELUDE_TYPES = [
+  "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
+  "f16", "f32", "f64", "bool", "char", "str", "String", "literal",
+  "Vec", "SlotBuf", "BumpArena", "AnyError",
+];
+const PRELUDE_MODULES = ["std"];
+
+interface Scope {
+  readonly names: Map<string, NameKind>;
+}
+
+const KIND_TEXT: Record<NameKind, string> = {
+  value: "值绑定",
+  "value-decl": "值声明",
+  type: "类型",
+  module: "模块",
+  external: "导入成员",
+};
+
+export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[] = []): ResolveResult {
+  const chains = new Map<object, PathKind>();
+  const opaque = new Set<object>();
+  const diagnostics: ResolveDiagnostic[] = [];
+  const variants = new Map<string, Set<string>>(); // 枚举 / 错误类型 → 变体名
+
+  const diag = (code: string, message: string, fixRecipe: string, span: SourceSpan): void => {
+    diagnostics.push({ code, message, fixRecipe, span });
+  };
+
+  // ---------------- 作用域 ----------------
+  const prelude: Scope = { names: new Map() };
+  for (const t of PRELUDE_TYPES) prelude.names.set(t, "type");
+  for (const m of PRELUDE_MODULES) prelude.names.set(m, "module");
+  const moduleScope: Scope = { names: new Map() };
+  const declareModuleLevel = (name: string, kind: NameKind, span: SourceSpan): void => {
+    const prev = moduleScope.names.get(name);
+    if (prev !== undefined && prev !== kind) {
+      diag(E0317, `\`${name}\` 在同一作用域内既是${KIND_TEXT[prev]}又是${KIND_TEXT[kind]}`, "改名，使模块、类型与值声明互不同名", span);
+      return;
+    }
+    moduleScope.names.set(name, kind);
+  };
+  for (const f of [...blueprints, file]) {
+    for (const d of f.items) collectTop(d, declareModuleLevel, variants);
+  }
+
+  const lookup = (stack: readonly Scope[], name: string): NameKind | undefined => {
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const k = stack[i].names.get(name);
+      if (k !== undefined) return k;
+    }
+    return undefined;
+  };
+
+  /** 内层名字（值绑定 / 泛型形参 / 嵌套类型）与可见外层名字的冲突（E0316） */
+  const bind = (stack: Scope[], name: string, kind: "value" | "type", span: SourceSpan): void => {
+    if (name === "self" || name === "_") {
+      stack[stack.length - 1].names.set(name, kind);
+      return;
+    }
+    const outer = lookup(stack, name);
+    const conflicts =
+      outer !== undefined &&
+      (kind === "value" ? outer !== "value" : outer === "type" || outer === "module" || outer === "external");
+    if (conflicts) {
+      diag(E0316, `\`${name}\` 与可见的${KIND_TEXT[outer!]}同名：内层名字不得改变外层路径的含义`, `把这个${kind === "value" ? "绑定" : "类型形参"}改名`, span);
+    }
+    stack[stack.length - 1].names.set(name, kind);
+  };
+
+  // ---------------- 类型 ----------------
+  const checkTypeName = (stack: readonly Scope[], t: TypeName): void => {
+    // 首段为模块时，模块段携带泛型实参报 E0318（后续段的模块 / 类型边界待蓝图可用后精确化）
+    if (lookup(stack, t.path[0]) === "module" && t.segArgs[0].length > 0) {
+      diag(E0318, `模块段 \`${t.path[0]}\` 不能带泛型实参`, "把泛型实参写在类型段上，如 `std.codec.Foo<i64>`", t.span);
+    }
+    for (const args of t.segArgs) for (const a of args) walkType(stack, a);
+  };
+  const walkType = (stack: readonly Scope[], t: TypeExpr | null): void => {
+    if (t === null) return;
+    switch (t.kind) {
+      case "TypeName":
+        checkTypeName(stack, t);
+        return;
+      case "TypeNullable":
+      case "TypeRef":
+        walkType(stack, t.inner);
+        return;
+      case "TypeArray":
+      case "TypeSlice":
+        walkType(stack, t.elem);
+        return;
+      case "TypeDyn":
+        checkTypeName(stack, t.target);
+        return;
+      case "TypeTuple":
+        for (const i of t.items) walkType(stack, i);
+        return;
+      case "TypeFn":
+        for (const p of t.params) walkType(stack, p);
+        walkType(stack, t.ret.type);
+        return;
+      case "TypeBrand":
+        return;
+    }
+  };
+
+  // ---------------- 点分链分类 ----------------
+  const classify = (stack: readonly Scope[], outer: Expr & { kind: "FieldExpr" }): void => {
+    const links: (Expr & { kind: "FieldExpr" })[] = [];
+    let cur: Expr = outer;
+    while (cur.kind === "FieldExpr") {
+      links.unshift(cur);
+      cur = cur.target;
+    }
+    const root = cur.kind === "IdentExpr" ? cur.name : cur.kind === "SelfExpr" ? "self" : null;
+    if (root === null) return; // 非纯链（调用结果等）：首段不是名字，交给普通遍历
+    const kind = lookup(stack, root);
+    const first = links[0];
+    let pathKind: PathKind;
+    switch (kind) {
+      case "value":
+        pathKind = "field-chain";
+        break;
+      case "value-decl":
+        pathKind = "value-decl";
+        break;
+      case "type":
+        pathKind = variants.get(root)?.has(first.name) ? "variant" : "assoc";
+        opaque.add(first);
+        break;
+      case "external":
+        pathKind = "external";
+        opaque.add(first);
+        break;
+      case "module":
+        pathKind = "module-member";
+        for (const l of links) opaque.add(l);
+        break;
+      default:
+        pathKind = "unresolved";
+    }
+    chains.set(outer, pathKind);
+    for (const l of links) handled.add(l);
+  };
+
+  // ---------------- 遍历 ----------------
+  const handled = new Set<object>();
+
+  const walkExpr = (stack: Scope[], e: Expr | null): void => {
+    if (e === null) return;
+    switch (e.kind) {
+      case "FieldExpr":
+        if (!handled.has(e)) classify(stack, e);
+        walkExpr(stack, e.target);
+        return;
+      case "CallExpr":
+        if (e.callee.kind === "IdentExpr" && e.callee.name === "drop") {
+          const k = lookup(stack, "drop");
+          if (k !== "value" && k !== "value-decl" && k !== "external") {
+            diag(E0111, "`drop(x)` 不是释放写法。", FIX_E0111, e.span);
+          }
+        }
+        walkExpr(stack, e.callee);
+        for (const a of e.args) walkExpr(stack, a.value);
+        return;
+      case "ClosureExpr": {
+        const inner: Scope[] = [...stack, { names: new Map() }];
+        for (const c of e.captures) {
+          if (c.init !== null) walkExpr(stack, c.init);
+          inner[inner.length - 1].names.set(c.name, "value");
+        }
+        for (const p of e.params) {
+          walkType(inner, p.type);
+          bind(inner, p.name, "value", p.span);
+        }
+        if (e.variadic !== null) bind(inner, e.variadic.name, "value", e.variadic.span);
+        if (e.ret !== null) walkType(inner, e.ret.type);
+        if (e.body.kind === "Block") walkBlock(inner, e.body);
+        else walkExpr(inner, e.body);
+        return;
+      }
+      case "MatchExpr":
+        walkExpr(stack, e.scrutinee);
+        for (const arm of e.arms) {
+          const inner: Scope[] = [...stack, { names: new Map() }];
+          bindPattern(inner, arm.pattern);
+          walkExpr(inner, arm.guard);
+          if (arm.body.kind === "Block") walkBlock(inner, arm.body);
+          else walkExpr(inner, arm.body);
+        }
+        return;
+      case "IfExpr": {
+        walkExpr(stack, e.cond);
+        const inner: Scope[] = [...stack, { names: new Map() }];
+        for (const p of isPatterns(e.cond)) bindPattern(inner, p);
+        walkBlock(inner, e.then);
+        if (e.elseBranch !== null) {
+          if (e.elseBranch.kind === "Block") walkBlock(stack, e.elseBranch);
+          else walkExpr(stack, e.elseBranch);
+        }
+        return;
+      }
+      case "CatchExpr": {
+        walkExpr(stack, e.inner);
+        const inner: Scope[] = [...stack, { names: new Map() }];
+        if (e.binder !== null) bind(inner, e.binder, "value", e.span);
+        if (e.body.kind === "Block") walkBlock(inner, e.body);
+        else walkExpr(inner, e.body);
+        return;
+      }
+      case "ConstructExpr":
+        if (e.head.kind === "RecordHead") checkTypeName(stack, e.head.type);
+        if (e.head.kind === "ArrayHead") {
+          walkExpr(stack, e.head.len);
+          walkType(stack, e.head.elem);
+        }
+        if (e.init.kind === "FieldInits") for (const f of e.init.items) walkExpr(stack, f.value);
+        else if (e.init.kind === "PosInits") for (const x of e.init.items) walkExpr(stack, x);
+        else walkExpr(stack, e.init.value);
+        return;
+      case "CastExpr":
+        walkExpr(stack, e.target);
+        walkType(stack, e.toType);
+        return;
+      default:
+        walkChildren(stack, e);
+    }
+  };
+
+  /** 其余表达式：按字段遍历子表达式 / 块 */
+  const walkChildren = (stack: Scope[], node: object): void => {
+    for (const [k, v] of Object.entries(node)) {
+      if (k === "span" || v === null || typeof v !== "object") continue;
+      for (const item of Array.isArray(v) ? v : [v]) {
+        if (item === null || typeof item !== "object" || typeof (item as { kind?: unknown }).kind !== "string") continue;
+        const kind = (item as { kind: string }).kind;
+        if (kind === "Block") walkBlock(stack, item as Block);
+        else if (kind.startsWith("Type")) walkType(stack, item as TypeExpr);
+        else if (kind === "CallArg") walkExpr(stack, (item as { value: Expr }).value);
+        else if (kind.endsWith("Expr") || kind === "DivergeExpr") walkExpr(stack, item as Expr);
+        else walkChildren(stack, item);
+      }
+    }
+  };
+
+  const bindPattern = (stack: Scope[], p: Pattern): void => {
+    switch (p.kind) {
+      case "PatternBinding":
+        bind(stack, p.name, "value", p.span);
+        return;
+      case "PatternVariant":
+        checkTypeName(stack, p.type);
+        for (const sub of p.tuple ?? []) bindPattern(stack, sub);
+        for (const f of p.record ?? []) {
+          if (f.pattern === null) bind(stack, f.name, "value", f.span);
+          else bindPattern(stack, f.pattern);
+        }
+        return;
+      case "PatternSome":
+      case "PatternOk":
+      case "PatternErr":
+        bindPattern(stack, p.inner);
+        return;
+      default:
+        return;
+    }
+  };
+
+  const walkStmt = (stack: Scope[], s: Stmt): void => {
+    switch (s.kind) {
+      case "ValStmt":
+        walkType(stack, s.typeAnn);
+        walkExpr(stack, s.value);
+        bindPattern(stack, s.pattern);
+        return;
+      case "VarStmt":
+        walkType(stack, s.typeAnn);
+        walkExpr(stack, s.value);
+        bind(stack, s.name, "value", s.span);
+        return;
+      case "ForStmt": {
+        walkExpr(stack, s.iter);
+        const inner: Scope[] = [...stack, { names: new Map() }];
+        walkType(inner, s.itemType);
+        bind(inner, s.item, "value", s.span);
+        if (s.second !== null) {
+          walkType(inner, s.secondType);
+          bind(inner, s.second, "value", s.span);
+        }
+        walkBlock(inner, s.body);
+        return;
+      }
+      case "GuardStmt":
+        walkExpr(stack, s.cond);
+        walkBlock(stack, s.elseBlock);
+        for (const p of isPatterns(s.cond)) bindPattern(stack, p); // guard 绑定延续到剩余作用域
+        return;
+      default:
+        walkChildren(stack, s);
+    }
+  };
+
+  const walkBlock = (stack: Scope[], b: Block): void => {
+    const inner: Scope[] = [...stack, { names: new Map() }];
+    for (const s of b.stmts) walkStmt(inner, s);
+    walkExpr(inner, b.tail);
+  };
+
+  const bindTypeParams = (stack: Scope[], params: readonly TypeParam[]): void => {
+    for (const tp of params) {
+      bind(stack, tp.name, "type", tp.span);
+      for (const b of tp.bounds ?? []) checkTypeName(stack, b);
+    }
+  };
+
+  const walkFn = (stack: Scope[], fn: FnDecl): void => {
+    const inner: Scope[] = [...stack, { names: new Map() }];
+    bindTypeParams(inner, fn.typeParams);
+    for (const p of fn.params) {
+      walkType(inner, p.type);
+      bind(inner, p.name, "value", p.span);
+      walkExpr(inner, p.default);
+    }
+    if (fn.variadic !== null) {
+      walkType(inner, fn.variadic.type);
+      bind(inner, fn.variadic.name, "value", fn.variadic.span);
+    }
+    if (fn.ret !== null) walkType(inner, fn.ret.type);
+    for (const c of fn.contracts) {
+      walkExpr(inner, c.expr);
+      if (c.kind === "RequiresClause") walkExpr(inner, c.elseExpr);
+    }
+    if (fn.body !== null) walkBlock(inner, fn.body);
+  };
+
+  const walkTop = (stack: Scope[], d: TopDecl): void => {
+    switch (d.kind) {
+      case "FnDecl":
+        walkFn(stack, d);
+        return;
+      case "ImplDecl": {
+        const inner: Scope[] = [...stack, { names: new Map([["Self", "type" as NameKind]]) }];
+        bindTypeParams(inner, d.typeParams);
+        checkTypeName(inner, d.target);
+        walkType(inner, d.forType);
+        for (const m of d.members) if (m.kind === "FnDecl") walkFn(inner, m);
+        return;
+      }
+      case "StructDecl":
+      case "EnumDecl":
+      case "TraitDecl": {
+        // struct 的 invariant / delegate 子句以 self 指代实例
+        const inner: Scope[] = [...stack, { names: new Map([["Self", "type" as NameKind], ["self", "value" as NameKind]]) }];
+        bindTypeParams(inner, d.typeParams);
+        walkChildren(inner, d);
+        return;
+      }
+      default:
+        walkChildren(stack, d);
+    }
+  };
+
+  const top: Scope[] = [prelude, moduleScope];
+  for (const d of file.items) walkTop(top, d);
+  return { chains, opaque, diagnostics };
+}
+
+/** 模块级声明登记（类型 / 值声明 / 模块 / 外部成员）与变体表 */
+function collectTop(
+  d: TopDecl,
+  declare: (name: string, kind: NameKind, span: SourceSpan) => void,
+  variants: Map<string, Set<string>>,
+): void {
+  switch (d.kind) {
+    case "StructDecl":
+    case "TraitDecl":
+      declare(d.name, "type", d.span);
+      return;
+    case "EnumDecl":
+    case "ErrorDecl":
+      declare(d.name, "type", d.span);
+      variants.set(d.name, new Set(d.variants.map((v) => v.name)));
+      return;
+    case "FnDecl":
+      declare(d.name, "value-decl", d.span);
+      return;
+    case "ImportDecl":
+      if (d.names === null) declare(d.path[d.path.length - 1], "module", d.span);
+      else for (const n of d.names) declare(n, "external", d.span);
+      return;
+    case "ImportCDecl":
+      declare(d.alias, "module", d.span);
+      return;
+    default:
+      return;
+  }
+}
+
+/** 条件中的 `x is P` 模式（含 `&&` 链左侧向右传递的绑定，§1.5 第 10 级） */
+function isPatterns(e: Expr): Pattern[] {
+  if (e.kind === "IsTestExpr") return [e.pattern];
+  if (e.kind === "BinaryExpr" && e.op === "&&") return [...isPatterns(e.left), ...isPatterns(e.right)];
+  if (e.kind === "GroupExpr") return isPatterns(e.inner);
+  return [];
+}

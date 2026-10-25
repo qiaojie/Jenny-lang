@@ -44,8 +44,8 @@
 | `E0107` | `E0107_FORBIDDEN_RUST_OPTION_RESULT` | E | 现行 | next/00 §1.3 | 写出 `Option<T>` / `Result<T, E>` 显式枚举名（已实现） |
 | `E0108` | `E0108_MISSING_ENSURES_FIELD_MUTATION` | E | 现行 | surface/02 §3 | 修改字段的 `pub fn (mut self)` 缺 `ensures`（已实现） |
 | `E0109` | `E0109_DEFERRED_FEATURE_NOT_IN_MVP` | E | 现行 | next/00 附录 A（产生式 tier）、MVP 计划 §3.2 | 使用 MVP 范围外（`vnext`）的构造（已实现） |
-| `E0110` | `E0110_FORBIDDEN_COLONCOLON_PATH` | E | 已分配 | 路径提案 §4（S4 落地） | 使用已删除的 `::` 路径分隔符 |
-| `E0111` | `E0111_FORBIDDEN_FN_STYLE_DROP` | E | 已分配 | drop 提案 §3（S4 落地） | `drop(x)` 函数调用形态（未命中用户函数 `drop`） |
+| `E0110` | `E0110_FORBIDDEN_COLONCOLON_PATH` | E | 现行 | next/00 §1.3、surface/02 §7 | 使用已删除的 `::` 路径分隔符（已实现，按 `.` 恢复） |
+| `E0111` | `E0111_FORBIDDEN_FN_STYLE_DROP` | E | 现行 | next/00 §1.3 | `drop(x)` 函数调用形态（未命中用户函数 `drop`）（已实现，名字解析阶段） |
 | `E0201` | `E0201_USE_AFTER_OWN` | E | 现行 | core/02 §3.1 | 使用已 `Moved` 的绑定；循环回边消费循环外变量（已实现） |
 | `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移 |
 | `E0203` | `E0203_VIEW_STRUCT_ESCAPE` | E | 现行 | core/03 §3.1 | 视图驻留于比其 Origin 更长寿的位置 |
@@ -65,7 +65,7 @@
 | `E0220` | `E0220_DIRECT_DROP_HOOK_CALL` | E | 已分配 | drop 提案 §3（S5 落地） | 直接调用析构钩子 `x.drop()` |
 | `E0221` | `E0221_DROP_NOTHING_TO_RELEASE` | E | 已分配 | drop 提案 §4（S5 落地） | 对 `TrivialCopy` 值或视图写 `drop` |
 | `E0222` | `E0222_ASYNC_DROP_FORBIDDEN` | E | 已分配 | drop 提案 §6.1（随 `async fn` 文法落地） | 析构钩子为 `async` 或含 `.await` |
-| `E0223` | `E0223_OWN_REPEATED` | E | 已分配 | new 提案 §3.1（S4 落地） | `own` 连续叠用 |
+| `E0223` | `E0223_OWN_REPEATED` | E | 现行 | next/00 §1.3、附录 A `NewOperand` | `own` 连续叠用（已实现） |
 | `E0224` | `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL` | E | 已分配 | drop 提案 §6.2（随 `fiber.scope` 落地） | `spawn_local` 实参不是闭包字面量 |
 | `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 冗余可空（已实现） |
 | `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |
@@ -82,9 +82,9 @@
 | `E0313` | `E0313_LITERAL_OUT_OF_RANGE` | E | 已分配 | 类型可见提案 §2.3–§2.4（S5 简单情形） | 字面量超出目标类型范围或不能精确表示 |
 | `E0314` | `E0314_CONSTRUCT_INIT_MISMATCH` | E | 已分配 | 类型可见提案 §3.2（S5 落地） | 构造初始化项与构造头种类不符 |
 | `E0315` | `E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE` | E | 已分配 | 类型可见提案 §3.2（S5 落地） | 构造头不可构造（`str` / `void` 等） |
-| `E0316` | `E0316_NAME_SHADOWS_OUTER_NAME` | E | 已分配 | 路径提案 §3.1（S4 落地） | 内层名字与可见的外层名字同名 |
-| `E0317` | `E0317_DUPLICATE_NAME` | E | 已分配 | 路径提案 §3.1（S4 落地） | 同一作用域内模块 / 类型 / 值声明同名 |
-| `E0318` | `E0318_GENERIC_ARGS_ON_MODULE` | E | 已分配 | 路径提案 §3.2（S4 落地） | 泛型实参附着在模块路径段 |
+| `E0316` | `E0316_NAME_SHADOWS_OUTER_NAME` | E | 现行 | surface/02 §7 第 3 条 | 内层名字与可见的外层名字同名（已实现） |
+| `E0317` | `E0317_DUPLICATE_NAME` | E | 现行 | surface/02 §7 第 3 条 | 同一作用域内模块 / 类型 / 值声明同名（已实现模块级） |
+| `E0318` | `E0318_GENERIC_ARGS_ON_MODULE` | E | 现行 | surface/02 §7 第 5 条 | 泛型实参附着在模块路径段（已实现首段） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
@@ -131,9 +131,9 @@
 
 | 名 | 状态 | 定义处 | 判定 |
 | :--- | :--- | :--- | :--- |
-| `HANDLE_BORROW_VIOLATION` | vnext | next/05 §2.2、§3.1 | 锁定期 `release` / `invalidate`，或读写冲突借用 |
-| `HANDLE_STALE_RELEASE` | vnext | next/05 §2.2 | 空句柄或 gen 失配的 `release`（S4 随 `invalidate` 更名为下一行） |
-| `HANDLE_STALE_INVALIDATE` | 已分配 | drop 提案 §5.2（S4 落地） | 空句柄或 gen 失配的 `invalidate` |
+| `HANDLE_BORROW_VIOLATION` | vnext | next/05 §2.2、§3.1 | 锁定期 `invalidate`，或读写冲突借用 |
+| `HANDLE_STALE_RELEASE` | 退役 | next/05 §2.2 | 2026-10-25 S4 随 `h.release()` → `h.invalidate()` 更名为下一行 |
+| `HANDLE_STALE_INVALIDATE` | vnext | next/05 §2.2 | 空句柄或 gen 失配的 `invalidate` |
 | `HANDLE_POOL_DESTROYING` | 已分配 | drop 提案 §5.2.1（S5 落地） | 池销毁期 `new handle` |
 
 ## 5. 维护规则

@@ -203,7 +203,7 @@ typedef struct JnGcCompositeRoot {
 
 四类宿主登记协议（誊写自旧卷 §3.1 操作 1，经 R1-§4 修复的任意顺序摘除语义）：
 
-1. **同步栈帧局部复合变量**（如 `var v: Vec<gc Node>`）：声明时 `jn_gc_link_composite_root` 头插入链；词法退出边（`}`、`return`、`?`、`break`、`continue`）或终态 `v.drop()` 处 `jn_gc_unlink_composite_root` 经 `prev/next` **O(1) 独立摘除当前节点**（绝不误剪内层仍活跃节点——R1-§4 修复语义保留）。中途 `own v` 移交时**不摘节点**，仅将 `v` 内部缓冲原地清零（`trace_fn` 见空即安全空操作），由接收方复合根接力；覆写 `v = rhs` 遵循 MVP core/02 §3.1 第 7 条三步协议，右值求值完毕前旧缓冲区全程受追踪保护。
+1. **同步栈帧局部复合变量**（如 `var v: Vec<gc Node>`）：声明时 `jn_gc_link_composite_root` 头插入链；词法退出边（`}`、`return`、`?`、`break`、`continue`）或终态 `drop v` 处 `jn_gc_unlink_composite_root` 经 `prev/next` **O(1) 独立摘除当前节点**（绝不误剪内层仍活跃节点——R1-§4 修复语义保留）。中途 `own v` 移交时**不摘节点**，仅将 `v` 内部缓冲原地清零（`trace_fn` 见空即安全空操作），由接收方复合根接力；覆写 `v = rhs` 遵循 MVP core/02 §3.1 第 7 条三步协议，右值求值完毕前旧缓冲区全程受追踪保护。
 2. **异步续体帧复合字段**：见 §3.3。
 3. **`BumpArena` 区域宿主**（`arena T` / `arena('a) T`，专卷 [`./04_arena.md`](./04_arena.md)）：arena 内分配 `GcTrace` 对象/容器时，在 arena 内碰撞分配追踪节点挂入 `arena.gc_trace_head`；`BumpArena` 自身经内嵌 `JnGcCompositeRoot` 链入当前域。域销毁（`BumpArena` 值析构；`reset()` 已由 next/04 第五轮第 18 条移除）的**三步严格析构序**：① 先摘除 GC 复合根并 `gc_trace_head = NULL`（O(1) 切断扫描入口，孤立子节点留待下次 GC）；② 逆序执行 `cleanup_head` 释放已 Spill 缓冲区与外部资源（期间处 `in_finalizer` 守卫，绝不触发 GC）；③ 向 OS 释放底层块（无 bump 回拨）。含第 0 步存活标志失效的完整序以 next/04 §2 为准。
 4. **`@tls static` 复合变量**：当前域首次初始化时永久挂入 `composite_roots`。
@@ -248,7 +248,7 @@ static void jn_gc_seed_roots(JnGcHeapDomain* dom) {
 
 | 事件 | 织入动作 | `root_rc` 变化 |
 | :--- | :--- | :--- |
-| 创建对象 `val n = gc Node { ... }` | `jn_immix_alloc` + 写入影子槽 | 初始 1 |
+| 创建对象 `val n = new gc Node { ... }` | `jn_immix_alloc` + 写入影子槽 | 初始 1 |
 | 新别名 `val y = x` / 模式绑定 / `for` 元素绑定 | 影子槽写入 + `jn_gc_root_retain` | `++` |
 | 借用传参 `f(x)` / `f(mut x)` | 无 | 0（调用方根覆盖） |
 | `own` 移交 `f(own x)` / `return x` | 源槽位置 NULL（词法末次使用后） | 净零（易主） |
@@ -261,7 +261,7 @@ static void jn_gc_seed_roots(JnGcHeapDomain* dom) {
 **三态流转准则**（编译期 100% 静态可判定触发点）：
 
 - **保持 `HEAP_NONE`**：创建、栈别名、借用传参、**创建弱引用**（`gc(weak) T` 仅置 `HAS_WEAK`，绝不推进状态机）；
-- **`HEAP_NONE → HEAP_UNIQUE`**：对象首次被强写入堆/容器槽位（结构体/枚举构造字面量字段初始化、`parent.next = child`、`vec.push(own child)`、`map.insert`、`set`、下标赋值、`mem::replace`——R1-§5 修复的触发点全集保留）；
+- **`HEAP_NONE → HEAP_UNIQUE`**：对象首次被强写入堆/容器槽位（结构体/枚举构造字面量字段初始化、`parent.next = child`、`vec.push(own child)`、`map.insert`、`set`、下标赋值、`mem.replace`——R1-§5 修复的触发点全集保留）；
 - **`HEAP_UNIQUE → HEAP_SHARED`（粘性）**：第二次强写入堆槽位（多父 DAG、强环）。保守晋升（如跨槽 `swap`、移除再插入）属已接受静态近似，仅将该对象转为 GC 回收，100% 内存安全。
 
 ```c
@@ -429,8 +429,8 @@ pub struct DomNode {
 }
 
 pub fn build_and_drop_dom() -> i64 {
-    val root = gc DomNode { id: 1, parent: null, children: Vec.new() }
-    val child = gc DomNode { id: 2, parent: root.weak(), children: Vec.new() }
+    val root = new gc DomNode { id: 1, parent: null, children: Vec.new() }
+    val child = new gc DomNode { id: 2, parent: root.weak(), children: Vec.new() }
     root.children.push(own child)   // child 升为 HEAP_UNIQUE；root 仍为 HEAP_NONE
     return root.children.len()
 } // 函数退出：root（HEAP_NONE，root_rc→0）当场释放 → 级联当场释放 child（HEAP_UNIQUE），0 字节留给 GC

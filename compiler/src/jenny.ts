@@ -85,7 +85,7 @@ function declSummary(ast: ModuleFile): string {
     const name = typeof rec.name === "string" ? ` ${rec.name}` : "";
     return `${d.kind}${name}`;
   });
-  const head = ast.module ? [`ModuleDecl ${ast.module.path.join("::")}`] : [];
+  const head = ast.module ? [`ModuleDecl ${ast.module.path.join(".")}`] : [];
   return [...head, ...names].join("; ");
 }
 

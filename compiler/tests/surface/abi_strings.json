@@ -1,0 +1,180 @@
+{
+ "note": "表面统一 S4：具名错误哈希输入串由 \"pkg::mod::E\" 改为 \"pkg.mod.E\"，码值一次性变化。由 tests/surface/export_abi.ts 生成，run_tests.ts 校验与当前导出一致。",
+ "entries": [
+  {
+   "file": "benchmarks/seed_10/B01_ring_buffer/ring_buffer.jni",
+   "old": "ring_buffer::RingError",
+   "oldCode": "06a6ce76",
+   "new": "ring_buffer.RingError",
+   "newCode": "11f7b304"
+  },
+  {
+   "file": "benchmarks/seed_10/B02_http_parser/http_parser.jni",
+   "old": "http_parser::ParseError",
+   "oldCode": "d32fe916",
+   "new": "http_parser.ParseError",
+   "newCode": "94c5ad8a"
+  },
+  {
+   "file": "benchmarks/seed_10/B03_expr_evaluator/expr_evaluator.jni",
+   "old": "expr_evaluator::EvalError",
+   "oldCode": "ed4de32c",
+   "new": "expr_evaluator.EvalError",
+   "newCode": "1b22db22"
+  },
+  {
+   "file": "benchmarks/seed_10/B04_lru_ttl_cache/lru_ttl_cache.jni",
+   "old": "lru_ttl_cache::CacheError",
+   "oldCode": "70421ef0",
+   "new": "lru_ttl_cache.CacheError",
+   "newCode": "9055fc1e"
+  },
+  {
+   "file": "benchmarks/seed_10/B05_order_pipeline/order_pipeline.jni",
+   "old": "order_pipeline::DbError",
+   "oldCode": "dd97798e",
+   "new": "order_pipeline.DbError",
+   "newCode": "292a3214"
+  },
+  {
+   "file": "benchmarks/seed_10/B05_order_pipeline/order_pipeline.jni",
+   "old": "order_pipeline::OrderBizError",
+   "oldCode": "13548fbb",
+   "new": "order_pipeline.OrderBizError",
+   "newCode": "63f39451"
+  },
+  {
+   "file": "benchmarks/seed_10/B06_log_aggregator/log_aggregator.jni",
+   "old": "log_aggregator::LogError",
+   "oldCode": "9aebeb93",
+   "new": "log_aggregator.LogError",
+   "newCode": "f6f0207f"
+  },
+  {
+   "file": "benchmarks/seed_10/B07_audio_normalizer/audio_normalizer.jni",
+   "old": "audio_normalizer::AudioError",
+   "oldCode": "e338be21",
+   "new": "audio_normalizer.AudioError",
+   "newCode": "7d63f215"
+  },
+  {
+   "file": "benchmarks/seed_10/B08_storage_decorator/storage_decorator.jni",
+   "old": "storage_decorator::StorageError",
+   "oldCode": "b1cd3e7d",
+   "new": "storage_decorator.StorageError",
+   "newCode": "e0eff36b"
+  },
+  {
+   "file": "benchmarks/seed_10/B09_order_fsm/order_fsm.jni",
+   "old": "order_fsm::FsmError",
+   "oldCode": "9febabba",
+   "new": "order_fsm.FsmError",
+   "newCode": "c34ad040"
+  },
+  {
+   "file": "benchmarks/seed_10/B10_concurrent_aggregator/concurrent_aggregator.jni",
+   "old": "concurrent_aggregator::AggError",
+   "oldCode": "484fe859",
+   "new": "concurrent_aggregator.AggError",
+   "newCode": "c7e7ca97"
+  },
+  {
+   "file": "compiler/tests/lexer/corpus/mvp_sample.jn",
+   "old": "sample::lex::LexError",
+   "oldCode": "950e71ad",
+   "new": "sample.lex.LexError",
+   "newCode": "216c8a3f"
+  },
+  {
+   "file": "compiler/tests/parser/corpus/full_constructs.jn",
+   "old": "corpus::full::LexError",
+   "oldCode": "e4f52d59",
+   "new": "corpus.full.LexError",
+   "newCode": "b374cffb"
+  },
+  {
+   "file": "compiler/tests/parser/corpus/sample.jni",
+   "old": "sample::calc::CalcError",
+   "oldCode": "71340d1f",
+   "new": "sample.calc.CalcError",
+   "newCode": "f388099d"
+  },
+  {
+   "file": "compiler/tests/surface/corpus_old.jn",
+   "old": "net::http::NetError",
+   "oldCode": "d378af93",
+   "new": "net.http.NetError",
+   "newCode": "7dd11827"
+  },
+  {
+   "file": "docs/design/mvp/specs/core/04_errors_and_effects.md",
+   "old": "?::AuthError",
+   "oldCode": "6c996cbe",
+   "new": "?.AuthError",
+   "newCode": "7558d338"
+  },
+  {
+   "file": "docs/design/mvp/specs/core/04_errors_and_effects.md",
+   "old": "?::IoError",
+   "oldCode": "337fde6c",
+   "new": "?.IoError",
+   "newCode": "d41881da"
+  },
+  {
+   "file": "docs/design/mvp/specs/core/04_errors_and_effects.md",
+   "old": "?::AuthError",
+   "oldCode": "6c996cbe",
+   "new": "?.AuthError",
+   "newCode": "7558d338"
+  },
+  {
+   "file": "docs/design/mvp/specs/core/04_errors_and_effects.md",
+   "old": "?::NetError",
+   "oldCode": "021b6961",
+   "new": "?.NetError",
+   "newCode": "8f7b5f33"
+  },
+  {
+   "file": "docs/design/mvp/specs/core/04_errors_and_effects.md",
+   "old": "?::Bad1",
+   "oldCode": "2cf797bc",
+   "new": "?.Bad1",
+   "newCode": "56ff0e46"
+  },
+  {
+   "file": "docs/design/mvp/specs/core/04_errors_and_effects.md",
+   "old": "?::Bad2",
+   "oldCode": "2ff79c75",
+   "new": "?.Bad2",
+   "newCode": "55ff0cb3"
+  },
+  {
+   "file": "docs/design/mvp/specs/core/04_errors_and_effects.md",
+   "old": "?::OrderError",
+   "oldCode": "d96bcccc",
+   "new": "?.OrderError",
+   "newCode": "2c4ee07e"
+  },
+  {
+   "file": "docs/design/mvp/specs/core/04_errors_and_effects.md",
+   "old": "?::Bad3",
+   "oldCode": "2ef79ae2",
+   "new": "?.Bad3",
+   "newCode": "54ff0b20"
+  },
+  {
+   "file": "docs/design/next/specs/02_concurrency_and_fiber.md",
+   "old": "?::TaskError",
+   "oldCode": "911ebfaf",
+   "new": "?.TaskError",
+   "newCode": "20f94d01"
+  },
+  {
+   "file": "docs/design/next/specs/02_concurrency_and_fiber.md",
+   "old": "?::SyncError",
+   "oldCode": "ac92e4ad",
+   "new": "?.SyncError",
+   "newCode": "abc03ce3"
+  }
+ ]
+}

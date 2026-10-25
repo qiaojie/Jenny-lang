@@ -11,7 +11,7 @@
 
 ## 0. 定位与术语
 
-本卷定义 Jenny 的并发执行模型：**`Fiber`（纤程）** 为轻量协作式并发单元，底层降级为无栈协程 Continuation 状态机；表层由 `std::fiber::task` 三件套（`SyncContext` 同步上下文 + `CompletionSender`/`CompletionFuture` 完成信源对 + `FiberScope` 结构化育儿所）驱动。目标：消灭孤儿协程泄漏、`ConfigureAwait(false)` 式死锁与异步因果栈丢失；跨线程数据竞争由 `Send`/`Sync` 类型域边界在编译期静态拦截（L0，不下沉为运行期检查）。
+本卷定义 Jenny 的并发执行模型：**`Fiber`（纤程）** 为轻量协作式并发单元，底层降级为无栈协程 Continuation 状态机；表层由 `std.fiber.task` 三件套（`SyncContext` 同步上下文 + `CompletionSender`/`CompletionFuture` 完成信源对 + `FiberScope` 结构化育儿所）驱动。目标：消灭孤儿协程泄漏、`ConfigureAwait(false)` 式死锁与异步因果栈丢失；跨线程数据竞争由 `Send`/`Sync` 类型域边界在编译期静态拦截（L0，不下沉为运行期检查）。
 
 **术语消歧（全卷适用）**：
 
@@ -30,12 +30,12 @@
 1. **异步性由函数种类承载**：声明异步函数使用关键字前缀 **`async fn`**；异步性**不进入 effect 集合**（裁定 1）。
    ```jenny
    async fn fetch(url: str) -> String ! NetError {
-       val resp = http::get(url).await?
+       val resp = http.get(url).await?
        return resp.body
    }
    ```
-2. **显式挂起点**：调用 `async fn` 得到冷的 `Fiber<T ! E>` 值（owning 句柄，`UniqueMove`）；以后缀 **`.await`** 在当前 Fiber 内就地驱动至完成。每个让出执行权的挂起点必须显式书写 `.await`，代码审查时肉眼可见；后缀形态可与 `?` 及方法链从左到右串联（`http::get(url).await?.json().await?`）。
-3. `.await` 只能出现在 `async fn` 体内；在同步函数中对 `Fiber` 值使用 `.await` 为编译错误（`E0701_AWAIT_OUTSIDE_ASYNC`）。同步入口驱动异步任务走 `SyncContext::block_on`（§2.2）。
+2. **显式挂起点**：调用 `async fn` 得到冷的 `Fiber<T ! E>` 值（owning 句柄，`UniqueMove`）；以后缀 **`.await`** 在当前 Fiber 内就地驱动至完成。每个让出执行权的挂起点必须显式书写 `.await`，代码审查时肉眼可见；后缀形态可与 `?` 及方法链从左到右串联（`http.get(url).await?.json().await?`）。
+3. `.await` 只能出现在 `async fn` 体内；在同步函数中对 `Fiber` 值使用 `.await` 为编译错误（`E0701_AWAIT_OUTSIDE_ASYNC`）。同步入口驱动异步任务走 `SyncContext.block_on`（§2.2）。
 
 > 【改写脚注】原设计：旧 07 卷 §1.1 以 `effects [Async]` 声明异步函数，无 `async fn` 关键字。／改写理由：裁定 1——异步性由函数种类承载，不进 effect 集合；effect 推导制下签名无 `effects [...]` 子句，函数种类是比副作用标签更精确的载体（`async` 改变调用语义与 ABI，不是能力授予问题）。同时消解 S3-GAP-17 中"`effects` 是否属于函数类型一部分"的待决问题：函数种类 `async` 是类型的组成部分，闭包默认为非 async 种类。
 
@@ -76,7 +76,7 @@
 1. 每个 `Fiber` 控制块内嵌独立的 16 槽位 `ErrorTrace`（Fiber-Local 隔离）；子状态机返回 `POLL_ERR` 唤醒父状态机 `.await?` 恢复分支时，追加带 `AWAIT_PROP` 类别与挂起点编号的 `TraceFrame`；跨协程 `join` 汇聚时执行 `stitch_from_child` 压入 `SPAWN_JOIN` 边界帧，异步错误因果栈保持连续。
 2. `TraceFrame.await_state` 位宽（10 bit，`0..1023`）与 `__state` 上界不一致：按 `min(state_idx, 1023)` **饱和存储**，且编译期对挂起点超过 1023 个的函数发出诊断（S3-PATCH-15）。
 3. **载荷搬迁（S3-PATCH-11）**：`SPAWN_JOIN` 嫁接点把子 Fiber 的 Tier-2 错误载荷从其槽位 `memcpy` 至父 Fiber 空闲槽并改写 `payload` 指针；子 Fiber 控制块在其错误被父 Fiber 消费（或完成搬迁）之前不得释放。
-4. **跨域载荷静态拦截（裁定 6 载荷条款）**：凡跨越 `JnGcHeapDomain` 的错误汇聚点（`join`/`.await?` 的 `SPAWN_JOIN` 嫁接、`CompletionSender::complete_err` 跨上下文投递、通道 `send` 携带的错误值），载荷类型 $\tau$ 若满足 $\text{ContainsManaged}(\tau)$（含 `gc T` / `gc(weak) T` / 含托管字段的聚合），**静态报 `E0704`**。拦截依据是**域亲和性**而非 GC 移动性：GC vNext 下 `gc T` 为 8B 裸指针、地址恒定，但对象头 `root_rc` 的免锁增减、`composite_roots` 双链表与弱引用侧表均为**域私有**结构，跨域读写即数据竞争与 UAF（见 [`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md) §1.4"域隔离不变"、§2）。
+4. **跨域载荷静态拦截（裁定 6 载荷条款）**：凡跨越 `JnGcHeapDomain` 的错误汇聚点（`join`/`.await?` 的 `SPAWN_JOIN` 嫁接、`CompletionSender.complete_err` 跨上下文投递、通道 `send` 携带的错误值），载荷类型 $\tau$ 若满足 $\text{ContainsManaged}(\tau)$（含 `gc T` / `gc(weak) T` / 含托管字段的聚合），**静态报 `E0704`**。拦截依据是**域亲和性**而非 GC 移动性：GC vNext 下 `gc T` 为 8B 裸指针、地址恒定，但对象头 `root_rc` 的免锁增减、`composite_roots` 双链表与弱引用侧表均为**域私有**结构，跨域读写即数据竞争与 UAF（见 [`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md) §1.4"域隔离不变"、§2）。
 
 > 【改写脚注】原设计：旧 07 卷 §1.2.4 仅规定轨迹嫁接，未规定载荷搬迁；旧推演（S3-GAP-11）发现跨纤程 Tier-2 载荷悬垂无拦截。／改写理由：S3-PATCH-11 + 裁定 6；拦截论证按 GC vNext 重写，不依赖"移动式 GC"。Tier-2 载荷本身的回归前置约束仍为 S2-PATCH-2（见 core/04 附录 B）。
 
@@ -97,7 +97,7 @@
 
 **同域不变式（L0）**：`ContainsManaged` 的局部状态只允许在**同一个** `JnGcHeapDomain` 内创建、挂起与恢复；跨域传递一律经 §5 的 `Send` 检查（S3-PATCH-1 第 4 条，将旧 GC 卷括注提升为正文不变式）。
 
-**全局 `static shared(mode) T` 初始化（S3-PATCH-6）**：`static` 的 `shared(mode) T` 经 `OsOnce` 语义懒初始化（首次访问线程安全）；全局 `static` **永不析构**（`T::drop` 不执行，`E0213` 对 `static` 不传递），文档与诊断须显式说明。
+**全局 `static shared(mode) T` 初始化（S3-PATCH-6）**：`static` 的 `shared(mode) T` 经 `OsOnce` 语义懒初始化（首次访问线程安全）；全局 `static` **永不析构**（`T.drop` 不执行，`E0213` 对 `static` 不传递），文档与诊断须显式说明。
 
 ### 2.2 `drain_ready` / `block_on` 与重入禁令（S3-PATCH-4，L0）
 
@@ -177,8 +177,8 @@ impl FiberScope {
 }
 ```
 
-1. **`join_all` / `fiber::all(t1, t2).await?`**：等待全部子任务；任一失败立即向其余活跃兄弟广播 `Cancelled`，驱动两阶段取消后抛出首个错误（含 `SPAWN_JOIN` 嫁接的 `ErrorTrace` 与搬迁载荷，§1.5）；
-2. **`race_first` / `fiber::race(t1, t2).await?`**：首个成功者胜出，其余兄弟进入两阶段取消（胜者完成时败者可能正在其他线程运行，汇合阶段保证其终止后才放行父帧析构）；全部失败时抛首个错误；
+1. **`join_all` / `fiber.all(t1, t2).await?`**：等待全部子任务；任一失败立即向其余活跃兄弟广播 `Cancelled`，驱动两阶段取消后抛出首个错误（含 `SPAWN_JOIN` 嫁接的 `ErrorTrace` 与搬迁载荷，§1.5）；
+2. **`race_first` / `fiber.race(t1, t2).await?`**：首个成功者胜出，其余兄弟进入两阶段取消（胜者完成时败者可能正在其他线程运行，汇合阶段保证其终止后才放行父帧析构）；全部失败时抛首个错误；
 3. **`settle_all`**：等待全部水落石出，返回成功/失败统计，不中断兄弟任务；
 4. **`CancelToken`**：内嵌于 Fiber 控制块（免去 `ctx` 首参传染），`check_alive(elapsed_ms)?` 一行式校验取消信号与超时预算（`TaskError.DeadlineExceeded`）。
 
@@ -229,6 +229,8 @@ $$
 ### 6.1 四种模式与代码示例（L1）
 
 ```jenny
+import std.sync
+
 pub error SyncError {
     AliasedSameLock,
     LockOrderViolation,
@@ -245,8 +247,8 @@ pub struct AppConfig {
 }
 
 pub fn demo_read_only() -> i64 {
-    var raw = heap AppConfig { host: "0.0.0.0", port: 9000, max_workers: 8 }
-    val cfg: shared AppConfig = shared.new(own raw)   // own 消费独占指针，单向冻结
+    var raw = new heap AppConfig { host: "0.0.0.0", port: 9000, max_workers: 8 }
+    val cfg: shared AppConfig = new shared own raw   // own 消费独占指针，单向冻结
     val worker_cfg = cfg                               // SharedValue：自动 retain
     if worker_cfg.port > 0 { return worker_cfg.port }
     // ❌ E0106：只读 shared T 严禁改字段或调 mut self 方法
@@ -261,7 +263,7 @@ pub struct Account {
 
 pub fn transfer(from: shared(mutex) Account, to: shared(mutex) Account, amount: i64) -> bool ! SyncError {
     // 按堆块地址升序加锁，免疫 AB-BA；同地址返回 AliasedSameLock
-    return shared.lock_pair(from, to, fn[copy amount](mut a: Account, mut b: Account) -> bool {
+    return sync.lock_pair(from, to, fn[copy amount](mut a: Account, mut b: Account) -> bool {
         if a.balance < amount { return false }
         a.balance -= amount
         b.balance += amount
@@ -271,7 +273,7 @@ pub fn transfer(from: shared(mutex) Account, to: shared(mutex) Account, amount: 
 
 // ── 模式 4：原子共享（shared(atomic) T 语法糖，谱系见 §7.1）──
 pub fn demo_atomic() -> i64 {
-    val counter: shared(atomic) i64 = shared.new_atomic(0)
+    val counter: shared(atomic) i64 = new shared(atomic) i64 { 0 }
     counter.fetch_add(1, MemoryOrder.Relaxed)
     return counter.load(MemoryOrder.Acquire)
 }
@@ -285,16 +287,16 @@ pub fn demo_atomic() -> i64 {
 
 1. 闭包形参**不计入**返回视图分层规则的视图源参数集合（core/03 §3.3）；闭包返回类型 `R` 必须满足 $\lnot\text{IsView}(R)$，违者报 **`E0709`**（扩展为"锁守卫**或临界区借用**逃逸"）；
 2. 需要带数据出临界区时返回**拥有型值**（`String` 拷贝、`T` 克隆、标量），诊断 fix_recipe 引导至该范式；
-3. `lock_pair` 签名统一为闭包式 `shared.lock_pair(a, b, f)`（S3-PATCH-21，废除旧卷字段式/对象式两种变体）；`@spin pub fn lock_all` 变参版同规则。
+3. `lock_pair` 签名统一为闭包式 `sync.lock_pair(a, b, f)`（S3-PATCH-21；2026-10-25 S4 随路径提案 §6 由 `shared` 命名空间迁入 `std.sync`，须 `import std.sync`，废除旧卷字段式/对象式两种变体）；`@spin pub fn lock_all` 变参版同规则。
 
 ### 6.3 阻塞语义与闭包错误通道（S3-PATCH-19，L0）
 
-- `shared(mutex/rwlock) T` 的锁**只阻塞 OS 线程、从不挂起 Fiber**：不存在无 `.await` 的隐式挂起点（坚守 §1.1 显式挂起原则），持锁方永远不会是挂起中的 Fiber，争用等待可被 §8.4 等待图完整观测；Fiber 感知的异步锁一律走 `std::fiber::sync::AsyncMutex`，其守卫获取写为显式 `.await`；
+- `shared(mutex/rwlock) T` 的锁**只阻塞 OS 线程、从不挂起 Fiber**：不存在无 `.await` 的隐式挂起点（坚守 §1.1 显式挂起原则），持锁方永远不会是挂起中的 Fiber，争用等待可被 §8.4 等待图完整观测；Fiber 感知的异步锁一律走 `std.fiber.sync.AsyncMutex`，其守卫获取写为显式 `.await`；
 - 闭包错误通道：闭包签名为 `fn(mut t: T) -> R ! E`，`lock`/`write`/`read` 返回 `R ! (E | SyncError)`；闭包以错误退出时**同样织入解锁**（错误路径解锁是 `lock` 实现的语义义务，不进签名）。
 
 ### 6.4 `LockLevel` 层级契约（S3-PATCH-18 修订，L1）
 
-- `shared.new_mutex` / `new_rwlock` / `new_atomic` 接受**可选层级参数** `level: u16`；
+- `new shared(mutex)` / `new shared(rwlock)` / `new shared(atomic)` 经运行期选项接受**可选层级参数** `level: u16`，写作 `new(level: 3) shared(mutex) own acct`（[new 提案](../../../plan/new_expression_proposal.md) §3.3；原工厂 `shared.new_*` 的层级实参随之取消）；
 - 每个 **Fiber 控制块**（非 OS 线程，避免迁移串台）维护**层级栈**而非单值最大值：闭包式 API 按 LIFO 保存/恢复，守卫式 API 的守卫记录获取前旧值、析构写回；
 - 单锁获取契约 `requires self.level > current_max_held_level() else SyncError.LockOrderViolation`；`lock_pair` / `lock_all` 内部按地址全序获取，对**同层级锁豁免**该契约（修复旧示例 `transfer` 在同层级下必然失败的自相矛盾）；
 - 未绑定层级的嵌套加锁走 §8.1 的编译期诊断（`W0708`），不构成契约失败。
@@ -316,19 +318,19 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 
 ---
 
-## 7. `std::fiber` 与 `std::thread` 子域
+## 7. `std.fiber` 与 `std.thread` 子域
 
 ### 7.1 模块谱系与原子类型统一（S3-PATCH-24，L1）
 
 | 模块 | 内容 |
 | :--- | :--- |
-| `std::fiber::channel` | `BoundedChannel`：`RawBuf` 环形缓冲，`invariant 0 <= count <= cap`；`send` / `recv` / `try_send` / `close`（Closed 禁新 `send`、允许排空）；`send` 载荷要求 `Send`（§5.2 执行点） |
-| `std::fiber::sync` | `Atomic<F>`（唯一泛型原子原语）、`WaitGroup`（`invariant pending >= 0`）、`AsyncMutex`（Fiber 感知异步锁，§6.3） |
-| `std::fiber::parallel` | `par_map` / `par_reduce` / `par_filter_count` 分块并行算子：闭包与元素类型静态要求特征 `Send`，且闭包无未加锁可变混叠（由借用检查承载，无 effect 声明） |
-| `std::thread::atomic` | `Atomic<F>` 的类型别名集：`AtomicI64` ≡ `Atomic<i64>` 等；`MemoryOrder`、`CachePadded<T>`、`spin_loop_hint()` |
-| `std::thread::os_thread` | `OsThread` / `ThreadBuilder`（栈大小、优先级、`pin_to_core`）/ `ScopedThreadScope` / `ThreadLocal<T>` |
-| `std::thread::sync` | `Futex`、`SpinLock<T>`、`OsMutex<T>`（优先级继承）、`OsRwLock<T>`、`OsCondvar`（强制单调时钟）、`OsOnce`、`OsBarrier`；守卫类型全集：`SpinLockGuard<T>` / `OsMutexGuard<T>` / `OsRwLockReadGuard<T>` / `OsRwLockWriteGuard<T>`（统一命名，S3-PATCH-22） |
-| `std::thread::os_sync` | `OsEvent`（OS 线程 ↔ Fiber Reactor 唤醒桥）、`OsSemaphore` / `NamedSemaphore`、`RobustNamedMutex`（持锁进程崩溃返回 `SyncError.OwnerAbandoned`）、`FileAdvisoryLock` |
+| `std.fiber.channel` | `BoundedChannel`：`RawBuf` 环形缓冲，`invariant 0 <= count <= cap`；`send` / `recv` / `try_send` / `close`（Closed 禁新 `send`、允许排空）；`send` 载荷要求 `Send`（§5.2 执行点） |
+| `std.fiber.sync` | `Atomic<F>`（唯一泛型原子原语）、`WaitGroup`（`invariant pending >= 0`）、`AsyncMutex`（Fiber 感知异步锁，§6.3） |
+| `std.fiber.parallel` | `par_map` / `par_reduce` / `par_filter_count` 分块并行算子：闭包与元素类型静态要求特征 `Send`，且闭包无未加锁可变混叠（由借用检查承载，无 effect 声明） |
+| `std.thread.atomic` | `Atomic<F>` 的类型别名集：`AtomicI64` ≡ `Atomic<i64>` 等；`MemoryOrder`、`CachePadded<T>`、`spin_loop_hint()` |
+| `std.thread.os_thread` | `OsThread` / `ThreadBuilder`（栈大小、优先级、`pin_to_core`）/ `ScopedThreadScope` / `ThreadLocal<T>` |
+| `std.thread.sync` | `Futex`、`SpinLock<T>`、`OsMutex<T>`（优先级继承）、`OsRwLock<T>`、`OsCondvar`（强制单调时钟）、`OsOnce`、`OsBarrier`；守卫类型全集：`SpinLockGuard<T>` / `OsMutexGuard<T>` / `OsRwLockReadGuard<T>` / `OsRwLockWriteGuard<T>`（统一命名，S3-PATCH-22） |
+| `std.thread.os_sync` | `OsEvent`（OS 线程 ↔ Fiber Reactor 唤醒桥）、`OsSemaphore` / `NamedSemaphore`、`RobustNamedMutex`（持锁进程崩溃返回 `SyncError.OwnerAbandoned`）、`FileAdvisoryLock` |
 
 **原子类型谱系（S3-PATCH-24）**：`Atomic<F>` 为唯一泛型原语；`AtomicI64`/`AtomicBool`/`AtomicUsize` 为类型别名；旧 `AtomicCounter` 并入 `Atomic<i64>`；`shared(atomic) T` 为规范形，`shared Atomic<T>` 是其非规范写法（`W0302`，[`00_syntax_and_control_flow.md`](./00_syntax_and_control_flow.md) §1.7）。
 
@@ -423,7 +425,7 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 ```jenny
 // ✅ 正例 1：结构化并发 + own 移交 + 显式捕获
 async fn process_all(scope: FiberScope, own pkt: heap Packet) -> void ! TaskError {
-    scope.spawn_parallel(heap fn[own pkt]() -> void {
+    scope.spawn_parallel(new heap fn[own pkt]() -> void {
         handle(own pkt)
     })
     return
@@ -443,7 +445,7 @@ pub fn peek_name(acct: shared(mutex) Account) -> str ! SyncError {
 
 // ❌ 反例 2：托管对象跨域投递（E0704）
 async fn leak(own node: gc Node) -> void {
-    ctx.spawn_parallel(heap fn[own node]() -> void {  // 拒：捕获项 gc Node 为 !Send
+    ctx.spawn_parallel(new heap fn[own node]() -> void {  // 拒：捕获项 gc Node 为 !Send
         inspect(node)
     })
 }
@@ -452,7 +454,7 @@ async fn leak(own node: gc Node) -> void {
 async fn bad_view() -> i64 {
     val tag: String = "abc"          // ≤15B → SSO 内联态，字节驻留帧内
     val v: str = tag.as_str()
-    io::tick().await                 // v 的 Live 跨越挂起点
+    io.tick().await                 // v 的 Live 跨越挂起点
     return v.len()                   // 拒：E0712
 }
 

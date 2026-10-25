@@ -50,10 +50,10 @@ function parse(src: string, file: string): { ast: ModuleFile; diagnostics: Parse
 const fmtDiags = (ds: readonly ParseDiagnostic[]): string =>
   ds.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n");
 
-// ---- 正例 1：覆盖表完备性（112 条产生式无一遗漏） ---------------------------
-test("覆盖表条目 = 112 条产生式全集（A.8 七条词法元素豁免）", () => {
+// ---- 正例 1：覆盖表完备性（124 条产生式无一遗漏） ---------------------------
+test("覆盖表条目 = 124 条产生式全集（A.8 七条词法元素豁免）", () => {
   const all = new Set(PRODUCTIONS.map((p) => p.name));
-  assert.equal(all.size, 112);
+  assert.equal(all.size, 124);
   const covered = new Set(COVERAGE.map(([n]) => n));
   for (const [name] of COVERAGE) {
     assert.ok(all.has(name), `覆盖表条目 ${name} 不是附录 A 产生式名`);
@@ -81,11 +81,11 @@ test("覆盖表 100 个正例片段全部零诊断", () => {
   assert.deepEqual(failures, [], failures.join("\n\n"));
 });
 
-// ---- 正例 3：deferred 构造可解析（gc T{...} / .await / iter fn / fn[own x] / dyn / heap fn）
+// ---- 正例 3：deferred 构造可解析（new gc T{...} / .await / iter fn / fn[own x] / dyn / heap fn）
 test("deferred 构造解析出对应 AST 节点", () => {
   const src = M(
     `fn f(cb: heap fn(i64) -> i64, d: dyn Show, w: gc(weak) Node) -> i64 {\n` +
-      `  val heap = gc Point { x: 1 }\n` +
+      `  val heap = new gc Point { x: 1 }\n` +
       `  val done = task.await\n` +
       `  val cl = fn[own w](x: i64) => x\n` +
       `  return 0\n` +
@@ -95,7 +95,7 @@ test("deferred 构造解析出对应 AST 节点", () => {
   const { ast, diagnostics } = parse(src, "<deferred>");
   assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
   const kinds = countNodeKinds(ast);
-  for (const k of ["AllocLiteralExpr", "AwaitExpr", "YieldStmt", "ClosureExpr", "CaptureItem", "TypeDyn", "TypeFn", "TypeRef"]) {
+  for (const k of ["NewExpr", "AwaitExpr", "YieldStmt", "ClosureExpr", "CaptureItem", "TypeDyn", "TypeFn", "TypeRef"]) {
     assert.ok((kinds.get(k) ?? 0) > 0, `缺少 ${k} 节点`);
   }
   const iter = ast.items.find((d) => d.kind === "FnDecl" && d.name === "gen");
@@ -142,14 +142,14 @@ test("值命名空间不保留域词：heap / gc / weak / c 可作标识符，.w
       `  val heap = PriorityQueue.new()\n` +
       `  heap.push(c)\n` +
       `  val weak = obj.weak()\n` +
-      `  val gc = heap Node { v: 1 }\n` +
+      `  val gc = new heap Node { v: 1 }\n` +
       `  return c\n` +
       `}`,
   );
   const { ast, diagnostics } = parse(src, "<names>");
   assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
   const kinds = countNodeKinds(ast);
-  assert.equal(kinds.get("AllocLiteralExpr"), 1, "只有 heap Node { ... } 是分配字面量");
+  assert.equal(kinds.get("NewExpr"), 1, "只有 new heap Node { ... } 是对象创建");
 });
 
 test("类型命名空间保留域词：struct heap / 泛型形参 shared 报诊断", () => {
@@ -167,8 +167,8 @@ test("嵌套泛型 >> 闭合与品牌实参：Vec<Vec<i64>> / BumpArena<'a> / ar
   assert.equal(kinds.get("TypeRef"), 2);
 });
 
-test("import c 仅在其后为字符串时是 C 导入；import c::x 是普通模块路径", () => {
-  const { ast, diagnostics } = parse(`module t\nimport c "libfoo.so" as foo\nimport c::util\n`, "<importc>");
+test("import c 仅在其后为字符串时是 C 导入；import c.x 是普通模块路径", () => {
+  const { ast, diagnostics } = parse(`module t\nimport c "libfoo.so" as foo\nimport c.util\n`, "<importc>");
   assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
   assert.deepEqual(ast.items.map((d) => d.kind), ["ImportCDecl", "ImportDecl"]);
 });
@@ -183,7 +183,7 @@ test("语料 full_constructs.jn：零诊断，关键节点齐全", () => {
     "ModuleDecl", "ImportDecl", "ImportCDecl", "ErrorDecl", "EnumDecl", "StructDecl",
     "InvariantClause", "DelegateClause", "TraitDecl", "AssocTypeDecl", "ImplDecl",
     "RequiresClause", "EnsuresClause", "GuardStmt", "ForStmt", "WhileStmt", "MatchExpr",
-    "ClosureExpr", "AllocLiteralExpr", "PipeExpr", "MaskStmt", "UncheckStmt", "YieldStmt",
+    "ClosureExpr", "NewExpr", "PipeExpr", "MaskStmt", "UncheckStmt", "YieldStmt",
     "TypeDyn", "TypeRef", "TypeFn", "BreakStmt",
   ]) {
     assert.ok((kinds.get(k) ?? 0) > 0, `full_constructs.jn 缺少 ${k} 节点`);

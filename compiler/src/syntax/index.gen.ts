@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/next/specs/00_syntax_and_control_flow.md（sha256 前 12 位: 47cfb659e5dc）
+// 真值源：docs/design/next/specs/00_syntax_and_control_flow.md（sha256 前 12 位: 5d0cf2484c7e）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -15,6 +15,7 @@ import { feature as feature_core_stmt } from "./core_stmt/index.ts";
 import { feature as feature_errors_propagation } from "./errors_propagation/index.ts";
 import { feature as feature_expr_core } from "./expr_core/index.ts";
 import { feature as feature_fn_contract } from "./fn_contract/index.ts";
+import { feature as feature_new_expr } from "./new_expr/index.ts";
 import { feature as feature_patterns } from "./patterns/index.ts";
 import { feature as feature_pipeline } from "./pipeline/index.ts";
 import { feature as feature_spin_meta } from "./spin_meta/index.ts";
@@ -30,6 +31,7 @@ export const features: readonly SyntaxFeature[] = [
   feature_errors_propagation,
   feature_expr_core,
   feature_fn_contract,
+  feature_new_expr,
   feature_patterns,
   feature_pipeline,
   feature_spin_meta,

@@ -26,12 +26,26 @@ export type TypeExpr =
   | TypeTuple
   | TypeFn;
 
-/** 具名类型 / 标量 / 泛型应用 / 关联类型投影（TypePath ["." Ident]） */
+/**
+ * 具名类型 / 标量 / 泛型应用 / 模块限定 / 关联类型投影，统一为点分 TypePath
+ * （PathHead {"." PathSeg}，S4）。首段可为 `Self`；`segArgs[i]` 是第 i 段的泛型实参
+ * （与 path 等长），如 `std.codec.Foo<i64>.Output` → path [std, codec, Foo, Output]，
+ * segArgs [[], [], [i64], []]。逐段含义由名字解析分类。
+ */
 export interface TypeName extends Node {
   readonly kind: "TypeName";
-  readonly path: readonly string[]; // `a::b::C`
-  readonly typeArgs: readonly TypeExpr[]; // <T, U>
-  readonly projection: string | null; // `.Assoc`
+  readonly path: readonly string[];
+  readonly segArgs: readonly (readonly TypeExpr[])[];
+}
+
+/** 末段泛型实参（`Vec<T>` 的 `[T]`） */
+export function lastTypeArgs(t: TypeName): readonly TypeExpr[] {
+  return t.segArgs[t.segArgs.length - 1] ?? [];
+}
+
+/** 是否带任何泛型实参 */
+export function hasTypeArgs(t: TypeName): boolean {
+  return t.segArgs.some((a) => a.length > 0);
 }
 export interface TypeNullable extends Node {
   readonly kind: "TypeNullable";
@@ -102,7 +116,6 @@ export interface ErrorUnion extends Node {
 export type Expr =
   | LiteralExpr
   | IdentExpr
-  | PathExpr
   | SelfExpr
   | ResultExpr
   | NullExpr
@@ -124,8 +137,8 @@ export type Expr =
   | IfExpr
   | MatchExpr
   | ClosureExpr
-  | StructInitExpr
-  | AllocLiteralExpr
+  | ConstructExpr
+  | NewExpr
   | ArrayLitExpr
   | GroupExpr
   | TupleExpr
@@ -146,10 +159,6 @@ export interface IdentExpr extends Node {
  * 保守扩展：附录 A PrimaryExpr 只有单个 Ident，无路径表达式产生式
  * （规范缺口，见 C1.3 报告）；形态复用 TypePath 的 `::` 链。
  */
-export interface PathExpr extends Node {
-  readonly kind: "PathExpr";
-  readonly path: readonly string[];
-}
 export interface SelfExpr extends Node {
   readonly kind: "SelfExpr";
 }
@@ -275,8 +284,7 @@ export interface CaptureItem extends Node {
   readonly init: Expr | null;
 }
 export interface ClosureExpr extends Node {
-  readonly kind: "ClosureExpr";
-  readonly track: "heap" | "gc" | null; // heap / gc 轨道（deferred）；null = 栈闭包
+  readonly kind: "ClosureExpr"; // 栈闭包；堆闭包写 new heap fn[...]（NewExpr 包裹）
   readonly captures: readonly CaptureItem[];
   readonly params: readonly Param[];
   readonly variadic: VariadicParam | null;
@@ -288,17 +296,46 @@ export interface FieldInit extends Node {
   readonly name: string;
   readonly value: Expr | null; // null = `{ field }` 简写
 }
-export interface StructInitExpr extends Node {
-  readonly kind: "StructInitExpr"; // TypePath { ... }
-  readonly type: TypeName;
-  readonly fields: readonly FieldInit[];
+/** 构造头：记录 / 变体记录（TypePath）、类型构造（标量）、数组构造 */
+export type ConstructHead =
+  | { readonly kind: "RecordHead"; readonly type: TypeName; readonly span: SourceSpan }
+  | { readonly kind: "ScalarHead"; readonly name: string; readonly span: SourceSpan }
+  | { readonly kind: "ArrayHead"; readonly len: Expr; readonly elem: TypeExpr; readonly span: SourceSpan };
+
+/** 初始化项：字段（含简写）/ 位置 / fill，按构造头种类在语义阶段解释 */
+export type InitList =
+  | { readonly kind: "FieldInits"; readonly items: readonly FieldInit[] }
+  | { readonly kind: "PosInits"; readonly items: readonly Expr[] }
+  | { readonly kind: "FillInit"; readonly value: Expr };
+
+/** ConstructExpr = ConstructHead "{" [InitList] "}"（合并原 StructInitExpr，S4） */
+export interface ConstructExpr extends Node {
+  readonly kind: "ConstructExpr";
+  readonly head: ConstructHead;
+  readonly init: InitList;
 }
-/** 堆分配字面量 heap T{...}（MVP）；gc T{...}（deferred）；Arena 无分配字面量 */
-export interface AllocLiteralExpr extends Node {
-  readonly kind: "AllocLiteralExpr";
-  readonly track: "heap" | "gc";
-  readonly type: TypeName;
-  readonly fields: readonly FieldInit[];
+
+export interface NewOption extends Node {
+  readonly kind: "NewOption";
+  readonly name: string;
+  readonly value: Expr;
+}
+
+/** NewHead：ctor 为类型头词；recovery 为错误恢复形态（weak / borrow / raw，语义阶段报 E0307） */
+export interface NewHead extends Node {
+  readonly kind: "NewHead";
+  readonly ctor: "heap" | "gc" | "shared" | "handle" | "arena" | "stack" | "borrow" | "raw";
+  readonly params: readonly string[]; // shared 模式 / weak / borrow(mut) 的 mut
+  readonly arena: string | null; // arena(mut a) 的绑定名
+  readonly recovery: boolean;
+}
+
+/** NewExpr = "new" ["(" NewOption {"," NewOption} ")"] NewHead NewOperand */
+export interface NewExpr extends Node {
+  readonly kind: "NewExpr";
+  readonly options: readonly NewOption[];
+  readonly head: NewHead;
+  readonly operand: Expr;
 }
 export interface ArrayLitExpr extends Node {
   readonly kind: "ArrayLitExpr";
@@ -400,6 +437,7 @@ export type Stmt =
   | ContinueStmt
   | MaskStmt
   | UncheckStmt
+  | DropStmt
   | ExprStmt;
 
 export interface ValStmt extends Node {
@@ -438,8 +476,10 @@ export interface ForStmt extends Node {
   readonly label: string | null; // :outer
   readonly itemMode: "own" | null;
   readonly item: string;
+  readonly itemType: TypeExpr | null; // for i: i64 in ...（ForBinding 标注）
   readonly secondMode: "own" | null; // for i, item in ...
   readonly second: string | null;
+  readonly secondType: TypeExpr | null;
   readonly iterMode: "own" | null; // in own c
   readonly iter: Expr;
   readonly body: Block;
@@ -479,6 +519,11 @@ export interface UncheckStmt extends Node {
   readonly kind: "UncheckStmt"; // uncheck (Idents) { ... }
   readonly names: readonly string[];
   readonly body: Block;
+}
+/** DropStmt = "drop" PostfixExpr：提前执行作用域出口动作（语义阶段只接受局部绑定名与 self） */
+export interface DropStmt extends Node {
+  readonly kind: "DropStmt";
+  readonly target: Expr;
 }
 export interface ExprStmt extends Node {
   readonly kind: "ExprStmt";

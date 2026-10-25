@@ -9,14 +9,17 @@
 // - 块尾 ExprStmt 若源中被显式 `;` 贬为语句（tail=null），打印时必须补 `;`，
 //   否则回读会被 §3.2 尾值规则吸收（parseBlock 的 tail 判定）。
 // - 条件位置（if/while/guard/for-in/match  scrutinee/契约）解析时抑制
-//   StructInit：parser 产不出"cond 内嵌 StructInitExpr"的 AST；防御性起见
-//   顶层 StructInitExpr 在 cond 位仍加括号（手拼 AST 不保证回读等价）。
+//   构造表达式：parser 产不出"cond 内嵌 ConstructExpr"的 AST；防御性起见
+//   顶层 ConstructExpr / 带构造操作数的 NewExpr 在 cond 位仍加括号。
 // ============================================================================
 
 import { tableBp } from "../syntax/feature.ts";
 import type {
   Block,
   CallArg,
+  ConstructHead,
+  InitList,
+  NewHead,
   CaptureItem,
   ContractClause,
   ErrorSpec,
@@ -66,6 +69,7 @@ function bpOf(e: Expr): number {
       return tableBp("is")!;
     case "UnaryExpr":
     case "OwnExpr":
+    case "NewExpr":
       return BP_UNARY;
     case "CallExpr":
     case "IndexExpr":
@@ -85,10 +89,7 @@ function bpOf(e: Expr): number {
 // ---------------------------------------------------------------------------
 
 function printTypeName(t: TypeName): string {
-  let s = t.path.join("::");
-  if (t.typeArgs.length > 0) s += `<${t.typeArgs.map(printType).join(", ")}>`;
-  if (t.projection !== null) s += `.${t.projection}`;
-  return s;
+  return t.path.map((seg, i) => (t.segArgs[i].length > 0 ? `${seg}<${t.segArgs[i].map(printType).join(", ")}>` : seg)).join(".");
 }
 
 function printType(t: TypeExpr): string {
@@ -216,10 +217,37 @@ function printMatchArm(arm: MatchArm, ind: string): string {
   return s;
 }
 
-/** 条件位置打印（抑制 StructInit 的语境；顶层 StructInitExpr 防御性加括号） */
+/** 条件位置打印（抑制构造表达式的语境；顶层构造防御性加括号） */
 function printCond(e: Expr, ind: string): string {
   const s = printExpr(e, 0, ind);
-  return e.kind === "StructInitExpr" ? `(${s})` : s;
+  return e.kind === "ConstructExpr" || (e.kind === "NewExpr" && e.operand.kind === "ConstructExpr") ? `(${s})` : s;
+}
+
+function printConstructHead(h: ConstructHead, ind: string): string {
+  switch (h.kind) {
+    case "RecordHead":
+      return printTypeName(h.type);
+    case "ScalarHead":
+      return h.name;
+    case "ArrayHead":
+      return `[${printExpr(h.len, 0, ind)}]${printType(h.elem)}`;
+  }
+}
+
+function printInitList(init: InitList, ind: string): string {
+  switch (init.kind) {
+    case "FieldInits":
+      return init.items.map((f) => printFieldInit(f, ind)).join(", ");
+    case "PosInits":
+      return init.items.map((x) => printExpr(x, 0, ind)).join(", ");
+    case "FillInit":
+      return `fill: ${printExpr(init.value, 0, ind)}`;
+  }
+}
+
+function printNewHead(h: NewHead): string {
+  if (h.ctor === "arena") return `arena(mut ${h.arena})`;
+  return h.params.length > 0 ? `${h.ctor}(${h.params.join(", ")})` : h.ctor;
 }
 
 function printExpr(e: Expr, ctx: number, ind: string): string {
@@ -230,9 +258,6 @@ function printExpr(e: Expr, ctx: number, ind: string): string {
       break;
     case "IdentExpr":
       s = e.name;
-      break;
-    case "PathExpr":
-      s = e.path.join("::");
       break;
     case "SelfExpr":
       s = "self";
@@ -323,18 +348,21 @@ function printExpr(e: Expr, ctx: number, ind: string): string {
       break;
     }
     case "ClosureExpr": {
-      let head = e.track !== null ? `${e.track} fn` : "fn";
+      let head = "fn";
       if (e.captures.length > 0) head += `[${e.captures.map((c) => printCapture(c, ind)).join(", ")}]`;
       head += `(${printParams(e.params, e.variadic, ind)})`;
       if (e.ret !== null) head += ` -> ${printReturnSpec(e.ret)}`;
       s = e.body.kind === "Block" ? `${head} ${printBlock(e.body, ind)}` : `${head} => ${printExpr(e.body, 0, ind)}`;
       break;
     }
-    case "StructInitExpr":
-      s = `${printTypeName(e.type)} { ${e.fields.map((f) => printFieldInit(f, ind)).join(", ")} }`;
+    case "ConstructExpr": {
+      const body = printInitList(e.init, ind);
+      s = `${printConstructHead(e.head, ind)} {${body === "" ? "" : ` ${body} `}}`;
       break;
-    case "AllocLiteralExpr": {
-      s = `${e.track} ${printTypeName(e.type)} { ${e.fields.map((f) => printFieldInit(f, ind)).join(", ")} }`;
+    }
+    case "NewExpr": {
+      const opts = e.options.length > 0 ? `(${e.options.map((o) => `${o.name}: ${printExpr(o.value, 0, ind)}`).join(", ")})` : "";
+      s = `new${opts} ${printNewHead(e.head)} ${printExpr(e.operand, BP_UNARY, ind)}`;
       break;
     }
     case "ArrayLitExpr":
@@ -405,6 +433,8 @@ function printStmt(stmt: Stmt, ind: string): string {
     }
     case "AssignStmt":
       return `${ind}${printLValue(stmt.target, ind)} ${stmt.op} ${printExpr(stmt.value, 0, ind)}`;
+    case "DropStmt":
+      return `${ind}drop ${printExpr(stmt.target, BP_POSTFIX, ind)}`;
     case "GuardStmt":
       return `${ind}guard ${printCond(stmt.cond, ind)} else ${printBlock(stmt.elseBlock, ind)}`;
     case "ForStmt": {
@@ -413,8 +443,10 @@ function printStmt(stmt: Stmt, ind: string): string {
       s += "for ";
       if (stmt.itemMode !== null) s += `${stmt.itemMode} `;
       s += stmt.item;
+      if (stmt.itemType !== null) s += `: ${printType(stmt.itemType)}`;
       if (stmt.second !== null) {
         s += `, ${stmt.secondMode !== null ? `${stmt.secondMode} ` : ""}${stmt.second}`;
+        if (stmt.secondType !== null) s += `: ${printType(stmt.secondType)}`;
       }
       s += " in ";
       if (stmt.iterMode !== null) s += `${stmt.iterMode} `;
@@ -525,10 +557,10 @@ function printTopDecl(d: TopDecl, ind: string): string {
   const inner = `${ind}    `;
   switch (d.kind) {
     case "ModuleDecl":
-      return `${ind}module ${d.path.join("::")}`;
+      return `${ind}module ${d.path.join(".")}`;
     case "ImportDecl": {
-      let s = `${ind}${d.isPub ? "pub " : ""}import ${d.path.join("::")}`;
-      if (d.names !== null) s += `::{${d.names.join(", ")}}`;
+      let s = `${ind}${d.isPub ? "pub " : ""}import ${d.path.join(".")}`;
+      if (d.names !== null) s += `.{${d.names.join(", ")}}`;
       return s;
     }
     case "ImportCDecl":

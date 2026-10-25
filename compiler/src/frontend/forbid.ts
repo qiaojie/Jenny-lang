@@ -1,5 +1,5 @@
 // ============================================================================
-// forbid —— C2.2 禁用语法与 E0105 的码和修复句
+// forbid —— C2.2 禁用语法与 E0105 的码和修复句；S4 增 E0110 / E0111 / E0223
 // 解析器在恢复时直接引用这里，避免 frontend 再去依赖 verify/。
 // ============================================================================
 
@@ -11,6 +11,9 @@ export const E0105_JN = "E0105_JN_PARSE_ERROR";
 export const E0105_JNI = "E0105_JNI_PARSE_ERROR";
 export const E0107 = "E0107_FORBIDDEN_RUST_OPTION_RESULT";
 export const E0108 = "E0108_MISSING_ENSURES_FIELD_MUTATION";
+export const E0110 = "E0110_FORBIDDEN_COLONCOLON_PATH";
+export const E0111 = "E0111_FORBIDDEN_FN_STYLE_DROP";
+export const E0223 = "E0223_OWN_REPEATED";
 
 export const FIX_E0101 = "删掉 `&` / `&mut`。只读借用直接写类型或 self，要改就写 mut。";
 export const FIX_E0102 = "绑定改用 val 或 var。条件里的模式写 if x is Pattern。";
@@ -18,6 +21,9 @@ export const FIX_E0103 = "不要写 x as T。改成 x.as<T>() 或 x.try_as<T>()�
 export const FIX_E0104 = "在同名 .jn 里补上这个 pub fn / pkg fn 的函数体。";
 export const FIX_E0105 = "按这条诊断补上缺失的记号，或删掉非法记号。";
 export const FIX_E0107 = "可空写 T?，失败写 T ! E。不要写 Option 或 Result。";
+export const FIX_E0110 = "路径分隔符已统一为 `.`：把 `::` 改成 `.`（如 `RingError.Full`、`import std.io.{read}`）。";
+export const FIX_E0111 = "释放写成语句 `drop x`，不要写 `drop(x)`。";
+export const FIX_E0223 = "`own` 只写一次。";
 export const FIX_E0108 = "这个 pub fn (mut self) 改了字段。在签名上加 ensures，写明字段怎么变。";
 
 /** 词法/语法诊断的码。`.jni` 与 `.jn` 分开；其余路径按实现文件计。 */

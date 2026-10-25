@@ -26,8 +26,8 @@ pub struct EvalResult {
 }
 
 pub fn eval_binary(op_code: i32, lhs: i64, rhs: i64) -> i64 ! EvalError
-    requires op_code >= 1 && op_code <= 4 else EvalError::InvalidOpCode
-    requires op_code != 4 || rhs != 0 else EvalError::DivisionByZero
+    requires op_code >= 1 && op_code <= 4 else EvalError.InvalidOpCode
+    requires op_code != 4 || rhs != 0 else EvalError.DivisionByZero
 
 pub fn eval_and_clamp(
     op_code: i32,
@@ -36,7 +36,7 @@ pub fn eval_and_clamp(
     min_bound: i64,
     max_bound: i64
 ) -> EvalResult ! EvalError
-    requires min_bound <= max_bound else EvalError::InvalidBounds
+    requires min_bound <= max_bound else EvalError.InvalidBounds
     ensures result.clamped_value >= min_bound
     ensures result.clamped_value <= max_bound
 ```
@@ -57,12 +57,12 @@ test "EX-B03-01: arithmetic evaluation and clamping invariants" {
 
 test "EX-B03-02: division by zero and invalid opcode errors" {
     val div_zero = eval_binary(4, 10, 0)
-    assert(div_zero is EvalError::DivisionByZero)
+    assert(div_zero is EvalError.DivisionByZero)
 
     val bad_op = eval_binary(99, 1, 2)
-    assert(bad_op is EvalError::InvalidOpCode)
+    assert(bad_op is EvalError.InvalidOpCode)
 
     val bad_bounds = eval_and_clamp(1, 10, 20, 100, 50)
-    assert(bad_bounds is EvalError::InvalidBounds)
+    assert(bad_bounds is EvalError.InvalidBounds)
 }
 ```

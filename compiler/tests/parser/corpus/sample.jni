@@ -6,7 +6,7 @@
 ## 声明与契约
 
 ```jenny_decl
-module sample::calc
+module sample.calc
 
 pub error CalcError {
   DivByZero

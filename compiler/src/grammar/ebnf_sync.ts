@@ -52,19 +52,18 @@ const LEXICAL_PRODUCTION_NAMES: ReadonlySet<string> = new Set([
 /**
  * 规则①反向豁免：§1.2 收录、但附录 A EBNF 全文未引用的保留字。
  * - try：§1.2 裁定链脚注明示"保留待用"（全规范无产生式与语义定义），附录 B.2 待裁定 1。
- * - Self：§1.2"三态参数与绑定"行收录，但附录 A 无任何 "Self" 字面量引用 —— 规范缺口，
- *   待规范回填产生式（如 impl 块内 Self 别名）后从本白名单移除。
+ * （Self 已由 2026-10-25 S4 的 PathHead 产生式引用，移出本白名单。）
  */
 const KEYWORD_UNREFERENCED_WHITELIST: ReadonlyMap<string, string> = new Map([
   ["try", "§1.2 脚注：保留待用，附录 B.2 待裁定 1"],
-  ["Self", "规范缺口：§1.2 收录但附录 A 未引用（待规范回填）"],
 ]);
 
 /**
  * 规则①正向豁免：EBNF 中出现的类标识符字面量，但并非 §1.2 保留字
  * （上下文关键字 / 词法示意标记）。均为规范缺口或上下文关键字设计：
  * 上下文关键字全集登记于 §1.2“上下文关键字”段落（2026-10-24 命名统一提案 P1 拍板）：
- * - heap/gc/raw/arena/handle/borrow/shared  RefCtor 存储/引用构造器（AllocLiteral / ClosureExpr 用 heap/gc）；
+ * - heap/gc/raw/arena/handle/borrow/shared  RefCtor 存储/引用构造器，亦作 NewHead / NewHeadRecovery 类型头；
+ * - new/stack/drop/fill  NewExpr / NewHead "stack" / DropStmt / InitList "fill:"（2026-10-25 表面统一 S4）；
  * - weak    RefCtor gc(weak) / SharedArgs 尾置参数（2026-10-24 由保留字降级）；
  * - readonly/mutex/rwlock/atomic  SharedMode；
  * - c       ImportDecl "import c"（2026-10-24 由保留字降级）；
@@ -83,6 +82,10 @@ const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "handle",
   "borrow",
   "shared",
+  "new",
+  "stack",
+  "drop",
+  "fill",
   "weak",
   "readonly",
   "mutex",
@@ -107,7 +110,7 @@ const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
  */
 const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "(", ")", "[", "]", "{", "}", // 分组 / 块 / 下标 / 列表括号
-  ",", ":", "::", // 分隔与路径
+  ",", ":", // 分隔（路径分隔符 "." 属 §1.5 第 1 级后缀访问；"::" 已删除）
   "->", "=>", // 返回类型 / match 臂 / 闭包单行体 / 蓝图断言
   "...", // VariadicParam
   "_", // 管道占位 / 通配模式
@@ -127,6 +130,8 @@ const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
 const WHOLE_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["YieldStmt", "附录 A 注释：仅 iter fn 体内合法，deferred，§7"],
   ["DelegateClause", "附录 A 行内注释：deferred，随 next/01 卷回归（原 B.3 承诺缺口已于 C1.1 回填）"],
+  ["NewOption", "附录 A 行尾注释：new(...) 具名运行期选项 deferred（new 提案 §6）"],
+  ["NewHeadRecovery", "附录 A 行尾注释：仅为错误恢复，deferred（new 提案 §2.3 / §6）"],
 ]);
 
 /**
@@ -147,9 +152,8 @@ const PARTIAL_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["BaseType", "heap 以外的 RefCtor / heap dyn / heap fn / dyn 两态 deferred（行内注释）"],
   ["RefCtor", "heap 为 MVP，gc/raw/arena/handle/borrow/shared deferred（门禁按构造器判定）"],
   ["TypeArg", "Brand 实参 deferred（行尾注释）"],
-  ["AllocLiteral", "gc 分配 deferred（行尾注释）"],
+  ["NewHead", "heap 为 MVP；gc / shared / handle / arena / stack deferred（行尾注释，门禁按类型头判定）"],
   ["PostfixOp", '".await" 后缀 deferred（行内注释）'],
-  ["ClosureExpr", "heap / gc 轨道前缀 deferred（行尾注释）"],
   ["ScalarType", "i128 / u128 / f16 deferred（尾注）"],
 ]);
 
@@ -470,7 +474,12 @@ export function analyzeSpec(doc: string): GrammarAnalysis {
   const op = parseOperatorTable(extractSection(doc, "### 1.5"));
   violations.push(...kw.violations, ...op.violations);
 
-  const productions = parseProductions(extractEbnfBlock(doc));
+  const ebnf = extractEbnfBlock(doc);
+  // 产生式名必须与 "=" 同行：名字独占一行时分块器会把它并入上一条产生式（2026-10-25 S4 检出的静默漏检）
+  for (const line of ebnf.split("\n")) {
+    if (/^\s*[A-Z][A-Za-z0-9]*\s*$/.test(line)) violations.push(`附录 A 产生式名须与 "=" 同行：${line.trim()}`);
+  }
+  const productions = parseProductions(ebnf);
   const names = new Set<string>();
   for (const p of productions) {
     if (names.has(p.name)) violations.push(`附录 A 产生式重名：${p.name}`);

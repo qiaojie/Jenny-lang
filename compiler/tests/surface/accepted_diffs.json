@@ -1,0 +1,161 @@
+{
+ "note": "S4 已确认差异：迁移后全量导出与 pre-surface-unification 基线（迁移模式比较）的差异必须恰好等于本清单，逐条有据（docs/log/2026-10-25_surface_unification_s4.md）。",
+ "accepted": [
+  {
+   "diff": "compiler/tests/surface/corpus_old.jn#0[path]：L23 path(http.get) ≠ L6 import(std.sync)",
+   "reason": "专用映射语料补 `import std.sync`（lock_pair 由 shared 命名空间迁入 std.sync，路径提案 §6）：path 流在模块头多出 import 项，后续逐项错位"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/00_memory_model.md[outside]：factory 5 → 1",
+   "reason": "围栏外旧写法 factory 迁移后剩 1 处，均为史证 / 他语言 / 删除说明语境，逐条见 S4 日志 §3"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/00_memory_model.md[outside]：alloc_literal 3 → 0",
+   "reason": "围栏外旧写法 alloc_literal 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/00_memory_model.md[outside]：drop_call 1 → 0",
+   "reason": "围栏外旧写法 drop_call 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/01_types.md[outside]：coloncolon 22 → 0",
+   "reason": "围栏外旧写法 coloncolon 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/02_ownership_and_borrowing.md#1：诊断数 53 → 49",
+   "reason": "新文法下该段解析更完整（点分路径、Self 首段、构造头），旧文法的错误恢复点消失，诊断数下降"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/02_ownership_and_borrowing.md[outside]：drop_call 2 → 0",
+   "reason": "围栏外旧写法 drop_call 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/02_ownership_and_borrowing.md[outside]：coloncolon 2 → 0",
+   "reason": "围栏外旧写法 coloncolon 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/03_views_and_origin.md#0：诊断数 17 → 15",
+   "reason": "新文法下该段解析更完整（点分路径、Self 首段、构造头），旧文法的错误恢复点消失，诊断数下降"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/03_views_and_origin.md[outside]：factory 3 → 1",
+   "reason": "围栏外旧写法 factory 迁移后剩 1 处，均为史证 / 他语言 / 删除说明语境，逐条见 S4 日志 §3"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/04_errors_and_effects.md#1：诊断数 6 → 3",
+   "reason": "新文法下该段解析更完整（点分路径、Self 首段、构造头），旧文法的错误恢复点消失，诊断数下降"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/04_errors_and_effects.md#1[path]：多出 L117 variant(AuthError.InvalidCredentials)",
+   "reason": "同段解析恢复改善：旧文法错误恢复吞掉的位点在新文法下出现，序列从该处错位"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/04_errors_and_effects.md#1[decl]：多出 L115 val session",
+   "reason": "同段解析恢复改善：旧文法错误恢复吞掉的位点在新文法下出现，序列从该处错位"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/04_errors_and_effects.md#3：诊断数 33 → 28",
+   "reason": "新文法下该段解析更完整（点分路径、Self 首段、构造头），旧文法的错误恢复点消失，诊断数下降"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/04_errors_and_effects.md#3[path]：L238 path(net.get) ≠ L219 variant(NetError.TimedOut)",
+   "reason": "同段解析恢复改善：旧文法错误恢复吞掉的位点在新文法下出现，序列从该处错位"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/04_errors_and_effects.md#3[decl]：多出 L218 val ms",
+   "reason": "同段解析恢复改善：旧文法错误恢复吞掉的位点在新文法下出现，序列从该处错位"
+  },
+  {
+   "diff": "docs/design/mvp/specs/surface/02_modules_and_blueprint.md[outside]：alloc_literal 1 → 0",
+   "reason": "围栏外旧写法 alloc_literal 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/mvp/specs/surface/03_stdlib_surface.md[outside]：coloncolon 17 → 0",
+   "reason": "围栏外旧写法 coloncolon 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/mvp/specs/surface/03_stdlib_surface.md[outside]：drop_call 1 → 0",
+   "reason": "围栏外旧写法 drop_call 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/mvp/specs/surface/03_stdlib_surface.md[outside]：factory 2 → 0",
+   "reason": "围栏外旧写法 factory 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/next/specs/00_syntax_and_control_flow.md[outside]：alloc_literal 4 → 0",
+   "reason": "围栏外旧写法 alloc_literal 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/next/specs/00_syntax_and_control_flow.md[outside]：coloncolon 7 → 4",
+   "reason": "围栏外旧写法 coloncolon 迁移后剩 4 处，均为史证 / 他语言 / 删除说明语境，逐条见 S4 日志 §3"
+  },
+  {
+   "diff": "docs/design/next/specs/00_syntax_and_control_flow.md[outside]：factory 2 → 1",
+   "reason": "围栏外旧写法 factory 迁移后剩 1 处，均为史证 / 他语言 / 删除说明语境，逐条见 S4 日志 §3"
+  },
+  {
+   "diff": "docs/design/next/specs/00_syntax_and_control_flow.md[outside]：heap_gc_closure 5 → 1",
+   "reason": "围栏外旧写法 heap_gc_closure 迁移后剩 1 处，均为史证 / 他语言 / 删除说明语境，逐条见 S4 日志 §3"
+  },
+  {
+   "diff": "docs/design/next/specs/01_traits_and_generics.md#0：诊断数 3 → 0",
+   "reason": "新文法下该段解析更完整（点分路径、Self 首段、构造头），旧文法的错误恢复点消失，诊断数下降"
+  },
+  {
+   "diff": "docs/design/next/specs/01_traits_and_generics.md#0[type]：L35 Codec ≠ L23 Send",
+   "reason": "`Self.X` 首段（PathHead）可解析，type 流补出旧文法错误恢复吞掉的位点后错位"
+  },
+  {
+   "diff": "docs/design/next/specs/02_concurrency_and_fiber.md#4[path]：L251 chain(worker_cfg.port) ≠ L232 import(std.sync)",
+   "reason": "§6 示例补 `import std.sync`（同上），path 流多出 import 项后错位"
+  },
+  {
+   "diff": "docs/design/next/specs/02_concurrency_and_fiber.md[outside]：coloncolon 29 → 2",
+   "reason": "围栏外旧写法 coloncolon 迁移后剩 2 处，均为史证 / 他语言 / 删除说明语境，逐条见 S4 日志 §3"
+  },
+  {
+   "diff": "docs/design/next/specs/03_gc_and_managed_heap.md[outside]：drop_call 1 → 0",
+   "reason": "围栏外旧写法 drop_call 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/next/specs/03_gc_and_managed_heap.md[outside]：alloc_literal 1 → 0",
+   "reason": "围栏外旧写法 alloc_literal 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/next/specs/03_gc_and_managed_heap.md[outside]：coloncolon 1 → 0",
+   "reason": "围栏外旧写法 coloncolon 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md#5：诊断数 6 → 5",
+   "reason": "新文法下该段解析更完整（点分路径、Self 首段、构造头），旧文法的错误恢复点消失，诊断数下降"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md[outside]：factory 8 → 4",
+   "reason": "围栏外旧写法 factory 迁移后剩 4 处，均为史证 / 他语言 / 删除说明语境，逐条见 S4 日志 §3"
+  },
+  {
+   "diff": "docs/design/next/specs/04_arena.md[outside]：drop_call 1 → 0",
+   "reason": "围栏外旧写法 drop_call 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/next/specs/05_handle_and_runtime_borrow.md[outside]：factory 1 → 0",
+   "reason": "围栏外旧写法 factory 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/next/specs/07_stack_dynamic_alloc.md[outside]：factory 13 → 2",
+   "reason": "围栏外旧写法 factory 迁移后剩 2 处，均为史证 / 他语言 / 删除说明语境，逐条见 S4 日志 §3"
+  },
+  {
+   "diff": "docs/design/next/specs/07_stack_dynamic_alloc.md[outside]：coloncolon 1 → 0",
+   "reason": "围栏外旧写法 coloncolon 全部迁移（S4 盘点对账）"
+  },
+  {
+   "diff": "docs/design/next/specs/08_diagnostics_registry.md[outside]：release_call 0 → 1",
+   "reason": "注册表 §4 退役 panic 名 HANDLE_STALE_RELEASE 的说明引用旧写法 `h.release()`（史证）"
+  },
+  {
+   "diff": "docs/design/next/specs/README.md[outside]：factory 1 → 0",
+   "reason": "围栏外旧写法 factory 全部迁移（S4 盘点对账）"
+  }
+ ]
+}

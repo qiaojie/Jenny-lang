@@ -32,7 +32,7 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn
 
 - **MVP 禁止构造视图元素容器**（`Vec<str>`、`Vec<[]T>` 报 `E0203`）；
 - `split` 类 API 在 MVP 返回**拥有型元素**（`Vec<String>`）；
-- 回归条件：栈动态分配（`stack.alloc`，next/07）或显式 arena（next/04）落地后，按"元素为视图 → 容器整体传染为视图 + Origin 并集传播"规则加回。第三轮注：`arena T` 元素（运行期校验胖指针、非视图）入容器**天然合法**，无需豁免。
+- 回归条件：栈动态分配（`new stack`，next/07）或显式 arena（next/04）落地后，按"元素为视图 → 容器整体传染为视图 + Origin 并集传播"规则加回。第三轮注：`arena T` 元素（运行期校验胖指针、非视图）入容器**天然合法**，无需豁免。
 
 ## 2. `Origin(e)` 溯源演算
 
@@ -102,7 +102,7 @@ v.push(own e)                       // 拒：v 被 s 冻结
 print(s[0])
 
 // ❌ 反例 3：视图逃逸入堆（E0203）
-val boxed = heap HeaderView { ... }     // 拒：视图禁堆驻留
+val boxed = new heap HeaderView { ... }     // 拒：视图禁堆驻留
 
 // ❌ 反例 4：返回局部源视图（E0207）
 fn bad() -> str {
@@ -148,7 +148,7 @@ fn last_char(s: String) -> char {
 ## 附录 A：deferred 特性衔接承诺
 
 - **`gc T` 回归**：旧 E0215"托管对象禁创视图"的多别名条款在 GC vNext 下重新评估（移动条款已随可移动性放弃删除），回归时在本卷新增一节；
-- **Arena 回归**：按 2026-10-23 三轮收敛——栈动态分配（原 local arena）蒸发为 intrinsic API（`stack.alloc<T>(n) -> []T`，`Origin = {LocalFrame}` 栈视图，本卷公理直接覆盖、零新增规则，细则见 [`../../next/specs/07_stack_dynamic_alloc.md`](../../../next/specs/07_stack_dynamic_alloc.md)）；显式 arena（`arena T`）为单所有者批量借用域，第三轮定为 **16B 运行期校验胖指针**（离开 `IsView` 家族、自引用结构零标注合法、活性由控制块校验、变异走域级借用计数，细则见 [`../../next/specs/04_arena.md`](../../../next/specs/04_arena.md)）；视图元素容器随之解禁（§1.3）；
+- **Arena 回归**：按 2026-10-23 三轮收敛——栈动态分配（原 local arena）蒸发为零新类型的栈分配形态（`new stack [n]T { fill: v }` → `[]T`，`Origin = {LocalFrame}` 栈视图，本卷公理直接覆盖、零新增规则，细则见 [`../../next/specs/07_stack_dynamic_alloc.md`](../../../next/specs/07_stack_dynamic_alloc.md)）；显式 arena（`arena T`）为单所有者批量借用域，第三轮定为 **16B 运行期校验胖指针**（离开 `IsView` 家族、自引用结构零标注合法、活性由控制块校验、变异走域级借用计数，细则见 [`../../next/specs/04_arena.md`](../../../next/specs/04_arena.md)）；视图元素容器随之解禁（§1.3）；
 - **FFI `CStr`**：`Origin = {Temp_ffi}` 局部临时溯源规则随 FFI 章节回归。
 
 ## 附录 B：与 Rust 显式生命周期（`'a`）的能力对照与补救通道

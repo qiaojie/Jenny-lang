@@ -1,8 +1,7 @@
 // ============================================================================
-// closures —— 闭包与堆分配字面量特性（A.6 ClosureExpr/CaptureList/
-// CaptureItem/AllocLiteral）。`heap`/`gc` 前缀在 nud 单键上必须同时消歧
-// `heap fn[...]` 闭包、`heap T{...}` 分配与同名普通标识符（命名统一提案 P1：
-// 类型上下文关键字，值命名空间不保留），故两类构造同居一个特性模块。
+// closures —— 栈闭包特性（A.6 ClosureExpr/CaptureList/CaptureItem）。
+// 堆闭包写 `new heap fn[...]`，由 new_expr 特性的 NewExpr 包裹（表面统一 S4
+// 删除 `heap` / `gc` 构造前缀与分配字面量 AllocLiteral）。
 // ============================================================================
 
 import { mergeSpans, type SourceSpan } from "../../frontend/span.ts";
@@ -12,7 +11,7 @@ import type { CaptureItem, Expr } from "../../frontend/surface_ast.ts";
 import type { SyntaxFeature } from "../feature.ts";
 
 /** ClosureExpr = 前缀 "fn" ["[" CaptureList "]"] "(" [ParamList] ")" ["->" ReturnSpec] ("=>" Expr | Block) */
-function parseClosure(p: Parser, track: "heap" | "gc" | null, start: SourceSpan): Expr {
+function parseClosure(p: Parser, start: SourceSpan): Expr {
   p.expect("fn");
   const captures: CaptureItem[] = [];
   if (p.at("[")) {
@@ -61,7 +60,6 @@ function parseClosure(p: Parser, track: "heap" | "gc" | null, start: SourceSpan)
   }
   return {
     kind: "ClosureExpr",
-    track,
     captures,
     params,
     variadic,
@@ -71,58 +69,16 @@ function parseClosure(p: Parser, track: "heap" | "gc" | null, start: SourceSpan)
   };
 }
 
-/**
- * `heap` / `gc` nud：其后紧跟 `fn` → 轨道闭包；紧跟类型名（大写首字母标识符或
- * `ident ::` 路径）→ 分配字面量；否则是普通标识符（如 `val heap = PriorityQueue.new()`
- * 后的 `heap.push(x)`）。ASI 已在换行处注入 `;`，跨行不会误连。
- */
-function ctorNud(p: Parser, tok: Token): Expr {
-  const track = tok.value as "heap" | "gc";
-  const n1 = p.peek(1);
-  if (n1.value === "fn") {
-    p.next();
-    return parseClosure(p, track, tok.span);
-  }
-  const typeStart = n1.kind === "ident" && (/^[A-Z]/.test(n1.value) || p.peek(2).value === "::");
-  if (!typeStart) return p.parseIdentNud(tok);
-  p.next();
-  const type = p.parseTypeName();
-  const { fields, close } = p.parseFieldInitList();
-  return {
-    kind: "AllocLiteralExpr",
-    track,
-    type,
-    fields,
-    span: mergeSpans(tok.span, close.span),
-  };
-}
-
 export const feature: SyntaxFeature = {
   name: "closures",
-  tier: "mvp", // 栈轨道 fn[...] 与 heap T{...} 为 MVP；heap fn / gc 轨道与 gc 分配 deferred
-  covers: ["ClosureExpr", "CaptureList", "CaptureItem", "AllocLiteral"],
+  tier: "mvp",
+  covers: ["ClosureExpr", "CaptureList", "CaptureItem"],
   prattHooks: {
     nud: {
-      fn: (p, tok) => parseClosure(p, null, tok.span),
-      heap: ctorNud,
-      gc: ctorNud,
+      fn: (p, tok) => parseClosure(p, tok.span),
     },
   },
   gate: [
-    {
-      nodeKind: "AllocLiteralExpr",
-      matches: (n) => (n as { track: string }).track === "gc",
-      production: "AllocLiteral",
-      reason: "`gc T{...}` 托管堆分配 deferred（随 next/03 GC 卷回归）",
-      fixRecipe: "MVP 替代：`heap T{...}` 原生独占堆分配",
-    },
-    {
-      nodeKind: "ClosureExpr",
-      matches: (n) => (n as { track: string | null }).track !== null,
-      production: "ClosureExpr",
-      reason: "`heap fn` / `gc fn` 闭包轨道 deferred（§6.3 三轨 ABI 未推演）",
-      fixRecipe: "MVP 替代：栈闭包 `fn[...](...) => ...`",
-    },
     {
       nodeKind: "CaptureItem",
       matches: (n) => {

@@ -1,8 +1,9 @@
 // 表面统一 S3 专用映射语料：每类旧写法一处，必须零诊断解析（旧文法）。
 // 迁移后由 S4 改写为新写法，逐流投影须与 pre-surface-unification 基线一致。
-module net::http
-import std::io::{read, write}
-import std::collections
+module net.http
+import std.io.{read, write}
+import std.collections
+import std.sync
 
 pub error NetError {
     Refused
@@ -19,32 +20,32 @@ pub struct Packet {
     ttl: i64
 }
 
-fn demo(own raw: heap Packet, n: i64, h: handle Packet, mut a: BumpArena, r: std::io::Reader) -> void ! NetError {
-    val resp: Response = http::get(url)
-    val e = NetError::Refused
-    val ev = NetEvent::Ping(1)
-    val m = NetEvent::Message { sender: 1, payload: 2 }
+fn demo(own raw: heap Packet, n: i64, h: handle Packet, mut a: BumpArena, r: std.io.Reader) -> void ! NetError {
+    val resp: Response = http.get(url)
+    val e = NetError.Refused
+    val ev = NetEvent.Ping(1)
+    val m = NetEvent.Message { sender: 1, payload: 2 }
     val v: Vec<u8> = Vec.new()
-    val p = heap Packet { id: 1, ttl: 64 }
-    val g = gc Packet { id: 2, ttl: 1 }
-    val c = shared.new(own raw)
-    val c2 = shared.new_mutex(acct)
-    val c3 = shared.new_rwlock(t)
-    val c4 = shared.new_atomic(0)
-    val hh = handle.alloc(sess)
-    val node = a.alloc(Packet { id: 3, ttl: 1 })
-    var buf = stack.alloc<u8>(n)
-    val f = heap fn[own q]() -> void { use(own q) }
-    shared.lock_pair(x, y, f)
-    p.drop()
-    h.release()
+    val p = new heap Packet { id: 1, ttl: 64 }
+    val g = new gc Packet { id: 2, ttl: 1 }
+    val c = new shared own raw
+    val c2 = new shared(mutex) own acct
+    val c3 = new shared(rwlock) own t
+    val c4 = new shared(atomic) i64 { 0 }
+    val hh = new handle own sess
+    val node = new arena(mut a) Packet { id: 3, ttl: 1 }
+    var buf = new stack [n]u8 { fill: 0 }
+    val f = new heap fn[own q]() -> void { use(own q) }
+    sync.lock_pair(x, y, f)
+    drop p
+    h.invalidate()
     for i in 0..n {
         v.push(i)
     }
     val w: i64 = match ev {
-        NetEvent::Ping(ms) -> ms
-        NetEvent::Message { sender, payload } -> sender
+        NetEvent.Ping(ms) -> ms
+        NetEvent.Message { sender, payload } -> sender
         _ -> 0
     }
-    raise NetError::Timeout(w)
+    raise NetError.Timeout(w)
 }

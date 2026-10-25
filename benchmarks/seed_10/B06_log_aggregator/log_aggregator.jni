@@ -32,8 +32,8 @@ impl LogAggregator {
         ensures result.max_latency_ms == 0
 
     pub fn ingest(mut self, level: i32, latency_ms: i64) -> void ! LogError
-        requires level >= 1 && level <= 3 else LogError::InvalidLevel
-        requires latency_ms >= 0 else LogError::NegativeLatency
+        requires level >= 1 && level <= 3 else LogError.InvalidLevel
+        requires latency_ms >= 0 else LogError.NegativeLatency
         ensures self.total_logs == old(self.total_logs) + 1
         ensures self.total_latency_ms == old(self.total_latency_ms) + latency_ms
         ensures self.max_latency_ms >= latency_ms
@@ -61,9 +61,9 @@ test "EX-B06-01: streaming log ingestion and peak latency tracking" {
 test "EX-B06-02: reject invalid log level or negative latency" {
     var agg = LogAggregator.new()
     val err_lvl = agg.ingest(9, 10)
-    assert(err_lvl is LogError::InvalidLevel)
+    assert(err_lvl is LogError.InvalidLevel)
 
     val err_lat = agg.ingest(1, -5)
-    assert(err_lat is LogError::NegativeLatency)
+    assert(err_lat is LogError.NegativeLatency)
 }
 ```

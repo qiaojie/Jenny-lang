@@ -46,13 +46,14 @@
 
 **上下文关键字（2026-10-24 命名统一提案 P1 拍板，不进入上表）**：只在规定文法位置是终结符，其余位置是普通标识符（可作变量、字段、方法与模块路径名）。
 
-- **存储/引用构造器**：`heap` `gc` `raw` `arena` `handle` `borrow` `shared`——在类型位置一律按构造器解析（类型命名空间保留：不得用作类型名、类型别名与泛型形参名）；表达式起始的 `heap` / `gc` 仅在其后紧跟 `fn` 或类型名时是构造前缀（§3.3）；
+- **存储/引用构造器**：`heap` `gc` `raw` `arena` `handle` `borrow` `shared`——在类型位置一律按构造器解析（类型命名空间保留：不得用作类型名、类型别名与泛型形参名），在 `new` 之后作类型头；值命名空间不保留，可作局部名（[路径提案](../../../plan/dot_path_unification_proposal.md) §6）；
+- **创建、释放与构造**（2026-10-24 拍板，S4 落地）：`new`（其后紧跟 `NewHead` 首词，或紧跟 `(` 且配对 `)` 之后紧跟 `NewHead` 首词时生效，前瞻不跨语句终结）；`stack`（仅作 `new` 类型头）；`drop`（仅在语句开头、后随表达式起始记号且不是 `(` 时生效）；`fill`（仅 `InitList` 中的 `fill:`）；
 - **构造器参数**：`weak`（仅 `gc(weak)` / `shared(..., weak)`）、`readonly` `mutex` `rwlock` `atomic`（仅 `shared(...)`）；`borrow(mut)` 中的 `mut` 仍是保留字；
 - **其他**：`c`（仅 `import c "..." as X`）、`to`（`delegate ... to`）、`copy`（闭包捕获）、`dsl` / `expr`（`@spin` 之后）、`await`（`.await` 后缀）。
 
-### 1.3 禁用语法清单（静态报错 `E0101`–`E0107`，L0）
+### 1.3 禁用语法清单（静态报错 `E0101`–`E0107`、`E0110`、`E0111`、`E0223`，L0）
 
-严禁出现：`&T` / `&mut T` / `&self` / `&mut self` / `&heap T` / `&gc T`（`E0101`；命名统一前写作 `&*T` / `&^T`）；`let` / `if let`（`E0102`）；`x as T` C/Rust 风格截断转换（`E0103`）；`view struct` 与 `<'a>` 生命周期标注；`loop` / `defer`；`? :` 三元运算符；`++` / `--`；`Option<T>` / `Result<T, E>` 显式枚举名（`E0107`，统一写 `T?` 与 `T ! E`）；`#if`（统一用 `@spin if`，见 §3.6）。
+严禁出现：`&T` / `&mut T` / `&self` / `&mut self` / `&heap T` / `&gc T`（`E0101`；命名统一前写作 `&*T` / `&^T`）；`let` / `if let`（`E0102`）；`x as T` C/Rust 风格截断转换（`E0103`）；`view struct` 与 `<'a>` 生命周期标注；`loop` / `defer`；`? :` 三元运算符；`++` / `--`；`Option<T>` / `Result<T, E>` 显式枚举名（`E0107`，统一写 `T?` 与 `T ! E`）；`#if`（统一用 `@spin if`，见 §3.6）；路径分隔符 `::`（`E0110`，统一写 `.`，2026-10-25 S4）；函数调用形态的 `drop(x)`（`E0111`，释放写语句 `drop x`；名字解析命中用户自定义的 `drop` 函数时按普通调用）；连续叠用的 `own own`（`E0223`）。
 
 ### 1.4 分号省略与续行（ASI）
 
@@ -69,7 +70,7 @@
 | 级 | 类别 | 运算符 | 结合律 | 说明 |
 | :---: | :--- | :--- | :---: | :--- |
 | 1 | 后缀访问与传播 | `.` `()` `[]` `?.` `?` `.await` (deferred) | 左 | 字段/方法调用、下标、可空链式访问、错误/可空传播、异步挂起 |
-| 2 | 一元前缀 | `!` `-` `~` | 右 | 逻辑非、取负、按位取反；构造前缀 `heap T{...}`（原生堆分配字面量，上下文关键字，不属算符）同级结合；`gc T{...}` 托管堆分配字面量随 GC 卷 deferred |
+| 2 | 一元前缀 | `!` `-` `~` | 右 | 逻辑非、取负、按位取反；`own` 与对象创建 `new <类型头> <值>`（上下文关键字，不属算符）同级结合：`new heap a + b` 解析为 `(new heap a) + b` |
 | 3 | 乘除模 | `*` `/` `%` | 左 | 整数溢出 Debug 下 Trap |
 | 4 | 加减 | `+` `-` | 左 | 算术加减、字符串/切片拼接 |
 | 5 | 位移 | `<<` `>>` | 左 | |
@@ -161,8 +162,9 @@ pub fn clamp_score(raw: i32) -> i32 {
 ### 3.3 字面量与构造表达式
 
 - 标量字面量：整数（含 `0x`/`0b`/`0o` 前缀与 `_` 分隔）、浮点、字符、字符串、`true` / `false` / `null`；
-- 数组字面量 `[e1, e2, ...]`、元组 `(e1, e2, ...)`、结构体字面量 `TypePath { field: expr, ... }`（支持字段名简写 `{ field }`）；
-- **堆分配字面量**：`heap T { ... }`（原生独占堆，MVP 已落地）；`gc T { ... }`（托管堆，deferred，语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)）；Arena 不设分配字面量，经 `BumpArena` API 分配（`arena.alloc(T{...})`，见 [`./04_arena.md`](./04_arena.md)）。表达式起始的 `heap` / `gc` 仅在其后紧跟 `fn` 或类型名（大写首字母标识符或 `::` 路径）时是构造前缀，否则是普通标识符（命名统一提案 P1）。
+- 数组字面量 `[e1, e2, ...]`、元组 `(e1, e2, ...)`；
+- **构造表达式** `ConstructExpr`：struct / 变体记录字面量 `TypePath { field: expr, ... }`（支持字段名简写 `{ field }`）、类型构造 `i64 { 42 }`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`；初始化项按构造头种类解释，规则见[声明处类型可见提案](../../../plan/declared_type_visibility_proposal.md) §3。数组构造头与数组字面量撞形时试探解析 `"[" Expr "]" TypeExpr "{"`，完整匹配才是数组构造；
+- **对象创建** `new <类型头> <值>`：`new heap Packet { … }`（MVP）；`new gc` / `new shared[(mode)]` / `new handle` / `new arena(mut a)` / `new stack [n]T { fill: v }` 与 `new(level: n)` 选项为 deferred；结果类型与操作数规则见 [`new` 提案](../../../plan/new_expression_proposal.md) §2。堆闭包写 `new heap fn[...]`。
 
 ### 3.4 错误与可空操作符：`?` / `??` / `catch`
 
@@ -231,7 +233,7 @@ Pattern = "_" | Literal | "null"
 
 - 通配 `_`、字面量模式（含字符串字面量，求值序见 [core/01 §3.2](../../mvp/specs/core/01_types.md)）、`null` 模式；
 - 绑定模式：裸标识符 `v`、显式 `val v`、消费 `own v`（§5.3）；
-- 变体模式：`E.A(v)`（位置负载）、`E.A { field, other: p }`（具名负载，字段名简写或 `名: 子模式`）；
+- 变体模式：`E.A(v)`（位置负载）、`E.A { field, other: p }`（具名负载，字段名简写或 `名: 子模式`）；路径为点分 `TypePath`，**单个裸标识符恒为绑定模式**，含 `.` 的才是路径；
 - 可空/结果构造模式：`some(p)` / `ok(p)` / `err(p)`。
 
 > **`val` 绑定标记脚注**：MVP core/02 §4.3 示例写 `E.A(val v)`，core/04 §2.3 示例写裸标识符 `IoError.SyntaxError(line, col)`。本卷统一：**裸标识符与 `val v` 完全等价**，均引入借用绑定（`val` 为可选的显式标记，与局部绑定声明镜像）；`own v` 才是语义不同的消费绑定。
@@ -282,7 +284,7 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 | `fn[mut w](...)` | 可变借用捕获 | 要求 `var w` 且 `σ(w) = Alive`，闭包存活期独占锁定 | 仅栈轨 `fn`（禁逃逸，`E0205`） |
 | `fn[copy k](...)` / `fn[copy alias = expr](...)` | 按值拷贝捕获，要求 `TrivialCopy(k) ∨ SharedValue(k)`（后者织入 `retain`，S1-PATCH-12） | 与外层彻底解耦，不构成借用绑定 | 全部轨道 |
 | `fn[own p](...)` (deferred) | 所有权移入捕获（要求 `UniqueMove` 或值结构体） | `p` 立即置 `Moved`；闭包销毁时级联 `drop` | `heap fn` / `arena fn`（🔬 闭包 × Arena 语义单独立项，命名提案 §4.5） |
-| `gc fn[h](...)`，`h: gc T` (deferred) | **托管句柄拷贝捕获**：为 `h` acquire 一个新词法根（`root_rc` 语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)），闭包销毁时对称 release | 与外层句柄各自持有根 | 仅 `gc fn` |
+| `new gc fn[h](...)`，`h: gc T` (deferred) | **托管句柄拷贝捕获**：为 `h` acquire 一个新词法根（`root_rc` 语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)），闭包销毁时对称 release | 与外层句柄各自持有根 | 仅 `gc fn` |
 
 > **`gc fn` 裸捕获裁定脚注（S1-GAP-5 / S1-PATCH-5 落地）**：原设计矛盾——03 §4.1 表规定裸 `[v]` = 只读借用捕获且"仅限栈闭包"，而 03 §4.3 与旧形式化 §4.5.2 均写 `gc fn[copy k, gc_node](...)`（裸标识符 `gc_node` 按上表应解释为借用，与 `gc fn` 可逃逸直接冲突）。**裁定**：采用推演报告建议的"显式重载"方案——捕获项语义由（捕获模式 × 值类型 × 闭包轨道）三元组唯一决定；**裸标识符 `h` 仅当其类型为 `gc T` 且闭包轨道为 `gc fn` 时重载为"托管句柄拷贝捕获"**，其余位置裸标识符一律为只读借用捕获（栈轨）。该重载在旧 `E0215` 框架下的原始顾虑（GC 搬迁悬垂）已随 GC vNext 非移动化消亡，规则保留的独立理由：`gc fn` 环境必须是自包含堆对象，借用栈帧变量违反其逃逸语义。
 > **`[copy v]` 特征裁定脚注（S1-PATCH-12）**：原设计 03 §4.1 称 `[copy v]` "要求 `TrivialCopy`（标量、`String` 等）"——`String` 实为 `SharedValue`（按位拷贝不 `retain` 即双释放）。已按 MVP core/02 §1 修正为 `TrivialCopy ∨ SharedValue`。
@@ -301,9 +303,9 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 
 | 接收方形参类型 | 意图 | 可传入的闭包值 | 物理布局（结构性事实） |
 | :--- | :--- | :--- | :--- |
-| `f: fn(A) -> B` | 仅调用期同步执行，绝不逃逸存储 | 零捕获 `fn(...)`、栈借用 `fn[a, mut b](...)`、`heap fn[...]`（自动借用，deferred）、`gc fn`（deferred，仅按适配规则） | 16B `{ env, call }` |
-| `own f: heap fn(A) -> B` (deferred) | 接管唯一所有权，跨线程发送或延后销毁 | 零捕获 `fn(...)`、`heap fn[own p, copy k](...)`；严禁栈借用闭包（`E0205`） | 24B `{ env, call, drop_fn }` |
-| `f: gc fn(A) -> B` (deferred) | 多所有者共享保存回调 | 零捕获 `fn(...)`、`gc fn[copy k, h](...)`；严禁栈借用闭包与 `heap fn` | 16B `{ gc_env, call }` |
+| `f: fn(A) -> B` | 仅调用期同步执行，绝不逃逸存储 | 零捕获 `fn(...)`、栈借用 `fn[a, mut b](...)`、`new heap fn[...]`（自动借用，deferred）、`gc fn`（deferred，仅按适配规则） | 16B `{ env, call }` |
+| `own f: heap fn(A) -> B` (deferred) | 接管唯一所有权，跨线程发送或延后销毁 | 零捕获 `fn(...)`、`new heap fn[own p, copy k](...)`；严禁栈借用闭包（`E0205`） | 24B `{ env, call, drop_fn }` |
+| `f: gc fn(A) -> B` (deferred) | 多所有者共享保存回调 | 零捕获 `fn(...)`、`new gc fn[copy k, h](...)`；严禁栈借用闭包与 `heap fn` | 16B `{ gc_env, call }` |
 
 > **L2 措辞降级**：原设计称栈闭包传参"100% 零堆分配"——该主张改写为**目标值（待实测）**：栈轨环境在调用方栈帧构造、不触发堆分配是设计意图，实际指令级证据待 M4 基准回填。16B/24B 布局为结构性 ABI 事实，不属于性能主张。
 
@@ -322,7 +324,7 @@ pub fn sum_filtered(xs: []i64, min_val: i64) -> i64 {
 
 // (deferred) 逃逸闭包：heap fn + [own]/[copy] 自包含捕获
 pub fn make_uploader(own buf: heap ImageBuffer, retry: i64) -> heap fn() -> bool {
-    return heap fn[own buf, copy retry]() -> bool {
+    return new heap fn[own buf, copy retry]() -> bool {
         return send_raw(buf, retry)
     }
 }
@@ -419,14 +421,14 @@ val report = raw_text
 
 ## 附录 A：完整 ISO EBNF（S1-PATCH-14 + S2-PATCH-7 完整版落地）
 
-> 相对旧形式化 §2 的补全：表达式层级全链（`BitAnd`/`BitOr`/`Shift`/`Add`/`Mul`/`Unary`/`Postfix`/`Call`）、`CatchExpr`、`MaskStmt`、`UncheckStmt`、`??` 提前中断右操作数、`AwaitOp`、`StructInitExpr`/`AllocLiteral`/`SpinExpr` 产生式、`PatternList`/`FieldPatternList`、字面量展开、`Label`、`TypeArgs`。删除项：`EffectClause`（推导制裁定）、接收者存储前缀（core/02 §2.5 裁定）。`iter`/`.await`/`dyn` 以及 `heap` 以外的存储/引用构造器（`gc`/`raw`/`arena`/`handle`/`borrow`/`shared`）、`heap dyn`/`heap fn` 相关产生式为 **deferred 特性**的文法预留，实现以对应 vNext 卷推演通过为准。
+> 相对旧形式化 §2 的补全：表达式层级全链（`BitAnd`/`BitOr`/`Shift`/`Add`/`Mul`/`Unary`/`Postfix`/`Call`）、`CatchExpr`、`MaskStmt`、`UncheckStmt`、`??` 提前中断右操作数、`AwaitOp`、`ConstructExpr`/`NewExpr`/`SpinExpr` 产生式、`PatternList`/`FieldPatternList`、字面量展开、`Label`、`TypeArgs`。删除项：`EffectClause`（推导制裁定）、接收者存储前缀（core/02 §2.5 裁定）。`iter`/`.await`/`dyn` 以及 `heap` 以外的存储/引用构造器（`gc`/`raw`/`arena`/`handle`/`borrow`/`shared`）、`heap dyn`/`heap fn` 相关产生式与 `new` 的非 `heap` 类型头、`new(...)` 选项为 **deferred 特性**的文法预留，实现以对应 vNext 卷推演通过为准。
 
 ```ebnf
 (* ==================== A.1 模块与导入 ==================== *)
 ModuleFile      = [ ModuleDecl ] , { ImportDecl | TopLevelDecl | BlueprintTest } ;
 ModuleDecl      = "module" , ModulePath ;
-ModulePath      = Ident , { "::" , Ident } ;
-ImportDecl      = [ "pub" ] , "import" , ModulePath , [ "::" , "{" , IdentList , "}" ]
+ModulePath      = Ident , { "." , Ident } ;              (* 路径分隔符统一为 "."（2026-10-24 拍板）；"::" 报 E0110 *)
+ImportDecl      = [ "pub" ] , "import" , ModulePath , [ "." , "{" , IdentList , "}" ]
                 | "import" , "c" , StringLit , "as" , Ident ;
 IdentList       = Ident , { "," , Ident } ;
 TopLevelDecl    = ErrorDecl | EnumDecl | StructDecl | TraitDecl | ImplDecl
@@ -481,7 +483,7 @@ BaseType        = ScalarType
                 | [ "mut" ] , "dyn" , TypePath                        (* 栈借用 dyn / mut dyn：deferred *)
                 | "(" , [ TypeExpr , { "," , TypeExpr } ] , ")"       (* 元组 / 分组 *)
                 | "fn" , "(" , [ TypeList ] , ")" , "->" , ReturnSpec (* 栈闭包接口类型 *)
-                | TypePath , [ "." , Ident ] ;                        (* 具名类型 / 关联类型投影 *)
+                | TypePath ;                                          (* 具名类型 / 模块限定 / 关联类型投影，统一点分 *)
 RefCtor         = "heap"                                              (* 原生独占堆 *)
                 | "gc" , [ "(" , "weak" , ")" ]                       (* 托管堆 / 代际弱引用 *)
                 | "raw"                                               (* 外来地址 *)
@@ -491,7 +493,9 @@ RefCtor         = "heap"                                              (* 原生�
                 | "shared" , [ "(" , SharedArgs , ")" ] ;             (* 跨线程共享 *)
 SharedArgs      = SharedMode , [ "," , "weak" ] | "weak" ;            (* weak 固定尾置；仅经 shared 构造器可达，门禁随 RefCtor *)
 SharedMode      = "readonly" | "mutex" | "rwlock" | "atomic" ;        (* readonly 为默认，规范形省略；门禁随 RefCtor *)
-TypePath        = Ident , { "::" , Ident } , [ "<" , TypeArgList , ">" ] ;
+TypePath        = PathHead , { "." , PathSeg } ;                      (* 逐段由名字解析分类（surface/02 §7）*)
+PathHead        = "Self" | PathSeg ;
+PathSeg         = Ident , [ "<" , TypeArgList , ">" ] ;               (* 实参只许附着于泛型类型 / 关联类型段，模块段报 E0318 *)
 TypeArgList     = TypeArg , { "," , TypeArg } ;
 TypeArg         = TypeExpr | Brand ;                                  (* Brand 实参 deferred：仅 BumpArena<'a> 品牌染色位，语义层判定 *)
 TypeList        = TypeExpr , { "," , TypeExpr } ;
@@ -505,15 +509,15 @@ ScalarType      = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
 Block           = "{" , { Stmt } , [ Expr ] , "}" ;      (* 尾表达式即块值，仅值位置有意义，§3.2 *)
 Stmt            = ValStmt | VarStmt | AssignStmt | GuardStmt
                 | ForStmt | WhileStmt | ReturnStmt | RaiseStmt | YieldStmt
-                | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | ExprStmt ;
+                | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | DropStmt | ExprStmt ;
 ValStmt         = "val" , Pattern , [ ":" , TypeExpr ] , "=" , Expr ;
 VarStmt         = "var" , Ident , [ ":" , TypeExpr ] , "=" , Expr ;
 AssignStmt      = LValue , AssignOp , Expr ;
 AssignOp        = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
 LValue          = ( "self" | Ident ) , { "." , Ident | "[" , Expr , "]" } ;   (* self 基部：C1.4 回填，seed_10 实扫 25+ 处 self.x = v *)
 GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue *)
-ForStmt         = [ Label ] , "for" , [ "own" ] , Ident , [ "," , [ "own" ] , Ident ]
-                , "in" , [ "own" ] , Expr , Block ;
+ForStmt         = [ Label ] , "for" , ForBinding , [ "," , ForBinding ] , "in" , [ "own" ] , Expr , Block ;
+ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;
 WhileStmt       = [ Label ] , "while" , Expr , Block ;
 Label           = ":" , Ident ;                          (* :outer for ... / break :outer *)
 ReturnStmt      = "return" , [ Expr ] ;
@@ -523,6 +527,7 @@ BreakStmt       = "break" , [ ":" , Ident ] ;
 ContinueStmt    = "continue" , [ ":" , Ident ] ;
 MaskStmt        = "mask" , "[" , IdentList , "]" , Block ;          (* S2-PATCH-7 *)
 UncheckStmt     = "uncheck" , "(" , IdentList , ")" , Block ;       (* MVP 免检围栏，core/04 §5.3 *)
+DropStmt        = "drop" , PostfixExpr ;                 (* 提前执行作用域出口动作；语义阶段只接受局部绑定名与 self *)
 ExprStmt        = Expr ;
 
 (* ==================== A.6 表达式、模式与闭包 ==================== *)
@@ -545,9 +550,22 @@ ShiftExpr       = AddExpr , { ( "<<" | ">>" ) , AddExpr } ;
 AddExpr         = MulExpr , { ( "+" | "-" ) , MulExpr } ;
 MulExpr         = UnaryExpr , { ( "*" | "/" | "%" ) , UnaryExpr } ;
 UnaryExpr       = ( "!" | "-" | "~" | "own" ) , UnaryExpr (* own expr：core/02 §2.2；C2.1 回填。mut 不是表达式前缀 *)
-                | AllocLiteral
+                | NewExpr
                 | PostfixExpr ;
-AllocLiteral    = ( "heap" | "gc" ) , TypePath , "{" , FieldInitList , "}" ;  (* gc：deferred；Arena 无分配字面量 *)
+NewExpr         = "new" , [ "(" , NewOption , { "," , NewOption } , ")" ] , NewHead , NewOperand ;
+NewOption       = Ident , ":" , Expr ;                   (* 具名运行期选项（当前只有 level），deferred *)
+NewHead         = "heap"                                 (* heap 为 MVP；gc / shared / handle / arena / stack deferred *)
+                | "gc"
+                | "shared" , [ "(" , SharedMode , ")" ]
+                | "handle"
+                | "arena" , "(" , "mut" , Ident , ")"
+                | "stack"
+                | NewHeadRecovery ;
+NewHeadRecovery = "gc" , "(" , "weak" , ")"              (* 仅为错误恢复：弱引用 / guard / 外来指针不可经 new 创建，deferred *)
+                | "shared" , "(" , [ SharedMode , "," ] , "weak" , ")"
+                | "borrow" , [ "(" , "mut" , ")" ]
+                | "raw" ;
+NewOperand      = UnaryExpr ;                            (* own 由 UnaryExpr 提供；连续 own 报 E0223 *)
 PostfixExpr     = PrimaryExpr , { PostfixOp } ;
 PostfixOp       = "(" , [ ArgList ] , ")"                (* 调用，含具名实参 *)
                 | "[" , Expr , "]"                       (* 下标 *)
@@ -561,21 +579,30 @@ Arg             = [ Ident , ":" ] , [ "mut" | "own" ] , Expr ; (* 调用点三�
 CallExpr        = PostfixExpr ;                          (* 供 PipeExpr 层级引用 *)
 PrimaryExpr     = Literal | Ident | "self" | "result" | "null"
                 | "old" , "(" , Expr , ")"
-                | IfExpr | MatchExpr | ClosureExpr | StructInitExpr | SpinExpr
+                | IfExpr | MatchExpr | ClosureExpr | ConstructExpr | SpinExpr
                 | "(" , Expr , { "," , Expr } , ")"      (* 分组 / 元组 *)
                 | ArrayLit ;
 Literal         = IntLit | FloatLit | StringLit | CharLit | "true" | "false" ;
 ArrayLit        = "[" , Expr , { "," , Expr } , "]" ;
-StructInitExpr  = TypePath , "{" , FieldInitList , "}" ;
-FieldInitList   = FieldInit , { "," , FieldInit } ;
+ConstructExpr   = ConstructHead , "{" , [ InitList ] , "}" ;   (* 条件位置不解析为构造，附录 B.2 第 7 条 *)
+ConstructHead   = TypePath                               (* struct / 变体记录 *)
+                | ConstructableScalar                    (* 类型构造 i64 { 42 } *)
+                | ArrayHead ;
+ConstructableScalar = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
+                | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
+                | "f16" | "f32" | "f64" | "bool" | "char" ;   (* 不含 literal / str / String / void / never，E0315 *)
+ArrayHead       = "[" , Expr , "]" , TypeExpr ;          (* 长度须为编译期常量；仅 new stack 操作数可为运行期值 *)
+InitList        = FieldInit , { "," , FieldInit }
+                | PosInit , { "," , PosInit }
+                | "fill" , ":" , Expr ;                  (* 按构造头种类在语义阶段解释 *)
 FieldInit       = Ident , [ ":" , Expr ] ;               (* 支持 { field } 简写 *)
+PosInit         = Expr ;
 IfExpr          = "if" , Expr , Block , [ "else" , ( IfExpr | Block ) ] ;
 MatchExpr       = "match" , Expr , "{" , MatchArm , { MatchArm } , "}" ;
 MatchArm        = Pattern , [ "if" , Expr ] , "->" , ( Expr | Block ) ;
-ClosureExpr     = [ "heap" | "gc" ] ,
-                  "fn" , [ "[" , CaptureList , "]" ] ,
+ClosureExpr     = "fn" , [ "[" , CaptureList , "]" ] ,
                   "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] ,
-                  ( "=>" , Expr | Block ) ;              (* heap / gc 轨道：deferred *)
+                  ( "=>" , Expr | Block ) ;              (* 堆闭包写 new heap fn[...]，经 NewOperand 到达 *)
 CaptureList     = CaptureItem , { "," , CaptureItem } ;
 CaptureItem     = [ "mut" | "own" | "copy" ] , Ident , [ "=" , Expr ] ;
 Pattern         = "_" | Literal | "null"
@@ -629,16 +656,16 @@ Brand           = "'" , Ident ;                                       (* Arena �
 ### B.2 `【待裁定】`清单
 
 1. **`try` 关键字去留**：保留待用（无产生式、无语义），候选方向为传播前缀或删除——§1.2 脚注；
-2. **`Self` 关键字的引用点**（C1.1 `ebnf_sync` 检出的规范缺口）：§1.2 收录但附录 A 全文无 `"Self"` 字面量引用。候选方向：① trait 关联类型/方法中 `Self` 作为类型表达式产生式引入（需补 EBNF）；② 降级为上下文关键字；③ 移出保留字表。随 vNext 01 卷推演裁定；
+2. ~~**`Self` 关键字的引用点**（C1.1 `ebnf_sync` 检出的规范缺口）~~ **已裁定（2026-10-25，路径提案 v3 R10，S4 落地）**：`TypePath` 首段 `PathHead = "Self" | PathSeg`，`Self.Frame` 等由同一产生式表达；
 3. ~~**上下文关键字的规范登记**（C1.1 检出）~~ **已裁定（2026-10-24，命名统一提案 P1 与 §9 第 12 条）**：上下文关键字设计确认，§1.2 增设“上下文关键字”段落登记全集（含 `c` / `weak` 降级与七个存储/引用构造器）；`local` 随栈动态分配蒸发为 `stack.alloc` 移出文法；
 4. ~~ASI 规则②的 `<...>` 与小于号词法不可区分~~ **已裁定（2026-10-21）**：规则②删去 `<...>`，泛型跨行靠逗号续行，词法只跟踪 `(`/`[` 深度——§1.4 已修订；
 5. **多行字符串语法**（C1.2 检出）：全规范未定义。候选方向：① 不支持（现状）；② 反引号模板串；③ 三引号串。涉及 Token 经济学实测，随 vNext 推演裁定；
-6. **EBNF 产生式缺口族**（C1.3 检出）：`AttributeList` 被 `StructDecl`/`FnDecl` 引用但无产生式（解析器按零属性处理）；`DslRule` 无产生式（`@spin dsl` 体暂按原文捕获）；`TypeArgs` 仅导言提及无产生式（复用 `TypePath` 内联 `<TypeList>`）；表达式位置无路径产生式 `a::b::C`（解析器保守新增 `PathExpr` 扩展）；调用泛型实参 `f<T>(x)` 与裸泛型类型表达式 `Vec<i64>` 在表达式位置的归属未定（`Vec < i64 >` 会被解析为比较链）。统一随 vNext 推演裁定后回填 EBNF；
-7. **模式/表达式消歧规则的规范追认**（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；StructInit 在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；
+6. **EBNF 产生式缺口族**（C1.3 检出）：`AttributeList` 被 `StructDecl`/`FnDecl` 引用但无产生式（解析器按零属性处理）；`DslRule` 无产生式（`@spin dsl` 体暂按原文捕获）；`TypeArgs` 仅导言提及无产生式（复用 `TypePath` 内联 `<TypeList>`）；~~表达式位置无路径产生式~~（2026-10-25 S4：路径统一为 `.`，表达式中的 `a.b.C` 是后缀 `.` 链，由名字解析分类，`PathExpr` 删除）；调用泛型实参 `f<T>(x)` 与裸泛型类型表达式 `Vec<i64>` 在表达式位置的归属未定（`Vec < i64 >` 会被解析为比较链）。统一随 vNext 推演裁定后回填 EBNF；
+7. **模式/表达式消歧规则的规范追认**（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；构造表达式在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块；2026-10-25 S4 起覆盖全部构造形态：点分路径记录字面量、类型构造、数组构造、`new … { … }`，需要构造时加括号）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；
 8. **蓝图测试的"失败即 panic 解包"惯用法载体**（C1.4 检出）：v1 语料中的后缀 `!` 解包已随文法无此产生式而剥除，但"测试里断言调用成功并取回 Ok 值继续操作"是高频惯用法，当前只能 `catch`/`??` 显式处理，Token 成本高。候选方向：① `jenny_test` 区内允许后缀 `!`（测试专用解包，失败即测试失败）；② `?? panic` 显式化；③ 不提供，保持显式。随 vNext 推演裁定；
 9. **枚举变体记录载荷的尾逗号宽容度**（C1.4 检出）：EBNF 结构体成员无逗号、变体记录载荷必须逗号；解析器当前对变体块尾逗号宽容接受（EBNF 外）。候选：① 严格化报错；② EBNF 追认可选尾逗号。随 vNext 推演裁定。
 
-（已裁定销项（C1.4 回填）：`self` 作 `LValue` 基部——`LValue = ("self" | Ident), {...}` 已修订；`.as<T>()`/`.try_as<T>()` 显式转换——`PostfixOp` 已增补产生式，对接 MVP core/01 §2；模式/表达式位置的 `XxxError.Variant` 点路径——统一迁移为 `::` 路径，表达式位置点路径的语义区分移交 sema 阶段。）
+（已裁定销项（C1.4 回填）：`self` 作 `LValue` 基部——`LValue = ("self" | Ident), {...}` 已修订；`.as<T>()`/`.try_as<T>()` 显式转换——`PostfixOp` 已增补产生式，对接 MVP core/01 §2；模式/表达式位置的 `XxxError.Variant` 点路径——C1.4 曾统一迁移为 `::` 路径；2026-10-24 路径提案拍板改为 `.` 唯一分隔符、`::` 删除，2026-10-25 S4 落地，点分路径由名字解析阶段分类（surface/02 §7）。）
 
 （已裁定销项（C2.1 回填）：调用点三态与表达式 `own`——`Arg` 增补 `[ "mut" | "own" ]`，`UnaryExpr` 增补 `"own"`，对接 MVP core/02 §2.1/§2.2。`mut` 不是表达式前缀，`val y = mut x` 仍是语法错误。）
 

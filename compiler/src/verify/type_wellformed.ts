@@ -54,14 +54,16 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean): void {
       if (t.ctor === "shared") {
         const atomicInner =
           t.params.length === 0 && t.inner.kind === "TypeName" && t.inner.path.length === 1 &&
-          t.inner.path[0] === "Atomic" && t.inner.typeArgs.length === 1;
+          t.inner.path[0] === "Atomic" && t.inner.segArgs[0].length === 1;
         if (t.params.includes("readonly") || atomicInner) diag(out, W0302, "shared 类型未写成规范形", t.span);
       }
       checkType(t.inner, out, false);
       return;
     case "TypeName": {
-      const isArena = t.path[t.path.length - 1] === "BumpArena";
-      for (const a of t.typeArgs) checkType(a, out, isArena);
+      // 品牌实参只许出现在 BumpArena 段的实参位（每段各自判定）
+      t.segArgs.forEach((args, i) => {
+        for (const a of args) checkType(a, out, t.path[i] === "BumpArena");
+      });
       return;
     }
     case "TypeArray":

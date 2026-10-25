@@ -1,19 +1,20 @@
 // ============================================================================
 // 命名统一 N1 自检：node tests/naming/run_tests.ts
 // 投影：提案 §4 每行旧记号 → 规范语义项（表驱动）；
-// 语料：专用映射语料零诊断；N3 差分——全量导出与 pre-naming-unification 基线
-//       的差异恰好等于 accepted_diffs.json（逐条有据），基线冻结不重生成；
+// 语料：专用映射语料零诊断；N3 差分已于 S4 交接给 tests/surface（type 流），
+//       此处只断言 pre-naming-unification 基线与 accepted_diffs.json 冻结不变；
 // 比较器：篡改项 / 增删段 / 缺文件能被 compareExports 检出并点名。
 // ============================================================================
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { exportFileTerms } from "../../src/frontend/term_export.ts";
 import { collectTermSites, compareExports, type TermExport } from "../../src/frontend/type_terms.ts";
-import { ACCEPTED_PATH, BASELINE_PATH, exportCorpus, repoRootDir } from "./corpus.ts";
+import { ACCEPTED_PATH, BASELINE_PATH, repoRootDir } from "./corpus.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -83,11 +84,11 @@ test("投影：漏迁的旧名泛型按普通泛型输出（差分中暴露）�
   assert.equal(termOf("(i64, bool)"), "(i64, bool)");
 });
 
-test("位点：分配字面量 / 闭包轨道 / shared 工厂按源序收集", () => {
-  const src = "module t\nfn f() -> void {\n  val a = heap Node { id: 1 }\n  val b = fn[](x: i64) => x\n  val c1 = shared.new_rwlock(1)\n}\n";
+test("位点：new heap 记录构造（项名沿用 alloc）/ 闭包轨道按源序收集", () => {
+  const src = "module t\nfn f() -> void {\n  val a = new heap Node { id: 1 }\n  val b = fn[](x: i64) => x\n  val c = new heap fn() => 0\n}\n";
   const pr = parseTokens(lex(src, "<sites>").tokens, "<sites>");
   const terms = collectTermSites(pr.file).map((s) => s.term);
-  assert.deepEqual(terms, ["void", "alloc heap Node", "closure stack", "i64", "factory shared.new_rwlock"]);
+  assert.deepEqual(terms, ["void", "alloc heap Node", "closure stack", "i64", "closure heap"]);
 });
 
 test("专用映射语料 corpus_old.jn：零诊断，覆盖全部构造器族", () => {
@@ -96,17 +97,18 @@ test("专用映射语料 corpus_old.jn：零诊断，覆盖全部构造器族", 
   assert.equal(fe.segments.length, 1);
   assert.equal(fe.segments[0].diagnostics, 0);
   const all = fe.segments[0].sites.map((s) => s.term).join("\n");
-  for (const k of ["heap(", "gc(", "gc[weak](", "arena(", "handle(", "borrow(", "borrow[mut](", "shared(", "shared[mutex](", "shared[atomic,weak](", "alloc gc", "closure heap", "factory shared.new_rwlock"]) {
+  for (const k of ["heap(", "gc(", "gc[weak](", "arena(", "handle(", "borrow(", "borrow[mut](", "shared(", "shared[mutex](", "shared[atomic,weak](", "alloc gc", "closure heap"]) {
     assert.ok(all.includes(k), `专用语料缺少 ${k}`);
   }
 });
 
-test("N3 差分：全量导出与 pre-naming-unification 基线的差异恰好等于已确认清单（逐条有据）", () => {
-  const baseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8")) as TermExport;
-  const accepted = (JSON.parse(readFileSync(ACCEPTED_PATH, "utf8")) as { accepted: { diff: string; reason: string }[] }).accepted;
-  assert.ok(accepted.every((a) => a.reason.length > 0), "每条已确认差异必须附理由");
-  const diffs = compareExports(baseline, exportCorpus());
-  assert.deepEqual(diffs, accepted.map((a) => a.diff), `与已确认清单不一致：\n${diffs.join("\n")}`);
+// N3 差分职责已于 2026-10-25 表面统一 S4 交接（S4 细化计划 §5 第 4 条）：S4 改写分配字面量 /
+// 堆闭包 / shared 工厂三类位点，本基线不再逐项对照；类型项流的连续性由 tests/surface 的 type 流
+// 对 pre-surface-unification 基线承担。此处只断言两份史证文件冻结未变。
+test("N3 交接：pre-naming-unification 基线与已确认差异清单冻结（逐字节不变）", () => {
+  const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
+  assert.equal(sha(BASELINE_PATH), "d8e9e3ab3026ffdcd8290e50f5c1bff4e65672bc718c58e72c691a7b0d7035c7");
+  assert.equal(sha(ACCEPTED_PATH), "484e9c26fb1f2cc8f3d6f336c501806276b5f24b176f787540e05cb651a85130");
 });
 
 test("compareExports：篡改语义项 / 增删段 / 缺文件均被检出并点名", () => {

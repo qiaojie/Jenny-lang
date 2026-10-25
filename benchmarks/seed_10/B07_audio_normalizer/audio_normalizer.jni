@@ -24,12 +24,12 @@ pub struct NormalizerState {
 
 impl NormalizerState {
     pub fn new(sample_rate: i32) -> NormalizerState ! AudioError
-        requires sample_rate > 0 else AudioError::InvalidSampleRate
+        requires sample_rate > 0 else AudioError.InvalidSampleRate
         ensures result.processed_samples == 0
         ensures result.clipped_samples == 0
 
     pub fn normalize_sample(mut self, sample: i64, gain_num: i64, gain_den: i64) -> i64 ! AudioError
-        requires gain_num >= 0 && gain_den > 0 else AudioError::InvalidGain
+        requires gain_num >= 0 && gain_den > 0 else AudioError.InvalidGain
         ensures self.processed_samples == old(self.processed_samples) + 1
         ensures result >= -32768 && result <= 32767
 }
@@ -52,10 +52,10 @@ test "EX-B07-01: PCM sample gain amplification and hard-clipping protection" {
 
 test "EX-B07-02: reject invalid sample rate and zero gain denominator" {
     val bad_sr = NormalizerState.new(0)
-    assert(bad_sr is AudioError::InvalidSampleRate)
+    assert(bad_sr is AudioError.InvalidSampleRate)
 
     var norm = NormalizerState.new(44100)
     val bad_gain = norm.normalize_sample(1000, 2, 0)
-    assert(bad_gain is AudioError::InvalidGain)
+    assert(bad_gain is AudioError.InvalidGain)
 }
 ```

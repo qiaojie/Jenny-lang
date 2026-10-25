@@ -7,6 +7,7 @@
 // |> 收成 pipe，raise / 标号跳转各自成节点，enum/error 负载进 model。
 // ============================================================================
 
+import { lastTypeArgs } from "../frontend/surface_ast.ts";
 import type {
   Block,
   EnumDecl,
@@ -15,6 +16,7 @@ import type {
   FieldInit,
   FnDecl,
   ImplDecl,
+  InitList,
   ModuleFile,
   Stmt,
   StructDecl,
@@ -42,7 +44,7 @@ function coreType(t: TypeExpr | null): CoreType | null {
       return {
         kind: "name",
         name: t.path[t.path.length - 1] ?? "",
-        args: t.typeArgs.map((a) => coreType(a) ?? unknown()),
+        args: lastTypeArgs(t).map((a) => coreType(a) ?? unknown()),
       };
     case "TypeRef":
       // MVP 语义只认 heap（原 *T）；其余构造器 deferred，语义层按未知处理
@@ -83,6 +85,23 @@ function seq(span: SourceSpan, exprs: readonly CoreExpr[]): CoreExpr {
   return { kind: "seq", exprs, span };
 }
 
+function initExprs(init: InitList): CoreExpr[] {
+  switch (init.kind) {
+    case "FieldInits":
+      return fieldExprs(init.items);
+    case "PosInits":
+      return init.items.map(desugarExpr);
+    case "FillInit":
+      return [desugarExpr(init.value)];
+  }
+}
+
+// 名字解析侧表（resolver 先于 desugar；未提供时所有点分链按字段链处理）
+let opaquePaths: ReadonlySet<object> = new Set();
+function isOpaquePath(e: Expr): boolean {
+  return opaquePaths.has(e);
+}
+
 function fieldExprs(fields: readonly FieldInit[]): CoreExpr[] {
   const out: CoreExpr[] = [];
   for (const f of fields) {
@@ -110,7 +129,6 @@ export function desugarExpr(e: Expr): CoreExpr {
       return { kind: "ident", name: e.name, span: e.span };
     case "SelfExpr":
       return { kind: "self", span: e.span };
-    case "PathExpr":
     case "ErrorExpr":
       return { kind: "opaque", span: e.span };
     case "GroupExpr":
@@ -128,6 +146,9 @@ export function desugarExpr(e: Expr): CoreExpr {
     case "OptChainExpr":
       return { kind: "field", target: desugarExpr(e.target), name: e.name, span: e.span };
     case "FieldExpr":
+      // 名字解析判定为模块成员 / 变体 / 关联成员 / 值声明 / 外部路径的点分链去糖为 opaque 引用
+      // （与原 PathExpr 一致），只有字段链才是对值根的字段访问（路径提案 §3.3）
+      if (isOpaquePath(e)) return { kind: "opaque", span: e.span };
       return { kind: "field", target: desugarExpr(e.target), name: e.name, span: e.span };
     case "IndexExpr":
       return seq(e.span, [desugarExpr(e.target), desugarExpr(e.index)]);
@@ -168,20 +189,19 @@ export function desugarExpr(e: Expr): CoreExpr {
         ),
         span: e.span,
       };
-    case "StructInitExpr":
-      return {
-        kind: "struct",
-        typeName: e.type.path[e.type.path.length - 1] ?? "",
-        fields: fieldExprs(e.fields),
-        span: e.span,
-      };
-    case "AllocLiteralExpr":
-      return {
-        kind: "alloc",
-        typeName: e.type.path[e.type.path.length - 1] ?? "",
-        fields: fieldExprs(e.fields),
-        span: e.span,
-      };
+    case "ConstructExpr":
+      if (e.head.kind === "RecordHead" && e.init.kind === "FieldInits") {
+        return { kind: "struct", typeName: e.head.type.path[e.head.type.path.length - 1] ?? "", fields: fieldExprs(e.init.items), span: e.span };
+      }
+      return seq(e.span, [...(e.head.kind === "ArrayHead" ? [desugarExpr(e.head.len)] : []), ...initExprs(e.init)]);
+    case "NewExpr": {
+      const op = e.operand;
+      // new heap 记录构造：沿用分配节点（原 heap T{...}）；其余为操作数求值（own 照常移交）
+      if (e.head.ctor === "heap" && op.kind === "ConstructExpr" && op.head.kind === "RecordHead" && op.init.kind === "FieldInits") {
+        return { kind: "alloc", typeName: op.head.type.path[op.head.type.path.length - 1] ?? "", fields: fieldExprs(op.init.items), span: e.span };
+      }
+      return seq(e.span, [...e.options.map((o) => desugarExpr(o.value)), desugarExpr(op)]);
+    }
     case "IfExpr": {
       const arms: CoreStmt[][] = [armStmts(e.then)];
       if (e.elseBranch !== null) arms.push(armStmts(e.elseBranch));
@@ -304,6 +324,9 @@ function desugarStmt(s: Stmt): CoreStmt[] {
       ];
     case "RaiseStmt":
       return [{ kind: "raise", value: desugarExpr(s.value), span: s.span }];
+    case "DropStmt":
+      // drop x ≡ 提前执行作用域出口动作：按 own 消费处理，σ → Moved，出口不再析构（drop 提案 §1）
+      return [{ kind: "expr", expr: { kind: "own", inner: desugarExpr(s.target), span: s.span }, span: s.span }];
     case "YieldStmt":
     case "ExprStmt":
       return [{ kind: "expr", expr: desugarExpr(s.kind === "ExprStmt" ? s.expr : s.value), span: s.span }];
@@ -424,7 +447,11 @@ function addFn(
 }
 
 /** 先收齐结构体、签名和 drop，再带着函数体返回。检查器第二遍才看体。 */
-export function desugarModule(file: ModuleFile): DesugarResult {
+/**
+ * @param opaque 名字解析判定为非字段链的点分路径节点（resolver 输出）；desugar 期间生效
+ */
+export function desugarModule(file: ModuleFile, opaque: ReadonlySet<object> = new Set()): DesugarResult {
+  opaquePaths = opaque;
   const structs = new Map<string, StructInfo>();
   const enums = new Map<string, CoreType[][]>();
   const sigs = new Map<string, FnSig>();

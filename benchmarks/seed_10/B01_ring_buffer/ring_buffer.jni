@@ -7,8 +7,8 @@
 1. **零动态分配**：内部采用固定长度数组 `[8]i32` 内联存储，读写指针通过模运算回绕。
 2. **结构不变量 (`invariant`)**：当前元素数量 `len` 永远不超过固定容量 `capacity`（即 `8`），且 `head` 与 `tail` 索引始终位于 `[0, capacity)` 区间内。
 3. **契约防线**：
-   - 写入 (`push`) 前若缓冲区已满，直接通过前置契约 `requires ... else RingError::Full` 拦截并返回确定性错误；成功后置契约保证 `self.len == old(self.len) + 1`。
-   - 读取 (`pop`) 前若缓冲区为空，通过前置契约 `requires ... else RingError::Empty` 拦截；成功后置契约保证 `self.len == old(self.len) - 1`。
+   - 写入 (`push`) 前若缓冲区已满，直接通过前置契约 `requires ... else RingError.Full` 拦截并返回确定性错误；成功后置契约保证 `self.len == old(self.len) + 1`。
+   - 读取 (`pop`) 前若缓冲区为空，通过前置契约 `requires ... else RingError.Empty` 拦截；成功后置契约保证 `self.len == old(self.len) - 1`。
 
 ```jenny_decl
 module ring_buffer
@@ -45,15 +45,15 @@ impl RingBuffer {
         ensures result == (self.len == self.capacity)
 
     pub fn push(mut self, value: i32) -> void ! RingError
-        requires self.len < self.capacity else RingError::Full
+        requires self.len < self.capacity else RingError.Full
         ensures self.len == old(self.len) + 1
 
     pub fn pop(mut self) -> i32 ! RingError
-        requires self.len > 0 else RingError::Empty
+        requires self.len > 0 else RingError.Empty
         ensures self.len == old(self.len) - 1
 
     pub fn peek(self) -> i32 ! RingError
-        requires self.len > 0 else RingError::Empty
+        requires self.len > 0 else RingError.Empty
         ensures self.len == old(self.len)
 }
 ```
@@ -84,7 +84,7 @@ test "EX-B01-01: normal push, peek, pop and wrap-around" {
 test "EX-B01-02: boundary conditions Full and Empty errors" {
     var rb = RingBuffer.new()
     val empty_res = rb.pop()
-    assert(empty_res is RingError::Empty)
+    assert(empty_res is RingError.Empty)
 
     var i: i32 = 0
     while i < 8 {
@@ -94,7 +94,7 @@ test "EX-B01-02: boundary conditions Full and Empty errors" {
     assert(rb.is_full())
 
     val full_res = rb.push(999)
-    assert(full_res is RingError::Full)
+    assert(full_res is RingError.Full)
     assert(rb.len == 8)
 }
 ```

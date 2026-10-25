@@ -36,23 +36,23 @@ impl OrderStateMachine {
         ensures result.version == 1
 
     pub fn pay(mut self, amount_cents: i64) -> void ! FsmError
-        requires self.state == 0 else FsmError::InvalidTransition
-        requires amount_cents > 0 else FsmError::InvalidAmount
+        requires self.state == 0 else FsmError.InvalidTransition
+        requires amount_cents > 0 else FsmError.InvalidAmount
         ensures self.state == 1
         ensures self.version == old(self.version) + 1
 
     pub fn ship(mut self) -> void ! FsmError
-        requires self.state == 1 else FsmError::InvalidTransition
+        requires self.state == 1 else FsmError.InvalidTransition
         ensures self.state == 2
         ensures self.version == old(self.version) + 1
 
     pub fn deliver(mut self) -> void ! FsmError
-        requires self.state == 2 else FsmError::InvalidTransition
+        requires self.state == 2 else FsmError.InvalidTransition
         ensures self.state == 3
         ensures self.version == old(self.version) + 1
 
     pub fn cancel(mut self) -> void ! FsmError
-        requires self.state == 0 || self.state == 1 else FsmError::AlreadyTerminal
+        requires self.state == 0 || self.state == 1 else FsmError.AlreadyTerminal
         ensures self.state == 4
         ensures self.version == old(self.version) + 1
 }
@@ -81,13 +81,13 @@ test "EX-B09-01: valid lifecycle Created -> Paid -> Shipped -> Delivered" {
 test "EX-B09-02: reject illegal backward transition and cancel after ship" {
     var fsm = OrderStateMachine.new(9002)
     val ship_early = fsm.ship()
-    assert(ship_early is FsmError::InvalidTransition)
+    assert(ship_early is FsmError.InvalidTransition)
 
     fsm.pay(3000)
     fsm.ship()
 
     val cancel_late = fsm.cancel()
-    assert(cancel_late is FsmError::AlreadyTerminal)
+    assert(cancel_late is FsmError.AlreadyTerminal)
     assert(fsm.state == 2)
 }
 ```

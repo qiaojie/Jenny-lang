@@ -1,6 +1,6 @@
 # 语言表面统一 S4：语法切换实施细化
 
-> **状态**：**已确认，进行中**（2026-10-25，Q1–Q3 用户“按建议”）。
+> **状态**：**完成**（2026-10-25，Q1–Q3 用户“按建议”；结果见 §9，日志 [`../log/2026-10-25_surface_unification_s4.md`](../log/2026-10-25_surface_unification_s4.md)）。
 > **上游**：[`./surface_unification_migration_plan.md`](./surface_unification_migration_plan.md) §5（S4 范围、验收）；四份提案 v3.1；基线 tag `pre-surface-unification`（[`../log/2026-10-25_surface_unification_s3.md`](../log/2026-10-25_surface_unification_s3.md)）。
 > **先例**：命名统一 N2（[`./naming_n2_migration_plan.md`](./naming_n2_migration_plan.md)、`compiler/tools/naming_migrate.ts`）。
 
@@ -138,3 +138,11 @@ S4 最终是一次 `feat(spec+compiler)` 提交。中间步骤较多，建议在
 | Q3 | naming 套件第 5 项的交接方式 | 按 §5 第 4 条：改为断言旧基线冻结，类型项连续性由 surface `type` 流承担 |
 
 **裁定（2026-10-25）**：用户“按建议”——Q1–Q3 全部按建议。
+
+## 9. 结果（2026-10-25）
+
+- **文法**：附录 A 112 → 124 条产生式（删 `AllocLiteral` / `StructInitExpr` / `FieldInitList`，增 `PathHead` / `PathSeg` / `ForBinding` / `DropStmt` / `NewExpr` / `NewOption` / `NewHead` / `NewHeadRecovery` / `NewOperand` / `ConstructExpr` / `ConstructHead` / `ConstructableScalar` / `ArrayHead` / `InitList` / `PosInit`）；vnext 产生式增 `NewOption` / `NewHeadRecovery`。`grammar-check` 补一条防线：产生式名与 `=` 须同行（实施中检出分块器静默合并 `ConstructableScalar` 的漏检）。
+- **迁移工具**：代码段 AST 115 / 正则 8，行内代码 AST 42 / 正则 24，人工 8，残留 53 行；人工项与残留全部处置（§3 表），围栏外剩余旧写法均为史证 / 他语言 / 删除说明语境。
+- **编译器**：AST 与解析器切换（`TypeName.segArgs`、`NewExpr`、`ConstructExpr`、`DropStmt`、`ForBinding`），新特性模块 `syntax/new_expr`，名字解析器 `src/resolve/resolver.ts`（E0111 / E0316 / E0317 / E0318），desugar 消费解析侧表，`drop x` 按 `own` 消费（σ → Moved）。
+- **差分**：结构差分 39 条全部登记（`tests/surface/accepted_diffs.json`），旧 `::` 路径无一落为字段链；`.` 链改判为路径 20 条（`Type.new()` 等）、首段不可解析 4 条（片段未声明名字）单列；ABI 串 25 条（`tests/surface/abi_strings.json`）；naming 第 5 项交接为冻结断言。
+- **验收**：c1_gate 6（往返 34/34）、grammar 12、lexer 28、naming 6、parser 24、sema 50、diagnostics 13、surface 21 全过；`grammar-check`、`diag-check` 退出 0；seed_10 20/20；审计 D2 = 0、D3 35 → 34。

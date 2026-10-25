@@ -1,5 +1,5 @@
 // ============================================================================
-// surface_terms —— 表面语义项导出（语言表面统一 S3 基线）
+// surface_terms —— 表面语义项导出（语言表面统一 S3 基线 / S4 差分）
 //
 // 依据：docs/plan/surface_unification_migration_plan.md §4。把迁移面上的位点投影
 // 为与拼写无关的语义项，分五条流 + 文件级 ABI 串：
@@ -9,13 +9,14 @@
 //   drop  `x.drop()` → drop(x)；`h.release()` → invalidate(h)
 //   decl  val / var / for 绑定是否带类型标注
 //   abi   具名错误的哈希输入串与 fnv1a_32 码值（core/04 §1 第 2 条）
-// S3 用旧解析器导出基线（tag pre-surface-unification）；S4 切换后由新文法投出
-// 同一组项，再做结构差分。旧写法 `stack.alloc<T>(n)` 在旧文法中被解析为比较式
-// `(stack.alloc < T) > (n)`（附录 B.2 第 6 条缺口），按该形状识别。
+// S3 用旧解析器导出基线（tag pre-surface-unification，旧侧投影规则见该 tag 版本）；
+// S4 起本模块投影新 AST，path 流按名字解析分类（resolver），compareSurface 的迁移
+// 模式做非对称路径等价与 ABI 串改写校验（S4 细化计划 §5）。
 // ============================================================================
 
-import type { CallExpr, Expr, ModuleFile, TypeExpr, TypeName } from "./surface_ast.ts";
+import type { CallExpr, ConstructExpr, Expr, InitList, ModuleFile, NewExpr, TypeExpr, TypeName } from "./surface_ast.ts";
 import { typeTerm } from "./type_terms.ts";
+import { resolveModule, type PathKind, type ResolveResult } from "../resolve/resolver.ts";
 import { extractSegments } from "./fence_extractor.ts";
 import { lex } from "./lexer.ts";
 import { parseTokens } from "./rd_parser.ts";
@@ -42,15 +43,6 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
   "TypeFn",
 ]);
 
-/** 旧 Shared 工厂 → new 类型头参数（new_rw 为 N2 前旧名） */
-const SHARED_FACTORY_MODE: Readonly<Record<string, string>> = {
-  new: "",
-  new_mutex: "mutex",
-  new_rwlock: "rwlock",
-  new_rw: "rwlock",
-  new_atomic: "atomic",
-};
-
 const dotted = (s: string): string => s.split("::").join(".");
 const typeOf = (t: TypeExpr): string => dotted(typeTerm(t));
 const pathOf = (t: TypeName): string => typeOf(t);
@@ -67,23 +59,19 @@ function chainOf(e: Expr): string | null {
   return null;
 }
 
-/** 方法调用 `<ident>.<name>(args)` 的接收者名与方法名 */
-function methodCall(e: CallExpr): { recv: string; name: string } | null {
-  if (e.callee.kind !== "FieldExpr") return null;
-  const recv = chainOf(e.callee.target);
-  return recv === null ? null : { recv, name: e.callee.name };
+/** resolver 分类 → path 流项名：字段链 chain、首段不可解析 unresolved、其余 path */
+function pathTerm(kind: PathKind | undefined, chain: string): string {
+  if (kind === undefined || kind === "field-chain") return `chain(${chain})`;
+  if (kind === "unresolved") return `unresolved(${chain})`;
+  return `path(${chain})`;
 }
 
-/** 旧文法把 `stack.alloc<T>(n)` 解析成 `(stack.alloc < T) > (n)` */
-function oldStackAlloc(e: Expr): string | null {
-  if (e.kind !== "BinaryExpr" || e.op !== ">") return null;
-  const l = e.left;
-  if (l.kind !== "BinaryExpr" || l.op !== "<") return null;
-  if (l.left.kind !== "FieldExpr" || chainOf(l.left) !== "stack.alloc") return null;
-  return l.right.kind === "IdentExpr" ? l.right.name : "?";
-}
-
-export function collectSurfaceSites(root: ModuleFile): Streams {
+/**
+ * 新 AST → 表面语义项（S4 起）。与 S3 旧侧投影（tag pre-surface-unification 版本）
+ * 同名同序：NewExpr 按类型头投影为 new(...)，记录操作数带类型名，标量 / 数组构造不带；
+ * DropStmt → drop(x)，零实参 .invalidate() → invalidate(h)；点分链按 resolver 分类。
+ */
+export function collectSurfaceSites(root: ModuleFile, resolution: ResolveResult): Streams {
   const streams: Streams = { type: [], path: [], new: [], drop: [], decl: [] };
   const push = (s: StreamName, node: unknown, term: string): void => {
     streams[s].push({ line: lineOf(node), term });
@@ -105,6 +93,12 @@ export function collectSurfaceSites(root: ModuleFile): Streams {
     }
   };
 
+  const walkInit = (init: InitList): void => {
+    if (init.kind === "FieldInits") for (const f of init.items) walk(f.value);
+    else if (init.kind === "PosInits") walk(init.items);
+    else walk(init.value);
+  };
+
   /** 处理一个节点；返回 true 表示已自行遍历子节点 */
   const visit = (kind: string, node: unknown): boolean => {
     if (TYPE_KINDS.has(kind)) {
@@ -121,20 +115,17 @@ export function collectSurfaceSites(root: ModuleFile): Streams {
         push("path", node, `import(${d.path.join(".")}${d.names === null ? "" : `.{${d.names.join(",")}}`})`);
         return true;
       }
-      case "PathExpr": {
-        push("path", node, `path(${(node as { path: string[] }).path.join(".")})`);
-        return true;
-      }
       case "FieldExpr": {
         const c = chainOf(node as Expr);
         if (c === null) return false;
-        push("path", node, `chain(${c})`);
+        push("path", node, pathTerm(resolution.chains.get(node as object), c));
         return true;
       }
-      case "StructInitExpr": {
-        const e = node as { type: TypeName; fields: unknown };
-        push("path", node, `record(${pathOf(e.type)})`);
-        walk(e.fields);
+      case "ConstructExpr": {
+        const e = node as ConstructExpr;
+        if (e.head.kind === "RecordHead") push("path", node, `record(${pathOf(e.head.type)})`);
+        else if (e.head.kind === "ArrayHead") walk(e.head.len);
+        walkInit(e.init);
         return true;
       }
       case "PatternVariant": {
@@ -144,26 +135,24 @@ export function collectSurfaceSites(root: ModuleFile): Streams {
         walk(p.record);
         return true;
       }
-      case "AllocLiteralExpr": {
-        const e = node as { track: string; type: TypeName; fields: unknown };
-        push("new", node, `new(${e.track}, ${pathOf(e.type)})`);
-        walk(e.fields);
+      case "NewExpr":
+        return visitNew(node as NewExpr);
+      case "DropStmt": {
+        const c = chainOf((node as { target: Expr }).target);
+        push("drop", node, `drop(${c ?? "?"})`);
         return true;
       }
-      case "ClosureExpr": {
-        const e = node as { track: string | null };
-        if (e.track !== null) push("new", node, `new(${e.track}, closure)`);
+      case "CallExpr": {
+        const e = node as CallExpr;
+        if (e.args.length === 0 && e.callee.kind === "FieldExpr" && e.callee.name === "invalidate") {
+          const recv = chainOf(e.callee.target);
+          if (recv !== null) {
+            push("drop", node, `invalidate(${recv})`);
+            return true;
+          }
+        }
         return false;
       }
-      case "BinaryExpr": {
-        const elem = oldStackAlloc(node as Expr);
-        if (elem === null) return false;
-        push("new", node, `new(stack, []${elem})`);
-        walk(((node as { right: unknown }).right));
-        return true;
-      }
-      case "CallExpr":
-        return visitCall(node as CallExpr);
       case "ValStmt": {
         const s = node as { pattern: { kind: string; name?: string }; typeAnn: unknown; value: unknown };
         const name = s.pattern.kind === "PatternBinding" ? s.pattern.name : `<${s.pattern.kind}>`;
@@ -180,41 +169,45 @@ export function collectSurfaceSites(root: ModuleFile): Streams {
         return true;
       }
       case "ForStmt": {
-        const s = node as { item: string; second: string | null };
+        const s = node as { item: string; second: string | null; iter: unknown; body: unknown; itemType: unknown; secondType: unknown };
         push("decl", node, `for ${s.item}${s.second === null ? "" : `, ${s.second}`}`);
-        return false;
+        walk(s.itemType);
+        walk(s.secondType);
+        walk(s.iter);
+        walk(s.body);
+        return true;
       }
       default:
         return false;
     }
   };
 
-  const visitCall = (e: CallExpr): boolean => {
-    const m = methodCall(e);
-    if (m === null) return false;
-    const args = e.args;
-    if (m.recv === "shared" && m.name in SHARED_FACTORY_MODE) {
-      const mode = SHARED_FACTORY_MODE[m.name];
-      push("new", e, `new(shared${mode === "" ? "" : `[${mode}]`})`);
-      walk(args);
+  const visitNew = (e: NewExpr): boolean => {
+    const op = e.operand;
+    walk(e.options);
+    const h = e.head;
+    const record = op.kind === "ConstructExpr" && op.head.kind === "RecordHead" ? { head: op.head, init: op.init } : null;
+    if (h.ctor === "stack" && op.kind === "ConstructExpr" && op.head.kind === "ArrayHead") {
+      push("new", e, `new(stack, []${typeOf(op.head.elem)})`);
+      walk(op.head.len);
+      walkInit(op.init);
       return true;
     }
-    if (m.recv === "handle" && m.name === "alloc") {
-      push("new", e, "new(handle)");
-      walk(args);
+    if ((h.ctor === "heap" || h.ctor === "gc" || h.ctor === "arena") && record !== null) {
+      push("new", e, `new(${h.ctor}, ${pathOf(record.head.type)})`);
+      walkInit(record.init);
       return true;
     }
-    if (m.name === "alloc" && args.length === 1 && args[0].value.kind === "StructInitExpr") {
-      const init = args[0].value as { type: TypeName; fields: unknown };
-      push("new", e, `new(arena, ${pathOf(init.type)})`);
-      walk(init.fields);
+    if ((h.ctor === "heap" || h.ctor === "gc") && op.kind === "ClosureExpr") {
+      push("new", e, `new(${h.ctor}, closure)`);
+      seen.add(op);
+      for (const [k, val] of Object.entries(op)) if (k !== "span") walk(val);
       return true;
     }
-    if (args.length === 0 && (m.name === "drop" || m.name === "release")) {
-      push("drop", e, `${m.name === "drop" ? "drop" : "invalidate"}(${m.recv})`);
-      return true;
-    }
-    return false;
+    const params = h.params.length > 0 ? `[${h.params.join(",")}]` : "";
+    push("new", e, `new(${h.ctor}${params})`);
+    walk(op);
+    return true;
   };
 
   walk(root);
@@ -262,9 +255,9 @@ export function collectAbi(files: readonly ModuleFile[], sep: "::" | "."): AbiEn
 
 export const OLD_FORMS: Readonly<Record<string, RegExp>> = {
   coloncolon: /::/g,
-  alloc_literal: /\b(?:heap|gc) [A-Z]\w*(?:<[^>]*>)? ?\{/g,
+  alloc_literal: /(?<!new )\b(?:heap|gc) [A-Z]\w*(?:<[^>]*>)? ?\{/g, // 不计新写法 new heap T {
   factory: /\bshared\.new\w*\(|\bhandle\.alloc\(|\bstack\.alloc\b|\b[a-z_]\w*\.alloc\(/g,
-  heap_gc_closure: /\b(?:heap|gc) fn\[/g,
+  heap_gc_closure: /(?<!new )\b(?:heap|gc) fn\[/g,
   drop_call: /\.drop\(\)/g,
   release_call: /\.release\(\)/g,
   repeat_init: /\[[^\]\[;]+; *\w+\]/g,
@@ -312,25 +305,71 @@ export interface SurfaceExport {
 }
 
 /** 单文件 → 表面语义项（容错：带诊断的段照样导出恢复后的 AST，并记诊断数） */
-export function exportFileSurface(src: string, file: string): SurfaceFile {
+/** 解析一个文件的全部代码段（容错） */
+export function parseFileSegments(src: string, file: string): { ast: ModuleFile; diagnostics: number; off: number; fenceKind: string }[] {
   const { segments } = extractSegments(src, file);
-  const asts: ModuleFile[] = [];
-  const out = segments.map((seg, index) => {
+  return segments.map((seg) => {
     const lexed = lex(seg.code, file);
     const parsed = parseTokens(lexed.tokens, file);
-    asts.push(parsed.file);
-    const off = seg.fenceKind === "jn" ? 0 : seg.lineOffset - 1;
-    const raw = collectSurfaceSites(parsed.file);
-    const streams = Object.fromEntries(
-      STREAMS.map((s) => [s, raw[s].map((x) => ({ line: x.line + off, term: x.term }))]),
-    ) as Streams;
-    return { index, fenceKind: seg.fenceKind, diagnostics: lexed.diagnostics.length + parsed.diagnostics.length, streams };
+    return { ast: parsed.file, diagnostics: lexed.diagnostics.length + parsed.diagnostics.length, off: seg.fenceKind === "jn" ? 0 : seg.lineOffset - 1, fenceKind: seg.fenceKind };
   });
-  return { file, segments: out, abi: collectAbi(asts, "::"), outside: file.endsWith(".md") ? countOutsideForms(src) : {} };
 }
 
-/** 逐文件、逐段、逐流比较；返回不一致清单（空 = 结构等价） */
-export function compareSurface(baseline: SurfaceExport, current: SurfaceExport): string[] {
+/**
+ * 单文件 → 表面语义项。名字解析以“本文件全部代码段 + 配对文件（.jn ↔ .jni）”为模块声明
+ * 来源：规范 .md 的类型常声明在同文档另一段，seed 的错误类型声明在配对 .jni。
+ */
+export function exportFileSurface(src: string, file: string, paired: readonly ModuleFile[] = []): SurfaceFile {
+  const segs = parseFileSegments(src, file);
+  const asts = segs.map((x) => x.ast);
+  const out = segs.map((seg, index) => {
+    const others = [...asts.filter((a) => a !== seg.ast), ...paired];
+    const raw = collectSurfaceSites(seg.ast, resolveModule(seg.ast, others));
+    const streams = Object.fromEntries(
+      STREAMS.map((s) => [s, raw[s].map((x) => ({ line: x.line + seg.off, term: x.term }))]),
+    ) as Streams;
+    return { index, fenceKind: seg.fenceKind, diagnostics: seg.diagnostics, streams };
+  });
+  return { file, segments: out, abi: collectAbi(asts, "."), outside: file.endsWith(".md") ? countOutsideForms(src) : {} };
+}
+
+/** 迁移差分的附带统计（不算差异，列入报告） */
+export interface MigrationNotes {
+  /** 旧 `.` 链在新侧因首段为类型 / 模块而改判为 path */
+  readonly reclassified: string[];
+  /** 首段在可见作用域中不可解析（规范片段缺声明等），旧侧为 path 或 chain */
+  readonly unresolved: string[];
+}
+
+/**
+ * path 流的非对称等价（S4 细化计划 §5 第 1 条）：旧 `path(…)`（`::` 写法）在新侧必须是非字段类，
+ * 落为 `chain(…)` 即差异；旧 `chain(…)` 可保持字段链，或因首段是类型 / 模块改判为 path。
+ */
+function pathEquivalence(b: string, c: string): "eq" | "reclass" | "unresolved" | "diff" {
+  if (b === c) return "eq";
+  const m = (t: string): [string, string] | null => {
+    const x = /^(path|chain|unresolved)\((.*)\)$/.exec(t);
+    return x === null ? null : [x[1], x[2]];
+  };
+  const bm = m(b);
+  const cm = m(c);
+  if (bm === null || cm === null || bm[1] !== cm[1]) return "diff";
+  if (cm[0] === "unresolved") return "unresolved";
+  if (bm[0] === "chain" && cm[0] === "path") return "reclass";
+  return "diff";
+}
+
+/** 旧哈希输入串 → 迁移后的期望 `新串=新码值`（core/04 §1 第 2 条） */
+export function migratedAbi(oldKey: string): string {
+  const key = oldKey.split("::").join(".");
+  return `${key}=${fnv1a32(key)}`;
+}
+
+/**
+ * 逐文件、逐段、逐流比较；返回不一致清单（空 = 结构等价）。
+ * migration 非空时启用迁移模式：path 流按非对称等价比较，ABI 串校验“`::` → `.`、码值重算”。
+ */
+export function compareSurface(baseline: SurfaceExport, current: SurfaceExport, migration?: MigrationNotes): string[] {
   const out: string[] = [];
   const cur = new Map(current.files.map((f) => [f.file, f]));
   for (const bf of baseline.files) {
@@ -353,14 +392,24 @@ export function compareSurface(baseline: SurfaceExport, current: SurfaceExport):
           for (let j = 0; j < Math.max(b.length, c.length); j++) {
             if (b[j] === undefined) out.push(`${at}[${s}]：多出 L${c[j].line} ${c[j].term}`);
             else if (c[j] === undefined) out.push(`${at}[${s}]：缺少 L${b[j].line} ${b[j].term}`);
-            else if (b[j].term !== c[j].term) out.push(`${at}[${s}]：L${b[j].line} ${b[j].term} ≠ L${c[j].line} ${c[j].term}`);
-            else continue;
+            else if (b[j].term !== c[j].term) {
+              const eqv = migration !== undefined && s === "path" ? pathEquivalence(b[j].term, c[j].term) : "diff";
+              if (eqv === "reclass") {
+                migration!.reclassified.push(`${at} L${c[j].line} ${b[j].term} → ${c[j].term}`);
+                continue;
+              }
+              if (eqv === "unresolved") {
+                migration!.unresolved.push(`${at} L${c[j].line} ${b[j].term} → ${c[j].term}`);
+                continue;
+              }
+              out.push(`${at}[${s}]：L${b[j].line} ${b[j].term} ≠ L${c[j].line} ${c[j].term}`);
+            } else continue;
             break; // 序列错位后余项无意义
           }
         }
       });
     }
-    const ba = bf.abi.map((a) => `${a.key}=${a.code}`).join(" ");
+    const ba = bf.abi.map((a) => (migration !== undefined ? migratedAbi(a.key) : `${a.key}=${a.code}`)).join(" ");
     const ca = cf.abi.map((a) => `${a.key}=${a.code}`).join(" ");
     if (ba !== ca) out.push(`${bf.file}[abi]：${ba} ≠ ${ca}`);
     for (const k of new Set([...Object.keys(bf.outside), ...Object.keys(cf.outside)])) {

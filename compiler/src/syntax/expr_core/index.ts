@@ -1,13 +1,16 @@
 // ============================================================================
-// expr_core —— 表达式主干特性（A.6）：字面量/标识符/路径/分组/元组/数组/
-// 结构体字面量/一元前缀/§1.5 第 3~13 级中缀（is、??、|> 除外，各归其主）/
-// 后缀链（调用/下标/字段/.as<T>()/.try_as<T>() 显式转换）。
+// expr_core —— 表达式主干特性（A.6）：字面量/标识符/分组/元组/数组/
+// 构造表达式 ConstructExpr（记录 / 类型构造 / 数组构造，S4 合并原 StructInitExpr）/
+// 一元前缀/§1.5 第 3~13 级中缀（is、??、|> 除外，各归其主）/
+// 后缀链（调用/下标/字段/.as<T>()/.try_as<T>() 显式转换）。路径统一为 `.` 链，
+// 由名字解析分类；`::` 报 E0110 并按 `.` 恢复。
 // ============================================================================
 
 import { makeSpan, mergeSpans } from "../../frontend/span.ts";
 import type { Parser } from "../../frontend/rd_parser.ts";
 import type { Token } from "../../frontend/lexer.ts";
-import type { Expr, TypeExpr } from "../../frontend/surface_ast.ts";
+import type { ConstructHead, Expr, TypeName } from "../../frontend/surface_ast.ts";
+import { E0110, E0223, FIX_E0110, FIX_E0223 } from "../../frontend/forbid.ts";
 import { binaryLed, NUD_IDENT, NUD_LITERAL, type SyntaxFeature } from "../feature.ts";
 
 /** §1.5 第 3~13 级中缀（is→patterns、??→errors_propagation、|>→pipeline） */
@@ -26,60 +29,44 @@ function literalNud(p: Parser, tok: Token): Expr {
   };
 }
 
+/** ConstructableScalar（附录 A）：类型构造 `i64 { 42 }` 的构造头 */
+const CONSTRUCTABLE_SCALARS: ReadonlySet<string> = new Set([
+  "i8", "i16", "i32", "i64", "i128", "isize",
+  "u8", "u16", "u32", "u64", "u128", "usize",
+  "f16", "f32", "f64", "bool", "char",
+]);
+
+/** 构造头 `{` InitList `}` */
+function finishConstruct(p: Parser, head: ConstructHead): Expr {
+  const { init, close } = p.parseInitList(head.kind);
+  return { kind: "ConstructExpr", head, init, span: mergeSpans(head.span, close.span) };
+}
+
+function headOf(type: TypeName): ConstructHead {
+  if (type.path.length === 1 && type.segArgs[0].length === 0 && CONSTRUCTABLE_SCALARS.has(type.path[0])) {
+    return { kind: "ScalarHead", name: type.path[0], span: type.span };
+  }
+  return { kind: "RecordHead", type, span: type.span };
+}
+
 /**
- * 标识符/路径原子：Ident {"::" Ident}，可带泛型结构体字面量 `T<U>{...}`
- * （`<` 与小于号歧义 → 回溯尝试，仅当干净解析且紧跟 `{` 才采纳）。
+ * 标识符原子。非条件位置先试探构造头：完整的点分 TypePath（每段可带泛型实参）
+ * 之后紧跟 `{` 才是 ConstructExpr，否则回溯为 IdentExpr，`.` 链交给后缀 led
+ * （`a < b` 比较、`v.push(e)` 方法调用均不受影响）。
  */
 function pathNud(p: Parser, tok: Token): Expr {
-  const first = p.next();
-  const path = [first.value];
-  while (p.at("::") && p.peek(1).kind === "ident") {
-    p.next();
-    path.push(p.next().value);
-  }
-  let typeArgs: TypeExpr[] = [];
-  if (p.at("<") && !p.suppressStructInit) {
+  if (!p.suppressStructInit && tok.kind === "ident") {
     const mark = p.mark();
     try {
-      p.next(); // <
-      p.skipSemis();
-      const args: TypeExpr[] = [];
-      for (;;) {
-        args.push(p.parseTypeExpr());
-        if (!p.at(",")) break;
-        p.next();
-        p.skipSemis();
-      }
-      p.splitShr();
-      p.expect(">");
-      if (p.at("{")) {
-        typeArgs = args;
-      } else {
-        p.reset(mark); // `a < b` 比较：回溯，交给中缀 `<`
-      }
+      const type = p.parseTypeName();
+      if (p.at("{")) return finishConstruct(p, headOf(type));
     } catch {
-      p.reset(mark);
+      // 不是构造头：回溯
     }
+    p.reset(mark);
   }
-  if (p.at("{") && !p.suppressStructInit) {
-    const { fields, close } = p.parseFieldInitList();
-    return {
-      kind: "StructInitExpr",
-      type: {
-        kind: "TypeName",
-        path,
-        typeArgs,
-        projection: null,
-        span: mergeSpans(first.span, p.spanOfLast()),
-      },
-      fields,
-      span: mergeSpans(first.span, close.span),
-    };
-  }
-  if (path.length === 1) {
-    return { kind: "IdentExpr", name: path[0], span: first.span };
-  }
-  return { kind: "PathExpr", path, span: mergeSpans(first.span, p.spanOfLast()) };
+  p.next();
+  return { kind: "IdentExpr", name: tok.value, span: tok.span };
 }
 
 function unaryNud(op: "!" | "-" | "~") {
@@ -97,7 +84,7 @@ export const feature: SyntaxFeature = {
     "Expr", "LogicOrExpr", "LogicAndExpr", "CompareExpr", "RangeExpr", "BitOrExpr",
     "BitAndExpr", "ShiftExpr", "AddExpr", "MulExpr", "UnaryExpr", "PostfixExpr",
     "PostfixOp", "ArgList", "Arg", "CallExpr", "PrimaryExpr", "Literal", "ArrayLit",
-    "StructInitExpr", "FieldInitList", "FieldInit",
+    "ConstructExpr", "ConstructHead", "ConstructableScalar", "ArrayHead", "InitList", "FieldInit", "PosInit",
   ],
   prattHooks: {
     nud: {
@@ -151,6 +138,20 @@ export const feature: SyntaxFeature = {
         return { kind: "TupleExpr", items, span: mergeSpans(tok.span, close.span) };
       },
       "[": (p, tok) => {
+        // 数组构造头试探：`[` Expr `]` TypeExpr `{`（非条件位置），否则为数组字面量
+        if (!p.suppressStructInit) {
+          const mark = p.mark();
+          try {
+            p.next();
+            const len = p.parseExpr(0);
+            p.expect("]");
+            const elem = p.parseTypeExpr();
+            if (p.at("{")) return finishConstruct(p, { kind: "ArrayHead", len, elem, span: mergeSpans(tok.span, elem.span) });
+          } catch {
+            // 不是数组构造头：回溯
+          }
+          p.reset(mark);
+        }
         p.next();
         const items: Expr[] = [];
         p.skipSemis();
@@ -171,6 +172,7 @@ export const feature: SyntaxFeature = {
       // own expr（core/02 §2.2）。调用实参上的 own 由 parseCallArgs 吃掉，不进这里。
       own: (p, tok) => {
         p.next();
+        if (p.at("own")) p.note(E0223, "`own` 连续叠用。", FIX_E0223, p.peek().span);
         const inner = p.parseExpr(130);
         return { kind: "OwnExpr", inner, span: mergeSpans(tok.span, inner.span) };
       },
@@ -194,6 +196,16 @@ export const feature: SyntaxFeature = {
           const index = p.parseExpr(0);
           const close = p.expect("]");
           return { kind: "IndexExpr", target: left, index, span: mergeSpans(left.span, close.span) };
+        },
+      },
+      // `::` 已删除（E0110）：记诊断后按 `.` 恢复，继续报告后续错误
+      "::": {
+        bp: 140,
+        fn: (p, left, tok) => {
+          p.note(E0110, "路径分隔符 `::` 已删除。", FIX_E0110, tok.span);
+          p.next();
+          const t = p.expectIdent("路径段");
+          return { kind: "FieldExpr", target: left, name: t.value, span: mergeSpans(left.span, t.span) };
         },
       },
       ".": {

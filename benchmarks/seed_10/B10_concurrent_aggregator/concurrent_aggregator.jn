@@ -8,7 +8,7 @@ pub fn select_fastest_replica(
     val best_lat = if primary_latency_ms <= secondary_latency_ms { primary_latency_ms } else { secondary_latency_ms }
     val best_id: i32 = if primary_latency_ms <= secondary_latency_ms { 1 } else { 2 }
     guard best_lat <= timeout_ms else {
-        raise AggError::AllReplicasTimedOut
+        raise AggError.AllReplicasTimedOut
     }
     return RaceOutcome {
         winner_id: best_id,
@@ -25,7 +25,7 @@ pub fn aggregate_both_sources(
     timeout_ms: i64
 ) -> i64 ! AggError {
     guard lat_a_ms <= timeout_ms && lat_b_ms <= timeout_ms else {
-        raise AggError::SourceTimedOut
+        raise AggError.SourceTimedOut
     }
     return val_a + val_b
 }

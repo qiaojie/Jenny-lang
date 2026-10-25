@@ -234,9 +234,9 @@ test("语料 mvp_sample.jn：零诊断、token 流完整、抽样 span 核对", 
   // 抽样人工核对：第 23 行 `    val hex = 0xFF_A0`
   const hex = ts.find((t) => t.value === "0xFF_A0")!;
   assert.deepEqual([hex.span.startLine, hex.span.startCol, hex.span.endCol], [23, 15, 21]);
-  // 第 1 行 `module sample::lex`：`::` 在 col 14
-  const colcolon = ts.find((t) => t.value === "::")!;
-  assert.deepEqual([colcolon.span.startLine, colcolon.span.startCol], [1, 14]);
+  // 第 1 行 `module sample.lex`：路径分隔 `.` 在 col 14（S4 起 `::` 删除）
+  const dot = ts.find((t) => t.value === "." && t.span.startLine === 1)!;
+  assert.deepEqual([dot.span.startLine, dot.span.startCol], [1, 14]);
   // 第 21 行 `    requires pos >= 0`：行首 requires 触发规则③ → 其前无 ASI semi
   const req = ts.find((t) => t.value === "requires")!;
   assert.equal(req.span.startLine, 21);

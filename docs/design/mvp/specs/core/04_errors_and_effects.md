@@ -45,8 +45,8 @@ pub error IoError {
 
 1. **静态防呆**：`T ! E` 错误侧、`raise` 语句仅接受 `error` 类型或 `AnyError`；误将普通 `enum` 当错误抛出即编译错误。
 2. **源码全限定路径 + 运行期 64 位复合码**：每个变体的运行期判别码为
-   $$\text{ErrorCode}_{64} = \big(\text{fnv1a}_{32}(\texttt{"pkg::mod::ErrorName"}) \ll 32\big) \;\mid|\; \text{fnv1a}_{32}(\texttt{"VariantName"})$$
-   （a）跨模块同名变体高 32 位不同，错误并集在同一编码空间正交不重叠；（b）低 32 位用变体名哈希而非顺序下标，枚举中间插入新变体不破坏编码稳定性；（c）构建期执行全图 `TypeHash32` 唯一性扫描，静态拦截哈希碰撞。
+   $$\text{ErrorCode}_{64} = \big(\text{fnv1a}_{32}(\texttt{"pkg.mod.ErrorName"}) \ll 32\big) \;\mid|\; \text{fnv1a}_{32}(\texttt{"VariantName"})$$
+   （a）跨模块同名变体高 32 位不同，错误并集在同一编码空间正交不重叠；（b）低 32 位用变体名哈希而非顺序下标，枚举中间插入新变体不破坏编码稳定性；（c）构建期执行全图 `TypeHash32` 唯一性扫描，静态拦截哈希碰撞；（d）哈希输入串以 `.` 分隔（2026-10-25 随路径分隔符统一由 `"pkg::mod::ErrorName"` 改为 `"pkg.mod.ErrorName"`，所有具名错误的码值一次性变化，新旧串与码值对照表见 [`compiler/tests/surface/abi_strings.json`](../../../../../compiler/tests/surface/abi_strings.json)）。
 3. **编译器自动合成 `Error` 与 `FmtInto`**：任何 `pub error` 无需手写样板，自动获得 `.error_code() -> i64`、`.variant_name() -> str`、`.format() -> String`、`.to_any_error() -> AnyError`；需要定制文案时在 `impl XxxError` 中显式编写 `fmt_into` 覆写默认合成。
 4. **parent 链（2026-10-22 落地）**：变体可声明至多一个名为 `parent` 的字段（类型必须是 `AnyError` 或具名 `error`），获得节点布局与合成方法 `into_parent(own self) -> AnyError`（拆链唯一通道）；声明规则由 `E0218` 强制，物理布局、所有权与 `format()` 链式打印细则见 §2.4。
 
@@ -119,7 +119,7 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
         }
         // 2. 穿透 AnyError 向下还原底层错误并解包载荷
         if err is IoError.TimedOut(wait_ms) {
-            log_warn(fmt::format("存储超时(ms): ", wait_ms))
+            log_warn(fmt.format("存储超时(ms): ", wait_ms))
             return 503
         }
         // 3. 其余未知错误继续向上抛出
@@ -235,7 +235,7 @@ res catch err {
 
 // ❌ 反例 4：越界能力（E0204）
 // Tapestry.toml: allow_effects = ["FileSystem"]
-fn leak() { net::get("...") }                    // 拒：推导含 Net，grant 未授予
+fn leak() { net.get("...") }                    // 拒：推导含 Net，grant 未授予
 
 // ❌ 反例 5：证明义务不满足（E0711，附反例）
 uncheck(buf) {

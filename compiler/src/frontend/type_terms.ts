@@ -14,8 +14,8 @@
 
 import type {
   ErrorSpec,
-  Expr,
   ModuleFile,
+  NewExpr,
   ReturnSpec,
   TypeExpr,
   TypeName,
@@ -34,8 +34,6 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
   "TypeFn",
 ]);
 
-/** Shared 工厂（提案 §6.3 定稿名） */
-const SHARED_FACTORIES: ReadonlySet<string> = new Set(["new", "new_mutex", "new_rwlock", "new_atomic", "lock_pair", "lock_all"]);
 
 function ctor(name: string, params: readonly string[], inner: string): string {
   return params.length > 0 ? `${name}[${params.join(",")}](${inner})` : `${name}(${inner})`;
@@ -46,18 +44,16 @@ function refTerm(t: TypeRef): string {
   const params = t.params.filter((p) => p !== "readonly"); // readonly 是默认（提案 §4.2 规范形）
   let inner = t.inner;
   // shared Atomic<T> ≡ shared(atomic) T（规范形）
-  if (t.ctor === "shared" && params.length === 0 && inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "Atomic" && inner.typeArgs.length === 1) {
+  if (t.ctor === "shared" && params.length === 0 && inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "Atomic" && inner.segArgs[0].length === 1) {
     params.push("atomic");
-    inner = inner.typeArgs[0];
+    inner = inner.segArgs[0][0];
   }
   return ctor(t.ctor, params, typeTerm(inner));
 }
 
+/** 段以 `::` 连接（N1 基线口径，冻结；表面统一以 `.` 连接的投影见 surface_terms） */
 function nameTerm(t: TypeName): string {
-  let s = t.path.join("::");
-  if (t.typeArgs.length > 0) s += `<${t.typeArgs.map(typeTerm).join(", ")}>`;
-  if (t.projection !== null) s += `.${t.projection}`;
-  return s;
+  return t.path.map((seg, i) => (t.segArgs[i].length > 0 ? `${seg}<${t.segArgs[i].map(typeTerm).join(", ")}>` : seg)).join("::");
 }
 
 function errorTerm(e: ErrorSpec): string {
@@ -109,20 +105,10 @@ export interface TermSite {
   readonly term: string;
 }
 
-function trackName(track: "heap" | "gc" | null): string {
-  return track ?? "stack";
-}
-
-function factoryName(e: Expr): string | null {
-  if (e.kind !== "CallExpr" || e.callee.kind !== "FieldExpr") return null;
-  const target = e.callee.target;
-  if (target.kind !== "IdentExpr" || target.name !== "shared") return null;
-  return SHARED_FACTORIES.has(e.callee.name) ? `shared.${e.callee.name}` : null;
-}
-
 /**
- * 按源序收集位点：每个最外层类型表达式（不重复收其子类型）、分配字面量、
- * 闭包轨道、Shared 工厂调用。遍历顺序 = AST 字段构造顺序，新旧两侧同形即同序。
+ * 按源序收集位点：每个最外层类型表达式（不重复收其子类型）、堆分配（S4 起为
+ * `new heap|gc` + 记录操作数，项名沿用 N1 的 `alloc`）、闭包轨道（`new heap fn` 为
+ * heap 轨）。S4 后旧 Shared 工厂调用已不存在，不再收集。
  */
 export function collectTermSites(root: ModuleFile): TermSite[] {
   const sites: TermSite[] = [];
@@ -142,18 +128,21 @@ export function collectTermSites(root: ModuleFile): TermSite[] {
         sites.push({ line, term: typeTerm(v as TypeExpr) });
         return;
       }
-      if (kind === "AllocLiteralExpr") {
-        const e = v as { track: "heap" | "gc"; type: TypeName; fields: unknown };
-        sites.push({ line, term: `alloc ${trackName(e.track)} ${nameTerm(e.type)}` });
-        walk(e.fields);
-        return;
+      if (kind === "NewExpr") {
+        const e = v as NewExpr;
+        if ((e.head.ctor === "heap" || e.head.ctor === "gc") && e.operand.kind === "ConstructExpr" && e.operand.head.kind === "RecordHead") {
+          sites.push({ line, term: `alloc ${e.head.ctor} ${nameTerm(e.operand.head.type)}` });
+          walk(e.operand.init);
+          return;
+        }
+        if ((e.head.ctor === "heap" || e.head.ctor === "gc") && e.operand.kind === "ClosureExpr") {
+          sites.push({ line, term: `closure ${e.head.ctor}` });
+          seen.add(e.operand);
+          for (const [k, val] of Object.entries(e.operand)) if (k !== "span") walk(val);
+          return;
+        }
       }
-      if (kind === "ClosureExpr") {
-        const e = v as { track: "heap" | "gc" | null };
-        sites.push({ line, term: `closure ${trackName(e.track)}` });
-      }
-      const f = factoryName(v as Expr);
-      if (f !== null) sites.push({ line, term: `factory ${f}` });
+      if (kind === "ClosureExpr") sites.push({ line, term: "closure stack" });
     }
     for (const [k, val] of Object.entries(rec)) {
       if (k === "span") continue;

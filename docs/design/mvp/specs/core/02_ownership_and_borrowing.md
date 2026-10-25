@@ -84,7 +84,7 @@
 | `own self` | 按值移入，`v` 置 $\texttt{Moved}$ | **消费式解壳**：pointee 按值移入方法体，堆壳随即释放（`jn_free_box`），`p` 置 $\texttt{Moved}$ |
 
 4. **消费式解壳的唯一性论证**（为何不需要 `own heap self`）：`heap T` 堆壳无其他所有者，pointee 被消费后壳必然且只能释放——语义被调用点存储唯一决定，存储标注不携带任何信息，故不设接收者存储语法。
-5. **析构闭环同源**：`p.drop()`（`p: heap T`）即 `own self` 的消费式解壳（析构 pointee + 释放堆壳）；`heap T` 变量在词法作用域出口的自动析构亦为此同一动作（§3.2 的 LIFO 织入对 `heap T` 即"先内后外 + 释放堆块"）。
+5. **析构闭环同源**：`drop p`（`p: heap T`）即 `own self` 的消费式解壳（析构 pointee + 释放堆壳）；`heap T` 变量在词法作用域出口的自动析构亦为此同一动作（§3.2 的 LIFO 织入对 `heap T` 即"先内后外 + 释放堆块"）。
 6. **冻结交互**：宿主处于 $\texttt{FrozenByView}$ 时仅可调用 `self` 方法；`mut self` / `own self` 报 `E0202`。
 
 ### 2.6 物理层传参约定（2026-10-22 F9 落地）
@@ -126,7 +126,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 - 词法块退出 `}`、`return`、`?` 分支处，对作用域内所有 $\sigma(x) == \texttt{Alive}$ 的 $\text{NeedsDrop}$ 变量按**声明逆序**织入析构；
 - 类型可定义 `pub fn drop(own self) -> void` 定制清理；编译器合成析构分两阶段：（1）执行用户 `drop` 体（**仅允许在 `drop` 体内** `own self.f` 移交字段）；（2）末尾对仍处于 $\texttt{Alive}$ 的 $\text{NeedsDrop}$ 字段按声明逆序自动追加析构；
 - 在 `drop` 之外的任何位置对结构性活位置（字段/元组组件/`[N]T` 元素）执行 `own x.field` 拆解，报 **`E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP`**（2026-10-22 落锤：规则从「仅自定义 drop 类型」扩展为全类型，**一码两档文案**——宿主含自定义 `drop` 用原义文案，否则用「禁止留下类型层面不可表示的空洞」文案；判据与豁免见 §3.3）；
-- 显式 `x.drop()` 提前销毁：调用后 $\sigma(x) := \texttt{Moved}$，作用域出口自动跳过。
+- 显式 `drop x` 语句提前销毁（2026-10-25 S4 起取代方法调用形态）：执行后 $\sigma(x) := \texttt{Moved}$，作用域出口自动跳过。
 
 ### 3.3 位置（place）级所有权规则（2026-10-22 F1 立法）
 
@@ -134,7 +134,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 1. **结构性活位置**（struct 字段、元组组件、`[N]T` 元素）：活性无条件跟随宿主，无哨兵可划，空洞不可表示 → **禁止单独 `own`**，违者报 `E0214`（两档文案见 §3.2）。豁免：(a) 宿主正在死亡——`drop` 体内 `own self.f`；(b) 宿主整体 $\texttt{Moved}$ 后的载荷/元素 drain（`for own`、消费型模式按 §4.3）。**本禁令只约束 `UniqueMove` 位置**——`SharedValue` 字段读取是 retain 拷贝，无移出问题（为 vNext `gc T` 衔接预留）。
 2. **空位可表示位置**（`heap? T` 字段/元素、`Option`）：`null` 即合法空洞，`.take()` / 写 `null` 合法。
-3. **外置活性边界位置**（`Vec` 的 `[0,len)`）：槽位活性由外置哨兵 `len` 界定（`[0,len)` 活 / `[len,cap)` 死区），`pop` 等收缩边界的操作合法腾空——**这不是 `Vec` 的语法豁免，而是分层**：`Vec` 属 `std::core` 白盒底座，内部用表面层之下的原语（`mem::` 裸槽位读写 + `mask [Unsafe]` 证明义务）实现，检查器对白盒层不做表面所有权逐行验证（其正确性由契约 + 推演保证）。用户层同等能力通道 = `SlotBuf<T>`（surface/03 §3）：表面层无「从活位置移出」的语法通道，但可用白盒槽位自建内联栈/freelist/对象池。
+3. **外置活性边界位置**（`Vec` 的 `[0,len)`）：槽位活性由外置哨兵 `len` 界定（`[0,len)` 活 / `[len,cap)` 死区），`pop` 等收缩边界的操作合法腾空——**这不是 `Vec` 的语法豁免，而是分层**：`Vec` 属 `std.core` 白盒底座，内部用表面层之下的原语（`std.mem` 裸槽位读写 + `mask [Unsafe]` 证明义务）实现，检查器对白盒层不做表面所有权逐行验证（其正确性由契约 + 推演保证）。用户层同等能力通道 = `SlotBuf<T>`（surface/03 §3）：表面层无「从活位置移出」的语法通道，但可用白盒槽位自建内联栈/freelist/对象池。
 
 覆写三步在字段/下标左值上的安全性由本禁令保证：被写位置在写入前总是 $\texttt{Alive}$，§3.1.7 三步永不面对空洞。
 
@@ -241,10 +241,10 @@ consume(own a)
 print(a)                                                // 拒：a 已于上一行 own 移走
 
 // ✅ 正例：接收者自动脱壳与消费式解壳（§2.5）
-var p = heap Node { value: 1 }
+var p = new heap Node { value: 1 }
 print(p.len())                                          // self 方法：借 pointee
 p.relabel("x")                                          // mut self 方法：原地改 pointee
-p.drop()                                                // own self：析构 pointee + 释放堆壳
+drop p                                                // own self：析构 pointee + 释放堆壳
 
 // ❌ 反例 4：普通参数隐式脱壳（E0216，接收者以外的位置无例外）
 fn take_val(n: Node) -> void { ... }

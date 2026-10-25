@@ -1,6 +1,6 @@
-module sample::lex
+module sample.lex
 
-pub import std::vec::{Vec}
+pub import std.vec.{Vec}
 
 // 行注释：词法类别覆盖样例
 /* 块注释
@@ -57,6 +57,6 @@ pub fn scan(src: str, mut pos: i64 = 0) -> i64 ! LexError
     if total is i64 {
         return total
     } else {
-        raise LexError::Eof
+        raise LexError.Eof
     }
 }

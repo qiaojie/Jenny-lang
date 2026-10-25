@@ -1,4 +1,4 @@
-# Jenny vNext 规范 · 07：栈动态分配（`stack.alloc<T>(n) -> []T`：栈域动态尺寸扩展 / `alloca` 替代物）
+# Jenny vNext 规范 · 07：栈动态分配（`new stack [n]T { fill: v }` → `[]T`：栈域动态尺寸扩展 / `alloca` 替代物）
 
 > **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。本卷是评审与纸面推演对象，不是实现依据。**
 > **验证状态**：**全卷草案（slim 卷）**——2026-10-23 第二轮用户拍板：local arena 从 Arena 概念中彻底移除、**蒸发为零新类型构造器**，原 [`./04_arena.md`](./04_arena.md) local 轨内容迁入本卷重述；帧级 save/restore 织入机制与循环迭代级折叠为誊写保留，API 形态与预算数值 🔬。L2 性能数字一律为**目标值（待实测）**；每章附本节验证状态行。
@@ -9,7 +9,7 @@
 > - 旧卷机制史证：[`archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §5.2 轨道 1（`*in(local) T` 对比表、save/restore 织入、循环折叠）——只读证据存档，类型构造器形态已废止。
 > **回归前置条件**：① 本卷附录 🔬 清单逐项拍板（定名、帧容量预算、错误通道、`NeedsDrop` 织入）；② 跨 `.await` 论证经下一轮 dry-run 对抗核验（附录第 5 条）。在此之前本卷仅为评审与推演对象。
 > **MVP 边界衔接**：MVP 无栈动态分配（栈槽位尺寸编译期可知）；本卷与 MVP 不一致处以 MVP 裁定为准。
-> **命名纪律**：`stack.alloc` 为候选定名（🔬 附录第 1 条，独立待拍板：命名统一提案 [`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) 2026-10-24 拍板时将其列为不动项（§4.4），未裁定 intrinsic/std 归属与命名空间占用）；返回值类型 `[]T` 是现行切片记号，无新记号。
+> **命名纪律**：定名已由 [`new` 提案](../../../plan/new_expression_proposal.md) §4.1 拍板（2026-10-24，2026-10-25 S4 落地）：写作 `new stack [n]T { fill: v }`，`stack` 为 `new` 的类型头（上下文关键字），结果类型 `[]T` 是现行切片记号；附录第 1 条关闭。旧候选形态 `stack.alloc<T>(n)` 仅作史证。
 
 ---
 
@@ -18,7 +18,7 @@
 > **本节验证状态**：誊写 2026-10-23 第二轮拍板（已生效，无需再推演）。
 
 1. **零新类型构造器**：不再有 `*in(local) T`（旧记号，史证）。论证（拍板原文）：栈上单对象本来有 `var`；local arena 唯一新增能力是**运行期尺寸分配**，其天然形态是切片视图——因此方案收敛为一个 intrinsic API，类型系统零扩展。
-2. **API 形态**：`stack.alloc<T>(n: i64) -> []T`（🔬 定名与命名空间，附录第 1 条），返回 `Origin = {LocalFrame}` 的栈视图。
+2. **形态**：`new stack [n]T { fill: v }`（`n: i64` 为运行期长度，`v` 为填充值；附录第 1 条已关闭），结果为 `Origin = {LocalFrame}` 的栈视图 `[]T`。
 3. **零立法原则**：逃逸禁令由 core/03 既有公理（`E0203` 寿命比较精化版 / `E0207` 返回分层 / `E0202` 冻结）**全覆盖**（§5），本卷不新增任何 `E` 编号规则；旧 `E0209_LOCAL_ARENA_ESCAPE` 随概念移除废止。
 4. **保留机制**：帧出口自动回拨（save/restore 织入，§3）与循环迭代级折叠（§4）从原 04 卷 local 轨原样迁入。
 
@@ -31,13 +31,13 @@
 core/00 §1 栈域行的分配前提是"槽位尺寸编译期可知"。本卷承接其中唯一的缺口——**尺寸运行期才知道的帧内临时存储**：
 
 - **单对象**：用 `var`（编译期尺寸已知），本卷不涉及；
-- **动态尺寸批量临时存储**（大缓冲、变长 scratch、解析工作台）：`stack.alloc<T>(n)` 返回 `[]T` 切片视图——分配在 TLS 线性帧栈 `local_arena` 上（虚拟地址空间按需提交，替代危险的 `alloca` 并防止硬件调用栈溢出），词法寿命、LIFO 死亡、帧私有，与普通栈绑定同权；
+- **动态尺寸批量临时存储**（大缓冲、变长 scratch、解析工作台）：`new stack [n]T { fill: v }` 产出 `[]T` 切片视图——分配在 TLS 线性帧栈 `local_arena` 上（虚拟地址空间按需提交，替代危险的 `alloca` 并防止硬件调用栈溢出），词法寿命、LIFO 死亡、帧私有，与普通栈绑定同权；
 - **不是独立存储域**：无域级元数据结构、无运行期清理链、无复位 API；死亡触发 = 帧返回（§3 织入），死亡确定性谱系位置 = 栈域本档（core/00 §1 词法确定性最左端）。
 
 ```jenny
 fn process_request(req: Request) -> Response ! ProcessError {
     // 尺寸运行期可知的帧内临时缓冲：零新类型，产物是普通切片视图
-    val scratch: []u8 = stack.alloc<u8>(req.hint)   // Origin(scratch) = {LocalFrame}
+    val scratch: []u8 = new stack [req.hint]u8 { fill: 0 }   // Origin(scratch) = {LocalFrame}
     fill_scratch(scratch, req.body)?
     return build_response(scratch)                  // scratch 作只读实参：借用传参，合法
 } // <--- 帧出口织入 jn_local_arena_restore(__mark)（§3）
@@ -45,15 +45,15 @@ fn process_request(req: Request) -> Response ! ProcessError {
 
 ---
 
-## 2. `stack.alloc<T>(n: i64) -> []T` API 契约（L1）
+## 2. `new stack [n]T { fill: v }` 契约（L1）
 
 > **本节验证状态**：契约骨架按拍板裁定新写；定名、错误通道、元素初始化语义 🔬（附录第 1/3 条）。
 
-1. **类型**：intrinsic（编译器内建，非库函数）；泛型参数 `T`、元素数 `n: i64`；返回 `[]T`（16B `{ptr, len}` 栈视图，`IsView` 为真）；
-2. **Origin**：$\text{Origin}(\texttt{stack.alloc<T>}(n)) = \{\texttt{LocalFrame}\}$——与帧内任何临时对象同源同律，core/03 全部视图公理直接适用；
+1. **形态**：`new` 表达式的 `stack` 类型头（编译器内建，非库函数）；元素类型 `T`、元素数 `n: i64`、填充值 `v`；结果返回 `[]T`（16B `{ptr, len}` 栈视图，`IsView` 为真）；
+2. **Origin**：$\text{Origin}(\texttt{new stack [n]T}\{\dots\}) = \{\texttt{LocalFrame}\}$——与帧内任何临时对象同源同律，core/03 全部视图公理直接适用；
 3. **前置条件**：`n >= 0`；累计分配不得超过帧容量预算（数值 🔬，附录第 2 条）；
 4. **错误通道 🔬（附录第 3 条）**：超帧预算时的处置形态未定——候选：(a) 运行期 panic（abort 级，对齐"预算即硬约束"）；(b) 签名错误通道（`-> []T ! StackAllocError`，传染全部调用方）；(c) 编译期容量承诺 + 溢出静态拒绝（要求 `n` 上界可静态估）。拍板前本卷不写死；
-5. **元素初始化语义 🔬（附录第 3 条并案）**：零初始化位模式 vs `T::default()` 逐元素初始化——与 `NeedsDrop` 析构织入义务（§3.2）联动裁定；
+5. **元素初始化语义 🔬（附录第 3 条并案）**：零初始化位模式 vs `T.default()` 逐元素初始化——与 `NeedsDrop` 析构织入义务（§3.2）联动裁定；
 6. **变异纪律**：返回切片的可写性走普通借用纪律（`var scratch` / `mut` 传参独占可写），与 arena 借用纪律同构（[`./04_arena.md`](./04_arena.md) §4.2）。
 
 ---
@@ -65,12 +65,12 @@ fn process_request(req: Request) -> Response ! ProcessError {
 ### 3.1 帧级织入
 
 1. **物理载体**：每 OS 线程预置 TLS 线性帧栈 `local_arena`；分配 = 碰撞推指针（目标值：3 条指令，待实测）；
-2. **入口织入**：编译器检测到函数体含 `stack.alloc` 调用时，函数入口织入 `__mark = jn_local_arena_save()`；
+2. **入口织入**：编译器检测到函数体含 `new stack` 时，函数入口织入 `__mark = jn_local_arena_save()`；
 3. **出口织入**：全部退出边（`return` / `?` / 分支汇合）织入 `jn_local_arena_restore(__mark)`——O(1) 整帧回拨，0 逐对象指令；子函数各自织入嵌套 `__mark_child`，返回时回拨，不破坏父帧水位（LIFO 天然嵌套）。
 
 ### 3.2 `NeedsDrop` 元素的逐元素析构 🔬
 
-`TrivialCopy(T)`（如 `[]u8` scratch）出口零析构指令。`NeedsDrop(T)`（如 `stack.alloc<String>(n)`）时，帧出口须在 `restore` 之前对 `[0..len)` 元素**逆序逐元素织入析构**——但 `len` 是运行期值，织入形态（运行期回 loop vs 逐 `stack.alloc` 调用点登记清理节点）为 🔬（附录第 4 条）。拍板前的规范口径：**允许 `NeedsDrop` 元素类型，析构义务存在，机制待定**。
+`TrivialCopy(T)`（如 `[]u8` scratch）出口零析构指令。`NeedsDrop(T)`（如 `new stack [n]String { fill: s }`）时，帧出口须在 `restore` 之前对 `[0..len)` 元素**逆序逐元素织入析构**——但 `len` 是运行期值，织入形态（运行期回 loop vs 逐 `new stack` 位点登记清理节点）为 🔬（附录第 4 条）。拍板前的规范口径：**允许 `NeedsDrop` 元素类型，析构义务存在，机制待定**。
 
 ---
 
@@ -78,7 +78,7 @@ fn process_request(req: Request) -> Response ! ProcessError {
 
 > **本节验证状态**：誊写自旧卷 §5.2 轨道 1（机制保留）。
 
-循环体内的 `stack.alloc` 产物从未赋给循环外变量时（静态可判——外层赋值即视图公理违规，§5），编译器自动在**迭代入口**织入 `__loop_mark`，并在 `continue` / `break` / `return` / `?` 全部出边回拨。效果：循环内临时分配峰值 = 单迭代峰值而非累计峰值，长循环不会撑爆帧容量预算。
+循环体内的 `new stack` 产物从未赋给循环外变量时（静态可判——外层赋值即视图公理违规，§5），编译器自动在**迭代入口**织入 `__loop_mark`，并在 `continue` / `break` / `return` / `?` 全部出边回拨。效果：循环内临时分配峰值 = 单迭代峰值而非累计峰值，长循环不会撑爆帧容量预算。
 
 ---
 
@@ -97,7 +97,7 @@ fn process_request(req: Request) -> Response ! ProcessError {
 
 ### 5.1 跨 `.await` 论证（写明，🔬 留 dry-run 对抗核验）
 
-跨越 `.await` 挂起点存活的局部变量必须搬入异步状态机帧 `<Fn>_Frame`（next/03 §3.3）——该帧的寿命**超过**当前 C 栈帧水位（挂起期间纤程让出，恢复时可能处于不同 OS 线程与不同 TLS `local_arena` 水位）。因此"让 `stack.alloc` 视图跨 `.await` 存活"等价于"把 `Origin = {LocalFrame}` 的视图存入比源更长寿的位置（`<Fn>_Frame` 字段）"，由 `E0203` 寿命比较禁令**静态拒绝**。另有两条独立加固：(a) 恢复点所在线程的 `local_arena` 与分配时可能不是同一实例（纤程迁移），指针物理失效；(b) 挂起期间父帧链可能已返回并回拨水位，指向已回收区间。论证待下一轮 dry-run 对抗场景核验（附录第 5 条）。
+跨越 `.await` 挂起点存活的局部变量必须搬入异步状态机帧 `<Fn>_Frame`（next/03 §3.3）——该帧的寿命**超过**当前 C 栈帧水位（挂起期间纤程让出，恢复时可能处于不同 OS 线程与不同 TLS `local_arena` 水位）。因此"让 `new stack` 视图跨 `.await` 存活"等价于"把 `Origin = {LocalFrame}` 的视图存入比源更长寿的位置（`<Fn>_Frame` 字段）"，由 `E0203` 寿命比较禁令**静态拒绝**。另有两条独立加固：(a) 恢复点所在线程的 `local_arena` 与分配时可能不是同一实例（纤程迁移），指针物理失效；(b) 挂起期间父帧链可能已返回并回拨水位，指向已回收区间。论证待下一轮 dry-run 对抗场景核验（附录第 5 条）。
 
 ---
 
@@ -116,7 +116,7 @@ fn process_request(req: Request) -> Response ! ProcessError {
 
 | # | 位置 | 待拍板项 |
 | :---: | :--- | :--- |
-| 1 | §2 / 页首 | **定名与命名空间**：`stack.alloc<T>(n)` 为候选形态（intrinsic vs `std` 库函数、`stack` 命名空间占用与否），原定随命名统一提案批量拍板；该提案 2026-10-24 拍板时将 `stack.alloc` 列为不动项（§4.4），未覆盖本条，**改为独立待拍板**，指向 core/00 附录 B 第 3 条 |
+| 1 | §2 / 页首 | ~~**定名与命名空间**~~ **已关闭（2026-10-24 `new` 提案拍板，2026-10-25 S4 落地）**：写作 `new stack [n]T { fill: v }`，`stack` 为 `new` 的类型头；旧候选 `stack.alloc<T>(n)`（intrinsic vs `std` 库函数之争）随之消解 |
 | 2 | §2.3 | **帧容量预算数值**：`local_arena` 虚拟预留大小（旧卷 64MB 仅为史证）、按需提交粒度、单帧/帧链预算上限——目标值待实测，指向 core/00 附录 B 第 3 条 |
 | 3 | §2.4/§2.5 | **超帧预算错误通道形态 + 元素初始化语义**：panic vs 签名错误通道 vs 编译期容量承诺（§2 候选 (a)/(b)/(c)）；零初始化 vs 逐元素默认值初始化，与第 4 条联动裁定，指向 core/00 附录 B 第 3 条 |
 | 4 | §3.2 | **`NeedsDrop` 元素帧出口逆序逐元素析构的织入义务**：运行期回 loop 形态（`len` 动态）vs 分配点登记清理节点；与 `?` 出口、循环折叠出边的汇合织入完备性，指向 core/00 附录 B 第 3 条 |

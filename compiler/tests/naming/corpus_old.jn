@@ -48,12 +48,12 @@ fn nested_forms(p1: Vec<heap Node>, p2: handle gc Node, p3: heap gc Node, p4: gc
 
 // §6.2 值构造与 §6.3 工厂
 fn construct_forms() -> void {
-    val v1 = heap Node { id: 1 }
-    val v2 = gc Node { id: 2 }
-    val v3 = heap fn[]() -> i64 { return 1 }
-    val v4 = gc fn[]() -> i64 { return 2 }
-    val v5 = shared.new(1)
-    val v6 = shared.new_mutex(1)
-    val v7 = shared.new_rwlock(1)
-    val v8 = shared.new_atomic(1)
+    val v1 = new heap Node { id: 1 }
+    val v2 = new gc Node { id: 2 }
+    val v3 = new heap fn[]() -> i64 { return 1 }
+    val v4 = new gc fn[]() -> i64 { return 2 }
+    val v5 = new shared i64 { 1 }
+    val v6 = new shared(mutex) i64 { 1 }
+    val v7 = new shared(rwlock) i64 { 1 }
+    val v8 = new shared(atomic) i64 { 1 }
 }

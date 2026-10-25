@@ -602,11 +602,23 @@ impl Node {
   fn drop(own self) {}
 }
 fn good(own p: Node) {
-  p.drop()
+  drop p
 }
 `),
     [],
   );
+});
+
+test("drop x 语句使 x 置 Moved：之后使用报 E0201（S4，drop 提案 §1）", () => {
+  const ds = check(`
+struct Node { v: i64 }
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
+  drop p
+  use(p)
+}
+`);
+  assert.ok(ds.some((d) => d.startsWith("E0201")), ds.join("\n"));
 });
 
 test("for own 的容器在循环后是 Moved", () => {
@@ -833,7 +845,7 @@ fn use(p: heap Node) {}
 fn good(own p: heap Node) {
   if flag {
     take(own p)
-    raise Err::X
+    raise Err.X
   }
   use(p)
 }

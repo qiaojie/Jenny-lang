@@ -6,7 +6,7 @@
 
 import { mergeSpans } from "../../frontend/span.ts";
 import type { Parser } from "../../frontend/rd_parser.ts";
-import type { Block, Expr, IfExpr, MatchArm, Stmt } from "../../frontend/surface_ast.ts";
+import type { Block, Expr, IfExpr, MatchArm, Stmt, TypeExpr } from "../../frontend/surface_ast.ts";
 import type { SyntaxFeature } from "../feature.ts";
 
 function parseIfExpr(p: Parser): IfExpr {
@@ -54,14 +54,18 @@ function parseMatchExpr(p: Parser): Expr {
 
 function parseFor(p: Parser, label: string | null, start: ReturnType<Parser["peek"]>["span"]): Stmt {
   p.expect("for");
-  const itemMode = p.at("own") ? (p.next(), "own" as const) : null;
-  const item = p.expectIdent("迭代变量名");
-  let secondMode: "own" | null = null;
-  let second: string | null = null;
+  // ForBinding = ["own"] Ident [":" TypeExpr]（S4：逐变量可选标注）
+  const binding = (what: string): { mode: "own" | null; name: string; type: TypeExpr | null } => {
+    const mode = p.at("own") ? (p.next(), "own" as const) : null;
+    const name = p.expectIdent(what).value;
+    const type = p.at(":") ? (p.next(), p.parseTypeExpr()) : null;
+    return { mode, name, type };
+  };
+  const first = binding("迭代变量名");
+  let second: { mode: "own" | null; name: string; type: TypeExpr | null } | null = null;
   if (p.at(",")) {
     p.next();
-    secondMode = p.at("own") ? (p.next(), "own" as const) : null;
-    second = p.expectIdent("第二迭代变量名").value;
+    second = binding("第二迭代变量名");
   }
   p.expect("in");
   const iterMode = p.at("own") ? (p.next(), "own" as const) : null;
@@ -76,10 +80,12 @@ function parseFor(p: Parser, label: string | null, start: ReturnType<Parser["pee
   return {
     kind: "ForStmt",
     label,
-    itemMode,
-    item: item.value,
-    secondMode,
-    second,
+    itemMode: first.mode,
+    item: first.name,
+    itemType: first.type,
+    secondMode: second?.mode ?? null,
+    second: second?.name ?? null,
+    secondType: second?.type ?? null,
     iterMode,
     iter,
     body,
@@ -103,7 +109,7 @@ function parseWhile(p: Parser, label: string | null, start: ReturnType<Parser["p
 export const feature: SyntaxFeature = {
   name: "control_flow",
   tier: "mvp",
-  covers: ["GuardStmt", "ForStmt", "WhileStmt", "IfExpr", "MatchExpr", "MatchArm"],
+  covers: ["GuardStmt", "ForStmt", "ForBinding", "WhileStmt", "IfExpr", "MatchExpr", "MatchArm"],
   prattHooks: {
     nud: {
       if: (p) => parseIfExpr(p),

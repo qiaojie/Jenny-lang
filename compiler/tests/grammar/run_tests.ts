@@ -28,8 +28,8 @@ async function test(name: string, fn: () => void | Promise<void>): Promise<void>
 
 // ---- 正例 1：真值源解析统计量（对齐 §1.2 / §1.5 / 附录 A） ------------------
 const analysis = analyzeSpec(doc);
-await test("附录 A 解析出 112 条产生式", () => {
-  assert.equal(analysis.productions.length, 112);
+await test("附录 A 解析出 124 条产生式", () => {
+  assert.equal(analysis.productions.length, 124);
 });
 await test("§1.2 关键字表 = 52 项，且与标题声明数一致", () => {
   assert.equal(analysis.keywords.length, 52);
@@ -44,11 +44,11 @@ await test("§1.5 优先级表 = 14 级，级号 1..14 连续", () => {
 });
 await test("一致性校验零违规（白名单豁免仅作提示）", () => {
   assert.deepEqual(analysis.violations, []);
-  assert.ok(analysis.notes.length > 0); // try / Self / DelegateClause 豁免提示存在
+  assert.ok(analysis.notes.length > 0); // try / DelegateClause 等豁免提示存在
 });
-await test("deferred tier：YieldStmt / DelegateClause 为 vnext，其余 mvp", () => {
+await test("deferred tier：YieldStmt / DelegateClause / NewOption / NewHeadRecovery 为 vnext，其余 mvp", () => {
   const vnext = analysis.productions.filter((p) => p.tier === "vnext").map((p) => p.name);
-  assert.deepEqual(vnext.sort(), ["DelegateClause", "YieldStmt"]);
+  assert.deepEqual(vnext.sort(), ["DelegateClause", "NewHeadRecovery", "NewOption", "YieldStmt"]);
 });
 
 // ---- 正例 2：当前工作区 grammar-check 四方一致 ------------------------------
@@ -112,6 +112,14 @@ await test("EBNF 给 ReturnStmt 加 deferred 注释 → 规则③强制人工分
     a4.violations.some((v) => v.includes("ReturnStmt") && v.includes("规则③")),
     `应报 ReturnStmt 未登记；实际：${a4.violations.join(" | ")}`,
   );
+});
+
+// ---- 反例 5：产生式名独占一行 → 静默并入上一条的漏检被拦截 --------------------
+await test("产生式名与 = 不同行 → 报违规（防分块器静默合并）", () => {
+  const tampered = doc.replace('PosInit         = Expr ;', 'PosInit\n                = Expr ;');
+  assert.notEqual(tampered, doc);
+  const a5 = analyzeSpec(tampered);
+  assert.ok(a5.violations.some((v) => v.includes("须与") && v.includes("PosInit")), a5.violations.join(" | "));
 });
 
 console.log(`\n${passed} 个自检用例全部通过。`);

@@ -54,11 +54,11 @@ test("生成物与注册表一致，且可被编译器导入", () => {
   assert.equal(VARIANT_NAMES.E0105_JN_PARSE_ERROR, "E0105");
 });
 
-test("编译器全部全名已登记（现有 18 个名字全覆盖）", () => {
+test("编译器全部全名已登记（现有 24 个名字全覆盖，S4 增 E0110 / E0111 / E0223 / E0316–E0318）", () => {
   const files = loadCompilerSources(root);
   assert.deepEqual(scanCompilerSources(files, reg), []);
   const used = new Set(files.flatMap((f) => [...f.text.matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)].map((m) => m[1])));
-  assert.equal(used.size, 18);
+  assert.equal(used.size, 24);
 });
 
 test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录）", () => {

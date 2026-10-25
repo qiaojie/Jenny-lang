@@ -32,7 +32,7 @@
 
 **第二轮：概念收敛（三条）**
 
-6. **local arena 蒸发为零新类型构造器**：`stack.alloc<T>(n: i64) -> []T`（[`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md)）；本卷为纯显式 arena 单域专卷。
+6. **local arena 蒸发为零新类型构造器**：`new stack [n]T { fill: v }` → `[]T`（[`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md)；定名 2026-10-24 见 `new` 提案 §4.1）；本卷为纯显式 arena 单域专卷。
 7. **记号定 `arena T`（关键字轨）**：命名提案 P1 局部先行，2026-10-24 随提案拍板追认。
 8. ~~`arena T` 归 `IsView` 家族~~——**已被第三轮第 8 条 supersede**（登记备查）。
 
@@ -107,7 +107,7 @@
 ### 1.1 定位：单所有者 + 批量分配域
 
 1. **唯一所有者**：`var arena = BumpArena.new(cap)` 绑定是域内存的唯一所有者（`UniqueMove` 句柄，§3.1）；域内对象无个体所有权、无个体析构权，死亡统一发生在域销毁点（§2）；
-2. **分配产物 = 16B 胖指针借用句柄**：`arena.alloc(...)` 返回 `arena T` = `{ ctrl, obj }`（§1.2），`TrivialCopy`，自由拷贝、自由存入任何位置（§6）；
+2. **分配产物 = 16B 胖指针借用句柄**：`new arena(mut a) T { ... }` 产出 `arena T` = `{ ctrl, obj }`（§1.2），`TrivialCopy`，自由拷贝、自由存入任何位置（§6）；
 3. **有效性 = 运行期校验兜底**：胖指针的安全性由解引用时的控制块存活校验担保（§4.1，L0 安全兜底不可旁路）；静态标注仅为消除优化（§4.3）；
 4. **批量死亡**：内存峰值 = 域存活期累计分配量；域内对象无法单独提前释放（Spill/提前 `drop` 幂等摘除除外，§2/§8.2）；
 5. **显式传递**：arena 经 `mut arena: BumpArena` 形参显式传递；分配产物可向上 `return`——`arena T` 是值，**无需任何溯源标注**（§4.7）。
@@ -125,7 +125,7 @@ typedef struct JnArenaRef {
 
 ```jenny
 pub fn parse_expr(mut arena: BumpArena, src: str) -> arena AstNode ! ParseError {
-    val node: arena AstNode = arena.alloc(AstNode { kind: 1 })  // 16B 胖指针，溯源标注不需要
+    val node: arena AstNode = new arena(mut arena) AstNode { kind: 1 }  // 16B 胖指针，溯源标注不需要
     return node                              // ✅ arena T 是值：自由返回，失效访问由运行期校验兜底
 }
 
@@ -136,7 +136,7 @@ fn compile_unit(src: str) -> i64 ! ParseError {
 } // arena 词法作用域结束：存活标志即时失效 → 三步析构序（§2）
 ```
 
-**API 形态 🔬（附录第 4 条）**：`arena.alloc(T{...})` 方法形态为候选写法，**独立待拍板**：命名统一提案 2026-10-24 只裁定“Arena 走 `BumpArena` 的分配 API、不设 `arena T{...}` 分配字面量”（提案 §6.2），未覆盖方法名与签名。
+**API 形态（附录第 4 条，已关闭）**：写作 `new arena(mut a) T { ... }`（[`new` 提案](../../../plan/new_expression_proposal.md) §3.3，2026-10-24 拍板、2026-10-25 S4 落地）：arena 参数只接受命名绑定并显式写 `mut`（分配推进 bump 游标），品牌来自该 `BumpArena` 实例。原候选方法形态 `arena.alloc(T{...})` 仅作史证。
 
 ---
 
@@ -163,7 +163,7 @@ fn compile_unit(src: str) -> i64 ! ParseError {
 
 **代价（诚实声明）**：原地 `reset()` 的移除使暖循环失去"回拨 bump 游标复用同一块内存"的原地重用路径——每轮换域须重新向 OS 取块；`recycle` 逃逸舱候选（上，未拍板）可将内存重用收益保留在运行层。
 
-**提前 `drop` 幂等摘除（零 Double-Free，誊写保留）**：容器显式 `v.drop()` 时先析构 `[0..len)` 活跃元素（当 `NeedsDrop(T)`），再于 `is_spilled == true` 时 `free(cleanup_node->heap_data_ptr)` 并将清理节点置空失活；域销毁跳过已失活节点，精确一次释放。
+**提前 `drop` 幂等摘除（零 Double-Free，誊写保留）**：容器显式 `drop v` 时先析构 `[0..len)` 活跃元素（当 `NeedsDrop(T)`），再于 `is_spilled == true` 时 `free(cleanup_node->heap_data_ptr)` 并将清理节点置空失活；域销毁跳过已失活节点，精确一次释放。
 
 ---
 
@@ -385,7 +385,7 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 
 ### 6.3 视图元素容器承载（core/03 §1.3 联动不变）
 
-`arena T` 离开 `IsView` 家族**不影响**视图元素容器的回归路径：core/03 §1.3 的"元素为视图 → 容器整体传染为视图 + Origin 并集传播"规则中，arena 的角色是**底层缓冲承载者**（如 `fn split(mut a: BumpArena, s: str) -> Vec<str>` 的 `Vec` 缓冲分配在 arena 内、随域销毁批量回收），与 `arena T` 胖指针正交。`stack.alloc` 切片的补充场景见 [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md)。
+`arena T` 离开 `IsView` 家族**不影响**视图元素容器的回归路径：core/03 §1.3 的"元素为视图 → 容器整体传染为视图 + Origin 并集传播"规则中，arena 的角色是**底层缓冲承载者**（如 `fn split(mut a: BumpArena, s: str) -> Vec<str>` 的 `Vec` 缓冲分配在 arena 内、随域销毁批量回收），与 `arena T` 胖指针正交。`new stack` 切片的补充场景见 [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md)。
 
 ### 6.4 范畴事实（不变）
 
@@ -482,7 +482,7 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 | 1 | §8.1 | **逐对象计数豁免的完备性论证**（存续）：域销毁跳过逐元素 `HEAP_UNIQUE` 级联的完备性——"摘根后域内 `gc U` 槽位不再被任何存活路径读取"（含 `gc(weak) U` 升级窗口），指向 core/00 附录 B 第 3 条 |
 | 2 | §6.2 | **与 `handle T` 借用计数通道的交互**（存续）：`handle T` 字段入域时域销毁与未决借用的处置；arena 域级计数与 `handle T` 池计数双通道并存时的嵌套使用纪律，指向 core/00 附录 B 第 3/8 条 |
 | 3 | §6.4 | **跨域迁移 API 形态**（存续）：归 [`./06_domain_boundary.md`](./06_domain_boundary.md)，指向 core/00 附录 B 第 1/3 条 |
-| 4 | §1.3 | **分配 API 表面形态**（存续，范围缩小）：`arena.alloc(T{...})` 方法形态**独立待拍板**（命名统一提案只裁定走 `BumpArena` API，未覆盖方法形态；溯源标注子项已消解） |
+| 4 | §1.3 | ~~**分配 API 表面形态**~~ **已关闭（2026-10-24 `new` 提案拍板，2026-10-25 S4 落地）**：`new arena(mut a) T { ... }`；原候选 `arena.alloc(T{...})` 方法形态废止（溯源标注子项此前已消解） |
 | 5 | §4.3–§4.5 | **检查消除实测与门禁**（第三轮新增、**第四轮展开**）：(a) **消除率门禁指标**——seed_10/真实代码基线的 L0 自动消除率目标值（待实测）与不达标时的标注介入策略（L1/L2 标注的收益/噪音评估）；(b) **无误消除论证**——每条消除须可追溯至已验证标注或局部推导的完备性（标注校验义务的证明：定义处/构造点流分析确实拒绝一切虚假标注），指向 core/00 附录 B 第 3 条 |
 | 6 | §4.2 | **借用计数粒度**（第三轮新增）：域级（建议起步）vs 逐对象侧表；粗粒度误伤率（无关对象读写互相排斥）的 dry-run 评估，指向 core/00 附录 B 第 3 条 |
 | 7 | §6.1 | **`arena T` 存入 `gc U` 托管对象字段的评审点**（第三轮新增）：`arena T` 字段是否进 `trace_fn`（预判不进——`ctrl`/`obj` 均非托管指针）；域销毁早于 GC 对象死亡时失效窗口的语义与 dry-run 场景，指向 core/00 附录 B 第 3 条 |
@@ -503,7 +503,7 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 | :--- | :--- |
 | 帧容量预算数值 | [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md) 附录第 2 条 |
 | `NeedsDrop` 元素帧出口逆序逐元素析构织入义务 | [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md) 附录第 4 条 |
-| `stack.alloc` 定名 / 错误通道 / 跨 `.await` 论证 | [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md) 附录第 1/3/5 条 |
+| `new stack` 错误通道 / 跨 `.await` 论证（定名已关闭） | [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md) 附录第 1/3/5 条 |
 
 ### D. 品牌参数（brand parameter）提案（2026-10-23 第五轮用户提案，**2026-10-24 第六轮已拍板**）
 
@@ -618,8 +618,8 @@ Rust 社区 generativity branding（GhostCell 模式）的**窄化版**——品
 
 ```jenny
 // 局部变量直接染色——无需包 struct
-val arena = BumpArena<'a>.new()        // 每次求值铸造新鲜 'a（F-01 修复语义）
-val p: arena('a) Node = arena.alloc(Node { ... })
+var arena = BumpArena<'a>.new()        // 每次求值铸造新鲜 'a（F-01 修复语义）
+val p: arena('a) Node = new arena(mut arena) Node { ... }
 
 // struct 内：品牌作用域由 BumpArena<'a> 字段隐式张开（第六轮第 20 条拍板）
 struct Document {

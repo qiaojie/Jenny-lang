@@ -17,11 +17,13 @@ import type { Token } from "./lexer.ts";
 import type {
   Block,
   CallArg,
+  ConstructHead,
   ContractClause,
   ErrorSpec,
   Expr,
   FieldInit,
   FieldPattern,
+  InitList,
   LValue,
   ModuleFile,
   Param,
@@ -48,7 +50,7 @@ import {
   type SyntaxFeature,
 } from "../syntax/feature.ts";
 import { features } from "../syntax/index.gen.ts";
-import { E0101, E0102, E0103, FIX_E0101, FIX_E0102, FIX_E0103 } from "./forbid.ts";
+import { E0101, E0102, E0103, E0110, E0223, FIX_E0101, FIX_E0102, FIX_E0103, FIX_E0110, FIX_E0223 } from "./forbid.ts";
 
 // ---------------------------------------------------------------------------
 // 注册表聚合
@@ -123,7 +125,8 @@ export class Parser {
   private pos = 0;
   readonly diagnostics: ParseDiagnostic[] = [];
   /** 条件位置（if/while/guard/match  scrutinnee/for-iter）抑制 `T {` 被吃成
-   *  StructInit——EBNF 在该位置的固有歧义，按惯例保守消歧（见 C1.3 报告） */
+   *  构造表达式——EBNF 在该位置的固有歧义，按惯例保守消歧（见 C1.3 报告；S4 起
+   *  覆盖全部构造形态，附录 B.2 第 7 条） */
   suppressStructInit = false;
   /** 循环标号栈（内层在尾）。break/continue 的标号必须匹配其中一层（E0105） */
   readonly loopLabels: (string | null)[] = [];
@@ -374,7 +377,11 @@ export class Parser {
     if (tok.kind === "ident" && tok.value === "let") return this.parseLetStmt();
     const handler = this.registry.stmt.get(tok.value);
     if (handler) return handler(this);
-    // 骨架回退：表达式语句 / 赋值语句（无关键字前缀的文法通用构造）
+    return this.parseExprOrAssignStmt();
+  }
+
+  /** 骨架回退：表达式语句 / 赋值语句（无关键字前缀的文法通用构造；上下文关键字语句不成立时也回落到这里） */
+  parseExprOrAssignStmt(): Stmt {
     const expr = this.parseExpr(0);
     if (ASSIGN_OPS.has(this.peek().value)) {
       const opTok = this.next();
@@ -569,53 +576,56 @@ export class Parser {
       const close = this.expect(")");
       return { kind: "TypeTuple", items, span: mergeSpans(tok.span, close.span) };
     }
-    // ScalarType / TypePath ["." Ident]
-    if (this.atTypeNameStart()) return this.parseTypeName();
+    // ScalarType / TypePath（含 Self 首段）
+    if (this.atTypeNameStart() || tok.value === "Self") return this.parseTypeName();
     this.error(`期望类型表达式，得到 ${describeToken(tok)}`, tok.span);
   }
 
-  /** TypePath = Ident {"::" Ident} ["<" TypeList ">"]，可选 "." Ident 投影 */
+  /**
+   * TypePath = PathHead {"." PathSeg}；PathHead = "Self" | PathSeg；PathSeg = Ident ["<" TypeArgList ">"]。
+   * 每段可带泛型实参（S4，路径提案 §4）；`::` 报 E0110 后按 `.` 继续。
+   */
   parseTypeName(): TypeName {
     const first = this.peek();
-    if (!this.atTypeNameStart()) this.error(`期望类型名，得到 ${describeToken(first)}`, first.span);
-    const path: string[] = [this.next().value];
-    while (this.at("::")) {
+    if (!this.atTypeNameStart() && first.value !== "Self") this.error(`期望类型名，得到 ${describeToken(first)}`, first.span);
+    const path: string[] = [];
+    const segArgs: TypeExpr[][] = [];
+    const seg = (name: string): void => {
+      path.push(name);
+      segArgs.push(this.at("<") ? this.parseTypeArgs() : []);
+    };
+    seg(this.next().value);
+    for (;;) {
+      if (this.at("::")) {
+        this.note(E0110, "路径分隔符 `::` 已删除。", FIX_E0110, this.peek().span);
+      } else if (!(this.at(".") && this.peek(1).kind === "ident")) {
+        break;
+      }
       this.next();
-      path.push(this.expectIdent("类型路径段").value);
+      seg(this.expectIdent("类型路径段").value);
     }
-    const typeArgs: TypeExpr[] = [];
-    if (this.at("<")) {
+    return { kind: "TypeName", path, segArgs, span: mergeSpans(first.span, this.peek(-1).span) };
+  }
+
+  /** "<" TypeArg {"," TypeArg} ">"；TypeArg = TypeExpr | Brand（品牌仅 BumpArena<'a> 染色位，语义层判定） */
+  private parseTypeArgs(): TypeExpr[] {
+    const args: TypeExpr[] = [];
+    this.expect("<");
+    this.skipSemis();
+    for (;;) {
+      if (this.atKind("brand")) {
+        const b = this.next();
+        args.push({ kind: "TypeBrand", name: b.value.slice(1), span: b.span });
+      } else {
+        args.push(this.parseTypeExpr());
+      }
+      if (!this.at(",")) break;
       this.next();
       this.skipSemis();
-      for (;;) {
-        // TypeArg = TypeExpr | Brand（Brand 仅 BumpArena<'a> 品牌染色位，语义层判定）
-        if (this.atKind("brand")) {
-          const b = this.next();
-          typeArgs.push({ kind: "TypeBrand", name: b.value.slice(1), span: b.span });
-        } else {
-          typeArgs.push(this.parseTypeExpr());
-        }
-        if (!this.at(",")) break;
-        this.next();
-        this.skipSemis();
-      }
-      this.splitShr();
-      this.expect(">", "泛型实参列表闭合 `>`");
     }
-    let projection: string | null = null;
-    let end = this.peek(-1).span;
-    if (this.at(".")) {
-      this.next();
-      projection = this.expectIdent("关联类型名").value;
-      end = this.peek(-1).span;
-    }
-    return {
-      kind: "TypeName",
-      path,
-      typeArgs,
-      projection,
-      span: mergeSpans(first.span, end),
-    };
+    this.splitShr();
+    this.expect(">", "泛型实参列表闭合 `>`");
+    return args;
   }
 
   private parseTypeFn(start: SourceSpan): TypeExpr {
@@ -913,10 +923,10 @@ export class Parser {
       return { kind, inner, span: mergeSpans(tok.span, close.span) } as Pattern;
     }
     // TypePath ["(" PatternList ")" | "{" FieldPatternList "}"]
-    // 消歧（EBNF 重叠）：裸 Ident 按绑定模式（§5.1 惯例），后跟 ::/< /( /{ 按变体
+    // 消歧（EBNF 重叠）：裸 Ident 按绑定模式（§5.1），后跟 . / :: / < / ( / { 按变体路径
     if (
       tok.kind === "ident" &&
-      !["::", "<", "(", "{"].includes(this.peek(1).value)
+      ![".", "::", "<", "(", "{"].includes(this.peek(1).value)
     ) {
       this.next();
       return { kind: "PatternBinding", mode: null, name: tok.value, span: tok.span };
@@ -972,12 +982,23 @@ export class Parser {
 
   // ---------------- 基质：FieldInit / ArgList（构造与调用共用） ----------------
 
-  /** "{" [FieldInit {"," FieldInit}] "}"（结构体字面量 / 堆分配字面量共用） */
-  parseFieldInitList(): { fields: FieldInit[]; open: Token; close: Token } {
-    const open = this.expect("{");
-    const fields: FieldInit[] = [];
+  /**
+   * "{" [InitList] "}"：按构造头种类解析（S4 合并构造文法）——记录头读字段初始化
+   * （`{ field }` 简写）；标量 / 数组头读位置初始化，或单个 `fill: v`。种类与个数是否
+   * 匹配由语义阶段判定（E0314）。
+   */
+  parseInitList(headKind: ConstructHead["kind"]): { init: InitList; close: Token } {
+    this.expect("{");
     this.skipSemis();
-    if (!this.at("}")) {
+    let init: InitList;
+    if (this.at("}")) {
+      init = headKind === "RecordHead" ? { kind: "FieldInits", items: [] } : { kind: "PosInits", items: [] };
+    } else if (headKind !== "RecordHead" && this.peek().value === "fill" && this.peek(1).value === ":") {
+      this.next();
+      this.next();
+      init = { kind: "FillInit", value: this.parseExpr(0) };
+    } else if (headKind === "RecordHead") {
+      const items: FieldInit[] = [];
       for (;;) {
         const name = this.expectIdent("字段名");
         let value: Expr | null = null;
@@ -987,15 +1008,25 @@ export class Parser {
           value = this.parseExpr(0);
           end = value.span;
         }
-        fields.push({ kind: "FieldInit", name: name.value, value, span: mergeSpans(name.span, end) });
+        items.push({ kind: "FieldInit", name: name.value, value, span: mergeSpans(name.span, end) });
         if (!this.at(",")) break;
         this.next();
         this.skipSemis();
       }
+      init = { kind: "FieldInits", items };
+    } else {
+      const items: Expr[] = [];
+      for (;;) {
+        items.push(this.parseExpr(0));
+        if (!this.at(",")) break;
+        this.next();
+        this.skipSemis();
+      }
+      init = { kind: "PosInits", items };
     }
     this.skipSemis();
     const close = this.expect("}");
-    return { fields, open, close };
+    return { init, close };
   }
 
   /** ArgList = Arg {"," Arg}；Arg = [Ident ":"] ["mut"|"own"] Expr（core/02 §2.1） */
@@ -1015,6 +1046,7 @@ export class Parser {
       let mode: "mut" | "own" | null = null;
       if (this.at("mut") || this.at("own")) {
         mode = this.next().value as "mut" | "own";
+        if (mode === "own" && this.at("own")) this.note(E0223, "`own` 连续叠用。", FIX_E0223, this.peek().span);
       }
       const value = this.parseExpr(0);
       args.push({ kind: "CallArg", name, mode, value, span: mergeSpans(start, value.span) });

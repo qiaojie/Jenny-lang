@@ -26,13 +26,13 @@ pub struct TrackedStorage {
 
 impl TrackedStorage {
     pub fn new(quota_bytes: i64) -> TrackedStorage ! StorageError
-        requires quota_bytes > 0 else StorageError::InvalidQuota
+        requires quota_bytes > 0 else StorageError.InvalidQuota
         ensures result.used_bytes == 0
         ensures result.write_ops == 0
 
     pub fn write_block(mut self, payload_bytes: i64) -> i64 ! StorageError
-        requires payload_bytes > 0 else StorageError::InvalidPayloadSize
-        requires self.used_bytes + payload_bytes <= self.quota_bytes else StorageError::QuotaExceeded
+        requires payload_bytes > 0 else StorageError.InvalidPayloadSize
+        requires self.used_bytes + payload_bytes <= self.quota_bytes else StorageError.QuotaExceeded
         ensures self.write_ops == old(self.write_ops) + 1
         ensures self.used_bytes == old(self.used_bytes) + payload_bytes
 
@@ -64,10 +64,10 @@ test "EX-B08-02: reject quota overflow and empty writes" {
     store.write_block(400)
 
     val over_err = store.write_block(200)
-    assert(over_err is StorageError::QuotaExceeded)
+    assert(over_err is StorageError.QuotaExceeded)
     assert(store.used_bytes == 400)
 
     val zero_err = store.write_block(0)
-    assert(zero_err is StorageError::InvalidPayloadSize)
+    assert(zero_err is StorageError.InvalidPayloadSize)
 }
 ```

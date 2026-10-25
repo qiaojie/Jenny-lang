@@ -315,7 +315,7 @@ res catch err {
 // trait 定义包 allow_effects = ["FileSystem"]，实现体推导集含 Net
 impl StorageEngine for NetBackedStore {
     pub fn put(mut self, key: str, val: []u8) -> void ! StoreError {
-        net::replicate(key, val)          // 拒：推导集 ∋ Net ⊄ 上限 {FileSystem}
+        net.replicate(key, val)          // 拒：推导集 ∋ Net ⊄ 上限 {FileSystem}
     }
 }
 

@@ -30,8 +30,8 @@ pub fn select_fastest_replica(
     secondary_latency_ms: i64,
     timeout_ms: i64
 ) -> RaceOutcome ! AggError
-    requires timeout_ms > 0 else AggError::InvalidTimeout
-    requires primary_latency_ms >= 0 && secondary_latency_ms >= 0 else AggError::NegativeLatency
+    requires timeout_ms > 0 else AggError.InvalidTimeout
+    requires primary_latency_ms >= 0 && secondary_latency_ms >= 0 else AggError.NegativeLatency
     ensures result.selected_latency_ms <= timeout_ms
 
 pub fn aggregate_both_sources(
@@ -41,8 +41,8 @@ pub fn aggregate_both_sources(
     lat_b_ms: i64,
     timeout_ms: i64
 ) -> i64 ! AggError
-    requires timeout_ms > 0 else AggError::InvalidTimeout
-    requires lat_a_ms >= 0 && lat_b_ms >= 0 else AggError::NegativeLatency
+    requires timeout_ms > 0 else AggError.InvalidTimeout
+    requires lat_a_ms >= 0 && lat_b_ms >= 0 else AggError.NegativeLatency
 ```
 
 ```jenny_test
@@ -62,9 +62,9 @@ test "EX-B10-01: replica race selection and dual-source aggregation within SLA" 
 
 test "EX-B10-02: SLA timeout circuit breaking on race and all" {
     val both_slow = select_fastest_replica(150, 220, 100)
-    assert(both_slow is AggError::AllReplicasTimedOut)
+    assert(both_slow is AggError.AllReplicasTimedOut)
 
     val one_slow = aggregate_both_sources(100, 40, 250, 120, 100)
-    assert(one_slow is AggError::SourceTimedOut)
+    assert(one_slow is AggError.SourceTimedOut)
 }
 ```

@@ -1,12 +1,14 @@
 // ============================================================================
 // sema/check —— C2 语义入口
-// 解析成功后的模块走到这里：直线所有权，再加上 E0107 / E0108 与类型良构（E03xx / W03xx）。
+// 解析成功后的模块走到这里：名字解析（E0111 / E0316–E0318，S4）先于 desugar，
+// 再跑直线所有权，加上 E0107 / E0108 与类型良构（E03xx / W03xx）。
 // E0104 要两份文件，由调用方把蓝图和实现分开传入。
 // 带 E0105 的段不应调用这里。
 // ============================================================================
 
 import type { ModuleFile } from "../frontend/surface_ast.ts";
 import { desugarModule } from "../hir/desugar.ts";
+import { resolveModule } from "../resolve/resolver.ts";
 import { checkOwnership, type SemaDiagnostic } from "../verify/ownership_checker.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
@@ -20,8 +22,10 @@ export function blocksSema(code: string | null): boolean {
 }
 
 export function checkModule(file: ModuleFile, blueprints: readonly ModuleFile[] = []): SemaDiagnostic[] {
+  const resolved = resolveModule(file, blueprints);
   return [
-    ...checkOwnership(desugarModule(file)),
+    ...resolved.diagnostics,
+    ...checkOwnership(desugarModule(file, resolved.opaque)),
     ...checkForbiddenTypes(file),
     ...checkTypeWellformed(file),
     ...checkMissingEnsures(file, blueprints),

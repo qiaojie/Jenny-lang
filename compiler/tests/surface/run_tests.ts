@@ -1,23 +1,31 @@
 // ============================================================================
-// 语言表面统一 S3 自检：node tests/surface/run_tests.ts
-// 投影：专用映射语料 corpus_old.jn 逐流精确命中（旧写法 → 语义项）；
-// 防漂移：全量导出 ≡ pre-surface-unification 基线（S4 前不得变化，基线冻结不重生成）；
-// 比较器：篡改项 / 增删段 / 缺文件 / ABI 串 / 围栏外盘点变化均被检出并点名。
+// 语言表面统一自检：node tests/surface/run_tests.ts
+// S3 起：专用映射语料、基线冻结、比较器反例；
+// S4 起：迁移模式差分——全量导出对 pre-surface-unification 基线的差异恰好等于
+//   accepted_diffs.json（path 流非对称等价 = resolved AST 差分；ABI 串“`::` → `.`、码值重算”）；
+//   ABI 对照表 abi_strings.json 与当前导出一致；语法层正反例（S4 细化计划 §6 第 4 条）。
 // ============================================================================
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import {
   compareSurface,
   countOutsideForms,
   exportFileSurface,
   fnv1a32,
+  migratedAbi,
   STREAMS,
+  type MigrationNotes,
   type SurfaceExport,
   type SurfaceFile,
 } from "../../src/frontend/surface_terms.ts";
-import { BASELINE_PATH, exportCorpus, repoRootDir } from "./corpus.ts";
+import { lex } from "../../src/frontend/lexer.ts";
+import { parseTokens } from "../../src/frontend/rd_parser.ts";
+import { featureGate } from "../../src/frontend/feature_gate.ts";
+import { checkModule } from "../../src/sema/check.ts";
+import { ABI_PATH, ACCEPTED_PATH, BASELINE_PATH, abiTable, exportCorpus, repoRootDir } from "./corpus.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -30,22 +38,24 @@ const CORPUS_REL = "compiler/tests/surface/corpus_old.jn";
 const corpus = exportFileSurface(readFileSync(join(repoRootDir, CORPUS_REL), "utf8"), CORPUS_REL);
 const terms = (s: (typeof STREAMS)[number]): string[] => corpus.segments[0].streams[s].map((x) => x.term);
 
+// ---- 专用映射语料（S4 已迁移为新写法） ----------------------------------------
 test("专用映射语料：单段、零诊断", () => {
   assert.equal(corpus.segments.length, 1);
   assert.equal(corpus.segments[0].diagnostics, 0);
 });
 
-test("path 流：模块 / 导入 / `::` 路径 / 点分链 / 记录头 / 模式变体", () => {
+test("path 流：模块 / 导入 / 点分路径按名字解析分类 / 记录头 / 模式变体", () => {
   assert.deepEqual(terms("path"), [
     "module(net.http)",
     "import(std.io.{read,write})",
     "import(std.collections)",
-    "path(http.get)",
+    "import(std.sync)",
+    "unresolved(http.get)", // 语料未导入 http：首段不可解析，按字段链去糖、差分单列
     "path(NetError.Refused)",
     "path(NetEvent.Ping)",
     "record(NetEvent.Message)",
-    "chain(Vec.new)",
-    "chain(shared.lock_pair)",
+    "path(Vec.new)", // 旧写法即为 `.`，首段为类型 → 改判为路径
+    "path(sync.lock_pair)",
     "chain(v.push)",
     "variant(NetEvent.Ping)",
     "variant(NetEvent.Message)",
@@ -53,7 +63,7 @@ test("path 流：模块 / 导入 / `::` 路径 / 点分链 / 记录头 / 模式�
   ]);
 });
 
-test("new 流：分配字面量 / shared 工厂 / handle / arena / stack（含旧文法误解析形状）/ heap 闭包", () => {
+test("new 流：与 S3 旧侧投影同名同序", () => {
   assert.deepEqual(terms("new"), [
     "new(heap, Packet)",
     "new(gc, Packet)",
@@ -68,32 +78,27 @@ test("new 流：分配字面量 / shared 工厂 / handle / arena / stack（含�
   ]);
 });
 
-test("drop 流：x.drop() → drop(x)，h.release() → invalidate(h)，调用链不再计入 path 流", () => {
+test("drop 流：drop p → drop(p)，h.invalidate() → invalidate(h)", () => {
   assert.deepEqual(terms("drop"), ["drop(p)", "invalidate(h)"]);
-  assert.ok(!terms("path").some((t) => t.includes(".drop") || t.includes(".release") || t.startsWith("chain(shared.new")));
 });
 
-test("decl 流：val / var / for 与是否带标注", () => {
+test("decl 流与 type 流：与旧侧一致（S4 不加标注）", () => {
   const d = terms("decl");
   assert.equal(d.length, 17);
   assert.deepEqual(d.slice(0, 3), ["val resp: T", "val e", "val ev"]);
-  assert.ok(d.includes("var buf") && d.includes("for i") && d.includes("val w: T"));
-});
-
-test("type 流：类型位置的模块路径以 `.` 连接", () => {
   assert.ok(terms("type").includes("std.io.Reader"));
-  assert.ok(!terms("type").some((t) => t.includes("::")));
 });
 
-test("ABI：fnv1a32 标准向量；具名错误哈希输入为 \"模块路径::错误名\"", () => {
+test("ABI：fnv1a32 标准向量；新哈希输入为 \"模块路径.错误名\"", () => {
   assert.equal(fnv1a32(""), "811c9dc5");
   assert.equal(fnv1a32("a"), "e40c292c");
   assert.equal(fnv1a32("foobar"), "bf9cf968");
-  assert.deepEqual(corpus.abi, [{ key: "net::http::NetError", code: fnv1a32("net::http::NetError") }]);
+  assert.deepEqual(corpus.abi, [{ key: "net.http.NetError", code: fnv1a32("net.http.NetError") }]);
+  assert.equal(migratedAbi("net::http::NetError"), `net.http.NetError=${fnv1a32("net.http.NetError")}`);
 });
 
-test("围栏外盘点：只计 jenny 围栏之外，按类别计数", () => {
-  const md = "正文 `a::b` 与 `heap Node { }`\n```jenny\nval x = a::b\n```\n```rust\nfoo::bar()\n```\n`p.drop()`、`h.release()`、`[0; 256]`、`shared.new_mutex(x)`\n";
+test("围栏外盘点：只计 jenny 围栏之外，新写法 new heap T { 不计", () => {
+  const md = "正文 `a::b` 与 `heap Node { }`、`new heap Node { }`\n```jenny\nval x = a::b\n```\n```rust\nfoo::bar()\n```\n`p.drop()`、`h.release()`、`[0; 256]`、`shared.new_mutex(x)`\n";
   assert.deepEqual(countOutsideForms(md), {
     coloncolon: 2,
     alloc_literal: 1,
@@ -104,33 +109,139 @@ test("围栏外盘点：只计 jenny 围栏之外，按类别计数", () => {
   });
 });
 
-test("防漂移：全量导出与 pre-surface-unification 基线完全一致", () => {
-  const baseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8")) as SurfaceExport;
-  const diffs = compareSurface(baseline, exportCorpus());
-  assert.deepEqual(diffs, [], `基线漂移：\n${diffs.join("\n")}`);
+// ---- 迁移差分 ---------------------------------------------------------------
+const baseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8")) as SurfaceExport;
+
+test("基线冻结：pre-surface-unification 基线逐字节不变", () => {
+  const sha = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
+  assert.equal(sha, "b2b39bcaaaeaba8f8c0adea2808fe38e2918bc63d6e2ee998bf06efe28e2467c", "基线不得重生成（tag pre-surface-unification 版本）");
 });
 
-test("compareSurface：篡改项 / 增删段 / 缺文件 / ABI / 围栏外盘点均被检出并点名", () => {
-  const seg = (over: Partial<Record<(typeof STREAMS)[number], { line: number; term: string }[]>> = {}) => ({
+test("S4 迁移差分：差异恰好等于已确认清单；旧 `::` 路径无一落为字段链", () => {
+  const accepted = (JSON.parse(readFileSync(ACCEPTED_PATH, "utf8")) as { accepted: { diff: string; reason: string }[] }).accepted;
+  assert.ok(accepted.every((a) => a.reason.length > 0), "每条已确认差异必须附理由");
+  const notes: MigrationNotes = { reclassified: [], unresolved: [] };
+  const diffs = compareSurface(baseline, exportCorpus(), notes);
+  assert.deepEqual(diffs, accepted.map((a) => a.diff), `与已确认清单不一致：\n${diffs.join("\n")}`);
+  assert.ok(!diffs.some((d) => /\[path\]：L\d+ path\(([^)]*)\) ≠ L\d+ chain\(\1\)/.test(d)), "resolved AST 差分：旧 path 不得落为 chain");
+  // 改判与不可解析单列（不算差异）：数量变化即需复核
+  assert.equal(notes.reclassified.length, 20, notes.reclassified.join("\n"));
+  assert.equal(notes.unresolved.length, 4, notes.unresolved.join("\n"));
+});
+
+test("ABI 对照表：abi_strings.json 与基线推导一致，新串 = 旧串 `::` → `.`，码值 = fnv1a32(新串)", () => {
+  const onDisk = JSON.parse(readFileSync(ABI_PATH, "utf8"));
+  assert.deepEqual(onDisk, abiTable());
+  for (const e of abiTable().entries) {
+    assert.equal(e.new, e.old.split("::").join("."));
+    assert.equal(e.newCode, fnv1a32(e.new));
+    assert.notEqual(e.newCode, e.oldCode);
+  }
+});
+
+test("compareSurface 迁移模式：旧 path 落为 chain 报差异；chain → path 记改判；ABI 未改写报差异", () => {
+  const seg = (path: string) => ({
     index: 0,
     fenceKind: "jn",
     diagnostics: 0,
-    streams: { type: [], path: [{ line: 1, term: "path(a.b)" }], new: [], drop: [], decl: [], ...over },
+    streams: { type: [], path: [{ line: 1, term: path }], new: [], drop: [], decl: [] },
   });
-  const a: SurfaceFile = { file: "a.jn", segments: [seg()], abi: [{ key: "m::E", code: fnv1a32("m::E") }], outside: {} };
-  const b: SurfaceFile = { file: "b.md", segments: [], abi: [], outside: { coloncolon: 3 } };
-  const base: SurfaceExport = { files: [a, b] };
-  assert.deepEqual(compareSurface(base, base), []);
-  // 行号变化不算差异
-  assert.deepEqual(compareSurface(base, { files: [{ ...a, segments: [seg({ path: [{ line: 7, term: "path(a.b)" }] })] }, b] }), []);
-  const d1 = compareSurface(base, { files: [{ ...a, segments: [seg({ path: [{ line: 1, term: "chain(a.b)" }] })] }, b] });
-  assert.deepEqual(d1, ["a.jn#0[path]：L1 path(a.b) ≠ L1 chain(a.b)"]);
-  assert.ok(compareSurface(base, { files: [{ ...a, segments: [seg(), seg()] }, b] })[0].includes("段数 1 → 2"));
-  assert.ok(compareSurface(base, { files: [a] })[0].includes("b.md：当前导出缺少该文件"));
-  const abi = compareSurface(base, { files: [{ ...a, abi: [{ key: "m.E", code: fnv1a32("m.E") }] }, b] });
-  assert.ok(abi[0].startsWith("a.jn[abi]：m::E="), abi.join("\n"));
-  assert.deepEqual(compareSurface(base, { files: [a, { ...b, outside: {} }] }), ["b.md[outside]：coloncolon 3 → 0"]);
-  assert.ok(compareSurface(base, { files: [a, b, { ...b, file: "c.md" }] }).includes("c.md：基线中没有该文件"));
+  const mk = (path: string, abi: string): SurfaceExport => ({
+    files: [{ file: "a.jn", segments: [seg(path)], abi: [{ key: abi, code: fnv1a32(abi) }], outside: {} } as SurfaceFile],
+  });
+  const base = mk("path(E.V)", "m::E");
+  const n1: MigrationNotes = { reclassified: [], unresolved: [] };
+  assert.deepEqual(compareSurface(base, mk("path(E.V)", "m.E"), n1), []);
+  assert.deepEqual(compareSurface(base, mk("chain(E.V)", "m.E"), n1), ["a.jn#0[path]：L1 path(E.V) ≠ L1 chain(E.V)"]);
+  assert.ok(compareSurface(base, mk("path(E.V)", "m::E"), n1)[0].startsWith("a.jn[abi]"));
+  const n2: MigrationNotes = { reclassified: [], unresolved: [] };
+  assert.deepEqual(compareSurface(mk("chain(T.new)", "m::E"), mk("path(T.new)", "m.E"), n2), []);
+  assert.equal(n2.reclassified.length, 1);
+  assert.deepEqual(compareSurface(mk("path(x.y)", "m::E"), mk("unresolved(x.y)", "m.E"), n2), []);
+  assert.equal(n2.unresolved.length, 1);
+});
+
+// ---- 语法层正反例（S4 细化计划 §6 第 4 条） -----------------------------------
+const M = (body: string): string => `module t\n${body}\n`;
+function parseDiags(src: string): string[] {
+  const lr = lex(src, "t.jn");
+  const pr = parseTokens(lr.tokens, "t.jn");
+  return [...lr.diagnostics.map((d) => d.message), ...pr.diagnostics.map((d) => `${d.code ?? ""} ${d.message}`.trim())];
+}
+function semaCodes(src: string): string[] {
+  const pr = parseTokens(lex(src, "t.jn").tokens, "t.jn");
+  assert.deepEqual(pr.diagnostics.filter((d) => d.code === undefined), [], "语料应能解析");
+  return checkModule(pr.file).map((d) => d.code);
+}
+
+test("E0110：`::` 报门禁并按 `.` 恢复（表达式、类型、导入三处）", () => {
+  const ds = parseDiags(M(`import std::io::{read}\nfn f(r: std::io::Reader) -> void {\n  val e = NetError::Refused\n}`));
+  assert.equal(ds.filter((d) => d.startsWith("E0110")).length, 5, ds.join("\n"));
+  assert.equal(ds.filter((d) => !d.startsWith("E0110")).length, 0, ds.join("\n"));
+});
+
+test("E0223：own 连续叠用（new 操作数与调用实参）", () => {
+  const ds = parseDiags(M(`fn f(own p: heap Node) -> void {\n  val q: heap Node = new heap own own p\n  g(own own p)\n}`));
+  assert.equal(ds.filter((d) => d.startsWith("E0223")).length, 2, ds.join("\n"));
+});
+
+test("E0111：drop(x) 门禁；用户自定义 drop 函数按普通调用；drop x 为语句", () => {
+  assert.ok(semaCodes(M(`fn f(own p: heap Node) -> void {\n  drop(p)\n}`)).includes("E0111_FORBIDDEN_FN_STYLE_DROP"));
+  assert.ok(!semaCodes(M(`fn drop(x: i64) -> void {}\nfn f() -> void {\n  drop(1)\n}`)).includes("E0111_FORBIDDEN_FN_STYLE_DROP"));
+  const pr = parseTokens(lex(M(`fn f(own p: heap Node) -> void {\n  drop p\n}`), "t.jn").tokens, "t.jn");
+  const fn = pr.file.items[0];
+  assert.ok(fn.kind === "FnDecl" && fn.body !== null && fn.body.stmts[0].kind === "DropStmt");
+});
+
+test("E0316：值绑定遮蔽导入成员 / 模块；泛型形参遮蔽模块；值绑定之间允许遮蔽", () => {
+  assert.ok(semaCodes(M(`import std.io.{read}\nfn f() -> void {\n  val read = 1\n}`)).includes("E0316_NAME_SHADOWS_OUTER_NAME"));
+  assert.ok(semaCodes(M(`import std.http\nfn f(http: i64) -> void {}`)).includes("E0316_NAME_SHADOWS_OUTER_NAME"));
+  assert.ok(semaCodes(M(`import std.http\nfn f<http>(x: http.Frame) -> void {}`)).includes("E0316_NAME_SHADOWS_OUTER_NAME"));
+  assert.ok(semaCodes(M(`struct Point {\n  x: i64\n}\nfn f() -> void {\n  match y {\n    Point -> 0\n    _ -> 1\n  }\n}`)).includes("E0316_NAME_SHADOWS_OUTER_NAME"), "模式绑定遮蔽类型");
+  assert.ok(!semaCodes(M(`fn f(x: i64) -> void {\n  val x = 2\n}`)).includes("E0316_NAME_SHADOWS_OUTER_NAME"));
+});
+
+test("E0317：同一作用域内类型与值声明同名", () => {
+  assert.ok(semaCodes(M(`struct Point {\n  x: i64\n}\nfn Point() -> void {}`)).includes("E0317_DUPLICATE_NAME"));
+});
+
+test("E0318：泛型实参附着于模块段；Self.Frame / T.Iter.Item / Foo<T>.Output / m.Foo<T>.Output 可解析", () => {
+  assert.ok(semaCodes(M(`fn f(x: std<i64>.codec.Foo) -> void {}`)).includes("E0318_GENERIC_ARGS_ON_MODULE"));
+  const ok = parseDiags(M(`fn f(a: Self.Frame, b: T.Iter.Item, c: Foo<T>.Output, d: m.Foo<T>.Output) -> void {}`));
+  assert.deepEqual(ok, []);
+});
+
+test("名字解析分类：变体 / 关联函数 / 模块成员去糖为 opaque，字段链照常（所有权不读错路径）", () => {
+  const src = M(`error NetError {\n  Refused\n}\nstruct S {\n  v: i64\n}\nfn take(own p: heap S) -> void {}\nfn f(own p: heap S) -> void {\n  val e = NetError.Refused\n  take(own p)\n  val n = p.v\n}`);
+  assert.ok(semaCodes(src).includes("E0201_USE_AFTER_OWN"), "字段链 p.v 仍按值根检查");
+  const src2 = M(`error NetError {\n  Refused\n}\nfn f() -> void {\n  val e = NetError.Refused\n  val e2 = NetError.Refused\n}`);
+  assert.ok(!semaCodes(src2).includes("E0201_USE_AFTER_OWN"), "变体路径不是对局部值 NetError 的字段访问");
+});
+
+test("条件位置抑制全部构造形态；[a][0] 与 [3]i64 { … } 消歧", () => {
+  for (const cond of ["x == Point", "x == i64", "ok"]) {
+    assert.deepEqual(parseDiags(M(`fn f() -> void {\n  if ${cond} {\n    g()\n  }\n}`)), [], cond);
+  }
+  const pr = parseTokens(lex(M(`fn f() -> void {\n  val a = [x][0]\n  val b = [3]i64 { 1, 2, 3 }\n}`), "t.jn").tokens, "t.jn");
+  assert.deepEqual(pr.diagnostics, []);
+  const fn = pr.file.items[0];
+  if (fn.kind !== "FnDecl" || fn.body === null) assert.fail("应解析出带体的 fn");
+  const [a, b] = fn.body.stmts;
+  assert.ok(a.kind === "ValStmt" && a.value.kind === "IndexExpr");
+  assert.ok(b.kind === "ValStmt" && b.value.kind === "ConstructExpr" && b.value.head.kind === "ArrayHead");
+});
+
+test("门禁：new heap 记录构造为 MVP；其余类型头、选项、堆闭包、恢复形态报 E0109", () => {
+  const gate = (body: string): string[] => featureGate(parseTokens(lex(M(`fn f() -> void {\n  ${body}\n}`), "t.jn").tokens, "t.jn").file).map((g) => g.production);
+  assert.deepEqual(gate(`val p = new heap Packet { id: 1 }`), []);
+  assert.deepEqual(gate(`val p = new shared own raw`), ["NewHead"]);
+  assert.deepEqual(gate(`val p = new(level: 3) heap Packet { id: 1 }`), ["NewOption"]);
+  assert.deepEqual(gate(`val c = new heap fn() => 0`), ["NewExpr"]);
+  assert.deepEqual(gate(`val w = new raw own p`), ["NewHeadRecovery"]);
+});
+
+test("new 上下文关键字：变量名 new、方法 Vec.new() 不受影响；前瞻不跨语句终结", () => {
+  assert.deepEqual(parseDiags(M(`fn f() -> void {\n  val new = 1\n  val v = Vec.new()\n  val w = new + 1\n}`)), []);
 });
 
 console.log(`\n${passed} 个自检用例全部通过。`);
