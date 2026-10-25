@@ -1,6 +1,6 @@
 # 语言表面统一：合并迁移切片计划
 
-> **状态**：**已确认；S1 推演完成但未准出**（2026-10-25，第 5 项不成立，S-2 待用户裁定，见 [`../tests/2026-10-25_surface_unification_l0_dry_run.md`](../tests/2026-10-25_surface_unification_l0_dry_run.md)）。四份提案 v3 已通过实施闸口（用户 2026-10-25 “我复核完了，可以开始写合并迁移计划”）；§8 Q1–Q4 用户 2026-10-25 “按建议开始”。
+> **状态**：**已确认；S1 准出**（2026-10-25：首轮第 5 项不成立，S-2 用户裁定选 (a)，提案 v3.1 修订后复推第 2、5 项成立，见 [`../tests/2026-10-25_surface_unification_l0_dry_run.md`](../tests/2026-10-25_surface_unification_l0_dry_run.md) §5）。下一步 S2。四份提案 v3 已通过实施闸口（用户 2026-10-25 “我复核完了，可以开始写合并迁移计划”）；§8 Q1–Q4 用户 2026-10-25 “按建议开始”。
 > **上游**：[`./dot_path_unification_proposal.md`](./dot_path_unification_proposal.md)、[`./new_expression_proposal.md`](./new_expression_proposal.md)、[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md)、[`./drop_statement_proposal.md`](./drop_statement_proposal.md)（均 v3）；修订计划 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md)（D10 注册表、§4 联合正反例、§5 第 5 条）。
 > **先例**：命名统一 N1–N3（[`./naming_n1_type_term_baseline.md`](./naming_n1_type_term_baseline.md)、[`./naming_n2_migration_plan.md`](./naming_n2_migration_plan.md)）——拼写无关基线 → 旧解析器定位改写 → 切换编译器 → 结构差分。
 > **范围外**（沿用 2026-10-24 用户裁定）：`library/std/`、`README.md`、`ROADMAP.md`、`docs/design/archive/`、`docs/design/next/tests/` 推演报告与全部历史日志 / 计划；N3 指标（TCR 等）实测继续暂缓。
@@ -61,11 +61,12 @@
 | :--- | :--- | :--- | :--- |
 | E01xx 他语言写法 / 门禁 | E0110 | `FORBIDDEN_COLONCOLON_PATH` | S4 |
 | | E0111 | `FORBIDDEN_FN_STYLE_DROP` | S4 |
-| E02xx 所有权 | E0219 | `DROP_SELF_IN_DROP_HOOK` | S5 |
+| E02xx 所有权 | E0219 | `DROP_HOOK_CONSUMES_SELF`（drop v3.1 取代 `DROP_SELF_IN_DROP_HOOK`，含整体覆写） | S5 |
 | | E0220 | `DIRECT_DROP_HOOK_CALL` | S5（接收者声明类型可见时）/ C3+ 全量 |
 | | E0221 | `DROP_NOTHING_TO_RELEASE` | S5 |
 | | E0222 | `ASYNC_DROP_FORBIDDEN` | 随 `async fn` 文法（审计 🟠-3）交付，S5 只写规范 |
 | | E0223 | `OWN_REPEATED`（`own own`，提案只给了规则，名称本计划补） | S4 |
+| | E0224 | `SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL`（drop v3.1 §6.2，L0 推演 S-1） | 随 next/02 `fiber.scope` 交付，S5 只写规范 |
 | E03xx 良构 / 定型 / 名字解析 | E0304 | `NESTED_REF_CTOR` | S5 |
 | | E0305 | `NESTED_REF_CTOR_IN_INSTANTIATION` | C3+（需泛型实例化），S5 写规范 |
 | | E0306 | `NEW_REDUNDANT_HEAP_BOX` | S5（操作数绑定声明类型可见时）/ C3+ 全量 |

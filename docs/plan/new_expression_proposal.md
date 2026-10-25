@@ -1,6 +1,6 @@
 # 对象创建统一提案：`new <类型头> <值>`
 
-> **状态**：**修订稿 v3**（2026-10-25，v2 按 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md) 处置两轮评审，v3 按其 §8 处置复审 Round 2），待用户针对 v3 改动点复核后通过实施闸口。方向与细节已于 2026-10-24 拍板（§10），修订内容见 §11。实施前不改现行规范与编译器。
+> **状态**：**修订稿 v3.1**（2026-10-25；v2 / v3 处置两轮评审与复审 Round 2，已通过实施闸口；v3.1 处置 S1 L0 推演 [`../tests/2026-10-25_surface_unification_l0_dry_run.md`](../tests/2026-10-25_surface_unification_l0_dry_run.md)）。方向与细节已于 2026-10-24 拍板（§10），修订内容见 §11。实施前不改现行规范与编译器。
 > **动因**：用户评审 surface/03 时指出创建写法混乱、缺少明确动词。现行写法有四种形态：分配字面量 `heap T{...}`、模块函数 `shared.new(v)` / `handle.alloc(v)` / `stack.alloc<T>(n)`、类型静态函数 `Vec.new()` / `BumpArena.new(cap)`、实例方法 `arena.alloc(T{...})`；动词 `new` / `alloc` 混用，`heap` 只能分配 struct。
 > **关联**：[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md)（结果类型本行可见、构造表达式文法 §3）；[`./drop_statement_proposal.md`](./drop_statement_proposal.md)（对称的释放侧）；[`./dot_path_unification_proposal.md`](./dot_path_unification_proposal.md)；[`./naming_unification_proposal.md`](./naming_unification_proposal.md) §5.2 / §6.2 / §6.3（本提案取代其中的分配字面量、工厂函数表与“必须支持 `handle gc T`”）。
 > **诊断码**：本提案只给诊断**名称**；码号按修订计划 D10 在诊断码注册表建立后按码族分配（`new` 相关归 `E03xx` 良构族）。
@@ -60,7 +60,7 @@ new [ "(" 运行期选项 ")" ] <类型头> <值>
 | `arena(mut a)` | `arena V`（品牌规则见 §3.3） | 消费式解壳，结果 `arena T` | 错误 | `a: BumpArena` 为命名绑定 |
 | `stack` | 仅 `[n]T { fill: v }`，结果 `[]T`（§4.1） | 错误 | 错误 | 元素 `TrivialCopy` ∧ `¬IsView` |
 
-- **消费式解壳**与 core/02 §2.5 第 3 条 `own self` 的消费式解壳同义：`heap T` 的内容按值移入新对象，堆壳随即释放。这一条使旧写法 `shared.new(own raw)`（`raw: heap AppConfig` → `shared AppConfig`，next/02 §6.1）可以机械迁移为 `new shared own raw`，结果类型不变。
+- **消费式解壳**与 core/02 §2.5 第 3 条 `own self` 的消费式解壳同义：`heap T` 的内容按值移入新对象，堆壳随即释放。**顺序**（L0 推演 S-9）：先分配新对象（可能触发 GC 或池扩容，此时内容仍在旧壳中，按旧壳既有的根登记可达），再按位移入，最后释放旧壳；移入与释放之间不得有分配点。这一条使旧写法 `shared.new(own raw)`（`raw: heap AppConfig` → `shared AppConfig`，next/02 §6.1）可以机械迁移为 `new shared own raw`，结果类型不变。
 - **`V` 为泛型形参 `T`**（修订计划 §8.3 E1）：按“值类型”列解释——不解壳、不判重复装盒，`new heap own x`（`x: T`）结果恒为 `heap T`，`new gc own x` 恒为 `gc T`；消费式解壳只作用于定义处已知的具体 `heap T`。实例化不重新解释 `new`；以 `heap U` 实例化得到的 `heap heap U` / `gc heap U` 由 §5.4 实例化后检查拒绝。
 - **`dyn` 由声明处隐式向上擦除得到**（next/01 §2.1）：`val s: heap dyn Shape = new heap own circle`，`new` 本身不写 `dyn`。
 
@@ -187,7 +187,9 @@ fn process_request(req: Request) -> Response ! ProcessError {
 2. **报告位置**：违者报 `NESTED_REF_CTOR_IN_INSTANTIATION`（`E03xx`），**报在实例化点**（调用方或类型实参所在处），附实例化链：泛型定义位置、出问题的类型表达式、代入关系（`T := heap U`）。嵌套实例化逐层列出。
 3. **与编译模式无关**：单态化、字典传递、擦除三种泛型编译模式（next/01 §3）一律在类型层检查。
 4. **派生约束公开（E1′）**：类型形参只要直接出现在引用构造器之下（`heap T`、`new gc own x` 中 `x: T` 等），编译器即为它派生事实“`T` 不得为引用构造器类型”，按 core/04 §5“推导诊断事实”先例写入蓝图摘要与 `--ai-json`；不进签名，不要求作者手写约束。调用方在写调用前即可看到限制，实例化点的诊断引用该事实。派生事实沿调用传递：泛型函数 `f<T>` 以 `T` 实例化另一个带该事实的泛型时，`f` 的 `T` 同样获得该事实。
-5. **R3 关闭**：`handle gc T`、`heap gc T` 等在源码、别名、泛型任一途径都不可产生。经字段组合的等价拓扑（`handle NodeRef`、`heap Wrapper` 含 `gc` 字段）仍然存在，故 next/05 附录 A-14 改述为“池载荷含 `gc` 内容时的复合根登记”而保留；next/03 F-1 维持 🔬 原状。
+5. **求解与口径**（L0 推演 S-10）：派生事实是逐类型形参的单调布尔量，在调用图上求最小不动点（互递归泛型必然终止）；实例化后检查在关联类型投影归一化**之后**进行（`heap T.Output` 中 `T.Output` 归一化为 `heap U` 时报错）；带参类型别名的实参是源码写出的类型，展开后按 `NESTED_REF_CTOR` 在定义处检查，不归本节。
+6. **派生事实属于对外契约**（S-7）：它不进签名，但与 core/04 §5 推导诊断事实同性质，必须出现在蓝图摘要差分中；泛型函数体改动使派生事实变化时，下游重新检查，`--ai-json` 与变更提示标出“新增派生约束”。
+7. **R3 关闭**：`handle gc T`、`heap gc T` 等在源码、别名、泛型任一途径都不可产生。经字段组合的等价拓扑（`handle NodeRef`、`heap Wrapper` 含 `gc` 字段）仍然存在，故 next/05 附录 A-14 改述为“池载荷含 `gc` 内容时的复合根登记”而保留；next/03 F-1 维持 🔬 原状。
 
 ```jenny
 fn boxed<T>(own x: T) -> heap T {          // 派生事实：T 不得为引用构造器类型
@@ -289,3 +291,8 @@ val z = new(level: 3) heap Packet { id: 1, ttl: 1 }     // ❌ NEW_UNKNOWN_OPTIO
 - §3.1 `NewHeadRecovery` 使 `NEW_NOT_CONSTRUCTIBLE` 可达（N1）；`NewOperand = UnaryExpr`，`own own` 由通用良构规则拒绝（N2）；
 - §2.1 改述为“`new` 接管操作数，不做隐式 retain”（N3）；
 - §8 正反例补 arena 品牌、`new raw`、`own own`；影响面补 core/04、next/01、next/05。
+
+**v3.1（2026-10-25）**，依据 S1 L0 推演：
+
+- §2.2 消费式解壳顺序：先分配、再移入、后释放，中间无分配点（S-9）；
+- §5.4 补派生事实最小不动点、投影归一化后检查、带参别名归定义处检查（S-10），派生事实纳入蓝图摘要差分（S-7）。
