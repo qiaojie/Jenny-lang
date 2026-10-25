@@ -148,9 +148,9 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 - **跨线程共享唯一通道**：`shared(mode) T`（原子 RC 或锁，按 Mode 裁定），归 `SharedValue`；全局 `static` 限常量或 `shared(mode) T`（`E0704` 强制分流），线程私有静态必须 `@tls static`。
 - **`String` 跨线程**：`String` 为 `Send + Sync`（不可变 + `0b01` 态 RC 原子增减，core/01 §3.2 已写明，2026-10-25）。
 
-### 7.2 Sync 三层诊断【vNext】
+### 7.2 同步三层诊断【vNext】
 
-死锁与数据竞争不走 effect 推导集，走三层诊断（next/02）：编译期静态分析（`E0705` 持锁跨 `.await`、`E0706` TLS 借用跨 `.await`、`E0707` 同锁重入，静态确定仍为错误，锁序倒置降级 `W0708` 结构化警告）→ `DeterministicSim` 确定性调度枚举死锁反例 → 运行期等待图兜底；全层 `--ai-json` 结构化输出。`mask [Sync]` 是诚实防火墙（持锁动态区间闭合即截断，守卫零逃逸义务）。
+死锁与数据竞争不走 effect 推导集，走三层诊断（next/02）：编译期静态分析（`E0705` 持锁跨 `.await`、`E0706` TLS 借用跨 `.await`、`E0707` 同锁重入，静态确定仍为错误，锁序倒置降级 `W0708` 结构化警告）→ `DeterministicSim` 确定性调度枚举死锁反例 → 运行期等待图兜底；全层 `--ai-json` 结构化输出。`mask [Lock]` 是诚实防火墙（持锁动态区间闭合即截断，守卫零逃逸义务）。
 
 ## 8. 可空与空位统一表【MVP + vNext】
 
@@ -173,7 +173,7 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 
 ### 9.2 vNext 候选（非实现依据）
 
-托管堆 `gc T` 全域、栈动态分配（next/07）与 Arena 显式借用域（next/04）、`handle T`/`borrow T`/`rcheck`、`shared(mode) T`、`@tls static`、Sync 三层诊断——以 next/ 各卷（03 托管堆、04 Arena、05 Handle/借用草案、06 域际边界草案）为准，本卷为全景定位。
+托管堆 `gc T` 全域、栈动态分配（next/07）与 Arena 显式借用域（next/04）、`handle T`/`borrow T`/`rcheck`、`shared(mode) T`、`@tls static`、同步三层诊断——以 next/ 各卷（03 托管堆、04 Arena、05 Handle/借用草案、06 域际边界草案）为准，本卷为全景定位。
 
 ### 9.3 引用关系图
 
@@ -189,7 +189,7 @@ core/00（本卷：内存模型总纲）
  ├─ next/07 栈动态分配草案（`new stack` 零新类型方案）
  ├─ next/05 Handle/运行期借用草案（池侧表、读写借用锁、BorrowGuard、rcheck）
  ├─ next/06 域际边界草案（跨域迁移候选提案、raw T 细则）
- ├─ next/02 并发（Send/Sync、Shared、E0704、Sync 三层诊断）
+ ├─ next/02 并发（Send/Sync、Shared、E0704、同步三层诊断）
  ├─ next/01 Traits（gc dyn、字典传递）
  └─ 修复方案 §7/§8 + next/tests/04（Handle 史证，现行文本见 next/05）
 ```

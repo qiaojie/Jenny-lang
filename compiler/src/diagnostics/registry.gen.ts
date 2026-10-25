@@ -90,7 +90,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0705", fullName: "E0705_LOCK_ACROSS_AWAIT", level: "E", status: "vnext" },
   { code: "E0706", fullName: "E0706_TLS_BORROW_ACROSS_AWAIT", level: "E", status: "vnext" },
   { code: "E0707", fullName: "E0707_REENTRANT_LOCK_ACQUIRE", level: "E", status: "vnext" },
-  { code: "E0709", fullName: "E0709_MASKED_SYNC_ESCAPE", level: "E", status: "vnext" },
+  { code: "E0709", fullName: "E0709_MASKED_LOCK_ESCAPE", level: "E", status: "vnext" },
   { code: "E0711", fullName: "E0711_UNPROVEN_BOUNDS_CONTAINMENT", level: "E", status: "现行" },
   { code: "E0712", fullName: "E0712_FRAME_VIEW_ACROSS_AWAIT", level: "E", status: "vnext" },
   { code: "E0713", fullName: "E0713_MANAGED_IN_THREAD_LOCAL", level: "E", status: "vnext" },
@@ -99,7 +99,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "W0302", fullName: "W0302_NONCANONICAL_SHARED", level: "W", status: "现行" },
   { code: "W0303", fullName: "W0303_NEW_STACK_CONSTANT_LENGTH", level: "W", status: "vnext" },
   { code: "W0708", fullName: "W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER", level: "W", status: "vnext" },
-  { code: "W0710", fullName: "W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC", level: "W", status: "vnext" },
+  { code: "W0710", fullName: "W0710_EXTERNAL_CALL_UNDER_MASKED_LOCK", level: "W", status: "vnext" },
   { code: "E0209", fullName: null, level: "E", status: "退役" },
   { code: "E0503", fullName: null, level: "E", status: "退役" },
   { code: "E0708", fullName: null, level: "E", status: "退役" },
@@ -116,6 +116,8 @@ export const RETIRED_NAMES: Readonly<Record<string, string>> = {
   E0202_ARENA_INVALIDATION: "E0202",
   E0209_ARENA_PTR_ESCAPE: "E0209",
   E0209_LOCAL_ARENA_ESCAPE: "E0209",
+  E0709_MASKED_SYNC_ESCAPE: "E0709",
+  W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC: "W0710",
   E0217_PAYLOAD_TIER_UNSUPPORTED: "E0217",
 };
 

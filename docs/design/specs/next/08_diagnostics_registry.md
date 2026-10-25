@@ -112,7 +112,7 @@
 | `E0705` | `E0705_LOCK_ACROSS_AWAIT` | E | vnext | next/02 §8.1、§9 | 守卫跨 `.await`，或临界区闭包体内 `.await` |
 | `E0706` | `E0706_TLS_BORROW_ACROSS_AWAIT` | E | vnext | next/02 §7.2、§9 | 线程局部借用跨 `.await` |
 | `E0707` | `E0707_REENTRANT_LOCK_ACQUIRE` | E | vnext | next/02 §8.1、§9 | 静态可证的同锁重入 / 读→写升级 |
-| `E0709` | `E0709_MASKED_SYNC_ESCAPE` | E | vnext | next/02 §8.2、§9 | 守卫 / 许可 / 临界区借用逃逸出 `mask [Sync]` 或临界区 |
+| `E0709` | `E0709_MASKED_LOCK_ESCAPE` | E | vnext | next/02 §8.2、§9 | 守卫 / 许可 / 临界区借用逃逸出 `mask [Lock]` 或临界区 |
 | `E0711` | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | E | 现行 | core/04 §5.3 | `uncheck` 围栏内访问未证明在界内 |
 | `E0712` | `E0712_FRAME_VIEW_ACROSS_AWAIT` | E | vnext | next/02 §1.3、§9 | 帧驻留源视图跨 `.await` |
 | `E0713` | `E0713_MANAGED_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §3.2 | `ThreadLocal<T>` 的 `T` 含托管引用（2026-10-25，06 号推演 R3） |
@@ -121,7 +121,7 @@
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |
 | `W0303` | `W0303_NEW_STACK_CONSTANT_LENGTH` | W | vnext | next/07 §2 第 5 条 | `new stack` 长度为编译期常量（规范已落地，编译器待补） |
 | `W0708` | `W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER` | W | vnext | next/02 §8.1、§9 | 嵌套加锁未走全序获取且未声明层级 |
-| `W0710` | `W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC` | W | vnext | next/02 §8.2 | `mask [Sync]` 下的外部调用 |
+| `W0710` | `W0710_EXTERNAL_CALL_UNDER_MASKED_LOCK` | W | vnext | next/02 §8.2 | `mask [Lock]` 下的外部调用 |
 | `E0209` | — | E | 退役 | next/04 §0（第五轮） | 原 `ARENA_PTR_ESCAPE` / `LOCAL_ARENA_ESCAPE` 静态禁令已废止，码号不复用 |
 | `E0503` | — | E | 退役 | core/04 §5.1 | 已并入 `E0204` |
 | `E0708` | — | E | 退役 | next/02 §9 | 原悬空码号，已实体化为 `W0708` |
@@ -137,6 +137,8 @@
 | `E0202_ARENA_INVALIDATION` | `E0202` | 退役 | next/04 第五轮废止（`reset()` 移除）；同码现行名为 `VIEW_INVALIDATION` |
 | `E0209_ARENA_PTR_ESCAPE` | `E0209` | 退役 | next/04 第五轮废止 |
 | `E0209_LOCAL_ARENA_ESCAPE` | `E0209` | 退役 | next/04 / next/07 废止（local arena 蒸发） |
+| `E0709_MASKED_SYNC_ESCAPE` | `E0709` | 退役 | 2026-10-25 effect 标签 `Sync` 更名为 `Lock` |
+| `W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC` | `W0710` | 退役 | 同上 |
 | `E0217_PAYLOAD_TIER_UNSUPPORTED` | `E0217` | 退役 | 2026-10-25 错误载荷限定平凡值，判定扩义后改名为 `PAYLOAD_NOT_PLAIN` |
 
 ## 4. 运行期 panic 名

@@ -119,7 +119,7 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
        $$\varepsilon_{\text{infer}}(m_{\text{impl}}) \setminus \mu_{\text{mask}}(m_{\text{impl}}) \;\subseteq\; \varepsilon_{\max}(m_{\text{trait}})$$
        - **效果上限的取值**：抽象 trait 方法（无默认体）的上限 = trait 定义包在 `Tapestry.toml` 声明的 `allow_effects` 授予集；带默认实现的方法，其默认体推导集本身必须 ⊆ 该授予集（由普通 `E0204` 校验保证），上限同取授予集；
        - **跨模块校验载体 = 编译产物元数据**：trait 定义模块发布时，其每个 `pub trait` 方法的效果上限作为派生元数据附着于编译产物；实现方模块编译时读取依赖产物元数据完成子集校验，**不读函数体、不回写 `.jni`**；模块发布时执行安全性校验（产物元数据与源码重新推导的一致性），与 [core/04 §5.1](../core/04_errors_and_effects.md) 的产物元数据模型同源；
-       - 若实现内部使用了锁或底层指针但对外保持纯接口，必须通过 `mask [Sync]` / `mask [Unsafe]` 显式消解并接受编译器证明器的逃逸/边界检验（`E0709` / `E0711`；`Sync` 与并发诊断整体随卷 02 回归）。
+       - 若实现内部使用了锁或底层指针但对外保持纯接口，必须通过 `mask [Lock]`（effect 标签 2026-10-25 由 `Sync` 更名）/ `mask [Unsafe]` 显式消解并接受编译器证明器的逃逸/边界检验（`E0709` / `E0711`；`Sync` 与并发诊断整体随卷 02 回归）。
      - **前置条件逆变（Precondition Contravariance，违例报 `E0507`）**：实现方法的 `requires` 不得严于 `Trait` 方法声明的 `requires`（默认直接继承 `Trait` 的 `requires`）；
      - **后置条件协变（Postcondition Covariance，违例报 `E0508`）**：实现方法的 `ensures` 必须至少蕴含（Imply）`Trait` 方法声明的 `ensures`，编译器自动将 `Trait` 的 `ensures` 断言织入具体方法返回路径与契约 fuzz 压测中。
    - 【待裁定】旧诊断码表中的 `E0509`（行为退化）在旧形式化规范中无任何判定规则（S2-GAP-10）。两个候选：(a) 增补第四条法则（`jenny_test` 差分行为保持）；(b) 将 `E0509` 从诊断码表移除、下沉至 `spindle semver-check` 工具侧文档。随 vNext 推演裁定。

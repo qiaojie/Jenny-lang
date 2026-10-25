@@ -164,7 +164,7 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
   - 推导集 − grant ≠ ∅（越界使用未授予能力）→ 报 **`E0204_EFFECT_GRANT_VIOLATION`**（合并旧 E0204/E0503），诊断列出越界标签、首次引入的函数与调用链；
   - grant − 推导集 ≠ ∅（过度授予）→ 审计警告，供 `spindle audit` 收敛最小授权；
 - **推导诊断事实**：`AllocNative` 等纯实现事实仍被推导并进入诊断输出（`--ai-json`），但不构成 grant 义务、不进任何签名。
-- **vNext 补充事实**（2026-10-25）：`AllocHandle`（句柄分配，`WorkStealing` 投递入口据此拦截，与 `AllocGC` 同理，next/02 §2.1、next/05 §8）；“运行期借用类型集”（本模块对哪些类型执行 `rcheck` 运行期借用，跨模块汇总后决定哪些类型的析构、移交、`mut` 改写需要运行期检查，next/05 §7）。两者同属推导诊断事实，不进签名。
+- **vNext 补充事实**（2026-10-25）：`AllocHandle`（句柄分配，`WorkStealing` 投递入口据此拦截，与 `AllocGC` 同理，next/02 §2.1、next/05 §8）；“运行期借用类型集”（本模块对哪些类型执行 `rcheck` 运行期借用，跨模块汇总后决定哪些类型的析构、移交、`mut` 改写需要运行期检查，next/05 §7）；`AccessDomainLocal`（访问 `@tls static`，`WorkStealing` 投递入口据此拦截，next/02 §7.2）；残留的 `Lock`（同步区间未在函数内闭合，next/02 §8.2）。以上同属推导诊断事实，不进签名。
 - **派生约束事实**（2026-10-25 表面统一 S5；编译器待补）：泛型函数 / 类型的类型形参直接出现在引用构造器之下时（`heap T`、`new gc own x` 中 `x: T` 等），派生事实“`T` 不得为引用构造器类型”，与上一条同样进入蓝图摘要与 `--ai-json`、不进签名；它属于模块对外契约，变化须出现在蓝图摘要差分中。实例化违反时报 `E0305`，规则见 [next/00 §1.7.1](../next/00_syntax_and_control_flow.md)。
 
 ### 5.2 标签集（11→6）
@@ -318,7 +318,7 @@ res catch err {
 | :--- | :--- | :--- |
 | 错误载荷 | 仅 Tier-1（≤8B），>8B 编译错误 E0217 | Tier-2 重设计落地后替换（前置约束 S2-PATCH-2） |
 | Effect 模型 | 全量推导 + 模块边界 `allow_effects` grant；签名无 `effects` 子句 | M4 实测：推导诊断 Heal@k 与误报率回填评估 |
-| 标签集 | 6 个（5 能力 + `Unsafe`）；`AllocNative`/`AllocGC` 为推导事实 | 并发回归时评审 `Sync` 接入 |
+| 标签集 | 6 个（5 能力 + `Unsafe`）；`AllocNative`/`AllocGC` 为推导事实 | 并发回归时接入 `Lock`（2026-10-25 由 `Sync` 更名，next/02 §8.2：残留为推导诊断事实，不进 grant） |
 | BoundsProver | 朴素版（guard 路径公理 + 线性区间代数），不上 SMT；E0711 带反例 | 误拒率实测后评估是否引入更强求解 |
 | 默认下标 | 运行期边界检查（两阶段迭代），证明器只管 `uncheck` 围栏内的免检访问 | —（公理，不可回撤） |
 | parent 链（2026-10-22） | 字段名写死 `parent`、限 `error`/`AnyError`（`E0218`）；节点 24B 布局，热路径零分配保持；`into_parent` 为拆链唯一通道；载荷槽清零（F4） | Tier-2 回归时复审交互 |
@@ -327,7 +327,7 @@ res catch err {
 
 - **错误 Tier-2/3**：回归时载荷仍限平凡值（§2.3），只放宽尺寸；原前置约束 S2-PATCH-2 中的槽位所有权与托管装箱随载荷限定不再需要；
 - **`ErrorTrace`（因果轨迹环）**：回归前置约束 = S2-PATCH-11（第 0 帧根因帧钉住、深度饱和语义）；`format_with_trace` 与调用栈查询 API 随其回归；与 parent 链（§2.4）正交，回归时两者在 `format()` 汇合打印；
-- **`Sync` 与并发诊断**：回归时按三层架构接入——编译期持锁区间分析 + 锁序警告 → `DeterministicSim` 确定性调度枚举死锁反例 → 运行期等待图兜底，全层 `--ai-json` 结构化输出；`mask [Sync]` 的守卫零逃逸义务（旧 E0709）届时重审；
+- **`Lock` 与并发诊断**（effect 标签 2026-10-25 由 `Sync` 更名，与特征 `Sync` 消歧）：回归时按三层架构接入——编译期持锁区间分析 + 锁序警告 → `DeterministicSim` 确定性调度枚举死锁反例 → 运行期等待图兜底，全层 `--ai-json` 结构化输出；`mask [Lock]` 的守卫零逃逸义务（旧 E0709）届时重审；
 - **动态缝（`dyn` / dylib / 宿主回调）**：effect 双通道裁定——静态可推导部分编译期闭合，动态缝走运行期强制（加载期 manifest 校验 + PAL mediation 点），不违反 L0 铁律；里氏契约诊断（E0506–E0509）随 `dyn` 回归重审；
 - **`gc T` 载荷与跨域传播**：`gc T` 入错误载荷（旧 Tier-1 4B 句柄）与跨堆域错误汇聚（S2-PATCH-8 / 旧 E0704）随 GC 计划（`gc_redesign_validation_plan.md`）回归，届时载荷 ABI 单列评审；
 - **`E0213`（`drop` 副作用禁区）**：随并发/`gc T` 回归一并重定。
