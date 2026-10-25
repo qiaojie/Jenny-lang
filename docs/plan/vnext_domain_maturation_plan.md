@@ -137,6 +137,6 @@ GC 验证计划阶段 2 的 C99 原型三指标、arena 检查消除率、对象
 | 1 基础层 | 完成（2026-10-25）：1B 核查；1A Send / Sync、错误载荷限定平凡值、1D 所有权细则、1C 文法缺口均已落地；待确认三项见台账 §A.8；规范目录重组（V2）已执行；下一步进入阶段 2 |
 | 2a gc | 根枚举修复 R1–R7 已落地（06 号推演复推 0 🔴）；回收策略候选 A–E 并列于 next/03 附录 C，待阶段 2 原型多路线对照实测后裁定 |
 | 2b handle | 完成（2026-10-25）：附录 A 全部拍板并落地（统一句柄表、失败返回 `HandleError`、普通对象 guard 可逃逸与运行期检查、堆对象侧两载体、`rcheck`）；07 号增量推演 0 🔴；next/05 升为候选 |
-| 3 arena / new stack / shared | 进行中：3A 完成（2026-10-25，next/04、next/07 升为候选；第八轮运行期借用只读化、第九轮 arena 对象不需要析构，09–10 号推演）；3B 完成（[并发批量裁定单](./concurrency_batch_decisions.md)，11 号推演）；下一步 3C 附录 C 三项推演 / 3D 子任务错误与 `ErrorTrace` |
+| 3 arena / new stack / shared | 进行中：3A 完成（2026-10-25，next/04、next/07 升为候选；第八轮运行期借用只读化、第九轮 arena 对象不需要析构，09–10 号推演）；3B 完成（[并发批量裁定单](./concurrency_batch_decisions.md)，11 号推演）；3D 提案待拍板（[子任务错误与 ErrorTrace 提案](./subtask_error_and_trace_proposal.md)）；随后 3C |
 | 4 跨域迁移 / FFI | 未开始 |
 | 5 跨卷收口 | 未开始 |
