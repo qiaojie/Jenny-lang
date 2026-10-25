@@ -1,6 +1,6 @@
 # 语言表面统一 S4：语法切换实施细化
 
-> **状态**：**细化稿，待用户确认**（2026-10-25）。
+> **状态**：**已确认，进行中**（2026-10-25，Q1–Q3 用户“按建议”）。
 > **上游**：[`./surface_unification_migration_plan.md`](./surface_unification_migration_plan.md) §5（S4 范围、验收）；四份提案 v3.1；基线 tag `pre-surface-unification`（[`../log/2026-10-25_surface_unification_s3.md`](../log/2026-10-25_surface_unification_s3.md)）。
 > **先例**：命名统一 N2（[`./naming_n2_migration_plan.md`](./naming_n2_migration_plan.md)、`compiler/tools/naming_migrate.ts`）。
 
@@ -137,4 +137,4 @@ S4 最终是一次 `feat(spec+compiler)` 提交。中间步骤较多，建议在
 | Q2 | 迁移工具干跑后是否要你抽查 | 要：干跑输出改写清单与残留清单（预计数百条），我先自查分类，你抽查后再执行 |
 | Q3 | naming 套件第 5 项的交接方式 | 按 §5 第 4 条：改为断言旧基线冻结，类型项连续性由 surface `type` 流承担 |
 
-全部同意回“按建议”即可。
+**裁定（2026-10-25）**：用户“按建议”——Q1–Q3 全部按建议。
