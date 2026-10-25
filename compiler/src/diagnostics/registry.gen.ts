@@ -86,6 +86,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0709", fullName: "E0709_MASKED_SYNC_ESCAPE", level: "E", status: "vnext" },
   { code: "E0711", fullName: "E0711_UNPROVEN_BOUNDS_CONTAINMENT", level: "E", status: "现行" },
   { code: "E0712", fullName: "E0712_FRAME_VIEW_ACROSS_AWAIT", level: "E", status: "vnext" },
+  { code: "E0713", fullName: "E0713_MANAGED_IN_THREAD_LOCAL", level: "E", status: "vnext" },
   { code: "E0905", fullName: "E0905_TEST_LITERAL_OVERFITTING", level: "E", status: "现行" },
   { code: "W0301", fullName: "W0301_BOXED_OPTION_SUSPECT", level: "W", status: "现行" },
   { code: "W0302", fullName: "W0302_NONCANONICAL_SHARED", level: "W", status: "现行" },

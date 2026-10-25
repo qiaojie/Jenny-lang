@@ -108,6 +108,7 @@
 | `E0709` | `E0709_MASKED_SYNC_ESCAPE` | E | vnext | next/02 §8.2、§9 | 守卫 / 许可 / 临界区借用逃逸出 `mask [Sync]` 或临界区 |
 | `E0711` | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | E | 现行 | core/04 §5.3 | `uncheck` 围栏内访问未证明在界内 |
 | `E0712` | `E0712_FRAME_VIEW_ACROSS_AWAIT` | E | vnext | next/02 §1.3、§9 | 帧驻留源视图跨 `.await` |
+| `E0713` | `E0713_MANAGED_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §3.2 | `ThreadLocal<T>` 的 `T` 含托管引用（2026-10-25，06 号推演 R3） |
 | `E0905` | `E0905_TEST_LITERAL_OVERFITTING` | E | 现行 | surface/02 §6 | `.jn` 中出现 `jenny_test` 专用字面量 |
 | `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现） |
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |

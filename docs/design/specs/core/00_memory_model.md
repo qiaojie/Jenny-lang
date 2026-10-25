@@ -119,7 +119,7 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 ### 4.2 写屏障与复合根【vNext】
 
 - **堆内边写屏障**（next/03 §4.2）：向 `gc T` 对象字段/容器槽位写入 `gc U` 时，先入度（新值 promote）后 release（旧值），次序与 core/02 §3.1.7 覆写三步同构；维护 2-bit `HEAP_STATE` 单调迁移（`NONE → UNIQUE → SHARED`）。
-- **复合根四类宿主**（next/03 §3.2）：栈变量、异步帧、`BumpArena`、`@tls static` 中的 `GcTrace` 复合体经 `JnGcCompositeRoot` 双链表登记；**四类枚举的完备性已经推演核验**（03 卷推演 K13）。
+- **复合根宿主**（next/03 §3.2，2026-10-25 由四类扩为六类）：栈变量（含栈闭包环境与无名复合值）、异步帧、`BumpArena`、`@tls static`、handle 池、纤程局部区中的 `GcTrace` 复合体经 `JnGcCompositeRoot` 双链表登记；**四类枚举的完备性已经推演核验**（03 卷推演 K13）。
 - **已知缺口**（附录 B 转办）：复合值（含 `gc T` 字段的 struct / 带 `gc T` 载荷的 `AnyError`）浅拷贝与整体入容器**绕过 promote**（03 卷推演 🔴 F-1）；栈值复合体 `gc T` 字段的 retain/release 义务未定义（F-2）；next/01 §4.2 与 next/03 §4.1 对 `gc T` 元素指令相反（F-3）。
 
 ## 5. 静态借用轨道（视图）【MVP】

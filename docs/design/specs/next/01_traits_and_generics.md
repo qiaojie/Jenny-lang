@@ -173,7 +173,8 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈
 | 头 1 | `drop_fn` | 具体类型的析构函数指针（`heap dyn` 精确析构释放） |
 | 头 2 | `size: u64` | 具体类型尺寸（释放与字典传递复用） |
 | 头 3 | `align: u64` | 对齐要求 |
-| 4.. | 方法槽 | 按 trait 方法声明序排列 |
+| 头 4 | `trace_fn` | 具体类型的追踪函数（含 `gc` 引用时非空；否则为 null）——`heap dyn` 值经此被 GC 追踪（2026-10-25，next/03 §7 规则 7；关闭 01 推演 🟠-5） |
+| 5.. | 方法槽 | 按 trait 方法声明序排列（2026-10-25 头部增 `trace_fn` 后起始序号由 4 改为 5） |
 
 ### 2.3 基于类型指纹的安全向下转型（`if elem is ConcreteType(v)`）
 

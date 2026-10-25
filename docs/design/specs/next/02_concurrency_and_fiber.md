@@ -418,7 +418,7 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 
 | 存储 | 局部性 | 跨 `.await` 借用 |
 | :--- | :--- | :--- |
-| `ThreadLocal<T>` | OS 线程局部（`__thread` / `FlsAlloc`） | **任何可能迁移 OS 线程的上下文**（`WorkStealing` 与 `StrandSerial`）中禁止，违者 `E0706` |
+| `ThreadLocal<T>` | OS 线程局部（`__thread` / `FlsAlloc`）；**`T` 不得含托管引用**（`GcTrace(T)` 为真即报 `E0713`，2026-10-25：OS 线程局部与可随 Strand 迁移的堆域不对应，无法登记为根，next/03 §3.2） | **任何可能迁移 OS 线程的上下文**（`WorkStealing` 与 `StrandSerial`）中禁止，违者 `E0706` |
 | `@tls static` | **堆域局部**（随 `JnGcHeapDomain`，Strand 迁移时随域走） | `WorkStealing` 中禁止（worker 无域，§2.1）；`StrandSerial` 中允许 |
 | `FiberLocal<T>` | Fiber 控制块内嵌，随 `<Fn>_Frame` 迁移（S3-PATCH-3c 补定义） | 允许（推荐替代 `ThreadLocal`） |
 
