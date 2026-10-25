@@ -1,6 +1,6 @@
 # 语言表面统一：合并迁移切片计划
 
-> **状态**：**已确认；S1 准出**（2026-10-25：首轮第 5 项不成立，S-2 用户裁定选 (a)，提案 v3.1 修订后复推第 2、5 项成立，见 [`../tests/2026-10-25_surface_unification_l0_dry_run.md`](../tests/2026-10-25_surface_unification_l0_dry_run.md) §5）。S2 已落地（诊断码注册表 next/08，`diag-sync` / `diag-check`）；下一步 S3。四份提案 v3 已通过实施闸口（用户 2026-10-25 “我复核完了，可以开始写合并迁移计划”）；§8 Q1–Q4 用户 2026-10-25 “按建议开始”。
+> **状态**：**已确认；S1 准出**（2026-10-25：首轮第 5 项不成立，S-2 用户裁定选 (a)，提案 v3.1 修订后复推第 2、5 项成立，见 [`../tests/2026-10-25_surface_unification_l0_dry_run.md`](../tests/2026-10-25_surface_unification_l0_dry_run.md) §5）。S2 已落地（诊断码注册表 next/08，`diag-sync` / `diag-check`）；S3 已落地（基线 tag `pre-surface-unification`）；下一步 S4。四份提案 v3 已通过实施闸口（用户 2026-10-25 “我复核完了，可以开始写合并迁移计划”）；§8 Q1–Q4 用户 2026-10-25 “按建议开始”。
 > **上游**：[`./dot_path_unification_proposal.md`](./dot_path_unification_proposal.md)、[`./new_expression_proposal.md`](./new_expression_proposal.md)、[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md)、[`./drop_statement_proposal.md`](./drop_statement_proposal.md)（均 v3）；修订计划 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md)（D10 注册表、§4 联合正反例、§5 第 5 条）。
 > **先例**：命名统一 N1–N3（[`./naming_n1_type_term_baseline.md`](./naming_n1_type_term_baseline.md)、[`./naming_n2_migration_plan.md`](./naming_n2_migration_plan.md)）——拼写无关基线 → 旧解析器定位改写 → 切换编译器 → 结构差分。
 > **范围外**（沿用 2026-10-24 用户裁定）：`library/std/`、`README.md`、`ROADMAP.md`、`docs/design/archive/`、`docs/design/next/tests/` 推演报告与全部历史日志 / 计划；N3 指标（TCR 等）实测继续暂缓。
@@ -108,7 +108,10 @@
 
 - **专用映射语料** `tests/surface/corpus_old.jn`：覆盖每类旧写法、零诊断解析，是映射正确性的主证据（规范代码块 35 段解析失败，只能容错导出）。
 - **段定位**以“文件 + 段序号”：S4 提交不得增删代码块。
+- **围栏外旧写法盘点**（S3 实施时增补）：结构差分只覆盖 jenny 围栏，而规范中多数旧写法写在正文、表格与行内代码里（`::` 围栏内 5 行、围栏外 48 行）。基线为每个 `.md` 另记围栏外各类旧写法计数（`::`、分配字面量、工厂、`heap` / `gc` 闭包、`.drop()`、`.release()`、`[v; N]`）；S4 迁移后逐类对账：归零，或逐条登记理由（史证语境、他语言写法、LaTeX 哈希串等）。
 - **命名基线的交接**：S4 起 naming 套件第 5 项改为对 `pre-surface-unification` 的类型项流比对（新基线包含类型项流，继承其职责），`pre-naming-unification` 基线冻结归档，`accepted_diffs.json` 随之迁移。
+
+**结果（2026-10-25）**：`compiler/src/frontend/surface_terms.ts`（五流 + ABI + 围栏外盘点）；`tests/surface/`（专用映射语料零诊断、10 项自检）；基线 `tests/surface/baseline/pre_surface_unification.json` = 45 文件 / 89 段（53 段零诊断）/ type 601、path 409、new 27、drop 2、decl 176 位点 / ABI 25 条；围栏外盘点 `::` 87、工厂 36、分配字面量 9、`.drop()` 7、`heap` / `gc` 闭包 5、`[v; N]` 1。旧文法把 `stack.alloc<T>(n)` 解析为比较式 `(stack.alloc < T) > (n)`，投影按该形状识别。编译器测试 `tests/sema` 里以 TypeScript 字符串内联的 `.drop()` 片段不在语料清单内，S4 随测试同步改写。
 
 ## 5. S4：语法切换（一次提交）
 
@@ -147,7 +150,7 @@
 2. **结构差分**：新侧导出与 `pre-surface-unification` 基线逐流比较，差异恰好等于 `accepted_diffs` 清单，每条附理由。预期类别：`stack.alloc` 补的填充值、规范原写 `.` 的变体（审计 🔴-1，25 处）、`lock_pair` 迁移；
 3. **resolved AST 差分**：旧侧每个 `path(…, syn=::)` 在新侧必须分类为模块成员 / 变体 / 关联成员 / 值声明之一，**不得**落为字段链；旧侧 `chain` 的首段若是值绑定，新侧必须仍为字段链。旧侧以 `.` 书写而新侧分类为类型成员的（`Vec.new()`、规范 25 处变体）按类别登记；
 4. **ABI 串差分**：编译器尚无后端，ABI 串只出现在规范（core/04 §1 第 2 条）。以脚本对语料全部具名错误生成“旧串 → 新串 → 新码值”对照表，存为 `tests/surface/abi_strings.json`，差异恰好等于具名错误清单；C3 后端以此表验收；
-5. 残留扫描清零或逐条登记；声明流 `decl(…, annotated)` 与基线完全相同（S4 不加标注）；
+5. 残留扫描清零或逐条登记；围栏外旧写法盘点逐类对账（§4）；声明流 `decl(…, annotated)` 与基线完全相同（S4 不加标注）；
 6. 正反例（语法层，来自修订计划 §4）：`::` 门禁、`drop(x)` 门禁、`own own`、`import std.io.{read}` 后 `read()` 与局部 `read`（拒）、`fn f<http>`（拒）、`std<i64>.codec.Foo`（拒）、`Self.Frame` / `T.Iter.Item` / `Foo<T>.Output` / `m.Foo<T>.Output`（准）、嵌套作用域与模式绑定遮蔽（拒）、条件位置四种花括号形态抑制、`[a][0]` 与 `[3]i64 { … }` 消歧、`new gc(weak)` 被门禁拦截（E0109；S5 起非 MVP 下报 `E0307`）。
 
 ## 6. S5：语义规则与首版诊断（一次提交）

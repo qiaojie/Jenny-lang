@@ -1,0 +1,50 @@
+// 表面统一 S3 专用映射语料：每类旧写法一处，必须零诊断解析（旧文法）。
+// 迁移后由 S4 改写为新写法，逐流投影须与 pre-surface-unification 基线一致。
+module net::http
+import std::io::{read, write}
+import std::collections
+
+pub error NetError {
+    Refused
+    Timeout(i64)
+}
+
+pub enum NetEvent {
+    Ping(i64)
+    Message { sender: i64, payload: i64 }
+}
+
+pub struct Packet {
+    id: i64
+    ttl: i64
+}
+
+fn demo(own raw: heap Packet, n: i64, h: handle Packet, mut a: BumpArena, r: std::io::Reader) -> void ! NetError {
+    val resp: Response = http::get(url)
+    val e = NetError::Refused
+    val ev = NetEvent::Ping(1)
+    val m = NetEvent::Message { sender: 1, payload: 2 }
+    val v: Vec<u8> = Vec.new()
+    val p = heap Packet { id: 1, ttl: 64 }
+    val g = gc Packet { id: 2, ttl: 1 }
+    val c = shared.new(own raw)
+    val c2 = shared.new_mutex(acct)
+    val c3 = shared.new_rwlock(t)
+    val c4 = shared.new_atomic(0)
+    val hh = handle.alloc(sess)
+    val node = a.alloc(Packet { id: 3, ttl: 1 })
+    var buf = stack.alloc<u8>(n)
+    val f = heap fn[own q]() -> void { use(own q) }
+    shared.lock_pair(x, y, f)
+    p.drop()
+    h.release()
+    for i in 0..n {
+        v.push(i)
+    }
+    val w: i64 = match ev {
+        NetEvent::Ping(ms) -> ms
+        NetEvent::Message { sender, payload } -> sender
+        _ -> 0
+    }
+    raise NetError::Timeout(w)
+}
