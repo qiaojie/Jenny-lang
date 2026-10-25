@@ -24,13 +24,14 @@ grammar/jenny_grammar.spec.ts 【生成物】关键字表 / 算符表 / tier 表
    │  同一次 sync 生成
    ▼
 syntax/index.gen.ts 【生成物】特性注册表（扫描 syntax/*/index.ts 聚合）
-compiler/GRAMMAR_CHECKLIST.md 【生成物】106 产生式 × 8 列实现状态
+compiler/GRAMMAR_CHECKLIST.md 【生成物】附录 A 全部产生式（当前 124 条）× 8 列实现状态
 ```
 
 ```
 compiler/src/
 ├── jenny.ts               # CLI：grammar-sync / grammar-check / diag-sync / diag-check / parse [--ai-json] [--allow-vnext]
 ├── grammar/ebnf_sync.ts   # 文法真值源解析、一致性校验、三类生成物生成（手写）
+├── resolve/resolver.ts    # 名字解析（作用域表、唯一性诊断 E0316–E0318、点分路径分类），在 desugar 之前运行
 ├── diagnostics/           # registry_sync.ts 解析诊断码注册表并校验引用（手写）；registry.gen.ts 【生成物】
 ├── frontend/              # 骨架：span / fence_extractor / lexer(ASI) / surface_ast / rd_parser(Pratt) / ast_printer / feature_gate
 ├── syntax/                # 可插拔特性目录：每特性一子目录，导出 SyntaxFeature（见 §3）
@@ -73,4 +74,5 @@ node tests/grammar/run_tests.ts    # 另有 lexer / parser / c1_gate / naming / 
 ## 5. 演进记录
 
 - **C1（2026-10-21 验收通过）**：前端全量——完整 EBNF 106 产生式可解析（含 deferred 构造）、E0109 门禁、seed_10 20/20 零诊断、往返恒等 24/24 段。验收数据见 [`docs/log/2026-10-21_m0_spec_freeze_execution_log.md`](../docs/log/2026-10-21_m0_spec_freeze_execution_log.md) §14–§17；
+- **表面统一 S4（2026-10-25）**：路径统一为 `.`、`new` 表达式（`syntax/new_expr`）、`drop x` 语句、合并构造文法 `ConstructExpr`、名字解析器；附录 A 124 产生式。见 [`docs/log/2026-10-25_surface_unification_s4.md`](../docs/log/2026-10-25_surface_unification_s4.md)；
 - **C2–C5**：语义底座 / 视图与后端 / 错误与副作用 / 门禁基准，见立项计划 §4。
