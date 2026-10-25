@@ -11,6 +11,7 @@
 - **规范**：MVP 现行规范 [`docs/design/mvp/specs/`](./docs/design/mvp/specs/)（`core/` = L0、`surface/` = L1，M0 已冻结）；vNext 候选规范 [`docs/design/next/specs/`](./docs/design/next/specs/)（00–08 卷，评审与推演对象，不是实现依据）。
 - **编译器**（[`docs/plan/compiler_rearchitecture_plan.md`](./docs/plan/compiler_rearchitecture_plan.md)）：C1 前端、C2 语义底座（M1）已准出，C2.5 评审修复完成；**C3–C5 未开工**（C3 = 视图与后端，挂账 M8/M9 配对键、泛型字段实参替换等）。
 - **已完成：语言表面统一合并迁移**（[`docs/plan/surface_unification_migration_plan.md`](./docs/plan/surface_unification_migration_plan.md)）：S0–S4 已完成：S4（`d893bae`）把路径统一为 `.`、对象创建统一为 `new`、释放统一为 `drop x`、合并构造文法、`for` 标注，名字解析器先于 desugar，**现行规范与编译器已是新写法**。**S5 已完成**（`192258e`）：13 卷规范回填语义规则（组合矩阵、声明处类型可见、字面量定型、`new` / `drop` 规则、`fiber.scope`、池两个协议），注册表 18 码状态改为现行 / vnext 并注明“编译器待补”，规范示例补标注 46 处；编译器语义检查按用户裁定推迟到规范稳定后另立切片（判定口径留在 [`docs/plan/surface_unification_s5_plan.md`](./docs/plan/surface_unification_s5_plan.md) §4），seed_10 与编译器测试语料的补标注随之推迟。下一步：审计第 2 批其余项与第 3–5 批。
+- **进行中：vNext 存储域成熟化**（[`docs/plan/vnext_domain_maturation_plan.md`](./docs/plan/vnext_domain_maturation_plan.md)，用户 2026-10-25 确认）：阶段 0 台账与清障 → 1 基础层（Send/Sync、文法缺口）→ 2a gc ∥ 2b handle → 3 arena / new stack / shared → 4 跨域迁移 / FFI → 5 跨卷收口（域策略提案 + 最佳实践指南）。
 - **其他未决**：规范一致性审计第 2 批其余项与第 3–5 批（第 5 批 🟠-1 已随 S2 完成，[`docs/tests/2026-10-24_spec_consistency_audit.md`](./docs/tests/2026-10-24_spec_consistency_audit.md) §4.1）；next/04 🔬 17 条、next/05 附录 A、next/06 / next/07 待评审推演；GC vNext 三阶段验证未排期（[`docs/plan/backlog/gc_redesign_validation_plan.md`](./docs/plan/backlog/gc_redesign_validation_plan.md)）。
 - **暂缓（用户裁定）**：`library/std/`（v0.2 原型语料）、`README.md`、`ROADMAP.md` 不迁移不修订，待规范大致稳定、纸面推演通过后再构建与同步，期间不要当作遗漏处理（AGENTS.md §5 第 2 条 Checklist 纪律暂不触发）；命名统一 N3 指标实测（TCR 等）暂缓；`public/` 不同步。
 
@@ -42,6 +43,7 @@
 ### 3.3 内存模型（core/00 总纲 + next/03–07）
 
 - 五存储域 + 外来内存域；“能不能这么写”全静态，“对象还在不在”按需运行期（core/00 §2.3）。
+- **多域是有意设计（用户 2026-10-25）**：语言覆盖从性能敏感到需求频繁变更的各类场景，丰富的域类型一为减少重复造轮子，二为让语言机制承载信息、做编译期类型检查而非把代价延迟到运行期；不以“机制重叠”为由砍域。gc 不是默认推荐：性能敏感项目可在项目规范里禁用 gc，需求多变的场景用 gc 换灵活、逻辑清晰后再迭代为最匹配的域。选域难题靠最佳实践指南解决；局部标注负担留待后续观察。**结构体存切片（含 `E0215` 重审）列入长期规划**：等现行规范设计稳定、next 里的各域都做到成熟后再开始（用户 2026-10-25）。
 - 借用三轨：静态视图（零成本）/ `handle T`（细粒度个体失效）/ `arena T`（粗粒度批量失效），后两者“逻辑失效即时、物理回收延迟”，违约为 abort 级确定性 panic 诊断。
 - **Arena（next/04，六轮已拍板）**：`arena T` = 16B 运行期校验胖指针；`reset()` 移除；非空拥有字段同寿；品牌 = token 式类型染色 `BumpArena<'a>`（每求值新鲜铸造、写一次、参数品牌声明、kill 点溯源、禁部分解构）；品牌字段 8B 瘦存储；溯源标注三级体系只做检查消除。
 - **Handle（next/05）**：8B `{idx, gen}`、`TrivialCopy`、`!Send`、内建 null，失效观测规范化（C15）；读写借用计数锁；运行期借用须显式声明（`rcheck`），guard 写权限候选 A。
