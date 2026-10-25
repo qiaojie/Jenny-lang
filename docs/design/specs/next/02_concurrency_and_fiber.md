@@ -95,7 +95,7 @@
 | :--- | :--- | :--- |
 | `ThreadPinned` | 严格绑定原宿主线程恢复（UI 主线程、游戏帧循环、Wasm 单线程宿主） | 线程私有域 |
 | `StrandSerial` | 逻辑串行队列（Actor/Strand）：可整体迁移物理线程，同一上下文内不变式 `active_running <= 1` | 绑定 Strand 的私有域，迁移时域随 Strand 走（`@tls static` 为**域局部**，随域迁移） |
-| `WorkStealing` | 多线程工作窃取池 | **worker 无线程私有托管域**——投递入口静态要求帧 `Send` 且推导集不含 `AllocGC` 与 `AllocHandle`（后者 2026-10-25 补：worker 无域、无句柄表，next/05 §8）（S3-PATCH-2 方案 b：WorkStealing 只跑纯原生数据，零运行期成本） |
+| `WorkStealing` | 多线程工作窃取池 | **worker 无线程私有托管域**——投递入口静态要求帧 `Send` 且推导集不含 `AllocGC` 与 `AllocHandle`（后者 2026-10-25 补：worker 无域、无句柄表，next/05 §8）；任务内创建 arena 不拦截，worker 各有一张 arena 表（2026-10-25，next/04 §3.2、§7）（S3-PATCH-2 方案 b：WorkStealing 只跑纯原生数据，零运行期成本） |
 | `DeterministicSim` | 内置虚拟单调时钟的确定性单步仿真队列（`@example` 编译期沙箱与确定性重放测试） | 语义上等价于单个 `ThreadPinned` 域 + 虚拟时钟；`shared(mode) T` 锁退化为无竞争快路径（争用即确定性报 `SyncError.DeadlockCycleDetected`）；推导集含 `IO`/`Net`/`FileSystem`/`Env`/`Process` 的函数静态禁止投递（S3-PATCH-5） |
 
 **同域不变式（L0）**：域绑定类型（§5.1 判定表第 3 行）及含有它们的局部状态只允许在**同一个** `JnGcHeapDomain` 内创建、挂起与恢复；跨域传递一律经 §5 的 `Send` 检查（S3-PATCH-1 第 4 条，将旧 GC 卷括注提升为正文不变式）。
