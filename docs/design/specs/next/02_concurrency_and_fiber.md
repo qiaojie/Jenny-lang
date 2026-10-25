@@ -1,7 +1,7 @@
 # vNext 规范 · 02：协程（Fiber）与线程模型（Concurrency & Fiber）
 
 > **成熟度**：候选（2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
-> **2026-10-25 阶段 3B 批量裁定**（[并发批量裁定单](../../../plan/concurrency_batch_decisions.md)）：effect 标签 `Sync` 更名为 `Lock`；`AsyncMutex` 进入等待图、仿真层“全体阻塞即死锁”判据；`E0712` 改为静态规则；`async fn` 的 `mut` 形参全出口写回；`Channel` / `LocalChannel` 分流；`FiberScope.spawn_parallel` 允许只读借用父帧；附录 B-1、B-2、B-3、B-5 关闭。**3D**（[子任务错误与 `ErrorTrace` 提案](../../../plan/subtask_error_and_trace_proposal.md)）：子任务错误经 `fiber.scope` 回传（首个错误胜出）、非结构化投递返回 `CompletionFuture`、未观察错误钩子；`ErrorTrace` 规则定稿于 core/04 §2.5。
+> **2026-10-25 阶段 3B 批量裁定**（[并发批量裁定单](../../../plan/concurrency_batch_decisions.md)）：effect 标签 `Sync` 更名为 `Lock`；`AsyncMutex` 进入等待图、仿真层“全体阻塞即死锁”判据；`E0712` 改为静态规则；`async fn` 的 `mut` 形参全出口写回；`Channel` / `LocalChannel` 分流；`FiberScope.spawn_parallel` 允许只读借用父帧；附录 B-1、B-2、B-3、B-5 关闭。**3D**（[子任务错误与 `ErrorTrace` 提案](../../../plan/subtask_error_and_trace_proposal.md)）：子任务错误经 `fiber.scope` 回传（首个错误胜出）、非结构化投递返回 `CompletionFuture`、未观察错误钩子；`ErrorTrace` 规则定稿于 core/04 §2.5。**3C 修订**（[13 号推演](../tests/13_concurrency_appendix_c_dry_run.md) C-1 / C-5，用户裁定）：投递入口按类型分流——当前上下文 `fiber.spawn_local`、`Send ∧ Sync` 的 `SyncContext.spawn`、独立的 `WorkPool.spawn_parallel`；`CompletionFuture.cancel` 取消非结构化任务；上下文关闭协议。
 > **层级**：vNext 候选（deferred 特性回归时的目标文本，**非 MVP 实现依据**；节内按 L0 公理 / L1 表面 / L2 实现目标标注）
 > **验证状态**：誊写自旧 07 卷已过推演部分 + 按 07 卷推演报告 S3-PATCH-1 ~ 25 重写 + 六项 2026-10-21 裁定落地（见各节脚注）；**纸面推演已完成**（[`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md)，2026-10-22；缺陷状态见[缺陷销项台账](../tests/defect_ledger.md)）；未决项见附录 B / C
 > **誊写来源**：[`../../archive/v2.0/specs/07_concurrency_and_fiber.md`](../../archive/v2.0/specs/07_concurrency_and_fiber.md)（281 行全量）
@@ -97,7 +97,7 @@
 | `ThreadPinned` | 严格绑定原宿主线程恢复（UI 主线程、游戏帧循环、Wasm 单线程宿主） | 线程私有域 |
 | `StrandSerial` | 逻辑串行队列（Actor/Strand）：可整体迁移物理线程，同一上下文内不变式 `active_running <= 1` | 绑定 Strand 的私有域，迁移时域随 Strand 走（`@tls static` 为**域局部**，随域迁移） |
 | `WorkStealing` | 多线程工作窃取池 | **worker 无线程私有托管域**——投递入口静态要求帧 `Send` 且推导集不含 `AllocGC`、`AllocHandle` 与 `AccessDomainLocal`（后两者 2026-10-25 补：worker 无域、无句柄表、无 `@tls static` 实例，next/05 §8、§7.2）；任务内创建 arena 不拦截，worker 各有一张 arena 表（2026-10-25，next/04 §3.2、§7）（S3-PATCH-2 方案 b：WorkStealing 只跑纯原生数据，零运行期成本） |
-| `DeterministicSim` | 内置虚拟单调时钟的确定性单步仿真队列（`@example` 编译期沙箱与确定性重放测试） | 语义上等价于单个 `ThreadPinned` 域 + 虚拟时钟；`shared(mode) T` 锁退化为无竞争快路径（争用即确定性报 `SyncError.DeadlockCycleDetected`）；推导集含 `IO`/`Net`/`FileSystem`/`Env`/`Process`/`Unsafe` 的函数静态禁止投递（S3-PATCH-5；`Unsafe` 2026-10-25 补：裸指针与 FFI 破坏可回放性）；投递入口为 sim 上下文的 `spawn_local`；`spawn_parallel` 投到 sim 上下文时按串行交织执行（仍做 `Send` 检查），保持可回放 |
+| `DeterministicSim` | 内置虚拟单调时钟的确定性单步仿真队列（`@example` 编译期沙箱与确定性重放测试） | 语义上等价于单个 `ThreadPinned` 域 + 虚拟时钟；`shared(mode) T` 锁退化为无竞争快路径（争用即确定性报 `SyncError.DeadlockCycleDetected`）；推导集含 `IO`/`Net`/`FileSystem`/`Env`/`Process`/`Unsafe` 的函数静态禁止投递（S3-PATCH-5；`Unsafe` 2026-10-25 补：裸指针与 FFI 破坏可回放性）；投递入口为在 sim 中运行的 `fiber.spawn_local` 与 `ctx.spawn`；在 sim 中运行时 `WorkPool` 由仿真实现替换，`spawn_parallel` 按串行交织执行（仍做 `Send` 与推导集检查），保持可回放 |
 
 **同域不变式（L0）**：域绑定类型（§5.1 判定表第 3 行）及含有它们的局部状态只允许在**同一个** `JnGcHeapDomain` 内创建、挂起与恢复；跨域传递一律经 §5 的 `Send` 检查（S3-PATCH-1 第 4 条，将旧 GC 卷括注提升为正文不变式）。
 
@@ -108,25 +108,45 @@
 - 同步入口等待异步任务时，当前线程化身事件泵调用 `drain_ready()` 原地消费投递回本上下文的 Continuation——从机制上根绝"主线程 `.Wait()` 与子任务 `Post` 互等"的 Sync-Over-Async 死锁，全语言无需 `ConfigureAwait(false)`；
 - **`block_on` 重入禁令**：`block_on` 禁止在任何 Continuation 步进执行期内调用。静态层：`async fn` 体内出现 `block_on` 调用即编译错误（`E0703_REENTRANT_BLOCK_ON`，函数种类判定，无歧义）；运行期兜底：检测到当前线程已处于本上下文步进期间时返回 `TaskError.ReentrantBlockOn`——防止 `active_running` 变 2 破坏 `StrandSerial` 不变式与栈序死锁。
 
-### 2.3 类型化投递入口（S3-PATCH-1 第 3 条，L0 静态执行点）
+### 2.3 类型化投递入口（S3-PATCH-1 第 3 条，L0 静态执行点；2026-10-25 3C 按类型分流）
 
-`SyncContext.mode` 是运行期枚举值，不能作为 `Send` 检查的依据；`E0704` 落在**调用点的形参约束**上：
+上下文的派发模式是运行期值，不能作为 `Send` 检查的依据；投递规则因此由**入口的类型**决定（13 号推演 C-1：原 `SyncContext.spawn_local` 不检查 `Send`，却可在别的上下文句柄上调用，把含本域 `gc` 对象的帧投到另一个域恢复）：
 
 ```jenny_decl fragment
+/// 有堆域的上下文（ThreadPinned / StrandSerial / DeterministicSim）的句柄：Send ∧ Sync
 pub struct SyncContext { ... }
+/// WorkStealing 线程池（worker 无堆域）的句柄：Send ∧ Sync
+pub struct WorkPool { ... }
+
+// std.fiber
+/// 当前上下文投递（同域）：接受 !Send 帧，结果留在本域；worker 上报 TaskError.NoContext，上下文关闭中报 TaskError.ContextClosed
+pub fn spawn_local<T, E: Error>(own fiber: Fiber<T ! E>) -> CompletionFuture<T, E> ! TaskError
+/// 当前上下文的句柄；在 WorkStealing worker 上调用报 TaskError.NoContext（无堆域上下文）
+pub fn current_context() -> SyncContext ! TaskError
+/// 进程默认 WorkStealing 池（FiberScope.spawn_parallel 的投递目标）
+pub fn default_pool() -> WorkPool
 
 impl SyncContext {
-    /// 同域投递：接受 !Send 帧（Frame 可含 gc T 等托管状态）；返回等待端，丢弃即分离（2026-10-25 3D）
-    pub fn spawn_local<T, E: Error>(self, own fiber: Fiber<T ! E>) -> CompletionFuture<T, E>
+    /// 跨上下文投递：帧须 Send；目标有堆域，不限推导集；结果回到等待端，T / E 须 Send
+    pub fn spawn<T: Send, E: Error>(self, own fiber: Fiber<T ! E>) -> CompletionFuture<T, E> ! TaskError
+}
 
-    /// WorkStealing 投递：帧类型必须满足 Send，且推导集不含 AllocGC、AllocHandle、AccessDomainLocal
+impl WorkPool {
+    /// WorkStealing 投递：帧须 Send，且推导集不含 AllocGC、AllocHandle、AccessDomainLocal
     pub fn spawn_parallel<T: Send, E: Error>(self, own fiber: Fiber<T ! E>) -> CompletionFuture<T, E> ! TaskError
 }
 ```
 
-`spawn_parallel` 的形参约束要求帧类型 `<Fn>_Frame` 满足特征 `Send`（§5.1 归纳规则直接适用于帧类型），不满足即 **`E0704`**；`spawn_local` 无 `Send` 约束，但帧的恢复保证落在同一域。`FiberScope` 的对应入口见 §4。
+- **`fiber.spawn_local`** 只作用于调用者所在的上下文，帧在同一域恢复由构造保证，无 `Send` 检查；不提供“在任意句柄上同域投递”的入口；
+- **`ctx.spawn`**：帧类型 `<Fn>_Frame` 须满足 `Send`（§5.1 第 10 行），不满足报 **`E0704`**；目标上下文有堆域，帧可在目标域内分配 `gc` 对象、创建句柄，不限推导集（原 `spawn_parallel` 对此过严）；
+- **`pool.spawn_parallel`**：帧须 `Send`，且推导集不含 `AllocGC` / `AllocHandle` / `AccessDomainLocal`（worker 无堆域），违者 `E0704`；
+- `FiberScope` 的对应入口见 §4（`spawn_parallel` 投递到 `fiber.default_pool()`）。
 
-**结果与分离**（2026-10-25 3D，SI-15）：投递返回等待端 `CompletionFuture`（§3），`.await` 取得结果或错误；丢弃等待端即分离，任务继续运行，之后若以错误结束，错误交给所属 `SyncContext` 的**未观察错误钩子**：总是写一条诊断事件（携带任务的轨迹），默认策略为继续运行，用户可改设为 abort。
+**结果与分离**（2026-10-25 3D，SI-15）：投递返回等待端 `CompletionFuture`（§3），`.await` 取得结果或错误；丢弃等待端即分离，任务继续运行，之后若以错误结束，错误交给所属上下文（`SyncContext` 或 `WorkPool`）的**未观察错误钩子**：总是写一条诊断事件（携带任务的轨迹），默认策略为继续运行，用户可改设为 abort。
+
+**取消非结构化任务**（2026-10-25 3C，13 号推演 C-5）：持有等待端者调用 `future.cancel()`（§3）向任务下达取消（§1.4 两阶段取消），并分离——任务结束后结果或错误一律丢弃，不报未观察错误钩子。结构化任务的取消仍沿 `fiber.scope` 任务树隐式传播，不经令牌；跨作用域“一个信号取消一组任务”的需求若出现，以标准库令牌类型补充，不进语言规则。
+
+**上下文关闭**（2026-10-25 3C，C-5）：`SyncContext` / `WorkPool` 关闭时，先对其上全部分离任务下达取消，等它们终止后再关闭；关闭开始后的投递返回 `TaskError.ContextClosed`。被 `.await` 中的任务按普通取消结束，等待端得到 `TaskError.Cancelled`。
 
 ---
 
@@ -141,12 +161,20 @@ pub error TaskError {
     ReentrantBlockOn,
     DeadlineExceeded,
     Cancelled,
+    ContextClosed,      // 2026-10-25 3C：上下文关闭后投递
+    NoContext,          // 2026-10-25 3C：在无堆域的 WorkStealing worker 上取当前上下文或同域投递
 }
 
 /// 生产端：UniqueMove；析构即 Abandoned（RAII 防死等仅对生产端生效）；Send ⟺ Send(T) ∧ Send(E)（共享状态块原子计数）
 pub struct CompletionSender<T, E: Error> { ... }
 /// 等待端：UniqueMove；.await 消费；Send ⟺ Send(T) ∧ Send(E)（.await 登记前可移动到其他上下文）
 pub struct CompletionFuture<T, E: Error> { ... }
+
+impl<T, E: Error> CompletionFuture<T, E> {
+    /// 2026-10-25 3C：任务投递得到的等待端——向任务下达取消并分离，结果与错误丢弃；
+    /// completion_channel 得到的等待端——等同丢弃（注销登记）
+    pub fn cancel(own self) -> void
+}
 
 pub fn completion_channel<T, E: Error>() -> (CompletionSender<T ! E>, CompletionFuture<T ! E>)
 ```
@@ -176,7 +204,7 @@ pub async fn scope(body: fn(mut FiberScope) -> void ! AnyError) -> void ! AnyErr
 impl FiberScope {
     /// 结构化同域入队：实参须为闭包字面量，可借用 fiber.scope 调用之外的父帧数据
     pub fn spawn_local(mut self, f: fn() -> void ! AnyError) -> void
-    /// 结构化 WorkStealing 入队：实参须为闭包字面量；own 捕获满足 Send，只读借用捕获满足 Sync 且 Origin 在 fiber.scope 之外（2026-10-25 B-3）；禁止 mut 捕获（违者 E0704）
+    /// 结构化 WorkStealing 入队（投递到 fiber.default_pool()）：实参须为闭包字面量；own 捕获满足 Send，只读借用捕获满足 Sync 且 Origin 在 fiber.scope 之外（2026-10-25 B-3）；禁止 mut 捕获（违者 E0704）
     pub fn spawn_parallel(mut self, f: fn() -> void ! AnyError) -> void ! TaskError
 }
 ```
@@ -295,17 +323,18 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
 | 13 | `FiberScope` | 不可持有（§4 规则 2），不出现在跨域位置 | — |
 | 14 | `CompletionSender<T, E>`、`CompletionFuture<T, E>`、`Sender<T>`、`Receiver<T>`（2026-10-25 SI-13） | $\iff \text{Send}(T) \land \text{Send}(E)$（通道两端为 $\text{Send}(T)$；共享状态原子计数） | 否（独占端点） |
 | 14′ | `LocalSender<T>`、`LocalReceiver<T>` | 否：域绑定（同第 3 行），只在同一域内使用 | 否 |
+| 15 | `SyncContext`、`WorkPool`（2026-10-25 3C） | 是（路由句柄，内部队列原子） | 是 |
 
 **约束与静态执行点**：
 
-- **内建投递入口是静态执行点**：`spawn_parallel`（§2.3 / §4）、`Channel` 的 `send`（`LocalChannel` 不检查，§7.1）、`complete_ok` / `complete_err`、跨域错误汇聚点（§1.5）。编译器在这些位置检查实参（及擦除类型的构造点）满足 `Send`，不满足报 **`E0704`**；`FiberScope.spawn_parallel` 的实参是闭包字面量（第 2 行视图，本身 `¬Send`），按 §4 规则 5 逐个检查捕获项（`own` 捕获须 `Send`、只读借用捕获须 `Sync`），与第 9 行擦除类型在构造点逐项检查同理（13 号推演 C-2）。
+- **内建投递入口是静态执行点**：`SyncContext.spawn`、`WorkPool.spawn_parallel`（§2.3）、`FiberScope.spawn_parallel`（§4）、`Channel` 的 `send`（`LocalChannel` 不检查，§7.1）、`complete_ok` / `complete_err`、跨域错误汇聚点（§1.5）。编译器在这些位置检查实参（及擦除类型的构造点）满足 `Send`，不满足报 **`E0704`**；`FiberScope.spawn_parallel` 的实参是闭包字面量（第 2 行视图，本身 `¬Send`），按 §4 规则 5 逐个检查捕获项（`own` 捕获须 `Send`、只读借用捕获须 `Sync`），与第 9 行擦除类型在构造点逐项检查同理（13 号推演 C-2）。
 - **`Send` / `Sync` 作泛型约束**：`<T: Send>` / `<T: Sync>` 是内建标记特征，由编译器按本表推导，用户不能实现或否定（[`./01_traits_and_generics.md`](./01_traits_and_generics.md) §1）；用户可借此写“接收可跨线程数据”的泛型 API（`fn post<T: Send>(own msg: T)`）。违反报在实例化点。
 - **不支持**用户自定义“要求可发送闭包”的 API（函数接口类型上无约束文法）；跨线程派发闭包只经内建入口（提案 Q3，2026-10-25）。
 - **`ContainsManaged` 退役**（提案 Q1，2026-10-25）：原以 `¬ContainsManaged` 表达的前提（`shared` 载荷、全局 `static`、跨域错误载荷）一律改写为本表的 `Send` / `Sync` 条件——新规则下二者重合，且原谓词按字面漏掉 `handle` / `arena`。
 
 ### 5.2 `E0704` 跨域条款与 `static` 分流（裁定 4，L0）
 
-`E0704_CROSS_DOMAIN_SEND` 的触发条件统一为 **"跨 `JnGcHeapDomain` 传递不满足 `Send` 的数据"**，与上下文的*种类*无关——`ThreadPinned` A → `ThreadPinned` B 与 → `WorkStealing` 池同为跨域（S3-PATCH-1 第 4 条）。静态执行点：`spawn_parallel`（§2.3/§4）、通道 `send`、`complete_ok/complete_err`、错误汇聚点（§1.5）的形参/载荷约束。
+`E0704_CROSS_DOMAIN_SEND` 的触发条件统一为 **"跨 `JnGcHeapDomain` 传递不满足 `Send` 的数据"**，与上下文的*种类*无关——`ThreadPinned` A → `ThreadPinned` B 与 → `WorkStealing` 池同为跨域（S3-PATCH-1 第 4 条）。静态执行点：`SyncContext.spawn` / `WorkPool.spawn_parallel`（§2.3）、`FiberScope.spawn_parallel`（§4）、`Channel` 的 `send`、`complete_ok/complete_err`、错误汇聚点（§1.5）的形参/载荷约束。
 
 **模块级 `static` 按线程模型显式分流**（裁定 4）：
 
