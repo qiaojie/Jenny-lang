@@ -1,6 +1,7 @@
 // ============================================================================
 // 语言表面统一自检：node tests/surface/run_tests.ts
 // S3 起：专用映射语料、基线冻结、比较器反例；
+// S5 起：相对 post_s4 基线只允许补标注（compareAnnotationOnly）；
 // S4 起：迁移模式差分——全量导出对 pre-surface-unification 基线的差异恰好等于
 //   accepted_diffs.json（path 流非对称等价 = resolved AST 差分；ABI 串“`::` → `.`、码值重算”）；
 //   ABI 对照表 abi_strings.json 与当前导出一致；语法层正反例（S4 细化计划 §6 第 4 条）。
@@ -11,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import {
+  compareAnnotationOnly,
   compareSurface,
   countOutsideForms,
   exportFileSurface,
@@ -117,11 +119,13 @@ test("基线冻结：pre-surface-unification 基线逐字节不变", () => {
   assert.equal(sha, "b2b39bcaaaeaba8f8c0adea2808fe38e2918bc63d6e2ee998bf06efe28e2467c", "基线不得重生成（tag pre-surface-unification 版本）");
 });
 
-test("S4 迁移差分：差异恰好等于已确认清单；旧 `::` 路径无一落为字段链", () => {
+test("S4 迁移差分（pre-surface-unification → post_s4 快照）：差异恰好等于已确认清单；旧 `::` 路径无一落为字段链", () => {
   const accepted = (JSON.parse(readFileSync(ACCEPTED_PATH, "utf8")) as { accepted: { diff: string; reason: string }[] }).accepted;
   assert.ok(accepted.every((a) => a.reason.length > 0), "每条已确认差异必须附理由");
   const notes: MigrationNotes = { reclassified: [], unresolved: [] };
-  const diffs = compareSurface(baseline, exportCorpus(), notes);
+  // S4 落地后语料继续演进（S5 起），S4 的证据固定为两份冻结快照之间的差分
+  const postS4 = JSON.parse(readFileSync(join(repoRootDir, "compiler/tests/surface/baseline/post_s4.json"), "utf8")) as SurfaceExport;
+  const diffs = compareSurface(baseline, postS4, notes);
   assert.deepEqual(diffs, accepted.map((a) => a.diff), `与已确认清单不一致：\n${diffs.join("\n")}`);
   assert.ok(!diffs.some((d) => /\[path\]：L\d+ path\(([^)]*)\) ≠ L\d+ chain\(\1\)/.test(d)), "resolved AST 差分：旧 path 不得落为 chain");
   // 改判与不可解析单列（不算差异）：数量变化即需复核
@@ -159,6 +163,17 @@ test("compareSurface 迁移模式：旧 path 落为 chain 报差异；chain → 
   assert.equal(n2.reclassified.length, 1);
   assert.deepEqual(compareSurface(mk("path(x.y)", "m::E"), mk("unresolved(x.y)", "m.E"), n2), []);
   assert.equal(n2.unresolved.length, 1);
+});
+
+// ---- S5：相对 S4 后基线只允许补标注 ------------------------------------------
+test("S5 补标注差分：post_s4 基线冻结；差异恰好等于 accepted_diffs_s5.json；补标注 23 处", () => {
+  const path = join(repoRootDir, "compiler/tests/surface/baseline/post_s4.json");
+  assert.equal(createHash("sha256").update(readFileSync(path)).digest("hex"), "5fff750db4289322d341182397172b9f7a6cb0273d9e5f5393d7b0a9ed3d387e", "post_s4 基线不得重生成（tag surface-s4 内容）");
+  const accepted = (JSON.parse(readFileSync(join(repoRootDir, "compiler/tests/surface/accepted_diffs_s5.json"), "utf8")) as { accepted: { diff: string; reason: string }[] }).accepted;
+  assert.ok(accepted.every((a) => a.reason.length > 0));
+  const r = compareAnnotationOnly(JSON.parse(readFileSync(path, "utf8")) as SurfaceExport, exportCorpus());
+  assert.deepEqual(r.diffs, accepted.map((a) => a.diff), r.diffs.join("\n"));
+  assert.equal(r.annotated, 23);
 });
 
 // ---- 语法层正反例（S4 细化计划 §6 第 4 条） -----------------------------------

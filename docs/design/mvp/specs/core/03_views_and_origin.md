@@ -20,7 +20,7 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn
 
 视图是**非拥有的栈绑定借用投影**：零堆分配、零 RC、生命周期严格小于源。
 
-**闭包谓词两分（2026-10-22 F5 修订）**：(a) **类型层**——`fn(A)->B` 一律视为可能含借用捕获，`IsView` 为真：「是否含借用捕获」是值属性，接收方从类型分不出，故谓词保守取真；**零捕获豁免只在构造点判定**（捕获清单为空的闭包值在构造点可静态确证无借用，可直接 `return`/存入）；(b) **参数层**——任何 `fn(A)->B` 形参只覆盖本次调用：被调方不得 `return` 之、不得存入堆/容器/更长寿绑定（违者在被调方报 `E0205`/`E0203`）。
+**闭包谓词两分（2026-10-22 F5 修订）**：(a) **类型层**——`fn(A)->B` 一律视为可能含借用捕获，`IsView` 为真：「是否含借用捕获」是值属性，接收方从类型分不出，故谓词保守取真；**零捕获豁免只在构造点判定**（捕获清单为空的闭包值在构造点可静态确证无借用，可直接 `return`/存入）；(b) **参数层**——任何 `fn(A)->B` 形参只覆盖本次调用：被调方不得 `return` 之、不得存入堆/容器/更长寿绑定（违者在被调方报 `E0205`/`E0203`）。**唯一受控例外**（2026-10-25 表面统一 S5，S1 推演 S-1 / S-2）：`FiberScope.spawn_local` 可把栈闭包保存到所属 `fiber.scope` 调用的汇合点——前提是实参为闭包字面量（环境移入作用域持有的子任务帧）、子任务全部捕获项的 Origin 位于 `fiber.scope` 调用之外，借用持续到汇合点；规则与安全论证见 [next/02 §4](../../../next/specs/02_concurrency_and_fiber.md)。
 
 ### 1.2 结构体视图传染（自动推导，零标注）
 
@@ -91,13 +91,13 @@ $$\begin{aligned}
 ```jenny
 // ✅ 正例 1：单源直通
 fn slice_of(s: str, start: i64, len: i64) -> str ! StrError { ... }
-val head = slice_of(text, 0, 4)     // Origin(head) = {text}
+val head: str = slice_of(text, 0, 4)?   // Origin(head) = {text}
 
 // ❌ 反例 1：多源联合下的临时对象绑架（已知保守误拒，fix_recipe 引导拆行）
-val r = pick(a, make_temp())        // 拒：Origin(r) ∋ Temp_stmt
+val r: str = pick(a, make_temp())        // 拒：Origin(r) ∋ Temp_stmt
 
 // ❌ 反例 2：视图活跃期内修改源（E0202）
-val s = v.as_slice()
+val s: []Elem = v.as_slice()
 v.push(own e)                       // 拒：v 被 s 冻结
 print(s[0])
 
@@ -106,7 +106,7 @@ val boxed = new heap HeaderView { ... }     // 拒：视图禁堆驻留
 
 // ❌ 反例 4：返回局部源视图（E0207）
 fn bad() -> str {
-    val local = String.from_str(...)
+    val local: String = String.from_str(...)
     return local.as_str()           // 拒：Origin ⊆ Locals(f)
 }
 
@@ -121,11 +121,11 @@ fn make_inc() -> fn(i64) -> i64 {
 }
 
 // ❌ 反例 6：路径级冻结（E0202，F8 扩展）
-val sv = box.ptr.as_str()                    // Origin(sv) = {box}
+val sv: str = box.ptr.as_str()                    // Origin(sv) = {box}
 box.ptr = null                               // 拒：根之下覆盖视图所指向存储
 
 // ❌ 反例 7：字段覆写冻结（E0202，F8）
-val nv = box.name.as_str()
+val nv: str = box.name.as_str()
 box.name = String.from_str("x")              // 拒：覆写三步只保证旧值安全析构，不解冻结
 
 // ❌ 反例 8：模式绑定存活期改写宿主（E0202，F8）
@@ -135,7 +135,7 @@ match pkt {
 
 // ✅ 正例 6：视图与源同点死亡（F8 出口时序）
 fn last_char(s: String) -> char {
-    val v = s.as_str()
+    val v: str = s.as_str()
     return v[v.len - 1]                      // 出口先结束 v 的 Live，再析构 s——合法
 }
 ```

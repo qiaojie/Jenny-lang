@@ -234,6 +234,8 @@ shared U 合法要求：
 
 ### 5.2 嵌套示例的地位
 
+> **已由 [`new` 提案](./new_expression_proposal.md) 取代**（2026-10-24 拍板，2026-10-25 表面统一 S4 / S5 落地）：分配字面量、工厂函数表与“必须支持 `handle gc T`”的表述不再有效，见该提案 §2 / §5 / §9。
+
 - `heap gc T`：原生堆盒子中存放托管引用。**不是普通合法示例**；其复合值 GC 追踪依赖 next/03 dry-run F-1 等问题修复，修复前保持 🔬。
 - `gc heap T`：托管对象持有原生独占指针；托管对象回收时必须经 finalizer 释放内部原生对象。
 - `shared heap T`：跨线程 Shared 单元持有原生独占指针；只有 `Send(heap T)` 且 `¬ContainsManaged(heap T)` 时才可能合法，内层独占值不能经共享别名随意 `own` 移出。
@@ -267,6 +269,8 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 
 ### 6.2 值构造与表达式
 
+> **已由 [`new` 提案](./new_expression_proposal.md) 取代**（2026-10-24 拍板，2026-10-25 表面统一 S4 / S5 落地）：分配字面量、工厂函数表与“必须支持 `handle gc T`”的表述不再有效，见该提案 §2 / §5 / §9。
+
 类型与值构造必须使用同一域词：
 
 - `*T{...}` → `heap T{...}`；
@@ -276,6 +280,8 @@ next/00 的 `TypeExpr = BaseType ["?"]` 必须改成能表达上述嵌套的递�
 - next/06 的 `^Node.from(...)` / `*Node.from(...)` 跨域迁移候选必须先定新表面，不能假定 `gc Node.from(...)` 已自动合法。
 
 ### 6.3 关联工厂函数与模块命名空间
+
+> **已由 [`new` 提案](./new_expression_proposal.md) 取代**（2026-10-24 拍板，2026-10-25 表面统一 S4 / S5 落地）：分配字面量、工厂函数表与“必须支持 `handle gc T`”的表述不再有效，见该提案 §2 / §5 / §9。
 
 `handle T` / `shared T` 不再是 `TypePath`，原有 `Handle<T>.alloc`、`Shared.new/new_atomic/lock_pair` 不能直接照搬。
 

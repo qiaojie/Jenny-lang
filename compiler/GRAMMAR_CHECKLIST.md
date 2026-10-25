@@ -1,7 +1,7 @@
 # GRAMMAR_CHECKLIST —— 语法特性实现清单
 
 > **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成；
-> 真值源：`docs/design/next/specs/00_syntax_and_control_flow.md`（sha256 前 12 位: 5d0cf2484c7e）。
+> 真值源：`docs/design/next/specs/00_syntax_and_control_flow.md`（sha256 前 12 位: 51a4f167cb1e）。
 > 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`。
 
 - 产生式总数：**124**（附录 A 全量）

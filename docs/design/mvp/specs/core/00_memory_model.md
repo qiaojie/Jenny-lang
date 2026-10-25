@@ -15,7 +15,7 @@ Jenny 的全部数据居住在**六个存储域**与一类**池化子结构**中
 | 域 | 语法/形态 | 分配者 | 死亡触发 | 活性追踪 | 线程亲和 | Tier |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **栈**（Stack） | `val`/`var` 绑定、函数帧；栈动态分配 `new stack [n]T { fill: v }` → `[]T`（vNext：alloca 替代物，返回 `Origin = {LocalFrame}` 栈视图——**零新类型构造器**，单对象用 `var`，动态尺寸用切片） | 进入词法作用域 | **词法出口**（LIFO 级联析构；动态分配帧返回时 `restore` 批量回拨） | σ 状态机（编译期，零运行期成本） | 帧私有，天然 `!Send`（借用可跨线程传址，受 Send 规则约束） | 【MVP】；栈动态分配【vNext】（专卷草案 next/07） |
-| **原生独占堆**（Native Heap） | `heap T`、`heap? T` | 分配字面量 `new heap T{...}`（`jn_alloc_box`） | **唯一所有者死亡**（出口析构 / `own` 消费 / `drop p`） | σ 状态机 + 位置级立法（core/02 §3.3） | 随所有者；`Send` 按结构归纳 | 【MVP】 |
+| **原生独占堆**（Native Heap） | `heap T`、`heap? T` | `new heap T { … }`（`jn_alloc_box`） | **唯一所有者死亡**（出口析构 / `own` 消费 / `drop p`） | σ 状态机 + 位置级立法（core/02 §3.3） | 随所有者；`Send` 按结构归纳 | 【MVP】 |
 | **Arena**（显式，`BumpArena`） | `arena T`（**16B 胖指针** `{ctrl, obj}`，自描述借用；记号更名自 `*in(arena) T`，命名提案 P1 局部先行落地，2026-10-24 随提案拍板追认） | 显式 `BumpArena` 分配（`new arena(mut a) T{...}`） | **域销毁**：`BumpArena` 值析构（`reset()` 已移除——第五轮第 18 条，复用 = 销毁 + 重绑定新值），`cleanup_head` 逆序跑析构链；对象无个体析构权 | **单所有者 + 批量借用，运行期校验**（2026-10-23 第三轮）：控制块堆置地址稳定，解引用读存活标志，失效即 abort 级 panic；变异走域级借用计数（RefCell 式粗粒度）；静态 Origin 分析降级为**检查消除优化**（🔬 待实测）；非空拥有字段同寿（宿主活 = arena 活——第五轮第 19 条） | 域私有 `!Send` | 【vNext】（专卷草案 next/04；附录 B 第 3 条） |
 | **托管堆**（Managed Heap） | `gc T`、`gc? T`、`gc(weak) T` | `new gc T{...}` 分配于 `JnGcHeapDomain` 域（Immix vNext，非移动） | 双通道：**root_rc 归零 / 单父树级联当场释放**（热路径免 GC）；`HEAP_SHARED` 不可达对象由 mark-sweep 回收 | 对象头 `root_rc` + 影子帧根枚举 + 四类复合根登记；`weak` 侧表 ABA | **域 `!Send`**——对象与引用不得跨线程 | 【vNext】 |
 | **外来内存**（Foreign / FFI） | `raw T`（C 裸指针；定名已拍板——命名统一提案；🔬 可空表示待拍板） | 外部（C `malloc` / 第三方库 / OS API） | **外部约定**（Jenny 从不自动释放外来内存） | 无——用户担保区（§2.3） | 外部约定 | 【deferred】（白盒桥接 `E0505`/`E0510` 条文骨架见 surface/02；`CStr` 溯源见 core/03 附录 A；细则随 FFI 专章回归，附录 B 第 5 条） |
@@ -25,10 +25,11 @@ Jenny 的全部数据居住在**六个存储域**与一类**池化子结构**中
 **裁决要点**：
 
 1. **无全局共享可变堆**：MVP 的原生堆与 vNext 的托管域都不承担"默认跨线程共享"职责；跨线程共享只有一条通道（§7 `shared(mode) T`）。
-2. **死亡确定性谱系**：词法确定性（栈/`heap T`/Arena）→ 计数当场性（`String` RC、`gc T` root_rc、单父树级联）→ 可达性回收（`HEAP_SHARED` mark-sweep）→ 显式失效（`Handle.release`）。越靠右越晚确定，成本与灵活性递增——Jenny 的默认在谱系最左端，右移一律显式 opt-in。
+2. **死亡确定性谱系**：词法确定性（栈/`heap T`/Arena）→ 计数当场性（`String` RC、`gc T` root_rc、单父树级联）→ 可达性回收（`HEAP_SHARED` mark-sweep）→ 显式失效（`h.invalidate()`）。越靠右越晚确定，成本与灵活性递增——Jenny 的默认在谱系最左端，右移一律显式 opt-in。
 3. **原生错误链是原生堆对象图**：parent 链 `ErrorNode`（core/04 §2.4）是原生堆独占树，不依赖任何 GC 机制。
 4. **外来内存零元数据前提**：`raw T` 无对象头（半径限制 c，附录 B 第 4 条），Jenny 的三条元数据通道（对象头/域级侧表/编译期槽位）对其一律不适用——无计数、无析构、无活性追踪，活性与释放时机由外部约定担保；诊断构建如需追踪只能走**地址键侧表** opt-in，且必须与正常对象头方案解耦。
 5. **Arena 语义分裂与栈动态分配（2026-10-23 前两轮拍板）**：原"Arena 双轨"概念解散——**栈动态分配**（原 `*in(local) T`）蒸发为零新类型的栈分配形态（`[]T` 栈视图；2026-10-24 定名为 `new stack [n]T { fill: v }`，`new` 提案 §4.1；逃逸安全由 core/03 既有公理全覆盖；专卷草案 next/07）；**显式 arena**（`arena T`）= 单所有者批量借用域。配套：E0203 从"位置禁令"精化为"寿命比较禁令"（§4.1 铁律 1）；`arena T` 记号为命名提案 P1 局部先行（2026-10-24 随提案拍板追认）。**第三轮（同日）：自引用结构困境的运行期解**——静态溯源难以表达"struct 拥有 arena 且字段持其借用"（IsView 传染误杀自包含 struct、Origin 根坍缩冻结过度），裁定 `arena T` 为 **16B 运行期校验胖指针** `{ctrl, obj}`：离开 `IsView` 家族、自引用模式零标注合法、变异互斥走控制块域级借用计数；静态 Origin 分析降级为检查消除优化。分档定位：**Handle = 细粒度个体失效（gen + 槽位复用），arena = 粗粒度批量失效（域销毁翻标志位）**，两者互补。**第四轮（同日）**：静态标注 = 检查消除优化通道（三级溯源体系 L0 推导 / L1 `from` / L2 字段锚定，next/04 §4.3–§4.6；verified-not-trusted，虚假标注 = 编译错误）。**第五轮（同日）**：`reset()` API 移除（第 18 条：域唯一死亡触发 = `BumpArena` 值析构，复用 = 销毁 + 重绑定）；非空拥有字段同寿（第 19 条：`BumpArena` 作 struct 非空拥有字段则宿主活 = arena 活）。**第六轮（2026-10-24）**：品牌参数与瘦指针拍板落地（next/04 第 20–26 条）——品牌 = token 式类型染色 `BumpArena<'a>`（`<'a>` 为品牌染色位受控例外、非生命周期参数；每求值新鲜铸造 + 调用级实例化；宿主 arena 字段写一次三件套）；品牌字段瘦存储 8B、边界 ABI 恒 16B；标注家族分工 = arena 场景品牌 / 视图场景 `from`（core/03 §3.3 deferred 维持）。
+6. **创建与释放写法统一**（2026-10-24 拍板，2026-10-25 表面统一 S4 / S5 落地）：显式存储域对象的创建一律写 `new <类型头> <值>`，类型头与类型标注同形——`new heap T { … }`、`new gc T { … }`、`new shared(mode) own v`、`new handle own v`、`new arena(mut a) T { … }`、`new stack [n]T { fill: v }`，运行期选项写 `new(level: n) …`；值类型自己的构造（`Vec.new()`、`String.from_str(s)`、`BumpArena.new(cap)`）不归 `new`。提前释放一律写语句 `drop x`（= 提前执行作用域出口动作，后果由类型决定）；句柄失效写 `h.invalidate()`。规则见 [core/02 §2.2.1 / §3.4](./02_ownership_and_borrowing.md)，构造器组合矩阵见 [next/00 §1.7.1](../../../next/specs/00_syntax_and_control_flow.md)。
 
 ## 2. 统一对象生命周期
 
@@ -95,17 +96,17 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 
 ### 4.1 合法引用矩阵【MVP + vNext】
 
-「谁可以持有谁」按引用者 × 被引用者裁定；✅ = 合法，❌ = 编译错误，🔬 = 规则存在但推演已发现缺口（附录 B）：
+「谁可以持有谁」按引用者 × 被引用者裁定；✅ = 合法，❌ = 编译错误，⚠️ = 合法但须申明，🔬 = 规则存在但推演已发现缺口或尚未推演（附录 B）。本矩阵管的是**经字段 / 容器组合**的持有关系；构造器之间的**直接嵌套**（`heap heap T`、`handle gc T` 等）一律禁止，组合矩阵见 [next/00 §1.7.1](../../../next/specs/00_syntax_and_control_flow.md)（2026-10-25 表面统一 S5 补 `arena` / `shared` / `borrow` 三列，只填各专卷已有规则可直接导出的格，其余 🔬）：
 
-| 引用者 ↓ 持有 → | 栈值 `T` | `heap U` | `String`/`Vec` | 视图 | `gc U`（vNext） | `handle T`（vNext） |
-| :--- | :-: | :-: | :-: | :-: | :-: | :-: |
-| 栈绑定 | ✅ | ✅ | ✅ | ✅（同帧，视图栈绑定） | ✅（GcTrace 复合根登记）🔬 | ✅ |
-| 原生堆对象 `heap T` 字段 | ✅ | ✅（原生对象图，core/02 §3.3 立法） | ✅ | ❌（`E0203`） | 🔬（复合值入原生堆 = 03 卷推演 F-1） | ✅ |
-| `gc T` 对象字段（vNext） | ✅ | ✅（8B 裸指针穿透，GC 追踪经 MarkStack） | ✅（GcTrace 容器穿透） | ❌（`E0215`/`E0203`） | ✅（堆内边，写屏障维护 `HEAP_STATE`） | ✅ |
-| Arena 对象字段（vNext） | ✅ | ✅ | ✅ | ✅（**同域豁免**，2026-10-23：`Origin = {arena}` 的引用可入同一 arena 对象——arena 内互指即 AST/IR 图；跨域仍 ❌。注：`arena T` 第三轮起转运行期胖指针轨道，不经本列） | ✅（`gc_trace_head` 追踪链） | ✅ |
-| `static` | 仅常量 | ❌（非常量独占资源禁全局） | 仅常量 | ❌ | ❌（域对象禁全局根，`@tls` 例外） | ❌ |
-| `@tls static`（vNext） | ✅ | ✅ | ✅ | ❌ | ✅（槽位 `root_rc` 置 `IMMORTAL`） | ✅ |
-| 错误载荷（vNext） | 标量 ≤8B / `heap T` / `heap ErrorNode` | ✅ | ❌（`String` 16B，`E0217`） | ❌（`E0203`，冒泡后悬垂） | ✅（`GcTrace` 复合根登记，I2） | ✅ |
+| 引用者 ↓ 持有 → | 栈值 `T` | `heap U` | `String`/`Vec` | 视图 | `gc U`（vNext） | `handle T`（vNext） | `arena T`（vNext） | `shared(mode) T`（vNext） | guard `borrow T`（vNext） |
+| :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| 栈绑定 | ✅ | ✅ | ✅ | ✅（同帧，视图栈绑定） | ✅（GcTrace 复合根登记）🔬 | ✅ | ✅（TrivialCopy 胖指针，next/04 §6） | ✅ | ✅ |
+| 原生堆对象 `heap T` 字段 | ✅ | ✅（原生对象图，core/02 §3.3 立法） | ✅ | ❌（`E0203`） | 🔬（复合值入原生堆 = 03 卷推演 F-1） | ✅ | ✅（自由存入，解引用运行期校验） | 🔬（`Send` 前提见 next/02 §5.1） | ⚠️ 逃逸警告 + `@safe` 申明（next/05 §5.2） |
+| `gc T` 对象字段（vNext） | ✅ | ✅（8B 裸指针穿透，GC 追踪经 MarkStack） | ✅（GcTrace 容器穿透） | ❌（`E0215`/`E0203`） | ✅（堆内边，写屏障维护 `HEAP_STATE`） | ✅ | ✅ | 🔬 | ⚠️ 同左 |
+| Arena 对象字段（vNext） | ✅ | ✅ | ✅ | ✅（**同域豁免**，2026-10-23：`Origin = {arena}` 的引用可入同一 arena 对象——arena 内互指即 AST/IR 图；跨域仍 ❌。注：`arena T` 第三轮起转运行期胖指针轨道，不经本列） | ✅（`gc_trace_head` 追踪链） | ✅ | ✅ | 🔬 | ⚠️ 同左 |
+| `static` | 仅常量 | ❌（非常量独占资源禁全局） | 仅常量 | ❌ | ❌（域对象禁全局根，`@tls` 例外） | ❌ | ❌（域私有，next/04 §7） | ✅（全局 `static` 限常量或 `shared(mode) T`，next/02 §2.1） | ❌ |
+| `@tls static`（vNext） | ✅ | ✅ | ✅ | ❌ | ✅（槽位 `root_rc` 置 `IMMORTAL`） | ✅ | ❌（next/04 §7） | 🔬 | ❌ |
+| 错误载荷（vNext） | 标量 ≤8B / `heap T` / `heap ErrorNode` | ✅ | ❌（`String` 16B，`E0217`） | ❌（`E0203`，冒泡后悬垂） | ✅（`GcTrace` 复合根登记，I2） | ✅ | ❌（16B > Tier-1 8B，`E0217`） | 🔬 | ❌ |
 
 **铁律**：
 

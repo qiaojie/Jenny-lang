@@ -421,3 +421,60 @@ export function compareSurface(baseline: SurfaceExport, current: SurfaceExport, 
   for (const f of cur.keys()) out.push(`${f}：基线中没有该文件`);
   return out;
 }
+
+/**
+ * 补标注差分（表面统一 S5）：相对 S4 后基线只允许补类型标注——decl 流 `val x` → `val x: T`、
+ * type 流在原序列中插入项（标注本身的类型位点）；path / new / drop 流、诊断数、ABI 串、
+ * 围栏外盘点逐项相等。返回差异清单与补标注计数。
+ */
+export function compareAnnotationOnly(baseline: SurfaceExport, current: SurfaceExport): { diffs: string[]; annotated: number } {
+  const diffs: string[] = [];
+  let annotated = 0;
+  const cur = new Map(current.files.map((f) => [f.file, f]));
+  for (const bf of baseline.files) {
+    const cf = cur.get(bf.file);
+    if (cf === undefined) {
+      diffs.push(`${bf.file}：当前导出缺少该文件`);
+      continue;
+    }
+    cur.delete(bf.file);
+    if (bf.segments.length !== cf.segments.length) {
+      diffs.push(`${bf.file}：段数 ${bf.segments.length} → ${cf.segments.length}`);
+    } else {
+      bf.segments.forEach((bs, i) => {
+        const cs = cf.segments[i];
+        const at = `${bf.file}#${bs.index}`;
+        if (bs.diagnostics !== cs.diagnostics) diffs.push(`${at}：诊断数 ${bs.diagnostics} → ${cs.diagnostics}`);
+        for (const s of ["path", "new", "drop"] as const) {
+          const b = bs.streams[s].map((x) => x.term).join(" | ");
+          const c = cs.streams[s].map((x) => x.term).join(" | ");
+          if (b !== c) diffs.push(`${at}[${s}]：流不等`);
+        }
+        const bd = bs.streams.decl;
+        const cd = cs.streams.decl;
+        if (bd.length !== cd.length) diffs.push(`${at}[decl]：绑定数 ${bd.length} → ${cd.length}`);
+        else {
+          bd.forEach((b, j) => {
+            if (b.term === cd[j].term) return;
+            if (`${b.term}: T` === cd[j].term) annotated++;
+            else diffs.push(`${at}[decl]：L${b.line} ${b.term} ≠ L${cd[j].line} ${cd[j].term}`);
+          });
+        }
+        // type 流：基线须是当前序列的子序列（只许插入）
+        let k = 0;
+        for (const t of cs.streams.type) if (k < bs.streams.type.length && t.term === bs.streams.type[k].term) k++;
+        if (k !== bs.streams.type.length) diffs.push(`${at}[type]：基线项 L${bs.streams.type[k].line} ${bs.streams.type[k].term} 在当前序列中缺失或乱序`);
+      });
+    }
+    const ba = bf.abi.map((a) => `${a.key}=${a.code}`).join(" ");
+    const ca = cf.abi.map((a) => `${a.key}=${a.code}`).join(" ");
+    if (ba !== ca) diffs.push(`${bf.file}[abi]：${ba} ≠ ${ca}`);
+    for (const k of new Set([...Object.keys(bf.outside), ...Object.keys(cf.outside)])) {
+      const b = bf.outside[k] ?? 0;
+      const c = cf.outside[k] ?? 0;
+      if (b !== c) diffs.push(`${bf.file}[outside]：${k} ${b} → ${c}`);
+    }
+  }
+  for (const f of cur.keys()) diffs.push(`${f}：基线中没有该文件`);
+  return { diffs, annotated };
+}

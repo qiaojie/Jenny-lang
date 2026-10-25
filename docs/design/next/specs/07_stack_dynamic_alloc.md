@@ -49,11 +49,17 @@ fn process_request(req: Request) -> Response ! ProcessError {
 
 > **本节验证状态**：契约骨架按拍板裁定新写；定名、错误通道、元素初始化语义 🔬（附录第 1/3 条）。
 
-1. **形态**：`new` 表达式的 `stack` 类型头（编译器内建，非库函数）；元素类型 `T`、元素数 `n: i64`、填充值 `v`；结果返回 `[]T`（16B `{ptr, len}` 栈视图，`IsView` 为真）；
+1. **形态**：`new` 表达式的 `stack` 类型头（编译器内建，非库函数）；元素类型 `T`、元素数 `n: i64`、填充值 `v`；结果为 `[]T`（16B `{ptr, len}` 栈视图，`IsView` 为真）；
 2. **Origin**：$\text{Origin}(\texttt{new stack [n]T}\{\dots\}) = \{\texttt{LocalFrame}\}$——与帧内任何临时对象同源同律，core/03 全部视图公理直接适用；
 3. **前置条件**：`n >= 0`；累计分配不得超过帧容量预算（数值 🔬，附录第 2 条）；
 4. **错误通道 🔬（附录第 3 条）**：超帧预算时的处置形态未定——候选：(a) 运行期 panic（abort 级，对齐"预算即硬约束"）；(b) 签名错误通道（`-> []T ! StackAllocError`，传染全部调用方）；(c) 编译期容量承诺 + 溢出静态拒绝（要求 `n` 上界可静态估）。拍板前本卷不写死；
-5. **元素初始化语义 🔬（附录第 3 条并案）**：零初始化位模式 vs `T.default()` 逐元素初始化——与 `NeedsDrop` 析构织入义务（§3.2）联动裁定；
+5. **元素与填充**（2026-10-25 表面统一 S5，[`new` 提案](../../../plan/new_expression_proposal.md) §4.1；附录第 3 条后半、第 4 条关闭）：
+   - 唯一合法操作数是 `[n]T { fill: v }`，填充值 `v` **必写**，按位复制到每个元素；结果 `[]T`（切片视图，不是 `[n]T`）；
+   - 元素限定 **`TrivialCopy(T) ∧ ¬IsView(T)`**：元素不得需要析构，也不得是视图或含视图的聚合。理由：视图元素按位复制后结果 Origin 只写 `{LocalFrame}` 会丢失 `fill` 的视图源，`drop s` 后仍可经元素访问已释放的 `s`（UAF）；scratch 缓冲用不到视图元素；
+   - **求值次序**：`n` 求值一次，再求值 `v` 一次，然后检查 `n >= 0`，再按位填充；
+   - **诊断**：非数组操作数（`new stack Packet { … }`、`new stack i64 { 1 }`）或逐元素列表（`new stack [n]u8 { 1, 2 }`）报 `E0309_NEW_STACK_REQUIRES_FILL_ARRAY`（单对象用 `val` / `var`）；元素需要析构或含视图报 `E0310_NEW_STACK_ELEMENT_NOT_PLAIN`；长度为编译期常量（`new stack [256]u8 { fill: 0 }`）报警告 `W0303_NEW_STACK_CONSTANT_LENGTH`，改写 `var buf = [256]u8 { fill: 0 }`；
+   - **动态长度只在此处允许**：其他位置的 `[N]T` 构造要求编译期常量长度（[core/01 §2.1](../../mvp/specs/core/01_types.md)）；
+   - `drop s`（`s` 为 `new stack` 产出的切片）报 `E0221`：视图不拥有内存，栈数组在帧出口自动回拨，不能提前释放；
 6. **变异纪律**：返回切片的可写性走普通借用纪律（`var scratch` / `mut` 传参独占可写），与 arena 借用纪律同构（[`./04_arena.md`](./04_arena.md) §4.2）。
 
 ---
@@ -68,7 +74,9 @@ fn process_request(req: Request) -> Response ! ProcessError {
 2. **入口织入**：编译器检测到函数体含 `new stack` 时，函数入口织入 `__mark = jn_local_arena_save()`；
 3. **出口织入**：全部退出边（`return` / `?` / 分支汇合）织入 `jn_local_arena_restore(__mark)`——O(1) 整帧回拨，0 逐对象指令；子函数各自织入嵌套 `__mark_child`，返回时回拨，不破坏父帧水位（LIFO 天然嵌套）。
 
-### 3.2 `NeedsDrop` 元素的逐元素析构 🔬
+### 3.2 `NeedsDrop` 元素的逐元素析构（2026-10-25 关闭：元素已限定 `TrivialCopy`）
+
+> **关闭说明**（2026-10-25 表面统一 S5）：§2 第 5 条把元素限定为 `TrivialCopy ∧ ¬IsView`，`NeedsDrop` 元素不再可能，下文的织入义务讨论仅作史证；帧出口恒为零析构指令。
 
 `TrivialCopy(T)`（如 `[]u8` scratch）出口零析构指令。`NeedsDrop(T)`（如 `new stack [n]String { fill: s }`）时，帧出口须在 `restore` 之前对 `[0..len)` 元素**逆序逐元素织入析构**——但 `len` 是运行期值，织入形态（运行期回 loop vs 逐 `new stack` 位点登记清理节点）为 🔬（附录第 4 条）。拍板前的规范口径：**允许 `NeedsDrop` 元素类型，析构义务存在，机制待定**。
 
@@ -118,6 +126,6 @@ fn process_request(req: Request) -> Response ! ProcessError {
 | :---: | :--- | :--- |
 | 1 | §2 / 页首 | ~~**定名与命名空间**~~ **已关闭（2026-10-24 `new` 提案拍板，2026-10-25 S4 落地）**：写作 `new stack [n]T { fill: v }`，`stack` 为 `new` 的类型头；旧候选 `stack.alloc<T>(n)`（intrinsic vs `std` 库函数之争）随之消解 |
 | 2 | §2.3 | **帧容量预算数值**：`local_arena` 虚拟预留大小（旧卷 64MB 仅为史证）、按需提交粒度、单帧/帧链预算上限——目标值待实测，指向 core/00 附录 B 第 3 条 |
-| 3 | §2.4/§2.5 | **超帧预算错误通道形态 + 元素初始化语义**：panic vs 签名错误通道 vs 编译期容量承诺（§2 候选 (a)/(b)/(c)）；零初始化 vs 逐元素默认值初始化，与第 4 条联动裁定，指向 core/00 附录 B 第 3 条 |
-| 4 | §3.2 | **`NeedsDrop` 元素帧出口逆序逐元素析构的织入义务**：运行期回 loop 形态（`len` 动态）vs 分配点登记清理节点；与 `?` 出口、循环折叠出边的汇合织入完备性，指向 core/00 附录 B 第 3 条 |
+| 3 | §2.4/§2.5 | **超帧预算错误通道形态**：panic vs 签名错误通道 vs 编译期容量承诺（§2 候选 (a)/(b)/(c)），指向 core/00 附录 B 第 3 条。（后半“元素初始化语义”已于 2026-10-25 关闭：填充值必写，§2 第 5 条） |
+| 4 | §3.2 | ~~**`NeedsDrop` 元素帧出口逆序逐元素析构的织入义务**~~ **已关闭（2026-10-25）**：元素限定 `TrivialCopy ∧ ¬IsView`，`NeedsDrop` 元素不再可能 |
 | 5 | §5.1 | **与异步帧的交互（跨 `.await`）**：论证已写明（§5.1：`E0203` 寿命比较 + 帧绑定性 + TLS 水位失效三重拒绝），待下一轮 dry-run 构造对抗场景（挂起点跨 alloc、纤程迁移后恢复访问）核验静态拦截无漏，指向 core/00 附录 B 第 3 条 |

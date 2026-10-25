@@ -130,13 +130,19 @@ pub fn parse_expr(mut arena: BumpArena, src: str) -> arena AstNode ! ParseError 
 }
 
 fn compile_unit(src: str) -> i64 ! ParseError {
-    var arena = BumpArena.new(4096)          // 句柄 = 域内存唯一所有者
-    val root = parse_expr(mut arena, src)?
+    var arena: BumpArena = BumpArena.new(4096)   // 句柄 = 域内存唯一所有者
+    val root: arena AstNode = parse_expr(mut arena, src)?
     return count_nodes(root)                 // 只读共享：自由拷贝传参
 } // arena 词法作用域结束：存活标志即时失效 → 三步析构序（§2）
 ```
 
 **API 形态（附录第 4 条，已关闭）**：写作 `new arena(mut a) T { ... }`（[`new` 提案](../../../plan/new_expression_proposal.md) §3.3，2026-10-24 拍板、2026-10-25 S4 落地）：arena 参数只接受命名绑定并显式写 `mut`（分配推进 bump 游标），品牌来自该 `BumpArena` 实例。原候选方法形态 `arena.alloc(T{...})` 仅作史证。
+
+**结果类型与可见性**（2026-10-25 表面统一 S5，[`new` 提案](../../../plan/new_expression_proposal.md) §3.3）：
+- `new arena(mut a) V` 的结果类型**只由 `a` 的类型决定**：`a: BumpArena<'a>` → `arena('a) V`；`a: BumpArena` → 16B 胖指针 `arena V`。目标位置只做 branded → unbranded 展宽等既有转换，不参与结果类型判定；
+- 品牌来自该 `BumpArena` **实例**（§0.1 第 21 条 F-01：每次求值新鲜铸造；第 23 条：参数 `mut a: BumpArena<'a>` 在调用处实例化），不是本次 `new` 新铸；
+- 品牌化结果**必须标注**：`val x: arena('a) Node = new arena(mut a) Node { kind: 1 }`——`'a` 只出现在 `a` 的声明处，不在本行（声明处类型可见，[next/00 §2.1](./00_syntax_and_control_flow.md)）；不带品牌的 `val x = new arena(mut a) Node { … }`（`a: BumpArena`）可免标注；
+- 求值次序：类型头参数 `a` 先于操作数，各求值一次；arena 参数只接受命名绑定，临时值（`new arena(mut BumpArena.new(4096)) …`）被文法拒绝。
 
 ---
 
@@ -144,7 +150,7 @@ fn compile_unit(src: str) -> i64 ! ParseError {
 
 > **本节验证状态**：三步序逐字誊写自 next/03 §3.2 第 3 条（保留不动）；销毁前提按第三轮第 9/10 条重写（静态独占 → 存活标志即时失效）；**第五轮第 18 条落地**：`reset()` API 移除，域唯一死亡触发 = 值析构。
 
-**域销毁（Domain Destruction）**是 arena 域唯一的死亡触发（第五轮第 18 条）：`BumpArena` 值析构——词法作用域出口织入 `BumpArena_drop(&arena)`、显式 `drop`、或 `own` 移交终点（字段覆写/变量重绑定即旧值析构）。**`reset()` API 已从规范移除**——移除后 arena 生命期 = 其所有者生命期（词法可知），类型推导/消除分析大幅简化。
+**域销毁（Domain Destruction）**是 arena 域唯一的死亡触发（第五轮第 18 条）：`BumpArena` 值析构——词法作用域出口织入 `BumpArena_drop(&arena)`、显式 `drop arena`（语句，= 提前执行出口动作，[core/02 §3.4](../../mvp/specs/core/02_ownership_and_borrowing.md)）、或 `own` 移交终点（字段覆写/变量重绑定即旧值析构）。**`reset()` API 已从规范移除**——移除后 arena 生命期 = 其所有者生命期（词法可知），类型推导/消除分析大幅简化。
 
 **销毁前提（第三轮修订，第五轮重申）**：不再需要静态独占访问；销毁**第 0 步**翻控制块存活标志（`alive = false`，逻辑失效即时，§3.2），此后任何经胖指针的解引用触发 abort 级 panic（§4.1）。旧 `E0202_ARENA_INVALIDATION` 静态冻结条款废止（§0.3）。
 
@@ -311,9 +317,9 @@ pub struct Document {
 }
 
 pub fn parse_document(src: str) -> Document ! ParseError {
-    var arena = BumpArena.new(4096)
-    val root = parse_expr(mut arena, src)?
-    var index = HashMap.new()
+    var arena: BumpArena = BumpArena.new(4096)
+    val root: arena AstNode = parse_expr(mut arena, src)?
+    var index: HashMap<String, arena AstNode> = HashMap.new()
     index.insert(String.from("root"), root)   // TrivialCopy 16B：自由拷贝入容器
     return Document { arena: arena, root: root, index: index }  // own 移交句柄入字段，零标注
 }
@@ -342,9 +348,9 @@ pub struct Document {
 }
 
 pub fn parse_document(src: str) -> Document ! ParseError {
-    var arena = BumpArena<'a>.new(4096)   // 每求值铸造新鲜品牌 'a（第 21 条）
-    val root = parse_expr(mut arena, src)?
-    var index = HashMap.new()
+    var arena: BumpArena<'a> = BumpArena<'a>.new(4096)   // 每求值铸造新鲜品牌 'a（第 21 条）
+    val root: arena('a) Node = parse_expr(mut arena, src)?
+    var index: HashMap<String, arena('a) Node> = HashMap.new()
     index.insert(String.from("root"), root)
     return Document { arena: arena, root: root, index: index }  // own 移交句柄入字段，品牌跟随值
 }
@@ -618,7 +624,7 @@ Rust 社区 generativity branding（GhostCell 模式）的**窄化版**——品
 
 ```jenny
 // 局部变量直接染色——无需包 struct
-var arena = BumpArena<'a>.new()        // 每次求值铸造新鲜 'a（F-01 修复语义）
+var arena: BumpArena<'a> = BumpArena<'a>.new()   // 每次求值铸造新鲜 'a（F-01 修复语义）
 val p: arena('a) Node = new arena(mut arena) Node { ... }
 
 // struct 内：品牌作用域由 BumpArena<'a> 字段隐式张开（第六轮第 20 条拍板）

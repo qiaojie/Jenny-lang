@@ -11,7 +11,7 @@
 
 ## 0. 定位与术语
 
-本卷定义 Jenny 的并发执行模型：**`Fiber`（纤程）** 为轻量协作式并发单元，底层降级为无栈协程 Continuation 状态机；表层由 `std.fiber.task` 三件套（`SyncContext` 同步上下文 + `CompletionSender`/`CompletionFuture` 完成信源对 + `FiberScope` 结构化育儿所）驱动。目标：消灭孤儿协程泄漏、`ConfigureAwait(false)` 式死锁与异步因果栈丢失；跨线程数据竞争由 `Send`/`Sync` 类型域边界在编译期静态拦截（L0，不下沉为运行期检查）。
+本卷定义 Jenny 的并发执行模型：**`Fiber`（纤程）** 为轻量协作式并发单元，底层降级为无栈协程 Continuation 状态机；表层由 `std.fiber.task` 三件套（`SyncContext` 同步上下文 + `CompletionSender`/`CompletionFuture` 完成信源对 + `fiber.scope` 结构化作用域）驱动。目标：消灭孤儿协程泄漏、`ConfigureAwait(false)` 式死锁与异步因果栈丢失；跨线程数据竞争由 `Send`/`Sync` 类型域边界在编译期静态拦截（L0，不下沉为运行期检查）。
 
 **术语消歧（全卷适用）**：
 
@@ -30,7 +30,7 @@
 1. **异步性由函数种类承载**：声明异步函数使用关键字前缀 **`async fn`**；异步性**不进入 effect 集合**（裁定 1）。
    ```jenny
    async fn fetch(url: str) -> String ! NetError {
-       val resp = http.get(url).await?
+       val resp: Response = http.get(url).await?
        return resp.body
    }
    ```
@@ -55,6 +55,7 @@
 - **L2 实现目标（目标值，待实测）**：帧为可任意按值搬移的重定位结构体，全语言无需引入 `Pin` 类固定机制。旧卷"100% 位置无关、彻底消灭 `Pin`"的规范性承诺**降级为实现目标**，由下列静态规则保障其可达性，达成度以原型实测回填。
 - **可达性保障一：`E0712_FRAME_VIEW_ACROSS_AWAIT` 视图跨挂起点禁令（S3-PATCH-7 方案 a，L0）**。凡 $\text{Origin}(v)$ 含**帧驻留存储**（`0b10` SSO 态 `String`、局部定长数组 `[N]T`、>16B 值结构体局部）的视图 $v$，若 $\text{Live}(v)$ 跨越 `.await`，静态报错。判定的 `Origin`/`Live` 演算复用 [`../../mvp/specs/core/03_views_and_origin.md`](../../mvp/specs/core/03_views_and_origin.md) §2/§3.2，"挂起点"作为借用生命期边界并入 core/02 §4.6 借用绑定演算。
 - **可达性保障二：`async fn` 形参隐式取址禁令（S3-PATCH-7，L0）**。`async fn` 的 >16B 值形参与 `String` 形参一律**按值搬入被调方帧**，`mut x: T` 形参在被调方帧内建立独立副本并在返回时写回（语义等价于 core/02 §2.1 的原地修改借用，物理上不传调用方帧地址）；严禁被调子帧持有指向调用方帧内部的绝对地址。
+- **帧固定：持有活跃 `fiber.scope` 调用的帧不搬移（2026-10-25 S1 推演 S-2，用户裁定选 (a)，L0）**。`fiber.scope(...)` 的子任务可借用父帧局部，借用跨越父帧在 `fiber.scope(...).await` 处的挂起；为此运行时在该调用返回之前**不搬移**持有它的帧（运行时内部固定，不引入用户可见的 `Pin`），经 §4 结构化并发闭包例外校验的子任务捕获不受 `E0712` 约束。固定只需覆盖这一帧：保障二禁止 `async` 帧持有调用方帧内部地址，子任务可借用的源要么在该帧内、要么在帧外存储。本条使上文“帧可任意按值搬移”的 L2 目标对这类帧不成立；其余帧照旧，`E0712` 对其他跨 `.await` 视图照常适用。
 
 > 【改写脚注】原设计：旧 07 卷 §1.2.2 将"免 `Pin` 位置无关"作为规范性定理，论证依赖"语法禁止 `&x`"。／改写理由：S3-GAP-7 以三条现行规则下的合法反例（SSO 视图、定长数组切片、隐式取址 ABI）证伪该定理；裁定 5 将其降级为 L2 目标（措辞"目标值（待实测）"），规范只承诺语义与 ABI 稳定；可达性改由 E0712 与形参搬迁两条 L0 静态规则保障。注意：GC vNext 虽消除了 GC 搬迁，但**帧在队列槽位间按值搬移依然存在**（影子帧方案明确允许帧搬移、只重新注册帧地址），故 E0712 不可省略。
 
@@ -66,8 +67,9 @@
 2. **取消步进**（挂起中的帧收到 `ACTION_CANCEL`）：
    - (a) 先对当前状态的子任务槽**递归下达取消**（内层先于外层），并注销本帧在 `CompletionFuture` / 通道 / 锁等待队列中的全部登记（§3 的 CAS 注销协议）；
    - (b) 对当前状态所有 $\sigma(x) = \texttt{Alive}$ 的 `NeedsDrop` 局部按**声明逆序**析构，与普通作用域退出逐字一致；整个取消步进期间帧的影子槽**保持注册**（GC vNext 下根随帧存活，析构与摘根同点，旧"先摘根再析构"的 GC 窗口整类消除）；
+   - **(a′) 先等被等待的子帧终止**（2026-10-25 S1 推演 S-3）：当前挂起点等待的是子帧（被 `.await` 的 `async` 调用，含 `fiber.scope`）时，本帧在该子帧终止（`__state = -2`）之前**不进入 (b)**。`fiber.scope` 的帧收到取消时先取消全部子任务，待 `active_count == 0` 后再完成自身取消；之后父帧才析构被借用的局部。这段等待发生在同一个已写出的 `.await` 处，不是析构中的挂起；
    - (c) 全部析构完成后置 `__state = -2`、摘除影子槽注册、释放帧；
-3. **汇合阶段**：`FiberScope` 析构（§4）必须等待 `active_count == 0` 之后，父帧才允许继续析构那些被子任务借用的局部变量；取消帧的汇合本身定义为**可挂起的多步进过程**（异步析构），不产生隐式阻塞。
+3. **同步析构**（2026-10-25 表面统一 S5，取代原“汇合阶段 = `FiberScope` 异步析构”）：上述 (b) 的析构与普通作用域出口一样同步完成、不含挂起点（[core/02 §3.4](../../mvp/specs/core/02_ownership_and_borrowing.md) 第 7 条同步析构公理）；需要等待的汇合只出现在写出的 `.await`（`fiber.scope(...).await`，§4）与 (a′)。
 
 > 【改写脚注】原设计：旧 07 卷 §1.2.3 的取消析构按种类分组（先摘根、再 `gc T`、再 `heap T`），且 `FiberScope` 以 `ensures active_count == 0` 同步收尾。／改写理由：S3-GAP-8（析构表不完备、非 LIFO、GC 窗口）与 S3-GAP-10（同步取消停不下运行中的 WorkStealing 子任务）——按 S3-PATCH-8/10 重写为"隐式 `return` + 两阶段取消"。其中 GC 窗口一条由 GC vNext（非移动 + 影子帧）结构性消除，不再依赖 `in_finalizer` 置位条款。
 
@@ -157,32 +159,76 @@ pub fn completion_channel<T ! E>() -> (CompletionSender<T ! E>, CompletionFuture
 
 ---
 
-## 4. `FiberScope` 结构化并发与 `CancelToken`（L0）
+## 4. `fiber.scope` 结构化并发与 `CancelToken`（L0；2026-10-25 表面统一 S5 改写）
 
-`FiberScope` 强制四态计数守恒不变式
-`invariant self.total_spawned == self.active_count + self.completed_count + self.failed_count + self.cancelled_count`，
-离开作用域时 `ensures self.active_count == 0`（经 §1.4 两阶段取消协议达成，取消与汇合均为可挂起过程）。
+> 改写理由：原 `FiberScope` 是可持有的值，离开作用域时“可挂起地”等待子任务（异步析构）。用户 2026-10-25 裁定语言中不存在异步析构（[core/02 §3.4](../../mvp/specs/core/02_ownership_and_borrowing.md) 第 7 条），结构化并发改为**作用域函数**形态；子任务借用父帧的安全条件经 S1 推演补齐（[报告](../../../tests/2026-10-25_surface_unification_l0_dry_run.md) 第 5 项）。来源 [drop 提案](../../../plan/drop_statement_proposal.md) v3.1 §6.2。
 
 ```jenny_decl
-pub struct FiberScope { ... }
+pub struct FiberScope { ... }          // 无公开构造；只以借用形参 mut s 出现在作用域体闭包里
+
+/// 运行作用域体（同步执行），再等待全部子任务结束后返回；汇合点 = 调用处写出的 .await
+pub async fn scope(body: fn(mut s: FiberScope) -> void ! TaskError) -> void ! TaskError
 
 impl FiberScope {
-    /// 结构化同域入队：接受栈借用闭包——作用域保证汇合（§1.4 汇合阶段），
-    /// 被借用源驻留父帧，子任务不早于 FiberScope 汇合完成前访问之
+    /// 结构化同域入队：实参须为闭包字面量，可借用 fiber.scope 调用之外的父帧数据
     pub fn spawn_local(mut self, f: fn() -> void) -> void
-
-    /// 结构化 WorkStealing 入队：heap fn 且全部捕获项满足 Send；帧推导集不含 AllocGC；
-    /// 禁止借用捕获父帧数据（只允许 own 移交或 Shared），违者 E0704
+    /// 结构化 WorkStealing 入队：heap fn 且全部捕获项满足 Send；禁止借用捕获父帧（违者 E0704）
     pub fn spawn_parallel(mut self, own f: heap fn() -> void) -> void ! TaskError
 }
 ```
 
-1. **`join_all` / `fiber.all(t1, t2).await?`**：等待全部子任务；任一失败立即向其余活跃兄弟广播 `Cancelled`，驱动两阶段取消后抛出首个错误（含 `SPAWN_JOIN` 嫁接的 `ErrorTrace` 与搬迁载荷，§1.5）；
-2. **`race_first` / `fiber.race(t1, t2).await?`**：首个成功者胜出，其余兄弟进入两阶段取消（胜者完成时败者可能正在其他线程运行，汇合阶段保证其终止后才放行父帧析构）；全部失败时抛首个错误；
-3. **`settle_all`**：等待全部水落石出，返回成功/失败统计，不中断兄弟任务；
-4. **`CancelToken`**：内嵌于 Fiber 控制块（免去 `ctx` 首参传染），`check_alive(elapsed_ms)?` 一行式校验取消信号与超时预算（`TaskError.DeadlineExceeded`）。
+（`fn(mut s: FiberScope)` 中的形参模式是 [next/00](./00_syntax_and_control_flow.md) 附录 B.2 第 11 条登记的文法缺口，与 §6 `lock` 闭包同一问题。）
 
-> 【改写脚注】原设计：旧 07 卷 §2.3 声称"子协程零拷贝借用父栈切片故无需 `'static`/`Arc`"，与 03 卷"异步入队只收 `heap fn`、禁栈借用 `E0205`"及"`fn[own ptr]` 不合法"三方矛盾（S3-GAP-13）；且同步收尾无法满足 `ensures`（S3-GAP-10）。／改写理由：S3-PATCH-10/13——给出两类正式签名（结构化作用域入队接受栈借用闭包，以汇合协议为保证）；**WorkStealing 子任务禁止借用捕获父帧数据**（只允许 `own` 移交或 `Shared`），这是两阶段取消落地前的保守底线，是否放宽见附录 B-3。
+**借用父帧**（`spawn_local` 的本来用途）：
+
+```jenny
+import std.fiber
+
+async fn process_all(pkts: Vec<heap Packet>) -> void ! TaskError {
+    val config: Config = load_config()
+    fiber.scope(fn[pkts, config](mut s: FiberScope) -> void ! TaskError {
+        for p in pkts {                                               // p：借用绑定，Origin = {pkts}
+            s.spawn_local(fn[p, config]() -> void { inspect(p, config) })
+        }
+    }).await?                                                         // 汇合点：显式、看得见
+    return
+}
+```
+
+**消费父值**（移交所有权给并行子任务）：
+
+```jenny
+import std.fiber
+
+async fn consume(own pkt: heap Packet) -> void ! TaskError {
+    var slot: heap? Packet = own pkt
+    fiber.scope(fn[mut slot](mut s: FiberScope) -> void ! TaskError {
+        if slot.take() is some(p) {                                   // 单次消费范式（next/00 §6.2 公理 3）
+            s.spawn_parallel(new heap fn[own p]() -> void { finish(own p) })?   // heap Packet 需满足 Send
+        }
+    }).await?
+    return
+}
+```
+
+**规则**：
+
+1. **汇合点是写出来的 `.await`**：`fiber.scope(...)` 在作用域体执行完、全部子任务结束后才返回；挂起发生在该 `.await`，现有跨挂起检查（`E0705` 等）直接适用。
+2. **`FiberScope` 不可持有**：它只以借用形参 `mut s` 出现在作用域体闭包里，无公开构造，不能 `own`、存入字段或返回；“`drop` 一个 scope”不再可能。
+3. **作用域体闭包**是 `fiber.scope` 的 `fn` 形参，只在本次调用内执行，符合 [core/03 §1.1](../../mvp/specs/core/03_views_and_origin.md) 参数层规则，无需例外。
+4. **结构化并发闭包例外**（core/03 §1.1 参数层规则的唯一受控例外）：`spawn_local` 可以把栈闭包保存到所属 `fiber.scope` 调用的汇合点。前提与后果：
+   1. **捕获 Origin 在作用域之外**：子任务闭包全部捕获项（含逐层接力的捕获）的 Origin 必须位于 `fiber.scope` 调用之外的帧；作用域体闭包内声明的局部（含 `s` 本身、循环中新建的值）不得被子任务借用捕获，违者报 `E0205`。推论：子任务要再派生子任务须自开 `fiber.scope`；
+   2. **借用延长到汇合点**：子任务闭包的捕获借用从 `spawn_local` 起持续到 `fiber.scope` 调用返回。多个子任务可共享只读捕获；两个子任务 `[mut w]` 同一变量，或子任务 `[mut w]` 期间作用域体再访问 `w`，按现有借用冲突规则报错；
+   3. **实参须为闭包字面量**：子任务闭包的环境结构体构造在作用域体的调用栈上，作用域体返回在先、子任务运行在后；`spawn_local` 在 spawn 时把环境**移入作用域持有的子任务帧**（借用指针按位复制，`[copy k]` 的 `SharedValue` 拷贝随之移交、原处不再 release）。传具名闭包值报 `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL`；
+   4. **捕获借用绑定存其所借位置**：`fn[p]` 中 `p` 是借用绑定时，环境存 `p` 所借元素的地址（[next/00 §6.1](./00_syntax_and_control_flow.md) 脚注）；
+   5. **父帧不搬移**：§1.3 帧固定；
+   6. **为何安全**：被借用源活得比 `fiber.scope(...)` 调用更久，该调用不早于全部子任务结束返回（取消路径同样，§1.4 (a′)）；子任务闭包环境在子任务帧内；源所在帧不搬移。
+5. **`spawn_parallel` 不受此例外影响**：仍只收 `own heap fn`，禁止借用捕获父帧（违者 `E0704`）。
+6. **汇合策略**：`join_all`（任一失败即向其余活跃兄弟广播 `Cancelled`，驱动两阶段取消后抛出首个错误，含 `SPAWN_JOIN` 嫁接的 `ErrorTrace` 与搬迁载荷，§1.5）、`race_first`（首个成功者胜出，其余兄弟进入两阶段取消，汇合保证其终止后才返回）、`settle_all`（等待全部结束，返回成功 / 失败统计）改为作用域函数的变体，候选 `fiber.scope` / `fiber.scope_race` / `fiber.scope_settle`（具体 API 🔬）。
+7. **`CancelToken`**：内嵌于 Fiber 控制块（免去 `ctx` 首参传染），`check_alive(elapsed_ms)?` 一行式校验取消信号与超时预算（`TaskError.DeadlineExceeded`）。
+8. **四态计数守恒**：作用域内部维持 `total_spawned == active_count + completed_count + failed_count + cancelled_count`，`fiber.scope` 返回时 `active_count == 0`（经 §1.4 两阶段取消协议达成）。
+
+> 【改写脚注】原设计：旧 07 卷 §2.3 声称"子协程零拷贝借用父栈切片故无需 `'static`/`Arc`"，与 03 卷"异步入队只收 `heap fn`、禁栈借用 `E0205`"及"`fn[own ptr]` 不合法"三方矛盾（S3-GAP-13）；且同步收尾无法满足 `ensures`（S3-GAP-10）。／改写理由：S3-PATCH-10/13 给出两类签名，2026-10-25 表面统一 S5 再把可持有的 `FiberScope` 改为作用域函数并补齐借用父帧的安全条件（闭包字面量、捕获 Origin、帧固定、取消 (a′)）。**WorkStealing 子任务禁止借用捕获父帧数据**仍是保守底线，是否放宽见附录 B-3。
 
 ---
 
@@ -249,7 +295,7 @@ pub struct AppConfig {
 pub fn demo_read_only() -> i64 {
     var raw = new heap AppConfig { host: "0.0.0.0", port: 9000, max_workers: 8 }
     val cfg: shared AppConfig = new shared own raw   // own 消费独占指针，单向冻结
-    val worker_cfg = cfg                               // SharedValue：自动 retain
+    val worker_cfg: shared AppConfig = cfg                               // SharedValue：自动 retain
     if worker_cfg.port > 0 { return worker_cfg.port }
     // ❌ E0106：只读 shared T 严禁改字段或调 mut self 方法
     return 0
@@ -300,6 +346,12 @@ pub fn demo_atomic() -> i64 {
 - 每个 **Fiber 控制块**（非 OS 线程，避免迁移串台）维护**层级栈**而非单值最大值：闭包式 API 按 LIFO 保存/恢复，守卫式 API 的守卫记录获取前旧值、析构写回；
 - 单锁获取契约 `requires self.level > current_max_held_level() else SyncError.LockOrderViolation`；`lock_pair` / `lock_all` 内部按地址全序获取，对**同层级锁豁免**该契约（修复旧示例 `transfer` 在同层级下必然失败的自相矛盾）；
 - 未绑定层级的嵌套加锁走 §8.1 的编译期诊断（`W0708`），不构成契约失败。
+
+### 6.4.1 `drop` 与计数（2026-10-25 表面统一 S5）
+
+- `drop s`（`s: shared(mode) T`）：`strong_rc--`；归零时析构 `T`，`strong_rc` 与 `weak_rc` 皆归零才释放整块；
+- `drop w`（`w: shared(mode, weak) T`）：`weak_rc--`（弱共享引用持有计数，是 `SharedValue`）；与之相对，`gc(weak) T` 是 `TrivialCopy`、靠侧表代际号不计数，对它写 `drop` 报 `E0221`；
+- 规则本体见 [core/02 §3.4](../../mvp/specs/core/02_ownership_and_borrowing.md)。
 
 ### 6.5 `shared(mode, weak) T`：降级与升级（2026-10-24 回填，L1）
 
@@ -423,11 +475,15 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 ## 10. 规范性正反例语料
 
 ```jenny
-// ✅ 正例 1：结构化并发 + own 移交 + 显式捕获
-async fn process_all(scope: FiberScope, own pkt: heap Packet) -> void ! TaskError {
-    scope.spawn_parallel(new heap fn[own pkt]() -> void {
-        handle(own pkt)
-    })
+// ✅ 正例 1：结构化并发 + own 移交 + 显式捕获（2026-10-25 改写：作用域函数形态；
+//    原写法以只读形参 scope: FiberScope 调用 mut self 方法 spawn_parallel，属规范缺陷）
+async fn process_one(own pkt: heap Packet) -> void ! TaskError {
+    var slot: heap? Packet = own pkt
+    fiber.scope(fn[mut slot](mut s: FiberScope) -> void ! TaskError {
+        if slot.take() is some(p) {
+            s.spawn_parallel(new heap fn[own p]() -> void { finish(own p) })?
+        }
+    }).await?
     return
 }
 
@@ -494,7 +550,7 @@ fn nested(a: shared(mutex) Account, b: shared(mutex) Account) -> void ! SyncErro
 ## 附录 B：待裁定清单
 
 1. **B-1【待裁定】** 特征 `Sync` 与 effect 标签 `Sync` 同名：本卷以行文消歧（§0），是否将特征更名为 `SyncShare` 需与 [`./01_traits_and_generics.md`](./01_traits_and_generics.md) 统一裁定（S3-PATCH-22 遗留）。
-2. **B-2【待裁定】** `FiberScope` 汇合阶段的异步析构与 §2.2 `block_on` 重入禁令的交互：父帧取消为多步进过程时的泵事件归属（S3-PATCH-10 遗留"异步析构 vs 当前线程阻塞泵"二选一，本卷取了异步析构，需推演验证）。
+2. **B-2【待裁定，范围缩小】** 被取消的 `fiber.scope` 调用如何等待子任务（§1.4 (a′)）与 §2.2 `block_on` 重入禁令的交互：泵事件归属。2026-10-25 同步析构公理之后不再涉及值的析构与“含异步析构”属性的类型传染。
 3. **B-3【待裁定】** WorkStealing 子任务借用父帧数据的保守禁令（§4）在两阶段取消落地后是否可放宽为"允许只读借用 + 强制汇合等待"。
 4. **B-4【待裁定】** `DeterministicSim` 枚举的状态爆炸控制策略（部分序约减、深度上限）与覆盖率指标，留待推演与原型实测。
 5. **B-5【待裁定】** `E0213`（`drop` 副作用禁区）随并发/`gc T` 回归的重定方案（core/04 附录 B 已预留）；本卷取消路径未沿用旧 `in_finalizer` 条款（GC vNext 已结构性消除该窗口），重定时需复核。

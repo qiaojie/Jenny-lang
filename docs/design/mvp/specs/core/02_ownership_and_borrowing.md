@@ -53,6 +53,16 @@
 
 **死槽澄清三句（2026-10-22 F8/I1 修订）**：(a) 置 NULL 仅适用于 $\texttt{Moved}$ 死槽；$\texttt{Alive}$ 绑定只有出口析构一个动作，无置 NULL；(b) 置 NULL 不得早于任何 Origin 含该绑定的视图的 $\text{Live}$（`E0202` 已蕴含，写明备查）；(c) 严禁读成「`Moved` 槽留到出口才置 NULL」——vNext GC 影子帧语义下旧槽残留指针会被追踪，而新主可能已释放对象（追踪已释放指针 = 崩溃）。
 
+### 2.2.1 `new` 接管操作数（2026-10-25 表面统一 S5；编译器待补）
+
+`new <类型头> <值>`（[next/00 §3.3](../../../next/specs/00_syntax_and_control_flow.md)；MVP 只有 `new heap`）把操作数移交给新对象，但**不是普通传参**：普通只读传参对 `SharedValue` 会隐式 retain，`new` 不会。
+
+1. `TrivialCopy` 值按位复制：`new heap i64 { 42 }`、`new heap n`（`n: i64`）；
+2. 其余值一律须为**临时值**（记录字面量、类型构造、函数返回值，可原地构造）或显式 **`own`**：`new heap own p`，之后 σ(p) = Moved，漏写报现有的 `own` 缺失诊断；**不做隐式 retain**。这一条覆盖 `UniqueMove`、`SharedValue`（共享值也不能默认复制进新对象），也覆盖有自定义 `drop` 但不含唯一资源的 `NeedsDrop` 类型（按位复制会让钩子执行两次）；
+3. **消费式解壳**（与 §2.5 第 3 条 `own self` 同义）：操作数为 `own p`、`p: heap T` 且类型头不是 `heap` 时，`T` 的内容按值移入新对象、旧堆壳释放，结果类型去掉一层 `heap`（`new shared own raw`，`raw: heap AppConfig` → `shared AppConfig`）。**顺序**：先分配新对象（可能触发 GC 或池扩容，此时内容仍在旧壳中，按旧壳既有的根登记可达），再按位移入，最后释放旧壳；移入与释放之间不得有分配点。旧壳恰好释放一次（S1 推演第 4 项）；
+4. `new heap own p` 且 `p: heap T` 报 `E0306_NEW_REDUNDANT_HEAP_BOX`（已经在堆上，无需再装盒）；
+5. 结果类型按定义处静态类型解释：泛型形参 `T` 不解壳、不判重复装盒（[next/00 §1.7.1](../../../next/specs/00_syntax_and_control_flow.md) 第 4 条）。
+
 ### 2.3 显式参数存储类型铁律（`E0216`）
 
 形参声明为 `T` 还是 `heap T`，实参必须严格匹配对应存储域；**严禁将 `heap T` 隐式脱壳擦除传给 `: T` 形参**（违者报 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`）。
@@ -126,7 +136,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 - 词法块退出 `}`、`return`、`?` 分支处，对作用域内所有 $\sigma(x) == \texttt{Alive}$ 的 $\text{NeedsDrop}$ 变量按**声明逆序**织入析构；
 - 类型可定义 `pub fn drop(own self) -> void` 定制清理；编译器合成析构分两阶段：（1）执行用户 `drop` 体（**仅允许在 `drop` 体内** `own self.f` 移交字段）；（2）末尾对仍处于 $\texttt{Alive}$ 的 $\text{NeedsDrop}$ 字段按声明逆序自动追加析构；
 - 在 `drop` 之外的任何位置对结构性活位置（字段/元组组件/`[N]T` 元素）执行 `own x.field` 拆解，报 **`E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP`**（2026-10-22 落锤：规则从「仅自定义 drop 类型」扩展为全类型，**一码两档文案**——宿主含自定义 `drop` 用原义文案，否则用「禁止留下类型层面不可表示的空洞」文案；判据与豁免见 §3.3）；
-- 显式 `drop x` 语句提前销毁（2026-10-25 S4 起取代方法调用形态）：执行后 $\sigma(x) := \texttt{Moved}$，作用域出口自动跳过。
+- 显式 `drop x` 语句提前销毁（2026-10-25 S4 起取代方法调用形态）：执行后 $\sigma(x) := \texttt{Moved}$，作用域出口自动跳过；完整规则见 §3.4。
 
 ### 3.3 位置（place）级所有权规则（2026-10-22 F1 立法）
 
@@ -137,6 +147,35 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 3. **外置活性边界位置**（`Vec` 的 `[0,len)`）：槽位活性由外置哨兵 `len` 界定（`[0,len)` 活 / `[len,cap)` 死区），`pop` 等收缩边界的操作合法腾空——**这不是 `Vec` 的语法豁免，而是分层**：`Vec` 属 `std.core` 白盒底座，内部用表面层之下的原语（`std.mem` 裸槽位读写 + `mask [Unsafe]` 证明义务）实现，检查器对白盒层不做表面所有权逐行验证（其正确性由契约 + 推演保证）。用户层同等能力通道 = `SlotBuf<T>`（surface/03 §3）：表面层无「从活位置移出」的语法通道，但可用白盒槽位自建内联栈/freelist/对象池。
 
 覆写三步在字段/下标左值上的安全性由本禁令保证：被写位置在写入前总是 $\texttt{Alive}$，§3.1.7 三步永不面对空洞。
+
+### 3.4 `drop x` 语句与析构钩子（2026-10-25 表面统一 S5；编译器待补）
+
+> 拍板：用户 2026-10-24（“三条都按你的建议来”）与 2026-10-25（异步析构完全禁止）。来源 [drop 提案](../../../../plan/drop_statement_proposal.md) v3.1；S1 推演第 1、2 项（[报告](../../../../tests/2026-10-25_surface_unification_l0_dry_run.md)）。
+
+1. **定义**：`drop x` 等于在此处**提前执行 `x` 的作用域出口动作**；之后 σ(x) = Moved，出口不再重复。φ-Join（一支 `drop`、另一支不 `drop`）按 §3.1 第 6 条在另一支末尾补出口动作；循环内 `drop` 循环外绑定按回边规则报 `E0201`；`drop` 后可重新初始化 `var` 绑定（覆写三步第 ② 步对 Moved 跳过）。释放后发生什么由类型决定：
+
+| 类型 | `drop x` 的效果 |
+| :--- | :--- |
+| 栈值（`NeedsDrop`）、`Vec`、`SlotBuf` | 完整合成析构：先执行用户 `drop` 钩子体，再按声明逆序析构剩余 `NeedsDrop` 字段 / 元素（本节上文两阶段） |
+| `heap T` | 同上，并释放堆壳（§2.5 第 5 条） |
+| `String` | 按三态：RC 堆母串计数减 1、归零释放；字面量态与 SSO 态为空操作（[core/01 §3.2](./01_types.md)） |
+| `gc T`（vNext） | 放掉这个词法根（`root_rc--`）；对象可能当场级联释放，也可能由其他根 / 父槽位继续持有或留给 GC（[next/03](../../../next/specs/03_gc_and_managed_heap.md)） |
+| `shared(mode) T`（vNext） | `strong_rc--`；归零析构 `T`，`strong_rc` 与 `weak_rc` 皆归零才释放整块（[next/02 §6](../../../next/specs/02_concurrency_and_fiber.md)） |
+| `shared(mode, weak) T`（vNext） | `weak_rc--`（它持有计数；`gc(weak) T` 靠侧表代际号、不计数，`drop` 报 `E0221`） |
+| guard `borrow T` / `borrow(mut) T`（vNext） | 提前解锁 |
+| `BumpArena`（vNext） | 整域销毁（[next/04 §2](../../../next/specs/04_arena.md)） |
+
+2. **文法与操作数**：`DropStmt = "drop" PostfixExpr`；`drop` 是上下文关键字，只在语句开头、后随标识符或 `self` 时生效。操作数只能是**局部绑定名或 `self`**；字段、元组组件、数组元素是结构性活位置，单独释放报 `E0214`（钩子体内的 `self.f` 例外，见第 5 条）；要提前释放字段，整体释放宿主或改用 `T?` 字段配合 `.take()`。函数调用形态 `drop(x)` 报 `E0111`（名字解析命中用户自定义的 `drop` 函数时按普通调用）。
+3. **所有权前提**：只能 `drop` 自己拥有且处于 `Alive` 的绑定。默认只读形参、`mut` 形参不拥有值，报现有所有权诊断；冻结中的宿主报 `E0202`；已 Moved 报 `E0201`；处于 `rcheck` 围栏借出状态的对象按 [next/05](../../../next/specs/05_handle_and_runtime_borrow.md) 规则——词法可判的冲突编译报错，动态别名冲突运行期 abort。
+4. **析构钩子不可直接调用**：用户定义的 `pub fn drop(own self) -> void` 仅作为钩子，由编译器在作用域出口与 `drop x` 处调用；直接写 `x.drop()` 报 `E0220_DIRECT_DROP_HOOK_CALL`（直接调用只执行钩子体，剩余字段不析构且绕过 σ 迁移）。fix_recipe 只在 `drop x` 前提满足时建议“改写 `drop x`”。
+5. **钩子体内的 `self`**（S1 推演 S-4、S-8、S-14）：
+   - `self` 不得**整体消费或整体覆写**：`drop self`、`own self` 实参、`val y = own self`、调用 `own self` 方法、`self = rhs`，一律报 `E0219_DROP_HOOK_CONSUMES_SELF`——这些写法都会对正在析构的 `self` 再执行一次合成析构，即再次调用钩子；`self` / `mut self` 方法照常可调；
+   - 字段释放：可以 `own self.f` 移出再 `drop`，也可以直接 `drop self.f`，二者等价（§3.3 豁免 (a)），第 2 阶段跳过该字段；
+   - **移出字段后不得整体使用 `self`**：一旦 `own self.f` / `drop self.f`，此后 `self` 只能按其余字段逐个访问；整体借用（`self` / `mut self` 方法、`f(self)`、`f(mut self)`）报 `E0201` 的部分移出变体——被调方若整体覆写 `self`，会析构已移出字段的残留位，与移出后的新主各释放一次；
+   - 未移出字段时，经 `mut self` 被调方**间接**整体覆写 `self` 静态不可见、不报错，行为有界：内层再次运行钩子并析构旧值字段，回到外层后析构新值字段（新值的钩子不运行），每个字段恰好析构一次；无条件覆写则递归至栈溢出 abort。与 Rust 在 `Drop::drop` 内 `*self = …` 同类。
+6. **无可释放内容的值**：对 `TrivialCopy` 值或视图写 `drop` 没有效果，基本都是误以为能释放背后的对象，报 `E0221_DROP_NOTHING_TO_RELEASE` 并指向正确写法：`handle T` → `h.invalidate()`；`arena T` → 释放拥有它的 `BumpArena`；切片 / 视图 → 不拥有内存（`new stack` 数组在帧出口自动回拨）；`raw T` → 在 `mask [Unsafe]` 内调用 C 侧 free；`gc(weak) T` → 弱引用不持有对象；标量与纯标量 struct → 平凡值无需释放。
+7. **同步析构公理（L0）**：所有析构动作同步完成，不含挂起点——作用域出口、`drop x`、取消步进中的 LIFO 析构都不会在 `}` 或 `drop` 处挂起。析构钩子不得为 `async`，钩子体内不得出现 `.await`，违者报 `E0222_ASYNC_DROP_FORBIDDEN`。某类资源的清理确需等待（汇合子任务、刷写远端）时，必须暴露为显式可 `.await` 的 API，由调用方在写出的挂起点完成（如 [next/02 §4](../../../next/specs/02_concurrency_and_fiber.md) `fiber.scope`）。理由：异步析构会在作用域结束处制造看不见的挂起点，使以 `.await` 为锚点的静态检查（`E0705`、`E0712`）漏检，并迫使“含异步析构”属性传染所有容器与字段。
+8. **取出类方法不属释放**：`opt.take()`、`buf.take(idx)`、`v.pop()` 把值取出交给调用方，取出的值随后按其绑定的作用域规则释放。
 
 ---
 
@@ -256,10 +295,10 @@ impl heap Node { fn foo(self) -> void { ... } }             // 拒：方法只�
 // ── 2026-10-22 F 批次锚点 ──
 
 // ❌ 反例 6：结构性活位置单独移出（E0214 扩展义，F1）
-val pa = own pair.a                                       // 拒：留下类型层面不可表示的空洞
+val pa: heap Node = own pair.a                                       // 拒：留下类型层面不可表示的空洞
 
 // ✅ 正例：空位可表示位置取走（F1 第二类）
-val n = slot.ptr.take()                                   // slot.ptr: heap? Node，null 即合法空洞
+val n: heap? Node = slot.ptr.take()                                   // slot.ptr: heap? Node，null 即合法空洞
 
 // ✅ 正例：字段覆写三步（F1 配套）
 p.a = make_node()                                         // 先算右值 → 析构旧 a → 写入
@@ -274,11 +313,11 @@ p.extend(own p)                                           // 拒：接收者先�
 f(mut a, mut a)                                           // 拒：第二位置命中 MutBorrowed（E0106）
 
 // ❌ 反例 9：消费解包后读宿主（E0201，F3）
-val q = s_opt ?? ""                                       // s_opt: String? 无空位 → 宿主整体 Moved
+val q: String = s_opt ?? ""                                       // s_opt: String? 无空位 → 宿主整体 Moved
 use(s_opt)                                                // 拒
 
 // ✅ 正例：heap? T 空位特例（F3）
-val n2 = p_opt ?? make_node()                             // p_opt: heap? Node → 置 null 留合法空槽，p_opt 仍 Alive（值为 null）
+val n2: heap Node = p_opt ?? make_node()                             // p_opt: heap? Node → 置 null 留合法空槽，p_opt 仍 Alive（值为 null）
 
 // ❌ 反例 10：窄化期内改写被窄化位置（E0202，F8 窄化锁）
 if p_opt != null {
@@ -286,15 +325,15 @@ if p_opt != null {
 }
 
 // ❌ 反例 11：下标取出独占元素后 own（E0211 绑定变体，F2）
-val n = v[0]                                              // v: Vec<heap Node> → n 是借用绑定（宿主 = v）
+val n: heap Node = v[0]                                   // v: Vec<heap Node> → n 是借用绑定（宿主 = v）
 sink(own n)                                               // 拒：借用绑定禁 own
 
 // ✅ 正例：下标借用只读使用（F2）
-val n2 = v[0]
+val n2: heap Node = v[0]
 inspect(n2)                                               // 合法：只读，绑定死亡后容器解锁
 
 // ✅ 正例：SharedValue 元素下标 retain（F2）
-val s = vs.get(i)                                         // vs: Vec<String> → retain 拷贝，独立新值
+val s: String = vs.get(i)                                         // vs: Vec<String> → retain 拷贝，独立新值
 
 // ✅ 正例：drop 体内拆字段（F1 豁免 a）
 impl Pair {
@@ -304,18 +343,18 @@ impl Pair {
 }
 
 // ❌ 反例 12：内联数组元素单独移出（E0214，F1）
-val x0 = own arr[0]                                       // arr: [4]heap Node —— 拒：结构性活位置
+val x0: heap Node = own arr[0]                                       // arr: [4]heap Node —— 拒：结构性活位置
 
 // ✅ 正例：元组解构整消费（F1：整体解构无空洞）
 val (fa, fb) = pair_val                                   // 组件各成新根，宿主整体 Moved
 
 // ✅ 正例：Vec 外置边界腾空（F1 第三类）
 v.push(own n1)
-val m = v.pop()                                           // 合法：pop 收缩 len 边界，腾空槽位入死区
+val m: heap? Node = v.pop()                                           // 合法：pop 收缩 len 边界，腾空槽位入死区
 
 // ❌ 反例 13：用户 struct 内手写数组腾空（E0214，F1 边界）
 // struct Pool { slots: [8]heap Node }
-val s0 = own pool.slots[i]                                // 拒：结构性位置无位图——要槽位语义用 SlotBuf（surface/03 §3）
+val s0: heap Node = own pool.slots[i]                                // 拒：结构性位置无位图——要槽位语义用 SlotBuf（surface/03 §3）
 
 // ❌ 反例 14：构造不完整（F6 配套）
 val c = HttpClientConfig { port: 8080 }                   // 拒：api_key 无默认值，必填

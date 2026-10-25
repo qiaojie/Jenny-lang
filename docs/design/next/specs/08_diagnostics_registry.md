@@ -61,27 +61,27 @@
 | `E0216` | `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` | E | 现行 | core/02 §2.3 | `heap T` 隐式脱壳传给 `: T` 形参 |
 | `E0217` | `E0217_PAYLOAD_TIER_UNSUPPORTED` | E | 现行 | core/04 §2.2 | 错误载荷超过 Tier-1 的 8B |
 | `E0218` | `E0218_ERROR_PARENT_CHAIN_VIOLATION` | E | 现行 | core/04 §2.4 | 错误变体 `parent` 字段声明违规 |
-| `E0219` | `E0219_DROP_HOOK_CONSUMES_SELF` | E | 已分配 | drop 提案 §2（S5 落地） | 析构钩子体内整体消费或整体覆写 `self` |
-| `E0220` | `E0220_DIRECT_DROP_HOOK_CALL` | E | 已分配 | drop 提案 §3（S5 落地） | 直接调用析构钩子 `x.drop()` |
-| `E0221` | `E0221_DROP_NOTHING_TO_RELEASE` | E | 已分配 | drop 提案 §4（S5 落地） | 对 `TrivialCopy` 值或视图写 `drop` |
-| `E0222` | `E0222_ASYNC_DROP_FORBIDDEN` | E | 已分配 | drop 提案 §6.1（随 `async fn` 文法落地） | 析构钩子为 `async` 或含 `.await` |
+| `E0219` | `E0219_DROP_HOOK_CONSUMES_SELF` | E | 现行 | core/02 §3.4 第 5 条 | 析构钩子体内整体消费或整体覆写 `self`（规范已落地，编译器待补） |
+| `E0220` | `E0220_DIRECT_DROP_HOOK_CALL` | E | 现行 | core/02 §3.4 第 4 条 | 直接调用析构钩子 `x.drop()`（规范已落地，编译器待补） |
+| `E0221` | `E0221_DROP_NOTHING_TO_RELEASE` | E | 现行 | core/02 §3.4 第 6 条 | 对 `TrivialCopy` 值或视图写 `drop`（规范已落地，编译器待补） |
+| `E0222` | `E0222_ASYNC_DROP_FORBIDDEN` | E | vnext | core/02 §3.4 第 7 条（随 `async fn` 文法） | 析构钩子为 `async` 或含 `.await`（规范已落地，编译器待补） |
 | `E0223` | `E0223_OWN_REPEATED` | E | 现行 | next/00 §1.3、附录 A `NewOperand` | `own` 连续叠用（已实现） |
-| `E0224` | `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL` | E | 已分配 | drop 提案 §6.2（随 `fiber.scope` 落地） | `spawn_local` 实参不是闭包字面量 |
+| `E0224` | `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL` | E | vnext | next/02 §4 规则 4.3 | `spawn_local` 实参不是闭包字面量（规范已落地，编译器待补） |
 | `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 冗余可空（已实现） |
 | `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |
 | `E0303` | `E0303_BRAND_OUTSIDE_BUMPARENA` | E | 现行 | next/00 §1.7 | 品牌实参不在 `BumpArena<'a>` 位置（已实现） |
-| `E0304` | `E0304_NESTED_REF_CTOR` | E | 已分配 | new 提案 §5.1（S5 落地） | 源码写出的引用构造器直接嵌套 |
-| `E0305` | `E0305_NESTED_REF_CTOR_IN_INSTANTIATION` | E | 已分配 | new 提案 §5.4（C3+ 落地） | 泛型实例化后出现引用构造器直接嵌套，报在实例化点 |
-| `E0306` | `E0306_NEW_REDUNDANT_HEAP_BOX` | E | 已分配 | new 提案 §2.2（S5 落地） | `new heap own p`，`p: heap T` |
-| `E0307` | `E0307_NEW_NOT_CONSTRUCTIBLE` | E | 已分配 | new 提案 §2.3（S5 落地） | `new` 作用于弱引用 / `borrow` / `raw` 类型头 |
-| `E0308` | `E0308_NEW_UNKNOWN_OPTION` | E | 已分配 | new 提案 §3.3（S5 落地） | 未知 `new(...)` 选项或对不接受选项的类型头写选项 |
-| `E0309` | `E0309_NEW_STACK_REQUIRES_FILL_ARRAY` | E | 已分配 | new 提案 §4.1（S5 落地） | `new stack` 操作数不是 `[n]T { fill: v }` |
-| `E0310` | `E0310_NEW_STACK_ELEMENT_NOT_PLAIN` | E | 已分配 | new 提案 §4.1（S5 落地） | `new stack` 元素需要析构或含视图 |
-| `E0311` | `E0311_DECL_TYPE_NOT_VISIBLE` | E | 已分配 | 类型可见提案 §1（S5 落地） | 声明的结果类型不在本行可见 |
-| `E0312` | `E0312_LITERAL_TYPE_UNDETERMINED` | E | 已分配 | 类型可见提案 §2（C3+ 落地） | 字面量无任何类型约束 |
-| `E0313` | `E0313_LITERAL_OUT_OF_RANGE` | E | 已分配 | 类型可见提案 §2.3–§2.4（S5 简单情形） | 字面量超出目标类型范围或不能精确表示 |
-| `E0314` | `E0314_CONSTRUCT_INIT_MISMATCH` | E | 已分配 | 类型可见提案 §3.2（S5 落地） | 构造初始化项与构造头种类不符 |
-| `E0315` | `E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE` | E | 已分配 | 类型可见提案 §3.2（S5 落地） | 构造头不可构造（`str` / `void` 等） |
+| `E0304` | `E0304_NESTED_REF_CTOR` | E | 现行 | next/00 §1.7.1、core/01 §6 第 6 条 | 源码写出的引用构造器直接嵌套（规范已落地，编译器待补） |
+| `E0305` | `E0305_NESTED_REF_CTOR_IN_INSTANTIATION` | E | 现行 | next/00 §1.7.1 第 3 条 | 泛型实例化后出现引用构造器直接嵌套，报在实例化点（规范已落地，编译器待补） |
+| `E0306` | `E0306_NEW_REDUNDANT_HEAP_BOX` | E | 现行 | core/02 §2.2.1 第 4 条 | `new heap own p`，`p: heap T`（规范已落地，编译器待补） |
+| `E0307` | `E0307_NEW_NOT_CONSTRUCTIBLE` | E | 现行 | next/00 §3.3、new 提案 §2.3 | `new` 作用于弱引用 / `borrow` / `raw` 类型头（规范已落地，编译器待补） |
+| `E0308` | `E0308_NEW_UNKNOWN_OPTION` | E | vnext | next/00 §3.3、next/02 §6.4 | 未知 `new(...)` 选项或对不接受选项的类型头写选项（规范已落地，编译器待补） |
+| `E0309` | `E0309_NEW_STACK_REQUIRES_FILL_ARRAY` | E | vnext | next/07 §2 第 5 条 | `new stack` 操作数不是 `[n]T { fill: v }`（规范已落地，编译器待补） |
+| `E0310` | `E0310_NEW_STACK_ELEMENT_NOT_PLAIN` | E | vnext | next/07 §2 第 5 条 | `new stack` 元素需要析构或含视图（规范已落地，编译器待补） |
+| `E0311` | `E0311_DECL_TYPE_NOT_VISIBLE` | E | 现行 | next/00 §2.1 | 声明的结果类型不在本行可见（规范已落地，编译器待补） |
+| `E0312` | `E0312_LITERAL_TYPE_UNDETERMINED` | E | 现行 | core/01 §1.1 | 字面量无任何类型约束（规范已落地，编译器待补） |
+| `E0313` | `E0313_LITERAL_OUT_OF_RANGE` | E | 现行 | core/01 §1.1 第 3–4 条 | 字面量超出目标类型范围或不能精确表示（规范已落地，编译器待补） |
+| `E0314` | `E0314_CONSTRUCT_INIT_MISMATCH` | E | 现行 | core/01 §2.1 | 构造初始化项与构造头种类不符（规范已落地，编译器待补） |
+| `E0315` | `E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE` | E | 现行 | core/01 §1.2 | 构造头不可构造（`str` / `void` 等）（规范已落地，编译器待补） |
 | `E0316` | `E0316_NAME_SHADOWS_OUTER_NAME` | E | 现行 | surface/02 §7 第 3 条 | 内层名字与可见的外层名字同名（已实现） |
 | `E0317` | `E0317_DUPLICATE_NAME` | E | 现行 | surface/02 §7 第 3 条 | 同一作用域内模块 / 类型 / 值声明同名（已实现模块级） |
 | `E0318` | `E0318_GENERIC_ARGS_ON_MODULE` | E | 现行 | surface/02 §7 第 5 条 | 泛型实参附着在模块路径段（已实现首段） |
@@ -106,7 +106,7 @@
 | `E0905` | `E0905_TEST_LITERAL_OVERFITTING` | E | 现行 | surface/02 §6 | `.jn` 中出现 `jenny_test` 专用字面量 |
 | `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现） |
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |
-| `W0303` | `W0303_NEW_STACK_CONSTANT_LENGTH` | W | 已分配 | new 提案 §4.1（S5 落地） | `new stack` 长度为编译期常量 |
+| `W0303` | `W0303_NEW_STACK_CONSTANT_LENGTH` | W | vnext | next/07 §2 第 5 条 | `new stack` 长度为编译期常量（规范已落地，编译器待补） |
 | `W0708` | `W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER` | W | vnext | next/02 §8.1、§9 | 嵌套加锁未走全序获取且未声明层级 |
 | `W0710` | `W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC` | W | vnext | next/02 §8.2 | `mask [Sync]` 下的外部调用 |
 | `E0209` | — | E | 退役 | next/04 §0（第五轮） | 原 `ARENA_PTR_ESCAPE` / `LOCAL_ARENA_ESCAPE` 静态禁令已废止，码号不复用 |
@@ -134,7 +134,7 @@
 | `HANDLE_BORROW_VIOLATION` | vnext | next/05 §2.2、§3.1 | 锁定期 `invalidate`，或读写冲突借用 |
 | `HANDLE_STALE_RELEASE` | 退役 | next/05 §2.2 | 2026-10-25 S4 随 `h.release()` → `h.invalidate()` 更名为下一行 |
 | `HANDLE_STALE_INVALIDATE` | vnext | next/05 §2.2 | 空句柄或 gen 失配的 `invalidate` |
-| `HANDLE_POOL_DESTROYING` | 已分配 | drop 提案 §5.2.1（S5 落地） | 池销毁期 `new handle` |
+| `HANDLE_POOL_DESTROYING` | vnext | next/05 §2.2.2 | 池销毁期 `new handle` |
 
 ## 5. 维护规则
 

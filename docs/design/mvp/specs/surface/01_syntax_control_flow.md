@@ -14,7 +14,7 @@
 ### 1.1 `val` / `var` 与类型推导
 
 - `val`：不可变绑定（默认推荐）；`var`：可变绑定。废除 `const`/`let`；
-- **局部变量双向类型推导**（`val count = 0`）；**函数签名、方法签名、结构体字段禁止省略类型**（100% 上下文局部性）。
+- **声明处类型可见**（2026-10-25 表面统一 S5，[next/00 §2.1](../../../next/specs/00_syntax_and_control_flow.md)）：`val` / `var` 的类型须在声明行可见——写标注，或初始化式是名义构造（`val p = Point { x: 1, y: 2 }`、`val n = i64 { 0 }`）；`val count = 0` 不合法，写 `val count: i64 = 0`；字面量不设默认类型（[core/01 §1.1](../core/01_types.md)）；**函数签名、方法签名、结构体字段禁止省略类型**（100% 上下文局部性）。
 
 ### 1.2 分号省略与续行
 
@@ -37,7 +37,7 @@
 
 ```jenny
 pub fn clamp_score(raw: i32) -> i32 {
-    val normalized = if raw < 0 { 0 } else if raw > 100 { 100 } else { raw }
+    val normalized: i32 = if raw < 0 { 0 } else if raw > 100 { 100 } else { raw }
     return normalized
 }
 ```

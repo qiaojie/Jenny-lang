@@ -103,7 +103,7 @@ pub error AuthError {
 
 // 领域服务层：显式业务错误 + AnyError 截断底层基础设施故障
 pub fn authenticate(store: UserStore, token: String) -> Session ! (AuthError | AnyError) {
-    val user = store.lookup(token)?        // store 的底层 IoError 自动截断进 AnyError
+    val user: User = store.lookup(token)?        // store 的底层 IoError 自动截断进 AnyError
     if !user.verify(token) {
         raise AuthError.InvalidCredentials
     }
@@ -112,7 +112,7 @@ pub fn authenticate(store: UserStore, token: String) -> Session ! (AuthError | A
 
 // 顶层：全截断签名，catch 中按粒度分层处理
 pub fn login_handler(store: UserStore, token: String) -> i64! {
-    val session = authenticate(store, own token) catch err {
+    val session: Session = authenticate(store, own token) catch err {
         // 1. 精确匹配显式业务错误
         if err is AuthError.InvalidCredentials || err is AuthError.TokenExpired {
             return 401
@@ -156,6 +156,7 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
   - 推导集 − grant ≠ ∅（越界使用未授予能力）→ 报 **`E0204_EFFECT_GRANT_VIOLATION`**（合并旧 E0204/E0503），诊断列出越界标签、首次引入的函数与调用链；
   - grant − 推导集 ≠ ∅（过度授予）→ 审计警告，供 `spindle audit` 收敛最小授权；
 - **推导诊断事实**：`AllocNative` 等纯实现事实仍被推导并进入诊断输出（`--ai-json`），但不构成 grant 义务、不进任何签名。
+- **派生约束事实**（2026-10-25 表面统一 S5；编译器待补）：泛型函数 / 类型的类型形参直接出现在引用构造器之下时（`heap T`、`new gc own x` 中 `x: T` 等），派生事实“`T` 不得为引用构造器类型”，与上一条同样进入蓝图摘要与 `--ai-json`、不进签名；它属于模块对外契约，变化须出现在蓝图摘要差分中。实例化违反时报 `E0305`，规则见 [next/00 §1.7.1](../../../next/specs/00_syntax_and_control_flow.md)。
 
 ### 5.2 标签集（11→6）
 
@@ -215,7 +216,7 @@ pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
 pub error NetError { Refused, TimedOut(i64) }
 fn ping(host: str) -> i64 ! NetError { ... }
 fn health(host: str) -> i64! {            // AnyError 截断
-    val ms = ping(host) catch err {
+    val ms: i64 = ping(host) catch err {
         if err is NetError.TimedOut(t) { return -t }
         raise err
     }
@@ -239,7 +240,7 @@ fn leak() { net.get("...") }                    // 拒：推导含 Net，grant �
 
 // ❌ 反例 5：证明义务不满足（E0711，附反例）
 uncheck(buf) {
-    val x = buf[i]                               // 拒：i 无 < buf.len 的支配 guard
+    val x: u8 = buf[i]                               // 拒：i 无 < buf.len 的支配 guard
 }
 
 // ❌ 反例 6：围栏内结构修改（E0202 围栏变体）
@@ -252,7 +253,7 @@ uncheck(v) {
 // ✅ 正例：parent 链包装、消耗解包与拆链
 pub error OrderError { Rejected { reason: i64, parent: AnyError } }
 fn place(o: Order) -> Receipt ! OrderError {
-    val r = persist(o) catch err {
+    val r: Receipt = persist(o) catch err {
         raise OrderError.Rejected { reason: 1, parent: own err }   // err 置 Moved
     }
     return r
@@ -265,7 +266,7 @@ res catch err {
 
 // ✅ 正例：拆链透传（独立场景）
 res catch err {
-    val cause = err.into_parent()                                  // 拆链：剥壳透传，err 置 Moved
+    val cause: AnyError = err.into_parent()                                  // 拆链：剥壳透传，err 置 Moved
     return report(own cause)
 }
 

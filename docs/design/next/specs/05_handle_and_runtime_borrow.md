@@ -103,6 +103,8 @@ core/00 §6 确立的动态借用轨道五条定位（Handle 语义、guard 首�
 - **计数为单线程普通增减**（非原子）——域私有前提下的成本裁定（方案 §7.1 推论 5）；跨线程触及由 `!Send` 静态封死（§8）。
 - **无全民税**：计数与槽位元数据合包，随 `handle T` 类型的引入而分配；无 `handle T` 的程序零成本（健全性条件 3，§6）。
 - **池的分配与复用顺序须确定**（freelist 顺序由代码路径唯一决定）——这是诊断确定性（§3.3）的前提（方案 §8.5）。
+- **槽存储地址稳定**（2026-10-25 S1 推演 S-6，表面统一 S5 回填；🔬 实现形态见附录 A-15）：池扩容不得搬移已占用槽——活 guard 与析构中的 `self` 都指向槽内存储，扩容搬移会使其悬垂（普通代码在 guard 存活期间 `new handle` 触发扩容即可复现）。建议分段 / 分块存储。
+- **创建**：`new handle own v`（[`new` 提案](../../../plan/new_expression_proposal.md)，2026-10-25 S4 落地；`v` 为 `TrivialCopy` 时可省 `own`，临时值直接移入）把 `v` 移入当前域该类型池的空槽，结果 `handle V`；**池是槽中值的拥有者**。
 - **池粒度 🔬【待拍板】（附录 A-2）**：方案 §7 裁定点 2——8B 句柄装不下池标识 ⟹ 池必须是隐式上下文。04 推演 §4.2 建议裁定**域级每类型一池**（与 `JnGcHeapDomain` 同构、`@tls static` 域生命周期先例、全局池与"计数非原子 + `!Send`"落锤裁定直接冲突）。本卷正文按域级每类型一池书写：`new handle own v` 以**当前域**为隐式上下文；句柄值不含池标识正是域级方案的自洽点——句柄跨域流动已被 `!Send` 封死，不存在"拿着句柄找不到池"的合法程序态。
 
 ### 2.2 `invalidate`：逻辑失效 🔬【待拍板】（附录 A-1）
@@ -126,6 +128,36 @@ h.invalidate() -> void
 - **空句柄或 gen 失配**（含陈旧句柄二次 invalidate）→ 同一 `HANDLE_STALE_INVALIDATE`（或统一的 invalid-handle 定名，诊断码族留 vNext 定夺）panic——空值与失效值在 invalidate 上同样不可区分（C15）；静默返回违反"漏报 = 静默损坏"（方案 §8.5）；
 - gen 匹配但计数 ≠ 0（锁定期 invalidate）→ `HANDLE_BORROW_VIOLATION`（或等效定名）panic。
 次序反了会对"陈旧句柄 + 槽位被复用且正被借用"报出指向新主的误导性锁违约，违反诊断可信性（方案 §8.5）。
+
+#### 2.2.1 池中值恰好析构一次（2026-10-25 表面统一 S5；运行时待实现）
+
+> 来源 [drop 提案](../../../plan/drop_statement_proposal.md) v3.1 §5.2；S1 推演第 3 项（[报告](../../../tests/2026-10-25_surface_unification_l0_dry_run.md)）。
+
+`h.invalidate()` 的完整协议：
+
+1. **校验**：先空值 / gen 校验，后锁校验（上文校验次序）；空句柄或 gen 失配报 `HANDLE_STALE_INVALIDATE`，锁定期报 `HANDLE_BORROW_VIOLATION`；
+2. **进入 `Invalidating`**：gen++，此后任何副本的 `get()` / `get_mut()` 得 `null`，并阻止析构期间重入；
+3. **完整合成析构旧值**：执行钩子与字段析构；含 `gc` 字段时按 next/03 §4.2 做堆内边移除与写屏障；含 `heap` 字段时随之释放；
+4. **清空槽位**，然后才放入同类型 freelist（析构期间的 `new handle` 因此不会复用正在析构的槽）；
+5. 推论：析构钩子内经句柄副本 `invalidate` **本槽**时 gen 已递增，按第 1 步报 `HANDLE_STALE_INVALIDATE`——`T` 持有指向自己的句柄时，钩子不应再 `invalidate` 它。
+
+物理内存仍延迟到池销毁时回收（附录 A-1）；“同类型复用”的论证不变。
+
+#### 2.2.2 池销毁期协议（`Destroying`）
+
+池销毁会运行用户钩子，钩子可能再次 `new handle` 或 `invalidate` 其他槽。为此池增加 `Destroying` 状态：
+
+1. 进入 `Destroying` 后，对该池的 `new handle` 确定性 panic（`HANDLE_POOL_DESTROYING`）；工作集只减不增，扫描必然终止；
+2. 进入时所有 occupied 槽构成工作集，按**槽号升序**逐槽：gen++ → 移出工作集 → 完整合成析构 → 清空槽位；顺序固定，析构可复现；
+   - **借用计数非零的槽不析构**（与附录 A-9 衔接）：仍有 guard 存活（如 guard 被存进另一槽的 `T` 或外部容器）时析构会使 guard 悬垂；此类槽 gen++ 并移出工作集，但不析构、不清槽，产出确定性泄漏诊断（句柄逻辑值 + 加锁点位），不 panic；
+3. 钩子内 `invalidate` 其他槽：目标仍在工作集中 → 按 §2.2.1 普通协议并移出工作集；目标已处理 → 陈旧句柄 panic；
+4. 钩子内 `get()` / `get_mut()`：已处理槽返回 `null`，未处理槽照常返回（仍是活值）；
+5. 钩子 panic 为 abort 级（§3.1），进程终止，池随之消失，abort 路径不承诺析构；
+6. 工作集清空后回收池的物理内存（泄漏槽的物理内存同样回收，其中的值不析构）。
+
+每个槽在第 2 步或第 3 步中至多进入析构一次，两条路径都先移出工作集再析构；未被析构的只有借用计数非零的泄漏槽，且必有诊断。前提：槽存储地址稳定（§2.1）。
+
+**`drop h` 不是失效**：句柄是 `TrivialCopy`，对它写 `drop` 报 `E0221`，诊断提示改写 `h.invalidate()`（[core/02 §3.4](../../mvp/specs/core/02_ownership_and_borrowing.md) 第 6 条）。
 
 ### 2.3 `get()` / `get_mut()`：可空借用入口
 
@@ -206,16 +238,18 @@ guard 是普通 `NeedsDrop`/`UniqueMove` 绑定，σ 五态（Alive/Borrowed/Mut
 
 ```jenny
 fn all_exits(h: handle Session, flag: bool) -> i64 ! DbError {
-    val g = h.get() ?? return 0                  // 出口 1：?? 提前 return，g 未诞生或已解锁
+    val g: borrow Session = h.get() ?? return 0   // 出口 1：?? 提前 return，g 未诞生或已解锁
     if flag {
         return g.user_id                          // 出口 2：return —— LIFO 析构 g → 解锁
     }
-    val q = load_quota(g)?                        // 出口 3：? 传播 —— 词法块出口同样触发级联析构
-    val g2 = own g                                // own 易主：σ(g) := Moved，解锁义务随 g2
+    val q: Quota = load_quota(g)?                 // 出口 3：? 传播 —— 词法块出口同样触发级联析构
+    val g2: borrow Session = own g                // own 易主：σ(g) := Moved，解锁义务随 g2
     return g2.quota                               // 出口 4：g2 析构 → 解锁（恰好一次）
 }
 ```
 
+- **`drop g` 提前解锁**（2026-10-25 表面统一 S5）：guard 是普通 `UniqueMove` 绑定，`drop g` 即提前执行其出口动作（读计数 −1 / 写锁复位），σ(g) = Moved，出口不再解锁。
+- **借出期间对根对象写 `drop`**：guard 的 Live 词法可判时（同函数内对同源绑定 `drop`）为编译错误（σ 上为 `Borrowed`，`E0202`）；guard 经 `@safe` 申明逃逸后别名不可词法判定，销毁时计数 ≠ 0 按 §6 条件 4 abort——作用域出口与 `drop x` 同一检查（附录 A-12）。
 - **无双解**：`own g` 移交净零（core/02 §2.2 易主公理），旧主 Moved 出口跳过、新主析构一次；分支汇合由 core/02 §3.1.6 φ-join 统一为 Moved。
 - **panic 路径无需解锁**：进程终止，池随进程消失。
 - **先例**：next/02 §6.3「闭包以错误退出时同样织入解锁」是同一义务在锁守卫上的既有先例。
@@ -250,7 +284,7 @@ guard 经 idx 寻址池槽位（Handle 通道）或编译期/侧表槽位（普�
 ```jenny
 fn coherence(v: Vec<Session>, i: i64) -> void {
     rcheck(v) {                              // 🔬 定名待拍板；显式对象清单 = 被借对象集合
-        val g = v[i]                         // 动态下标：静态知识缺席，运行期借用启用；围栏内取 guard 的表达式形态 🔬 随 A-11 定名（`borrow(...)` 是类型构造器，不作表达式）
+        val g: borrow Session = v[i]         // 动态下标：静态知识缺席，运行期借用启用；围栏内取 guard 的表达式形态 🔬 随 A-11 定名（`borrow(...)` 是类型构造器，不作表达式）
         print(g.user_id)
     }                                        // 围栏出口：guard 级联析构 → 解锁
 }
@@ -322,7 +356,7 @@ fn checkout_bad(h: handle Session) -> borrow Session {
 ```jenny
 // ❌ 反例 1：跨域投递 guard（E0704）
 async fn leak(h: handle Session) -> void {
-    val g = h.get() ?? return
+    val g: borrow Session = h.get() ?? return
     ctx.spawn_parallel(new heap fn[own g]() -> void {      // 拒：BorrowGuard !Send，帧类型归纳失败
         print(g.user_id)
     })
@@ -362,7 +396,8 @@ static SESSION: handle Session                    // 拒：全局 static 仅允�
 | A-11 | **围栏定名**：建议 `rcheck(x, ...) { ... }` 带显式对象清单（与 `uncheck` 反向对偶），不建议 `dyn val`；优先上下文关键字（全局保留则 52→53） | §5.1 | §4.4 | 第 8 条 |
 | A-12 | **编译错误 vs 运行期 trap 边界规则**：词法可判冲突一律编译错误；别名不确定 / 逃逸出词法归运行期 trap；两通道分节书写，条件 5 仅适用普通对象通道 | §6 | F-3 | — |
 | A-13 | **堆对象侧计数载体**：域级侧表（建议）vs 类型 opt-in 壳头带字；与 core/00 附录 B 第 4 条（对象元信息三通道 / 全域统一头 vs 域级侧表）同一裁定 | §7 | F-2 | 第 4 条 |
-| A-14 | **`handle gc U` 池的 `GcTrace` 复合根登记**：Handle 池写入 next/03 §7 规则 5 白盒清单（与 `SlotBuf<gc U>` 同一条款）；释放槽位的 `gc U` 内容随 invalidate 走堆内边覆写规则（next/03 §4.2 移除族对称协议） | §1.3 关联 | F-11 | — |
+| A-14 | **池载荷含 `gc` 内容时的复合根登记**（2026-10-25 表面统一 S5 改述）：`handle gc U` 这类直接嵌套已被结构规则禁止（next/00 §1.7.1）；载荷类型经字段含 `gc` 内容时（`handle NodeRef`，`NodeRef { node: gc Node }`），池写入 next/03 §7 规则 5 白盒清单（与 `SlotBuf<gc U>` 同一条款）；槽位析构（§2.2.1 第 3 步、§2.2.2）中的 `gc` 字段走堆内边移除协议（next/03 §4.2） | §1.3 关联 | F-11 | — |
+| A-15 | **槽存储地址稳定的实现形态**（2026-10-25 S1 推演 S-6 新增）：扩容不得搬移已占用槽；候选分段 / 分块存储，与诊断确定性（§2.1 分配顺序）一并实测 | §2.1 | S1 推演 S-6 | — |
 
 **A-6 已解决（2026-10-24，C15）**：`handle T` 直接内建 null（`idx = -1`），8B 零膨胀；不再引入 `handle? T`。gen 失效是待规范化中间态，观测时写回当前槽位为 null，空值与失效值对用户不可区分。详见 §1.2 与 core/00 §8。
 

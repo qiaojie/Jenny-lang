@@ -1,29 +1,47 @@
-# MVP 规范 · surface/03：标准库表面与 `heap T` 创建（Stdlib Surface & Heap Allocation）
+# MVP 规范 · surface/03：标准库表面、`new` 表达式与释放（Stdlib Surface, `new` & `drop`）
 
 > **层级**：L1 语义表面层（允许跟随实现迭代，迭代后回填规范）
 > **验证状态**：誊写自旧卷已过推演部分 + 补齐 `heap T` 创建 API 缺口；待 M0 准出
 > **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §6.3（分配字面量）；`archive/v2.0/specs/02_types_and_adt.md`（Vec/String API 表面）
 > **GAP 修复**：core/02 誊写日志遗留缺口——"MVP 规范未写 `heap T` 的创建 API"，由本卷 §1 补齐
 > **F 批次修订**（2026-10-22）：F1（§3 `SlotBuf<T>` 用户层槽位通道）、F2（§2 元素三分流注明）、F6（§1.1 构造显式 `own` 引）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../../plan/mvp_spec_remediation_plan.md)
+> **表面统一修订**（2026-10-25 S4 / S5）：§1 改为“`new` 表达式”（MVP 内 `new heap`），新增 §1.3“释放与取出”；规则本体见 core/02 §2.2.1 / §3.4。
 > **MVP 边界**：仅列 core/ 四卷与 seed_10 所需的最小 API 表面；容器全家族（`HashMap`/`VecDeque` 等）、格式化体系（`std.str.fmt` 三层）、`std.mem` 原语全集均属后 MVP。
 
 ---
 
-## 1. `heap T` 原生独占堆：创建与释放
+## 1. `new` 表达式（MVP：`new heap`）与释放
 
-### 1.1 分配字面量
+### 1.1 `new heap`
 
 ```jenny
 val p = new heap Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: heap Packet，σ(p) = Alive
+val n = new heap i64 { 42 }                    // 标量装盒：类型构造 i64 { 42 }
+val q: heap Packet = new heap own p0           // 操作数为变量：p0 须为 Packet，声明须标注（结果类型不在本行）
 ```
 
-- 语法形态与结构体字面量一致，前置 `heap` 表示分配在原生堆（底层 `jn_alloc_box(sizeof(T))` + 字段初始化）；
+- 形态 `new <类型头> <值>`，类型头与类型标注同形（[next/00 §3.3](../../../next/specs/00_syntax_and_control_flow.md)）；MVP 只有 `heap` 类型头，`gc` / `shared` / `handle` / `arena` / `stack` 与 `new(...)` 选项为 deferred（`E0109`）。`heap` 表示分配在原生堆（底层 `jn_alloc_box(sizeof(T))` + 初始化）；
+- 操作数规则见 core/02 §2.2.1：`TrivialCopy` 复制，其余为临时值或显式 `own`，不隐式 retain；`new heap own p` 且 `p: heap T` 报 `E0306`；
+- 声明处类型可见（next/00 §2.1）：操作数是名义构造（记录字面量、类型构造、数组构造）时声明可免标注，否则须标注；`new heap 42` 不合法——裸字面量不是名义构造，`heap` 也不为字面量提供类型；
 - 字段缺省值规则与栈结构体字面量一致（core/01 §4）；`UniqueMove` 字段必须显式 `own` 传入（core/02 §3.1.4 F6 规则），非空 `heap T` 字段无合法默认值；分配失败属宿主级事件（MVP：直接 trap，OOM 错误化 deferred）；
-- **创建即唯一所有者**：此后生命周期完全服从 core/02 状态机——借用/`mut`/`own`、作用域出口"析构 pointee + 释放堆壳"（core/02 §2.5/§3.2）、`drop p` 提前销毁。
+- **创建即唯一所有者**：此后生命周期完全服从 core/02 状态机——借用/`mut`/`own`、作用域出口"析构 pointee + 释放堆壳"（core/02 §2.5/§3.2）、`drop p` 提前销毁；
+- `heap` 的直接内层不能是另一个引用构造器（`heap heap T` 报 `E0304`，core/01 §6 第 6 条）。
 
 ### 1.2 与 `heap? T` 的配合
 
 递归结构的空位写法：`left: heap? AstNode = null`（8B 空位优化，core/01 §6）；窄化规则见 core/02 §2.4。
+
+### 1.3 释放与取出
+
+- **释放**：语句 `drop x` 提前执行 `x` 的作用域出口动作，之后 σ(x) = Moved（core/02 §3.4）——`heap T` 析构 pointee 并释放堆壳，`Vec` / `SlotBuf` / 自定义 `drop` 的栈值做完整合成析构，`String` 按三态释放。用户定义的 `pub fn drop(own self)` 只是析构钩子，不能直接调用（`E0220`）；对 `TrivialCopy` 值或视图写 `drop` 报 `E0221`；`drop(x)` 函数调用形态报 `E0111`。
+- **取出**：`opt.take()`（`heap? T` / `T?` 槽位取出并留 `null`）、`v.pop()`、`buf.take(idx)`（`SlotBuf`）把值交给调用方，取出的值随后按其绑定的作用域规则释放——它们不是释放操作。
+
+```jenny
+var buf: Vec<u8> = Vec.with_capacity(4096)
+...
+drop buf                        // 提前释放缓冲区
+buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
+```
 
 ## 2. `Vec<T>` 最小 API 表面
 
@@ -77,7 +95,7 @@ val p = new heap Packet { id: 1, ttl: 64 }     // 堆上分配并初始化，p: 
 
 ## 附录 A：deferred 特性衔接承诺
 
-- **`std.mem` 原语全集**（`alloc_array`/`free_array`/`replace`/`write_at`/`read_at`）：随 `std.mem` 誊写回归；`heap T` 分配字面量是唯一语言级创建入口；
+- **`std.mem` 原语全集**（`alloc_array`/`free_array`/`replace`/`write_at`/`read_at`）：随 `std.mem` 誊写回归；`new heap` 表达式是唯一语言级创建入口；
 - **OOM 错误化**（分配返回 `! AllocError`）：需先评『全局分配失败策略』，后 MVP；
 - **容器家族与格式化体系**：`HashMap`/`VecDeque`/`StringBuf`、`std.str.fmt` 三层架构随标准库建设节奏回归；
 - **Arena 与栈动态分配入口**（`BumpArena` / `new arena(mut a) T{...}`，next/04；`new stack [n]T { fill: v }` → `[]T`，next/07）：fast-follow，回归时本卷 §1 新增一节。

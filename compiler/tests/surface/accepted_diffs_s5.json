@@ -1,0 +1,25 @@
+{
+ "note": "S5 已确认差异：相对 post_s4 基线（tag surface-s4）只允许补标注；其余差异必须恰好等于本清单，逐条有据（docs/log/2026-10-25_surface_unification_s5.md）。",
+ "accepted": [
+  {
+   "diff": "docs/design/mvp/specs/core/01_types.md[outside]：repeat_init 1 → 2",
+   "reason": "core/01 §2.1 写明“删除重复初始化写法 `[v; N]`（原表中的 `[0; 256]`）”：删除说明语境，表格中的旧写法已改为数组构造"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/02_ownership_and_borrowing.md[outside]：drop_call 0 → 1",
+   "reason": "core/02 §3.4 第 4 条描述被禁止的写法“直接写 `x.drop()` 报 E0220”"
+  },
+  {
+   "diff": "docs/design/mvp/specs/core/02_ownership_and_borrowing.md[outside]：coloncolon 0 → 1",
+   "reason": "core/02 §3.4 第 5 条引用 Rust 的 `Drop::drop`（他语言写法）"
+  },
+  {
+   "diff": "docs/design/mvp/specs/surface/03_stdlib_surface.md：段数 1 → 2",
+   "reason": "surface/03 §1.3“释放与取出”新增示例块"
+  },
+  {
+   "diff": "docs/design/next/specs/02_concurrency_and_fiber.md：段数 7 → 9",
+   "reason": "next/02 §4 改为 fiber.scope 作用域函数：声明块重写，新增借用父帧与消费父值两个示例（drop 提案 v3.1 §6.2 登记的示例重写）"
+  }
+ ]
+}

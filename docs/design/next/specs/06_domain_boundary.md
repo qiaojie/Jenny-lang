@@ -59,7 +59,7 @@ struct Node {
 }
 
 fn migrate(own p: heap Node) -> gc Node ! {
-    val g = gc_from(own p)?   // 🔬 候选形态甲；p 在此移交死亡
+    val g: gc Node = gc_from(own p)?   // 🔬 候选形态甲；p 在此移交死亡
     return g                  // own 易主，root_rc 净零（03 卷 §2.2 第 3 条）
 }
 ```
@@ -97,7 +97,7 @@ fn migrate(own p: heap Node) -> gc Node ! {
 ```jenny
 // ✅ 正例：显式搬迁，own 消费源
 fn promote(own p: heap Node) -> gc Node ! {
-    val g = gc_from(own p)?   // 分配失败时 p 不被消费，? 传播后 p 随帧级联析构
+    val g: gc Node = gc_from(own p)?   // 分配失败时 p 不被消费，? 传播后 p 随帧级联析构
     return g
 }
 
@@ -109,13 +109,13 @@ fn bad(own p: heap Node) -> void {
 
 // ❌ 反例 2：借用迁移（迁移必须 own 消费源）
 fn bad2(p: heap Node) -> void {
-    val g = gc_from(p)?       // ❌ 编译错误：gc_from 要求 own，默认借用不足
+    val g: gc Node = gc_from(p)?       // ❌ 编译错误：gc_from 要求 own，默认借用不足
 }
 
 // ❌ 反例 3：视图字段禁迁
 struct SliceHolder { buf: []u8 }       // 含视图字段
 fn bad3(own h: heap SliceHolder) -> void {
-    val g = gc_from(own h)?   // ❌ 编译错误（E0203 变体）：视图字段不可跨域迁移
+    val g: gc SliceHolder = gc_from(own h)?   // ❌ 编译错误（E0203 变体）：视图字段不可跨域迁移
 }
 ```
 
@@ -162,7 +162,7 @@ fn foreign_len(p: raw CBuf) -> i64 {
 // ❌ mask 块内资源禁逃逸
 fn bad_escape(p: raw CBuf) -> raw u8 {
     mask [Unsafe] {
-        val q = c_buf_data(p)
+        val q: raw u8 = c_buf_data(p)
     }
     return q                  // ❌ 编译错误：mask 块内获取的资源逃逸出作用域
 }

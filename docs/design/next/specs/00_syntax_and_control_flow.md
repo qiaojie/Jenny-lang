@@ -113,14 +113,52 @@
 | `W0302_NONCANONICAL_SHARED` | 警告 | `shared(readonly) T`、`shared Atomic<T>` 非规范形（提案 §4.2） | 写 `shared T` / `shared(atomic) T` |
 
 - **构造器参数表**的取值与顺序错误（`heap(weak) T`、`gc(mut) T`、`shared(weak, mutex) T`、`shared(mutex, rwlock) T`）在解析阶段报针对性 `E0105`：`weak` 只用于 `gc` / `shared` 且在 `shared` 中固定尾置。
-- **不在本节**：`shared` 的 `Send(T) ∧ ¬ContainsManaged(T)` 前提（next/02 §5.1）与 `heap gc T` 的追踪限制需要具名类型解析与谓词推导，随 C3 之后的类型检查器落地，码号届时登记。
+- **不在本节**：`shared` 的 `Send(T) ∧ ¬ContainsManaged(T)` 前提（next/02 §5.1）需要具名类型解析与谓词推导，随 C3 之后的类型检查器落地。（`heap gc T` 一类直接嵌套已由 §1.7.1 结构规则禁止。）
+
+#### 1.7.1 构造器组合矩阵（2026-10-25 表面统一 S5，L1；编译器待补）
+
+> 拍板：用户 2026-10-25（病态域嵌套须在编译器阻止并列组合矩阵；泛型实例化之后再检查一次）。论证见 [`new` 提案](../../../plan/new_expression_proposal.md) §5。
+
+1. **结构规则：引用构造器不得直接嵌套**。引用构造器（`heap` / `gc` / `gc(weak)` / `raw` / `arena` / `handle` / `borrow` / `shared`）的直接内层只能是值类型（标量、struct、enum、数组、元组、容器）、`dyn P` 或 `fn`（后两者仅限 `heap` / `gc`），不能是另一个引用构造器类型。跨域组合一律经**具名类型的字段或容器元素**表达，由 [core/00 §4.1](../../mvp/specs/core/00_memory_model.md) 持有矩阵与 `Send` / `ContainsManaged` 等谓词裁定。直接嵌套没有一种是经字段表达不了的：`handle heap T` / `shared heap T` / `gc heap T` / `heap heap T` 只是多一层指针；`heap gc(weak) T` / `heap raw T` / `shared handle T` / `heap arena T` 把可平凡复制的引用装盒无意义；`handle gc T` 写成 `handle NodeRef`（`struct NodeRef { node: gc Node }`）语义相同、意图更清楚。
+2. **矩阵**（外层 × 直接内层；🔬 为各卷已登记未决项，此处只汇总指向）：
+
+| 外层 ↓ \ 内层 → | 值类型 | 容器 `Vec` / `String` | 视图 `str` / `[]T` | `dyn P` | `fn` | 另一引用构造器 | `T?` |
+| :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| `heap` / `heap?` | ✅ | ✅（少见） | ❌ `E0203` | ✅ | ✅ | ❌ `E0304` | ⚠️ `W0301` |
+| `gc` / `gc?` | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ⚠️ `W0301` |
+| `gc(weak)` | ✅ 只经 `.weak()` | ✅ | ❌ | 🔬 | ❌ | ❌ | ⚠️ |
+| `raw` | ✅（C 布局） | ❌ | ❌ | ❌ | 🔬 C 函数指针另议 | ❌ | 🔬 可空表示未定 |
+| `arena` / `arena('a)` | ✅ | 🔬 next/04 §8.2 | ❌ | 🔬 | ❌ | ❌ | 🔬 |
+| `handle` | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ⚠️ `W0301`（`handle? T` 为 `E0301`） |
+| `borrow` / `borrow(mut)` | ✅ 只经 `get()` 或围栏 | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `shared(m)` | ✅ 需 `Send ∧ ¬ContainsManaged` | ✅ 同左 | ❌ | 🔬 | ❌ | ❌ | ✅ 锁保护的可空槽位 |
+| `shared(m, weak)` | ✅ 只经 `.weak()` | ✅ | ❌ | 🔬 | ❌ | ❌ | ✅ |
+
+   附加约束沿用现行规则：`shared(atomic)` 的内层限原子可用标量；`gc` 的内层须可追踪；`arena('a)` 的品牌规则不变。
+3. **两次检查**：
+   - **源码**：源码写出的类型（含带参类型别名展开后）在定义处检查，违者报 `E0304_NESTED_REF_CTOR`；
+   - **泛型实例化后**：类型实参代入后，实例化签名、函数体中出现的每个类型（含 `new` 结果类型、局部绑定类型、字段类型）及泛型类型实例的字段类型再过一次矩阵，在**关联类型投影归一化之后**检查；违者报 `E0305_NESTED_REF_CTOR_IN_INSTANTIATION`，**报在实例化点**，附实例化链（泛型定义位置、出问题的类型表达式、代入关系 `T := heap U`）。单态化、字典传递、擦除三种编译模式（[next/01 §3](./01_traits_and_generics.md)）一律在类型层检查。
+4. **`new` 的语义按定义处类型**：泛型形参 `T` 不解壳、不判重复装盒，`new heap own x`（`x: T`）结果恒为 `heap T`；以 `heap U` 实例化得到的 `heap heap U` 由第 3 条拒绝。
+5. **派生约束公开**：类型形参直接出现在引用构造器之下（`heap T`、`new gc own x` 中 `x: T` 等）时，编译器为它派生事实“`T` 不得为引用构造器类型”，按 [core/04 §5](../../mvp/specs/core/04_errors_and_effects.md) 推导诊断事实写入蓝图摘要与 `--ai-json`；不进签名，不要求手写。派生事实在调用图上求最小不动点（`f<T>` 以 `T` 实例化带该事实的泛型时，`f` 的 `T` 同样获得该事实）；它属于模块对外契约，变化须出现在蓝图摘要差分中。
+6. **由此关闭**：`handle gc T`、`heap gc T` 等在源码、别名、泛型任一途径都不可产生；经字段组合的等价拓扑（`handle NodeRef`、含 `gc` 字段的 `heap Wrapper`）仍存在，由 [next/05](./05_handle_and_runtime_borrow.md) 附录 A-14 与 [next/03](./03_gc_and_managed_heap.md) 承接。
 
 ## 2. 声明与函数（L1）
 
-### 2.1 `val` / `var` 与类型推导
+### 2.1 `val` / `var` 与声明处类型可见（2026-10-25 表面统一 S5；编译器待补）
 
-- `val`：不可变绑定（默认推荐）；`var`：可变绑定。废除 `const` / `let`；
-- **局部变量双向类型推导**（`val count = 0`）；**函数签名、方法签名、结构体字段禁止省略类型**（100% 上下文局部性）；
+- `val`：不可变绑定（默认推荐）；`var`：可变绑定。废除 `const` / `let`；**函数签名、方法签名、结构体字段禁止省略类型**（100% 上下文局部性）；
+- **规则一：结果类型本行可见**（用户 2026-10-24 裁定方案 B，[类型可见提案](../../../plan/declared_type_visibility_proposal.md) §1）。`val` / `var` 绑定的类型必须在声明这一行看得见：写类型标注，或初始化式是**名义构造**——其结果类型完整写在初始化式里。名义构造（免标注）只有六种：
+  1. struct / 变体记录字面量：`Point { x: 1, y: 2 }`、`NetEvent.Message { sender: s, payload: own b }`；
+  2. 变体构造：位置变体 `NetEvent.Ping(1)`、单元变体 `NetEvent.Connected`——判据是该路径经名字解析（[surface/02 §7](../../mvp/specs/surface/02_modules_and_blueprint.md)）为枚举 / 错误变体，`Limits.MAX` 这类关联常量、`Type.func()` 静态函数都不算；
+  3. 类型构造 `T { v }`：`i64 { 42 }`（`T` 限 `ConstructableScalar`，[core/01 §1.2](../../mvp/specs/core/01_types.md)）；
+  4. 数组构造 `[N]T { … }`：`[3]i64 { 1, 2, 3 }`、`[256]u8 { fill: 0 }`；
+  5. `new <类型头> <名义构造>`：`new heap Packet { … }`、`new heap i64 { 42 }`、`new stack [n]u8 { fill: 0 }`；`new arena(mut a) …` 仅当 `a` 的声明类型写为不带品牌的 `BumpArena` 时免标注，品牌化结果（`a: BumpArena<'a>` → `arena('a) V`）必须标注；
+  6. 签名完整写出的闭包字面量：`fn(x: i64) -> i64 => x + 1`。
+
+  上述构造头若是泛型 struct / 枚举，免标注的前提是本行写出全部类型实参（`val b = Box<i64> { value: 1 }`）；省略实参时须标注（`val b: Box<i64> = Box { value: 1 }`），实参由标注提供，不从字段推导。泛型枚举的位置 / 单元变体（`Maybe.Some(1)`）是表达式位置路径，内联类型实参归附录 B.2 第 6 条，故须标注。其余初始化式——变量引用（含 `own x`）、函数 / 方法 / 静态函数调用、关联常量、运算、`if` / `match` 表达式、裸字面量、`new` 作用于非名义构造（`new heap own p`）——都须标注，违者报 `E0311_DECL_TYPE_NOT_VISIBLE`。判定只用语法形态与名字解析，**不需要类型推导**。
+- **不受规则一约束的绑定**：模式绑定（`if x is some(v)`、`match` 分支、`val (a, b) = pair` 解构、`catch e`）、`for` 元素变量、形参与字段、闭包形参——它们的类型由被解构 / 被遍历的值或所在签名决定。`for` 变量可逐个标注（`for i: i64 in 0..10`、`for own k: K, own v: V in own m`）；纯字面量区间必须标注（规则二）。
+- **规则二：字面量按上下文约束定型，不设默认类型**：表达式中的字面量不写类型，由上下文约束求解；没有任何约束时报 `E0312_LITERAL_TYPE_UNDETERMINED`，不默认 `i64` / `f64`。约束来源与求解规则见 [core/01 §1.1](../../mvp/specs/core/01_types.md)。
+- **`static`**：规则一同样适用，但附录 A 尚无 `StaticDecl` 产生式（附录 B.2 第 10 条），随产生式补入生效；
 - `val` 右侧模式（解构绑定）见附录 A `ValStmt`；解构出的绑定语义同 §5（借用绑定 / `own` 消费绑定，规则见 [core/02 §4.6](../../mvp/specs/core/02_ownership_and_borrowing.md)）。
 
 ### 2.2 函数签名：三态参数、具名/默认参数、显式 `return`
@@ -146,7 +184,7 @@
 
 ```jenny
 pub fn clamp_score(raw: i32) -> i32 {
-    val normalized = if raw < 0 { 0 } else if raw > 100 { 100 } else { raw }
+    val normalized: i32 = if raw < 0 { 0 } else if raw > 100 { 100 } else { raw }
     return normalized
 }
 ```
@@ -288,12 +326,13 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 
 > **`gc fn` 裸捕获裁定脚注（S1-GAP-5 / S1-PATCH-5 落地）**：原设计矛盾——03 §4.1 表规定裸 `[v]` = 只读借用捕获且"仅限栈闭包"，而 03 §4.3 与旧形式化 §4.5.2 均写 `gc fn[copy k, gc_node](...)`（裸标识符 `gc_node` 按上表应解释为借用，与 `gc fn` 可逃逸直接冲突）。**裁定**：采用推演报告建议的"显式重载"方案——捕获项语义由（捕获模式 × 值类型 × 闭包轨道）三元组唯一决定；**裸标识符 `h` 仅当其类型为 `gc T` 且闭包轨道为 `gc fn` 时重载为"托管句柄拷贝捕获"**，其余位置裸标识符一律为只读借用捕获（栈轨）。该重载在旧 `E0215` 框架下的原始顾虑（GC 搬迁悬垂）已随 GC vNext 非移动化消亡，规则保留的独立理由：`gc fn` 环境必须是自包含堆对象，借用栈帧变量违反其逃逸语义。
 > **`[copy v]` 特征裁定脚注（S1-PATCH-12）**：原设计 03 §4.1 称 `[copy v]` "要求 `TrivialCopy`（标量、`String` 等）"——`String` 实为 `SharedValue`（按位拷贝不 `retain` 即双释放）。已按 MVP core/02 §1 修正为 `TrivialCopy ∨ SharedValue`。
+> **捕获借用绑定时环境存什么（2026-10-25 S1 推演 S-13，S5 落地）**：被捕获的名字本身是借用绑定（`for` 元素、模式绑定）时，闭包环境存的是该绑定**所借位置**的地址（对被借元素再借用），不是绑定槽的地址——绑定槽可能在更短命的帧上且每轮迭代被覆盖。此规则对全部栈闭包成立，与 [core/02 §4.3](../../mvp/specs/core/02_ownership_and_borrowing.md) “借用绑定的 Origin 追溯到宿主”一致。
 
 ### 6.2 多级嵌套捕获四公理
 
 1. **逐层显式接力**：内层闭包只能捕获直接外层作用域已有的变量；需要更外层变量时，中间层必须在自己的 `[...]` 中接力——每层闭包头部的 `[...]` 都是其环境结构体字段的完整清单；
 2. **权限单调递减与重借用**：`Perm(L2, v) ≤ Perm(L1, v)`；`[v]`/`[copy v]` 之内不能再 `[mut v]`（违者 `E0106`）；`[mut v]` 之内 `[mut v]` 构成栈上重借用，内层存活期冻结外层直接访问；
-3. **`[own p]` 宿主成员绑定（消灭 `FnOnce` 分裂）**（deferred，随 `heap fn` 回归）：`own p` 绑定在闭包对象自身生命周期上（随闭包销毁而 `drop`）；在闭包体内 `p` 视同成员字段，允许内层栈闭包按 `[p]` / `[mut p]` 借用，但**静态禁止在可重入闭包体内 `own p` 将其单独移出**；单次消费范式 = 捕获可空槽位 `heap? T` 并在体内 `if slot.take() is some(p) { ... }`；
+3. **`[own p]` 宿主成员绑定（消灭 `FnOnce` 分裂）**（deferred，随 `heap fn` 回归）：`own p` 绑定在闭包对象自身生命周期上（随闭包销毁而 `drop`）；在闭包体内 `p` 视同成员字段，允许内层栈闭包按 `[p]` / `[mut p]` 借用，但**静态禁止在可重入闭包体内 `own p` 将其单独移出（`drop p` 同理，drop 提案 v3.1 §2）**；单次消费范式 = 捕获可空槽位 `heap? T` 并在体内 `if slot.take() is some(p) { ... }`；
 4. **字段捕获初始化器**：方法内捕获 `self` 的字段用 `[copy limit = self.limit]` 显式别名，不冻结整个 `self`。
 
 ### 6.3 签名擦除与三轨 ABI
@@ -663,7 +702,9 @@ Brand           = "'" , Ident ;                                       (* Arena �
 6. **EBNF 产生式缺口族**（C1.3 检出）：`AttributeList` 被 `StructDecl`/`FnDecl` 引用但无产生式（解析器按零属性处理）；`DslRule` 无产生式（`@spin dsl` 体暂按原文捕获）；`TypeArgs` 仅导言提及无产生式（复用 `TypePath` 内联 `<TypeList>`）；~~表达式位置无路径产生式~~（2026-10-25 S4：路径统一为 `.`，表达式中的 `a.b.C` 是后缀 `.` 链，由名字解析分类，`PathExpr` 删除）；调用泛型实参 `f<T>(x)` 与裸泛型类型表达式 `Vec<i64>` 在表达式位置的归属未定（`Vec < i64 >` 会被解析为比较链）。统一随 vNext 推演裁定后回填 EBNF；
 7. **模式/表达式消歧规则的规范追认**（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；构造表达式在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块；2026-10-25 S4 起覆盖全部构造形态：点分路径记录字面量、类型构造、数组构造、`new … { … }`，需要构造时加括号）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；
 8. **蓝图测试的"失败即 panic 解包"惯用法载体**（C1.4 检出）：v1 语料中的后缀 `!` 解包已随文法无此产生式而剥除，但"测试里断言调用成功并取回 Ok 值继续操作"是高频惯用法，当前只能 `catch`/`??` 显式处理，Token 成本高。候选方向：① `jenny_test` 区内允许后缀 `!`（测试专用解包，失败即测试失败）；② `?? panic` 显式化；③ 不提供，保持显式。随 vNext 推演裁定；
-9. **枚举变体记录载荷的尾逗号宽容度**（C1.4 检出）：EBNF 结构体成员无逗号、变体记录载荷必须逗号；解析器当前对变体块尾逗号宽容接受（EBNF 外）。候选：① 严格化报错；② EBNF 追认可选尾逗号。随 vNext 推演裁定。
+9. **枚举变体记录载荷的尾逗号宽容度**（C1.4 检出）：EBNF 结构体成员无逗号、变体记录载荷必须逗号；解析器当前对变体块尾逗号宽容接受（EBNF 外）。候选：① 严格化报错；② EBNF 追认可选尾逗号。随 vNext 推演裁定；
+10. **`static` 声明无产生式**（2026-10-25 表面统一 S5 登记）：next/02 散文使用全局 `static` / `@tls static`，附录 A 无 `StaticDecl`；规则一（§2.1）对 `static` 的适用随产生式补入生效；
+11. **函数接口类型不能写形参模式**（2026-10-25 S1 推演登记）：`fn(TypeList) -> ReturnSpec` 只列类型，写不出 `fn(mut s: FiberScope)`（next/02 §4 `fiber.scope`）与 `fn(mut t: T) -> R ! E`（next/02 §6 `lock` 闭包）；候选：`TypeList` 元素允许前缀 `mut` / `own`，随 next/02 修订裁定。
 
 （已裁定销项（C1.4 回填）：`self` 作 `LValue` 基部——`LValue = ("self" | Ident), {...}` 已修订；`.as<T>()`/`.try_as<T>()` 显式转换——`PostfixOp` 已增补产生式，对接 MVP core/01 §2；模式/表达式位置的 `XxxError.Variant` 点路径——C1.4 曾统一迁移为 `::` 路径；2026-10-24 路径提案拍板改为 `.` 唯一分隔符、`::` 删除，2026-10-25 S4 落地，点分路径由名字解析阶段分类（surface/02 §7）。）
 

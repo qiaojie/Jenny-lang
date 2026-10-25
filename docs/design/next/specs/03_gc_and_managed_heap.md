@@ -253,8 +253,12 @@ static void jn_gc_seed_roots(JnGcHeapDomain* dom) {
 | 借用传参 `f(x)` / `f(mut x)` | 无 | 0（调用方根覆盖） |
 | `own` 移交 `f(own x)` / `return x` | 源槽位置 NULL（词法末次使用后） | 净零（易主） |
 | 作用域退出（`}` / `return` / `?` / 分支汇合） | 逆序 `jn_gc_root_release` + 摘除影子帧 | `--` |
+| 提前释放 `drop x`（2026-10-25 表面统一 S5） | 与作用域退出同一动作：`jn_gc_root_release` + 影子槽置 NULL；σ(x) = Moved，出口跳过 | `--` |
 | `@tls static` 直接根初始化 | 置 `JN_GC_RC_IMMORTAL` | 永生短路 |
 | 堆内边写入（字段/容器） | `jn_gc_write_barrier`（§4.2） | **0**（堆内边永不计数） |
+
+- **`drop x` 的语义**（[core/02 §3.4](../../mvp/specs/core/02_ownership_and_borrowing.md)）：放掉的是这个词法根，不是对象本身——对象可能当场级联释放（无根且单父树，§4.3），也可能由其他根 / 父槽位继续持有，或留给 mark-sweep。`gc(weak) T` 不持有对象，对它写 `drop` 报 `E0221`。
+- **池载荷含 `gc` 内容时**（2026-10-25 表面统一 S5，与 [next/05](./05_handle_and_runtime_borrow.md) §2.2 / 附录 A-14 衔接）：`handle T` 池槽中的 `T` 含 `gc` 字段时，池作为复合根宿主登记；槽位析构（`invalidate` 第 3 步或池销毁）对这些字段按 §4.2 移除族协议做堆内边移除与写屏障，与普通对象字段覆写同一协议。`handle gc T` 这类直接嵌套已被结构规则禁止（[next/00 §1.7.1](./00_syntax_and_control_flow.md)），只剩经字段组合的拓扑。
 
 ### 4.2 `HEAP_STATE` 2-bit 单调入度状态机与写屏障（逐字保留语义）
 
