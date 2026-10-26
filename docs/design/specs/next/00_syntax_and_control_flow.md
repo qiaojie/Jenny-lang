@@ -139,7 +139,7 @@
 | `arena(mut)` / `arena(mut, 'a)` | ✅ 仅平凡类型（否则 `E0323`，next/04 §4.2） | ❌ `E0323` | ❌ | ❌ | ❌ | ❌ | ⚠️ `W0301` |
 | `handle` | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ⚠️ `W0301`（`handle? T` 为 `E0301`） |
 | `borrow` / `borrow(mut)` | ✅ 只经 `get()` / `get_mut()` 或围栏（围栏只产生 `borrow`） | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| `shared(m)` | ✅ 按模式需 `Send` / `Send ∧ Sync`（next/02 §5.1） | ✅ 同左 | ❌ | ❌ `E0304`（K2；需要时用具名字段 `heap dyn P` 包一层） | ❌ | ❌ | ✅ 锁保护的可空槽位 |
+| `shared(m)` | ✅ 按模式需 `Send` / `Send ∧ Sync`（next/02 §5.1） | ✅ 同左 | ❌ | ❌ `E0304`（K2；用具名字段包一层也不满足 `Send` / `Sync`，改用 `enum` 或具体类型，next/01 §2.1） | ❌ | ❌ | ✅ 锁保护的可空槽位 |
 | `shared(m, weak)` | ✅ 只经 `.weak()` | ✅ | ❌ | ❌ `E0304`（K2） | ❌ | ❌ | ✅ |
 
    附加约束沿用现行规则：`shared(atomic)` 的内层限原子可用标量；`gc` 的内层须可追踪；`arena('a)` 的品牌规则不变。

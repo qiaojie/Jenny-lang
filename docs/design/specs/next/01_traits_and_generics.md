@@ -172,7 +172,9 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈
 | `heap dyn Trait` | `UniqueMove ∧ NeedsDrop`；`MayContainStrongGc` 保守为真，除非构造点能证明具体类型不含 `gc`（next/03 §11 第 1 条） | 析构经 vtable `drop_and_dealloc` | 任何可持有 `UniqueMove` 的位置 |
 | `gc dyn Trait` | `SharedValue`，本身是强 `gc` 引用 | 按统一引用计数计数（next/03 §2.2）；追踪与终结经对象头 `type_idx`，不经 vtable | 任何可持有 `gc` 的位置 |
 
-其余存储域不提供 `dyn` 形态：`gc(weak) dyn`、`arena dyn`、`shared dyn`、`shared(weak) dyn` 报 `E0304`（next/00 §1.7.1 第 1 条）——擦除后无法按具体类型判定 `Send` / `Sync`、品牌与 `ArenaStorable`；需要时用具名 trait 对象字段包一层。
+其余存储域不提供 `dyn` 形态：`gc(weak) dyn`、`arena dyn`、`shared dyn`、`shared(weak) dyn` 报 `E0304`（next/00 §1.7.1 第 1 条）——擦除后无法按具体类型判定 `Send` / `Sync`、品牌与 `ArenaStorable`。用具名字段“包一层”并不能绕开这些限制（2026-10-26 全量推演 C-38）：`heap dyn` 字段使宿主在 arena 中仍报 `E0327`，进入 `shared` 时仍不满足 `Send` / `Sync`。替代写法按需求选：
+- arena 与 `shared` 中需要多态时，改用 `enum` 或具体类型；
+- 需要弱引用时，对持有 `gc dyn P` 的具名 `gc` 包装取 `weak()`。
 
 ### 2.2 `VTable` 头部布局
 
@@ -186,7 +188,13 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈
 | 头 3 | `align: u64` | 对齐要求 |
 | 头 4 | `trace_fn` | 具体类型的追踪函数（含 `gc` 引用时非空；否则为 null）——`heap dyn` 值经此被 GC 追踪（2026-10-25，next/03 §7 规则 7；关闭 01 推演 🟠-5） |
 | 头 5 | `detach_fn` | 具体类型的拆边函数（与 `trace_fn` 同时为空或非空）——后备追踪清扫时只把强 `gc` 槽置空，不析构、不释放壳（2026-10-26 全量推演 C-08，next/03 §6.4 第 4 步） |
-| 6.. | 方法槽 | 按 trait 方法声明序排列（2026-10-25 起始序号由 4 改为 5；2026-10-26 头部增 `detach_fn` 后改为 6） |
+| 6.. | 方法槽 | 按 trait 方法声明序排列（2026-10-25 起始序号由 4 改为 5；2026-10-26 头部增 `detach_fn` 后改为 6）。`own self` 方法的槽位指向编译器生成的**消费 thunk**（下文） |
+
+**`heap dyn` 的消费路径**（2026-10-26 全量推演 C-13）：
+
+1. **`own self` 虚调用**：`x.finish()`（`x: heap dyn P`，`finish(own self)`）调用 VTable 槽位中的消费 thunk。thunk 依次：把 pointee 按位移入具体方法的按值 `self`；释放堆壳（不析构 pointee）；调用具体方法——此后 pointee 的所有权与析构归方法体。调用后 `x` 为 `Moved`。每个对象恰好一次析构、一次释放壳；
+2. **栈 `dyn`** 上调用 `own self` 方法报 `E0211` 绑定变体：没有可消费的值。**`gc dyn`** 上同样报 `E0211`：它是共享引用，见 §2.3；
+3. 消费型向下转型见 §2.3。
 
 ### 2.3 基于类型指纹的安全向下转型（`if elem is ConcreteType(v)`）
 
@@ -197,7 +205,7 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈
 2. **窄化绑定 = 借用绑定（S2-PATCH-4 落地）**[^5]：
    - `if elem is Button(b)` 中 `b` 为 [core/02 §4.6](../core/02_ownership_and_borrowing.md) 定义的**借用绑定**：类型为 `Button`、状态 $\sigma(b) = \texttt{Borrowed}(\text{elem})$，适用三禁忌（禁 `own` / 禁 `mut` / 禁逃逸），宿主 `elem` 在分支体期间锁定；
    - 对 `heap dyn Trait` 向下转型，`b` 借用原生堆对象，受借用方存活期保护；对 `gc dyn Trait` 向下转型，`b` 是 **retain 出的独立 `gc Concrete` 强引用**（类型保留 `gc` 构造器，与 core/02 §4.1 `SharedValue` 载荷 retain 一致），不是借用绑定；随后经 `b` 借用其内部位置，按 next/03 §8.6 登记访问（2026-10-26 全量推演 G1 / 附录 A R-3A：原规定 `b: Concrete` 褪去 `gc`，使后续借用看不出 `gc` 路径）；`gc dyn` 上调用 `own self` 方法报 `E0211`；
-   - **`own` 消费型模式绑定可用**：`if e is E.Failed(own pkt)` 使绑定获得完整所有权（不受三禁忌约束），合法前提是该位置的值本身可消费（core/02 §4.6；core/04 §2.3 的错误载荷为先例）。对 `heap dyn Trait` 消费绑定意味着接管堆所有权；对 `dyn Trait`（栈借用胖指针）不存在可消费值，`own` 标记一律报 `E0211` 绑定变体。
+   - **`own` 消费型模式绑定可用**：`if e is E.Failed(own pkt)` 使绑定获得完整所有权（不受三禁忌约束），合法前提是该位置的值本身可消费（core/02 §4.6；core/04 §2.3 的错误载荷为先例）。对 `heap dyn Trait` 的消费绑定 `if x is Button(own b)` 中，`b: heap Button` **复用原堆壳**——不释放、不搬移，`x` 在 then 分支中视为已消费，else 分支照 φ-Join 规则（2026-10-26 全量推演 C-13）；对 `dyn Trait`（栈借用胖指针）不存在可消费值，`own` 标记一律报 `E0211` 绑定变体。
 
 ```jenny
 pub fn inspect_widget(elem: dyn Drawable) -> i64 {
@@ -271,7 +279,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 判定规则（沿用 MVP core/02 §1，扩一条）：
 
 - 三特征互斥判定优先级：$\text{NeedsDrop} \supseteq \text{UniqueMove} \cup \text{SharedValue}$；一个类型不可同时满足 $\text{UniqueMove}$ 与 $\text{SharedValue}$；
-- **`GcTrace` 与前四者正交**：`gc T` 同时满足 $\text{SharedValue} \land \text{GcTrace}$（共享语义 + GC 追踪义务）；容器实现须分别响应"所有权/计数协议"与"追踪/屏障协议"两个维度；
+- **`GcTrace` 与前四者正交**：`gc T` 同时满足 $\text{SharedValue} \land \text{GcTrace}$（共享语义 + GC 追踪义务）；容器实现须分别响应"所有权/计数协议"与"追踪/拆边协议"（`trace_fn` / `detach_fn`，next/03 §7）两个维度；
 - **抽象形参判定层级**（2026-10-26，收口裁定 K1；关闭台账 01/🟠-4、SI-14 定义处部分）：
   1. **所有权操作**：泛型定义处，对没有约束的形参 `T` 按**最保守假设**判定：$\text{UniqueMove} \land \text{NeedsDrop} \land \lnot\text{Send} \land \lnot\text{Sync}$——复制（`val y = x`）报 `E0211`，`own` 移交照常，析构经类型字典 `drop_fn`（显式 `drop x` 同样经 `drop_fn`，平凡实例为空操作，实例化处不报 `E0221`，core/02 §3.4 第 6 条，2026-10-26），`T` 的值不得进入要求 `Send` 的位置；代码生成按字典处理计数与追踪（`retain_fn` / `trace_fn` / `detach_fn` 对不需要的类型为 null）；
   2. 声明了内建标记约束的形参按约束放行：`<T: TrivialCopy>` 可按位复制且无析构义务；`<T: SharedValue>` 复制即 `retain`；`<T: Send>` / `<T: Sync>` 同 next/02 §5.1 第 12 行；
@@ -279,7 +287,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
   4. **两类判定的时机不同**（[19 号推演](../tests/19_memory_closure_dry_run.md) 19/D-1）：
      - 所有权操作（第 1–3 条）：定义处按保守假设检查，已覆盖全部实例，**实例化处不新增诊断**；
      - 视图（2026-10-26 全量推演 C-03）：类型形参的值按“可能是视图”参与 core/03 §3.3a 被调方规则（可作写入 `mut` 位置的视图源，其 Origin 计为该形参）；调用方规则按实例化后的类型判定，泛型实例自动覆盖；
-     - 类型良构谓词——`ArenaStorable`（next/04 §6.4）、构造器组合矩阵（next/00 §1.7.1）、含 `gc` 类型的钩子禁令 `E0213`（next/03 §11 第 3 条）、`Send` / `Sync` 约束的满足：定义处只检查写出的具体类型，涉及形参的部分**推迟到实例化后检查**，违者在实例化点报错并指向定义。这与既有的“定义处 + 实例化后两次检查”一致。
+     - 类型良构谓词——`ArenaStorable`（next/04 §6.2）、构造器组合矩阵（next/00 §1.7.1）、含 `gc` 类型的钩子禁令 `E0213`（next/03 §11 第 3 条）、`Send` / `Sync` 约束的满足：定义处只检查写出的具体类型，涉及形参的部分**推迟到实例化后检查**，违者在实例化点报错并指向定义。这与既有的“定义处 + 实例化后两次检查”一致。
   示例：`pub fn dup<T: TrivialCopy>(x: T) -> (T, T) { val y = x  return (x, y) }`；不写约束则 `val y = x` 报 `E0211`。
 - **`Mutate` 特征已删除**（S2-PATCH-5 方案 a）：`mut self` 的可变性由参数三态与 `E0106` 静态表达，不属于类型特征，也不属于 effect 标签（MVP core/04 §5.2 标签集 11→6 已同步删除）。
 
@@ -295,7 +303,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 | `Vec<heap AudioChunk>`（`UniqueMove` 元素） | 原生堆 | 销毁容器时逐元素析构 |
 | `Vec<gc User>`（`GcTrace` 元素，vNext） | 原生堆，登记为复合根（`composite_roots`，next/03 §3） | GC 经复合根追踪元素；适用同构指针擦除（§3 第 1 条） |
 
-**持有者决定头部位置，不决定缓冲区位置**：容器作为 struct 字段被 `gc` 对象持有时（`gc Doc`，`Doc { items: Vec<gc User> }`），头部在托管对象内、缓冲区仍在原生堆，托管对象终结时由合成析构释放缓冲区。确需把容器本身装盒写 `val v: heap Vec<i64> = new heap Vec.new()`（少见）；`gc Vec<…>` 同理只是“托管对象里放了一个 `Vec` 头部”。arena 内容器的缓冲区归属仍以 [next/04](./04_arena.md) §8.2 与附录第 20 条为准，未闭合（🔬）。
+**持有者决定头部位置，不决定缓冲区位置**：容器作为 struct 字段被 `gc` 对象持有时（`gc Doc`，`Doc { items: Vec<gc User> }`），头部在托管对象内、缓冲区仍在原生堆，托管对象终结时由合成析构释放缓冲区。确需把容器本身装盒写 `val v: heap Vec<i64> = new heap Vec.new()`（少见）；`gc Vec<…>` 同理只是“托管对象里放了一个 `Vec` 头部”。arena 内容器的缓冲区归属见 [next/04](./04_arena.md) §8.2：冻结时元素搬入 arena 缓冲区、原堆缓冲区释放、此后只读（附录第 20 条已关闭）。
 
 容器实现内部以编译期元编程分流特征分支（统一使用 `@spin if`，旧 `#if` 语法已废除）：
 
@@ -307,7 +315,8 @@ pub fn push(mut self, own elem: T) -> void {
         // 缓冲区挂 composite_roots（供后备追踪）；元素计数走下面的 SharedValue 分支
     }
     @spin if T is SharedValue {
-        // 槽位写入 = retain_fn + 浅拷贝
+        // own 移入只搬位模式，不 retain（own 是零计数易主，core/02 §2.2）；
+        // 只有从借用源复制进槽位（如 push_copy / extend_from）时才 retain_fn + 浅拷贝（2026-10-26 全量推演 C-37）
     }
 }
 ```
@@ -372,4 +381,4 @@ val a: Array<i64> = ...                   // 拒：定长 Array<T> 已砍，用 
 
 1. **`E0509`（行为退化）的归宿**（S2-GAP-10，§1.4.3 末条）：增补第四条里氏法则（`jenny_test` 差分行为保持）vs 下沉至 `spindle semver-check` 工具侧——随 vNext 推演裁定。
 2. **抽象 trait 方法效果上限的表达粒度**（§1.4.3 法则一）：本卷默认取 trait 定义包整包 `allow_effects` 作为上限；是否需要逐方法级更细的上限表达机制（及对应语法位置），待 vNext 推演以真实跨模块场景检验误拒/漏检后裁定。
-3. **`dyn Trait` 参数与 `for` 遍历的交互**（§2.1 脚注 4 的边界）：GC 计划 §2.5 留有开放问题"是否可放宽为允许从 `gc T` 借视图（要求视图活跃区间内源对象存在词法根且容器结构只读）"——若该放宽成立，`gc T` 值 → `dyn Trait` 的限制是否同步放宽，随 GC 阶段 1 dry-run 一并裁定，本卷当前取禁止（保守）。
+3. ~~**`dyn Trait` 参数与 `for` 遍历的交互**~~ **已关闭（2026-10-26）**：收口裁定 K4 定为首版不放宽 `E0215`，`gc T` 值 → 栈 `dyn Trait` 维持禁止；经 `gc` 路径的借用另由 next/03 §8.6 访问独占覆盖。原文：（§2.1 脚注 4 的边界）GC 计划 §2.5 留有开放问题"是否可放宽为允许从 `gc T` 借视图（要求视图活跃区间内源对象存在词法根且容器结构只读）"——若该放宽成立，`gc T` 值 → `dyn Trait` 的限制是否同步放宽，随 GC 阶段 1 dry-run 一并裁定，本卷当前取禁止（保守）。

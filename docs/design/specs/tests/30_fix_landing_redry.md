@@ -240,3 +240,29 @@
 ### 检查
 
 `grammar-sync`（更新哈希）、`grammar-check`、`diag-check` 通过；`spec_audit` D1 = 8、D3f = 24。
+
+## 批次 8：G9 `dyn` 与泛型表面（C-13、C-37、C-38、C-48）
+
+### 改动
+
+| 卷 | 节 | 内容 |
+| :--- | :--- | :--- |
+| next/01 | §2.2 | `own self` 方法槽改为消费 thunk：移出 pointee → 释放壳 → 调用；栈 `dyn` / `gc dyn` 上调用 `own self` 报 `E0211`（C-13） |
+| next/01 | §2.3 | `heap dyn` 的 `own` 向下转型绑定 `heap Button`，复用原堆壳（C-13） |
+| next/01 | §2.1；next/00 §1.7.1 | 删去“包一层”建议，改为 `enum` / 具体类型 / 对 `gc` 包装取 `weak()`（C-38） |
+| next/01 | §4.2 | 白盒 `push(own)` 示意改为只搬位模式、不 retain（C-37） |
+| next/01 | 陈旧条文 4 处 | 改为“追踪 / 拆边协议”；改为 `ArenaStorable`（§6.2）；arena 容器 🔬 关闭；附录 B 第 3 条关闭（C-48） |
+
+### 复推
+
+| 场景 | 改动后 |
+| :--- | :--- |
+| IW5 S24 `finish_dyn(x)`：`finish(own self)` | thunk 移出 pointee、释放壳、调用具体方法；pointee 由方法体析构，壳释放一次，`x` 为 `Moved` ✅ |
+| IW5 S24 `consume_dyn`：`if x is Button(own b)` | `b: heap Button` 沿用原壳，then 分支中 `x` 已消费；else 分支在末尾补析构 ✅ |
+| IW5 S26 `DynBox` 进 arena / `shared` | 仍分别报 `E0327` / `E0704`；文中不再建议这种写法 ✅ |
+| IW5 S04 / S20 `out.push(own x)`（`x: gc Node`） | `rc` 净零 ✅ |
+| 24 号第 14 场景：`heap dyn` 消费 | 与上一致 ✅ |
+
+### 检查
+
+`grammar-sync`（更新哈希）、`grammar-check`、`diag-check` 通过；`spec_audit` D1 = 8、D3f = 24。
