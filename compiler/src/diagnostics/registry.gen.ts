@@ -75,6 +75,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0325", fullName: "E0325_ARENA_BORROW_OF_TRIVIAL", level: "E", status: "vnext" },
   { code: "E0326", fullName: "E0326_RCHECK_MUT_BORROW", level: "E", status: "vnext" },
   { code: "E0327", fullName: "E0327_ARENA_TYPE_NOT_STORABLE", level: "E", status: "vnext" },
+  { code: "E0328", fullName: "E0328_ARENA_RETURN_UNMAPPED_DOMAIN", level: "E", status: "vnext" },
   { code: "E0501", fullName: "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE", level: "E", status: "现行" },
   { code: "E0502", fullName: "E0502_CIRCULAR_DEPENDENCY", level: "E", status: "现行" },
   { code: "E0504", fullName: "E0504_UNEXPORTED_MODULE", level: "E", status: "现行" },
@@ -127,7 +128,9 @@ export const PANIC_NAMES: readonly string[] = [
   "HANDLE_STALE_RELEASE",
   "HANDLE_STALE_INVALIDATE",
   "HANDLE_POOL_DESTROYING",
+  "HANDLE_DESTROY_WITH_LIVE_GUARD",
   "ARENA_STALE_ACCESS",
   "ARENA_BORROW_VIOLATION",
+  "BORROW_COUNT_OVERFLOW",
   "STACK_ALLOC_FAILED",
 ];

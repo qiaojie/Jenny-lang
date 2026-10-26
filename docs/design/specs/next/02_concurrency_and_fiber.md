@@ -36,7 +36,7 @@
        return resp.body
    }
    ```
-2. **显式挂起点**：调用 `async fn` 得到冷的 `Fiber<T ! E>` 值（owning 句柄，`UniqueMove`）；以后缀 **`.await`** 在当前 Fiber 内就地驱动至完成。每个让出执行权的挂起点必须显式书写 `.await`，代码审查时肉眼可见；后缀形态可与 `?` 及方法链从左到右串联（`http.get(url).await?.json().await?`）。
+2. **显式挂起点**：调用 `async fn` 得到冷的 `Fiber<T ! E>` 值（owning 句柄，`UniqueMove`；有借用实参时按视图处理，[core/03 §1.1](../core/03_views_and_origin.md)，2026-10-26 裁定 D-1）；以后缀 **`.await`** 在当前 Fiber 内就地驱动至完成。每个让出执行权的挂起点必须显式书写 `.await`，代码审查时肉眼可见；后缀形态可与 `?` 及方法链从左到右串联（`http.get(url).await?.json().await?`）。
 3. `.await` 只能出现在 `async fn` 体内；在同步函数中对 `Fiber` 值使用 `.await` 为编译错误（`E0701_AWAIT_OUTSIDE_ASYNC`）。同步入口驱动异步任务走 `SyncContext.block_on`（§2.2）。
 
 > 【改写脚注】原设计：旧 07 卷 §1.1 以 `effects [Async]` 声明异步函数，无 `async fn` 关键字。／改写理由：裁定 1——异步性由函数种类承载，不进 effect 集合；effect 推导制下签名无 `effects [...]` 子句，函数种类是比副作用标签更精确的载体（`async` 改变调用语义与 ABI，不是能力授予问题）。同时消解 S3-GAP-17 中"`effects` 是否属于函数类型一部分"的待决问题：函数种类 `async` 是类型的组成部分，闭包默认为非 async 种类。
@@ -56,7 +56,7 @@
 - **L0 语义承诺（本卷保证）**：`Fiber` 值的所有权语义、取消语义与跨线程投递规则稳定；`<Fn>_Frame` 对外只暴露 opaque 句柄，其内部布局不进入语言 ABI 契约，编译器可在保持语义的前提下改变打包策略。
 - **L2 实现目标（目标值，待实测）**：帧为可任意按值搬移的重定位结构体，全语言无需引入 `Pin` 类固定机制。旧卷"100% 位置无关、彻底消灭 `Pin`"的规范性承诺**降级为实现目标**，由下列静态规则保障其可达性，达成度以原型实测回填。
 - **可达性保障一：`E0712_FRAME_VIEW_ACROSS_AWAIT` 视图跨挂起点禁令（S3-PATCH-7 方案 a，L0；2026-10-25 改为静态规则，裁定单 F-07）**。视图 $v$ 的 $\text{Origin}$ 含**帧内的 `String` 局部绑定**、局部定长数组 `[N]T` 或 > 16B 值结构体局部，且 $\text{Live}(v)$ 跨越 `.await`，静态报错——**不看 `String` 的运行期状态**（原条文以 `0b10` SSO 态为依据，编译期不可判），也不设“可证字面量态”豁免；需要跨挂起点的文本直接用 `literal` / `str` 形参或外部存储。判定的 `Origin`/`Live` 演算复用 [core/03](../core/03_views_and_origin.md) §2/§3.2，"挂起点"作为借用生命期边界并入 core/02 §4.6 借用绑定演算。
-- **可达性保障二：`async fn` 形参隐式取址禁令（S3-PATCH-7，L0）**。`async fn` 的 >16B 值形参与 `String` 形参一律**按值搬入被调方帧**，`mut x: T` 形参按值搬入被调方帧，并在**被调方的每个出口**（正常返回、错误返回、取消，2026-10-25 裁定单 F-16）写回调用方位置——被调方不析构该形参，调用方随后按自己的路径（含取消）析构一次；语义等价于 core/02 §2.1 的原地修改借用（出错时保留已做的修改），物理上不传调用方帧地址；严禁被调子帧持有指向调用方帧内部的绝对地址。
+- **可达性保障二：`async fn` 形参隐式取址禁令（S3-PATCH-7，L0）**。`async fn` 的 >16B 值形参与 `String` 形参一律**按值搬入被调方帧**，`mut x: T` 形参按值搬入被调方帧，并在**被调方的每个出口**（正常返回、错误返回、取消，2026-10-25 裁定单 F-16）写回调用方位置——被调方不析构该形参，调用方随后按自己的路径（含取消）析构一次；语义等价于 core/02 §2.1 的原地修改借用（出错时保留已做的修改），物理上不传调用方帧地址；严禁被调子帧持有指向调用方帧内部的绝对地址。**写回时序**（2026-10-26 裁定 D-9）：写回发生在被调帧全部局部析构之后、帧释放之前（局部的析构钩子可能仍借用该形参）；多个 `mut` 形参按声明顺序写回；写回是把形参的当前值移回调用方位置，不对调用方的旧位置再做覆写或析构。正常 / 错误出口的顺序为：物化并保活结果或错误值 → 局部析构 → 写回 → 发布完成、恢复等待方 → 释放帧；取消出口见 §1.4 (b′)。这些按值进帧的形参不能作返回视图的源（[core/03 §3.3](../core/03_views_and_origin.md)，裁定 D-1′，违者 `E0207`）。
 - **帧固定：持有活跃 `fiber.scope` 调用的帧不搬移（2026-10-25 S1 推演 S-2，用户裁定选 (a)，L0）**。`fiber.scope(...)` 的子任务可借用父帧局部，借用跨越父帧在 `fiber.scope(...).await` 处的挂起；为此运行时在该调用返回之前**不搬移**持有它的帧（运行时内部固定，不引入用户可见的 `Pin`），经 §4 结构化并发闭包例外校验的子任务捕获不受 `E0712` 约束。固定只需覆盖这一帧：保障二禁止 `async` 帧持有调用方帧内部地址，子任务可借用的源要么在该帧内、要么在帧外存储。本条使上文“帧可任意按值搬移”的 L2 目标对这类帧不成立；其余帧照旧，`E0712` 对其他跨 `.await` 视图照常适用。
 
 > 【改写脚注】原设计：旧 07 卷 §1.2.2 将"免 `Pin` 位置无关"作为规范性定理，论证依赖"语法禁止 `&x`"。／改写理由：S3-GAP-7 以三条现行规则下的合法反例（SSO 视图、定长数组切片、隐式取址 ABI）证伪该定理；裁定 5 将其降级为 L2 目标（措辞"目标值（待实测）"），规范只承诺语义与 ABI 稳定；可达性改由 E0712 与形参搬迁两条 L0 静态规则保障。注意：GC vNext 虽消除了 GC 搬迁，但**帧在队列槽位间按值搬移依然存在**（影子帧方案明确允许帧搬移、只重新注册帧地址），故 E0712 不可省略。
@@ -70,8 +70,10 @@
    - (a) 先对当前状态的子任务槽**递归下达取消**（内层先于外层），并注销本帧在 `CompletionFuture` / 通道 / 锁等待队列中的全部登记（§3 的 CAS 注销协议）；在 `AsyncMutex` 等待队列中被注销时一并清除本纤程在等待图中的 `waiting_for` 登记（§8.4），否则残留边会造成误报（13 号推演 C-3）；
    - (b) 对当前状态所有 $\sigma(x) = \texttt{Alive}$ 的 `NeedsDrop` 局部按**声明逆序**析构，与普通作用域退出逐字一致；整个取消步进期间帧的影子槽**保持注册**（GC vNext 下根随帧存活，析构与摘根同点，旧"先摘根再析构"的 GC 窗口整类消除）；
    - **(a′) 先等被等待的子帧终止**（2026-10-25 S1 推演 S-3）：当前挂起点等待的是子帧（被 `.await` 的 `async` 调用，含 `fiber.scope`）时，本帧在该子帧终止（`__state = -2`）之前**不进入 (b)**。`fiber.scope` 的帧收到取消时先取消全部子任务，待 `active_count == 0` 后再完成自身取消；之后父帧才析构被借用的局部。这段等待发生在同一个已写出的 `.await` 处，不是析构中的挂起；
-   - (c) 全部析构完成后置 `__state = -2`、摘除影子槽注册、释放帧；
-3. **同步析构**（2026-10-25 表面统一 S5，取代原“汇合阶段 = `FiberScope` 异步析构”）：上述 (b) 的析构与普通作用域出口一样同步完成、不含挂起点（[core/02 §3.4](../core/02_ownership_and_borrowing.md) 第 7 条同步析构公理）；需要等待的汇合只出现在写出的 `.await`（`fiber.scope(...).await`，§4）与 (a′)。
+   - **(b′) `mut` 形参写回**（2026-10-26 裁定 D-9）：(b) 完成后按声明顺序把本帧的 `mut` 形参写回调用方位置（§1.3 保障二）；嵌套取消时内层帧先完成 (a′)–(b′)，再轮到外层；首步前被取消的冷帧同样执行写回；注销 CAS 失败而按正常完成恢复的帧走正常出口的写回，每个形参恰好写回一次；
+   - (c) 全部析构与写回完成后置 `__state = -2`、摘除影子槽注册、释放帧；
+3. **已接受边界：取消是协作式的**（2026-10-26 裁定 D-10 ①）：不挂起、也不调用 `check_alive` 的任务收不到取消，等待它的父帧取消、`fiber.scope` 汇合、`block_on`、`future.cancel()` 之后的终止等待与上下文关闭都会一直等下去。语言不强行中止运行中的任务；长循环须自行插入挂起点或 `check_alive`；
+4. **同步析构**（2026-10-25 表面统一 S5，取代原“汇合阶段 = `FiberScope` 异步析构”）：上述 (b) 的析构与普通作用域出口一样同步完成、不含挂起点（[core/02 §3.4](../core/02_ownership_and_borrowing.md) 第 7 条同步析构公理）；需要等待的汇合只出现在写出的 `.await`（`fiber.scope(...).await`，§4）与 (a′)。
 
 > 【改写脚注】原设计：旧 07 卷 §1.2.3 的取消析构按种类分组（先摘根、再 `gc T`、再 `heap T`），且 `FiberScope` 以 `ensures active_count == 0` 同步收尾。／改写理由：S3-GAP-8（析构表不完备、非 LIFO、GC 窗口）与 S3-GAP-10（同步取消停不下运行中的 WorkStealing 子任务）——按 S3-PATCH-8/10 重写为"隐式 `return` + 两阶段取消"。其中 GC 窗口一条由 GC vNext（非移动 + 影子帧）结构性消除，不再依赖 `in_finalizer` 置位条款。
 
@@ -97,7 +99,7 @@
 | `ThreadPinned` | 严格绑定原宿主线程恢复（UI 主线程、游戏帧循环、Wasm 单线程宿主） | 线程私有域 |
 | `StrandSerial` | 逻辑串行队列（Actor/Strand）：可整体迁移物理线程，同一上下文内不变式 `active_running <= 1` | 绑定 Strand 的私有域，迁移时域随 Strand 走（`@tls static` 为**域局部**，随域迁移） |
 | `WorkStealing` | 多线程工作窃取池 | **worker 无线程私有托管域**——投递入口静态要求帧 `Send` 且推导集不含 `AllocGC`、`AllocHandle` 与 `AccessDomainLocal`（后两者 2026-10-25 补：worker 无域、无句柄表、无 `@tls static` 实例，next/05 §8、§7.2）；任务内创建 arena 不拦截，worker 各有一张 arena 表（2026-10-25，next/04 §3.2、§7）（S3-PATCH-2 方案 b：WorkStealing 只跑纯原生数据，零运行期成本） |
-| `DeterministicSim` | 内置虚拟单调时钟的确定性单步仿真队列（`@example` 编译期沙箱与确定性重放测试） | 语义上等价于单个 `ThreadPinned` 域 + 虚拟时钟；`shared(mode) T` 锁退化为无竞争快路径（争用即确定性报 `SyncError.DeadlockCycleDetected`）；推导集含 `IO`/`Net`/`FileSystem`/`Env`/`Process`/`Unsafe` 的函数静态禁止投递（S3-PATCH-5；`Unsafe` 2026-10-25 补：裸指针与 FFI 破坏可回放性）；投递入口为在 sim 中运行的 `fiber.spawn_local` 与 `ctx.spawn`；在 sim 中运行时 `WorkPool` 由仿真实现替换，`spawn_parallel` 按串行交织执行（仍做 `Send` 与推导集检查），保持可回放 |
+| `DeterministicSim` | 内置虚拟单调时钟的确定性单步仿真队列（`@example` 编译期沙箱与确定性重放测试） | 语义上等价于单个 `ThreadPinned` 域 + 虚拟时钟；`shared(mode) T` 锁退化为无竞争快路径（争用即确定性报 `SyncError.DeadlockCycleDetected`）；推导集含 `IO`/`Net`/`FileSystem`/`Env`/`Process`/`Unsafe` 的函数静态禁止投递（S3-PATCH-5；`Unsafe` 2026-10-25 补：裸指针与 FFI 破坏可回放性）；投递入口为在 sim 中运行的 `fiber.spawn_local` 与 `ctx.spawn`（`ctx.spawn` 的目标模式是运行期值，投到 sim 上下文时由运行期检查推导集，§2.3，2026-10-26 裁定 D-7）；在 sim 中运行时 `WorkPool` 由仿真实现替换，`spawn_parallel` 按串行交织执行（仍做 `Send` 与推导集检查），保持可回放 |
 
 **同域不变式（L0）**：域绑定类型（§5.1 判定表第 3 行）及含有它们的局部状态只允许在**同一个** `JnGcHeapDomain` 内创建、挂起与恢复；跨域传递一律经 §5 的 `Send` 检查（S3-PATCH-1 第 4 条，将旧 GC 卷括注提升为正文不变式）。
 
@@ -119,15 +121,15 @@ pub struct SyncContext { ... }
 pub struct WorkPool { ... }
 
 // std.fiber
-/// 当前上下文投递（同域）：接受 !Send 帧，结果留在本域；worker 上报 TaskError.NoContext，上下文关闭中报 TaskError.ContextClosed
+/// 当前上下文投递（同域）：接受 !Send 帧，结果留在本域；实参须无借用实参（core/03 §1.1，违者 E0205）；worker 上报 TaskError.NoContext，上下文关闭中报 TaskError.ContextClosed
 pub fn spawn_local<T, E: Error>(own fiber: Fiber<T ! E>) -> CompletionFuture<T, E> ! TaskError
 /// 当前上下文的句柄；在 WorkStealing worker 上调用报 TaskError.NoContext（无堆域上下文）
 pub fn current_context() -> SyncContext ! TaskError
-/// 进程默认 WorkStealing 池（FiberScope.spawn_parallel 的投递目标）
-pub fn default_pool() -> WorkPool
+/// 进程默认 WorkStealing 池（FiberScope.spawn_parallel 的投递目标）；宿主无线程池时报 TaskError.NoPool（2026-10-26 裁定 D-10 ④），sim 中返回仿真池
+pub fn default_pool() -> WorkPool ! TaskError
 
 impl SyncContext {
-    /// 跨上下文投递：帧须 Send；目标有堆域，不限推导集；结果回到等待端，T / E 须 Send
+    /// 跨上下文投递：帧须 Send；目标有堆域，非 sim 目标不限推导集，sim 目标运行期检查（TaskError.SimForbiddenEffect）；结果回到等待端，T / E 须 Send
     pub fn spawn<T: Send, E: Error>(self, own fiber: Fiber<T ! E>) -> CompletionFuture<T, E> ! TaskError
 }
 
@@ -137,8 +139,10 @@ impl WorkPool {
 }
 ```
 
+- **三个非结构化入口共同的前提**（2026-10-26 裁定 D-1，台账 IR-B1）：实参 `Fiber` 须满足零借用豁免（[core/03 §1.1](../core/03_views_and_origin.md)：调用表达式没有借用实参），否则报 `E0205`——分离任务（丢弃等待端、`cancel()`、上下文关闭）可活过调用方，借用实参与 `mut` 写回目标会先死亡。`Send` 只是跨域许可，不证明生命期，两项检查独立：先查视图（`E0205`），再查 `Send`（`E0704`）。需要借用调用方数据的子任务用 `fiber.scope`（§4）；
 - **`fiber.spawn_local`** 只作用于调用者所在的上下文，帧在同一域恢复由构造保证，无 `Send` 检查；不提供“在任意句柄上同域投递”的入口；
 - **`ctx.spawn`**：帧类型 `<Fn>_Frame` 须满足 `Send`（§5.1 第 10 行），不满足报 **`E0704`**；目标上下文有堆域，帧可在目标域内分配 `gc` 对象、创建句柄，不限推导集（原 `spawn_parallel` 对此过严）；
+- **`ctx.spawn` 投到 `DeterministicSim`**（2026-10-26 裁定 D-7，台账 IR-M6）：目标模式只在运行期可知，故检查放在入队接纳点：(1) 读取目标上下文的实际模式，在入队与任务体首次步进之前完成；(2) 冷 `Fiber` 携带其函数完整传递推导集的运行期标记（由编译器随帧类型生成，不依赖模块产物中的静态元数据）；(3) 推导集含 `IO` / `Net` / `FileSystem` / `Env` / `Process` / `Unsafe`（§2.1 sim 行的清单，不是 WorkStealing 的清单）时返回 `TaskError.SimForbiddenEffect`：不入队、不执行任务体、不产生等待端，也不触发未观察错误钩子；被消费的冷 `Fiber` 按普通所有权规则析构；
 - **`pool.spawn_parallel`**：帧须 `Send`，且推导集不含 `AllocGC` / `AllocHandle` / `AccessDomainLocal`（worker 无堆域），违者 `E0704`；
 - `FiberScope` 的对应入口见 §4（`spawn_parallel` 投递到 `fiber.default_pool()`）。
 
@@ -163,6 +167,8 @@ pub error TaskError {
     Cancelled,
     ContextClosed,      // 2026-10-25 3C：上下文关闭后投递
     NoContext,          // 2026-10-25 3C：在无堆域的 WorkStealing worker 上取当前上下文或同域投递
+    SimForbiddenEffect, // 2026-10-26 D-7：ctx.spawn 投到 DeterministicSim，帧推导集含 sim 禁止的标签
+    NoPool,             // 2026-10-26 D-10 ④：宿主没有 WorkStealing 线程池（default_pool）
 }
 
 /// 生产端：UniqueMove；析构即 Abandoned（RAII 防死等仅对生产端生效）；Send ⟺ Send(T) ∧ Send(E)（共享状态块原子计数）
@@ -204,7 +210,7 @@ pub async fn scope(body: fn(mut FiberScope) -> void ! AnyError) -> void ! AnyErr
 impl FiberScope {
     /// 结构化同域入队：实参须为闭包字面量，可借用 fiber.scope 调用之外的父帧数据
     pub fn spawn_local(mut self, f: fn() -> void ! AnyError) -> void
-    /// 结构化 WorkStealing 入队（投递到 fiber.default_pool()）：实参须为闭包字面量；own 捕获满足 Send，只读借用捕获满足 Sync 且 Origin 在 fiber.scope 之外（2026-10-25 B-3）；禁止 mut 捕获（违者 E0704）
+    /// 结构化 WorkStealing 入队（投递到 fiber.default_pool()，其 TaskError.NoPool 经本方法传播）：实参须为闭包字面量；own 捕获满足 Send，只读借用捕获满足 Sync 且 Origin 在 fiber.scope 之外（2026-10-25 B-3）；禁止 mut 捕获（违者 E0704）
     pub fn spawn_parallel(mut self, f: fn() -> void ! AnyError) -> void ! TaskError
 }
 ```
@@ -296,7 +302,7 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
 
 1. **封闭**：下表对每一类类型构造给出 `Send` 与 `Sync` 的规则；新增类型构造必须同批补行。实现遇到无规则的构造报内部错误（规范缺口），不得按任何一路默认放行。
 2. **三个否定来源**，优先于一切结构归纳：
-   - **视图**：$\text{IsView}(\tau) \Rightarrow \lnot\text{Send}(\tau) \land \lnot\text{Sync}(\tau)$。视图无 retain，离开源所在的帧即悬垂；同域内借给子任务走 `fiber.scope` / `spawn_local` 的既有协议（§4）。
+   - **视图**：$\text{IsView}(\tau) \Rightarrow \lnot\text{Send}(\tau) \land \lnot\text{Sync}(\tau)$。视图无 retain，离开源所在的帧即悬垂；同域内借给子任务走 `fiber.scope` / `spawn_local` 的既有协议（§4）。有借用实参的 `Fiber` 按视图处理（core/03 §1.1），在第 10 行之前被本条否定。
    - **域绑定**：值的有效性依赖所属堆域里的非原子结构（对象头计数、池、控制块、复合根链表），内建名单见下表第 3 行。
    - **外来指针**：`raw U` 默认否定；显式担保豁免的机制随 FFI 专章定义（[`./06_domain_boundary.md`](./06_domain_boundary.md) §B.4）。
 3. **`Send` 是许可，不是传递方式**：`Send(τ)` 只回答“`τ` 的值能否交给另一个域”。怎么交由执行点的参数模式决定：内建投递入口一律接收 `own`，于是按值的特征走 core/02 的 `own` 规则——`UniqueMove` 是所有权移交（发送方绑定置 `Moved`，堆对象不搬、不拷贝，只交出指针）；`TrivialCopy` 按位复制；`SharedValue` 是零计数移动。发送方想保留一份时先赋值得到副本（`String` / `shared` 为原子 retain），再 `own` 交出副本。没有隐式深拷贝。交出之后两个线程之间仍然共享的部分（`String` 母串、`shared` 块）必须线程安全，这正是下表把 `String` / `shared` 判为可发送、把 `gc` 判为不可发送的依据。
@@ -317,7 +323,7 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
 | 7″ | `shared(atomic) U` 及其 `weak`（weak 2026-10-26 补行，同 §6.5） | 是（`U` 限原子可用标量，[next/00 §1.7.1](./00_syntax_and_control_flow.md)） | 是 |
 | 8 | 标准库白盒容器：`Vec<T>`、`SlotBuf<T>`、`VecDeque<T>`、`HashMap<K, V>`、`LruCache<K, V>` | 按类型实参：`Send(T)`（`HashMap` / `LruCache` 为 `Send(K) ∧ Send(V)`）；内部缓冲指针不参与判定 | 按类型实参的 `Sync` |
 | 9 | 擦除类型：`heap fn(A) -> B`、`heap dyn Trait` | 默认否；在内建投递入口的构造点逐个检查捕获项 / 具体类型，全部 `Send` 则放行 | 否（独占值，不被共享） |
-| 10 | `Fiber<T ! E>` | $\iff \text{Send}(\texttt{<Fn>\_Frame})$，帧类型按第 6 行归纳其活跃变量 | 否 |
+| 10 | `Fiber<T ! E>` | 零借用豁免（core/03 §1.1；否则按第 2 行否定，投递入口报 `E0205`）时 $\iff \text{Send}(\texttt{<Fn>\_Frame})$，帧类型按第 6 行归纳其活跃变量 | 否 |
 | 11 | `AnyError` | 是：寄存器载荷限定 `TrivialCopy ∧ Send`（[core/04 §2.2](../core/04_errors_and_effects.md)）；节点（`parent` 与 `String` / `literal` 字符串字段）为 `heap ErrorNode`，字段均 `Send`，按第 5 行可发送 | 是 |
 | 12 | 泛型形参 `T` | 定义处只有声明了 `T: Send` 约束才可当作满足；实例化处检查 | 同左（`T: Sync`） |
 | 13 | `FiberScope` | 不可持有（§4 规则 2），不出现在跨域位置 | — |
@@ -553,7 +559,7 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 | `W0710_EXTERNAL_CALL_UNDER_MASKED_LOCK` | 审计 | 结构化警告 | 持锁区间调用外部接口（`spindle audit` 信号） |
 | `E0712_FRAME_VIEW_ACROSS_AWAIT` | 编译期 | 错误 | 源为帧内 `String` 局部 / 局部定长数组 / > 16B 值局部的视图跨 `.await`（静态规则） |
 | `SyncError.{AliasedSameLock, LockOrderViolation, DeadlockCycleDetected, DeadlockSuspected, OwnerAbandoned}` | 运行期 | 错误值 | §6 / §8.4 |
-| `TaskError.{AlreadyCompleted, CompletionAbandoned, ReentrantBlockOn, DeadlineExceeded, Cancelled, ContextClosed, NoContext}` | 运行期 | 错误值 | §2.3 / §3 / §4 |
+| `TaskError.{AlreadyCompleted, CompletionAbandoned, ReentrantBlockOn, DeadlineExceeded, Cancelled, ContextClosed, NoContext, SimForbiddenEffect, NoPool}` | 运行期 | 错误值 | §2.3 / §3 / §4 |
 
 > 【改写脚注】原设计：旧卷 `E0708` 码号悬空（S3-GAP-18）、守卫命名四套并存、`E0707`/`E0709` 范围各卷不一（S3-GAP-22/25）。／改写理由：本表统一定义；`E0708` 实体化为 `W0708` 警告（裁定 2 分级）；`E0701`/`E0703` 为本卷新增（`async fn` 种类化与 S3-PATCH-4 的配套码）。
 

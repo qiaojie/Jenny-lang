@@ -97,6 +97,7 @@
 | `E0325` | `E0325_ARENA_BORROW_OF_TRIVIAL` | E | vnext | next/04 §4.2 | 从平凡 arena 对象取视图 / 借用（平凡对象读字段一律复制，2026-10-25） |
 | `E0326` | `E0326_RCHECK_MUT_BORROW` | E | vnext | next/05 §5.1 | `rcheck` 围栏内把借用绑定写成 `borrow(mut) T`（围栏只产生读借用，2026-10-25） |
 | `E0327` | `E0327_ARENA_TYPE_NOT_STORABLE` | E | vnext | next/04 §6.2 | arena 对象或其成员类型不满足 `ArenaStorable`（需要析构或含 `gc` 内容；2026-10-25） |
+| `E0328` | `E0328_ARENA_RETURN_UNMAPPED_DOMAIN` | E | vnext | next/04 §4.2 | 返回的 arena 派生视图不能静态映射到某个直接 `arena` 形参的域（经其他或未品牌化 arena 指针、间接参数派生；2026-10-26 裁定 D-4） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
@@ -152,8 +153,10 @@
 | `HANDLE_STALE_RELEASE` | 退役 | next/05 §2.2 | 2026-10-25 S4 随 `h.release()` → `h.invalidate()` 更名为下一行 |
 | `HANDLE_STALE_INVALIDATE` | 退役 | next/05 §2.2 | 2026-10-25：空句柄或失效句柄的 `invalidate` 改为返回 `HandleError.Invalid` |
 | `HANDLE_POOL_DESTROYING` | vnext | next/05 §2.2.1 | 域销毁、句柄表处于 `Destroying` 期间执行 `new handle` |
+| `HANDLE_DESTROY_WITH_LIVE_GUARD` | vnext | next/05 §2.2.1 | 域销毁时句柄表项借用计数非零（入口扫描或逐项析构前复查；2026-10-26 裁定 D-3，取代原“泄漏并诊断”） |
 | `ARENA_STALE_ACCESS` | vnext | next/04 §4.1 | 经 `arena T` 解引用时所属域已销毁（表项代际号不等；2026-10-25） |
 | `ARENA_BORROW_VIOLATION` | vnext | next/04 §4.2、§2 | 派生借用存活时 arena 域被销毁（2026-10-25；同日只读化后无读写冲突） |
+| `BORROW_COUNT_OVERFLOW` | vnext | next/04 §4.2、next/05 §3.1 | 运行期借用读者计数已达上限再递增（arena 为 `u32::MAX`，handle / 普通对象通道为 `u32::MAX - 1`；2026-10-26 裁定 D-5） |
 | `STACK_ALLOC_FAILED` | vnext | next/07 §2 第 4 条 | `new stack` 内存耗尽、`n < 0` 或超过单次分配上限（2026-10-25） |
 
 ## 5. 维护规则
