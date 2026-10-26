@@ -176,3 +176,39 @@
 ### 检查
 
 `diag-check` 通过；`spec_audit` D1 = 8、D3f = 24。
+
+## 批次 6：G7 arena 运行期计数协议与条文一致性（C-09、C-10、C-29–C-33、C-46、C-47）
+
+### 改动
+
+| 卷 | 节 | 内容 |
+| :--- | :--- | :--- |
+| next/04 | §4.2 写入 | `get_mut()` 产出的可写借用在存活区间内一律持读计数；单条写语句按 §4.5 静态消除（C-09，附录 A R-4） |
+| next/04 | §4.2 交接 | 第 2、3 条改为“被调方预取、随返回值移交”，预取到中途溢出时回滚（C-10，附录 B.4.6）；`name_of` 示例改为经 `get()` 访问（C-46） |
+| next/04 | §6.1 | `@tls static` 放行持有 `arena T` / `BumpArena`（C-30） |
+| next/04 | §6.2、第 39 条 | `ArenaStorable` 以结构归纳为定义，加入 `gc(weak) U`，不含 `raw U`；等式改为单向（C-31） |
+| next/04 | §0.1 第 22、24 条 | 写一次三件套、禁止部分解构分别对应 `E0333` / `E0334`（C-29） |
+| next/04 | §5 | `Document` 两个示例改用 `String.from_str`，`UniqueMove` 字段补 `own`（C-47） |
+| next/08 | §2 | 登记 `E0333`、`E0334` |
+| next/00 | §1.7.1 | arena 行：值类型须 `ArenaStorable`；`Vec` 冻结、`String` 为 ❌ `E0327`（C-32、C-33） |
+| core/00 | §4.1 | `@tls × arena T` 改为 ⚠️ 放行 |
+| 编译器 | `tests/diagnostics` | 码数断言 94 → 96；`diag-sync` 重新生成 |
+
+### 复推
+
+| 场景 | 改动后 |
+| :--- | :--- |
+| IW2 S48 `p.get_mut()?.kill_and_write(own a)` | `mut self` 接收者持读计数；方法内 `drop a`：`gen++`，因计数非零延迟释放；之后 `self.value = 1` 写入的仍是有效内存 ✅。调用返回释放计数时，见“待释放”即释放块 |
+| 附录 A R-4 `val m = p.get_mut()?; drop a; m.x = 1` | `m` 存活期间持计数，结果同上 ✅；同一函数内可判时报 `E0202` |
+| IW2 S47 / 22 号单次写 `p.get_mut()?.value = 1` | 静态消除计数，零开销 ✅ |
+| IW2 S55 `bad_name(n, own a)`：返回路径上 `a` 被析构 | 被调方在局部析构前预取，条件 `gen + 1` 且待释放成立；随后 `a` 析构、被调方释放自身计数，块仍由预取的计数保活；调用方接手 ✅ |
+| IW2 S54 / 22 号第 40 场景 `name_of` 正常路径 | 预取条件 `gen` 相等，移交 ✅；示例已改为 `get()` |
+| 预取两个候选域，第 2 个溢出 | 第 1 个回滚，报 `BORROW_COUNT_OVERFLOW`，局部尚未析构 ✅ |
+| 23 号第 14 场景 / IW5 S15：arena 对象持 `gc(weak) Node` | 结构归纳基例，✅ 合法 |
+| 23 号第 16 场景：`@tls static` 持 `BumpArena` | ✅ 合法；随第 2 步析构 |
+| IW3 S47 `arena String` | 两张矩阵一致为 `E0327` ✅ |
+| 22 号第 43 场景：品牌宿主 `doc.arena = …` / 部分解构 | `E0333` / `E0334` ✅ |
+
+### 检查
+
+`diag-sync`、`diag-check`（96 码）、`grammar-check` 通过；8 个测试套件全部通过；seed_10 20/20；`spec_audit` D1 = 8、D3 = 3、D3f = 24。

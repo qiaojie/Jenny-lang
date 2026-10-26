@@ -135,7 +135,7 @@
 | `gc` / `gc?` | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ⚠️ `W0301` |
 | `gc(weak)` | ✅ 只经 `.weak()` | ✅ | ❌ | ❌ `E0304`（第 1 条，2026-10-26 K2） | ❌ | ❌ | ⚠️ |
 | `raw` | ✅（C 布局） | ❌ | ❌ | ❌ | 🔬 C 函数指针另议 | ❌ | 🔬 可空表示未定 |
-| `arena` / `arena('a)` | ✅ 非平凡对象只读 | ✅ 冻结只读（next/04 §8.2） | 仅 `arena str`（arena 字符串，next/04 §6.5）；其余 ❌ | ❌ `E0304`（K2） | ❌ | ❌ | ⚠️ `W0301`（不带品牌的 `arena T` 本身可空，`arena? T` 为 `E0331`；带品牌的非空，可空写 `arena('a)? T`，next/04 §4.1） |
+| `arena` / `arena('a)` | ✅ 须 `ArenaStorable`，否则 `E0327`；非平凡对象只读 | `Vec` ✅ 冻结只读（next/04 §8.2，元素须 `ArenaStorable`）；`String` ❌ `E0327`（文本用 `arena str`） | 仅 `arena str`（arena 字符串，next/04 §6.5）；其余 ❌ | ❌ `E0304`（K2） | ❌ | ❌ | ⚠️ `W0301`（不带品牌的 `arena T` 本身可空，`arena? T` 为 `E0331`；带品牌的非空，可空写 `arena('a)? T`，next/04 §4.1） |
 | `arena(mut)` / `arena(mut, 'a)` | ✅ 仅平凡类型（否则 `E0323`，next/04 §4.2） | ❌ `E0323` | ❌ | ❌ | ❌ | ❌ | ⚠️ `W0301` |
 | `handle` | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ⚠️ `W0301`（`handle? T` 为 `E0301`） |
 | `borrow` / `borrow(mut)` | ✅ 只经 `get()` / `get_mut()` 或围栏（围栏只产生 `borrow`） | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |

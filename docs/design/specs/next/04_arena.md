@@ -66,9 +66,9 @@
 
 20. **品牌参数提案采纳——token 式类型染色（候选 C，附录 D.10）**：品牌挂 `BumpArena<'a>` 类型（GhostCell token 式）；`<'a>` 此处为**品牌染色位**（纯名义标签、无型变、无 outlives、无子类型），是 v2.0"严禁 `<'a>`"铁律的**受控例外**（仅限品牌染色位，Rust 式生命周期参数仍禁）；struct 级 `<'a>` 形态维持否决。struct 体内品牌作用域由 `BumpArena<'a>` 字段隐式张开；struct 类型对外携带隐式存在性品牌参数（每返回新鲜）。表达力代价知情接受：独立实例不可同容器共处（GhostCell 固有边界），逃生舱 = 未品牌 `arena T`（16B + 运行期校验）恒在场。**元数据义务（dry-run F-07）**：品牌作为类型实例成分进入泛型单态化元数据与 `.jni` 分离编译元数据（含 `jni_abi_hash`）。
 21. **F-01 铸造规则（健全性阻塞项修复）**：品牌身份 = **每求值新鲜名义常量**（铸造点位 × 实例版本/SSA 到达定义）；词法绑定名降级为诊断显示名；签名品牌参数按**每次调用新鲜实例化**（全称量化语义，`fn parse() -> Document` 读作"返回某个全新 'a"）；CFG 汇合/循环回边处实例不同即保守判不等（误判等 = UB 通道）。dry-run 证伪的"词法铸造（品牌名=绑定名）"措辞正式废止（附录 D.4 第 2 条）。
-22. **F-02 写一次规则并入第 19 条**：品牌宿主的 arena 字段三件套——**不可置空、不可单独销毁、不可单独覆写**（构造后写一次；变更只能整体重建宿主）。第 19 条内部矛盾（覆写合法 vs 同寿前提）消解。
+22. **F-02 写一次规则并入第 19 条**：品牌宿主的 arena 字段三件套——**不可置空、不可单独销毁、不可单独覆写**（构造后写一次；变更只能整体重建宿主），违者报 `E0333_BRAND_HOST_ARENA_FIELD_WRITE`（2026-10-26 全量推演 C-29 登记）。第 19 条内部矛盾（覆写合法 vs 同寿前提）消解。
 23. **F-03 参数品牌声明**：`mut a: BumpArena<'a>` 即参数品牌声明（调用处 'a 实例化为实参实例品牌；函数体内 `new arena(mut a) T { … }` 产物得品牌 'a（原写作 `a.alloc`，2026-10-25 S4 改为 `new` 表达式）；返回值可署 `arena('a) T`）；D.6"品牌取代 arena 场景 L1 from"承诺由此兑现；视图场景 `from` 不动（core/03 §3.3 deferred 维持）。
-24. **F-05 解构切断同寿证明**：品牌宿主**禁止部分解构**——只能整体 `own` 移交（品牌跟随值，首块头部地址稳定（第七轮第 28 条，原为控制块），移动合法）；提取 arena 字段即宿主重建（写一次规则的推论）。
+24. **F-05 解构切断同寿证明**：品牌宿主**禁止部分解构**（违者报 `E0334_BRAND_HOST_PARTIAL_DESTRUCTURE`，2026-10-26 全量推演 C-29 登记）——只能整体 `own` 移交（品牌跟随值，首块头部地址稳定（第七轮第 28 条，原为控制块），移动合法）；提取 arena 字段即宿主重建（写一次规则的推论）。
 25. **F-04 kill 点实例化溯源（现行地面补丁，不依赖品牌提案）**：§4.5 消除规则表补 kill 点条款——溯源单位 = （绑定， 实例版本）而非绑定名；kill 点（重绑定/字段覆写/显式 drop）使被 kill 实例的全部派生消除证明即时失效；CFG 汇合/循环回边保守判不等。
 26. **D.9 瘦指针采纳（随品牌同批）**：品牌字段 8B 存储、加载展宽；第三轮第 11 条修订为"**边界 ABI 恒 16B**；字段存储语境品牌类 8B"——表示 = （类型 × 存储语境） 二元函数（F-08 措辞修复）；瘦元素容器立法（F-06）：**瘦元素容器禁离品牌宿主**（类型级规则：`Vec<arena('a) T>` 等不得作为返回/`own` 出宿主的值类型），显式 `to_fat()` O(n) 转换为逃生舱；"展宽零成本"降格为标量级承诺；收窄 panic 入诊断纪律（F-09，与 arena debug id 联动）；瘦指针一切使用（解引用/比较/哈希/打印）逻辑上先展宽，相等 = obj 地址比较、哈希 = obj 地址哈希（胖瘦一致，F-10）。
 
@@ -92,7 +92,7 @@
 
 **第九轮：arena 对象不需要析构（四条，2026-10-25，用户裁定；[裁定单](../../../plan/archive/arena_stack_batch_decisions.md) §6；增量推演 [10 号](../tests/10_arena_storable_delta_dry_run.md)）**
 
-39. **`ArenaStorable(T) = ¬NeedsDrop(T) ∧ ¬GcTrace(T)`**（2026-10-26 勘误：等式只描述原值类型；冻结 `Vec<U>` 按搬入 arena 后的存储形态判定，原值 `Vec` 属 `UniqueMove` 不满足等式。形式定义以 §6.2 末段的结构归纳为准）：arena 对象及其字段只能是不需要析构、不含 `gc` 内容的类型——标量、定长数组、`arena U`、`handle U`、`T?` 等平凡值及只含这些的 struct；`str` / `[]T` 视图字段（源须比域长寿，`E0203`）；元素满足 `ArenaStorable` 的冻结 `Vec<U>`（缓冲区在 arena 内，arena 对象从不单独析构，故无需析构）。禁止 `String`、`heap U`、`borrow T`、`shared(m) T`、自定义 `drop` 的类型与含 `gc U` 的类型；违者在 `new arena(mut a) T` 与 `arena T` 类型出现处报 `E0327`。理由：域整体回收若还要逐对象析构，arena 的批量回收价值即失（用户）。
+39. **`ArenaStorable(T) ⟹ ¬NeedsDrop(T) ∧ ¬GcTrace(T)`**（2026-10-26 勘误：等式只描述原值类型；冻结 `Vec<U>` 按搬入 arena 后的存储形态判定，原值 `Vec` 属 `UniqueMove` 不满足等式。2026-10-26 全量推演 C-31：改为单向，形式定义以 §6.2 末段的结构归纳为准，归纳基例含 `gc(weak) U`、不含 `raw U`）：arena 对象及其字段只能是不需要析构、不含 `gc` 内容的类型——标量、定长数组、`arena U`、`handle U`、`T?` 等平凡值及只含这些的 struct；`str` / `[]T` 视图字段（源须比域长寿，`E0203`）；元素满足 `ArenaStorable` 的冻结 `Vec<U>`（缓冲区在 arena 内，arena 对象从不单独析构，故无需析构）。禁止 `String`、`heap U`、`borrow T`、`shared(m) T`、自定义 `drop` 的类型与含 `gc U` 的类型；违者在 `new arena(mut a) T` 与 `arena T` 类型出现处报 `E0327`。理由：域整体回收若还要逐对象析构，arena 的批量回收价值即失（用户）。
 40. **域销毁不执行任何析构**：销毁序缩为“检查读者计数 → `gen++` → 释放全部块”，成本只与块数有关；清理链 `cleanup_head`、清理节点、销毁期 `in_finalizer` 守卫与 `E0213` 的 arena 投影删除——域销毁时不运行用户代码。
 41. **arena 与 gc 解耦**：arena 内无 `gc` 内容，`gc_trace_head` 追踪链与首块头部内嵌的复合根删除，arena 不再是 next/03 §3.2 的复合根宿主（第 3 类移除）；反方向（`gc` 对象字段持 `arena T`）不变（§6.1）；附录第 1 条（销毁跳过逐对象级联的完备性）随之关闭，不再依赖 next/03 回收路线。
 42. **取代**：第八轮第 37 条中“元素需要析构时登记清理链”“`String` 字段维持堆缓冲区 + RC”两句作废；需要拥有资源的数据放在 arena 外，以 `handle T` 或侧表关联；文本优先用指向源缓冲区的 `str` 视图或驻留表 ID。
@@ -334,7 +334,7 @@ fn title_of(node: arena Node) -> i64 ! ArenaError {
 - `arena(mut) T` 可隐式降级为 `arena T`，反向为类型错误；
 - 写权限只由类型承载：`arena(mut) T` 是 `TrivialCopy`，复制即可绕过绑定模式，故不按 `val` / `var` 区分（与 `borrow(mut) T` 不同，后者为 `UniqueMove`，next/05 §4.1）；
 - **只读使用平凡对象 = 复制**（09 号推演 D-1）：只读方法调用（`self` 默认只读）与以只读方式传参时，平凡对象按值复制传入，不构成借用，故不受 `E0325` 限制；`E0325` 只拦截会产生视图或借用绑定的写法（如切片 `blk.ids[..]`、借用绑定内层字段）；`mut self` 方法与 `mut` 实参经 `arena(mut)` 直接作用于对象本身。**已接受边界**（2026-10-26 裁定 D-10 ③）：这是调用入口的**浅层按位复制**，不是深拷贝对象图——内联字段成为快照（调用期间经其他 `arena(mut)` 副本的写入对被调方不可见），`arena U` / `handle U` 字段只复制引用值；复制未被消除时，时间与临时栈空间为 `O(sizeof(T))`，消除率与大对象成本为目标值（待实测）；
-- **写入不查计数**：平凡对象上不存在视图，写入既不会使视图悬垂，也不违反视图冻结（core/03）；写入也不释放内存（平凡字段无缓冲区）；
+- **写入不与读者互斥，但可写借用持读计数**（2026-10-26 全量推演 C-09 改写）：平凡对象上不存在视图，写入既不会使视图悬垂，也不违反视图冻结（core/03）。但“写入不释放内存”只对单次写成立：`mut self` 方法体或 `mut` 实参所在的被调函数是任意用户代码，其中可以销毁所属域。因此 `get_mut()` 产出的可写借用——字段写的左值、`mut self` 接收者、`mut` 实参、绑定到局部的可写借用——在其存活区间内**一律持域读计数**。读计数只推迟块的释放，不与写入互斥。`p.get_mut()?.x = v` 先求值右值（core/02 §3.1 第 7 条），从 `get_mut()?` 到写入完成不跨越任何调用或 kill 点，按 §4.5 的规则静态消去计数；
 - **已知边界**：多个 `arena(mut)` 副本可能指向同一对象；`mut self` 方法执行期间经另一副本改写同一对象，违背“`mut self` 独占”的静态假设——只影响读到的值，不造成内存不安全；
 - **非平凡对象的“修改”**：新申请对象并改写 arena 外的绑定 / 字段；需要可变的边放在平凡节点里，或用 `handle T` 字段；
 - **示例**：
@@ -356,15 +356,15 @@ fn link(a: arena(mut) Block, b: arena(mut) Block) -> void ! ArenaError {
 
 本节是**普通对象运行期借用（next/05 §7）的特例，根对象 = 整个 arena 域**：
 
-- **读者**：从非平凡 arena 对象派生的借用——视图（`val s: str = n.name`）、借用绑定、以借用方式传递的实参——在其**存活区间**内持有读计数；只读方法调用在调用期间持有读计数；单次字段读取不持续持有；读者之间不冲突；
+- **读者**：从非平凡 arena 对象派生的借用——视图（`val s: str = n.name`）、借用绑定、以借用方式传递的实参——在其**存活区间**内持有读计数；只读方法调用在调用期间持有读计数；平凡对象经 `get_mut()` 产出的可写借用同样持有读计数（上文，2026-10-26）；单次字段读取不持续持有；读者之间不冲突；
 - **延迟释放**：`BumpArena` 析构（作用域出口、重绑定、字段覆写、`drop`）时计数非零，块延迟到计数归零再释放（§2 第 3 步）；读者释放计数的点检查“待释放”标记（第十一轮第 45 条）；
 - **计数上限**（2026-10-26 裁定 D-5，台账 IR-M1）：读者数可取到 `u32::MAX`；已为 `u32::MAX` 时再递增为可恢复级故障（`BORROW_COUNT_OVERFLOW`），不回绕——回绕到 0 会让延迟释放提前释放存活视图所在的块。覆盖全部取计数点：派生视图与借用绑定、只读方法调用、参数直通返回的交接；
 - **词法可判者编译期拒绝**：同一函数内派生借用存活时对域所有者重绑定 / `drop` / 覆写，报 `E0202`（next/05 A-12 边界规则）；
 - **解锁点**：派生借用存活区间的终点，由 σ 跟踪与 LIFO 织入静态确定（next/05 §4.2）；
-- **经参数直通返回时计数交接**（08 号推演 D-2；2026-10-26 裁定 D-4 改写，台账 IR-B4）：`fn name_of(n: arena Node) -> str { return n.name }` 返回的视图在调用方继续存活，由调用方接手计数。core/03 的 Origin 追踪的是变量根（`Origin(x.child) = Origin(x)`），而 `x.child` 可以属于另一个域（§6.2），所以先静态限制返回路径，再按形参交接：
+- **经参数直通返回时计数交接**（08 号推演 D-2；2026-10-26 裁定 D-4 改写，台账 IR-B4；2026-10-26 全量推演 C-10 改为“被调方预取、随返回值移交”）：`fn name_of(n: arena Node) -> str ! ArenaError { return n.get()?.name }` 返回的视图在调用方继续存活，计数随返回值交给调用方。core/03 的 Origin 追踪的是变量根（`Origin(x.child) = Origin(x)`），而 `x.child` 可以属于另一个域（§6.2），所以先静态限制返回路径，再按形参交接：
   1. **返回路径须映射到直接形参的域（静态）**：返回值为由 arena 对象派生的视图时，每个 `return e` 的派生路径必须从某个直接 `arena` 形参出发，只经该形参本身或与它**同品牌**的 arena 指针（`arena('a) U`，品牌证明同域，§4.4）解引用。经其他 arena 指针（未品牌化或他品牌的字段，如 `x.child`）、经间接参数（struct 字段、容器元素、泛型实参中携带的 `arena T`）派生的返回视图报 `E0328_ARENA_RETURN_UNMAPPED_DOMAIN`；fix_recipe 引导改返回 `arena str` / `arena T`（自带代际号校验，无需交接）；
-  2. **调用方取计数**：调用前对每个 `arena` 形参的实参只求值一次并保存其 `(idx, gen)`；成功返回后的第一条指令，对返回值 Origin 中**全部** `arena` 形参的实参域各取一次读计数（同一 `(idx, gen)` 重复出现只取一次）——当 `table[idx].gen == gen`，**或**该表项处于“待释放”且 `table[idx].gen == gen + 1`（域已在调用期间销毁、块因被调方仍持计数而延迟释放，§2 第 3 步）时取；两者都不满足时不取（被调方没有持有该域的计数，返回的视图不可能派生自它）；释放时对称执行（第十一轮修正，[16 号推演](../tests/16_abort_inventory_delta_dry_run.md) 16/D-1：原条件只看 `gen` 相等，延迟释放后会漏接计数）；`arena str` 读取得到的 `str` 同样适用；
-  3. **被调方持有的计数在全部局部析构之后才释放**：局部析构钩子可能经句柄等途径销毁该域，必须仍受计数保护；两者之间不执行任何用户代码；
+  2. **被调方预取**：成功返回时，被调方在局部析构**之前**，对返回值 Origin 中**全部**候选 `arena` 形参域各预取一次读计数。同一 `(idx, gen)` 重复出现只取一次；`(idx, gen)` 是进入函数时保存的实参值。取的条件是 `table[idx].gen == gen`，**或**该表项处于“待释放”且 `table[idx].gen == gen + 1`（域已在调用期间销毁，块因被调方仍持计数而延迟释放，§2 第 3 步）；两者都不满足时不取（被调方没有持有该域的计数，返回的视图不可能派生自它）。预取到中途溢出时，先回滚本次已预取的计数，再在 `return` 处报 `BORROW_COUNT_OVERFLOW`，此时尚未析构任何局部。`arena str` 读取得到的 `str` 同样适用；
+  3. **被调方随后释放自己的计数，预取的计数随返回值移交**：局部析构钩子可能经句柄等途径销毁该域，被调方原有的计数在全部局部析构之后才释放；预取的计数随返回值移交给调用方，调用方不再递增，返回视图死亡时按同一条件释放。原规则是“调用方在返回后才取计数”，若被调方持有最后一个读者计数，它一释放块就被释放，视图悬垂（2026-10-26 全量推演 C-10）；预取先于释放，空窗消失。16/D-1 的 `gen + 1` 条件保留；
   4. **只在成功返回时接手**：错误出口返回的是错误值，不含视图，调用方不取计数；
   5. **已接受边界**（2026-10-26 裁定 D-10 ②）：返回视图在某条路径上不来自任何 arena 实参（如字面量）或只来自其中一个时，调用方仍对全部候选域持有计数，直到返回视图死亡；其间销毁这些域时块延迟释放到返回视图死亡——保守多占内存，不会漏检（第十一轮前为误 abort）；
 - **分配不涉及计数**（08 号推演 D-1）：`new arena(mut a) …` 只推进 bump 游标或追加块，已分配对象不移动；
@@ -470,12 +470,12 @@ pub fn parse_document(src: str) -> Document ! ParseError {
     var arena: BumpArena = BumpArena.new(4096)
     val root: arena AstNode = new arena(mut arena) AstNode { kind: 1 }
     var index: HashMap<String, arena AstNode> = HashMap.new()
-    index.insert(String.from("root"), root)   // TrivialCopy 16B：自由拷贝入容器
-    return Document { arena: arena, root: root, index: index }  // 不带品牌的指针随 Document 返回 = 逃逸，须 @safe（§4.7）
+    index.insert(String.from_str("root"), root)   // TrivialCopy 16B：自由拷贝入容器
+    return Document { arena: own arena, root: root, index: own index }  // 不带品牌的指针随 Document 返回 = 逃逸，须 @safe（§4.7）
 }
 
 pub fn serve(doc: heap Document) -> String ! ArenaError {
-    return String.from(doc.root.get()?.title())   // 不带品牌：显式检查（§4.1）；返回副本——经字段里的 arena 指针派生的视图不能返回（§4.2 第 1 条）
+    return String.from_str(doc.root.get()?.title())   // 不带品牌：显式检查（§4.1）；返回副本——经字段里的 arena 指针派生的视图不能返回（§4.2 第 1 条）
 }
 ```
 
@@ -507,8 +507,8 @@ pub fn parse_document(src: str) -> Document ! ParseError {
     var arena: BumpArena<'a> = BumpArena.new(4096)   // 每求值铸造新鲜品牌 'a（第 21 条）；品牌由声明给出，表达式位置不写类型实参
     val root: arena('a) AstNode = parse_expr_in(mut arena, src)?   // 品牌静态匹配，免收窄校验
     var index: HashMap<String, arena('a) AstNode> = HashMap.new()
-    index.insert(String.from("root"), root)
-    return Document { arena: arena, root: root, index: index }  // own 移交句柄入字段，品牌跟随值
+    index.insert(String.from_str("root"), root)
+    return Document { arena: own arena, root: root, index: own index }  // own 移交句柄入字段，品牌跟随值
 }
 ```
 
@@ -531,7 +531,8 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 | **`gc U` 托管对象字段** | ✅ | 不进 `trace_fn`（`idx` / `gen` / `obj` 均非托管指针）；`gc` 对象比域长寿时访问按 §4.1 得 `Invalid`；不带品牌须申明（第七轮第 32 条，附录第 7 条关闭） |
 | 错误载荷 | ❌ | 16B 超出错误载荷 ≤ 8B 平凡值上限，`E0217`（core/04 §2.2；第七轮第 33 条更正） |
 | 同一/其他 arena 的对象字段 | ✅ | arena 内互指天然合法（第三轮第 13 条：同域豁免**动机消失**——`arena T` 非视图，`E0203` 不适用于它；core/03 §3.1 豁免条款原则保留、对端由主线标注） |
-| `static` / `@tls static` | ❌ | `E0704` 分流不变：域私有 `!Send`（§7），全局 `static` 限常量或 `shared(mode) T` |
+| 全局 `static` | ❌ | `E0704` 分流不变：域私有 `!Send`（§7），全局 `static` 限常量或 `shared(mode) T` |
+| `@tls static` | ✅ | 2026-10-26 全量推演 C-30 放行：`@tls static` 是堆域局部，`ThreadPinned` / `StrandSerial` 的 arena 表也挂在堆域上（§3.2），二者随 Strand 一起迁移；WorkStealing 上没有 `@tls`。不带品牌的 `arena T` 存入 `@tls` 按长寿宿主须 `@safe`（§4.7）；`@tls static` 也可直接持 `BumpArena`（线程级临时 arena）。域结束时 `@tls` 在第 2 步析构，arena 表在第 7 步释放（next/03 §12） |
 
 ### 6.2 arena 对象字段的持有（存入域内对象的内容）
 
@@ -548,7 +549,7 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 | `handle T` | ✅ | `TrivialCopy`、无析构，域销毁不触及句柄表（附录第 2 条关闭） |
 | `borrow T` / `shared(m) T` | ❌ `E0327` | 需要析构（解锁 / RC） |
 
-**`ArenaStorable(T)` 的判定**按结构归纳：标量、`literal`、`arena U`、`arena str`、`handle U`、视图为基例；struct / enum / 元组 / 定长数组 / `T?` 当且仅当全部成员满足；`Vec<U>` 当且仅当 `U` 满足（冻结形态）；其余类型构造与自定义 `drop` 的类型不满足。检查点：`new arena(mut a) T` 的 `T`、`arena T` / `arena(mut) T` 类型中的 `T`；源码写出的具体类型在定义处检查，泛型实例化后再检查一次（与 next/00 §1.7.1 两次检查同一时机，10 号推演 D-1），违者均报 `E0327`。
+**`ArenaStorable(T)` 的判定**按结构归纳（这是定义；第 39 条的等式只是推论：满足者必有 $\neg\text{NeedsDrop} \land \neg\text{GcTrace}$，2026-10-26 全量推演 C-31）：标量、`literal`、`arena U`、`arena str`、`handle U`、`gc(weak) U`（`TrivialCopy`、无析构，失效由侧表代际兜底，与 arena 同域；2026-10-26 加入）、视图为基例；`raw U` 不在基例中，归阶段 4（next/06）；struct / enum / 元组 / 定长数组 / `T?` 当且仅当全部成员满足；`Vec<U>` 当且仅当 `U` 满足（冻结形态）；其余类型构造与自定义 `drop` 的类型不满足。检查点：`new arena(mut a) T` 的 `T`、`arena T` / `arena(mut) T` 类型中的 `T`；源码写出的具体类型在定义处检查，泛型实例化后再检查一次（与 next/00 §1.7.1 两次检查同一时机，10 号推演 D-1），违者均报 `E0327`。
 
 ### 6.3 视图元素容器承载（core/03 §1.3 联动不变）
 
