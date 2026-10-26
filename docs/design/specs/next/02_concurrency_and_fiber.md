@@ -169,6 +169,7 @@ pub error TaskError {
     NoContext,          // 2026-10-25 3C：在无堆域的 WorkStealing worker 上取当前上下文或同域投递
     SimForbiddenEffect, // 2026-10-26 D-7：ctx.spawn 投到 DeterministicSim，帧推导集含 sim 禁止的标签
     NoPool,             // 2026-10-26 D-10 ④：宿主没有 WorkStealing 线程池（default_pool）
+    Faulted,            // 2026-10-26 §11.4：任务所在的隔离单元因可恢复故障被拆除
 }
 
 /// 生产端：UniqueMove；析构即 Abandoned（RAII 防死等仅对生产端生效）；Send ⟺ Send(T) ∧ Send(E)（共享状态块原子计数）
@@ -368,6 +369,7 @@ pub error SyncError {
     DeadlockCycleDetected,
     DeadlockSuspected,
     OwnerAbandoned,
+    Poisoned,           // 2026-10-26 §11.4：持写锁的单元因故障被拆除
 }
 
 // ── 模式 1：只读共享 shared T（默认 ReadOnly，0 锁开销）──
@@ -559,8 +561,8 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 | `E0709_MASKED_LOCK_ESCAPE` | 编译期 | 错误 | 锁守卫 / 信号量许可 / 临界区借用逃逸出 `mask [Lock]` 或临界区 |
 | `W0710_EXTERNAL_CALL_UNDER_MASKED_LOCK` | 审计 | 结构化警告 | 持锁区间调用外部接口（`spindle audit` 信号） |
 | `E0712_FRAME_VIEW_ACROSS_AWAIT` | 编译期 | 错误 | 源为帧内 `String` 局部 / 局部定长数组 / > 16B 值局部的视图跨 `.await`（静态规则） |
-| `SyncError.{AliasedSameLock, LockOrderViolation, DeadlockCycleDetected, DeadlockSuspected, OwnerAbandoned}` | 运行期 | 错误值 | §6 / §8.4 |
-| `TaskError.{AlreadyCompleted, CompletionAbandoned, ReentrantBlockOn, DeadlineExceeded, Cancelled, ContextClosed, NoContext, SimForbiddenEffect, NoPool}` | 运行期 | 错误值 | §2.3 / §3 / §4 |
+| `SyncError.{AliasedSameLock, LockOrderViolation, DeadlockCycleDetected, DeadlockSuspected, OwnerAbandoned, Poisoned}` | 运行期 | 错误值 | §6 / §8.4 / §11 |
+| `TaskError.{AlreadyCompleted, CompletionAbandoned, ReentrantBlockOn, DeadlineExceeded, Cancelled, ContextClosed, NoContext, SimForbiddenEffect, NoPool, Faulted}` | 运行期 | 错误值 | §2.3 / §3 / §4 / §11 |
 
 > 【改写脚注】原设计：旧卷 `E0708` 码号悬空（S3-GAP-18）、守卫命名四套并存、`E0707`/`E0709` 范围各卷不一（S3-GAP-22/25）。／改写理由：本表统一定义；`E0708` 实体化为 `W0708` 警告（裁定 2 分级）；`E0701`/`E0703` 为本卷新增（`async fn` 种类化与 S3-PATCH-4 的配套码）。
 
@@ -626,6 +628,57 @@ fn nested(a: shared(mutex) Account, b: shared(mutex) Account) -> void ! SyncErro
 
 ---
 
+## 11. 故障隔离与监督（L0，2026-10-26）
+
+> 用户拍板：[故障隔离提案](../../../plan/fault_containment_proposal.md) Q1–Q7“按建议落地”。故障分级见 [core/04 §7](../core/04_errors_and_effects.md)；本节定义生产配置（`panic = contain`）下可恢复故障的处置。
+
+### 11.1 依据
+
+故障都在破坏之前检测到（core/04 §7.2），故障发生时内存完好，不可信的只是故障代码正在修改的数据。堆域独占全部 `!Send` 状态，跨域只经 `Send` 值的 `own` 移交（§5.1 原则 3），因此丢弃整个故障域后，其他域能看到的不一致只剩故障时被它以写方式持有的 `shared` 值——由 11.4 的锁中毒覆盖。
+
+**不提供函数级捕获**：故障不能在故障域内部被吞掉，只能由域外的监督者观察；捕获者与故障代码同域时会看到不变式已破的数据（提案方案 D 的否决理由）。
+
+### 11.2 隔离单元
+
+1. **有堆域的上下文**（`ThreadPinned` / `StrandSerial` / `DeterministicSim` 的一个 `SyncContext`）：域内任一纤程发生可恢复故障，整个上下文被拆除；
+2. **WorkStealing 任务**：没有堆域，单个任务即一个单元；
+3. **不按单个纤程隔离**：同域纤程共享 `gc` 对象、句柄等 `!Send` 状态，一个纤程故障时其他纤程可能看到修改到一半的数据。需要“一个请求故障不影响其他请求”的服务，按请求或会话开 `StrandSerial` 上下文；
+4. **根域**（进程入口所在的上下文）与 MVP 程序没有外层单元：可恢复故障按致命处置（core/04 §7.3）。
+
+### 11.3 拆除顺序
+
+1. **展开故障纤程**：从故障点起，同步调用链上各帧按 LIFO 运行 `NeedsDrop` 局部的析构，与 `return` 路径逐字一致（core/02 §3.2）；guard 析构照常解锁计数；**展开经过活跃的 `fiber.scope` 调用时，先取消它的全部子任务并等待其终止，再继续析构父帧局部**——与 §1.4 (a′) 同一规则，否则投到其他线程、只读借用父帧的子任务会读到已析构的局部（[17 号推演](../tests/17_fault_containment_dry_run.md) 17/D-1）；实现为表驱动展开，正常路径不执行额外指令，展开表的体积代价为目标值（待实测）；
+2. **拆除域内其余纤程**：按 §1.4 取消协议的 (a)–(c) 执行，状态记为“故障拆除”；不执行 `mut` 写回（写回目标都在本域内，随域丢弃；非结构化任务没有 `mut` 实参，§2.3）；
+3. **销毁域**：句柄表（next/05 §2.2.1）、arena 表（next/04 §2）、`gc` 堆（next/03；终结次序随附录 D 待论证）依次按各卷的销毁协议处理；`@tls static` 在域结束时的处置见 next/05 附录 A 风险项 RISK-1（待定）；
+4. **拆除中再次故障**（如析构中发生故障）：致命级 `FAULT_DURING_TEARDOWN`，终止进程；
+5. **WorkStealing 任务**只做第 1 步，随后按 11.4 通知等待端。
+
+### 11.4 对外可见的结果
+
+- **等待端**：故障单元投递出去或正在等待的 `CompletionFuture` 得到 `TaskError.Faulted`（携带故障名与诊断事件编号）；`fiber.scope` 的子任务（`spawn_parallel` 投到另一单元时）故障按“首个错误胜出”回传父作用域（§4 规则 6），父作用域所在的单元不受影响；
+- **通道**：故障单元持有的发送端随拆除析构，接收方按通道关闭处理（§7.1 现行语义）；
+- **锁中毒**：写锁或互斥锁在**故障展开路径上**被释放时（闭包式 API 的临界区内发生故障，或守卫在展开中析构），所保护的值置为中毒——覆盖 `shared(rwlock)` / `shared(mutex)`、`AsyncMutex`，以及 `std.thread.sync` 的 `OsMutex` / `OsRwLock` / `SpinLock`。之后的获取返回 `SyncError.Poisoned`（`shared` 经 §6.3 的 `R ! (E | SyncError)`，`AsyncMutex.lock` 经其 `! SyncError`）；`clear_poison()` 显式清除后恢复使用。`shared(readonly)`、读锁、`shared(atomic)` 与 `Atomic<F>` 不中毒（故障方没有修改它们）。与 `OwnerAbandoned`（§9）同一思路（初稿只覆盖 `shared` 闭包式 API，17/D-2）；
+- **完成信源对**：故障单元持有的生产端 `CompletionSender` 随拆除析构，等待端按现行规则得到 `TaskError.CompletionAbandoned`；
+- **诊断事件**：与开发配置终止时输出的内容相同（故障名、级别、逻辑点位、`ErrorTrace`、单元标识），交给监督者而不是写到标准错误后退出。
+
+### 11.5 监督策略
+
+创建上下文时可指定故障策略：
+
+| 策略 | 处置 |
+| :--- | :--- |
+| `Restart` | 拆除后重建上下文，重新投递入口任务 |
+| `Escalate`（默认） | 把故障作为可恢复故障上报给创建者所在的单元；层层上报到根域，根域按致命处置 |
+| `Abort` | 终止进程 |
+
+API 形态（策略参数的位置、入口任务的定义、重启频率限制）另出提案，见附录 B 第 6 条。
+
+### 11.6 构建配置与生效范围
+
+- `panic = abort`：开发构建默认；可恢复故障第一现场终止进程（最快定位）；
+- `panic = contain`：发布构建默认，可在项目配置中改为 `abort`；按本节隔离；
+- **MVP** 没有并发卷，只有根域，`contain` 下可恢复故障也终止进程；MVP 编译器先生成展开表、支持配置开关，并在 `contain` 下输出完整诊断后终止，保证开关与诊断格式先行稳定（提案 Q7）。
+
 ## 附录 A：旧卷出处与 PATCH 映射
 
 | 本卷章节 | 旧卷出处 | 落地 PATCH / 裁定 |
@@ -652,6 +705,7 @@ fn nested(a: shared(mutex) Account, b: shared(mutex) Account) -> void ! SyncErro
 3. ~~**B-3**~~ **已关闭（2026-10-25）**：`FiberScope.spawn_parallel` 放宽为允许只读借用捕获（§4 规则 5）。
 4. **B-4【实测项】** `DeterministicSim` 枚举的状态爆炸控制策略（部分序约减、深度上限）与覆盖率指标，留待原型实测。
 5. ~~**B-5**~~ **已关闭（2026-10-25）**：普通作用域出口的析构不另设限制（同步析构公理已禁挂起）；终结期（gc 回收时运行的析构）的限制随 next/03 附录 C 回收路线裁定；arena 投影已删除（next/04 第九轮）。
+6. **B-6** 监督策略的 API 形态（§11.5）：策略参数在上下文创建处的位置、`Restart` 的入口任务如何定义、重启频率限制，另出提案（2026-10-26）。
 
 ## 附录 C：回归前置条件
 

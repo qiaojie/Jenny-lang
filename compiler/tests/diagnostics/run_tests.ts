@@ -42,11 +42,11 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：93 码（退役 3），8 别名，18 故障名", () => {
+test("统计：93 码（退役 3），8 别名，19 故障名", () => {
   assert.equal(reg.diagnostics.length, 93);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
   assert.equal(reg.aliases.length, 8);
-  assert.equal(reg.panics.length, 18);
+  assert.equal(reg.panics.length, 19);
 });
 
 test("故障名级别（core/04 §7）：现行名均有级别，退役名为 —，非法级别被拒", () => {

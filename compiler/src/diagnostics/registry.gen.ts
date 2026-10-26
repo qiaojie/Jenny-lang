@@ -144,6 +144,7 @@ export const PANIC_NAMES: readonly string[] = [
   "STACK_OVERFLOW",
   "REFCOUNT_SATURATED",
   "STACK_ALLOC_BAD_LENGTH",
+  "FAULT_DURING_TEARDOWN",
 ];
 
 /** 故障名 → 级别（core/04 §7；退役名不列） */
@@ -160,4 +161,5 @@ export const PANIC_LEVELS: Readonly<Record<string, string>> = {
   STACK_OVERFLOW: "致命",
   REFCOUNT_SATURATED: "轻微",
   STACK_ALLOC_BAD_LENGTH: "可恢复",
+  FAULT_DURING_TEARDOWN: "致命",
 };

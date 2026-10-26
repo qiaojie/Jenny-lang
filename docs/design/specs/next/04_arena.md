@@ -8,7 +8,7 @@
 > **机制权威出处**：
 > - 拍板裁定：2026-10-23/24 六轮共二十六条（§0.1）；
 > - 原保留机制出处：[`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md) §3.2 第 3 条（`gc_trace_head` 追踪链、三步严格析构序；第九轮起 arena 不含 `gc` 内容，二者删除）；
-> - 运行期校验与诊断纪律：[`./05_handle_and_runtime_borrow.md`](./05_handle_and_runtime_borrow.md)（abort 级 panic、逻辑点位不用裸地址、诊断机制非安全网、逻辑正确性归用户；失效检测的“表项 + 代际号”与 next/05 句柄表同构，第七轮第 28 条）；
+> - 运行期校验与诊断纪律：[`./05_handle_and_runtime_borrow.md`](./05_handle_and_runtime_borrow.md)（故障分级见 core/04 §7、逻辑点位不用裸地址、诊断机制非安全网、逻辑正确性归用户；失效检测的“表项 + 代际号”与 next/05 句柄表同构，第七轮第 28 条）；
 > - 内存模型定位：[`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) §1 域表 Arena 行、§2.2 析构两阶段、§7.1 域亲和落锤（2026-10-22）——**§1/§3.2/§4.1 的对端条文（域表 Arena 行、表示矩阵、引用矩阵）由主线按第三/四轮措辞同步修订**；
 > - 视图公理与 `from` 逃生舱：[`mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md) §3（五条静态封锁公理）、§3.3（签名级 Origin 标注 `-> str from x` deferred 逃生舱）——第四轮 L1 `from` 标注与其同源同族（§4.6）；`E0203` 同域豁免条款的动机已被第三轮吸收，对端标注由主线承载（§6）。
 > **旧卷出处映射**（只读证据存档）：[`archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §5.2 与 [`archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md`](../../archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md) §4.4——"双轨"轨道 1 已蒸发（第二轮），混血建模与否静态立法已被第一轮否弃，静态生命期约束路径已被第三轮降级为优化、第四轮补完标注通道，旧卷仅作机制史证。
@@ -354,7 +354,7 @@ fn link(a: arena(mut) Block, b: arena(mut) Block) -> void ! ArenaError {
 
 - **读者**：从非平凡 arena 对象派生的借用——视图（`val s: str = n.name`）、借用绑定、以借用方式传递的实参——在其**存活区间**内持有读计数；只读方法调用在调用期间持有读计数；单次字段读取不持续持有；读者之间不冲突；
 - **延迟释放**：`BumpArena` 析构（作用域出口、重绑定、字段覆写、`drop`）时计数非零，块延迟到计数归零再释放（§2 第 3 步）；读者释放计数的点检查“待释放”标记（第十一轮第 45 条）；
-- **计数上限**（2026-10-26 裁定 D-5，台账 IR-M1）：读者数可取到 `u32::MAX`；已为 `u32::MAX` 时再递增即 abort（`BORROW_COUNT_OVERFLOW`），不回绕——回绕到 0 会让延迟释放提前释放存活视图所在的块。覆盖全部取计数点：派生视图与借用绑定、只读方法调用、参数直通返回的交接；
+- **计数上限**（2026-10-26 裁定 D-5，台账 IR-M1）：读者数可取到 `u32::MAX`；已为 `u32::MAX` 时再递增为可恢复级故障（`BORROW_COUNT_OVERFLOW`），不回绕——回绕到 0 会让延迟释放提前释放存活视图所在的块。覆盖全部取计数点：派生视图与借用绑定、只读方法调用、参数直通返回的交接；
 - **词法可判者编译期拒绝**：同一函数内派生借用存活时对域所有者重绑定 / `drop` / 覆写，报 `E0202`（next/05 A-12 边界规则）；
 - **解锁点**：派生借用存活区间的终点，由 σ 跟踪与 LIFO 织入静态确定（next/05 §4.2）；
 - **经参数直通返回时计数交接**（08 号推演 D-2；2026-10-26 裁定 D-4 改写，台账 IR-B4）：`fn name_of(n: arena Node) -> str { return n.name }` 返回的视图在调用方继续存活，由调用方接手计数。core/03 的 Origin 追踪的是变量根（`Origin(x.child) = Origin(x)`），而 `x.child` 可以属于另一个域（§6.2），所以先静态限制返回路径，再按形参交接：
