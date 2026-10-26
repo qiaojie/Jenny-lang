@@ -212,3 +212,31 @@
 ### 检查
 
 `diag-sync`、`diag-check`（96 码）、`grammar-check` 通过；8 个测试套件全部通过；seed_10 20/20；`spec_audit` D1 = 8、D3 = 3、D3f = 24。
+
+## 批次 7：G8 跨线程同步语义与 WorkStealing 边界（C-11、C-12、C-34、C-35、C-36）
+
+### 改动
+
+| 卷 | 节 | 内容 |
+| :--- | :--- | :--- |
+| core/01 | §3.2 跨线程前提 | `hash_cache` 改为 relaxed 原子读写（C-11） |
+| next/02 | §6.5 | `upgrade()` 为 CAS 条件递增；规定死亡的线性化点、饱和行为与 `is_alive()` 的地位（C-12） |
+| next/02 | §2.3、§4 签名注释 | `FiberScope.spawn_local` 产生 `AccessDomainLocal`，`spawn_parallel` 入口拦截（C-35） |
+| next/05 | §7、A-13 | WorkStealing 每 worker 一张侧表；跨线程只读共享对象固定用载体 (a)（C-34） |
+| next/00 | §6.1 捕获表 | `fn[own p]` 对结构化入口的受控例外（C-36） |
+
+### 复推
+
+| 场景 | 改动后 |
+| :--- | :--- |
+| IW4 S40：两个 `spawn_parallel` 子任务同时首次 `hash()` 同一个 `String` | relaxed 原子写入同一值，有定义 ✅ |
+| IW4 S38 / 25 号第 22 场景：`upgrade` 与最后一次释放竞态 | `upgrade` 读到 1，释放先 CAS / 减到 0，`upgrade` 的 CAS 失败、重读得 0，返回 `null` ✅；`upgrade` 先成功，则释放只减到 1 ✅ |
+| IW4 S42：饱和 `strong_rc` | `upgrade` 恒成功，计数不变 ✅ |
+| 25 号第 5 场景：WorkStealing 任务内 `rcheck(v)` | 用该 worker 的侧表；任务结束时条目为空 ✅ |
+| IW4 S33：worker 上的 `fiber.scope { s.spawn_local(…) }` | 推导集含 `AccessDomainLocal`，在 `pool.spawn_parallel(own on_worker())` 处报 `E0704` ✅ |
+| IW4 S30：`s.spawn_parallel(fn[own p]() { finish(own p) })` | 捕获表的受控例外允许；`p` 须 `Send` ✅ |
+| 普通栈闭包 `fn[own p]` | 仍为 deferred ✅ |
+
+### 检查
+
+`grammar-sync`（更新哈希）、`grammar-check`、`diag-check` 通过；`spec_audit` D1 = 8、D3f = 24。

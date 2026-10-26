@@ -143,7 +143,7 @@ impl WorkPool {
 - **`fiber.spawn_local`** 只作用于调用者所在的上下文，帧在同一域恢复由构造保证，无 `Send` 检查；不提供“在任意句柄上同域投递”的入口；
 - **`ctx.spawn`**：帧类型 `<Fn>_Frame` 须满足 `Send`（§5.1 第 10 行），不满足报 **`E0704`**；目标上下文有堆域，帧可在目标域内分配 `gc` 对象、创建句柄，不限推导集（原 `spawn_parallel` 对此过严）；
 - **`ctx.spawn` 投到 `DeterministicSim`**（2026-10-26 裁定 D-7，台账 IR-M6）：目标模式只在运行期可知，故检查放在入队接纳点：(1) 读取目标上下文的实际模式，在入队与任务体首次步进之前完成；(2) 冷 `Fiber` 携带其函数完整传递推导集的运行期标记（由编译器随帧类型生成，不依赖模块产物中的静态元数据）；(3) 推导集含 `IO` / `Net` / `FileSystem` / `Env` / `Process` / `Unsafe`（§2.1 sim 行的清单，不是 WorkStealing 的清单）时返回 `TaskError.SimForbiddenEffect`：不入队、不执行任务体、不产生等待端，也不触发未观察错误钩子；被消费的冷 `Fiber` 按普通所有权规则析构；
-- **`pool.spawn_parallel`**：帧须 `Send`，且推导集不含 `AllocGC` / `AllocHandle` / `AccessDomainLocal`（worker 无堆域），违者 `E0704`；
+- **`pool.spawn_parallel`**：帧须 `Send`，且推导集不含 `AllocGC` / `AllocHandle` / `AccessDomainLocal`（worker 无堆域），违者 `E0704`。调用 `FiberScope.spawn_local` 同样产生推导事实 `AccessDomainLocal`——结构化同域入队需要当前堆域的就绪队列，而 worker 没有（2026-10-26 全量推演 C-35）；因此 WorkStealing 任务中的 `fiber.scope` 只能用 `spawn_parallel`；
 - `FiberScope` 的对应入口见 §4（`spawn_parallel` 投递到 `fiber.default_pool()`）。
 
 **结果与分离**（2026-10-25 3D，SI-15）：投递返回等待端 `CompletionFuture`（§3），`.await` 取得结果或错误；丢弃等待端即分离，任务继续运行，之后若以错误结束，错误交给所属上下文（`SyncContext` 或 `WorkPool`）的**未观察错误钩子**：总是写一条诊断事件（携带任务的轨迹），默认策略为继续运行，用户可改设为 abort。
@@ -211,7 +211,8 @@ pub struct FiberScope { ... }          // 无公开构造；只以借用形参 m
 pub async fn scope(body: fn(mut FiberScope) -> void ! AnyError) -> void ! AnyError
 
 impl FiberScope {
-    /// 结构化同域入队：实参须为闭包字面量，可借用 fiber.scope 调用之外的父帧数据
+    /// 结构化同域入队：实参须为闭包字面量，可借用 fiber.scope 调用之外的父帧数据；
+    /// 调用产生推导事实 AccessDomainLocal，WorkStealing 任务中不可用（§2.3，2026-10-26）
     pub fn spawn_local(mut self, f: fn() -> void ! AnyError) -> void
     /// 结构化 WorkStealing 入队（投递到 fiber.default_pool()，其 TaskError.NoPool 经本方法传播）：实参须为闭包字面量；own 捕获满足 Send，只读借用捕获满足 Sync 且 Origin 在 fiber.scope 之外（2026-10-25 B-3）；禁止 mut 捕获（违者 E0704）
     pub fn spawn_parallel(mut self, f: fn() -> void ! AnyError) -> void ! TaskError
@@ -449,10 +450,16 @@ pub fn demo_atomic() -> i64 {
 
 ```jenny fragment
 s.weak()      -> shared(mode, weak) T      // 降级：weak_rc 原子 +1；不改变 strong_rc
-w.upgrade()   -> shared(mode)? T         // 升级：strong_rc > 0 时原子 +1 并返回强引用，否则 null
+w.upgrade()   -> shared(mode)? T         // 升级：条件原子递增（CAS），strong_rc 为 0 即失败返回 null
 w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 ```
 
+- **线性化**（2026-10-26 全量推演 C-12，L0）：
+  - `upgrade()` 是**条件原子递增**：读 `strong_rc`，为 0 即失败；否则以 CAS 把它从读到的值加一，CAS 失败就重读。“先检查、再无条件加一”的实现不合规——检查与加一之间若插入最后一次释放，就会复活已析构的 `T`；
+  - 最后一次释放把 `strong_rc` 减到 0，这一步是对象死亡的线性化点，此后的 `upgrade()` 一律失败；
+  - `strong_rc` 已饱和时不会减到 0，`upgrade()` 恒成功，且成功时不再递增（防越界）；
+  - `is_alive()` 只是探测，其结果不能用来判断随后的 `upgrade()` 是否会成功；
+  - 内存序属实现，但须保证 `upgrade()` 成功的一方能看到 `T` 构造完成的写入；
 - **唯一获得途径**：`shared(mode, weak) T` 只经 `s.weak()` 产生，不提供直接构造（与 `obj.weak() -> gc(weak) T` 同规则）；
 - **生命期分离**：`strong_rc` 归零即析构 `T`；`weak_rc` 与 `strong_rc` 均归零才释放整块——破除跨线程环引用的依据（§5.1）；
 - **谓词**：`shared(mode, weak) T` 归 `SharedValue`（赋值自动 `weak_rc` retain），`Send + Sync`（§5.1 基例）；与 `gc(weak) T` 不同，跨线程合法、计数原子；
