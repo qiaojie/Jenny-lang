@@ -65,13 +65,14 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 | 操作 | 签名 | 语义 |
 | :--- | :--- | :--- |
 | 创建 | `SlotBuf.new(cap: i64) -> SlotBuf<T>` | 全槽空；`T` 由声明标注给出 |
-| 填入 | `put(mut self, own x: T) -> i64 ! CapacityError` | 占用一空槽，返回槽位下标 |
+| 填入 | `put(mut self, own x: T) -> SlotPut<T>` | 有空槽时占用一槽，返回 `SlotPut.Placed(idx)`；满槽时以 `SlotPut.Full(x)` 原样交回元素，不经错误通道（2026-10-26 全量推演 C-56：错误载荷限 8B 平凡值，装不下 `T`；原 `-> i64 ! CapacityError` 失败时只能吞掉已移入的元素） |
 | 取走 | `take(mut self, idx: i64) -> T?` | 腾空槽位（占用位清除）；空槽/越界返回 `null` |
 | 查询 | `is_occupied(self, idx: i64) -> bool` / `len(self) -> i64` / `cap(self) -> i64` | 活槽计数 / 定容量 |
 | 遍历 | `for x in buf` / `for own x in own buf` | 活槽位借用遍历 / drain（core/02 §4.5 双范式） |
 
+- **`SlotPut<T>`**：内建枚举 `enum SlotPut<T> { Placed(i64), Full(T) }`，取回元素写 `if r is SlotPut.Full(own x) { … }`；
 - **边界**：仅堆上（内联 `[N]` 槽位是结构性活位置，给不了）；较 `[N]heap T` 多一张占用位图；
-- 元素为 `NeedsDrop` 时，销毁自动逐活槽析构；`GcTrace` 复合体属性随 vNext GC 规则登记（next/03 §7 规则 5 清单）。
+- 元素为 `NeedsDrop` 时，销毁自动逐活槽析构；`GcTrace` 复合体属性随 vNext GC 规则登记（next/03 §7 按类型义务，规则 5 举例）。
 
 ## 4. `String` / `str` / `literal` 最小 API 表面
 

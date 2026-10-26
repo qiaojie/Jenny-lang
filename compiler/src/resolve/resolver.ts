@@ -40,13 +40,13 @@ export const E0317 = "E0317_DUPLICATE_NAME";
 export const E0318 = "E0318_GENERIC_ARGS_ON_MODULE";
 
 /**
- * prelude：现行内建名（core/01 标量与字符串、surface/03 Vec / SlotBuf、next/04 BumpArena、
+ * prelude：现行内建名（core/01 标量与字符串、surface/03 Vec / SlotBuf / SlotPut、next/04 BumpArena、
  * core/04 AnyError）与包根 std。
  */
 const PRELUDE_TYPES = [
   "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
   "f16", "f32", "f64", "bool", "char", "str", "String", "literal",
-  "Vec", "SlotBuf", "BumpArena", "AnyError",
+  "Vec", "SlotBuf", "SlotPut", "BumpArena", "AnyError",
 ];
 const PRELUDE_MODULES = ["std"];
 

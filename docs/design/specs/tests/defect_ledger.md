@@ -284,70 +284,70 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 | 20/D-2 🟠 | next/04 §4.5 / §5 / §9.2 仍写“证明不了留运行期检查、无警告”，与第十一轮 `E0329` 矛盾 | P1 | 已修 | 回退改为显式 `get()` |
 | 20/D-3 🟠 | next/05 多处仍写普通对象通道冲突、读者计数溢出为 abort | P1 | 已修 | 统一为可恢复级故障（core/04 §7） |
 | 20/D-4 🟠 | next/04 §6.3 以 arena 承载可增长 `Vec<str>` 缓冲区为例，与第八轮第 37 条矛盾 | P1 | 已修 | 视图元素容器在堆上分配 |
-| 20/D-5 🟠 | next/03 §9 第 5 行：经 `gc` 路径对 `heap? U` 字段 `take()` 是否允许，规则空白 | P2a | 已拍板 | 合并 C-15，G1 已拍板方案 R（[29 号](./29_dry_run_consolidation.md)）；W2 推演结论可放行（22 号第 20 场景），与 22/D-2 同批裁定 |
+| 20/D-5 🟠 | next/03 §9 第 5 行：经 `gc` 路径对 `heap? U` 字段 `take()` 是否允许，规则空白 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 4；合并 C-15，G1 已拍板方案 R（[29 号](./29_dry_run_consolidation.md)）；W2 推演结论可放行（22 号第 20 场景），与 22/D-2 同批裁定 |
 | 20/D-6 – D-10 🟡 | core/00、next/02、next/03、next/04、next/05 陈旧条文与引用约 70 处 | P1 | 已修 | 报告 §2 |
 
 ### A.22 [21 号推演：W1 核心公理](./21_w1_core_axioms_dry_run.md)（2026-10-26；🔴 2 / 🟠 4 / 🟡 1）
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| 21/D-1 🔴 | 覆写先原地析构旧值：旧值析构中故障时宿主带着已析构字段进入拆除（UAF / 二次释放）；白盒容器同理；next/03 次序相反 | P1 | 待裁定 | 合并 C-01（[29 号](./29_dry_run_consolidation.md)）；[W1 裁定单](../../../plan/w1_core_axioms_decisions.md) Q1 |
-| 21/D-2 🔴 | `Fiber` 零借用豁免把视图类型的 `own` 实参算作非借用，`spawn_local` / `return` 可让任务活过视图源 | P1 | 待裁定 | 合并 C-02（[29 号](./29_dry_run_consolidation.md)）；裁定单 Q2 |
-| 21/D-3 🟠 | 无一般求值顺序；实参求值相对借用进入的时机未定 | P1 | 待裁定 | 合并 C-16（[29 号](./29_dry_run_consolidation.md)）；裁定单 Q3 |
-| 21/D-4 🟠 | 模式绑定拷贝 / retain 分流不在 core/02；拷贝绑定是否锁宿主未定 | P1 | 待裁定 | 合并 C-17（[29 号](./29_dry_run_consolidation.md)）；裁定单 Q4 |
-| 21/D-5 🟠 | Origin 演算缺下标与切片；`v[i]` 作接收者是位置还是值未定 | P1 | 待裁定 | 合并 C-18（[29 号](./29_dry_run_consolidation.md)）；裁定单 Q5 |
-| 21/D-6 🟠 | 对非拥有绑定的 `return` / 消费语义未写 | P1 | 待裁定 | 合并 C-19（[29 号](./29_dry_run_consolidation.md)）；裁定单 Q6 |
+| 21/D-1 🔴 | 覆写先原地析构旧值：旧值析构中故障时宿主带着已析构字段进入拆除（UAF / 二次释放）；白盒容器同理；next/03 次序相反 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 2；合并 C-01（[29 号](./29_dry_run_consolidation.md)）；[W1 裁定单](../../../plan/w1_core_axioms_decisions.md) Q1 |
+| 21/D-2 🔴 | `Fiber` 零借用豁免把视图类型的 `own` 实参算作非借用，`spawn_local` / `return` 可让任务活过视图源 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 3；合并 C-02（[29 号](./29_dry_run_consolidation.md)）；裁定单 Q2 |
+| 21/D-3 🟠 | 无一般求值顺序；实参求值相对借用进入的时机未定 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 3；合并 C-16（[29 号](./29_dry_run_consolidation.md)）；裁定单 Q3 |
+| 21/D-4 🟠 | 模式绑定拷贝 / retain 分流不在 core/02；拷贝绑定是否锁宿主未定 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 3；合并 C-17（[29 号](./29_dry_run_consolidation.md)）；裁定单 Q4 |
+| 21/D-5 🟠 | Origin 演算缺下标与切片；`v[i]` 作接收者是位置还是值未定 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 3；合并 C-18（[29 号](./29_dry_run_consolidation.md)）；裁定单 Q5 |
+| 21/D-6 🟠 | 对非拥有绑定的 `return` / 消费语义未写 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 3；合并 C-19（[29 号](./29_dry_run_consolidation.md)）；裁定单 Q6 |
 | 21/D-7 🟡 | core/01–03 陈旧条文 7 处 | P1 | 已修 | 报告 §5 |
 
 ### A.23 [22 号推演：W2 单域生命周期](./22_w2_single_domain_lifecycle_dry_run.md)（2026-10-26；🔴 2 / 🟠 4 / 🟡 2；只登记）
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| 22/D-1 🔴 | 已入析构队列未处理的 `gc` 对象可经 `upgrade()` 复活，随后被析构 | P2a | 待裁定 | 合并 C-06（[29 号](./29_dry_run_consolidation.md)）；22 号 §2 第 23 场景 |
-| 22/D-2 🔴 | 经 `gc` 路径的非 `gc` 位置可借用，别名覆写使借用悬垂；`E0215` 只管视图 | P2a | 已拍板 | 合并 C-04，G1 已拍板方案 R（[29 号](./29_dry_run_consolidation.md)）；第 17 场景 |
-| 22/D-3 🟠 | 域结束时成环垃圾的普通钩子访问 `@tls` / 新建句柄即致命 | P2a | 待裁定 | 合并 C-23（[29 号](./29_dry_run_consolidation.md)）；第 58 场景 |
-| 22/D-4 🟠 | 域结束时 arena 表释放时机未定 | P2a | 待裁定 | 合并 C-24（[29 号](./29_dry_run_consolidation.md)）；第 47 场景 |
-| 22/D-5 🟠 | 品牌宿主写一次 / 禁部分解构无诊断码 | P1 | 待裁定 | 合并 C-29（[29 号](./29_dry_run_consolidation.md)）；第 43 场景 |
-| 22/D-7 🟡 | next/04 §4.2 `name_of` 示例违反 `E0329` | P1 | 待裁定 | 合并 C-46（[29 号](./29_dry_run_consolidation.md)）；第 40 场景 |
-| 22/D-8 🟡 | `SlotBuf.put` 失败吞掉元素 | P1 | 待裁定 | 合并 C-56（[29 号](./29_dry_run_consolidation.md)）；第 11 场景 |
+| 22/D-1 🔴 | 已入析构队列未处理的 `gc` 对象可经 `upgrade()` 复活，随后被析构 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 5；合并 C-06（[29 号](./29_dry_run_consolidation.md)）；22 号 §2 第 23 场景 |
+| 22/D-2 🔴 | 经 `gc` 路径的非 `gc` 位置可借用，别名覆写使借用悬垂；`E0215` 只管视图 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 4；合并 C-04，G1 已拍板方案 R（[29 号](./29_dry_run_consolidation.md)）；第 17 场景 |
+| 22/D-3 🟠 | 域结束时成环垃圾的普通钩子访问 `@tls` / 新建句柄即致命 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 10；合并 C-23（[29 号](./29_dry_run_consolidation.md)）；第 58 场景 |
+| 22/D-4 🟠 | 域结束时 arena 表释放时机未定 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 10；合并 C-24（[29 号](./29_dry_run_consolidation.md)）；第 47 场景 |
+| 22/D-5 🟠 | 品牌宿主写一次 / 禁部分解构无诊断码 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 6；合并 C-29（[29 号](./29_dry_run_consolidation.md)）；第 43 场景 |
+| 22/D-7 🟡 | next/04 §4.2 `name_of` 示例违反 `E0329` | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 6；合并 C-46（[29 号](./29_dry_run_consolidation.md)）；第 40 场景 |
+| 22/D-8 🟡 | `SlotBuf.put` 失败吞掉元素 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 12；合并 C-56（[29 号](./29_dry_run_consolidation.md)）；第 11 场景 |
 
 ### A.24 [23 号推演：W3 跨域持有与组合](./23_w3_cross_domain_matrices_dry_run.md)（2026-10-26；🔴 1 / 🟠 4 / 🟡 4；只登记）
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| 23/D-1 🔴 | 经 `gc` 路径到达的品牌宿主可被别名整体覆写，击穿品牌静态存活证明（同根 22/D-2） | P2a | 已拍板 | 合并 C-05，G1 已拍板方案 R（[29 号](./29_dry_run_consolidation.md)）；23 号 §3 第 7 场景 |
-| 23/D-2 🟠 | guard 进 `@tls static`：core/00 ❌ 与 next/05 RISK-1 矛盾 | P1 | 待裁定 | 合并 C-28（[29 号](./29_dry_run_consolidation.md)）；§1.1 |
-| 23/D-3 🟠 | `@tls` × `arena T` ❌ 理由不成立；`@tls` × `BumpArena` 无条文 | P1 | 待裁定 | 合并 C-30（[29 号](./29_dry_run_consolidation.md)）；§1.1、§3 第 16 场景 |
-| 23/D-4 🟠 | 持有矩阵缺句柄载荷 / `shared` 载荷两行与四列 | P1 | 待裁定 | 合并 C-39（[29 号](./29_dry_run_consolidation.md)）；§1.2 |
-| 23/D-5 🟠 | `ArenaStorable` 等式与结构归纳对 `gc(weak)` / `raw U` 相反 | P1 | 待裁定 | 合并 C-31（[29 号](./29_dry_run_consolidation.md)）；§3 第 14 场景 |
-| 23/D-6–D-9 🟡 | 组合矩阵 `borrow` × `T?`、`static` × 视图、错误载荷 × `borrow` 缺码、24 格缺码 | P1 | 待裁定 | 合并 C-42、C-49、C-50、C-51（[29 号](./29_dry_run_consolidation.md)）；§4 |
+| 23/D-1 🔴 | 经 `gc` 路径到达的品牌宿主可被别名整体覆写，击穿品牌静态存活证明（同根 22/D-2） | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 4；合并 C-05，G1 已拍板方案 R（[29 号](./29_dry_run_consolidation.md)）；23 号 §3 第 7 场景 |
+| 23/D-2 🟠 | guard 进 `@tls static`：core/00 ❌ 与 next/05 RISK-1 矛盾 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 9；合并 C-28（[29 号](./29_dry_run_consolidation.md)）；§1.1 |
+| 23/D-3 🟠 | `@tls` × `arena T` ❌ 理由不成立；`@tls` × `BumpArena` 无条文 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 6；合并 C-30（[29 号](./29_dry_run_consolidation.md)）；§1.1、§3 第 16 场景 |
+| 23/D-4 🟠 | 持有矩阵缺句柄载荷 / `shared` 载荷两行与四列 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 11；合并 C-39（[29 号](./29_dry_run_consolidation.md)）；§1.2 |
+| 23/D-5 🟠 | `ArenaStorable` 等式与结构归纳对 `gc(weak)` / `raw U` 相反 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 6；合并 C-31（[29 号](./29_dry_run_consolidation.md)）；§3 第 14 场景 |
+| 23/D-6–D-9 🟡 | 组合矩阵 `borrow` × `T?`、`static` × 视图、错误载荷 × `borrow` 缺码、24 格缺码 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 11；合并 C-42、C-49、C-50、C-51（[29 号](./29_dry_run_consolidation.md)）；§4 |
 
 ### A.25 [24 号推演：W5 泛型与 `dyn`](./24_w5_generics_and_dyn_dry_run.md)（2026-10-26；🔴 1 / 🟠 0 / 🟡 1；只登记）
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| 24/D-1 🔴 | 视图经 `mut` 形参带出调用：调用方无 Origin 吸收规则、被调方无存入禁令；泛型以视图实例化时两侧都不查 | P1 | 待裁定 | 合并 C-03（[29 号](./29_dry_run_consolidation.md)）；24 号第 8、9 场景 |
-| 24/D-2 🟡 | next/01 陈旧条文 4 处 | P1 | 待裁定 | 合并 C-48（[29 号](./29_dry_run_consolidation.md)）；24 号 §2 |
+| 24/D-1 🔴 | 视图经 `mut` 形参带出调用：调用方无 Origin 吸收规则、被调方无存入禁令；泛型以视图实例化时两侧都不查 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 3；合并 C-03（[29 号](./29_dry_run_consolidation.md)）；24 号第 8、9 场景 |
+| 24/D-2 🟡 | next/01 陈旧条文 4 处 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 8；合并 C-48（[29 号](./29_dry_run_consolidation.md)）；24 号 §2 |
 
 ### A.26 [25 号推演：W4 并发 × 存储](./25_w4_concurrency_storage_dry_run.md)（2026-10-26；🔴 0 / 🟠 2 / 🟡 0；只登记）
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| 25/D-1 🟠 | WorkStealing worker 上 `rcheck` 侧表无载体、不被拦截 | P2a | 待裁定 | 合并 C-34（[29 号](./29_dry_run_consolidation.md)）；25 号第 5 场景 |
-| 25/D-2 🟠 | next/03 §7 规则 5 白盒容器清单封闭，漏 `CompletionFuture` / `LocalChannel` 等 → 后备追踪可清扫存活对象 | P2a | 待裁定 | 合并 C-22（[29 号](./29_dry_run_consolidation.md)）；第 26 场景 |
+| 25/D-1 🟠 | WorkStealing worker 上 `rcheck` 侧表无载体、不被拦截 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 7；合并 C-34（[29 号](./29_dry_run_consolidation.md)）；25 号第 5 场景 |
+| 25/D-2 🟠 | next/03 §7 规则 5 白盒容器清单封闭，漏 `CompletionFuture` / `LocalChannel` 等 → 后备追踪可清扫存活对象 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 5；合并 C-22（[29 号](./29_dry_run_consolidation.md)）；第 26 场景 |
 
 ### A.27 [26 号推演：W6 拆除、故障与域结束](./26_w6_teardown_faults_domain_end_dry_run.md)（2026-10-26；🔴 0 / 🟠 1 / 🟡 1；只登记）
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| 26/D-1 🟠 | 域结束第 2 步：访问已析构的 `@tls`、正常域结束中的可恢复故障均无条文 | P2a | 待裁定 | 合并 C-14、C-44（[29 号](./29_dry_run_consolidation.md)）；26 号第 14、15 场景 |
-| 26/D-2 🟡 | 原生 `heap` 链合成析构递归深度无约束 | P2a | 待裁定 | 合并 C-57（[29 号](./29_dry_run_consolidation.md)）；第 24 场景 |
+| 26/D-1 🟠 | 域结束第 2 步：访问已析构的 `@tls`、正常域结束中的可恢复故障均无条文 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 1、10；合并 C-14、C-44（[29 号](./29_dry_run_consolidation.md)）；26 号第 14、15 场景 |
+| 26/D-2 🟡 | 原生 `heap` 链合成析构递归深度无约束 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 12；合并 C-57（[29 号](./29_dry_run_consolidation.md)）；第 24 场景 |
 
 ### A.28 [27 号推演：W7 RISK-1 逃逸 guard 与计数环](./27_w7_risk1_guard_cycles_dry_run.md)（2026-10-26；🔴 0 / 🟠 1 / 🟡 0；只登记）
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| 27/D-1 🟠 | 句柄表 `Destroying` 单遍升序扫描使无环 guard 链也泄漏，取决于表项复用顺序 | P2a | 待裁定 | 合并 C-27（[29 号](./29_dry_run_consolidation.md)）；27 号第 3 场景；随 RISK-1 裁定（27 号 §3） |
+| 27/D-1 🟠 | 句柄表 `Destroying` 单遍升序扫描使无环 guard 链也泄漏，取决于表项复用顺序 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 9；合并 C-27（[29 号](./29_dry_run_consolidation.md)）；27 号第 3 场景；随 RISK-1 裁定（27 号 §3） |
 
 ### A.29 [29 号：主线与独立推演汇总](./29_dry_run_consolidation.md)（2026-10-26；合并后未修 🔴 14 / 🟠 31 / 🟡 12）
 
@@ -355,33 +355,33 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| C-07 🔴 | 饱和对象拆边时 `rc--`，与“饱和后不再增减”冲突 | P2a | 待裁定 | IW2/D-4；主线 22 号第 25 场景原判 ✅，已更正；D4.2 |
-| C-08 🔴 | `heap dyn` / `heap fn` 擦除描述符缺 `detach_fn` | P2a | 待裁定 | IW5/D-4；D4.3 |
-| C-09 🔴 | 平凡 `arena(mut)` 的 `mut self` 方法内销毁所属域后继续写 | P3 | 待裁定 | IW2/D-2；D7.1 |
-| C-10 🔴 | arena 返回视图交接的空窗 | P3 | 待裁定 | IW2/D-3；D7.2 |
-| C-11 🔴 | `String` 的 `hash_cache` 懒写构成跨线程数据竞争 | P3 | 待裁定 | IW4/D-1；D8.1 |
-| C-12 🔴 | `shared` 的 `upgrade()` 与最后一次释放缺少线性化 | P3 | 待裁定 | IW4/D-2；主线 25 号第 22 场景原判 ✅，已更正；D8.2 |
-| C-13 🔴 | `heap dyn` 的消费路径无 ABI | T | 待裁定 | IW5/D-5；D9.1 |
-| C-14 🔴 | 域结束时访问已析构的 `@tls`（同 26/D-1 前半，升 🔴） | P2a | 待裁定 | IW6/D-1；D5.1 |
-| C-20 🟠 | 无约束泛型 `drop` 与 `E0221` 冲突 | P1 | 待裁定 | IW5/D-1；D2.7 |
-| C-21 🟠 | 构造中途故障的回滚无规则 | P1 | 待裁定 | IW6/D-4；D3.2 |
-| C-25 🟠 | `FiberLocal` 的销毁次序 | P2a | 待裁定 | IW6/D-2；D5.4 |
-| C-26 🟠 | 最终清扫中被保留闭包的标记 | P2a | 待裁定 | IW6/D-3；D5.5 |
-| C-32 🟠 | next/00 arena × `String` ✅ 与 `E0327` 冲突 | P1 | 待修 | IW3/D-3；修复方案 G7“不需要裁定” |
-| C-33 🟠 | next/00 arena × 值类型漏 `ArenaStorable` | P1 | 待修 | IW3/D-6 |
-| C-35 🟠 | WorkStealing 中 `FiberScope.spawn_local` 无语义 | P3 | 待裁定 | IW4/D-3；D8.4 |
-| C-36 🟠 | `fn[own p]` 捕获表与结构化入口冲突 | P3 | 待裁定 | IW4/D-4；D8.5 |
-| C-37 🟠 | next/01 白盒 `push(own)` 示意多 retain | P1 | 待修 | IW5/D-2 |
-| C-38 🟠 | “具名 trait 对象字段包一层”建议不成立 | P1 | 待修 | IW5/D-6 |
-| C-40 🟠 | `raw` 两格 🔬 与“两矩阵无 🔬”不符 | P1 | 待裁定 | IW3/D-1；D10.1 |
-| C-41 🟠 | `raw × Vec/String` 无规则无码 | P4 | 待裁定 | IW3/D-2；D10.1 |
-| C-43 🟠 | core/04 §7.3 归级顺序使轻微级落入可恢复 | P1 | 待裁定 | IW1/D-2；D11.1 |
-| C-45 🟠 | 拆除中再故障的故障名优先级 | P1 | 待裁定 | IW6/D-5；D11.3 |
-| C-47 🟡 | next/04 §5 `Document` 示例 | P1 | 待修 | IW2/D-6 |
-| C-52 🟡 | `W0301` 触发面 next/00 与 next/08 不一致 | P1 | 待修 | IW3/D-8 |
-| C-53 🟡 | core/04 §7.5 复制故障级别 | P1 | 待修 | IW1/D-3 |
-| C-54 🟡 | core/04 §7.6 / §7.5 倒序 | P1 | 待修 | IW1/D-4 |
-| C-55 🟡 | next/03 附录 B 第 15 条与附录 D 状态矛盾 | P2a | 待修 | IW6/D-7 |
+| C-07 🔴 | 饱和对象拆边时 `rc--`，与“饱和后不再增减”冲突 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 5；IW2/D-4；主线 22 号第 25 场景原判 ✅，已更正；D4.2 |
+| C-08 🔴 | `heap dyn` / `heap fn` 擦除描述符缺 `detach_fn` | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 5；IW5/D-4；D4.3 |
+| C-09 🔴 | 平凡 `arena(mut)` 的 `mut self` 方法内销毁所属域后继续写 | P3 | 已修 | [30 号](./30_fix_landing_redry.md)批次 6；IW2/D-2；D7.1 |
+| C-10 🔴 | arena 返回视图交接的空窗 | P3 | 已修 | [30 号](./30_fix_landing_redry.md)批次 6；IW2/D-3；D7.2 |
+| C-11 🔴 | `String` 的 `hash_cache` 懒写构成跨线程数据竞争 | P3 | 已修 | [30 号](./30_fix_landing_redry.md)批次 7；IW4/D-1；D8.1 |
+| C-12 🔴 | `shared` 的 `upgrade()` 与最后一次释放缺少线性化 | P3 | 已修 | [30 号](./30_fix_landing_redry.md)批次 7；IW4/D-2；主线 25 号第 22 场景原判 ✅，已更正；D8.2 |
+| C-13 🔴 | `heap dyn` 的消费路径无 ABI | T | 已修 | [30 号](./30_fix_landing_redry.md)批次 8；IW5/D-5；D9.1 |
+| C-14 🔴 | 域结束时访问已析构的 `@tls`（同 26/D-1 前半，升 🔴） | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 10；IW6/D-1；D5.1 |
+| C-20 🟠 | 无约束泛型 `drop` 与 `E0221` 冲突 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 3；IW5/D-1；D2.7 |
+| C-21 🟠 | 构造中途故障的回滚无规则 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 2；IW6/D-4；D3.2 |
+| C-25 🟠 | `FiberLocal` 的销毁次序 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 10；IW6/D-2；D5.4 |
+| C-26 🟠 | 最终清扫中被保留闭包的标记 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 10；IW6/D-3；D5.5 |
+| C-32 🟠 | next/00 arena × `String` ✅ 与 `E0327` 冲突 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 6；IW3/D-3；修复方案 G7“不需要裁定” |
+| C-33 🟠 | next/00 arena × 值类型漏 `ArenaStorable` | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 6；IW3/D-6 |
+| C-35 🟠 | WorkStealing 中 `FiberScope.spawn_local` 无语义 | P3 | 已修 | [30 号](./30_fix_landing_redry.md)批次 7；IW4/D-3；D8.4 |
+| C-36 🟠 | `fn[own p]` 捕获表与结构化入口冲突 | P3 | 已修 | [30 号](./30_fix_landing_redry.md)批次 7；IW4/D-4；D8.5 |
+| C-37 🟠 | next/01 白盒 `push(own)` 示意多 retain | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 8；IW5/D-2 |
+| C-38 🟠 | “具名 trait 对象字段包一层”建议不成立 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 8；IW5/D-6 |
+| C-40 🟠 | `raw` 两格 🔬 与“两矩阵无 🔬”不符 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 11；IW3/D-1；D10.1 |
+| C-41 🟠 | `raw × Vec/String` 无规则无码 | P4 | 已修 | [30 号](./30_fix_landing_redry.md)批次 11；IW3/D-2；D10.1 |
+| C-43 🟠 | core/04 §7.3 归级顺序使轻微级落入可恢复 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 1；IW1/D-2；D11.1 |
+| C-45 🟠 | 拆除中再故障的故障名优先级 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 1；IW6/D-5；D11.3 |
+| C-47 🟡 | next/04 §5 `Document` 示例 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 6；IW2/D-6 |
+| C-52 🟡 | `W0301` 触发面 next/00 与 next/08 不一致 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 11；IW3/D-8 |
+| C-53 🟡 | core/04 §7.5 复制故障级别 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 1；IW1/D-3 |
+| C-54 🟡 | core/04 §7.6 / §7.5 倒序 | P1 | 已修 | [30 号](./30_fix_landing_redry.md)批次 1；IW1/D-4 |
+| C-55 🟡 | next/03 附录 B 第 15 条与附录 D 状态矛盾 | P2a | 已修 | [30 号](./30_fix_landing_redry.md)批次 10；IW6/D-7 |
 
 与主线同一缺陷的独立线条目（IW1/D-1、IW2/D-1、IW2/D-5、IW3/D-4、IW3/D-5、IW3/D-7、IW3/D-9、IW5/D-3、IW7/D-1、IW7/D-2、IW7/D-3）见 A.21–A.28 对应行的合并编号；IW4/D-5、IW6/D-6 已由 21/D-7 修复。
 

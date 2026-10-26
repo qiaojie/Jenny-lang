@@ -127,7 +127,7 @@ test "fifo_and_full_guard" {
 2. **名字四类**：
    - **值绑定**：局部 `val` / `var`、形参、`self`、闭包捕获项与形参、`for` 绑定、模式绑定（`match` 分支、`if x is P(v)`、`guard … is`、解构）、`catch e`；
    - **值声明**：本模块的自由函数与常量，以及成员导入引入的绑定（`import std.io.{read}` 中的 `read`）；
-   - **类型**：本模块声明或导入的类型、泛型形参、`Self`，以及内建名（标量、`str` / `String` / `literal`、`Vec`、`SlotBuf`、`BumpArena`、`AnyError`）；
+   - **类型**：本模块声明或导入的类型、泛型形参、`Self`，以及内建名（标量、`str` / `String` / `literal`、`Vec`、`SlotBuf`、`SlotPut`（2026-10-26）、`BumpArena`、`AnyError`）；
    - **模块**：`import` 引入的模块（取路径末段）、`import c … as X` 的别名、包根 `std`。
 3. **唯一性**（声明处报错）：
    - **跨层**：值绑定不得与任一可见的模块、类型、值声明同名；泛型形参与嵌套类型声明不得与任一可见的模块、类型同名。违者报 `E0316`。无论外层名字在同一作用域还是外层作用域引入，由此点分路径首段的含义**不随内层声明改变**；值绑定之间的遮蔽不受限。

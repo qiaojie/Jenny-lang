@@ -365,3 +365,61 @@
 ### 检查
 
 `grammar-sync`（更新哈希）、`grammar-check`、`diag-check` 通过；8 个测试套件全部通过；`spec_audit` D1 = 8、D3f = 24。
+
+## 批次 12：G12 其余（C-56、C-57）
+
+### 改动
+
+| 卷 | 节 | 内容 |
+| :--- | :--- | :--- |
+| surface/03 | §3 | `SlotBuf.put` 改为 `-> SlotPut<T>`；新增内建枚举 `SlotPut<T> { Placed(i64), Full(T) }`（C-56） |
+| surface/02 | §7 | 内建名清单加 `SlotPut` |
+| 编译器 | `resolve/resolver.ts` | prelude 加 `SlotPut` |
+| core/02 | §3.2 | 原生长链析构深度登记为已接受边界（C-57） |
+
+### 复推
+
+| 场景 | 改动后 |
+| :--- | :--- |
+| 22 号第 11 场景：满槽时 `buf.put(own x)` | 返回 `SlotPut.Full(x)`，元素原样交回，调用方可重试或析构 ✅ |
+| 26 号第 24 场景：析构百万节点的原生链表 | 已接受边界：`STACK_OVERFLOW` 致命，规范给出替代写法 ✅ |
+
+### 检查
+
+8 个测试套件全部通过；seed_10 20/20；`grammar-check`、`diag-check`、`attr-check` 通过；`spec_audit` D1 = 8、D3 = 3、D3f = 24。
+
+---
+
+## 总结
+
+- 12 个批次全部落地，覆盖 57 条合并缺陷：其中 42 条按裁定修复，15 条按既有规则直接修复；
+- 复推的受影响场景全部 ✅，没有发现新的 `30/D-k`；
+- 推演中撤回的主线判断已在各批次注明。
+
+**新增诊断码**：
+
+- `E0333_BRAND_HOST_ARENA_FIELD_WRITE`
+- `E0334_BRAND_HOST_PARTIAL_DESTRUCTURE`
+- `E0335_GUARD_IN_NON_TREE_STORAGE`
+
+**扩义**：`RUNTIME_BORROW_VIOLATION`（加入 `gc` 域访问独占）、`DOMAIN_SEALED_ACCESS`（加入逐项封闭与首次懒初始化）、`W0301`（加入 vNext 形态）、`FAULT_DURING_TEARDOWN`（加入故障名优先级）。
+
+**编译器触点**：
+
+- 诊断生成物：97 码；
+- grammar 生成物：只更新了 next/00 的哈希；
+- prelude 加 `SlotPut`；
+- `tests/diagnostics` 的码数断言。
+
+新增的 vNext 规则——访问独占、`ContainsGuard`、arena 计数协议、构造事务等——在编译器中均为“待补”，不在 MVP 编译器的实现范围内。
+
+**准出门禁**（计划 §7）：
+
+| # | 门禁 | 状态 |
+| :-: | :--- | :--- |
+| 1 | 0 🔴，🟠 已修或已裁定 | ✅ 落地后无未修 🔴 / 🟠 |
+| 2 | 两张矩阵无 🔬（阶段 4 指针除外）、两者结论一致 | ✅ |
+| 3 | 推演对象卷无未决标记 | ⚠️ 需在复验中逐卷扫描；本轮关闭了 next/01 附录 B 第 3 条、next/03 附录 B 第 8 和第 15 条 |
+| 4 | 工具检查 | ✅ |
+| 5 | 台账条目关闭 | ✅ 已在台账标记 |
+| 6 | 独立复验 | ⏳ **未做**。按 29 号 §1.3，应由主线与独立线各做一轮**全量**推演，覆盖演算级与协议级两种视角，重点是本轮新增的规则与既有规则的交界：访问独占 × 取消 / 拆除、预取移交 × 品牌、`ContainsGuard` × 泛型擦除、构造事务 × `gc` 安全点 |
