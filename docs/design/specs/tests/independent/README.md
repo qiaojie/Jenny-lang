@@ -4,4 +4,12 @@
 
 | 工作包 | 独立推演 | 主线报告 | 差异对照 |
 | :-: | :--- | :--- | :--- |
+| W1 | [核心公理](./W1_core_axioms.independent.md) | 待完成 | 待主线报告 |
+| W2 | [单域生命周期](./W2_single_domain_lifecycles.independent.md) | 待完成 | 待主线报告 |
+| W3 | [跨域持有与组合](./W3_cross_domain_composition.independent.md) | 待完成 | 待主线报告 |
+| W4 | [并发 × 存储](./W4_concurrency_storage.independent.md) | 待完成 | 待主线报告 |
+| W5 | [泛型与 dyn](./W5_generics_dyn.independent.md) | 待完成 | 待主线报告 |
+| W6 | [拆除、故障与域结束](./W6_teardown_fault_domain_end.independent.md) | 待完成 | 待主线报告 |
+| W7 | [RISK-1](./W7_risk1_guard_cycles.independent.md) | 待完成 | 待主线报告 |
+| 汇总 | [独立线汇总](./summary.independent.md) | — | — |
 | W8 | — | [20 号](../20_w8_full_volume_review.md) | — |
