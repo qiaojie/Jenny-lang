@@ -125,7 +125,7 @@
 | `E0712` | `E0712_FRAME_VIEW_ACROSS_AWAIT` | E | vnext | next/02 §1.3、§9 | 帧驻留源视图跨 `.await` |
 | `E0713` | `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §11 | `ThreadLocal<T>` 的 `T` 含域绑定类型（`gc`、`gc(weak)`、`handle`、`arena` 等；2026-10-26 由“托管引用”放宽） |
 | `E0905` | `E0905_TEST_LITERAL_OVERFITTING` | E | 现行 | surface/02 §6 | `.jn` 中出现 `jenny_test` 专用字面量 |
-| `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现） |
+| `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现）；vNext 形态 `gc(weak) T?` / `arena T?` / `borrow T?` 同码（2026-10-26 全量推演 C-52，编译器待补） |
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |
 | `W0303` | `W0303_NEW_STACK_CONSTANT_LENGTH` | W | vnext | next/07 §2 第 5 条 | `new stack` 长度为编译期常量（规范已落地，编译器待补） |
 | `W0708` | `W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER` | W | vnext | next/02 §8.1、§9 | 嵌套加锁未走全序获取且未声明层级 |

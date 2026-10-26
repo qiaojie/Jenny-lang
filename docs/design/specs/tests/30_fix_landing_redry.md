@@ -339,3 +339,29 @@
 ### 检查
 
 `diag-check` 通过；`spec_audit` D1 = 8、D3f = 24。
+
+## 批次 11：G10 两张矩阵（C-39–C-42、C-49–C-52）
+
+### 改动
+
+| 卷 | 节 | 内容 |
+| :--- | :--- | :--- |
+| next/00 | §1.7.1 | 全部 ❌ 格写码（C-51）；`raw` 的未决格改为“【阶段 4】next/06”，补“`raw` 内层限 C 布局值类型”（C-40、C-41）；`borrow × T?` 改为 ⚠️ `W0301`（C-42）；`shared` × 视图注明 `E0704` |
+| next/00 | §1.7 `W0301` 行；next/08 | 触发面对齐：补 `gc(weak) T?`、`arena T?`、`borrow T?`（C-52） |
+| core/00 | §4.1 | 补“句柄载荷”“`shared` 载荷”两行；新增补充列表（`gc(weak)`、`BumpArena`、`shared(m, weak)`、`arena str`、`raw U`）（C-39）；`static` / `@tls` × 视图维持 ❌ `E0203`，fix 指向 `literal`（C-49）；错误载荷 × guard 写 `E0217`（C-50）；矩阵说明改为“除阶段 4 指针外无 🔬” |
+| 计划 | §7 第 2 条 | 门禁 2 豁免阶段 4 指针（D10.1） |
+
+### 复核
+
+- **两张矩阵一致性**，逐格对照批次 6–9 的裁定：
+  - arena × `String`：两表都是 `E0327`；
+  - `@tls` × arena：持有矩阵为 ⚠️；
+  - `@tls` / `gc` / 句柄载荷 × guard：持有矩阵均为 `E0335`；
+  - `ArenaStorable` 含 `gc(weak)`：补充列为 ✅，与 next/04 §6.2 一致；
+- **矩阵中已无 🔬 格**，仅剩阶段 4 指针；
+- IW3 S47（arena `String`）、S54（`@tls` guard）、S38–S42（句柄 / `shared` 载荷与 `gc(weak)` 列）：均能在矩阵中直接查到 ✅；
+- 23 号 §1.2 补出的 54 格：按本批表格核对，除 `static × shared(m, weak)` 外一致。该格由 ✅ 改为 ❌ `E0704`，依据是 next/02 §5.2“全局 `static` 只允许常量或 `shared(mode) T`”，弱引用不在其列；23 号原判有误，以本表为准。
+
+### 检查
+
+`grammar-sync`（更新哈希）、`grammar-check`、`diag-check` 通过；8 个测试套件全部通过；`spec_audit` D1 = 8、D3f = 24。
