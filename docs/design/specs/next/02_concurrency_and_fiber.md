@@ -186,6 +186,8 @@ impl<T, E: Error> CompletionFuture<T, E> {
 pub fn completion_channel<T, E: Error>() -> (CompletionSender<T, E>, CompletionFuture<T, E>)
 ```
 
+**追踪义务**（2026-10-26 全量推演 C-22）：完成信源对的共享结果槽是以原始缓冲保存 `T` / `E` 的白盒存储；`MayContainStrongGc(T)` 时须提供覆盖结果槽的 `trace_fn` / `detach_fn`（next/03 §7）。等待端被丢弃（分离）而结果已写入时同样适用。`LocalChannel<T>` 的环形缓冲同理（§7.1）。
+
 **契约（L0）**：
 
 1. **四态终结状态机**：`Pending` → `ResolvedOk` | `ResolvedErr` | `Abandoned`；`complete_ok` / `complete_err` 强制 `requires self.state == Pending else TaskError.AlreadyCompleted`，并提供幂等 `try_complete_ok` 供竞速；

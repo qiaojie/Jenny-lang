@@ -283,17 +283,18 @@ static void jn_gc_release(void* obj) {
     JnGcHeader* hdr = jn_gc_hdr(obj);
     if (hdr->rc >= JN_GC_RC_SATURATED) return;            /* 饱和：不再增减（§2.2 第 5 条） */
     if (--hdr->rc > 0) return;
+    if (hdr->flags & JN_GC_FLAG_HAS_WEAK) jn_gc_weak_table_invalidate(obj);  /* 归零即弱项失效（2026-10-26 C-06）：
+                                                                  入队后、处理前的钩子不能经 upgrade() 复活它 */
     jn_gc_destroy_queue_push(obj);                         /* 连带归零用显式队列迭代，防深链爆栈 */
     if (tls_gc_domain->destroying) return;                 /* 已在处理队列：由外层循环接手 */
     tls_gc_domain->destroying = 1;
     while (!jn_gc_destroy_queue_empty()) {
         void* cur = jn_gc_destroy_queue_pop();
         JnGcHeader* h = jn_gc_hdr(cur);
-        h->flags |= JN_GC_FLAG_DEAD;                        /* 1. 尸体状态（§4.3） */
-        if (h->flags & JN_GC_FLAG_HAS_WEAK) jn_gc_weak_table_invalidate(cur);  /* 2. 弱项失效 */
-        jn_gc_synth_destroy(cur);                           /* 3. 合成析构：原生 teardown + 不含 gc 的字段类型的钩子（§11）；
+        h->flags |= JN_GC_FLAG_DEAD;                        /* 1. 尸体状态（§4.3）；弱项已在入队时失效 */
+        jn_gc_synth_destroy(cur);                           /* 2. 合成析构：原生 teardown + 不含 gc 的字段类型的钩子（§11）；
                                                                   对每条强 gc 子边调用 jn_gc_release（归零者入队） */
-        jn_gc_pending_free_push(cur);                       /* 4. 交给待归还队列（§4.3） */
+        jn_gc_pending_free_push(cur);                       /* 3. 交给待归还队列（§4.3） */
     }
     tls_gc_domain->destroying = 0;
 }
@@ -368,7 +369,7 @@ typedef struct JnWeakGcRef {
 ### 5.2 三个内建操作
 
 1. **降级 `obj.weak() -> gc(weak) T`**：置对象头 `HAS_WEAK`；在所属域 `JnGcWeakTable` 注册（或复用该对象已有）表项 `{ obj_ptr, gen }`；返回 `{ entry_idx, gen }` 快照。**绝不改变 `rc`**——弱回指不计数，双向树 / 观察者回指因此不成环，整树仍可在最后引用消失时立即析构（§4.2）。
-2. **升级 `w.upgrade() -> gc? T`**：O(1) ABA 校验 `entry.gen == w.gen && entry.obj_ptr != NULL`；存活则 `rc++`（2026-10-26 统一引用计数）并绑定新词法根（影子槽），返回该对象（非 `null`）；已释放返回 `null`。
+2. **升级 `w.upgrade() -> gc? T`**：弱引用存活的唯一判据是“弱表项的 `gen` 仍然匹配”（2026-10-26 全量推演 C-06）。对象 `rc` 归零、进入析构队列时（§4.2），以及后备追踪冻结白集合时（§6.4 第 3 步），都立即失效其弱项。O(1) ABA 校验 `entry.gen == w.gen && entry.obj_ptr != NULL`；存活则 `rc++`（2026-10-26 统一引用计数）并绑定新词法根（影子槽），返回该对象（非 `null`）；已释放返回 `null`。
 3. **活性探测 `w.is_alive() -> bool`**：同一校验的只读版，不动 `rc`。
 
 ```c
@@ -382,7 +383,7 @@ void* jn_gc_upgrade_weak(JnWeakGcRef w) {
 
 ### 5.3 架构性质与边界
 
-- **对象销毁时 O(1) 失效**：无论立即析构（§4.2）还是后备追踪清扫（§6.4），销毁带 `HAS_WEAK` 的对象即 `entry->gen++`、`entry->obj_ptr = NULL`，表项回收进 freelist；全部现存 `gc(weak) T` 因 `gen` 失配瞬间失效，**0% 弱表扫描**。
+- **对象进入销毁时 O(1) 失效**：无论是 `rc` 归零进入析构队列（§4.2，入队即失效，早于析构），还是被冻结进白集合（§6.4），带 `HAS_WEAK` 的对象即 `entry->gen++`、`entry->obj_ptr = NULL`，表项回收进 freelist；全部现存 `gc(weak) T` 因 `gen` 失配瞬间失效，**0% 弱表扫描**。
 - **1:1 表项不变量**：一个对象任一时刻至多一个弱表项（多次 `.weak()` 复用同项、快照同一 `gen`）。对象→表项的反向定位机制（候选：对象头扩展字段存 `weak_entry_idx`；或域侧哈希索引）属实现（附录 B 第 2 条）。
 - **免复合根登记**：`Vec<gc(weak) T>` 等纯弱容器 $\neg\text{GcTrace}$（§3.2）。
 - **同域绑定**：`gc(weak) T` 与 `gc T` 同为无条件 `!Send`（`E0704`，§2.4），`.upgrade()` 全程无锁零原子。
@@ -443,8 +444,8 @@ static void jn_gc_visit_slot(void** slot_addr) {
 1. **标记集合**：阶段一、二只标记未置 `DEAD` 的对象；尸体不在任何集合中；
 2. 置 `in_finalizer = 1`；**冻结白集合 W** = 未标记且未 `DEAD` 的对象（不可达的环与不可达的饱和对象）；
 3. **先失效 W 的全部弱项**：之后对 W 中对象的 `upgrade()` 一律得 `null`；
-4. **拆边**：对 W 中每个对象经 `detach_fn` 遍历其强 `gc` 字段（含经独占原生盒、容器缓冲区的穿透）：
-   - 指向存活对象（已标记）：真实 `rc--` **恰好一次**，清槽；存活对象可从根到达，到达路径上的最后一条边要么是已计数引用，要么是零计数借用——而零计数借用的源按 §2.2 第 3 条必是一个已计数的 owning 局部，同样指向该对象。所以拆掉来自 W 的边后它仍有已计数引用，不会归零（若归零即计数缺陷，属运行时内部不变式破坏，致命）；
+4. **拆边**：对 W 中每个对象经 `detach_fn` 遍历其强 `gc` 字段（含经独占原生盒、容器缓冲区、擦除类型描述符的穿透）。`detach_fn` 只把强 `gc` 槽置空，不析构、不释放原生壳——原生壳与非 `gc` 成员在第 5 步的原生 teardown 中，经 `drop_fn` 照常释放（2026-10-26）：
+   - 指向存活对象（已标记）：真实 `rc--` **恰好一次**，清槽；**边的目标对象处于饱和区时除外：只清槽、不改计数**（与 §2.2 第 5 条一致，2026-10-26 全量推演 C-07；饱和对象日后不可达时仍由后备追踪回收）；存活对象可从根到达，到达路径上的最后一条边要么是已计数引用，要么是零计数借用——而零计数借用的源按 §2.2 第 3 条必是一个已计数的 owning 局部，同样指向该对象。所以拆掉来自 W 的边后它仍有已计数引用，不会归零（若归零即计数缺陷，属运行时内部不变式破坏，致命）；
    - 指向 W 中对象：只清槽，不维护计数；
    - 弱引用不参与；
 5. **原生 teardown**：对 W 中每个对象运行合成析构的剩余部分（强 `gc` 字段已清空，不再释放；原生字段、容器缓冲区照常释放；不含 `gc` 的字段类型的钩子照常运行，§11）；
@@ -470,16 +471,24 @@ static void jn_gc_visit_slot(void** slot_addr) {
 
 > **本节验证状态**：誊写自旧卷 §3.4（经 R1-§5 修复的闭包完备性），按新表示改写；待阶段 1 场景 3/4 复核。
 
-编译器对所有满足 `GcTrace(T)`（2026-10-26 起以 `MayContainStrongGc(T)` 判定，§11 第 1 条）的类型自动生成 `T_trace(void* ptr, JnGcVisitFn visit)`；同时生成可变的 `T_detach(void* ptr, JnGcDetachFn on_edge)`，供后备追踪清扫拆边（§4.4、§6.4），遍历范围与 `trace_fn` 相同。`trace_fn` 与 `visit` 均为**纯只读内存遍历器**：绝不分配托管对象、绝不修改根链表结构、绝不重入触发 GC。五条归纳规则：
+编译器对所有满足 `GcTrace(T)`（2026-10-26 起以 `MayContainStrongGc(T)` 判定，§11 第 1 条）的类型自动生成 `T_trace(void* ptr, JnGcVisitFn visit)`；同时生成可变的 `T_detach(void* ptr, JnGcDetachFn on_edge)`，供后备追踪清扫拆边（§4.4、§6.4），遍历范围与 `trace_fn` 相同。
+
+**按类型的义务**（2026-10-26 全量推演 C-08 / C-22，取代原封闭清单）：
+
+- 凡 `MayContainStrongGc(T)` 为真的类型，必须同时具备覆盖相同范围的 `trace_fn` 与 `detach_fn`；
+- 凡以原始缓冲保存 `T` 的白盒类型，在 `MayContainStrongGc(T)` 时，二者都必须覆盖**全部活槽**；
+- 擦除类型的描述符必须同时携带二者（规则 7）。
+
+下列规则 5 中的容器清单只是举例。漏掉任何一处，后备追踪都会把只经该处可达的存活对象当作白对象清扫。`trace_fn` 与 `visit` 均为**纯只读内存遍历器**：绝不分配托管对象、绝不修改根链表结构、绝不重入触发 GC。五条归纳规则：
 
 1. **直接托管引用（`gc U` 与 `gc? U`）**：槽位非空（`gc? U` 空位为 `0x0`）时 `visit((void**)slot_addr)`；只有真正指向托管对象的槽位才能传给 `visit`；
 2. **独占原生盒（`heap B` / `heap? B`）—— 显式工作栈防 C 栈溢出**：严禁 C 栈递归调用 `B_trace(self->b, visit)`；非空时 `jn_gc_mark_stack_push_custom(self->b, B_trace)` 压入 `MarkStack` 立即返回（绝不对 `malloc` 的 `heap B` 本体地址调 `visit`——其前方无 `JnGcHeader`）；
 3. **内联结构体/元组/定长数组**：对内部所有 `GcTrace` 成员依次调用各自 `trace_fn`（嵌套层数编译期有限，C 栈深度 $O(1)$）；
 4. **带标签 `enum` / `Option<T>` / `Result<T, E>`**：先读判别式，仅追踪当前活跃变体中含 `GcTrace` 的载荷字段；
-5. **标准库动态容器（`Vec<T>` / `VecDeque<T>` / `HashMap<K, V>` / `LruCache<K, V>`）**：遍历活跃 `[0..len)` 元素（或已占用桶位）：元素为 `gc U` 时 `visit(&buf[i])`；元素为嵌套复合类型时将元素工作项压入 `MarkStack`（或扁平内联类型直接内联展开），严禁把内层容器结构体头当成托管对象指针传给 `visit`。
+5. **标准库白盒类型（举例：`Vec<T>` / `VecDeque<T>` / `HashMap<K, V>` / `LruCache<K, V>` / `SlotBuf<T>`，以及 `CompletionFuture` / `CompletionSender` 的结果槽、`LocalChannel` 的环形缓冲——next/02 §3、§7.1）**：遍历活跃 `[0..len)` 元素（或已占用桶位）：元素为 `gc U` 时 `visit(&buf[i])`；元素为嵌套复合类型时将元素工作项压入 `MarkStack`（或扁平内联类型直接内联展开），严禁把内层容器结构体头当成托管对象指针传给 `visit`。
 
 6. **栈闭包环境**（2026-10-25，06 号推演 R4）：编译器生成的环境结构按其捕获项逐项适用规则 1–5；含 `gc` 捕获时环境登记为复合根（§3.2 栈闭包环境）。
-7. **擦除类型**（2026-10-25，06 号推演 R4；合并 01 推演 🟠-5）：`heap fn` 的环境盒头部与 `heap dyn Trait` 的 vtable 头部携带具体类型的 `trace_fn`（不含 `gc` 时为 null，追踪零成本）；持有擦除类型值的位置一律按“可能含 `gc`”处理，经头部描述符追踪（next/01 §2.2 vtable 头部表）。
+7. **擦除类型**（2026-10-25，06 号推演 R4；合并 01 推演 🟠-5；2026-10-26 补 `detach_fn`，C-08）：`heap fn` 的环境盒头部与 `heap dyn Trait` 的 vtable 头部携带具体类型的 `trace_fn` 与 `detach_fn`（不含 `gc` 时均为 null，零成本）；持有擦除类型值的位置一律按“可能含 `gc`”处理，经头部描述符追踪（next/01 §2.2 vtable 头部表）。
 
 **`String` 按位语义保留**：`String` 字段不是托管边（其 RC 堆母串在原生堆），`trace_fn` 不追踪 `String` 内部指针；对象无搬迁，`String` 的 16B 按位语义天然不受 GC 影响。
 
