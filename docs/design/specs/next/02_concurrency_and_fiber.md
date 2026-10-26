@@ -21,7 +21,7 @@
 - **标记特征 `Sync`**：类型域并发标记（"可跨线程共享只读引用"），归纳规则见 §5.1，trait 化表述见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)；
 - 旧卷二者同名（S3-GAP-22），2026-10-25 起以更名消歧：本卷“`Sync`”一律指特征。
 
-**effect 推导制衔接（全卷前提）**：按 [`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §5，函数签名**不书写 `effects [...]` 子句**；本卷所有 API 签名与示例均不带 effect 声明。effect 标签集在 MVP 6 个之上，随本卷回归新增第 7 个可消解标签 `Sync`（§8.2）；`AllocGC`/`AllocNative` 仍是推导诊断事实。
+**effect 推导制衔接（全卷前提）**：按 [`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §5，函数签名**不书写 `effects [...]` 子句**；本卷所有 API 签名与示例均不带 effect 声明。effect 标签集在 MVP 6 个之上，随本卷回归新增第 7 个可消解标签 `Lock`（§8.2；2026-10-25 由 `Sync` 更名）；`AllocGC`/`AllocNative` 仍是推导诊断事实。
 
 ---
 
@@ -300,7 +300,7 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
    - **域绑定**：值的有效性依赖所属堆域里的非原子结构（对象头计数、池、控制块、复合根链表），内建名单见下表第 3 行。
    - **外来指针**：`raw U` 默认否定；显式担保豁免的机制随 FFI 专章定义（[`./06_domain_boundary.md`](./06_domain_boundary.md) §B.4）。
 3. **`Send` 是许可，不是传递方式**：`Send(τ)` 只回答“`τ` 的值能否交给另一个域”。怎么交由执行点的参数模式决定：内建投递入口一律接收 `own`，于是按值的特征走 core/02 的 `own` 规则——`UniqueMove` 是所有权移交（发送方绑定置 `Moved`，堆对象不搬、不拷贝，只交出指针）；`TrivialCopy` 按位复制；`SharedValue` 是零计数移动。发送方想保留一份时先赋值得到副本（`String` / `shared` 为原子 retain），再 `own` 交出副本。没有隐式深拷贝。交出之后两个线程之间仍然共享的部分（`String` 母串、`shared` 块）必须线程安全，这正是下表把 `String` / `shared` 判为可发送、把 `gc` 判为不可发送的依据。
-4. **`Sync` 的含义**：$\text{Sync}(\tau)$ 指同一个 `τ` 值可以被多个线程**同时只读访问**。Jenny 没有共享引用，`Sync` 只在语言自己让多个线程共享同一个值的位置被要求：`shared(readonly)` / `shared(rwlock)` 的载荷（下表第 7 行）与全局 `static` 常量。`Send` 与 `Sync` 分别判定，互不蕴含。
+4. **`Sync` 的含义**：$\text{Sync}(\tau)$ 指同一个 `τ` 值可以被多个线程**同时只读访问**。Jenny 没有共享引用，`Sync` 只在语言自己让多个线程共享同一个值的位置被要求：`shared(readonly)` / `shared(rwlock)` 的载荷（下表第 7 行）、全局 `static` 常量，以及 `FiberScope.spawn_parallel` 的只读借用捕获（§4 规则 5）。`Send` 与 `Sync` 分别判定，互不蕴含。
 
 **判定表**：
 
@@ -308,13 +308,13 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
 | :-: | :--- | :--- | :--- |
 | 1 | 标量、`bool`、`char`、`literal`、`String` | 是 | 是（`String` 的前提：`0b01` 态 RC 原子增减，[core/01 §3.2](../core/01_types.md)） |
 | 2 | 视图：`str`、`[]T`、`fn(A) -> B`（栈接口与栈闭包）、`dyn Trait` / `mut dyn Trait`（栈胖指针）、含视图字段或载荷的聚合 | 否 | 否 |
-| 3 | 域绑定：`gc U`、`gc? U`、`gc(weak) U`、`gc fn`、`gc dyn Trait`、`handle U`、`borrow U`、`borrow(mut) U`、`arena U`、`arena('a) U`、`BumpArena`、`BumpArena<'a>` | 否 | 否 |
+| 3 | 域绑定：`gc U`、`gc? U`、`gc(weak) U`、`gc fn`、`gc dyn Trait`、`handle U`、`borrow U`、`borrow(mut) U`、`arena U`、`arena('a) U`、`arena(mut) U`、`arena(mut, 'a) U`、`arena str`、`arena('a) str`、`BumpArena`、`BumpArena<'a>`（`arena(mut)` 与 `arena str` 2026-10-26 补行，同 [next/04](./04_arena.md) 的 `!Send`） | 否 | 否 |
 | 4 | `raw U` | 否（默认；豁免机制见 next/06 §B.4） | 否 |
 | 5 | `heap U`、`heap? U` | $\iff \text{Send}(U)$ | $\iff \text{Sync}(U)$ |
 | 6 | 聚合与和类型：struct、元组、`[N]T`、enum、`T?`、`T ! E`、具名 `error` | 全部字段 / 元素 / 变体载荷均 `Send` | 全部均 `Sync` |
 | 7 | `shared(readonly) U`、`shared(rwlock) U` 及其 `weak` | $\iff \text{Send}(U) \land \text{Sync}(U)$ | 同左 |
 | 7′ | `shared(mutex) U` 及其 `weak` | $\iff \text{Send}(U)$ | 同左 |
-| 7″ | `shared(atomic) U` | 是（`U` 限原子可用标量，[next/00 §1.7.1](./00_syntax_and_control_flow.md)） | 是 |
+| 7″ | `shared(atomic) U` 及其 `weak`（weak 2026-10-26 补行，同 §6.5） | 是（`U` 限原子可用标量，[next/00 §1.7.1](./00_syntax_and_control_flow.md)） | 是 |
 | 8 | 标准库白盒容器：`Vec<T>`、`SlotBuf<T>`、`VecDeque<T>`、`HashMap<K, V>`、`LruCache<K, V>` | 按类型实参：`Send(T)`（`HashMap` / `LruCache` 为 `Send(K) ∧ Send(V)`）；内部缓冲指针不参与判定 | 按类型实参的 `Sync` |
 | 9 | 擦除类型：`heap fn(A) -> B`、`heap dyn Trait` | 默认否；在内建投递入口的构造点逐个检查捕获项 / 具体类型，全部 `Send` 则放行 | 否（独占值，不被共享） |
 | 10 | `Fiber<T ! E>` | $\iff \text{Send}(\texttt{<Fn>\_Frame})$，帧类型按第 6 行归纳其活跃变量 | 否 |
@@ -553,7 +553,7 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 | `W0710_EXTERNAL_CALL_UNDER_MASKED_LOCK` | 审计 | 结构化警告 | 持锁区间调用外部接口（`spindle audit` 信号） |
 | `E0712_FRAME_VIEW_ACROSS_AWAIT` | 编译期 | 错误 | 源为帧内 `String` 局部 / 局部定长数组 / > 16B 值局部的视图跨 `.await`（静态规则） |
 | `SyncError.{AliasedSameLock, LockOrderViolation, DeadlockCycleDetected, DeadlockSuspected, OwnerAbandoned}` | 运行期 | 错误值 | §6 / §8.4 |
-| `TaskError.{AlreadyCompleted, CompletionAbandoned, ReentrantBlockOn, DeadlineExceeded, Cancelled}` | 运行期 | 错误值 | §3 / §4 |
+| `TaskError.{AlreadyCompleted, CompletionAbandoned, ReentrantBlockOn, DeadlineExceeded, Cancelled, ContextClosed, NoContext}` | 运行期 | 错误值 | §2.3 / §3 / §4 |
 
 > 【改写脚注】原设计：旧卷 `E0708` 码号悬空（S3-GAP-18）、守卫命名四套并存、`E0707`/`E0709` 范围各卷不一（S3-GAP-22/25）。／改写理由：本表统一定义；`E0708` 实体化为 `W0708` 警告（裁定 2 分级）；`E0701`/`E0703` 为本卷新增（`async fn` 种类化与 S3-PATCH-4 的配套码）。
 

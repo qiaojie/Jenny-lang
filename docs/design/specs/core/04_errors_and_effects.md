@@ -99,7 +99,7 @@ pub error IoError {
 
 ### 2.5 `ErrorTrace`：执行上下文内的因果轨迹【vNext】
 
-> 2026-10-25 定稿（[子任务错误与 `ErrorTrace` 提案](../../../plan/subtask_error_and_trace_proposal.md)，台账 ET-1）。MVP 编译器不实现；约束：错误值保持 16B 平凡值，轨迹不进错误值，内建机制对用户不透明。
+> 2026-10-25 定稿（[子任务错误与 `ErrorTrace` 提案](../../../plan/subtask_error_and_trace_proposal.md)，台账 ET-1）。MVP 编译器不实现；约束：错误值保持 16B 双寄存器布局（特征归属见 §2.3：无节点的具名错误为 `TrivialCopy`，节点错误与 `AnyError` 为 `UniqueMove`），轨迹不进错误值，内建机制对用户不透明。
 
 1. **存储**：每个执行上下文（纤程控制块；纤程外的代码用 OS 线程局部）持有 **K 层 × N 帧**的定长轨迹存储，目标值 K = 2、N = 16（待实测）；帧 8B `{ site: u32, kind_and_state: u32 }`——`site` 为编译期分配的源码位置序号，`kind` ∈ `RAISE` / `PROPAGATE` / `AWAIT_PROP` / `RERAISE` / `WRAP` / `SPAWN_JOIN` / `COMPLETION` / `RERAISE_STORED`，`state` 为挂起点编号（饱和到 1023）；不含地址，确定可复现。存储位置（内嵌或从载体的定长池取用）属实现；对用户无对象、无分配、无失败——池耗尽时该次轨迹标记为不可用，错误照常传播。
 2. **生命周期**：
@@ -167,7 +167,7 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
 
 | 语法 | 语义 |
 | :--- | :--- |
-| `raise <err>` | 显式抛出；自动装入 `error` 变体或擦除为 `AnyError`（载荷 own 移动） |
+| `raise <err>` | 显式抛出；自动装入 `error` 变体或擦除为 `AnyError`（寄存器载荷按位装入；节点错误按 `own` 移交，§2.3） |
 | `expr?` | 传播：对 `T ! E` 在出错时以当前函数错误类型返回（`E -> AnyError` 零指令截断）；对 `T?` 在 `null` 时以当前函数返回类型的 `null` 提前返回 |
 | `opt ?? fallback` | `T?` 默认值回退；右操作数可为 `return` / `break` / `continue` 提前中断 |
 | `res catch [err] { ... }` | `T ! E` / `T!` 就地拦截恢复；简写 `val port = parse(s) catch 8080` |
@@ -345,7 +345,7 @@ res catch err {
 | 标签集 | 6 个（5 能力 + `Unsafe`）；`AllocNative`/`AllocGC` 为推导事实 | 并发回归时接入 `Lock`（2026-10-25 由 `Sync` 更名，next/02 §8.2：残留为推导诊断事实，不进 grant） |
 | BoundsProver | 朴素版（guard 路径公理 + 线性区间代数），不上 SMT；E0711 带反例 | 误拒率实测后评估是否引入更强求解 |
 | 默认下标 | 运行期边界检查（两阶段迭代），证明器只管 `uncheck` 围栏内的免检访问 | —（公理，不可回撤） |
-| parent 链（2026-10-22） | 字段名写死 `parent`、限 `error`/`AnyError`（`E0218`）；节点 24B 布局，热路径零分配保持；`into_parent` 为拆链唯一通道；载荷槽清零（F4） | Tier-2 回归时复审交互 |
+| parent 链（2026-10-22） | 字段名写死 `parent`、限 `error`/`AnyError`（`E0218`）；节点 24B 布局，热路径零分配保持；`into_parent` 为拆链唯一通道；~~载荷槽清零（F4）~~（2026-10-25 随 `heap T` 载荷删除） | Tier-2 回归时复审交互 |
 
 ## 附录 B：与 deferred 特性的接口（回归时的衔接承诺）
 
