@@ -32,8 +32,12 @@ export interface AliasEntry {
   readonly kind: "变体" | "退役";
 }
 
+export const FAULT_LEVELS = ["致命", "可恢复", "轻微"] as const; // core/04 §7（2026-10-26）
+export type FaultLevel = (typeof FAULT_LEVELS)[number];
+
 export interface PanicEntry {
   readonly name: string;
+  readonly level: FaultLevel | "—";
   readonly status: Status;
   readonly definedAt: string;
   readonly rule: string;
@@ -136,19 +140,25 @@ export function parseRegistry(doc: string): Registry {
   const panics: PanicEntry[] = [];
   const seenPanic = new Set<string>();
   for (const cells of sectionRows(doc, 4)) {
-    if (cells.length !== 4) {
-      violations.push(`§4 行列数应为 4：| ${cells.join(" | ")} |`);
+    if (cells.length !== 5) {
+      violations.push(`§4 行列数应为 5：| ${cells.join(" | ")} |`);
       continue;
     }
     const name = unquote(cells[0]);
+    const level = cells[1];
     if (!/^[A-Z][A-Z0-9_]+$/.test(name)) violations.push(`§4 panic 名格式错误：${name}`);
     if (seenPanic.has(name)) violations.push(`§4 panic 名重复：${name}`);
     seenPanic.add(name);
-    if (!isStatus(cells[1])) {
-      violations.push(`§4 ${name} 状态非法：${cells[1]}`);
+    if (!isStatus(cells[2])) {
+      violations.push(`§4 ${name} 状态非法：${cells[2]}`);
       continue;
     }
-    panics.push({ name, status: cells[1], definedAt: cells[2], rule: cells[3] });
+    const retired = cells[2] === "退役";
+    if (retired ? level !== "—" : !(FAULT_LEVELS as readonly string[]).includes(level)) {
+      violations.push(`§4 ${name} 级别非法：${level}（${retired ? "退役名写 —" : "应为 致命 / 可恢复 / 轻微"}）`);
+      continue;
+    }
+    panics.push({ name, level: level as PanicEntry["level"], status: cells[2], definedAt: cells[3], rule: cells[4] });
   }
   if (diagnostics.length === 0) violations.push("§2 未解析到任何诊断码");
   return { diagnostics, aliases, panics, violations };
@@ -196,6 +206,11 @@ export function generateRegistryTs(reg: Registry): string {
     "export const PANIC_NAMES: readonly string[] = [",
     ...reg.panics.map((p) => `  ${q(p.name)},`),
     "];",
+    "",
+    "/** 故障名 → 级别（core/04 §7；退役名不列） */",
+    "export const PANIC_LEVELS: Readonly<Record<string, string>> = {",
+    ...reg.panics.filter((p) => p.level !== "—").map((p) => `  ${p.name}: ${q(p.level)},`),
+    "};",
     "",
   ];
   return out.join("\n");

@@ -19,7 +19,7 @@ import {
   REGISTRY_DOC_REL,
   REGISTRY_GEN_REL,
 } from "../../src/diagnostics/registry_sync.ts";
-import { DIAGNOSTICS, VARIANT_NAMES } from "../../src/diagnostics/registry.gen.ts";
+import { DIAGNOSTICS, PANIC_LEVELS, VARIANT_NAMES } from "../../src/diagnostics/registry.gen.ts";
 
 const root = repoRoot();
 const doc = readFileSync(join(root, REGISTRY_DOC_REL), "utf8");
@@ -47,6 +47,15 @@ test("统计：90 码（退役 3），8 别名，10 panic 名", () => {
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
   assert.equal(reg.aliases.length, 8);
   assert.equal(reg.panics.length, 10);
+});
+
+test("故障名级别（core/04 §7）：现行名均有级别，退役名为 —，非法级别被拒", () => {
+  for (const p of reg.panics) assert.equal(p.status === "退役", p.level === "—", p.name);
+  assert.equal(PANIC_LEVELS.HANDLE_DESTROY_WITH_LIVE_GUARD, "轻微");
+  assert.equal(PANIC_LEVELS.HANDLE_POOL_DESTROYING, "致命");
+  assert.equal(PANIC_LEVELS.RUNTIME_BORROW_VIOLATION, "可恢复");
+  const bad = parseRegistry(readFileSync(join(root, REGISTRY_DOC_REL), "utf8").replace("| `ARENA_STALE_ACCESS` | 可恢复 |", "| `ARENA_STALE_ACCESS` | 严重 |"));
+  assert.ok(bad.violations.some((v) => v.includes("ARENA_STALE_ACCESS 级别非法")));
 });
 
 test("生成物与注册表一致，且可被编译器导入", () => {

@@ -142,22 +142,22 @@
 | `W0710_EXTERNAL_CALL_UNDER_MASKED_SYNC` | `W0710` | 退役 | 同上 |
 | `E0217_PAYLOAD_TIER_UNSUPPORTED` | `E0217` | 退役 | 2026-10-25 错误载荷限定平凡值，判定扩义后改名为 `PAYLOAD_NOT_PLAIN` |
 
-## 4. 运行期 panic 名
+## 4. 运行期故障名
 
-运行期 panic 为 abort 级、不可 `catch`，不占编译期码号；消息携带逻辑点位与句柄逻辑值（next/05 §3.2）。
+运行期故障不可 `catch`，不占编译期码号；消息携带逻辑点位与相关对象的逻辑标识（next/05 §3.2）。**级别**按 [core/04 §7](../core/04_errors_and_effects.md) 分为致命 / 可恢复 / 轻微（2026-10-26）：致命终止进程；可恢复在开发配置与尚无隔离单元时终止进程，生产配置下拆除隔离单元；轻微只记录诊断事件、继续执行。退役名的级别写 `—`。
 
-| 名 | 状态 | 定义处 | 判定 |
-| :--- | :--- | :--- | :--- |
-| `RUNTIME_BORROW_VIOLATION` | vnext | next/05 §3.1、§7 | 普通对象通道：guard 存活（含逃逸后）时根对象被析构、`own` 移交、`mut` 改写（`rcheck` 只产生读借用，2026-10-25）（2026-10-25；handle 通道的同类冲突改为返回 `HandleError.Borrowed`） |
-| `HANDLE_BORROW_VIOLATION` | 退役 | next/05 §3.1 | 2026-10-25：handle 通道冲突改为返回错误，普通对象通道改名为 `RUNTIME_BORROW_VIOLATION` |
-| `HANDLE_STALE_RELEASE` | 退役 | next/05 §2.2 | 2026-10-25 S4 随 `h.release()` → `h.invalidate()` 更名为下一行 |
-| `HANDLE_STALE_INVALIDATE` | 退役 | next/05 §2.2 | 2026-10-25：空句柄或失效句柄的 `invalidate` 改为返回 `HandleError.Invalid` |
-| `HANDLE_POOL_DESTROYING` | vnext | next/05 §2.2.1 | 域销毁、句柄表处于 `Destroying` 期间执行 `new handle` |
-| `HANDLE_DESTROY_WITH_LIVE_GUARD` | vnext | next/05 §2.2.1 | 域销毁时句柄表项借用计数非零（入口扫描或逐项析构前复查；2026-10-26 裁定 D-3，取代原“泄漏并诊断”） |
-| `ARENA_STALE_ACCESS` | vnext | next/04 §4.1 | 经 `arena T` 解引用时所属域已销毁（表项代际号不等；2026-10-25） |
-| `ARENA_BORROW_VIOLATION` | vnext | next/04 §4.2、§2 | 派生借用存活时 arena 域被销毁（2026-10-25；同日只读化后无读写冲突） |
-| `BORROW_COUNT_OVERFLOW` | vnext | next/04 §4.2、next/05 §3.1 | 运行期借用读者计数已达上限再递增（arena 为 `u32::MAX`，handle / 普通对象通道为 `u32::MAX - 1`；2026-10-26 裁定 D-5） |
-| `STACK_ALLOC_FAILED` | vnext | next/07 §2 第 4 条 | `new stack` 内存耗尽、`n < 0` 或超过单次分配上限（2026-10-25） |
+| 名 | 级别 | 状态 | 定义处 | 判定 |
+| :--- | :-: | :--- | :--- | :--- |
+| `RUNTIME_BORROW_VIOLATION` | 可恢复 | vnext | next/05 §3.1、§7 | 普通对象通道：guard 存活（含逃逸后）时根对象被析构、`own` 移交、`mut` 改写（`rcheck` 只产生读借用，2026-10-25）（2026-10-25；handle 通道的同类冲突改为返回 `HandleError.Borrowed`） |
+| `HANDLE_BORROW_VIOLATION` | — | 退役 | next/05 §3.1 | 2026-10-25：handle 通道冲突改为返回错误，普通对象通道改名为 `RUNTIME_BORROW_VIOLATION` |
+| `HANDLE_STALE_RELEASE` | — | 退役 | next/05 §2.2 | 2026-10-25 S4 随 `h.release()` → `h.invalidate()` 更名为下一行 |
+| `HANDLE_STALE_INVALIDATE` | — | 退役 | next/05 §2.2 | 2026-10-25：空句柄或失效句柄的 `invalidate` 改为返回 `HandleError.Invalid` |
+| `HANDLE_POOL_DESTROYING` | 致命 | vnext | next/05 §2.2.1 | 域销毁、句柄表处于 `Destroying` 期间执行 `new handle`（发生在销毁路径上，无法再隔离） |
+| `HANDLE_DESTROY_WITH_LIVE_GUARD` | 轻微 | vnext | next/05 §2.2.1 | 域销毁时句柄表项借用计数非零：跳过该表项、不释放句柄表、记录诊断事件（2026-10-26 故障分级：由 D-3 的 abort 改为轻微级，根因见 next/05 附录 A 风险项 RISK-1） |
+| `ARENA_STALE_ACCESS` | 可恢复 | vnext | next/04 §4.1 | 经 `arena T` 解引用时所属域已销毁（表项代际号不等；2026-10-25） |
+| `ARENA_BORROW_VIOLATION` | 可恢复 | vnext | next/04 §4.2、§2 | 派生借用存活时 arena 域被销毁（2026-10-25；同日只读化后无读写冲突） |
+| `BORROW_COUNT_OVERFLOW` | 可恢复 | vnext | next/04 §4.2、next/05 §3.1 | 运行期借用读者计数已达上限再递增（arena 为 `u32::MAX`，handle / 普通对象通道为 `u32::MAX - 1`；2026-10-26 裁定 D-5） |
+| `STACK_ALLOC_FAILED` | 致命 | vnext | next/07 §2 第 4 条 | `new stack` 内存耗尽、`n < 0` 或超过单次分配上限（2026-10-25）；实参错误部分本属可恢复，随 abort 盘点提案 P5 拆名后改级 |
 
 ## 5. 维护规则
 

@@ -134,3 +134,14 @@ export const PANIC_NAMES: readonly string[] = [
   "BORROW_COUNT_OVERFLOW",
   "STACK_ALLOC_FAILED",
 ];
+
+/** 故障名 → 级别（core/04 §7；退役名不列） */
+export const PANIC_LEVELS: Readonly<Record<string, string>> = {
+  RUNTIME_BORROW_VIOLATION: "可恢复",
+  HANDLE_POOL_DESTROYING: "致命",
+  HANDLE_DESTROY_WITH_LIVE_GUARD: "轻微",
+  ARENA_STALE_ACCESS: "可恢复",
+  ARENA_BORROW_VIOLATION: "可恢复",
+  BORROW_COUNT_OVERFLOW: "可恢复",
+  STACK_ALLOC_FAILED: "致命",
+};
