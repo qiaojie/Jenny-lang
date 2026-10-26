@@ -128,6 +128,69 @@ next/08 §4 新增 panic 名：`OUT_OF_MEMORY`、`INTEGER_OVERFLOW`、`DIVIDE_BY
 
 ---
 
+## 2.5 用户修订意见（2026-10-26）：第 8、10、13 项改为显式检查、返回错误
+
+> 用户：“第 8 项可以修改一下，`arena T` 语义上是个可空的指针，解引用前需要检查有效性，或者使用者先判断有效性后拿到一个非空的引用。第 10 项同理，`arena T` 收窄是个显式的调用，可返回 Error。第 13 项也可做检查返回 Error，之后延迟销毁。”
+
+三项的共同方向：失效是 `arena T` / 句柄表的**正常状态**，不是程序缺陷；把隐式检查后 abort 改为显式检查、失败返回错误。主线推演如下。
+
+### R8. `arena T` 改为可空引用，显式检查后得到非空借用
+
+**语义**：`arena T` 是可能失效的引用（与 `handle T` 的 C15 同口径：用户不区分“空”与“已失效”）。**不再允许对 `arena T` 隐式解引用**；访问对象须先检查：
+
+```jenny fragment
+val n = node.get()?                      // node: arena Node；失效 → ArenaError.Invalid
+print(n.name)                            // n：借用绑定，非空，校验已完成
+if val m = node.get_opt() { … }          // 不想传播错误时
+```
+
+- `get()` 返回指向 arena 对象的**借用绑定**（core/02 §4.6），`Origin = Origin(node)`；不新造 guard 类型。存活期间持域读者计数（§4.2 现有规则），所以检查之后、绑定死亡之前域不会被释放——没有“先查后用”的竞态。配合 P1 延迟释放，域销毁也不会因它 abort；
+- 错误类型：`pub error ArenaError { Invalid }`，与 `HandleError` 同形；
+- **静态免检**：品牌或宿主同寿能证明域存活时（§4.5 消除条件），编译器允许直接 `node.name`，不插检查也不要求 `get()`——这是“已证明非空”的情形，相当于编译器替用户完成了判断。证明不了时直接访问报编译错误（新码），fix_recipe 提示 `get()?` 或补品牌；
+- `arena str` 同理：需要 `str` 处不再隐式解引用，写 `s.get()?`；
+- 平凡对象（`arena(mut) T`）：读用 `get()?` 得到按值复制，写用 `get_mut()?` 得到可写借用绑定（只在该语句 / 绑定期间有效）；细节待推演。
+
+**收益**：`ARENA_STALE_ACCESS` 退役；第 8 项从 abort 变为可处理的错误。next/00 组合矩阵中 `arena T?` 的 🔬 随之可关：`arena T` 本身可空，`arena T?` 冗余，可禁止或定义为同义。
+
+**代价（A）**：AST / IR 遍历代码的每次未证明访问都要写 `get()?`，函数签名多一个 `! ArenaError`。缓解靠品牌：典型的 `Document` 模式（宿主持 `BumpArena<'a>`，节点字段是 `arena('a) Node`）在宿主存活时全部可静态免检。需要推演确认“品牌参数 + 宿主同寿”能覆盖常见遍历写法，否则负担会转移到用户。
+
+**对 D-4 的影响**：`fn name_of(n: arena Node) -> str ! ArenaError { return n.get()?.name }`——返回视图派生自 `n.get()` 的借用绑定，Origin 仍是 `{n}`，D-4 的返回路径映射与计数交接照常适用。
+
+### R10. 品牌收窄改为显式调用
+
+现行：存入品牌字段时隐式收窄，品牌静态匹配免费，否则运行期比较、不等即 panic（附录 D.9）。
+
+修订：静态匹配时仍隐式收窄（零成本、不会失败）；静态证明不了时**不再隐式插入运行期比较**，要求显式调用：
+
+```jenny fragment
+host.child = x.narrow_to(host)?          // 不同域 → ArenaError.BrandMismatch
+```
+
+静态不匹配又没写 `narrow_to` 报编译错误。品牌收窄失配从 panic 变为错误；不需要新 panic 名。
+
+### R13. 句柄表销毁遇存活 guard：延迟销毁并报告错误
+
+D-3 刚裁定为 abort。按用户意见改为：
+
+1. 销毁按表项序号逐项处理；遇借用计数非零的表项**跳过并延后**，继续处理其他表项；
+2. 其他表项的析构可能释放正好持有这些 guard 的对象（如 guard 存在表项 9 的对象里），guard 析构时计数归零——延后的表项随即按正常协议析构；
+3. 工作集处理完后仍有计数非零的表项：这些 guard 被不随本域销毁的位置持有（如循环引用或泄漏）。此时**不释放句柄表、不析构这些对象**（表与对象一起泄漏，guard 解锁仍访问有效内存，B3 不会出现），并把错误报告给域的关闭方：`ContextError.LiveGuardsAtDestroy`（携带句柄逻辑值与加锁点位），经上下文关闭结果或监督者（[故障隔离提案](./fault_containment_proposal.md) §4.3）送达；
+4. `HANDLE_DESTROY_WITH_LIVE_GUARD` 退役。
+
+取舍：安全性不变（表在 guard 存在时不释放）；代价是极端情形下泄漏而不是终止；“每个对象恰好析构一次”变为“每个对象至多析构一次，未析构者必有错误报告”。
+
+**错误送达点待定**：域销毁由线程结束、Strand 关闭或进程退出隐式触发，没有天然的调用者接收返回值。建议随故障隔离提案的监督者 API 一并定义（`SyncContext` 关闭返回 `! ContextError`，或交给监督策略）。
+
+### 修订后第 8、10、13 项的归属
+
+| 项 | 原处置 | 修订后 |
+| :-: | :--- | :--- |
+| 8 | abort `ARENA_STALE_ACCESS` | `get()` 返回 `ArenaError.Invalid`；未证明的直接访问为编译错误；panic 名退役 |
+| 10 | 运行期比较不等即 panic（未登记） | 静态匹配隐式收窄；否则显式 `narrow_to()` 返回 `ArenaError.BrandMismatch` |
+| 13 | abort `HANDLE_DESTROY_WITH_LIVE_GUARD` | 延后析构；残留时泄漏表与对象并报告 `ContextError.LiveGuardsAtDestroy`；panic 名退役 |
+
+**两项需要先推演再落地**：(1) R8 的品牌静态免检能否覆盖典型的 AST / IR 遍历（决定用户负担）；(2) R13 延后析构时，析构钩子对被延后表项的 `get()` / `invalidate()` 的行为，以及“工作集处理完”的终止性。
+
 ## 3. 待拍板
 
 | # | 事项 | 建议 |
@@ -137,7 +200,10 @@ next/08 §4 新增 panic 名：`OUT_OF_MEMORY`、`INTEGER_OVERFLOW`、`DIVIDE_BY
 | Q3 | P3 整数溢出：(a) 一律 trap 或 (b) Rust 式 | (a) |
 | Q4 | P4 `.as<T>()`：截断 + 浮点饱和 | 采纳 |
 | Q5 | P5 `new stack` 实参错误与内存耗尽分名 | 采纳 |
-| Q6 | §2.4 补登记七个 panic 名 | 采纳 |
+| Q6 | §2.4 补登记 panic 名（R10 采纳后不再需要 `ARENA_BRAND_MISMATCH`） | 采纳 |
 | Q7 | G8（复活检测的结果）随 D-2 一并论证 | 随 D-2 |
+| Q8 | R8：`arena T` 可空，`get()` / `get_opt()` 显式检查，未证明的直接访问为编译错误，`ARENA_STALE_ACCESS` 退役 | 采纳方向（用户提出），先推演品牌免检的覆盖面 |
+| Q9 | R10：品牌收窄静态匹配时隐式，否则显式 `narrow_to()` 返回错误 | 采纳（用户提出） |
+| Q10 | R13：句柄表延后析构，残留时泄漏并报告 `ContextError`，取代 D-3 的 abort | 采纳（用户提出）；错误送达点随监督者 API 定 |
 
 **影响面**：core/01（P3、P4、G4）、surface/03（P5、OOM 名）、next/02（G5）、next/03（G6）、next/04（P1）、next/07（P5）、next/08（登记）；P1 需补一号增量推演（延迟释放与 D-4 交接、D-5 上限、`gen` 饱和退役的交互）。编译器：只需 `diag-sync`（panic 名进生成物），MVP 算术检查的实现随 C3。
