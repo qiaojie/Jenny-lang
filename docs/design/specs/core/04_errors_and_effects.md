@@ -6,8 +6,8 @@
 > **旧卷出处**：`archive/v2.0/specs/05_errors_and_effects.md` §2/§3/§5/§6；`JENNY_FORMAL_SPEC_v2.0.md` §3.3/§5
 > **GAP 修复**：S2-PATCH-5（删 `Mutate`、补能力四维细分）由 Effect 新模型整体消化；S2-GAP-2（`ErrorPayloadScratch` 环形覆写）由"仅 Tier-1"合法规避，S2-PATCH-2 转为 Tier-2 重设计前置约束（附录 B）
 > **新裁定落地**：Effect 推导 + 边界授予模型、签名移除 `effects [...]` 子句、标签集 11→6、E0204/E0503 合并、朴素 BoundsProver（2026-10-21，见 MEMORY.md）
-> **错误载荷限定平凡值**（2026-10-25，[错误载荷提案](../../../plan/error_payload_plain_value_proposal.md)）：载荷只能是 `TrivialCopy ∧ Send` 的值，`heap T` 载荷与 F4 载荷槽清零随之删除，错误类型不再 `GcTrace`。
-> **F 批次修订**（2026-10-22）：parent 链落地（§1.1/§2.2/§2.4，E0218 新立）、F4（载荷槽清零，2026-10-25 随 `heap T` 载荷删除）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md)，提案见 [`../../../review/error_parent_chain_proposal.md`](../../review/error_parent_chain_proposal.md)
+> **错误载荷限定平凡值**（2026-10-25，[错误载荷提案](../../../plan/archive/error_payload_plain_value_proposal.md)）：载荷只能是 `TrivialCopy ∧ Send` 的值，`heap T` 载荷与 F4 载荷槽清零随之删除，错误类型不再 `GcTrace`。
+> **F 批次修订**（2026-10-22）：parent 链落地（§1.1/§2.2/§2.4，E0218 新立）、F4（载荷槽清零，2026-10-25 随 `heap T` 载荷删除）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)，提案见 [`../../../review/error_parent_chain_proposal.md`](../../review/error_parent_chain_proposal.md)
 > **MVP 边界**：本卷只覆盖 Tier-1（≤8B 寄存器载荷）错误与原生轨道 effect 推导。错误 Tier-2/3、`ErrorTrace`（规则见 §2.5【vNext】）、`dyn`/dylib 动态缝、`Sync` 与并发诊断、里氏契约（E0506–E0509）均为 deferred，本卷不引用、不预留语法。
 
 ---
@@ -50,7 +50,7 @@ pub error IoError {
 2. **源码全限定路径 + 运行期 64 位复合码**：每个变体的运行期判别码为
    $$\text{ErrorCode}_{64} = \big(\text{fnv1a}_{32}(\texttt{"pkg.mod.ErrorName"}) \ll 32\big) \;\mid|\; \text{fnv1a}_{32}(\texttt{"VariantName"})$$
    （a）跨模块同名变体高 32 位不同，错误并集在同一编码空间正交不重叠；（b）低 32 位用变体名哈希而非顺序下标，枚举中间插入新变体不破坏编码稳定性；（c）构建期执行全图 `TypeHash32` 唯一性扫描，静态拦截哈希碰撞；（d）哈希输入串以 `.` 分隔（2026-10-25 随路径分隔符统一由 `"pkg::mod::ErrorName"` 改为 `"pkg.mod.ErrorName"`，所有具名错误的码值一次性变化，新旧串与码值对照表见 [`compiler/tests/surface/abi_strings.json`](../../../../compiler/tests/surface/abi_strings.json)）。
-3. **编译器自动合成的方法**：任何 `pub error` 无需手写样板，自动获得 `.error_code() -> i64`、`.variant_name() -> str`、`.message() -> String`、`.declared_message() -> String`、`.format() -> String`、`.to_any_error() -> AnyError`。可读文案（2026-10-25，[错误类型补充提案](../../../plan/error_type_refinements_proposal.md) E3）：
+3. **编译器自动合成的方法**：任何 `pub error` 无需手写样板，自动获得 `.error_code() -> i64`、`.variant_name() -> str`、`.message() -> String`、`.declared_message() -> String`、`.format() -> String`、`.to_any_error() -> AnyError`。可读文案（2026-10-25，[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) E3）：
    - **`message()`** 返回**本层**错误的可读描述，不含 `parent` 链。来源优先级：用户在 `impl XxxError` 中写的 `pub fn message(self) -> String`（格式化函数，覆盖整个类型，须对全部变体给出结果）> 变体声明的文案 `Variant … = "…"` > 兜底文案（类型限定的变体名，如 `IoError.TimedOut`，载荷不自动渲染）；
    - **`declared_message()`** 返回该变体声明的文案（未声明时为兜底文案），供覆写的 `message` 对部分变体沿用声明文案；
    - 来自文案的消息以 `String` 字面量态返回，不分配；格式化函数可能分配，`AllocNative` 作推导诊断事实；
@@ -99,7 +99,7 @@ pub error IoError {
 
 ### 2.5 `ErrorTrace`：执行上下文内的因果轨迹【vNext】
 
-> 2026-10-25 定稿（[子任务错误与 `ErrorTrace` 提案](../../../plan/subtask_error_and_trace_proposal.md)，台账 ET-1）。MVP 编译器不实现；约束：错误值保持 16B 双寄存器布局（特征归属见 §2.3：无节点的具名错误为 `TrivialCopy`，节点错误与 `AnyError` 为 `UniqueMove`），轨迹不进错误值，内建机制对用户不透明。
+> 2026-10-25 定稿（[子任务错误与 `ErrorTrace` 提案](../../../plan/archive/subtask_error_and_trace_proposal.md)，台账 ET-1）。MVP 编译器不实现；约束：错误值保持 16B 双寄存器布局（特征归属见 §2.3：无节点的具名错误为 `TrivialCopy`，节点错误与 `AnyError` 为 `UniqueMove`），轨迹不进错误值，内建机制对用户不透明。
 
 1. **存储**：每个执行上下文（纤程控制块；纤程外的代码用 OS 线程局部）持有 **K 层 × N 帧**的定长轨迹存储，目标值 K = 2、N = 16（待实测）；帧 8B `{ site: u32, kind_and_state: u32 }`——`site` 为编译期分配的源码位置序号，`kind` ∈ `RAISE` / `PROPAGATE` / `AWAIT_PROP` / `RERAISE` / `WRAP` / `SPAWN_JOIN` / `COMPLETION` / `RERAISE_STORED`，`state` 为挂起点编号（饱和到 1023）；不含地址，确定可复现。存储位置（内嵌或从载体的定长池取用）属实现；对用户无对象、无分配、无失败——池耗尽时该次轨迹标记为不可用，错误照常传播。
 2. **生命周期**：

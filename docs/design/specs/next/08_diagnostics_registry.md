@@ -1,7 +1,7 @@
 # 诊断码注册表（MVP 与 vNext 共用，单一真值源）
 
 > **成熟度**：现行（单一真值源）（2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
-> **定位**：全语言编译期诊断码与运行期 panic 名的**唯一登记处**（审计 🟠-1，[`../../../tests/2026-10-24_spec_consistency_audit.md`](../../../tests/2026-10-24_spec_consistency_audit.md)；迁移计划 [`../../../plan/surface_unification_migration_plan.md`](../../../plan/surface_unification_migration_plan.md) §3 S2）。与 [`./00_syntax_and_control_flow.md`](./00_syntax_and_control_flow.md) 文法真值源同级，MVP 规范与 vNext 候选规范共用。
+> **定位**：全语言编译期诊断码与运行期 panic 名的**唯一登记处**（审计 🟠-1，[`../../../tests/2026-10-24_spec_consistency_audit.md`](../../../tests/2026-10-24_spec_consistency_audit.md)；迁移计划 [`../../../plan/surface_unification_migration_plan.md`](../../../plan/archive/surface_unification_migration_plan.md) §3 S2）。与 [`./00_syntax_and_control_flow.md`](./00_syntax_and_control_flow.md) 文法真值源同级，MVP 规范与 vNext 候选规范共用。
 > **规则出处不变**：本卷只登记码号、全名、状态与一句话判定；判定的完整规则仍写在“定义处”所指的规范卷。各卷正文引用码号时可写裸码或全名，全名必须与本卷一致。
 > **机器校验**：`cd compiler && node src/jenny.ts diag-sync` 由 §2–§4 三张表生成 `compiler/src/diagnostics/registry.gen.ts`；`diag-check` 校验：生成物一致；编译器源码出现的每个全名都已登记且未退役；规范正文（`docs/design/specs/`、`docs/design/specs/next/`）出现的每个码与全名都已登记，全名与本卷一致（或为本卷登记的变体名 / 退役名）。**表格行格式即解析格式**，修改时保持列序。
 

@@ -1,6 +1,6 @@
 # 2026-10-25 语言表面统一 S2：诊断码注册表
 
-- 计划：[`../plan/surface_unification_migration_plan.md`](../plan/surface_unification_migration_plan.md) §3；实现提交 `ecda8b4`。
+- 计划：[`../plan/surface_unification_migration_plan.md`](../plan/archive/surface_unification_migration_plan.md) §3；实现提交 `ecda8b4`。
 - 交付：
   - 注册表卷 [`../design/next/specs/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)：§2 编译期 77 码、§3 变体名 / 退役名 5 个、§4 运行期 panic 名 4 个；状态六种（现行 / vnext / 已分配 / 待重定 / 预留 / 退役）；
   - `compiler/src/diagnostics/registry_sync.ts` + 生成物 `registry.gen.ts`；`jenny.ts diag-sync` / `diag-check`；

@@ -1,6 +1,6 @@
 # 2026-10-25 arena 与 `new stack` 批量裁定落地日志（阶段 3A）
 
-> 计划：[vNext 存储域成熟化计划](../plan/vnext_domain_maturation_plan.md) 阶段 3 细化；[裁定单](../plan/arena_stack_batch_decisions.md)。
+> 计划：[vNext 存储域成熟化计划](../plan/vnext_domain_maturation_plan.md) 阶段 3 细化；[裁定单](../plan/archive/arena_stack_batch_decisions.md)。
 > 验收：[08 号增量推演](../design/specs/tests/08_arena_stack_decisions_delta_dry_run.md)。
 
 ## 裁定演进

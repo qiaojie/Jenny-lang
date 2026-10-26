@@ -3,7 +3,7 @@
 **日期**：2026-10-17  
 **状态**：✅ 已完成（24/24 基准模块 C99 原生编译全通过 + `.jni` ABI 防火墙与 CAS 缓存 100% 命中 + 13/13 变异拦截 + Ollama 3B 100% Heal@2）  
 **对应计划**：[`../plan/stage4_jenny_native_plan.md`](../plan/stage4_jenny_native_plan.md)  
-**对应测试报告**：[`../tests/stage4_acceptance_criteria.md`](../tests/stage4_acceptance_criteria.md)
+**对应测试报告**：[`../tests/stage4_acceptance_criteria.md`](../tests/archive/stage4_acceptance_criteria.md)
 
 ---
 

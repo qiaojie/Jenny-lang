@@ -1,8 +1,8 @@
 // ============================================================================
 // type_terms —— 规范化类型项投影（命名统一 N1）
 //
-// 依据：docs/plan/naming_unification_proposal.md §4/§6.3（已拍板映射）与
-// docs/plan/naming_n1_type_term_baseline.md §3。把迁移面上的存储/引用构造
+// 依据：docs/plan/backlog/naming_unification_proposal.md §4/§6.3（已拍板映射）与
+// docs/plan/archive/naming_n1_type_term_baseline.md §3。把迁移面上的存储/引用构造
 // 位点投影为与拼写无关的语义项：N1 基线由旧拼写 `*T` 投出 `heap(T)`，N2 起
 // 由新拼写 `heap T` 投出同一项；N3 用 compareExports 对照 pre-naming-unification
 // 基线。旧名 Handle<T> / Shared<T, M> 等不再特判——漏迁的旧写法按普通泛型

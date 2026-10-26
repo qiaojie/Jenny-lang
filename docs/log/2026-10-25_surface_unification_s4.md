@@ -1,6 +1,6 @@
 # 2026-10-25 语言表面统一 S4：语法切换
 
-- 计划：[`../plan/surface_unification_s4_plan.md`](../plan/surface_unification_s4_plan.md)（结果 §9）；实现提交 `d893bae`（本地分支 `s4-surface-switch` 上 7 个 WIP 提交 squash 而成，分支保留未推送）。
+- 计划：[`../plan/surface_unification_s4_plan.md`](../plan/archive/surface_unification_s4_plan.md)（结果 §9）；实现提交 `d893bae`（本地分支 `s4-surface-switch` 上 7 个 WIP 提交 squash 而成，分支保留未推送）。
 
 ## 1. 迁移工具与干跑（步骤 1）
 

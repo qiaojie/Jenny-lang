@@ -2,7 +2,7 @@
 
 > **推演对象**：[`../specs/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md)（490 行全量，下称「本卷」）
 > **推演日期**：2026-10-22
-> **推演方法**：与既往 dry-run 一致——通读推演对象 → 通读接口卷 → 设计具体代码场景纸面执行（逐条走规范规则求确定结论）→ 记录发现与核验通过项。交叉核对卷：MVP 公理层 [`../../mvp/specs/core/01_types.md`](../core/01_types.md)（类型四分法、String 三态、F2 元素三分流）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（σ 状态机、§4.6 借用绑定、F5/F7/F8）、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)（IsView/Origin/Live、F5 闭包谓词两分）、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（§5 effect 推导制）；vNext 侧 [`../specs/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（trait 约束文法）、[`../specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)（§2.4 无条件 `!Send`）；修复方案 [`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md)（§7 `Handle<T>`、§8.4 第 3 条 `!Send` 落锤）；旧推演 [`../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md`](../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md)（S3-GAP/PATCH 与 §3.2 四层攻击基线）。
+> **推演方法**：与既往 dry-run 一致——通读推演对象 → 通读接口卷 → 设计具体代码场景纸面执行（逐条走规范规则求确定结论）→ 记录发现与核验通过项。交叉核对卷：MVP 公理层 [`../../mvp/specs/core/01_types.md`](../core/01_types.md)（类型四分法、String 三态、F2 元素三分流）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（σ 状态机、§4.6 借用绑定、F5/F7/F8）、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)（IsView/Origin/Live、F5 闭包谓词两分）、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（§5 effect 推导制）；vNext 侧 [`../specs/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（trait 约束文法）、[`../specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)（§2.4 无条件 `!Send`）；修复方案 [`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)（§7 `Handle<T>`、§8.4 第 3 条 `!Send` 落锤）；旧推演 [`../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md`](../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md)（S3-GAP/PATCH 与 §3.2 四层攻击基线）。
 > **覆盖要求**：本卷附录 C 第 3 条四项（① `SyncContext` × §5.1 矩阵、② §1.4 两阶段取消逐状态、③ §8.1 四层攻击闭环、④ §6.2 × core/02 §4.6 合并）+ 任务专项（三层诊断层间衔接、`mask [Sync]` 零逃逸、E0704 `static` 分流、Send/Sync L0 硬保证、挂起点分析、`Handle`/`BorrowGuard` `!Send` 承载）。
 > **严重度约定**：🔴 内存安全破坏/语义矛盾；🟠 规则缺失/歧义/无法判定；🟡 措辞/小问题。
 
@@ -172,7 +172,7 @@ async fn leak_handle(ctx: SyncContext, h: Handle<Session>) -> void {
 }
 ```
 
-**涉及条款**：本卷 §5.1；[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §8.4 第 3 条（2026-10-22 落锤：`BorrowGuard` 为 UniqueMove、`!Copy`、**`!Send`**，`Handle<T>` 同理 `!Send`）；next/03 §2.4（`weak ^T` 无条件 `!Send` 的先例）。
+**涉及条款**：本卷 §5.1；[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §8.4 第 3 条（2026-10-22 落锤：`BorrowGuard` 为 UniqueMove、`!Copy`、**`!Send`**，`Handle<T>` 同理 `!Send`）；next/03 §2.4（`weak ^T` 无条件 `!Send` 的先例）。
 
 **分析**：`Handle<T>` 与 `BorrowGuard` 的物理形态都是标量聚合（`{i32, i32}` 或索引+计数指针），按 §5.1 结构归纳只能落在「聚合 ⇒ ∧字段」一路，**误判 `Send ∧ Sync`**——与落锤裁定直接矛盾。其 `!Send` 的理由（绑定域级池、借用计数非原子）是**域亲和性**而非结构性质，与 `weak ^T` 完全同构：next/03 §2.4 当年也踩过「`weak ^T` 结构上是 `TrivialCopy` 故结构归纳误判」的坑（R2-§2.1），修法是**点名列入无条件 `!Send` 基例**。本卷 §5.1 只有 `^U`/`weak ^U` 的点名基例，没有一般的「声明级否定标记优先于结构归纳」条款，因此 `!Send` 机制**不能自然承载**这两个新类型——必须立法后方可承载，承载后全部既有执行点（`spawn_parallel`/通道/`complete_ok`/`static` 分流）自动生效，无需新增检查点。
 

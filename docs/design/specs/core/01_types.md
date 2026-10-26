@@ -5,7 +5,7 @@
 > **验证状态**：誊写自旧卷已过推演部分 + GAP 修复重写；待 M0 复审
 > **旧卷出处**：`archive/v2.0/specs/02_types_and_adt.md`；`JENNY_FORMAL_SPEC_v2.0.md` §3/§8
 > **GAP 修复**：S1-PATCH-1（`len: i64` 统一）、S1-PATCH-4（下标类型规则）、S1-PATCH-8（enum ABI 与空位表）、S1-PATCH-9（`str` 位宽与 `==`/`hash` 求值序）、S1-PATCH-13（Array 示例 → Vec）
-> **F 批次修订**（2026-10-22）：F2（下标元素所有权三分流）、F3（解包三分流）、F6（默认值约束）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md)
+> **F 批次修订**（2026-10-22）：F2（下标元素所有权三分流）、F3（解包三分流）、F6（默认值约束）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)
 > **MVP 边界**：无 `i128`/`u128`/`f16`、无 `Array<T>`（砍）、无 `HashMap` 等容器、无 `Any`、无 dylib 字面量重定位、`String` 仅 `0b00/0b01/0b10` 三态（`0b11` 共享子串 deferred，`sub_string` 初期退化为拷贝）。边界证明器的完整规则在 `core/04_errors_and_effects.md`。
 
 ---
@@ -28,7 +28,7 @@
 
 ### 1.1 字面量定型：按上下文约束求解，不设默认类型（2026-10-25 表面统一 S5；编译器待补）
 
-> 拍板：用户 2026-10-24（“表达式中的字面量没必要写类型”；“定义变量和创建对象的时候要写明类型”）。来源 [类型可见提案](../../../plan/declared_type_visibility_proposal.md) §2；声明处的规则一见 [next/00 §2.1](../next/00_syntax_and_control_flow.md)。
+> 拍板：用户 2026-10-24（“表达式中的字面量没必要写类型”；“定义变量和创建对象的时候要写明类型”）。来源 [类型可见提案](../../../plan/archive/declared_type_visibility_proposal.md) §2；声明处的规则一见 [next/00 §2.1](../next/00_syntax_and_control_flow.md)。
 
 表达式中的整数 / 浮点字面量不写类型，类型由上下文约束求解得出；**没有任何约束时报 `E0312_LITERAL_TYPE_UNDETERMINED`，不默认 `i64` / `f64`**。
 

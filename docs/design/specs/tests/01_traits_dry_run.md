@@ -2,7 +2,7 @@
 
 > **推演对象**：[`../specs/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（344 行全量）
 > **推演日期**：2026-10-22
-> **推演方法**：与项目既往 dry-run 一致——通读推演对象 → 通读接口相关的 MVP core 卷（[`../../mvp/specs/core/01_types.md`](../core/01_types.md)、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)）与 [`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md)（F 批次）、[`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)、[`../specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) 相关节 → 设计 8 个具体代码场景逐条走规范规则做纸面执行 → 记录发现与核验通过项。
+> **推演方法**：与项目既往 dry-run 一致——通读推演对象 → 通读接口相关的 MVP core 卷（[`../../mvp/specs/core/01_types.md`](../core/01_types.md)、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)）与 [`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)（F 批次）、[`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)、[`../specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) 相关节 → 设计 8 个具体代码场景逐条走规范规则做纸面执行 → 记录发现与核验通过项。
 > **交叉核对重点**：里氏法则一推导集子集律的跨模块可判定性；`^dyn Trait` 16B 布局与全裸指针 ABI 一致性；`JnTypeDict` 八元组完备性；泛型单态化 × effect 推导交互；泛型形参所有权谓词实例化点归类；容器适配 × core/01 F2 元素三分流。
 > **严重度约定**：🔴 内存安全破坏/语义矛盾；🟠 规则缺失/歧义/无法判定；🟡 措辞/小问题。
 

@@ -5,7 +5,7 @@
 > **验证状态**：誊写自旧卷已过推演部分 + GAP 修复重写；待 M0 复审
 > **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §4/§6.1/§6.2；`JENNY_FORMAL_SPEC_v2.0.md` §4.3
 > **新裁定落地**：返回视图 Origin 分层规则（0 源禁止 / 1 源直通 / 多源联合）；借用终点词法基线；视图元素容器处置（见 §1.3）
-> **F 批次修订**（2026-10-22）：F5（闭包视图谓词两分）、F8（路径级冻结扩展 + 出口时序）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md)
+> **F 批次修订**（2026-10-22）：F5（闭包视图谓词两分）、F8（路径级冻结扩展 + 出口时序）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)
 > **2026-10-23 Arena 三轮收敛**：§3.1 E0203 从"位置禁令"精化为"寿命比较禁令" + 同域豁免【vNext】（第三轮起 `arena T` 转运行期校验胖指针、离开 `IsView` 家族，豁免的 arena 动机被吸收，原则保留）；附录 A Arena 条款改写——local arena 蒸发为栈动态分配 API（`stack.alloc`，next/07，零新类型构造器），显式 arena = 单所有者批量借用域（`arena T` 16B 胖指针，记号更名 🔬 待命名提案批量拍板追认）。
 > **MVP 边界**：无 `gc T`（旧 E0215 托管对象条款整类不适用）、无 Arena（视图元素容器随之 deferred）、无 `dyn`、无 FFI `CStr` 溯源。
 > **2026-10-23 第四轮**：附录 B 新增 B.4——`from` 标注获 arena 检查消除第二动机，M4 判据扩展为"误拒频率 + 消除率"二元实测，两动机语法须统一设计。

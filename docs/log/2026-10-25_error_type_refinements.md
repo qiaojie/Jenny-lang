@@ -1,6 +1,6 @@
 # 开发日志：错误类型补充 E1–E3 落地（2026-10-25）
 
-> 提案：[`../plan/error_type_refinements_proposal.md`](../plan/error_type_refinements_proposal.md)（E1、E2 用户采纳；E3 由用户提出，Q1–Q5 按建议）。
+> 提案：[`../plan/error_type_refinements_proposal.md`](../plan/archive/error_type_refinements_proposal.md)（E1、E2 用户采纳；E3 由用户提出，Q1–Q5 按建议）。
 
 ## 1. 落地内容
 

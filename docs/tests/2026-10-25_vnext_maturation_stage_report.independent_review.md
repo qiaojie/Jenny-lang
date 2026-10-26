@@ -2,7 +2,7 @@
 
 > **评审对象**：[`2026-10-25_vnext_maturation_stage_report.md`](./2026-10-25_vnext_maturation_stage_report.md) 所列阶段 0–3 工作。
 >
-> **评审基线**：报告提交 `ab00a80`；对照[成熟化计划](../plan/vnext_domain_maturation_plan.md)的准出门禁、[缺陷台账](../design/specs/tests/defect_ledger.md)、[14 号收敛回顾](../design/specs/tests/14_vnext_convergence_review.md)及现行规范。
+> **评审基线**：报告提交 `ab00a80`；对照[成熟化计划](../plan/vnext_domain_maturation_plan.md)的准出门禁、[缺陷台账](../design/specs/tests/defect_ledger.md)、[14 号收敛回顾](../design/specs/tests/archive/14_vnext_convergence_review.md)及现行规范。
 >
 > **方法**：分域只读审查、构造对抗场景、核对台账与门禁，并独立复跑编译器测试、三项一致性检查、seed_10 与 `spec_audit`。未修改规范、编译器或阶段报告。
 >

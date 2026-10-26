@@ -1,6 +1,6 @@
 # 2026-10-25 四份语言表面提案 v2 修订
 
-- 输入：主线自评（🔴 2 / 🟠 7 / 🟡 9）与用户独立评审（🔴 B1–B6 / 🟠 M1–M12 / 🟡 N1–N6，结论“有条件退回修订”）；合并处置见 [`../plan/surface_proposals_revision_plan.md`](../plan/surface_proposals_revision_plan.md)。
+- 输入：主线自评（🔴 2 / 🟠 7 / 🟡 9）与用户独立评审（🔴 B1–B6 / 🟠 M1–M12 / 🟡 N1–N6，结论“有条件退回修订”）；合并处置见 [`../plan/surface_proposals_revision_plan.md`](../plan/archive/surface_proposals_revision_plan.md)。
 - 用户裁定：D1–D11 按建议；异步析构完全禁止（主线方案：同步析构公理 + `FiberScope` 作用域函数形态）；构造器组合矩阵（引用构造器不得直接嵌套）。
 - 修订方式：四份提案整篇重写为 v2，保留原拍板结论原文，新增“修订记录”节逐条指向评审编号；只改提案，不动规范、编译器与语料。
 - 关键实现决策：

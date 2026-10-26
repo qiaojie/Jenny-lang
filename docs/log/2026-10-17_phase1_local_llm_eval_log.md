@@ -3,7 +3,7 @@
 * **日期**：2026-10-17
 * **阶段**：Phase 1 (`PL-LLM Track` —— 对应 Stage 1 `Jenny-Flow v0.2`)
 * **关联计划**：[`docs/plan/phase1_local_llm_eval_plan.md`](../plan/phase1_local_llm_eval_plan.md)
-* **关联验收报告**：[`docs/tests/phase1_local_llm_eval_report.md`](../tests/phase1_local_llm_eval_report.md)
+* **关联验收报告**：[`docs/tests/archive/phase1_local_llm_eval_report.md`](../tests/archive/phase1_local_llm_eval_report.md)
 
 ---
 

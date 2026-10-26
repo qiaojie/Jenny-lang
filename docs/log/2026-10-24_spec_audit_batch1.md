@@ -1,6 +1,6 @@
 # 2026-10-24 规范一致性审计 · 第 1 批机械修复
 
-> 依据：审计报告 [`../tests/2026-10-24_spec_consistency_audit.md`](../tests/2026-10-24_spec_consistency_audit.md) §4 第 1 批；用户 2026-10-24 裁定时序“审计第 1 批 → 路径分隔符迁移 → 第 2 批其余项”（[`../plan/dot_path_unification_proposal.md`](../plan/dot_path_unification_proposal.md) §8 第 8 条）。
+> 依据：审计报告 [`../tests/2026-10-24_spec_consistency_audit.md`](../tests/2026-10-24_spec_consistency_audit.md) §4 第 1 批；用户 2026-10-24 裁定时序“审计第 1 批 → 路径分隔符迁移 → 第 2 批其余项”（[`../plan/dot_path_unification_proposal.md`](../plan/archive/dot_path_unification_proposal.md) §8 第 8 条）。
 > 纪律：只按已有裁定回写，不引入新的语言规则；碰到未裁定之处标 🔬，不自行定案。
 
 ## 1. 逐项处置

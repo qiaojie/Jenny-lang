@@ -78,4 +78,4 @@ flowchart LR
 2. **Step 2**：编写 `benchmarks/stage4_native/` 下的 **`B22` ~ `B24`** 三组对照基准（`.jni` + `.jn` + `.rs`，共 9 个文件）。
 3. **Step 3**：实现 `compiler/jenny-flow/jenny_c99_backend.py`（C99 运行时头文件生成 + AST $\rightarrow$ C99 转换器 + `.jenny-cache/` CAS 增量构建缓存 + `clang`/`gcc` 原生驱动），并集成至 `compiler/jenny-flow/jenny_flow.py`（升级至 `Jenny-Native v1.0`，新增 `E0401` ~ `E0403` 检查与变异测试）。
 4. **Step 4**：运行全量 24 个模块（`B01` ~ `B24`）的 C99 原生编译、原生机器码执行、增量缓存测试、13 项全阶段故障注入测试与 Token 经济学评测。
-5. **Step 5**：在本地 Ollama `qwen2.5-coder:3b` 上运行 Stage 4 (`B22` ~ `B24`) 实证评测，归档 `docs/tests/stage4_acceptance_criteria.md`，并更新 `ROADMAP.md` 与 `MEMORY.md`。
+5. **Step 5**：在本地 Ollama `qwen2.5-coder:3b` 上运行 Stage 4 (`B22` ~ `B24`) 实证评测，归档 `docs/tests/archive/stage4_acceptance_criteria.md`，并更新 `ROADMAP.md` 与 `MEMORY.md`。

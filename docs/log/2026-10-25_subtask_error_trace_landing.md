@@ -1,6 +1,6 @@
 # 2026-10-25 子任务错误回传与 ErrorTrace 落地日志（阶段 3D）
 
-> 提案：[子任务错误与 ErrorTrace 提案](../plan/subtask_error_and_trace_proposal.md)；推演：[12 号](../design/specs/tests/12_subtask_error_trace_dry_run.md)。
+> 提案：[子任务错误与 ErrorTrace 提案](../plan/archive/subtask_error_and_trace_proposal.md)；推演：[12 号](../design/specs/tests/12_subtask_error_trace_dry_run.md)。
 
 ## 裁定
 

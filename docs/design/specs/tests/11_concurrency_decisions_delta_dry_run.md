@@ -1,6 +1,6 @@
 # vNext 纸面推演 · 11：并发批量裁定增量推演（2026-10-25）
 
-> **推演对象**：按 [并发批量裁定单](../../../plan/concurrency_batch_decisions.md) 改写后的 [next/02](../next/02_concurrency_and_fiber.md)：`AsyncMutex` 等待图与仿真全体阻塞判据（F-05）、`Lock` 推导项（F-06）、`E0712` 静态规则（F-07）、等待图节点（F-08）、全出口写回（F-16）、`AccessDomainLocal`（F-17）、通道分流（F-14）、`spawn_parallel` 只读借用（B-3）、完成信源对与通道的 `Send`（SI-13）。
+> **推演对象**：按 [并发批量裁定单](../../../plan/archive/concurrency_batch_decisions.md) 改写后的 [next/02](../next/02_concurrency_and_fiber.md)：`AsyncMutex` 等待图与仿真全体阻塞判据（F-05）、`Lock` 推导项（F-06）、`E0712` 静态规则（F-07）、等待图节点（F-08）、全出口写回（F-16）、`AccessDomainLocal`（F-17）、通道分流（F-14）、`spawn_parallel` 只读借用（B-3）、完成信源对与通道的 `Send`（SI-13）。
 > **方法**：只推演改动部分；每个场景逐条套用新条文，判定能否得出确定结论、有无数据竞争、悬垂或重复析构。
 > **结论**：16 个场景全部有确定结论；发现 1 项（D-1 🟡，已修）。0 🔴。
 

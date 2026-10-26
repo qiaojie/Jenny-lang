@@ -1,6 +1,6 @@
 # 开发日志：表面统一 S5——语义规则回填与规范示例补标注（2026-10-25）
 
-> 计划：[`../plan/surface_unification_s5_plan.md`](../plan/surface_unification_s5_plan.md)（结果见 §9）；总计划：[`../plan/surface_unification_migration_plan.md`](../plan/surface_unification_migration_plan.md)；提交 `192258e`。
+> 计划：[`../plan/surface_unification_s5_plan.md`](../plan/archive/surface_unification_s5_plan.md)（结果见 §9）；总计划：[`../plan/surface_unification_migration_plan.md`](../plan/archive/surface_unification_migration_plan.md)；提交 `192258e`。
 
 ## 1. 范围变更
 

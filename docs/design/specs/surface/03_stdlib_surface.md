@@ -5,7 +5,7 @@
 > **验证状态**：誊写自旧卷已过推演部分 + 补齐 `heap T` 创建 API 缺口；待 M0 准出
 > **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §6.3（分配字面量）；`archive/v2.0/specs/02_types_and_adt.md`（Vec/String API 表面）
 > **GAP 修复**：core/02 誊写日志遗留缺口——"MVP 规范未写 `heap T` 的创建 API"，由本卷 §1 补齐
-> **F 批次修订**（2026-10-22）：F1（§3 `SlotBuf<T>` 用户层槽位通道）、F2（§2 元素三分流注明）、F6（§1.1 构造显式 `own` 引）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md)
+> **F 批次修订**（2026-10-22）：F1（§3 `SlotBuf<T>` 用户层槽位通道）、F2（§2 元素三分流注明）、F6（§1.1 构造显式 `own` 引）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)
 > **表面统一修订**（2026-10-25 S4 / S5）：§1 改为“`new` 表达式”（MVP 内 `new heap`），新增 §1.3“释放与取出”；规则本体见 core/02 §2.2.1 / §3.4。
 > **MVP 边界**：仅列 core/ 四卷与 seed_10 所需的最小 API 表面；容器全家族（`HashMap`/`VecDeque` 等）、格式化体系（`std.str.fmt` 三层）、`std.mem` 原语全集均属后 MVP。
 
@@ -81,7 +81,7 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 | 拥有子串 | `s.sub_string(start: i64, len: i64) -> String ! StrError` | **MVP 为拷贝语义**（`0b11` deferred，core/01 §3.2） |
 | 查询 | `len(self) -> i64` / `hash(self) -> u64` / `==` | 求值序见 core/01 §3.2 |
 | 拼接 | `a + b -> String` | 堆分配为推导诊断事实（core/04 §5.1） |
-| 标量转字符串 | `x.to_string() -> String`（整数、浮点、`bool`、`char`） | 2026-10-25 最小 API（[错误类型补充提案](../../../plan/error_type_refinements_proposal.md) Q5，供错误 `message` 格式化）；整数十进制、浮点最短往返表示、`bool` 为 `true` / `false`；完整格式化体系随 `std.str.fmt` 回归 |
+| 标量转字符串 | `x.to_string() -> String`（整数、浮点、`bool`、`char`） | 2026-10-25 最小 API（[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) Q5，供错误 `message` 格式化）；整数十进制、浮点最短往返表示、`bool` 为 `true` / `false`；完整格式化体系随 `std.str.fmt` 回归 |
 | 字面量 | `s.get_literal() -> literal?` / `s.create_literal() -> literal ! StrError` | 动态池未开启报 `StrError.DynamicLiteralPoolDisabled` |
 
 ## 5. `T?` 与 `T ! E` 的语法糖对照

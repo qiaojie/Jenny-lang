@@ -1,7 +1,7 @@
 # 开发日志：F 批次规范修订（2026-10-22）
 
-> **任务**：按 [`../plan/mvp_spec_remediation_plan.md`](../plan/mvp_spec_remediation_plan.md) 落地 F1–F9 + parent 链到 MVP 规范五卷
-> **提交**：`0ee0b93`（主修订）+ `566a1ab`（复审修补）；核销报告见 [`../tests/2026-10-22_f_batch_spec_checkoff.md`](../tests/2026-10-22_f_batch_spec_checkoff.md)
+> **任务**：按 [`../plan/mvp_spec_remediation_plan.md`](../plan/archive/mvp_spec_remediation_plan.md) 落地 F1–F9 + parent 链到 MVP 规范五卷
+> **提交**：`0ee0b93`（主修订）+ `566a1ab`（复审修补）；核销报告见 [`../tests/2026-10-22_f_batch_spec_checkoff.md`](../tests/archive/2026-10-22_f_batch_spec_checkoff.md)
 
 ## 过程要点
 

@@ -43,4 +43,4 @@
    * `node compiler/src/jenny.ts audit`：64 个模块、**1,647 条形式化契约**、`sandbox_verified: true`、`0` 诊断错误、Token 压缩比 **$\text{TCR} = 0.7864\times$**；
    * `node compiler/src/jenny.ts decompile`：**64 / 64 模块 `all_roundtrip_exact: true`**；
    * 全仓 89 模块（25 基准 + 64 `std` 模块）C99 编译、契约示例与 `--fuzz` 100% 通过，`0` 内存泄漏。
-   * 详见验收报告：[`../tests/v1.0_wave5_std_100pct_report.md`](../tests/v1.0_wave5_std_100pct_report.md)。
+   * 详见验收报告：[`../tests/v1.0_wave5_std_100pct_report.md`](../tests/archive/v1.0_wave5_std_100pct_report.md)。

@@ -1,7 +1,7 @@
 # vNext 规范 · 02：协程（Fiber）与线程模型（Concurrency & Fiber）
 
 > **成熟度**：候选（2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
-> **2026-10-25 阶段 3B 批量裁定**（[并发批量裁定单](../../../plan/concurrency_batch_decisions.md)）：effect 标签 `Sync` 更名为 `Lock`；`AsyncMutex` 进入等待图、仿真层“全体阻塞即死锁”判据；`E0712` 改为静态规则；`async fn` 的 `mut` 形参全出口写回；`Channel` / `LocalChannel` 分流；`FiberScope.spawn_parallel` 允许只读借用父帧；附录 B-1、B-2、B-3、B-5 关闭。**3D**（[子任务错误与 `ErrorTrace` 提案](../../../plan/subtask_error_and_trace_proposal.md)）：子任务错误经 `fiber.scope` 回传（首个错误胜出）、非结构化投递返回 `CompletionFuture`、未观察错误钩子；`ErrorTrace` 规则定稿于 core/04 §2.5。**3C 修订**（[13 号推演](../tests/13_concurrency_appendix_c_dry_run.md) C-1 / C-5，用户裁定）：投递入口按类型分流——当前上下文 `fiber.spawn_local`、`Send ∧ Sync` 的 `SyncContext.spawn`、独立的 `WorkPool.spawn_parallel`；`CompletionFuture.cancel` 取消非结构化任务；上下文关闭协议。
+> **2026-10-25 阶段 3B 批量裁定**（[并发批量裁定单](../../../plan/archive/concurrency_batch_decisions.md)）：effect 标签 `Sync` 更名为 `Lock`；`AsyncMutex` 进入等待图、仿真层“全体阻塞即死锁”判据；`E0712` 改为静态规则；`async fn` 的 `mut` 形参全出口写回；`Channel` / `LocalChannel` 分流；`FiberScope.spawn_parallel` 允许只读借用父帧；附录 B-1、B-2、B-3、B-5 关闭。**3D**（[子任务错误与 `ErrorTrace` 提案](../../../plan/archive/subtask_error_and_trace_proposal.md)）：子任务错误经 `fiber.scope` 回传（首个错误胜出）、非结构化投递返回 `CompletionFuture`、未观察错误钩子；`ErrorTrace` 规则定稿于 core/04 §2.5。**3C 修订**（[13 号推演](../tests/13_concurrency_appendix_c_dry_run.md) C-1 / C-5，用户裁定）：投递入口按类型分流——当前上下文 `fiber.spawn_local`、`Send ∧ Sync` 的 `SyncContext.spawn`、独立的 `WorkPool.spawn_parallel`；`CompletionFuture.cancel` 取消非结构化任务；上下文关闭协议。
 > **层级**：vNext 候选（deferred 特性回归时的目标文本，**非 MVP 实现依据**；节内按 L0 公理 / L1 表面 / L2 实现目标标注）
 > **验证状态**：誊写自旧 07 卷已过推演部分 + 按 07 卷推演报告 S3-PATCH-1 ~ 25 重写 + 六项 2026-10-21 裁定落地（见各节脚注）；**纸面推演已完成**（[`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md)，2026-10-22；缺陷状态见[缺陷销项台账](../tests/defect_ledger.md)）；未决项见附录 B / C
 > **誊写来源**：[`../../archive/v2.0/specs/07_concurrency_and_fiber.md`](../../archive/v2.0/specs/07_concurrency_and_fiber.md)（281 行全量）
@@ -81,7 +81,7 @@
 
 1. **轨迹规则见 [core/04 §2.5](../core/04_errors_and_effects.md)**（2026-10-25 3D 定稿）：每个执行上下文（纤程控制块；纤程外的代码用 OS 线程局部）持有 K 层 × N 帧的定长轨迹存储，不分配；`.await?` 恢复分支追加 `AWAIT_PROP` 帧（带挂起点编号）；`fiber.scope` 返回子任务错误时把子任务轨迹复制进父上下文当前层并追加 `SPAWN_JOIN`（子任务已终止，汇合提供先行发生关系）；`complete_err` 不携带轨迹，等待端以 `COMPLETION` 为根帧开始新轨迹。
 2. 挂起点编号 10 bit（`0..1023`），按 `min(state_idx, 1023)` **饱和存储**，编译期对挂起点超过 1023 个的函数发出诊断（S3-PATCH-15）。
-3. **载荷随值传递（2026-10-25 改写）**：错误载荷限定为 ≤ 8B 的平凡值（[core/04 §2.2](../core/04_errors_and_effects.md)，[错误载荷提案](../../../plan/error_payload_plain_value_proposal.md)），随 16B 错误值按位复制，`SPAWN_JOIN` 嫁接点无载荷槽位需要搬迁；`parent` 链节点（`heap ErrorNode`）随错误值 `own` 移交。原 S3-PATCH-11 的 Tier-2 载荷 `memcpy` 搬迁条款作废（Tier-2 回归时载荷同样限平凡值，按值复制）。
+3. **载荷随值传递（2026-10-25 改写）**：错误载荷限定为 ≤ 8B 的平凡值（[core/04 §2.2](../core/04_errors_and_effects.md)，[错误载荷提案](../../../plan/archive/error_payload_plain_value_proposal.md)），随 16B 错误值按位复制，`SPAWN_JOIN` 嫁接点无载荷槽位需要搬迁；`parent` 链节点（`heap ErrorNode`）随错误值 `own` 移交。原 S3-PATCH-11 的 Tier-2 载荷 `memcpy` 搬迁条款作废（Tier-2 回归时载荷同样限平凡值，按值复制）。
 4. **跨域错误由类型规则保证（2026-10-25 改写）**：`AnyError` 与具名错误恒满足 `Send`（§5.1 判定表第 11 行）；跨域汇聚点（`join` / `.await?` 的 `SPAWN_JOIN` 嫁接、`CompletionSender.complete_err` 跨上下文投递、通道 `send` 携带的错误值）不再需要逐载荷拦截。原条款（按 `ContainsManaged(τ)` 拦截 `gc T` 载荷）的域亲和理由由载荷限定从结构上满足。
 
 > 【改写脚注】原设计：旧 07 卷 §1.2.4 仅规定轨迹嫁接，未规定载荷搬迁；旧推演（S3-GAP-11）发现跨纤程 Tier-2 载荷悬垂无拦截。／改写理由：S3-PATCH-11 + 裁定 6；拦截论证按 GC vNext 重写，不依赖"移动式 GC"。Tier-2 载荷本身的回归前置约束仍为 S2-PATCH-2（见 core/04 附录 B）。
@@ -199,7 +199,7 @@ pub fn completion_channel<T, E: Error>() -> (CompletionSender<T ! E>, Completion
 
 ## 4. `fiber.scope` 结构化并发与 `CancelToken`（L0；2026-10-25 表面统一 S5 改写）
 
-> 改写理由：原 `FiberScope` 是可持有的值，离开作用域时“可挂起地”等待子任务（异步析构）。用户 2026-10-25 裁定语言中不存在异步析构（[core/02 §3.4](../core/02_ownership_and_borrowing.md) 第 7 条），结构化并发改为**作用域函数**形态；子任务借用父帧的安全条件经 S1 推演补齐（[报告](../../../tests/2026-10-25_surface_unification_l0_dry_run.md) 第 5 项）。来源 [drop 提案](../../../plan/drop_statement_proposal.md) v3.1 §6.2。
+> 改写理由：原 `FiberScope` 是可持有的值，离开作用域时“可挂起地”等待子任务（异步析构）。用户 2026-10-25 裁定语言中不存在异步析构（[core/02 §3.4](../core/02_ownership_and_borrowing.md) 第 7 条），结构化并发改为**作用域函数**形态；子任务借用父帧的安全条件经 S1 推演补齐（[报告](../../../tests/archive/2026-10-25_surface_unification_l0_dry_run.md) 第 5 项）。来源 [drop 提案](../../../plan/archive/drop_statement_proposal.md) v3.1 §6.2。
 
 ```jenny_decl fragment
 pub struct FiberScope { ... }          // 无公开构造；只以借用形参 mut s 出现在作用域体闭包里
@@ -296,7 +296,7 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
 
 ### 5.1 判定规则（2026-10-25 Send / Sync 补全提案拍板落地）
 
-> 改写理由：原规则是正向枚举 + 默认落入“聚合”一路，漏判视图（[02 推演](../tests/02_concurrency_dry_run.md) F-01）与域绑定类型（F-02，[05 核查](../tests/05_structural_induction_coverage.md) SI-1′）；`Sync` 只写了“同理”；`shared` 基例与前提条文矛盾（SI-4）；`ContainsManaged` 无定义（SI-3）。现改为封闭判定，见 [Send / Sync 补全提案](../../../plan/send_sync_completion_proposal.md)。
+> 改写理由：原规则是正向枚举 + 默认落入“聚合”一路，漏判视图（[02 推演](../tests/02_concurrency_dry_run.md) F-01）与域绑定类型（F-02，[05 核查](../tests/05_structural_induction_coverage.md) SI-1′）；`Sync` 只写了“同理”；`shared` 基例与前提条文矛盾（SI-4）；`ContainsManaged` 无定义（SI-3）。现改为封闭判定，见 [Send / Sync 补全提案](../../../plan/archive/send_sync_completion_proposal.md)。
 
 **判定原则**：
 
@@ -427,7 +427,7 @@ pub fn demo_atomic() -> i64 {
 
 ### 6.4 `LockLevel` 层级契约（S3-PATCH-18 修订，L1）
 
-- `new shared(mutex)` / `new shared(rwlock)` / `new shared(atomic)` 经运行期选项接受**可选层级参数** `level: u16`，写作 `new(level: 3) shared(mutex) own acct`（[new 提案](../../../plan/new_expression_proposal.md) §3.3；原工厂 `shared.new_*` 的层级实参随之取消）；
+- `new shared(mutex)` / `new shared(rwlock)` / `new shared(atomic)` 经运行期选项接受**可选层级参数** `level: u16`，写作 `new(level: 3) shared(mutex) own acct`（[new 提案](../../../plan/archive/new_expression_proposal.md) §3.3；原工厂 `shared.new_*` 的层级实参随之取消）；
 - 每个 **Fiber 控制块**（非 OS 线程，避免迁移串台）维护**层级栈**而非单值最大值：闭包式 API 按 LIFO 保存/恢复，守卫式 API 的守卫记录获取前旧值、析构写回；
 - 单锁获取契约 `requires self.level > current_max_held_level() else SyncError.LockOrderViolation`；`lock_pair` / `lock_all` 内部按地址全序获取，对**同层级锁豁免**该契约（修复旧示例 `transfer` 在同层级下必然失败的自相矛盾）；
 - 未绑定层级的嵌套加锁走 §8.1 的编译期诊断（`W0708`），不构成契约失败。
@@ -440,7 +440,7 @@ pub fn demo_atomic() -> i64 {
 
 ### 6.5 `shared(mode, weak) T`：降级与升级（2026-10-24 回填，L1）
 
-> **本节验证状态**：入口形态由命名统一提案（[`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) §6.3 待确认 B，2026-10-24 拍板）补齐——此前本卷只有 `shared(mode, weak) T` 类型（§5.1 基例）与 §5.1 布局中的 `weak_rc` 字段，缺获得与升级入口；方法名与 next/03 §5.2 托管弱引用 `obj.weak()` 同名。原子内存序与 `T` 析构/块释放的竞态细节 🔬 待实现期推演。
+> **本节验证状态**：入口形态由命名统一提案（[`../../../plan/naming_unification_proposal.md`](../../../plan/backlog/naming_unification_proposal.md) §6.3 待确认 B，2026-10-24 拍板）补齐——此前本卷只有 `shared(mode, weak) T` 类型（§5.1 基例）与 §5.1 布局中的 `weak_rc` 字段，缺获得与升级入口；方法名与 next/03 §5.2 托管弱引用 `obj.weak()` 同名。原子内存序与 `T` 析构/块释放的竞态细节 🔬 待实现期推演。
 
 ```jenny fragment
 s.weak()      -> shared(mode, weak) T      // 降级：weak_rc 原子 +1；不改变 strong_rc

@@ -2,7 +2,7 @@
 
 > **日期**：2026-10-17  
 > **关联计划**：[`docs/plan/stage3_jenny_spin_plan.md`](../plan/stage3_jenny_spin_plan.md)  
-> **关联验收报告**：[`docs/tests/stage3_acceptance_criteria.md`](../tests/stage3_acceptance_criteria.md)
+> **关联验收报告**：[`docs/tests/archive/stage3_acceptance_criteria.md`](../tests/archive/stage3_acceptance_criteria.md)
 
 ---
 
@@ -52,4 +52,4 @@
 
 ## Step 5: 全量 21 基准回归与准出归档
 - 运行 `python compiler/jenny-flow/jenny_flow.py --mutate`：全量 `21/21` 模块（`41/41` `@example` 沙箱测试）100% 编译运行通过；Stage 1 (`2/2`)、Stage 2 (`5/5`)、Stage 3 (`3/3`) 共 `10/10` 变异测试 100% 拦截。
-- 运行 `python benchmarks/eval/measure_tokens.py`：产出全量 21 模块与 Stage 3 分项 Token 经济学报告，归档至 [`docs/tests/stage3_acceptance_criteria.md`](../tests/stage3_acceptance_criteria.md)。
+- 运行 `python benchmarks/eval/measure_tokens.py`：产出全量 21 模块与 Stage 3 分项 Token 经济学报告，归档至 [`docs/tests/archive/stage3_acceptance_criteria.md`](../tests/archive/stage3_acceptance_criteria.md)。

@@ -266,7 +266,7 @@ Jenny 废除了显式生命周期标注（`<'a>`），将对象存储划分为�
 
 ### 7.2 RQ2：`Mem-Bench-5` (`B13`~`B17`) 与三轨闭包 (`B25`) 逐题实测明细
 
-表 7.2 展示了仓库 [`benchmarks/stage2_mem/`](../../benchmarks/stage2_mem/) 与 [`B25_closure_lifetimes`](../../benchmarks/stage4_native/B25_closure_lifetimes/) 的真实模块名称、Token 计量与运行时内存核算结果（完全对齐 `measure_tokens.py` 与 [`stage2_acceptance_criteria.md`](../tests/stage2_acceptance_criteria.md)）：
+表 7.2 展示了仓库 [`benchmarks/stage2_mem/`](../../benchmarks/stage2_mem/) 与 [`B25_closure_lifetimes`](../../benchmarks/stage4_native/B25_closure_lifetimes/) 的真实模块名称、Token 计量与运行时内存核算结果（完全对齐 `measure_tokens.py` 与 [`stage2_acceptance_criteria.md`](../tests/archive/stage2_acceptance_criteria.md)）：
 
 | 仓库真实模块目录名 | 核心考察的内存与生命期特性 | Rust 全量 / 生产 Token | Jenny `.jni` 接口 / 全量 Token | Jenny `.jn` 实现 Token | 总 $\text{TCR}$ | 实现层 $\text{TCR}_{\text{impl}}$ (对全量 / 对生产) | 沙箱运行期内存验证结果 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |

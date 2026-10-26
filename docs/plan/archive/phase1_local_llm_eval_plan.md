@@ -32,7 +32,7 @@
 | :--- | :--- | :--- |
 | **`GP1-1`** | **Ollama 服务与本地 GPU 推理就绪** | `ollama list` 正常返回已拉取的代码模型，`http://127.0.0.1:11434/api/generate` 响应正常 |
 | **`GP1-2`** | **真实模型 `.jni -> .jn` 盲写生成与自愈闭环** | 对代表性基准题集执行真实 LLM 盲写生成 + `--ai-json` 多轮自愈，完成端到端 `clang.exe` 编译与 `@example` 验真 |
-| **`GP1-3`** | **报错热力图 (Error Heatmap) 归档** | 完整记录真实模型在 Round 1 出现的语法/契约摩擦点及其被 `--ai-json` 治愈的轨迹，归档至 [`docs/tests/phase1_local_llm_eval_report.md`](../tests/phase1_local_llm_eval_report.md) |
+| **`GP1-3`** | **报错热力图 (Error Heatmap) 归档** | 完整记录真实模型在 Round 1 出现的语法/契约摩擦点及其被 `--ai-json` 治愈的轨迹，归档至 [`docs/tests/archive/phase1_local_llm_eval_report.md`](../tests/phase1_local_llm_eval_report.md) |
 | **`GP1-4`** | **零信任盲测隔离、防硬编码审计 (`E0905`) 与架构模型根因审计兜底** | 默认向 Code Agent 物理剥离 `jenny_test`、支持 `E0905_TEST_LITERAL_OVERFITTING` 反作弊拦截，并在 `Heal@3` 仍失败时自动触发 **架构设计模型根因审计 (`Architect Root-Cause Audit`)** |
 
 ---

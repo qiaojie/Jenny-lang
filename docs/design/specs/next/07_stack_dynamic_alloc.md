@@ -1,7 +1,7 @@
 # Jenny vNext 规范 · 07：栈动态分配（`new stack [n]T { fill: v }` → `[]T`：栈域动态尺寸扩展 / `alloca` 替代物）
 
 > **成熟度**：候选（2026-10-25 附录第 3、5 条拍板、08 号增量推演 0 🔴 后由草案升级；目录不代表成熟度，汇总见[总索引](../README.md) §2）
-> **2026-10-25 批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/arena_stack_batch_decisions.md)）：切片不可扩容；帧栈 `local_arena` 可扩容（64 位大段虚拟保留、按需提交；32 位按页追加）；只有内存耗尽与超过单次分配上限时 abort；`new stack` 视图不得跨 `.await`，`async fn` 的水位标记区间不得包含挂起点（ST-1）。
+> **2026-10-25 批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/archive/arena_stack_batch_decisions.md)）：切片不可扩容；帧栈 `local_arena` 可扩容（64 位大段虚拟保留、按需提交；32 位按页追加）；只有内存耗尽与超过单次分配上限时 abort；`new stack` 视图不得跨 `.await`，`async fn` 的水位标记区间不得包含挂起点（ST-1）。
 > **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。本卷是评审与纸面推演对象，不是实现依据。**
 > **验证状态**：**全卷草案（slim 卷）**（历史记录；当前成熟度见上行“候选”。2026-10-26 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)重开本卷条目，升现行前须先落地[处置计划](../../../plan/stage_report_review_followup.md) §6 的拍板结论并做全卷复审）——2026-10-23 第二轮用户拍板：local arena 从 Arena 概念中彻底移除、**蒸发为零新类型构造器**，原 [`./04_arena.md`](./04_arena.md) local 轨内容迁入本卷重述；帧级 save/restore 织入机制与循环迭代级折叠为誊写保留，API 形态与预算数值 🔬。L2 性能数字一律为**目标值（待实测）**；每章附本节验证状态行。
 > **机制权威出处**：
@@ -11,7 +11,7 @@
 > - 旧卷机制史证：[`archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §5.2 轨道 1（`*in(local) T` 对比表、save/restore 织入、循环折叠）——只读证据存档，类型构造器形态已废止。
 > **回归前置条件**：① ~~本卷附录 🔬 清单逐项拍板~~（2026-10-25 完成；帧容量预算数值不再是语义项，入实测档）；② 跨 `.await` 规则经 08 号推演核验（2026-10-25）。
 > **MVP 边界衔接**：MVP 无栈动态分配（栈槽位尺寸编译期可知）；本卷与 MVP 不一致处以 MVP 裁定为准。
-> **命名纪律**：定名已由 [`new` 提案](../../../plan/new_expression_proposal.md) §4.1 拍板（2026-10-24，2026-10-25 S4 落地）：写作 `new stack [n]T { fill: v }`，`stack` 为 `new` 的类型头（上下文关键字），结果类型 `[]T` 是现行切片记号；附录第 1 条关闭。旧候选形态 `stack.alloc<T>(n)` 仅作史证。
+> **命名纪律**：定名已由 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §4.1 拍板（2026-10-24，2026-10-25 S4 落地）：写作 `new stack [n]T { fill: v }`，`stack` 为 `new` 的类型头（上下文关键字），结果类型 `[]T` 是现行切片记号；附录第 1 条关闭。旧候选形态 `stack.alloc<T>(n)` 仅作史证。
 
 ---
 
@@ -55,7 +55,7 @@ fn process_request(req: Request) -> Response ! ProcessError {
 2. **Origin**：$\text{Origin}(\texttt{new stack [n]T}\{\dots\}) = \{\texttt{LocalFrame}\}$——与帧内任何临时对象同源同律，core/03 全部视图公理直接适用；
 3. **前置条件**：`n >= 0`；单次分配 `n × size(T)` 不得超过可配置的单次分配上限（安全阀，数值入项目配置；防止 `n` 来自外部输入时一次吃满内存）；
 4. **容量与失败**（2026-10-25 用户裁定，附录第 3 条关闭）：**切片不可扩容**——结果 `[]T` 定长，需要变长用堆上 `Vec` 或 arena 内 `Vec`（next/04 §8.2）；**帧栈本身可扩容**（§3.1）。失败只有两种：内存耗尽、`n < 0` 或超过单次分配上限，均为 abort 级 panic，与 OOM 同类（`STACK_ALLOC_FAILED`）；不设签名错误通道。
-5. **元素与填充**（2026-10-25 表面统一 S5，[`new` 提案](../../../plan/new_expression_proposal.md) §4.1；附录第 3 条后半、第 4 条关闭）：
+5. **元素与填充**（2026-10-25 表面统一 S5，[`new` 提案](../../../plan/archive/new_expression_proposal.md) §4.1；附录第 3 条后半、第 4 条关闭）：
    - 唯一合法操作数是 `[n]T { fill: v }`，填充值 `v` **必写**，按位复制到每个元素；结果 `[]T`（切片视图，不是 `[n]T`）；
    - 元素限定 **`TrivialCopy(T) ∧ ¬IsView(T)`**：元素不得需要析构，也不得是视图或含视图的聚合。理由：视图元素按位复制后结果 Origin 只写 `{LocalFrame}` 会丢失 `fill` 的视图源，`drop s` 后仍可经元素访问已释放的 `s`（UAF）；scratch 缓冲用不到视图元素；
    - **求值次序**：`n` 求值一次，再求值 `v` 一次，然后检查 `n >= 0`，再按位填充；

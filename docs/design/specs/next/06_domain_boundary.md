@@ -11,7 +11,7 @@
 > - 搬迁目标侧（托管堆分配与对象头）：[`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md) §1–§4；
 > - `Send`/`Sync` 显式否定基例缺口：[`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md) F-02。
 > **回归前置条件**：① 本卷经评审与纸面 dry-run（产出落 [`../tests/`](../tests/)），Part A 候选形态拍板；② Part B 所引 `mask [Unsafe]`/`Temp_ffi`/FFI 条文以 MVP 各卷现行文本为准复核零冲突；③ 拍板后持证据回写 `mvp/specs/` 定稿（core/00 附录 B 第 1/5 条销号）。在此之前本卷仅为评审与推演对象。
-> **纪律声明**：已落锤裁定忠实固化，不发明新语义；待拍板项一律 🔬 标注并指回 core/00 附录 B 条目编号；记号按命名统一提案（[`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md)，2026-10-24 拍板并完成 N2 迁移）书写：`heap T`、`gc T`、`arena T`、`handle T`、`borrow T`；**跨域迁移表面 `^Node.from(...)` / `*Node.from(...)`（§1）仍用旧写法登记**——新表面未定，🔬 暂不迁移（提案 §6.3）；性能类措辞一律为"目标值（待实测）"。
+> **纪律声明**：已落锤裁定忠实固化，不发明新语义；待拍板项一律 🔬 标注并指回 core/00 附录 B 条目编号；记号按命名统一提案（[`../../../plan/naming_unification_proposal.md`](../../../plan/backlog/naming_unification_proposal.md)，2026-10-24 拍板并完成 N2 迁移）书写：`heap T`、`gc T`、`arena T`、`handle T`、`borrow T`；**跨域迁移表面 `^Node.from(...)` / `*Node.from(...)`（§1）仍用旧写法登记**——新表面未定，🔬 暂不迁移（提案 §6.3）；性能类措辞一律为"目标值（待实测）"。
 
 ---
 
@@ -135,7 +135,7 @@ fn bad3(own h: heap SliceHolder) -> void {
 | 所有权义务 | **无所有权、无析构**：Jenny 从不自动释放外来内存；无计数、无活性追踪（外来内存零元数据前提，core/00 §1 裁决要点 4） | 已裁定 |
 | 分配者 / 死亡触发 | 外部（C `malloc` / 第三方库 / OS API）；释放时机由外部约定 | 已裁定（core/00 §1） |
 | 可空表示 | 默认可空 vs `raw T?` 独立可空形式 | 🔬 待拍板（core/00 附录 B 第 5 条 (a)） |
-| 定名 | `raw T` 记号本身 | ✅ 已拍板（命名统一提案 2026-10-24，[`naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md)） |
+| 定名 | `raw T` 记号本身 | ✅ 已拍板（命名统一提案 2026-10-24，[`naming_unification_proposal.md`](../../../plan/backlog/naming_unification_proposal.md)） |
 | 线程亲和 | 外部约定；默认 `¬Send ∧ ¬Sync`（§B.4） | 🔬（豁免机制） |
 | 诊断构建 | 如需追踪只能走**地址键侧表** opt-in，且必须与正常对象头方案解耦 | 已裁定（core/00 §1 裁决要点 4） |
 
@@ -185,7 +185,7 @@ fn bad_escape(p: raw CBuf) -> raw u8 {
 
 ### B.4 `Send`/`Sync` 基例（默认判定 2026-10-25 拍板；豁免机制 🔬）
 
-`raw T` 默认 `¬Send ∧ ¬Sync`（[next/02 §5.1](./02_concurrency_and_fiber.md) 判定表第 4 行；[Send / Sync 补全提案](../../../plan/send_sync_completion_proposal.md) Q4）。理由：`raw T` 虽为 `TrivialCopy` 标量值，但指向的外来内存的线程亲和由外部约定，按结构判为可发送会误判安全。
+`raw T` 默认 `¬Send ∧ ¬Sync`（[next/02 §5.1](./02_concurrency_and_fiber.md) 判定表第 4 行；[Send / Sync 补全提案](../../../plan/archive/send_sync_completion_proposal.md) Q4）。理由：`raw T` 虽为 `TrivialCopy` 标量值，但指向的外来内存的线程亲和由外部约定，按结构判为可发送会误判安全。
 
 🔬 待定：显式担保豁免机制（跨线程传递外来指针时由用户担保），随本卷 FFI 部分一并定义。
 

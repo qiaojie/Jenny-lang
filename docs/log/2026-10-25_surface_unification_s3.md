@@ -1,6 +1,6 @@
 # 2026-10-25 语言表面统一 S3：拼写无关基线
 
-- 计划：[`../plan/surface_unification_migration_plan.md`](../plan/surface_unification_migration_plan.md) §4；实现提交 `c47d570`，tag `pre-surface-unification`（本地）。
+- 计划：[`../plan/surface_unification_migration_plan.md`](../plan/archive/surface_unification_migration_plan.md) §4；实现提交 `c47d570`，tag `pre-surface-unification`（本地）。
 - 交付：
   - `compiler/src/frontend/surface_terms.ts`：五条流（type / path / new / drop / decl）+ 文件级 ABI 串（`fnv1a32("模块路径::错误名")`）+ `.md` 围栏外旧写法盘点；`compareSurface` 逐文件、逐段、逐流比较；
   - `compiler/tests/surface/`：专用映射语料 `corpus_old.jn`（每类旧写法一处，零诊断）、语料清单 `corpus.ts`、导出脚本 `export_baseline.ts`、自检 `run_tests.ts`（10 项）；

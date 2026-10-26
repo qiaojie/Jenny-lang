@@ -248,7 +248,7 @@ $$R(y) = R_{\text{compile}}(y) + R_{\text{contract}}(y) + R_{\text{perf}}(y) - P
 > Every metric, the `v1.0 -> v2.0` syntax denoising ablation, and the local 3B model self-healing trajectories on `Jenny-Bench-25` have been rigorously validated and open-sourced. Inspect the full academic papers and benchmark reports directly:
 > * 📄 **English Research Paper**: [*"Spinning Jenny: An AI-Native Systems Programming Language with Literate Contract Blueprints, Dual-Track Tri-Modal Memory, and Self-Healing Compilation"*](../paper/spinning_jenny_paper_en.md)
 > * 📄 **Chinese Research Paper**: [《Spinning Jenny：面向人机协同编程的文学化契约蓝图、双轨三态内存与自愈式编译系统》](../paper/spinning_jenny_paper_zh.md)
-> * 📊 **Empirical Benchmark & Milestone Reports**: [`v0.1` 25-Module Cross-Language Retrospective](../tests/jenny_v1_retrospective_and_cross_lang_comparison.md) · [`v0.2-alpha1` Std & Spindle Report](../tests/v0.2_alpha1_std_and_spindle_report.md) · [`v0.2-alpha2` 33,380-Run Fuzzing & SemVer Report](../tests/v0.2_alpha2_std_and_semver_report.md)
+> * 📊 **Empirical Benchmark & Milestone Reports**: [`v0.1` 25-Module Cross-Language Retrospective](../tests/archive/jenny_v1_retrospective_and_cross_lang_comparison.md) · [`v0.2-alpha1` Std & Spindle Report](../tests/archive/v0.2_alpha1_std_and_spindle_report.md) · [`v0.2-alpha2` 33,380-Run Fuzzing & SemVer Report](../tests/archive/v0.2_alpha2_std_and_semver_report.md)
 
 ---
 

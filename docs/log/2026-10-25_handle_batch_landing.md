@@ -1,6 +1,6 @@
 # 2026-10-25 handle 批量裁定落地日志
 
-> 计划：[handle 批量裁定单](../plan/handle_batch_decisions.md)；[vNext 存储域成熟化计划](../plan/vnext_domain_maturation_plan.md) 阶段 2b。
+> 计划：[handle 批量裁定单](../plan/archive/handle_batch_decisions.md)；[vNext 存储域成熟化计划](../plan/vnext_domain_maturation_plan.md) 阶段 2b。
 > 验收：[07 号增量推演](../design/specs/tests/07_handle_decisions_delta_dry_run.md)。
 
 ## 裁定来源

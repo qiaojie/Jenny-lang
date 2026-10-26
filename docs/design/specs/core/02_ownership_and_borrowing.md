@@ -6,7 +6,7 @@
 > **旧卷出处**：`archive/v2.0/specs/01_memory_and_ownership.md` §2/§3/§6.3；`JENNY_FORMAL_SPEC_v2.0.md` §4.1/§4.2/§4.5
 > **GAP 修复**：S1-PATCH-3（模式绑定所有权）、S1-PATCH-12（`String ∈ SharedValue`）、S1-PATCH-15（UniqueMove 容器遍历范式）——三处致命缺口由本卷 §4.6 统一收口
 > **新裁定落地**：own 传参易主语义、死槽置 NULL 时机、for 迭代冻结公理、借用终点词法先行、调用点同形诊断承载（2026-10-21，见 MEMORY.md）
-> **F 批次修订**（2026-10-22）：F1（§3.3 位置级立法 + E0214 扩展两档）、F3（消费型模式置 Moved）、F6（字面量字段 `own`）、F7（调用内进入序）、F8（死槽澄清 + 窄化锁）、F9（§2.6 物理层）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md)
+> **F 批次修订**（2026-10-22）：F1（§3.3 位置级立法 + E0214 扩展两档）、F3（消费型模式置 Moved）、F6（字面量字段 `own`）、F7（调用内进入序）、F8（死槽澄清 + 窄化锁）、F9（§2.6 物理层）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)
 > **MVP 边界**：本卷只覆盖栈值 `T` 与原生独占堆 `heap T`。`gc T`/GC、Arena 双轨、`shared(mode) T`、`heap fn`/`gc fn` 闭包、`dyn` 均为 deferred，本卷不引用、不预留语法。
 
 ---
@@ -26,7 +26,7 @@
 
 视图谓词 $\text{IsView}(\tau)$（`str`、`[]T`、栈闭包、含视图字段的 struct）的完整规则见 `core/03_views_and_origin.md`；本卷仅在状态机中引用其冻结状态。
 
-**视图与四特征正交**（2026-10-25，[Send / Sync 补全提案](../../../plan/send_sync_completion_proposal.md) Q5）：视图赋值按位复制，得到同源的新视图（`Origin` 不变，core/03 §2），不属于 $\text{TrivialCopy}$ / $\text{UniqueMove}$ / $\text{SharedValue}$；因此 `fn[copy v]` 不接受视图（`E0225_COPY_CAPTURE_NOT_COPYABLE`），捕获视图写借用捕获 `fn[v]`。
+**视图与四特征正交**（2026-10-25，[Send / Sync 补全提案](../../../plan/archive/send_sync_completion_proposal.md) Q5）：视图赋值按位复制，得到同源的新视图（`Origin` 不变，core/03 §2），不属于 $\text{TrivialCopy}$ / $\text{UniqueMove}$ / $\text{SharedValue}$；因此 `fn[copy v]` 不接受视图（`E0225_COPY_CAPTURE_NOT_COPYABLE`），捕获视图写借用捕获 `fn[v]`。
 
 ---
 
@@ -153,7 +153,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 ### 3.4 `drop x` 语句与析构钩子（2026-10-25 表面统一 S5；编译器待补）
 
-> 拍板：用户 2026-10-24（“三条都按你的建议来”）与 2026-10-25（异步析构完全禁止）。来源 [drop 提案](../../../plan/drop_statement_proposal.md) v3.1；S1 推演第 1、2 项（[报告](../../../tests/2026-10-25_surface_unification_l0_dry_run.md)）。
+> 拍板：用户 2026-10-24（“三条都按你的建议来”）与 2026-10-25（异步析构完全禁止）。来源 [drop 提案](../../../plan/archive/drop_statement_proposal.md) v3.1；S1 推演第 1、2 项（[报告](../../../tests/archive/2026-10-25_surface_unification_l0_dry_run.md)）。
 
 1. **定义**：`drop x` 等于在此处**提前执行 `x` 的作用域出口动作**；之后 σ(x) = Moved，出口不再重复。φ-Join（一支 `drop`、另一支不 `drop`）按 §3.1 第 6 条在另一支末尾补出口动作；循环内 `drop` 循环外绑定按回边规则报 `E0201`；`drop` 后可重新初始化 `var` 绑定（覆写三步第 ② 步对 Moved 跳过）。释放后发生什么由类型决定：
 
@@ -244,7 +244,7 @@ for own node in own vec_of_boxes {
 // 循环后 vec_of_boxes 为 Moved
 ```
 
-**两处 `own` 同时出现或同时省略**（2026-10-25，[所有权细则提案](../../../plan/ownership_details_proposal.md) D1）：`for own x in c`（从借用的容器取走元素，调用方之后析构 `c` 即二次释放）与 `for x in own c`（消费容器却借用元素）都报 `E0211`（绑定变体），fix_recipe 给出“两处都写 `own`”与“两处都不写”两种改法；双绑定（`for i, x in c.enumerate()`）只有最后一个绑定可以带 `own`，下标恒为按值绑定。
+**两处 `own` 同时出现或同时省略**（2026-10-25，[所有权细则提案](../../../plan/archive/ownership_details_proposal.md) D1）：`for own x in c`（从借用的容器取走元素，调用方之后析构 `c` 即二次释放）与 `for x in own c`（消费容器却借用元素）都报 `E0211`（绑定变体），fix_recipe 给出“两处都写 `own`”与“两处都不写”两种改法；双绑定（`for i, x in c.enumerate()`）只有最后一个绑定可以带 `own`，下标恒为按值绑定。
 
 `for own x in own c` 要求 $\sigma(c) == \texttt{Alive}$，循环后 $c$ 置 $\texttt{Moved}$；元素按槽位顺序逐一移交，提前 `break`/`return` 时剩余元素随容器残骸按 RAII 规则析构。
 

@@ -2,7 +2,7 @@
 
 > **推演对象**：[`../specs/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)（623 行，vNext 候选规范 00 卷）
 > **日期**：2026-10-22
-> **方法**：与项目既往 dry-run 一致——(1) 通读推演对象全文 + 接口相关的 MVP core/01–04 与 [`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md)（F 批次裁定）；(2) 设计具体 jenny 代码场景做纸面执行（遵守 v2.0 语法铁律），逐条走规范规则验证能否得出确定结论；(3) 交叉核对编译器真值源闭环（`compiler/src/grammar/ebnf_sync.ts` 消费本卷 EBNF/关键字表/优先级表，`grammar-check` 实跑）与 `compiler/GRAMMAR_CHECKLIST.md` 状态；(4) 核对与 MVP [`../../mvp/specs/surface/01_syntax_control_flow.md`](../surface/01_syntax_control_flow.md) 的切片关系（真子集 / 语义漂移）。
+> **方法**：与项目既往 dry-run 一致——(1) 通读推演对象全文 + 接口相关的 MVP core/01–04 与 [`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)（F 批次裁定）；(2) 设计具体 jenny 代码场景做纸面执行（遵守 v2.0 语法铁律），逐条走规范规则验证能否得出确定结论；(3) 交叉核对编译器真值源闭环（`compiler/src/grammar/ebnf_sync.ts` 消费本卷 EBNF/关键字表/优先级表，`grammar-check` 实跑）与 `compiler/GRAMMAR_CHECKLIST.md` 状态；(4) 核对与 MVP [`../../mvp/specs/surface/01_syntax_control_flow.md`](../surface/01_syntax_control_flow.md) 的切片关系（真子集 / 语义漂移）。
 > **覆盖范围**：卷首声明的三项待推演项——§7 生成器五问闭环、§6 三轨闭包 ABI、附录 A 全量文法；外加关键字三方一致、§1.5 优先级 14 级分层、`^fn` 记法裁定、deferred 门禁注释完备性、MVP 切片关系。
 
 ---

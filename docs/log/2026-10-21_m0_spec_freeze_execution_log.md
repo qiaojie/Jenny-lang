@@ -85,7 +85,7 @@
 
 ## 7. M0 中期复审与缺陷修复（同日第四批）
 
-**复审**：产出 [`docs/design/mvp/tests/m0_midterm_review.md`](../design/specs/tests/m0_midterm_review.md)——9 项跨卷核验通过（V1–V9，冻结咬合/下标二元结构/E0203 家族/SSO 冻结必要性/载荷析构同源/i64 域一致性/借用绑定溯源/E0202 变体族等），发现 9 项缺陷（3🟠 6🟡）。
+**复审**：产出 [`docs/design/mvp/tests/m0_midterm_review.md`](../design/specs/tests/archive/m0_midterm_review.md)——9 项跨卷核验通过（V1–V9，冻结咬合/下标二元结构/E0203 家族/SSO 冻结必要性/载荷析构同源/i64 域一致性/借用绑定溯源/E0202 变体族等），发现 9 项缺陷（3🟠 6🟡）。
 
 **修复**（F1–F9 全落地）：
 

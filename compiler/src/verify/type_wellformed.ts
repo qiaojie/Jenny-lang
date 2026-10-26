@@ -1,6 +1,6 @@
 // ============================================================================
 // type_wellformed —— 存储/引用构造器的结构良构检查（命名统一 N2.5）
-// 依据：next/00 §1.7；docs/plan/naming_n25_wellformed_plan.md。
+// 依据：next/00 §1.7；docs/plan/archive/naming_n25_wellformed_plan.md。
 // 只看类型 AST 本身：不解析具名类型定义，不推导 Send / ContainsManaged
 // （shared 前提与 heap gc T 的追踪限制归 C3 之后的类型检查器）。
 // W 开头的码是结构化警告，CLI 不计入退出码。

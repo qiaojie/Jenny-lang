@@ -1,7 +1,7 @@
 # 开发日志 2026-10-24：Handle 内建空值与观测规范化
 
 > 计划：[`../plan/archive/handle_observation_collapse_plan.md`](../plan/archive/handle_observation_collapse_plan.md)
-> 验收：[`../tests/2026-10-24_handle_observation_collapse_spec_check.md`](../tests/2026-10-24_handle_observation_collapse_spec_check.md)
+> 验收：[`../tests/2026-10-24_handle_observation_collapse_spec_check.md`](../tests/archive/2026-10-24_handle_observation_collapse_spec_check.md)
 
 ## 背景与拍板
 

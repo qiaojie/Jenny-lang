@@ -4,7 +4,7 @@
 > **层级**：L0 安全公理层 · **总纲卷**——规范家族的入口地图与跨域一致性仲裁点
 > **验证状态**：v1.0（2026-10-23 立项）；整合已裁定内容，未发现的新缺口登记于附录 B
 > **计划**：[`../../../../plan/archive/memory_model_volume_plan.md`](../../../plan/archive/memory_model_volume_plan.md)
-> **性质与纪律**：本卷定义域分类、跨域规则与统一词汇表；各域详细机制**不重述**，委托专卷——栈/`heap T` → [`02_ownership_and_borrowing.md`](./02_ownership_and_borrowing.md)；类型底座 → [`01_types.md`](./01_types.md)；视图 → [`03_views_and_origin.md`](./03_views_and_origin.md)；错误/parent 链 → [`04_errors_and_effects.md`](./04_errors_and_effects.md)；创建 API → [`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)；托管堆 → [`../../../next/specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)；线程 → [`../../../next/specs/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md)；Handle/运行期借用 → [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §7/§8。
+> **性质与纪律**：本卷定义域分类、跨域规则与统一词汇表；各域详细机制**不重述**，委托专卷——栈/`heap T` → [`02_ownership_and_borrowing.md`](./02_ownership_and_borrowing.md)；类型底座 → [`01_types.md`](./01_types.md)；视图 → [`03_views_and_origin.md`](./03_views_and_origin.md)；错误/parent 链 → [`04_errors_and_effects.md`](./04_errors_and_effects.md)；创建 API → [`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)；托管堆 → [`../../../next/specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)；线程 → [`../../../next/specs/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md)；Handle/运行期借用 → [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §7/§8。
 > **Tier 标注**：每节标注 **【MVP】**（生效，实现义务）/ **【vNext】**（候选规范，非实现依据）/ **【deferred】**（未排期）。MVP 实现义务仅来自【MVP】节。
 
 ---

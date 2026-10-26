@@ -5,7 +5,7 @@
 > **提交区间**：`33eaba2`（成熟化计划）至 `6874973`（14 号收敛回顾），共 55 个提交；规范与编译器改动 81 个文件。
 > **撰写者**：实现者（Agent）。按 AGENTS.md §4 第 10 条，准出不以实现者自报为准——本报告供**独立评审**使用：§7 列出实现者最没把握的地方，§8 给出复验命令。
 > **2026-10-26 勘误（独立评审后）**：[独立评审](./2026-10-25_vnext_maturation_stage_report.independent_review.md)经主线复核，新发现 🔴 4 / 🟠 10 / 🟡 6（台账 §A.15，处置见[处置计划](../plan/stage_report_review_followup.md)）。本报告中“完成”“0 🔴”的口径据此更正如下，原文保留并就地加注：阶段 0 基本完成；阶段 1、2b、3 **主体工作完成，独立验收未通过**；2a 部分完成；next/02 的 0 🔴（13 号）与 next/03 R1–R7 的 0 🔴（06 号）分别被 IR-B1、IR-B2 推翻；next/04、05、07 维持候选，不升现行。
-> **姊妹文档**：[14 号收敛回顾](../design/specs/tests/14_vnext_convergence_review.md)（收敛数据与各卷门禁评估）；[缺陷台账](../design/specs/tests/defect_ledger.md)（逐条状态的唯一出处）。
+> **姊妹文档**：[14 号收敛回顾](../design/specs/tests/archive/14_vnext_convergence_review.md)（收敛数据与各卷门禁评估）；[缺陷台账](../design/specs/tests/defect_ledger.md)（逐条状态的唯一出处）。
 
 ---
 
@@ -36,10 +36,10 @@
 
 | 主题 | 结论 | 来源 | 落点 |
 | :--- | :--- | :--- | :--- |
-| `Send` / `Sync` | 封闭判定表（每类类型构造一行）；三个否定来源（视图、域绑定、`raw`）优先于结构归纳；“`Send` 是许可，不是传递方式”；`ContainsManaged` 退役 | 按建议 | next/02 §5.1，[提案](../plan/send_sync_completion_proposal.md) |
-| 错误载荷 | 寄存器载荷限定 `TrivialCopy ∧ Send` 且 ≤ 8B；`String` / `literal` 字段进节点；变体消息 `= "…"`、`message()` / 不可覆写的 `format()` | 用户提出 + 按建议 | core/04 §2，[提案](../plan/error_payload_plain_value_proposal.md)、[补充](../plan/error_type_refinements_proposal.md) |
+| `Send` / `Sync` | 封闭判定表（每类类型构造一行）；三个否定来源（视图、域绑定、`raw`）优先于结构归纳；“`Send` 是许可，不是传递方式”；`ContainsManaged` 退役 | 按建议 | next/02 §5.1，[提案](../plan/archive/send_sync_completion_proposal.md) |
+| 错误载荷 | 寄存器载荷限定 `TrivialCopy ∧ Send` 且 ≤ 8B；`String` / `literal` 字段进节点；变体消息 `= "…"`、`message()` / 不可覆写的 `format()` | 用户提出 + 按建议 | core/04 §2，[提案](../plan/archive/error_payload_plain_value_proposal.md)、[补充](../plan/archive/error_type_refinements_proposal.md) |
 | 文法缺口（1C） | `StaticDecl`、`AttributeList`、`FnTypeParam`、类型实参 `!`、闭包参数等；删 `CallExpr` 死产生式；引用闭合校验（规则 ⑤） | 用户逐项裁定 | next/00 附录 A |
-| 所有权细则（1D） | `for` 两处 `own` 组合、`E0208` / `E0214` 界定、`copy` 捕获边界、可反驳模式 `E0320` 等 | 用户逐项裁定 | core/02，[提案](../plan/ownership_details_proposal.md) |
+| 所有权细则（1D） | `for` 两处 `own` 组合、`E0208` / `E0214` 界定、`copy` 捕获边界、可反驳模式 `E0320` 等 | 用户逐项裁定 | core/02，[提案](../plan/archive/ownership_details_proposal.md) |
 | 目录重组 V2 | 删 `mvp/`，MVP 只作范围索引；卷首成熟度行；目录不代表成熟度 | 用户裁定 | specs/README.md |
 
 ### 2.2 阶段 2a（gc，部分）
@@ -49,7 +49,7 @@
 | 根枚举 | R1–R7：安全点活跃集公理、复合根宿主扩充、闭包环境与擦除类型 `trace_fn`、逐变量“先析构后摘根”、两遍清扫、冷纤程登记、`ThreadLocal` 禁托管引用（`E0713`） | 按建议 | next/03 §1.1、§3、§6.4、§7；06 号推演 |
 | 回收路线 | A 修补 / B 逃逸位 / C 纯追踪 / D 统一 RC / E 延迟 RC 并列，**不裁定**，待原型实测 | 用户裁定（暂缓） | next/03 附录 C |
 
-### 2.3 阶段 2b（handle，[裁定单](../plan/handle_batch_decisions.md)）
+### 2.3 阶段 2b（handle，[裁定单](../plan/archive/handle_batch_decisions.md)）
 
 | 主题 | 结论 | 来源 |
 | :--- | :--- | :--- |
@@ -59,7 +59,7 @@
 | 堆对象侧计数载体 | 侧表 / 类型头部计数字并列为实现候选；源码不要求类型标记，检查范围由跨模块“运行期借用类型集”决定 | 用户裁定 |
 | 其余 A-1～A-15 | u32 位宽、null = `u32::MAX`、guard 布局不进规范、两通道检查常开、`WorkStealing` 经 `AllocHandle` 拦截等 | 按建议 |
 
-### 2.4 阶段 3A（arena 与 `new stack`，[裁定单](../plan/arena_stack_batch_decisions.md)）
+### 2.4 阶段 3A（arena 与 `new stack`，[裁定单](../plan/archive/arena_stack_batch_decisions.md)）
 
 | 轮 | 结论 | 来源 |
 | :--- | :--- | :--- |
@@ -69,7 +69,7 @@
 | 十 | 文本用 `arena str`（24B，创建复制一次、子串零拷贝）；否决 `String` `0b11` 用于 arena | 用户提出备选 |
 | `new stack` | 切片不可扩容；帧栈可扩容（64 位虚拟保留 / 32 位按页）；`async fn` 挂起点前回拨标记 | 用户裁定 |
 
-### 2.5 阶段 3B / 3C / 3D（并发，[3B 裁定单](../plan/concurrency_batch_decisions.md)、[3D 提案](../plan/subtask_error_and_trace_proposal.md)）
+### 2.5 阶段 3B / 3C / 3D（并发，[3B 裁定单](../plan/archive/concurrency_batch_decisions.md)、[3D 提案](../plan/archive/subtask_error_and_trace_proposal.md)）
 
 | 主题 | 结论 | 来源 |
 | :--- | :--- | :--- |
@@ -161,7 +161,7 @@ $N tools/spec_audit.ts | grep '^## D'
 
 | 类别 | 文件 |
 | :--- | :--- |
-| 计划 | [成熟化计划](../plan/vnext_domain_maturation_plan.md)、[handle 裁定单](../plan/handle_batch_decisions.md)、[arena / new stack 裁定单](../plan/arena_stack_batch_decisions.md)、[并发裁定单](../plan/concurrency_batch_decisions.md)、[子任务错误与 ErrorTrace 提案](../plan/subtask_error_and_trace_proposal.md)、[gc 路线分析](../plan/gc_structural_route_decision.md) |
+| 计划 | [成熟化计划](../plan/vnext_domain_maturation_plan.md)、[handle 裁定单](../plan/archive/handle_batch_decisions.md)、[arena / new stack 裁定单](../plan/archive/arena_stack_batch_decisions.md)、[并发裁定单](../plan/archive/concurrency_batch_decisions.md)、[子任务错误与 ErrorTrace 提案](../plan/archive/subtask_error_and_trace_proposal.md)、[gc 路线分析](../plan/gc_structural_route_decision.md) |
 | 推演 | [specs/tests/](../design/specs/tests/)（05–14 号为本期） |
 | 日志 | [docs/log/](../log/) 中 2026-10-25 的 handle、arena / new stack、并发、3C、3D 各篇 |
 | 规范 | [specs/README.md](../design/specs/README.md)（成熟度汇总）；本期改动集中在 next/02、next/03、next/04、next/05、next/07、core/00、core/04 |

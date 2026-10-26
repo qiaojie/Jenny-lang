@@ -47,11 +47,11 @@
 
 **上下文关键字（2026-10-24 命名统一提案 P1 拍板，不进入上表）**：只在规定文法位置是终结符，其余位置是普通标识符（可作变量、字段、方法与模块路径名）。
 
-- **存储/引用构造器**：`heap` `gc` `raw` `arena` `handle` `borrow` `shared`——在类型位置一律按构造器解析（类型命名空间保留：不得用作类型名、类型别名与泛型形参名），在 `new` 之后作类型头；值命名空间不保留，可作局部名（[路径提案](../../../plan/dot_path_unification_proposal.md) §6）；
+- **存储/引用构造器**：`heap` `gc` `raw` `arena` `handle` `borrow` `shared`——在类型位置一律按构造器解析（类型命名空间保留：不得用作类型名、类型别名与泛型形参名），在 `new` 之后作类型头；值命名空间不保留，可作局部名（[路径提案](../../../plan/archive/dot_path_unification_proposal.md) §6）；
 - **创建、释放与构造**（2026-10-24 拍板，S4 落地）：`new`（其后紧跟 `NewHead` 首词，或紧跟 `(` 且配对 `)` 之后紧跟 `NewHead` 首词时生效，前瞻不跨语句终结）；`stack`（仅作 `new` 类型头）；`drop`（仅在语句开头、后随表达式起始记号且不是 `(` 时生效）；`fill`（仅 `InitList` 中的 `fill:`）；
 - **构造器参数**：`weak`（仅 `gc(weak)` / `shared(..., weak)`）、`readonly` `mutex` `rwlock` `atomic`（仅 `shared(...)`）；`borrow(mut)` 中的 `mut` 仍是保留字；
 - **其他**：`c`（仅 `import c "..." as X`）、`to`（`delegate ... to`）、`copy`（闭包捕获）、`dsl` / `expr`（`@spin` 之后）、`await`（`.await` 后缀）、`async`（仅 `fn` 之前，deferred，2026-10-25）、`static`（仅顶层声明开头，含属性之后，2026-10-25）、`rcheck`（仅语句开头、其后紧跟 `(`，运行期借用围栏，deferred，2026-10-25）。
-- **结果与可空构造**（2026-10-25，[错误类型补充提案](../../../plan/error_type_refinements_proposal.md) E1）：`some` / `ok` / `err` 只在模式位置与构造表达式位置（其后紧跟 `(`）是终结符；其余位置是普通标识符，可作变量、`catch` 绑定（`catch err { … }`）、字段与参数名。
+- **结果与可空构造**（2026-10-25，[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) E1）：`some` / `ok` / `err` 只在模式位置与构造表达式位置（其后紧跟 `(`）是终结符；其余位置是普通标识符，可作变量、`catch` 绑定（`catch err { … }`）、字段与参数名。
 
 **deferred 关键字**（00 推演 🟡-9）：表中 `iter`、`yield`（§7）、`dyn`、`delegate`（next/01）、`try`（附录 B.2 第 1 条）已保留但为 deferred，MVP 编译器遇到即报 `E0109`。
 
@@ -123,7 +123,7 @@
 
 #### 1.7.1 构造器组合矩阵（2026-10-25 表面统一 S5，L1；编译器待补）
 
-> 拍板：用户 2026-10-25（病态域嵌套须在编译器阻止并列组合矩阵；泛型实例化之后再检查一次）。论证见 [`new` 提案](../../../plan/new_expression_proposal.md) §5。
+> 拍板：用户 2026-10-25（病态域嵌套须在编译器阻止并列组合矩阵；泛型实例化之后再检查一次）。论证见 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §5。
 
 1. **结构规则：引用构造器不得直接嵌套**。引用构造器（`heap` / `gc` / `gc(weak)` / `raw` / `arena` / `handle` / `borrow` / `shared`）的直接内层只能是值类型（标量、struct、enum、数组、元组、容器）、`dyn P` 或 `fn`（后两者仅限 `heap` / `gc`），不能是另一个引用构造器类型。跨域组合一律经**具名类型的字段或容器元素**表达，由 [core/00 §4.1](../core/00_memory_model.md) 持有矩阵与 `Send` / `ContainsManaged` 等谓词裁定。直接嵌套没有一种是经字段表达不了的：`handle heap T` / `shared heap T` / `gc heap T` / `heap heap T` 只是多一层指针；`heap gc(weak) T` / `heap raw T` / `shared handle T` / `heap arena T` 把可平凡复制的引用装盒无意义；`handle gc T` 写成 `handle NodeRef`（`struct NodeRef { node: gc Node }`）语义相同、意图更清楚。
 2. **矩阵**（外层 × 直接内层；🔬 为各卷已登记未决项，此处只汇总指向）：
@@ -154,7 +154,7 @@
 ### 2.1 `val` / `var` 与声明处类型可见（2026-10-25 表面统一 S5；编译器待补）
 
 - `val`：不可变绑定（默认推荐）；`var`：可变绑定。废除 `const` / `let`；**函数签名、方法签名、结构体字段禁止省略类型**（100% 上下文局部性）；
-- **规则一：结果类型本行可见**（用户 2026-10-24 裁定方案 B，[类型可见提案](../../../plan/declared_type_visibility_proposal.md) §1）。`val` / `var` 绑定的类型必须在声明这一行看得见：写类型标注，或初始化式是**名义构造**——其结果类型完整写在初始化式里。名义构造（免标注）只有六种：
+- **规则一：结果类型本行可见**（用户 2026-10-24 裁定方案 B，[类型可见提案](../../../plan/archive/declared_type_visibility_proposal.md) §1）。`val` / `var` 绑定的类型必须在声明这一行看得见：写类型标注，或初始化式是**名义构造**——其结果类型完整写在初始化式里。名义构造（免标注）只有六种：
   1. struct / 变体记录字面量：`Point { x: 1, y: 2 }`、`NetEvent.Message { sender: s, payload: own b }`；
   2. 变体构造：位置变体 `NetEvent.Ping(1)`、单元变体 `NetEvent.Connected`——判据是该路径经名字解析（[surface/02 §7](../surface/02_modules_and_blueprint.md)）为枚举 / 错误变体，`Limits.MAX` 这类关联常量、`Type.func()` 静态函数都不算；
   3. 类型构造 `T { v }`：`i64 { 42 }`（`T` 限 `ConstructableScalar`，[core/01 §1.2](../core/01_types.md)）；
@@ -168,7 +168,7 @@
 - **`static`**：规则一同样适用，但附录 A 尚无 `StaticDecl` 产生式（附录 B.2 第 10 条），随产生式补入生效；
 - `val` 右侧模式（解构绑定）见附录 A `ValStmt`；解构出的绑定语义同 §5（借用绑定 / `own` 消费绑定，规则见 [core/02 §4.6](../core/02_ownership_and_borrowing.md)）。
 
-- **`val` 只接受不可反驳模式**（2026-10-25，[所有权细则提案](../../../plan/ownership_details_proposal.md) D5）：标识符、`_`、元组解构、结构体字段解构（子模式也须不可反驳）。字面量、`null`、`some` / `ok` / `err`、枚举 / 错误变体模式写在 `val` 中报 `E0320_REFUTABLE_PATTERN_IN_VAL`，改写为 `guard x is P else { … }` 或 `if x is P { … }`；不采用“匹配失败即 panic”。
+- **`val` 只接受不可反驳模式**（2026-10-25，[所有权细则提案](../../../plan/archive/ownership_details_proposal.md) D5）：标识符、`_`、元组解构、结构体字段解构（子模式也须不可反驳）。字面量、`null`、`some` / `ok` / `err`、枚举 / 错误变体模式写在 `val` 中报 `E0320_REFUTABLE_PATTERN_IN_VAL`，改写为 `guard x is P else { … }` 或 `if x is P { … }`；不采用“匹配失败即 panic”。
 
 ### 2.2 函数签名：三态参数、具名/默认参数、显式 `return`
 
@@ -176,7 +176,7 @@
 - **调用处具名参数** `param: expr`：**裸布尔字面量实参与跳过前方默认参数时必须书写参数名标签**；默认参数在声明处给出，调用处可省略尾部默认参数；
 - 返回类型非 `void` 的具名函数与多行闭包，**所有控制流出口必须显式 `return expr`**（与 §3.2 的块尾值规则不冲突：`return` 约束的是函数体出口，块尾值约束的是值位置分支块）。
 
-- **错误类型作泛型参数**（2026-10-25，[文法缺口提案](../../../plan/grammar_gaps_proposal.md) G6）：类型形参不写 `<T ! E>`，错误类型是普通形参 `<T, E: Error>`；类型实参位置可写错误联合 `Fiber<void ! AnyError>`、`CompletionSender<T ! E>`。错误联合仍只出现在返回位置与类型实参位置。
+- **错误类型作泛型参数**（2026-10-25，[文法缺口提案](../../../plan/archive/grammar_gaps_proposal.md) G6）：类型形参不写 `<T ! E>`，错误类型是普通形参 `<T, E: Error>`；类型实参位置可写错误联合 `Fiber<void ! AnyError>`、`CompletionSender<T ! E>`。错误联合仍只出现在返回位置与类型实参位置。
 - **不支持表达式位置的类型实参**（G5）：`Vec.new<i64>()`、`Vec<i64>.new()` 都不是合法写法；类型由声明处标注或调用上下文给出（`val v: Vec<i64> = Vec.new()`，规则一本就要求此处标注）。构造头 `Box<i64> { value: 1 }` 属类型位置，不受影响。
 
 > **`effects` 子句删除脚注**：原设计 `FnHeader` 含 `EffectClause = "effects" "[" ... "]"`；按 2026-10-21 effect 推导 + 边界授予裁定（全量编译期推导，检查点收敛到模块 `allow_effects`），函数签名不再携带 `effects [...]`，附录 A `FnHeader` 已删除该产生式，关键字 `effects` 同步移出保留字表（§1.2）。块级/函数级 `mask [...]` 保留（`MaskClause` / `MaskStmt`）。
@@ -218,8 +218,8 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 - 标量字面量：整数（含 `0x`/`0b`/`0o` 前缀与 `_` 分隔）、浮点、字符、字符串、`true` / `false` / `null`；
 - 数组字面量 `[e1, e2, ...]`、元组 `(e1, e2, ...)`；
-- **构造表达式** `ConstructExpr`：struct / 变体记录字面量 `TypePath { field: expr, ... }`（支持字段名简写 `{ field }`）、类型构造 `i64 { 42 }`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`；初始化项按构造头种类解释，规则见[声明处类型可见提案](../../../plan/declared_type_visibility_proposal.md) §3。数组构造头与数组字面量撞形时试探解析 `"[" Expr "]" TypeExpr "{"`，完整匹配才是数组构造；
-- **对象创建** `new <类型头> <值>`：`new heap Packet { … }`（MVP）；`new gc` / `new shared[(mode)]` / `new handle` / `new arena(mut a)` / `new stack [n]T { fill: v }` 与 `new(level: n)` 选项为 deferred；结果类型与操作数规则见 [`new` 提案](../../../plan/new_expression_proposal.md) §2。堆闭包写 `new heap fn[...]`。
+- **构造表达式** `ConstructExpr`：struct / 变体记录字面量 `TypePath { field: expr, ... }`（支持字段名简写 `{ field }`）、类型构造 `i64 { 42 }`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`；初始化项按构造头种类解释，规则见[声明处类型可见提案](../../../plan/archive/declared_type_visibility_proposal.md) §3。数组构造头与数组字面量撞形时试探解析 `"[" Expr "]" TypeExpr "{"`，完整匹配才是数组构造；
+- **对象创建** `new <类型头> <值>`：`new heap Packet { … }`（MVP）；`new gc` / `new shared[(mode)]` / `new handle` / `new arena(mut a)` / `new stack [n]T { fill: v }` 与 `new(level: n)` 选项为 deferred；结果类型与操作数规则见 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §2。堆闭包写 `new heap fn[...]`。
 
 ### 3.4 错误与可空操作符：`?` / `??` / `catch`
 
@@ -722,8 +722,8 @@ Brand           = "'" , Ident ;                                       (* Arena �
 3. ~~**上下文关键字的规范登记**（C1.1 检出）~~ **已裁定（2026-10-24，命名统一提案 P1 与 §9 第 12 条）**：上下文关键字设计确认，§1.2 增设“上下文关键字”段落登记全集（含 `c` / `weak` 降级与七个存储/引用构造器）；`local` 随栈动态分配蒸发为 `stack.alloc` 移出文法；
 4. ~~ASI 规则②的 `<...>` 与小于号词法不可区分~~ **已裁定（2026-10-21）**：规则②删去 `<...>`，泛型跨行靠逗号续行，词法只跟踪 `(`/`[` 深度——§1.4 已修订；
 5. **多行字符串语法**（C1.2 检出）：全规范未定义。候选方向：① 不支持（现状）；② 反引号模板串；③ 三引号串。涉及 Token 经济学实测，随 vNext 推演裁定；
-6. ~~**EBNF 产生式缺口族**~~ **部分裁定（2026-10-25，[文法缺口提案](../../../plan/grammar_gaps_proposal.md)）**：`AttributeList` 已补产生式并由 next/09 登记属性（G4）；表达式位置类型实参裁定为不支持（G5）；`DslRule` 仍无产生式（`@spin dsl` 体按原文捕获），保留待裁定。
-7. **模式/表达式消歧规则的规范追认**（2026-10-25 部分追认：`some` / `ok` / `err` 已降为上下文关键字，见 §1.2，[错误类型补充提案](../../../plan/error_type_refinements_proposal.md) E1；构造表达式在条件位置抑制等其余条目仍待追认）（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；构造表达式在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块；2026-10-25 S4 起覆盖全部构造形态：点分路径记录字面量、类型构造、数组构造、`new … { … }`，需要构造时加括号）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；
+6. ~~**EBNF 产生式缺口族**~~ **部分裁定（2026-10-25，[文法缺口提案](../../../plan/archive/grammar_gaps_proposal.md)）**：`AttributeList` 已补产生式并由 next/09 登记属性（G4）；表达式位置类型实参裁定为不支持（G5）；`DslRule` 仍无产生式（`@spin dsl` 体按原文捕获），保留待裁定。
+7. **模式/表达式消歧规则的规范追认**（2026-10-25 部分追认：`some` / `ok` / `err` 已降为上下文关键字，见 §1.2，[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) E1；构造表达式在条件位置抑制等其余条目仍待追认）（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；构造表达式在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块；2026-10-25 S4 起覆盖全部构造形态：点分路径记录字面量、类型构造、数组构造、`new … { … }`，需要构造时加括号）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；
 8. ~~**蓝图测试的"失败即 panic 解包"惯用法载体**~~ **已裁定（2026-10-25，G8）**：不提供后缀 `!`；蓝图测试用 `表达式 => 期望值` / `=> err(E)` 断言（附录 A `BlueprintTest`）。
 9. ~~**枚举变体记录载荷的尾逗号宽容度**~~ **已裁定（2026-10-25，G9）**：结构体成员、枚举 / 错误变体、变体记录载荷统一为逗号或换行分隔、允许尾逗号。
 10. ~~**`static` 声明无产生式**~~ **已裁定（2026-10-25，G3）**：附录 A 补 `StaticDecl`，见 §2.4。

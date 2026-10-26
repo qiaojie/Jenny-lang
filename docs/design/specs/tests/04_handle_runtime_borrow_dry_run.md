@@ -1,8 +1,8 @@
 # vNext 纸面推演 04：`Handle<T>` 共享句柄与运行期借用 fallback（BorrowGuard）
 
-> **推演对象**：[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §7（`Handle<T>`，含 §7.1 借用锁机制）与 §8（运行期借用，含 §8.1 关键分岔、§8.2 五条健全性条件、§8.5 panic 确定性诊断定位、§8.6 显式声明 + 逃逸警告 + 强制安全性申明）。两份设计文本不在 next/ 卷内，本推演是其写入 vNext 规范前的纸面前置。
+> **推演对象**：[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §7（`Handle<T>`，含 §7.1 借用锁机制）与 §8（运行期借用，含 §8.1 关键分岔、§8.2 五条健全性条件、§8.5 panic 确定性诊断定位、§8.6 显式声明 + 逃逸警告 + 强制安全性申明）。两份设计文本不在 next/ 卷内，本推演是其写入 vNext 规范前的纸面前置。
 > **交叉检验基准**：MVP [`../../mvp/specs/core/01_types.md`](../core/01_types.md)（特征四分法、下标三分流）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（σ 状态机、借用绑定演算）、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)（视图公理）、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（`catch`/`?` 出口析构、Tier-1 载荷）；vNext [`../specs/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)（关键字与文法）、[`../specs/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md)（`Send`/`Sync`、`E0704`、static 分流）、[`../specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)（`JnGcHeapDomain`、weak 侧表、`GcTrace`）。
-> **日期**：2026-10-22。**方法**：场景构造后对照条文纸面执行（与 [`../../mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.md`](./mvp_lifetime_exclusive_borrow_dry_run.md) 同一纪律）。本文件不改规范、不改方案，发现只登记。
+> **日期**：2026-10-22。**方法**：场景构造后对照条文纸面执行（与 [`../../mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.md`](./archive/mvp_lifetime_exclusive_borrow_dry_run.md) 同一纪律）。本文件不改规范、不改方案，发现只登记。
 
 ---
 

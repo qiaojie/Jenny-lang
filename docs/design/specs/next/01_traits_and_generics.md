@@ -262,7 +262,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 
 ### 4.2 容器是值：缓冲区归容器，元素决定追踪（2026-10-25 表面统一 S5 重写）
 
-> 改写理由：原表把 `heap Vec<…>` / `gc Vec<…>` 写成四种“容器拓扑”，并称 `gc Vec<gc User>` 的缓冲区在托管堆，与 MVP 模型（core/00 §3.2：`Vec<T>` / `String` 的头部放在持有者所在处，缓冲区由容器自己管理）及 [next/03 §3](./03_gc_and_managed_heap.md) 复合根机制矛盾（[`new` 提案](../../../plan/new_expression_proposal.md) §4）。
+> 改写理由：原表把 `heap Vec<…>` / `gc Vec<…>` 写成四种“容器拓扑”，并称 `gc Vec<gc User>` 的缓冲区在托管堆，与 MVP 模型（core/00 §3.2：`Vec<T>` / `String` 的头部放在持有者所在处，缓冲区由容器自己管理）及 [next/03 §3](./03_gc_and_managed_heap.md) 复合根机制矛盾（[`new` 提案](../../../plan/archive/new_expression_proposal.md) §4）。
 
 **`Vec<T>` 是值**：24B 头部（`buf` / `len` / `cap`）放在持有者所在处——栈、struct 字段、另一个容器的槽位；连续缓冲区由容器自己分配并固定在**原生堆**；元素类型 `T` 决定缓冲区的管理策略：
 

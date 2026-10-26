@@ -29,7 +29,7 @@
 | 围栏 | 内容 | 工具链行为 |
 | :--- | :--- | :--- |
 | ```` ```jenny_decl ```` | `module`/`import`/`pub import`、`pub error`/`enum`/`struct`、`pub fn` 签名与契约。**严禁函数体与测试语句** | `jni_abi_hash`（SHA-256）仅对本区计算；`spindle context` 默认仅打包本区 |
-| ```` ```jenny_test ```` | 单行断言 `<expr> => <expected>` / `<expr> => err(E.Variant)`；多行 `test "<描述>" { ... }`——块体按 `-> void!` 函数体处理，`?` 传播出的错误即该测试失败（2026-10-25；不提供后缀 `!` 解包，[文法缺口提案](../../../plan/grammar_gaps_proposal.md) G8） | 仅测试模式编译执行；不导出符号、不进生产二进制 |
+| ```` ```jenny_test ```` | 单行断言 `<expr> => <expected>` / `<expr> => err(E.Variant)`；多行 `test "<描述>" { ... }`——块体按 `-> void!` 函数体处理，`?` 传播出的错误即该测试失败（2026-10-25；不提供后缀 `!` 解包，[文法缺口提案](../../../plan/archive/grammar_gaps_proposal.md) G8） | 仅测试模式编译执行；不导出符号、不进生产二进制 |
 
 **签名中无 `effects [...]` 子句**（effect 全量推导，见 core/04 §5.1）；副作用能力的唯一声明点是 `Tapestry.toml` 的 `allow_effects`（§4）。
 
@@ -121,7 +121,7 @@ test "fifo_and_full_guard" {
 
 ## 7. 路径与名字解析（2026-10-25 表面统一 S4）
 
-> 拍板与论证见 [路径分隔符统一提案](../../../plan/dot_path_unification_proposal.md)；文法见 [next/00 附录 A](../next/00_syntax_and_control_flow.md) `ModulePath` / `ImportDecl` / `TypePath`。
+> 拍板与论证见 [路径分隔符统一提案](../../../plan/archive/dot_path_unification_proposal.md)；文法见 [next/00 附录 A](../next/00_syntax_and_control_flow.md) `ModulePath` / `ImportDecl` / `TypePath`。
 
 1. **`.` 是唯一路径分隔符**：模块路径、导入（`import std.io.{read, write}`）、模块成员（`http.get(url)`）、类型成员（变体 `RingError.Full`、关联函数 `Vec.new()`、关联常量、关联类型 `T.Item`）、字段与方法一律用 `.`。`::` 已删除，出现即报 `E0110`，解析器按 `.` 恢复后继续报告后续错误。
 2. **名字四类**：

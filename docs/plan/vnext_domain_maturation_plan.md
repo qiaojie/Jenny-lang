@@ -94,7 +94,7 @@
 
 | 切片 | 内容 | 台账条目 | 产出 | 需用户裁定 |
 | :--- | :--- | :--- | :--- | :--- |
-| **3A arena + new stack 批量裁定**（先做） | next/04 附录 B 的 P3 项（1、2、6、7、8、9、10、14、15、16、20、21）；next/07 附录第 3、5 条；复查新发现（AR-1 解引用派生借用与域销毁、AR-2 控制块残留无上界、AR-3 `WorkStealing` 内建 arena、ST-1 跨 `.await` 的水位标记） | C.6、C.9 | [裁定单](./arena_stack_batch_decisions.md)；拍板后回填 next/04、next/07、core/00、next/02、next/08，并做增量推演 | 是 |
+| **3A arena + new stack 批量裁定**（先做） | next/04 附录 B 的 P3 项（1、2、6、7、8、9、10、14、15、16、20、21）；next/07 附录第 3、5 条；复查新发现（AR-1 解引用派生借用与域销毁、AR-2 控制块残留无上界、AR-3 `WorkStealing` 内建 arena、ST-1 跨 `.await` 的水位标记） | C.6、C.9 | [裁定单](./archive/arena_stack_batch_decisions.md)；拍板后回填 next/04、next/07、core/00、next/02、next/08，并做增量推演 | 是 |
 | **3B 并发批量裁定** | next/02 推演 F-05–F-08、F-11–F-14、F-16、F-17；附录 B-1、B-2、B-3、B-5；SI-13 | A.3、C.4、A.7 | 裁定单 + 增量推演 | 是 |
 | **3C 附录 C 三项推演** | SyncContext 矩阵、两阶段取消、四层攻击拦截 | C-3 | 推演报告 | 否（只出发现） |
 | **3D 子任务错误回传与 `ErrorTrace`** | SI-15 子任务错误通道；ET-1 轨迹存放与动态对象问题 | SI-15、ET-1 | 提案 | 是 |

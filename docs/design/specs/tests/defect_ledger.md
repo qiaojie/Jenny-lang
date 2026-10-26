@@ -173,7 +173,7 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 | H-2 🟡 | “物理回收延迟到池销毁”而池随域存活，长寿线程上各类型峰值占用永久滞留 | P2b | 作废 | 方案二下对象即时回收，不再有池内存滞留 |
 | H-3 🔴 | 普通对象通道的 guard 可逃逸（`return`、存入容器）时，被借根对象经普通代码的 `mut` 操作、`own` 移交、析构与 guard 冲突，而类型（无生命期参数）不记录 guard 借的是谁，静态检查看不见；条件 4 只能靠这些操作在运行期查计数，现行条文未规定由谁检查、成本归谁 | P2b | 已修 | 2026-10-25 handle 批量裁定落地：next/05 §7 冲突操作运行期检查、不要求类型标记、跨模块运行期借用类型集；07 号推演 D-1 链接期常量实现说明 |
 
-### A.11 arena 与 `new stack` 复查（2026-10-25，[裁定单](../../../plan/arena_stack_batch_decisions.md)、[08 号推演](./08_arena_stack_decisions_delta_dry_run.md)）
+### A.11 arena 与 `new stack` 复查（2026-10-25，[裁定单](../../../plan/archive/arena_stack_batch_decisions.md)、[08 号推演](./08_arena_stack_decisions_delta_dry_run.md)）
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |

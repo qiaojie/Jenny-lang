@@ -254,7 +254,7 @@ $$R(y) = R_{\text{compile}}(y) + R_{\text{contract}}(y) + R_{\text{perf}}(y) - P
 > 上述五大量化指标、`v1.0 -> v2.0` 语法降噪对比实验、以及本地 3B 小模型在 `Jenny-Bench-25` 上的完整编译自愈轨迹，绝非纸面推演，而是已经完成了严格的学术级实证检验。完整实验设计、消融对比与逐模块原始数据可直接查阅我们的技术论文与实测报告：
 > * 📄 **中文技术论文全文**：[《Spinning Jenny：面向人机协同编程的文学化契约蓝图、双轨三态内存与自愈式编译系统》](../paper/spinning_jenny_paper_zh.md)
 > * 📄 **English Research Paper**：[*"Spinning Jenny: An AI-Native Systems Programming Language with Literate Contract Blueprints, Dual-Track Tri-Modal Memory, and Self-Healing Compilation"*](../paper/spinning_jenny_paper_en.md)
-> * 📊 **阶段性量化实测与跨语言对标报告**：[`v0.1` 25 模块跨语言回顾报告](../tests/jenny_v1_retrospective_and_cross_lang_comparison.md) · [`v0.2-alpha1` 标准库与 Spindle 报告](../tests/v0.2_alpha1_std_and_spindle_report.md) · [`v0.2-alpha2` 33,380 次 Fuzzing 与 SemVer 报告](../tests/v0.2_alpha2_std_and_semver_report.md)
+> * 📊 **阶段性量化实测与跨语言对标报告**：[`v0.1` 25 模块跨语言回顾报告](../tests/archive/jenny_v1_retrospective_and_cross_lang_comparison.md) · [`v0.2-alpha1` 标准库与 Spindle 报告](../tests/archive/v0.2_alpha1_std_and_spindle_report.md) · [`v0.2-alpha2` 33,380 次 Fuzzing 与 SemVer 报告](../tests/archive/v0.2_alpha2_std_and_semver_report.md)
 
 ---
 

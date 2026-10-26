@@ -40,4 +40,4 @@
 1. **Step 1**：依次创建 `B03_expr_evaluator`、`B04_lru_ttl_cache`、`B06_log_aggregator`、`B07_audio_normalizer`、`B08_storage_decorator`、`B09_order_fsm`、`B10_concurrent_aggregator` 共 7 个目录下的 `.jni`、`.jn`、`.rs` 文件（共计 21 个新文件）。
 2. **Step 2**：升级 `compiler/jenny-nano/jenny_nano.py`（增强表达式语句与变异测试覆盖），确保全部 10 个模块经 `clang.exe -std=c99 -O1 -Wall` 100% 编译并跑通所有 `@example`。
 3. **Step 3**：运行 `benchmarks/eval/measure_tokens.py`，产出 `B01` ~ `B10` 完整 10 题的 **TCR（Token 压缩比）**、**ECC（上下文节省率）** 与 **v2.0 语法合规检查报告**。
-4. **Step 4**：更新 `docs/log/2026-10-17_stage0_execution_log.md`、`docs/tests/stage0_acceptance_criteria.md` 与 `MEMORY.md`，提交 Git 归档。
+4. **Step 4**：更新 `docs/log/2026-10-17_stage0_execution_log.md`、`docs/tests/archive/stage0_acceptance_criteria.md` 与 `MEMORY.md`，提交 Git 归档。

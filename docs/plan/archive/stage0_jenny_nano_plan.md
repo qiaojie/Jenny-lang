@@ -4,7 +4,7 @@
 > **所属阶段**：Stage 0 (`Jenny-Nano v0.1`)  
 > **状态**：🟢 已完成 (Completed & Verified)  
 > **关联规范**：[`docs/design/演进路线与最小验证集.md`](../design/演进路线与最小验证集.md)  
-> **关联验收标准**：[`docs/tests/stage0_acceptance_criteria.md`](../tests/stage0_acceptance_criteria.md)
+> **关联验收标准**：[`docs/tests/archive/stage0_acceptance_criteria.md`](../tests/stage0_acceptance_criteria.md)
 
 ---
 
@@ -93,7 +93,7 @@ flowchart LR
 
 ### Milestone 4：变异测试（Bug 注入拦截）与验收记录
 - 为 `B01`、`B02`、`B05` 构造对应的 **“契约违背变异体 (Mutants)”**（例如：`RingBuffer::push` 忘记更新 `len`、`HttpParser` 越界切片、`OrderPipeline` 返回负数实付金额）。
-- 运行 `jenny-nano test` 验证编译器能否在 `@example` 阶段 $100\%$ 拦截所有伪造实现，并将实测结果填入 [`docs/tests/stage0_acceptance_criteria.md`](../tests/stage0_acceptance_criteria.md)。
+- 运行 `jenny-nano test` 验证编译器能否在 `@example` 阶段 $100\%$ 拦截所有伪造实现，并将实测结果填入 [`docs/tests/archive/stage0_acceptance_criteria.md`](../tests/stage0_acceptance_criteria.md)。
 
 ---
 

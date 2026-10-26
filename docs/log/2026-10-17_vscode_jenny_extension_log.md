@@ -2,7 +2,7 @@
 
 > **日期**：2026-10-17  
 > **关联计划**：[`docs/plan/vscode_jenny_extension_plan.md`](../plan/vscode_jenny_extension_plan.md)  
-> **关联验收报告**：[`docs/tests/vscode_jenny_extension_report.md`](../tests/vscode_jenny_extension_report.md)
+> **关联验收报告**：[`docs/tests/archive/vscode_jenny_extension_report.md`](../tests/archive/vscode_jenny_extension_report.md)
 
 ---
 

@@ -1,7 +1,7 @@
 // ============================================================================
 // surface_migrate —— 语言表面统一 S4 一次性迁移脚本（旧写法 → 新写法）
 //
-// 依据：docs/plan/surface_unification_s4_plan.md §3。必须在解析器切换之前、以
+// 依据：docs/plan/archive/surface_unification_s4_plan.md §3。必须在解析器切换之前、以
 // tag pre-surface-unification 的旧解析器运行：用旧 AST 的 span 定位位点并替换
 // 原文子串。解析器切换后本脚本不能重跑，仅留档。
 //

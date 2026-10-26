@@ -1,7 +1,7 @@
 # 2026-10-25 语言表面统一 S1：L0 纸面推演
 
-- 计划：[`../plan/surface_unification_migration_plan.md`](../plan/surface_unification_migration_plan.md) §2；Q1–Q4 用户“按建议开始”。
-- 报告：[`../tests/2026-10-25_surface_unification_l0_dry_run.md`](../tests/2026-10-25_surface_unification_l0_dry_run.md)。七项：成立 2、需补规则 4、不成立 1（第 5 项）；🔴 2 / 🟠 4 / 🟡 6。
+- 计划：[`../plan/surface_unification_migration_plan.md`](../plan/archive/surface_unification_migration_plan.md) §2；Q1–Q4 用户“按建议开始”。
+- 报告：[`../tests/2026-10-25_surface_unification_l0_dry_run.md`](../tests/archive/2026-10-25_surface_unification_l0_dry_run.md)。七项：成立 2、需补规则 4、不成立 1（第 5 项）；🔴 2 / 🟠 4 / 🟡 6。
 - 推演方法：逐项对照现行 core/02（σ、φ-Join、LIFO、位置规则、借用绑定）、core/03 §1.1、next/00 §6、next/02 §1.3–§1.4 与 §4、next/05 §2–§6 与附录 A，不只看提案自身。
 - 关键发现的来路：
   - S-1：例外条款只管“捕获源的 Origin”，没管“闭包环境结构体放在哪”——环境是作用域体帧里的临时值，体返回在先、子任务运行在后；

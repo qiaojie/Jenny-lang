@@ -1,7 +1,7 @@
 # Jenny vNext 规范 · 04：Arena（`arena T`：运行期校验胖指针 + 单所有者批量分配域）
 
 > **成熟度**：候选（2026-10-25 第七轮批量裁定、08 号增量推演 0 🔴 后由草案升级；目录不代表成熟度，汇总见[总索引](../README.md) §2）
-> **2026-10-25 第七轮批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/arena_stack_batch_decisions.md)，§0.1 第 27–33 条）：取消单独的控制块，元数据放首块头部，域销毁后只留可复用的 8B 表项；从 arena 对象派生的借用按普通对象运行期借用（next/05 §7）处理，根对象 = 整个域；不带品牌的 `arena T` 逃逸须 `@safe` 申明；附录 B 的阶段 3 条目全部收口（第 1 条随 next/03 回收路线）。**同日第八轮**（§0.1 第 34–38 条）：非平凡 arena 对象创建后只读；平凡对象经 `arena(mut) T` 可写、不可取视图；容器冻结进 arena，取消扩容 / Spill 协议；域级计数只剩读者。**同日第九轮**（§0.1 第 39–42 条）：arena 对象类型须满足 `ArenaStorable`（不需要析构、不含 `gc` 内容），域销毁不执行任何析构，清理链、`gc` 追踪链与复合根整体删除。**第十轮**（§0.1 第 43–44 条）：arena 文本用 `arena str`（24B arena 切片，创建时复制一次，之后子串零拷贝），不采用 `String` `0b11` 共享子串。
+> **2026-10-25 第七轮批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/archive/arena_stack_batch_decisions.md)，§0.1 第 27–33 条）：取消单独的控制块，元数据放首块头部，域销毁后只留可复用的 8B 表项；从 arena 对象派生的借用按普通对象运行期借用（next/05 §7）处理，根对象 = 整个域；不带品牌的 `arena T` 逃逸须 `@safe` 申明；附录 B 的阶段 3 条目全部收口（第 1 条随 next/03 回收路线）。**同日第八轮**（§0.1 第 34–38 条）：非平凡 arena 对象创建后只读；平凡对象经 `arena(mut) T` 可写、不可取视图；容器冻结进 arena，取消扩容 / Spill 协议；域级计数只剩读者。**同日第九轮**（§0.1 第 39–42 条）：arena 对象类型须满足 `ArenaStorable`（不需要析构、不含 `gc` 内容），域销毁不执行任何析构，清理链、`gc` 追踪链与复合根整体删除。**第十轮**（§0.1 第 43–44 条）：arena 文本用 `arena str`（24B arena 切片，创建时复制一次，之后子串零拷贝），不采用 `String` `0b11` 共享子串。
 > **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。本卷是评审与纸面推演对象，不是实现依据。**
 > **验证状态**：**全卷草案**（历史记录；当前成熟度见上行“候选”。2026-10-26 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)重开本卷条目，升现行前须先落地[处置计划](../../../plan/stage_report_review_followup.md) §6 的拍板结论并做全卷复审）——2026-10-23/24 六轮用户拍板：第一轮借用模型重建模、第二轮概念收敛（local 轨蒸发迁至 [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md)、记号定 `arena T`）、第三轮 `arena T` 改为运行期校验 16B 胖指针（离开 `IsView` 家族，自引用结构零标注合法）、**第四轮静态标注作为检查消除的优化通道**（三级溯源标注体系，§4.3–§4.6）、**第五轮 reset 移除与非空拥有字段同寿**（`reset()` API 移除、域唯一死亡触发 = 值析构，§2；宿主活 = arena 活，§4.5）、**第六轮品牌参数与瘦指针拍板落地**（品牌 = token 式类型染色 `BumpArena<'a>` 候选 C 采纳；F-01–F-05 修复；D.9 瘦指针采纳，边界 ABI 恒 16B / 品牌字段 8B，§4.4–§4.6、附录 D；dry-run [`../tests/04_arena_brand_dry_run.md`](../tests/04_arena_brand_dry_run.md)"补规则后可拍板"落地）——见 §0.1。保留机制（三步析构序、`!Send`、托管堆衔接）未动。L2 性能数字一律为**目标值（待实测）**；每章附本节验证状态行。
 > **机制权威出处**：
@@ -12,7 +12,7 @@
 > - 视图公理与 `from` 逃生舱：[`mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md) §3（五条静态封锁公理）、§3.3（签名级 Origin 标注 `-> str from x` deferred 逃生舱）——第四轮 L1 `from` 标注与其同源同族（§4.6）；`E0203` 同域豁免条款的动机已被第三轮吸收，对端标注由主线承载（§6）。
 > **旧卷出处映射**（只读证据存档）：[`archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §5.2 与 [`archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md`](../../archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md) §4.4——"双轨"轨道 1 已蒸发（第二轮），混血建模与否静态立法已被第一轮否弃，静态生命期约束路径已被第三轮降级为优化、第四轮补完标注通道，旧卷仅作机制史证。
 > **回归前置条件**：① ~~next/03 页首三阶段验证通过~~（第九轮起 arena 不含 `gc` 内容，不再依赖 next/03）；② ~~本卷附录 🔬 清单逐项拍板~~（2026-10-25 第七轮完成，余实测项第 5、11 条）；③ core/00 / core/03 对端条文同步修订（2026-10-25 已随第七轮同批修订）。
-> **命名纪律**：记号 `arena T` 保留（命名提案 [`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) P1 局部先行落地，2026-10-24 随提案拍板追认）；标注家族分工已定（第六轮：arena 场景 = 品牌参数 `BumpArena<'a>`，视图场景 = `from`，§4.6）；库类型名 `BumpArena` 不动。
+> **命名纪律**：记号 `arena T` 保留（命名提案 [`../../../plan/naming_unification_proposal.md`](../../../plan/backlog/naming_unification_proposal.md) P1 局部先行落地，2026-10-24 随提案拍板追认）；标注家族分工已定（第六轮：arena 场景 = 品牌参数 `BumpArena<'a>`，视图场景 = `from`，§4.6）；库类型名 `BumpArena` 不动。
 > **第五轮第 18/19 条已拍板**：arena 不可 reset（`reset()` API 移除，域唯一死亡触发 = `BumpArena` 值析构，§2）；非空拥有字段同寿（`BumpArena` 作 struct 非空拥有字段则宿主活 = arena 活，§4.5）。**第六轮第 20–26 条已拍板**：品牌参数提案采纳——token 式类型染色 `BumpArena<'a>`（候选 C，附录 D.10；`<'a>` 为品牌染色位受控例外，struct 级 `<'a>` 维持否决）；F-01–F-05 修复落地（每求值新鲜铸造、写一次三件套、参数品牌声明、kill 点实例化溯源、禁止部分解构）；D.9 品牌瘦指针同批采纳（品牌字段 8B 存储、加载展宽，边界 ABI 恒 16B）——dry-run [`../tests/04_arena_brand_dry_run.md`](../tests/04_arena_brand_dry_run.md)"补规则后可拍板"落地。`recycle` 底层块复用逃逸舱仍为候选（🔬 附录 B 第 21 条）。§4.4–§4.6 已按拍板修订为现行文本。
 > **MVP 边界衔接**：MVP 无 Arena；本卷与 MVP 不一致处以 MVP 裁定为准。
 
@@ -171,9 +171,9 @@ fn compile_unit(src: str) -> i64 ! ParseError {
 } // arena 词法作用域结束：检查借用计数 → gen++ → 三步析构序（§2）
 ```
 
-**API 形态（附录第 4 条，已关闭）**：写作 `new arena(mut a) T { ... }`（[`new` 提案](../../../plan/new_expression_proposal.md) §3.3，2026-10-24 拍板、2026-10-25 S4 落地）：arena 参数只接受命名绑定并显式写 `mut`（分配推进 bump 游标），品牌来自该 `BumpArena` 实例。原候选方法形态 `arena.alloc(T{...})` 仅作史证。
+**API 形态（附录第 4 条，已关闭）**：写作 `new arena(mut a) T { ... }`（[`new` 提案](../../../plan/archive/new_expression_proposal.md) §3.3，2026-10-24 拍板、2026-10-25 S4 落地）：arena 参数只接受命名绑定并显式写 `mut`（分配推进 bump 游标），品牌来自该 `BumpArena` 实例。原候选方法形态 `arena.alloc(T{...})` 仅作史证。
 
-**结果类型与可见性**（2026-10-25 表面统一 S5，[`new` 提案](../../../plan/new_expression_proposal.md) §3.3）：
+**结果类型与可见性**（2026-10-25 表面统一 S5，[`new` 提案](../../../plan/archive/new_expression_proposal.md) §3.3）：
 - `new arena(mut a) V` 的结果类型**只由 `a` 的类型决定**：`a: BumpArena<'a>` → `arena('a) V`；`a: BumpArena` → 16B 胖指针 `arena V`（`V = str` 时为 24B `arena str`，§6.5）。目标位置只做 branded → unbranded 展宽等既有转换，不参与结果类型判定；
 - 品牌来自该 `BumpArena` **实例**（§0.1 第 21 条 F-01：每次求值新鲜铸造；第 23 条：参数 `mut a: BumpArena<'a>` 在调用处实例化），不是本次 `new` 新铸；
 - 品牌化结果**必须标注**：`val x: arena('a) Node = new arena(mut a) Node { kind: 1 }`——`'a` 只出现在 `a` 的声明处，不在本行（声明处类型可见，[next/00 §2.1](./00_syntax_and_control_flow.md)）；不带品牌的 `val x = new arena(mut a) Node { … }`（`a: BumpArena`）可免标注；
@@ -624,7 +624,7 @@ arena 对象不含 `gc` 内容（§6.2），不登记追踪节点、不内嵌复
 | 9 | §3.1 | ~~语义部分已关闭（第七轮第 32 条，§3.4：首块容量 + 可增长、OOM abort）~~；增长策略入实测档。原文：**`BumpArena` 底层块管理细节**（存续）：块链表增长策略、固定容量 vs 可增长、OOM 处置，指向 core/00 附录 B 第 3 条 |
 | 10 | §7 | ~~已关闭（第七轮第 29/32 条，§7）~~ 原文：**跨 `.await` 纤程迁移处置**（存续）：胖指针/`mut arena` 借用与 `E0706` 族条款覆盖关系，指向 core/00 附录 B 第 3 条 |
 | 11 | §8.2 | ~~已关闭（第八轮第 37 条：扩容 / Spill 协议删除）~~ 原文：**Spill 触发判定精确形态**（存续）：尾端判定误 Spill 率与 `is_spilled` 粘性，待原型实测，指向 core/00 附录 B 第 3 条 |
-| 12 | 页首 / §0.1 第 7 条 | ~~**记号更名 `arena T` 批量拍板追认**~~ **已关闭（2026-10-24）**：随命名提案整体拍板追认，指向 [`../../../plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md) |
+| 12 | 页首 / §0.1 第 7 条 | ~~**记号更名 `arena T` 批量拍板追认**~~ **已关闭（2026-10-24）**：随命名提案整体拍板追认，指向 [`../../../plan/naming_unification_proposal.md`](../../../plan/backlog/naming_unification_proposal.md) |
 | 14 | §4.3 | ~~已关闭（第七轮第 32 条：`E0321_BRAND_MISMATCH`，§4.6）~~ 原文：**虚假标注诊断码**（第四轮新增）：定义处/构造点校验失败的 `E` 编号与 fix_recipe 形态（引导删除标注或修正从属关系），指向 core/00 附录 B 第 3 条 |
 | 15 | §4.4 | ~~已关闭（第七轮第 32 条，§4.6）~~ 原文：**泛型/`dyn` 边界处标注传播规则**（第四轮新增）：泛型实例化与 `dyn` 虚调用边界的 `from`/品牌标注是否/如何穿透；不可穿透处的回退语义（留运行期检查，不报警），指向 core/00 附录 B 第 3 条 |
 | 16 | §4.6 | ~~已关闭（第七轮第 28 条：`(idx, gen)`）~~ 原文：**诊断 debug id**（第四轮登记）：控制块 debug id 的生成与确定性编码（禁止裸地址前提下的 arena 逻辑身份）；收窄 panic 联动（第六轮第 26 条 F-09），指向 core/00 附录 B 第 3 条 |

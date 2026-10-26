@@ -524,7 +524,7 @@ static void jn_gc_visit_slot(void** slot_addr) {
 
 **`String` 按位语义保留**：`String` 字段不是托管边（其 RC 堆母串在原生堆），`trace_fn` 不追踪 `String` 内部指针；对象无搬迁，`String` 的 16B 按位语义天然不受 GC 影响。
 
-**错误值不含托管引用**（2026-10-25 改写，[错误载荷提案](../../../plan/error_payload_plain_value_proposal.md)）：错误载荷限定为 `TrivialCopy ∧ Send` 的平凡值（core/04 §2.2），`gc T` 不能作载荷；带 `parent` 的错误经 `heap ErrorNode` 持有的也只是平凡载荷的链，因此错误类型**不满足 `GcTrace`**，无需冒泡词法根、catch 复合根登记或 `trace_fn` 穿透（原“`pub error` 载荷中的 `gc T`”与“parent 链衔接”两段作废；03 推演 F-4 / F-5、附录 B 第 12 条随之作废）。
+**错误值不含托管引用**（2026-10-25 改写，[错误载荷提案](../../../plan/archive/error_payload_plain_value_proposal.md)）：错误载荷限定为 `TrivialCopy ∧ Send` 的平凡值（core/04 §2.2），`gc T` 不能作载荷；带 `parent` 的错误经 `heap ErrorNode` 持有的也只是平凡载荷的链，因此错误类型**不满足 `GcTrace`**，无需冒泡词法根、catch 复合根登记或 `trace_fn` 穿透（原“`pub error` 载荷中的 `gc T`”与“parent 链衔接”两段作废；03 推演 F-4 / F-5、附录 B 第 12 条随之作废）。
 
 **`SlotBuf<gc U>`**（MVP 白盒槽位缓冲）是 `GcTrace` 复合体，按规则 5 遍历占用槽位。
 

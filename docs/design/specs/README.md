@@ -1,6 +1,6 @@
 # Jenny 语言规范总索引
 
-> **定位**：全部现行与候选规范卷的唯一入口（2026-10-25 [规范目录重组](../../plan/spec_layout_reorg_proposal.md)，取代原 `docs/design/mvp/specs/README.md` 与 `docs/design/next/specs/README.md`）。
+> **定位**：全部现行与候选规范卷的唯一入口（2026-10-25 [规范目录重组](../../plan/archive/spec_layout_reorg_proposal.md)，取代原 `docs/design/mvp/specs/README.md` 与 `docs/design/next/specs/README.md`）。
 > **目录不代表成熟度**：`core/`、`surface/`、`next/` 只是卷组名，卷号沿用（“core/02”“next/05”等引用全部有效）。成熟度看各卷页首与 §2；第一版编译器的实现范围看 §3。
 > **方法论**：誊写制——v2.0 全量规范冻结于 [`../archive/v2.0/`](../archive/v2.0/)（只读证据存档），各卷改写处加脚注“原设计／改写理由”。
 > **推演与核查报告**：[`tests/`](./tests/)；缺陷状态的唯一台账：[`tests/defect_ledger.md`](./tests/defect_ledger.md)。

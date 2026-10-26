@@ -1,6 +1,6 @@
 # vNext 纸面推演 · 10：arena 对象不需要析构增量推演（2026-10-25）
 
-> **推演对象**：next/04 第九轮（§0.1 第 39–42 条）：`ArenaStorable(T) = ¬NeedsDrop(T) ∧ ¬GcTrace(T)`、域销毁不执行析构、arena 与 gc 解耦；next/03 §3.2 第 3 类宿主移除。裁定记录见 [arena 与 `new stack` 批量裁定单](../../../plan/arena_stack_batch_decisions.md) §6。
+> **推演对象**：next/04 第九轮（§0.1 第 39–42 条）：`ArenaStorable(T) = ¬NeedsDrop(T) ∧ ¬GcTrace(T)`、域销毁不执行析构、arena 与 gc 解耦；next/03 §3.2 第 3 类宿主移除。裁定记录见 [arena 与 `new stack` 批量裁定单](../../../plan/archive/arena_stack_batch_decisions.md) §6。
 > **方法**：只推演改动部分；重点核对删除清理链与复合根后，是否有原先依赖它们的路径失去承接，以及 `ArenaStorable` 的结构归纳是否覆盖全部类型构造。
 > **结论**：12 个场景全部有确定结论；发现 1 项（D-1 🟡，已修入 §6.2 判定）。0 🔴。
 

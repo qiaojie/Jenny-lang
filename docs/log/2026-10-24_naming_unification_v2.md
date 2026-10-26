@@ -1,6 +1,6 @@
 # 开发日志 2026-10-24：类型记号统一提案 v2 修订
 
-> 文档：[`../plan/naming_unification_proposal.md`](../plan/naming_unification_proposal.md)
+> 文档：[`../plan/naming_unification_proposal.md`](../plan/backlog/naming_unification_proposal.md)
 > 状态：修订稿待拍板；未改动现行规范、seed_10 或编译器。
 
 ## 修订原因

@@ -2,7 +2,7 @@
 
 > **日期**：2026-10-17
 > **关联计划**：[`docs/plan/stage2_jenny_mem_plan.md`](../plan/stage2_jenny_mem_plan.md)
-> **关联验收报告**：[`docs/tests/stage2_acceptance_criteria.md`](../tests/stage2_acceptance_criteria.md)
+> **关联验收报告**：[`docs/tests/archive/stage2_acceptance_criteria.md`](../tests/archive/stage2_acceptance_criteria.md)
 
 ---
 

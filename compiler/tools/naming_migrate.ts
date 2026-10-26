@@ -1,7 +1,7 @@
 // ============================================================================
 // naming_migrate —— 命名统一 N2 一次性迁移脚本（旧拼写 → 新拼写）
 //
-// 依据：docs/plan/naming_n2_migration_plan.md §4。必须在解析器切换之前、
+// 依据：docs/plan/archive/naming_n2_migration_plan.md §4。必须在解析器切换之前、
 // 以 tag pre-naming-unification 的旧解析器运行：用旧 AST 的 span 定位位点，
 // 按新拼写打印器替换原文子串。解析器切换后本脚本不能重跑，仅留档。
 //

@@ -1,7 +1,7 @@
 // ============================================================================
 // surface_terms —— 表面语义项导出（语言表面统一 S3 基线 / S4 差分）
 //
-// 依据：docs/plan/surface_unification_migration_plan.md §4。把迁移面上的位点投影
+// 依据：docs/plan/archive/surface_unification_migration_plan.md §4。把迁移面上的位点投影
 // 为与拼写无关的语义项，分五条流 + 文件级 ABI 串：
 //   type  最外层类型表达式（沿用 N1 typeTerm，路径段一律以 `.` 连接）
 //   path  模块 / 导入声明、`::` 路径、点分链、记录字面量头、模式变体

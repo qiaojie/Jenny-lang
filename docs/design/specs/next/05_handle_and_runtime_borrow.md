@@ -4,14 +4,14 @@
 > **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。**
 > **验证状态**：**全卷草案**（历史记录；当前成熟度见上行“候选”。2026-10-26 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)重开本卷条目，升现行前须先落地[处置计划](../../../plan/stage_report_review_followup.md) §6 的拍板结论并做全卷复审）——本卷是**评审与纸面推演对象，不是实现依据**。已落锤裁定（标注 ✅ 落锤）忠实固化自权威方案文本；推演报告中的全部"建议/修复建议"一律标 **`【待拍板】`**（🔬），本卷不发明任何新语义；L2 性能措辞一律为**目标值（待实测）**；每章附本节验证状态行。
 > **2026-10-24 用户拍板**：`handle T` 内建空值与观测规范化（C15）——空值与失效值对用户不可区分，观测发现 gen 失效时当前槽位规范化为 null；运行时内部写回不向用户暴露 `unsafe`、不要求 `get(mut self)`。本条取代原“恒非空”与 `handle? T` 空位候选，实施计划见 [`../../../plan/archive/handle_observation_collapse_plan.md`](../../../plan/archive/handle_observation_collapse_plan.md)。
-> **权威方案来源（已落锤部分写死）**：[`docs/plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §7（`handle T`，含 §7.1 借用锁机制，下称"方案 §7"）与 §8（运行期借用 fallback，含 §8.1–§8.6，下称"方案 §8"）——2026-10-22 评估完毕、已落锤 vNext。
+> **权威方案来源（已落锤部分写死）**：[`docs/plan/archive/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §7（`handle T`，含 §7.1 借用锁机制，下称"方案 §7"）与 §8（运行期借用 fallback，含 §8.1–§8.6，下称"方案 §8"）——2026-10-22 评估完毕、已落锤 vNext。
 > **推演出处**（建议部分已于 2026-10-25 拍板）：[`docs/design/specs/tests/04_handle_runtime_borrow_dry_run.md`](../tests/04_handle_runtime_borrow_dry_run.md)（下称"04 推演"；结论：有条件通过，0 🔴 / 4 🟠 / 7 🟡）。
 > **内存模型定位来源**：[`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) §6（动态借用轨道五条定位）、§2.3（静态/动态边界）、§3.2（表示矩阵 Handle/BorrowGuard 行）、附录 B 第 4 条（对象元信息三通道）与第 8 条（Handle 裁定点待拍板登记）。
 > **旧卷先例（只读证据，非选材）**：旧 `JnGcHandlePool` 被拒的记录见 [`archive/v2.0/specs/16_immix_gc_and_managed_heap_architecture.md`](../../archive/v2.0/specs/16_immix_gc_and_managed_heap_architecture.md) 与 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md) §0.1（放弃句柄/裸指针双表示）；`handle T` 是用户显式选择的独立类型，与旧"普遍表示"问题无关（方案 §7）。
-> **2026-10-25 批量裁定**（[handle 批量裁定单](../../../plan/handle_batch_decisions.md)）：附录 A 全部拍板；池结构改为**每域一张统一句柄表**（方案二，用户提出）；handle 通道的失败改为**返回 `HandleError`**（用户提出），普通对象通道的隐式冲突仍为 abort；普通对象 guard 可经 `return` / 容器 / 闭包 / `.await` 逃逸，冲突由根对象的操作在运行期检查（H-3）；堆对象侧计数载体 (a) / (b) 并列为实现候选，源码层不要求类型标记。
+> **2026-10-25 批量裁定**（[handle 批量裁定单](../../../plan/archive/handle_batch_decisions.md)）：附录 A 全部拍板；池结构改为**每域一张统一句柄表**（方案二，用户提出）；handle 通道的失败改为**返回 `HandleError`**（用户提出），普通对象通道的隐式冲突仍为 abort；普通对象 guard 可经 `return` / 容器 / 闭包 / `.await` 逃逸，冲突由根对象的操作在运行期检查（H-3）；堆对象侧计数载体 (a) / (b) 并列为实现候选，源码层不要求类型标记。
 > **回归前置条件**：① ~~附录 A 全部 🔬 项拍板~~（2026-10-25 已完成）；② 拍板结论回填 [`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) §6 与附录 B 第 8 条；③ 持证据回写 `mvp/specs/` 定稿。本卷在此之前仅为评审与推演对象。
 > **MVP 边界衔接**：MVP 无 `handle T`/`borrow T`；本卷引用 MVP 公理层条文（σ 状态机、级联析构、特征四分法）而不复制，凡冲突以 MVP 裁定为准。
-> **记号约定**：命名统一提案（[`docs/plan/naming_unification_proposal.md`](../../../plan/naming_unification_proposal.md)）已于 2026-10-24 拍板并完成 N2 迁移：本卷记号为 `heap T`、`gc T`、`handle T`、`borrow T` / `borrow(mut) T`（旧写法 `*T` / `^T` / `Handle<T>` / `BorrowGuard<T>` / `MutBorrowGuard<T>` 仅见于历史记录）。
+> **记号约定**：命名统一提案（[`docs/plan/backlog/naming_unification_proposal.md`](../../../plan/backlog/naming_unification_proposal.md)）已于 2026-10-24 拍板并完成 N2 迁移：本卷记号为 `heap T`、`gc T`、`handle T`、`borrow T` / `borrow(mut) T`（旧写法 `*T` / `^T` / `Handle<T>` / `BorrowGuard<T>` / `MutBorrowGuard<T>` 仅见于历史记录）。
 
 ---
 
@@ -45,7 +45,7 @@
 
 ### 0.2 待拍板裁定
 
-附录 A 全部条目已于 2026-10-25 拍板（[handle 批量裁定单](../../../plan/handle_batch_decisions.md)），附录 A 改为拍板记录。
+附录 A 全部条目已于 2026-10-25 拍板（[handle 批量裁定单](../../../plan/archive/handle_batch_decisions.md)），附录 A 改为拍板记录。
 
 ### 0.3 与 core/00 §6 五条定位的对应
 
@@ -94,7 +94,7 @@ core/00 §6 确立的动态借用轨道五条定位（Handle 语义、guard 首�
 
 ## 2. 句柄表与 `new handle` / `invalidate` / `get` / `get_mut` 语义（L0）
 
-> **本节验证状态**：2026-10-25 按[批量裁定单](../../../plan/handle_batch_decisions.md) §1.2（方案二）与 §1.3（失败返回错误）改写；增量推演见 [07 号](../tests/07_handle_decisions_delta_dry_run.md)。
+> **本节验证状态**：2026-10-25 按[批量裁定单](../../../plan/archive/handle_batch_decisions.md) §1.2（方案二）与 §1.3（失败返回错误）改写；增量推演见 [07 号](../tests/07_handle_decisions_delta_dry_run.md)。
 
 ### 2.1 句柄表：每域一张，表项间接指向对象（C16）
 
@@ -382,7 +382,7 @@ static SESSION: handle Session = null   // 拒：全局 static 仅允许常量�
 
 ## 附录 A：拍板记录（2026-10-25，原待拍板清单）
 
-> 全部条目于 2026-10-25 按 [handle 批量裁定单](../../../plan/handle_batch_decisions.md) 拍板；落点为本卷正文。原 A-6 由 2026-10-24 C15 解决。
+> 全部条目于 2026-10-25 按 [handle 批量裁定单](../../../plan/archive/handle_batch_decisions.md) 拍板；落点为本卷正文。原 A-6 由 2026-10-24 C15 解决。
 
 | # | 事项 | 结论 | 落点 |
 | :- | :--- | :--- | :--- |
@@ -407,4 +407,4 @@ static SESSION: handle Session = null   // 拒：全局 static 仅允许常量�
 
 - 上游公理层（引用不复制）：[`../../mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md)（§2.3 静态/动态边界、§3.2 表示矩阵、§6 五条定位、附录 B 第 4/8 条）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（σ 状态机、易主公理、φ-join、LIFO 级联析构）、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（`catch`/`?` 出口析构、Tier-1 载荷、`uncheck` 围栏）。
 - 平级 vNext 卷：[`./00_syntax_and_control_flow.md`](./00_syntax_and_control_flow.md)（关键字表、`dyn` 占用）、[`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md)（`Send`/`Sync`、`E0704`、static 分流、`DeterministicSim`）、[`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)（`JnGcHeapDomain`、weak 侧表 ABA、`GcTrace` 白盒清单）。
-- 方案与推演：[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/mvp_spec_remediation_plan.md) §7/§8（权威落锤文本）、[`../tests/04_handle_runtime_borrow_dry_run.md`](../tests/04_handle_runtime_borrow_dry_run.md)（纸面推演，全部建议待拍板）。
+- 方案与推演：[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §7/§8（权威落锤文本）、[`../tests/04_handle_runtime_borrow_dry_run.md`](../tests/04_handle_runtime_borrow_dry_run.md)（纸面推演，全部建议待拍板）。
