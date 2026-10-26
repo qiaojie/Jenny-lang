@@ -113,6 +113,7 @@ $$\text{root\_rc}(obj) \equiv \#\{\,obj\text{ 的存活词法强绑定}\,\} \qua
 4. **永生短路**：`@tls static` 直接根置 `root_rc = JN_GC_RC_IMMORTAL`，`retain`/`release` 对 `root_rc >= JN_GC_RC_IMMORTAL` 对称短路返回，绝不发生计数漂移（机制同旧设计，仅存储位置随迁）。
 5. **`root_rc == 0` ≠ 死亡**：仅表示"无词法根直接持有"；对象仍可能被堆内父槽位（`HEAP_UNIQUE`/`HEAP_SHARED`）持有而存活。`root_rc` 只服务**确定性快路径释放**（§4.3），**正确性兜底永远由影子帧 + GC 追踪承担**——即使 `root_rc` 快路径不触发，对象也只会推迟到 GC 回收，绝不泄漏、绝不提前释放。
 6. **死槽置 NULL 时机前提**：编译器对影子槽的死槽优化（提前置 NULL）**不得早于词法最后一次使用**，此规则已在 [`mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §2.2 裁定，是本卷影子帧正确性的 MVP 侧前提。
+7. **计数饱和**（2026-10-26，abort 盘点 P2）：`root_rc` 达到位宽上限后饱和，之后增减都不再改变计数，对象按“有根”对待、不再当场释放，记录轻微级诊断事件 `REFCOUNT_SATURATED`（core/04 §7）；不回绕，因此不会在仍有根时被释放。
 
 ### 2.3 Immix 块/行拓扑与 LOS（非移动）
 

@@ -38,7 +38,7 @@
 - **`requires <cond> [else E.Variant]`**：前置条件；返回类型为 `T ! E` 时可写 `else` 自动映射——编译器在函数入口织入 `if !(cond) { raise E.Variant }`，实现体免写参数校验样板；
 - **`ensures <cond>`**：正常返回时的后置承诺；内建 `result`（返回值）与 `old(expr)`（入前快照，供 `mut` 方法）；
 - **`invariant <cond>`**：`struct` 内声明，构造完成时与任何 `pub fn` 调用前后恒成立；
-- **MVP 验证方式（两阶段迭代裁定）**：契约在 Debug 构建织入**运行期断言**（违例 trap 并输出结构化诊断，供 AI Heal 闭环）；编译期仅做朴素静态求证（区间代数），证不了不报错；Release 构建可关闭运行期断言（性能层，L2 实测）。
+- **MVP 验证方式（两阶段迭代裁定）**：契约在 Debug 构建织入**运行期断言**（违例为可恢复级故障 `CONTRACT_VIOLATION`，core/04 §7，输出结构化诊断，供 AI Heal 闭环）；编译期仅做朴素静态求证（区间代数），证不了不报错；Release 构建可关闭运行期断言（性能层，L2 实测）。
 
 ## 4. 包管理与能力授予边界
 

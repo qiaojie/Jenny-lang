@@ -54,7 +54,7 @@ fn process_request(req: Request) -> Response ! ProcessError {
 1. **形态**：`new` 表达式的 `stack` 类型头（编译器内建，非库函数）；元素类型 `T`、元素数 `n: i64`、填充值 `v`；结果为 `[]T`（16B `{ptr, len}` 栈视图，`IsView` 为真）；
 2. **Origin**：$\text{Origin}(\texttt{new stack [n]T}\{\dots\}) = \{\texttt{LocalFrame}\}$——与帧内任何临时对象同源同律，core/03 全部视图公理直接适用；
 3. **前置条件**：`n >= 0`；单次分配 `n × size(T)` 不得超过可配置的单次分配上限（安全阀，数值入项目配置；防止 `n` 来自外部输入时一次吃满内存）；
-4. **容量与失败**（2026-10-25 用户裁定，附录第 3 条关闭）：**切片不可扩容**——结果 `[]T` 定长，需要变长用堆上 `Vec` 或 arena 内 `Vec`（next/04 §8.2）；**帧栈本身可扩容**（§3.1）。失败只有两种：内存耗尽、`n < 0` 或超过单次分配上限，均为 abort 级 panic，与 OOM 同类（`STACK_ALLOC_FAILED`）；不设签名错误通道。
+4. **容量与失败**（2026-10-25 用户裁定，附录第 3 条关闭）：**切片不可扩容**——结果 `[]T` 定长，需要变长用堆上 `Vec` 或 arena 内 `Vec`（next/04 §8.2）；**帧栈本身可扩容**（§3.1）。失败只有两种，按 core/04 §7 分级（2026-10-26，abort 盘点 P5）：内存耗尽为致命级 `OUT_OF_MEMORY`；`n < 0` 或超过单次分配上限是实参错误，为可恢复级 `STACK_ALLOC_BAD_LENGTH`，静态能证明 `0 <= n <=` 上限时省去检查。不设签名错误通道。原名 `STACK_ALLOC_FAILED` 退役。
 5. **元素与填充**（2026-10-25 表面统一 S5，[`new` 提案](../../../plan/archive/new_expression_proposal.md) §4.1；附录第 3 条后半、第 4 条关闭）：
    - 唯一合法操作数是 `[n]T { fill: v }`，填充值 `v` **必写**，按位复制到每个元素；结果 `[]T`（切片视图，不是 `[n]T`）；
    - 元素限定 **`TrivialCopy(T) ∧ ¬IsView(T)`**：元素不得需要析构，也不得是视图或含视图的聚合。理由：视图元素按位复制后结果 Origin 只写 `{LocalFrame}` 会丢失 `fill` 的视图源，`drop s` 后仍可经元素访问已释放的 `s`（UAF）；scratch 缓冲用不到视图元素；

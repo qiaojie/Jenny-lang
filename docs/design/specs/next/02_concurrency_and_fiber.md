@@ -436,6 +436,7 @@ pub fn demo_atomic() -> i64 {
 
 - `drop s`（`s: shared(mode) T`）：`strong_rc--`；归零时析构 `T`，`strong_rc` 与 `weak_rc` 皆归零才释放整块；
 - `drop w`（`w: shared(mode, weak) T`）：`weak_rc--`（弱共享引用持有计数，是 `SharedValue`）；与之相对，`gc(weak) T` 是 `TrivialCopy`、靠侧表代际号不计数，对它写 `drop` 报 `E0221`；
+- **计数饱和**（2026-10-26，abort 盘点 P2）：`strong_rc` / `weak_rc` 进入饱和区后饱和（原子增减，饱和区留出余量防并发越界，同 core/01 §3.2），之后增减都不再改变计数，整块不再释放，记录轻微级诊断事件 `REFCOUNT_SATURATED`（core/04 §7）；不回绕，因此不会提前析构或释放；
 - 规则本体见 [core/02 §3.4](../core/02_ownership_and_borrowing.md)。
 
 ### 6.5 `shared(mode, weak) T`：降级与升级（2026-10-24 回填，L1）

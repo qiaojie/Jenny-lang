@@ -380,6 +380,20 @@ res catch err {
 - **MVP**：只有根域，没有隔离单元，可恢复故障一律按致命处置（终止进程）；轻微故障照常只记录；
 - **vNext**：隔离单元（有堆域的上下文、WorkStealing 任务）、拆除顺序、对外结果（等待端、锁中毒、监督策略）由[故障隔离提案](../../../plan/fault_containment_proposal.md) §3–§4 定义，**待拍板**；拍板落地前，可恢复故障在两种配置下都终止进程。因此各卷现有的“abort 级 panic”表述在落地前仍然准确，落地后改为“可恢复级故障”。
 
+### 7.5 语言内建的故障名（2026-10-26）
+
+| 故障名 | 级别 | 触发 | 定义处 |
+| :--- | :-: | :--- | :--- |
+| `INTEGER_OVERFLOW` | 可恢复 | 整数溢出、`MIN / -1`、移位量越界 | core/01 §1.3 |
+| `DIVIDE_BY_ZERO` | 可恢复 | 整数除数为 0 | core/01 §1.3 |
+| `INDEX_OUT_OF_BOUNDS` | 可恢复 | 下标或切片越界 | core/01 §2 |
+| `CONTRACT_VIOLATION` | 可恢复 | `requires`（无 `else`）/ `ensures` / `invariant` 违例 | surface/02 §2 |
+| `OUT_OF_MEMORY` | 致命 | 堆、arena、帧栈分配失败（分配器进程共享；暂定，原型实测后再议） | surface/03 §1.1 |
+| `STACK_OVERFLOW` | 致命 | 调用栈溢出（深递归、析构链；暂定，恢复依赖平台信号处理） | 本节 |
+| `REFCOUNT_SATURATED` | 轻微 | 引用计数饱和，对象不再释放 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 7 条 |
+
+全部故障名的唯一登记处是 [next/08 §4](../next/08_diagnostics_registry.md)。
+
 ## 附录 A：本卷已裁定取舍（冻结依据）
 
 | 裁决 | 结论 | 回撤条件 |

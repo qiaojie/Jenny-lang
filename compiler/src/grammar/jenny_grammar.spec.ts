@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: f45321657cfe）
+// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: e9015a2ea5a4）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -101,7 +101,7 @@ export const OPERATOR_LEVELS: readonly OperatorLevel[] = [
     level: 3,
     category: "乘除模",
     associativity: "left" as Associativity,
-    note: "整数溢出 Debug 下 Trap",
+    note: "整数溢出、除零为故障，开发与发布构建一致（core/01 §1.3）",
     operators: [{ token: "*", deferred: false }, { token: "/", deferred: false }, { token: "%", deferred: false }],
   },
   {

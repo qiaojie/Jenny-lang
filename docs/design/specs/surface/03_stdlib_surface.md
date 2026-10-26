@@ -24,7 +24,7 @@ val q: heap Packet = new heap own p0           // 操作数为变量：p0 须为
 - 形态 `new <类型头> <值>`，类型头与类型标注同形（[next/00 §3.3](../next/00_syntax_and_control_flow.md)）；MVP 只有 `heap` 类型头，`gc` / `shared` / `handle` / `arena` / `stack` 与 `new(...)` 选项为 deferred（`E0109`）。`heap` 表示分配在原生堆（底层 `jn_alloc_box(sizeof(T))` + 初始化）；
 - 操作数规则见 core/02 §2.2.1：`TrivialCopy` 复制，其余为临时值或显式 `own`，不隐式 retain；`new heap own p` 且 `p: heap T` 报 `E0306`；
 - 声明处类型可见（next/00 §2.1）：操作数是名义构造（记录字面量、类型构造、数组构造）时声明可免标注，否则须标注；`new heap 42` 不合法——裸字面量不是名义构造，`heap` 也不为字面量提供类型；
-- 字段缺省值规则与栈结构体字面量一致（core/01 §4）；`UniqueMove` 字段必须显式 `own` 传入（core/02 §3.1.4 F6 规则），非空 `heap T` 字段无合法默认值；分配失败属宿主级事件（MVP：直接 trap，OOM 错误化 deferred）；
+- 字段缺省值规则与栈结构体字面量一致（core/01 §4）；`UniqueMove` 字段必须显式 `own` 传入（core/02 §3.1.4 F6 规则），非空 `heap T` 字段无合法默认值；分配失败为致命级故障 `OUT_OF_MEMORY`（core/04 §7；OOM 错误化 deferred）；
 - **创建即唯一所有者**：此后生命周期完全服从 core/02 状态机——借用/`mut`/`own`、作用域出口"析构 pointee + 释放堆壳"（core/02 §2.5/§3.2）、`drop p` 提前销毁；
 - `heap` 的直接内层不能是另一个引用构造器（`heap heap T` 报 `E0304`，core/01 §6 第 6 条）。
 

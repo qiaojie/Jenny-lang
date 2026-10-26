@@ -1,6 +1,7 @@
 # Jenny vNext 规范 · 04：Arena（`arena T`：运行期校验胖指针 + 单所有者批量分配域）
 
 > **成熟度**：候选（2026-10-25 第七轮批量裁定、08 号增量推演 0 🔴 后由草案升级；目录不代表成熟度，汇总见[总索引](../README.md) §2）
+> **2026-10-26 第十一轮（[abort 盘点](../../../plan/abort_inventory_and_alternatives.md) Q1、Q8、Q9，用户“按建议落地”）**：`arena T` 改为可空、可能失效的引用，访问前须 `get()` / `get_opt()` 显式检查，静态可证存活且非空时可直接访问（§4.1）；域销毁遇存活读者时延迟释放块，`ARENA_BORROW_VIOLATION` 与 `ARENA_STALE_ACCESS` 退役（§2）；品牌收窄静态证明不了时须显式 `narrow_to()`（附录 D.9）。
 > **2026-10-25 第七轮批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/archive/arena_stack_batch_decisions.md)，§0.1 第 27–33 条）：取消单独的控制块，元数据放首块头部，域销毁后只留可复用的 8B 表项；从 arena 对象派生的借用按普通对象运行期借用（next/05 §7）处理，根对象 = 整个域；不带品牌的 `arena T` 逃逸须 `@safe` 申明；附录 B 的阶段 3 条目全部收口（第 1 条随 next/03 回收路线）。**同日第八轮**（§0.1 第 34–38 条）：非平凡 arena 对象创建后只读；平凡对象经 `arena(mut) T` 可写、不可取视图；容器冻结进 arena，取消扩容 / Spill 协议；域级计数只剩读者。**同日第九轮**（§0.1 第 39–42 条）：arena 对象类型须满足 `ArenaStorable`（不需要析构、不含 `gc` 内容），域销毁不执行任何析构，清理链、`gc` 追踪链与复合根整体删除。**第十轮**（§0.1 第 43–44 条）：arena 文本用 `arena str`（24B arena 切片，创建时复制一次，之后子串零拷贝），不采用 `String` `0b11` 共享子串。
 > **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。本卷是评审与纸面推演对象，不是实现依据。**
 > **验证状态**：**全卷草案**（历史记录；当前成熟度见上行“候选”。2026-10-26 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)重开本卷条目，升现行前须先落地[处置计划](../../../plan/stage_report_review_followup.md) §6 的拍板结论并做全卷复审）——2026-10-23/24 六轮用户拍板：第一轮借用模型重建模、第二轮概念收敛（local 轨蒸发迁至 [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md)、记号定 `arena T`）、第三轮 `arena T` 改为运行期校验 16B 胖指针（离开 `IsView` 家族，自引用结构零标注合法）、**第四轮静态标注作为检查消除的优化通道**（三级溯源标注体系，§4.3–§4.6）、**第五轮 reset 移除与非空拥有字段同寿**（`reset()` API 移除、域唯一死亡触发 = 值析构，§2；宿主活 = arena 活，§4.5）、**第六轮品牌参数与瘦指针拍板落地**（品牌 = token 式类型染色 `BumpArena<'a>` 候选 C 采纳；F-01–F-05 修复；D.9 瘦指针采纳，边界 ABI 恒 16B / 品牌字段 8B，§4.4–§4.6、附录 D；dry-run [`../tests/04_arena_brand_dry_run.md`](../tests/04_arena_brand_dry_run.md)"补规则后可拍板"落地）——见 §0.1。保留机制（三步析构序、`!Send`、托管堆衔接）未动。L2 性能数字一律为**目标值（待实测）**；每章附本节验证状态行。
@@ -73,11 +74,11 @@
 
 **第七轮：批量裁定（七条，2026-10-25，[裁定单](../../../plan/arena_stack_batch_decisions.md）；增量推演 [08 号](../tests/08_arena_stack_decisions_delta_dry_run.md)）**
 
-27. **AR-1 派生借用 = 普通对象运行期借用的特例，根对象 = 整个域**：从 arena 对象派生的借用（视图、借用绑定、借用实参）在存活区间内持有域级读计数，`mut` 借用持写计数；`BumpArena` 析构先检查计数，不为 0 则 abort（`ARENA_BORROW_VIOLATION`）；词法可判者报 `E0202`；无需 `rcheck` 围栏（`arena T` 类型即声明）、无可逃逸 guard；经参数直通返回的视图由调用方接手计数（§4.2）。
+27. **AR-1 派生借用 = 普通对象运行期借用的特例，根对象 = 整个域**（销毁冲突的 abort 已由第十一轮第 45 条改为延迟释放）：从 arena 对象派生的借用（视图、借用绑定、借用实参）在存活区间内持有域级读计数，`mut` 借用持写计数；`BumpArena` 析构先检查计数，不为 0 则 abort（`ARENA_BORROW_VIOLATION`）；词法可判者报 `E0202`；无需 `rcheck` 围栏（`arena T` 类型即声明）、无可逃逸 guard；经参数直通返回的视图由调用方接手计数（§4.2）。
 28. **AR-2 取消单独的控制块**：bump 状态、清理链、`gc` 追踪链、内嵌复合根放 arena 首块头部；每个执行载体一张 arena 表，表项 `{gen: u32, borrow: u32}`；`arena T` = 16B `{ idx: u32, gen: u32, obj }`，存活校验 `table[idx].gen == gen`；域销毁后只留表项、进 freelist 复用；**gen 饱和即退役**，回绕不可能发生（§1.2、§3）。
 29. **AR-3 arena 表挂执行载体**：`ThreadPinned` / `StrandSerial` 挂堆域（随 Strand 迁移），`WorkStealing` 每个 worker 一张；不拦截 `WorkStealing` 任务内创建 arena（§7）。
 30. **不带品牌的 `arena T` 逃逸须 `@safe` 申明**：`return`、存入比当前函数长寿的位置、被会逃逸的闭包捕获即默认警告，`@safe("…")` 消警（next/05 §5.2 同一协议）；带品牌的指针无法逃出品牌作用域，展宽为不带品牌即逃逸点；域所有者为局部且在出口必然销毁时，返回或外存其产物报 `E0322`（§4.7）。
-31. **失败面维持 abort，panic 名登记**：解引用已销毁的域 `ARENA_STALE_ACCESS`，借用冲突（含第 27 条销毁检查）`ARENA_BORROW_VIOLATION`；arena 访问都是隐式解引用，没有错误返回的位置（与 handle 通道 `get()` 返回 `HandleError` 不同）。
+31. **失败面维持 abort，panic 名登记**（**第十一轮第 45、46 条作废**：失效改为 `get()` 返回错误，销毁冲突改为延迟释放）：解引用已销毁的域 `ARENA_STALE_ACCESS`，借用冲突（含第 27 条销毁检查）`ARENA_BORROW_VIOLATION`；arena 访问都是隐式解引用，没有错误返回的位置（与 handle 通道 `get()` 返回 `HandleError` 不同）。
 32. **附录 B 收口**：第 2、7、10、20 条关闭；第 6 条维持域级粒度并写全计数区间；第 9 条首块容量 + 可增长、OOM abort；第 14 条登记 `E0321`；第 15 条泛型实参携带品牌、擦除为 `dyn` 时展宽；第 16 条 debug id = `(idx, gen)`；第 21 条不加 `recycle` API；第 1 条随 next/03 附录 C 回收路线收口。
 33. **错误载荷不能含 `arena T`**：`arena T` 为 16B，超出错误载荷 ≤ 8B 平凡值上限（core/04 §2.2，2026-10-25），由 `E0217` 拦截（§6.1 更正）。
 
@@ -100,6 +101,12 @@
 
 43. **`arena str`：arena 内的字符串**（§6.5）：`arena str` / `arena('a) str` 为 24B `{ idx: u32, gen: u32, ptr, len }`，`TrivialCopy`、`ArenaStorable`、不是视图（有效性由代际号校验，与 `arena T` 同）；`new arena(mut a) str { s }` 把 `s`（`str` / `literal` / `String`）的字节复制进 arena 一次；`s[i..j]` 产出同域的 `arena str`，**零拷贝、O(1)**；读取时解引用为 `str` 视图，按 §4.2 持读者计数（静态可证所有者存活时消除）；只读，`arena(mut) str` 报 `E0323`；品牌字段存储为 16B `{ ptr, len }`（`(idx, gen)` 由宿主给出，同附录 D.9）。
 44. **不采用 `String` `0b11` 共享子串**：`String` 是可自由复制、可跨线程（`Send`）的拥有型值；指向 arena 内存的 `String` 一旦被复制出 arena 对象就会比域长寿，要么对域计数（`String` 的释放要触及 arena 表，析构不再平凡，与第 39 条冲突，且 arena 为 `!Send`），要么复制出 arena 时深拷贝（复制语义随内部状态变化）；`0b11` 本身也是 core/01 附录 A 登记的高复杂度区，再加 arena 变体即第五种 `String` 状态（AGENTS.md §4 第 3 条 R-B）。`arena str` 承接全部需求：创建时复制一次，之后共享与取子串零成本。
+
+**第十一轮：去掉 arena 的 abort（三条，2026-10-26，用户裁定；[abort 盘点提案](../../../plan/abort_inventory_and_alternatives.md) P1、R8、R10；增量推演 [16 号](../tests/16_abort_inventory_delta_dry_run.md)）**
+
+45. **域延迟释放**（P1）：`BumpArena` 析构时读者计数非零不再 abort——`gen++` 照常，块延迟到最后一个读者释放计数时再释放（§2）；`ARENA_BORROW_VIOLATION` 退役。依据：第九轮起域销毁不运行用户代码，推迟释放块在语义上不可观察；派生借用受视图公理约束，推迟时长有词法上界。
+46. **`arena T` 可空，访问前显式检查**（R8，用户提出）：`arena T` 是可空、可能失效的引用；`x.get()` / `x.get_opt()` / `x.get_mut()` 检查后得到借用绑定，失败返回 `ArenaError.Invalid`；编译器能证明存活且非空时允许直接访问，证明不了报 `E0329`（§4.1）；`ARENA_STALE_ACCESS` 退役，第 31 条的“失效 abort”作废。
+47. **品牌收窄显式化**（R10，用户提出）：存入品牌字段时品牌静态匹配仍隐式收窄；证明不了时须写 `x.narrow_to(host)?`，失配返回 `ArenaError.BrandMismatch`，不写报 `E0330`（附录 D.9）。
 
 ### 0.2 保留不动的已核验机制（六轮裁定均不触及）
 
@@ -187,13 +194,13 @@ fn compile_unit(src: str) -> i64 ! ParseError {
 
 **域销毁（Domain Destruction）**是 arena 域唯一的死亡触发（第五轮第 18 条）：`BumpArena` 值析构——词法作用域出口织入 `BumpArena_drop(&arena)`、显式 `drop arena`（语句，= 提前执行出口动作，[core/02 §3.4](../core/02_ownership_and_borrowing.md)）、或 `own` 移交终点（字段覆写/变量重绑定即旧值析构）。**`reset()` API 已从规范移除**——移除后 arena 生命期 = 其所有者生命期（词法可知），类型推导/消除分析大幅简化。
 
-**销毁前提（第七轮第 27/28 条）**：不需要静态独占访问；销毁先检查表项借用计数（派生借用仍存活即 abort，§4.2），再 `gen++` 使全部残存胖指针失效（逻辑失效即时），此后经胖指针的解引用 abort（`ARENA_STALE_ACCESS`，§4.1）。
+**销毁前提**（第七轮第 27/28 条，第十一轮第 45 条改写）：不需要静态独占访问；`gen++` 使全部残存胖指针失效（逻辑失效即时），此后对它们的 `get()` 得 `ArenaError.Invalid`（§4.1）。
 
-**销毁序**（第九轮第 40 条）：
+**销毁序**（第九轮第 40 条，第十一轮第 45 条改写）：
 
-1. **检查**：表项读者计数 ≠ 0 → abort（`ARENA_BORROW_VIOLATION`）；词法可判的情形已在编译期以 `E0202` 拒绝；
-2. **逻辑失效**：表项 `gen++`（1 条写指令，O(1)）；gen 到上限的表项标记退役、不进 freelist（§3.2）；
-3. **释放全部底层块**（含首块，元数据随之消失）；表项未退役则进 freelist。O(块数)，无逐对象访问，不运行用户代码。
+1. **逻辑失效**：表项 `gen++`（1 条写指令，O(1)）；gen 到上限的表项标记退役（§3.2）；
+2. **读者计数为 0**：释放全部底层块（含首块，元数据随之消失）；表项未退役则进 freelist。O(块数)，无逐对象访问，不运行用户代码；
+3. **读者计数非 0**（派生借用仍存活）：表项记下首块位置并置“待释放”，块暂不释放、表项暂不进 freelist；最后一个读者释放计数时（§4.2）见“待释放”即执行第 2 步。延迟期间新访问一律得 `Invalid`（`gen` 已变），存活的派生借用照常读到有效内存。词法可判的情形（同一函数内派生借用存活时销毁所有者）仍在编译期以 `E0202` 拒绝。
 
 对象类型满足 `ArenaStorable`（§6.2），没有需要析构的内容，也没有 `gc` 内容需要摘根；原三步序（摘 GC 根 → 逆序清理链 → 释放块）中的前两步与其次序论证随第九轮删除。
 
@@ -234,7 +241,8 @@ typedef struct JnArenaHeader {                /* 位于首块起始处，随首�
 | 字段 | 内容 | 职责 |
 | :--- | :--- | :--- |
 | `gen: u32` | 代际号 | 存活校验：`arena T` 的 `gen` 与表项相等即域存活 |
-| `borrow: u32` | 读者数（第八轮第 36 条起无写者） | 派生借用存活期间禁止域销毁（§4.2） |
+| `borrow: u32` | 读者数（第八轮第 36 条起无写者） | 派生借用存活期间推迟释放块（§2、§4.2） |
+| `pending` | 待释放标记与首块位置（第十一轮第 45 条） | 最后一个读者释放计数时释放块（§2 第 3 步） |
 
 - **挂在执行载体上**（第七轮第 29 条）：`ThreadPinned` / `StrandSerial` 挂堆域，随 Strand 迁移；`WorkStealing` 每个 worker 线程一张（任务内的 arena 不能跨挂起点，生命期完全落在一个 worker 上，§7）；
 - **创建**：`BumpArena.new(cap)` 取一个空闲表项（无则追加），写入当前 `gen`，计数置 0；
@@ -252,7 +260,7 @@ typedef struct JnArenaHeader {                /* 位于首块起始处，随首�
 ### 3.4 底层块管理（附录第 9 条）
 
 - `BumpArena.new(cap)` 的 `cap` 是**首块容量**；用尽时追加块（可增长），已分配对象不移动；
-- 内存不足为 abort，与原生堆 OOM 同类（core/01）；
+- 内存不足为致命级故障 `OUT_OF_MEMORY`，与原生堆同类（[surface/03 §1.1](../surface/03_stdlib_surface.md)、[core/04 §7](../core/04_errors_and_effects.md)）；
 - 块大小增长策略、块缓存与复用移入实测档。
 
 ---
@@ -261,12 +269,47 @@ typedef struct JnArenaHeader {                /* 位于首块起始处，随首�
 
 > **本节验证状态**：§4.1/§4.2 为第三轮第 9/12 条落地、第七轮第 27/28 条改写；**§4.3–§4.6 为第四轮第 15–17 条落地，经第六轮第 20–26 条修订（品牌参数拍板、kill 点实例化溯源条款、瘦指针 ABI 修订）**；§4.7 为第二轮条款按第三轮修订。原"头号对抗场景（`mut` 词法互斥边界）"🔬 已由第三轮裁定解决（附录 A）。
 
-### 4.1 存活校验（运行期轨，L0 安全兜底）
+### 4.1 访问与检查（第十一轮第 46 条，2026-10-26 改写）
 
-- **校验点**：每次经 `arena T` 胖指针**解引用**（读/写字段、调用方法）时，先比较 `table[idx].gen == gen`；不等则 **abort 级 panic**（`ARENA_STALE_ACCESS`）；
-- **诊断纪律（全套继承 next/05）**：panic 不可 `catch`（catch 后继续用失效句柄即逻辑错误）；消息携**逻辑点位**（源码 `file:line:col`）、arena 逻辑身份 `(idx, gen)` 与对象类型，**不用裸地址**，保证确定性；逃逸点若有 `@safe` 申明，一并列出（§4.7、next/05 §3.2 诊断事件）；**逻辑正确性归用户**；
-- **不可旁路**：本校验是正确性的全部承接，静态消除仅是省略其指令（§4.3）；
-- **消除**：静态可证处免插校验（§4.4/§4.5）。
+**可空**：`arena T`、`arena(mut) T`、`arena str` 及其品牌形态是**可空、可能失效**的引用——值可以是 `null`（`idx = u32::MAX`），也可能在所属域销毁后失效；对用户二者不可区分（与 next/05 C15 同口径）。`new arena(mut a) …` 的结果非空。指向可空值写 `arena (T?)`，`arena T?` 按 next/00 `W0301` 提示。
+
+**显式检查**：
+
+```jenny_decl fragment
+pub error ArenaError {
+    Invalid,          // null 或所属域已销毁
+    BrandMismatch,    // narrow_to：不属于宿主的域（附录 D.9）
+}
+```
+
+| 调用 | 结果 | 说明 |
+| :--- | :--- | :--- |
+| `x.get()` | 借用绑定 `! ArenaError` | 非平凡对象得只读借用绑定；平凡对象按值复制 |
+| `x.get_opt()` | 借用绑定 `?` | 同上，失败得 `null` |
+| `x.get_mut()` | 可写借用绑定 `! ArenaError` | 仅 `arena(mut) T`（平凡对象） |
+
+```jenny fragment
+fn title_of(node: arena Node) -> i64 ! ArenaError {
+    val n = node.get()?            // n 非空且已校验
+    if n.next.get_opt() is some(m) {   // 不想传播错误时
+        return m.kind
+    }
+    return n.kind
+}
+```
+
+- 检查：`idx` 非空且 `table[idx].gen == gen`；
+- `get()` / `get_mut()` 得到的是借用绑定（core/02 §4.6），`Origin = Origin(x)`，不是新的 guard 类型；存活期间持域读者计数（§4.2），所以检查之后、绑定死亡之前块不会被释放，不存在“先查后用”的竞态；
+- `arena str` 需要 `str` 处写 `s.get()?`，得到的 `str` 视图同样持读者计数；子串 `s[i..j]` 只用胖指针里的 `len`，不访问字节，不需要检查（失效的输入得到失效的子串）。
+
+**直接访问（免检）**：字段读写、方法调用、把 `arena str` 当 `str` 用，须同时证明：
+
+1. **域存活**：§4.5 的消除条件——同作用域推导、品牌（品牌只能由 `BumpArena<'a>` 引入，作用域内域必然存活，kill 点除外）、宿主同寿；
+2. **非空**：值来自 `new arena`，或处在 `x != null` 判定 / `guard x != null else …` 支配的路径上且其间未被重新赋值。
+
+两者都成立时直接访问，不插运行期指令；否则报 **`E0329_ARENA_ACCESS_UNPROVEN`**，fix_recipe 提示改写 `x.get()?` / `get_opt()`，或为形参补品牌。
+
+**诊断**：`get()` 的失败是错误值，没有 abort；`ARENA_STALE_ACCESS` 退役。错误值同样带逻辑点位与 arena 身份 `(idx, gen)`，不用裸地址（继承 next/05 §3.2）。
 
 ### 4.2 写入与派生借用（第八轮改写）
 
@@ -288,14 +331,14 @@ typedef struct JnArenaHeader {                /* 位于首块起始处，随首�
 
 ```jenny
 struct Block {                         // 平凡：只含 arena 指针与标量
-    succ: arena Block?
-    pred: arena Block?
+    succ: arena Block                  // arena T 本身可空（§4.1），缺省为 null
+    pred: arena Block
     id: i64
 }
 
-fn link(a: arena(mut) Block, b: arena(mut) Block) -> void {
-    a.succ = b                         // 平凡对象经 arena(mut) 写入：合法，不查计数
-    b.pred = a
+fn link(a: arena(mut) Block, b: arena(mut) Block) -> void ! ArenaError {
+    a.get_mut()?.succ = b              // 平凡对象经 arena(mut) 写入：检查存活与非空，不查计数
+    b.get_mut()?.pred = a
 }
 ```
 
@@ -304,16 +347,16 @@ fn link(a: arena(mut) Block, b: arena(mut) Block) -> void {
 本节是**普通对象运行期借用（next/05 §7）的特例，根对象 = 整个 arena 域**：
 
 - **读者**：从非平凡 arena 对象派生的借用——视图（`val s: str = n.name`）、借用绑定、以借用方式传递的实参——在其**存活区间**内持有读计数；只读方法调用在调用期间持有读计数；单次字段读取不持续持有；读者之间不冲突；
-- **销毁检查**：`BumpArena` 析构（作用域出口、重绑定、字段覆写、`drop`）前计数必须为 0，否则 abort（`ARENA_BORROW_VIOLATION`，§2）；
-- **计数上限**（2026-10-26 裁定 D-5，台账 IR-M1）：读者数可取到 `u32::MAX`；已为 `u32::MAX` 时再递增即 abort（`BORROW_COUNT_OVERFLOW`），不回绕——回绕到 0 会让销毁检查放过存活视图。覆盖全部取计数点：派生视图与借用绑定、只读方法调用、参数直通返回的交接；
+- **延迟释放**：`BumpArena` 析构（作用域出口、重绑定、字段覆写、`drop`）时计数非零，块延迟到计数归零再释放（§2 第 3 步）；读者释放计数的点检查“待释放”标记（第十一轮第 45 条）；
+- **计数上限**（2026-10-26 裁定 D-5，台账 IR-M1）：读者数可取到 `u32::MAX`；已为 `u32::MAX` 时再递增即 abort（`BORROW_COUNT_OVERFLOW`），不回绕——回绕到 0 会让延迟释放提前释放存活视图所在的块。覆盖全部取计数点：派生视图与借用绑定、只读方法调用、参数直通返回的交接；
 - **词法可判者编译期拒绝**：同一函数内派生借用存活时对域所有者重绑定 / `drop` / 覆写，报 `E0202`（next/05 A-12 边界规则）；
 - **解锁点**：派生借用存活区间的终点，由 σ 跟踪与 LIFO 织入静态确定（next/05 §4.2）；
 - **经参数直通返回时计数交接**（08 号推演 D-2；2026-10-26 裁定 D-4 改写，台账 IR-B4）：`fn name_of(n: arena Node) -> str { return n.name }` 返回的视图在调用方继续存活，由调用方接手计数。core/03 的 Origin 追踪的是变量根（`Origin(x.child) = Origin(x)`），而 `x.child` 可以属于另一个域（§6.2），所以先静态限制返回路径，再按形参交接：
   1. **返回路径须映射到直接形参的域（静态）**：返回值为由 arena 对象派生的视图时，每个 `return e` 的派生路径必须从某个直接 `arena` 形参出发，只经该形参本身或与它**同品牌**的 arena 指针（`arena('a) U`，品牌证明同域，§4.4）解引用。经其他 arena 指针（未品牌化或他品牌的字段，如 `x.child`）、经间接参数（struct 字段、容器元素、泛型实参中携带的 `arena T`）派生的返回视图报 `E0328_ARENA_RETURN_UNMAPPED_DOMAIN`；fix_recipe 引导改返回 `arena str` / `arena T`（自带代际号校验，无需交接）；
-  2. **调用方取计数**：调用前对每个 `arena` 形参的实参只求值一次并保存其 `(idx, gen)`；成功返回后的第一条指令，对返回值 Origin 中**全部** `arena` 形参的实参域各取一次读计数（同一 `(idx, gen)` 重复出现只取一次）——仅当该域仍存活（`table[idx].gen == gen`）时取，否则不取（此时被调方不可能返回经该实参解引用得到的视图，否则已 abort）；释放时以同一条件对称执行；`arena str` 读取得到的 `str` 同样适用；
+  2. **调用方取计数**：调用前对每个 `arena` 形参的实参只求值一次并保存其 `(idx, gen)`；成功返回后的第一条指令，对返回值 Origin 中**全部** `arena` 形参的实参域各取一次读计数（同一 `(idx, gen)` 重复出现只取一次）——当 `table[idx].gen == gen`，**或**该表项处于“待释放”且 `table[idx].gen == gen + 1`（域已在调用期间销毁、块因被调方仍持计数而延迟释放，§2 第 3 步）时取；两者都不满足时不取（被调方没有持有该域的计数，返回的视图不可能派生自它）；释放时对称执行（第十一轮修正，[16 号推演](../tests/16_abort_inventory_delta_dry_run.md) 16/D-1：原条件只看 `gen` 相等，延迟释放后会漏接计数）；`arena str` 读取得到的 `str` 同样适用；
   3. **被调方持有的计数在全部局部析构之后才释放**：局部析构钩子可能经句柄等途径销毁该域，必须仍受计数保护；两者之间不执行任何用户代码；
   4. **只在成功返回时接手**：错误出口返回的是错误值，不含视图，调用方不取计数；
-  5. **已接受边界**（2026-10-26 裁定 D-10 ②）：返回视图在某条路径上不来自任何 arena 实参（如字面量）或只来自其中一个时，调用方仍对全部候选域持有计数，直到返回视图死亡；其间销毁这些域会 abort——保守误报，不会漏检；
+  5. **已接受边界**（2026-10-26 裁定 D-10 ②）：返回视图在某条路径上不来自任何 arena 实参（如字面量）或只来自其中一个时，调用方仍对全部候选域持有计数，直到返回视图死亡；其间销毁这些域时块延迟释放到返回视图死亡——保守多占内存，不会漏检（第十一轮前为误 abort）；
 - **分配不涉及计数**（08 号推演 D-1）：`new arena(mut a) …` 只推进 bump 游标或追加块，已分配对象不移动；
 - **与 next/05 普通对象通道的差异**：无需 `rcheck` 围栏（`arena T` 类型即声明）；派生借用保持普通视图、受视图公理约束，无可逃逸 guard，需要长期持有时存 `arena T` 本身；检查常开，不需要运行期借用类型集（检查只在 `BumpArena` 析构时发生，每个域一次）；
 - **静态免除**：计数区间内域所有者不可能被 kill（同一函数内未重绑定 / 覆写，或品牌给出同寿证明）时，计数操作整段消去（§4.5）；
@@ -321,10 +364,10 @@ fn link(a: arena(mut) Block, b: arena(mut) Block) -> void {
 
 ### 4.3 静态轨总原则：标注 = 消除证据，零安全义务（第四轮第 15 条）
 
-1. **运行期校验是 L0 安全兜底，不可旁路**：存活校验（§4.1）与域级读者计数（§4.2）构成正确性的全部承接；静态层（分析 + 标注）**不承担任何安全义务**；
+1. **运行期校验是 L0 安全兜底，不可旁路**：`get()` 的空值与代际号检查（§4.1）与域级读者计数（§4.2）构成正确性的承接；直接访问只在静态证明成立时允许（§4.1），证明本身必须被校验（子原则 1）；
 2. **静态标注只是给编译器的消除证据（纯优化通道）**：编译器凭标注 + 流分析在使用点消除校验指令；表示、传参、签名语义零变化——**边界 ABI 恒 16B**（第三轮第 11 条经第六轮第 26 条修订：字段存储语境品牌类 8B 瘦存储，§4.5/附录 D.9；`arena str` 为边界 24B、品牌字段 16B，§6.5）；
 3. **子原则 1：标注必须被校验，不是信任（verified, not trusted）**：标注声明的从属关系由编译器在**定义处/构造点**经流分析验证真实性；**虚假标注 = 编译错误，绝不静默放行**——否则消除即沦为 UB 通道（品牌失配报 `E0321`，附录第 14 条）；
-4. **子原则 2：回退是安全的默认姿态，不是失败**：证明不了就留运行期检查，**不报警、不报错**；消除率统计进 `--ai-json` 诊断报告（两阶段迭代纪律：先跑代码看消除率，不理想再加标注）。
+4. **子原则 2：证明不了就显式检查**（第十一轮第 46 条改写；原为“证明不了就隐式留运行期检查，不报警、不报错”）：直接访问证明不了时报 `E0329`，由用户写 `get()?` 把检查与失败处理写在明处；消除率统计进 `--ai-json` 诊断报告（两阶段迭代纪律：先跑代码看消除率，不理想再加标注）。
 
 ### 4.4 溯源标注体系（第四轮第 16 条，第六轮第 20/23 条修订）
 
@@ -344,8 +387,8 @@ pub struct Document {
 }
 
 // 参数品牌声明 = 普通类型标注（第六轮第 23 条，dry-run F-03 闭合）
-pub fn visit(mut a: BumpArena<'a>, n: arena('a) Node) -> arena('a) Node {
-    return n.child                       // 名义匹配：n 与 a 同品牌，否则编译错误（虚假品牌不放行）
+pub fn visit(mut a: BumpArena<'a>, n: arena('a) Node) -> arena('a) Node ! ArenaError {
+    return n.get()?.child                // 品牌证明域存活；形参可能为 null，仍须检查（§4.1）
 }
 ```
 
@@ -390,7 +433,7 @@ fn make() -> arena Node {
 }
 ```
 
-申明汇入审计报告；abort 现场的诊断事件列出相关逃逸点的申明（§4.1）。
+申明汇入审计报告；`get()` 失败的诊断事件列出相关逃逸点的申明（§4.1）。
 
 ---
 
@@ -416,8 +459,8 @@ pub fn parse_document(src: str) -> Document ! ParseError {
     return Document { arena: arena, root: root, index: index }  // 不带品牌的指针随 Document 返回 = 逃逸，须 @safe（§4.7）
 }
 
-pub fn serve(doc: heap Document) -> str ! ServeError {
-    return doc.root.title()              // 解引用经表项代际号校验（§4.1）
+pub fn serve(doc: heap Document) -> String ! ArenaError {
+    return String.from(doc.root.get()?.title())   // 不带品牌：显式检查（§4.1）；返回副本——经字段里的 arena 指针派生的视图不能返回（§4.2 第 1 条）
 }
 ```
 
@@ -425,7 +468,7 @@ pub fn serve(doc: heap Document) -> str ! ServeError {
 
 1. 胖指针自带域定位 `(idx, gen)`——有效性判定**不需要**知道引用与 arena 的词法关系，句柄（`arena` 字段）随 `Document` 任意移动、返回、堆驻留均不影响已发出指针；
 2. `Document` 不是视图（不含 `IsView` 字段——`arena T` 已离开视图家族），可自由 `own` 移交、`return`、存入 `heap Document`；
-3. 析构安全：`Document` 析构按声明逆序——`index`/`root` 是 `TrivialCopy` 16B 值（无析构体、无隐式解引用），`arena` 字段最后析构触发域销毁（§2）；销毁后残存的胖指针副本若被解引用，由代际号校验兜底 abort——**内存安全不依赖字段析构序的正确使用**；
+3. 析构安全：`Document` 析构按声明逆序——`index`/`root` 是 `TrivialCopy` 16B 值（无析构体、无隐式解引用），`arena` 字段最后析构触发域销毁（§2）；销毁后残存的胖指针副本经 `get()` 得 `ArenaError.Invalid`（§4.1）——**内存安全不依赖字段析构序的正确使用**；
 4. 代价：每次解引用一次代际号比较（可静态消除处免除，§4.3–§4.5）；逃逸须申明。
 
 > **推荐形态（第七轮起无需申明；第六轮拍板）**：`Document` 可按 §4.4 品牌参数染色（`arena: BumpArena<'a>` + `root: arena('a) AstNode`）——宿主活着则字段解引用免校验（名义匹配 + 同寿三件套）；不加标注则逐次解引用走 §4.1 存活校验，回退安全、无警告无报错（§4.3 子原则 2）。
@@ -469,8 +512,8 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 | 引用者 | 裁定 | 语义 |
 | :--- | :-: | :--- |
 | 栈绑定 / struct 字段 / 容器元素 | ✅ | 解引用走 §4.1 校验；长寿宿主须申明（§4.7） |
-| `heap U` 原生堆对象字段 | ✅ | 同上；宿主可能比域长寿——失效访问 abort；不带品牌须申明 |
-| **`gc U` 托管对象字段** | ✅ | 不进 `trace_fn`（`idx` / `gen` / `obj` 均非托管指针）；`gc` 对象比域长寿时解引用按 §4.1 abort；不带品牌须申明（第七轮第 32 条，附录第 7 条关闭） |
+| `heap U` 原生堆对象字段 | ✅ | 同上；宿主可能比域长寿——失效后 `get()` 得 `Invalid`；不带品牌须申明 |
+| **`gc U` 托管对象字段** | ✅ | 不进 `trace_fn`（`idx` / `gen` / `obj` 均非托管指针）；`gc` 对象比域长寿时访问按 §4.1 得 `Invalid`；不带品牌须申明（第七轮第 32 条，附录第 7 条关闭） |
 | 错误载荷 | ❌ | 16B 超出错误载荷 ≤ 8B 平凡值上限，`E0217`（core/04 §2.2；第七轮第 33 条更正） |
 | 同一/其他 arena 的对象字段 | ✅ | arena 内互指天然合法（第三轮第 13 条：同域豁免**动机消失**——`arena T` 非视图，`E0203` 不适用于它；core/03 §3.1 豁免条款原则保留、对端由主线标注） |
 | `static` / `@tls static` | ❌ | `E0704` 分流不变：域私有 `!Send`（§7），全局 `static` 限常量或 `shared(mode) T` |
@@ -511,8 +554,8 @@ fn intern_ident(mut a: BumpArena<'a>, raw: str) -> arena('a) str {
 | 表示 | 24B `{ idx: u32, gen: u32, ptr, len }`；品牌字段 16B `{ ptr, len }` |
 | 类型谓词 | `TrivialCopy`、`ArenaStorable`、`¬IsView`、`!Send`（同 `arena T`） |
 | 创建 | `new arena(mut a) str { s }`，`s` 为 `str` / `literal` / `String`，复制字节；空串不分配 |
-| 子串 | `s[i..j]` → 同域 `arena str`，零拷贝、O(1)；越界 trap（同 `str`） |
-| 读取 | 需要 `str` 处隐式解引用：先校验代际号（失效 abort `ARENA_STALE_ACCESS`），得到的 `str` 视图按 §4.2 持读者计数 |
+| 子串 | `s[i..j]` → 同域 `arena str`，零拷贝、O(1)，只用 `len` 不访问字节，无需检查；越界为 `INDEX_OUT_OF_BOUNDS`（同 `str`，core/01 §2） |
+| 读取 | 需要 `str` 处写 `s.get()?`（失效得 `ArenaError.Invalid`），得到的 `str` 视图按 §4.2 持读者计数；存活且非空可证时直接使用（§4.1） |
 | 可写性 | 只读；`arena(mut) str` 报 `E0323` |
 | 相等 / 哈希 | 按内容，与 `str` 一致 |
 | 逃逸 | 同 `arena T`：不带品牌逃逸须 `@safe`（§4.7） |
@@ -568,8 +611,8 @@ arena 对象不含 `gc` 内容（§6.2），不登记追踪节点、不内嵌复
 
 | 机制 | 内容 | 诊断纪律 |
 | :--- | :--- | :--- |
-| 存活校验 | 解引用比较表项代际号；失效 = abort（`ARENA_STALE_ACCESS`） | 继承 next/05：逻辑点位、arena 身份 `(idx, gen)`、不用裸地址、不可 `catch`、逃逸申明入诊断事件 |
-| 域级读者计数 | 派生借用存活期间持有；销毁检查不为 0 即 abort（`ARENA_BORROW_VIOLATION`）；粒度 = 整域 | 同上 |
+| 访问检查 | `get()` / `get_opt()` 比较表项代际号与空值，失败返回 `ArenaError.Invalid`；证明存活且非空时直接访问，否则 `E0329`（第十一轮） | 继承 next/05：逻辑点位、arena 身份 `(idx, gen)`、不用裸地址、不可 `catch`、逃逸申明入诊断事件 |
+| 域级读者计数 | 派生借用存活期间持有；销毁时不为 0 则延迟释放块（第十一轮）；粒度 = 整域 | 同上 |
 | 写入限定 | 非平凡对象只读；平凡对象经 `arena(mut)` 写、不可取视图（`E0323`–`E0325`） | 编译期（第八轮第 35 条） |
 | 表项留存 | 域销毁后只留 8B 表项，gen 饱和即退役；失效检测永不读已释放内存 | 结构性质（§3.2） |
 
@@ -734,7 +777,7 @@ Rust 社区 generativity branding（GhostCell 模式）的**窄化版**——品
 **展宽/收窄点（已立法，第六轮第 26 条）**：
 
 - **展宽（瘦 8B → 胖 16B，标量级零成本）**：从品牌字段加载到局部绑定 / 签名边界传递时，`ctrl = self.arena.ctrl` 静态填入；品牌瘦指针逃逸入无品牌结构（堆对象、未品牌化容器、另一宿主的字段）**强制展宽**——瘦指针离开宿主存储即失去 ctrl 来源，这是硬性规则。"展宽零成本"为**标量级承诺**（F-06）：容器级无逐元素免费展宽，`to_fat()` 为 O(n) 显式转换逃生舱；
-- **收窄（胖 16B → 瘦 8B）**：存入品牌字段时须证明 `ctrl == self.arena.ctrl`——品牌静态匹配则免费；否则运行期比较 + 不等即 panic（复用 §4.3 verified-not-trusted 校验义务，同一道闸，无新机制）；收窄 panic 入诊断纪律（F-09），与 arena debug id 联动（🔬 附录第 16 条）；
+- **收窄（胖 16B → 瘦 8B）**：存入品牌字段时须证明 `ctrl == self.arena.ctrl`——品牌静态匹配则免费、隐式完成；证明不了时须显式写 `host.f = x.narrow_to(host)?`，运行期比较，不等返回 `ArenaError.BrandMismatch`；不写报 `E0330_ARENA_NARROW_REQUIRES_CALL`（第十一轮第 47 条，取代原“运行期比较、不等即 panic”）；
 - **瘦元素容器立法（F-06，类型级规则）**：**瘦元素容器禁离品牌宿主**——`Vec<arena('a) T>` 等不得作为返回/`own` 出宿主的值类型；显式 `to_fat()` O(n) 转换为逃生舱；
 - **胖瘦一致（F-10）**：瘦指针一切使用（解引用/比较/哈希/打印）逻辑上先展宽——相等 = obj 地址比较、哈希 = obj 地址哈希，与胖指针语义一致；
 - **运行期校验无损**：一切解引用都发生在展宽后的胖值或宿主存活语境上，瘦指针自身从不直接解引用。

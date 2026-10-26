@@ -75,7 +75,7 @@
 | :---: | :--- | :--- | :---: | :--- |
 | 1 | 后缀访问与传播 | `.` `()` `[]` `?.` `?` `.await` (deferred) | 左 | 字段/方法调用、下标、可空链式访问、错误/可空传播、异步挂起 |
 | 2 | 一元前缀 | `!` `-` `~` | 右 | 逻辑非、取负、按位取反；`own` 与对象创建 `new <类型头> <值>`（上下文关键字，不属算符）同级结合：`new heap a + b` 解析为 `(new heap a) + b` |
-| 3 | 乘除模 | `*` `/` `%` | 左 | 整数溢出 Debug 下 Trap |
+| 3 | 乘除模 | `*` `/` `%` | 左 | 整数溢出、除零为故障，开发与发布构建一致（core/01 §1.3） |
 | 4 | 加减 | `+` `-` | 左 | 算术加减、字符串/切片拼接 |
 | 5 | 位移 | `<<` `>>` | 左 | |
 | 6 | 按位与 | `&` | 左 | **严禁作为一元取地址运算符** |
@@ -115,7 +115,7 @@
 | `E0301_REDUNDANT_HANDLE_NULLABLE` | 错误 | `handle? T`：句柄已内建 null（next/05 C15），再叠加 Option 冗余 | 写 `handle T`；指向可空值写 `handle T?` |
 | `E0302_NULLABLE_DYN` | 错误 | `dyn P?` / `heap dyn P?`：不定长 trait 对象不能作 Option 载荷 | 可空的堆上多态写 `heap? dyn P` / `gc? dyn P` |
 | `E0303_BRAND_OUTSIDE_BUMPARENA` | 错误 | 品牌实参 `'a` 出现在 `BumpArena<'a>` 以外的类型实参位（next/04 第六轮第 20 条） | 去掉品牌；品牌引用写 `arena('a) T` |
-| `W0301_BOXED_OPTION_SUSPECT` | 警告 | `heap T?` / `gc T?` / `handle T?`：装箱的是 `Option<T>`，多为想写 `heap? T` 的误写 | 写 `heap? T`；确需装 Option 写分组 `heap (T?)` |
+| `W0301_BOXED_OPTION_SUSPECT` | 警告 | `heap T?` / `gc T?` / `handle T?` / `arena T?`：装箱的是 `Option<T>`，多为想写 `heap? T` 的误写（`handle T`、`arena T` 本身可空） | 写 `heap? T`；确需装 Option 写分组 `heap (T?)` |
 | `W0302_NONCANONICAL_SHARED` | 警告 | `shared(readonly) T`、`shared Atomic<T>` 非规范形（提案 §4.2） | 写 `shared T` / `shared(atomic) T` |
 
 - **构造器参数表**的取值与顺序错误（`heap(weak) T`、`gc(mut) T`、`shared(weak, mutex) T`、`shared(mutex, rwlock) T`）在解析阶段报针对性 `E0105`：`weak` 只用于 `gc` / `shared` 且在 `shared` 中固定尾置。
@@ -134,8 +134,8 @@
 | `gc` / `gc?` | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ⚠️ `W0301` |
 | `gc(weak)` | ✅ 只经 `.weak()` | ✅ | ❌ | 🔬 | ❌ | ❌ | ⚠️ |
 | `raw` | ✅（C 布局） | ❌ | ❌ | ❌ | 🔬 C 函数指针另议 | ❌ | 🔬 可空表示未定 |
-| `arena` / `arena('a)` | ✅ 非平凡对象只读 | ✅ 冻结只读（next/04 §8.2） | 仅 `arena str`（arena 字符串，next/04 §6.5）；其余 ❌ | 🔬 | ❌ | ❌ | 🔬 |
-| `arena(mut)` / `arena(mut, 'a)` | ✅ 仅平凡类型（否则 `E0323`，next/04 §4.2） | ❌ `E0323` | ❌ | ❌ | ❌ | ❌ | 🔬 |
+| `arena` / `arena('a)` | ✅ 非平凡对象只读 | ✅ 冻结只读（next/04 §8.2） | 仅 `arena str`（arena 字符串，next/04 §6.5）；其余 ❌ | 🔬 | ❌ | ❌ | ⚠️ `W0301`（`arena T` 本身可空，next/04 §4.1） |
+| `arena(mut)` / `arena(mut, 'a)` | ✅ 仅平凡类型（否则 `E0323`，next/04 §4.2） | ❌ `E0323` | ❌ | ❌ | ❌ | ❌ | ⚠️ `W0301` |
 | `handle` | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ⚠️ `W0301`（`handle? T` 为 `E0301`） |
 | `borrow` / `borrow(mut)` | ✅ 只经 `get()` / `get_mut()` 或围栏（围栏只产生 `borrow`） | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `shared(m)` | ✅ 按模式需 `Send` / `Send ∧ Sync`（next/02 §5.1） | ✅ 同左 | ❌ | 🔬 | ❌ | ❌ | ✅ 锁保护的可空槽位 |

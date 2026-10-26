@@ -1,6 +1,6 @@
 # 运行期 abort 盘点与替代方案（提案）
 
-> **状态**：**待拍板**（2026-10-26）。本文件只盘点与提方案，拍板前不改规范。
+> **状态**：**Q1–Q9 已拍板并落地**（2026-10-26 用户“按建议落地”，增量推演 [16 号](../design/specs/tests/16_abort_inventory_delta_dry_run.md)）；Q10 暂缓（RISK-1）；R8 的用户负担 16/D-2 待拍板。
 > **范围**：现行与候选规范 core/、surface/、next/ 中所有会使进程终止（abort / panic / trap）的行为，以及规范没写清结果、实际只能 abort 或进入未定义行为的位置。归档卷不计。
 > **口径**：Jenny 没有栈展开，abort 级 panic 不可 `catch`（next/05 §3、next/04 §4.1）。“abort”指进程终止并输出确定性诊断。
 
@@ -141,7 +141,7 @@ next/08 §4 新增 panic 名：`OUT_OF_MEMORY`、`INTEGER_OVERFLOW`、`DIVIDE_BY
 ```jenny fragment
 val n = node.get()?                      // node: arena Node；失效 → ArenaError.Invalid
 print(n.name)                            // n：借用绑定，非空，校验已完成
-if val m = node.get_opt() { … }          // 不想传播错误时
+if node.get_opt() is some(m) { … }       // 不想传播错误时
 ```
 
 - `get()` 返回指向 arena 对象的**借用绑定**（core/02 §4.6），`Origin = Origin(node)`；不新造 guard 类型。存活期间持域读者计数（§4.2 现有规则），所以检查之后、绑定死亡之前域不会被释放——没有“先查后用”的竞态。配合 P1 延迟释放，域销毁也不会因它 abort；
