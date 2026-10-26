@@ -195,7 +195,7 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈
    - 严禁不安全的强制指针强转（C 风格 `(Button*)elem`）；对 `dyn Trait`、`heap dyn Trait`、`gc dyn Trait` 的向下还原统一使用 `is` 模式匹配，编译器生成 $O(1)$ 的 `elem.vtable->type_id == TYPE_ID_Button` 比较指令；
 2. **窄化绑定 = 借用绑定（S2-PATCH-4 落地）**[^5]：
    - `if elem is Button(b)` 中 `b` 为 [core/02 §4.6](../core/02_ownership_and_borrowing.md) 定义的**借用绑定**：类型为 `Button`、状态 $\sigma(b) = \texttt{Borrowed}(\text{elem})$，适用三禁忌（禁 `own` / 禁 `mut` / 禁逃逸），宿主 `elem` 在分支体期间锁定；
-   - 对 `heap dyn Trait` 向下转型，`b` 借用原生堆对象，受借用方存活期保护；对 `gc dyn Trait` 向下转型，`b` 的借用锚定托管对象——绑定按 next/03 §2.2 第 3 条计数（源为直接具名 owning 局部时不计数，否则借用期间持临时计数，2026-10-26）；
+   - 对 `heap dyn Trait` 向下转型，`b` 借用原生堆对象，受借用方存活期保护；对 `gc dyn Trait` 向下转型，`b` 是 **retain 出的独立 `gc Concrete` 强引用**（类型保留 `gc` 构造器，与 core/02 §4.1 `SharedValue` 载荷 retain 一致），不是借用绑定；随后经 `b` 借用其内部位置，按 next/03 §8.6 登记访问（2026-10-26 全量推演 G1 / 附录 A R-3A：原规定 `b: Concrete` 褪去 `gc`，使后续借用看不出 `gc` 路径）；`gc dyn` 上调用 `own self` 方法报 `E0211`；
    - **`own` 消费型模式绑定可用**：`if e is E.Failed(own pkt)` 使绑定获得完整所有权（不受三禁忌约束），合法前提是该位置的值本身可消费（core/02 §4.6；core/04 §2.3 的错误载荷为先例）。对 `heap dyn Trait` 消费绑定意味着接管堆所有权；对 `dyn Trait`（栈借用胖指针）不存在可消费值，`own` 标记一律报 `E0211` 绑定变体。
 
 ```jenny

@@ -154,7 +154,7 @@
 
 | 名 | 级别 | 状态 | 定义处 | 判定 |
 | :--- | :-: | :--- | :--- | :--- |
-| `RUNTIME_BORROW_VIOLATION` | 可恢复 | vnext | next/05 §3.1、§7 | 普通对象通道：guard 存活（含逃逸后）时根对象被析构、`own` 移交、`mut` 改写（`rcheck` 只产生读借用，2026-10-25）（2026-10-25；handle 通道的同类冲突改为返回 `HandleError.Borrowed`） |
+| `RUNTIME_BORROW_VIOLATION` | 可恢复 | vnext | next/05 §3.1、§7；next/03 §8.6 | `gc` 域访问独占（2026-10-26）：经 `gc` 路径的借用登记期间，经别名写入该对象字段、进入 `mut` 借用或登记冲突访问；普通对象通道：guard 存活（含逃逸后）时根对象被析构、`own` 移交、`mut` 改写（`rcheck` 只产生读借用，2026-10-25）（2026-10-25；handle 通道的同类冲突改为返回 `HandleError.Borrowed`） |
 | `HANDLE_BORROW_VIOLATION` | — | 退役 | next/05 §3.1 | 2026-10-25：handle 通道冲突改为返回错误，普通对象通道改名为 `RUNTIME_BORROW_VIOLATION` |
 | `HANDLE_STALE_RELEASE` | — | 退役 | next/05 §2.2 | 2026-10-25 S4 随 `h.release()` → `h.invalidate()` 更名为下一行 |
 | `HANDLE_STALE_INVALIDATE` | — | 退役 | next/05 §2.2 | 2026-10-25：空句柄或失效句柄的 `invalidate` 改为返回 `HandleError.Invalid` |

@@ -108,3 +108,41 @@
 ### 检查
 
 `grammar-sync`（只更新了 next/00 的哈希）、`grammar-check`、`diag-check` 通过；8 个测试套件全部通过；`spec_audit` D1 = 8、D3f = 24。
+
+## 批次 4：G1 `gc` 域访问独占（C-04、C-05、C-15；附录 A R-3A、R-3B）
+
+### 改动
+
+| 卷 | 节 | 内容 |
+| :--- | :--- | :--- |
+| next/03 | §2.1 | 新增头部标志 `JN_GC_FLAG_ACCESSED` |
+| next/03 | §2.2 第 3 条 | 计数保存活，访问登记保内容 |
+| next/03 | 新 §8.6 | 访问登记、冲突检查、静态消除、载体、品牌展宽、`gc dyn` 向下转型、`take()` 前提、`E0215` 不变、C12 定位 |
+| next/03 | §9 表 | 第 5、7 行 |
+| next/05 | §0.1 C12、§7 | 解释条；侧表载体复用 |
+| next/04 | §4.5 | 经 `gc` 路径读出的品牌字段展宽 |
+| next/01 | §2.3 | `gc dyn` 向下转型的绑定改为 retain 出的 `gc Concrete`；`gc dyn` 上调用 `own self` 报 `E0211` |
+| core/02 | §4.1 | 宿主经 `gc` 路径时，借用绑定登记访问 |
+| next/08 | §4 | `RUNTIME_BORROW_VIOLATION` 释义扩到 `gc` 域 |
+
+### 复推
+
+| 场景 | 改动后 |
+| :--- | :--- |
+| 22 号第 17 场景 `touch(g.items, h)`，被调方经 `h` 覆写 `items` | 调用点登记 `g` 读访问；`h.items = Vec.new()` 写入前检查，冲突，报 `RUNTIME_BORROW_VIOLATION`，旧缓冲未被释放 ✅ |
+| 同上，接收者形态 `g.items.f(h)`、模式绑定 `if g.opt is some(v)` | 同样登记，结论相同 ✅ |
+| 附录 C.1 `g.touch()`，方法体内借用 `self.items` 并调用会改写 `h.items` 的函数 | 接收者登记读访问，覆盖整个方法体；`h.items = …` 冲突 ✅。被调方无需知道 `self` 的存储 |
+| 23 号第 7 场景：`g.doc.find(name)` 中别名 `h.doc = Document {…}` | 整体替换是写入，冲突；arena 未被销毁，品牌直接访问在区间内成立 ✅ |
+| 附录 A R-3B：`val r = g.doc.root` 后别名替换 `g.doc`，再 `r.kind` | `r` 已展宽为不带品牌的 `arena Node`，`r.kind` 须 `get()`，得 `Invalid` ✅ |
+| 附录 A R-3A：`if d is Button(b)`（`d: gc dyn`）后借用 `b.items` 并经别名改写 | `b: gc Button`，借用 `b.items` 登记访问，冲突 ✅ |
+| 22 号第 20 场景 / IW2 S21：`g.opt.take()` | 允许；属于写入，有借用登记时冲突；四条前提写入 §8.6 ✅ |
+| 24 号第 13 场景 `render(g.btn)` 擦除为栈 `dyn` | 擦除点登记访问 ✅ |
+| 25 号第 30 场景：经 `gc` 路径借用字段后跨 `.await` | 登记持续到借用结束；挂起期间其他纤程经别名写入即冲突 ✅ |
+| 22 号第 18 场景 `gc_obj.items.len()` / §8.4 `for` 脱糖 | 白盒，不登记；行为不变 ✅ |
+| 22 号第 15 场景 `f(g.child)`（`gc` 类型投影） | 仍按 GC-6 临时计数；被借的是 `gc` 引用槽而不是对象内容，不登记 ✅ |
+| `mut self` 方法内经 `self` 写字段 | 持有写访问者自己写入，不冲突 ✅ |
+| 读方法中经别名调用同一对象的 `mut` 方法（观察者回调） | 冲突，报故障——这是访问独占的预期代价（与 Swift 动态独占相同），已写入 §8.6 取舍 |
+
+### 检查
+
+`grammar-check`、`diag-check`、`attr-check` 通过；`spec_audit` D1 = 8、D3f = 24。

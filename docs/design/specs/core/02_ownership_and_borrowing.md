@@ -233,6 +233,8 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 core/04 §6 的 `if err is IoError.TimedOut(t) { …; raise err }` 因此合法：`t` 是复制绑定，不锁 `err`。
 
+宿主经过 `gc` 路径时（vNext），借用绑定的存活区间同时在该 `gc` 对象上登记访问（[next/03 §8.6](../next/03_gc_and_managed_heap.md)，2026-10-26）：别名的按名冻结不完备，由运行期访问独占补足。
+
 **借用绑定**是从一个已存活宿主中投影出的局部绑定 $b$：
 
 - 类型不变：$\text{Type}(b) = \text{Type}(\text{被绑定部分})$，**不引入新类型**；
