@@ -491,7 +491,7 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 | :--- | :--- | :--- |
 | `ThreadLocal<T>` | OS 线程局部（`__thread` / `FlsAlloc`）；**`T` 不得含任何域绑定类型**（`DomainBound(T)` 为真即报 `E0713`：`gc`、`gc(weak)`、`handle`、`arena` 等；2026-10-26 GC-17 由“托管引用”放宽，原检查只看强追踪谓词会放过 `gc(weak)`；OS 线程局部与可随 Strand 迁移的堆域不对应，next/03 §3.2） | **任何可能迁移 OS 线程的上下文**（`WorkStealing` 与 `StrandSerial`）中禁止，违者 `E0706` |
 | `@tls static` | **堆域局部**（随 `JnGcHeapDomain`，Strand 迁移时随域走） | `WorkStealing` 中**任何访问**均禁止（worker 无域、无实例）：访问产生推导诊断事实 `AccessDomainLocal`，`spawn_parallel` 投递入口拦截（`E0704`，2026-10-25 裁定单 F-17）；`StrandSerial` 中允许 |
-| `FiberLocal<T>` | Fiber 控制块内嵌，随 `<Fn>_Frame` 迁移（S3-PATCH-3c 补定义） | 允许（推荐替代 `ThreadLocal`） |
+| `FiberLocal<T>` | Fiber 控制块内嵌，随 `<Fn>_Frame` 迁移（S3-PATCH-3c 补定义）；纤程终止时在帧局部之后按初始化逆序析构，逐项封闭（next/03 §12 第 1 步，2026-10-26） | 允许（推荐替代 `ThreadLocal`） |
 
 > 【改写脚注】原设计：旧 07 卷 §6.1.2 `E0706` 只覆盖 `WorkStealing` × OS TLS，三卷覆盖面不一致，`FiberLocal<T>` 未定义（S3-GAP-3）。／改写理由：按"可能迁移的上下文 × TLS 种类"矩阵重写；`@tls static` 正名为域局部。
 
@@ -658,7 +658,7 @@ fn nested(a: shared(mutex) Account, b: shared(mutex) Account) -> void ! SyncErro
 
 1. **展开故障纤程**：从故障点起，同步调用链上各帧按 LIFO 运行 `NeedsDrop` 局部的析构，与 `return` 路径逐字一致（core/02 §3.2）；guard 析构照常解锁计数；**展开经过活跃的 `fiber.scope` 调用时，先取消它的全部子任务并等待其终止，再继续析构父帧局部**——与 §1.4 (a′) 同一规则，否则投到其他线程、只读借用父帧的子任务会读到已析构的局部（[17 号推演](../tests/17_fault_containment_dry_run.md) 17/D-1）；实现为表驱动展开，正常路径不执行额外指令，展开表的体积代价为目标值（待实测）；
 2. **拆除域内其余纤程**：按 §1.4 取消协议的 (a)–(c) 执行，状态记为“故障拆除”；不执行 `mut` 写回（写回目标都在本域内，随域丢弃；非结构化任务没有 `mut` 实参，§2.3）；
-3. **销毁域**：按 [next/03 §12 域结束协议](./03_gc_and_managed_heap.md) 执行（2026-10-26 GC-21）：析构 `@tls static`、处理句柄表与 arena 表、撤销根、**封闭域入口**、最终清扫、排空待归还队列；
+3. **销毁域**：按 [next/03 §12 域结束协议](./03_gc_and_managed_heap.md) 执行（2026-10-26 GC-21；同日全量推演 G5 重写）：处理句柄表 → 封闭前后备追踪 → 逐项封闭并析构 `@tls static` → 撤销根 → **封闭域入口** → 最终清扫 → 排空待归还队列 → 清空元数据（含 arena 表）；
 4. **拆除中再次故障**（如析构中发生故障）：原本属于可恢复级的故障升格为致命级 `FAULT_DURING_TEARDOWN`，终止进程，诊断记录原故障名；自身已是致命级的故障照报原名，轻微级故障仍只记录（core/04 §7.6，2026-10-26 全量推演 C-45）；
 5. **WorkStealing 任务**只做第 1 步，随后按 11.4 通知等待端；
 6. **正常结束转拆除**（2026-10-26 全量推演 C-44）：域正常结束（next/03 §12）的任一步发生可恢复级故障时，从该点起按本节第 2–4 步继续拆除剩余部分（已完成的步骤不重做），并按 11.4 向监督者报告；根域与 MVP 程序没有外层监督者，按致命处置（11.2 第 4 条）。

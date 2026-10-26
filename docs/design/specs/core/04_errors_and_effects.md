@@ -396,7 +396,7 @@ res catch err {
 | `STACK_OVERFLOW` | 调用栈溢出（深递归、析构链；暂定，恢复依赖平台信号处理） | 本节 |
 | `FAULT_DURING_TEARDOWN` | 拆除过程中发生原本属于可恢复级的故障（§7.6） | §7.6、next/02 §11.3 |
 | `REFCOUNT_SATURATED` | 引用计数饱和：`String` / `shared` 对象不再释放；`gc` 对象改由后备追踪回收 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 5 条 |
-| `DOMAIN_SEALED_ACCESS` | 域结束封闭入口后访问 `@tls static` 或 `FiberLocal` | next/03 §12 |
+| `DOMAIN_SEALED_ACCESS` | 域结束中访问已析构或已封闭的 `@tls static` / `FiberLocal`，或首次懒初始化 `@tls static` | next/03 §12 |
 
 各故障名的**级别只在** [next/08 §4](../next/08_diagnostics_registry.md) 登记（2026-10-26 全量推演 C-53：本表不再复制级别列）。
 
