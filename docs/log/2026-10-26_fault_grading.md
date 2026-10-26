@@ -61,3 +61,13 @@
 ### 5.3 验收实测
 
 8 套件全过；`grammar-check` / `diag-check`（92 码 / 8 别名 / 18 故障名）/ `attr-check` 通过；seed_10 20/20；`spec_audit` D1 8 / D2 0 / D3 3 / D3f 24 / D4 68 / D5 107。
+
+## 6. 16/D-2：带品牌的 arena 指针非空（`a6d39f9`）
+
+用户：“`arena T` 可空，但是带品牌的瘦指针是非空的，`Document` 内遍历应该都有品牌，不需要判空。”
+
+- next/04 §4.1：不带品牌的 `arena T` 可空；带品牌的 `arena('a) T` 非空，值只来自品牌化的 `new`、同品牌复制或 `narrow_to()` 成功结果，字段须构造时赋值；可空的品牌指针写 `arena('a)? T`（瘦存储以 0 表示 null，仍 8B）。直接访问的非空条件对带品牌值由类型保证；`visit` 示例恢复为 `return n.child`。
+- 文法不用改：`RefCtor , ["?"] , TypeExpr` 已覆盖 `arena('a)? T`。
+- 不带品牌的 `arena? T` 冗余，新登记 `E0331_REDUNDANT_ARENA_NULLABLE`（比照 `handle? T` 的 `E0301`）；next/00 §1.7 诊断表与组合矩阵同步。
+- 16 号推演 §7 复推 8 个场景，16/D-2 已修；显式检查只剩不带品牌（逃逸出品牌作用域）的指针。
+- 验收：8 套件全过，`diag-check` 93 码 / 8 别名 / 18 故障名，seed_10 20/20，`spec_audit` 与上一节相同。
