@@ -27,3 +27,37 @@
 ## 4. 验收实测
 
 8 套件全过（diagnostics 14 项）；`grammar-check` / `diag-check`（90 码 / 8 别名 / 10 故障名）/ `attr-check` 通过；seed_10 20/20；`spec_audit` D1 8 / D2 0 / D3 3 / D3f 24 / D4 68 / D5 109。
+
+---
+
+## 5. abort 盘点 Q1–Q9 落地（`26d88bc`）
+
+用户：“abort 盘点 Q1–Q9 按建议落地”。
+
+### 5.1 交付
+
+| 项 | 落点 |
+| :--- | :--- |
+| P3 整数算术 | core/01 新 §1.3：溢出、`MIN / -1`、移位量越界为 `INTEGER_OVERFLOW`，除零为 `DIVIDE_BY_ZERO`，开发与发布构建一致；`wrapping_*` / `saturating_*` / `checked_*`；浮点不产生故障；next/00 §1.5 注释同步 |
+| P4 `.as<T>()` | core/01 §1.3 第 7、8 条：整数截断、浮点向零取整后饱和、NaN 得 0，永不故障；`.try_as` 超范围返回错误 |
+| 越界 | core/01 §2：`seq[i]` 与切片越界为 `INDEX_OUT_OF_BOUNDS` |
+| P2 RC 饱和 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 7 条：进入饱和区后不再增减，记录 `REFCOUNT_SATURATED` |
+| P1 延迟释放 | next/04 第十一轮第 45 条、§2 销毁序、§3.2 表项 `pending`、§4.2 |
+| R8 可空与显式检查 | next/04 第 46 条、§4.1 重写（`ArenaError`、`get` / `get_opt` / `get_mut`、免检条件、`E0329`）、§4.3 子原则 2、§6.5、§9.1；示例 `link` / `visit` / `serve` 改写；next/00 组合矩阵 `arena` 行 `T?` 列由 🔬 改为 `W0301`；core/00 两行同步 |
+| R10 收窄 | next/04 第 47 条、附录 D.9：静态证明不了须 `narrow_to()`，否则 `E0330` |
+| P5 | next/07 §2 第 4 条：`OUT_OF_MEMORY` 与 `STACK_ALLOC_BAD_LENGTH` |
+| 其他故障名 | core/04 新 §7.5（7 个语言内建故障名）；surface/02 契约违例、surface/03 OOM、core/02 栈溢出改用登记名 |
+| 登记 | next/08：`E0329`、`E0330`；新增故障名 8 个，退役 `ARENA_STALE_ACCESS`、`ARENA_BORROW_VIOLATION`、`STACK_ALLOC_FAILED`；diagnostics 测试计数更新（92 码 / 18 故障名） |
+| 推演 | [16 号](../design/specs/tests/16_abort_inventory_delta_dry_run.md)：1 🔴 / 1 🟠 / 1 🟡；台账 §A.17 |
+
+### 5.2 摩擦点
+
+- **16/D-1 🔴**：延迟释放让 D-4 交接的前提失效。原条件“仅当 `gen` 相等才取计数”依赖“被调方持计数时域销毁会 abort”；P1 之后改为延迟释放，调用方会漏接计数。修订为“`gen` 相等，或表项待释放且 `gen == 保存值 + 1`”。教训：删掉一个 abort 时，要找出所有以“这里会 abort”为前提的推理。
+- **16/D-2 🟠（待拍板）**：品牌能证明域存活，但 `arena T` 可空后，形参与字段读出的指针都可能为 `null`，典型遍历处处要写 `get()?`。
+- **16/D-3 🟡**：RC 饱和写成“达到 `u32::MAX`”在并发原子递增下会越界，改为饱和区留余量。
+- 示例里先写了 `if val m = …`，不是 Jenny 的写法（可空绑定是 `if x is some(m)`），`spec_audit` D3f 报出后改正；另把伪签名改成表格，D3f 回到基线 24。
+- 示例 `serve` 返回经字段里 arena 指针派生的视图，D-4 落地时本应改为 `E0328` 而漏改，这次一并修正。
+
+### 5.3 验收实测
+
+8 套件全过；`grammar-check` / `diag-check`（92 码 / 8 别名 / 18 故障名）/ `attr-check` 通过；seed_10 20/20；`spec_audit` D1 8 / D2 0 / D3 3 / D3f 24 / D4 68 / D5 107。
