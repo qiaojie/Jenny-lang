@@ -71,3 +71,28 @@
 - 不带品牌的 `arena? T` 冗余，新登记 `E0331_REDUNDANT_ARENA_NULLABLE`（比照 `handle? T` 的 `E0301`）；next/00 §1.7 诊断表与组合矩阵同步。
 - 16 号推演 §7 复推 8 个场景，16/D-2 已修；显式检查只剩不带品牌（逃逸出品牌作用域）的指针。
 - 验收：8 套件全过，`diag-check` 93 码 / 8 别名 / 18 故障名，seed_10 20/20，`spec_audit` 与上一节相同。
+
+## 7. 故障隔离 Q1–Q7 落地（`2d57e97`）
+
+用户：“故障隔离提案 Q1–Q7 按建议落地”。
+
+### 7.1 交付
+
+| 位置 | 改动 |
+| :--- | :--- |
+| next/02 新 §11 | 依据、隔离单元（有堆域的上下文 / WorkStealing 任务，不按纤程，根域与 MVP 无外层单元）、拆除顺序（展开 → 取消其余纤程 → 销毁域 → 再次故障致命）、对外结果（`TaskError.Faulted`、锁中毒 `SyncError.Poisoned` 与 `clear_poison()`、生产端析构得 `CompletionAbandoned`）、监督策略 `Restart` / `Escalate`（默认）/ `Abort`、构建配置与 MVP 生效范围；附录 B-6（监督 API 另出提案） |
+| core/04 §7 | §7.4 改写生效范围与构建配置（开发默认 abort，发布默认 contain）；新 §7.6 故障路径上的析构；§7.5 增 `FAULT_DURING_TEARDOWN` |
+| 措辞 | next/05 §3.1 / §4 / §6、core/00、core/03、next/04 中描述可恢复故障的“abort 级”改为故障分级表述；next/05“abort 路径无需解锁”改为两种配置分述 |
+| 登记 | next/08 §4 增 `FAULT_DURING_TEARDOWN`（致命）；19 个故障名 |
+| 推演 | [17 号](../design/specs/tests/17_fault_containment_dry_run.md)：18 个场景，1 🔴 / 1 🟠 / 1 🟡，均同批修订；台账 §A.18 |
+
+### 7.2 摩擦点
+
+- **17/D-1 🔴**：作用域体同步执行，中途故障时展开会析构父帧局部，而 `spawn_parallel` 投到其他线程的子任务仍在只读借用它们。修订为展开经过活跃 `fiber.scope` 时先取消并等待子任务（与 §1.4 (a′) 同一规则）。
+- **17/D-2 🟠**：锁中毒初稿只写了 `shared` 的闭包式 API；`AsyncMutex` 等守卫式锁在展开中析构会照常解锁。改为“写锁 / 互斥锁在故障展开路径上释放一律中毒”。
+- **17/D-3 🟡**：析构钩子内故障时对象剩余字段的处置补写进 core/04 §7.6。
+- 主线自定：发布构建默认 `contain`（提案只写了“开发默认 abort”），依据是用户“生产环境需要容错”的要求；可在项目配置改选。
+
+### 7.3 验收实测
+
+8 套件全过；`grammar-check` / `diag-check`（93 码 / 8 别名 / 19 故障名）/ `attr-check` 通过；seed_10 20/20；`spec_audit` D1 8 / D2 0 / D3 3 / D3f 24 / D4 68 / D5 106。
