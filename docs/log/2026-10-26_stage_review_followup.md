@@ -1,6 +1,6 @@
 # 开发日志：阶段 0–3 独立评审处置 · 无需拍板项（2026-10-26）
 
-> 计划：[独立评审处置计划](../plan/stage_report_review_followup.md)（`b2a1b18`）；评审：[独立评审](../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)（`54c0f4a`）；台账 [§A.15](../design/specs/tests/defect_ledger.md)。
+> 计划：[独立评审处置计划](../plan/archive/stage_report_review_followup.md)（`b2a1b18`）；评审：[独立评审](../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)（`54c0f4a`）；台账 [§A.15](../design/specs/tests/defect_ledger.md)。
 
 ## 1. 复核
 

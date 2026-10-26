@@ -25,7 +25,7 @@
 | 00/🟡-2 | `f(own x)` 双推导 | P1 | 已修 | 2026-10-25 文法缺口提案（1C）落地：附录 A `Arg` 注 |
 | 00/🟡-3 | `CallExpr` 死产生式、注释失实 | P1 | 已修 | 2026-10-25 文法缺口提案（1C）落地：删 `CallExpr` |
 | 00/🟡-4 | `fn[k = expr]` 右值初始化器的临时对象形态 | P1 | 已修 | 2026-10-25 所有权细则提案落地 D6：core/02 §4.6、next/00 §6.1 写明语句级临时封锁适用 |
-| 00/🟡-5 | `gc fn[h]` 与 `gc fn[copy h]` 等价性 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md)（`gc fn[h]` ≡ `[copy h]`，GC-25） |
+| 00/🟡-5 | `gc fn[h]` 与 `gc fn[copy h]` 等价性 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md)（`gc fn[h]` ≡ `[copy h]`，GC-25） |
 | 00/🟡-6 | `val` 接受可反驳模式但无规则 | P1 | 已修 | 2026-10-25 所有权细则提案落地 D5：next/00 §2.1，`E0320` |
 | 00/🟡-7 | E0104–E0106 悬空、重码风险 | — | 已修 | 诊断码注册表 next/08（表面统一 S2）重新登记 |
 | 00/🟡-8 | A.8 词法示意符号；ebnf_sync 无引用闭合校验 | P1 | 已修 | 2026-10-25 文法缺口提案（1C）落地：`ebnf_sync` 规则⑤引用闭合，A.8 示意符号与 `DslRule` 列白名单 |
@@ -41,13 +41,13 @@ next/01 无任何销项标注（页首自 2026-10-22 起注“缺陷销项台账
 | 01/🟠-1 | `dyn` 虚调用点 effect 推导规则缺失 | T | 未修 | — |
 | 01/🟠-2 | 泛型函数跨模块 effect 元数据形态未规定 | T | 未修 | — |
 | 01/🟠-3 | 字典传递缺 trait bound 方法分派载体 | T | 未修 | — |
-| 01/🟠-4 | 泛型形参 `T` 定义处的所有权 / 特征判定层级缺失 | P1 | 已修 | 2026-10-26 [收口裁定单](../../../plan/memory_closure_decisions.md) K1 落地：next/01 §4.1 抽象形参判定层级、内建标记约束 `TrivialCopy` / `SharedValue`；19 号推演 |
+| 01/🟠-4 | 泛型形参 `T` 定义处的所有权 / 特征判定层级缺失 | P1 | 已修 | 2026-10-26 [收口裁定单](../../../plan/archive/memory_closure_decisions.md) K1 落地：next/01 §4.1 抽象形参判定层级、内建标记约束 `TrivialCopy` / `SharedValue`；19 号推演 |
 | 01/🟠-5 | vtable 头部无 GC 追踪 / 终结描述 | P2a | 已修 | 2026-10-25：next/01 §2.2 vtable 头 4 增 `trace_fn`（随 GC-R4） |
 | 01/🟡-1 | `dyn` 可空形式空位表示未定义 | T | 未修 | — |
 | 01/🟡-2 | vtable `type_id` 构建期唯一性扫描未规定 | T | 未修 | — |
 | 01/🟡-3 | `dyn Trait` 合法位置与 `gc dyn` 特征归类未划定 | P1 | 已修 | 2026-10-26 收口裁定 K2：三种 `dyn` 特征归类（next/01 §2.1）、`gc(weak)` / `arena` / `shared` × `dyn` 为 ❌（next/00 §1.7.1）；`dyn` 虚调用 effect 仍属 T（01/🟠-1） |
-| 01/🟡-4 | next/03 §2.2 规则 1 与 next/01 §2.3“借用绑定不动 `root_rc`”字面张力 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
-| 01/🟡-5 | 容器矩阵缺 `SharedValue` 元素，`pop` 计数协议未逐点规定 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
+| 01/🟡-4 | next/03 §2.2 规则 1 与 next/01 §2.3“借用绑定不动 `root_rc`”字面张力 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
+| 01/🟡-5 | 容器矩阵缺 `SharedValue` 元素，`pop` 计数协议未逐点规定 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
 | 01/🟡-6 | trait 包 `allow_effects` 收紧后的跨包失效传播 | T | 未修 | — |
 
 ### A.3 [02 并发](./02_concurrency_dry_run.md)（🔴 1 / 🟠 7 / 🟡 9）
@@ -78,9 +78,9 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| 03/F-1 🔴 | `GcTrace` 复合值写入 / 浅拷贝绕过 `promote`，单父树前提不成立 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
-| 03/F-2 🟠 | 栈值复合体内 `gc T` 字段在 `root_rc` 不变式中无归属 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
-| 03/F-3 🟠 | next/01 §4.2 伪码与“堆内边永不计数”矛盾 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
+| 03/F-1 🔴 | `GcTrace` 复合值写入 / 浅拷贝绕过 `promote`，单父树前提不成立 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
+| 03/F-2 🟠 | 栈值复合体内 `gc T` 字段在 `root_rc` 不变式中无归属 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
+| 03/F-3 🟠 | next/01 §4.2 伪码与“堆内边永不计数”矛盾 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
 | 03/F-4 🟡 | catch 错误值保活双通道分工未明文 | P2a | 作废 | 2026-10-25 错误载荷提案落地：错误载荷不含 `gc T` |
 | 03/F-5 🟡 | core/04 F4 载荷槽清零措辞限原生指针 | P2a | 作废 | 2026-10-25 错误载荷提案落地：`heap T` 载荷与 F4 清零条款删除 |
 | 03/F-6 🟡 | §4.1 织入点表缺两行；§3.2 措辞 | P2a | 未修 | — |
@@ -133,8 +133,8 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 | SI-3 🟠 | `ContainsManaged` 被五处引用而无定义 | P1 | 已修 | 2026-10-25 Send / Sync 补全提案落地：`ContainsManaged` 退役，改写为 `Send` / `Sync` 条件 |
 | SI-4 🟠 | `shared(mode) U` 基例无条件 Send ∧ Sync 与前提条文矛盾；只读模式缺 `Sync(U)` | P1 | 已修 | 2026-10-25 Send / Sync 补全提案落地：判定表第 7 行按模式 |
 | SI-5 🟠 | `Sync` 规则只覆盖聚合；`Sync` 语义与使用点未定义 | P1 | 已修 | 2026-10-25 Send / Sync 补全提案落地：判定原则第 4 条与判定表 `Sync` 列 |
-| SI-6 🔴 | 写屏障槽位建模漏全部含 `gc` 的复合值（聚合、和类型、数组、`AnyError`） | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
-| SI-7 🟠 | `gc T` 的 retain 与屏障双协议冲突 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
+| SI-6 🔴 | 写屏障槽位建模漏全部含 `gc` 的复合值（聚合、和类型、数组、`AnyError`） | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
+| SI-7 🟠 | `gc T` 的 retain 与屏障双协议冲突 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
 | SI-8 🟠 | 仅标量字段 + 自定义 `drop` 钩子的 struct 四特征无归属 | P1 | 已修 | 2026-10-25 所有权细则提案落地 D7：core/02 §1 特征表，带 `drop` 钩子的类型为 `UniqueMove` |
 | SI-9 🟠 | `AnyError` 特征归属与 Send / Sync 未写 | P1 | 已修 | 2026-10-25 错误载荷提案落地：`AnyError` 恒 `Send ∧ Sync`（判定表第 11 行）；特征归属写入 core/04 §2.3（无 `parent` 变体的具名错误 `TrivialCopy`，含 `parent` 变体者与 `AnyError` 为 `UniqueMove`） |
 | SI-10 🟡 | 栈胖指针 `dyn Trait` 不在视图清单 | P1 | 已修 | 2026-10-25 Send / Sync 补全提案落地：core/03 §1.1 |
@@ -162,7 +162,7 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 | GC-R3 🟡 | **`FiberLocal<T>` 与 `@tls static` 直接 `gc T` 的登记方式未写**：`FiberLocal<T>` 存于纤程控制块（next/02 §7.2），含 `gc` 时如何进根集合无条文；`@tls static` 直接 `gc T` 现靠 `root_rc = IMMORTAL` 保活，删除计数后需改为显式登记 | P2a | 已修 | 2026-10-25 06 号推演修复落地：next/03 §3.2 第 4、6 类；next/02 §7.2 `ThreadLocal<T>` 禁含托管引用（`E0713`） |
 | GC-R4 🟠 | 闭包环境（栈闭包复制 / 移入捕获）与擦除类型（`heap fn`、`heap dyn Trait`）不在 `trace_fn` 规则内 | P2a | 已修 | 2026-10-25 06 号推演修复落地：next/03 §3.2 栈闭包环境、§7 规则 6–7；next/01 vtable 头 4 `trace_fn`（01/🟠-5 一并关闭） |
 | GC-R5 🟠 | 作用域退出与取消路径的析构 / 摘根次序未写全；next/03 §3.3 第 3 条“先摘除全部根再析构”在析构钩子触发收集时造成 UAF | P2a | 已修 | 2026-10-25 06 号推演修复落地：next/03 §3.1 第 7 条、§3.3 第 3 条改写 |
-| GC-R6 🟠 | 清扫期逐个执行析构钩子并回收，钩子可读到同轮已回收的对象 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
+| GC-R6 🟠 | 清扫期逐个执行析构钩子并回收，钩子可读到同轮已回收的对象 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
 | GC-R7 🟡 | 冷纤程帧的根登记时机未写 | P2a | 已修 | 2026-10-25 06 号推演修复落地：next/03 §3.3 第 5 条 |
 
 ### A.10 handle 池设计复查（2026-10-25）
@@ -213,12 +213,12 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 | 13/C-4 🟡 | 作用域体执行期间子任务失败的取消时机 | P3 | 已修 | next/02 §4 规则 6 |
 | 13/C-5 🟡 | 非结构化任务无法取消，上下文关闭时处置未写 | P3 | 已修 | 2026-10-25 用户裁定：`CompletionFuture.cancel`、上下文关闭协议、`TaskError.ContextClosed`（next/02 §2.3、§3） |
 
-### A.15 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)（2026-10-26；🔴 4 / 🟠 10 / 🟡 6，另有裁定单复审新增 IR-B5 🔴；主线复核见[处置计划](../../../plan/stage_report_review_followup.md) §1）
+### A.15 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)（2026-10-26；🔴 4 / 🟠 10 / 🟡 6，另有裁定单复审新增 IR-B5 🔴；主线复核见[处置计划](../../../plan/archive/stage_report_review_followup.md) §1）
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
 | IR-B1 🔴 | 非结构化任务分离后，借用实参与 `mut` 写回目标可先于任务死亡：`Fiber` 值没有 Origin，`fiber.spawn_local` 不做检查，判定表第 10 行只看帧 `Send` | P3 | 已修 | 2026-10-26 裁定 D-1 落地：core/03 §1.1 `Fiber` 按闭包谓词两分；next/02 §2.3 非结构化入口须零借用豁免（`E0205`）、§5.1 第 2 / 10 行；[15 号推演](./15_review_decisions_delta_dry_run.md) §1 |
-| IR-B2 🔴 | GC 两遍清扫第一遍即释放原生字段，同轮后续钩子经白对象读到已释放资源 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
+| IR-B2 🔴 | GC 两遍清扫第一遍即释放原生字段，同轮后续钩子经白对象读到已释放资源 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
 | IR-B3 🔴 | 句柄表销毁时保留有存活 guard 的表项却释放表本体，guard 解锁经 `idx` 访问已释放表 | P2b | 已修 | 2026-10-26 裁定 D-3 落地：next/05 §2.2.1 入口扫描 + 逐项复查，非零即 abort（`HANDLE_DESTROY_WITH_LIVE_GUARD`）；15 号 §4；**2026-10-26 故障分级后改为**：计数非零的表项跳过、此时不释放句柄表、记录轻微级诊断（next/05 §2.2.1），B3 仍不出现 |
 | IR-B4 🔴 | arena 参数直通返回只写单个实参域的计数交接，多来源 Origin 返回漏持计数 | P3 | 已修 | 2026-10-26 裁定 D-4 落地：next/04 §4.2 返回路径须映射到直接形参的域（`E0328`）+ 全部 arena 形参交接；15 号 §5 |
 | IR-B5 🔴 | `async fn` 返回指向按值搬入帧形参（`String`、> 16B 值、`mut` 形参）的视图：core/03 §3.3 直通规则不区分同步与异步，子帧释放后视图悬垂；`E0712` 不覆盖出口路径 | P3 | 已修 | 2026-10-26 裁定 D-1′ 落地：core/03 §3.3 异步函数视图源参数；next/02 §1.3；15 号 §2 |
@@ -283,7 +283,7 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
 | 审计/🔴-2 | surface/01 优先级与真值源冲突 | P0 | 已修 | 2026-10-25：surface/01 §1.3 改为引用 next/00 §1.5 |
-| 审计/🔴-3 | `gc T` 模式绑定 / `for` 元素绑定是否 `root_rc++`（三卷说法矛盾） | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
+| 审计/🔴-3 | `gc T` 模式绑定 / `for` 元素绑定是否 `root_rc++`（三卷说法矛盾） | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
 | 审计/🟠-2 | `E0208` / `E0214` 界定 | P1 | 已修 | 2026-10-25 所有权细则提案落地 D2：按宿主是否共享划分 `E0208` / `E0214`（next/03 §9 表、core/02 §3.3、注册表） |
 | 审计/🟠-3 | 规范正文使用、文法没有的构造（七项） | P1 | 已修 | 2026-10-25 文法缺口提案（1C）落地：`async fn`（G1）、属性（G4）、`T ! E` 实参（G6）、闭包省略参数类型（G7）补产生式；表达式位置类型实参不支持（G5）、后缀 `!` 不提供（G8），示例改写；`[0; 256]` 已于 S5 删除 |
 | 审计/🟠-4 | 结构体字段分隔符 | P1 | 已修 | 2026-10-25 文法缺口提案（1C）落地 G9：成员逗号或换行分隔、允许尾逗号 |
@@ -409,5 +409,5 @@ A-1～A-15：**已于 2026-10-25 全部拍板**（next/05 附录 A 拍板记录�
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| RISK-1 | 逃逸 guard 进入句柄对象 / `gc` 对象 / `shared` 载荷 / `@tls static` 可形成计数环，线程结束时句柄表计数无法归零（只能 abort 或泄漏）；`@tls static` 域结束是否析构、域内各存储的销毁顺序未定义 | P5 | 风险 | 2026-10-26 用户：“内存泄露的问题不致命，先把这个问题记入风险项，等对象模型的设计全都敲定了之后再推演”。登记于 next/05 附录 A 末；候选修复见 [abort 盘点提案](../../../plan/abort_inventory_and_alternatives.md) §2.5 R13′；过渡处置（2026-10-26 故障分级落地）：按轻微级泄漏并记录，不再 abort；“`@tls static` 域结束时是否析构、域内销毁顺序”两项已由 gc 批量裁定 GC-19 / GC-19a 关闭（next/03 §12），计数环部分仍暂缓 |
+| RISK-1 | 逃逸 guard 进入句柄对象 / `gc` 对象 / `shared` 载荷 / `@tls static` 可形成计数环，线程结束时句柄表计数无法归零（只能 abort 或泄漏）；`@tls static` 域结束是否析构、域内各存储的销毁顺序未定义 | P5 | 风险 | 2026-10-26 用户：“内存泄露的问题不致命，先把这个问题记入风险项，等对象模型的设计全都敲定了之后再推演”。登记于 next/05 附录 A 末；候选修复见 [abort 盘点提案](../../../plan/archive/abort_inventory_and_alternatives.md) §2.5 R13′；过渡处置（2026-10-26 故障分级落地）：按轻微级泄漏并记录，不再 abort；“`@tls static` 域结束时是否析构、域内销毁顺序”两项已由 gc 批量裁定 GC-19 / GC-19a 关闭（next/03 §12），计数环部分仍暂缓 |
 

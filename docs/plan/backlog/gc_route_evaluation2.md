@@ -1,9 +1,9 @@
 # gc 候选路线多维评价（二）
 
 > **日期**：2026-10-26
-> **状态**：评审意见，供拍板与后续修订使用；本文不直接修改规范。
+> **状态**：独立评价（2026-10-26），已并入 [gc 批量裁定单](../archive/gc_batch_decisions.md)；§7 实测矩阵与验收指标是原型阶段（GC-24）的输入，移入 backlog。
 > **评价对象**：[gc 路线 C / D 实现方案展开](./gc_route_c_d_design.md)，包括 C 纯追踪、D 统一 RC 的 D-a / D-b 子方案、C′ 终结规则及统一尺寸分级分配器。
-> **关联材料**：[gc 决策缺口粗筛](./gc_gap_screening.md)、[gc 结构路线分析](./gc_structural_route_decision.md)、[next/03](../design/specs/next/03_gc_and_managed_heap.md)、[GC 验证计划](./backlog/gc_redesign_validation_plan.md)。
+> **关联材料**：[gc 决策缺口粗筛](../archive/gc_gap_screening.md)、[gc 结构路线分析](../archive/gc_structural_route_decision.md)、[next/03](../../design/specs/next/03_gc_and_managed_heap.md)、[GC 验证计划](./gc_redesign_validation_plan.md)。
 > **证据边界**：本文中的性能比较是结构与成本来源分析，不是实测结论；所有吞吐、暂停、碎片和内存收益仍须由原型回填。
 
 ---
@@ -48,7 +48,7 @@ E 延迟 RC 与 A′ 类型驱动单父 RC 更适合作为 C 语义下的实现�
 
 ### 3.1 “借用不计数”会被 `gc` 别名打穿
 
-草案假设“被借位置的计数覆盖借用期”，见 `docs/plan/gc_route_c_d_design.md:112`。这对不可变 `String` 较自然，但 `gc` 是可变共享引用，别名可以覆写被借位置：
+草案假设“被借位置的计数覆盖借用期”，见 `docs/plan/backlog/gc_route_c_d_design.md:112`。这对不可变 `String` 较自然，但 `gc` 是可变共享引用，别名可以覆写被借位置：
 
 ```jenny fragment
 fn victim(x: gc Node, owner: gc Node) {
@@ -74,7 +74,7 @@ victim(p.next, p)
 
 ### 3.2 批量环回收不能复用普通 RC 析构
 
-D-a 的“W → 存活对象出边 release”是必要的，否则会留下幻影计数；但当前方案没有区分普通 release 与收集期拆边，见 `docs/plan/gc_route_c_d_design.md:122-145`。
+D-a 的“W → 存活对象出边 release”是必要的，否则会留下幻影计数；但当前方案没有区分普通 release 与收集期拆边，见 `docs/plan/backlog/gc_route_c_d_design.md:122-145`。
 
 若白对象 A ↔ B 按普通析构逐边 `rc--`，可能相互触发立即析构，随后又被清扫再次处理。D-b 还存在另一层重复：`MarkGray` 已试减内部边，`CollectWhite` 再减就是双重扣减；试减本身也绝不能触发 D2 的立即析构。
 
@@ -96,7 +96,7 @@ D-a 建议采用以下边处理矩阵：
 
 ### 3.3 “立即析构、延迟归还”需要尸体状态
 
-`docs/plan/gc_route_c_d_design.md:126` 允许析构后的对象进入待归还队列，但没有规定它如何退出后续收集。
+`docs/plan/backlog/gc_route_c_d_design.md:126` 允许析构后的对象进入待归还队列，但没有规定它如何退出后续收集。
 
 否则对象已经析构，却可能在归还前再次被 D-a 视为白对象、被 D-b 遍历，或在域结束时再次终结。
 
@@ -224,7 +224,7 @@ C′ 只禁止前者；缓冲区释放、元素计数释放和字段自动析构
 
 - 非移动后不再把 evacuation 当作 Immix 收益，符合既定取舍；
 - C 的批量死亡与 Immix 行复用较匹配，D 的逐对象死亡与单对象空闲表更自然；
-- 把 Immix 降为实现候选、规范只承诺地址稳定 / 域隔离 / OOM 等语义，是正确方向，见 `docs/plan/gc_route_c_d_design.md:219-223`；
+- 把 Immix 降为实现候选、规范只承诺地址稳定 / 域隔离 / OOM 等语义，是正确方向，见 `docs/plan/backlog/gc_route_c_d_design.md:219-223`；
 - D 将析构时刻与物理内存归还解耦，有助于把用户可观察语义与实现优化分开。
 
 Immix 的“行回收”还需区分：行是空间复用粒度，不一定是向 OS / 全局页池归还内存的粒度；通常只有整块空闲才归还块。“原生堆不适用”也应收窄为“行粒度不适合要求任意单对象 `free` 后立即复用的通用原生分配负载”。

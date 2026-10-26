@@ -1,6 +1,6 @@
 # 开发日志：故障分级落地（2026-10-26）
 
-> 提案：[运行期 abort 盘点](../plan/abort_inventory_and_alternatives.md)、[故障隔离](../plan/fault_containment_proposal.md) §2；落地提交 `44a336d`。
+> 提案：[运行期 abort 盘点](../plan/archive/abort_inventory_and_alternatives.md)、[故障隔离](../plan/archive/fault_containment_proposal.md) §2；落地提交 `44a336d`。
 
 ## 1. 过程
 

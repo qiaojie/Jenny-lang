@@ -1,8 +1,8 @@
 # gc 决策缺口盘点与候选方案粗筛
 
-> **状态**：**待拍板**（2026-10-26）。只做盘点与粗筛，拍板前不改规范。
+> **状态**：**已完成**（2026-10-26）：结论并入 [gc 批量裁定单](./gc_batch_decisions.md)（G1 定为 D 语义 + D-a 首版，G2 定为修正后的 C′，G7 定为等价）；已归档。
 > **动机**（用户 2026-10-26）：“目前 gc 的决策缺口较多，我们先聚焦 gc 把缺口先补齐，先对候选方案做个粗筛，按可行性做个排序。”
-> **依据**：[next/03](../design/specs/next/03_gc_and_managed_heap.md) 附录 B / C / D；[gc 结构路线分析](./gc_structural_route_decision.md)；[缺陷台账](../design/specs/tests/defect_ledger.md) P2a 条目；[故障隔离](./fault_containment_proposal.md)、[abort 盘点](./abort_inventory_and_alternatives.md) 落地后对 gc 的新要求。
+> **依据**：[next/03](../../design/specs/next/03_gc_and_managed_heap.md) 附录 B / C / D；[gc 结构路线分析](./gc_structural_route_decision.md)；[缺陷台账](../../design/specs/tests/defect_ledger.md) P2a 条目；[故障隔离](./fault_containment_proposal.md)、[abort 盘点](./abort_inventory_and_alternatives.md) 落地后对 gc 的新要求。
 
 ---
 
@@ -135,7 +135,7 @@ F-1、F-2、F-3、SI-6、SI-7、🔴-3 都能由 A′1–A′5 覆盖。
 
 **修正后的排序**：D 第 1；A′ 与 E 并列为 D 的实测对照（多路线原型里加入 A′ 插件）；C 第 4；B 淘汰；**A（现行写法）作废，由 A′ 取代**。
 
-**澄清（2026-10-26）**：A′ 不满足 D 的承诺（`SHARED` 只升不降，曾被共享的对象不能即时析构），E 只在回收点回收；二者都只满足 C 的语义，是 **C 的实现变体**，在实测中作为 D 的对照。两大候选是 C 与 D，且 D 包含于 C（满足 D 的实现必满足 C）。实现方案展开见 [C / D 实现方案](./gc_route_c_d_design.md)。
+**澄清（2026-10-26）**：A′ 不满足 D 的承诺（`SHARED` 只升不降，曾被共享的对象不能即时析构），E 只在回收点回收；二者都只满足 C 的语义，是 **C 的实现变体**，在实测中作为 D 的对照。两大候选是 C 与 D，且 D 包含于 C（满足 D 的实现必满足 C）。实现方案展开见 [C / D 实现方案](../backlog/gc_route_c_d_design.md)。
 
 ## 3. G2 终结期可见性粗筛
 

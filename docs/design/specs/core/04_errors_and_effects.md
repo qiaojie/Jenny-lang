@@ -8,7 +8,7 @@
 > **新裁定落地**：Effect 推导 + 边界授予模型、签名移除 `effects [...]` 子句、标签集 11→6、E0204/E0503 合并、朴素 BoundsProver（2026-10-21，见 MEMORY.md）
 > **错误载荷限定平凡值**（2026-10-25，[错误载荷提案](../../../plan/archive/error_payload_plain_value_proposal.md)）：载荷只能是 `TrivialCopy ∧ Send` 的值，`heap T` 载荷与 F4 载荷槽清零随之删除，错误类型不再 `GcTrace`。
 > **F 批次修订**（2026-10-22）：parent 链落地（§1.1/§2.2/§2.4，E0218 新立）、F4（载荷槽清零，2026-10-25 随 `heap T` 载荷删除）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)，提案见 [`../../../review/error_parent_chain_proposal.md`](../../review/error_parent_chain_proposal.md)
-> **故障分级**（2026-10-26，用户裁定，[故障隔离提案](../../../plan/fault_containment_proposal.md) §2）：错误值之外的故障分为致命 / 可恢复 / 轻微三级，处置随构建配置而定（§7）。
+> **故障分级**（2026-10-26，用户裁定，[故障隔离提案](../../../plan/archive/fault_containment_proposal.md) §2）：错误值之外的故障分为致命 / 可恢复 / 轻微三级，处置随构建配置而定（§7）。
 > **MVP 边界**：本卷只覆盖 Tier-1（≤8B 寄存器载荷）错误与原生轨道 effect 推导。错误 Tier-2/3、`ErrorTrace`（规则见 §2.5【vNext】）、`dyn`/dylib 动态缝、`Sync` 与并发诊断、里氏契约（E0506–E0509）均为 deferred，本卷不引用、不预留语法。
 
 ---
@@ -348,7 +348,7 @@ res catch err {
 
 ## 7. 故障分级与处置（L0，2026-10-26）
 
-> 用户裁定：“程序进入不确定性状态且无法隔离恢复的属于致命错误，能隔离抛弃的属于可恢复错误，泄露属于更轻微的错误，不同等级的错误按不同策略来处理。”来源与归级依据：[故障隔离提案](../../../plan/fault_containment_proposal.md) §2。
+> 用户裁定：“程序进入不确定性状态且无法隔离恢复的属于致命错误，能隔离抛弃的属于可恢复错误，泄露属于更轻微的错误，不同等级的错误按不同策略来处理。”来源与归级依据：[故障隔离提案](../../../plan/archive/fault_containment_proposal.md) §2。
 
 ### 7.1 错误值与故障
 

@@ -1,8 +1,8 @@
 # 阶段 0–3 独立评审处置计划
 
-> **状态**：进行中（2026-10-26）。§2 无需拍板项已落地（`6fc54fa`、`b371021`）；§3 经用户复审（§4）修订为 §5，**2026-10-26 拍板**，结论见 §6；除 D-2 外已落地（`e8ce4da`，15 号推演），待 next/02–05 全卷复审。
-> **来源**：[阶段报告独立评审](../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)（`54c0f4a`），主线逐条对照规范原文复核（2026-10-26 会话）。
-> **计划上级**：[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md)。阶段 1、2b、3 的口径改为“主体工作完成，独立验收未通过”；本计划的 §3 全部关闭并做全卷复审之前，不推进阶段 4，不升任何候选卷为现行。
+> **状态**：**已完成**（2026-10-26）：§2 无需拍板项与 §6 拍板结论均已落地（D-2 后由 gc 批量裁定 GC-15 关闭）；剩余的 next/02–05 全卷复审并入[全量纸面推演计划](../full_dry_run_plan.md)；已归档。
+> **来源**：[阶段报告独立评审](../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)（`54c0f4a`），主线逐条对照规范原文复核（2026-10-26 会话）。
+> **计划上级**：[vNext 存储域成熟化计划](../vnext_domain_maturation_plan.md)。阶段 1、2b、3 的口径改为“主体工作完成，独立验收未通过”；本计划的 §3 全部关闭并做全卷复审之前，不推进阶段 4，不升任何候选卷为现行。
 
 ---
 
@@ -93,7 +93,7 @@
 
 #### 4.2.1 D-1：`Fiber` 携带 Origin 的方向可行，但规则尚未闭合
 
-原建议见 `docs/plan/stage_report_review_followup.md:59`。禁止带外部借用的 `Fiber` 进入非结构化投递，能够关闭 B1 中“调用方帧或堆对象先死亡”的反例，也无需给 `CompletionFuture` 再增加一套实参借用 Origin。但目前还有两层缺口。
+原建议见 `docs/plan/archive/stage_report_review_followup.md:59`。禁止带外部借用的 `Fiber` 进入非结构化投递，能够关闭 B1 中“调用方帧或堆对象先死亡”的反例，也无需给 `CompletionFuture` 再增加一套实参借用 Origin。但目前还有两层缺口。
 
 #### A. `IsView(Fiber)` 的类型层 / 值层含义未定义
 
@@ -131,7 +131,7 @@ val v = first(mut text).await
 
 #### 4.2.2 D-2：三遍次序不足以保证“同轮白对象完整可读”
 
-原建议见 `docs/plan/stage_report_review_followup.md:60`。将自动原生释放推迟到全部用户钩子之后，是修复 B2 的必要方向；但按现行析构规则，仍有两条路径会打穿三遍协议。
+原建议见 `docs/plan/archive/stage_report_review_followup.md:60`。将自动原生释放推迟到全部用户钩子之后，是修复 B2 的必要方向；但按现行析构规则，仍有两条路径会打穿三遍协议。
 
 #### A. 用户钩子可以在第一遍主动释放原生字段
 
@@ -171,7 +171,7 @@ core/02 的合成析构是“用户钩子 → 逆序析构剩余字段”，字�
 
 #### 4.2.3 D-4：Origin 并集不等于实际 arena 域并集
 
-原建议见 `docs/plan/stage_report_review_followup.md:62`。当前 Origin 传播的是**变量根**：
+原建议见 `docs/plan/archive/stage_report_review_followup.md:62`。当前 Origin 传播的是**变量根**：
 
 - `Origin(x.field) = Origin(x)`，见 `docs/design/specs/core/03_views_and_origin.md:45-49`；
 - arena 的实际来源由沿途胖指针 `(idx, gen)` 决定；

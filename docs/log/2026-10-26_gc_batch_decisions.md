@@ -1,13 +1,13 @@
 # 开发日志：阶段 2a gc 批量裁定落地（2026-10-26）
 
-> 裁定单：[gc 批量裁定单](../plan/gc_batch_decisions.md)（用户“GC 裁定单按建议落地，三个子问也按建议”）；落地提交 `6727ae9`；推演 [18 号](../design/specs/tests/18_gc_batch_decisions_dry_run.md)。
+> 裁定单：[gc 批量裁定单](../plan/archive/gc_batch_decisions.md)（用户“GC 裁定单按建议落地，三个子问也按建议”）；落地提交 `6727ae9`；推演 [18 号](../design/specs/tests/18_gc_batch_decisions_dry_run.md)。
 
 ## 1. 决策过程
 
-1. 缺口粗筛（[gc_gap_screening](../plan/gc_gap_screening.md)）：10 个缺口归为回收路线（G1）与终结期可见性（G2）两项裁定；新增终结候选 C′。
+1. 缺口粗筛（[gc_gap_screening](../plan/archive/gc_gap_screening.md)）：10 个缺口归为回收路线（G1）与终结期可见性（G2）两项裁定；新增终结候选 C′。
 2. 用户指出非移动堆下纯追踪运行期代价过大，改以 D 为首选；追问 A 能否修复——借类型驱动生成与已封闭的 `gc` 引用位置集合可改造为 A′，但它与 E 都只满足 C 的语义。
-3. C / D 实现方案展开（[gc_route_c_d_design](../plan/gc_route_c_d_design.md)），含分配器统一分析与 D-a / D-b 两种环回收。
-4. 主线评价（[gc_route_evaluation](../plan/gc_route_evaluation.md)）与用户的独立评价（[gc_route_evaluation2](../plan/gc_route_evaluation2.md)）对照：首版由 D-b 改为 D-a；采纳收集期拆边三原语、尸体状态、域结束封闭入口、C′ 修正、分配器只统一段来源。
+3. C / D 实现方案展开（[gc_route_c_d_design](../plan/backlog/gc_route_c_d_design.md)），含分配器统一分析与 D-a / D-b 两种环回收。
+4. 主线评价（[gc_route_evaluation](../plan/archive/gc_route_evaluation.md)）与用户的独立评价（[gc_route_evaluation2](../plan/backlog/gc_route_evaluation2.md)）对照：首版由 D-b 改为 D-a；采纳收集期拆边三原语、尸体状态、域结束封闭入口、C′ 修正、分配器只统一段来源。
 5. 批量裁定单 GC-1–GC-26 拍板落地。
 
 ## 2. 交付

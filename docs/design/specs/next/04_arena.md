@@ -1,10 +1,10 @@
 # Jenny vNext 规范 · 04：Arena（`arena T`：运行期校验胖指针 + 单所有者批量分配域）
 
 > **成熟度**：候选（2026-10-25 第七轮批量裁定、08 号增量推演 0 🔴 后由草案升级；目录不代表成熟度，汇总见[总索引](../README.md) §2）
-> **2026-10-26 第十一轮（[abort 盘点](../../../plan/abort_inventory_and_alternatives.md) Q1、Q8、Q9，用户“按建议落地”）**：`arena T` 改为可空、可能失效的引用，访问前须 `get()` / `get_opt()` 显式检查，静态可证存活且非空时可直接访问（§4.1）；域销毁遇存活读者时延迟释放块，`ARENA_BORROW_VIOLATION` 与 `ARENA_STALE_ACCESS` 退役（§2）；品牌收窄静态证明不了时须显式 `narrow_to()`（附录 D.9）。
+> **2026-10-26 第十一轮（[abort 盘点](../../../plan/archive/abort_inventory_and_alternatives.md) Q1、Q8、Q9，用户“按建议落地”）**：`arena T` 改为可空、可能失效的引用，访问前须 `get()` / `get_opt()` 显式检查，静态可证存活且非空时可直接访问（§4.1）；域销毁遇存活读者时延迟释放块，`ARENA_BORROW_VIOLATION` 与 `ARENA_STALE_ACCESS` 退役（§2）；品牌收窄静态证明不了时须显式 `narrow_to()`（附录 D.9）。
 > **2026-10-25 第七轮批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/archive/arena_stack_batch_decisions.md)，§0.1 第 27–33 条）：取消单独的控制块，元数据放首块头部，域销毁后只留可复用的 8B 表项；从 arena 对象派生的借用按普通对象运行期借用（next/05 §7）处理，根对象 = 整个域；不带品牌的 `arena T` 逃逸须 `@safe` 申明；附录 B 的阶段 3 条目全部收口（第 1 条随 next/03 回收路线）。**同日第八轮**（§0.1 第 34–38 条）：非平凡 arena 对象创建后只读；平凡对象经 `arena(mut) T` 可写、不可取视图；容器冻结进 arena，取消扩容 / Spill 协议；域级计数只剩读者。**同日第九轮**（§0.1 第 39–42 条）：arena 对象类型须满足 `ArenaStorable`（不需要析构、不含 `gc` 内容），域销毁不执行任何析构，清理链、`gc` 追踪链与复合根整体删除。**第十轮**（§0.1 第 43–44 条）：arena 文本用 `arena str`（24B arena 切片，创建时复制一次，之后子串零拷贝），不采用 `String` `0b11` 共享子串。
 > **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。本卷是评审与纸面推演对象，不是实现依据。**
-> **验证状态**：**全卷草案**（历史记录；当前成熟度见上行“候选”。2026-10-26 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)重开本卷条目，处置计划 §6 的拍板结论已落地；升现行前须完成全量纸面推演（含全卷复审，[收口裁定单](../../../plan/memory_closure_decisions.md)））——2026-10-23/24 六轮用户拍板：第一轮借用模型重建模、第二轮概念收敛（local 轨蒸发迁至 [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md)、记号定 `arena T`）、第三轮 `arena T` 改为运行期校验 16B 胖指针（离开 `IsView` 家族，自引用结构零标注合法）、**第四轮静态标注作为检查消除的优化通道**（三级溯源标注体系，§4.3–§4.6）、**第五轮 reset 移除与非空拥有字段同寿**（`reset()` API 移除、域唯一死亡触发 = 值析构，§2；宿主活 = arena 活，§4.5）、**第六轮品牌参数与瘦指针拍板落地**（品牌 = token 式类型染色 `BumpArena<'a>` 候选 C 采纳；F-01–F-05 修复；D.9 瘦指针采纳，边界 ABI 恒 16B / 品牌字段 8B，§4.4–§4.6、附录 D；dry-run [`../tests/04_arena_brand_dry_run.md`](../tests/04_arena_brand_dry_run.md)"补规则后可拍板"落地）——见 §0.1。保留机制（三步析构序、`!Send`、托管堆衔接）未动。L2 性能数字一律为**目标值（待实测）**；每章附本节验证状态行。
+> **验证状态**：**全卷草案**（历史记录；当前成熟度见上行“候选”。2026-10-26 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)重开本卷条目，处置计划 §6 的拍板结论已落地；升现行前须完成全量纸面推演（含全卷复审，[收口裁定单](../../../plan/archive/memory_closure_decisions.md)））——2026-10-23/24 六轮用户拍板：第一轮借用模型重建模、第二轮概念收敛（local 轨蒸发迁至 [`./07_stack_dynamic_alloc.md`](./07_stack_dynamic_alloc.md)、记号定 `arena T`）、第三轮 `arena T` 改为运行期校验 16B 胖指针（离开 `IsView` 家族，自引用结构零标注合法）、**第四轮静态标注作为检查消除的优化通道**（三级溯源标注体系，§4.3–§4.6）、**第五轮 reset 移除与非空拥有字段同寿**（`reset()` API 移除、域唯一死亡触发 = 值析构，§2；宿主活 = arena 活，§4.5）、**第六轮品牌参数与瘦指针拍板落地**（品牌 = token 式类型染色 `BumpArena<'a>` 候选 C 采纳；F-01–F-05 修复；D.9 瘦指针采纳，边界 ABI 恒 16B / 品牌字段 8B，§4.4–§4.6、附录 D；dry-run [`../tests/04_arena_brand_dry_run.md`](../tests/04_arena_brand_dry_run.md)"补规则后可拍板"落地）——见 §0.1。保留机制（三步析构序、`!Send`、托管堆衔接）未动。L2 性能数字一律为**目标值（待实测）**；每章附本节验证状态行。
 > **机制权威出处**：
 > - 拍板裁定：2026-10-23/24 六轮共二十六条（§0.1）；
 > - 原保留机制出处：[`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md) §3.2 第 3 条（`gc_trace_head` 追踪链、三步严格析构序；第九轮起 arena 不含 `gc` 内容，二者删除）；
@@ -102,13 +102,13 @@
 43. **`arena str`：arena 内的字符串**（§6.5）：`arena str` / `arena('a) str` 为 24B `{ idx: u32, gen: u32, ptr, len }`，`TrivialCopy`、`ArenaStorable`、不是视图（有效性由代际号校验，与 `arena T` 同）；`new arena(mut a) str { s }` 把 `s`（`str` / `literal` / `String`）的字节复制进 arena 一次；`s[i..j]` 产出同域的 `arena str`，**零拷贝、O(1)**；读取时解引用为 `str` 视图，按 §4.2 持读者计数（静态可证所有者存活时消除）；只读，`arena(mut) str` 报 `E0323`；品牌字段存储为 16B `{ ptr, len }`（`(idx, gen)` 由宿主给出，同附录 D.9）。
 44. **不采用 `String` `0b11` 共享子串**：`String` 是可自由复制、可跨线程（`Send`）的拥有型值；指向 arena 内存的 `String` 一旦被复制出 arena 对象就会比域长寿，要么对域计数（`String` 的释放要触及 arena 表，析构不再平凡，与第 39 条冲突，且 arena 为 `!Send`），要么复制出 arena 时深拷贝（复制语义随内部状态变化）；`0b11` 本身也是 core/01 附录 A 登记的高复杂度区，再加 arena 变体即第五种 `String` 状态（AGENTS.md §4 第 3 条 R-B）。`arena str` 承接全部需求：创建时复制一次，之后共享与取子串零成本。
 
-**第十一轮：去掉 arena 的 abort（三条，2026-10-26，用户裁定；[abort 盘点提案](../../../plan/abort_inventory_and_alternatives.md) P1、R8、R10；增量推演 [16 号](../tests/16_abort_inventory_delta_dry_run.md)）**
+**第十一轮：去掉 arena 的 abort（三条，2026-10-26，用户裁定；[abort 盘点提案](../../../plan/archive/abort_inventory_and_alternatives.md) P1、R8、R10；增量推演 [16 号](../tests/16_abort_inventory_delta_dry_run.md)）**
 
 45. **域延迟释放**（P1）：`BumpArena` 析构时读者计数非零不再 abort——`gen++` 照常，块延迟到最后一个读者释放计数时再释放（§2）；`ARENA_BORROW_VIOLATION` 退役。依据：第九轮起域销毁不运行用户代码，推迟释放块在语义上不可观察；派生借用受视图公理约束，推迟时长有词法上界。
 46. **`arena T` 可空，访问前显式检查**（R8，用户提出）：`arena T` 是可空、可能失效的引用；`x.get()` / `x.get_opt()` / `x.get_mut()` 检查后得到借用绑定，失败返回 `ArenaError.Invalid`；编译器能证明存活且非空时允许直接访问，证明不了报 `E0329`（§4.1）；`ARENA_STALE_ACCESS` 退役，第 31 条的“失效 abort”作废。**同日补充（用户）**：可空只针对不带品牌的胖指针；带品牌的 `arena('a) T` 非空，可空的品牌指针写 `arena('a)? T`——品牌证明存活、类型保证非空，`Document` 内的遍历直接访问，不需要判空（[16 号推演](../tests/16_abort_inventory_delta_dry_run.md) 16/D-2）。
 47. **品牌收窄显式化**（R10，用户提出）：存入品牌字段时品牌静态匹配仍隐式收窄；证明不了时须写 `x.narrow_to(host)?`，失配返回 `ArenaError.BrandMismatch`，不写报 `E0330`（附录 D.9）。
 
-**第十二轮：单品牌宿主（一条，2026-10-26，用户裁定；[收口裁定单](../../../plan/memory_closure_decisions.md) K3）**
+**第十二轮：单品牌宿主（一条，2026-10-26，用户裁定；[收口裁定单](../../../plan/archive/memory_closure_decisions.md) K3）**
 
 48. **struct 至多一个 `BumpArena<'x>` 字段**：多于一个报 `E0332_MULTIPLE_BRAND_FIELDS`；需要多个 arena 的宿主，把其余 arena 作为不带品牌的 `BumpArena` 字段，其对象经不带品牌的 `arena T` 访问（§4.1 显式检查）。**函数形参可以声明多个品牌**（`mut a: BumpArena<'a>, mut b: BumpArena<'b>`）：各品牌是互不相等的名义常量（第 21 条），跨品牌赋值照常报 `E0321`。附录 D.7 / D.10 的多品牌 🔬 关闭。
 

@@ -630,7 +630,7 @@ fn nested(a: shared(mutex) Account, b: shared(mutex) Account) -> void ! SyncErro
 
 ## 11. 故障隔离与监督（L0，2026-10-26）
 
-> 用户拍板：[故障隔离提案](../../../plan/fault_containment_proposal.md) Q1–Q7“按建议落地”。故障分级见 [core/04 §7](../core/04_errors_and_effects.md)；本节定义生产配置（`panic = contain`）下可恢复故障的处置。
+> 用户拍板：[故障隔离提案](../../../plan/archive/fault_containment_proposal.md) Q1–Q7“按建议落地”。故障分级见 [core/04 §7](../core/04_errors_and_effects.md)；本节定义生产配置（`panic = contain`）下可恢复故障的处置。
 
 ### 11.1 依据
 

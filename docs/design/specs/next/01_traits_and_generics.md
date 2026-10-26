@@ -18,7 +18,7 @@
 - **关联类型（Associated Types）**：支持在 `trait` 内声明 `type Name`（可附带约束，如 `type Output: Serializable`）。
 - **点号类型投影（告别 `<T as Trait>::Item`）**：在泛型签名与函数体中，一律通过直观的 **`T.Output`** 访问关联类型，彻底废除 Rust 中晦涩冗长的完全限定语法。
 - **内建标记特征 `Send` / `Sync`**（2026-10-25）：可写在约束位置（`<T: Send>`、`type Frame: Send`），由编译器按 [next/02 §5.1](./02_concurrency_and_fiber.md) 判定表推导；用户不能为类型实现或否定它们。
-- **内建标记特征 `TrivialCopy` / `SharedValue`**（2026-10-26，[收口裁定单](../../../plan/memory_closure_decisions.md) K1）：可写在约束位置（`<T: TrivialCopy>`、`<T: SharedValue>`），由编译器按 §4.1 推导；用户不能实现或否定。声明后，泛型定义处按该特征判定所有权操作（§4.1 “抽象形参判定层级”）。
+- **内建标记特征 `TrivialCopy` / `SharedValue`**（2026-10-26，[收口裁定单](../../../plan/archive/memory_closure_decisions.md) K1）：可写在约束位置（`<T: TrivialCopy>`、`<T: SharedValue>`），由编译器按 §4.1 推导；用户不能实现或否定。声明后，泛型定义处按该特征判定所有权操作（§4.1 “抽象形参判定层级”）。
 - **包级孤儿规则（Package-Level Coherence）**：为保证全局类型系统的一致性（防止哈希表或排序算法在不同模块产生冲突实现），`impl Trait for Type` 必须定义在 **`Trait` 所属的包（Package）** 或 **`Type` 所属的包** 内部。
 
 ```jenny

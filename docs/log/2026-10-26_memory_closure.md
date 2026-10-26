@@ -1,6 +1,6 @@
 # 开发日志：内存对象模型收口（2026-10-26）
 
-> 检查报告：[决策闭环检查](../tests/2026-10-26_memory_model_closure_check.md)（`c11827d`）；裁定单：[收口裁定单](../plan/memory_closure_decisions.md)（用户“K1–K4 按建议落地”）；落地提交 `412ebda`；推演 [19 号](../design/specs/tests/19_memory_closure_dry_run.md)。
+> 检查报告：[决策闭环检查](../tests/2026-10-26_memory_model_closure_check.md)（`c11827d`）；裁定单：[收口裁定单](../plan/archive/memory_closure_decisions.md)（用户“K1–K4 按建议落地”）；落地提交 `412ebda`；推演 [19 号](../design/specs/tests/19_memory_closure_dry_run.md)。
 
 ## 1. 交付
 

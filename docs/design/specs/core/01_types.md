@@ -50,7 +50,7 @@
 
 ### 1.3 算术与转换的故障语义（L0，2026-10-26）
 
-> 来源：[abort 盘点提案](../../../plan/abort_inventory_and_alternatives.md) P3、P4（用户“按建议落地”）。故障级别见 [core/04 §7](./04_errors_and_effects.md)。
+> 来源：[abort 盘点提案](../../../plan/archive/abort_inventory_and_alternatives.md) P3、P4（用户“按建议落地”）。故障级别见 [core/04 §7](./04_errors_and_effects.md)。
 
 1. **整数溢出**：整数 `+` `-` `*` 与一元 `-` 的结果超出类型范围（有符号与无符号相同）为可恢复级故障 `INTEGER_OVERFLOW`。**开发与发布构建语义相同**，不回绕；
 2. **除法**：`/` `%` 的除数为 0 为 `DIVIDE_BY_ZERO`；有符号 `MIN / -1`、`MIN % -1` 为 `INTEGER_OVERFLOW`；
@@ -115,7 +115,7 @@ MVP 三态位域布局（最高 2 位 `tag` 对齐于 bits 126..127）：
 | `0b10` | 栈内联 SSO（0..15B，15B 内联字节 + 4bit len） | 空操作 |
 
 - `SharedValue` 语义（S1-PATCH-12）：赋值 `val b = a` 自动 `retain`（`0b01` 态 `rc++`，其余态为空操作），`own` 为零计数移动；**绝不隐式 Move 失效**；
-- **计数饱和**（2026-10-26，[abort 盘点提案](../../../plan/abort_inventory_and_alternatives.md) P2）：`rc` 进入饱和区后饱和——之后递增与递减都不再改变计数（计数原子增减，饱和区取高位区间并留出余量，保证并发递增不会越过上限回绕；具体阈值属实现），该母串不再释放，并记录轻微级诊断事件 `REFCOUNT_SATURATED`（core/04 §7）；不回绕，因此不会提前释放；
+- **计数饱和**（2026-10-26，[abort 盘点提案](../../../plan/archive/abort_inventory_and_alternatives.md) P2）：`rc` 进入饱和区后饱和——之后递增与递减都不再改变计数（计数原子增减，饱和区取高位区间并留出余量，保证并发递增不会越过上限回绕；具体阈值属实现），该母串不再释放，并记录轻微级诊断事件 `REFCOUNT_SATURATED`（core/04 §7）；不回绕，因此不会提前释放；
 - **跨线程前提**（2026-10-25，Send / Sync 补全提案）：`0b01` 态 `rc` 的增减是原子操作，`String` 因此 `Send ∧ Sync`（next/02 §5.1 判定表第 1 行）；MVP 单线程下语义不变，原子指令的成本归 L2 实测。
 - `==` 与 `hash` 求值序（S1-PATCH-9）：`==` 先比 `tag`/`len`，`0b00` 态指针判等短路，其余按字节内容比较；`hash()` 对 `0b00` 读预置哈希，`0b01` 用 `hash_cache`（幂等写），`0b10` 即时计算；
 - 默认借用传参 `s: String` 传只读指针（保证 SSO 态栈内地址在调用期有效）；`own`/返回按 16B 双寄存器传值；
