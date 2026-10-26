@@ -42,8 +42,8 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：92 码（退役 3），8 别名，18 故障名", () => {
-  assert.equal(reg.diagnostics.length, 92);
+test("统计：93 码（退役 3），8 别名，18 故障名", () => {
+  assert.equal(reg.diagnostics.length, 93);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
   assert.equal(reg.aliases.length, 8);
   assert.equal(reg.panics.length, 18);
@@ -64,7 +64,7 @@ test("故障名级别（core/04 §7）：现行名均有级别，退役名为 �
 
 test("生成物与注册表一致，且可被编译器导入", () => {
   assert.equal(readFileSync(join(root, "compiler/src/diagnostics/registry.gen.ts"), "utf8"), generateRegistryTs(reg));
-  assert.equal(DIAGNOSTICS.length, 92);
+  assert.equal(DIAGNOSTICS.length, 93);
   assert.equal(VARIANT_NAMES.E0105_JN_PARSE_ERROR, "E0105");
 });
 

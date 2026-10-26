@@ -78,6 +78,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0328", fullName: "E0328_ARENA_RETURN_UNMAPPED_DOMAIN", level: "E", status: "vnext" },
   { code: "E0329", fullName: "E0329_ARENA_ACCESS_UNPROVEN", level: "E", status: "vnext" },
   { code: "E0330", fullName: "E0330_ARENA_NARROW_REQUIRES_CALL", level: "E", status: "vnext" },
+  { code: "E0331", fullName: "E0331_REDUNDANT_ARENA_NULLABLE", level: "E", status: "vnext" },
   { code: "E0501", fullName: "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE", level: "E", status: "现行" },
   { code: "E0502", fullName: "E0502_CIRCULAR_DEPENDENCY", level: "E", status: "现行" },
   { code: "E0504", fullName: "E0504_UNEXPORTED_MODULE", level: "E", status: "现行" },

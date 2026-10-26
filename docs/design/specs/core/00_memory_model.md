@@ -82,7 +82,7 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 | `gc T` | 8B 裸指针（域内） | `SharedValue` | 对象头 `root_rc`（非原子，域私有） | 【vNext】 |
 | `gc(weak) T` | 8B `{entry_idx, gen}` | `TrivialCopy` | 侧表 ABA 代际号 | 【vNext】 |
 | `handle T` | 8B `{idx: u32, gen: u32}`；`idx = u32::MAX` 内建 null；失效观测可内部写回当前槽位 | `TrivialCopy`（含 Handle 特有内建内部可变性） | 句柄表项 gen / `type_id` + 读写借用计数 | 【vNext】 |
-| `arena T` | **16B 胖指针** `{idx: u32, gen: u32, obj}`（表项挂执行载体，gen 饱和即退役，2026-10-25） | `TrivialCopy` | 可空；`get()` 检查表项代际号，失效返回 `ArenaError.Invalid`，可证存活且非空时直接访问（2026-10-26）+ 域级读者计数；只读，`arena(mut) T` 仅限平凡类型（2026-10-25）；不带品牌逃逸须 `@safe`；静态分析只用于检查消除 | 【vNext】 |
+| `arena T` | **16B 胖指针** `{idx: u32, gen: u32, obj}`（表项挂执行载体，gen 饱和即退役，2026-10-25） | `TrivialCopy` | 不带品牌的可空，`get()` 检查表项代际号，失效返回 `ArenaError.Invalid`；带品牌的非空，品牌作用域内直接访问（2026-10-26）+ 域级读者计数；只读，`arena(mut) T` 仅限平凡类型（2026-10-25）；不带品牌逃逸须 `@safe`；静态分析只用于检查消除 | 【vNext】 |
 | `arena('a) T`（品牌，`BumpArena<'a>` 拥有者内） | **字段存储语境 8B**（仅 `obj`，`(idx, gen)` 由品牌拥有者给出）；加载 / 跨边界展宽为 16B，**边界 ABI 恒 16B**（next/04 §0.1 第 26 条） | `TrivialCopy` | 同 `arena T`（品牌静态校验同域，虚假品牌 = 编译错误） | 【vNext】 |
 | `arena str` / `arena('a) str`（vNext） | 24B `{idx, gen, ptr, len}`；品牌字段 16B `{ptr, len}` | `TrivialCopy`、`ArenaStorable`、非视图 | 表项代际号；子串同域零拷贝；读取得 `str` 视图并持读者计数（next/04 §6.5） | 【vNext】 |
 | `borrow T` | 指针 + 计数槽位（编译器可知） | `UniqueMove`，`!Copy` | 被借对象的读写借用计数 | 【vNext】 |

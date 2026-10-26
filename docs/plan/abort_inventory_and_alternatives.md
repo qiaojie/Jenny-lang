@@ -1,6 +1,6 @@
 # 运行期 abort 盘点与替代方案（提案）
 
-> **状态**：**Q1–Q9 已拍板并落地**（2026-10-26 用户“按建议落地”，增量推演 [16 号](../design/specs/tests/16_abort_inventory_delta_dry_run.md)）；Q10 暂缓（RISK-1）；R8 的用户负担 16/D-2 待拍板。
+> **状态**：**Q1–Q9 已拍板并落地**（2026-10-26 用户“按建议落地”，增量推演 [16 号](../design/specs/tests/16_abort_inventory_delta_dry_run.md)）；Q10 暂缓（RISK-1）；R8 的用户负担 16/D-2 已由用户裁定解决（带品牌的 `arena('a) T` 非空，只有不带品牌的胖指针需要显式检查）。
 > **范围**：现行与候选规范 core/、surface/、next/ 中所有会使进程终止（abort / panic / trap）的行为，以及规范没写清结果、实际只能 abort 或进入未定义行为的位置。归档卷不计。
 > **口径**：Jenny 没有栈展开，abort 级 panic 不可 `catch`（next/05 §3、next/04 §4.1）。“abort”指进程终止并输出确定性诊断。
 

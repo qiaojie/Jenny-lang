@@ -115,6 +115,7 @@
 | `E0301_REDUNDANT_HANDLE_NULLABLE` | 错误 | `handle? T`：句柄已内建 null（next/05 C15），再叠加 Option 冗余 | 写 `handle T`；指向可空值写 `handle T?` |
 | `E0302_NULLABLE_DYN` | 错误 | `dyn P?` / `heap dyn P?`：不定长 trait 对象不能作 Option 载荷 | 可空的堆上多态写 `heap? dyn P` / `gc? dyn P` |
 | `E0303_BRAND_OUTSIDE_BUMPARENA` | 错误 | 品牌实参 `'a` 出现在 `BumpArena<'a>` 以外的类型实参位（next/04 第六轮第 20 条） | 去掉品牌；品牌引用写 `arena('a) T` |
+| `E0331_REDUNDANT_ARENA_NULLABLE` | 错误 | `arena? T` / `arena(mut)? T`：不带品牌的 arena 指针已内建 null（next/04 §4.1），再叠加 Option 冗余 | 写 `arena T`；带品牌的指针才写 `arena('a)? T` |
 | `W0301_BOXED_OPTION_SUSPECT` | 警告 | `heap T?` / `gc T?` / `handle T?` / `arena T?`：装箱的是 `Option<T>`，多为想写 `heap? T` 的误写（`handle T`、`arena T` 本身可空） | 写 `heap? T`；确需装 Option 写分组 `heap (T?)` |
 | `W0302_NONCANONICAL_SHARED` | 警告 | `shared(readonly) T`、`shared Atomic<T>` 非规范形（提案 §4.2） | 写 `shared T` / `shared(atomic) T` |
 
@@ -134,7 +135,7 @@
 | `gc` / `gc?` | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ⚠️ `W0301` |
 | `gc(weak)` | ✅ 只经 `.weak()` | ✅ | ❌ | 🔬 | ❌ | ❌ | ⚠️ |
 | `raw` | ✅（C 布局） | ❌ | ❌ | ❌ | 🔬 C 函数指针另议 | ❌ | 🔬 可空表示未定 |
-| `arena` / `arena('a)` | ✅ 非平凡对象只读 | ✅ 冻结只读（next/04 §8.2） | 仅 `arena str`（arena 字符串，next/04 §6.5）；其余 ❌ | 🔬 | ❌ | ❌ | ⚠️ `W0301`（`arena T` 本身可空，next/04 §4.1） |
+| `arena` / `arena('a)` | ✅ 非平凡对象只读 | ✅ 冻结只读（next/04 §8.2） | 仅 `arena str`（arena 字符串，next/04 §6.5）；其余 ❌ | 🔬 | ❌ | ❌ | ⚠️ `W0301`（不带品牌的 `arena T` 本身可空，`arena? T` 为 `E0331`；带品牌的非空，可空写 `arena('a)? T`，next/04 §4.1） |
 | `arena(mut)` / `arena(mut, 'a)` | ✅ 仅平凡类型（否则 `E0323`，next/04 §4.2） | ❌ `E0323` | ❌ | ❌ | ❌ | ❌ | ⚠️ `W0301` |
 | `handle` | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ⚠️ `W0301`（`handle? T` 为 `E0301`） |
 | `borrow` / `borrow(mut)` | ✅ 只经 `get()` / `get_mut()` 或围栏（围栏只产生 `borrow`） | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |

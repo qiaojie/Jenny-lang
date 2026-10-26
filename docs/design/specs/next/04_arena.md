@@ -105,7 +105,7 @@
 **第十一轮：去掉 arena 的 abort（三条，2026-10-26，用户裁定；[abort 盘点提案](../../../plan/abort_inventory_and_alternatives.md) P1、R8、R10；增量推演 [16 号](../tests/16_abort_inventory_delta_dry_run.md)）**
 
 45. **域延迟释放**（P1）：`BumpArena` 析构时读者计数非零不再 abort——`gen++` 照常，块延迟到最后一个读者释放计数时再释放（§2）；`ARENA_BORROW_VIOLATION` 退役。依据：第九轮起域销毁不运行用户代码，推迟释放块在语义上不可观察；派生借用受视图公理约束，推迟时长有词法上界。
-46. **`arena T` 可空，访问前显式检查**（R8，用户提出）：`arena T` 是可空、可能失效的引用；`x.get()` / `x.get_opt()` / `x.get_mut()` 检查后得到借用绑定，失败返回 `ArenaError.Invalid`；编译器能证明存活且非空时允许直接访问，证明不了报 `E0329`（§4.1）；`ARENA_STALE_ACCESS` 退役，第 31 条的“失效 abort”作废。
+46. **`arena T` 可空，访问前显式检查**（R8，用户提出）：`arena T` 是可空、可能失效的引用；`x.get()` / `x.get_opt()` / `x.get_mut()` 检查后得到借用绑定，失败返回 `ArenaError.Invalid`；编译器能证明存活且非空时允许直接访问，证明不了报 `E0329`（§4.1）；`ARENA_STALE_ACCESS` 退役，第 31 条的“失效 abort”作废。**同日补充（用户）**：可空只针对不带品牌的胖指针；带品牌的 `arena('a) T` 非空，可空的品牌指针写 `arena('a)? T`——品牌证明存活、类型保证非空，`Document` 内的遍历直接访问，不需要判空（[16 号推演](../tests/16_abort_inventory_delta_dry_run.md) 16/D-2）。
 47. **品牌收窄显式化**（R10，用户提出）：存入品牌字段时品牌静态匹配仍隐式收窄；证明不了时须写 `x.narrow_to(host)?`，失配返回 `ArenaError.BrandMismatch`，不写报 `E0330`（附录 D.9）。
 
 ### 0.2 保留不动的已核验机制（六轮裁定均不触及）
@@ -271,7 +271,11 @@ typedef struct JnArenaHeader {                /* 位于首块起始处，随首�
 
 ### 4.1 访问与检查（第十一轮第 46 条，2026-10-26 改写）
 
-**可空**：`arena T`、`arena(mut) T`、`arena str` 及其品牌形态是**可空、可能失效**的引用——值可以是 `null`（`idx = u32::MAX`），也可能在所属域销毁后失效；对用户二者不可区分（与 next/05 C15 同口径）。`new arena(mut a) …` 的结果非空。指向可空值写 `arena (T?)`，`arena T?` 按 next/00 `W0301` 提示。
+**可空与非空**（2026-10-26）：
+
+- **不带品牌**的 `arena T`、`arena(mut) T`、`arena str` 是**可空、可能失效**的引用——值可以是 `null`（`idx = u32::MAX`），也可能在所属域销毁后失效；对用户二者不可区分（与 next/05 C15 同口径）。`arena? T` 冗余，报 `E0331_REDUNDANT_ARENA_NULLABLE`；
+- **带品牌**的 `arena('a) T`、`arena(mut, 'a) T`、`arena('a) str` **非空**：值只来自品牌化的 `new arena(mut a) …`、同品牌值的复制，或 `narrow_to()` 的成功结果（附录 D.9）；品牌字段不能缺省为 `null`，须在构造时赋值。可空的品牌指针写 `arena('a)? T`（`Option`，瘦存储以 0 表示 `null`，仍为 8B），按 `T?` 的规则使用（`if x is some(n)`、`??`）；
+- 指向可空值写 `arena (T?)`，`arena T?` 按 next/00 `W0301` 提示。
 
 **显式检查**：
 
@@ -305,9 +309,11 @@ fn title_of(node: arena Node) -> i64 ! ArenaError {
 **直接访问（免检）**：字段读写、方法调用、把 `arena str` 当 `str` 用，须同时证明：
 
 1. **域存活**：§4.5 的消除条件——同作用域推导、品牌（品牌只能由 `BumpArena<'a>` 引入，作用域内域必然存活，kill 点除外）、宿主同寿；
-2. **非空**：值来自 `new arena`，或处在 `x != null` 判定 / `guard x != null else …` 支配的路径上且其间未被重新赋值。
+2. **非空**：带品牌的值由类型保证；不带品牌的值须来自 `new arena`，或处在 `x != null` 判定 / `guard x != null else …` 支配的路径上且其间未被重新赋值。
 
 两者都成立时直接访问，不插运行期指令；否则报 **`E0329_ARENA_ACCESS_UNPROVEN`**，fix_recipe 提示改写 `x.get()?` / `get_opt()`，或为形参补品牌。
+
+**推论**：带品牌的值在品牌作用域内、kill 点之前总能直接访问——`Document` 模式（宿主持 `BumpArena<'a>`，节点字段为 `arena('a) Node`）与带 `mut a: BumpArena<'a>` 形参的遍历函数都不需要 `get()` 或判空；只有可选的子节点（`arena('a)? Node`）按 `T?` 解包。显式检查只出现在不带品牌的值上，也就是逃逸出品牌作用域的指针（§4.7）。
 
 **诊断**：`get()` 的失败是错误值，没有 abort；`ARENA_STALE_ACCESS` 退役。错误值同样带逻辑点位与 arena 身份 `(idx, gen)`，不用裸地址（继承 next/05 §3.2）。
 
@@ -387,8 +393,8 @@ pub struct Document {
 }
 
 // 参数品牌声明 = 普通类型标注（第六轮第 23 条，dry-run F-03 闭合）
-pub fn visit(mut a: BumpArena<'a>, n: arena('a) Node) -> arena('a) Node ! ArenaError {
-    return n.get()?.child                // 品牌证明域存活；形参可能为 null，仍须检查（§4.1）
+pub fn visit(mut a: BumpArena<'a>, n: arena('a) Node) -> arena('a) Node {
+    return n.child                       // 品牌证明域存活、类型保证非空：直接访问（§4.1）
 }
 ```
 
@@ -777,7 +783,7 @@ Rust 社区 generativity branding（GhostCell 模式）的**窄化版**——品
 **展宽/收窄点（已立法，第六轮第 26 条）**：
 
 - **展宽（瘦 8B → 胖 16B，标量级零成本）**：从品牌字段加载到局部绑定 / 签名边界传递时，`ctrl = self.arena.ctrl` 静态填入；品牌瘦指针逃逸入无品牌结构（堆对象、未品牌化容器、另一宿主的字段）**强制展宽**——瘦指针离开宿主存储即失去 ctrl 来源，这是硬性规则。"展宽零成本"为**标量级承诺**（F-06）：容器级无逐元素免费展宽，`to_fat()` 为 O(n) 显式转换逃生舱；
-- **收窄（胖 16B → 瘦 8B）**：存入品牌字段时须证明 `ctrl == self.arena.ctrl`——品牌静态匹配则免费、隐式完成；证明不了时须显式写 `host.f = x.narrow_to(host)?`，运行期比较，不等返回 `ArenaError.BrandMismatch`；不写报 `E0330_ARENA_NARROW_REQUIRES_CALL`（第十一轮第 47 条，取代原“运行期比较、不等即 panic”）；
+- **收窄（胖 16B → 瘦 8B）**：存入品牌字段时须证明 `ctrl == self.arena.ctrl`——品牌静态匹配则免费、隐式完成；证明不了时须显式写 `host.f = x.narrow_to(host)?`，运行期比较，`x` 为 `null` 或已失效返回 `ArenaError.Invalid`，不属于宿主的域返回 `ArenaError.BrandMismatch`；成功结果是非空的品牌值；不写报 `E0330_ARENA_NARROW_REQUIRES_CALL`（第十一轮第 47 条，取代原“运行期比较、不等即 panic”）；
 - **瘦元素容器立法（F-06，类型级规则）**：**瘦元素容器禁离品牌宿主**——`Vec<arena('a) T>` 等不得作为返回/`own` 出宿主的值类型；显式 `to_fat()` O(n) 转换为逃生舱；
 - **胖瘦一致（F-10）**：瘦指针一切使用（解引用/比较/哈希/打印）逻辑上先展宽——相等 = obj 地址比较、哈希 = obj 地址哈希，与胖指针语义一致；
 - **运行期校验无损**：一切解引用都发生在展宽后的胖值或宿主存活语境上，瘦指针自身从不直接解引用。
