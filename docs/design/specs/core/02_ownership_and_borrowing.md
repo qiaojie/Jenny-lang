@@ -7,7 +7,7 @@
 > **GAP 修复**：S1-PATCH-3（模式绑定所有权）、S1-PATCH-12（`String ∈ SharedValue`）、S1-PATCH-15（UniqueMove 容器遍历范式）——三处致命缺口由本卷 §4.6 统一收口
 > **新裁定落地**：own 传参易主语义、死槽置 NULL 时机、for 迭代冻结公理、借用终点词法先行、调用点同形诊断承载（2026-10-21，见 MEMORY.md）
 > **F 批次修订**（2026-10-22）：F1（§3.3 位置级立法 + E0214 扩展两档）、F3（消费型模式置 Moved）、F6（字面量字段 `own`）、F7（调用内进入序）、F8（死槽澄清 + 窄化锁）、F9（§2.6 物理层）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)
-> **MVP 边界**：本卷只覆盖栈值 `T` 与原生独占堆 `heap T`。`gc T`/GC、Arena 双轨、`shared(mode) T`、`heap fn`/`gc fn` 闭包、`dyn` 均为 deferred，本卷不引用、不预留语法。
+> **MVP 边界**：本卷只覆盖栈值 `T` 与原生独占堆 `heap T`。`gc T`/GC、Arena（`arena T`）与栈动态分配（`new stack`）、`shared(mode) T`、`heap fn`/`gc fn` 闭包、`dyn` 均为 deferred，本卷不引用、不预留语法。
 
 ---
 
@@ -171,7 +171,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 | `BumpArena`（vNext） | 整域销毁（[next/04 §2](../next/04_arena.md)） |
 
 2. **文法与操作数**：`DropStmt = "drop" PostfixExpr`；`drop` 是上下文关键字，只在语句开头、后随标识符或 `self` 时生效。操作数只能是**局部绑定名或 `self`**；字段、元组组件、数组元素是结构性活位置，单独释放报 `E0214`（钩子体内的 `self.f` 例外，见第 5 条）；要提前释放字段，整体释放宿主或改用 `T?` 字段配合 `.take()`。函数调用形态 `drop(x)` 报 `E0111`（名字解析命中用户自定义的 `drop` 函数时按普通调用）。
-3. **所有权前提**：只能 `drop` 自己拥有且处于 `Alive` 的绑定。默认只读形参、`mut` 形参不拥有值，报现有所有权诊断；冻结中的宿主报 `E0202`；已 Moved 报 `E0201`；处于 `rcheck` 围栏借出状态的对象按 [next/05](../next/05_handle_and_runtime_borrow.md) 规则——词法可判的冲突编译报错，动态别名冲突运行期 abort。
+3. **所有权前提**：只能 `drop` 自己拥有且处于 `Alive` 的绑定。默认只读形参、`mut` 形参不拥有值，报现有所有权诊断；冻结中的宿主报 `E0202`；已 Moved 报 `E0201`；处于 `rcheck` 围栏借出状态的对象按 [next/05](../next/05_handle_and_runtime_borrow.md) 规则——词法可判的冲突编译报错，动态别名冲突为可恢复级故障 `RUNTIME_BORROW_VIOLATION`（core/04 §7）。
 4. **析构钩子不可直接调用**：用户定义的 `pub fn drop(own self) -> void` 仅作为钩子，由编译器在作用域出口与 `drop x` 处调用；直接写 `x.drop()` 报 `E0220_DIRECT_DROP_HOOK_CALL`（直接调用只执行钩子体，剩余字段不析构且绕过 σ 迁移）。fix_recipe 只在 `drop x` 前提满足时建议“改写 `drop x`”。
 5. **钩子体内的 `self`**（S1 推演 S-4、S-8、S-14）：
    - `self` 不得**整体消费或整体覆写**：`drop self`、`own self` 实参、`val y = own self`、调用 `own self` 方法、`self = rhs`，一律报 `E0219_DROP_HOOK_CONSUMES_SELF`——这些写法都会对正在析构的 `self` 再执行一次合成析构，即再次调用钩子；`self` / `mut self` 方法照常可调；
@@ -401,5 +401,5 @@ f(a, a)                                                   // 合法
 
 - **`dyn` 窄化**：§4.6 产生点第 4 行直接适用，回归时零新增规则；
 - **`gc T` / GC（vNext）**：借用绑定只在源是直接、具名、借用期不变的 owning 局部时不计数；源经 `gc` 对象字段、容器元素、`@tls`、闭包环境等投影位置时，借用期间持临时计数（next/03 §2.2 第 3 条，2026-10-26）；死槽置 NULL 时机规则（§2.2）是 GC 影子帧正确性的前提；
-- **Arena**：`arena T` 为运行期校验 16B 胖指针（next/04 第三轮），是值而非 `heap T` 的存储适配，与参数三态的衔接以 next/04 为准，回归时补入 §2；原 `*in(local) T` 已蒸发为 `stack.alloc<T>(n) -> []T`（next/07），由 core/03 视图规则覆盖；
+- **Arena**：`arena T` 为运行期校验 16B 胖指针（next/04 第三轮），是值而非 `heap T` 的存储适配，与参数三态的衔接以 next/04 为准，回归时补入 §2；原 `*in(local) T` 已蒸发为 `new stack [n]T { fill: v }` → `[]T`（next/07），由 core/03 视图规则覆盖；
 - **`shared(mode) T`**：归 `SharedValue`，§3.1 规则 5 的分流自动覆盖。
