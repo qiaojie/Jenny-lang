@@ -44,7 +44,29 @@
 | `mut x: T` / `mut x: heap T` | 原地修改 | `f(mut x)`（调用处必须显式 `mut`） | 调用期间独占借用，返回后恢复 | $\sigma(x) == \texttt{Alive}$（无活跃视图、无其他借用） |
 | `own x: T` / `own x: heap T` | 所有权移交 | `f(own x)`（调用处必须显式 `own`） | `x` 置 $\texttt{Moved}$，之后使用报 `E0201` | $\sigma(x) == \texttt{Alive}$ |
 
-**调用内进入序（2026-10-22 F7 修订）**：同一调用内，**接收者最先进入借用态，实参从左到右依次进入**；后续位置命中已借用/已移交的同根绑定，按对应码拒绝——`own` 命中已借用/已移交 → `E0201`；`mut` 命中已借用 → `E0106`；只读借用命中 `MutBorrowed` → `E0106` 变体。据此 `p.extend(own p)`、`f(mut a, mut a)`、`f(mut a, a)` 均被拒，`f(a, a)` 双只读合法。
+**求值顺序与调用内进入序**（2026-10-22 F7；2026-10-26 全量推演 C-16 改为“求值即进入”）：
+
+1. **求值一律从左到右**：
+   - 接收者表达式先于实参，实参按书写顺序（具名实参也按书写顺序）；
+   - 二元运算先左后右；
+   - 复合字面量的初始化式按书写顺序（§3.2 构造事务）；
+   - 覆写先求值右值、再定位左值（§3.1 第 7 条）；
+   - `&&` / `||` / `??` 的短路不变。
+2. **求值即进入**：接收者与每个实参在**自身求值完成时**立即进入相应状态——
+   - 只读借用（含只读 `self`）进入 `Borrowed`；
+   - `own` 实参置 `Moved`；
+   - `mut` 接收者与 `mut` 实参先进入**只读预订**：冲突规则与 `Borrowed` 相同，允许其后的实参只读访问，拒绝 `mut` / `own` / 覆写。
+
+   其后的实参在求值中命中已进入状态的同根绑定时，按对应码拒绝：`own` 命中已借用 / 已移交 → `E0201`；`mut` 命中已借用或预订 → `E0106`；只读借用命中 `MutBorrowed` → `E0106` 变体。
+3. **入口激活**：全部实参求值完毕后，把预订升级为 `MutBorrowed`。此时同根若仍有其他活跃借用或视图，报 `E0106` / `E0202`。
+
+据此：
+
+- `v.push(v.len())` 合法——实参在激活前已求值为 `i64`；
+- `f(a, a)` 双只读合法；
+- 以下均被拒：
+  - `p.extend(own p)`、`f(mut a, mut a)`、`f(mut a, a)`、`v.push_str(v.as_str())`；
+  - `f(p, replace(mut p))`、`p.foo(replace(mut p))`——否则左侧已求值的 pointee 指针会被右侧实参释放。
 
 ### 2.2 own 传参的易主语义（裁定落地）
 
@@ -124,7 +146,13 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 1. **初始化**：`val x = ...` / `var x = ...` $\Rightarrow \sigma(x) := \texttt{Alive}$；
 2. **只读借用传参 `f(x)`**：调用期间 $\texttt{Borrowed}(f.x)$，返回后恢复原状态；
 3. **可变借用传参 `f(mut x)`**：要求 $\texttt{Alive}$；调用期间 $\texttt{MutBorrowed}(f.x)$，返回后恢复 $\texttt{Alive}$；
-4. **所有权消费**（`f(own x)` / `val y = own x` / `return x` / **字面量字段初始化 `Pair { a: own p }`**——2026-10-22 F6 修订）：要求 $\texttt{Alive}$，之后 $\sigma(x) := \texttt{Moved}$，本作用域出口不再析构；
+4. **所有权消费**（`f(own x)` / `val y = own x` / `return x` / **字面量字段初始化 `Pair { a: own p }`**——2026-10-22 F6 修订）：要求 $\texttt{Alive}$ 且绑定拥有其值，之后 $\sigma(x) := \texttt{Moved}$，本作用域出口不再析构。**非拥有绑定**（默认只读形参、`mut` 形参、借用绑定）出现在不写 `own` 的消费位置（`return x`、字段初始化 `Pair { a: x }`）时，按特征分流（2026-10-26 全量推演 C-19）：
+   - `TrivialCopy` 按位复制；
+   - `SharedValue` retain 复制；
+   - 视图按位复制，按 core/03 §3.3 检查返回溯源；
+   - `UniqueMove` 报 `E0211` 绑定变体，fix_recipe 提示改 `own` 形参或显式 `clone()`。
+
+   对非拥有绑定**显式写** `own x`，一律报 `E0211` 绑定变体；
 5. **独占/共享分流（`E0211_IMPLICIT_MOVE_FORBIDDEN`）**：
    - $\text{UniqueMove}(\tau)$：写 `val y = x`（无 `own`）静态拒绝；
    - $\text{SharedValue}(\tau)$：写 `val y = x` 自动织入 `retain` 拷贝，$\sigma(x)$ 保持 $\texttt{Alive}$；
@@ -182,7 +210,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
    - 字段释放：可以 `own self.f` 移出再 `drop`，也可以直接 `drop self.f`，二者等价（§3.3 豁免 (a)），第 2 阶段跳过该字段；
    - **移出字段后不得整体使用 `self`**：一旦 `own self.f` / `drop self.f`，此后 `self` 只能按其余字段逐个访问；整体借用（`self` / `mut self` 方法、`f(self)`、`f(mut self)`）报 `E0201` 的部分移出变体——被调方若整体覆写 `self`，会析构已移出字段的残留位，与移出后的新主各释放一次；
    - 未移出字段时，经 `mut self` 被调方**间接**整体覆写 `self` 静态不可见、不报错，行为有界：内层再次运行钩子并析构旧值字段，回到外层后析构新值字段（新值的钩子不运行），每个字段恰好析构一次；无条件覆写则递归至调用栈溢出（致命级故障 `STACK_OVERFLOW`，core/04 §7）。与 Rust 在 `Drop::drop` 内 `*self = …` 同类。
-6. **无可释放内容的值**：对 `TrivialCopy` 值或视图写 `drop` 没有效果，基本都是误以为能释放背后的对象，报 `E0221_DROP_NOTHING_TO_RELEASE` 并指向正确写法：`handle T` → `h.invalidate()`；`arena T` → 释放拥有它的 `BumpArena`；切片 / 视图 → 不拥有内存（`new stack` 数组在帧出口自动回拨）；`raw T` → 在 `mask [Unsafe]` 内调用 C 侧 free；`gc(weak) T` → 弱引用不持有对象；标量与纯标量 struct → 平凡值无需释放。
+6. **无可释放内容的值**（`E0221` 只在书写处的静态类型是具体的 `TrivialCopy` 或视图时报；泛型代码中对类型形参的 `drop x` 一律表示“经类型字典 `drop_fn` 析构”，平凡类型的 `drop_fn` 为 null 即空操作，实例化处不报——next/01 §4.1 K1，2026-10-26 全量推演 C-20）：对 `TrivialCopy` 值或视图写 `drop` 没有效果，基本都是误以为能释放背后的对象，报 `E0221_DROP_NOTHING_TO_RELEASE` 并指向正确写法：`handle T` → `h.invalidate()`；`arena T` → 释放拥有它的 `BumpArena`；切片 / 视图 → 不拥有内存（`new stack` 数组在帧出口自动回拨）；`raw T` → 在 `mask [Unsafe]` 内调用 C 侧 free；`gc(weak) T` → 弱引用不持有对象；标量与纯标量 struct → 平凡值无需释放。
 7. **同步析构公理（L0）**：所有析构动作同步完成，不含挂起点——作用域出口、`drop x`、取消步进中的 LIFO 析构都不会在 `}` 或 `drop` 处挂起。析构钩子不得为 `async`，钩子体内不得出现 `.await`，违者报 `E0222_ASYNC_DROP_FORBIDDEN`。某类资源的清理确需等待（汇合子任务、刷写远端）时，必须暴露为显式可 `.await` 的 API，由调用方在写出的挂起点完成（如 [next/02 §4](../next/02_concurrency_and_fiber.md) `fiber.scope`）。理由：异步析构会在作用域结束处制造看不见的挂起点，使以 `.await` 为锚点的静态检查（`E0705`、`E0712`）漏检，并迫使“含异步析构”属性传染所有容器与字段。
 8. **取出类方法不属释放**：`opt.take()`、`buf.take(idx)`、`v.pop()` 把值取出交给调用方，取出的值随后按其绑定的作用域规则释放。
 
@@ -193,6 +221,17 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 > 本节统一收口旧规范三处致命缺口：模式绑定所有权未定义（S1-GAP-3）、`String` 误归类导致的拷贝歧义（S1-GAP-12）、`UniqueMove` 元素容器无合法遍历范式（S1-GAP-15）。原则：**隐式可以，规则必须写全**——不引入任何用户侧新语法，但绑定的状态语义在此完整定义。
 
 ### 4.1 定义
+
+**模式载荷按特征四分流**（2026-10-26 全量推演 C-17，与 core/01 §2 下标三分流一致）：`match` / `if is` / `guard is` 中不带 `own` 的载荷绑定，以及 `for` 元素绑定，按载荷类型分为四类：
+
+| 载荷类型 | 绑定 | 宿主 | Origin |
+| :--- | :--- | :--- | :--- |
+| `UniqueMove` | **借用绑定**（下文） | 锁定 | 经 $b$ 追溯到宿主 |
+| `TrivialCopy` | 按位复制的独立值 | 不锁 | — |
+| `SharedValue` | retain 出的独立值 | 不锁 | 从 $b$ 取出的视图 $\text{Origin} = \{b\}$，不追溯宿主 |
+| 视图（`IsView`） | 按位复制视图描述符 | 不锁 | $\text{Origin}(b) = \text{Origin}(\text{host})$（core/03 §1.2） |
+
+core/04 §6 的 `if err is IoError.TimedOut(t) { …; raise err }` 因此合法：`t` 是复制绑定，不锁 `err`。
 
 **借用绑定**是从一个已存活宿主中投影出的局部绑定 $b$：
 
@@ -219,7 +258,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 | `for` 元素 | `for item in c { ... }`：`item` 为元素的借用绑定 | 整个循环期间锁定容器 `c`（见 4.4 冻结公理） |
 | `dyn` 向下转型（deferred） | `if d is Concrete(v)`：`v` 借用绑定 | 规则相同，随 `dyn` 回归直接适用 |
 
-共同推论：绑定 $b$ 可作为视图源——对 $b$ 取切片（如 `b.as_str()`）产生的视图，其 $\text{Origin}$ 经 $b$ 追溯到宿主，纳入 03 卷冻结规则。
+共同推论：借用绑定 $b$ 可作为视图源——对 $b$ 取切片（如 `b.as_str()`）产生的视图，其 $\text{Origin}$ 经 $b$ 追溯到宿主，纳入 03 卷冻结规则。
 
 **窄化锁（2026-10-22 F8 修订）**：`if p != null` / `guard p != null else` / `p?.` 在窄化区域（then 分支体 / guard 延续 / `?.` 链内）**锁住被窄化位置**——窄化期内对 `p` 的 `own` / `mut` / 重赋值报 `E0202`，机制与路径宿主锁同一条。
 

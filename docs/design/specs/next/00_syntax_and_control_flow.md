@@ -233,6 +233,8 @@ pub fn clamp_score(raw: i32) -> i32 {
 | `res catch [err] { ... }` | `T ! E` / `T!` 就地拦截恢复；简写 `val port = parse(s) catch 8080` |
 | `p?.field` | 可空链式访问，`p == null` 时整体求值为 `null` |
 
+**求值顺序**：一律从左到右，接收者先于实参，实参与复合字面量初始化式按书写顺序，二元运算先左后右；调用中各实参在求值完成时即进入借用 / 移交状态。规则本体见 [core/02 §2.1](../core/02_ownership_and_borrowing.md)（L0，2026-10-26）。
+
 `catch` 是低优先级后缀构造，作用于其左侧完整表达式（含 `.await` 链）：`provider.authenticate(token).await catch err { ... }` 解析为 `(provider.authenticate(token).await) catch err { ... }`。
 
 ### 3.5 下标与调用
@@ -309,7 +311,7 @@ val desc = match ev {
 
 `match` / `if x is P` / `guard x is P else` 三处引入的解构绑定，其所有权语义**统一由 [core/02 §4.6 借用绑定演算](../core/02_ownership_and_borrowing.md) 规定**：
 
-- 默认（裸标识符 / `val` 标记）= **借用绑定**：类型不变、状态 `Borrowed(host)`、三禁忌（禁 `own` / 禁 `mut` / 禁逃逸），宿主在对应分支/表达式求值期间锁定；`TrivialCopy` 载荷按值拷贝绑定、`SharedValue` 载荷自动 retain（绑定为独立新值）；
+- 默认（裸标识符 / `val` 标记）按载荷特征四分流（core/02 §4.1，2026-10-26）：`UniqueMove` 载荷为**借用绑定**，类型不变、状态 `Borrowed(host)`、三禁忌（禁 `own` / 禁 `mut` / 禁逃逸），宿主在对应分支/表达式求值期间锁定；`TrivialCopy` 载荷按值拷贝、`SharedValue` 载荷自动 retain，二者是独立新值，不锁宿主；视图载荷按位复制，Origin 继承宿主；
 - **`own` 标记 = 消费型模式绑定**（如 `if msg is Message.Data(own buf)`）：获得完整所有权，合法前提是该位置的值本身可消费；
 - `&&` 链中 `x is P(v) && v.field > 0`：左侧绑定向右侧传递（优先级表第 10 级）。
 

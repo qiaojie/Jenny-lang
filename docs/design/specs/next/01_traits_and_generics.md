@@ -272,11 +272,12 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 - 三特征互斥判定优先级：$\text{NeedsDrop} \supseteq \text{UniqueMove} \cup \text{SharedValue}$；一个类型不可同时满足 $\text{UniqueMove}$ 与 $\text{SharedValue}$；
 - **`GcTrace` 与前四者正交**：`gc T` 同时满足 $\text{SharedValue} \land \text{GcTrace}$（共享语义 + GC 追踪义务）；容器实现须分别响应"所有权/计数协议"与"追踪/屏障协议"两个维度；
 - **抽象形参判定层级**（2026-10-26，收口裁定 K1；关闭台账 01/🟠-4、SI-14 定义处部分）：
-  1. **所有权操作**：泛型定义处，对没有约束的形参 `T` 按**最保守假设**判定：$\text{UniqueMove} \land \text{NeedsDrop} \land \lnot\text{Send} \land \lnot\text{Sync}$——复制（`val y = x`）报 `E0211`，`own` 移交照常，析构经类型字典 `drop_fn`，`T` 的值不得进入要求 `Send` 的位置；代码生成按字典处理计数与追踪（`retain_fn` / `trace_fn` / `detach_fn` 对不需要的类型为 null）；
+  1. **所有权操作**：泛型定义处，对没有约束的形参 `T` 按**最保守假设**判定：$\text{UniqueMove} \land \text{NeedsDrop} \land \lnot\text{Send} \land \lnot\text{Sync}$——复制（`val y = x`）报 `E0211`，`own` 移交照常，析构经类型字典 `drop_fn`（显式 `drop x` 同样经 `drop_fn`，平凡实例为空操作，实例化处不报 `E0221`，core/02 §3.4 第 6 条，2026-10-26），`T` 的值不得进入要求 `Send` 的位置；代码生成按字典处理计数与追踪（`retain_fn` / `trace_fn` / `detach_fn` 对不需要的类型为 null）；
   2. 声明了内建标记约束的形参按约束放行：`<T: TrivialCopy>` 可按位复制且无析构义务；`<T: SharedValue>` 复制即 `retain`；`<T: Send>` / `<T: Sync>` 同 next/02 §5.1 第 12 行；
   3. `@spin if T is <特征>` 分支内按收窄后的特征判定（标准库容器的特征分流即依赖此条，§4.2）；
   4. **两类判定的时机不同**（[19 号推演](../tests/19_memory_closure_dry_run.md) 19/D-1）：
      - 所有权操作（第 1–3 条）：定义处按保守假设检查，已覆盖全部实例，**实例化处不新增诊断**；
+     - 视图（2026-10-26 全量推演 C-03）：类型形参的值按“可能是视图”参与 core/03 §3.3a 被调方规则（可作写入 `mut` 位置的视图源，其 Origin 计为该形参）；调用方规则按实例化后的类型判定，泛型实例自动覆盖；
      - 类型良构谓词——`ArenaStorable`（next/04 §6.4）、构造器组合矩阵（next/00 §1.7.1）、含 `gc` 类型的钩子禁令 `E0213`（next/03 §11 第 3 条）、`Send` / `Sync` 约束的满足：定义处只检查写出的具体类型，涉及形参的部分**推迟到实例化后检查**，违者在实例化点报错并指向定义。这与既有的“定义处 + 实例化后两次检查”一致。
   示例：`pub fn dup<T: TrivialCopy>(x: T) -> (T, T) { val y = x  return (x, y) }`；不写约束则 `val y = x` 报 `E0211`。
 - **`Mutate` 特征已删除**（S2-PATCH-5 方案 a）：`mut self` 的可变性由参数三态与 `E0106` 静态表达，不属于类型特征，也不属于 effect 标签（MVP core/04 §5.2 标签集 11→6 已同步删除）。

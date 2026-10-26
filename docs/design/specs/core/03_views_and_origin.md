@@ -27,7 +27,7 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn
 
 **`Fiber` 值按闭包谓词两分处理【vNext】**（2026-10-26，[阶段评审处置](../../../plan/archive/stage_report_review_followup.md) 裁定 D-1，台账 IR-B1）：调用 `async fn` 得到的冷 `Fiber<T ! E>` 打包了实参，其中可能有对调用方存储的借用，与闭包的借用捕获同构，规则照搬上一段：
 
-- **借用实参**：除下列三种外，全部实参都算借用实参——(1) `own` 形参的实参（所有权移交给帧）；(2) 默认只读形参中按位复制进帧的 `TrivialCopy` 值；(3) $\text{Origin} \subseteq \{\texttt{Static}\}$ 的视图。于是默认只读的 `heap T`、`String`、非平凡的 > 16B 值（next/02 §1.3 保障二的“按值搬入”只搬位模式，不转移其拥有的资源，调用方仍是所有者）、非 `own` 的 `self`、**全部 `mut` 形参**（含平凡值：被调方出口要写回调用方位置）都是借用实参。需要把这类数据交给分离任务时，先得到副本再 `own` 移交（`String` 赋值即 retain 副本，core/02 §1）；
+- **借用实参**：除下列三种外，全部实参都算借用实参——(1) `own` 形参的实参，且其类型不是视图（所有权移交给帧；**视图类型的 `own` 实参**只移交了它拥有的部分，视图字段仍指向调用方存储，按其 Origin 计入借用实参，Origin ⊆ {Static} 时归入第 (3) 种——2026-10-26 全量推演 C-02）；(2) 默认只读形参中按位复制进帧的 `TrivialCopy` 值；(3) $\text{Origin} \subseteq \{\texttt{Static}\}$ 的视图。于是默认只读的 `heap T`、`String`、非平凡的 > 16B 值（next/02 §1.3 保障二的“按值搬入”只搬位模式，不转移其拥有的资源，调用方仍是所有者）、非 `own` 的 `self`、**全部 `mut` 形参**（含平凡值：被调方出口要写回调用方位置）都是借用实参。需要把这类数据交给分离任务时，先得到副本再 `own` 移交（`String` 赋值即 retain 副本，core/02 §1）；
 - **(a) 类型层**：$\text{IsView}(\texttt{Fiber<T ! E>})$ 保守取真；**零借用豁免只在构造点判定**——`async fn` 调用表达式没有借用实参时，所得 `Fiber` 可 `return`、存入、交给非结构化投递入口；
 - **(b) 值的 Origin**：有借用实参时，该 `Fiber` 值的 $\text{Origin}$ = 各借用实参 $\text{Origin}$ 的并集，按 §3 公理冻结源直到它被 `.await` 消费或析构；
 - **(c) 参数层**：经形参、返回值、泛型实参、容器或擦除得到的 `Fiber` 无法证明豁免，按视图处理；
@@ -53,8 +53,11 @@ $$\begin{aligned}
 \text{Origin}(\text{字符串字面量}) &= \{\texttt{Static}\} \\
 \text{Origin}(x.\text{field}) &= \text{Origin}(x) \\
 \text{Origin}(\text{借用绑定 } b) &= \text{Origin}(\text{host}(b)) \quad\text{（经 core/02 §4.6 追溯至宿主）} \\
+\text{Origin}(x[i]) = \text{Origin}(x[i..j]) &= \text{Origin}(x) \quad\text{（}x\text{ 为非视图拥有者时即 } \{x\}\text{）} \\
 \text{Origin}(f(e_1,\dots,e_n)) &= \text{由 §3.3 分层规则确定}
 \end{aligned}$$
+
+**下标是位置**（2026-10-26 全量推演 C-18）：下标表达式 `x[i]` 作接收者、字段访问的前缀或视图源时是位置（place），不复制。宿主像借用绑定一样，锁定到该语句结束或所派生视图的 Live 结束。只有绑定到变量或按值传递时，才按 core/01 §2 的元素三分流处理。于是 `fn first(v: Vec<String>) -> str { return v[0].as_str() }` 按单源直通合法，Origin = {v}。
 
 非视图类型的独立局部绑定是自身的数据根（$\text{Origin}(x) = \{x\}$），不因初始化右值借用他变量而被污染（`val sub: String = s.sub_string(...)` 不传染 `s`）。
 
@@ -90,6 +93,21 @@ $$\begin{aligned}
 **异步函数的视图源参数【vNext】**（2026-10-26，裁定 D-1′，台账 IR-B5）：`async fn` 中**按值搬入被调帧**的形参——`String`、> 16B 值形参与全部 `mut` 形参（next/02 §1.3 保障二）——不计入上述视图源参数：它们的存储在被调帧内，帧随完成释放，返回由其派生的视图报 `E0207`。按指针传入的形参（视图类型形参、默认只读的 `heap T` 等）照常可作视图源。同步函数的 `mut` 形参是原地借用，不受本条影响。
 
 > **deferred 逃生舱**：签名级 Origin 标注（如 `-> str from haystack`）已预留设计位置，是否启用由 M4 对第 3 层误拒案例的实测决定（2026-10-21 裁定）。
+
+### 3.3a 写入 `mut` 位置的视图（双侧规则，2026-10-26 全量推演 C-03）
+
+视图可能经 `mut` 形参或 `mut self` 带出调用。两侧规则缺一不可：
+
+1. **被调方**：写入 `mut` 形参或 `mut self` 所指位置（含其内部路径）的视图 $e$，须满足 $\text{Origin}(e) \subseteq \{\texttt{Static}\} \cup \{p \mid p \text{ 是类型为视图或为泛型形参的形参}\}$，否则报 `E0203`。
+   - 不得作为源的有：局部变量、局部定长数组 / 容器、语句级临时值、`own` 非视图形参、非视图类型的借用形参（如 `s: String`）；
+   - 需要把 `String` / `Vec` 的切片写进 `mut` 形参时，形参须声明为 `str` / `[]T`，由调用点取视图；
+   - 泛型形参按“可能是视图”参与本条，所以字典模式只编译一份也是安全的。
+2. **调用方**：调用结束后，凡类型满足 $\text{IsView}$ 的 `mut` 实参与 `mut self` 接收者，其 Origin 并入本次调用全部视图实参的 Origin。
+   - 视图实参含视图类型的 `own` 实参，以及以视图实例化的泛型实参；
+   - $\text{IsView}$ 按调用点实例化后的类型判定，含 §1.2 的结构体传染与 §1.3 的容器整体传染；
+   - 异步调用在 `.await` 表达式处合并，同时覆盖成功、错误与取消出口。
+
+例：`fn set(mut h: Holder, s: str) { h.s = s }` 本身合法，调用 `set(mut h, t.as_str())` 之后 Origin(h) ∋ t，`t` 先于 `h` 死亡即报 `E0202` / `E0203`；`fn bad(mut h: Holder, s: String) { h.s = s.as_str() }` 在被调方报 `E0203`。代价是调用后 `mut` 实参被冻结，可能出现保守误拒，与 §3.3 第 3 层同类。
 
 ### 3.4 语句级临时对象封锁
 

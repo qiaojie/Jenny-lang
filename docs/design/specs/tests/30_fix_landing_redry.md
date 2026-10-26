@@ -67,3 +67,44 @@
 ### 检查
 
 无诊断码变更。
+
+## 批次 3：G2 所有权与 Origin 演算（C-02、C-03、C-16–C-20）
+
+### 改动
+
+| 卷 | 节 | 内容 |
+| :--- | :--- | :--- |
+| core/02 | §2.1 | 求值顺序（从左到右）；求值即进入；`mut` 先预订、入口激活（C-16，附录 A R-1） |
+| core/02 | §3.1 第 4 条 | 非拥有绑定在消费位置的四分流；显式 `own` 报 `E0211`（C-19） |
+| core/02 | §3.4 第 6 条 | 泛型 `drop x` 经 `drop_fn`，实例化处不报 `E0221`（C-20） |
+| core/02 | §4.1 | 模式载荷按特征四分流表；复制 / retain 绑定不锁宿主（C-17） |
+| core/03 | §1.1 | 视图类型的 `own` 实参计入 `Fiber` 借用实参（C-02） |
+| core/03 | §2 | 下标与切片的 Origin；下标作接收者时是位置（C-18） |
+| core/03 | 新 §3.3a | 写入 `mut` 位置的视图：被调方 + 调用方双侧规则（C-03） |
+| core/01 | §2 | 元素三分流只用于绑定或按值传递 |
+| next/00 | §1.5 后、§5.3 | 求值顺序引用 L0；四分流 |
+| next/01 | §4.1 K1 | 泛型 `drop`；类型形参按“可能是视图”参与 §3.3a |
+
+### 复推
+
+| 场景 | 改动后 |
+| :--- | :--- |
+| 21 号第 7 场景 `v.push(v.len())` | 接收者预订后，`v.len()` 只读访问被允许；入口激活时无其他借用 ✅ 合法 |
+| 21 号第 8 场景 `v.push_str(v.as_str())` | 实参视图使 `v` 冻结，激活时报 `E0202` ✅ |
+| 21 号第 6 场景 `p.extend(own p)` / `f(mut a, a)` | 前者 `own` 命中预订报 `E0201`；后者在激活时，同根存在只读借用，报 `E0106` ✅ |
+| 附录 A R-1 `f(p, replace(mut p))` | 左侧 `p` 求值后已 `Borrowed`，`replace(mut p)` 命中报 `E0106` ✅ |
+| 21 号第 14 场景 `fn id(s: String) -> String { return s }` / `fn get(n: i64)` | retain 复制 / 按位复制 ✅；`UniqueMove` 只读形参 `return` 报 `E0211` ✅ |
+| 21 号第 17 场景 / IW1 S09 `if err is IoError.TimedOut(t) { …; raise err }` | `t` 是复制绑定，`err` 不被锁 ✅；`Message.Text(text)` 中 `text.as_str()` 的 Origin = {text} ✅ |
+| 21 号第 24 场景 `return v[0].as_str()` | 下标是位置，Origin = {v}，单源直通 ✅；`text[2..5]` 的 Origin = Origin(text) ✅ |
+| 21 号第 29 场景：含 `str` 字段的 `Req` 以 `own` 交给 `spawn_local` | `Req` 是视图类型，按 Origin 计入借用实参，报 `E0205` ✅；`return serve(own r)` 同样被拒 ✅ |
+| 25 号第 7 场景 | 解除对 21/D-2 的依赖 ✅ |
+| 24 号第 8 场景 `set(mut h, t.as_str())` | 被调方：`s` 是视图形参，允许 ✅。调用方：Origin(h) ∋ t，内层块出口析构 `t` 时 `h` 仍存活，报 `E0202` ✅ |
+| 24 号第 9 场景 `stash<T>` 以 `str` 实例化 | 被调方：`x: T` 按“可能是视图”允许；调用方：`T := str`，按实例化类型吸收 Origin ✅ |
+| 附录 A R-2 三条被调方路径（局部源、`own String`、只读 `String`） | 均在被调方报 `E0203` ✅ |
+| `mut self`：`h.set(s)` | 接收者按 `mut self` 同样吸收 ✅ |
+| 24 号第 10 场景 `Vec<str>.push` | 容器规则（§1.3）与 §3.3a 调用方规则一致 ✅ |
+| IW5 S03 `discard<i64>` | 定义处合法，实例化为空操作，不报 `E0221` ✅ |
+
+### 检查
+
+`grammar-sync`（只更新了 next/00 的哈希）、`grammar-check`、`diag-check` 通过；8 个测试套件全部通过；`spec_audit` D1 = 8、D3f = 24。
