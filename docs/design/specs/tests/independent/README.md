@@ -17,3 +17,4 @@
 | W2 | — | [22 号](../22_w2_single_domain_lifecycle_dry_run.md) | — |
 | W3 | — | [23 号](../23_w3_cross_domain_matrices_dry_run.md) | — |
 | W5 | — | [24 号](../24_w5_generics_and_dyn_dry_run.md) | — |
+| W4 | — | [25 号](../25_w4_concurrency_storage_dry_run.md) | — |
