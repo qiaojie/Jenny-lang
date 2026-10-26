@@ -3,7 +3,7 @@
 > **成熟度**：候选（2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
 > **2026-10-25 阶段 3B 批量裁定**（[并发批量裁定单](../../../plan/archive/concurrency_batch_decisions.md)）：effect 标签 `Sync` 更名为 `Lock`；`AsyncMutex` 进入等待图、仿真层“全体阻塞即死锁”判据；`E0712` 改为静态规则；`async fn` 的 `mut` 形参全出口写回；`Channel` / `LocalChannel` 分流；`FiberScope.spawn_parallel` 允许只读借用父帧；附录 B-1、B-2、B-3、B-5 关闭。**3D**（[子任务错误与 `ErrorTrace` 提案](../../../plan/archive/subtask_error_and_trace_proposal.md)）：子任务错误经 `fiber.scope` 回传（首个错误胜出）、非结构化投递返回 `CompletionFuture`、未观察错误钩子；`ErrorTrace` 规则定稿于 core/04 §2.5。**3C 修订**（[13 号推演](../tests/13_concurrency_appendix_c_dry_run.md) C-1 / C-5，用户裁定）：投递入口按类型分流——当前上下文 `fiber.spawn_local`、`Send ∧ Sync` 的 `SyncContext.spawn`、独立的 `WorkPool.spawn_parallel`；`CompletionFuture.cancel` 取消非结构化任务；上下文关闭协议。
 > **层级**：vNext 候选（deferred 特性回归时的目标文本，**非 MVP 实现依据**；节内按 L0 公理 / L1 表面 / L2 实现目标标注）
-> **验证状态**：誊写自旧 07 卷已过推演部分 + 按 07 卷推演报告 S3-PATCH-1 ~ 25 重写 + 六项 2026-10-21 裁定落地（见各节脚注）；**纸面推演已完成**（[`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md)，2026-10-22；缺陷状态见[缺陷销项台账](../tests/defect_ledger.md)）；未决项见附录 B / C
+> **验证状态**：誊写自旧 07 卷已过推演部分 + 按 07 卷推演报告 S3-PATCH-1 ~ 25 重写 + 六项 2026-10-21 裁定落地（见各节脚注）；**纸面推演已完成**（[`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md)，2026-10-22；缺陷状态见[缺陷销项台账](../tests/defect_ledger.md)）；未决项见附录 B / C；2026-10-25/26 多轮改写后的复核并入[全量纸面推演](../../../plan/full_dry_run_plan.md) W4
 > **誊写来源**：[`../../archive/v2.0/specs/07_concurrency_and_fiber.md`](../../archive/v2.0/specs/07_concurrency_and_fiber.md)（281 行全量）
 > **推演依据**：[`../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md`](../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md)（S3-GAP-1 ~ 25；GAP 清单内段落均已按对应 PATCH 重写，未原样搬运）
 > **上游依赖**：MVP 公理层 [`../../mvp/specs/core/01_types.md`](../core/01_types.md)（类型底座）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（所有权状态机、§4.6 借用绑定演算）、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)（视图与 Origin）、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（effect 推导制）；trait 体系 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)（`Send`/`Sync` 标记特征、泛型约束文法）；GC vNext [`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)（非移动 + 全 8B 裸指针 + 影子帧根；2026-10-26 起统一引用计数 + 后备追踪，next/03 §2.2）
@@ -68,8 +68,8 @@
 1. **请求阶段**：向子任务置取消标志。挂起中的子任务在下一次被调度时以 `ACTION_CANCEL` 步进；**正在其他 OS 线程上运行的子任务不可被同步停止**，其在下一个挂起点或 `check_alive` 处自行进入取消分支；
 2. **取消步进**（挂起中的帧收到 `ACTION_CANCEL`）：
    - (a) 先对当前状态的子任务槽**递归下达取消**（内层先于外层），并注销本帧在 `CompletionFuture` / 通道 / 锁等待队列中的全部登记（§3 的 CAS 注销协议）；在 `AsyncMutex` 等待队列中被注销时一并清除本纤程在等待图中的 `waiting_for` 登记（§8.4），否则残留边会造成误报（13 号推演 C-3）；
-   - (b) 对当前状态所有 $\sigma(x) = \texttt{Alive}$ 的 `NeedsDrop` 局部按**声明逆序**析构，与普通作用域退出逐字一致；整个取消步进期间帧的影子槽**保持注册**（GC vNext 下根随帧存活，析构与摘根同点，旧"先摘根再析构"的 GC 窗口整类消除）；
    - **(a′) 先等被等待的子帧终止**（2026-10-25 S1 推演 S-3）：当前挂起点等待的是子帧（被 `.await` 的 `async` 调用，含 `fiber.scope`）时，本帧在该子帧终止（`__state = -2`）之前**不进入 (b)**。`fiber.scope` 的帧收到取消时先取消全部子任务，待 `active_count == 0` 后再完成自身取消；之后父帧才析构被借用的局部。这段等待发生在同一个已写出的 `.await` 处，不是析构中的挂起；
+   - (b) 对当前状态所有 $\sigma(x) = \texttt{Alive}$ 的 `NeedsDrop` 局部按**声明逆序**析构，与普通作用域退出逐字一致；整个取消步进期间帧的影子槽**保持注册**（GC vNext 下根随帧存活，析构与摘根同点，旧"先摘根再析构"的 GC 窗口整类消除）；
    - **(b′) `mut` 形参写回**（2026-10-26 裁定 D-9）：(b) 完成后按声明顺序把本帧的 `mut` 形参写回调用方位置（§1.3 保障二）；嵌套取消时内层帧先完成 (a′)–(b′)，再轮到外层；首步前被取消的冷帧同样执行写回；注销 CAS 失败而按正常完成恢复的帧走正常出口的写回，每个形参恰好写回一次；
    - (c) 全部析构与写回完成后置 `__state = -2`、摘除影子槽注册、释放帧；
 3. **已接受边界：取消是协作式的**（2026-10-26 裁定 D-10 ①）：不挂起、也不调用 `check_alive` 的任务收不到取消，等待它的父帧取消、`fiber.scope` 汇合、`block_on`、`future.cancel()` 之后的终止等待与上下文关闭都会一直等下去。语言不强行中止运行中的任务；长循环须自行插入挂起点或 `check_alive`；
@@ -103,7 +103,7 @@
 
 **同域不变式（L0）**：域绑定类型（§5.1 判定表第 3 行）及含有它们的局部状态只允许在**同一个** `JnGcHeapDomain` 内创建、挂起与恢复；跨域传递一律经 §5 的 `Send` 检查（S3-PATCH-1 第 4 条，将旧 GC 卷括注提升为正文不变式）。
 
-**全局 `static shared(mode) T` 初始化（S3-PATCH-6）**：`static` 的 `shared(mode) T` 经 `OsOnce` 语义懒初始化（首次访问线程安全）；全局 `static` **永不析构**（`T.drop` 不执行，`E0213` 对 `static` 不传递），文档与诊断须显式说明。
+**全局 `static shared(mode) T` 初始化（S3-PATCH-6）**：`static` 的 `shared(mode) T` 经 `OsOnce` 语义懒初始化（首次访问线程安全）；全局 `static` **永不析构**（`T.drop` 不执行），文档与诊断须显式说明。
 
 ### 2.2 `drain_ready` / `block_on` 与重入禁令（S3-PATCH-4，L0）
 
@@ -183,14 +183,14 @@ impl<T, E: Error> CompletionFuture<T, E> {
     pub fn cancel(own self) -> void
 }
 
-pub fn completion_channel<T, E: Error>() -> (CompletionSender<T ! E>, CompletionFuture<T ! E>)
+pub fn completion_channel<T, E: Error>() -> (CompletionSender<T, E>, CompletionFuture<T, E>)
 ```
 
 **契约（L0）**：
 
 1. **四态终结状态机**：`Pending` → `ResolvedOk` | `ResolvedErr` | `Abandoned`；`complete_ok` / `complete_err` 强制 `requires self.state == Pending else TaskError.AlreadyCompleted`，并提供幂等 `try_complete_ok` 供竞速；
 2. **签名定型**：`complete_ok(own self, own val: T)` / `complete_err(own self, own err: E)`——**生产端不传 `SyncContext`**；等待端在 `.await` 登记时记录自己所属的 `SyncContext`，完成时按登记上下文投递，杜绝把 `!Send` 帧投错上下文（S3-PATCH-12）；`complete_err` 携带完整 16B 错误值，第 0 帧由等待端恢复时补写入其 Fiber `ErrorTrace`；
-3. **`Send` 约束**：`T` 与 `E` 的载荷必须满足特征 `Send`（事件回调通常运行在 OS 反应器线程，值跨域移动），不满足即 `E0704`；`E` 含托管载荷时同时适用 §1.5 第 4 条；
+3. **`Send` 约束**：`T` 必须满足特征 `Send`（事件回调通常运行在 OS 反应器线程，值跨域移动），不满足即 `E0704`；错误值恒满足 `Send`（§1.5 第 4 条）；
 4. **等待端注销协议**：等待端帧被取消（§1.4）或析构时，先 **CAS 注销 waiter 登记**再释放帧；生产端投递一律以**带代际号的帧槽位**寻址，代际不匹配静默丢弃——消灭"唤醒已释放/复用帧"的 UAF 与"等待端析构反被 RAII 保护唤醒"的自相撞（S3-GAP-9）；**注销 CAS 失败**（完成已投递，2026-10-25 裁定单 F-13）：帧按已完成恢复**一次**、正常取得结果（结果值按普通流程析构），取消标志在下一个挂起点或 `fiber.check_alive` 处生效；
 5. **绝不劫持**：完成回调只做 $O(1)$ 状态转换 + 投递就绪队列，绝不在事件中断栈上同步执行等待方后续代码；生产端句柄在 `Pending` 态析构自动转 `Abandoned` 并唤醒等待方返回 `TaskError.CompletionAbandoned`（防死等保护**仅对生产端析构生效**）。
 
@@ -348,7 +348,7 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
 | 声明 | 允许内容 | 违者 |
 | :--- | :--- | :--- |
 | 全局共享 `static` | 仅允许**常量**（编译期可求值、无运行期初始化副作用）或满足 §5.1 判定表第 7 行的 `shared(mode) T`（即 `Send(shared(mode) T)`）；懒初始化与永不析构见 §2.1 | `E0704` |
-| 线程/域私有 `@tls static` | 允许含 `gc T` 的托管对象——实例随 `JnGcHeapDomain` 一份（**域局部**，非 OS 线程局部，随 Strand 迁移）；`@tls static` 根按 GC vNext 置 `JN_GC_RC_IMMORTAL` | 缺 `@tls` 而含托管/可变非 `shared(mode) T` 状态 → `E0704` |
+| 线程/域私有 `@tls static` | 允许含 `gc T` 的托管对象——实例随 `JnGcHeapDomain` 一份（**域局部**，非 OS 线程局部，随 Strand 迁移）；`@tls static` 的引用照常计数，域结束时按初始化逆序析构（next/03 §12） | 缺 `@tls` 而含托管/可变非 `shared(mode) T` 状态 → `E0704` |
 
 > 【改写脚注】原设计：旧 07 卷 §3 表将 `E0704` 触发条件写为"跨 `WorkStealing` 线程发送"。／改写理由：S3-GAP-1——合法与否取决于收发双方堆域是否同一，按种类书写留下 `ThreadPinned`↔`ThreadPinned` 的跨域 UAF 空洞；裁定 4 将 `static` 分流提升为显式条款。
 
@@ -443,7 +443,7 @@ pub fn demo_atomic() -> i64 {
 
 ### 6.5 `shared(mode, weak) T`：降级与升级（2026-10-24 回填，L1）
 
-> **本节验证状态**：入口形态由命名统一提案（[`../../../plan/naming_unification_proposal.md`](../../../plan/backlog/naming_unification_proposal.md) §6.3 待确认 B，2026-10-24 拍板）补齐——此前本卷只有 `shared(mode, weak) T` 类型（§5.1 基例）与 §5.1 布局中的 `weak_rc` 字段，缺获得与升级入口；方法名与 next/03 §5.2 托管弱引用 `obj.weak()` 同名。原子内存序与 `T` 析构/块释放的竞态细节 🔬 待实现期推演。
+> **本节验证状态**：入口形态由命名统一提案（[`../../../plan/naming_unification_proposal.md`](../../../plan/backlog/naming_unification_proposal.md) §6.3 待确认 B，2026-10-24 拍板）补齐——此前本卷只有 `shared(mode, weak) T` 类型（§5.1 基例）与 §5.1 布局中的 `weak_rc` 字段，缺获得与升级入口；方法名与 next/03 §5.2 托管弱引用 `obj.weak()` 同名。`upgrade()` 与最后一个强引用释放之间的竞态语义由全量纸面推演 W4 覆盖；原子内存序的选取属实现。
 
 ```jenny fragment
 s.weak()      -> shared(mode, weak) T      // 降级：weak_rc 原子 +1；不改变 strong_rc
@@ -553,7 +553,7 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 | :--- | :--- | :--- | :--- |
 | `E0701_AWAIT_OUTSIDE_ASYNC` | 编译期 | 错误 | 非 `async fn` 中使用 `.await` |
 | `E0703_REENTRANT_BLOCK_ON` | 编译期 / 运行期 | 错误 / `TaskError.ReentrantBlockOn` | Continuation 内重入 `block_on` |
-| `E0704_CROSS_DOMAIN_SEND` | 编译期 | 错误 | 跨 `JnGcHeapDomain` 传递 `!Send` 数据；`static` 分流违规；错误载荷跨域含托管状态 |
+| `E0704_CROSS_DOMAIN_SEND` | 编译期 | 错误 | 跨 `JnGcHeapDomain` 传递 `!Send` 数据；`static` 分流违规 |
 | `E0705_LOCK_ACROSS_AWAIT` | 编译期 | 错误 | `@non_suspendable` 守卫跨 `.await`；临界区闭包体内 `.await` |
 | `E0706_TLS_BORROW_ACROSS_AWAIT` | 编译期 | 错误 | 可迁移上下文中 TLS 借用跨 `.await`（§7.2 矩阵） |
 | `E0707_REENTRANT_LOCK_ACQUIRE` | 编译期 | 错误 | 静态可证的同锁重入 / `RwLock` 读→写升级 |
@@ -711,5 +711,5 @@ API 形态（策略参数的位置、入口任务的定义、重启频率限制�
 
 1. MVP 准出（本卷任何特性不在 MVP 编译器实现范围内）；
 2. GC vNext 阶段 1（纸面 dry-run，含"Fiber 取消"对抗场景）+ 阶段 2（运行时微原型）准出——本卷 §1.2/§1.4/§1.5 的帧根与取消语义以其为前置；
-3. 本卷纸面推演（落 `docs/design/specs/tests/`）：至少覆盖 ① 四种 `SyncContext` × §5.1 合法性矩阵重跑、② §1.4 两阶段取消逐状态推演（含 `CompletionFuture` 注销）、③ §8.1 四层攻击拦截闭环重跑（旧推演 §3.2 的四个攻击向量）、④ §6.2 临界区借用与 core/02 §4.6 的合并推演；准出标准 0 个 🔴；
+3. 本卷纸面推演（落 `docs/design/specs/tests/`）：至少覆盖 ① 四种 `SyncContext` × §5.1 合法性矩阵重跑、② §1.4 两阶段取消逐状态推演（含 `CompletionFuture` 注销）、③ §8.1 四层攻击拦截闭环重跑（旧推演 §3.2 的四个攻击向量）、④ §6.2 临界区借用与 core/02 §4.6 的合并推演；准出标准 0 个 🔴（2026-10-22 [02 号推演](../tests/02_concurrency_dry_run.md)完成；此后改写的复核并入全量纸面推演 W4）；
 4. [`./01_traits_and_generics.md`](./01_traits_and_generics.md) 定稿（`Send`/`Sync` 特征约束文法、`JnTypeDict` 与 `Send` 静态性的接口）。
