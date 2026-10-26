@@ -367,11 +367,13 @@ res catch err {
 
 ### 7.3 归级判定
 
-新增故障按以下顺序归级：
+新增故障按以下顺序归级（2026-10-26 全量推演 C-43 调整次序：“只损失资源”先于“有无隔离单元”判定，否则有隔离单元时轻微级会落入可恢复）：
 
 1. 运行时自身（分配器、GC、调度器、句柄表等内部结构）的不变式可能已被破坏，或者检测发生在破坏之后 → **致命**；
-2. 否则，存在拥有全部可能不一致状态的隔离单元 → **可恢复**；找不到这样的单元时（MVP 程序只有根域；故障发生在隔离拆除过程中）按**致命**处置；
-3. 只是某些资源不能释放，所有存活值的语义不受影响 → **轻微**。
+2. 否则，只是某些资源不能释放，所有存活值的语义不受影响 → **轻微**；
+3. 否则，存在拥有全部可能不一致状态的隔离单元 → **可恢复**；找不到这样的单元时（MVP 程序只有根域；故障发生在隔离拆除过程中，§7.6）按**致命**处置。
+
+**域正常结束中的故障**（2026-10-26 全量推演 C-44）：域按 next/03 §12 正常结束（线程 / Strand 结束）的任一步中发生可恢复级故障时，隔离单元就是这个正在结束的域——本次结束转为该域的故障拆除，后续步骤按拆除规则继续（其中再次故障按 §7.6），并向监督者报告原故障（next/02 §11.3 第 6 步）。
 
 每个故障名在[诊断码注册表](../next/08_diagnostics_registry.md) §4 登记级别；各卷正文引用故障名，不在正文另写级别。
 
@@ -382,28 +384,28 @@ res catch err {
 - **构建配置**：`panic = abort` 为开发构建默认，`panic = contain` 为发布构建默认，可在项目配置中改选（next/02 §11.6）；
 - 各卷中“abort”“终止”的表述指开发配置或无隔离单元时的处置；故障级别以 next/08 §4 为准。
 
+### 7.5 语言内建的故障名（2026-10-26）
+
+| 故障名 | 触发 | 定义处 |
+| :--- | :--- | :--- |
+| `INTEGER_OVERFLOW` | 整数溢出、`MIN / -1`、移位量越界 | core/01 §1.3 |
+| `DIVIDE_BY_ZERO` | 整数除数为 0 | core/01 §1.3 |
+| `INDEX_OUT_OF_BOUNDS` | 下标或切片越界 | core/01 §2 |
+| `CONTRACT_VIOLATION` | `requires`（无 `else`）/ `ensures` / `invariant` 违例 | surface/02 §2 |
+| `OUT_OF_MEMORY` | 堆、arena、帧栈分配失败（分配器进程共享；暂定，原型实测后再议） | surface/03 §1.1 |
+| `STACK_OVERFLOW` | 调用栈溢出（深递归、析构链；暂定，恢复依赖平台信号处理） | 本节 |
+| `FAULT_DURING_TEARDOWN` | 拆除过程中发生原本属于可恢复级的故障（§7.6） | §7.6、next/02 §11.3 |
+| `REFCOUNT_SATURATED` | 引用计数饱和：`String` / `shared` 对象不再释放；`gc` 对象改由后备追踪回收 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 5 条 |
+| `DOMAIN_SEALED_ACCESS` | 域结束封闭入口后访问 `@tls static` 或 `FiberLocal` | next/03 §12 |
+
+各故障名的**级别只在** [next/08 §4](../next/08_diagnostics_registry.md) 登记（2026-10-26 全量推演 C-53：本表不再复制级别列）。
+
 ### 7.6 故障路径上的析构（2026-10-26）
 
 - 隔离拆除展开故障纤程时，析构按 core/02 §3.2 的 LIFO 运行，与 `return` 路径逐字一致；
 - 析构可能看到修改到一半的对象：析构只做释放，不应依赖对象的不变式（同 Rust `Drop` 的约定）。这是对用户的说明，不是新的证明义务；
-- 拆除过程中再次发生故障为致命级 `FAULT_DURING_TEARDOWN`，终止进程，不会造成不安全。
+- **拆除过程中的故障**（2026-10-26 全量推演 C-45）：原本属于可恢复级的故障升格为致命级 `FAULT_DURING_TEARDOWN`，终止进程，诊断中记录原故障名；自身已登记为致命级的故障（`OUT_OF_MEMORY`、`STACK_OVERFLOW`、`DOMAIN_SEALED_ACCESS`、`HANDLE_POOL_DESTROYING`）照报原名；轻微级故障（`REFCOUNT_SATURATED`、`HANDLE_DESTROY_WITH_LIVE_GUARD`）仍按轻微级只记录、继续执行。
 - 析构钩子内发生故障（不在拆除过程中）：钩子帧与其他帧一样展开；该对象尚未析构的字段随后照常按合成析构第 2 阶段析构（core/02 §3.2），每个字段恰好一次（[17 号推演](../tests/17_fault_containment_dry_run.md) 17/D-3）。
-
-### 7.5 语言内建的故障名（2026-10-26）
-
-| 故障名 | 级别 | 触发 | 定义处 |
-| :--- | :-: | :--- | :--- |
-| `INTEGER_OVERFLOW` | 可恢复 | 整数溢出、`MIN / -1`、移位量越界 | core/01 §1.3 |
-| `DIVIDE_BY_ZERO` | 可恢复 | 整数除数为 0 | core/01 §1.3 |
-| `INDEX_OUT_OF_BOUNDS` | 可恢复 | 下标或切片越界 | core/01 §2 |
-| `CONTRACT_VIOLATION` | 可恢复 | `requires`（无 `else`）/ `ensures` / `invariant` 违例 | surface/02 §2 |
-| `OUT_OF_MEMORY` | 致命 | 堆、arena、帧栈分配失败（分配器进程共享；暂定，原型实测后再议） | surface/03 §1.1 |
-| `STACK_OVERFLOW` | 致命 | 调用栈溢出（深递归、析构链；暂定，恢复依赖平台信号处理） | 本节 |
-| `FAULT_DURING_TEARDOWN` | 致命 | 隔离拆除过程中再次发生故障 | §7.6、next/02 §11.3 |
-| `REFCOUNT_SATURATED` | 轻微 | 引用计数饱和：`String` / `shared` 对象不再释放；`gc` 对象改由后备追踪回收 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 5 条 |
-| `DOMAIN_SEALED_ACCESS` | 致命 | 域结束封闭入口后访问 `@tls static` 或 `FiberLocal` | next/03 §12 |
-
-全部故障名的唯一登记处是 [next/08 §4](../next/08_diagnostics_registry.md)。
 
 ## 附录 A：本卷已裁定取舍（冻结依据）
 

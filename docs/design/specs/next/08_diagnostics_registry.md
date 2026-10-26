@@ -172,7 +172,7 @@
 | `STACK_OVERFLOW` | 致命 | 现行 | core/04 §7.5 | 调用栈溢出（2026-10-26；致命为暂定） |
 | `REFCOUNT_SATURATED` | 轻微 | 现行 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 5 条 | `String` / `shared` 计数饱和后对象不再释放；`gc` 计数饱和后改由后备追踪回收（2026-10-26） |
 | `STACK_ALLOC_BAD_LENGTH` | 可恢复 | vnext | next/07 §2 第 4 条 | `new stack` 的 `n < 0` 或超过单次分配上限（2026-10-26） |
-| `FAULT_DURING_TEARDOWN` | 致命 | vnext | core/04 §7.6、next/02 §11.3 | 隔离单元拆除过程中再次发生故障（如析构中故障）（2026-10-26） |
+| `FAULT_DURING_TEARDOWN` | 致命 | vnext | core/04 §7.6、next/02 §11.3 | 拆除过程中发生原本属于可恢复级的故障（如析构中整数溢出），诊断记录原故障名；自身为致命级的故障照报原名，轻微级仍只记录（2026-10-26；全量推演 C-45） |
 | `DOMAIN_SEALED_ACCESS` | 致命 | vnext | next/03 §12 | 域结束封闭入口后访问 `@tls static` 或 `FiberLocal`（2026-10-26 GC-20） |
 
 ## 5. 维护规则
