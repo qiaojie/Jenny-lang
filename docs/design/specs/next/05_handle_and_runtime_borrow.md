@@ -2,7 +2,7 @@
 
 > **成熟度**：候选（2026-10-25 附录 A 全部拍板、07 号增量推演 0 🔴 后由草案升级；目录不代表成熟度，汇总见[总索引](../README.md) §2）
 > **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。**
-> **验证状态**：**全卷草案**（历史记录；当前成熟度见上行“候选”。2026-10-26 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)重开本卷条目，升现行前须先落地[处置计划](../../../plan/stage_report_review_followup.md) §6 的拍板结论并做全卷复审）——本卷是**评审与纸面推演对象，不是实现依据**。已落锤裁定（标注 ✅ 落锤）忠实固化自权威方案文本；推演报告中的全部"建议/修复建议"一律标 **`【待拍板】`**（🔬），本卷不发明任何新语义；L2 性能措辞一律为**目标值（待实测）**；每章附本节验证状态行。
+> **验证状态**：**全卷草案**（历史记录；当前成熟度见上行“候选”。2026-10-26 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)重开本卷条目，处置计划 §6 的拍板结论已落地；升现行前须完成全量纸面推演（含全卷复审，[收口裁定单](../../../plan/memory_closure_decisions.md)））——本卷是**评审与纸面推演对象，不是实现依据**。已落锤裁定（标注 ✅ 落锤）忠实固化自权威方案文本；推演报告中的全部"建议/修复建议"一律标 **`【待拍板】`**（🔬），本卷不发明任何新语义；L2 性能措辞一律为**目标值（待实测）**；每章附本节验证状态行。
 > **2026-10-24 用户拍板**：`handle T` 内建空值与观测规范化（C15）——空值与失效值对用户不可区分，观测发现 gen 失效时当前槽位规范化为 null；运行时内部写回不向用户暴露 `unsafe`、不要求 `get(mut self)`。本条取代原“恒非空”与 `handle? T` 空位候选，实施计划见 [`../../../plan/archive/handle_observation_collapse_plan.md`](../../../plan/archive/handle_observation_collapse_plan.md)。
 > **权威方案来源（已落锤部分写死）**：[`docs/plan/archive/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §7（`handle T`，含 §7.1 借用锁机制，下称"方案 §7"）与 §8（运行期借用 fallback，含 §8.1–§8.6，下称"方案 §8"）——2026-10-22 评估完毕、已落锤 vNext。
 > **推演出处**（建议部分已于 2026-10-25 拍板）：[`docs/design/specs/tests/04_handle_runtime_borrow_dry_run.md`](../tests/04_handle_runtime_borrow_dry_run.md)（下称"04 推演"；结论：有条件通过，0 🔴 / 4 🟠 / 7 🟡）。
@@ -134,7 +134,7 @@ h.invalidate() -> void ! HandleError
 
 1. **先校验、后改状态**（A-3）：空句柄、gen 失配或 `type_id` 失配 → 返回 `HandleError.Invalid`（含重复失效）；gen 与类型匹配但借用计数 ≠ 0 → 返回 `HandleError.Borrowed`。两种失败都**不做任何改动**；
 2. 校验通过：`gen++`（此后任何副本的 `get()` / `get_mut()` / `invalidate()` 得 `Invalid`）；
-3. **完整合成析构对象**：执行钩子与字段析构；含 `heap` 字段时随之释放；含 `gc` 字段时按 next/03 的回收策略处理（附录 C 待裁定）；
+3. **完整合成析构对象**：执行钩子与字段析构；含 `heap` 字段时随之释放；含 `gc` 字段时按 next/03 统一引用计数 `release`（§2.2、§4）；
 4. **释放对象内存**，清空表项并放入 freelist；表项可被**任何类型**复用（安全由第 1 步的 `type_id` 校验保证）；
 5. 推论：析构钩子内经句柄副本 `invalidate` 本对象时 `gen` 已递增，得 `Invalid`。
 

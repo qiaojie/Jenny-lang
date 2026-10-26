@@ -18,6 +18,7 @@
 - **关联类型（Associated Types）**：支持在 `trait` 内声明 `type Name`（可附带约束，如 `type Output: Serializable`）。
 - **点号类型投影（告别 `<T as Trait>::Item`）**：在泛型签名与函数体中，一律通过直观的 **`T.Output`** 访问关联类型，彻底废除 Rust 中晦涩冗长的完全限定语法。
 - **内建标记特征 `Send` / `Sync`**（2026-10-25）：可写在约束位置（`<T: Send>`、`type Frame: Send`），由编译器按 [next/02 §5.1](./02_concurrency_and_fiber.md) 判定表推导；用户不能为类型实现或否定它们。
+- **内建标记特征 `TrivialCopy` / `SharedValue`**（2026-10-26，[收口裁定单](../../../plan/memory_closure_decisions.md) K1）：可写在约束位置（`<T: TrivialCopy>`、`<T: SharedValue>`），由编译器按 §4.1 推导；用户不能实现或否定。声明后，泛型定义处按该特征判定所有权操作（§4.1 “抽象形参判定层级”）。
 - **包级孤儿规则（Package-Level Coherence）**：为保证全局类型系统的一致性（防止哈希表或排序算法在不同模块产生冲突实现），`impl Trait for Type` 必须定义在 **`Trait` 所属的包（Package）** 或 **`Type` 所属的包** 内部。
 
 ```jenny
@@ -163,6 +164,16 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈
 >
 > [^4] **S2-PATCH-1 落地与理由更替**：S2 推演的原禁止理由是"GC 压缩搬迁导致栈上 `data_ptr` 悬垂"——该理由随 GC vNext 放弃可移动性（[GC 计划 §1](../../../plan/backlog/gc_redesign_validation_plan.md)）**已经消亡**。禁止规则保留，理由更替为**多别名绕过借用绑定边界**：栈值 `v` / 原生堆值 `v: heap T` 擦除为 `dyn Trait` 时借用锚定唯一词法宿主，宿主在调用期被状态机锁定；而 `gc T` 是 `SharedValue` 多别名类型（`val b = a` 自由复制指针），从 `gc T` 值物化的栈借用胖指针持有对象地址却不构成对任何词法变量的可追踪借用——别名 `b` 仍可在调用期对同一对象发起结构修改（例如在 `for item in v`（`v: gc Vec<T>`） 迭代冻结公理锁定期间，经另一别名 `push`），冻结公理（core/02 §4.4）与借用绑定边界被整体绕过。此与 GC 计划 §2.5 保留的 `E0215`"多别名绕过冻结"条款同源。
 
+**三种 `dyn` 的特征归类**（2026-10-26，收口裁定 K2；关闭台账 01/🟡-3 的内存模型部分）：
+
+| 形态 | 特征 | 计数与析构 | 合法位置 |
+| :--- | :--- | :--- | :--- |
+| 栈 `dyn Trait` / `mut dyn Trait` | 视图（core/03 §1.1），`¬Send ∧ ¬Sync` | 不拥有，不计数 | 形参与局部借用位置，按视图公理 |
+| `heap dyn Trait` | `UniqueMove ∧ NeedsDrop`；`MayContainStrongGc` 保守为真，除非构造点能证明具体类型不含 `gc`（next/03 §11 第 1 条） | 析构经 vtable `drop_and_dealloc` | 任何可持有 `UniqueMove` 的位置 |
+| `gc dyn Trait` | `SharedValue`，本身是强 `gc` 引用 | 按统一引用计数计数（next/03 §2.2）；追踪与终结经对象头 `type_idx`，不经 vtable | 任何可持有 `gc` 的位置 |
+
+其余存储域不提供 `dyn` 形态：`gc(weak) dyn`、`arena dyn`、`shared dyn`、`shared(weak) dyn` 报 `E0304`（next/00 §1.7.1 第 1 条）——擦除后无法按具体类型判定 `Send` / `Sync`、品牌与 `ArenaStorable`；需要时用具名 trait 对象字段包一层。
+
 ### 2.2 `VTable` 头部布局
 
 每个具体类型 `T` 对 trait `I` 的实现生成一张全局唯一虚表，头部固定布局（S2 推演已核验与旧形式化规范 §8 闭环一致）：
@@ -260,6 +271,14 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 
 - 三特征互斥判定优先级：$\text{NeedsDrop} \supseteq \text{UniqueMove} \cup \text{SharedValue}$；一个类型不可同时满足 $\text{UniqueMove}$ 与 $\text{SharedValue}$；
 - **`GcTrace` 与前四者正交**：`gc T` 同时满足 $\text{SharedValue} \land \text{GcTrace}$（共享语义 + GC 追踪义务）；容器实现须分别响应"所有权/计数协议"与"追踪/屏障协议"两个维度；
+- **抽象形参判定层级**（2026-10-26，收口裁定 K1；关闭台账 01/🟠-4、SI-14 定义处部分）：
+  1. **所有权操作**：泛型定义处，对没有约束的形参 `T` 按**最保守假设**判定：$\text{UniqueMove} \land \text{NeedsDrop} \land \lnot\text{Send} \land \lnot\text{Sync}$——复制（`val y = x`）报 `E0211`，`own` 移交照常，析构经类型字典 `drop_fn`，`T` 的值不得进入要求 `Send` 的位置；代码生成按字典处理计数与追踪（`retain_fn` / `trace_fn` / `detach_fn` 对不需要的类型为 null）；
+  2. 声明了内建标记约束的形参按约束放行：`<T: TrivialCopy>` 可按位复制且无析构义务；`<T: SharedValue>` 复制即 `retain`；`<T: Send>` / `<T: Sync>` 同 next/02 §5.1 第 12 行；
+  3. `@spin if T is <特征>` 分支内按收窄后的特征判定（标准库容器的特征分流即依赖此条，§4.2）；
+  4. **两类判定的时机不同**（[19 号推演](../tests/19_memory_closure_dry_run.md) 19/D-1）：
+     - 所有权操作（第 1–3 条）：定义处按保守假设检查，已覆盖全部实例，**实例化处不新增诊断**；
+     - 类型良构谓词——`ArenaStorable`（next/04 §6.4）、构造器组合矩阵（next/00 §1.7.1）、含 `gc` 类型的钩子禁令 `E0213`（next/03 §11 第 3 条）、`Send` / `Sync` 约束的满足：定义处只检查写出的具体类型，涉及形参的部分**推迟到实例化后检查**，违者在实例化点报错并指向定义。这与既有的“定义处 + 实例化后两次检查”一致。
+  示例：`pub fn dup<T: TrivialCopy>(x: T) -> (T, T) { val y = x  return (x, y) }`；不写约束则 `val y = x` 报 `E0211`。
 - **`Mutate` 特征已删除**（S2-PATCH-5 方案 a）：`mut self` 的可变性由参数三态与 `E0106` 静态表达，不属于类型特征，也不属于 effect 标签（MVP core/04 §5.2 标签集 11→6 已同步删除）。
 
 ### 4.2 容器是值：缓冲区归容器，元素决定追踪（2026-10-25 表面统一 S5 重写）

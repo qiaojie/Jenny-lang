@@ -101,6 +101,7 @@
 | `E0329` | `E0329_ARENA_ACCESS_UNPROVEN` | E | vnext | next/04 §4.1 | 直接访问 `arena T` 的字段 / 方法，但不能静态证明域存活且非空；改写 `get()?` / `get_opt()`（2026-10-26 abort 盘点 R8） |
 | `E0330` | `E0330_ARENA_NARROW_REQUIRES_CALL` | E | vnext | next/04 附录 D.9 | 存入品牌字段而品牌不能静态匹配，未写 `narrow_to()`（2026-10-26 abort 盘点 R10） |
 | `E0331` | `E0331_REDUNDANT_ARENA_NULLABLE` | E | vnext | next/00 §1.7、next/04 §4.1 | 不带品牌的 `arena? T`：已内建 null，再叠加 Option 冗余（2026-10-26） |
+| `E0332` | `E0332_MULTIPLE_BRAND_FIELDS` | E | vnext | next/04 §0.1 第 48 条 | struct 声明了多于一个 `BumpArena<'x>` 品牌字段（2026-10-26 收口裁定 K3） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |

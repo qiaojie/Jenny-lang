@@ -24,6 +24,8 @@
 
 三特征互斥判定优先级：$\text{NeedsDrop} \supseteq \text{UniqueMove} \cup \text{SharedValue}$；一个类型不可同时满足 $\text{UniqueMove}$ 与 $\text{SharedValue}$。
 
+**泛型形参**（2026-10-26，收口裁定 K1）：定义处对没有约束的 `T` 按最保守假设判定（`UniqueMove ∧ NeedsDrop`），复制报 `E0211`；内建标记约束 `<T: TrivialCopy>` / `<T: SharedValue>` 放行对应操作；实例化后复检。规则本体见 [next/01 §4.1](../next/01_traits_and_generics.md) “抽象形参判定层级”（vNext 泛型回归时生效）。
+
 视图谓词 $\text{IsView}(\tau)$（`str`、`[]T`、栈闭包、含视图字段的 struct）的完整规则见 `core/03_views_and_origin.md`；本卷仅在状态机中引用其冻结状态。
 
 **视图与四特征正交**（2026-10-25，[Send / Sync 补全提案](../../../plan/archive/send_sync_completion_proposal.md) Q5）：视图赋值按位复制，得到同源的新视图（`Origin` 不变，core/03 §2），不属于 $\text{TrivialCopy}$ / $\text{UniqueMove}$ / $\text{SharedValue}$；因此 `fn[copy v]` 不接受视图（`E0225_COPY_CAPTURE_NOT_COPYABLE`），捕获视图写借用捕获 `fn[v]`。
