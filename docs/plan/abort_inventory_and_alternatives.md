@@ -120,7 +120,7 @@
 | 13、14 句柄表销毁期 | 只发生在域（线程 / Strand）结束时；D-3 刚拍板 |
 | 5、6 越界、7 契约违例、15 / G7 栈溢出 | 程序逻辑错误；已有或可有不 abort 的写法（`get_opt`、`requires ... else E`）；补登记名 `INDEX_OUT_OF_BOUNDS`、`CONTRACT_VIOLATION`、`STACK_OVERFLOW` |
 
-**不建议**引入栈展开或“任务级隔离 panic”：需要析构在展开路径上运行、所有 `NeedsDrop` 状态在任意点可回滚，这正是 v2.0 “全路径隐式规则”失败模式（AGENTS.md §4 第 3 条）。
+**（2026-10-26 修正：生产环境需要容错，改由[故障隔离提案](./fault_containment_proposal.md)以域为单位隔离；以下只针对函数级 `catch` 仍成立）** **不建议**引入函数级 `catch`：需要析构在展开路径上运行、所有 `NeedsDrop` 状态在任意点可回滚，这正是 v2.0 “全路径隐式规则”失败模式（AGENTS.md §4 第 3 条）。
 
 ### 2.4 登记（随拍板同批）
 
