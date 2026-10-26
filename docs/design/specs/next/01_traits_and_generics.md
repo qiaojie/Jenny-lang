@@ -172,6 +172,8 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈
 | `heap dyn Trait` | `UniqueMove ∧ NeedsDrop`；`MayContainStrongGc` 保守为真，除非构造点能证明具体类型不含 `gc`（next/03 §11 第 1 条） | 析构经 vtable `drop_and_dealloc` | 任何可持有 `UniqueMove` 的位置 |
 | `gc dyn Trait` | `SharedValue`，本身是强 `gc` 引用 | 按统一引用计数计数（next/03 §2.2）；追踪与终结经对象头 `type_idx`，不经 vtable | 任何可持有 `gc` 的位置 |
 
+**擦除点不得含 guard**（2026-10-26，next/05 §5.3）：构造 `heap dyn` / `gc dyn` 时，具体类型须满足 $\neg\text{ContainsGuard}$，否则报 `E0335`；因此擦除类型本身恒不含 guard。
+
 其余存储域不提供 `dyn` 形态：`gc(weak) dyn`、`arena dyn`、`shared dyn`、`shared(weak) dyn` 报 `E0304`（next/00 §1.7.1 第 1 条）——擦除后无法按具体类型判定 `Send` / `Sync`、品牌与 `ArenaStorable`。用具名字段“包一层”并不能绕开这些限制（2026-10-26 全量推演 C-38）：`heap dyn` 字段使宿主在 arena 中仍报 `E0327`，进入 `shared` 时仍不满足 `Send` / `Sync`。替代写法按需求选：
 - arena 与 `shared` 中需要多态时，改用 `enum` 或具体类型；
 - 需要弱引用时，对持有 `gc dyn P` 的具名 `gc` 包装取 `weak()`。
@@ -287,7 +289,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
   4. **两类判定的时机不同**（[19 号推演](../tests/19_memory_closure_dry_run.md) 19/D-1）：
      - 所有权操作（第 1–3 条）：定义处按保守假设检查，已覆盖全部实例，**实例化处不新增诊断**；
      - 视图（2026-10-26 全量推演 C-03）：类型形参的值按“可能是视图”参与 core/03 §3.3a 被调方规则（可作写入 `mut` 位置的视图源，其 Origin 计为该形参）；调用方规则按实例化后的类型判定，泛型实例自动覆盖；
-     - 类型良构谓词——`ArenaStorable`（next/04 §6.2）、构造器组合矩阵（next/00 §1.7.1）、含 `gc` 类型的钩子禁令 `E0213`（next/03 §11 第 3 条）、`Send` / `Sync` 约束的满足：定义处只检查写出的具体类型，涉及形参的部分**推迟到实例化后检查**，违者在实例化点报错并指向定义。这与既有的“定义处 + 实例化后两次检查”一致。
+     - 类型良构谓词——`ArenaStorable`（next/04 §6.2）、`ContainsGuard` 非树存储禁令（next/05 §5.3，2026-10-26）、构造器组合矩阵（next/00 §1.7.1）、含 `gc` 类型的钩子禁令 `E0213`（next/03 §11 第 3 条）、`Send` / `Sync` 约束的满足：定义处只检查写出的具体类型，涉及形参的部分**推迟到实例化后检查**，违者在实例化点报错并指向定义。这与既有的“定义处 + 实例化后两次检查”一致。
   示例：`pub fn dup<T: TrivialCopy>(x: T) -> (T, T) { val y = x  return (x, y) }`；不写约束则 `val y = x` 报 `E0211`。
 - **`Mutate` 特征已删除**（S2-PATCH-5 方案 a）：`mut self` 的可变性由参数三态与 `E0106` 静态表达，不属于类型特征，也不属于 effect 标签（MVP core/04 §5.2 标签集 11→6 已同步删除）。
 

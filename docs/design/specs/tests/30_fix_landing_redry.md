@@ -266,3 +266,35 @@
 ### 检查
 
 `grammar-sync`（更新哈希）、`grammar-check`、`diag-check` 通过；`spec_audit` D1 = 8、D3f = 24。
+
+## 批次 9：G6 RISK-1 非树存储禁令（C-27、C-28）
+
+### 改动
+
+| 卷 | 节 | 内容 |
+| :--- | :--- | :--- |
+| next/05 | 新 §5.3 | `ContainsGuard` 结构归纳（含一切带类型实参的类型）；擦除点拒绝；非树宿主：句柄载荷、`gc` 对象、`shared` 载荷、`@tls static`；`@safe` 不豁免；`FiberLocal` 不在禁止之列 |
+| next/05 | §0.1 C17、§2.2.1、§5.2、附录 A | C17 加非树例外；`Destroying` 中计数非零改为防御分支；RISK-1 关闭（原文存档） |
+| next/01 | §2.1、§4.1 K1 | 擦除点不得含 guard；`ContainsGuard` 列入实例化后良构谓词 |
+| next/08 | §2 | 登记 `E0335_GUARD_IN_NON_TREE_STORAGE` |
+| core/00 | §4.1 | `gc` 字段 × guard、`@tls static` × guard 改为 ❌ `E0335`（C-28 按 core/00 方向统一） |
+| 编译器 | `tests/diagnostics` | 码数断言 96 → 97 |
+
+### 复推
+
+| 场景（27 号 / 独立推演 W7） | 改动后 |
+| :--- | :--- |
+| 27 号第 3 场景 / W7 S3：无环，`Holder`（句柄载荷）持 `borrow Target` | `new handle Holder { saved: … }`：`Holder` 含 guard，报 `E0335` ✅ |
+| 27 号第 5 场景 / W7 S6：`gc GNode` 持 guard，句柄载荷持 `gc GNode` | `new gc GNode { saved: … }` 报 `E0335`，环在构造点被截断 ✅ |
+| W7 S7：`gc` 自环持外部 guard | 同上，`E0335` ✅ |
+| W7 S9 / 23 号第 15 场景：`@tls static SAVED: Vec<borrow Target>` | `E0335` ✅；core/00 与 next/05 已统一 |
+| W7 S10：`@tls` 根下的 `gc ↔ handle` 环 | `E0335` ✅ |
+| W7 S11：`gc Outer { cell: heap Cell<borrow Target> }` | 按类型实参归纳，`ContainsGuard(heap Cell<borrow Target>)` 为真，报 `E0335` ✅ |
+| 擦除：`new heap Holder2 { … }` 擦除为 `heap dyn D`（`Holder2` 含 guard） | 擦除点报 `E0335` ✅ |
+| W7 S1 / S2：局部 guard、独占 `heap` 树 | 仍然合法 ✅ |
+| W7 S8：`shared` 载荷含 guard | 仍由 `E0704` 拦截，`E0335` 重申 ✅ |
+| 域结束第 2 步：句柄表项计数 | 合法程序中必为 0；`HANDLE_DESTROY_WITH_LIVE_GUARD` 只作防御 ✅ |
+
+### 检查
+
+`diag-sync`、`diag-check`（97 码）通过；8 个测试套件全部通过；`spec_audit` D1 = 8、D3f = 24。

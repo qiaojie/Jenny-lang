@@ -104,6 +104,7 @@
 | `E0332` | `E0332_MULTIPLE_BRAND_FIELDS` | E | vnext | next/04 §0.1 第 48 条 | struct 声明了多于一个 `BumpArena<'x>` 品牌字段（2026-10-26 收口裁定 K3） |
 | `E0333` | `E0333_BRAND_HOST_ARENA_FIELD_WRITE` | E | vnext | next/04 §0.1 第 22 条 | 品牌宿主的 `BumpArena<'a>` 字段被置空、单独销毁或单独覆写（写一次三件套；2026-10-26 全量推演 C-29） |
 | `E0334` | `E0334_BRAND_HOST_PARTIAL_DESTRUCTURE` | E | vnext | next/04 §0.1 第 24 条 | 部分解构品牌宿主（只能整体 `own` 移交；2026-10-26 全量推演 C-29） |
+| `E0335` | `E0335_GUARD_IN_NON_TREE_STORAGE` | E | vnext | next/05 §5.3 | 含 guard（`ContainsGuard`）的类型进入句柄载荷、`gc` 对象、`shared` 载荷或 `@tls static`，或被擦除为 `heap dyn` / `gc dyn` / `heap fn` / `gc fn`；`@safe` 不豁免（2026-10-26 全量推演 G6，RISK-1 方案 A） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
