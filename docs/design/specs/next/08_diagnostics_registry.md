@@ -57,7 +57,7 @@
 | `E0208` | `E0208_MOVE_OUT_OF_SHARED_GC` | E | vnext | next/03 §9 第 5 条 | `own` 的操作数路径经过 `gc` 引用（共享宿主），单独移出任何字段；宿主独占时归 `E0214`（2026-10-25 界定） |
 | `E0211` | `E0211_IMPLICIT_MOVE_FORBIDDEN` | E | 现行 | core/02 §3.1 第 5 条 | `UniqueMove` 值无 `own` 的隐式移动；绑定变体：借用绑定或借用来源交出所有权，含 `for` 两处 `own` 不配对（2026-10-25 补，编译器待补）（主体已实现） |
 | `E0212` | `E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN` | E | 现行 | core/02 §4.6、next/00 §6.1 | 闭包体引用未列入捕获清单的外层变量 |
-| `E0213` | `E0213_FINALIZER_SIDE_EFFECT_FORBIDDEN` | E | 待重定 | core/04 附录 B、next/03 §4 | `drop` / 终结期副作用禁区（禁终结期 `AllocGC` 重入），随并发 / `gc T` 回归重定（next/02 附录 B-5） |
+| `E0213` | `E0213_DROP_HOOK_ON_GC_TYPE` | E | vnext | next/03 §11 | 满足 `MayContainStrongGc(T)` 的类型定义用户 `drop` 钩子（含泛型实例化后满足）；合成析构与原生 teardown 不受限（2026-10-26 重定，原“终结期副作用禁区”取消） |
 | `E0214` | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | E | 现行 | core/02 §3.2–§3.3 | 钩子外对**独占宿主**的结构性活位置单独 `own`（两档文案）；经 `gc` 路径的归 `E0208`（已实现） |
 | `E0215` | `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN` | E | vnext | next/03 §8 | 从 `gc T` 托管对象创建视图 |
 | `E0216` | `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` | E | 现行 | core/02 §2.3 | `heap T` 隐式脱壳传给 `: T` 形参 |
@@ -119,7 +119,7 @@
 | `E0709` | `E0709_MASKED_LOCK_ESCAPE` | E | vnext | next/02 §8.2、§9 | 守卫 / 许可 / 临界区借用逃逸出 `mask [Lock]` 或临界区 |
 | `E0711` | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | E | 现行 | core/04 §5.3 | `uncheck` 围栏内访问未证明在界内 |
 | `E0712` | `E0712_FRAME_VIEW_ACROSS_AWAIT` | E | vnext | next/02 §1.3、§9 | 帧驻留源视图跨 `.await` |
-| `E0713` | `E0713_MANAGED_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §3.2 | `ThreadLocal<T>` 的 `T` 含托管引用（2026-10-25，06 号推演 R3） |
+| `E0713` | `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §11 | `ThreadLocal<T>` 的 `T` 含域绑定类型（`gc`、`gc(weak)`、`handle`、`arena` 等；2026-10-26 由“托管引用”放宽） |
 | `E0905` | `E0905_TEST_LITERAL_OVERFITTING` | E | 现行 | surface/02 §6 | `.jn` 中出现 `jenny_test` 专用字面量 |
 | `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现） |
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |
@@ -136,6 +136,8 @@
 
 | 名 | 所属码 | 种类 | 说明 |
 | :--- | :--- | :--- | :--- |
+| `E0213_FINALIZER_SIDE_EFFECT_FORBIDDEN` | `E0213` | 退役 | 2026-10-26 重定为 `E0213_DROP_HOOK_ON_GC_TYPE` |
+| `E0713_MANAGED_IN_THREAD_LOCAL` | `E0713` | 退役 | 2026-10-26 改名 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` |
 | `E0105_JN_PARSE_ERROR` | `E0105` | 变体 | `.jn` 实现文件的解析错误（编译器 `forbid.ts`） |
 | `E0105_JNI_PARSE_ERROR` | `E0105` | 变体 | `.jni` 蓝图文件的解析错误 |
 | `E0202_ARENA_INVALIDATION` | `E0202` | 退役 | next/04 第五轮废止（`reset()` 移除）；同码现行名为 `VIEW_INVALIDATION` |
@@ -167,9 +169,10 @@
 | `CONTRACT_VIOLATION` | 可恢复 | 现行 | surface/02 §2 | `requires`（无 `else`）/ `ensures` / `invariant` 违例（2026-10-26） |
 | `OUT_OF_MEMORY` | 致命 | 现行 | surface/03 §1.1、core/04 §7.5 | 堆、arena、帧栈分配失败（2026-10-26；致命为暂定） |
 | `STACK_OVERFLOW` | 致命 | 现行 | core/04 §7.5 | 调用栈溢出（2026-10-26；致命为暂定） |
-| `REFCOUNT_SATURATED` | 轻微 | 现行 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 | `String` / `shared` / `gc root_rc` 计数饱和，对象不再释放（2026-10-26） |
+| `REFCOUNT_SATURATED` | 轻微 | 现行 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 5 条 | `String` / `shared` 计数饱和后对象不再释放；`gc` 计数饱和后改由后备追踪回收（2026-10-26） |
 | `STACK_ALLOC_BAD_LENGTH` | 可恢复 | vnext | next/07 §2 第 4 条 | `new stack` 的 `n < 0` 或超过单次分配上限（2026-10-26） |
 | `FAULT_DURING_TEARDOWN` | 致命 | vnext | core/04 §7.6、next/02 §11.3 | 隔离单元拆除过程中再次发生故障（如析构中故障）（2026-10-26） |
+| `DOMAIN_SEALED_ACCESS` | 致命 | vnext | next/03 §12 | 域结束封闭入口后访问 `@tls static` 或 `FiberLocal`（2026-10-26 GC-20） |
 
 ## 5. 维护规则
 

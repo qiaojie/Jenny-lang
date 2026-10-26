@@ -184,7 +184,7 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈
    - 严禁不安全的强制指针强转（C 风格 `(Button*)elem`）；对 `dyn Trait`、`heap dyn Trait`、`gc dyn Trait` 的向下还原统一使用 `is` 模式匹配，编译器生成 $O(1)$ 的 `elem.vtable->type_id == TYPE_ID_Button` 比较指令；
 2. **窄化绑定 = 借用绑定（S2-PATCH-4 落地）**[^5]：
    - `if elem is Button(b)` 中 `b` 为 [core/02 §4.6](../core/02_ownership_and_borrowing.md) 定义的**借用绑定**：类型为 `Button`、状态 $\sigma(b) = \texttt{Borrowed}(\text{elem})$，适用三禁忌（禁 `own` / 禁 `mut` / 禁逃逸），宿主 `elem` 在分支体期间锁定；
-   - 对 `heap dyn Trait` 向下转型，`b` 借用原生堆对象，受借用方存活期保护；对 `gc dyn Trait` 向下转型，`b` 的借用锚定托管对象——其词法根已由影子帧覆盖调用期（GC 计划 §2.2），绑定不动 `root_rc`（core/02 附录 B 的 deferred 衔接承诺）；
+   - 对 `heap dyn Trait` 向下转型，`b` 借用原生堆对象，受借用方存活期保护；对 `gc dyn Trait` 向下转型，`b` 的借用锚定托管对象——绑定按 next/03 §2.2 第 3 条计数（源为直接具名 owning 局部时不计数，否则借用期间持临时计数，2026-10-26）；
    - **`own` 消费型模式绑定可用**：`if e is E.Failed(own pkt)` 使绑定获得完整所有权（不受三禁忌约束），合法前提是该位置的值本身可消费（core/02 §4.6；core/04 §2.3 的错误载荷为先例）。对 `heap dyn Trait` 消费绑定意味着接管堆所有权；对 `dyn Trait`（栈借用胖指针）不存在可消费值，`own` 标记一律报 `E0211` 绑定变体。
 
 ```jenny
@@ -208,7 +208,7 @@ Jenny **严禁 C++ 风格的鸭子类型无约束模板**，所有泛型类型�
 在后端代码生成阶段，Jenny 采用**三位一体按需分级编译策略**，设计目标是既根治 Rust 开发态单态化导致的中间文件膨胀与编译缓慢，又保证生产发布的吞吐量与 Wasm 体积（各项量化指标均为**目标值，待实测**）：
 
 1. **同构指针擦除优化（Polymorphic Pointer Erasure，针对 `gc T` 全模式永久开启）**：
-   - GC vNext 下所有 `gc User`、`gc Order` 在物理上统一为 8B 裸指针且具有完全相同的 GC 写屏障语义[^6]，编译器在 Debug 与 Release 后端均自动将 `Vec<gc User>`、`Vec<gc Order>` 的机器码实现合并指向同一份底层 `Vec<gc GcObject>` 机器码模板——静态类型 100% 安全，二进制膨胀目标为零（待实测）。
+   - GC vNext 下所有 `gc User`、`gc Order` 在物理上统一为 8B 裸指针且具有完全相同的计数与追踪语义（2026-10-26 写屏障删除）[^6]，编译器在 Debug 与 Release 后端均自动将 `Vec<gc User>`、`Vec<gc Order>` 的机器码实现合并指向同一份底层 `Vec<gc GcObject>` 机器码模板——静态类型 100% 安全，二进制膨胀目标为零（待实测）。
 2. **字典传递模式（Dictionary Passing，Debug 开发态默认开启 & `@dynamic` 显式开启）**：
    - **Debug / AI 自愈验证模式默认策略**：在 `jenny check`、`jenny weave` 与 `--debug` 构建时，值类型泛型默认采用字典传递（隐式传入 `JnTypeDict` 类型描述符，见 §3.2），每个泛型函数全局**仅编译 1 次**，目标是消除大部分中间代码与调试符号膨胀（具体比例待实测）；
    - **生产态显式 `@dynamic`**：当泛型函数标注 `@dynamic`（或开启 `-Oz` Wasm 极限体积编译模式）时，在 Release 下同样保持单份机器码输出。
@@ -221,7 +221,7 @@ Jenny **严禁 C++ 风格的鸭子类型无约束模板**，所有泛型类型�
 
 ### 3.2 字典传递类型描述符 `JnTypeDict` 规范布局（S2-PATCH-6 落地）
 
-S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携带完整的复制/析构/引用计数/追踪协议，则同一份泛型机器码在 `Vec<String>` / `Vec<gc Node>` 上必然丢失 retain 或写屏障，酿成内存错误。规范布局固定为**八元组**：
+S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携带完整的复制/析构/引用计数/追踪协议，则同一份泛型机器码在 `Vec<String>` / `Vec<gc Node>` 上必然丢失 retain，酿成内存错误。规范布局固定为**八元组**（2026-10-26：写屏障标志删除，新增 `detach_fn`，仍为八项）：
 
 | 字段 | 类型 | 各特征下的织入义务 |
 | :--- | :--- | :--- |
@@ -231,10 +231,12 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 | `drop_fn` | 函数指针或 null | `NeedsDrop` 必载（元素级析构）；`TrivialCopy` 为 null（销毁无元素级义务） |
 | `retain_fn` | 函数指针或 null | `SharedValue` 必载（如 `String` 的 `jn_str_retain`），缺失即 rc 漏加 → Double-Free；其余为 null |
 | `release_fn` | 函数指针或 null | `SharedValue` 必载，与 `retain_fn` 配对 |
-| `trace_fn` | 函数指针或 null | `GcTrace` 必载（按指针位图追踪元素内的 `gc U`）；其余为 null |
-| `gc_write_barrier_flag: u8` | 标量 | `GcTrace` 置 1：元素写入路径织入写屏障；置 0 时同一份机器码跳过屏障分支 |
+| `trace_fn` | 函数指针或 null | `MayContainStrongGc` 必载（按指针位图追踪元素内的 `gc U`，供后备追踪标记）；其余为 null |
+| `detach_fn` | 函数指针或 null | `MayContainStrongGc` 必载（2026-10-26）：后备追踪清扫时可变地拆除元素内的强 `gc` 边（next/03 §4.4、§6.4）；其余为 null |
 
-**双模式逐指令等价不变式**：单态化（Release）与字典传递（Debug）两种编译模式，对同一程序点的 `retain` / `release` / `drop` / 写屏障的**触发次数与先后顺序必须逐指令等价**（可观察析构时点不变式）；两模式允许的差异仅限于分派形式（静态直接调用 vs 描述符间接调用）与内联深度。该不变式是 Debug/Release 行为一致性的验收基准，随 vNext 推演与编译器落地逐点核验。
+> 2026-10-26：原 `gc_write_barrier_flag` 删除（next/03 写屏障随统一引用计数删除）；`gc U` 元素的计数由 `retain_fn` / `release_fn` 承担，与 `String` 同一套类型驱动生成。
+
+**双模式逐指令等价不变式**：单态化（Release）与字典传递（Debug）两种编译模式，对同一程序点的 `retain` / `release` / `drop` 的**触发次数与先后顺序必须逐指令等价**（可观察析构时点不变式）；两模式允许的差异仅限于分派形式（静态直接调用 vs 描述符间接调用）与内联深度。该不变式是 Debug/Release 行为一致性的验收基准，随 vNext 推演与编译器落地逐点核验。
 
 ---
 
@@ -251,7 +253,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 | `TrivialCopy` | 纯位模式，按位拷贝即语义拷贝，无析构义务 | 标量、`bool`、定长数组 `[N]i64`、纯标量 struct（如 `Vec3`） |
 | `UniqueMove` | 含唯一所有权资源，移动必须显式 `own`，赋值即转移 | `heap U`、`Vec<T>`、`StringBuf`、含 `heap U` 字段的 struct |
 | `SharedValue` | 赋值自动 `retain` 共享拷贝（零 `E0211` 报错），`own` 为零计数移动 | **`String`（S1-PATCH-12 裁定归此类）**、`gc T`、`shared(mode) T` |
-| `GcTrace`（vNext 新增，随 GC 回归） | 本身为 `gc U` 或内部含有 `gc U` 的类型 | `gc User`、含 `gc U` 字段的 struct、`gc dyn Trait` |
+| `GcTrace`（vNext 新增，随 GC 回归） | 本身为 `gc U` 或内部含有 `gc U` 的类型；2026-10-26 起按 `MayContainStrongGc` 判定（擦除类型 `heap fn` / `heap dyn` 保守为真，除非构造点能证明不含 `gc`；泛型定义处与实例化后各查一次，next/03 §11 第 1 条） | `gc User`、含 `gc U` 字段的 struct、`gc dyn Trait` |
 | `NeedsDrop` | $\text{UniqueMove} \lor \text{SharedValue} \lor$ 定义了 `pub fn drop(own self)` | 上两类的并集加自定义 drop |
 
 判定规则（沿用 MVP core/02 §1，扩一条）：
@@ -281,7 +283,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 pub fn push(mut self, own elem: T) -> void {
     ...
     @spin if T is GcTrace {
-        // 元素写入织入 GC 写屏障；缓冲区挂 composite_roots
+        // 缓冲区挂 composite_roots（供后备追踪）；元素计数走下面的 SharedValue 分支
     }
     @spin if T is SharedValue {
         // 槽位写入 = retain_fn + 浅拷贝

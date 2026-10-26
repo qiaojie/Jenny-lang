@@ -6,7 +6,7 @@
 > **验证状态**：誊写自旧 07 卷已过推演部分 + 按 07 卷推演报告 S3-PATCH-1 ~ 25 重写 + 六项 2026-10-21 裁定落地（见各节脚注）；**纸面推演已完成**（[`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md)，2026-10-22；缺陷状态见[缺陷销项台账](../tests/defect_ledger.md)）；未决项见附录 B / C
 > **誊写来源**：[`../../archive/v2.0/specs/07_concurrency_and_fiber.md`](../../archive/v2.0/specs/07_concurrency_and_fiber.md)（281 行全量）
 > **推演依据**：[`../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md`](../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md)（S3-GAP-1 ~ 25；GAP 清单内段落均已按对应 PATCH 重写，未原样搬运）
-> **上游依赖**：MVP 公理层 [`../../mvp/specs/core/01_types.md`](../core/01_types.md)（类型底座）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（所有权状态机、§4.6 借用绑定演算）、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)（视图与 Origin）、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（effect 推导制）；trait 体系 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)（`Send`/`Sync` 标记特征、泛型约束文法）；GC vNext [`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)（非移动 mark-sweep + 全 8B 裸指针 + 影子帧根 + 对象头 `root_rc`）
+> **上游依赖**：MVP 公理层 [`../../mvp/specs/core/01_types.md`](../core/01_types.md)（类型底座）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（所有权状态机、§4.6 借用绑定演算）、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)（视图与 Origin）、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（effect 推导制）；trait 体系 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)（`Send`/`Sync` 标记特征、泛型约束文法）；GC vNext [`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)（非移动 + 全 8B 裸指针 + 影子帧根；2026-10-26 起统一引用计数 + 后备追踪，next/03 §2.2）
 > **回归前置条件**：见附录 C（MVP 准出 + GC vNext 阶段 1/2 验证 + 本卷纸面推演 0 🔴）
 
 ---
@@ -480,7 +480,7 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 
 | 存储 | 局部性 | 跨 `.await` 借用 |
 | :--- | :--- | :--- |
-| `ThreadLocal<T>` | OS 线程局部（`__thread` / `FlsAlloc`）；**`T` 不得含托管引用**（`GcTrace(T)` 为真即报 `E0713`，2026-10-25：OS 线程局部与可随 Strand 迁移的堆域不对应，无法登记为根，next/03 §3.2） | **任何可能迁移 OS 线程的上下文**（`WorkStealing` 与 `StrandSerial`）中禁止，违者 `E0706` |
+| `ThreadLocal<T>` | OS 线程局部（`__thread` / `FlsAlloc`）；**`T` 不得含任何域绑定类型**（`DomainBound(T)` 为真即报 `E0713`：`gc`、`gc(weak)`、`handle`、`arena` 等；2026-10-26 GC-17 由“托管引用”放宽，原检查只看强追踪谓词会放过 `gc(weak)`；OS 线程局部与可随 Strand 迁移的堆域不对应，next/03 §3.2） | **任何可能迁移 OS 线程的上下文**（`WorkStealing` 与 `StrandSerial`）中禁止，违者 `E0706` |
 | `@tls static` | **堆域局部**（随 `JnGcHeapDomain`，Strand 迁移时随域走） | `WorkStealing` 中**任何访问**均禁止（worker 无域、无实例）：访问产生推导诊断事实 `AccessDomainLocal`，`spawn_parallel` 投递入口拦截（`E0704`，2026-10-25 裁定单 F-17）；`StrandSerial` 中允许 |
 | `FiberLocal<T>` | Fiber 控制块内嵌，随 `<Fn>_Frame` 迁移（S3-PATCH-3c 补定义） | 允许（推荐替代 `ThreadLocal`） |
 
@@ -649,7 +649,7 @@ fn nested(a: shared(mutex) Account, b: shared(mutex) Account) -> void ! SyncErro
 
 1. **展开故障纤程**：从故障点起，同步调用链上各帧按 LIFO 运行 `NeedsDrop` 局部的析构，与 `return` 路径逐字一致（core/02 §3.2）；guard 析构照常解锁计数；**展开经过活跃的 `fiber.scope` 调用时，先取消它的全部子任务并等待其终止，再继续析构父帧局部**——与 §1.4 (a′) 同一规则，否则投到其他线程、只读借用父帧的子任务会读到已析构的局部（[17 号推演](../tests/17_fault_containment_dry_run.md) 17/D-1）；实现为表驱动展开，正常路径不执行额外指令，展开表的体积代价为目标值（待实测）；
 2. **拆除域内其余纤程**：按 §1.4 取消协议的 (a)–(c) 执行，状态记为“故障拆除”；不执行 `mut` 写回（写回目标都在本域内，随域丢弃；非结构化任务没有 `mut` 实参，§2.3）；
-3. **销毁域**：句柄表（next/05 §2.2.1）、arena 表（next/04 §2）、`gc` 堆（next/03；终结次序随附录 D 待论证）依次按各卷的销毁协议处理；`@tls static` 在域结束时的处置见 next/05 附录 A 风险项 RISK-1（待定）；
+3. **销毁域**：按 [next/03 §12 域结束协议](./03_gc_and_managed_heap.md) 执行（2026-10-26 GC-21）：析构 `@tls static`、处理句柄表与 arena 表、撤销根、**封闭域入口**、最终清扫、排空待归还队列；
 4. **拆除中再次故障**（如析构中发生故障）：致命级 `FAULT_DURING_TEARDOWN`，终止进程；
 5. **WorkStealing 任务**只做第 1 步，随后按 11.4 通知等待端。
 
@@ -704,7 +704,7 @@ API 形态（策略参数的位置、入口任务的定义、重启频率限制�
 2. ~~**B-2**~~ **已关闭（2026-10-25）**：(a′) 的等待发生在已写出的 `.await` 处，属于纤程挂起，不需要泵事件；`block_on` 驱动的顶层任务被取消时，`block_on` 继续在调用线程泵本上下文的事件，直到该任务帧终止（含 (a′) 等待），再返回 `TaskError.Cancelled`。
 3. ~~**B-3**~~ **已关闭（2026-10-25）**：`FiberScope.spawn_parallel` 放宽为允许只读借用捕获（§4 规则 5）。
 4. **B-4【实测项】** `DeterministicSim` 枚举的状态爆炸控制策略（部分序约减、深度上限）与覆盖率指标，留待原型实测。
-5. ~~**B-5**~~ **已关闭（2026-10-25）**：普通作用域出口的析构不另设限制（同步析构公理已禁挂起）；终结期（gc 回收时运行的析构）的限制随 next/03 附录 C 回收路线裁定；arena 投影已删除（next/04 第九轮）。
+5. ~~**B-5**~~ **已关闭（2026-10-25）**：普通作用域出口的析构不另设限制（同步析构公理已禁挂起）；终结期（gc 回收时运行的析构）的限制 2026-10-26 定为 next/03 §11（含 `gc` 的类型不得有用户钩子，`E0213` 重定）；arena 投影已删除（next/04 第九轮）。
 6. **B-6** 监督策略的 API 形态（§11.5）：策略参数在上下文创建处的位置、`Restart` 的入口任务如何定义、重启频率限制，另出提案（2026-10-26）。
 
 ## 附录 C：回归前置条件

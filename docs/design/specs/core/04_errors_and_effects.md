@@ -400,7 +400,8 @@ res catch err {
 | `OUT_OF_MEMORY` | 致命 | 堆、arena、帧栈分配失败（分配器进程共享；暂定，原型实测后再议） | surface/03 §1.1 |
 | `STACK_OVERFLOW` | 致命 | 调用栈溢出（深递归、析构链；暂定，恢复依赖平台信号处理） | 本节 |
 | `FAULT_DURING_TEARDOWN` | 致命 | 隔离拆除过程中再次发生故障 | §7.6、next/02 §11.3 |
-| `REFCOUNT_SATURATED` | 轻微 | 引用计数饱和，对象不再释放 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 7 条 |
+| `REFCOUNT_SATURATED` | 轻微 | 引用计数饱和：`String` / `shared` 对象不再释放；`gc` 对象改由后备追踪回收 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 5 条 |
+| `DOMAIN_SEALED_ACCESS` | 致命 | 域结束封闭入口后访问 `@tls static` 或 `FiberLocal` | next/03 §12 |
 
 全部故障名的唯一登记处是 [next/08 §4](../next/08_diagnostics_registry.md)。
 
@@ -422,4 +423,4 @@ res catch err {
 - **`Lock` 与并发诊断**（effect 标签 2026-10-25 由 `Sync` 更名，与特征 `Sync` 消歧）：回归时按三层架构接入——编译期持锁区间分析 + 锁序警告 → `DeterministicSim` 确定性调度枚举死锁反例 → 运行期等待图兜底，全层 `--ai-json` 结构化输出；`mask [Lock]` 的守卫零逃逸义务（旧 E0709）届时重审；
 - **动态缝（`dyn` / dylib / 宿主回调）**：effect 双通道裁定——静态可推导部分编译期闭合，动态缝走运行期强制（加载期 manifest 校验 + PAL mediation 点），不违反 L0 铁律；里氏契约诊断（E0506–E0509）随 `dyn` 回归重审；
 - **`gc T` 载荷与跨域传播**：`gc T` 入错误载荷（旧 Tier-1 4B 句柄）与跨堆域错误汇聚（S2-PATCH-8 / 旧 E0704）随 GC 计划（`gc_redesign_validation_plan.md`）回归，届时载荷 ABI 单列评审；
-- **`E0213`（`drop` 副作用禁区）**：随并发/`gc T` 回归一并重定。
+- **`E0213`**：2026-10-26 重定为 `E0213_DROP_HOOK_ON_GC_TYPE`（含 `gc` 引用的类型不得自定义析构钩子，next/03 §11）；原“`drop` 副作用禁区”取消。

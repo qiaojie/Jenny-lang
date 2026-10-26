@@ -35,7 +35,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0208", fullName: "E0208_MOVE_OUT_OF_SHARED_GC", level: "E", status: "vnext" },
   { code: "E0211", fullName: "E0211_IMPLICIT_MOVE_FORBIDDEN", level: "E", status: "现行" },
   { code: "E0212", fullName: "E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN", level: "E", status: "现行" },
-  { code: "E0213", fullName: "E0213_FINALIZER_SIDE_EFFECT_FORBIDDEN", level: "E", status: "待重定" },
+  { code: "E0213", fullName: "E0213_DROP_HOOK_ON_GC_TYPE", level: "E", status: "vnext" },
   { code: "E0214", fullName: "E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP", level: "E", status: "现行" },
   { code: "E0215", fullName: "E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN", level: "E", status: "vnext" },
   { code: "E0216", fullName: "E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN", level: "E", status: "现行" },
@@ -97,7 +97,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0709", fullName: "E0709_MASKED_LOCK_ESCAPE", level: "E", status: "vnext" },
   { code: "E0711", fullName: "E0711_UNPROVEN_BOUNDS_CONTAINMENT", level: "E", status: "现行" },
   { code: "E0712", fullName: "E0712_FRAME_VIEW_ACROSS_AWAIT", level: "E", status: "vnext" },
-  { code: "E0713", fullName: "E0713_MANAGED_IN_THREAD_LOCAL", level: "E", status: "vnext" },
+  { code: "E0713", fullName: "E0713_DOMAIN_BOUND_IN_THREAD_LOCAL", level: "E", status: "vnext" },
   { code: "E0905", fullName: "E0905_TEST_LITERAL_OVERFITTING", level: "E", status: "现行" },
   { code: "W0301", fullName: "W0301_BOXED_OPTION_SUSPECT", level: "W", status: "现行" },
   { code: "W0302", fullName: "W0302_NONCANONICAL_SHARED", level: "W", status: "现行" },
@@ -117,6 +117,8 @@ export const VARIANT_NAMES: Readonly<Record<string, string>> = {
 
 /** 退役名 → 所属码（只许出现在叙述历史的规范正文中） */
 export const RETIRED_NAMES: Readonly<Record<string, string>> = {
+  E0213_FINALIZER_SIDE_EFFECT_FORBIDDEN: "E0213",
+  E0713_MANAGED_IN_THREAD_LOCAL: "E0713",
   E0202_ARENA_INVALIDATION: "E0202",
   E0209_ARENA_PTR_ESCAPE: "E0209",
   E0209_LOCAL_ARENA_ESCAPE: "E0209",
@@ -145,6 +147,7 @@ export const PANIC_NAMES: readonly string[] = [
   "REFCOUNT_SATURATED",
   "STACK_ALLOC_BAD_LENGTH",
   "FAULT_DURING_TEARDOWN",
+  "DOMAIN_SEALED_ACCESS",
 ];
 
 /** 故障名 → 级别（core/04 §7；退役名不列） */
@@ -162,4 +165,5 @@ export const PANIC_LEVELS: Readonly<Record<string, string>> = {
   REFCOUNT_SATURATED: "轻微",
   STACK_ALLOC_BAD_LENGTH: "可恢复",
   FAULT_DURING_TEARDOWN: "致命",
+  DOMAIN_SEALED_ACCESS: "致命",
 };

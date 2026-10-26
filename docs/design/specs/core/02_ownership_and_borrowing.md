@@ -162,7 +162,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 | 栈值（`NeedsDrop`）、`Vec`、`SlotBuf` | 完整合成析构：先执行用户 `drop` 钩子体，再按声明逆序析构剩余 `NeedsDrop` 字段 / 元素（本节上文两阶段） |
 | `heap T` | 同上，并释放堆壳（§2.5 第 5 条） |
 | `String` | 按三态：RC 堆母串计数减 1、归零释放；字面量态与 SSO 态为空操作（[core/01 §3.2](./01_types.md)） |
-| `gc T`（vNext） | 放掉这个词法根（`root_rc--`）；对象可能当场级联释放，也可能由其他根 / 父槽位继续持有或留给 GC（[next/03](../next/03_gc_and_managed_heap.md)） |
+| `gc T`（vNext） | 放掉这个强引用（`rc--`）；归零即立即析构，否则对象仍被其他引用持有；不可达的环由后备追踪回收（[next/03](../next/03_gc_and_managed_heap.md) §2.2、§4，2026-10-26） |
 | `shared(mode) T`（vNext） | `strong_rc--`；归零析构 `T`，`strong_rc` 与 `weak_rc` 皆归零才释放整块（[next/02 §6](../next/02_concurrency_and_fiber.md)） |
 | `shared(mode, weak) T`（vNext） | `weak_rc--`（它持有计数；`gc(weak) T` 靠侧表代际号、不计数，`drop` 报 `E0221`） |
 | guard `borrow T` / `borrow(mut) T`（vNext） | 提前解锁 |
@@ -398,6 +398,6 @@ f(a, a)                                                   // 合法
 ## 附录 B：与 deferred 特性的接口（回归时的衔接承诺）
 
 - **`dyn` 窄化**：§4.6 产生点第 4 行直接适用，回归时零新增规则；
-- **`gc T` / GC（vNext）**：借用绑定不动 `root_rc`（词法根覆盖调用期）；死槽置 NULL 时机规则（§2.2）是 GC 影子帧正确性的前提；
+- **`gc T` / GC（vNext）**：借用绑定只在源是直接、具名、借用期不变的 owning 局部时不计数；源经 `gc` 对象字段、容器元素、`@tls`、闭包环境等投影位置时，借用期间持临时计数（next/03 §2.2 第 3 条，2026-10-26）；死槽置 NULL 时机规则（§2.2）是 GC 影子帧正确性的前提；
 - **Arena**：`arena T` 为运行期校验 16B 胖指针（next/04 第三轮），是值而非 `heap T` 的存储适配，与参数三态的衔接以 next/04 为准，回归时补入 §2；原 `*in(local) T` 已蒸发为 `stack.alloc<T>(n) -> []T`（next/07），由 core/03 视图规则覆盖；
 - **`shared(mode) T`**：归 `SharedValue`，§3.1 规则 5 的分流自动覆盖。

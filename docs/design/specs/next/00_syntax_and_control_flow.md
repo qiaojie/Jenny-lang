@@ -338,7 +338,7 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 | `fn[mut w](...)` | 可变借用捕获 | 要求 `var w` 且 `σ(w) = Alive`，闭包存活期独占锁定 | 仅栈轨 `fn`（禁逃逸，`E0205`） |
 | `fn[copy k](...)` / `fn[copy alias = expr](...)` | 按值拷贝捕获，要求 `TrivialCopy(k) ∨ SharedValue(k)`（后者织入 `retain`，S1-PATCH-12）；不满足（含视图）报 `E0225`；只读借用捕获 `fn[k = expr]` 的初始化器为右值时按语句级临时封锁处理（core/03 §3.4，`E0207`） | 与外层彻底解耦，不构成借用绑定 | 全部轨道 |
 | `fn[own p](...)` (deferred) | 所有权移入捕获（要求 `UniqueMove` 或值结构体） | `p` 立即置 `Moved`；闭包销毁时级联 `drop` | `heap fn` / `arena fn`（🔬 闭包 × Arena 语义单独立项，命名提案 §4.5） |
-| `new gc fn[h](...)`，`h: gc T` (deferred) | **托管句柄拷贝捕获**：为 `h` acquire 一个新词法根（`root_rc` 语义见 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)），闭包销毁时对称 release | 与外层句柄各自持有根 | 仅 `gc fn` |
+| `new gc fn[h](...)`，`h: gc T` (deferred) | **托管引用拷贝捕获**：捕获即复制引用，`rc++`（[`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md) §2.2），闭包销毁时 `rc--`；`gc fn[h]` 与 `gc fn[copy h]` 等价（2026-10-26 GC-25） | 与外层引用各自计数 | 仅 `gc fn` |
 
 > **`gc fn` 裸捕获裁定脚注（S1-GAP-5 / S1-PATCH-5 落地）**：原设计矛盾——03 §4.1 表规定裸 `[v]` = 只读借用捕获且"仅限栈闭包"，而 03 §4.3 与旧形式化 §4.5.2 均写 `gc fn[copy k, gc_node](...)`（裸标识符 `gc_node` 按上表应解释为借用，与 `gc fn` 可逃逸直接冲突）。**裁定**：采用推演报告建议的"显式重载"方案——捕获项语义由（捕获模式 × 值类型 × 闭包轨道）三元组唯一决定；**裸标识符 `h` 仅当其类型为 `gc T` 且闭包轨道为 `gc fn` 时重载为"托管句柄拷贝捕获"**，其余位置裸标识符一律为只读借用捕获（栈轨）。该重载在旧 `E0215` 框架下的原始顾虑（GC 搬迁悬垂）已随 GC vNext 非移动化消亡，规则保留的独立理由：`gc fn` 环境必须是自包含堆对象，借用栈帧变量违反其逃逸语义。
 > **`[copy v]` 特征裁定脚注（S1-PATCH-12）**：原设计 03 §4.1 称 `[copy v]` "要求 `TrivialCopy`（标量、`String` 等）"——`String` 实为 `SharedValue`（按位拷贝不 `retain` 即双释放）。已按 MVP core/02 §1 修正为 `TrivialCopy ∨ SharedValue`。
