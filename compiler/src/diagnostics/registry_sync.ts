@@ -262,14 +262,14 @@ function walkFiles(dir: string, accept: (name: string) => boolean): string[] {
 
 export function loadCompilerSources(root: string): TextFile[] {
   return walkFiles(join(root, COMPILER_SRC_REL), (n) => n.endsWith(".ts"))
-    .map((p) => relative(root, p))
+    .map((p) => relative(root, p).split("\\").join("/")) // 与 *_REL 常量同用正斜杠（Windows 下 relative 返回反斜杠）
     .filter((rel) => rel !== REGISTRY_GEN_REL)
     .map((rel) => ({ path: rel, text: readFileSync(join(root, rel), "utf8") }));
 }
 
 export function loadSpecDocs(root: string): TextFile[] {
   return SPEC_DIRS_REL.flatMap((d) => walkFiles(join(root, d), (n) => n.endsWith(".md")))
-    .map((p) => relative(root, p))
+    .map((p) => relative(root, p).split("\\").join("/"))
     .filter((rel) => rel !== REGISTRY_DOC_REL)
     .map((rel) => ({ path: rel, text: readFileSync(join(root, rel), "utf8") }));
 }

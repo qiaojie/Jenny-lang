@@ -17,6 +17,7 @@ import {
   scanCompilerSources,
   scanSpecDocs,
   REGISTRY_DOC_REL,
+  REGISTRY_GEN_REL,
 } from "../../src/diagnostics/registry_sync.ts";
 import { DIAGNOSTICS, VARIANT_NAMES } from "../../src/diagnostics/registry.gen.ts";
 
@@ -56,6 +57,8 @@ test("生成物与注册表一致，且可被编译器导入", () => {
 
 test("编译器全部全名已登记（现有 25 个名字全覆盖，S4 增 E0110 / E0111 / E0223 / E0316–E0318，1C 增 E0112）", () => {
   const files = loadCompilerSources(root);
+  assert.ok(files.every((f) => !f.path.includes("\\")), "相对路径一律正斜杠（Windows 下生成物曾因反斜杠未被排除）");
+  assert.ok(!files.some((f) => f.path === REGISTRY_GEN_REL), "生成物不参与扫描");
   assert.deepEqual(scanCompilerSources(files, reg), []);
   const used = new Set(files.flatMap((f) => [...f.text.matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)].map((m) => m[1])));
   assert.equal(used.size, 25);
@@ -67,6 +70,7 @@ test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录
   assert.ok(docs.some((d) => d.path.startsWith("docs/design/specs/next/")));
   assert.ok(!docs.some((d) => d.path.startsWith("docs/design/specs/tests/")), "推演报告不属规范正文");
   assert.ok(!docs.some((d) => d.path === REGISTRY_DOC_REL), "注册表自身不参与扫描");
+  assert.ok(docs.every((d) => !d.path.includes("\\")));
   assert.deepEqual(scanSpecDocs(docs, reg), []);
 });
 
