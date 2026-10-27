@@ -1,0 +1,36 @@
+# 内存模型公理层
+
+本目录存放 Jenny 内存模型的公理层设计（2026-10-27 冻结）与其推演、论证记录。
+
+## 1. 唯一出处与冻结规则
+
+| 文档 | 地位 |
+| :--- | :--- |
+| [K0 第 4 版：内存模型公理](./k0_memory_axioms.md) | **公理的唯一出处**：根公理 Ω1–Ω4、两条元规则、逻辑一致性策略、工作公理 A1–A16、规则归属 |
+| [存储类别卡片](./storage_class_cards.md) | **各类存储细则的唯一出处**：九类存储与 `FiberLocal`、`ThreadLocal` 两类槽，每张 17 行（第 17 行为根公理守恒证明） |
+
+- **冻结**：上述两份的公理与卡片内容已冻结（C1–C4 通过）。修改须走提案流程：在 `docs/plan/` 写提案并登记到[修改清单](../../plan/reverify_fix_change_ledger.md) → 纸面推演 → 用户裁定。
+- **与规范卷的关系**：K5 联合核对通过后，公理与卡片分批写入规范卷（core/00 等）。在某部分落地之前，本目录是该部分的唯一出处；落地之后以规范卷为准，本目录对应内容标为“已落地”。
+- **拟议修改**只在[修改清单](../../plan/reverify_fix_change_ledger.md)登记；C5 落地工作见 [C5 落地计划](../../plan/k0_c5_landing_plan.md)。
+
+## 2. 论证与推演记录（`draft/`）
+
+这些文档保留推演与论证过程，供日后复盘。其中部分已裁定的细则尚未写入 K0 正文或卡片，K0 在“承接”栏直接引用它们；下表“现行细则”一列列出这些部分，**引用时以各稿卷首的勘误为准**。“已取代”一列的内容只作历史记录。
+
+| 文档 | 内容 | 现行细则（K0 承接） | 已取代 |
+| :--- | :--- | :--- | :--- |
+| [K0 第 3 版](./draft/k0_axiom_system_draft.md) | 公理体系第 0–1 轮、评审后修订、§9–§11 裁定与摩擦点评估 | 无（已冻结，全部内容由第 4 版取代） | 全文 |
+| [K0 第 2 版](./draft/k0_lifetime_model_draft.md) | 生命期安全分解定理、义务矩阵、异步帧卡片初稿 | 无 | 全文（引理 L1–L4 并入第 4 版） |
+| [根公理论证稿](./draft/k0_root_axioms_and_orthogonality_draft.md) | Ω 层的提出、正交分流、四个混血点与替代方案 | §5.4 混血点替代方案表（止损地图） | Ω 层定义由第 4 版 §3 取代 |
+| [第 2 轮评审 A 线](./draft/k0_memory_axioms.reviewA.md)、[B 线](./draft/k0_memory_axioms.reviewB.md) | 第 4 版的独立评审与复验 | 无 | 处置见第 4 版附录 C |
+| [H1 专项提案](./draft/h1_async_mut_inplace_proposal.md) | `async mut` 原地借用与出借帧固定 | §2 R1–R4（规则）；§5 推演场景 | — |
+| [存储域梳理](./draft/storage_domain_review.md) | 存储类别与执行域分轴、两段死亡、存储 × 借用、D1–D6 与 B1–B5 | §7 的裁定（D6-a 以 D6-a′ 为准） | — |
+| [K1 视图流](./draft/k1_view_flow_draft.md) | 双令牌、两档去向、按访问路径的来源、两层摘要 | 已裁定部分（§15）；§3.1 落点表按 M-H1-01 勘误（`async mut` 归调用方位置） | 返回预取移交（随 D6-a′） |
+| [K2 异步边界](./draft/k2_async_boundary_draft.md) | `FrameBorrows`、N2 独占区间、冷帧丢弃、完成槽、异步帧卡片初稿 | §3、§5、§7；卷首勘误为准 | §6 与 K2-I3 中的写回内容（M-H1-01） |
+| [K3 运行期见证](./draft/k3_runtime_witness_draft.md) | 隐式守卫 KA / KB / KR、引理 W、获取 / 释放 / 回滚 | §2–§7；卷首勘误为准（KB 消除改为 F-4 的 E-1–E-3，KA 可因计数溢出失败） | 原 KB 消除条件 |
+| [K4 不透明载体](./draft/k4_opaque_carrier_draft.md) | 六种封闭策略与封闭表、`TreeOnly`、`DomainBound` | 已裁定部分 | — |
+| [K6 位置与求值](./draft/k6_place_and_evaluation_draft.md) | 位置模型、求值事件、赋值次序、区间事件 | §2、§3.1–§3.3、§4 | §3.4 构造预订（M-F2-01） |
+| [K7 拆除续点](./draft/k7_teardown_continuation_draft.md) | 三层续点、域结束七步、后备追踪逐对象提交、句柄表两阶段 | §2、§4（第 1 步含子先于父的终止次序）、§5–§7 | §3 `Cold` / `Started` 与写回矩阵（M-H1-01） |
+| [`FiberLocal` 访问 API](./draft/fiberlocal_access_api_draft.md) | 键 / 槽分离、闭包访问、槽状态、类型谓词 | §2、§3.1、§4、§5、§9（混合取向）、§10（CARD-1 修复）；`ThreadLocal` 复用同一协议 | §3.3 与 §8 第 3 项中的“判不了即拒”（由 §9 取代）；§4.3 的 `WorkStealing` 论证（由 §10 取代） |
+
+相关推演记录在规范测试目录：[32 号](../specs/tests/32_axiom_round1_consolidation.md)（公理第 1 轮三线汇总）、[33 号](../specs/tests/33_card1_fiberlocal_workstealing_dry_run.md)（CARD-1）、[34 号](../specs/tests/34_k0v4_rev1_directed_reverify.md)（第 4 版定向复验与宿主矩阵）。

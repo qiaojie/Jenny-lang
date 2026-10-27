@@ -22,6 +22,8 @@
 
 修改必须伴随纸面推演复审 + 编译器正反例测试。
 
+> **内存模型公理层**（2026-10-27 冻结，尚未落地到本卷组）：[K0 第 4 版](../memory/k0_memory_axioms.md)与[存储类别卡片](../memory/storage_class_cards.md)，目录说明见 [`docs/design/memory/`](../memory/README.md)。K5 联合核对通过后分批写入 core/00 等卷。落地前，本卷组仍是实现依据；两者不一致之处已登记在[修改清单](../../plan/reverify_fix_change_ledger.md)，随落地批次同步。
+
 | 卷 | 内容 | 成熟度 |
 | :--- | :--- | :--- |
 | [core/00 内存模型](./core/00_memory_model.md) | 总纲：存储域、统一生命周期、跨域引用矩阵、静 / 动态借用轨道、线程共享 | 现行 |

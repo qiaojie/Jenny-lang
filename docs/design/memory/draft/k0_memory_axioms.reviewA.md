@@ -2,8 +2,8 @@
 
 > **日期**：2026-10-27  
 > **基线**：`08ec1a6`  
-> **评审对象**：[K0 第 4 版](./k0_memory_axioms.md)；联审其唯一下沉载体[存储类别卡片](./storage_class_cards_draft.md)。  
-> **关联核对**：[H1 专项提案](./h1_async_mut_inplace_proposal.md)、[K7](./k7_teardown_continuation_draft.md)、[`FiberLocal` 访问 API](./fiberlocal_access_api_draft.md)、[修改清单](./reverify_fix_change_ledger.md)、next/02、next/03。  
+> **评审对象**：[K0 第 4 版](../k0_memory_axioms.md)；联审其唯一下沉载体[存储类别卡片](../storage_class_cards.md)。  
+> **关联核对**：[H1 专项提案](./h1_async_mut_inplace_proposal.md)、[K7](./k7_teardown_continuation_draft.md)、[`FiberLocal` 访问 API](./fiberlocal_access_api_draft.md)、[修改清单](../../../plan/reverify_fix_change_ledger.md)、next/02、next/03。  
 > **方法**：独立静态评审。按根公理 → 工作公理 → 卡片第 17 行证明的方向检查充分性、覆盖性和文字一致性；不沿用第 3 版评审结论代替本轮核对，未执行编译器测试或全量历史反例回放。
 
 ## 0. 结论与缺陷索引

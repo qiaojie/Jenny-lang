@@ -3,7 +3,7 @@
 > **状态**：**候选草案**（2026-10-27），对应 K0 第 3 版 U13 / AX-G-9；**2026-10-27 用户裁定方向采纳**（[K0](./k0_axiom_system_draft.md) §10.4），K5 通过前不改规范与编译器。已接入 [K0 第 3 版](./k0_axiom_system_draft.md)（评审后修订，候选），待裁定项汇总于 K0 §10。
 > **目标**：定义创建、读写、初始化、跨 `.await`、析构与类型谓词，使 `FiberLocal` 在 A5、A9、A14、A16 下都有确定语义。
 > **上游**：[K0 第 3 版](./k0_axiom_system_draft.md)、[K4](./k4_opaque_carrier_draft.md)、next/02 §5 / §7.2、next/03 §3.2 / §12。
-> **登记**：沿用 M-K2-11（[修改清单](./reverify_fix_change_ledger.md) §2.7）。
+> **登记**：沿用 M-K2-11（[修改清单](../../../plan/reverify_fix_change_ledger.md) §2.7）。
 
 ---
 
@@ -217,7 +217,7 @@ FiberLocal 类别卡片建议写为：
 
 ### 9.3 混合取向的规则
 
-与 [卡片草案](./storage_class_cards_draft.md) §5.2 的 F-4 规则同构，O 换成槽：
+与 [卡片草案](../storage_class_cards.md) §5.2 的 F-4 规则同构，O 换成槽：
 
 | 规则 | 内容 |
 | :-: | :--- |
@@ -247,7 +247,7 @@ FiberLocal 类别卡片建议写为：
 
 ## 10. CARD-1 修正：`WorkStealing` 中的域绑定槽（2026-10-27）
 
-依据 [33 号推演](../design/specs/tests/33_card1_fiberlocal_workstealing_dry_run.md)，§4.3 原论证推翻，改为：
+依据 [33 号推演](../../specs/tests/33_card1_fiberlocal_workstealing_dry_run.md)，§4.3 原论证推翻，改为：
 
 - 访问承载 `DomainBound(T)` 的 `FiberLocal<T>`（含首次访问触发的 `init`）产生推导事实 `AccessDomainLocal`；`spawn_parallel` 投递入口拦截，报 `E0704`。机制与 `@tls static` 相同；
 - `WorkStealing` 中仍可使用 `¬DomainBound(T)` 的槽，如 `FiberLocal<i64>`、`FiberLocal<String>`；

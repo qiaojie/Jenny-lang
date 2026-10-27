@@ -1,17 +1,17 @@
 # K0 第 3 版：Jenny 内存模型公理体系（第 1 轮修订 · 评审后修订）
 
-> **🧊 已冻结（2026-10-27）**：本文是论证记录，现行公理正文见 [K0 第 4 版](./k0_memory_axioms.md)。此后不再编辑，供日后复盘；引用现行规则请指向第 4 版。
+> **🧊 已冻结（2026-10-27）**：本文是论证记录，现行公理正文见 [K0 第 4 版](../k0_memory_axioms.md)。此后不再编辑，供日后复盘；引用现行规则请指向第 4 版。
 
-> **状态**：**第 1 轮修订 · 评审后修订**（2026-10-27）；§10 三份草案的待裁定项与 §11 的 F-2 替代方案、M-F2-02、T3 解读已于同日由用户全部采纳（§10.4）。§9 的 7 项第 1 轮裁定项已由用户全部裁定；U6、U7、U13 已起草候选草案；修订评审的 3 项新发现（RV-1–RV-3）已改入公理（§7.1）。三份草案的待裁定项汇总在 §10，待用户裁定后进入第 2 轮评审。按[问题拆解](./reverify_problem_breakdown.md) §4 的公理优先方法论迭代；K5 联合核对通过之前，不改规范。
+> **状态**：**第 1 轮修订 · 评审后修订**（2026-10-27）；§10 三份草案的待裁定项与 §11 的 F-2 替代方案、M-F2-02、T3 解读已于同日由用户全部采纳（§10.4）。§9 的 7 项第 1 轮裁定项已由用户全部裁定；U6、U7、U13 已起草候选草案；修订评审的 3 项新发现（RV-1–RV-3）已改入公理（§7.1）。三份草案的待裁定项汇总在 §10，待用户裁定后进入第 2 轮评审。按[问题拆解](../../../plan/reverify_problem_breakdown.md) §4 的公理优先方法论迭代；K5 联合核对通过之前，不改规范。
 > **本轮依据**：
-> - [32 号第 1 轮三线汇总](../design/specs/tests/32_axiom_round1_consolidation.md)（下称“32 号”）。各处改动标出对应的 `AX-*` 编号，改动总表见 §7；
-> - [修订评审日志](../log/2026-10-27_axiom_revision_review_and_u6_u7_u13.md)（下称“评审”）。各处改动标出对应的 `RV-*` 编号，改动总表见 §7.1；
+> - [32 号第 1 轮三线汇总](../../specs/tests/32_axiom_round1_consolidation.md)（下称“32 号”）。各处改动标出对应的 `AX-*` 编号，改动总表见 §7；
+> - [修订评审日志](../../../log/2026-10-27_axiom_revision_review_and_u6_u7_u13.md)（下称“评审”）。各处改动标出对应的 `RV-*` 编号，改动总表见 §7.1；
 > - 三份候选草案：[K6 位置与求值](./k6_place_and_evaluation_draft.md)、[K7 拆除续点](./k7_teardown_continuation_draft.md)、[`FiberLocal` 访问 API](./fiberlocal_access_api_draft.md)。凡依赖其待裁定项的表述，均写成“按草案建议”，不当作已定。
 > **与前两版的关系**：[第 2 版](./k0_lifetime_model_draft.md)（生命期安全的分解定理与义务矩阵）是本版的一个子集：
 > - 引理 L1–L4 成为本版的公理 A5、A9、A10 及其定理；
 > - 第 1 版（问题拆解附录 A）的论证格式与评审门禁继续有效。
 > **约束**：
-> - 已裁定的方向是本体系必须满足的约束：存储域 D1–D4、D6-a′、B1–B5；K1 Q1–Q8、§5.4；K2、K3、K4 全部；以及本版 §9 的 7 项第 1 轮裁定。推翻任何一项，须先在[修改清单](./reverify_fix_change_ledger.md)登记理由。
+> - 已裁定的方向是本体系必须满足的约束：存储域 D1–D4、D6-a′、B1–B5；K1 Q1–Q8、§5.4；K2、K3、K4 全部；以及本版 §9 的 7 项第 1 轮裁定。推翻任何一项，须先在[修改清单](../../../plan/reverify_fix_change_ledger.md)登记理由。
 > **第 0 轮骨架**：见提交 `ee008a0` 的本文件。
 
 ---
@@ -45,7 +45,7 @@
 | 概念 | 要点 | 定义出处 |
 | :--- | :--- | :--- |
 | 存储类别 | 九类：栈、异步帧、原生堆：独占、原生堆：计数、Arena、托管堆、句柄、静态区、外来内存 | 存储域 D2-a |
-| ★ 存储类别卡片 | 每个类别的定义语义：逻辑死亡何时发生、回收何时发生、所需见证、共享边上的写规则、静态消除条件。公理 A9、A11、A16 和 A3 的类别例外都引用卡片 | 本版定义；落地见 M-AX-08（AX-L-2）。已有异步帧卡片（K2）；[卡片草案](./storage_class_cards_draft.md)定 17 行模板（第 17 行为根公理守恒证明），并起草 Arena、`FiberLocal` 槽、托管堆三张（候选），其余六类待补 |
+| ★ 存储类别卡片 | 每个类别的定义语义：逻辑死亡何时发生、回收何时发生、所需见证、共享边上的写规则、静态消除条件。公理 A9、A11、A16 和 A3 的类别例外都引用卡片 | 本版定义；落地见 M-AX-08（AX-L-2）。已有异步帧卡片（K2）；[卡片草案](../storage_class_cards.md)定 17 行模板（第 17 行为根公理守恒证明），并起草 Arena、`FiberLocal` 槽、托管堆三张（候选），其余六类待补 |
 | 执行域、执行资源宿主 | 线程亲和边界；实际挂表的宿主 | 存储域 D1 第 2 版 |
 | 两段死亡 | 逻辑死亡；回收 | 存储域 D4 |
 | ☆ 位置与路径 | 根 + 边序列；边分所有权 / 视图 / 共享。位置的归一化描述（根、边、活性、读写、目标存储）与哪些表达式能形成可写位置，按 K6 草案 §2 | 存储域 B1；K1 §2.3；[K6 草案](./k6_place_and_evaluation_draft.md) §2（候选） |
@@ -98,7 +98,7 @@
   - “候选”：本版新提炼或本轮改写；
   - “待裁定”：依赖 §9；
   - “待课题”。
-- **落地栏**的“承担”一项是 C5(d)，即编译器或运行时中的负责组件（AX-L-9）。组件名用[编译器重构计划](./compiler_rearchitecture_plan.md)的切片名：
+- **落地栏**的“承担”一项是 C5(d)，即编译器或运行时中的负责组件（AX-L-9）。组件名用[编译器重构计划](../../../plan/compiler_rearchitecture_plan.md)的切片名：
   - C2：σ 自动机；
   - C3：视图检查器；
   - 异步降级；
@@ -534,7 +534,7 @@
 | ~~U6~~ | K6 可写位置与求值次序 | A3、A5、A6、A9 | **已关闭**（§10.1 裁定；`new arena` 构造预订由 M-F2-01 替代；[K6](./k6_place_and_evaluation_draft.md)） |
 | ~~U7~~ | K7 拆除续点 | A11、A13 | **已关闭**（§10.2 裁定，含 RV-1；[K7](./k7_teardown_continuation_draft.md)） |
 | ~~U13~~ | `FiberLocal<T>` 访问 API（AX-G-9） | A9、A14、A15、A16 | **已关闭**（§10.3 裁定，含混合取向 (C) 与 CARD-1 修复；[访问 API](./fiberlocal_access_api_draft.md)） |
-| ~~U14~~ | `async` 调用 `mut` 实参的**写回目标定位**与**执行期根归属**（[卡片草案](./storage_class_cards_draft.md) CARD-6、CARD-7） | A13、A16 | **已关闭**（2026-10-27 用户采纳 M-CD-02、M-CD-03；CARD-6 不计入 T1；随后两项被 [M-H1-01](./h1_async_mut_inplace_proposal.md) 取代，问题本身不再存在） |
+| ~~U14~~ | `async` 调用 `mut` 实参的**写回目标定位**与**执行期根归属**（[卡片草案](../storage_class_cards.md) CARD-6、CARD-7） | A13、A16 | **已关闭**（2026-10-27 用户采纳 M-CD-02、M-CD-03；CARD-6 不计入 T1；随后两项被 [M-H1-01](./h1_async_mut_inplace_proposal.md) 取代，问题本身不再存在） |
 
 **结构问题计数**：第 0 轮为 11 项 → 第 1 轮推演后为 7 项 → §9 裁定后降至 3 项（U6、U7、U13）→ 评审后修订仍为 3 项 → §10 裁定后为 1 项（U6、U7、U13 关闭；新增 U14）→ **U14 裁定后清零**。评审的 3 项新发现都是现有公理的措辞缺口，已就地改写；U14 是异步帧卡片起草中发现的机制缺口，计数仍在下降，修改清单 T2 未触发。
 
@@ -590,7 +590,7 @@
 
 ### 7.1 评审后修订记录（2026-10-27）
 
-依据[修订评审日志](../log/2026-10-27_axiom_revision_review_and_u6_u7_u13.md)与三份候选草案。
+依据[修订评审日志](../../../log/2026-10-27_axiom_revision_review_and_u6_u7_u13.md)与三份候选草案。
 
 | 编号 | 级 | 本版改动 | 修改清单 |
 | :--- | :-: | :--- | :--- |
@@ -609,7 +609,7 @@
 
 1. **第 2 轮启动前**：
    - ~~用户裁定 U14 与 CARD-6 是否计入 T1~~（2026-10-27：U14 采纳，CARD-6 不计入 T1）；
-   - ~~补齐其余存储类别卡片~~（2026-10-27：[卡片草案](./storage_class_cards_draft.md)九类与 `FiberLocal` 槽全部起草，每张含第 17 行根公理守恒证明）；待裁定卡片第四批新发现 CARD-8–CARD-10；
+   - ~~补齐其余存储类别卡片~~（2026-10-27：[卡片草案](../storage_class_cards.md)九类与 `FiberLocal` 槽全部起草，每张含第 17 行根公理守恒证明）；待裁定卡片第四批新发现 CARD-8–CARD-10；
    - 卡片补齐后，按[根公理稿](./k0_root_axioms_and_orthogonality_draft.md) §5 统一修订本文：增设根公理一节，`A1`–`A16` 正文一般谓词化、豁免下沉卡片（M-AX-10、M-AX-11）；
    - 执行 32 号 §9 的 V-9 静态语料扫描（检验 `P` 类与 N1、D6-a′ 对规范示例与 `seed_10` 的影响面）；
 2. **A、B 两线第 2 轮独立评审**：
@@ -695,7 +695,7 @@
 | 3-3 | 同键重入静态保守拒绝，不新增运行期见证 | **改为混合取向 (C)**：可判即编译期拒绝，判不了由槽状态运行期检出（访问 API 草案 §9，E-1′ 至 E-3′） | A15 满足；T3 解读（同种见证、新载体）请用户确认 |
 | 3-4 | `init` 首版禁止访问任何 `FiberLocal` | 采纳 | 结构上排除初始化环 |
 | 3-5 | 访问闭包的捕获规则（草案未写明，见 §8 第 2 步） | 随 3-3 取 (C) 关闭：被捕获的键按“以值传入的键”处理 | 无需单独规则 |
-| 3-6 | `WorkStealing` 中访问 `DomainBound(T)` 的槽产生 `AccessDomainLocal`，投递入口拦截（CARD-1，[33 号](../design/specs/tests/33_card1_fiberlocal_workstealing_dry_run.md)确认 🔴） | 采纳 (a) | M-CD-01；访问 API 草案 §10 |
+| 3-6 | `WorkStealing` 中访问 `DomainBound(T)` 的槽产生 `AccessDomainLocal`，投递入口拦截（CARD-1，[33 号](../../specs/tests/33_card1_fiberlocal_workstealing_dry_run.md)确认 🔴） | 采纳 (a) | M-CD-01；访问 API 草案 §10 |
 
 ### 10.4 裁定记录（2026-10-27）
 
@@ -721,8 +721,8 @@
 
 | # | 优先级 | 摩擦点 | 交界位置 | 问题描述与待论证方向 |
 | :-: | :-: | :--- | :--- | :--- |
-| F-1 | **P0** | 冷 `Fiber` 丢弃时 `UniqueMove` 的 `mut` 形参归还问题 | `A1` × `A3` × `A13`（RV-1 / AX-G-5） | 按 [next/02 §1.3](../design/specs/next/02_concurrency_and_fiber.md) 保障二，调用 `val f = async_fn(mut v)` 时实参 `v`（如 `Vec<i32>`）按值移入冷帧形参槽，调用方 `v` 进入 `MutBorrowed`。若 `f` 在 `Cold` 态直接被 `drop f` 丢弃，现行 `A13` 写“从未启动的冷帧被丢弃时不写回（AX-G-5）”，一旦冷帧析构了帧内形参槽，调用方的 `v` 在恢复 `Available` 后将面临 UAF / Double-Free。<br>**待论证修法**：明确区分“未步进冷帧的 `mut` 槽原样归还（搬回调用方位置且不在帧内析构）”与“指针式冷帧不写回”，闭合 `A1` 字节守恒。 |
-| F-2 | **P1** | 求值次序与借用预订的“语法双轨分裂”及 `new arena(mut a)` 特例 | [K6 草案](./k6_place_and_evaluation_draft.md) §3.1–§3.4 × [core/02 §2.1](../design/specs/core/02_ownership_and_borrowing.md) × `A3` | 1. K6 规定普通赋值 `lhs = rhs` 先求值 `rhs` 再定位 `lhs`，而方法调用 `a.set(rhs)` 先求值接收者 `a` 并立即挂 `MutReserved` 再求值 `rhs`；导致表面同义的 `a.f = calc(a)`（合法）与 `a.set_f(calc(a))`（`E0201` 非法）借用判定相反。<br>2. 为放行嵌套 Arena 分配，K6 §3.4 在 `A3` 四态之外专设第 5 态 `AllocationReserved`（详见 §11.2 候选替代方案）。 |
+| F-1 | **P0** | 冷 `Fiber` 丢弃时 `UniqueMove` 的 `mut` 形参归还问题 | `A1` × `A3` × `A13`（RV-1 / AX-G-5） | 按 [next/02 §1.3](../../specs/next/02_concurrency_and_fiber.md) 保障二，调用 `val f = async_fn(mut v)` 时实参 `v`（如 `Vec<i32>`）按值移入冷帧形参槽，调用方 `v` 进入 `MutBorrowed`。若 `f` 在 `Cold` 态直接被 `drop f` 丢弃，现行 `A13` 写“从未启动的冷帧被丢弃时不写回（AX-G-5）”，一旦冷帧析构了帧内形参槽，调用方的 `v` 在恢复 `Available` 后将面临 UAF / Double-Free。<br>**待论证修法**：明确区分“未步进冷帧的 `mut` 槽原样归还（搬回调用方位置且不在帧内析构）”与“指针式冷帧不写回”，闭合 `A1` 字节守恒。 |
+| F-2 | **P1** | 求值次序与借用预订的“语法双轨分裂”及 `new arena(mut a)` 特例 | [K6 草案](./k6_place_and_evaluation_draft.md) §3.1–§3.4 × [core/02 §2.1](../../specs/core/02_ownership_and_borrowing.md) × `A3` | 1. K6 规定普通赋值 `lhs = rhs` 先求值 `rhs` 再定位 `lhs`，而方法调用 `a.set(rhs)` 先求值接收者 `a` 并立即挂 `MutReserved` 再求值 `rhs`；导致表面同义的 `a.f = calc(a)`（合法）与 `a.set_f(calc(a))`（`E0201` 非法）借用判定相反。<br>2. 为放行嵌套 Arena 分配，K6 §3.4 在 `A3` 四态之外专设第 5 态 `AllocationReserved`（详见 §11.2 候选替代方案）。 |
 | F-3 | **P1** | 物理表示细节反向刺穿表面借用规则（`String` SSO 与 Arena `¬IsView`） | `A7`（`M-AX-09`） × `A12`（`M-K1-12`） × [K1 草案](./k1_view_flow_draft.md) | 1. **跨 `.await` 不对称（`AX-P-4`）**：`Vec<u8>` 缓冲区走独占堆间接边，切片允许跨 `.await`；`String` 因含 SSO 栈内联态且表面不区分，内容边一律视为内联边，局部 `String` 派生的 `str` 一律禁跨 `.await`（`E0712`）。<br>2. **Arena 禁存视图字段（`AX-G-4`）**：`ArenaStorable ⟹ ¬IsView` 一刀切禁止 Arena 对象含 `str` / `[]T` 字段，导致零拷贝解析器无法在 `arena Node` 中存放指向外层长寿命源码缓冲的 `str` 切片（必须拷入变为 `arena str`）。需在 V-9 语料扫描中检验影响面。 |
 | F-4 | **P1** | 静态借用与共享边运行期见证的“隐式守卫”摩擦（G1 预警区） | [存储域梳理](./storage_domain_review.md) §7.2 × `A3` / `A5` / `A9` / `A15` | 1. `A9` 允许 `gc` 路径在无调用、无 `.await`、无同堆写操作时静态消除访问守卫 `KB`，但 `AX-G-8` 暴露出内建白盒写原语（如 `Vec.push`、槽写入、以及 K6 的 `a.get_mut()?.f = rhs`）同样能经别名改写同一 `gc` 对象；必须把内建写原语集合列为封闭清单，否则漏列一项即触发 G1 组的 T1 熔断（退回 `G1-F`）。<br>2. 四类共享/动态存储演化出四套不同表面访问形态（`gc` 隐式点号、`arena`/`handle` `.get()`、`rcheck` 围栏块、`shared`/`FiberLocal` 读写闭包）。 |
 | F-5 | **P0** | `FiberLocal<T>` 静态重入排斥的误拒风险与闭包捕获缺口 | [访问 API 草案](./fiberlocal_access_api_draft.md) §3.3 × `A9` / `A15` × §10.3 `3-5` | 1. 草案为避开 T3 选择不设运行期借用状态，规定跨函数指针、`dyn` 或未知调用链一律静态保守拒绝；但 `FiberLocal` 的核心场景正是跨多层调用链隐式共享上下文，静态排斥在真实业务中极易造成高误拒。<br>2. 闭包形参 `fn(T) -> R` 允许捕获外部绑定（含捕获另一个 `FiberLocal` 键形参/局部），此时静态分析无法仅凭 `static` 符号名判同键。<br>**待论证替代方向**：T3 禁止的是“新增第 9 套见证机制”，并不禁止 `FiberLocal` 槽直接**复用现有执行域借用侧表 / 1B 读写计数（第 2 / 第 5 套既有机制）**——编译期只拒直白可见的同键重入（`A15`），跨未知调用链与动态捕获键由既有运行期 `RUNTIME_BORROW_VIOLATION` 兜底。 |
@@ -767,16 +767,16 @@ fn build_tree() {
    ```
    因为 `parse_expr(mut a, ...)` 是普通函数调用，需要普通 `mut a`（`MutReserved` / `MutBorrowed`），而 K6 §3.4 规定外层的 `AllocationReserved` 与普通 `mut a` 借用互斥！
 2. **品牌参数声明 `mut a: BumpArena<'a>` 存在被调方覆写销毁旧域的隐患**：
-   [next/04 §4.4](../design/specs/next/04_arena.md) 第六轮第 23 条（`F-03`）规定 `fn visit(mut a: BumpArena<'a>, ...)` 为参数品牌声明。但由于形参带了 `mut`，被调函数体内按普通可变绑定规则可合法执行 **`a = BumpArena.new(4096)`（重绑定覆写 `a`，当场销毁调用方的旧 Arena！）**，而调用方在返回后仍以为原品牌 `'a` 存活、继续免检直接解引用旧指针。
+   [next/04 §4.4](../../specs/next/04_arena.md) 第六轮第 23 条（`F-03`）规定 `fn visit(mut a: BumpArena<'a>, ...)` 为参数品牌声明。但由于形参带了 `mut`，被调函数体内按普通可变绑定规则可合法执行 **`a = BumpArena.new(4096)`（重绑定覆写 `a`，当场销毁调用方的旧 Arena！）**，而调用方在返回后仍以为原品牌 `'a` 存活、继续免检直接解引用旧指针。
 
 #### 3. 物理与语义审视：向 `BumpArena` 分配新对象为什么不需要 `mut`？
 
 对比 `Vec.push(mut v)` 与 `BumpArena` 分配：
 - `Vec.push(mut v)` **必须要 `mut`**：因为扩容会 `realloc` 搬迁底层连续缓冲区，使既有元素切片悬垂；
 - **向 `BumpArena` 分配新对象绝不移动或破坏任何既有对象**：
-  1. **句柄值完全不变**（[next/04 §3.1](../design/specs/next/04_arena.md)）：`BumpArena` 句柄结构为 `{ head, idx, gen }`，分配时这三个字段不变，推进的只是首块头部 `JnArenaHeader` 内的分配游标 `head->bump_ptr`（如同 `new heap` / `new gc` 推进分配器内部游标）；
-  2. **块链式增长不搬迁旧内存**（[next/04 §3.4](../design/specs/next/04_arena.md)）：首块用尽时只向块链表追加新块，已分配对象地址终身稳定；
-  3. **`reset()` 已永久移除**（[next/04 §2](../design/specs/next/04_arena.md) 第五轮第 18 条）：`BumpArena` 上不存在任何会清空或改写已分配对象的可变方法；
+  1. **句柄值完全不变**（[next/04 §3.1](../../specs/next/04_arena.md)）：`BumpArena` 句柄结构为 `{ head, idx, gen }`，分配时这三个字段不变，推进的只是首块头部 `JnArenaHeader` 内的分配游标 `head->bump_ptr`（如同 `new heap` / `new gc` 推进分配器内部游标）；
+  2. **块链式增长不搬迁旧内存**（[next/04 §3.4](../../specs/next/04_arena.md)）：首块用尽时只向块链表追加新块，已分配对象地址终身稳定；
+  3. **`reset()` 已永久移除**（[next/04 §2](../../specs/next/04_arena.md) 第五轮第 18 条）：`BumpArena` 上不存在任何会清空或改写已分配对象的可变方法；
   4. **单载体亲和（`!Send ∧ !Sync`）**：`BumpArena` 不能跨线程共享；每次 `new arena` 在字段求值完毕后，推进 `bump_ptr += sizeof(T)` 并写入字节是一次不可分割的同步提交，不存在交错写坏游标的问题。
 
 #### 4. 候选替代方案：分配操作改走标准只读借用 `Borrowed`（去掉 `mut`）
@@ -797,7 +797,7 @@ fn build_tree() {
 
 #### 5. 待进一步论证与核对的要点
 
-1. **文法与表面一致性**：[next/00](../design/specs/next/00_syntax_and_control_flow.md) 中 `new arena(...)` 产生式去掉 `mut` 关键字后，是否与 `new stack` / `new heap` / `new gc` 的构造器家族语法保持正交（影响面：next/00、next/04、K6 草案、现有测试语料）；
+1. **文法与表面一致性**：[next/00](../../specs/next/00_syntax_and_control_flow.md) 中 `new arena(...)` 产生式去掉 `mut` 关键字后，是否与 `new stack` / `new heap` / `new gc` 的构造器家族语法保持正交（影响面：next/00、next/04、K6 草案、现有测试语料）；
 2. **局部绑定声明习惯**：若分配只需只读借用 `a`，局部创建 Arena 即可直接写 `val a = BumpArena.new(4096)`（无需重绑定时不必写 `var a`），只有需要中途 `a = BumpArena.new(4096)` 重建域时才写 `var a`——这反而使 `val a`（整个作用域内绝无重绑定 kill 点，静态消除恒成立！）与 `var a`（可能存在重绑定 kill 点，需走 `F-04` 实例版本流分析）在源码层面一眼可辨；
 3. **同纤程异步交错边界**：若 `new arena(a) T { f: async_op().await }` 的字段初始化式内含 `.await`，且同一 `FiberScope.spawn_local` 下另一子纤程也借用了同一个 `a` 并分配，因为实际 `bump_ptr` 推进发生在字段 `.await` 全部返回之后的同步提交步，两者依然串行无冲突；但需在 K2 / K6 交界处确认“字段含 `.await` 时 `a` 的 `Borrowed` 跨挂起点”与现有借用区间表（B3）完全吻合。
 
@@ -832,7 +832,7 @@ K6 草案 §3.2 已规定：`mut` 接收者处于预订状态时，后续实参�
    - `mut` 形参不得带品牌（§11.2 已含）；
    - 不带品牌的 `BumpArena` 以 `mut` 传参时，调用方按 kill 点处理，纳入 F-04 的（绑定，实例版本）溯源；
    - 归属 arena 组（29 号 G7），不在 G1、G2、G4，不触发 T1；
-4. **推翻已裁定决定，须登记理由**：[`new` 提案](./archive/new_expression_proposal.md) §3.3（2026-10-24 拍板，修订计划 D5）规定“必须写 `mut`——分配推进 bump 游标，是对域所有者的 `mut` 借用”。影响面：规范中 `new arena(mut` 与 `mut x: BumpArena` 共 155 处，编译器 8 处，`benchmarks`、`library` 无。
+4. **推翻已裁定决定，须登记理由**：[`new` 提案](../../../plan/archive/new_expression_proposal.md) §3.3（2026-10-24 拍板，修订计划 D5）规定“必须写 `mut`——分配推进 bump 游标，是对域所有者的 `mut` 借用”。影响面：规范中 `new arena(mut` 与 `mut x: BumpArena` 共 155 处，编译器 8 处，`benchmarks`、`library` 无。
 
 **须更正的细节**：
 

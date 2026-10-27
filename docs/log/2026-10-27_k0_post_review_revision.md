@@ -3,8 +3,8 @@
 ## 依据
 
 - [修订评审日志](./2026-10-27_axiom_revision_review_and_u6_u7_u13.md)的 4 项发现；
-- 三份候选草案：[K6](../plan/k6_place_and_evaluation_draft.md)、[K7](../plan/k7_teardown_continuation_draft.md)、[`FiberLocal` 访问 API](../plan/fiberlocal_access_api_draft.md)；
-- [K0 第 3 版](../plan/k0_axiom_system_draft.md) §9 的 7 项第 1 轮裁定（已于提交 `d9f44ba` 落地）。
+- 三份候选草案：[K6](../design/memory/draft/k6_place_and_evaluation_draft.md)、[K7](../design/memory/draft/k7_teardown_continuation_draft.md)、[`FiberLocal` 访问 API](../design/memory/draft/fiberlocal_access_api_draft.md)；
+- [K0 第 3 版](../design/memory/draft/k0_axiom_system_draft.md) §9 的 7 项第 1 轮裁定（已于提交 `d9f44ba` 落地）。
 
 ## 改动
 
@@ -41,7 +41,7 @@
 
 ## 补充：存储类别卡片第一批（2026-10-27）
 
-- 新增 [卡片草案](../plan/storage_class_cards_draft.md)：16 行模板（每行标承接公理），Arena 卡片（现行与 M-F2-01 候选并列），`FiberLocal` 槽卡片（F-5 两种取向并列）。
+- 新增 [卡片草案](../design/memory/storage_class_cards.md)：16 行模板（每行标承接公理），Arena 卡片（现行与 M-F2-01 候选并列），`FiberLocal` 槽卡片（F-5 两种取向并列）。
 - 新发现 CARD-1（🔴 可构造，待推演确认）：`FiberLocal` 槽不在帧内，帧的 `Send` 检查看不到槽内容，`WorkStealing` 任务可把 `BumpArena` / `arena T` / `borrow T` 经槽带过 `.await` 迁到另一 worker。登记 M-CD-01；属 G8，不触发 T1。
 - CARD-2：M-F2-01 须把 A5 改为“已有的值不变”，并入 M-F2-01。CARD-3、CARD-4 为文书与对齐项。
 
@@ -67,7 +67,7 @@
 
 ## 补充：根公理稿修订（2026-10-27）
 
-- 用户新增[根公理稿](../plan/k0_root_axioms_and_orthogonality_draft.md)。主线评估三处修正、两处措辞，用户同意后修订：
+- 用户新增[根公理稿](../design/memory/draft/k0_root_axioms_and_orthogonality_draft.md)。主线评估三处修正、两处措辞，用户同意后修订：
   1. 推导方向：$\Omega$ 不能推出 `A1`（满足 $\Omega_1$ 可以不要所有权树），改为“`A` 是各象限上兑现 $\Omega$ 的充分条件”，证明义务拆为充分性与覆盖性，由卡片第 17 行承担；
   2. $\Omega_2$ 初稿与已裁定的 `arena(mut)` 交错写、`handle` `gen` 回绕冲突，限定为“改写可能使活跃借用或视图违反 $\Omega_1$ / $\Omega_3$ 的位置”，另立逻辑一致性策略表；
   3. 特征空间中所有者基数 C 与访问通路 E 分开：`arena`、`handle`、`FiberLocal` 是 $C = 1$、$E$ = 共享，正是 `A11` 两段死亡的象限；
@@ -86,7 +86,7 @@
 
 - CARD-8–10 按建议采纳（M-CD-04–06）。
 - CARD-7 评审建议（固定出借方帧以代替写回目标描述符）经主线修正：固定对象应是“目标槽位所在的帧”，而非“直接驱动 `Fiber` 的父帧”——`Fiber` 可经 `own` 传给另一个 `async fn` 驱动。进一步指出：出借帧固定后，复制入帧与写回的唯一前提消失，`async mut` 可改为原地借用。用户选定该方向（P2）。
-- 新增 [H1 专项提案](../plan/h1_async_mut_inplace_proposal.md)：R1 原地借用、R2 出借帧固定（区间即 A3 `async mut` 区间，出借方自行计数）、R3 保障二改写、R4 A13 删写回条款。纸面推演 S1–S15：N2 仍由 A3 挡住；AX-K-1、AX-G-5、RV-1、CARD-6、CARD-7 前提消失；取消、拆除、`block_on`、`fiber.scope`、经 `own` 传递驱动、转借、视图跨挂起点、`gc` 接收者、冷帧期间出借方挂起均通过。T2 核对无已关闭缺陷重现。遗留：K7 第 1 步须明写结构化父子终止次序（既有义务）；表达力放宽暂不开放；`Cold` / `Started` 建议从公理层删去。登记 M-H1-01（候选）。
+- 新增 [H1 专项提案](../design/memory/draft/h1_async_mut_inplace_proposal.md)：R1 原地借用、R2 出借帧固定（区间即 A3 `async mut` 区间，出借方自行计数）、R3 保障二改写、R4 A13 删写回条款。纸面推演 S1–S15：N2 仍由 A3 挡住；AX-K-1、AX-G-5、RV-1、CARD-6、CARD-7 前提消失；取消、拆除、`block_on`、`fiber.scope`、经 `own` 传递驱动、转借、视图跨挂起点、`gc` 接收者、冷帧期间出借方挂起均通过。T2 核对无已关闭缺陷重现。遗留：K7 第 1 步须明写结构化父子终止次序（既有义务）；表达力放宽暂不开放；`Cold` / `Started` 建议从公理层删去。登记 M-H1-01（候选）。
 
 ## 补充：H1 提案裁定落地（2026-10-27）
 
@@ -95,7 +95,7 @@
 
 ## 补充：K0 第 4 版誊写（2026-10-27）
 
-- 新建 [K0 第 4 版](../plan/k0_memory_axioms.md)，作为公理唯一出处：完备性判据（充分性 + 覆盖性）、基本概念（只留现行定义）、根公理 Ω1–Ω4 与两条元规则及策略表、象限表、A1–A16（陈述 / 服务 / 承接 / 推论 / 落地 / 状态）、规则归属、待办。
+- 新建 [K0 第 4 版](../design/memory/k0_memory_axioms.md)，作为公理唯一出处：完备性判据（充分性 + 覆盖性）、基本概念（只留现行定义）、根公理 Ω1–Ω4 与两条元规则及策略表、象限表、A1–A16（陈述 / 服务 / 承接 / 推论 / 落地 / 状态）、规则归属、待办。
 - 去特例化（M-AX-11）同步完成：类别特例移到卡片；A12 未统一为单一谓词（完成信源对允许 `Static` 视图，统一会比已裁定更严），改为原则加受限宿主表。
 - 附录 A 逐条对照第 3 版，标出三处待核：A7 可搬移存储全集、A11 条款 (ii) 移入策略、A12 的处理；§6 归属表的变化（`E0323`–`E0325`、`E0329`、`E0106`、`E0704`、`E0709`）单列一行。誊写中曾把 `E0213`、`E0215` 的归属顺手改动，复核后恢复为第 3 版原值，避免无记录的含义变化。
 - K0 第 3 版与根公理论证稿卷首加冻结标记，不移动、不改名；卡片草案改为承接第 4 版。
@@ -111,7 +111,7 @@
 
 ## 补充：第 2 轮评审处置与 K0 第 4 版第 1 次修订（2026-10-27）
 
-- 评审：[A 线](../plan/k0_memory_axioms.reviewA.md)（🔴 0 / 🟠 5 / 🟡 4）、[B 线](../plan/k0_memory_axioms.reviewB.md)（🔴 0 / 🟠 1 / 🟡 4，C3 回放 9 项全部挡住，并给出 KA (ii) 的归纳证明）。
+- 评审：[A 线](../design/memory/draft/k0_memory_axioms.reviewA.md)（🔴 0 / 🟠 5 / 🟡 4）、[B 线](../design/memory/draft/k0_memory_axioms.reviewB.md)（🔴 0 / 🟠 1 / 🟡 4，C3 回放 9 项全部挡住，并给出 KA (ii) 的归纳证明）。
 - 讨论与裁定：引用计数饱和在合法程序中几乎不可达，改为溢出即可恢复故障（与 `BORROW_COUNT_OVERFLOW` 同口径）；`gen` 回绕在后进先出的 freelist 下几分钟即可发生，三处代际号统一为饱和即退役；RV2-B1 定为 🟠，T1 不触发，不执行 S3-a；根公理 Ω1 补类型完整。
 - K0 第 4 版：§2 新增地址引用、重写树形宿主定义、可搬移存储列三类；Ω1 补第 2 款（原第 2 款顺延为第 3 款）、Ω3 改以地址引用为主体；§3.3 删回绕一行；§4 补 `ThreadLocal` 槽；A3、A7、A9、A11、A12、A13、A16 与 §6、§7 按附录 C 修订；附录 A 三处待核写入答复；新增附录 C 处置表。
 - 卡片草案：Arena、`FiberLocal`、托管堆、原生堆计数、句柄、异步帧、静态区卡片按已裁定答案收敛；新增 §13.1 `ThreadLocal` 槽；E-2 / E-3 补 `gc dyn` 载体与泛型形参。K6 §1 注明构造预订已被 M-F2-01 取代。
@@ -135,3 +135,10 @@
 
 - 用户裁定冻结公理层：K0 第 4 版 §2、§3、§5 与卡片草案。K0 §1 中 C1–C4 判通过（C3 为指定反例回放通过，全量回放随 K5），C5 未满足。
 - 新增 [C5 落地计划](../plan/k0_c5_landing_plan.md)：逐条公理的落地矩阵（规范位置 / 执行形式 / 正反例 / 承担组件）；诊断登记草案 D-1–D-10；承担组件 K-1–K-7（编译器计划目前只覆盖 MVP）；公理正反例语料 35 号分三批。待用户裁定：扩展层的 C5 判定口径、诊断登记时机、vNext 里程碑命名。
+
+## 补充：公理层文档整理（2026-10-27）
+
+- 用户决定：冻结文档移到 `docs/design/memory/`，推演与论证稿移到 `docs/design/memory/draft/`，README 做索引。
+- 用 `git mv` 移动 16 个文件（存储类别卡片改名为 `storage_class_cards.md`）；脚本改写全仓库 27 个文件中的 191 处相对链接（`docs/design/archive/`、`public/` 除外）。搬迁前用 HEAD 副本统计既有断链 334 处，搬迁后同为 334 处、无新增。
+- 正文中以文字出现的旧路径只在历史记录里（评审报告的行号证据、日志、第 1 轮推演计划），按原样保留。
+- 新增 [`docs/design/memory/README.md`](../design/memory/README.md)：唯一出处与冻结规则、与规范卷的关系、`draft/` 各稿的现行细则与已取代部分；规范总索引 core 卷组前加一行指向；卡片状态改为已冻结。

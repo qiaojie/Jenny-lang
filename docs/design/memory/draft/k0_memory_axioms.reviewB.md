@@ -2,9 +2,9 @@
 
 > **评审线**：B（对抗与跨卷视角）
 > **评审对象**：
-> - 主文档：[K0 第 4 版：Jenny 内存模型公理](./k0_memory_axioms.md)（基线提交 `08ec1a6`）
-> - 配套承接文档：[存储类别卡片草案](./storage_class_cards_draft.md)、[H1 专项提案](./h1_async_mut_inplace_proposal.md)、[K6 位置与求值事件草案](./k6_place_and_evaluation_draft.md)、[K7 故障拆除与域结束续点草案](./k7_teardown_continuation_draft.md)、[`FiberLocal<T>` 访问 API 草案](./fiberlocal_access_api_draft.md)、[规范修改清单](./reverify_fix_change_ledger.md)
-> **评审范围**：按 [K0 第 4 版 §7](./k0_memory_axioms.md) 与 [K0 第 3 版 §8](./k0_axiom_system_draft.md) 第 2 轮独立评审要求，逐项核查：
+> - 主文档：[K0 第 4 版：Jenny 内存模型公理](../k0_memory_axioms.md)（基线提交 `08ec1a6`）
+> - 配套承接文档：[存储类别卡片草案](../storage_class_cards.md)、[H1 专项提案](./h1_async_mut_inplace_proposal.md)、[K6 位置与求值事件草案](./k6_place_and_evaluation_draft.md)、[K7 故障拆除与域结束续点草案](./k7_teardown_continuation_draft.md)、[`FiberLocal<T>` 访问 API 草案](./fiberlocal_access_api_draft.md)、[规范修改清单](../../../plan/reverify_fix_change_ledger.md)
+> **评审范围**：按 [K0 第 4 版 §7](../k0_memory_axioms.md) 与 [K0 第 3 版 §8](./k0_axiom_system_draft.md) 第 2 轮独立评审要求，逐项核查：
 > 1. 附录 A 三处“待核”事项与第 3 版 → 第 4 版去特例化含义核对；
 > 2. 四大重点交界（`M-H1-01` 出借帧固定 × `A3` × `K7` 结构化终止、`M-F2-01` 只读分配 × `A2/A3/A5`、`F-4` 托管堆消除规则 `E-1`–`E-3` 及 `KA (ii)` 独立论证、`F-5` `FiberLocal` 混合规则 `E-1′`–`E-3′`）；
 > 3. 十张存储卡片第 17 行（根公理守恒证明）的充分性与覆盖性（C1、C2）；
@@ -30,13 +30,13 @@
 ### 2.1 待核项 1：`A7` 可搬移存储的实例全集是否只有“未固定异步帧”与“`String` 内容”两项？
 
 - **结论**：**机制已闭合，但 `A7` 承接栏漏列了另外两处已在卡片中定义的可搬移存储（记为 `RV2-B2` 🟡）**。
-- **核查过程**：逐一核对 [§4 存储象限表](./k0_memory_axioms.md) 的 `P` 列与 [卡片草案](./storage_class_cards_draft.md) 十张卡片的第 1、3、14、17 行，全语言中物理地址可能发生按值搬移的存储共有 **4 类**（另加 1 类元数据表搬移）：
+- **核查过程**：逐一核对 [§4 存储象限表](../k0_memory_axioms.md) 的 `P` 列与 [卡片草案](../storage_class_cards.md) 十张卡片的第 1、3、14、17 行，全语言中物理地址可能发生按值搬移的存储共有 **4 类**（另加 1 类元数据表搬移）：
   1. **未固定异步帧的内联存储**（挂起点可搬移；`fiber.scope` 与 `A3` 出借 `mut` 槽位期间处于固定区间）——`A7` 已列出；
   2. **`String` 内容**（SSO 态随 `own` / 重赋值搬移，静态一律按可搬移处理；视图存活期冻结源即处于固定区间）——`A7` 已列出；
-  3. **`FiberLocal`（及 `ThreadLocal`）槽**（[§4 象限表](./k0_memory_axioms.md) 第 131 行明标 `P = 随控制块搬移`）：[卡片草案 §3 第 14、17 行](./storage_class_cards_draft.md) 已证明其满足 `A7`——访问闭包为非 `async`（访问期内无挂起点，控制块处于固定区间），且返回值 `¬IsView(R)`（视图不得流出访问期）；
-  4. **可扩容白盒容器缓冲（`Vec` / `HashMap` / `VecDeque`）**（[卡片草案 §11 第 3、17 行](./storage_class_cards_draft.md) 明写“扩容会搬移全部元素”）：其满足 `A7` 靠的是“扩容只经 `mut` 方法发生，视图存活期容器根处于 `FrozenByView`（即固定区间）”。
-  - *(附注：[句柄卡片 §9 第 1 行](./storage_class_cards_draft.md) 中句柄表数组本身可扩容搬移，但对象单独分配地址固定，guard 存 `idx` 不存表项地址，故对象存储本身 `P = 固定`。)*
-- **处置建议**：在 [K0 第 4 版 §5.1 A7 承接栏](./k0_memory_axioms.md) 补入“`原生堆：独占卡片第 3、17 行`（可扩容容器缓冲在冻结区间内固定）；`FiberLocal 槽卡片第 14、17 行`（非 `async` 访问期内无挂起点且 `¬IsView(R)`）”，即可将待核项 1 确认为完备全集。
+  3. **`FiberLocal`（及 `ThreadLocal`）槽**（[§4 象限表](../k0_memory_axioms.md) 第 131 行明标 `P = 随控制块搬移`）：[卡片草案 §3 第 14、17 行](../storage_class_cards.md) 已证明其满足 `A7`——访问闭包为非 `async`（访问期内无挂起点，控制块处于固定区间），且返回值 `¬IsView(R)`（视图不得流出访问期）；
+  4. **可扩容白盒容器缓冲（`Vec` / `HashMap` / `VecDeque`）**（[卡片草案 §11 第 3、17 行](../storage_class_cards.md) 明写“扩容会搬移全部元素”）：其满足 `A7` 靠的是“扩容只经 `mut` 方法发生，视图存活期容器根处于 `FrozenByView`（即固定区间）”。
+  - *(附注：[句柄卡片 §9 第 1 行](../storage_class_cards.md) 中句柄表数组本身可扩容搬移，但对象单独分配地址固定，guard 存 `idx` 不存表项地址，故对象存储本身 `P = 固定`。)*
+- **处置建议**：在 [K0 第 4 版 §5.1 A7 承接栏](../k0_memory_axioms.md) 补入“`原生堆：独占卡片第 3、17 行`（可扩容容器缓冲在冻结区间内固定）；`FiberLocal 槽卡片第 14、17 行`（非 `async` 访问期内无挂起点且 `¬IsView(R)`）”，即可将待核项 1 确认为完备全集。
 
 ### 2.2 待核项 2：`A11` 条款 (ii)（`gen` 回绕）从公理移到 `§3.3` 策略，是否有规则依赖它属于公理？
 
@@ -44,12 +44,12 @@
 - **核查过程**：
   1. **为什么移入 `§3.3` 逻辑一致性策略在理论上成立**：只要代际回绕命中的是**同一类型 `T` 的完整存活对象**，就不会发生释放后使用（UAF）、半值读取或类型混淆（$\Omega_1 \sim \Omega_4$ 全部守恒），仅仅是逻辑上指向了新对象，因此它确属 `§3.3` 逻辑一致性策略，没有任何安全规则依赖它留在公理层。
   2. **三类使用 `gen` 的存储逐一对比**：
-     - **Arena**：胖指针 `{idx, gen, obj}` 直接保存对象裸地址 `obj`，若表项 `gen` 回绕将直接解引用已释放块（违反 $\Omega_1$），因此 Arena 表项在 `gen == u32::MAX` 时**永久退役**（[Arena 卡片第 4、9 行](./storage_class_cards_draft.md)），不适用回绕策略；
-     - **句柄（`handle T`）**：统一句柄表项存有 `type_id`，`get()` / `get_mut()` 同时校验 `gen` 与 `type_id`（[句柄卡片第 9 行](./storage_class_cards_draft.md)），故回绕只可能命中**同类型**存活对象，安全落在 `§3.3` 策略内；
+     - **Arena**：胖指针 `{idx, gen, obj}` 直接保存对象裸地址 `obj`，若表项 `gen` 回绕将直接解引用已释放块（违反 $\Omega_1$），因此 Arena 表项在 `gen == u32::MAX` 时**永久退役**（[Arena 卡片第 4、9 行](../storage_class_cards.md)），不适用回绕策略；
+     - **句柄（`handle T`）**：统一句柄表项存有 `type_id`，`get()` / `get_mut()` 同时校验 `gen` 与 `type_id`（[句柄卡片第 9 行](../storage_class_cards.md)），故回绕只可能命中**同类型**存活对象，安全落在 `§3.3` 策略内；
      - **托管堆弱引用（`gc(weak) T`）**：
-       - **卡片与策略表未同步**：[托管堆卡片 §4 第 9 行](./storage_class_cards_draft.md) 仍写“弱表 `gen` 32 位回绕是已接受边界（A11 条款 (ii)）”（悬空引用了已从 `A11` 删除的条款），而第 17 行却写“豁免与策略：无”，[K0 第 4 版 §3.3](./k0_memory_axioms.md) 也未列入 `gc(weak) T`；
-       - **同类型前提核查**：[next/03 §5.1–§5.2](../design/specs/next/03_gc_and_managed_heap.md) 的 `JnGcWeakTable` 是域内跨类型复用的 freelist，但 `jn_gc_upgrade_weak` 目前只检查 `e->gen == w.gen && e->obj_ptr != NULL`，未检查目标对象头 `jn_gc_hdr(e->obj_ptr)->type_idx`（8B `JnGcHeader` 中本来就有 `uint16_t type_idx`），也未在 `gen` 饱和时退役表项。若弱表项跨类型复用并在 $2^{32}$ 周期后回绕，`w.upgrade()` 会把存活的 `gc U` 当作 `gc T` 返回（类型混淆，违反 $\Omega_1$）。
-- **处置建议**（见 §6 `RV2-B1`）：在 `w.upgrade()` / `w.is_alive()` 中补校验 `jn_gc_hdr(e->obj_ptr)->type_idx`（零空间开销）或規定弱表项 `gen` 饱和即退役，并将 `gc(weak) T` 同步记入 [K0 §3.3](./k0_memory_axioms.md) 与 [托管堆卡片第 9、17 行](./storage_class_cards_draft.md)。
+       - **卡片与策略表未同步**：[托管堆卡片 §4 第 9 行](../storage_class_cards.md) 仍写“弱表 `gen` 32 位回绕是已接受边界（A11 条款 (ii)）”（悬空引用了已从 `A11` 删除的条款），而第 17 行却写“豁免与策略：无”，[K0 第 4 版 §3.3](../k0_memory_axioms.md) 也未列入 `gc(weak) T`；
+       - **同类型前提核查**：[next/03 §5.1–§5.2](../../specs/next/03_gc_and_managed_heap.md) 的 `JnGcWeakTable` 是域内跨类型复用的 freelist，但 `jn_gc_upgrade_weak` 目前只检查 `e->gen == w.gen && e->obj_ptr != NULL`，未检查目标对象头 `jn_gc_hdr(e->obj_ptr)->type_idx`（8B `JnGcHeader` 中本来就有 `uint16_t type_idx`），也未在 `gen` 饱和时退役表项。若弱表项跨类型复用并在 $2^{32}$ 周期后回绕，`w.upgrade()` 会把存活的 `gc U` 当作 `gc T` 返回（类型混淆，违反 $\Omega_1$）。
+- **处置建议**（见 §6 `RV2-B1`）：在 `w.upgrade()` / `w.is_alive()` 中补校验 `jn_gc_hdr(e->obj_ptr)->type_idx`（零空间开销）或規定弱表项 `gen` 饱和即退役，并将 `gc(weak) T` 同步记入 [K0 §3.3](../k0_memory_axioms.md) 与 [托管堆卡片第 9、17 行](../storage_class_cards.md)。
 
 ### 2.3 待核项 3：`A12` 受限宿主保留原则 + 实例表，而不强压为单一谓词
 
@@ -90,13 +90,13 @@
 1. **嵌套分配与构造事务（`A2` × `A3`）**：
    - 在 `new arena(a) Node { left: new arena(a) Node { ... }, val: calc(a) }` 中，外层与内层对 `a` 均为 `Borrowed`（只读共享），求值期不冲突；
    - 同时，因为外层 `new arena(a)` 从求值起即对 `a` 持有 `Borrowed`，若字段初始化式试图调用 `replace_arena(mut a)` 或 `drop a`，会被 `A3` 的只读借用直接拦截（`E0106`），防止初始化中途杀死或偷换正在分配的目标域。
-2. **追加型内部状态与 $\Omega_2 / \Omega_3$ 守恒（`A5` × [Arena 卡片第 3、12、17 行](./storage_class_cards_draft.md)）**：
+2. **追加型内部状态与 $\Omega_2 / \Omega_3$ 守恒（`A5` × [Arena 卡片第 3、12、17 行](../storage_class_cards.md)）**：
    - `BumpArena` 只写未分配字节与首块头部游标（`bump_ptr`、`bump_limit`、块链表），不改句柄值 `{head, idx, gen}`，不移动或改写任何已分配对象；
    - `BumpArena` 为 `¬Send ∧ ¬Sync`，只读借用不可跨线程共享；同线程多纤程间因单次分配提交无挂起点、不运行用户代码，不发生交错写游标。`A5` 与 $\Omega_2 / \Omega_3 / \Omega_4$ 完全自洽。
 
 ### 3.3 交界三：`F-4`（托管堆白盒消除规则 `E-1`–`E-3`）与 `KA 条件 (ii)` 的独立健全性证明
 
-[托管堆卡片 §4 第 16 行](./storage_class_cards_draft.md) 要求在第 2 轮评审中单独复核 **`E-3`（即 `KA` 保活见证省略条件 (ii)）的健全性**。兹给出基于 `A3 + A16 + K3 引理 W` 的归纳证明：
+[托管堆卡片 §4 第 16 行](../storage_class_cards.md) 要求在第 2 轮评审中单独复核 **`E-3`（即 `KA` 保活见证省略条件 (ii)）的健全性**。兹给出基于 `A3 + A16 + K3 引理 W` 的归纳证明：
 
 > **命题（`E-3` 保活健全性）**：设借用 $\beta$ 经共享路径 $\pi = \text{Root}(\beta) \xrightarrow{\text{own}^*} O_1 \xrightarrow{\text{gc}} O_2 \xrightarrow{\text{gc}} \dots \xrightarrow{\text{gc}} O_m = O$（$m \ge 1$）借用对象 $O$ 内部位置。若在 $\beta$ 的借用区间 $I$ 内不运行用户代码，且不出现任何类型可能等于 $O_1, \dots, O_m$ 的 `gc` 对象上的写检查点（`E-3`），则无需为 $\beta$ 生成 `KA` 临时计数，在整个 $I$ 内恒有 $\text{rc}(O_m) \ge 1$ 且 $O_m$ 不被析构或回收。
 >
@@ -152,8 +152,8 @@
 
 | 编号 | 级别 | 位置 | 问题描述 | 具体修订建议 |
 | :--- | :-: | :--- | :--- | :--- |
-| **`RV2-B1`** | 🟠 | [托管堆卡片 §4 第 9、17 行](./storage_class_cards_draft.md)、[K0 §3.3](./k0_memory_axioms.md)、`next/03 §5.2` | 1. 托管堆卡片第 9 行仍写“弱表 `gen` 32 位回绕是已接受边界（A11 条款 (ii)）”，但 K0 第 4 版已将条款 (ii) 移入 `§3.3` 策略表，且卡片第 17 行写“豁免与策略：无”，`K0 §3.3` 也漏列 `gc(weak) T`；<br>2. `next/03 §5.2` 的 `jn_gc_upgrade_weak` 在跨类型复用的弱表上只校验 `gen` 与 `obj_ptr != NULL`，未校验对象头 `JnGcHeader.type_idx`（也未在 `gen` 饱和时退役表项），回绕若命中异类对象将造成类型混淆（违反 $\Omega_1$），不能归入 `§3.3` 逻辑策略。 | **二选一**：<br>**(a) 与 `handle` 对齐（推荐）**：规定 `w.upgrade()` / `w.is_alive()` 校验目标对象头 `type_idx`（`JnGcHeader` 已有该字段，零空间开销），或规定弱表项按同类型分区；同时将“弱表同类型 `gen` 回绕”补入 [K0 §3.3](./k0_memory_axioms.md) 第 2 行与 [托管堆卡片第 9、17 行](./storage_class_cards_draft.md)；<br>**(b) 与 `Arena` 对齐**：规定弱表项 `gen == u32::MAX` 时退役不进 freelist，彻底消除弱表回绕。 |
-| **`RV2-B2`** | 🟡 | [K0 §5.1 A7 承接栏与附录 A](./k0_memory_axioms.md) | 附录 A 待核项 1 询问可搬移存储是否只有两项。实际上 [§4 象限表](./k0_memory_axioms.md) 与卡片中还有 `FiberLocal` 槽（随控制块搬移）和可扩容白盒容器缓冲（扩容搬移）两项，机制已在各自卡片第 3、14、17 行闭合，但未列入 `A7` 承接栏。 | 在 [K0 §5.1 A7 承接栏](./k0_memory_axioms.md) 补入：“原生堆：独占卡片第 3、17 行（可扩容容器缓冲在冻结区间内不扩容）；`FiberLocal` 槽卡片第 14、17 行（非 `async` 访问期内无挂起点且 `¬IsView(R)`）”，关闭附录 A 待核项 1。 |
-| **`RV2-B3`** | 🟡 | [K0 §5.3 A12 推论与 §6.1 `E0213`](./k0_memory_axioms.md) | `§6.1` 将 `E0213`（满足 `MayContainStrongGc` 或 `TreeOnly` 的类型定义用户钩子）归属 `A2 + A11 + A12`，但第 4 版去特例化时只把 `IsView` 禁钩子保留在 `A6` 正文，漏了在 `A12`（或 `A13`）推论中写出 `MayContainStrongGc` 与 `TreeOnly` 禁定义用户 `drop` 钩子。 | 在 [K0 §5.3 A12 推论](./k0_memory_axioms.md) 补入“满足 `MayContainStrongGc` 或 `TreeOnly` 的类型不得定义用户 `drop` 钩子（`E0213`）”，承接栏补托管堆与原生堆：独占卡片第 13 行。 |
-| **`RV2-B4`** | 🟡 | [托管堆卡片 §5.2 `E-2`、`E-3`](./storage_class_cards_draft.md) | `E-2`、`E-3` 以“类型可能等于 O 的类型的 `gc` 对象上的写检查点”作为登记省略条件；若存在擦除后的 `gc dyn Trait` 写检查点，需明确计入“类型可能相等”。 | 在 `E-2`、`E-3` 的“类型可能等于……”后括注“（含可由该类型擦除得到的 `gc dyn` 载体）”。 |
-| **`RV2-B5`** | 🟡 | [存储类别卡片草案 §2、§3、§4、§8](./storage_class_cards_draft.md)、[K0 §4、§5.2](./k0_memory_axioms.md)、[K6 §1](./k6_place_and_evaluation_draft.md) | 1. **异步帧卡片（§8）第 7 行**仍残留 `M-H1-01` 之前的旧文“被调帧只写自己的副本，调用方只在写回后看到新值”；<br>2. 卡片草案 `§2` 导言（“M-F2-01 未裁定”）、`§3` 导言（“F-5 未裁定”）、`§4` 第 16 行（“F-4 与 CARD-5 待裁定”）及 `K6 §1` 第 22 行（“`new arena(mut a)` 受控例外”）仍为裁定前口吻；<br>3. `K0 §4` 第 130 行静态区 `M` 列只写“静态”（未体现 `@tls` 的状态检出），`A9` 承接栏未提 `ThreadLocal` 槽（`M-CD-06`）。 | 1. 将异步帧卡片第 7 行改为：“调用方在区间内不能读、写、移交 `mut` 实参位置；被调帧经地址直接原地读写调用方位置（覆写按三步进行）。只读依赖在区间内冻结”；<br>2. 同步更新上述导言与 `K6 §1` 第 22 行为已裁定口径；<br>3. `K0 §4` 静态区 `M` 列写为“静态（全局）/ 状态检出（`@tls`）”，`A9` 承接栏并列写出 `FiberLocal` / `ThreadLocal` 槽。 |
+| **`RV2-B1`** | 🟠 | [托管堆卡片 §4 第 9、17 行](../storage_class_cards.md)、[K0 §3.3](../k0_memory_axioms.md)、`next/03 §5.2` | 1. 托管堆卡片第 9 行仍写“弱表 `gen` 32 位回绕是已接受边界（A11 条款 (ii)）”，但 K0 第 4 版已将条款 (ii) 移入 `§3.3` 策略表，且卡片第 17 行写“豁免与策略：无”，`K0 §3.3` 也漏列 `gc(weak) T`；<br>2. `next/03 §5.2` 的 `jn_gc_upgrade_weak` 在跨类型复用的弱表上只校验 `gen` 与 `obj_ptr != NULL`，未校验对象头 `JnGcHeader.type_idx`（也未在 `gen` 饱和时退役表项），回绕若命中异类对象将造成类型混淆（违反 $\Omega_1$），不能归入 `§3.3` 逻辑策略。 | **二选一**：<br>**(a) 与 `handle` 对齐（推荐）**：规定 `w.upgrade()` / `w.is_alive()` 校验目标对象头 `type_idx`（`JnGcHeader` 已有该字段，零空间开销），或规定弱表项按同类型分区；同时将“弱表同类型 `gen` 回绕”补入 [K0 §3.3](../k0_memory_axioms.md) 第 2 行与 [托管堆卡片第 9、17 行](../storage_class_cards.md)；<br>**(b) 与 `Arena` 对齐**：规定弱表项 `gen == u32::MAX` 时退役不进 freelist，彻底消除弱表回绕。 |
+| **`RV2-B2`** | 🟡 | [K0 §5.1 A7 承接栏与附录 A](../k0_memory_axioms.md) | 附录 A 待核项 1 询问可搬移存储是否只有两项。实际上 [§4 象限表](../k0_memory_axioms.md) 与卡片中还有 `FiberLocal` 槽（随控制块搬移）和可扩容白盒容器缓冲（扩容搬移）两项，机制已在各自卡片第 3、14、17 行闭合，但未列入 `A7` 承接栏。 | 在 [K0 §5.1 A7 承接栏](../k0_memory_axioms.md) 补入：“原生堆：独占卡片第 3、17 行（可扩容容器缓冲在冻结区间内不扩容）；`FiberLocal` 槽卡片第 14、17 行（非 `async` 访问期内无挂起点且 `¬IsView(R)`）”，关闭附录 A 待核项 1。 |
+| **`RV2-B3`** | 🟡 | [K0 §5.3 A12 推论与 §6.1 `E0213`](../k0_memory_axioms.md) | `§6.1` 将 `E0213`（满足 `MayContainStrongGc` 或 `TreeOnly` 的类型定义用户钩子）归属 `A2 + A11 + A12`，但第 4 版去特例化时只把 `IsView` 禁钩子保留在 `A6` 正文，漏了在 `A12`（或 `A13`）推论中写出 `MayContainStrongGc` 与 `TreeOnly` 禁定义用户 `drop` 钩子。 | 在 [K0 §5.3 A12 推论](../k0_memory_axioms.md) 补入“满足 `MayContainStrongGc` 或 `TreeOnly` 的类型不得定义用户 `drop` 钩子（`E0213`）”，承接栏补托管堆与原生堆：独占卡片第 13 行。 |
+| **`RV2-B4`** | 🟡 | [托管堆卡片 §5.2 `E-2`、`E-3`](../storage_class_cards.md) | `E-2`、`E-3` 以“类型可能等于 O 的类型的 `gc` 对象上的写检查点”作为登记省略条件；若存在擦除后的 `gc dyn Trait` 写检查点，需明确计入“类型可能相等”。 | 在 `E-2`、`E-3` 的“类型可能等于……”后括注“（含可由该类型擦除得到的 `gc dyn` 载体）”。 |
+| **`RV2-B5`** | 🟡 | [存储类别卡片草案 §2、§3、§4、§8](../storage_class_cards.md)、[K0 §4、§5.2](../k0_memory_axioms.md)、[K6 §1](./k6_place_and_evaluation_draft.md) | 1. **异步帧卡片（§8）第 7 行**仍残留 `M-H1-01` 之前的旧文“被调帧只写自己的副本，调用方只在写回后看到新值”；<br>2. 卡片草案 `§2` 导言（“M-F2-01 未裁定”）、`§3` 导言（“F-5 未裁定”）、`§4` 第 16 行（“F-4 与 CARD-5 待裁定”）及 `K6 §1` 第 22 行（“`new arena(mut a)` 受控例外”）仍为裁定前口吻；<br>3. `K0 §4` 第 130 行静态区 `M` 列只写“静态”（未体现 `@tls` 的状态检出），`A9` 承接栏未提 `ThreadLocal` 槽（`M-CD-06`）。 | 1. 将异步帧卡片第 7 行改为：“调用方在区间内不能读、写、移交 `mut` 实参位置；被调帧经地址直接原地读写调用方位置（覆写按三步进行）。只读依赖在区间内冻结”；<br>2. 同步更新上述导言与 `K6 §1` 第 22 行为已裁定口径；<br>3. `K0 §4` 静态区 `M` 列写为“静态（全局）/ 状态检出（`@tls`）”，`A9` 承接栏并列写出 `FiberLocal` / `ThreadLocal` 槽。 |

@@ -7,7 +7,7 @@
 > - K3-T1 第 3 条前提（冷 `Fiber` 只留在树形存储中）。
 >
 > **依赖**：K0 §7 异步帧卡片（冷帧内容）；K3（显式 guard 与隐式守卫的区分）；K2（冷帧丢弃的出口序列，G-F1）。
-> **输入**：[问题拆解](./reverify_problem_breakdown.md) K4 节四个子问题；[结构修复提案](./reverify_structural_fix_plan.md) S3 与评审 A.5、SR-3；31 号 C-62、C-64、C-71；29 号 C-08、C-22、C-27；next/01 §2.1、§4.1，next/02 §5.1，next/03 §7、§11，next/05 §5.3，next/00 §1.7.1。
+> **输入**：[问题拆解](../../../plan/reverify_problem_breakdown.md) K4 节四个子问题；[结构修复提案](../../../plan/reverify_structural_fix_plan.md) S3 与评审 A.5、SR-3；31 号 C-62、C-64、C-71；29 号 C-08、C-22、C-27；next/01 §2.1、§4.1，next/02 §5.1，next/03 §7、§11，next/05 §5.3，next/00 §1.7.1。
 
 ---
 

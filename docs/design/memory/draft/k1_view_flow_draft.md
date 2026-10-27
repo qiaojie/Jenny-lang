@@ -1,6 +1,6 @@
 # K1 正式稿：视图流规则（论证稿）
 
-> **状态**：**论证中·第 2 版**（2026-10-27），部分方向已裁定：Q1、Q2、Q5、Q7、Q8 采纳（见 §15 末，随 [K0 第 2 版](./k0_lifetime_model_draft.md) §12）；其余仍待裁定。路线仍采用[问题拆解](./reverify_problem_breakdown.md)附录 B 的工作假设 K1-d（§B.9：`FlowImpl` 是编译产物，不回填 `.jni`；G2 再出 🔴 退到 S1-b）。用户裁定与 K5 联合核对通过之前，不改规范、不改编译器。
+> **状态**：**论证中·第 2 版**（2026-10-27），部分方向已裁定：Q1、Q2、Q5、Q7、Q8 采纳（见 §15 末，随 [K0 第 2 版](./k0_lifetime_model_draft.md) §12）；其余仍待裁定。路线仍采用[问题拆解](../../../plan/reverify_problem_breakdown.md)附录 B 的工作假设 K1-d（§B.9：`FlowImpl` 是编译产物，不回填 `.jni`；G2 再出 🔴 退到 S1-b）。用户裁定与 K5 联合核对通过之前，不改规范、不改编译器。
 > **第 2 版修订依据**：本稿附录 A、附录 B 两份独立评审（2026-10-27），逐条处置见附录 C。主要变化：
 > - 形参的源拆成**两种令牌**：`In(p)`（实参已携带的外部视图源）与 `Place(p)`（形参自身的存储位置），第 1 版只有一个源位 `p`（附录 B 根因）；
 > - **去向分两档**：`mut` 去向只收 `In`，`Place` 只能流向返回值。第 1 版把两档合并，本版恢复现行 core/03 §3.3a 的口径（附录 B K1-M1）；
@@ -648,7 +648,7 @@ K1-T1 只证明**已经通过 K1-I0 的 Jenny 实现**不超签名上界。未�
          print(v)                    // 🔴 UAF！
      }
      ```
-     甚至不经函数调用，在同一函数内写 `val v = r.name.as_str()`，按现行 [core/03 §2](../design/specs/core/03_views_and_origin.md) 的 `Origin(x.field) = Origin(x)` 也会算出 `Origin(v) = Origin(r) = {Static}` 而漏掉 `{r}`。
+     甚至不经函数调用，在同一函数内写 `val v = r.name.as_str()`，按现行 [core/03 §2](../../specs/core/03_views_and_origin.md) 的 `Origin(x.field) = Origin(x)` 也会算出 `Origin(v) = Origin(r) = {Static}` 而漏掉 `{r}`。
 - **根因与修复**：
   对含视图的复合变量 `x`，必须区分两种操作：
   - **投影已有视图字段**（如 `r.path`，字段类型满足 `IsView`）：源是 `Origin_in(r)`（调用方传入 `r` 时其视图字段原本指向的外部存储，`own r` 出口不销毁它）；
@@ -658,7 +658,7 @@ K1-T1 只证明**已经通过 K1-I0 的 Jenny 实现**不超签名上界。未�
 
 - **问题与两个最小反例**：
   变量根 `Origin`（`Place(a) = root_var(a)`）只在**独占所有权树**（内联字段、`heap T`、`Vec<T>`、`String`）上成立。一旦实参路径穿过 `gc` 引用或 `arena` 指针：
-  1. **绕过 `E0215` 与 [next/03 §8.6](../design/specs/next/03_gc_and_managed_heap.md)**：
+  1. **绕过 `E0215` 与 [next/03 §8.6](../../specs/next/03_gc_and_managed_heap.md)**：
      ```jenny fragment
      fn as_slice(v: Vec<i64>) -> []i64 { return v.as_slice() }
      fn exploit(g1: gc Box, g2: gc Box) -> void {   // g1 与 g2 指向同一 gc 对象
@@ -771,7 +771,7 @@ K1-T1 只证明**已经通过 K1-I0 的 Jenny 实现**不超签名上界。未�
 
 - **问题**：
   1. §3 定义 `Place(a)` 为“实参位置的根变量”，未定义实参为右值临时表达式（如 `first_word(read_line())` 中 `read_line() -> String`）时 `Place(a) = {Temp_stmt}`；
-  2. 当 `{Temp_stmt}` 流入 `Origin(a_d)`（如 `set(mut h, read_line().as_str())`），[core/03 §3.4](../design/specs/core/03_views_and_origin.md) 原文只针对 `val r = ...` 新建视图绑定书写，未覆盖已有 `mut` 绑定 `h` 吸收 `{Temp_stmt}` 的情形；
+  2. 当 `{Temp_stmt}` 流入 `Origin(a_d)`（如 `set(mut h, read_line().as_str())`），[core/03 §3.4](../../specs/core/03_views_and_origin.md) 原文只针对 `val r = ...` 新建视图绑定书写，未覆盖已有 `mut` 绑定 `h` 吸收 `{Temp_stmt}` 的情形；
   3. 当视图结构体 `g` 含自定义 `drop` 钩子且在同一块内先于源 `t` 声明（`var g = ...; val t = ...; set(mut g, t.as_str())`）时，块出口按 LIFO 先析构 `t`、再运行 `g.drop()`，导致 `g.drop()` 读取已析构的 `t`。
 - **修复**：
   1. 在 §3 / §6 补齐：非视图右值临时实参的 `Place(a) = {Temp_stmt}`；任何去向 `a_d`（生命周期超出本语句的 `mut` 实参或绑定）一旦吸收 `{Temp_stmt}`，立即在调用点报 `E0203` / `E0207`；

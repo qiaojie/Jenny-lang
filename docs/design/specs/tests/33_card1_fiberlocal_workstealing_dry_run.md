@@ -1,8 +1,8 @@
 # 33 号：CARD-1 推演——`FiberLocal` 槽绕过 `WorkStealing` 的 worker 表不跨挂起点
 
 > **日期**：2026-10-27
-> **对象**：[存储类别卡片草案](../../../plan/storage_class_cards_draft.md) §6 CARD-1；登记为修改清单 M-CD-01。
-> **依据**：next/02 §2.1（上下文表）、§2.3（投递入口）、§7.2（三种局部存储）；next/04 §1.2、§2、§3.2、§7；next/05 §7；[`FiberLocal` 访问 API 草案](../../../plan/fiberlocal_access_api_draft.md)（候选）；K0 第 3 版 §9 裁定 2（M-K3-08）。
+> **对象**：[存储类别卡片草案](../../memory/storage_class_cards.md) §6 CARD-1；登记为修改清单 M-CD-01。
+> **依据**：next/02 §2.1（上下文表）、§2.3（投递入口）、§7.2（三种局部存储）；next/04 §1.2、§2、§3.2、§7；next/05 §7；[`FiberLocal` 访问 API 草案](../../memory/draft/fiberlocal_access_api_draft.md)（候选）；K0 第 3 版 §9 裁定 2（M-K3-08）。
 > **性质**：纸面推演，不改规范与编译器。
 
 ---

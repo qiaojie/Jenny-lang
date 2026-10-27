@@ -2,8 +2,8 @@
 
 > **状态**：**候选草案**（2026-10-27），对应 K0 第 3 版 U6；**2026-10-27 用户裁定方向采纳**（[K0](./k0_axiom_system_draft.md) §10.4），K5 通过前不改规范与编译器。已接入 [K0 第 3 版](./k0_axiom_system_draft.md)（评审后修订，候选），待裁定项汇总于 K0 §10。
 > **目标**：给 A2、A3、A5、A7、A9、A12 提供同一套位置与求值接口，关闭 C-16、C-65、C-69、C-76，不另造一套借用状态机。
-> **上游**：[K0 第 3 版](./k0_axiom_system_draft.md)、[32 号 §7.3](../design/specs/tests/32_axiom_round1_consolidation.md)、[K1](./k1_view_flow_draft.md)、[K3](./k3_runtime_witness_draft.md)、core/02 §2–§4。
-> **登记**：M-K6-01、M-K8-02（[修改清单](./reverify_fix_change_ledger.md) §2.8）。
+> **上游**：[K0 第 3 版](./k0_axiom_system_draft.md)、[32 号 §7.3](../../specs/tests/32_axiom_round1_consolidation.md)、[K1](./k1_view_flow_draft.md)、[K3](./k3_runtime_witness_draft.md)、core/02 §2–§4。
+> **登记**：M-K6-01、M-K8-02（[修改清单](../../../plan/reverify_fix_change_ledger.md) §2.8）。
 
 ---
 
@@ -23,7 +23,7 @@ K6 只交付三张接口：
 - 共享路径的 KB / KR 检查在右值求值之后进行，避免 RHS 的读守卫与 LHS 的写访问自冲突；
 - 临时位置与其见证统一存活到当前语句出口，提前出口按 LIFO 清理。
 
-> **注（2026-10-27）**：上文“`new arena(mut a)` 的分配器操作数是构造事务的受控例外”已被 M-F2-01 取代：分配走标准只读借用 `new arena(a)`，见 §3.4 的替换说明与 [K0 第 4 版](./k0_memory_axioms.md) A3。
+> **注（2026-10-27）**：上文“`new arena(mut a)` 的分配器操作数是构造事务的受控例外”已被 M-F2-01 取代：分配走标准只读借用 `new arena(a)`，见 §3.4 的替换说明与 [K0 第 4 版](../k0_memory_axioms.md) A3。
 
 A/B/C 取舍：A 不增加标注，只补齐已有写法的语义；B 将“检查先于破坏”落实到事件序列；C 不引入新见证，且缩短 `get_mut()` 在赋值中的守卫区间。
 

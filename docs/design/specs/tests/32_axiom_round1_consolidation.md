@@ -1,6 +1,6 @@
 # 公理体系推演 · 32：第 1 轮多线汇总（2026-10-27）
 
-> **依据**：[第 1 轮推演计划](../../../plan/axiom_round1_dry_run_plan.md) §6。推演对象是 [K0 第 3 版](../../../plan/k0_axiom_system_draft.md)（第 0 轮骨架），基线 `ee008a0`。
+> **依据**：[第 1 轮推演计划](../../../plan/axiom_round1_dry_run_plan.md) §6。推演对象是 [K0 第 3 版](../../memory/draft/k0_axiom_system_draft.md)（第 0 轮骨架），基线 `ee008a0`。
 >
 > **三线产出**：
 > - M 线 [summary](./axiom_r1/M/summary.md)：主线，演算级；
