@@ -133,6 +133,8 @@ v[i].add(push_and_get(mut v)) // E0106：不能使已定位的接收者悬垂
 
 ### 3.4 `new arena(mut a)` 的受控例外
 
+> **待替换（2026-10-27）**：K0 §11.2 提出分配改走标准只读借用（`new arena(a)`），主线评估（K0 §11.3）建议以此替代本节的 `AllocationReserved`，登记为 M-F2-01（候选）。裁定前本节保留原样。
+
 `mut a` 在这里不是普通函数实参，而是**分配步骤的操作数**：
 
 1. 只求值一次 `a`，保存其所有者位置，并立即进入 **`AllocationReserved`**：允许只读使用与嵌套的 `new arena(mut a)`，拒绝 `drop`、`own`、覆写和普通 `mut` 借用；
