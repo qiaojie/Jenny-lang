@@ -688,3 +688,91 @@
 | 3-3 | 同键重入静态保守拒绝，不新增运行期见证 | 采纳，误拒率待语料实测 | A15 + 策略；避开 T3 |
 | 3-4 | `init` 首版禁止访问任何 `FiberLocal` | 采纳 | 结构上排除初始化环 |
 | 3-5 | 访问闭包的捕获规则（草案未写明，见 §8 第 2 步） | 第 2 轮评审补齐后再裁定 | 若允许捕获，须说明捕获的另一个键如何进入重入判定 |
+
+## 11. 补充评估：公理体系与存储域 / 借用规则的主要摩擦点及候选方向（2026-10-27，待进一步论证）
+
+> **定位**：本节记录补齐 K6 / K7 / U13 与 RV-1～RV-3 之后，统一公理体系（`A1`–`A16`）与[九类存储域及十八种借用形态](./storage_domain_review.md)交界处的六项主要摩擦点，以及围绕 `BumpArena` 分配操作是否应免受 `mut` 规则约束的专项分析。本节内容均为**待进一步论证的候选输入**，尚未作为定稿裁定写入公理正文。
+
+### 11.1 六项主要交界摩擦点
+
+| # | 优先级 | 摩擦点 | 交界位置 | 问题描述与待论证方向 |
+| :-: | :-: | :--- | :--- | :--- |
+| F-1 | **P0** | 冷 `Fiber` 丢弃时 `UniqueMove` 的 `mut` 形参归还问题 | `A1` × `A3` × `A13`（RV-1 / AX-G-5） | 按 [next/02 §1.3](../design/specs/next/02_concurrency_and_fiber.md) 保障二，调用 `val f = async_fn(mut v)` 时实参 `v`（如 `Vec<i32>`）按值移入冷帧形参槽，调用方 `v` 进入 `MutBorrowed`。若 `f` 在 `Cold` 态直接被 `drop f` 丢弃，现行 `A13` 写“从未启动的冷帧被丢弃时不写回（AX-G-5）”，一旦冷帧析构了帧内形参槽，调用方的 `v` 在恢复 `Available` 后将面临 UAF / Double-Free。<br>**待论证修法**：明确区分“未步进冷帧的 `mut` 槽原样归还（搬回调用方位置且不在帧内析构）”与“指针式冷帧不写回”，闭合 `A1` 字节守恒。 |
+| F-2 | **P1** | 求值次序与借用预订的“语法双轨分裂”及 `new arena(mut a)` 特例 | [K6 草案](./k6_place_and_evaluation_draft.md) §3.1–§3.4 × [core/02 §2.1](../design/specs/core/02_ownership_and_borrowing.md) × `A3` | 1. K6 规定普通赋值 `lhs = rhs` 先求值 `rhs` 再定位 `lhs`，而方法调用 `a.set(rhs)` 先求值接收者 `a` 并立即挂 `MutReserved` 再求值 `rhs`；导致表面同义的 `a.f = calc(a)`（合法）与 `a.set_f(calc(a))`（`E0201` 非法）借用判定相反。<br>2. 为放行嵌套 Arena 分配，K6 §3.4 在 `A3` 四态之外专设第 5 态 `AllocationReserved`（详见 §11.2 候选替代方案）。 |
+| F-3 | **P1** | 物理表示细节反向刺穿表面借用规则（`String` SSO 与 Arena `¬IsView`） | `A7`（`M-AX-09`） × `A12`（`M-K1-12`） × [K1 草案](./k1_view_flow_draft.md) | 1. **跨 `.await` 不对称（`AX-P-4`）**：`Vec<u8>` 缓冲区走独占堆间接边，切片允许跨 `.await`；`String` 因含 SSO 栈内联态且表面不区分，内容边一律视为内联边，局部 `String` 派生的 `str` 一律禁跨 `.await`（`E0712`）。<br>2. **Arena 禁存视图字段（`AX-G-4`）**：`ArenaStorable ⟹ ¬IsView` 一刀切禁止 Arena 对象含 `str` / `[]T` 字段，导致零拷贝解析器无法在 `arena Node` 中存放指向外层长寿命源码缓冲的 `str` 切片（必须拷入变为 `arena str`）。需在 V-9 语料扫描中检验影响面。 |
+| F-4 | **P1** | 静态借用与共享边运行期见证的“隐式守卫”摩擦（G1 预警区） | [存储域梳理](./storage_domain_review.md) §7.2 × `A3` / `A5` / `A9` / `A15` | 1. `A9` 允许 `gc` 路径在无调用、无 `.await`、无同堆写操作时静态消除访问守卫 `KB`，但 `AX-G-8` 暴露出内建白盒写原语（如 `Vec.push`、槽写入、以及 K6 的 `a.get_mut()?.f = rhs`）同样能经别名改写同一 `gc` 对象；必须把内建写原语集合列为封闭清单，否则漏列一项即触发 G1 组的 T1 熔断（退回 `G1-F`）。<br>2. 四类共享/动态存储演化出四套不同表面访问形态（`gc` 隐式点号、`arena`/`handle` `.get()`、`rcheck` 围栏块、`shared`/`FiberLocal` 读写闭包）。 |
+| F-5 | **P0** | `FiberLocal<T>` 静态重入排斥的误拒风险与闭包捕获缺口 | [访问 API 草案](./fiberlocal_access_api_draft.md) §3.3 × `A9` / `A15` × §10.3 `3-5` | 1. 草案为避开 T3 选择不设运行期借用状态，规定跨函数指针、`dyn` 或未知调用链一律静态保守拒绝；但 `FiberLocal` 的核心场景正是跨多层调用链隐式共享上下文，静态排斥在真实业务中极易造成高误拒。<br>2. 闭包形参 `fn(T) -> R` 允许捕获外部绑定（含捕获另一个 `FiberLocal` 键形参/局部），此时静态分析无法仅凭 `static` 符号名判同键。<br>**待论证替代方向**：T3 禁止的是“新增第 9 套见证机制”，并不禁止 `FiberLocal` 槽直接**复用现有执行域借用侧表 / 1B 读写计数（第 2 / 第 5 套既有机制）**——编译期只拒直白可见的同键重入（`A15`），跨未知调用链与动态捕获键由既有运行期 `RUNTIME_BORROW_VIOLATION` 兜底。 |
+| F-6 | **P1** | 公理层大量委托给“存储类别卡片”，但 9 张卡片中仍有 7 张未落盘 | `A3` / `A9` / `A11` / `A12` / `A14` / `A16` × `M-AX-08` | 目前仅异步帧（K2）与 `FiberLocal` 槽（U13）有卡片雏形；其余 7 类存储的【进入边 / 存活见证 / 互斥见证 / 静态消除条件 / 逻辑死亡与回收时点 / 禁 `drop` 谓词】尚未并排成表，复合路径（如 `gc` 持 `arena T`、`shared` 持 `heap dyn`）缺单一查表入口（`C5` 缺口）。 |
+
+---
+
+### 11.2 专项候选论证：`BumpArena` 作为内建分配器是否应免受 `mut` 规则约束？
+
+#### 1. 问题起源：为什么 `new arena(mut a)` 会引出反例 `C-65` 与 `AllocationReserved`？
+
+在构造树或链表节点时，最自然的写法是在外层节点的字段初始化式中继续向同一个 `BumpArena` 分配子节点：
+
+```jenny
+struct Node {
+    val: i32,
+    child: arena Node?
+}
+
+fn build_tree() {
+    var a = BumpArena.new()
+    val root = new arena(mut a) Node {
+        val: 1,
+        child: new arena(mut a) Node { val: 2, child: null }
+    }
+}
+```
+
+- **若照搬普通调用的 `mut` 规则（求值即预订 `MutReserved`）**：外层 `new arena(mut a)` 一开始就把 `a` 锁为 `MutReserved`，内层字段再写 `new arena(mut a)` 立即触发 `E0202` 双重可变借用报错，导致嵌套构造无法编写。
+- **原规范的妥协（将 `mut a` 推迟到字段算完后）**：导致在字段求值期间 `a` 完全未受保护（处于 `Available`），字段初始化式里可以合法写出 `val: destroy_and_calc(own a)` 或 `a = BumpArena.new()`，把 `a` 中途销毁后再往里分配，造成 **🔴 UAF（反例 `C-65`）**。
+- **[K6 草案 §3.4](./k6_place_and_evaluation_draft.md) 的修补**：在 `A3` 的四种标准状态之外，专门为 `new arena(mut a)` 引入第 5 种状态 **`AllocationReserved`**（允许内层再做 `new arena(mut a)`，禁止 `drop a` / `own a` / 对 `a` 赋值 / 普通 `mut a` 调用）。
+
+#### 2. 即使引入 `AllocationReserved` 仍未解决的两个深层问题
+
+1. **递归下降解析器在字段初始化式内调辅助函数依然报错**：
+   真实 AST 解析器很少把所有子节点都内联写成 `new arena` 字面量，而是调用解析函数：
+   ```jenny
+   val expr = new arena(mut a) BinaryExpr {
+       left: parse_expr(mut a, lexer)?,    // ❌ K6 下仍报 E0202！
+       right: parse_expr(mut a, lexer)?
+   }
+   ```
+   因为 `parse_expr(mut a, ...)` 是普通函数调用，需要普通 `mut a`（`MutReserved` / `MutBorrowed`），而 K6 §3.4 规定外层的 `AllocationReserved` 与普通 `mut a` 借用互斥！
+2. **品牌参数声明 `mut a: BumpArena<'a>` 存在被调方覆写销毁旧域的隐患**：
+   [next/04 §4.4](../design/specs/next/04_arena.md) 第六轮第 23 条（`F-03`）规定 `fn visit(mut a: BumpArena<'a>, ...)` 为参数品牌声明。但由于形参带了 `mut`，被调函数体内按普通可变绑定规则可合法执行 **`a = BumpArena.new(4096)`（重绑定覆写 `a`，当场销毁调用方的旧 Arena！）**，而调用方在返回后仍以为原品牌 `'a` 存活、继续免检直接解引用旧指针。
+
+#### 3. 物理与语义审视：向 `BumpArena` 分配新对象为什么不需要 `mut`？
+
+对比 `Vec.push(mut v)` 与 `BumpArena` 分配：
+- `Vec.push(mut v)` **必须要 `mut`**：因为扩容会 `realloc` 搬迁底层连续缓冲区，使既有元素切片悬垂；
+- **向 `BumpArena` 分配新对象绝不移动或破坏任何既有对象**：
+  1. **句柄值完全不变**（[next/04 §3.1](../design/specs/next/04_arena.md)）：`BumpArena` 句柄结构为 `{ head, idx, gen }`，分配时这三个字段不变，推进的只是首块头部 `JnArenaHeader` 内的分配游标 `head->bump_ptr`（如同 `new heap` / `new gc` 推进分配器内部游标）；
+  2. **块链式增长不搬迁旧内存**（[next/04 §3.4](../design/specs/next/04_arena.md)）：首块用尽时只向块链表追加新块，已分配对象地址终身稳定；
+  3. **`reset()` 已永久移除**（[next/04 §2](../design/specs/next/04_arena.md) 第五轮第 18 条）：`BumpArena` 上不存在任何会清空或改写已分配对象的可变方法；
+  4. **单载体亲和（`!Send ∧ !Sync`）**：`BumpArena` 不能跨线程共享；每次 `new arena` 在字段求值完毕后，推进 `bump_ptr += sizeof(T)` 并写入字节是一次不可分割的同步提交，不存在交错写坏游标的问题。
+
+#### 4. 候选替代方案：分配操作改走标准只读借用 `Borrowed`（去掉 `mut`）
+
+将“向 `BumpArena` 分配对象”定义为对 `BumpArena` 绑定的**标准只读借用（`Borrowed`）**：
+- 分配语法：`new arena(mut a) T { ... }` $\rightarrow$ **`new arena(a) T { ... }`**（求值即对 `a` 挂标准 `Borrowed`，持续至该 `new` 表达式构造完成）；
+- 参数品牌声明与传递：`fn parse(mut a: BumpArena<'a>)` $\rightarrow$ **`fn parse(a: BumpArena<'a>)`**（默认只读形参）；
+- 真正的 `mut a: BumpArena` 只用于**重绑定替换整个 `BumpArena` 实例**（如 `a = BumpArena.new()`），此时明确作为 kill 点处理，且不允许挂品牌参数 `'a`。
+
+| 检验维度 | 现行 `new arena(mut a)` + K6 `AllocationReserved` | 候选 `new arena(a)`（标准只读借用 `Borrowed`） |
+| :--- | :--- | :--- |
+| **直接嵌套分配** `new arena(a) Node { child: new arena(a) ... }` | ✅ 靠第 5 态 `AllocationReserved` 特例放行 | ✅ **天然合法**（`Borrowed` + `Borrowed` 兼容） |
+| **字段内调解析函数** `new arena(a) Expr { left: parse(a)? }` | ❌ **仍报 `E0202`**（`AllocationReserved` 与普通 `mut a` 冲突） | ✅ **天然合法**（`parse(a)` 也是 `Borrowed`） |
+| **反例 `C-65`**（字段求值中途 `drop a` / `own a` / `a = ...`） | ✅ 靠 `AllocationReserved` 拦截 | ✅ **天然拦截**（标准 `Borrowed` 下禁 `drop` / `own` / 覆写，报 `E0205` / `E0206`） |
+| **公理 `A3` 复杂度** | 需新增第 5 种借用状态 `AllocationReserved`（§10.1 `1-3`） | **零特例**，直接删除 `AllocationReserved` |
+| **品牌形参被调方偷偷重绑定 `a = BumpArena.new()`** | ⚠️ `mut a: BumpArena<'a>` 允许对 `a` 赋新值，威胁品牌存活证明 | ✅ **天然堵死**（只读形参 `a: BumpArena<'a>` 禁止重绑定） |
+| **`Document` 宿主模式边读边分配** | 需 `mut doc.arena`，与只读借用 `doc` 冲突 | ✅ 持 `doc` 只读借用即可同时读节点并向 `doc.arena` 分配 |
+
+#### 5. 待进一步论证与核对的要点
+
+1. **文法与表面一致性**：[next/00](../design/specs/next/00_syntax_and_control_flow.md) 中 `new arena(...)` 产生式去掉 `mut` 关键字后，是否与 `new stack` / `new heap` / `new gc` 的构造器家族语法保持正交（影响面：next/00、next/04、K6 草案、现有测试语料）；
+2. **局部绑定声明习惯**：若分配只需只读借用 `a`，局部创建 Arena 即可直接写 `val a = BumpArena.new(4096)`（无需重绑定时不必写 `var a`），只有需要中途 `a = BumpArena.new(4096)` 重建域时才写 `var a`——这反而使 `val a`（整个作用域内绝无重绑定 kill 点，静态消除恒成立！）与 `var a`（可能存在重绑定 kill 点，需走 `F-04` 实例版本流分析）在源码层面一眼可辨；
+3. **同纤程异步交错边界**：若 `new arena(a) T { f: async_op().await }` 的字段初始化式内含 `.await`，且同一 `FiberScope.spawn_local` 下另一子纤程也借用了同一个 `a` 并分配，因为实际 `bump_ptr` 推进发生在字段 `.await` 全部返回之后的同步提交步，两者依然串行无冲突；但需在 K2 / K6 交界处确认“字段含 `.await` 时 `a` 的 `Borrowed` 跨挂起点”与现有借用区间表（B3）完全吻合。
