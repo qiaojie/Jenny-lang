@@ -38,3 +38,9 @@
 - 发现品牌形参隐患独立成立（`mut` 传参不是 kill 点），登记 M-F2-02。
 - F-1 经 next/02 §1.3 保障二核对，机制已覆盖，降为措辞缺口，并入 M-K2-03。
 - K6 §3.4 标“待替换”；K0 §10 第 1-3 项建议撤回、第 3-3 项待重议。
+
+## 补充：存储类别卡片第一批（2026-10-27）
+
+- 新增 [卡片草案](../plan/storage_class_cards_draft.md)：16 行模板（每行标承接公理），Arena 卡片（现行与 M-F2-01 候选并列），`FiberLocal` 槽卡片（F-5 两种取向并列）。
+- 新发现 CARD-1（🔴 可构造，待推演确认）：`FiberLocal` 槽不在帧内，帧的 `Send` 检查看不到槽内容，`WorkStealing` 任务可把 `BumpArena` / `arena T` / `borrow T` 经槽带过 `.await` 迁到另一 worker。登记 M-CD-01；属 G8，不触发 T1。
+- CARD-2：M-F2-01 须把 A5 改为“已有的值不变”，并入 M-F2-01。CARD-3、CARD-4 为文书与对齐项。
