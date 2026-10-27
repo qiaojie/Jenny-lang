@@ -44,3 +44,11 @@
 - 新增 [卡片草案](../plan/storage_class_cards_draft.md)：16 行模板（每行标承接公理），Arena 卡片（现行与 M-F2-01 候选并列），`FiberLocal` 槽卡片（F-5 两种取向并列）。
 - 新发现 CARD-1（🔴 可构造，待推演确认）：`FiberLocal` 槽不在帧内，帧的 `Send` 检查看不到槽内容，`WorkStealing` 任务可把 `BumpArena` / `arena T` / `borrow T` 经槽带过 `.await` 迁到另一 worker。登记 M-CD-01；属 G8，不触发 T1。
 - CARD-2：M-F2-01 须把 A5 改为“已有的值不变”，并入 M-F2-01。CARD-3、CARD-4 为文书与对齐项。
+
+## 补充：托管堆卡片与 F-4（2026-10-27）
+
+- 卡片草案新增 §4 托管堆卡片、§5 F-4；原“发现”“起草顺序”两节顺延为 §6、§7。
+- F-4 的结论：不按 API 名字列清单（31 号指出的“按名字枚举漏出新路径”模式）。封闭集放在语言层的五类写检查点（K3 引理 W 保证完备），API 层只承担白盒足迹义务（写入只落在 `mut` / `own` 形参子树内，只读方法无隐藏写入），由 `std-check` 校验。
+- 消除规则 E-1（写检查永不消除）、E-2（登记省略须区间内无用户代码且无同类型对象写检查点）、E-3（KA (ii) 同理），并写出健全性论证。
+- 核对 `library/std/collections/vec.jn:229` 的 `extend_from`：扩容后经形参重读缓冲，现有实现无 UAF；它是 AX-G-8 的具体化，不计 G1 新 🔴。
+- `LruCache` 的改链查询已签为 `mut self`（`get_promote`），`peek` 实现只读，K0 A14 的未决待全量校验后可关闭。
