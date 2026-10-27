@@ -1,6 +1,6 @@
 # K6 论证稿：可写位置、求值次序与区间事件
 
-> **状态**：**候选草案**（2026-10-27），对应 K0 第 3 版 U6；未裁定，不改规范与编译器。已接入 [K0 第 3 版](./k0_axiom_system_draft.md)（评审后修订，候选），待裁定项汇总于 K0 §10。
+> **状态**：**候选草案**（2026-10-27），对应 K0 第 3 版 U6；**2026-10-27 用户裁定方向采纳**（[K0](./k0_axiom_system_draft.md) §10.4），K5 通过前不改规范与编译器。已接入 [K0 第 3 版](./k0_axiom_system_draft.md)（评审后修订，候选），待裁定项汇总于 K0 §10。
 > **目标**：给 A2、A3、A5、A7、A9、A12 提供同一套位置与求值接口，关闭 C-16、C-65、C-69、C-76，不另造一套借用状态机。
 > **上游**：[K0 第 3 版](./k0_axiom_system_draft.md)、[32 号 §7.3](../design/specs/tests/32_axiom_round1_consolidation.md)、[K1](./k1_view_flow_draft.md)、[K3](./k3_runtime_witness_draft.md)、core/02 §2–§4。
 > **登记**：M-K6-01、M-K8-02（[修改清单](./reverify_fix_change_ledger.md) §2.8）。
