@@ -52,3 +52,9 @@
 - 消除规则 E-1（写检查永不消除）、E-2（登记省略须区间内无用户代码且无同类型对象写检查点）、E-3（KA (ii) 同理），并写出健全性论证。
 - 核对 `library/std/collections/vec.jn:229` 的 `extend_from`：扩容后经形参重读缓冲，现有实现无 UAF；它是 AX-G-8 的具体化，不计 G1 新 🔴。
 - `LruCache` 的改链查询已签为 `mut self`（`get_promote`），`peek` 实现只读，K0 A14 的未决待全量校验后可关闭。
+
+## 补充：CARD-1 推演与 F-5 论证（2026-10-27）
+
+- 新增 [33 号推演](../design/specs/tests/33_card1_fiberlocal_workstealing_dry_run.md)：CARD-1 确认 🔴。S1 中 `arena T` 写入槽、`drop` 所有者、挂起后在另一 worker 恢复，若该 worker 表项 `idx` 与 `gen` 恰好相同即通过校验并读已释放块；同 worker 恢复时正确得 `null`。S2（`BumpArena` 入槽）为跨任务逻辑错乱；S3（`borrow T`）被 M-K3-08 与 `AllocHandle` 挡住；`ThreadPinned` / `StrandSerial` 不受影响。现行规范无访问 API，故缺陷阻塞 U13 关闭，不是已落地 UAF；属 G8，不触发 T1。修复取 (a)：访问域绑定槽产生 `AccessDomainLocal`。
+- 附带观察：存储域 SD-2 隐含“值只经帧跨挂起点”，纤程控制块是第二个载体，落地 D1 时须改写。
+- F-5：访问 API 草案新增 §9。误拒面只在访问闭包体内含判不了的调用或以值传入的键时出现；比较 (A) 纯静态、(B) 纯运行期（违反 A15）、(C) 混合；建议 (C)，规则 E-1′ 至 E-3′ 与 F-4 同构并附健全性论证；捕获规则（3-5）随之关闭；T3 解读（同种见证、新载体）请用户确认。
