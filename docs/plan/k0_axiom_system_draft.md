@@ -510,9 +510,9 @@
 
 | # | 未决 | 影响的公理 | 处理 |
 | :-: | :--- | :--- | :--- |
-| U6 | K6 可写位置与求值次序 | A3、A5、A6、A9 | 起草 K6；须交付清单见 32 号 §7.3 |
-| U7 | K7 拆除续点 | A13 | 起草 K7；须交付清单见 32 号 §7.3 |
-| U13 | `FiberLocal<T>` 访问 API（AX-G-9） | A5、A9、A14 | 随 K2 / K4 补写 |
+| U6 | K6 可写位置与求值次序 | A3、A5、A6、A9 | [K6 候选草案](./k6_place_and_evaluation_draft.md)已起草，待裁定与第 2 轮复核 |
+| U7 | K7 拆除续点 | A13 | [K7 候选草案](./k7_teardown_continuation_draft.md)已起草，待裁定与第 2 轮复核；另发现首次步进的 `Started` 判定缺口 |
+| U13 | `FiberLocal<T>` 访问 API（AX-G-9） | A5、A9、A14 | [访问 API 候选草案](./fiberlocal_access_api_draft.md)已起草，待裁定与 K4 联合复核 |
 
 **结构问题计数**：第 0 轮为 11 项 → 第 1 轮推演后为 7 项 → **§9 裁定后降至 3 项**（U6、U7、U13）。
 
@@ -570,8 +570,8 @@
 
 1. **补齐剩余 3 项结构未决与卡片简表（第 2 轮启动前）**：
    - 起草九类存储定义语义简表（`M-AX-08`）；
-   - 起草 K6（`PlaceExpr` 与求值次序，U6）和 K7（拆除续点状态表，U7）中公理所需的部分；
-   - 补齐 `FiberLocal<T>` 访问 API（U13，`M-K2-11`）；
+   - [K6 草案](./k6_place_and_evaluation_draft.md)与 [K7 草案](./k7_teardown_continuation_draft.md)已起草，覆盖 U6 / U7 所需部分，待裁定；
+   - [`FiberLocal<T>` 访问 API 草案](./fiberlocal_access_api_draft.md)已起草（U13，`M-K2-11`），待裁定；
    - 执行 32 号 §9 的 V-9 静态语料扫描（检验 `P` 类与 N1、D6-a′ 对规范示例与 `seed_10` 的影响面）；
 2. **A、B 两线第 2 轮独立评审**：
    - 新增的 A15、A16 是否真正关闭了 AX-G-2、AX-G-7，是否引出新冲突；
