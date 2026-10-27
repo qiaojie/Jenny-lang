@@ -1,6 +1,6 @@
 # 存储类别卡片（M-AX-08）：卡片模板、Arena 卡片与 `FiberLocal` 槽卡片
 
-> **状态**：**候选草案**（2026-10-27），对应 [K0 第 3 版](./k0_axiom_system_draft.md) §2“存储类别卡片”与 §11 摩擦点 F-6；未裁定，不改规范与编译器。
+> **状态**：**候选草案**（2026-10-27），承接 [K0 第 4 版](./k0_memory_axioms.md)（公理唯一出处）的各条工作公理；原对应 [K0 第 3 版](./k0_axiom_system_draft.md) §2 与 §11 摩擦点 F-6。不改规范与编译器。
 > **本批范围**：第一批写 Arena 与 `FiberLocal` 槽两张，因为 M-F2-01（分配走只读借用）与 F-5（`FiberLocal` 重入）的约束都要落在卡片上。托管堆卡片与 F-4 白盒写原语封闭清单为第二批（§4、§5）；异步帧卡片为第三批（§8）；其余五类为第四批（§9–§14：句柄、原生堆计数、原生堆独占、栈、静态区、外来内存），九类至此齐全。
 > **上游**：next/04（Arena 全卷）、next/02 §5、§7.2、next/03 §3.2、§12、[存储域梳理](./storage_domain_review.md)、[K2 §12 异步帧卡片](./k2_async_boundary_draft.md)、[K7 草案](./k7_teardown_continuation_draft.md)、[`FiberLocal` 访问 API 草案](./fiberlocal_access_api_draft.md)。
 > **登记**：M-AX-08（[修改清单](./reverify_fix_change_ledger.md) §2.7）；本稿新发现见 §6。
