@@ -1,6 +1,6 @@
 # U13 / `FiberLocal<T>` 访问 API 论证稿
 
-> **状态**：**候选草案**（2026-10-27），对应 K0 第 3 版 U13 / AX-G-9；未裁定，不改规范与编译器。
+> **状态**：**候选草案**（2026-10-27），对应 K0 第 3 版 U13 / AX-G-9；未裁定，不改规范与编译器。已接入 [K0 第 3 版](./k0_axiom_system_draft.md)（评审后修订，候选），待裁定项汇总于 K0 §10。
 > **目标**：定义创建、读写、初始化、跨 `.await`、析构与类型谓词，使 `FiberLocal` 在 A5、A9、A14、A16 下都有确定语义。
 > **上游**：[K0 第 3 版](./k0_axiom_system_draft.md)、[K4](./k4_opaque_carrier_draft.md)、next/02 §5 / §7.2、next/03 §3.2 / §12。
 > **登记**：沿用 M-K2-11（[修改清单](./reverify_fix_change_ledger.md) §2.7）。
