@@ -253,4 +253,3 @@ FiberLocal 类别卡片建议写为：
 - `WorkStealing` 中仍可使用 `¬DomainBound(T)` 的槽，如 `FiberLocal<i64>`、`FiberLocal<String>`；
 - §5 谓词表不变：键仍 `Send ∧ Sync`；本修正限制的是“在哪种上下文中访问哪种槽”，不是键的可发送性；
 - 落地时同步：next/02 §7.2 `FiberLocal<T>` 行、§2.1 `WorkStealing` 行的推导事实清单，以及存储域 D1“worker 表不跨挂起点”不变式的表述（纤程控制块是帧之外的第二个跨挂起点载体，见 33 号 §5）。
-
