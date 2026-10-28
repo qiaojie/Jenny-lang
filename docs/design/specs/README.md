@@ -22,7 +22,7 @@
 
 修改必须伴随纸面推演复审 + 编译器正反例测试。
 
-> **内存模型公理层**（2026-10-28 落地批次 B1）：基本概念与根公理、工作公理 `A1`–`A16`、规则归属、联合接口表见 [core/00](./core/00_memory_model.md) §10–§12 与附录 D，各类存储的定义语义（存储类别卡片）见 [core/05](./core/05_storage_classes.md)；公理层优先于专卷（core/00 §9.3）。其余拟议修改按[落地批次计划](../../plan/k5_landing_batches_plan.md) B2–B7 写入各卷，落地前现行规范卷仍是实现依据。论证记录见 [`docs/design/memory/`](../memory/README.md)。
+> **内存模型公理层**（2026-10-28 落地批次 B0–B7 完成：B1 写入 core/00、core/05，B2–B6 把规则落到 core/01–04 与 next/00–05，M-S06 暂缓）：基本概念与根公理、工作公理 `A1`–`A16`、规则归属、联合接口表见 [core/00](./core/00_memory_model.md) §10–§12 与附录 D，各类存储的定义语义（存储类别卡片）见 [core/05](./core/05_storage_classes.md)；公理层优先于专卷（core/00 §9.3）。其余拟议修改按[落地批次计划](../../plan/k5_landing_batches_plan.md) B2–B7 写入各卷，落地前现行规范卷仍是实现依据。论证记录见 [`docs/design/memory/`](../memory/README.md)。
 
 | 卷 | 内容 | 成熟度 |
 | :--- | :--- | :--- |
@@ -48,11 +48,11 @@
 | 卷 | 内容 | 成熟度 |
 | :--- | :--- | :--- |
 | [next/00 语法与控制流（文法真值源）](./next/00_syntax_and_control_flow.md) | 关键字表、优先级表、附录 A EBNF（编译器语法表由此生成）、完整语法 | **现行**（单一真值源；vNext 产生式以 `tier` 区分） |
-| [next/01 Traits 与泛型](./next/01_traits_and_generics.md) | trait、关联类型、`dyn` 三态、三位一体泛型编译 | 候选 |
+| [next/01 Traits 与泛型](./next/01_traits_and_generics.md) | trait、关联类型、`dyn` 三态、三位一体泛型编译、谓词封闭表（擦除载体上的类型谓词，§4.3） | 候选 |
 | [next/02 并发与纤程](./next/02_concurrency_and_fiber.md) | Fiber、`fiber.scope`、`SyncContext`、Send / Sync 封闭判定、`shared(mode) T` | 候选 |
 | [next/03 GC 与托管堆](./next/03_gc_and_managed_heap.md) | 非移动 mark-sweep、影子帧根、对象头 `root_rc`、写屏障 | 候选（推演结论“不通过”，见台账） |
-| [next/04 Arena](./next/04_arena.md) | `arena T` 运行期校验胖指针、arena 表、品牌参数、派生借用计数、三步析构序 | 候选（2026-10-25 由草案升级） |
-| [next/05 Handle 与运行期借用](./next/05_handle_and_runtime_borrow.md) | `handle T` 统一句柄表、`HandleError`、`borrow T`、`rcheck` | 候选（2026-10-25 由草案升级） |
+| [next/04 Arena](./next/04_arena.md) | `arena T` 运行期校验胖指针、arena 表、品牌参数、派生借用计数（隐式守卫 KR）、三步析构序 | 候选（2026-10-25 由草案升级） |
+| [next/05 Handle 与运行期借用](./next/05_handle_and_runtime_borrow.md) | `handle T` 统一句柄表、`HandleError`、`borrow T`、`rcheck`、`TreeOnly` 非树宿主禁令 | 候选（2026-10-25 由草案升级） |
 | [next/06 域际边界](./next/06_domain_boundary.md) | 跨域迁移通道、外来内存 `raw T` | 草案 |
 | [next/07 栈动态分配](./next/07_stack_dynamic_alloc.md) | `new stack [n]T { fill: v }`、可扩容帧栈 | 候选（2026-10-25 由草案升级） |
 | [next/08 诊断码注册表](./next/08_diagnostics_registry.md) | 全语言诊断码与 panic 名（`diag-sync` / `diag-check`） | **现行**（单一真值源） |
