@@ -4,11 +4,11 @@
 // 依据：docs/plan/k0_c5_landing_plan.md §5、§8.4。不改编译器、不改规范。
 // 语料围栏的信息串：```jenny k0 <ID> mode=<run|gap|parse> expect=<码,码|->
 //   run   ：现行编译器须给出且只给出 expect 中的码（"-" 表示零诊断）；不符即失败
-//   gap   ：expect 是目标码，现行编译器尚未实现；只报告实际码，命中则提示升为 run
+//   gap   ：expect 是目标码，现行编译器尚未实现；报告实际码，意外码记误报，命中则提示升为 run
 //   parse ：vNext 待验证语料；只报告词法 / 语法 / 门禁 / 语义的实际码，不断言
 //
 // 运行：node tools/k0_axiom_examples.ts [语料.md]
-// 输出：逐条结果表（Markdown）与汇总；有 run 失败时退出码 1。
+// 输出：逐条结果表（Markdown）与汇总；有 run 失败或 gap 误报时退出码 1。
 // ============================================================================
 
 import { readFileSync } from "node:fs";
@@ -91,6 +91,7 @@ let runPass = 0;
 let runFail = 0;
 let gapMissed = 0;
 let gapHit = 0;
+let gapFalse = 0;
 let parseClean = 0;
 const rows: string[] = ["| ID | 模式 | 期望 | 实际 | 结果 |", "| :--- | :-: | :--- | :--- | :--- |"];
 for (const ex of examples) {
@@ -108,11 +109,17 @@ for (const ex of examples) {
       verdict = "❌ 失败";
     }
   } else if (ex.mode === "gap") {
-    // 正例零诊断不构成验证（组件未实现时本来就不报）；只有反例命中才算已实现
-    if (ex.expect.length === 0) {
+    // 正例零诊断不构成验证（组件未实现时本来就不报）；只有反例命中才算已实现。
+    // 缺失码与意外码分开查：意外码即现行误报，不能被“漏报”掩盖
+    const unexpected = actual.filter((c) => !ex.expect.includes(c));
+    const missing = ex.expect.filter((c) => !actual.includes(c));
+    if (unexpected.length > 0) {
+      gapFalse += 1;
+      verdict = `⚠️ 现行误报（意外码 ${unexpected.join(", ")}）`;
+    } else if (ex.expect.length === 0) {
       gapMissed += 1;
-      verdict = actual.length === 0 ? "◐ 零诊断（组件未实现，不构成验证）" : "⚠️ 现行误报";
-    } else if (sameSet(actual, ex.expect)) {
+      verdict = "◐ 零诊断（组件未实现，不构成验证）";
+    } else if (missing.length === 0) {
       gapHit += 1;
       verdict = "⚠️ 已命中，可升为 run";
     } else {
@@ -131,7 +138,7 @@ console.log(rows.join("\n"));
 const nParse = examples.filter((e) => e.mode === "parse").length;
 console.log(
   `\n共 ${examples.length} 条：run ${runPass}/${runPass + runFail} 通过；` +
-    `gap ${gapMissed + gapHit} 条（待组件 ${gapMissed}，已命中 ${gapHit}）；` +
+    `gap ${gapMissed + gapHit + gapFalse} 条（待组件 ${gapMissed}，已命中 ${gapHit}，误报 ${gapFalse}）；` +
     `parse ${nParse} 条（解析通过 ${parseClean}）。`,
 );
-process.exit(runFail > 0 ? 1 : 0);
+process.exit(runFail > 0 || gapFalse > 0 ? 1 : 0);

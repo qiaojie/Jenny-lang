@@ -99,7 +99,7 @@ fn bad(own p: heap Node, n: i64) {
 
 ### A2　完整性
 
-依据：A2；core/02 §3.1 第 7 条、§3.2。
+依据：A2；core/02 §3.1 第 7 条、§3.2；原生堆：独占卡片第 3 行（`new heap` 构造事务）、第 14 行（φ-Join 与故障展开续点）；栈卡片第 3、14 行。
 
 ```jenny k0 A2-P1 mode=run expect=-
 fn grow(own s: String) -> String {
@@ -260,7 +260,7 @@ fn bad(own v: Vec<Elem>, own e: Elem) {
 
 ### A8　空间安全
 
-依据：A8；core/01 §2、core/04 §5.3。
+依据：A8；core/01 §2、core/04 §5.3。卡片：不适用——卡片模板没有承接 A8 的行（K0 A8 无“承接”项），下标与偏移的检查不随存储类别变化。
 
 ```jenny k0 A8-P1 mode=gap expect=-
 pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
@@ -371,11 +371,57 @@ fn first(own s: String) -> str {
 
 按值入帧的 `own` 形参不作返回视图源（D-1′、N1）。期望 `E0207`。◐ 待 C3。
 
-> 两层摘要（`FlowImpl`）的告警 D-4 待登记后补正反例；承担组件 K-1（M2 / C3 后续切片）。
+以下四条属两层摘要（M-K1-06，K1 §5、§7），承担组件 K-1（M2 / C3 后续切片）。
+
+```jenny k0 A4-P2 mode=gap expect=-
+fn pick(a: str, b: str) -> str {
+  return a
+}
+fn make_temp() -> String {
+  return String.from_str("t")
+}
+fn good(x: str) -> i64 {
+  val r: str = pick(x, make_temp().as_str())
+  return r.len
+}
+```
+
+直接调用按被调方的 `FlowImpl` 计算来源：`FlowImpl(pick) = {a}`，`Origin(r) = {x}`，语句级临时值不进入 `r` 的来源。期望零诊断（core/03 反例 1 的多源保守误拒由 K-1 收回）。◐ 待 M2（K-1）。
+
+```jenny k0 A4-N3 mode=gap expect=E0207
+fn make_temp() -> String {
+  return String.from_str("t")
+}
+fn bad(x: str, f: fn(str, str) -> str) -> i64 {
+  val r: str = f(x, make_temp().as_str())
+  return r.len
+}
+```
+
+经函数值调用没有唯一目标，按 `FlowContract` 取两个形参的并集，`Origin(r) ∋ Temp_stmt`，视图活过语句（core/03 §3.4）。期望 `E0207`，诊断注明“此处使用签名契约”（K1 §5.4）。◐ 待 M2（K-1）。
+
+```jenny k0 A4-P3 mode=gap expect=-
+pub fn pick(a: str, b: str) -> str {
+  return a
+}
+```
+
+上游第 1 版：基线构建产出 `FlowImpl(pick) = {a}`，无摘要差分。期望零诊断。
+
+```jenny k0 A4-N4 mode=gap expect=D-4
+pub fn pick(a: str, b: str) -> str {
+  if a.len > 0 {
+    return a
+  }
+  return b
+}
+```
+
+上游第 2 版：与 A4-P3 的产物比较，`FlowImpl(pick)` 由 `{a}` 扩大为 `{a, b}`，摘要差分报告“可能影响下游”（K1 §7 第 8 条）。A4-P2 那样的下游调用随之按新摘要重推并改判 `E0207`，失效由缓存依赖键保证，D-4 只是提示。期望 D-4（`W` 级，待登记）。这是构建级用例：须先构建 A4-P3、再构建本条并比对产物，单文件实跑不能验证；K-1 的构建测试承接。◐ 待登记 + M2（K-1）。
 
 ### A6　寿命
 
-依据：A6；core/03 §3.1、§3.4、§3.5；core/02 §3.4。
+依据：A6；core/03 §3.1、§3.4、§3.5；core/02 §3.4；原生堆：独占卡片第 11 行（视图不驻堆，`E0203`）、第 13 行（`IsView` 类型禁 `drop` 钩子）；栈卡片第 11 行（视图受 A6 约束，栈闭包受 `E0205` 约束）。
 
 ```jenny k0 A6-P1 mode=gap expect=-
 fn make_inc() -> fn(i64) -> i64 {
@@ -422,6 +468,79 @@ impl Header {
 ## 4. 第三批：扩展层与边界层，待 M5 / M6
 
 素材取自已裁定方案中的推演场景：[H1](../../memory/draft/h1_async_mut_inplace_proposal.md) S1–S15、[33 号](./33_card1_fiberlocal_workstealing_dry_run.md)、[34 号](./34_k0v4_rev1_directed_reverify.md)、[K6](../../memory/draft/k6_place_and_evaluation_draft.md) §6、[K7](../../memory/draft/k7_teardown_continuation_draft.md) §9、[访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7。语法按现行 next/ 各卷书写，表达式位置不写类型实参（next/00 G5，见 §6.3 F-1）；arena 分配按 M-F2-01 写 `new arena(a)`（见 F-2）。`mode=parse` 只检查可解析性，运行期结果写在说明里。
+
+### A3　借用状态（`async mut` 原地借用与出借帧固定）
+
+依据：A3；异步帧卡片第 2、3、5 行；[H1](../../memory/draft/h1_async_mut_inplace_proposal.md) R1、R2 与 S1、S11、S15。记号同 H1：调用方 `C`，被调方 `mutate`。
+
+```jenny k0 A3-N8 mode=parse expect=E0106
+async fn mutate(mut v: String) -> void ! AnyError {
+  return
+}
+async fn bad() -> void ! AnyError {
+  var v: String = String.from_str("x")
+  val fut = mutate(mut v)
+  print(v.len)
+  fut.await?
+  return
+}
+```
+
+H1 S1：借用区间从打包入帧起，到 `fut` 被消费为止；区间内调用方读 `v` 命中 `MutBorrowed`。期望 `E0106`（只读命中变体）。◐ 待 M6（K-3）。
+
+```jenny k0 A3-N9 mode=parse expect=E0106
+async fn mutate(mut v: String) -> void ! AnyError {
+  return
+}
+async fn drive(own f: Fiber<void ! AnyError>) -> void ! AnyError {
+  f.await?
+  return
+}
+async fn bad() -> void ! AnyError {
+  var v: String = String.from_str("x")
+  val fut = mutate(mut v)
+  val d = drive(own fut)
+  v = String.from_str("y")
+  d.await?
+  return
+}
+```
+
+H1 S11：冷 `Fiber` 经 `own` 移交给 `drive`，持有借用的是新持有者 `d`，区间延续到 `d` 被消费为止；移交不解除独占。期望 `E0106`。◐ 待 M6（K-3）。
+
+```jenny k0 A3-P3 mode=parse expect=-
+async fn mutate(mut v: String) -> void ! AnyError {
+  return
+}
+async fn other() -> void ! AnyError {
+  return
+}
+async fn good() -> void ! AnyError {
+  var v: String = String.from_str("x")
+  val fut = mutate(mut v)
+  other().await?
+  fut.await?
+  print(v.len)
+  return
+}
+```
+
+H1 S15 + R2：冷帧期间 `C` 在 `other().await` 挂起，`C` 帧因出借 `v` 已固定；`fut` 消费后区间结束，`v` 恢复可用。期望零诊断；运行级断言：打包到 `fut.await` 完成之间 `C` 帧固定计数大于 0、帧未搬移，之后计数归零。◐ 待 M6（K-3）。
+
+```jenny k0 A3-P4 mode=parse expect=-
+async fn mutate(mut v: String) -> void ! AnyError {
+  v = String.from_str("new")
+  return
+}
+async fn good() -> void ! AnyError {
+  var v: String = String.from_str("old")
+  mutate(mut v).await?
+  print(v.len)
+  return
+}
+```
+
+R1：被调方直接覆写调用方位置（覆写三步），没有复制入帧与写回；`v` 只析构一次。期望零诊断；运行级断言：旧值析构 1 次，返回后 `v` 为新值。◐ 待 M6（K-3）。
 
 ### A7　地址稳定
 
@@ -488,15 +607,13 @@ fn bad(d: gc Doc) -> i64 {
 
 ```jenny k0 A9-P1 mode=parse expect=-
 struct Session { user_id: i64 }
-fn coherence(v: Vec<Session>, i: i64) -> void {
-  rcheck(v) {
-    val g: borrow Session = v[i]
-    print(g.user_id)
-  }
+fn read_id(h: handle Session) -> i64 ! HandleError {
+  val g: borrow Session = h.get()?
+  return g.user_id
 }
 ```
 
-动态下标处静态知识缺席，`rcheck` 围栏显式申请运行期见证；围栏出口 guard 级联析构。期望零诊断；冲突时 `RUNTIME_BORROW_VIOLATION`。◐ 待 M5（K-4 + K-6）。
+`handle Session` → 对象是共享边（句柄可复制），借用路径是共享路径；见证是表项读锁（句柄卡片第 6 行），持有者 `g` 位于栈上。期望零诊断；运行级断言：`g` 存活期间同一表项上的 `get_mut()` 得 `HandleError.Borrowed`，`g` 析构后计数归零。◐ 待 M5（K-4 + K-6）。
 
 ```jenny k0 A9-N2 mode=parse expect=D-2
 static COUNTER: FiberLocal<i64> =
@@ -562,7 +679,7 @@ fn all_exits(h: handle Session, flag: bool) -> i64 ! DbError {
 }
 ```
 
-guard 由 σ 跟踪的局部持有，每个出口恰好解锁一次，`own` 易主后解锁义务随 `g2`。期望零诊断；运行级断言各出口后表项计数为 0。◐ 待 M5（K-2 + K-6）。
+guard 由 σ 跟踪的局部持有，每个出口恰好解锁一次，`own` 易主后解锁义务随 `g2`。期望零诊断；运行级断言：`catch` 返回、`flag` 分支返回、`own` 易主后返回三个出口上表项计数均为 0。承担：C2 σ 自动机给出 guard 的析构点（`return`、`?`、`raise`、分支汇合、`own` 易主，同 NeedsDrop 局部）；K-4 在这些析构点织入解锁；K-6 维护表项计数。◐ 待 M5（C2 + K-4 + K-6）。
 
 ```jenny k0 A10-N1 mode=parse expect=E0335
 struct Session { user_id: i64 }
@@ -694,7 +811,25 @@ async fn caller() -> void ! AnyError {
 
 H1 S7：`caller` 在 `.await fut` 处被取消时，按 (a′) 先等 `mutate` 终止，固定计数减一，再按 LIFO 析构 `v` 一次。期望静态零诊断；运行级断言取消路径上 `v` 析构 1 次、`mutate` 局部先于 `caller` 局部析构。◐ 待 M6（K-3）+ M5（K-6）。
 
-> K7 §9 验证清单第 3–10 条（各步注入首次故障、二次故障得 `FAULT_DURING_TEARDOWN`、第 2.3 步钩子访问得 `Invalid`、`FiberLocal` 后项钩子访问先项得 `DOMAIN_SEALED_ACCESS`）是运行时故障注入用例，不以源码片段表达，由 K-6 的运行时测试承接；本条目登记为 A13-R1 至 A13-R8，见 §5。
+#### A13-R：运行时故障注入用例
+
+以下用例不以源码片段表达，由 K-6 的运行时测试（M5）与 K-3 的异步降级测试（M6）承接。来源为 [K7](../../memory/draft/k7_teardown_continuation_draft.md) §9 第 3–10 条与[访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7 第 8 条；“步”指 K7 §4 的域结束七步。K7 §9 第 1、2 条针对冷帧 / 已启动帧的写回，写回已被 M-H1-01 取消，改由 A3-P4（覆写三步）与 A13-P1（取消次序）承接，不再列为注入用例。K7 §9 第 3 条按步拆成 R1–R5。
+
+| ID | 注入阶段 / 工作项 | 注入方式 | 期望结果 | 公理与卡片行 | 承担 | 里程碑 | 状态 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :-: | :--- |
+| A13-R1 | 第 1 步：纤程帧局部、`FiberLocal` 项 | 在某个帧局部的 `drop` 钩子中报一次可恢复故障 | 当前帧完成剩余局部析构，其他纤程与后续 `FiberLocal` 项不跳过；子纤程先于父帧析构局部 | A13；异步帧卡片第 14 行、`FiberLocal` 槽卡片第 14 行 | K-3、K-6 | M6 | ◐ 待 M6 |
+| A13-R2 | 第 2.1 步：句柄表，逐表项 | 在某个载荷字段的 `drop` 钩子中报一次可恢复故障 | 当前对象完成，继续剩余表项；表最终为 `Drained` | A13、A11；句柄卡片第 14 行 | K-6 | M5 | ◐ 待 M5 |
+| A13-R3 | 第 2.2 步：封闭前追踪 | 在白对象拆边或析构时报一次可恢复故障 | 本轮追踪按 K7 §5 完成，标志复位后进入后续步骤 | A13、A16；托管堆卡片第 14 行 | K-6 | M5 | ◐ 待 M5 |
+| A13-R4 | 第 2.3 步：`@tls static` 逐项 | 在某项字段的 `drop` 钩子中报一次可恢复故障 | 按初始化逆序继续剩余项；各项先 sealed 再析构，未初始化项不再懒初始化 | A13；静态区卡片 §13.1 第 14 行 | K-6、K-7 | M6 | ◐ 待 M6 |
+| A13-R5 | 第 5 步：最终清扫 | 在逐边或逐对象处理时报一次可恢复故障 | 按 K7 §5 续做；W 全部 `DEAD` 或明确保留 | A13、A16；托管堆卡片第 14 行 | K-6 | M5 | ◐ 待 M5 |
+| A13-R6 | 任一清理钩子 | 首次故障后在后续钩子中再报一次可恢复故障 | `FAULT_DURING_TEARDOWN`（致命）；已完成项不重做，不宣称全量回收，被保留的值按生命期未结束处理 | A13；各卡片第 14、15 行 | K-6 | M5 | ◐ 待 M5 |
+| A13-R7 | 第 2.1 步：每个表项状态 | 在表项各状态（未处理 / 析构中 / 已释放）分别注入故障 | 无二次 `gen++`、无二次析构；工作集单调 | A11、A13；句柄卡片第 4、14 行 | K-6 | M5 | ◐ 待 M5 |
+| A13-R8 | 第 2.3 步：`@tls` 钩子内的句柄操作 | 钩子调用 `get` / `get_mut` / `invalidate` | 均得 `HandleError.Invalid`，不访问已释放的表头 | A11、A13；句柄卡片第 9、14 行 | K-6、K-7 | M6 | ◐ 待 M6 |
+| A13-R9 | 第 4、5 步：后备追踪拆边 | 对每条边、每个字段在拆除中途做结构检查 | 已清的边不重复 `release`；拆边一半的对象不可观察 | A16、A13；托管堆卡片第 10、14 行 | K-5、K-6 | M5 | ◐ 待 M5 |
+| A13-R10 | 第 5 步结束 | 检查全部存活对象 | `MARKED == 0`，`in_finalizer` 已恢复，W 均为 `DEAD` | A13；托管堆卡片第 14 行 | K-6 | M5 | ◐ 待 M5 |
+| A13-R11 | 第 6、7 步 | 有 / 无防御保留表各走一遍 | 无保留时释放；有保留时报诊断，且元数据仍有效 | A11、A13；句柄、Arena 卡片第 5、9 行 | K-6 | M5 | ◐ 待 M5 |
+| A13-R12 | 正常结束转故障拆除 | 在正常域结束的第 1 步之后注入故障 | 保留当前三层游标；不重新取消已终止的纤程，不重新析构已完成的 `FiberLocal` / `@tls` 项 | A13；异步帧、`FiberLocal` 槽、静态区卡片第 14 行 | K-3、K-6 | M6 | ◐ 待 M6 |
+| A13-R13 | 第 1 步：`FiberLocal` 逆初始化析构 | 后析构项的 `drop` 钩子访问先析构的项 | `DOMAIN_SEALED_ACCESS`；不访问已析构的值 | A13；`FiberLocal` 槽卡片第 14 行 | K-6、K-7 | M6 | ◐ 待 M6 |
 
 ### A14　域隔离
 
@@ -761,7 +896,7 @@ fn start(pool: WorkPool) -> void ! TaskError {
 | 情形 | 语料 |
 | :--- | :--- |
 | 编译期可判即拒 | A11-N1、A15-N1（`E0322`）、A9-N2（D-2，同键重入可判） |
-| 静态知识缺席才交给运行期 | A9-P1（`rcheck` 动态下标）、A9-N3（间接调用，入口检查） |
+| 静态知识缺席才交给运行期 | A15-P1（`rcheck` 动态下标）、A9-N3（间接调用，入口检查） |
 | 运行期检出先于访问 | A11-P1（`ArenaError.Invalid`）、A11-N2（`HandleError.Invalid`）、A8-P2（`INDEX_OUT_OF_BOUNDS`） |
 
 ```jenny k0 A15-N1 mode=parse expect=E0322
@@ -775,6 +910,18 @@ fn leak() -> arena Node {
 ```
 
 `drop a` 之后返回必然失效的引用：可判，不得降级为运行期检出。期望 `E0322`。◐ 待 M5（K-4）。
+
+```jenny k0 A15-P1 mode=parse expect=-
+struct Session { user_id: i64 }
+fn coherence(v: Vec<Session>, i: i64) -> void {
+  rcheck(v) {
+    val g: borrow Session = v[i]
+    print(g.user_id)
+  }
+}
+```
+
+`v` 经全所有权路径到达，不属 A9 的共享路径；动态下标使区间内的元素身份静态不可判，`rcheck` 围栏显式申请运行期借用，围栏出口 guard 级联析构（next/05）。期望零诊断；冲突时 `RUNTIME_BORROW_VIOLATION`。◐ 待 M5（K-4 + K-6）。
 
 ### A16　强共享边守恒
 
@@ -819,29 +966,42 @@ fn many(n: gc Node) -> void {
 | :--- | :-: | :-: | :-: | :--- | :--- | :--- |
 | A1 | 1 | 2 | 3 | `E0201`、`E0211` | ✅ 实跑 5/5 | C2 |
 | A2 | 1 | 3 | 1 | `E0214`；构造事务（运行级） | ✅ 实跑 3/3；A2-P3 ◐ 待 C3 后端 | C2 + C3 后端 |
-| A3 | 1、2 | 2 | 7 | `E0106`、`E0201` | ✅ 实跑 3/3；同根进入序与 K6 共 6 条 ◐ 待 C3 | C2 + C3 |
-| A4 | 2 | 1 | 2 | `E0207`；D-4（待登记） | ◐ 待 C3；`FlowImpl` 待 K-1 | C3 + K-1（M2） |
+| A3 | 1、2、3 | 4 | 9 | `E0106`、`E0201` | ✅ 实跑 3/3；同根进入序与 K6 共 6 条 ◐ 待 C3；`async mut` 4 条 ◐ 待 M6 | C2 + C3；K-3（M6） |
+| A4 | 2 | 3 | 4 | `E0207`；D-4（待登记） | ◐ 待 C3；`FlowImpl` 4 条待 K-1 | C3 + K-1（M2） |
 | A5 | 1 | 1 | 2 | `E0202` | ◐ 待 C3 | C3 |
 | A6 | 2 | 1 | 3 | `E0203`、`E0205`；D-1 | ◐ 待 C3；D-1 待登记 | C3 + K-2（M5） |
 | A7 | 3 | 1 | 2 | `E0712`；D-7 | ◐ 待 M6 | K-3（M6） |
 | A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ◐ 待 C4 / C3 后端 | C4 BoundsProver + C3 后端 |
 | A9 | 3 | 2 | 3 | `E0215`；D-2；`RUNTIME_BORROW_VIOLATION` | ◐ 待 M5 / M6 | K-4、K-6（M5）；K-7（M6） |
-| A10 | 3 | 1 | 1 | `E0335`（D-6 改名） | ◐ 待 M5 | K-2、K-6（M5） |
+| A10 | 3 | 1 | 1 | `E0335`（D-6 改名） | ◐ 待 M5 | C2（σ 析构点）；K-2、K-4、K-6（M5） |
 | A11 | 3 | 1 | 2 | `E0322`；`ArenaError.Invalid`；`HandleError.Invalid` | ◐ 待 M5 | K-4、K-6（M5） |
 | A12 | 3 | 1 | 2 | `E0327`、`E0224` | ◐ 待 M5 / M6 | K-2（M5）；K-3（M6） |
-| A13 | 3 | 1 | 1 + R8 | `E0222`；`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS` | ◐ 待 M6 / M5 | K-3（M6）；K-6（M5） |
+| A13 | 3 | 1 | 1 + R13 | `E0222`；`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS` | ◐ 待 M6 / M5 | K-3（M6）；K-6（M5） |
 | A14 | 3 | 1 | 3 | `E0704`、`E0713`；D-9 | ◐ 待 M6 | K-7（M6） |
-| A15 | 3 | 由各码体现 | 1 | `E0322` 等 | ◐ 待 M5 | K-4（M5）；元规则由全部检查器分工体现 |
+| A15 | 3 | 1 | 1 | `E0322`；`RUNTIME_BORROW_VIOLATION` 等 | ◐ 待 M5 | K-4、K-6（M5）；元规则由全部检查器分工体现 |
 | A16 | 3 | 1 | 1 | D-8（`REFCOUNT_OVERFLOW`） | ◐ 待 M5 | K-5、K-6（M5） |
 | Ω 层 | — | 不适用 | 不适用 | 元规则，由各码体现 | — | — |
 
-A13-R1 至 A13-R8 对应 K7 §9 验证清单第 3–10 条，由 K-6 的运行时故障注入测试承接。
+A13-R1 至 A13-R13 见 §4 A13-R 表。
 
-每条工作公理均有至少一条正例与一条反例（A15 的正向情形由 A9-P1、A11-P1 体现）。
+每条工作公理均有至少一条正例与一条反例。
+
+### 5.1 按里程碑的语料归属
+
+编译器重构计划 §8.1 的准出按本表的 ID 判定；一条语料只归一个里程碑（运行级断言需要的组件跨里程碑时，归后完成的那个）。
+
+| 里程碑 | 语料 |
+| :--- | :--- |
+| M1 / C2（已准出） | A1-P1、A1-P2、A1-N1、A1-N2、A1-N3、A2-P1、A2-P2、A2-N1、A3-P1、A3-N1、A3-N2 |
+| M2 / C3 | A3-P2、A3-N3、A3-N4、A3-N5、A3-N6、A3-N7、A4-P1、A4-N1、A4-N2、A5-P1、A5-N1、A5-N2、A6-P1、A6-N1、A6-N2；C3 后端运行级：A2-P3、A8-P2 |
+| M2 / K-1 | A4-P2、A4-N3、A4-P3、A4-N4 |
+| M3 / C4 | A8-P1、A8-N1 |
+| M5 | A6-N3、A9-N1、A9-P1、A10-P1、A10-N1、A11-N1、A11-P1、A11-N2、A12-N1、A15-N1、A15-P1、A16-P1、A16-N1；A13-R2、A13-R3、A13-R5、A13-R6、A13-R7、A13-R9、A13-R10、A13-R11 |
+| M6 | A3-N8、A3-N9、A3-P3、A3-P4、A7-N1、A7-N2、A7-P1、A9-N2、A9-P2、A9-N3、A12-N2、A12-P1、A13-N1、A13-P1、A14-N1、A14-N2、A14-N3、A14-P1；A13-R1、A13-R4、A13-R8、A13-R12、A13-R13 |
 
 ## 6. 实跑记录
 
-由 `node compiler/tools/k0_axiom_examples.ts` 生成（2026-10-28，`develop` 基于 `22954bc`，Node v24）。
+由 `node compiler/tools/k0_axiom_examples.ts` 生成（2026-10-28，`develop` 基于 `dc6ccef`，复验处置后重跑，Node v24）。
 
 ### 6.1 逐条结果
 
@@ -874,10 +1034,18 @@ A13-R1 至 A13-R8 对应 K7 §9 验证清单第 3–10 条，由 K-6 的运行�
 | A4-P1 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
 | A4-N1 | gap | E0207 | - | ◐ 漏报（组件未实现） |
 | A4-N2 | gap | E0207 | - | ◐ 漏报（组件未实现） |
+| A4-P2 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
+| A4-N3 | gap | E0207 | - | ◐ 漏报（组件未实现） |
+| A4-P3 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
+| A4-N4 | gap | D-4 | - | ◐ 漏报（组件未实现） |
 | A6-P1 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
 | A6-N1 | gap | E0203 | - | ◐ 漏报（组件未实现） |
 | A6-N2 | gap | E0205 | - | ◐ 漏报（组件未实现） |
 | A6-N3 | gap | D-1 | - | ◐ 漏报（组件未实现） |
+| A3-N8 | parse | E0106 | E0109 | 解析通过（门禁 E0109） |
+| A3-N9 | parse | E0106 | E0109 | 解析通过（门禁 E0109） |
+| A3-P3 | parse | - | E0109 | 解析通过（门禁 E0109） |
+| A3-P4 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A7-N1 | parse | E0712 | E0109 | 解析通过（门禁 E0109） |
 | A7-N2 | parse | E0712 | E0109 | 解析通过（门禁 E0109） |
 | A7-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
@@ -901,16 +1069,17 @@ A13-R1 至 A13-R8 对应 K7 §9 验证清单第 3–10 条，由 K-6 的运行�
 | A14-N3 | parse | E0704 | E0109 | 解析通过（门禁 E0109） |
 | A14-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A15-N1 | parse | E0322 | E0105 | 解析诊断：E0105 |
+| A15-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A16-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A16-N1 | parse | D-8 | E0109 | 解析通过（门禁 E0109） |
 
 ### 6.2 汇总
 
-共 56 条：run 11/11 通过；gap 20 条（待组件 20，已命中 0）；parse 25 条（解析通过 22）。
+共 65 条：run 11/11 通过；gap 24 条（待组件 24，已命中 0，误报 0）；parse 30 条（解析通过 27）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
 
 - **第一批 `run`**：11/11 通过（A1 5 条、A2 3 条、A3 3 条），即核心层现行检查器（C2）承担的部分。
-- **`gap`**：20 条全部“待组件”，没有误报，也没有意外命中。13 条反例全部漏报，与 §5 的承担组件排期一致（C3 视图与借用、C4 BoundsProver、C3 后端运行级用例）。
-- **`parse`**：25 条中 22 条可解析，其中 20 条被 `E0109` 门禁按 deferred 特性拦截，符合预期；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（`FiberLocal` 回归时须补门禁或语义，记入 K-7 输入）。另有 3 条（A11-N1、A12-N1、A15-N1）报 `E0105`，原因都是解析器仍要求 `new arena(mut a)`：M-F2-01 改为只读借用的裁定尚未落地文法，K5 后随 next/00、next/04 同批切换，届时这 3 条应转为“解析通过（门禁 E0109）”。
+- **`gap`**：24 条全部“待组件”。脚本分别检查缺失码与意外码，误报 0，也没有意外命中。其中 15 条反例全部漏报，与 §5.1 的里程碑归属一致（C3 视图与借用、K-1、C4 BoundsProver）；9 条正例零诊断，不构成验证。A4-N4 是构建级用例（两次构建比对摘要），单文件实跑只能记“漏报”。
+- **`parse`**：30 条中 27 条可解析，其中 25 条被 `E0109` 门禁按 deferred 特性拦截，符合预期；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。另有 3 条（A11-N1、A12-N1、A15-N1）报 `E0105`，原因都是解析器仍要求 `new arena(mut a)`：M-F2-01 改为只读借用的裁定尚未落地文法，K5 后随 next/00、next/04 同批切换，届时这 3 条应转为“解析通过（门禁 E0109）”。
 
 ### 6.3 编写中发现的问题
 
@@ -918,3 +1087,4 @@ A13-R1 至 A13-R8 对应 K7 §9 验证清单第 3–10 条，由 K-6 的运行�
 | :-: | :--- | :--- |
 | F-1 | [访问 API 草案](../../memory/draft/fiberlocal_access_api_draft.md) §2 与 33 号 S1 写 `FiberLocal<RequestContext>.define(...)`，即表达式位置的类型实参，违反 next/00 G5（`Vec<i64>.new()` 不合法，类型由声明处标注给出）；现行解析器把 `<` 读作小于号，报 `E0105` | 本语料按 G5 改写为 `static K: FiberLocal<T> = FiberLocal.define(...)`；草案与 33 号是论证存档，不回改；K5 后落地 `FiberLocal` / `ThreadLocal` API 时按 G5 书写，登记在 C5 计划 §9 |
 | F-2 | 解析器对 `new arena(a)` 报 `E0105`（“arena 参数须写 `mut`”），与 M-F2-01 已裁定的只读借用分配不符 | 属已知的“裁定未落地”，K5 后同批切换文法与诊断文案，见 §6.2；本语料保留新写法 |
+| F-3 | `static` 配 `FiberLocal<i64>` 不含 deferred 构造，现行编译器不门禁（A9-N2、A9-P2 零诊断） | 列为 K-7 的输入；是否现在补门禁（需改编译器）由用户裁定，见 C5 计划 §9.3 |
