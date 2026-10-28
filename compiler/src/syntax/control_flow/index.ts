@@ -132,7 +132,7 @@ export const feature: SyntaxFeature = {
       const label = p.expectIdent("循环标签名");
       if (p.at("for")) return parseFor(p, label.value, colon.span);
       if (p.at("while")) return parseWhile(p, label.value, colon.span);
-      p.error(`标签 \`:${label.value}\` 后期望 \`for\` 或 \`while\``, p.peek().span);
+      return p.error(`标签 \`:${label.value}\` 后期望 \`for\` 或 \`while\``, p.peek().span);
     },
   },
   corpusDir: "tests/parser/corpus",

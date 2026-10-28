@@ -66,6 +66,13 @@ function seed(): Run {
   return { ok: bad.length === 0, summary: `${files.length - bad.length} / ${files.length} 退出码 0${bad.length > 0 ? `；失败：${bad.join(", ")}` : ""}` };
 }
 
+/** tsc 成功时无输出，摘要自拟 */
+function typecheck(): Run {
+  const r = node(["node_modules/typescript/bin/tsc", "-p", "."]);
+  const n = (r.out.match(/error TS\d+/g) ?? []).length;
+  return { ok: r.code === 0, summary: r.code === 0 ? "tsc 0 错误" : `tsc ${n} 个错误：${lastLine(r.out)}` };
+}
+
 function audit(): Run {
   const r = node(["tools/spec_audit.ts"]);
   const n = r.out.split(/\r?\n/).filter((l) => l.startsWith("- ")).length;
@@ -92,6 +99,7 @@ const items: readonly [string, string, () => Run][] = [
   ["E16", "规范语料", () => simple(["tools/spec_corpus.ts", "--strict"])],
   ["E17", "M2 准出门禁", () => simple(["tests/sema/m2_gate.ts"])],
   ["E18", "参考执行运行时", () => simple(["tests/runtime/jrt_tests.ts"])],
+  ["E19", "类型检查", typecheck],
 ];
 
 // ---------------------------------------------------------------------------

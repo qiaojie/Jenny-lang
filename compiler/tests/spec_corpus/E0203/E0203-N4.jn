@@ -1,0 +1,9 @@
+// case: E0203-N4
+// spec: core/03 §3.3a 第 1 条（下标位置的 mut 去向）
+// expect: E0203
+// mode: run
+// milestone: M2
+
+fn bad(mut a: [2]str, own s: String) {
+  a[0] = s.as_str()
+}

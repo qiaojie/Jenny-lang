@@ -9,6 +9,11 @@
   },
   "scripts": {
     "jenny": "node src/jenny.ts",
-    "test": "node tests/grammar/run_tests.ts"
+    "test": "node tests/grammar/run_tests.ts",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.2"
   }
 }

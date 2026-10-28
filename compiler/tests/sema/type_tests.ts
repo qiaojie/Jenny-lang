@@ -99,7 +99,7 @@ function bindTypes(model: DesugarResult, fnName: string): Map<string, CoreType |
       }
     }
   };
-  walk(fn.body.stmts);
+  walk(fn.body.kind === "block" ? fn.body.stmts : [fn.body]);
   return out;
 }
 
@@ -119,7 +119,7 @@ function bindsOf(model: DesugarResult, fnName: string): Extract<CoreStmt, { kind
       }
     }
   };
-  walk(fn.body.stmts);
+  walk(fn.body.kind === "block" ? fn.body.stmts : [fn.body]);
   return out;
 }
 

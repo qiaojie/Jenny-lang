@@ -1,0 +1,9 @@
+// case: E0203-P3
+// spec: core/03 §3.3a 第 1 条
+// expect: -
+// mode: run
+// milestone: M2
+
+fn good(mut a: [2]str, t: str) {
+  a[0] = t
+}

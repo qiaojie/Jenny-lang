@@ -339,7 +339,9 @@ class Checker {
     this.legalRet = legalRet;
     this.stack = [bindings];
     this.checkStmt(fn.body);
-    if (this.flow !== "return") this.dropFrame(0);
+    // checkStmt 经 this 改写 flow；TS 不跟踪方法副作用，显式取当前值
+    const endFlow: Flow = this.flow as Flow;
+    if (endFlow !== "return") this.dropFrame(0);
     const key = fn.owner !== null ? `${fn.owner}.${fn.name}` : fn.name;
     this.impls.set(key, this.curImpl);
     this.stack = [];
@@ -684,7 +686,7 @@ class Checker {
   private absorbAssign(b: Binding, st: Extract<CoreStmt, { kind: "assign" }>): void {
     const destTy =
       st.fields.length > 0 ? this.placeType(b, st.fields)
-      : st.indexed ? elemType(this.model, b.ty)
+      : st.indexed ? (b.ty !== null ? elemType(b.ty) : null)
       : b.ty;
     if (!this.isViewTy(destTy)) return;
     const { org, via } = this.viewOriginTracked(st.value);
@@ -1165,15 +1167,16 @@ class Checker {
     if (sig === null) {
       closureTy = this.inferType(call.callee);
       if (closureTy !== null && closureTy.kind === "closure") {
+        const ct = closureTy;
         sig = {
           typeParams: [],
-          params: closureTy.params.map((ty, i) => ({
+          params: ct.params.map((ty, i) => ({
             name: `p${i}`,
             isSelf: false,
-            mode: closureTy.modes[i] ?? null,
+            mode: ct.modes[i] ?? null,
             ty,
           })),
-          ret: closureTy.ret,
+          ret: ct.ret,
         };
       }
     }
