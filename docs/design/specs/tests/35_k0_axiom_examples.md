@@ -673,7 +673,7 @@ fn start(g: gc Obj) -> Fiber<i64 ! AnyError> {
 }
 ```
 
-K5 J5（M-K5-05，提案中）：经 `gc` 路径的借用实参在 `FrameBorrows` 中贡献调用方的见证锚定根 `{w}`（局部令牌），`Fiber` 不能离开调用所在的块。期望 `E0207`。◐ 待裁定 + M6（K-3）。
+K5 J5（M-K5-05，已裁定）：经 `gc` 路径的借用实参在 `FrameBorrows` 中贡献调用方的见证锚定根 `{w}`（局部令牌），`Fiber` 不能离开调用所在的块。期望 `E0207`。◐ 待 M6（K-3）。
 
 ```jenny k0 A9-N5 mode=parse expect=E0203
 struct Item { n: i64 }
@@ -690,7 +690,7 @@ async fn bad(g: gc Obj) -> i64 ! AnyError {
 }
 ```
 
-`w` 的作用域是内层块，`slot` 更长寿（K5 计划 §10.2 变体）。期望 `E0203`。◐ 待裁定 + M6（K-3）。
+`w` 的作用域是内层块，`slot` 更长寿（K5 计划 §10.2 变体）。期望 `E0203`。◐ 待 M6（K-3）。
 
 ```jenny k0 A9-P3 mode=parse expect=-
 struct Item { n: i64 }
@@ -708,7 +708,7 @@ async fn good(g: gc Obj) -> i64 ! AnyError {
 }
 ```
 
-同块内稍后 `.await`：`w` 的 KB 登记覆盖整个区间，期间其他别名写 `items` 得 `RUNTIME_BORROW_VIOLATION`。期望零诊断。◐ 待裁定 + M6（K-3 + K-4）。
+同块内稍后 `.await`：`w` 的 KB 登记覆盖整个区间，期间其他别名写 `items` 得 `RUNTIME_BORROW_VIOLATION`。期望零诊断。◐ 待 M6（K-3 + K-4）。
 
 ### A10　见证持有
 
@@ -956,7 +956,7 @@ fn start(pool: WorkPool) -> void ! TaskError {
 }
 ```
 
-K5 J9 路径 2（M-K5-06，提案中）：擦除点把被擦除体的 `AccessDomainLocal` 并入 `task` 的推导集，投递入口拦截。期望 `E0704`。◐ 待裁定 + M6（K-7）。
+K5 J9 路径 2（M-K5-06，已裁定）：擦除点把被擦除体的 `AccessDomainLocal` 并入 `task` 的推导集，投递入口拦截。期望 `E0704`。◐ 待 M6（K-7）。
 
 ```jenny k0 A14-P2 mode=parse expect=-
 async fn task() -> i64 ! AnyError {
@@ -969,7 +969,7 @@ fn start(pool: WorkPool) -> void ! TaskError {
 }
 ```
 
-纯计算擦除载体，推导事实为空，`WorkStealing` 中零误拒。期望零诊断。◐ 待裁定 + M6。
+纯计算擦除载体，推导事实为空，`WorkStealing` 中零误拒。期望零诊断。◐ 待 M6。
 
 ### A15　判定分层
 

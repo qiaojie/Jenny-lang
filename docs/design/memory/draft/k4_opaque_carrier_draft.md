@@ -13,7 +13,7 @@
 > **K5 勘误（2026-10-28，[K5 论证稿](./k5_joint_verification_draft.md) §7，用户评审采纳）**：
 > - **M-K5-03**：§4.2 “非树宿主”检查点以 [K0 第 4 版](../k0_memory_axioms.md) §5.3 A12 受限宿主表为准，补 `LocalChannel<T>`、`CompletionFuture`、`CompletionSender`（M-K4-05 取 (a)）；本节原清单写于该裁定之前，不再单独维护；
 > - **M-K5-04**：§3.2 品牌 × 冷 `Fiber` 一格“待 K2 核对”已由 K5 J14 关闭；
-> - **M-K5-06（提案中，见 [K5 修正提案](../../../plan/k5_fix_proposals.md) §3）**：封闭表将补“域局部推导事实”一行。
+> - **M-K5-06（已裁定，[K5 修正提案](../../../plan/k5_fix_proposals.md) §3.2）**：记 `DL = {AllocGC, AllocHandle, AccessDomainLocal}`。(1) **擦除点并入**：具体函数或闭包转换为 `fn` / `heap fn` / `gc fn`，或具体类型擦除为 `dyn` / `heap dyn` / `gc dyn` 时，被擦除体（`dyn` 为该类型对该 trait 的全部方法实现）的 `DL` 事实并入外围函数推导集；(2) **`Send` 构造点证明加查**：`heap fn` / `heap dyn` 在投递入口构造点的 `Send` 证明要求被擦除体推导集与 `DL` 不相交，否则 `¬Send`（`E0704`）；(3) **封闭表补行**“域局部推导事实”：`heap fn` / `heap dyn` 为 P（按 (1)(2)，类型层不携带），`gc fn` / `gc dyn` 为 F（域绑定），冷 `Fiber` 为 F（帧推导集即被调 `async fn` 的推导集）。健全性见提案 §3.3。
 
 ---
 
