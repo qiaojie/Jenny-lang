@@ -7,7 +7,10 @@
 //   // case: E0207-N1        ID = <码>-<N|P><序号>
 //   // spec: core/03 §3.3    规范出处
 //   // expect: E0207         期望码集合，逗号分隔；"-" 表示零诊断
-//   // mode: run | gap       run：须给出且只给出 expect；gap：规则未实现，意外码记误报
+//   // mode: run | gap | known
+//                            run：须给出且只给出 expect；gap：规则未实现，意外码记误报；
+//                            known：已知编译器缺陷（实际结果与规范不符），须带 known 说明，单独计数
+//   // known: 缺陷说明      mode 为 known 时必填
 //   // milestone: M2         实现该规则的里程碑
 //   // vnext: true           可选；以 --allow-vnext 运行，越过 E0109 门禁跑语义
 //
@@ -29,7 +32,7 @@ const repo = join(compilerDir, "..");
 const corpusDir = join(compilerDir, "tests", "spec_corpus");
 const registryPath = join(repo, "docs", "design", "specs", "next", "08_diagnostics_registry.md");
 
-type Mode = "run" | "gap";
+type Mode = "run" | "gap" | "known";
 
 interface Case {
   readonly id: string;
@@ -41,6 +44,7 @@ interface Case {
   readonly mode: Mode;
   readonly milestone: string;
   readonly vnext: boolean;
+  readonly known: string;
 }
 
 export interface Verdict {
@@ -65,6 +69,10 @@ export function judge(mode: Mode, expect: readonly string[], actual: readonly st
     ].filter((x) => x !== "");
     return { ok: false, label: `❌ 失败（${parts.join("；")}）`, hit: false };
   }
+  if (mode === "known") {
+    if (unexpected.length === 0 && missing.length === 0) return { ok: true, label: "⚠️ 缺陷已修复，可改为 run", hit: true };
+    return { ok: true, label: "◆ 已知缺陷", hit: false };
+  }
   if (unexpected.length > 0) return { ok: false, label: `❌ 现行误报（意外码 ${unexpected.join(", ")}）`, hit: false };
   if (expect.length > 0 && missing.length === 0) return { ok: true, label: "⚠️ 已命中，可升为 run", hit: true };
   return { ok: true, label: expect.length === 0 ? "◐ 零诊断（规则未实现）" : "◐ 漏报（规则未实现）", hit: false };
@@ -80,6 +88,7 @@ function selfTest(): number {
     ["gap", ["E0207"], ["E0106"], false],
     ["gap", [], ["E0106"], false],
     ["gap", ["E0207"], ["E0207"], true],
+    ["known", ["E0501"], ["E0105"], true],
   ];
   let failed = 0;
   for (const [mode, expect, actual, ok] of cases) {
@@ -106,7 +115,7 @@ function selfTest(): number {
 function parseHeader(src: string, file: string): Case | string {
   const meta = new Map<string, string>();
   for (const line of src.split(/\r?\n/)) {
-    const m = /^\/\/\s*(case|spec|expect|mode|milestone|vnext):\s*(.*?)\s*$/.exec(line);
+    const m = /^\/\/\s*(case|spec|expect|mode|milestone|vnext|known):\s*(.*?)\s*$/.exec(line);
     if (m !== null) meta.set(m[1] ?? "", m[2] ?? "");
     else if (line.trim() !== "" && !line.startsWith("//")) break;
   }
@@ -115,7 +124,9 @@ function parseHeader(src: string, file: string): Case | string {
   const m = /^([EW]\d{4})-([NP])\d+$/.exec(id);
   if (m === null) return `${file}：ID ${id} 不合 <码>-<N|P><序号>`;
   const mode = meta.get("mode");
-  if (mode !== "run" && mode !== "gap") return `${file}：mode 缺失或非法`;
+  if (mode !== "run" && mode !== "gap" && mode !== "known") return `${file}：mode 缺失或非法`;
+  const known = meta.get("known") ?? "";
+  if (mode === "known" && known === "") return `${file}：mode 为 known 时须写 known 说明`;
   const rawExpect = meta.get("expect");
   if (rawExpect === undefined) return `${file}：缺 expect`;
   const spec = meta.get("spec");
@@ -135,6 +146,7 @@ function parseHeader(src: string, file: string): Case | string {
     mode,
     milestone,
     vnext: meta.get("vnext") === "true",
+    known,
   };
 }
 
@@ -224,16 +236,23 @@ function main(argv: readonly string[]): number {
   let gapFalse = 0;
   let gapHit = 0;
   let gapWait = 0;
+  let knownOpen = 0;
+  let knownFixed = 0;
+  const knownList: string[] = [];
   for (const c of cases) {
     const actual = codesOf(c);
     const v = judge(c.mode, c.expect, actual);
     if (c.mode === "run") {
       if (v.ok) runPass += 1;
       else runFail += 1;
+    } else if (c.mode === "known") {
+      if (v.hit) knownFixed += 1;
+      else knownOpen += 1;
+      knownList.push(`- ${c.id}：${c.known}${v.hit ? "（已修复，可改为 run）" : ""}`);
     } else if (!v.ok) gapFalse += 1;
     else if (v.hit) gapHit += 1;
     else gapWait += 1;
-    if (verbose || !v.ok) {
+    if (verbose || !v.ok || (c.mode === "known" && v.hit)) {
       const show = (xs: readonly string[]) => (xs.length === 0 ? "-" : xs.join(", "));
       rows.push(`| ${c.id} | ${c.mode} | ${c.milestone} | ${show(c.expect)} | ${show(actual)} | ${v.label} |`);
     }
@@ -257,12 +276,14 @@ function main(argv: readonly string[]): number {
     else if (st === "退役") errors.push(`${c.file}：${c.code} 已退役`);
   }
 
+  if (knownList.length > 0) console.log(`已知缺陷：\n${knownList.join("\n")}\n`);
   for (const e of errors) console.log(`❌ ${e}`);
   const covered = required - missing.length;
   console.log(`覆盖：${covered} / ${required} 码具备正反例${missing.length > 0 ? `；缺：${missing.join(" ")}` : ""}`);
   console.log(
     `共 ${cases.length} 条：run ${runPass}/${runPass + runFail} 通过；` +
-      `gap ${gapWait + gapHit + gapFalse} 条（待实现 ${gapWait}，已命中 ${gapHit}，误报 ${gapFalse}）。`,
+      `gap ${gapWait + gapHit + gapFalse} 条（待实现 ${gapWait}，已命中 ${gapHit}，误报 ${gapFalse}）；` +
+      `known ${knownOpen + knownFixed} 条（未修 ${knownOpen}，已修 ${knownFixed}）。`,
   );
   const failed = runFail > 0 || gapFalse > 0 || errors.length > 0 || (strict && missing.length > 0);
   return failed ? 1 : 0;

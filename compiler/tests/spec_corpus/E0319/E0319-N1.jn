@@ -1,0 +1,14 @@
+// case: E0319-N1
+// spec: next/00 §5.1 模式形状规则
+// expect: E0319
+// mode: gap
+// milestone: M3
+
+pub error ParseError {
+  At { line: i64, col: i64 }
+}
+fn bad(e: ParseError) {
+  match e {
+    ParseError.At(l, c) -> {}
+  }
+}

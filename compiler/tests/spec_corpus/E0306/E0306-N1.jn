@@ -1,0 +1,10 @@
+// case: E0306-N1
+// spec: core/02 §2.2.1 第 4 条
+// expect: E0306
+// mode: gap
+// milestone: M3
+
+struct Node { v: i64 }
+fn bad(own p: heap Node) -> heap heap Node {
+  return new heap own p
+}

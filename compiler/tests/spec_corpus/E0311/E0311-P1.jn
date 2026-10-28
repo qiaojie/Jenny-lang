@@ -1,0 +1,13 @@
+// case: E0311-P1
+// spec: next/00 §2.1 规则一
+// expect: -
+// mode: gap
+// milestone: M3
+
+fn make() -> i64 {
+  return 1
+}
+fn good() {
+  val x: i64 = make()
+  val y = i64 { 42 }
+}

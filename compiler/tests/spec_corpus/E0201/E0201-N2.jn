@@ -1,0 +1,13 @@
+// case: E0201-N2
+// spec: core/02 §2.1 第 3 条
+// expect: E0201
+// mode: gap
+// milestone: M2
+
+struct Bag { n: i64 }
+impl Bag {
+  fn merge(mut self, own other: heap Bag) {}
+}
+fn bad(own b: heap Bag) {
+  b.merge(own b)
+}

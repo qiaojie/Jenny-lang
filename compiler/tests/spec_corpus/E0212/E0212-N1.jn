@@ -1,0 +1,10 @@
+// case: E0212-N1
+// spec: core/02 §4.6；next/00 §6.1
+// expect: E0212
+// mode: gap
+// milestone: M2
+
+fn bad() {
+  val n: i64 = 1
+  val f = fn(x: i64) -> i64 { x + n }
+}

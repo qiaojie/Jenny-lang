@@ -1,0 +1,10 @@
+// case: E0504-P1
+// spec: surface/02 §4
+// expect: -
+// mode: gap
+// milestone: M4
+
+module case
+import lib.{run}
+
+fn good() {}

@@ -1,0 +1,11 @@
+// case: E0217-P1
+// spec: core/04 §2.2、§2.3
+// expect: -
+// mode: gap
+// milestone: M3
+
+pub error IoError {
+  TimedOut(i64)
+  SyntaxError { line: i32, col: i32 }
+  NotFound { path: String }
+}

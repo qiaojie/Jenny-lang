@@ -112,12 +112,12 @@
 2. **Q2 内建 API 缺口**：35 号与 core/00、core/02 的示例用到了 surface/03 没有的写法：
    - `String.push_str`：A3-N7，core/02 §2.1，core/00 A3 推论；
    - `str.sub_view`：A4-P1；
-   - `.len` 作字段：A4-P2、A5-P1。surface/03 写的是方法 `len(self)`。
+   - `.len` 作字段：A4-P2、A5-P1。surface/03 只给 `Vec` / `String` 定义了方法 `len(self)`，`str` / `[]T` 的 `len` 没有定义；core/04 §5.3 的示例写字段 `buf.len`（2026-10-28 规范语料补齐时更正，见[规范语料计划](./spec_corpus_plan.md) §8 F2）。
 
    **建议**：
    - 在 surface/03 §4 增加 `push_str(mut self, s: str) -> void`。这是 A3 推论的标准反例，删掉它会失去规范锚点；
    - A4-P1 改用 surface/03 已有的写法：`s.slice(…)` 返回 `str ! StrError`，签名随之加 `! StrError` 与 `?`；
-   - `.len` 统一改为 `.len()`。
+   - `str` / `[]T` 的 `len` 先在 surface/03 定义（字段或方法），再统一全卷示例，并入规范语料计划 F2 一并裁定。
 
    按 AGENTS.md §3.3，surface/03 加方法属于改语言，须在本计划采纳时一并拍板。
 3. **Q3 `print`**：35 号与 core/03 §4 的示例用到 `print(…)`，surface/03 没有登记。**建议**：本里程碑把它当作“未解析的被调”，不检查签名（与 C2 口径一致），不新增 API；需要时另提。

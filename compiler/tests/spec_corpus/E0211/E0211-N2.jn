@@ -1,0 +1,13 @@
+// case: E0211-N2
+// spec: core/02 §4.2 第 1 条
+// expect: E0211
+// mode: gap
+// milestone: M2
+
+struct Node { v: i64 }
+fn take(own n: heap Node) {}
+fn bad(v: Vec<heap Node>) {
+  for item in v {
+    take(own item)
+  }
+}

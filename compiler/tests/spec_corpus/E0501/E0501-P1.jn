@@ -1,0 +1,8 @@
+// case: E0501-P1
+// spec: surface/02 §4
+// expect: -
+// mode: gap
+// milestone: M4
+
+import std.io.{read}
+fn good() {}

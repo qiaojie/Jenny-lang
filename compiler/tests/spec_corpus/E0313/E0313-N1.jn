@@ -1,0 +1,9 @@
+// case: E0313-N1
+// spec: core/01 §1.1 第 3 条
+// expect: E0313
+// mode: gap
+// milestone: M3
+
+fn bad() {
+  val x: i8 = 200
+}

@@ -1,0 +1,9 @@
+// case: E0315-N1
+// spec: core/01 §1.2
+// expect: E0315
+// mode: gap
+// milestone: M3
+
+fn bad(t: str) {
+  val s: String = String { t }
+}

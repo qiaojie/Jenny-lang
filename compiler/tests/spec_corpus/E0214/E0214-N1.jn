@@ -12,5 +12,5 @@ impl Buf {
   }
 }
 fn bad(own b: Buf) {
-  val p = own b.ptr
+  val p: heap u8 = own b.ptr
 }

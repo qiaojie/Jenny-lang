@@ -1,0 +1,17 @@
+// case: E0106-N2
+// spec: core/02 §4.2 第 2 条
+// expect: E0106
+// mode: gap
+// milestone: M2
+
+enum Packet {
+  Data(Vec<i64>)
+  Empty
+}
+fn fill(mut v: Vec<i64>) {}
+fn bad(pkt: Packet) {
+  match pkt {
+    Packet.Data(payload) -> fill(mut payload)
+    Packet.Empty -> {}
+  }
+}

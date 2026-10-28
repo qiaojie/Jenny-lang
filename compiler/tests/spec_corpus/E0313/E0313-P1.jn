@@ -1,0 +1,10 @@
+// case: E0313-P1
+// spec: core/01 §1.1 第 3 条
+// expect: -
+// mode: gap
+// milestone: M3
+
+fn good() {
+  val x: i8 = -128
+  val y: f64 = 3
+}

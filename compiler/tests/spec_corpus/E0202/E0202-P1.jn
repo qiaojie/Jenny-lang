@@ -1,0 +1,16 @@
+// case: E0202-P1
+// spec: core/03 §3.2
+// expect: -
+// mode: gap
+// milestone: M2
+
+struct Elem { v: i64 }
+fn use_slice(s: []Elem) {}
+fn good(flag: bool, own e: Elem) {
+  var v: Vec<Elem> = Vec.new()
+  if flag {
+    val s: []Elem = v.as_slice()
+    use_slice(s)
+  }
+  v.push(own e)
+}

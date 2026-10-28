@@ -1,0 +1,9 @@
+// case: W0202-P1
+// spec: core/03 §3.6；core/04 §5.1
+// expect: -
+// mode: gap
+// milestone: M2
+
+pub fn pick(a: str, b: str, first: bool) -> str {
+  return a
+}

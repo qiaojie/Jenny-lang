@@ -1,0 +1,13 @@
+// case: E0202-N2
+// spec: core/02 §4.4
+// expect: E0202
+// mode: gap
+// milestone: M2
+
+struct Elem { v: i64 }
+fn bad(own e: Elem) {
+  var v: Vec<Elem> = Vec.new()
+  for item in v {
+    v.push(own e)
+  }
+}

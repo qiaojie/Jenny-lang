@@ -1,0 +1,11 @@
+// case: E0203-N3
+// spec: core/03 §3.1
+// expect: E0203
+// mode: gap
+// milestone: M2
+
+struct Header { name: str }
+fn bad(own n: String) -> heap Header {
+  val h: Header = Header { name: n.as_str() }
+  return new heap own h
+}

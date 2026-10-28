@@ -7,6 +7,6 @@
 struct Node { v: i64 }
 fn use(p: heap Node) {}
 fn bad(p: heap Node) {
-  val q = p
+  val q: heap Node = p
   use(p)
 }

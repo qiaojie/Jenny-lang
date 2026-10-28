@@ -1,0 +1,4 @@
+```jenny_decl
+module lib.internal
+pkg fn helper()
+```

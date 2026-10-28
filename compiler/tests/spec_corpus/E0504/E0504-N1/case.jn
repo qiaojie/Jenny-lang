@@ -1,0 +1,10 @@
+// case: E0504-N1
+// spec: surface/02 §4
+// expect: E0504
+// mode: gap
+// milestone: M4
+
+module case
+import lib.internal.{helper}
+
+fn bad() {}

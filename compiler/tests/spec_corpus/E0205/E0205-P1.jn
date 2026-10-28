@@ -1,0 +1,13 @@
+// case: E0205-P1
+// spec: core/03 §1.1 闭包谓词两分 (b)
+// expect: -
+// mode: gap
+// milestone: M2
+
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
+  return f(x)
+}
+fn good() -> i64 {
+  val n: i64 = 1
+  return apply(fn[n](x: i64) -> i64 { x + n }, 2)
+}

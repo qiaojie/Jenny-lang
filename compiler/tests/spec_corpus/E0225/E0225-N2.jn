@@ -1,0 +1,9 @@
+// case: E0225-N2
+// spec: core/02 §4.6
+// expect: E0225
+// mode: gap
+// milestone: M2
+
+fn bad(s: str) {
+  val f = fn[copy s](x: i64) -> i64 { x }
+}

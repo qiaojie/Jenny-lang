@@ -1,0 +1,9 @@
+// case: E0312-P1
+// spec: core/01 §1.1
+// expect: -
+// mode: gap
+// milestone: M3
+
+fn good(n: i64) -> bool {
+  return n > 2
+}

@@ -6,5 +6,5 @@
 
 import std.io.{read}
 fn bad() {
-  val read = 1
+  val read: i64 = 1
 }

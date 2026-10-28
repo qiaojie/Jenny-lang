@@ -1,0 +1,9 @@
+// case: E0305-P1
+// spec: next/00 §1.7.1 第 3 条
+// expect: -
+// mode: gap
+// milestone: M3
+
+struct Node { v: i64 }
+struct Box<T> { value: heap T }
+fn good(b: Box<Node>) {}

@@ -1,0 +1,9 @@
+// case: E0304-P1
+// spec: core/01 §6 第 6 条
+// expect: -
+// mode: gap
+// milestone: M3
+
+struct Node { v: i64 }
+struct Cell { inner: heap Node }
+fn good(p: heap Cell) {}

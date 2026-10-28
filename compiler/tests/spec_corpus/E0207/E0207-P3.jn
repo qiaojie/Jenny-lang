@@ -1,0 +1,15 @@
+// case: E0207-P3
+// spec: core/03 §3.4
+// expect: -
+// mode: gap
+// milestone: M2
+
+fn make_name() -> String {
+  return String.from_str("n")
+}
+fn show(s: str) {}
+fn good() {
+  val n: String = make_name()
+  val r: str = n.as_str()
+  show(r)
+}

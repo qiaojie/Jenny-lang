@@ -1,0 +1,10 @@
+// case: E0225-P1
+// spec: core/02 §4.6
+// expect: -
+// mode: gap
+// milestone: M2
+
+fn good() {
+  val n: i64 = 1
+  val f = fn[copy n](x: i64) -> i64 { x + n }
+}

@@ -1,0 +1,15 @@
+// case: E0202-P2
+// spec: core/02 §4.4
+// expect: -
+// mode: gap
+// milestone: M2
+
+struct Elem { v: i64 }
+fn look(e: Elem) {}
+fn good(own e: Elem) {
+  var v: Vec<Elem> = Vec.new()
+  for item in v {
+    look(item)
+  }
+  v.push(own e)
+}

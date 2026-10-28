@@ -1,0 +1,9 @@
+// case: E0314-N1
+// spec: core/01 §2.1
+// expect: E0314
+// mode: gap
+// milestone: M3
+
+fn bad() {
+  val a: [3]i64 = [3]i64 { 1, 2 }
+}

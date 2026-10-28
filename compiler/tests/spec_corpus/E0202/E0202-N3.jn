@@ -1,0 +1,13 @@
+// case: E0202-N3
+// spec: core/02 §2.5 第 6 条；core/03 §3.2
+// expect: E0202
+// mode: gap
+// milestone: M2
+
+fn show(s: str) {}
+fn bad(own t: String) {
+  var s: String = String.from_str("a")
+  val r: str = s.as_str()
+  s = own t
+  show(r)
+}

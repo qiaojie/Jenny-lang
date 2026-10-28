@@ -1,0 +1,11 @@
+// case: E0106-N3
+// spec: core/02 §2.1 第 3 条
+// expect: E0106
+// mode: gap
+// milestone: M2
+
+fn both(mut a: Vec<i64>, mut b: Vec<i64>) {}
+fn bad() {
+  var v: Vec<i64> = Vec.new()
+  both(mut v, mut v)
+}

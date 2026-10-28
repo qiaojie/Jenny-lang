@@ -1,0 +1,9 @@
+// case: E0218-P1
+// spec: core/04 §2.4 第 1 条
+// expect: -
+// mode: gap
+// milestone: M3
+
+pub error OrderError {
+  Rejected { reason: i32, parent: AnyError }
+}

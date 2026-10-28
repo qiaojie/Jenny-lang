@@ -1,0 +1,10 @@
+// case: E0221-N1
+// spec: core/02 §3.4 第 6 条
+// expect: E0221
+// mode: gap
+// milestone: M2
+
+fn bad() {
+  val n: i64 = 1
+  drop n
+}

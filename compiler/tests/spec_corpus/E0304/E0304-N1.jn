@@ -1,0 +1,8 @@
+// case: E0304-N1
+// spec: core/01 §6 第 6 条；next/00 §1.7.1
+// expect: E0304
+// mode: gap
+// milestone: M3
+
+struct Node { v: i64 }
+fn bad(p: heap heap Node) {}

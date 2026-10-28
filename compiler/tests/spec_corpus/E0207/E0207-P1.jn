@@ -1,0 +1,9 @@
+// case: E0207-P1
+// spec: core/03 §3.3
+// expect: -
+// mode: gap
+// milestone: M2
+
+fn whole(v: Vec<i64>) -> []i64 {
+  return v.as_slice()
+}

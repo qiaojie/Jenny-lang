@@ -1,0 +1,12 @@
+// case: E0204-N1
+// spec: core/04 §5.1、§5.2；surface/02 §4
+// expect: E0204
+// mode: gap
+// milestone: M3
+
+module case
+import c "libm.so" as m
+
+pub fn root(x: f64) -> f64 {
+  return m.sqrt(x)
+}

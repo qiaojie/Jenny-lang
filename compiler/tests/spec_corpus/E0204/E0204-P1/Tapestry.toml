@@ -1,0 +1,3 @@
+# 依赖方清单：授予本包（case）Unsafe
+[dependencies]
+case = { path = ".", allow_effects = ["Unsafe"] }

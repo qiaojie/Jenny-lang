@@ -1,0 +1,9 @@
+// case: E0217-N2
+// spec: core/04 §2.3
+// expect: E0217
+// mode: gap
+// milestone: M3
+
+pub error BagError {
+  Lost(Vec<i64>)
+}

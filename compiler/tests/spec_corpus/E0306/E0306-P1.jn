@@ -1,0 +1,10 @@
+// case: E0306-P1
+// spec: core/02 §2.2.1
+// expect: -
+// mode: gap
+// milestone: M3
+
+struct Node { v: i64 }
+fn good(own n: Node) -> heap Node {
+  return new heap own n
+}

@@ -1,0 +1,14 @@
+// case: W0202-N1
+// spec: core/03 §3.6；core/04 §5.1
+// expect: W0202
+// mode: gap
+// milestone: M2
+
+// 构建级：与上一次构建的 FlowImpl(pick) = {a} 比较，本版扩大为 {a, b}。
+// 单文件检查无法给出 W0202，由 M2 C3.5 的构建测试承接（35 号 A4-P3 → A4-N4）。
+pub fn pick(a: str, b: str, first: bool) -> str {
+  if first {
+    return a
+  }
+  return b
+}

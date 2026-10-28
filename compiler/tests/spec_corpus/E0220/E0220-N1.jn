@@ -1,0 +1,13 @@
+// case: E0220-N1
+// spec: core/02 §3.4 第 4 条
+// expect: E0220
+// mode: gap
+// milestone: M2
+
+struct Res { fd: i64 }
+impl Res {
+  fn drop(own self) {}
+}
+fn bad(own r: Res) {
+  r.drop()
+}

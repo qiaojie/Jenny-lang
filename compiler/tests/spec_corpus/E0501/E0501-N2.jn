@@ -1,0 +1,9 @@
+// case: E0501-N2
+// spec: surface/02 §4（模块缺配对文件）
+// expect: E0501
+// mode: gap
+// milestone: M4
+
+module case
+
+pub fn lonely() {}

@@ -1,0 +1,9 @@
+// case: E0217-N1
+// spec: core/04 §2.2
+// expect: E0217
+// mode: gap
+// milestone: M3
+
+pub error WideError {
+  Span(i64, i64)
+}

@@ -1,0 +1,9 @@
+// case: E0207-P2
+// spec: core/03 §3.3
+// expect: -
+// mode: gap
+// milestone: M2
+
+fn same(s: str) -> str {
+  return s
+}

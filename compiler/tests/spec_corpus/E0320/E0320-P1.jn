@@ -1,0 +1,9 @@
+// case: E0320-P1
+// spec: next/00 §2.1
+// expect: -
+// mode: gap
+// milestone: M3
+
+fn good(m: i64?) {
+  guard m is some(x) else { return }
+}

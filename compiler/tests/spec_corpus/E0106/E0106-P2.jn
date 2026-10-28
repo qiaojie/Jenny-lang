@@ -1,0 +1,17 @@
+// case: E0106-P2
+// spec: core/02 §4.2
+// expect: -
+// mode: gap
+// milestone: M2
+
+enum Packet {
+  Data(Vec<i64>)
+  Empty
+}
+fn look(v: Vec<i64>) {}
+fn good(pkt: Packet) {
+  match pkt {
+    Packet.Data(payload) -> look(payload)
+    Packet.Empty -> {}
+  }
+}

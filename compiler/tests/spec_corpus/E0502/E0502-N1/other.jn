@@ -1,0 +1,4 @@
+module other
+import case.{f}
+
+pub fn g() {}

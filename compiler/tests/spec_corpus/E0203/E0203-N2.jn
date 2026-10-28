@@ -1,0 +1,10 @@
+// case: E0203-N2
+// spec: core/03 §3.3a 第 1 条
+// expect: E0203
+// mode: gap
+// milestone: M2
+
+struct Holder { s: str }
+fn bad(mut h: Holder, s: String) {
+  h.s = s.as_str()
+}

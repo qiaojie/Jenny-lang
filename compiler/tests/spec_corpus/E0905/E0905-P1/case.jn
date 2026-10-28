@@ -1,0 +1,9 @@
+// case: E0905-P1
+// spec: surface/02 §6
+// expect: -
+// mode: gap
+// milestone: M4
+
+pub fn answer(x: i64) -> i64 {
+  return x * 6
+}

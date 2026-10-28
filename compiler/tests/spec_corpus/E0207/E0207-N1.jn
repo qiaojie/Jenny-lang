@@ -1,0 +1,10 @@
+// case: E0207-N1
+// spec: core/03 §3.3
+// expect: E0207
+// mode: gap
+// milestone: M2
+
+fn bad() -> []i64 {
+  val v: Vec<i64> = Vec.new()
+  return v.as_slice()
+}
