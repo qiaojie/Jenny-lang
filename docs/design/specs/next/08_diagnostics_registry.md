@@ -71,6 +71,7 @@
 | `E0224` | `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL` | E | vnext | next/02 §4 规则 4.3 | `spawn_local` 实参不是闭包字面量（规范已落地，编译器待补） |
 | `E0225` | `E0225_COPY_CAPTURE_NOT_COPYABLE` | E | 现行 | core/02 §1、§4.6 | `fn[copy k]` 的 `k` 不满足 `TrivialCopy ∨ SharedValue`（含视图）（2026-10-25，规范已落地，编译器待补） |
 | `E0226` | `E0226_DROP_HOOK_ON_VIEW_TYPE` | E | 现行 | core/02 §3.4 第 9 条 | 满足 `IsView` 的类型定义用户 `drop` 钩子（M-K1-11；2026-10-28 B2 落地，规范已落地，编译器待补） |
+| `E0227` | `E0227_RCHECK_GUARD_ESCAPES_FENCE` | E | vnext | next/05 §5.2 | `rcheck` 产出的普通对象 guard 被 `return`、存入围栏外的位置或被围栏外存活的闭包捕获；`@safe` 不豁免（M-K3-08；2026-10-28 B6c 登记，按落地批次计划 §7 码号规则取 E02xx 最大号之后） |
 | `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 冗余可空（已实现） |
 | `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |
 | `E0303` | `E0303_BRAND_OUTSIDE_BUMPARENA` | E | 现行 | next/00 §1.7 | 品牌实参不在 `BumpArena<'a>` 位置（已实现） |
@@ -105,7 +106,7 @@
 | `E0332` | `E0332_MULTIPLE_BRAND_FIELDS` | E | vnext | next/04 §0.1 第 48 条 | struct 声明了多于一个 `BumpArena<'x>` 品牌字段（2026-10-26 收口裁定 K3） |
 | `E0333` | `E0333_BRAND_HOST_ARENA_FIELD_WRITE` | E | vnext | next/04 §0.1 第 22 条 | 品牌宿主的 `BumpArena<'a>` 字段被置空、单独销毁或单独覆写（写一次三件套；2026-10-26 全量推演 C-29） |
 | `E0334` | `E0334_BRAND_HOST_PARTIAL_DESTRUCTURE` | E | vnext | next/04 §0.1 第 24 条 | 部分解构品牌宿主（只能整体 `own` 移交；2026-10-26 全量推演 C-29） |
-| `E0335` | `E0335_GUARD_IN_NON_TREE_STORAGE` | E | 待重定 | next/05 §5.3 | 含 guard（`ContainsGuard`）的类型进入句柄载荷、`gc` 对象、`shared` 载荷或 `@tls static`，或被擦除为 `heap dyn` / `gc dyn` / `heap fn` / `gc fn`；`@safe` 不豁免（2026-10-26 全量推演 G6，RISK-1 方案 A）【2026-10-28 拍板改名 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`：`TreeOnly` 值（guard、冷 `Fiber` 及含它们的类型）进入 K0 第 4 版 A12 受限宿主表所列非树宿主，或被擦除（M-K4-03、M-K5-03；C5 草案 D-6）；随 B6 落地，原名入 §3 退役名】 |
+| `E0335` | `E0335_TREE_ONLY_IN_NON_TREE_STORAGE` | E | vnext | next/05 §5.3；next/02 §3、§7.1；next/01 §4.3 | `TreeOnly` 值（guard、冷 `Fiber` 及含它们的类型）进入非树宿主（core/00 A12 受限宿主表：句柄载荷、`gc` 对象、`shared` 载荷、`@tls static`、`LocalChannel`、完成信源对），或被擦除为 `heap dyn` / `gc dyn` / `heap fn` / `gc fn`；`@safe` 不豁免（M-K4-03、M-K5-03；2026-10-28 B6c 改名，原名入 §3 退役名） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
@@ -127,7 +128,7 @@
 | `E0713` | `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §11 | `ThreadLocal<T>` 的 `T` 含域绑定类型（`gc`、`gc(weak)`、`handle`、`arena` 等；2026-10-26 由“托管引用”放宽） |
 | `E0714` | `E0714_LOCAL_SLOT_SAME_KEY_REENTRY` | E | vnext | next/02 §7.2 | 对同一 `FiberLocal` / `ThreadLocal` 键的冲突嵌套访问（`read` 内 `write`、`write` 内任意访问）经摘要可证时编译期拒绝；判不了的由槽状态在运行期检出 `RUNTIME_BORROW_VIOLATION`（M-K2-11、M-CD-06；2026-10-28 B5 落地） |
 | `E0905` | `E0905_TEST_LITERAL_OVERFITTING` | E | 现行 | surface/02 §6 | `.jn` 中出现 `jenny_test` 专用字面量 |
-| `W0201` | `W0201_GUARD_ESCAPE` | W | 已分配 | next/05 §5.2（随 B6 补码） | 显式 guard 被 `return`、存入更长寿的树形结构、被闭包捕获或跨 `.await` 存活；`@safe("…")` 消警。`rcheck` guard 逃出围栏块是错误，不在本码（M-K3-08）（C-68、M-K8-01；C5 草案 D-3） |
+| `W0201` | `W0201_GUARD_ESCAPE` | W | vnext | next/05 §5.2 | 句柄 guard 被 `return`、存入更长寿的树形结构、被闭包捕获或跨 `.await` 存活；`@safe("…")` 消警。`rcheck` guard 逃出围栏块是错误 `E0227`（C-68、M-K8-01；2026-10-28 B6c 落地） |
 | `W0202` | `W0202_FLOW_IMPL_WIDENED` | W | 现行 | core/04 §5.1；core/03 §3.6 | 上游 `FlowImpl` 的边集相对上次构建扩大，提示可能影响下游；只是提示，失效由缓存依赖键保证（M-K1-06；2026-10-28 B3 落地，规范已落地，编译器待补） |
 | `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现）；vNext 形态 `gc(weak) T?` / `arena T?` / `borrow T?` 同码（2026-10-26 全量推演 C-52，编译器待补） |
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |
@@ -148,6 +149,7 @@
 | `E0713_MANAGED_IN_THREAD_LOCAL` | `E0713` | 退役 | 2026-10-26 改名 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` |
 | `E0712_FRAME_VIEW_ACROSS_AWAIT` | `E0712` | 退役 | 2026-10-28 改名 `E0712_ADDRESS_REF_ACROSS_SUSPEND`，判定扩到一切地址引用（M-AX-09） |
 | `E0328_ARENA_RETURN_UNMAPPED_DOMAIN` | `E0328` | 退役 | 2026-10-28 改义为 `E0328_ARENA_VIEW_ESCAPES_CALL`：参数直通返回的计数交接删除（D6-a′，M-K1-09、M-K1-10） |
+| `E0335_GUARD_IN_NON_TREE_STORAGE` | `E0335` | 退役 | 2026-10-28 改名 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`：`ContainsGuard` 并入 `TreeOnly`，非树宿主以 core/00 A12 表为准（M-K4-03、M-K5-03） |
 | `E0105_JN_PARSE_ERROR` | `E0105` | 变体 | `.jn` 实现文件的解析错误（编译器 `forbid.ts`） |
 | `E0105_JNI_PARSE_ERROR` | `E0105` | 变体 | `.jni` 蓝图文件的解析错误 |
 | `E0106_STATIC_BINDING_MUT_BORROW` | `E0106` | 变体 | 对静态绑定（`static`、`@tls static`）做 `mut` 借用（M-CD-05；core/02 §3.1 第 9 条，2026-10-28 B2 落地） |

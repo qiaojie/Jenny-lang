@@ -738,7 +738,20 @@ fn bad(h: handle Session) -> gc Cache ! HandleError {
 }
 ```
 
-guard 进入 `gc` 对象（非树宿主）。期望 `E0335`（M-K4-03 改为 `TreeOnly` 口径后码名随 D-6 改）。◐ 待 M5（K-2）。
+guard 进入 `gc` 对象（非树宿主）。期望 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`（2026-10-28 B6c 改名）。◐ 待 M5（K-2）。
+
+```jenny k0 A10-N2 mode=parse expect=E0227
+struct Session { user_id: i64 }
+@safe("调用方保证 v 存活")
+fn leak(v: Vec<Session>, i: i64) -> borrow Session {
+  rcheck(v) {
+    val g: borrow Session = v[i]
+    return g
+  }
+}
+```
+
+`rcheck` guard 经 `return` 逃出围栏块：普通对象的计数槽是函数内的编译期槽位，调用方的 `v.clear()` 看不到它（AX-G-6）。期望 `E0227_RCHECK_GUARD_ESCAPES_FENCE`，`@safe` 不豁免（next/05 §5.2，M-K3-08）。◐ 待 M5（K-4）。
 
 ### A11　两段死亡与失效检出
 
@@ -1055,7 +1068,7 @@ fn many(n: gc Node) -> void {
 | A7 | 3 | 1 | 2 | `E0712`（按目标存储，B5 改名） | ◐ 待 M6 | K-3（M6） |
 | A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ◐ 待 C4 / C3 后端 | C4 BoundsProver + C3 后端 |
 | A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`、`E0714`；`RUNTIME_BORROW_VIOLATION` | ◐ 待 M5 / M6 | K-4、K-6（M5）；K-7（M6） |
-| A10 | 3 | 1 | 1 | `E0335`（D-6 改名） | ◐ 待 M5 | C2（σ 析构点）；K-2、K-4、K-6（M5） |
+| A10 | 3 | 1 | 2 | `E0335`（B6c 改名）、`E0227` | ◐ 待 M5 | C2（σ 析构点）；K-2、K-4、K-6（M5） |
 | A11 | 3 | 1 | 2 | `E0322`；`ArenaError.Invalid`；`HandleError.Invalid` | ◐ 待 M5 | K-4、K-6（M5） |
 | A12 | 3 | 1 | 2 | `E0327`、`E0224` | ◐ 待 M5 / M6 | K-2（M5）；K-3（M6） |
 | A13 | 3 | 1 | 1 + R13 | `E0222`；`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS` | ◐ 待 M6 / M5 | K-3（M6）；K-6（M5） |
@@ -1078,7 +1091,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | M2 / C3 | A3-P2、A3-N3、A3-N4、A3-N5、A3-N6、A3-N7、A4-P1、A4-N1、A4-N2、A5-P1、A5-N1、A5-N2、A6-P1、A6-N1、A6-N2；C3 后端运行级：A2-P3、A8-P2 |
 | M2 / K-1 | A4-P2、A4-N3、A4-P3、A4-N4 |
 | M3 / C4 | A8-P1、A8-N1 |
-| M5 | A6-N3、A9-N1、A9-P1、A10-P1、A10-N1、A11-N1、A11-P1、A11-N2、A12-N1、A15-N1、A15-P1、A16-P1、A16-N1；A13-R2、A13-R3、A13-R5、A13-R6、A13-R7、A13-R9、A13-R10、A13-R11 |
+| M5 | A6-N3、A9-N1、A9-P1、A10-P1、A10-N1、A10-N2、A11-N1、A11-P1、A11-N2、A12-N1、A15-N1、A15-P1、A16-P1、A16-N1；A13-R2、A13-R3、A13-R5、A13-R6、A13-R7、A13-R9、A13-R10、A13-R11 |
 | M6 | A3-N8、A3-N9、A3-P3、A3-P4、A7-N1、A7-N2、A7-P1、A9-N2、A9-P2、A9-N3、A12-N2、A12-P1、A13-N1、A13-P1、A14-N1、A14-N2、A14-N3、A14-P1、A9-N4、A9-N5、A9-P3、A14-N4、A14-P2；A13-R1、A13-R4、A13-R8、A13-R12、A13-R13 |
 
 ## 6. 实跑记录
@@ -1141,6 +1154,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A9-P3 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A10-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A10-N1 | parse | E0335 | E0109 | 解析通过（门禁 E0109） |
+| A10-N2 | parse | E0227 | E0109 | 解析通过（门禁 E0109） |
 | A11-N1 | parse | E0322 | E0109 | 解析通过（门禁 E0109） |
 | A11-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A11-N2 | parse | HandleError.Invalid | E0109 | 解析通过（门禁 E0109） |
@@ -1162,11 +1176,11 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 
 ### 6.2 汇总
 
-共 70 条：run 11/11 通过；gap 24 条（待组件 24，已命中 0，误报 0）；parse 35 条（解析通过 35）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
+共 71 条：run 11/11 通过；gap 24 条（待组件 24，已命中 0，误报 0）；parse 36 条（解析通过 36）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
 
 - **第一批 `run`**：11/11 通过（A1 5 条、A2 3 条、A3 3 条），即核心层现行检查器（C2）承担的部分。
 - **`gap`**：24 条全部“待组件”。脚本分别检查缺失码与意外码，误报 0，也没有意外命中。其中 15 条反例全部漏报，与 §5.1 的里程碑归属一致（C3 视图与借用、K-1、C4 BoundsProver）；9 条正例零诊断，不构成验证。A4-N4 是构建级用例（两次构建比对摘要），单文件实跑只能记“漏报”。
-- **`parse`**：35 条全部可解析，其中 33 条被 `E0109` 门禁按 deferred 特性拦截，符合预期；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。原先因 F-2 报 `E0105` 的 A11-N1、A12-N1、A15-N1，已于 2026-10-28 落地批次 B4 随文法切换为“解析通过（门禁 E0109）”。
+- **`parse`**：36 条全部可解析，其中 34 条被 `E0109` 门禁按 deferred 特性拦截，符合预期；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。原先因 F-2 报 `E0105` 的 A11-N1、A12-N1、A15-N1，已于 2026-10-28 落地批次 B4 随文法切换为“解析通过（门禁 E0109）”。
 
 ### 6.3 编写中发现的问题
 

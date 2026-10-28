@@ -96,7 +96,7 @@
 | 8 | 静态消除条件 | 本类别以静态为主。**证明不了时的去向**：编译期拒绝（`E0106`、`E0201`、`E0202`、`E0214`）；需要动态下标等静态知识缺席的借用时，用户显式写 `rcheck`，冲突为 `RUNTIME_BORROW_VIOLATION`。静态可判的冲突仍是编译错误（next/05 §6 条件 5，即 A15） | next/05 §6 |
 | 9 | 失效检出 | 静态部分不适用。`rcheck` 通道：guard 存活期间对根对象的析构、`own` 移交、`mut` 改写在运行期查计数，按类型的链接期标志织入 | next/05 §7 |
 | 10 | 强持有位置与根 | 堆壳本身不是根。含 `gc` 的 `heap B` 由宿主的 `trace_fn` 经显式工作栈遍历（next/03 §7 规则 2）；栈上含 `gc` 的复合局部（如 `Vec<gc Node>`）登记复合根，`own` 移交时原地清零缓冲 | next/03 §3.2、§7 |
-| 11 | 承载限制 | 视图不能驻留堆上（`E0203`）；不能进 arena 对象（需要析构，`E0327`）；擦除为 `heap dyn` 时 `ContainsGuard` 为真即 `E0335` | core/03 §3.1；next/05 §5.3 |
+| 11 | 承载限制 | 视图不能驻留堆上（`E0203`）；不能进 arena 对象（需要析构，`E0327`）；擦除为 `heap dyn` 时 `TreeOnly` 为真即 `E0335` | core/03 §3.1；next/05 §5.3 |
 | 12 | 域与线程 | `heap T` 当且仅当 `T` 为 `Send` 时 `Send`；原生内存可跨线程释放 | next/02 §5.1 |
 | 13 | 析构与钩子 | 可以定义用户 `drop` 钩子，但满足 `IsView`、`TreeOnly`、`MayContainStrongGc` 的类型不得定义（K0 第 3 版 §9 裁定 3、5，`E0213`）。析构同步、无挂起点（`E0222`）。长 `heap` 链的递归析构深度是已接受边界（`STACK_OVERFLOW`） | core/02 §3.2、§3.4 |
 | 14 | 出口与拆除 | 随所有者按 LIFO 析构；φ-Join 补齐析构；故障展开与拆除按 K7 的字段展开游标续做 | core/02 §3.1；K7 §2 |
@@ -192,7 +192,7 @@
 | 8 | 静态消除条件 | 对象没有词法根，访问全经 guard，健全性条件 5（静态知识存在处不许运行期借用）在本通道永不触发，冲突全部在运行期判定。检查常开、不可裁剪。**证明不了时的去向**：显式检查，失败为错误值（`HandleError.Invalid` / `Borrowed`），由调用方处理 | next/05 §3.4、§6 |
 | 9 | 失效检出 | `get()` / `get_mut()` / `invalidate()` 先查 `idx` 非空、`gen`、`type_id`，通过后才触及对象。检出读的是表项，表头元数据保留到第 7 步（RV-3）。失配时把当前槽位规范化为空值（C15，A11 的规范化一句）。表项 `gen` 饱和即退役（第 4 行），代际号永不回绕，陈旧句柄永远得 `Invalid`；`type_id` 校验保留为纵深防御 | next/05 §1.2、§2.3；M-V4-02 |
 | 10 | 强持有位置与根 | 句柄不是强持有位置。载荷含 `gc` 时照常计数，句柄表作为第 5 类复合根供后备追踪（A16） | next/03 §3.2、§4.1 |
-| 11 | 承载限制 | **载荷能装什么**：`¬ContainsGuard`（`TreeOnly` 口径），否则 `E0335`。**句柄能被谁装**：栈、`heap`、`gc` 对象字段、arena 对象（`ArenaStorable` 基例）、`@tls static`；不能进全局 `static`（`E0704`）与错误载荷（`E0217`） | next/05 §1.1、§5.3；next/04 §6.2 |
+| 11 | 承载限制 | **载荷能装什么**：`¬TreeOnly`，否则 `E0335`。**句柄能被谁装**：栈、`heap`、`gc` 对象字段、arena 对象（`ArenaStorable` 基例）、`@tls static`；不能进全局 `static`（`E0704`）与错误载荷（`E0217`） | next/05 §1.1、§5.3；next/04 §6.2 |
 | 12 | 域与线程 | `handle T`、`borrow T` 均 `¬Send ∧ ¬Sync`；句柄表挂在堆域上，`StrandSerial` 迁移时随域走；`WorkStealing` 没有句柄表 | next/05 §8 |
 | 13 | 析构与钩子 | 载荷析构在 `invalidate` 或域结束第 2.1 步发生，可以运行载荷的用户钩子（载荷类型不含 `gc` 时）；钩子内对已处理表项的 `get` / `get_mut` 得 `Invalid`。`drop h` 报 `E0221`，提示改写 `h.invalidate()` | next/05 §2.2、§2.2.1 |
 | 14 | 出口与拆除 | guard 在 `return`、`?`、`break`、分支汇合等全部出口按 LIFO 解锁恰好一次。域结束第 2.1 步按表项序号升序处理工作集，处理中为 `Destroying`，排空后为 `Drained`（K7 §6）；计数非零的跳过分支在合法程序中不可达（U3 裁定 (a)），只作运行时缺陷与阶段 4 FFI 的防御分支 | next/05 §2.2.1；K7 §6 |
@@ -214,7 +214,7 @@
 | 8 | 静态消除条件 | **证明不了时的去向**：编译期拒绝；`@tls` 借用跨挂起点在可能迁移线程的上下文中报 `E0706` | next/02 §7.2 |
 | 9 | 失效检出 | 第 4 步封闭后访问 `@tls` 即 `DOMAIN_SEALED_ACCESS`，拆除路径上为致命 | next/03 core/00 §12 |
 | 10 | 强持有位置与根 | `@tls static` 中的 `gc` 引用照常计数，并登记为根；全局 `static` 不能含 `gc` | next/03 §2.4、§3.2 |
-| 11 | 承载限制 | 全局 `static`：只允许常量或 `shared(mode) T`（`E0704`）。`@tls static`：`¬ContainsGuard`（`E0335`），可持 `BumpArena`、`arena T`。`ThreadLocal<T>` 见 §9.1 | next/02 §5.2、§7.2；next/05 §5.3 |
+| 11 | 承载限制 | 全局 `static`：只允许常量或 `shared(mode) T`（`E0704`）。`@tls static`：`¬TreeOnly`（`E0335`），可持 `BumpArena`、`arena T`。`ThreadLocal<T>` 见 §9.1 | next/02 §5.2、§7.2；next/05 §5.3 |
 | 12 | 域与线程 | 全局 `static` 跨线程可见，内容只能是 `Send ∧ Sync`。`@tls static` 域局部，随 `StrandSerial` 迁移；在 `WorkStealing` 中访问产生 `AccessDomainLocal`，投递入口拦截（`E0704`）。`ThreadLocal<T>` 见 §9.1 | next/02 §7.2 |
 | 13 | 析构与钩子 | `@tls` 项析构可以运行用户钩子；钩子访问已封闭的项即 `DOMAIN_SEALED_ACCESS` | next/03 core/00 §12 |
 | 14 | 出口与拆除 | 域结束第 2.3 步；K7 逐项游标，首次故障继续其余项 | K7 §4 |

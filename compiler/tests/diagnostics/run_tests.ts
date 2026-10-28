@@ -42,16 +42,16 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：101 码（退役 3），14 别名，21 故障名（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役）", () => {
-  assert.equal(reg.diagnostics.length, 101);
+test("统计：102 码（退役 3），15 别名，21 故障名（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
+  assert.equal(reg.diagnostics.length, 102);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
-  assert.equal(reg.aliases.length, 14);
+  assert.equal(reg.aliases.length, 15);
   assert.equal(reg.panics.length, 21);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
   // K5 后落地批次新登记码的状态：随所属批次落地后由 已分配 改 现行 / vnext（docs/plan/k5_landing_batches_plan.md）
-  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "已分配", E0712: "vnext", E0328: "vnext" };
+  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "vnext", E0712: "vnext", E0328: "vnext", E0335: "vnext", E0227: "vnext" };
   for (const [c, st] of Object.entries(landing)) assert.equal(byCode.get(c), st, c);
-  for (const c of ["E0335"]) assert.equal(byCode.get(c), "待重定", c); // E0712（B5）、E0328（B6b）已改名落地，见 landing 表
+  // E0712（B5）、E0328（B6b）、E0335（B6c）均已改名落地，见 landing 表
 });
 
 test("故障名级别（core/04 §7）：现行名均有级别，退役名为 —，非法级别被拒", () => {
@@ -70,7 +70,7 @@ test("故障名级别（core/04 §7）：现行名均有级别，退役名为 �
 
 test("生成物与注册表一致，且可被编译器导入", () => {
   assert.equal(readFileSync(join(root, "compiler/src/diagnostics/registry.gen.ts"), "utf8"), generateRegistryTs(reg));
-  assert.equal(DIAGNOSTICS.length, 101);
+  assert.equal(DIAGNOSTICS.length, 102);
   assert.equal(VARIANT_NAMES.E0105_JN_PARSE_ERROR, "E0105");
 });
 
