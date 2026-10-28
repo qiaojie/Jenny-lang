@@ -48,3 +48,4 @@
 - **v26.12.1**：校验通过、已安装，但运行时缺系统库 `libatomic.so.1`（`ldd` 仅缺这一项）。补库需 `sudo apt install libatomic1`，属系统级改动，未自行执行，留待用户决定。
 - **v24.22.1（Krypton LTS）**：无缺失依赖，自带 npm 11.19.1，设为 nvm 默认。`npm ci` 按 lockfile 安装成功、lockfile 无变化（下载 npm 发布包的临时做法不再需要）；`npm run typecheck` 0 错误；`regress.ts` 19/19。
 - 非交互 shell 不自动加载 nvm，命令前须 `source ~/.nvm/nvm.sh`；MEMORY 环境一节已改写。
+- **切换到 v26.12.1**：用户安装 `libatomic1` 后，`ldd` 无缺失库；nvm 默认改为 v26.12.1（npm 11.20.0）。`npm ci` 成功、lockfile 无变化，`npm run typecheck` 0 错误，`regress.ts` 19/19。v24.22.1 保留，可切回对照。
