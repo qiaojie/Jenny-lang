@@ -110,3 +110,21 @@ core/02 §4.1 的四分流表规定：只有 `UniqueMove` 载荷的绑定是借�
 | N：`E0203` `Vec<fn(i64) -> i64>` | `E0203` | `E0203`、`E0211` | ✅（`E0211` 为 `push` 实参未写 `own`，合乎规范） |
 | N：`E0106` `s.push_str(s.as_str())` | `E0106` | `E0106` | ✅ |
 | N：`E0211` 借用绑定 `return p` | `E0211` | `E0211` | ✅ |
+
+## 4. 修复后复验（2026-10-28，C3.7）
+
+用户：“好的，直接修”。修复提交 `55d8634`（`feat(spec+compiler)`），计划登记为 [M2 计划](../plan/m2_view_borrow_plan.md) §3 C3.7。
+
+| 发现 | 处置 | 复验 |
+| :--- | :--- | :--- |
+| M2-1 | `checkBind`：借用绑定的拥有关系按载荷存储类别判定，只有 `unique` 为借用；`TrivialCopy` / `SharedValue` / 未知类型为独立值。宿主锁的判定本来就按类别分流，只是拥有关系漏了 | FP1、FP5、FP6、FP13、FP14、FP15 全部零诊断；T22（`UniqueMove` 载荷仍报 `E0211`）与 `N_E0211_binding_return` 仍命中 |
+| m-1 | `desugar`：非 `heap` 类型头的 `new` 保留 `seq`、不折叠单元素，结果类型按 Q4 为未知。根因是 `seq()` 单元素折叠，`new gc DomNode {…}` 被当成记录构造本身 | FP2b 零诊断；T23 |
+| M2-2 | next/02 第 257、629 行改为 `some(own p)`（`reverify/B/W4` 推演稿原本即如此写）；第 652 行载荷为 `gc Node`（`SharedValue`），维持原写法 | 审计中这两处 D3 消失 |
+| m-2 | 未修，随 M5 | FP3 仍报 `E0201`；审计 D3 保留 next/00:386 一条 |
+| m-3、m-4、P1、P2 | 计划补实际切片对照；计划状态与 MEMORY 收口；回测清单 E9、E15、E16 基线更新并说明 | — |
+
+**新增用例**：`type_tests.ts` T21（四个产生点 × `TrivialCopy` / `SharedValue` 载荷）、T22（`UniqueMove` 不回归）、T23（`new gc` 结果类型）；规范语料 `E0211-P2`（`TrivialCopy` 载荷）、`E0211-P3`（`SharedValue` 载荷），均为 `run`。
+
+**复验数字**：`regress.ts` 17 / 17；E9 140；E15 182（D3 7 → 4）；E16 216 条，run 91 / 91，误报 0；E17 5 / 5；seed_10 20 / 20。附录 35 个探针重跑：除 FP3（m-2）外，误报类全部零诊断，漏报类 14 条全部命中。
+
+**结论**：M2 准出。修复与复验在同一会话完成，修复面限于复验报告列出的两处根因，未扩大范围。

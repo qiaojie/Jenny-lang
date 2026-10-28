@@ -100,3 +100,13 @@
 - **门禁**：`tests/sema/m2_gate.ts`（照 `m1_gate.ts`）——14 个 M2 准出码各一条反例命中 + 近邻正例不误报（与 spec_corpus M2 用例同构）；W0202 构建级差分正反（扩大命中、收窄 / 不变 / 新增不报）；契约注明断言；A4-P2 直接调用零诊断；`unknownSites` 计数器在数。5/5 通过，回测清单 E17。
 - **准出核对**：规范语料 M2 里程碑 41 条 → 40 条 run 全过 + 1 条构建级承接；35 号 M2/C3、M2/K-1 条目全部落地（run 29/29 + A4-P3/N4 构建级）；core/02 §5、core/03 §4 规范例覆盖见测试文件；seed_10 零新诊断、`unknownSites` 17（准出报告公开）。
 - **报告**：`docs/tests/2026-10-28_m2_exit_report.md`。
+
+## C3.7 复验修复（2026-10-28）
+
+依据：[独立复验报告](../tests/2026-10-28_m2_independent_review.md)；用户：“好的，直接修”。
+
+- **M2-1 根因**：`desugar` 按语法位置把载荷绑定标为候选 `borrow`（core_ast 注释：“载荷是否真借用由类型判定”），检查器 `checkBind` 的宿主锁已按 `storageClass` 分流，但 `owned` 只看 `consume`，于是 `TrivialCopy` / `SharedValue` / 未知载荷都成了不可 `own` 的借用。改为 `owned = consume || storage !== "unique"`。`mutable` 不变：独立值绑定仍是 `val` 形态，`f(mut x)` 照旧要求可变。
+- **m-1 根因**：`seq()` 对单元素直接返回元素本身，`new gc DomNode { … }`（无选项）脱糖后只剩记录构造，类型被推成 `DomNode` 值，`push` 的 `mut self` 于是要求 `var`。非 `heap` 类型头改为显式 `seq` 节点，类型按 Q4 为未知。`new heap` 非记录操作数（`new heap own p`）仍走折叠，结果类型取操作数类型，不在本次范围，留给 M3 `E0306` 一并处理。
+- **M2-2**：next/02 两处 `if slot.take() is some(p)` 改为 `some(own p)`。这是规范示例修复（AGENTS.md §4 第 9 条），规则本身不变；与编译器修复同一切片提交。
+- **测试**：T21–T23；规范语料 `E0211-P2` / `P3`。
+- **基线变化**：E9 137 → 140；E15 185 → 182（D3 7 → 4，剩余新增 1 条为 m-2）；E16 214 → 216 条，run 89 → 91。回测清单 §1 同步，并补记了 M2 期间 E15 由 181 增至 185 未说明的原因（复验 P1）。
