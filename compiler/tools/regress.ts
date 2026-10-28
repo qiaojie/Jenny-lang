@@ -4,7 +4,7 @@
 // 依据：docs/plan/regression_catalog_plan.md；清单见
 // docs/design/specs/tests/regression_catalog.md。不改编译器、不改规范。
 //
-// 运行：node tools/regress.ts            跑清单 §1 的 E1–E15，逐项打印摘要
+// 运行：node tools/regress.ts            跑清单 §1 的 E1–E16，逐项打印摘要
 //       node tools/regress.ts --catalog  校验各出处的用例 ID 都已在清单 §3 / §4 登记
 // 退出码：任一可执行项失败，或覆盖校验发现漏登 / 多登，即为 1。
 // 基线数字只在清单 §1 维护；本脚本打印摘要供逐项对照，不重复保存基线。
@@ -27,7 +27,7 @@ function read(path: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// E1–E15
+// E1–E16
 // ---------------------------------------------------------------------------
 
 interface Run {
@@ -89,6 +89,7 @@ const items: readonly [string, string, () => Run][] = [
   ["E13", "seed_10", seed],
   ["E14", "K0 公理语料", () => simple(["tools/k0_axiom_examples.ts"])],
   ["E15", "规范审计", audit],
+  ["E16", "规范语料", () => simple(["tools/spec_corpus.ts", "--strict"])],
 ];
 
 // ---------------------------------------------------------------------------

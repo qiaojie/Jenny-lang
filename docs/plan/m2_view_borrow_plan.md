@@ -1,7 +1,7 @@
 # M2 计划：视图、借用绑定与两层视图流摘要（C3 + K-1）
 
 > **状态**：**草案，待用户裁定 §7**（2026-10-28）。裁定前不写编译器代码。
-> **前置**：[规范语料补齐计划](./spec_corpus_plan.md)（2026-10-28 插入）。语料完成后 M2 才开工；本计划 §1 与 §3 中的语料条目届时改为同时引用规范语料的用例 ID。
+> **前置**：[规范语料补齐计划](./spec_corpus_plan.md)（2026-10-28 插入，同日完成）。M2 准出另加一条：规范语料（回测 E16）中里程碑为 M2 的 41 条用例由 `gap` 改为 `run` 并通过，即 `E0202`、`E0203`、`E0205`、`E0207`、`E0212`、`E0216`、`E0219`–`E0221`、`E0225`、`E0226` 各码，以及 `E0106-N2` / `N3` / `P2`、`E0201-N2`、`E0211-N2`；`W0202-N1` 为构建级，由 C3.5 构建测试承接。语料发现 F1（35 号 A6-N2 与规范矛盾）、F2（`len`）与本计划 §7 Q2 合并裁定。
 > **定位**：MVP 第二个里程碑。[MVP 计划](./mvp_minimal_verifiable_plan.md) §4 的“M2 视图 + 借用绑定”，即[编译器重构计划](./compiler_rearchitecture_plan.md) §4 的 C3 与 §8 的 K-1。
 > **规则出处**：本计划只写实施范围、切片与验收，不复述语言规则。规则以现行规范为准：[core/02](../design/specs/core/02_ownership_and_borrowing.md) §2.1、§3.5、§4（借用状态、位置、借用绑定、借用区间表），[core/03](../design/specs/core/03_views_and_origin.md)（视图谓词、来源令牌、五条封锁公理、两层摘要），[surface/03](../design/specs/surface/03_stdlib_surface.md)（内建 API），[core/00](../design/specs/core/00_memory_model.md) §11 的 A3–A6。
 > **准出用例的唯一出处**：[35 号语料](../design/specs/tests/35_k0_axiom_examples.md) §5.1 中归入“M2 / C3”“M2 / K-1”的条目，以及 core/02 §5、core/03 §4 的规范性正反例。

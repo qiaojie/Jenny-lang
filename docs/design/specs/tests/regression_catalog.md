@@ -35,6 +35,7 @@
 | E13 | seed_10 | `src/jenny.ts check <file>`，`benchmarks/seed_10` 下全部 `.jn` / `.jni` | 端到端解析与 M1 语义 | 20 / 20 退出码 0 |
 | E14 | K0 公理语料 | `tools/k0_axiom_examples.ts` | [35 号](./35_k0_axiom_examples.md) | 71 条：run 11/11；gap 24（误报 0）；parse 36/36（2026-10-28 B6c 增 A10-N2） |
 | E15 | 规范审计 | `tools/spec_audit.ts` | 关键字、旧拼写、未决项登记等（D1–D5） | 退出码 0；181 条（D1 8、D2 0、D3 3、D3f 24、D4 68、D5 78），均为既有条目，只看增量 |
+| E16 | 规范语料 | `tools/spec_corpus.ts --strict` | `compiler/tests/spec_corpus/`：按诊断码组织的正反例，next/08 全部现行 / vnext 码各至少一条反例与一条近邻正例（[计划](../../../plan/spec_corpus_plan.md)） | 214 条：run 49/49；gap 163（误报 0）；known 2；覆盖 96 / 96 码（`E0706` 反例豁免，F9）（2026-10-28 建立） |
 
 ## 2. 规范位置反查
 
@@ -71,7 +72,7 @@
 | next/04 §4.4、§4.5、§6.2（品牌、kill 点、判定分层、`ArenaStorable`） | A5、A11、A12、A15 | E14 |
 | next/05 §2（句柄表、代际号退役、`Drained`） | A11、A13 | E14 |
 | next/05 §5、§6、§7（存储类别即声明、`rcheck` 围栏、`TreeOnly`、计数通道） | A9、A10、A12、A15 | E14 |
-| next/08（诊断登记） | 按诊断归属（K0 §6） | E2、E11 |
+| next/08（诊断登记） | 按诊断归属（K0 §6） | E2、E11、E16 |
 | next/09（属性登记） | — | E3 |
 | surface/（表面与蓝图） | — | E4、E8、E12、E13 |
 | core/05 某张卡片第 n 行 | 模板（core/05 §1）中该行承接的公理 | E14 |
@@ -272,6 +273,7 @@
 2. **新增出处**：在下表加一行，并在 `compiler/tools/regress.ts` 的出处清单中加上抽取规则；
 3. **基线变化**：§1 的基线数字变化时同步更新，并在改动日志中说明；
 4. **规范落地后**：§2 的规范位置随落地批次更新。
+5. **规范语料（E16）按诊断码组织**，用例 ID 为 `<码>-<N|P><序号>`，不登记到 §3（§3 按公理组织）。覆盖由 `spec_corpus.ts --strict` 强制：next/08 新登记的现行 / vnext 码必须同批补一条反例与一条近邻正例，写不出合法用例的登记到 `compiler/tests/spec_corpus/EXEMPT.md` 并引用发现编号；改动某条规则时，按用例文件头的 `spec:` 字段反查受影响的用例。
 
 覆盖校验（`regress.ts --catalog`）抽取的出处：
 
