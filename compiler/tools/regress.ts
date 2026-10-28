@@ -1,0 +1,183 @@
+// ============================================================================
+// regress —— 回测清单的执行脚本，只读
+//
+// 依据：docs/plan/regression_catalog_plan.md；清单见
+// docs/design/specs/tests/regression_catalog.md。不改编译器、不改规范。
+//
+// 运行：node tools/regress.ts            跑清单 §1 的 E1–E15，逐项打印摘要
+//       node tools/regress.ts --catalog  校验各出处的用例 ID 都已在清单 §3 / §4 登记
+// 退出码：任一可执行项失败，或覆盖校验发现漏登 / 多登，即为 1。
+// 基线数字只在清单 §1 维护；本脚本打印摘要供逐项对照，不重复保存基线。
+// ============================================================================
+
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const compilerDir = join(here, "..");
+const repo = join(compilerDir, "..");
+const testsDir = join(repo, "docs", "design", "specs", "tests");
+const draftDir = join(repo, "docs", "design", "memory", "draft");
+const catalogPath = join(testsDir, "regression_catalog.md");
+
+function read(path: string): string {
+  return readFileSync(path, "utf8");
+}
+
+// ---------------------------------------------------------------------------
+// E1–E15
+// ---------------------------------------------------------------------------
+
+interface Run {
+  readonly ok: boolean;
+  readonly summary: string;
+}
+
+function node(args: readonly string[]): { code: number; out: string } {
+  const r = spawnSync(process.execPath, args, { cwd: compilerDir, encoding: "utf8" });
+  return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+}
+
+function lastLine(out: string): string {
+  const lines = out.trim().split(/\r?\n/);
+  return lines[lines.length - 1] ?? "";
+}
+
+function simple(args: readonly string[]): Run {
+  const r = node(args);
+  return { ok: r.code === 0, summary: lastLine(r.out) };
+}
+
+function seedFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir).sort()) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...seedFiles(p));
+    else if (name.endsWith(".jn") || name.endsWith(".jni")) out.push(p);
+  }
+  return out;
+}
+
+function seed(): Run {
+  const files = seedFiles(join(repo, "benchmarks", "seed_10"));
+  const bad = files.filter((f) => node(["src/jenny.ts", "check", f]).code !== 0);
+  return { ok: bad.length === 0, summary: `${files.length - bad.length} / ${files.length} 退出码 0${bad.length > 0 ? `；失败：${bad.join(", ")}` : ""}` };
+}
+
+function audit(): Run {
+  const r = node(["tools/spec_audit.ts"]);
+  const n = r.out.split(/\r?\n/).filter((l) => l.startsWith("- ")).length;
+  const groups = [...r.out.matchAll(/^## (D\w+)（(\d+)）/gm)].map((m) => `${m[1]} ${m[2]}`).join("、");
+  return { ok: r.code === 0, summary: `${n} 条（${groups}）` };
+}
+
+const items: readonly [string, string, () => Run][] = [
+  ["E1", "文法真值源", () => simple(["src/jenny.ts", "grammar-check"])],
+  ["E2", "诊断登记", () => simple(["src/jenny.ts", "diag-check"])],
+  ["E3", "属性登记", () => simple(["src/jenny.ts", "attr-check"])],
+  ["E4", "C1 门禁", () => simple(["tests/c1_gate/run_tests.ts"])],
+  ["E5", "文法自检", () => simple(["tests/grammar/run_tests.ts"])],
+  ["E6", "词法", () => simple(["tests/lexer/run_tests.ts"])],
+  ["E7", "命名基线", () => simple(["tests/naming/run_tests.ts"])],
+  ["E8", "解析", () => simple(["tests/parser/run_tests.ts"])],
+  ["E9", "语义", () => simple(["tests/sema/run_tests.ts"])],
+  ["E10", "M1 准出门禁", () => simple(["tests/sema/m1_gate.ts"])],
+  ["E11", "诊断格式", () => simple(["tests/diagnostics/run_tests.ts"])],
+  ["E12", "表面基线", () => simple(["tests/surface/run_tests.ts"])],
+  ["E13", "seed_10", seed],
+  ["E14", "K0 公理语料", () => simple(["tools/k0_axiom_examples.ts"])],
+  ["E15", "规范审计", audit],
+];
+
+// ---------------------------------------------------------------------------
+// --catalog：覆盖校验
+// ---------------------------------------------------------------------------
+
+/** 编号列表：从标题行起到下一个同级或更高标题为止的 `1.` `2.` …… */
+function numberedList(text: string, heading: RegExp, prefix: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => heading.test(l));
+  if (start < 0) throw new Error(`找不到小节 ${heading}`);
+  const ids: string[] = [];
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const l = lines[i] ?? "";
+    if (/^#{1,3} /.test(l)) break;
+    const m = /^(\d+)\. /.exec(l);
+    if (m !== null) ids.push(`${prefix}${m[1]}`);
+  }
+  return ids;
+}
+
+function all(re: RegExp, text: string, map: (m: RegExpMatchArray) => string = (m) => m[1] ?? ""): string[] {
+  return [...text.matchAll(re)].map(map);
+}
+
+/** 各出处的用例 ID。新增出处时在这里加抽取规则，并同步清单 §5 的出处表。 */
+function sourceIds(): Map<string, string[]> {
+  const src = new Map<string, string[]>();
+  const t35 = read(join(testsDir, "35_k0_axiom_examples.md"));
+  src.set("35 号", [...all(/^```jenny k0 (\S+)/gm, t35), ...all(/^\| (A13-R\d+) \|/gm, t35)]);
+  const c = [
+    ...all(/^\| (C-\d+)/gm, read(join(testsDir, "29_dry_run_consolidation.md"))),
+    ...all(/^\| (C-\d+)/gm, read(join(testsDir, "31_reverify_consolidation.md"))),
+  ];
+  src.set("29 / 31 号", [...new Set(c)]);
+  const t32 = read(join(testsDir, "32_axiom_round1_consolidation.md"));
+  src.set("32 号", all(/^\| (?:\*\*)?(AX-[GKDLRP]-\d+)(?:\*\*)? \|/gm, t32));
+  src.set("33 号", all(/^### S(\d+)/gm, read(join(testsDir, "33_card1_fiberlocal_workstealing_dry_run.md")), (m) => `33-S${m[1]}`));
+  const t34 = read(join(testsDir, "34_k0v4_rev1_directed_reverify.md"));
+  src.set("34 号", [...all(/^\| ([A-F]\d+) \|/gm, t34, (m) => `34-${m[1]}`), ...new Set(all(/^\| \*\*(RV3-\d+)\*\* \|/gm, t34))]);
+  src.set("K5", all(/^### (J\d+)　/gm, read(join(draftDir, "k5_joint_verification_draft.md"))));
+  src.set("H1", all(/^### S(\d+)　/gm, read(join(draftDir, "h1_async_mut_inplace_proposal.md")), (m) => `H1-S${m[1]}`));
+  src.set("K6 §6", numberedList(read(join(draftDir, "k6_place_and_evaluation_draft.md")), /^## 6\. /, "K6-6."));
+  src.set("访问 API §7", numberedList(read(join(draftDir, "fiberlocal_access_api_draft.md")), /^## 7\. /, "API-7."));
+  return src;
+}
+
+const ID_RE = /\b(?:A\d+-[PNR]\d+|C-\d+|AX-[GKDLRP]-\d+|33-S\d+|34-[A-F]\d+|RV3-\d+|J\d+|H1-S\d+|K6-6\.\d+|API-7\.\d+)\b/g;
+
+function catalogIds(): Set<string> {
+  const text = read(catalogPath);
+  const start = text.indexOf("## 3. ");
+  const end = text.indexOf("## 5. ");
+  if (start < 0 || end < 0) throw new Error("回测清单缺少 §3 或 §5");
+  return new Set(text.slice(start, end).match(ID_RE) ?? []);
+}
+
+function checkCatalog(): boolean {
+  const listed = catalogIds();
+  const known = new Set<string>();
+  let ok = true;
+  for (const [name, ids] of sourceIds()) {
+    const missing = ids.filter((id) => !listed.has(id));
+    for (const id of ids) known.add(id);
+    console.log(`${missing.length === 0 ? "✅" : "❌"} ${name}：${ids.length} 个 ID${missing.length > 0 ? `；未登记：${missing.join(", ")}` : ""}`);
+    if (missing.length > 0) ok = false;
+  }
+  const extra = [...listed].filter((id) => !known.has(id));
+  if (extra.length > 0) {
+    ok = false;
+    console.log(`❌ 清单中有出处里不存在的 ID：${extra.join(", ")}`);
+  }
+  console.log(`\n覆盖校验：出处 ${known.size} 个 ID，清单 ${listed.size} 个 ID，${ok ? "一致" : "不一致"}。`);
+  return ok;
+}
+
+// ---------------------------------------------------------------------------
+
+if (process.argv.includes("--catalog")) {
+  process.exit(checkCatalog() ? 0 : 1);
+}
+
+const rows = ["| # | 项 | 结果 | 摘要 |", "| :-: | :--- | :-: | :--- |"];
+let failed = 0;
+for (const [id, name, run] of items) {
+  const r = run();
+  if (!r.ok) failed += 1;
+  rows.push(`| ${id} | ${name} | ${r.ok ? "✅" : "❌"} | ${r.summary} |`);
+}
+console.log(rows.join("\n"));
+console.log(`\n${items.length - failed} / ${items.length} 项通过；摘要与回测清单 §1 基线逐项对照。`);
+process.exit(failed > 0 ? 1 : 0);

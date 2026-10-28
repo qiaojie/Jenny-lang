@@ -1,0 +1,281 @@
+# 回测清单
+
+> **状态**：现行（2026-10-28 建立，[计划](../../../plan/regression_catalog_plan.md)）。
+> **定位**：改动或新增规范时的回测入口。**只做索引**：用例的程序形态、期望与推导链都留在原出处，本清单只写 ID、出处与归属，不复制内容。
+> **运行**：`node compiler/tools/regress.ts` 跑 §1 全部可执行项并与基线对比；`node compiler/tools/regress.ts --catalog` 校验 §5 各出处的用例 ID 都已在 §3 或 §4 登记。
+> **纪律**：见 [AGENTS.md](../../../../AGENTS.md) §3.3 第 4 条。
+
+---
+
+## 0. 用法
+
+1. 按改动位置查 §2，得到要回测的公理与套件；
+2. 跑 §1 全部可执行项（不论改动位置，一律全跑，耗时数秒）；
+3. 对 §2 查到的每条公理，在 §3 中逐条回测：35 号中 `run` 模式由脚本判定；`gap` / `parse` 模式看脚本报告的状态有无变化；其余纸面用例按原出处的推导链重新推导，推导依据若被本次改动触及，须重写推导链并在本次改动的日志中登记；
+4. 结果不同于基线时，在改动的日志或推演报告中逐条说明；基线数字变化须同步更新 §1。
+
+## 1. 可执行套件与基线
+
+在 `compiler/` 下运行；Node v24（见 MEMORY.md §5）。
+
+| # | 项 | 命令 | 覆盖 | 基线（2026-10-28） |
+| :-: | :--- | :--- | :--- | :--- |
+| E1 | 文法真值源 | `src/jenny.ts grammar-check` | next/00 §1.2、§1.5、附录 A 与生成物四方一致 | 通过 |
+| E2 | 诊断登记 | `src/jenny.ts diag-check` | next/08 与编译器码表、规范引用一致 | 通过（97 码） |
+| E3 | 属性登记 | `src/jenny.ts attr-check` | next/09 与编译器属性表、规范引用一致 | 通过（10 属性） |
+| E4 | C1 门禁 | `tests/c1_gate/run_tests.ts` | 前端准出：解析、往返、deferred 门禁 | 6 通过 |
+| E5 | 文法自检 | `tests/grammar/run_tests.ts` | 语法表生成器 | 12 通过 |
+| E6 | 词法 | `tests/lexer/run_tests.ts` | 词法与 ASI | 28 通过 |
+| E7 | 命名基线 | `tests/naming/run_tests.ts` | 命名统一迁移的语义基线 | 6 通过 |
+| E8 | 解析 | `tests/parser/run_tests.ts` | 产生式覆盖、往返 | 30 通过 |
+| E9 | 语义 | `tests/sema/run_tests.ts` | M1 语义检查 | 50 通过 |
+| E10 | M1 准出门禁 | `tests/sema/m1_gate.ts` | E0101–E0108、E0201、E0211、E0214 正反例；seed_10 配对 | 6 通过 |
+| E11 | 诊断格式 | `tests/diagnostics/run_tests.ts` | 诊断输出与修复建议 | 14 通过 |
+| E12 | 表面基线 | `tests/surface/run_tests.ts` | 表面统一迁移的语义基线与 ABI 字符串 | 24 通过 |
+| E13 | seed_10 | `src/jenny.ts check <file>`，`benchmarks/seed_10` 下全部 `.jn` / `.jni` | 端到端解析与 M1 语义 | 20 / 20 退出码 0 |
+| E14 | K0 公理语料 | `tools/k0_axiom_examples.ts` | [35 号](./35_k0_axiom_examples.md) | 70 条：run 11/11；gap 24（误报 0）；parse 32/35 |
+| E15 | 规范审计 | `tools/spec_audit.ts` | 关键字、旧拼写、未决项登记等（D1–D5） | 退出码 0；181 条（D1 8、D2 0、D3 3、D3f 24、D4 68、D5 78），均为既有条目，只看增量 |
+
+## 2. 规范位置反查
+
+改动落在左列位置时，回测右列公理的 §3 用例与列出的套件。公理的规范落点取自 [K0 第 4 版](../../memory/k0_memory_axioms.md) §5 与 [C5 落地计划](../../../plan/k0_c5_landing_plan.md) §9.2；落地批次改动规范卷后，本表随之更新。
+
+| 规范位置 | 公理 | 套件 |
+| :--- | :--- | :--- |
+| core/00（总纲；落地后含根公理、判定分层、地址稳定、死亡谱系、§6 共享边、§7.1 域隔离） | 全部（Ω 层、A7、A9、A11、A14、A15 为主） | E14、E15 |
+| core/01 §2（下标与空间） | A8 | E9、E14 |
+| core/02 §2.1、§3.1、§4（借用状态、借用区间、借用绑定） | A1、A3 | E9、E10、E13、E14 |
+| core/02 §2.2（所有权） | A1 | E9、E10、E13、E14 |
+| core/02 §3.1、§3.2（覆写、构造、析构） | A2、A10、A13 | E9、E10、E14 |
+| core/02 §3.4（析构钩子） | A6、A13 | E9、E14 |
+| core/03 §1.1（视图谓词、`Fiber` 两分） | A12（含 K5 J5） | E14 |
+| core/03 §2、§3.3（来源与返回溯源） | A4 | E14 |
+| core/03 §3.1、§3.4、§3.5（寿命、临时值、闭包） | A6 | E14 |
+| core/03 §3.2（冻结） | A5 | E14 |
+| core/04 §5.1（推导集） | A14（含 K5 J9） | E14 |
+| core/04 §5.3（`uncheck`） | A8 | E14 |
+| next/00（文法、关键字、优先级） | 按改动的构造 | E1、E4、E5、E6、E8、E12、E13、E14 |
+| next/01（封闭表、类型谓词） | A12 | E14 |
+| next/02 §1.3、§1.4（`async` 借用、取消） | A3、A7、A13 | E14 |
+| next/02 §2、§5、§7（投递入口、`Send` / `Sync`、局部存储） | A14、A12 | E14 |
+| next/02 §11.3（故障拆除） | A13 | E14 |
+| next/03 §2.2、§3、§6、§7（计数、根、后备追踪、描述符） | A16、A11 | E14 |
+| next/03 §8（`gc` 借用、隐式守卫） | A9 | E14 |
+| next/03 §12（域结束） | A13 | E14 |
+| next/04（arena） | A5、A9、A11、A12 | E14 |
+| next/05（句柄与运行期借用） | A9、A10、A11 | E14 |
+| next/08（诊断登记） | 按诊断归属（K0 §6） | E2、E11 |
+| next/09（属性登记） | — | E3 |
+| surface/（表面与蓝图） | — | E4、E8、E12、E13 |
+| [存储类别卡片](../../memory/storage_class_cards.md) 第 n 行 | 卡片模板中该行承接的公理（卡片 §1） | E14 |
+| [联合接口表](../../memory/k5_interface_table.md) 某概念 | 该概念的生产者与消费者涉及的公理；另回测 K5 J1–J14 中引用该概念的条目 | E14 |
+
+## 3. 按公理的用例索引
+
+同一用例可归属多条公理，会在多处出现。ID 的编号方式见[计划](../../../plan/regression_catalog_plan.md) §2：34 号场景前缀 `34-`，33 号前缀 `33-`，K6 §6 与访问 API §7 的必测条目按“节号.序号”编号。K7 §9 第 3–10 条即 35 号 A13-R1–R13。
+
+### A1　所有权树
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A1-N1、A1-N2、A1-N3、A1-P1、A1-P2 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-13、C-19、C-37、C-56 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-K-1 |
+
+### A2　完整性
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A2-N1、A2-P1、A2-P2、A2-P3 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-01、C-06、C-14、C-15、C-21、C-65、C-69 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-K-1 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J11 |
+| [H1](../../memory/draft/h1_async_mut_inplace_proposal.md) §5 | H1-S2、H1-S4 |
+| [K6](../../memory/draft/k6_place_and_evaluation_draft.md) §6 | K6-6.2、K6-6.4 |
+| [访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7 | API-7.9 |
+
+### A3　借用状态
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A3-N1、A3-N2、A3-N3、A3-N4、A3-N5、A3-N6、A3-N7、A3-N8、A3-N9、A3-P1、A3-P2、A3-P3、A3-P4 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-16、C-17、C-65、C-76 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-G-5、AX-K-3 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J3 |
+| [H1](../../memory/draft/h1_async_mut_inplace_proposal.md) §5 | H1-S1、H1-S6、H1-S9、H1-S10、H1-S11、H1-S12、H1-S15 |
+| [K6](../../memory/draft/k6_place_and_evaluation_draft.md) §6 | K6-6.1、K6-6.6、K6-6.8 |
+
+### A4　来源
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A4-N1、A4-N2、A4-N3、A4-N4、A4-P1、A4-P2、A4-P3 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-02、C-03、C-10、C-17、C-18、C-58、C-59、C-63、C-79、C-83 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-G-4 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J2、J4、J6 |
+
+### A5　冻结
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A5-N1、A5-N2、A5-P1 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-18 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-G-4、AX-G-9 |
+| [K6](../../memory/draft/k6_place_and_evaluation_draft.md) §6 | K6-6.6 |
+
+### A6　寿命
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A6-N1、A6-N2、A6-N3、A6-P1 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-49 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-G-4、AX-K-2 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J4 |
+| [K6](../../memory/draft/k6_place_and_evaluation_draft.md) §6 | K6-6.7 |
+| [访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7 | API-7.5 |
+
+### A7　地址稳定
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A7-N1、A7-N2、A7-P1 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-G-1、AX-K-4 |
+| [34 号](./34_k0v4_rev1_directed_reverify.md) | 34-B1、34-B2、34-B3、34-B4、34-B5、RV3-1 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J3 |
+| [H1](../../memory/draft/h1_async_mut_inplace_proposal.md) §5 | H1-S13、H1-S15 |
+| [访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7 | API-7.2 |
+
+### A8　空间安全
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A8-N1、A8-P1、A8-P2 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J7 |
+
+### A9　共享边见证
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A9-N1、A9-N2、A9-N3、A9-N4、A9-N5、A9-P1、A9-P2、A9-P3 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-04、C-05、C-09、C-15、C-34、C-60、C-61、C-66、C-69、C-77、C-80 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-G-3、AX-G-6、AX-G-8、AX-G-9 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J3、J5、J7、J11 |
+| [H1](../../memory/draft/h1_async_mut_inplace_proposal.md) §5 | H1-S14 |
+| [K6](../../memory/draft/k6_place_and_evaluation_draft.md) §6 | K6-6.3、K6-6.4、K6-6.5 |
+| [访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7 | API-7.3、API-7.4 |
+
+### A10　见证持有
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A10-N1、A10-P1 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-27、C-28、C-62、C-64、C-70、C-82 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-D-4、AX-G-6 |
+| [34 号](./34_k0v4_rev1_directed_reverify.md) | 34-C1、34-C2、34-C3、34-C4、34-C5、RV3-2 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J1、J5、J8、J12、J13 |
+| [访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7 | API-7.7 |
+
+### A11　两段死亡与失效检出
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A11-N1、A11-N2、A11-P1 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-06、C-07、C-12、C-22、C-26、C-31 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-G-11 |
+| [34 号](./34_k0v4_rev1_directed_reverify.md) | 34-F1、34-F2、34-F3、34-F4、34-F5 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J2、J6、J14 |
+
+### A12　边界守恒
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A12-N1、A12-N2、A12-P1 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-02、C-08、C-22、C-38、C-62、C-63 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-D-1、AX-D-2、AX-D-3、AX-G-6 |
+| [34 号](./34_k0v4_rev1_directed_reverify.md) | 34-C1、34-C2、34-C3、34-C4、34-C5、RV3-2 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J1、J2、J5、J9、J10、J14 |
+| [H1](../../memory/draft/h1_async_mut_inplace_proposal.md) §5 | H1-S10 |
+
+### A13　出口
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A13-N1、A13-P1、A13-R1、A13-R2、A13-R3、A13-R4、A13-R5、A13-R6、A13-R7、A13-R8、A13-R9、A13-R10、A13-R11、A13-R12、A13-R13 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-14、C-23、C-24、C-25、C-26、C-67、C-70、C-81、C-82 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-D-1、AX-D-4、AX-G-5、AX-K-1、AX-K-2 |
+| [34 号](./34_k0v4_rev1_directed_reverify.md) | 34-D1、34-D2、34-D3、34-D4、34-E1、34-E2、RV3-5 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J3、J8、J13 |
+| [H1](../../memory/draft/h1_async_mut_inplace_proposal.md) §5 | H1-S2、H1-S3、H1-S4、H1-S7、H1-S8 |
+| [访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7 | API-7.1、API-7.8、API-7.9 |
+
+### A14　域隔离
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A14-N1、A14-N2、A14-N3、A14-N4、A14-P1、A14-P2 |
+| [29 号](./29_dry_run_consolidation.md) / [31 号](./31_reverify_consolidation.md)（推导链见 [M-X3](./axiom_r1/M/X3_counterexample_replay.md)） | C-11、C-12、C-30、C-34、C-35 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-G-10 |
+| [33 号](./33_card1_fiberlocal_workstealing_dry_run.md) | 33-S1、33-S2、33-S3、33-S4 |
+| [34 号](./34_k0v4_rev1_directed_reverify.md) | 34-D1、34-D2、34-D3、34-D4 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J9、J12 |
+| [访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7 | API-7.2、API-7.10 |
+
+### A15　判定分层
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A15-N1、A15-P1 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-G-7 |
+| [访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7 | API-7.4 |
+
+### A16　强共享边守恒
+
+| 来源 | 用例 |
+| :--- | :--- |
+| [35 号](./35_k0_axiom_examples.md) | A16-N1、A16-P1 |
+| [32 号](./32_axiom_round1_consolidation.md) §4 | AX-D-2、AX-G-2 |
+| [34 号](./34_k0v4_rev1_directed_reverify.md) | 34-A1、34-A2、34-A3、34-A4、34-A5、34-A6、RV3-3、RV3-4 |
+| [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J7、J10 |
+| [H1](../../memory/draft/h1_async_mut_inplace_proposal.md) §5 | H1-S5 |
+| [访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7 | API-7.6 |
+
+## 4. 不回测项
+
+以下条目在出处中有编号，但不是需要回测的程序反例，列出以便覆盖校验。
+
+| 用例 | 理由 |
+| :--- | :--- |
+| C-20 | 不属本体系：`E0221` 为策略（M-X2） |
+| C-29 | 不属本体系：文书（`E0333`、`E0334` 已登记） |
+| C-32、C-33 | 不属本体系：矩阵抄录（D8 改为由谓词生成后不再出现） |
+| C-36、C-46、C-47、C-48、C-50、C-51、C-52、C-53、C-54、C-55、C-72、C-73、C-74、C-75、C-85、C-86、C-87、C-88、C-89、C-90 | 不属本体系：文书 |
+| C-39、C-40、C-41、C-42、C-78 | 不属本体系：矩阵抄录 |
+| C-43、C-44、C-45 | 不属本体系：故障分级（core/04 §7），不属内存模型 |
+| C-57 | 不属本体系：资源耗尽（已接受边界） |
+| C-68 | 不属本体系：文书（M-X6 L-8） |
+| C-71 | 不属本体系：文书（K4 §6 F4） |
+| C-84 | 不属本体系：文书（`gc` 引用本身的移交，不涉及唯一所有权） |
+| AX-L-1、AX-L-2、AX-L-3、AX-L-4、AX-L-5、AX-L-6、AX-L-7、AX-L-8、AX-L-9 | 落地缺口，已由 C5 映射与修改清单关闭，不是程序反例 |
+| AX-R-1、AX-R-2、AX-R-3、AX-R-4、AX-R-5、AX-R-6、AX-R-7、AX-R-8、AX-R-9、AX-R-10、AX-R-11 | 冗余规则：落地改写条文时核对仍可由公理推出，不是程序反例 |
+| AX-P-1、AX-P-2、AX-P-3、AX-P-4、AX-P-5、AX-P-6、AX-P-7、AX-P-8、AX-P-9、AX-P-10 | 过度限制：A 代价输入，不是回测项 |
+
+## 5. 维护
+
+1. **新增用例**：先写在出处（35 号、推演报告或论证稿），再在 §3 对应公理下登记 ID；不属本体系的登记在 §4 并写理由；
+2. **新增出处**：在下表加一行，并在 `compiler/tools/regress.ts` 的出处清单中加上抽取规则；
+3. **基线变化**：§1 的基线数字变化时同步更新，并在改动日志中说明；
+4. **规范落地后**：§2 的规范位置随落地批次更新。
+
+覆盖校验（`regress.ts --catalog`）抽取的出处：
+
+| 出处 | 抽取的 ID |
+| :--- | :--- |
+| 35 号 | 围栏信息串 `jenny k0 <ID>`；`A13-R*` 表行 |
+| 29 号、31 号 | 表行首列 `C-xx` |
+| 32 号 §4 | `AX-G-*`、`AX-K-*`、`AX-D-*`、`AX-L-*`、`AX-R-*`、`AX-P-*` |
+| 33 号 | `### S<n>` → `33-S<n>` |
+| 34 号 | 场景表行 `A1`–`F5` → `34-<ID>`；`RV3-<n>` |
+| K5 论证稿 | `### J<n>` |
+| H1 | `### S<n>` → `H1-S<n>` |
+| K6 §6 | 编号列表 → `K6-6.<n>` |
+| 访问 API §7 | 编号列表 → `API-7.<n>` |
