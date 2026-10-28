@@ -36,3 +36,19 @@
 - **测试**：`tests/sema/type_tests.ts` 20 条（推导 / IsView / storageClass / selType / builtins 交叉核对 / 借用绑定标记 / mut self / unknownSites / 闭包捕获），经 `run_tests.ts` 末尾 import 并入 E9；E9 口径更新为“50 + 20 通过”（回测清单同步）。
 - **验证**：`regress.ts` 16 / 16；E9 语义 50 + 20 通过；E14 K0 语料 gap 24 条（零误报零命中）；E13 seed_10 20/20。
 - **未做**（按计划留给后续切片）：视图冻结与三禁忌诊断（C3.2 / C3.3）、`FlowImpl` / `FlowContract`（C3.4）、`Vec.enumerate` 迭代器定形、`dyn` 降型（deferred）。
+
+## C3.2 视图来源与逃逸（E0203 / E0205 / E0207）
+
+- **范围**：core/03 §2 来源令牌（`In` / `Place` / `Static` / `local` / `temp`）与五条封锁公理中的静态部分——返回视图 §3.3、`mut` 去向 §3.3a、语句级临时值 §3.4、堆 / 容器驻留 §3.1、栈闭包逃逸 §3.5。冻结与借用区间（`FrozenByView`、E0202）归 C3.3；K-1 产物序列化与契约差分归 C3.5。
+- **实现**：全部落在 `src/verify/ownership_checker.ts`（视图层与 σ 状态共用同一 CFG / 作用域机制，C3.3 在其上叠加）：
+  - **令牌**：字符串编码 `static` / `in:p` / `place:p` / `env` / `local:x@seq` / `temp`；`Binding` 增 `origin` / `isParam` / `mode` / `seq`，分支汇合按 may 并集。
+  - **路径规则**：`collectOrigin` 以最后一条视图边为准——视图字段 / 切片下标取宿主 Origin；`hostViewOrigin` 区分形参根（`in:p`）与局部绑定（并入其 Origin）；`placeRoot` 给 selfPlace 内建与 `Place(p)` 映射：`local:x@seq`（seq 为声明序，LIFO 寿命比较）或 `temp`。
+  - **去向两档**：`Legal(ret) = Static ∪ In(p) ∪ Place(p: 落点调用方)`；`mut` 去向只收 `Static / In / env`（写入点在 `absorbDest` 按 `isParam && mode==="mut"` 判定，混入即 E0203）；局部去向拒 `temp`（E0207）与更短命的 `local` 令牌（E0203）；`raise` 视图载荷 E0203；`new heap` 视图类型 E0203；`Vec<视图>` / `heap<视图>` 注解位 E0203（§1.3 / §3.1）。
+  - **两层摘要（轻量版）**：直接调用具名函数时若目标已被分析，用其 `FlowImpl`（ret / mut 去向的形参令牌边集，随函数体检查顺带产出）；未分析（前向引用、递归）回退 `FlowContract`（签名推导：`In(p)→ret/视图 mut 去向`、`Place(p)→ret` 按落点）；`fn` 值被调用 `FlowContract` 加 `env` 边。`pick(x, make_temp().as_str())` 直接调用按 `FlowImpl(pick)={in:a}` 不传染临时值（A4-P2 语义已满足，语料转 run 留待 C3.5 产物化）。
+  - **闭包**：`fn` 形参只覆盖本次调用；借用捕获（默认 / `mut`）记被借位置根，`own` / `copy` 捕获的视图值并入其 Origin；零捕获字面量在 `return` 构造点豁免（F5）；返回类型为闭包时报 E0205。闭包体检查为内岛，`curFn / curImpl / legalRet` 保存恢复（闭包体内 return 不外溢）。
+- **摩擦点**：
+  1. `named(ty)` 是提取而非构造——alloc 检查改用 `{kind:"name",name,args:[]}`；
+  2. E11 诊断计数测试硬编码 25 → 28（新增三码）。
+- **测试**：`tests/sema/view_tests.ts` 20 条（E9 口径改“50 + 20 + 20 通过”）；35 号 **A4-P1 / A4-N1 / A4-N2 / A6-P1 / A6-N1 / A6-N2 转 run 并全过**；附带 A4-N3 命中 E0207（留 gap，C3.5 转正）。
+- **验证**：`regress.ts` 16 / 16；E13 seed_10 20/20 退出码 0、**零诊断命中**（视图规则对真实代码零误报）；E14 run 17/17、gap 18（已命中 1、误报 0）；E16 无新误报。
+- **已知口径（日志登记）**：前向引用 / 递归调用按 `FlowContract` 保守并集（可能误拒，不拒漏报方向安全）；`pipe` 与闭包体内 return 的视图检查本片不做（Q4 口径同）；`heap fn` 捕获逃逸属 vNext（`heap fn` 类型 MVP 未定形）。

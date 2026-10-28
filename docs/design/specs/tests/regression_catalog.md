@@ -28,7 +28,7 @@
 | E6 | 词法 | `tests/lexer/run_tests.ts` | 词法与 ASI | 28 通过 |
 | E7 | 命名基线 | `tests/naming/run_tests.ts` | 命名统一迁移的语义基线 | 6 通过 |
 | E8 | 解析 | `tests/parser/run_tests.ts` | 产生式覆盖、往返 | 30 通过 |
-| E9 | 语义 | `tests/sema/run_tests.ts` | M1 语义检查 + C3.1 类型底座 | 50 + 20 通过 |
+| E9 | 语义 | `tests/sema/run_tests.ts` | M1 语义检查 + C3.1 类型底座 + C3.2 视图来源与逃逸 | 50 + 20 + 20 通过 |
 | E10 | M1 准出门禁 | `tests/sema/m1_gate.ts` | E0101–E0108、E0201、E0211、E0214 正反例；seed_10 配对 | 6 通过 |
 | E11 | 诊断格式 | `tests/diagnostics/run_tests.ts` | 注册表解析、计数快照、生成物一致、诊断输出 | 14 通过（计数快照随 next/08 增删码同步） |
 | E12 | 表面基线 | `tests/surface/run_tests.ts` | 表面统一迁移的语义基线与 ABI 字符串 | 24 通过 |
