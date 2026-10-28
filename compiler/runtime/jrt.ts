@@ -46,6 +46,15 @@ export class Fault extends Error {
   }
 }
 
+/**
+ * 类型混淆：值的种类与操作不符（如在 Result 上取字段）。静态类型检查本应拒绝这类程序；
+ * 参考执行不复判类型，归为“ill-typed”，不计内存违例
+ */
+export class TypeConfusion extends Error {}
+
+/** 蓝图测试失败（assert 为假或 ? 传出错误），不是故障 */
+export class TestFail extends Error {}
+
 /** 计步预算用完（计划 §3.1 的 T 类） */
 export class StepLimit extends Error {}
 
@@ -168,7 +177,51 @@ export type Value =
   | StrV
   | View
   | Loc
+  | IntV
+  | CharV
+  | ResV
   | ((...args: never[]) => unknown);
+
+/** 整数：带位宽；字面量位宽为 null，在类型边界定型（R0 §8；core/01 §1.1） */
+export interface IntV {
+  readonly k: "int";
+  readonly w: IntTy | null;
+  readonly v: bigint;
+}
+export interface CharV {
+  readonly k: "char";
+  readonly c: string;
+}
+/** T ! E 的调用结果：错误值是带标签的返回值，不是异常（R0 §7；计划 §2 第 4 条） */
+export interface ResV {
+  readonly k: "res";
+  readonly ok: boolean;
+  readonly v: Value;
+}
+
+export type SelfMode = "read" | "mut" | "own";
+
+/** 模式描述（生成器产出；core/02 §4.3、next/00 §5） */
+export type Pat =
+  | { readonly k: "_" }
+  | { readonly k: "bind"; readonly name: string; readonly own: boolean }
+  | { readonly k: "lit"; readonly v: Value }
+  | { readonly k: "null" }
+  | { readonly k: "some"; readonly p: Pat }
+  | { readonly k: "ok"; readonly p: Pat }
+  | { readonly k: "err"; readonly p: Pat }
+  | { readonly k: "variant"; readonly t: string | null; readonly v: string; readonly ps: readonly Pat[]; readonly idx: readonly number[] };
+
+function combine(parts: readonly ("trivial" | "shared" | "unique")[]): "trivial" | "shared" | "unique" {
+  if (parts.includes("unique")) return "unique";
+  if (parts.includes("shared")) return "shared";
+  return "trivial";
+}
+
+export interface MethodDef {
+  readonly self: SelfMode | null;
+  readonly fn: (...args: Value[]) => Value;
+}
 
 export interface DropEvent {
   readonly what: string;
@@ -223,7 +276,9 @@ export function intRange(t: IntTy): { min: bigint; max: bigint } {
 export class Runtime {
   private nextId = 1;
   private readonly res: Res[] = [];
-  private readonly scopes: Cell[][] = [];
+  private readonly scopes: { cells: Cell[]; tmp0: number }[] = [];
+  /** 语句级临时（core/03 §3.4 Temp_stmt）：拥有的单元，在语句出口或作用域出口逆序析构 */
+  private readonly temps: Cell[] = [];
   private readonly types = new Map<string, TypeDesc>();
   readonly events: DropEvent[] = [];
   private steps = 0;
@@ -277,7 +332,7 @@ export class Runtime {
   // ---- 作用域与槽（R0 §2、§4） -----------------------------------------------
 
   enter(): void {
-    this.scopes.push([]);
+    this.scopes.push({ cells: [], tmp0: this.temps.length });
   }
 
   /** 新建槽。owned=false 用于只读 / mut 形参与借用绑定（出口不析构） */
@@ -285,7 +340,7 @@ export class Runtime {
     const c = new Cell(this.nextId++, name, value, value === undefined ? "uninit" : "alive", owned, site);
     const top = this.scopes[this.scopes.length - 1];
     if (top === undefined) throw new Error("jrt：decl 前须 enter");
-    top.push(c);
+    top.cells.push(c);
     return c;
   }
 
@@ -293,8 +348,9 @@ export class Runtime {
   exit(site: string): void {
     const top = this.scopes.pop();
     if (top === undefined) throw new Error("jrt：exit 无对应 enter");
-    for (let i = top.length - 1; i >= 0; i--) {
-      const c = top[i];
+    this.tend(top.tmp0, site);
+    for (let i = top.cells.length - 1; i >= 0; i--) {
+      const c = top.cells[i];
       if (c === undefined) continue;
       if (c.owned && c.state === "alive") this.dropValue(c.value, site);
       c.state = "moved";
@@ -392,7 +448,7 @@ export class Runtime {
     let host: Value = l.cell.value;
     for (const f of l.path.slice(0, -1)) host = this.field(host, f, site);
     const last = l.path[l.path.length - 1] ?? "";
-    const r = this.recOf(host, site);
+    const r = this.recOf(this.deref(host, site), site);
     const old = r.f[last];
     r.f[last] = v;
     this.dropValue(old, site);
@@ -413,12 +469,13 @@ export class Runtime {
 
   private recOf(v: Value, site: string): Rec {
     if (v !== null && typeof v === "object" && "k" in v && v.k === "rec") return v;
-    throw new Error(`jrt：期望记录，得到 ${describe(v)} @${site}`);
+    throw new TypeConfusion(`jrt：期望记录，得到 ${describe(v)} @${site}`);
   }
 
   /** 字段读：heap 自动脱壳一层（core/02 §2.5） */
   field(v: Value, name: string, site: string): Value {
     const base = this.deref(v, site);
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "enum") return base.p[Number(name)];
     const r = this.recOf(base, site);
     if (r.mv.has(name)) throw new Violation("READ_MOVED", `字段 ${r.t}.${name} 已移出`, site);
     return r.f[name];
@@ -563,7 +620,7 @@ export class Runtime {
       return { k: "view", sb: v.sb, buf: null, cells: [], lo: 0, hi: v.sb.text.length };
     }
     if (isView(v)) return v;
-    throw new Error(`jrt：as_str 期望 String，得到 ${describe(v)} @${site}`);
+    throw new TypeConfusion(`jrt：as_str 期望 String，得到 ${describe(v)} @${site}`);
   }
 
   /** 视图或 String 的文本（经视图访问时校验缓冲区存活） */
@@ -571,14 +628,14 @@ export class Runtime {
     const v = this.deref(s, site);
     if (isStr(v)) return this.liveText(v.sb, site);
     if (isView(v) && v.sb !== null) return this.liveText(v.sb, site).slice(v.lo, v.hi);
-    throw new Error(`jrt：text 期望字符串，得到 ${describe(v)} @${site}`);
+    throw new TypeConfusion(`jrt：text 期望字符串，得到 ${describe(v)} @${site}`);
   }
 
   /** s.push_str(t)（surface/03 §4，R0 G2）：self 改指新缓冲区，原缓冲区释放一份持有 */
   pushStr(target: Loc, t: Value, site: string): void {
     const cur = this.lread(target, site);
     const add = this.text(t, site);
-    if (!isStr(cur)) throw new Error(`jrt：push_str 期望 String @${site}`);
+    if (!isStr(cur)) throw new TypeConfusion(`jrt：push_str 期望 String @${site}`);
     const next = this.string(this.liveText(cur.sb, site) + add, site);
     const old = cur.sb;
     cur.sb = next.sb;
@@ -597,7 +654,7 @@ export class Runtime {
       if (!d.buf.res.live) throw new Violation("UAF", `Vec 缓冲区（分配于 ${d.buf.res.site}）已释放`, site);
       return d;
     }
-    throw new Error(`jrt：期望 Vec，得到 ${describe(d)} @${site}`);
+    throw new TypeConfusion(`jrt：期望 Vec，得到 ${describe(d)} @${site}`);
   }
 
   push(target: Value, item: Value, site: string): void {
@@ -629,6 +686,7 @@ export class Runtime {
     const d = this.deref(target, site);
     if (isStr(d) || (isView(d) && d.sb !== null)) return BigInt(this.text(d, site).length);
     if (isView(d)) return BigInt(d.cells.length);
+    if (d !== null && typeof d === "object" && "k" in d && d.k === "rec" && d.t === "[]") return BigInt(Object.keys(d.f).length);
     return BigInt(this.vecOf(d, site).buf.cells.length);
   }
 
@@ -639,7 +697,7 @@ export class Runtime {
   }
 
   private viewCells(w: View, site: string): readonly Cell[] {
-    if (w.buf === null) throw new Error(`jrt：期望切片视图 @${site}`);
+    if (w.buf === null) throw new TypeConfusion(`jrt：期望切片视图 @${site}`);
     if (!w.buf.res.live) throw new Violation("STALE_REF", `切片视图的缓冲区（分配于 ${w.buf.res.site}）已重新分配或释放`, site);
     return w.cells;
   }
@@ -726,12 +784,573 @@ export class Runtime {
     const { min, max } = intRange(t);
     return a < min || a > max ? null : a;
   }
+
+  // =========================================================================
+  // R2：语句级临时与值 / 位置转换（R0 §2、§3）
+  // =========================================================================
+
+  tmark(): number {
+    return this.temps.length;
+  }
+
+  /** 语句出口：逆序析构 mark 之后的临时 */
+  tend(mark: number, site: string): void {
+    while (this.temps.length > mark) {
+      const c = this.temps.pop();
+      if (c === undefined) break;
+      if (c.state === "alive") this.dropValue(c.value, site);
+      c.state = "moved";
+      c.dead = true;
+      c.gen++;
+    }
+  }
+
+  /** 右值当位置用：放入语句级临时 */
+  tmp(v: Value, site: string): Loc {
+    const c = new Cell(this.nextId++, "<临时>", v, "alive", true, site);
+    this.temps.push(c);
+    return { k: "loc", cell: c, gen: c.gen, path: [] };
+  }
+
+  /** 位置当值用：复制（TrivialCopy 按值、SharedValue 计数加一） */
+  use(p: Value, site: string): Value {
+    return isLoc(p) ? this.copy(this.lread(p, site)) : p;
+  }
+
+  /** 读值不复制（运算、判断、比较用） */
+  val(p: Value, site: string): Value {
+    return isLoc(p) ? this.lread(p, site) : p;
+  }
+
+  /** own：移出位置。根单元置 Moved；字段路径按字段移出（钩子内 own self.f） */
+  take(p: Value, site: string): Value {
+    if (!isLoc(p)) return p;
+    this.checkLoc(p, site);
+    // TrivialCopy 的 own 是按位复制，源保持 Alive（core/02 §2.2.1 第 1 条）
+    if (this.storage(this.lread(p, site)) === "trivial") return this.copy(this.lread(p, site));
+    if (p.path.length === 0) {
+      const v = p.cell.value;
+      p.cell.state = "moved";
+      p.cell.gen++;
+      return v;
+    }
+    let host: Value = p.cell.value;
+    for (const f of p.path.slice(0, -1)) host = this.field(host, f, site);
+    return this.moveField(host, p.path[p.path.length - 1] ?? "", site);
+  }
+
+  /** return x：拥有的根绑定按移交，其余按复制（core/02 §3.1 第 4 条） */
+  ret(p: Value, site: string): Value {
+    if (isLoc(p) && p.path.length === 0 && p.cell.owned) return this.take(p, site);
+    return this.use(p, site);
+  }
+
+  /**
+   * return x / 块尾值为绑定名时：槽里是位置引用（引用形参、借用绑定）则复制；
+   * 槽自己拥有则移交；其余复制（core/02 §3.1 第 4 条）
+   */
+  retBinding(c: Cell, site: string): Value {
+    const v = this.read(c, site);
+    if (isLoc(v)) return this.use(v, site);
+    if (c.owned && this.storage(v) !== "trivial") return this.move(c, site);
+    return this.copy(v);
+  }
+
+  /** 被丢弃的右值立即析构（表达式语句） */
+  discard(v: Value, site: string): void {
+    if (!isLoc(v)) this.dropValue(v, site);
+  }
+
+  // =========================================================================
+  // R2：整数、运算、相等（core/01 §1、§1.3；R0 §8）
+  // =========================================================================
+
+  int(v: bigint, w: IntTy | null): IntV {
+    return { k: "int", w, v };
+  }
+
+  /** 整数字面量：位宽待定（core/01 §1.1） */
+  lit(raw: string): IntV {
+    return { k: "int", w: null, v: BigInt(raw.replaceAll("_", "")) };
+  }
+
+  char(c: string): CharV {
+    return { k: "char", c };
+  }
+
+  /** 类型边界定型：字面量取声明位宽并检查范围；整数到浮点按值转换 */
+  coerce(v: Value, ty: string | null, site: string): Value {
+    if (ty === null) return v;
+    if (isIntTy(ty) && isInt(v)) return this.int(this.fit(v.v, ty, site), ty);
+    if ((ty === "f32" || ty === "f64") && isInt(v)) return ty === "f32" ? Math.fround(Number(v.v)) : Number(v.v);
+    return v;
+  }
+
+  truth(v: Value, site: string): boolean {
+    const x = this.val(v, site);
+    if (typeof x !== "boolean") throw new TypeConfusion(`jrt：条件须为 bool，得到 ${describe(x)} @${site}`);
+    return x;
+  }
+
+  binop(op: string, a0: Value, b0: Value, site: string): Value {
+    const a = this.val(a0, site);
+    const b = this.val(b0, site);
+    if (op === "==") return this.eq(a, b, site);
+    if (op === "!=") return !this.eq(a, b, site);
+    if (isInt(a) && isInt(b)) {
+      const w = a.w ?? b.w ?? "i64";
+      switch (op) {
+        case "+":
+          return this.int(this.add(a.v, b.v, w, site), w);
+        case "-":
+          return this.int(this.sub(a.v, b.v, w, site), w);
+        case "*":
+          return this.int(this.mul(a.v, b.v, w, site), w);
+        case "/":
+          return this.int(this.div(a.v, b.v, w, site), w);
+        case "%":
+          return this.int(this.rem(a.v, b.v, w, site), w);
+        case "<<":
+          return this.int(this.shl(a.v, b.v, w, site), w);
+        case ">>":
+          return this.int(this.shr(a.v, b.v, w, site), w);
+        case "&":
+          return this.int(a.v & b.v, w);
+        case "|":
+          return this.int(a.v | b.v, w);
+        case "^":
+          return this.int(a.v ^ b.v, w);
+        case "<":
+          return a.v < b.v;
+        case "<=":
+          return a.v <= b.v;
+        case ">":
+          return a.v > b.v;
+        case ">=":
+          return a.v >= b.v;
+      }
+    }
+    if ((typeof a === "number" || isInt(a)) && (typeof b === "number" || isInt(b))) {
+      const x = typeof a === "number" ? a : Number(a.v);
+      const y = typeof b === "number" ? b : Number(b.v);
+      switch (op) {
+        case "+":
+          return x + y;
+        case "-":
+          return x - y;
+        case "*":
+          return x * y;
+        case "/":
+          return x / y;
+        case "%":
+          return x % y;
+        case "<":
+          return x < y;
+        case "<=":
+          return x <= y;
+        case ">":
+          return x > y;
+        case ">=":
+          return x >= y;
+      }
+    }
+    if (isChar(a) && isChar(b)) {
+      switch (op) {
+        case "<":
+          return a.c < b.c;
+        case "<=":
+          return a.c <= b.c;
+        case ">":
+          return a.c > b.c;
+        case ">=":
+          return a.c >= b.c;
+      }
+    }
+    if (op === "+" && isText(a) && isText(b)) return this.string(this.text(a, site) + this.text(b, site), site);
+    if (typeof a === "boolean" && typeof b === "boolean") {
+      if (op === "&") return a && b;
+      if (op === "|") return a || b;
+      if (op === "^") return a !== b;
+    }
+    throw new TypeConfusion(`jrt：不支持的运算 ${describe(a)} ${op} ${describe(b)} @${site}`);
+  }
+
+  unop(op: string, a0: Value, site: string): Value {
+    const a = this.val(a0, site);
+    if (op === "!" && typeof a === "boolean") return !a;
+    if (op === "-" && isInt(a)) return this.int(this.neg(a.v, a.w ?? "i64", site), a.w);
+    if (op === "-" && typeof a === "number") return -a;
+    if (op === "~" && isInt(a)) return this.int(wrap(~a.v, a.w ?? "i64"), a.w);
+    throw new TypeConfusion(`jrt：不支持的一元运算 ${op}${describe(a)} @${site}`);
+  }
+
+  /** 相等（R0 §12 G4：标量、字符串、变体与平凡记录） */
+  eq(a0: Value, b0: Value, site: string): boolean {
+    const a = this.val(a0, site);
+    const b = this.val(b0, site);
+    // Result 不能直接参与比较：须先 ? / catch 解包（core/04 §4）
+    if (isRes(a) || isRes(b)) throw new TypeConfusion(`jrt：Result 未解包就参与比较 @${site}`);
+    if (a === null || b === null || a === undefined || b === undefined) return a === b;
+    if (isInt(a) && isInt(b)) return a.v === b.v;
+    if (isInt(a) || isInt(b)) return Number(isInt(a) ? a.v : a) === Number(isInt(b) ? b.v : b);
+    if (typeof a !== "object" || typeof b !== "object") return a === b;
+    if (isChar(a) && isChar(b)) return a.c === b.c;
+    if (isText(a) && isText(b)) return this.text(a, site) === this.text(b, site);
+    if (a.k === "enum" && b.k === "enum") {
+      return a.t === b.t && a.v === b.v && a.p.length === b.p.length && a.p.every((x, i) => this.eq(x, b.p[i], site));
+    }
+    if (a.k === "rec" && b.k === "rec") {
+      return a.t === b.t && Object.keys(a.f).every((n) => this.eq(a.f[n], b.f[n], site));
+    }
+    return a === b;
+  }
+
+  // =========================================================================
+  // R2：Result、可空、数组、下标（core/04 §4；core/01 §2、§6）
+  // =========================================================================
+
+  ok(v: Value): ResV {
+    return { k: "res", ok: true, v };
+  }
+
+  err(e: Value): ResV {
+    return { k: "res", ok: false, v: e };
+  }
+
+  /** 定长数组 [N]T：字段名 "0".."N-1" 的记录 */
+  arr(items: readonly Value[]): Rec {
+    const f: Record<string, Value> = {};
+    items.forEach((v, i) => (f[String(i)] = v));
+    return { k: "rec", t: "[]", f, res: null, mv: new Set() };
+  }
+
+  /** 下标位置：越界为故障，先于访问（core/01 §2） */
+  index(place: Value, i0: Value, site: string): Loc {
+    const iv = this.val(i0, site);
+    if (!isInt(iv)) throw new TypeConfusion(`jrt：下标须为整数 @${site}`);
+    const base = this.deref(this.val(place, site), site);
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
+      const n = Object.keys(base.f).length;
+      if (iv.v < 0n || iv.v >= BigInt(n)) throw new Fault("INDEX_OUT_OF_BOUNDS", `下标 ${iv.v} 不在 [0, ${n})`, site);
+      const root = isLoc(place) ? place : this.tmp(place, site);
+      return this.subLoc(root, String(iv.v));
+    }
+    return this.elemLoc(base, iv.v, site);
+  }
+
+  // =========================================================================
+  // R2：方法表与调用（core/02 §2.5；surface/03）
+  // =========================================================================
+
+  private readonly methods = new Map<string, Map<string, MethodDef>>();
+
+  defineMethod(t: string, name: string, self: SelfMode | null, fn: (...args: Value[]) => Value): void {
+    let m = this.methods.get(t);
+    if (m === undefined) {
+      m = new Map();
+      this.methods.set(t, m);
+    }
+    m.set(name, { self, fn });
+  }
+
+  /** 类型名.函数(...)：用户关联函数优先，其次内建（Vec.new / String.from_str 等） */
+  callStatic(t: string, name: string, args: readonly Value[], site: string): Value {
+    const user = this.methods.get(t)?.get(name);
+    if (user !== undefined) return user.fn(...args);
+    if (t === "Vec" && (name === "new" || name === "with_capacity")) return this.vec("?", site);
+    if (t === "String" && name === "from_str") return this.string(this.text(args[0], site), site);
+    throw new TypeConfusion(`jrt：未定义的关联函数 ${t}.${name} @${site}`);
+  }
+
+  /** 方法调用：recv 为位置或值；接收者三态由被调方法声明决定（core/02 §2.5） */
+  call(recv: Value, name: string, args: readonly Value[], site: string): Value {
+    const v0 = this.val(recv, site);
+    const base = this.deref(v0, site);
+    const tn = base !== null && typeof base === "object" && "k" in base && (base.k === "rec" || base.k === "enum") ? base.t : null;
+    const m = tn !== null ? this.methods.get(tn)?.get(name) : undefined;
+    if (m !== undefined) {
+      // heap T 接收者自动脱壳一层：位置改指堆块内容
+      const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;
+      if (m.self === "own") {
+        if (isBox(v0)) return m.fn(this.unbox(this.take(recv, site), site), ...args);
+        return m.fn(this.take(recv, site), ...args);
+      }
+      if (m.self === "mut") return m.fn(isLoc(place) ? place : this.tmp(place, site), ...args);
+      return m.fn(place, ...args);
+    }
+    return this.builtin(recv, base, name, args, site);
+  }
+
+  /** own self 作用于 heap T：pointee 移出，堆壳释放（消费式解壳，core/02 §2.5 第 3 条） */
+  unbox(b0: Value, site: string): Value {
+    if (!isBox(b0)) return b0;
+    if (!b0.res.live) throw new Violation("UAF", `堆块 ${b0.res.type} 已释放`, site);
+    const v = b0.cell.value;
+    b0.cell.state = "moved";
+    b0.cell.dead = true;
+    b0.cell.gen++;
+    this.release(b0.res, "box", site);
+    return v;
+  }
+
+  /** 内建方法：只实现 surface/03 与 core/01 写明的部分（R0 §6、G1） */
+  private builtin(recv: Value, base: Value, name: string, args: readonly Value[], site: string): Value {
+    const a0 = args[0];
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") {
+      switch (name) {
+        case "push":
+          this.push(recv, a0, site);
+          return undefined;
+        case "pop":
+          return this.pop(recv, site);
+        case "len":
+        case "cap":
+          return this.int(this.len(recv, site), "i64");
+        case "as_slice":
+          return this.asSlice(recv, site);
+        case "get":
+        case "get_opt": {
+          const i = this.val(a0, site);
+          const n = this.len(recv, site);
+          const inRange = isInt(i) && i.v >= 0n && i.v < n;
+          const got = inRange && isInt(i) ? this.use(this.elemLoc(base, i.v, site), site) : null;
+          if (name === "get_opt") return got;
+          return inRange ? this.ok(got) : this.err(this.enumv("BoundsError", "OutOfBounds", []));
+        }
+      }
+    }
+    if (isText(base)) {
+      switch (name) {
+        case "len":
+          return this.int(BigInt(this.text(base, site).length), "i64");
+        case "as_str":
+          return this.asStr(base, site);
+        case "to_string":
+          return this.string(this.text(base, site), site);
+        case "push_str":
+          this.pushStr(isLoc(recv) ? recv : this.tmp(recv, site), a0, site);
+          return undefined;
+        case "slice":
+        case "sub_string": {
+          const i = this.val(a0, site);
+          const n = this.val(args[1], site);
+          const txt = this.text(base, site);
+          if (!isInt(i) || !isInt(n) || i.v < 0n || n.v < 0n || i.v + n.v > BigInt(txt.length)) {
+            return this.err(this.enumv("StrError", "OutOfRange", []));
+          }
+          if (name === "sub_string") return this.ok(this.string(txt.slice(Number(i.v), Number(i.v + n.v)), site));
+          const w = this.asStr(base, site);
+          return this.ok({ k: "view", sb: w.sb, buf: null, cells: [], lo: w.lo + Number(i.v), hi: w.lo + Number(i.v + n.v) });
+        }
+      }
+    }
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "view" && base.buf !== null) {
+      if (name === "len") return this.int(this.len(base, site), "i64");
+    }
+    if (name === "to_string") {
+      if (isInt(base)) return this.string(base.v.toString(), site);
+      if (typeof base === "number" || typeof base === "boolean") return this.string(String(base), site);
+      if (isChar(base)) return this.string(base.c, site);
+    }
+    throw new TypeConfusion(`jrt：未定义的方法 ${describe(base)}.${name} @${site}`);
+  }
+
+  // =========================================================================
+  // R2：绑定、模式、转换、测试（R0 §2、§7、§10）
+  // =========================================================================
+
+  /** 绑定的位置：槽里存的是位置引用（引用形参、借用绑定）则用它，否则为槽自身 */
+  place(c: Cell, site: string): Loc {
+    const v = this.read(c, site);
+    return isLoc(v) ? v : this.loc(c, [], site);
+  }
+
+  /** 给绑定赋值：引用绑定经位置写，其余按覆写三步写槽 */
+  store(c: Cell, v: Value, site: string): void {
+    const cur = c.state === "alive" ? c.value : undefined;
+    if (isLoc(cur)) this.lwrite(cur, v, site);
+    else this.assign(c, v, site);
+  }
+
+  /** 值的动态存储类别（core/02 §1）：参考执行按运行时值归类 */
+  storage(v: Value): "trivial" | "shared" | "unique" {
+    if (v === null || v === undefined || typeof v !== "object") return "trivial";
+    switch (v.k) {
+      case "str":
+        return v.sb.res === null ? "trivial" : "shared";
+      case "box":
+      case "vec":
+        return "unique";
+      case "rec": {
+        if (v.res !== null) return "unique";
+        return combine(Object.values(v.f).map((x) => this.storage(x)));
+      }
+      case "enum":
+        return combine(v.p.map((x) => this.storage(x)));
+      default:
+        return "trivial";
+    }
+  }
+
+  /**
+   * 模式载荷绑定（core/02 §4.1）：UniqueMove 载荷为借用（槽存位置引用，不拥有）；
+   * TrivialCopy 复制、SharedValue 计数加一（拥有，出口析构）。consume = own 模式。
+   */
+  bindPayload(name: string, place: Loc, consume: boolean, site: string): Cell {
+    if (consume) return this.decl(name, this.take(place, site), true, site);
+    const v = this.lread(place, site);
+    if (this.storage(v) === "unique") return this.decl(name, place, false, site);
+    return this.decl(name, this.copy(v), true, site);
+  }
+
+  /**
+   * 模式匹配：成功返回绑定列表（名字、位置、是否 own），失败返回 null。
+   * Result 上的变体模式匹配其错误值（`r is RingError.Empty`）；some(p) 匹配非 null 的同一位置。
+   */
+  match(place: Value, pat: Pat, site: string): { name: string; place: Loc; own: boolean }[] | null {
+    const root = isLoc(place) ? place : this.tmp(place, site);
+    const out: { name: string; place: Loc; own: boolean }[] = [];
+    return this.matchAt(root, pat, out, site) ? out : null;
+  }
+
+  private matchAt(p: Loc, pat: Pat, out: { name: string; place: Loc; own: boolean }[], site: string): boolean {
+    const v = this.lread(p, site);
+    switch (pat.k) {
+      case "_":
+        return true;
+      case "bind":
+        out.push({ name: pat.name, place: p, own: pat.own });
+        return true;
+      case "lit":
+        return this.eq(v, pat.v, site);
+      case "null":
+        return v === null;
+      case "some":
+        return v !== null && v !== undefined && this.matchAt(p, pat.p, out, site);
+      case "ok":
+      case "err": {
+        if (v === null || typeof v !== "object" || !("k" in v) || v.k !== "res") return false;
+        if (v.ok !== (pat.k === "ok")) return false;
+        return this.matchAt(this.resLoc(p, v, site), pat.p, out, site);
+      }
+      case "variant": {
+        let target: Value = v;
+        let tp = p;
+        if (target !== null && typeof target === "object" && "k" in target && target.k === "res") {
+          if (target.ok) return false;
+          tp = this.resLoc(p, target, site);
+          target = target.v;
+        }
+        const e = this.deref(target, site);
+        if (e === null || typeof e !== "object" || !("k" in e) || e.k !== "enum") return false;
+        if (e.v !== pat.v || (pat.t !== null && e.t !== pat.t)) return false;
+        for (let i = 0; i < pat.ps.length; i++) {
+          const sub = pat.ps[i];
+          if (sub !== undefined && !this.matchAt(this.subLoc(tp, String(pat.idx[i] ?? i)), sub, out, site)) return false;
+        }
+        return true;
+      }
+    }
+  }
+
+  /** Result 的载荷位置：放入临时（Result 是调用返回的右值） */
+  private resLoc(p: Loc, r: ResV, site: string): Loc {
+    void p;
+    return this.tmp(r.v, site);
+  }
+
+  /** ? / catch 的判定与解包（core/04 §4） */
+  isFail(v0: Value, site: string): boolean {
+    const v = this.val(v0, site);
+    if (v === null) return true;
+    return v !== undefined && typeof v === "object" && "k" in v && v.k === "res" && !v.ok;
+  }
+
+  unwrap(v0: Value, site: string): Value {
+    const v = this.val(v0, site);
+    if (v !== null && typeof v === "object" && "k" in v && v.k === "res") return v.v;
+    return v;
+  }
+
+  /** `?` 提前返回的值：Result 原样转交；T? 的 null 按当前函数是否可失败包装 */
+  propagate(v0: Value, fallible: boolean, site: string): Value {
+    const v = this.val(v0, site);
+    if (v === null) return fallible ? this.ok(null) : null;
+    return v;
+  }
+
+  /** .as<T>() / .try_as<T>()（core/01 §1.3 第 7、8 条） */
+  cast(v0: Value, ty: string, checked: boolean, site: string): Value {
+    const v = this.val(v0, site);
+    if (isIntTy(ty)) {
+      if (isInt(v)) {
+        if (!checked) return this.int(this.asInt(v.v, ty), ty);
+        const r = this.tryAsInt(v.v, ty);
+        return r === null ? this.err(this.enumv("CastError", "OutOfRange", [])) : this.ok(this.int(r, ty));
+      }
+      if (typeof v === "number") {
+        if (!checked) return this.int(this.floatToInt(v, ty), ty);
+        if (!Number.isFinite(v)) return this.err(this.enumv("CastError", "OutOfRange", []));
+        const r = this.tryAsInt(BigInt(Math.trunc(v)), ty);
+        return r === null ? this.err(this.enumv("CastError", "OutOfRange", [])) : this.ok(this.int(r, ty));
+      }
+    }
+    if (ty === "f32" || ty === "f64") {
+      const x = isInt(v) ? Number(v.v) : typeof v === "number" ? v : NaN;
+      const y = ty === "f32" ? Math.fround(x) : x;
+      return checked ? this.ok(y) : y;
+    }
+    throw new TypeConfusion(`jrt：不支持的转换 ${describe(v)} -> ${ty} @${site}`);
+  }
+
+  /** 蓝图测试 assert（surface/02 §2 测试区补充规则）：为假即测试失败，不是故障 */
+  assertTrue(v: Value, site: string): void {
+    if (!this.truth(v, site)) throw new TestFail(`assert 失败 @${site}`);
+  }
+
+  /** 外部函数桩（R0 §3 末行、G5）：校验实参可读，返回 void */
+  extern(name: string, args: readonly Value[], site: string): Value {
+    for (const a of args) this.val(a, site);
+    void name;
+    return undefined;
+  }
 }
 
 /** 按 t 的位宽取模并按补码解释 */
 export function wrap(a: bigint, t: IntTy): bigint {
   const { bits, signed } = bitsOf(t);
   return signed ? BigInt.asIntN(Number(bits), a) : BigInt.asUintN(Number(bits), a);
+}
+
+export function isLoc(v: Value): v is Loc {
+  return v !== null && typeof v === "object" && "k" in v && v.k === "loc";
+}
+
+export function isInt(v: Value): v is IntV {
+  return v !== null && typeof v === "object" && "k" in v && v.k === "int";
+}
+
+function isRes(v: Value): v is ResV {
+  return v !== null && typeof v === "object" && "k" in v && v.k === "res";
+}
+
+function isChar(v: Value): v is CharV {
+  return v !== null && typeof v === "object" && "k" in v && v.k === "char";
+}
+
+function isBox(v: Value): v is Box {
+  return v !== null && typeof v === "object" && "k" in v && v.k === "box";
+}
+
+/** 可作文本的值：String / literal / str 视图 */
+function isText(v: Value): boolean {
+  return isStr(v) || (isView(v) && v.sb !== null);
+}
+
+const INT_TYS = new Set(["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize"]);
+
+export function isIntTy(t: string): t is IntTy {
+  return INT_TYS.has(t);
 }
 
 function isStr(v: Value): v is StrV {

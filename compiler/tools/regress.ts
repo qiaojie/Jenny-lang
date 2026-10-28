@@ -100,6 +100,7 @@ const items: readonly [string, string, () => Run][] = [
   ["E17", "M2 准出门禁", () => simple(["tests/sema/m2_gate.ts"])],
   ["E18", "参考执行运行时", () => simple(["tests/runtime/jrt_tests.ts"])],
   ["E19", "类型检查", typecheck],
+  ["E20", "参考执行", () => simple(["tests/runtime/exec_tests.ts"])],
 ];
 
 // ---------------------------------------------------------------------------

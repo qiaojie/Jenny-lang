@@ -1,0 +1,1142 @@
+// ============================================================================
+// backend/js/gen —— M2b-1 参考执行：Surface AST → JS（R2）
+//
+// 依据：docs/plan/m2b_reference_execution_plan.md §2；语义以 R0 对照表为准
+// （docs/plan/m2b_reference_execution_semantics.md）。生成的 JS 只表达动态语义，
+// 每次内存操作都调用 jrt；不使用检查器的任何结论（不 import verify/、sema/）。
+//
+// 约定：
+// - 每个子表达式物化为 const 临时，保证从左到右求值（core/02 §2.1）；
+// - 表达式结果是“位置”（Loc：绑定、字段、下标）或“右值”（拥有的值）；
+//   位置当值用复制（rt.use），右值当位置用放入语句级临时（rt.tmp），own 移出（rt.take）；
+// - 出口用显式 rt.unwindTo，不用 try/finally（故障在 MVP 终止进程，不再析构）；
+// - 不支持的构造使整个函数生成为抛出“不可执行”的桩，其余函数照常。
+// ============================================================================
+
+import type {
+  Block,
+  ConstructExpr,
+  EnumDecl,
+  ErrorDecl,
+  Expr,
+  FieldDecl,
+  FnDecl,
+  ImplDecl,
+  LValue,
+  ModuleFile,
+  Pattern,
+  ReturnSpec,
+  Stmt,
+  StructDecl,
+  TypeExpr,
+} from "../../frontend/surface_ast.ts";
+import type { SourceSpan } from "../../frontend/span.ts";
+
+export interface GenInput {
+  readonly file: string;
+  readonly ast: ModuleFile;
+}
+
+export interface GenResult {
+  readonly code: string;
+  /** 生成为“不可执行”桩的函数及原因 */
+  readonly unsupported: readonly string[];
+}
+
+class Unsupported extends Error {
+  readonly span: SourceSpan;
+  constructor(message: string, span: SourceSpan) {
+    super(message);
+    this.span = span;
+  }
+}
+
+interface VariantInfo {
+  readonly owner: string;
+  readonly name: string;
+  readonly tuple: number;
+  readonly record: readonly string[] | null;
+}
+
+interface FnInfo {
+  readonly decl: FnDecl;
+  readonly owner: string | null;
+  readonly js: string;
+}
+
+interface LoopCtx {
+  readonly label: string | null;
+  readonly js: string;
+  /** 进入循环前的作用域深度（break 退到这里） */
+  readonly outer: string;
+  /** 循环体作用域外的深度（continue 退到这里） */
+  readonly inner: string;
+}
+
+interface FnCtx {
+  readonly fallible: boolean;
+  readonly ret: ReturnSpec | null;
+  readonly d0: string;
+  readonly ensures: readonly Expr[];
+  readonly olds: Map<Expr, string>;
+}
+
+const SCALARS = new Set([
+  "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize", "f32", "f64", "bool", "char",
+]);
+
+/** 合法 JS 标识符片段 */
+function ident(name: string): string {
+  return name.replace(/[^A-Za-z0-9_]/g, "_");
+}
+
+function lastSeg(path: readonly string[]): string {
+  return path[path.length - 1] ?? "";
+}
+
+/** 字符串字面量原文 → 文本（转义与 JSON 一致；不一致时退回去引号原文） */
+function unquote(raw: string): string {
+  try {
+    return JSON.parse(raw) as string;
+  } catch {
+    return raw.slice(1, -1);
+  }
+}
+
+export class JsGen {
+  private readonly lines: string[] = [];
+  private indent = 1;
+  private tmpN = 0;
+  private file = "";
+  private readonly scopes: Map<string, string>[] = [];
+  private readonly loops: LoopCtx[] = [];
+  private fn: FnCtx | null = null;
+
+  private readonly structs = new Map<string, StructDecl>();
+  private readonly enums = new Map<string, EnumDecl | ErrorDecl>();
+  private readonly variants = new Map<string, VariantInfo>();
+  private readonly fns = new Map<string, FnInfo>();
+  private readonly methods = new Map<string, Map<string, FnInfo>>();
+  /** 蓝图（jenny_decl）里的契约，按 Owner.name / name */
+  private readonly contracts = new Map<string, FnDecl>();
+  private readonly unsupported: string[] = [];
+
+  // ---- 入口 ------------------------------------------------------------------
+
+  generate(inputs: readonly GenInput[]): GenResult {
+    for (const inp of inputs) this.collect(inp);
+    this.emit(`"use strict";`, 0);
+    this.emit(`return function install(rt, J) {`, 0);
+    for (const s of this.structs.values()) this.emitType(s);
+    for (const inp of inputs) {
+      this.file = inp.file;
+      for (const it of inp.ast.items) {
+        if (it.kind === "FnDecl" && it.body !== null) this.emitFn(it, null);
+        if (it.kind === "ImplDecl") this.emitImpl(it);
+      }
+    }
+    const tests: string[] = [];
+    for (const inp of inputs) {
+      this.file = inp.file;
+      inp.ast.items.forEach((it, i) => {
+        if (it.kind === "BlueprintTestBlock") tests.push(this.emitTest(it.desc, it.body, `T_${tests.length}_${i}`, it.span));
+        if (it.kind === "BlueprintAssert") tests.push(this.emitAssert(it, `A_${tests.length}_${i}`));
+      });
+    }
+    const fnTable = [...this.fns.entries()].map(([n, f]) => `${JSON.stringify(n)}: ${f.js}`).join(", ");
+    this.emit(`return { fns: { ${fnTable} }, tests: [${tests.join(", ")}] };`, 1);
+    this.emit(`};`, 0);
+    return { code: this.lines.join("\n"), unsupported: this.unsupported };
+  }
+
+  private collect(inp: GenInput): void {
+    for (const it of inp.ast.items) {
+      switch (it.kind) {
+        case "StructDecl":
+          this.structs.set(it.name, it);
+          break;
+        case "EnumDecl":
+        case "ErrorDecl":
+          this.enums.set(it.name, it);
+          for (const v of it.variants) {
+            this.variants.set(`${it.name}.${v.name}`, {
+              owner: it.name,
+              name: v.name,
+              tuple: v.tuplePayload?.length ?? 0,
+              record: v.recordPayload?.map((f) => f.name) ?? null,
+            });
+          }
+          break;
+        case "FnDecl":
+          if (it.body === null) this.contracts.set(it.name, it);
+          else this.fns.set(it.name, { decl: it, owner: null, js: `F_${ident(it.name)}` });
+          break;
+        case "ImplDecl": {
+          const owner = lastSeg(it.target.path);
+          for (const m of it.members) {
+            if (m.kind !== "FnDecl") continue;
+            if (m.body === null) {
+              this.contracts.set(`${owner}.${m.name}`, m);
+              continue;
+            }
+            let tbl = this.methods.get(owner);
+            if (tbl === undefined) {
+              tbl = new Map();
+              this.methods.set(owner, tbl);
+            }
+            tbl.set(m.name, { decl: m, owner, js: `M_${ident(owner)}_${ident(m.name)}` });
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    }
+  }
+
+  // ---- 输出 ------------------------------------------------------------------
+
+  private emit(line: string, indent = this.indent): void {
+    this.lines.push(`${"  ".repeat(indent)}${line}`);
+  }
+
+  private site(span: SourceSpan): string {
+    // 用 span 自带的文件名：契约来自 .jni、函数体来自 .jn 时点位各归其文件
+    return JSON.stringify(`${span.file !== "" ? span.file : this.file}:${span.startLine}:${span.startCol}`);
+  }
+
+  private tmp(code: string): string {
+    const n = `$t${this.tmpN++}`;
+    this.emit(`const ${n} = ${code};`);
+    return n;
+  }
+
+  private open(head: string): void {
+    this.emit(`${head} {`);
+    this.indent++;
+  }
+
+  private close(tail = ""): void {
+    this.indent--;
+    this.emit(`}${tail}`);
+  }
+
+  // ---- 作用域 ----------------------------------------------------------------
+
+  private pushScope(): void {
+    this.scopes.push(new Map());
+  }
+
+  private popScope(): void {
+    this.scopes.pop();
+  }
+
+  private bind(name: string): string {
+    const js = `$${ident(name)}_${this.tmpN++}`;
+    const top = this.scopes[this.scopes.length - 1];
+    if (top === undefined) throw new Error("gen：无作用域");
+    top.set(name, js);
+    return js;
+  }
+
+  private lookup(name: string): string | null {
+    for (let i = this.scopes.length - 1; i >= 0; i--) {
+      const hit = this.scopes[i]?.get(name);
+      if (hit !== undefined) return hit;
+    }
+    return null;
+  }
+
+  // ---- 类型与函数 ------------------------------------------------------------
+
+  private scalarOf(t: TypeExpr | null): string | null {
+    if (t === null) return null;
+    if (t.kind === "TypeName" && t.path.length === 1 && SCALARS.has(t.path[0] ?? "")) return t.path[0] ?? null;
+    return null;
+  }
+
+  /** 在类型边界定型（R0 §8）：标量直接定型；定长数组逐元素定型 */
+  private coerce(v: string, t: TypeExpr | null, span: SourceSpan): string {
+    const s = this.scalarOf(t);
+    if (s !== null) return `rt.coerce(${v}, ${JSON.stringify(s)}, ${this.site(span)})`;
+    if (t !== null && t.kind === "TypeArray") {
+      const e = this.scalarOf(t.elem);
+      if (e !== null) {
+        return `J.mapArr(rt, ${v}, (x) => rt.coerce(x, ${JSON.stringify(e)}, ${this.site(span)}))`;
+      }
+    }
+    return v;
+  }
+
+  private emitType(s: StructDecl): void {
+    const fields = s.members.filter((m): m is FieldDecl => m.kind === "FieldDecl").map((f) => f.name);
+    const hook = this.methods.get(s.name)?.get("drop");
+    const h = hook !== undefined ? `(self) => ${hook.js}(self)` : "null";
+    this.emit(`rt.defineType(${JSON.stringify(s.name)}, { fields: ${JSON.stringify(fields)}, hook: ${h} });`);
+  }
+
+  private emitImpl(d: ImplDecl): void {
+    const owner = lastSeg(d.target.path);
+    for (const m of d.members) {
+      if (m.kind !== "FnDecl" || m.body === null) continue;
+      const self = m.params.find((p) => p.isSelf);
+      const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
+      this.emitFn(m, owner);
+      const js = this.methods.get(owner)?.get(m.name)?.js ?? "";
+      this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js});`);
+    }
+  }
+
+  private emitFn(d: FnDecl, owner: string | null): void {
+    const info = owner === null ? this.fns.get(d.name) : this.methods.get(owner)?.get(d.name);
+    if (info === undefined || d.body === null) return;
+    const blueprint = this.contracts.get(owner === null ? d.name : `${owner}.${d.name}`);
+    const contracts = [...(blueprint?.contracts ?? []), ...d.contracts];
+    const ret = d.ret ?? blueprint?.ret ?? null;
+    const args = d.params.map((_, i) => `a${i}`);
+    const mark = this.lines.length;
+    const savedIndent = this.indent;
+    try {
+      this.open(`function ${info.js}(${args.join(", ")})`);
+      const d0 = `$d${this.tmpN++}`;
+      this.emit(`const ${d0} = rt.depth;`);
+      this.emit(`rt.enter();`);
+      this.pushScope();
+      this.fn = {
+        fallible: ret?.error != null,
+        ret,
+        d0,
+        ensures: contracts.filter((c) => c.kind === "EnsuresClause").map((c) => c.expr),
+        olds: new Map(),
+      };
+      const isHook = owner !== null && d.name === "drop";
+      d.params.forEach((p, i) => {
+        const js = this.bind(p.name);
+        // 钩子的 self 不拥有：析构由 jrt 的合成析构负责，避免钩子出口再析构一次
+        const owned = p.mode === "own" && !(isHook && p.isSelf);
+        // 只读标量形参按值复制并定型（TrivialCopy）；mut 形参保持位置引用，写入落到调用方
+        const s = p.mode === null && !p.isSelf ? this.scalarOf(p.type) : null;
+        const init = s !== null ? `rt.coerce(rt.use(a${i}, ${this.site(p.span)}), ${JSON.stringify(s)}, ${this.site(p.span)})` : `a${i}`;
+        this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${init}, ${s !== null || owned}, ${this.site(p.span)});`);
+      });
+      for (const c of contracts) {
+        if (c.kind !== "RequiresClause") continue;
+        const m = `$m${this.tmpN++}`;
+        this.emit(`const ${m} = rt.tmark();`);
+        const t = this.gv(c.expr);
+        this.open(`if (!rt.truth(${t}, ${this.site(c.span)}))`);
+        if (c.elseExpr !== null) {
+          const e = this.gv(c.elseExpr);
+          this.emit(`rt.unwindTo(${d0}, ${this.site(c.span)});`);
+          this.emit(`return rt.err(${e});`);
+        } else {
+          this.emit(`throw new J.Fault("CONTRACT_VIOLATION", "requires 不成立", ${this.site(c.span)});`);
+        }
+        this.close();
+        this.emit(`rt.tend(${m}, ${this.site(c.span)});`);
+      }
+      this.collectOlds(this.fn.ensures);
+      this.block(d.body, null);
+      this.emitReturn(null, d.body.span);
+      this.popScope();
+      this.close();
+    } catch (e) {
+      if (!(e instanceof Unsupported)) throw e;
+      this.lines.length = mark;
+      this.indent = savedIndent;
+      this.scopes.length = 0;
+      this.loops.length = 0;
+      const why = `${owner !== null ? `${owner}.` : ""}${d.name}：${e.message}（${e.span.file}:${e.span.startLine}）`;
+      this.unsupported.push(why);
+      this.emit(`function ${info.js}() { throw new J.Unrunnable(${JSON.stringify(why)}); }`);
+    }
+    this.fn = null;
+  }
+
+  /** ensures 中的 old(e)：入口处求值并复制（surface/02 §3，R0 G7） */
+  private collectOlds(es: readonly Expr[]): void {
+    const walk = (e: unknown): void => {
+      if (e === null || typeof e !== "object") return;
+      const n = e as { kind?: string; inner?: Expr };
+      if (n.kind === "OldExpr" && n.inner !== undefined) {
+        const v = this.gv(n.inner);
+        const js = `$old${this.tmpN++}`;
+        this.emit(`const ${js} = rt.decl("old", ${v}, true, ${this.site((e as Expr).span)});`);
+        this.fn?.olds.set(e as Expr, js);
+        return;
+      }
+      for (const [k, v] of Object.entries(e)) if (k !== "span") walk(v);
+    };
+    for (const e of es) walk(e);
+  }
+
+  private emitReturn(value: Expr | null, span: SourceSpan): void {
+    const f = this.fn;
+    if (f === null) throw new Error("gen：return 不在函数内");
+    const st = this.site(span);
+    let v = "undefined";
+    if (value !== null) v = this.tmp(this.coerce(this.retValue(value), f.ret?.type ?? null, span));
+    if (f.ensures.length > 0) {
+      this.emit(`rt.enter();`);
+      this.pushScope();
+      const r = this.bind("result");
+      this.emit(`const ${r} = rt.decl("result", ${v}, false, ${st});`);
+      for (const e of f.ensures) {
+        const t = this.gv(e);
+        this.emit(`if (!rt.truth(${t}, ${st})) throw new J.Fault("CONTRACT_VIOLATION", "ensures 不成立", ${st});`);
+      }
+      this.popScope();
+      this.emit(`rt.exit(${st});`);
+    }
+    this.emit(`rt.unwindTo(${f.d0}, ${st});`);
+    this.emit(`return ${f.fallible ? `rt.ok(${v})` : v};`);
+  }
+
+  // ---- 蓝图测试（surface/02 §2） ---------------------------------------------
+
+  private emitTest(desc: string, body: Block, js: string, span: SourceSpan): string {
+    const fake: FnDecl = {
+      kind: "FnDecl",
+      attrs: [],
+      vis: null,
+      isIter: false,
+      isAsync: false,
+      name: js,
+      typeParams: [],
+      params: [],
+      variadic: null,
+      ret: { kind: "ReturnSpec", type: { kind: "TypeName", path: ["void"], segArgs: [[]], span }, error: { kind: "ErrorAny", span }, span },
+      mask: null,
+      contracts: [],
+      body,
+      span,
+    };
+    this.fns.set(js, { decl: fake, owner: null, js: `F_${js}` });
+    this.emitFn(fake, null);
+    this.fns.delete(js);
+    return `{ name: ${JSON.stringify(unquote(desc))}, fn: F_${js}, site: ${this.site(span)} }`;
+  }
+
+  private emitAssert(a: Extract<ModuleFile["items"][number], { kind: "BlueprintAssert" }>, js: string): string {
+    const span = a.span;
+    const body: Block = { kind: "Block", stmts: [], tail: null, span };
+    const fake = `F_${js}`;
+    this.open(`function ${fake}()`);
+    const d0 = `$d${this.tmpN++}`;
+    this.emit(`const ${d0} = rt.depth;`);
+    this.emit(`rt.enter();`);
+    this.pushScope();
+    this.fn = { fallible: true, ret: null, d0, ensures: [], olds: new Map() };
+    try {
+      const got = this.gp(a.expr).code;
+      if (a.errorType !== null) {
+        const want = JSON.stringify(lastSeg(a.errorType.path));
+        this.emit(`const $ok = rt.isFail(${got}, ${this.site(span)}) && J.errType(rt.unwrap(${got}, ${this.site(span)})) === ${want};`);
+      } else if (a.expected !== null) {
+        const exp = this.gp(a.expected).code;
+        this.emit(`const $ok = rt.eq(rt.isFail(${got}, ${this.site(span)}) ? undefined : rt.unwrap(${got}, ${this.site(span)}), ${exp}, ${this.site(span)});`);
+      } else {
+        this.emit(`const $ok = rt.truth(${got}, ${this.site(span)});`);
+      }
+      this.emit(`if (!$ok) throw new J.TestFail("蓝图断言不成立 @" + ${this.site(span)});`);
+    } catch (e) {
+      if (!(e instanceof Unsupported)) throw e;
+      this.emit(`throw new J.Unrunnable(${JSON.stringify(e.message)});`);
+    }
+    void body;
+    this.popScope();
+    this.emit(`rt.unwindTo(${d0}, ${this.site(span)});`);
+    this.emit(`return rt.ok(undefined);`);
+    this.close();
+    this.fn = null;
+    return `{ name: ${JSON.stringify(`${this.file}:${span.startLine}`)}, fn: ${fake}, site: ${this.site(span)} }`;
+  }
+
+  // ---- 语句 ------------------------------------------------------------------
+
+  /** 块：新作用域；out 非 null 时把块尾值写入该 JS 变量 */
+  private block(b: Block, out: string | null): void {
+    this.emit(`rt.enter();`);
+    this.pushScope();
+    for (const s of b.stmts) this.stmt(s);
+    if (b.tail !== null) {
+      const m = `$m${this.tmpN++}`;
+      this.emit(`const ${m} = rt.tmark();`);
+      if (out !== null) this.emit(`${out} = ${this.retValue(b.tail)};`);
+      else this.emit(`rt.discard(${this.gp(b.tail).code}, ${this.site(b.tail.span)});`);
+      this.emit(`rt.tend(${m}, ${this.site(b.tail.span)});`);
+    }
+    this.popScope();
+    this.emit(`rt.exit(${this.site(b.span)});`);
+  }
+
+  private stmt(s: Stmt): void {
+    const st = this.site(s.span);
+    this.emit(`rt.tick();`);
+    const m = `$m${this.tmpN++}`;
+    this.emit(`const ${m} = rt.tmark();`);
+    switch (s.kind) {
+      case "ValStmt": {
+        if (s.pattern.kind !== "PatternBinding") throw new Unsupported("val 解构模式", s.span);
+        const v = this.coerce(this.gv(s.value), s.typeAnn, s.span);
+        const js = this.bind(s.pattern.name);
+        this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${v}, true, ${st});`);
+        break;
+      }
+      case "VarStmt": {
+        const v = this.coerce(this.gv(s.value), s.typeAnn, s.span);
+        const js = this.bind(s.name);
+        this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${v}, true, ${st});`);
+        break;
+      }
+      case "AssignStmt":
+        this.assign(s.target, s.op, s.value, s.span);
+        break;
+      case "ExprStmt":
+        this.exprStmt(s.expr);
+        break;
+      case "ReturnStmt":
+        this.emitReturn(s.value, s.span);
+        break;
+      case "RaiseStmt": {
+        const v = this.gv(s.value);
+        this.emit(`rt.unwindTo(${this.fn?.d0 ?? "0"}, ${st});`);
+        this.emit(`return rt.err(${v});`);
+        break;
+      }
+      case "WhileStmt":
+        this.whileStmt(s);
+        break;
+      case "ForStmt":
+        this.forStmt(s);
+        break;
+      case "GuardStmt":
+        this.guardStmt(s);
+        break;
+      case "BreakStmt":
+      case "ContinueStmt": {
+        const lp = s.label === null ? this.loops[this.loops.length - 1] : this.loops.find((l) => l.label === s.label);
+        if (lp === undefined) throw new Unsupported("循环外的 break / continue", s.span);
+        if (s.kind === "BreakStmt") {
+          this.emit(`rt.unwindTo(${lp.outer}, ${st});`);
+          this.emit(`break ${lp.js};`);
+        } else {
+          this.emit(`rt.unwindTo(${lp.inner}, ${st});`);
+          this.emit(`continue ${lp.js};`);
+        }
+        break;
+      }
+      case "DropStmt": {
+        if (s.target.kind !== "IdentExpr" && s.target.kind !== "SelfExpr") throw new Unsupported("drop 字段", s.span);
+        const name = s.target.kind === "SelfExpr" ? "self" : s.target.name;
+        const c = this.lookup(name);
+        if (c === null) throw new Unsupported(`未定义的绑定 ${name}`, s.span);
+        this.emit(`rt.dropCell(${c}, ${st});`);
+        break;
+      }
+      default:
+        throw new Unsupported(`语句 ${s.kind}`, s.span);
+    }
+    this.emit(`rt.tend(${m}, ${st});`);
+  }
+
+  private exprStmt(e: Expr): void {
+    if (e.kind === "IfExpr") return this.ifExpr(e, null);
+    if (e.kind === "MatchExpr") return this.matchExpr(e, null);
+    const r = this.gp(e);
+    if (!r.isPlace) this.emit(`rt.discard(${r.code}, ${this.site(e.span)});`);
+  }
+
+  private assign(t: LValue, op: string, value: Expr, span: SourceSpan): void {
+    const st = this.site(span);
+    const c = t.base === "self" ? this.lookup("self") : this.lookup(t.base);
+    if (c === null) throw new Unsupported(`未定义的绑定 ${t.base}`, span);
+    // 覆写三步第 ①、①′ 步：先求值右值，再定位左值（core/02 §3.1 第 7 条）
+    let rhs = this.gv(value);
+    if (t.path.length === 0) {
+      if (op !== "=") rhs = this.tmp(`rt.binop(${JSON.stringify(op.slice(0, -1))}, rt.place(${c}, ${st}), ${rhs}, ${st})`);
+      this.emit(`rt.store(${c}, ${rhs}, ${st});`);
+      return;
+    }
+    let p = this.tmp(`rt.place(${c}, ${st})`);
+    for (const seg of t.path) {
+      if (seg.kind === "field") p = this.tmp(`rt.subLoc(${p}, ${JSON.stringify(seg.name)})`);
+      else if (seg.kind === "index") p = this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
+      else throw new Unsupported("左值中的内建位置调用", seg.span);
+    }
+    if (op !== "=") rhs = this.tmp(`rt.binop(${JSON.stringify(op.slice(0, -1))}, ${p}, ${rhs}, ${st})`);
+    this.emit(`rt.lwrite(${p}, ${rhs}, ${st});`);
+  }
+
+  private whileStmt(s: Extract<Stmt, { kind: "WhileStmt" }>): void {
+    const st = this.site(s.span);
+    const lp = this.loopCtx(s.label);
+    this.open(`${lp.js}: while (true)`);
+    this.emit(`rt.tick();`);
+    const m = `$m${this.tmpN++}`;
+    this.emit(`const ${m} = rt.tmark();`);
+    const c = this.gp(s.cond).code;
+    this.emit(`const $c${this.tmpN} = rt.truth(${c}, ${st});`);
+    this.emit(`rt.tend(${m}, ${st});`);
+    this.emit(`if (!$c${this.tmpN++}) break;`);
+    this.loops.push(lp);
+    this.block(s.body, null);
+    this.loops.pop();
+    this.close();
+  }
+
+  private loopCtx(label: string | null): LoopCtx {
+    const n = this.tmpN++;
+    const outer = `$lo${n}`;
+    this.emit(`const ${outer} = rt.depth;`);
+    return { label, js: `L${n}`, outer, inner: outer };
+  }
+
+  private forStmt(s: Extract<Stmt, { kind: "ForStmt" }>): void {
+    const st = this.site(s.span);
+    if (s.itemMode === "own" || s.iterMode === "own") throw new Unsupported("for own（R3）", s.span);
+    const lp = this.loopCtx(s.label);
+    const it = s.iter;
+    if (it.kind === "BinaryExpr" && (it.op === ".." || it.op === "..=")) {
+      const lo = this.gv(it.left);
+      const hi = this.gv(it.right);
+      const i = `$i${this.tmpN++}`;
+      this.emit(`let ${i} = rt.val(${lo}, ${st});`);
+      this.open(`${lp.js}: for (;;)`);
+      this.emit(`rt.tick();`);
+      this.emit(`if (!rt.truth(rt.binop(${JSON.stringify(it.op === ".." ? "<" : "<=")}, ${i}, ${hi}, ${st}), ${st})) break;`);
+      this.emit(`rt.enter();`);
+      this.pushScope();
+      const js = this.bind(s.item);
+      this.emit(`const ${js} = rt.decl(${JSON.stringify(s.item)}, ${this.coerce(i, s.itemType, s.span)}, true, ${st});`);
+      this.emit(`${i} = rt.binop("+", ${i}, rt.lit("1"), ${st});`);
+      this.loops.push({ ...lp, inner: `${lp.outer} + 1` });
+      for (const x of s.body.stmts) this.stmt(x);
+      this.loops.pop();
+      this.popScope();
+      this.emit(`rt.exit(${st});`);
+      this.close();
+      return;
+    }
+    // 借用遍历（core/02 §4.3、§4.4）：循环开始时取遍历视图，元素位置来自视图——
+    // 循环中容器重新分配时，下一次经视图访问即报失效（R0 §2）
+    let iter = it;
+    let indexed = false;
+    if (it.kind === "CallExpr" && it.callee.kind === "FieldExpr" && it.callee.name === "enumerate" && it.args.length === 0) {
+      iter = it.callee.target;
+      indexed = true;
+    }
+    const src = this.gplace(iter);
+    const view = this.tmp(`J.iterView(rt, ${src}, ${st})`);
+    const i = `$i${this.tmpN++}`;
+    this.emit(`let ${i} = 0n;`);
+    this.open(`${lp.js}: for (;;)`);
+    this.emit(`rt.tick();`);
+    this.emit(`if (${i} >= rt.len(${view}, ${st})) break;`);
+    this.emit(`rt.enter();`);
+    this.pushScope();
+    const elemPlace = this.tmp(`rt.index(${view}, rt.int(${i}, "i64"), ${st})`);
+    if (indexed) {
+      const ix = this.bind(s.item);
+      this.emit(`const ${ix} = rt.decl(${JSON.stringify(s.item)}, rt.int(${i}, "i64"), true, ${st});`);
+      if (s.second === null) throw new Unsupported("enumerate 须双绑定", s.span);
+      const ex = this.bind(s.second);
+      this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.second)}, ${elemPlace}, false, ${st});`);
+    } else {
+      const ex = this.bind(s.item);
+      this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item)}, ${elemPlace}, false, ${st});`);
+    }
+    this.emit(`${i} += 1n;`);
+    this.loops.push({ ...lp, inner: `${lp.outer} + 1` });
+    for (const x of s.body.stmts) this.stmt(x);
+    this.loops.pop();
+    this.popScope();
+    this.emit(`rt.exit(${st});`);
+    this.close();
+  }
+
+  private guardStmt(s: Extract<Stmt, { kind: "GuardStmt" }>): void {
+    const st = this.site(s.span);
+    const c = s.cond;
+    if (c.kind === "IsTestExpr") {
+      const p = this.gplace(c.target);
+      const mm = this.tmp(`rt.match(${p}, ${this.pat(c.pattern)}, ${st})`);
+      this.open(`if (${mm} === null)`);
+      this.divergingBlock(s.elseBlock);
+      this.close();
+      this.declareMatches(mm, c.pattern, st);
+      return;
+    }
+    const t = this.gp(c).code;
+    this.open(`if (!rt.truth(${t}, ${st}))`);
+    this.divergingBlock(s.elseBlock);
+    this.close();
+  }
+
+  /** guard 的 else 块必须发散（静态规则）；若落空，按故障处理 */
+  private divergingBlock(b: Block): void {
+    this.block(b, null);
+    this.emit(`throw new Error("guard 的 else 块没有发散");`);
+  }
+
+  /** 模式命中后按名字在当前作用域声明绑定（core/02 §4.1） */
+  private declareMatches(mm: string, p: Pattern, st: string): void {
+    const names = this.patNames(p);
+    names.forEach((n, i) => {
+      const js = this.bind(n.name);
+      this.emit(`const ${js} = rt.bindPayload(${JSON.stringify(n.name)}, ${mm}[${i}].place, ${n.own}, ${st});`);
+    });
+  }
+
+  private patNames(p: Pattern): { name: string; own: boolean }[] {
+    switch (p.kind) {
+      case "PatternBinding":
+        return [{ name: p.name, own: p.mode === "own" }];
+      case "PatternSome":
+      case "PatternOk":
+      case "PatternErr":
+        return this.patNames(p.inner);
+      case "PatternVariant": {
+        const out: { name: string; own: boolean }[] = [];
+        for (const t of p.tuple ?? []) out.push(...this.patNames(t));
+        for (const f of p.record ?? []) {
+          if (f.pattern === null) out.push({ name: f.name, own: f.mode === "own" });
+          else out.push(...this.patNames(f.pattern));
+        }
+        return out;
+      }
+      default:
+        return [];
+    }
+  }
+
+  /** 模式描述（jrt.Pat） */
+  private pat(p: Pattern): string {
+    switch (p.kind) {
+      case "PatternWildcard":
+        return `{ k: "_" }`;
+      case "PatternBinding":
+        return `{ k: "bind", name: ${JSON.stringify(p.name)}, own: ${p.mode === "own"} }`;
+      case "PatternLiteral":
+        if (p.litKind === "null") return `{ k: "null" }`;
+        return `{ k: "lit", v: ${this.literal(p.litKind, p.value)} }`;
+      case "PatternSome":
+        return `{ k: "some", p: ${this.pat(p.inner)} }`;
+      case "PatternOk":
+        return `{ k: "ok", p: ${this.pat(p.inner)} }`;
+      case "PatternErr":
+        return `{ k: "err", p: ${this.pat(p.inner)} }`;
+      case "PatternVariant": {
+        const path = p.type.path;
+        const vname = lastSeg(path);
+        const owner = path.length >= 2 ? (path[path.length - 2] ?? null) : this.ownerOfVariant(vname);
+        const info = owner !== null ? this.variants.get(`${owner}.${vname}`) : undefined;
+        const ps: string[] = [];
+        const idx: number[] = [];
+        (p.tuple ?? []).forEach((t, i) => {
+          ps.push(this.pat(t));
+          idx.push(i);
+        });
+        for (const f of p.record ?? []) {
+          const at = info?.record?.indexOf(f.name) ?? -1;
+          if (at < 0) throw new Unsupported(`变体 ${vname} 没有字段 ${f.name}`, f.span);
+          ps.push(f.pattern === null ? `{ k: "bind", name: ${JSON.stringify(f.name)}, own: ${f.mode === "own"} }` : this.pat(f.pattern));
+          idx.push(at);
+        }
+        return `{ k: "variant", t: ${JSON.stringify(owner)}, v: ${JSON.stringify(vname)}, ps: [${ps.join(", ")}], idx: ${JSON.stringify(idx)} }`;
+      }
+    }
+  }
+
+  private ownerOfVariant(v: string): string | null {
+    for (const info of this.variants.values()) if (info.name === v) return info.owner;
+    return null;
+  }
+
+  // ---- 条件与分支 ------------------------------------------------------------
+
+  /** 条件跳转：is 模式的绑定只在命中分支可见；&& / || 展开为嵌套分支 */
+  private cond(c: Expr, then: () => void, els: (() => void) | null): void {
+    const st = this.site(c.span);
+    if (c.kind === "GroupExpr") return this.cond(c.inner, then, els);
+    if (c.kind === "BinaryExpr" && c.op === "&&") {
+      return this.cond(c.left, () => this.cond(c.right, then, els), els);
+    }
+    if (c.kind === "BinaryExpr" && c.op === "||") {
+      return this.cond(c.left, then, () => this.cond(c.right, then, els));
+    }
+    if (c.kind === "IsTestExpr") {
+      const p = this.gplace(c.target);
+      const mm = this.tmp(`rt.match(${p}, ${this.pat(c.pattern)}, ${st})`);
+      this.open(`if (${mm} !== null)`);
+      this.emit(`rt.enter();`);
+      this.pushScope();
+      this.declareMatches(mm, c.pattern, st);
+      then();
+      this.popScope();
+      this.emit(`rt.exit(${st});`);
+      this.close(els === null ? "" : " else {");
+      if (els !== null) {
+        this.indent++;
+        els();
+        this.close();
+      }
+      return;
+    }
+    const t = this.gp(c).code;
+    this.open(`if (rt.truth(${t}, ${st}))`);
+    then();
+    this.close(els === null ? "" : " else {");
+    if (els !== null) {
+      this.indent++;
+      els();
+      this.close();
+    }
+  }
+
+  private ifExpr(e: Extract<Expr, { kind: "IfExpr" }>, out: string | null): void {
+    const els = e.elseBranch;
+    this.cond(
+      e.cond,
+      () => this.block(e.then, out),
+      els === null ? null : () => (els.kind === "IfExpr" ? this.ifExpr(els, out) : this.block(els, out)),
+    );
+  }
+
+  private matchExpr(e: Extract<Expr, { kind: "MatchExpr" }>, out: string | null): void {
+    const st = this.site(e.span);
+    const p = this.gplace(e.scrutinee);
+    const done = `$done${this.tmpN++}`;
+    this.emit(`let ${done} = false;`);
+    for (const arm of e.arms) {
+      const mm = this.tmp(`${done} ? null : rt.match(${p}, ${this.pat(arm.pattern)}, ${st})`);
+      this.open(`if (${mm} !== null)`);
+      this.emit(`rt.enter();`);
+      this.pushScope();
+      this.declareMatches(mm, arm.pattern, st);
+      const body = (): void => {
+        this.emit(`${done} = true;`);
+        if (arm.body.kind === "Block") this.block(arm.body, out);
+        else if (out !== null) this.emit(`${out} = ${this.retValue(arm.body)};`);
+        else this.exprStmt(arm.body);
+      };
+      if (arm.guard !== null) this.cond(arm.guard, body, null);
+      else body();
+      this.popScope();
+      this.emit(`rt.exit(${st});`);
+      this.close();
+    }
+    this.emit(`if (!${done}) throw new Error("match 无分支命中 @" + ${st});`);
+  }
+
+  // ---- 表达式 ----------------------------------------------------------------
+
+  /** 求值：返回位置或右值 */
+  private gp(e: Expr): { code: string; isPlace: boolean } {
+    const st = this.site(e.span);
+    switch (e.kind) {
+      case "LiteralExpr":
+        return { code: this.tmp(this.literal(e.litKind, e.value)), isPlace: false };
+      case "NullExpr":
+        return { code: "null", isPlace: false };
+      case "GroupExpr":
+        return this.gp(e.inner);
+      case "IdentExpr": {
+        const c = this.lookup(e.name);
+        if (c !== null) return { code: this.tmp(`rt.place(${c}, ${st})`), isPlace: true };
+        throw new Unsupported(`未定义的名字 ${e.name}（函数值见 R4）`, e.span);
+      }
+      case "SelfExpr": {
+        const c = this.lookup("self");
+        if (c === null) throw new Unsupported("self 不在方法内", e.span);
+        return { code: this.tmp(`rt.place(${c}, ${st})`), isPlace: true };
+      }
+      case "ResultExpr": {
+        const c = this.lookup("result");
+        if (c === null) throw new Unsupported("result 不在 ensures 内", e.span);
+        return { code: this.tmp(`rt.place(${c}, ${st})`), isPlace: true };
+      }
+      case "OldExpr": {
+        const js = this.fn?.olds.get(e);
+        if (js === undefined) throw new Unsupported("old 不在 ensures 内", e.span);
+        return { code: this.tmp(`rt.place(${js}, ${st})`), isPlace: true };
+      }
+      case "OwnExpr":
+        return { code: this.tmp(`rt.take(${this.gplace(e.inner)}, ${st})`), isPlace: false };
+      case "UnaryExpr":
+        return { code: this.tmp(`rt.unop(${JSON.stringify(e.op)}, ${this.gp(e.operand).code}, ${st})`), isPlace: false };
+      case "BinaryExpr":
+        return this.binary(e);
+      case "FieldExpr": {
+        const asPath = this.staticPath(e);
+        if (asPath !== null) return asPath;
+        return { code: this.tmp(`rt.subLoc(${this.gplace(e.target)}, ${JSON.stringify(e.name)})`), isPlace: true };
+      }
+      case "OptChainExpr": {
+        const t = this.gp(e.target).code;
+        return { code: this.tmp(`rt.val(${t}, ${st}) === null ? null : rt.use(rt.subLoc(${t}, ${JSON.stringify(e.name)}), ${st})`), isPlace: false };
+      }
+      case "IndexExpr": {
+        const t = this.gplace(e.target);
+        return { code: this.tmp(`rt.index(${t}, ${this.gp(e.index).code}, ${st})`), isPlace: true };
+      }
+      case "CallExpr":
+        return { code: this.call(e), isPlace: false };
+      case "PropagateExpr": {
+        const v = this.gv(e.inner);
+        this.open(`if (rt.isFail(${v}, ${st}))`);
+        this.emit(`const $pv = rt.propagate(${v}, ${this.fn?.fallible ?? false}, ${st});`);
+        this.emit(`rt.unwindTo(${this.fn?.d0 ?? "0"}, ${st});`);
+        this.emit(`return $pv;`);
+        this.close();
+        return { code: this.tmp(`rt.unwrap(${v}, ${st})`), isPlace: false };
+      }
+      case "CatchExpr": {
+        const v = this.gv(e.inner);
+        const out = `$r${this.tmpN++}`;
+        this.emit(`let ${out};`);
+        this.open(`if (rt.isFail(${v}, ${st}))`);
+        this.emit(`rt.enter();`);
+        this.pushScope();
+        if (e.binder !== null) {
+          const js = this.bind(e.binder);
+          this.emit(`const ${js} = rt.decl(${JSON.stringify(e.binder)}, rt.unwrap(${v}, ${st}), true, ${st});`);
+        }
+        if (e.body.kind === "Block") this.block(e.body, out);
+        else this.emit(`${out} = ${this.retValue(e.body)};`);
+        this.popScope();
+        this.emit(`rt.exit(${st});`);
+        this.close(" else {");
+        this.indent++;
+        this.emit(`${out} = rt.unwrap(${v}, ${st});`);
+        this.close();
+        return { code: out, isPlace: false };
+      }
+      case "IfExpr": {
+        const out = `$r${this.tmpN++}`;
+        this.emit(`let ${out};`);
+        this.ifExpr(e, out);
+        return { code: out, isPlace: false };
+      }
+      case "MatchExpr": {
+        const out = `$r${this.tmpN++}`;
+        this.emit(`let ${out};`);
+        this.matchExpr(e, out);
+        return { code: out, isPlace: false };
+      }
+      case "IsTestExpr": {
+        const p = this.gplace(e.target);
+        return { code: this.tmp(`rt.match(${p}, ${this.pat(e.pattern)}, ${st}) !== null`), isPlace: false };
+      }
+      case "CastExpr": {
+        const ty = this.scalarOf(e.toType);
+        if (ty === null) throw new Unsupported("非标量的 as / try_as", e.span);
+        return { code: this.tmp(`rt.cast(${this.gp(e.target).code}, ${JSON.stringify(ty)}, ${e.checked}, ${st})`), isPlace: false };
+      }
+      case "ConstructExpr":
+        return { code: this.construct(e), isPlace: false };
+      case "ArrayLitExpr":
+        return { code: this.tmp(`rt.arr([${e.items.map((x) => this.gv(x)).join(", ")}])`), isPlace: false };
+      case "TupleExpr":
+        return { code: this.tmp(`rt.arr([${e.items.map((x) => this.gv(x)).join(", ")}])`), isPlace: false };
+      case "NewExpr": {
+        if (e.head.ctor !== "heap") throw new Unsupported(`new ${e.head.ctor}（vnext）`, e.span);
+        const v = this.gv(e.operand);
+        return { code: this.tmp(`rt.box(J.typeName(${v}), ${v}, ${st})`), isPlace: false };
+      }
+      default:
+        throw new Unsupported(`表达式 ${e.kind}`, e.span);
+    }
+  }
+
+  /** 交出的值（return、块尾）：绑定名按绑定判定移交或复制，其余按右值 */
+  private retValue(e: Expr): string {
+    const name = e.kind === "IdentExpr" ? e.name : e.kind === "SelfExpr" ? "self" : null;
+    const c = name !== null ? this.lookup(name) : null;
+    if (c !== null) return this.tmp(`rt.retBinding(${c}, ${this.site(e.span)})`);
+    return this.gv(e);
+  }
+
+  /** 右值：位置当值用即复制（R0 §2） */
+  private gv(e: Expr): string {
+    const r = this.gp(e);
+    return r.isPlace ? this.tmp(`rt.use(${r.code}, ${this.site(e.span)})`) : r.code;
+  }
+
+  /** 位置：右值放入语句级临时（core/03 §3.4） */
+  private gplace(e: Expr): string {
+    const r = this.gp(e);
+    return r.isPlace ? r.code : this.tmp(`rt.tmp(${r.code}, ${this.site(e.span)})`);
+  }
+
+  private literal(kind: string, raw: string): string {
+    switch (kind) {
+      case "int":
+        return `rt.lit(${JSON.stringify(raw)})`;
+      case "float":
+        return String(Number(raw.replaceAll("_", "")));
+      case "string":
+        return `rt.literal(${JSON.stringify(unquote(raw))})`;
+      case "char":
+        return `rt.char(${JSON.stringify(unquote(`"${raw.slice(1, -1)}"`))})`;
+      case "bool":
+        return raw === "true" ? "true" : "false";
+      default:
+        return "undefined";
+    }
+  }
+
+  private binary(e: Extract<Expr, { kind: "BinaryExpr" }>): { code: string; isPlace: boolean } {
+    const st = this.site(e.span);
+    if (e.op === "&&" || e.op === "||") {
+      const out = `$r${this.tmpN++}`;
+      this.emit(`let ${out} = ${e.op === "&&" ? "false" : "true"};`);
+      this.cond(
+        e,
+        () => this.emit(`${out} = true;`),
+        () => this.emit(`${out} = false;`),
+      );
+      return { code: out, isPlace: false };
+    }
+    if (e.op === "??") {
+      const l = this.gp(e.left).code;
+      const out = `$r${this.tmpN++}`;
+      this.emit(`let ${out};`);
+      this.open(`if (rt.val(${l}, ${st}) === null)`);
+      if (e.right.kind === "DivergeExpr") {
+        const d = e.right;
+        if (d.form === "return") this.emitReturn(d.value, d.span);
+        else this.stmt(d.form === "break" ? { kind: "BreakStmt", label: d.label, span: d.span } : { kind: "ContinueStmt", label: d.label, span: d.span });
+      } else {
+        this.emit(`${out} = ${this.gv(e.right)};`);
+      }
+      this.close(" else {");
+      this.indent++;
+      this.emit(`${out} = rt.use(${l}, ${st});`);
+      this.close();
+      return { code: out, isPlace: false };
+    }
+    if (e.op === ".." || e.op === "..=") throw new Unsupported("区间值（只支持 for 中的区间）", e.span);
+    const l = this.gp(e.left).code;
+    const r = this.gp(e.right).code;
+    return { code: this.tmp(`rt.binop(${JSON.stringify(e.op)}, ${l}, ${r}, ${st})`), isPlace: false };
+  }
+
+  /** E.V（单元变体）与类型名作首段的路径 */
+  private staticPath(e: Extract<Expr, { kind: "FieldExpr" }>): { code: string; isPlace: boolean } | null {
+    if (e.target.kind !== "IdentExpr" || this.lookup(e.target.name) !== null) return null;
+    const v = this.variants.get(`${e.target.name}.${e.name}`);
+    if (v !== undefined) return { code: this.tmp(`rt.enumv(${JSON.stringify(v.owner)}, ${JSON.stringify(v.name)}, [])`), isPlace: false };
+    return null;
+  }
+
+  private call(e: Extract<Expr, { kind: "CallExpr" }>): string {
+    const st = this.site(e.span);
+    const c = e.callee;
+    // 变体构造 E.V(a, b) 与关联函数 T.f(...)
+    if (c.kind === "FieldExpr" && c.target.kind === "IdentExpr" && this.lookup(c.target.name) === null) {
+      const owner = c.target.name;
+      const v = this.variants.get(`${owner}.${c.name}`);
+      if (v !== undefined) {
+        const ps = e.args.map((a) => this.argOwned(a));
+        return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${ps.join(", ")}])`);
+      }
+      if (this.structs.has(owner) || this.enums.has(owner) || owner === "Vec" || owner === "String" || this.methods.has(owner)) {
+        const args = e.args.map((a) => this.arg(a));
+        return this.tmp(`rt.callStatic(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
+      }
+    }
+    if (c.kind === "FieldExpr") {
+      const recv = this.gp(c.target).code;
+      const args = e.args.map((a) => this.arg(a));
+      return this.tmp(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
+    }
+    if (c.kind === "IdentExpr" && this.lookup(c.name) === null) {
+      if (c.name === "assert") {
+        const v = this.gp(e.args[0]?.value ?? c).code;
+        this.emit(`rt.assertTrue(${v}, ${st});`);
+        return "undefined";
+      }
+      const f = this.fns.get(c.name);
+      const args = e.args.map((a) => this.arg(a));
+      if (f !== undefined) return this.tmp(`${f.js}(${args.join(", ")})`);
+      return this.tmp(`rt.extern(${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
+    }
+    throw new Unsupported("调用函数值（R4）", e.span);
+  }
+
+  /** 实参：own 移出；mut 与只读传位置（右值放入临时）（R0 §3） */
+  private arg(a: { mode: "mut" | "own" | null; value: Expr }): string {
+    if (a.mode === "own") return this.gv(a.value.kind === "OwnExpr" ? a.value : { kind: "OwnExpr", inner: a.value, span: a.value.span });
+    return this.gplace(a.value);
+  }
+
+  /** 进入新对象的实参（变体载荷）：own 移出，否则复制 */
+  private argOwned(a: { mode: "mut" | "own" | null; value: Expr }): string {
+    if (a.mode === "own") return this.arg(a);
+    return this.gv(a.value);
+  }
+
+  private construct(e: ConstructExpr): string {
+    const st = this.site(e.span);
+    const h = e.head;
+    if (h.kind === "ScalarHead") {
+      if (e.init.kind !== "PosInits" || e.init.items.length !== 1) throw new Unsupported("类型构造须恰好一个位置值", e.span);
+      const item = e.init.items[0];
+      if (item === undefined) throw new Unsupported("类型构造缺值", e.span);
+      return this.tmp(`rt.coerce(${this.gv(item)}, ${JSON.stringify(h.name)}, ${st})`);
+    }
+    if (h.kind === "ArrayHead") {
+      const elem = this.scalarOf(h.elem);
+      const co = (v: string): string => (elem !== null ? `rt.coerce(${v}, ${JSON.stringify(elem)}, ${st})` : v);
+      if (e.init.kind === "FillInit") {
+        const n = this.gv(h.len);
+        const v = this.gv(e.init.value);
+        return this.tmp(`J.fillArr(rt, ${n}, ${co(v)}, ${st})`);
+      }
+      if (e.init.kind !== "PosInits") throw new Unsupported("数组构造的初始化项", e.span);
+      return this.tmp(`rt.arr([${e.init.items.map((x) => co(this.gv(x))).join(", ")}])`);
+    }
+    const path = h.type.path;
+    if (path.length >= 2) {
+      const owner = path[path.length - 2] ?? "";
+      const v = this.variants.get(`${owner}.${lastSeg(path)}`);
+      if (v === undefined || v.record === null) throw new Unsupported(`未知的记录变体 ${path.join(".")}`, e.span);
+      if (e.init.kind !== "FieldInits") throw new Unsupported("记录变体须字段初始化", e.span);
+      const vals = new Map<string, string>();
+      for (const f of e.init.items) vals.set(f.name, this.fieldValue(f.name, f.value, f.span));
+      const ps = v.record.map((n) => vals.get(n) ?? "undefined");
+      return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(v.name)}, [${ps.join(", ")}])`);
+    }
+    const name = lastSeg(path);
+    const decl = this.structs.get(name);
+    if (decl === undefined) throw new Unsupported(`未知的结构体 ${name}`, e.span);
+    if (e.init.kind !== "FieldInits") throw new Unsupported("结构体须字段初始化", e.span);
+    const fields = decl.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
+    // 构造事务（core/02 §3.2 第 3 条）：初始化式全部求值后才建对象；
+    // 默认值在书写的初始化式之后求值（R0 G8 的简化，日志登记）
+    const vals = new Map<string, string>();
+    for (const f of e.init.items) {
+      const fd = fields.find((x) => x.name === f.name);
+      vals.set(f.name, this.coerce(this.fieldValue(f.name, f.value, f.span), fd?.type ?? null, f.span));
+    }
+    for (const fd of fields) {
+      if (vals.has(fd.name)) continue;
+      if (fd.default === null) throw new Unsupported(`构造不完整：缺字段 ${fd.name}`, e.span);
+      vals.set(fd.name, this.coerce(this.gv(fd.default), fd.type, fd.span));
+    }
+    const init = fields.map((fd) => `${JSON.stringify(fd.name)}: ${vals.get(fd.name) ?? "undefined"}`).join(", ");
+    return this.tmp(`rt.rec(${JSON.stringify(name)}, { ${init} }, ${st})`);
+  }
+
+  /** 字段初始化式：`{ f }` 简写取同名绑定；own 显式移交，否则复制 */
+  private fieldValue(name: string, value: Expr | null, span: SourceSpan): string {
+    const e: Expr = value ?? { kind: "IdentExpr", name, span };
+    return this.gv(e);
+  }
+}
+
+/** 生成器的公开入口 */
+export function generateJs(inputs: readonly GenInput[]): GenResult {
+  return new JsGen().generate(inputs);
+}
