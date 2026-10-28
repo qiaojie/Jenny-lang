@@ -30,3 +30,13 @@
 - **违例即停**：V1 以异常抛出，首个违例结束执行；V2 泄漏在结束时由 `leaks(since)` 汇总，`mark()` 供蓝图测试划定范围。故障（`Fault`）与计步超限（`StepLimit`）是不同的异常类，不计违例。
 - **测试**：`tests/runtime/jrt_tests.ts` 27 项全过，入回测 E18。
 - **修正**：IDE 类型诊断报 `jrt.ts` 两处“重复的函数实现”——位置引用取子路径与整数减法都叫 `sub`。Node 剥类型运行不报错，后定义的整数版覆盖前者，`rt.sub(loc, "f")` 会静默走错分支；原测试未覆盖取子路径故未发现。改名 `subLoc`，补测试（28 项）。**隐患**：仓库没有 `tsc`，回测不做类型检查，此类问题只能靠 IDE 诊断；建议后续把 TypeScript 类型检查加入回测（需要引入 `typescript` 依赖，待用户决定）。
+
+## 引入 TypeScript 类型检查（2026-10-28）
+
+- 用户：“好的，加上typescript模块”。机器上没有 `npm`，下载 npm 10.9.2 发布包用 Node v24 运行，在 `compiler/` 装开发依赖 `typescript` 5.9.2、`@types/node` 24.19.2（精确版本，`package-lock.json` 锁定）。`tsconfig.json`：`strict`、`noEmit`、`erasableSyntaxOnly`（禁 `enum`、参数属性等不可直接剥除的语法）、`allowImportingTsExtensions`、`verbatimModuleSyntax`。
+- **基线**：首次检查 36 个错误。26 + 1 个在两个已归档的一次性迁移脚本（`naming_migrate.ts`、`surface_migrate.ts`，文件头写明只对旧解析器运行），从检查范围排除并在 tsconfig 注明理由。其余 9 个：
+  - **真缺陷 1 个**：`ownership_checker.ts` `absorbAssign` 调用 `elemType(this.model, b.ty)`，而 `elemType` 只收一个参数——把模型对象当类型求元素类型，结果恒为空，下标位置写入视图（`a[i] = s.as_str()`）时提前返回，**`E0203` 漏检**（同一写法的字段形式能报）。修正后补规范语料 `E0203-N4` / `P3`（`run`）。这是 C3.2 引入的漏报，M2 独立复验的探针没有覆盖下标去向。
+  - **TS 局限 2 个**：`this.flow` 在 `checkStmt` 内被改写，TS 不跟踪方法副作用，误判比较恒假——显式取值并注释；闭包类型在箭头函数内丢失窄化——先存常量。
+  - **测试代码 4 个**：`m1_gate.ts` 中 `assert.deepEqual(failures, [])` 的断言签名把数组窄化为 `never[]`，后续循环复用同一数组——拆为 `runFailures`；`type_tests.ts` 访问函数体 `.stmts` 前补 `kind === "block"` 判断。
+  - **解析器 1 个**：标签后既非 `for` 也非 `while` 的分支缺 `return`（`p.error` 返回 `never`，但需显式 `return` 才被 TS 识别）。
+- **回测**：新增 E19 类型检查（0 错误）；E16 218 条，run 93/93；`regress.ts` 19/19。

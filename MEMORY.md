@@ -95,7 +95,7 @@
 - **推演**：L0 改动必须纸面推演；发现缺陷修订后只复推受影响项；结论分“成立 / 需补规则 / 不成立”，不成立即停。
 - **总纲与汇总类文字**：每条断言可溯源，“已落锤 / 建议 / 待拍板”口吻须与来源一致。
 - **检查器首跑全绿**：先用反例确认它确实在检查，再信任正例结果。
-- **类型检查**：仓库无 tsc；可用 VS Code Server 自带 TypeScript（`~/.vscode-server/**/node_modules/typescript/lib/typescript.js`）的编译 API 加 Node 模块桩声明做类型检查，以“改动前基线 + 差集”方式驱动大范围 AST 改动。
+- **类型检查**（2026-10-28 起）：`compiler/` 开发依赖 `typescript` 5.9.2、`@types/node` 24.19.2（`package-lock.json` 锁定，`node_modules/` 不入库）；`tsconfig.json` 开 `strict`、`erasableSyntaxOnly`（保证 Node 可直接剥类型运行），排除两个已归档迁移脚本；回测 E19 要求 0 错误。新增 `.ts` 代码须过类型检查。
 - **删除或替换机制前先清点它承担的全部职责**（2026-10-25 gc 根枚举推演教训）：v2.0 “零裸指针驻留铁律”同时承担防搬迁与保可达，重写时只按“地址恒定”论证可删，保可达职责随之丢失（GC-R1 🔴）。每项职责都要在新设计中找到承接，或明确放弃。
 - **反向确认时不要用 `git checkout <文件>` 还原临时篡改**：会把未提交的新改动一起冲掉；先备份再改、用备份恢复。
 - **新关键字**优先做成上下文关键字，避免误伤值命名空间。
@@ -106,7 +106,7 @@
 
 - **语言与工具链命名**：Spinning Jenny / Jenny；`.jni` 文学化蓝图（Markdown + `jenny_decl` / `jenny_test` 围栏），`.jn` 实现；包管理 `spindle`（`Tapestry.toml` / `Tapestry.lock`）；编译期元编程 `@spin`；协程 `Fiber`。
 - **主机**：Windows，仓库 `f:\projects\jenny`（分支 `develop`），i7-13700H / 32GB / RTX 3050 4GB；工具 `C:\Tools\LLVM\bin\clang.exe`、MSYS2 gcc、Python 3.11 + uv、Ollama（`qwen2.5-coder:3b`）、Node v24。
-- **远程会话机**：Linux，仓库 `/home/ubuntu/workspace/jenny`；系统 node 为 v18 不能跑 `.ts`，用 VS Code Server 自带 Node v24：`N=$(ls ~/.vscode-server/bin/*/node | head -1)`。
+- **远程会话机**：Linux，仓库 `/home/ubuntu/workspace/jenny`；系统 node 为 v18 不能跑 `.ts`，用 VS Code Server 自带 Node v24：`N=$(ls ~/.vscode-server/bin/*/node | head -1)`。机器上没有 `npm`：安装依赖时下载 npm 发布包（`curl -sSL https://registry.npmjs.org/npm/-/npm-10.9.2.tgz`，解到临时目录）后在 `compiler/` 下运行 `$N <解压目录>/package/bin/npm-cli.js ci`；类型检查 `$N node_modules/typescript/bin/tsc -p .`。
 - **验证命令**（`cd compiler`）：
   - `$N src/jenny.ts grammar-sync` / `grammar-check`；`$N src/jenny.ts diag-sync` / `diag-check`；
   - 测试套件：`$N tests/{c1_gate,grammar,lexer,naming,parser,sema,diagnostics,surface}/run_tests.ts`；
