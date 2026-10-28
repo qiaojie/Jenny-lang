@@ -40,6 +40,7 @@
 | E18 | 参考执行运行时 | `tests/runtime/jrt_tests.ts` | M2b-1 `jrt` 审计运行时：每类违例（UAF、双重析构、读已移交 / 未初始化、失效引用、泄漏）必报与不报、析构次序与两阶段、覆写三步、故障与整数（[M2b-1 计划](../../../plan/m2b_reference_execution_plan.md)） | 28 通过（2026-10-28 R1 建立；同日补 subLoc 用例） |
 | E19 | 类型检查 | `node_modules/typescript/bin/tsc -p .`（`package.json` 脚本 `typecheck`） | `compiler/` 全部 TS 源码、测试与工具（`tsconfig.json` 排除两个已归档的一次性迁移脚本）；`erasableSyntaxOnly` 保证源码可被 Node 直接剥类型运行。依赖 `typescript` 5.9.2、`@types/node` 24.19.2（开发依赖，`package-lock.json` 锁定） | 0 错误（2026-10-28 建立） |
 | E20 | 参考执行 | `tests/runtime/exec_tests.ts` | M2b-1 Jenny 源码 → JS → `jrt` 端到端：JS 语义差异（BigInt 整数、结构体按值、`mut` 原地、求值次序、短路、错误值非异常）、控制流、模式、`T?`、契约、蓝图测试、已能检出的内存违例 | 19 通过（2026-10-28 R2 建立；同日 seed 修正时增 Result 模式用例） |
+| E21 | 参考执行·所有权 | `tests/runtime/ownership_tests.ts` | M2b-1 R3：35 号 A1、A2 的运行级断言（正例无违例无泄漏；反例 A1-N1 / N2 / N3、A2-N1 由参考执行独立检出内存后果）、A2-P3 构造事务、`for own`、`own self` 解壳、错误节点、`Vec<heap T>` 析构、钩子内 `drop self.f` | 14 通过（2026-10-28 R3 建立） |
 
 ## 2. 规范位置反查
 

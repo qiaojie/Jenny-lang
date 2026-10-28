@@ -585,6 +585,10 @@ export class Runtime {
       case "str":
         this.releaseStr(v.sb, site);
         return;
+      case "res":
+        // 被丢弃或出作用域的 Result：析构其中的值或错误值（错误节点含 String / parent，core/04 §2.3）
+        this.dropValue(v.v, site);
+        return;
       default:
         return; // 视图、位置引用、闭包：不拥有
     }
@@ -798,7 +802,7 @@ export class Runtime {
     while (this.temps.length > mark) {
       const c = this.temps.pop();
       if (c === undefined) break;
-      if (c.state === "alive") this.dropValue(c.value, site);
+      if (c.owned && c.state === "alive") this.dropValue(c.value, site);
       c.state = "moved";
       c.dead = true;
       c.gen++;
@@ -810,6 +814,27 @@ export class Runtime {
     const c = new Cell(this.nextId++, "<临时>", v, "alive", true, site);
     this.temps.push(c);
     return { k: "loc", cell: c, gen: c.gen, path: [] };
+  }
+
+  /** 借用的临时：随语句出口失效但不析构（值仍归原持有者，如 Result 中的错误值） */
+  tmpBorrow(v: Value, site: string): Loc {
+    const c = new Cell(this.nextId++, "<借用临时>", v, "alive", false, site);
+    this.temps.push(c);
+    return { k: "loc", cell: c, gen: c.gen, path: [] };
+  }
+
+  /**
+   * for own x in own c 的第 i 个元素（core/02 §4.5）：按槽位顺序移出；
+   * 提前退出时剩余元素随容器残骸按 RAII 析构（Vec 析构只析构仍 Alive 的元素）
+   */
+  drainAt(place: Value, i: bigint, site: string): Value {
+    const v = this.vecOf(place, site);
+    const c = v.buf.cells[Number(i)];
+    if (c === undefined) throw new Error("jrt：drain 越界");
+    if (c.state !== "alive") throw new Violation("READ_MOVED", `元素 ${c.name} 已移交`, site);
+    c.state = "moved";
+    c.gen++;
+    return c.value;
   }
 
   /** 位置当值用：复制（TrivialCopy 按值、SharedValue 计数加一） */
@@ -1252,7 +1277,7 @@ export class Runtime {
   /** Result 的载荷位置：放入临时（Result 是调用返回的右值） */
   private resLoc(p: Loc, r: ResV, site: string): Loc {
     void p;
-    return this.tmp(r.v, site);
+    return this.tmpBorrow(r.v, site);
   }
 
   /** ? / catch 的判定与解包（core/04 §4） */

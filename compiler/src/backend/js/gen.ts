@@ -527,7 +527,12 @@ export class JsGen {
         break;
       }
       case "DropStmt": {
-        if (s.target.kind !== "IdentExpr" && s.target.kind !== "SelfExpr") throw new Unsupported("drop 字段", s.span);
+        if (s.target.kind === "FieldExpr") {
+          // 钩子体内 drop self.f（core/02 §3.4 第 5 条）：移出字段并析构，第 2 阶段跳过
+          this.emit(`rt.dropValue(rt.take(${this.gplace(s.target)}, ${st}), ${st});`);
+          break;
+        }
+        if (s.target.kind !== "IdentExpr" && s.target.kind !== "SelfExpr") throw new Unsupported("drop 的操作数", s.span);
         const name = s.target.kind === "SelfExpr" ? "self" : s.target.name;
         const c = this.lookup(name);
         if (c === null) throw new Unsupported(`未定义的绑定 ${name}`, s.span);
@@ -594,7 +599,7 @@ export class JsGen {
 
   private forStmt(s: Extract<Stmt, { kind: "ForStmt" }>): void {
     const st = this.site(s.span);
-    if (s.itemMode === "own" || s.iterMode === "own") throw new Unsupported("for own（R3）", s.span);
+    if (s.itemMode === "own" || s.iterMode === "own") return this.forOwn(s);
     const lp = this.loopCtx(s.label);
     const it = s.iter;
     if (it.kind === "BinaryExpr" && (it.op === ".." || it.op === "..=")) {
@@ -653,6 +658,36 @@ export class JsGen {
     this.popScope();
     this.emit(`rt.exit(${st});`);
     this.close();
+  }
+
+  /** 消费式遍历 for own x in own c（core/02 §4.5）：容器移入循环外的拥有槽，元素逐个移出 */
+  private forOwn(s: Extract<Stmt, { kind: "ForStmt" }>): void {
+    const st = this.site(s.span);
+    if (s.itemMode !== "own" || s.iterMode !== "own") throw new Unsupported("for 的两处 own 须同时出现（E0211）", s.span);
+    if (s.second !== null) throw new Unsupported("for own 的双绑定", s.span);
+    this.emit(`rt.enter();`);
+    const own = this.gv({ kind: "OwnExpr", inner: s.iter, span: s.iter.span });
+    const box = `$own${this.tmpN++}`;
+    this.emit(`const ${box} = rt.decl("<for own>", ${own}, true, ${st});`);
+    const lp = this.loopCtx(s.label);
+    const i = `$i${this.tmpN++}`;
+    this.emit(`let ${i} = 0n;`);
+    this.open(`${lp.js}: for (;;)`);
+    this.emit(`rt.tick();`);
+    this.emit(`if (${i} >= rt.len(rt.place(${box}, ${st}), ${st})) break;`);
+    this.emit(`rt.enter();`);
+    this.pushScope();
+    const js = this.bind(s.item);
+    this.emit(`const ${js} = rt.decl(${JSON.stringify(s.item)}, rt.drainAt(rt.place(${box}, ${st}), ${i}, ${st}), true, ${st});`);
+    this.emit(`${i} += 1n;`);
+    this.loops.push({ ...lp, inner: `${lp.outer} + 1` });
+    for (const x of s.body.stmts) this.stmt(x);
+    this.loops.pop();
+    this.popScope();
+    this.emit(`rt.exit(${st});`);
+    this.close();
+    // 容器残骸（含提前退出时未移出的元素）随这一层作用域析构
+    this.emit(`rt.exit(${st});`);
   }
 
   private guardStmt(s: Extract<Stmt, { kind: "GuardStmt" }>): void {
@@ -936,13 +971,20 @@ export class JsGen {
       case "ConstructExpr":
         return { code: this.construct(e), isPlace: false };
       case "ArrayLitExpr":
-        return { code: this.tmp(`rt.arr([${e.items.map((x) => this.gv(x)).join(", ")}])`), isPlace: false };
-      case "TupleExpr":
-        return { code: this.tmp(`rt.arr([${e.items.map((x) => this.gv(x)).join(", ")}])`), isPlace: false };
+      case "TupleExpr": {
+        const items = e.items.map((x) => this.held(this.gv(x), x.span));
+        return { code: this.tmp(`rt.arr([${items.join(", ")}])`), isPlace: false };
+      }
       case "NewExpr": {
         if (e.head.ctor !== "heap") throw new Unsupported(`new ${e.head.ctor}（vnext）`, e.span);
         const v = this.gv(e.operand);
-        return { code: this.tmp(`rt.box(J.typeName(${v}), ${v}, ${st})`), isPlace: false };
+        // 堆块类型名：构造式写出的类型头优先，其余按值推断（仅用于诊断与事件记录）
+        const op = e.operand;
+        const tn =
+          op.kind === "ConstructExpr" && op.head.kind === "ScalarHead" ? JSON.stringify(op.head.name)
+          : op.kind === "ConstructExpr" && op.head.kind === "RecordHead" ? JSON.stringify(lastSeg(op.head.type.path))
+          : `J.typeName(${v})`;
+        return { code: this.tmp(`rt.box(${tn}, ${v}, ${st})`), isPlace: false };
       }
       default:
         throw new Unsupported(`表达式 ${e.kind}`, e.span);
@@ -955,6 +997,15 @@ export class JsGen {
     const c = name !== null ? this.lookup(name) : null;
     if (c !== null) return this.tmp(`rt.retBinding(${c}, ${this.site(e.span)})`);
     return this.gv(e);
+  }
+
+  /**
+   * 进入新对象或被调方的值先放入语句级临时，构造或调用时再移出（构造事务，core/02 §3.2 第 3 条）：
+   * 后续初始化式或实参提前返回时，已求出的值随语句出口析构一次，不泄漏
+   */
+  private held(code: string, span: SourceSpan): string {
+    const loc = this.tmp(`rt.tmp(${code}, ${this.site(span)})`);
+    return `rt.take(${loc}, ${this.site(span)})`;
   }
 
   /** 右值：位置当值用即复制（R0 §2） */
@@ -1067,14 +1118,17 @@ export class JsGen {
 
   /** 实参：own 移出；mut 与只读传位置（右值放入临时）（R0 §3） */
   private arg(a: { mode: "mut" | "own" | null; value: Expr }): string {
-    if (a.mode === "own") return this.gv(a.value.kind === "OwnExpr" ? a.value : { kind: "OwnExpr", inner: a.value, span: a.value.span });
+    if (a.mode === "own") {
+      const v = this.gv(a.value.kind === "OwnExpr" ? a.value : { kind: "OwnExpr", inner: a.value, span: a.value.span });
+      return this.held(v, a.value.span);
+    }
     return this.gplace(a.value);
   }
 
   /** 进入新对象的实参（变体载荷）：own 移出，否则复制 */
   private argOwned(a: { mode: "mut" | "own" | null; value: Expr }): string {
     if (a.mode === "own") return this.arg(a);
-    return this.gv(a.value);
+    return this.held(this.gv(a.value), a.value.span);
   }
 
   private construct(e: ConstructExpr): string {
@@ -1095,7 +1149,8 @@ export class JsGen {
         return this.tmp(`J.fillArr(rt, ${n}, ${co(v)}, ${st})`);
       }
       if (e.init.kind !== "PosInits") throw new Unsupported("数组构造的初始化项", e.span);
-      return this.tmp(`rt.arr([${e.init.items.map((x) => co(this.gv(x))).join(", ")}])`);
+      const items = e.init.items.map((x) => this.held(co(this.gv(x)), x.span));
+      return this.tmp(`rt.arr([${items.join(", ")}])`);
     }
     const path = h.type.path;
     if (path.length >= 2) {
@@ -1104,7 +1159,7 @@ export class JsGen {
       if (v === undefined || v.record === null) throw new Unsupported(`未知的记录变体 ${path.join(".")}`, e.span);
       if (e.init.kind !== "FieldInits") throw new Unsupported("记录变体须字段初始化", e.span);
       const vals = new Map<string, string>();
-      for (const f of e.init.items) vals.set(f.name, this.fieldValue(f.name, f.value, f.span));
+      for (const f of e.init.items) vals.set(f.name, this.held(this.fieldValue(f.name, f.value, f.span), f.span));
       const ps = v.record.map((n) => vals.get(n) ?? "undefined");
       return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(v.name)}, [${ps.join(", ")}])`);
     }
@@ -1118,12 +1173,12 @@ export class JsGen {
     const vals = new Map<string, string>();
     for (const f of e.init.items) {
       const fd = fields.find((x) => x.name === f.name);
-      vals.set(f.name, this.coerce(this.fieldValue(f.name, f.value, f.span), fd?.type ?? null, f.span));
+      vals.set(f.name, this.held(this.coerce(this.fieldValue(f.name, f.value, f.span), fd?.type ?? null, f.span), f.span));
     }
     for (const fd of fields) {
       if (vals.has(fd.name)) continue;
       if (fd.default === null) throw new Unsupported(`构造不完整：缺字段 ${fd.name}`, e.span);
-      vals.set(fd.name, this.coerce(this.gv(fd.default), fd.type, fd.span));
+      vals.set(fd.name, this.held(this.coerce(this.gv(fd.default), fd.type, fd.span), fd.span));
     }
     const init = fields.map((fd) => `${JSON.stringify(fd.name)}: ${vals.get(fd.name) ?? "undefined"}`).join(", ");
     return this.tmp(`rt.rec(${JSON.stringify(name)}, { ${init} }, ${st})`);
