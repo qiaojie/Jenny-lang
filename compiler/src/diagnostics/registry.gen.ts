@@ -174,7 +174,6 @@ export const PANIC_LEVELS: Readonly<Record<string, string>> = {
   CONTRACT_VIOLATION: "可恢复",
   OUT_OF_MEMORY: "致命",
   STACK_OVERFLOW: "致命",
-  REFCOUNT_SATURATED: "轻微",
   REFCOUNT_OVERFLOW: "可恢复",
   STACK_ALLOC_BAD_LENGTH: "可恢复",
   FAULT_DURING_TEARDOWN: "致命",

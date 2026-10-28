@@ -406,7 +406,7 @@ res catch err {
 
 - 隔离拆除展开故障纤程时，析构按 core/02 §3.2 的 LIFO 运行，与 `return` 路径逐字一致；
 - 析构可能看到修改到一半的对象：析构只做释放，不应依赖对象的不变式（同 Rust `Drop` 的约定）。这是对用户的说明，不是新的证明义务；
-- **拆除过程中的故障**（2026-10-26 全量推演 C-45）：原本属于可恢复级的故障升格为致命级 `FAULT_DURING_TEARDOWN`，终止进程，诊断中记录原故障名；自身已登记为致命级的故障（`OUT_OF_MEMORY`、`STACK_OVERFLOW`、`DOMAIN_SEALED_ACCESS`、`HANDLE_POOL_DESTROYING`）照报原名；轻微级故障（`REFCOUNT_SATURATED`、`HANDLE_DESTROY_WITH_LIVE_GUARD`）仍按轻微级只记录、继续执行。
+- **拆除过程中的故障**（2026-10-26 全量推演 C-45）：原本属于可恢复级的故障升格为致命级 `FAULT_DURING_TEARDOWN`，终止进程，诊断中记录原故障名；自身已登记为致命级的故障（`OUT_OF_MEMORY`、`STACK_OVERFLOW`、`DOMAIN_SEALED_ACCESS`、`HANDLE_POOL_DESTROYING`）照报原名；轻微级故障（如 `HANDLE_DESTROY_WITH_LIVE_GUARD`）仍按轻微级只记录、继续执行（`REFCOUNT_SATURATED` 已于 2026-10-28 退役，计数溢出 `REFCOUNT_OVERFLOW` 为可恢复级，在拆除中按本条升格）。
 - 覆写与白盒容器的元素析构，都按完整性公理（core/02 §3.2）先让位置腾空、再析构旧值，所以钩子中的故障只展开一个临时值，宿主始终完整（2026-10-26 全量推演 C-01）；
 - 析构钩子内发生故障（不在拆除过程中）：钩子帧与其他帧一样展开；该对象尚未析构的字段随后照常按合成析构第 2 阶段析构（core/02 §3.2），每个字段恰好一次（[17 号推演](../tests/17_fault_containment_dry_run.md) 17/D-3）。
 

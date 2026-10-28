@@ -180,7 +180,7 @@
 | `CONTRACT_VIOLATION` | 可恢复 | 现行 | surface/02 §2 | `requires`（无 `else`）/ `ensures` / `invariant` 违例（2026-10-26） |
 | `OUT_OF_MEMORY` | 致命 | 现行 | surface/03 §1.1、core/04 §7.5 | 堆、arena、帧栈分配失败（2026-10-26；致命为暂定） |
 | `STACK_OVERFLOW` | 致命 | 现行 | core/04 §7.5 | 调用栈溢出（2026-10-26；致命为暂定） |
-| `REFCOUNT_SATURATED` | 轻微 | 待重定 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 5 条 | `String` / `shared` 计数饱和后对象不再释放；`gc` 计数饱和后改由后备追踪回收（2026-10-26）【2026-10-28 由 `REFCOUNT_OVERFLOW` 取代：core/01、core/04 已于 B3 改写；next/02 §6.4、next/03 §2.2 的饱和条款随 B5、B6 改写后本名退役（M-V4-01）】 |
+| `REFCOUNT_SATURATED` | — | 退役 | — | 2026-10-28 由 `REFCOUNT_OVERFLOW` 取代（M-V4-01）：计数溢出撤回递增并报可恢复级故障，不再有饱和状态；core/01、core/04、next/02、next/03 已全部改写（落地批次 B3、B5、B6a） |
 | `REFCOUNT_OVERFLOW` | 可恢复 | 现行 | core/01 §3.2、core/04 §7.5；core/00 A16 | 强持有位置的计数递增将越过上限：撤回本次递增并报故障，新持有位置不产生，计数不回绕；`upgrade()` 溢出同样报本故障（M-V4-01；2026-10-28 B3 落地；`shared` 与 `gc` 的计数随 next/02、next/03 落地） |
 | `STACK_ALLOC_BAD_LENGTH` | 可恢复 | vnext | next/07 §2 第 4 条 | `new stack` 的 `n < 0` 或超过单次分配上限（2026-10-26） |
 | `FAULT_DURING_TEARDOWN` | 致命 | vnext | core/04 §7.6、next/02 §11.3 | 拆除过程中发生原本属于可恢复级的故障（如析构中整数溢出），诊断记录原故障名；自身为致命级的故障照报原名，轻微级仍只记录（2026-10-26；全量推演 C-45） |

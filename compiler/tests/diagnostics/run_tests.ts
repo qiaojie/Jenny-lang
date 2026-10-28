@@ -61,7 +61,7 @@ test("故障名级别（core/04 §7）：现行名均有级别，退役名为 �
   assert.equal(PANIC_LEVELS.RUNTIME_BORROW_VIOLATION, "可恢复");
   assert.equal(PANIC_LEVELS.INTEGER_OVERFLOW, "可恢复");
   assert.equal(PANIC_LEVELS.OUT_OF_MEMORY, "致命");
-  assert.equal(PANIC_LEVELS.REFCOUNT_SATURATED, "轻微"); // 随 B3 退役
+  assert.equal(PANIC_LEVELS.REFCOUNT_SATURATED, undefined); // 2026-10-28 B6a 退役（取代为 REFCOUNT_OVERFLOW）
   assert.equal(PANIC_LEVELS.REFCOUNT_OVERFLOW, "可恢复");
   assert.equal(PANIC_LEVELS.ARENA_STALE_ACCESS, undefined); // 2026-10-26 退役
   const bad = parseRegistry(readFileSync(join(root, REGISTRY_DOC_REL), "utf8").replace("| `RUNTIME_BORROW_VIOLATION` | 可恢复 |", "| `RUNTIME_BORROW_VIOLATION` | 严重 |"));
