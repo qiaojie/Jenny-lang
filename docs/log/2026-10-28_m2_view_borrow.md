@@ -52,3 +52,22 @@
 - **测试**：`tests/sema/view_tests.ts` 20 条（E9 口径改“50 + 20 + 20 通过”）；35 号 **A4-P1 / A4-N1 / A4-N2 / A6-P1 / A6-N1 / A6-N2 转 run 并全过**；附带 A4-N3 命中 E0207（留 gap，C3.5 转正）。
 - **验证**：`regress.ts` 16 / 16；E13 seed_10 20/20 退出码 0、**零诊断命中**（视图规则对真实代码零误报）；E14 run 17/17、gap 18（已命中 1、误报 0）；E16 无新误报。
 - **已知口径（日志登记）**：前向引用 / 递归调用按 `FlowContract` 保守并集（可能误拒，不拒漏报方向安全）；`pipe` 与闭包体内 return 的视图检查本片不做（Q4 口径同）；`heap fn` 捕获逃逸属 vNext（`heap fn` 类型 MVP 未定形）。
+
+## C3.3 视图冻结与同根预约（E0202 / E0106 / E0201）
+
+- **范围**：core/03 §3.2 冻结五条（`own` / `mut` / 重赋值 / 字段覆写 / 析构）、core/02 §4.1 宿主锁、§4.3 F8 窄化锁、§4.4 `for` 迭代冻结、§5 调用点同根借用冲突。`Live(v)` 词法区间 = 绑定作用域本身；出口时序天然满足（绑定先出域、源后析构）。
+- **实现**：
+  - **冻结是动态判定而非 σ 位**：`Binding` 增 `lockSrc`（宿主锁令牌集）；`frozenHit(b, path)` 扫描栈上全部绑定的 `origin ∪ lockSrc`，凡 `place:`/`local:` 令牌与写入位置同根（`local` 比声明序）且路径互为前缀即报 E0202。视图绑定天然经 `origin` 冻结其源——存活视图在栈上即冻结在。
+  - **令牌携带路径**：`placeRoot` 升级为 `place:p[:f1.f2]` / `local:x@seq[:f1.f2]`（下标折回根级，元素级精度归 R3）；`tokInfo` 解析四元组；`tokRootForm` 供去向合法性按根判定（`absorbDest` 的 `local` 寿命比较与 `checkRetView` / `impl.ret` 同步改造）。
+  - **借用绑定宿主锁**（`hostLockTokens`）：位置宿主记位置根；视图宿主并入其 Origin（`for x in v.as_slice()` 锁 v）；调用宿主再并 `mut self` 接收者根（`v.enumerate()` 锁 v）。`for` 元素（sel `elem`）与窄化绑定（sel `whole`）恒锁；模式载荷仅 `unique` 类锁（§4.1 表：平凡复制 / 共享 retain 不锁）；`consume` 绑定不加锁。
+  - **挂钩点**：`checkAssign`（`frozenPlace`）、`ownPlace`（冻结禁 own → E0202）、`checkArg` mut 分支、`checkReceiver` mut、`checkPipe` 首参 mut → `checkFrozen`。
+  - **窄化锁经脱糖合成**：`narrowHosts` 按 `!=`/`==` null + `&&`/`||`/`!` 极性规则分侧收集位置事实；`if` / `guard` / `while` 条件真侧（else 臂假侧）前置 `__narrow_N` 借用绑定（sel `whole`）——锁随绑定作用域生灭，续行 / 臂内天然生效。`&&` 假侧取交集、`||` 真侧取交集，均为欠近似（少锁不少报安全类诊断；登记为口径）。
+  - **同根预约三档**（`CallReserve` 链式作用域）：`mut`（mut 实参的全借用，挡一切）、`read`（接收者 / 只读实参占位，挡 mut / own）、`reservedMut`（接收者 mut **预订**——两阶段语义：挡 mut / own / 存活借用读，放行瞬时读）。`borrowRoots`：位置实参一根；只读实参为视图调用时并入接收者根（`v.as_str()` 借 v）。冲突按序判定：own 撞任何档 → E0201；mut 撞任何档 → E0106；read 撞全借用或**本层** reservedMut → E0106（嵌套调用内的瞬时读不撞外层预订，`v[i].add(v.len())` 合法）。
+- **摩擦点与修复**：
+  1. A3-N6 漏报：`rootPath` 不下钻 `index`——`v[i]` 返 null，预订落空。修复：`rootPath` 下钻 `field` / `index` / `unwrap`，下标折回当前路径根（与 `placeMutable` 对齐）；
+  2. A3-P2 误报：读接收者查冲突使 `v.len()` 瞬时读撞预订——引入 `reservedMut` 与 `mut` 分档后消除（预订挡存活借用，不挡瞬时读）；
+  3. `copyPlace` 按根归类把 `v[i]` 误报为“复制 v”——改按 `inferType` 位置类型归类（元素 Session → E0211 语义正确）；`borrow Session` 注解脱糖为 `unknown`，按 Q4 口径跳过移动归类（E16 四条 M5 误报清零，`unknownSites` 计数）；
+  4. E11 计数 28 → 29（E0202 入列）。
+- **测试**：`tests/sema/freeze_tests.ts` 22 条（E9 口径“50 + 20 + 20 + 22”）；35 号 **A3-P2 / A3-N3–N7 / A5-P1 / A5-N1 / A5-N2 共 9 条转 run 并全过**（run 17 → 26）。
+- **验证**：`regress.ts` 16 / 16；E14 run 26/26、gap 9（已命中 1 = A4-N3 待 C3.5，误报 0）；E13 seed_10 20/20；E16 误报 0；E15 审计 185 条（◐ 标记核销减 1）。
+- **已知口径**：`&&` 假侧 / `||` 真侧窄化取交集（欠近似）；`??` 续行、`match` 臂内条件窄化未建模；`pipe` 尾参不做模态与预约（沿用既有缺口）；`for own` 宿主消费绑定不加锁（宿主已 Moved）；`x.f[i]` 下标位置折回 `x.f` 路径级。

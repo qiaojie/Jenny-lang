@@ -33,9 +33,9 @@
 | E11 | 诊断格式 | `tests/diagnostics/run_tests.ts` | 注册表解析、计数快照、生成物一致、诊断输出 | 14 通过（计数快照随 next/08 增删码同步） |
 | E12 | 表面基线 | `tests/surface/run_tests.ts` | 表面统一迁移的语义基线与 ABI 字符串 | 24 通过 |
 | E13 | seed_10 | `src/jenny.ts check <file>`，`benchmarks/seed_10` 下全部 `.jn` / `.jni` | 端到端解析与 M1 语义 | 20 / 20 退出码 0 |
-| E14 | K0 公理语料 | `tools/k0_axiom_examples.ts` | [35 号](./35_k0_axiom_examples.md) | 71 条：run 11/11；gap 24（误报 0）；parse 36/36（2026-10-28 B6c 增 A10-N2） |
-| E15 | 规范审计 | `tools/spec_audit.ts` | 关键字、旧拼写、未决项登记等（D1–D5） | 退出码 0；181 条（D1 8、D2 0、D3 3、D3f 24、D4 68、D5 78），均为既有条目，只看增量 |
-| E16 | 规范语料 | `tools/spec_corpus.ts --strict` | `compiler/tests/spec_corpus/`：按诊断码组织的正反例，next/08 全部现行 / vnext 码各至少一条反例与一条近邻正例（[计划](../../../plan/spec_corpus_plan.md)） | 214 条：run 49/49；gap 163（误报 0）；known 2；覆盖 96 / 96 码（`E0706` 反例豁免，F9）（2026-10-28 建立） |
+| E14 | K0 公理语料 | `tools/k0_axiom_examples.ts` | [35 号](./35_k0_axiom_examples.md) | 71 条：run 26/26；gap 9（待组件 8，已命中 1，误报 0）；parse 36/36（2026-10-28 C3.3 增 A3-P2 / A3-N3–N7 / A5 共 9 条） |
+| E15 | 规范审计 | `tools/spec_audit.ts` | 关键字、旧拼写、未决项登记等（D1–D5） | 退出码 0；185 条（D1 8、D2 0、D3 7、D3f 24、D4 68、D5 78），均为既有条目，只看增量 |
+| E16 | 规范语料 | `tools/spec_corpus.ts --strict` | `compiler/tests/spec_corpus/`：按诊断码组织的正反例，next/08 全部现行 / vnext 码各至少一条反例与一条近邻正例（[计划](../../../plan/spec_corpus_plan.md)） | 214 条：run 49/49；gap 163（待实现 149，已命中 14，误报 0）；known 2；覆盖 96 / 96 码（`E0706` 反例豁免，F9）（2026-10-28 建立） |
 
 ## 2. 规范位置反查
 
