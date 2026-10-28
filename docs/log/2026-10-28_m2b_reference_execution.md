@@ -40,3 +40,11 @@
   - **测试代码 4 个**：`m1_gate.ts` 中 `assert.deepEqual(failures, [])` 的断言签名把数组窄化为 `never[]`，后续循环复用同一数组——拆为 `runFailures`；`type_tests.ts` 访问函数体 `.stmts` 前补 `kind === "block"` 判断。
   - **解析器 1 个**：标签后既非 `for` 也非 `while` 的分支缺 `return`（`p.error` 返回 `never`，但需显式 `return` 才被 TS 识别）。
 - **回测**：新增 E19 类型检查（0 错误）；E16 218 条，run 93/93；`regress.ts` 19/19。
+
+## 改用 nvm 管理 Node（2026-10-28）
+
+- 用户：“我在系统了安装了nvm，你可以用它来装最新的node和npm”。nvm 0.40.8。
+- **最新版 v26.13.0**：安装包可下载，但官方 `https://nodejs.org/dist/v26.13.0/SHASUMS256.txt` 返回 404，nvm 拿不到校验值报“版本不存在”。未跳过校验强装，清除了缓存。
+- **v26.12.1**：校验通过、已安装，但运行时缺系统库 `libatomic.so.1`（`ldd` 仅缺这一项）。补库需 `sudo apt install libatomic1`，属系统级改动，未自行执行，留待用户决定。
+- **v24.22.1（Krypton LTS）**：无缺失依赖，自带 npm 11.19.1，设为 nvm 默认。`npm ci` 按 lockfile 安装成功、lockfile 无变化（下载 npm 发布包的临时做法不再需要）；`npm run typecheck` 0 错误；`regress.ts` 19/19。
+- 非交互 shell 不自动加载 nvm，命令前须 `source ~/.nvm/nvm.sh`；MEMORY 环境一节已改写。
