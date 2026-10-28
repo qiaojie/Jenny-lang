@@ -188,6 +188,9 @@ interface Eval {
 
 const BAD = new Set(["violation", "leak"]);
 
+/** 参考执行累计步数（计划 §7 指标 3：与 MVP 准出的 48,679 步门禁对照） */
+let totalSteps = 0;
+
 function evaluate(u: Unit): Eval {
   const { verdict, codes, asts } = checkerVerdict(u);
   if (verdict !== "accepted" && verdict !== "rejected") return { verdict: "skip", memoryReject: false, memCodes: [], bad: null };
@@ -200,18 +203,22 @@ function evaluate(u: Unit): Eval {
     return { verdict: "skip", memoryReject, memCodes, bad: null };
   }
   const d = collectDecls(asts);
+  const done = (bad: TestOutcome | null): Eval => {
+    totalSteps += ld.rt.stepCount;
+    return { verdict, memoryReject, memCodes, bad };
+  };
   for (const decl of d.fns.values()) {
     for (let k = 0; k < VARIANTS; k++) {
       const o = drive(ld, decl, d, k);
-      if (BAD.has(o.kind)) return { verdict, memoryReject, memCodes, bad: o };
+      if (BAD.has(o.kind)) return done(o);
       if (o.kind === "unrunnable") break;
     }
   }
   for (const t of ld.tests) {
     const o = runOne(ld, t.name, t.fn);
-    if (BAD.has(o.kind)) return { verdict, memoryReject, memCodes, bad: o };
+    if (BAD.has(o.kind)) return done(o);
   }
-  return { verdict, memoryReject, memCodes, bad: null };
+  return done(null);
 }
 
 function withMain(u: Unit, mainName: string, text: string): Unit {
@@ -272,6 +279,9 @@ function main(argv: readonly string[]): number {
 
   const stat = { mutants: 0, skipped: 0, accepted: 0, acceptedClean: 0, rejected: 0, rejectedBad: 0, memRejected: 0, memRejectedClean: 0, nonMemReject: 0 };
   const defects: { desc: string; unit: string; detail: string; src: string }[] = [];
+  /** 疑似误拒样本（内存规则拒绝且各组输入均无违例），供人工复核 */
+  const samples: { desc: string; unit: string; codes: string; src: string }[] = [];
+  const sampleN = arg(argv, "--sample", 0);
   const opCount = new Map<string, number>();
   /** 按拒绝码：[拒绝数, 其中有违例数]（一个变异体可计入多个码） */
   const byCode = new Map<string, [number, number]>();
@@ -310,7 +320,10 @@ function main(argv: readonly string[]): number {
     } else {
       stat.rejected += 1;
       if (ev.bad !== null) stat.rejectedBad += 1;
-      else if (ev.memoryReject) stat.memRejectedClean += 1;
+      else if (ev.memoryReject) {
+        stat.memRejectedClean += 1;
+        if (samples.length < sampleN && rng() < 0.05) samples.push({ desc, unit: sd.unit.id, codes: ev.memCodes.join(","), src: text });
+      }
       else stat.nonMemReject += 1;
       if (ev.memoryReject) stat.memRejected += 1;
       for (const c of ev.memCodes) {
@@ -332,16 +345,19 @@ function main(argv: readonly string[]): number {
       writeFileSync(join(outDir, `defect_${i + 1}.jn`), `// 种子 ${d.unit}；变异「${d.desc}」\n// ${d.detail}\n${d.src}`);
     }
   });
+  for (const [i, sm] of samples.entries()) {
+    console.log(`◇ 疑似误拒样本 #${i + 1}：种子 ${sm.unit}，变异「${sm.desc}」，拒绝码 ${sm.codes}\n${sm.src}\n`);
+  }
+  const codes = [...byCode.entries()].sort((a, b) => b[1][0] - a[1][0]);
+  console.log(`按内存规则拒绝码（拒绝数 / 其中参考执行有违例）：${codes.map(([c, [n, b]]) => `${c} ${n}/${b}`).join("、")}。`);
   const ops = [...opCount.entries()].map(([k, v]) => `${k} ${v}`).join("、");
   const rate = stat.memRejected > 0 ? ((100 * stat.memRejectedClean) / stat.memRejected).toFixed(1) : "-";
-  console.log(`种子 ${seeds.length}；变异体 ${stat.mutants}（跳过 ${stat.skipped}；算子：${ops}）。`);
+  console.log(`种子 ${seeds.length}；变异体 ${stat.mutants}（跳过 ${stat.skipped}；算子：${ops}）；参考执行累计 ${totalSteps} 步。`);
   console.log(
     `差分：接受 ${stat.accepted}（干净 ${stat.acceptedClean}，健全性缺陷 ${defects.length}）；` +
       `拒绝 ${stat.rejected}（违例 ${stat.rejectedBad}，内存规则拒绝且 ${VARIANTS} 组输入均无违例 ${stat.memRejectedClean}，非内存规则 ${stat.nonMemReject}）；` +
       `疑似误拒率 ${rate}%（${stat.memRejectedClean} / ${stat.memRejected}）。`,
   );
-  const codes = [...byCode.entries()].sort((a, b) => b[1][0] - a[1][0]);
-  console.log(`按内存规则拒绝码（拒绝数 / 其中参考执行有违例）：${codes.map(([c, [n, b]]) => `${c} ${n}/${b}`).join("、")}。`);
   return defects.length > 0 ? 1 : 0;
 }
 
