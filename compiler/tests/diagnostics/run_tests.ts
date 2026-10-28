@@ -42,16 +42,16 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：101 码（退役 3），12 别名，21 故障名（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW）", () => {
+test("统计：101 码（退役 3），13 别名，21 故障名（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役）", () => {
   assert.equal(reg.diagnostics.length, 101);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
-  assert.equal(reg.aliases.length, 12);
+  assert.equal(reg.aliases.length, 13);
   assert.equal(reg.panics.length, 21);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
   // K5 后落地批次新登记码的状态：随所属批次落地后由 已分配 改 现行 / vnext（docs/plan/k5_landing_batches_plan.md）
-  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "已分配", W0201: "已分配" };
+  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "已分配", E0712: "vnext" };
   for (const [c, st] of Object.entries(landing)) assert.equal(byCode.get(c), st, c);
-  for (const c of ["E0328", "E0335", "E0712"]) assert.equal(byCode.get(c), "待重定", c);
+  for (const c of ["E0328", "E0335"]) assert.equal(byCode.get(c), "待重定", c); // E0712 已于 B5 改名落地，见 landing 表
 });
 
 test("故障名级别（core/04 §7）：现行名均有级别，退役名为 —，非法级别被拒", () => {

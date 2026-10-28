@@ -575,7 +575,7 @@ async fn bad(n: i64?) -> void ! AnyError {
 }
 ```
 
-借用绑定 `x` 由帧内联宿主投影而来，按目标存储判定（M-AX-09：`E0712` 主体扩到一切地址引用，D-7）。期望 `E0712`（扩义后）。◐ 待登记（D-7）+ M6。
+借用绑定 `x` 由帧内联宿主投影而来，按目标存储判定（M-AX-09：`E0712_ADDRESS_REF_ACROSS_SUSPEND` 扩到一切地址引用，2026-10-28 next/02 §1.3 落地）。期望 `E0712`。◐ 待登记（D-7）+ M6。
 
 ```jenny k0 A7-P1 mode=parse expect=-
 async fn mutate(mut v: String) -> void ! AnyError {
@@ -615,7 +615,7 @@ fn read_id(h: handle Session) -> i64 ! HandleError {
 
 `handle Session` → 对象是共享边（句柄可复制），借用路径是共享路径；见证是表项读锁（句柄卡片第 6 行），持有者 `g` 位于栈上。期望零诊断；运行级断言：`g` 存活期间同一表项上的 `get_mut()` 得 `HandleError.Borrowed`，`g` 析构后计数归零。◐ 待 M5（K-4 + K-6）。
 
-```jenny k0 A9-N2 mode=parse expect=D-2
+```jenny k0 A9-N2 mode=parse expect=E0714
 static COUNTER: FiberLocal<i64> =
     FiberLocal.define(fn() -> i64 { return 0 })
 
@@ -629,7 +629,7 @@ fn bad() -> i64 {
 }
 ```
 
-同键 `read` 内 `write`，摘要可证冲突，按 E-3′ 编译期拒绝（A15）。期望 D-2（待登记）。◐ 待登记 + M6（K-7）。
+同键 `read` 内 `write`，摘要可证冲突，按 E-3′ 编译期拒绝（A15）。期望 `E0714`（next/02 §7.2，2026-10-28 落地）。◐ 待 M6（K-7）。
 
 ```jenny k0 A9-P2 mode=parse expect=-
 static A: FiberLocal<i64> =
@@ -922,7 +922,7 @@ fn start(pool: WorkPool) -> void ! TaskError {
 }
 ```
 
-33 号 S1：访问承载 `DomainBound(T)` 的 `FiberLocal<T>` 产生 `AccessDomainLocal`，`WorkStealing` 投递入口拦截（M-CD-01，D-9 变体）。期望 `E0704`。◐ 待登记（D-9）+ M6（K-7）。
+33 号 S1：访问承载 `DomainBound(T)` 的 `FiberLocal<T>` 产生 `AccessDomainLocal`，`WorkStealing` 投递入口拦截（M-CD-01，变体 `E0704_DOMAIN_LOCAL_SLOT_IN_WORK_STEALING`，next/02 §7.2）。期望 `E0704`。◐ 待登记（D-9）+ M6（K-7）。
 
 ```jenny k0 A14-P1 mode=parse expect=-
 struct Job { n: i64 }
@@ -977,7 +977,7 @@ fn start(pool: WorkPool) -> void ! TaskError {
 
 | 情形 | 语料 |
 | :--- | :--- |
-| 编译期可判即拒 | A11-N1、A15-N1（`E0322`）、A9-N2（D-2，同键重入可判） |
+| 编译期可判即拒 | A11-N1、A15-N1（`E0322`）、A9-N2（`E0714`，同键重入可判） |
 | 静态知识缺席才交给运行期 | A15-P1（`rcheck` 动态下标）、A9-N3（间接调用，入口检查） |
 | 运行期检出先于访问 | A11-P1（`ArenaError.Invalid`）、A11-N2（`HandleError.Invalid`）、A8-P2（`INDEX_OUT_OF_BOUNDS`） |
 
@@ -1052,14 +1052,14 @@ fn many(n: gc Node) -> void {
 | A4 | 2 | 3 | 4 | `E0207`；D-4（待登记） | ◐ 待 C3；`FlowImpl` 4 条待 K-1 | C3 + K-1（M2） |
 | A5 | 1 | 1 | 2 | `E0202` | ◐ 待 C3 | C3 |
 | A6 | 2 | 1 | 3 | `E0203`、`E0205`；D-1 | ◐ 待 C3；D-1 待登记 | C3 + K-2（M5） |
-| A7 | 3 | 1 | 2 | `E0712`；D-7 | ◐ 待 M6 | K-3（M6） |
+| A7 | 3 | 1 | 2 | `E0712`（按目标存储，B5 改名） | ◐ 待 M6 | K-3（M6） |
 | A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ◐ 待 C4 / C3 后端 | C4 BoundsProver + C3 后端 |
-| A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`；D-2；`RUNTIME_BORROW_VIOLATION` | ◐ 待 M5 / M6 | K-4、K-6（M5）；K-7（M6） |
+| A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`、`E0714`；`RUNTIME_BORROW_VIOLATION` | ◐ 待 M5 / M6 | K-4、K-6（M5）；K-7（M6） |
 | A10 | 3 | 1 | 1 | `E0335`（D-6 改名） | ◐ 待 M5 | C2（σ 析构点）；K-2、K-4、K-6（M5） |
 | A11 | 3 | 1 | 2 | `E0322`；`ArenaError.Invalid`；`HandleError.Invalid` | ◐ 待 M5 | K-4、K-6（M5） |
 | A12 | 3 | 1 | 2 | `E0327`、`E0224` | ◐ 待 M5 / M6 | K-2（M5）；K-3（M6） |
 | A13 | 3 | 1 | 1 + R13 | `E0222`；`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS` | ◐ 待 M6 / M5 | K-3（M6）；K-6（M5） |
-| A14 | 3 | 2 | 4 | `E0704`、`E0713`；D-9 | ◐ 待 M6 | K-7（M6） |
+| A14 | 3 | 2 | 4 | `E0704`（含域绑定槽变体）、`E0713` | ◐ 待 M6 | K-7（M6） |
 | A15 | 3 | 1 | 1 | `E0322`；`RUNTIME_BORROW_VIOLATION` 等 | ◐ 待 M5 | K-4、K-6（M5）；元规则由全部检查器分工体现 |
 | A16 | 3 | 1 | 1 | D-8（`REFCOUNT_OVERFLOW`） | ◐ 待 M5 | K-5、K-6（M5） |
 | Ω 层 | — | 不适用 | 不适用 | 元规则，由各码体现 | — | — |
@@ -1133,7 +1133,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A7-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A9-N1 | parse | E0215 | E0109 | 解析通过（门禁 E0109） |
 | A9-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
-| A9-N2 | parse | D-2 | - | 解析通过 |
+| A9-N2 | parse | E0714 | - | 解析通过 |
 | A9-P2 | parse | - | - | 解析通过 |
 | A9-N3 | parse | RUNTIME_BORROW_VIOLATION | E0109 | 解析通过（门禁 E0109） |
 | A9-N4 | parse | E0207 | E0109 | 解析通过（门禁 E0109） |
