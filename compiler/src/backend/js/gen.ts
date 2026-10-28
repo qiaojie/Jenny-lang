@@ -309,16 +309,7 @@ export class JsGen {
         ensures: contracts.filter((c) => c.kind === "EnsuresClause").map((c) => c.expr),
         olds: new Map(),
       };
-      const isHook = owner !== null && d.name === "drop";
-      d.params.forEach((p, i) => {
-        const js = this.bind(p.name);
-        // 钩子的 self 不拥有：析构由 jrt 的合成析构负责，避免钩子出口再析构一次
-        const owned = p.mode === "own" && !(isHook && p.isSelf);
-        // 只读标量形参按值复制并定型（TrivialCopy）；mut 形参保持位置引用，写入落到调用方
-        const s = p.mode === null && !p.isSelf ? this.scalarOf(p.type) : null;
-        const init = s !== null ? `rt.coerce(rt.use(a${i}, ${this.site(p.span)}), ${JSON.stringify(s)}, ${this.site(p.span)})` : `a${i}`;
-        this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${init}, ${s !== null || owned}, ${this.site(p.span)});`);
-      });
+      this.declParams(d.params, owner !== null && d.name === "drop");
       for (const c of contracts) {
         if (c.kind !== "RequiresClause") continue;
         const m = `$m${this.tmpN++}`;
@@ -353,6 +344,82 @@ export class JsGen {
     this.fn = null;
   }
 
+  /** 形参入槽（函数与闭包共用；R0 §3） */
+  private declParams(params: FnDecl["params"], isHook: boolean): void {
+    params.forEach((p, i) => {
+      const js = this.bind(p.name);
+      // 钩子的 self 不拥有：析构由 jrt 的合成析构负责，避免钩子出口再析构一次
+      const owned = p.mode === "own" && !(isHook && p.isSelf);
+      // 只读标量形参按值复制并定型（TrivialCopy）；mut 形参保持位置引用，写入落到调用方
+      const s = p.mode === null && !p.isSelf ? this.scalarOf(p.type) : null;
+      const init = s !== null ? `rt.coerce(rt.use(a${i}, ${this.site(p.span)}), ${JSON.stringify(s)}, ${this.site(p.span)})` : `a${i}`;
+      this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${init}, ${s !== null || owned}, ${this.site(p.span)});`);
+    });
+  }
+
+  /**
+   * 栈闭包 fn[caps](params) { … }（core/02 §4.6）：捕获在构造点求值——
+   * [x] / [mut x] 存 x 的位置引用；[copy k] 复制到所在作用域的拥有槽；[k = e] 借用 e（右值即语句级临时）。
+   * 闭包体只看得见捕获项（作用域链截断，E0212），生成的 JS 不经 JS 闭包偷用外层变量。
+   */
+  private closure(e: Extract<Expr, { kind: "ClosureExpr" }>): string {
+    const st = this.site(e.span);
+    const caps: { name: string; loc: string }[] = [];
+    for (const c of e.captures) {
+      if (c.mode === "own") throw new Unsupported("own 捕获（heap fn，vnext）", c.span);
+      let loc: string;
+      if (c.init !== null) {
+        if (c.mode === "copy") {
+          const cell = `$cap${this.tmpN++}`;
+          this.emit(`const ${cell} = rt.decl(${JSON.stringify(`<copy ${c.name}>`)}, ${this.gv(c.init)}, true, ${st});`);
+          loc = this.tmp(`rt.loc(${cell}, [], ${st})`);
+        } else {
+          loc = this.gplace(c.init);
+        }
+      } else {
+        const src = this.lookup(c.name);
+        if (src === null) throw new Unsupported(`捕获了未定义的绑定 ${c.name}`, c.span);
+        if (c.mode === "copy") {
+          const cell = `$cap${this.tmpN++}`;
+          this.emit(`const ${cell} = rt.decl(${JSON.stringify(`<copy ${c.name}>`)}, rt.use(rt.place(${src}, ${st}), ${st}), true, ${st});`);
+          loc = this.tmp(`rt.loc(${cell}, [], ${st})`);
+        } else {
+          loc = this.tmp(`rt.place(${src}, ${st})`);
+        }
+      }
+      caps.push({ name: c.name, loc });
+    }
+    const saved = { scopes: this.scopes.splice(0), loops: this.loops.splice(0), fn: this.fn };
+    const fjs = `$fn${this.tmpN++}`;
+    const args = e.params.map((_, i) => `a${i}`);
+    this.open(`const ${fjs} = (${args.join(", ")}) =>`);
+    const d0 = `$d${this.tmpN++}`;
+    this.emit(`const ${d0} = rt.depth;`);
+    this.emit(`rt.enter();`);
+    this.pushScope();
+    this.fn = { fallible: e.ret?.error != null, ret: e.ret, d0, ensures: [], olds: new Map() };
+    for (const c of caps) {
+      const js = this.bind(c.name);
+      this.emit(`const ${js} = rt.decl(${JSON.stringify(c.name)}, ${c.loc}, false, ${st});`);
+    }
+    this.declParams(e.params, false);
+    if (e.body.kind === "Block") {
+      // 闭包体的块尾值即返回值（`fn(x: i64) -> i64 { x + 1 }`）
+      const out = `$cr${this.tmpN++}`;
+      this.emit(`let ${out};`);
+      this.block(e.body, out);
+      this.emitReturnCode(e.body.tail !== null ? out : null, e.body.span);
+    } else {
+      this.emitReturn(e.body, e.body.span);
+    }
+    this.popScope();
+    this.close(";");
+    this.scopes.push(...saved.scopes);
+    this.loops.push(...saved.loops);
+    this.fn = saved.fn;
+    return fjs;
+  }
+
   /** ensures 中的 old(e)：入口处求值并复制（surface/02 §3，R0 G7） */
   private collectOlds(es: readonly Expr[]): void {
     const walk = (e: unknown): void => {
@@ -373,9 +440,16 @@ export class JsGen {
   private emitReturn(value: Expr | null, span: SourceSpan): void {
     const f = this.fn;
     if (f === null) throw new Error("gen：return 不在函数内");
+    this.emitReturnCode(value !== null ? this.retValue(value) : null, span);
+  }
+
+  /** 以已求值的值返回：定型、ensures、退出作用域、包装 Result */
+  private emitReturnCode(code: string | null, span: SourceSpan): void {
+    const f = this.fn;
+    if (f === null) throw new Error("gen：return 不在函数内");
     const st = this.site(span);
     let v = "undefined";
-    if (value !== null) v = this.tmp(this.coerce(this.retValue(value), f.ret?.type ?? null, span));
+    if (code !== null) v = this.tmp(this.coerce(code, f.ret?.type ?? null, span));
     if (f.ensures.length > 0) {
       this.emit(`rt.enter();`);
       this.pushScope();
@@ -879,7 +953,9 @@ export class JsGen {
       case "IdentExpr": {
         const c = this.lookup(e.name);
         if (c !== null) return { code: this.tmp(`rt.place(${c}, ${st})`), isPlace: true };
-        throw new Unsupported(`未定义的名字 ${e.name}（函数值见 R4）`, e.span);
+        const f = this.fns.get(e.name);
+        if (f !== undefined) return { code: f.js, isPlace: false };
+        throw new Unsupported(`未定义的名字 ${e.name}`, e.span);
       }
       case "SelfExpr": {
         const c = this.lookup("self");
@@ -970,6 +1046,8 @@ export class JsGen {
       }
       case "ConstructExpr":
         return { code: this.construct(e), isPlace: false };
+      case "ClosureExpr":
+        return { code: this.closure(e), isPlace: false };
       case "ArrayLitExpr":
       case "TupleExpr": {
         const items = e.items.map((x) => this.held(this.gv(x), x.span));
@@ -1098,7 +1176,8 @@ export class JsGen {
       }
     }
     if (c.kind === "FieldExpr") {
-      const recv = this.gp(c.target).code;
+      // 右值接收者是语句级临时（core/03 §3.4）：语句出口析构，其上的视图随之失效
+      const recv = this.gplace(c.target);
       const args = e.args.map((a) => this.arg(a));
       return this.tmp(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
     }
@@ -1113,7 +1192,10 @@ export class JsGen {
       if (f !== undefined) return this.tmp(`${f.js}(${args.join(", ")})`);
       return this.tmp(`rt.extern(${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
     }
-    throw new Unsupported("调用函数值（R4）", e.span);
+    // 经函数值调用：形参、闭包值、函数名之外的被调表达式
+    const fv = this.gp(c).code;
+    const args = e.args.map((a) => this.arg(a));
+    return this.tmp(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`);
   }
 
   /** 实参：own 移出；mut 与只读传位置（右值放入临时）（R0 §3） */

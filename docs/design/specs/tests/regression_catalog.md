@@ -41,6 +41,7 @@
 | E19 | 类型检查 | `node_modules/typescript/bin/tsc -p .`（`package.json` 脚本 `typecheck`） | `compiler/` 全部 TS 源码、测试与工具（`tsconfig.json` 排除两个已归档的一次性迁移脚本）；`erasableSyntaxOnly` 保证源码可被 Node 直接剥类型运行。依赖 `typescript` 5.9.2、`@types/node` 24.19.2（开发依赖，`package-lock.json` 锁定） | 0 错误（2026-10-28 建立） |
 | E20 | 参考执行 | `tests/runtime/exec_tests.ts` | M2b-1 Jenny 源码 → JS → `jrt` 端到端：JS 语义差异（BigInt 整数、结构体按值、`mut` 原地、求值次序、短路、错误值非异常）、控制流、模式、`T?`、契约、蓝图测试、已能检出的内存违例 | 19 通过（2026-10-28 R2 建立；同日 seed 修正时增 Result 模式用例） |
 | E21 | 参考执行·所有权 | `tests/runtime/ownership_tests.ts` | M2b-1 R3：35 号 A1、A2 的运行级断言（正例无违例无泄漏；反例 A1-N1 / N2 / N3、A2-N1 由参考执行独立检出内存后果）、A2-P3 构造事务、`for own`、`own self` 解壳、错误节点、`Vec<heap T>` 析构、钩子内 `drop self.f` | 14 通过（2026-10-28 R3 建立） |
+| E22 | 参考执行·视图与闭包 | `tests/runtime/view_tests.ts` | M2b-1 R4：规范语料 M2 反例（E0202-N3、E0203-N2 / N3、E0205-N1 / N2、E0207-N1 / N2 / N3、E0106 同根预订、借用绑定宿主覆写）配驱动后由参考执行独立报出内存后果；对应正例无违例；闭包三种捕获、函数值 | 17 通过（2026-10-28 R4 建立） |
 
 ## 2. 规范位置反查
 

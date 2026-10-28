@@ -638,12 +638,13 @@ export class Runtime {
   /** s.push_str(t)（surface/03 §4，R0 G2）：self 改指新缓冲区，原缓冲区释放一份持有 */
   pushStr(target: Loc, t: Value, site: string): void {
     const cur = this.lread(target, site);
-    const add = this.text(t, site);
     if (!isStr(cur)) throw new TypeConfusion(`jrt：push_str 期望 String @${site}`);
-    const next = this.string(this.liveText(cur.sb, site) + add, site);
+    // 最坏情况（R0 §11）：先换缓冲区并释放旧持有，再读实参——实参若是自身的视图即暴露 UAF
+    const oldText = this.liveText(cur.sb, site);
     const old = cur.sb;
-    cur.sb = next.sb;
     this.releaseStr(old, site);
+    const add = this.text(t, site);
+    cur.sb = this.string(oldText + add, site).sb;
   }
 
   // ---- Vec（surface/03 §2；R0 §6；最坏情况：每次 push 都重新分配） -------------
@@ -1327,6 +1328,13 @@ export class Runtime {
   /** 蓝图测试 assert（surface/02 §2 测试区补充规则）：为假即测试失败，不是故障 */
   assertTrue(v: Value, site: string): void {
     if (!this.truth(v, site)) throw new TestFail(`assert 失败 @${site}`);
+  }
+
+  /** 经函数值调用（栈闭包、函数名、fn 形参） */
+  callFn(f0: Value, args: readonly Value[], site: string): Value {
+    const f = this.val(f0, site);
+    if (typeof f !== "function") throw new TypeConfusion(`jrt：被调值不是函数，得到 ${describe(f)} @${site}`);
+    return (f as (...a: Value[]) => Value)(...args);
   }
 
   /** 外部函数桩（R0 §3 末行、G5）：校验实参可读，返回 void */

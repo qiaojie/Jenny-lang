@@ -102,6 +102,7 @@ const items: readonly [string, string, () => Run][] = [
   ["E19", "类型检查", typecheck],
   ["E20", "参考执行", () => simple(["tests/runtime/exec_tests.ts"])],
   ["E21", "参考执行·所有权", () => simple(["tests/runtime/ownership_tests.ts"])],
+  ["E22", "参考执行·视图与闭包", () => simple(["tests/runtime/view_tests.ts"])],
 ];
 
 // ---------------------------------------------------------------------------
