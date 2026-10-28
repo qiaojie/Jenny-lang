@@ -292,11 +292,19 @@ export function isView(
   }
 }
 
-/** 形参落点：仅“调用方位置”的 Place(p) 能流出函数（core/02 §2.6 落点表，MVP 同步函数） */
-export function placeCanEscape(model: DesugarResult, p: { readonly mode: ParamMode; readonly ty: CoreType | null }): boolean {
-  if (p.mode === "own") return false; // 被调方所有
-  if (p.mode === "mut") return true; // 原地借用
-  // 默认只读：UniqueMove / heap / 须保持地址的类型传地址；TrivialCopy 按值复制（落点被调方副本）
+/**
+ * 形参落点：仅“调用方位置”的 Place(p) 能流出函数（core/02 §2.6 落点表，MVP 同步函数）。
+ * 默认只读的 UniqueMove / SharedValue / heap 形参与泛型只读形参按地址传（调用方位置）；
+ * TrivialCopy 按值复制（被调方副本，core/03 §3.3 N1）；own 形参为被调方所有。
+ */
+export function placeCanEscape(
+  model: DesugarResult,
+  p: { readonly mode: ParamMode; readonly ty: CoreType | null },
+  typeParams: ReadonlySet<string> = new Set(),
+): boolean {
+  if (p.mode === "own") return false;
+  if (p.mode === "mut") return true;
+  if (p.ty !== null && p.ty.kind === "name" && typeParams.has(p.ty.name)) return true; // 泛型只读形参按地址
   return storageClass(model, p.ty) !== "trivial" || (p.ty !== null && peelNullable(p.ty).kind === "star");
 }
 

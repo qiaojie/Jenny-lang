@@ -346,30 +346,30 @@ fn bad(mut v: String) {
 
 依据：A4；core/03 §2、§3.3；Arena 卡片第 6 行、托管堆卡片第 2 行（扩展部分见第三批）。
 
-```jenny k0 A4-P1 mode=gap expect=-
+```jenny k0 A4-P1 mode=run expect=-
 fn head_of(s: str, n: i64) -> str ! StrError {
   return s.slice(0, n)?
 }
 ```
 
-单源直通：`Origin(返回值) = {s}`，`s` 是调用方提供的借用形参。期望零诊断。◐ 待 C3。（2026-10-28 M2 Q2：原写 `s.sub_view(0, n)`，surface/03 无此 API，改用 `s.slice`。）
+单源直通：`Origin(返回值) = {s}`，`s` 是调用方提供的借用形参。期望零诊断。✅ C3.2 已落地。（2026-10-28 M2 Q2：原写 `s.sub_view(0, n)`，surface/03 无此 API，改用 `s.slice`。）
 
-```jenny k0 A4-N1 mode=gap expect=E0207
+```jenny k0 A4-N1 mode=run expect=E0207
 fn bad() -> str {
   val local: String = String.from_str("x")
   return local.as_str()
 }
 ```
 
-返回视图的 `Origin` 落在本函数局部。期望 `E0207`。◐ 待 C3。
+返回视图的 `Origin` 落在本函数局部。期望 `E0207`。✅ C3.2 已落地。
 
-```jenny k0 A4-N2 mode=gap expect=E0207
+```jenny k0 A4-N2 mode=run expect=E0207
 fn first(own s: String) -> str {
   return s.as_str()
 }
 ```
 
-按值入帧的 `own` 形参不作返回视图源（D-1′、N1）。期望 `E0207`。◐ 待 C3。
+按值入帧的 `own` 形参不作返回视图源（D-1′、N1）。期望 `E0207`。✅ C3.2 已落地。
 
 以下四条属两层摘要（M-K1-06，K1 §5、§7），承担组件 K-1（M2 / C3 后续切片）。
 
@@ -423,15 +423,15 @@ pub fn pick(a: str, b: str) -> str {
 
 依据：A6；core/03 §3.1、§3.4、§3.5；core/02 §3.4；原生堆：独占卡片第 11 行（视图不驻堆，`E0203`）、第 13 行（`IsView` 类型禁 `drop` 钩子）；栈卡片第 11 行（视图受 A6 约束，栈闭包受 `E0205` 约束）。
 
-```jenny k0 A6-P1 mode=gap expect=-
+```jenny k0 A6-P1 mode=run expect=-
 fn make_inc() -> fn(i64) -> i64 {
   return fn(x: i64) -> i64 { x + 1 }
 }
 ```
 
-零捕获闭包在构造点直返（F5 豁免）。期望零诊断。◐ 待 C3。
+零捕获闭包在构造点直返（F5 豁免）。期望零诊断。✅ C3.2 已落地。
 
-```jenny k0 A6-N1 mode=gap expect=E0203
+```jenny k0 A6-N1 mode=run expect=E0203
 struct Header {
   name: str
 }
@@ -440,9 +440,9 @@ fn bad(s: str) -> heap Header {
 }
 ```
 
-视图类型驻留堆上，比其 `Origin` 长寿。期望 `E0203`。◐ 待 C3。
+视图类型驻留堆上，比其 `Origin` 长寿。期望 `E0203`。✅ C3.2 已落地。
 
-```jenny k0 A6-N2 mode=gap expect=E0205
+```jenny k0 A6-N2 mode=run expect=E0205
 fn keep(f: fn(i64) -> void) -> fn(i64) -> void {
   return f
 }
@@ -452,7 +452,7 @@ fn bad() -> fn(i64) -> void {
 }
 ```
 
-含借用捕获的栈闭包经被调方返回值逃逸（类型层保守：`fn(A) -> B` 一律 `IsView`；`fn` 形参只覆盖本次调用，`keep` 把它返回即越出承诺）。期望 `E0205`。◐ 待 C3。（2026-10-28 M2 Q2 / 语料 F1：原写 `keep` 空体，传入本身合法不构成反例，改为经返回值逃逸。）
+含借用捕获的栈闭包经被调方返回值逃逸（类型层保守：`fn(A) -> B` 一律 `IsView`；`fn` 形参只覆盖本次调用，`keep` 把它返回即越出承诺）。期望 `E0205`。✅ C3.2 已落地。（2026-10-28 M2 Q2 / 语料 F1：原写 `keep` 空体，传入本身合法不构成反例，改为经返回值逃逸。）
 
 ```jenny k0 A6-N3 mode=gap expect=E0226
 struct Header {
@@ -1129,16 +1129,16 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A3-P2 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
 | A3-N6 | gap | E0106 | - | ◐ 漏报（组件未实现） |
 | A3-N7 | gap | E0106 | - | ◐ 漏报（组件未实现） |
-| A4-P1 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
-| A4-N1 | gap | E0207 | - | ◐ 漏报（组件未实现） |
-| A4-N2 | gap | E0207 | - | ◐ 漏报（组件未实现） |
+| A4-P1 | run | - | - | ✅ 通过（C3.2） |
+| A4-N1 | run | E0207 | E0207 | ✅ 通过（C3.2） |
+| A4-N2 | run | E0207 | E0207 | ✅ 通过（C3.2） |
 | A4-P2 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
 | A4-N3 | gap | E0207 | - | ◐ 漏报（组件未实现） |
 | A4-P3 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
 | A4-N4 | gap | W0202 | - | ◐ 漏报（组件未实现） |
-| A6-P1 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
-| A6-N1 | gap | E0203 | - | ◐ 漏报（组件未实现） |
-| A6-N2 | gap | E0205 | - | ◐ 漏报（组件未实现） |
+| A6-P1 | run | - | - | ✅ 通过（C3.2） |
+| A6-N1 | run | E0203 | E0203 | ✅ 通过（C3.2） |
+| A6-N2 | run | E0205 | E0205 | ✅ 通过（C3.2） |
 | A6-N3 | gap | E0226 | - | ◐ 漏报（组件未实现） |
 | A3-N8 | parse | E0106 | E0109 | 解析通过（门禁 E0109） |
 | A3-N9 | parse | E0106 | E0109 | 解析通过（门禁 E0109） |
