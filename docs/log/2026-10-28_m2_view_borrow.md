@@ -71,3 +71,32 @@
 - **测试**：`tests/sema/freeze_tests.ts` 22 条（E9 口径“50 + 20 + 20 + 22”）；35 号 **A3-P2 / A3-N3–N7 / A5-P1 / A5-N1 / A5-N2 共 9 条转 run 并全过**（run 17 → 26）。
 - **验证**：`regress.ts` 16 / 16；E14 run 26/26、gap 9（已命中 1 = A4-N3 待 C3.5，误报 0）；E13 seed_10 20/20；E16 误报 0；E15 审计 185 条（◐ 标记核销减 1）。
 - **已知口径**：`&&` 假侧 / `||` 真侧窄化取交集（欠近似）；`??` 续行、`match` 臂内条件窄化未建模；`pipe` 尾参不做模态与预约（沿用既有缺口）；`for own` 宿主消费绑定不加锁（宿主已 Moved）；`x.f[i]` 下标位置折回 `x.f` 路径级。
+
+## C3.5 剩余诊断码 + K-1 两层摘要产物化（E0212 / E0216 / E0219–E0221 / E0225 / E0226 / W0202）
+
+- **范围**：闭包捕获边界（next/00 §6.1）、隐式存储解引用（core/02 §2.3）、drop 三则（core/02 §3.4）、copy 捕获（core/02 §4.6）、视图类型 drop 钩子（core/02 §3.4 第 9 条）；K-1 `FlowImpl` 产物序列化、契约自检与相邻构建差分（core/03 §3.6–§3.7、K1 §7 第 8 条）。
+- **实现**（`ownership_checker.ts`）：
+  - **E0212 闭包捕获边界**：`Checker.capture` 栈帧（`depth` / `allowed` / `reported`）；`rootPath` / `placeRoot` / `collectOrigin` 统一经 `captureGuard`——深度 > 0 时按名字层数查外层绑定，未列捕获即报 E0212（每闭包每名只报一次）；闭包体内层绑定遮蔽外层不报。
+  - **E0216 隐式解引用**：`checkArg` 对 `ro` / `mut` 形参加 `implicitStorageDeref`——实参类型剥 `?` 后为 `heap T`、形参类型为非 `heap`（且不未知、非 `T` 形参代换目标）即报；heap→heap、heap 接收者调方法（自动解引用属调用协议）合法。
+  - **drop 三则**：`checkFn` 检 `userDrop` 宿主 `isView` → E0226；drop 钩子体内 `ownPlace(self)` → E0219、整体覆写 `self` → E0219；`checkCallModes` 检出用户 `drop` 方法的直接调用 → E0220（`drop x` 语句走 AST `own{drop:true}`，不误伤）；`checkExpr` `own{drop:true}` 对 `TrivialCopy` / 视图 / `SharedValue` 报 E0221（`hasUnknown` 结构含 unknown 字段时按 Q4 免报，E0333-P1 级联消除）。
+  - **E0225 copy 捕获**：闭包捕获表 `copy` 项要求 `TrivialCopy | SharedValue`；视图与 Unique（`Vec` 等）均报 E0225。
+  - **契约注明（K1 §5.4）**：`viewOrigin` 改 `viewOriginTracked`（`{org, via}`），`callApply` 返回 `viaContract`；契约来源令牌入 `contractToks`，`absorbDest` / `checkBind` / `absorbAssign` / `checkRetView` 对含契约令牌的诊断追加“此处使用签名契约”。
+  - **`FlowImpl` 产物**：`OwnershipReport.flowImpls` 暴露，`checkModuleReport` 透传。
+  - **E0205 收紧**：`checkRetView` 对 `fn` 返回类型，非零捕获值（含 `fn` 形参）一律 E0205——`in:` 令牌承诺只覆盖本次调用，参数值本身不得当返回值（35 号 A6-N2 / E0205-N2）；零捕获字面量构造点豁免保留。
+- **`src/verify/flow_summary.ts`（新）**：`contractEdges`（签名契约边集）、`implWithinContract`（实现 ⊆ 契约自检，发布校验）、`sigKey`（模式 + 类型形状规范化文本，作缓存依赖键）、`buildSummaries`（产物表 + 越界清单）、`serializeSummaries` / `parseSummaries`（JSON 产物往返）、`diffSummaries`（同函数边集扩大 → W0202；新增 / 收窄 / 不变不报）。
+- **摩擦点与修复**：
+  1. `f(...)` 闭包值被调 `inferType` 推不出返回类型 → `callSig` 补 `closure` 形参 fallback（A4-N3 漏报根因）；
+  2. E0333-P1 级联误报：`Doc` 含 `BumpArena<'a>`（M5 未脱糖）字段判 `NeedsDrop` → `drop d` 误报 E0221；修 `types.ts` 增 `hasUnknown` 结构扫描，E0221 按其门控（Q4 口径）；
+  3. E0205-N2 漏报：`return f`（fn 形参）原走 `in:` 令牌合法路径 → 按 §1.1(b) 收紧见上；
+  4. B1 旧用例 `fn() { take(own p) }` 隐式捕获撞上 E0212 → 改 `fn[p]` 显式借用捕获保岛语义；
+  5. `both(mut v, mut v)` 同调用双 mut 同根、match payload `fill(mut payload)`、`b.merge(own b)` own 撞 reservedMut 均由 C3.3 预约机制自然命中（E0106 / E0201）；
+  6. E11 计数 29 → 37（新增 7 码 + W0202 入列）。
+- **测试**：`tests/sema/flow_summary_tests.ts` 25 条（产物序列化 / 依赖键 / implWithinContract / A4-P3→A4-N4 差分 W0202 / 契约注明 / 新码正反例）；E9 口径“50 + 20 + 20 + 22 + 25”。
+- **语料**：spec_corpus M2 里程碑 40 条 `gap→run`（41 条中除构建级 `W0202-N1`，由 flow_summary_tests T3 / m2_gate 承接）；35 号 A4-P2 / A4-N3 / A6-N3 转 run，A4-P3 / A4-N4 保 gap 但注明构建级承接；E14 run 29/29、gap 6。
+- **验证**：`regress.ts` 17 / 17（新增 E17 = m2_gate）；E16 run 89/89、误报 0；E13 seed_10 20/20、`unknownSites` 合计 17。
+
+## C3.6 M2 准出
+
+- **门禁**：`tests/sema/m2_gate.ts`（照 `m1_gate.ts`）——14 个 M2 准出码各一条反例命中 + 近邻正例不误报（与 spec_corpus M2 用例同构）；W0202 构建级差分正反（扩大命中、收窄 / 不变 / 新增不报）；契约注明断言；A4-P2 直接调用零诊断；`unknownSites` 计数器在数。5/5 通过，回测清单 E17。
+- **准出核对**：规范语料 M2 里程碑 41 条 → 40 条 run 全过 + 1 条构建级承接；35 号 M2/C3、M2/K-1 条目全部落地（run 29/29 + A4-P3/N4 构建级）；core/02 §5、core/03 §4 规范例覆盖见测试文件；seed_10 零新诊断、`unknownSites` 17（准出报告公开）。
+- **报告**：`docs/tests/2026-10-28_m2_exit_report.md`。
