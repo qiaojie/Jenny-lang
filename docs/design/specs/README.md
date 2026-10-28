@@ -22,15 +22,16 @@
 
 修改必须伴随纸面推演复审 + 编译器正反例测试。
 
-> **内存模型公理层**（2026-10-28 落地批次 B1 写入 core/00）：基本概念与根公理、工作公理 `A1`–`A16`、规则归属见 [core/00](./core/00_memory_model.md) §10–§12，存储类别卡片见附录 C，K5 联合接口表见附录 D；公理层优先于专卷（core/00 §9.3）。其余拟议修改按[落地批次计划](../../plan/k5_landing_batches_plan.md) B2–B7 写入各卷，落地前现行规范卷仍是实现依据。论证记录见 [`docs/design/memory/`](../memory/README.md)。
+> **内存模型公理层**（2026-10-28 落地批次 B1）：基本概念与根公理、工作公理 `A1`–`A16`、规则归属、联合接口表见 [core/00](./core/00_memory_model.md) §10–§12 与附录 D，各类存储的定义语义（存储类别卡片）见 [core/05](./core/05_storage_classes.md)；公理层优先于专卷（core/00 §9.3）。其余拟议修改按[落地批次计划](../../plan/k5_landing_batches_plan.md) B2–B7 写入各卷，落地前现行规范卷仍是实现依据。论证记录见 [`docs/design/memory/`](../memory/README.md)。
 
 | 卷 | 内容 | 成熟度 |
 | :--- | :--- | :--- |
-| [core/00 内存模型](./core/00_memory_model.md) | 总纲与公理层：存储类别、统一生命周期、跨域引用矩阵、静 / 动态借用轨道、线程共享；根公理、工作公理 `A1`–`A16`、规则归属；附录 C 存储类别卡片、附录 D 联合接口表 | 现行 |
+| [core/00 内存模型](./core/00_memory_model.md) | 总纲与公理层：存储类别、统一生命周期、跨域引用矩阵、静 / 动态借用轨道、线程共享；根公理、工作公理 `A1`–`A16`、规则归属；附录 D 联合接口表 | 现行 |
 | [core/01 类型](./core/01_types.md) | 标量、序列三级、字符串三态、struct / enum / `T?` / 元组、字面量定型 | 现行 |
 | [core/02 所有权与借用](./core/02_ownership_and_borrowing.md) | 参数三态、σ 状态机、RAII、位置级立法、借用绑定演算、`drop x` | 现行 |
 | [core/03 视图与溯源](./core/03_views_and_origin.md) | `IsView`、Origin 演算、五条封锁公理 | 现行 |
 | [core/04 错误与 effect](./core/04_errors_and_effects.md) | 三层错误截断、平凡值载荷、parent 链、effect 推导 + 边界授予、`uncheck` 围栏 | 现行 |
+| [core/05 存储类别](./core/05_storage_classes.md) | 九类存储与两类槽的定义语义：每类一张 17 行卡片（所有者、逻辑死亡、回收、存活见证、静态消除条件、承载限制、出口、根公理守恒证明）；F-4 白盒写原语 | 现行 |
 
 ### surface/ —— L1 语义表面层
 
