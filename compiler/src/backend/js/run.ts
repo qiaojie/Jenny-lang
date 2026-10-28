@@ -29,6 +29,7 @@ export class Unrunnable extends Error {}
 const J = {
   Fault,
   TestFail,
+  TypeConfusion,
   Unrunnable,
   typeName(v: Value): string {
     return v !== null && typeof v === "object" && "k" in v && v.k === "rec" ? v.t : "?";
@@ -163,8 +164,14 @@ export function collectDecls(asts: readonly ModuleFile[]): Decls {
 
 const DS = "<自动驱动>";
 
-/** 按类型构造一个实参值（R5 默认取值；路径变化留给 R6） */
-export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0): Value {
+/** 取值组数（R6 多组输入）：组 0 为 R5 默认值 */
+export const VARIANTS = 4;
+
+/**
+ * 按类型构造一个实参值。组号改变取值以覆盖不同路径（R6）：
+ * 整数 1 / 0 / 2 / -1（无符号取 3）、序列长度 2 / 0 / 3 / 1、组 1 的可空取 null、布尔交替、枚举按组轮换变体
+ */
+export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0, variant = 0): Value {
   if (t === null) throw new NoDriver("形参无类型");
   if (depth > 6) throw new NoDriver("类型嵌套过深（可能递归）");
   switch (t.kind) {
@@ -172,56 +179,62 @@ export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0
       if (t.path.length !== 1) throw new NoDriver(`路径类型 ${t.path.join(".")}`);
       const n = t.path[0] ?? "";
       const args = t.segArgs[t.segArgs.length - 1] ?? [];
-      if (INT_NAMES.has(n)) return rt.int(1n, n as never);
-      if (n === "f32" || n === "f64") return 1;
-      if (n === "bool") return true;
+      const k = variant % VARIANTS;
+      if (INT_NAMES.has(n)) {
+        const v = [1n, 0n, 2n, n.startsWith("u") ? 3n : -1n][k] ?? 1n;
+        return rt.int(v, n as never);
+      }
+      if (n === "f32" || n === "f64") return [1, 0, 2, -1][k] ?? 1;
+      if (n === "bool") return k % 2 === 0;
       if (n === "char") return rt.char("a");
-      if (n === "String") return rt.string("s", DS);
+      if (n === "String") return rt.string(["s", "", "abc", "s"][k] ?? "s", DS);
       if (n === "str" || n === "literal") return rt.literal("s");
       if (n === "Vec") {
         // 两个元素：驱动的整数默认取 1，下标 1 落在界内
         const v = rt.vec("?", DS);
-        for (let i = 0; i < 2; i++) rt.push(v, sampleValue(rt, args[0] ?? null, d, depth + 1), DS);
+        const len = [2, 0, 3, 1][variant % VARIANTS] ?? 2;
+        for (let i = 0; i < len; i++) rt.push(v, sampleValue(rt, args[0] ?? null, d, depth + 1, variant), DS);
         return v;
       }
       const st = d.structs.get(n);
       if (st !== undefined) {
         if (st.typeParams.length > 0) throw new NoDriver(`泛型结构体 ${n}`);
         const f: Record<string, Value> = {};
-        for (const m of st.members) if (m.kind === "FieldDecl") f[m.name] = sampleValue(rt, m.type, d, depth + 1);
+        for (const m of st.members) if (m.kind === "FieldDecl") f[m.name] = sampleValue(rt, m.type, d, depth + 1, variant);
         return rt.rec(n, f, DS);
       }
       const en = d.enums.get(n);
       if (en !== undefined) {
-        const v = en.variants[0];
+        const v = en.variants[variant % en.variants.length];
         if (v === undefined) throw new NoDriver(`空枚举 ${n}`);
         const ps = v.tuplePayload ?? v.recordPayload?.map((f) => f.type) ?? [];
-        return rt.enumv(n, v.name, ps.map((p) => sampleValue(rt, p, d, depth + 1)));
+        return rt.enumv(n, v.name, ps.map((p) => sampleValue(rt, p, d, depth + 1, variant)));
       }
       throw new NoDriver(`未知类型 ${n}`);
     }
     case "TypeNullable":
-      return sampleValue(rt, t.inner, d, depth + 1);
+      return variant % VARIANTS === 1 ? null : sampleValue(rt, t.inner, d, depth + 1, variant);
     case "TypeRef":
       if (t.ctor !== "heap") throw new NoDriver(`${t.ctor} 类型（vnext）`);
-      return rt.box("?", sampleValue(rt, t.inner, d, depth + 1), DS);
+      return rt.box("?", sampleValue(rt, t.inner, d, depth + 1, variant), DS);
     case "TypeArray": {
       const n = Number(t.len);
-      return rt.arr(Array.from({ length: n }, () => sampleValue(rt, t.elem, d, depth + 1)));
+      return rt.arr(Array.from({ length: n }, () => sampleValue(rt, t.elem, d, depth + 1, variant)));
     }
     case "TypeSlice": {
       const v = rt.vec("?", DS);
-      for (let i = 0; i < 2; i++) rt.push(v, sampleValue(rt, t.elem, d, depth + 1), DS);
+      const len = [2, 0, 3, 1][variant % VARIANTS] ?? 2;
+      for (let i = 0; i < len; i++) rt.push(v, sampleValue(rt, t.elem, d, depth + 1, variant), DS);
       // 切片视图的底层 Vec 由驱动作用域持有，调用结束后析构
       rt.decl("<切片底层>", v, true, DS);
       return rt.asSlice(v, DS);
     }
     case "TypeTuple":
-      return rt.arr(t.items.map((x) => sampleValue(rt, x, d, depth + 1)));
+      return rt.arr(t.items.map((x) => sampleValue(rt, x, d, depth + 1, variant)));
     case "TypeFn": {
       const ret = t.ret.type;
       const isVoid = ret.kind === "TypeName" && ret.path.length === 1 && ret.path[0] === "void";
-      return (() => (isVoid ? undefined : sampleValue(rt, ret, d, depth + 1))) as unknown as Value;
+      return (() => (isVoid ? undefined : sampleValue(rt, ret, d, depth + 1, variant))) as unknown as Value;
     }
     default:
       throw new NoDriver(`类型 ${t.kind}`);
@@ -232,7 +245,7 @@ export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0
  * 自动驱动一个自由函数：own 形参直接传值；只读与 mut 形参由驱动持有、借出位置——
  * 调用返回后驱动作用域退出，与“调用方仍是所有者”的真实执行一致
  */
-export function drive(ld: Loaded, decl: FnDecl, d: Decls): TestOutcome {
+export function drive(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): TestOutcome {
   const f = ld.fns[decl.name];
   if (f === undefined) return { name: decl.name, kind: "unrunnable", detail: "未生成" };
   if (decl.typeParams.length > 0) return { name: decl.name, kind: "unrunnable", detail: "泛型函数" };
@@ -242,7 +255,7 @@ export function drive(ld: Loaded, decl: FnDecl, d: Decls): TestOutcome {
     let args: Value[];
     try {
       args = decl.params.map((p) => {
-        const v = sampleValue(rt, p.type, d);
+        const v = sampleValue(rt, p.type, d, 0, variant);
         if (p.mode === "own") return v;
         return rt.loc(rt.decl(`<驱动持有 ${p.name}>`, v, true, DS), [], DS);
       });

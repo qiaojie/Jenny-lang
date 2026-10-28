@@ -328,7 +328,7 @@ export class JsGen {
       }
       this.collectOlds(this.fn.ensures);
       this.block(d.body, null);
-      this.emitReturn(null, d.body.span);
+      this.fallOffEnd(ret, d.body.span);
       this.popScope();
       this.close();
     } catch (e) {
@@ -342,6 +342,17 @@ export class JsGen {
       this.emit(`function ${info.js}() { throw new J.Unrunnable(${JSON.stringify(why)}); }`);
     }
     this.fn = null;
+  }
+
+  /**
+   * 函数体走到末尾：void 函数正常返回；非 void 函数没有返回值——规范未定此类静态规则
+   * （M2b-1 R6-F1），参考执行按类型混淆归 ill-typed，不计内存违例
+   */
+  private fallOffEnd(ret: ReturnSpec | null, span: SourceSpan): void {
+    const t = ret?.type ?? null;
+    const isVoid = t === null || (t.kind === "TypeName" && t.path.length === 1 && t.path[0] === "void");
+    if (isVoid) this.emitReturn(null, span);
+    else this.emit(`throw new J.TypeConfusion("jrt：非 void 函数没有返回值就走到末尾 @" + ${this.site(span)});`);
   }
 
   /** 形参入槽（函数与闭包共用；R0 §3） */

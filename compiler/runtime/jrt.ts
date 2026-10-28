@@ -394,6 +394,8 @@ export class Runtime {
   /** drop x：提前执行出口动作（core/02 §3.4 第 1 条） */
   dropCell(c: Cell, site: string): void {
     this.checkCell(c, site);
+    // 对 TrivialCopy 值或视图写 drop 没有效果（core/02 §3.4 第 6 条；静态为 E0221），绑定保持 Alive
+    if (this.storage(c.value) === "trivial" && !isLoc(c.value)) return;
     if (c.owned) this.dropValue(c.value, site);
     c.state = "moved";
     c.gen++;

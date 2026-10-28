@@ -1,0 +1,348 @@
+// ============================================================================
+// fuzz —— M2b-1 差分模糊（R6），只读
+//
+// 依据：docs/plan/m2b_reference_execution_plan.md §3.2、§4 第 3 条。以规范语料、35 号、
+// seed_10 中可执行的 .jn 为种子，在 AST 上做针对内存模型的变异（打印后重新解析，保证可解析），
+// 每个变异体同时交给现行检查器与参考执行（每个自由函数跑 VARIANTS 组输入，另跑蓝图测试），按差分矩阵归类：
+//   接受 ∧ 违例 / 泄漏   健全性缺陷：逐条删语句最小化后输出
+//   拒绝（内存规则）∧ 各组输入均无违例   疑似误拒（计入误拒率）
+// 伪随机固定种子，结果可复现。
+//
+// 运行：node tools/fuzz.ts [--n 变异体数] [--seed 种子] [--show 条数]
+// 退出码：健全性缺陷非 0 即为 1。
+// ============================================================================
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { checkerVerdict, corpus35, MEMORY_CODES, seed10, specCorpus, type Unit } from "../src/backend/js/corpus.ts";
+import { collectDecls, drive, load, parseSource, runOne, type TestOutcome, VARIANTS } from "../src/backend/js/run.ts";
+import { printModule } from "../src/frontend/ast_printer.ts";
+import type { Block, Expr, FnDecl, ModuleFile, Stmt } from "../src/frontend/surface_ast.ts";
+
+// ---- 伪随机 ----------------------------------------------------------------------
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function pick<T>(rng: () => number, xs: readonly T[]): T | undefined {
+  return xs[Math.floor(rng() * xs.length)];
+}
+
+// ---- 变异（AST 上做；节点为只读类型，变异体是克隆，按可写对象改） --------------------
+
+type W = Record<string, unknown>;
+
+interface Sites {
+  readonly blocks: W[]; // Block（stmts 可改）
+  readonly args: W[]; // CallArg
+  readonly params: W[]; // 非 self 的 Param
+  readonly values: { holder: W; key: string }[]; // 值位置上的表达式（ValStmt.value、ReturnStmt.value）
+}
+
+function collect(ast: ModuleFile): Sites {
+  const s: Sites = { blocks: [], args: [], params: [], values: [] };
+  const fns: FnDecl[] = [];
+  for (const it of ast.items) {
+    if (it.kind === "FnDecl" && it.body !== null) fns.push(it);
+    if (it.kind === "ImplDecl") for (const m of it.members) if (m.kind === "FnDecl" && m.body !== null) fns.push(m);
+  }
+  const walk = (n: unknown): void => {
+    if (n === null || typeof n !== "object") return;
+    if (Array.isArray(n)) {
+      for (const x of n) walk(x);
+      return;
+    }
+    const w = n as W;
+    if (w.kind === "Block") s.blocks.push(w);
+    if (w.kind === "CallArg") s.args.push(w);
+    if ((w.kind === "ValStmt" || w.kind === "ReturnStmt") && w.value !== null && w.value !== undefined) s.values.push({ holder: w, key: "value" });
+    for (const [k, v] of Object.entries(w)) if (k !== "span") walk(v);
+  };
+  for (const f of fns) {
+    for (const p of f.params) if (!p.isSelf) s.params.push(p as unknown as W);
+    walk(f.body);
+  }
+  return s;
+}
+
+const MODES = [null, "own", "mut"] as const;
+
+function bindingNames(stmts: readonly Stmt[], upto: number): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < upto; i++) {
+    const st = stmts[i];
+    if (st?.kind === "ValStmt" && st.pattern.kind === "PatternBinding") out.push(st.pattern.name);
+    if (st?.kind === "VarStmt") out.push(st.name);
+  }
+  return out;
+}
+
+/** 在克隆上施加一次变异，返回描述；没有可变异位置时返回 null */
+function mutate(ast: ModuleFile, rng: () => number): string | null {
+  const s = collect(ast);
+  const ops: (() => string | null)[] = [
+    () => {
+      const a = pick(rng, s.args);
+      if (a === undefined) return null;
+      const next = pick(rng, MODES.filter((m) => m !== a.mode)) ?? null;
+      a.mode = next;
+      return `实参模态 → ${next ?? "只读"}`;
+    },
+    () => {
+      const v = pick(rng, s.values);
+      if (v === undefined) return null;
+      const e = v.holder[v.key] as Expr;
+      if (e.kind === "OwnExpr") {
+        v.holder[v.key] = e.inner;
+        return "去掉 own";
+      }
+      if (e.kind !== "IdentExpr" && e.kind !== "FieldExpr") return null;
+      v.holder[v.key] = { kind: "OwnExpr", inner: e, span: e.span };
+      return "加上 own";
+    },
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 2));
+      if (b === undefined) return null;
+      const st = b.stmts as Stmt[];
+      const i = Math.floor(rng() * (st.length - 1));
+      const [x, y] = [st[i], st[i + 1]];
+      if (x === undefined || y === undefined) return null;
+      st[i] = y;
+      st[i + 1] = x;
+      return "交换相邻语句";
+    },
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as Stmt[];
+      const i = Math.floor(rng() * st.length);
+      const x = st[i];
+      if (x === undefined || (x.kind !== "ExprStmt" && x.kind !== "AssignStmt")) return null;
+      st.splice(i + 1, 0, structuredClone(x));
+      return "复制语句";
+    },
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as Stmt[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const name = pick(rng, bindingNames(st, Math.min(at, st.length)));
+      if (name === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (span === undefined) return null;
+      st.splice(at, 0, { kind: "DropStmt", target: { kind: "IdentExpr", name, span }, span });
+      return `插入 drop ${name}`;
+    },
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as Stmt[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const name = pick(rng, bindingNames(st, Math.min(at, st.length)));
+      if (name === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (span === undefined) return null;
+      st.splice(at, 0, { kind: "ExprStmt", expr: { kind: "IdentExpr", name, span }, span });
+      return `插入使用 ${name}`;
+    },
+    () => {
+      const p = pick(rng, s.params);
+      if (p === undefined) return null;
+      const next = pick(rng, MODES.filter((m) => m !== p.mode)) ?? null;
+      p.mode = next;
+      return `形参模态 → ${next ?? "只读"}`;
+    },
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 2));
+      if (b === undefined) return null;
+      const st = b.stmts as Stmt[];
+      st.splice(Math.floor(rng() * st.length), 1);
+      return "删除语句";
+    },
+  ];
+  for (let tries = 0; tries < 8; tries++) {
+    const op = pick(rng, ops);
+    const d = op?.();
+    if (d !== null && d !== undefined) return d;
+  }
+  return null;
+}
+
+// ---- 评估 ------------------------------------------------------------------------
+
+interface Eval {
+  readonly verdict: "accepted" | "rejected" | "skip";
+  readonly memoryReject: boolean;
+  /** 内存规则拒绝码（短码，去重） */
+  readonly memCodes: readonly string[];
+  readonly bad: TestOutcome | null;
+}
+
+const BAD = new Set(["violation", "leak"]);
+
+function evaluate(u: Unit): Eval {
+  const { verdict, codes, asts } = checkerVerdict(u);
+  if (verdict !== "accepted" && verdict !== "rejected") return { verdict: "skip", memoryReject: false, memCodes: [], bad: null };
+  const memCodes = [...new Set(codes.map((c) => c.slice(0, 5)).filter((c) => MEMORY_CODES.has(c)))];
+  const memoryReject = memCodes.length > 0;
+  let ld;
+  try {
+    ld = load(asts.map((ast) => ({ file: ast.span.file, ast })), 50_000);
+  } catch {
+    return { verdict: "skip", memoryReject, memCodes, bad: null };
+  }
+  const d = collectDecls(asts);
+  for (const decl of d.fns.values()) {
+    for (let k = 0; k < VARIANTS; k++) {
+      const o = drive(ld, decl, d, k);
+      if (BAD.has(o.kind)) return { verdict, memoryReject, memCodes, bad: o };
+      if (o.kind === "unrunnable") break;
+    }
+  }
+  for (const t of ld.tests) {
+    const o = runOne(ld, t.name, t.fn);
+    if (BAD.has(o.kind)) return { verdict, memoryReject, memCodes, bad: o };
+  }
+  return { verdict, memoryReject, memCodes, bad: null };
+}
+
+function withMain(u: Unit, mainName: string, text: string): Unit {
+  return { ...u, files: u.files.map((f) => (f.name === mainName ? { name: f.name, text } : f)) };
+}
+
+/** 健全性缺陷最小化：逐条删语句，仍为“接受 ∧ 违例”即保留删除 */
+function minimize(u: Unit, mainName: string, ast: ModuleFile): string {
+  let cur = structuredClone(ast);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const blocks = collect(cur).blocks;
+    outer: for (let bi = 0; bi < blocks.length; bi++) {
+      const n = (blocks[bi]?.stmts as Stmt[] | undefined)?.length ?? 0;
+      for (let i = 0; i < n; i++) {
+        const trial = structuredClone(cur);
+        const tb = collect(trial).blocks[bi];
+        if (tb === undefined) continue;
+        (tb.stmts as Stmt[]).splice(i, 1);
+        const ev = evaluate(withMain(u, mainName, printModule(trial)));
+        if (ev.verdict === "accepted" && ev.bad !== null) {
+          cur = trial;
+          changed = true;
+          break outer;
+        }
+      }
+    }
+  }
+  return printModule(cur);
+}
+
+// ---- 主程序 ----------------------------------------------------------------------
+
+function arg(argv: readonly string[], name: string, dflt: number): number {
+  const i = argv.indexOf(name);
+  return i >= 0 ? Number(argv[i + 1] ?? dflt) : dflt;
+}
+
+function main(argv: readonly string[]): number {
+  const n = arg(argv, "--n", 500);
+  const seed = arg(argv, "--seed", 1);
+  const show = arg(argv, "--show", 5);
+  const rng = mulberry32(seed);
+
+  // 种子：可解析、非 vnext 的单元中的 .jn 文件
+  const seeds: { unit: Unit; main: string; ast: ModuleFile }[] = [];
+  for (const u of [...specCorpus(), ...corpus35(), ...seed10()]) {
+    const v = checkerVerdict(u);
+    if (v.verdict !== "accepted" && v.verdict !== "rejected") continue;
+    for (const f of u.files) {
+      if (!f.name.endsWith(".jn")) continue;
+      const p = parseSource(f.text, f.name);
+      const ast = p.inputs[0]?.ast;
+      if (ast !== undefined && p.parseErrors.length === 0) seeds.push({ unit: u, main: f.name, ast });
+    }
+  }
+
+  const stat = { mutants: 0, skipped: 0, accepted: 0, acceptedClean: 0, rejected: 0, rejectedBad: 0, memRejected: 0, memRejectedClean: 0, nonMemReject: 0 };
+  const defects: { desc: string; unit: string; detail: string; src: string }[] = [];
+  const opCount = new Map<string, number>();
+  /** 按拒绝码：[拒绝数, 其中有违例数]（一个变异体可计入多个码） */
+  const byCode = new Map<string, [number, number]>();
+  for (let i = 0; i < n; i++) {
+    const sd = seeds[Math.floor(rng() * seeds.length)];
+    if (sd === undefined) break;
+    const ast = structuredClone(sd.ast);
+    const desc = mutate(ast, rng);
+    if (desc === null) {
+      stat.skipped += 1;
+      continue;
+    }
+    const kind = desc.startsWith("插入") ? desc.replace(/ [A-Za-z_][A-Za-z0-9_]*$/, "") : desc;
+    opCount.set(kind, (opCount.get(kind) ?? 0) + 1);
+    let text: string;
+    try {
+      text = printModule(ast);
+    } catch {
+      stat.skipped += 1;
+      continue;
+    }
+    const mu = withMain(sd.unit, sd.main, text);
+    const ev = evaluate(mu);
+    if (ev.verdict === "skip") {
+      stat.skipped += 1;
+      continue;
+    }
+    stat.mutants += 1;
+    if (ev.verdict === "accepted") {
+      stat.accepted += 1;
+      if (ev.bad === null) stat.acceptedClean += 1;
+      else {
+        const minimized = minimize(mu, sd.main, parseSource(text, sd.main).inputs[0]?.ast ?? ast);
+        defects.push({ desc, unit: sd.unit.id, detail: ev.bad.detail, src: minimized });
+      }
+    } else {
+      stat.rejected += 1;
+      if (ev.bad !== null) stat.rejectedBad += 1;
+      else if (ev.memoryReject) stat.memRejectedClean += 1;
+      else stat.nonMemReject += 1;
+      if (ev.memoryReject) stat.memRejected += 1;
+      for (const c of ev.memCodes) {
+        const e = byCode.get(c) ?? [0, 0];
+        e[0] += 1;
+        if (ev.bad !== null) e[1] += 1;
+        byCode.set(c, e);
+      }
+    }
+  }
+
+  const outIdx = argv.indexOf("--out");
+  const outDir = outIdx >= 0 ? (argv[outIdx + 1] ?? null) : null;
+  defects.forEach((d, i) => {
+    console.log(`❌ 健全性缺陷 #${i + 1}：种子 ${d.unit}，变异「${d.desc}」：${d.detail}`);
+    if (i < show) console.log(`--- 最小化后 ---\n${d.src}\n`);
+    if (outDir !== null) {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(join(outDir, `defect_${i + 1}.jn`), `// 种子 ${d.unit}；变异「${d.desc}」\n// ${d.detail}\n${d.src}`);
+    }
+  });
+  const ops = [...opCount.entries()].map(([k, v]) => `${k} ${v}`).join("、");
+  const rate = stat.memRejected > 0 ? ((100 * stat.memRejectedClean) / stat.memRejected).toFixed(1) : "-";
+  console.log(`种子 ${seeds.length}；变异体 ${stat.mutants}（跳过 ${stat.skipped}；算子：${ops}）。`);
+  console.log(
+    `差分：接受 ${stat.accepted}（干净 ${stat.acceptedClean}，健全性缺陷 ${defects.length}）；` +
+      `拒绝 ${stat.rejected}（违例 ${stat.rejectedBad}，内存规则拒绝且 ${VARIANTS} 组输入均无违例 ${stat.memRejectedClean}，非内存规则 ${stat.nonMemReject}）；` +
+      `疑似误拒率 ${rate}%（${stat.memRejectedClean} / ${stat.memRejected}）。`,
+  );
+  const codes = [...byCode.entries()].sort((a, b) => b[1][0] - a[1][0]);
+  console.log(`按内存规则拒绝码（拒绝数 / 其中参考执行有违例）：${codes.map(([c, [n, b]]) => `${c} ${n}/${b}`).join("、")}。`);
+  return defects.length > 0 ? 1 : 0;
+}
+
+process.exit(main(process.argv.slice(2)));
