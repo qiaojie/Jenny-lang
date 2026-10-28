@@ -1,6 +1,6 @@
 # K5 跨机制接口联合核对计划
 
-> **状态**：计划（2026-10-28）。§8 第 1、2 条已裁定（§9），第 3、4 条待裁定；文档已建立：[K5 论证稿](../design/memory/draft/k5_joint_verification_draft.md)、[联合接口表](../design/memory/k5_interface_table.md)。
+> **状态**：计划（2026-10-28）。§8 四条均已裁定（§9）；主线核对完成（2026-10-28），结论“不通过（有条件）”，见论证稿 §7，待修正与用户复验；文档已建立：[K5 论证稿](../design/memory/draft/k5_joint_verification_draft.md)、[联合接口表](../design/memory/k5_interface_table.md)。
 > **前置**：公理层冻结（[K0 第 4 版](../design/memory/k0_memory_axioms.md)与[存储类别卡片](../design/memory/storage_class_cards.md)，C1–C4 于 2026-10-27 判通过）；C5 映射完成（2026-10-28，[C5 落地计划](./k0_c5_landing_plan.md) §12）。
 > **课题定义**：[问题拆解](./reverify_problem_breakdown.md) §K5 与附录 A.4、A.5.5、A.6、A.7、A.9。
 > **纪律**：K5 不新增语言机制、不另立规则、不代替各课题修缺陷（附录 A.4）。发现的问题按责任课题退回，因公理层已冻结，退回一律走提案流程（提案 → 推演 → 用户裁定），并先在[修改清单](./reverify_fix_change_ledger.md)登记。K5 通过之前不改规范卷与编译器源码。
@@ -128,4 +128,5 @@ K5 回答一个问题：K1–K4（连同其后的 K6、K7、H1、`FiberLocal` �
 | :--- | :--- |
 | §8 第 1 条 输入口径 | 采纳：不另写 K1–K4 终稿；K1–K7 的定稿条款逐节链接在 [K5 论证稿](../design/memory/draft/k5_joint_verification_draft.md) §1（输入快照基于 `43afbd2`） |
 | §8 第 2 条 文档位置 | 采纳并调整：论证与结论写在 `docs/design/memory/draft/k5_joint_verification_draft.md`（与 K1–K7 论证稿同处，不另建 36 号）；接口表在 `docs/design/memory/k5_interface_table.md`，现为草案，K5 通过后原地冻结。两份都在最终位置建立，事后不再搬迁 |
-| §8 第 3、4 条 | 待裁定 |
+| §8 第 3 条 未决条目 | 采纳（用户：“好的，按建议执行”）：在 K5 中逐条给结论，写在论证稿 §6，随 K5 结论一并裁定 |
+| §8 第 4 条 复验方式 | 采纳：主线执行，完成后由用户独立复验；J1–J13 出现 🔴 时再按需安排独立线 |
