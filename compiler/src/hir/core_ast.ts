@@ -16,6 +16,13 @@ export type CoreType =
   | { readonly kind: "slice"; readonly elem: CoreType }
   | { readonly kind: "array"; readonly elem: CoreType }
   | { readonly kind: "tuple"; readonly items: readonly CoreType[] }
+  // C3.1：栈闭包接口 fn(A) -> B（堆闭包经 TypeRef，deferred 仍归 unknown）
+  | {
+      readonly kind: "closure";
+      readonly params: readonly CoreType[];
+      readonly modes: readonly ParamMode[];
+      readonly ret: CoreType | null;
+    }
   | { readonly kind: "unknown" };
 
 export interface CoreArg {
@@ -27,10 +34,22 @@ export interface CoreArg {
 export type CoreExpr =
   | { readonly kind: "ident"; readonly name: string; readonly span: SourceSpan }
   | { readonly kind: "self"; readonly span: SourceSpan }
-  | { readonly kind: "literal"; readonly span: SourceSpan }
+  | { readonly kind: "literal"; readonly lit: "int" | "float" | "string" | "char" | "bool" | "null" | "other"; readonly span: SourceSpan }
   | { readonly kind: "own"; readonly inner: CoreExpr; readonly span: SourceSpan }
   | { readonly kind: "call"; readonly callee: CoreExpr; readonly args: readonly CoreArg[]; readonly span: SourceSpan }
-  | { readonly kind: "field"; readonly target: CoreExpr; readonly name: string; readonly span: SourceSpan }
+  | { readonly kind: "field"; readonly target: CoreExpr; readonly name: string; readonly optional: boolean; readonly span: SourceSpan }
+  | { readonly kind: "index"; readonly target: CoreExpr; readonly index: CoreExpr; readonly span: SourceSpan }
+  /** `expr?`：T!E / T? 解包为 T（PropagateExpr） */
+  | { readonly kind: "unwrap"; readonly inner: CoreExpr; readonly span: SourceSpan }
+  /** 栈闭包字面量 fn[...](...)：捕获表随节点携带（零捕获豁免在构造点判定） */
+  | {
+      readonly kind: "closure";
+      readonly captures: readonly CoreCapture[];
+      readonly params: readonly CoreParam[];
+      readonly ret: CoreType | null;
+      readonly body: readonly CoreStmt[];
+      readonly span: SourceSpan;
+    }
   | { readonly kind: "seq"; readonly exprs: readonly CoreExpr[]; readonly span: SourceSpan }
   | { readonly kind: "struct"; readonly typeName: string; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
   | { readonly kind: "alloc"; readonly typeName: string; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
@@ -47,6 +66,8 @@ export type CoreExpr =
       readonly cond: CoreExpr | null;
       readonly body: readonly CoreStmt[];
       readonly label: string | null;
+      /** `for` 的宿主容器表达式（迭代冻结的锚点，core/02 §4.4）；while 为 null */
+      readonly iter: CoreExpr | null;
       readonly span: SourceSpan;
     }
   | { readonly kind: "island"; readonly body: readonly CoreStmt[]; readonly span: SourceSpan }
@@ -67,7 +88,24 @@ export type CoreExpr =
       readonly args: readonly CoreArg[];
       readonly span: SourceSpan;
     }
-  | { readonly kind: "opaque"; readonly span: SourceSpan };
+  | { readonly kind: "opaque"; readonly path: readonly string[] | null; readonly span: SourceSpan };
+
+export interface CoreCapture {
+  readonly name: string;
+  readonly mode: "mut" | "own" | "copy" | null;
+  readonly init: CoreExpr | null;
+  readonly span: SourceSpan;
+}
+
+/** 借用/消费绑定的选择路径：从宿主类型下钻到被绑定部分（core/02 §4.1、§4.3） */
+export type BindSel =
+  | { readonly kind: "whole" }
+  | { readonly kind: "elem" }                                        // for 元素
+  | { readonly kind: "index" }                                       // for 下标（for i, x 的 i）
+  | { readonly kind: "variantIndex"; readonly variant: string; readonly index: number }
+  | { readonly kind: "variantField"; readonly variant: string; readonly field: string }
+  | { readonly kind: "tupleIndex"; readonly index: number }
+  | { readonly kind: "some" } | { readonly kind: "ok" } | { readonly kind: "err" };
 
 export type CoreStmt =
   | {
@@ -76,6 +114,16 @@ export type CoreStmt =
       readonly mutable: boolean;
       /** 模式上的 own（`val own x = ...`），与 init 里的 OwnExpr 一样是移交 */
       readonly consuming: boolean;
+      /**
+       * 借用绑定产生点标记（core/02 §4.3）："borrow" = 候选借用绑定
+       * （载荷是否真借用由类型判定），"consume" = 消费型模式 / for own 元素。
+       * 普通 val/var 为 null。
+       */
+      readonly borrow: "borrow" | "consume" | null;
+      /** 借用绑定的宿主表达式（scrutinee / 容器）；普通绑定为 null */
+      readonly host: CoreExpr | null;
+      /** 从宿主类型下钻到绑定类型的选择路径（普通绑定为 null） */
+      readonly sel: readonly BindSel[] | null;
       readonly ty: CoreType | null;
       readonly init: CoreExpr;
       readonly span: SourceSpan;
@@ -108,6 +156,7 @@ export interface CoreFn {
   readonly name: string;
   readonly owner: string | null;
   readonly isDrop: boolean;
+  readonly typeParams: readonly string[];
   readonly params: readonly CoreParam[];
   readonly ret: CoreType | null;
   readonly body: CoreStmt;
@@ -116,10 +165,26 @@ export interface CoreFn {
 
 export interface StructInfo {
   readonly name: string;
+  readonly typeParams: readonly string[];
   readonly fields: readonly { readonly name: string; readonly ty: CoreType }[];
 }
 
+export interface VariantInfo {
+  readonly name: string;
+  /** tuple 负载逐个类型；record 负载取字段类型；无负载为空表 */
+  readonly payload: readonly CoreType[];
+  /** record 负载的字段名（与 payload 等长对齐）；tuple / 无负载为 null */
+  readonly fieldNames: readonly string[] | null;
+}
+
+export interface EnumInfo {
+  readonly name: string;
+  readonly typeParams: readonly string[];
+  readonly variants: readonly VariantInfo[];
+}
+
 export interface FnSig {
+  readonly typeParams: readonly string[];
   readonly params: readonly {
     readonly name: string;
     readonly isSelf: boolean;
@@ -131,8 +196,8 @@ export interface FnSig {
 
 export interface DesugarResult {
   readonly structs: ReadonlyMap<string, StructInfo>;
-  /** enum / error 名 → 各变体的负载类型列表（tuple 负载多类型，record 负载取字段类型） */
-  readonly enums: ReadonlyMap<string, readonly (readonly CoreType[])[]>;
+  /** enum / error 名 → 变体表（名、负载类型、record 字段名） */
+  readonly enums: ReadonlyMap<string, EnumInfo>;
   readonly sigs: ReadonlyMap<string, FnSig>;
   readonly userDrop: ReadonlySet<string>;
   readonly fns: readonly CoreFn[];

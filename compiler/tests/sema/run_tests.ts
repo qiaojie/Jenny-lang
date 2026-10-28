@@ -1121,3 +1121,6 @@ test("seed_10 解析仍为零诊断，所有权检查不抛", () => {
 });
 
 console.log(`\n${passed} passed`);
+
+// C3.1 类型底座自检（inferType / isView / builtins / 借用绑定标记 / unknownSites）
+await import("./type_tests.ts");

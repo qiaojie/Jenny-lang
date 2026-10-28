@@ -1,0 +1,540 @@
+// ============================================================================
+// sema/type_tests —— C3.1 类型底座自检：
+//   inferType 表达式推导、isView / storageClass 谓词、selType 绑定下钻、
+//   builtins 签名表（模态 / 返回 / 视图来源与 surface/03 交叉核对）、
+//   借用绑定产生点（match / if is / guard is / for）、unknownSites 计数。
+// 运行：node tests/sema/type_tests.ts
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { lex } from "../../src/frontend/lexer.ts";
+import { parseTokens } from "../../src/frontend/rd_parser.ts";
+import type { ModuleFile } from "../../src/frontend/surface_ast.ts";
+import { desugarModule } from "../../src/hir/desugar.ts";
+import type { CoreExpr, CoreStmt, CoreType, DesugarResult } from "../../src/hir/core_ast.ts";
+import { resolveModule } from "../../src/resolve/resolver.ts";
+import { BUILTIN_FUNCS, BUILTIN_METHODS } from "../../src/sema/builtins.ts";
+import { checkModuleReport } from "../../src/sema/check.ts";
+import {
+  elemType,
+  fieldType,
+  fnInferEnv,
+  inferType,
+  isView,
+  needsDrop,
+  selType,
+  storageClass,
+} from "../../src/sema/types.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+void join(here, "x");
+
+let passed = 0;
+function test(name: string, fn: () => void): void {
+  fn();
+  passed += 1;
+  console.log(`ok ${passed} - ${name}`);
+}
+
+function parseSrc(src: string): { ast: ModuleFile; messages: string[] } {
+  const lx = lex(src, "t.jn");
+  const pr = parseTokens(lx.tokens, "t.jn");
+  return { ast: pr.file, messages: [...lx.diagnostics, ...pr.diagnostics].map((d) => d.message) };
+}
+
+function modelOf(src: string): DesugarResult {
+  const { ast, messages } = parseSrc(src);
+  assert.deepEqual(messages, [], "语料本身应能解析");
+  const resolved = resolveModule(ast, []);
+  assert.deepEqual(
+    resolved.diagnostics.map((d) => d.message),
+    [],
+    "语料本身应能通过名字解析",
+  );
+  return desugarModule(ast, resolved.opaque);
+}
+
+function tyStr(ty: CoreType | null): string {
+  if (ty === null) return "<null>";
+  switch (ty.kind) {
+    case "name":
+      return ty.args.length > 0 ? `${ty.name}<${ty.args.map(tyStr).join(",")}>` : ty.name;
+    case "star":
+      return `heap ${tyStr(ty.inner)}`;
+    case "nullable":
+      return `${tyStr(ty.inner)}?`;
+    case "slice":
+      return `[]${tyStr(ty.elem)}`;
+    case "array":
+      return `[N]${tyStr(ty.elem)}`;
+    case "tuple":
+      return `(${ty.items.map(tyStr).join(",")})`;
+    case "closure":
+      return `fn(${ty.params.map(tyStr).join(",")})->${tyStr(ty.ret)}`;
+    case "unknown":
+      return "<?>";
+  }
+}
+
+/** 把 fn 顶层语句走一遍，按序累计绑定表并记录每个 bind 的推导类型 */
+function bindTypes(model: DesugarResult, fnName: string): Map<string, CoreType | null> {
+  const fn = model.fns.find((f) => f.name === fnName);
+  assert.ok(fn !== undefined, `找不到函数 ${fnName}`);
+  const { env, bind } = fnInferEnv(fn);
+  const out = new Map<string, CoreType | null>();
+  const walk = (stmts: readonly CoreStmt[]): void => {
+    for (const s of stmts) {
+      if (s.kind === "bind") {
+        const ty = s.ty ?? inferType(model, s.init, env);
+        out.set(s.name, ty);
+        bind(s.name, ty);
+      } else if (s.kind === "block") {
+        walk(s.stmts);
+      } else if (s.kind === "expr") {
+        const e = s.expr;
+        if (e.kind === "branch") for (const arm of e.arms) walk(arm);
+        if (e.kind === "loop" || e.kind === "island") walk(e.body);
+      }
+    }
+  };
+  walk(fn.body.stmts);
+  return out;
+}
+
+/** 收集 fn 内的全部 bind 语句（含岛与臂内） */
+function bindsOf(model: DesugarResult, fnName: string): Extract<CoreStmt, { kind: "bind" }>[] {
+  const fn = model.fns.find((f) => f.name === fnName);
+  assert.ok(fn !== undefined, `找不到函数 ${fnName}`);
+  const out: Extract<CoreStmt, { kind: "bind" }>[] = [];
+  const walk = (stmts: readonly CoreStmt[]): void => {
+    for (const s of stmts) {
+      if (s.kind === "bind") out.push(s);
+      else if (s.kind === "block") walk(s.stmts);
+      else if (s.kind === "expr") {
+        const e: CoreExpr = s.expr;
+        if (e.kind === "branch") for (const arm of e.arms) walk(arm);
+        if (e.kind === "loop" || e.kind === "island") walk(e.body);
+      }
+    }
+  };
+  walk(fn.body.stmts);
+  return out;
+}
+
+const name_ = (n: string, args: readonly CoreType[] = []): CoreType => ({ kind: "name", name: n, args });
+const sliceOf = (e: CoreType): CoreType => ({ kind: "slice", elem: e });
+const starOf = (e: CoreType): CoreType => ({ kind: "star", inner: e });
+const optOf = (e: CoreType): CoreType => ({ kind: "nullable", inner: e });
+const i64 = name_("i64");
+
+// --------------------------------------------------------------------------
+// inferType：字面量 / 声明 / 内建方法 / 用户签名
+// --------------------------------------------------------------------------
+
+test("T1 inferType：字面量与声明类型", () => {
+  const m = modelOf(`
+fn f() {
+  val s = "abc"
+  val n: i64 = 1
+  var b = true
+  val c = 'x'
+}
+`);
+  const ts = bindTypes(m, "f");
+  assert.equal(tyStr(ts.get("s") ?? null), "str");
+  assert.equal(tyStr(ts.get("n") ?? null), "i64");
+  assert.equal(tyStr(ts.get("b") ?? null), "bool");
+  assert.equal(tyStr(ts.get("c") ?? null), "char");
+});
+
+test("T2 inferType：内建方法返回类型（as_str / len / slice / sub_string）", () => {
+  const m = modelOf(`
+fn f(s: String) {
+  val a = s.as_str()
+  val n = s.len()
+  val t = s.slice(0, 1)
+  val u = s.sub_string(0, 1)
+}
+`);
+  const ts = bindTypes(m, "f");
+  assert.equal(tyStr(ts.get("a") ?? null), "str");
+  assert.equal(tyStr(ts.get("n") ?? null), "i64");
+  assert.equal(tyStr(ts.get("t") ?? null), "str");
+  assert.equal(tyStr(ts.get("u") ?? null), "String");
+});
+
+test("T3 inferType：用户函数签名返回与字段下钻", () => {
+  const m = modelOf(`
+struct Box { n: i64, inner: heap Box? }
+fn make() -> Box { return Box { n: 0, inner: null } }
+fn f() {
+  val b = make()
+  val x = b.n
+  val p = b.inner
+}
+`);
+  const ts = bindTypes(m, "f");
+  assert.equal(tyStr(ts.get("b") ?? null), "Box");
+  assert.equal(tyStr(ts.get("x") ?? null), "i64");
+  assert.equal(tyStr(ts.get("p") ?? null), "heap Box?");
+});
+
+test("T4 inferType：泛型结构体字段按实参代换", () => {
+  const m = modelOf(`
+struct Pair<T> { a: T, k: i64 }
+fn f(p: Pair<str>) {
+  val x = p.a
+  val k = p.k
+}
+`);
+  const ts = bindTypes(m, "f");
+  assert.equal(tyStr(ts.get("x") ?? null), "str");
+  assert.equal(tyStr(ts.get("k") ?? null), "i64");
+});
+
+test("T5 inferType：T? / unwrap / index / 泛型 Vec 元素", () => {
+  const m = modelOf(`
+fn f(v: Vec<i64>, s: str, opt: i64?) {
+  val a = v.get(0)
+  val b = v.get_opt(2)
+  val c = opt?
+  val d = s[0]
+}
+`);
+  const ts = bindTypes(m, "f");
+  assert.equal(tyStr(ts.get("a") ?? null), "i64");
+  assert.equal(tyStr(ts.get("b") ?? null), "i64?");
+  assert.equal(tyStr(ts.get("c") ?? null), "i64");
+  assert.equal(tyStr(ts.get("d") ?? null), "char");
+});
+
+// --------------------------------------------------------------------------
+// isView / storageClass / needsDrop
+// --------------------------------------------------------------------------
+
+test("T6 isView：标量 / String / str / []T / 闭包 / 视图字段传染", () => {
+  const m = modelOf(`
+struct Req { path: str, body: heap Buf }
+struct Buf { data: [8]u8 }
+struct Plain { n: i64, flag: bool }
+enum Msg { Text(str), Nop }
+enum E2 { A(i64), B }
+fn f() {}
+`);
+  assert.equal(isView(m, name_("str")), true);
+  assert.equal(isView(m, sliceOf(i64)), true);
+  assert.equal(isView(m, name_("String")), false);
+  assert.equal(isView(m, name_("literal")), false);
+  assert.equal(isView(m, i64), false);
+  assert.equal(isView(m, name_("Req")), true); // 含视图字段传染（core/03 §1.1）
+  assert.equal(isView(m, name_("Plain")), false);
+  assert.equal(isView(m, name_("Msg")), true); // 枚举负载传染
+  assert.equal(isView(m, name_("E2")), false);
+  assert.equal(isView(m, starOf(name_("Plain"))), false);
+  assert.equal(isView(m, optOf(name_("str"))), true);
+  assert.equal(
+    isView(m, { kind: "closure", params: [i64], modes: [null], ret: i64 }),
+    true,
+    "fn(A)->B 类型级保守为视图",
+  );
+  // 裸类型形参按“可能含视图”取真
+  assert.equal(isView(m, name_("T"), new Set(["T"])), true);
+  assert.equal(isView(m, name_("T")), false);
+});
+
+test("T7 storageClass：unique / shared / trivial 三分", () => {
+  const m = modelOf(`
+struct Wrap { s: String }
+struct Own { v: Vec<i64> }
+enum Ev { H(heap Own), L(i64) }
+fn f() {}
+`);
+  assert.equal(storageClass(m, i64), "trivial");
+  assert.equal(storageClass(m, name_("str")), "trivial");
+  assert.equal(storageClass(m, name_("String")), "shared");
+  assert.equal(storageClass(m, name_("Vec", [i64])), "unique");
+  assert.equal(storageClass(m, starOf(name_("Wrap"))), "unique");
+  assert.equal(storageClass(m, name_("Wrap")), "shared");
+  assert.equal(storageClass(m, name_("Own")), "unique");
+  assert.equal(storageClass(m, name_("Ev")), "unique");
+  assert.equal(storageClass(m, { kind: "array", elem: i64 }), "trivial");
+  assert.equal(needsDrop(m, name_("String")), true);
+  assert.equal(needsDrop(m, name_("str")), false);
+});
+
+// --------------------------------------------------------------------------
+// selType / elemType / fieldType
+// --------------------------------------------------------------------------
+
+test("T8 selType：变体下标 / 变体字段 / some / elem 下钻", () => {
+  const m = modelOf(`
+struct Buf { d: [4]u8 }
+enum Packet { Data(heap Buf, i64), Meta { tag: String }, Nop }
+fn f(p: Packet, v: Vec<i64>, o: i64?) {}
+`);
+  const packet = name_("Packet");
+  assert.equal(
+    tyStr(selType(m, packet, [{ kind: "variantIndex", variant: "Data", index: 0 }])),
+    "heap Buf",
+  );
+  assert.equal(
+    tyStr(selType(m, packet, [{ kind: "variantField", variant: "Meta", field: "tag" }])),
+    "String",
+  );
+  assert.equal(tyStr(selType(m, optOf(i64), [{ kind: "some" }])), "i64");
+  assert.equal(tyStr(selType(m, name_("Vec", [i64]), [{ kind: "elem" }])), "i64");
+  assert.equal(tyStr(selType(m, name_("Vec", [i64]), [{ kind: "index" }])), "i64");
+  assert.equal(tyStr(elemType(name_("String"))), "char");
+  assert.equal(tyStr(fieldType(m, packet, "nope")), "<null>");
+});
+
+// --------------------------------------------------------------------------
+// builtins 表：模态 / 返回 / 视图来源（与 surface/03 交叉核对）
+// --------------------------------------------------------------------------
+
+test("T9 builtins：surface/03 关键 API 的模态与视图来源", () => {
+  const asStr = BUILTIN_METHODS.get("String.as_str");
+  assert.ok(asStr !== undefined);
+  assert.equal(asStr.sig.params[0]?.mode, null);
+  assert.equal(asStr.retView, "selfPlace");
+  const strSlice = BUILTIN_METHODS.get("str.slice");
+  assert.ok(strSlice !== undefined);
+  assert.equal(strSlice.retView, "selfIn");
+  const pushStr = BUILTIN_METHODS.get("String.push_str");
+  assert.ok(pushStr !== undefined);
+  assert.equal(pushStr.sig.params[0]?.mode, "mut");
+  const vecPush = BUILTIN_METHODS.get("Vec.push");
+  assert.ok(vecPush !== undefined);
+  assert.equal(vecPush.sig.params[0]?.mode, "mut");
+  assert.equal(vecPush.sig.params[1]?.mode, "own");
+  const fromStr = BUILTIN_FUNCS.get("String.from_str");
+  assert.ok(fromStr !== undefined);
+  assert.equal(tyStr(fromStr.sig.ret), "String");
+  // Q3：print 不在表内
+  assert.equal(BUILTIN_METHODS.has("print"), false);
+  assert.equal(BUILTIN_FUNCS.has("print"), false);
+  assert.equal(BUILTIN_FUNCS.has("String.from"), false);
+});
+
+// --------------------------------------------------------------------------
+// 借用绑定产生点：desugar 标记
+// --------------------------------------------------------------------------
+
+test("T10 desugar：match 变体绑定为 borrow + variantIndex", () => {
+  const m = modelOf(`
+enum Packet { Data(heap Buf), Nop }
+struct Buf { d: [4]u8 }
+fn f(p: Packet) {
+  match p {
+    Packet.Data(b) -> 1
+    Packet.Nop -> 0
+  }
+}
+`);
+  const bs = bindsOf(m, "f");
+  assert.equal(bs.length, 1);
+  assert.equal(bs[0].name, "b");
+  assert.equal(bs[0].borrow, "borrow");
+  assert.deepEqual(
+    bs[0].sel?.map((s) => s.kind),
+    ["variantIndex"],
+  );
+  assert.equal(bs[0].host?.kind, "ident");
+});
+
+test("T11 desugar：if is / guard is 产生借用绑定", () => {
+  const m = modelOf(`
+enum Packet { Data(heap Buf), Nop }
+struct Buf { d: [4]u8 }
+fn f(p: Packet) -> i64 {
+  guard p is Packet.Data(b) else { return 0 }
+  if p is Packet.Data(c) { return 1 }
+  return 0
+}
+`);
+  const bs = bindsOf(m, "f");
+  assert.equal(bs.length, 2);
+  assert.equal(bs[0].name, "b");
+  assert.equal(bs[0].borrow, "borrow");
+  assert.equal(bs[1].name, "c");
+  assert.equal(bs[1].borrow, "borrow");
+});
+
+test("T12 desugar：for 元素为 borrow、own 元素为 consume、区间为普通绑定", () => {
+  const m = modelOf(`
+fn f(v: Vec<i64>, w: Vec<i64>, n: i64) {
+  for x in v {}
+  for own y in own w {}
+  for i in 0..n {}
+}
+`);
+  const bs = bindsOf(m, "f");
+  assert.equal(bs[0].name, "x");
+  assert.equal(bs[0].borrow, "borrow");
+  assert.equal(bs[1].name, "y");
+  assert.equal(bs[1].borrow, "consume");
+  assert.equal(bs[2].name, "i");
+  assert.equal(bs[2].borrow, null);
+  assert.equal(tyStr(bs[2].ty), "i64");
+});
+
+test("T13 desugar：双绑定 for i, x 下标为普通绑定", () => {
+  const m = modelOf(`
+fn f(v: Vec<i64>) {
+  for i, x in v.enumerate() {}
+}
+`);
+  const bs = bindsOf(m, "f");
+  assert.equal(bs.length, 2);
+  assert.equal(bs[0].name, "i");
+  assert.equal(bs[0].borrow, null);
+  assert.equal(bs[1].name, "x");
+  assert.equal(bs[1].borrow, "borrow");
+});
+
+// --------------------------------------------------------------------------
+// checkModule 层行为：借用绑定的拥有关系、mut self、unknownSites
+// --------------------------------------------------------------------------
+
+test("T14 借用绑定：own 借用载荷报 E0211，own 模式可移交", () => {
+  const { diagnostics } = checkModuleReport(
+    parseSrc(`
+enum Packet { Data(heap Buf), Nop }
+struct Buf { d: [4]u8 }
+fn take(own b: heap Buf) {}
+fn f(p: Packet) {
+  if p is Packet.Data(b) { take(own b) }
+}
+`).ast,
+  );
+  assert.deepEqual(
+    diagnostics.map((d) => d.code),
+    ["E0211_IMPLICIT_MOVE_FORBIDDEN"],
+  );
+});
+
+test("T15 own 模式消费宿主：f(own b) 不报错；宿主已被消费再用报 E0201", () => {
+  const ok = checkModuleReport(
+    parseSrc(`
+enum Packet { Data(heap Buf), Nop }
+struct Buf { d: [4]u8 }
+fn take(own b: heap Buf) {}
+fn f(own p: Packet) {
+  if p is Packet.Data(own b) { take(own b) }
+}
+`).ast,
+  );
+  assert.deepEqual(ok.diagnostics.map((d) => d.code), []);
+  const moved = checkModuleReport(
+    parseSrc(`
+enum Packet { Data(heap Buf), Nop }
+struct Buf { d: [4]u8 }
+fn take(own b: heap Buf) {}
+fn use(p: Packet) {}
+fn f(own p: Packet) {
+  if p is Packet.Data(own b) { take(own b) }
+  use(p)
+}
+`).ast,
+  );
+  assert.deepEqual(moved.diagnostics.map((d) => d.code), ["E0201_USE_AFTER_OWN"]);
+});
+
+test("T16 mut self 内建方法：own 形参与 var 合法，val 报 E0106", () => {
+  const ok = checkModuleReport(
+    parseSrc(`
+fn f(own v: Vec<i64>) {
+  v.push(own 1)
+}
+fn g() {
+  var s = String.from_str("a")
+  s.push_str("b")
+}
+`).ast,
+  );
+  assert.deepEqual(ok.diagnostics.map((d) => d.code), []);
+  const bad = checkModuleReport(
+    parseSrc(`
+fn g() {
+  val s = String.from_str("a")
+  s.push_str("b")
+}
+`).ast,
+  );
+  assert.deepEqual(bad.diagnostics.map((d) => d.code), ["E0106_READONLY_PARAM_MUTATION"]);
+});
+
+test("T17 v[i].add(...) 下标位置可变（A3-P2 不回归）", () => {
+  const { diagnostics } = checkModuleReport(
+    parseSrc(`
+struct Item { n: i64 }
+impl Item {
+  fn add(mut self, k: i64) {}
+}
+fn good(mut v: Vec<Item>, i: i64) {
+  v[i].add(v.len())
+}
+`).ast,
+  );
+  assert.deepEqual(
+    diagnostics.map((d) => d.code),
+    [],
+  );
+});
+
+test("T18 unknownSites：推不出的调用与未知类型计数，不报诊断", () => {
+  const r = checkModuleReport(
+    parseSrc(`
+fn f(x: UnknownT) {
+  val y = mystery_call()
+  val z = unknown_fn(x)
+}
+`).ast,
+  );
+  assert.deepEqual(r.diagnostics.map((d) => d.code), []);
+  assert.equal(r.unknownSites >= 2, true, `unknownSites=${r.unknownSites} 应 ≥2`);
+});
+
+test("T19 闭包节点：捕获表随行，own 捕获移交、mut 捕获需可变", () => {
+  const m = modelOf(`
+fn f() {
+  var a: i64 = 0
+  val g = fn[mut a](x: i64) -> i64 { return a + x }
+}
+`);
+  const bs = bindsOf(m, "f");
+  const g = bs.find((b) => b.name === "g");
+  assert.ok(g !== undefined);
+  assert.equal(g.init.kind, "closure");
+  if (g.init.kind === "closure") {
+    assert.equal(g.init.captures.length, 1);
+    assert.equal(g.init.captures[0].name, "a");
+    assert.equal(g.init.captures[0].mode, "mut");
+    assert.equal(g.init.params.length, 1);
+  }
+  const bad = checkModuleReport(
+    parseSrc(`
+fn f() {
+  val a: i64 = 0
+  val g = fn[mut a](x: i64) -> i64 { return a + x }
+}
+`).ast,
+  );
+  assert.deepEqual(bad.diagnostics.map((d) => d.code), ["E0106_READONLY_PARAM_MUTATION"]);
+});
+
+test("T20 opaque 路径保留：String.from_str 关联函数定型", () => {
+  const m = modelOf(`
+fn f() {
+  val s = String.from_str("a")
+  val n = s.len()
+}
+`);
+  const ts = bindTypes(m, "f");
+  assert.equal(tyStr(ts.get("s") ?? null), "String");
+  assert.equal(tyStr(ts.get("n") ?? null), "i64");
+});
+
+console.log(`\n${passed} passed`);

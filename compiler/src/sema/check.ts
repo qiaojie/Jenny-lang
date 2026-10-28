@@ -21,13 +21,27 @@ export function blocksSema(code: string | null): boolean {
   return code === null || code.startsWith("E0105");
 }
 
+export interface CheckReport {
+  readonly diagnostics: SemaDiagnostic[];
+  /** M2 §7 Q4：类型推不出而跳过的位置数（C3.1 类型底座上报，准出报告公开） */
+  readonly unknownSites: number;
+}
+
 export function checkModule(file: ModuleFile, blueprints: readonly ModuleFile[] = []): SemaDiagnostic[] {
+  return checkModuleReport(file, blueprints).diagnostics;
+}
+
+export function checkModuleReport(file: ModuleFile, blueprints: readonly ModuleFile[] = []): CheckReport {
   const resolved = resolveModule(file, blueprints);
-  return [
-    ...resolved.diagnostics,
-    ...checkOwnership(desugarModule(file, resolved.opaque)),
-    ...checkForbiddenTypes(file),
-    ...checkTypeWellformed(file),
-    ...checkMissingEnsures(file, blueprints),
-  ];
+  const ownership = checkOwnership(desugarModule(file, resolved.opaque));
+  return {
+    diagnostics: [
+      ...resolved.diagnostics,
+      ...ownership.diagnostics,
+      ...checkForbiddenTypes(file),
+      ...checkTypeWellformed(file),
+      ...checkMissingEnsures(file, blueprints),
+    ],
+    unknownSites: ownership.unknownSites,
+  };
 }

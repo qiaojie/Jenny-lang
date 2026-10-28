@@ -14,10 +14,26 @@
 // 把快照直接投递进目标循环的 bucket；`?? 发散` 的失败边克隆走一遍再还原；
 // |> 按被调首参模式消费左侧；enum/error 负载参与存储归类；调用返回类型
 // 进签名，绑定初始化能推出 *T / Vec / String。
+//
+// C3.1：存储归类与表达式类型推导迁到 sema/types.ts（唯一实现），
+// 方法解析接入内建签名表（surface/03），借用绑定产生点（borrow / consume
+// bind）按 core/02 §4.3 建非拥有 / 拥有绑定。IsView 冻结与三禁忌归 C3.2+。
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
 import type { CoreArg, CoreExpr, CoreFn, CoreStmt, CoreType, DesugarResult, FnSig, ParamMode } from "../hir/core_ast.ts";
+import {
+  autoDeref,
+  builtinSig,
+  fieldType,
+  inferType,
+  named,
+  peelNullable,
+  selType,
+  storageClass,
+  type InferEnv,
+  type Storage,
+} from "../sema/types.ts";
 
 export type SemaCode =
   | "E0106_READONLY_PARAM_MUTATION"
@@ -44,7 +60,6 @@ const E0201 = "E0201_USE_AFTER_OWN";
 const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
 const E0214 = "E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP";
 
-type Storage = "trivial" | "unique" | "shared";
 type Flow = "fall" | "return" | "break" | "continue";
 
 interface LoopExits {
@@ -67,25 +82,17 @@ interface Place {
   readonly fields: readonly string[];
 }
 
-const SCALARS = new Set([
-  "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize",
-  "f32", "f64", "bool", "char", "void", "never",
-]);
-
-function combine(parts: readonly Storage[]): Storage {
-  if (parts.includes("unique")) return "unique";
-  if (parts.includes("shared")) return "shared";
-  return "trivial";
-}
-
 class Checker {
   readonly diagnostics: SemaDiagnostic[] = [];
+  /** M2 §7 Q4：类型推不出而跳过的绑定 / 实参位置计数（准出报告公开） */
+  unknownSites = 0;
   private stack: Binding[][] = [];
   private flow: Flow = "fall";
   private loops: LoopExits[] = [];
   private inDrop = false;
   private selfType: string | null = null;
   private readonly model: DesugarResult;
+  private readonly env: InferEnv = { bindingType: (n) => this.lookup(n)?.ty ?? null };
 
   constructor(model: DesugarResult) {
     this.model = model;
@@ -99,68 +106,12 @@ class Checker {
     this.diagnostics.push({ code, message, fixRecipe: FIX[code], span });
   }
 
-  private classify(ty: CoreType | null, seen: Set<string> = new Set()): Storage {
-    if (ty === null) return "trivial";
-    switch (ty.kind) {
-      case "unknown":
-      case "slice":
-        // str / []T 在本片按描述符的平凡复制处理。E0207 留 C3。
-        return "trivial";
-      case "star":
-        return "unique";
-      case "nullable":
-        return this.classify(ty.inner, seen);
-      case "array":
-        return this.classify(ty.elem, seen);
-      case "tuple":
-        return combine(ty.items.map((t) => this.classify(t, seen)));
-      case "name": {
-        if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal") return "trivial";
-        // 自定义 drop 优先于 String / 字段归类，避免复制后双析构。
-        if (this.model.userDrop.has(ty.name)) return "unique";
-        if (ty.name === "String") return "shared";
-        if (ty.name === "Vec") return "unique";
-        if (seen.has(ty.name)) return "trivial";
-        const st = this.model.structs.get(ty.name);
-        if (st !== undefined) {
-          seen.add(ty.name);
-          const parts = st.fields.map((f) => this.classify(f.ty, seen));
-          seen.delete(ty.name);
-          return combine(parts);
-        }
-        const en = this.model.enums.get(ty.name);
-        if (en !== undefined) {
-          seen.add(ty.name);
-          const parts = en.flatMap((payload) => payload.map((t) => this.classify(t, seen)));
-          seen.delete(ty.name);
-          return combine(parts);
-        }
-        return "trivial";
-      }
-    }
-  }
-
-  private peelNullable(ty: CoreType): CoreType {
-    return ty.kind === "nullable" ? this.peelNullable(ty.inner) : ty;
-  }
-
-  /** 方法接收者与字段访问脱一层壳（core/02 §2.5）。 */
-  private autoDeref(ty: CoreType): CoreType {
-    const t = this.peelNullable(ty);
-    return t.kind === "star" ? this.peelNullable(t.inner) : t;
-  }
-
-  private named(ty: CoreType): string | null {
-    if (ty.kind === "name") return ty.name;
-    if (ty.kind === "nullable") return this.named(ty.inner);
-    return null;
+  private classify(ty: CoreType | null): Storage {
+    return storageClass(this.model, ty);
   }
 
   private fieldType(ty: CoreType, field: string): CoreType | null {
-    let cur = this.autoDeref(ty);
-    if (cur.kind !== "name") return null;
-    const st = this.model.structs.get(cur.name);
-    return st?.fields.find((f) => f.name === field)?.ty ?? null;
+    return fieldType(this.model, ty, field);
   }
 
   private placeType(b: Binding, fields: readonly string[]): CoreType | null {
@@ -213,7 +164,8 @@ class Checker {
     this.stack = [
       fn.params.map((p) => ({
         name: p.name,
-        mutable: p.mode === "mut",
+        // mut 与 own 形参都是可变位置：own 形参归被调方所有，可出借 mut 亦可重赋值
+        mutable: p.mode !== null,
         owned: p.mode === "own",
         storage: this.classify(p.ty),
         state: "alive" as const,
@@ -425,30 +377,39 @@ class Checker {
   }
 
   private inferType(e: CoreExpr): CoreType | null {
-    if (e.kind === "struct") return { kind: "name", name: e.typeName, args: [] };
-    if (e.kind === "alloc") return { kind: "star", inner: { kind: "name", name: e.typeName, args: [] } };
-    if (e.kind === "call") {
-      if (e.callee.kind === "ident") return this.model.sigs.get(e.callee.name)?.ret ?? null;
-      if (e.callee.kind === "field") {
-        const tyName = this.receiverTypeName(e.callee.target);
-        if (tyName === null) return null;
-        return this.model.sigs.get(`${tyName}.${e.callee.name}`)?.ret ?? null;
-      }
-      return null;
-    }
-    const path = this.rootPath(e);
-    if (path === null) return null;
-    const b = this.lookup(path.name);
-    if (b === null) return null;
-    if (path.fields.length === 0) return b.ty;
-    return this.placeType(b, path.fields);
+    return inferType(this.model, e, this.env);
+  }
+
+  /** 借用绑定的类型：选择路径从宿主类型下钻（host 已在条件处求过值，不重复检查） */
+  private borrowTy(st: Extract<CoreStmt, { kind: "bind" }>): CoreType | null {
+    if (st.ty !== null) return st.ty;
+    if (st.host === null || st.sel === null) return null;
+    const hostTy = this.inferType(st.host);
+    if (hostTy === null) return null;
+    return selType(this.model, hostTy, st.sel);
   }
 
   private checkBind(st: Extract<CoreStmt, { kind: "bind" }>): void {
+    const frame = this.stack[this.stack.length - 1];
+    if (st.borrow === "borrow" || st.borrow === "consume") {
+      // 借用绑定产生点（core/02 §4.3）：host 已在 cond / 前置 own 语句处求值，
+      // init 是 opaque 占位；borrow 建非拥有绑定，consume 建拥有绑定。
+      const ty = this.borrowTy(st);
+      if (ty === null && st.ty === null) this.unknownSites++;
+      frame.push({
+        name: st.name,
+        mutable: st.borrow === "consume",
+        owned: st.borrow === "consume",
+        storage: this.classify(ty),
+        state: "alive",
+        ty,
+      });
+      return;
+    }
     this.consumeInit(st.init, st.consuming);
     const peeled = this.peelOwn(st.init);
     const ty = st.ty ?? this.inferType(st.consuming || peeled.owned ? peeled.expr : st.init);
-    const frame = this.stack[this.stack.length - 1];
+    if (ty === null && st.ty === null) this.unknownSites++;
     frame.push({
       name: st.name,
       mutable: st.mutable,
@@ -557,7 +518,7 @@ class Checker {
       ty = this.fieldType(ty, f);
     }
     if (ty === null) return null;
-    return this.named(this.autoDeref(ty));
+    return named(autoDeref(ty));
   }
 
   private ownPlace(e: CoreExpr): void {
@@ -599,7 +560,18 @@ class Checker {
   }
 
   private placeMutable(e: CoreExpr): boolean {
-    const path = this.rootPath(e);
+    // 位置可变性沿 field / index / unwrap 下钻到绑定根：容器的 mut 形参下标位置仍可变
+    let cur = e;
+    for (;;) {
+      if (cur.kind === "field") {
+        cur = cur.target;
+      } else if (cur.kind === "index") {
+        cur = cur.target;
+      } else if (cur.kind === "unwrap") {
+        cur = cur.inner;
+      } else break;
+    }
+    const path = this.rootPath(cur);
     if (path === null) return false;
     const b = this.lookup(path.name);
     if (b === null) return true;
@@ -670,20 +642,6 @@ class Checker {
     }
   }
 
-  private receiverTypeName(e: CoreExpr): string | null {
-    const path = this.rootPath(e);
-    if (path === null) return null;
-    const b = this.lookup(path.name);
-    if (b?.ty == null) return null;
-    let ty: CoreType | null = b.ty;
-    for (const f of path.fields) {
-      if (ty === null) return null;
-      ty = this.fieldType(ty, f);
-    }
-    if (ty === null) return null;
-    return this.named(this.autoDeref(ty));
-  }
-
   private receiverIsStar(e: CoreExpr): boolean {
     const path = this.rootPath(e);
     if (path === null) return false;
@@ -691,7 +649,7 @@ class Checker {
     if (b?.ty == null) return false;
     const ty = path.fields.length === 0 ? b.ty : this.placeType(b, path.fields);
     if (ty === null) return false;
-    return this.peelNullable(ty).kind === "star";
+    return peelNullable(ty).kind === "star";
   }
 
   private checkReceiver(expr: CoreExpr, mode: ParamMode): void {
@@ -708,19 +666,23 @@ class Checker {
     }
   }
 
+  /** 调用签名：用户函数优先，内建方法 / 关联函数查 builtins 表（模态检查用） */
+  private callSig(call: Extract<CoreExpr, { kind: "call" }>): FnSig | null {
+    return builtinSig(this.model, call, this.env)?.sig ?? null;
+  }
+
   private checkCall(call: Extract<CoreExpr, { kind: "call" }>): void {
-    if (call.callee.kind === "field") {
-      const target = call.callee.target;
-      const tyName = this.receiverTypeName(target);
-      const sig = tyName !== null ? this.model.sigs.get(`${tyName}.${call.callee.name}`) : undefined;
-      if (sig === undefined) {
-        this.checkExpr(target);
+    if (call.callee.kind === "field" || call.callee.kind === "opaque") {
+      const target = call.callee.kind === "field" ? call.callee.target : null;
+      const sig = this.callSig(call);
+      if (sig === null) {
+        if (target !== null) this.checkExpr(target);
         for (const a of call.args) this.checkExpr(a.expr);
         return;
       }
       const selfParam = sig.params[0]?.isSelf === true ? sig.params[0] : null;
-      if (selfParam !== null) this.checkReceiver(target, selfParam.mode);
-      else this.checkExpr(target);
+      if (selfParam !== null && target !== null) this.checkReceiver(target, selfParam.mode);
+      else if (target !== null) this.checkExpr(target);
       this.zipArgs(call.args, selfParam !== null ? sig.params.slice(1) : sig.params);
       return;
     }
@@ -738,17 +700,22 @@ class Checker {
 
   /** `left |> callee(args)`：left 占被调的第一个位置参数，按其模式消费。 */
   private checkPipe(e: Extract<CoreExpr, { kind: "pipe" }>): void {
-    let sig: FnSig | undefined;
+    let sig: FnSig | null = null;
     if (e.callee.kind === "ident") {
-      sig = this.model.sigs.get(e.callee.name);
+      sig = this.model.sigs.get(e.callee.name) ?? null;
     } else if (e.callee.kind === "field") {
-      const tyName = this.receiverTypeName(e.callee.target);
       this.checkExpr(e.callee.target);
-      if (tyName !== null) sig = this.model.sigs.get(`${tyName}.${e.callee.name}`);
+      const fake: Extract<CoreExpr, { kind: "call" }> = {
+        kind: "call",
+        callee: e.callee,
+        args: e.args,
+        span: e.span,
+      };
+      sig = this.callSig(fake);
     } else {
       this.checkExpr(e.callee);
     }
-    if (sig === undefined) {
+    if (sig === null) {
       this.checkExpr(e.left);
       for (const a of e.args) this.checkExpr(a.expr);
       return;
@@ -804,6 +771,15 @@ class Checker {
         else this.checkExpr(e.target);
         break;
       }
+      case "index": {
+        // 下标位置不是字段链：容器与下标各自求值
+        this.checkExpr(e.target);
+        this.checkExpr(e.index);
+        break;
+      }
+      case "unwrap":
+        this.checkExpr(e.inner);
+        break;
       case "own":
         this.ownPlace(e.inner);
         break;
@@ -816,6 +792,23 @@ class Checker {
       case "coalesce":
         this.checkCoalesce(e);
         break;
+      case "closure": {
+        // 捕获表先行求值：own 移交、mut 需可变位置、copy / 默认按读
+        for (const c of e.captures) {
+          if (c.init !== null) {
+            this.checkExpr(c.init);
+            continue;
+          }
+          const ident: CoreExpr = { kind: "ident", name: c.name, span: c.span };
+          if (c.mode === "own") this.ownPlace(ident);
+          else if (c.mode === "mut") {
+            if (this.alreadyMoved(ident)) this.err(E0201, c.span, "捕获目标已移交");
+            else if (!this.placeMutable(ident)) this.err(E0106, c.span, "mut 捕获需要 var 或 mut 绑定");
+          } else this.checkExpr(ident);
+        }
+        this.island(e.body);
+        break;
+      }
       case "seq":
         for (const x of e.exprs) this.checkExpr(x);
         break;
@@ -836,8 +829,14 @@ class Checker {
   }
 }
 
-export function checkOwnership(model: DesugarResult): SemaDiagnostic[] {
+export interface OwnershipReport {
+  readonly diagnostics: SemaDiagnostic[];
+  /** 类型推不出而跳过的位置数（Q4 口径，准出报告公开） */
+  readonly unknownSites: number;
+}
+
+export function checkOwnership(model: DesugarResult): OwnershipReport {
   const checker = new Checker(model);
   checker.run();
-  return checker.diagnostics;
+  return { diagnostics: checker.diagnostics, unknownSites: checker.unknownSites };
 }

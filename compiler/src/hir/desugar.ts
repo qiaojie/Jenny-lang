@@ -5,6 +5,11 @@
 // 控制流体收成 island / branch / loop。汇合在 ownership_checker，不在这里做。
 // C2.5：&&/|| 收成 branch 短路模型，?? + Diverge 收成 coalesce，
 // |> 收成 pipe，raise / 标号跳转各自成节点，enum/error 负载进 model。
+// C3.1：闭包带捕获表成节点；if/match/guard/for 的载荷绑定脱糖为
+// 带 borrow / sel 标记的 bind 语句（借用绑定产生点，core/02 §4.3）；
+// IndexExpr / PropagateExpr / OptChainExpr 分别成 index / unwrap / optional field；
+// 名字解析的 opaque 链保留路径供内建签名表与枚举变体定型。
+// 两遍结构：先收齐声明（结构体 / 枚举变体 / 签名 / drop），再脱糖函数体。
 // ============================================================================
 
 import { lastTypeArgs } from "../frontend/surface_ast.ts";
@@ -18,12 +23,15 @@ import type {
   ImplDecl,
   InitList,
   ModuleFile,
+  Param,
+  Pattern,
   Stmt,
   StructDecl,
   TypeExpr,
 } from "../frontend/surface_ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type {
+  BindSel,
   CoreArg,
   CoreExpr,
   CoreFn,
@@ -31,21 +39,32 @@ import type {
   CoreStmt,
   CoreType,
   DesugarResult,
+  EnumInfo,
   FnSig,
   StructInfo,
+  VariantInfo,
 } from "./core_ast.ts";
 
 const unknown = (): CoreType => ({ kind: "unknown" });
+const opaque = (span: SourceSpan, path: readonly string[] | null = null): CoreExpr => ({
+  kind: "opaque",
+  path,
+  span,
+});
 
 function coreType(t: TypeExpr | null): CoreType | null {
   if (t === null) return null;
   switch (t.kind) {
-    case "TypeName":
+    case "TypeName": {
+      // impl 体内 Self 解析为宿主名（MVP 单文件，不处理模块段）
+      const last = t.path[t.path.length - 1] ?? "";
+      const name = t.path[0] === "Self" && selfAlias !== null && t.path.length === 1 ? selfAlias : last;
       return {
         kind: "name",
-        name: t.path[t.path.length - 1] ?? "",
+        name,
         args: lastTypeArgs(t).map((a) => coreType(a) ?? unknown()),
       };
+    }
     case "TypeRef":
       // MVP 语义只认 heap（原 *T）；其余构造器 deferred，语义层按未知处理
       if (t.ctor === "heap" && t.inner.kind !== "TypeDyn" && t.inner.kind !== "TypeFn") {
@@ -62,10 +81,18 @@ function coreType(t: TypeExpr | null): CoreType | null {
       // 单元素圆括号是分组，不是一元组（core/01 §7；附录 A“元组 / 分组”）
       if (t.items.length === 1) return coreType(t.items[0]);
       return { kind: "tuple", items: t.items.map((i) => coreType(i) ?? unknown()) };
+    case "TypeFn":
+      return {
+        kind: "closure",
+        params: t.params.map((p) => coreType(p) ?? unknown()),
+        modes: t.paramModes,
+        ret: coreType(t.ret.type),
+      };
+    case "TypeResult":
+      // 类型实参位置的 T ! E：值类型按 ok 侧取（错误侧不进签名）
+      return coreType(t.ok);
     case "TypeBrand":
     case "TypeDyn":
-    case "TypeFn":
-    case "TypeResult":
       return unknown();
   }
 }
@@ -97,10 +124,35 @@ function initExprs(init: InitList): CoreExpr[] {
   }
 }
 
-// 名字解析侧表（resolver 先于 desugar；未提供时所有点分链按字段链处理）
+// 模块级脱糖上下文（desugarModule 每次调用时重置）：
+//   opaquePaths：resolver 判定为非字段链的点分路径节点；
+//   enumNames：枚举 / 错误名表（变体构造头的宿主名识别）；
+//   selfAlias：impl 体内 Self 的宿主名。
 let opaquePaths: ReadonlySet<object> = new Set();
+let enumNames: Set<string> = new Set();
+let selfAlias: string | null = null;
+
 function isOpaquePath(e: Expr): boolean {
   return opaquePaths.has(e);
+}
+
+/** opaque 点分链的路径段（`String.from_str` → ["String","from_str"]） */
+function opaquePath(e: Expr & { kind: "FieldExpr" }): readonly string[] | null {
+  const segs: string[] = [e.name];
+  let cur = e.target;
+  while (cur.kind === "FieldExpr" && isOpaquePath(cur)) {
+    segs.unshift(cur.name);
+    cur = cur.target;
+  }
+  if (cur.kind === "IdentExpr") {
+    segs.unshift(cur.name);
+    return segs;
+  }
+  if (cur.kind === "SelfExpr") {
+    segs.unshift("self");
+    return segs;
+  }
+  return null;
 }
 
 function fieldExprs(fields: readonly FieldInit[]): CoreExpr[] {
@@ -120,39 +172,165 @@ function exprStmt(e: CoreExpr): CoreStmt {
   return { kind: "expr", expr: e, span: e.span };
 }
 
+// ---------------------------------------------------------------------------
+// 借用绑定产生点（core/02 §4.3）：match / if is / guard is / for / val 解构
+// ---------------------------------------------------------------------------
+
+interface ProducedBind {
+  readonly name: string;
+  readonly borrow: "borrow" | "consume";
+  readonly sel: readonly BindSel[];
+  readonly span: SourceSpan;
+}
+
+/** 收集模式的全部绑定，base 为从宿主到本模式的选择前缀 */
+function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[]): void {
+  switch (p.kind) {
+    case "PatternBinding":
+      out.push({
+        name: p.name,
+        borrow: p.mode === "own" ? "consume" : "borrow",
+        sel: base.length === 0 ? [{ kind: "whole" }] : base,
+        span: p.span,
+      });
+      return;
+    case "PatternVariant": {
+      // 路径 ≥2 段按枚举变体下钻；单段 record 按结构体字段、单段 tuple 按未限定变体下钻
+      const last = p.type.path[p.type.path.length - 1] ?? "";
+      const qualified = p.type.path.length > 1;
+      if (p.tuple !== null) {
+        p.tuple.forEach((sub, i) =>
+          patternBinds(sub, [...base, { kind: "variantIndex", variant: last, index: i }], out),
+        );
+      }
+      if (p.record !== null) {
+        for (const f of p.record) {
+          const seg: BindSel = qualified
+            ? { kind: "variantField", variant: last, field: f.name }
+            : { kind: "variantField", variant: "", field: f.name };
+          if (f.pattern === null) {
+            out.push({ name: f.name, borrow: f.mode === "own" ? "consume" : "borrow", sel: [...base, seg], span: f.span });
+          } else {
+            patternBinds(f.pattern, [...base, seg], out);
+          }
+        }
+      }
+      return;
+    }
+    case "PatternSome":
+      patternBinds(p.inner, [...base, { kind: "some" }], out);
+      return;
+    case "PatternOk":
+      patternBinds(p.inner, [...base, { kind: "ok" }], out);
+      return;
+    case "PatternErr":
+      patternBinds(p.inner, [...base, { kind: "err" }], out);
+      return;
+    default:
+      return;
+  }
+}
+
+function bindStmt(b: ProducedBind, host: CoreExpr): CoreStmt {
+  return {
+    kind: "bind",
+    name: b.name,
+    mutable: false,
+    consuming: false,
+    borrow: b.borrow,
+    host,
+    sel: b.sel,
+    ty: null,
+    init: opaque(b.span),
+    span: b.span,
+  };
+}
+
+/** 含消费绑定时按 F3 前置一条 own 宿主语句（被匹配值整体置 Moved） */
+function ownHostStmt(binds: readonly ProducedBind[], host: CoreExpr, span: SourceSpan): CoreStmt[] {
+  return binds.some((b) => b.borrow === "consume")
+    ? [{ kind: "expr", expr: { kind: "own", inner: host, span }, span }]
+    : [];
+}
+
+type ProducedBindWithHost = ProducedBind & { hostExpr: CoreExpr };
+
+/** 条件中的 `x is P`（含 `&&` 链与分组）：每条 IsTestExpr 的 target 即宿主 */
+function collectCond(cond: Expr, out: ProducedBindWithHost[]): void {
+  switch (cond.kind) {
+    case "IsTestExpr": {
+      const host = desugarExpr(cond.target);
+      const local: ProducedBind[] = [];
+      patternBinds(cond.pattern, [], local);
+      for (const b of local) out.push({ ...b, hostExpr: host });
+      return;
+    }
+    case "BinaryExpr":
+      if (cond.op === "&&") {
+        collectCond(cond.left, out);
+        collectCond(cond.right, out);
+      }
+      return;
+    case "GroupExpr":
+      collectCond(cond.inner, out);
+      return;
+    default:
+      return;
+  }
+}
+
+/** is 条件绑定语句：收集全部 (bind, host) 对，含消费绑定时按 F3 前置 own 宿主语句 */
+function isBindStmts(cond: Expr): { stmts: CoreStmt[] } {
+  const binds: ProducedBindWithHost[] = [];
+  collectCond(cond, binds);
+  const stmts: CoreStmt[] = [];
+  const consumed = new Set<CoreExpr>();
+  for (const b of binds) {
+    if (b.borrow === "consume" && !consumed.has(b.hostExpr)) {
+      consumed.add(b.hostExpr);
+      stmts.push({ kind: "expr", expr: { kind: "own", inner: b.hostExpr, span: b.span }, span: b.span });
+    }
+    stmts.push(bindStmt(b, b.hostExpr));
+  }
+  return { stmts };
+}
+
 export function desugarExpr(e: Expr): CoreExpr {
   switch (e.kind) {
     case "LiteralExpr":
+      return { kind: "literal", lit: e.litKind, span: e.span };
     case "NullExpr":
+      return { kind: "literal", lit: "null", span: e.span };
     case "ResultExpr":
-      return { kind: "literal", span: e.span };
+      return { kind: "literal", lit: "other", span: e.span };
     case "IdentExpr":
       return { kind: "ident", name: e.name, span: e.span };
     case "SelfExpr":
       return { kind: "self", span: e.span };
     case "ErrorExpr":
-      return { kind: "opaque", span: e.span };
+      return opaque(e.span);
     case "GroupExpr":
       return desugarExpr(e.inner);
     case "OwnExpr":
       return { kind: "own", inner: desugarExpr(e.inner), span: e.span };
     case "UnaryExpr":
       return desugarExpr(e.operand);
-    case "PropagateExpr":
     case "AwaitExpr":
     case "OldExpr":
       return desugarExpr(e.inner);
+    case "PropagateExpr":
+      return { kind: "unwrap", inner: desugarExpr(e.inner), span: e.span };
     case "CastExpr":
       return desugarExpr(e.target);
     case "OptChainExpr":
-      return { kind: "field", target: desugarExpr(e.target), name: e.name, span: e.span };
+      return { kind: "field", target: desugarExpr(e.target), name: e.name, optional: true, span: e.span };
     case "FieldExpr":
       // 名字解析判定为模块成员 / 变体 / 关联成员 / 值声明 / 外部路径的点分链去糖为 opaque 引用
       // （与原 PathExpr 一致），只有字段链才是对值根的字段访问（路径提案 §3.3）
-      if (isOpaquePath(e)) return { kind: "opaque", span: e.span };
-      return { kind: "field", target: desugarExpr(e.target), name: e.name, span: e.span };
+      if (isOpaquePath(e)) return opaque(e.span, opaquePath(e));
+      return { kind: "field", target: desugarExpr(e.target), name: e.name, optional: false, span: e.span };
     case "IndexExpr":
-      return seq(e.span, [desugarExpr(e.target), desugarExpr(e.index)]);
+      return { kind: "index", target: desugarExpr(e.target), index: desugarExpr(e.index), span: e.span };
     case "BinaryExpr": {
       const left = desugarExpr(e.left);
       // `x ?? return/break/continue`：失败边在检查器里单独走一遍再还原。
@@ -179,6 +357,7 @@ export function desugarExpr(e: Expr): CoreExpr {
     case "IsTestExpr":
       return desugarExpr(e.target);
     case "TupleExpr":
+      return seq(e.span, e.items.map(desugarExpr));
     case "ArrayLitExpr":
       return seq(e.span, e.items.map(desugarExpr));
     case "CallExpr":
@@ -190,11 +369,17 @@ export function desugarExpr(e: Expr): CoreExpr {
         ),
         span: e.span,
       };
-    case "ConstructExpr":
+    case "ConstructExpr": {
       if (e.head.kind === "RecordHead" && e.init.kind === "FieldInits") {
-        return { kind: "struct", typeName: e.head.type.path[e.head.type.path.length - 1] ?? "", fields: fieldExprs(e.init.items), span: e.span };
+        const path = e.head.type.path;
+        const tn =
+          path.length >= 2 && enumNames.has(path[path.length - 2])
+            ? path[path.length - 2]
+            : (path[path.length - 1] ?? "");
+        return { kind: "struct", typeName: tn, fields: fieldExprs(e.init.items), span: e.span };
       }
       return seq(e.span, [...(e.head.kind === "ArrayHead" ? [desugarExpr(e.head.len)] : []), ...initExprs(e.init)]);
+    }
     case "NewExpr": {
       const op = e.operand;
       // new heap 记录构造：沿用分配节点（原 heap T{...}）；其余为操作数求值（own 照常移交）
@@ -204,22 +389,28 @@ export function desugarExpr(e: Expr): CoreExpr {
       return seq(e.span, [...e.options.map((o) => desugarExpr(o.value)), desugarExpr(op)]);
     }
     case "IfExpr": {
-      const arms: CoreStmt[][] = [armStmts(e.then)];
+      const { stmts: binds } = isBindStmts(e.cond);
+      const arms: CoreStmt[][] = [[...binds, ...armStmts(e.then)]];
       if (e.elseBranch !== null) arms.push(armStmts(e.elseBranch));
       return { kind: "branch", cond: desugarExpr(e.cond), arms, fallthrough: e.elseBranch === null, span: e.span };
     }
-    case "MatchExpr":
+    case "MatchExpr": {
+      const scrut = desugarExpr(e.scrutinee);
       return {
         kind: "branch",
         fallthrough: false,
-        cond: desugarExpr(e.scrutinee),
+        cond: scrut,
         arms: e.arms.map((arm) => {
+          const binds: ProducedBind[] = [];
+          patternBinds(arm.pattern, [], binds);
+          const head: CoreStmt[] = [...ownHostStmt(binds, scrut, arm.pattern.span), ...binds.map((b) => bindStmt(b, scrut))];
           const body = armStmts(arm.body);
-          if (arm.guard === null) return body;
-          return [{ kind: "expr", expr: desugarExpr(arm.guard), span: arm.guard.span }, ...body];
+          if (arm.guard === null) return [...head, ...body];
+          return [...head, { kind: "expr", expr: desugarExpr(arm.guard), span: arm.guard.span }, ...body];
         }),
         span: e.span,
       };
+    }
     case "PipeExpr":
       return {
         kind: "pipe",
@@ -230,31 +421,66 @@ export function desugarExpr(e: Expr): CoreExpr {
           .map((a): CoreArg => ({ mode: null, expr: desugarExpr(a.value!), span: a.span })),
         span: e.span,
       };
-    case "CatchExpr":
+    case "CatchExpr": {
+      const body = armStmts(e.body);
+      if (e.binder !== null) {
+        // catch 绑定持有错误值（owning 绑定，非借用）
+        body.unshift({
+          kind: "bind",
+          name: e.binder,
+          mutable: false,
+          consuming: false,
+          borrow: null,
+          host: null,
+          sel: null,
+          ty: null,
+          init: opaque(e.span),
+          span: e.span,
+        });
+      }
       return {
         kind: "branch",
         cond: desugarExpr(e.inner),
-        arms: [armStmts(e.body)],
+        arms: [body],
         fallthrough: true,
         span: e.span,
       };
+    }
     case "ClosureExpr": {
-      const inits = e.captures.filter((c) => c.init !== null).map((c) => desugarExpr(c.init!));
-      const body = armStmts(e.body);
-      return seq(e.span, [...inits, { kind: "island", body, span: e.span }]);
+      const captures = e.captures.map((c) => ({
+        name: c.name,
+        mode: c.mode,
+        init: c.init !== null ? desugarExpr(c.init) : null,
+        span: c.span,
+      }));
+      const params: CoreParam[] = e.params.map((p) => ({
+        name: p.name,
+        isSelf: p.isSelf,
+        mode: p.mode,
+        ty: coreType(p.type),
+        span: p.span,
+      }));
+      return {
+        kind: "closure",
+        captures,
+        params,
+        ret: coreType(e.ret !== null ? e.ret.type : null),
+        body: armStmts(e.body),
+        span: e.span,
+      };
     }
     case "SpinExpr": {
       const arms: CoreStmt[][] = [armStmts(e.then)];
       if (e.elseBranch !== null) arms.push(armStmts(e.elseBranch));
-      const cond = e.cond !== null ? desugarExpr(e.cond) : { kind: "literal" as const, span: e.span };
+      const cond = e.cond !== null ? desugarExpr(e.cond) : { kind: "literal" as const, lit: "other" as const, span: e.span };
       return { kind: "branch", cond, arms, fallthrough: e.elseBranch === null, span: e.span };
     }
     default:
-      return { kind: "opaque", span: e.span };
+      return opaque(e.span);
   }
 }
 
-function desugarBlock(b: Block): CoreStmt {
+function desugarBlock(b: Block): Extract<CoreStmt, { kind: "block" }> {
   const stmts: CoreStmt[] = [];
   for (const s of b.stmts) stmts.push(...desugarStmt(s));
   if (b.tail !== null) stmts.push({ kind: "expr", expr: desugarExpr(b.tail), span: b.tail.span });
@@ -272,13 +498,22 @@ function desugarStmt(s: Stmt): CoreStmt[] {
             name: s.pattern.name,
             mutable: false,
             consuming: s.pattern.mode === "own",
+            borrow: null,
+            host: null,
+            sel: null,
             ty: coreType(s.typeAnn),
             init,
             span: s.span,
           },
         ];
       }
-      return [{ kind: "expr", expr: init, span: s.span }];
+      // 解构绑定（`val (a, b) = pair` / `val E.V(f) = x`）：先求值 init，再按 sel 下钻绑定
+      const binds: ProducedBind[] = [];
+      patternBinds(s.pattern, [], binds);
+      if (binds.length === 0) return [{ kind: "expr", expr: init, span: s.span }];
+      const out: CoreStmt[] = [{ kind: "expr", expr: init, span: s.span }];
+      for (const b of binds) out.push(bindStmt(b, init));
+      return out;
     }
     case "VarStmt":
       return [
@@ -287,6 +522,9 @@ function desugarStmt(s: Stmt): CoreStmt[] {
           name: s.name,
           mutable: true,
           consuming: false,
+          borrow: null,
+          host: null,
+          sel: null,
           ty: coreType(s.typeAnn),
           init: desugarExpr(s.value),
           span: s.span,
@@ -332,7 +570,8 @@ function desugarStmt(s: Stmt): CoreStmt[] {
     case "YieldStmt":
     case "ExprStmt":
       return [{ kind: "expr", expr: desugarExpr(s.kind === "ExprStmt" ? s.expr : s.value), span: s.span }];
-    case "GuardStmt":
+    case "GuardStmt": {
+      const { stmts: binds } = isBindStmts(s.cond);
       return [
         {
           kind: "expr",
@@ -345,7 +584,9 @@ function desugarStmt(s: Stmt): CoreStmt[] {
           },
           span: s.span,
         },
+        ...binds,
       ];
+    }
     case "WhileStmt":
       return [
         {
@@ -355,12 +596,71 @@ function desugarStmt(s: Stmt): CoreStmt[] {
             cond: desugarExpr(s.cond),
             body: [desugarBlock(s.body)],
             label: s.label,
+            iter: null,
             span: s.span,
           },
           span: s.span,
         },
       ];
-    case "ForStmt":
+    case "ForStmt": {
+      const iterExpr = desugarExpr(s.iter);
+      const binds: CoreStmt[] = [];
+      const isRange = s.iter.kind === "BinaryExpr" && s.iter.op === "..";
+      if (isRange) {
+        // 区间迭代：下标为 i64 按值绑定（非借用）
+        binds.push({
+          kind: "bind",
+          name: s.item,
+          mutable: false,
+          consuming: false,
+          borrow: null,
+          host: null,
+          sel: null,
+          ty: { kind: "name", name: "i64", args: [] },
+          init: opaque(s.span),
+          span: s.span,
+        });
+      } else if (s.second === null) {
+        binds.push({
+          kind: "bind",
+          name: s.item,
+          mutable: false,
+          consuming: false,
+          borrow: s.itemMode === "own" ? "consume" : "borrow",
+          host: iterExpr,
+          sel: [{ kind: "elem" }],
+          ty: coreType(s.itemType),
+          init: opaque(s.span),
+          span: s.span,
+        });
+      } else {
+        // 双绑定 `for i, x in c.enumerate()`：下标恒为按值绑定（core/02 §4.5）
+        binds.push({
+          kind: "bind",
+          name: s.item,
+          mutable: false,
+          consuming: false,
+          borrow: null,
+          host: null,
+          sel: null,
+          ty: coreType(s.itemType) ?? { kind: "name", name: "i64", args: [] },
+          init: opaque(s.span),
+          span: s.span,
+        });
+        binds.push({
+          kind: "bind",
+          name: s.second,
+          mutable: false,
+          consuming: false,
+          borrow: s.secondMode === "own" ? "consume" : "borrow",
+          host: iterExpr,
+          sel: [{ kind: "elem" }],
+          ty: coreType(s.secondType),
+          init: opaque(s.span),
+          span: s.span,
+        });
+      }
+      const inner = desugarBlock(s.body);
       return [
         {
           kind: "expr",
@@ -368,15 +668,17 @@ function desugarStmt(s: Stmt): CoreStmt[] {
             kind: "loop",
             cond:
               s.iterMode === "own"
-                ? { kind: "own", inner: desugarExpr(s.iter), span: s.iter.span }
-                : desugarExpr(s.iter),
-            body: [desugarBlock(s.body)],
+                ? { kind: "own", inner: iterExpr, span: s.iter.span }
+                : iterExpr,
+            body: [{ kind: "block", stmts: [...binds, ...inner.stmts], span: inner.span }],
             label: s.label,
+            iter: iterExpr,
             span: s.span,
           },
           span: s.span,
         },
       ];
+    }
     case "MaskStmt":
     case "UncheckStmt":
     case "RcheckStmt":
@@ -399,18 +701,27 @@ function desugarStmt(s: Stmt): CoreStmt[] {
 function structInfo(d: StructDecl): StructInfo {
   return {
     name: d.name,
+    typeParams: d.typeParams.map((tp) => tp.name),
     fields: d.members
       .filter((m) => m.kind === "FieldDecl")
       .map((m) => ({ name: m.name, ty: coreType(m.type) ?? unknown() })),
   };
 }
 
-/** 每个变体的负载类型：tuple 负载逐个，record 负载取字段类型，无负载为空表。 */
-function variantPayloads(d: EnumDecl | ErrorDecl): CoreType[][] {
+/** 变体表：tuple 负载逐个类型，record 负载取字段类型并记录字段名 */
+function variantInfos(d: EnumDecl | ErrorDecl): VariantInfo[] {
   return d.variants.map((v) => {
-    if (v.tuplePayload !== null) return v.tuplePayload.map((t) => coreType(t) ?? unknown());
-    if (v.recordPayload !== null) return v.recordPayload.map((f) => coreType(f.type) ?? unknown());
-    return [];
+    if (v.tuplePayload !== null) {
+      return { name: v.name, payload: v.tuplePayload.map((t) => coreType(t) ?? unknown()), fieldNames: null };
+    }
+    if (v.recordPayload !== null) {
+      return {
+        name: v.name,
+        payload: v.recordPayload.map((f) => coreType(f.type) ?? unknown()),
+        fieldNames: v.recordPayload.map((f) => f.name),
+      };
+    }
+    return { name: v.name, payload: [], fieldNames: null };
   });
 }
 
@@ -419,13 +730,8 @@ function implOwner(d: ImplDecl): string | null {
   return d.target.path[d.target.path.length - 1] ?? null;
 }
 
-function addFn(
-  fn: FnDecl,
-  owner: string | null,
-  sigs: Map<string, FnSig>,
-  userDrop: Set<string>,
-  fns: CoreFn[],
-): void {
+/** 第 1 遍：登记签名与 drop（不看函数体） */
+function registerSig(fn: FnDecl, owner: string | null, sigs: Map<string, FnSig>, userDrop: Set<string>): void {
   const params: CoreParam[] = fn.params.map((p) => ({
     name: p.name,
     isSelf: p.isSelf,
@@ -434,32 +740,57 @@ function addFn(
     span: p.span,
   }));
   const ret = coreType(fn.ret !== null ? fn.ret.type : null);
-  sigs.set(owner !== null ? `${owner}.${fn.name}` : fn.name, { params, ret });
-  const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
-  if (isDrop && owner !== null) userDrop.add(owner);
-  if (fn.body === null) return;
-  fns.push({
-    name: fn.name,
-    owner,
-    isDrop,
+  sigs.set(owner !== null ? `${owner}.${fn.name}` : fn.name, {
+    typeParams: fn.typeParams.map((tp) => tp.name),
     params,
     ret,
-    body: desugarBlock(fn.body),
-    span: fn.span,
   });
+  const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
+  if (isDrop && owner !== null) userDrop.add(owner);
 }
 
-/** 先收齐结构体、签名和 drop，再带着函数体返回。检查器第二遍才看体。 */
+/** 第 2 遍：脱糖函数体 */
+function pushFn(fn: FnDecl, owner: string | null, ownerTypeParams: readonly string[], fns: CoreFn[]): void {
+  if (fn.body === null) return;
+  const prevAlias = selfAlias;
+  selfAlias = owner;
+  try {
+    const params: CoreParam[] = fn.params.map((p) => ({
+      name: p.name,
+      isSelf: p.isSelf,
+      mode: p.mode,
+      ty: p.isSelf && owner !== null ? { kind: "name", name: owner, args: [] } : coreType(p.type),
+      span: p.span,
+    }));
+    const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
+    fns.push({
+      name: fn.name,
+      owner,
+      isDrop,
+      typeParams: [...ownerTypeParams, ...fn.typeParams.map((tp) => tp.name)],
+      params,
+      ret: coreType(fn.ret !== null ? fn.ret.type : null),
+      body: desugarBlock(fn.body),
+      span: fn.span,
+    });
+  } finally {
+    selfAlias = prevAlias;
+  }
+}
+
 /**
  * @param opaque 名字解析判定为非字段链的点分路径节点（resolver 输出）；desugar 期间生效
  */
 export function desugarModule(file: ModuleFile, opaque: ReadonlySet<object> = new Set()): DesugarResult {
   opaquePaths = opaque;
+  enumNames = new Set();
+  selfAlias = null;
   const structs = new Map<string, StructInfo>();
-  const enums = new Map<string, CoreType[][]>();
+  const enums = new Map<string, EnumInfo>();
   const sigs = new Map<string, FnSig>();
   const userDrop = new Set<string>();
   const fns: CoreFn[] = [];
+  // 第 1 遍：类型与签名（函数体在第 2 遍，枚举表对一切函数体可见）
   for (const item of file.items) {
     switch (item.kind) {
       case "StructDecl":
@@ -467,21 +798,49 @@ export function desugarModule(file: ModuleFile, opaque: ReadonlySet<object> = ne
         break;
       case "EnumDecl":
       case "ErrorDecl":
-        enums.set(item.name, variantPayloads(item));
+        enums.set(item.name, {
+          name: item.name,
+          typeParams: item.kind === "EnumDecl" ? item.typeParams.map((tp) => tp.name) : [],
+          variants: variantInfos(item),
+        });
+        enumNames.add(item.name);
         break;
       case "FnDecl":
-        addFn(item, null, sigs, userDrop, fns);
+        registerSig(item, null, sigs, userDrop);
         break;
       case "ImplDecl": {
         const owner = implOwner(item);
         for (const m of item.members) {
-          if (m.kind === "FnDecl") addFn(m, owner, sigs, userDrop, fns);
+          if (m.kind === "FnDecl") registerSig(m, owner, sigs, userDrop);
         }
         break;
       }
       case "TraitDecl":
         for (const m of item.members) {
-          if (m.kind === "FnDecl") addFn(m, item.name, sigs, userDrop, fns);
+          if (m.kind === "FnDecl") registerSig(m, item.name, sigs, userDrop);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  // 第 2 遍：函数体
+  for (const item of file.items) {
+    switch (item.kind) {
+      case "FnDecl":
+        pushFn(item, null, [], fns);
+        break;
+      case "ImplDecl": {
+        const owner = implOwner(item);
+        const tps = item.typeParams.map((tp) => tp.name);
+        for (const m of item.members) {
+          if (m.kind === "FnDecl") pushFn(m, owner, tps, fns);
+        }
+        break;
+      }
+      case "TraitDecl":
+        for (const m of item.members) {
+          if (m.kind === "FnDecl") pushFn(m, item.name, item.typeParams.map((tp) => tp.name), fns);
         }
         break;
       default:

@@ -1,0 +1,537 @@
+// ============================================================================
+// sema/types —— C3.1 类型底座
+// 存储归类（trivial / unique / shared）、视图谓词 IsView（core/03 §1.1、§1.2）、
+// 表达式类型推导（局部声明、形参、字段、用户与内建签名返回、T? / T ! E 解包）。
+// 推不出的类型一律 null：按 M2 §7 Q4“未知类型不报”口径跳过并计数，不当作视图。
+// ============================================================================
+
+import type {
+  BindSel,
+  CoreExpr,
+  CoreFn,
+  CoreType,
+  DesugarResult,
+  FnSig,
+  ParamMode,
+} from "../hir/core_ast.ts";
+import { BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "./builtins.ts";
+
+export type Storage = "trivial" | "unique" | "shared";
+
+const SCALARS = new Set([
+  "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize",
+  "f32", "f64", "bool", "char", "void", "never",
+]);
+
+const name = (n: string, args: readonly CoreType[] = []): CoreType => ({ kind: "name", name: n, args });
+const nullable = (inner: CoreType): CoreType => ({ kind: "nullable", inner });
+
+export function peelNullable(ty: CoreType): CoreType {
+  return ty.kind === "nullable" ? peelNullable(ty.inner) : ty;
+}
+
+/** 方法接收者与字段访问脱一层壳（core/02 §2.5）。 */
+export function autoDeref(ty: CoreType): CoreType {
+  const t = peelNullable(ty);
+  return t.kind === "star" ? peelNullable(t.inner) : t;
+}
+
+export function named(ty: CoreType): string | null {
+  if (ty.kind === "name") return ty.name;
+  if (ty.kind === "nullable") return named(ty.inner);
+  return null;
+}
+
+/** 具名类型的类型形参 → 实参映射（泛型结构体 / 枚举实例化） */
+function argMap(typeParams: readonly string[], args: readonly CoreType[]): ReadonlyMap<string, CoreType> {
+  const m = new Map<string, CoreType>();
+  typeParams.forEach((tp, i) => {
+    const a = args[i];
+    if (a !== undefined) m.set(tp, a);
+  });
+  return m;
+}
+
+export function subst(ty: CoreType, env: ReadonlyMap<string, CoreType>): CoreType {
+  switch (ty.kind) {
+    case "name": {
+      const hit = env.get(ty.name);
+      if (hit !== undefined) return hit;
+      if (ty.args.length === 0) return ty;
+      return { kind: "name", name: ty.name, args: ty.args.map((a) => subst(a, env)) };
+    }
+    case "star":
+      return { kind: "star", inner: subst(ty.inner, env) };
+    case "nullable":
+      return { kind: "nullable", inner: subst(ty.inner, env) };
+    case "slice":
+      return { kind: "slice", elem: subst(ty.elem, env) };
+    case "array":
+      return { kind: "array", elem: subst(ty.elem, env) };
+    case "tuple":
+      return { kind: "tuple", items: ty.items.map((i) => subst(i, env)) };
+    case "closure":
+      return {
+        kind: "closure",
+        params: ty.params.map((p) => subst(p, env)),
+        modes: ty.modes,
+        ret: ty.ret !== null ? subst(ty.ret, env) : null,
+      };
+    case "unknown":
+      return ty;
+  }
+}
+
+/** 字段类型：结构体字段查表（含泛型实参代换）；tuple 按 .0/.1 下标。 */
+export function fieldType(model: DesugarResult, ty: CoreType, field: string): CoreType | null {
+  const cur = autoDeref(ty);
+  if (cur.kind === "name") {
+    const st = model.structs.get(cur.name);
+    if (st === undefined) return null;
+    const f = st.fields.find((x) => x.name === field);
+    if (f === undefined) return null;
+    return st.typeParams.length > 0 ? subst(f.ty, argMap(st.typeParams, cur.args)) : f.ty;
+  }
+  if (cur.kind === "tuple") {
+    const i = Number(field);
+    return Number.isInteger(i) ? (cur.items[i] ?? null) : null;
+  }
+  return null;
+}
+
+/** 枚举变体负载类型：variantIndex 按下标、variantField 按字段名 */
+function variantPayload(
+  model: DesugarResult,
+  hostTy: CoreType,
+  variant: string,
+  pick: number | string,
+): CoreType | null {
+  const cur = autoDeref(hostTy);
+  if (cur.kind !== "name") return null;
+  const en = model.enums.get(cur.name);
+  if (en === undefined) return null;
+  const v = en.variants.find((x) => x.name === variant);
+  if (v === undefined) return null;
+  const env = en.typeParams.length > 0 ? argMap(en.typeParams, cur.args) : new Map<string, CoreType>();
+  if (typeof pick === "number") {
+    const t = v.payload[pick];
+    return t === undefined ? null : subst(t, env);
+  }
+  if (v.fieldNames === null) return null;
+  const i = v.fieldNames.indexOf(pick);
+  if (i < 0) return null;
+  const t = v.payload[i];
+  return t === undefined ? null : subst(t, env);
+}
+
+/** 容器 / 序列元素类型（for 元素、下标）：Vec/SlotBuf/[]T/[N]T → T；String/str → char */
+export function elemType(ty: CoreType): CoreType | null {
+  const t = autoDeref(ty);
+  switch (t.kind) {
+    case "slice":
+    case "array":
+      return t.elem;
+    case "name":
+      if (t.name === "Vec" || t.name === "SlotBuf") return t.args[0] ?? null;
+      if (t.name === "String" || t.name === "str" || t.name === "literal") return name("char");
+      return null;
+    default:
+      return null;
+  }
+}
+
+/** 绑定选择路径下钻：从宿主类型求被绑定部分类型 */
+export function selType(model: DesugarResult, hostTy: CoreType, sel: readonly BindSel[]): CoreType | null {
+  let ty: CoreType | null = hostTy;
+  for (const s of sel) {
+    if (ty === null) return null;
+    switch (s.kind) {
+      case "whole":
+        break;
+      case "elem":
+        ty = elemType(ty);
+        break;
+      case "index":
+        ty = name("i64");
+        break;
+      case "variantIndex":
+        ty = variantPayload(model, ty, s.variant, s.index);
+        break;
+      case "variantField":
+        // 单段 record 模式（variant===""）按结构体字段下钻
+        ty = s.variant === "" ? fieldType(model, ty, s.field) : variantPayload(model, ty, s.variant, s.field);
+        break;
+      case "tupleIndex":
+        ty = autoDeref(ty).kind === "tuple" ? ((autoDeref(ty) as { items: readonly CoreType[] }).items[s.index] ?? null) : null;
+        break;
+      case "some":
+        ty = peelNullable(ty);
+        break;
+      case "ok":
+      case "err":
+        // T ! E 的值侧类型不进签名（MVP 未定形），跳过
+        ty = null;
+        break;
+    }
+  }
+  return ty;
+}
+
+function combine(parts: readonly Storage[]): Storage {
+  if (parts.includes("unique")) return "unique";
+  if (parts.includes("shared")) return "shared";
+  return "trivial";
+}
+
+/** 存储归类：UniqueMove / SharedValue / TrivialCopy（原 ownership_checker classify） */
+export function storageClass(model: DesugarResult, ty: CoreType | null, seen: Set<string> = new Set()): Storage {
+  if (ty === null) return "trivial";
+  switch (ty.kind) {
+    case "unknown":
+    case "slice":
+      // str / []T 在本片按描述符的平凡复制处理。E0207 归 C3。
+      return "trivial";
+    case "closure":
+      return "trivial";
+    case "star":
+      return "unique";
+    case "nullable":
+      return storageClass(model, ty.inner, seen);
+    case "array":
+      return storageClass(model, ty.elem, seen);
+    case "tuple":
+      return combine(ty.items.map((t) => storageClass(model, t, seen)));
+    case "name": {
+      if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal") return "trivial";
+      // 自定义 drop 优先于 String / 字段归类，避免复制后双析构。
+      if (model.userDrop.has(ty.name)) return "unique";
+      if (ty.name === "String") return "shared";
+      if (ty.name === "Vec" || ty.name === "SlotBuf") return "unique";
+      if (seen.has(ty.name)) return "trivial";
+      const st = model.structs.get(ty.name);
+      if (st !== undefined) {
+        seen.add(ty.name);
+        const env = st.typeParams.length > 0 ? argMap(st.typeParams, ty.args) : undefined;
+        const parts = st.fields.map((f) => storageClass(model, env !== undefined ? subst(f.ty, env) : f.ty, seen));
+        seen.delete(ty.name);
+        return combine(parts);
+      }
+      const en = model.enums.get(ty.name);
+      if (en !== undefined) {
+        seen.add(ty.name);
+        const env = en.typeParams.length > 0 ? argMap(en.typeParams, ty.args) : undefined;
+        const parts = en.variants.flatMap((v) =>
+          v.payload.map((t) => storageClass(model, env !== undefined ? subst(t, env) : t, seen)),
+        );
+        seen.delete(ty.name);
+        return combine(parts);
+      }
+      return "trivial";
+    }
+  }
+}
+
+export function needsDrop(model: DesugarResult, ty: CoreType | null): boolean {
+  return storageClass(model, ty) !== "trivial";
+}
+
+/**
+ * IsView（core/03 §1.1、§1.2）：str / []T / fn(A)->B / 栈 dyn（deferred 无 AST 入口），
+ * 结构体与枚举按字段 / 负载传染；泛型实参代换后递归。裸类型形参（typeParams 内）
+ * 按“可能含视图”取真（core/03 §3.3a 第 4 条）。
+ */
+export function isView(
+  model: DesugarResult,
+  ty: CoreType | null,
+  typeParams: ReadonlySet<string> = new Set(),
+  seen: Set<string> = new Set(),
+): boolean {
+  if (ty === null) return false;
+  switch (ty.kind) {
+    case "unknown":
+      return false; // Q4：未知类型不报
+    case "slice":
+    case "closure":
+      return true;
+    case "star":
+      return false;
+    case "nullable":
+      return isView(model, ty.inner, typeParams, seen);
+    case "array":
+      return isView(model, ty.elem, typeParams, seen);
+    case "tuple":
+      return ty.items.some((t) => isView(model, t, typeParams, seen));
+    case "name": {
+      if (typeParams.has(ty.name)) return true;
+      if (ty.name === "str") return true;
+      if (SCALARS.has(ty.name) || ty.name === "literal" || ty.name === "String") return false;
+      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut") {
+        return ty.args.some((a) => isView(model, a, typeParams, seen));
+      }
+      if (seen.has(ty.name)) return false;
+      const st = model.structs.get(ty.name);
+      if (st !== undefined) {
+        seen.add(ty.name);
+        const env = st.typeParams.length > 0 ? argMap(st.typeParams, ty.args) : undefined;
+        const r = st.fields.some((f) => isView(model, env !== undefined ? subst(f.ty, env) : f.ty, typeParams, seen));
+        seen.delete(ty.name);
+        return r;
+      }
+      const en = model.enums.get(ty.name);
+      if (en !== undefined) {
+        seen.add(ty.name);
+        const env = en.typeParams.length > 0 ? argMap(en.typeParams, ty.args) : undefined;
+        const r = en.variants.some((v) =>
+          v.payload.some((t) => isView(model, env !== undefined ? subst(t, env) : t, typeParams, seen)),
+        );
+        seen.delete(ty.name);
+        return r;
+      }
+      return false;
+    }
+  }
+}
+
+/** 形参落点：仅“调用方位置”的 Place(p) 能流出函数（core/02 §2.6 落点表，MVP 同步函数） */
+export function placeCanEscape(model: DesugarResult, p: { readonly mode: ParamMode; readonly ty: CoreType | null }): boolean {
+  if (p.mode === "own") return false; // 被调方所有
+  if (p.mode === "mut") return true; // 原地借用
+  // 默认只读：UniqueMove / heap / 须保持地址的类型传地址；TrivialCopy 按值复制（落点被调方副本）
+  return storageClass(model, p.ty) !== "trivial" || (p.ty !== null && peelNullable(p.ty).kind === "star");
+}
+
+// ---------------------------------------------------------------------------
+// 表达式类型推导
+// ---------------------------------------------------------------------------
+
+/** 调用方绑定环境：类型推导只需按名取绑定类型 */
+export interface InferEnv {
+  readonly bindingType: (name: string) => CoreType | null;
+}
+
+const i64 = (): CoreType => name("i64");
+const strTy = (): CoreType => name("str");
+
+/** 被调签名：用户签名优先，内建方法 / 关联函数查表，返回签名与实参代换环境 */
+function callSig(
+  model: DesugarResult,
+  e: Extract<CoreExpr, { kind: "call" }>,
+  env: InferEnv,
+): { sig: FnSig; substEnv: ReadonlyMap<string, CoreType> } | null {
+  const c = e.callee;
+  if (c.kind === "ident") {
+    const sig = model.sigs.get(c.name);
+    return sig !== undefined ? { sig, substEnv: new Map() } : null;
+  }
+  if (c.kind === "field") {
+    const rt = inferType(model, c.target, env);
+    if (rt === null) return null;
+    const key = receiverKey(rt);
+    if (key === null) return null;
+    const user = model.sigs.get(`${key}.${c.name}`);
+    if (user !== undefined) {
+      const st = model.structs.get(key);
+      const env2 = st !== undefined && st.typeParams.length > 0 && rt.kind === "name" ? argMap(st.typeParams, rt.args) : new Map<string, CoreType>();
+      return { sig: user, substEnv: env2 };
+    }
+    const bi = BUILTIN_METHODS.get(`${key}.${c.name}`);
+    if (bi !== undefined) {
+      const base = autoDeref(rt);
+      const args = base.kind === "name" ? base.args : [];
+      return { sig: bi.sig, substEnv: argMap(bi.sig.typeParams, args) };
+    }
+    return null;
+  }
+  if (c.kind === "opaque" && c.path !== null) {
+    const bi = BUILTIN_FUNCS.get(c.path.join("."));
+    if (bi !== undefined) return { sig: bi.sig, substEnv: new Map() };
+    // 枚举变体构造 Packet.Data(...) → 枚举名
+    if (c.path.length >= 2) {
+      const en = model.enums.get(c.path[c.path.length - 2]);
+      if (en !== undefined && en.variants.some((v) => v.name === c.path![c.path!.length - 1])) {
+        return { sig: { typeParams: [], params: [], ret: name(en.name) }, substEnv: new Map() };
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
+/** 接收者类型的查表键：具名取其名，切片取 "[]T"（surface/03 §2 Q2 裁定） */
+function receiverKey(ty: CoreType): string | null {
+  const t = autoDeref(ty);
+  if (t.kind === "name") return t.name;
+  if (t.kind === "slice") return "[]T";
+  if (t.kind === "closure") return "fn";
+  return null;
+}
+
+/** 方法 / 调用的返回类型（实参代换后） */
+function callRet(
+  model: DesugarResult,
+  e: Extract<CoreExpr, { kind: "call" }>,
+  env: InferEnv,
+): CoreType | null {
+  const hit = callSig(model, e, env);
+  if (hit === null) return null;
+  return hit.sig.ret !== null ? subst(hit.sig.ret, hit.substEnv) : null;
+}
+
+/** 内建签名：供 view 检查复用（C3.2 起） */
+export function builtinSig(
+  model: DesugarResult,
+  e: Extract<CoreExpr, { kind: "call" }>,
+  env: InferEnv,
+): { sig: FnSig; builtin: BuiltinSig | null; substEnv: ReadonlyMap<string, CoreType> } | null {
+  const c = e.callee;
+  if (c.kind === "field") {
+    const rt = inferType(model, c.target, env);
+    if (rt === null) return null;
+    const key = receiverKey(rt);
+    if (key === null) return null;
+    const user = model.sigs.get(`${key}.${c.name}`);
+    if (user !== undefined) {
+      const st = model.structs.get(key);
+      const env2 = st !== undefined && st.typeParams.length > 0 && rt.kind === "name" ? argMap(st.typeParams, rt.args) : new Map<string, CoreType>();
+      return { sig: user, builtin: null, substEnv: env2 };
+    }
+    const bi = BUILTIN_METHODS.get(`${key}.${c.name}`);
+    if (bi !== undefined) {
+      const base = autoDeref(rt);
+      const args = base.kind === "name" ? base.args : [];
+      return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, args) };
+    }
+    return null;
+  }
+  if (c.kind === "opaque" && c.path !== null) {
+    const bi = BUILTIN_FUNCS.get(c.path.join("."));
+    if (bi !== undefined) return { sig: bi.sig, builtin: bi, substEnv: new Map() };
+  }
+  if (c.kind === "ident") {
+    const sig = model.sigs.get(c.name);
+    if (sig !== undefined) return { sig, builtin: null, substEnv: new Map() };
+  }
+  return null;
+}
+
+function branchValue(model: DesugarResult, e: Extract<CoreExpr, { kind: "branch" }>, env: InferEnv): CoreType | null {
+  // 值位置的 branch（if/match 表达式）：各臂末尾 expr 语句类型一致才算得出
+  let ty: CoreType | null = null;
+  let decided = false;
+  for (const arm of e.arms) {
+    const last = arm[arm.length - 1];
+    const t = last !== undefined && last.kind === "expr" ? inferType(model, last.expr, env) : null;
+    if (t === null) return null;
+    if (!decided) {
+      ty = t;
+      decided = true;
+    } else if (!typeEq(ty, t)) {
+      return null;
+    }
+  }
+  return ty;
+}
+
+export function typeEq(a: CoreType | null, b: CoreType | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "name":
+      return a.name === (b as { name: string }).name && a.args.length === (b as { args: readonly CoreType[] }).args.length &&
+        a.args.every((x, i) => typeEq(x, (b as { args: readonly CoreType[] }).args[i]));
+    case "star":
+    case "nullable":
+      return typeEq(a.inner, (b as { inner: CoreType }).inner);
+    case "slice":
+    case "array":
+      return typeEq(a.elem, (b as { elem: CoreType }).elem);
+    case "tuple":
+      return a.items.length === (b as { items: readonly CoreType[] }).items.length &&
+        a.items.every((x, i) => typeEq(x, (b as { items: readonly CoreType[] }).items[i]));
+    case "closure":
+      return true; // 闭包类型一致性的精确判定留给需要处
+    case "unknown":
+      return true;
+  }
+}
+
+export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): CoreType | null {
+  switch (e.kind) {
+    case "ident":
+      return env.bindingType(e.name);
+    case "self":
+      return env.bindingType("self");
+    case "literal":
+      switch (e.lit) {
+        case "string":
+          return strTy();
+        case "char":
+          return name("char");
+        case "bool":
+          return name("bool");
+        case "int":
+          return i64();
+        case "float":
+          return name("f64");
+        case "null":
+          return nullable({ kind: "unknown" });
+        default:
+          return null;
+      }
+    case "own":
+      return inferType(model, e.inner, env);
+    case "unwrap": {
+      const t = inferType(model, e.inner, env);
+      return t !== null ? peelNullable(t) : null;
+    }
+    case "coalesce": {
+      const t = inferType(model, e.left, env);
+      return t !== null ? peelNullable(t) : null;
+    }
+    case "field": {
+      const t = inferType(model, e.target, env);
+      if (t === null) return null;
+      const f = fieldType(model, t, e.name);
+      return e.optional && f !== null ? nullable(f) : f;
+    }
+    case "index": {
+      const t = inferType(model, e.target, env);
+      return t !== null ? elemType(t) : null;
+    }
+    case "struct":
+      return name(e.typeName);
+    case "alloc":
+      return { kind: "star", inner: name(e.typeName) };
+    case "call":
+      return callRet(model, e, env);
+    case "pipe": {
+      // |> 的返回类型即被调返回类型（left 占首参位）
+      const fake: Extract<CoreExpr, { kind: "call" }> = { kind: "call", callee: e.callee, args: e.args, span: e.span };
+      return callRet(model, fake, env);
+    }
+    case "closure":
+      return {
+        kind: "closure",
+        params: e.params.map((p) => p.ty ?? { kind: "unknown" as const }),
+        modes: e.params.map((p) => p.mode),
+        ret: e.ret,
+      };
+    case "branch":
+      return branchValue(model, e, env);
+    case "seq":
+    case "loop":
+    case "island":
+    case "opaque":
+      return null;
+  }
+}
+
+/** 函数级推导环境：形参表 + 逐语句更新的绑定表 */
+export function fnInferEnv(fn: CoreFn): { env: InferEnv; bind: (name: string, ty: CoreType | null) => void } {
+  const table = new Map<string, CoreType | null>();
+  for (const p of fn.params) table.set(p.name, p.ty);
+  return {
+    env: { bindingType: (n) => table.get(n) ?? null },
+    bind: (n, ty) => table.set(n, ty),
+  };
+}
