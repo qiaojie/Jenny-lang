@@ -48,8 +48,9 @@ test("统计：101 码（退役 3），12 别名，21 故障名（2026-10-28 B0�
   assert.equal(reg.aliases.length, 12);
   assert.equal(reg.panics.length, 21);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
-  assert.equal(byCode.get("E0226"), "现行"); // 2026-10-28 B2 随 core/02 §3.4 落地
-  for (const c of ["E0714", "W0201", "W0202"]) assert.equal(byCode.get(c), "已分配", c);
+  // K5 后落地批次新登记码的状态：随所属批次落地后由 已分配 改 现行 / vnext（docs/plan/k5_landing_batches_plan.md）
+  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "已分配", W0201: "已分配" };
+  for (const [c, st] of Object.entries(landing)) assert.equal(byCode.get(c), st, c);
   for (const c of ["E0328", "E0335", "E0712"]) assert.equal(byCode.get(c), "待重定", c);
 });
 

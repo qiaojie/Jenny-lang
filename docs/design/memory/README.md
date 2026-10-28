@@ -28,8 +28,8 @@
 | [第 2 轮评审 A 线](./draft/k0_memory_axioms.reviewA.md)、[B 线](./draft/k0_memory_axioms.reviewB.md) | 第 4 版的独立评审与复验 | 无 | 处置见第 4 版附录 C |
 | [H1 专项提案](./draft/h1_async_mut_inplace_proposal.md) | `async mut` 原地借用与出借帧固定 | §2 R1–R4（core/02 部分已于 2026-10-28 B2 落地，next/02 随 B5）；§5 推演场景 | — |
 | [存储域梳理](./draft/storage_domain_review.md) | 存储类别与执行域分轴、两段死亡、存储 × 借用、D1–D6 与 B1–B5 | §7 的裁定（D6-a 以 D6-a′ 为准） | — |
-| [K1 视图流](./draft/k1_view_flow_draft.md) | 双令牌、两档去向、按访问路径的来源、两层摘要 | 已裁定部分（§15）；§3.1 落点表按 M-H1-01 勘误（`async mut` 归调用方位置） | 返回预取移交（随 D6-a′） |
-| [K2 异步边界](./draft/k2_async_boundary_draft.md) | `FrameBorrows`、N2 独占区间、冷帧丢弃、完成槽、异步帧卡片初稿 | §3、§5、§7；卷首勘误为准 | §6 与 K2-I3 中的写回内容（M-H1-01） |
+| [K1 视图流](./draft/k1_view_flow_draft.md) | 双令牌、两档去向、按访问路径的来源、两层摘要 | 已落地（2026-10-28 B2、B3）：落点表 → core/02 §2.6；令牌、路径规则、返回与 `mut` 去向、两层摘要、调用方应用 → core/03 §2、§3.3–§3.7（以规范为准） | 返回预取移交（随 D6-a′） |
+| [K2 异步边界](./draft/k2_async_boundary_draft.md) | `FrameBorrows`、N2 独占区间、冷帧丢弃、完成槽、异步帧卡片初稿 | §3 `FrameBorrows` 已落地 core/03 §1.1（2026-10-28 B3）；§5、§7 随 next/02（B5）；卷首勘误为准 | §6 与 K2-I3 中的写回内容（M-H1-01） |
 | [K3 运行期见证](./draft/k3_runtime_witness_draft.md) | 隐式守卫 KA / KB / KR、引理 W、获取 / 释放 / 回滚 | §2–§7；卷首勘误为准（KB 消除改为 F-4 的 E-1–E-3，KA 可因计数溢出失败） | 原 KB 消除条件 |
 | [K4 不透明载体](./draft/k4_opaque_carrier_draft.md) | 六种封闭策略与封闭表、`TreeOnly`、`DomainBound` | 已裁定部分 | — |
 | [K6 位置与求值](./draft/k6_place_and_evaluation_draft.md) | 位置模型、求值事件、赋值次序、区间事件 | 已落地 core/02 §2.1、§3.1、§3.5、§4.7（2026-10-28 B2，以规范为准）；`LValue` 文法随 B4 | §3.4 构造预订（M-F2-01） |

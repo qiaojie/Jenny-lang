@@ -7,6 +7,7 @@
 > **新裁定落地**：返回视图 Origin 分层规则（0 源禁止 / 1 源直通 / 多源联合）；借用终点词法基线；视图元素容器处置（见 §1.3）
 > **F 批次修订**（2026-10-22）：F5（闭包视图谓词两分）、F8（路径级冻结扩展 + 出口时序）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)
 > **2026-10-23 Arena 三轮收敛**：§3.1 E0203 从"位置禁令"精化为"寿命比较禁令" + 同域豁免【vNext】（第三轮起 `arena T` 转运行期校验胖指针、离开 `IsView` 家族，豁免的 arena 动机被吸收，原则保留）；附录 A Arena 条款改写——local arena 蒸发为栈动态分配（2026-10-24 定名 `new stack [n]T { fill: v }`，next/07，零新类型构造器），显式 arena = 单所有者批量借用域（`arena T` 16B 胖指针，记号 2026-10-24 随命名提案拍板追认）。
+> **公理层落地**（2026-10-28，[落地批次](../../../plan/k5_landing_batches_plan.md) B3）：§1.1 `Fiber` 借用实参改按 `FrameBorrows` 正向定义；§2 来源改为 `In` / `Place` 两种形参令牌与路径规则；§3.3 / §3.3a 改为按合法令牌判定的返回与 `mut` 去向规则；新增 §3.6 两层摘要、§3.7 调用方应用；公理见 [core/00](./00_memory_model.md) §11（A4、A6、A12）。
 > **MVP 边界**：无 `gc T`（旧 E0215 托管对象条款整类不适用）、无 Arena（视图元素容器随之 deferred）、无 `dyn`、无 FFI `CStr` 溯源。
 > **2026-10-23 第四轮**：附录 B 新增 B.4——`from` 标注获 arena 检查消除第二动机，M4 判据扩展为"误拒频率 + 消除率"二元实测，两动机语法须统一设计。
 > **2026-10-24 第六轮注记**：arena 场景消除标注拍板为品牌参数 `BumpArena<'a>`（next/04 第 20–26 条），统一性问题处置 = 家族分工（arena = 品牌 / 视图 = `from`）；`from` 启用判据回归单一维度（§3.3 误拒频率），见附录 B.4 末注。
@@ -25,12 +26,24 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn
 
 **闭包谓词两分（2026-10-22 F5 修订）**：(a) **类型层**——`fn(A)->B` 一律视为可能含借用捕获，`IsView` 为真：「是否含借用捕获」是值属性，接收方从类型分不出，故谓词保守取真；**零捕获豁免只在构造点判定**（捕获清单为空的闭包值在构造点可静态确证无借用，可直接 `return`/存入）；(b) **参数层**——任何 `fn(A)->B` 形参只覆盖本次调用：被调方不得 `return` 之、不得存入堆/容器/更长寿绑定（违者在被调方报 `E0205`/`E0203`）。**唯一受控例外**（2026-10-25 表面统一 S5，S1 推演 S-1 / S-2）：`FiberScope.spawn_local` 可把栈闭包保存到所属 `fiber.scope` 调用的汇合点——前提是实参为闭包字面量（环境移入作用域持有的子任务帧）、子任务全部捕获项的 Origin 位于 `fiber.scope` 调用之外，借用持续到汇合点；规则与安全论证见 [next/02 §4](../next/02_concurrency_and_fiber.md)。
 
-**`Fiber` 值按闭包谓词两分处理【vNext】**（2026-10-26，[阶段评审处置](../../../plan/archive/stage_report_review_followup.md) 裁定 D-1，台账 IR-B1）：调用 `async fn` 得到的冷 `Fiber<T ! E>` 打包了实参，其中可能有对调用方存储的借用，与闭包的借用捕获同构，规则照搬上一段：
+**`Fiber` 值按闭包谓词两分处理【vNext】**（2026-10-26 裁定 D-1；2026-10-28 B3 改为正向定义，M-K2-01、M-K2-06、M-H1-01、M-K5-05）：调用 `async fn` 得到的冷 `Fiber<T ! E>` 打包了实参，其中可能有对调用方存储的借用，与闭包的借用捕获同构：
 
-- **借用实参**：除下列三种外，全部实参都算借用实参——(1) `own` 形参的实参，且其类型不是视图（所有权移交给帧；**视图类型的 `own` 实参**只移交了它拥有的部分，视图字段仍指向调用方存储，按其 Origin 计入借用实参，Origin ⊆ {Static} 时归入第 (3) 种——2026-10-26 全量推演 C-02）；(2) 默认只读形参中按位复制进帧的 `TrivialCopy` 值；(3) $\text{Origin} \subseteq \{\texttt{Static}\}$ 的视图。于是默认只读的 `heap T`、`String`、非平凡的 > 16B 值（next/02 §1.3 保障二的“按值搬入”只搬位模式，不转移其拥有的资源，调用方仍是所有者）、非 `own` 的 `self`、**全部 `mut` 形参**（含平凡值：被调方出口要写回调用方位置）都是借用实参。需要把这类数据交给分离任务时，先得到副本再 `own` 移交（`String` 赋值即 retain 副本，core/02 §1）；
-- **(a) 类型层**：$\text{IsView}(\texttt{Fiber<T ! E>})$ 保守取真；**零借用豁免只在构造点判定**——`async fn` 调用表达式没有借用实参时，所得 `Fiber` 可 `return`、存入、交给非结构化投递入口；
-- **(b) 值的 Origin**：有借用实参时，该 `Fiber` 值的 $\text{Origin}$ = 各借用实参 $\text{Origin}$ 的并集，按 §3 公理冻结源直到它被 `.await` 消费或析构；
-- **(c) 参数层**：经形参、返回值、泛型实参、容器或擦除得到的 `Fiber` 无法证明豁免，按视图处理；
+- **`FrameBorrows`**：按 [core/02 §2.6](./02_ownership_and_borrowing.md) 形参落点表与形参类型，正向列出调用点对调用方存储的依赖：
+  | 形参形态（`async fn`） | 落点 | 对调用方的依赖 |
+  | :--- | :--- | :--- |
+  | 默认只读、按指针传入（`heap T`、按地址传的 `UniqueMove`、泛型只读形参） | 调用方位置 | `PlaceRoot(a_p)`（§3.7） |
+  | 默认只读、按值搬入帧（`String`、> 16B 值；位模式副本，调用方仍是所有者） | 异步帧 | `PlaceRoot(a_p)` |
+  | `mut` 形参（含 `mut self`、平凡值） | 调用方位置（原地借用，core/02 §2.1 第 4 条） | `PlaceRoot(a_p)`，独占 |
+  | 实参路径最后一条非所有权边是 `gc` 共享边（含 `mut self` 接收者） | 调用方位置 | 调用方为该借用建立的见证锚定根 `{w}`：局部令牌，作用域为包含该调用表达式的最小词法块 |
+  | 默认只读、按值复制的 `TrivialCopy` 非视图（`i64`、`[N]u8`、`arena T`） | 被调方副本 | 无 |
+  | `own` 非视图形参 | 被调方所有 | 无 |
+  | 任意模式的视图类型形参（含视图类型的 `own` 形参、`dyn`、栈闭包） | — | `Origin(a_p)`（即 `In`） |
+  | 类型含类型形参者 | 按上述各行取并 | — |
+
+  $\text{FrameBorrows}(\text{调用点}) = \bigcup_p \text{依赖}(a_p) \setminus \{\texttt{Static}\}$。新增传参形态时只在落点表与本表补行。本表与原“除三种外全部算借用实参”的排除法逐行一致；排除法对经 `gc` 路径的非视图实参给出空 `Origin`，本表改由 `{w}` 承接（K5 J5）。
+- **(a) 类型层**：$\text{IsView}(\texttt{Fiber<T ! E>})$ 保守取真；**零借用豁免只在构造点判定**——$\text{FrameBorrows} = \varnothing$ 时，所得 `Fiber` 可 `return`、存入、交给非结构化投递入口；
+- **(b) 值的 Origin**：有借用时 $\text{Origin}(\text{fut}) = \text{FrameBorrows}(\text{调用点})$，按 §3 公理冻结源直到它被 `.await` 消费或析构（`mut` 实参按 core/02 §2.1 第 4 条独占）。含 `{w}` 时 `Fiber` 的 Live 须落在 `{w}` 的作用域内：返回报 `E0207`，存入更长寿位置报 `E0203`；
+- **(c) 参数层**：经形参、返回值、泛型实参、容器或擦除得到的 `Fiber` 无法证明豁免，按视图处理；`.await` 这样一个调用点不可见的 `Fiber`，结果的 Origin 取 $\subseteq \text{Origin}(\text{fut}) \cup \{\texttt{Static}\}$（视图流来源 ⊆ `FrameBorrows`，K2-T1）；
 - 直接 `.await` 不受影响（借用在同一语句内用完）；`fiber.scope` 的受控例外不变；非结构化投递入口（`fiber.spawn_local`、`SyncContext.spawn`、`WorkPool.spawn_parallel`）的实参须满足豁免，否则报 `E0205`（next/02 §2.3）。
 
 ### 1.2 结构体视图传染（自动推导，零标注）
@@ -47,17 +60,48 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn
 
 ## 2. `Origin(e)` 溯源演算
 
-对每个满足 $\text{IsView}$ 的表达式 $e$，编译器静态计算数据源根变量集合 $\text{Origin}(e) \subseteq \text{Vars} \cup \{\texttt{Static}\}$：
+对每个满足 $\text{IsView}$ 的表达式 $e$，编译器静态计算 $\text{Origin}(e)$：一组**来源令牌**（2026-10-28 落地，M-K1-01、M-K1-02、M-K5-01；core/00 §10.1、A4）。
+
+| 令牌 | 含义 | 能否流出函数 |
+| :--- | :--- | :--- |
+| `Static` | 字符串字面量、`literal` 驻留池 | 能 |
+| `In(p)` | 形参 `p`（含 `self`）的值**已经携带**的视图所引用的外部存储；`p` 的类型可能含视图（`IsView`，或含类型形参）时存在 | 能（返回值与 `mut` 去向） |
+| `Place(p)` | 形参 `p` **自身的存储位置**——从 `p` 的非视图部分派生视图时借的就是它 | 只在落点为调用方位置时能流向返回值（§3.3） |
+| `In(env)` | 闭包或函数值的借用捕获与捕获的视图；`copy` / `own` 捕获存放在闭包环境自身，不产生令牌 | 能 |
+| 局部令牌 | 局部变量 `{x}`、语句级临时值 `Temp_stmt`、arena 借用绑定 `{b}`、arena 直接访问的域所有者位置、`gc` 路径借用的见证锚定根 `{w}` | 不能 |
+
+同一形参可以同时提供两种存储，二者寿命不同：`struct Req { path: str, body: heap Buf }` 中，`r.path` 指向调用方的存储（`In(r)`），`own r` 析构时不受影响；`r.body.bytes.as_slice()` 指向 `r` 自己拥有的缓冲（`Place(r)`），`own r` 析构时一并释放。
+
+**路径规则**：视图总从某个位置派生（core/02 §3.5）。位置是从根出发的边序列，边分三种（core/00 §10.1 路径分类）：
+
+| 边 | 例 | 冻结根能否稳住目标 |
+| :--- | :--- | :--- |
+| **所有权边** | 内联字段、元组组件、`[N]T` 元素、`heap T` 解引用、`Vec` / `SlotBuf` 元素、`heap dyn` / `heap fn` 解引用、guard（`borrow T`）解引用 | 能：目标只有这一条所有者链 |
+| **视图边** | 解引用视图值：`str`、`[]T`、视图字段、栈 `dyn` | 目标是外部存储，已有自己的 `Origin` |
+| **共享边** | `String` 内容（计数母串，[core/05 §5](./05_storage_classes.md) 第 2 行）、`gc T` / `gc dyn` / `gc fn` 解引用、`arena T` 解引用、`handle T`（只经 guard）、`shared(mode) T`（只经临界区绑定）、`raw T` | 不能：目标另有别名或另有所有者 |
+
+自左向右扫描路径，以**最后一条视图边或共享边**为准：
+
+1. **全是所有权边**：来源是根的位置——根是形参 `x` 时得 `Place(x)`，是局部时得 `{x}`；
+2. **最后经过视图边**：来源是该视图值的 `Origin`；从形参出发经所有权边到达的视图字段得 `In(x)`；
+3. **最后经过共享边**：按该存储类别的规则——
+   - **`String` 内容**：强持有位置本身是保活依据、内容不可变，从持有份额的绑定派生的视图冻结该绑定，来源记到该绑定（形参得 `Place`，局部得 `{x}`），结论与规则 1 相同；
+   - **`gc`**：从托管对象派生视图禁止（`E0215`，next/03 §8.1）；调用点一侧见 §3.7；
+   - **`arena`，经 `get()` / `get_opt()` / `get_mut()`**：借用绑定 `b` 持有域读者计数，只覆盖 `b` 的存活区间，**`b` 是自己的来源根**，`Origin = {b}`（局部令牌）；
+   - **`arena`，直接访问**（品牌或同作用域证明，next/04 §4.1）：来源是能证明域存活的域所有者位置，一律为局部令牌（D6-a′：被调方自己派生的 arena 来源不流出，读者计数不跨函数移交）；
+   - **`handle` / `shared` / `raw`**：`handle` 只能经 guard 访问，guard 解引用是所有权边；`shared` 只在临界区闭包内可达，闭包返回类型被 `E0709` 限为非视图；`raw` 属用户担保区。
+
+由此：
 
 $$\begin{aligned}
 \text{Origin}(\text{字符串字面量}) &= \{\texttt{Static}\} \\
-\text{Origin}(x.\text{field}) &= \text{Origin}(x) \\
-\text{Origin}(\text{借用绑定 } b) &= \text{Origin}(\text{host}(b)) \quad\text{（经 core/02 §4.6 追溯至宿主）} \\
-\text{Origin}(x[i]) = \text{Origin}(x[i..j]) &= \text{Origin}(x) \quad\text{（}x\text{ 为非视图拥有者时即 } \{x\}\text{）} \\
-\text{Origin}(f(e_1,\dots,e_n)) &= \text{由 §3.3 分层规则确定}
+\text{Origin}(\text{借用绑定 } b) &= \text{按宿主路径的路径规则}\quad\text{（core/02 §4.1）} \\
+\text{Origin}(f(e_1,\dots,e_n)) &= \text{由 §3.6 摘要与 §3.7 调用方应用确定}
 \end{aligned}$$
 
-**下标是位置**（2026-10-26 全量推演 C-18）：下标表达式 `x[i]` 作接收者、字段访问的前缀或视图源时是位置（place），不复制。宿主像借用绑定一样，锁定到该语句结束或所派生视图的 Live 结束。只有绑定到变量或按值传递时，才按 core/01 §2 的元素三分流处理。于是 `fn first(v: Vec<String>) -> str { return v[0].as_str() }` 按单源直通合法，Origin = {v}。
+`r.path` 走视图边得 `In(r)`，`r.name.as_str()` 走所有权边得 `Place(r)`：旧式 $\text{Origin}(x.\text{field}) = \text{Origin}(x)$ 在自有字段上不成立，函数内部同样按路径规则求值。
+
+**下标是位置**（2026-10-26 全量推演 C-18）：下标表达式 `x[i]` 作接收者、字段访问的前缀或视图源时是位置（place），不复制。宿主像借用绑定一样，锁定到该语句结束或所派生视图的 Live 结束。只有绑定到变量或按值传递时，才按 core/01 §2 的元素三分流处理。于是 `fn first(v: Vec<String>) -> str { return v[0].as_str() }` 合法：`v` 是默认只读的 `UniqueMove` 形参，落点为调用方位置，`Origin = {Place(v)}`。
 
 非视图类型的独立局部绑定是自身的数据根（$\text{Origin}(x) = \{x\}$），不因初始化右值借用他变量而被污染（`val sub: String = s.sub_string(...)` 不传染 `s`）。
 
@@ -69,7 +113,9 @@ $$\begin{aligned}
 
 - 装箱为 `heap View`；存入非视图结构体字段、错误载荷、全局 `static`；`return` 给比源更长寿的宿主（见 3.3）。
 
-**同域豁免【vNext】**（2026-10-23 Arena 借用模型重建模）：`Origin = {arena}` 的显式 arena 引用可存入**同一 arena** 的对象（同寿命互指，AST/IR 图场景）；跨域存储仍禁。**第三轮注**：`arena T` 转为运行期校验胖指针后不再经本豁免（非视图、活性由 arena 表项代际号运行期校验，细则见 [`../../next/specs/04_arena.md`](../next/04_arena.md)）；本豁免原则保留给未来纯静态场景。MVP 无 Arena，本豁免不影响 MVP 子集。
+~~**同域豁免【vNext】**（2026-10-23）~~——2026-10-28 撤销（M-K1-12，core/00 §4.1）：arena 对象不承载视图（`literal` 除外，`E0327`），arena 内互指用 `arena T` 胖指针。
+
+**擦除点**【vNext】（2026-10-28 落地，M-K4-06；core/00 A12）：具体类型擦除为 `heap dyn` / `gc dyn`、闭包擦除为 `heap fn` / `gc fn` 时，`IsView` 为真的内容在擦除点被拒（`E0203`；借用捕获进入 `heap fn` / `gc fn` 报 `E0205`），所以这四种擦除载体都不是视图（谓词封闭表见 next/01）。
 
 ### 3.2 活跃区间源冻结（`E0202_VIEW_INVALIDATION`）
 
@@ -77,45 +123,95 @@ $$\begin{aligned}
 - 编译器实现可将活跃区间放宽至 CFG 末次使用（反向活跃分析），但放宽必须经规范追认后方可放行（防规范/实现漂移）；
 - 在 $p \in \text{Live}(v)$ 处，对任意 $s \in \text{Origin}(v)$：禁止 `f(mut s)`、`own s`、`s = ...` 重赋值（违者 `E0202`）；
 - **路径级冻结扩展（2026-10-22 F8 修订）**：禁令名单扩到**根之下会释放/覆盖视图所指向存储的位置写入**——`box ∈ Origin(v)` 时，`Live(v)` 内 `box.ptr = null` / `box.ptr = other` / `box.ptr.take()` 等报 `E0202`（core/02 §3.1.7 覆写三步只保证写入前旧值安全析构，不解除本禁令）；
-- **出口时序（2026-10-22 F8 修订）**：块出口**先结束相关视图的 $\text{Live}$，再析构源**——视图与源同点死亡不构成冲突；
-- 冻结完备性论证：视图源分两类——唯一所有者（栈值 `T` / 独占 `heap T`），按变量名静态冻结即完备（无别名绕过）；`String`（`SharedValue`，可有别名）不可变且 RC 保活，别名无法使内容失效，唯一风险是 SSO 内联地址随 `own`/重赋值移动，已由禁 `own`/禁重赋值条款覆盖。
+- **出口时序（2026-10-22 F8 修订）**：块出口**先结束相关视图的 $\text{Live}$，再析构源**——视图与源同点死亡不构成冲突；这一次序要求视图类型没有用户析构钩子，所以满足 `IsView` 的类型禁定义 `drop` 钩子（`E0226`，core/02 §3.4 第 9 条）；
+- 冻结完备性论证（2026-10-28 按路径分类改写，M-S04；core/00 A5）：冻结根只稳住**全所有权路径**上的目标——唯一所有者（栈值 `T` / 独占 `heap T`）按变量名静态冻结即完备。共享路径由该存储类别承担：`String` 不可变且强持有位置保活，别名无法使内容失效，SSO 内联地址随 `own` / 重赋值移动的风险已由禁 `own` / 禁重赋值覆盖（另见 A7）；`gc` 不派生视图（`E0215`）；arena 借用绑定是自己的来源根，读者计数保活（core/05 §6）。
 
-### 3.3 返回视图的分层溯源规则（`E0207_LOCAL_VIEW_RETURN_ESCAPE`）—— 裁定落地
+### 3.3 返回视图的溯源规则（`E0207_LOCAL_VIEW_RETURN_ESCAPE`）—— 2026-10-28 按令牌改写
 
-设 $f(p_1,\dots,p_n) \to \tau_{\text{ret}}$ 且 $\text{IsView}(\tau_{\text{ret}})$：
+设 $f(p_1,\dots,p_n) \to \tau_{\text{ret}}$ 且 $\text{IsView}(\tau_{\text{ret}})$（M-K1-02、M-K1-04；core/00 A4、A6）。返回值的**合法令牌**：
 
-1. **无视图源参数**（无 $p_i$ 能提供视图数据）→ **禁止返回视图**，每个 `return e` 必须满足 $\text{Origin}(e) = \{\texttt{Static}\}$，否则 `E0207`；
-2. **恰一个视图源参数**（含 `self`）→ 返回视图直通：$\text{Origin}(\text{ret}) = \text{Origin}(p_i)$，合法当且仅当每个 `return e` 满足 $\text{Origin}(e) \subseteq \text{Origin}(p_i) \cup \{\texttt{Static}\}$；
-3. **多个视图源参数** → 联合规则：函数体内每个 `return e` 须满足 $\text{Origin}(e) \subseteq \bigcup_i \text{Origin}(p_i) \cup \{\texttt{Static}\}$；**调用处** $\text{Origin}(r) = \bigcup_i \text{Origin}(a_i)$（保守并集，已知误拒代价由 M4 实测评估）。
+$$\text{Legal}(\text{ret}) = \{\texttt{Static}\} \cup \{\text{In}(p_i)\} \cup \{\text{In}(\text{env})\} \cup \{\text{Place}(p_i) \mid p_i \text{ 的落点为调用方位置（core/02 §2.6）}\}$$
 
-三层均禁止的公共项：返回指向函数局部变量、局部定长数组/容器、语句级非视图临时对象（$\text{Origin} = \{\texttt{Temp}_{\text{stmt}}\}$）、以及将在函数出口销毁底座的 `own` 非视图形参的视图（一律 `E0207`）。
+每个 `return e` 须满足 $\text{Origin}(e) \subseteq \text{Legal}(\text{ret})$，否则报 `E0207`；arena 派生的局部令牌混入时报 `E0328`（改义待 next/04 落地，见 next/08）。由此：
 
-**异步函数的视图源参数【vNext】**（2026-10-26，裁定 D-1′，台账 IR-B5）：`async fn` 中**按值搬入被调帧**的形参——`String`、> 16B 值形参与全部 `mut` 形参（next/02 §1.3 保障二）——不计入上述视图源参数：它们的存储在被调帧内，帧随完成释放，返回由其派生的视图报 `E0207`。按指针传入的形参（视图类型形参、默认只读的 `heap T` 等）照常可作视图源。同步函数的 `mut` 形参是原地借用，不受本条影响。
+- 局部变量、局部定长数组 / 容器、语句级临时值、arena 借用绑定、`gc` 路径见证根 `{w}` 一律不得作源；
+- `own` 非视图形参的落点为被调方所有，`Place` 非法；视图类型的 `own` 形参仍有 `In`；
+- 按值复制的 `TrivialCopy` 形参落点为被调方副本，`Place` 非法（N1）；
+- 默认只读的 `UniqueMove` 形参与泛型默认只读形参落点为调用方位置，`Place` 合法。
 
-> **deferred 逃生舱**：签名级 Origin 标注（如 `-> str from haystack`）已预留设计位置，是否启用由 M4 对第 3 层误拒案例的实测决定（2026-10-21 裁定）。
+旧分层规则（0 源禁止 / 1 源直通 / 多源联合）是签名契约 `FlowContract`（§3.6）的特例：调用点使用 `FlowImpl` 时，多源并集变为精确并集。
 
-### 3.3a 写入 `mut` 位置的视图（双侧规则，2026-10-26 全量推演 C-03）
+**异步函数**【vNext】：按值搬入帧的形参落点为异步帧，`Place` 非法；`mut` 形参虽为调用方位置（原地借用），本卷维持保守，不作返回视图源（D-1′，2026-10-26 裁定 IR-B5）。
 
-视图可能经 `mut` 形参或 `mut self` 带出调用。两侧规则缺一不可：
+> **deferred 逃生舱**：签名级 Origin 标注（如 `-> str from haystack`）已预留设计位置，是否启用由 M4 对 `FlowContract` 误拒案例的实测决定（2026-10-21 裁定）。
 
-1. **被调方**：写入 `mut` 形参或 `mut self` 所指位置（含其内部路径）的视图 $e$，须满足 $\text{Origin}(e) \subseteq \{\texttt{Static}\} \cup \{p \mid p \text{ 是类型为视图或为泛型形参的形参}\}$，否则报 `E0203`。
-   - 不得作为源的有：局部变量、局部定长数组 / 容器、语句级临时值、`own` 非视图形参、非视图类型的借用形参（如 `s: String`）；
-   - 需要把 `String` / `Vec` 的切片写进 `mut` 形参时，形参须声明为 `str` / `[]T`，由调用点取视图；
-   - 泛型形参按“可能是视图”参与本条，所以字典模式只编译一份也是安全的。
-2. **调用方**：调用结束后，凡类型满足 $\text{IsView}$ 的 `mut` 实参与 `mut self` 接收者，其 Origin 并入本次调用全部视图实参的 Origin。
-   - 视图实参含视图类型的 `own` 实参，以及以视图实例化的泛型实参；
-   - $\text{IsView}$ 按调用点实例化后的类型判定，含 §1.2 的结构体传染与 §1.3 的容器整体传染；
-   - 异步调用在 `.await` 表达式处合并，同时覆盖成功、错误与取消出口。
+### 3.3a 写入 `mut` 位置的视图（2026-10-28 按令牌改写）
 
-例：`fn set(mut h: Holder, s: str) { h.s = s }` 本身合法，调用 `set(mut h, t.as_str())` 之后 Origin(h) ∋ t，`t` 先于 `h` 死亡即报 `E0202` / `E0203`；`fn bad(mut h: Holder, s: String) { h.s = s.as_str() }` 在被调方报 `E0203`。代价是调用后 `mut` 实参被冻结，可能出现保守误拒，与 §3.3 第 3 层同类。
+视图可能经 `mut` 形参或 `mut self` 带出调用（M-K1-03、M-K1-05、M-K1-07；core/00 A4、A6）。
+
+1. **两档去向**：`mut` 去向 $d$ 的合法令牌只收 `In` 与 `Static`——$\text{Legal}(d) = \{\texttt{Static}\} \cup \{\text{In}(p_i)\} \cup \{\text{In}(\text{env})\}$，其中含 $d$ 入口时已有的内容 $\text{In}(d)$；`Place` 一律不得流入 `mut` 去向（同时禁止自引用结构 `x.slice = x.buf.as_slice()`）。要把 `String` / `Vec` 的切片写进 `mut` 去向，在调用点取视图：`set(mut h, s.as_str())`。
+2. **被调方不变式（K1-I0）**：在函数体内**任一程序点**与**每个出口**（正常、错误；`async fn` 另含取消），每个 `mut` 去向满足 $\text{Origin}(d) \subseteq \text{Legal}(d)$，每个返回值满足 §3.3。检查点是一切改变去向 `Origin` 的地方：直接写入（含内部路径）、内层调用后的吸收（§3.7）、模式绑定写回。违反即在**混入点**报错：`mut` 去向报 `E0203`，返回报 `E0207`，arena 局部令牌报 `E0328`；诊断附流动链（经过哪条边、哪次调用）。
+3. `mut` 去向不享受 §3.2 的出口时序豁免：它的寿命高于被调方的一切局部，局部令牌一旦混入即违反；也不需要冻结到出口：`In` 与 `Static` 指向调用方存储，被调方无从释放。
+4. **泛型体按“必然合法”检查**：泛型体只编译一份，须对一切实例化都成立；类型含类型形参的去向按“可能是视图”参与检查，字典模式只编译一份也成立。
+5. **调用方**：调用后按 §3.7 吸收——凡类型满足 $\text{IsView}$（按调用点实例化后的类型，含 §1.2、§1.3 的传染）的 `mut` 实参与 `mut self` 接收者，其 Origin 并入摘要中流向它的令牌的映射。
+
+例：`fn set(mut h: Holder, s: str) { h.s = s }` 合法，调用 `set(mut h, t.as_str())` 后 Origin(h) ∋ t，`t` 先于 `h` 死亡即报 `E0202` / `E0203`；`fn bad(mut h: Holder, s: String) { h.s = s.as_str() }` 在被调方混入点报 `E0203`（`Place(s)` 不得流入 `mut` 去向）。
 
 ### 3.4 语句级临时对象封锁
 
-若实参/接收者是未绑定局部变量的非视图右值临时对象（`val r = get_name().as_str()`），其在语句分号处销毁；视图活跃区间超出该语句即报 `E0207`，fix_recipe 引导拆两行（`val n = get_name()` 先绑定）。
+若实参/接收者是未绑定局部变量的非视图右值临时对象（`val r = get_name().as_str()`），其在语句分号处销毁；视图活跃区间超出该语句即报 `E0207`，fix_recipe 引导拆两行（`val n = get_name()` 先绑定）。经调用吸收时同样适用（2026-10-28 落地，M-K1-08）：`Temp_stmt` 经 §3.7 并入寿命超出本语句的位置——新建绑定、已有绑定的 `mut` 去向或返回值——在调用点报 `E0207`。“语句”指脱糖后的完整外层语句（core/02 §4.7）。
 
 ### 3.5 栈闭包逃逸（`E0205_STACK_CLOSURE_ESCAPE`）
 
 含借用捕获的栈闭包 `fn[v](...)` 是视图（$\text{Origin}(c) = \{v, \dots\}$），服从全部视图封锁公理：不得 `return`、不得存入容器、不得赋给比源长寿的绑定。**零捕获豁免（2026-10-22 F5 修订）**：捕获清单为空的闭包在**构造点**可静态确证无借用，可直接 `return`/存入；离开构造点后按类型层规则保守对待（§1.1 两分）。
+
+### 3.6 两层摘要：`FlowImpl` 与 `FlowContract`（2026-10-28 落地，M-K1-06）
+
+对可调用对象，**视图流摘要**是一组边 `t → d`：令牌 `t` ∈ {`In(p)`、`Place(p)`、`In(env)`}，去向 `d` ∈ {`ret`，某个 `mut` 形参或 `mut self`}，含义是调用返回（含错误返回）后 `d` 处的视图**可能**引用 `t` 代表的存储。摘要分两层：
+
+- **`FlowImpl(f)`**：从 `f` 脱糖后的带类型 CoreIR 推导出的实际边集——对每个程序点维护各去向与局部绑定的令牌集合，内层调用按 §3.7 用其摘要更新，取全部出口处去向中出现的形参令牌；递归在调用图强连通分量上求最小不动点（初值空集、单调、格有限，必终止）；泛型体只推导**一次**，实例化时丢弃去向非视图的边与映射为空的 `In`（与 effect 的单态化推导不同：视图流诊断不得随编译模式改变）。`FlowImpl` 是推导事实，随模块编译产物产出，不进 `.jni`、不进签名，产物同时记录“本函数已通过 K1-I0”（core/04 §5.1）；
+- **`FlowContract(sig)`**：只由签名决定，等于在某个与签名一致的实例化下合法的全部边——`In(p) → d`（`p` 的类型可能含视图，含 `Self`、类型形参、关联类型）、`Place(p) → ret`（`p` 在某个实例化下落点为调用方位置）、`In(env) → d`（签名是函数值类型时）。
+
+**K1-T1**：对每个已通过 K1-I0（§3.3a）的 Jenny 实现 `f` 及其所实现或所转换到的签名 `sig`，$\text{FlowImpl}(f) \subseteq \text{FlowContract}(sig)$。因此 trait 实现、函数到函数值的转换、具体类型擦除为 `dyn` 都不需要另做摘要包含检查。
+
+**调用点选用**：
+
+| 调用形态 | 使用 |
+| :--- | :--- |
+| 直接调用具名函数（含跨模块）、静态解析到具体类型的方法 | 目标的 `FlowImpl`；拿不到可用产物的已验证目标用 `FlowContract` |
+| 静态解析到未被覆盖的 trait 默认方法 | 默认方法体在 trait 定义处推导的单份 `FlowImpl`；体内经 `self` 调用的其他 trait 方法走 `FlowContract` |
+| 经类型形参约束调用（泛型体内 `x.m()`）、`dyn` 方法、函数值（`fn` / `heap fn` / `gc fn`） | `FlowContract`；诊断注明“此处使用签名契约” |
+| 未验证的外部目标（FFI 声明、`raw` 函数指针） | `FlowContract` 作为**假设**，属用户担保区（core/00 §2.3），计入审计报告 |
+
+**已接受的后果**：同一个被调函数，直接调用时按 `FlowImpl` 可能被接受，改为经 `dyn`、函数值或类型形参约束调用时按 `FlowContract` 可能被拒。
+
+### 3.7 调用方应用（2026-10-28 落地，M-K1-01、M-K1-07、M-K1-08、M-K5-05）
+
+设调用点选用摘要 `Σ`（§3.6），实参 `a_p` 对应形参 `p`。
+
+**令牌映射**：
+
+- `In(p)` ↦ `Origin(a_p)`；实例化后 $\neg\text{IsView}(\text{Type}(a_p))$ 时为空；`In(env)` ↦ 被调闭包值的 `Origin`；
+- `Place(p)` ↦ `PlaceRoot(a_p)`，按 §2 路径规则在调用方一侧求值：
+  - `a_p` 只经所有权边到达：其根变量（或调用方自己的形参令牌）；
+  - `a_p` 是非视图右值临时值：`Temp_stmt`；
+  - `a_p` 的根是 arena 借用绑定或经 arena 直接访问：相应局部令牌；
+  - `a_p` 的路径穿过 `gc`：同步调用的 `Σ` 中确有 `Place(p) → d` 边时报 `E0215`（调用点变体），所以 `len(g.items)` 这类不返回视图的调用不受影响；计算 `async` 调用的 `FrameBorrows` 时取调用方的见证锚定根 `{w}`（§1.1）。
+
+**吸收**：
+
+1. 返回值：$\text{Origin}(\text{结果}) = \{\texttt{Static}\} \cup \bigcup_{(t \to \text{ret}) \in \Sigma} \text{map}(t)$；
+2. `mut` 去向：对 `Σ` 中每条 `t → d`，若实例化后 $\text{IsView}(\text{Type}(a_d))$，则 $\text{Origin}(a_d) \mathrel{\cup}= \text{map}(t)$（含 `IsView` 的 `mut self` 接收者）；
+3. 吸收后立即检查：调用方自己的 K1-I0（`a_d` 是调用方的 `mut` 去向或将被返回时）与本卷寿命公理；`Temp_stmt` 混入寿命超出本语句的位置时报 `E0207`（§3.4）。
+
+**哪些出口要吸收**：`FlowImpl` 汇总被调方全部出口的去向内容；调用方在调用后仍继续执行的每条路径上应用——
+
+| 被调方出口 | 返回值 | `mut` 去向 |
+| :--- | :--- | :--- |
+| 正常返回 | 吸收 | 吸收 |
+| 错误返回（调用方 `catch`、`??`，或以 `?` 继续传播） | 无视图结果 | **吸收**：被调方在错误出口前写入 `mut` 去向的视图仍在其中 |
+| `async fn` 取消【vNext】 | 无 | 吸收：`mut` 实参是原地借用，被调方已直接写入调用方位置 |
+| 故障（开发配置终止进程；生产配置拆除所在隔离单元） | — | 不需要：该单元之后不再执行 |
 
 ## 4. 规范性正反例语料
 
@@ -124,8 +220,9 @@ $$\begin{aligned}
 fn slice_of(s: str, start: i64, len: i64) -> str ! StrError { ... }
 val head: str = slice_of(text, 0, 4)?   // Origin(head) = {text}
 
-// ❌ 反例 1：多源联合下的临时对象绑架（已知保守误拒，fix_recipe 引导拆行）
-val r: str = pick(a, make_temp())        // 拒：Origin(r) ∋ Temp_stmt
+// ❌ 反例 1：多源联合下的临时对象绑架（按 FlowContract 时的保守误拒，fix_recipe 引导拆行）
+val r: str = pick(a, make_temp())        // 经函数值 / dyn / 泛型约束调用时拒：Origin(r) ∋ Temp_stmt
+                                         // 直接调用且 FlowImpl(pick) 只含 a → ret 时接受（§3.6）
 
 // ❌ 反例 2：视图活跃期内修改源（E0202）
 val s: []Elem = v.as_slice()

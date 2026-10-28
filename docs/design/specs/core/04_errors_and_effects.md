@@ -199,6 +199,8 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
   - grant − 推导集 ≠ ∅（过度授予）→ 审计警告，供 `spindle audit` 收敛最小授权；
 - **推导诊断事实**：`AllocNative` 等纯实现事实仍被推导并进入诊断输出（`--ai-json`），但不构成 grant 义务、不进任何签名。
 - **vNext 补充事实**（2026-10-25）：`AllocHandle`（句柄分配，`WorkStealing` 投递入口据此拦截，与 `AllocGC` 同理，next/02 §2.1、next/05 §8）；“运行期借用类型集”（本模块对哪些类型执行 `rcheck` 运行期借用，跨模块汇总后决定哪些类型的析构、移交、`mut` 改写需要运行期检查，next/05 §7）；`AccessDomainLocal`（访问 `@tls static`，`WorkStealing` 投递入口据此拦截，next/02 §7.2）；残留的 `Lock`（同步区间未在函数内闭合，next/02 §8.2）。以上同属推导诊断事实，不进签名。
+- **擦除点并入**【vNext】（2026-10-28 落地，M-K5-06；core/00 A14）：具体函数或闭包转换为 `fn` / `heap fn` / `gc fn` 值、具体类型擦除为 `dyn` / `heap dyn` / `gc dyn` 时，被擦除体（`dyn` 为该具体类型对该 trait 的全部方法实现）推导出的域局部事实（`AllocGC`、`AllocHandle`、`AccessDomainLocal`）并入**外围函数**的推导集。擦除后的间接调用不再单态化，不并入则这些事实会在投递入口前丢失；`heap fn` / `heap dyn` 在投递入口构造点的 `Send` 证明另查这三项（next/02 §5.1）。
+- **视图流摘要 `FlowImpl`**（2026-10-28 落地，M-K1-06；[core/03 §3.6](./03_views_and_origin.md)）：与 effect 推导集同为推导事实，随模块编译产物产出，不进 `.jni`、不进签名；产物同时记录“本函数已通过 K1-I0”；模块发布时与推导集同样校验“产物与源码重推一致”。缓存键须含全部语义依赖：函数自身的 CoreIR、用到的每个内层摘要、相关类型的 `IsView` 与形参落点、trait 签名；内层摘要的指纹按强连通分量自底向上计算，任一内层摘要变化（扩大或缩小）都会改变上层的键。上游构建对比新旧 `FlowImpl`，边集扩大时报 `W0202_FLOW_IMPL_WIDENED`，提示可能影响下游——这只是提示，失效由缓存依赖键保证。
 - **派生约束事实**（2026-10-25 表面统一 S5；编译器待补）：泛型函数 / 类型的类型形参直接出现在引用构造器之下时（`heap T`、`new gc own x` 中 `x: T` 等），派生事实“`T` 不得为引用构造器类型”，与上一条同样进入蓝图摘要与 `--ai-json`、不进签名；它属于模块对外契约，变化须出现在蓝图摘要差分中。实例化违反时报 `E0305`，规则见 [next/00 §1.7.1](../next/00_syntax_and_control_flow.md)。
 
 ### 5.2 标签集（11→6）
@@ -395,7 +397,7 @@ res catch err {
 | `OUT_OF_MEMORY` | 堆、arena、帧栈分配失败（分配器进程共享；暂定，原型实测后再议） | surface/03 §1.1 |
 | `STACK_OVERFLOW` | 调用栈溢出（深递归、析构链；暂定，恢复依赖平台信号处理） | 本节 |
 | `FAULT_DURING_TEARDOWN` | 拆除过程中发生原本属于可恢复级的故障（§7.6） | §7.6、next/02 §11.3 |
-| `REFCOUNT_SATURATED` | 引用计数饱和：`String` / `shared` 对象不再释放；`gc` 对象改由后备追踪回收 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 5 条 |
+| `REFCOUNT_OVERFLOW` | 强持有位置的计数递增将越过上限：撤回本次递增，新持有位置不产生，计数不回绕；`upgrade()` 溢出同样报本故障（2026-10-28 落地，M-V4-01；取代 `REFCOUNT_SATURATED`） | core/01 §3.2、core/00 A16；`shared` 与 `gc` 的计数随 next/02 §6.4、next/03 §2.2 落地 |
 | `DOMAIN_SEALED_ACCESS` | 域结束中访问已析构或已封闭的 `@tls static` / `FiberLocal`，或首次懒初始化 `@tls static` | next/03 §12 |
 
 各故障名的**级别只在** [next/08 §4](../next/08_diagnostics_registry.md) 登记（2026-10-26 全量推演 C-53：本表不再复制级别列）。

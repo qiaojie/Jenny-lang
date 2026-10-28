@@ -50,16 +50,16 @@
 | `E0112` | `E0112_UNKNOWN_ATTRIBUTE` | E | 现行 | next/00 §2.4、next/09 | 属性名未在 next/09 登记、附着位置不在登记范围内或参数形态不符；退役属性同码并给出替代写法（2026-10-25） |
 | `E0201` | `E0201_USE_AFTER_OWN` | E | 现行 | core/02 §3.1 | 使用已 `Moved` 的绑定；循环回边消费循环外变量（已实现） |
 | `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移 |
-| `E0203` | `E0203_VIEW_STRUCT_ESCAPE` | E | 现行 | core/03 §3.1 | 视图驻留于比其 Origin 更长寿的位置 |
+| `E0203` | `E0203_VIEW_STRUCT_ESCAPE` | E | 现行 | core/03 §3.1、§3.3a | 视图驻留于比其 Origin 更长寿的位置；`mut` 去向混入非法令牌（2026-10-28 B3） |
 | `E0204` | `E0204_EFFECT_GRANT_VIOLATION` | E | 现行 | core/04 §5.1 | 效果推导集超出模块授予（合并旧 `E0503`） |
 | `E0205` | `E0205_STACK_CLOSURE_ESCAPE` | E | 现行 | core/03 §3.5 | 含借用捕获的栈闭包逃逸（`return`、存入、`fn` 形参被存储） |
-| `E0207` | `E0207_LOCAL_VIEW_RETURN_ESCAPE` | E | 现行 | core/03 §3.3 | 返回 Origin 不满足分层溯源规则的视图 |
+| `E0207` | `E0207_LOCAL_VIEW_RETURN_ESCAPE` | E | 现行 | core/03 §3.3、§3.4、§3.7 | 返回 Origin 含非法令牌的视图；`Temp_stmt` 经调用吸收进寿命超出本语句的位置（2026-10-28 B3 按令牌改写） |
 | `E0208` | `E0208_MOVE_OUT_OF_SHARED_GC` | E | vnext | next/03 §9 第 5 条 | `own` 的操作数路径经过 `gc` 引用（共享宿主），单独移出任何字段；宿主独占时归 `E0214`（2026-10-25 界定） |
 | `E0211` | `E0211_IMPLICIT_MOVE_FORBIDDEN` | E | 现行 | core/02 §3.1 第 5 条 | `UniqueMove` 值无 `own` 的隐式移动；绑定变体：借用绑定或借用来源交出所有权，含 `for` 两处 `own` 不配对（2026-10-25 补，编译器待补）（主体已实现） |
 | `E0212` | `E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN` | E | 现行 | core/02 §4.6、next/00 §6.1 | 闭包体引用未列入捕获清单的外层变量 |
 | `E0213` | `E0213_DROP_HOOK_ON_GC_TYPE` | E | vnext | next/03 §11 | 满足 `MayContainStrongGc(T)` 的类型定义用户 `drop` 钩子（含泛型实例化后满足）；合成析构与原生 teardown 不受限（2026-10-26 重定，原“终结期副作用禁区”取消） |
 | `E0214` | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | E | 现行 | core/02 §3.2–§3.3 | 钩子外对**独占宿主**的结构性活位置单独 `own`（两档文案）；经 `gc` 路径的归 `E0208`（已实现） |
-| `E0215` | `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN` | E | vnext | next/03 §8 | 从 `gc T` 托管对象创建视图 |
+| `E0215` | `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN` | E | vnext | next/03 §8；调用点变体 core/03 §3.7 | 从 `gc T` 托管对象创建视图 |
 | `E0216` | `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` | E | 现行 | core/02 §2.3 | `heap T` 隐式脱壳传给 `: T` 形参 |
 | `E0217` | `E0217_PAYLOAD_NOT_PLAIN` | E | 现行 | core/04 §2.2、§2.3 | 寄存器载荷超过 Tier-1 的 8B，或字段不满足 `TrivialCopy ∧ Send` 且不是可进节点的 `String` / `literal` / `parent`（2026-10-25 扩义并改名；字符串字段进节点见 core/04 §2.2；编译器待补） |
 | `E0218` | `E0218_ERROR_PARENT_CHAIN_VIOLATION` | E | 现行 | core/04 §2.4 | 错误变体 `parent` 字段声明违规 |
@@ -128,7 +128,7 @@
 | `E0714` | `E0714_LOCAL_SLOT_SAME_KEY_REENTRY` | E | 已分配 | `FiberLocal` 访问 API 论证稿 §9.3 E-3′（随 B5 写入 next/02 §7.2） | 对同一 `FiberLocal` / `ThreadLocal` 键的冲突嵌套访问（`read` 内 `write`、`write` 内任意访问）经摘要可证时编译期拒绝；判不了的由槽状态在运行期检出 `RUNTIME_BORROW_VIOLATION`（M-K2-11、M-CD-06；C5 草案 D-2） |
 | `E0905` | `E0905_TEST_LITERAL_OVERFITTING` | E | 现行 | surface/02 §6 | `.jn` 中出现 `jenny_test` 专用字面量 |
 | `W0201` | `W0201_GUARD_ESCAPE` | W | 已分配 | next/05 §5.2（随 B6 补码） | 显式 guard 被 `return`、存入更长寿的树形结构、被闭包捕获或跨 `.await` 存活；`@safe("…")` 消警。`rcheck` guard 逃出围栏块是错误，不在本码（M-K3-08）（C-68、M-K8-01；C5 草案 D-3） |
-| `W0202` | `W0202_FLOW_IMPL_WIDENED` | W | 已分配 | K1 论证稿 §7 第 8 条（随 B3 写入 core/04 §5.1） | 上游 `FlowImpl` 的边集相对上次构建扩大，提示可能影响下游；只是提示，失效由缓存依赖键保证（M-K1-06；C5 草案 D-4） |
+| `W0202` | `W0202_FLOW_IMPL_WIDENED` | W | 现行 | core/04 §5.1；core/03 §3.6 | 上游 `FlowImpl` 的边集相对上次构建扩大，提示可能影响下游；只是提示，失效由缓存依赖键保证（M-K1-06；2026-10-28 B3 落地，规范已落地，编译器待补） |
 | `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现）；vNext 形态 `gc(weak) T?` / `arena T?` / `borrow T?` 同码（2026-10-26 全量推演 C-52，编译器待补） |
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |
 | `W0303` | `W0303_NEW_STACK_CONSTANT_LENGTH` | W | vnext | next/07 §2 第 5 条 | `new stack` 长度为编译期常量（规范已落地，编译器待补） |
@@ -179,8 +179,8 @@
 | `CONTRACT_VIOLATION` | 可恢复 | 现行 | surface/02 §2 | `requires`（无 `else`）/ `ensures` / `invariant` 违例（2026-10-26） |
 | `OUT_OF_MEMORY` | 致命 | 现行 | surface/03 §1.1、core/04 §7.5 | 堆、arena、帧栈分配失败（2026-10-26；致命为暂定） |
 | `STACK_OVERFLOW` | 致命 | 现行 | core/04 §7.5 | 调用栈溢出（2026-10-26；致命为暂定） |
-| `REFCOUNT_SATURATED` | 轻微 | 现行 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 5 条 | `String` / `shared` 计数饱和后对象不再释放；`gc` 计数饱和后改由后备追踪回收（2026-10-26）【2026-10-28 拍板：由 `REFCOUNT_OVERFLOW` 取代，随 B3 退役（M-V4-01；C5 草案 D-8）】 |
-| `REFCOUNT_OVERFLOW` | 可恢复 | 已分配 | K0 第 4 版 A16（随 B3 写入 core/01 §3.2、core/04 §7，随 B6 写入 next/03 §2.2） | 强持有位置的计数递增将越过上限：撤回本次递增并报故障，新持有位置不产生，计数不回绕；`upgrade()` 溢出同样报本故障（M-V4-01；C5 草案 D-8） |
+| `REFCOUNT_SATURATED` | 轻微 | 待重定 | core/01 §3.2、next/02 §6.4.1、next/03 §2.2 第 5 条 | `String` / `shared` 计数饱和后对象不再释放；`gc` 计数饱和后改由后备追踪回收（2026-10-26）【2026-10-28 由 `REFCOUNT_OVERFLOW` 取代：core/01、core/04 已于 B3 改写；next/02 §6.4、next/03 §2.2 的饱和条款随 B5、B6 改写后本名退役（M-V4-01）】 |
+| `REFCOUNT_OVERFLOW` | 可恢复 | 现行 | core/01 §3.2、core/04 §7.5；core/00 A16 | 强持有位置的计数递增将越过上限：撤回本次递增并报故障，新持有位置不产生，计数不回绕；`upgrade()` 溢出同样报本故障（M-V4-01；2026-10-28 B3 落地；`shared` 与 `gc` 的计数随 next/02、next/03 落地） |
 | `STACK_ALLOC_BAD_LENGTH` | 可恢复 | vnext | next/07 §2 第 4 条 | `new stack` 的 `n < 0` 或超过单次分配上限（2026-10-26） |
 | `FAULT_DURING_TEARDOWN` | 致命 | vnext | core/04 §7.6、next/02 §11.3 | 拆除过程中发生原本属于可恢复级的故障（如析构中整数溢出），诊断记录原故障名；自身为致命级的故障照报原名，轻微级仍只记录（2026-10-26；全量推演 C-45） |
 | `DOMAIN_SEALED_ACCESS` | 致命 | vnext | next/03 §12 | 域结束中访问已析构（逐项封闭）或封闭入口后的 `@tls static` / `FiberLocal`，或域结束第 2 步开始后首次懒初始化 `@tls static`（2026-10-26 GC-20；同日全量推演 C-14 / C-25 扩到逐项封闭） |
