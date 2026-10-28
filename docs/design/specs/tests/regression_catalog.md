@@ -37,7 +37,7 @@
 | E15 | 规范审计 | `tools/spec_audit.ts` | 关键字、旧拼写、未决项登记等（D1–D5） | 退出码 0；182 条（D1 8、D2 0、D3 4、D3f 24、D4 68、D5 78）。D3 中 3 条为既有条目；`next/00` 第 386 行 `E0201` 是 M2 新增的检查器误报（`heap fn` 的 `own` 捕获，M2 复验 m-2，随 M5 修）。M2 曾新增 4 条 D3（185），C3.7 修复后消去 3 条，见 [M2 复验](../../../tests/2026-10-28_m2_independent_review.md) |
 | E16 | 规范语料 | `tools/spec_corpus.ts --strict` | `compiler/tests/spec_corpus/`：按诊断码组织的正反例，next/08 全部现行 / vnext 码各至少一条反例与一条近邻正例（[计划](../../../plan/spec_corpus_plan.md)） | 216 条：run 91/91；gap 123（误报 0）；known 2；覆盖 96 / 96 码（`E0706` 反例豁免，F9）（2026-10-28 C3.7 增 `E0211-P2` / `P3`） |
 | E17 | M2 准出门禁 | `tests/sema/m2_gate.ts` | M2 14 码正反例（同构 spec_corpus M2 用例）+ W0202 构建级差分 + 契约注明 + `unknownSites` 计数器 | 5 通过（2026-10-28 C3.6 建立） |
-| E18 | 参考执行运行时 | `tests/runtime/jrt_tests.ts` | M2b-1 `jrt` 审计运行时：每类违例（UAF、双重析构、读已移交 / 未初始化、失效引用、泄漏）必报与不报、析构次序与两阶段、覆写三步、故障与整数（[M2b-1 计划](../../../plan/m2b_reference_execution_plan.md)） | 27 通过（2026-10-28 R1 建立） |
+| E18 | 参考执行运行时 | `tests/runtime/jrt_tests.ts` | M2b-1 `jrt` 审计运行时：每类违例（UAF、双重析构、读已移交 / 未初始化、失效引用、泄漏）必报与不报、析构次序与两阶段、覆写三步、故障与整数（[M2b-1 计划](../../../plan/m2b_reference_execution_plan.md)） | 28 通过（2026-10-28 R1 建立；同日补 subLoc 用例） |
 
 ## 2. 规范位置反查
 

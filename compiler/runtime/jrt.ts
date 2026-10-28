@@ -360,7 +360,7 @@ export class Runtime {
   }
 
   /** 位置引用的子路径（字段访问不改变根） */
-  sub(l: Loc, field: string): Loc {
+  subLoc(l: Loc, field: string): Loc {
     return { k: "loc", cell: l.cell, gen: l.gen, path: [...l.path, field] };
   }
 

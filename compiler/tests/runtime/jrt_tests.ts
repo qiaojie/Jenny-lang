@@ -348,6 +348,19 @@ test("计步：超出预算抛 StepLimit（计划 §3.1 T 类），不是违例"
   }, StepLimit);
 });
 
+test("subLoc：字段子路径读写，与整数 sub 不冲突（防同名方法覆盖）", () => {
+  const rt = new Runtime();
+  rt.defineType("P", { fields: ["x", "y"], hook: null });
+  rt.enter();
+  const p = rt.decl("p", rt.rec("P", { x: 1n, y: 2n }, S), true, S);
+  const ly = rt.subLoc(rt.loc(p, [], S), "y");
+  assert.equal(rt.lread(ly, S), 2n);
+  rt.lwrite(ly, 5n, S);
+  assert.equal(rt.field(rt.read(p, S), "y", S), 5n);
+  assert.equal(rt.sub(5n, 2n, "i64", S), 3n);
+  rt.exit(S);
+});
+
 test("复制：TrivialCopy 记录按值，改副本不影响原值", () => {
   const rt = new Runtime();
   rt.defineType("P", { fields: ["x"], hook: null });
