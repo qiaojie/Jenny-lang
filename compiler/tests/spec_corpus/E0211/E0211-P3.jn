@@ -1,0 +1,12 @@
+// case: E0211-P3
+// spec: core/02 §4.1（SharedValue 载荷为 retain 出的独立值）
+// expect: -
+// mode: run
+// milestone: M2
+
+fn keep(own s: String) {}
+fn good(v: Vec<String>) {
+  for s in v {
+    keep(own s)
+  }
+}

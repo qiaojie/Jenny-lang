@@ -1,0 +1,12 @@
+// case: E0211-P2
+// spec: core/02 §4.1（TrivialCopy 载荷为按位复制）
+// expect: -
+// mode: run
+// milestone: M2
+
+fn take(own n: i64) {}
+fn good(m: i64?) {
+  if m is some(x) {
+    take(own x)
+  }
+}

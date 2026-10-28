@@ -537,4 +537,48 @@ fn f() {
   assert.equal(tyStr(ts.get("n") ?? null), "i64");
 });
 
+// --------------------------------------------------------------------------
+// C3.7 复验修复（M2 独立复验 M2-1、m-1）
+// --------------------------------------------------------------------------
+
+test("T21 借用绑定按载荷分流：TrivialCopy / SharedValue 载荷在四个产生点都可 own（core/02 §4.1）", () => {
+  const cases: [string, string][] = [
+    ["if is / i64", `fn take(own n: i64) {}\nfn f(m: i64?) {\n  if m is some(x) { take(own x) }\n}`],
+    ["if is / String", `fn keep(own s: String) {}\nfn f(m: String?) {\n  if m is some(s) { keep(own s) }\n}`],
+    ["guard is", `fn take(own n: i64) {}\nfn f(m: i64?) {\n  guard m is some(x) else { return }\n  take(own x)\n}`],
+    ["match", `enum Msg { Num(i64), Nop }\nfn take(own n: i64) {}\nfn f(m: Msg) {\n  match m {\n    Msg.Num(x) -> take(own x)\n    Msg.Nop -> {}\n  }\n}`],
+    ["for", `fn take(own n: i64) {}\nfn f(v: Vec<i64>) {\n  for x in v { take(own x) }\n}`],
+  ];
+  for (const [name, src] of cases) {
+    const { diagnostics } = checkModuleReport(parseSrc(src).ast);
+    assert.deepEqual(diagnostics.map((d) => d.code), [], name);
+  }
+});
+
+test("T22 借用绑定按载荷分流：UniqueMove 载荷仍禁 own（T14 的反面不回归）", () => {
+  const { diagnostics } = checkModuleReport(
+    parseSrc(`
+struct Node { v: i64 }
+fn take(own n: heap Node) {}
+fn f(v: Vec<heap Node>) {
+  for x in v { take(own x) }
+}
+`).ast,
+  );
+  assert.deepEqual(diagnostics.map((d) => d.code), ["E0211_IMPLICIT_MOVE_FORBIDDEN"]);
+});
+
+test("T23 new 非 heap 类型头的结果类型为未知：不按操作数的值类型要求 var（m-1）", () => {
+  const m = modelOf(`
+struct Doc { n: i64 }
+fn f() {
+  val g = new gc Doc { n: 1 }
+  val h = new heap Doc { n: 1 }
+}
+`);
+  const ts = bindTypes(m, "f");
+  assert.equal(ts.get("g") ?? null, null);
+  assert.equal(tyStr(ts.get("h") ?? null), "heap Doc");
+});
+
 console.log(`\n${passed} passed`);

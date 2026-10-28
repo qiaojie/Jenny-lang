@@ -587,14 +587,18 @@ class Checker {
       // for 元素 / 窄化（sel whole）锁全宿主；模式载荷仅 UniqueMove 锁（§4.1 表）；
       // consume 绑定消费宿主（Moved），不加锁。
       const seg0 = st.sel !== null && st.sel.length === 1 ? st.sel[0]?.kind : null;
+      const storage = this.classify(ty);
       const needLock =
         st.borrow === "borrow" &&
-        (seg0 === "elem" || seg0 === "whole" || this.classify(ty) === "unique");
+        (seg0 === "elem" || seg0 === "whole" || storage === "unique");
+      // 拥有关系同样按 §4.1 表分流：只有 UniqueMove 载荷是借用绑定（三禁忌）；
+      // TrivialCopy 为按位复制、SharedValue 为 retain 出的独立值，可 own；
+      // 类型未知（含 vnext 构造器）按 Q4 不报，同按独立值处理。
       frame.push({
         name: st.name,
         mutable: st.borrow === "consume",
-        owned: st.borrow === "consume",
-        storage: this.classify(ty),
+        owned: st.borrow === "consume" || storage !== "unique",
+        storage,
         state: "alive",
         ty,
         origin,

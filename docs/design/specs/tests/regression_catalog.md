@@ -28,14 +28,14 @@
 | E6 | 词法 | `tests/lexer/run_tests.ts` | 词法与 ASI | 28 通过 |
 | E7 | 命名基线 | `tests/naming/run_tests.ts` | 命名统一迁移的语义基线 | 6 通过 |
 | E8 | 解析 | `tests/parser/run_tests.ts` | 产生式覆盖、往返 | 30 通过 |
-| E9 | 语义 | `tests/sema/run_tests.ts` | M1 语义检查 + C3.1 类型底座 + C3.2 视图来源与逃逸 | 50 + 20 + 20 通过 |
+| E9 | 语义 | `tests/sema/run_tests.ts` | M1 语义检查 + C3.1 类型底座 + C3.2 视图来源与逃逸 | 140 通过（run 50 + type 23 + view 20 + freeze 22 + flow_summary 25；2026-10-28 C3.7 增 T21–T23） |
 | E10 | M1 准出门禁 | `tests/sema/m1_gate.ts` | E0101–E0108、E0201、E0211、E0214 正反例；seed_10 配对 | 6 通过 |
 | E11 | 诊断格式 | `tests/diagnostics/run_tests.ts` | 注册表解析、计数快照、生成物一致、诊断输出 | 14 通过（计数快照随 next/08 增删码同步） |
 | E12 | 表面基线 | `tests/surface/run_tests.ts` | 表面统一迁移的语义基线与 ABI 字符串 | 24 通过 |
 | E13 | seed_10 | `src/jenny.ts check <file>`，`benchmarks/seed_10` 下全部 `.jn` / `.jni` | 端到端解析与 M1 语义 | 20 / 20 退出码 0 |
 | E14 | K0 公理语料 | `tools/k0_axiom_examples.ts` | [35 号](./35_k0_axiom_examples.md) | 71 条：run 29/29；gap 6（待组件 6——构建级 A4-P3 / A4-N4 由 flow_summary_tests 与 m2_gate 承接、A2-P3 / A8-P2 待 M2b、A8-P1 / A8-N1 待 C4，已命中 0，误报 0）；parse 36/36（2026-10-28 C3.5 增 A4-P2 / A4-N3 / A6-N3） |
-| E15 | 规范审计 | `tools/spec_audit.ts` | 关键字、旧拼写、未决项登记等（D1–D5） | 退出码 0；185 条（D1 8、D2 0、D3 7、D3f 24、D4 68、D5 78），均为既有条目，只看增量 |
-| E16 | 规范语料 | `tools/spec_corpus.ts --strict` | `compiler/tests/spec_corpus/`：按诊断码组织的正反例，next/08 全部现行 / vnext 码各至少一条反例与一条近邻正例（[计划](../../../plan/spec_corpus_plan.md)） | 214 条：run 89/89；gap 123（待实现 123，已命中 0，误报 0）；known 2；覆盖 96 / 96 码（`E0706` 反例豁免，F9）（2026-10-28 建立；C3.5 增 M2 里程碑 40 条 run） |
+| E15 | 规范审计 | `tools/spec_audit.ts` | 关键字、旧拼写、未决项登记等（D1–D5） | 退出码 0；182 条（D1 8、D2 0、D3 4、D3f 24、D4 68、D5 78）。D3 中 3 条为既有条目；`next/00` 第 386 行 `E0201` 是 M2 新增的检查器误报（`heap fn` 的 `own` 捕获，M2 复验 m-2，随 M5 修）。M2 曾新增 4 条 D3（185），C3.7 修复后消去 3 条，见 [M2 复验](../../../tests/2026-10-28_m2_independent_review.md) |
+| E16 | 规范语料 | `tools/spec_corpus.ts --strict` | `compiler/tests/spec_corpus/`：按诊断码组织的正反例，next/08 全部现行 / vnext 码各至少一条反例与一条近邻正例（[计划](../../../plan/spec_corpus_plan.md)） | 216 条：run 91/91；gap 123（误报 0）；known 2；覆盖 96 / 96 码（`E0706` 反例豁免，F9）（2026-10-28 C3.7 增 `E0211-P2` / `P3`） |
 | E17 | M2 准出门禁 | `tests/sema/m2_gate.ts` | M2 14 码正反例（同构 spec_corpus M2 用例）+ W0202 构建级差分 + 契约注明 + `unknownSites` 计数器 | 5 通过（2026-10-28 C3.6 建立） |
 
 ## 2. 规范位置反查

@@ -254,7 +254,7 @@ import std.fiber
 async fn consume(own pkt: heap Packet) -> void ! AnyError {
     var slot: heap? Packet = own pkt
     fiber.scope(fn[mut slot](mut s: FiberScope) -> void ! AnyError {
-        if slot.take() is some(p) {                                   // 单次消费范式（next/00 §6.2 公理 3）
+        if slot.take() is some(own p) {                               // 单次消费范式（next/00 §6.2 公理 3）；`heap Packet` 载荷须 `own` 才可移交（core/02 §4.1、§4.3，2026-10-28 M2 复验 M2-2）
             s.spawn_parallel(fn[own p]() -> void ! AnyError { finish(own p) })?   // own 捕获：heap Packet 需满足 Send
         }
     }).await?
@@ -626,7 +626,7 @@ impl<T> FiberLocal<T> {
 async fn process_one(own pkt: heap Packet) -> void ! AnyError {
     var slot: heap? Packet = own pkt
     fiber.scope(fn[mut slot](mut s: FiberScope) -> void ! AnyError {
-        if slot.take() is some(p) {
+        if slot.take() is some(own p) {      // 2026-10-28 M2 复验 M2-2：UniqueMove 载荷须 own 才可移交（core/02 §4.1、§4.3）
             s.spawn_parallel(fn[own p]() -> void ! AnyError { finish(own p) })?
         }
     }).await?
