@@ -70,7 +70,7 @@
 | `E0223` | `E0223_OWN_REPEATED` | E | 现行 | next/00 §1.3、附录 A `NewOperand` | `own` 连续叠用（已实现） |
 | `E0224` | `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL` | E | vnext | next/02 §4 规则 4.3 | `spawn_local` 实参不是闭包字面量（规范已落地，编译器待补） |
 | `E0225` | `E0225_COPY_CAPTURE_NOT_COPYABLE` | E | 现行 | core/02 §1、§4.6 | `fn[copy k]` 的 `k` 不满足 `TrivialCopy ∨ SharedValue`（含视图）（2026-10-25，规范已落地，编译器待补） |
-| `E0226` | `E0226_DROP_HOOK_ON_VIEW_TYPE` | E | 已分配 | K0 第 4 版 A6（随落地批次 B2 写入 core/02 §3.4） | 满足 `IsView` 的类型定义用户 `drop` 钩子（M-K1-11；C5 草案 D-1） |
+| `E0226` | `E0226_DROP_HOOK_ON_VIEW_TYPE` | E | 现行 | core/02 §3.4 第 9 条 | 满足 `IsView` 的类型定义用户 `drop` 钩子（M-K1-11；2026-10-28 B2 落地，规范已落地，编译器待补） |
 | `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 冗余可空（已实现） |
 | `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |
 | `E0303` | `E0303_BRAND_OUTSIDE_BUMPARENA` | E | 现行 | next/00 §1.7 | 品牌实参不在 `BumpArena<'a>` 位置（已实现） |
@@ -148,7 +148,7 @@
 | `E0713_MANAGED_IN_THREAD_LOCAL` | `E0713` | 退役 | 2026-10-26 改名 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` |
 | `E0105_JN_PARSE_ERROR` | `E0105` | 变体 | `.jn` 实现文件的解析错误（编译器 `forbid.ts`） |
 | `E0105_JNI_PARSE_ERROR` | `E0105` | 变体 | `.jni` 蓝图文件的解析错误 |
-| `E0106_STATIC_BINDING_MUT_BORROW` | `E0106` | 变体 | 对静态绑定（`static`、`@tls static`）做 `mut` 借用（M-CD-05；C5 草案 D-9；随 B2 写入规范） |
+| `E0106_STATIC_BINDING_MUT_BORROW` | `E0106` | 变体 | 对静态绑定（`static`、`@tls static`）做 `mut` 借用（M-CD-05；core/02 §3.1 第 9 条，2026-10-28 B2 落地） |
 | `E0704_DOMAIN_LOCAL_SLOT_IN_WORK_STEALING` | `E0704` | 变体 | `WorkStealing` 中访问承载 `DomainBound` 值的 `FiberLocal` 槽（M-CD-01；C5 草案 D-9；随 B5 写入规范） |
 | `E0202_ARENA_INVALIDATION` | `E0202` | 退役 | next/04 第五轮废止（`reset()` 移除）；同码现行名为 `VIEW_INVALIDATION` |
 | `E0209_ARENA_PTR_ESCAPE` | `E0209` | 退役 | next/04 第五轮废止 |

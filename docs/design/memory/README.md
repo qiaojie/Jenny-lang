@@ -26,13 +26,13 @@
 | [K0 第 2 版](./draft/k0_lifetime_model_draft.md) | 生命期安全分解定理、义务矩阵、异步帧卡片初稿 | 无 | 全文（引理 L1–L4 并入第 4 版） |
 | [根公理论证稿](./draft/k0_root_axioms_and_orthogonality_draft.md) | Ω 层的提出、正交分流、四个混血点与替代方案 | §5.4 混血点替代方案表（止损地图） | Ω 层定义由第 4 版 §3 取代 |
 | [第 2 轮评审 A 线](./draft/k0_memory_axioms.reviewA.md)、[B 线](./draft/k0_memory_axioms.reviewB.md) | 第 4 版的独立评审与复验 | 无 | 处置见第 4 版附录 C |
-| [H1 专项提案](./draft/h1_async_mut_inplace_proposal.md) | `async mut` 原地借用与出借帧固定 | §2 R1–R4（规则）；§5 推演场景 | — |
+| [H1 专项提案](./draft/h1_async_mut_inplace_proposal.md) | `async mut` 原地借用与出借帧固定 | §2 R1–R4（core/02 部分已于 2026-10-28 B2 落地，next/02 随 B5）；§5 推演场景 | — |
 | [存储域梳理](./draft/storage_domain_review.md) | 存储类别与执行域分轴、两段死亡、存储 × 借用、D1–D6 与 B1–B5 | §7 的裁定（D6-a 以 D6-a′ 为准） | — |
 | [K1 视图流](./draft/k1_view_flow_draft.md) | 双令牌、两档去向、按访问路径的来源、两层摘要 | 已裁定部分（§15）；§3.1 落点表按 M-H1-01 勘误（`async mut` 归调用方位置） | 返回预取移交（随 D6-a′） |
 | [K2 异步边界](./draft/k2_async_boundary_draft.md) | `FrameBorrows`、N2 独占区间、冷帧丢弃、完成槽、异步帧卡片初稿 | §3、§5、§7；卷首勘误为准 | §6 与 K2-I3 中的写回内容（M-H1-01） |
 | [K3 运行期见证](./draft/k3_runtime_witness_draft.md) | 隐式守卫 KA / KB / KR、引理 W、获取 / 释放 / 回滚 | §2–§7；卷首勘误为准（KB 消除改为 F-4 的 E-1–E-3，KA 可因计数溢出失败） | 原 KB 消除条件 |
 | [K4 不透明载体](./draft/k4_opaque_carrier_draft.md) | 六种封闭策略与封闭表、`TreeOnly`、`DomainBound` | 已裁定部分 | — |
-| [K6 位置与求值](./draft/k6_place_and_evaluation_draft.md) | 位置模型、求值事件、赋值次序、区间事件 | §2、§3.1–§3.3、§4 | §3.4 构造预订（M-F2-01） |
+| [K6 位置与求值](./draft/k6_place_and_evaluation_draft.md) | 位置模型、求值事件、赋值次序、区间事件 | 已落地 core/02 §2.1、§3.1、§3.5、§4.7（2026-10-28 B2，以规范为准）；`LValue` 文法随 B4 | §3.4 构造预订（M-F2-01） |
 | [K7 拆除续点](./draft/k7_teardown_continuation_draft.md) | 三层续点、域结束七步、后备追踪逐对象提交、句柄表两阶段 | §2、§4（第 1 步含子先于父的终止次序）、§5–§7 | §3 `Cold` / `Started` 与写回矩阵（M-H1-01） |
 | [K5 联合核对](./draft/k5_joint_verification_draft.md) | 跨机制接口联合核对：K1–K7 定稿条款的输入表（§1）、联合不变式、交界反例族 J1–J13、历史反例全量回放、未裁定条目结论、通过与否 | K5 通过（2026-10-28；接口定义只在接口表；修正规则见 K1、K2、K4 卷首 K5 勘误与 [K5 修正提案](../../plan/k5_fix_proposals.md)） | — |
 | [`FiberLocal` 访问 API](./draft/fiberlocal_access_api_draft.md) | 键 / 槽分离、闭包访问、槽状态、类型谓词 | §2、§3.1、§4、§5、§9（混合取向）、§10（CARD-1 修复）；`ThreadLocal` 复用同一协议 | §3.3 与 §8 第 3 项中的“判不了即拒”（由 §9 取代）；§4.3 的 `WorkStealing` 论证（由 §10 取代） |

@@ -48,7 +48,8 @@ test("统计：101 码（退役 3），12 别名，21 故障名（2026-10-28 B0�
   assert.equal(reg.aliases.length, 12);
   assert.equal(reg.panics.length, 21);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
-  for (const c of ["E0226", "E0714", "W0201", "W0202"]) assert.equal(byCode.get(c), "已分配", c);
+  assert.equal(byCode.get("E0226"), "现行"); // 2026-10-28 B2 随 core/02 §3.4 落地
+  for (const c of ["E0714", "W0201", "W0202"]) assert.equal(byCode.get(c), "已分配", c);
   for (const c of ["E0328", "E0335", "E0712"]) assert.equal(byCode.get(c), "待重定", c);
 });
 

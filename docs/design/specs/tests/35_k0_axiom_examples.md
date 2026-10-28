@@ -452,7 +452,7 @@ fn bad() {
 
 含借用捕获的栈闭包经形参逃逸（类型层保守：`fn(A) -> B` 一律 `IsView`）。期望 `E0205`。◐ 待 C3。
 
-```jenny k0 A6-N3 mode=gap expect=D-1
+```jenny k0 A6-N3 mode=gap expect=E0226
 struct Header {
   name: str
 }
@@ -461,7 +461,7 @@ impl Header {
 }
 ```
 
-满足 `IsView` 的类型定义用户 `drop` 钩子。期望 D-1（待登记，M-K1-11）。◐ 待登记 + K-2 类型良构检查（M5）。
+满足 `IsView` 的类型定义用户 `drop` 钩子。期望 `E0226`（core/02 §3.4 第 9 条，2026-10-28 落地）。◐ 待 K-2 类型良构检查（M5）。
 
 ---
 

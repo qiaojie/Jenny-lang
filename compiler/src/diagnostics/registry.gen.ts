@@ -48,7 +48,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0223", fullName: "E0223_OWN_REPEATED", level: "E", status: "现行" },
   { code: "E0224", fullName: "E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL", level: "E", status: "vnext" },
   { code: "E0225", fullName: "E0225_COPY_CAPTURE_NOT_COPYABLE", level: "E", status: "现行" },
-  { code: "E0226", fullName: "E0226_DROP_HOOK_ON_VIEW_TYPE", level: "E", status: "已分配" },
+  { code: "E0226", fullName: "E0226_DROP_HOOK_ON_VIEW_TYPE", level: "E", status: "现行" },
   { code: "E0301", fullName: "E0301_REDUNDANT_HANDLE_NULLABLE", level: "E", status: "现行" },
   { code: "E0302", fullName: "E0302_NULLABLE_DYN", level: "E", status: "现行" },
   { code: "E0303", fullName: "E0303_BRAND_OUTSIDE_BUMPARENA", level: "E", status: "现行" },
