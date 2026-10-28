@@ -1,6 +1,6 @@
 # K5 联合接口表
 
-> **状态**：**草案（K5 进行中）**，2026-10-28 建立。K5 通过后改为“已冻结”，与 [K0 第 4 版](./k0_memory_axioms.md)、[存储类别卡片](./storage_class_cards.md)并列，作为跨机制接口概念的唯一出处；落地时写入规范卷。文件位置不再变动。
+> **状态**：**已冻结**（2026-10-28 K5 终审通过；同日建立）。与 [K0 第 4 版](./k0_memory_axioms.md)、[存储类别卡片](./storage_class_cards.md)并列，作为跨机制接口概念的唯一出处；落地时写入规范卷。文件位置不再变动。
 > **定位**：只写接口概念的定义位置与生产 / 消费关系，不写论证。核对过程与结论在 [K5 论证稿](./draft/k5_joint_verification_draft.md)，计划见 [K5 计划](../../plan/k5_joint_verification_plan.md)。
 > **依据**：[问题拆解](../../plan/reverify_problem_breakdown.md)附录 A.6 的五类内部接口，另加 K6 的位置与区间事件。
 
