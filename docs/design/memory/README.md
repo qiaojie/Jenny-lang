@@ -8,6 +8,7 @@
 | :--- | :--- |
 | [K0 第 4 版：内存模型公理](./k0_memory_axioms.md) | **公理的唯一出处**：根公理 Ω1–Ω4、两条元规则、逻辑一致性策略、工作公理 A1–A16、规则归属 |
 | [存储类别卡片](./storage_class_cards.md) | **各类存储细则的唯一出处**：九类存储与 `FiberLocal`、`ThreadLocal` 两类槽，每张 17 行（第 17 行为根公理守恒证明） |
+| [K5 联合接口表](./k5_interface_table.md) | **草案（K5 进行中）**：跨机制接口概念（来源、执行期借用、见证、擦除事实、出口、位置与区间事件）的定义位置与生产 / 消费关系；K5 通过后原地冻结，成为接口概念的唯一出处 |
 
 - **冻结**：上述两份的公理与卡片内容已冻结（C1–C4 通过）。修改须走提案流程：在 `docs/plan/` 写提案并登记到[修改清单](../../plan/reverify_fix_change_ledger.md) → 纸面推演 → 用户裁定。
 - **与规范卷的关系**：K5 联合核对通过后，公理与卡片分批写入规范卷（core/00 等）。在某部分落地之前，本目录是该部分的唯一出处；落地之后以规范卷为准，本目录对应内容标为“已落地”。
@@ -31,6 +32,7 @@
 | [K4 不透明载体](./draft/k4_opaque_carrier_draft.md) | 六种封闭策略与封闭表、`TreeOnly`、`DomainBound` | 已裁定部分 | — |
 | [K6 位置与求值](./draft/k6_place_and_evaluation_draft.md) | 位置模型、求值事件、赋值次序、区间事件 | §2、§3.1–§3.3、§4 | §3.4 构造预订（M-F2-01） |
 | [K7 拆除续点](./draft/k7_teardown_continuation_draft.md) | 三层续点、域结束七步、后备追踪逐对象提交、句柄表两阶段 | §2、§4（第 1 步含子先于父的终止次序）、§5–§7 | §3 `Cold` / `Started` 与写回矩阵（M-H1-01） |
+| [K5 联合核对](./draft/k5_joint_verification_draft.md) | 跨机制接口联合核对：K1–K7 定稿条款的输入表（§1）、联合不变式、交界反例族 J1–J13、历史反例全量回放、未裁定条目结论、通过与否 | 起草中（无现行细则；接口定义只在接口表） | — |
 | [`FiberLocal` 访问 API](./draft/fiberlocal_access_api_draft.md) | 键 / 槽分离、闭包访问、槽状态、类型谓词 | §2、§3.1、§4、§5、§9（混合取向）、§10（CARD-1 修复）；`ThreadLocal` 复用同一协议 | §3.3 与 §8 第 3 项中的“判不了即拒”（由 §9 取代）；§4.3 的 `WorkStealing` 论证（由 §10 取代） |
 
 相关推演记录在规范测试目录：[32 号](../specs/tests/32_axiom_round1_consolidation.md)（公理第 1 轮三线汇总）、[33 号](../specs/tests/33_card1_fiberlocal_workstealing_dry_run.md)（CARD-1）、[34 号](../specs/tests/34_k0v4_rev1_directed_reverify.md)（第 4 版定向复验与宿主矩阵）；公理正反例语料见 [35 号](../specs/tests/35_k0_axiom_examples.md)（C5 判据 (c)，`node compiler/tools/k0_axiom_examples.ts` 实跑）。
