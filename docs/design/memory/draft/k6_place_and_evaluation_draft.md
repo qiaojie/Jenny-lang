@@ -5,6 +5,9 @@
 > **上游**：[K0 第 3 版](./k0_axiom_system_draft.md)、[32 号 §7.3](../../specs/tests/32_axiom_round1_consolidation.md)、[K1](./k1_view_flow_draft.md)、[K3](./k3_runtime_witness_draft.md)、core/02 §2–§4。
 > **登记**：M-K6-01、M-K8-02（[修改清单](../../../plan/reverify_fix_change_ledger.md) §2.8）。
 
+>
+> **K5 勘误（2026-10-28，M-K5-02，[K5 论证稿](./k5_joint_verification_draft.md) §7）**：§3.2 第 4 条“不发生普通写回”：M-H1-01 后 `async` 调用也没有写回，该句改为“未执行被调体”，结论不变。
+
 ---
 
 ## 1. 范围与结论

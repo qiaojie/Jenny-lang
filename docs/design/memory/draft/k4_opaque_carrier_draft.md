@@ -9,6 +9,12 @@
 > **依赖**：K0 §7 异步帧卡片（冷帧内容）；K3（显式 guard 与隐式守卫的区分）；K2（冷帧丢弃的出口序列，G-F1）。
 > **输入**：[问题拆解](../../../plan/reverify_problem_breakdown.md) K4 节四个子问题；[结构修复提案](../../../plan/reverify_structural_fix_plan.md) S3 与评审 A.5、SR-3；31 号 C-62、C-64、C-71；29 号 C-08、C-22、C-27；next/01 §2.1、§4.1，next/02 §5.1，next/03 §7、§11，next/05 §5.3，next/00 §1.7.1。
 
+>
+> **K5 勘误（2026-10-28，[K5 论证稿](./k5_joint_verification_draft.md) §7，用户评审采纳）**：
+> - **M-K5-03**：§4.2 “非树宿主”检查点以 [K0 第 4 版](../k0_memory_axioms.md) §5.3 A12 受限宿主表为准，补 `LocalChannel<T>`、`CompletionFuture`、`CompletionSender`（M-K4-05 取 (a)）；本节原清单写于该裁定之前，不再单独维护；
+> - **M-K5-04**：§3.2 品牌 × 冷 `Fiber` 一格“待 K2 核对”已由 K5 J14 关闭；
+> - **M-K5-06（提案中，见 [K5 修正提案](../../../plan/k5_fix_proposals.md) §3）**：封闭表将补“域局部推导事实”一行。
+
 ---
 
 ## 1. 问题

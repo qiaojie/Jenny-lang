@@ -662,6 +662,54 @@ fn bad(f: heap fn() -> i64) -> i64 {
 
 闭包体含间接调用，静态不可判，外层 `read` 在槽上登记；若 `f` 内对 `COUNTER` 做 `write`，内层入口检查在触及槽内值之前报 `RUNTIME_BORROW_VIOLATION`（访问 API §9.3 健全性第 2、3 步）。期望静态零诊断，运行级断言故障。◐ 待 M6（K-7）+ M5（K-6）。
 
+```jenny k0 A9-N4 mode=parse expect=E0207
+struct Item { n: i64 }
+struct Obj { items: Vec<Item> }
+async fn walk(items: Vec<Item>) -> i64 ! AnyError {
+  return items.len()
+}
+fn start(g: gc Obj) -> Fiber<i64 ! AnyError> {
+  return walk(g.items)
+}
+```
+
+K5 J5（M-K5-05，提案中）：经 `gc` 路径的借用实参在 `FrameBorrows` 中贡献调用方的见证锚定根 `{w}`（局部令牌），`Fiber` 不能离开调用所在的块。期望 `E0207`。◐ 待裁定 + M6（K-3）。
+
+```jenny k0 A9-N5 mode=parse expect=E0203
+struct Item { n: i64 }
+struct Obj { items: Vec<Item> }
+async fn walk(items: Vec<Item>) -> i64 ! AnyError {
+  return items.len()
+}
+async fn bad(g: gc Obj) -> i64 ! AnyError {
+  var slot: Fiber<i64 ! AnyError>? = null
+  if true {
+    slot = walk(g.items)
+  }
+  return 0
+}
+```
+
+`w` 的作用域是内层块，`slot` 更长寿（K5 计划 §10.2 变体）。期望 `E0203`。◐ 待裁定 + M6（K-3）。
+
+```jenny k0 A9-P3 mode=parse expect=-
+struct Item { n: i64 }
+struct Obj { items: Vec<Item> }
+async fn walk(items: Vec<Item>) -> i64 ! AnyError {
+  return items.len()
+}
+async fn other() -> void ! AnyError {
+  return
+}
+async fn good(g: gc Obj) -> i64 ! AnyError {
+  val fut = walk(g.items)
+  other().await?
+  return fut.await?
+}
+```
+
+同块内稍后 `.await`：`w` 的 KB 登记覆盖整个区间，期间其他别名写 `items` 得 `RUNTIME_BORROW_VIOLATION`。期望零诊断。◐ 待裁定 + M6（K-3 + K-4）。
+
 ### A10　见证持有
 
 依据：A10；各卡片第 11 行；next/05 §4.2、§5.3。
@@ -889,6 +937,40 @@ fn start(pool: WorkPool) -> void ! TaskError {
 
 帧 `Send`，推导集不含 `AllocGC`、`AllocHandle`、`AccessDomainLocal`，跨载体只经 `own` 移交。期望零诊断。◐ 待 M6。
 
+```jenny k0 A14-N4 mode=parse expect=E0704
+struct Node { kind: i64 }
+static LAST: FiberLocal<arena Node> =
+    FiberLocal.define(fn() -> arena Node { return null })
+
+fn touch() -> void {
+  val n = LAST.read(fn(p: arena Node) -> i64 { return 0 })
+}
+async fn task() -> void ! AnyError {
+  val f = new heap fn() -> void { touch() }
+  f()
+  return
+}
+fn start(pool: WorkPool) -> void ! TaskError {
+  pool.spawn_parallel(own task())?
+  return
+}
+```
+
+K5 J9 路径 2（M-K5-06，提案中）：擦除点把被擦除体的 `AccessDomainLocal` 并入 `task` 的推导集，投递入口拦截。期望 `E0704`。◐ 待裁定 + M6（K-7）。
+
+```jenny k0 A14-P2 mode=parse expect=-
+async fn task() -> i64 ! AnyError {
+  val f = new heap fn(x: i64) -> i64 { x * 2 }
+  return f(21)
+}
+fn start(pool: WorkPool) -> void ! TaskError {
+  pool.spawn_parallel(own task())?
+  return
+}
+```
+
+纯计算擦除载体，推导事实为空，`WorkStealing` 中零误拒。期望零诊断。◐ 待裁定 + M6。
+
 ### A15　判定分层
 
 依据：A15；各卡片第 8 行。A15 是元规则，不设独立码，由各码体现：
@@ -972,12 +1054,12 @@ fn many(n: gc Node) -> void {
 | A6 | 2 | 1 | 3 | `E0203`、`E0205`；D-1 | ◐ 待 C3；D-1 待登记 | C3 + K-2（M5） |
 | A7 | 3 | 1 | 2 | `E0712`；D-7 | ◐ 待 M6 | K-3（M6） |
 | A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ◐ 待 C4 / C3 后端 | C4 BoundsProver + C3 后端 |
-| A9 | 3 | 2 | 3 | `E0215`；D-2；`RUNTIME_BORROW_VIOLATION` | ◐ 待 M5 / M6 | K-4、K-6（M5）；K-7（M6） |
+| A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`；D-2；`RUNTIME_BORROW_VIOLATION` | ◐ 待 M5 / M6 | K-4、K-6（M5）；K-7（M6） |
 | A10 | 3 | 1 | 1 | `E0335`（D-6 改名） | ◐ 待 M5 | C2（σ 析构点）；K-2、K-4、K-6（M5） |
 | A11 | 3 | 1 | 2 | `E0322`；`ArenaError.Invalid`；`HandleError.Invalid` | ◐ 待 M5 | K-4、K-6（M5） |
 | A12 | 3 | 1 | 2 | `E0327`、`E0224` | ◐ 待 M5 / M6 | K-2（M5）；K-3（M6） |
 | A13 | 3 | 1 | 1 + R13 | `E0222`；`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS` | ◐ 待 M6 / M5 | K-3（M6）；K-6（M5） |
-| A14 | 3 | 1 | 3 | `E0704`、`E0713`；D-9 | ◐ 待 M6 | K-7（M6） |
+| A14 | 3 | 2 | 4 | `E0704`、`E0713`；D-9 | ◐ 待 M6 | K-7（M6） |
 | A15 | 3 | 1 | 1 | `E0322`；`RUNTIME_BORROW_VIOLATION` 等 | ◐ 待 M5 | K-4、K-6（M5）；元规则由全部检查器分工体现 |
 | A16 | 3 | 1 | 1 | D-8（`REFCOUNT_OVERFLOW`） | ◐ 待 M5 | K-5、K-6（M5） |
 | Ω 层 | — | 不适用 | 不适用 | 元规则，由各码体现 | — | — |
@@ -997,11 +1079,11 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | M2 / K-1 | A4-P2、A4-N3、A4-P3、A4-N4 |
 | M3 / C4 | A8-P1、A8-N1 |
 | M5 | A6-N3、A9-N1、A9-P1、A10-P1、A10-N1、A11-N1、A11-P1、A11-N2、A12-N1、A15-N1、A15-P1、A16-P1、A16-N1；A13-R2、A13-R3、A13-R5、A13-R6、A13-R7、A13-R9、A13-R10、A13-R11 |
-| M6 | A3-N8、A3-N9、A3-P3、A3-P4、A7-N1、A7-N2、A7-P1、A9-N2、A9-P2、A9-N3、A12-N2、A12-P1、A13-N1、A13-P1、A14-N1、A14-N2、A14-N3、A14-P1；A13-R1、A13-R4、A13-R8、A13-R12、A13-R13 |
+| M6 | A3-N8、A3-N9、A3-P3、A3-P4、A7-N1、A7-N2、A7-P1、A9-N2、A9-P2、A9-N3、A12-N2、A12-P1、A13-N1、A13-P1、A14-N1、A14-N2、A14-N3、A14-P1、A9-N4、A9-N5、A9-P3、A14-N4、A14-P2；A13-R1、A13-R4、A13-R8、A13-R12、A13-R13 |
 
 ## 6. 实跑记录
 
-由 `node compiler/tools/k0_axiom_examples.ts` 生成（2026-10-28，`develop` 基于 `dc6ccef`，复验处置后重跑，Node v24）。
+由 `node compiler/tools/k0_axiom_examples.ts` 生成（2026-10-28，`develop`，K5 修正提案补 5 条后重跑，Node v24）。
 
 ### 6.1 逐条结果
 
@@ -1054,6 +1136,9 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A9-N2 | parse | D-2 | - | 解析通过 |
 | A9-P2 | parse | - | - | 解析通过 |
 | A9-N3 | parse | RUNTIME_BORROW_VIOLATION | E0109 | 解析通过（门禁 E0109） |
+| A9-N4 | parse | E0207 | E0109 | 解析通过（门禁 E0109） |
+| A9-N5 | parse | E0203 | E0109 | 解析通过（门禁 E0109） |
+| A9-P3 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A10-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A10-N1 | parse | E0335 | E0109 | 解析通过（门禁 E0109） |
 | A11-N1 | parse | E0322 | E0105 | 解析诊断：E0105 |
@@ -1068,6 +1153,8 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A14-N2 | parse | E0713 | E0109 | 解析通过（门禁 E0109） |
 | A14-N3 | parse | E0704 | E0109 | 解析通过（门禁 E0109） |
 | A14-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
+| A14-N4 | parse | E0704 | E0109 | 解析通过（门禁 E0109） |
+| A14-P2 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A15-N1 | parse | E0322 | E0105 | 解析诊断：E0105 |
 | A15-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A16-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
@@ -1075,11 +1162,11 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 
 ### 6.2 汇总
 
-共 65 条：run 11/11 通过；gap 24 条（待组件 24，已命中 0，误报 0）；parse 30 条（解析通过 27）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
+共 70 条：run 11/11 通过；gap 24 条（待组件 24，已命中 0，误报 0）；parse 35 条（解析通过 32）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
 
 - **第一批 `run`**：11/11 通过（A1 5 条、A2 3 条、A3 3 条），即核心层现行检查器（C2）承担的部分。
 - **`gap`**：24 条全部“待组件”。脚本分别检查缺失码与意外码，误报 0，也没有意外命中。其中 15 条反例全部漏报，与 §5.1 的里程碑归属一致（C3 视图与借用、K-1、C4 BoundsProver）；9 条正例零诊断，不构成验证。A4-N4 是构建级用例（两次构建比对摘要），单文件实跑只能记“漏报”。
-- **`parse`**：30 条中 27 条可解析，其中 25 条被 `E0109` 门禁按 deferred 特性拦截，符合预期；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。另有 3 条（A11-N1、A12-N1、A15-N1）报 `E0105`，原因都是解析器仍要求 `new arena(mut a)`：M-F2-01 改为只读借用的裁定尚未落地文法，K5 后随 next/00、next/04 同批切换，届时这 3 条应转为“解析通过（门禁 E0109）”。
+- **`parse`**：35 条中 32 条可解析，其中 30 条被 `E0109` 门禁按 deferred 特性拦截，符合预期；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。另有 3 条（A11-N1、A12-N1、A15-N1）报 `E0105`，原因都是解析器仍要求 `new arena(mut a)`：M-F2-01 改为只读借用的裁定尚未落地文法，K5 后随 next/00、next/04 同批切换，届时这 3 条应转为“解析通过（门禁 E0109）”。
 
 ### 6.3 编写中发现的问题
 
