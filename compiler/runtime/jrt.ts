@@ -1205,7 +1205,7 @@ export class Runtime {
 
   /**
    * 模式匹配：成功返回绑定列表（名字、位置、是否 own），失败返回 null。
-   * Result 上的变体模式匹配其错误值（`r is RingError.Empty`）；some(p) 匹配非 null 的同一位置。
+   * Result 只接受 ok(p) / err(p)；some(p) 匹配非 null 的同一位置。
    */
   match(place: Value, pat: Pat, site: string): { name: string; place: Loc; own: boolean }[] | null {
     const root = isLoc(place) ? place : this.tmp(place, site);
@@ -1234,14 +1234,10 @@ export class Runtime {
         return this.matchAt(this.resLoc(p, v, site), pat.p, out, site);
       }
       case "variant": {
-        let target: Value = v;
-        let tp = p;
-        if (target !== null && typeof target === "object" && "k" in target && target.k === "res") {
-          if (target.ok) return false;
-          tp = this.resLoc(p, target, site);
-          target = target.v;
-        }
-        const e = this.deref(target, site);
+        // Result 上只能用 ok(p) / err(p)（next/00 §5.1）；裸变体模式作用于 Result 是类型错误
+        if (isRes(v)) throw new TypeConfusion(`jrt：变体模式 ${pat.v} 直接作用于 Result，应写 err(…) / ok(…) @${site}`);
+        const tp = p;
+        const e = this.deref(v, site);
         if (e === null || typeof e !== "object" || !("k" in e) || e.k !== "enum") return false;
         if (e.v !== pat.v || (pat.t !== null && e.t !== pat.t)) return false;
         for (let i = 0; i < pat.ps.length; i++) {

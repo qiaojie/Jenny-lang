@@ -423,4 +423,26 @@ fn g() -> i64 {
   assert.match(run(ld, "g").detail, /INDEX_OUT_OF_BOUNDS/);
 });
 
+test("Result 只接受 ok(p) / err(p) 模式；裸变体模式作用于 Result 为 ill-typed（next/00 §5.1）", () => {
+  const ld = compile(`
+error E { Bad, Other }
+fn may(x: i64) -> i64 ! E {
+  if x < 0 {
+    raise E.Bad
+  }
+  return x
+}
+fn good() -> bool {
+  val r = may(-1)
+  return r is err(E.Bad)
+}
+fn bare() -> bool {
+  val r = may(-1)
+  return r is E.Bad
+}
+`);
+  assert.equal(ld.fns.good?.(), true);
+  assert.equal(run(ld, "bare").kind, "illtyped");
+});
+
 console.log(`\n${passed} passed`);
