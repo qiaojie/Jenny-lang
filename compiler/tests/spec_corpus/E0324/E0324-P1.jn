@@ -1,0 +1,12 @@
+// case: E0324-P1
+// spec: next/04 §4.2
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Point { x: i64, y: i64 }
+fn look(p: arena Point) {}
+fn good(p: arena(mut) Point) {
+  look(p)
+}

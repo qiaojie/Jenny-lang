@@ -1,0 +1,12 @@
+// case: E0325-P1
+// spec: next/04 §4.2
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Blk { ids: [4]i64, id: i64 }
+fn good(b: arena(mut) Blk) -> i64 ! ArenaError {
+  val n: i64 = b.get_mut()?.id
+  return n
+}

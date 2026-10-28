@@ -1,0 +1,18 @@
+// case: E0712-P1
+// spec: next/02 §1.3
+// expect: -
+// mode: gap
+// milestone: M6
+// vnext: true
+
+async fn tick() -> void ! AnyError {
+  return
+}
+fn sum(s: []i64) {}
+async fn good() -> void ! AnyError {
+  val v: Vec<i64> = Vec.new()
+  tick().await?
+  val s: []i64 = v.as_slice()
+  sum(s)
+  return
+}

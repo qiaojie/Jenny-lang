@@ -1,0 +1,19 @@
+// case: W0708-P1
+// spec: next/02 §6.1、§8.1
+// expect: -
+// mode: gap
+// milestone: M6
+// vnext: true
+
+import std.sync
+
+pub struct Account {
+  pub id: i64
+  pub balance: i64
+  pub name: String
+}
+fn paired(a: shared(mutex) Account, b: shared(mutex) Account) -> bool ! SyncError {
+  return sync.lock_pair(a, b, fn(mut x: Account, mut y: Account) -> bool {
+    return x.balance > y.balance
+  })?
+}

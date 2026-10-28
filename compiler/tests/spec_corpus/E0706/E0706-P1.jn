@@ -1,0 +1,16 @@
+// case: E0706-P1
+// spec: next/02 §7.2
+// expect: -
+// mode: gap
+// milestone: M6
+// vnext: true
+
+async fn tick() -> void ! AnyError {
+  return
+}
+static HITS: ThreadLocal<i64> = ThreadLocal.define(fn() -> i64 { return 0 })
+async fn good() -> void ! AnyError {
+  val n: i64 = HITS.read(fn(v: i64) -> i64 { return v })
+  tick().await?
+  return
+}

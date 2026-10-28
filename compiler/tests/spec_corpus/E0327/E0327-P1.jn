@@ -1,0 +1,11 @@
+// case: E0327-P1
+// spec: next/04 §6.2
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Good { k: i64, next: arena Good }
+fn good(a: BumpArena) -> arena Good {
+  return new arena(a) Good { k: 1, next: null }
+}

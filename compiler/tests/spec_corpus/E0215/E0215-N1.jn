@@ -1,0 +1,12 @@
+// case: E0215-N1
+// spec: next/03 §8
+// expect: E0215
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Doc { title: String }
+fn show(s: str) {}
+fn bad(d: gc Doc) {
+  show(d.title.as_str())
+}

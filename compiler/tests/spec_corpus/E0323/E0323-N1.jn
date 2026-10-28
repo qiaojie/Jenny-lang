@@ -1,0 +1,9 @@
+// case: E0323-N1
+// spec: next/04 §4.2
+// expect: E0323
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Tree { kids: Vec<i64> }
+fn bad(t: arena(mut) Tree) {}

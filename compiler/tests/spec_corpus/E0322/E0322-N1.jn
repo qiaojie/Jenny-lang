@@ -1,0 +1,13 @@
+// case: E0322-N1
+// spec: next/04 §4.7
+// expect: E0322
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Node { kind: i64 }
+fn bad() -> arena Node {
+  var a: BumpArena = BumpArena.new(64)
+  val n: arena Node = new arena(a) Node { kind: 1 }
+  return n
+}

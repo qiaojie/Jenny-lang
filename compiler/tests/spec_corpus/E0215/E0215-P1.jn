@@ -1,0 +1,12 @@
+// case: E0215-P1
+// spec: next/03 §8
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Doc { title: String }
+fn good(d: gc Doc) -> String {
+  val t: String = d.title
+  return t
+}

@@ -1,0 +1,11 @@
+// case: E0321-P1
+// spec: next/04 §4.3、§4.6
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Node { kind: i64 }
+fn good(a: BumpArena<'a>, n: arena('a) Node) -> arena('a) Node {
+  return n
+}

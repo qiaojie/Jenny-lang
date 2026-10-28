@@ -1,0 +1,12 @@
+// case: E0324-N1
+// spec: next/04 §4.2
+// expect: E0324
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Point { x: i64, y: i64 }
+fn set(p: arena(mut) Point) {}
+fn bad(p: arena Point) {
+  set(p)
+}

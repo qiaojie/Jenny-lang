@@ -1,0 +1,18 @@
+// case: W0708-N1
+// spec: next/02 §8.1（§10 反例 5）
+// expect: W0708
+// mode: gap
+// milestone: M6
+// vnext: true
+
+pub struct Account {
+  pub id: i64
+  pub balance: i64
+  pub name: String
+}
+fn nested(a: shared(mutex) Account, b: shared(mutex) Account) -> void ! SyncError {
+  a.lock(fn[b](mut x: Account) -> void {
+    b.lock(fn(x2: Account) -> void { return }) catch { return }
+  })?
+  return
+}

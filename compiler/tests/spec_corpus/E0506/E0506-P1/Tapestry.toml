@@ -1,0 +1,2 @@
+[dependencies]
+case = { path = ".", allow_effects = ["FileSystem"] }

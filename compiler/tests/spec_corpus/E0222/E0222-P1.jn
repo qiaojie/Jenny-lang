@@ -1,0 +1,14 @@
+// case: E0222-P1
+// spec: core/02 §3.4 第 7 条
+// expect: -
+// mode: gap
+// milestone: M6
+// vnext: true
+
+struct Conn { fd: i64 }
+fn close(fd: i64) {}
+impl Conn {
+  fn drop(own self) {
+    close(self.fd)
+  }
+}

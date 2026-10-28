@@ -1,0 +1,11 @@
+// case: E0307-N1
+// spec: next/00 §3.3；new 提案 §2.3
+// expect: E0307
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Node { v: i64 }
+fn bad() {
+  val w: gc(weak) Node = new gc(weak) Node { v: 1 }
+}

@@ -1,0 +1,22 @@
+// case: E0506-N1
+// spec: next/01 §1.4 第 3 条（§5 反例 3）
+// expect: E0506
+// mode: gap
+// milestone: traits
+// vnext: true
+
+import std.net
+
+pub error StoreError {
+  Full
+}
+pub trait StorageEngine {
+  fn put(mut self, key: str) -> void ! StoreError
+}
+struct NetStore { n: i64 }
+impl StorageEngine for NetStore {
+  pub fn put(mut self, key: str) -> void ! StoreError {
+    net.replicate(key)
+    return
+  }
+}

@@ -1,0 +1,15 @@
+// case: E0224-P1
+// spec: next/02 §4 规则 4.3
+// expect: -
+// mode: gap
+// milestone: M6
+// vnext: true
+
+import std.fiber
+
+async fn good() -> void ! AnyError {
+  fiber.scope(fn(mut s: FiberScope) -> void ! AnyError {
+    s.spawn_local(fn() -> void ! AnyError { return })
+  }).await?
+  return
+}

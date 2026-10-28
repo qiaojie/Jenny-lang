@@ -3,6 +3,7 @@
 //
 // 依据：docs/plan/spec_corpus_plan.md §3。不改编译器、不改规范。
 // 语料：tests/spec_corpus/<码>/<ID>.jn，或目录 <ID>/case.jn（同目录 case.jni 按 jenny check 配对）。
+// 豁免：tests/spec_corpus/EXEMPT.md 中“| 码 | N/P | 理由 |”表行，记写不出合法用例的码（须引用计划 §8 的发现编号）。
 // 文件头注释：
 //   // case: E0207-N1        ID = <码>-<N|P><序号>
 //   // spec: core/03 §3.3    规范出处
@@ -31,6 +32,7 @@ const compilerDir = join(here, "..");
 const repo = join(compilerDir, "..");
 const corpusDir = join(compilerDir, "tests", "spec_corpus");
 const registryPath = join(repo, "docs", "design", "specs", "next", "08_diagnostics_registry.md");
+const exemptPath = join(corpusDir, "EXEMPT.md");
 
 type Mode = "run" | "gap" | "known";
 
@@ -208,6 +210,16 @@ function registryCodes(): Map<string, string> {
   return out;
 }
 
+/** 豁免表：码 → 豁免的种类（N / P）与理由。 */
+function exemptions(): Map<string, { kinds: Set<string>; why: string }> {
+  const out = new Map<string, { kinds: Set<string>; why: string }>();
+  if (!existsSync(exemptPath)) return out;
+  for (const m of readFileSync(exemptPath, "utf8").matchAll(/^\| `([EW]\d{4})` \| ([NP]+) \| (.+?) \|$/gm)) {
+    out.set(m[1] ?? "", { kinds: new Set((m[2] ?? "").split("")), why: m[3] ?? "" });
+  }
+  return out;
+}
+
 function main(argv: readonly string[]): number {
   if (argv.includes("--self-test")) return selfTest();
   const verbose = argv.includes("--verbose");
@@ -262,13 +274,22 @@ function main(argv: readonly string[]): number {
   // 覆盖：现行 / vnext 码各需一条 N、一条 P
   const reg = registryCodes();
   const missing: string[] = [];
+  const exempted: string[] = [];
+  const ex = exemptions();
   let required = 0;
   for (const [code, status] of reg) {
     if (status !== "现行" && status !== "vnext") continue;
     required += 1;
     const kinds = new Set(cases.filter((c) => c.code === code).map((c) => c.kind));
-    const lack = (["N", "P"] as const).filter((k) => !kinds.has(k));
+    const waived = ex.get(code);
+    const lack = (["N", "P"] as const).filter((k) => !kinds.has(k) && !(waived?.kinds.has(k) ?? false));
     if (lack.length > 0) missing.push(`${code}(${lack.join("")})`);
+    if (waived !== undefined) exempted.push(`- ${code} 豁免 ${[...waived.kinds].join("")}：${waived.why}`);
+  }
+  for (const [code, w] of ex) {
+    for (const k of w.kinds) {
+      if (cases.some((c) => c.code === code && c.kind === k)) errors.push(`EXEMPT.md：${code} 已有 ${k} 用例，豁免应删除`);
+    }
   }
   for (const c of cases) {
     const st = reg.get(c.code);
@@ -277,6 +298,7 @@ function main(argv: readonly string[]): number {
   }
 
   if (knownList.length > 0) console.log(`已知缺陷：\n${knownList.join("\n")}\n`);
+  if (exempted.length > 0) console.log(`豁免：\n${exempted.join("\n")}\n`);
   for (const e of errors) console.log(`❌ ${e}`);
   const covered = required - missing.length;
   console.log(`覆盖：${covered} / ${required} 码具备正反例${missing.length > 0 ? `；缺：${missing.join(" ")}` : ""}`);

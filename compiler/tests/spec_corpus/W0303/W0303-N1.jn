@@ -1,0 +1,10 @@
+// case: W0303-N1
+// spec: next/07 §2 第 5 条
+// expect: W0303
+// mode: gap
+// milestone: M5
+// vnext: true
+
+fn bad() {
+  val s: []u8 = new stack [256]u8 { fill: 0 }
+}

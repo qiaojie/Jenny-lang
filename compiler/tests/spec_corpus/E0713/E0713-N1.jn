@@ -1,0 +1,11 @@
+// case: E0713-N1
+// spec: next/02 §7.2
+// expect: E0713
+// mode: gap
+// milestone: M6
+// vnext: true
+
+struct Node { v: i64 }
+static LAST: ThreadLocal<handle Node> = ThreadLocal.define(fn() -> handle Node {
+  return new handle Node { v: 0 }
+})

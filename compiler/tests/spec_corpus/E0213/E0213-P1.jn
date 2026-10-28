@@ -1,0 +1,12 @@
+// case: E0213-P1
+// spec: next/03 §11 第 2 条
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Node { v: i64 }
+struct Holder { n: heap Node }
+impl Holder {
+  fn drop(own self) {}
+}

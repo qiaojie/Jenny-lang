@@ -1,0 +1,12 @@
+// case: E0327-N1
+// spec: next/04 §6.2
+// expect: E0327
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Node { v: i64 }
+struct Bad { p: heap Node }
+fn bad(a: BumpArena, own n: heap Node) -> arena Bad {
+  return new arena(a) Bad { p: own n }
+}

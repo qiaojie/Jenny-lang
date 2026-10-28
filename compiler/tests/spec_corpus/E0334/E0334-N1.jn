@@ -1,0 +1,15 @@
+// case: E0334-N1
+// spec: next/04 §0.1 第 24 条
+// expect: E0334
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Node { kind: i64 }
+struct Doc {
+  arena: BumpArena<'a>
+  root: arena('a) Node
+}
+fn bad(own d: Doc) {
+  val Doc { arena, root } = own d
+}

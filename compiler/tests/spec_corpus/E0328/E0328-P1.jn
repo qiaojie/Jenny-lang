@@ -1,0 +1,10 @@
+// case: E0328-P1
+// spec: next/04 §4.2
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+fn good(s: arena str) -> arena str {
+  return s
+}

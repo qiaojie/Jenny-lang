@@ -1,0 +1,18 @@
+// case: E0707-N1
+// spec: next/02 §8.1
+// expect: E0707
+// mode: gap
+// milestone: M6
+// vnext: true
+
+pub struct Account {
+  pub id: i64
+  pub balance: i64
+  pub name: String
+}
+fn bad(c: shared(rwlock) Account) -> void ! SyncError {
+  c.read(fn[c](a: Account) -> void {
+    c.write(fn(mut b: Account) -> void { return }) catch { return }
+  })?
+  return
+}

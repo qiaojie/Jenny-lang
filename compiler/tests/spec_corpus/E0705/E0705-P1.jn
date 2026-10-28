@@ -1,0 +1,19 @@
+// case: E0705-P1
+// spec: next/02 §8.1 ①
+// expect: -
+// mode: gap
+// milestone: M6
+// vnext: true
+
+async fn tick() -> void ! AnyError {
+  return
+}
+@non_suspendable
+struct Guard { n: i64 }
+fn release(own g: Guard) {}
+async fn good() -> void ! AnyError {
+  val g: Guard = Guard { n: 1 }
+  release(own g)
+  tick().await?
+  return
+}

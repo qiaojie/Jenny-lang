@@ -1,0 +1,13 @@
+// case: E0335-N1
+// spec: next/05 §5.3
+// expect: E0335
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+struct Cache { g: borrow Session }
+fn bad(h: handle Session) -> handle Cache ! HandleError {
+  val g: borrow Session = h.get()?
+  return new handle Cache { g: own g }
+}

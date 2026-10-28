@@ -1,0 +1,12 @@
+// case: E0208-N1
+// spec: next/03 §9 第 5 条
+// expect: E0208
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Node { v: i64 }
+struct Pair { a: heap Node, b: i64 }
+fn bad(own g: gc Pair) {
+  val x: heap Node = own g.a
+}

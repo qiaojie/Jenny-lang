@@ -1,0 +1,15 @@
+// case: E0308-N2
+// spec: next/00 §3.3；next/02 §6.4
+// expect: E0308
+// mode: gap
+// milestone: M5
+// vnext: true
+
+pub struct Account {
+  pub id: i64
+  pub balance: i64
+  pub name: String
+}
+fn bad(own acct: Account) {
+  val s: shared(mutex) Account = new(prio: 3) shared(mutex) own acct
+}

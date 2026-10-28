@@ -1,0 +1,15 @@
+// case: E0326-P1
+// spec: next/05 §5.1
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+fn show(n: i64) {}
+fn good(v: Vec<Session>, i: i64) {
+  rcheck(v) {
+    val g: borrow Session = v[i]
+    show(g.user_id)
+  }
+}

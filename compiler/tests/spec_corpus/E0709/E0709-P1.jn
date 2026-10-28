@@ -1,0 +1,15 @@
+// case: E0709-P1
+// spec: next/02 §6.2 第 2 条（§10 正例 2）
+// expect: -
+// mode: gap
+// milestone: M6
+// vnext: true
+
+pub struct Account {
+  pub id: i64
+  pub balance: i64
+  pub name: String
+}
+pub fn balance_of(acct: shared(mutex) Account) -> i64 ! SyncError {
+  return acct.lock(fn(a: Account) -> i64 { return a.balance })?
+}

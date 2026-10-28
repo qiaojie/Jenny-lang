@@ -1,0 +1,20 @@
+// case: W0710-N1
+// spec: next/02 §8.2
+// expect: W0710
+// mode: gap
+// milestone: M6
+// vnext: true
+
+import c "libaudit.so" as audit
+
+pub struct Account {
+  pub id: i64
+  pub balance: i64
+  pub name: String
+}
+fn bad(a: shared(mutex) Account) -> void ! SyncError {
+  mask [Lock] {
+    a.lock(fn(mut x: Account) -> void { audit.log(x.id) })?
+  }
+  return
+}

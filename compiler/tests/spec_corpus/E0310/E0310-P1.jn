@@ -1,0 +1,10 @@
+// case: E0310-P1
+// spec: next/07 §2 第 5 条
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+fn good(n: i64) {
+  val s: []i64 = new stack [n]i64 { fill: 0 }
+}

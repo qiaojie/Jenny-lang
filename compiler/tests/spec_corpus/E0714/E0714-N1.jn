@@ -1,0 +1,15 @@
+// case: E0714-N1
+// spec: next/02 §7.2 第 3 条 E-3′
+// expect: E0714
+// mode: gap
+// milestone: M6
+// vnext: true
+
+static COUNTER: FiberLocal<i64> =
+    FiberLocal.define(fn() -> i64 { return 0 })
+
+fn bad() -> i64 {
+  return COUNTER.write(fn(mut m: i64) -> i64 {
+    return COUNTER.read(fn(n: i64) -> i64 { return n })
+  })
+}

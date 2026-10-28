@@ -1,0 +1,14 @@
+// case: E0703-P1
+// spec: next/02 §2.2
+// expect: -
+// mode: gap
+// milestone: M6
+// vnext: true
+
+async fn tick() -> void ! AnyError {
+  return
+}
+fn good(ctx: SyncContext) -> void ! AnyError {
+  ctx.block_on(own tick())?
+  return
+}

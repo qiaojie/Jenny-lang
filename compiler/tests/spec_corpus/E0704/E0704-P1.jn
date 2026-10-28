@@ -1,0 +1,8 @@
+// case: E0704-P1
+// spec: next/02 §5.2
+// expect: -
+// mode: gap
+// milestone: M6
+// vnext: true
+
+static LIMIT: i64 = 1024

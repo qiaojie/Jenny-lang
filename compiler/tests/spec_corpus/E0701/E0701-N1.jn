@@ -1,0 +1,14 @@
+// case: E0701-N1
+// spec: next/02 §1 第 3 条
+// expect: E0701
+// mode: gap
+// milestone: M6
+// vnext: true
+
+async fn tick() -> void ! AnyError {
+  return
+}
+fn bad() -> void ! AnyError {
+  tick().await?
+  return
+}

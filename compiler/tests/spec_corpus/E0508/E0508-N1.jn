@@ -1,0 +1,19 @@
+// case: E0508-N1
+// spec: next/01 §1.4 第 3 条
+// expect: E0508
+// mode: gap
+// milestone: traits
+// vnext: true
+
+pub trait Counter {
+  fn count(self) -> i64
+    ensures result >= 0
+}
+struct Box1 { k: i64 }
+impl Counter for Box1 {
+  pub fn count(self) -> i64
+    ensures result >= -1
+  {
+    return self.k
+  }
+}

@@ -1,0 +1,11 @@
+// case: W0201-N1
+// spec: next/05 §5.2
+// expect: W0201
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+fn checkout(h: handle Session) -> borrow Session ! HandleError {
+  return h.get()?
+}

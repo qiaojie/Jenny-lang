@@ -1,0 +1,19 @@
+// case: E0507-N1
+// spec: next/01 §1.4 第 3 条
+// expect: E0507
+// mode: gap
+// milestone: traits
+// vnext: true
+
+pub trait Taker {
+  fn take(self, n: i64) -> i64
+    requires n >= 0
+}
+struct Box1 { k: i64 }
+impl Taker for Box1 {
+  pub fn take(self, n: i64) -> i64
+    requires n >= 10
+  {
+    return n
+  }
+}

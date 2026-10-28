@@ -1,0 +1,13 @@
+// case: E0326-N1
+// spec: next/05 §5.1
+// expect: E0326
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+fn bad(v: Vec<Session>, i: i64) {
+  rcheck(v) {
+    val g: borrow(mut) Session = v[i]
+  }
+}

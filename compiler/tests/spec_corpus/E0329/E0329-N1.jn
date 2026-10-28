@@ -1,0 +1,11 @@
+// case: E0329-N1
+// spec: next/04 §4.1
+// expect: E0329
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Node { kind: i64 }
+fn bad(n: arena Node) -> i64 {
+  return n.kind
+}

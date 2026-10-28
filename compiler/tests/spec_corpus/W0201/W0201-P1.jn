@@ -1,0 +1,12 @@
+// case: W0201-P1
+// spec: next/05 §5.2
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+@safe("guard 寿命受会话表约束：invalidate 前全部归还")
+fn checkout(h: handle Session) -> borrow Session ! HandleError {
+  return h.get()?
+}

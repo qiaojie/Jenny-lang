@@ -1,0 +1,13 @@
+// case: E0332-P1
+// spec: next/04 §0.1 第 48 条
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Node { kind: i64 }
+struct One {
+  a: BumpArena<'a>
+  scratch: BumpArena
+  root: arena('a) Node
+}
