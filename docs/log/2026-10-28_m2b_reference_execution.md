@@ -14,3 +14,10 @@
 - **V3 改口径**：析构次序由 `jrt` 自己按 core/02 §3.2 执行，自己不会违反自己，判定无意义；改为输出析构事件序列，留给 M2b-2 与 C 后端差分。计划 §3.1 同步。
 - **位置引用**：元素位置、视图、借用绑定、`mut` 实参统一为 `Loc`（宿主或缓冲区 + 路径 + 取得时的代际号），每次访问校验；`Vec.push` 总是重新分配，使跨 `push` 的位置与视图必然失效。
 - **发现**：G1（`builtins.ts` 有规范未定义的 `Vec.iter` / `Vec.map` / `String.from_literal`）、G2（`String` 不可变与 `push_str(mut self)`）、G3–G8，见对照表 §12，待用户审阅。
+
+## R0 审阅与 G1–G8 落地
+
+- 用户：“好的，开始”。§12 G1–G8 均按建议采纳。
+- G1：`builtins.ts` 删 `Vec.map`、`Vec.iter`、`String.from_literal`（规范无出处；seed_10、规范与测试均未使用）。E9 140、E16 run 91/91 不变。
+- G2：surface/03 §4 `push_str` 行补说明——`self` 改指新内容的 `String`，原缓冲区释放一份持有，其他共享者不受影响。
+- G7：surface/02 §3 `ensures` 条补规则——`old(expr)` 只用于 `TrivialCopy` / `SharedValue`，`UniqueMove` 取标量投影。

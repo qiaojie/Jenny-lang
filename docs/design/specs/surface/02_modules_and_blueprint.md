@@ -41,7 +41,7 @@
 ## 3. 契约语法（`jenny_decl` 内）与两阶段验证
 
 - **`requires <cond> [else E.Variant]`**：前置条件；返回类型为 `T ! E` 时可写 `else` 自动映射——编译器在函数入口织入 `if !(cond) { raise E.Variant }`，实现体免写参数校验样板；
-- **`ensures <cond>`**：正常返回时的后置承诺；内建 `result`（返回值）与 `old(expr)`（入前快照，供 `mut` 方法）；
+- **`ensures <cond>`**：正常返回时的后置承诺；内建 `result`（返回值）与 `old(expr)`（入前快照，供 `mut` 方法）。`old(expr)` 的 `expr` 须为 `TrivialCopy` 或 `SharedValue`（快照即复制或计数加一）；`UniqueMove` 表达式无法快照，需要比较时取其标量投影，如 `old(self.items.len())`（2026-10-28 M2b-1 R0 G7）；
 - **`invariant <cond>`**：`struct` 内声明，构造完成时与任何 `pub fn` 调用前后恒成立；
 - **MVP 验证方式（两阶段迭代裁定）**：契约在 Debug 构建织入**运行期断言**（违例为可恢复级故障 `CONTRACT_VIOLATION`，core/04 §7，输出结构化诊断，供 AI Heal 闭环）；编译期仅做朴素静态求证（区间代数），证不了不报错；Release 构建可关闭运行期断言（性能层，L2 实测）。
 

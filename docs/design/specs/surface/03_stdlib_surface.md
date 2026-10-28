@@ -83,7 +83,7 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 | 构造 | `String.from_str(s: str) -> String` | 拷贝入 SSO/堆 |
 | 借用视图 | `s.as_str() -> str` / `s.slice(start: i64, len: i64) -> str ! StrError` | 溯源 `Origin = {s}`，core/03 |
 | 拥有子串 | `s.sub_string(start: i64, len: i64) -> String ! StrError` | **MVP 为拷贝语义**（`0b11` deferred，core/01 §3.2） |
-| 追加 | `push_str(mut self, s: str) -> void` | 2026-10-28 M2 Q2 裁定补登（A3-N7 锚点）；容量增长为实现细节（L2） |
+| 追加 | `push_str(mut self, s: str) -> void` | 2026-10-28 M2 Q2 裁定补登（A3-N7 锚点）；容量增长为实现细节（L2）。`String` 不可变（core/01 §3.2）：`push_str` 让 `self` 改指一个内容为“原内容 + `s`”的新 `String`，原缓冲区按 `drop` 语义释放一份持有，其他共享者看到的内容不变（2026-10-28 M2b-1 R0 G2） |
 | 查询 | `len(self) -> i64` / `hash(self) -> u64` / `==` | `String` 与 `str` 均定义为**方法**（`str` 的 `len` 为所引字符序列长度）；求值序见 core/01 §3.2 |
 | 拼接 | `a + b -> String` | 堆分配为推导诊断事实（core/04 §5.1） |
 | 标量转字符串 | `x.to_string() -> String`（整数、浮点、`bool`、`char`） | 2026-10-25 最小 API（[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) Q5，供错误 `message` 格式化）；整数十进制、浮点最短往返表示、`bool` 为 `true` / `false`；完整格式化体系随 `std.str.fmt` 回归 |

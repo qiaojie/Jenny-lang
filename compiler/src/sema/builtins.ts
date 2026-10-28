@@ -54,8 +54,6 @@ const methods: [string, BuiltinSig][] = [
       ["Vec.get_opt", sig([selfP(name("Vec", [T()])), { name: "i", ty: i64() }], nullable(T()), null, "surface/03 §2", ["T"])],
       ["Vec.as_slice", sig([selfP(name("Vec", [T()]))], slice(T()), "selfPlace", "surface/03 §2", ["T"])],
       ["Vec.to_string", sig([selfP(name("Vec", [T()]))], name("String"), null, "core/01 §3.1", ["T"])],
-      ["Vec.map", sig([selfP(name("Vec", [T()])), { name: "f", ty: { kind: "closure", params: [T()], modes: [null], ret: name("U") } }], name("Vec", [name("U")]), null, "surface/03 §2", ["T", "U"])],
-      ["Vec.iter", sig([selfP(name("Vec", [T()]))], { kind: "unknown" }, null, "surface/03 §2 deferred", ["T"])],
 
       // ---- SlotBuf<T>（surface/03 §3）----
       ["SlotBuf.put", sig([selfP(name("SlotBuf", [T()]), "mut"), { name: "x", mode: "own", ty: T() }], name("SlotPut", [T()]), null, "surface/03 §3", ["T"])],
@@ -115,5 +113,4 @@ export const BUILTIN_FUNCS: ReadonlyMap<string, BuiltinSig> = new Map([
   ["Vec.with_capacity", sig([{ name: "cap", ty: i64() }], name("Vec", [{ kind: "unknown" }]), null, "surface/03 §2")],
   ["SlotBuf.new", sig([{ name: "cap", ty: i64() }], name("SlotBuf", [{ kind: "unknown" }]), null, "surface/03 §3")],
   ["String.from_str", sig([{ name: "s", ty: str() }], name("String"), null, "surface/03 §4")],
-  ["String.from_literal", sig([{ name: "s", ty: name("literal") }], name("String"), null, "surface/03 §4")],
 ]);
