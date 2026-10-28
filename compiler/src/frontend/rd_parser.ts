@@ -51,7 +51,7 @@ import {
   type SyntaxFeature,
 } from "../syntax/feature.ts";
 import { features } from "../syntax/index.gen.ts";
-import { E0101, E0102, E0103, E0110, E0112, E0223, FIX_E0101, FIX_E0102, FIX_E0103, FIX_E0110, FIX_E0112, FIX_E0223 } from "./forbid.ts";
+import { E0101, E0102, E0103, E0110, E0112, E0223, FIX_E0101, FIX_E0102, FIX_E0103, FIX_E0110, FIX_E0112, FIX_E0223, parseErrorCode } from "./forbid.ts";
 import { ATTRIBUTES } from "../attributes/registry.gen.ts";
 
 // ---------------------------------------------------------------------------
@@ -180,6 +180,10 @@ export class Parser {
   error(message: string, span: SourceSpan): never {
     this.diagnostics.push({ message, span });
     throw new ParseError(message);
+  }
+  /** 记下一条 E0105 解析错误并继续解析（旧写法迁移提示等可局部恢复的情形，避免连锁报错）。 */
+  noteParseError(message: string, fixRecipe: string, span: SourceSpan): void {
+    this.diagnostics.push({ code: parseErrorCode(this.file), message, fixRecipe, span });
   }
   /** 记下一条禁用语法并继续解析。不抛，避免把 E0101–E0103 淹没在连锁 E0105 里。 */
   note(code: string, message: string, fixRecipe: string, span: SourceSpan): void {
@@ -409,6 +413,25 @@ export class Parser {
       } else if (cur.kind === "IndexExpr") {
         path.unshift({ kind: "index", index: cur.index, span: cur.span });
         cur = cur.target;
+      } else if (
+        cur.kind === "PropagateExpr" &&
+        cur.inner.kind === "CallExpr" &&
+        cur.inner.args.length === 0 &&
+        cur.inner.callee.kind === "FieldExpr"
+      ) {
+        // PlaceCall：`a.get_mut()?.succ = rhs`（M-K8-02）。文法只认零实参方法调用 + `?`，白名单留给语义层
+        path.unshift({ kind: "PlaceCall", name: cur.inner.callee.name, span: cur.span });
+        cur = cur.inner.callee.target;
+      } else if (
+        cur.kind === "OptChainExpr" &&
+        cur.target.kind === "CallExpr" &&
+        cur.target.args.length === 0 &&
+        cur.target.callee.kind === "FieldExpr"
+      ) {
+        // 词法把 `)?.succ` 读成可选链 `?.`；赋值目标中可选链没有意义，按“传播 `?` + 字段”解释
+        path.unshift({ kind: "field", name: cur.name, span: cur.span });
+        path.unshift({ kind: "PlaceCall", name: cur.target.callee.name, span: cur.target.span });
+        cur = cur.target.callee.target;
       } else if (cur.kind === "IdentExpr" || cur.kind === "SelfExpr") {
         // self 基部：EBNF LValue = Ident 起（未含 self，规范缺口）；
         // 方法内 `self.x = v` 是自然形态，保守扩展基部允许 self（C1.4 报告）

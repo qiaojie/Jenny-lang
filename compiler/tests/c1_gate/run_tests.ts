@@ -121,9 +121,11 @@ const GATE_NEGATIVES: ReadonlyArray<readonly [string, string, string]> = [
   ["arena T 类型", M(`fn f(p: arena Node) {}`), "RefCtor"],
   ["heap fn 轨道类型", M(`fn f(cb: heap fn(i64) -> i64) {}`), "BaseType"],
   ["delegate 委托", M(`struct S {\n  inner: R\n  delegate Read to self.inner\n}`), "DelegateClause"],
+  ["new arena(a) 只读借用分配（M-F2-01）", M(`fn f(a: BumpArena) {\n  val n = new arena(a) Node { k: 1 }\n}`), "NewHead"],
+  ["内建位置调用前缀 a.get_mut()?.f = v（M-K8-02）", M(`fn f(a: arena(mut) Cell, b: i64) {\n  a.get_mut()?.succ = b\n}`), "PlaceCall"],
 ];
 
-test("③ 门禁反例：13 条 deferred 构造各报 E0109 且 fix_recipe 非空", () => {
+test("③ 门禁反例：15 条 deferred 构造各报 E0109 且 fix_recipe 非空", () => {
   for (const [name, src, production] of GATE_NEGATIVES) {
     const pr = parseTokens(lex(src, `<${name}>`).tokens, `<${name}>`);
     assert.deepEqual(pr.diagnostics, [], `${name} 应可解析（门禁 ≠ 语法错误）`);
@@ -148,6 +150,15 @@ test("③ 门禁正例：MVP 近邻构造不误报（new heap T{...} / fn[x] / m
   const pr = parseTokens(lex(src, "<mvp>").tokens, "<mvp>");
   assert.deepEqual(pr.diagnostics, []);
   assert.deepEqual(featureGate(pr.file), [], "MVP 构造不得触发 E0109");
+});
+
+test("③ 迁移诊断：new arena(mut a) 报一条 E0105（带修复建议、不连锁），普通调用作赋值目标仍拒（2026-10-28 B4）", () => {
+  const old = parseTokens(lex(M(`fn f(a: BumpArena) {\n  val n = new arena(mut a) Node { k: 1 }\n  val m = 2\n}`), "<old>.jn").tokens, "<old>.jn");
+  assert.equal(old.diagnostics.length, 1, old.diagnostics.map((d) => d.message).join("\n"));
+  assert.equal(old.diagnostics[0]?.code, "E0105_JN_PARSE_ERROR");
+  assert.ok((old.diagnostics[0]?.fixRecipe ?? "").includes("new arena(a)"));
+  const call = parseTokens(lex(M(`fn f() {\n  g().x = 1\n  h(1)?.y = 2\n}`), "<call>.jn").tokens, "<call>.jn");
+  assert.equal(call.diagnostics.length, 2, "有实参或无 `?` 的调用不是内建位置前缀");
 });
 
 test("③ 门禁规则自洽：production 全在 FEATURE_TIERS 且 vnext 产生式全覆盖", () => {

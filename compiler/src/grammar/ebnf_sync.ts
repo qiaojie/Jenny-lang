@@ -152,6 +152,7 @@ const WHOLE_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["DelegateClause", "附录 A 行内注释：deferred，随 next/01 卷回归（原 B.3 承诺缺口已于 C1.1 回填）"],
   ["NewOption", "附录 A 行尾注释：new(...) 具名运行期选项 deferred（new 提案 §6）"],
   ["NewHeadRecovery", "附录 A 行尾注释：仅为错误恢复，deferred（new 提案 §2.3 / §6）"],
+  ["PlaceCall", "附录 A 行尾注释：内建位置调用前缀，随 handle / arena 回归，deferred（core/02 §3.5，2026-10-28 M-K8-02）"],
 ]);
 
 /**

@@ -161,7 +161,7 @@
   2. 变体构造：位置变体 `NetEvent.Ping(1)`、单元变体 `NetEvent.Connected`——判据是该路径经名字解析（[surface/02 §7](../surface/02_modules_and_blueprint.md)）为枚举 / 错误变体，`Limits.MAX` 这类关联常量、`Type.func()` 静态函数都不算；
   3. 类型构造 `T { v }`：`i64 { 42 }`（`T` 限 `ConstructableScalar`，[core/01 §1.2](../core/01_types.md)）；
   4. 数组构造 `[N]T { … }`：`[3]i64 { 1, 2, 3 }`、`[256]u8 { fill: 0 }`；
-  5. `new <类型头> <名义构造>`：`new heap Packet { … }`、`new heap i64 { 42 }`、`new stack [n]u8 { fill: 0 }`；`new arena(mut a) …` 仅当 `a` 的声明类型写为不带品牌的 `BumpArena` 时免标注，品牌化结果（`a: BumpArena<'a>` → `arena('a) V`）必须标注；
+  5. `new <类型头> <名义构造>`：`new heap Packet { … }`、`new heap i64 { 42 }`、`new stack [n]u8 { fill: 0 }`；`new arena(a) …` 仅当 `a` 的声明类型写为不带品牌的 `BumpArena` 时免标注，品牌化结果（`a: BumpArena<'a>` → `arena('a) V`）必须标注；
   6. 签名完整写出的闭包字面量：`fn(x: i64) -> i64 => x + 1`。
 
   上述构造头若是泛型 struct / 枚举，免标注的前提是本行写出全部类型实参（`val b = Box<i64> { value: 1 }`）；省略实参时须标注（`val b: Box<i64> = Box { value: 1 }`），实参由标注提供，不从字段推导。泛型枚举的位置 / 单元变体（`Maybe.Some(1)`）是表达式位置路径，表达式位置不支持类型实参（§2.2），故须标注。其余初始化式——变量引用（含 `own x`）、函数 / 方法 / 静态函数调用、关联常量、运算、`if` / `match` 表达式、裸字面量、`new` 作用于非名义构造（`new heap own p`）——都须标注，违者报 `E0311_DECL_TYPE_NOT_VISIBLE`。判定只用语法形态与名字解析，**不需要类型推导**。
@@ -221,7 +221,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 - 标量字面量：整数（含 `0x`/`0b`/`0o` 前缀与 `_` 分隔）、浮点、字符、字符串、`true` / `false` / `null`；
 - 数组字面量 `[e1, e2, ...]`、元组 `(e1, e2, ...)`；
 - **构造表达式** `ConstructExpr`：struct / 变体记录字面量 `TypePath { field: expr, ... }`（支持字段名简写 `{ field }`）、类型构造 `i64 { 42 }`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`；初始化项按构造头种类解释，规则见[声明处类型可见提案](../../../plan/archive/declared_type_visibility_proposal.md) §3。数组构造头与数组字面量撞形时试探解析 `"[" Expr "]" TypeExpr "{"`，完整匹配才是数组构造；
-- **对象创建** `new <类型头> <值>`：`new heap Packet { … }`（MVP）；`new gc` / `new shared[(mode)]` / `new handle` / `new arena(mut a)` / `new stack [n]T { fill: v }` 与 `new(level: n)` 选项为 deferred；结果类型与操作数规则见 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §2。堆闭包写 `new heap fn[...]`。
+- **对象创建** `new <类型头> <值>`：`new heap Packet { … }`（MVP）；`new gc` / `new shared[(mode)]` / `new handle` / `new arena(a)` / `new stack [n]T { fill: v }` 与 `new(level: n)` 选项为 deferred；结果类型与操作数规则见 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §2。堆闭包写 `new heap fn[...]`。
 
 ### 3.4 错误与可空操作符：`?` / `??` / `catch`
 
@@ -578,7 +578,8 @@ ValStmt         = "val" , Pattern , [ ":" , TypeExpr ] , "=" , Expr ;
 VarStmt         = "var" , Ident , [ ":" , TypeExpr ] , "=" , Expr ;
 AssignStmt      = LValue , AssignOp , Expr ;
 AssignOp        = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
-LValue          = ( "self" | Ident ) , { "." , Ident | "[" , Expr , "]" } ;   (* self 基部：C1.4 回填，seed_10 实扫 25+ 处 self.x = v *)
+LValue          = ( "self" | Ident ) , { "." , Ident | "[" , Expr , "]" | PlaceCall } ;   (* self 基部：C1.4 回填，seed_10 实扫 25+ 处 self.x = v *)
+PlaceCall       = "." , Ident , "(" , ")" , "?" ;        (* 2026-10-28 M-K6-01 / M-K8-02：内建位置调用前缀（如 a.get_mut()?.succ = rhs），仅内建白名单，语义见 core/02 §3.5；随 handle / arena 回归，deferred *)
 GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue *)
 ForStmt         = [ Label ] , "for" , ForBinding , [ "," , ForBinding ] , "in" , [ "own" ] , Expr , Block ;
 ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;   (* 元素与源的 own 须同时出现或同时省略，双绑定仅末位可带 own：语义层判定 E0211，core/02 §4.5 *)
@@ -623,7 +624,7 @@ NewHead         = "heap"                                 (* heap 为 MVP；gc / 
                 | "gc"
                 | "shared" , [ "(" , SharedMode , ")" ]
                 | "handle"
-                | "arena" , "(" , "mut" , Ident , ")"
+                | "arena" , "(" , Ident , ")"            (* 2026-10-28 M-F2-01：分配是对 arena 绑定的只读借用，不写 mut；旧写法 new arena(mut a) 报 E0105 *)
                 | "stack"
                 | NewHeadRecovery ;
 NewHeadRecovery = "gc" , "(" , "weak" , ")"              (* 仅为错误恢复：弱引用 / guard / 外来指针不可经 new 创建，deferred *)

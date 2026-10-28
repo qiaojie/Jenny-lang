@@ -1,6 +1,6 @@
 # K5 后规范落地批次计划
 
-> **状态**：执行中（2026-10-28）。§6 六项已裁定（§7）；B0–B3 完成（§8）。
+> **状态**：执行中（2026-10-28）。§6 六项已裁定（§7）；B0–B4 完成（§8）。
 > **前置**：K5 通过（2026-10-28，[K5 计划](./k5_joint_verification_plan.md) §13）；[回测清单](../design/specs/tests/regression_catalog.md)已建立。
 > **依据**：[K5 计划](./k5_joint_verification_plan.md) §7；[C5 落地计划](./k0_c5_landing_plan.md) §8.2（诊断登记次序）；[修改清单](./reverify_fix_change_ledger.md)；AGENTS.md §3.3（同批落地、按回测清单验收、用例随规则同行）。
 > **范围**：修改清单中已裁定、已冻结或方向已裁定的 74 项（被 M-H1-01 取代的 5 项不落地；M-K5-02、04 只改论证稿，已完成），以及 [C5 落地计划](./k0_c5_landing_plan.md) §3 的诊断草案 D-1–D-10。
@@ -115,3 +115,12 @@ B6 的条目多，开工时若单批改动面过大，按卷再拆成 B6a（next
 - **next/08**：`W0202` 改 `现行`；`REFCOUNT_OVERFLOW` 改 `现行`；`REFCOUNT_SATURATED` 改 `待重定`（next/02 §6.4、next/03 §2.2 的饱和条款随 B5、B6 改写后退役）；`E0203`、`E0207`、`E0215` 定义处补 core/03 新节。
 - **同步**：core/02 附录 A、core/00 §11 A4 推论中的“分层溯源”措辞改为按令牌。
 - **验收**：结构差分 core/03 删 7 增 31（删去的是旧分层规则与 §3.3a 两侧条目，由令牌规则取代）、core/01 0 / 0、core/04 删 1 增 1（故障名替换）；E11 计数快照中的码状态断言改为按落地批次的状态表，避免每批重复失败；`regress.ts` 15 / 15、`--catalog` 305 = 305、`spec_audit` 181。35 号 A4、A9 系列的期望与新条文一致（A4-N2 `own` 非视图形参 `Place` 非法、A4-P2 直接调用按 `FlowImpl`、A9-N4 `{w}` 返回报 `E0207`），K1、K2、K5 修正提案的推导依据同文落入，无须重推。
+
+### B4 文法：`new arena(a)` 与 `PlaceCall`（2026-10-28）
+
+- **文法**（next/00 附录 A）：`NewHead` 的 arena 支改为 `"arena" , "(" , Ident , ")"`（M-F2-01）；`LValue` 增 `PlaceCall = "." , Ident , "(" , ")" , "?"`（M-K8-02，内建位置调用前缀，整体 deferred，`ebnf_sync` 登记入整体 deferred 表）。产生式 132 → 133。
+- **编译器**：`new_expr` 遇旧写法 `new arena(mut a)` 记一条 `E0105`（带修复建议“删去 `mut`”）后继续解析，不连锁报错；新增 `Parser.noteParseError`。`exprToLValue` 识别“零实参方法调用 + `?`”段，词法把 `)?.f` 读成可选链 `?.` 时同样识别；`LValueSeg` 增 `PlaceCall`；打印器、`desugar` 同步（`desugar` 对 `PlaceCall` 段按非整体覆写保守处理）；`core_stmt` 门禁规则对 `PlaceCall` 报 `E0109`。内建白名单（`get_mut`）的语义校验随 M5 K-4。
+- **测试**：产生式计数、整体 deferred 表、解析覆盖表（新增 `PlaceCall` 样例，`NewHead` 样例改新写法）、表面基线旧语料一行；C1 门禁反例 13 → 15，新增迁移诊断锁定测试（旧写法恰好一条 `E0105`、普通调用作赋值目标仍拒）。
+- **规范机械迁移**：43 行（next/04 36、next/00 3、surface/03 1、core/00 2、core/02 1），规则为 `new arena(mut X)` → `new arena(X)`、带品牌形参 `mut a: BumpArena<'a>` → `a: BumpArena<'a>` 及对应调用点；next/04 §3.3 第 5 条、§1.3 API 形态改写理由，§0.1 第 23 条与附录第 4 条只加注、保留原记录；core/05 中叙述历史的一处不改。脚本误改了 next/00 EBNF 注释中作为反例引用的旧写法，已还原。
+- **结构差分**：在旧编译器（HEAD 工作树）上解析旧文本、新编译器上解析新文本，逐段比较规范化后的 AST：21 段中 20 段等价；next/04 第 343 行一段（C-69 的 `a.get_mut()?.succ = b`）旧文法不能解析、新文法可解析，属本批预期。
+- **验收**：`grammar-check` 四方一致；`regress.ts` 15 / 15；35 号 parse 32 / 35 → 35 / 35（F-2 关闭）；`--catalog` 305 = 305；`spec_audit` 181。

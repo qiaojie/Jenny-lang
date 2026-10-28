@@ -256,7 +256,7 @@ function printInitList(init: InitList, ind: string): string {
 }
 
 function printNewHead(h: NewHead): string {
-  if (h.ctor === "arena") return `arena(mut ${h.arena})`;
+  if (h.ctor === "arena") return `arena(${h.arena})`;
   return h.params.length > 0 ? `${h.ctor}(${h.params.join(", ")})` : h.ctor;
 }
 
@@ -424,7 +424,9 @@ function printBlock(b: Block, ind: string): string {
 function printLValue(lv: LValue, ind: string): string {
   let s = lv.base;
   for (const seg of lv.path) {
-    s += seg.kind === "field" ? `.${seg.name}` : `[${printExpr(seg.index, 0, ind)}]`;
+    if (seg.kind === "field") s += `.${seg.name}`;
+    else if (seg.kind === "PlaceCall") s += `.${seg.name}()?`;
+    else s += `[${printExpr(seg.index, 0, ind)}]`;
   }
   return s;
 }

@@ -80,8 +80,12 @@ function parseHead(p: Parser): NewHead {
     params.push(p.next().value);
     p.expect(")");
   } else if (ctor === "arena") {
-    p.expect("(", "`new arena(mut a)` 的 arena 参数");
-    p.expect("mut", "arena 参数须写 `mut`（分配推进 bump 游标，new 提案 §3.3）");
+    p.expect("(", "`new arena(a)` 的 arena 参数");
+    // M-F2-01（2026-10-28）：分配是对 arena 绑定的只读借用。旧写法 `new arena(mut a)` 报错后跳过 mut 继续解析
+    if (p.at("mut")) {
+      const m = p.next();
+      p.noteParseError("`new arena(mut a)` 是旧写法：分配是对 arena 绑定的只读借用（M-F2-01）", "删去 `mut`，写 `new arena(a)`", m.span);
+    }
     arena = p.expectIdent("arena 绑定名（须为命名绑定）").value;
     p.expect(")", "arena 参数闭合 `)`");
   }

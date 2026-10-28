@@ -33,7 +33,7 @@ fn demo(own raw: heap Packet, n: i64, h: handle Packet, mut a: BumpArena, r: std
     val c3 = new shared(rwlock) own t
     val c4 = new shared(atomic) i64 { 0 }
     val hh = new handle own sess
-    val node = new arena(mut a) Packet { id: 3, ttl: 1 }
+    val node = new arena(a) Packet { id: 3, ttl: 1 }
     var buf = new stack [n]u8 { fill: 0 }
     val f = new heap fn[own q]() -> void { use(own q) }
     sync.lock_pair(x, y, f)

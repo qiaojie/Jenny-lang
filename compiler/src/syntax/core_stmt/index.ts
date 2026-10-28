@@ -34,7 +34,7 @@ export const feature: SyntaxFeature = {
   name: "core_stmt",
   tier: "mvp",
   covers: [
-    "Block", "Stmt", "ValStmt", "VarStmt", "AssignStmt", "AssignOp", "LValue", "Label",
+    "Block", "Stmt", "ValStmt", "VarStmt", "AssignStmt", "AssignOp", "LValue", "PlaceCall", "Label",
     "ReturnStmt", "RaiseStmt", "BreakStmt", "ContinueStmt", "MaskStmt", "UncheckStmt", "RcheckStmt", "DropStmt", "ExprStmt",
   ],
   stmtParser: {
@@ -120,6 +120,12 @@ export const feature: SyntaxFeature = {
       production: "RcheckStmt",
       reason: "`rcheck` 运行期借用围栏为 vNext deferred（next/05 §5.1）",
       fixRecipe: "MVP 替代：静态借用（借用绑定、`mut` 传参）；需要长期持有的引用改用 `handle T`（vNext）",
+    },
+    {
+      nodeKind: "PlaceCall",
+      production: "PlaceCall",
+      reason: "内建位置调用前缀（`a.get_mut()?.f = v`）随 handle / arena 回归，deferred（core/02 §3.5）",
+      fixRecipe: "MVP 中赋值目标只能是标识符 / self / 字段 / 下标链",
     },
   ],
   corpusDir: "tests/parser/corpus",

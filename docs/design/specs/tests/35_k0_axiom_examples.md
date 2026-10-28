@@ -467,7 +467,7 @@ impl Header {
 
 ## 4. 第三批：扩展层与边界层，待 M5 / M6
 
-素材取自已裁定方案中的推演场景：[H1](../../memory/draft/h1_async_mut_inplace_proposal.md) S1–S15、[33 号](./33_card1_fiberlocal_workstealing_dry_run.md)、[34 号](./34_k0v4_rev1_directed_reverify.md)、[K6](../../memory/draft/k6_place_and_evaluation_draft.md) §6、[K7](../../memory/draft/k7_teardown_continuation_draft.md) §9、[访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7。语法按现行 next/ 各卷书写，表达式位置不写类型实参（next/00 G5，见 §6.3 F-1）；arena 分配按 M-F2-01 写 `new arena(a)`（见 F-2）。`mode=parse` 只检查可解析性，运行期结果写在说明里。
+素材取自已裁定方案中的推演场景：[H1](../../memory/draft/h1_async_mut_inplace_proposal.md) S1–S15、[33 号](./33_card1_fiberlocal_workstealing_dry_run.md)、[34 号](./34_k0v4_rev1_directed_reverify.md)、[K6](../../memory/draft/k6_place_and_evaluation_draft.md) §6、[K7](../../memory/draft/k7_teardown_continuation_draft.md) §9、[访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7。语法按现行 next/ 各卷书写，表达式位置不写类型实参（next/00 G5，见 §6.3 F-1）；arena 分配按 M-F2-01 写 `new arena(a)`（F-2，已随 B4 文法切换关闭）。`mode=parse` 只检查可解析性，运行期结果写在说明里。
 
 ### A3　借用状态（`async mut` 原地借用与出借帧固定）
 
@@ -752,7 +752,7 @@ fn make() -> arena Node {
 }
 ```
 
-`a` 在出口必然销毁，返回的 `arena Node` 必然失效：编译期可判即拒（A15 情形 1）。期望 `E0322`。注：按 M-F2-01 分配写 `new arena(a)`（只读借用），next/04 现行示例仍为 `new arena(mut a)`，随 K5 后同步。◐ 待 M5（K-4）。
+`a` 在出口必然销毁，返回的 `arena Node` 必然失效：编译期可判即拒（A15 情形 1）。期望 `E0322`。注：按 M-F2-01 分配写 `new arena(a)`（只读借用），2026-10-28 B4 起文法与 next/04 示例均为此写法。◐ 待 M5（K-4）。
 
 ```jenny k0 A11-P1 mode=parse expect=-
 struct Node { kind: i64, next: arena Node }
@@ -1083,7 +1083,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 
 ## 6. 实跑记录
 
-由 `node compiler/tools/k0_axiom_examples.ts` 生成（2026-10-28，`develop`，K5 修正提案补 5 条后重跑，Node v24）。
+由 `node compiler/tools/k0_axiom_examples.ts` 生成（2026-10-28，`develop`，落地批次 B4 文法切换后重跑，Node v24）。
 
 ### 6.1 逐条结果
 
@@ -1123,7 +1123,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A6-P1 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
 | A6-N1 | gap | E0203 | - | ◐ 漏报（组件未实现） |
 | A6-N2 | gap | E0205 | - | ◐ 漏报（组件未实现） |
-| A6-N3 | gap | D-1 | - | ◐ 漏报（组件未实现） |
+| A6-N3 | gap | E0226 | - | ◐ 漏报（组件未实现） |
 | A3-N8 | parse | E0106 | E0109 | 解析通过（门禁 E0109） |
 | A3-N9 | parse | E0106 | E0109 | 解析通过（门禁 E0109） |
 | A3-P3 | parse | - | E0109 | 解析通过（门禁 E0109） |
@@ -1141,10 +1141,10 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A9-P3 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A10-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A10-N1 | parse | E0335 | E0109 | 解析通过（门禁 E0109） |
-| A11-N1 | parse | E0322 | E0105 | 解析诊断：E0105 |
+| A11-N1 | parse | E0322 | E0109 | 解析通过（门禁 E0109） |
 | A11-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A11-N2 | parse | HandleError.Invalid | E0109 | 解析通过（门禁 E0109） |
-| A12-N1 | parse | E0327 | E0105 | 解析诊断：E0105 |
+| A12-N1 | parse | E0327 | E0109 | 解析通过（门禁 E0109） |
 | A12-N2 | parse | E0224 | E0109 | 解析通过（门禁 E0109） |
 | A12-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A13-N1 | parse | E0222 | E0109 | 解析通过（门禁 E0109） |
@@ -1155,23 +1155,23 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A14-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A14-N4 | parse | E0704 | E0109 | 解析通过（门禁 E0109） |
 | A14-P2 | parse | - | E0109 | 解析通过（门禁 E0109） |
-| A15-N1 | parse | E0322 | E0105 | 解析诊断：E0105 |
+| A15-N1 | parse | E0322 | E0109 | 解析通过（门禁 E0109） |
 | A15-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A16-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A16-N1 | parse | D-8 | E0109 | 解析通过（门禁 E0109） |
 
 ### 6.2 汇总
 
-共 70 条：run 11/11 通过；gap 24 条（待组件 24，已命中 0，误报 0）；parse 35 条（解析通过 32）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
+共 70 条：run 11/11 通过；gap 24 条（待组件 24，已命中 0，误报 0）；parse 35 条（解析通过 35）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
 
 - **第一批 `run`**：11/11 通过（A1 5 条、A2 3 条、A3 3 条），即核心层现行检查器（C2）承担的部分。
 - **`gap`**：24 条全部“待组件”。脚本分别检查缺失码与意外码，误报 0，也没有意外命中。其中 15 条反例全部漏报，与 §5.1 的里程碑归属一致（C3 视图与借用、K-1、C4 BoundsProver）；9 条正例零诊断，不构成验证。A4-N4 是构建级用例（两次构建比对摘要），单文件实跑只能记“漏报”。
-- **`parse`**：35 条中 32 条可解析，其中 30 条被 `E0109` 门禁按 deferred 特性拦截，符合预期；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。另有 3 条（A11-N1、A12-N1、A15-N1）报 `E0105`，原因都是解析器仍要求 `new arena(mut a)`：M-F2-01 改为只读借用的裁定尚未落地文法，K5 后随 next/00、next/04 同批切换，届时这 3 条应转为“解析通过（门禁 E0109）”。
+- **`parse`**：35 条全部可解析，其中 33 条被 `E0109` 门禁按 deferred 特性拦截，符合预期；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。原先因 F-2 报 `E0105` 的 A11-N1、A12-N1、A15-N1，已于 2026-10-28 落地批次 B4 随文法切换为“解析通过（门禁 E0109）”。
 
 ### 6.3 编写中发现的问题
 
 | # | 问题 | 处置 |
 | :-: | :--- | :--- |
 | F-1 | [访问 API 草案](../../memory/draft/fiberlocal_access_api_draft.md) §2 与 33 号 S1 写 `FiberLocal<RequestContext>.define(...)`，即表达式位置的类型实参，违反 next/00 G5（`Vec<i64>.new()` 不合法，类型由声明处标注给出）；现行解析器把 `<` 读作小于号，报 `E0105` | 本语料按 G5 改写为 `static K: FiberLocal<T> = FiberLocal.define(...)`；草案与 33 号是论证存档，不回改；K5 后落地 `FiberLocal` / `ThreadLocal` API 时按 G5 书写，登记在 C5 计划 §9 |
-| F-2 | 解析器对 `new arena(a)` 报 `E0105`（“arena 参数须写 `mut`”），与 M-F2-01 已裁定的只读借用分配不符 | 属已知的“裁定未落地”，K5 后同批切换文法与诊断文案，见 §6.2；本语料保留新写法 |
+| F-2 | 解析器对 `new arena(a)` 报 `E0105`（“arena 参数须写 `mut`”），与 M-F2-01 已裁定的只读借用分配不符 | **已关闭**（2026-10-28 落地批次 B4）：附录 A `NewHead` 改为 `"arena" , "(" , Ident , ")"`，旧写法报 `E0105` 并提示删去 `mut` |
 | F-3 | `static` 配 `FiberLocal<i64>` 不含 deferred 构造，现行编译器不门禁（A9-N2、A9-P2 零诊断） | 列为 K-7 的输入；是否现在补门禁（需改编译器）由用户裁定，见 C5 计划 §9.3 |

@@ -334,7 +334,7 @@ export interface NewHead extends Node {
   readonly kind: "NewHead";
   readonly ctor: "heap" | "gc" | "shared" | "handle" | "arena" | "stack" | "borrow" | "raw";
   readonly params: readonly string[]; // shared 模式 / weak / borrow(mut) 的 mut
-  readonly arena: string | null; // arena(mut a) 的绑定名
+  readonly arena: string | null; // new arena(a) 的绑定名
   readonly recovery: boolean;
 }
 
@@ -463,7 +463,9 @@ export interface VarStmt extends Node {
 }
 export type LValueSeg =
   | { readonly kind: "field"; readonly name: string; readonly span: SourceSpan }
-  | { readonly kind: "index"; readonly index: Expr; readonly span: SourceSpan };
+  | { readonly kind: "index"; readonly index: Expr; readonly span: SourceSpan }
+  // 内建位置调用前缀 `.get_mut()?`（PlaceCall，deferred；白名单在语义层，core/02 §3.5）
+  | { readonly kind: "PlaceCall"; readonly name: string; readonly span: SourceSpan };
 export interface LValue extends Node {
   readonly kind: "LValue";
   readonly base: string;

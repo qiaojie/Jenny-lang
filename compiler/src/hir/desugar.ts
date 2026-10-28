@@ -298,6 +298,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
       let indexed = false;
       for (const seg of s.target.path) {
         if (seg.kind === "field") fields.push(seg.name);
+        else if (seg.kind === "PlaceCall") indexed = true; // 经 guard 投影的位置：保守按非整体覆写（deferred，E0109 已门禁）
         else {
           indexed = true;
           indexes.push(desugarExpr(seg.index));
