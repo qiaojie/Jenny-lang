@@ -98,6 +98,7 @@ export interface SyntaxFeature {
 | **C3 视图与后端**（M2） | `view_origin_checker` + `backend/` C99 生成 + `bounds_prover` 雏形 | M2 准出：E0202/03/07 + §4.6 三场景正反例；seed_10 子集端到端编译运行 |
 | **C4 错误与副作用**（M3） | Tier-1 错误通道 + `effect_inferencer` + 产物元数据 + `uncheck`/BoundsProver | M3 准出：E0106/E0204/E0711 正反例；Tier-1 冒烟 |
 | **C5 门禁与基准**（M4） | `--fuzz`/故障变异注入/`--ai-json` 诊断输出 + seed_10 六指标实测 | M4 准出按 MVP 计划 §5 |
+| **M5 / M6**（vNext，MVP 之后） | 内存模型底座与异步执行域的承担组件 K-2 至 K-7（K-1 属 M2 / C3 后续切片），见 §8 | 见 §8.1；不得绕过 K5 与 M1–M4 门禁 |
 
 ## 5. 开工顺序
 
@@ -196,3 +197,31 @@ C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦
 | `fence_extractor` 行号映射与 Markdown 围栏变体（` ```jenny ` 兼容）边界情况多 | C1.2 切片内建 fuzz 语料（畸形围栏/嵌套反引号/CRLF） |
 | ASI 状态机与 Pratt 解析在 `??`/`|>` 低优先级右操作数上的交互（`a ?? b \|> f()`） | 依赖 §6 裁定 1 落锤后在语法表中固化优先级，附专項正反例 |
 | TypeScript 判别联合在大型联合类型上 `switch` 性能/编辑器体验 | 节点 kind 用字符串字面量 + `const` 断言，必要时按层拆分联合（Surface/Core 本就分层） |
+
+## 8. vNext 内存模型承担组件（K0 C5 判据 (d)，2026-10-28）
+
+> **依据**：[K0 C5 落地映射计划](./k0_c5_landing_plan.md) §4、§8.3 裁定；公理见 [K0 第 4 版](../design/memory/k0_memory_axioms.md) §5。正反例在 [35 号语料](../design/specs/tests/35_k0_axiom_examples.md)。
+> **记号**：本节的“C5”指 K0 §1 的完备性判据第 5 条（公理映射闭合），与 §4 的编译器阶段“C5 门禁与基准”无关。
+> **约束**：M5 / M6 只是排期名称，不能绕过 K5 联合核对与 M1–M4 的 MVP 门禁提前开工。组件的诊断码按 C5 计划 §8.2 在 K5 后登记，本节写的是草案号（D-1 至 D-10）或现行码。
+
+### 8.1 里程碑
+
+| 里程碑 | 内容 | 前置 | 准出（实现验证） |
+| :--- | :--- | :--- | :--- |
+| **M2 / C3 后续切片** | K-1 两层视图流摘要，紧跟 §4 的 `view_origin_checker` | C3 视图检查器 | 35 号 A4 全部 `gap` 语料转 `run` 通过；D-4 正反例 |
+| **M5 vNext 内存模型底座** | K-2、K-4、K-5、K-6：`gc` / arena / 句柄 / `shared` 回归所需的类型谓词、守卫、计数与运行时 | M4 准出；K5；next/03 卷首回归前置条件 ① | 35 号 A6（D-1）、A9–A12、A15、A16 语料实跑；K-6 原型通过 next/03 卷首前置条件 ② |
+| **M6 vNext 异步与执行域** | K-3、K-7：`async` / `Fiber` / `fiber.scope` 与 `FiberLocal` / `ThreadLocal` 回归 | M5 中 K-2、K-6 | 35 号 A3（`async mut`）、A7、A13、A14 及 A9 的 `FiberLocal` 语料实跑；K7 §9 运行时故障注入（35 号 A13-R1 至 A13-R8） |
+
+### 8.2 组件
+
+| # | 组件 | 承担公理 | 里程碑 | 依赖 | 输入 | 输出 | 35 号语料 |
+| :-: | :--- | :--- | :-: | :--- | :--- | :--- | :--- |
+| K-1 | 两层视图流摘要（`FlowImpl`） | A4、A6、A12 | M2 | C3 `view_origin_checker` | 函数体内的 `Origin` 计算结果；签名契约（`In` / `Place` 令牌，K1） | 每函数的 `FlowImpl` 摘要（构建产物）、缓存依赖键、发布时“实现不超出契约”的校验；D-4 告警（`FlowImpl` 扩大视图流） | A4-P1、A4-N1、A4-N2；D-4 待补 |
+| K-2 | 类型良构谓词与禁钩子检查 | A6、A10、A12、A14 | M5 | C2 类型分类（`classify`）；`hir/` 类型声明 | 类型声明与字段类型的结构归纳；next/01 封闭表；存储构造器 | 每类型谓词表 `IsView`、`TreeOnly`、`DomainBound`、`ArenaStorable`、`MayContainStrongGc`、`NeedsDrop`，供 C3、K-3、K-4、K-5、K-7 查询；诊断 `E0213`、`E0327`、`E0335`（D-6 改口径）、D-1 | A6-N3、A10-N1、A12-N1 |
+| K-3 | 异步降级 | A3、A7、A13 | M6 | K-1、K-2；C3 借用区间与后端 | `async fn` HIR；借用区间与视图 Live（C3）；`FrameBorrows`（K-1） | 帧布局与打包；出借帧固定计数的插桩（M-H1-01）；取消协议 (a′) 的展开表；诊断 `E0712`（D-7 扩到一切地址引用）、`E0222`、`E0224`、`E0706` | A7-N1、A7-N2、A7-P1、A12-N2、A12-P1、A13-N1、A13-P1 |
+| K-4 | 隐式守卫生成与静态消除 | A9、A11、A15 | M5 | K-2；C3 路径分类；K-6 的见证 ABI | 借用路径分类（全所有权 / 视图 / 共享）；各卡片第 8 行的消除条件；F-4 白盒足迹登记（卡片 §5.3） | KA / KB / KR 守卫与写检查点的插桩；E-1 至 E-3 消除；arena 直接访问证明；诊断 `E0215`、`E0322`、`E0323`–`E0325`、`E0329` | A9-N1、A9-P1、A11-N1、A15-N1 |
+| K-5 | 引用计数织入与根登记 | A16 | M5 | K-2；C2 σ 自动机（`own` 易主）；C3 后端 | `MayContainStrongGc` / `NeedsDrop`；σ 状态转移；安全点位置 | `retain` / `release` 插桩（`own` 零计数易主）；影子帧与复合根登记；`trace_fn` / `detach_fn` 描述符 | A16-P1、A16-N1 |
+| K-6 | 运行时库（C99） | A11、A13、A16 | M5 | K-4、K-5 的插桩 ABI；挂接 next/03 卷首“阶段 2：C99 运行时原型” | 守卫、计数、根登记的调用约定 | 托管堆与后备追踪；arena 表、句柄表与代际退役；域结束七步与 K7 三层续点；故障 `RUNTIME_BORROW_VIOLATION`、`BORROW_COUNT_OVERFLOW`、D-8（`REFCOUNT_OVERFLOW`）、`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS`；错误 `ArenaError`、`HandleError` | A9-N3、A10-P1、A11-P1、A11-N2、A13-R1 至 A13-R8 |
+| K-7 | 可变全局根访问 | A9、A14 | M6 | K-2（`DomainBound`）；K-3（投递入口）；K-6（槽状态） | `FiberLocal` / `ThreadLocal` 键与访问闭包；访问摘要（访问 API §9.3） | 槽状态检查（E-1′）与登记省略（E-2′）；同键重入可判即拒（E-3′，D-2）；`AccessDomainLocal` 推导事实（M-CD-01）；诊断 `E0704`（D-9 变体）、`E0713`、D-2 | A9-N2、A9-P2、A14-N2、A14-N3；`FiberLocal` 门禁见 35 号 §6.2 |
+
+核心层（A1–A8）的承担组件是 §4 的 C2、C3、C4，不在本表；A2 构造事务与 A8 默认下标检查的运行级用例由 C3 后端承接（35 号 A2-P3、A8-P2）。
