@@ -132,7 +132,7 @@ $$\begin{aligned}
 
 $$\text{Legal}(\text{ret}) = \{\texttt{Static}\} \cup \{\text{In}(p_i)\} \cup \{\text{In}(\text{env})\} \cup \{\text{Place}(p_i) \mid p_i \text{ 的落点为调用方位置（core/02 §2.6）}\}$$
 
-每个 `return e` 须满足 $\text{Origin}(e) \subseteq \text{Legal}(\text{ret})$，否则报 `E0207`；arena 派生的局部令牌混入时报 `E0328`（改义待 next/04 落地，见 next/08）。由此：
+每个 `return e` 须满足 $\text{Origin}(e) \subseteq \text{Legal}(\text{ret})$，否则报 `E0207`；arena 派生的局部令牌混入时报 `E0328_ARENA_VIEW_ESCAPES_CALL`（next/04 §4.2）。由此：
 
 - 局部变量、局部定长数组 / 容器、语句级临时值、arena 借用绑定、`gc` 路径见证根 `{w}` 一律不得作源；
 - `own` 非视图形参的落点为被调方所有，`Place` 非法；视图类型的 `own` 形参仍有 `In`；

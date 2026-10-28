@@ -98,7 +98,7 @@
 | `E0325` | `E0325_ARENA_BORROW_OF_TRIVIAL` | E | vnext | next/04 §4.2 | 从平凡 arena 对象取视图 / 借用（平凡对象读字段一律复制，2026-10-25） |
 | `E0326` | `E0326_RCHECK_MUT_BORROW` | E | vnext | next/05 §5.1 | `rcheck` 围栏内把借用绑定写成 `borrow(mut) T`（围栏只产生读借用，2026-10-25） |
 | `E0327` | `E0327_ARENA_TYPE_NOT_STORABLE` | E | vnext | next/04 §6.2 | arena 对象或其成员类型不满足 `ArenaStorable`（需要析构或含 `gc` 内容；2026-10-25） |
-| `E0328` | `E0328_ARENA_RETURN_UNMAPPED_DOMAIN` | E | 待重定 | next/04 §4.2 | 返回的 arena 派生视图不能静态映射到某个直接 `arena` 形参的域（经其他或未品牌化 arena 指针、间接参数派生；2026-10-26 裁定 D-4）【2026-10-28 拍板改名 `E0328_ARENA_VIEW_ESCAPES_CALL`：从 arena 派生的视图（来源为借用绑定或直接访问的域所有者，均为局部令牌）经返回或 `mut` 去向逃出所在函数（D6-a′，M-K1-10；C5 草案 D-5）；随 B6 落地，原名入 §3 退役名】 |
+| `E0328` | `E0328_ARENA_VIEW_ESCAPES_CALL` | E | vnext | next/04 §4.2；core/03 §3.3、§3.3a | 从 arena 派生的视图（来源为借用绑定或直接访问的域所有者，均为局部令牌）经返回或 `mut` 去向逃出所在函数（D6-a′，M-K1-10；2026-10-28 B6b 改义，原名入 §3 退役名） |
 | `E0329` | `E0329_ARENA_ACCESS_UNPROVEN` | E | vnext | next/04 §4.1 | 直接访问 `arena T` 的字段 / 方法，但不能静态证明域存活且非空；改写 `get()?` / `get_opt()`（2026-10-26 abort 盘点 R8） |
 | `E0330` | `E0330_ARENA_NARROW_REQUIRES_CALL` | E | vnext | next/04 附录 D.9 | 存入品牌字段而品牌不能静态匹配，未写 `narrow_to()`（2026-10-26 abort 盘点 R10） |
 | `E0331` | `E0331_REDUNDANT_ARENA_NULLABLE` | E | vnext | next/00 §1.7、next/04 §4.1 | 不带品牌的 `arena? T`：已内建 null，再叠加 Option 冗余（2026-10-26） |
@@ -147,6 +147,7 @@
 | `E0213_FINALIZER_SIDE_EFFECT_FORBIDDEN` | `E0213` | 退役 | 2026-10-26 重定为 `E0213_DROP_HOOK_ON_GC_TYPE` |
 | `E0713_MANAGED_IN_THREAD_LOCAL` | `E0713` | 退役 | 2026-10-26 改名 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` |
 | `E0712_FRAME_VIEW_ACROSS_AWAIT` | `E0712` | 退役 | 2026-10-28 改名 `E0712_ADDRESS_REF_ACROSS_SUSPEND`，判定扩到一切地址引用（M-AX-09） |
+| `E0328_ARENA_RETURN_UNMAPPED_DOMAIN` | `E0328` | 退役 | 2026-10-28 改义为 `E0328_ARENA_VIEW_ESCAPES_CALL`：参数直通返回的计数交接删除（D6-a′，M-K1-09、M-K1-10） |
 | `E0105_JN_PARSE_ERROR` | `E0105` | 变体 | `.jn` 实现文件的解析错误（编译器 `forbid.ts`） |
 | `E0105_JNI_PARSE_ERROR` | `E0105` | 变体 | `.jni` 蓝图文件的解析错误 |
 | `E0106_STATIC_BINDING_MUT_BORROW` | `E0106` | 变体 | 对静态绑定（`static`、`@tls static`）做 `mut` 借用（M-CD-05；core/02 §3.1 第 9 条，2026-10-28 B2 落地） |
