@@ -1,0 +1,11 @@
+// case: E0223-N1
+// spec: next/00 §1.3；附录 A NewOperand
+// expect: E0223
+// mode: run
+// milestone: M1
+
+struct Node { v: i64 }
+fn take(own p: heap Node) {}
+fn bad(own p: heap Node) {
+  take(own own p)
+}

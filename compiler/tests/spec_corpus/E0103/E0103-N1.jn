@@ -1,0 +1,9 @@
+// case: E0103-N1
+// spec: next/00 §1.3
+// expect: E0103
+// mode: run
+// milestone: M1
+
+fn bad(x: i64) {
+  val y = x as i32
+}

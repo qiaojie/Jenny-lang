@@ -1,0 +1,9 @@
+// case: E0106-N1
+// spec: core/02 §2.1
+// expect: E0106
+// mode: run
+// milestone: M1
+
+fn bad(n: i64) {
+  n = 1
+}

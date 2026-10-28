@@ -1,0 +1,16 @@
+// case: E0214-N1
+// spec: core/02 §3.2–§3.3
+// expect: E0214
+// mode: run
+// milestone: M1
+
+struct Buf { ptr: heap u8 }
+fn free(own p: heap u8) {}
+impl Buf {
+  fn drop(own self) {
+    free(own self.ptr)
+  }
+}
+fn bad(own b: Buf) {
+  val p = own b.ptr
+}

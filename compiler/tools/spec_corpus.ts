@@ -1,0 +1,271 @@
+// ============================================================================
+// spec_corpus —— 规范语料（按诊断码组织的正反例）执行脚本，只读
+//
+// 依据：docs/plan/spec_corpus_plan.md §3。不改编译器、不改规范。
+// 语料：tests/spec_corpus/<码>/<ID>.jn，或目录 <ID>/case.jn（同目录 case.jni 按 jenny check 配对）。
+// 文件头注释：
+//   // case: E0207-N1        ID = <码>-<N|P><序号>
+//   // spec: core/03 §3.3    规范出处
+//   // expect: E0207         期望码集合，逗号分隔；"-" 表示零诊断
+//   // mode: run | gap       run：须给出且只给出 expect；gap：规则未实现，意外码记误报
+//   // milestone: M2         实现该规则的里程碑
+//   // vnext: true           可选；以 --allow-vnext 运行，越过 E0109 门禁跑语义
+//
+// 运行：node tools/spec_corpus.ts               逐条执行，打印汇总
+//       node tools/spec_corpus.ts --verbose     另打印逐条结果表
+//       node tools/spec_corpus.ts --strict      覆盖缺失也算失败（T5 起由 regress 使用）
+//       node tools/spec_corpus.ts --self-test   判定逻辑的锁定测试
+// 退出码：run 失败、gap 误报、元数据错误，或 --strict 下覆盖缺失，即为 1。
+// ============================================================================
+
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const compilerDir = join(here, "..");
+const repo = join(compilerDir, "..");
+const corpusDir = join(compilerDir, "tests", "spec_corpus");
+const registryPath = join(repo, "docs", "design", "specs", "next", "08_diagnostics_registry.md");
+
+type Mode = "run" | "gap";
+
+interface Case {
+  readonly id: string;
+  readonly code: string;
+  readonly kind: "N" | "P";
+  readonly file: string;
+  readonly spec: string;
+  readonly expect: readonly string[];
+  readonly mode: Mode;
+  readonly milestone: string;
+  readonly vnext: boolean;
+}
+
+export interface Verdict {
+  readonly ok: boolean;
+  readonly label: string;
+  readonly hit: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// 判定
+// ---------------------------------------------------------------------------
+
+/** run 须集合相等；gap 只要求没有意外码，命中全部期望时提示可升 run。 */
+export function judge(mode: Mode, expect: readonly string[], actual: readonly string[]): Verdict {
+  const unexpected = actual.filter((c) => !expect.includes(c));
+  const missing = expect.filter((c) => !actual.includes(c));
+  if (mode === "run") {
+    if (unexpected.length === 0 && missing.length === 0) return { ok: true, label: "✅ 通过", hit: true };
+    const parts = [
+      missing.length > 0 ? `缺 ${missing.join(", ")}` : "",
+      unexpected.length > 0 ? `多 ${unexpected.join(", ")}` : "",
+    ].filter((x) => x !== "");
+    return { ok: false, label: `❌ 失败（${parts.join("；")}）`, hit: false };
+  }
+  if (unexpected.length > 0) return { ok: false, label: `❌ 现行误报（意外码 ${unexpected.join(", ")}）`, hit: false };
+  if (expect.length > 0 && missing.length === 0) return { ok: true, label: "⚠️ 已命中，可升为 run", hit: true };
+  return { ok: true, label: expect.length === 0 ? "◐ 零诊断（规则未实现）" : "◐ 漏报（规则未实现）", hit: false };
+}
+
+function selfTest(): number {
+  const cases: [Mode, string[], string[], boolean][] = [
+    ["run", ["E0201"], ["E0201"], true],
+    ["run", ["E0201"], [], false],
+    ["run", [], ["E0106"], false],
+    ["run", ["E0201"], ["E0201", "E0106"], false],
+    ["gap", ["E0207"], [], true],
+    ["gap", ["E0207"], ["E0106"], false],
+    ["gap", [], ["E0106"], false],
+    ["gap", ["E0207"], ["E0207"], true],
+  ];
+  let failed = 0;
+  for (const [mode, expect, actual, ok] of cases) {
+    const v = judge(mode, expect, actual);
+    if (v.ok !== ok) {
+      failed += 1;
+      console.log(`❌ judge(${mode}, [${expect}], [${actual}]) 应为 ${ok}，实为 ${v.ok}`);
+    }
+  }
+  const bad = parseHeader("// case: E0201-N1\n// expect: E0201\n// mode: maybe\n", "x.jn");
+  if (typeof bad !== "string") {
+    failed += 1;
+    console.log("❌ 非法 mode 未被拒绝");
+  }
+  console.log(failed === 0 ? `self-test：${cases.length + 1} 项全部通过。` : `self-test：${failed} 项失败。`);
+  return failed === 0 ? 0 : 1;
+}
+
+// ---------------------------------------------------------------------------
+// 语料读取
+// ---------------------------------------------------------------------------
+
+/** 返回用例，或错误说明。 */
+function parseHeader(src: string, file: string): Case | string {
+  const meta = new Map<string, string>();
+  for (const line of src.split(/\r?\n/)) {
+    const m = /^\/\/\s*(case|spec|expect|mode|milestone|vnext):\s*(.*?)\s*$/.exec(line);
+    if (m !== null) meta.set(m[1] ?? "", m[2] ?? "");
+    else if (line.trim() !== "" && !line.startsWith("//")) break;
+  }
+  const id = meta.get("case");
+  if (id === undefined) return `${file}：缺 case`;
+  const m = /^([EW]\d{4})-([NP])\d+$/.exec(id);
+  if (m === null) return `${file}：ID ${id} 不合 <码>-<N|P><序号>`;
+  const mode = meta.get("mode");
+  if (mode !== "run" && mode !== "gap") return `${file}：mode 缺失或非法`;
+  const rawExpect = meta.get("expect");
+  if (rawExpect === undefined) return `${file}：缺 expect`;
+  const spec = meta.get("spec");
+  if (spec === undefined || spec === "") return `${file}：缺 spec`;
+  const milestone = meta.get("milestone");
+  if (milestone === undefined || milestone === "") return `${file}：缺 milestone`;
+  const expect = rawExpect === "-" ? [] : rawExpect.split(",").map((x) => x.trim());
+  const kind = (m[2] ?? "N") as "N" | "P";
+  if (kind === "N" && expect.length === 0) return `${file}：反例 ${id} 的 expect 不能为空`;
+  return {
+    id,
+    code: m[1] ?? "",
+    kind,
+    file,
+    spec,
+    expect,
+    mode,
+    milestone,
+    vnext: meta.get("vnext") === "true",
+  };
+}
+
+function caseFiles(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const name of readdirSync(dir).sort()) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) {
+      const main = join(p, "case.jn");
+      if (existsSync(main)) out.push(main);
+      else out.push(...caseFiles(p));
+    } else if (name.endsWith(".jn")) {
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 执行
+// ---------------------------------------------------------------------------
+
+function short(code: string): string {
+  const m = /^(E\d{4}|W\d{4})/.exec(code);
+  return m === null ? code : (m[1] ?? code);
+}
+
+interface CliJson {
+  readonly fenceDiagnostics: readonly unknown[];
+  readonly segments: readonly { readonly diagnostics: readonly { readonly code: string }[] }[];
+  readonly pairedDiagnostics: readonly { readonly code: string }[];
+}
+
+/** 与 jenny check 完全一致：取段诊断、配对诊断与围栏诊断（记为 E0105）的短码。 */
+function codesOf(c: Case): string[] {
+  const args = ["src/jenny.ts", "check", c.file, "--ai-json"];
+  if (c.vnext) args.push("--allow-vnext");
+  const r = spawnSync(process.execPath, args, { cwd: compilerDir, encoding: "utf8" });
+  let json: CliJson;
+  try {
+    json = JSON.parse(r.stdout) as CliJson;
+  } catch {
+    return [`<CLI 输出无法解析：${(r.stderr ?? "").split("\n")[0] ?? ""}>`];
+  }
+  const codes: string[] = [];
+  if (json.fenceDiagnostics.length > 0) codes.push("E0105");
+  for (const s of json.segments) for (const d of s.diagnostics) codes.push(short(d.code));
+  for (const d of json.pairedDiagnostics) codes.push(short(d.code));
+  return [...new Set(codes)];
+}
+
+function registryCodes(): Map<string, string> {
+  const text = readFileSync(registryPath, "utf8");
+  const out = new Map<string, string>();
+  for (const m of text.matchAll(/^\| `([EW]\d{4})` \| `[^`]+` \| [EW] \| ([^|]+?) \|/gm)) {
+    out.set(m[1] ?? "", (m[2] ?? "").trim());
+  }
+  return out;
+}
+
+function main(argv: readonly string[]): number {
+  if (argv.includes("--self-test")) return selfTest();
+  const verbose = argv.includes("--verbose");
+  const strict = argv.includes("--strict");
+
+  const errors: string[] = [];
+  const cases: Case[] = [];
+  const seen = new Set<string>();
+  for (const f of caseFiles(corpusDir)) {
+    const rel = relative(compilerDir, f);
+    const parsed = parseHeader(readFileSync(f, "utf8"), rel);
+    if (typeof parsed === "string") {
+      errors.push(parsed);
+      continue;
+    }
+    if (seen.has(parsed.id)) errors.push(`${rel}：ID ${parsed.id} 重复`);
+    seen.add(parsed.id);
+    const dirCode = basename(dirname(basename(f) === "case.jn" ? dirname(f) : f));
+    if (dirCode !== parsed.code) errors.push(`${rel}：放在 ${dirCode}/ 下，但 ID 属于 ${parsed.code}`);
+    cases.push({ ...parsed, file: rel });
+  }
+
+  const rows = ["| ID | 模式 | 里程碑 | 期望 | 实际 | 结果 |", "| :--- | :-: | :-: | :--- | :--- | :--- |"];
+  let runPass = 0;
+  let runFail = 0;
+  let gapFalse = 0;
+  let gapHit = 0;
+  let gapWait = 0;
+  for (const c of cases) {
+    const actual = codesOf(c);
+    const v = judge(c.mode, c.expect, actual);
+    if (c.mode === "run") {
+      if (v.ok) runPass += 1;
+      else runFail += 1;
+    } else if (!v.ok) gapFalse += 1;
+    else if (v.hit) gapHit += 1;
+    else gapWait += 1;
+    if (verbose || !v.ok) {
+      const show = (xs: readonly string[]) => (xs.length === 0 ? "-" : xs.join(", "));
+      rows.push(`| ${c.id} | ${c.mode} | ${c.milestone} | ${show(c.expect)} | ${show(actual)} | ${v.label} |`);
+    }
+  }
+  if (rows.length > 2) console.log(rows.join("\n") + "\n");
+
+  // 覆盖：现行 / vnext 码各需一条 N、一条 P
+  const reg = registryCodes();
+  const missing: string[] = [];
+  let required = 0;
+  for (const [code, status] of reg) {
+    if (status !== "现行" && status !== "vnext") continue;
+    required += 1;
+    const kinds = new Set(cases.filter((c) => c.code === code).map((c) => c.kind));
+    const lack = (["N", "P"] as const).filter((k) => !kinds.has(k));
+    if (lack.length > 0) missing.push(`${code}(${lack.join("")})`);
+  }
+  for (const c of cases) {
+    const st = reg.get(c.code);
+    if (st === undefined) errors.push(`${c.file}：${c.code} 未在 next/08 登记`);
+    else if (st === "退役") errors.push(`${c.file}：${c.code} 已退役`);
+  }
+
+  for (const e of errors) console.log(`❌ ${e}`);
+  const covered = required - missing.length;
+  console.log(`覆盖：${covered} / ${required} 码具备正反例${missing.length > 0 ? `；缺：${missing.join(" ")}` : ""}`);
+  console.log(
+    `共 ${cases.length} 条：run ${runPass}/${runPass + runFail} 通过；` +
+      `gap ${gapWait + gapHit + gapFalse} 条（待实现 ${gapWait}，已命中 ${gapHit}，误报 ${gapFalse}）。`,
+  );
+  const failed = runFail > 0 || gapFalse > 0 || errors.length > 0 || (strict && missing.length > 0);
+  return failed ? 1 : 0;
+}
+
+process.exit(main(process.argv.slice(2)));

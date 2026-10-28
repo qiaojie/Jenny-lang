@@ -1,0 +1,10 @@
+// case: E0317-P1
+// spec: surface/02 §7 第 3 条
+// expect: -
+// mode: run
+// milestone: M1
+
+struct Point {
+  x: i64
+}
+fn make_point() {}

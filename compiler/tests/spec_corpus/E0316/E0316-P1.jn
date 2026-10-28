@@ -1,0 +1,9 @@
+// case: E0316-P1
+// spec: surface/02 §7 第 3 条
+// expect: -
+// mode: run
+// milestone: M1
+
+fn good(x: i64) {
+  val y = x
+}

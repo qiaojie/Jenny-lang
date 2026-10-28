@@ -1,0 +1,7 @@
+// case: E0105-N1
+// spec: next/00 附录 A
+// expect: E0105
+// mode: run
+// milestone: M1
+
+fn {

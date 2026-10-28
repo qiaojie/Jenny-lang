@@ -1,0 +1,12 @@
+// case: E0108-N1
+// spec: surface/02 §3
+// expect: E0108
+// mode: run
+// milestone: M1
+
+struct Counter { n: i64 }
+impl Counter {
+  pub fn bump(mut self) {
+    self.n += 1
+  }
+}

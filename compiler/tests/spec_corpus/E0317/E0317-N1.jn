@@ -1,0 +1,10 @@
+// case: E0317-N1
+// spec: surface/02 §7 第 3 条
+// expect: E0317
+// mode: run
+// milestone: M1
+
+struct Point {
+  x: i64
+}
+fn Point() {}

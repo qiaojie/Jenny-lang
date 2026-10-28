@@ -1,0 +1,7 @@
+// case: E0318-N1
+// spec: surface/02 §7 第 5 条
+// expect: E0318
+// mode: run
+// milestone: M1
+
+fn bad(x: std<i64>.codec.Foo) {}

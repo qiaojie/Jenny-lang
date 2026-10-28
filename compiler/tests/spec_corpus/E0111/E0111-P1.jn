@@ -1,0 +1,10 @@
+// case: E0111-P1
+// spec: next/00 §1.3
+// expect: -
+// mode: run
+// milestone: M1
+
+struct Node { v: i64 }
+fn good(own p: heap Node) {
+  drop p
+}

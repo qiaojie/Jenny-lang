@@ -1,0 +1,9 @@
+// case: E0106-P1
+// spec: core/02 §2.1
+// expect: -
+// mode: run
+// milestone: M1
+
+fn good(mut n: i64) {
+  n = 1
+}

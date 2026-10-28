@@ -1,0 +1,7 @@
+// case: E0104-N1
+// spec: surface/02 §1
+// expect: E0104
+// mode: run
+// milestone: M1
+
+fn other() {}

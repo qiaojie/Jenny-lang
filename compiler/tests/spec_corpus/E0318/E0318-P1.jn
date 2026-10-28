@@ -1,0 +1,7 @@
+// case: E0318-P1
+// spec: surface/02 §7 第 5 条
+// expect: -
+// mode: run
+// milestone: M1
+
+fn good(x: std.codec.Foo<i64>) {}

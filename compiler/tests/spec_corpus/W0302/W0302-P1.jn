@@ -1,0 +1,7 @@
+// case: W0302-P1
+// spec: next/00 §1.7
+// expect: E0109
+// mode: run
+// milestone: M1
+
+fn good(a: shared(atomic) i64) {}

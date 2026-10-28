@@ -1,0 +1,7 @@
+// case: E0104-P1
+// spec: surface/02 §1
+// expect: -
+// mode: run
+// milestone: M1
+
+pub fn free() {}

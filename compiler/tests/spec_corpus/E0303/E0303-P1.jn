@@ -1,0 +1,8 @@
+// case: E0303-P1
+// spec: next/00 §1.7
+// expect: E0109
+// mode: run
+// milestone: M1
+
+struct Node { v: i64 }
+fn good(a: BumpArena<'a>, n: arena('a) Node) {}

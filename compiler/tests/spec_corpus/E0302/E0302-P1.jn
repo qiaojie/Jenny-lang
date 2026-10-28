@@ -1,0 +1,10 @@
+// case: E0302-P1
+// spec: next/00 §1.7
+// expect: E0109
+// mode: run
+// milestone: M1
+
+trait Show {
+  fn show(self) -> i64
+}
+fn good(a: heap? dyn Show) {}

@@ -1,0 +1,12 @@
+// case: E0110-P1
+// spec: next/00 §1.3；surface/02 §7
+// expect: -
+// mode: run
+// milestone: M1
+
+error NetError {
+  Refused
+}
+fn good() {
+  val e = NetError.Refused
+}

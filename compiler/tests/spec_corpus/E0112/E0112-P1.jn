@@ -1,0 +1,8 @@
+// case: E0112-P1
+// spec: next/00 §2.4；next/09
+// expect: E0109
+// mode: run
+// milestone: M1
+
+@safe("guard 随会话表归还")
+fn good() {}

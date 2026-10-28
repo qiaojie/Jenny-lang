@@ -1,0 +1,8 @@
+// case: W0302-N1
+// spec: next/00 §1.7
+// expect: E0109,W0302
+// mode: run
+// milestone: M1
+
+struct Node { v: i64 }
+fn bad(a: shared(readonly) Node) {}

@@ -1,0 +1,8 @@
+// case: W0301-N1
+// spec: core/01 §6；next/00 §1.7
+// expect: W0301
+// mode: run
+// milestone: M1
+
+struct Node { v: i64 }
+fn bad(a: heap Node?) {}
