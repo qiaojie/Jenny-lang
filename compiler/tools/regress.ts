@@ -91,6 +91,7 @@ const items: readonly [string, string, () => Run][] = [
   ["E15", "规范审计", audit],
   ["E16", "规范语料", () => simple(["tools/spec_corpus.ts", "--strict"])],
   ["E17", "M2 准出门禁", () => simple(["tests/sema/m2_gate.ts"])],
+  ["E18", "参考执行运行时", () => simple(["tests/runtime/jrt_tests.ts"])],
 ];
 
 // ---------------------------------------------------------------------------

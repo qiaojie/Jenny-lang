@@ -1,0 +1,361 @@
+// ============================================================================
+// jrt 审计运行时自检（M2b-1 R1）：node tests/runtime/jrt_tests.ts
+// 计划 §6 R1 验收：每类违例至少一条“必报”与一条“不报”。
+// 这里直接调用 jrt 接口，模拟生成代码将要发出的调用序列；语义依据见 R0 对照表各节。
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { Fault, Runtime, StepLimit, Violation, type ViolationKind, wrap } from "../../runtime/jrt.ts";
+
+let passed = 0;
+function test(name: string, fn: () => void): void {
+  fn();
+  passed += 1;
+  console.log(`ok ${passed} - ${name}`);
+}
+
+function expectViolation(kind: ViolationKind, fn: () => void): void {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof Violation) {
+      assert.equal(e.kind, kind, e.message);
+      return;
+    }
+    throw e;
+  }
+  assert.fail(`应报 ${kind}，实际无违例`);
+}
+
+function expectFault(name: string, fn: () => void): void {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof Fault) {
+      assert.equal(e.fault, name, e.message);
+      return;
+    }
+    throw e;
+  }
+  assert.fail(`应报故障 ${name}`);
+}
+
+const S = "t";
+
+// ---- 槽：READ_MOVED / READ_UNINIT / 出口析构 -------------------------------------
+
+test("READ_MOVED 必报：own 之后再读", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const p = rt.decl("p", rt.box("Node", 1n, S), true, S);
+  const q = rt.move(p, S);
+  expectViolation("READ_MOVED", () => rt.read(p, S));
+  rt.dropValue(q, S);
+  rt.exit(S);
+});
+
+test("READ_MOVED 不报：own 之后重新赋值再读（覆写三步对 Moved 跳过旧值）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const p = rt.decl("p", rt.box("Node", 1n, S), true, S);
+  rt.dropValue(rt.move(p, S), S);
+  rt.assign(p, rt.box("Node", 2n, S), S);
+  assert.equal(rt.deref(rt.read(p, S), S), 2n);
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("READ_UNINIT 必报 / 不报", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const x = rt.decl("x", undefined, true, S);
+  expectViolation("READ_UNINIT", () => rt.read(x, S));
+  rt.assign(x, 5n, S);
+  assert.equal(rt.read(x, S), 5n);
+  rt.exit(S);
+});
+
+// ---- 资源：DOUBLE_DROP / LEAK ---------------------------------------------------
+
+test("DOUBLE_DROP 必报：重复的 heap 句柄各自析构", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const b = rt.box("Node", 1n, S);
+  rt.decl("a", b, true, S);
+  rt.decl("c", rt.copy(b), true, S); // UniqueMove 被复制（检查器会拒绝的写法）
+  expectViolation("DOUBLE_DROP", () => rt.exit(S));
+});
+
+test("DOUBLE_DROP 不报：own 移交后只有新主析构", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const a = rt.decl("a", rt.box("Node", 1n, S), true, S);
+  rt.decl("c", rt.move(a, S), true, S);
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("DOUBLE_DROP 必报：带钩子的实例被析构两次，钩子只运行一次", () => {
+  const rt = new Runtime();
+  let hooks = 0;
+  rt.defineType("Res", { fields: ["fd"], hook: () => (hooks += 1) });
+  const r = rt.rec("Res", { fd: 3n }, S);
+  rt.dropValue(r, S);
+  expectViolation("DOUBLE_DROP", () => rt.dropValue(r, S));
+  assert.equal(hooks, 1);
+});
+
+test("LEAK 必报 / 不报", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const p = rt.decl("p", rt.box("Node", 1n, S), true, S);
+  rt.move(p, S); // 移出后无人接手
+  rt.exit(S);
+  assert.deepEqual(rt.leaks().map((v) => v.kind), ["LEAK"]);
+  const ok = new Runtime();
+  ok.enter();
+  ok.decl("p", ok.box("Node", 1n, S), true, S);
+  ok.exit(S);
+  assert.deepEqual(ok.leaks(), []);
+});
+
+test("LEAK 不报：非拥有槽（只读形参、借用绑定）出口不析构，也不计入", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const owner = rt.decl("owner", rt.box("Node", 1n, S), true, S);
+  rt.enter();
+  rt.decl("borrowed", rt.read(owner, S), false, S);
+  rt.exit(S);
+  assert.equal(rt.events.length, 0);
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
+  assert.equal(rt.events.length, 1);
+});
+
+// ---- 位置引用：UAF / STALE_REF ---------------------------------------------------
+
+test("UAF 必报：堆块释放后经位置引用读", () => {
+  const rt = new Runtime();
+  const b = rt.box("Node", 7n, S);
+  const l = rt.boxLoc(b, S);
+  rt.dropValue(b, S);
+  expectViolation("UAF", () => rt.lread(l, S));
+});
+
+test("UAF 必报：作用域结束后经位置引用读内层槽", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const x = rt.decl("x", 1n, true, S);
+  const l = rt.loc(x, [], S);
+  rt.exit(S);
+  expectViolation("UAF", () => rt.lread(l, S));
+});
+
+test("STALE_REF 必报：内联值被 own 移走后经旧位置引用读（值对象仍存活）", () => {
+  const rt = new Runtime();
+  rt.defineType("Pair", { fields: ["a", "b"], hook: null });
+  rt.enter();
+  const p = rt.decl("p", rt.rec("Pair", { a: 1n, b: 2n }, S), true, S);
+  const l = rt.loc(p, ["a"], S);
+  rt.decl("q", rt.move(p, S), true, S);
+  expectViolation("STALE_REF", () => rt.lread(l, S));
+  rt.exit(S);
+});
+
+test("STALE_REF 必报：槽被覆写后经旧位置引用读；不报：覆写前读", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const x = rt.decl("x", 1n, true, S);
+  const l = rt.loc(x, [], S);
+  assert.equal(rt.lread(l, S), 1n);
+  rt.assign(x, 2n, S);
+  expectViolation("STALE_REF", () => rt.lread(l, S));
+  rt.exit(S);
+});
+
+// ---- 视图：Vec 重新分配、pop、String 释放 ---------------------------------------
+
+test("STALE_REF 必报：as_slice 之后 push（最坏情况：每次 push 都重新分配）", () => {
+  const rt = new Runtime();
+  const v = rt.vec("i64", S);
+  rt.push(v, 1n, S);
+  const s = rt.asSlice(v, S);
+  rt.push(v, 2n, S);
+  expectViolation("STALE_REF", () => rt.elemLoc(s, 0n, S));
+  rt.dropValue(v, S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("视图不报：as_slice 之后只读访问；push 之前视图已用完", () => {
+  const rt = new Runtime();
+  const v = rt.vec("i64", S);
+  rt.push(v, 1n, S);
+  rt.push(v, 2n, S);
+  const s = rt.asSlice(v, S);
+  assert.equal(rt.lread(rt.elemLoc(s, 1n, S), S), 2n);
+  assert.equal(rt.len(s, S), 2n);
+  rt.push(v, 3n, S);
+  rt.dropValue(v, S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("UAF 必报：元素被 pop 后经切片视图读", () => {
+  const rt = new Runtime();
+  const v = rt.vec("i64", S);
+  rt.push(v, 1n, S);
+  const s = rt.asSlice(v, S);
+  rt.pop(v, S);
+  expectViolation("UAF", () => rt.lread(rt.elemLoc(s, 0n, S), S));
+  rt.dropValue(v, S);
+});
+
+test("UAF 必报：String 最后一份持有释放后经 str 视图读；不报：另一份持有仍在", () => {
+  const rt = new Runtime();
+  const a = rt.string("hello", S);
+  const b = rt.copy(a); // SharedValue：计数加一，共享缓冲
+  const w = rt.asStr(a, S);
+  rt.dropValue(a, S);
+  assert.equal(rt.text(w, S), "hello"); // b 仍持有
+  rt.dropValue(b, S);
+  expectViolation("UAF", () => rt.text(w, S));
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("push_str（R0 G2）：self 改指新缓冲区，旧视图在最后持有释放后失效", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const s = rt.decl("s", rt.string("ab", S), true, S);
+  const w = rt.asStr(rt.read(s, S), S);
+  rt.pushStr(rt.loc(s, [], S), rt.literal("c"), S);
+  assert.equal(rt.text(rt.read(s, S), S), "abc");
+  expectViolation("UAF", () => rt.text(w, S));
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("literal 视图永不失效、不计泄漏", () => {
+  const rt = new Runtime();
+  const w = rt.asStr(rt.literal("k"), S);
+  assert.equal(rt.text(w, S), "k");
+  assert.deepEqual(rt.leaks(), []);
+});
+
+// ---- 析构次序与两阶段（core/02 §3.2） -------------------------------------------
+
+test("出口按声明逆序析构；Vec 先收缩再逐元素析构", () => {
+  const rt = new Runtime();
+  rt.enter();
+  rt.decl("a", rt.box("A", 0n, S), true, S);
+  const v = rt.vec("heap B", S);
+  rt.push(v, rt.box("B", 0n, S), S);
+  rt.decl("v", v, true, S);
+  rt.decl("c", rt.box("C", 0n, S), true, S);
+  rt.events.length = 0;
+  rt.exit(S);
+  assert.deepEqual(
+    rt.events.map((e) => `${e.what}:${e.type}`),
+    ["box:C", "box:B", "buf:Vec<heap B>", "box:A"],
+  );
+});
+
+test("两阶段：钩子先运行，钩子内移出的字段第 2 阶段跳过，其余字段逆序析构", () => {
+  const rt = new Runtime();
+  const order: string[] = [];
+  rt.defineType("Conn", {
+    fields: ["buf", "log", "fd"],
+    hook: (self) => {
+      order.push("hook");
+      rt.dropValue(rt.moveField(self, "log", S), S); // 钩子内 own self.log
+    },
+  });
+  const c = rt.rec("Conn", { buf: rt.box("Buf", 0n, S), log: rt.box("Log", 0n, S), fd: 3n }, S);
+  rt.dropValue(c, S);
+  assert.deepEqual(order, ["hook"]);
+  assert.deepEqual(rt.events.map((e) => `${e.what}:${e.type}`), ["box:Log", "inst:Conn", "box:Buf"]);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("覆写三步：先写入新值、后析构旧值；旧值钩子运行时位置已持有新值", () => {
+  const rt = new Runtime();
+  rt.enter();
+  let seen: unknown = null;
+  const x = rt.decl("x", undefined, true, S);
+  rt.defineType("T", { fields: ["n"], hook: () => (seen = rt.field(rt.read(x, S), "n", S)) });
+  rt.assign(x, rt.rec("T", { n: 1n }, S), S);
+  rt.assign(x, rt.rec("T", { n: 2n }, S), S);
+  assert.equal(seen, 2n);
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("drop x 提前析构，出口不再重复", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const p = rt.decl("p", rt.box("Node", 1n, S), true, S);
+  rt.dropCell(p, S);
+  expectViolation("READ_MOVED", () => rt.read(p, S));
+  rt.exit(S);
+  assert.equal(rt.events.length, 1);
+});
+
+// ---- 故障与整数（core/01 §1.3、§2） ---------------------------------------------
+
+test("INDEX_OUT_OF_BOUNDS 先于访问", () => {
+  const rt = new Runtime();
+  const v = rt.vec("i64", S);
+  rt.push(v, 1n, S);
+  expectFault("INDEX_OUT_OF_BOUNDS", () => rt.elemLoc(v, 1n, S));
+  expectFault("INDEX_OUT_OF_BOUNDS", () => rt.elemLoc(v, -1n, S));
+  expectFault("INDEX_OUT_OF_BOUNDS", () => rt.subSlice(rt.asSlice(v, S), 0n, 2n, S));
+  assert.equal(rt.lread(rt.elemLoc(v, 0n, S), S), 1n);
+  rt.dropValue(v, S);
+});
+
+test("整数：溢出、除零、MIN / -1、移位量越界为故障；边界值不报", () => {
+  const rt = new Runtime();
+  expectFault("INTEGER_OVERFLOW", () => rt.add(127n, 1n, "i8", S));
+  expectFault("INTEGER_OVERFLOW", () => rt.sub(0n, 1n, "u8", S));
+  expectFault("INTEGER_OVERFLOW", () => rt.neg(-128n, "i8", S));
+  expectFault("DIVIDE_BY_ZERO", () => rt.div(1n, 0n, "i64", S));
+  expectFault("DIVIDE_BY_ZERO", () => rt.rem(1n, 0n, "i64", S));
+  expectFault("INTEGER_OVERFLOW", () => rt.div(-(1n << 63n), -1n, "i64", S));
+  expectFault("INTEGER_OVERFLOW", () => rt.rem(-128n, -1n, "i8", S));
+  expectFault("INTEGER_OVERFLOW", () => rt.shl(1n, 8n, "u8", S));
+  expectFault("INTEGER_OVERFLOW", () => rt.shr(1n, -1n, "i32", S));
+  assert.equal(rt.add(126n, 1n, "i8", S), 127n);
+  assert.equal(rt.div(-7n, 2n, "i64", S), -3n); // 向零取整
+  assert.equal(rt.rem(-7n, 2n, "i64", S), -1n);
+  assert.equal(rt.shl(0xffn, 4n, "u8", S), 0xf0n); // 移出的位丢弃，不算溢出
+  assert.equal(rt.shr(-8n, 1n, "i32", S), -4n); // 算术右移
+});
+
+test(".as<T>() 截断不故障；浮点转整饱和、NaN 得 0；try_as 越界为 null", () => {
+  const rt = new Runtime();
+  assert.equal(rt.asInt(300n, "u8"), 44n);
+  assert.equal(rt.asInt(255n, "i8"), -1n);
+  assert.equal(wrap(-1n, "u16"), 65535n);
+  assert.equal(rt.floatToInt(1e30, "i32"), 2147483647n);
+  assert.equal(rt.floatToInt(-2.9, "i32"), -2n);
+  assert.equal(rt.floatToInt(Number.NaN, "i64"), 0n);
+  assert.equal(rt.tryAsInt(300n, "u8"), null);
+  assert.equal(rt.tryAsInt(200n, "u8"), 200n);
+});
+
+test("计步：超出预算抛 StepLimit（计划 §3.1 T 类），不是违例", () => {
+  const rt = new Runtime(10);
+  assert.throws(() => {
+    for (;;) rt.tick();
+  }, StepLimit);
+});
+
+test("复制：TrivialCopy 记录按值，改副本不影响原值", () => {
+  const rt = new Runtime();
+  rt.defineType("P", { fields: ["x"], hook: null });
+  const a = rt.rec("P", { x: 1n }, S);
+  const b = rt.copy(a);
+  if (b === null || typeof b !== "object" || !("k" in b) || b.k !== "rec") assert.fail();
+  b.f.x = 9n;
+  assert.equal(rt.field(a, "x", S), 1n);
+});
+
+console.log(`\n${passed} passed`);
