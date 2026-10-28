@@ -21,7 +21,7 @@
 | # | 项 | 命令 | 覆盖 | 基线（2026-10-28） |
 | :-: | :--- | :--- | :--- | :--- |
 | E1 | 文法真值源 | `src/jenny.ts grammar-check` | next/00 §1.2、§1.5、附录 A 与生成物四方一致 | 通过 |
-| E2 | 诊断登记 | `src/jenny.ts diag-check` | next/08 与编译器码表、规范引用一致 | 通过（97 码） |
+| E2 | 诊断登记 | `src/jenny.ts diag-check` | next/08 与编译器码表、规范引用一致 | 通过（101 码 / 12 别名 / 21 故障名，2026-10-28 B0 后） |
 | E3 | 属性登记 | `src/jenny.ts attr-check` | next/09 与编译器属性表、规范引用一致 | 通过（10 属性） |
 | E4 | C1 门禁 | `tests/c1_gate/run_tests.ts` | 前端准出：解析、往返、deferred 门禁 | 6 通过 |
 | E5 | 文法自检 | `tests/grammar/run_tests.ts` | 语法表生成器 | 12 通过 |
@@ -30,7 +30,7 @@
 | E8 | 解析 | `tests/parser/run_tests.ts` | 产生式覆盖、往返 | 30 通过 |
 | E9 | 语义 | `tests/sema/run_tests.ts` | M1 语义检查 | 50 通过 |
 | E10 | M1 准出门禁 | `tests/sema/m1_gate.ts` | E0101–E0108、E0201、E0211、E0214 正反例；seed_10 配对 | 6 通过 |
-| E11 | 诊断格式 | `tests/diagnostics/run_tests.ts` | 诊断输出与修复建议 | 14 通过 |
+| E11 | 诊断格式 | `tests/diagnostics/run_tests.ts` | 注册表解析、计数快照、生成物一致、诊断输出 | 14 通过（计数快照随 next/08 增删码同步） |
 | E12 | 表面基线 | `tests/surface/run_tests.ts` | 表面统一迁移的语义基线与 ABI 字符串 | 24 通过 |
 | E13 | seed_10 | `src/jenny.ts check <file>`，`benchmarks/seed_10` 下全部 `.jn` / `.jni` | 端到端解析与 M1 语义 | 20 / 20 退出码 0 |
 | E14 | K0 公理语料 | `tools/k0_axiom_examples.ts` | [35 号](./35_k0_axiom_examples.md) | 70 条：run 11/11；gap 24（误报 0）；parse 32/35 |

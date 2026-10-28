@@ -42,11 +42,14 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：97 码（退役 3），10 别名，20 故障名", () => {
-  assert.equal(reg.diagnostics.length, 97);
+test("统计：101 码（退役 3），12 别名，21 故障名（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW）", () => {
+  assert.equal(reg.diagnostics.length, 101);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
-  assert.equal(reg.aliases.length, 10);
-  assert.equal(reg.panics.length, 20);
+  assert.equal(reg.aliases.length, 12);
+  assert.equal(reg.panics.length, 21);
+  const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
+  for (const c of ["E0226", "E0714", "W0201", "W0202"]) assert.equal(byCode.get(c), "已分配", c);
+  for (const c of ["E0328", "E0335", "E0712"]) assert.equal(byCode.get(c), "待重定", c);
 });
 
 test("故障名级别（core/04 §7）：现行名均有级别，退役名为 —，非法级别被拒", () => {
@@ -56,7 +59,8 @@ test("故障名级别（core/04 §7）：现行名均有级别，退役名为 �
   assert.equal(PANIC_LEVELS.RUNTIME_BORROW_VIOLATION, "可恢复");
   assert.equal(PANIC_LEVELS.INTEGER_OVERFLOW, "可恢复");
   assert.equal(PANIC_LEVELS.OUT_OF_MEMORY, "致命");
-  assert.equal(PANIC_LEVELS.REFCOUNT_SATURATED, "轻微");
+  assert.equal(PANIC_LEVELS.REFCOUNT_SATURATED, "轻微"); // 随 B3 退役
+  assert.equal(PANIC_LEVELS.REFCOUNT_OVERFLOW, "可恢复");
   assert.equal(PANIC_LEVELS.ARENA_STALE_ACCESS, undefined); // 2026-10-26 退役
   const bad = parseRegistry(readFileSync(join(root, REGISTRY_DOC_REL), "utf8").replace("| `RUNTIME_BORROW_VIOLATION` | 可恢复 |", "| `RUNTIME_BORROW_VIOLATION` | 严重 |"));
   assert.ok(bad.violations.some((v) => v.includes("RUNTIME_BORROW_VIOLATION 级别非法")));
@@ -64,7 +68,7 @@ test("故障名级别（core/04 §7）：现行名均有级别，退役名为 �
 
 test("生成物与注册表一致，且可被编译器导入", () => {
   assert.equal(readFileSync(join(root, "compiler/src/diagnostics/registry.gen.ts"), "utf8"), generateRegistryTs(reg));
-  assert.equal(DIAGNOSTICS.length, 97);
+  assert.equal(DIAGNOSTICS.length, 101);
   assert.equal(VARIANT_NAMES.E0105_JN_PARSE_ERROR, "E0105");
 });
 
