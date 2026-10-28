@@ -22,11 +22,11 @@
 
 修改必须伴随纸面推演复审 + 编译器正反例测试。
 
-> **内存模型公理层**（2026-10-27 冻结，尚未落地到本卷组）：[K0 第 4 版](../memory/k0_memory_axioms.md)与[存储类别卡片](../memory/storage_class_cards.md)，目录说明见 [`docs/design/memory/`](../memory/README.md)。K5 联合核对通过后分批写入 core/00 等卷。落地前，本卷组仍是实现依据；两者不一致之处已登记在[修改清单](../../plan/reverify_fix_change_ledger.md)，随落地批次同步。
+> **内存模型公理层**（2026-10-28 落地批次 B1 写入 core/00）：基本概念与根公理、工作公理 `A1`–`A16`、规则归属见 [core/00](./core/00_memory_model.md) §10–§12，存储类别卡片见附录 C，K5 联合接口表见附录 D；公理层优先于专卷（core/00 §9.3）。其余拟议修改按[落地批次计划](../../plan/k5_landing_batches_plan.md) B2–B7 写入各卷，落地前现行规范卷仍是实现依据。论证记录见 [`docs/design/memory/`](../memory/README.md)。
 
 | 卷 | 内容 | 成熟度 |
 | :--- | :--- | :--- |
-| [core/00 内存模型](./core/00_memory_model.md) | 总纲：存储域、统一生命周期、跨域引用矩阵、静 / 动态借用轨道、线程共享 | 现行 |
+| [core/00 内存模型](./core/00_memory_model.md) | 总纲与公理层：存储类别、统一生命周期、跨域引用矩阵、静 / 动态借用轨道、线程共享；根公理、工作公理 `A1`–`A16`、规则归属；附录 C 存储类别卡片、附录 D 联合接口表 | 现行 |
 | [core/01 类型](./core/01_types.md) | 标量、序列三级、字符串三态、struct / enum / `T?` / 元组、字面量定型 | 现行 |
 | [core/02 所有权与借用](./core/02_ownership_and_borrowing.md) | 参数三态、σ 状态机、RAII、位置级立法、借用绑定演算、`drop x` | 现行 |
 | [core/03 视图与溯源](./core/03_views_and_origin.md) | `IsView`、Origin 演算、五条封锁公理 | 现行 |
