@@ -1127,3 +1127,6 @@ await import("./type_tests.ts");
 
 // C3.2 视图来源与逃逸自检（In / Place / local / temp 令牌、E0203 / E0205 / E0207）
 await import("./view_tests.ts");
+
+// C3.3 视图冻结与同根预约自检（E0202 / E0106 / E0201、for 冻结、窄化锁、两阶段预订）
+await import("./freeze_tests.ts");

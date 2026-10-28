@@ -191,7 +191,7 @@ fn bad() {
 
 `mut` 形参缺调用点标注：独占借用必须看得见。期望 `E0106`。
 
-```jenny k0 A3-N3 mode=gap expect=E0106
+```jenny k0 A3-N3 mode=run expect=E0106
 fn pair(mut a: i64, mut b: i64) {}
 fn bad() {
   var a: i64 = 0
@@ -199,9 +199,9 @@ fn bad() {
 }
 ```
 
-第二位置命中已预订的 `mut` 借用（core/02 §2.1 第 3 条，F7）。期望 `E0106`。◐ 待 C3（同根进入序未实现，现行检查器漏报）。
+第二位置命中已预订的 `mut` 借用（core/02 §2.1 第 3 条，F7）。期望 `E0106`。✅ C3.3 已落地。
 
-```jenny k0 A3-N4 mode=gap expect=E0106
+```jenny k0 A3-N4 mode=run expect=E0106
 fn pair(mut a: i64, b: i64) {}
 fn bad() {
   var a: i64 = 0
@@ -209,9 +209,9 @@ fn bad() {
 }
 ```
 
-只读命中 `MutBorrowed`（`E0106` 变体）。◐ 待 C3。
+只读命中 `MutBorrowed`（`E0106` 变体）。✅ C3.3 已落地。
 
-```jenny k0 A3-N5 mode=gap expect=E0201
+```jenny k0 A3-N5 mode=run expect=E0201
 struct Node { v: i64 }
 impl Node {
   fn absorb(mut self, own other: heap Node) {}
@@ -221,22 +221,22 @@ fn bad(own p: heap Node) {
 }
 ```
 
-接收者先借用，`own` 实参命中同根（core/02 F7 反例 8 的 `p.extend(own p)`）。期望 `E0201`。◐ 待 C3。
+接收者先借用，`own` 实参命中同根（core/02 F7 反例 8 的 `p.extend(own p)`）。期望 `E0201`。✅ C3.3 已落地。
 
 ### A5　冻结
 
 依据：A5；core/03 §3.2；原生堆：独占卡片第 3、7 行。
 
-```jenny k0 A5-P1 mode=gap expect=-
+```jenny k0 A5-P1 mode=run expect=-
 fn last_len(s: String) -> i64 {
   val v: str = s.as_str()
   return v.len()
 }
 ```
 
-视图与源同点死亡：出口先结束 `v` 的 Live，再析构 `s`。期望零诊断。◐ 待 C3（`view_origin_checker`；现行编译器不做视图分析，零诊断不构成验证）。
+视图与源同点死亡：出口先结束 `v` 的 Live，再析构 `s`。期望零诊断。✅ C3.3 已落地（Live 随绑定作用域结束，源析构在其后）。
 
-```jenny k0 A5-N1 mode=gap expect=E0202
+```jenny k0 A5-N1 mode=run expect=E0202
 struct Elem { v: i64 }
 fn bad(own v: Vec<Elem>, own e: Elem) {
   val s: []Elem = v.as_slice()
@@ -245,9 +245,9 @@ fn bad(own v: Vec<Elem>, own e: Elem) {
 }
 ```
 
-视图活跃期改写源。期望 `E0202`。◐ 待 C3。
+视图活跃期改写源。期望 `E0202`。✅ C3.3 已落地。
 
-```jenny k0 A5-N2 mode=gap expect=E0202
+```jenny k0 A5-N2 mode=run expect=E0202
 struct Elem { v: i64 }
 fn bad(own v: Vec<Elem>, own e: Elem) {
   for item in v {
@@ -256,7 +256,7 @@ fn bad(own v: Vec<Elem>, own e: Elem) {
 }
 ```
 
-`for` 迭代冻结。期望 `E0202`。◐ 待 C3。
+`for` 迭代冻结。期望 `E0202`。✅ C3.3 已落地。
 
 ### A8　空间安全
 
@@ -307,7 +307,7 @@ fn at(xs: []i64, i: i64) -> i64 {
 
 依据：A3；K6 §3.2、§6；原生堆：独占卡片第 7 行。
 
-```jenny k0 A3-P2 mode=gap expect=-
+```jenny k0 A3-P2 mode=run expect=-
 struct Item { n: i64 }
 impl Item {
   fn add(mut self, k: i64) {}
@@ -317,9 +317,9 @@ fn good(mut v: Vec<Item>, i: i64) {
 }
 ```
 
-`v.len()` 在接收者激活前求值完毕。期望零诊断。◐ 待 C3。
+`v.len()` 在接收者激活前求值完毕。期望零诊断。✅ C3.3 已落地（瞬时读不撞 mut 预订）。
 
-```jenny k0 A3-N6 mode=gap expect=E0106
+```jenny k0 A3-N6 mode=run expect=E0106
 struct Item { n: i64 }
 impl Item {
   fn add(mut self, k: i64) {}
@@ -332,15 +332,15 @@ fn bad(mut v: Vec<Item>, i: i64) {
 }
 ```
 
-下标接收者的预订作用于容器根，实参的 `mut v` 命中预订。期望 `E0106`。◐ 待 C3。
+下标接收者的预订作用于容器根，实参的 `mut v` 命中预订。期望 `E0106`。✅ C3.3 已落地。
 
-```jenny k0 A3-N7 mode=gap expect=E0106
+```jenny k0 A3-N7 mode=run expect=E0106
 fn bad(mut v: String) {
   v.push_str(v.as_str())
 }
 ```
 
-接收者 `mut` 预订后，实参视图命中同根（core/02 §2.1）。期望 `E0106`。◐ 待 C3。
+接收者 `mut` 预订后，实参视图命中同根（core/02 §2.1）。期望 `E0106`。✅ C3.3 已落地。
 
 ### A4　来源
 
@@ -1063,10 +1063,10 @@ fn many(n: gc Node) -> void {
 | :--- | :-: | :-: | :-: | :--- | :--- | :--- |
 | A1 | 1 | 2 | 3 | `E0201`、`E0211` | ✅ 实跑 5/5 | C2 |
 | A2 | 1 | 3 | 1 | `E0214`；构造事务（运行级） | ✅ 实跑 3/3；A2-P3 ◐ 待 C3b 后端 | C2 + C3b 后端（M2b） |
-| A3 | 1、2、3 | 4 | 9 | `E0106`、`E0201` | ✅ 实跑 3/3；同根进入序与 K6 共 6 条 ◐ 待 C3；`async mut` 4 条 ◐ 待 M6 | C2 + C3；K-3（M6） |
-| A4 | 2 | 3 | 4 | `E0207`、`W0202` | ◐ 待 C3；`FlowImpl` 4 条待 K-1 | C3 + K-1（M2） |
-| A5 | 1 | 1 | 2 | `E0202` | ◐ 待 C3 | C3 |
-| A6 | 2 | 1 | 3 | `E0203`、`E0205`、`E0226` | ◐ 待 C3；`E0226` 待 K-2 | C3 + K-2（M5） |
+| A3 | 1、2、3 | 4 | 9 | `E0106`、`E0201` | ✅ 实跑 9/9；`async mut` 4 条 ◐ 待 M6 | C2 + C3；K-3（M6） |
+| A4 | 2 | 3 | 4 | `E0207`、`W0202` | ✅ 实跑 3/3（C3.2）；A4-N3 已命中 E0207 留 gap 待 K-1 / `W0202` | C3 + K-1（M2） |
+| A5 | 1 | 1 | 2 | `E0202` | ✅ 实跑 3/3（C3.3） | C3 |
+| A6 | 2 | 1 | 3 | `E0203`、`E0205`、`E0226` | ✅ 实跑 3/3（C3.2）；`E0226` 待 K-2 | C3 + K-2（M5） |
 | A7 | 3 | 1 | 2 | `E0712`（按目标存储，B5 改名） | ◐ 待 M6 | K-3（M6） |
 | A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ◐ 待 C4 / C3b 后端 | C4 BoundsProver + C3b 后端（M2b） |
 | A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`、`E0714`；`RUNTIME_BORROW_VIOLATION` | ◐ 待 M5 / M6 | K-4、K-6（M5）；K-7（M6） |

@@ -74,13 +74,13 @@ test("生成物与注册表一致，且可被编译器导入", () => {
   assert.equal(VARIANT_NAMES.E0105_JN_PARSE_ERROR, "E0105");
 });
 
-test("编译器全部全名已登记（现有 28 个名字全覆盖，S4 增 E0110 / E0111 / E0223 / E0316–E0318，1C 增 E0112，C3.2 增 E0203 / E0205 / E0207）", () => {
+test("编译器全部全名已登记（现有 29 个名字全覆盖，S4 增 E0110 / E0111 / E0223 / E0316–E0318，1C 增 E0112，C3.2 增 E0203 / E0205 / E0207，C3.3 增 E0202）", () => {
   const files = loadCompilerSources(root);
   assert.ok(files.every((f) => !f.path.includes("\\")), "相对路径一律正斜杠（Windows 下生成物曾因反斜杠未被排除）");
   assert.ok(!files.some((f) => f.path === REGISTRY_GEN_REL), "生成物不参与扫描");
   assert.deepEqual(scanCompilerSources(files, reg), []);
   const used = new Set(files.flatMap((f) => [...f.text.matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)].map((m) => m[1])));
-  assert.equal(used.size, 28);
+  assert.equal(used.size, 29);
 });
 
 test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录）", () => {

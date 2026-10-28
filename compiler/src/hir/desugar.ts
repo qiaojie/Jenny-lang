@@ -279,10 +279,72 @@ function collectCond(cond: Expr, out: ProducedBindWithHost[]): void {
   }
 }
 
-/** is 条件绑定语句：收集全部 (bind, host) 对，含消费绑定时按 F3 前置 own 宿主语句 */
-function isBindStmts(cond: Expr): { stmts: CoreStmt[] } {
-  const binds: ProducedBindWithHost[] = [];
-  collectCond(cond, binds);
+// ---------------------------------------------------------------------------
+// 窄化锁（core/02 §4.3 F8）：`p != null` / `p == null` 在真 / 假侧锁住被窄化
+// 位置。事实按条件真假分侧收集；&& 真侧并集 / 假侧交集，|| 反之。
+// ---------------------------------------------------------------------------
+
+function narrowPlace(e: Expr): Expr | null {
+  switch (e.kind) {
+    case "IdentExpr":
+    case "FieldExpr":
+    case "IndexExpr":
+    case "OptChainExpr":
+    case "SelfExpr":
+      return e;
+    case "GroupExpr":
+      return narrowPlace(e.inner);
+    default:
+      return null;
+  }
+}
+
+function narrowHosts(cond: Expr): { t: Expr[]; f: Expr[] } {
+  const none = { t: [] as Expr[], f: [] as Expr[] };
+  switch (cond.kind) {
+    case "BinaryExpr": {
+      if (cond.op === "&&" || cond.op === "||") {
+        const l = narrowHosts(cond.left);
+        const r = narrowHosts(cond.right);
+        return cond.op === "&&"
+          ? { t: [...l.t, ...r.t], f: [...l.f.filter((e) => r.f.includes(e))] }
+          : { t: [...l.t.filter((e) => r.t.includes(e))], f: [...l.f, ...r.f] };
+      }
+      if (cond.op === "!=" || cond.op === "==") {
+        const p =
+          cond.left.kind === "NullExpr" ? narrowPlace(cond.right)
+          : cond.right.kind === "NullExpr" ? narrowPlace(cond.left)
+          : null;
+        if (p === null) return none;
+        return cond.op === "!=" ? { t: [p], f: [] } : { t: [], f: [p] };
+      }
+      return none;
+    }
+    case "GroupExpr":
+      return narrowHosts(cond.inner);
+    case "UnaryExpr":
+      if (cond.op === "!") {
+        const inner = narrowHosts(cond.operand);
+        return { t: inner.f, f: inner.t };
+      }
+      return none;
+    default:
+      return none;
+  }
+}
+
+let narrowSeq = 0;
+function narrowBind(e: Expr): ProducedBindWithHost {
+  return {
+    name: `__narrow_${narrowSeq++}`,
+    borrow: "borrow",
+    sel: [{ kind: "whole" }],
+    span: e.span,
+    hostExpr: desugarExpr(e),
+  };
+}
+
+function buildBindStmts(binds: readonly ProducedBindWithHost[]): CoreStmt[] {
   const stmts: CoreStmt[] = [];
   const consumed = new Set<CoreExpr>();
   for (const b of binds) {
@@ -292,7 +354,17 @@ function isBindStmts(cond: Expr): { stmts: CoreStmt[] } {
     }
     stmts.push(bindStmt(b, b.hostExpr));
   }
-  return { stmts };
+  return stmts;
+}
+
+/** is 条件绑定 + 窄化锁：返回真侧 / 假侧绑定语句（借用绑定产生点，core/02 §4.3） */
+function isBindStmts(cond: Expr): { trueStmts: CoreStmt[]; falseStmts: CoreStmt[] } {
+  const binds: ProducedBindWithHost[] = [];
+  collectCond(cond, binds);
+  const { t, f } = narrowHosts(cond);
+  for (const e of t) binds.push(narrowBind(e));
+  const falseBinds = f.map(narrowBind);
+  return { trueStmts: buildBindStmts(binds), falseStmts: buildBindStmts(falseBinds) };
 }
 
 export function desugarExpr(e: Expr): CoreExpr {
@@ -389,9 +461,9 @@ export function desugarExpr(e: Expr): CoreExpr {
       return seq(e.span, [...e.options.map((o) => desugarExpr(o.value)), desugarExpr(op)]);
     }
     case "IfExpr": {
-      const { stmts: binds } = isBindStmts(e.cond);
-      const arms: CoreStmt[][] = [[...binds, ...armStmts(e.then)]];
-      if (e.elseBranch !== null) arms.push(armStmts(e.elseBranch));
+      const { trueStmts, falseStmts } = isBindStmts(e.cond);
+      const arms: CoreStmt[][] = [[...trueStmts, ...armStmts(e.then)]];
+      if (e.elseBranch !== null) arms.push([...falseStmts, ...armStmts(e.elseBranch)]);
       return { kind: "branch", cond: desugarExpr(e.cond), arms, fallthrough: e.elseBranch === null, span: e.span };
     }
     case "MatchExpr": {
@@ -571,7 +643,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
     case "ExprStmt":
       return [{ kind: "expr", expr: desugarExpr(s.kind === "ExprStmt" ? s.expr : s.value), span: s.span }];
     case "GuardStmt": {
-      const { stmts: binds } = isBindStmts(s.cond);
+      const { trueStmts } = isBindStmts(s.cond);
       return [
         {
           kind: "expr",
@@ -584,17 +656,19 @@ function desugarStmt(s: Stmt): CoreStmt[] {
           },
           span: s.span,
         },
-        ...binds,
+        ...trueStmts,
       ];
     }
-    case "WhileStmt":
+    case "WhileStmt": {
+      const { trueStmts } = isBindStmts(s.cond);
+      const inner = desugarBlock(s.body);
       return [
         {
           kind: "expr",
           expr: {
             kind: "loop",
             cond: desugarExpr(s.cond),
-            body: [desugarBlock(s.body)],
+            body: [{ kind: "block", stmts: [...trueStmts, ...inner.stmts], span: inner.span }],
             label: s.label,
             iter: null,
             span: s.span,
@@ -602,6 +676,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
           span: s.span,
         },
       ];
+    }
     case "ForStmt": {
       const iterExpr = desugarExpr(s.iter);
       const binds: CoreStmt[] = [];

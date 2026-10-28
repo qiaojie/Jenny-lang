@@ -72,6 +72,7 @@ const FIX: Record<SemaCode, string> = {
 
 const E0106 = "E0106_READONLY_PARAM_MUTATION";
 const E0201 = "E0201_USE_AFTER_OWN";
+const E0202 = "E0202_VIEW_INVALIDATION";
 const E0203 = "E0203_VIEW_STRUCT_ESCAPE";
 const E0205 = "E0205_STACK_CLOSURE_ESCAPE";
 const E0207 = "E0207_LOCAL_VIEW_RETURN_ESCAPE";
@@ -84,16 +85,28 @@ type Flow = "fall" | "return" | "break" | "continue";
 // C3.2 视图来源令牌（core/03 §2）：字符串编码
 //   "static"        字符串字面量 / literal 驻留池
 //   "in:<param>"    形参值已携带的外部视图源
-//   "place:<param>" 形参自身存储位置（合法去向取决于落点）
+//   "place:<param>[:<f1.f2>]" 形参自身存储位置（合法去向取决于落点；路径段可选）
 //   "env"           闭包值捕获环境的视图源（调用点映射为闭包值 Origin）
-//   "local:<n>@<seq>" 局部绑定位置（seq 为声明序，用于 LIFO 寿命比较）
+//   "local:<n>@<seq>[:<f1.f2>]" 局部绑定位置（seq 为声明序，用于 LIFO 寿命比较与影蔽区分）
 //   "temp"          语句级临时值 Temp_stmt
+// C3.3 起 place / local 令牌携带可选字段路径（F8 路径级冻结）。
 // ---------------------------------------------------------------------------
 
 interface LoopExits {
   label: string | null;
   breaks: Binding[][][];
   continues: Binding[][][];
+}
+
+/** C3.3 同根预约域：嵌套调用经 parent 链向上可见外层借用（core/02 §5） */
+interface CallReserve {
+  /** mut 形参实参的全借用：挡一切同根借用 */
+  mut: Set<string>;
+  /** 只读借用：挡 mut / own */
+  read: Set<string>;
+  /** 接收者 mut 预订（两阶段）：挡 mut / own 与存活视图读，放行瞬时读 */
+  reservedMut: Set<string>;
+  parent: CallReserve | null;
 }
 
 interface Binding {
@@ -105,6 +118,11 @@ interface Binding {
   ty: CoreType | null;
   /** 视图源令牌集；非视图绑定为空集 */
   origin: Set<string>;
+  /**
+   * 宿主锁令牌集（借用绑定 / 窄化绑定专属，core/02 §4.1、§4.3 F8）：
+   * 与 origin 分离——锁只冻结宿主位置，不随绑定本身的去向流动。
+   */
+  lockSrc: Set<string>;
   isParam: boolean;
   mode: ParamMode;
   seq: number;
@@ -187,9 +205,16 @@ class Checker {
   private rootPath(e: CoreExpr): Place | null {
     const fields: string[] = [];
     let cur = e;
-    while (cur.kind === "field") {
-      fields.unshift(cur.name);
-      cur = cur.target;
+    for (;;) {
+      if (cur.kind === "field") {
+        fields.unshift(cur.name);
+        cur = cur.target;
+      } else if (cur.kind === "index") {
+        // 下标折回当前路径根（元素级精度属 R3，预约 / 冻结按容器根判定）
+        cur = cur.target;
+      } else if (cur.kind === "unwrap") {
+        cur = cur.inner;
+      } else break;
     }
     if (cur.kind === "ident" || cur.kind === "self") {
       return { name: cur.kind === "self" ? "self" : cur.name, fields };
@@ -233,6 +258,7 @@ class Checker {
         state: "alive" as const,
         ty: p.ty,
         origin: view ? new Set([`in:${p.name}`]) : new Set(),
+        lockSrc: new Set(),
         isParam: true,
         mode: p.mode,
         seq: i,
@@ -268,7 +294,7 @@ class Checker {
   }
 
   private cloneOf(stack: Binding[][]): Binding[][] {
-    return stack.map((frame) => frame.map((b) => ({ ...b, origin: new Set(b.origin) })));
+    return stack.map((frame) => frame.map((b) => ({ ...b, origin: new Set(b.origin), lockSrc: new Set(b.lockSrc) })));
   }
 
   /** NeedsDrop 且仍由调用方拥有、尚未移交。平凡值和借用形参不析构。 */
@@ -485,6 +511,13 @@ class Checker {
       if (isView(this.model, ty, this.curTypeParams) && st.host !== null) {
         this.hostViewOrigin(st.host, origin);
       }
+      // 宿主锁（core/02 §4.1–§4.4）：借用绑定存活期宿主锁定。
+      // for 元素 / 窄化（sel whole）锁全宿主；模式载荷仅 UniqueMove 锁（§4.1 表）；
+      // consume 绑定消费宿主（Moved），不加锁。
+      const seg0 = st.sel !== null && st.sel.length === 1 ? st.sel[0]?.kind : null;
+      const needLock =
+        st.borrow === "borrow" &&
+        (seg0 === "elem" || seg0 === "whole" || this.classify(ty) === "unique");
       frame.push({
         name: st.name,
         mutable: st.borrow === "consume",
@@ -493,13 +526,21 @@ class Checker {
         state: "alive",
         ty,
         origin,
+        lockSrc: needLock ? this.hostLockTokens(st.host) : new Set(),
         isParam: false,
         mode: null,
         seq: this.seqCounter++,
       });
       return;
     }
-    this.consumeInit(st.init, st.consuming);
+    if (st.ty !== null && st.ty.kind === "unknown") {
+      // 声明注解解析为 unknown（borrow 等 M5 词）按未知类型口径免归类，
+      // 只查初始化式内部（Q4 未知不报；登记 unknownSites）
+      this.unknownSites++;
+      this.checkExpr(st.init);
+    } else {
+      this.consumeInit(st.init, st.consuming);
+    }
     const peeled = this.peelOwn(st.init);
     const ty = st.ty ?? this.inferType(st.consuming || peeled.owned ? peeled.expr : st.init);
     if (ty === null && st.ty === null) this.unknownSites++;
@@ -520,6 +561,7 @@ class Checker {
       state: "alive",
       ty,
       origin,
+      lockSrc: new Set(),
       isParam: false,
       mode: null,
       seq: this.seqCounter++,
@@ -537,6 +579,8 @@ class Checker {
       this.err(E0106, st.span, `不能给只读绑定 ${st.base} 赋值`);
       return;
     }
+    // C3.3：存活视图 / 借用绑定冻结其源位置（下标写入按根级保守判定）
+    if (this.frozenPlace(st.base, st.fields, st.span, "赋值")) return;
     if (st.fields.length === 0 && !st.indexed) {
       // 覆写三步：右值已经求过。仍 Alive 的旧值在此静默析构，然后标回 Alive。
       // 右值用 own 消费了左值时，状态已是 Moved，不再析构旧值，直接标回 Alive。
@@ -588,8 +632,8 @@ class Checker {
       }
       for (const t of org) {
         if (!t.startsWith("local:")) continue;
-        const seq = Number(t.slice(t.indexOf("@") + 1));
-        if (seq > b.seq) {
+        const inf = this.tokInfo(t);
+        if (inf !== null && inf.seq > b.seq) {
           this.err(E0203, span, `视图来源 ${b.name} 先于其源绑定死亡：目标比来源更长寿`);
         }
       }
@@ -645,7 +689,7 @@ class Checker {
     if (!isView(this.model, rt, this.curTypeParams)) return;
     if (value.kind === "closure" && value.captures.length === 0) return;
     const org = this.viewOrigin(value);
-    const bad = [...org].filter((t) => !this.legalRet.has(t));
+    const bad = [...org].filter((t) => !this.legalRet.has(this.tokRootForm(t)));
     if (bad.length > 0) {
       const code = rt !== null && rt.kind === "closure" ? E0205 : E0207;
       this.err(code, span, `返回视图的来源 ${bad.join("、")} 不在 Legal(ret) 中（局部 / own 形参 / 临时值不得作源）`);
@@ -653,7 +697,7 @@ class Checker {
     if (this.curImpl !== null) {
       for (const t of org) {
         if (t === "static" || t === "env" || t.startsWith("in:") || t.startsWith("place:")) {
-          this.curImpl.ret.add(t);
+          this.curImpl.ret.add(this.tokRootForm(t));
         }
       }
     }
@@ -771,15 +815,19 @@ class Checker {
 
   /**
    * 位置根令牌（selfPlace 内建与 Place(p) 映射用）：
-   * 形参根 → place:p（落点合法性在去向处判定），局部根 → local:x@seq，
+   * 形参根 → place:p[:路径]，局部根 → local:x@seq[:路径]，
    * 非位置（调用 / 字面量结果）→ temp（Temp_stmt，§3.4）。
+   * 下标折回根级（元素级精度属 R3，保守冻结整根）。
    */
   private placeRoot(e: CoreExpr): string | null {
     let cur = e;
+    const path: string[] = [];
     for (;;) {
       if (cur.kind === "field") {
+        path.unshift(cur.name);
         cur = cur.target;
       } else if (cur.kind === "index") {
+        path.length = 0;
         cur = cur.target;
       } else if (cur.kind === "unwrap" || cur.kind === "own") {
         cur = cur.inner;
@@ -788,9 +836,169 @@ class Checker {
     if (cur.kind === "ident" || cur.kind === "self") {
       const b = this.lookup(cur.kind === "self" ? "self" : cur.name);
       if (b === null) return null;
-      return b.isParam ? `place:${b.name}` : `local:${b.name}@${b.seq}`;
+      const suffix = path.length > 0 ? `:${path.join(".")}` : "";
+      return b.isParam ? `place:${b.name}${suffix}` : `local:${b.name}@${b.seq}${suffix}`;
     }
     return "temp";
+  }
+
+  /** 令牌根解析：kind / 根名 / 声明序（local）/ 字段路径 */
+  private tokInfo(t: string): { kind: string; name: string; seq: number; path: string[] } | null {
+    if (t.startsWith("local:")) {
+      const rest = t.slice(6);
+      const at = rest.indexOf("@");
+      if (at < 0) return null;
+      const colon = rest.indexOf(":", at);
+      return {
+        kind: "local",
+        name: rest.slice(0, at),
+        seq: Number(rest.slice(at + 1, colon < 0 ? rest.length : colon)),
+        path: colon < 0 ? [] : rest.slice(colon + 1).split("."),
+      };
+    }
+    if (t.startsWith("place:")) {
+      const rest = t.slice(6);
+      const colon = rest.indexOf(":");
+      return {
+        kind: "place",
+        name: colon < 0 ? rest : rest.slice(0, colon),
+        seq: -1,
+        path: colon < 0 ? [] : rest.slice(colon + 1).split("."),
+      };
+    }
+    if (t.startsWith("in:")) return { kind: "in", name: t.slice(3), seq: -1, path: [] };
+    if (t === "static" || t === "env" || t === "temp") return { kind: t, name: "", seq: -1, path: [] };
+    return null;
+  }
+
+  /** 去向合法性判定的令牌根形：place:p:路径 与 place:p 同一落点 */
+  private tokRootForm(t: string): string {
+    if (t.startsWith("place:")) return `place:${this.tokInfo(t)?.name ?? t.slice(6)}`;
+    return t;
+  }
+
+  // -------------------------------------------------------------------------
+  // C3.3 冻结：FrozenByView 为动态判定——扫描栈上各绑定的 origin / lockSrc，
+  // 凡令牌根命中写入位置（根相同且路径互为前缀）即报 E0202（core/03 §3.2、
+  // core/02 §4.1 宿主联动、§4.3 窄化锁、§4.4 for 迭代冻结）。
+  // -------------------------------------------------------------------------
+
+  /**
+   * 借用绑定宿主锁令牌：位置宿主记位置根；视图宿主并入其 Origin（for x in
+   * v.as_slice() 锁 v）；调用宿主再并 mut self 接收者根（v.enumerate() 锁 v）。
+   */
+  private hostLockTokens(host: CoreExpr | null): Set<string> {
+    const out = new Set<string>();
+    if (host === null) return out;
+    const pr = this.placeRoot(host);
+    if (pr !== null && pr !== "temp") out.add(pr);
+    if (this.isViewTy(this.inferType(host))) {
+      for (const t of this.viewOrigin(host)) out.add(t);
+    }
+    if (host.kind === "call" && host.callee.kind === "field") {
+      const r = this.placeRoot(host.callee.target);
+      if (r !== null && r !== "temp") out.add(r);
+    }
+    return out;
+  }
+
+  /**
+   * 冻结命中：对绑定 b 的 path 处写 / mut / own，若任一存活绑定的
+   * origin / lockSrc 含同根且路径互为前缀的令牌，返回该冻结绑定的名字。
+   */
+  private frozenHit(b: Binding, path: readonly string[]): string | null {
+    for (const frame of this.stack) {
+      for (const cand of frame) {
+        for (const set of [cand.origin, cand.lockSrc]) {
+          for (const t of set) {
+            const inf = this.tokInfo(t);
+            if (inf === null || (inf.kind !== "local" && inf.kind !== "place")) continue;
+            if (inf.name !== b.name) continue;
+            if (inf.kind === "local" && inf.seq !== b.seq) continue;
+            const fp = inf.path;
+            const wp = path;
+            const pre = (a: readonly string[], c: readonly string[]) => a.every((x, i) => c[i] === x);
+            if (pre(fp, wp) || pre(wp, fp)) return cand.name;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /** 对位置路径的冻结断言：命中即在 span 处报 E0202 */
+  private frozenPlace(name: string, fields: readonly string[], span: SourceSpan, what: string): boolean {
+    const b = this.lookup(name);
+    if (b === null) return false;
+    const hit = this.frozenHit(b, fields);
+    if (hit === null) return false;
+    this.err(E0202, span, `位置 ${name}${fields.length > 0 ? "." + fields.join(".") : ""} 被绑定 ${hit} 冻结，冻结期禁 ${what}`);
+    return true;
+  }
+
+  private checkFrozen(e: CoreExpr, span: SourceSpan, what: string): boolean {
+    const path = this.rootPath(e);
+    if (path === null) return false;
+    return this.frozenPlace(path.name, path.fields, span, what);
+  }
+
+  // -------------------------------------------------------------------------
+  // C3.3 同根预约（core/02 §5 调用点借用冲突）：接收者先预约，实参按序判定。
+  // mut 形参位置独占；其后的同根 mut / 只读实参均报 E0106，own 报 E0201。
+  // 嵌套调用沿 parent 链可见外层预约（接收者借用存活于整个实参求值期）。
+  // -------------------------------------------------------------------------
+
+  private callReserve: CallReserve | null = null;
+
+  /**
+   * 实参位置的借根集合：位置本身一根；只读实参若是返回视图的调用，
+   * 其借用随返回值存活——接收者根一并计入（`v.as_str()` 借 v）。
+   */
+  private borrowRoots(e: CoreExpr, want: "mut" | "read" | "own"): string[] {
+    const out: string[] = [];
+    const add = (c: CoreExpr): void => {
+      const path = this.rootPath(c);
+      const b = path === null ? null : this.lookup(path.name);
+      if (path !== null && b !== null) out.push(`${b.name}@${b.seq}`);
+    };
+    add(e);
+    if (want === "read" && e.kind === "call" && e.callee.kind === "field") {
+      if (this.isViewTy(this.inferType(e))) add(e.callee.target);
+    }
+    return out;
+  }
+
+  /** 实参与既有预约的冲突判定（含外层调用预约链）；无冲突返回 false。 */
+  private reserveConflict(e: CoreExpr, want: "mut" | "read" | "own", span: SourceSpan): boolean {
+    const roots = this.borrowRoots(e, want);
+    if (roots.length === 0) return false;
+    for (let res = this.callReserve; res !== null; res = res.parent) {
+      const isOwnScope = res === this.callReserve;
+      for (const key of roots) {
+        if (want === "own" && (res.mut.has(key) || res.read.has(key) || res.reservedMut.has(key))) {
+          this.err(E0201, span, "实参所借根在本次调用中已被借用，不能同时移交");
+          return true;
+        }
+        if (want === "mut" && (res.mut.has(key) || res.read.has(key) || res.reservedMut.has(key))) {
+          this.err(E0106, span, "同一调用中该位置已另有借用，mut 形参需要独占");
+          return true;
+        }
+        // 存活借用（位置实参 / 视图实参）撞全借用与本次调用的接收者预订；
+        // 嵌套调用内的瞬时读不撞预订（两阶段语义，A3-P2）
+        if (want === "read" && (res.mut.has(key) || (isOwnScope && res.reservedMut.has(key)))) {
+          this.err(E0106, span, "同一调用中该位置已被 mut 借用，不能再只读借用");
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private reserveAdd(e: CoreExpr, want: "mut" | "read" | "reservedMut"): void {
+    const res = this.callReserve;
+    if (res === null) return;
+    const target = want === "mut" ? res.mut : want === "read" ? res.read : res.reservedMut;
+    for (const key of this.borrowRoots(e, want === "read" ? "read" : "mut")) target.add(key);
   }
 
   /** 闭包值被调的 env 令牌映射：局部闭包绑定携带捕获 Origin，形参记 In(f) */
@@ -1003,16 +1211,11 @@ class Checker {
       this.err(E0201, e.span, `绑定 ${path.name} 已移交，不能再复制`);
       return;
     }
-    if (path.fields.length > 0) {
-      const ty = this.placeType(b, path.fields);
-      // 字段类型解析不到就跳过，避免对未声明结构误报。
-      if (ty !== null && this.classify(ty) === "unique") {
-        this.err(E0211, e.span, `不能隐式复制 ${path.name}.${path.fields.join(".")}。UniqueMove 需要 own`);
-      }
-      return;
-    }
-    if (b.storage === "unique") {
-      this.err(E0211, e.span, `不能隐式复制 ${path.name}。UniqueMove 需要 own`);
+    const ty = this.inferType(e);
+    if (ty === null) return; // 位置类型解析不到就跳过，避免对未声明结构误报
+    if (this.classify(ty) === "unique") {
+      const where = path.fields.length > 0 ? `${path.name}.${path.fields.join(".")}` : path.name;
+      this.err(E0211, e.span, `不能隐式复制 ${where}。UniqueMove 需要 own`);
     }
   }
 
@@ -1044,6 +1247,11 @@ class Checker {
     }
     if (!b.owned) {
       this.err(E0211, cur.span, `绑定 ${path.name} 只是借用，没有可移交的所有权`);
+      return;
+    }
+    // C3.3：冻结位置禁 own（core/03 §3.2、core/02 §4.1）
+    if (this.frozenHit(b, path.fields) !== null) {
+      this.err(E0202, cur.span, `位置 ${path.name} 被冻结，冻结期禁 own`);
       return;
     }
     if (path.fields.length > 0) {
@@ -1111,6 +1319,8 @@ class Checker {
         nested();
         return;
       }
+      // C3.3：同根已有借用预约时移交报 E0201（A3-N5）
+      if (this.reserveConflict(eff.expr, "own", arg.span)) return;
       this.ownPlace(eff.expr);
       return;
     }
@@ -1130,7 +1340,14 @@ class Checker {
         nested();
         return;
       }
-      if (!this.placeMutable(eff.expr)) this.err(E0106, arg.span, "mut 实参必须是 var 或 mut 形参");
+      if (!this.placeMutable(eff.expr)) {
+        this.err(E0106, arg.span, "mut 实参必须是 var 或 mut 形参");
+        return;
+      }
+      // C3.3：同根预约冲突（A3-N3/N6/N7）与视图冻结（冻结期禁 mut 出借）
+      if (this.reserveConflict(eff.expr, "mut", arg.span)) return;
+      if (this.checkFrozen(eff.expr, arg.span, "mut 出借")) return;
+      this.reserveAdd(eff.expr, "mut");
       return;
     }
     if (eff.mode === "mut") {
@@ -1138,7 +1355,10 @@ class Checker {
       else this.err(E0106, arg.span, "只读形参不能传 mut");
       return;
     }
+    // C3.3：只读实参撞上本调用的 mut 预约报 E0106（A3-N4）；否则记只读预约
+    if (this.reserveConflict(eff.expr, "read", arg.span)) return;
     this.checkExpr(eff.expr);
+    this.reserveAdd(eff.expr, "read");
   }
 
   private zipArgs(args: readonly CoreArg[], params: readonly FnSig["params"][number][]): void {
@@ -1168,9 +1388,17 @@ class Checker {
       this.ownPlace(expr);
       return;
     }
-    if (mode === "mut" && !this.receiverIsStar(expr) && !this.placeMutable(expr)) {
-      this.err(E0106, expr.span, "mut self 方法需要 var 或 mut 绑定");
+    if (mode === "mut") {
+      if (!this.receiverIsStar(expr)) {
+        if (!this.placeMutable(expr)) this.err(E0106, expr.span, "mut self 方法需要 var 或 mut 绑定");
+        else if (this.reserveConflict(expr, "mut", expr.span)) return; // C3.3：撞外层预约
+        else this.checkFrozen(expr, expr.span, "mut self 借用"); // C3.3：冻结位置禁 mut 出借
+      }
+      this.reserveAdd(expr, "reservedMut"); // C3.3：接收者预订（两阶段，A3-N6/N7）
+      return;
     }
+    // 只读接收者是瞬时借用（预订语义）：不查冲突，只登记占位挡 own/mut（A3-N5/P2）
+    this.reserveAdd(expr, "read");
   }
 
   /** 调用签名：用户函数优先，内建方法 / 关联函数查 builtins 表（模态检查用） */
@@ -1193,15 +1421,22 @@ class Checker {
         return;
       }
       const selfParam = sig.params[0]?.isSelf === true ? sig.params[0] : null;
+      // C3.3：本次调用的同根借用预约域——接收者先入，实参按序判定
+      const saved = this.callReserve;
+      this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
       if (selfParam !== null && target !== null) this.checkReceiver(target, selfParam.mode);
       else if (target !== null) this.checkExpr(target);
       this.zipArgs(call.args, selfParam !== null ? sig.params.slice(1) : sig.params);
+      this.callReserve = saved;
       return;
     }
     if (call.callee.kind === "ident") {
       const sig = this.model.sigs.get(call.callee.name);
       if (sig !== undefined) {
+        const saved = this.callReserve;
+        this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
         this.zipArgs(call.args, sig.params);
+        this.callReserve = saved;
         return;
       }
     } else {
@@ -1243,6 +1478,8 @@ class Checker {
       if (this.alreadyMoved(e.left)) this.err(E0201, e.left.span, "实参已移交");
       else if (!this.placeMutable(e.left)) {
         this.err(E0106, e.left.span, `调用 mut 形参 ${first.name} 需要 var 或 mut 绑定`);
+      } else {
+        this.checkFrozen(e.left, e.left.span, "mut 出借"); // C3.3：冻结位置禁 mut 出借
       }
       if (this.rootPath(e.left) === null) this.checkExpr(e.left);
     }
