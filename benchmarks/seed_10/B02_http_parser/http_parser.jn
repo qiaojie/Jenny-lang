@@ -6,7 +6,7 @@ pub fn parse_request(
     version_minor: i32,
     content_length: i64
 ) -> HttpRequest ! ParseError {
-    guard raw_path.len > 0 else {
+    guard raw_path.len() > 0 else {
         raise ParseError.MissingPath
     }
     guard version_minor == 0 || version_minor == 1 else {

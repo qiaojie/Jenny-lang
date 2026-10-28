@@ -48,23 +48,23 @@ pub fn aggregate_both_sources(
 ```jenny_test
 
 test "EX-B10-01: replica race selection and dual-source aggregation within SLA" {
-    val race1 = select_fastest_replica(85, 32, 100)
+    val race1 = select_fastest_replica(85, 32, 100)?
     assert(race1.winner_id == 2)
     assert(race1.selected_latency_ms == 32)
 
-    val race2 = select_fastest_replica(45, 250, 100)
+    val race2 = select_fastest_replica(45, 250, 100)?
     assert(race2.winner_id == 1)
     assert(race2.selected_latency_ms == 45)
 
-    val combined = aggregate_both_sources(100, 40, 250, 75, 100)
+    val combined = aggregate_both_sources(100, 40, 250, 75, 100)?
     assert(combined == 350)
 }
 
 test "EX-B10-02: SLA timeout circuit breaking on race and all" {
     val both_slow = select_fastest_replica(150, 220, 100)
-    assert(both_slow is AggError.AllReplicasTimedOut)
+    assert(both_slow is err(AggError.AllReplicasTimedOut))
 
     val one_slow = aggregate_both_sources(100, 40, 250, 120, 100)
-    assert(one_slow is AggError.SourceTimedOut)
+    assert(one_slow is err(AggError.SourceTimedOut))
 }
 ```

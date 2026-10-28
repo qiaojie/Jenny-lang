@@ -5,10 +5,10 @@
 
 ## 核心设计约束
 1. **自动栈绑定切片视图**：`HttpRequest` 包含 `method: str`、`path: str`、`version: str`，无需手写 `<'a>` 或 `view struct`。
-2. **结构不变量 (`invariant`)**：任何成功构造的 `HttpRequest` 必须满足 `method.len > 0`、`path.len > 0` 以及 `content_length >= 0`。
+2. **结构不变量 (`invariant`)**：任何成功构造的 `HttpRequest` 必须满足 `method.len() > 0`、`path.len() > 0` 以及 `content_length >= 0`。
 3. **前置与后置契约**：
    - `parse_request` 要求输入字节长度 `raw_len > 0`，否则立即返回 `ParseError.EmptyInput`；
-   - 解析成功后，后置契约 `ensures` 强制校验 `result.method.len > 0` 且 `result.path.len > 0`。
+   - 解析成功后，后置契约 `ensures` 强制校验 `result.method.len() > 0` 且 `result.path.len() > 0`。
 
 ```jenny_decl
 module http_parser
@@ -29,8 +29,8 @@ pub struct HttpRequest {
     pub keep_alive: bool = true
 
     invariant {
-        self.method.len > 0
-        self.path.len > 0
+        self.method.len() > 0
+        self.path.len() > 0
         self.content_length >= 0
     }
 }
@@ -41,10 +41,10 @@ pub fn parse_request(
     version_minor: i32,
     content_length: i64
 ) -> HttpRequest ! ParseError
-    requires raw_method.len > 0 else ParseError.EmptyInput
+    requires raw_method.len() > 0 else ParseError.EmptyInput
     requires content_length >= 0 else ParseError.NegativeLength
-    ensures result.method.len > 0
-    ensures result.path.len > 0
+    ensures result.method.len() > 0
+    ensures result.path.len() > 0
     ensures result.content_length == content_length
 
 pub fn is_post_with_body(req: HttpRequest) -> bool
@@ -54,7 +54,7 @@ pub fn is_post_with_body(req: HttpRequest) -> bool
 ```jenny_test
 
 test "EX-B02-01: valid zero-copy HTTP/1.1 request parsing" {
-    val req = parse_request("POST", "/api/v1/spin", 1, 128)
+    val req = parse_request("POST", "/api/v1/spin", 1, 128)?
     assert(req.method == "POST")
     assert(req.path == "/api/v1/spin")
     assert(req.version == "HTTP/1.1")
@@ -65,15 +65,15 @@ test "EX-B02-01: valid zero-copy HTTP/1.1 request parsing" {
 
 test "EX-B02-02: reject invalid HTTP requests via contracts and guards" {
     val err_empty = parse_request("", "/index.html", 1, 0)
-    assert(err_empty is ParseError.EmptyInput)
+    assert(err_empty is err(ParseError.EmptyInput))
 
     val err_path = parse_request("GET", "", 1, 0)
-    assert(err_path is ParseError.MissingPath)
+    assert(err_path is err(ParseError.MissingPath))
 
     val err_ver = parse_request("GET", "/health", 9, 0)
-    assert(err_ver is ParseError.InvalidVersion)
+    assert(err_ver is err(ParseError.InvalidVersion))
 
     val err_len = parse_request("POST", "/upload", 1, -5)
-    assert(err_len is ParseError.NegativeLength)
+    assert(err_len is err(ParseError.NegativeLength))
 }
 ```

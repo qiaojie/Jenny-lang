@@ -64,18 +64,18 @@ test "EX-B01-01: normal push, peek, pop and wrap-around" {
     var rb = RingBuffer.new()
     assert(rb.is_empty())
 
-    rb.push(10)
-    rb.push(20)
-    rb.push(30)
+    rb.push(10)?
+    rb.push(20)?
+    rb.push(30)?
     assert(rb.len == 3)
-    assert(rb.peek() == 10)
+    assert(rb.peek()? == 10)
 
-    val first = rb.pop()
+    val first = rb.pop()?
     assert(first == 10)
     assert(rb.len == 2)
 
-    val second = rb.pop()
-    val third = rb.pop()
+    val second = rb.pop()?
+    val third = rb.pop()?
     assert(second == 20)
     assert(third == 30)
     assert(rb.is_empty())
@@ -84,17 +84,17 @@ test "EX-B01-01: normal push, peek, pop and wrap-around" {
 test "EX-B01-02: boundary conditions Full and Empty errors" {
     var rb = RingBuffer.new()
     val empty_res = rb.pop()
-    assert(empty_res is RingError.Empty)
+    assert(empty_res is err(RingError.Empty))
 
     var i: i32 = 0
     while i < 8 {
-        rb.push(i * 10)
+        rb.push(i * 10)?
         i += 1
     }
     assert(rb.is_full())
 
     val full_res = rb.push(999)
-    assert(full_res is RingError.Full)
+    assert(full_res is err(RingError.Full))
     assert(rb.len == 8)
 }
 ```

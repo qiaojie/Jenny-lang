@@ -44,25 +44,25 @@ pub fn eval_and_clamp(
 ```jenny_test
 
 test "EX-B03-01: arithmetic evaluation and clamping invariants" {
-    val sum = eval_binary(1, 40, 2)
+    val sum = eval_binary(1, 40, 2)?
     assert(sum == 42)
 
-    val quot = eval_binary(4, 100, 5)
+    val quot = eval_binary(4, 100, 5)?
     assert(quot == 20)
 
-    val clamped = eval_and_clamp(3, 50, 10, 0, 255)
+    val clamped = eval_and_clamp(3, 50, 10, 0, 255)?
     assert(clamped.raw_value == 500)
     assert(clamped.clamped_value == 255)
 }
 
 test "EX-B03-02: division by zero and invalid opcode errors" {
     val div_zero = eval_binary(4, 10, 0)
-    assert(div_zero is EvalError.DivisionByZero)
+    assert(div_zero is err(EvalError.DivisionByZero))
 
     val bad_op = eval_binary(99, 1, 2)
-    assert(bad_op is EvalError.InvalidOpCode)
+    assert(bad_op is err(EvalError.InvalidOpCode))
 
     val bad_bounds = eval_and_clamp(1, 10, 20, 100, 50)
-    assert(bad_bounds is EvalError.InvalidBounds)
+    assert(bad_bounds is err(EvalError.InvalidBounds))
 }
 ```

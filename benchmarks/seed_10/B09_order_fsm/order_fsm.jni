@@ -64,16 +64,16 @@ test "EX-B09-01: valid lifecycle Created -> Paid -> Shipped -> Delivered" {
     var fsm = OrderStateMachine.new(9001)
     assert(fsm.state == 0)
 
-    fsm.pay(4500)
+    fsm.pay(4500)?
     assert(fsm.state == 1)
     assert(fsm.version == 2)
     assert(fsm.paid_cents == 4500)
 
-    fsm.ship()
+    fsm.ship()?
     assert(fsm.state == 2)
     assert(fsm.version == 3)
 
-    fsm.deliver()
+    fsm.deliver()?
     assert(fsm.state == 3)
     assert(fsm.version == 4)
 }
@@ -81,13 +81,13 @@ test "EX-B09-01: valid lifecycle Created -> Paid -> Shipped -> Delivered" {
 test "EX-B09-02: reject illegal backward transition and cancel after ship" {
     var fsm = OrderStateMachine.new(9002)
     val ship_early = fsm.ship()
-    assert(ship_early is FsmError.InvalidTransition)
+    assert(ship_early is err(FsmError.InvalidTransition))
 
-    fsm.pay(3000)
-    fsm.ship()
+    fsm.pay(3000)?
+    fsm.ship()?
 
     val cancel_late = fsm.cancel()
-    assert(cancel_late is FsmError.AlreadyTerminal)
+    assert(cancel_late is err(FsmError.AlreadyTerminal))
     assert(fsm.state == 2)
 }
 ```
