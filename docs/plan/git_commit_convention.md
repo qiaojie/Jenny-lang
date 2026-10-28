@@ -37,6 +37,7 @@
 | `docs(agents)` | 修订 `AGENTS.md` 宪章。可带同一次的 `MEMORY.md` 条目与因章节变动而改的引用注释；不跟日志提交 | 2026-10-24 §3 去细则、新增 v2.0 教训 |
 | `docs(audit)` | 规范一致性审计：审计报告（`docs/tests/`）、只读审计脚本（`compiler/tools/`）、对应日志与 MEMORY 条目；不改规范 | 2026-10-24 全卷一致性审计 |
 | `docs(regress)` | 回测清单（`docs/design/specs/tests/regression_catalog.md`）与只读回测脚本（`compiler/tools/regress.ts`）的建立与维护；不改规范与编译器源码 | 2026-10-28 回测清单建立 |
+| `test(corpus)` | 规范语料（`compiler/tests/spec_corpus/`）与其执行脚本（`compiler/tools/spec_corpus.ts`）的切片；不改规范与编译器检查逻辑。后面单独跟一条 `docs:` 日志 | 2026-10-28 [规范语料补齐计划](./spec_corpus_plan.md) T1–T5 |
 | `refactor(bench)` | 只改基准或 seed，没有编译器功能。后面单独跟一条 `docs:` 日志 | `cdcd256` 双区化，随后 `ab7be06` |
 
 新的 type 或 scope 先补进本表再用。这条线上不用 `fix`、`test`、`chore`，也不用无 type 的一句英文。
