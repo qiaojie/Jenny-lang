@@ -33,4 +33,4 @@
 | [K7 拆除续点](./draft/k7_teardown_continuation_draft.md) | 三层续点、域结束七步、后备追踪逐对象提交、句柄表两阶段 | §2、§4（第 1 步含子先于父的终止次序）、§5–§7 | §3 `Cold` / `Started` 与写回矩阵（M-H1-01） |
 | [`FiberLocal` 访问 API](./draft/fiberlocal_access_api_draft.md) | 键 / 槽分离、闭包访问、槽状态、类型谓词 | §2、§3.1、§4、§5、§9（混合取向）、§10（CARD-1 修复）；`ThreadLocal` 复用同一协议 | §3.3 与 §8 第 3 项中的“判不了即拒”（由 §9 取代）；§4.3 的 `WorkStealing` 论证（由 §10 取代） |
 
-相关推演记录在规范测试目录：[32 号](../specs/tests/32_axiom_round1_consolidation.md)（公理第 1 轮三线汇总）、[33 号](../specs/tests/33_card1_fiberlocal_workstealing_dry_run.md)（CARD-1）、[34 号](../specs/tests/34_k0v4_rev1_directed_reverify.md)（第 4 版定向复验与宿主矩阵）。
+相关推演记录在规范测试目录：[32 号](../specs/tests/32_axiom_round1_consolidation.md)（公理第 1 轮三线汇总）、[33 号](../specs/tests/33_card1_fiberlocal_workstealing_dry_run.md)（CARD-1）、[34 号](../specs/tests/34_k0v4_rev1_directed_reverify.md)（第 4 版定向复验与宿主矩阵）；公理正反例语料见 [35 号](../specs/tests/35_k0_axiom_examples.md)（C5 判据 (c)，`node compiler/tools/k0_axiom_examples.ts` 实跑）。
