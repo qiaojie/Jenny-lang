@@ -1,7 +1,7 @@
 // case: E0202-N3
 // spec: core/02 §2.5 第 6 条；core/03 §3.2
 // expect: E0202
-// mode: gap
+// mode: run
 // milestone: M2
 
 fn show(s: str) {}

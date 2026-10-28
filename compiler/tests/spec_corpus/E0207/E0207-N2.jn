@@ -1,7 +1,7 @@
 // case: E0207-N2
 // spec: core/03 §3.4
 // expect: E0207
-// mode: gap
+// mode: run
 // milestone: M2
 
 fn make_name() -> String {

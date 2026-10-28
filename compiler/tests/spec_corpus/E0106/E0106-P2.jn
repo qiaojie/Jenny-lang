@@ -1,7 +1,7 @@
 // case: E0106-P2
 // spec: core/02 §4.2
 // expect: -
-// mode: gap
+// mode: run
 // milestone: M2
 
 enum Packet {

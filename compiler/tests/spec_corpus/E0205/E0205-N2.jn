@@ -1,7 +1,7 @@
 // case: E0205-N2
 // spec: core/03 §1.1 闭包谓词两分 (b)
 // expect: E0205
-// mode: gap
+// mode: run
 // milestone: M2
 
 fn bad(f: fn(i64) -> i64) -> fn(i64) -> i64 {

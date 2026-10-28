@@ -1,7 +1,7 @@
 // case: E0202-P2
 // spec: core/02 §4.4
 // expect: -
-// mode: gap
+// mode: run
 // milestone: M2
 
 struct Elem { v: i64 }

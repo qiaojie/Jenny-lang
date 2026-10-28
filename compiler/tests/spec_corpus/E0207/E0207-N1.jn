@@ -1,7 +1,7 @@
 // case: E0207-N1
 // spec: core/03 §3.3
 // expect: E0207
-// mode: gap
+// mode: run
 // milestone: M2
 
 fn bad() -> []i64 {

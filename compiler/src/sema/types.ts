@@ -236,6 +236,63 @@ export function needsDrop(model: DesugarResult, ty: CoreType | null): boolean {
 }
 
 /**
+ * Q4 免报口径（m2 §7）：类型树中含不可解析片段即未知——
+ * unknown 词（borrow / arena 等 M5 词脱糖结果）、未声明名（BumpArena 等）、
+ * 裸类型形参（可解的代换后仍裸名也计）。调用方对未知位置一律不报诊断。
+ */
+export function hasUnknown(
+  model: DesugarResult,
+  ty: CoreType | null,
+  typeParams: ReadonlySet<string> = new Set(),
+  seen: Set<string> = new Set(),
+): boolean {
+  if (ty === null) return true;
+  switch (ty.kind) {
+    case "unknown":
+      return true;
+    case "slice":
+    case "array":
+      return hasUnknown(model, ty.elem, typeParams, seen);
+    case "star":
+    case "nullable":
+      return hasUnknown(model, ty.inner, typeParams, seen);
+    case "tuple":
+      return ty.items.some((t) => hasUnknown(model, t, typeParams, seen));
+    case "closure":
+      return [ty.ret, ...ty.params].some((t) => hasUnknown(model, t, typeParams, seen));
+    case "name": {
+      if (typeParams.has(ty.name)) return true;
+      if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "String") {
+        return ty.args.some((a) => hasUnknown(model, a, typeParams, seen));
+      }
+      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut") {
+        return ty.args.some((a) => hasUnknown(model, a, typeParams, seen));
+      }
+      if (seen.has(ty.name)) return false;
+      const st = model.structs.get(ty.name);
+      if (st !== undefined) {
+        seen.add(ty.name);
+        const env = st.typeParams.length > 0 ? argMap(st.typeParams, ty.args) : undefined;
+        const r = st.fields.some((f) => hasUnknown(model, env !== undefined ? subst(f.ty, env) : f.ty, typeParams, seen));
+        seen.delete(ty.name);
+        return r;
+      }
+      const en = model.enums.get(ty.name);
+      if (en !== undefined) {
+        seen.add(ty.name);
+        const env = en.typeParams.length > 0 ? argMap(en.typeParams, ty.args) : undefined;
+        const r = en.variants.some((v) =>
+          v.payload.some((t) => hasUnknown(model, env !== undefined ? subst(t, env) : t, typeParams, seen)),
+        );
+        seen.delete(ty.name);
+        return r;
+      }
+      return true;
+    }
+  }
+}
+
+/**
  * IsView（core/03 §1.1、§1.2）：str / []T / fn(A)->B / 栈 dyn（deferred 无 AST 入口），
  * 结构体与枚举按字段 / 负载传染；泛型实参代换后递归。裸类型形参（typeParams 内）
  * 按“可能含视图”取真（core/03 §3.3a 第 4 条）。
@@ -329,7 +386,20 @@ function callSig(
   const c = e.callee;
   if (c.kind === "ident") {
     const sig = model.sigs.get(c.name);
-    return sig !== undefined ? { sig, substEnv: new Map() } : null;
+    if (sig !== undefined) return { sig, substEnv: new Map() };
+    // 闭包值 / fn 形参被调：按绑定类型造签名（K-1 FlowContract 路径的返回类型来源，C3.5）
+    const ct = env.bindingType(c.name);
+    if (ct !== null && ct.kind === "closure") {
+      return {
+        sig: {
+          typeParams: [],
+          params: ct.params.map((ty, i) => ({ name: `p${i}`, isSelf: false, mode: ct.modes[i] ?? null, ty })),
+          ret: ct.ret,
+        },
+        substEnv: new Map(),
+      };
+    }
+    return null;
   }
   if (c.kind === "field") {
     const rt = inferType(model, c.target, env);

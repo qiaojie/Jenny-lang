@@ -33,6 +33,7 @@ import {
   builtinSig,
   elemType,
   fieldType,
+  hasUnknown,
   inferType,
   isView,
   named,
@@ -47,11 +48,20 @@ import {
 export type SemaCode =
   | "E0106_READONLY_PARAM_MUTATION"
   | "E0201_USE_AFTER_OWN"
+  | "E0202_VIEW_INVALIDATION"
   | "E0203_VIEW_STRUCT_ESCAPE"
   | "E0205_STACK_CLOSURE_ESCAPE"
   | "E0207_LOCAL_VIEW_RETURN_ESCAPE"
   | "E0211_IMPLICIT_MOVE_FORBIDDEN"
-  | "E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP";
+  | "E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN"
+  | "E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP"
+  | "E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN"
+  | "E0219_DROP_HOOK_CONSUMES_SELF"
+  | "E0220_DIRECT_DROP_HOOK_CALL"
+  | "E0221_DROP_NOTHING_TO_RELEASE"
+  | "E0225_COPY_CAPTURE_NOT_COPYABLE"
+  | "E0226_DROP_HOOK_ON_VIEW_TYPE"
+  | "W0202_FLOW_IMPL_WIDENED";
 
 export interface SemaDiagnostic {
   readonly code: string;
@@ -63,11 +73,20 @@ export interface SemaDiagnostic {
 const FIX: Record<SemaCode, string> = {
   E0106_READONLY_PARAM_MUTATION: "只读借用不能改。形参改成 mut，调用处写 f(mut x)；本地绑定用 var。",
   E0201_USE_AFTER_OWN: "该绑定已经 own 移交。请删掉这次使用，或在使用前重新赋值。",
+  E0202_VIEW_INVALIDATION: "该位置被存活的视图或借用绑定冻结，冻结期禁写、禁 mut 出借、禁 own / drop。让视图的生命先结束，或改用拥有值。",
   E0203_VIEW_STRUCT_ESCAPE: "视图不得进入比其来源更长寿的位置（堆、容器、更长寿绑定、mut 去向只能收 In / Static）。改用拥有值（String / Vec<T>），或在调用点先取视图再传入。",
   E0205_STACK_CLOSURE_ESCAPE: "含借用捕获的栈闭包不得离开本次调用：不得返回、存入堆或更长寿绑定。去掉捕获（零捕获闭包可直接返回），或改用拥有值。",
   E0207_LOCAL_VIEW_RETURN_ESCAPE: "返回视图的来源不能是本函数局部、own 形参或语句级临时值。改为返回拥有值（String），或让视图直接来自签名上可返回的形参。",
   E0211_IMPLICIT_MOVE_FORBIDDEN: "UniqueMove 要显式 own。调用写 f(own x)，绑定写 val y = own x；只读借用不要加 own。",
+  E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN: "闭包体引用了未列入捕获清单的外层绑定。在 fn[...] 里写出捕获（默认借用 / mut / own / copy）。",
   E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP: "带自定义 drop 的值只能在 fn drop(own self) 里拆字段。请整体 own 移交。",
+  E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN: "heap T 不能隐式解引用传给 T 形参。在实参处显式写解引用，或改签名按 heap 形态传。",
+  E0219_DROP_HOOK_CONSUMES_SELF: "drop 钩子里不能整体消费或覆写 self——钩子在析构路径上执行，self 的残体由运行期收尾。只读写字段，需要移交的值在调用 drop 前取走。",
+  E0220_DIRECT_DROP_HOOK_CALL: "不得直接调用 drop 钩子。写 drop x 提前析构；钩子只能由析构路径调用。",
+  E0221_DROP_NOTHING_TO_RELEASE: "drop 只收 NeedsDrop 值。TrivialCopy 与视图没有要释放的所有权，删掉这条 drop。",
+  E0225_COPY_CAPTURE_NOT_COPYABLE: "copy 捕获只收 TrivialCopy / SharedValue 值（视图不算）。改用默认借用捕获 [x]、own 捕获，或在闭包外先取可拷贝的副本。",
+  E0226_DROP_HOOK_ON_VIEW_TYPE: "视图类型不得定义 drop 钩子——视图没有自己的资源要释放。把字段换成拥有值类型（如 String）。",
+  W0202_FLOW_IMPL_WIDENED: "FlowImpl 边集比上一构建扩大，可能影响下游调用点的视图判定。复核该函数的来源去向，必要时收紧实现。",
 };
 
 const E0106 = "E0106_READONLY_PARAM_MUTATION";
@@ -77,7 +96,15 @@ const E0203 = "E0203_VIEW_STRUCT_ESCAPE";
 const E0205 = "E0205_STACK_CLOSURE_ESCAPE";
 const E0207 = "E0207_LOCAL_VIEW_RETURN_ESCAPE";
 const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
+const E0212 = "E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN";
 const E0214 = "E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP";
+const E0216 = "E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN";
+const E0219 = "E0219_DROP_HOOK_CONSUMES_SELF";
+const E0220 = "E0220_DIRECT_DROP_HOOK_CALL";
+const E0221 = "E0221_DROP_NOTHING_TO_RELEASE";
+const E0225 = "E0225_COPY_CAPTURE_NOT_COPYABLE";
+const E0226 = "E0226_DROP_HOOK_ON_VIEW_TYPE";
+const W0202 = "W0202_FLOW_IMPL_WIDENED";
 
 type Flow = "fall" | "return" | "break" | "continue";
 
@@ -129,7 +156,7 @@ interface Binding {
 }
 
 /** 每函数 FlowImpl：形参令牌 → ret / mut 去向（K1 §5，C3.5 落地产物序列化） */
-interface FlowImpl {
+export interface FlowImpl {
   ret: Set<string>;
   dests: Map<string, Set<string>>;
 }
@@ -157,7 +184,18 @@ class Checker {
   private legalRet: ReadonlySet<string> = new Set();
   private seqCounter = 0;
   /** 已分析函数的 FlowImpl（按签名表键：name / Owner.m），前向引用回退契约 */
-  private readonly impls = new Map<string, FlowImpl>();
+  readonly impls = new Map<string, FlowImpl>();
+  /**
+   * C3.5 闭包捕获边界（E0212）：闭包岛体内，凡解析到边界层以下的
+   * 外层绑定且未列入捕获清单，即隐式捕获（next/00 §6.1）。
+   * depth 为进入岛时的栈深；allowed 为捕获名；reported 去重。
+   */
+  private closureBoundary: { depth: number; allowed: ReadonlySet<string>; reported: Set<string> } | null = null;
+  /**
+   * C3.5 契约令牌追踪：viewOriginTracked 求值期内经 FlowContract 回退
+   * 路径产出的令牌集，用于在诊断里注明“此处使用签名契约”（K1 §5.4）。
+   */
+  private contractAccum: Set<string> | null = null;
 
   constructor(model: DesugarResult) {
     this.model = model;
@@ -202,6 +240,30 @@ class Checker {
     return null;
   }
 
+  /** 绑定所在的栈帧下标；不存在返回 -1 */
+  private lookupDepth(name: string): number {
+    for (let i = this.stack.length - 1; i >= 0; i--) {
+      const frame = this.stack[i];
+      for (const b of frame) {
+        if (b.name === name) return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * E0212 隐式捕获守卫：闭包岛体内解析到边界层以下的外层绑定即报。
+   * 捕获名放行（捕获本身在建捕获表处已按 mode 检查），每名报一次。
+   */
+  private captureGuard(name: string, span: SourceSpan): void {
+    const cb = this.closureBoundary;
+    if (cb === null || cb.allowed.has(name) || cb.reported.has(name)) return;
+    const d = this.lookupDepth(name);
+    if (d < 0 || d >= cb.depth) return;
+    cb.reported.add(name);
+    this.err(E0212, span, `闭包体引用了未列入捕获清单的外层绑定 ${name}（隐式捕获禁止，next/00 §6.1）`);
+  }
+
   private rootPath(e: CoreExpr): Place | null {
     const fields: string[] = [];
     let cur = e;
@@ -217,7 +279,9 @@ class Checker {
       } else break;
     }
     if (cur.kind === "ident" || cur.kind === "self") {
-      return { name: cur.kind === "self" ? "self" : cur.name, fields };
+      const nm = cur.kind === "self" ? "self" : cur.name;
+      this.captureGuard(nm, cur.span);
+      return { name: nm, fields };
     }
     return null;
   }
@@ -243,6 +307,14 @@ class Checker {
     this.seqCounter = fn.params.length;
     for (const p of fn.params) this.checkViewContainer(p.ty, p.span);
     this.checkViewContainer(fn.ret, fn.span);
+    // E0226：视图类型不得定义用户 drop 钩子（core/02 §3.4 第 9 条）
+    if (
+      fn.isDrop &&
+      fn.owner !== null &&
+      isView(this.model, { kind: "name", name: fn.owner, args: [] }, this.curTypeParams)
+    ) {
+      this.err(E0226, fn.span, `视图类型 ${fn.owner} 不得定义 drop 钩子`);
+    }
     const tp = this.curTypeParams;
     const legalRet = new Set<string>(["static"]);
     const bindings = fn.params.map((p, i): Binding => {
@@ -546,10 +618,12 @@ class Checker {
     if (ty === null && st.ty === null) this.unknownSites++;
     const origin = new Set<string>();
     if (isView(this.model, ty, this.curTypeParams)) {
-      this.collectOrigin(st.init, origin);
+      const { org, via } = this.viewOriginTracked(st.init);
+      for (const t of org) origin.add(t);
       // 语句级临时值不得越过本语句进入绑定（core/03 §3.4）
       if (origin.has("temp")) {
-        this.err(E0207, st.span, `绑定 ${st.name} 的视图来自语句级临时对象，分号处即销毁；先把宿主绑定到局部再取视图`);
+        const note = via.has("temp") ? "；此处使用签名契约" : "";
+        this.err(E0207, st.span, `绑定 ${st.name} 的视图来自语句级临时对象，分号处即销毁；先把宿主绑定到局部再取视图${note}`);
       }
       this.checkViewContainer(ty, st.span);
     }
@@ -575,6 +649,11 @@ class Checker {
     const n0 = this.diagnostics.length;
     this.consumeInit(st.value, false);
     if (b === null) return;
+    // E0219：drop 钩子里禁整体覆写 self（字段级写放开，core/02 §3.4 第 5 条）
+    if (this.inDrop && st.base === "self" && st.fields.length === 0 && !st.indexed) {
+      this.err(E0219, st.span, "drop 钩子里不能整体覆写 self");
+      return;
+    }
     if (!b.mutable) {
       this.err(E0106, st.span, `不能给只读绑定 ${st.base} 赋值`);
       return;
@@ -604,20 +683,23 @@ class Checker {
       : st.indexed ? elemType(this.model, b.ty)
       : b.ty;
     if (!this.isViewTy(destTy)) return;
-    const org = this.viewOrigin(st.value);
-    this.absorbDest(b, org, st.span);
+    const { org, via } = this.viewOriginTracked(st.value);
+    this.absorbDest(b, org, st.span, via);
   }
 
   /**
    * 去向合法性：mut 形参去向只收 Static / In / env（§3.3a 两档）；
    * 局部去向拒 Temp（§3.4）与比目标短命的 local 令牌（声明序比较）。
+   * via 为契约路径产出的令牌——命中时在诊断末尾注明“此处使用签名契约”（K1 §5.4）。
    */
-  private absorbDest(b: Binding, org: ReadonlySet<string>, span: SourceSpan): void {
+  private absorbDest(b: Binding, org: ReadonlySet<string>, span: SourceSpan, via?: ReadonlySet<string>): void {
     if (org.size === 0) return;
+    const contractNote = (bad: readonly string[]): string =>
+      via !== undefined && bad.some((t) => via.has(t)) ? "；此处使用签名契约" : "";
     if (b.isParam && b.mode === "mut") {
       const bad = [...org].filter((t) => t !== "static" && t !== "env" && !t.startsWith("in:"));
       if (bad.length > 0) {
-        this.err(E0203, span, `写入 mut 去向 ${b.name} 的视图含非法令牌 ${bad.join("、")}；mut 去向只收 In / Static`);
+        this.err(E0203, span, `写入 mut 去向 ${b.name} 的视图含非法令牌 ${bad.join("、")}；mut 去向只收 In / Static${contractNote(bad)}`);
       }
       if (this.curImpl !== null) {
         const d = this.curImpl.dests.get(b.name) ?? new Set<string>();
@@ -628,13 +710,13 @@ class Checker {
       }
     } else {
       if (org.has("temp")) {
-        this.err(E0207, span, `写入 ${b.name} 的视图来自语句级临时对象，分号处即销毁`);
+        this.err(E0207, span, `写入 ${b.name} 的视图来自语句级临时对象，分号处即销毁${contractNote(["temp"])}`);
       }
       for (const t of org) {
         if (!t.startsWith("local:")) continue;
         const inf = this.tokInfo(t);
         if (inf !== null && inf.seq > b.seq) {
-          this.err(E0203, span, `视图来源 ${b.name} 先于其源绑定死亡：目标比来源更长寿`);
+          this.err(E0203, span, `视图来源 ${b.name} 先于其源绑定死亡：目标比来源更长寿${contractNote([t])}`);
         }
       }
     }
@@ -687,12 +769,18 @@ class Checker {
     if (fn === null) return;
     const rt = fn.ret;
     if (!isView(this.model, rt, this.curTypeParams)) return;
-    if (value.kind === "closure" && value.captures.length === 0) return;
-    const org = this.viewOrigin(value);
+    // 栈闭包逃逸（core/03 §1.1 两分 (b) / §3.5）：fn 类型值不得离开本次调用，
+    // 唯一豁免是构造点的零捕获字面量（F5）——包括直接返回 fn 形参（E0205-N2）
+    if (rt !== null && rt.kind === "closure") {
+      if (value.kind === "closure" && value.captures.length === 0) return;
+      this.err(E0205, span, "fn 类型值不得离开本次调用（可能含借用捕获的栈闭包）");
+      return;
+    }
+    const { org, via } = this.viewOriginTracked(value);
     const bad = [...org].filter((t) => !this.legalRet.has(this.tokRootForm(t)));
     if (bad.length > 0) {
-      const code = rt !== null && rt.kind === "closure" ? E0205 : E0207;
-      this.err(code, span, `返回视图的来源 ${bad.join("、")} 不在 Legal(ret) 中（局部 / own 形参 / 临时值不得作源）`);
+      const note = bad.some((t) => via.has(t)) ? "；此处使用签名契约" : "";
+      this.err(E0207, span, `返回视图的来源 ${bad.join("、")} 不在 Legal(ret) 中（局部 / own 形参 / 临时值不得作源）${note}`);
     }
     if (this.curImpl !== null) {
       for (const t of org) {
@@ -709,9 +797,22 @@ class Checker {
 
   /** 视图类型表达式的来源令牌集；非视图表达式恒为空集 */
   private viewOrigin(e: CoreExpr): Set<string> {
+    return this.viewOriginTracked(e).org;
+  }
+
+  /**
+   * C3.5 契约令牌追踪：org 为来源令牌；via 为本次求值内经 FlowContract
+   * 回退路径产出的令牌——诊断用它注明“此处使用签名契约”（K1 §5.4）。
+   */
+  private viewOriginTracked(e: CoreExpr): { org: Set<string>; via: Set<string> } {
     const out = new Set<string>();
+    const saved = this.contractAccum;
+    this.contractAccum = new Set<string>();
     if (this.isViewTy(this.inferType(e))) this.collectOrigin(e, out);
-    return out;
+    const via = this.contractAccum;
+    this.contractAccum = saved;
+    if (saved !== null) for (const t of via) saved.add(t);
+    return { org: out, via };
   }
 
   /** 按路径规则收集 e 的来源：以最后一条视图边 / 共享边为准 */
@@ -722,7 +823,9 @@ class Checker {
         return;
       case "ident":
       case "self": {
-        const b = this.lookup(e.kind === "self" ? "self" : e.name);
+        const nm = e.kind === "self" ? "self" : e.name;
+        this.captureGuard(nm, e.span);
+        const b = this.lookup(nm);
         if (b !== null) for (const t of b.origin) out.add(t);
         return;
       }
@@ -834,7 +937,9 @@ class Checker {
       } else break;
     }
     if (cur.kind === "ident" || cur.kind === "self") {
-      const b = this.lookup(cur.kind === "self" ? "self" : cur.name);
+      const nm = cur.kind === "self" ? "self" : cur.name;
+      this.captureGuard(nm, cur.span);
+      const b = this.lookup(nm);
       if (b === null) return null;
       const suffix = path.length > 0 ? `:${path.join(".")}` : "";
       return b.isParam ? `place:${b.name}${suffix}` : `local:${b.name}@${b.seq}${suffix}`;
@@ -1043,9 +1148,12 @@ class Checker {
     dests: Map<string, Set<string>>;
     sig: FnSig | null;
     selfInSig: boolean;
+    /** 经 FlowContract 回退产出的令牌（无回退为空集，K1 §5.4 契约注明） */
+    viaContract: Set<string>;
   } {
     const result = new Set<string>();
     const dests = new Map<string, Set<string>>();
+    const viaContract = new Set<string>();
     const recv = call.callee.kind === "field" ? call.callee.target : null;
     const hit = builtinSig(this.model, call, this.env);
     let sig = hit?.sig ?? null;
@@ -1095,9 +1203,9 @@ class Checker {
       const rv = hit.builtin.retView;
       if (rv === "selfPlace") apply("place", 0, "ret");
       else if (rv === "selfIn") apply("in", 0, "ret");
-      return { result, dests, sig, selfInSig };
+      return { result, dests, sig, selfInSig, viaContract };
     }
-    if (sig === null) return { result, dests, sig, selfInSig };
+    if (sig === null) return { result, dests, sig, selfInSig, viaContract };
     const key = this.calleeKey(call);
     const impl = key !== null ? this.impls.get(key) : undefined;
     if (impl !== undefined) {
@@ -1122,7 +1230,7 @@ class Checker {
           }
         }
       }
-      return { result, dests, sig, selfInSig };
+      return { result, dests, sig, selfInSig, viaContract };
     }
     // FlowContract：只由签名决定的合法边（前向引用 / 函数值被调回退此处）
     const tp = new Set(sig.typeParams);
@@ -1140,12 +1248,16 @@ class Checker {
       apply("env", -1, "ret");
       for (const d of mutViewDests) apply("env", -1, d.name);
     }
-    return { result, dests, sig, selfInSig };
+    // 契约路径产出的令牌记入追踪集（K1 §5.4：诊断注明“此处使用签名契约”）
+    for (const t of result) viaContract.add(t);
+    for (const s of dests.values()) for (const t of s) viaContract.add(t);
+    if (this.contractAccum !== null) for (const t of viaContract) this.contractAccum.add(t);
+    return { result, dests, sig, selfInSig, viaContract };
   }
 
   /** 调用后 mut 去向吸收（§3.7）：类型为视图的 mut 实参并入映射令牌并即时检查 */
   private applyCallAbsorb(call: Extract<CoreExpr, { kind: "call" }>): void {
-    const { dests, sig, selfInSig } = this.callApply(call);
+    const { dests, sig, selfInSig, viaContract } = this.callApply(call);
     if (dests.size === 0 || sig === null) return;
     const recv = call.callee.kind === "field" ? call.callee.target : null;
     for (const [pname, toks] of dests) {
@@ -1159,7 +1271,7 @@ class Checker {
       if (b === null) continue;
       const destTy = path.fields.length > 0 ? this.placeType(b, path.fields) : b.ty;
       if (!this.isViewTy(destTy)) continue;
-      this.absorbDest(b, toks, call.span);
+      this.absorbDest(b, toks, call.span, viaContract);
     }
   }
 
@@ -1247,6 +1359,11 @@ class Checker {
     }
     if (!b.owned) {
       this.err(E0211, cur.span, `绑定 ${path.name} 只是借用，没有可移交的所有权`);
+      return;
+    }
+    // E0219：drop 钩子里禁整体消费 self（core/02 §3.4 第 5 条；字段级拆出属 E0214 豁免）
+    if (this.inDrop && path.name === "self" && path.fields.length === 0) {
+      this.err(E0219, cur.span, "drop 钩子里不能整体消费 self");
       return;
     }
     // C3.3：冻结位置禁 own（core/03 §3.2、core/02 §4.1）
@@ -1344,6 +1461,7 @@ class Checker {
         this.err(E0106, arg.span, "mut 实参必须是 var 或 mut 形参");
         return;
       }
+      if (this.implicitStorageDeref(eff.expr, param.ty, arg.span)) return;
       // C3.3：同根预约冲突（A3-N3/N6/N7）与视图冻结（冻结期禁 mut 出借）
       if (this.reserveConflict(eff.expr, "mut", arg.span)) return;
       if (this.checkFrozen(eff.expr, arg.span, "mut 出借")) return;
@@ -1355,10 +1473,24 @@ class Checker {
       else this.err(E0106, arg.span, "只读形参不能传 mut");
       return;
     }
+    if (this.implicitStorageDeref(eff.expr, param.ty, arg.span)) return;
     // C3.3：只读实参撞上本调用的 mut 预约报 E0106（A3-N4）；否则记只读预约
     if (this.reserveConflict(eff.expr, "read", arg.span)) return;
     this.checkExpr(eff.expr);
     this.reserveAdd(eff.expr, "read");
+  }
+
+  /**
+   * E0216 隐式存储解引用（core/02 §2.3）：实参位置的类型是 heap T（含 heap T?），
+   * 形参类型不是 *T 时，传值须经显式解引用——编译器不暗中补 *。
+   */
+  private implicitStorageDeref(expr: CoreExpr, paramTy: CoreType | null, span: SourceSpan): boolean {
+    if (paramTy === null) return false;
+    const at = this.inferType(expr);
+    if (at === null) return false;
+    if (peelNullable(at).kind !== "star" || peelNullable(paramTy).kind === "star") return false;
+    this.err(E0216, span, "heap 值不能隐式解引用传给非堆形参；显式写解引用或按堆签名传");
+    return true;
   }
 
   private zipArgs(args: readonly CoreArg[], params: readonly FnSig["params"][number][]): void {
@@ -1419,6 +1551,14 @@ class Checker {
         if (target !== null) this.checkExpr(target);
         for (const a of call.args) this.checkExpr(a.expr);
         return;
+      }
+      // E0220：用户 drop 钩子只能由析构路径调用（core/02 §3.4 第 4 条）
+      if (call.callee.kind === "field" && call.callee.name === "drop" && target !== null) {
+        const rt = this.inferType(target);
+        const t = rt !== null ? autoDeref(rt) : null;
+        if (t !== null && t.kind === "name" && this.model.userDrop.has(t.name)) {
+          this.err(E0220, call.span, `不得直接调用 ${t.name}.drop 钩子；写 drop x 提前析构`);
+        }
       }
       const selfParam = sig.params[0]?.isSelf === true ? sig.params[0] : null;
       // C3.3：本次调用的同根借用预约域——接收者先入，实参按序判定
@@ -1530,6 +1670,19 @@ class Checker {
         this.checkExpr(e.inner);
         break;
       case "own":
+        // E0221：drop 语句只收 NeedsDrop 值——TrivialCopy 与视图没有要释放的所有权。
+        // 类型含未知片段按 Q4 免报（M5 的 arena / BumpArena 等不归本片归类）。
+        if (e.drop === true) {
+          const t = this.inferType(e.inner);
+          if (
+            t !== null &&
+            !hasUnknown(this.model, t, this.curTypeParams) &&
+            (this.classify(t) === "trivial" || this.isViewTy(t))
+          ) {
+            this.err(E0221, e.span, "drop 的对象必须是 NeedsDrop 值，TrivialCopy 与视图没有要释放的所有权");
+            break;
+          }
+        }
         this.ownPlace(e.inner);
         break;
       case "call":
@@ -1545,6 +1698,13 @@ class Checker {
         // 捕获表先行求值：own 移交、mut 需可变位置、copy / 默认按读
         for (const c of e.captures) {
           if (c.init !== null) {
+            // E0225：copy 捕获只收 TrivialCopy / SharedValue（core/02 §4.6；视图不算）
+            if (c.mode === "copy") {
+              const ct = this.inferType(c.init);
+              if (ct !== null && (this.isViewTy(ct) || this.classify(ct) === "unique")) {
+                this.err(E0225, c.span, `copy 捕获的值不是 TrivialCopy / SharedValue 类型`);
+              }
+            }
             this.checkExpr(c.init);
             continue;
           }
@@ -1553,21 +1713,37 @@ class Checker {
           else if (c.mode === "mut") {
             if (this.alreadyMoved(ident)) this.err(E0201, c.span, "捕获目标已移交");
             else if (!this.placeMutable(ident)) this.err(E0106, c.span, "mut 捕获需要 var 或 mut 绑定");
+          } else if (c.mode === "copy") {
+            // E0225：同上，按被借绑定类型判定
+            const b = this.lookup(c.name);
+            const ct = b?.ty ?? null;
+            if (ct !== null && (this.isViewTy(ct) || this.classify(ct) === "unique")) {
+              this.err(E0225, c.span, `copy 捕获的 ${c.name} 不是 TrivialCopy / SharedValue 类型`);
+            }
+            this.checkExpr(ident);
           } else this.checkExpr(ident);
         }
-        // 闭包体是内岛：return 与 FlowImpl 归属闭包自身，不外溢到外层函数
+        // 闭包体是内岛：return 与 FlowImpl 归属闭包自身，不外溢到外层函数。
+        // E0212：设捕获边界——体内解析到边界以下的外层绑定即隐式捕获。
         const sFn = this.curFn;
         const sImpl = this.curImpl;
         const sLegal = this.legalRet;
         const sTp = this.curTypeParams;
+        const sBound = this.closureBoundary;
         this.curFn = null;
         this.curImpl = null;
         this.legalRet = new Set();
+        this.closureBoundary = {
+          depth: this.stack.length,
+          allowed: new Set(e.captures.map((c) => c.name)),
+          reported: new Set(),
+        };
         this.island(e.body);
         this.curFn = sFn;
         this.curImpl = sImpl;
         this.legalRet = sLegal;
         this.curTypeParams = sTp;
+        this.closureBoundary = sBound;
         break;
       }
       case "seq":
@@ -1600,10 +1776,12 @@ export interface OwnershipReport {
   readonly diagnostics: SemaDiagnostic[];
   /** 类型推不出而跳过的位置数（Q4 口径，准出报告公开） */
   readonly unknownSites: number;
+  /** C3.5 构建产物：每函数 FlowImpl 摘要（K-1 两层摘要实现侧，core/03 §3.6） */
+  readonly flowImpls: ReadonlyMap<string, FlowImpl>;
 }
 
 export function checkOwnership(model: DesugarResult): OwnershipReport {
   const checker = new Checker(model);
   checker.run();
-  return { diagnostics: checker.diagnostics, unknownSites: checker.unknownSites };
+  return { diagnostics: checker.diagnostics, unknownSites: checker.unknownSites, flowImpls: checker.impls };
 }

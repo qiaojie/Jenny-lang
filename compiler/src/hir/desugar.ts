@@ -638,7 +638,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
       return [{ kind: "raise", value: desugarExpr(s.value), span: s.span }];
     case "DropStmt":
       // drop x ≡ 提前执行作用域出口动作：按 own 消费处理，σ → Moved，出口不再析构（drop 提案 §1）
-      return [{ kind: "expr", expr: { kind: "own", inner: desugarExpr(s.target), span: s.span }, span: s.span }];
+      return [{ kind: "expr", expr: { kind: "own", inner: desugarExpr(s.target), drop: true, span: s.span }, span: s.span }];
     case "YieldStmt":
     case "ExprStmt":
       return [{ kind: "expr", expr: desugarExpr(s.kind === "ExprStmt" ? s.expr : s.value), span: s.span }];

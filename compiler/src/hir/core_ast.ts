@@ -35,7 +35,8 @@ export type CoreExpr =
   | { readonly kind: "ident"; readonly name: string; readonly span: SourceSpan }
   | { readonly kind: "self"; readonly span: SourceSpan }
   | { readonly kind: "literal"; readonly lit: "int" | "float" | "string" | "char" | "bool" | "null" | "other"; readonly span: SourceSpan }
-  | { readonly kind: "own"; readonly inner: CoreExpr; readonly span: SourceSpan }
+  /** `drop x` 脱糖为带 drop 标记的 own：E0221 依此与显式 own 区分 */
+  | { readonly kind: "own"; readonly inner: CoreExpr; readonly drop?: boolean; readonly span: SourceSpan }
   | { readonly kind: "call"; readonly callee: CoreExpr; readonly args: readonly CoreArg[]; readonly span: SourceSpan }
   | { readonly kind: "field"; readonly target: CoreExpr; readonly name: string; readonly optional: boolean; readonly span: SourceSpan }
   | { readonly kind: "index"; readonly target: CoreExpr; readonly index: CoreExpr; readonly span: SourceSpan }

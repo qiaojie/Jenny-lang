@@ -1,0 +1,134 @@
+// ============================================================================
+// flow_summary —— C3.5 K-1 两层摘要产物化（core/03 §3.6–§3.7；m2_view_borrow §2.3）
+//
+// FlowImpl 按签名表键序列化为 JSON 构建产物；缓存依赖键取被调契约边界
+// （签名序列）的规范化文本——被调签名变化即换键，下游随新摘要重推。
+// 相邻构建差分：同一函数的 FlowImpl 边集扩大即报 W0202（“可能影响下游”），
+// 收窄 / 不变不报；实现摘要不超出签名契约由 implWithinContract 校验。
+// ============================================================================
+
+import type { DesugarResult, FnSig } from "../hir/core_ast.ts";
+import { isView, placeCanEscape } from "../sema/types.ts";
+import type { FlowImpl, SemaDiagnostic } from "./ownership_checker.ts";
+
+/** 产物文件中的单函数摘要（数组形式，键序稳定） */
+export interface FlowImplData {
+  readonly ret: readonly string[];
+  readonly dests: Readonly<Record<string, readonly string[]>>;
+}
+
+export interface FlowSummaryEntry {
+  /** 缓存依赖键：该函数签名（模式 / 类型 / 返回）的规范化文本 */
+  readonly key: string;
+  readonly impl: FlowImplData;
+}
+
+export interface FlowSummaryFile {
+  readonly version: 1;
+  readonly fns: Readonly<Record<string, FlowSummaryEntry>>;
+}
+
+/** 契约边集：FlowContract 允许的 ret / mut 去向令牌（形参名编码，core/03 §3.6） */
+export function contractEdges(model: DesugarResult, sig: FnSig): Set<string> {
+  const tp = new Set(sig.typeParams);
+  const out = new Set<string>(["static", "env"]);
+  for (const p of sig.params) {
+    if (isView(model, p.ty, tp)) out.add(`in:${p.name}`);
+    else if (placeCanEscape(model, p, tp)) out.add(`place:${p.name}`);
+  }
+  return out;
+}
+
+/** 实现摘要 ⊆ 签名契约：越界令牌按人读文本列出（实现侧自检，发布校验用） */
+export function implWithinContract(
+  model: DesugarResult,
+  impl: FlowImpl,
+  sig: FnSig,
+): string[] {
+  const edges = contractEdges(model, sig);
+  const bad: string[] = [];
+  for (const t of impl.ret) {
+    if (!edges.has(t)) bad.push(`ret ∋ 契约外令牌 ${t}`);
+  }
+  for (const [d, toks] of impl.dests) {
+    const p = sig.params.find((x) => x.name === d);
+    if (p === undefined || p.mode !== "mut") {
+      bad.push(`dests.${d} 不是签名上的 mut 形参`);
+      continue;
+    }
+    for (const t of toks) {
+      if (!edges.has(t)) bad.push(`dests.${d} ∋ 契约外令牌 ${t}`);
+    }
+  }
+  return bad;
+}
+
+/** 签名规范化文本作缓存依赖键：模式 + 类型形状 + 返回类型，形参名不计（实现细节） */
+export function sigKey(sig: FnSig): string {
+  const tyText = (t: FnSig["params"][number]["ty"]): string => (t === null ? "?" : JSON.stringify(t));
+  const parts = sig.params.map((p) => `${p.mode ?? "ro"}:${tyText(p.ty)}`);
+  return `(${parts.join(",")})->${tyText(sig.ret)}`;
+}
+
+/** 由检查器产物建摘要表：实现摘要经 implWithinContract 自检，越界项列 violation 键 */
+export function buildSummaries(
+  model: DesugarResult,
+  impls: ReadonlyMap<string, FlowImpl>,
+): { file: FlowSummaryFile; violations: string[] } {
+  const fns: Record<string, FlowSummaryEntry> = {};
+  const violations: string[] = [];
+  for (const [name, impl] of [...impls.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const sig = model.sigs.get(name);
+    if (sig === undefined) continue;
+    for (const v of implWithinContract(model, impl, sig)) violations.push(`${name}: ${v}`);
+    fns[name] = {
+      key: sigKey(sig),
+      impl: {
+        ret: [...impl.ret].sort(),
+        dests: Object.fromEntries(
+          [...impl.dests.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, s]) => [k, [...s].sort()]),
+        ),
+      },
+    };
+  }
+  return { file: { version: 1, fns }, violations };
+}
+
+export function serializeSummaries(file: FlowSummaryFile): string {
+  return JSON.stringify(file, null, 2) + "\n";
+}
+
+export function parseSummaries(json: string): FlowSummaryFile {
+  const obj = JSON.parse(json) as FlowSummaryFile;
+  return { version: 1, fns: obj.fns ?? {} };
+}
+
+/**
+ * 相邻构建差分（K1 §7 第 8 条）：同一函数的 FlowImpl 边集扩大即 W0202。
+ * 缓存依赖键不同步（被调签名变化）不算扩大——那类失效由换键重推保证。
+ */
+export function diffSummaries(prev: FlowSummaryFile, next: FlowSummaryFile): SemaDiagnostic[] {
+  const out: SemaDiagnostic[] = [];
+  const span = { file: "<flow-summary-diff>", startLine: 0, startCol: 0, endLine: 0, endCol: 0 };
+  for (const [name, e2] of Object.entries(next.fns)) {
+    const e1 = prev.fns[name];
+    if (e1 === undefined) continue;
+    const widened: string[] = [];
+    const retNew = e2.impl.ret.filter((t) => !e1.impl.ret.includes(t));
+    if (retNew.length > 0) widened.push(`ret += {${retNew.join(", ")}}`);
+    for (const [d, toks] of Object.entries(e2.impl.dests)) {
+      const old = e1.impl.dests[d] ?? [];
+      const add = toks.filter((t) => !old.includes(t));
+      if (add.length > 0) widened.push(`${d} += {${add.join(", ")}}`);
+    }
+    if (widened.length > 0) {
+      out.push({
+        code: "W0202_FLOW_IMPL_WIDENED",
+        message: `FlowImpl(${name}) 边集比上一构建扩大：${widened.join("；")}，可能影响下游调用点的视图判定`,
+        fixRecipe: "FlowImpl 边集比上一构建扩大，可能影响下游调用点的视图判定。复核该函数的来源去向，必要时收紧实现。",
+        span,
+      });
+    }
+  }
+  return out;
+}

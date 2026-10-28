@@ -741,7 +741,7 @@ struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
 fn good(own p: heap Node) {
-  val f = fn() {
+  val f = fn[p]() {
     take(own p)
   }
   use(p)
@@ -1130,3 +1130,6 @@ await import("./view_tests.ts");
 
 // C3.3 视图冻结与同根预约自检（E0202 / E0106 / E0201、for 冻结、窄化锁、两阶段预订）
 await import("./freeze_tests.ts");
+
+// C3.5 两层摘要产物化与 M2 剩余码自检（W0202 差分 / 契约注明 / E0212 / E0216 / E0219–E0221 / E0225 / E0226）
+await import("./flow_summary_tests.ts");

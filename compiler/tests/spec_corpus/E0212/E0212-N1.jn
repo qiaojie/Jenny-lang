@@ -1,7 +1,7 @@
 // case: E0212-N1
 // spec: core/02 §4.6；next/00 §6.1
 // expect: E0212
-// mode: gap
+// mode: run
 // milestone: M2
 
 fn bad() {

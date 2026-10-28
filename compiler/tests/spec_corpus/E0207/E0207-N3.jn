@@ -1,7 +1,7 @@
 // case: E0207-N3
 // spec: core/03 §3.3
 // expect: E0207
-// mode: gap
+// mode: run
 // milestone: M2
 
 fn bad(own v: Vec<i64>) -> []i64 {

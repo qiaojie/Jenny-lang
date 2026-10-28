@@ -9,7 +9,7 @@
 import type { ModuleFile } from "../frontend/surface_ast.ts";
 import { desugarModule } from "../hir/desugar.ts";
 import { resolveModule } from "../resolve/resolver.ts";
-import { checkOwnership, type SemaDiagnostic } from "../verify/ownership_checker.ts";
+import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
 
@@ -25,6 +25,8 @@ export interface CheckReport {
   readonly diagnostics: SemaDiagnostic[];
   /** M2 §7 Q4：类型推不出而跳过的位置数（C3.1 类型底座上报，准出报告公开） */
   readonly unknownSites: number;
+  /** C3.5 构建产物：每函数 FlowImpl 摘要（K-1 两层摘要实现侧） */
+  readonly flowImpls: ReadonlyMap<string, FlowImpl>;
 }
 
 export function checkModule(file: ModuleFile, blueprints: readonly ModuleFile[] = []): SemaDiagnostic[] {
@@ -43,5 +45,6 @@ export function checkModuleReport(file: ModuleFile, blueprints: readonly ModuleF
       ...checkMissingEnsures(file, blueprints),
     ],
     unknownSites: ownership.unknownSites,
+    flowImpls: ownership.flowImpls,
   };
 }
