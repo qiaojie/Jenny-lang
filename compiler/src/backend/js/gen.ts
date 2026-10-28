@@ -600,6 +600,11 @@ export class JsGen {
         }
         break;
       }
+      case "UncheckStmt":
+      case "MaskStmt":
+        // uncheck / mask 只影响编译期证明与 effect（core/04 §5.3）；参考执行保留全部检查（R0 §11），按普通块执行
+        this.block(s.body, null);
+        break;
       case "DropStmt": {
         if (s.target.kind === "FieldExpr") {
           // 钩子体内 drop self.f（core/02 §3.4 第 5 条）：移出字段并析构，第 2 阶段跳过

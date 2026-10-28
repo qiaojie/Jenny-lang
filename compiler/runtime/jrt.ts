@@ -70,6 +70,8 @@ export class Res {
   readonly type: string;
   readonly site: string;
   live = true;
+  /** 析构钩子运行中（重入析构判定，core/02 §3.4 第 5 条） */
+  dropping = false;
   /** strbuf 的引用计数（core/01 §3.2）；其余资源恒为 1 */
   rc = 1;
   constructor(id: number, kind: ResKind, type: string, site: string) {
@@ -542,8 +544,13 @@ export class Runtime {
         if (v.res !== null) {
           // 带钩子的实例：先判重复，再运行钩子（第 1 阶段）
           if (!v.res.live) throw new Violation("DOUBLE_DROP", `${v.t}（分配于 ${v.res.site}）被重复析构`, site);
+          if (v.res.dropping) {
+            throw new Violation("DOUBLE_DROP", `${v.t}（分配于 ${v.res.site}）在自身析构钩子运行中被再次析构`, site);
+          }
           const desc = this.types.get(v.t);
+          v.res.dropping = true;
           desc?.hook?.(v);
+          v.res.dropping = false;
           this.release(v.res, "inst", site);
         }
         // 第 2 阶段：仍在的字段按声明逆序析构
@@ -1328,6 +1335,42 @@ export class Runtime {
   /** 蓝图测试 assert（surface/02 §2 测试区补充规则）：为假即测试失败，不是故障 */
   assertTrue(v: Value, site: string): void {
     if (!this.truth(v, site)) throw new TestFail(`assert 失败 @${site}`);
+  }
+
+  /**
+   * 观察一个值（驱动在调用返回后使用）：递归读取其中的视图与位置引用，
+   * 模拟调用方使用返回值与借出的实参——悬垂的结果在此暴露
+   */
+  probe(v0: Value, site: string, seen: Set<object> = new Set()): void {
+    if (v0 === null || v0 === undefined || typeof v0 !== "object") return;
+    if (seen.has(v0)) return;
+    seen.add(v0);
+    switch (v0.k) {
+      case "loc":
+        return this.probe(this.lread(v0, site), site, seen);
+      case "view":
+        if (v0.sb !== null) this.text(v0, site);
+        else for (const c of this.viewCells(v0, site)) this.probe(this.lread({ k: "loc", cell: c, gen: c.gen, path: [] }, site), site, seen);
+        return;
+      case "box":
+        return this.probe(this.deref(v0, site), site, seen);
+      case "str":
+        this.liveText(v0.sb, site);
+        return;
+      case "rec":
+        for (const n of Object.keys(v0.f)) if (!v0.mv.has(n)) this.probe(v0.f[n], site, seen);
+        return;
+      case "enum":
+        for (const x of v0.p) this.probe(x, site, seen);
+        return;
+      case "vec":
+        for (const c of this.vecOf(v0, site).buf.cells) if (c.state === "alive") this.probe(c.value, site, seen);
+        return;
+      case "res":
+        return this.probe(v0.v, site, seen);
+      default:
+        return;
+    }
   }
 
   /** 经函数值调用（栈闭包、函数名、fn 形参） */

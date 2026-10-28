@@ -16,6 +16,7 @@ import { renderSpan, makeSpan, type SourceSpan } from "./frontend/span.ts";
 import { exportFileTerms } from "./frontend/term_export.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode } from "./sema/check.ts";
+import { collectDecls, drive, load, parseSource, runOne, type TestOutcome } from "./backend/js/run.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 
@@ -35,6 +36,10 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
   node src/jenny.ts check <file>    在 parse 之上跑直线所有权，以及 E0104/E0107/E0108。
                                     同目录同茎的 .jni 与 .jn 会配对。
                                     带 E0105 的段跳过语义，避免在残缺 AST 上误报
+  node src/jenny.ts run <file>      参考执行（M2b-1）：生成 JS，在审计运行时上执行，判定内存违例。
+                                    默认运行蓝图测试；--fn <名> 自动驱动指定自由函数；--all 驱动
+                                    全部自由函数；同目录同茎的 .jni 与 .jn 合并装载。违例、泄漏、
+                                    测试失败即非零退出；--json 输出机器可读结果
   node src/jenny.ts type-terms <file...>
                                     规范化类型项导出（命名统一 N1）：按段列出存储/引用
                                     构造位点的拼写无关语义项；--json 输出机器可读 JSON
@@ -293,6 +298,58 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
 }
 
 // ---------------------------------------------------------------------------
+// run 子命令（M2b-1 参考执行）
+// ---------------------------------------------------------------------------
+
+function cmdRun(args: string[]): number {
+  const file = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--fn");
+  if (file === undefined) {
+    console.error("用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json]");
+    return 1;
+  }
+  const fnIdx = args.indexOf("--fn");
+  const fnName = fnIdx >= 0 ? (args[fnIdx + 1] ?? null) : null;
+  const files = [file];
+  const sib = siblingPath(file);
+  if (sib !== null && existsSync(sib)) files.push(sib);
+  const inputs = [];
+  const parseErrors: string[] = [];
+  for (const f of files) {
+    const p = parseSource(readFileSync(f, "utf8"), f);
+    inputs.push(...p.inputs);
+    parseErrors.push(...p.parseErrors);
+  }
+  if (parseErrors.length > 0) {
+    for (const e of parseErrors) console.error(`✗ ${e}`);
+    return 1;
+  }
+  const ld = load(inputs);
+  const decls = collectDecls(inputs.map((i) => i.ast));
+  const outcomes: TestOutcome[] = [];
+  if (fnName !== null) {
+    const d = decls.fns.get(fnName);
+    if (d === undefined) {
+      console.error(`未找到自由函数 ${fnName}`);
+      return 1;
+    }
+    outcomes.push(drive(ld, d, decls));
+  } else if (args.includes("--all")) {
+    for (const d of decls.fns.values()) outcomes.push(drive(ld, d, decls));
+  } else {
+    for (const t of ld.tests) outcomes.push(runOne(ld, t.name, t.fn));
+  }
+  const bad = outcomes.filter((o) => o.kind === "violation" || o.kind === "leak" || o.kind === "fail");
+  if (args.includes("--json")) {
+    console.log(JSON.stringify({ files, unsupported: ld.unsupported, outcomes }, null, 2));
+  } else {
+    for (const u of ld.unsupported) console.log(`◇ 不可执行：${u}`);
+    for (const o of outcomes) console.log(`${o.kind === "pass" ? "✓" : "✗"} ${o.name}：${o.kind}${o.detail !== "" ? `  ${o.detail}` : ""}`);
+    console.log(`run：${outcomes.length} 项，通过 ${outcomes.filter((o) => o.kind === "pass").length}，违例 / 泄漏 / 失败 ${bad.length}。`);
+  }
+  return bad.length > 0 ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------
 // type-terms 子命令
 // ---------------------------------------------------------------------------
 
@@ -378,6 +435,8 @@ async function main(argv: string[]): Promise<number> {
       return cmdFrontend(argv.slice(1), "parse");
     case "check":
       return cmdFrontend(argv.slice(1), "check");
+    case "run":
+      return cmdRun(argv.slice(1));
     case "type-terms":
       return cmdTypeTerms(argv.slice(1));
     case "help":

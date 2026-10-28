@@ -20,6 +20,7 @@ import {
   Violation,
 } from "../../../runtime/jrt.ts";
 import { type GenInput, generateJs } from "./gen.ts";
+import type { EnumDecl, ErrorDecl, FnDecl, ModuleFile, StructDecl, TypeExpr } from "../../frontend/surface_ast.ts";
 
 /** 不支持的构造（生成器桩），归“不可执行” */
 export class Unrunnable extends Error {}
@@ -120,10 +121,144 @@ export function runOne(ld: Loaded, name: string, fn: () => Value): TestOutcome {
     if (e instanceof TestFail) return { name, kind: "fail", detail: e.message };
     if (e instanceof StepLimit) return { name, kind: "timeout", detail: e.message };
     if (e instanceof TypeConfusion) return { name, kind: "illtyped", detail: e.message };
-    if (e instanceof Error && e.constructor.name === "Unrunnable") return { name, kind: "unrunnable", detail: e.message };
+    // JS 栈溢出：深递归或析构链（core/04 §7.5 STACK_OVERFLOW，致命级故障）
+    if (e instanceof RangeError && /call stack/.test(e.message)) {
+      return { name, kind: "fault", detail: "STACK_OVERFLOW: 调用栈溢出" };
+    }
+    if (e instanceof Unrunnable || (e instanceof Error && e.constructor.name === "Unrunnable")) return { name, kind: "unrunnable", detail: e.message };
     throw e;
   }
   const leaks = rt.leaks(mark);
   if (leaks.length > 0) return { name, kind: "leak", detail: leaks.map((l) => l.message).join("; ") };
   return { name, kind: "pass", detail: "" };
+}
+
+// ============================================================================
+// R5：自动驱动——按形参类型构造实参，调用无入口的函数
+// ============================================================================
+
+
+/** 构造不出实参（vnext 类型、泛型、dyn 等）：该函数归“不可执行” */
+export class NoDriver extends Error {}
+
+const INT_NAMES = new Set(["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize"]);
+
+interface Decls {
+  readonly fns: Map<string, FnDecl>;
+  readonly structs: Map<string, StructDecl>;
+  readonly enums: Map<string, EnumDecl | ErrorDecl>;
+}
+
+export function collectDecls(asts: readonly ModuleFile[]): Decls {
+  const d: Decls = { fns: new Map(), structs: new Map(), enums: new Map() };
+  for (const ast of asts) {
+    for (const it of ast.items) {
+      if (it.kind === "FnDecl" && it.body !== null) d.fns.set(it.name, it);
+      if (it.kind === "StructDecl") d.structs.set(it.name, it);
+      if (it.kind === "EnumDecl" || it.kind === "ErrorDecl") d.enums.set(it.name, it);
+    }
+  }
+  return d;
+}
+
+const DS = "<自动驱动>";
+
+/** 按类型构造一个实参值（R5 默认取值；路径变化留给 R6） */
+export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0): Value {
+  if (t === null) throw new NoDriver("形参无类型");
+  if (depth > 6) throw new NoDriver("类型嵌套过深（可能递归）");
+  switch (t.kind) {
+    case "TypeName": {
+      if (t.path.length !== 1) throw new NoDriver(`路径类型 ${t.path.join(".")}`);
+      const n = t.path[0] ?? "";
+      const args = t.segArgs[t.segArgs.length - 1] ?? [];
+      if (INT_NAMES.has(n)) return rt.int(1n, n as never);
+      if (n === "f32" || n === "f64") return 1;
+      if (n === "bool") return true;
+      if (n === "char") return rt.char("a");
+      if (n === "String") return rt.string("s", DS);
+      if (n === "str" || n === "literal") return rt.literal("s");
+      if (n === "Vec") {
+        // 两个元素：驱动的整数默认取 1，下标 1 落在界内
+        const v = rt.vec("?", DS);
+        for (let i = 0; i < 2; i++) rt.push(v, sampleValue(rt, args[0] ?? null, d, depth + 1), DS);
+        return v;
+      }
+      const st = d.structs.get(n);
+      if (st !== undefined) {
+        if (st.typeParams.length > 0) throw new NoDriver(`泛型结构体 ${n}`);
+        const f: Record<string, Value> = {};
+        for (const m of st.members) if (m.kind === "FieldDecl") f[m.name] = sampleValue(rt, m.type, d, depth + 1);
+        return rt.rec(n, f, DS);
+      }
+      const en = d.enums.get(n);
+      if (en !== undefined) {
+        const v = en.variants[0];
+        if (v === undefined) throw new NoDriver(`空枚举 ${n}`);
+        const ps = v.tuplePayload ?? v.recordPayload?.map((f) => f.type) ?? [];
+        return rt.enumv(n, v.name, ps.map((p) => sampleValue(rt, p, d, depth + 1)));
+      }
+      throw new NoDriver(`未知类型 ${n}`);
+    }
+    case "TypeNullable":
+      return sampleValue(rt, t.inner, d, depth + 1);
+    case "TypeRef":
+      if (t.ctor !== "heap") throw new NoDriver(`${t.ctor} 类型（vnext）`);
+      return rt.box("?", sampleValue(rt, t.inner, d, depth + 1), DS);
+    case "TypeArray": {
+      const n = Number(t.len);
+      return rt.arr(Array.from({ length: n }, () => sampleValue(rt, t.elem, d, depth + 1)));
+    }
+    case "TypeSlice": {
+      const v = rt.vec("?", DS);
+      for (let i = 0; i < 2; i++) rt.push(v, sampleValue(rt, t.elem, d, depth + 1), DS);
+      // 切片视图的底层 Vec 由驱动作用域持有，调用结束后析构
+      rt.decl("<切片底层>", v, true, DS);
+      return rt.asSlice(v, DS);
+    }
+    case "TypeTuple":
+      return rt.arr(t.items.map((x) => sampleValue(rt, x, d, depth + 1)));
+    case "TypeFn": {
+      const ret = t.ret.type;
+      const isVoid = ret.kind === "TypeName" && ret.path.length === 1 && ret.path[0] === "void";
+      return (() => (isVoid ? undefined : sampleValue(rt, ret, d, depth + 1))) as unknown as Value;
+    }
+    default:
+      throw new NoDriver(`类型 ${t.kind}`);
+  }
+}
+
+/**
+ * 自动驱动一个自由函数：own 形参直接传值；只读与 mut 形参由驱动持有、借出位置——
+ * 调用返回后驱动作用域退出，与“调用方仍是所有者”的真实执行一致
+ */
+export function drive(ld: Loaded, decl: FnDecl, d: Decls): TestOutcome {
+  const f = ld.fns[decl.name];
+  if (f === undefined) return { name: decl.name, kind: "unrunnable", detail: "未生成" };
+  if (decl.typeParams.length > 0) return { name: decl.name, kind: "unrunnable", detail: "泛型函数" };
+  const rt = ld.rt;
+  return runOne(ld, decl.name, () => {
+    rt.enter();
+    let args: Value[];
+    try {
+      args = decl.params.map((p) => {
+        const v = sampleValue(rt, p.type, d);
+        if (p.mode === "own") return v;
+        return rt.loc(rt.decl(`<驱动持有 ${p.name}>`, v, true, DS), [], DS);
+      });
+    } catch (e) {
+      rt.exit(DS);
+      if (e instanceof NoDriver) throw new Unrunnable(`构造不出实参：${e.message}`);
+      throw e;
+    }
+    const r = f(...args);
+    // 调用方使用结果：观察返回值与仍由驱动持有的借出实参（own 实参已移交被调方，不再观察）
+    rt.probe(r, DS);
+    decl.params.forEach((p, i) => {
+      if (p.mode !== "own") rt.probe(args[i], DS);
+    });
+    rt.discard(r, DS);
+    rt.exit(DS);
+    return undefined;
+  });
 }
