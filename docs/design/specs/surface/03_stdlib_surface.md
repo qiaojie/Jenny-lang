@@ -56,6 +56,8 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 | 下标/切片 | `v[i]` / `v.get(i)` / `v.as_slice() -> []T` | 三级模型见 core/01 §2；`as_slice` 溯源 `Origin = {v}` |
 | 遍历 | `for x in v` / `for own x in own v` | 借用/消费双范式（core/02 §4.5） |
 
+切片视图 `[]T`（`v.as_slice()` 等所得）的查询为**方法** `len(self) -> i64`（2026-10-28 M2 Q2 裁定）：返回元素数，不产生新的 `Origin` 约束；字段形 `.len` 不是语言写法（全卷统一为 `x.len()`，含 `String` / `Vec` / `str`）。
+
 元素为 `NeedsDrop` 类型时，容器销毁自动逐元素析构（core/02 §3.2 合成析构）。**元素所有权三分流（2026-10-22 F2 注明）**：`v[i]` / `v.get(i)` 的返回按元素类型分流——`TrivialCopy` 按值、`SharedValue` retain、`UniqueMove` 借用绑定（core/01 §2 表）；拿走元素只走 `pop` / `for own` drain。`pop` 腾空槽位的合法性依据 = 外置活性边界（core/02 §3.3 第三类，白盒分层，非语法豁免）。
 
 ## 3. `SlotBuf<T>`：用户层槽位能力通道（2026-10-22 F1 落地）
@@ -81,7 +83,8 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 | 构造 | `String.from_str(s: str) -> String` | 拷贝入 SSO/堆 |
 | 借用视图 | `s.as_str() -> str` / `s.slice(start: i64, len: i64) -> str ! StrError` | 溯源 `Origin = {s}`，core/03 |
 | 拥有子串 | `s.sub_string(start: i64, len: i64) -> String ! StrError` | **MVP 为拷贝语义**（`0b11` deferred，core/01 §3.2） |
-| 查询 | `len(self) -> i64` / `hash(self) -> u64` / `==` | 求值序见 core/01 §3.2 |
+| 追加 | `push_str(mut self, s: str) -> void` | 2026-10-28 M2 Q2 裁定补登（A3-N7 锚点）；容量增长为实现细节（L2） |
+| 查询 | `len(self) -> i64` / `hash(self) -> u64` / `==` | `String` 与 `str` 均定义为**方法**（`str` 的 `len` 为所引字符序列长度）；求值序见 core/01 §3.2 |
 | 拼接 | `a + b -> String` | 堆分配为推导诊断事实（core/04 §5.1） |
 | 标量转字符串 | `x.to_string() -> String`（整数、浮点、`bool`、`char`） | 2026-10-25 最小 API（[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) Q5，供错误 `message` 格式化）；整数十进制、浮点最短往返表示、`bool` 为 `true` / `false`；完整格式化体系随 `std.str.fmt` 回归 |
 | 字面量 | `s.get_literal() -> literal?` / `s.create_literal() -> literal ! StrError` | 动态池未开启报 `StrError.DynamicLiteralPoolDisabled` |

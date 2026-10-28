@@ -264,7 +264,7 @@ match pkt {
 // ✅ 正例 6：视图与源同点死亡（F8 出口时序）
 fn last_char(s: String) -> char {
     val v: str = s.as_str()
-    return v[v.len - 1]                      // 出口先结束 v 的 Live，再析构 s——合法
+    return v[v.len() - 1]                    // 出口先结束 v 的 Live，再析构 s——合法
 }
 ```
 

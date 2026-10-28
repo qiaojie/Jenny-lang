@@ -369,7 +369,7 @@ for own node in own vec_of_boxes {
 ```jenny fragment
 // ✅ 正例：借用绑定只读使用
 match pkt {
-    Packet.Data(val payload) -> { print(payload.len) }
+    Packet.Data(val payload) -> { print(payload.len()) }
 }
 
 // ❌ 反例 1：own 借用绑定（E0211 绑定变体）

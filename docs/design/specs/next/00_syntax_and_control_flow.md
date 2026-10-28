@@ -369,7 +369,7 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 
 ```jenny
 pub fn for_each_item(xs: []i64, action: fn(i64) -> void) -> void {
-    for i in 0..xs.len { action(xs[i]) }
+    for i in 0..xs.len() { action(xs[i]) }
 }
 
 pub fn sum_filtered(xs: []i64, min_val: i64) -> i64 {
@@ -405,7 +405,7 @@ pub fn make_uploader(own buf: heap ImageBuffer, retry: i64) -> heap fn() -> bool
 ```jenny
 impl<T> Vec<T> {
     pub iter fn items(self) -> T {
-        for i in 0..self.len {
+        for i in 0..self.len() {
             yield self[i]
         }
     }

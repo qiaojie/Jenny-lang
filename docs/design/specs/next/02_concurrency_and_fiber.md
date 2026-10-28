@@ -658,7 +658,7 @@ async fn leak(own node: gc Node) -> void ! AnyError {
 
 // ❌ 反例 3：帧驻留源视图跨挂起点（E0712，按目标存储判定）
 async fn bad_view() -> i64 {
-    val tag: String = String.from("abc")   // 帧内的 String 局部（静态规则，不看运行期状态）
+    val tag: String = String.from_str("abc") // 帧内的 String 局部（静态规则，不看运行期状态）
     val v: str = tag.as_str()
     io.tick().await                 // v 的 Live 跨越挂起点
     return v.len()                   // 拒：E0712

@@ -140,7 +140,7 @@ impl Buf {
 
 析构钩子体内是第二阶段，逐字段移出合法。期望零诊断。
 
-> 构造事务（全部初始化式成功后才分配并移入）与白盒容器“先收缩边界再析构元素”属代码生成次序，须运行级用例，归 C3 后端；见 A2-P3。
+> 构造事务（全部初始化式成功后才分配并移入）与白盒容器“先收缩边界再析构元素”属代码生成次序，须运行级用例，归 C3b 后端（M2b）；见 A2-P3。
 
 ```jenny k0 A2-P3 mode=gap expect=-
 struct Pair { a: heap Node, b: heap Node }
@@ -153,7 +153,7 @@ fn build() -> Pair ! AnyError {
 }
 ```
 
-第二个初始化式失败时，已求出的 `a` 析构一次，`Pair` 从未存在。期望：静态零诊断；运行级断言“`b` 失败时 `Node(1)` 析构 1 次”。◐ 待 C3 后端（运行级用例）。
+第二个初始化式失败时，已求出的 `a` 析构一次，`Pair` 从未存在。期望：静态零诊断；运行级断言“`b` 失败时 `Node(1)` 析构 1 次”。◐ 待 C3b 后端（M2b，运行级用例）。
 
 ### A3　借用状态（同步部分）
 
@@ -230,7 +230,7 @@ fn bad(own p: heap Node) {
 ```jenny k0 A5-P1 mode=gap expect=-
 fn last_len(s: String) -> i64 {
   val v: str = s.as_str()
-  return v.len
+  return v.len()
 }
 ```
 
@@ -265,7 +265,7 @@ fn bad(own v: Vec<Elem>, own e: Elem) {
 ```jenny k0 A8-P1 mode=gap expect=-
 pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
   var acc: i64 = 0
-  guard n <= buf.len else { return acc }
+  guard n <= buf.len() else { return acc }
   uncheck(buf) {
     var i: i64 = 0
     while i < n {
@@ -297,7 +297,7 @@ fn at(xs: []i64, i: i64) -> i64 {
 }
 ```
 
-围栏外的默认下标走运行期检查：静态零诊断，`i` 越界时报 `INDEX_OUT_OF_BOUNDS`，先于访问。◐ 待 C3 后端（运行级用例）。
+围栏外的默认下标走运行期检查：静态零诊断，`i` 越界时报 `INDEX_OUT_OF_BOUNDS`，先于访问。◐ 待 C3b 后端（M2b，运行级用例）。
 
 ---
 
@@ -347,12 +347,12 @@ fn bad(mut v: String) {
 依据：A4；core/03 §2、§3.3；Arena 卡片第 6 行、托管堆卡片第 2 行（扩展部分见第三批）。
 
 ```jenny k0 A4-P1 mode=gap expect=-
-fn head_of(s: str, n: i64) -> str {
-  return s.sub_view(0, n)
+fn head_of(s: str, n: i64) -> str ! StrError {
+  return s.slice(0, n)?
 }
 ```
 
-单源直通：`Origin(返回值) = {s}`，`s` 是调用方提供的借用形参。期望零诊断。◐ 待 C3。
+单源直通：`Origin(返回值) = {s}`，`s` 是调用方提供的借用形参。期望零诊断。◐ 待 C3。（2026-10-28 M2 Q2：原写 `s.sub_view(0, n)`，surface/03 无此 API，改用 `s.slice`。）
 
 ```jenny k0 A4-N1 mode=gap expect=E0207
 fn bad() -> str {
@@ -382,7 +382,7 @@ fn make_temp() -> String {
 }
 fn good(x: str) -> i64 {
   val r: str = pick(x, make_temp().as_str())
-  return r.len
+  return r.len()
 }
 ```
 
@@ -394,7 +394,7 @@ fn make_temp() -> String {
 }
 fn bad(x: str, f: fn(str, str) -> str) -> i64 {
   val r: str = f(x, make_temp().as_str())
-  return r.len
+  return r.len()
 }
 ```
 
@@ -408,16 +408,16 @@ pub fn pick(a: str, b: str) -> str {
 
 上游第 1 版：基线构建产出 `FlowImpl(pick) = {a}`，无摘要差分。期望零诊断。
 
-```jenny k0 A4-N4 mode=gap expect=D-4
+```jenny k0 A4-N4 mode=gap expect=W0202
 pub fn pick(a: str, b: str) -> str {
-  if a.len > 0 {
+  if a.len() > 0 {
     return a
   }
   return b
 }
 ```
 
-上游第 2 版：与 A4-P3 的产物比较，`FlowImpl(pick)` 由 `{a}` 扩大为 `{a, b}`，摘要差分报告“可能影响下游”（K1 §7 第 8 条）。A4-P2 那样的下游调用随之按新摘要重推并改判 `E0207`，失效由缓存依赖键保证，D-4 只是提示。期望 D-4（`W` 级，待登记）。这是构建级用例：须先构建 A4-P3、再构建本条并比对产物，单文件实跑不能验证；K-1 的构建测试承接。◐ 待登记 + M2（K-1）。
+上游第 2 版：与 A4-P3 的产物比较，`FlowImpl(pick)` 由 `{a}` 扩大为 `{a, b}`，摘要差分报告“可能影响下游”（K1 §7 第 8 条）。A4-P2 那样的下游调用随之按新摘要重推并改判 `E0207`，失效由缓存依赖键保证，`W0202` 只是提示。期望 `W0202`（已登记，B0 / B7）。这是构建级用例：须先构建 A4-P3、再构建本条并比对产物，单文件实跑不能验证；K-1 的构建测试承接。◐ 待 M2（K-1）。
 
 ### A6　寿命
 
@@ -443,14 +443,16 @@ fn bad(s: str) -> heap Header {
 视图类型驻留堆上，比其 `Origin` 长寿。期望 `E0203`。◐ 待 C3。
 
 ```jenny k0 A6-N2 mode=gap expect=E0205
-fn keep(f: fn(i64) -> void) {}
-fn bad() {
+fn keep(f: fn(i64) -> void) -> fn(i64) -> void {
+  return f
+}
+fn bad() -> fn(i64) -> void {
   var n: i64 = 0
-  keep(fn[mut n](x: i64) -> void { n += x })
+  return keep(fn[mut n](x: i64) -> void { n += x })
 }
 ```
 
-含借用捕获的栈闭包经形参逃逸（类型层保守：`fn(A) -> B` 一律 `IsView`）。期望 `E0205`。◐ 待 C3。
+含借用捕获的栈闭包经被调方返回值逃逸（类型层保守：`fn(A) -> B` 一律 `IsView`；`fn` 形参只覆盖本次调用，`keep` 把它返回即越出承诺）。期望 `E0205`。◐ 待 C3。（2026-10-28 M2 Q2 / 语料 F1：原写 `keep` 空体，传入本身合法不构成反例，改为经返回值逃逸。）
 
 ```jenny k0 A6-N3 mode=gap expect=E0226
 struct Header {
@@ -480,7 +482,7 @@ async fn mutate(mut v: String) -> void ! AnyError {
 async fn bad() -> void ! AnyError {
   var v: String = String.from_str("x")
   val fut = mutate(mut v)
-  print(v.len)
+  print(v.len())
   fut.await?
   return
 }
@@ -520,7 +522,7 @@ async fn good() -> void ! AnyError {
   val fut = mutate(mut v)
   other().await?
   fut.await?
-  print(v.len)
+  print(v.len())
   return
 }
 ```
@@ -535,7 +537,7 @@ async fn mutate(mut v: String) -> void ! AnyError {
 async fn good() -> void ! AnyError {
   var v: String = String.from_str("old")
   mutate(mut v).await?
-  print(v.len)
+  print(v.len())
   return
 }
 ```
@@ -575,7 +577,7 @@ async fn bad(n: i64?) -> void ! AnyError {
 }
 ```
 
-借用绑定 `x` 由帧内联宿主投影而来，按目标存储判定（M-AX-09：`E0712_ADDRESS_REF_ACROSS_SUSPEND` 扩到一切地址引用，2026-10-28 next/02 §1.3 落地）。期望 `E0712`。◐ 待登记（D-7）+ M6。
+借用绑定 `x` 由帧内联宿主投影而来，按目标存储判定（M-AX-09：`E0712_ADDRESS_REF_ACROSS_SUSPEND` 扩到一切地址引用，2026-10-28 next/02 §1.3 落地）。期望 `E0712`。◐ 待 M6。
 
 ```jenny k0 A7-P1 mode=parse expect=-
 async fn mutate(mut v: String) -> void ! AnyError {
@@ -599,7 +601,7 @@ H1 S13：`v` 的目标在出借方帧内，出借帧在区间内固定，视图 
 struct Doc { title: String }
 fn bad(d: gc Doc) -> i64 {
   val t: str = d.title.as_str()
-  return t.len
+  return t.len()
 }
 ```
 
@@ -935,7 +937,7 @@ fn start(pool: WorkPool) -> void ! TaskError {
 }
 ```
 
-33 号 S1：访问承载 `DomainBound(T)` 的 `FiberLocal<T>` 产生 `AccessDomainLocal`，`WorkStealing` 投递入口拦截（M-CD-01，变体 `E0704_DOMAIN_LOCAL_SLOT_IN_WORK_STEALING`，next/02 §7.2）。期望 `E0704`。◐ 待登记（D-9）+ M6（K-7）。
+33 号 S1：访问承载 `DomainBound(T)` 的 `FiberLocal<T>` 产生 `AccessDomainLocal`，`WorkStealing` 投递入口拦截（M-CD-01，变体 `E0704_DOMAIN_LOCAL_SLOT_IN_WORK_STEALING`，next/02 §7.2）。期望 `E0704`。◐ 待 M6（K-7）。
 
 ```jenny k0 A14-P1 mode=parse expect=-
 struct Job { n: i64 }
@@ -1039,7 +1041,7 @@ pub fn build_and_drop_dom() -> i64 {
 
 next/03 示例：`own` 移交零计数易主（`child` 的 rc 保持 1）；弱回指不计数；出口 `root` 归零即析构，级联释放 `child`。期望静态零诊断；运行级断言每一步计数等于活着的强持有位置数，出口后两对象各析构 1 次。◐ 待 M5（K-5 + K-6）。
 
-```jenny k0 A16-N1 mode=parse expect=D-8
+```jenny k0 A16-N1 mode=parse expect=REFCOUNT_OVERFLOW
 struct Node { v: i64 }
 fn many(n: gc Node) -> void {
   var keep: Vec<gc Node> = Vec.new()
@@ -1049,7 +1051,7 @@ fn many(n: gc Node) -> void {
 }
 ```
 
-计数越过上限：撤回本次递增，报可恢复故障（`REFCOUNT_OVERFLOW`，由 `REFCOUNT_SATURATED` 改名改级，D-8），新持有位置不产生、计数不回绕。期望运行期 D-8（运行级断言：故障后计数仍为上限，不归零）。◐ 待登记 + M5（K-5 + K-6）。
+计数越过上限：撤回本次递增，报可恢复故障（`REFCOUNT_OVERFLOW`，由 `REFCOUNT_SATURATED` 改名改级，已登记），新持有位置不产生、计数不回绕。期望运行期 `REFCOUNT_OVERFLOW`（运行级断言：故障后计数仍为上限，不归零）。◐ 待 M5（K-5 + K-6）。
 
 ---
 
@@ -1060,13 +1062,13 @@ fn many(n: gc Node) -> void {
 | 公理 | 批次 | P | N | 期望码 / 故障 | 状态 | 承担组件 |
 | :--- | :-: | :-: | :-: | :--- | :--- | :--- |
 | A1 | 1 | 2 | 3 | `E0201`、`E0211` | ✅ 实跑 5/5 | C2 |
-| A2 | 1 | 3 | 1 | `E0214`；构造事务（运行级） | ✅ 实跑 3/3；A2-P3 ◐ 待 C3 后端 | C2 + C3 后端 |
+| A2 | 1 | 3 | 1 | `E0214`；构造事务（运行级） | ✅ 实跑 3/3；A2-P3 ◐ 待 C3b 后端 | C2 + C3b 后端（M2b） |
 | A3 | 1、2、3 | 4 | 9 | `E0106`、`E0201` | ✅ 实跑 3/3；同根进入序与 K6 共 6 条 ◐ 待 C3；`async mut` 4 条 ◐ 待 M6 | C2 + C3；K-3（M6） |
-| A4 | 2 | 3 | 4 | `E0207`；D-4（待登记） | ◐ 待 C3；`FlowImpl` 4 条待 K-1 | C3 + K-1（M2） |
+| A4 | 2 | 3 | 4 | `E0207`、`W0202` | ◐ 待 C3；`FlowImpl` 4 条待 K-1 | C3 + K-1（M2） |
 | A5 | 1 | 1 | 2 | `E0202` | ◐ 待 C3 | C3 |
-| A6 | 2 | 1 | 3 | `E0203`、`E0205`；D-1 | ◐ 待 C3；D-1 待登记 | C3 + K-2（M5） |
+| A6 | 2 | 1 | 3 | `E0203`、`E0205`、`E0226` | ◐ 待 C3；`E0226` 待 K-2 | C3 + K-2（M5） |
 | A7 | 3 | 1 | 2 | `E0712`（按目标存储，B5 改名） | ◐ 待 M6 | K-3（M6） |
-| A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ◐ 待 C4 / C3 后端 | C4 BoundsProver + C3 后端 |
+| A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ◐ 待 C4 / C3b 后端 | C4 BoundsProver + C3b 后端（M2b） |
 | A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`、`E0714`；`RUNTIME_BORROW_VIOLATION` | ◐ 待 M5 / M6 | K-4、K-6（M5）；K-7（M6） |
 | A10 | 3 | 1 | 2 | `E0335`（B6c 改名）、`E0227` | ◐ 待 M5 | C2（σ 析构点）；K-2、K-4、K-6（M5） |
 | A11 | 3 | 1 | 2 | `E0322`；`ArenaError.Invalid`；`HandleError.Invalid` | ◐ 待 M5 | K-4、K-6（M5） |
@@ -1074,7 +1076,7 @@ fn many(n: gc Node) -> void {
 | A13 | 3 | 1 | 1 + R13 | `E0222`；`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS` | ◐ 待 M6 / M5 | K-3（M6）；K-6（M5） |
 | A14 | 3 | 2 | 4 | `E0704`（含域绑定槽变体）、`E0713` | ◐ 待 M6 | K-7（M6） |
 | A15 | 3 | 1 | 1 | `E0322`；`RUNTIME_BORROW_VIOLATION` 等 | ◐ 待 M5 | K-4、K-6（M5）；元规则由全部检查器分工体现 |
-| A16 | 3 | 1 | 1 | D-8（`REFCOUNT_OVERFLOW`） | ◐ 待 M5 | K-5、K-6（M5） |
+| A16 | 3 | 1 | 1 | `REFCOUNT_OVERFLOW` | ◐ 待 M5 | K-5、K-6（M5） |
 | Ω 层 | — | 不适用 | 不适用 | 元规则，由各码体现 | — | — |
 
 A13-R1 至 A13-R13 见 §4 A13-R 表。
@@ -1088,8 +1090,9 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | 里程碑 | 语料 |
 | :--- | :--- |
 | M1 / C2（已准出） | A1-P1、A1-P2、A1-N1、A1-N2、A1-N3、A2-P1、A2-P2、A2-N1、A3-P1、A3-N1、A3-N2 |
-| M2 / C3 | A3-P2、A3-N3、A3-N4、A3-N5、A3-N6、A3-N7、A4-P1、A4-N1、A4-N2、A5-P1、A5-N1、A5-N2、A6-P1、A6-N1、A6-N2；C3 后端运行级：A2-P3、A8-P2 |
+| M2 / C3 | A3-P2、A3-N3、A3-N4、A3-N5、A3-N6、A3-N7、A4-P1、A4-N1、A4-N2、A5-P1、A5-N1、A5-N2、A6-P1、A6-N1、A6-N2 |
 | M2 / K-1 | A4-P2、A4-N3、A4-P3、A4-N4 |
+| M2b / C3b 后端 | A2-P3、A8-P2（2026-10-28 M2 Q1 裁定自 M2 拆出） |
 | M3 / C4 | A8-P1、A8-N1 |
 | M5 | A6-N3、A9-N1、A9-P1、A10-P1、A10-N1、A10-N2、A11-N1、A11-P1、A11-N2、A12-N1、A15-N1、A15-P1、A16-P1、A16-N1；A13-R2、A13-R3、A13-R5、A13-R6、A13-R7、A13-R9、A13-R10、A13-R11 |
 | M6 | A3-N8、A3-N9、A3-P3、A3-P4、A7-N1、A7-N2、A7-P1、A9-N2、A9-P2、A9-N3、A12-N2、A12-P1、A13-N1、A13-P1、A14-N1、A14-N2、A14-N3、A14-P1、A9-N4、A9-N5、A9-P3、A14-N4、A14-P2；A13-R1、A13-R4、A13-R8、A13-R12、A13-R13 |
@@ -1132,7 +1135,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A4-P2 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
 | A4-N3 | gap | E0207 | - | ◐ 漏报（组件未实现） |
 | A4-P3 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
-| A4-N4 | gap | D-4 | - | ◐ 漏报（组件未实现） |
+| A4-N4 | gap | W0202 | - | ◐ 漏报（组件未实现） |
 | A6-P1 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
 | A6-N1 | gap | E0203 | - | ◐ 漏报（组件未实现） |
 | A6-N2 | gap | E0205 | - | ◐ 漏报（组件未实现） |
@@ -1172,7 +1175,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A15-N1 | parse | E0322 | E0109 | 解析通过（门禁 E0109） |
 | A15-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A16-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
-| A16-N1 | parse | D-8 | E0109 | 解析通过（门禁 E0109） |
+| A16-N1 | parse | REFCOUNT_OVERFLOW | E0109 | 解析通过（门禁 E0109） |
 
 ### 6.2 汇总
 

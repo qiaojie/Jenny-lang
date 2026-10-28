@@ -227,11 +227,11 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
 ```jenny
 pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
     var acc: i64 = 0
-    guard n <= buf.len else { return acc }   // guard 公理：n <= buf.len
+    guard n <= buf.len() else { return acc } // guard 公理：n <= buf.len()
     uncheck(buf) {
         var i: i64 = 0
         while i < n {                        // guard 路径公理：循环条件 i < n
-            acc = acc + buf[i]               // 免检脱糖：0 <= i < n <= buf.len ✅
+            acc = acc + buf[i]               // 免检脱糖：0 <= i < n <= buf.len() ✅
             i = i + 1
         }
     }
@@ -284,7 +284,7 @@ fn leak() { net.get("...") }                    // 拒：推导含 Net，grant �
 
 // ❌ 反例 5：证明义务不满足（E0711，附反例）
 uncheck(buf) {
-    val x: u8 = buf[i]                               // 拒：i 无 < buf.len 的支配 guard
+    val x: u8 = buf[i]                               // 拒：i 无 < buf.len() 的支配 guard
 }
 
 // ❌ 反例 6：围栏内结构修改（E0202 围栏变体）
