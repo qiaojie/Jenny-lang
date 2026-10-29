@@ -507,12 +507,14 @@ class Checker {
     }
   }
 
-  /** 岛：mask / uncheck / 闭包。栈、控制流和 break 都不外溢。 */
-  private island(body: readonly CoreStmt[]): void {
+  /** 岛：mask / uncheck / 闭包。栈、控制流和 break 都不外溢。
+   *  extraBinds：闭包环境盒绑定（own / copy 捕获）压栈顶，体内解析到捕获值而非外层已移交位。 */
+  private island(body: readonly CoreStmt[], extraBinds: Binding[] = []): void {
     const savedStack = this.stack;
     const savedFlow = this.flow;
     const savedLoops = this.loops;
     this.stack = this.cloneOf(savedStack);
+    if (extraBinds.length > 0) this.stack.push(extraBinds);
     this.flow = "fall";
     this.loops = [];
     this.checkStmts(body);
@@ -1750,7 +1752,29 @@ class Checker {
           allowed: new Set(e.captures.map((c) => c.name)),
           reported: new Set(),
         };
-        this.island(e.body);
+        // own / copy 捕获在体内是闭包环境盒中的独立绑定（m-2 修复）：
+        // 外层位已移交 / 复制，体内名重新绑定为 Alive 的闭包自有值；
+        // mut / 默认借用捕获仍解析到外层位置（借用共享同一位）。
+        const capBinds: Binding[] = [];
+        for (const c of e.captures) {
+          if (c.mode !== "own" && c.mode !== "copy") continue;
+          const b = this.lookup(c.name);
+          const ty = c.init !== null ? this.inferType(c.init) : (b?.ty ?? null);
+          capBinds.push({
+            name: c.name,
+            mutable: true,
+            owned: c.mode === "own",
+            storage: b?.storage ?? (ty !== null ? this.classify(ty) : "shared"),
+            state: "alive",
+            ty,
+            origin: b !== null ? new Set(b.origin) : new Set(),
+            lockSrc: new Set(),
+            isParam: false,
+            mode: null,
+            seq: 0,
+          });
+        }
+        this.island(e.body, capBinds);
         this.curFn = sFn;
         this.curImpl = sImpl;
         this.legalRet = sLegal;

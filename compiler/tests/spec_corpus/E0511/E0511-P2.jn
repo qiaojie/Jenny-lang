@@ -1,0 +1,16 @@
+// case: E0511-P2
+// spec: next/01 §1.4 第 2 条（关联类型绑定 + Self.X 签名投影等价）
+// expect: -
+// mode: run
+// milestone: traits
+
+trait Codec {
+  type Frame
+  fn decode(self, raw: []u8) -> Self.Frame
+}
+struct Bin {}
+struct Raw {}
+impl Codec for Bin {
+  type Frame = Raw
+  fn decode(self, raw: []u8) -> Raw { return Raw {} }
+}

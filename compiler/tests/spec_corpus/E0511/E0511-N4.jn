@@ -1,0 +1,14 @@
+// case: E0511-N4
+// spec: next/01 §1.4 第 2 条（关联类型须绑定，S1-10）
+// expect: E0511
+// mode: run
+// milestone: traits
+
+trait Codec {
+  type Frame
+  fn decode(self, raw: []u8) -> Self.Frame
+}
+struct Miss {}
+impl Codec for Miss {
+  fn decode(self, raw: []u8) -> Miss { return Miss {} }
+}

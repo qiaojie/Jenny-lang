@@ -43,7 +43,7 @@ test("注册表自洽、无违规", () => {
 });
 
 test("统计：106 码（退役 4），16 别名，23 故障名（S1.3：E0511 登记、E0507/E0508 转现行）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
-  assert.equal(reg.diagnostics.length, 106);
+  assert.equal(reg.diagnostics.length, 107);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 4);
   assert.equal(reg.aliases.length, 16);
   assert.equal(reg.panics.length, 23);
@@ -70,7 +70,7 @@ test("故障名级别（core/04 §7）：现行名均有级别，退役名为 �
 
 test("生成物与注册表一致，且可被编译器导入", () => {
   assert.equal(readFileSync(join(root, "compiler/src/diagnostics/registry.gen.ts"), "utf8"), generateRegistryTs(reg));
-  assert.equal(DIAGNOSTICS.length, 106);
+  assert.equal(DIAGNOSTICS.length, 107);
   assert.equal(VARIANT_NAMES.E0105_JN_PARSE_ERROR, "E0105");
 });
 
@@ -80,7 +80,7 @@ test("编译器全部全名已登记（现有 54 个名字全覆盖，S4 增 E01
   assert.ok(!files.some((f) => f.path === REGISTRY_GEN_REL), "生成物不参与扫描");
   assert.deepEqual(scanCompilerSources(files, reg), []);
   const used = new Set(files.flatMap((f) => [...f.text.matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)].map((m) => m[1])));
-  assert.equal(used.size, 57);
+  assert.equal(used.size, 58);
 });
 
 test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录）", () => {

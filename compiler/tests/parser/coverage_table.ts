@@ -35,6 +35,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["DelegateClause", M(`struct S {\n  inner: R\n  delegate Read to self.inner\n}`)],
   ["TraitDecl", M(`pub trait Show {\n  fn show(self) -> String\n}`)],
   ["AssocTypeDecl", M(`trait Iter {\n  type Item: Clone + Send\n}`)],
+  ["AssocTypeBinding", M(`impl Iter for V {\n  type Item = E\n}`)],
   ["TraitMethodDecl", M(`trait T {\n  fn a(self) -> i64\n  fn b(self) -> i64 {\n    return 1\n  }\n}`)],
   ["ImplDecl", M(`impl<T> Vec<T> {\n  fn len(self) -> i64 {\n    return 0\n  }\n}\nimpl Show for Point {\n  fn show(self) -> String {\n    return "p"\n  }\n}`)],
   // ---- A.3 函数、参数与契约

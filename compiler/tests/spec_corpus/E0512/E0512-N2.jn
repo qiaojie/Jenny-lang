@@ -1,0 +1,13 @@
+// case: E0512-N2
+// spec: next/01 §2.1（擦除的 impl 前置——栈 dyn 同查）
+// expect: E0512
+// mode: run
+// milestone: traits
+
+trait Show { fn show(self) -> i64 }
+struct NotImpl { n: i64 }
+fn bad() -> i64 {
+  val n: NotImpl = NotImpl { n: 1 }
+  val b: dyn Show = n
+  return b.show()
+}
