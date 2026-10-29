@@ -477,4 +477,151 @@ fn bare() -> bool {
   assert.equal(run(ld, "bare").kind, "illtyped");
 });
 
+// ---- 错误合成方法与构造次序（core/04 §2.3–2.4、core/02 §3.2；S1.1 jrt） --------------
+
+/** 取字符串返回值（String / str / Result 包裹均可） */
+function strOf(v: Value): string {
+  let x = v;
+  if (x !== null && typeof x === "object" && "k" in x && x.k === "res") {
+    assert.ok(x.ok);
+    x = x.v;
+  }
+  if (x !== null && typeof x === "object" && "k" in x) {
+    if (x.k === "str") return x.sb.text;
+    if (x.k === "view" && x.sb !== null) return x.sb.text.slice(x.lo, x.hi);
+  }
+  assert.fail(`应为字符串，得到 ${describe0(x)}`);
+}
+function describe0(v: Value): string {
+  return v !== null && typeof v === "object" && "k" in v ? v.k : String(v);
+}
+function callStr(ld: Loaded, name: string): string {
+  const f = ld.fns[name];
+  assert.ok(f !== undefined, `找不到函数 ${name}`);
+  return strOf(f());
+}
+
+test("字段默认值在省略字段的声明位置求值（R0 G8 收口）", () => {
+  const ld = compile(`
+fn boomDiv() -> i64 { return 1 / 0 }
+fn boomReq(v: i64) -> i64 requires v > 0 { return v }
+struct Cfg { a: i64 = boomDiv(), b: i64 }
+fn which() -> i64 {
+  return Cfg { b: boomReq(0) }.a
+}
+`);
+  // 声明序：a 的默认先于 b 的书写初始化式求值 → DIVIDE_BY_ZERO 先于 CONTRACT_VIOLATION；
+  // 若默认值一律在书写式之后求值，则先撞上 b 的 CONTRACT_VIOLATION
+  const r = run(ld, "which");
+  assert.equal(r.kind, "fault", r.detail);
+  assert.match(r.detail, /DIVIDE_BY_ZERO/);
+});
+
+test("构造事务对默认值同样成立：省略字段的默认临时量在 ? 失败路径上析构一次、无泄漏", () => {
+  const ld = compile(`
+fn mkStr() -> String { return String.from_str("x") }
+error MkError { Refused }
+fn maybe() -> i64 ! MkError { raise MkError.Refused }
+struct Cfg { a: String = mkStr(), b: i64 }
+fn build() -> i64 ! MkError {
+  val c: Cfg = Cfg { b: maybe()? }
+  return 0
+}
+`);
+  const before = ld.rt.events.length;
+  const r = run(ld, "build");
+  assert.equal(r.kind, "fail", r.detail); // ? 传出 MkError
+  const evs = ld.rt.events.slice(before).map((e) => `${e.what}:${e.type}`);
+  // 声明序：a 的默认 String 先求值（分配 strbuf）；b 的 ? 失败回卷 → 该临时量恰好析构一次；Cfg 从未存在。
+  // 若默认值一律在书写式之后求值，则 b 先失败、无临时量可析构（事件为空）。
+  assert.deepEqual(evs, ["strbuf:String"]);
+  assert.deepEqual(ld.rt.leaks(), []);
+});
+
+test("error 合成方法：message() impl 覆写优先，declared_message() 沿用文案/兜底", () => {
+  const ld = compile(`
+error IoError {
+  TimedOut = "连接超时"
+  BadCode(i64)
+}
+impl IoError {
+  pub fn message(self) -> String {
+    return match self {
+      IoError.TimedOut -> "io: timed out!"
+      IoError.BadCode(c) -> self.declared_message()
+    }
+  }
+}
+fn m1() -> String { return IoError.TimedOut.message() }
+fn m2() -> String { return IoError.BadCode(7).declared_message() }
+fn m3() -> String { return IoError.BadCode(7).message() }
+fn m4() -> String { return IoError.TimedOut.declared_message() }
+`);
+  assert.equal(callStr(ld, "m1"), "io: timed out!"); // impl 覆写优先于声明文案
+  assert.equal(callStr(ld, "m2"), "IoError.BadCode"); // 未声明文案 → 类型限定变体名兜底
+  assert.equal(callStr(ld, "m3"), "IoError.BadCode"); // impl 内沿用 declared_message
+  assert.equal(callStr(ld, "m4"), "连接超时"); // declared_message 绕过 impl 覆写
+});
+
+test("format() 沿 parent 链逐层 message() 以 ': ' 连接；into_parent 拆链", () => {
+  const ld = compile(`
+error IoError {
+  TimedOut = "连接超时"
+  BadCode(i64)
+}
+error OrderError {
+  Rejected { reason: i32, parent: AnyError } = "下单失败"
+  Unknown
+}
+impl IoError {
+  pub fn message(self) -> String {
+    return match self {
+      IoError.TimedOut -> "io: timed out!"
+      IoError.BadCode(c) -> self.declared_message()
+    }
+  }
+}
+fn f1() -> String {
+  val inner: IoError = IoError.TimedOut
+  return OrderError.Rejected { reason: 1, parent: own inner }.format()
+}
+fn f2() -> String {
+  val i1: IoError = IoError.BadCode(9)
+  val i2: OrderError = OrderError.Rejected { reason: 2, parent: own i1 }
+  return OrderError.Rejected { reason: 3, parent: own i2 }.format()
+}
+fn fm() -> String { return OrderError.Unknown.format() }
+fn ip() -> String {
+  val i1: IoError = IoError.TimedOut
+  val outer: OrderError = OrderError.Rejected { reason: 5, parent: own i1 }
+  return outer.into_parent().message()
+}
+fn any() -> String {
+  val e: IoError = IoError.TimedOut
+  return e.to_any_error().format()
+}
+`);
+  assert.equal(callStr(ld, "f1"), "下单失败: io: timed out!"); // 内层经 impl 覆写的 message()
+  assert.equal(callStr(ld, "f2"), "下单失败: 下单失败: IoError.BadCode");
+  assert.equal(callStr(ld, "fm"), "OrderError.Unknown");
+  assert.equal(callStr(ld, "ip"), "io: timed out!");
+  assert.equal(callStr(ld, "any"), "io: timed out!"); // AnyError 经描述符分派（同值转登名）
+});
+
+test("format() 不可覆写；variant_name / error_code 合成方法", () => {
+  const ld = compile(`
+error E { A = "a", B }
+impl E {
+  pub fn format(self) -> String { return "custom!" }
+  pub fn message(self) -> String { return "m!" }
+}
+fn f() -> String { return E.A.format() }
+fn vn() -> String { return E.B.variant_name().to_string() }
+fn ec() -> i64 { return E.A.error_code() }
+`);
+  assert.equal(callStr(ld, "f"), "m!"); // format 固定走合成实现：逐层 message()
+  assert.equal(callStr(ld, "vn"), "B");
+  assert.equal(typeof call(ld, "ec"), "bigint"); // 确定性 64 位复合码
+});
+
 console.log(`\n${passed} passed`);

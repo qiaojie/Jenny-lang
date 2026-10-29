@@ -128,6 +128,7 @@ export class JsGen {
     this.emit(`"use strict";`, 0);
     this.emit(`return function install(rt, J) {`, 0);
     for (const s of this.structs.values()) this.emitType(s);
+    for (const d of this.enums.values()) if (d.kind === "ErrorDecl") this.emitError(d);
     for (const inp of inputs) {
       this.file = inp.file;
       for (const it of inp.ast.items) {
@@ -273,6 +274,18 @@ export class JsGen {
     const hook = this.methods.get(s.name)?.get("drop");
     const h = hook !== undefined ? `(self) => ${hook.js}(self)` : "null";
     this.emit(`rt.defineType(${JSON.stringify(s.name)}, { fields: ${JSON.stringify(fields)}, hook: ${h} });`);
+  }
+
+  /** 错误类型登记：变体文案与记录字段名（合成方法与 parent 链的元数据，core/04 §2.3–2.4） */
+  private emitError(d: ErrorDecl): void {
+    const vs = d.variants
+      .map(
+        (v) =>
+          `${JSON.stringify(v.name)}: { msg: ${v.message === null ? "null" : JSON.stringify(unquote(v.message))}, ` +
+          `rec: ${v.recordPayload === null ? "null" : JSON.stringify(v.recordPayload.map((f) => f.name))} }`,
+      )
+      .join(", ");
+    this.emit(`rt.defineError(${JSON.stringify(d.name)}, { ${vs} });`);
   }
 
   private emitImpl(d: ImplDecl): void {
@@ -1267,14 +1280,15 @@ export class JsGen {
     if (e.init.kind !== "FieldInits") throw new Unsupported("结构体须字段初始化", e.span);
     const fields = decl.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
     // 构造事务（core/02 §3.2 第 3 条）：初始化式全部求值后才建对象；
-    // 默认值在书写的初始化式之后求值（R0 G8 的简化，日志登记）
+    // 默认值在省略字段的声明位置求值（R0 G8 收口）：按字段声明序取书写初始化式或默认值
     const vals = new Map<string, string>();
-    for (const f of e.init.items) {
-      const fd = fields.find((x) => x.name === f.name);
-      vals.set(f.name, this.held(this.coerce(this.fieldValue(f.name, f.value, f.span), fd?.type ?? null, f.span), f.span));
-    }
+    const byName = new Map(e.init.items.map((f) => [f.name, f]));
     for (const fd of fields) {
-      if (vals.has(fd.name)) continue;
+      const f = byName.get(fd.name);
+      if (f !== undefined) {
+        vals.set(fd.name, this.held(this.coerce(this.fieldValue(fd.name, f.value, f.span), fd.type, f.span), f.span));
+        continue;
+      }
       if (fd.default === null) throw new Unsupported(`构造不完整：缺字段 ${fd.name}`, e.span);
       vals.set(fd.name, this.held(this.coerce(this.gv(fd.default), fd.type, fd.span), fd.span));
     }

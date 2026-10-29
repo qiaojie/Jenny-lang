@@ -237,6 +237,13 @@ export interface TypeDesc {
   readonly hook: ((self: Value) => void) | null;
 }
 
+/** 错误变体描述：声明文案与记录字段名（合成方法与 parent 链的元数据，core/04 §2.3–2.4） */
+export interface ErrorVariantDesc {
+  readonly msg: string | null;
+  readonly rec: readonly string[] | null;
+}
+export type ErrorDesc = Readonly<Record<string, ErrorVariantDesc>>;
+
 // ---------------------------------------------------------------------------
 // 整数（core/01 §1.3；R0 §8）
 // ---------------------------------------------------------------------------
@@ -294,6 +301,12 @@ export class Runtime {
 
   defineType(name: string, desc: TypeDesc): void {
     this.types.set(name, desc);
+  }
+
+  private readonly errors = new Map<string, ErrorDesc>();
+
+  defineError(name: string, desc: ErrorDesc): void {
+    this.errors.set(name, desc);
   }
 
   tick(): void {
@@ -1103,7 +1116,8 @@ export class Runtime {
     const v0 = this.val(recv, site);
     const base = this.deref(v0, site);
     const tn = base !== null && typeof base === "object" && "k" in base && (base.k === "rec" || base.k === "enum") ? base.t : null;
-    const m = tn !== null ? this.methods.get(tn)?.get(name) : undefined;
+    // format() 不可覆写（core/04 §2 第 3 条）：错误类型上跳过用户方法表直接进内建分派
+    const m = tn !== null && !(name === "format" && this.errors.has(tn)) ? this.methods.get(tn)?.get(name) : undefined;
     if (m !== undefined) {
       // heap T 接收者自动脱壳一层：位置改指堆块内容
       const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;
@@ -1188,7 +1202,61 @@ export class Runtime {
       if (typeof base === "number" || typeof base === "boolean") return this.string(String(base), site);
       if (isChar(base)) return this.string(base.c, site);
     }
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "enum" && this.errors.has(base.t)) {
+      switch (name) {
+        case "message": // impl 覆写在用户方法表先行命中；到这里即声明文案 / 兜底（core/04 §2 第 3 条）
+        case "declared_message":
+          return this.litStr(this.declaredText(base));
+        case "format": {
+          // 不可覆写：从外到内逐层 message() 以 ": " 连接（§2.4 第 4 条）
+          const parts: string[] = [];
+          let cur: Value = base;
+          while (cur !== null && typeof cur === "object" && "k" in cur && cur.k === "enum" && this.errors.has(cur.t)) {
+            parts.push(this.text(this.call(cur, "message", [], site), site));
+            cur = this.errorParent(cur);
+          }
+          return this.string(parts.join(": "), site);
+        }
+        case "into_parent": {
+          // 拆链唯一通道（§2.4 第 3 条）：消费外层错误，移出节点内 parent；无 parent 得 null
+          const outer = this.deref(this.take(recv, site), site);
+          if (outer === null || typeof outer !== "object" || !("k" in outer) || outer.k !== "enum") {
+            throw new TypeConfusion(`jrt：into_parent 期望错误值，得到 ${describe(outer)} @${site}`);
+          }
+          return this.errorParent(outer);
+        }
+        case "variant_name":
+          return { k: "view", sb: { res: null, text: base.v }, buf: null, cells: [], lo: 0, hi: base.v.length };
+        case "error_code":
+          return this.int(errorCode64(base.t, base.v), "i64");
+        case "to_any_error": // E -> AnyError 零指令向上转型：同构布局，值不变（§2.1 第 2 条）
+          return base;
+      }
+    }
     throw new TypeConfusion(`jrt：未定义的方法 ${describe(base)}.${name} @${site}`);
+  }
+
+  /** 变体元数据：未登记的类型返回 null（enum 不享错误合成方法） */
+  private errorMeta(e: EnumV): ErrorVariantDesc | null {
+    return this.errors.get(e.t)?.[e.v] ?? null;
+  }
+
+  /** 本层文案：声明文案，缺省为类型限定变体名（core/04 §2 第 3 条兜底） */
+  private declaredText(e: EnumV): string {
+    return this.errorMeta(e)?.msg ?? `${e.t}.${e.v}`;
+  }
+
+  /** parent 字段值：记录载荷中名为 parent 的位置项；无 parent 得 null（链尾） */
+  private errorParent(e: EnumV): Value {
+    const rec = this.errorMeta(e)?.rec;
+    if (rec === null || rec === undefined) return null;
+    const i = rec.indexOf("parent");
+    return i >= 0 ? (e.p[i] ?? null) : null;
+  }
+
+  /** 字面量态 String：静态区缓冲，不分配（core/04 §2 第 3 条“不分配”） */
+  private litStr(text: string): StrV {
+    return { k: "str", sb: { res: null, text } };
   }
 
   // =========================================================================
@@ -1440,4 +1508,21 @@ function describe(v: Value): string {
   if (v === null) return "null";
   if (typeof v !== "object") return typeof v;
   return "k" in v ? v.k : "object";
+}
+
+/**
+ * 错误码（core/04 §2 第 2 条形态）：fnv1a32(类型名) << 32 | fnv1a32(变体名)，i64 二补数。
+ * 参考执行按登记名哈希；pkg.mod 限定名属 C ABI 层（abi_strings.json），此处不建模。
+ */
+function fnv1a32(s: string): bigint {
+  let h = 0x811c9dc5;
+  for (const c of new TextEncoder().encode(s)) {
+    h ^= c;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return BigInt(h);
+}
+
+function errorCode64(t: string, v: string): bigint {
+  return BigInt.asIntN(64, (fnv1a32(t) << 32n) | fnv1a32(v));
 }
