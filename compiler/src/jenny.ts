@@ -171,12 +171,20 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
   const paired: MappedDiag[] = [];
 
   if (runSema) {
-    const localBlueprints = pairOk && file.endsWith(".jn") && jniSide !== null
+    const jniBlueprintAsts = jniSide !== null
       ? jniSide.segs.filter((s) => isBlueprintFence(s.segment.fenceKind)).map((s) => s.ast)
       : [];
+    const localBlueprints = file.endsWith(".jn")
+      ? (pairOk ? jniBlueprintAsts : [])
+      : jniBlueprintAsts;
     for (const seg of current.segs) {
       if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
-      for (const s of checkModule(seg.ast, localBlueprints)) {
+      const fileStem = file.replace(/.*\//, "").replace(/\.(jn|jni)$/, "");
+      // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域
+      const segBlueprints = file.endsWith(".jni")
+        ? localBlueprints.filter((b) => b !== seg.ast)
+        : localBlueprints;
+      for (const s of checkModule(seg.ast, segBlueprints, fileStem)) {
         seg.diagnostics.push({
           message: `[${s.code}] ${s.message}`,
           span: s.span,

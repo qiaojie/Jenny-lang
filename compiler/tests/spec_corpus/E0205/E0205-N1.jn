@@ -6,5 +6,5 @@
 
 fn bad() -> fn(i64) -> i64 {
   val n: i64 = 1
-  return fn[n](x: i64) -> i64 { x + n }
+  return fn[n](x: i64) -> i64 { return x + n }
 }

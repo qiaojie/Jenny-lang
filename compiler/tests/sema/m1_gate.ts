@@ -409,7 +409,7 @@ test("seed_10 配对后 jenny check 零诊断", () => {
     }
     for (const seg of jniSegs) {
       if (!seg.runSema || seg.ast === null) continue;
-      codes.push(...checkModule(seg.ast).map((d) => d.code));
+      codes.push(...checkModule(seg.ast, decls.filter((d) => d !== seg.ast)).map((d) => d.code));
     }
     codes.push(...checkMissingImpls(decls, impls).map((d) => d.code));
     if (codes.length > 0) failures.push(`${stem} ${codes.join(",")}`);

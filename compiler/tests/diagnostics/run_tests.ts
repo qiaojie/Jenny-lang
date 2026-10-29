@@ -42,8 +42,8 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：102 码（退役 3），15 别名，21 故障名（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
-  assert.equal(reg.diagnostics.length, 102);
+test("统计：103 码（退役 3），15 别名，21 故障名（S1.1：E0336 登记）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
+  assert.equal(reg.diagnostics.length, 103);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
   assert.equal(reg.aliases.length, 15);
   assert.equal(reg.panics.length, 21);
@@ -70,17 +70,17 @@ test("故障名级别（core/04 §7）：现行名均有级别，退役名为 �
 
 test("生成物与注册表一致，且可被编译器导入", () => {
   assert.equal(readFileSync(join(root, "compiler/src/diagnostics/registry.gen.ts"), "utf8"), generateRegistryTs(reg));
-  assert.equal(DIAGNOSTICS.length, 102);
+  assert.equal(DIAGNOSTICS.length, 103);
   assert.equal(VARIANT_NAMES.E0105_JN_PARSE_ERROR, "E0105");
 });
 
-test("编译器全部全名已登记（现有 37 个名字全覆盖，S4 增 E0110 / E0111 / E0223 / E0316–E0318，1C 增 E0112，C3.2 增 E0203 / E0205 / E0207，C3.3 增 E0202，C3.5 增 E0212 / E0216 / E0219–E0221 / E0225 / E0226 / W0202）", () => {
+test("编译器全部全名已登记（现有 52 个名字全覆盖，S4 增 E0110 / E0111 / E0223 / E0316–E0318，1C 增 E0112，C3.2 增 E0203 / E0205 / E0207，C3.3 增 E0202，C3.5 增 E0212 / E0216 / E0219–E0221 / E0225 / E0226 / W0202，S1.1 增 E0217 / E0218 / E0304–E0307 / E0311–E0315 / E0319 / E0320 / E0336 / E0501）", () => {
   const files = loadCompilerSources(root);
   assert.ok(files.every((f) => !f.path.includes("\\")), "相对路径一律正斜杠（Windows 下生成物曾因反斜杠未被排除）");
   assert.ok(!files.some((f) => f.path === REGISTRY_GEN_REL), "生成物不参与扫描");
   assert.deepEqual(scanCompilerSources(files, reg), []);
   const used = new Set(files.flatMap((f) => [...f.text.matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)].map((m) => m[1])));
-  assert.equal(used.size, 37);
+  assert.equal(used.size, 52);
 });
 
 test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录）", () => {

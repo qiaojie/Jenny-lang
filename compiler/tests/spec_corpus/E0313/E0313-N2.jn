@@ -1,7 +1,7 @@
 // case: E0313-N2
 // spec: core/01 §1.1 第 4 条
 // expect: E0313
-// mode: gap
+// mode: run
 // milestone: M3
 
 fn bad() {

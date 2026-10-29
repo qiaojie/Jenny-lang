@@ -26,7 +26,7 @@ impl RingBuffer {
     }
 
     pub fn pop(mut self) -> i32 ! RingError {
-        val item = self.data[self.head]
+        val item: i32 = self.data[self.head]
         self.head = (self.head + 1) % self.capacity
         self.len -= 1
         return item

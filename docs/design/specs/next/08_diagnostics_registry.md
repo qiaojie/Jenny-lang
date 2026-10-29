@@ -90,7 +90,7 @@
 | `E0316` | `E0316_NAME_SHADOWS_OUTER_NAME` | E | 现行 | surface/02 §7 第 3 条 | 内层名字与可见的外层名字同名（已实现） |
 | `E0317` | `E0317_DUPLICATE_NAME` | E | 现行 | surface/02 §7 第 3 条 | 同一作用域内模块 / 类型 / 值声明同名（已实现模块级） |
 | `E0318` | `E0318_GENERIC_ARGS_ON_MODULE` | E | 现行 | surface/02 §7 第 5 条 | 泛型实参附着在模块路径段（已实现首段） |
-| `E0319` | `E0319_PATTERN_SHAPE_MISMATCH` | E | 现行 | next/00 §5.1 | 位置模式套具名字段变体、字段模式套元组变体、位置模式个数不符（2026-10-25，规范已落地，编译器待补） |
+| `E0319` | `E0319_PATTERN_SHAPE_MISMATCH` | E | 现行 | next/00 §5.1、§5.2 | 位置模式套具名字段变体、字段模式套元组变体、位置模式个数不符；`match` 缺分支未穷尽（2026-10-25，规范已落地；2026-10-30 S1.1 补穷尽语义） |
 | `E0320` | `E0320_REFUTABLE_PATTERN_IN_VAL` | E | 现行 | next/00 §2.1 | `val` 中使用可反驳模式（2026-10-25，规范已落地，编译器待补） |
 | `E0321` | `E0321_BRAND_MISMATCH` | E | vnext | next/04 §4.3、§4.6 | 品牌名义不相等的赋值 / 实参 / 返回（虚假品牌；2026-10-25） |
 | `E0322` | `E0322_ARENA_REF_OUTLIVES_DOMAIN` | E | vnext | next/04 §4.7 | 返回或外存的 `arena T` 所属域由当前函数局部拥有、在出口必然销毁（2026-10-25） |
@@ -107,6 +107,7 @@
 | `E0333` | `E0333_BRAND_HOST_ARENA_FIELD_WRITE` | E | vnext | next/04 §0.1 第 22 条 | 品牌宿主的 `BumpArena<'a>` 字段被置空、单独销毁或单独覆写（写一次三件套；2026-10-26 全量推演 C-29） |
 | `E0334` | `E0334_BRAND_HOST_PARTIAL_DESTRUCTURE` | E | vnext | next/04 §0.1 第 24 条 | 部分解构品牌宿主（只能整体 `own` 移交；2026-10-26 全量推演 C-29） |
 | `E0335` | `E0335_TREE_ONLY_IN_NON_TREE_STORAGE` | E | vnext | next/05 §5.3；next/02 §3、§7.1；next/01 §4.3 | `TreeOnly` 值（guard、冷 `Fiber` 及含它们的类型）进入非树宿主（core/00 A12 受限宿主表：句柄载荷、`gc` 对象、`shared` 载荷、`@tls static`、`LocalChannel`、完成信源对），或被擦除为 `heap dyn` / `gc dyn` / `heap fn` / `gc fn`；`@safe` 不豁免（M-K4-03、M-K5-03；2026-10-28 B6c 改名，原名入 §3 退役名） |
+| `E0336` | `E0336_MISSING_EXPLICIT_RETURN` | E | 现行 | next/00 §2.2 | 非 `void` 具名函数与多行闭包存在未显式 `return expr` 的控制流出口（R6-F1；2026-10-30 S1.1） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |

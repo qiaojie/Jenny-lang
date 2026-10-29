@@ -5,7 +5,7 @@ pub fn select_fastest_replica(
     secondary_latency_ms: i64,
     timeout_ms: i64
 ) -> RaceOutcome ! AggError {
-    val best_lat = if primary_latency_ms <= secondary_latency_ms { primary_latency_ms } else { secondary_latency_ms }
+    val best_lat: i64 = if primary_latency_ms <= secondary_latency_ms { primary_latency_ms } else { secondary_latency_ms }
     val best_id: i32 = if primary_latency_ms <= secondary_latency_ms { 1 } else { 2 }
     guard best_lat <= timeout_ms else {
         raise AggError.AllReplicasTimedOut

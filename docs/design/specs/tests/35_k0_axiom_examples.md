@@ -64,7 +64,7 @@ fn bad(own p: heap Node) {
 struct Node { v: i64 }
 fn use(p: heap Node) {}
 fn bad(p: heap Node) {
-  val q = p
+  val q: heap Node = p
   use(p)
 }
 ```
@@ -106,7 +106,7 @@ fn grow(own s: String) -> String {
   return s
 }
 fn good(own s: String) {
-  var t = own s
+  var t: String = own s
   t = grow(own t)
 }
 ```
@@ -122,7 +122,7 @@ impl Buf {
   }
 }
 fn bad(own b: Buf) {
-  val p = own b.ptr
+  val p: heap u8 = own b.ptr
 }
 ```
 

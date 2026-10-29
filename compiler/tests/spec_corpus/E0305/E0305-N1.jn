@@ -1,7 +1,7 @@
 // case: E0305-N1
 // spec: next/00 §1.7.1 第 3 条
 // expect: E0305
-// mode: gap
+// mode: run
 // milestone: M3
 
 struct Node { v: i64 }

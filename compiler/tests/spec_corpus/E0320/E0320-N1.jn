@@ -1,7 +1,7 @@
 // case: E0320-N1
 // spec: next/00 §2.1
 // expect: E0320
-// mode: gap
+// mode: run
 // milestone: M3
 
 fn bad(m: i64?) {

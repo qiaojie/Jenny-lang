@@ -449,7 +449,7 @@ fn f(own v: Vec<i64>) {
   v.push(own 1)
 }
 fn g() {
-  var s = String.from_str("a")
+  var s: String = String.from_str("a")
   s.push_str("b")
 }
 `).ast,
@@ -458,7 +458,7 @@ fn g() {
   const bad = checkModuleReport(
     parseSrc(`
 fn g() {
-  val s = String.from_str("a")
+  val s: String = String.from_str("a")
   s.push_str("b")
 }
 `).ast,
@@ -488,8 +488,8 @@ test("T18 unknownSites：推不出的调用与未知类型计数，不报诊断"
   const r = checkModuleReport(
     parseSrc(`
 fn f(x: UnknownT) {
-  val y = mystery_call()
-  val z = unknown_fn(x)
+  match mystery_call() { y -> { } }
+  match unknown_fn(x) { z -> { } }
 }
 `).ast,
   );
@@ -528,7 +528,7 @@ fn f() {
 test("T20 opaque 路径保留：String.from_str 关联函数定型", () => {
   const m = modelOf(`
 fn f() {
-  val s = String.from_str("a")
+  val s: String = String.from_str("a")
   val n = s.len()
 }
 `);

@@ -9,5 +9,5 @@ fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
 }
 fn good() -> i64 {
   val n: i64 = 1
-  return apply(fn[n](x: i64) -> i64 { x + n }, 2)
+  return apply(fn[n](x: i64) -> i64 { return x + n }, 2)
 }

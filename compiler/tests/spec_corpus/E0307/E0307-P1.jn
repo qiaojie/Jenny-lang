@@ -1,7 +1,7 @@
 // case: E0307-P1
 // spec: next/00 §3.3
 // expect: -
-// mode: gap
+// mode: run
 // milestone: M5
 // vnext: true
 

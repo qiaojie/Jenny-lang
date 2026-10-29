@@ -12,6 +12,7 @@ import { resolveModule } from "../resolve/resolver.ts";
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
+import { checkDeclRules } from "../verify/decl_check.ts";
 
 export type { SemaDiagnostic };
 export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkTypeWellformed, isWarningCode };
@@ -29,11 +30,19 @@ export interface CheckReport {
   readonly flowImpls: ReadonlyMap<string, FlowImpl>;
 }
 
-export function checkModule(file: ModuleFile, blueprints: readonly ModuleFile[] = []): SemaDiagnostic[] {
-  return checkModuleReport(file, blueprints).diagnostics;
+export function checkModule(
+  file: ModuleFile,
+  blueprints: readonly ModuleFile[] = [],
+  fileStem: string | null = null,
+): SemaDiagnostic[] {
+  return checkModuleReport(file, blueprints, fileStem).diagnostics;
 }
 
-export function checkModuleReport(file: ModuleFile, blueprints: readonly ModuleFile[] = []): CheckReport {
+export function checkModuleReport(
+  file: ModuleFile,
+  blueprints: readonly ModuleFile[] = [],
+  fileStem: string | null = null,
+): CheckReport {
   const resolved = resolveModule(file, blueprints);
   const ownership = checkOwnership(desugarModule(file, resolved.opaque));
   return {
@@ -42,6 +51,7 @@ export function checkModuleReport(file: ModuleFile, blueprints: readonly ModuleF
       ...ownership.diagnostics,
       ...checkForbiddenTypes(file),
       ...checkTypeWellformed(file),
+      ...checkDeclRules(file, blueprints, fileStem),
       ...checkMissingEnsures(file, blueprints),
     ],
     unknownSites: ownership.unknownSites,

@@ -38,24 +38,22 @@ impl NormalizerState {
 ```jenny_test
 
 test "EX-B07-01: PCM sample gain amplification and hard-clipping protection" {
-    var norm = NormalizerState.new(48000)?
-    val s1 = norm.normalize_sample(10000, 2, 1)?
+    var norm: NormalizerState = NormalizerState.new(48000)?
+    val s1: i64 = norm.normalize_sample(10000, 2, 1)?
     assert(s1 == 20000)
     assert(norm.processed_samples == 1)
     assert(norm.clipped_samples == 0)
 
-    val s2 = norm.normalize_sample(20000, 2, 1)?
+    val s2: i64 = norm.normalize_sample(20000, 2, 1)?
     assert(s2 == 32767)
     assert(norm.processed_samples == 2)
     assert(norm.clipped_samples == 1)
 }
 
 test "EX-B07-02: reject invalid sample rate and zero gain denominator" {
-    val bad_sr = NormalizerState.new(0)
-    assert(bad_sr is err(AudioError.InvalidSampleRate))
+        assert(NormalizerState.new(0) is err(AudioError.InvalidSampleRate))
 
-    var norm = NormalizerState.new(44100)?
-    val bad_gain = norm.normalize_sample(1000, 2, 0)
-    assert(bad_gain is err(AudioError.InvalidGain))
+    var norm: NormalizerState = NormalizerState.new(44100)?
+        assert(norm.normalize_sample(1000, 2, 0) is err(AudioError.InvalidGain))
 }
 ```

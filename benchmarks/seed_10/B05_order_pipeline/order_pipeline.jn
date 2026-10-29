@@ -14,15 +14,15 @@ pub fn settle_order(
     unit_cents: i64,
     discount_cents: i64
 ) -> OrderReceipt ! (OrderBizError | AnyError) {
-    val available = query_stock(sku_id)?
+    val available: i32 = query_stock(sku_id)?
     guard quantity <= available else {
         raise OrderBizError.OutOfStock
     }
-    val gross = quantity * unit_cents
+    val gross: i64 = quantity * unit_cents
     guard discount_cents <= gross else {
         raise OrderBizError.CouponExceedsGross
     }
-    val final_amt = gross - discount_cents
+    val final_amt: i64 = gross - discount_cents
     return OrderReceipt {
         order_id: order_id,
         gross_cents: gross,
@@ -32,6 +32,6 @@ pub fn settle_order(
 }
 
 pub fn checkout_endpoint(order_id: i64, sku_id: i32, quantity: i32) -> i64! {
-    val receipt = settle_order(order_id, sku_id, quantity, 2000, 200)?
+    val receipt: OrderReceipt = settle_order(order_id, sku_id, quantity, 2000, 200)?
     return receipt.final_cents
 }

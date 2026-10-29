@@ -2,7 +2,7 @@ module lru_ttl_cache
 
 impl CacheSlot {
     pub fn new(key: i64, value: i64, now_ms: i64, ttl_ms: i64) -> CacheSlot ! CacheError {
-        val exp = now_ms + ttl_ms
+        val exp: i64 = now_ms + ttl_ms
         return CacheSlot {
             key: key,
             value: value,

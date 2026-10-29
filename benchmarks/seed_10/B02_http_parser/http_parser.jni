@@ -54,7 +54,7 @@ pub fn is_post_with_body(req: HttpRequest) -> bool
 ```jenny_test
 
 test "EX-B02-01: valid zero-copy HTTP/1.1 request parsing" {
-    val req = parse_request("POST", "/api/v1/spin", 1, 128)?
+    val req: HttpRequest = parse_request("POST", "/api/v1/spin", 1, 128)?
     assert(req.method == "POST")
     assert(req.path == "/api/v1/spin")
     assert(req.version == "HTTP/1.1")
@@ -64,16 +64,12 @@ test "EX-B02-01: valid zero-copy HTTP/1.1 request parsing" {
 }
 
 test "EX-B02-02: reject invalid HTTP requests via contracts and guards" {
-    val err_empty = parse_request("", "/index.html", 1, 0)
-    assert(err_empty is err(ParseError.EmptyInput))
+        assert(parse_request("", "/index.html", 1, 0) is err(ParseError.EmptyInput))
 
-    val err_path = parse_request("GET", "", 1, 0)
-    assert(err_path is err(ParseError.MissingPath))
+        assert(parse_request("GET", "", 1, 0) is err(ParseError.MissingPath))
 
-    val err_ver = parse_request("GET", "/health", 9, 0)
-    assert(err_ver is err(ParseError.InvalidVersion))
+        assert(parse_request("GET", "/health", 9, 0) is err(ParseError.InvalidVersion))
 
-    val err_len = parse_request("POST", "/upload", 1, -5)
-    assert(err_len is err(ParseError.NegativeLength))
+        assert(parse_request("POST", "/upload", 1, -5) is err(ParseError.NegativeLength))
 }
 ```

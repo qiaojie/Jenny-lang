@@ -1,12 +1,11 @@
 // case: E0319-P2
 // spec: next/00 §5.1；附录 A Pattern；core/04 §2.4 第 2 条示例
 // expect: -
-// mode: known
+// mode: run
 // milestone: M3
-// known: 附录 A 的 Pattern 允许字段模式，core/04 §2.4 示例在 if is 中使用；现行解析器在条件位置把 { 当作块起始，报 E0105
 
 pub error ParseError {
-  At { line: i64, col: i64 }
+  At { line: i32, col: i32 }
 }
 fn good(e: ParseError) {
   if e is ParseError.At { line, col } {}

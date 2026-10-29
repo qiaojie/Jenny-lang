@@ -18,7 +18,7 @@ impl LogAggregator {
         self.warn_count += warn_inc
         self.error_count += err_inc
         self.total_latency_ms += latency_ms
-        val next_max = if latency_ms > self.max_latency_ms { latency_ms } else { self.max_latency_ms }
+        val next_max: i64 = if latency_ms > self.max_latency_ms { latency_ms } else { self.max_latency_ms }
         self.max_latency_ms = next_max
     }
 

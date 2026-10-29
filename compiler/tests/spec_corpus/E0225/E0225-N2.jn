@@ -5,5 +5,5 @@
 // milestone: M2
 
 fn bad(s: str) {
-  val f = fn[copy s](x: i64) -> i64 { x }
+  val f = fn[copy s](x: i64) -> i64 { return x }
 }

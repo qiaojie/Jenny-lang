@@ -1,7 +1,7 @@
 // case: E0217-N2
 // spec: core/04 §2.3
 // expect: E0217
-// mode: gap
+// mode: run
 // milestone: M3
 
 pub error BagError {

@@ -46,7 +46,7 @@ impl LogAggregator {
 ```jenny_test
 
 test "EX-B06-01: streaming log ingestion and peak latency tracking" {
-    var agg = LogAggregator.new()
+    var agg: LogAggregator = LogAggregator.new()
     agg.ingest(1, 25)?
     agg.ingest(2, 120)?
     agg.ingest(3, 85)?
@@ -59,11 +59,9 @@ test "EX-B06-01: streaming log ingestion and peak latency tracking" {
 }
 
 test "EX-B06-02: reject invalid log level or negative latency" {
-    var agg = LogAggregator.new()
-    val err_lvl = agg.ingest(9, 10)
-    assert(err_lvl is err(LogError.InvalidLevel))
+    var agg: LogAggregator = LogAggregator.new()
+        assert(agg.ingest(9, 10) is err(LogError.InvalidLevel))
 
-    val err_lat = agg.ingest(1, -5)
-    assert(err_lat is err(LogError.NegativeLatency))
+        assert(agg.ingest(1, -5) is err(LogError.NegativeLatency))
 }
 ```

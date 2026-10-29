@@ -88,7 +88,7 @@ test("正例：String 赋值是 retain，源仍可用", () => {
     check(`
 fn use(s: String) {}
 fn good(s: String) {
-  val t = s
+  val t: String = s
   use(t)
   use(s)
 }
@@ -102,7 +102,7 @@ test("正例：平凡 i64 可以复制", () => {
     check(`
 fn use(x: i64) {}
 fn good(x: i64) {
-  val y = x
+  val y: i64 = x
   use(y)
   use(x)
 }
@@ -146,7 +146,7 @@ test("正例：mut 形参可以改字段和本地 var", () => {
 struct S { n: i64 }
 fn good(mut s: S) {
   s.n = 1
-  var x = 0
+  var x: i64 = 0
   x = 1
 }
 `),
@@ -185,7 +185,7 @@ test("反例：UniqueMove 的 val y = x 报 E0211，且不标 Moved", () => {
 struct Node { v: i64 }
 fn use(p: heap Node) {}
 fn bad(p: heap Node) {
-  val q = p
+  val q: heap Node = p
   use(p)
 }
 `),
@@ -266,7 +266,7 @@ test("反例：只读形参、val、只读 self 字段不能赋值", () => {
     check(`
 struct S { n: i64 }
 fn bad(x: i64) {
-  val y = 1
+  val y: i64 = 1
   x = 2
   y = 3
 }
@@ -323,7 +323,7 @@ impl Buf {
   }
 }
 fn bad(own b: Buf) {
-  val p = own b.ptr
+  val p: raw u8 = own b.ptr
 }
 `),
     [E0214],
@@ -338,7 +338,7 @@ impl Buf {
   fn drop(own self) {}
 }
 fn bad(own b: Buf) {
-  val dup = b
+  val dup: Buf = b
 }
 `),
     [E0211],
@@ -657,7 +657,7 @@ test("f(own x) 的 own 记在 CallArg.mode 上，val y = own x 才是 OwnExpr", 
 fn take(own p: heap i64) {}
 fn f(own p: heap i64) {
   take(own p)
-  val y = own p
+  val y: heap i64 = own p
 }
 `);
   assert.equal(diagnostics.length, 0);
@@ -678,7 +678,7 @@ test("调用点三态与 own 表达式可以往返打印", () => {
 fn take(own p: heap i64) {}
 fn f(own p: heap i64) {
   take(own p)
-  val y = own x
+  val y: heap i64 = own x
 }
 `;
   const first = parseSrc(src);
@@ -741,7 +741,7 @@ struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
 fn good(own p: heap Node) {
-  val f = fn[p]() {
+  val f: fn() -> void = fn[p]() {
     take(own p)
   }
   use(p)
@@ -789,7 +789,7 @@ test("M1 ?? return 的失败边消费不外溢，成功边一切照旧", () => {
 struct Node { v: i64 }
 fn use(p: heap Node) {}
 fn good(own p: heap Node, x: heap? Node) {
-  val v = x ?? return p
+  val v: heap Node = x ?? return p
   use(p)
 }
 `),
@@ -813,7 +813,7 @@ struct Node { v: i64 }
 fn use(p: heap Node) {}
 fn good(own p: heap Node, x: heap? Node) {
   while flag {
-    val v = x ?? break
+    val v: heap Node = x ?? break
     use(p)
   }
 }
@@ -915,7 +915,7 @@ fn make() -> heap Node { return null }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
 fn bad() {
-  val p = make()
+  val p: heap Node = make()
   take(own p)
   use(p)
 }
@@ -931,7 +931,7 @@ impl Node {
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
 fn bad(own p: heap Node) {
-  val q = p.next()
+  val q: heap Node = p.next()
   take(own q)
   use(q)
 }
@@ -943,7 +943,7 @@ fn bad(own p: heap Node) {
 struct Node { v: i64 }
 fn use(p: heap Node) {}
 fn good() {
-  val p = mystery()
+  val p: heap Node = mystery()
   take2(own p)
   use(p)
 }
@@ -1054,7 +1054,7 @@ test("M7 enum / error 负载参与归类：UniqueMove 负载禁复制，平凡�
 struct Node { v: i64 }
 enum Wrap { Box(heap Node), Empty }
 fn bad(own w: Wrap) {
-  val w2 = w
+  val w2: Wrap = w
 }
 `),
     [E0211],
@@ -1064,7 +1064,7 @@ fn bad(own w: Wrap) {
 enum E { A(i64), B }
 fn use_e(e: E) {}
 fn good(own e: E) {
-  val e2 = e
+  val e2: E = e
   use_e(e)
   use_e(e2)
 }
@@ -1076,7 +1076,7 @@ fn good(own e: E) {
 enum A { Bx(B) }
 struct B { a: A }
 fn good(own x: A) {
-  val y = x
+  val y: A = x
 }
 `),
     [],

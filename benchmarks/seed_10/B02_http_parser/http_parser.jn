@@ -12,8 +12,8 @@ pub fn parse_request(
     guard version_minor == 0 || version_minor == 1 else {
         raise ParseError.InvalidVersion
     }
-    val ver_str = if version_minor == 1 { "HTTP/1.1" } else { "HTTP/1.0" }
-    val ka = version_minor == 1
+    val ver_str: str = if version_minor == 1 { "HTTP/1.1" } else { "HTTP/1.0" }
+    val ka: bool = version_minor == 1
     return HttpRequest {
         method: raw_method,
         path: raw_path,

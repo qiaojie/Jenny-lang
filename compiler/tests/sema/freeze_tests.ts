@@ -48,7 +48,7 @@ fn push_and_get(mut v: Vec<Item>) -> i64 { return 0 }
 test("T1 视图与源同作用域出口零诊断", () => {
   clean(`fn ok() {
   val s: String = String.from_str("hi")
-  val v = s.as_str()
+  val v: str = s.as_str()
   print(v)
 }`);
 });
@@ -58,7 +58,7 @@ test("T2 内层块视图结束后写源合法", () => {
   clean(`fn ok() {
   var s: String = String.from_str("hi")
   if true {
-    val v = s.as_str()
+    val v: str = s.as_str()
     print(v)
   }
   s = String.from_str("bye")
@@ -69,8 +69,8 @@ test("T2 内层块视图结束后写源合法", () => {
 test("T3 冻结期只读源合法", () => {
   clean(`fn ok() {
   val s: String = String.from_str("hi")
-  val v = s.as_str()
-  val n = s.len()
+  val v: str = s.as_str()
+  val n: i64 = s.len()
   print(v)
   print(n)
 }`);
@@ -82,7 +82,7 @@ test("T3 冻结期只读源合法", () => {
 test("T4 视图活跃期 mut 调用源 → E0202", () => {
   expect(`fn bad() {
   var s: String = String.from_str("hi")
-  val v = s.as_str()
+  val v: str = s.as_str()
   s.push_str("x")
 }`, ["E0202_VIEW_INVALIDATION"]);
 });
@@ -91,7 +91,7 @@ test("T4 视图活跃期 mut 调用源 → E0202", () => {
 test("T5 视图活跃期重赋值源 → E0202", () => {
   expect(`fn bad() {
   var s: String = String.from_str("hi")
-  val v = s.as_str()
+  val v: str = s.as_str()
   s = String.from_str("x")
 }`, ["E0202_VIEW_INVALIDATION"]);
 });
@@ -101,7 +101,7 @@ test("T6 视图活跃期 own 源 → E0202", () => {
   expect(`fn take(own s: String) {}
 fn bad() {
   val s: String = String.from_str("hi")
-  val v = s.as_str()
+  val v: str = s.as_str()
   take(own s)
 }`, ["E0202_VIEW_INVALIDATION"]);
 });
@@ -110,7 +110,7 @@ fn bad() {
 test("T7 视图活跃期 drop 源 → E0202", () => {
   expect(`fn bad() {
   var s: String = String.from_str("hi")
-  val v = s.as_str()
+  val v: str = s.as_str()
   drop s
 }`, ["E0202_VIEW_INVALIDATION"]);
 });
@@ -120,7 +120,7 @@ test("T8 视图活跃期 mut 实参传源 → E0202", () => {
   expect(`fn touch(mut s: String) {}
 fn bad() {
   var s: String = String.from_str("hi")
-  val v = s.as_str()
+  val v: str = s.as_str()
   touch(mut s)
 }`, ["E0202_VIEW_INVALIDATION"]);
 });

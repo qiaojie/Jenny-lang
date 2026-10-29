@@ -1,9 +1,8 @@
 // case: E0501-N1
 // spec: surface/02 §4
 // expect: E0501
-// mode: known
+// mode: run
 // milestone: M4
-// known: 规范以 E0501 拒绝通配符导入，文法未收录此形态，现行解析器只报笼统的 E0105；应像 :: 的 E0110 一样专门识别并恢复
 
 import std.io.*
 fn bad() {}

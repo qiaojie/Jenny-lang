@@ -1,7 +1,7 @@
 // case: E0218-N1
 // spec: core/04 §2.4 第 1 条
 // expect: E0218
-// mode: gap
+// mode: run
 // milestone: M3
 
 pub error OrderError {

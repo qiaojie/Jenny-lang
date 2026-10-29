@@ -1,7 +1,7 @@
 // case: E0306-P1
 // spec: core/02 §2.2.1
 // expect: -
-// mode: gap
+// mode: run
 // milestone: M3
 
 struct Node { v: i64 }

@@ -1,7 +1,7 @@
 // case: E0311-N1
 // spec: next/00 §2.1 规则一
 // expect: E0311
-// mode: gap
+// mode: run
 // milestone: M3
 
 fn make() -> i64 {

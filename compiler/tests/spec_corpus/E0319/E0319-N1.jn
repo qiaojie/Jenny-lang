@@ -1,11 +1,11 @@
 // case: E0319-N1
 // spec: next/00 §5.1 模式形状规则
 // expect: E0319
-// mode: gap
+// mode: run
 // milestone: M3
 
 pub error ParseError {
-  At { line: i64, col: i64 }
+  At { line: i32, col: i32 }
 }
 fn bad(e: ParseError) {
   match e {

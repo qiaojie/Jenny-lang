@@ -200,7 +200,7 @@ test("T10 闭包体内层绑定遮蔽外层名不报", () => {
   val n: i64 = 1
   val f = fn(x: i64) -> i64 {
     val n: i64 = x
-    n + 1
+    return n + 1
   }
 }`);
 });

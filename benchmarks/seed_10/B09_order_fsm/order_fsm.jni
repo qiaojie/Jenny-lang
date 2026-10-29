@@ -61,7 +61,7 @@ impl OrderStateMachine {
 ```jenny_test
 
 test "EX-B09-01: valid lifecycle Created -> Paid -> Shipped -> Delivered" {
-    var fsm = OrderStateMachine.new(9001)
+    var fsm: OrderStateMachine = OrderStateMachine.new(9001)
     assert(fsm.state == 0)
 
     fsm.pay(4500)?
@@ -79,15 +79,13 @@ test "EX-B09-01: valid lifecycle Created -> Paid -> Shipped -> Delivered" {
 }
 
 test "EX-B09-02: reject illegal backward transition and cancel after ship" {
-    var fsm = OrderStateMachine.new(9002)
-    val ship_early = fsm.ship()
-    assert(ship_early is err(FsmError.InvalidTransition))
+    var fsm: OrderStateMachine = OrderStateMachine.new(9002)
+        assert(fsm.ship() is err(FsmError.InvalidTransition))
 
     fsm.pay(3000)?
     fsm.ship()?
 
-    val cancel_late = fsm.cancel()
-    assert(cancel_late is err(FsmError.AlreadyTerminal))
+        assert(fsm.cancel() is err(FsmError.AlreadyTerminal))
     assert(fsm.state == 2)
 }
 ```

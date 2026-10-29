@@ -6,5 +6,5 @@
 
 fn good() {
   val n: i64 = 1
-  val f = fn[copy n](x: i64) -> i64 { x + n }
+  val f = fn[copy n](x: i64) -> i64 { return x + n }
 }

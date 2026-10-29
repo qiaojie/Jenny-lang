@@ -18,7 +18,7 @@ import type {
   Visibility,
 } from "../../frontend/surface_ast.ts";
 import type { SyntaxFeature } from "../feature.ts";
-import { E0110, FIX_E0110 } from "../../frontend/forbid.ts";
+import { E0110, E0501, FIX_E0110, FIX_E0501 } from "../../frontend/forbid.ts";
 import { ATTRIBUTES } from "../../attributes/registry.gen.ts";
 
 /** ModulePath = Ident {"." Ident}（S4）；`::` 报 E0110 后按 `.` 继续 */
@@ -52,6 +52,14 @@ function parseImport(p: Parser, vis: Visibility | null): TopDecl {
   const path = parseModulePath(p);
   let names: string[] | null = null;
   let end = p.spanOfLast();
+  // F4：`import a.b.*` 通配符导入——识别后报 E0501（原落 E0105 连锁）
+  if ((p.at(".") || p.at("::")) && p.peek(1).value === "*") {
+    if (p.at("::")) p.note(E0110, "路径分隔符 `::` 已删除。", FIX_E0110, p.peek().span);
+    p.next();
+    const star = p.next();
+    p.note(E0501, "禁通配符导入。", FIX_E0501, mergeSpans(star.span, star.span));
+    return { kind: "ImportDecl", isPub: vis === "pub", path, names, span: mergeSpans(kw.span, star.span) };
+  }
   if ((p.at(".") || p.at("::")) && p.peek(1).value === "{") {
     if (p.at("::")) p.note(E0110, "路径分隔符 `::` 已删除。", FIX_E0110, p.peek().span);
     p.next();

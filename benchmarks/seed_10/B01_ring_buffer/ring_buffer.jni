@@ -61,7 +61,7 @@ impl RingBuffer {
 ```jenny_test
 
 test "EX-B01-01: normal push, peek, pop and wrap-around" {
-    var rb = RingBuffer.new()
+    var rb: RingBuffer = RingBuffer.new()
     assert(rb.is_empty())
 
     rb.push(10)?
@@ -70,21 +70,20 @@ test "EX-B01-01: normal push, peek, pop and wrap-around" {
     assert(rb.len == 3)
     assert(rb.peek()? == 10)
 
-    val first = rb.pop()?
+    val first: i32 = rb.pop()?
     assert(first == 10)
     assert(rb.len == 2)
 
-    val second = rb.pop()?
-    val third = rb.pop()?
+    val second: i32 = rb.pop()?
+    val third: i32 = rb.pop()?
     assert(second == 20)
     assert(third == 30)
     assert(rb.is_empty())
 }
 
 test "EX-B01-02: boundary conditions Full and Empty errors" {
-    var rb = RingBuffer.new()
-    val empty_res = rb.pop()
-    assert(empty_res is err(RingError.Empty))
+    var rb: RingBuffer = RingBuffer.new()
+        assert(rb.pop() is err(RingError.Empty))
 
     var i: i32 = 0
     while i < 8 {
@@ -93,8 +92,7 @@ test "EX-B01-02: boundary conditions Full and Empty errors" {
     }
     assert(rb.is_full())
 
-    val full_res = rb.push(999)
-    assert(full_res is err(RingError.Full))
+        assert(rb.push(999) is err(RingError.Full))
     assert(rb.len == 8)
 }
 ```

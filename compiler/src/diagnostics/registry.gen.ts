@@ -85,6 +85,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0333", fullName: "E0333_BRAND_HOST_ARENA_FIELD_WRITE", level: "E", status: "vnext" },
   { code: "E0334", fullName: "E0334_BRAND_HOST_PARTIAL_DESTRUCTURE", level: "E", status: "vnext" },
   { code: "E0335", fullName: "E0335_TREE_ONLY_IN_NON_TREE_STORAGE", level: "E", status: "vnext" },
+  { code: "E0336", fullName: "E0336_MISSING_EXPLICIT_RETURN", level: "E", status: "现行" },
   { code: "E0501", fullName: "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE", level: "E", status: "现行" },
   { code: "E0502", fullName: "E0502_CIRCULAR_DEPENDENCY", level: "E", status: "现行" },
   { code: "E0504", fullName: "E0504_UNEXPORTED_MODULE", level: "E", status: "现行" },
