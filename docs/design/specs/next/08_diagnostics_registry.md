@@ -127,7 +127,6 @@
 | `E0707` | `E0707_REENTRANT_LOCK_ACQUIRE` | E | vnext | next/02 §8.1、§9 | 静态可证的同锁重入 / 读→写升级 |
 | `E0709` | `E0709_MASKED_LOCK_ESCAPE` | E | vnext | next/02 §8.2、§9 | 守卫 / 许可 / 临界区借用逃逸出 `mask [Lock]` 或临界区 |
 | `E0711` | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | E | 现行 | core/04 §5.3 | `uncheck` 围栏内访问未证明在界内 |
-| `E0712` | `E0712_ADDRESS_REF_ACROSS_SUSPEND` | E | vnext | next/02 §1.3、§9；core/00 A7 | 地址引用（视图、借用绑定、编译器为借用保存的地址）的目标存储是可搬移存储，且 Live 跨越其搬移点；固定区间内的存储不算可搬移（2026-10-28 B5 改名并扩义，M-AX-09；原名入 §3 退役名） |
 | `E0713` | `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §11 | `ThreadLocal<T>` 的 `T` 含域绑定类型（`gc`、`gc(weak)`、`handle`、`arena` 等；2026-10-26 由“托管引用”放宽） |
 | `E0714` | `E0714_LOCAL_SLOT_SAME_KEY_REENTRY` | E | vnext | next/02 §7.2 | 对同一 `FiberLocal` / `ThreadLocal` 键的冲突嵌套访问（`read` 内 `write`、`write` 内任意访问）经摘要可证时编译期拒绝；判不了的由槽状态在运行期检出 `RUNTIME_BORROW_VIOLATION`（M-K2-11、M-CD-06；2026-10-28 B5 落地） |
 | `E0905` | `E0905_TEST_LITERAL_OVERFITTING` | E | 现行 | surface/02 §6 | `.jn` 中出现 `jenny_test` 专用字面量 |
@@ -141,6 +140,7 @@
 | `E0209` | — | E | 退役 | next/04 §0（第五轮） | 原 `ARENA_PTR_ESCAPE` / `LOCAL_ARENA_ESCAPE` 静态禁令已废止，码号不复用 |
 | `E0503` | — | E | 退役 | core/04 §5.1 | 已并入 `E0204` |
 | `E0708` | — | E | 退役 | next/02 §9 | 原悬空码号，已实体化为 `W0708` |
+| `E0712` | — | E | 退役 | next/02 §1.3；core/00 A7 | 2026-10-30 内存简化 M-S1 退役：`String` 删去 SSO、异步帧与纤程控制块地址恒定，可搬移存储为空集，“地址引用跨挂起点”不再是违例；跨挂起点的来源改写、提前释放分别由 `E0202` / `E0106`、`E0203` / `E0207` 承担。码号不复用；最后全名入 §3 退役名 |
 
 ## 3. 变体名与退役名
 
@@ -151,6 +151,7 @@
 | `E0213_FINALIZER_SIDE_EFFECT_FORBIDDEN` | `E0213` | 退役 | 2026-10-26 重定为 `E0213_DROP_HOOK_ON_GC_TYPE` |
 | `E0713_MANAGED_IN_THREAD_LOCAL` | `E0713` | 退役 | 2026-10-26 改名 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` |
 | `E0712_FRAME_VIEW_ACROSS_AWAIT` | `E0712` | 退役 | 2026-10-28 改名 `E0712_ADDRESS_REF_ACROSS_SUSPEND`，判定扩到一切地址引用（M-AX-09） |
+| `E0712_ADDRESS_REF_ACROSS_SUSPEND` | `E0712` | 退役 | 2026-10-30 内存简化 M-S1 随码退役（可搬移存储为空集） |
 | `E0328_ARENA_RETURN_UNMAPPED_DOMAIN` | `E0328` | 退役 | 2026-10-28 改义为 `E0328_ARENA_VIEW_ESCAPES_CALL`：参数直通返回的计数交接删除（D6-a′，M-K1-09、M-K1-10） |
 | `E0335_GUARD_IN_NON_TREE_STORAGE` | `E0335` | 退役 | 2026-10-28 改名 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`：`ContainsGuard` 并入 `TreeOnly`，非树宿主以 core/00 A12 表为准（M-K4-03、M-K5-03） |
 | `E0105_JN_PARSE_ERROR` | `E0105` | 变体 | `.jn` 实现文件的解析错误（编译器 `forbid.ts`） |

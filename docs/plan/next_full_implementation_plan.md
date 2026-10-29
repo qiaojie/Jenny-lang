@@ -19,7 +19,7 @@
 | :--- | :--- | :--- |
 | **规范与公理层** | `core/00`–`05`、`surface/01`–`03`、`next/00`、`08`、`09` 为现行；`next/01`–`05`、`07` 的 L0 安全公理已随 K5 B0–B7 落入条文，成熟度为候选 | [`next/06_domain_boundary.md`](../design/specs/next/06_domain_boundary.md)（Part A 跨域迁移通道 API、Part B `raw T` FFI 细则）为草案、含 `🔬` 待拍板；`next/03` M-S06（域结束协议独立成节）与 D-2 暂缓；挂账规范缺口见 §7 |
 | **编译器前端与静态检查** | 133 条产生式（含全部 `next/` 语法）可解析为 Surface AST，由 `feature_gate.ts` 报 `E0109` 门禁；M1、M2 码已实现 | `node compiler/tools/spec_corpus.ts`：96 / 96 码具备正反例，共 218 条，`run` 93 / 93 通过，`gap` 123 条，`known` 2 条（F3、F4） |
-| **JS 解释器与 `jrt` 运行时** | `jrt.ts` 具备存储单元 `Cell`（带代际号 `gen` 与 `dead`）+ 资源 `Res`（带 `rc` 与 `dropping`）+ 位置引用 `Loc`；`gen.ts` / `run.ts` / `ref_exec.ts` / `fuzz.ts` 打通 MVP 核心层 `A1`–`A8` | 待扩展：`dyn Trait` 装箱与分发、泛型实例化字典、`new stack` 帧栈、`HandleTable` 与 `borrow` / `rcheck`、`ArenaTable` 与 `KR` 读者计数、`gc` 统一 RC + `KA`/`KB` 守卫 + 后备追踪、确定性 `Fiber` 调度与 `pin_count`、`FiberLocal`/`ThreadLocal` 槽与域结束七步 |
+| **JS 解释器与 `jrt` 运行时** | `jrt.ts` 具备存储单元 `Cell`（带代际号 `gen` 与 `dead`）+ 资源 `Res`（带 `rc` 与 `dropping`）+ 位置引用 `Loc`；`gen.ts` / `run.ts` / `ref_exec.ts` / `fuzz.ts` 打通 MVP 核心层 `A1`–`A8` | 待扩展：`dyn Trait` 装箱与分发、泛型实例化字典、`new stack` 帧栈、`HandleTable` 与 `borrow` / `rcheck`、`ArenaTable` 与 `KR` 读者计数、`gc` 统一 RC + `KA`/`KB` 守卫 + 后备追踪、确定性 `Fiber` 调度、`FiberLocal`/`ThreadLocal` 槽与域结束七步 |
 | **验证与回测基线** | [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) E1–E24 全绿（24 / 24，E24 为差分模糊）；`node compiler/tools/k0_axiom_examples.ts`：35 号 71 条中 `run` 29 / 29 通过，`gap` 6 条，`parse` 36 条 | 35 号 `gap`：`A2-P3`、`A4-P3`、`A4-N4`、`A8-P1`、`A8-N1`、`A8-P2`；`parse` 36 条与 `A13-R` 13 条待实跑；M2b-1 挂账 R6-F1、R6-F2（见 §7） |
 
 ### 1.2 核心战略调整：以 `jrt` 解释器先行贯通 M3–M6，C99 后端统一后置
@@ -146,8 +146,8 @@ flowchart TD
 
 | 切片 | 静态检查器实现 | `jrt` 审计运行时扩展（确定性纤程与并发模拟器） | 验收语料与运行级验证 |
 | :--- | :--- | :--- | :--- |
-| **S3.1 `async fn` 状态机与地址稳定（组件 `K-3` 前半）** | 1. 放开 `async fn`、`.await` 门禁；`.await` 仅在异步上下文（`E0701`）、`drop` 钩子禁含 `.await`（`E0222`）；<br>2. **A7 地址稳定检查（`E0712_ADDRESS_REF_ACROSS_SUSPEND`）**：跨 `.await` 存活的地址引用（视图、借用绑定、`mut` 形参）按目标存储可移动性判定。 | 1. `gen.ts` 将 `async fn` 降级为可步进的 Continuation 状态机（或 JS Generator 包装），`jrt` 提供单线程确定性调度器；**调度策略写明**：固定轮转为默认，另支持带种子的随机交错，种子入日志；<br>2. 每个挂起点模拟“未固定帧重分配地址”，未固定帧的地址引用跨挂起点即触发 `STALE_REF`。 | • `spec_corpus`：`E0222`、`E0701`、`E0712`；<br>• 35 号：`A7-N1`、`A7-N2`、`A7-P1`。 |
-| **S3.2 冷 `Fiber`、`FrameBorrows` 与 `async mut` 固定（组件 `K-3` 后半）** | 1. **冷 `Fiber` 的 `FrameBorrows`**：按形参落点收集来源令牌，含 **M-K5-05 经 `gc` 共享路径借用实参的调用方见证锚定根 `{w}`**，使冷 `Fiber` 纳入 M2 视图逃逸与冻结检查（`E0203`、`E0207`、`E0202`）；<br>2. **`async mut` 原地借用与独占区间（M-H1-01）**：从打包入冷 `Fiber` 起至该 `Fiber` 被 `.await` 或 `drop` 消费止（含经 `own` 移交后的新绑定），冻结出借位置（`E0106` / `E0201`）。 | 1. 冷 `Fiber` 创建即登记为树形资源（持有形参槽与隐式守卫 `{w}` / `{b}`），未 `.await` 直接 `drop` 时按冷帧出口逆序释放；<br>2. **出借帧固定计数 `pin_count`**：`async mut` 借出栈帧局部时目标帧 `pin_count++`，固定帧跨挂起点地址保持有效；<br>3. **取消协议 `(a′)`**：父帧在 `.await` 处被取消时，先驱动子帧完成取消展开、减 `pin_count`，再按 LIFO 析构父帧局部；<br>4. **异步帧根协议（next/03 §3.3，接入 S2.6 审计）**：降级层为续体帧生成影子槽区与地址稳定的登记节点、帧内复合字段的复合根；`jrt` 在挂起点模拟帧搬移，执行“摘除 → 搬移 → 重登记”三步协议并断言窗口内无分配安全点；冷纤程在创建时登记；取消路径逐字段先析构再摘根；按 `__state` 只追踪当前存活字段。审计四项检验在异步帧上同样为 0。 | • 35 号：`A3-N8`、`A3-N9`、`A3-P3`、`A3-P4`、`A9-N4`、`A9-N5`、`A9-P3`、`A13-N1`、`A13-P1`。 |
+| **S3.1 `async fn` 状态机与跨挂起点借用（组件 `K-3` 前半）** | 1. 放开 `async fn`、`.await` 门禁；`.await` 仅在异步上下文（`E0701`）、`drop` 钩子禁含 `.await`（`E0222`）；<br>2. 跨 `.await` 的视图与借用绑定接入既有冻结 / 寿命检查（`E0202`、`E0203`、`E0106`）；作为跨挂起点地址引用来源的局部打包进帧（next/02 §1.2 第 2 条）。（`E0712` 随 2026-10-30 内存简化 M-S1 退役，不再实现） | 1. `gen.ts` 将 `async fn` 降级为可步进的 Continuation 状态机（或 JS Generator 包装），`jrt` 提供单线程确定性调度器；**调度策略写明**：固定轮转为默认，另支持带种子的随机交错，种子入日志；<br>2. 帧地址恒定：`jrt` 断言帧槽与 `String` 缓冲跨挂起点不变，跨挂起点的视图与借用绑定运行无违例。 | • `spec_corpus`：`E0222`、`E0701`；<br>• 35 号：`A7-P1`、`A7-P2`、`A7-P3`、`A7-P4`、`A7-N3`、`A7-N4`（`A7-N4` 依赖 S2.1）。 |
+| **S3.2 冷 `Fiber`、`FrameBorrows` 与 `async mut` 原地借用（组件 `K-3` 后半）** | 1. **冷 `Fiber` 的 `FrameBorrows`**：按形参落点收集来源令牌，含 **M-K5-05 经 `gc` 共享路径借用实参的调用方见证锚定根 `{w}`**，使冷 `Fiber` 纳入 M2 视图逃逸与冻结检查（`E0203`、`E0207`、`E0202`）；<br>2. **`async mut` 原地借用与独占区间（M-H1-01）**：从打包入冷 `Fiber` 起至该 `Fiber` 被 `.await` 或 `drop` 消费止（含经 `own` 移交后的新绑定），冻结出借位置（`E0106` / `E0201`）。 | 1. 冷 `Fiber` 创建即登记为树形资源（持有形参槽与隐式守卫 `{w}` / `{b}`），未 `.await` 直接 `drop` 时按冷帧出口逆序释放；<br>2. **取消协议 `(a′)`**：父帧在 `.await` 处被取消时，先驱动子帧完成取消展开并终止，再按 LIFO 析构父帧局部（出借帧固定计数 `pin_count` 随 2026-10-30 M-S1 删除，次序保留）；<br>3. **异步帧根协议（next/03 §3.3，接入 S2.6 审计）**：降级层为续体帧生成影子槽区、帧内复合字段的复合根，帧创建时登记一次（帧不搬移，M-S1 删去三步搬移协议审计）；冷纤程在创建时登记；取消路径逐字段先析构再摘根；按 `__state` 只追踪当前存活字段。审计四项检验在异步帧上同样为 0。 | • 35 号：`A3-N8`、`A3-N9`、`A3-P3`、`A3-P4`、`A9-N4`、`A9-N5`、`A9-P3`、`A13-N1`、`A13-P1`。 |
 | **S3.3 结构化并发、投递分流与 `shared` 同步原语（`next/02 §2–§8`）** | 1. `fiber.scope` 与 `spawn_local` 要求闭包字面量（`E0224`），子任务闭包体按异步上下文检查；<br>2. **三类投递入口分流检查（`E0704`）**：`spawn_local`（同域，禁逃逸）、`SyncContext.spawn`（要求帧 `Send`）、`WorkPool.spawn_parallel`（要求帧 `Send` + 捕获满足 `Send`/`Sync` + 推导集不含 `AllocGC \| AllocHandle \| AccessDomainLocal`）；<br>3. **M-K5-06 外部传入点合龙**：`heap fn` / `heap dyn` 的 `Send` 构造点许可证明加查被调体/方法体不含域局部推导事实；借用实参构造的冷 `Fiber` 标 `¬Send`（`M-K2-10`）；<br>4. `block_on` 重入（`E0703_REENTRANT_BLOCK_ON`，签名按 §7 F8 裁定）、持锁跨 `.await`（`E0705`）、锁重入与死锁静态诊断（`E0707`、`W0708`、`W0710`）、锁守卫/许可/临界区借用逃逸（`E0709_MASKED_LOCK_ESCAPE`）；<br>5. `LocalChannel` 与 `CompletionFuture` / `CompletionSender` 禁承载 `IsView` 与 `TreeOnly`（`E0203`、`E0335`）；<br>6. **S1.1 验收 m5 检查器缺口**：绑定标注的类型约束须穿过 `new shared(…)` 等存储类构造头传到字面量（spec_audit D3：next/02 L284 / L406 `new shared(atomic) 0` / `new shared own raw` 报 `E0312`），随本片 `shared` 构造实现一并收口。 | 1. `fiber.scope` 结构化并发（确定性步进子纤程；首个子任务返回 `err` 或故障时取消其余兄弟纤程并等待其完成析构）；<br>2. `CompletionFuture` / `CompletionSender`、`Channel<T>` / `LocalChannel<T>`、`shared(mutex/rwlock/atomic) T`；<br>3. 锁状态机与中毒传播（写锁持有期间发生可恢复故障拆除时标记 `Poisoned`，后续获取返回 `SyncError.Poisoned`）；<br>4. 运行期等待图死锁检测与 `ErrorTrace` 定长轨迹栈。 | • `spec_corpus`：`E0224`、`E0703`–`E0705`、`E0707`、`E0709` 锁守卫情形、`W0708`、`W0710`，`E0335` 并发宿主行；<br>• 35 号：`A12-N2`、`A12-P1`、`A14-N1`、`A14-P1`、`A14-N4`、`A14-P2`。 |
 | **S3.4 `FiberLocal` / `ThreadLocal` 与域结束全闭环（组件 `K-7`）** | 1. `@tls static` 与 `ThreadLocal<T>` 禁承载 `DomainBound(T)`（`E0713`）；<br>2. `FiberLocal` / `ThreadLocal` 的 `read` / `write` 回调闭包返回类型 `R` 禁满足 `IsView(R)`（`E0709` 变体，[`next/02 §7.2`](../design/specs/next/02_concurrency_and_fiber.md)）；<br>3. **同键重入静态可判即拒（`E0714_LOCAL_SLOT_SAME_KEY_REENTRY`）**：按访问摘要（E-3′）拦截直接调用链上的同键重入；<br>4. **CARD-1**：访问承载 `DomainBound(T)` 的 `FiberLocal<T>` 产生 `AccessDomainLocal` 推导事实，由 `WorkStealing` 投递入口以 `E0704` 拦截；<br>5. 按 §7 F9 裁定处置 `E0706`。 | 1. 每纤程 `FiberLocal` 槽表与每线程 `ThreadLocal` 槽表：槽状态机 `Uninit` / `Idle` / `Reading(n)` / `Writing` / `Sealed`；<br>2. E-1′ 入口状态检查：经函数值/擦除载体间接调用发生同键冲突时，在触及槽内值之前抛 `RUNTIME_BORROW_VIOLATION`；<br>3. 域结束第 1 步（活跃纤程取消展开 + `FiberLocal` 按初始化逆序封闭与析构）与第 2.3 步（`@tls` 按初始化逆序封闭与析构），封闭后访问抛 `DOMAIN_SEALED_ACCESS`；<br>4. **域局部根（next/03 §3.2 第 4、6 类，接入 S2.6 审计）**：`@tls static`（直接 `gc` 与复合）在域首次初始化时登记、域结束第 3 步撤销；`FiberLocal<T>`（`GcTrace(T)`）的局部区随纤程登记与摘除；域结束第 5 步最终清扫从保留的复合根标记。 | • `spec_corpus`：`E0709` 闭包情形、`E0713`、`E0714`；<br>• 35 号：`A9-N2`、`A9-P2`、`A9-N3`、`A14-N2`、`A14-N3`，及 `A13-R` 中第 1 步与 2.3 步用例（初步为 `R1, R4, R8, R12, R13`）。 |
 | **S3.5 阶段 3 独立复验与升格** | 按 §3.2、§3.3 | — | 复验报告；`next/03`、`02` 升为现行或登记未达条件 |
@@ -177,7 +177,6 @@ flowchart TD
 1. **防参考执行与检查器同谋（独立性护栏）**：
    - 严守 [`m2b_reference_execution_plan.md`](./m2b_reference_execution_plan.md) §2 第 2 条：`backend/js/gen.ts` 与 `runtime/jrt.ts` **不 import `verify/` 的任何结论**；
    - 引用计数（`retain` / `release`）与隐式守卫（`KA` / `KB` / `KR`）在编译器中是静态织入与静态消除，在 `jrt` 中按值的复制、覆写、出口事件与动态访问**独立计数**，不读取织入点；静态消除（E-2 / E-3）首版不做（§7 G2），阶段 4 引入时以“消除前后事件流一致”验证；
-   - 异步帧固定（`pin_count`）同理按运行期出借事件计数。
 2. **确定性并发模拟的边界**：
    - `DeterministicSim` 只在被枚举的调度序列上验证纤程挂起交错、取消展开、守卫跨挂起点、锁等待图与 `FiberLocal` / `ThreadLocal` 状态机；覆盖了多少交错以实测记录（调度策略、种子数、交错数），不作完备性断言；
    - 硬件级原子内存序与指令重排无法在 JS 中模拟，由静态 `Send` / `Sync` 封闭判定表（L0）保证，并在阶段 4 由 C99 后端 + TSan 补充验证。
@@ -280,6 +279,15 @@ S1.1 通过前须全部关闭。10 项均已有裁定或无需裁定，实施线
 
 ---
 
+### 8.4 内存简化规范切片（2026-10-30 拍板，独立于实现切片）
+
+用户 2026-10-30：“提案已修订完成，现在可以开工了”。两片均为规范切片，不夹在 S1.x 实现切片中，由验收线独立验收；落地日志见 [`2026-10-30_memory_simplification_landing.md`](../log/2026-10-30_memory_simplification_landing.md)。
+
+| 切片 | 提案 | 须在何时之前 | 对本计划的影响 |
+| :--- | :--- | :--- | :--- |
+| **M-S1** `String` 两态 + 帧地址恒定 | [`string_two_state_simplification_proposal.md`](./string_two_state_simplification_proposal.md)（原 P-S、P-F 合并） | S3.1 开工 | S3.1 删去 `E0712` 与挂起点帧重分配模拟；S3.2 删去 `pin_count` 与三步搬移协议审计，(a′) 次序保留；§9 `E0712` 计入退役码 |
+| **M-S2** `arena('a) T` 统一 16B | [`arena_branded_pointer_uniform_layout_proposal.md`](./arena_branded_pointer_uniform_layout_proposal.md) | S2.3 开工 | S2.3 按全语境统一 16B / 24B 布局实现，无 D.9 瘦字段、`F-06` 与 `to_fat()` |
+
 ## 9. 全局里程碑与语料追踪
 
 各阶段的翻转目标以**码集合与用例集合**表述（见 §4 各切片“验收语料”列），进度数字在阶段末实测填入：
@@ -290,4 +298,4 @@ S1.1 通过前须全部关闭。10 项均已有裁定或无需裁定，实施线
 | **阶段 0** | 不变 | 不变 | 0 / 13 | 待实测 | — |
 | **阶段 1** | 待实测（目标：M3、M4、`next/01` 码全部 `run`，`known` 0） | 待实测 | 0 / 13 | 待实测 | `next/01` |
 | **阶段 2** | 待实测（目标：`next/07`、`05`、`04` 码及 `next/03` 静态码全部 `run`） | 待实测 | 待实测（目标：第 2–7 步用例） | 待实测 | `next/07`、`05`、`04` |
-| **阶段 3** | 待实测（目标：除退役码外全部 `run`） | 待实测（目标：71 / 71） | 待实测（目标：13 / 13） | 待实测 | `next/03`、`02` |
+| **阶段 3** | 待实测（目标：除退役码外全部 `run`；`E0712` 已于 M-S1 退役） | 待实测（目标：74 / 74，M-S1 增 A7-P4、A7-N3 / N4） | 待实测（目标：13 / 13） | 待实测 | `next/03`、`02` |

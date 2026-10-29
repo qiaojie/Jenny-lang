@@ -616,7 +616,7 @@ export class Runtime {
     }
   }
 
-  // ---- 字符串（core/01 §3；R0 §6；最坏情况：无 SSO，全部共享缓冲） -------------
+  // ---- 字符串（core/01 §3：两态，无 SSO，全部为共享缓冲；R0 §6） -------------------
 
   literal(text: string): StrV {
     return { k: "str", sb: { res: null, text } };

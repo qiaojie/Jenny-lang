@@ -21,7 +21,7 @@
 | # | 项 | 命令 | 覆盖 | 基线（2026-10-28） |
 | :-: | :--- | :--- | :--- | :--- |
 | E1 | 文法真值源 | `src/jenny.ts grammar-check` | next/00 §1.2、§1.5、附录 A 与生成物四方一致 | 通过 |
-| E2 | 诊断登记 | `src/jenny.ts diag-check` | next/08 与编译器码表、规范引用一致 | 通过（105 码 / 15 别名 / 23 故障名含 2 退役，2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役） |
+| E2 | 诊断登记 | `src/jenny.ts diag-check` | next/08 与编译器码表、规范引用一致 | 通过（105 码含 4 退役 / 16 别名 / 23 故障名含 2 退役；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役；2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名） |
 | E3 | 属性登记 | `src/jenny.ts attr-check` | next/09 与编译器属性表、规范引用一致 | 通过（10 属性） |
 | E4 | C1 门禁 | `tests/c1_gate/run_tests.ts` | 前端准出：解析、往返、deferred 门禁（15 条反例）、`new arena(mut a)` 迁移诊断 | 7 通过 |
 | E5 | 文法自检 | `tests/grammar/run_tests.ts` | 语法表生成器（附录 A 133 条产生式，2026-10-28 B4 增 `PlaceCall`） | 12 通过 |
@@ -30,12 +30,12 @@
 | E8 | 解析 | `tests/parser/run_tests.ts` | 产生式覆盖、往返 | 30 通过 |
 | E9 | 语义 | `tests/sema/run_tests.ts` | M1 语义检查 + C3.1 类型底座 + C3.2 视图来源与逃逸 | 140 通过（run 50 + type 23 + view 20 + freeze 22 + flow_summary 25；2026-10-28 C3.7 增 T21–T23） |
 | E10 | M1 准出门禁 | `tests/sema/m1_gate.ts` | E0101–E0108、E0201、E0211、E0214 正反例；seed_10 配对 | 6 通过 |
-| E11 | 诊断格式 | `tests/diagnostics/run_tests.ts` | 注册表解析、计数快照、生成物一致、诊断输出 | 14 通过（计数快照随 next/08 增删码同步） |
+| E11 | 诊断格式 | `tests/diagnostics/run_tests.ts` | 注册表解析、计数快照、生成物一致、诊断输出 | 14 通过（计数快照随 next/08 增删码同步；M-S1 改为退役 4、别名 16） |
 | E12 | 表面基线 | `tests/surface/run_tests.ts` | 表面统一迁移的语义基线与 ABI 字符串 | 24 通过 |
 | E13 | seed_10 | `src/jenny.ts check <file>`，`benchmarks/seed_10` 下全部 `.jn` / `.jni` | 端到端解析与 M1 语义 | 20 / 20 退出码 0 |
-| E14 | K0 公理语料 | `tools/k0_axiom_examples.ts` | [35 号](./35_k0_axiom_examples.md) | 71 条：run 29/29；gap 6（待组件 6——构建级 A4-P3 / A4-N4 由 flow_summary_tests 与 m2_gate 承接、A2-P3 / A8-P2 待 M2b、A8-P1 / A8-N1 待 C4，已命中 0，误报 0）；parse 36/36（2026-10-28 C3.5 增 A4-P2 / A4-N3 / A6-N3） |
-| E15 | 规范审计 | `tools/spec_audit.ts` | 关键字、旧拼写、未决项登记等（D1–D5） | 退出码 0；186 条（D1 8、D2 0、D3 8、D3f 24、D4 68、D5 78）。D3 逐条定性（S1.1 第二轮验收 m5 订正）：`next/00` L386 `E0201` 为 M2 检查器误报 m-2 随 M5 修（L407 `E0336` 随 S1-6 `iter fn` 豁免裁定消解）；`next/01` `#`、`next/05` `@safe` 两条既有解析项；`next/02` 两条 `E0312` 是检查器缺口（标注约束未穿过 `new shared(…)` 传字面量），挂 S3.3；`next/04` 三条：`L569` `E0315` 为跨卷冲突（`str` 作 arena 头 vs core/01 §1.2，登记 §8 S1-8 待裁定），`L302` `E0311` / `L344` `E0106` 为示例自身问题按 F10 随升格处置。S1.1 曾使 D3 升至 14：区间端点约束修复 1 条、验收 B4（未解析构造头按 Q4 不透明）消去 `next/04` 四条后落至 9；S1-6 `iter fn` 豁免落地后再减 1 至 8，见 [M2 复验](../../../tests/2026-10-28_m2_independent_review.md) 与 S1.1 日志 |
-| E16 | 规范语料 | `tools/spec_corpus.ts --strict` | `compiler/tests/spec_corpus/`：按诊断码组织的正反例，next/08 全部现行 / vnext 码各至少一条反例与一条近邻正例（[计划](../../../plan/spec_corpus_plan.md)） | 233 条：run 140/140；gap 93（误报 0）；known 0；覆盖 99 / 99 码（`E0706` 反例豁免，F9）（2026-10-30 S1.1：E0304–E0307 / E0311–E0315 / E0319 / E0320 / E0217 / E0218 / E0336 / E0501 落地转正，E0319-P2 / E0501-N1 known 修复，新增 E0336-P1 / N1；第二轮验收后增 E0319-P3、E0315-P2 / N2；裁定落地轮增 E0337-N1 / N2 / P1（穷尽拆码）、E0218-N2（合成方法禁手写）、E0311-P2（`val r: T ! E` 注解位）；第三轮验收修复增 E0336-N2 / P2（嵌套 break 正反）、E0312-P2（臂绑定定型）、E0338-N1 / P1（guard else 发散正反）） |
+| E14 | K0 公理语料 | `tools/k0_axiom_examples.ts` | [35 号](./35_k0_axiom_examples.md) | 74 条（2026-10-30 M-S1：A7-N1 / N2 翻转为 A7-P2 / P3，新增 A7-P4、A7-N3、A7-N4）：run 29/29；gap 6（待组件 6——构建级 A4-P3 / A4-N4 由 flow_summary_tests 与 m2_gate 承接、A2-P3 / A8-P2 待 M2b、A8-P1 / A8-N1 待 C4，已命中 0，误报 0）；parse 39/39（2026-10-28 C3.5 增 A4-P2 / A4-N3 / A6-N3；M-S1 增 3） |
+| E15 | 规范审计 | `tools/spec_audit.ts` | 关键字、旧拼写、未决项登记等（D1–D5） | 退出码 0；186 条（D1 8、D2 0、D3 9、D3f 24、D4 67、D5 78；M-S1：next/02 §10 反例 3 改为跨挂起点覆写来源，M2 冻结检查命中 `E0202`，D3 +1，属预期；D4 −1）。D3 逐条定性（S1.1 第二轮验收 m5 订正）：`next/00` L386 `E0201` 为 M2 检查器误报 m-2 随 M5 修（L407 `E0336` 随 S1-6 `iter fn` 豁免裁定消解）；`next/01` `#`、`next/05` `@safe` 两条既有解析项；`next/02` 两条 `E0312` 是检查器缺口（标注约束未穿过 `new shared(…)` 传字面量），挂 S3.3；`next/04` 三条：`L569` `E0315` 为跨卷冲突（`str` 作 arena 头 vs core/01 §1.2，登记 §8 S1-8 待裁定），`L302` `E0311` / `L344` `E0106` 为示例自身问题按 F10 随升格处置。S1.1 曾使 D3 升至 14：区间端点约束修复 1 条、验收 B4（未解析构造头按 Q4 不透明）消去 `next/04` 四条后落至 9；S1-6 `iter fn` 豁免落地后再减 1 至 8，见 [M2 复验](../../../tests/2026-10-28_m2_independent_review.md) 与 S1.1 日志 |
+| E16 | 规范语料 | `tools/spec_corpus.ts --strict` | `compiler/tests/spec_corpus/`：按诊断码组织的正反例，next/08 全部现行 / vnext 码各至少一条反例与一条近邻正例（[计划](../../../plan/spec_corpus_plan.md)） | 231 条：run 140/140；gap 91（误报 0）；known 0；覆盖 98 / 98 码（`E0706` 反例豁免，F9；2026-10-30 M-S1 删除退役码 `E0712` 两条 gap 用例）（2026-10-30 S1.1：E0304–E0307 / E0311–E0315 / E0319 / E0320 / E0217 / E0218 / E0336 / E0501 落地转正，E0319-P2 / E0501-N1 known 修复，新增 E0336-P1 / N1；第二轮验收后增 E0319-P3、E0315-P2 / N2；裁定落地轮增 E0337-N1 / N2 / P1（穷尽拆码）、E0218-N2（合成方法禁手写）、E0311-P2（`val r: T ! E` 注解位）；第三轮验收修复增 E0336-N2 / P2（嵌套 break 正反）、E0312-P2（臂绑定定型）、E0338-N1 / P1（guard else 发散正反）） |
 | E17 | M2 准出门禁 | `tests/sema/m2_gate.ts` | M2 14 码正反例（同构 spec_corpus M2 用例）+ W0202 构建级差分 + 契约注明 + `unknownSites` 计数器 | 5 通过（2026-10-28 C3.6 建立） |
 | E18 | 参考执行运行时 | `tests/runtime/jrt_tests.ts` | M2b-1 `jrt` 审计运行时：每类违例（UAF、双重析构、读已移交 / 未初始化、失效引用、泄漏）必报与不报、析构次序与两阶段、覆写三步、故障与整数（[M2b-1 计划](../../../plan/m2b_reference_execution_plan.md)） | 29 通过（2026-10-28 R1 建立；同日补 subLoc 用例；2026-10-29 R8 补失效切片读长度） |
 | E19 | 类型检查 | `node_modules/typescript/bin/tsc -p .`（`package.json` 脚本 `typecheck`） | `compiler/` 全部 TS 源码、测试与工具（`tsconfig.json` 排除两个已归档的一次性迁移脚本）；`erasableSyntaxOnly` 保证源码可被 Node 直接剥类型运行。依赖 `typescript` 5.9.2、`@types/node` 24.19.2（开发依赖，`package-lock.json` 锁定） | 0 错误（2026-10-28 建立） |
@@ -154,7 +154,7 @@
 
 | 来源 | 用例 |
 | :--- | :--- |
-| [35 号](./35_k0_axiom_examples.md) | A7-N1、A7-N2、A7-P1 |
+| [35 号](./35_k0_axiom_examples.md) | A7-P1、A7-P2、A7-P3、A7-P4、A7-N3、A7-N4（2026-10-30 M-S1 翻转原两条反例并新增三条，见 35 号 A7 节） |
 | [32 号](./32_axiom_round1_consolidation.md) §4 | AX-G-1、AX-K-4 |
 | [34 号](./34_k0v4_rev1_directed_reverify.md) | 34-B1、34-B2、34-B3、34-B4、34-B5、RV3-1 |
 | [K5 论证稿](../../memory/draft/k5_joint_verification_draft.md) §4 | J3 |

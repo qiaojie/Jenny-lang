@@ -471,9 +471,9 @@ impl Header {
 
 素材取自已裁定方案中的推演场景：[H1](../../memory/draft/h1_async_mut_inplace_proposal.md) S1–S15、[33 号](./33_card1_fiberlocal_workstealing_dry_run.md)、[34 号](./34_k0v4_rev1_directed_reverify.md)、[K6](../../memory/draft/k6_place_and_evaluation_draft.md) §6、[K7](../../memory/draft/k7_teardown_continuation_draft.md) §9、[访问 API](../../memory/draft/fiberlocal_access_api_draft.md) §7。语法按现行 next/ 各卷书写，表达式位置不写类型实参（next/00 G5，见 §6.3 F-1）；arena 分配按 M-F2-01 写 `new arena(a)`（F-2，已随 B4 文法切换关闭）。`mode=parse` 只检查可解析性，运行期结果写在说明里。
 
-### A3　借用状态（`async mut` 原地借用与出借帧固定）
+### A3　借用状态（`async mut` 原地借用）
 
-依据：A3；异步帧卡片第 2、3、5 行；[H1](../../memory/draft/h1_async_mut_inplace_proposal.md) R1、R2 与 S1、S11、S15。记号同 H1：调用方 `C`，被调方 `mutate`。
+依据：A3；异步帧卡片第 2、3、5 行；[H1](../../memory/draft/h1_async_mut_inplace_proposal.md) R1 与 S1、S11、S15（R2 出借帧固定随 2026-10-30 内存简化 M-S1 删除）。记号同 H1：调用方 `C`，被调方 `mutate`。
 
 ```jenny k0 A3-N8 mode=parse expect=E0106
 async fn mutate(mut v: String) -> void ! AnyError {
@@ -527,7 +527,7 @@ async fn good() -> void ! AnyError {
 }
 ```
 
-H1 S15 + R2：冷帧期间 `C` 在 `other().await` 挂起，`C` 帧因出借 `v` 已固定；`fut` 消费后区间结束，`v` 恢复可用。期望零诊断；运行级断言：打包到 `fut.await` 完成之间 `C` 帧固定计数大于 0、帧未搬移，之后计数归零。◐ 待 M6（K-3）。
+H1 S15：冷帧期间 `C` 在 `other().await` 挂起，`C` 帧地址恒定（A7），`v` 处于 `MutBorrowed` 独占区间；`fut` 消费后区间结束，`v` 恢复可用。期望零诊断；运行级断言：打包到 `fut.await` 完成之间 `v` 保持独占、`mutate` 经保存的地址访问的是 `C` 帧中的 `v`，之后 `v` 恢复可用（2026-10-30 M-S1 前断言固定计数，随出借帧固定删除而改写）。◐ 待 M6（K-3）。
 
 ```jenny k0 A3-P4 mode=parse expect=-
 async fn mutate(mut v: String) -> void ! AnyError {
@@ -546,13 +546,13 @@ R1：被调方直接覆写调用方位置（覆写三步），没有复制入帧
 
 ### A7　地址稳定
 
-依据：A7；异步帧卡片第 1、17 行；原生堆：计数卡片第 2 行；H1 S13；34 号 RV3-1。
+依据：A7；异步帧卡片第 1、17 行；原生堆：计数卡片第 2 行；H1 S13；34 号 RV3-1。2026-10-30 内存简化 M-S1：帧与 `String` 字符地址恒定，`E0712` 退役，原反例 A7-N1、A7-N2 翻转为正例 A7-P2、A7-P3（[合并提案](../../../plan/string_two_state_simplification_proposal.md) §5.2）；跨挂起点改写来源的反例由 `E0202` 语料承担。
 
-```jenny k0 A7-N1 mode=parse expect=E0712
+```jenny k0 A7-P2 mode=parse expect=-
 async fn tick() -> void ! AnyError {
   return
 }
-async fn bad() -> void ! AnyError {
+async fn good_str_across_await() -> void ! AnyError {
   val s: String = String.from_str("short")
   val v: str = s.as_str()
   tick().await?
@@ -561,13 +561,13 @@ async fn bad() -> void ! AnyError {
 }
 ```
 
-未固定帧的内联存储（SSO 下 `s` 的内容）在挂起点可搬移，视图 `v` 跨越它。期望 `E0712`。◐ 待 M6（K-3 异步降级）。
+原 A7-N1（M-S1 翻转）：两态 `String` 的字符在 RC 堆块上，`s` 位于地址恒定的帧槽并被 `v` 冻结保活（A5），视图 `v` 跨挂起点有效。期望零诊断；运行级断言无违例。◐ 待 M6（K-3 异步降级）。
 
-```jenny k0 A7-N2 mode=parse expect=E0712
+```jenny k0 A7-P3 mode=parse expect=-
 async fn tick() -> void ! AnyError {
   return
 }
-async fn bad(n: i64?) -> void ! AnyError {
+async fn good_borrow_bind_across_await(n: i64?) -> void ! AnyError {
   var box: i64? = n
   if box is some(x) {
     tick().await?
@@ -577,7 +577,24 @@ async fn bad(n: i64?) -> void ! AnyError {
 }
 ```
 
-借用绑定 `x` 由帧内联宿主投影而来，按目标存储判定（M-AX-09：`E0712_ADDRESS_REF_ACROSS_SUSPEND` 扩到一切地址引用，2026-10-28 next/02 §1.3 落地）。期望 `E0712`。◐ 待 M6。
+原 A7-N2（M-S1 翻转）：借用绑定 `x` 由帧内宿主 `box` 投影而来；帧地址恒定，`box` 在分支内被借用冻结，`x` 跨挂起点有效。期望零诊断；运行级断言无违例。◐ 待 M6。
+
+```jenny k0 A7-P4 mode=parse expect=-
+async fn other() -> i64 ! AnyError {
+  return 1
+}
+fn make_string() -> String {
+  return String.from_str("tmp")
+}
+fn use(s: str, n: i64) -> i64 {
+  return s.len() + n
+}
+async fn good_temp_across_await() -> i64 ! AnyError {
+  return use(make_string().as_str(), other().await?)
+}
+```
+
+2026-10-30 M-S1 新增：临时 `String` 的视图在同一语句内跨越 `.await`；跨挂起点的无名临时值按 next/02 §1.2 第 2 条进帧，生命期到语句结束。期望零诊断；运行级断言无违例。◐ 待 M6。
 
 ```jenny k0 A7-P1 mode=parse expect=-
 async fn mutate(mut v: String) -> void ! AnyError {
@@ -591,7 +608,37 @@ async fn tick() -> void ! AnyError {
 }
 ```
 
-H1 S13：`v` 的目标在出借方帧内，出借帧在区间内固定，视图 Live 不超出被调方执行。期望零诊断（表达力放宽，是否在表面开放见 H1 §8 第 2 条）。◐ 待 M6。
+H1 S13：`v` 的目标在调用方帧内（帧地址恒定，A7），`String` 字符在堆块上，视图 Live 不超出被调方执行。期望零诊断（表达力放宽，是否在表面开放见 H1 §8 第 2 条）。◐ 待 M6。
+
+```jenny k0 A7-N3 mode=parse expect=E0202
+async fn tick() -> void ! AnyError {
+  return
+}
+async fn bad_rebind_across_await() -> void ! AnyError {
+  var s: String = String.from_str("x")
+  val v: str = s.as_str()
+  tick().await?
+  s = String.from_str("y")
+  print(v)
+  return
+}
+```
+
+2026-10-30 M-S1 新增，与 A7-P2 成对：`E0712` 退役后，跨挂起点视图的来源仍受冻结约束——`v` 存活期间覆写 `s` 会使 `rc == 1` 的块被释放，由 A5 拒绝。期望 `E0202`。◐ 待 M6。
+
+```jenny k0 A7-N4 mode=parse expect=E0203
+async fn tick() -> void ! AnyError {
+  return
+}
+async fn bad_stack_across_await(n: i64) -> void ! AnyError {
+  val buf: []u8 = new stack [n]u8 { fill: 0 }
+  tick().await?
+  print(buf.len())
+  return
+}
+```
+
+2026-10-30 M-S1 新增：`new stack` 数组在线程 `local_arena` 上、挂起点前回拨，不属异步帧，帧地址恒定对它不适用；跨挂起点由 A6 / next/07 §5.1 拒绝。期望 `E0203`。◐ 待 M6（同时依赖 S2.1 `new stack`）。
 
 ### A9　共享边见证
 
@@ -872,7 +919,7 @@ async fn caller() -> void ! AnyError {
 }
 ```
 
-H1 S7：`caller` 在 `.await fut` 处被取消时，按 (a′) 先等 `mutate` 终止，固定计数减一，再按 LIFO 析构 `v` 一次。期望静态零诊断；运行级断言取消路径上 `v` 析构 1 次、`mutate` 局部先于 `caller` 局部析构。◐ 待 M6（K-3）+ M5（K-6）。
+H1 S7：`caller` 在 `.await fut` 处被取消时，按 (a′) 先等 `mutate` 终止，再按 LIFO 析构 `v` 一次（2026-10-30 M-S1 删去原“固定计数减一”，次序不变）。期望静态零诊断；运行级断言取消路径上 `v` 析构 1 次、`mutate` 局部先于 `caller` 局部析构。◐ 待 M6（K-3）+ M5（K-6）。
 
 #### A13-R：运行时故障注入用例
 
@@ -1067,7 +1114,7 @@ fn many(n: gc Node) -> void {
 | A4 | 2 | 3 | 4 | `E0207`、`W0202` | ✅ 实跑 5/5（A4-P3 / A4-N4 为构建级，由 C3.5 `flow_summary_tests` T3 承接，`W0202` 已验证） | C3 + K-1（M2，C3.5 落地） |
 | A5 | 1 | 1 | 2 | `E0202` | ✅ 实跑 3/3（C3.3） | C3 |
 | A6 | 2 | 1 | 3 | `E0203`、`E0205`、`E0226` | ✅ 实跑 4/4（A6-N3 的 `E0226` 随 C3.5 提前落地） | C3 |
-| A7 | 3 | 1 | 2 | `E0712`（按目标存储，B5 改名） | ◐ 待 M6 | K-3（M6） |
+| A7 | 3 | 4 | 2 | `E0202`、`E0203`（`E0712` 随 2026-10-30 M-S1 退役：A7-N1 / N2 翻转为 A7-P2 / P3，新增 A7-P4、A7-N3 / N4） | ◐ 待 M6 | K-3（M6） |
 | A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ◐ 待 C4 / C3b 后端 | C4 BoundsProver + C3b 后端（M2b） |
 | A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`、`E0714`；`RUNTIME_BORROW_VIOLATION` | ◐ 待 M5 / M6 | K-4、K-6（M5）；K-7（M6） |
 | A10 | 3 | 1 | 2 | `E0335`（B6c 改名）、`E0227` | ◐ 待 M5 | C2（σ 析构点）；K-2、K-4、K-6（M5） |
@@ -1095,7 +1142,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | M2b / C3b 后端 | A2-P3、A8-P2（2026-10-28 M2 Q1 裁定自 M2 拆出） |
 | M3 / C4 | A8-P1、A8-N1 |
 | M5 | A6-N3、A9-N1、A9-P1、A10-P1、A10-N1、A10-N2、A11-N1、A11-P1、A11-N2、A12-N1、A15-N1、A15-P1、A16-P1、A16-N1；A13-R2、A13-R3、A13-R5、A13-R6、A13-R7、A13-R9、A13-R10、A13-R11 |
-| M6 | A3-N8、A3-N9、A3-P3、A3-P4、A7-N1、A7-N2、A7-P1、A9-N2、A9-P2、A9-N3、A12-N2、A12-P1、A13-N1、A13-P1、A14-N1、A14-N2、A14-N3、A14-P1、A9-N4、A9-N5、A9-P3、A14-N4、A14-P2；A13-R1、A13-R4、A13-R8、A13-R12、A13-R13 |
+| M6 | A3-N8、A3-N9、A3-P3、A3-P4、A7-P2、A7-P3、A7-P4、A7-P1、A7-N3、A7-N4、A9-N2、A9-P2、A9-N3、A12-N2、A12-P1、A13-N1、A13-P1、A14-N1、A14-N2、A14-N3、A14-P1、A9-N4、A9-N5、A9-P3、A14-N4、A14-P2；A13-R1、A13-R4、A13-R8、A13-R12、A13-R13 |
 
 ## 6. 实跑记录
 
@@ -1144,9 +1191,12 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A3-N9 | parse | E0106 | E0109 | 解析通过（门禁 E0109） |
 | A3-P3 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A3-P4 | parse | - | E0109 | 解析通过（门禁 E0109） |
-| A7-N1 | parse | E0712 | E0109 | 解析通过（门禁 E0109） |
-| A7-N2 | parse | E0712 | E0109 | 解析通过（门禁 E0109） |
+| A7-P2 | parse | - | E0109 | 解析通过（门禁 E0109） |
+| A7-P3 | parse | - | E0109 | 解析通过（门禁 E0109） |
+| A7-P4 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A7-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
+| A7-N3 | parse | E0202 | E0109, E0202 | 解析通过（门禁 E0109；M2 冻结检查已命中 E0202） |
+| A7-N4 | parse | E0203 | E0109 | 解析通过（门禁 E0109） |
 | A9-N1 | parse | E0215 | E0109 | 解析通过（门禁 E0109） |
 | A9-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A9-N2 | parse | E0714 | - | 解析通过 |

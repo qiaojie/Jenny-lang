@@ -35,7 +35,7 @@ val q: heap Packet = new heap own p0           // 操作数为变量：p0 须为
 
 ### 1.3 释放与取出
 
-- **释放**：语句 `drop x` 提前执行 `x` 的作用域出口动作，之后 σ(x) = Moved（core/02 §3.4）——`heap T` 析构 pointee 并释放堆壳，`Vec` / `SlotBuf` / 自定义 `drop` 的栈值做完整合成析构，`String` 按三态释放。用户定义的 `pub fn drop(own self)` 只是析构钩子，不能直接调用（`E0220`）；对 `TrivialCopy` 值或视图写 `drop` 报 `E0221`；`drop(x)` 函数调用形态报 `E0111`。
+- **释放**：语句 `drop x` 提前执行 `x` 的作用域出口动作，之后 σ(x) = Moved（core/02 §3.4）——`heap T` 析构 pointee 并释放堆壳，`Vec` / `SlotBuf` / 自定义 `drop` 的栈值做完整合成析构，`String` 按两态释放。用户定义的 `pub fn drop(own self)` 只是析构钩子，不能直接调用（`E0220`）；对 `TrivialCopy` 值或视图写 `drop` 报 `E0221`；`drop(x)` 函数调用形态报 `E0111`。
 - **取出**：`opt.take()`（`heap? T` / `T?` 槽位取出并留 `null`）、`v.pop()`、`buf.take(idx)`（`SlotBuf`）把值交给调用方，取出的值随后按其绑定的作用域规则释放——它们不是释放操作。
 
 ```jenny fragment
@@ -80,9 +80,9 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 
 | 操作 | 签名 | 备注 |
 | :--- | :--- | :--- |
-| 构造 | `String.from_str(s: str) -> String` | 拷贝入 SSO/堆 |
+| 构造 | `String.from_str(s: str) -> String` | 拷贝入 RC 堆块（空串返回静态池空串） |
 | 借用视图 | `s.as_str() -> str` / `s.slice(start: i64, len: i64) -> str ! StrError` | 溯源 `Origin = {s}`，core/03 |
-| 拥有子串 | `s.sub_string(start: i64, len: i64) -> String ! StrError` | **MVP 为拷贝语义**（`0b11` deferred，core/01 §3.2） |
+| 拥有子串 | `s.sub_string(start: i64, len: i64) -> String ! StrError` | **拷贝语义**：独立拥有型子串（`0b11` 共享子串随 2026-10-30 M-S1 删除，core/01 §3.2） |
 | 追加 | `push_str(mut self, s: str) -> void` | 2026-10-28 M2 Q2 裁定补登（A3-N7 锚点）；容量增长为实现细节（L2）。`String` 不可变（core/01 §3.2）：`push_str` 让 `self` 改指一个内容为“原内容 + `s`”的新 `String`，原缓冲区按 `drop` 语义释放一份持有，其他共享者看到的内容不变（2026-10-28 M2b-1 R0 G2） |
 | 查询 | `len(self) -> i64` / `hash(self) -> u64` / `==` | `String` 与 `str` 均定义为**方法**（`str` 的 `len` 为所引字符序列长度）；求值序见 core/01 §3.2 |
 | 拼接 | `a + b -> String` | 堆分配为推导诊断事实（core/04 §5.1） |

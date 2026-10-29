@@ -42,16 +42,16 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：105 码（退役 3），15 别名，23 故障名（S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
+test("统计：105 码（退役 4），16 别名，23 故障名（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
   assert.equal(reg.diagnostics.length, 105);
-  assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 3);
-  assert.equal(reg.aliases.length, 15);
+  assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 4);
+  assert.equal(reg.aliases.length, 16);
   assert.equal(reg.panics.length, 23);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
   // K5 后落地批次新登记码的状态：随所属批次落地后由 已分配 改 现行 / vnext（docs/plan/k5_landing_batches_plan.md）
-  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "vnext", E0712: "vnext", E0328: "vnext", E0335: "vnext", E0227: "vnext" };
+  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "vnext", E0712: "退役", E0328: "vnext", E0335: "vnext", E0227: "vnext" };
   for (const [c, st] of Object.entries(landing)) assert.equal(byCode.get(c), st, c);
-  // E0712（B5）、E0328（B6b）、E0335（B6c）均已改名落地，见 landing 表
+  // E0712（B5 改名，2026-10-30 M-S1 退役）、E0328（B6b）、E0335（B6c）均已改名落地，见 landing 表
 });
 
 test("故障名级别（core/04 §7）：现行名均有级别，退役名为 —，非法级别被拒", () => {

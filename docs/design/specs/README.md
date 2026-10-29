@@ -27,7 +27,7 @@
 | 卷 | 内容 | 成熟度 |
 | :--- | :--- | :--- |
 | [core/00 内存模型](./core/00_memory_model.md) | 总纲与公理层：存储类别、统一生命周期、跨域引用矩阵、静 / 动态借用轨道、线程共享；根公理、工作公理 `A1`–`A16`、规则归属；附录 D 联合接口表 | 现行 |
-| [core/01 类型](./core/01_types.md) | 标量、序列三级、字符串三态、struct / enum / `T?` / 元组、字面量定型 | 现行 |
+| [core/01 类型](./core/01_types.md) | 标量、序列三级、字符串两态、struct / enum / `T?` / 元组、字面量定型 | 现行 |
 | [core/02 所有权与借用](./core/02_ownership_and_borrowing.md) | 参数三态、σ 状态机、RAII、位置级立法、借用绑定演算、`drop x` | 现行 |
 | [core/03 视图与溯源](./core/03_views_and_origin.md) | `IsView`、Origin 演算、五条封锁公理 | 现行 |
 | [core/04 错误与 effect](./core/04_errors_and_effects.md) | 三层错误截断、平凡值载荷、parent 链、effect 推导 + 边界授予、`uncheck` 围栏 | 现行 |

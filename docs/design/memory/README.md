@@ -26,7 +26,7 @@
 | [K0 第 2 版](./draft/k0_lifetime_model_draft.md) | 生命期安全分解定理、义务矩阵、异步帧卡片初稿 | 无 | 全文（引理 L1–L4 并入第 4 版） |
 | [根公理论证稿](./draft/k0_root_axioms_and_orthogonality_draft.md) | Ω 层的提出、正交分流、四个混血点与替代方案 | §5.4 混血点替代方案表（止损地图） | Ω 层定义由第 4 版 §3 取代 |
 | [第 2 轮评审 A 线](./draft/k0_memory_axioms.reviewA.md)、[B 线](./draft/k0_memory_axioms.reviewB.md) | 第 4 版的独立评审与复验 | 无 | 处置见第 4 版附录 C |
-| [H1 专项提案](./draft/h1_async_mut_inplace_proposal.md) | `async mut` 原地借用与出借帧固定 | §2 R1–R4 已落地 core/02 §2.1、next/02 §1.3、§1.4（2026-10-28 B2、B5）；§5 推演场景 | — |
+| [H1 专项提案](./draft/h1_async_mut_inplace_proposal.md) | `async mut` 原地借用与出借帧固定（R2 出借帧固定 2026-10-30 M-S1 删除） | §2 R1–R4 已落地 core/02 §2.1、next/02 §1.3、§1.4（2026-10-28 B2、B5）；§5 推演场景 | — |
 | [存储域梳理](./draft/storage_domain_review.md) | 存储类别与执行域分轴、两段死亡、存储 × 借用、D1–D6 与 B1–B5 | §7 的裁定（D6-a 以 D6-a′ 为准） | — |
 | [K1 视图流](./draft/k1_view_flow_draft.md) | 双令牌、两档去向、按访问路径的来源、两层摘要 | 已落地（2026-10-28 B2、B3）：落点表 → core/02 §2.6；令牌、路径规则、返回与 `mut` 去向、两层摘要、调用方应用 → core/03 §2、§3.3–§3.7（以规范为准） | 返回预取移交（随 D6-a′） |
 | [K2 异步边界](./draft/k2_async_boundary_draft.md) | `FrameBorrows`、N2 独占区间、冷帧丢弃、完成槽、异步帧卡片初稿 | 已落地：§3 → core/03 §1.1（B3），§5、§7 → core/02 §2.1、next/02 §2.3、§7.1（B2、B5）；以规范为准 | §6 与 K2-I3 中的写回内容（M-H1-01） |
