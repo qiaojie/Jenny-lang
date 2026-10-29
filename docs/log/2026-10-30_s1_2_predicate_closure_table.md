@@ -77,7 +77,12 @@
 - `tsc --noEmit`：0 错误。
 - **回测清单**：§1 新增 E25 行；§2 反查表 `core/03 §1.1`/`core/04 §5.1`/`next/01 §4.1+§4.3`/`next/02 §2+§5`/`next/03 §2.2+§3+§6+§7`/`next/04 §4.4-§4.5+§6.2`/`next/05 §5-§7` 七处补 E25。
 
-## 5. 边界与遗留
+## 5. 验收修复（2026-10-30，[S1.2 验收报告](../tests/2026-10-30_s1_2_acceptance.md)）
+
+- **M1（Major）**：`NeedsDrop(gc(weak) T)` 误为真。`gc(weak) T` 是 `TrivialCopy`（8B `{entry_idx, gen}`、拷贝/销毁 0 指令、0 RC，next/03 §5.1；`NeedsDrop` 不含 TrivialCopy）。修：`needsDrop` 的 `gc` 分支按 `weak` 参数分流；测试把 `gc(weak)` 移入 no 组，补 `WeakRef { p: gc(weak) Vec3 }` 字段归纳与 `gc(weak)?` 可空用例；`gc?`（强 gc 可空）保留 yes——可空强引用仍要 RC 释放。
+- **m1（Minor）**：`fuzz.ts` 误拒率分母「内存规则拒绝 − 未验证」仍含被单列的 illtyped 单元（`ill` 非空时 `unverified=false` 进分母）。修：新增 `memRejectedIlltyped` 计数从分母出列（285→281，误拒率 66.0%→66.9%）；按码统计由三元组扩为四元组补 illtyped 列（`E0211 3、E0203 1`）。
+
+## 6. 边界与遗留
 
 - 依赖谓词的诊断码（`E0213`/`E0327`/`E0335` 等）**不在本片翻转**，随宿主卷在阶段 2/3 落地（计划 S1.2 验收列）。
 - 域局部推导事实（`AllocGC`/`AllocHandle`/`AccessDomainLocal`）是函数推导集机制（core/04 §5.1 + M-K5-06 并入），归 S1.4 effect_inferencer；本模块只保证 `DomainBound`/`Send` 等类型层谓词供其查询。
