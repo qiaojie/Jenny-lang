@@ -5,17 +5,18 @@
 // 逐单元取现行检查器的结论（有无错误级诊断），逐函数用参考执行运行（零参函数直接调用，
 // 其余自动驱动；另跑蓝图测试），按差分矩阵归类：
 //   接受 ∧ 无违例         一致
-//   接受 ∧ 违例 / 泄漏    健全性缺陷（须为 0）；若单元是“规则尚未实现”的反例（gap N），记为已知缺口
-//   拒绝 ∧ 违例 / 泄漏    一致（拒绝有据）
+//   接受 ∧ 违例 / 泄漏    内存健全性缺陷（须为 0）；若单元是“规则尚未实现”的反例（gap N），记为已知缺口
+//   接受 ∧ illtyped       类型健全性缺陷（须为 0，2026-10-30 验收 M6 单列）
+//   拒绝 ∧ 违例 / 泄漏    一致（拒绝有据）；拒绝 ∧ illtyped 同属拒绝有据
 //   拒绝 ∧ 无违例         疑似误拒（一次执行只覆盖一条路径）
-// 单元的执行结论（unitOutcome）：任一运行违例或泄漏为“有违例”；否则每个函数与测试都至少
-// 有一次运行为 pass（执行完成且做过泄漏检查）才算“干净”；其余（不可执行、ill-typed、超时、
-// 故障、测试失败或 ? 传出错误、无任何运行）为“未验证”，单列，不计入接受且干净、疑似误拒
-// 及误拒率分母（2026-10-29 独立复验 M1）。
+// 单元的执行结论（unitOutcome）：任一运行违例或泄漏为“有违例”；任一运行 illtyped 为
+// “illtyped”；否则每个函数与测试都至少有一次运行为 pass 才算“干净”；其余（不可执行、
+// 超时、故障、测试失败或 ? 传出错误、无任何运行）为“未验证”，单列，不计入接受且干净、
+// 疑似误拒及误拒率分母（2026-10-29 独立复验 M1）。
 // 另记：vnext（门禁拦下，不执行）。
 //
 // 运行：node tools/ref_exec.ts [--verbose]
-// 退出码：健全性缺陷非 0 即为 1。
+// 退出码：健全性缺陷（内存或类型）非 0 即为 1。
 // ============================================================================
 
 import { BAD, checkerVerdict, corpus35, MEMORY_CODES, seed10, specCorpus, type Unit, unitOutcome, type Verdict } from "../src/backend/js/corpus.ts";
@@ -60,6 +61,7 @@ function main(argv: readonly string[]): number {
     acceptedClean: 0,
     acceptedUnverified: [] as Result[],
     soundness: [] as Result[],
+    typeSoundness: [] as Result[],
     knownGap: [] as Result[],
     rejectedBad: 0,
     rejectedUnverified: [] as Result[],
@@ -82,10 +84,11 @@ function main(argv: readonly string[]): number {
     const u = unitOutcome(r.outcomes);
     if (r.verdict === "accepted") {
       if (u === "clean") cell.acceptedClean += 1;
+      else if (u === "illtyped") cell.typeSoundness.push(r);
       else if (u === "unverified") cell.acceptedUnverified.push(r);
       else if (r.unit.knownGap) cell.knownGap.push(r);
       else cell.soundness.push(r);
-    } else if (u === "bad") cell.rejectedBad += 1;
+    } else if (u === "bad" || u === "illtyped") cell.rejectedBad += 1;
     else if (!r.codes.some((c) => MEMORY_CODES.has(c.slice(0, 5)))) cell.nonMemoryReject += 1;
     else if (u === "unverified") cell.rejectedUnverified.push(r);
     else cell.suspectedFalseReject.push(r);
@@ -97,10 +100,17 @@ function main(argv: readonly string[]): number {
     return `  - [${r.unit.corpus}] ${r.unit.id} 检查器=${r.verdict}${r.codes.length > 0 ? `(${r.codes.map((c) => c.slice(0, 5)).join(",")})` : ""} 参考执行=${res}`;
   };
   if (cell.soundness.length > 0) {
-    console.log("❌ 健全性缺陷（检查器接受，参考执行报违例或泄漏）：");
+    console.log("❌ 内存健全性缺陷（检查器接受，参考执行报违例或泄漏）：");
     for (const r of cell.soundness) {
       console.log(show(r));
       for (const o of r.outcomes) if (BAD.has(o.kind)) console.log(`      ${o.detail}`);
+    }
+  }
+  if (cell.typeSoundness.length > 0) {
+    console.log("❌ 类型健全性缺陷（检查器接受，参考执行 illtyped）：");
+    for (const r of cell.typeSoundness) {
+      console.log(show(r));
+      for (const o of r.outcomes) if (o.kind === "illtyped") console.log(`      ${o.detail}`);
     }
   }
   if (verbose) {
@@ -125,10 +135,10 @@ function main(argv: readonly string[]): number {
     `\n单元 ${results.length}（vnext ${vnext}、解析阶段拒绝 ${parse}）；函数与测试运行：${runs}。`,
   );
   console.log(
-    `差分：接受且干净 ${cell.acceptedClean}；接受但未验证 ${cell.acceptedUnverified.length}；健全性缺陷 ${cell.soundness.length}；已知缺口 ${cell.knownGap.length}；` +
+    `差分：接受且干净 ${cell.acceptedClean}；接受但未验证 ${cell.acceptedUnverified.length}；健全性缺陷 ${cell.soundness.length}（内存）/ ${cell.typeSoundness.length}（类型）；已知缺口 ${cell.knownGap.length}；` +
       `拒绝且违例 ${cell.rejectedBad}；疑似误拒 ${cell.suspectedFalseReject.length}（内存规则）；内存规则拒绝但未验证 ${cell.rejectedUnverified.length}；非内存规则拒绝 ${cell.nonMemoryReject}（不参与差分）。`,
   );
-  return cell.soundness.length > 0 ? 1 : 0;
+  return cell.soundness.length > 0 || cell.typeSoundness.length > 0 ? 1 : 0;
 }
 
 process.exit(main(process.argv.slice(2)));

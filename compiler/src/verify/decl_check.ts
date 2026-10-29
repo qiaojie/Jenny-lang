@@ -47,6 +47,7 @@ export const E0218 = "E0218_ERROR_PARENT_CHAIN_VIOLATION";
 export const E0501 = "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE";
 export const E0336 = "E0336_MISSING_EXPLICIT_RETURN";
 export const E0337 = "E0337_NON_EXHAUSTIVE_MATCH";
+export const E0338 = "E0338_GUARD_ELSE_NOT_DIVERGING";
 
 const FIX: Record<string, string> = {
   [E0304]: "引用构造器不能源码直接嵌套：想要二级指针写命名字段包装（如 struct Cell { inner: heap T }）。",
@@ -65,6 +66,7 @@ const FIX: Record<string, string> = {
   [E0218]: "parent 字段类型必须是错误类型（AnyError 或具名 error）。",
   [E0501]: "禁通配符导入，写具名导入 import a.b.{x}；module 声明需要配对的 .jni/.jn 文件。",
   [E0336]: "非 void 函数与多行闭包的所有控制流出口必须显式 return expr。",
+  [E0338]: "guard 的 else 块必须发散：以 return/raise/break/continue 或 never 调用等终止语句结束。",
 };
 
 /** S1-7：错误类型自动合成、impl 中禁止手写的合成方法族（`message` 不在内，可覆写） */
@@ -423,6 +425,7 @@ export function checkDeclRules(
         if (t?.kind === "TypeNullable") return t.inner;
         return t;
       }
+      case "CatchExpr": return typeOf(e.inner, env);
       case "ResultExpr": return ctx.ret;
       case "FieldExpr": {
         const bt = typeOf(e.target, env);
@@ -498,6 +501,40 @@ export function checkDeclRules(
         return !idx.structs.has(lastSeg(p.type)); // struct 解构不可反驳；未知路径按可反驳
       }
     }
+  };
+
+  /** 模式绑定名入 env：绑定继承被匹配值类型，子位推不出按 OPAQUE（验收 B6） */
+  const bindPattern = (p: Pattern, ty: TypeExpr, env: Map<string, TypeExpr>): void => {
+    switch (p.kind) {
+      case "PatternBinding": env.set(p.name, ty); return;
+      case "PatternVariant": {
+        const vi = variantOf(p.type);
+        if (p.tuple !== null) {
+          for (const [i, sub] of p.tuple.entries()) bindPattern(sub, vi?.variant.tuplePayload?.[i] ?? OPAQUE, env);
+        }
+        if (p.record !== null) {
+          const st = idx.structs.get(lastSeg(p.type));
+          for (const f of p.record) {
+            const sf = st?.members.find((m) => m.kind === "FieldDecl" && m.name === f.name);
+            const ft = vi?.variant.recordPayload?.find((d) => d.name === f.name)?.type
+              ?? (sf && sf.kind === "FieldDecl" ? sf.type : OPAQUE);
+            if (f.pattern) bindPattern(f.pattern, ft, env); else env.set(f.name, ft);
+          }
+        }
+        return;
+      }
+      case "PatternSome": bindPattern(p.inner, ty.kind === "TypeNullable" ? ty.inner : OPAQUE, env); return;
+      case "PatternOk": bindPattern(p.inner, ty.kind === "TypeResult" ? ty.ok : OPAQUE, env); return;
+      case "PatternErr": bindPattern(p.inner, OPAQUE, env); return;
+      default: return;
+    }
+  };
+
+  /** `&&` 链上的 is 测试绑定入 env：if/while/guard 条件成立位可见（`||` 不保证成立不绑） */
+  const bindCond = (e: Expr, env: Map<string, TypeExpr>): void => {
+    if (e.kind === "IsTestExpr") bindPattern(e.pattern, typeOf(e.target, env) ?? OPAQUE, env);
+    else if (e.kind === "GroupExpr") bindCond(e.inner, env);
+    else if (e.kind === "BinaryExpr" && e.op === "&&") { bindCond(e.left, env); bindCond(e.right, env); }
   };
 
   const checkExhaustive = (m: MatchExpr, env: ReadonlyMap<string, TypeExpr>): void => {
@@ -651,27 +688,31 @@ export function checkDeclRules(
     }
     return en.variants.every((v) => covered.has(v.name));
   };
-  /** 块内是否存在指向本循环（label 为 null 指无标号循环）的 break；nested=true 时无标号 break 归属内层循环不计 */
-  const loopHasBreak = (stmts: readonly Stmt[], label: string | null, nested: boolean): boolean => {
-    const scanIf = (e: Expr): boolean => {
-      if (e.kind !== "IfExpr") return false;
-      if (loopHasBreak(e.then.stmts, label, nested)) return true;
-      if (e.elseBranch === null) return false;
-      return e.elseBranch.kind === "Block" ? loopHasBreak(e.elseBranch.stmts, label, nested) : scanIf(e.elseBranch);
-    };
-    return stmts.some((s) => {
-      if (s.kind === "BreakStmt") return s.label === null ? !nested : s.label === label;
-      if ((s.kind === "WhileStmt" || s.kind === "ForStmt") && loopHasBreak(s.body.stmts, label, true)) return true;
-      if (s.kind === "GuardStmt" && loopHasBreak(s.elseBlock.stmts, label, nested)) return true;
-      if ((s.kind === "RcheckStmt" || s.kind === "MaskStmt" || s.kind === "UncheckStmt") && loopHasBreak(s.body.stmts, label, nested)) return true;
-      if (s.kind === "ExprStmt") {
-        if (scanIf(s.expr)) return true;
-        if (s.expr.kind === "MatchExpr") {
-          for (const a of s.expr.arms) if (a.body.kind === "Block" && loopHasBreak(a.body.stmts, label, nested)) return true;
-        }
+  /** 块内是否存在指向本循环（label 为 null 指无标号循环）的 break；nested=true 时无标号 break 归属内层循环不计。
+      含块尾表达式：语句位 `if`/`match` 落在 `b.tail`（验收 B5） */
+  const loopHasBreak = (b: Block, label: string | null, nested: boolean): boolean => {
+    const scanExpr = (e: Expr): boolean => {
+      if (e.kind === "IfExpr") {
+        if (loopHasBreak(e.then, label, nested)) return true;
+        if (e.elseBranch === null) return false;
+        return e.elseBranch.kind === "Block" ? loopHasBreak(e.elseBranch, label, nested) : scanExpr(e.elseBranch);
+      }
+      if (e.kind === "MatchExpr") {
+        return e.arms.some((a) => a.body.kind === "Block" ? loopHasBreak(a.body, label, nested) : scanExpr(a.body));
+      }
+      if (e.kind === "CatchExpr") {
+        return e.body.kind === "Block" ? loopHasBreak(e.body, label, nested) : scanExpr(e.body);
       }
       return false;
-    });
+    };
+    return b.stmts.some((s) => {
+      if (s.kind === "BreakStmt") return s.label === null ? !nested : s.label === label;
+      if ((s.kind === "WhileStmt" || s.kind === "ForStmt") && loopHasBreak(s.body, label, true)) return true;
+      if (s.kind === "GuardStmt" && loopHasBreak(s.elseBlock, label, nested)) return true;
+      if ((s.kind === "RcheckStmt" || s.kind === "MaskStmt" || s.kind === "UncheckStmt") && loopHasBreak(s.body, label, nested)) return true;
+      if (s.kind === "ExprStmt" && scanExpr(s.expr)) return true;
+      return false;
+    }) || (b.tail !== null && scanExpr(b.tail));
   };
   const exprDiverges = (e: Expr, env: ReadonlyMap<string, TypeExpr>): boolean => {
     if (e.kind === "IfExpr" && e.elseBranch !== null) {
@@ -698,13 +739,14 @@ export function checkDeclRules(
       if (s.kind === "ReturnStmt" || s.kind === "RaiseStmt" || s.kind === "BreakStmt" || s.kind === "ContinueStmt") return true;
       // while true { B }：B 无指向本循环的 break → 无落出出口
       if (s.kind === "WhileStmt" && s.cond.kind === "LiteralExpr" && s.cond.value === "true" &&
-          !loopHasBreak(s.body.stmts, s.label, false)) return true;
+          !loopHasBreak(s.body, s.label, false)) return true;
       if (s.kind === "ExprStmt" && exprDiverges(s.expr, env)) return true;
       if ((s.kind === "RcheckStmt" || s.kind === "MaskStmt" || s.kind === "UncheckStmt") && blockDiverges(s.body, env)) return true;
     }
     return false;
   };
-  const blockDiverges = (b: Block, env: ReadonlyMap<string, TypeExpr>): boolean => b.tail === null && diverges(b.stmts, env);
+  const blockDiverges = (b: Block, env: ReadonlyMap<string, TypeExpr>): boolean =>
+    (b.tail !== null && exprDiverges(b.tail, env)) || diverges(b.stmts, env);
   const checkReturnExits = (name: string, ret: TypeExpr | null, body: Block, span: SourceSpan,
                             env: ReadonlyMap<string, TypeExpr>, isIter: boolean): void => {
     if (ret === null || scalarOf(ret) === "void") return;
@@ -794,7 +836,9 @@ export function checkDeclRules(
       }
       case "IfExpr": {
         checkLit(e.cond, null, env);
-        blockLits(e.then, expected, env);
+        const thenEnv = new Map(env);
+        bindCond(e.cond, thenEnv);
+        blockLits(e.then, expected, thenEnv);
         if (e.elseBranch) {
           if (e.elseBranch.kind === "IfExpr") checkLit(e.elseBranch, expected, env);
           else blockLits(e.elseBranch, expected, env);
@@ -804,11 +848,14 @@ export function checkDeclRules(
       case "MatchExpr": {
         checkLit(e.scrutinee, null, env);
         checkExhaustive(e, env);
+        const st = typeOf(e.scrutinee, env) ?? OPAQUE;
         for (const arm of e.arms) {
           checkPattern(arm.pattern);
-          if (arm.guard) checkLit(arm.guard, null, env);
-          if (arm.body.kind === "Block") blockLits(arm.body, expected, env);
-          else checkLit(arm.body, expected, env);
+          const armEnv = new Map(env);
+          bindPattern(arm.pattern, st, armEnv);
+          if (arm.guard) checkLit(arm.guard, null, armEnv);
+          if (arm.body.kind === "Block") blockLits(arm.body, expected, armEnv);
+          else checkLit(arm.body, expected, armEnv);
         }
         return;
       }
@@ -887,10 +934,13 @@ export function checkDeclRules(
       case "FieldExpr": checkLit(e.target, null, env); return;
       case "OptChainExpr": checkLit(e.target, null, env); return;
       case "PropagateExpr": checkLit(e.inner, expected, env); return;
-      case "CatchExpr":
+      case "CatchExpr": {
         checkLit(e.inner, expected, env);
-        if (e.body.kind === "Block") blockLits(e.body, null, env); else checkLit(e.body, null, env);
+        const cenv = e.binder === null ? env : new Map(env);
+        if (e.binder !== null) cenv.set(e.binder, OPAQUE); // 错误值类型不在 ErrorSpec 层可解，按 OPAQUE
+        if (e.body.kind === "Block") blockLits(e.body, null, cenv); else checkLit(e.body, null, cenv);
         return;
+      }
       case "TupleExpr": case "ArrayLitExpr": {
         // 元素期望：元组逐项 / 数组取元素类型 / 其余位置不可见（不报 E0312）
         const wants: readonly (TypeExpr | null)[] = expected === null
@@ -936,6 +986,8 @@ export function checkDeclRules(
         if (name !== null) {
           const t = s.typeAnn ?? typeOf(s.value, env);
           if (t !== null) env.set(name, t);
+        } else if (pat !== null) {
+          bindPattern(pat, s.typeAnn ?? typeOf(s.value, env) ?? OPAQUE, env);
         }
         checkLit(s.value, s.typeAnn, env);
         return;
@@ -952,28 +1004,36 @@ export function checkDeclRules(
       case "ExprStmt": checkLit(s.expr, null, env); return;
       case "GuardStmt":
         checkLit(s.cond, null, env);
+        bindCond(s.cond, env); // guard 成立后绑定在后续语句可见
+        if (!blockDiverges(s.elseBlock, env)) diag(E0338, `guard 的 else 块不发散`, s.elseBlock.span);
         blockLits(s.elseBlock, null, env);
         return;
       case "ForStmt": {
         const iter = s.iter;
+        let itemTy: TypeExpr | null = s.itemType;
         if (iter.kind === "BinaryExpr" && (iter.op === ".." || iter.op === "..=")) {
           const other = typeOf(iter.left, env) ?? typeOf(iter.right, env);
           const want = s.itemType ?? other;
           checkLit(iter.left, want, env);
           checkLit(iter.right, want, env);
+          itemTy = itemTy ?? want;
         } else {
           checkLit(iter, null, env);
+          itemTy = itemTy ?? elemOf(typeOf(iter, env));
         }
         const inner = new Map(env);
-        if (s.itemType !== null) inner.set(s.item, s.itemType);
-        if (s.second !== null && s.secondType !== null) inner.set(s.second, s.secondType);
+        inner.set(s.item, itemTy ?? OPAQUE); // 元素类型推不出按 OPAQUE，避免对绑定名下报 E0312
+        if (s.second !== null) inner.set(s.second, s.secondType ?? OPAQUE);
         blockLits(s.body, null, inner);
         return;
       }
-      case "WhileStmt":
+      case "WhileStmt": {
         checkLit(s.cond, null, env);
-        blockLits(s.body, null, env);
+        const bodyEnv = new Map(env);
+        bindCond(s.cond, bodyEnv); // `while x is P` 绑定在循环体可见
+        blockLits(s.body, null, bodyEnv);
         return;
+      }
       case "MaskStmt": case "UncheckStmt": case "RcheckStmt":
         blockLits(s.body, null, env);
         return;

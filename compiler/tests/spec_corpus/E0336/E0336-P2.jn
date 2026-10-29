@@ -1,0 +1,12 @@
+// case: E0336-P2
+// spec: next/00 §2.2（R6-F1，S1-6 终止性；验收 B5）
+// expect: -
+// mode: run
+// milestone: M3
+
+// 无标号 break 归属内层循环，外循环仍无落出出口 → 函数体终止，不报 E0336
+fn ok() -> i64 {
+  :outer while true {
+    while true { break }
+  }
+}

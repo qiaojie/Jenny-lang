@@ -1,0 +1,19 @@
+// case: E0336-N2
+// spec: next/00 §2.2（R6-F1，S1-6 终止性；验收 B5）
+// expect: E0336
+// mode: run
+// milestone: M3
+
+fn bad(x: i64) -> i64 {
+  while true {
+    if x > 0 { break }
+  }
+}
+fn bad2(x: i64) -> i64 {
+  while true {
+    match x {
+      0 -> { return 0 }
+      _ -> { break }
+    }
+  }
+}

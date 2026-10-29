@@ -156,11 +156,14 @@ export const MEMORY_CODES = new Set([
 export const BAD: ReadonlySet<string> = new Set(["violation", "leak"]);
 
 /**
- * 单元的执行结论（2026-10-29 独立复验 M1）：任一运行违例或泄漏为 "bad"；否则每个函数与
- * 测试至少有一次运行为 pass 才为 "clean"；其余（含无任何运行）为 "unverified"
+ * 单元的执行结论（2026-10-29 独立复验 M1；2026-10-30 验收 M6 增 "illtyped"）：任一运行
+ * 违例或泄漏为 "bad"（内存健全性缺陷）；任一运行 illtyped 为 "illtyped"（类型健全性缺陷，
+ * 检查器接受但参考执行报类型混淆）；否则每个函数与测试至少有一次运行为 pass 才为 "clean"；
+ * 其余（含无任何运行）为 "unverified"
  */
-export function unitOutcome(outcomes: readonly TestOutcome[]): "bad" | "clean" | "unverified" {
+export function unitOutcome(outcomes: readonly TestOutcome[]): "bad" | "illtyped" | "clean" | "unverified" {
   if (outcomes.some((o) => BAD.has(o.kind))) return "bad";
+  if (outcomes.some((o) => o.kind === "illtyped")) return "illtyped";
   if (outcomes.length === 0) return "unverified";
   const passed = new Map<string, boolean>();
   for (const o of outcomes) passed.set(o.name, (passed.get(o.name) ?? false) || o.kind === "pass");

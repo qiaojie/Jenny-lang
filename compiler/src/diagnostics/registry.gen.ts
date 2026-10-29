@@ -87,6 +87,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0335", fullName: "E0335_TREE_ONLY_IN_NON_TREE_STORAGE", level: "E", status: "vnext" },
   { code: "E0336", fullName: "E0336_MISSING_EXPLICIT_RETURN", level: "E", status: "现行" },
   { code: "E0337", fullName: "E0337_NON_EXHAUSTIVE_MATCH", level: "E", status: "现行" },
+  { code: "E0338", fullName: "E0338_GUARD_ELSE_NOT_DIVERGING", level: "E", status: "现行" },
   { code: "E0501", fullName: "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE", level: "E", status: "现行" },
   { code: "E0502", fullName: "E0502_CIRCULAR_DEPENDENCY", level: "E", status: "现行" },
   { code: "E0504", fullName: "E0504_UNEXPORTED_MODULE", level: "E", status: "现行" },
@@ -185,6 +186,4 @@ export const PANIC_LEVELS: Readonly<Record<string, string>> = {
   STACK_ALLOC_BAD_LENGTH: "可恢复",
   FAULT_DURING_TEARDOWN: "致命",
   DOMAIN_SEALED_ACCESS: "致命",
-  MATCH_NO_ARM_HIT: "可恢复",
-  GUARD_ELSE_NOT_DIVERGING: "可恢复",
 };

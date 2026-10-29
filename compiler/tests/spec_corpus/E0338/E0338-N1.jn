@@ -1,0 +1,18 @@
+// case: E0338-N1
+// spec: next/00 §2.2、附录 A GuardStmt（2026-10-30 补充裁定 S1-6 第 2 条；验收 M5）
+// expect: E0338
+// mode: run
+// milestone: M3
+
+fn bad(x: i64?) -> i64 {
+  guard x is some(v) else {
+    val y: i64 = 1
+  }
+  return v
+}
+fn bad2(x: i64) -> i64 {
+  guard x > 0 else {
+    if x < 0 { return 0 }
+  }
+  return x
+}
