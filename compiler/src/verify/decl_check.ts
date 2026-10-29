@@ -130,6 +130,10 @@ function buildIndex(files: readonly ModuleFile[]): DeclIndex {
 const OPAQUE_SPAN: SourceSpan = { file: "", startLine: 0, startCol: 0, endLine: 0, endCol: 0 };
 const OPAQUE: TypeExpr = { kind: "TypeName", path: ["<opaque>"], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr;
 const I64: TypeExpr = { kind: "TypeName", path: ["i64"], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr;
+// core/01 §1.2：不能以 T{…} 构造的已知头；其余未解析头按 Q4 不透明（验收 B4）
+const NONCONSTRUCTIBLE_HEADS: ReadonlySet<string> = new Set([
+  ...SCALARS, "str", "literal", "String", "void", "never", "Vec", "SlotBuf", "Result", "Option",
+]);
 
 function scalarOf(t: TypeExpr | null): string | null {
   if (t === null || t.kind !== "TypeName") return null;
@@ -548,7 +552,12 @@ export function checkDeclRules(
     const st = idx.structs.get(lastSeg(tn));
     const vi = variantOf(tn);
     if (st === undefined && vi === null) {
-      diag(E0315, `\`${tn.path.join(".")}\` 不是可构造的记录 / 变体记录头`, h.span);
+      // 头名解析不到声明（导入名、跨模块类型、书写错误）按 Q4 不透明：不报；
+      // E0315 只管"已知不可构造"的头（core/01 §1.2 清单、声明内枚举/错误名、内建名义类型）
+      const name = lastSeg(tn);
+      if (NONCONSTRUCTIBLE_HEADS.has(name) || idx.enums.has(name)) {
+        diag(E0315, `\`${tn.path.join(".")}\` 不是可构造的记录 / 变体记录头`, h.span);
+      }
       return;
     }
     const declFields = st
@@ -718,7 +727,7 @@ export function checkDeclRules(
         if (e.init.kind === "PosInits") {
           const want = h.kind === "ScalarHead"
             ? { kind: "TypeName", path: [h.name], segArgs: [[]], span: h.span } as TypeName
-            : h.kind === "ArrayHead" ? h.elem : null;
+            : h.kind === "ArrayHead" ? h.elem : OPAQUE;
           for (const a of e.init.items) checkLit(a, want, env);
         } else if (e.init.kind === "FieldInits") {
           const fieldType = (name: string): TypeExpr | null => {
@@ -731,9 +740,16 @@ export function checkDeclRules(
             const f = variantOf(h.type)?.variant.recordPayload?.find((x) => x.name === name);
             return f?.type ?? null;
           };
-          for (const fi of e.init.items) if (fi.value) checkLit(fi.value, fieldType(fi.name), env);
+          // 字段类型不可见（头未解析或字段未知，E0315/E0314 已按其码报出）→ OPAQUE 不连坐 E0312
+          for (const fi of e.init.items) if (fi.value) checkLit(fi.value, fieldType(fi.name) ?? OPAQUE, env);
         } else if (e.init.kind === "FillInit") {
-          checkLit(e.init.value, h.kind === "ArrayHead" ? h.elem : null, env);
+          const want = h.kind === "ArrayHead" ? h.elem
+            : h.kind === "RecordHead"
+              ? (idx.structs.get(lastSeg(h.type))?.members.find((m) => m.kind === "FieldDecl" && m.name === "fill") as { type: TypeExpr } | undefined)?.type
+                ?? variantOf(h.type)?.variant.recordPayload?.find((x) => x.name === "fill")?.type
+                ?? OPAQUE
+              : OPAQUE;
+          checkLit(e.init.value, want, env);
         }
         return;
       }

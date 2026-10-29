@@ -1,0 +1,9 @@
+// case: E0315-N2
+// spec: core/01 §1.2（str 是不可构造头；已知不可构造头报 E0315，字段字面量不连坐 E0312）
+// expect: E0315
+// mode: run
+// milestone: M3
+
+fn bad() {
+  val s = str { x: 1 }
+}

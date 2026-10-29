@@ -1,0 +1,20 @@
+// case: E0315-P2
+// spec: core/01 §1.2（E0315 只管已知不可构造头）；Q4 未知名不透明；S1.1 验收 B4 回归
+// expect: -
+// mode: run
+// milestone: M3
+
+import geo.shapes.{Point}
+
+fn f() -> i64 {
+  val p: Point = Point { x: 1, y: 2 }
+  return p.x
+}
+fn g() -> i64 {
+  val q = Foo { kind: 1 }
+  return q.kind
+}
+fn h() -> i64 {
+  val r = geo.shapes.Point { x: 3, y: 4 }
+  return r.y
+}
