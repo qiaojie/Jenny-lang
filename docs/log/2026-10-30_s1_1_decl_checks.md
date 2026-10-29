@@ -144,3 +144,25 @@
 
 - E23：304 单元、干净 88（E0319-P3 `probe()` +1）、未验证 23（E0315-P2 运行级 `unrunnable` +1）、非内存拒绝 27（E0315-N2 +1）、健全性缺陷 0；
 - `tsc --noEmit` 0 错误；`regress.ts` 复跑见提交记录。
+
+---
+
+## 第三轮：§8 用户裁定落地（S1-1~S1-7，S1-8 维持挂账）
+
+用户逐条裁定后同批实现、规范回填与语料补齐：
+
+- **S1-1 消歧**：`rd_parser` 新增 `guardCond` 标志与 `parseGuardCondExpr()`（guard 位无条件采纳字段模式）；if/while 等其余条件位改为——解析为**非空** `FieldPatternList`、闭合 `}` 后紧跟 `{`/`&&`/`||`/`)`，且 `condEndsWithBlock()` 前瞻确认整体条件最终接分支块 `{` 才采纳，否则回退。`condEndsWithBlock` 按 token 前瞻扫描：括号深度 ≤0 处见 `{` 即采纳；`}`/`;`/`else`/`->`/`=>`/EOF 即止。回填 B.2 第 7 条。
+- **S1-2 次序**：裁定取 (a) 书写式先、默认值后——回填 core/02 §1 第 1 条与 §3.2；`gen.ts` 现行实现即此语义（首轮 B2 修复已对齐）。
+- **S1-3 闭包迁移**：`=>` 表达式体迁移已落地，块体豁免不恢复（登记确认）。
+- **S1-4 穷尽拆码**：next/08 登记 `E0337_NON_EXHAUSTIVE_MATCH`，`E0319` 恢复形状不符原义；`checkExhaustive` 改报 E0337，穷尽面扩至 `T ! E`（`ok`/`err` 两侧）、非名义类型与已知不可枚举头（无 `_` 即报）、结构体单构造域需同型解构臂。语料 E0337-N1（枚举缺变体）/N2（i64 无 `_`）/P1（穷尽正反）。
+- **S1-5 注解位**：`core_stmt` 的 `val`/`var` 绑定注解在 `T` 后遇 `!` 时构造 `TypeResult`；错误联合位置扩至"返回位 + 类型实参位 + 绑定注解位"，回填 next/00 §2.2。语料 E0311-P2。
+- **S1-6 终止性六条**：`diverges` 重写——`while true` 无指向本循环 `break` 即终止（`loopHasBreak` 处理嵌套循环与标号，`break outer` 在嵌套循环内仍算本循环）；`never` 返回调用；handler 终止的 `?:`/`catch` 语句表达式；穷尽 `match` 全支终止（`matchExhaustive` 镜像 checkExhaustive 肯定条件）；`iter fn` 落出豁免。回填 surface/01 §2.1 与 next/00 §2.2。`while true { return 1 }` 误报消除，`while true { break }` 仍报。
+- **S1-7 合成方法**：`impl` 目标为错误类型时，`format`/`declared_message`/`into_parent`/`variant_name`/`error_code`/`to_any_error` 手写即 `E0218`（`message` 可覆写，自定义名不受限）；回填 core/04 §2.3 与 next/08 E0218 触发描述；语料 E0218-N2；运行测试改口径（原"忽略用户 format"改为编译拒绝 + 保留 `message` 覆写路径）。
+
+**附带修复**：`gen.ts` 两处裸 `Error`（match 未命中、guard else 未发散）改抛 `J.Fault`——fuzz 驱动在 E0337-N2 上曾因此类裸 Error 崩溃；next/08 登记 panic 名 `MATCH_NO_ARM_HIT` 与 `GUARD_ELSE_NOT_DIVERGING`（均可恢复）。
+
+## 复测（第三轮）
+
+- `regress.ts` 24/24：E2 104 码/23 故障名；E15 186 条（D3 9→8，`iter fn` E0336 条目随豁免消解）；E16 228 条 run 135/135、98/98 码覆盖；E23 306 单元（干净 90、未验证 23、非内存拒绝 30、缺陷 0）；E24 种子 1·1000 次缺陷 0（接受 312/196/116、拒绝 434、疑似误拒率 72.2%）。
+- 探针全过：`val r: i32 ! E1 = f(x)` 绑定 + `return r?` 零诊断；guard/if/while/`&&`/`||`/`)` 各字段模式形态零诊断，`if e is E.V { a } else { b }` 回退正确；E0337 正反例按预期；impl `format` → E0218、`message` 覆写放行。
+- §8 S1-1~S1-7 标记已裁定；S1-8（arena `str` 构造头跨卷冲突）维持挂账待裁定。
