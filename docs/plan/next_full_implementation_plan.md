@@ -1,11 +1,11 @@
 # `next/` 规范全量实现与解释器运行期验证整体规划（M2b–M6）
 
-> **状态**：**已拍板**（2026-10-29 立项；同日按评审意见修订，§7 全部采纳建议，见“拍板结论”）。下一步：S0.1 M2b-1 独立复验
+> **状态**：**已拍板**（2026-10-29 立项；同日按评审意见修订，§7 全部采纳建议，见“拍板结论”）。**S0.1 M2b-1 独立复验 2026-10-29 通过**（首次复验查出 B1/M1，R8 修复后第二次复验通过）。下一步：阶段 1（M3 + M4 + next/01）
 > **前置**：
 > - 公理层与 K5 联合核对通过，落地批次 B0–B7 已全部完成（[`k5_landing_batches_plan.md`](./k5_landing_batches_plan.md)），[`core/00`–`05`](../design/specs/core/00_memory_model.md) 与 [`next/00`–`05`](../design/specs/next/00_syntax_and_control_flow.md) 规则已同步；
 > - 编译器 C1 前端（133 条产生式全量可解析）、C2（M1 所有权底座）、C3（M2 视图溯源 + K-1 两层摘要 `FlowImpl`）已准出（[`2026-10-28_m2_exit_report.md`](../tests/2026-10-28_m2_exit_report.md)）；
 > - 规范语料（[`spec_corpus_plan.md`](./spec_corpus_plan.md)，96 码 218 条）与 K0 公理语料（[`35_k0_axiom_examples.md`](../design/specs/tests/35_k0_axiom_examples.md)，71 条源码 + 13 条 `A13-R` 运行时故障注入）已就位；
-> - M2b-1 JS 参考执行与 `jrt` 审计运行时 R0–R7 已完成，准出指标 1–5 达成、指标 6（独立复验）待进行（[`m2b_reference_execution_plan.md`](./m2b_reference_execution_plan.md)，[准出报告](../tests/2026-10-28_m2b1_exit_report.md)）。
+> - M2b-1 JS 参考执行与 `jrt` 审计运行时已准出：§7 指标 1–6 达成，2026-10-29 第二次独立复验通过（[`m2b_reference_execution_plan.md`](./m2b_reference_execution_plan.md)，[准出报告](../tests/2026-10-28_m2b1_exit_report.md)，[复验报告](../tests/2026-10-29_m2b1_independent_review.md)）。
 > **定位**：落实 2026-10-28 路线调整（用户：“先把 c99 后端实现延后，先把语言规范都推至成熟”）。以 **JS 参考执行 + `jrt` 审计运行时** 为伴随式运行期验证底座，实现 MVP 剩余里程碑（M3、M4）与 `next/` 扩展卷组（M5、M6，对应组件 `K-2`–`K-7`），做“静态诊断 ↔ 运行期后果”双向验证，**逐卷**把 `next/` 推至“现行”；C99 后端（M2b-2）置于最后。
 > **本计划的首要产出是规范缺陷的发现与修订**，实现是发现缺陷的手段；规范缺陷的处置见 §5。
 
