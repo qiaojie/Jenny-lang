@@ -2,7 +2,7 @@
 
 > **验收状态**：**PASSED（全部 5 项准出门禁 100% 达标）**  
 > **验收日期**：2026-10-17  
-> **对应计划**：[`docs/plan/stage3_jenny_spin_plan.md`](../plan/stage3_jenny_spin_plan.md)  
+> **对应计划**：[`docs/plan/stage3_jenny_spin_plan.md`](../../plan/archive/stage3_jenny_spin_plan.md)  
 > **对应日志**：[`docs/log/2026-10-17_stage3_execution_log.md`](../../log/2026-10-17_stage3_execution_log.md)  
 > **编译器版本**：`compiler/jenny-flow/jenny_flow.py` (`Jenny-Spin v0.4`)
 

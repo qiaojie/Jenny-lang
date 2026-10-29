@@ -37,3 +37,47 @@
 ## 5. 待办（下一切片 jrt 侧 + §8.5 挂账）
 
 `gen.ts`/`jrt`：实例化类型字典（`type_id`+谓词）、`dyn`/`heap dyn` 胖指针动态分发、`.try_as<T>()`、`heap fn` 盒装闭包求值与 m-2 误报；`heap T`→`heap dyn` 的 impl 关系校验（S1-13 待裁定）。
+
+---
+
+# 第二轮：静态侧验收修复（2026-10-30，按验收报告 B1/B2/M1/M2/m1 + §8.5 拍板）
+
+首轮独立验收不通过（[验收报告](../tests/2026-10-30_s1_3_static_acceptance.md)），裁定与修复同批落地：
+
+## 1. B1 里氏契约改"可证明违例才报"
+
+`E0507`/`E0508` 原实现把"证明不了蕴含"当违例——`requires true` 误判加严、`k >= 1` ≡ `k > 0`（整数域）误拒、`A && A` 不认为蕴含 `A`。按裁定改判定口径：
+
+- `relBound`：整数域 `x > K ≡ x >= K+1`、`x < K ≡ x <= K-1` 折算归一；浮点严格序保留 `gt`/`lt`；`x >= K` / `K <= x` 双向归一 `{lhs, dir, val}`。
+- `conjuncts`：顶层 `&&` 合取拆分；`clauseImplies(a, b)` 要求 b 的每个合取子句均被 a 覆盖；`isTrueLit`——`requires true` 恒不严于。
+- E0507：impl 前置子句**不被** trait 前置集蕴含且非 `true` → 可证明加严才报（`k > 5` vs `k > 0` 仍拦）。
+- E0508：trait 后置子句既不被 impl 蕴含、又有同 lhs 关系域界可证不蕴含（`provablyNotImplies`）→ 才报；证明不了不报错（`result != 0` vs `result >= 0` 放行，运行期兜底）。
+- 回填 next/01 §1.4 第 3 条"判定口径"。语料：E0507-P2/P3/P4、E0508-P2/P3。
+
+## 2. B2 + S1-13 裁定：`E0512_DYN_ERASURE_WITHOUT_IMPL`
+
+- `DeclIndex.impls: Map<trait, Set<type>>` 登记 `impl Trait for Type` 关系。
+- `checkErasure` 扩展：`want` 为 `dyn P`/`heap dyn P`、实参解析为具体类型 `T` 或 `heap T`（`typeOf` 新增 `NewExpr → TypeRef(heap, ·)`）→ 查 `impls[P] ∋ T`，缺失报 `E0512`；栈 dyn 与 heap dyn 同查，实参/绑定标注/return 三位同查。视图值进 `heap dyn`/`heap fn` 仍 `E0203`（优先）。dyn→dyn 传递与未决类型按 Q4 不连坐。
+- next/01 §2.1 补"擦除的 impl 前置"条文。语料：E0512-N1/N2/P1。
+
+## 3. M1（m-2）：`own`/`copy` 捕获在体内误报 E0201
+
+根因：`island` 克隆全栈，`own` 捕获名在体内解析到外层已 Moved 绑定。修复：闭包岛在栈顶压"环境盒绑定"——`own`/`copy` 捕获名在体内重新绑定为闭包自有 `Alive` 值（mutable、继承类型/存储类/Origin）；`mut`/默认借用捕获仍解析外层位置。外侧在捕获后再用仍 `E0201`（移交语义未破坏）。语料：E0201-P2。
+
+## 4. M2：E0507/E0508/E0511 回 `vnext`
+
+规划 §3.3：卷升格时才把该卷码转现行。三码状态改 `vnext`（描述注明"S1.3 已实现，随卷升格转现行"）；`E0512` 同登记 `vnext`。next/08 登记后 `diag-sync`。
+
+## 5. S1-10 裁定：关联类型绑定位 `type Name = TypeExpr`
+
+- 附录 A：`ImplDecl` 成员增 `AssocTypeBinding`；`grammar-sync`；解析器 `p.at("type")` 分支；AST `AssocTypeBinding{name, bound}`；`ImplMember` 并项；`ast_printer` 补打印；parser 覆盖表补正例。
+- `checkTraitImpl`：trait 的每个 `AssocTypeDecl` 须在 impl 有绑定（缺失 → `E0511`；`delegate` 合成协议整体豁免）；`sigKey` 把 `Self.X`/`Owner.X` 投影经绑定解析到具体类型——impl 写 `Self.Frame` 或直接写绑定类型均可对齐。
+- next/01 §5 示例修正：`impl Codec for JsonCodec` 补 `type Frame = JsonFrame`（空块盖章不盖关联类型）。语料：E0511-N4/P2。
+
+## 6. m1：139 处归档链接修复
+
+`df2317a` 计划归档搬迁未改引用方。脚本按 basename 解析重写：`docs/plan/archive/` 优先、仓库唯一同名次之；**`docs/design/archive/` 与 `compiler/archive/` 只读证据区内的链接一律不改**（误改已还原）。净修 ~96 处（规范卷 13 处含 D1 失效项），剩余断链均为迁移无关历史项与只读区内部项。E15 D1 21 → 8（回旧基线）。
+
+## 7. 基线
+
+`regress.ts` 25/25 全绿前曾出现两处"接受∧illtyped"（E0512-P1 调用 `dyn` 方法——分发属 jrt 侧未落地）：P 例改为只验证静态判定不调用 `dyn` 方法后清零。E2 107 码；E5/E8 断言随 `AssocTypeBinding` 增 1 更新（134 产生式）；E11 断言 106→107、全名 57→58；E16 250 条 run 163/163、覆盖 100/100；E23 330 单元干净 92、缺陷 0/0、拒绝且 illtyped 3；E24 缺陷 0/0、误拒率 68.0%（187/275）。

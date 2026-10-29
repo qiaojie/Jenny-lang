@@ -2,7 +2,7 @@
 
 **日期**：2026-10-17  
 **版本**：`Jenny-Native v1.0`  
-**对应计划**：[`../plan/stage4_jenny_native_plan.md`](../plan/stage4_jenny_native_plan.md)  
+**对应计划**：[`../plan/stage4_jenny_native_plan.md`](../../plan/archive/stage4_jenny_native_plan.md)  
 **对应日志**：[`../log/2026-10-17_stage4_execution_log.md`](../../log/2026-10-17_stage4_execution_log.md)
 
 ---

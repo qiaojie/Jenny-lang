@@ -3,7 +3,7 @@
 > **推演线**：B（对抗与跨卷视角）
 > **阶段**：R1（按公理盲推）
 > **基线提交**：`ee008a0`
-> **依据**：[公理体系第 1 轮计划](../../../../../plan/archive/axiom_round1_dry_run_plan.md) §4 X6；[K0 第 3 版](../../../../plan/k0_axiom_system_draft.md) §1 C5、§3（A1–A14）；[规范修改清单](../../../../../plan/archive/reverify_fix_change_ledger.md)；[next/08 诊断码注册表](../../next/08_diagnostics_registry.md)；[编译器重构计划](../../../../plan/compiler_rearchitecture_plan.md)。
+> **依据**：[公理体系第 1 轮计划](../../../../../plan/archive/axiom_round1_dry_run_plan.md) §4 X6；[K0 第 3 版](../../../../memory/draft/k0_axiom_system_draft.md) §1 C5、§3（A1–A14）；[规范修改清单](../../../../../plan/archive/reverify_fix_change_ledger.md)；[next/08 诊断码注册表](../../../next/08_diagnostics_registry.md)；[编译器重构计划](../../../../../plan/compiler_rearchitecture_plan.md)。
 > **覆盖条目数**：**14 条公理（A1–A14）** × C5 五要素（`(a)` 规范位置、`(b)` 诊断码/类型规则/故障名及注册表状态、`(c)` 运行期协议文本、`(d)` 规范正反例、`(e)` 编译器/运行时承担组件與修改清单对应）。
 > **本包发现统计**：
 > - `L`（落地缺口）：**6 项**（**3 🟠 / 3 🟡**：`B-X6/L-1` 🟠、`B-X6/L-2` 🟠、`B-X6/L-3` 🟠、`B-X6/L-4` 🟡、`B-X6/L-5` 🟡、`B-X6/L-6` 🟡）

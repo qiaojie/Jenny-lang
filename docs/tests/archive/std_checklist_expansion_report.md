@@ -1,6 +1,6 @@
 # `std` 清单补全验收报告 (2026-10-19)
 
-> 计划：[`../plan/std_checklist_expansion_plan.md`](../plan/std_checklist_expansion_plan.md) · 日志：[`../log/2026-10-19_std_checklist_expansion_log.md`](../../log/2026-10-19_std_checklist_expansion_log.md)
+> 计划：[`../plan/std_checklist_expansion_plan.md`](../../plan/archive/std_checklist_expansion_plan.md) · 日志：[`../log/2026-10-19_std_checklist_expansion_log.md`](../../log/2026-10-19_std_checklist_expansion_log.md)
 
 ## 实测（`node compiler/src/jenny.ts std-check`）
 | 指标 | 补全前 | 补全后 |

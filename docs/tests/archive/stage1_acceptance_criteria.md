@@ -1,7 +1,7 @@
 # Stage 1 测试与准出验收记录 (`Jenny-Flow v0.2`)
 
 > **测试文档编号**：`TEST-STAGE1-001`  
-> **关联计划**：[`../plan/stage1_jenny_flow_plan.md`](../plan/stage1_jenny_flow_plan.md)  
+> **关联计划**：[`../plan/stage1_jenny_flow_plan.md`](../../plan/archive/stage1_jenny_flow_plan.md)  
 > **关联日志**：[`../log/2026-10-17_stage1_execution_log.md`](../../log/2026-10-17_stage1_execution_log.md)  
 > **关联路线图**：[`../../ROADMAP.md`](../../../ROADMAP.md)  
 > **当前状态**：🟢 **全部通过 (PASSED - Gate 1 Cleared)**

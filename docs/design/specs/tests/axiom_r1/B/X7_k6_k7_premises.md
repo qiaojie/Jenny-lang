@@ -3,7 +3,7 @@
 > **推演线**：B（对抗与跨卷视角）
 > **阶段**：R1（按公理盲推）
 > **基线提交**：`ee008a0`
-> **依据**：[公理体系第 1 轮计划](../../../../../plan/archive/axiom_round1_dry_run_plan.md) §4 X7；[K0 第 3 版](../../../../plan/k0_axiom_system_draft.md) §3 A2/A3/A5/A9/A10/A11/A13、§6 U6/U7；[K0 第 2 版](../../../../plan/k0_lifetime_model_draft.md) §5.4 P9/P10；[K3 论证稿](../../../../plan/k3_runtime_witness_draft.md) §7.1（`K3-T1`）。
+> **依据**：[公理体系第 1 轮计划](../../../../../plan/archive/axiom_round1_dry_run_plan.md) §4 X7；[K0 第 3 版](../../../../memory/draft/k0_axiom_system_draft.md) §3 A2/A3/A5/A9/A10/A11/A13、§6 U6/U7；[K0 第 2 版](../../../../memory/draft/k0_lifetime_model_draft.md) §5.4 P9/P10；[K3 论证稿](../../../../memory/draft/k3_runtime_witness_draft.md) §7.1（`K3-T1`）。
 > **纪律**：按计划 §4 X7，本包**只探查并登记公理体系（A2、A3、A5、A9、A10、A11、A13）要求 K6 与 K7 提供哪些前提与不变式**，不起草 K6 / K7 的具体语法或实现方案。
 > **场景总数**：**10 个场景**（U6 / K6: 5 个；U7 / K7: 5 个；满足各 ≥ 5 个场景的下限）。
 > **本包发现统计**：

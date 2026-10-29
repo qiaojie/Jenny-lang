@@ -1,7 +1,7 @@
 # Stage 3 (`Jenny-Spin v0.4`) 开发与实证执行日志
 
 > **日期**：2026-10-17  
-> **关联计划**：[`docs/plan/stage3_jenny_spin_plan.md`](../plan/stage3_jenny_spin_plan.md)  
+> **关联计划**：[`docs/plan/stage3_jenny_spin_plan.md`](../plan/archive/stage3_jenny_spin_plan.md)  
 > **关联验收报告**：[`docs/tests/archive/stage3_acceptance_criteria.md`](../tests/archive/stage3_acceptance_criteria.md)
 
 ---

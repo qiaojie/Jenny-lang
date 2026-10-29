@@ -2,7 +2,7 @@
 
 > **版本**：`Jenny-Mem v0.3` (Stage 2 Gate Acceptance)
 > **测试日期**：2026-10-17
-> **关联计划**：[`docs/plan/stage2_jenny_mem_plan.md`](../plan/stage2_jenny_mem_plan.md)
+> **关联计划**：[`docs/plan/stage2_jenny_mem_plan.md`](../../plan/archive/stage2_jenny_mem_plan.md)
 > **关联日志**：[`docs/log/2026-10-17_stage2_execution_log.md`](../../log/2026-10-17_stage2_execution_log.md)
 > **跨语言对标基线**：[`docs/design/对象生命期管理_AI跨语言痛点与实证基线.md`](../../design/对象生命期管理_AI跨语言痛点与实证基线.md)
 

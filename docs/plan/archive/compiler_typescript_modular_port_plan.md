@@ -2,7 +2,7 @@
 
 > **创建日期**：2026-10-18  
 > **目标阶段**：`v0.2-alpha2` 编译器架构升级（Python 单文件巨石 $\rightarrow$ 模块化原生 TypeScript）  
-> **关联文档**：[`AGENTS.md`](../../AGENTS.md)、[`MEMORY.md`](../../MEMORY.md)、[`compiler_de_magic_and_library_extraction_plan.md`](./compiler_de_magic_and_library_extraction_plan.md)
+> **关联文档**：[`AGENTS.md`](../../../AGENTS.md)、[`MEMORY.md`](../../../MEMORY.md)、[`compiler_de_magic_and_library_extraction_plan.md`](./compiler_de_magic_and_library_extraction_plan.md)
 
 ---
 

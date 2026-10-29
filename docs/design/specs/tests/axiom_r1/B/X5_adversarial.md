@@ -3,7 +3,7 @@
 > **推演线**：B（对抗与跨卷视角）
 > **阶段**：R1（按公理盲推）
 > **基线提交**：`ee008a0`
-> **依据**：[公理体系第 1 轮计划](../../../../../plan/archive/axiom_round1_dry_run_plan.md) §4 X5、§4.2；[K0 第 3 版](../../../../plan/k0_axiom_system_draft.md) §3（A1–A14）；[K0 第 2 版](../../../../plan/k0_lifetime_model_draft.md)；[K1 第 2 版](../../../../plan/k1_view_flow_draft.md)；[K2](../../../../plan/k2_async_boundary_draft.md)；[K3](../../../../plan/k3_runtime_witness_draft.md)；[K4](../../../../plan/k4_opaque_carrier_draft.md)；[存储域梳理第 2 版](../../../../plan/storage_domain_review.md) §7。
+> **依据**：[公理体系第 1 轮计划](../../../../../plan/archive/axiom_round1_dry_run_plan.md) §4 X5、§4.2；[K0 第 3 版](../../../../memory/draft/k0_axiom_system_draft.md) §3（A1–A14）；[K0 第 2 版](../../../../memory/draft/k0_lifetime_model_draft.md)；[K1 第 2 版](../../../../memory/draft/k1_view_flow_draft.md)；[K2](../../../../memory/draft/k2_async_boundary_draft.md)；[K3](../../../../memory/draft/k3_runtime_witness_draft.md)；[K4](../../../../memory/draft/k4_opaque_carrier_draft.md)；[存储域梳理第 2 版](../../../../memory/draft/storage_domain_review.md) §7。
 > **场景总数**：**34 个场景**（计划下限 30 个；A1–A14 每条公理均覆盖 ≥ 2 个场景，并完整覆盖计划 §4.2 的 6 个交界方向）。
 > **本包发现统计**：
 > - `G`（公理缺口）：**6 项**（**4 🔴 / 2 🟠**：`B-X5/G-1` 🔴、`B-X5/G-2` 🔴、`B-X5/G-3` 🔴、`B-X5/G-4` 🔴、`B-X5/G-5` 🟠、`B-X5/G-6` 🟠）
@@ -458,7 +458,7 @@ fn ka_kb_elim_bug(g1: gc Holder, g2: gc Holder) -> void {   // g1 与 g2 指向�
 ```
 
 - **逐语句状态**：
-  1. 看 **K3 §4**（[`k3_runtime_witness_draft.md`](../../../../plan/k3_runtime_witness_draft.md) 第 85–86 行）与 **next/03 §8.6 第 4 条**（第 568 行）：
+  1. 看 **K3 §4**（[`k3_runtime_witness_draft.md`](../../../../memory/draft/k3_runtime_witness_draft.md) 第 85–86 行）与 **next/03 §8.6 第 4 条**（第 568 行）：
      - K3 §4 KB（访问计数）消除条件写的是：“**区间内不运行用户代码（next/03 §8.6 第 4 条现行条件；白盒按实例化后的具体类型判定）**”；
      - 而 next/03 §8.6 第 4 条明文写着：“**`clear()` 按 core/02 §3.2 完整性公理先收缩边界、再析构元素，算白盒**”！
      - 同时 K3 §4 第 92 行自己承认：“**白盒的 `clear()` 不运行用户代码，却会释放元素中的 `gc` 引用**”！
@@ -515,9 +515,9 @@ impl FiberWrapper {
 ```
 
 - **逐语句状态**：
-  1. 看 **K4 §3.2 第 3 行与 §4.3**（[`k4_opaque_carrier_draft.md`](../../../../plan/k4_opaque_carrier_draft.md) 第 80、135–143 行）：
+  1. 看 **K4 §3.2 第 3 行与 §4.3**（[`k4_opaque_carrier_draft.md`](../../../../memory/draft/k4_opaque_carrier_draft.md) 第 80、135–143 行）：
      - K4 规定：`MayContainStrongGc(冷 Fiber)` **在类型层取假（`false`）**！理由是“冷帧作为根自己负责其内容的可达性，持有它的容器不必为它生成 `trace_fn`”；
-  2. 再看 **next/03 §11 第 1–2 条**（[`03_gc_and_managed_heap.md`](../../next/03_gc_and_managed_heap.md) 第 625–626 行）：
+  2. 再看 **next/03 §11 第 1–2 条**（[`03_gc_and_managed_heap.md`](../../../next/03_gc_and_managed_heap.md) 第 625–626 行）：
      - “**同一谓词 `MayContainStrongGc(T)` 决定是否生成 `trace_fn` / `detach_fn`、是否登记复合根、是否适用第 2 条（钩子禁令 `E0213`）**”！
   3. **跨卷冲突浮现**：
      - K4 为了让 `Vec<Fiber>` 不生成 `trace_fn`，把 `MayContainStrongGc(Fiber)` 设为 `false`；

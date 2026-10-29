@@ -2,7 +2,7 @@
 
 > **制定日期**：2026-10-18  
 > **所属阶段**：Stage 4 (`Jenny-Native v1.0`) 编译器净室化重构  
-> **关联规范**：[`../design/哲学与总纲.md`](../design/哲学与总纲.md)、[`../design/specs/06_spin_metaprogramming.md`](../design/specs/06_spin_metaprogramming.md)、[`../../library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)
+> **关联规范**：[`../design/哲学与总纲.md`](../../design/哲学与总纲.md)、[`../design/specs/06_spin_metaprogramming.md`](../design/specs/06_spin_metaprogramming.md)、[`../../library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)
 
 ---
 

@@ -3,7 +3,7 @@
 * **创建日期**：2026-10-17
 * **所属演进阶段**：**Phase 1 (`PL-LLM Track`) —— 对应 Stage 1 (`Jenny-Flow v0.2`) 完成后首次真实大模型实证验证**
 * **参考规范**：
-  * [全局工程演进路线图 (`ROADMAP.md`)](../../ROADMAP.md)
+  * [全局工程演进路线图 (`ROADMAP.md`)](../../../ROADMAP.md)
   * [模块十一：PL-LLM 联合演进与实证训练规范 (`11_llm_codesign_and_empirical_training.md`)](../design/specs/11_llm_codesign_and_empirical_training.md)
 * **状态**：✅ 已完成 (Completed)
 
@@ -18,7 +18,7 @@
    * 拉取适合 4GB 显存全量驻留的甜点代码模型 **`qwen2.5-coder:3b`**（约 1.9 GB，纯 GPU 高速推理）及可选对比模型，验证本地推理吞吐。
 2. **评测台 (`llm_eval_harness.py`) 真实盲写生成闭环升级**：
    * 升级 [`benchmarks/eval/llm_eval_harness.py`](../../benchmarks/eval/llm_eval_harness.py)，支持 **`--mode live-generate`** 模式：
-     * **Round 1（盲写生成 `Pass@1`）**：仅向本地大模型输入 [`jenny_syntax_card.md`](../../benchmarks/eval/jenny_syntax_card.md)（391 Tokens）+ 目标基准题的 `.jni` 文学化契约蓝图，要求模型直接生成 `.jn` 实现代码；
+     * **Round 1（盲写生成 `Pass@1`）**：仅向本地大模型输入 [`jenny_syntax_card.md`](../../../benchmarks/eval/jenny_syntax_card.md)（391 Tokens）+ 目标基准题的 `.jni` 文学化契约蓝图，要求模型直接生成 `.jn` 实现代码；
      * **编译器与契约沙箱裁决**：调用 `jenny_flow.py --ai-json` 与 `clang.exe` 执行语法红线检查、契约织入编译及 `@example` 沙箱测试；
      * **Round 2 ~ Round 3（`--ai-json` 诊断自愈 `Heal@2` / `Heal@3`）**：若首次编译或 `@example` 失败，自动将结构化诊断 JSON（或 C 编译器报错与契约违规栈）回喂给大模型执行多轮自愈修复。
 3. **产出首份真实 LLM 报错热力图与量化验收报告**：
