@@ -40,4 +40,35 @@
 
 - E0336 对 `guard ... else` 内隐式返回、`pipe` 尾参、闭包跨行单语句块的边界按当前口径记录；
 - A4-P3 / A4-N4 构建级（W0202 缓存差分）仍由 flow_summary_tests + m2_gate 承接；
-- jrt/驱动扩展（字段默认值次序、A2-P3、错误方法族、ref_exec 被跳用例）为 S1.1 下一切片。
+- ~~jrt/驱动扩展（字段默认值次序、A2-P3、错误方法族、ref_exec 被跳用例）为 S1.1 下一切片。~~ → 已于 2026-10-30 同文件续作收口（见下节）。
+
+---
+
+# S1.1 jrt/驱动扩展（2026-10-30 续作）
+
+## 字段默认值求值次序（R0 G8 收口）
+
+`gen.ts` 结构体构造原实现先求全部书写初始化式、再统一求省略字段默认值（日志登记的 G8 偏离）。按准出裁定「构造时、在省略字段的声明位置求值」改为：**按字段声明序遍历，书写式命中取书写式、否则取默认值**，临时量仍全部 `held` 后统一建 `rt.rec`——构造事务与失败回卷不变。
+
+口径说明：书写式在该模型下实际按声明位插槽求值——当书写顺序与声明顺序不一致时，与 core/02 §3.2「初始化式按书写顺序」字面条文存在交界。语料与 seed_10 无乱序书写用例，此处按 G8 声明位裁定执行，登记待用户裁决是否需修条文。
+
+运行级验证（`exec_tests.ts` 新增 2 例）：
+- 次序：`{ a: i64 = boomDiv(), b: i64 }` + `{ b: boomReq(0) }` → `DIVIDE_BY_ZERO` 先于 `CONTRACT_VIOLATION`（旧实现会先撞后者）。fault 不回卷为既定 MVP 语义，信号用 fault 类别区分；
+- 事务：`{ a: String = mkStr(), b: i64 }` + `{ b: maybe()? }` → `?` 回卷把 a 的 strbuf 临时量恰好析构一次、无泄漏（旧实现 b 先失败、事件为空）。与 `ownership_tests.ts` 的 A2-P3 互补（书写式失败、默认式失败两侧均锁定）。
+
+## 错误合成方法族与 parent 链（core/04 §2.3–2.4）
+
+- `gen.ts`：`emitError` 为每个 `ErrorDecl` 登记 `rt.defineError(name, {Variant: {msg, rec}})`——msg 为 `= "…"` 声明文案（`unquote` 解码），rec 为记录字段名表（`parent` 位置索引来源）。
+- `jrt.ts`：`errors` 表 + `builtin` 末尾错误分派——`message()`/`declared_message()`（声明文案 → `T.V` 兜底，字面量态 String 不分配）、`format()`（沿 `errorParent` 逐层 `this.call(message)` 以 `": "` 连接）、`into_parent`（`take` 消费外层移出 parent，无 parent 得 `null`）、`variant_name()`（静态区 `str` 视图）、`error_code()`（fnv1a32(t)<<32|fnv1a32(v) 的 i64；pkg.mod 限定名属 C ABI 层不建模）、`to_any_error()`（同构布局零指令转型，原值返回）。
+- `format()` **不可覆写**：`call()` 查用户方法表时对错误类型跳过 `format`（impl 里的 `format` 定义不生效），`message`/`declared_message` 仍按用户方法优先命中（覆写优先、declared 可旁路）。
+
+`exec_tests.ts` 新增 3 例覆盖：impl 覆写 > 声明文案 > 限定名兜底三级、`declared_message` 旁路、两层/三层链 `format`、`into_parent` 拆链、`to_any_error` 后 `format` 仍分派、用户 `format` 覆写无效、`variant_name`/`error_code` 冒烟。
+
+## ref_exec 被跳用例复核（F3 / E0315 / E0320）
+
+`--verbose --details` 全量复查「未验证」24 单元：F3 相关用例（`is` 字段模式）已随解析修复自动转正执行（`E0319-P2`、`E0211-P2`、`E0320-P1` 均在干净集）；`E0315-N1`/`E0320-N1` 为编译期正确拒绝（属拒绝桶非未验证）。其余未验证均为正当不可执行：FFI（`import c`，E0204）、`static FiberLocal`/`ThreadLocal`（E0704/E0713/E0714、A9，属 M6）、泛型/路径实参驱动构造不出（E0305/E0318）、纯声明文件无可调用函数（E0108/E0213/E0217/E0218/E0226/E0506-8）。差分基线不变（E23/E24 同基线）。
+
+## 验证
+
+- `regress.ts` **24/24**：E20 20→25（新 5 例），E23/E24 差分基线不变，其余各项同 S1.1 静态段基线；
+- `tsc --noEmit` 0 错误。
