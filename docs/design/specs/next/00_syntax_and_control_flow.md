@@ -275,7 +275,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 ### 4.2 `guard` 提前返回
 
-- `guard cond else { ... }`：`else` 块必须以 `return` / `break` / `continue` / `raise` 发散（`never` 收口）；
+- `guard cond else { ... }`：`else` 块必须以 `return` / `break` / `continue` / `raise` 发散（`never` 收口）；发散性按 §2.2 S1-6 语法级终止性判定，不发散报 `E0338`；
 - `guard x is Pattern else { ... }`：解构绑定延续到 `guard` 之后的整个剩余作用域，绑定语义见 §5.3。
 
 ### 4.3 不设 `defer`

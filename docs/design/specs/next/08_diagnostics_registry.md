@@ -109,7 +109,7 @@
 | `E0335` | `E0335_TREE_ONLY_IN_NON_TREE_STORAGE` | E | vnext | next/05 §5.3；next/02 §3、§7.1；next/01 §4.3 | `TreeOnly` 值（guard、冷 `Fiber` 及含它们的类型）进入非树宿主（core/00 A12 受限宿主表：句柄载荷、`gc` 对象、`shared` 载荷、`@tls static`、`LocalChannel`、完成信源对），或被擦除为 `heap dyn` / `gc dyn` / `heap fn` / `gc fn`；`@safe` 不豁免（M-K4-03、M-K5-03；2026-10-28 B6c 改名，原名入 §3 退役名） |
 | `E0336` | `E0336_MISSING_EXPLICIT_RETURN` | E | 现行 | next/00 §2.2 | 非 `void` 具名函数与多行闭包存在未显式 `return expr` 的控制流出口（R6-F1；2026-10-30 S1.1） |
 | `E0337` | `E0337_NON_EXHAUSTIVE_MATCH` | E | 现行 | next/00 §5.2 | `match` 缺分支未穷尽：枚举缺变体、可空/结果只覆一侧、bool 缺值、不可枚举类型无 `_` 通配或不可反驳绑定；守卫臂不计入穷尽（S1-4，2026-10-29，自 E0319 拆出） |
-| `E0338` | `E0338_GUARD_ELSE_NOT_DIVERGING` | E | 现行 | next/00 §2.2、附录 A `GuardStmt` | `guard … else {…}` 的 `else` 块按 S1-6 语法级终止性判定不发散（必须 `return`/`raise`/`break`/`continue`/`never` 调用等终止）（2026-10-30 补充裁定 S1-6 第 2 条） |
+| `E0338` | `E0338_GUARD_ELSE_NOT_DIVERGING` | E | 现行 | next/00 §4.2 | `guard … else {…}` 的 `else` 块按 S1-6 语法级终止性判定不发散（必须 `return`/`raise`/`break`/`continue`/`never` 调用等终止）（2026-10-30 补充裁定 S1-6 第 2 条） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
