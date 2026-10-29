@@ -28,6 +28,7 @@ import type {
   ReturnSpec,
   Stmt,
   StructDecl,
+  TraitDecl,
   TypeExpr,
 } from "../../frontend/surface_ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
@@ -96,6 +97,17 @@ function lastSeg(path: readonly string[]): string {
   return path[path.length - 1] ?? "";
 }
 
+/** impl 的方法表属主：`impl Trait for T` 挂 T；`impl T` 挂 T（S1.3：trait impl 方法须可被 dyn 分发命中） */
+function implOwner(d: ImplDecl): string {
+  const f = d.forType;
+  return f !== null && f.kind === "TypeName" ? lastSeg(f.path) : lastSeg(d.target.path);
+}
+
+/** `heap dyn Trait` 标注位判定（TypeRef heap → TypeDyn） */
+function isHeapDyn(t: TypeExpr | null): boolean {
+  return t !== null && t.kind === "TypeRef" && t.ctor === "heap" && t.inner.kind === "TypeDyn";
+}
+
 /** 字符串字面量原文 → 文本（转义与 JSON 一致；不一致时退回去引号原文） */
 function unquote(raw: string): string {
   try {
@@ -117,6 +129,7 @@ export class JsGen {
   private readonly structs = new Map<string, StructDecl>();
   private readonly enums = new Map<string, EnumDecl | ErrorDecl>();
   private readonly variants = new Map<string, VariantInfo>();
+  private readonly traits = new Map<string, TraitDecl>();
   private readonly fns = new Map<string, FnInfo>();
   private readonly methods = new Map<string, Map<string, FnInfo>>();
   /** 蓝图（jenny_decl）里的契约，按 Owner.name / name */
@@ -174,8 +187,11 @@ export class JsGen {
           if (it.body === null) this.contracts.set(it.name, it);
           else this.fns.set(it.name, { decl: it, owner: null, js: `F_${ident(it.name)}` });
           break;
+        case "TraitDecl":
+          this.traits.set(it.name, it);
+          break;
         case "ImplDecl": {
-          const owner = lastSeg(it.target.path);
+          const owner = implOwner(it);
           for (const m of it.members) {
             if (m.kind !== "FnDecl") continue;
             if (m.body === null) {
@@ -291,7 +307,21 @@ export class JsGen {
   }
 
   private emitImpl(d: ImplDecl): void {
-    const owner = lastSeg(d.target.path);
+    const owner = implOwner(d);
+    const overridden = new Set(d.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name));
+    // trait 默认方法：impl 未覆写时登记到具体类型名下（dyn 分发缺省路径；next/01 §1.4）
+    const trait = d.forType !== null ? this.traits.get(lastSeg(d.target.path)) : undefined;
+    if (trait !== undefined) {
+      for (const m of trait.members) {
+        if (m.kind !== "FnDecl" || m.body === null || overridden.has(m.name)) continue;
+        let tbl = this.methods.get(owner);
+        if (tbl === undefined) {
+          tbl = new Map();
+          this.methods.set(owner, tbl);
+        }
+        tbl.set(m.name, { decl: m, owner, js: `M_${ident(owner)}_${ident(m.name)}` });
+      }
+    }
     for (const m of d.members) {
       if (m.kind !== "FnDecl" || m.body === null) continue;
       const self = m.params.find((p) => p.isSelf);
@@ -299,6 +329,16 @@ export class JsGen {
       this.emitFn(m, owner);
       const js = this.methods.get(owner)?.get(m.name)?.js ?? "";
       this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js});`);
+    }
+    if (trait !== undefined) {
+      for (const m of trait.members) {
+        if (m.kind !== "FnDecl" || m.body === null || overridden.has(m.name)) continue;
+        const self = m.params.find((p) => p.isSelf);
+        const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
+        this.emitFn(m, owner);
+        const js = this.methods.get(owner)?.get(m.name)?.js ?? "";
+        this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js});`);
+      }
     }
   }
 
@@ -309,10 +349,12 @@ export class JsGen {
     const contracts = [...(blueprint?.contracts ?? []), ...d.contracts];
     const ret = d.ret ?? blueprint?.ret ?? null;
     const args = d.params.map((_, i) => `a${i}`);
+    // 泛型实例化类型字典（next/01 §3.2）：每个类型形参一个隐藏前导实参
+    const dicts = d.typeParams.map((_, i) => `__td${i}`);
     const mark = this.lines.length;
     const savedIndent = this.indent;
     try {
-      this.open(`function ${info.js}(${args.join(", ")})`);
+      this.open(`function ${info.js}(${[...dicts, ...args].join(", ")})`);
       const d0 = `$d${this.tmpN++}`;
       this.emit(`const ${d0} = rt.depth;`);
       this.emit(`rt.enter();`);
@@ -387,12 +429,33 @@ export class JsGen {
    * 栈闭包 fn[caps](params) { … }（core/02 §4.6）：捕获在构造点求值——
    * [x] / [mut x] 存 x 的位置引用；[copy k] 复制到所在作用域的拥有槽；[k = e] 借用 e（右值即语句级临时）。
    * 闭包体只看得见捕获项（作用域链截断，E0212），生成的 JS 不经 JS 闭包偷用外层变量。
+   * boxed = `new heap fn[…]`（next/01 §2.2）：捕获求值进独立环境盒 `rt.envCell` 数组
+   * （own 移出/copy 复制 = 拥有单元，借用存位 = 非拥有），随堆块释放逐个析构。
    */
-  private closure(e: Extract<Expr, { kind: "ClosureExpr" }>): string {
+  private closure(e: Extract<Expr, { kind: "ClosureExpr" }>, boxed: boolean): { fn: string; env: string | null } {
     const st = this.site(e.span);
     const caps: { name: string; loc: string }[] = [];
-    for (const c of e.captures) {
-      if (c.mode === "own") throw new Unsupported("own 捕获（heap fn，vnext）", c.span);
+    const envEntries: string[] = [];
+    e.captures.forEach((c, i) => {
+      const name = JSON.stringify(c.name);
+      if (boxed) {
+        let value: string;
+        let owned = true;
+        if (c.mode === "own") {
+          const src = c.init !== null ? this.gv(c.init) : `rt.take(rt.place(${this.reqLookup(c.name, c.span)}, ${st}), ${st})`;
+          value = src;
+        } else if (c.mode === "copy") {
+          value = c.init !== null ? this.gv(c.init) : `rt.use(rt.place(${this.reqLookup(c.name, c.span)}, ${st}), ${st})`;
+        } else {
+          // 借用/mut 捕获（检查器已拦 E0205，防御路径仍按位引用）
+          value = c.init !== null ? this.gplace(c.init) : this.tmp(`rt.place(${this.reqLookup(c.name, c.span)}, ${st})`);
+          owned = false;
+        }
+        envEntries.push(`rt.envCell(${name}, ${value}, ${owned}, ${st})`);
+        caps.push({ name: c.name, loc: `rt.loc($ENV[${i}], [], ${st})` });
+        return;
+      }
+      if (c.mode === "own") throw new Unsupported("own 捕获（heap fn 以外）", c.span);
       let loc: string;
       if (c.init !== null) {
         if (c.mode === "copy") {
@@ -414,6 +477,12 @@ export class JsGen {
         }
       }
       caps.push({ name: c.name, loc });
+    });
+    let env: string | null = null;
+    if (boxed) {
+      env = `$env${this.tmpN++}`;
+      this.emit(`const ${env} = [${envEntries.join(", ")}];`);
+      for (const c of caps) c.loc = c.loc.replaceAll("$ENV", env);
     }
     const saved = { scopes: this.scopes.splice(0), loops: this.loops.splice(0), fn: this.fn };
     const fjs = `$fn${this.tmpN++}`;
@@ -443,7 +512,14 @@ export class JsGen {
     this.scopes.push(...saved.scopes);
     this.loops.push(...saved.loops);
     this.fn = saved.fn;
-    return fjs;
+    return { fn: fjs, env };
+  }
+
+  /** 捕获名必须存在（boxed 路径的错误信息与栈闭包一致） */
+  private reqLookup(name: string, span: SourceSpan): string {
+    const src = this.lookup(name);
+    if (src === null) throw new Unsupported(`捕获了未定义的绑定 ${name}`, span);
+    return src;
   }
 
   /** ensures 中的 old(e)：入口处求值并复制（surface/02 §3，R0 G7） */
@@ -578,14 +654,32 @@ export class JsGen {
     switch (s.kind) {
       case "ValStmt": {
         if (s.pattern.kind !== "PatternBinding") throw new Unsupported("val 解构模式", s.span);
-        const v = this.coerce(this.gv(s.value), s.typeAnn, s.span);
         const js = this.bind(s.pattern.name);
+        // 栈 `dyn Trait` 绑定 = 借用胖指针：存宿主位置引用、不拥有（next/01 §2.1 零堆分配擦除）
+        if (s.typeAnn !== null && s.typeAnn.kind === "TypeDyn") {
+          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${this.gplace(s.value)}, false, ${st});`);
+          break;
+        }
+        // `heap dyn Trait` 擦除 = 堆壳移交（Box 属 UniqueMove，use 复制会成双重句柄 → DOUBLE_DROP）
+        if (isHeapDyn(s.typeAnn)) {
+          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, rt.take(${this.gplace(s.value)}, ${st}), true, ${st});`);
+          break;
+        }
+        const v = this.coerce(this.gv(s.value), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${v}, true, ${st});`);
         break;
       }
       case "VarStmt": {
-        const v = this.coerce(this.gv(s.value), s.typeAnn, s.span);
         const js = this.bind(s.name);
+        if (s.typeAnn !== null && s.typeAnn.kind === "TypeDyn") {
+          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${this.gplace(s.value)}, false, ${st});`);
+          break;
+        }
+        if (isHeapDyn(s.typeAnn)) {
+          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, rt.take(${this.gplace(s.value)}, ${st}), true, ${st});`);
+          break;
+        }
+        const v = this.coerce(this.gv(s.value), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${v}, true, ${st});`);
         break;
       }
@@ -1072,13 +1166,18 @@ export class JsGen {
       }
       case "CastExpr": {
         const ty = this.scalarOf(e.toType);
-        if (ty === null) throw new Unsupported("非标量的 as / try_as", e.span);
+        if (ty === null) {
+          // dyn / heap dyn 的 .try_as<Concrete>()（next/01 §2.3 的函数调用形态）；as<T> 强转非标量不支持
+          if (!e.checked || e.toType.kind !== "TypeName") throw new Unsupported("非标量的 as / try_as", e.span);
+          const p = this.gplace(e.target);
+          return { code: this.tmp(`rt.dynCast(${p}, ${JSON.stringify(lastSeg(e.toType.path))}, ${st})`), isPlace: false };
+        }
         return { code: this.tmp(`rt.cast(${this.gp(e.target).code}, ${JSON.stringify(ty)}, ${e.checked}, ${st})`), isPlace: false };
       }
       case "ConstructExpr":
         return { code: this.construct(e), isPlace: false };
       case "ClosureExpr":
-        return { code: this.closure(e), isPlace: false };
+        return { code: this.closure(e, false).fn, isPlace: false };
       case "ArrayLitExpr":
       case "TupleExpr": {
         const items = e.items.map((x) => this.held(this.gv(x), x.span));
@@ -1086,6 +1185,11 @@ export class JsGen {
       }
       case "NewExpr": {
         if (e.head.ctor !== "heap") throw new Unsupported(`new ${e.head.ctor}（vnext）`, e.span);
+        // `new heap fn[…]`：闭包 + 环境盒装箱（next/01 §2.2）
+        if (e.operand.kind === "ClosureExpr") {
+          const cl = this.closure(e.operand, true);
+          return { code: this.tmp(`rt.boxFn(${cl.fn}, ${cl.env ?? "[]"}, ${st})`), isPlace: false };
+        }
         const v = this.gv(e.operand);
         // 堆块类型名：构造式写出的类型头优先，其余按值推断（仅用于诊断与事件记录）
         const op = e.operand;
@@ -1220,7 +1324,16 @@ export class JsGen {
       }
       const f = this.fns.get(c.name);
       const args = e.args.map((a) => this.arg(a));
-      if (f !== undefined) return this.tmp(`${f.js}(${args.join(", ")})`);
+      if (f !== undefined) {
+        // 泛型调用点注入实例化字典：T 以裸类型名出现在第 i 个形参时由实参值推导；否则字典不可知
+        const dicts = f.decl.typeParams.map((tp) => {
+          const i = f.decl.params.findIndex(
+            (p) => p.type !== null && p.type.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === tp.name,
+          );
+          return i >= 0 ? `rt.dictOf(${args[i]}, ${st})` : `rt.dictOf(undefined, ${st})`;
+        });
+        return this.tmp(`${f.js}(${[...dicts, ...args].join(", ")})`);
+      }
       return this.tmp(`rt.extern(${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
     }
     // 经函数值调用：形参、闭包值、函数名之外的被调表达式

@@ -621,4 +621,193 @@ fn ec() -> i64 { return E.A.error_code() }
   assert.equal(typeof call(ld, "ec"), "bigint"); // 确定性 64 位复合码
 });
 
+// ---- S1.3 jrt 侧：trait 动态分发 / dyn 擦除载体 / heap fn 环境盒 / 泛型字典 ----------
+
+test("栈 dyn Trait 借用胖指针：实参零堆分配擦除，按具体类型动态分发", () => {
+  const ld = compile(`
+trait Show { fn show(self) -> i64 }
+struct Circle { r: i64 }
+struct Sq { s: i64 }
+impl Show for Circle { fn show(self) -> i64 { return self.r } }
+impl Show for Sq { fn show(self) -> i64 { return self.s * 10 } }
+fn render(v: dyn Show) -> i64 { return v.show() }
+fn a() -> i64 {
+  val c: Circle = Circle { r: 7 }
+  return render(c)
+}
+fn b() -> i64 {
+  val q: Sq = Sq { s: 3 }
+  return render(q)
+}
+fn c2() -> i64 {
+  val g: Circle = Circle { r: 5 }
+  val d: dyn Show = g
+  return d.show()
+}
+`);
+  assert.equal(call(ld, "a"), 7n);
+  assert.equal(call(ld, "b"), 30n); // 同一形参位分发到不同 impl
+  assert.equal(call(ld, "c2"), 5n); // 标注绑定为借用位：show 借 g，不复制不拥有
+});
+
+test("heap dyn：堆壳 + 具体类型分发；own self 虚调用消费 pointee 并释壳；mut self 经堆块原地写", () => {
+  const ld = compile(`
+trait Fin { fn finish(own self) -> i64 }
+trait Bump { fn bump(mut self) -> void }
+struct W { n: i64 }
+impl Fin for W { fn finish(own self) -> i64 { return self.n * 2 } }
+impl Bump for W { fn bump(mut self) -> void { self.n = self.n + 1 } }
+fn a() -> i64 {
+  val d: heap dyn Fin = new heap W { n: 21 }
+  return d.finish()
+}
+fn b() -> i64 {
+  val d: heap dyn Bump = new heap W { n: 5 }
+  d.bump()
+  if d is W(w) {
+    return w.n
+  }
+  return -1
+}
+fn c() -> i64 {
+  val w: heap W = new heap W { n: 9 }
+  val d: heap dyn Fin = w
+  return d.finish()
+}
+`);
+  assert.equal(call(ld, "a"), 42n); // 消费型：pointee 移入方法，壳释放恰好一次（无泄漏无双重析构）
+  assert.equal(call(ld, "c"), 18n); // 变量持有值擦除为 heap dyn
+});
+
+test("dyn / heap dyn 向下转型：is 模式借用绑定 + own 消费绑定复用堆壳；try_as<T> ok/err 通道", () => {
+  const ld = compile(`
+trait Show { fn show(self) -> i64 }
+struct Circle { r: i64 }
+struct Sq { s: i64 }
+impl Show for Circle { fn show(self) -> i64 { return self.r } }
+impl Show for Sq { fn show(self) -> i64 { return self.s } }
+fn area(v: heap dyn Show) -> i64 {
+  if v is Circle(c) {
+    return c.r * 10
+  }
+  return 0
+}
+fn ownDown(v: heap dyn Show) -> i64 {
+  if v is Sq(own q) {
+    return q.s
+  }
+  return -1
+}
+fn a() -> i64 {
+  val c: heap Circle = new heap Circle { r: 4 }
+  return area(c)
+}
+fn miss() -> i64 {
+  val s: heap Sq = new heap Sq { s: 3 }
+  return area(s)
+}
+fn ownc() -> i64 {
+  val s: heap Sq = new heap Sq { s: 8 }
+  return ownDown(s)
+}
+fn ta_ok() -> i64 {
+  val d: heap dyn Show = new heap Circle { r: 6 }
+  val b: Circle = d.try_as<Circle>()?
+  return b.r
+}
+fn ta_miss() -> i64 {
+  val d: heap dyn Show = new heap Sq { s: 1 }
+  val b: Circle = d.try_as<Circle>() catch { return -9 }
+  return b.r
+}
+fn sdown() -> i64 {
+  val c: Circle = Circle { r: 12 }
+  val d: dyn Show = c
+  if d is Circle(x) {
+    return x.r
+  }
+  return 0
+}
+`);
+  assert.equal(call(ld, "a"), 40n);
+  assert.equal(call(ld, "miss"), 0n); // Sq 不命中 Circle 分支
+  assert.equal(call(ld, "ownc"), 8n); // own 绑定：b: heap Sq 复用原堆壳
+  assert.equal(call(ld, "ta_ok"), 6n);
+  assert.equal(call(ld, "ta_miss"), -9n); // try_as 失败走错误通道
+  assert.equal(call(ld, "sdown"), 12n); // 栈 dyn 借用窄化
+});
+
+test("trait 默认方法：impl 未覆写时 dyn 分发回退默认体；覆写后走 impl", () => {
+  const ld = compile(`
+trait Named {
+  fn name(self) -> i64 { return 90 }
+  fn tag(self) -> i64
+}
+struct A { x: i64 }
+struct B { y: i64 }
+impl Named for A { fn tag(self) -> i64 { return self.x } }
+impl Named for B {
+  fn name(self) -> i64 { return self.y * 100 }
+  fn tag(self) -> i64 { return self.y }
+}
+fn a() -> i64 {
+  val v: A = A { x: 5 }
+  val d: dyn Named = v
+  return d.name() + d.tag()
+}
+fn b() -> i64 {
+  val v: B = B { y: 2 }
+  val d: dyn Named = v
+  return d.name() + d.tag()
+}
+`);
+  assert.equal(call(ld, "a"), 95n); // 默认 90 + impl 5
+  assert.equal(call(ld, "b"), 202n); // 覆写 200 + impl 2
+});
+
+test("new heap fn[own/copy/借用] 环境盒：own 移入、copy 复制、调用经堆块、drop 级联析构环境", () => {
+  const ld = compile(`
+fn mk() -> heap fn(i64) -> i64 {
+  val k: i64 = 100
+  return new heap fn[copy k](a: i64) -> i64 => a + k
+}
+fn ownCap() -> i64 {
+  val s: String = String.from_str("payload")
+  val f: heap fn() -> i64 = new heap fn[own s]() -> i64 => s.len()
+  return f()
+}
+fn zero() -> i64 {
+  val f: heap fn() -> i64 = new heap fn[]() -> i64 => 7
+  return f()
+}
+fn apply(f: heap fn(i64) -> i64, x: i64) -> i64 { return f(x) }
+fn pass() -> i64 {
+  val g: heap fn(i64) -> i64 = new heap fn[](a: i64) -> i64 => a * 3
+  return apply(g, 5)
+}
+`);
+  const out = run(ld, "mk");
+  assert.equal(out.kind, "pass"); // heap fn 作为返回值交出（own 移交）
+  assert.equal(call(ld, "ownCap"), 7n); // own s 移入环境盒，体内可读；作用域出口级联析构无泄漏
+  assert.equal(call(ld, "zero"), 7n);
+  assert.equal(call(ld, "pass"), 15n); // heap fn 实参移交 + 经堆块调用
+});
+
+test("泛型实例化字典：T 裸形参位由实参推导类型名；调用点注入 __td 隐藏实参", () => {
+  const ld = compile(`
+fn id<T: TrivialCopy>(x: T) -> T { return x }
+fn first<T: TrivialCopy>(a: T, b: T) -> T { return a }
+struct Boxed<T> { v: T }
+fn a() -> i64 { return id(42) }
+fn b() -> i64 { return first(10, 20) }
+fn c() -> i64 {
+  val x: Boxed<i64> = Boxed { v: 41 }
+  return x.v
+}
+`);
+  assert.equal(call(ld, "a"), 42n);
+  assert.equal(call(ld, "b"), 10n);
+  assert.equal(call(ld, "c"), 41n); // 泛型结构体实例化
+});
+
 console.log(`\n${passed} passed`);

@@ -7,7 +7,6 @@
 fn mk(own n: String) -> heap fn(i64) -> i64 {
   return new heap fn[own n](x: i64) -> i64 => x + n.len()
 }
-fn mk2() -> heap fn(i64) -> i64 {
-  val s: String = str_new()
+fn mk2(own s: String) -> heap fn(i64) -> i64 {
   return new heap fn[own s](x: i64) -> i64 => x + s.len()
 }

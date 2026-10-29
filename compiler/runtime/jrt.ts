@@ -166,6 +166,20 @@ export interface Loc {
   readonly gen: number;
   readonly path: readonly string[];
 }
+/** `heap fn` 的装箱闭包载荷：生成的函数体 + 环境盒（own/copy 捕获的拥有单元，next/01 §2.2） */
+export interface HfnV {
+  readonly k: "hfn";
+  readonly fn: (...args: Value[]) => Value;
+  readonly env: Cell[];
+}
+/** 泛型实例化类型字典（next/01 §3.2 JnTypeDict 的参考执行形态）：type_id + 谓词位 */
+export interface TypeDict {
+  readonly k: "tdict";
+  readonly name: string | null;
+  readonly id: bigint;
+  readonly trivialCopy: boolean;
+  readonly needsDrop: boolean;
+}
 export type Value =
   | bigint
   | number
@@ -182,6 +196,8 @@ export type Value =
   | IntV
   | CharV
   | ResV
+  | HfnV
+  | TypeDict
   | ((...args: never[]) => unknown);
 
 /** 整数：带位宽；字面量位宽为 null，在类型边界定型（R0 §8；core/01 §1.1） */
@@ -531,6 +547,105 @@ export class Runtime {
     return { k: "loc", cell: b.cell, gen: b.cell.gen, path: [] };
   }
 
+  /**
+   * `new heap fn[…]`：环境盒单元（own/copy 捕获的拥有值、借用捕获的位置引用），
+   * 随堆块释放逐个析构（S1.3 jrt 侧；next/01 §2.2 环境盒）
+   */
+  envCell(name: string, v: Value, owned: boolean, site: string): Cell {
+    return new Cell(this.nextId++, `fn env ${name}`, v, "alive", owned, site);
+  }
+
+  /** 堆闭包装箱：环境盒挂进堆块值，dropValue 经 hfn 析构环境 */
+  boxFn(fn: (...args: Value[]) => Value, env: Cell[], site: string): Box {
+    return this.box("fn", { k: "hfn", fn, env }, site);
+  }
+
+  /** FNV-1a 64 位类型指纹（type_id 的参考执行形态：名字散列；§2.2 头 0 的 PkgHash 分量在单模块下为 0） */
+  typeId(name: string): bigint {
+    let h = 0xcbf29ce484222325n;
+    for (let i = 0; i < name.length; i++) {
+      h ^= BigInt(name.charCodeAt(i));
+      h = BigInt.asUintN(64, h * 0x100000001b3n);
+    }
+    return h;
+  }
+
+  /**
+   * 泛型实例化类型字典（next/01 §3.2）：由实参值推导具体类型名与谓词位。
+   * 值给不出类型信息（形参未以裸 `T` 出现）时 name 为 null —— 谓词位按不可知假处理。
+   */
+  dictOf(v: Value, site: string): TypeDict {
+    const name = this.valueTypeName(v, site);
+    if (name === null) return { k: "tdict", name: null, id: 0n, trivialCopy: false, needsDrop: false };
+    // 谓词位按值的存储类推出：TrivialCopy / NeedsDrop（其余谓词待实例化谓词机接入）
+    const st = this.valueStorage(v, site);
+    return { k: "tdict", name, id: this.typeId(name), trivialCopy: st === "trivial", needsDrop: st === "unique" || st === "shared" };
+  }
+
+  /** 值的具体类型名（type_id 推导与 dyn 分发的诊断用）：位置与堆壳透明穿透 */
+  private valueTypeName(v: Value, site: string): string | null {
+    const d = this.deref(this.val(v, site), site);
+    if (d === null || typeof d !== "object" || !("k" in d)) {
+      if (typeof d === "boolean") return "bool";
+      if (typeof d === "number") return "f64";
+      if (typeof d === "bigint") return "i64";
+      return null;
+    }
+    switch (d.k) {
+      case "rec":
+        return d.t;
+      case "enum":
+        return d.t;
+      case "str":
+        return "String";
+      case "vec":
+        return `Vec<${d.t}>`;
+      case "int":
+        return d.w ?? "i64";
+      case "char":
+        return "char";
+      case "hfn":
+        return "fn";
+      case "view":
+        return d.sb !== null ? "str" : "[]";
+      default:
+        return null;
+    }
+  }
+
+  /** 值存储类的最小判定（字典谓词位用）：trivial=按位可复制；shared=计数；unique=移动 */
+  private valueStorage(v: Value, site: string): "trivial" | "shared" | "unique" {
+    const d = this.deref(this.val(v, site), site);
+    if (d === null || d === undefined || typeof d !== "object" || !("k" in d)) return "trivial";
+    switch (d.k) {
+      case "int":
+      case "char":
+      case "view":
+      case "res":
+        return "trivial";
+      case "str":
+        return "shared";
+      case "hfn":
+      case "tdict":
+        return "trivial";
+      default:
+        return "unique";
+    }
+  }
+
+  /**
+   * `x.try_as<T>()` 的 dyn 向下转型（next/01 §2.3 的函数调用形态）：具体类型名相符时
+   * ok(借用位置)——栈 dyn 给宿主位置、`heap dyn` 给 pointee 位置；不符 err(CastError)。
+   */
+  dynCast(place: Value, name: string, site: string): ResV {
+    const v = this.val(place, site);
+    const e = this.deref(v, site);
+    const hit = e !== null && typeof e === "object" && "k" in e && e.k === "rec" && e.t === name;
+    if (!hit) return this.err(this.enumv("CastError", "OutOfRange", []));
+    if (isBox(v)) return this.ok(this.boxLoc(v, site));
+    return this.ok(isLoc(place) ? place : this.tmpBorrow(e, site));
+  }
+
   // ---- 复制（R0 §1：TrivialCopy 按值，SharedValue 计数加一） -------------------
 
   copy(v: Value): Value {
@@ -611,8 +726,20 @@ export class Runtime {
         // 被丢弃或出作用域的 Result：析构其中的值或错误值（错误节点含 String / parent，core/04 §2.3）
         this.dropValue(v.v, site);
         return;
+      case "hfn":
+        // heap fn 环境盒：own/copy 捕获的拥有单元逆序析构（next/01 §2.2）
+        for (let i = v.env.length - 1; i >= 0; i--) {
+          const c = v.env[i];
+          if (c !== undefined && c.owned && c.state === "alive") this.dropValue(c.value, site);
+          if (c !== undefined) {
+            c.state = "moved";
+            c.dead = true;
+            c.gen++;
+          }
+        }
+        return;
       default:
-        return; // 视图、位置引用、闭包：不拥有
+        return; // 视图、位置引用、闭包、类型字典：不拥有
     }
   }
 
@@ -1342,6 +1469,17 @@ export class Runtime {
         if (isRes(v)) throw new TypeConfusion(`jrt：变体模式 ${pat.v} 直接作用于 Result，应写 err(…) / ok(…) @${site}`);
         const tp = p;
         const e = this.deref(v, site);
+        // dyn / heap dyn 向下转型（next/01 §2.3）：`x is Button(b)` 命中 rec —— b 借用同一位置
+        // （heap dyn 的 own 绑定经 take 复用原堆壳，对应 spec 的消费型窄化）
+        if (pat.t === null && e !== null && typeof e === "object" && "k" in e && e.k === "rec" && e.t === pat.v) {
+          if (pat.ps.length === 0) return true;
+          if (pat.ps.length === 1 && pat.ps[0]?.k === "bind") {
+            const b = pat.ps[0] as Extract<Pat, { k: "bind" }>;
+            out.push({ name: b.name, place: tp, own: b.own });
+            return true;
+          }
+          return false;
+        }
         if (e === null || typeof e !== "object" || !("k" in e) || e.k !== "enum") return false;
         if (e.v !== pat.v || (pat.t !== null && e.t !== pat.t)) return false;
         for (let i = 0; i < pat.ps.length; i++) {
@@ -1444,9 +1582,19 @@ export class Runtime {
     }
   }
 
-  /** 经函数值调用（栈闭包、函数名、fn 形参） */
+  /** 经函数值调用（栈闭包、函数名、fn 形参、heap fn 装箱闭包） */
   callFn(f0: Value, args: readonly Value[], site: string): Value {
     const f = this.val(f0, site);
+    // heap fn：调用经堆块读载荷（不消费堆壳——env 盒随壳存活到 drop）
+    if (isBox(f)) {
+      const inner = this.deref(f, site);
+      if (inner !== null && typeof inner === "object" && "k" in inner && inner.k === "hfn") {
+        return inner.fn(...args);
+      }
+      if (typeof inner === "function") return (inner as (...a: Value[]) => Value)(...args);
+      throw new TypeConfusion(`jrt：堆块不是 heap fn，得到 ${describe(inner)} @${site}`);
+    }
+    if (f !== null && typeof f === "object" && "k" in f && f.k === "hfn") return f.fn(...args);
     if (typeof f !== "function") throw new TypeConfusion(`jrt：被调值不是函数，得到 ${describe(f)} @${site}`);
     return (f as (...a: Value[]) => Value)(...args);
   }

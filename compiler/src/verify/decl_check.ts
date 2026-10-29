@@ -1329,7 +1329,7 @@ function checkTraitImpl(
     if (mem.kind !== "FnDecl") continue;
     const cand = d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem.name)
       ?? idx.methods.get(`${ownerName}.${mem.name}`);
-    if (cand === undefined && delegated) continue; // delegate 合成方法：无声明体可查，跳过契约比较
+    if (cand === undefined && (delegated || mem.body !== null)) continue; // delegate 合成 / trait 默认体兜底：不强制覆盖
     if (cand === undefined || !sigCompat(mem, cand, ownerName, assoc)) {
       diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 未满足 trait 方法 \`${mem.name}\`（缺失或签名不符）`, d.span);
       continue;
@@ -1340,8 +1340,11 @@ function checkTraitImpl(
       const trReq = mem.contracts.filter((c): c is Extract<typeof c, { kind: "RequiresClause" }> => c.kind === "RequiresClause")
         .map((c) => c.expr);
       const trBounds: RelBound[] = trReq.flatMap((t) => conjuncts(t).map(relBound).filter((b): b is RelBound => b !== null));
+      // M3：trait 前置含任一不可解释子句（relBound 为空且非 true）时整体不报——
+      // 该子句可能已约束 impl 子句涉及的左值，"满足 trait 却不满足 impl"的取值构造不出来。
+      const trUninterp = trReq.flatMap(conjuncts).some((cj) => !isTrueLit(cj) && relBound(cj) === null);
       for (const c of cand.contracts) {
-        if (c.kind !== "RequiresClause") continue;
+        if (c.kind !== "RequiresClause" || trUninterp) continue;
         // 可证明加严才报（裁定口径，与 E0508 对称）：impl 子句须落在关系域，
         // 且同 lhs 上无 trait 界蕴含它——此时可构造"满足 trait 前置却不满足 impl 前置"的取值
         // （trait 未约束该左值 = 无界可查，impl 加界即加严）。调用/析取/跨变量等证不了 → 不报。
