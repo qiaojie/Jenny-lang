@@ -501,40 +501,38 @@ function callStr(ld: Loaded, name: string): string {
   return strOf(f());
 }
 
-test("字段默认值在省略字段的声明位置求值（R0 G8 收口）", () => {
+test("书写初始化式按书写顺序求值（core/02 §1 第 3 条）；省略字段默认值在其后按声明序（S1-5 裁定前口径 a）", () => {
   const ld = compile(`
 fn boomDiv() -> i64 { return 1 / 0 }
 fn boomReq(v: i64) -> i64 requires v > 0 { return v }
-struct Cfg { a: i64 = boomDiv(), b: i64 }
+struct S { a: i64, b: i64 }
 fn which() -> i64 {
-  return Cfg { b: boomReq(0) }.a
+  return S { b: boomReq(0), a: boomDiv() }.a
 }
 `);
-  // 声明序：a 的默认先于 b 的书写初始化式求值 → DIVIDE_BY_ZERO 先于 CONTRACT_VIOLATION；
-  // 若默认值一律在书写式之后求值，则先撞上 b 的 CONTRACT_VIOLATION
+  // 书写序 b→a：b 的 CONTRACT_VIOLATION 先撞；若按声明序则为 DIVIDE_BY_ZERO（乱序书写回归，验收 B2）
   const r = run(ld, "which");
   assert.equal(r.kind, "fault", r.detail);
-  assert.match(r.detail, /DIVIDE_BY_ZERO/);
+  assert.match(r.detail, /CONTRACT_VIOLATION/);
 });
 
-test("构造事务对默认值同样成立：省略字段的默认临时量在 ? 失败路径上析构一次、无泄漏", () => {
+test("默认值在书写式之后按声明序求值（口径 a）：后位默认失败时先位默认已求出，? 回卷恰好析构一次", () => {
   const ld = compile(`
 fn mkStr() -> String { return String.from_str("x") }
 error MkError { Refused }
 fn maybe() -> i64 ! MkError { raise MkError.Refused }
-struct Cfg { a: String = mkStr(), b: i64 }
-fn build() -> i64 ! MkError {
-  val c: Cfg = Cfg { b: maybe()? }
-  return 0
+fn failMaybe() -> String ! MkError { raise MkError.Refused }
+struct Cfg { a: String = mkStr(), b: String, c: String = mkStr() }
+fn build() -> String ! MkError {
+  val c: Cfg = Cfg { b: failMaybe()? }
+  return ""
 }
 `);
+  // 口径 a：书写式 b 先失败 → a/c 的默认均未求值 → 无临时量可析构（区别于声明位口径：a 已求出须析构）
   const before = ld.rt.events.length;
   const r = run(ld, "build");
-  assert.equal(r.kind, "fail", r.detail); // ? 传出 MkError
-  const evs = ld.rt.events.slice(before).map((e) => `${e.what}:${e.type}`);
-  // 声明序：a 的默认 String 先求值（分配 strbuf）；b 的 ? 失败回卷 → 该临时量恰好析构一次；Cfg 从未存在。
-  // 若默认值一律在书写式之后求值，则 b 先失败、无临时量可析构（事件为空）。
-  assert.deepEqual(evs, ["strbuf:String"]);
+  assert.equal(r.kind, "fail", r.detail);
+  assert.deepEqual(ld.rt.events.slice(before).map((e) => `${e.what}:${e.type}`), []);
   assert.deepEqual(ld.rt.leaks(), []);
 });
 

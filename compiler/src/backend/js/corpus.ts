@@ -9,8 +9,10 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { featureGate } from "../../frontend/feature_gate.ts";
+import { isBlueprintFence } from "../../frontend/fence_extractor.ts";
+import { segBlueprints, type SegInput } from "../../frontend/module_scope.ts";
 import type { ModuleFile } from "../../frontend/surface_ast.ts";
-import { blocksSema, checkMissingImpls, checkModule, isWarningCode } from "../../sema/check.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode } from "../../sema/check.ts";
 import { parseSource, type TestOutcome } from "./run.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -97,22 +99,48 @@ export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; as
   const asts: ModuleFile[] = [];
   let parseFail = false;
   let gated = false;
-  const blueprints: ModuleFile[] = [];
-  const impls: ModuleFile[] = [];
-  for (const f of u.files) {
+  // 逐文件解析与门禁（stem 配对按双侧各自 clean 判定，与 jenny.ts 的 fileClean/pairOk 一致）
+  const files = u.files.map((f) => {
     const p = parseSource(f.text, f.name);
     if (p.parseErrors.length > 0) parseFail = true;
+    const segs: SegInput[] = p.inputs.map((i) => ({ fenceKind: i.fenceKind ?? "jn", ast: i.ast }));
+    let clean = p.parseErrors.length === 0;
     for (const inp of p.inputs) {
       asts.push(inp.ast);
-      if (featureGate(inp.ast).length > 0) gated = true;
-      (f.name.endsWith(".jni") ? blueprints : impls).push(inp.ast);
+      if (featureGate(inp.ast).length > 0) {
+        gated = true;
+        clean = false;
+      }
     }
-  }
+    return { name: f.name, segs, clean };
+  });
   if (parseFail) return { verdict: "parse", codes: ["E0105"], asts };
   if (gated) return { verdict: "vnext", codes: ["E0109"], asts };
-  for (const ast of impls) for (const d of checkModule(ast, blueprints)) codes.push(d.code);
-  for (const ast of blueprints) for (const d of checkModule(ast)) codes.push(d.code);
-  if (blueprints.length > 0 && impls.length > 0) for (const d of checkMissingImpls(blueprints, impls)) codes.push(d.code);
+
+  const stemOf = (n: string): string => n.replace(/\.(jn|jni)$/, "");
+  // .jni 文件 → 同主干 .jn 的配对蓝图域（.jni 的非蓝图段以同文件蓝图段为域，与 jenny.ts 共用 segBlueprints）
+  const blueprintFiles = new Map<string, { asts: ModuleFile[]; clean: boolean }>();
+  for (const f of files) {
+    if (!f.name.endsWith(".jni")) continue;
+    blueprintFiles.set(stemOf(f.name), {
+      asts: f.segs.filter((s) => isBlueprintFence(s.fenceKind)).map((s) => s.ast),
+      clean: f.clean,
+    });
+  }
+  for (const f of files) {
+    const fileStem = stemOf(f.name).replace(/.*\//, "");
+    const pair = f.name.endsWith(".jn") ? blueprintFiles.get(stemOf(f.name)) : undefined;
+    const paired = pair !== undefined && pair.clean && f.clean ? pair.asts : [];
+    for (const s of f.segs) {
+      const segBps = f.name.endsWith(".jn") ? paired : segBlueprints(f.name, f.segs, s.ast, []);
+      for (const d of checkModule(s.ast, segBps, fileStem)) codes.push(d.code);
+    }
+    if (f.name.endsWith(".jn") && paired.length > 0) {
+      const implAsts = f.segs.map((s) => s.ast);
+      for (const d of checkMissingImpls(paired, implAsts)) codes.push(d.code);
+      for (const a of implAsts) for (const d of checkMissingEnsures(a, paired)) codes.push(d.code);
+    }
+  }
   const errors = codes.filter((c) => !isWarningCode(c) && !blocksSema(c));
   return { verdict: errors.length > 0 ? "rejected" : "accepted", codes: [...new Set(errors)], asts };
 }

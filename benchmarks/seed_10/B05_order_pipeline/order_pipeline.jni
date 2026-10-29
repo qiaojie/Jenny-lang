@@ -65,8 +65,8 @@ test "EX-B05-01: 3-tier error truncation and normal order settlement" {
     val paid: i64 = checkout_endpoint(1002, 42, 2)?
     assert(paid == 3800)
 
-        assert(settle_order(1003, 42, 99, 2000, 0) is err(OrderBizError.OutOfStock))
+    assert(settle_order(1003, 42, 99, 2000, 0) is err(OrderBizError.OutOfStock))
 
-        assert(settle_order(1004, 999, 1, 2000, 0) is err(DbError.ConnectionTimeout))
+    assert(settle_order(1004, 999, 1, 2000, 0) is err(DbError.ConnectionTimeout))
 }
 ```

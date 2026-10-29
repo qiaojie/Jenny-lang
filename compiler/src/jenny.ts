@@ -7,7 +7,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
 import { checkRegistry, syncRegistry, REGISTRY_GEN_REL } from "./diagnostics/registry_sync.ts";
 import { checkAttrRegistry, syncAttrRegistry, ATTR_GEN_REL } from "./attributes/registry_sync.ts";
-import { extractSegments, type CodeSegment } from "./frontend/fence_extractor.ts";
+import { extractSegments, isBlueprintFence as fenceIsBlueprint, type CodeSegment } from "./frontend/fence_extractor.ts";
+import { segBlueprints } from "./frontend/module_scope.ts";
 import { lex } from "./frontend/lexer.ts";
 import { parseTokens, type ParseDiagnostic } from "./frontend/rd_parser.ts";
 import { featureGate } from "./frontend/feature_gate.ts";
@@ -116,7 +117,7 @@ function siblingPath(file: string): string | null {
 }
 
 function isBlueprintFence(kind: string): boolean {
-  return kind === "jenny_decl" || kind === "jenny";
+  return fenceIsBlueprint(kind);
 }
 
 function loadFile(file: string, allowVnext: boolean): LoadedFile {
@@ -177,14 +178,13 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
     const localBlueprints = file.endsWith(".jn")
       ? (pairOk ? jniBlueprintAsts : [])
       : jniBlueprintAsts;
+    const segInputs = current.segs.map((s) => ({ fenceKind: s.segment.fenceKind, ast: s.ast }));
     for (const seg of current.segs) {
       if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
       const fileStem = file.replace(/.*\//, "").replace(/\.(jn|jni)$/, "");
-      // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域
-      const segBlueprints = file.endsWith(".jni")
-        ? localBlueprints.filter((b) => b !== seg.ast)
-        : localBlueprints;
-      for (const s of checkModule(seg.ast, segBlueprints, fileStem)) {
+      // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
+      const segBps = segBlueprints(file, segInputs, seg.ast, localBlueprints);
+      for (const s of checkModule(seg.ast, segBps, fileStem)) {
         seg.diagnostics.push({
           message: `[${s.code}] ${s.message}`,
           span: s.span,

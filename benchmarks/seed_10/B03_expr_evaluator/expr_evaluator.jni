@@ -56,10 +56,10 @@ test "EX-B03-01: arithmetic evaluation and clamping invariants" {
 }
 
 test "EX-B03-02: division by zero and invalid opcode errors" {
-        assert(eval_binary(4, 10, 0) is err(EvalError.DivisionByZero))
+    assert(eval_binary(4, 10, 0) is err(EvalError.DivisionByZero))
 
-        assert(eval_binary(99, 1, 2) is err(EvalError.InvalidOpCode))
+    assert(eval_binary(99, 1, 2) is err(EvalError.InvalidOpCode))
 
-        assert(eval_and_clamp(1, 10, 20, 100, 50) is err(EvalError.InvalidBounds))
+    assert(eval_and_clamp(1, 10, 20, 100, 50) is err(EvalError.InvalidBounds))
 }
 ```

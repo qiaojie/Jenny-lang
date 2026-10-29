@@ -35,6 +35,8 @@ import type { SourceSpan } from "../../frontend/span.ts";
 export interface GenInput {
   readonly file: string;
   readonly ast: ModuleFile;
+  /** 来源围栏种类（.jni 分 jenny_decl / jenny_test / jenny；.jn 恒 "jn"） */
+  readonly fenceKind?: string;
 }
 
 export interface GenResult {
@@ -1280,15 +1282,15 @@ export class JsGen {
     if (e.init.kind !== "FieldInits") throw new Unsupported("结构体须字段初始化", e.span);
     const fields = decl.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
     // 构造事务（core/02 §3.2 第 3 条）：初始化式全部求值后才建对象；
-    // 默认值在省略字段的声明位置求值（R0 G8 收口）：按字段声明序取书写初始化式或默认值
+    // 书写式按书写顺序求值（core/02 §1 第 3 条）；省略字段默认值在其后按声明序求值——
+    // 书写式与默认值的相对次序规范未规定，§8 S1-5 登记待裁定（S1.1 验收 B2，裁定前取候选 a）
     const vals = new Map<string, string>();
-    const byName = new Map(e.init.items.map((f) => [f.name, f]));
+    for (const f of e.init.items) {
+      const fd = fields.find((x) => x.name === f.name);
+      vals.set(f.name, this.held(this.coerce(this.fieldValue(f.name, f.value, f.span), fd?.type ?? null, f.span), f.span));
+    }
     for (const fd of fields) {
-      const f = byName.get(fd.name);
-      if (f !== undefined) {
-        vals.set(fd.name, this.held(this.coerce(this.fieldValue(fd.name, f.value, f.span), fd.type, f.span), f.span));
-        continue;
-      }
+      if (vals.has(fd.name)) continue;
       if (fd.default === null) throw new Unsupported(`构造不完整：缺字段 ${fd.name}`, e.span);
       vals.set(fd.name, this.held(this.coerce(this.gv(fd.default), fd.type, fd.span), fd.span));
     }

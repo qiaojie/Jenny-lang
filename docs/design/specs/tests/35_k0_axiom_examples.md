@@ -425,7 +425,7 @@ pub fn pick(a: str, b: str) -> str {
 
 ```jenny k0 A6-P1 mode=run expect=-
 fn make_inc() -> fn(i64) -> i64 {
-  return fn(x: i64) -> i64 { x + 1 }
+  return fn(x: i64) -> i64 => x + 1
 }
 ```
 
@@ -975,7 +975,7 @@ K5 J9 路径 2（M-K5-06，已裁定）：擦除点把被擦除体的 `AccessDom
 
 ```jenny k0 A14-P2 mode=parse expect=-
 async fn task() -> i64 ! AnyError {
-  val f = new heap fn(x: i64) -> i64 { x * 2 }
+  val f = new heap fn(x: i64) -> i64 => x * 2
   return f(21)
 }
 fn start(pool: WorkPool) -> void ! TaskError {

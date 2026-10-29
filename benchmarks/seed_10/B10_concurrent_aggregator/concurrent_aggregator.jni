@@ -61,8 +61,8 @@ test "EX-B10-01: replica race selection and dual-source aggregation within SLA" 
 }
 
 test "EX-B10-02: SLA timeout circuit breaking on race and all" {
-        assert(select_fastest_replica(150, 220, 100) is err(AggError.AllReplicasTimedOut))
+    assert(select_fastest_replica(150, 220, 100) is err(AggError.AllReplicasTimedOut))
 
-        assert(aggregate_both_sources(100, 40, 250, 120, 100) is err(AggError.SourceTimedOut))
+    assert(aggregate_both_sources(100, 40, 250, 120, 100) is err(AggError.SourceTimedOut))
 }
 ```

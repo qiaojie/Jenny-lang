@@ -43,7 +43,7 @@ fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
 }
 fn f() -> i64 {
   var n: i64 = 1
-  val add = fn[n](x: i64) -> i64 { x + n }
+  val add = fn[n](x: i64) -> i64 => x + n
   val a = apply(add, 2)
   val bump = fn[mut n](x: i64) -> i64 {
     n += x
@@ -63,7 +63,7 @@ test("E0205-N1 的后果：返回借用捕获的闭包，调用时被捕获的�
   const ld = compile(`
 fn make() -> fn(i64) -> i64 {
   val n: i64 = 1
-  return fn[n](x: i64) -> i64 { x + n }
+  return fn[n](x: i64) -> i64 => x + n
 }
 fn caller() -> i64 {
   val g = make()
@@ -97,7 +97,7 @@ fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
 }
 fn good() -> i64 {
   val n: i64 = 1
-  return apply(fn[n](x: i64) -> i64 { x + n }, 2)
+  return apply(fn[n](x: i64) -> i64 => x + n, 2)
 }
 `);
   assert.equal(run(ld, "good").kind, "pass");
@@ -112,7 +112,7 @@ fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
   return f(x)
 }
 fn make_inc() -> fn(i64) -> i64 {
-  return fn(x: i64) -> i64 { x + 1 }
+  return fn(x: i64) -> i64 => x + 1
 }
 fn f() -> i64 {
   val inc = make_inc()
@@ -126,7 +126,7 @@ test("[copy k] 复制到闭包环境：外层 String 释放后闭包仍可用，
   const ld = compile(`
 fn f() -> i64 {
   var s: String = String.from_str("abc")
-  val g = fn[copy s]() -> i64 { s.len() }
+  val g = fn[copy s]() -> i64 => s.len()
   s = String.from_str("z")
   return g()
 }

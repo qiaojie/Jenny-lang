@@ -80,12 +80,12 @@ test "EX-B09-01: valid lifecycle Created -> Paid -> Shipped -> Delivered" {
 
 test "EX-B09-02: reject illegal backward transition and cancel after ship" {
     var fsm: OrderStateMachine = OrderStateMachine.new(9002)
-        assert(fsm.ship() is err(FsmError.InvalidTransition))
+    assert(fsm.ship() is err(FsmError.InvalidTransition))
 
     fsm.pay(3000)?
     fsm.ship()?
 
-        assert(fsm.cancel() is err(FsmError.AlreadyTerminal))
+    assert(fsm.cancel() is err(FsmError.AlreadyTerminal))
     assert(fsm.state == 2)
 }
 ```

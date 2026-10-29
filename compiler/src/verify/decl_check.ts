@@ -338,15 +338,23 @@ export function checkDeclRules(
     }
     if (c.kind === "FieldExpr") {
       const bt = typeOf(c.target, env);
-      if (bt !== null && bt.kind === "TypeName") {
-        const m = idx.methods.get(`${lastSeg(bt)}.${c.name}`);
+      let recvKey: string | null = null;
+      let recvTargs: readonly TypeExpr[] = [];
+      if (bt?.kind === "TypeName") {
+        recvKey = lastSeg(bt);
+        recvTargs = bt.segArgs[bt.segArgs.length - 1] ?? [];
+      } else if (bt?.kind === "TypeSlice") {
+        recvKey = "[]T";
+        recvTargs = [bt.elem];
+      }
+      if (recvKey !== null) {
+        const m = idx.methods.get(`${recvKey}.${c.name}`);
         if (m) return { params: m.params.map((p) => p.type), ret: m.ret?.type ?? null };
-        const b = BUILTIN_METHODS.get(`${lastSeg(bt)}.${c.name}`);
+        const b = BUILTIN_METHODS.get(`${recvKey}.${c.name}`);
         if (b) {
-          const targs = bt.segArgs[bt.segArgs.length - 1] ?? [];
           return {
-            params: b.sig.params.filter((p) => !p.isSelf).map((p) => coreToTypeExprOpt(p.ty, targs, b.sig.typeParams, e.span)),
-            ret: coreToTypeExprOpt(b.sig.ret, targs, b.sig.typeParams, e.span),
+            params: b.sig.params.filter((p) => !p.isSelf).map((p) => coreToTypeExprOpt(p.ty, recvTargs, b.sig.typeParams, e.span)),
+            ret: coreToTypeExprOpt(b.sig.ret, recvTargs, b.sig.typeParams, e.span),
           };
         }
       }
@@ -748,9 +756,8 @@ export function checkDeclRules(
         const saved = ctx;
         ctx = { ret: e.ret?.type ?? null };
         if (e.body.kind === "Block") {
-          // R6-F1 只管"多行闭包"：块内含语句才要求显式 return；{ x + 1 } 尾值块视同表达式体
-          if (e.ret !== null && scalarOf(e.ret.type) !== "void" && e.body.stmts.length > 0)
-            checkReturnExits("闭包", e.ret.type, e.body, e.span);
+          // R6-F1：块体即多行闭包，全出口须显式 return；单行简写为 `=> expr` 表达式体（S1.1 验收 B3，撤销尾值块豁免）
+          if (e.ret !== null && scalarOf(e.ret.type) !== "void") checkReturnExits("闭包", e.ret.type, e.body, e.span);
           blockLits(e.body, e.ret?.type ?? null, env);
         } else {
           checkLit(e.body, e.ret?.type ?? null, env);

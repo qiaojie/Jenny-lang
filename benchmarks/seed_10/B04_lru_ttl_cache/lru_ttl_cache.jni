@@ -67,8 +67,8 @@ test "EX-B04-01: cache hit, LRU timestamp advance, and TTL refresh" {
 
 test "EX-B04-02: expired entry and key mismatch errors" {
     var slot: CacheSlot = CacheSlot.new(101, 9999, 1000, 500)?
-        assert(slot.get(202, 1100) is err(CacheError.KeyMismatch))
+    assert(slot.get(202, 1100) is err(CacheError.KeyMismatch))
 
-        assert(slot.get(101, 1600) is err(CacheError.EntryExpired))
+    assert(slot.get(101, 1600) is err(CacheError.EntryExpired))
 }
 ```

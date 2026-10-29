@@ -83,7 +83,7 @@ test "EX-B01-01: normal push, peek, pop and wrap-around" {
 
 test "EX-B01-02: boundary conditions Full and Empty errors" {
     var rb: RingBuffer = RingBuffer.new()
-        assert(rb.pop() is err(RingError.Empty))
+    assert(rb.pop() is err(RingError.Empty))
 
     var i: i32 = 0
     while i < 8 {
@@ -92,7 +92,7 @@ test "EX-B01-02: boundary conditions Full and Empty errors" {
     }
     assert(rb.is_full())
 
-        assert(rb.push(999) is err(RingError.Full))
+    assert(rb.push(999) is err(RingError.Full))
     assert(rb.len == 8)
 }
 ```

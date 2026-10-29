@@ -64,12 +64,12 @@ test "EX-B02-01: valid zero-copy HTTP/1.1 request parsing" {
 }
 
 test "EX-B02-02: reject invalid HTTP requests via contracts and guards" {
-        assert(parse_request("", "/index.html", 1, 0) is err(ParseError.EmptyInput))
+    assert(parse_request("", "/index.html", 1, 0) is err(ParseError.EmptyInput))
 
-        assert(parse_request("GET", "", 1, 0) is err(ParseError.MissingPath))
+    assert(parse_request("GET", "", 1, 0) is err(ParseError.MissingPath))
 
-        assert(parse_request("GET", "/health", 9, 0) is err(ParseError.InvalidVersion))
+    assert(parse_request("GET", "/health", 9, 0) is err(ParseError.InvalidVersion))
 
-        assert(parse_request("POST", "/upload", 1, -5) is err(ParseError.NegativeLength))
+    assert(parse_request("POST", "/upload", 1, -5) is err(ParseError.NegativeLength))
 }
 ```

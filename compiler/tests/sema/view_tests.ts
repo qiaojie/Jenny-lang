@@ -68,7 +68,7 @@ test("T4 只读 String 形参 Place 合法返回", () => {
 // T5 零捕获闭包构造点直返豁免（A6-P1）
 test("T5 零捕获闭包直返 → 零诊断", () => {
   clean(`fn make_inc() -> fn(i64) -> i64 {
-  return fn(x: i64) -> i64 { x + 1 }
+  return fn(x: i64) -> i64 => x + 1
 }`);
 });
 
@@ -202,7 +202,7 @@ test("T18 捕获闭包作调用实参 → 零诊断", () => {
 }
 fn ok() -> i64 {
   var n: i64 = 10
-  return apply(fn[n](x: i64) -> i64 { x + n }, 1)
+  return apply(fn[n](x: i64) -> i64 => x + n, 1)
 }`);
 });
 

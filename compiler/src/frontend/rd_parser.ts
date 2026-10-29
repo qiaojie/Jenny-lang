@@ -1084,7 +1084,8 @@ export class Parser {
     }
     // 记录模式 `{ ... }` 与条件位置块起始的歧义同 StructInit：
     // suppressStructInit 时投机解析——`x is P { line, col } { body }` 中第一个 `{`
-    // 能按 FieldPatternList 完整解析即按字段模式采纳（R6 F3）；失败则回退、留给块起始
+    // 能按 FieldPatternList 完整解析且其后紧跟块起始 `{` 才按字段模式采纳（R6 F3、S1.1 验收 B1）；
+    // `if e is S.V { a } else { b }` 的 `{ a }` 后不是 `{`，回退、留给块起始
     if (this.at("{") && this.suppressStructInit) {
       const m = this.mark();
       try {
@@ -1100,7 +1101,10 @@ export class Parser {
           }
         }
         const close = this.expect("}");
-        return { kind: "PatternVariant", type, tuple: null, record: fields, span: mergeSpans(type.span, close.span) };
+        if (this.at("{")) {
+          return { kind: "PatternVariant", type, tuple: null, record: fields, span: mergeSpans(type.span, close.span) };
+        }
+        this.reset(m);
       } catch (e) {
         if (!(e instanceof ParseError)) throw e;
         this.reset(m);

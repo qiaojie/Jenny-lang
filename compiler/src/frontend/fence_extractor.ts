@@ -40,6 +40,11 @@ const JENNY_FENCES: Readonly<Record<string, FenceKind>> = {
   jenny: "jenny", // 兼容单块（向下兼容，surface/02 §2）
 };
 
+/** 蓝图段：jenny_decl / jenny（契约与公共声明）；jenny_test 等非蓝图段不进入声明域 */
+export function isBlueprintFence(kind: string): boolean {
+  return kind === "jenny_decl" || kind === "jenny";
+}
+
 /** 围栏开启行：` ```jenny_decl ` / ```` ````java ```` 等；返回 {tick 数, info 小写} */
 function matchFenceOpen(line: string): { ticks: number; info: string; fragment: boolean } | null {
   const m = line.match(/^\s*(`{3,})\s*([A-Za-z0-9_+-]*)(?:\s+([A-Za-z0-9_+-]+))?\s*$/);

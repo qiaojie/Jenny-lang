@@ -184,14 +184,14 @@ fn good(x: str) -> i64 {
 test("T8 未列捕获的外层绑定 → E0212", () => {
   expect(`fn bad() {
   val n: i64 = 1
-  val f = fn(x: i64) -> i64 { x + n }
+  val f = fn(x: i64) -> i64 => x + n
 }`, ["E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN"]);
 });
 
 test("T9 列入捕获表 fn[n] 合法", () => {
   clean(`fn ok() {
   val n: i64 = 1
-  val f = fn[n](x: i64) -> i64 { x + n }
+  val f = fn[n](x: i64) -> i64 => x + n
 }`);
 });
 
@@ -207,7 +207,7 @@ test("T10 闭包体内层绑定遮蔽外层名不报", () => {
 
 test("T11 体内隐式捕获 mut 形参 → E0212", () => {
   expect(`fn bad(mut s: String) {
-  val f = fn() -> i64 { s.len() }
+  val f = fn() -> i64 => s.len()
 }`, ["E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN"]);
 });
 
@@ -307,7 +307,7 @@ test("T22 copy 捕获视图 str → E0225", () => {
 test("T23 copy 捕获 i64 合法", () => {
   clean(`fn ok() {
   val n: i64 = 1
-  val f = fn[copy n](x: i64) -> i64 { x + n }
+  val f = fn[copy n](x: i64) -> i64 => x + n
 }`);
 });
 

@@ -162,7 +162,7 @@ fn bad(mut h: Holder, s: String) {
     code: E0205,
     positive: () =>
       codesOf(`fn good() -> fn(i64) -> i64 {
-  return fn(x: i64) -> i64 { x + 1 }
+  return fn(x: i64) -> i64 => x + 1
 }
 `),
     negative: () =>
@@ -214,13 +214,13 @@ fn bad(v: Vec<heap Node>) {
     positive: () =>
       codesOf(`fn good() {
   val n: i64 = 1
-  val f = fn[n](x: i64) -> i64 { x + n }
+  val f = fn[n](x: i64) -> i64 => x + n
 }
 `),
     negative: () =>
       codesOf(`fn bad() {
   val n: i64 = 1
-  val f = fn(x: i64) -> i64 { x + n }
+  val f = fn(x: i64) -> i64 => x + n
 }
 `),
   },
@@ -304,7 +304,7 @@ fn bad(own r: Res) {
     positive: () =>
       codesOf(`fn good() {
   val n: i64 = 1
-  val f = fn[copy n](x: i64) -> i64 { x + n }
+  val f = fn[copy n](x: i64) -> i64 => x + n
 }
 `),
     negative: () =>

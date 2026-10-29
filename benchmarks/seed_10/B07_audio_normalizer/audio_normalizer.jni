@@ -51,9 +51,9 @@ test "EX-B07-01: PCM sample gain amplification and hard-clipping protection" {
 }
 
 test "EX-B07-02: reject invalid sample rate and zero gain denominator" {
-        assert(NormalizerState.new(0) is err(AudioError.InvalidSampleRate))
+    assert(NormalizerState.new(0) is err(AudioError.InvalidSampleRate))
 
     var norm: NormalizerState = NormalizerState.new(44100)?
-        assert(norm.normalize_sample(1000, 2, 0) is err(AudioError.InvalidGain))
+    assert(norm.normalize_sample(1000, 2, 0) is err(AudioError.InvalidGain))
 }
 ```

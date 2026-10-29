@@ -60,8 +60,8 @@ test "EX-B06-01: streaming log ingestion and peak latency tracking" {
 
 test "EX-B06-02: reject invalid log level or negative latency" {
     var agg: LogAggregator = LogAggregator.new()
-        assert(agg.ingest(9, 10) is err(LogError.InvalidLevel))
+    assert(agg.ingest(9, 10) is err(LogError.InvalidLevel))
 
-        assert(agg.ingest(1, -5) is err(LogError.NegativeLatency))
+    assert(agg.ingest(1, -5) is err(LogError.NegativeLatency))
 }
 ```

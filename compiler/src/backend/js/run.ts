@@ -74,7 +74,7 @@ export function parseSource(text: string, file: string): Parsed {
     for (const d of [...lx.diagnostics, ...pr.diagnostics]) {
       parseErrors.push(`${file}:${d.span.startLine} ${d.message}`);
     }
-    inputs.push({ file, ast: pr.file });
+    inputs.push({ file, ast: pr.file, fenceKind: seg.fenceKind });
   }
   return { inputs, parseErrors };
 }
