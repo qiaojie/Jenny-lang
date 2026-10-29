@@ -1,6 +1,6 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
-> **最后更新**：2026-10-28
+> **最后更新**：2026-10-29
 > **维护规则**：只记**当前有效**的结论、工作纪律与环境；完成的里程碑在 §6 压成一行（细节在 `docs/log/`）；被取代的裁定和过程记录移入 [`docs/memo/`](./docs/memo/)（2026-10-25 之前的完整原文见 [`docs/memo/memory_archive_2026-10-25.md`](./docs/memo/memory_archive_2026-10-25.md)）。语言规则以规范卷与提案“拍板结论”为准，本文件只做索引和提要，二者冲突时以规范为准并修正本文件。
 
 ---
@@ -19,6 +19,7 @@
 - **规范语料补齐（2026-10-28，M2 前置）**：`compiler/tests/spec_corpus/` 按诊断码组织 214 条 `.jn` 正反例，next/08 全部 96 个现行 / vnext 码各有反例与近邻正例（`E0706` 反例豁免，F9）；模式 `run` / `gap` / `known`；回测 E16（`tools/spec_corpus.ts --strict`），`regress.ts` 16/16。新登记诊断码须同批补语料。待裁定发现 F1–F10 见[计划](./docs/plan/spec_corpus_plan.md) §8（F1、F2 已随 M2 Q2 落地）。
 - **M2 已准出（2026-10-28）**（[计划](./docs/plan/m2_view_borrow_plan.md)、[准出报告](./docs/tests/2026-10-28_m2_exit_report.md)、[独立复验](./docs/tests/2026-10-28_m2_independent_review.md)）：C3.0–C3.7，视图来源与逃逸、冻结与同根预订、K-1 两层摘要，14 码 + `W0202`；后端拆为 **M2b**；`len` 统一为方法；未知类型不报（seed_10 跳过 17 处）。复验修复 C3.7：借用绑定按载荷存储类别判定拥有。遗留 m-2（`heap fn` `own` 捕获体内误报 `E0201`）随 M5 修。
 - **M2b-1 准出待独立复验（2026-10-28）**（[计划](./docs/plan/m2b_reference_execution_plan.md)、[准出报告](./docs/tests/2026-10-28_m2b1_exit_report.md)）：JS 参考执行（`jrt` 审计运行时 + Surface AST → JS + 自动驱动 + `jenny run`）验证内存模型核心层 A1–A8。语料 299 单元与差分模糊约 1.1 万变异体（种子 1–3 各 5000，每函数 4 组输入）**健全性缺陷 0**；误拒按拒绝码公开，人工抽样 12 例真实误拒 0。回测 E18–E24。待裁定：R6-F1（非 `void` 函数缺返回值无规则）、R6-F2（无标注绑定上 `drop` 漏报 `E0221`）。**路线调整（2026-10-28 用户）**：M2b-2（C99 后端）延后，先把 next/ 各卷规范推至成熟，以参考执行为可执行验证基础。
+- **next/ 全量实现整体规划已拍板（2026-10-29）**（[计划](./docs/plan/next_full_implementation_plan.md)）：阶段 0 M2b-1 独立复验 → 阶段 1 M3 + M4 + next/01（K-2 谓词表）→ 阶段 2 M5 同步存储域（next/07、05、04、03）→ 阶段 3 M6（next/02）→ 阶段 4 next/06 与 C99 后端。每片检查器与 `jrt` 同步推进、反例绕过检查器送入 `jrt` 做运行级验证；阶段末独立复验，**逐卷升格**现行；实现中发现的规范缺陷按计划 §5 登记待裁定，不在切片内自改。§7 全部采纳建议：F3/F4 修编译器、F7 根包在 `Tapestry.toml` 包表写 `allow_effects`、F8 补 `block_on` 签名、F9 退役 `E0706`、F10 示例块随升格拆分标注、R6-F1 补缺返回值规则与新码、**G1 阶段 2 抽出共用降级层的 GC 部分（根布局 + `trace_fn`/`detach_fn` 描述符），`jrt` 审计模式验证根枚举与描述符覆盖，作为 C99 运行时参考原型**、**G2 首版不做 GC 静态消除（E-2/E-3、成对计数省略）**。
 - **RISK-1 已关闭**（2026-10-26，方案 A：next/05 §5.3 `ContainsGuard`，guard 不得进入句柄 / `gc` / `shared` 载荷与 `@tls`，擦除点拒绝）。
 - **其他未决**：规范一致性审计第 2 批其余项与第 3–5 批（第 5 批 🟠-1 已随 S2 完成，[`docs/tests/2026-10-24_spec_consistency_audit.md`](./docs/tests/2026-10-24_spec_consistency_audit.md) §4.1）；next/04 🔬 17 条、next/05 附录 A、next/06 / next/07 待评审推演；GC vNext 三阶段验证未排期（[`docs/plan/backlog/gc_redesign_validation_plan.md`](./docs/plan/backlog/gc_redesign_validation_plan.md)）。
 - **暂缓（用户裁定）**：`library/std/`（v0.2 原型语料）、`README.md`、`ROADMAP.md` 不迁移不修订，待规范大致稳定、纸面推演通过后再构建与同步，期间不要当作遗漏处理（AGENTS.md §5 第 2 条 Checklist 纪律暂不触发）；命名统一 N3 指标实测（TCR 等）暂缓；`public/` 不同步。

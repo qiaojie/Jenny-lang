@@ -1,33 +1,35 @@
 # `next/` 规范全量实现与解释器运行期验证整体规划（M2b–M6）
 
-> **状态**：草案（2026-10-29 立项，待审阅 §6 待裁定项）
+> **状态**：**已拍板**（2026-10-29 立项；同日按评审意见修订，§7 全部采纳建议，见“拍板结论”）。下一步：S0.1 M2b-1 独立复验
 > **前置**：
 > - 公理层与 K5 联合核对通过，落地批次 B0–B7 已全部完成（[`k5_landing_batches_plan.md`](./k5_landing_batches_plan.md)），[`core/00`–`05`](../design/specs/core/00_memory_model.md) 与 [`next/00`–`05`](../design/specs/next/00_syntax_and_control_flow.md) 规则已同步；
 > - 编译器 C1 前端（133 条产生式全量可解析）、C2（M1 所有权底座）、C3（M2 视图溯源 + K-1 两层摘要 `FlowImpl`）已准出（[`2026-10-28_m2_exit_report.md`](../tests/2026-10-28_m2_exit_report.md)）；
 > - 规范语料（[`spec_corpus_plan.md`](./spec_corpus_plan.md)，96 码 218 条）与 K0 公理语料（[`35_k0_axiom_examples.md`](../design/specs/tests/35_k0_axiom_examples.md)，71 条源码 + 13 条 `A13-R` 运行时故障注入）已就位；
-> - M2b-1 JS 参考执行与 `jrt` 审计运行时已完成 R0–R5（[`m2b_reference_execution_plan.md`](./m2b_reference_execution_plan.md)，299 单元差分健全性缺陷为 0，`seed_10` 19 个蓝图测试块全过）。
-> **定位**：在不跳步、不饶过门禁的前提下，利用已建成的 **JS 参考执行 + `jrt` 审计运行时** 作为伴随式运行期验证底座，将 MVP 剩余里程碑（M3、M4）与 `next/` 扩展卷组（M5、M6，对应组件 `K-2`–`K-7`）全部实现并完成静态 + 运行期双向差分验证，最终推动 `next/` 各卷升格为“现行”并与 C99 后端（M2b-2）对齐。
+> - M2b-1 JS 参考执行与 `jrt` 审计运行时 R0–R7 已完成，准出指标 1–5 达成、指标 6（独立复验）待进行（[`m2b_reference_execution_plan.md`](./m2b_reference_execution_plan.md)，[准出报告](../tests/2026-10-28_m2b1_exit_report.md)）。
+> **定位**：落实 2026-10-28 路线调整（用户：“先把 c99 后端实现延后，先把语言规范都推至成熟”）。以 **JS 参考执行 + `jrt` 审计运行时** 为伴随式运行期验证底座，实现 MVP 剩余里程碑（M3、M4）与 `next/` 扩展卷组（M5、M6，对应组件 `K-2`–`K-7`），做“静态诊断 ↔ 运行期后果”双向验证，**逐卷**把 `next/` 推至“现行”；C99 后端（M2b-2）置于最后。
+> **本计划的首要产出是规范缺陷的发现与修订**，实现是发现缺陷的手段；规范缺陷的处置见 §5。
 
 ---
 
 ## 1. 现状盘点与核心路线调整
 
-### 1.1 四个维度的就绪度
+### 1.1 四个维度的就绪度（2026-10-29 实测）
 
 | 维度 | 已有基础 | 剩余缺口 |
 | :--- | :--- | :--- |
-| **规范与公理层** | `core/00`–`05`、`surface/01`–`03`、`next/00`、`08`、`09` 为现行；`next/01`–`05`、`07` 的 L0 安全公理已随 K5 B0–B7 全部落入条文 | 仅 [`next/06_domain_boundary.md`](../design/specs/next/06_domain_boundary.md)（Part A 跨域迁移通道 API、Part B `raw T` FFI 细则）仍含 `🔬` 待拍板；`next/03` M-S06（域结束协议独立成节）与 D-2 暂缓 |
-| **编译器前端与静态检查** | 133 条产生式（含全部 `next/` 语法）已可解析为 Surface AST，由 `feature_gate.ts` 报 `E0109` 门禁；96 诊断码中 39 码已实现（`spec_corpus` `run` 93/93） | 静态检查待实现：M3（14 码）、M4（4 码）、M5（25 码）、M6（14 码）、`next/01` traits（3 码），共 `gap` 123 条、`known` 2 条 |
-| **JS 解释器与 `jrt` 运行时** | `jrt.ts` 已具备存储单元 `Cell`（带代际号 `gen` 与 `dead`）+ 资源 `Res`（带 `rc` 与 `dropping`）+ 位置引用 `Loc`；`gen.ts` / `run.ts` / `ref_exec.ts` 已打通 MVP 核心层 `A1`–`A6` | 待扩展：`dyn Trait` 装箱与分发、`new stack` 帧栈、`HandleTable` 与 `borrow` / `rcheck`、`ArenaTable` 与 `KR` 读者计数、`gc` 统一 RC + `KA`/`KB` 守卫 + 整堆后备追踪、确定性 `Fiber` 状态机与 `pin_count`、`FiberLocal`/`ThreadLocal` 槽与域结束七步 |
-| **验证与回测基线** | [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) E1–E23 全绿（23/23） | M2b-1 剩 R6（变异模糊 `fuzz.ts`）与 R7（准出）；35 号剩 `gap` 4 条、`parse` 36 条、`A13-R` 13 条待实跑 |
+| **规范与公理层** | `core/00`–`05`、`surface/01`–`03`、`next/00`、`08`、`09` 为现行；`next/01`–`05`、`07` 的 L0 安全公理已随 K5 B0–B7 落入条文，成熟度为候选 | [`next/06_domain_boundary.md`](../design/specs/next/06_domain_boundary.md)（Part A 跨域迁移通道 API、Part B `raw T` FFI 细则）为草案、含 `🔬` 待拍板；`next/03` M-S06（域结束协议独立成节）与 D-2 暂缓；挂账规范缺口见 §7 |
+| **编译器前端与静态检查** | 133 条产生式（含全部 `next/` 语法）可解析为 Surface AST，由 `feature_gate.ts` 报 `E0109` 门禁；M1、M2 码已实现 | `node compiler/tools/spec_corpus.ts`：96 / 96 码具备正反例，共 218 条，`run` 93 / 93 通过，`gap` 123 条，`known` 2 条（F3、F4） |
+| **JS 解释器与 `jrt` 运行时** | `jrt.ts` 具备存储单元 `Cell`（带代际号 `gen` 与 `dead`）+ 资源 `Res`（带 `rc` 与 `dropping`）+ 位置引用 `Loc`；`gen.ts` / `run.ts` / `ref_exec.ts` / `fuzz.ts` 打通 MVP 核心层 `A1`–`A8` | 待扩展：`dyn Trait` 装箱与分发、泛型实例化字典、`new stack` 帧栈、`HandleTable` 与 `borrow` / `rcheck`、`ArenaTable` 与 `KR` 读者计数、`gc` 统一 RC + `KA`/`KB` 守卫 + 后备追踪、确定性 `Fiber` 调度与 `pin_count`、`FiberLocal`/`ThreadLocal` 槽与域结束七步 |
+| **验证与回测基线** | [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) E1–E24 全绿（24 / 24，E24 为差分模糊）；`node compiler/tools/k0_axiom_examples.ts`：35 号 71 条中 `run` 29 / 29 通过，`gap` 6 条，`parse` 36 条 | 35 号 `gap`：`A2-P3`、`A4-P3`、`A4-N4`、`A8-P1`、`A8-N1`、`A8-P2`；`parse` 36 条与 `A13-R` 13 条待实跑；M2b-1 挂账 R6-F1、R6-F2（见 §7） |
 
 ### 1.2 核心战略调整：以 `jrt` 解释器先行贯通 M3–M6，C99 后端统一后置
 
-原 [`compiler_rearchitecture_plan.md`](./compiler_rearchitecture_plan.md) §4 / §8 设想在 M2 后即写 C99 后端（M2b-2），并在 M5 写 C99 运行时原型（K-6）。鉴于 M2b-1 的 `jrt` 审计运行时已经跑通且展现出极强的检出能力，本规划作出以下路线优化：
+原 [`compiler_rearchitecture_plan.md`](./compiler_rearchitecture_plan.md) §4 / §8 设想在 M2 后即写 C99 后端（M2b-2），并在 M5 写 C99 运行时原型（K-6）。M2b-1 准出数据（语料 299 单元、约 1.1 万变异体、累计 391,064 步，健全性缺陷 0；首轮差分即查出 11 例参考执行过严与 seed 缺陷，见准出报告 §4–§5）表明参考执行改动成本低、能把规则直接变成可执行验证。本规划据此调整：
 
-1. **静态检查与 `jrt` 运行期验证同步演进**：从 M3 到 M6，每放开一批语言特性，同时实现**编译器静态检查**与 **`jrt` 参考执行语义**，立刻用 `spec_corpus`、35 号语料与 `ref_exec.ts` 做“静态诊断 ↔ 运行期真实违例”双向差分；
-2. **`jrt` 承接 K-6 的首发运行期验证职责**：在 `jrt` 的 `Cell / Res` 架构上直接实现统一句柄表、Arena 表、GC 统一引用计数 + 确定性后备追踪器、单线程确定性协作式 `Fiber` 调度器（`DeterministicSim`）及域结束七步状态机，先行跑通 35 号全部 `A13-R1`–`R13` 故障注入测试；
-3. **C99 后端（M2b-2 + K-6 C99 实现）移至阶段 4**：待 M3–M6 全部规则经解释器验证零健全性缺陷、`next/` 规范稳定升格为“现行”后，再抽出共用降级层 `backend/lower/` 实现 C99 后端，并以 `jrt` 的析构事件流与执行结果作为黄金真值（Oracle）做第二轮差分。这样避免在语义打磨期双线维护 JS 与 C99 两套后端。
+1. **静态检查与 `jrt` 运行期语义同步演进**：从 M3 到 M6，每放开一批语言特性，同时实现**编译器静态检查**与 **`jrt` 参考执行语义**，用 `spec_corpus`、35 号语料、`ref_exec.ts` 与 `fuzz.ts` 做“静态诊断 ↔ 运行期真实违例”双向验证；
+2. **`jrt` 承接 K-6 的首发运行期验证职责**：在 `jrt` 的 `Cell / Res` 架构上实现统一句柄表、Arena 表、GC 统一引用计数 + 确定性后备追踪器、单线程确定性协作式 `Fiber` 调度器（`DeterministicSim`）及域结束七步状态机，跑通 35 号 `A13-R1`–`R13` 故障注入；
+3. **C99 后端（M2b-2 + K-6 C99 实现）移至阶段 4**：`next/` 各卷升为现行后实现 C99 后端，以 `jrt` 的析构事件流与执行结果为黄金真值做第二轮差分，避免在语义打磨期双线维护两套后端；
+4. **GC 原生机制的参考原型提前到阶段 2**（2026-10-29 用户决定，§7 G1）：next/03 §3 根枚举（影子帧、安全点活跃集、复合根、析构后摘根）与 §7 `trace_fn` / `detach_fn` 合成是原生后端的代码生成义务，`jrt` 若只靠自身的真实存活集合就验证不到它们。因此在阶段 2 先抽出共用降级层的 GC 部分（`compiler/src/backend/lower/`：根布局与类型描述符），JS 后端按它登记根、按它生成的描述符追踪与拆边，`jrt` 用独立的真值审计它；C99 后端在阶段 4 复用同一份降级层产物，`jrt` 审计模式即其参考原型与真值。
 
 ---
 
@@ -37,115 +39,182 @@
 
 ```mermaid
 flowchart TD
-    P0["阶段 0：M2b-1 收口 (R6–R7)\n完成变异模糊 fuzz.ts 与 M2b-1 准出报告"]
-    P1["阶段 1：M3 + M4 + next/01 (类型良构 / Trait / 谓词封闭表 K-2 / Effect / 模块图)\n打通声明规则、new 组合矩阵、Trait/dyn、六大类型谓词与擦除点推导事实并入"]
-    P2["阶段 2：M5 vNext 内存模型底座 (next/07 + next/05 + next/04 + next/03)\n静态检查 K-4/K-5 + jrt 运行时 K-6：new stack / Handle / Arena / GC + 域结束七步"]
-    P3["阶段 3：M6 vNext 异步与并发域 (next/02)\n静态检查 K-3/K-7 + jrt 确定性纤程调度：async mut 帧固定 / 投递分流 / FiberLocal"]
-    P4["阶段 4：next/06 拍板 + 全卷升格“现行” + C99 后端对齐 (M2b-2)\nnext/01–07 升为现行规范；C99 后端与 jrt 事件流端到端差分"]
+    P0["阶段 0：M2b-1 独立复验\n参考执行底座复验通过后才被后续阶段依赖"]
+    P1["阶段 1：M3 + M4 + next/01\n类型良构 / new 组合矩阵 / K-2 谓词封闭表 / Trait 与 dyn / Effect / 模块图\n阶段末：next/01 升格"]
+    P2["阶段 2：M5 同步存储域 (next/07 + 05 + 04 + 03)\n静态 K-4/K-5 + jrt K-6：new stack / Handle / Arena / GC\n阶段末：next/07、05、04 升格"]
+    P3["阶段 3：M6 异步与并发域 (next/02)\nK-3/K-7 + jrt 确定性纤程调度 + 域结束全闭环\n阶段末：next/03、02 升格"]
+    P4["阶段 4：next/06 裁定与实现 + C99 后端对齐 (M2b-2)"]
 
     P0 --> P1 --> P2 --> P3 --> P4
 ```
 
 **关键依赖关系说明**：
-- **为什么 `next/01`（Trait 与泛型）并入阶段 1（在 M5/M6 之前）**：`next/02`–`05` 的宿主承载检查（`TreeOnly`、`ArenaStorable`、`DomainBound`、`MayContainStrongGc`）与并发边界（`Send` / `Sync`）全部依赖 [`next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §4.1 的内建标记特征与 §4.3 的**谓词封闭表（组件 `K-2`）**；擦除载体（`dyn Trait` / `heap dyn` / `heap fn`）也是 K5 `M-K5-06`（擦除点推导事实并入）的前置载体。
-- **为什么 M5（同步存储域）先于 M6（异步与并发）**：冷 `Fiber` 的 `FrameBorrows`（含 `gc` 见证锚定根 `{w}` 与 `arena` 借用绑定 `{b}`）、跨 `.await` 的 guard 持有、域结束七步的第 1 步与第 2–7 步衔接，均以 `gc`、`arena`、`handle`、`borrow` 的类型与守卫机制（`K-4`、`K-5`、`K-6`）为前置。
+- **为什么 `next/01`（Trait 与泛型）并入阶段 1**：`next/02`–`05` 的宿主承载检查（`TreeOnly`、`ArenaStorable`、`DomainBound`、`MayContainStrongGc`）与并发边界（`Send` / `Sync`）全部依赖 [`next/01`](../design/specs/next/01_traits_and_generics.md) §4.1 的内建标记特征与 §4.3 的**谓词封闭表（组件 `K-2`）**；擦除载体（`dyn Trait` / `heap dyn` / `heap fn`）也是 K5 `M-K5-06`（擦除点推导事实并入）的前置载体。
+- **为什么 M5 先于 M6**：冷 `Fiber` 的 `FrameBorrows`（含 `gc` 见证锚定根 `{w}` 与 `arena` 借用绑定 `{b}`）、跨 `.await` 的 guard 持有、域结束七步的第 1 步与第 2–7 步衔接，均以 `gc`、`arena`、`handle`、`borrow` 的类型与守卫机制（`K-4`、`K-5`、`K-6`）为前置。
+- **为什么 `next/03` 在阶段 3 末才升格**：其域结束协议第 1 步（活跃纤程取消展开、`FiberLocal` 封闭）依赖 `next/02` 的纤程语义，阶段 2 只能实跑第 2–7 步。
 
 ---
 
-## 3. 分阶段切片规划与验收标准
+## 3. 切片纪律与升格判据
 
-每个切片遵循 [`git_commit_convention.md`](./git_commit_convention.md)：一次实现提交 + 一次 `docs` 日志与 `MEMORY.md` 提交；每切片结束必须满足 `regress.ts` 全绿且 `ref_exec.ts` **健全性缺陷 = 0**。
+### 3.1 每切片的完成条件
 
-### 3.1 阶段 0：M2b-1 收口（核心层 `A1`–`A8` 解释器闭环）
+每个切片遵循 [`git_commit_convention.md`](./git_commit_convention.md)：一次 `feat` 实现提交 + 一次 `docs` 日志与 `MEMORY.md` 提交。切片完成须同时满足：
 
-依据 [`m2b_reference_execution_plan.md`](./m2b_reference_execution_plan.md) §6 剩余两片：
+1. `node compiler/tools/regress.ts` 全绿，基线变化在日志中说明并更新回测清单 §1；
+2. `ref_exec.ts` 与 `fuzz.ts` **健全性缺陷 = 0**（检查器接受 ∧ `jrt` 违例或泄漏）；新放开的语法同批纳入 `fuzz.ts` 变异算子覆盖；
+3. **用例随规则同行**（AGENTS.md §3.3 第 5 条）：本切片翻转为 `run` 的 `spec_corpus` / 35 号用例、新增的 `jrt` 自检与故障注入用例，同批登记 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md)，`node compiler/tools/regress.ts --catalog` 一致；
+4. **反例运行级验证**：本切片每个翻转为 `run` 的反例，除检查器报出期望码外，还要绕过静态检查送入 `jrt`，记录 `jrt` 是否独立捕获该规则所要防止的后果（`UAF`、`STALE_REF`、`RUNTIME_BORROW_VIOLATION`、`ArenaError.Invalid`、`HandleError.Invalid` 等）。捕获不到的，按 §5 判定是规则过严、反例写法问题还是 `jrt` 缺口，并登记；
+5. 发现的规范缺陷按 §5 登记，不在切片内自行改规范。
+
+### 3.2 阶段末独立复验
+
+阶段 1–3 末各设一个**独立复验切片**（AGENTS.md 教训 10）：由主线复跑 `regress.ts`、`spec_corpus.ts`、`k0_axiom_examples.ts`、`ref_exec.ts`、`fuzz.ts`（多种子），并对本阶段的检查器与 `jrt` 扩展做只读评审；复验结论落 `docs/tests/`。复验未通过不进入下一阶段。
+
+### 3.3 逐卷升格判据
+
+某卷从“候选”升为“现行”，在阶段末独立复验通过后进行，须同时满足：
+
+1. 该卷未决项清零，纸面推演 0 🔴，跨卷矩阵无 `🔬`（沿用 [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) §2 门禁；该计划其余部分已由 K 系列与 B0–B7 取代，仅引用其门禁定义）；
+2. 该卷每个诊断码的 `spec_corpus` 正反例全部 `run` 通过（退役码除外）；
+3. 该卷涉及的 35 号用例（含 `A13-R`）全部实跑通过；
+4. 该卷的动态语义在 `jrt` 中有可审计模型，§3.1 第 4 条的反例运行级验证结论已记录；`next/03` 另须 §3 根枚举与 §7 描述符合成经 S2.6 / S3.2 / S3.4 审计（§7 G1）；
+5. 该卷依赖的其他卷已为现行，或其依赖部分已在本阶段实跑。
+
+升格同批将该卷诊断码在 `next/08` 由 `vnext` 改为 `现行`，`diag-sync` / `diag-check`、`spec_audit` 全绿。预期节奏：阶段 1 末 `next/01`；阶段 2 末 `next/07`、`05`、`04`；阶段 3 末 `next/03`、`02`；阶段 4 视裁定处理 `next/06`。
+
+---
+
+## 4. 分阶段切片规划
+
+### 4.1 阶段 0：M2b-1 独立复验
 
 | 切片 | 内容 | 准出标准 |
 | :--- | :--- | :--- |
-| **M2b-1 R6** | **差分模糊（`compiler/tools/fuzz.ts`）**：对 `seed_10`、`spec_corpus` 与 35 号语料做保持语法可解析的 AST 变异（删/加 `own` 与 `mut`、交换相邻语句、插入 `drop x` 或额外读取、跨块移动绑定），批量执行检查器与 `jrt` 差分并自动最小化反例；入回测 E24 | 健全性缺陷（检查器接受 ∧ `jrt` 违例或泄漏）= 0；产出实测误拒率与变异步数统计 |
-| **M2b-1 R7** | **准出与独立复验**：撰写 `docs/tests/` 准出报告，完成独立只读复验 | [`m2b_reference_execution_plan.md`](./m2b_reference_execution_plan.md) §7 六项指标全满足 |
+| **S0.1 M2b-1 独立复验** | 按 [`m2b_reference_execution_plan.md`](./m2b_reference_execution_plan.md) §7 指标 6，主线复跑 E18–E24 与 `fuzz.ts`（另取种子），只读评审 `jrt.ts`、`gen.ts`、`run.ts` 与 R0 语义对照表的一致性，重点核查 §6.1 独立性护栏（`backend/js/`、`runtime/` 不 import `verify/`） | 复验报告落 `docs/tests/`；M2b-1 计划状态改为“已准出”；复验发现的问题处置完毕 |
 
----
-
-### 3.2 阶段 1：M3 + M4 + `next/01` —— 类型良构、Trait/泛型、谓词封闭表与 Effect（组件 `K-2` + `C4`）
+### 4.2 阶段 1：M3 + M4 + `next/01` —— 类型良构、Trait/泛型、谓词封闭表与 Effect（组件 `K-2` + `C4`）
 
 对应规范：[`core/01`](../design/specs/core/01_types.md)、[`core/04`](../design/specs/core/04_errors_and_effects.md)、[`surface/02`](../design/specs/surface/02_modules_and_blueprint.md)、[`surface/03`](../design/specs/surface/03_stdlib_surface.md)、[`next/01`](../design/specs/next/01_traits_and_generics.md)。
 
-| 切片 | 静态检查器实现 | `jrt` 解释器与降级扩展 | 验收语料（`gap/known` $\rightarrow$ `run`） |
+| 切片 | 静态检查器实现 | `jrt` 解释器与降级扩展 | 验收语料（`gap/known` → `run`） |
 | :--- | :--- | :--- | :--- |
-| **S1.1 声明规则、类型良构与 `new` 组合矩阵** | 1. 声明处类型可见（`E0311`）与字面量无上下文定型拒绝（`E0312`），同批迁移旧测试中未标注的局部变量（关闭 F6）；<br>2. 字面量越界（`E0313`）、结构体字段重复/缺失/未知（`E0314`、`E0315`）、枚举 `match` 穷尽检查（`E0319`）、`val` 可反驳模式拒绝（`E0320`）；<br>3. `new` 引用构造器直接嵌套禁令（`E0304`）、实例化后组合矩阵检查（`E0305`）、`new` 缺初始化体（`E0306`）、`drop` 作用于非拥有位置（`E0307`）；<br>4. 错误载荷 `TrivialCopy ∧ Send` 检查（`E0217`）与 `parent` 链唯一性（`E0218`）；<br>5. 修复已知编译器缺陷 F3（`if is` 条件位置字段模式解析）与 F4（`import .*` 报 `E0501`）。 | 1. 结构体字段默认值按声明顺序求值（收口 R2 G8）；<br>2. 补齐错误类型合成方法 `message()`、`declared_message()`、`format()` 及 `parent` 链在 `jrt` 中的完整运行行为；<br>3. `ref_exec.ts` 驱动器支持原本因 F3、`E0315`、`E0320` 跳过的用例。 | • `spec_corpus`：`E0217`、`E0218`、`E0304`–`E0307`、`E0311`–`E0315`、`E0319`、`E0320`、`E0501`（共 29 条）全部转 `run`；<br>• `known` 缺陷清零（2 $\rightarrow$ 0）。 |
-| **S1.2 Trait、泛型实例化与谓词封闭表（`next/01` + 组件 `K-2`）** | 1. 放开 `trait`、`impl Trait for T`、`dyn Trait`、`heap fn` 的 `E0109` 门禁；<br>2. Trait 声明、默认方法、包级孤儿规则（`E0506`）、实现方法签名与契约里氏兼容性（`E0507`）、缺失方法检查（`E0508`）、关联类型点号投影 `T.Item`；<br>3. 泛型定义处抽象形参判定（默认保守 vs `<T: TrivialCopy>` / `<T: SharedValue>` / `<T: Send>` / `<T: Sync>`）；<br>4. **组件 `K-2`**：按 [`next/01 §4.3`](../design/specs/next/01_traits_and_generics.md) 实现六大类型谓词（`IsView`、`TreeOnly`、`DomainBound`、`ArenaStorable`、`MayContainStrongGc`、`NeedsDrop`）与 `Send`/`Sync` 封闭判定表；<br>5. 落地 `E0213`（含 `gc` 或 `TreeOnly` 类型禁定义用户 `drop` 钩子）、`E0327`（`ArenaStorable` 检查）、`E0335`（`TreeOnly` 禁入 [`core/00 §11 A12`](../design/specs/core/00_memory_model.md) 非树宿主表）；<br>6. 擦除入口检查：视图或 `TreeOnly` 装箱进 `heap dyn` / `gc dyn` / `heap fn` / `gc fn` 时按封闭表拦截（`E0203` / `E0335`）。 | 1. 泛型函数调用点在 `gen.ts` 中注入实例化类型字典（携带 `type_id`、`TrivialCopy`、`NeedsDrop` 等谓词），使泛型结构体与泛型函数在 `jrt` 中可执行；<br>2. 实现 `dyn Trait`（栈借用视图）与 `heap dyn Trait`（独占装箱）胖指针 `{loc/box, vtable, type_id}`、动态方法分发及 `.try_as<T>()` 向下转型；<br>3. 实现 `heap fn` 装箱闭包与 `[own x]` 捕获求值，修复 M2 遗留的 `heap fn` 体内 `own` 捕获误报 `E0201`（`m-2`）。 | • `spec_corpus`：`E0506`–`E0508`、`E0213`、`E0327`、`E0335` 转 `run`；<br>• 35 号：`A10-N1`、`A12-N1` 转 `run`；<br>• `spec_audit` D3 中 `next/00` `heap fn` 误报消除。 |
-| **S1.3 Effect 推导、边界证明与模块图（M3 后半 + M4）** | 1. **`effect_inferencer`**：全函数图推导 6 个能力标签（`Net`/`FileSystem`/`Env`/`Process`/`IO`/`Unsafe`）+ `Lock` + 3 个域局部诊断事实（`AllocGC`/`AllocHandle`/`AccessDomainLocal`）；<br>2. **M-K5-06 擦除点事实并入**：函数值转换、闭包构造、`dyn` 擦除时将被调体/Trait 实现体的推导事实并入当前外围函数；<br>3. 模块边界 `allow_effects` 校验（`E0204`）与 `mask [Unsafe]` 消解检查；<br>4. **朴素 `BoundsProver`**：识别 `guard i >= 0 && i < xs.len()` 与 `for i in 0..xs.len()` 区间约束，校验 `uncheck(seq)` 围栏（`E0711`）；<br>5. **模块图与门禁（M4）**：循环依赖检测（`E0502`）、可见性检查（`E0504`）、蓝图契约漂移检测（`E0905`）。 | 1. `run.ts` 支持多模块目录联合装载（解析 `import` 并将同包模块链接进同一 `vm` 上下文）；<br>2. 验证 35 号 `A8-P2` 默认下标越界故障 `INDEX_OUT_OF_BOUNDS` 先于访问抛出。 | • `spec_corpus`：`E0204`、`E0711`、`E0502`、`E0504`、`E0905` 转 `run`（**至此 MVP M1–M4 全部 55 个现行码 + `next/01` 全部 `run` 通过**）；<br>• 35 号：`A8-P1`、`A8-N1`、`A8-P2` 转 `run`。 |
+| **S1.1 声明规则、类型良构与 `new` 组合矩阵** | 1. 声明处类型可见（`E0311`）与字面量无上下文定型拒绝（`E0312`），同批迁移旧测试中未标注的局部变量（关闭 F6），并补齐类型推断后关闭 R6-F2（无标注绑定上 `drop` 漏报 `E0221`）；<br>2. 字面量越界（`E0313`）、结构体字段重复/缺失/未知（`E0314`、`E0315`）、枚举 `match` 穷尽检查（`E0319`）、`val` 可反驳模式拒绝（`E0320`）；<br>3. `new` 引用构造器直接嵌套禁令（`E0304`）、实例化后组合矩阵检查（`E0305`）、`new` 缺初始化体（`E0306`）、`drop` 作用于非拥有位置（`E0307`）；<br>4. 错误载荷 `TrivialCopy ∧ Send` 检查（`E0217`）与 `parent` 链唯一性（`E0218`）；<br>5. 按 §7 裁定修复 F3、F4，落地 R6-F1。 | 1. 结构体字段默认值按声明顺序求值（收口 R2 G8）；<br>2. 构造事务次序（全部初始化式成功后才分配并移入）运行级验证（35 号 `A2-P3`）；<br>3. 错误类型合成方法 `message()`、`declared_message()`、`format()` 及 `parent` 链在 `jrt` 中的完整运行行为；<br>4. `ref_exec.ts` 驱动器支持原本因 F3、`E0315`、`E0320` 跳过的用例。 | • `spec_corpus`：`E0217`、`E0218`、`E0304`–`E0307`、`E0311`–`E0315`、`E0319`、`E0320`、`E0501`；<br>• `known` 清零（2 → 0）；<br>• 35 号：`A2-P3`；`A4-P3`、`A4-N4`（M2 遗留 `gap`，开工时复核未命中原因并归入本片或说明去向）。 |
+| **S1.2 谓词封闭表（组件 `K-2`）** | 1. 按 [`next/01 §4.3`](../design/specs/next/01_traits_and_generics.md) 实现六大类型谓词（`IsView`、`TreeOnly`、`DomainBound`、`ArenaStorable`、`MayContainStrongGc`、`NeedsDrop`）与 `Send` / `Sync` 封闭判定表，作为独立模块供后续阶段调用；<br>2. 泛型定义处抽象形参判定（默认保守 vs `<T: TrivialCopy>` / `<T: SharedValue>` / `<T: Send>` / `<T: Sync>`）。 | 不涉及（谓词为纯静态判定）。 | • 谓词表单元测试：对 `core/00 §11 A12` 宿主表与 `next/01 §4.3` 表逐行出正反例，登记回测清单；<br>• 依赖谓词的诊断码（`E0213`、`E0327`、`E0335`）**不在本片翻转**，随各自宿主卷在阶段 2 / 3 落地，避免重复计数。 |
+| **S1.3 Trait、泛型实例化与擦除载体（`next/01`）** | 1. 放开 `trait`、`impl Trait for T`、`dyn Trait`、`heap fn` 的 `E0109` 门禁；<br>2. Trait 声明、默认方法、包级孤儿规则（`E0506`）、实现方法签名与契约里氏兼容性（`E0507`）、缺失方法检查（`E0508`）、关联类型点号投影 `T.Item`；<br>3. 擦除入口检查：视图装箱进 `heap dyn` / `heap fn` 时按封闭表拦截（`E0203`）。 | 1. 泛型函数调用点在 `gen.ts` 注入实例化类型字典（携带 `type_id`、`TrivialCopy`、`NeedsDrop` 等谓词），泛型结构体与泛型函数可执行；<br>2. `dyn Trait`（栈借用视图）与 `heap dyn Trait`（独占装箱）胖指针 `{loc/box, vtable, type_id}`、动态分发及 `.try_as<T>()` 向下转型；<br>3. `heap fn` 装箱闭包与 `[own x]` 捕获求值，修复 M2 遗留 `heap fn` 体内 `own` 捕获误报 `E0201`（`m-2`）。 | • `spec_corpus`：`E0506`–`E0508`；<br>• 35 号：`A10-N1`、`A12-N1`（开工时按其期望码复核是否依赖阶段 2 宿主）；<br>• `spec_audit` D3 中 `next/00` `heap fn` 误报消除。 |
+| **S1.4 Effect 推导、边界证明与模块图（M3 后半 + M4）** | 1. **`effect_inferencer`**：全函数图推导 6 个能力标签（`Net`/`FileSystem`/`Env`/`Process`/`IO`/`Unsafe`）+ `Lock` + 3 个域局部诊断事实（`AllocGC`/`AllocHandle`/`AccessDomainLocal`）；<br>2. **M-K5-06 擦除点事实并入**：函数值转换、闭包构造、`dyn` 擦除时将被调体 / Trait 实现体的推导事实并入当前外围函数；<br>3. 模块边界 `allow_effects` 校验（`E0204`，含 §7 F7 裁定的根包授予写法）与 `mask [Unsafe]` 消解检查；<br>4. **朴素 `BoundsProver`**：识别 `guard i >= 0 && i < xs.len()` 与 `for i in 0..xs.len()` 区间约束，校验 `uncheck(seq)` 围栏（`E0711`）；<br>5. **模块图与门禁（M4）**：循环依赖检测（`E0502`）、可见性检查（`E0504`）、蓝图契约漂移检测（`E0905`）。 | 1. `run.ts` 支持多模块目录联合装载（解析 `import`，同包模块链接进同一 `vm` 上下文）；<br>2. 验证 35 号 `A8-P2` 默认下标越界故障 `INDEX_OUT_OF_BOUNDS` 先于访问抛出。 | • `spec_corpus`：`E0204`、`E0711`、`E0502`、`E0504`、`E0905`（至此 MVP M1–M4 现行码全部 `run`）；<br>• 35 号：`A8-P1`、`A8-N1`、`A8-P2`。 |
+| **S1.5 阶段 1 独立复验与 `next/01` 升格** | 按 §3.2、§3.3 | — | 复验报告；`next/01` 升为现行或登记未达条件 |
 
----
-
-### 3.3 阶段 2：M5 —— vNext 内存模型底座（`next/07 + 05 + 04 + 03`，组件 `K-4`、`K-5`、`K-6[jrt]`）
+### 4.3 阶段 2：M5 —— 同步存储域（`next/07 + 05 + 04 + 03`，组件 `K-4`、`K-5`、`K-6[jrt]`）
 
 对应规范：[`core/05`](../design/specs/core/05_storage_classes.md)、[`next/03`](../design/specs/next/03_gc_and_managed_heap.md)、[`next/04`](../design/specs/next/04_arena.md)、[`next/05`](../design/specs/next/05_handle_and_runtime_borrow.md)、[`next/07`](../design/specs/next/07_stack_dynamic_alloc.md)。
 
 | 切片 | 静态检查器实现 | `jrt` 审计运行时扩展（`K-6` JS 参考实现） | 验收语料与运行级验证 |
 | :--- | :--- | :--- | :--- |
-| **S2.1 栈动态分配与 `new` 选项（`next/07`）** | 1. 放开 `new stack` 与 `new(...)` 选项门禁；<br>2. 检查 `new` 选项合法性（`E0308` 未知选项、`E0310` `new stack` 缺 `fill` 或长度非整数、`W0303` 冗余选项）；<br>3. `new stack [n]T { fill: v }` 定型为 `[]T`，赋予 `Origin = {LocalFrame}`（自动接入 M2 视图逃逸检查与 M6 跨 `.await` 地址引用检查）。 | 1. `jrt` 新增帧栈缓冲分配器 `allocStack(n, fillVal)`：长度 `< 0` 或超单次上限抛故障 `STACK_ALLOC_FAILED`；<br>2. 绑定在函数帧出口或所属循环迭代回边（循环折叠，[`next/07 §4`](../design/specs/next/07_stack_dynamic_alloc.md)）立即将底层 `Cell` 标为 `dead`，捕获任何悬垂切片读取。 | • `spec_corpus`：`E0308`、`E0310`、`W0303` 转 `run`；<br>• 新增 `new stack` 运行期生命周期、循环回边失效与 `STACK_ALLOC_FAILED` 单元测试。 |
-| **S2.2 Handle 统一句柄表与 `borrow` / `rcheck`（`next/05`，组件 `K-4` 前半）** | 1. 放开 `handle T`、`borrow T`、`borrow(mut) T`、`rcheck`、`PlaceCall`（`.get_mut()?`）门禁；<br>2. `new handle T { ... }` 产生 `AllocHandle` 推导事实；`h.get()` / `h.get_mut()` / `h.invalidate()` 方法签名与左值 `PlaceCall` 白名单校验；<br>3. `rcheck(x, ...) {}` 围栏内动态下标借用生成 `borrow T`，**围栏出口逃逸检查（`E0227`，`@safe` 不豁免）**；<br>4. 句柄 guard 逃逸告警（`W0201`）与 `@safe("...")` 属性消解；<br>5. 守卫存活区间内对同一宿主调用可重入/可能失效操作的静态拦截（`E0309`，M-S03 口径）。 | 1. `jrt` 新增每域统一 `HandleTable`：表项 `{cell, gen, type_id, borrow_rc, state}`；`gen` 达 `u32::MAX` 饱和即永久退役表项（`M-V4-02`）；<br>2. 实现 C15 空值与观测规范化：失效句柄观测时将调用方槽位静默规范化为 `null`，并返回 `HandleError.Invalid`；读写锁冲突返回 `HandleError.Borrowed`；<br>3. guard 作为 `Res` 挂载在 σ 槽上，在 `return`、`?`、分支汇合、`own` 易主等所有出口恰好解锁一次；<br>4. `rcheck` 在目标存储单元上增减运行期读锁计数，写/移交/析构撞上活跃读计数立即抛 `RUNTIME_BORROW_VIOLATION`，计数溢出抛 `BORROW_COUNT_OVERFLOW`。 | • `spec_corpus`：`E0227`、`E0309`、`W0201` 转 `run`；<br>• 35 号：`A9-P1`、`A10-P1`（三出口计数归零断言）、`A10-N2`、`A11-N2`（`HandleError.Invalid`）、`A15-P1` 全部实跑通过。 |
-| **S2.3 Arena 胖指针、品牌染色与 KR 守卫（`next/04`，组件 `K-4` 中段）** | 1. 放开 `arena T`、`arena(mut) T`、`arena('a) T`、`BumpArena<'a>` 门禁；<br>2. 品牌类型染色：每求值新鲜铸造、写一次、参数品牌声明、**kill 点溯源（含 M-F2-02 `mut` 传参 kill 点）**，虚假或冲突品牌报 `E0321`，结构体多品牌字段报 `E0332`，品牌收窄缺 `narrow_to()` 报 `E0330`；<br>3. `arena(mut) T` 载荷须 `TrivialCopy ∧ ¬IsView`（`E0323`）、禁止取视图（`E0324`）、只读 `arena T` 禁止字段写（`E0325`）；<br>4. 静态可判域先死即返回报 `E0322`；不带品牌的 `arena T` 未经 `get()` / `get_opt()` 且无静态同寿证明直接访问报 `E0329`；<br>5. **D6-a′ 落地**：从 `arena` 派生的视图禁止跨函数返回或写入 `mut`（`E0328_ARENA_VIEW_ESCAPES_CALL`）。 | 1. `jrt` 新增 `ArenaTable`：表项 `{gen, readers, cells, deferredFree}`；`BumpArena.new` 分配表项；<br>2. `new arena(a) T` 校验 `ArenaStorable` 并在域内分配 `Cell`（容器冻结，`arena str` 复制文本并支持零拷贝切片）；<br>3. `node.get()` / `get_opt()` 校验 `gen`，成功时创建的借用绑定持有隐式守卫 `KR`（`readers++`，绑定作用域结束 `readers--`）；<br>4. `BumpArena` 析构时：`gen++`（饱和则退役表项）；若 `readers == 0` 立即将域内全部 `Cell` 标 `dead`；若 `readers > 0` 则延迟到最后一个 `KR` 释放时再标 `dead`；失效访问返回 `ArenaError.Invalid`。 | • `spec_corpus`：`E0321`–`E0325`、`E0328`–`E0332`（共 20 条）全部转 `run`；<br>• 35 号：`A11-N1`、`A11-P1`（`ArenaError.Invalid` 运行级断言）、`A15-N1` 转 `run`。 |
-| **S2.4 GC 托管堆：统一 RC、隐式守卫 KA/KB、后备追踪与域结束（`next/03`，`K-4` 后半 + `K-5` + `K-6`）** | 1. 放开 `gc T`、`gc(weak) T`、`gc fn`、`gc dyn` 门禁；`new gc` 产生 `AllocGC` 推导事实；<br>2. 托管对象禁派生视图（`E0215` 路径与调用点检查）、禁跨宿主部分移出（`E0208`）、终结安全与弱引用规则（`E0333`、`E0334`）；<br>3. **组件 `K-4`（`gc` 隐式守卫）**：经 `gc` 共享路径借用或写字段时，定位路径上最后一个 `gc` 对象 $O$（含可空窄化引理 W），织入 `KA`（保活计数）与 `KB`（内容读写锁），实施 [`core/05 §12.2`](../design/specs/core/05_storage_classes.md) 的 E-1（写检查永不消除）/ E-2 / E-3 静态消除，静态可证同根读写冲突直接报错；<br>4. **组件 `K-5`（引用计数织入）**：复制强引用 `retain`、作用域出口/覆写 `release`、`own` 移交零计数易主。 | 1. `jrt` 实现 `gc` 资源精确 `rc`（A16）：`rc == 0` 立即析构并级联释放子引用；`rc` 达上限时**撤回递增并抛可恢复故障 `REFCOUNT_OVERFLOW`**；<br>2. 实现弱引用侧表 `WeakTable`（`weak()` / `upgrade()`，代际号饱和退役）；<br>3. 实现 `KA` / `KB` 运行期守卫与写检查点（F-4 白盒写原语足迹），冲突抛 `RUNTIME_BORROW_VIOLATION`；<br>4. **确定性后备追踪器 `collectCycles()`**：从栈帧槽与复合根出发做 mark-sweep，对不可达白对象环按 [`next/03 §6.4`](../design/specs/next/03_gc_and_managed_heap.md) 逐边拆解、逐对象提交 `DEAD`；<br>5. **域结束七步与 K7 三层续点状态机**：支持在任意清理阶段注入可恢复故障，验证续点不重做、二次故障升为致命 `FAULT_DURING_TEARDOWN`。 | • `spec_corpus`：`E0208`、`E0215`、`E0333`、`E0334` 转 `run`（**至此 M5 全部 25 码 100% `run` 通过**）；<br>• 35 号：`A9-N1`、`A16-P1`（零计数易主与级联释放断言）、`A16-N1`（`REFCOUNT_OVERFLOW`）转 `run`；<br>• 35 号 **8 条运行时故障注入用例 `A13-R2, R3, R5, R6, R7, R9, R10, R11` 全部实跑通过**（**M5 准出**）。 |
+| **S2.1 栈动态分配与 `new` 选项（`next/07`）** | 1. 放开 `new stack` 与 `new(...)` 选项门禁；<br>2. `new` 选项与 `new stack` 检查：未知选项（`E0308_NEW_UNKNOWN_OPTION`）、操作数不是 `[n]T { fill: v }`（`E0309_NEW_STACK_REQUIRES_FILL_ARRAY`）、元素需要析构或含视图（`E0310_NEW_STACK_ELEMENT_NOT_PLAIN`）、长度为编译期常量（`W0303_NEW_STACK_CONSTANT_LENGTH`）；<br>3. `new stack [n]T { fill: v }` 定型为 `[]T`，赋予 `Origin = {LocalFrame}`（接入 M2 视图逃逸检查与 M6 跨 `.await` 地址引用检查）。 | 1. 帧栈缓冲分配 `allocStack(n, fillVal)`：长度 `< 0` 或超单次上限抛 `STACK_ALLOC_FAILED`；<br>2. 绑定在函数帧出口或所属循环迭代回边（循环折叠，[`next/07 §4`](../design/specs/next/07_stack_dynamic_alloc.md)）将底层 `Cell` 标为 `dead`，捕获悬垂切片读取。 | • `spec_corpus`：`E0308`–`E0310`、`W0303`；<br>• 新增 `new stack` 生命周期、循环回边失效与 `STACK_ALLOC_FAILED` 的 `jrt` 用例。 |
+| **S2.2 Handle 统一句柄表与 `borrow` / `rcheck`（`next/05`，组件 `K-4` 前半）** | 1. 放开 `handle T`、`borrow T`、`borrow(mut) T`、`rcheck`、`PlaceCall`（`.get_mut()?`）门禁；<br>2. `new handle T { ... }` 产生 `AllocHandle` 推导事实；`h.get()` / `h.get_mut()` / `h.invalidate()` 方法签名与左值 `PlaceCall` 白名单校验；<br>3. `rcheck(x, ...) {}` 围栏内动态下标借用生成只读 `borrow T`：写成 `borrow(mut) T` 报 `E0326_RCHECK_MUT_BORROW`，围栏出口逃逸报 `E0227`（`@safe` 不豁免）；<br>4. 句柄 guard 逃逸告警（`W0201`）与 `@safe("...")` 属性消解；<br>5. 句柄表宿主的承载检查（`E0335` 中 `next/05` 涉及的宿主行）。 | 1. 每域统一 `HandleTable`：表项 `{cell, gen, type_id, borrow_rc, state}`；`gen` 达上限饱和即永久退役表项（`M-V4-02`）；<br>2. C15 空值与观测规范化：失效句柄观测时将调用方槽位规范化为 `null` 并返回 `HandleError.Invalid`；读写冲突返回 `HandleError.Borrowed`；<br>3. guard 作为 `Res` 挂在 σ 槽上，在 `return`、`?`、分支汇合、`own` 易主等出口恰好解锁一次；<br>4. `rcheck` 在目标存储单元上增减运行期读计数，写/移交/析构撞上活跃读计数抛 `RUNTIME_BORROW_VIOLATION`，计数溢出抛 `BORROW_COUNT_OVERFLOW`。 | • `spec_corpus`：`E0227`、`E0326`、`W0201`；<br>• 35 号：`A9-P1`、`A10-P1`（三出口计数归零断言）、`A10-N2`、`A11-N2`（`HandleError.Invalid`）、`A15-P1`。 |
+| **S2.3 Arena 胖指针、品牌与 KR 守卫（`next/04`，组件 `K-4` 中段）** | 1. 放开 `arena T`、`arena(mut) T`、`arena('a) T`、`BumpArena<'a>` 门禁；<br>2. 品牌：每求值新鲜铸造、写一次、参数品牌声明、**kill 点溯源（含 M-F2-02 `mut` 传参 kill 点）**，虚假或冲突品牌报 `E0321`，结构体多品牌字段报 `E0332`，品牌收窄缺 `narrow_to()` 报 `E0330`；品牌宿主的 `BumpArena<'a>` 字段被置空、单独销毁或覆写报 `E0333`，部分解构品牌宿主报 `E0334`；<br>3. `arena(mut) T` 载荷须 `TrivialCopy ∧ ¬IsView`（`E0323`）、禁止取视图（`E0324`）、只读 `arena T` 禁止字段写（`E0325`）；`ArenaStorable` 检查（`E0327`）；<br>4. 静态可判域先死即返回报 `E0322`；不带品牌的 `arena T` 未经 `get()` / `get_opt()` 且无静态同寿证明直接访问报 `E0329`；<br>5. **D6-a′**：`arena` 派生视图禁止跨函数返回或写入 `mut`（`E0328_ARENA_VIEW_ESCAPES_CALL`）；<br>6. `E0335` 中 `next/04` 涉及的宿主行。 | 1. `ArenaTable`：表项 `{gen, readers, cells, deferredFree}`；`BumpArena.new` 分配表项；<br>2. `new arena(a) T` 在域内分配 `Cell`（容器冻结，`arena str` 复制文本并支持零拷贝切片）；<br>3. `node.get()` / `get_opt()` 校验 `gen`，成功时借用绑定持有隐式守卫 `KR`（`readers++`，绑定作用域结束 `readers--`）；<br>4. `BumpArena` 析构：`gen++`（饱和则退役表项）；`readers == 0` 立即将域内 `Cell` 标 `dead`，否则延迟到最后一个 `KR` 释放；失效访问返回 `ArenaError.Invalid`。 | • `spec_corpus`：`E0321`–`E0325`、`E0327`–`E0334`；<br>• 35 号：`A11-N1`、`A11-P1`（`ArenaError.Invalid` 运行级断言）、`A15-N1`。 |
+| **S2.4 GC 统一引用计数与弱引用（`next/03`，组件 `K-5`）** | 1. 放开 `gc T`、`gc(weak) T`、`gc fn`、`gc dyn` 门禁；`new gc` 产生 `AllocGC` 推导事实；<br>2. 托管对象禁派生视图（`E0215`）、禁跨宿主部分移出（`E0208`）、含 `gc` 或 `TreeOnly` 类型禁定义 `drop` 钩子（`E0213`）；<br>3. 擦除载体 `gc dyn` / `gc fn` 装箱的视图与 `TreeOnly` 拦截（`E0203` / `E0335`）；<br>4. **组件 `K-5`（引用计数织入）**：复制强引用 `retain`、作用域出口/覆写 `release`、`own` 移交零计数易主。 | 1. `gc` 资源精确 `rc`（A16）：`jrt` **按值的复制、覆写与出口事件自行计数，不读取静态织入点**（§6.1）；`rc == 0` 立即析构并级联释放子引用；`rc` 达上限时撤回递增并抛可恢复故障 `REFCOUNT_OVERFLOW`；<br>2. 弱引用侧表 `WeakTable`（`weak()` / `upgrade()`，代际号饱和退役）。 | • `spec_corpus`：`E0208`、`E0213`、`E0215`，`E0335` 中 `gc` 宿主行；<br>• 35 号：`A16-P1`（零计数易主与级联释放断言）、`A16-N1`（`REFCOUNT_OVERFLOW`）。 |
+| **S2.5 `gc` 隐式守卫 KA / KB（组件 `K-4` 后半）** | 经 `gc` 共享路径借用或写字段时，定位路径上最后一个 `gc` 对象 $O$（含可空窄化引理 W），织入 `KA`（保活计数）与 `KB`（内容读写锁）；写检查点永不消除（[`core/05 §12.2`](../design/specs/core/05_storage_classes.md) E-1）；静态可证同根读写冲突直接报错。按 §7 G2，首版不做 E-2 / E-3 静态消除，守卫一律登记。 | 1. `KA` / `KB` 运行期守卫与写检查点（F-4 白盒写原语足迹），冲突抛 `RUNTIME_BORROW_VIOLATION`；KA 计数失败与 KB 冲突时的回滚次序；<br>2. 访问侧表与对象头 `ACCESSED` 标志的数据结构按 next/03 §8.6 第 5 条建模，作为 C99 原型。 | • 35 号：`A9-N1`；<br>• 别名写入、`mut` 方法接收者、可空窄化、`for` 借用遍历各一组运行级正反例。 |
+| **S2.6 根枚举与 `trace_fn` / `detach_fn` 参考原型（next/03 §3、§7；共用降级层）** | **降级层 `backend/lower/`（JS 与 C99 共用，不依赖 `verify/` 结论）**：<br>1. **类型描述符 `gc_typeinfo`**：对 `MayContainStrongGc(T)` 为真的每个类型（谓词取自 S1.2 的 K-2 表），按 [`next/03 §7`](../design/specs/next/03_gc_and_managed_heap.md) 规则 1–7 生成后端中立的追踪描述（字段路径 + 规则种类：直接引用、独占原生盒压工作栈、内联成员、`enum` 按活跃变体、白盒容器活槽、闭包环境、擦除类型头部描述符）；`trace_fn` 与 `detach_fn` 由同一描述生成，范围一致；<br>2. **根布局 `gc_roots`**：逐函数确定影子帧槽（直接 `gc` 绑定、`own` 形参；首版不用 §3.1 第 5 条的借用形参豁免）、**安全点活跃集**临时槽（§3.1 第 6 条：定义与最后使用之间跨越分配安全点的无名 `gc` 值，含被调方内部的安全点，按 S1.4 推导的 `AllocGC` 事实判定）、复合根登记点（§3.2 第 1 类同步帧复合变量、栈闭包环境、无名含 `gc` 复合值）、`own` 移走后置空点（§3.1 第 1 条），以及作用域出口“逐个先析构、再摘根”的次序（§3.1 第 7 条）。 | **JS 后端按降级层产物执行，`jrt` 独立审计**：<br>1. `gen.ts` 按根布局发出影子帧压栈/出栈、槽写入与置空、复合根登记/摘除事件；`jrt` 维护 `JnGcHeapDomain` 同构的结构（影子帧链、复合根双链表、工作栈），**作为 C99 运行时的数据结构原型**；<br>2. `jrt` 按描述符解释执行 `trace_fn` / `detach_fn`；<br>3. **审计模式**（每个分配安全点执行；压力模式下每个安全点再强制一次后备追踪）：<br>  a. **计数解释检验（根漏登记）**：从已登记根经生成的 `trace_fn` 标记得集合 M；对未标记的活对象集合 U，用 `jrt` 自己的通用结构遍历数出 U 内部指向每个对象的强边数；若某对象 `rc` 大于该数，说明它被 U 之外未登记的位置持有（具名槽或临时值）→ 报 `ROOT_MISSING`，附函数、绑定或临时值的源码位置；<br>  b. **描述符覆盖检验**：对每个被访问对象，比对生成的 `trace_fn` 访问的槽集合与通用遍历得到的强 `gc` 槽集合，漏槽 → `TRACE_MISSING_EDGE`，访问了非托管槽 → `TRACE_BAD_SLOT`；`detach_fn` 执行后检查全部强 `gc` 槽已清空、对存活目标恰好 `rc--` 一次；<br>  c. **死槽时机**：`own` 移走或绑定死亡后、下一个安全点前槽位仍非空 → `STALE_ROOT`（§3.1 第 1 条：残留指针会被当作根，环垃圾因而漏收）；<br>  d. **次序**：作用域出口出现“先摘根后析构”，或析构与摘根之间出现分配安全点 → `UNROOT_ORDER`；<br>4. **审计自检（对审计做故障注入）**：对降级层产物按类别注入缺陷（删一个影子槽、漏一个临时槽、描述符少一个字段或变体、提前摘根、移走后不置空），每类注入都须被第 3 条检出，入回测清单。 | • `jrt` 用例：next/03 §10 场景 1（双向树 + 弱回指）、场景 3（跨堆环 `gc A <-> heap B <-> gc A`）、场景 4（`gc dyn` 异构容器），以及方法链临时接收者、实参中间值、构造中已求值字段等安全点活跃集形态；<br>• 审计模式下 `seed_10`、语料与 `fuzz.ts` 变异体：`ROOT_MISSING`、`TRACE_*`、`STALE_ROOT`、`UNROOT_ORDER` 均为 0；<br>• 审计自检注入类别全部检出。 |
+| **S2.7 后备追踪与域结束第 2–7 步（`K-6`）** | 域结束相关静态事实（按 `next/03` 域结束协议，开工时逐条列出）。 | 1. **确定性后备追踪器**：按 [`next/03 §6`](../design/specs/next/03_gc_and_managed_heap.md) 从**已登记根**出发、经**生成的** `trace_fn` 标记，冻结白集合、先失效弱项、经**生成的** `detach_fn` 拆边、逐对象提交 `DEAD`（即 C99 将执行的同一路径）；同时用通用遍历从真实存活集合求白集合作真值，两者不一致即报缺陷；<br>2. **域结束第 2–7 步与 K7 三层续点状态机**：句柄表复合根（§3.2 第 5 类）随表登记与摘除；支持在任意清理阶段注入可恢复故障，验证续点不重做、二次故障升为致命 `FAULT_DURING_TEARDOWN`；`@tls` 相关小步在阶段 3 补齐。 | • 35 号 `A13-R` 中第 2–7 步用例（初步为 `R2, R3, R5, R6, R7, R9, R10, R11`，开工时按 35 号 A13-R 表逐条复核归属）；<br>• 后备追踪白集合与真值一致。 |
+| **S2.8 阶段 2 独立复验与升格** | 按 §3.2、§3.3 | — | 复验报告；`next/07`、`05`、`04` 升为现行或登记未达条件 |
 
----
-
-### 3.4 阶段 3：M6 —— vNext 异步纤程、并发与域局部槽（`next/02`，组件 `K-3`、`K-7`）
+### 4.4 阶段 3：M6 —— 异步纤程、并发与域局部槽（`next/02`，组件 `K-3`、`K-7`）
 
 对应规范：[`next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md)、[`core/05`](../design/specs/core/05_storage_classes.md) §5（异步帧）与 §10（`FiberLocal` 槽）。
 
 | 切片 | 静态检查器实现 | `jrt` 审计运行时扩展（确定性纤程与并发模拟器） | 验收语料与运行级验证 |
 | :--- | :--- | :--- | :--- |
-| **S3.1 `async fn` 状态机、`FrameBorrows` 与 `async mut` 原地借用固定（组件 `K-3`）** | 1. 放开 `async fn`、`.await` 门禁；检查 `.await` 仅在异步上下文（`E0701`）、`drop` 钩子禁含 `.await`（`E0222`）；<br>2. **A7 地址稳定检查（`E0712_ADDRESS_REF_ACROSS_SUSPEND`）**：跨 `.await` 存活的一切地址引用（视图、借用绑定、`mut` 形参）按目标存储可移动性判定，禁止指向帧内可变容量容器缓冲或可搬移存储；<br>3. **冷 `Fiber` 的 `FrameBorrows` 计算**：按形参落点收集来源令牌，含 **M-K5-05 经 `gc` 共享路径借用实参的调用方见证锚定根 `{w}`（最小词法块作用域）**，使冷 `Fiber` 纳入 M2 视图逃逸与冻结检查（`E0203`、`E0207`、`E0202`）；<br>4. **`async mut` 原地借用与独占区间（M-H1-01）**：从打包入冷 `Fiber` 起至该 `Fiber` 被 `.await` 或 `drop` 消费止（含经 `own` 移交后的新绑定），冻结出借位置（`E0106` / `E0201`）。 | 1. `gen.ts` 将 `async fn` 降级为可步进的 Continuation 状态机（或 JS Generator 包装），`jrt` 提供单线程确定性调度器；<br>2. 冷 `Fiber` 创建即在 `jrt` 登记为树形资源（持有形参槽与隐式守卫 `{w}` / `{b}`），未 `.await` 直接 `drop` 时按冷帧出口逆序释放形参与守卫；<br>3. **出借帧固定计数 `pin_count`（M-H1-01）**：`async mut` 借出栈帧局部时，目标帧 `pin_count++`；`jrt` 在每个挂起点模拟“未固定帧重分配地址”，若 `pin_count == 0` 的帧地址引用跨挂起点即触发 `STALE_REF`，而固定帧保持地址有效；<br>4. **取消协议 `(a′)`**：父帧在 `.await` 处被取消时，先驱动子帧走完取消展开、减 `pin_count`、再按 LIFO 析构父帧局部。 | • `spec_corpus`：`E0222`、`E0701`、`E0712` 转 `run`；<br>• 35 号：`A3-N8`、`A3-N9`、`A3-P3`、`A3-P4`、`A7-N1`、`A7-N2`、`A7-P1`、`A9-N4`、`A9-N5`、`A9-P3`、`A13-N1`、`A13-P1`（共 12 条）全部实跑通过。 |
-| **S3.2 结构化并发、投递分流与 `shared` 同步原语（`next/02 §2–§8`）** | 1. `fiber.scope` 与 `spawn_local` 要求闭包字面量（`E0224`），子任务闭包体按异步上下文检查；<br>2. **三类投递入口分流检查（`E0704`）**：`spawn_local`（同域，禁逃逸）、`SyncContext.spawn`（要求帧 `Send`）、`WorkPool.spawn_parallel`（要求帧 `Send` + 捕获满足 `Send`/`Sync` + 推导集不含 `AllocGC | AllocHandle | AccessDomainLocal`）；<br>3. **M-K5-06 外部传入点合龙**：`heap fn` / `heap dyn` 的 `Send` 构造点许可证明（`P` 策略）加查被调体/方法体不含域局部推导事实；借用实参构造的冷 `Fiber` 标 `¬Send`（`M-K2-10`）；<br>4. 同步入口阻塞检查（`E0703`）、持锁跨 `.await` 拦截（`E0705`）、锁重入/死锁静态诊断（`E0707`、`W0708`、`W0710`）；<br>5. `LocalChannel` 与 `CompletionFuture` / `CompletionSender` 禁承载 `IsView` 与 `TreeOnly`（`E0203`、`E0335`）。 | 1. `jrt` 实现 `fiber.scope` 结构化并发调度（确定性轮转步进子纤程；首个子任务返回 `err` 或故障时，自动取消其余未完成兄弟纤程并等待其完成析构）；<br>2. 实现 `CompletionFuture` / `CompletionSender`、`Channel<T>` / `LocalChannel<T>`、`shared(mutex/rwlock/atomic) T`；<br>3. 实现锁状态机与中毒传播（写锁持有期间发生可恢复故障拆除时标记 `Poisoned`，后续获取返回 `SyncError.Poisoned`）；<br>4. 实现运行期等待图死锁检测（环路即报死锁故障）与 `ErrorTrace` 定长轨迹栈。 | • `spec_corpus`：`E0224`、`E0703`–`E0705`、`E0707`、`W0708`、`W0710` 转 `run`；<br>• 35 号：`A12-N2`、`A12-P1`、`A14-N1`、`A14-P1`、`A14-N4`、`A14-P2` 转 `run`。 |
-| **S3.3 `FiberLocal` / `ThreadLocal` 访问协议与域结束全闭环（组件 `K-7`）** | 1. `@tls static` 与 `ThreadLocal<T>` 禁承载 `DomainBound(T)`（`E0713`）；<br>2. `FiberLocal` / `ThreadLocal` 的 `read` / `write` 回调闭包返回类型 `R` 禁满足 `IsView(R)`（`E0709`）；<br>3. **同键重入静态可判即拒（`E0714_LOCAL_SLOT_SAME_KEY_REENTRY`）**：按访问摘要（E-3′）拦截直接调用链上的同键读写重入；<br>4. **CARD-1 落地**：访问承载 `DomainBound(T)` 的 `FiberLocal<T>` 产生 `AccessDomainLocal` 推导事实，由 `WorkStealing` 投递入口以 `E0704_DOMAIN_LOCAL_SLOT_IN_WORK_STEALING` 拦截；<br>5. 处理 F9（退役不可达的 `E0706` 或合并说明）。 | 1. `jrt` 实现每纤程 `FiberLocal` 槽表与每线程 `ThreadLocal` 槽表：槽状态机 `Uninit` / `Idle` / `Reading(n)` / `Writing` / `Sealed`；<br>2. E-1′ 入口状态检查：经函数值/擦除载体间接调用发生同键冲突时，在触及槽内值之前抛 `RUNTIME_BORROW_VIOLATION`（验证 `A9-N3`）；<br>3. 补齐域结束七步中的第 1 步（活跃纤程取消展开 + `FiberLocal` 按初始化逆序封闭与析构）与第 2.3 步（`@tls` 按初始化逆序封闭与析构），封闭后访问抛 `DOMAIN_SEALED_ACCESS`。 | • `spec_corpus`：`E0709`、`E0713`、`E0714` 转 `run`（**至此 `next/08` 全部现行与 vnext 诊断码 100% `run` 通过！**）；<br>• 35 号：`A9-N2`、`A9-P2`、`A9-N3`、`A14-N2`、`A14-N3` 及剩余 **5 条 `A13-R1, R4, R8, R12, R13`** 全部实跑通过！（**至此 M6 与 35 号全部 84 条用例 100% 准出**）。 |
+| **S3.1 `async fn` 状态机与地址稳定（组件 `K-3` 前半）** | 1. 放开 `async fn`、`.await` 门禁；`.await` 仅在异步上下文（`E0701`）、`drop` 钩子禁含 `.await`（`E0222`）；<br>2. **A7 地址稳定检查（`E0712_ADDRESS_REF_ACROSS_SUSPEND`）**：跨 `.await` 存活的地址引用（视图、借用绑定、`mut` 形参）按目标存储可移动性判定。 | 1. `gen.ts` 将 `async fn` 降级为可步进的 Continuation 状态机（或 JS Generator 包装），`jrt` 提供单线程确定性调度器；**调度策略写明**：固定轮转为默认，另支持带种子的随机交错，种子入日志；<br>2. 每个挂起点模拟“未固定帧重分配地址”，未固定帧的地址引用跨挂起点即触发 `STALE_REF`。 | • `spec_corpus`：`E0222`、`E0701`、`E0712`；<br>• 35 号：`A7-N1`、`A7-N2`、`A7-P1`。 |
+| **S3.2 冷 `Fiber`、`FrameBorrows` 与 `async mut` 固定（组件 `K-3` 后半）** | 1. **冷 `Fiber` 的 `FrameBorrows`**：按形参落点收集来源令牌，含 **M-K5-05 经 `gc` 共享路径借用实参的调用方见证锚定根 `{w}`**，使冷 `Fiber` 纳入 M2 视图逃逸与冻结检查（`E0203`、`E0207`、`E0202`）；<br>2. **`async mut` 原地借用与独占区间（M-H1-01）**：从打包入冷 `Fiber` 起至该 `Fiber` 被 `.await` 或 `drop` 消费止（含经 `own` 移交后的新绑定），冻结出借位置（`E0106` / `E0201`）。 | 1. 冷 `Fiber` 创建即登记为树形资源（持有形参槽与隐式守卫 `{w}` / `{b}`），未 `.await` 直接 `drop` 时按冷帧出口逆序释放；<br>2. **出借帧固定计数 `pin_count`**：`async mut` 借出栈帧局部时目标帧 `pin_count++`，固定帧跨挂起点地址保持有效；<br>3. **取消协议 `(a′)`**：父帧在 `.await` 处被取消时，先驱动子帧完成取消展开、减 `pin_count`，再按 LIFO 析构父帧局部；<br>4. **异步帧根协议（next/03 §3.3，接入 S2.6 审计）**：降级层为续体帧生成影子槽区与地址稳定的登记节点、帧内复合字段的复合根；`jrt` 在挂起点模拟帧搬移，执行“摘除 → 搬移 → 重登记”三步协议并断言窗口内无分配安全点；冷纤程在创建时登记；取消路径逐字段先析构再摘根；按 `__state` 只追踪当前存活字段。审计四项检验在异步帧上同样为 0。 | • 35 号：`A3-N8`、`A3-N9`、`A3-P3`、`A3-P4`、`A9-N4`、`A9-N5`、`A9-P3`、`A13-N1`、`A13-P1`。 |
+| **S3.3 结构化并发、投递分流与 `shared` 同步原语（`next/02 §2–§8`）** | 1. `fiber.scope` 与 `spawn_local` 要求闭包字面量（`E0224`），子任务闭包体按异步上下文检查；<br>2. **三类投递入口分流检查（`E0704`）**：`spawn_local`（同域，禁逃逸）、`SyncContext.spawn`（要求帧 `Send`）、`WorkPool.spawn_parallel`（要求帧 `Send` + 捕获满足 `Send`/`Sync` + 推导集不含 `AllocGC \| AllocHandle \| AccessDomainLocal`）；<br>3. **M-K5-06 外部传入点合龙**：`heap fn` / `heap dyn` 的 `Send` 构造点许可证明加查被调体/方法体不含域局部推导事实；借用实参构造的冷 `Fiber` 标 `¬Send`（`M-K2-10`）；<br>4. `block_on` 重入（`E0703_REENTRANT_BLOCK_ON`，签名按 §7 F8 裁定）、持锁跨 `.await`（`E0705`）、锁重入与死锁静态诊断（`E0707`、`W0708`、`W0710`）、锁守卫/许可/临界区借用逃逸（`E0709_MASKED_LOCK_ESCAPE`）；<br>5. `LocalChannel` 与 `CompletionFuture` / `CompletionSender` 禁承载 `IsView` 与 `TreeOnly`（`E0203`、`E0335`）。 | 1. `fiber.scope` 结构化并发（确定性步进子纤程；首个子任务返回 `err` 或故障时取消其余兄弟纤程并等待其完成析构）；<br>2. `CompletionFuture` / `CompletionSender`、`Channel<T>` / `LocalChannel<T>`、`shared(mutex/rwlock/atomic) T`；<br>3. 锁状态机与中毒传播（写锁持有期间发生可恢复故障拆除时标记 `Poisoned`，后续获取返回 `SyncError.Poisoned`）；<br>4. 运行期等待图死锁检测与 `ErrorTrace` 定长轨迹栈。 | • `spec_corpus`：`E0224`、`E0703`–`E0705`、`E0707`、`E0709` 锁守卫情形、`W0708`、`W0710`，`E0335` 并发宿主行；<br>• 35 号：`A12-N2`、`A12-P1`、`A14-N1`、`A14-P1`、`A14-N4`、`A14-P2`。 |
+| **S3.4 `FiberLocal` / `ThreadLocal` 与域结束全闭环（组件 `K-7`）** | 1. `@tls static` 与 `ThreadLocal<T>` 禁承载 `DomainBound(T)`（`E0713`）；<br>2. `FiberLocal` / `ThreadLocal` 的 `read` / `write` 回调闭包返回类型 `R` 禁满足 `IsView(R)`（`E0709` 变体，[`next/02 §7.2`](../design/specs/next/02_concurrency_and_fiber.md)）；<br>3. **同键重入静态可判即拒（`E0714_LOCAL_SLOT_SAME_KEY_REENTRY`）**：按访问摘要（E-3′）拦截直接调用链上的同键重入；<br>4. **CARD-1**：访问承载 `DomainBound(T)` 的 `FiberLocal<T>` 产生 `AccessDomainLocal` 推导事实，由 `WorkStealing` 投递入口以 `E0704` 拦截；<br>5. 按 §7 F9 裁定处置 `E0706`。 | 1. 每纤程 `FiberLocal` 槽表与每线程 `ThreadLocal` 槽表：槽状态机 `Uninit` / `Idle` / `Reading(n)` / `Writing` / `Sealed`；<br>2. E-1′ 入口状态检查：经函数值/擦除载体间接调用发生同键冲突时，在触及槽内值之前抛 `RUNTIME_BORROW_VIOLATION`；<br>3. 域结束第 1 步（活跃纤程取消展开 + `FiberLocal` 按初始化逆序封闭与析构）与第 2.3 步（`@tls` 按初始化逆序封闭与析构），封闭后访问抛 `DOMAIN_SEALED_ACCESS`；<br>4. **域局部根（next/03 §3.2 第 4、6 类，接入 S2.6 审计）**：`@tls static`（直接 `gc` 与复合）在域首次初始化时登记、域结束第 3 步撤销；`FiberLocal<T>`（`GcTrace(T)`）的局部区随纤程登记与摘除；域结束第 5 步最终清扫从保留的复合根标记。 | • `spec_corpus`：`E0709` 闭包情形、`E0713`、`E0714`；<br>• 35 号：`A9-N2`、`A9-P2`、`A9-N3`、`A14-N2`、`A14-N3`，及 `A13-R` 中第 1 步与 2.3 步用例（初步为 `R1, R4, R8, R12, R13`）。 |
+| **S3.5 阶段 3 独立复验与升格** | 按 §3.2、§3.3 | — | 复验报告；`next/03`、`02` 升为现行或登记未达条件 |
 
----
-
-### 3.5 阶段 4：`next/06` 收口、规范全面升格“现行”与 C99 后端对齐（M2b-2）
+### 4.5 阶段 4：`next/06` 裁定与实现、C99 后端对齐（M2b-2）
 
 | 切片 | 内容 | 准出标准 |
 | :--- | :--- | :--- |
-| **S4.1 `next/01`–`05`、`07` 升格为“现行”** | 核对 [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) §2 五条准出门禁（未决清零、推演 0 🔴、跨卷矩阵无 🔬、示例可解析、编译器 + `jrt` 语料 100% 实跑通过），将 `next/01`–`05`、`07` 卷首成熟度改为**现行**，对应诊断码在 `next/08` 统一由 `vnext` 升为 `现行` | `spec_audit`、`diag-check`、`regress.ts` 全绿 |
-| **S4.2 `next/06`（域际边界）裁定与实现** | 对 [`next/06_domain_boundary.md`](../design/specs/next/06_domain_boundary.md) Part A（跨域深拷贝迁移通道）与 Part B（`raw T` 外来内存与 `CStr`）出裁定单并纸面推演；拍板后实现静态检查与 `jrt` 外部句柄模拟 | `next/06` 升为候选/现行 |
-| **S4.3 C99 后端与运行时（M2b-2 + K-6 C99）** | 抽出共用降级层 `compiler/src/backend/lower/`，实现 C99 代码生成与 C99 运行时库；将 `seed_10`、35 号与 `spec_corpus` 正例编译为原生二进制（开 ASan/UBSan），与 `jrt` 的输出及析构事件序列做端到端差分；回填各卷 L2 实测数据 | C99 后端与 `jrt` 析构事件序列 100% 一致，ASan/UBSan 零报错 |
+| **S4.1 `next/06`（域际边界）裁定与实现** | 对 [`next/06_domain_boundary.md`](../design/specs/next/06_domain_boundary.md) Part A（跨域深拷贝迁移通道）与 Part B（`raw T` 外来内存与 `CStr`）出裁定单并纸面推演；拍板后实现静态检查与 `jrt` 外部句柄模拟 | `next/06` 按 §3.3 判据升为候选或现行 |
+| **S4.2 C99 后端与运行时（M2b-2 + K-6 C99）** | 另立计划。扩展共用降级层 `compiler/src/backend/lower/`（GC 根布局与类型描述符已在 S2.6 建成并经 `jrt` 审计），实现 C99 代码生成与 C99 运行时库；C99 运行时的数据结构以 S2.6 的 `jrt` 原型为参照，审计构建复用 S2.6 的四项检验；将 `seed_10`、35 号与 `spec_corpus` 正例编译为原生二进制（开 ASan / UBSan，并发部分加 TSan），与 `jrt` 的输出及析构事件序列做端到端差分；回填各卷 L2 实测数据 | 目标：与 `jrt` 析构事件序列一致、消毒器零报错（具体门槛在 M2b-2 计划中定，实测回填） |
 
 ---
 
-## 4. 全局里程碑与语料清零追踪表
+## 5. 规范缺陷回流
 
-| 阶段 | 完成后 `spec_corpus` `run` 进度 | 完成后 35 号源码语料 `run` 进度 | 完成后 35 号 `A13-R` 故障注入进度 | 对应组件 |
-| :--- | :---: | :---: | :---: | :--- |
-| **当前基线**（M2 + M2b-1 R5） | 93 / 218（39 码） | 29 / 71 | 0 / 13 | C1, C2, C3, K-1, `jrt` (R1–R5) |
-| **阶段 0**（M2b-1 R6–R7） | 93 / 218 + 变异模糊 E24 | 30 / 71（含 `A2-P3`） | 0 / 13 | `fuzz.ts` |
-| **阶段 1**（M3 + M4 + `next/01`） | 140 / 218（60 码，MVP 100% 完成） | 35 / 71（+`A8`, `A10-N1`, `A12-N1`） | 0 / 13 | C4, K-2 |
-| **阶段 2**（M5：`next/07, 05, 04, 03`） | 191 / 218（85 码） | 48 / 71（同步存储域 100% 完成） | 8 / 13 | K-4, K-5, K-6 (`jrt`) |
-| **阶段 3**（M6：`next/02`） | **218 / 218（全部诊断码 100% 完成）** | **71 / 71（100% 完成）** | **13 / 13（100% 完成）** | K-3, K-7, `jrt` (`DeterministicSim`) |
+本计划的首要目的是推规范成熟，实现过程暴露的规范问题按以下通道处置（AGENTS.md §3.1、§3.3）：
+
+1. **登记**：实现或 `jrt` 反例运行级验证中发现规范自相矛盾、缺口、规则不可达、规则过严（`jrt` 捕获不到任何后果的反例）或规则过宽（健全性缺陷），登记到本计划 §8，写明类别、证据（语料编号、`jrt` 事件流）与建议；
+2. **停止受影响的部分**：受影响的码或机制暂停实现，切片其余部分继续；不在切片内自行改规范，不以编译器行为“先行择一”；
+3. **裁定与同批落地**：用户裁定后，受影响的全部规范卷、`next/08` / `next/09`、文法真值源与生成物、编译器、语料与回测清单同批切换；L0 改动按 AGENTS.md §3.3 第 4 条回测并做纸面推演；
+4. **观测指标**：每阶段准出报告统计本阶段登记的规范缺陷数（按类别）、已修订数、遗留数，作为“规范成熟度”的直接证据。
 
 ---
 
-## 5. 风险与质量护栏
+## 6. 风险与质量护栏
 
 1. **防参考执行与检查器同谋（独立性护栏）**：
-   - 严守 [`m2b_reference_execution_plan.md`](./m2b_reference_execution_plan.md) §2 第 2 条：`backend/js/gen.ts` 与 `runtime/jrt.ts` **绝不 import `verify/` 的任何结论**。隐式守卫（`KA`/`KB`/`KR`）、引用计数（`retain`/`release`）、异步帧固定（`pin_count`）在 `jrt` 中按动态求值与作用域事件独立运作，静态消除（E-1~E-3）前后的行为在 `jrt` 中必须一致。
-2. **反例先行护栏（AGENTS.md / MEMORY §4）**：
-   - 每个切片把 `spec_corpus` 或 35 号的 `gap` 用例翻转为 `run` 时，不仅检查器要报出期望的 `E` 诊断码，还要在 `tests/runtime/` 中将反例送入 `jrt`（绕过静态检查），确认 `jrt` **确实能独立捕获该规则所要防止的运行期后果**（如 `UAF`、`STALE_REF`、`RUNTIME_BORROW_VIOLATION`、`ArenaError.Invalid`、`HandleError.Invalid`）。
-3. **单线程确定性并发模拟的边界**：
-   - JS 解释器中的 `DeterministicSim` 能 100% 精确验证纤程挂起交错、取消展开、守卫跨挂起点、锁等待图与 `FiberLocal`/`ThreadLocal` 状态机，但无法模拟底层硬件指令重排；硬件级原子内存序由静态 `Send`/`Sync` 封闭判定表（L0）保证，并在阶段 4 由 C99 后端 + TSan 补充验证。
+   - 严守 [`m2b_reference_execution_plan.md`](./m2b_reference_execution_plan.md) §2 第 2 条：`backend/js/gen.ts` 与 `runtime/jrt.ts` **不 import `verify/` 的任何结论**；
+   - 引用计数（`retain` / `release`）与隐式守卫（`KA` / `KB` / `KR`）在编译器中是静态织入与静态消除，在 `jrt` 中按值的复制、覆写、出口事件与动态访问**独立计数**，不读取织入点；静态消除（E-2 / E-3）首版不做（§7 G2），阶段 4 引入时以“消除前后事件流一致”验证；
+   - 异步帧固定（`pin_count`）同理按运行期出借事件计数。
+2. **确定性并发模拟的边界**：
+   - `DeterministicSim` 只在被枚举的调度序列上验证纤程挂起交错、取消展开、守卫跨挂起点、锁等待图与 `FiberLocal` / `ThreadLocal` 状态机；覆盖了多少交错以实测记录（调度策略、种子数、交错数），不作完备性断言；
+   - 硬件级原子内存序与指令重排无法在 JS 中模拟，由静态 `Send` / `Sync` 封闭判定表（L0）保证，并在阶段 4 由 C99 后端 + TSan 补充验证。
+3. **切片过大**：每片开工时若静态与 `jrt` 两侧任一侧超出一次可评审的规模，先在日志中拆分再开工。
+4. **GC 审计真值的独立性**：S2.6 的审计真值只用 `jrt` 自身的精确计数（按值的复制、覆写与出口事件计）与通用结构遍历，**不读取降级层的根布局与类型描述符**；被审计的是降级层产物，真值不得由它推出。JS 自身的内存管理不代替 `jrt` 的 `DEAD` 判定：被清扫的对象由 `jrt` 标 `dead`，此后任何访问报 `UAF`。审计只覆盖被执行到的路径与触发的安全点，覆盖情况（安全点数、压力模式追踪次数）实测记录，不作完备性断言；
+5. **审计与 C99 运行时的关系**：S2.6 的 `jrt` 数据结构（影子帧链、复合根链、工作栈、弱表、析构队列、待归还队列）与 next/03 §2.4 `JnGcHeapDomain` 逐项对应，作为阶段 4 C99 运行时的参考原型；C99 运行时的审计构建应能输出与 `jrt` 同格式的根登记与析构事件，直接复用 S2.6 的检验；
+6. **进度数字以工具为准**：§9 的进度只列码集合与用例集合，数字在阶段末用 `spec_corpus.ts`、`k0_axiom_examples.ts` 实测填入，不预先手填。
 
 ---
 
-## 6. 待裁定项
+## 7. 待裁定项
 
-在启动阶段 0 / 阶段 1 之前，请确认以下事项：
+用户在初稿中表态“按建议裁定”（2026-10-29）；修订后 F7、F8 的建议有调整，并新增 R6-F1、F10、G1、G2，用户同日确认“采纳建议”。
 
-1. **Q3 [`spec_corpus_plan.md`](./spec_corpus_plan.md) §8 挂账的 5 项小问题处置（阶段 1 前置）**：
-   - **F3**（`if e is P { a, b } {}` 条件位置字段模式解析失败）：**建议**在 S1.1 修复解析器（在条件表达式上下文中识别模式后的 `{` 为字段模式而非块起始，或按文法消歧规则处理），不改规范示例；
-   - **F4**（`import std.io.*` 报 `E0105` 而非 `E0501`）：**建议**在 S1.1 解析器识别 `.*` 并报专门的 `E0501`；
-   - **F7**（`E0204` 根包缺少自身 `allow_effects` 授予写法）：**建议**在 S1.3 于 `surface/02 §4` 补一句“根模块或单文件程序可在文件顶层以 `@allow_effects(...)`（或模块头声明）授予本模块入口能力”；
-   - **F8**（`SyncContext.block_on` 缺正式签名）：**建议**在 S3.2 于 `next/02 §2.2` 补齐 `pub fn block_on<T, E: Error>(mut self, own task: Fiber<T ! E>) -> T ! E` 签名；
-   - **F9**（`E0706` `ThreadLocal` 借用跨 `.await` 在现行闭包访问协议下不可达）：**建议**在 S3.3 将 `E0706` 标为 `退役`（由 `E0709` 闭包禁返视图与 `E0704` `WorkStealing` 禁访问域局部槽完全覆盖），并删除 `EXEMPT.md` 豁免项。
-  
-用户：按建议裁定。
+| # | 来源 | 问题 | 建议 | 落地切片 |
+| :-: | :--- | :--- | :--- | :--- |
+| F3 | [`spec_corpus_plan.md`](./spec_corpus_plan.md) §8 | `if e is P { a, b } {}` 条件位置字段模式解析失败，`{` 被当作块起始 | 编译器修解析：条件表达式上下文中，`is` 后模式的 `{` 按附录 A `Pattern` 解析为字段模式；不改规范示例。若修解析须改 next/00 消歧规则，则转提案 | S1.1 |
+| F4 | 同上 | `import std.io.*` 报 `E0105` 而非 `E0501` | 仿 `::` → `E0110`，解析器专门识别 `.*` 并报 `E0501` | S1.1 |
+| F7 | 同上 | `E0204` 的授予只能写在依赖方的 `Tapestry.toml` 依赖项里（surface/02 §4），根包（可执行程序）无法表达自身被授予的能力 | 在 surface/02 §4 补根包写法，**只选一种**：在根包 `Tapestry.toml` 的包表中写 `allow_effects = [...]`，语义为“本包入口被授予的能力”，非根包写该键报错（需新码则先在 next/08 登记）。授予仍只在 `Tapestry.toml`，不新增源码属性 | S1.4 |
+| F8 | 同上 | `SyncContext.block_on` 只有名字没有签名 | 在 next/02 §2.2 补签名，形态与同节 `spawn` 一致：`pub fn block_on<T, E: Error>(self, own fiber: Fiber<T ! E>) -> T ! E`。`self` 还是 `mut self`、是否需要 `TaskError` 并入错误类型，落地时对照 §2.2 重入禁令与 `spawn` 签名核定后再写 | S3.3 |
+| F9 | 同上 | `E0706`（`ThreadLocal` 借用跨 `.await`）在现行访问协议下不可达 | 退役 `E0706`（由 `E0709` 闭包返回值禁视图与 `E0704` 覆盖），同批更新 next/08 状态、next/02 码表、`EXEMPT.md` 与相关语料，回测清单登记；退役码移出语料分母 | S3.4 |
+| F10 | 同上 | 规范卷 14 个 `❌` / `✅` 块多数混合多条正反例且为 `fragment`，不能按块标期望码 | 方案 B：在各卷升格切片中把该卷的这些块拆成可解析的独立块并标期望码，由 `spec_audit` 断言（“示例即规范”）。与升格同批做，不单独开片 | 各升格切片 |
+| R6-F1 | M2b-1 R6 日志 | 规范没有“非 `void` 函数所有路径须返回值”的规则与诊断码，删光函数体的程序被检查器放行 | 在 core/01 或 surface/01（落点待定）补规则，在 next/08 登记新码，S1.1 实现；`jrt` 现有 ill-typed 处理保留为运行期兜底 | S1.1 |
+| R6-F2 | 同上 | 无类型标注绑定上 `drop` 漏报 `E0221`（类型未知） | 无需规范改动；随 S1.1 类型推断收口 | S1.1 |
+| G1 | GC 实现评估（2026-10-29） | `jrt` 只靠真实存活集合验证不到 next/03 §3 根枚举与 §7 `trace_fn` / `detach_fn` 这两类原生代码生成义务 | **已决定**（用户 2026-10-29：“继续改进 jrt，使之能验证根枚举以及 trace_fn / detach_fn，为后面 C99 的运行期实现提供可行的参考原型”）：阶段 2 抽出共用降级层的 GC 部分，`jrt` 加审计模式，见 §1.2 第 4 条、S2.6 | S2.6、S3.2、S3.4 |
+| G2 | 同上 | 静态消除（next/03 §8.6 第 4 条 E-2 / E-3、§2.2 第 3 条借用零计数、成对 `retain` / `release` 省略）在 C99 之前没有消费方；E-2 依赖白盒足迹登记，而 `library/std` 仍是 `i64` 特化原型 | 首版不做静态消除：守卫一律登记、计数一律执行（健全性显然成立）；消除留到阶段 4 降级层，届时以“消除前后事件流一致”验证。S2.5 相应只做 KA / KB 本身 | S2.5 |
+
+**拍板结论**（2026-10-29，用户：“好的，采纳建议”）：上表各项**全部按“建议”列执行**，在“落地切片”列所列切片中同批落地。其中：
+
+1. **F3、F4**：编译器修复，不改规范；F3 若须改 next/00 消歧规则，转提案再裁定；
+2. **F7**：根包授予只在 `Tapestry.toml` 包表写 `allow_effects = [...]`，不新增源码属性；是否需要新诊断码在 S1.4 落地时按 next/08 先登记后使用；
+3. **F8**：`block_on` 签名形态与 next/02 §2.2 `spawn` 一致；`self` / `mut self` 与错误类型是否并入 `TaskError` 在 S3.3 落地时核定，核定结果登记日志；
+4. **F9**：退役 `E0706`，S3.4 同批更新 next/08、next/02、`EXEMPT.md`、语料与回测清单；
+5. **F10**：方案 B，各卷升格切片中拆分并标注 `❌` / `✅` 示例块；
+6. **R6-F1**：补“非 `void` 函数所有路径须返回值”规则并在 next/08 登记新码；规则落点（core/01 或 surface/01）在 S1.1 开工时按卷职责确定并登记日志；
+7. **R6-F2**：随 S1.1 类型推断收口；
+8. **G1**：阶段 2 抽出共用降级层的 GC 部分，`jrt` 加根枚举与 `trace_fn` / `detach_fn` 审计模式（S2.6、S3.2、S3.4）；
+9. **G2**：首版不做 GC 静态消除，守卫一律登记、计数一律执行；消除留到阶段 4 降级层。
+
+---
+
+## 8. 发现的问题（执行中登记，待用户裁定）
+
+| # | 类别 | 发现 | 证据 | 建议 |
+| :-: | :--- | :--- | :--- | :--- |
+| — | — | （按 §5 登记） | — | — |
+
+---
+
+## 9. 全局里程碑与语料追踪
+
+各阶段的翻转目标以**码集合与用例集合**表述（见 §4 各切片“验收语料”列），进度数字在阶段末实测填入：
+
+| 阶段 | `spec_corpus`（`node compiler/tools/spec_corpus.ts`） | 35 号源码语料（`node compiler/tools/k0_axiom_examples.ts`） | 35 号 `A13-R` | 本阶段规范缺陷（登记 / 已修订） | 升格卷 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **当前基线**（2026-10-29） | 218 条：`run` 93 / 93，`gap` 123，`known` 2 | 71 条：`run` 29 / 29，`gap` 6，`parse` 36 | 0 / 13 | — | — |
+| **阶段 0** | 不变 | 不变 | 0 / 13 | 待实测 | — |
+| **阶段 1** | 待实测（目标：M3、M4、`next/01` 码全部 `run`，`known` 0） | 待实测 | 0 / 13 | 待实测 | `next/01` |
+| **阶段 2** | 待实测（目标：`next/07`、`05`、`04` 码及 `next/03` 静态码全部 `run`） | 待实测 | 待实测（目标：第 2–7 步用例） | 待实测 | `next/07`、`05`、`04` |
+| **阶段 3** | 待实测（目标：除退役码外全部 `run`） | 待实测（目标：71 / 71） | 待实测（目标：13 / 13） | 待实测 | `next/03`、`02` |
