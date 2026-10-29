@@ -810,4 +810,23 @@ fn c() -> i64 {
   assert.equal(call(ld, "c"), 41n); // 泛型结构体实例化
 });
 
+test("泛型字典注入的实参只求值一次：own 实参的 take 不随 dictOf 二次执行（验收 M1）", () => {
+  const ld = compile(`
+fn id<T>(own x: T) -> T { return x }
+fn keep<T>(x: T) -> i64 { return 7 }
+fn a() -> i64 {
+  val s: String = "abc"
+  val t: String = id(own s)
+  return keep(t)
+}
+fn b() -> i64 {
+  val h: heap String = new heap "xyz"
+  val h2: heap String = id(own h)
+  return 1
+}
+`);
+  assert.equal(call(ld, "a"), 7n); // take(s) 恰好一次：重复 take 会报 READ_MOVED
+  assert.equal(call(ld, "b"), 1n); // 堆壳 take 恰一次：重复会 DOUBLE_DROP
+});
+
 console.log(`\n${passed} passed`);

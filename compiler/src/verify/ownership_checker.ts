@@ -213,6 +213,42 @@ class Checker {
     return isView(this.model, ty, this.curTypeParams);
   }
 
+  /** 栈 `dyn Trait` / `mut dyn Trait`（name 键 "dyn" / "mutdyn"）——S1.3 B1 视图公理 */
+  private isDynTy(ty: CoreType | null): boolean {
+    return ty !== null && ty.kind === "name" && (ty.name === "dyn" || ty.name === "mutdyn");
+  }
+  private isMutDynTy(ty: CoreType | null): boolean {
+    return ty !== null && ty.kind === "name" && ty.name === "mutdyn";
+  }
+
+  /**
+   * dyn 擦除边（S1.3 B1）：非视图源表达式的借用 Origin = 源位置根令牌
+   * （local:x@seq / place:p）；`own` 移出的值与非位置（构造字面量 / 调用返回
+   * 拥有值）只存在于语句级临时对象 → temp（core/03 §3.4）。
+   */
+  private dynEraseOrigin(e: CoreExpr, out: Set<string>): void {
+    const peeled = this.peelOwn(e);
+    if (peeled.owned) {
+      out.add("temp");
+      return;
+    }
+    const r = this.placeRoot(e);
+    out.add(r ?? "temp");
+  }
+
+  /**
+   * 视图去向的来源令牌：dyn 去向 + 非视图源走擦除边（Origin 为被擦除的源位置，
+   * next/01 §2 栈 dyn 是源位置的借用胖指针）；其余按既有视图路径溯源。
+   */
+  private destViewOrigin(ty: CoreType | null, e: CoreExpr): { org: Set<string>; via: Set<string> } {
+    if (this.isDynTy(ty) && !this.isViewTy(this.inferType(e))) {
+      const out = new Set<string>();
+      this.dynEraseOrigin(e, out);
+      return { org: out, via: new Set() };
+    }
+    return this.viewOriginTracked(e);
+  }
+
   private classify(ty: CoreType | null): Storage {
     return storageClass(this.model, ty);
   }
@@ -321,10 +357,12 @@ class Checker {
       const view = isView(this.model, p.ty, tp);
       if (view) legalRet.add(`in:${p.name}`);
       if (placeCanEscape(this.model, p, tp)) legalRet.add(`place:${p.name}`);
+      const mutDyn = this.isMutDynTy(p.ty);
       return {
         name: p.name,
-        // mut 与 own 形参都是可变位置：own 形参归被调方所有，可出借 mut 亦可重赋值
-        mutable: p.mode !== null,
+        // mut 与 own 形参都是可变位置：own 形参归被调方所有，可出借 mut 亦可重赋值；
+        // `mut dyn` 形参是独占借用胖指针，可变来源写在类型里（TypeDyn.mode）
+        mutable: p.mode !== null || mutDyn,
         owned: p.mode === "own",
         storage: this.classify(p.ty),
         state: "alive" as const,
@@ -332,7 +370,7 @@ class Checker {
         origin: view ? new Set([`in:${p.name}`]) : new Set(),
         lockSrc: new Set(),
         isParam: true,
-        mode: p.mode,
+        mode: p.mode ?? (mutDyn ? "mut" : null),
         seq: i,
       };
     });
@@ -626,7 +664,7 @@ class Checker {
     if (ty === null && st.ty === null) this.unknownSites++;
     const origin = new Set<string>();
     if (isView(this.model, ty, this.curTypeParams)) {
-      const { org, via } = this.viewOriginTracked(st.init);
+      const { org, via } = this.destViewOrigin(ty, st.init);
       for (const t of org) origin.add(t);
       // 语句级临时值不得越过本语句进入绑定（core/03 §3.4）
       if (origin.has("temp")) {
@@ -634,10 +672,14 @@ class Checker {
         this.err(E0207, st.span, `绑定 ${st.name} 的视图来自语句级临时对象，分号处即销毁；先把宿主绑定到局部再取视图${note}`);
       }
       this.checkViewContainer(ty, st.span);
+      // `mut dyn` 是独占借用：来源须为可变位置（core/03 §3.2）
+      if (this.isMutDynTy(ty) && !this.placeMutable(st.init)) {
+        this.err(E0106, st.span, `mut dyn 借用需要可变位置（var 或 mut 形参）`);
+      }
     }
     frame.push({
       name: st.name,
-      mutable: st.mutable,
+      mutable: st.mutable || this.isMutDynTy(ty),
       owned: true,
       storage: this.classify(ty),
       state: "alive",
@@ -691,7 +733,7 @@ class Checker {
       : st.indexed ? (b.ty !== null ? elemType(b.ty) : null)
       : b.ty;
     if (!this.isViewTy(destTy)) return;
-    const { org, via } = this.viewOriginTracked(st.value);
+    const { org, via } = this.destViewOrigin(destTy, st.value);
     this.absorbDest(b, org, st.span, via);
   }
 
@@ -747,6 +789,12 @@ class Checker {
       this.ownPlace(peeled.expr);
       return;
     }
+    // S1.3 B1：视图返回（含 `T → dyn` 隐式擦除）是借用/视图转发，不是拥有值移交
+    const rt = this.curFn?.ret ?? null;
+    if (!skipView && isView(this.model, rt, this.curTypeParams)) {
+      this.checkExpr(value);
+      return;
+    }
     const path = this.rootPath(value);
     if (path !== null && path.fields.length === 0) {
       const b = this.lookup(path.name);
@@ -784,7 +832,7 @@ class Checker {
       this.err(E0205, span, "fn 类型值不得离开本次调用（可能含借用捕获的栈闭包）");
       return;
     }
-    const { org, via } = this.viewOriginTracked(value);
+    const { org, via } = this.destViewOrigin(rt, value);
     const bad = [...org].filter((t) => !this.legalRet.has(this.tokRootForm(t)));
     if (bad.length > 0) {
       const note = bad.some((t) => via.has(t)) ? "；此处使用签名契约" : "";
@@ -1193,7 +1241,16 @@ class Checker {
       if (t === "env") return [...this.calleeOrigin(call)];
       const a = argOf(i);
       if (a === null) return [];
-      if (t === "in") return [...this.viewOrigin(a)];
+      if (t === "in") {
+        // S1.3 B1：dyn 形参的 `in:` 令牌 = 擦除边——非视图实参溯源到被借用的源位置
+        const p = sig !== null ? sig.params[i] : undefined;
+        if (p !== undefined && this.isDynTy(p.ty) && !this.isViewTy(this.inferType(a))) {
+          const out = new Set<string>();
+          this.dynEraseOrigin(a, out);
+          return [...out];
+        }
+        return [...this.viewOrigin(a)];
+      }
       const r = this.placeRoot(a);
       return r !== null ? [r] : [];
     };
@@ -1300,12 +1357,14 @@ class Checker {
         }
         for (const a of ty.args) this.checkViewContainer(a, span);
         return;
-      case "star":
-        // S1.3：star{closure} 即 `heap fn` 擦除载体（盒装闭包，own 捕获），非借用视图
-        if (ty.inner.kind !== "closure" && this.isViewTy(ty.inner)) {
+      case "star": {
+        // S1.3：star{closure} 即 `heap fn`、star{dyn} 即 `heap dyn`——擦除载体（拥有位），非借用视图
+        const pk = peelNullable(ty.inner);
+        if (pk.kind !== "closure" && !this.isDynTy(pk) && this.isViewTy(ty.inner)) {
           this.err(E0203, span, "视图不得驻留堆上（heap 视图禁构造）");
         }
         return;
+      }
       case "nullable":
         this.checkViewContainer(ty.inner, span);
         return;
@@ -1430,6 +1489,11 @@ class Checker {
     return { mode, expr };
   }
 
+  /** 形参有效 mode：`d: mut dyn T` 的 mut 写在类型里（TypeDyn.mode），对外呈现为 mut 借用 */
+  private paramEffMode(param: FnSig["params"][number]): "own" | "mut" | null {
+    return param.mode ?? (this.isMutDynTy(param.ty) ? "mut" : null);
+  }
+
   private checkArg(arg: CoreArg, param: FnSig["params"][number]): void {
     if (arg.mode === "mut" && arg.expr.kind === "own") {
       this.err(E0211, arg.span, "同一个实参不能既写 mut 又写 own");
@@ -1457,7 +1521,8 @@ class Checker {
       nested();
       return;
     }
-    if (param.mode === "mut") {
+    const pmode = this.paramEffMode(param);
+    if (pmode === "mut") {
       if (this.alreadyMoved(eff.expr)) {
         this.err(E0201, arg.span, "实参已移交");
         return;
@@ -1496,10 +1561,10 @@ class Checker {
    */
   private implicitStorageDeref(expr: CoreExpr, paramTy: CoreType | null, span: SourceSpan): boolean {
     if (paramTy === null) return false;
-    // S1.3：`heap T` → `dyn P`/`heap dyn P` 是借用/装箱擦除（next/01 §2.1），不是隐式解引用
+    // S1.3：`heap T` → `dyn`/`mut dyn`/`heap dyn` 是借用/装箱擦除（next/01 §2.1），不是隐式解引用
     const pk = peelNullable(paramTy);
-    if (pk.kind === "name" && pk.name === "dyn") return false;
-    if (pk.kind === "star" && pk.inner.kind === "name" && pk.inner.name === "dyn") return false;
+    if (pk.kind === "name" && (pk.name === "dyn" || pk.name === "mutdyn")) return false;
+    if (pk.kind === "star" && this.isDynTy(pk.inner)) return false;
     const at = this.inferType(expr);
     if (at === null) return false;
     if (peelNullable(at).kind !== "star" || peelNullable(paramTy).kind === "star") return false;

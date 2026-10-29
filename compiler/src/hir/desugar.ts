@@ -103,8 +103,8 @@ function coreType(t: TypeExpr | null): CoreType | null {
     case "TypeBrand":
       return unknown();
     case "TypeDyn":
-      // S1.3：栈 dyn 胖指针=视图位（name 键 "dyn" 带 trait 名）；借用语义由检查侧承担
-      return { kind: "name", name: "dyn", args: [{ kind: "name", name: t.target.path.join("."), args: [] }] };
+      // S1.3：栈 dyn 胖指针=视图位（name 键 "dyn"/"mutdyn" 带 trait 名）；借用语义由检查侧承担
+      return { kind: "name", name: t.mode === "mut" ? "mutdyn" : "dyn", args: [{ kind: "name", name: t.target.path.join("."), args: [] }] };
   }
 }
 

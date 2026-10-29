@@ -1,0 +1,11 @@
+// case: E0207-P5
+// spec: core/03 §3.3
+// expect: -
+// mode: run
+// milestone: M2
+
+trait Show { fn show(self) -> i64 }
+impl Show for String { fn show(self) -> i64 { return 7 } }
+fn good(p: String) -> dyn Show {
+  return p
+}

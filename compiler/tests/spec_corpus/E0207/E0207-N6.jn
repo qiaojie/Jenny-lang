@@ -1,0 +1,14 @@
+// case: E0207-N6
+// spec: core/03 §3.4
+// expect: E0207
+// mode: run
+// milestone: M2
+
+trait Show { fn show(self) -> i64 }
+struct Good { n: i64 }
+impl Show for Good { fn show(self) -> i64 { return self.n } }
+fn mkc() -> Good { return Good { n: 5 } }
+fn bad() -> i64 {
+  val d: dyn Show = mkc()
+  return d.show()
+}

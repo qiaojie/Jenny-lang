@@ -1323,17 +1323,23 @@ export class JsGen {
         return "undefined";
       }
       const f = this.fns.get(c.name);
-      const args = e.args.map((a) => this.arg(a));
       if (f !== undefined) {
-        // 泛型调用点注入实例化字典：T 以裸类型名出现在第 i 个形参时由实参值推导；否则字典不可知
-        const dicts = f.decl.typeParams.map((tp) => {
-          const i = f.decl.params.findIndex(
+        // 泛型调用点注入实例化字典：T 以裸类型名出现在第 i 个形参时由实参值推导；否则字典不可知。
+        // 字典推导到的实参先吊到临时量——own 实参的 take 表达式不得随 dictOf 二次求值（M1）
+        const dictSrc = f.decl.typeParams.map((tp) =>
+          f.decl.params.findIndex(
             (p) => p.type !== null && p.type.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === tp.name,
-          );
-          return i >= 0 ? `rt.dictOf(${args[i]}, ${st})` : `rt.dictOf(undefined, ${st})`;
+          ),
+        );
+        const usedInDict = new Set(dictSrc.filter((i) => i >= 0));
+        const args = e.args.map((a, i) => {
+          const code = this.arg(a);
+          return usedInDict.has(i) ? this.tmp(code) : code;
         });
+        const dicts = dictSrc.map((i) => (i >= 0 ? `rt.dictOf(${args[i]}, ${st})` : `rt.dictOf(undefined, ${st})`));
         return this.tmp(`${f.js}(${[...dicts, ...args].join(", ")})`);
       }
+      const args = e.args.map((a) => this.arg(a));
       return this.tmp(`rt.extern(${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
     }
     // 经函数值调用：形参、闭包值、函数名之外的被调表达式
