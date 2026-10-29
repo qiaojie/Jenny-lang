@@ -38,6 +38,7 @@ pub struct Box<T> { v: T }
 pub struct Pair<A, B> { a: A, b: B }
 pub struct Holder { n: i64, link: Link }
 pub struct GcCell { ptr: gc Vec3 }
+pub struct WeakRef { p: gc(weak) Vec3 }
 pub struct WithDrop { fd: i64 }
 pub enum Opt<T> { some(T), none }
 pub enum Shape { Pt(Vec3), Seg(i64, i64) }
@@ -262,13 +263,14 @@ test("MayContainStrongGc（GcTrace）基例与归纳", () => {
 // ---------------- NeedsDrop ----------------
 
 test("NeedsDrop 基例与归纳（next/01 §4.1）", () => {
-  for (const t of ["heap Vec3", "gc Vec3", "gc(weak) Vec3", "shared i64", "borrow Vec3", "String", "AnyError",
+  for (const t of ["heap Vec3", "gc Vec3", "gc? Vec3", "shared i64", "borrow Vec3", "String", "AnyError",
     "Vec<i64>", "Fiber<i64>", "FiberScope", "BumpArena", "WithDrop", "fn() -> void", "heap dyn Drawable"]) {
     expect("needsDrop", t, "yes");
   }
   for (const t of ["i64", "bool", "str", "literal", "[]i64", "dyn Drawable", "arena Vec3", "handle Vec3",
+    "gc(weak) Vec3", "gc(weak)? Vec3", "WeakRef",
     "raw Vec3", "Vec3", "E1", "(i64, bool)", "i64?"]) {
-    expect("needsDrop", t, "no");
+    expect("needsDrop", t, "no"); // gc(weak) / handle / arena 同为 TrivialCopy（验收 M1）；WeakRef 字段归纳
   }
   expect("needsDrop", "Box<String>", "yes");
   expect("needsDrop", "Box<i64>", "no");

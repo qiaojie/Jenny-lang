@@ -296,7 +296,7 @@ function main(argv: readonly string[]): number {
   const stat = {
     mutants: 0, skipped: 0, accepted: 0, acceptedClean: 0, acceptedUnverified: 0,
     rejected: 0, rejectedBad: 0, rejectedIlltyped: 0,
-    memRejected: 0, memRejectedClean: 0, memRejectedUnverified: 0, nonMemReject: 0,
+    memRejected: 0, memRejectedClean: 0, memRejectedUnverified: 0, memRejectedIlltyped: 0, nonMemReject: 0,
   };
   const defects: { desc: string; unit: string; detail: string; src: string }[] = [];
   /** 类型健全性缺陷（接受 ∧ illtyped），与内存缺陷同规格对待：最小化并逐例归因（验收 M6） */
@@ -307,8 +307,8 @@ function main(argv: readonly string[]): number {
   const opCount = new Map<string, number>();
   /** 未验证变异体按原因计数（一个变异体可计入多个原因） */
   const whyCount = new Map<string, number>();
-  /** 按拒绝码：[拒绝数, 其中有违例数, 其中未验证数]（一个变异体可计入多个码） */
-  const byCode = new Map<string, [number, number, number]>();
+  /** 按拒绝码：[拒绝数, 其中有违例数, 其中未验证数, 其中 illtyped 数]（一个变异体可计入多个码） */
+  const byCode = new Map<string, [number, number, number, number]>();
   for (let i = 0; i < n; i++) {
     const sd = seeds[Math.floor(rng() * seeds.length)];
     if (sd === undefined) break;
@@ -354,12 +354,16 @@ function main(argv: readonly string[]): number {
         if (samples.length < sampleN && rng() < 0.05) samples.push({ desc, unit: sd.unit.id, codes: ev.memCodes.join(","), src: text });
       }
       else stat.nonMemReject += 1;
-      if (ev.memoryReject) stat.memRejected += 1;
+      if (ev.memoryReject) {
+        stat.memRejected += 1;
+        if (ev.ill !== null) stat.memRejectedIlltyped += 1; // m1：illtyped 内存拒绝也不进误拒率分母
+      }
       for (const c of ev.memCodes) {
-        const e = byCode.get(c) ?? [0, 0, 0];
+        const e = byCode.get(c) ?? [0, 0, 0, 0];
         e[0] += 1;
         if (ev.bad !== null) e[1] += 1;
         else if (ev.unverified) e[2] += 1;
+        else if (ev.ill !== null) e[3] += 1;
         byCode.set(c, e);
       }
     }
@@ -387,11 +391,12 @@ function main(argv: readonly string[]): number {
     console.log(`◇ 疑似误拒样本 #${i + 1}：种子 ${sm.unit}，变异「${sm.desc}」，拒绝码 ${sm.codes}\n${sm.src}\n`);
   }
   const codes = [...byCode.entries()].sort((a, b) => b[1][0] - a[1][0]);
-  console.log(`按内存规则拒绝码（拒绝数 / 其中参考执行有违例 / 其中未验证）：${codes.map(([c, [n, b, u]]) => `${c} ${n}/${b}/${u}`).join("、")}。`);
+  console.log(`按内存规则拒绝码（拒绝数 / 其中参考执行有违例 / 其中未验证 / 其中 illtyped）：${codes.map(([c, [n, b, u, i]]) => `${c} ${n}/${b}/${u}/${i}`).join("、")}。`);
   console.log(`未验证原因（变异体数，可重叠）：${[...whyCount.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join("、") || "无"}。`);
   const ops = [...opCount.entries()].map(([k, v]) => `${k} ${v}`).join("、");
-  // 误拒率分母只含已验证的内存规则拒绝（有违例或各组输入均执行完成且无违例）
-  const memVerified = stat.memRejected - stat.memRejectedUnverified;
+  // 误拒率分母只含已验证的内存规则拒绝（有违例或各组输入均执行完成且无违例）；
+  // illtyped 单列后同样出列（验收 m1）
+  const memVerified = stat.memRejected - stat.memRejectedUnverified - stat.memRejectedIlltyped;
   const rate = memVerified > 0 ? ((100 * stat.memRejectedClean) / memVerified).toFixed(1) : "-";
   console.log(`种子 ${seeds.length}；变异体 ${stat.mutants}（跳过 ${stat.skipped}；算子：${ops}）；参考执行累计 ${totalSteps} 步。`);
   console.log(

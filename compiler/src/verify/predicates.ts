@@ -403,7 +403,8 @@ const needsDrop: P = (ctx, t) => {
     case "TypeBrand": return NO;
     case "TypeRef": {
       switch (t.ctor) {
-        case "heap": case "gc": case "shared": return YES; // 释放堆壳 / RC
+        case "heap": case "shared": return YES; // 释放堆壳 / RC
+        case "gc": return t.params.includes("weak") ? NO : YES; // gc(weak) 是 TrivialCopy（8B entry_idx+gen，0 RC）；强 gc 需 RC 释放
         case "borrow": return YES; // guard 解锁义务视同合成析构
         case "arena": case "handle": case "raw": return NO; // TrivialCopy
       }
