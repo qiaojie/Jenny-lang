@@ -374,6 +374,38 @@ fn g() -> i64 {
   assert.equal(run(ld, "g").kind, "pass");
 });
 
+test("容器析构后读切片长度：STALE_REF（2026-10-29 独立复验 B1；空与非空切片）", () => {
+  const ld = compile(`
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  val s: []i64 = v.as_slice()
+  drop v
+  return s.len()
+}
+fn bad2() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val s: []i64 = v.as_slice()
+  drop v
+  return s.len()
+}
+fn ok() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val s: []i64 = v.as_slice()
+  val n: i64 = s.len()
+  drop v
+  return n
+}
+`);
+  for (const name of ["bad", "bad2"]) {
+    const r = run(ld, name);
+    assert.equal(r.kind, "violation", `${name}: ${r.detail}`);
+    assert.match(r.detail, /STALE_REF/);
+  }
+  assert.equal(run(ld, "ok").kind, "pass");
+});
+
 test("for 遍历中 push 同一容器：下一次取元素报失效（E0202 防止的后果）", () => {
   const ld = compile(`
 fn f() -> i64 {

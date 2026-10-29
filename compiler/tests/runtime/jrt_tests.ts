@@ -199,6 +199,26 @@ test("视图不报：as_slice 之后只读访问；push 之前视图已用完", 
   assert.deepEqual(rt.leaks(), []);
 });
 
+test("STALE_REF 必报：缓冲区释放或重新分配后读切片长度（空切片与非空切片）", () => {
+  const rt = new Runtime();
+  const e = rt.vec("i64", S);
+  const se = rt.asSlice(e, S);
+  rt.dropValue(e, S);
+  expectViolation("STALE_REF", () => rt.len(se, S));
+  const v = rt.vec("i64", S);
+  rt.push(v, 1n, S);
+  const s = rt.asSlice(v, S);
+  rt.dropValue(v, S);
+  expectViolation("STALE_REF", () => rt.len(s, S));
+  const w = rt.vec("i64", S);
+  rt.push(w, 1n, S);
+  const sw = rt.asSlice(w, S);
+  rt.push(w, 2n, S);
+  expectViolation("STALE_REF", () => rt.len(sw, S));
+  rt.dropValue(w, S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
 test("UAF 必报：元素被 pop 后经切片视图读", () => {
   const rt = new Runtime();
   const v = rt.vec("i64", S);

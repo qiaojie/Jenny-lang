@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { featureGate } from "../../frontend/feature_gate.ts";
 import type { ModuleFile } from "../../frontend/surface_ast.ts";
 import { blocksSema, checkMissingImpls, checkModule, isWarningCode } from "../../sema/check.ts";
-import { parseSource } from "./run.ts";
+import { parseSource, type TestOutcome } from "./run.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..", "..", "..");
@@ -121,3 +121,20 @@ export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; as
 export const MEMORY_CODES = new Set([
   "E0106", "E0201", "E0202", "E0203", "E0205", "E0207", "E0211", "E0214", "E0219", "E0220", "E0225", "E0226",
 ]);
+
+// ---- 执行结论 --------------------------------------------------------------------
+
+/** 内存违例类结果（健全性判定所用） */
+export const BAD: ReadonlySet<string> = new Set(["violation", "leak"]);
+
+/**
+ * 单元的执行结论（2026-10-29 独立复验 M1）：任一运行违例或泄漏为 "bad"；否则每个函数与
+ * 测试至少有一次运行为 pass 才为 "clean"；其余（含无任何运行）为 "unverified"
+ */
+export function unitOutcome(outcomes: readonly TestOutcome[]): "bad" | "clean" | "unverified" {
+  if (outcomes.some((o) => BAD.has(o.kind))) return "bad";
+  if (outcomes.length === 0) return "unverified";
+  const passed = new Map<string, boolean>();
+  for (const o of outcomes) passed.set(o.name, (passed.get(o.name) ?? false) || o.kind === "pass");
+  return [...passed.values()].every((p) => p) ? "clean" : "unverified";
+}

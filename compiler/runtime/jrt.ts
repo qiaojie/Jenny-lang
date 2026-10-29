@@ -699,7 +699,8 @@ export class Runtime {
   len(target: Value, site: string): bigint {
     const d = this.deref(target, site);
     if (isStr(d) || (isView(d) && d.sb !== null)) return BigInt(this.text(d, site).length);
-    if (isView(d)) return BigInt(d.cells.length);
+    // 读长度也是经视图的访问（R0 §1）：与 str 一致先校验缓冲区，不依赖 {ptr, len} 布局
+    if (isView(d)) return BigInt(this.viewCells(d, site).length);
     if (d !== null && typeof d === "object" && "k" in d && d.k === "rec" && d.t === "[]") return BigInt(Object.keys(d.f).length);
     return BigInt(this.vecOf(d, site).buf.cells.length);
   }
