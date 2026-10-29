@@ -72,3 +72,51 @@
 
 - `regress.ts` **24/24**：E20 20→25（新 5 例），E23/E24 差分基线不变，其余各项同 S1.1 静态段基线；
 - `tsc --noEmit` 0 错误。
+
+---
+
+## 验收修复（2026-10-30，验收报告 `docs/tests/2026-10-30_s1_1_acceptance.md`）
+
+首轮验收结论"不通过"（3B/3M/4m），本段为修复轮。健全性门禁本身全绿，问题集中在规范符合性与差分工具。
+
+### B1：F3 投机解析回归——修复
+
+`rd_parser.ts` 变体模式分支：投机解析采纳字段模式的条件从"能按字段模式表解析出 `}`"改为"**且 `}` 后紧跟 `{`**"。无字段模式时 `{` 一律为块，修复 `if e is State.Done { a } else { b }`（值位置与语句位置）回归；字段模式 `is E.V { x, y } { body }` 不受影响（探针 `b1_probe.jn`/`b1_probe2.jn` 双向锁定）。消歧条文属规范缺口，提案措辞登记 §8 S1-1 待裁定后回填 next/00 附录 B.2 第 7 条。
+
+### B2：构造求值次序——恢复规范口径
+
+`gen.ts` 恢复"先按书写顺序求值全部书写初始化式，再按声明序求值省略字段默认值"（S1.1 前实现）。原"声明序遍历插槽"实现使乱序书写的初始化式按声明序求值，违反 core/02 §1 第 3 条。`exec_tests.ts` 两例改写为 (a) 口径并补**乱序书写**回归（`{ b: boomReq(0), a: boomDiv() }` 先撞 `CONTRACT_VIOLATION`）；默认值与书写式的相对次序在规范中确无规定，登记 §8 S1-2 待裁定。
+
+### B3：E0336 块体闭包豁免——撤销
+
+`decl_check.ts` 撤销"块内无语句即豁免"：`ClosureExpr` 只要 `body.kind === "Block"` 且返回非 `void`，一律 `checkReturnExits`。35 号 A6-P1 按验收建议迁移为 `=> x + 1` 简写；同批迁移其余 5 处同形闭包（`tests/sema/type_tests.ts`、`flow_summary_tests.ts`、35 号 A14-P2、`tests/runtime/view_tests.ts` 等）。`fn { … }` 块体即"多行闭包"，与行数无关。登记 §8 S1-3 待裁定确认。
+
+### M1：`corpus.ts` 声明域——修复（seed_10 回归）
+
+根因：`checkerVerdict` 对每个 segment 一律用同文件全部 AST 做声明域，`.jni` 蓝图测试段拿不到 `jenny_decl` 声明段 → seed_10 十个基准全部误报 `E0312` 退出"接受"格。
+修复：
+- `fence_extractor.ts` 导出 `isBlueprintFence`（`jenny_decl`/`jenny_test`/`jenny_fixture`）；
+- 新模块 `src/frontend/module_scope.ts` 导出 `segBlueprints(segs, i)`（同文件蓝图段集合，与 `jenny.ts` 口径一致），`jenny.ts` 与 `corpus.ts` 共用；
+- `checkerVerdict` 改为按段取 `segBlueprints` + stem 配对 `.jn`/`.jni` + 与 `jenny.ts` 对齐的 `checkMissingImpls`/`checkMissingEnsures` 逐段调用（修复误传 `unit.source` 给 ensures 检查的形参错位）。
+复跑：seed_10 十单元全部回到接受格；E23 干净 78→87、非内存规则拒绝 35→26；E24 种子 1 实测 181 种子 / 775 变异体 / 0 缺陷（接受 333、干净 219）。
+
+### M2：E0319 一码两义——登记待裁定（S1-4）
+
+穷尽性并入形状码未经裁定；新码 `E0337_NON_EXHAUSTIVE_MATCH` 建议与整数/字符串无 `_` 穷尽检查一并登记，待用户确认后实现。
+
+### M3：规范问题登记——§8 S1-5/S1-6/S1-7
+
+可失败调用结果无法绑定（S1-5）、E0336 出口/发散定义缺失含 `guard else`/`pipe` 尾参/`while true` 误报边界（S1-6）、`format()` 不可覆写的落地方式（S1-7）均已登记。
+
+### Minor
+
+1. 35 号 A2-P3 注记已含运行级承接说明（M2b-1 R3 + 本片 `exec_tests` 事务用例）；
+2. seed_10 `.jni` 迁移行 8 格缩进修为 4 格（23 处）；
+3. 整体规划 §4.2 S1.1 行已标记状态；
+4. E0336 边界随 S1-6 登记。
+
+## 复测
+
+- `regress.ts`：复跑见下；
+- E23：301 单元、干净 87、未验证 22、缺陷 0、非内存拒绝 26；
+- E24：种子 1 / 1000 次 → 775 变异体、0 缺陷、疑似误拒率 73.2%。
