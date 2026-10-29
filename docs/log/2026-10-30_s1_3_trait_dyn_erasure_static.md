@@ -117,3 +117,41 @@
 `regress.ts` **25/25 全绿**；E16 252 条 run 165/165、覆盖 100/100；E23 336 单元（干净 94、未验证 35、缺陷 0/0、违例 19、拒绝且 illtyped 3、非内存 38）；E24 种子 1×1000：接受 306（干净 206、未验证 100）、拒绝 438、缺陷 0/0、疑似误拒率 64.9%（168/259）。
 
 **m2 挂账**（第二轮 Minor，随 S1.3 jrt 侧）：参考执行不支持的 `dyn` 方法调用 / `heap fn` 调用当前归 `illtyped`（类型健全性缺陷格），应改抛 `Unrunnable` 归"接受但未验证"；jrt 侧落地后恢复 `E0512-P1` 的 `dyn` 调用形态。E23 未验证 27→35、fuzz 未验证升至 ~36% 的主要来源即此。
+
+---
+
+# S1.3 jrt 侧落地（2026-10-30，`0e39e8b` 之上）
+
+## 10. 泛型实例化类型字典（next/01 §3.2）
+
+- **`gen.ts` `emitFn`**：每个类型形参注入隐藏前导形参 `__td0..__td{n-1}`。
+- **调用点**（`call`）：`T` 以裸类型名出现在第 i 个形参时由实参值推导 `rt.dictOf(args[i])`；其余位置（无实参可推导）给 `dictOf(undefined)`（name=null，谓词位全假）。
+- **`jrt.dictOf`**：`{ k:"tdict", name, id: typeId(name), trivialCopy, needsDrop }`——`type_id` 为 FNV-1a 64 位名字指纹，谓词位按值的存储类推出（`trivialCopy = storage==="trivial"`、`needsDrop = unique||shared`）。`valueTypeName` 位置与堆壳透明穿透。
+
+## 11. dyn / heap dyn 动态分发与下转型
+
+- **栈 `dyn Trait`**：`val d: dyn Show = g` 绑定为 `g` 的非拥有位置引用（`rt.decl(…, rt.place(…), false)`）——借用胖指针 {宿主位置, 具体类型}，零堆分配。
+- **`heap dyn Trait`**：`val d: heap dyn Fin = w` 处生成 `rt.take(rt.place(w))`——`heap T → heap dyn` 是**移交**不是复制（原 box 句柄直接被 dyn 绑定拥有，不复制壳，杜绝 DOUBLE_DROP）。
+- **方法表**：`impl Trait for T` 的方法按**具体类型名**注册（`implOwner` 取 `forType`），trait 默认体在无 impl 覆写时注册为兜底——`d.show()` 按接收者值的具体类型分派，`own self` 解壳消费、`mut self` 经堆块原地写、只读 `self` 借用三种模式沿用既有 `rt.call` 三态。
+- **下转型**：`d is W(w)` 在 `matchAt` 中对 `loc`/`box` 值先解引用比对具体类型名——命中时 `w` 绑定为 pointee 借用位（栈 dyn）或堆壳内位（heap dyn，`own` 消费时 `rt.unbox` 复用壳）。`d.try_as<T>()` 合成 `ok(借用位)`/`err(…)` 错误值通道，不抛异常。
+
+## 12. heap fn 装箱闭包与 own 捕获
+
+- **`new heap fn[…]`**：捕获求值进独立环境盒 `rt.envCell(name, v, owned)` 数组（own `rt.take` 移出、copy `rt.use` 复制、借用存位非拥有），`rt.boxFn(fn, env)` 挂进 `hfn` 堆块值。
+- **闭包体**：捕获名经 `rt.loc($env[i])` 绑定为环境盒位置——own 名在体内是闭包自有活值（m-2 静态口径的运行镜像）。
+- **析构**：`dropValue` 对 `hfn` 逐个 `dropCell` 环境盒（own/copy 拥有单元析构值、借用单元仅释位）；`callFn` 解 `Box→hfn` 后调用。
+- **驱动器**：`run.ts sampleValue` 对 `heap fn` 形参造 `rt.boxFn` 装箱样本，此前走裸函数路径会被 `callFn` 判 TypeConfusion。
+
+## 13. m-2 归类
+
+`dyn`/`heap dyn`/`heap fn` 形参位驱动器构造不出实参 → `unrunnable`（接受但未验证），不归 `illtyped`。`E0512-P1` 恢复完整形态：`take(b: heap dyn Show)`、`val b: dyn Show = g; b.show()`。
+
+## 14. 过程中修复
+
+- **trait 默认方法**：`checkTraitImpl` 原把带默认体的 trait 方法当缺失拦 E0511。改 `cand === undefined && (delegated || mem.body !== null) → continue`——默认体兜底不强制覆盖；impl 有覆写仍走签名/契约校验。
+- **M3**（第三轮验收遗留）：`trUninterp`——trait 前置含任一不可解释子句（非 `true` 且 `relBound` 空）时对该 impl 前置关系比较整体不报。语料 `E0507-P7`。
+- **E0201-P2 用例修正**：原 `val s: String = str_new()`——extern 参考执行返回 `undefined`，`s` 为 uninit，`own s` 读即 READ_UNINIT（非健全性缺陷，是用例写法不可运行）。改 `own s: String` 形参由驱动采样。
+
+## 15. 基线（jrt 侧落地后）
+
+`regress.ts` **25/25 全绿**；E16 253 条 run 166/166；E20 31 通过（+6 组：栈/堆 dyn 分发、下转型/try_as、默认方法、环境盒、泛型字典）；E23 337 单元（干净 97、未验证 33、缺陷 0/0、unrunnable 26）；E24 缺陷 0/0、误拒率 66.9%（182/272）。A10-N1/A12-N1 宿主在 M5 存储域，保持 gap；spec_audit D3 稳定 8，无 heap fn 误报。
