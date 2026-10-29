@@ -1339,14 +1339,20 @@ function checkTraitImpl(
     if (cand.contracts.some((c) => c.kind === "RequiresClause")) {
       const trReq = mem.contracts.filter((c): c is Extract<typeof c, { kind: "RequiresClause" }> => c.kind === "RequiresClause")
         .map((c) => c.expr);
+      const trBounds: RelBound[] = trReq.flatMap((t) => conjuncts(t).map(relBound).filter((b): b is RelBound => b !== null));
       for (const c of cand.contracts) {
         if (c.kind !== "RequiresClause") continue;
-        // impl 的每个前置子句须被 trait 前置条件集蕴含（含 `true` 恒成立）；
-        // 有子句不被蕴含 = impl 提出了 trait 未承诺的要求 → 可证明加严
-        const uncovered = conjuncts(c.expr).filter((cj) =>
-          !isTrueLit(cj) && !trReq.some((t) => clauseImplies(t, cj)));
-        if (uncovered.length > 0) {
-          diag(E0507, `impl 方法 \`${mem.name}\` 的 requires 严于 trait 声明（trait 未要求该前置条件）`, c.span);
+        // 可证明加严才报（裁定口径，与 E0508 对称）：impl 子句须落在关系域，
+        // 且同 lhs 上无 trait 界蕴含它——此时可构造"满足 trait 前置却不满足 impl 前置"的取值
+        // （trait 未约束该左值 = 无界可查，impl 加界即加严）。调用/析取/跨变量等证不了 → 不报。
+        const provable = conjuncts(c.expr).some((cj) => {
+          if (isTrueLit(cj) || trReq.some((t) => clauseImplies(t, cj))) return false;
+          const bcj = relBound(cj);
+          if (bcj === null) return false;
+          return !trBounds.some((bt) => bt.lhs === bcj.lhs && boundImplies(bt, bcj));
+        });
+        if (provable) {
+          diag(E0507, `impl 方法 \`${mem.name}\` 的 requires 可证明严于 trait 声明`, c.span);
         }
       }
     }
