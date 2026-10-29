@@ -816,7 +816,7 @@ export class JsGen {
   /** guard 的 else 块必须发散（静态规则）；若落空，按故障处理 */
   private divergingBlock(b: Block): void {
     this.block(b, null);
-    this.emit(`throw new Error("guard 的 else 块没有发散");`);
+    this.emit(`throw new J.Fault("GUARD_ELSE_NOT_DIVERGING", "guard 的 else 块没有发散", ${this.site(b.span)});`);
   }
 
   /** 模式命中后按名字在当前作用域声明绑定（core/02 §4.1） */
@@ -966,7 +966,7 @@ export class JsGen {
       this.emit(`rt.exit(${st});`);
       this.close();
     }
-    this.emit(`if (!${done}) throw new Error("match 无分支命中 @" + ${st});`);
+    this.emit(`if (!${done}) throw new J.Fault("MATCH_NO_ARM_HIT", "match 无分支命中", ${st});`);
   }
 
   // ---- 表达式 ----------------------------------------------------------------

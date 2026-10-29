@@ -46,6 +46,7 @@ export const E0217 = "E0217_PAYLOAD_NOT_PLAIN";
 export const E0218 = "E0218_ERROR_PARENT_CHAIN_VIOLATION";
 export const E0501 = "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE";
 export const E0336 = "E0336_MISSING_EXPLICIT_RETURN";
+export const E0337 = "E0337_NON_EXHAUSTIVE_MATCH";
 
 const FIX: Record<string, string> = {
   [E0304]: "引用构造器不能源码直接嵌套：想要二级指针写命名字段包装（如 struct Cell { inner: heap T }）。",
@@ -57,13 +58,17 @@ const FIX: Record<string, string> = {
   [E0313]: "字面量超出目标类型范围或不能被目标类型精确表示：换类型或换字面量。",
   [E0314]: "构造初始化项与构造头种类不符：记录写命名字段、变体按声明形态、数组按声明个数。",
   [E0315]: "该类型头不能用 T{…} 形式构造：str/String/void 等不可构造头请走相应 API。",
-  [E0319]: "模式形状与变体声明不符：具名字段变体用 {…}、元组变体用 (…)、个数一致；match 须穷尽或写 _。",
+  [E0319]: "模式形状与变体声明不符：具名字段变体用 {…}、元组变体用 (…)、个数一致。",
+  [E0337]: "match 必须穷尽：枚举覆盖全部变体、可空/结果覆盖两侧、bool 覆盖两值；不可枚举类型写通配 `_`。",
   [E0320]: "val 只接受不可反驳模式；可反驳模式改写 guard x is P else {…} 或 if x is P {…}。",
   [E0217]: "错误载荷必须 Tier-1（TrivialCopy∧Send、总宽 ≤8B，parent 与 String 字段经节点豁免）；换 String/标量。",
   [E0218]: "parent 字段类型必须是错误类型（AnyError 或具名 error）。",
   [E0501]: "禁通配符导入，写具名导入 import a.b.{x}；module 声明需要配对的 .jni/.jn 文件。",
   [E0336]: "非 void 函数与多行闭包的所有控制流出口必须显式 return expr。",
 };
+
+/** S1-7：错误类型自动合成、impl 中禁止手写的合成方法族（`message` 不在内，可覆写） */
+const SYNTH_ERROR_METHODS = ["format", "declared_message", "into_parent", "variant_name", "error_code", "to_any_error"] as const;
 
 const INT_BYTES: Record<string, number> = {
   i8: 1, u8: 1, bool: 1, i16: 2, u16: 2, i32: 4, u32: 4, f32: 4, char: 4,
@@ -500,20 +505,43 @@ export function checkDeclRules(
       (a.pattern.kind === "PatternWildcard" || a.pattern.kind === "PatternBinding"));
     if (catchAll) return;
     const st = typeOf(m.scrutinee, env);
-    if (st === null) return;
+    if (st === null) return; // 被匹配类型不可见 → Q4 免报
     if (st.kind === "TypeNullable") {
       const some = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternSome");
       const nul = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternLiteral" && a.pattern.litKind === "null");
-      if (!(some && nul)) diag(E0319, `match 未穷尽：缺少 ${!some ? "some(…)" : "null"} 分支或通配 \`_\``, m.span);
+      if (!(some && nul)) diag(E0337, `match 未穷尽：缺少 ${!some ? "some(…)" : "null"} 分支或通配 \`_\``, m.span);
       return;
     }
-    if (st.kind !== "TypeName") return;
+    if (st.kind === "TypeResult") {
+      // T ! E 同 `ok / err` 两态：须两支或通配（S1-4 裁定）
+      const ok = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternOk");
+      const er = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternErr");
+      if (!(ok && er)) diag(E0337, `match 未穷尽：缺少 ${!ok ? "ok(…)" : "err(…)"} 分支或通配 \`_\``, m.span);
+      return;
+    }
+    if (st.kind !== "TypeName") {
+      // 非名义被匹配类型（slice/tuple/array/fn/dyn/ref/brand）值域不可枚举 → 必须通配
+      diag(E0337, `match 未穷尽：\`${typeHeadName(st)}\` 值域不可枚举，需要通配 \`_\` 分支`, m.span);
+      return;
+    }
     const en = idx.enums.get(lastSeg(st));
     if (en === undefined) {
+      const name = lastSeg(st);
       if (scalarOf(st) === "bool") {
         const t = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternLiteral" && a.pattern.value === "true");
         const f = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternLiteral" && a.pattern.value === "false");
-        if (!(t && f)) diag(E0319, `match 未穷尽：bool 需 true/false 双分支或通配 \`_\``, m.span);
+        if (!(t && f)) diag(E0337, `match 未穷尽：bool 需 true/false 双分支或通配 \`_\``, m.span);
+        return;
+      }
+      if (idx.structs.has(name)) {
+        // 结构体单构造域：未加守卫的同型解构分支即穷尽（绑定/通配已在上面的 catchAll）
+        const decon = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternVariant" && lastSeg(a.pattern.type) === name);
+        if (!decon) diag(E0337, `match 未穷尽：\`${name}\` 需要同型解构分支或通配 \`_\``, m.span);
+        return;
+      }
+      // 已知不可枚举头（标量、str/String/literal、内建名义类型）→ 必须通配；其余未知名按 Q4 免报
+      if (NONCONSTRUCTIBLE_HEADS.has(name)) {
+        diag(E0337, `match 未穷尽：\`${name}\` 值域不可枚举，需要通配 \`_\` 分支`, m.span);
       }
       return;
     }
@@ -524,7 +552,7 @@ export function checkDeclRules(
       if (vi !== null && vi.owner === en) covered.add(vi.variant.name);
     }
     const missing = en.variants.filter((v) => !covered.has(v.name)).map((v) => v.name);
-    if (missing.length) diag(E0319, `match 未穷尽：缺少变体 ${missing.join("、")} 的分支（或通配 \`_\`）`, m.span);
+    if (missing.length) diag(E0337, `match 未穷尽：缺少变体 ${missing.join("、")} 的分支（或通配 \`_\`）`, m.span);
   };
 
   // --- E0314 / E0315 ---
@@ -589,34 +617,104 @@ export function checkDeclRules(
     }
   };
 
-  // --- E0336 控制流出口（R6-F1） ---
-  const exprDiverges = (e: Expr): boolean => {
-    if (e.kind === "IfExpr" && e.elseBranch !== null) {
-      const ed = e.elseBranch.kind === "IfExpr" ? exprDiverges(e.elseBranch) : blockDiverges(e.elseBranch);
-      return blockDiverges(e.then) && ed;
+  // --- E0336 控制流出口（R6-F1 + S1-6 语法级终止性六条） ---
+  /** match 是否可证穷尽（终止性口径，与 checkExhaustive 肯定条件镜像） */
+  const matchExhaustive = (m: MatchExpr, env: ReadonlyMap<string, TypeExpr>): boolean => {
+    if (m.arms.some((a) => a.guard === null &&
+      (a.pattern.kind === "PatternWildcard" || a.pattern.kind === "PatternBinding"))) return true;
+    const st = typeOf(m.scrutinee, env);
+    if (st === null) return false;
+    if (st.kind === "TypeNullable") {
+      return m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternSome") &&
+        m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternLiteral" && a.pattern.litKind === "null");
     }
-    if (e.kind === "MatchExpr" && e.arms.length > 0) {
-      return e.arms.every((a) => a.body.kind === "Block" ? blockDiverges(a.body) : exprDiverges(a.body));
+    if (st.kind === "TypeResult") {
+      return m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternOk") &&
+        m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternErr");
+    }
+    if (st.kind !== "TypeName") return false;
+    const en = idx.enums.get(lastSeg(st));
+    if (en === undefined) {
+      if (scalarOf(st) === "bool") {
+        const t = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternLiteral" && a.pattern.value === "true");
+        const f = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternLiteral" && a.pattern.value === "false");
+        return t && f;
+      }
+      return idx.structs.has(lastSeg(st)) &&
+        m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternVariant" && lastSeg(a.pattern.type) === lastSeg(st));
+    }
+    const covered = new Set<string>();
+    for (const a of m.arms) {
+      if (a.guard !== null || a.pattern.kind !== "PatternVariant") continue;
+      const vi = variantOf(a.pattern.type);
+      if (vi !== null && vi.owner === en) covered.add(vi.variant.name);
+    }
+    return en.variants.every((v) => covered.has(v.name));
+  };
+  /** 块内是否存在指向本循环（label 为 null 指无标号循环）的 break；nested=true 时无标号 break 归属内层循环不计 */
+  const loopHasBreak = (stmts: readonly Stmt[], label: string | null, nested: boolean): boolean => {
+    const scanIf = (e: Expr): boolean => {
+      if (e.kind !== "IfExpr") return false;
+      if (loopHasBreak(e.then.stmts, label, nested)) return true;
+      if (e.elseBranch === null) return false;
+      return e.elseBranch.kind === "Block" ? loopHasBreak(e.elseBranch.stmts, label, nested) : scanIf(e.elseBranch);
+    };
+    return stmts.some((s) => {
+      if (s.kind === "BreakStmt") return s.label === null ? !nested : s.label === label;
+      if ((s.kind === "WhileStmt" || s.kind === "ForStmt") && loopHasBreak(s.body.stmts, label, true)) return true;
+      if (s.kind === "GuardStmt" && loopHasBreak(s.elseBlock.stmts, label, nested)) return true;
+      if ((s.kind === "RcheckStmt" || s.kind === "MaskStmt" || s.kind === "UncheckStmt") && loopHasBreak(s.body.stmts, label, nested)) return true;
+      if (s.kind === "ExprStmt") {
+        if (scanIf(s.expr)) return true;
+        if (s.expr.kind === "MatchExpr") {
+          for (const a of s.expr.arms) if (a.body.kind === "Block" && loopHasBreak(a.body.stmts, label, nested)) return true;
+        }
+      }
+      return false;
+    });
+  };
+  const exprDiverges = (e: Expr, env: ReadonlyMap<string, TypeExpr>): boolean => {
+    if (e.kind === "IfExpr" && e.elseBranch !== null) {
+      const ed = e.elseBranch.kind === "IfExpr" ? exprDiverges(e.elseBranch, env) : blockDiverges(e.elseBranch, env);
+      return blockDiverges(e.then, env) && ed;
+    }
+    // 穷尽 match 全分支终止才终止；非穷尽 match 的缺席分支是逃逸出口
+    if (e.kind === "MatchExpr" && e.arms.length > 0 && matchExhaustive(e, env)) {
+      return e.arms.every((a) => a.body.kind === "Block" ? blockDiverges(a.body, env) : exprDiverges(a.body, env));
+    }
+    // 终止性 `?:`/`catch`：handler 块（或表达式）终止
+    if (e.kind === "CatchExpr") {
+      return e.body.kind === "Block" ? blockDiverges(e.body, env) : exprDiverges(e.body, env);
+    }
+    // never 返回的调用
+    if (e.kind === "CallExpr") {
+      const t = typeOf(e, env);
+      return t !== null && scalarOf(t) === "never";
     }
     return false;
   };
-  const diverges = (stmts: readonly Stmt[]): boolean => {
+  const diverges = (stmts: readonly Stmt[], env: ReadonlyMap<string, TypeExpr>): boolean => {
     for (const s of stmts) {
       if (s.kind === "ReturnStmt" || s.kind === "RaiseStmt" || s.kind === "BreakStmt" || s.kind === "ContinueStmt") return true;
-      if (s.kind === "ExprStmt" && exprDiverges(s.expr)) return true;
-      if ((s.kind === "RcheckStmt" || s.kind === "MaskStmt" || s.kind === "UncheckStmt") && blockDiverges(s.body)) return true;
+      // while true { B }：B 无指向本循环的 break → 无落出出口
+      if (s.kind === "WhileStmt" && s.cond.kind === "LiteralExpr" && s.cond.value === "true" &&
+          !loopHasBreak(s.body.stmts, s.label, false)) return true;
+      if (s.kind === "ExprStmt" && exprDiverges(s.expr, env)) return true;
+      if ((s.kind === "RcheckStmt" || s.kind === "MaskStmt" || s.kind === "UncheckStmt") && blockDiverges(s.body, env)) return true;
     }
     return false;
   };
-  const blockDiverges = (b: Block): boolean => b.tail === null && diverges(b.stmts);
-  const checkReturnExits = (name: string, ret: TypeExpr | null, body: Block, span: SourceSpan): void => {
+  const blockDiverges = (b: Block, env: ReadonlyMap<string, TypeExpr>): boolean => b.tail === null && diverges(b.stmts, env);
+  const checkReturnExits = (name: string, ret: TypeExpr | null, body: Block, span: SourceSpan,
+                            env: ReadonlyMap<string, TypeExpr>, isIter: boolean): void => {
     if (ret === null || scalarOf(ret) === "void") return;
-    if (body.tail !== null && !exprDiverges(body.tail)) {
+    if (isIter) return; // iter fn 自然落出 = 迭代结束，豁免（S1-6）
+    if (body.tail !== null && !exprDiverges(body.tail, env)) {
       // 尾位为普通值 → 隐式出口；尾位 if/match 且全分支显式 return → 出口仍属显式
       diag(E0336, `\`${name}\` 的函数体块尾值不是显式 return（非 void 出口必须写 return expr）`, body.tail.span);
       return;
     }
-    if (body.tail === null && !diverges(body.stmts)) diag(E0336, `\`${name}\` 存在未显式 return 的控制流出口`, span);
+    if (body.tail === null && !diverges(body.stmts, env)) diag(E0336, `\`${name}\` 存在未显式 return 的控制流出口`, span);
   };
 
   // --- E0311 名义构造判定 ---
@@ -773,7 +871,7 @@ export function checkDeclRules(
         ctx = { ret: e.ret?.type ?? null };
         if (e.body.kind === "Block") {
           // R6-F1：块体即多行闭包，全出口须显式 return；单行简写为 `=> expr` 表达式体（S1.1 验收 B3，撤销尾值块豁免）
-          if (e.ret !== null && scalarOf(e.ret.type) !== "void") checkReturnExits("闭包", e.ret.type, e.body, e.span);
+          if (e.ret !== null && scalarOf(e.ret.type) !== "void") checkReturnExits("闭包", e.ret.type, e.body, e.span, env, false);
           blockLits(e.body, e.ret?.type ?? null, env);
         } else {
           checkLit(e.body, e.ret?.type ?? null, env);
@@ -895,7 +993,7 @@ export function checkDeclRules(
       if (c.kind === "RequiresClause" && c.elseExpr) checkLit(c.elseExpr, null, env);
     }
     if (d.body !== null) {
-      checkReturnExits(d.name, d.ret?.type ?? null, d.body, d.span);
+      checkReturnExits(d.name, d.ret?.type ?? null, d.body, d.span, env, d.isIter === true);
       blockLits(d.body, null, env);
     }
     ctx = saved;
@@ -905,6 +1003,15 @@ export function checkDeclRules(
     if (d.kind === "FnDecl") visitFn(d);
     else if (d.kind === "ImplDecl") {
       const selfT: TypeExpr = { kind: "TypeName", path: [...d.target.path], segArgs: d.target.segArgs.map((a) => [...a]), span: d.target.span } as TypeExpr;
+      // S1-7：错误类型的 impl 禁止定义合成方法族（除 `message` 可覆写）；命中即 E0218
+      const ownerDecl = idx.enums.get(d.target.path[d.target.path.length - 1]);
+      if (ownerDecl !== undefined && ownerDecl.kind === "ErrorDecl") {
+        for (const m of d.members) {
+          if (m.kind === "FnDecl" && (SYNTH_ERROR_METHODS as readonly string[]).includes(m.name)) {
+            diag(E0218, `错误类型 \`${ownerDecl.name}\` 的 impl 不能定义合成方法 \`${m.name}\`（仅 \`message\` 可覆写）`, m.span);
+          }
+        }
+      }
       for (const m of d.members) if (m.kind === "FnDecl") visitFn(m, selfT);
     } else if (d.kind === "TraitDecl") {
       for (const m of d.members) if (m.kind === "FnDecl") visitFn(m);

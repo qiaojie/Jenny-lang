@@ -1,0 +1,14 @@
+// case: E0218-N2
+// spec: core/04 §2.3 合成方法族禁手写（S1-7）
+// expect: E0218
+// mode: run
+// milestone: M3
+
+pub error Io {
+  Failed { code: i32 }
+}
+
+impl Io {
+  // 合成方法禁手写：format/declared_message/into_parent/variant_name/error_code/to_any_error
+  pub fn format(self) -> String { return "custom" }
+}

@@ -130,6 +130,8 @@ export class Parser {
    *  构造表达式——EBNF 在该位置的固有歧义，按惯例保守消歧（见 C1.3 报告；S4 起
    *  覆盖全部构造形态，附录 B.2 第 7 条） */
   suppressStructInit = false;
+  /** guard 条件位：`is T {…}` 无条件采纳字段模式（`else` 已显式分隔分支块，S1-1） */
+  guardCond = false;
   /** 循环标号栈（内层在尾）。break/continue 的标号必须匹配其中一层（E0105） */
   readonly loopLabels: (string | null)[] = [];
 
@@ -538,6 +540,46 @@ export class Parser {
       return this.parseExpr(0);
     } finally {
       this.suppressStructInit = saved;
+    }
+  }
+
+  /** guard 条件：同 parseCondExpr，另标记 guardCond（S1-1：`is T {…}` 无条件字段模式） */
+  parseGuardCondExpr(): Expr {
+    const saved = this.guardCond;
+    this.guardCond = true;
+    try {
+      return this.parseCondExpr();
+    } finally {
+      this.guardCond = saved;
+    }
+  }
+
+  /** 前瞻：当前位置到条件自然结束之间是否出现可作分支块的 `{`（括号内 `{` 是嵌套块，跳过） */
+  private condEndsWithBlock(): boolean {
+    const m = this.mark();
+    try {
+      let pd = 0;
+      for (;;) {
+        const t = this.next();
+        if (t.kind === "eof") return false;
+        const v = t.value;
+        if (v === "(" || v === "[") { pd++; continue; }
+        if (v === ")" || v === "]") { pd--; continue; }
+        if (v === "{") {
+          if (pd <= 0) return true;
+          let bd = 1;
+          while (bd > 0) {
+            const u = this.next();
+            if (u.kind === "eof") return false;
+            if (u.value === "{") bd++;
+            else if (u.value === "}") bd--;
+          }
+          continue;
+        }
+        if (v === "}" || v === ";" || v === "else" || v === "->" || v === "=>") return false;
+      }
+    } finally {
+      this.reset(m);
     }
   }
 
@@ -1082,10 +1124,10 @@ export class Parser {
       const close = this.expect(")");
       return { kind: "PatternVariant", type, tuple: items, record: null, span: mergeSpans(type.span, close.span) };
     }
-    // 记录模式 `{ ... }` 与条件位置块起始的歧义同 StructInit：
-    // suppressStructInit 时投机解析——`x is P { line, col } { body }` 中第一个 `{`
-    // 能按 FieldPatternList 完整解析且其后紧跟块起始 `{` 才按字段模式采纳（R6 F3、S1.1 验收 B1）；
-    // `if e is S.V { a } else { b }` 的 `{ a }` 后不是 `{`，回退、留给块起始
+    // 记录模式 `{ ... }` 与条件位置块起始的歧义同 StructInit。S1-1 裁定：
+    //   guard 条件位无条件采纳（`else` 显式分隔分支块）；
+    //   if/while 等其余条件位：能解析为非空 FieldPatternList、闭合 `}` 后紧跟
+    //   `{`/`&&`/`||`/`)`，且整体条件最终接分支块 `{` 才采纳；否则回退作块起始。
     if (this.at("{") && this.suppressStructInit) {
       const m = this.mark();
       try {
@@ -1101,7 +1143,13 @@ export class Parser {
           }
         }
         const close = this.expect("}");
-        if (this.at("{")) {
+        const follow = this.peek().value;
+        const adopt = this.guardCond
+          ? true
+          : fields.length > 0 &&
+            (follow === "{" ||
+              ((follow === "&&" || follow === "||" || follow === ")") && this.condEndsWithBlock()));
+        if (adopt) {
           return { kind: "PatternVariant", type, tuple: null, record: fields, span: mergeSpans(type.span, close.span) };
         }
         this.reset(m);

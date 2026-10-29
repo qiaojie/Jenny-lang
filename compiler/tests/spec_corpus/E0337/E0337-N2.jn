@@ -1,0 +1,13 @@
+// case: E0337-N2
+// spec: next/00 §5.2 match 穷尽（不可枚举类型须通配）
+// expect: E0337
+// mode: run
+// milestone: M3
+
+fn probe(n: i64) -> i32 {
+  match n {
+    0 -> { return 0 }
+    1 -> { return 1 }
+  }
+  return 9
+}

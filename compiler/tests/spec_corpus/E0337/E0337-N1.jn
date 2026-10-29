@@ -1,0 +1,15 @@
+// case: E0337-N1
+// spec: next/00 §5.2 match 穷尽
+// expect: E0337
+// mode: run
+// milestone: M3
+
+enum State { Done, Busy(i64), Lost }
+
+fn probe(s: State) -> i32 {
+  match s {
+    State.Done -> { return 0 }
+    State.Busy(n) -> { return 1 }
+  }
+  return 9
+}

@@ -53,7 +53,11 @@ export const feature: SyntaxFeature = {
       let typeAnn = null;
       if (p.at(":")) {
         p.next();
-        typeAnn = p.parseTypeExpr();
+        const ok = p.parseTypeExpr();
+        // S1-5：绑定注解位允许 `T ! E` 结果类型（如 `val r: i32 ! E1 = f()`）
+        typeAnn = p.at("!")
+          ? { kind: "TypeResult" as const, ok, error: p.parseErrorSpecAfterBang(), span: mergeSpans(ok.span, p.peek(-1).span) }
+          : ok;
       }
       p.expect("=", "`val` 绑定必须初始化（`=`）");
       const value = p.parseExpr(0);
@@ -65,7 +69,10 @@ export const feature: SyntaxFeature = {
       let typeAnn = null;
       if (p.at(":")) {
         p.next();
-        typeAnn = p.parseTypeExpr();
+        const ok = p.parseTypeExpr();
+        typeAnn = p.at("!")
+          ? { kind: "TypeResult" as const, ok, error: p.parseErrorSpecAfterBang(), span: mergeSpans(ok.span, p.peek(-1).span) }
+          : ok;
       }
       p.expect("=", "`var` 绑定必须初始化（`=`）");
       const value = p.parseExpr(0);

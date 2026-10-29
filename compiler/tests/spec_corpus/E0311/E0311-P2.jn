@@ -1,0 +1,16 @@
+// case: E0311-P2
+// spec: next/00 §2.1 规则一；S1-5 绑定注解位允许 `T ! E`
+// expect: -
+// mode: run
+// milestone: M3
+
+pub error E1 { V }
+
+fn f(x: bool) -> i32 ! E1 {
+  if x { return 1 } else { raise E1.V }
+}
+
+fn probe(x: bool) -> i32 ! E1 {
+  val r: i32 ! E1 = f(x)
+  return r?
+}

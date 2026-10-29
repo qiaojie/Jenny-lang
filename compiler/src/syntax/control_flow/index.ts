@@ -119,7 +119,7 @@ export const feature: SyntaxFeature = {
   stmtParser: {
     guard: (p): Stmt => {
       const kw = p.next();
-      const cond = p.parseCondExpr();
+      const cond = p.parseGuardCondExpr(); // S1-1：guard 位 `is T {…}` 无条件字段模式
       p.expect("else", "guard 的 `else` 发散块");
       const elseBlock = p.parseBlock();
       return { kind: "GuardStmt", cond, elseBlock, span: mergeSpans(kw.span, elseBlock.span) };

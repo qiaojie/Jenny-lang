@@ -606,11 +606,10 @@ fn any() -> String {
   assert.equal(callStr(ld, "any"), "io: timed out!"); // AnyError 经描述符分派（同值转登名）
 });
 
-test("format() 不可覆写；variant_name / error_code 合成方法", () => {
+test("format() 合成链走覆写后 message()；variant_name / error_code 合成方法（S1-7：impl 手写 format 编译期 E0218，见 E0218-N2）", () => {
   const ld = compile(`
 error E { A = "a", B }
 impl E {
-  pub fn format(self) -> String { return "custom!" }
   pub fn message(self) -> String { return "m!" }
 }
 fn f() -> String { return E.A.format() }
