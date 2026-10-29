@@ -1,0 +1,559 @@
+// ============================================================================
+// predicates —— 组件 K-2 谓词封闭表（S1.2，独立模块，供后续阶段调用）
+//
+// 作用于 surface TypeExpr + 声明索引。条文出处：
+//   - next/01 §4.1 五特征推导表与 §4.3 谓词封闭表（F/R/D/P/V/E 六策略、
+//     heap dyn / heap fn / gc dyn / gc fn / 冷 Fiber 五载体行）
+//   - next/02 §5.1 Send / Sync 封闭判定表（17 行）与 DomainBound 归纳定义
+//   - next/04 §6.2 ArenaStorable 结构归纳（视图非基例，literal 除外）
+//   - next/05 §5.3 TreeOnly 归纳与非树宿主禁令
+//   - core/00 §11 A12 受限宿主表
+//
+// 答案三态：
+//   yes      类型层为真（含封闭表 D/V 策略的类型层保守答案——保守方向即规范答案，
+//            构造点收窄属调用方语境，本模块只给类型层结论）
+//   no       类型层为假（含 R/P/E 策略——构造点拒绝或须构造点证明的类型层结论）
+//   deferred 判定推迟：裸类型形参按良构谓词归实例化（next/01 §4.1 K1 第 4 条），
+//            未解析名与自递归类型按未知处理（不出结论，Q4 口径）
+//
+// 谓词按归纳方向分两族：OR 族（含……即为真：IsView / TreeOnly / DomainBound /
+// MayContainStrongGc / NeedsDrop）取 orAny；AND 族（全体成员满足：ArenaStorable /
+// Send / Sync）取 andAll。
+// ============================================================================
+
+import type {
+  EnumDecl, ErrorDecl, ErrorSpec, FieldDecl, StructDecl, TypeExpr, TypeName, TypeParam,
+} from "../frontend/surface_ast.ts";
+
+export type PredAnswer = "yes" | "no" | "deferred";
+const YES: PredAnswer = "yes";
+const NO: PredAnswer = "no";
+const DEF: PredAnswer = "deferred";
+
+/** 声明索引：谓词只需结构访问；由调用方（decl_check / 测试夹具）供给 */
+export interface PredIndex {
+  /** 具名 struct（含泛型形参声明，用于实例化代换） */
+  struct(name: string): StructDecl | undefined;
+  /** 具名 enum 或具名 error（变体载荷归纳） */
+  enum(name: string): EnumDecl | ErrorDecl | undefined;
+  /** 该类型是否定义了 `fn drop(own self)`（含 impl 内） */
+  hasUserDrop(name: string): boolean;
+  /** 当前泛型作用域的形参约束：`T` -> 约束名集合（`T: TrivialCopy + Send`） */
+  typeParams: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+export const EMPTY_INDEX: PredIndex = {
+  struct: () => undefined,
+  enum: () => undefined,
+  hasUserDrop: () => false,
+  typeParams: new Map(),
+};
+
+/** decl_check 声明索引的结构视图（`methods` 键为 `"Type.name"`） */
+export interface DeclIndexLike {
+  readonly structs: ReadonlyMap<string, StructDecl>;
+  readonly enums: ReadonlyMap<string, EnumDecl | ErrorDecl>;
+  readonly methods: ReadonlyMap<string, { readonly kind: "FnDecl"; readonly params: readonly { readonly isSelf: boolean; readonly mode: "mut" | "own" | null }[] }>;
+}
+
+/** 由声明索引组装基础 PredIndex；`hasUserDrop` 与 desugar 同口径：`impl T { fn drop(own self) }` */
+export function baseIndex(idx: DeclIndexLike): PredIndex {
+  return {
+    struct: (n) => idx.structs.get(n),
+    enum: (n) => idx.enums.get(n),
+    hasUserDrop: (n) => {
+      const m = idx.methods.get(`${n}.drop`);
+      return m !== undefined && m.params[0]?.isSelf === true && m.params[0]?.mode === "own";
+    },
+    typeParams: new Map(),
+  };
+}
+
+/** 叠加当前泛型作用域：`fn f<T: Send>(…)` / `struct S<T>` 的形参 → 约束名集合 */
+export function withTypeParams(ix: PredIndex, params: readonly TypeParam[]): PredIndex {
+  if (params.length === 0) return ix;
+  const typeParams = new Map<string, ReadonlySet<string>>(ix.typeParams);
+  for (const p of params) {
+    typeParams.set(p.name, new Set((p.bounds ?? []).map((b) => b.path.join("."))));
+  }
+  return { ...ix, typeParams };
+}
+
+// ---------------- 名表 ----------------
+
+const SCALARS = new Set([
+  "i8", "u8", "bool", "i16", "u16", "i32", "u32", "f32", "char",
+  "i64", "u64", "f64", "isize", "usize",
+]);
+/** next/02 §5.1 第 8 行：白盒容器，Send / Sync 按类型实参，缓冲指针不参与 */
+const WHITE_BOX = new Set(["Vec", "SlotBuf", "SlotPut", "VecDeque", "HashMap", "LruCache"]);
+/** next/04 §6.2：arena 可存的冻结容器只有 Vec */
+const FROZEN_STORABLE = new Set(["Vec"]);
+/** 第 16‴ 行：锁守卫族（运行期守卫值；TreeOnly 基例只含 borrow / 冷 Fiber） */
+const LOCK_GUARDS = new Set([
+  "AsyncMutexGuard", "SpinLockGuard", "OsMutexGuard", "OsRwLockReadGuard", "OsRwLockWriteGuard",
+]);
+/** 第 16′ 行互斥锁（Send/Sync ⇔ Send(T)）与 16″ 行读写锁（⇔ Send(T)∧Sync(T)） */
+const MUTEX_TYPES = new Set(["AsyncMutex", "OsMutex", "SpinLock"]);
+/** 第 14′ 行：LocalChannel 两端为域绑定基例 */
+const LOCAL_CHANNEL_ENDS = new Set(["LocalSender", "LocalReceiver", "LocalChannel"]);
+/** 第 14 行：跨域端点，Send ⇔ Send(T) ∧ Send(E) */
+const CHANNEL_ENDS = new Set(["Sender", "Receiver", "CompletionSender", "CompletionFuture", "Channel"]);
+/** 第 15 行路由句柄与第 16 行同步原语：Send ∧ Sync */
+const SEND_SYNC_BUILTINS = new Set(["SyncContext", "WorkPool", "Atomic", "WaitGroup"]);
+/** 内建错误枚举：与具名 error 同规则（Send 恒真，载荷平凡） */
+const BUILTIN_ERRORS = new Set([
+  "HandleError", "ArenaError", "ChannelError", "SyncError", "TaskError",
+]);
+/** 域槽描述符：槽内值不属槽本身成员，按类型实参归纳（E0713 由载荷检查另行承担） */
+const SLOT_TYPES = new Set(["FiberLocal", "ThreadLocal"]);
+
+// ---------------- 三态代数 ----------------
+
+function andAll(xs: readonly PredAnswer[]): PredAnswer {
+  if (xs.includes(NO)) return NO;
+  if (xs.includes(DEF)) return DEF;
+  return YES;
+}
+function orAny(xs: readonly PredAnswer[]): PredAnswer {
+  if (xs.includes(YES)) return YES;
+  if (xs.includes(DEF)) return DEF;
+  return NO;
+}
+
+// ---------------- 小工具 ----------------
+
+function lastSeg(t: TypeName): string {
+  return t.path[t.path.length - 1];
+}
+/** 末段泛型实参，跳过品牌位 `'a`（TypeBrand 非类型） */
+function lastArgs(t: TypeName): readonly TypeExpr[] {
+  return (t.segArgs[t.segArgs.length - 1] ?? []).filter((a) => a.kind !== "TypeBrand");
+}
+function isParam(ix: PredIndex, t: TypeName): ReadonlySet<string> | null {
+  return t.path.length === 1 && lastArgs(t).length === 0 ? (ix.typeParams.get(t.path[0]) ?? null) : null;
+}
+function isErased(t: TypeExpr): boolean {
+  return t.kind === "TypeRef" && (t.inner.kind === "TypeDyn" || t.inner.kind === "TypeFn");
+}
+/** shared(m) 的模态；裸 `shared T` 为规范形 readonly（W0302） */
+function sharedMode(params: readonly string[]): string {
+  return params.find((p) => p === "mutex" || p === "rwlock" || p === "atomic") ?? "readonly";
+}
+
+// ---------------- 类型实参代换（实例化归纳用） ----------------
+
+function subst(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): TypeExpr {
+  switch (t.kind) {
+    case "TypeName": {
+      if (t.path.length === 1) {
+        const hit = env.get(t.path[0]);
+        if (hit !== undefined) return hit;
+      }
+      return { ...t, segArgs: t.segArgs.map((as) => as.map((a) => subst(a, env))) };
+    }
+    case "TypeNullable": return { ...t, inner: subst(t.inner, env) };
+    case "TypeRef": return { ...t, inner: subst(t.inner, env) };
+    case "TypeArray": return { ...t, elem: subst(t.elem, env) };
+    case "TypeSlice": return { ...t, elem: subst(t.elem, env) };
+    case "TypeTuple": return { ...t, items: t.items.map((i) => subst(i, env)) };
+    case "TypeFn": return { ...t, params: t.params.map((p) => subst(p, env)), ret: { ...t.ret, type: subst(t.ret.type, env) } };
+    case "TypeDyn": return { ...t, target: subst(t.target, env) as TypeName };
+    case "TypeResult": return { ...t, ok: subst(t.ok, env) };
+    case "TypeBrand": return t;
+  }
+}
+
+/** 具名声明的形参 → 实参代换表（按位置对齐，品牌形参名除外） */
+function declEnv(params: readonly TypeParam[], args: readonly TypeExpr[]): Map<string, TypeExpr> {
+  const env = new Map<string, TypeExpr>();
+  for (let i = 0; i < params.length && i < args.length; i++) {
+    if (!params[i].name.startsWith("'")) env.set(params[i].name, args[i]);
+  }
+  return env;
+}
+
+function structMemberTypes(s: StructDecl): TypeExpr[] {
+  return s.members.filter((m): m is FieldDecl => m.kind === "FieldDecl").map((f) => f.type);
+}
+function enumPayloadTypes(e: EnumDecl | ErrorDecl): TypeExpr[] {
+  return e.variants.flatMap((v) => [
+    ...(v.tuplePayload ?? []),
+    ...(v.recordPayload ?? []).map((f) => f.type),
+  ]);
+}
+
+/** TypeResult `T ! E` 合取部分：ok 类型 + 各错误目标（`!`/`! AnyError` 为 AnyError） */
+function resultParts(t: Extract<TypeExpr, { kind: "TypeResult" }>): TypeExpr[] {
+  const e: ErrorSpec = t.error;
+  if (e.kind === "ErrorSingle") return [t.ok, e.target];
+  if (e.kind === "ErrorUnion") return [t.ok, ...e.targets];
+  const anyErr: TypeName = { kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: e.span };
+  return [t.ok, anyErr];
+}
+
+/** 具名声明各部分类型（实参代换后）：未知名 null；自递归命中 CYCLIC */
+const CYCLIC: unique symbol = Symbol("cyclic");
+function namedParts(
+  ix: PredIndex, t: TypeName, seen: Set<string>,
+): TypeExpr[] | null | typeof CYCLIC {
+  const name = lastSeg(t);
+  if (seen.has(name)) return CYCLIC;
+  const st = ix.struct(name);
+  if (st !== undefined) {
+    seen.add(name);
+    const env = declEnv(st.typeParams, lastArgs(t));
+    return structMemberTypes(st).map((f) => subst(f, env));
+  }
+  const en = ix.enum(name);
+  if (en !== undefined) {
+    seen.add(name);
+    const env = en.kind === "EnumDecl" ? declEnv(en.typeParams, lastArgs(t)) : new Map();
+    return enumPayloadTypes(en).map((f) => subst(f, env));
+  }
+  return null;
+}
+
+type PredCtx = { ix: PredIndex; seen: Set<string> };
+type P = (ctx: PredCtx, t: TypeExpr) => PredAnswer;
+
+/**
+ * 具名声明折叠：代换出各部分类型后对每部分递归求值再合并。
+ * `seen` 记当前祖先链——成员求值期间保持，求值完释放，供兄弟位置复用；
+ * 自递归命中 CYCLIC 与未知名一样给 DEF（不出结论）。
+ */
+function foldNamed(ctx: PredCtx, t: TypeName, pred: P, comb: (xs: readonly PredAnswer[]) => PredAnswer): PredAnswer {
+  const parts = namedParts(ctx.ix, t, ctx.seen);
+  if (parts === null || parts === CYCLIC) return DEF;
+  const ans = parts.map((p) => pred(ctx, p));
+  ctx.seen.delete(lastSeg(t));
+  return comb(ans);
+}
+
+// ---------------- 形参抽象答案（next/01 §4.1 K1） ----------------
+
+/**
+ * 类型形参 T 的谓词答案。无约束形参：良构谓词推迟实例化（DEF）；
+ * NeedsDrop 按 K1 保守 UniqueMove∧NeedsDrop 取 YES；Send / Sync 只有
+ * 声明对应约束才放行（§5.1 第 12 行）。多约束取合取。
+ */
+function paramAnswer(pred: PredName, bounds: ReadonlySet<string>): PredAnswer {
+  switch (pred) {
+    case "isView":
+      // Send / Sync / SharedValue 约束排除视图（视图 ¬Send∧¬Sync，共享值非借用）
+      return bounds.has("Send") || bounds.has("Sync") || bounds.has("SharedValue") ? NO : DEF;
+    case "treeOnly":
+      // guard / 冷 Fiber 均 ¬Send∧¬Sync∧¬TrivialCopy
+      return bounds.has("Send") || bounds.has("Sync") || bounds.has("TrivialCopy") ? NO : DEF;
+    case "domainBound":
+      return bounds.has("Send") || bounds.has("Sync") ? NO : DEF;
+    case "arenaStorable":
+      // TrivialCopy 仍可实例化为视图（非基例）或域绑定平凡值，保守推迟
+      return bounds.has("SharedValue") ? NO : DEF;
+    case "mayContainStrongGc":
+      return bounds.has("TrivialCopy") || bounds.has("Send") || bounds.has("Sync") ? NO : DEF;
+    case "needsDrop":
+      return bounds.has("TrivialCopy") ? NO : YES; // K1：默认 UniqueMove∧NeedsDrop
+    case "send":
+      return bounds.has("Send") ? YES : NO;
+    case "sync":
+      return bounds.has("Sync") ? YES : NO;
+  }
+}
+
+// ---------------- 谓词本体 ----------------
+
+export type PredName =
+  | "isView" | "treeOnly" | "domainBound" | "arenaStorable"
+  | "mayContainStrongGc" | "needsDrop" | "send" | "sync";
+
+const isView: P = (ctx, t) => {
+  switch (t.kind) {
+    case "TypeSlice": case "TypeFn": case "TypeDyn": return YES;
+    case "TypeNullable": return isView(ctx, t.inner);
+    case "TypeArray": return isView(ctx, t.elem);
+    case "TypeTuple": return orAny(t.items.map((i) => isView(ctx, i)));
+    case "TypeResult": return orAny(resultParts(t).map((p) => isView(ctx, p)));
+    case "TypeBrand": return NO;
+    case "TypeRef": return NO; // 全部引用构造器都不是视图（borrow 是 guard 值；arena 2026-10-23 起非视图）
+    case "TypeName": {
+      const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("isView", b);
+      const n = lastSeg(t);
+      if (n === "str") return YES;
+      if (n === "Fiber") return YES; // §4.3 V：有借用时为视图，类型层保守真
+      if (SCALARS.has(n) || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
+      if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
+      // 封闭族（§1.1：str / []T / fn + 结构传染）之外的不透明内建名义型不是视图：
+      // 锁守卫是临界区借用值但不在视图族（逃逸另有 E0709 承担）；域属主 / 锁 / 同步原语
+      // 与通道端点 / 域槽均为拥有句柄（载荷经缓冲流动，非端点成员）
+      if (n === "BumpArena" || n === "FiberScope" || MUTEX_TYPES.has(n) || SEND_SYNC_BUILTINS.has(n)
+        || LOCK_GUARDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n)) return NO;
+      if (WHITE_BOX.has(n) || n === "Option" || n === "Result") {
+        return orAny(lastArgs(t).map((a) => isView(ctx, a)));
+      }
+      return foldNamed(ctx, t, isView, orAny);
+    }
+  }
+};
+
+const treeOnly: P = (ctx, t) => {
+  switch (t.kind) {
+    case "TypeSlice": return treeOnly(ctx, t.elem);
+    case "TypeFn": case "TypeDyn": return YES; // 捕获 / 具体类型不可见，guard 可进入 → 保守真
+    case "TypeNullable": return treeOnly(ctx, t.inner);
+    case "TypeArray": return treeOnly(ctx, t.elem);
+    case "TypeTuple": return orAny(t.items.map((i) => treeOnly(ctx, i)));
+    case "TypeResult": return orAny(resultParts(t).map((p) => treeOnly(ctx, p)));
+    case "TypeBrand": return NO;
+    case "TypeRef": {
+      if (t.ctor === "borrow") return YES; // §5.3 基例：guard
+      if (isErased(t)) return NO; // §4.3 R：擦除点拒绝 TreeOnly 内容
+      return treeOnly(ctx, t.inner); // heap U / gc U / shared U 等按实参归纳
+    }
+    case "TypeName": {
+      const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("treeOnly", b);
+      const n = lastSeg(t);
+      if (n === "Fiber") return YES; // §4.3 F：冷 Fiber 恒为树形
+      if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
+      if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
+      if (n === "BumpArena" || LOCK_GUARDS.has(n)) return NO; // BumpArena 是域属主而非守卫；锁守卫未列入基例
+      if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+        || SEND_SYNC_BUILTINS.has(n) || n === "Option" || n === "Result" || n === "FiberScope") {
+        return orAny(lastArgs(t).map((a) => treeOnly(ctx, a)));
+      }
+      return foldNamed(ctx, t, treeOnly, orAny);
+    }
+  }
+};
+
+const domainBound: P = (ctx, t) => {
+  switch (t.kind) {
+    case "TypeSlice": return domainBound(ctx, t.elem);
+    case "TypeFn": case "TypeDyn": return YES; // 栈闭包捕获 / dyn 具体类型可含域绑定
+    case "TypeNullable": return domainBound(ctx, t.inner);
+    case "TypeArray": return domainBound(ctx, t.elem);
+    case "TypeTuple": return orAny(t.items.map((i) => domainBound(ctx, i)));
+    case "TypeResult": return orAny(resultParts(t).map((p) => domainBound(ctx, p)));
+    case "TypeBrand": return NO;
+    case "TypeRef": {
+      switch (t.ctor) {
+        case "gc": case "arena": case "handle": case "borrow": return YES; // §5.1 定义基例
+        case "shared": return NO; // 跨域通道本身不绑定域（载荷经 Send/Sync 另行约束）
+        case "raw": return NO; // 外来指针非域绑定（第 3 行未列）
+        case "heap": return isErased(t) ? YES : domainBound(ctx, t.inner); // §4.3 D：heap dyn/fn 保守真
+      }
+    }
+    case "TypeName": {
+      const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("domainBound", b);
+      const n = lastSeg(t);
+      if (n === "Fiber") return YES; // §4.3 D：保守真
+      if (n === "BumpArena") return YES; // §5.1 定义基例
+      if (LOCAL_CHANNEL_ENDS.has(n)) return YES; // §5.1 定义基例
+      if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
+      if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
+      if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+        || SEND_SYNC_BUILTINS.has(n) || n === "Option" || n === "Result" || n === "FiberScope" || LOCK_GUARDS.has(n)) {
+        return orAny(lastArgs(t).map((a) => domainBound(ctx, a)));
+      }
+      return foldNamed(ctx, t, domainBound, orAny);
+    }
+  }
+};
+
+const mayContainStrongGc: P = (ctx, t) => {
+  switch (t.kind) {
+    case "TypeSlice": return mayContainStrongGc(ctx, t.elem);
+    case "TypeFn": case "TypeDyn": return YES; // 捕获 / 具体类型可含 gc
+    case "TypeNullable": return mayContainStrongGc(ctx, t.inner);
+    case "TypeArray": return mayContainStrongGc(ctx, t.elem);
+    case "TypeTuple": return orAny(t.items.map((i) => mayContainStrongGc(ctx, i)));
+    case "TypeResult": return orAny(resultParts(t).map((p) => mayContainStrongGc(ctx, p)));
+    case "TypeBrand": return NO;
+    case "TypeRef": {
+      switch (t.ctor) {
+        case "gc": return t.params.includes("weak") ? NO : YES; // 弱引用不持强边；gc dyn/fn F：真
+        case "heap": return isErased(t) ? YES : mayContainStrongGc(ctx, t.inner); // §4.3 D
+        case "shared": return mayContainStrongGc(ctx, t.inner);
+        case "arena": case "handle": case "borrow": case "raw": return NO; // 值本身不持强 gc 边
+      }
+    }
+    case "TypeName": {
+      const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("mayContainStrongGc", b);
+      const n = lastSeg(t);
+      if (n === "Fiber") return NO; // §4.3 F：帧创建时自登记根
+      if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
+      if (n === "AnyError" || BUILTIN_ERRORS.has(n) || n === "BumpArena" || LOCAL_CHANNEL_ENDS.has(n) || LOCK_GUARDS.has(n)) return NO;
+      if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+        || SEND_SYNC_BUILTINS.has(n) || n === "Option" || n === "Result" || n === "FiberScope") {
+        return orAny(lastArgs(t).map((a) => mayContainStrongGc(ctx, a)));
+      }
+      return foldNamed(ctx, t, mayContainStrongGc, orAny);
+    }
+  }
+};
+
+const needsDrop: P = (ctx, t) => {
+  switch (t.kind) {
+    case "TypeSlice": case "TypeDyn": return NO; // 视图与借用无析构义务
+    case "TypeFn": return YES; // 环境盒可持 own 捕获，类型层保守真
+    case "TypeNullable": return needsDrop(ctx, t.inner);
+    case "TypeArray": return needsDrop(ctx, t.elem);
+    case "TypeTuple": return orAny(t.items.map((i) => needsDrop(ctx, i)));
+    case "TypeResult": return orAny(resultParts(t).map((p) => needsDrop(ctx, p)));
+    case "TypeBrand": return NO;
+    case "TypeRef": {
+      switch (t.ctor) {
+        case "heap": case "gc": case "shared": return YES; // 释放堆壳 / RC
+        case "borrow": return YES; // guard 解锁义务视同合成析构
+        case "arena": case "handle": case "raw": return NO; // TrivialCopy
+      }
+    }
+    case "TypeName": {
+      const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("needsDrop", b);
+      const n = lastSeg(t);
+      if (n === "Fiber" || n === "FiberScope") return YES; // §4.3 F：帧为资源
+      if (SCALARS.has(n) || n === "str" || n === "literal" || n === "void" || n === "never") return NO;
+      if (n === "String" || n === "AnyError") return YES; // RC / 错误节点链
+      if (n === "BumpArena") return YES; // 域属主析构即域结束
+      if (BUILTIN_ERRORS.has(n)) return NO; // 平凡载荷错误枚举
+      if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
+        || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return YES; // 拥有缓冲 / 端点 / 锁状态
+      if (n === "Option" || n === "Result") return orAny(lastArgs(t).map((a) => needsDrop(ctx, a)));
+      if (ctx.ix.hasUserDrop(n)) return YES; // 自定义 drop 优先于字段归纳
+      return foldNamed(ctx, t, needsDrop, orAny);
+    }
+  }
+};
+
+const arenaStorable: P = (ctx, t) => {
+  switch (t.kind) {
+    case "TypeSlice": case "TypeFn": case "TypeDyn": return NO; // §6.2：视图非基例（literal 除外）
+    case "TypeNullable": return arenaStorable(ctx, t.inner);
+    case "TypeArray": return arenaStorable(ctx, t.elem);
+    case "TypeTuple": return andAll(t.items.map((i) => arenaStorable(ctx, i)));
+    case "TypeResult": return andAll(resultParts(t).map((p) => arenaStorable(ctx, p)));
+    case "TypeBrand": return NO;
+    case "TypeRef": {
+      switch (t.ctor) {
+        case "arena": return isErased(t) ? NO : YES; // §6.2 基例；`arena dyn`/`arena fn` 为 E0304 禁用形态
+        case "handle": return YES; // §6.2 基例
+        case "gc": return isErased(t) ? NO : t.params.includes("weak") ? YES : NO; // §6.2 基例含 gc(weak)；gc(weak) dyn 禁用；强 gc E0327
+        case "heap": case "borrow": case "shared": case "raw": return NO; // NeedsDrop / GcTrace / 阶段 4
+      }
+    }
+    case "TypeName": {
+      const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("arenaStorable", b);
+      const n = lastSeg(t);
+      if (SCALARS.has(n) || n === "literal") return YES; // §6.2 基例
+      if (n === "str" || n === "String" || n === "void" || n === "never") return NO;
+      if (n === "AnyError" || n === "Fiber" || n === "FiberScope" || n === "BumpArena") return NO;
+      if (BUILTIN_ERRORS.has(n)) return YES;
+      if (FROZEN_STORABLE.has(n)) return andAll(lastArgs(t).map((a) => arenaStorable(ctx, a)));
+      if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
+        || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return NO;
+      if (n === "Option" || n === "Result") return andAll(lastArgs(t).map((a) => arenaStorable(ctx, a)));
+      if (ctx.ix.hasUserDrop(n)) return NO; // 自定义 drop → NeedsDrop → 不可存
+      return foldNamed(ctx, t, arenaStorable, andAll);
+    }
+  }
+};
+
+const send: P = (ctx, t) => {
+  switch (t.kind) {
+    case "TypeSlice": case "TypeFn": case "TypeDyn": return NO; // 第 2 行：视图族
+    case "TypeNullable": return send(ctx, t.inner);
+    case "TypeArray": return send(ctx, t.elem);
+    case "TypeTuple": return andAll(t.items.map((i) => send(ctx, i)));
+    case "TypeResult": return andAll(resultParts(t).map((p) => send(ctx, p)));
+    case "TypeBrand": return NO;
+    case "TypeRef": {
+      switch (t.ctor) {
+        case "heap": return isErased(t) ? NO : send(ctx, t.inner); // §4.3 P：擦除载体类型层否
+        case "gc": case "arena": case "handle": case "borrow": case "raw": return NO; // 第 3 / 4 行
+        case "shared": { // 第 7–7″ 行：模态决定载荷条件；weak 同判
+          const m = sharedMode(t.params);
+          if (m === "atomic") return YES;
+          return m === "mutex" ? send(ctx, t.inner) : andAll([send(ctx, t.inner), sync(ctx, t.inner)]);
+        }
+      }
+    }
+    case "TypeName": {
+      const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("send", b);
+      const n = lastSeg(t);
+      if (SCALARS.has(n) || n === "literal" || n === "String" || n === "void" || n === "never") return YES; // 第 1 行
+      if (n === "str") return NO; // 第 2 行
+      if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return YES; // 第 11 行：错误恒 Send
+      if (n === "Fiber" || n === "FiberScope") return NO; // 第 10 / 13 行（Fiber 豁免只在构造点）
+      if (n === "BumpArena" || LOCAL_CHANNEL_ENDS.has(n) || LOCK_GUARDS.has(n)) return NO;
+      if (CHANNEL_ENDS.has(n)) return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 14 行
+      if (SEND_SYNC_BUILTINS.has(n)) return YES; // 第 15 / 16 行
+      if (MUTEX_TYPES.has(n)) return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 16′ 行
+      if (n === "OsRwLock") return andAll(lastArgs(t).flatMap((a) => [send(ctx, a), sync(ctx, a)])); // 第 16″ 行
+      if (WHITE_BOX.has(n) || SLOT_TYPES.has(n) || n === "Option" || n === "Result") {
+        return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 8 行白盒按实参
+      }
+      const en = ctx.ix.enum(n);
+      if (en !== undefined && en.kind === "ErrorDecl") return YES; // 具名错误恒 Send（§1.5）
+      return foldNamed(ctx, t, send, andAll);
+    }
+  }
+};
+
+const sync: P = (ctx, t) => {
+  switch (t.kind) {
+    case "TypeSlice": case "TypeFn": case "TypeDyn": return NO;
+    case "TypeNullable": return sync(ctx, t.inner);
+    case "TypeArray": return sync(ctx, t.elem);
+    case "TypeTuple": return andAll(t.items.map((i) => sync(ctx, i)));
+    case "TypeResult": return andAll(resultParts(t).map((p) => sync(ctx, p)));
+    case "TypeBrand": return NO;
+    case "TypeRef": {
+      switch (t.ctor) {
+        case "heap": return isErased(t) ? NO : sync(ctx, t.inner); // §4.3 F：擦除载体 Sync 恒假
+        case "gc": case "arena": case "handle": case "borrow": case "raw": return NO;
+        case "shared": { // 第 7–7″ 行「同左」：Sync 与 Send 同条件
+          const m = sharedMode(t.params);
+          if (m === "atomic") return YES;
+          return m === "mutex" ? send(ctx, t.inner) : andAll([send(ctx, t.inner), sync(ctx, t.inner)]);
+        }
+      }
+    }
+    case "TypeName": {
+      const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("sync", b);
+      const n = lastSeg(t);
+      if (SCALARS.has(n) || n === "literal" || n === "String" || n === "void" || n === "never") return YES;
+      if (n === "str") return NO;
+      if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return YES; // 载荷平凡 ∧ Send ⟹ 只读共享安全
+      if (n === "Fiber" || n === "FiberScope") return NO;
+      if (n === "BumpArena" || LOCAL_CHANNEL_ENDS.has(n) || LOCK_GUARDS.has(n)) return NO;
+      if (CHANNEL_ENDS.has(n)) return NO; // 第 14 行：独占端点
+      if (SEND_SYNC_BUILTINS.has(n)) return YES;
+      if (MUTEX_TYPES.has(n)) return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 16′ 行「⇔ Send(T)」
+      if (n === "OsRwLock") return andAll(lastArgs(t).flatMap((a) => [send(ctx, a), sync(ctx, a)]));
+      if (WHITE_BOX.has(n) || SLOT_TYPES.has(n) || n === "Option" || n === "Result") {
+        return andAll(lastArgs(t).map((a) => sync(ctx, a)));
+      }
+      return foldNamed(ctx, t, sync, andAll);
+    }
+  }
+};
+
+// ---------------- 出口 ----------------
+
+const PREDS: Record<PredName, P> = {
+  isView, treeOnly, domainBound, arenaStorable, mayContainStrongGc, needsDrop, send, sync,
+};
+
+/** 统一入口：谓词名 + TypeExpr → 三态答案 */
+export function predicate(ix: PredIndex, name: PredName, t: TypeExpr): PredAnswer {
+  return PREDS[name]({ ix, seen: new Set() }, t);
+}
+
+export function isViewType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "isView", t); }
+export function treeOnlyType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "treeOnly", t); }
+export function domainBoundType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "domainBound", t); }
+export function arenaStorableType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "arenaStorable", t); }
+export function mayContainStrongGcType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "mayContainStrongGc", t); }
+export function needsDropType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "needsDrop", t); }
+export function sendType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "send", t); }
+export function syncType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "sync", t); }

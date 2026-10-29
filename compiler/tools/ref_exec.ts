@@ -7,7 +7,8 @@
 //   接受 ∧ 无违例         一致
 //   接受 ∧ 违例 / 泄漏    内存健全性缺陷（须为 0）；若单元是“规则尚未实现”的反例（gap N），记为已知缺口
 //   接受 ∧ illtyped       类型健全性缺陷（须为 0，2026-10-30 验收 M6 单列）
-//   拒绝 ∧ 违例 / 泄漏    一致（拒绝有据）；拒绝 ∧ illtyped 同属拒绝有据
+//   拒绝 ∧ 违例 / 泄漏    一致（拒绝有据）；拒绝 ∧ illtyped 单列（类型层有据，
+//                          不计入内存规则的拒绝有据数与误拒率分母，第四轮验收 m-4-1）
 //   拒绝 ∧ 无违例         疑似误拒（一次执行只覆盖一条路径）
 // 单元的执行结论（unitOutcome）：任一运行违例或泄漏为“有违例”；任一运行 illtyped 为
 // “illtyped”；否则每个函数与测试都至少有一次运行为 pass 才算“干净”；其余（不可执行、
@@ -64,6 +65,7 @@ function main(argv: readonly string[]): number {
     typeSoundness: [] as Result[],
     knownGap: [] as Result[],
     rejectedBad: 0,
+    rejectedIlltyped: 0,
     rejectedUnverified: [] as Result[],
     suspectedFalseReject: [] as Result[],
     nonMemoryReject: 0,
@@ -88,7 +90,8 @@ function main(argv: readonly string[]): number {
       else if (u === "unverified") cell.acceptedUnverified.push(r);
       else if (r.unit.knownGap) cell.knownGap.push(r);
       else cell.soundness.push(r);
-    } else if (u === "bad" || u === "illtyped") cell.rejectedBad += 1;
+    } else if (u === "bad") cell.rejectedBad += 1;
+    else if (u === "illtyped") cell.rejectedIlltyped += 1;
     else if (!r.codes.some((c) => MEMORY_CODES.has(c.slice(0, 5)))) cell.nonMemoryReject += 1;
     else if (u === "unverified") cell.rejectedUnverified.push(r);
     else cell.suspectedFalseReject.push(r);
@@ -136,7 +139,7 @@ function main(argv: readonly string[]): number {
   );
   console.log(
     `差分：接受且干净 ${cell.acceptedClean}；接受但未验证 ${cell.acceptedUnverified.length}；健全性缺陷 ${cell.soundness.length}（内存）/ ${cell.typeSoundness.length}（类型）；已知缺口 ${cell.knownGap.length}；` +
-      `拒绝且违例 ${cell.rejectedBad}；疑似误拒 ${cell.suspectedFalseReject.length}（内存规则）；内存规则拒绝但未验证 ${cell.rejectedUnverified.length}；非内存规则拒绝 ${cell.nonMemoryReject}（不参与差分）。`,
+      `拒绝且违例 ${cell.rejectedBad}；拒绝且 illtyped ${cell.rejectedIlltyped}（类型层，单列）；疑似误拒 ${cell.suspectedFalseReject.length}（内存规则）；内存规则拒绝但未验证 ${cell.rejectedUnverified.length}；非内存规则拒绝 ${cell.nonMemoryReject}（不参与差分）。`,
   );
   return cell.soundness.length > 0 || cell.typeSoundness.length > 0 ? 1 : 0;
 }

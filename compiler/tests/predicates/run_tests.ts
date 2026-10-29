@@ -1,0 +1,400 @@
+// ============================================================================
+// K-2 谓词封闭表单元测试（S1.2 验收物）：
+// node tests/predicates/run_tests.ts
+//
+// 对 [core/00 §11 A12 受限宿主表] 与 [next/01 §4.3 封闭表]、
+// [next/02 §5.1 Send/Sync 判定表]、next/04 §6.2、next/05 §5.3 逐行出正反例：
+//   - 六个类型良构谓词 IsView / TreeOnly / DomainBound / ArenaStorable /
+//     MayContainStrongGc / NeedsDrop 的基例与结构归纳；
+//   - Send / Sync 判定表 17 行逐行正反；
+//   - §4.3 五个擦除载体行（heap dyn / heap fn / gc dyn / gc fn / 冷 Fiber）
+//     在全部谓词上的封闭答案（含 D/P/V/R/F 各策略的类型层结论）；
+//   - 泛型形参抽象判定（裸形参默认保守 vs T: TrivialCopy / SharedValue /
+//     Send / Sync 约束放行）；
+//   - 具名声明实例化（泛型实参代换、自定义 drop、具名错误恒 Send）。
+// 依赖谓词的诊断码（E0213 / E0327 / E0335 等）不在本片翻转，随宿主卷落地。
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { lex } from "../../src/frontend/lexer.ts";
+import { parseTokens } from "../../src/frontend/rd_parser.ts";
+import type { EnumDecl, ErrorDecl, FnDecl, StructDecl, TypeExpr, TypeName } from "../../src/frontend/surface_ast.ts";
+import { baseIndex, predicate, withTypeParams, type PredIndex, type PredName } from "../../src/verify/predicates.ts";
+
+let passed = 0;
+function test(name: string, fn: () => void): void {
+  fn();
+  passed += 1;
+  console.log(`ok ${passed} - ${name}`);
+}
+
+// ---------------- 夹具：声明索引 ----------------
+
+const FIXTURE_SRC = `
+pub struct Vec3 { x: f64, y: f64, z: f64 }
+pub struct Link { name: str }
+pub struct Node { next: heap Node }
+pub struct Box<T> { v: T }
+pub struct Pair<A, B> { a: A, b: B }
+pub struct Holder { n: i64, link: Link }
+pub struct GcCell { ptr: gc Vec3 }
+pub struct WithDrop { fd: i64 }
+pub enum Opt<T> { some(T), none }
+pub enum Shape { Pt(Vec3), Seg(i64, i64) }
+pub enum Viewy { Text(str), Num(i64) }
+pub error E1 { Timeout(i64), Denied(i32) }
+pub error E2 { Inner { parent: AnyError, note: i64 } }
+impl WithDrop { fn drop(own self) { } }
+impl Node { fn release(self) { } }
+`;
+
+function buildFixture(): { ix: PredIndex; parseType: (src: string) => TypeExpr } {
+  const res = parseTokens(lex(FIXTURE_SRC, "fixture.jn").tokens, "fixture.jn");
+  assert.equal(res.diagnostics.length, 0, res.diagnostics.map((e) => e.message).join(";"));
+  const structs = new Map<string, StructDecl>();
+  const enums = new Map<string, EnumDecl | ErrorDecl>();
+  const methods = new Map<string, FnDecl>();
+  for (const d of res.file.items) {
+    if (d.kind === "StructDecl") structs.set(d.name, d);
+    else if (d.kind === "EnumDecl" || d.kind === "ErrorDecl") enums.set(d.name, d);
+    else if (d.kind === "ImplDecl") {
+      const owner = d.target.path.join(".");
+      for (const m of d.members) if (m.kind === "FnDecl") methods.set(`${owner}.${m.name}`, m);
+    }
+  }
+  // 走真实适配器：drop 判定与 desugar 同口径（own self 才是钩子；
+  // `fn release(self)` 不是钩子，Node 仍按字段归纳 → needsDrop(heap Node)=yes）
+  const ix = baseIndex({ structs, enums, methods });
+  const parseType = (src: string): TypeExpr => {
+    // `T ! E` 仅在 TypeArg 位合法（S1-5）：包进 `Box<…>` 取实参节点
+    const wrapped = src.includes("!") ? `Box<${src}>` : src;
+    const r = parseTokens(lex(`fn probe(x: ${wrapped}) -> void { }`, "t.jn").tokens, "t.jn");
+    assert.equal(r.diagnostics.length, 0, `${src}: ${r.diagnostics.map((e) => e.message).join(";")}`);
+    const f = r.file.items.find((d) => d.kind === "FnDecl");
+    assert.ok(f !== undefined && f.kind === "FnDecl");
+    const ty = f.params[0].type;
+    assert.ok(ty !== null);
+    if (wrapped === src) return ty;
+    if (ty.kind !== "TypeName") assert.fail(`${src} 包装解析结果非 TypeName`);
+    const args = ty.segArgs[ty.segArgs.length - 1];
+    return args[0] ?? assert.fail(`${src} 无实参`);
+  };
+  return { ix, parseType };
+}
+
+const { ix, parseType } = buildFixture();
+
+/** 便捷断言：谓词 P 对源码类型 `src` 的答案 */
+function P(pred: PredName, src: string): ReturnType<typeof predicate> {
+  return predicate(ix, pred, parseType(src));
+}
+function expect(pred: PredName, src: string, want: ReturnType<typeof predicate>): void {
+  assert.equal(P(pred, src), want, `${pred}(${src}) = ${P(pred, src)}，期望 ${want}`);
+}
+
+const SPAN = { file: "t.jn", startLine: 0, startCol: 0, endLine: 0, endCol: 0 };
+/** 带形参约束的索引变体——走真实 `withTypeParams`（TypeParam.bounds: TypeName[]） */
+function ixWith(params: Record<string, string[]>): PredIndex {
+  const tps = Object.entries(params).map(([name, bounds]) => ({
+    kind: "TypeParam" as const, name, span: SPAN,
+    bounds: bounds.length === 0 ? null
+      : bounds.map((b): TypeName => ({ kind: "TypeName", path: [b], segArgs: [[]], span: SPAN })),
+  }));
+  return withTypeParams(ix, tps);
+}
+function expectIn(ix2: PredIndex, pred: PredName, src: string, want: ReturnType<typeof predicate>): void {
+  assert.equal(predicate(ix2, pred, parseType(src)), want, `${pred}(${src}) = ${predicate(ix2, pred, parseType(src))}，期望 ${want}`);
+}
+
+// ---------------- §4.3 封闭表：五个载体 × 八谓词 ----------------
+
+const CARRIERS: Record<string, Record<PredName, ReturnType<typeof predicate>>> = {
+  "heap dyn Drawable": {
+    isView: "no", treeOnly: "no", domainBound: "yes", arenaStorable: "no",
+    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no",
+  },
+  "heap fn() -> void": {
+    isView: "no", treeOnly: "no", domainBound: "yes", arenaStorable: "no",
+    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no",
+  },
+  "gc dyn Drawable": {
+    isView: "no", treeOnly: "no", domainBound: "yes", arenaStorable: "no",
+    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no",
+  },
+  "gc fn() -> void": {
+    isView: "no", treeOnly: "no", domainBound: "yes", arenaStorable: "no",
+    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no",
+  },
+  "Fiber<i64 ! E1>": {
+    isView: "yes", treeOnly: "yes", domainBound: "yes", arenaStorable: "no",
+    mayContainStrongGc: "no", needsDrop: "yes", send: "no", sync: "no",
+  },
+};
+
+test("§4.3 封闭表：五载体全谓词行", () => {
+  for (const [ty, row] of Object.entries(CARRIERS)) {
+    for (const [pred, want] of Object.entries(row)) {
+      expect(pred as PredName, ty, want as ReturnType<typeof predicate>);
+    }
+  }
+});
+
+// ---------------- IsView ----------------
+
+test("IsView 基例与归纳（core/03 §1.1）", () => {
+  expect("isView", "str", "yes");
+  expect("isView", "[]i64", "yes");
+  expect("isView", "fn(i64) -> void", "yes");
+  expect("isView", "dyn Drawable", "yes");
+  expect("isView", "i64", "no");
+  expect("isView", "literal", "no");
+  expect("isView", "String", "no");
+  expect("isView", "heap Vec3", "no");
+  expect("isView", "Vec<str>", "yes"); // 元素为视图的白盒容器
+  expect("isView", "(i64, str)", "yes");
+  expect("isView", "str?", "yes");
+  expect("isView", "Link", "yes"); // str 字段传染
+  expect("isView", "Holder", "yes");
+  expect("isView", "Vec3", "no");
+  expect("isView", "Viewy", "yes"); // 枚举载荷传染
+  expect("isView", "Opt<str>", "yes");
+  expect("isView", "Opt<i64>", "no");
+  expect("isView", "Box<str>", "yes"); // 实例化代换
+  expect("isView", "Box<i64>", "no");
+  expect("isView", "i64 ! E1", "no");
+  expect("isView", "str ! E1", "yes");
+  expect("isView", "str !", "yes"); // 裸 `!` = AnyError，参与结果归纳
+  // 封闭族之外的不透明内建名义型不是视图（§1.1 族外延不出结论为正）
+  expect("isView", "BumpArena", "no");
+  expect("isView", "Sender<str>", "no"); // 端点是句柄，str 载荷经通道缓冲流动
+  expect("isView", "FiberLocal<str>", "no"); // 槽内值不属槽成员
+  expect("isView", "AsyncMutexGuard<Vec3>", "no"); // 临界区借用值，逃逸另有 E0709
+  expect("isView", "OsMutex<str>", "no");
+});
+
+// ---------------- TreeOnly ----------------
+
+test("TreeOnly 基例与归纳（next/05 §5.3）", () => {
+  expect("treeOnly", "borrow Vec3", "yes");
+  expect("treeOnly", "borrow(mut) Vec3", "yes");
+  expect("treeOnly", "Fiber<i64>", "yes");
+  expect("treeOnly", "i64", "no");
+  expect("treeOnly", "str", "no");
+  expect("treeOnly", "heap borrow Vec3", "yes"); // 带实参类型按实参归纳
+  expect("treeOnly", "Vec<borrow Vec3>", "yes");
+  expect("treeOnly", "Box<borrow i64>", "yes");
+  expect("treeOnly", "(i64, borrow Vec3)", "yes");
+  expect("treeOnly", "Opt<borrow i64>", "yes");
+  expect("treeOnly", "i64 ! E1", "no");
+  expect("treeOnly", "heap dyn Drawable", "no"); // §4.3 R
+  expect("treeOnly", "gc fn() -> void", "no"); // §4.3 R
+});
+
+// ---------------- DomainBound ----------------
+
+test("DomainBound 基例与归纳（next/02 §5.1 定义）", () => {
+  for (const t of ["gc Vec3", "gc? Vec3", "gc(weak) Vec3", "handle Vec3", "borrow Vec3", "borrow(mut) Vec3",
+    "arena Vec3", "arena('a) Vec3", "arena(mut) Vec3", "arena(mut, 'a) Vec3", "arena str", "arena('a) str",
+    "BumpArena", "BumpArena<'a>", "LocalSender<i64>", "LocalReceiver<i64>"]) {
+    expect("domainBound", t, "yes");
+  }
+  expect("domainBound", "GcCell", "yes"); // struct 按成员归纳
+  expect("domainBound", "heap gc Vec3", "yes");
+  expect("domainBound", "heap dyn Drawable", "yes"); // D：保守真
+  expect("domainBound", "Fiber<i64>", "yes"); // D：保守真
+  expect("domainBound", "i64", "no");
+  expect("domainBound", "String", "no");
+  expect("domainBound", "str", "no");
+  expect("domainBound", "shared i64", "no"); // 跨域通道不绑定域
+  expect("domainBound", "shared(mutex) i64", "no");
+  expect("domainBound", "raw Vec3", "no");
+  expect("domainBound", "Vec<gc Vec3>", "yes");
+  expect("domainBound", "Box<i64>", "no");
+});
+
+// ---------------- ArenaStorable ----------------
+
+test("ArenaStorable 基例与归纳（next/04 §6.2）", () => {
+  for (const t of ["i64", "bool", "char", "f64", "literal", "arena Vec3", "arena str", "arena('a) Vec3",
+    "handle Vec3", "gc(weak) Vec3"]) {
+    expect("arenaStorable", t, "yes");
+  }
+  expect("arenaStorable", "Vec3", "yes"); // 纯标量 struct
+  expect("arenaStorable", "(i64, bool)", "yes");
+  expect("arenaStorable", "[4]i64", "yes");
+  expect("arenaStorable", "i64?", "yes");
+  expect("arenaStorable", "Vec<i64>", "yes"); // 冻结形态
+  expect("arenaStorable", "Vec<str>", "no");
+  expect("arenaStorable", "Opt<i64>", "yes");
+  expect("arenaStorable", "E1", "yes"); // 平凡错误载荷
+  for (const t of ["str", "[]i64", "String", "heap Vec3", "borrow Vec3", "shared i64", "gc Vec3",
+    "raw Vec3", "BumpArena", "Fiber<i64>", "WithDrop", "dyn Drawable"]) {
+    expect("arenaStorable", t, "no");
+  }
+  expect("arenaStorable", "Link", "no"); // 视图字段非基例
+  expect("arenaStorable", "GcCell", "no");
+  // E0304 禁用形态不出 yes（gc(weak) dyn / arena dyn / arena fn）
+  expect("arenaStorable", "gc(weak) dyn Drawable", "no");
+  expect("arenaStorable", "arena dyn Drawable", "no");
+  expect("arenaStorable", "arena fn() -> void", "no");
+});
+
+// ---------------- MayContainStrongGc ----------------
+
+test("MayContainStrongGc（GcTrace）基例与归纳", () => {
+  expect("mayContainStrongGc", "gc Vec3", "yes");
+  expect("mayContainStrongGc", "gc? Vec3", "yes");
+  expect("mayContainStrongGc", "gc dyn Drawable", "yes"); // F
+  expect("mayContainStrongGc", "gc fn() -> void", "yes"); // F
+  expect("mayContainStrongGc", "gc(weak) Vec3", "no"); // 弱边不持强
+  expect("mayContainStrongGc", "heap gc Vec3", "yes");
+  expect("mayContainStrongGc", "heap dyn Drawable", "yes"); // D
+  expect("mayContainStrongGc", "heap fn() -> void", "yes"); // D
+  expect("mayContainStrongGc", "Vec<gc Vec3>", "yes");
+  expect("mayContainStrongGc", "GcCell", "yes");
+  expect("mayContainStrongGc", "Box<gc i64>", "yes");
+  expect("mayContainStrongGc", "Fiber<i64>", "no"); // F
+  for (const t of ["i64", "str", "String", "arena Vec3", "handle Vec3", "borrow Vec3", "raw Vec3", "Vec3", "Opt<i64>"]) {
+    expect("mayContainStrongGc", t, "no");
+  }
+});
+
+// ---------------- NeedsDrop ----------------
+
+test("NeedsDrop 基例与归纳（next/01 §4.1）", () => {
+  for (const t of ["heap Vec3", "gc Vec3", "gc(weak) Vec3", "shared i64", "borrow Vec3", "String", "AnyError",
+    "Vec<i64>", "Fiber<i64>", "FiberScope", "BumpArena", "WithDrop", "fn() -> void", "heap dyn Drawable"]) {
+    expect("needsDrop", t, "yes");
+  }
+  for (const t of ["i64", "bool", "str", "literal", "[]i64", "dyn Drawable", "arena Vec3", "handle Vec3",
+    "raw Vec3", "Vec3", "E1", "(i64, bool)", "i64?"]) {
+    expect("needsDrop", t, "no");
+  }
+  expect("needsDrop", "Box<String>", "yes");
+  expect("needsDrop", "Box<i64>", "no");
+  expect("needsDrop", "E2", "yes"); // parent 链节点
+  expect("needsDrop", "i64 !", "yes"); // 裸 `!` 携带 AnyError 链
+  expect("needsDrop", "i64 ! AnyError", "yes");
+});
+
+// ---------------- Send / Sync 判定表逐行 ----------------
+
+test("Send/Sync 第 1–4 行：标量、视图、域绑定、raw", () => {
+  for (const t of ["i64", "bool", "char", "literal", "String"]) {
+    expect("send", t, "yes"); expect("sync", t, "yes");
+  }
+  for (const t of ["str", "[]i64", "fn() -> void", "dyn Drawable", "Link"]) {
+    expect("send", t, "no"); expect("sync", t, "no"); // 视图
+  }
+  for (const t of ["gc Vec3", "handle Vec3", "borrow Vec3", "arena Vec3", "BumpArena"]) {
+    expect("send", t, "no"); expect("sync", t, "no"); // 域绑定
+  }
+  expect("send", "raw Vec3", "no"); expect("sync", "raw Vec3", "no");
+});
+
+test("Send/Sync 第 5–8 行：heap、聚合、shared、白盒", () => {
+  expect("send", "heap i64", "yes");
+  expect("send", "heap gc Vec3", "no"); // heap U ⇔ Send(U)
+  expect("sync", "heap Vec3", "yes");
+  expect("send", "Vec3", "yes"); expect("sync", "Vec3", "yes"); // 第 6 行聚合
+  expect("send", "GcCell", "no");
+  expect("send", "Opt<i64>", "yes"); expect("send", "Opt<gc Vec3>", "no");
+  expect("send", "i64 ! E1", "yes");
+  expect("send", "shared i64", "yes"); // 裸 shared = readonly：Send∧Sync
+  expect("send", "shared String", "yes");
+  expect("send", "shared(readonly) str", "no");
+  expect("send", "shared(mutex) String", "yes"); // mutex 只要 Send(U)
+  expect("send", "shared(mutex) str", "no");
+  expect("send", "shared(rwlock) Vec3", "yes");
+  expect("send", "shared(atomic) i64", "yes"); expect("sync", "shared(atomic) i64", "yes");
+  expect("send", "shared(mutex, weak) i64", "yes");
+  expect("send", "Vec<i64>", "yes"); expect("send", "Vec<gc Vec3>", "no"); // 第 8 行白盒
+  expect("send", "HashMap<String, gc Vec3>", "no");
+  expect("sync", "Vec<i64>", "yes"); expect("sync", "Vec<str>", "no");
+});
+
+test("Send/Sync 第 9–16‴ 行：擦除、Fiber、错误、端点、锁", () => {
+  expect("send", "heap fn() -> void", "no"); // 第 9 行 P
+  expect("send", "heap dyn Drawable", "no");
+  expect("send", "Fiber<i64>", "no"); // 第 10 行：豁免只在构造点
+  expect("send", "AnyError", "yes"); expect("sync", "AnyError", "yes"); // 第 11 行
+  expect("send", "i64 !", "yes"); // `!` 结果合取：i64∧AnyError 均 Send
+  expect("send", "E1", "yes"); expect("sync", "E1", "yes"); // 具名错误恒 Send、载荷平凡
+  expect("send", "FiberScope", "no"); // 第 13 行
+  expect("send", "Sender<i64>", "yes"); expect("sync", "Sender<i64>", "no"); // 第 14 行独占端点
+  expect("send", "CompletionFuture<i64, E1>", "yes");
+  expect("send", "CompletionFuture<gc Vec3, E1>", "no");
+  expect("send", "LocalSender<i64>", "no"); expect("send", "LocalReceiver<i64>", "no"); // 第 14′ 行
+  expect("send", "SyncContext", "yes"); expect("sync", "WorkPool", "yes"); // 第 15 行
+  expect("send", "Atomic<i64>", "yes"); expect("sync", "WaitGroup", "yes"); // 第 16 行
+  expect("send", "AsyncMutex<String>", "yes"); expect("send", "AsyncMutex<gc Vec3>", "no"); // 16′
+  expect("sync", "OsMutex<String>", "yes");
+  expect("send", "OsRwLock<str>", "no"); // 16″ 要 Send∧Sync
+  expect("send", "OsRwLock<Vec3>", "yes");
+  expect("send", "AsyncMutexGuard<Vec3>", "no"); expect("sync", "OsRwLockReadGuard<Vec3>", "no"); // 16‴
+});
+
+// ---------------- 泛型形参抽象判定（next/01 §4.1 K1） ----------------
+
+test("泛型形参：裸形参保守默认", () => {
+  const bare = ixWith({ T: [] });
+  expectIn(bare, "isView", "T", "deferred");
+  expectIn(bare, "treeOnly", "T", "deferred");
+  expectIn(bare, "domainBound", "T", "deferred");
+  expectIn(bare, "arenaStorable", "T", "deferred");
+  expectIn(bare, "mayContainStrongGc", "T", "deferred");
+  expectIn(bare, "needsDrop", "T", "yes"); // K1：UniqueMove∧NeedsDrop
+  expectIn(bare, "send", "T", "no"); // §5.1 第 12 行
+  expectIn(bare, "sync", "T", "no");
+  // 推迟传播：Box<T> 内 T 未定 → 良构谓词 deferred，Send 依第 8 行归 T
+  expectIn(bare, "isView", "Box<T>", "deferred");
+  expectIn(bare, "send", "Box<T>", "no");
+});
+
+test("泛型形参：内建特征约束放行", () => {
+  const tc = ixWith({ T: ["TrivialCopy"] });
+  expectIn(tc, "needsDrop", "T", "no");
+  expectIn(tc, "treeOnly", "T", "no");
+  expectIn(tc, "mayContainStrongGc", "T", "no");
+  expectIn(tc, "isView", "T", "deferred"); // str 仍满足 TrivialCopy
+  expectIn(tc, "send", "T", "no");
+  const sv = ixWith({ T: ["SharedValue"] });
+  expectIn(sv, "needsDrop", "T", "yes");
+  expectIn(sv, "isView", "T", "no");
+  expectIn(sv, "arenaStorable", "T", "no");
+  expectIn(sv, "mayContainStrongGc", "T", "deferred"); // gc 仍可能
+  const se = ixWith({ T: ["Send"] });
+  expectIn(se, "send", "T", "yes");
+  expectIn(se, "sync", "T", "no");
+  expectIn(se, "isView", "T", "no");
+  expectIn(se, "treeOnly", "T", "no");
+  expectIn(se, "domainBound", "T", "no");
+  expectIn(se, "mayContainStrongGc", "T", "no");
+  const sy = ixWith({ T: ["Sync"], U: ["Send", "Sync", "TrivialCopy"] });
+  expectIn(sy, "sync", "T", "yes");
+  expectIn(sy, "send", "U", "yes");
+  expectIn(sy, "sync", "U", "yes");
+  expectIn(sy, "needsDrop", "U", "no");
+});
+
+// ---------------- 实例化与具名声明 ----------------
+
+test("具名声明：实例化代换、自定义 drop、递归 DEF", () => {
+  expect("needsDrop", "Pair<String, i64>", "yes");
+  expect("needsDrop", "Pair<i64, bool>", "no");
+  expect("send", "Box<gc Vec3>", "no");
+  expect("send", "Box<i64>", "yes");
+  expect("isView", "Node", "no"); // heap 引用不透视视图，递归在 TypeRef 终止（非 CYCLIC）
+  expect("send", "Node", "deferred");
+  expect("needsDrop", "Node", "yes"); // heap 字段
+  expect("arenaStorable", "Node", "no");
+  expect("treeOnly", "Box<borrow i64>", "yes");
+});
+
+test("未知名按 Q4 不出结论", () => {
+  expect("send", "Undeclared", "deferred");
+  expect("isView", "Undeclared", "deferred");
+  expect("needsDrop", "Undeclared", "deferred");
+});
+
+console.log(`\n${passed} 个测试全部通过`);

@@ -295,7 +295,8 @@ function main(argv: readonly string[]): number {
 
   const stat = {
     mutants: 0, skipped: 0, accepted: 0, acceptedClean: 0, acceptedUnverified: 0,
-    rejected: 0, rejectedBad: 0, memRejected: 0, memRejectedClean: 0, memRejectedUnverified: 0, nonMemReject: 0,
+    rejected: 0, rejectedBad: 0, rejectedIlltyped: 0,
+    memRejected: 0, memRejectedClean: 0, memRejectedUnverified: 0, nonMemReject: 0,
   };
   const defects: { desc: string; unit: string; detail: string; src: string }[] = [];
   /** 类型健全性缺陷（接受 ∧ illtyped），与内存缺陷同规格对待：最小化并逐例归因（验收 M6） */
@@ -346,6 +347,7 @@ function main(argv: readonly string[]): number {
     } else {
       stat.rejected += 1;
       if (ev.bad !== null) stat.rejectedBad += 1;
+      else if (ev.ill !== null) stat.rejectedIlltyped += 1; // 类型层有据，单列不进内存违例数（验收 m-4-1）
       else if (ev.memoryReject && ev.unverified) stat.memRejectedUnverified += 1;
       else if (ev.memoryReject) {
         stat.memRejectedClean += 1;
@@ -394,7 +396,7 @@ function main(argv: readonly string[]): number {
   console.log(`种子 ${seeds.length}；变异体 ${stat.mutants}（跳过 ${stat.skipped}；算子：${ops}）；参考执行累计 ${totalSteps} 步。`);
   console.log(
     `差分：接受 ${stat.accepted}（干净 ${stat.acceptedClean}，未验证 ${stat.acceptedUnverified}，健全性缺陷 ${defects.length}（内存）/ ${typeDefects.length}（类型））；` +
-      `拒绝 ${stat.rejected}（违例 ${stat.rejectedBad}，内存规则拒绝且无违例 ${stat.memRejectedClean}，内存规则拒绝但未验证 ${stat.memRejectedUnverified}，非内存规则 ${stat.nonMemReject}）；` +
+      `拒绝 ${stat.rejected}（违例 ${stat.rejectedBad}，illtyped ${stat.rejectedIlltyped}，内存规则拒绝且无违例 ${stat.memRejectedClean}，内存规则拒绝但未验证 ${stat.memRejectedUnverified}，非内存规则 ${stat.nonMemReject}）；` +
       `疑似误拒率 ${rate}%（${stat.memRejectedClean} / ${memVerified}）。`,
   );
   return defects.length > 0 || typeDefects.length > 0 ? 1 : 0;
