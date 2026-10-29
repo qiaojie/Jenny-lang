@@ -62,7 +62,7 @@
 | `E0215` | `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN` | E | vnext | next/03 §8；调用点变体 core/03 §3.7 | 从 `gc T` 托管对象创建视图 |
 | `E0216` | `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` | E | 现行 | core/02 §2.3 | `heap T` 隐式脱壳传给 `: T` 形参 |
 | `E0217` | `E0217_PAYLOAD_NOT_PLAIN` | E | 现行 | core/04 §2.2、§2.3 | 寄存器载荷超过 Tier-1 的 8B，或字段不满足 `TrivialCopy ∧ Send` 且不是可进节点的 `String` / `literal` / `parent`（2026-10-25 扩义并改名；字符串字段进节点见 core/04 §2.2；编译器待补） |
-| `E0218` | `E0218_ERROR_PARENT_CHAIN_VIOLATION` | E | 现行 | core/04 §2.3、§2.4 | 错误变体 `parent` 字段声明违规；错误类型的 `impl` 手写合成方法族（`format`/`declared_message`/`into_parent`/`variant_name`/`error_code`/`to_any_error`，`message` 可覆写除外）（S1-7，2026-10-30） |
+| `E0218` | `E0218_ERROR_PARENT_CHAIN_VIOLATION` | E | 现行 | core/04 §2.3、§2.4 | 错误变体 `parent` 字段声明违规；错误类型的 `impl` 手写合成方法族（`format`/`declared_message`/`into_parent`/`variant_name`/`error_code`/`to_any_error`，`message` 可覆写除外）（S1-7，2026-10-29） |
 | `E0219` | `E0219_DROP_HOOK_CONSUMES_SELF` | E | 现行 | core/02 §3.4 第 5 条 | 析构钩子体内整体消费或整体覆写 `self`（规范已落地，编译器待补） |
 | `E0220` | `E0220_DIRECT_DROP_HOOK_CALL` | E | 现行 | core/02 §3.4 第 4 条 | 直接调用析构钩子 `x.drop()`（规范已落地，编译器待补） |
 | `E0221` | `E0221_DROP_NOTHING_TO_RELEASE` | E | 现行 | core/02 §3.4 第 6 条 | 对 `TrivialCopy` 值或视图写 `drop`（规范已落地，编译器待补） |
@@ -108,7 +108,8 @@
 | `E0334` | `E0334_BRAND_HOST_PARTIAL_DESTRUCTURE` | E | vnext | next/04 §0.1 第 24 条 | 部分解构品牌宿主（只能整体 `own` 移交；2026-10-26 全量推演 C-29） |
 | `E0335` | `E0335_TREE_ONLY_IN_NON_TREE_STORAGE` | E | vnext | next/05 §5.3；next/02 §3、§7.1；next/01 §4.3 | `TreeOnly` 值（guard、冷 `Fiber` 及含它们的类型）进入非树宿主（core/00 A12 受限宿主表：句柄载荷、`gc` 对象、`shared` 载荷、`@tls static`、`LocalChannel`、完成信源对），或被擦除为 `heap dyn` / `gc dyn` / `heap fn` / `gc fn`；`@safe` 不豁免（M-K4-03、M-K5-03；2026-10-28 B6c 改名，原名入 §3 退役名） |
 | `E0336` | `E0336_MISSING_EXPLICIT_RETURN` | E | 现行 | next/00 §2.2 | 非 `void` 具名函数与多行闭包存在未显式 `return expr` 的控制流出口（R6-F1；2026-10-30 S1.1） |
-| `E0337` | `E0337_NON_EXHAUSTIVE_MATCH` | E | 现行 | next/00 §5.2 | `match` 缺分支未穷尽：枚举缺变体、可空/结果只覆一侧、bool 缺值、不可枚举类型无 `_` 通配（S1-4，2026-10-30，自 E0319 拆出） |
+| `E0337` | `E0337_NON_EXHAUSTIVE_MATCH` | E | 现行 | next/00 §5.2 | `match` 缺分支未穷尽：枚举缺变体、可空/结果只覆一侧、bool 缺值、不可枚举类型无 `_` 通配或不可反驳绑定；守卫臂不计入穷尽（S1-4，2026-10-29，自 E0319 拆出） |
+| `E0338` | `E0338_GUARD_ELSE_NOT_DIVERGING` | E | 现行 | next/00 §2.2、附录 A `GuardStmt` | `guard … else {…}` 的 `else` 块按 S1-6 语法级终止性判定不发散（必须 `return`/`raise`/`break`/`continue`/`never` 调用等终止）（2026-10-30 补充裁定 S1-6 第 2 条） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
@@ -190,8 +191,8 @@
 | `STACK_ALLOC_BAD_LENGTH` | 可恢复 | vnext | next/07 §2 第 4 条 | `new stack` 的 `n < 0` 或超过单次分配上限（2026-10-26） |
 | `FAULT_DURING_TEARDOWN` | 致命 | vnext | core/04 §7.6、next/02 §11.3 | 拆除过程中发生原本属于可恢复级的故障（如析构中整数溢出），诊断记录原故障名；自身为致命级的故障照报原名，轻微级仍只记录（2026-10-26；全量推演 C-45） |
 | `DOMAIN_SEALED_ACCESS` | 致命 | vnext | next/03 §12 | 域结束中访问已析构（逐项封闭）或封闭入口后的 `@tls static` / `FiberLocal`，或域结束第 2 步开始后首次懒初始化 `@tls static`（2026-10-26 GC-20；同日全量推演 C-14 / C-25 扩到逐项封闭） |
-| `MATCH_NO_ARM_HIT` | 可恢复 | 现行 | next/00 §5.2 | `match` 运行期无任何分支命中：守卫臂模式穷尽但条件全假，或绕过 E0337 静态检查的未穷尽匹配落到运行期（S1-4，2026-10-30） |
-| `GUARD_ELSE_NOT_DIVERGING` | 可恢复 | 现行 | next/00 §2.1 | `guard` 的 `else` 块运行期落出未发散（正常应由编译期终止性检查拦截；S1-6，2026-10-30） |
+| `MATCH_NO_ARM_HIT` | — | 退役 | — | 未经裁定登记，2026-10-30 补充裁定第 3 条撤出：`match` 无臂命中属检查器放行后的 ill-typed（`TypeConfusion`）路径，不设独立运行期故障名 |
+| `GUARD_ELSE_NOT_DIVERGING` | — | 退役 | — | 未经裁定登记，2026-10-30 补充裁定第 3 条撤出：`guard else` 不发散由静态码 `E0338` 拦截，运行期残余路径归 ill-typed（`TypeConfusion`）；故障名移入 §3 退役名 |
 
 ## 5. 维护规则
 

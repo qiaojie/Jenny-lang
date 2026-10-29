@@ -263,6 +263,8 @@ flowchart TD
 
 S1.1 通过前须全部关闭。10 项均已有裁定或无需裁定，实施线可全部动手。
 
+> **实施状态（2026-10-30）**：第 1–7、9、10 项已全部落地待第四轮复验——B5 `loopHasBreak` 收整个 `Block` 递归进块尾表达式（语料 E0336-N2/P2）；B6 `bindPattern`/`bindCond` 模式绑定继承定型（语料 E0312-P2）；B7 附录 A `ValStmt`/`VarStmt` 复用 `TypeArg` + `grammar-sync`；条文 4 处补正含日期统一 2026-10-29；M5 `E0338_GUARD_ELSE_NOT_DIVERGING` 登记实现（语料 N1/P1）+ 两故障名退役、兜底改 `TypeConfusion`；M6 `unitOutcome` 增 `illtyped` 级，ref_exec/fuzz 类型缺陷单列门禁 0（实测 0/0）。
+
 | # | 来源 | 内容 | 裁定 |
 | :-: | :--- | :--- | :-: |
 | 1 | 验收 B5 | `E0336` 漏报嵌套在 `if` / `match` 分支内的 `break`：`loopHasBreak` 递归进入非循环子块，内层循环只计带标号指向本循环的 `break`；补反例语料 | — |

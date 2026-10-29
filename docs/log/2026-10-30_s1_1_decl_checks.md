@@ -166,3 +166,21 @@
 - `regress.ts` 24/24：E2 104 码/23 故障名；E15 186 条（D3 9→8，`iter fn` E0336 条目随豁免消解）；E16 228 条 run 135/135、98/98 码覆盖；E23 306 单元（干净 90、未验证 23、非内存拒绝 30、缺陷 0）；E24 种子 1·1000 次缺陷 0（接受 312/196/116、拒绝 434、疑似误拒率 72.2%）。
 - 探针全过：`val r: i32 ! E1 = f(x)` 绑定 + `return r?` 零诊断；guard/if/while/`&&`/`||`/`)` 各字段模式形态零诊断，`if e is E.V { a } else { b }` 回退正确；E0337 正反例按预期；impl `format` → E0218、`message` 覆写放行。
 - §8 S1-1~S1-7 标记已裁定；S1-8（arena `str` 构造头跨卷冲突）维持挂账待裁定。
+
+---
+
+## 第四轮：第三轮验收收口（§8.3 十项全落地，含补充裁定）
+
+第三轮验收（B5/B6/B7、M5/M6 + §8.2 条文差异）与两条补充裁定同批落地：
+
+- **B5 嵌套 `break` 漏报**：`loopHasBreak` 原只扫 `b.stmts`，语句位 `if`/`match` 落在 `b.tail`（块尾表达式）漏检。改收整个 `Block`：`scanExpr` 递归 `IfExpr`/`MatchExpr`/`CatchExpr` 各子块与尾式；嵌套循环只计带标号指向本循环的 `break`（`while true { if c { break } }` 现报 E0336，`outer: while true { while true { break } }` 不计）。连带修 `blockDiverges`：`{ if…else…全 return }` 尾式发散原判不发散（同类漏报）。
+- **B6 `match` 臂绑定误报 E0312**：`checkLit` 对臂守卫/体用外层 env，绑定 `n` 不入作用域。新增 `bindPattern`（绑定继承被匹配值类型：`some→inner`、`ok→ok`、变体字段查声明、推不出一律 `OPAQUE`）与 `bindCond`（`&&` 链上 `is` 测试绑定在 `if/while/guard` 条件成立位可见，`||` 不保证成立不绑）。同批排查：`for` 元素变量（范围端点定型 → 标注 → `elemOf` → `OPAQUE`）、`catch e`（`OPAQUE`）、`val` 解构（`bindPattern`）、`while x is P` 体。探针 `match x { n if n > 0 → … }` 不再误报。
+- **B7 文法真值源**：附录 A `ValStmt`/`VarStmt` 标注位改复用 `TypeArg`（`TypeExpr ("!" ErrorSpec)?`，S1-5 裁定原文）；`grammar-sync` 重生成（E1 零漂移）。
+- **条文补正**：next/00 §5.2 回填 E0337 分域判定（守卫臂不计入、不可反驳绑定收口、有限/非有限域清单）；两卷第 ③ 条补“`guard` 自身不终止后续语句”；B.2 第 7 条“等其余条件位”收窄为裁定原文“`if`/`while` 条件位”并注明其余条件位不在本条裁定范围；各回填处裁定日期统一 2026-10-29（S1-1/2/4/5/6/7），补充裁定日为 2026-10-30。
+- **M5（a）新码 `E0338_GUARD_ELSE_NOT_DIVERGING`**（补充裁定第 2 条）：`GuardStmt` 的 `else` 块复用 S1-6 `blockDiverges` 判定，不发散报 E0338；语料 N1（`{ val y }`/`{ if x<0 {return} }` 单侧终止）/P1（return/raise/全支终止尾式）。（b）故障名撤出（补充裁定第 3 条）：`MATCH_NO_ARM_HIT`/`GUARD_ELSE_NOT_DIVERGING` 在 next/08 转退役；`gen.ts` 两处兜底改抛 `J.TypeConfusion`（被检查器接受的程序到不了这两条路径，落到即 ill-typed）。
+- **M6 差分类型缺陷单列**：`unitOutcome` 增 `"illtyped"` 级（bad > illtyped > clean > unverified）；`ref_exec` 接受∧illtyped 入 `typeSoundness` 格（门禁 0，逐例归因输出），拒绝∧illtyped 归“拒绝有据”；`fuzz` 的 `Eval.ill` 记首个 illtyped，接受∧ill 走同规格最小化入 `typeDefects` 并计入退出码。
+
+## 复测（第四轮）
+
+- `regress.ts` 23/24 → 全绿（E11 计数断言随 E0338 更新 104→105 / 全名 53→54）。E2 105 码 / 15 别名 / 23 故障名含 2 退役；E15 186 条不变；E16 233 条 run 140/140、99/99 码覆盖；E23 314 单元：干净 92、未验证 24、缺陷 0（内存）/ 0（类型）、拒绝且违例 21（含 illtyped 3 条属拒绝有据，E0336-N1/N2 拦截后运行期确认 ill-typed）；E24 种子 1·1000 次：接受 344（干净 232、未验证 112）、拒绝 405（违例 93）、疑似误拒率 67.4%、缺陷 0/0。
+- `tsc --noEmit` 0 错误；`grammar-check` / `diag-check` / `attr-check` 全过。

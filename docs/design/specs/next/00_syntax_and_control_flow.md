@@ -176,15 +176,15 @@
 
 - 参数三态（默认只读借用 / `mut` / `own`）与方法接收者规则（`self` / `mut self` / `own self`，只标意图不标存储域）以 [core/02 §2](../core/02_ownership_and_borrowing.md) 为权威，本卷只给文法（附录 A `Param` / `FnHeader`）；
 - **调用处具名参数** `param: expr`：**裸布尔字面量实参与跳过前方默认参数时必须书写参数名标签**；默认参数在声明处给出，调用处可省略尾部默认参数；
-- 返回类型非 `void` 的具名函数与多行闭包，**所有控制流出口必须显式 `return expr`**（与 §3.2 的块尾值规则不冲突：`return` 约束的是函数体出口，块尾值约束的是值位置分支块）。出口是否"显式 `return`"按语法级终止性判定（S1-6，2026-10-30）：
+- 返回类型非 `void` 的具名函数与多行闭包，**所有控制流出口必须显式 `return expr`**（与 §3.2 的块尾值规则不冲突：`return` 约束的是函数体出口，块尾值约束的是值位置分支块）。出口是否"显式 `return`"按语法级终止性判定（S1-6，2026-10-29）：
   1. **原子终止语句**：`return expr`、`raise expr`、`break`、`continue`、返回 `never` 的调用、handler 块终止的 `?:`/`catch` 语句表达式；
   2. **块终止**：块内含终止语句，或块尾语句本身终止；
-  3. **分支终止**：`if-else` 两分支都终止才终止；穷尽 `match` 全部分支终止才终止（未穷尽的 `match` 必有逃逸出口）；
+  3. **分支终止**：`if-else` 两分支都终止才终止；穷尽 `match` 全部分支终止才终止（未穷尽的 `match` 必有逃逸出口）；`guard` 自身不终止后续语句（`else` 块发散与否只约束 `guard` 本句，见附录 A `GuardStmt` 注记）；
   4. **循环**：`while true { B }` 当 `B` 不含指向本循环的 `break` 时终止（无落出出口）；其余 `while`/`for` 不终止；
   5. **透明块**：`mask`、`uncheck`、`rcheck` 透传内块终止性；
   6. **`iter fn` 豁免**：`iter fn` 自然落出 = 迭代结束，不要求显式 `return`。
 
-- **错误类型作泛型参数**（2026-10-25，[文法缺口提案](../../../plan/archive/grammar_gaps_proposal.md) G6）：类型形参不写 `<T ! E>`，错误类型是普通形参 `<T, E: Error>`；类型实参位置可写错误联合 `Fiber<void ! AnyError>`、`CompletionSender<T ! E>`。**绑定类型注解位**（S1-5，2026-10-30）同样允许 `T ! E`：`val r: i32 ! E1 = f(x)`。错误联合仍只出现在返回位置、类型实参位置与绑定注解位置。
+- **错误类型作泛型参数**（2026-10-25，[文法缺口提案](../../../plan/archive/grammar_gaps_proposal.md) G6）：类型形参不写 `<T ! E>`，错误类型是普通形参 `<T, E: Error>`；类型实参位置可写错误联合 `Fiber<void ! AnyError>`、`CompletionSender<T ! E>`。**绑定类型注解位**（S1-5，2026-10-29）同样允许 `T ! E`：`val r: i32 ! E1 = f(x)`。错误联合仍只出现在返回位置、类型实参位置与绑定注解位置。
 - **不支持表达式位置的类型实参**（G5）：`Vec.new<i64>()`、`Vec<i64>.new()` 都不是合法写法；类型由声明处标注或调用上下文给出（`val v: Vec<i64> = Vec.new()`，规则一本就要求此处标注）。构造头 `Box<i64> { value: 1 }` 属类型位置，不受影响。
 
 > **`effects` 子句删除脚注**：原设计 `FnHeader` 含 `EffectClause = "effects" "[" ... "]"`；按 2026-10-21 effect 推导 + 边界授予裁定（全量编译期推导，检查点收敛到模块 `allow_effects`），函数签名不再携带 `effects [...]`，附录 A `FnHeader` 已删除该产生式，关键字 `effects` 同步移出保留字表（§1.2）。块级/函数级 `mask [...]` 保留（`MaskClause` / `MaskStmt`）。
@@ -301,7 +301,10 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 ### 5.2 `match`：穷尽性与值表达式
 
-- `match` 必须**穷尽**（编译期检查，缺分支报错；`_` 通配收口）；严禁 `if let` 旧语法；
+- `match` 必须**穷尽**（编译期检查 `E0337`，S1-4，2026-10-29；`_` 通配或**不可反驳绑定臂** `n -> …` 收口）；严禁 `if let` 旧语法。**带 `if` 守卫的臂一律不计入穷尽**——穷尽判定只看未加守卫的臂。按被匹配值类型分域判定：
+  - **有限域可枚举**：枚举须覆盖全部变体；`T?` 须 `some(…)` + `null` 两臂；`T ! E` 须 `ok(…)` + `err(…)` 两臂；`bool` 须 `true` + `false` 两臂；结构体为单构造域，未加守卫的同型解构臂即穷尽；
+  - **非有限域或已知不可枚举**（标量整型/浮点/字符、`str`/`String`/`literal`、切片/元组/数组/函数/`dyn`/引用构造器/品牌、内建名义类型）：必须 `_` 或绑定臂收口；
+  - **被匹配值类型在本处不可见**（未解析/导入类型）：按 Q4 免报。
 - `match` 臂形式为 `Pattern [if guard_expr] -> (Expr | Block)`（作为值表达式时各臂类型必须一致）：
 
 ```jenny fragment
@@ -580,13 +583,13 @@ Block           = "{" , { Stmt } , [ Expr ] , "}" ;      (* 尾表达式即块�
 Stmt            = ValStmt | VarStmt | AssignStmt | GuardStmt
                 | ForStmt | WhileStmt | ReturnStmt | RaiseStmt | YieldStmt
                 | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | RcheckStmt | DropStmt | ExprStmt ;
-ValStmt         = "val" , Pattern , [ ":" , TypeExpr ] , "=" , Expr ;
-VarStmt         = "var" , Ident , [ ":" , TypeExpr ] , "=" , Expr ;
+ValStmt         = "val" , Pattern , [ ":" , TypeArg ] , "=" , Expr ;   (* 标注位复用 TypeArg：TypeExpr ("!" ErrorSpec)?，允许 val r: T ! E（2026-10-29 S1-5）；Brand 实参由语义层拒绝 *)
+VarStmt         = "var" , Ident , [ ":" , TypeArg ] , "=" , Expr ;
 AssignStmt      = LValue , AssignOp , Expr ;
 AssignOp        = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
 LValue          = ( "self" | Ident ) , { "." , Ident | "[" , Expr , "]" | PlaceCall } ;   (* self 基部：C1.4 回填，seed_10 实扫 25+ 处 self.x = v *)
 PlaceCall       = "." , Ident , "(" , ")" , "?" ;        (* 2026-10-28 M-K6-01 / M-K8-02：内建位置调用前缀（如 a.get_mut()?.succ = rhs），仅内建白名单，语义见 core/02 §3.5；随 handle / arena 回归，deferred *)
-GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue *)
+GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue；不发散报 E0338（2026-10-30 补充裁定 S1-6 第 2 条） *)
 ForStmt         = [ Label ] , "for" , ForBinding , [ "," , ForBinding ] , "in" , [ "own" ] , Expr , Block ;
 ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;   (* 元素与源的 own 须同时出现或同时省略，双绑定仅末位可带 own：语义层判定 E0211，core/02 §4.5 *)
 WhileStmt       = [ Label ] , "while" , Expr , Block ;
@@ -734,7 +737,7 @@ Brand           = "'" , Ident ;                                       (* Arena �
 4. ~~ASI 规则②的 `<...>` 与小于号词法不可区分~~ **已裁定（2026-10-21）**：规则②删去 `<...>`，泛型跨行靠逗号续行，词法只跟踪 `(`/`[` 深度——§1.4 已修订；
 5. **多行字符串语法**（C1.2 检出）：全规范未定义。候选方向：① 不支持（现状）；② 反引号模板串；③ 三引号串。涉及 Token 经济学实测，随 vNext 推演裁定；
 6. ~~**EBNF 产生式缺口族**~~ **部分裁定（2026-10-25，[文法缺口提案](../../../plan/archive/grammar_gaps_proposal.md)）**：`AttributeList` 已补产生式并由 next/09 登记属性（G4）；表达式位置类型实参裁定为不支持（G5）；`DslRule` 仍无产生式（`@spin dsl` 体按原文捕获），保留待裁定。
-7. **模式/表达式消歧规则的规范追认**（2026-10-25 部分追认：`some` / `ok` / `err` 已降为上下文关键字，见 §1.2，[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) E1；构造表达式在条件位置抑制等其余条目仍待追认）（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；构造表达式在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块；2026-10-25 S4 起覆盖全部构造形态：点分路径记录字面量、类型构造、数组构造、`new … { … }`，需要构造时加括号）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；**`is T {…}` 字段模式与块起始的消歧**（S1-1，2026-10-30 裁定）：`guard` 条件位在 `is TypePath` 后出现的 `{…}` 凡按字段模式语法成立即无条件采纳为字段模式（`else` 已显式分隔分支块）；`if`/`while` 等其余条件位仅当 `{…}` 解析为**非空** `FieldPatternList`、其闭合 `}` 后紧跟 `{`、`&&`、`||` 或 `)`，且整体条件最终仍接分支块 `{` 时才采纳为字段模式，否则 `{` 回退解释为分支块起始；
+7. **模式/表达式消歧规则的规范追认**（2026-10-25 部分追认：`some` / `ok` / `err` 已降为上下文关键字，见 §1.2，[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) E1；构造表达式在条件位置抑制等其余条目仍待追认）（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；构造表达式在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块；2026-10-25 S4 起覆盖全部构造形态：点分路径记录字面量、类型构造、数组构造、`new … { … }`，需要构造时加括号）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；**`is T {…}` 字段模式与块起始的消歧**（S1-1，2026-10-29 裁定）：`guard` 条件位在 `is TypePath` 后出现的 `{…}` 凡按字段模式语法成立即无条件采纳为字段模式（`else` 已显式分隔分支块）；`if`/`while` 条件位仅当 `{…}` 解析为**非空** `FieldPatternList`、其闭合 `}` 后紧跟 `{`、`&&`、`||` 或 `)`，且整体条件最终仍接分支块 `{` 时才采纳为字段模式，否则 `{` 回退解释为分支块起始；其余条件位不在本条裁定范围；
 8. ~~**蓝图测试的"失败即 panic 解包"惯用法载体**~~ **已裁定（2026-10-25，G8）**：不提供后缀 `!`；蓝图测试用 `表达式 => 期望值` / `=> err(E)` 断言（附录 A `BlueprintTest`）。
 9. ~~**枚举变体记录载荷的尾逗号宽容度**~~ **已裁定（2026-10-25，G9）**：结构体成员、枚举 / 错误变体、变体记录载荷统一为逗号或换行分隔、允许尾逗号。
 10. ~~**`static` 声明无产生式**~~ **已裁定（2026-10-25，G3）**：附录 A 补 `StaticDecl`，见 §2.4。
