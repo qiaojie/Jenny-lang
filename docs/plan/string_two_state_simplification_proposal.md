@@ -85,7 +85,7 @@
   - 在 `async fn` 中，局部 `String` 视图（`A7-N1`）、局部定长数组切片、局部结构体/可空值借用绑定（`A7-N2`）跨越 `.await` 与同步函数行为完全一致，不再报错 `E0712`；
   - 用户无需理解 `sub_string` 是否会滞留大母串。
 - **B（编译期形式化安全）**：**结构性化简，安全保证不降**。
-  - P-S 与 P-F 合流后，全语言**可搬移存储集合化为空集 $\varnothing$**——一切存储单元自创建至逻辑死亡期间物理地址恒定；
+  - P-S 与 P-F 合流后，全语言**可搬移存储集合化为空集 $\varnothing$**——一切用户可经地址引用到达的存储单元自创建至逻辑死亡期间物理地址恒定；
   - 退役 `E0712_ADDRESS_REF_ACROSS_SUSPEND`，消除出借帧固定计数 `pin_count`、`fiber.scope` 固定特例与 GC 复合根三步搬移协议；
   - 跨挂起点的地址引用安全由 `A1`、`A3`、`A5`、`A6`、`A9`、`A13 (a′)` 完备覆盖（完整 L0 纸面推演见 §4）。
 - **C（性能目标与代价，遵循 R-D）**：
@@ -130,7 +130,7 @@
    - `Fiber<T ! E>` 句柄是持有该帧指针的 8B `UniqueMove` 值；传递或移动 `Fiber` 句柄只移动 8B 指针，不搬移 `<Fn>_Frame` 本体；
    - 纤程控制块（含内嵌的 `FiberLocal` 槽表）自纤程创建至终止物理地址同样恒定不变。
 2. **打包进帧的活跃变量范围（[`next/02 §1.2` 第 2 条](../design/specs/next/02_concurrency_and_fiber.md)）**：
-   - 凡自身活跃区间跨越 `.await`、或**作为跨 `.await` 的视图 / 借用绑定之 `Origin` 源**的参数与局部变量，以及 `NeedsDrop` 作用域跨越 `.await` 的局部变量，一律分配在 `<Fn>_Frame` 固定槽位中（不放在挂起即弹出的临时 C 调用栈上）；
+   - 凡自身活跃区间跨越 `.await`、或**作为跨 `.await` 的视图 / 借用绑定之 `Origin` 源**的参数、局部变量与**无名临时值**（语句级临时、实参中间值、方法链临时接收者、构造中已求值的字段临时），以及 `NeedsDrop` 作用域跨越 `.await` 的局部变量，一律分配在 `<Fn>_Frame` 固定槽位中（不放在挂起即弹出的临时 C 调用栈上）。例：`use(make_string().as_str(), other().await)` 中临时 `String` 的视图在同一语句内跨越 `.await`，该临时须分配帧槽，生命期到语句结束。此规则与 [`next/03 §3.1`](../design/specs/next/03_gc_and_managed_heap.md) 第 6 条“安全点活跃集公理”同类：后者要求跨分配安全点的无名 `gc` 值登记为根，本条要求跨挂起点的无名值进帧；
    - `new stack [n]T` 分配在 OS 线程 TLS `local_arena` 上（不在 `<Fn>_Frame` 内），并在 `.await` 前回拨水位，仍按 [`next/07 §5.1`](../design/specs/next/07_stack_dynamic_alloc.md) 由 `A6`（`E0203`）禁止跨 `.await` 存活。
 3. **消解与保留的机制清单**：
    - **退役 `E0712_ADDRESS_REF_ACROSS_SUSPEND`**：P-S 与 P-F 合流后，可搬移存储为空集 $\varnothing$，`E0712` 在 [`next/08`](../design/specs/next/08_diagnostics_registry.md) 中标为 `退役`；
@@ -147,7 +147,9 @@
 
 1. **为什么保留 `A7` 编号并改写为恒定陈述**：
    - 将 [`core/00 §11.1 A7`](../design/specs/core/00_memory_model.md) 改写为：
-     > **A7（地址稳定）**：一切存储单元（同步栈帧槽位、异步帧 `<Fn>_Frame` 槽位、原生独占堆块、原生计数堆块与两态 `String` 字符缓冲、Arena 块、托管堆对象、句柄载荷、静态区、`ThreadLocal` 与 `FiberLocal` 槽）自创建至逻辑死亡期间物理内存地址恒定不变。白盒容器（`Vec`、`HashMap` 等）扩容导致的内部缓冲区替换属于对容器根的 `mut` 写入，由 `A3`（独占）与 `A5`（冻结）在编译期（或共享路径下由 `A9` 在运行期）拦截。
+     > **A7（地址稳定）**：用户可经地址引用（视图、借用绑定、编译器为借用保存的地址）到达的一切存储单元——同步栈帧槽位、异步帧 `<Fn>_Frame` 槽位（含跨 `.await` 的无名临时值槽）、原生独占堆块、原生计数堆块与两态 `String` 字符缓冲、Arena 块、托管堆对象、句柄载荷对象、静态区、`ThreadLocal` 与 `FiberLocal` 槽——自创建至逻辑死亡期间物理内存地址恒定不变。白盒容器（`Vec`、`HashMap` 等）扩容导致的内部缓冲区替换属于对容器根的 `mut` 写入，由 `A3`（独占）与 `A5`（冻结）在编译期（或共享路径下由 `A9` 在运行期）拦截。
+     >
+     > **范围限定**：句柄表、Arena 表、弱侧表、`gc` 访问侧表等运行时内建表属语言内建存储，不对用户开放，不在本公理范围内——它们可以扩容搬移（[`next/05 §2.1`](../design/specs/next/05_handle_and_runtime_borrow.md)），语言层与运行时一律经表项下标 `idx` 访问表项，不保存表项地址，因此不产生可悬垂的地址引用。
    - 保留 `A7` 槽位使 `A1`–`A16` 编号体系在全部规范卷与回测清单中保持稳定。
 2. **核对 [`core/00 §11.5`](../design/specs/core/00_memory_model.md) 公理依赖表**：
    - `A7` 行：原依赖为 `A1、目标存储、固定区间`，删除“固定区间”后更新为 `A1、目标存储`；
@@ -155,11 +157,13 @@
 
 ### 4.2 退役 `E0712` 后，“地址引用跨挂起点”由哪些公理承担？
 
+下表只覆盖 §4.1 范围内（用户可经地址引用到达）的存储；运行时内建表按 §4.1 范围限定处理，不产生地址引用。
+
 逐一检验原本可能跨 `.await` 挂起点的所有地址引用（视图 `str` / `[]T` / `dyn Trait` / 栈闭包、模式借用绑定 `is some(x)`、`async mut` 原地借用）：
 
 | 目标存储类别 | 跨 `.await` 时的物理地址稳定性（`A7`） | 跨 `.await` 期间防提前释放（`A1` / `A6` / `A13`） | 跨 `.await` 期间防覆写或扩容重分配（`A3` / `A5` / `A9`） | 承担公理与拦截诊断码 |
 | :--- | :--- | :--- | :--- | :--- |
-| **原可搬移类 ①：异步帧 `<Fn>_Frame` 内联槽位**（局部 `[N]T`、局部 `struct`/`enum`/`T?`、帧内形参） | `<Fn>_Frame` 独立分配，自创建至帧释放地址恒定（§3.2.1）；作为跨 `.await` 引用源的局部一律分配在帧固定槽中（§3.2.2） | 当前正在本帧 `.await` 挂起点内，本帧尚未返回；若被取消，按 `(a′)` 先等子帧终止再按 LIFO 析构本帧局部（`A6`、`A13`）；视图不得逃出本帧返回（`E0203` / `E0207`） | 视图或借用绑定 `Live` 期间，帧内源绑定处于 `Frozen`（或 `MutBorrowed`），禁止跨 `.await` 前后对源做覆写、`mut` 借用、`own` 移交或 `drop`（`E0202` / `E0106`） | **`A1` + `A3` + `A5` + `A6` + `A13`**（`E0106`、`E0202`、`E0203`、`E0207`） |
+| **原可搬移类 ①：异步帧 `<Fn>_Frame` 内联槽位**（含跨 `.await` 的无名临时值槽，§3.2 第 2 条；局部 `[N]T`、局部 `struct`/`enum`/`T?`、帧内形参） | `<Fn>_Frame` 独立分配，自创建至帧释放地址恒定（§3.2.1）；作为跨 `.await` 引用源的局部一律分配在帧固定槽中（§3.2.2） | 当前正在本帧 `.await` 挂起点内，本帧尚未返回；若被取消，按 `(a′)` 先等子帧终止再按 LIFO 析构本帧局部（`A6`、`A13`）；视图不得逃出本帧返回（`E0203` / `E0207`） | 视图或借用绑定 `Live` 期间，帧内源绑定处于 `Frozen`（或 `MutBorrowed`），禁止跨 `.await` 前后对源做覆写、`mut` 借用、`own` 移交或 `drop`（`E0202` / `E0106`） | **`A1` + `A3` + `A5` + `A6` + `A13`**（`E0106`、`E0202`、`E0203`、`E0207`） |
 | **原可搬移类 ②：两态 `String` 底层字符缓冲** | 移除 `0b10` SSO 后，字符只驻留在 `.rodata`（`0b00`）或 RC 堆块（`0b01`），从分配到 `rc == 0` 地址恒定（§3.1） | `v = s.as_str()` 活跃期间，帧内绑定 `s` 被 `A5` 冻结（禁 `drop s`、`own s`、`s = ...`），`s` 持有的那份强引用使 `rc >= 1` 跨 `.await` 必不归零（`A1` + `A5`） | `String` 内容不可变（`core/05 §5` 第 7 行）；对绑定 `s` 的重赋值被 `A5` 拦截（`E0202`） | **`A1` + `A5` + `A6`**（`E0202`、`E0203`） |
 | **原可搬移类 ③：`FiberLocal<T>` 槽** | 纤程控制块自纤程创建至终止地址恒定（§3.2.1） | 访问闭包不是 `async`（内部写 `.await` 报 `E0701`），且返回值禁视图（`E0709`），借用区间在单次同步调用内闭合，根本无法跨越 `.await` | 同键重入由 `A9` + `A15`（`E0714` / `RUNTIME_BORROW_VIOLATION`）拦截 | **`A6` + `A9` + `A15`**（`E0701`、`E0709`、`E0714`） |
 | **动态容器缓冲（`Vec<T>` 等）** | 堆缓冲在不扩容时地址恒定 | 容器绑定 `v` 在帧内被 `A5` 冻结保活 | 任何触发扩容搬移的操作（`v.push`、`v.reserve`）均要求 `mut v`，在视图 `Live` 期被 `A3`/`A5` 拒绝（`E0202`）；经 `gc` 共享路径则由 `A9` `KB` 守卫拦截（`RUNTIME_BORROW_VIOLATION`） | **`A3` + `A5` + `A6`（或 `A9`）**（`E0202` / `RUNTIME_BORROW_VIOLATION`） |
@@ -171,6 +175,7 @@
 
 - **正例 1（`35 号 A7-P2`，由原 `A7-N1` 翻转）**：`async fn` 内局部 `val s: String = String.from_str("short")`，取 `val v: str = s.as_str()` 后跨 `tick().await?` 再读 `v`。两态 `String` 缓冲在 RC 堆上且 `s` 在固定帧槽中被冻结保活，期望零诊断（`expect=-`），运行期无 UAF。
 - **正例 2（`35 号 A7-P3`，由原 `A7-N2` 翻转）**：`async fn` 内局部 `var box: i64? = n`，在 `if box is some(x)` 分支内跨 `tick().await?` 后读借用绑定 `x`。`box` 位于固定地址的 `<Fn>_Frame` 槽位且在分支内受借用冻结，期望零诊断（`expect=-`），运行期无 UAF。
+- **正例 3（新增 `35 号 A7-P4`）**：`async fn` 内 `use(make_string().as_str(), other().await?)`——临时 `String` 的视图在同一语句内跨越 `.await`。临时按 §3.2 第 2 条分配帧槽、生命期到语句结束，期望零诊断（`mode=parse expect=-`），运行期无 UAF。
 - **反例（由 `A5` / `E0202` 与 `A6` / `E0203` 承担，无需 `E0712`）**：
   - 若在 `val v: str = s.as_str()` 活跃并跨 `tick().await?` 期间写 `s = String.from_str("other")` 或 `drop s`，由 `A5` 报 **`E0202_VIEW_SOURCE_MUTATED`**（已有 `E0202` 语料覆盖）；
   - 若对 `val buf = new stack [16]u8 { fill: 0 }` 在 `tick().await?` 后读 `buf[0]`，由 `A6` / `next/07 §5.1` 报 **`E0203_VIEW_OUTLIVES_SOURCE`**。
@@ -189,7 +194,7 @@
 | **L0 视图卷** | [`docs/design/specs/core/03_views_and_origin.md`](../design/specs/core/03_views_and_origin.md) | **§3.2 冻结完备性论证**：删去“SSO 内联地址随移动风险”，只保留“强持有位置保活（防 `rc == 1` 释放）”。 |
 | **L0 存储卡片** | [`docs/design/specs/core/05_storage_classes.md`](../design/specs/core/05_storage_classes.md) | 1. **§3 异步帧卡片**（第 1、3、5、8、10、14、15、17 行）：帧自创建至释放地址固定；删去出借帧固定计数 `pin_count`、`fiber.scope` 固定特例、GC 复合根三步搬移与 `E0712`；**第 14 行明确保留取消协议 `(a′)`（先等被 `.await` 的子帧终止，再析构父帧局部）**；<br>2. **§5 原生堆：计数卡片**（第 2、8、15、16、17 行）：删去 SSO（H2 / `AX-P-4`）、`E0712` 与 `0b11` deferred 挂账；<br>3. **§11 `FiberLocal` 槽卡片**（引言及第 12、14、17 行）：控制块地址自纤程创建至终止固定（跨 worker 迁移的是纤程调度归属，控制块指针地址不变）。 |
 | **L1 标准库卷** | [`docs/design/specs/surface/03_stdlib_surface.md`](../design/specs/surface/03_stdlib_surface.md) | **§4 `sub_string`**：备注去掉“`0b11` deferred”，定型为独立拥有型子串。 |
-| **vNext 并发卷** | [`docs/design/specs/next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) | 1. **§1.2**：明确作为跨 `.await` 视图/借用绑定之 `Origin` 源的局部打包进 `<Fn>_Frame` 固定槽位；<br>2. **§1.3**：改为“帧自创建至释放地址固定”，删去 `E0712` 与出借帧固定计数 `pin_count` 条款；<br>3. **§1.4**：**保留取消协议 `(a′)` 次序**，仅删去固定计数递减；<br>4. **§4**：删去 `fiber.scope` 帧固定特例描述。 |
+| **vNext 并发卷** | [`docs/design/specs/next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) | 1. **§1.2 第 2 条**：打包范围由“参数、局部变量”扩为“参数、局部变量与无名临时值”，并明确作为跨 `.await` 视图 / 借用绑定之 `Origin` 源者同样进帧（本提案 §3.2 第 2 条）；<br>2. **§1.3**：改为“帧自创建至释放地址固定”，删去 `E0712` 与出借帧固定计数 `pin_count` 条款；<br>3. **§1.4**：**保留取消协议 `(a′)` 次序**，仅删去固定计数递减；<br>4. **§4**：删去 `fiber.scope` 帧固定特例描述。 |
 | **vNext 托管堆卷** | [`docs/design/specs/next/03_gc_and_managed_heap.md`](../design/specs/next/03_gc_and_managed_heap.md) | **§3.3 异步帧中的根**：删除第 1 条“搬移时改写 `base`”与第 2 条“复合根三步搬移协议（摘除 → `memcpy` → 重新登记）”，统一为创建时注册、析构时按 LIFO 先析构再摘根。 |
 | **诊断注册表** | [`docs/design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md) | `E0712_ADDRESS_REF_ACROSS_SUSPEND` 状态由 `vnext` 改为 `退役`；运行 `node src/jenny.ts diag-sync`，移除 `compiler/tests/spec_corpus/E0712/`。 |
 
@@ -200,6 +205,7 @@
 | **`A7-N1`**（L551–564） | `mode=parse expect=E0712`（局部 `String` 派生 `str` 跨 `.await`） | **翻转为正例，改编号为 `A7-P2`** | 改函数名 `bad -> good_str_across_await`，围栏改为 `jenny k0 A7-P2 mode=parse expect=-`；说明文字改为：“两态 `String` 底层字符位于堆块/静态池且 `s` 在固定帧槽内受 `A5` 冻结保活，视图 `v` 跨 `.await` 地址稳定。期望零诊断。” |
 | **`A7-N2`**（L566–580） | `mode=parse expect=E0712`（帧内局部 `box: i64?` 的借用绑定 `is some(x)` 跨 `.await`） | **翻转为正例，改编号为 `A7-P3`** | 改函数名 `bad -> good_borrow_bind_across_await`，围栏改为 `jenny k0 A7-P3 mode=parse expect=-`；说明文字改为：“`<Fn>_Frame` 自创建至释放地址固定，`box` 位于帧槽且在分支内冻结，借用绑定 `x` 跨 `.await` 地址稳定。期望零诊断。” |
 | **`A7-P1`**（L582–595） | `mode=parse expect=-`（`async fn mutate(mut v: String)` 内 `v.as_str()` 跨 `.await`） | **保留正例 `expect=-`，改写说明文字** | 说明文字去掉“出借帧在区间内固定”，改为：“`v` 的目标在调用方固定帧内且两态 `String` 字符缓冲地址恒定，视图 `Live` 不超出被调方执行。期望零诊断。” |
+| **`A7-P4`**（新增，置于 `A7-P3` 之后） | — | **新增正例** | 围栏 `jenny k0 A7-P4 mode=parse expect=-`：`async fn` 内 `use(make_string().as_str(), other().await?)`；说明文字：“跨 `.await` 的无名临时值按 next/02 §1.2 第 2 条进帧，临时 `String` 的视图在同一语句内跨挂起点地址稳定。期望零诊断。” |
 | **`A3-N8` / `A3-N9`**（L474–512） | `mode=parse expect=E0106` | **保留反例，微调小节标题** | L474 小节标题从 `### A3 借用状态（async mut 原地借用与出借帧固定）` 改为 `### A3 借用状态（async mut 原地借用）`；L476 依据去掉 R2。 |
 | **`A3-P3`**（L513–530） | `mode=parse expect=-`（H1 S15 冷帧期间调用方在 `other().await` 挂起） | **保留正例 `expect=-`，改写说明与运行级断言** | L530 改为：“H1 S15：冷帧期间 `C` 在 `other().await` 挂起，`C` 帧地址恒定且 `v` 处于 `MutBorrowed` 独占区间；`fut` 消费后区间结束，`v` 恢复可用。期望零诊断；运行级断言：打包到 `fut.await` 完成之间 `v` 保持独占锁定、帧地址不变，之后恢复可用。” |
 | **`A13-P1`**（L863–875） | `mode=parse expect=-`（H1 S7 `caller` 在 `.await fut` 处被取消） | **保留正例 `expect=-` 与 `(a′)`，仅删固定计数表述** | L875 改为：“H1 S7：`caller` 在 `.await fut` 处被取消时，**按 (a′) 先等 `mutate` 终止，再按 LIFO 析构 `v` 一次**。期望静态零诊断；运行级断言取消路径上 `v` 析构 1 次、`mutate` 局部先于 `caller` 局部析构。” |
@@ -209,8 +215,8 @@
 落地本提案时，同步修订 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md) 以下条目：
 1. **§4.4 S3.1**：
    - 静态检查器列：删去第 2 条“`A7` 地址稳定检查（`E0712_ADDRESS_REF_ACROSS_SUSPEND`）”；
-   - `jrt` 列：删去第 2 条“每个挂起点模拟‘未固定帧重分配地址’，未固定帧的地址引用跨挂起点即触发 `STALE_REF`”（改为验证帧槽与两态 `String` 跨挂起点地址保持稳定，`A7-P1`～`A7-P3` 运行无违例）；
-   - 验收语料列：`spec_corpus` 去掉 `E0712`；35 号改为 `A7-P1`、`A7-P2`、`A7-P3`。
+   - `jrt` 列：删去第 2 条“每个挂起点模拟‘未固定帧重分配地址’，未固定帧的地址引用跨挂起点即触发 `STALE_REF`”（改为验证帧槽与两态 `String` 跨挂起点地址保持稳定，`A7-P1`～`A7-P4` 运行无违例）；
+   - 验收语料列：`spec_corpus` 去掉 `E0712`；35 号改为 `A7-P1`、`A7-P2`、`A7-P3`、`A7-P4`。
 2. **§4.4 S3.2**：
    - 切片标题从 `冷 Fiber、FrameBorrows 与 async mut 固定` 改为 `冷 Fiber、FrameBorrows 与 async mut 原地借用`；
    - `jrt` 列：删去第 2 条“出借帧固定计数 `pin_count`”；第 3 条取消协议 `(a′)` 保留“先驱动子帧完成取消展开，再按 LIFO 析构父帧局部”，删去“减 `pin_count`”；第 4 条异步帧根协议删去“`jrt` 在挂起点模拟帧搬移，执行‘摘除 → 搬移 → 重登记’三步协议并断言窗口内无分配安全点”（保留冷纤程创建时登记、取消路径逐字段先析构再摘根、按 `__state` 只追踪当前存活字段及审计四项检验为 0）。
@@ -228,7 +234,7 @@
    - 本提案触及 `core/00 §1–§12`、`core/01 §3.2`、`core/02 §2.6`、`core/03 §3.2`、`core/05 §3 / §5 / §11`、`next/02 §1.2–§1.4 / §4`、`next/03 §3.3`、`next/08`；
    - 反查需回测的公理：**`A3`、`A4`、`A5`、`A6`、`A7`、`A12`、`A13`、`A16`**。
 2. **§3 纸面与可执行用例逐项回测方式**：
-   - **35 号语料（E14）**：`A7-P1`、`A7-P2`（原 `A7-N1`）、`A7-P3`（原 `A7-N2`）、`A3-N8`、`A3-N9`、`A3-P3`、`A3-P4`、`A13-P1` 跑 `k0_axiom_examples.ts` 验证解析与期望一致；
+   - **35 号语料（E14）**：`A7-P1`、`A7-P2`（原 `A7-N1`）、`A7-P3`（原 `A7-N2`）、`A7-P4`（新增）、`A3-N8`、`A3-N9`、`A3-P3`、`A3-P4`、`A13-P1` 跑 `k0_axiom_examples.ts` 验证解析与期望一致；
    - **32 号 §4（`AX-G-1`、`AX-K-4`）**：按原出处推导链重推——`AX-G-1`（帧内非 `String` 局部借用跨挂起点）与 `AX-K-4`（`fiber.scope` 父帧固定）原推导均以“未固定异步帧在挂起点搬移”为前提，帧终身地址固定后两者恒成立，在落地日志中登记推导链重写；
    - **34 号（`34-B1`–`34-B5`、`RV3-1`）**：逐条重推原 `E0712` 与固定区间场景，确认在帧与两态 `String` 地址恒定后无悬垂，并在落地日志中登记；
    - **K5 论证稿 §4（`J3`）与 H1 §5（`H1-S7`、`H1-S13`、`H1-S15`）**：重推确认保留 `A3` 独占区间与 `(a′)` 取消次序后，去掉 `pin_count` 不影响任何安全性结论；
@@ -240,7 +246,7 @@
 落地切片执行 `node compiler/tools/regress.ts` 全套 E1–E24，预期基线变化如下（其余套件数字不变）：
 - **E2（`diag-check`）**：通过；`E0712` 从 `vnext` 转为 `退役`（105 码总表不变，退役静态码数 `+1`）；
 - **E11（`tests/diagnostics/run_tests.ts`）**：同步更新注册表状态计数快照后 14 通过；
-- **E14（`tools/k0_axiom_examples.ts`）**：71 条总数不变（`A7-N1`/`A7-N2` 原地翻转为 `A7-P2`/`A7-P3`，仍为 `mode=parse`，维持 `run 29/29, gap 6, parse 36/36`）；
+- **E14（`tools/k0_axiom_examples.ts`）**：71 → 72 条（`A7-N1`/`A7-N2` 原地翻转为 `A7-P2`/`A7-P3`，仍为 `mode=parse`；新增 `A7-P4`，`mode=parse`）：`run 29/29, gap 6, parse 37/37`；
 - **E16（`tools/spec_corpus.ts --strict`）**：移除已退役的 `compiler/tests/spec_corpus/E0712/`（2 条 `gap` 用例 `E0712-N1`、`E0712-P1`），总条数 `233 -> 231`（`run 140/140, gap 91, known 0`，覆盖 `98 / 98` 现行/vnext 码）；
 - **E23（`tools/ref_exec.ts`）**：总单元数因移除 `E0712` 2 条 `gap` 语料相应减 2（`314 -> 312`），健全性缺陷维持 `0（内存）/ 0（类型）`。
 
