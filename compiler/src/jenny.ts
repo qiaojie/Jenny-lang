@@ -181,7 +181,7 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
     const segInputs = current.segs.map((s) => ({ fenceKind: s.segment.fenceKind, ast: s.ast }));
     for (const seg of current.segs) {
       if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
-      const fileStem = file.replace(/.*\//, "").replace(/\.(jn|jni)$/, "");
+      const fileStem = file.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
       // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
       const segBps = segBlueprints(file, segInputs, seg.ast, localBlueprints);
       for (const s of checkModule(seg.ast, segBps, fileStem)) {

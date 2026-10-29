@@ -128,7 +128,7 @@ export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; as
     });
   }
   for (const f of files) {
-    const fileStem = stemOf(f.name).replace(/.*\//, "");
+    const fileStem = stemOf(f.name).replace(/.*[\\/]/, "");
     const pair = f.name.endsWith(".jn") ? blueprintFiles.get(stemOf(f.name)) : undefined;
     const paired = pair !== undefined && pair.clean && f.clean ? pair.asts : [];
     for (const s of f.segs) {
