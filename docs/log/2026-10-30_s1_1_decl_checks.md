@@ -120,3 +120,27 @@
 - `regress.ts`：复跑见下；
 - E23：301 单元、干净 87、未验证 22、缺陷 0、非内存拒绝 26；
 - E24：种子 1 / 1000 次 → 775 变异体、0 缺陷、疑似误拒率 73.2%。
+
+---
+
+## 第二轮验收修复（2026-10-30，第二轮验收"不通过"：新 B4 + M4 + m5）
+
+### B4：构造导入/未声明类型误报——修复
+
+`decl_check.ts` `checkConstruct`：构造头解析不到声明（`idx.structs`/`variantOf` 均不中）时按 Q4 不透明返回，不再报 `E0315`；`E0315` 只对**已知不可构造头**报出——core/01 §1.2 清单（`str`/`literal`/`String`/`void`/`never`）、全部标量名、内建名义类型（`Vec`/`SlotBuf`/`Result`/`Option`）与声明内枚举/错误名（`NONCONSTRUCTIBLE_HEADS` + `idx.enums`）。`checkLit` 的字段/位置/fill 字面量约束在头未解析或字段未知时一律 `OPAQUE`，消除 E0312 连坐（`Foo {1}`、`str {x:1}` 的字段字面量均不报）。探针：导入 `Point`、未声明 `Foo`、限定名 `geo.shapes.Point` 均零诊断；`str {x:1}` 只报 E0315。
+
+语料转正（E16 220→223）：
+- `E0319-P3`：B1 消歧回归入库——值位置 `val r = if e is State.Done { a } else { b }` 与语句位置 `if e is State.Done { return a } return b`（可执行 `probe()` → 干净）；
+- `E0315-P2`：导入/未声明/限定名三种未解析头 → 期望 `-`（运行级 `unrunnable` 计入未验证——gen 拿不到声明，属正当）；
+- `E0315-N2`：`str { x: 1 }` → 只报 `E0315`。
+
+### M4：B1 回归用例入库——随 E0319-P3 完成。
+
+### m5：D3 定性订正
+
+`next/04` 四条 `E0315`+`E0312`（L175/445/469/500，`new arena(a) AstNode` 等未声明头）与 B4 同根因，修复后自动消去；`next/04` L569 `new arena(a) str { raw }` 属跨卷规范冲突（`str` 作 arena 头 vs core/01 §1.2 不可构造），登记 §8 S1-8；`next/02` 两条 `new shared(…)` `E0312` 是检查器缺口（标注约束未穿存储类头），挂 S3.3；`next/04` `E0311`/`E0106` 为示例自身问题按 F10。spec_audit D3：13→9（E15 基线 191→187）。
+
+## 复测（第二轮）
+
+- E23：304 单元、干净 88（E0319-P3 `probe()` +1）、未验证 23（E0315-P2 运行级 `unrunnable` +1）、非内存拒绝 27（E0315-N2 +1）、健全性缺陷 0；
+- `tsc --noEmit` 0 错误；`regress.ts` 复跑见提交记录。
