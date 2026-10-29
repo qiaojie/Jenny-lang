@@ -155,3 +155,44 @@
 ## 15. 基线（jrt 侧落地后）
 
 `regress.ts` **25/25 全绿**；E16 253 条 run 166/166；E20 31 通过（+6 组：栈/堆 dyn 分发、下转型/try_as、默认方法、环境盒、泛型字典）；E23 337 单元（干净 97、未验证 33、缺陷 0/0、unrunnable 26）；E24 缺陷 0/0、误拒率 66.9%（182/272）。A10-N1/A12-N1 宿主在 M5 存储域，保持 gap；spec_audit D3 稳定 8，无 heap fn 误报。
+
+## 16. jrt 侧验收修复（B1 擦除边视图化 + M1 单求值）
+
+第四轮验收 2 项发现全部修复：
+
+### B1（Blocker）：栈 `dyn` 未按视图溯源——擦除边 Origin 补齐
+
+**缺陷**：`val d: dyn Show = g` 后 `g = x`/`own g`/`drop g`/`use(mut g)` 均零诊断，参考执行 UAF/DOUBLE_DROP；`fn mk() -> dyn { val g; return g }`、`val d: dyn = Good{…}`/`own g`/`mkc()` 也零诊断。根因：`desugar` 已把栈 dyn 落 `name("dyn")`，但 `isView` 不认它，擦除边（`concrete → dyn`）不进 Origin，M2 冻结/逃逸机制完全不生效。
+
+**修复**（`types.ts`/`desugar.ts`/`ownership_checker.ts`）：
+
+- `isView` 认 `name("dyn")`/`name("mutdyn")`；`TypeDyn.mode === "mut"` 解糖为 `name("mutdyn")`（独占借用语义，mut 写在类型里）。
+- `dynEraseOrigin`：非视图源表达式的 Origin = `placeRoot`（`local:x@seq`/`place:p`，`heap` 源亦溯源到堆句柄绑定）；`own` 移出与非位置源（字面量、拥有值调用返回）→ `temp`。
+- `destViewOrigin` 包装：dyn 去向 + 非视图源走擦除边，其余走既有 `viewOriginTracked`。接进绑定、赋值 `d = h`、`return` 三位。
+- `checkReturn`：视图返回（含 `T→dyn` 隐式擦除）跳过拥有值消费路径——`return p`（`String` 借用形参 → `dyn`）原被 E0211 误拦为"借用当拥有值返回"。
+- `mut dyn`：`paramEffMode`（形参有效 mode）+ 绑定 `mutable |= mutdyn` + `placeCanEscape` 视 mutdyn 为调用方位；`val d: mut dyn = g` 要求 `placeMutable(g)`（E0106），`d.bump()` mut-self 分发放行，`use(mut g)`/`own g` 在 d 存活期 E0202。
+- `callApply.mapTok("in")`：dyn 形参的 `in:` 令牌改走擦除边——`use_dyn(g)`（`g` 具体类型）产生 `local:g`/`place:g`/`temp`，impl 路径与 FlowContract 路径同享。
+- `checkViewContainer` `star` 分支豁免 `peelNullable` 后的 `dyn`（`heap dyn`/`heap dyn?` 是拥有型擦除载体非栈视图，`star{closure}` 同理既有）。
+- `implicitStorageDeref`：`heap T` → `mut dyn` 同 dyn 豁免。
+
+**结果**：E0202-N4/N5/N6/N7（写/mut 出借/own/mut dyn）+ E0207-N4…N8（temp 字面量/`own` temp/调用 temp/局部返回/TrivialCopy 形参——`Good` 按值传参是被调方副本，不可作 dyn 源）全部拦截；P 例（双共享借用、mut dyn 自 var、`mut p → mut dyn` 返回、共享形参 → dyn 返回、heap dyn `own` 移交）全过。E23 原「接受∧未验证」的 dyn UAF 面转静态拒绝，缺陷仍 0/0。
+
+**已知简化**：`mut dyn` 冻结只拦写/mut/own/drop（与既有视图冻结模型一致），冻结期对源的只读访问不拦——读不检查冻结位是 M2 冻结模型的既有边界，登记备查。
+
+### M1（Major）：泛型字典注入使实参二次求值
+
+`id(own b)` 生成 `id(rt.dictOf(rt.take(…)), rt.take(…))`——`rt.take` 在 `dictOf` 与调用位各执行一次，第二次报 READ_MOVED（堆壳 DOUBLE_DROP）。修复：字典推导命中的实参先吊 `this.tmp` 临时量，`dictOf` 与调用位共用临时名。E20 增用例：`id(own s)`/`id(own h)` 堆壳各一次 take 通过。
+
+### 验收探针复核
+
+| 形态 | 实测 |
+| :--- | :-: |
+| `val d: dyn = g; g = x / drop g / use(mut g) / own g` | E0202 ×4（drop 先于 E0221 TrivialCopy 拦截） |
+| `fn mk() -> dyn { return local }`、`= own g`、`= Good{…}`、`= mkc()` | E0207 ×4 |
+| `val d: mut dyn = val g`、`use(mut g)` while mut-dyn alive | E0106 / E0202 |
+| `heap dyn = own g`、`mut p → mut dyn`、`p: String → dyn` 返回、`use_dyn(d)` | 放行（`Good` 为 TrivialCopy 按值副本 → E0207 正确拒绝） |
+| `E0302-N1`（`heap dyn Show?`） | 多报的 E0203 消除，只留 E0302 |
+
+### 基线（验收修复后）
+
+`regress.ts` **25/25 全绿**；E16 266 条 run 179/179、覆盖 100/100；E20 32 通过；E23 350 单元（干净 100、未验证 34、缺陷 0/0、unrunnable 27）；E24 接受 298/拒绝 445、缺陷 0/0、误拒率 71.6%（197/275）。
