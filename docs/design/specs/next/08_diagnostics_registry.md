@@ -115,10 +115,11 @@
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
 | `E0505` | `E0505_UNDECLARED_FFI_IMPORT` | E | 预留 | surface/02 附录 B | FFI 白盒桥接，细则随 FFI 专章回归 |
 | `E0506` | `E0506_IMPL_EFFECT_EXCEEDS_TRAIT` | E | vnext | next/01 §1.4 | 实现方法推导效果集超出 trait 方法效果上限 |
-| `E0507` | `E0507_IMPL_PRECONDITION_STRENGTHENED` | E | vnext | next/01 §1.4 | 实现方法 `requires` 严于 trait 声明 |
-| `E0508` | `E0508_IMPL_POSTCONDITION_WEAKENED` | E | vnext | next/01 §1.4 | 实现方法 `ensures` 未蕴含 trait 声明 |
+| `E0507` | `E0507_IMPL_PRECONDITION_STRENGTHENED` | E | 现行 | next/01 §1.4 | 实现方法 `requires` 严于 trait 声明（S1.3 起按规范化文本比较，无蕴含证明器） |
+| `E0508` | `E0508_IMPL_POSTCONDITION_WEAKENED` | E | 现行 | next/01 §1.4 | 实现方法 `ensures` 未蕴含 trait 声明（S1.3 起按规范化文本比较，无蕴含证明器） |
 | `E0509` | `E0509_SEMVER_BEHAVIORAL_REGRESSION` | E | 预留 | next/01 §1.4、附录 | 行为退化，归宿待裁定（S2-GAP-10） |
 | `E0510` | `E0510_UNDECLARED_RT_INTRINSIC` | E | 预留 | surface/02 附录 B | FFI 白盒桥接，细则随 FFI 专章回归 |
+| `E0511` | `E0511_IMPL_TRAIT_METHOD_MISSING` | E | 现行 | next/01 §1.4 | `impl Trait for Type` 未满足 trait 要求：抽象方法缺失/签名不符，或 impl 目标不是 trait（S1.3 登记，码位待验收裁定） |
 | `E0701` | `E0701_AWAIT_OUTSIDE_ASYNC` | E | vnext | next/02 §9 | 非 `async fn` 中使用 `.await` |
 | `E0703` | `E0703_REENTRANT_BLOCK_ON` | E | vnext | next/02 §9 | Continuation 内重入 `block_on` |
 | `E0704` | `E0704_CROSS_DOMAIN_SEND` | E | vnext | next/02 §5、§9 | 跨域传递不满足 `Send` 的数据 |

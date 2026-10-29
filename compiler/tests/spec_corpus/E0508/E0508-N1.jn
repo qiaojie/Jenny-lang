@@ -1,7 +1,7 @@
 // case: E0508-N1
 // spec: next/01 §1.4 第 3 条
 // expect: E0508
-// mode: gap
+// mode: run
 // milestone: traits
 // vnext: true
 

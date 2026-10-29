@@ -1,0 +1,17 @@
+// case: E0203-P4
+// spec: next/01 §2.1（heap 值/具体类型擦除进 heap dyn 合法；借用擦除进栈 dyn 合法）
+// expect: -
+// mode: run
+// milestone: traits
+
+pub trait D { fn x(self) -> void }
+struct C { k: i64 }
+impl D for C {
+  fn x(self) -> void { }
+}
+pub fn take(d: heap dyn D) -> void { }
+pub fn show(d: dyn D) -> void { }
+pub fn caller(c: heap C) -> void {
+  take(c)
+  show(c)
+}

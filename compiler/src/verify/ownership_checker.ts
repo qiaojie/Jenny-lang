@@ -1299,7 +1299,8 @@ class Checker {
         for (const a of ty.args) this.checkViewContainer(a, span);
         return;
       case "star":
-        if (this.isViewTy(ty.inner)) {
+        // S1.3：star{closure} 即 `heap fn` 擦除载体（盒装闭包，own 捕获），非借用视图
+        if (ty.inner.kind !== "closure" && this.isViewTy(ty.inner)) {
           this.err(E0203, span, "视图不得驻留堆上（heap 视图禁构造）");
         }
         return;
@@ -1493,6 +1494,10 @@ class Checker {
    */
   private implicitStorageDeref(expr: CoreExpr, paramTy: CoreType | null, span: SourceSpan): boolean {
     if (paramTy === null) return false;
+    // S1.3：`heap T` → `dyn P`/`heap dyn P` 是借用/装箱擦除（next/01 §2.1），不是隐式解引用
+    const pk = peelNullable(paramTy);
+    if (pk.kind === "name" && pk.name === "dyn") return false;
+    if (pk.kind === "star" && pk.inner.kind === "name" && pk.inner.name === "dyn") return false;
     const at = this.inferType(expr);
     if (at === null) return false;
     if (peelNullable(at).kind !== "star" || peelNullable(paramTy).kind === "star") return false;

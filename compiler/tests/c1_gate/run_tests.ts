@@ -109,23 +109,21 @@ const M = (body: string) => `module t\n${body}\n`;
 const GATE_NEGATIVES: ReadonlyArray<readonly [string, string, string]> = [
   // [用例名, 源码, 命中的产生式]
   ["new gc T{...} 托管堆分配", M(`fn f() {\n  val p = new gc Point { x: 1 }\n}`), "NewHead"],
-  ["new heap fn 堆闭包", M(`fn f() {\n  val c = new heap fn() => 0\n}`), "NewExpr"],
   ["new(...) 运行期选项", M(`fn f() {\n  val c = new(level: 3) heap Point { x: 1 }\n}`), "NewOption"],
   ["new gc(weak) 错误恢复形态", M(`fn f() {\n  val w = new gc(weak) Node { id: 1 }\n}`), "NewHeadRecovery"],
   [".await 后缀", M(`fn f() {\n  val v = task.await\n}`), "PostfixOp"],
   ["iter fn 声明", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "FnHeader"],
   ["yield 语句", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "YieldStmt"],
-  ["fn[own x] 捕获", M(`fn f() {\n  val cl = fn[own x]() => 1\n}`), "CaptureItem"],
-  ["dyn T 类型", M(`fn f(d: dyn Show) {}`), "BaseType"],
   ["gc(weak) T 类型", M(`fn f(w: gc(weak) Node) {}`), "RefCtor"],
+  ["gc dyn 托管擦除载体", M(`fn f(w: gc dyn Show) {}`), "RefCtor"],
+  ["gc fn 托管函数载体", M(`fn f(w: gc fn() -> void) {}`), "RefCtor"],
   ["arena T 类型", M(`fn f(p: arena Node) {}`), "RefCtor"],
-  ["heap fn 轨道类型", M(`fn f(cb: heap fn(i64) -> i64) {}`), "BaseType"],
   ["delegate 委托", M(`struct S {\n  inner: R\n  delegate Read to self.inner\n}`), "DelegateClause"],
   ["new arena(a) 只读借用分配（M-F2-01）", M(`fn f(a: BumpArena) {\n  val n = new arena(a) Node { k: 1 }\n}`), "NewHead"],
   ["内建位置调用前缀 a.get_mut()?.f = v（M-K8-02）", M(`fn f(a: arena(mut) Cell, b: i64) {\n  a.get_mut()?.succ = b\n}`), "PlaceCall"],
 ];
 
-test("③ 门禁反例：15 条 deferred 构造各报 E0109 且 fix_recipe 非空", () => {
+test("③ 门禁反例：deferred 构造各报 E0109 且 fix_recipe 非空", () => {
   for (const [name, src, production] of GATE_NEGATIVES) {
     const pr = parseTokens(lex(src, `<${name}>`).tokens, `<${name}>`);
     assert.deepEqual(pr.diagnostics, [], `${name} 应可解析（门禁 ≠ 语法错误）`);
@@ -138,12 +136,15 @@ test("③ 门禁反例：15 条 deferred 构造各报 E0109 且 fix_recipe 非�
   }
 });
 
-test("③ 门禁正例：MVP 近邻构造不误报（new heap T{...} / fn[x] / mut 捕获 / 栈闭包 / 裸错误签名）", () => {
+test("③ 门禁正例：MVP+S1.3 近邻构造不误报（new heap T{...} / fn[x] / own 捕获 / dyn / heap dyn / heap fn / new heap fn / 栈闭包 / 裸错误签名）", () => {
   const src = M(
-    `fn f(p: heap Node, n: i64) -> i64! {\n` +
+    `trait D { fn x(self) -> void }\n` +
+      `fn f(p: heap Node, n: i64, d: dyn D, hd: heap dyn D, cb: heap fn(i64) -> i64) -> i64! {\n` +
       `  val heap = new heap Node { v: 0 }\n` +
       `  val a = fn[x](y: i64) => x + y\n` +
       `  val b = fn[mut z]() {\n    z += 1\n  }\n` +
+      `  val cl = fn[own n]() => n\n` +
+      `  val hb = new heap fn[own n]() => n\n` +
       `  val r0 = g(n)?\n` +
       `  return r0\n}`,
   );

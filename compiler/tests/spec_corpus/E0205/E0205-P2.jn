@@ -1,0 +1,13 @@
+// case: E0205-P2
+// spec: next/01 §4.3（own/copy 捕获可进堆闭包；零捕获亦可）
+// expect: -
+// mode: run
+// milestone: traits
+
+pub fn ok() -> heap fn(i64) -> i64 {
+  val x: i64 = 7
+  return new heap fn[own x](a: i64) -> i64 { return x + a }
+}
+pub fn ok2() -> heap fn(i64) -> i64 {
+  return new heap fn(a: i64) -> i64 { return a * 2 }
+}

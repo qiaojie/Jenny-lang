@@ -1,0 +1,8 @@
+// case: E0511-N3
+// spec: next/01 §1.4（impl 目标必须是 trait）
+// expect: E0511
+// mode: run
+// milestone: traits
+
+struct Point { x: i64 }
+impl Point for Point {}

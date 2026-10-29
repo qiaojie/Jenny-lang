@@ -129,13 +129,7 @@ export const feature: SyntaxFeature = {
       reason: "`new` 的 gc / shared / handle / arena / stack 类型头 deferred（随对应 vNext 卷回归）",
       fixRecipe: "MVP 替代：`new heap T { ... }` 原生独占堆",
     },
-    {
-      nodeKind: "NewExpr",
-      matches: (n) => (n as { operand: { kind: string } }).operand.kind === "ClosureExpr",
-      production: "NewExpr",
-      reason: "堆闭包 `new heap fn[...]` deferred（§6.3 三轨 ABI 未推演）",
-      fixRecipe: "MVP 替代：栈闭包 `fn[...](...) => ...`",
-    },
+    // S1.3：`new heap fn[...]` 放开（堆闭包装箱，own 捕获随 CaptureItem 放开）
   ],
   corpusDir: "tests/parser/corpus",
 };

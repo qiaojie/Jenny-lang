@@ -70,6 +70,15 @@ function coreType(t: TypeExpr | null): CoreType | null {
       if (t.ctor === "heap" && t.inner.kind !== "TypeDyn" && t.inner.kind !== "TypeFn") {
         return { kind: "star", inner: coreType(t.inner) ?? unknown() };
       }
+      // S1.3：heap dyn / heap fn 为堆上擦除载体——star 归 unique 存储类；
+      // dyn 具体类型以 name("dyn", [trait]) 保留 trait 名供分发/检查使用
+      if (t.ctor === "heap" && t.inner.kind === "TypeDyn") {
+        return { kind: "star", inner: { kind: "name", name: "dyn", args: [{ kind: "name", name: t.inner.target.path.join("."), args: [] }] } };
+      }
+      if (t.ctor === "heap" && t.inner.kind === "TypeFn") {
+        const f = t.inner;
+        return { kind: "star", inner: { kind: "closure", params: f.params.map((p) => coreType(p) ?? unknown()), modes: f.paramModes, ret: coreType(f.ret.type) } };
+      }
       return unknown();
     case "TypeNullable":
       return { kind: "nullable", inner: coreType(t.inner) ?? unknown() };
@@ -92,8 +101,10 @@ function coreType(t: TypeExpr | null): CoreType | null {
       // 类型实参位置的 T ! E：值类型按 ok 侧取（错误侧不进签名）
       return coreType(t.ok);
     case "TypeBrand":
-    case "TypeDyn":
       return unknown();
+    case "TypeDyn":
+      // S1.3：栈 dyn 胖指针=视图位（name 键 "dyn" 带 trait 名）；借用语义由检查侧承担
+      return { kind: "name", name: "dyn", args: [{ kind: "name", name: t.target.path.join("."), args: [] }] };
   }
 }
 

@@ -1,0 +1,16 @@
+// case: E0511-P1
+// spec: next/01 §1.4 第 2 条（空块盖章：类型自身方法全覆盖）
+// expect: -
+// mode: run
+// milestone: traits
+
+pub trait Drawable {
+  fn draw(self) -> str
+  fn area(self) -> i64
+}
+struct Circle { r: i64 }
+impl Circle {
+  fn draw(self) -> str { return "O" }
+  fn area(self) -> i64 { return 3 * self.r * self.r }
+}
+impl Drawable for Circle {}

@@ -78,17 +78,6 @@ export const feature: SyntaxFeature = {
       fn: (p, tok) => parseClosure(p, tok.span),
     },
   },
-  gate: [
-    {
-      nodeKind: "CaptureItem",
-      matches: (n) => {
-        const mode = (n as { mode: string | null }).mode;
-        return mode === "own"; // copy 捕获属 MVP（core/02 §4.6；2026-10-25 所有权细则提案 D3）
-      },
-      production: "CaptureItem",
-      reason: "`own` 捕获 deferred（随 `heap fn`，next/00 §6.1、附录 B.3）",
-      fixRecipe: "MVP 替代：默认借用捕获（`fn[x]`）、`mut` 捕获或 `copy` 捕获",
-    },
-  ],
+  gate: [], // S1.3：own 捕获随 `new heap fn[...]` 一并放开（栈闭包侧规则由 decl_check 校验）
   corpusDir: "tests/parser/corpus",
 };

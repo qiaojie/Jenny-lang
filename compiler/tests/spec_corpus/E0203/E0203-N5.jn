@@ -1,0 +1,11 @@
+// case: E0203-N5
+// spec: next/01 §4.3（heap dyn 擦除入口：视图不得进入）
+// expect: E0203
+// mode: run
+// milestone: traits
+
+pub trait D { fn x(self) -> void }
+pub fn take(d: heap dyn D) -> void { }
+pub fn caller(v: dyn D) -> void {
+  take(v)
+}

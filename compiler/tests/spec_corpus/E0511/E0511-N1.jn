@@ -1,0 +1,14 @@
+// case: E0511-N1
+// spec: next/01 §1.4 第 2 条（覆盖校验）
+// expect: E0511
+// mode: run
+// milestone: traits
+
+pub trait Drawable {
+  fn draw(self) -> str
+  fn area(self) -> i64
+}
+struct Sq { s: i64 }
+impl Drawable for Sq {
+  fn draw(self) -> str { return "[]" }
+}

@@ -1,0 +1,13 @@
+// case: E0511-N2
+// spec: next/01 §1.4 第 3 条（签名兼容）
+// expect: E0511
+// mode: run
+// milestone: traits
+
+pub trait Drawable {
+  fn area(self) -> i64
+}
+struct Sq { s: i64 }
+impl Drawable for Sq {
+  fn area(self) -> str { return "x" }
+}

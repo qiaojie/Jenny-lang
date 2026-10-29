@@ -1,0 +1,10 @@
+// case: E0205-N3
+// spec: next/01 §4.3（heap fn 行 R：借用捕获不得进入堆闭包）
+// expect: E0205
+// mode: run
+// milestone: traits
+
+pub fn bad() -> heap fn(i64) -> i64 {
+  val x: i64 = 7
+  return new heap fn[x](a: i64) -> i64 { return x + a }
+}

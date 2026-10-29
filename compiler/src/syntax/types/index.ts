@@ -17,30 +17,12 @@ export const feature: SyntaxFeature = {
   gate: [
     {
       nodeKind: "TypeRef",
-      // 内层 dyn 由 TypeDyn 规则统一报（每构造一条门禁，与旧 *dyn / ^dyn 同数）
-      matches: (n) => {
-        const r = n as { ctor: string; inner: { kind: string } };
-        return r.ctor !== "heap" && r.inner.kind !== "TypeDyn";
-      },
+      // S1.3：`heap T` / `heap dyn` / `heap fn` 已放开；gc 系（含 gc dyn / gc fn
+      // 托管擦除载体）与其余存储构造器仍 deferred
+      matches: (n) => (n as { ctor: string }).ctor !== "heap",
       production: "RefCtor",
       reason: "`gc` / `raw` / `arena` / `handle` / `borrow` / `shared` 存储/引用构造器 deferred（随 next/02–06 卷回归）",
       fixRecipe: "MVP 替代：`heap T` 原生独占堆",
-    },
-    {
-      nodeKind: "TypeRef",
-      matches: (n) => {
-        const r = n as { ctor: string; inner: { kind: string } };
-        return r.ctor === "heap" && r.inner.kind === "TypeFn";
-      },
-      production: "BaseType",
-      reason: "`heap fn` 函数指针轨道类型 deferred（§6.3 三轨 ABI 未推演）",
-      fixRecipe: "MVP 替代：泛型闭包参数（`fn f<F>(...)`, 形态随 core 卷）",
-    },
-    {
-      nodeKind: "TypeDyn",
-      production: "BaseType",
-      reason: "`dyn T` trait 对象 deferred（随 next/01 卷回归）",
-      fixRecipe: "MVP 替代：泛型静态分派 `fn f<T: Show>(x: T)`",
     },
     {
       nodeKind: "TypeBrand",
