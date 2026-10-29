@@ -1,6 +1,6 @@
 # C3.2 测试报告：视图来源与逃逸（E0203 / E0205 / E0207）
 
-日期：2026-10-28。切片：M2 / C3.2（[计划](../plan/m2_view_borrow_plan.md)，[日志](../log/2026-10-28_m2_view_borrow.md)）。
+日期：2026-10-28。切片：M2 / C3.2（[计划](../plan/archive/m2_view_borrow_plan.md)，[日志](../log/2026-10-28_m2_view_borrow.md)）。
 
 ## 1. 范围
 

@@ -3,7 +3,7 @@
 > **推演线**：B（对抗与跨卷视角）
 > **阶段**：R1（按公理盲推）
 > **基线提交**：`ee008a0`
-> **依据**：[公理体系第 1 轮计划](../../../../plan/axiom_round1_dry_run_plan.md) §4 X5、§4.2；[K0 第 3 版](../../../../plan/k0_axiom_system_draft.md) §3（A1–A14）；[K0 第 2 版](../../../../plan/k0_lifetime_model_draft.md)；[K1 第 2 版](../../../../plan/k1_view_flow_draft.md)；[K2](../../../../plan/k2_async_boundary_draft.md)；[K3](../../../../plan/k3_runtime_witness_draft.md)；[K4](../../../../plan/k4_opaque_carrier_draft.md)；[存储域梳理第 2 版](../../../../plan/storage_domain_review.md) §7。
+> **依据**：[公理体系第 1 轮计划](../../../../../plan/archive/axiom_round1_dry_run_plan.md) §4 X5、§4.2；[K0 第 3 版](../../../../plan/k0_axiom_system_draft.md) §3（A1–A14）；[K0 第 2 版](../../../../plan/k0_lifetime_model_draft.md)；[K1 第 2 版](../../../../plan/k1_view_flow_draft.md)；[K2](../../../../plan/k2_async_boundary_draft.md)；[K3](../../../../plan/k3_runtime_witness_draft.md)；[K4](../../../../plan/k4_opaque_carrier_draft.md)；[存储域梳理第 2 版](../../../../plan/storage_domain_review.md) §7。
 > **场景总数**：**34 个场景**（计划下限 30 个；A1–A14 每条公理均覆盖 ≥ 2 个场景，并完整覆盖计划 §4.2 的 6 个交界方向）。
 > **本包发现统计**：
 > - `G`（公理缺口）：**6 项**（**4 🔴 / 2 🟠**：`B-X5/G-1` 🔴、`B-X5/G-2` 🔴、`B-X5/G-3` 🔴、`B-X5/G-4` 🔴、`B-X5/G-5` 🟠、`B-X5/G-6` 🟠）

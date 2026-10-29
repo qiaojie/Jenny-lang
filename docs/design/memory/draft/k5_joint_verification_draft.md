@@ -1,8 +1,8 @@
 # K5 论证稿：跨机制接口联合核对
 
-> **状态**：**K5 通过**（2026-10-28 用户签署终审，[K5 计划](../../../plan/k5_joint_verification_plan.md) §13）。第 1 轮结论“不通过（有条件）”经用户评审认可（[K5 计划](../../../plan/k5_joint_verification_plan.md) §10）；F01–F06 全部处置（§7.4）：F01–F04 勘误、F05 / F06 经 [K5 修正提案](../../../plan/k5_fix_proposals.md)裁定后写入 K1、K2、K4 卷首；增量复验闭合。§6 七条建议已裁定（随终审锁定）。J9 原示例经评审勘误，可构造路径见修正提案 §3.1。计划与裁定见 [K5 计划](../../../plan/k5_joint_verification_plan.md)。用户判定 K5 通过之前，不改规范卷、不改编译器源码。
+> **状态**：**K5 通过**（2026-10-28 用户签署终审，[K5 计划](../../../plan/archive/k5_joint_verification_plan.md) §13）。第 1 轮结论“不通过（有条件）”经用户评审认可（[K5 计划](../../../plan/archive/k5_joint_verification_plan.md) §10）；F01–F06 全部处置（§7.4）：F01–F04 勘误、F05 / F06 经 [K5 修正提案](../../../plan/archive/k5_fix_proposals.md)裁定后写入 K1、K2、K4 卷首；增量复验闭合。§6 七条建议已裁定（随终审锁定）。J9 原示例经评审勘误，可构造路径见修正提案 §3.1。计划与裁定见 [K5 计划](../../../plan/archive/k5_joint_verification_plan.md)。用户判定 K5 通过之前，不改规范卷、不改编译器源码。
 > **定位**：K5 的全部论证与结论写在本稿：联合不变式、交界反例族、历史反例回放、未裁定条目的结论、通过与否及退回清单。接口概念的定义不在本稿，只在[联合接口表](../k5_interface_table.md)中维护，本稿引用它。
-> **纪律**：K5 不新增语言机制、不另立规则、不代替各课题修缺陷（[问题拆解](../../../plan/reverify_problem_breakdown.md)附录 A.4）。发现的问题按责任课题退回，先在[修改清单](../../../plan/reverify_fix_change_ledger.md)登记，再走提案流程。
+> **纪律**：K5 不新增语言机制、不另立规则、不代替各课题修缺陷（[问题拆解](../../../plan/archive/reverify_problem_breakdown.md)附录 A.4）。发现的问题按责任课题退回，先在[修改清单](../../../plan/archive/reverify_fix_change_ledger.md)登记，再走提案流程。
 
 ---
 
@@ -31,11 +31,11 @@
 | `FiberLocal` 访问 | [访问 API 论证稿](./fiberlocal_access_api_draft.md) | §2 表面 API（按 next/00 G5 书写，见 35 号 F-1）；§3.1 槽状态；§4 根、路径与公理归属；§5 键与槽的谓词；§9 混合取向（E-1′–E-3′）；§10 CARD-1 修复；`ThreadLocal` 复用同一协议 | §3.3 与 §8 第 3 项的“判不了即拒”；§4.3 的 `WorkStealing` 论证 | 访问 API §9、§10；K0 第 3 版 §10 |
 | 存储域 | [存储域梳理](./storage_domain_review.md) | §7 存储 × 借用的裁定（D6-a 以 D6-a′ 为准）；§3 D1–D4（已誊入 K0 第 4 版 §2） | — | 存储域梳理 §6 |
 
-K5 是本系列的第 5 题，本稿即其论证稿。K8（诊断与单一出处）没有论证稿：诊断草案在 [C5 落地计划](../../../plan/k0_c5_landing_plan.md) §3，K5 只核对诊断名与公理的对应（M-K8-01 在 K5 后登记）。
+K5 是本系列的第 5 题，本稿即其论证稿。K8（诊断与单一出处）没有论证稿：诊断草案在 [C5 落地计划](../../../plan/archive/k0_c5_landing_plan.md) §3，K5 只核对诊断名与公理的对应（M-K8-01 在 K5 后登记）。
 
 ### 1.3 辅助输入
 
-- 修改清单中状态为已冻结、已裁定或方向已裁定的条目（[§5.0 K5 前汇总](../../../plan/reverify_fix_change_ledger.md)）；
+- 修改清单中状态为已冻结、已裁定或方向已裁定的条目（[§5.0 K5 前汇总](../../../plan/archive/reverify_fix_change_ledger.md)）；
 - 推演记录：[32 号](../../specs/tests/32_axiom_round1_consolidation.md)、[33 号](../../specs/tests/33_card1_fiberlocal_workstealing_dry_run.md)、[34 号](../../specs/tests/34_k0v4_rev1_directed_reverify.md)；
 - 正反例语料：[35 号](../../specs/tests/35_k0_axiom_examples.md)（交界反例需要源码形态时在此补 `parse` 语料）。
 
@@ -287,9 +287,9 @@ K4 §3.2 品牌 × 冷 `Fiber` 一格写“待 K2 核对”，K2 §10.1 写“�
 | :--- | :--- | :--- |
 | K5-F01、F02、F04 | 勘误（评审采纳） | K1、K2、K3、K4、K6 卷首 |
 | K5-F03 | 勘误：K4 §4.2 以 K0 A12 受限宿主表为准；编译器重构计划 §8 K-2 输入同步 | K4 卷首 |
-| K5-F05 | 裁定：经 `gc` 路径的借用实参在 `FrameBorrows` 中取调用方见证锚定根 `{w}` 作局部令牌，作用域为最小词法块 | [K5 修正提案](../../../plan/k5_fix_proposals.md) §2.1；K1、K2 卷首 |
+| K5-F05 | 裁定：经 `gc` 路径的借用实参在 `FrameBorrows` 中取调用方见证锚定根 `{w}` 作局部令牌，作用域为最小词法块 | [K5 修正提案](../../../plan/archive/k5_fix_proposals.md) §2.1；K1、K2 卷首 |
 | K5-F06 | 裁定：擦除点并入域局部推导事实 + `heap fn` / `heap dyn` 的 `Send` 构造点证明加查 + K4 封闭表补行 | 修正提案 §3.2；K4 卷首 |
 
 **增量复验**（修正提案 §4）：J1、J4、J5、J8、J9 与联合不变式 K2-T1、K3-T1、投递入口三行全部闭合；历史反例 C-27、C-64 不再带条件；联合接口表 31 行全部 ✅；35 号补 5 条（A9-N4、A9-N5、A9-P3、A14-N4、A14-P2）。T1–T3 未触发。
 
-**结论**：接口表、联合不变式、交界反例族 J1–J14 与历史反例全量回放全部闭合，**K5 通过**（2026-10-28 用户签署终审）。之后：联合接口表原地冻结；按 [C5 落地计划](../../../plan/k0_c5_landing_plan.md) §8.2 在 next/08 登记 D-1–D-10，规范卷分批落地（[K5 计划](../../../plan/k5_joint_verification_plan.md) §7）。
+**结论**：接口表、联合不变式、交界反例族 J1–J14 与历史反例全量回放全部闭合，**K5 通过**（2026-10-28 用户签署终审）。之后：联合接口表原地冻结；按 [C5 落地计划](../../../plan/archive/k0_c5_landing_plan.md) §8.2 在 next/08 登记 D-1–D-10，规范卷分批落地（[K5 计划](../../../plan/archive/k5_joint_verification_plan.md) §7）。

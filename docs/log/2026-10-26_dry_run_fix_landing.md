@@ -4,7 +4,7 @@
 > - G1 选方案 R，C12 按 `gc` 域语义解释；
 > - 第一档 8 题逐项确认，其余按建议。
 >
-> 按[修复方案](../plan/dry_run_consolidated_fix_plan.md) §13 分 12 批落地；每批一个提交，复推记录见 [30 号](../design/specs/tests/30_fix_landing_redry.md)。
+> 按[修复方案](../plan/archive/dry_run_consolidated_fix_plan.md) §13 分 12 批落地；每批一个提交，复推记录见 [30 号](../design/specs/tests/30_fix_landing_redry.md)。
 
 ## 1. 批次与提交
 

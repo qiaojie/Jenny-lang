@@ -1,6 +1,6 @@
 # K4 论证稿：不透明载体与谓词封闭表
 
-> **落地**（2026-10-28 B7）：本稿已裁定的规则已写入规范卷（[落地批次](../../../plan/k5_landing_batches_plan.md) B0–B6），以规范为准；各条落点见[本目录说明](../README.md) §2 与[修改清单](../../../plan/reverify_fix_change_ledger.md)。下方“状态”行保留论证期原文。
+> **落地**（2026-10-28 B7）：本稿已裁定的规则已写入规范卷（[落地批次](../../../plan/k5_landing_batches_plan.md) B0–B6），以规范为准；各条落点见[本目录说明](../README.md) §2 与[修改清单](../../../plan/archive/reverify_fix_change_ledger.md)。下方“状态”行保留论证期原文。
 > **状态**：**方向已裁定，论证中**（2026-10-27）：用户采纳 §8 全部建议（见 §10）。用户裁定与 K5 联合核对通过之前，不改规范、不改编译器。
 > **定位**：按 [K0 第 2 版](./k0_lifetime_model_draft.md)的分解定理，K4 交付义务矩阵中的以下格子：
 > - §5.2 擦除行（`heap dyn` / `heap fn`、`gc dyn` / `gc fn`、冷 `Fiber` 作为载体）的 I4，即待定格 P5、P6；
@@ -8,13 +8,13 @@
 > - K3-T1 第 3 条前提（冷 `Fiber` 只留在树形存储中）。
 >
 > **依赖**：K0 §7 异步帧卡片（冷帧内容）；K3（显式 guard 与隐式守卫的区分）；K2（冷帧丢弃的出口序列，G-F1）。
-> **输入**：[问题拆解](../../../plan/reverify_problem_breakdown.md) K4 节四个子问题；[结构修复提案](../../../plan/reverify_structural_fix_plan.md) S3 与评审 A.5、SR-3；31 号 C-62、C-64、C-71；29 号 C-08、C-22、C-27；next/01 §2.1、§4.1，next/02 §5.1，next/03 §7、§11，next/05 §5.3，next/00 §1.7.1。
+> **输入**：[问题拆解](../../../plan/archive/reverify_problem_breakdown.md) K4 节四个子问题；[结构修复提案](../../../plan/archive/reverify_structural_fix_plan.md) S3 与评审 A.5、SR-3；31 号 C-62、C-64、C-71；29 号 C-08、C-22、C-27；next/01 §2.1、§4.1，next/02 §5.1，next/03 §7、§11，next/05 §5.3，next/00 §1.7.1。
 
 >
 > **K5 勘误（2026-10-28，[K5 论证稿](./k5_joint_verification_draft.md) §7，用户评审采纳）**：
 > - **M-K5-03**：§4.2 “非树宿主”检查点以 [K0 第 4 版](../k0_memory_axioms.md) §5.3 A12 受限宿主表为准，补 `LocalChannel<T>`、`CompletionFuture`、`CompletionSender`（M-K4-05 取 (a)）；本节原清单写于该裁定之前，不再单独维护；
 > - **M-K5-04**：§3.2 品牌 × 冷 `Fiber` 一格“待 K2 核对”已由 K5 J14 关闭；
-> - **M-K5-06（已裁定，[K5 修正提案](../../../plan/k5_fix_proposals.md) §3.2）**：记 `DL = {AllocGC, AllocHandle, AccessDomainLocal}`。(1) **擦除点并入**：具体函数或闭包转换为 `fn` / `heap fn` / `gc fn`，或具体类型擦除为 `dyn` / `heap dyn` / `gc dyn` 时，被擦除体（`dyn` 为该类型对该 trait 的全部方法实现）的 `DL` 事实并入外围函数推导集；(2) **`Send` 构造点证明加查**：`heap fn` / `heap dyn` 在投递入口构造点的 `Send` 证明要求被擦除体推导集与 `DL` 不相交，否则 `¬Send`（`E0704`）；(3) **封闭表补行**“域局部推导事实”：`heap fn` / `heap dyn` 为 P（按 (1)(2)，类型层不携带），`gc fn` / `gc dyn` 为 F（域绑定），冷 `Fiber` 为 F（帧推导集即被调 `async fn` 的推导集）。健全性见提案 §3.3。
+> - **M-K5-06（已裁定，[K5 修正提案](../../../plan/archive/k5_fix_proposals.md) §3.2）**：记 `DL = {AllocGC, AllocHandle, AccessDomainLocal}`。(1) **擦除点并入**：具体函数或闭包转换为 `fn` / `heap fn` / `gc fn`，或具体类型擦除为 `dyn` / `heap dyn` / `gc dyn` 时，被擦除体（`dyn` 为该类型对该 trait 的全部方法实现）的 `DL` 事实并入外围函数推导集；(2) **`Send` 构造点证明加查**：`heap fn` / `heap dyn` 在投递入口构造点的 `Send` 证明要求被擦除体推导集与 `DL` 不相交，否则 `¬Send`（`E0704`）；(3) **封闭表补行**“域局部推导事实”：`heap fn` / `heap dyn` 为 P（按 (1)(2)，类型层不携带），`gc fn` / `gc dyn` 为 F（域绑定），冷 `Fiber` 为 F（帧推导集即被调 `async fn` 的推导集）。健全性见提案 §3.3。
 
 ---
 

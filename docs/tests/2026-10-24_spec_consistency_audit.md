@@ -1,6 +1,6 @@
 # 规范一致性审计报告（MVP + vNext 全卷，2026-10-24）
 
-> **计划**：[`../plan/spec_consistency_audit_plan.md`](../plan/spec_consistency_audit_plan.md)
+> **计划**：[`../plan/spec_consistency_audit_plan.md`](../plan/archive/spec_consistency_audit_plan.md)
 > **对象**：`docs/design/mvp/specs/`（README + core/00–04 + surface/01–03）与 `docs/design/next/specs/`（README + 00–07），共 18 份、约 5200 行。
 > **方法**：机械维度由 [`../../compiler/tools/spec_audit.ts`](../../compiler/tools/spec_audit.ts) 跑出原始清单（D1 引用 12 条 / D2 码号 33 条 / D3 示例 37 段 / D4 残留 71 行 / D5 未决项 171 行），人工逐条研判；D6/D7 逐卷通读，按机制建交叉对照。
 > **纪律**：只出清单，**本次未修改任何规范**。处置建议见 §4，待用户按批次拍板。

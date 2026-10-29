@@ -1,7 +1,7 @@
 # M-X1：三项待推演（N2 / N3 / 计数环）
 
 > **线**：M（主线）　**阶段**：R1　**基线**：`ee008a0`
-> **对象**：[K0 第 3 版](../../../../memory/draft/k0_axiom_system_draft.md) §6 U1–U3；[推演计划](../../../../../plan/axiom_round1_dry_run_plan.md) §4.1 判定标准
+> **对象**：[K0 第 3 版](../../../../memory/draft/k0_axiom_system_draft.md) §6 U1–U3；[推演计划](../../../../../plan/archive/axiom_round1_dry_run_plan.md) §4.1 判定标准
 > **场景数**：U1 5、U2 5、U3 5，共 15
 > **结论**：U1 **可构造**（🔴）；U2 **可构造**（🔴，条文两读，一读即 UAF）；U3 **只泄漏**（不达 UAF；K3-T1 须加“除计数环外”限定）
 > **声明**：未读取计划 §3 列出的禁读材料。

@@ -1,10 +1,10 @@
 # M2 计划：视图、借用绑定与两层视图流摘要（C3 + K-1）
 
-> **状态**：**已完成**（2026-10-28；§7 四项用户裁定均采纳建议；C3.0–C3.6 实施后经[独立复验](../tests/2026-10-28_m2_independent_review.md)有条件通过，C3.7 修复后复验通过）。
+> **状态**：**已完成**（2026-10-28；§7 四项用户裁定均采纳建议；C3.0–C3.6 实施后经[独立复验](../../tests/2026-10-28_m2_independent_review.md)有条件通过，C3.7 修复后复验通过）。
 > **前置**：[规范语料补齐计划](./spec_corpus_plan.md)（2026-10-28 插入，同日完成）。M2 准出另加一条：规范语料（回测 E16）中里程碑为 M2 的 41 条用例由 `gap` 改为 `run` 并通过，即 `E0202`、`E0203`、`E0205`、`E0207`、`E0212`、`E0216`、`E0219`–`E0221`、`E0225`、`E0226` 各码，以及 `E0106-N2` / `N3` / `P2`、`E0201-N2`、`E0211-N2`；`W0202-N1` 为构建级，由 C3.5 构建测试承接。语料发现 F1（35 号 A6-N2 与规范矛盾）、F2（`len`）与本计划 §7 Q2 合并裁定。
-> **定位**：MVP 第二个里程碑。[MVP 计划](./mvp_minimal_verifiable_plan.md) §4 的“M2 视图 + 借用绑定”，即[编译器重构计划](./compiler_rearchitecture_plan.md) §4 的 C3 与 §8 的 K-1。
-> **规则出处**：本计划只写实施范围、切片与验收，不复述语言规则。规则以现行规范为准：[core/02](../design/specs/core/02_ownership_and_borrowing.md) §2.1、§3.5、§4（借用状态、位置、借用绑定、借用区间表），[core/03](../design/specs/core/03_views_and_origin.md)（视图谓词、来源令牌、五条封锁公理、两层摘要），[surface/03](../design/specs/surface/03_stdlib_surface.md)（内建 API），[core/00](../design/specs/core/00_memory_model.md) §11 的 A3–A6。
-> **准出用例的唯一出处**：[35 号语料](../design/specs/tests/35_k0_axiom_examples.md) §5.1 中归入“M2 / C3”“M2 / K-1”的条目，以及 core/02 §5、core/03 §4 的规范性正反例。
+> **定位**：MVP 第二个里程碑。[MVP 计划](../mvp_minimal_verifiable_plan.md) §4 的“M2 视图 + 借用绑定”，即[编译器重构计划](../compiler_rearchitecture_plan.md) §4 的 C3 与 §8 的 K-1。
+> **规则出处**：本计划只写实施范围、切片与验收，不复述语言规则。规则以现行规范为准：[core/02](../../design/specs/core/02_ownership_and_borrowing.md) §2.1、§3.5、§4（借用状态、位置、借用绑定、借用区间表），[core/03](../../design/specs/core/03_views_and_origin.md)（视图谓词、来源令牌、五条封锁公理、两层摘要），[surface/03](../../design/specs/surface/03_stdlib_surface.md)（内建 API），[core/00](../../design/specs/core/00_memory_model.md) §11 的 A3–A6。
+> **准出用例的唯一出处**：[35 号语料](../../design/specs/tests/35_k0_axiom_examples.md) §5.1 中归入“M2 / C3”“M2 / K-1”的条目，以及 core/02 §5、core/03 §4 的规范性正反例。
 
 ---
 
@@ -44,7 +44,7 @@
 
 ## 3. 切片
 
-按 AGENTS.md §2 第 4 条与[提交约定](./git_commit_convention.md)：每个切片一次 `feat(compiler)`，日志与 MEMORY 在其后的 `docs` 提交。切片之间不留未提交实现。
+按 AGENTS.md §2 第 4 条与[提交约定](../git_commit_convention.md)：每个切片一次 `feat(compiler)`，日志与 MEMORY 在其后的 `docs` 提交。切片之间不留未提交实现。
 
 | 切片 | 内容 | 依据（规范） | 转为 `run` 的语料 | 新增或改动的诊断 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -56,7 +56,7 @@
 | **C3.5 K-1 两层摘要** | 每函数 `FlowImpl`（构建产物，含缓存依赖键）；直接调用按被调方 `FlowImpl`，经函数值、`dyn`、类型形参约束调用时按 `FlowContract`，诊断注明“此处使用签名契约”；发布时“实现不超出契约”的校验；两次构建比对，摘要扩大时报 `W0202` | core/03 §3.6、§3.7；next/01 §4.1 第 3″ 条 | A4-P2、A4-N3；构建测试 A4-P3 → A4-N4 | `W0202` |
 | **C3.6 M2 准出** | 新增门禁 `tests/sema/m2_gate.ts`（照 `m1_gate.ts`）；回测清单 §1 增加 E16（M2 门禁），更新 E14 基线；seed_10 冒烟；独立复验 | §1 | — | — |
 | **实际切片对照**（复验 m-3 补记） | 计划 C3.4（同根进入序）并入 C3.3（`7c328e9`）；计划 C3.5（K-1）与 C3.6（准出门禁）合为一次提交 `7bb56b5`，日志中 K-1 曾称 C3.4；C3.7 为复验修复（`55d8634`）。偏离“一个切片一次 feat”，此处登记 | — | — | — |
-| **C3.7 复验修复** | 按[独立复验报告](../tests/2026-10-28_m2_independent_review.md) §3（2026-10-28 用户：“好的，直接修”）：M2-1 借用绑定按载荷存储类别判定拥有关系——只有 `UniqueMove` 载荷是借用，`TrivialCopy` / `SharedValue` / 未知类型为独立值；m-1 非 `heap` 类型头的 `new` 结果类型按 Q4 记为未知；M2-2 next/02 两处示例改为 `some(own p)`；补四个产生点的近邻正例与规范语料 `E0211-P2` / `P3` | core/02 §4.1、§4.3；next/00 §2.1 | — | 无新码；消除 `E0211` / `E0106` 误报 |
+| **C3.7 复验修复** | 按[独立复验报告](../../tests/2026-10-28_m2_independent_review.md) §3（2026-10-28 用户：“好的，直接修”）：M2-1 借用绑定按载荷存储类别判定拥有关系——只有 `UniqueMove` 载荷是借用，`TrivialCopy` / `SharedValue` / 未知类型为独立值；m-1 非 `heap` 类型头的 `new` 结果类型按 Q4 记为未知；M2-2 next/02 两处示例改为 `some(own p)`；补四个产生点的近邻正例与规范语料 `E0211-P2` / `P3` | core/02 §4.1、§4.3；next/00 §2.1 | — | 无新码；消除 `E0211` / `E0106` 误报 |
 
 **切片内统一口径**（参照 C2 各切片“实现口径写死”的做法，开工时写进对应日志）：
 
@@ -105,7 +105,7 @@
 
 ## 7. 拍板结论（2026-10-28 用户裁定，四项全部采纳建议）
 
-1. **Q1 C3 后端是否计入 M2**：**拆出 M2b**。M2 只做静态检查（C3.0–C3.6）；后端（`backend/` C99 生成、`bounds_prover` 雏形、seed_10 子集端到端、35 号 A2-P3 / A8-P2）另立 M2b，紧接 M2 之后。已随本批对齐[编译器重构计划](./compiler_rearchitecture_plan.md) §4（C3 行拆为 C3 / C3b）。
+1. **Q1 C3 后端是否计入 M2**：**拆出 M2b**。M2 只做静态检查（C3.0–C3.6）；后端（`backend/` C99 生成、`bounds_prover` 雏形、seed_10 子集端到端、35 号 A2-P3 / A8-P2）另立 M2b，紧接 M2 之后。已随本批对齐[编译器重构计划](../compiler_rearchitecture_plan.md) §4（C3 行拆为 C3 / C3b）。
 2. **Q2 内建 API 缺口**（合并规范语料计划 §8 F1、F2）：**采纳建议**，已随本批落地（C3.0）：
    - surface/03 §4 增加 `push_str(mut self, s: str) -> void`；
    - 35 号 A4-P1 改用 `s.slice(0, n)?`，签名加 `! StrError`；

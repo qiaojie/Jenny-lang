@@ -1,10 +1,10 @@
 # K6 论证稿：可写位置、求值次序与区间事件
 
-> **落地**（2026-10-28 B7）：本稿已裁定的规则已写入规范卷（[落地批次](../../../plan/k5_landing_batches_plan.md) B0–B6），以规范为准；各条落点见[本目录说明](../README.md) §2 与[修改清单](../../../plan/reverify_fix_change_ledger.md)。下方“状态”行保留论证期原文。
+> **落地**（2026-10-28 B7）：本稿已裁定的规则已写入规范卷（[落地批次](../../../plan/k5_landing_batches_plan.md) B0–B6），以规范为准；各条落点见[本目录说明](../README.md) §2 与[修改清单](../../../plan/archive/reverify_fix_change_ledger.md)。下方“状态”行保留论证期原文。
 > **状态**：**候选草案**（2026-10-27），对应 K0 第 3 版 U6；**2026-10-27 用户裁定方向采纳**（[K0](./k0_axiom_system_draft.md) §10.4），K5 通过前不改规范与编译器。已接入 [K0 第 3 版](./k0_axiom_system_draft.md)（评审后修订，候选），待裁定项汇总于 K0 §10。
 > **目标**：给 A2、A3、A5、A7、A9、A12 提供同一套位置与求值接口，关闭 C-16、C-65、C-69、C-76，不另造一套借用状态机。
 > **上游**：[K0 第 3 版](./k0_axiom_system_draft.md)、[32 号 §7.3](../../specs/tests/32_axiom_round1_consolidation.md)、[K1](./k1_view_flow_draft.md)、[K3](./k3_runtime_witness_draft.md)、core/02 §2–§4。
-> **登记**：M-K6-01、M-K8-02（[修改清单](../../../plan/reverify_fix_change_ledger.md) §2.8）。
+> **登记**：M-K6-01、M-K8-02（[修改清单](../../../plan/archive/reverify_fix_change_ledger.md) §2.8）。
 
 >
 > **K5 勘误（2026-10-28，M-K5-02，[K5 论证稿](./k5_joint_verification_draft.md) §7）**：§3.2 第 4 条“不发生普通写回”：M-H1-01 后 `async` 调用也没有写回，该句改为“未执行被调体”，结论不变。

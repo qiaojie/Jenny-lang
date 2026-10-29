@@ -1,6 +1,6 @@
 # vNext 纸面推演 · 22：W2 单域生命周期（2026-10-26）
 
-> **推演对象**：每个存储域的“创建 → 复制 / 移交 / 借用 → 覆写 → 析构”全链——`heap` / `String` / `Vec` / `SlotBuf`（core/01–02、surface/03）、`gc`（next/03）、`handle` / `borrow`（next/05）、`arena`（next/04）、`new stack`（next/07）、`shared`（next/02 §6）。[全量纸面推演计划](../../../plan/full_dry_run_plan.md) W2。
+> **推演对象**：每个存储域的“创建 → 复制 / 移交 / 借用 → 覆写 → 析构”全链——`heap` / `String` / `Vec` / `SlotBuf`（core/01–02、surface/03）、`gc`（next/03）、`handle` / `borrow`（next/05）、`arena`（next/04）、`new stack`（next/07）、`shared`（next/02 §6）。[全量纸面推演计划](../../../plan/archive/full_dry_run_plan.md) W2。
 > **规范基线**：提交 `10b7bd5`。按计划 §5 第 0 条（2026-10-26 用户裁定），本包**只登记、不修复**；结论受未修缺陷影响处注明依赖编号。
 > **结论**：**2 🔴 / 4 🟠 / 2 🟡**（含 20/D-5 的推演结论）。
 > **更正**（[29 号汇总](./29_dry_run_consolidation.md)，2026-10-26）：第 25 场景的 ✅ 不成立——§2.2 第 5 条与 §6.4 第 4 步相互矛盾，改判 C-07 🔴（独立线 IW2/D-4）。本报告 §4 漏掉的两条 arena 🔴 由独立线发现：平凡对象的 `mut self` 方法内销毁所属域（C-09），返回视图交接的空窗（C-10）。

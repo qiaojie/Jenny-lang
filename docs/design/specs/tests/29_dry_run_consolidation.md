@@ -1,8 +1,8 @@
 # vNext 纸面推演 · 29：主线与独立推演汇总（2026-10-26）
 
-> **范围**：[全量纸面推演计划](../../../plan/full_dry_run_plan.md)的主线（W8、W1–W7，[20–28 号](./28_full_dry_run_summary.md)）与用户并行独立推演（W1–W7，[`independent/`](./independent/README.md)）的逐包差异对照与合并缺陷表。
+> **范围**：[全量纸面推演计划](../../../plan/archive/full_dry_run_plan.md)的主线（W8、W1–W7，[20–28 号](./28_full_dry_run_summary.md)）与用户并行独立推演（W1–W7，[`independent/`](./independent/README.md)）的逐包差异对照与合并缺陷表。
 > **差异对照**：[W1](./independent/W1_core_axioms.diff.md) · [W2](./independent/W2_single_domain_lifecycles.diff.md) · [W3](./independent/W3_cross_domain_composition.diff.md) · [W4](./independent/W4_concurrency_storage.diff.md) · [W5](./independent/W5_generics_dyn.diff.md) · [W6](./independent/W6_teardown_fault_domain_end.diff.md) · [W7](./independent/W7_risk1_guard_cycles.diff.md)。
-> **修复方案与裁定单**：[`dry_run_consolidated_fix_plan.md`](../../../plan/dry_run_consolidated_fix_plan.md)。
+> **修复方案与裁定单**：[`dry_run_consolidated_fix_plan.md`](../../../plan/archive/dry_run_consolidated_fix_plan.md)。
 > **合并规则**：
 > 1. 同一缺陷合并为一条 `C-n`；
 > 2. 两线分级不同时取较高者，较低一方的理由写进差异对照；
@@ -161,7 +161,7 @@
 
 ## 5. 下一步
 
-1. 用户按[修复方案与裁定单](../../../plan/dry_run_consolidated_fix_plan.md)逐题裁定；
+1. 用户按[修复方案与裁定单](../../../plan/archive/dry_run_consolidated_fix_plan.md)逐题裁定；
 2. 按根因组分批落地，每组一个提交；每组落地后复推两线中受影响的场景，并检查被删除或改写的前提还有哪些消费者；
 3. 全部组落地后，跑全部工具检查；
 4. 全量复验（计划第 7 阶段），覆盖演算级与协议级两种视角（§1.3 第 3 条）。

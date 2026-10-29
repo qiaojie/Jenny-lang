@@ -1,6 +1,6 @@
 # V-9 语料扫描结果（2026-10-27）
 
-> **计划**：[V-9 扫描计划](../plan/v9_corpus_scan_plan.md)
+> **计划**：[V-9 扫描计划](../plan/archive/v9_corpus_scan_plan.md)
 > **脚本**：`tools/v9_corpus_scan.py`（`python3 -I tools/v9_corpus_scan.py [--item S-n] [--context n]`）
 > **性质**：静态模式匹配 + 逐条人工判定；不改规范、编译器与语料。
 

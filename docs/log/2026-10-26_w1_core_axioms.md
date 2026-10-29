@@ -1,6 +1,6 @@
 # 开发日志：全量纸面推演 W1 核心公理（2026-10-26）
 
-> 报告：[21 号](../design/specs/tests/21_w1_core_axioms_dry_run.md)；裁定单：[W1 裁定单](../plan/w1_core_axioms_decisions.md)（待拍板）。
+> 报告：[21 号](../design/specs/tests/21_w1_core_axioms_dry_run.md)；裁定单：[W1 裁定单](../plan/archive/w1_core_axioms_decisions.md)（待拍板）。
 
 ## 1. 交付
 

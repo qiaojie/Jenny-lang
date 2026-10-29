@@ -1,7 +1,7 @@
 # 35 号：K0 公理正反例语料（C5 判据 (c)）
 
 > **日期**：2026-10-28
-> **依据**：[K0 第 4 版](../../memory/k0_memory_axioms.md) §5、§6；[存储类别卡片](../../memory/storage_class_cards.md)；[C5 落地映射计划](../../../plan/k0_c5_landing_plan.md) §5、§8。
+> **依据**：[K0 第 4 版](../../memory/k0_memory_axioms.md) §5、§6；[存储类别卡片](../../memory/storage_class_cards.md)；[C5 落地映射计划](../../../plan/archive/k0_c5_landing_plan.md) §5、§8。
 > **性质**：测试语料。本文件不是规范卷，不改规范与编译器；规范卷示例随 K5 后的落地批次同步。
 > **实跑**：`node compiler/tools/k0_axiom_examples.ts`（只读脚本，抽取本文件中信息串以 `jenny k0` 开头的围栏，逐条交给现行编译器）。结果见 §6。
 
@@ -546,7 +546,7 @@ R1：被调方直接覆写调用方位置（覆写三步），没有复制入帧
 
 ### A7　地址稳定
 
-依据：A7；异步帧卡片第 1、17 行；原生堆：计数卡片第 2 行；H1 S13；34 号 RV3-1。2026-10-30 内存简化 M-S1：帧与 `String` 字符地址恒定，`E0712` 退役，原反例 A7-N1、A7-N2 翻转为正例 A7-P2、A7-P3（[合并提案](../../../plan/string_two_state_simplification_proposal.md) §5.2）；跨挂起点改写来源的反例由 `E0202` 语料承担。
+依据：A7；异步帧卡片第 1、17 行；原生堆：计数卡片第 2 行；H1 S13；34 号 RV3-1。2026-10-30 内存简化 M-S1：帧与 `String` 字符地址恒定，`E0712` 退役，原反例 A7-N1、A7-N2 翻转为正例 A7-P2、A7-P3（[合并提案](../../../plan/archive/string_two_state_simplification_proposal.md) §5.2）；跨挂起点改写来源的反例由 `E0202` 语料承担。
 
 ```jenny k0 A7-P2 mode=parse expect=-
 async fn tick() -> void ! AnyError {

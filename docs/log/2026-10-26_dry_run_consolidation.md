@@ -8,7 +8,7 @@
 | :--- | :--- |
 | 逐包差异对照 ×7 | `docs/design/specs/tests/independent/W<n>_<主题>.diff.md` |
 | 汇总报告 | [29 号](../design/specs/tests/29_dry_run_consolidation.md)：合并缺陷表 C-01–C-57、根因组 G1–G12、门禁对照 |
-| 修复方案与裁定单 | [`dry_run_consolidated_fix_plan.md`](../plan/dry_run_consolidated_fix_plan.md)：42 条待裁定（D1.1–D12.2）、15 条直接修、12 批落地顺序 |
+| 修复方案与裁定单 | [`dry_run_consolidated_fix_plan.md`](../plan/archive/dry_run_consolidated_fix_plan.md)：42 条待裁定（D1.1–D12.2）、15 条直接修、12 批落地顺序 |
 | 台账 | A.21–A.28 标合并编号、状态改“待裁定”；新增 A.29（独立线条目）；状态图例加“待裁定 / 待修” |
 | 更正 | 22、25、27、28 号页首加更正注；W1 裁定单状态改为“已并入” |
 

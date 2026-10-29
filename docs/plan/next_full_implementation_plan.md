@@ -4,7 +4,7 @@
 > **前置**：
 > - 公理层与 K5 联合核对通过，落地批次 B0–B7 已全部完成（[`k5_landing_batches_plan.md`](./k5_landing_batches_plan.md)），[`core/00`–`05`](../design/specs/core/00_memory_model.md) 与 [`next/00`–`05`](../design/specs/next/00_syntax_and_control_flow.md) 规则已同步；
 > - 编译器 C1 前端（133 条产生式全量可解析）、C2（M1 所有权底座）、C3（M2 视图溯源 + K-1 两层摘要 `FlowImpl`）已准出（[`2026-10-28_m2_exit_report.md`](../tests/2026-10-28_m2_exit_report.md)）；
-> - 规范语料（[`spec_corpus_plan.md`](./spec_corpus_plan.md)，96 码 218 条）与 K0 公理语料（[`35_k0_axiom_examples.md`](../design/specs/tests/35_k0_axiom_examples.md)，71 条源码 + 13 条 `A13-R` 运行时故障注入）已就位；
+> - 规范语料（[`spec_corpus_plan.md`](./archive/spec_corpus_plan.md)，96 码 218 条）与 K0 公理语料（[`35_k0_axiom_examples.md`](../design/specs/tests/35_k0_axiom_examples.md)，71 条源码 + 13 条 `A13-R` 运行时故障注入）已就位；
 > - M2b-1 JS 参考执行与 `jrt` 审计运行时已准出：§7 指标 1–6 达成，2026-10-29 第二次独立复验通过（[`m2b_reference_execution_plan.md`](./m2b_reference_execution_plan.md)，[准出报告](../tests/2026-10-28_m2b1_exit_report.md)，[复验报告](../tests/2026-10-29_m2b1_independent_review.md)）。
 > **定位**：落实 2026-10-28 路线调整（用户：“先把 c99 后端实现延后，先把语言规范都推至成熟”）。以 **JS 参考执行 + `jrt` 审计运行时** 为伴随式运行期验证底座，实现 MVP 剩余里程碑（M3、M4）与 `next/` 扩展卷组（M5、M6，对应组件 `K-2`–`K-7`），做“静态诊断 ↔ 运行期后果”双向验证，**逐卷**把 `next/` 推至“现行”；C99 后端（M2b-2）置于最后。
 > **本计划的首要产出是规范缺陷的发现与修订**，实现是发现缺陷的手段；规范缺陷的处置见 §5。
@@ -193,7 +193,7 @@ flowchart TD
 
 | # | 来源 | 问题 | 建议 | 落地切片 |
 | :-: | :--- | :--- | :--- | :--- |
-| F3 | [`spec_corpus_plan.md`](./spec_corpus_plan.md) §8 | `if e is P { a, b } {}` 条件位置字段模式解析失败，`{` 被当作块起始 | 编译器修解析：条件表达式上下文中，`is` 后模式的 `{` 按附录 A `Pattern` 解析为字段模式；不改规范示例。若修解析须改 next/00 消歧规则，则转提案 | S1.1 |
+| F3 | [`spec_corpus_plan.md`](./archive/spec_corpus_plan.md) §8 | `if e is P { a, b } {}` 条件位置字段模式解析失败，`{` 被当作块起始 | 编译器修解析：条件表达式上下文中，`is` 后模式的 `{` 按附录 A `Pattern` 解析为字段模式；不改规范示例。若修解析须改 next/00 消歧规则，则转提案 | S1.1 |
 | F4 | 同上 | `import std.io.*` 报 `E0105` 而非 `E0501` | 仿 `::` → `E0110`，解析器专门识别 `.*` 并报 `E0501` | S1.1 |
 | F7 | 同上 | `E0204` 的授予只能写在依赖方的 `Tapestry.toml` 依赖项里（surface/02 §4），根包（可执行程序）无法表达自身被授予的能力 | 在 surface/02 §4 补根包写法，**只选一种**：在根包 `Tapestry.toml` 的包表中写 `allow_effects = [...]`，语义为“本包入口被授予的能力”，非根包写该键报错（需新码则先在 next/08 登记）。授予仍只在 `Tapestry.toml`，不新增源码属性 | S1.4 |
 | F8 | 同上 | `SyncContext.block_on` 只有名字没有签名 | 在 next/02 §2.2 补签名，形态与同节 `spawn` 一致：`pub fn block_on<T, E: Error>(self, own fiber: Fiber<T ! E>) -> T ! E`。`self` 还是 `mut self`、是否需要 `TaskError` 并入错误类型，落地时对照 §2.2 重入禁令与 `spawn` 签名核定后再写 | S3.3 |
@@ -283,11 +283,18 @@ S1.1 通过前须全部关闭。10 项均已有裁定或无需裁定，实施线
 
 | # | 内容 | 现状 | 裁定 |
 | :-: | :--- | :--- | :-: |
-| S1-9 | `impl Trait for Type` 覆盖缺失/签名不符、`impl` 目标不是 trait 的诊断码位：规范 §1.4 只命名 E0506–E0508，无覆盖码。本片**临时登记** `E0511_IMPL_TRAIT_METHOD_MISSING`（next/08 注"码位待验收裁定"）并已实现 | 已实施，待裁定认可码位/全名 | **待裁定** |
-| S1-10 | 关联类型无法在 impl 中绑定：`ImplDecl` 产生式成员仅 `DelegateClause \| FnDecl`，无 `type` 绑定位；trait 含 `type Item` 时 impl 永远写不出合法绑定 → `T.Item` 投影无落点 | 覆盖检查跳过 AssocTypeDecl；`T.Item` 未实现 | **待裁定**：附录 A `ImplDecl` 是否增 `type` 绑定产生式（`type Name = TypeExpr`） |
+| S1-9 | `impl Trait for Type` 覆盖缺失/签名不符、`impl` 目标不是 trait 的诊断码位：规范 §1.4 只命名 E0506–E0508，无覆盖码。本片**临时登记** `E0511_IMPL_TRAIT_METHOD_MISSING`（next/08 注"码位待验收裁定"）并已实现 | 已实施，待裁定认可码位/全名 | **已裁定**（见下） |
+| S1-10 | 关联类型无法在 impl 中绑定：`ImplDecl` 产生式成员仅 `DelegateClause \| FnDecl`，无 `type` 绑定位；trait 含 `type Item` 时 impl 永远写不出合法绑定 → `T.Item` 投影无落点 | 覆盖检查跳过 AssocTypeDecl；`T.Item` 未实现 | **已裁定**：增加（见下第 2 条） |
 | S1-11 | 包级孤儿规则（`impl Trait for Type` 须在 trait 或 type 所属包内声明）依赖 M4 模块图/包归属，单文件内两声明同包恒满足 | 未实现，随 S1.4 模块卷 | — |
 | S1-12 | `E0506` 效果子集律依赖 S1.4 `effect_inferencer`（推导集 + `mask` + 模块边界 `allow_effects` 元数据），本片不可判定 | 语料 E0506-N1/P1 保持 `mode: gap` | — |
-| S1-13 | `heap T` 值 → `heap dyn Trait` 的实参兼容（须有 `impl Trait for T`）依赖完整实参↔形参可赋值性检查（现行检查器无该 lattice，仅字面量约束链） | 未实现；E0203 窄版已拦 view 值进擦除位 | **待裁定**：无 impl 关系时归类 illtyped（无新码）还是登记专用码 |
+| S1-13 | `heap T` 值 → `heap dyn Trait` 的实参兼容（须有 `impl Trait for T`）依赖完整实参↔形参可赋值性检查（现行检查器无该 lattice，仅字面量约束链） | 未实现；E0203 窄版已拦 view 值进擦除位 | **已裁定**：编译错误、登记专用码（见下第 3 条） |
+
+**拍板结论**（2026-10-30，用户：“修复一下链接，裁定项按建议来”；建议见 [S1.3 静态侧验收](../tests/2026-10-30_s1_3_static_acceptance.md) §5）：
+
+1. **S1-9**：认可 `E0511_IMPL_TRAIT_METHOD_MISSING`（next/01 §1.4 第 2 条已要求编译期校验覆盖关系，只缺码）；状态登记为 `vnext`，随 next/01 升格改为现行（验收 M2）；
+2. **S1-10**：附录 A `ImplDecl` 成员增加关联类型绑定产生式 `type Name = TypeExpr`；按 §3.3 同批改 next/01 示例、`grammar-sync`、解析器与语料；
+3. **S1-13**：具体类型擦除为 `dyn Trait` / `heap dyn Trait` 而没有对应 `impl Trait for T` 时为编译错误，登记专用码（建议 `E0512_DYN_ERASURE_WITHOUT_IMPL`，先在 next/08 登记再使用），判定只查 impl 关系是否存在；不采用“归类 illtyped”；
+4. **里氏契约判定口径（验收 B1 衍生）**：只有能证明违例时才报 `E0507` / `E0508`；证明不了按“未证明”处理、不报错，由 trait `ensures` 织入实现返回路径与契约 fuzz 在运行期兜底。须同批回填 next/01 §1.4 第 3 条。
 
 S1.3 剩余交付（下一切片，均属原行 jrt 侧）：`gen.ts`/`jrt` 泛型实例化类型字典（type_id + 谓词）、`dyn`/`heap dyn` 胖指针动态分发与 `.try_as<T>()`、`heap fn` 盒装闭包求值与 m-2 误报修复。
 
@@ -299,8 +306,8 @@ S1.3 剩余交付（下一切片，均属原行 jrt 侧）：`gen.ts`/`jrt` 泛�
 
 | 切片 | 提案 | 状态 | 须在何时之前 | 对本计划的影响 |
 | :--- | :--- | :---: | :--- | :--- |
-| **M-S1** `String` 两态 + 帧地址恒定 | [`string_two_state_simplification_proposal.md`](./string_two_state_simplification_proposal.md)（原 P-S、P-F 合并） | ✅ 已落地（2026-10-30） | S3.1 开工 | S3.1 删去 `E0712` 与挂起点帧重分配模拟；S3.2 删去 `pin_count` 与三步搬移协议审计，(a′) 次序保留；§9 `E0712` 计入退役码 |
-| **M-S2** `arena('a) T` 统一 16B | [`arena_branded_pointer_uniform_layout_proposal.md`](./arena_branded_pointer_uniform_layout_proposal.md) | ✅ 已落地（2026-10-30） | S2.3 开工 | S2.3 按全语境统一 16B / 24B 布局实现，无 D.9 瘦字段、`F-06` 与 `to_fat()` |
+| **M-S1** `String` 两态 + 帧地址恒定 | [`string_two_state_simplification_proposal.md`](./archive/string_two_state_simplification_proposal.md)（原 P-S、P-F 合并） | ✅ 已落地（2026-10-30） | S3.1 开工 | S3.1 删去 `E0712` 与挂起点帧重分配模拟；S3.2 删去 `pin_count` 与三步搬移协议审计，(a′) 次序保留；§9 `E0712` 计入退役码 |
+| **M-S2** `arena('a) T` 统一 16B | [`arena_branded_pointer_uniform_layout_proposal.md`](./archive/arena_branded_pointer_uniform_layout_proposal.md) | ✅ 已落地（2026-10-30） | S2.3 开工 | S2.3 按全语境统一 16B / 24B 布局实现，无 D.9 瘦字段、`F-06` 与 `to_fat()` |
 
 ## 9. 全局里程碑与语料追踪
 

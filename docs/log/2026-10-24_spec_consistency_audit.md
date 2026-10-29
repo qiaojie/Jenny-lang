@@ -1,6 +1,6 @@
 # 开发日志 2026-10-24：规范一致性审计
 
-> 计划：[`../plan/spec_consistency_audit_plan.md`](../plan/spec_consistency_audit_plan.md)（立项 `2861227`）
+> 计划：[`../plan/spec_consistency_audit_plan.md`](../plan/archive/spec_consistency_audit_plan.md)（立项 `2861227`）
 > 报告：[`../tests/2026-10-24_spec_consistency_audit.md`](../tests/2026-10-24_spec_consistency_audit.md)
 > 状态：审计完成，**未改任何规范**；修订待用户按报告 §4 批次拍板。
 

@@ -56,7 +56,7 @@
 
 ## 3. 异步帧卡片（存储类别 2）
 
-依据 [K2 core/00 §12](../../memory/draft/k2_async_boundary_draft.md) 的卡片定稿、next/02 §1.3–§1.4、next/03 §3.3、A3 / A13 与 [H1 专项提案](../../memory/draft/h1_async_mut_inplace_proposal.md)（2026-10-27 已裁定：`async mut` 原地借用；出借帧固定随 2026-10-30 内存简化 M-S1 删除，帧地址恒定，见[合并提案](../../../plan/string_two_state_simplification_proposal.md)）。
+依据 [K2 core/00 §12](../../memory/draft/k2_async_boundary_draft.md) 的卡片定稿、next/02 §1.3–§1.4、next/03 §3.3、A3 / A13 与 [H1 专项提案](../../memory/draft/h1_async_mut_inplace_proposal.md)（2026-10-27 已裁定：`async mut` 原地借用；出借帧固定随 2026-10-30 内存简化 M-S1 删除，帧地址恒定，见[合并提案](../../../plan/archive/string_two_state_simplification_proposal.md)）。
 
 | # | 卡片项 | 内容 | 出处 |
 | :-: | :--- | :--- | :--- |

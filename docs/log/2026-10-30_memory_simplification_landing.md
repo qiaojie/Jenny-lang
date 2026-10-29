@@ -1,6 +1,6 @@
 # 内存简化规范切片落地日志（M-S1 / M-S2，2026-10-30）
 
-> **计划**：[合并提案（M-S1）](../plan/string_two_state_simplification_proposal.md)、[arena 统一 16B 提案（M-S2）](../plan/arena_branded_pointer_uniform_layout_proposal.md)；整体规划登记见 [next_full_implementation_plan.md](../plan/next_full_implementation_plan.md) §8.4。
+> **计划**：[合并提案（M-S1）](../plan/archive/string_two_state_simplification_proposal.md)、[arena 统一 16B 提案（M-S2）](../plan/archive/arena_branded_pointer_uniform_layout_proposal.md)；整体规划登记见 [next_full_implementation_plan.md](../plan/next_full_implementation_plan.md) §8.4。
 > **评审**：[2026-10-30 三份提案评审](../tests/2026-10-30_memory_simplification_proposals_review.md)。
 > **拍板**：用户 2026-10-30：“提案已修订完成，现在可以开工了”。
 

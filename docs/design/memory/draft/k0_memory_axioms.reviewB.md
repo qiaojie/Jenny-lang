@@ -3,7 +3,7 @@
 > **评审线**：B（对抗与跨卷视角）
 > **评审对象**：
 > - 主文档：[K0 第 4 版：Jenny 内存模型公理](../k0_memory_axioms.md)（基线提交 `08ec1a6`）
-> - 配套承接文档：[存储类别卡片草案](../storage_class_cards.md)、[H1 专项提案](./h1_async_mut_inplace_proposal.md)、[K6 位置与求值事件草案](./k6_place_and_evaluation_draft.md)、[K7 故障拆除与域结束续点草案](./k7_teardown_continuation_draft.md)、[`FiberLocal<T>` 访问 API 草案](./fiberlocal_access_api_draft.md)、[规范修改清单](../../../plan/reverify_fix_change_ledger.md)
+> - 配套承接文档：[存储类别卡片草案](../storage_class_cards.md)、[H1 专项提案](./h1_async_mut_inplace_proposal.md)、[K6 位置与求值事件草案](./k6_place_and_evaluation_draft.md)、[K7 故障拆除与域结束续点草案](./k7_teardown_continuation_draft.md)、[`FiberLocal<T>` 访问 API 草案](./fiberlocal_access_api_draft.md)、[规范修改清单](../../../plan/archive/reverify_fix_change_ledger.md)
 > **评审范围**：按 [K0 第 4 版 §7](../k0_memory_axioms.md) 与 [K0 第 3 版 §8](./k0_axiom_system_draft.md) 第 2 轮独立评审要求，逐项核查：
 > 1. 附录 A 三处“待核”事项与第 3 版 → 第 4 版去特例化含义核对；
 > 2. 四大重点交界（`M-H1-01` 出借帧固定 × `A3` × `K7` 结构化终止、`M-F2-01` 只读分配 × `A2/A3/A5`、`F-4` 托管堆消除规则 `E-1`–`E-3` 及 `KA (ii)` 独立论证、`F-5` `FiberLocal` 混合规则 `E-1′`–`E-3′`）；

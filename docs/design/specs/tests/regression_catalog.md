@@ -1,6 +1,6 @@
 # 回测清单
 
-> **状态**：现行（2026-10-28 建立，[计划](../../../plan/regression_catalog_plan.md)）。
+> **状态**：现行（2026-10-28 建立，[计划](../../../plan/archive/regression_catalog_plan.md)）。
 > **定位**：改动或新增规范时的回测入口。**只做索引**：用例的程序形态、期望与推导链都留在原出处，本清单只写 ID、出处与归属，不复制内容。
 > **运行**：`node compiler/tools/regress.ts` 跑 §1 全部可执行项并与基线对比；`node compiler/tools/regress.ts --catalog` 校验 §5 各出处的用例 ID 都已在 §3 或 §4 登记。
 > **纪律**：见 [AGENTS.md](../../../../AGENTS.md) §3.3 第 4 条。
@@ -34,8 +34,8 @@
 | E12 | 表面基线 | `tests/surface/run_tests.ts` | 表面统一迁移的语义基线与 ABI 字符串 | 24 通过 |
 | E13 | seed_10 | `src/jenny.ts check <file>`，`benchmarks/seed_10` 下全部 `.jn` / `.jni` | 端到端解析与 M1 语义 | 20 / 20 退出码 0 |
 | E14 | K0 公理语料 | `tools/k0_axiom_examples.ts` | [35 号](./35_k0_axiom_examples.md) | 74 条（2026-10-30 M-S1：A7-N1 / N2 翻转为 A7-P2 / P3，新增 A7-P4、A7-N3、A7-N4）：run 29/29；gap 6（待组件 6——构建级 A4-P3 / A4-N4 由 flow_summary_tests 与 m2_gate 承接、A2-P3 / A8-P2 待 M2b、A8-P1 / A8-N1 待 C4，已命中 0，误报 0）；parse 39/39（2026-10-28 C3.5 增 A4-P2 / A4-N3 / A6-N3；M-S1 增 3） |
-| E15 | 规范审计 | `tools/spec_audit.ts` | 关键字、旧拼写、未决项登记等（D1–D5） | 退出码 0；200 条（D1 21、D2 0、D3 9、D3f 24、D4 67、D5 78；S1.3：D1 +13 全为规范内 plan 文档搬迁后的失效链接（string_two_state / k5_fix / full_dry_run / arena_branded 提案路径），基线订正属过期漂移非本片引入；delegate 覆盖豁免落地后 next/01 L98 的 E0511 条目消解，D3 回落至 9）。D3 逐条定性（S1.1 第二轮验收 m5 订正）：`next/00` L386 `E0201` 为 M2 检查器误报 m-2 随 M5 修（L407 `E0336` 随 S1-6 `iter fn` 豁免裁定消解）；`next/01` `#`、`next/05` `@safe` 两条既有解析项；`next/02` 两条 `E0312` 是检查器缺口（标注约束未穿过 `new shared(…)` 传字面量），挂 S3.3；`next/04` 三条：`L569` `E0315` 为跨卷冲突（`str` 作 arena 头 vs core/01 §1.2，登记 §8 S1-8 待裁定），`L302` `E0311` / `L344` `E0106` 为示例自身问题按 F10 随升格处置。S1.1 曾使 D3 升至 14：区间端点约束修复 1 条、验收 B4（未解析构造头按 Q4 不透明）消去 `next/04` 四条后落至 9；S1-6 `iter fn` 豁免落地后再减 1 至 8，见 [M2 复验](../../../tests/2026-10-28_m2_independent_review.md) 与 S1.1 日志 |
-| E16 | 规范语料 | `tools/spec_corpus.ts --strict` | `compiler/tests/spec_corpus/`：按诊断码组织的正反例，next/08 全部现行 / vnext 码各至少一条反例与一条近邻正例（[计划](../../../plan/spec_corpus_plan.md)） | 239 条：run 152/152；gap 87（误报 0）；known 0；覆盖 99 / 99 码（`E0706` 反例豁免，F9；2026-10-30 M-S1 删除退役码 `E0712` 两条 gap 用例；S1.3 E0511 登记后 99 码全覆盖）（2026-10-30 S1.1：E0304–E0307 / E0311–E0315 / E0319 / E0320 / E0217 / E0218 / E0336 / E0501 落地转正，E0319-P2 / E0501-N1 known 修复，新增 E0336-P1 / N1；第二轮验收后增 E0319-P3、E0315-P2 / N2；裁定落地轮增 E0337-N1 / N2 / P1（穷尽拆码）、E0218-N2（合成方法禁手写）、E0311-P2（`val r: T ! E` 注解位）；第三轮验收修复增 E0336-N2 / P2（嵌套 break 正反）、E0312-P2（臂绑定定型）、E0338-N1 / P1（guard else 发散正反）；S1.3 增 E0511-N1 / N2 / N3 / P1（trait 覆盖 / 签名 / 非 trait 目标 / 空块盖章）、E0203-N5 / P4（heap dyn 擦除入口正反）、E0205-N3 / P2（heap fn 借用捕获正反）、E0507 / E0508 各 N1 / P1 转正（里氏契约）、E0302 两例期望剔除门禁码 E0109） |
+| E15 | 规范审计 | `tools/spec_audit.ts` | 关键字、旧拼写、未决项登记等（D1–D5） | 退出码 0；186 条（D1 8、D2 0、D3 9、D3f 24、D4 67、D5 78；S1.3 一度因计划归档 `df2317a` 的 13 处失效链接升至 D1 21，2026-10-30 已修复链接，回到 D1 8；delegate 覆盖豁免落地后 next/01 L98 的 E0511 条目消解，D3 为 9）。D3 逐条定性（S1.1 第二轮验收 m5 订正）：`next/00` L386 `E0201` 为 M2 检查器误报 m-2 随 M5 修（L407 `E0336` 随 S1-6 `iter fn` 豁免裁定消解）；`next/01` `#`、`next/05` `@safe` 两条既有解析项；`next/02` 两条 `E0312` 是检查器缺口（标注约束未穿过 `new shared(…)` 传字面量），挂 S3.3；`next/04` 三条：`L569` `E0315` 为跨卷冲突（`str` 作 arena 头 vs core/01 §1.2，登记 §8 S1-8 待裁定），`L302` `E0311` / `L344` `E0106` 为示例自身问题按 F10 随升格处置。S1.1 曾使 D3 升至 14：区间端点约束修复 1 条、验收 B4（未解析构造头按 Q4 不透明）消去 `next/04` 四条后落至 9；S1-6 `iter fn` 豁免落地后再减 1 至 8，见 [M2 复验](../../../tests/2026-10-28_m2_independent_review.md) 与 S1.1 日志 |
+| E16 | 规范语料 | `tools/spec_corpus.ts --strict` | `compiler/tests/spec_corpus/`：按诊断码组织的正反例，next/08 全部现行 / vnext 码各至少一条反例与一条近邻正例（[计划](../../../plan/archive/spec_corpus_plan.md)） | 239 条：run 152/152；gap 87（误报 0）；known 0；覆盖 99 / 99 码（`E0706` 反例豁免，F9；2026-10-30 M-S1 删除退役码 `E0712` 两条 gap 用例；S1.3 E0511 登记后 99 码全覆盖）（2026-10-30 S1.1：E0304–E0307 / E0311–E0315 / E0319 / E0320 / E0217 / E0218 / E0336 / E0501 落地转正，E0319-P2 / E0501-N1 known 修复，新增 E0336-P1 / N1；第二轮验收后增 E0319-P3、E0315-P2 / N2；裁定落地轮增 E0337-N1 / N2 / P1（穷尽拆码）、E0218-N2（合成方法禁手写）、E0311-P2（`val r: T ! E` 注解位）；第三轮验收修复增 E0336-N2 / P2（嵌套 break 正反）、E0312-P2（臂绑定定型）、E0338-N1 / P1（guard else 发散正反）；S1.3 增 E0511-N1 / N2 / N3 / P1（trait 覆盖 / 签名 / 非 trait 目标 / 空块盖章）、E0203-N5 / P4（heap dyn 擦除入口正反）、E0205-N3 / P2（heap fn 借用捕获正反）、E0507 / E0508 各 N1 / P1 转正（里氏契约）、E0302 两例期望剔除门禁码 E0109） |
 | E17 | M2 准出门禁 | `tests/sema/m2_gate.ts` | M2 14 码正反例（同构 spec_corpus M2 用例）+ W0202 构建级差分 + 契约注明 + `unknownSites` 计数器 | 5 通过（2026-10-28 C3.6 建立） |
 | E18 | 参考执行运行时 | `tests/runtime/jrt_tests.ts` | M2b-1 `jrt` 审计运行时：每类违例（UAF、双重析构、读已移交 / 未初始化、失效引用、泄漏）必报与不报、析构次序与两阶段、覆写三步、故障与整数（[M2b-1 计划](../../../plan/m2b_reference_execution_plan.md)） | 29 通过（2026-10-28 R1 建立；同日补 subLoc 用例；2026-10-29 R8 补失效切片读长度） |
 | E19 | 类型检查 | `node_modules/typescript/bin/tsc -p .`（`package.json` 脚本 `typecheck`） | `compiler/` 全部 TS 源码、测试与工具（`tsconfig.json` 排除两个已归档的一次性迁移脚本）；`erasableSyntaxOnly` 保证源码可被 Node 直接剥类型运行。依赖 `typescript` 5.9.2、`@types/node` 24.19.2（开发依赖，`package-lock.json` 锁定） | 0 错误（2026-10-28 建立） |
@@ -90,7 +90,7 @@
 
 ## 3. 按公理的用例索引
 
-同一用例可归属多条公理，会在多处出现。ID 的编号方式见[计划](../../../plan/regression_catalog_plan.md) §2：34 号场景前缀 `34-`，33 号前缀 `33-`，K6 §6 与访问 API §7 的必测条目按“节号.序号”编号。K7 §9 第 3–10 条即 35 号 A13-R1–R13。
+同一用例可归属多条公理，会在多处出现。ID 的编号方式见[计划](../../../plan/archive/regression_catalog_plan.md) §2：34 号场景前缀 `34-`，33 号前缀 `33-`，K6 §6 与访问 API §7 的必测条目按“节号.序号”编号。K7 §9 第 3–10 条即 35 号 A13-R1–R13。
 
 ### A1　所有权树
 

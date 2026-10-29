@@ -3,14 +3,14 @@
 > **成熟度**：候选（2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
 > **2026-10-25 阶段 3B 批量裁定**（[并发批量裁定单](../../../plan/archive/concurrency_batch_decisions.md)）：effect 标签 `Sync` 更名为 `Lock`；`AsyncMutex` 进入等待图、仿真层“全体阻塞即死锁”判据；`E0712` 改为静态规则；`async fn` 的 `mut` 形参全出口写回；`Channel` / `LocalChannel` 分流；`FiberScope.spawn_parallel` 允许只读借用父帧；附录 B-1、B-2、B-3、B-5 关闭。**3D**（[子任务错误与 `ErrorTrace` 提案](../../../plan/archive/subtask_error_and_trace_proposal.md)）：子任务错误经 `fiber.scope` 回传（首个错误胜出）、非结构化投递返回 `CompletionFuture`、未观察错误钩子；`ErrorTrace` 规则定稿于 core/04 §2.5。**3C 修订**（[13 号推演](../tests/13_concurrency_appendix_c_dry_run.md) C-1 / C-5，用户裁定）：投递入口按类型分流——当前上下文 `fiber.spawn_local`、`Send ∧ Sync` 的 `SyncContext.spawn`、独立的 `WorkPool.spawn_parallel`；`CompletionFuture.cancel` 取消非结构化任务；上下文关闭协议。
 > **层级**：vNext 候选（deferred 特性回归时的目标文本，**非 MVP 实现依据**；节内按 L0 公理 / L1 表面 / L2 实现目标标注）
-> **验证状态**：誊写自旧 07 卷已过推演部分 + 按 07 卷推演报告 S3-PATCH-1 ~ 25 重写 + 六项 2026-10-21 裁定落地（见各节脚注）；**纸面推演已完成**（[`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md)，2026-10-22；缺陷状态见[缺陷销项台账](../tests/defect_ledger.md)）；未决项见附录 B / C；2026-10-25/26 多轮改写后的复核并入[全量纸面推演](../../../plan/full_dry_run_plan.md) W4
+> **验证状态**：誊写自旧 07 卷已过推演部分 + 按 07 卷推演报告 S3-PATCH-1 ~ 25 重写 + 六项 2026-10-21 裁定落地（见各节脚注）；**纸面推演已完成**（[`../tests/02_concurrency_dry_run.md`](../tests/02_concurrency_dry_run.md)，2026-10-22；缺陷状态见[缺陷销项台账](../tests/defect_ledger.md)）；未决项见附录 B / C；2026-10-25/26 多轮改写后的复核并入[全量纸面推演](../../../plan/archive/full_dry_run_plan.md) W4
 > **誊写来源**：[`../../archive/v2.0/specs/07_concurrency_and_fiber.md`](../../archive/v2.0/specs/07_concurrency_and_fiber.md)（281 行全量）
 > **推演依据**：[`../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md`](../../archive/v2.0/tests/07_concurrency_and_fiber_dry_run.md)（S3-GAP-1 ~ 25；GAP 清单内段落均已按对应 PATCH 重写，未原样搬运）
 > **上游依赖**：MVP 公理层 [`../../mvp/specs/core/01_types.md`](../core/01_types.md)（类型底座）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（所有权状态机、§4.6 借用绑定演算）、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)（视图与 Origin）、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（effect 推导制）；trait 体系 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)（`Send`/`Sync` 标记特征、泛型约束文法）；GC vNext [`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)（非移动 + 全 8B 裸指针 + 影子帧根；2026-10-26 起统一引用计数 + 后备追踪，next/03 §2.2）
 > **回归前置条件**：见附录 C（MVP 准出 + GC vNext 阶段 1/2 验证 + 本卷纸面推演 0 🔴）
 
 > **公理层落地**（2026-10-28，[落地批次](../../../plan/k5_landing_batches_plan.md) B5）：§1.3 `async mut` 原地借用与出借帧固定、`E0712` 改名并按地址引用判定（M-H1-01、M-AX-09）；§1.4 删除写回；§2.3 结果视图与擦除点推导事实；§3 承载限制；§4 子任务闭包体为异步上下文；§5.1 `DomainBound` 归纳定义、擦除载体加查与同步原语行；§6.4.1 / §6.5 计数溢出；§7.1 `LocalChannel` 视图与 `TreeOnly` 禁令；§7.2 `FiberLocal` / `ThreadLocal` 访问协议；§11.3 拆除续点。公理见 [core/00](../core/00_memory_model.md) §11（A3、A7、A12、A13、A14），存储类别见 [core/05](../core/05_storage_classes.md)。
-> **内存简化 M-S1**（2026-10-30，[合并提案](../../../plan/string_two_state_simplification_proposal.md)）：§1.3 改为帧与纤程控制块地址恒定，删除出借帧固定计数与 `fiber.scope` 帧固定特例，`E0712` 退役；§1.4 (a′) 次序保留；§10 反例 3 改为 `E0202`。
+> **内存简化 M-S1**（2026-10-30，[合并提案](../../../plan/archive/string_two_state_simplification_proposal.md)）：§1.3 改为帧与纤程控制块地址恒定，删除出借帧固定计数与 `fiber.scope` 帧固定特例，`E0712` 退役；§1.4 (a′) 次序保留；§10 反例 3 改为 `E0202`。
 ---
 
 ## 0. 定位与术语
@@ -56,7 +56,7 @@
 ### 1.3 帧地址恒定（2026-10-30 内存简化 M-S1 改写，原“帧位置无关性：L2 实现目标”）
 
 - **L0 语义承诺（本卷保证）**：`Fiber` 值的所有权语义、取消语义与跨线程投递规则稳定；`<Fn>_Frame` 对外只暴露 opaque 句柄，其内部布局不进入语言 ABI 契约，编译器可在保持语义的前提下改变打包策略。
-- **帧与纤程控制块地址恒定（L0，[core/00](../core/00_memory_model.md) A7）**：`<Fn>_Frame` 由运行时独立分配（§1.2 第 3 条），自打包创建至释放地址不变；`Fiber`、调度队列与等待队列只传帧指针，不按值搬移帧。纤程控制块（含 `FiberLocal` 槽表）自纤程创建至终止地址不变；纤程迁移执行载体时只迁移调度归属。全语言不引入用户可见的 `Pin`。原 L2 目标“帧可任意按值搬移”（裁定 5）未曾兑现，随本次改写放弃，`E0712_ADDRESS_REF_ACROSS_SUSPEND`、出借帧固定计数与 `fiber.scope` 帧固定特例一并删除（[合并提案](../../../plan/string_two_state_simplification_proposal.md)）。
+- **帧与纤程控制块地址恒定（L0，[core/00](../core/00_memory_model.md) A7）**：`<Fn>_Frame` 由运行时独立分配（§1.2 第 3 条），自打包创建至释放地址不变；`Fiber`、调度队列与等待队列只传帧指针，不按值搬移帧。纤程控制块（含 `FiberLocal` 槽表）自纤程创建至终止地址不变；纤程迁移执行载体时只迁移调度归属。全语言不引入用户可见的 `Pin`。原 L2 目标“帧可任意按值搬移”（裁定 5）未曾兑现，随本次改写放弃，`E0712_ADDRESS_REF_ACROSS_SUSPEND`、出借帧固定计数与 `fiber.scope` 帧固定特例一并删除（[合并提案](../../../plan/archive/string_two_state_simplification_proposal.md)）。
 - **跨挂起点的地址引用**：视图、借用绑定（如 `if n is some(x)` 中的 `x`）与被调帧保存的 `mut` 目标地址可以跨越 `.await`，与同步代码一致；其安全由既有规则承担——来源在借用区间内冻结或独占（A3、A5，`E0202`、`E0106`），来源不早于引用死亡（A6，`E0203`、`E0207`），取消时子帧先于父帧局部析构（§1.4 (a′)，A13）。`String` 字符在静态池或 RC 堆块上，地址不随帧或值移动（core/01 §3.2）。
 - **形参入帧**（S3-PATCH-7；2026-10-28 按 M-H1-01 改写，取代原“`mut` 形参按值搬入、出口写回”）：
   - `async fn` 的 > 16B 值形参与 `String` 形参照旧**按值搬入被调方帧**（位模式副本，调用方仍是所有者，被调方不析构）；
@@ -64,7 +64,7 @@
   - 这些形参的落点见 core/02 §2.6；按值搬入帧的形参与 `mut` 形参都不作返回视图的源（[core/03 §3.3](../core/03_views_and_origin.md)，D-1′，违者 `E0207`）。
 - ~~**出借帧固定**（2026-10-28，M-H1-01 R2）~~、~~**帧固定：持有活跃 `fiber.scope` 调用的帧不搬移**（2026-10-25 S1 推演 S-2）~~——2026-10-30 M-S1 删除：帧地址恒定，不需要固定计数与固定特例；`async mut` 的独占区间（core/02 §2.1 第 4 条）与 `fiber.scope` 的借用规则（§4）不变。
 
-> 【改写脚注】原设计：旧 07 卷 §1.2.2 将"免 `Pin` 位置无关"作为规范性定理；S3-GAP-7 以合法反例（SSO 视图、定长数组切片、隐式取址 ABI）证伪后，裁定 5 降级为 L2 目标，由 `E0712` 与形参搬迁两条静态规则保障可达性，又陆续补出出借帧固定（M-H1-01 R2）与 `fiber.scope` 帧固定（S-2）。／改写理由（2026-10-30 M-S1）：子帧早已独立分配、指针持有（§1.2 第 3 条），按值搬移帧没有性能前提；为它付出的 `E0712`、固定计数、GC 改写 `base` 与复合根三步协议属 R-B 代价。改为帧地址恒定后上述机制整体删除，纸面推演见[合并提案](../../../plan/string_two_state_simplification_proposal.md) §4。
+> 【改写脚注】原设计：旧 07 卷 §1.2.2 将"免 `Pin` 位置无关"作为规范性定理；S3-GAP-7 以合法反例（SSO 视图、定长数组切片、隐式取址 ABI）证伪后，裁定 5 降级为 L2 目标，由 `E0712` 与形参搬迁两条静态规则保障可达性，又陆续补出出借帧固定（M-H1-01 R2）与 `fiber.scope` 帧固定（S-2）。／改写理由（2026-10-30 M-S1）：子帧早已独立分配、指针持有（§1.2 第 3 条），按值搬移帧没有性能前提；为它付出的 `E0712`、固定计数、GC 改写 `base` 与复合根三步协议属 R-B 代价。改为帧地址恒定后上述机制整体删除，纸面推演见[合并提案](../../../plan/archive/string_two_state_simplification_proposal.md) §4。
 
 ### 1.4 两阶段取消协议（S3-PATCH-8 / S3-PATCH-10，L0）
 
