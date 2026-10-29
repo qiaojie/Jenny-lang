@@ -1,6 +1,6 @@
 # 内存地址恒定与 `String` 两态化简合并提案（P-S + P-F 合一）
 
-> **状态**：已拍板，落地中（用户 2026-10-30：“提案已修订完成，现在可以开工了”；作为独立规范切片 M-S1 落地，日志见 [`2026-10-30_memory_simplification_landing.md`](../log/2026-10-30_memory_simplification_landing.md)）。草案曾按 [2026-10-30 评审报告](../tests/2026-10-30_memory_simplification_proposals_review.md) 合并修订
+> **状态**：已落地（2026-10-30，规范切片 M-S1，日志见 [`2026-10-30_memory_simplification_landing.md`](../log/2026-10-30_memory_simplification_landing.md)、回测见 [`2026-10-30_memory_simplification_landing_regression.md`](../tests/2026-10-30_memory_simplification_landing_regression.md)，待验收线独立验收）。草案曾按 [2026-10-30 评审报告](../tests/2026-10-30_memory_simplification_proposals_review.md) 合并修订
 > **提出日期**：2026-10-29（2026-10-30 合并修订）
 > **合并说明**：按评审报告 §3.2 与 §6.3，原 P-S（`String` 两态化简）与原 P-F（异步帧与纤程控制块地址固定，见 [`async_frame_non_moving_proposal.md`](./async_frame_non_moving_proposal.md)）相互耦合——二者合流后，[`core/00 §10.1`](../design/specs/core/00_memory_model.md) 中的“可搬移存储”集合化为空集 $\varnothing$，`E0712_ADDRESS_REF_ACROSS_SUSPEND` 一步退役，故合并为本单一提案，作为独立的规范切片落地。
 > **遵循宪章**：[`AGENTS.md`](../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺、第 7 条 L0 推演）

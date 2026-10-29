@@ -1,6 +1,6 @@
 # `arena('a) T` 品牌指针统一 16B 布局化简提案（移除 D.9 字段 8B 瘦存储分裂）
 
-> **状态**：已拍板，落地中（用户 2026-10-30：“提案已修订完成，现在可以开工了”；作为独立规范切片 M-S2 落地，在 M-S1 之后，日志见 [`2026-10-30_memory_simplification_landing.md`](../log/2026-10-30_memory_simplification_landing.md)）。草案曾按 [2026-10-30 评审报告](../tests/2026-10-30_memory_simplification_proposals_review.md) 修订
+> **状态**：已落地（2026-10-30，规范切片 M-S2，日志见 [`2026-10-30_memory_simplification_landing.md`](../log/2026-10-30_memory_simplification_landing.md)、回测见 [`2026-10-30_memory_simplification_landing_regression.md`](../tests/2026-10-30_memory_simplification_landing_regression.md)，待验收线独立验收）。草案曾按 [2026-10-30 评审报告](../tests/2026-10-30_memory_simplification_proposals_review.md) 修订
 > **提出日期**：2026-10-29（2026-10-30 修订）
 > **遵循宪章**：[`AGENTS.md`](../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺）
 > **关联规划**：[`next_full_implementation_plan.md`](./next_full_implementation_plan.md)（阶段 2 S2.3 `next/04` Arena 实现前置）
