@@ -122,7 +122,7 @@
 | `E0511` | `E0511_IMPL_TRAIT_METHOD_MISSING` | E | vnext | next/01 §1.4 | `impl Trait for Type` 未满足 trait 要求：抽象方法缺失/签名不符，或 impl 目标解析到非 trait 声明（S1.3 裁定认可码位、已实现，随卷升格转现行） |
 | `E0512` | `E0512_DYN_ERASURE_WITHOUT_IMPL` | E | vnext | next/01 §2.1 | 具体类型擦除为 `dyn Trait` / `heap dyn Trait` 但无对应 `impl Trait for T`（S1.3 裁定登记、已实现，随卷升格转现行） |
 | `E0513` | `E0513_ORPHAN_IMPL` | E | vnext | next/01 §1.4（包级孤儿规则） | `impl Trait for Type` 既不在 trait 所属包内、也不在 type 所属包内声明（S1-11；2026-10-30 S1.4 验收裁定保留码位、随 next/01 卷升格转现行） |
-| `E0514` | `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` | E | vnext | surface/02 §4 | 非根包的 `Tapestry.toml` 写 `[package]` 包表（授予表只对根包生效；S1.4 验收 B2 裁定落地） |
+| `E0514` | `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` | E | 现行 | surface/02 §4 | 非根包的 `Tapestry.toml` 写 `[package]` 包表（授予表只对根包生效；S1.4 验收 B2 裁定落地，定义卷为现行卷故登记现行） |
 | `E0701` | `E0701_AWAIT_OUTSIDE_ASYNC` | E | vnext | next/02 §9 | 非 `async fn` 中使用 `.await` |
 | `E0703` | `E0703_REENTRANT_BLOCK_ON` | E | vnext | next/02 §9 | Continuation 内重入 `block_on` |
 | `E0704` | `E0704_CROSS_DOMAIN_SEND` | E | vnext | next/02 §5、§9 | 跨域传递不满足 `Send` 的数据 |
@@ -133,7 +133,7 @@
 | `E0711` | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | E | 现行 | core/04 §5.3 | `uncheck` 围栏内访问未证明在界内 |
 | `E0713` | `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §11 | `ThreadLocal<T>` 的 `T` 含域绑定类型（`gc`、`gc(weak)`、`handle`、`arena` 等；2026-10-26 由“托管引用”放宽） |
 | `E0714` | `E0714_LOCAL_SLOT_SAME_KEY_REENTRY` | E | vnext | next/02 §7.2 | 对同一 `FiberLocal` / `ThreadLocal` 键的冲突嵌套访问（`read` 内 `write`、`write` 内任意访问）经摘要可证时编译期拒绝；判不了的由槽状态在运行期检出 `RUNTIME_BORROW_VIOLATION`（M-K2-11、M-CD-06；2026-10-28 B5 落地） |
-| `E0905` | `E0905_TEST_LITERAL_OVERFITTING` | E | 现行 | surface/02 §6 | `.jn` 中出现 `jenny_test` 专用字面量 |
+| `E0905` | `E0905_TEST_LITERAL_OVERFITTING` | E | 现行 | surface/02 §6 | `.jn` 中出现 `jenny_test` 专用字面量（2026-10-30 S1.4 第二轮验收裁定：排除口径可被哑分支绕过且易误判，**编译器暂不输出**，规则论证后回归；语料转 gap） |
 | `W0201` | `W0201_GUARD_ESCAPE` | W | vnext | next/05 §5.2 | 句柄 guard 被 `return`、存入更长寿的树形结构、被闭包捕获或跨 `.await` 存活；`@safe("…")` 消警。`rcheck` guard 逃出围栏块是错误 `E0227`（C-68、M-K8-01；2026-10-28 B6c 落地） |
 | `W0202` | `W0202_FLOW_IMPL_WIDENED` | W | 现行 | core/04 §5.1；core/03 §3.6 | 上游 `FlowImpl` 的边集相对上次构建扩大，提示可能影响下游；只是提示，失效由缓存依赖键保证（M-K1-06；2026-10-28 B3 落地，规范已落地，编译器待补） |
 | `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现）；vNext 形态 `gc(weak) T?` / `arena T?` / `borrow T?` 同码（2026-10-26 全量推演 C-52，编译器待补） |
