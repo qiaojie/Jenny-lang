@@ -50,15 +50,23 @@
 - **导入规则**：禁通配符导入（`E0501`）；`pub import` 门面重导出（`pkg.jni`/`mod.jni` 聚合符号，下游 `import std.collections.{Vec}` 按需穿透、零解析无关模块）；导入未导出的内部模块报 `E0504`；
 - **模块依赖图禁环**（`E0502`）；
 - **永久禁绝图灵完备构建脚本**（`build.rs`/`postinstall` 类）；代码生成 100% 走 `@spin` 内存沙箱落盘 `.spun/`；
-- **能力授予（`E0204`）**：`Tapestry.toml` 按依赖粒度声明 `allow_effects`——
+- **能力授予（`E0204`）**：`Tapestry.toml` 声明 `allow_effects`，**缺省 = 空集（无授予即无能力，F7）**——
 
 ```toml
+[package]
+# 根包自身的能力上限：推导集只能落在此集合内；不写 allow_effects = 空集
+allow_effects = ["FileSystem"]
+
 [dependencies]
+# 依赖条目的 allow_effects 约束该依赖引入点（std 别名调用、依赖包推导集并入）
 # 硬实时模块：std 可用，但不授予任何能力标签
 std = { path = "../std", allow_effects = [] }
 ```
 
-  推导集越界（inferred − grant ≠ ∅）报 `E0204`（诊断列越界标签 + 首次引入函数 + 调用链）；过度授予（grant − inferred ≠ ∅）由 `spindle audit` 出审计警告；**发布时执行安全性校验**（产物元数据与源码重推一致性，core/04 §5.1）。
+  - **包边界**：包 = 以其 `Tapestry.toml`（或 `pkg.jni`/`mod.jni` 门面）为根的目录树；树内全部 `.jn`/`.jni` 属同一包，子目录里的独立清单/门面自成一包（2026-10-30 S1.4 验收裁定 M2）。
+  - **授予面**：根包推导集 vs `[package].allow_effects`；`std` 别名调用引入的标签 vs `[dependencies] std` 条目授予；依赖包推导集并入调用方后同样按调用方包授予面核对（见「规范缺口登记」dep 并入口径）。
+  - **非根包清单**：依赖包目录里的 `Tapestry.toml` 只标记包边界，不得写 `[package]` 表（授予只在根包声明）——写了报 `E0514`。
+  - 推导集越界（inferred − grant ≠ ∅）报 `E0204`（诊断列越界标签 + 首次引入函数 + 调用链）；过度授予（grant − inferred ≠ ∅）由 `spindle audit` 出审计警告；**发布时执行安全性校验**（产物元数据与源码重推一致性，core/04 §5.1）。
 
 ## 5. 完整范例（MVP 口径）
 

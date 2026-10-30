@@ -45,3 +45,48 @@
 - E0204/E0506 跨文件 span 的行文本渲染取入口文件行（显示限制）；
 - E0905 是启发式审计：argLit/expectedLit 分类按 `assert`/`expect` 调用与 `=>` 位置，覆盖断言即期望语义；`@tls` 为 vnext 属性，AccessDomainLocal 目前无 MVP 触发点；
 - `Lock` 标签已入推导宇宙，MVP 语法面无引入点。
+
+---
+
+## §5 验收修复（2026-10-30 首轮验收：B1–B4 / M1–M4 / m1–m3）
+
+裁定（计划 §8.6）：E0905 按规范两位独立判定；包 = 清单/门面目录树；E0513 码位认可、E0506/E0513 回 vnext；dep 推导事实并入调用方保留、登记规范缺口 G-14。
+
+### §5.1 B1 BoundsProver 事实失效（序号戳模型）
+
+`Env.killed` 由 `Set<string>` 改 `Map<string, number>`（墓碑序号），事实（边 / 下界项）打建立序号 `seq`：墓碑晚于事实 = 死，事实晚于墓碑 = 活（**先杀后建**——循环头杀 `i` 不妨碍体内条件边 `i<n` 重建）。失效点：整绑定赋值（`applyAssign` 先杀再按 RHS 重算下界）、分支合流 / `match` 臂 / 闭包捕获回写（`collectAssigned` 名单）、循环体回写（入口即杀——迭代间保守）、结构修改 `push/clear/remove/insert` 与 `mut`/`own` 实参 / `drop`（`killLen` 仅作废 `l:name`）。验收探针 b1–b6 全拦，b7/b8 与 m1（`buf[0]`/`buf[1]` 经 `len>0`/`len>=2` 证得）放行；P1 `while i<n` 体内下标证过。
+
+### §5.2 B2 F7 授予落地
+
+- 清单解析：`[package] allow_effects`（根包自授予，缺省空集）+ `[dependencies] name = { path, allow_effects }`（dep 条目，`path` 可省——`std` 等虚拟条目）；
+- `std` 别名标签计入调用方推导集（B2 并入裁定）且同时按 `depGrants["std"]` 逐点核对（E0204-N4：根包授予 IO ∧ std 条目 {} → 拦）；
+- 非根包清单写 `[package]` 报 `E0514`（新登记，vnext）；
+- 旧「`[dependencies] case={path="."}` 自授予」写法弃用，语料 6 份清单全部转 `[package]`。
+
+### §5.3 B3 传播补齐 + M2 目录树包
+
+- `treeIndex` 递归索引包树（跳过自带清单 / `pkg.jni`/`mod.jni` 的子目录根）——`import sub.io` 同包子树模块解析、`io.println` 跨文件调用边 Unsafe 并入（E0204-N3）；
+- 值位限定名（`apply(m.sqrt, x)`）C 别名成员 → Unsafe（E0204 fnv 探针）；方法调用按全装载闭包同名并集；
+- `packageOf` = `pkgDir`（目录树根），grants / E0504 / E0513 同边界；
+- E0504-P2 正例：同包子树模块无门面孔位互见。
+
+### §5.4 B4 E0905 规范口径
+
+条件位（比较运算内字面量命中 argLit）与返回位（return/块尾字面量命中 expectedLit）**独立判定**。排除口径（已入计划 §8.6）：平凡字面量集、类型边界值、`jenny_decl` 声明常量、同一操作数 ≥2 字面量比较的枚举分派域（组内计全部字面量含平凡值——`level==2`/`==3` 成组后双豁免）、返回位字符串域常量。`assert(f(4,…))` 嵌套调用实参归输入位（`callArgsOf`）；双侧同名不抵消（`args.delete(expected)` 已除）。seed_10 十例全净，N1 双位命中，新增 N2（纯返回位）/N3（纯条件位）/N4（双位）。
+
+### §5.5 M1/M3/m3 + M4 运行时侧
+
+- E0506/E0513 状态回 vnext（随 next/01 升格）；E0513 语料改 `lib/` 依赖包布局（同树即同包，孤儿须跨包）；
+- `checkModuleGraph` Tarjan SCC 覆盖装载闭包全部模块——非入口环 a↔b 逐边报 E0502（E0502-N2）；
+- 诊断去重键 `resolve(span.file)` 归一（同一 impl 跨相对/绝对路径不再双报）；跨文件诊断经 paired 通道用目标文件行渲染（m3）；
+- `rt.uindex`：`uncheck` 列出序列下标越界抛 `Violation("UNCHECKED_OOB")`——编译期证明与运行期观测不一致即健全性缺陷（E23/E24 BAD 集覆盖）；fuzz 增两个算子（围栏前绑定改写、围栏后列出序列覆写）。
+
+### §5.6 终态基线
+
+`tsc` 0、`diag-check` 109 码、E16 **292 条 run 217/217**（覆盖 102/102 含 E0514）、E14 74 条 run 32/32、E23 **372 单元缺陷 0/0**（uncheck 越界归 UNCHECKED_OOB）、E24 缺陷 0/0 误拒率 70.5%、E13 seed_10 全净。
+
+### §5.7 已知边界（更新）
+
+- `E0502` 环上每条导入边各报一条（同环多边=多条，属逐边标注口径）；
+- `import std.X` 中 X 非能力标签（如 `math`）时无标签引入点——std 方法效果走 dep 包推导集并入面；
+- 未知方法（`Vec.clear` 类）静态检查静默放行——保守未解析方法策略已登记验收范围外观察项。
