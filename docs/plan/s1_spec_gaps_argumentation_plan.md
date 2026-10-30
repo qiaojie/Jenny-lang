@@ -1,7 +1,8 @@
 # 阶段 1（S1.1–S1.4）规范缺口集中论证与回填计划（S1.4b 门禁切片）
 
-> **状态**：**待论证与裁定**（2026-10-30 立项；作为 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md) 中紧接 `S1.4` 之后的强制门禁切片 **`S1.4b`**，在完成全部议题论证、用户拍板与规范同批回填前，暂停推进 `S1.5` 升格复验及阶段 2 存储域实现）
-> **关联台账**：[`spec_gap_ledger.md`](./spec_gap_ledger.md)（`G-01`–`G-26`）
+> **状态**：**已拍板，待独立评审**（2026-10-30 立项并完成 `T-1`～`T-5` 全部议题论证与结论填写；作为 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md) 中紧接 `S1.4` 之后的强制门禁切片 **`S1.4b`**，待用户完成本轮独立评审后执行规范同批回填与编译器实现落地）
+> **关联台账**：[`spec_gap_ledger.md`](./spec_gap_ledger.md)（`G-01`–`G-28`）
+> **专项设计提案**：[`../design/specs/proposal/package_and_module_system_proposal.md`](../design/specs/proposal/package_and_module_system_proposal.md)（**P-13**，对应议题 `T-2` & `T-3`）
 > **前置输入**：
 > - [`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §7、§8.1–§8.6；
 > - 阶段 1 验收报告：[`2026-10-30_s1_1_acceptance.md`](../tests/2026-10-30_s1_1_acceptance.md)、[`2026-10-30_s1_2_acceptance.md`](../tests/2026-10-30_s1_2_acceptance.md)、[`2026-10-30_s1_3_static_acceptance.md`](../tests/2026-10-30_s1_3_static_acceptance.md)、[`2026-10-30_s1_3_jrt_acceptance.md`](../tests/2026-10-30_s1_3_jrt_acceptance.md)、[`2026-10-30_s1_4_acceptance.md`](../tests/2026-10-30_s1_4_acceptance.md)。
@@ -252,27 +253,29 @@
 
 ---
 
-### 3.4 议题 `T-4`（`G-24` + `S1.3 B3 / M5`，静态类型与视图擦除完备性）：未知方法解析与 `dyn` 擦除位封闭规则
+### 3.4 议题 `T-4`（`G-24` + `S1.3 B3 / M5` + 最小标准库建立）：废除未知方法宽松放水、建立最小标准库与 `dyn` 擦除位封闭规则
 
-#### 1. 子议题 4A（`G-24`）：已知具体类型上未知方法的解析与借用安全
+#### 1. 子议题 4A（`G-24`）：建立最小化标准库（Minimal `std`），彻底废除已知类型未知方法宽松策略（直接编译报错）
 
-- **问题暴露**：
-  在 M2 阶段，为兼容 `seed_10` 中尚未在 `surface/03` 最小表面登记的标准库 API，编译器引入了 Q4 宽松策略（未知类型或未知方法不报错）。然而在 `S1.4` 验收中发现：当接收者是**已知具体类型**（如 `var xs: Vec<i64>`）且其视图被借出（或处于 `uncheck(xs)` 围栏内）时，调用不在 `surface/03` 已建模列表中的方法（如 `xs.clear()`），检查器因查不到方法签名而将其静默当作“只读调用”放行，导致 `E0202_MUTATE_WHILE_BORROWED` 漏报！
-- **候选方案**：
-  - **方案 A（推荐：补齐 `surface/03` 容器基础修改方法表面 + 未知方法在借用检查中对可变接收者按保守规则处理或报错）**：
-    1. 在 [`surface/03`](../design/specs/surface/03_stdlib_surface.md) 与检查器内建方法表中补齐 `Vec<T>` / `String` / `Map<K, V>` 的标准修改方法签名（如 `clear(mut self)`、`pop(mut self) -> T?`、`remove(mut self, idx: i64) -> T`、`insert(mut self, idx: i64, own val: T)`、`reserve(mut self, additional: i64)`）；
-    2. 明确方法解析规则：对于**已知具体类型**（非泛型未约束形参、非未知外部类型），调用既不在固有 `impl`、也不在可见 `Trait` 或内建表面中的方法，在静态检查阶段应怎样处置？
-       - **子选项 A1**：在处于冻结态（`Borrowed` / `FrozenByView` / `uncheck` 围栏内）的变量上调用任何未解析方法时，**保守按 `mut self` 触发 `E0202`**（既不破坏现有未建模只读测试在非冻结态下的运行，又 100% 堵死冻结期未知方法绕过 `E0202` 的健全性漏洞）；
-       - **子选项 A2**：对已知具体类型调用未知方法直接报静态诊断码（需核查是否影响现有 `spec_corpus` / `seed_10` 用例）。
-    - **建议**：先采用 **补齐 `surface/03` 常用 `mut self` 方法 + 子选项 A1（冻结期未知方法保守按 `mut self` 拦截）**，待阶段 4 标准库表面完整后再开启未知方法硬错误。
+- **问题暴露（根因剖析）**：
+  1. **编译器对未知方法宽松放水导致漏检**：早期 M2 为迁就缺上下文的残片引入了 Q4 宽松策略（未知方法不报错、默认当作只读调用放行），导致在已知具体类型（如 `var xs: Vec<i64>`）被借用冻结时调用未建模方法（如 `xs.clear()`）静默绕过了 `E0202_VIEW_INVALIDATION`，且日常拼写错误也无法在编译期拦截；
+  2. **标准库与测试代码完全脱节**：磁盘上的 `library/std/` 仍停留在 v2.0 时代的旧语法（`::` 路径、签名带 `effects [...]`、`Vec` 无泛型 `<T>`），现行编译器根本无法解析 `library/std/`，导致 `package.ts` 遇到 `import std.*` 直接置为 `target: null` 空壳，仅靠 `sema/builtins.ts` 里的十余行硬编码维持。
+- **拍板方案（严格按规范实现，绝不因兼容遗留问题而放宽）**：
+  1. **建立与现行规范及编译器真正打通的“最小化标准库（Minimal `std`）”**：
+     - 将旧版 v2.0 `library/std/` 归档，按 `P-13` 新包规范（`library/std/Tapestry.toml` + 各模块 `mod.jni` / `mod.jn`）建立符合现行文法与类型系统的最小化标准库（涵盖预导入核心表面 `Vec<T>`、`String`/`str`/`literal`、`SlotBuf<T>`、`[]T`、标量方法，以及 `std.io`、`std.fs`、`std.net`、`std.env`、`std.process`、`std.sync`、`std.math`、`std.mem`、`std.fiber` 等核心模块蓝图）；
+     - 同步补齐 [`surface/03`](../design/specs/surface/03_stdlib_surface.md) 中 `Vec<T>` / `String` 的完整常用方法表面（如 `clear(mut self)`、`reserve(mut self, additional: i64)`、`truncate(mut self, len: i64)`、`remove(mut self, idx: i64) -> T`、`insert(mut self, idx: i64, own item: T)`、`is_empty(self) -> bool` 等）；
+     - 打通 `package.ts` 与 `decl_check.ts` 对 `library/std/` 的真实加载与签名解析。
+  2. **严格编译报错（废除已知类型上的未知方法放水）**：
+     - 对任何已知类型（本包或导入包定义的 `struct`/`enum`、`dyn Trait`、内建标量、切片 `[]T`、`Vec<T>`、`String`/`str`/`literal`、`SlotBuf<T>`、泛型有界形参），调用不存在的方法或访问不存在的字段**一律直接报编译期静态错误**；
+     - 同步清理/补全现有测试语料（`spec_corpus` 与 `seed_10`）中缺失的方法声明或标准库 `import`，确保全部测试代码在严格模式下顺利编译通过。
 
 #### 2. 子议题 4B（`S1.3 B3 & M5`）：`dyn` / `mut dyn` 擦除位与独占借用规则回填
 
 - **问题暴露**：
   `S1.3` 第二轮 `jrt` 验收发现：
-  1. **B3**：规范 [`next/01 §1.5`](../design/specs/next/01_traits_and_generics.md) 与 [`core/03 §3.1`](../design/specs/core/03_views_and_origin.md) 阐述了栈 `dyn Trait` 是借用视图（`IsView(dyn Trait) = true`），但未穷尽列出触发“具体值 `T` → 栈 `dyn Trait` 擦除”并产生视图来源令牌（`Origin`）与 `E0512` 检查的全部语法位置。首轮实现只覆盖了 `val`/`var` 绑定、赋值、`return` 与函数调用实参，漏掉了**结构体字段初始化式（`Pair { d: b }`）、枚举变体载荷、元组/数组字面量元素**；
-  2. **M5**：`mut dyn Trait` 作为可变擦除借用视图，在存活期间不仅应阻止原宿主的写入与再借出 `mut`（`E0202`），还必须同 `core/02 §4.7` 的可变借用绑定一致，**双向阻止对原宿主位置的直接读取**（报 `E0106_MUT_BORROW_CONFLICT`），且禁止从已处于 `Borrowed` / `FrozenByView` 的位置擦除构造 `mut dyn Trait`（报 `E0202`）。
-- **建议**：将上述 **6 类擦除入口位置清单** 与 **`mut dyn Trait` 独占借用双向封锁规则（`E0106` + `E0202`）** 明文回填至 [`next/01 §1.5`](../design/specs/next/01_traits_and_generics.md) 与 [`core/03 §3.1`](../design/specs/core/03_views_and_origin.md)。
+  1. **B3**：规范 [`next/01 §2.1`](../design/specs/next/01_traits_and_generics.md) 与 [`core/03 §3.1`](../design/specs/core/03_views_and_origin.md) 阐述了栈 `dyn Trait` 是借用视图（`IsView(dyn Trait) = true`），但未穷尽列出触发“具体值 `T` → 栈 `dyn Trait` 擦除”并产生视图来源令牌（`Origin`）与 `E0512` 检查的全部语法位置。首轮实现只覆盖了 `val`/`var` 绑定、赋值、`return` 与函数调用实参，漏掉了**结构体字段初始化式（`Pair { d: b }`）、枚举变体载荷、元组/数组字面量元素**；
+  2. **M5**：`mut dyn Trait` 作为可变擦除借用视图，在存活期间不仅应阻止原宿主的写入与再借出 `mut`（`E0202`），还必须同 `core/02 §4.7` 的可变借用绑定一致，**双向阻止对原宿主位置的直接读取**（报 `E0106_READONLY_PARAM_MUTATION` / `E0202`），且禁止从已处于 `Borrowed` / `FrozenByView` 的位置擦除构造 `mut dyn Trait`（报 `E0202`）。
+- **建议**：将上述 **6 类擦除入口位置清单** 与 **`mut dyn Trait` 独占借用双向封锁规则（`E0106` + `E0202`）** 明文回填至 [`next/01 §2.1`](../design/specs/next/01_traits_and_generics.md) 与 [`core/03 §3.1`](../design/specs/core/03_views_and_origin.md)。
 
 ---
 
@@ -316,15 +319,16 @@
 
 ---
 
-## 5. 裁定汇总表（请用户拍板）
+## 5. 拍板结论汇总表（2026-10-30 已拍板，待独立评审）
 
-| 议题 | 待拍板问题 | 推荐选项 | 备选选项 |
-| :---: | :--- | :--- | :--- |
-| **`T-1`** (`G-23`) | `core/04 §5.3` `BoundsProver` 失效规则与循环单调引理 | **采纳 §3.1 规则 A + B + C**（围栏内序列冻结 + 五类封闭 Kill 规则 + `i += C (C > 0)` 保下界及 `i64` 溢出故障不回绕引理） | 仅保留最严格无循环写规则（任何循环内对 `i` 的赋值一律全杀上下界，要求循环体内部重写 `guard i >= 0`） |
-| **`T-2`** (`G-14`/`G-20`/`G-26`) | 跨包效果传播、依赖库单独检查与原生 C 库/标准库效果源 | **采纳 §3.2 方案 A + `[ffi]` 声明与入库审计**：① 所有包均可写 `[package] allow_effects` 声明本包能力上限；② 链接 C 库/系统 API 的包在 `Tapestry.toml` `[ffi]` 中声明原生库及权限标签（入公共库时由 AI + 人工审计核准，编译器不做复杂符号扫描，直接按 `[ffi]` 声明注入权限标签且不被 `mask [Unsafe]` 抹除）；③ 调用方经 `[dependencies]` 与根包 `[package]` 双重门禁核对；④ `E0514` 退役或改义；⑤ `core/04 §5.2` 补标准库模块能力映射表 | **方案 B**：维持 `[package]` 仅限根包（保留 `E0514`），无 `[package]` 的包单独检查时豁免根包上限核对 |
-| **`T-3`** (`G-21`/`G-25`/`G-27`/`G-28`/`M6`) | 包与模块系统规范（`surface/02`）系统性补全（`3A`～`3F` 及提案 [`P-13`](../design/specs/proposal/package_and_module_system_proposal.md)） | **采纳 §3.3 全部六项子方案（`3A`–`3F`）与 `P-13`**：<br>• `3A`：明确模块三平面契约（`.jni` + `.jn` + 编译产物元数据含 `FlowImpl`/`EffectSummary`/`W0202`）并在编译器打通跨模块 `FlowImpl`/`FlowContract`<br>• `3B`：`Tapestry.toml` 为包的唯一物理根标志（裁撤 `pkg.jni`），统一 `mod.jni` + `mod.jn` 约定，由 `[modules]` 声明式索引模块与 `vis = "pub" \| "pkg"` 模块级可见性；无标志时单文件显式导入退化<br>• `3C`：同包 `module` 名唯一、配对 `.jni`/`.jn` 签名与模块名全等校验（`E0104`）<br>• `3D`：`Tapestry.toml` 保持 100% 平台无关与构建无关（四表结构：`[package]`/`[modules]`/`[dependencies]`/`[ffi]`），目标文件构建（复用 CMake 工具链）彻底剥离；`@scope/name` + `[dependencies]` 本地别名 + `pkg_id` 消解包名冲突<br>• `3E`：高阶回调能力归属构造点所在包；门面 `pub import` 类型自动伴随导出其 `pub` 方法与 `Trait` 实现<br>• `3F`：包发布/入库四步验真闭环与 `Tapestry.lock` | 仅修补 `3B`（包根向上查找与无清单退化），其余 `3A`/`3C`–`3F` 延后 |
-| **`T-4`** (`G-24`/`B3`/`M5`) | 已知具体类型未知方法处置 + `dyn` 擦除位回填 | **采纳 §3.4 方案 A（子选项 A1）+ 4B**：补齐 `surface/03` 容器修改方法签名，且在冻结态变量上调用未解析方法保守按 `mut self` 报 `E0202`；回填 `dyn` 6 类擦除位与 `mut dyn` 双向封锁规则 | 子选项 A2：对已知具体类型调用未知方法一律报新静态错误码 |
-| **`T-5`** (`G-13`/`G-16`/二元定型) | `arena` 字符串构造语法冲突 + 关联类型正文 + 二元运算期望类型传播 | **采纳 §3.5 方案 A（`a.alloc_str(raw)`）+ 5B + 5C**：`BumpArena` 提供 `alloc_str` 方法、保持 `E0315` `str` 不可构造零特例；回填 `next/01 §1.2` 关联类型投影正文；`core/01 §1.1` 同质二元算术/位运算向下传播期望类型 | **方案 B（5A）**：在 `core/01 §1.2` 为 `new arena(a) str { expr }` 开语法与类型检查特例 |
+| 议题 | 关联台账 | 拍板状态 | 最终拍板结论（2026-10-30） |
+| :---: | :--- | :---: | :--- |
+| **`T-1`** | `G-23` | **✅ 已拍板** | **采纳 §3.1 规则 A + B + C（`BoundsProver` 封闭失效规则与单调引理）**：<br>1. **规则 A**：`uncheck(seq1, ...)` 围栏内序列进入只读借用冻结态（调 `mut self` 报 `E0202`）；<br>2. **规则 B**：五类操作（`i` 重赋值/可变借出、序列 `s` 重赋值/可变修改、分支非支配路径合流、闭包捕获可变绑定、非单调循环携带）立即使相关区间事实失效（Kill）；<br>3. **规则 C**：循环内对索引 `i` 仅执行 `i = i + C` / `i += C`（$C > 0$ 编译期正常量）且无其他写操作时，杀灭上界但保留入口下界 `i >= 0`（由 `i64` 有符号算术溢出触发运行期故障而非静默回绕为负保证健全）。 |
+| **`T-2`** | `G-14`<br>`G-20`<br>`G-26` | **✅ 已拍板** | **采纳 §3.2 方案 A + `[ffi]` 平台无关权限声明与入库审计**：<br>1. **所有包均写 `[package] allow_effects`** 声明自身及传递调用的能力上限（废止非根包禁写 `[package]` 的限制，库包可独立执行 `jenny check`，`next/01` `E0506` 直接读取 Trait 定义包的 `allow_effects`）；<br>2. **跨包双重门禁**：调用依赖包 `D` 的函数时，触及的能力标签既须满足调用方 `[dependencies].D.allow_effects` 授权（门禁 1），又传递并入调用方推导集受调用方 `[package] allow_effects` 约束（门禁 2）；<br>3. **C 库与系统 API 权限（`[ffi]` + AI/人工入库审计）**：编译器不对 C 二进制做启发式符号扫描；包在 `Tapestry.toml` `[ffi]` 中声明逻辑头文件与实际权限 `effects = [...]`，入公共库时由 AI + 人工审计核准；编译期将 `[ffi].<alias>.effects` 确定性注入调用函数推导集，且不被 `mask [Unsafe]` 消解；<br>4. **标准库能力表**：在 `core/04 §5.2` 与 `surface/03` 明文登记 `std` 各模块固定能力标签表。 |
+| **`T-3`** | `G-21`<br>`G-25`<br>`G-27`<br>`G-28`<br>`M6` | **✅ 已拍板** | **采纳 §3.3（`3A`–`3F`）及专项提案 [`P-13`](../design/specs/proposal/package_and_module_system_proposal.md)**：<br>1. **包根与模块统一（`3B`/`3C`）**：`Tapestry.toml` 为包的唯一物理根边界（从入口向上查找；无 `Tapestry.toml` 时进入单文件模式不扫目录）；裁撤 `pkg.jni`，统一 `mod.jni` + `mod.jn` 约定；由 `Tapestry.toml` `[modules]` 声明式索引模块并配置模块级可见性 `vis = "pub" \| "pkg"`（与代码内 `pub`/`pkg`/无修饰构成正交两级可见性）；<br>2. **三平面架构与跨模块 `FlowImpl`（`3A`）**：在 `surface/02` 明确定义第三平面（编译产物派生元数据：`jni_abi_hash`、`FlowSummary`/`FlowImpl`、`EffectSummary`、`GenericCtorFacts` 及 `W0202`），并在 `sema/check.ts` 打通跨模块 `FlowImpl` / `FlowContract` 检查；<br>3. **包名冲突与版本管理（`3D`/`3F`）**：公共库采用 `@scope/name` 全局标识 + `[dependencies]` 左侧键名本地别名 + `pkg_id` 符号重整隔离；版本管理以 SemVer 同主版本归一 + 跨大版本 `pkg_id` 隔离 + `Tapestry.lock` 为工程基线，将基于三平面元数据的 `semver-check` 与 AI 跨版本迁移向导定为演进目标；<br>4. **包定义与平台构建彻底剥离（`2.7`）**：`Tapestry.toml` 保持 100% 平台无关与构建无关；目标文件构建第一阶段复用 **CMake 工具链**（产出 C99 + `CMakeLists.txt`），远期支持原生 `jndylib` 时制定《标准 Jenny ABI》。 |
+| **`T-4`** | `G-24`<br>`S1.3 B3`<br>`S1.3 M5` | **✅ 已拍板** | **严格按规范报错 + 建立最小化标准库 + 回填 `dyn` 擦除位（`4A` + `4B`）**：<br>1. **建立最小化标准库（Minimal `std`）**：归档旧 v2.0 `library/std/`，按现行规范与 `P-13` 建立最小化标准库 `library/std/` 并补齐 `surface/03` 容器修改方法签名（`clear`/`reserve`/`truncate`/`remove`/`insert`/`is_empty` 等），打通编译器对 `std` 包的真实装载与签名解析；<br>2. **严格按规范报错（废除 Q4 宽松策略）**：严禁为兼容遗留问题放宽检查，在已知类型上调用不存在的方法或访问不存在的字段直接报编译期静态错误，同步补齐测试语料使标准库与测试代码闭环；<br>3. **`dyn` 擦除位与独占借用回填（`4B`）**：在 `next/01 §2.1` 与 `core/03 §3.1` 补齐 6 类擦除入口位置清单（含结构体字段、枚举载荷、数组/元组元素）及 `mut dyn Trait` 双向封锁规则（同时禁止读写原宿主，报 `E0106`/`E0202`）。 |
+| **`T-5`** | `G-13`<br>`G-16`<br>二元定型 | **✅ 已拍板** | **采纳 §3.5 全部三项方案（`5A` + `5B` + `5C`）**：<br>1. **`5A`（`G-13` / `S1-8`）**：保持 `core/01 §1.2`“`str` 不可出现在 `new` 构造头（`E0315`）”零特例，将 `next/04` 中的 Arena 字符串/切片分配统一为方法 `a.alloc_str(raw)` / `a.alloc_slice(s)`；<br>2. **`5B`（`G-16` / `S1-10`）**：将关联类型 `type Item = T` 绑定与 `Self.Item` / `T.Item` 投影归一规则正式回填至 `next/01 §1.2` 正文；<br>3. **`5C`（同质二元运算期望类型传播）**：生成表面 AST 时不提前折叠未定型常量表达式（防掩盖中间溢出故障），在 `core/01 §1.1` 与 `decl_check.ts` 中规定同质二元算术与位运算（`+`/`-`/`*`/`/`/`%`/`&`/`\|`/`^`）将外层期望数值类型 $T$ 向下传播至左右操作数（移位运算 `<<`/`>>` 传播至左操作数）。 |
+| **附带** | `G-22` | **✅ 已拍板** | **`E0905_TEST_LITERAL_OVERFITTING` 正式退役**：反硬编码审计职责移交 Code Review（AI 粗审 + 大模型/人工复审），同批清理 `next/08`、`surface/02 §6`、`test_literal_audit.ts` 及 `E0905` 语料。 |
 
 ---
 

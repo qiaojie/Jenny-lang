@@ -1,6 +1,6 @@
 # 白盒包管理、模块映射与三平面产物体系重构提案（Package, Module Mapping & Three-Plane Artifact Proposal）
 
-> **状态**：待评审（v1，2026-10-30 起草）
+> **状态**：**已拍板，待独立评审**（v1.1，2026-10-30 拍板定稿）
 > **优先级**：**P0（阶段 1 `S1.4b` 规范缺口门禁核心议题 `T-2` & `T-3`）**
 > **建议实施阶段**：**阶段 1 `S1.4b` 拍板并回填 [`surface/02`](../surface/02_modules_and_blueprint.md)，跨模块 `FlowImpl` 与新装载器同批落地**
 > **关联规范卷**：[`../surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md)（主改卷）、[`../core/03_views_and_origin.md`](../core/03_views_and_origin.md) §3.6–§3.7、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §5.1–§5.2、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.4、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)
