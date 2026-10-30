@@ -1,42 +1,48 @@
-# `gc` 编译期静态禁环选项（`gc_policy`）提案：一套语言同时对标 Go 易用性与 Rust 零非确定性 GC
+# `gc` 纯引用计数编译选项（`gc_policy = "rc_only"`）提案：编译期成环警告 + 调试期运行期精确抓环 + 发布期零追踪开销
 
-> **状态**：草案（待用户评审拍板）
+> **状态**：草案 v3（2026-10-30 拍板方向重构：遵循两阶段迭代哲学，开启 `rc_only` 后由编译期静态检查给出成环警告、调试版运行期精确检测是否成环、发布版完全关闭成环检测与后备追踪）
 > **提出日期**：2026-10-30
-> **遵循宪章**：[`AGENTS.md`](../../../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-C 两阶段迭代、R-D 不做过度承诺）
-> **关联规范**：[`next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)、[`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §4.3、[`surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) §4、[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)
+> **遵循宪章**：[`AGENTS.md`](../../../../AGENTS.md) §3.2 第 4 条（两阶段迭代）、§3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-C 不要求先验完美证明、R-D 不做过度承诺）
+> **关联规范**：[`next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) §2 / §3 / §4 / §6 / §7 / §12、[`core/05_storage_classes.md`](../core/05_storage_classes.md) §7、[`surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) §4、[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)
 
 ---
 
-## 1. 背景与战略定位
+## 1. 背景与核心设计思路由“编译期硬拒”向“两阶段协同”的演进
 
-在系统编程与应用开发的真实光谱中，开发者对内存管理的需求存在明显的场景分化：
-1. **高生产力业务 / 原型 / 工具链开发（对标 Go / TypeScript / C#）**：
-   - 希望用简单的 `gc T` 表达共享对象图（包括任意双向关联图），不想在初期心智上被生命周期或回边弱化打断；
-   - Jenny 的 `next/03` 采用“**统一引用计数（无环立释）+ 后备追踪回收环**”方案，天然满足这一需求。
-2. **底层系统 / 实时控制 / 游戏引擎核心 / 高频基础设施（对标 Rust / C++）**：
-   - **严格排斥任何非确定性析构与后台/安全点追踪扫描暂停（0 Tracing GC）**；
-   - 但又经常需要单线程/域内共享所有权（如 DAG、共享配置、父子 UI/场景树、事件回调），若完全禁用 `gc T` 而只靠独占 `heap T`，写共享树/DAG 会非常繁琐。
+在系统编程与应用开发中，开发者对 `gc T` 托管堆的需求分为两类典型场景：
+1. **高生产力业务 / 复杂图开发（对标 Go / TypeScript / C#）**：
+   - 允许任意构建双向关联与强引用环，由 [`next/03`](../next/03_gc_and_managed_heap.md) 的“**统一引用计数（无环立即析构）+ 后备标记-清扫回收环**”自动兜底。
+2. **底层系统 / 游戏引擎 / 实时控制开发（对标 Swift ARC / Rust `Rc`）**：
+   - 希望在生产发布版中**彻底关闭后备追踪收集器与影子栈根枚举（0 Tracing GC）**，只保留轻量、确定性的引用计数（`rc == 0` 当场析构）；
+   - 同时希望工具链能帮开发者提前发现并消灭强引用环，避免像 Rust `Rc<RefCell<T>>` 或 Swift ARC 那样在运行期发生静默内存泄漏。
 
-由于 Jenny 的 `gc T` 底座已经是**精确引用计数（`rc == 0` 立即确定性析构）**，后备追踪收集器（影子栈根枚举 + `trace_fn` 标记清扫）**存在的唯一目的就是兜底回收“强引用环”**。
+### 为什么不采用“编译期一刀切硬拒（Error）”？（v1 / v2 推演总结）
 
-因此，只要我们提供一个**编译期策略选项 `gc_policy`**，在用户开启 **`acyclic`（静态无环）** 模式时，由编译器在编译期 100% 静态阻断强引用环的形成：
-- **对标 Go**：默认 `gc_policy = "cyclic"`，允许任意环，后备追踪自动兜底，心智负担最低；
-- **对标 Swift ARC / Rust `Rc`（0 Tracing GC）**：开启 `gc_policy = "acyclic"`，编译器静态强制回边使用 `gc(weak) T`（連闭包强捕获 `self` 成环都能在编译期抓出！），所有 `gc T` 对象 **100% 在 `rc == 0` 瞬间确定性释放**，且编译器可**完全省去影子栈根登记与后备标记-清扫收集器**；
-- **对标 Rust 硬实时（0 GC 域）**：开启 `gc_policy = "forbid"`（或 `allow_effects` 不含 `AllocGC`），彻底禁止 `gc T`，只用栈、`heap T`、`arena T`、`handle T`。
+在 v1 与 v2 的推演与独立评审中，我们验证了“编译期硬性报错禁止成环”的代价：
+- 若采用**纯类型图严格无环（方案 A）**，会一刀切误杀所有同构自递归结构（如 `ExprAst` 共享语法树、`ListNode` 双向链表、`SceneNode` 同构场景树），导致表达力严重受限；
+- 若采用**类型图 SCC + 写检查点封锁（方案 B）**，虽然保住了只读同构 DAG，但会连坐封杀自递归类型上的所有 `mut self` 方法、侵入泛型单态化后的函数体语句检查，并在三卷规范间引入复杂的交叉规则。
+
+### v3 终局方案：遵循 [`AGENTS.md §3.2` 第 4 条](../../../../AGENTS.md)“两阶段迭代”
+
+不要求编译期做有误杀或高复杂度的先验完美证明（R-C），而是将 `gc_policy = "rc_only"` 设计为清晰的**编译期 + 调试运行期 + 发布运行期**三步闭环：
+1. **编译期（静态启发式检查 $\rightarrow$ 警告 `W0301`）**：对强 `gc` 类型有向图 $G_S$ 做静态扫描，对可能成环的写法给出分级**编译期警告（Warning）**，既提醒开发者改用 `gc(weak)`，又**零误杀放行同构树/链表/DAG 与 `mut self` 方法**；
+2. **开发调试期（Debug / `spindle test` $\rightarrow$ 运行期 100% 精确抓环警告）**：利用 Jenny“无环对象必在 `rc == 0` 立即析构”的天然性质，在调试版运行期（尤其是域结束/测试退出点）**零误报、零漏报地抓出所有真实发生的运行期强引用环**，并打印出包含类型名、字段链与分配源码行号（`file:line`）的成环警告；
+3. **生产发布期（Release $\rightarrow$ 完全关闭成环检测与后备追踪）**：经过开发测试验证无环后，发布版**完全关闭运行期成环检测、后备标记-清扫收集器、影子栈帧登记、`composite_roots` 链表与 `trace_fn`/`detach_fn` 生成**，实现纯粹的确定性 RC。
 
 ---
 
 ## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../../../AGENTS.md)）
 
-- **A（编码心智负担）**：
-  - 用户不学两套语言：`gc T` 与 `gc(weak) T` 的语法与语义在两种模式下完全一致；
-  - 默认 `cyclic` 模式零额外约束；开启 `acyclic` 模式时，不可变递归结构（如 AST、持久化树 `val left: gc? Tree`）与已标 `gc(weak)` 的父子结构**自动通过、零多余标注**，仅在确实可能形成运行期强引用环的回边处报错并提示改为 `gc(weak)`。
-- **B（编译期形式化安全）**：
-  - 基于**构造事务时间戳严格单调性**与**强引用类型有向图 $G_S$**，静态无环判据在数学上是 **100% 健全（Sound）的充分条件**——只要通过编译期检查，运行期绝对不可能构造出任何 `rc > 0` 的不可达强引用环；
-  - 规则完全显式化（R-A）：单态化后在有限类型有向图上做强连通分量（SCC / Tarjan 算法）检测，算法复杂度为 $O(|V| + |E|)$。
+- **A（编码心智负担最低，表达力 0 损失）**：
+  - 开发者无需学习任何新的类型修饰符或字段只读规则；
+  - 同构可变树（`SceneNode`）、双向链表（`ListNode`）、共享 AST（`ExprAst`）、`mut self` 方法与泛型代码 100% 正常编写；
+  - 编译期警告抓出明显的“忘了写 `gc(weak)`”（如闭包强捕获 `self`），调试期运行期检测抓出动态形成的环。
+- **B（形式化安全与规范正交性）**：
+  - **L0 公理零侵入**：不修改 `FieldDecl` 文法、不修改 `core/05 §7` 写检查点规则、不侵入 `next/01` 泛型单态化检查，首轮独立评审指出的 L0 静态判据阻断问题**整类自然消解**；
+  - **调试期抓环 100% 精确（Sound & Complete for Leaked Cycles）**：由 [`core/00 A16`](../core/00_memory_model.md)（强共享边精确守恒）与 [`next/03 §4.2`](../next/03_gc_and_managed_heap.md)（归零立即析构），当根全部退出后，任何 `rc > 0` 的未析构对象在数学上**充要等价于**处于不可达强引用环中（或其下游），运行期检测绝无假阳性。
 - **C（实现期优化目标，遵循 R-D）**：
-  - 当整个构建目标处于 `gc_policy = "acyclic"`（或 `forbid`）时，后端可不生成影子栈帧压栈/出栈、复合根双链表登记、`trace_fn` / `detach_fn` 描述符及后备标记清扫器；
-  - 省去影子栈与安全点检查后的吞吐提升幅度为**目标值（待实测，阶段 4 S4.2 C99 后端对比回填）**。
+  - 在 `rc_only` 的 Release 构建中，彻底省去影子栈帧压栈/出栈、`composite_roots` 双链表插拔、`trace_fn` / `detach_fn` 描述符生成及后备标记-清扫收集器；
+  - 保留 `rc` 计数、按需弱表（`JnGcWeakTable`）与 `KA`/`KB` 隐式借用守卫（[`next/03 §8.6`](../next/03_gc_and_managed_heap.md)）；具体吞吐提升幅度为**目标值（待实测，阶段 4 S4.2 C99 后端回填）**。
 
 ---
 
@@ -44,136 +50,58 @@
 
 ### 3.1 三档 `gc_policy` 编译与包配置选项
 
-在 `Tapestry.toml` 的 `[build]`（或包根配置）及编译器 CLI（`--gc-policy=<mode>`）提供三档策略：
+在 `Tapestry.toml` 的 `[build]` 及编译器 CLI（`--gc-policy=<mode>`）提供三档策略：
 
-| 策略档位 | 含义 | 编译期静态检查 | 运行期行为与代码生成 | 对标场景 |
+| 策略档位 | 编译期静态行为 | 调试版运行期（Debug / `spindle test`） | 发布版运行期（Release） | 对标场景 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`cyclic`**（默认） | 允许强引用环 | 常规 `next/03` 检查（不限制强引用环） | `rc == 0` 立即析构 + 影子栈根枚举 + 后备追踪回收不可达环 | Go / 业务应用 / 复杂图快速开发 |
-| **`acyclic`** | **静态无环确定性 RC** | **开启 §3.2 强 `gc` 类型图静态禁环检查（`E0339`）** | **100% `rc == 0` 确定性立释**；全程序 `acyclic` 时**不生成影子栈根枚举与后备追踪器（0 Tracing GC）** | Swift ARC / Rust `Rc` / 游戏与系统开发（确定性释放 + 易用共享） |
-| **`forbid`** | 禁用托管堆 `gc` | 任何 `new gc` 或 `gc` 类型使用报 `E0204` / 策略拒绝 | 无 `gc` 堆分配，仅使用栈 / `heap` / `arena` / `handle` | Rust `no_std` / 硬实时 / 内核模块 |
+| **`cyclic`**（默认） | 常规 `next/03` 检查 | `rc == 0` 立释 + 后备追踪回收环（可选输出成环调试日志） | `rc == 0` 立释 + 影子栈/复合根 + 后备追踪自动回收环 | Go / 业务应用 / 复杂图快速开发 |
+| **`rc_only`** | **开启 §3.3 强 `gc` 类型图静态检查，对潜在成环写法报编译警告 `W0301`** | `rc == 0` 立释 + **运行期成环检测（§3.4，抓出真实强引用环并报运行期警告 `W_RT_GC_CYCLE`）** | **完全关闭成环检测与后备追踪（0 Tracing GC）**：裁除影子栈、复合根、`trace_fn`/`detach_fn` 与标记-清扫器 | Swift ARC / Rust `Rc` / 游戏与系统开发 |
+| **`forbid`** | **任何 `new gc` 或 `gc` 类型使用直接报错** | 无 `gc` 运行时 | **0 Managed Heap**：裁除全部 `gc` 运行时（含 `rc`、弱表、`KA`/`KB`） | Rust `no_std` / 硬实时 / 内核模块 |
 
-> **跨包依赖合并规则**：当根包配置为 `gc_policy = "acyclic"` 时，编译器对根包及所有被链接依赖包中可达的 `gc` 类型与泛型实例化结果统一执行 `acyclic` 检查，确保依赖库也不会暗中引入强引用环。
-
----
-
-### 3.2 数学基础与编译期静态无环判定算法（L0 形式化规则）
-
-#### 3.2.1 为什么“纯不可变字段（`val`）的自递归类型”绝对不可能成环？
-
-根据 [`core/02 §3.2` 构造事务公理](../core/02_ownership_and_borrowing.md)，`new gc T { f1: e1, ... }` 必须先完成所有字段初始值的求值，最后才分配并返回新对象 $o$。
-- 为每个运行期诞生的 `gc` 对象赋予严格递增的出生序号 $t(o) \in \mathbb{N}$；
-- 若对象 $o_1$ 通过**不可变（构造后永不改写）**路径直接或间接持有对象 $o_2$ 的强引用，则 $o_2$ 必定在 $o_1$ 分配前就已存在，故必有：
-  $$t(o_1) > t(o_2)$$
-- 由于 $(\mathbb{N}, >)$ 是严格全序，纯不可变强边不满足自反性与对称性，**即使在同一个递归类型内部（如 `struct Ast { val children: [2]gc? Ast }`），运行期也只能构成有向无环图（DAG）或树，永远不可能成环**！
-- **推论**：运行期强引用环 $o_1 \to o_2 \to \dots \to o_1$ 成立的**必要条件**是——环上至少有一条边是在目标对象诞生之后，通过**可变位置写入**建立的！
-
-#### 3.2.2 强 `gc` 类型有向图 $G_S = (V, E_{\text{val}} \cup E_{\text{mut}})$ 的构造
-
-编译器在单态化/泛型实例化完成后（与 `E0305` 同阶段），构造有向图 $G_S$：
-
-1. **顶点集 $V$**：
-   - 程序中所有具名复合类型（`struct`、`enum`）、函数签名擦除类型（`gc fn(...) -> R`）与动态特征擦除类型（`gc dyn Trait`）。
-2. **完全忽略的边（不进入 $G_S$）**：
-   - **弱引用 `gc(weak) U`**：弱引用不增加 `rc`（[`next/03 §5`](../next/03_gc_and_managed_heap.md)），不会阻止目标对象 `rc` 归零析构；
-   - **非托管引用 `arena U` / `handle U` / `raw U`**：不属于 `gc` 强引用。
-3. **只读强边 $T \xrightarrow{\text{val}} U$**：
-   - 从类型 $T$ 出发，经由 `struct` 的 **`val`（不可变）字段**、`enum` 变体载荷、元组或定长数组 `[N]...`（不含 `var` 字段、不含可追加容器），直接到达 `gc U`（或经内联值类型/`heap` 独占盒传递到达 `gc U`）。
-4. **可变强边 $T \xrightarrow{\text{mut}} U$**：
-   - **情形 a（`var` 字段）**：从类型 $T$ 出发，路径上经过至少一个 **`var` 可变字段**（无论在 $T$ 自身还是在内联子结构体/`heap` 盒内），到达强引用 `gc U`；
-   - **情形 b（动态可变容器或同步原语）**：从类型 $T$ 出发，路径上经过至少一个可在构造后修改元素的容器或原语——包括 **`Vec<...>`、`SlotBuf<...>`、`shared(...)`**——到达强引用 `gc U`。
-5. **闭包与特征擦除边（精准捕获“闭包强捕获 `self` 成环”）**：
-   - 在每个装箱闭包构造点 `new gc fn(...) [cap_1, ..., cap_k] { ... }`，若捕获项 `cap_i` 的类型含有强引用 `gc U`（或内联复合类型 $U$），向图中添加边：
-     $$\texttt{gc fn(...)} \xrightarrow{\text{val}} U$$
-   - 在每个特征对象擦除点（将含 `gc` 的具体类型 `ImplType` 擦除为 `gc dyn Trait`），向图中添加边：
-     $$\texttt{gc dyn Trait} \xrightarrow{\text{val}} \text{ImplType}$$
-
-#### 3.2.3 静态无环判定定理与诊断码 `E0339_GC_STRONG_CYCLE_POTENTIAL`
-
-- **判定规则**：
-  在 `gc_policy = "acyclic"` 下，对图 $G_S = (V, E_{\text{val}} \cup E_{\text{mut}})$ 求强连通分量（SCC）。**若存在任何有向环（含长度为 1 的自环）包含至少一条可变强边（$\in E_{\text{mut}}$），则编译期报错 `E0339_GC_STRONG_CYCLE_POTENTIAL`**。
-- **诊断信息要求**：
-  报错时必须打印出完整的环路链条（指出哪一步是 `var` 字段 / `Vec` 可变边、哪一步是强引用或闭包捕获），并给出明确的修复建议：
-  1. 将环路中的回边字段（如 `Child.parent`）或闭包捕获项从 `gc T` 改为 **`gc(weak) T`**（通过 `.weak()` 降级，访问时 `.upgrade()`）；
-  2. 若确需构建任意强连通可变图（如图算法），改用 **`arena T` / `arena('a) T`**（批量释放）或 **`handle T`**（显式句柄表），或将包策略设为 `gc_policy = "cyclic"`。
+> **术语与生命周期边界说明（对齐首轮评审 §7.3 第 1、2 条）**：
+> 1. **`rc_only` 发布版是“0 Tracing GC”，而非“0 GC 域运行时开销”**：`rc_only` 发布版仍保留 `gc T` 的引用计数 `rc`、按需弱引用侧表（`JnGcWeakTable`）以及经 `gc` 路径借用时的隐式守卫 `KA`/`KB`（[`next/03 §8.6`](../next/03_gc_and_managed_heap.md)）；若需将上述开销也全部清零，应使用 `forbid`；
+> 2. **立即析构 vs 物理内存归还时机**：`rc_only` 下所有无环对象 100% 在最后一个强引用消失（`rc == 0`）时**当场确定性析构**（置 `DEAD`、失效弱表项、运行合成析构、推入 `pending_free` 待归还队列，[`next/03 §4.2`](../next/03_gc_and_managed_heap.md)）；物理内存归还时机仍遵循 [`next/03 §4.3`](../next/03_gc_and_managed_heap.md)（分配失败前与域结束时必排空）。
 
 ---
 
-### 3.3 正反例推演验证
+### 3.2 跨包编译缓存键与二进制 ABI 一致性铁律（对齐首轮评审 §7.3 第 3 条）
+
+由于 `rc_only`（Release）不生成函数入口/出口的影子栈帧登记指令（`shadow_top`）与复合根链表插拔指令，而 `cyclic` 依赖影子栈和复合根进行后备标记-清扫：
+> **⚠️ 二进制安全禁令**：若在 `cyclic` 目标中混链了以 `rc_only` 编译的目标文件（其函数栈帧未把局部 `gc` 变量登记到 `shadow_top`），当 `cyclic` 运行时触发后备追踪时，那些函数栈上的存活 `gc` 对象会因漏根而被误判为白对象回收，导致 **UAF**！
+
+因此强制规定：
+1. **全目标统一有效策略（Target-Wide Effective Policy）**：最终构建目标的有效 `gc_policy` 由根包（或 CLI `--gc-policy`）唯一决定；被链接的全部依赖包与单态化实例均按该统一策略执行静态检查与代码生成（若某个依赖包自身显式声明了 `forbid`，则额外維持对该依赖包禁用 `gc` 的检查）；
+2. **缓存键强制纳入 `gc_policy`**：编译缓存（`.jncache`）、泛型单态化缓存、包摘要与目标码 ABI 指纹必须将 `(gc_policy, build_profile)` 纳入主键，切换策略时自动重新检查与生成代码。
+
+---
+
+### 3.3 编译期机制：`rc_only` 下的强 `gc` 类型图静态检查与分级警告 `W0301`
+
+当开启 `gc_policy = "rc_only"` 时，编译器在单态化后构造强 `gc` 类型有向图 $G_S = (V, E)$：
+- **顶点集 $V$**：所有具名复合类型（`struct`、`enum`）及四类擦除载体（`gc fn(Sig)`、`heap fn(Sig)`、`gc dyn Trait`、`heap dyn Trait`）；
+- **强边集 $E$**：当类型 $T$ 直接或经内联结构、元组、`[N]T`、`heap`、白盒容器（`Vec` / `SlotBuf` / `HashMap` 等）持有强引用 `gc U` / `gc? U` 时，添加边 $T \to U$；在每个 `new gc fn[cap](...)` / `new heap fn[cap](...)` 捕获点或 `gc dyn` / `heap dyn` 擦除点，添加从擦除载体到具体捕获/被擦除类型的边（**弱引用 `gc(weak) U`、`arena U`、`handle U` 不进入 $G_S$**）。
+
+编译器在 $G_S$ 上运行 Tarjan 强连通分量（SCC）算法。凡检测到有向环 $T_1 \to \dots \to T_k \to T_1$（$k \ge 1$），发出**编译期警告 `W0301_GC_POTENTIAL_STRONG_CYCLE`**（不阻断编译），并按成环形态分为两级诊断提示：
+
+1. **高置信度成环警告（跨类型强环 / 闭包强捕获宿主环）**：
+   - **情形 A（闭包强捕获宿主）**：如 `Controller` 持有 `on_event: gc? fn() -> void`，且某处 `new gc fn[c]() -> void { ... }` 强捕获了 `c: gc Controller`（构成 `Controller <-> gc fn() -> void` 环）；
+   - **情形 B（异构父子互持强引用）**：如 `Document` 持有 `Vec<gc Page>`，而 `Page` 持有强引用 `doc: gc Document`（忘了写 `gc(weak) Document`）；
+   - **告警文案与修复建议**：直接打印环路链条，提示将回边字段或闭包捕获项改为 `gc(weak)`（如 `val weak_c = c.weak(); new gc fn[weak_c]() { ... }`）。
+2. **自递归结构注意提示（同构自环 `T -> T`）**：
+   - **情形 C（同构自递归类型）**：如 `ListNode { prev: gc(weak) ListNode, next: gc? ListNode }`、`SceneNode { parent: gc(weak) SceneNode, children: Vec<gc SceneNode> }` 或 `ExprAst { left: gc? ExprAst, right: gc? ExprAst }`；
+   - **告警文案与抑制方式**：提示该类型包含自递归强 `gc` 边（若运行期将父/祖先节点赋给子孙节点会形成强引用环），调试版运行期将自动验证是否成环；若开发者确认该结构为单向链/树/只读 DAG，可在结构体上标注属性（或编译选项）静默此类同构自环提示。
 
 ```jenny fragment
-// =========================================================================
-// ✅ 正例 1：带可变子列表的父子树（回边用 gc(weak)，UI / DOM / 场景树标准写法）
-// =========================================================================
-pub struct SceneNode {
-    pub name: String,
-    pub parent: gc(weak) SceneNode,     // 弱引用：不进入 G_S
-    pub var children: Vec<gc SceneNode> // SceneNode --mut--> SceneNode？不！
-                                        // 注意：children 指向的是子 SceneNode（同类型！）
-}
-```
-
-> **⚠️ 关键推演发现（同类型可变父子树的区分！）**：
-> 看上面正例 1 中的 `SceneNode`：如果 `SceneNode` 既是父又是子（**同构树**，`children: Vec<gc SceneNode>`），在粗粒度的“类型图”里，`SceneNode` 自身通过 `Vec<gc SceneNode>` 指向了 `SceneNode` 自身，会形成自环 `SceneNode --mut--> SceneNode`！
-> 我们必须仔细区分这两种情况：
-> 1. **异构父子层级**（如 `Window -> Panel -> Button` 或 `Dept { var members: Vec<gc Member> }` + `Member { dept: gc(weak) Dept }`）：类型不同，类型图 $G_S$ 天然无自环，100% 直接通过；
-> 2. **同构可变递归节点**（如 `SceneNode { var children: Vec<gc SceneNode> }` 或 `Node { var next: gc? Node }`）：
->    - 因为父和子都是同一个名义类型 `SceneNode`，如果允许任意对 `a.children.push(b)` 赋值，用户在运行期写 `a.children.push(b); b.children.push(a)` **确实会形成运行期环**（纯靠类型名无法阻止两个同类型可变节点互指）！
->    - 在 Jenny 中，同构可变树/图有三种清晰解法：
->      - **解法 α（独占所有权树）**：子节点由父节点独占拥有，写 `var children: Vec<heap SceneNode>`，父回边用 `arena` / `handle`；
->      - **解法 β（不可变构造树/DAG）**：`children` 在构造时确定（只读切片或不可变字段），只有读强边 `SceneNode --val--> SceneNode`，在 `acyclic` 下合法；
->      - **解法 γ（任意同构可变图）**：使用专为同构图设计的 `arena('a) SceneNode` 或 `handle SceneNode`！
-
-再看其余典型正反例：
-
-```jenny fragment
-// =========================================================================
-// ✅ 正例 2：异构父子层级 + 弱引用回边（acyclic 下 100% 通过）
-// =========================================================================
-pub struct Document {
-    pub var pages: Vec<gc Page>,        // Document --mut--> Page
-}
-pub struct Page {
-    pub doc: gc(weak) Document,         // 弱引用，无 Page -> Document 强边
-    pub title: String,
-}
-
-// =========================================================================
-// ✅ 正例 3：不可变同构递归树 / 持久化 DAG（acyclic 下 100% 通过）
-// =========================================================================
-pub struct ExprAst {
-    pub op: i64,
-    pub left: gc? ExprAst,              // val 只读字段：ExprAst --val--> ExprAst
-    pub right: gc? ExprAst,             // 全是 val 边，t(parent) > t(child)，绝对无环！
-}
-
-// =========================================================================
-// ❌ 反例 1：异构父子层级忘写 weak（编译期报错 E0339）
-// =========================================================================
-pub struct BadPage {
-    pub doc: gc Document,               // ❌ Document --mut--> BadPage --val--> Document
-}
-
-// =========================================================================
-// ❌ 反例 2：回调闭包强捕获宿主 self（编译期报错 E0339，拦截经典内存泄漏！）
-// =========================================================================
+// 示例：闭包强捕获宿主时，rc_only 编译期触发 W0301 警告（但允许编译进入调试运行期）
 pub struct Controller {
-    pub var on_event: gc? fn() -> void, // Controller --mut--> gc fn() -> void
+    pub on_event: gc? fn() -> void,
 }
 
-pub fn bind_bad(c: gc Controller) -> void {
-    // ❌ new gc fn 强捕获了 c: gc Controller，形成 gc fn() -> void --val--> Controller 环！
-    c.on_event = new gc fn() [c] -> void {
-        return
-    }
-}
-
-// ✅ 修复反例 2：先 .weak() 再捕获（acyclic 下 100% 通过）
-pub fn bind_ok(c: gc Controller) -> void {
-    val weak_c: gc(weak) Controller = c.weak()
-    c.on_event = new gc fn() [weak_c] -> void {
-        if weak_c.upgrade() is some(strong_c) {
-            // 安全使用 strong_c
-        }
+pub fn bind_leaky(c: gc Controller) -> void {
+    // ⚠️ 编译期警告 W0301：闭包 `gc fn() -> void` 强捕获了 `c: gc Controller`，
+    // 与 `Controller.on_event` 构成潜在强引用环：Controller -> gc fn() -> void -> Controller
+    // 建议：先调用 `val weak_c = c.weak()` 再以 `new gc fn[weak_c]()` 捕获。
+    c.on_event = new gc fn[c]() -> void {
         return
     }
 }
@@ -181,69 +109,102 @@ pub fn bind_ok(c: gc Controller) -> void {
 
 ---
 
-## 4. 在 `acyclic` 模式下对 `next/03` 运行时的化简效应
+### 3.4 调试版运行期机制：100% 精确的运行期成环检测与警告报告
 
-当编译单元以 `--gc-policy=acyclic` 构建时：
-1. **保留部分**：
-   - `gc T` 8B 裸指针表示、对象头 `JnGcHeader`（8B）、`rc` 统一引用计数（A16）、`gc(weak) T` 侧表（`JnGcWeakTable`）、`KA` / `KB` 隐式访问守卫（A9）、域结束第 1–4 步（纤程、`@tls`、句柄表释放）。
-2. **编译期直接裁除的部分（0 开销）**：
-   - **零影子栈帧（Shadow Stack）**：函数入口/出口无需维护影子帧链表，局部变量与临时值无需登记到影子槽（[`next/03 §3.1`](../next/03_gc_and_managed_heap.md)）；
-   - **零复合根双链表**：`Vec<gc T>`、栈闭包、句柄表无需在构造/析构时插拔 `composite_roots` 双链表（[`next/03 §3.2`](../next/03_gc_and_managed_heap.md)）；
-   - **零 `trace_fn` / `detach_fn` 代码生成**：无需为每个含 `gc` 类型生成追踪与拆边函数（[`next/03 §7`](../next/03_gc_and_managed_heap.md)）；
-   - **零后备标记-清扫收集器**：运行期永不触发整堆扫描，100% 确定性在 `rc == 0` 时当场析构并归还内存。
+在 `gc_policy = "rc_only"` 的**开发调试构建（Debug Build / `spindle test`）**下，运行时保留轻量成环检测器，而在**生产发布构建（Release Build）**下完全裁除。
+
+#### 3.4.1 为什么调试期成环检测不需要影子栈也能做到 100% 精确？
+
+根据 [`next/03 §4.2`](../next/03_gc_and_managed_heap.md) 与 [`core/00 A16`](../core/00_memory_model.md)：
+- 在程序运行过程中，凡是**未成环**的 `gc` 对象，一旦其最后一个外部强持有位置消失，`rc` 立即归零并当场执行析构（置 `JN_GC_FLAG_DEAD`、进入 `pending_free`）；
+- 当堆域结束进入 [`next/03 §12`](../next/03_gc_and_managed_heap.md) 拆除协议**第 5 步**时（此时第 1–4 步已将所有纤程栈帧、`FiberLocal`、句柄表、`@tls static` 全部析构完毕，所有根引用均已释放）：
+  $$\text{对象 } o \text{ 在第 5 步仍满足 } \neg\texttt{DEAD}(o) \land \text{rc}(o) > 0 \;\Longleftrightarrow\; o \text{ 处于某个不可达强引用环中（或被该环强引用保活）！}$$
+
+#### 3.4.2 调试版运行期检测流程与诊断输出格式
+
+1. **调试分配元数据（仅 Debug 构建存在，Release 构建 0 字节开销）**：
+   - Debug 构建下，每个存活 `gc` 对象关联调试记录 `{ alloc_file: const char*, alloc_line: u32, debug_next, debug_prev }`，挂入 `JnGcHeapDomain` 的 `debug_live_list` 双链表（对象 `rc == 0` 析构置 `DEAD` 时从链表摘除）；
+   - Debug 构建保留各类型的只读 `trace_fn`（仅用于成环诊断遍历边）。
+2. **自动检测时机（域退出第 5 步 + 按需调用 `gc.debug_check_cycles()`）**：
+   - 在域结束第 5 步（或单元测试用例结束时），检查 `debug_live_list` 是否为空：
+     - **若为空**：证明本次运行中所有 `gc` 对象 100% 已由 `rc == 0` 确定性释放，**零强引用环**！
+     - **若非空**：`debug_live_list` 中的所有剩余对象即为运行期真实泄漏的强引用环集合！
+   - 运行时立即在 `debug_live_list` 子图上通过 `trace_fn` 执行 Tarjan SCC 算法，找出所有核心强引用环（满足 $|\text{SCC}| \ge 2$ 或带自环 $|\text{SCC}| = 1$ 的源头环分量），向标准错误流（及诊断 JSON 通道）输出 **`W_RT_GC_CYCLE` 运行期成环警告**：
+     ```text
+     warning[W_RT_GC_CYCLE]: runtime strong reference cycle detected in `rc_only` debug mode (2 objects leaked):
+       cycle #1:
+         [1] gc SceneNode (rc = 1, allocated at src/scene_tree.jn:48:16)
+             │  strong reference via `SceneNode` ->
+         [2] gc SceneNode (rc = 1, allocated at src/scene_tree.jn:49:16)
+             └─ strong reference via `SceneNode` -> back to [1] (src/scene_tree.jn:48:16)
+       = note: in `rc_only` release builds, backup cycle collection is disabled and these objects will never be freed.
+       = help: use `gc(weak)` for parent/back references or detach cyclic links before dropping.
+     ```
+   - 诊断输出完毕后，调试运行时按 `next/03 §12` 第 5 步拆边析构残余对象，确保进程干净退出。
+3. **测试门禁联动（`spindle test`）**：
+   - 在 `spindle test` 测试运行器中，若被测包配置为 `gc_policy = "rc_only"`，默认将运行期 `W_RT_GC_CYCLE` 视为测试告警（可通过 `--deny-runtime-cycles` 升格为测试失败），确保任何意外引入的运行期强引用环在 CI 阶段即被精准拦截！
 
 ---
 
-## 5. 受影响的规范与规划文件清单
+### 3.5 发布版运行期（Release Build）：完全关闭成环检测与追踪（0 Tracing GC）
+
+当 `gc_policy = "rc_only"` 以 Release 模式编译时，编译器与运行时执行以下裁除：
+1. **编译期完全关闭生成**：
+   - 不生成任何函数栈帧的影子栈推入/弹出代码（`shadow_top`）；
+   - 不生成任何复合根双链表插拔代码（`composite_roots`）；
+   - 不生成任何类型的 `trace_fn` 与 `detach_fn` 函数体；
+   - 不附加任何 Debug 分配源码位置元数据或 `debug_live_list` 链表操作。
+2. **运行期完全关闭**：
+   - 分配路径（`new gc T`）永不触发整堆标记-清扫收集（无 GC 安全点暂停）；
+   - 域退出第 5 步为空操作；
+   - 运行期只执行纯粹的 `rc++` / `rc--`（归零立即析构）、按需弱表查询与 `KA`/`KB` 访问守卫。
+
+---
+
+## 4. 受影响的规范与规划文件清单
 
 | 类别 | 文件 | 修改内容 |
 | :--- | :--- | :--- |
-| **vNext 托管堆规范** | [`docs/design/specs/next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) | 新增一节 `gc_policy` 三档策略（`cyclic` / `acyclic` / `forbid`）、强 `gc` 类型图 $G_S$ 与可变边静态无环判据，以及 `acyclic` 构建下豁免影子栈与后备追踪的规则 |
-| **vNext 谓词表** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) | §4.3 补充说明 `MayContainStrongGc` 在 `acyclic` 模式下细分为只读边与可变边，供类型图 SCC 检查消费 |
-| **模块与包配置** | [`docs/design/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) | §4 `Tapestry.toml` 补充 `gc_policy = "cyclic" \| "acyclic" \| "forbid"` 配置说明 |
-| **诊断码注册表** | [`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) | 登记 `E0339_GC_STRONG_CYCLE_POTENTIAL`（`vnext`，定义处 `next/03`） |
-| **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) | 在阶段 2 S2.4（`next/03` 统一引用计数）加入 `--gc-policy=acyclic` 与 `E0339` 静态检查 |
+| **vNext 托管堆规范** | [`docs/design/specs/next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) | 新增一节 `gc_policy` 三档策略（`cyclic` / `rc_only` / `forbid`）：定义跨包缓存键铁律、`rc_only` 编译期类型图警告 `W0301`、Debug 运行期第 5 步精确成环检测警告 `W_RT_GC_CYCLE`、以及 Release 运行期完全关闭成环检测与后备追踪的规则 |
+| **模块与包配置** | [`docs/design/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) | §4 `Tapestry.toml` 补充 `gc_policy = "cyclic" \| "rc_only" \| "forbid"` 配置说明与跨包缓存键规则 |
+| **诊断码注册表** | [`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) | 登记编译期警告码 `W0301_GC_POTENTIAL_STRONG_CYCLE`（`vnext`，定义处 `next/03`） |
+| **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) | 在阶段 2 S2.4（`next/03` 统一引用计数）加入 `--gc-policy=rc_only`、`W0301` 静态告警与 Debug 域退出成环检测报告 |
 
 ---
 
-## 6. 待用户拍板的决策点
+## 5. 待用户拍板的决策点（v3）
 
-1. **决策点 Q1（三档 `gc_policy` 配置设计）**：
-   - 是否同意提供 `gc_policy = "cyclic"（默认） | "acyclic" | "forbid"` 三档编译/包级选项？
-2. **决策点 Q2（强类型图 + 可变边 $\xrightarrow{\text{mut}}$ 静态判据）**：
-   - 是否同意 §3.2 的判据：**允许纯 `val` 不可变递归结构（如 AST / 持久化树）与 `gc(weak)` 回边，仅在强 `gc` 类型有向环中包含至少一条可变边（`var` 字段 / `Vec` / `SlotBuf` / `shared`）时报错 `E0339`**（含对 `new gc fn` 强捕获宿主成环的静态拦截）？
-3. **决策点 Q3（同构可变树/图的引导）**：
-   - 如 §3.3 正例 1 推演所示，对于“父子是同一个名义类型且含可变子列表（如 `struct Node { var children: Vec<gc Node> }`）”的同构可变结构，因为静态类型上无法阻止 `a.children.push(b); b.children.push(a)`，在 `acyclic` 模式下会报 `E0339` 并引导用户改用 `arena('a) Node` / `handle Node` / `Vec<heap Node>`（或切回 `cyclic` 模式）——是否认可这一边界？
-4. **决策点 Q4（是否需要支持单向告警 `W` 模式）**：
-   - 在默认的 `gc_policy = "cyclic"` 下，是否需要可选开启编译期提示警告（或 `spindle audit` 报告潜在的强引用环类型），帮助一般业务开发者提前发现忘了写 `gc(weak)` 的闭包/父子泄漏？
+1. **决策点 Q1（`gc_policy` 三档命名与行为：`cyclic` | `rc_only` | `forbid`）**：
+   - 将第二档命名为语义更直观的 **`rc_only`**（取代原 `acyclic`）：开启后编译期对潜在成环写法报 `W0301` 警告、调试版运行期精确检测是否成环并告警、发布版完全关闭成环检测与后备追踪收集器——是否同意？
+2. **决策点 Q2（跨包统一编译与缓存键隔离）**：
+   - 将 `(gc_policy, build_profile)` 纳入编译缓存键、单态化缓存键与 ABI 指纹，全目标统一按根包有效 `gc_policy` 生成代码（防止 `cyclic` 目标混链无影子栈的 `rc_only` 产物）——是否同意？
+3. **决策点 Q3（`spindle test` 对运行期成环的处理）**：
+   - 在 `rc_only` 模式下运行 `spindle test` 时，若运行期检测到强引用环（`W_RT_GC_CYCLE`），默认打印详细成环链条警告并支持 `--deny-runtime-cycles` 作为 CI 门禁——是否同意？
 
 ---
 
-## 7. 独立评审意见（2026-10-30）
+## 6. 历史独立评审与演进记录（2026-10-30）
 
-> 本节为评审记录，不是拍板结论。
+> 本节保留首轮对 v1 初稿的独立评审记录及 v1 $\to$ v2 $\to$ v3 的演进脉络以备溯源。
 
-### 7.1 结论
+### 6.1 演进轨迹总结
+- **v1 初稿**：试图借 `val`/`var` 字段区分构造期边与可变边并在编译期硬性报错（`E0339`），被首轮独立评审指出 `FieldDecl` 无 `val`/`var` 且 `gc` 字段均可经别名改写；
+- **v2 推演**：对比了纯类型 DAG（方案 A，会误杀同构树/DAG）与类型图 SCC + 写检查点封锁（方案 B，会封杀自递归类型的 `mut self` 方法并侵入泛型单态化语句检查）；
+- **v3 定稿（当前方案）**：采纳用户拍板方向，改走“**打开 `rc_only` 后编译期静态检查给警告 `W0301` + 调试版运行期精确检测成环 + 发布版完全关闭成环检测与后备追踪**”，实现 **0 表达力误杀、0 L0 跨卷规则侵入、100% 调试期真实环捕获、Release 版 0 Tracing GC**。
 
+### 6.2 首轮独立评审意见原文（针对 v1 初稿）
+
+#### 6.2.1 结论
 **配置方向可以保留，但核心静态判据不成立，现稿不能拍板。**
 
-### 7.2 阻断问题：不可变边分类不符合 Jenny 语义
-
+#### 6.2.2 阻断问题：不可变边分类不符合 Jenny 语义（已在 v3 通过改为非阻断编译警告 + 调试运行期检测彻底消除）
 提案以 `val` 字段不可变、`var` 字段可变为基础构造类型图，但现行 [next/00](../next/00_syntax_and_control_flow.md) §附录 A 的 `FieldDecl` 没有 `val` / `var` 修饰，示例中的 `pub var children` 不是合法字段声明。
 
 更重要的是，`gc` 对象是可变共享对象，字段可以经其他别名改写（[next/03](../next/03_gc_and_managed_heap.md) §2.2、§8.2）。构造事务只能证明构造完成前没有半初始化对象，不能证明构造后字段永不改变。因此，“只读类型边 ⇒ 目标对象必然更老”的推导不成立，“SCC 中含一条 `var` 边才拒绝”也不是健全判据。
 
 按现行规则，类型级保守方案只能把可改写的 `gc` 字段都视为可变边；若要保留不可变 AST / DAG 快路径，必须另行定义真正的构造后不可变存储或值级冻结证明。
 
-### 7.3 其他问题
-
+#### 6.2.3 其他问题（已在 v3 §2、§3.1、§3.2 全部修正）
 1. §4 的“`rc == 0` 当场析构并归还内存”强于现行承诺。现行规范只保证立即析构，**不承诺物理内存归还时机**（next/03 §4.3）。
 2. “0 Tracing GC”可以成立，但不等于“0 GC 运行时开销”：RC、弱表、KA / KB 守卫仍然存在。
 3. 根包切换 `acyclic` 后，依赖包的编译缓存、泛型实例化产物和发布摘要都必须把 `gc_policy` 纳入依赖键，否则可能复用 `cyclic` 模式下生成的未检查产物。
-
-### 7.4 决策建议
-
-- **Q1**：三档配置方向可原则接受，但需补跨包与缓存规则。
-- **Q2**：现判据不通过，需重新设计不可变边判定。
-- **Q3**：暂不裁定，它依赖 Q2 是否成立。
-- **Q4**：警告 / 审计模式可后置，不应与首个 L0 禁环切片捆绑。

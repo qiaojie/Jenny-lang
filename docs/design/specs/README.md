@@ -66,11 +66,11 @@
 
 | 提案 | 核心方向 | 关联规范卷 | 状态 |
 | :--- | :--- | :--- | :--- |
-| [String 内部编码与 ASCII 快速路径提案](./proposal/string_encoding_ascii_tag_and_utf16_proposal.md) | `String` 存储布局（UTF-8 + is_ascii 标志位）、跨 FFI/Regex 零开销 | core/01, surface/03, next/06 | 待评审 |
-| [GC 无环静态门禁编译选项提案](./proposal/gc_acyclic_compile_option_proposal.md) | `--gc-mode=acyclic` 静态禁止强环引用、确定性纯 RC 释放、0 GC 运行时开销 | core/02, next/03 | 待评审 |
-| [Lock-Free 无锁算法与原子指针提案](./proposal/lock_free_atomic_pointers_proposal.md) | `AtomicShared<T>`、`AtomicHeap<T>`、CAS、Acq/Rel 内存序与 Epoch 回收 | core/00, next/00, next/02 | 待评审 |
-| [结构化多核分相数据并行提案](./proposal/structured_data_parallelism_proposal.md) | `std.fiber.parallel`、`par.region`、`par.ping_pong`、BSP 屏障与分区借用 | core/02, core/03, next/02 | 待评审 |
-| [可移植 SIMD 向量化运算支持提案](./proposal/portable_simd_support_proposal.md) | `std.simd`、`Simd<T, N>`、掩码分支消除、LLVM 目标后端固有指令映射 | core/01, core/04, surface/03 | 待评审 |
+| [String 内部编码与 ASCII 快速路径提案](./proposal/string_encoding_ascii_tag_and_utf16_proposal.md) | `String` 存储布局（UTF-8 + `bit 63 = is_ascii` 标志位）、UTF-16 转换与 Windows `WCStr`/`WCString` | core/01, surface/03, next/06 | 待评审（v2） |
+| [GC 纯引用计数编译选项（`rc_only`）提案](./proposal/gc_acyclic_compile_option_proposal.md) | `gc_policy = "rc_only"`：编译期静态检查报 `W0301` 警告、调试版运行期精确检测成环、发布版关闭成环检测与后备追踪 | next/03, surface/02, next/08 | 待评审（v3） |
+| [Lock-Free 无锁算法与原子指针提案](./proposal/lock_free_atomic_pointers_proposal.md) | Part A `AtomicHeap<T>`（8B 独占槽）与 Part B `AtomicShared<T>`（16B Split-RC 差分计数无锁槽） | core/05, next/01, next/02 | 待评审（v2） |
+| [结构化多核分相数据并行提案](./proposal/structured_data_parallelism_proposal.md) | `std.fiber.parallel`、`par.region`、`par.ping_pong`、带故障退出协议的相位 Barrier 与不相交分块 | core/01, core/02, next/02 | 待评审（v2） |
+| [可移植 SIMD 向量化运算支持提案](./proposal/portable_simd_support_proposal.md) | 纯所有权路径 `restrict` 导出、`std.simd`（`Simd2<T>..Simd64<T>`）、确定性成对归约与防溢出 `uncheck` | core/01, core/04, surface/03 | 待评审（v2） |
 
 ## 3. MVP 范围索引
 
