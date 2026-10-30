@@ -1,0 +1,12 @@
+// case: E0204-N5
+// spec: core/04 §5.2（跨包方法调用推导事实并入调用方）
+// expect: E0204
+// mode: run
+// milestone: M4
+
+module case
+import lib.{Logger}
+
+fn go(l: Logger) {
+  l.log()
+}

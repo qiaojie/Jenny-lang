@@ -100,7 +100,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0511", fullName: "E0511_IMPL_TRAIT_METHOD_MISSING", level: "E", status: "vnext" },
   { code: "E0512", fullName: "E0512_DYN_ERASURE_WITHOUT_IMPL", level: "E", status: "vnext" },
   { code: "E0513", fullName: "E0513_ORPHAN_IMPL", level: "E", status: "vnext" },
-  { code: "E0514", fullName: "E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST", level: "E", status: "vnext" },
+  { code: "E0514", fullName: "E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST", level: "E", status: "现行" },
   { code: "E0701", fullName: "E0701_AWAIT_OUTSIDE_ASYNC", level: "E", status: "vnext" },
   { code: "E0703", fullName: "E0703_REENTRANT_BLOCK_ON", level: "E", status: "vnext" },
   { code: "E0704", fullName: "E0704_CROSS_DOMAIN_SEND", level: "E", status: "vnext" },

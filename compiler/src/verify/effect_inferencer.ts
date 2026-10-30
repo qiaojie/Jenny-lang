@@ -170,6 +170,14 @@ function collectNodes(pkg: LoadedPackage): {
     }
     modCtx.set(m, ctx);
   }
+  // 全装载闭包方法并集（B3′：跨包方法调用按同名并集并入——接收者静态型不可解时保守全并）
+  for (const ctx of modCtx.values()) {
+    for (const [name, arr] of ctx.methods) {
+      const acc = allMethods.get(name) ?? [];
+      acc.push(...arr);
+      allMethods.set(name, acc);
+    }
+  }
   // 跨模块 member 索引——含门面 pub import 重导出链（import lib.{x} → lib 无 x → 沿门面 pub import …{x} 找）
   for (const n of nodes) {
     const ctx = modCtx.get(n.module)!;

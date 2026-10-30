@@ -1,0 +1,15 @@
+// case: E0711-N8
+// spec: core/04 §5.3（B1′：循环条件路径——入口下界不可在体内复活）
+// expect: E0711
+// mode: run
+// milestone: M4
+
+pub fn bad(buf: []i64, mut i: i64) -> i64 {
+  while i < buf.len() {
+    uncheck(buf) {
+      var t: i64 = buf[i]
+      i = i - 1
+    }
+  }
+  return 0
+}

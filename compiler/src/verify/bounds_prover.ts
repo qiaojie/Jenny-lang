@@ -164,6 +164,12 @@ function killLen(e: Env, name: string): void {
   e.killed.set(`l:${name}`, ++SEQ);
 }
 
+/** 仅作废上界/关系边（单调增赋值保留下界：x = x + 正常量 迭代间下界仍有效，上界不可信） */
+function killEdges(e: Env, name: string): void {
+  e.killed.set(`x:v:${name}`, ++SEQ);
+  e.killed.set(`x:l:${name}`, ++SEQ);
+}
+
 /** 链上各键的最大墓碑序号 */
 function killSeqs(e: Env | null): Map<string, number> {
   const out = new Map<string, number>();
@@ -175,21 +181,22 @@ function killSeqs(e: Env | null): Map<string, number> {
 
 function allEdges(e: Env | null): Edge[] {
   const dead = killSeqs(e);
+  const edgeDead = (k: string): number => Math.max(dead.get(k) ?? -1, dead.get(`x:${k}`) ?? -1);
   const out: Edge[] = [];
   for (let cur = e; cur !== null; cur = cur.parent) {
     for (const ed of cur.edges) {
-      if (ed.seq > (dead.get(ed.from) ?? -1) && ed.seq > (dead.get(ed.to) ?? -1)) out.push(ed);
+      if (ed.seq > edgeDead(ed.from) && ed.seq > edgeDead(ed.to)) out.push(ed);
     }
   }
   return out;
 }
 
 function loOf(e: Env | null, k: string): bigint | null {
-  let maxKill = -1;
+  // 先算全链最大墓碑：子层 lo 复制自父层，父层在其后立的墓碑仍须作废复制项（B1′：循环头杀 i、体内入口下界不可复活）
+  const dead = killSeqs(e).get(k) ?? -1;
   for (let cur = e; cur !== null; cur = cur.parent) {
-    maxKill = Math.max(maxKill, cur.killed.get(k) ?? -1);
     const l = cur.lo.get(k);
-    if (l !== undefined) return l.seq > maxKill ? l.v : null; // 先杀后建=活；先建后杀=死，父层更旧不可达
+    if (l !== undefined) return l.seq > dead ? l.v : null; // 先杀后建=活；先建后杀=死，父层更旧不可达
   }
   return null;
 }
@@ -379,6 +386,34 @@ function applyAssign(e: Env, name: string, rhs: Expr, op: string): void {
   else lo.delete(k);
 }
 
+/** `x = x + 正常量` / `x += 正常量` 形态的单调增赋值（迭代间下界仍有效） */
+function isIncAssign(name: string, op: string, rhs: Expr): boolean {
+  const posLit = (x: Expr): boolean =>
+    (x.kind === "LiteralExpr" && x.litKind === "int" && BigInt(x.value) >= 0n);
+  if (op === "+=") return posLit(rhs);
+  if (op !== "=" || rhs.kind !== "BinaryExpr") return false;
+  if (rhs.op === "+") {
+    return (rhs.left.kind === "IdentExpr" && rhs.left.name === name && posLit(rhs.right))
+      || (rhs.right.kind === "IdentExpr" && rhs.right.name === name && posLit(rhs.left));
+  }
+  return false;
+}
+
+/** 循环/合流的定向失效名单：变量 → "inc"（全部单调增赋值，保留下界）| "other"（全杀） */
+function collectAssigns(b: Block, out: Map<string, "inc" | "other">): void {
+  const mark = (name: string, inc: boolean): void => {
+    if (out.get(name) === "other") return;
+    out.set(name, inc ? "inc" : "other");
+  };
+  for (const s of b.stmts) {
+    if (s.kind === "AssignStmt" && s.target.path.length === 0) {
+      mark(s.target.base, isIncAssign(s.target.base, s.op, s.value));
+    }
+    collectAssignsStmt(s, out, mark);
+  }
+  if (b.tail !== null) collectAssignsExpr(b.tail, out, mark);
+}
+
 /** 块内全部整绑定赋值目标名（递归嵌套块/if/match/闭包体）——分支合流与循环回写的失效名单 */
 function collectAssigned(b: Block, out: Set<string>): void {
   for (const s of b.stmts) {
@@ -424,6 +459,57 @@ function collectAssignedExpr(x: Expr | null, out: Set<string>): void {
         }
       }
     }
+  }
+}
+
+type MarkFn = (name: string, inc: boolean) => void;
+
+function collectAssignsStmt(s: Stmt, out: Map<string, "inc" | "other">, mark: MarkFn): void {
+  for (const v of Object.values(s)) {
+    if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
+      const k = (v as { kind: string }).kind;
+      if (k === "Block") collectAssigns(v as Block, out);
+      else if (k.endsWith("Expr")) collectAssignsExpr(v as Expr, out, mark);
+    } else if (Array.isArray(v)) {
+      for (const it of v) {
+        if (it !== null && typeof it === "object" && "kind" in it) {
+          const k = (it as { kind: string }).kind;
+          if (k === "Block") collectAssigns(it as Block, out);
+          else if (k === "CallArg") collectAssignsExpr((it as { value: Expr }).value, out, mark);
+          else if (k.endsWith("Expr")) collectAssignsExpr(it as Expr, out, mark);
+        }
+      }
+    }
+  }
+}
+
+function collectAssignsExpr(x: Expr | null, out: Map<string, "inc" | "other">, mark: MarkFn): void {
+  if (x === null) return;
+  for (const v of Object.values(x)) {
+    if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
+      const k = (v as { kind: string }).kind;
+      if (k === "Block") collectAssigns(v as Block, out);
+      else if (k.endsWith("Expr")) collectAssignsExpr(v as Expr, out, mark);
+    } else if (Array.isArray(v)) {
+      for (const it of v) {
+        if (it !== null && typeof it === "object" && "kind" in it) {
+          const k = (it as { kind: string }).kind;
+          if (k === "Block") collectAssigns(it as Block, out);
+          else if (k === "CallArg") collectAssignsExpr((it as { value: Expr }).value, out, mark);
+          else if (k.endsWith("Expr")) collectAssignsExpr(it as Expr, out, mark);
+        }
+      }
+    }
+  }
+}
+
+/** 定向失效：全部赋值为单调增形态 → 只杀上界边（下界迭代间仍有效）；否则全杀（B1′） */
+function invalidateAssigned(e: Env, b: Block): void {
+  const assigns = new Map<string, "inc" | "other">();
+  collectAssigns(b, assigns);
+  for (const [name, cls] of assigns) {
+    if (cls === "inc") killEdges(e, name);
+    else killVar(e, name);
   }
 }
 
@@ -569,9 +655,7 @@ function walkStmt(ctx: Ctx, s: Stmt, e: Env, listed: ReadonlySet<string>): void 
       return;
     case "WhileStmt": {
       scanExpr(ctx, s.cond, e, listed);
-      const assigned = new Set<string>();
-      collectAssigned(s.body, assigned);
-      for (const n of assigned) killVar(e, n); // 循环回写：体内被赋值变量的事实失效（入口与后续点同样）
+      invalidateAssigned(e, s.body); // 循环回写：体内被赋值变量的事实失效（单调增保留下界）
       const body = childEnv(e);
       edgesOfCond(s.cond, body.edges, body.lo); // 循环条件支配体
       walkBlock(ctx, s.body, body, listed);
@@ -579,9 +663,7 @@ function walkStmt(ctx: Ctx, s: Stmt, e: Env, listed: ReadonlySet<string>): void 
     }
     case "ForStmt": {
       scanExpr(ctx, s.iter, e, listed);
-      const assigned = new Set<string>();
-      collectAssigned(s.body, assigned);
-      for (const n of assigned) killVar(e, n);
+      invalidateAssigned(e, s.body);
       const body = childEnv(e);
       if (s.iter.kind === "BinaryExpr" && s.iter.op === "..") {
         const a = atomOf(s.iter.left);
@@ -637,18 +719,14 @@ function scanTop(ctx: Ctx, s: Stmt, e: Env): void {
       edgesOfCond(s.cond, e.edges, e.lo);
       return;
     case "WhileStmt": {
-      const assigned = new Set<string>();
-      collectAssigned(s.body, assigned);
-      for (const n of assigned) killVar(e, n);
+      invalidateAssigned(e, s.body);
       const body = childEnv(e);
       edgesOfCond(s.cond, body.edges, body.lo);
       scanTopBlock(ctx, s.body, body);
       return;
     }
     case "ForStmt": {
-      const assigned = new Set<string>();
-      collectAssigned(s.body, assigned);
-      for (const n of assigned) killVar(e, n);
+      invalidateAssigned(e, s.body);
       const body = childEnv(e);
       if (s.iter.kind === "BinaryExpr" && s.iter.op === "..") {
         const a = atomOf(s.iter.left);

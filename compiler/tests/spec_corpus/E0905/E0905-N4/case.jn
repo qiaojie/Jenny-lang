@@ -1,7 +1,8 @@
 // case: E0905-N4
 // spec: surface/02 §6（条件位+返回位同时命中）
 // expect: E0905
-// mode: run
+// mode: gap
+// deferred: 2026-10-30 第二轮验收裁定 M5——规则过复杂暂不输出，特性延后论证
 // milestone: M4
 
 pub fn cheat(x: i64) -> i64 {

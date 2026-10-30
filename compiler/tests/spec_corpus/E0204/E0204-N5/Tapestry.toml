@@ -1,0 +1,6 @@
+# 根包授予空；lib dep 条目授予 IO——跨包方法 log 的 IO 事实并入调用方后仍超出根包授予
+[package]
+allow_effects = []
+
+[dependencies]
+lib = { path = "lib", allow_effects = ["IO"] }
