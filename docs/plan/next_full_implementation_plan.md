@@ -123,7 +123,7 @@ flowchart TD
 | **S1.2 谓词封闭表（组件 `K-2`）**　✅ 有条件通过（2026-10-30 验收：`verify/predicates.ts` + E25；M1 `NeedsDrop(gc(weak) T)` 须在 S1.3 开工前改为假，m1 误拒率分母随 S1.3，见[验收报告](../tests/2026-10-30_s1_2_acceptance.md)） | 1. 按 [`next/01 §4.3`](../design/specs/next/01_traits_and_generics.md) 实现六大类型谓词（`IsView`、`TreeOnly`、`DomainBound`、`ArenaStorable`、`MayContainStrongGc`、`NeedsDrop`）与 `Send` / `Sync` 封闭判定表，作为独立模块供后续阶段调用；<br>2. 泛型定义处抽象形参判定（默认保守 vs `<T: TrivialCopy>` / `<T: SharedValue>` / `<T: Send>` / `<T: Sync>`）。 | 不涉及（谓词为纯静态判定）。 | • 谓词表单元测试：对 `core/00 §11 A12` 宿主表与 `next/01 §4.3` 表逐行出正反例，登记回测清单；<br>• 依赖谓词的诊断码（`E0213`、`E0327`、`E0335`）**不在本片翻转**，随各自宿主卷在阶段 2 / 3 落地，避免重复计数。 |
 | **S1.3 Trait、泛型实例化与擦除载体（`next/01`）**　🔄 静态侧有条件通过（遗留已关闭）；jrt 侧第二轮验收未通过（2026-10-30：首轮 B1/M1 已关闭；新 B3 构造式字段擦除未视图化、B4 `drop` 栈 `dyn`（fuzz 种子 37）、M3 trait impl 中 `self` 定型误报 E0312、M4 jrt `dyn` 形参返回假 UAF、M5 `mut dyn` 期间读源未拦，见[验收报告](../tests/2026-10-30_s1_3_jrt_acceptance.md)第二轮） | 1. 放开 `trait`、`impl Trait for T`、`dyn Trait`、`heap fn` 的 `E0109` 门禁；<br>2. Trait 声明、默认方法、包级孤儿规则（`E0506`）、实现方法签名与契约里氏兼容性（`E0507`）、缺失方法检查（`E0508`）、关联类型点号投影 `T.Item`；<br>3. 擦除入口检查：视图装箱进 `heap dyn` / `heap fn` 时按封闭表拦截（`E0203`）。 | 1. 泛型函数调用点在 `gen.ts` 注入实例化类型字典（携带 `type_id`、`TrivialCopy`、`NeedsDrop` 等谓词），泛型结构体与泛型函数可执行；<br>2. `dyn Trait`（栈借用视图）与 `heap dyn Trait`（独占装箱）胖指针 `{loc/box, vtable, type_id}`、动态分发及 `.try_as<T>()` 向下转型；<br>3. `heap fn` 装箱闭包与 `[own x]` 捕获求值（检查器侧 m-2 误报已于静态侧修复轮落地）。 | • `spec_corpus`：`E0506`–`E0508`；<br>• 35 号：`A10-N1`、`A12-N1`（开工时按其期望码复核是否依赖阶段 2 宿主）；<br>• `spec_audit` D3 中 `next/00` `heap fn` 误报消除。 |
 | **S1.4 Effect 推导、边界证明与模块图（M3 后半 + M4）**　✅ 有条件通过（2026-10-30 第三轮验收，见 §8.6） | 1. **`effect_inferencer`**：全函数图推导 6 个能力标签（`Net`/`FileSystem`/`Env`/`Process`/`IO`/`Unsafe`）+ `Lock` + 3 个域局部诊断事实（`AllocGC`/`AllocHandle`/`AccessDomainLocal`）；<br>2. **M-K5-06 擦除点事实并入**：函数值转换、闭包构造、`dyn` 擦除时将被调体 / Trait 实现体的推导事实并入当前外围函数；<br>3. 模块边界 `allow_effects` 校验（`E0204`，含 §7 F7 裁定的根包授予写法）与 `mask [Unsafe]` 消解检查；<br>4. **朴素 `BoundsProver`**：识别 `guard i >= 0 && i < xs.len()` 与 `for i in 0..xs.len()` 区间约束，校验 `uncheck(seq)` 围栏（`E0711`）；<br>5. **模块图与门禁（M4）**：循环依赖检测（`E0502`）、可见性检查（`E0504`）、蓝图契约漂移检测（`E0905`）。 | 1. `run.ts` 支持多模块目录联合装载（解析 `import`，同包模块链接进同一 `vm` 上下文）；<br>2. 验证 35 号 `A8-P2` 默认下标越界故障 `INDEX_OUT_OF_BOUNDS` 先于访问抛出。 | • `spec_corpus`：`E0204`、`E0711`、`E0502`、`E0504`、`E0905`（至此 MVP M1–M4 现行码全部 `run`）；<br>• 35 号：`A8-P1`、`A8-N1`、`A8-P2`。 |
-| **S1.4b 阶段 1 规范缺口集中论证与回填（门禁切片，阻塞后续切片）**　⏸️ 待论证与裁定（专项计划：[`s1_spec_gaps_argumentation_plan.md`](./s1_spec_gaps_argumentation_plan.md)） | 1. **议题 `T-1`（`G-23`，L0）**：`core/04 §5.3` `BoundsProver` 五类封闭失效（Kill）规则、围栏内序列结构冻结与循环单调步进不回绕引理（`b1`–`b6`、`b3`）；<br>2. **议题 `T-2`（`G-14` / `G-20` / `G-26`）**：跨包效果传播、依赖库包单独 `jenny check` 授予模型与 `E0514` 处置、`core/04 §5.2` 标准库模块能力标签封闭映射表；<br>3. **议题 `T-3`（`G-21` / `G-25` / `S1.4 M6`）**：从子目录入口向上查找包根、`Tapestry.toml`/`pkg.jni` 与 `mod.jni` 优先级、无清单时单文件/显式导入退化模式；<br>4. **议题 `T-4`（`G-24` / `S1.3 B3 & M5`）**：已知具体类型未知方法在冻结期的保守拦截与 `surface/03` 容器修改方法补齐、`dyn` 6 类擦除位与 `mut dyn` 双向独占封锁回填；<br>5. **议题 `T-5`（`G-13` / `G-16` / 二元定型）**：`new arena(a) str` 与 `E0315` 跨卷冲突裁定、`next/01 §1.2` 关联类型投影正文回填、`core/01 §1.1` 同质二元运算期望类型向下传播；<br>6. **附带收口（`G-22`）**：按 §8.6 第三轮裁定同批完成 `E0905` 退役清理。 | 按裁定结论同步对齐 `module/package.ts`、`verify/` 与 `jrt`（若涉及）。 | • [`spec_gap_ledger.md`](./spec_gap_ledger.md) 中 `G-13`、`G-14`、`G-16`、`G-20`～`G-26` 全部转为 **已回填**；<br>• 受影响规范卷同批修订完毕；<br>• **未完成本切片前不进入 `S1.5` 与阶段 2**。 |
+| **S1.4b 阶段 1 规范缺口集中论证与回填（门禁切片，拆分为 4 个独立子切片 `S1.4b-1`～`S1.4b-4`，阻塞后续切片）**　✅ 已完成独立评审修订，进入分片落地（专项计划：[`s1_spec_gaps_argumentation_plan.md`](./s1_spec_gaps_argumentation_plan.md) §6–§7.6） | 1. **`S1.4b-1`（`T-1` + `T-5` + 附带 `G-22`）**：`core/04 §5.3` `BoundsProver` 规则 A/B/C（含 `K5` 闭包构造点与调用点双重失效 `b1`–`b8`）、`core/01 §1.1` 二元算术/位运算/移位运算期望类型向下传播、`next/01 §1.1` 关联类型正文、`next/04 §4.3` `a.alloc_str`/`alloc_slice`、`E0905` 退役清理；<br>2. **`S1.4b-2`（`T-4`）**：建立最小化标准库 `library/std/`、登记 `E0339_UNKNOWN_MEMBER_OR_METHOD` 废除未知方法 Q4 宽松策略、回填 `dyn` 7 类擦除位置清单与 `mut dyn` 双向独占封锁；<br>3. **`S1.4b-3`（`T-3`）**：`Tapestry.toml` 唯一包根与向上查找、无清单单文件模式、裁撤 `pkg.jni`、`[modules]` 两级可见性、三平面四项元数据、`E0501`/`E0104`/`E0514` 分工、跨模块 `FlowImpl`/`FlowContract` 打通；<br>4. **`S1.4b-4`（`T-2`）**：全包 `[package] allow_effects`、跨包双门禁、`import c` 强制显式登记 `[ffi].<alias>`（缺登记报 `E0514`）、`std` 5+1 能力标签表。 | 按 4 个子切片顺序同步对齐 `verify/`、`library/std/`、`module/package.ts` 与 `jrt`。 | • 4 个子切片依次独立验收提交；<br>• [`spec_gap_ledger.md`](./spec_gap_ledger.md) 中 `G-13`、`G-14`、`G-16`、`G-20`～`G-28` 全部转为 **已回填**；<br>• **全部 4 个子切片准出前不进入 `S1.5` 与阶段 2**。 |
 | **S1.5 阶段 1 独立复验与 `next/01` 升格** | 按 §3.2、§3.3（须在 `S1.4b` 规范回填与代码对齐完成后启动） | — | 复验报告；`next/01` 升为现行或登记未达条件 |
 
 ### 4.3 阶段 2：M5 —— 同步存储域（`next/07 + 05 + 04 + 03`，组件 `K-4`、`K-5`、`K-6[jrt]`）
@@ -337,33 +337,31 @@ S1.4 首轮验收不通过（B1–B4 + M1–M4 + m1–m3）。用户裁定（选
 
 ---
 
-### 8.7 `S1.4b` 阶段 1 规范缺口集中论证与拍板结论（2026-10-30 插入门禁，已拍板待独立评审）
+### 8.7 `S1.4b` 阶段 1 规范缺口集中论证、独立评审修订与分片方案（2026-10-31 终稿）
 
-为防止带着“暂行（实现自拟）”或“跨卷未决”的规范条文进入阶段 1 升格复验（`S1.5`）及阶段 2 存储域（M5），按用户指令（2026-10-30：“将议题整理成文档，并在计划中插入该任务，等论证完成并修订好规范再继续后续计划”），将 `S1.1`–`S1.4` 期间暴露的全部未决/暂行规范缺口集中整理为专项论证计划 [`s1_spec_gaps_argumentation_plan.md`](./s1_spec_gaps_argumentation_plan.md) 及包与模块提案 [`package_and_module_system_proposal.md`](../design/specs/proposal/package_and_module_system_proposal.md)（`P-13`）。
+为防止带着“暂行（实现自拟）”或“跨卷未决”的规范条文进入阶段 1 升格复验（`S1.5`）及阶段 2 存储域（M5），按用户指令（2026-10-30：“将议题整理成文档，并在计划中插入该任务，等论证完成并修订好规范再继续后续计划”），将 `S1.1`–`S1.4` 期间暴露的全部未决/暂行规范缺口集中整理为专项论证计划 [`s1_spec_gaps_argumentation_plan.md`](./s1_spec_gaps_argumentation_plan.md) 及包与模块提案 [`package_and_module_system_proposal.md`](../design/specs/proposal/package_and_module_system_proposal.md)（`P-13`），并于 2026-10-31 完成独立评审修订（全部 `B1`/`B2` Blocker 及 `M1`–`M6` Major 已闭环，见专项计划 §7.6）：
 
-**2026-10-30 拍板结论汇总（待独立评审后执行回填与实现落地）**：
-
-1. **`T-1`（`G-23`，`core/04 §5.3` `BoundsProver` 失效规则与单调引理）**：
-   - 采纳规则 A（围栏内序列只读冻结，写操作报 `E0202`）+ 规则 B（索引重赋值、序列重赋值/修改、非支配分支合流、可变捕获闭包调用、非单调循环携带五类封闭 Kill 规则）+ 规则 C（循环内对 `i` 仅执行 `i += C (C > 0)` 时杀上界、保入口下界 `i >= 0`，由 `i64` 溢出故障不回绕引理保证健全）。
-2. **`T-2`（`G-14` + `G-20` + `G-26`，跨包能力门禁与原生 C 库入库权限审计）**：
-   - 所有包均可写 `[package] allow_effects` 声明本包及传递调用能力上限（废止非根包禁令，支持库包独立 `jenny check` 与 `E0506` 跨包 Trait 上限读取）；
+1. **`T-1`（`G-23`，`core/04 §5.3` `BoundsProver` 失效规则与单调引理，修复 `B2`）**：
+   - 采纳规则 A（围栏内序列只读冻结，写操作报 `E0202`）+ 规则 B（索引重赋值、序列重赋值/修改、非支配分支合流、非单调循环携带、**闭包构造点与调用点双重失效 `K5`：登记 `mayWriteCaptures(c)`，在构造点及每次直接/间接调用点立即杀灭相关变量与序列上界事实，未知目标可调用值保守杀灭所有曾被任何闭包可变捕获的变量事实，覆盖 `b7`/`b8`**）+ 规则 C（循环内对 `i` 仅执行 `i += C (C > 0)` 时杀上界、保入口下界 `i >= 0`）。
+2. **`T-2`（`G-14` + `G-20` + `G-26`，跨包能力门禁与 `[ffi]` 强制显式登记，修复 `B1`、`M2`、`M3`）**：
+   - 所有包均可写 `[package] allow_effects` 声明本包及传递调用能力上限（`E0514` 锁定改义为 `E0514_INVALID_PACKAGE_MANIFEST`）；
    - 跨包调用执行“依赖边 `[dependencies].D.allow_effects` 核对 + 传递并入调用方受 `[package] allow_effects` 约束”双重门禁；
-   - 原生 C 库与系统 API（`import c`）不做编译器启发式符号扫描，统一在 `Tapestry.toml` `[ffi]` 表中声明平台无关的 `headers` 与 `effects = [...]`，入公共库时由 AI + 人工审计核准，编译期确定性注入且不被 `mask [Unsafe]` 消解；`core/04 §5.2` 补标准库模块固定能力映射表。
-3. **`T-3`（`G-21` + `G-25` + `G-27` + `G-28` + `S1.4 M6`，包与模块系统重构 `P-13`）**：
-   - `Tapestry.toml` 为包的唯一物理根边界（向上查找；无清单时单文件模式不递归扫目录）；裁撤 `pkg.jni`，统一 `mod.jni` + `mod.jn` 约定，由 `[modules]` 声明式索引模块并配置模块级可见性 `vis = "pub" | "pkg"`；
-   - `surface/02` 补齐模块第三平面（编译产物派生元数据：`jni_abi_hash`、`FlowSummary`/`FlowImpl`、`EffectSummary`、`GenericCtorFacts` 及 `W0202`），并在 `sema/check.ts` 打通跨模块 `FlowImpl` / `FlowContract`；
-   - 公共库采用 `@scope/name` 全局标识 + `[dependencies]` 键名本地别名 + `pkg_id` 符号隔离；版本管理以 SemVer 同主版本归一 + 跨大版本 `pkg_id` 隔离 + `Tapestry.lock` 为可落地基线，将基于三平面元数据的 `semver-check` 与 AI 跨版本迁移向导作为工具链演进目标；
-   - **包配置与平台构建彻底剥离**：`Tapestry.toml` 保持 100% 平台无关；目标文件构建第一阶段复用 **CMake 工具链**（产出标准 C99 + `CMakeLists.txt`），远期支持原生 `jndylib` 时制定《标准 Jenny ABI》。
-4. **`T-4`（`G-24` + `S1.3 B3 / M5` + 最小化标准库建立）**：
+   - **包内任何 `import c "<header>" as <alias>` 必须在 `Tapestry.toml` `[ffi].<alias>` 中显式登记**（纯计算 C 库显式写 `effects = []`），**缺失登记直接报 `E0514_INVALID_PACKAGE_MANIFEST`**（严禁静默默认空权限）；`[ffi].<alias>.effects` 确定性注入推导集且不被 `mask [Unsafe]` 消解；`core/04 §5.2` 补标准库 5+1 能力映射表（不含 `Lock`）。
+3. **`T-3`（`G-21` + `G-25` + `G-27` + `G-28` + `S1.4 M6`，包与模块系统重构 `P-13`，修复 `M1`、`M3`、`M6`）**：
+   - `Tapestry.toml` 为包的唯一物理根边界（向上查找；无清单时仅加载入口 `.jn`/`.jni` 及显式相对路径 `import` 的同目录模块，不递归扫目录）；裁撤 `pkg.jni`，统一 `mod.jni` + `mod.jn` 约定，由 `[modules]` 声明式索引模块并配置模块级可见性 `vis = "pub" | "pkg"`；模块配对或 `module` 头错误归属 `E0501`，签名/实现不匹配归属 `E0104`；
+   - `surface/02` 补齐模块第三平面四项元数据（`jni_abi_hash`、`FlowSummary`/`FlowImpl`、`EffectSummary`、`GenericCtorFacts` 及 `W0202`），发布验真第 2 步拆分为 `rederived(metadata) == artifact(metadata)` 与 `rederivedEffects ⊆ package.allow_effects` 两项独立判定，并在 `sema/check.ts` 打通跨模块 `FlowImpl` / `FlowContract`；
+   - 公共库采用 `@scope/name` 全局标识 + `[dependencies]` 键名本地别名 + `pkg_id` 符号隔离；同一全局包在**所有 SemVer 兼容版本约束交集非空**时归一为单一兼容版本（如 `^0.2.0` 与 `^0.3.0` 交集为空不合并）；
+   - **包配置与平台构建彻底剥离**：`Tapestry.toml` 保持 100% 平台无关；目标构建第一阶段复用 **CMake 工具链**，远期 `jndylib` 制定《标准 Jenny ABI》。
+4. **`T-4`（`G-24` + `S1.3 B3 / M5` + 最小化标准库建立，修复 `M3`）**：
    - 建立符合现行规范与 `P-13` 的**最小化标准库 `library/std/`** 并补齐 `surface/03` 容器方法表面，打通编译器对 `std` 包的真实装载；
-   - **彻底废除已知类型上的未知方法宽松放水（Q4）**，严格按规范对未定义方法/字段直接报编译期静态错误，同步修正测试语料实现标准库与测试代码闭环；
-   - 回填 `dyn` 6 类擦除入口位置与 `mut dyn Trait` 双向独占借用封锁规则（`next/01 §2.1`、`core/03 §3.1`）。
-5. **`T-5`（`G-13` + `G-16` + 二元字面量定型）**：
-   - Arena 字符串与切片分配统一为方法 `a.alloc_str(raw)` / `a.alloc_slice(s)`，保持 `E0315` `str` 不可出现在 `new` 构造头的零特例规则；
-   - 回填 `next/01 §1.2` 关联类型绑定与 `Self.Item` / `T.Item` 投影归一正文；
-   - 表面 AST 不提前折叠未定型常量表达式（防掩盖中间溢出故障），`core/01 §1.1` 与 `decl_check.ts` 将同质二元算术/位运算的外层期望数值类型向下传播至左右操作数。
+   - **彻底废除已知类型上的未知方法宽松放水（Q4）**，新增诊断码 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**，在已知类型上调用不存在的方法或访问不存在的字段直接报 `E0339`；
+   - 回填编号 **1..7** 的 `dyn` 擦除入口位置清单与 `mut dyn Trait` 双向独占借用封锁规则（`next/01 §2.1`、`core/03 §3.1`）。
+5. **`T-5`（`G-13` + `G-16` + 二元与移位字面量定型，修复 `M4`、`M5`）**：
+   - 对齐 `next/04 §6.5` OOM 致命故障语义，`BumpArena<'a>` 提供无错误通道的 `alloc_str(self, s: str) -> arena('a) str` 与 `alloc_slice<T>(self, s: []T) -> arena('a) []T`，保持 `E0315` `str` 不可出现在 `new` 构造头的零特例规则；
+   - 回填 **`next/01 §1.1`** 关联类型绑定与 `Self.Item` / `T.Item` 投影归一正文；
+   - `core/01 §1.1` 与 `decl_check.ts` 将同质二元算术/位运算及移位运算（`<<`/`>>`）的期望数值/整数类型向下传播至左右操作数，并在字面量移位量上校验 $0 \le b < \text{bitwidth}(T)$（越界报 `E0313`）。
 
-**门禁约束**：待用户完成对上述拍板结论与计划文档的独立评审后，执行 `S1.4b` 规范同批回填、最小标准库建立与编译器实现对齐，验收通过后解锁 `S1.5` 与阶段 2。
+**分片实施与门禁约束**：按 [`s1_spec_gaps_argumentation_plan.md`](./s1_spec_gaps_argumentation_plan.md) §6 拆分为 4 个独立子切片 `S1.4b-1`（`T-1`+`T-5`+`G-22`）、`S1.4b-2`（`T-4`）、`S1.4b-3`（`T-3`）、`S1.4b-4`（`T-2`）依次落地验收，全部准出后解锁 `S1.5` 与阶段 2。
 
 ---
 
