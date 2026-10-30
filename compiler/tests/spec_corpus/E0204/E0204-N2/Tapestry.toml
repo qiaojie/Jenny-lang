@@ -1,4 +1,6 @@
-# case 授予为空；依赖包 lib 授予 IO——touch 的 IO 效果经调用边并入 case 推导集
+# 根包授予为空；依赖包 lib 授予 IO——touch 的 IO 效果经调用边并入 case 推导集
+[package]
+allow_effects = []
+
 [dependencies]
-case = { path = ".", allow_effects = [] }
 lib = { path = "lib", allow_effects = ["IO"] }

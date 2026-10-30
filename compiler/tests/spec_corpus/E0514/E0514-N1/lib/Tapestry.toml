@@ -1,0 +1,3 @@
+# 违例：非根包写 [package] 表
+[package]
+allow_effects = ["IO"]

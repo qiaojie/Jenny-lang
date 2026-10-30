@@ -1,0 +1,10 @@
+// case: E0204-N3
+// spec: core/04 §5.2（同包子树模块调用边并入推导集）
+// expect: E0204
+// mode: run
+// milestone: M4
+
+module case
+import sub.io
+
+fn go() { io.println("x") }

@@ -1,0 +1,13 @@
+// case: E0711-N5
+// spec: core/04 §5.3（结构修改使 len 事实失效）
+// expect: E0711
+// mode: run
+// milestone: M4
+
+pub fn bad(v: []i64, mut i: i64) -> i64 {
+  guard i < v.len() else { return 0 }
+  v.clear()
+  uncheck(v) {
+    return v[i]
+  }
+}

@@ -1,0 +1,13 @@
+// case: E0711-N3
+// spec: core/04 §5.3（分支合流失效）
+// expect: E0711
+// mode: run
+// milestone: M4
+
+pub fn bad(buf: []i64, mut i: i64, flag: bool) -> i64 {
+  guard i < buf.len() else { return 0 }
+  if flag { i = i - 5 }
+  uncheck(buf) {
+    return buf[i]
+  }
+}

@@ -1,0 +1,6 @@
+# 根包授予 IO 且 std dep 条目授予 IO——双授予面均覆盖
+[package]
+allow_effects = ["IO"]
+
+[dependencies]
+std = { allow_effects = ["IO"] }

@@ -1,0 +1,7 @@
+```jenny_decl
+pub fn calc(x: i64) -> i64
+```
+
+```jenny_test
+calc(7) => 42
+```

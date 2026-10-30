@@ -1,0 +1,10 @@
+// case: E0514-P1
+// spec: surface/02 §4（F7：非根包清单不写 [package] 合法）
+// expect: -
+// mode: run
+// milestone: M4
+
+module case
+import lib.{x}
+
+fn go() -> i64 { return x() }

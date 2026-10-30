@@ -1,0 +1,15 @@
+// case: E0711-P2
+// spec: core/04 §5.3（for 区间公理）
+// expect: -
+// mode: run
+// milestone: M4
+
+pub fn sum_all(buf: []i64) -> i64 {
+  var acc: i64 = 0
+  uncheck(buf) {
+    for i in 0..buf.len() {
+      acc = acc + buf[i]
+    }
+  }
+  return acc
+}

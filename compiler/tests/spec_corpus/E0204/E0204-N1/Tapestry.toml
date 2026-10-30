@@ -1,3 +1,3 @@
-# 依赖方清单：授予本包（case）的能力为空；case 调用外部 C 函数，推导集含 Unsafe
-[dependencies]
-case = { path = ".", allow_effects = [] }
+# 根包授予为空；case 调用外部 C 函数，推导集含 Unsafe（F7：根包授予写 [package]）
+[package]
+allow_effects = []

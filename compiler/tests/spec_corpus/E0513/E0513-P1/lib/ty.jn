@@ -1,5 +1,5 @@
-module ty
-import t.{Show}
+module lib.ty
+import lib.t.{Show}
 
 pub struct W { n: i64 }
 

@@ -1,0 +1,10 @@
+// case: E0204-P3
+// spec: surface/02 §4（std dep 条目 allow_effects 授予）
+// expect: -
+// mode: run
+// milestone: M4
+
+module case
+import std.io
+
+fn go() { io.println("x") }

@@ -167,6 +167,43 @@ function mutate(ast: ModuleFile, rng: () => number): string | null {
       st.splice(Math.floor(rng() * st.length), 1);
       return "删除语句";
     },
+    // M4：围栏前后插入/修改赋值——uncheck 前的绑定改写应使支配事实失效（健全性探针）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).some((st) => st.kind === "UncheckStmt")));
+      if (b === undefined) return null;
+      const st = b.stmts as Stmt[];
+      const ui = st.findIndex((x) => x.kind === "UncheckStmt");
+      const name = pick(rng, bindingNames(st, ui));
+      if (name === undefined) return null;
+      const span = st[ui]!.span;
+      st.splice(ui, 0, {
+        kind: "AssignStmt",
+        target: { kind: "LValue", base: name, path: [], span },
+        op: "=",
+        value: { kind: "LiteralExpr", litKind: "int", value: String(Math.floor(rng() * 8) - 2), span },
+        span,
+      });
+      return `围栏前改写 ${name}`;
+    },
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).some((st) => st.kind === "UncheckStmt")));
+      if (b === undefined) return null;
+      const st = b.stmts as Stmt[];
+      const ui = st.findIndex((x) => x.kind === "UncheckStmt");
+      const u = st[ui];
+      if (u === undefined || u.kind !== "UncheckStmt") return null;
+      const name = pick(rng, [...u.names]);
+      if (name === undefined) return null;
+      const span = u.span;
+      st.splice(ui + 1, 0, {
+        kind: "AssignStmt",
+        target: { kind: "LValue", base: name, path: [], span },
+        op: "=",
+        value: { kind: "LiteralExpr", litKind: "int", value: "0", span },
+        span,
+      });
+      return `围栏后覆写 ${name}`;
+    },
   ];
   for (let tries = 0; tries < 8; tries++) {
     const op = pick(rng, ops);

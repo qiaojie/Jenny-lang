@@ -1,2 +1,3 @@
-[dependencies]
-case = { path = ".", allow_effects = ["FileSystem"] }
+# trait 定义包（根包）的授予：只有 FileSystem
+[package]
+allow_effects = ["FileSystem"]

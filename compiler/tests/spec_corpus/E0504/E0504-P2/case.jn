@@ -1,0 +1,10 @@
+// case: E0504-P2
+// spec: surface/02 §4（同包目录树内模块互见）
+// expect: -
+// mode: run
+// milestone: M4
+
+module case
+import sub.helper.{f}
+
+fn go() -> i64 { return f() }

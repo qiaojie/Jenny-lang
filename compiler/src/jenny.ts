@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
 import { checkRegistry, syncRegistry, REGISTRY_GEN_REL } from "./diagnostics/registry_sync.ts";
 import { checkAttrRegistry, syncAttrRegistry, ATTR_GEN_REL } from "./attributes/registry_sync.ts";
@@ -184,21 +185,29 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
     // S1.4：包/模块图与效果推导需要文件系统视角——以入口文件为锚装载依赖闭包
     const pkg = loadPackage(file);
     const seen = new Set<string>();
+    const linesByFile = new Map<string, readonly string[]>([[file, current.lines]]);
     for (const seg of current.segs) {
       if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
-      const fileStem = file.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
+      const fileStem: string = file.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
       // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
       const segBps = segBlueprints(file, segInputs, seg.ast, localBlueprints);
       for (const s of checkModule(seg.ast, segBps, fileStem, pkg)) {
-        const key = `${s.code}@${s.span.file}:${s.span.startLine}:${s.span.startCol}`;
+        const key = `${s.code}@${resolve(s.span.file)}:${s.span.startLine}:${s.span.startCol}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        seg.diagnostics.push({
+        const diag: CliDiagnostic = {
           message: `[${s.code}] ${s.message}`,
           span: s.span,
           code: s.code,
           fixRecipe: s.fixRecipe,
-        });
+        };
+        if (resolve(s.span.file) === resolve(file) || !existsSync(s.span.file)) {
+          seg.diagnostics.push(diag);
+        } else {
+          // 跨文件落点（包级/效果诊断）：用目标文件行渲染，走 paired 通道
+          if (!linesByFile.has(s.span.file)) linesByFile.set(s.span.file, readFileSync(s.span.file, "utf8").split(/\r?\n/));
+          paired.push({ lines: linesByFile.get(s.span.file)!, diag });
+        }
       }
     }
     if (pairOk && jniSide !== null && jnSide !== null) {
@@ -219,7 +228,7 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
       }
       // S1.4：jenny_test 字面量过拟合审计（E0905）——实现侧字面量命中蓝图测试断言字面量即报
       const testAsts = jniSide.segs.filter((s) => s.segment.fenceKind === "jenny_test").map((s) => s.ast);
-      for (const d of auditTestLiterals(impls, testAsts)) {
+      for (const d of auditTestLiterals(impls, testAsts, blueprints)) {
         paired.push({
           lines: jnSide.lines,
           diag: {

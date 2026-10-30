@@ -41,6 +41,7 @@ interface Edge {
   readonly from: string; // key：v:name 或 l:name
   readonly to: string;
   readonly w: bigint;
+  readonly seq: number; // 建立序号（与失效墓碑比序：先建后杀=死，先杀后建=活）
 }
 
 const keyOf = (a: Atom): string | null =>
@@ -90,8 +91,11 @@ function lenTargetOf(e: Expr): string | null {
 
 const CMP_OPS = new Set(["<", "<=", ">", ">=", "=="]);
 
+/** 事实序号时钟：边/下界事实建立时刻；失效墓碑记时刻——墓碑晚于事实=死，事实晚于墓碑=活（先杀后建） */
+let SEQ = 0;
+
 /** 比较谓词 → 约束边。`a <= b + c` 形（右侧可含常量偏移）；原子含 .c 的全部折入边权 */
-function edgesOfCond(e: Expr | null, out: Edge[], loOut?: Map<string, bigint>): void {
+function edgesOfCond(e: Expr | null, out: Edge[], loOut?: Map<string, { v: bigint; seq: number }>): void {
   if (e === null) return;
   if (e.kind === "GroupExpr") return edgesOfCond(e.inner, out, loOut);
   if (e.kind === "BinaryExpr" && e.op === "&&") {
@@ -110,9 +114,9 @@ function edgesOfCond(e: Expr | null, out: Edge[], loOut?: Map<string, bigint>): 
     if (ka === null && kb !== null && loOut !== undefined) {
       const lo = a.c - w - b.c; // a.c <= b.expr + w → b.expr >= a.c - w
       const prev = loOut.get(kb);
-      if (prev === undefined || lo > prev) loOut.set(kb, lo);
+      if (prev === undefined || lo > prev.v) loOut.set(kb, { v: lo, seq: ++SEQ });
     }
-    if (ka !== null && kb !== null) out.push({ from: ka, to: kb, w: w + b.c - a.c });
+    if (ka !== null && kb !== null) out.push({ from: ka, to: kb, w: w + b.c - a.c, seq: ++SEQ });
   };
   switch (e.op) {
     case "<":
@@ -139,50 +143,84 @@ function edgesOfCond(e: Expr | null, out: Edge[], loOut?: Map<string, bigint>): 
 // ---------------------------------------------------------------------------
 
 interface Env {
-  readonly lo: Map<string, bigint>; // key "v:name"|"l:name" → 最大已知下界
+  readonly lo: Map<string, { v: bigint; seq: number }>; // key "v:name"|"l:name" → 最大已知下界（带建立序号）
   readonly edges: Edge[];
+  readonly killed: Map<string, number>; // 失效键 → 墓碑序号（赋值/分支合流/循环回写/结构修改后作废）
   readonly parent: Env | null;
 }
 
 function childEnv(parent: Env | null): Env {
-  return { lo: new Map(parent?.lo ?? []), edges: [], parent };
+  return { lo: new Map(parent?.lo ?? []), edges: [], killed: new Map(), parent };
+}
+
+/** 变量/序列失效：v:name 与 l:name 两个事实键同时作废（赋值可能改值也可能改指） */
+function killVar(e: Env, name: string): void {
+  e.killed.set(`v:${name}`, ++SEQ);
+  e.killed.set(`l:${name}`, ++SEQ);
+}
+
+/** 仅作废序列长度事实（结构修改：push/clear/mut/own/drop——变量绑定本身未变） */
+function killLen(e: Env, name: string): void {
+  e.killed.set(`l:${name}`, ++SEQ);
+}
+
+/** 链上各键的最大墓碑序号 */
+function killSeqs(e: Env | null): Map<string, number> {
+  const out = new Map<string, number>();
+  for (let cur = e; cur !== null; cur = cur.parent) {
+    for (const [k, sq] of cur.killed) out.set(k, Math.max(sq, out.get(k) ?? -1));
+  }
+  return out;
 }
 
 function allEdges(e: Env | null): Edge[] {
+  const dead = killSeqs(e);
   const out: Edge[] = [];
-  for (let cur = e; cur !== null; cur = cur.parent) out.push(...cur.edges);
+  for (let cur = e; cur !== null; cur = cur.parent) {
+    for (const ed of cur.edges) {
+      if (ed.seq > (dead.get(ed.from) ?? -1) && ed.seq > (dead.get(ed.to) ?? -1)) out.push(ed);
+    }
+  }
   return out;
 }
 
 function loOf(e: Env | null, k: string): bigint | null {
+  let maxKill = -1;
   for (let cur = e; cur !== null; cur = cur.parent) {
+    maxKill = Math.max(maxKill, cur.killed.get(k) ?? -1);
     const l = cur.lo.get(k);
-    if (l !== undefined) return l;
+    if (l !== undefined) return l.seq > maxKill ? l.v : null; // 先杀后建=活；先建后杀=死，父层更旧不可达
   }
   return null;
 }
 
-/** from <= to 可证：最小偏移路径存在且满足 bound */
-function provableLE(a: Atom, b: Atom, edges: readonly Edge[]): boolean {
+/** from <= to 可证：最小偏移路径存在且满足 bound；常量左式用下界代数 */
+function provableLE(a: Atom, b: Atom, edges: readonly Edge[], e: Env | null): boolean {
   const ka = keyOf(a);
   const kb = keyOf(b);
-  if (ka === null || kb === null) return false;
+  if (ka === null) {
+    if (kb === null) return a.c <= b.c;
+    // a.c <= b.expr：需 b.expr 的下界 lo => a.c <= lo + b.c
+    const lo = loOf(e, kb);
+    return lo !== null && a.c <= lo + b.c;
+  }
+  if (kb === null) return false;
   // 最短路（边数有限、负权可能——迭代至收敛上界 n 轮）
   const keys = new Set<string>();
-  for (const e of edges) {
-    keys.add(e.from);
-    keys.add(e.to);
+  for (const ed of edges) {
+    keys.add(ed.from);
+    keys.add(ed.to);
   }
   const dist = new Map<string, bigint>([[ka, 0n]]);
   for (let i = 0; i < keys.size; i++) {
     let changed = false;
-    for (const e of edges) {
-      const d = dist.get(e.from);
+    for (const ed of edges) {
+      const d = dist.get(ed.from);
       if (d === undefined) continue;
-      const nd = d + e.w;
-      const prev = dist.get(e.to);
+      const nd = d + ed.w;
+      const prev = dist.get(ed.to);
       if (prev === undefined || nd < prev) {
-        dist.set(e.to, nd);
+        dist.set(ed.to, nd);
         changed = true;
       }
     }
@@ -313,8 +351,10 @@ function freezeStmt(ctx: Ctx, s: Stmt, listed: ReadonlySet<string>): void {
   }
 }
 
-/** 赋值更新变量常量下界（只跟踪纯常量与自增减） */
-function applyAssign(lo: Map<string, bigint>, name: string, rhs: Expr, op: string): void {
+/** 赋值：先作废变量全部既有事实（约束边/下界/len 事实），再按右式重算常量下界 */
+function applyAssign(e: Env, name: string, rhs: Expr, op: string): void {
+  killVar(e, name);
+  const lo = e.lo;
   const a = atomOf(rhs);
   const k = `v:${name}`;
   if (a === null) {
@@ -327,16 +367,64 @@ function applyAssign(lo: Map<string, bigint>, name: string, rhs: Expr, op: strin
       lo.delete(k);
       return;
     }
-    lo.set(k, op === "+=" ? prev + a.c : op === "-=" ? prev - a.c : prev);
+    lo.set(k, { v: op === "+=" ? prev.v + a.c : op === "-=" ? prev.v - a.c : prev.v, seq: ++SEQ });
     return;
   }
   if (a.v === name && a.len === undefined) {
     const prev = lo.get(k);
-    if (prev !== undefined) lo.set(k, prev + a.c);
+    if (prev !== undefined) lo.set(k, { v: prev.v + a.c, seq: ++SEQ });
     return;
   }
-  if (a.v === undefined && a.len === undefined) lo.set(k, a.c);
+  if (a.v === undefined && a.len === undefined) lo.set(k, { v: a.c, seq: ++SEQ });
   else lo.delete(k);
+}
+
+/** 块内全部整绑定赋值目标名（递归嵌套块/if/match/闭包体）——分支合流与循环回写的失效名单 */
+function collectAssigned(b: Block, out: Set<string>): void {
+  for (const s of b.stmts) {
+    if (s.kind === "AssignStmt" && s.target.path.length === 0) out.add(s.target.base);
+    collectAssignedStmt(s, out);
+  }
+  if (b.tail !== null) collectAssignedExpr(b.tail, out);
+}
+
+function collectAssignedStmt(s: Stmt, out: Set<string>): void {
+  for (const v of Object.values(s)) {
+    if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
+      const k = (v as { kind: string }).kind;
+      if (k === "Block") collectAssigned(v as Block, out);
+      else if (k.endsWith("Expr")) collectAssignedExpr(v as Expr, out);
+    } else if (Array.isArray(v)) {
+      for (const it of v) {
+        if (it !== null && typeof it === "object" && "kind" in it) {
+          const k = (it as { kind: string }).kind;
+          if (k === "Block") collectAssigned(it as Block, out);
+          else if (k === "CallArg") collectAssignedExpr((it as { value: Expr }).value, out);
+          else if (k.endsWith("Expr")) collectAssignedExpr(it as Expr, out);
+        }
+      }
+    }
+  }
+}
+
+function collectAssignedExpr(x: Expr | null, out: Set<string>): void {
+  if (x === null) return;
+  for (const v of Object.values(x)) {
+    if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
+      const k = (v as { kind: string }).kind;
+      if (k === "Block") collectAssigned(v as Block, out);
+      else if (k.endsWith("Expr")) collectAssignedExpr(v as Expr, out);
+    } else if (Array.isArray(v)) {
+      for (const it of v) {
+        if (it !== null && typeof it === "object" && "kind" in it) {
+          const k = (it as { kind: string }).kind;
+          if (k === "Block") collectAssigned(it as Block, out);
+          else if (k === "CallArg") collectAssignedExpr((it as { value: Expr }).value, out);
+          else if (k.endsWith("Expr")) collectAssignedExpr(it as Expr, out);
+        }
+      }
+    }
+  }
 }
 
 /** 围栏内表达式扫描：对列出序列的下标访问做界内证明；表达式级 if/match 走条件环境 */
@@ -348,7 +436,7 @@ function scanExpr(ctx: Ctx, x: Expr | null, e: Env, listed: ReadonlySet<string>)
         const idx = atomOf(x.index);
         const edges = allEdges(e);
         const bound: Atom = { c: -1n, len: x.target.name }; // i <= len - 1 ⟺ i < len
-        const ok = idx !== null && provableGE0(idx, e) && provableLE(idx, bound, edges);
+        const ok = idx !== null && provableGE0(idx, e) && provableLE(idx, bound, edges, e);
         if (!ok) {
           diag(
             ctx,
@@ -368,39 +456,71 @@ function scanExpr(ctx: Ctx, x: Expr | null, e: Env, listed: ReadonlySet<string>)
       const thenEnv = childEnv(e);
       edgesOfCond(x.cond, thenEnv.edges, thenEnv.lo);
       walkBlock(ctx, x.then, thenEnv, listed);
+      const assigned = new Set<string>();
+      collectAssigned(x.then, assigned);
       if (x.elseBranch !== null) {
-        if (x.elseBranch.kind === "Block") walkBlock(ctx, x.elseBranch, e, listed);
-        else scanExpr(ctx, x.elseBranch, e, listed);
+        if (x.elseBranch.kind === "Block") {
+          walkBlock(ctx, x.elseBranch, e, listed);
+          collectAssigned(x.elseBranch, assigned);
+        } else scanExpr(ctx, x.elseBranch, e, listed);
       }
+      for (const n of assigned) killVar(e, n); // 分支合流：臂内被赋值的变量事实作废
       return;
     }
-    case "MatchExpr":
+    case "MatchExpr": {
       scanExpr(ctx, x.scrutinee, e, listed);
+      const assigned = new Set<string>();
       for (const arm of x.arms) {
         const armEnv = childEnv(e);
         if (arm.guard !== null) {
           scanExpr(ctx, arm.guard, e, listed);
           edgesOfCond(arm.guard, armEnv.edges, armEnv.lo);
         }
-        if (arm.body.kind === "Block") walkBlock(ctx, arm.body, armEnv, listed);
-        else scanExpr(ctx, arm.body, armEnv, listed);
+        if (arm.body.kind === "Block") {
+          walkBlock(ctx, arm.body, armEnv, listed);
+          collectAssigned(arm.body, assigned);
+        } else scanExpr(ctx, arm.body, armEnv, listed);
       }
+      for (const n of assigned) killVar(e, n);
       return;
-    case "CallExpr":
+    }
+    case "CallExpr": {
+      // 结构修改使 len 事实失效：x.push/clear/… 与 mut/own 实参（围栏内外同样规则——冻结是围栏加严，不是豁免）
+      const cal = x.callee;
+      if (cal.kind === "FieldExpr" && cal.target.kind === "IdentExpr" && MUT_METHODS.has(cal.name)) {
+        killLen(e, cal.target.name);
+      }
+      for (const a of x.args) {
+        if (a.mode !== null && a.value.kind === "IdentExpr") killLen(e, a.value.name);
+      }
       scanExpr(ctx, x.callee, e, listed);
       for (const a of x.args) scanExpr(ctx, a.value, e, listed);
       return;
+    }
+    case "OwnExpr":
+      if (x.inner.kind === "IdentExpr") killLen(e, x.inner.name);
+      scanExpr(ctx, x.inner, e, listed);
+      return;
     case "ClosureExpr": {
       const inner = childEnv(e);
-      if (x.body.kind === "Block") walkBlock(ctx, x.body, inner, listed);
-      else scanExpr(ctx, x.body, inner, listed);
+      const assigned = new Set<string>();
+      if (x.body.kind === "Block") {
+        walkBlock(ctx, x.body, inner, listed);
+        collectAssigned(x.body, assigned);
+      } else scanExpr(ctx, x.body, inner, listed);
+      for (const n of assigned) killVar(e, n); // 闭包可能在任意后被调用点回写捕获变量
       return;
     }
-    case "CatchExpr":
+    case "CatchExpr": {
       scanExpr(ctx, x.inner, e, listed);
-      if (x.body.kind === "Block") walkBlock(ctx, x.body, childEnv(e), listed);
-      else scanExpr(ctx, x.body, e, listed);
+      const assigned = new Set<string>();
+      if (x.body.kind === "Block") {
+        walkBlock(ctx, x.body, childEnv(e), listed);
+        collectAssigned(x.body, assigned);
+      } else scanExpr(ctx, x.body, e, listed);
+      for (const n of assigned) killVar(e, n);
       return;
+    }
     default:
       for (const v of Object.values(x)) {
         if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
@@ -433,11 +553,14 @@ function walkStmt(ctx: Ctx, s: Stmt, e: Env, listed: ReadonlySet<string>): void 
       return;
     case "VarStmt":
       scanExpr(ctx, s.value, e, listed);
-      applyAssign(e.lo, s.name, s.value, "=");
+      applyAssign(e, s.name, s.value, "=");
       return;
     case "AssignStmt":
       scanExpr(ctx, s.value, e, listed);
-      applyAssign(e.lo, s.target.base, s.value, s.op);
+      if (s.target.path.length === 0) applyAssign(e, s.target.base, s.value, s.op);
+      return;
+    case "DropStmt":
+      if (s.target.kind === "IdentExpr") killLen(e, s.target.name);
       return;
     case "GuardStmt":
       scanExpr(ctx, s.cond, e, listed);
@@ -446,6 +569,9 @@ function walkStmt(ctx: Ctx, s: Stmt, e: Env, listed: ReadonlySet<string>): void 
       return;
     case "WhileStmt": {
       scanExpr(ctx, s.cond, e, listed);
+      const assigned = new Set<string>();
+      collectAssigned(s.body, assigned);
+      for (const n of assigned) killVar(e, n); // 循环回写：体内被赋值变量的事实失效（入口与后续点同样）
       const body = childEnv(e);
       edgesOfCond(s.cond, body.edges, body.lo); // 循环条件支配体
       walkBlock(ctx, s.body, body, listed);
@@ -453,13 +579,16 @@ function walkStmt(ctx: Ctx, s: Stmt, e: Env, listed: ReadonlySet<string>): void 
     }
     case "ForStmt": {
       scanExpr(ctx, s.iter, e, listed);
+      const assigned = new Set<string>();
+      collectAssigned(s.body, assigned);
+      for (const n of assigned) killVar(e, n);
       const body = childEnv(e);
       if (s.iter.kind === "BinaryExpr" && s.iter.op === "..") {
         const a = atomOf(s.iter.left);
         const b = atomOf(s.iter.right);
-        if (a !== null && keyOf(a) === null) body.lo.set(`v:${s.item}`, a.c);
-        else if (a !== null && keyOf(a) !== null) body.edges.push({ from: `v:${s.item}`, to: keyOf(a)!, w: 0n + a.c });
-        if (b !== null && keyOf(b) !== null) body.edges.push({ from: `v:${s.item}`, to: keyOf(b)!, w: -1n + b.c });
+        if (a !== null && keyOf(a) === null) body.lo.set(`v:${s.item}`, { v: a.c, seq: ++SEQ });
+        else if (a !== null && keyOf(a) !== null) body.edges.push({ from: `v:${s.item}`, to: keyOf(a)!, w: 0n + a.c, seq: ++SEQ });
+        if (b !== null && keyOf(b) !== null) body.edges.push({ from: `v:${s.item}`, to: keyOf(b)!, w: -1n + b.c, seq: ++SEQ });
       }
       walkBlock(ctx, s.body, body, listed);
       return;
@@ -508,27 +637,37 @@ function scanTop(ctx: Ctx, s: Stmt, e: Env): void {
       edgesOfCond(s.cond, e.edges, e.lo);
       return;
     case "WhileStmt": {
+      const assigned = new Set<string>();
+      collectAssigned(s.body, assigned);
+      for (const n of assigned) killVar(e, n);
       const body = childEnv(e);
       edgesOfCond(s.cond, body.edges, body.lo);
       scanTopBlock(ctx, s.body, body);
       return;
     }
     case "ForStmt": {
+      const assigned = new Set<string>();
+      collectAssigned(s.body, assigned);
+      for (const n of assigned) killVar(e, n);
       const body = childEnv(e);
       if (s.iter.kind === "BinaryExpr" && s.iter.op === "..") {
         const a = atomOf(s.iter.left);
         const b = atomOf(s.iter.right);
-        if (a !== null && keyOf(a) === null) body.lo.set(`v:${s.item}`, a.c);
-        if (b !== null && keyOf(b) !== null) body.edges.push({ from: `v:${s.item}`, to: keyOf(b)!, w: -1n + b.c });
+        if (a !== null && keyOf(a) === null) body.lo.set(`v:${s.item}`, { v: a.c, seq: ++SEQ });
+        if (b !== null && keyOf(b) !== null) body.edges.push({ from: `v:${s.item}`, to: keyOf(b)!, w: -1n + b.c, seq: ++SEQ });
       }
       scanTopBlock(ctx, s.body, body);
       return;
     }
     case "VarStmt":
-      applyAssign(e.lo, s.name, s.value, "=");
+      applyAssign(e, s.name, s.value, "=");
       return;
     case "AssignStmt":
-      applyAssign(e.lo, s.target.base, s.value, s.op);
+      scanExpr(ctx, s.value, e, new Set());
+      if (s.target.path.length === 0) applyAssign(e, s.target.base, s.value, s.op);
+      return;
+    case "DropStmt":
+      if (s.target.kind === "IdentExpr") killLen(e, s.target.name);
       return;
     case "ExprStmt":
       scanExpr(ctx, s.expr, e, new Set());

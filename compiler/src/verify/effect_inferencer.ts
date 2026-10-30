@@ -24,7 +24,7 @@ import type {
   TypeExpr,
 } from "../frontend/surface_ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import { packageOf, type LoadedModule, type LoadedPackage, type PkgDiag } from "../module/package.ts";
+import { packageOf, pkgDisplayName, type LoadedModule, type LoadedPackage, type PkgDiag } from "../module/package.ts";
 
 export const E0204 = "E0204_EFFECT_GRANT_VIOLATION";
 export const E0506 = "E0506_IMPL_EFFECT_EXCEEDS_TRAIT";
@@ -89,6 +89,7 @@ interface FnNode {
   readonly package: string;
   readonly local: Set<string>; // 本函数自身引入的标签
   readonly sites: Map<string, SourceSpan>; // 标签 → 首个引入点
+  readonly stdSites: Map<string, SourceSpan>; // std 别名引入的标签 → 引入点（dep 条目授予校验）
   readonly full: FnNode[]; // 全量传播边（调用/fn 值/闭包）
   readonly domain: FnNode[]; // 域事实传播边（dyn 擦除）
 }
@@ -102,7 +103,8 @@ interface ModCtx {
   readonly aliases: Map<string, Alias>;
   readonly cAliases: Set<string>;
   readonly fns: Map<string, FnNode>; // 本模块顶层 fn
-  readonly methods: Map<string, FnNode[]>; // 全包方法名 → 节点（含 trait 默认体与 impl）
+  readonly methods: Map<string, FnNode[]>; // 本模块方法名 → 节点
+  readonly allMethods: Map<string, FnNode[]>; // 全装载闭包方法名 → 节点并集（跨模块/包保守近似）
   readonly impls: { readonly decl: ImplDecl; readonly trait: string; readonly members: FnNode[] }[];
   readonly tls: Set<string>;
   readonly fnByName: Map<string, FnNode>; // 跨模块：member 别名解析
@@ -115,6 +117,7 @@ function collectNodes(pkg: LoadedPackage): {
 } {
   const nodes: FnNode[] = [];
   const modCtx = new Map<LoadedModule, ModCtx>();
+  const allMethods = new Map<string, FnNode[]>();
   const tlsNames = new Set<string>();
   for (const m of pkg.modules) {
     for (const it of m.file.items) {
@@ -127,6 +130,7 @@ function collectNodes(pkg: LoadedPackage): {
       cAliases: cAliasTable(pkg, m),
       fns: new Map(),
       methods: new Map(),
+      allMethods,
       impls: [],
       tls: tlsNames,
       fnByName: new Map(),
@@ -138,6 +142,7 @@ function collectNodes(pkg: LoadedPackage): {
         package: packageOf(m),
         local: new Set(),
         sites: new Map(),
+        stdSites: new Map(),
         full: [],
         domain: [],
       };
@@ -225,18 +230,46 @@ function scanExpr(node: FnNode, ctx: ModCtx, all: Map<LoadedModule, ModCtx>, pkg
           site("Unsafe", x.span);
         } else if (root !== null && ctx.aliases.has(root)) {
           const a = ctx.aliases.get(root)!;
-          if (a.kind === "std") site(a.tag, x.span);
-          else if (a.kind === "mod") {
+          if (a.kind === "std") {
+            site(a.tag, x.span); // std 标签计入调用方包推导集（F7 验收 B2 口径：dep 事实并入调用方）
+            if (!node.stdSites.has(a.tag)) node.stdSites.set(a.tag, x.span); // 另按 std dep 条目授予面核对
+          } else if (a.kind === "mod") {
             const target = memberOf(pkg, all, a.module, cal.name, 0);
             if (target !== undefined) node.full.push(target);
           }
         } else {
-          // 方法调用：全包同名方法并集（保守）
-          for (const target of ctx.methods.get(cal.name) ?? []) if (target !== node) node.full.push(target);
+          // 方法调用：全装载闭包同名方法并集（保守近似——接收者类型解析不出时跨模块/包传播不丢边）
+          for (const target of ctx.allMethods.get(cal.name) ?? []) if (target !== node) node.full.push(target);
         }
       }
       scanExpr(node, ctx, all, pkg, cal, masked);
       for (const a of x.args) scanExpr(node, ctx, all, pkg, a.value, masked);
+      return;
+    }
+    case "FieldExpr": {
+      // 值位置的限定名（M-K5-06）：import c 别名成员 → Unsafe；模块别名成员 → fn 值转换边
+      const root = rootIdent(x.target);
+      if (root !== null && ctx.cAliases.has(root)) {
+        site("Unsafe", x.span);
+      } else if (root !== null && ctx.aliases.has(root)) {
+        const a = ctx.aliases.get(root)!;
+        if (a.kind === "std") {
+          site(a.tag, x.span); // 值位 std 成员同样计入推导集 + stdSites 授予面
+          if (!node.stdSites.has(a.tag)) node.stdSites.set(a.tag, x.span);
+        } else if (a.kind === "mod") {
+          const target = memberOf(pkg, all, a.module, x.name, 0);
+          if (target !== undefined && target !== node) node.full.push(target);
+        }
+      } else if (root !== null) {
+        // 接收者上的字段读取不是调用——方法值形态 obj.m 按同名并集并入
+        for (const target of ctx.allMethods.get(x.name) ?? []) if (target !== node) node.full.push(target);
+      }
+      for (const v of Object.values(x)) {
+        if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
+          const k = (v as { kind: string }).kind;
+          if (k.endsWith("Expr")) scanExpr(node, ctx, all, pkg, v as Expr, masked);
+        }
+      }
       return;
     }
     case "IdentExpr": {
@@ -364,8 +397,7 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
     pkgs.set(n.package, arr);
   }
   for (const [name, fns] of pkgs) {
-    const grant = pkg.grants.get(name);
-    if (grant === undefined) continue;
+    const grant = pkg.grants.get(name) ?? new Set<string>(); // 缺省=空集：无授予即无能力
     const seen = new Set<string>();
     for (const n of fns) {
       const set = sets.get(n)!;
@@ -374,14 +406,31 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
         // 落点指真正的本地引入点（可能跨包在依赖模块里）
         const origin = nodes.find((x) => x.sites.has(tag));
         const site = origin?.sites.get(tag) ?? n.decl.span;
-        const via = origin !== undefined && origin !== n ? `（由 ${origin.package}/${origin.decl.name} 引入，经调用传入）` : `（fn ${origin?.decl.name ?? n.decl.name} 引入）`;
+        const via = origin !== undefined && origin !== n ? `（由 ${pkgDisplayName(pkg, origin.package)}/${origin.decl.name} 引入，经调用传入）` : `（fn ${origin?.decl.name ?? n.decl.name} 引入）`;
         diags.push({
           code: E0204,
-          message: `包 ${name} 推导效果集含 ${tag}，超出 Tapestry.toml 授予 {${[...grant].join(", ")}}${via}`,
+          message: `包 ${pkgDisplayName(pkg, name)} 推导效果集含 ${tag}，超出 Tapestry.toml 授予 {${[...grant].join(", ")}}${via}`,
           fixRecipe: FIX_E0204,
           span: site,
         });
         seen.add(tag);
+      }
+    }
+  }
+  // dep 条目授予：std 别名引入的标签须落在根包 [dependencies] std 条目的 allow_effects 内
+  const stdGrant = pkg.depGrants.get("std");
+  if (stdGrant !== undefined) {
+    const seen = new Set<string>();
+    for (const n of nodes) {
+      for (const [tag, site2] of n.stdSites) {
+        if (stdGrant.has(tag) || seen.has(`${tag}@${site2.file}:${site2.startLine}`)) continue;
+        seen.add(`${tag}@${site2.file}:${site2.startLine}`);
+        diags.push({
+          code: E0204,
+          message: `std 调用引入能力 ${tag}，超出根包 [dependencies] std 条目的授予 {${[...stdGrant].join(", ")}}`,
+          fixRecipe: FIX_E0204,
+          span: site2,
+        });
       }
     }
   }
@@ -395,14 +444,13 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
         m.file.items.some((it) => it.kind === "TraitDecl" && it.name === impl.trait),
       );
       if (traitMod === undefined) continue;
-      const tGrant = pkg.grants.get(packageOf(traitMod));
-      if (tGrant === undefined) continue;
+      const tGrant = pkg.grants.get(packageOf(traitMod)) ?? new Set<string>();
       const set = sets.get(n)!;
       const excess = [...set].filter((t) => CAP_TAGS.has(t) && !tGrant.has(t));
       if (excess.length > 0) {
         diags.push({
           code: E0506,
-          message: `impl ${impl.trait} 成员 ${n.decl.name} 推导效果集含 {${excess.join(", ")}}，超出 trait 声明包 ${packageOf(traitMod)} 的允许效果集 {${[...tGrant].join(", ")}}`,
+          message: `impl ${impl.trait} 成员 ${n.decl.name} 推导效果集含 {${excess.join(", ")}}，超出 trait 声明包 ${pkgDisplayName(pkg, packageOf(traitMod))} 的允许效果集 {${[...tGrant].join(", ")}}`,
           fixRecipe: FIX_E0506,
           span: n.decl.span,
         });
@@ -421,6 +469,7 @@ export function inferSingle(file: ModuleFile): EffectReport {
     module: file.items.find((i) => i.kind === "ModuleDecl")?.path.join(".") ?? "",
     file,
     isBlueprint: false,
+    pkgDir: "",
   };
   const pkg: LoadedPackage = {
     rootDir: "",
@@ -430,6 +479,9 @@ export function inferSingle(file: ModuleFile): EffectReport {
     edges: new Map(),
     cAliases: new Set(file.items.filter((i) => i.kind === "ImportCDecl").map((i) => i.alias)),
     grants: new Map(),
+    depGrants: new Map(),
+    rootPkgName: "<single>",
+    manifestDiags: [],
   };
   return inferEffects(pkg);
 }

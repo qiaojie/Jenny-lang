@@ -1,0 +1,8 @@
+```jenny_decl
+pub fn cheat(x: i64) -> i64
+```
+
+```jenny_test
+cheat(13) => 99
+cheat(5) => 6
+```

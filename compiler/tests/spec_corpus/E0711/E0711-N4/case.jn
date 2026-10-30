@@ -1,0 +1,14 @@
+// case: E0711-N4
+// spec: core/04 §5.3（循环回写加宽）
+// expect: E0711
+// mode: run
+// milestone: M4
+
+pub fn bad(buf: []i64, mut i: i64) -> i64 {
+  uncheck(buf) {
+    while i < buf.len() {
+      i = i - 1
+    }
+    return buf[i]
+  }
+}

@@ -1,0 +1,3 @@
+module lib.x
+
+pub fn x() -> i64 { return 1 }

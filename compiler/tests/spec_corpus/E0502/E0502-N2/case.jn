@@ -1,0 +1,10 @@
+// case: E0502-N2
+// spec: surface/02 §4（装载闭包内任一环均报，不须经入口）
+// expect: E0502
+// mode: run
+// milestone: M4
+
+module case
+import a
+
+fn go() { a.x() }

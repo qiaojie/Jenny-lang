@@ -1,0 +1,12 @@
+// case: E0905-N4
+// spec: surface/02 §6（条件位+返回位同时命中）
+// expect: E0905
+// mode: run
+// milestone: M4
+
+pub fn cheat(x: i64) -> i64 {
+  if x == 13 {
+    return 99
+  }
+  return x + 1
+}

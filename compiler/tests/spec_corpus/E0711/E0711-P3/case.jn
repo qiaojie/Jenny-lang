@@ -1,0 +1,12 @@
+// case: E0711-P3
+// spec: core/04 §5.3（偏移量代数）
+// expect: -
+// mode: run
+// milestone: M4
+
+pub fn second(buf: []i64) -> i64 {
+  guard buf.len() >= 2 else { return 0 }
+  uncheck(buf) {
+    return buf[1]
+  }
+}

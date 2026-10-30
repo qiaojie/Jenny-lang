@@ -1,0 +1,10 @@
+// case: E0204-N4
+// spec: surface/02 §4（std dep 条目授予面独立核对：根包授予 IO 但 std 条目未授予）
+// expect: E0204
+// mode: run
+// milestone: M4
+
+module case
+import std.io
+
+fn go() { io.println("x") }

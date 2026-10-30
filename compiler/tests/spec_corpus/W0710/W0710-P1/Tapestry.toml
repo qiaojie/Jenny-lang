@@ -1,0 +1,3 @@
+# F7 缺省拒绝：显式授予全部能力标签（本例考察 W0710 锁跨 await，不经效果授予面）
+[package]
+allow_effects = ["Net", "FileSystem", "Env", "Process", "IO", "Unsafe", "Lock"]

@@ -52,12 +52,9 @@ export function checkModuleReport(
   const ownership = checkOwnership(desugarModule(file, resolved.opaque));
   const pkgDiags: SemaDiagnostic[] = [];
   if (pkg !== null) {
-    for (const d of [...checkModuleGraph(pkg), ...checkOrphanImpls(pkg)]) {
-      if (d.span.file === file.items[0]?.span.file || file.items.some((it) => it.span === d.span)) {
-        pkgDiags.push({ code: d.code, message: d.message, fixRecipe: d.fixRecipe, span: d.span });
-      }
-    }
-    for (const d of inferEffects(pkg).diags) {
+    // 包级诊断不按当前文件过滤：装载闭包内任何模块的违规都计入（jenny.ts 按 span 去重，
+    // 跨文件落点由 paired 通道用目标文件行渲染）
+    for (const d of [...checkModuleGraph(pkg), ...checkOrphanImpls(pkg), ...inferEffects(pkg).diags]) {
       pkgDiags.push({ code: d.code, message: d.message, fixRecipe: d.fixRecipe, span: d.span });
     }
   }

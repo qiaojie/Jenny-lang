@@ -1,0 +1,12 @@
+// case: E0711-P4
+// spec: core/04 §5.3（常量下标经 guard 证得）
+// expect: -
+// mode: run
+// milestone: M4
+
+pub fn head(buf: []i64) -> i64 {
+  guard buf.len() > 0 else { return 0 }
+  uncheck(buf) {
+    return buf[0]
+  }
+}

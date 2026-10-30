@@ -5,8 +5,8 @@
 // milestone: M4
 
 module case
-import t.{Show}
-import ty.{W}
+import lib.{Show}
+import lib.{W}
 
 impl Show for W {
 }

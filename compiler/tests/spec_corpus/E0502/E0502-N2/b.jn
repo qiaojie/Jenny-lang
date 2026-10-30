@@ -1,0 +1,4 @@
+module b
+import a
+
+pub fn y() { a.x() }

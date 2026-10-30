@@ -1,18 +1,21 @@
 // ============================================================================
 // module/package —— 包/模块图装载器（surface/02 §4；S1.4 M4）
 //
-// 以入口文件为锚装载依赖闭包：
-//   - 同目录 *.jn / *.jni 全量入索引，按 `module` 声明的路径寻址；
+// 包定义（2026-10-30 验收 M2 裁定）：一个 Tapestry.toml 所在目录树为一包；
+// 子目录若含 pkg.jni / mod.jni 门面则另算独立包。装载以入口文件为锚：
+//   - 入口目录（根包）的 *.jn / *.jni 全量入索引，按 `module` 声明的路径寻址；
 //   - `import a.b.{x}` 先在同目录索引找 `a.b`，找不到且存在 `<dir>/a/` 包目录
-//     （含 pkg.jni / mod.jni 门面）时转入该包装载；
-//   - Tapestry.toml `[dependencies] name = { path = "...", allow_effects = [...] }`
-//     解析为包级效果授予表（F7：根包用 path="." 条目授予自身）。
-// 产出：模块图（E0502 环检测）、外部门面导出集（E0504 可见性）、授予表
-//   （effect_inferencer 的 E0204/E0506 判定）、import c 别名集（Unsafe 标签）。
+//     （含门面）时转入该包装载；
+//   - Tapestry.toml `[package] allow_effects = [...]` 为根包授予（F7 拍板写法，
+//     非根包写该键报 E0514）；`[dependencies] name = { path, allow_effects }`
+//     为依赖条目——其 allow_effects 约束该依赖包推导集与别名引入点；
+//   - 授予缺省 = 空集（core/04 §5.2：残留能力须显式授予）。
+// 产出：模块图（E0502 闭包内任意环）、外部门面导出集（E0504 可见性）、
+//   授予表（E0204/E0506）、import c 别名集（Unsafe 标签）、孤儿规则（E0513）。
 // ============================================================================
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { extractSegments } from "../frontend/fence_extractor.ts";
 import { lex } from "../frontend/lexer.ts";
 import { parseTokens } from "../frontend/rd_parser.ts";
@@ -21,9 +24,11 @@ import type { SourceSpan } from "../frontend/span.ts";
 
 export const E0502 = "E0502_CIRCULAR_DEPENDENCY";
 export const E0504 = "E0504_UNEXPORTED_MODULE";
+export const E0514 = "E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST";
 
 const FIX_E0502 = "模块依赖成环：拆出公共底层模块，或将环上一侧改为运行时注入（trait/函数值）。";
 const FIX_E0504 = "导入的模块或成员未对外导出：改为从包门面 pub import 的路径导入，或将成员标 pub。";
+const FIX_E0514 = "非根包的 Tapestry.toml 不得写 [package] 表（F7：allow_effects 只在根包声明）；删除该表，依赖能力由 [dependencies] 条目授予。";
 
 export interface PkgDiag {
   readonly code: string;
@@ -38,6 +43,7 @@ export interface LoadedModule {
   readonly module: string; // `module` 声明的点分路径；无声明时为空串
   readonly file: ModuleFile; // 合并后的模块 AST（jn + jenny_decl 段项）
   readonly isBlueprint: boolean;
+  readonly pkgDir: string; // 所属包根目录（包定义：Tapestry.toml 目录树 / 含门面的子目录）
 }
 
 export interface ImportEdge {
@@ -53,17 +59,24 @@ export interface LoadedPackage {
   readonly byPath: Map<string, LoadedModule>; // module 声明路径 → 模块
   readonly edges: Map<LoadedModule, ImportEdge[]>; // 每模块的导入解析
   readonly cAliases: Set<string>; // import c 别名（→ Unsafe）
-  readonly grants: Map<string, Set<string>>; // 包名 → allow_effects 集（无条目=无约束）
+  readonly grants: Map<string, Set<string>>; // 包目录 → allow_effects 集（缺省=空集）
+  readonly depGrants: Map<string, Set<string>>; // 依赖名 → allow_effects（std 等无目录条目）
+  readonly rootPkgName: string; // 根包显示名（[package].name ?? 目录干名）
+  readonly manifestDiags: PkgDiag[]; // 清单诊断（E0514 非根包写包表）
 }
 
-/** 模块所属包：module 路径首段；无声明时用文件干名 */
+/** 模块所属包：包根目录（包定义——Tapestry.toml 目录树=一包） */
 export function packageOf(m: LoadedModule): string {
-  if (m.module !== "") return m.module.split(".")[0] ?? m.module;
-  return basename(m.path).replace(/\.(jn|jni)$/, "");
+  return m.pkgDir;
+}
+
+/** 包显示名：根包用 [package].name/目录干名；依赖包用目录干名 */
+export function pkgDisplayName(pkg: LoadedPackage, pkgDir: string): string {
+  return pkgDir === pkg.rootDir ? pkg.rootPkgName : basename(pkgDir);
 }
 
 // ---------------------------------------------------------------------------
-// Tapestry.toml 极简解析（[dependencies] 内联表）
+// Tapestry.toml 极简解析（[package] 表 + [dependencies] 内联表）
 // ---------------------------------------------------------------------------
 
 interface TomlEntry {
@@ -72,15 +85,35 @@ interface TomlEntry {
   readonly allowEffects: Set<string>;
 }
 
-function parseToml(text: string): TomlEntry[] {
-  const out: TomlEntry[] = [];
+interface TomlManifest {
+  readonly hasPackageTable: boolean;
+  readonly packageName: string | null;
+  readonly packageAllow: Set<string> | null; // 未写 allow_effects 键 → null
+  readonly deps: TomlEntry[];
+}
+
+function parseToml(text: string): TomlManifest {
+  const deps: TomlEntry[] = [];
   let section = "";
+  let hasPackageTable = false;
+  let packageName: string | null = null;
+  let packageAllow: Set<string> | null = null;
+  const listOf = (v: string): Set<string> =>
+    new Set(v.replace(/^\[|\]$/g, "").split(",").map((s) => s.trim().replace(/^"|"$/g, "")).filter((s) => s !== ""));
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/#.*$/, "").trim();
     if (line === "") continue;
     const sec = /^\[([^\]]+)\]$/.exec(line);
     if (sec !== null) {
       section = sec[1]?.trim() ?? "";
+      if (section === "package") hasPackageTable = true;
+      continue;
+    }
+    if (section === "package") {
+      const kv = /^([A-Za-z0-9_]+)\s*=\s*(.+)$/.exec(line);
+      if (kv === null) continue;
+      if (kv[1] === "name") packageName = (kv[2] ?? "").trim().replace(/^"|"$/g, "");
+      else if (kv[1] === "allow_effects") packageAllow = listOf(kv[2] ?? "");
       continue;
     }
     if (section !== "dependencies") continue;
@@ -95,18 +128,9 @@ function parseToml(text: string): TomlEntry[] {
     };
     const path = (get("path") ?? "\".\"").replace(/^"|"$/g, "");
     const effRaw = get("allow_effects");
-    const allowEffects = new Set<string>(
-      effRaw === null
-        ? []
-        : effRaw
-            .replace(/^\[|\]$/g, "")
-            .split(",")
-            .map((s) => s.trim().replace(/^"|"$/g, ""))
-            .filter((s) => s !== ""),
-    );
-    out.push({ name, path, allowEffects });
+    deps.push({ name, path, allowEffects: effRaw === null ? new Set() : listOf(effRaw) });
   }
-  return out;
+  return { hasPackageTable, packageName, packageAllow, deps };
 }
 
 // ---------------------------------------------------------------------------
@@ -114,7 +138,7 @@ function parseToml(text: string): TomlEntry[] {
 // ---------------------------------------------------------------------------
 
 /** 文件 → 合并模块 AST：.jn 用全部 jn 段；.jni 用蓝图段（jenny_decl/jenny）。module 名取首个 ModuleDecl */
-function parseModuleFile(path: string): LoadedModule | null {
+function parseModuleFile(path: string, pkgDir: string): LoadedModule | null {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -134,10 +158,10 @@ function parseModuleFile(path: string): LoadedModule | null {
     items.push(...pr.file.items);
   }
   const module = moduleDecl?.path.join(".") ?? "";
-  return { path, module, file: { kind: "ModuleFile", module: moduleDecl, items, span: items[0]?.span ?? { file: path, startLine: 1, startCol: 1, endLine: 1, endCol: 1 } }, isBlueprint: isBp };
+  return { path, module, file: { kind: "ModuleFile", module: moduleDecl, items, span: items[0]?.span ?? { file: path, startLine: 1, startCol: 1, endLine: 1, endCol: 1 } }, isBlueprint: isBp, pkgDir };
 }
 
-function dirIndex(dir: string): LoadedModule[] {
+function dirIndex(dir: string, pkgDir: string): LoadedModule[] {
   const out: LoadedModule[] = [];
   let names: string[] = [];
   try {
@@ -147,22 +171,66 @@ function dirIndex(dir: string): LoadedModule[] {
   }
   for (const n of names.sort()) {
     if (!n.endsWith(".jn") && !n.endsWith(".jni")) continue;
-    const m = parseModuleFile(join(dir, n));
+    const m = parseModuleFile(join(dir, n), pkgDir);
     if (m !== null) out.push(m);
   }
   return out;
 }
 
+/** 子目录是否自成一个包根（自带清单或门面——F7 包=清单目录树，这些子树不属父包） */
+function isPkgRoot(dir: string): boolean {
+  return existsSync(join(dir, "Tapestry.toml")) || existsSync(join(dir, "pkg.jni")) || existsSync(join(dir, "mod.jni"));
+}
+
+/** 包目录树索引：递归扫描包根下全部 .jn/.jni，跳过内嵌的独立包根（M2：Tapestry.toml 目录树=一包） */
+function treeIndex(root: string, pkgDir: string): LoadedModule[] {
+  const out = dirIndex(root, pkgDir);
+  let names: string[] = [];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return out;
+  }
+  for (const n of names.sort()) {
+    const sub = join(root, n);
+    try {
+      if (!statSync(sub).isDirectory() || isPkgRoot(sub)) continue;
+    } catch {
+      continue;
+    }
+    out.push(...treeIndex(sub, pkgDir));
+  }
+  return out;
+}
+
+const STUB_SPAN: SourceSpan = { file: "<manifest>", startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+
 /**
  * 以入口文件为锚装载依赖闭包。
- * rootDir = 入口文件所在目录；同目录全部模块文件入索引，imports 触发外部包目录装载。
+ * rootDir = 入口文件所在目录（根包）；同目录模块全量入索引，imports 触发外部包目录装载。
  */
 export function loadPackage(entryPath: string): LoadedPackage {
-  const rootDir = dirname(entryPath);
+  const rootDir = resolve(dirname(entryPath));
   const tomlPath = join(rootDir, "Tapestry.toml");
   const grants = new Map<string, Set<string>>();
+  const depGrants = new Map<string, Set<string>>();
+  const manifestDiags: PkgDiag[] = [];
+  let rootPkgName = basename(rootDir);
+  grants.set(rootDir, new Set()); // 缺省=空集：无授予即无能力
+  const depDirs = new Map<string, string>(); // 依赖名 → 包目录（无 path 的条目不入此表，如 std）
+
   if (existsSync(tomlPath)) {
-    for (const e of parseToml(readFileSync(tomlPath, "utf8"))) grants.set(e.name, e.allowEffects);
+    const man = parseToml(readFileSync(tomlPath, "utf8"));
+    if (man.packageName !== null) rootPkgName = man.packageName;
+    if (man.packageAllow !== null) grants.set(rootDir, man.packageAllow);
+    for (const e of man.deps) {
+      depGrants.set(e.name, e.allowEffects);
+      const dir = resolve(join(rootDir, e.path));
+      if (dir !== rootDir && existsSync(dir)) {
+        depDirs.set(e.name, dir);
+        grants.set(dir, e.allowEffects);
+      }
+    }
   }
 
   const modules: LoadedModule[] = [];
@@ -170,13 +238,36 @@ export function loadPackage(entryPath: string): LoadedPackage {
   const seenFile = new Set<string>();
   const cAliases = new Set<string>();
   const edges = new Map<LoadedModule, ImportEdge[]>();
-  const entry = parseModuleFile(entryPath);
-  const index = dirIndex(rootDir);
+  const entry = parseModuleFile(entryPath, rootDir);
+  const index = treeIndex(rootDir, rootDir);
   const add = (m: LoadedModule | null): void => {
     if (m === null || seenFile.has(m.path)) return;
     seenFile.add(m.path);
     modules.push(m);
     if (m.module !== "" && !byPath.has(m.module)) byPath.set(m.module, m);
+  };
+  const loadedPkgDirs = new Set<string>();
+  const loadPkgDir = (dir: string): void => {
+    if (loadedPkgDirs.has(dir)) return;
+    loadedPkgDirs.add(dir);
+    grants.set(dir, grants.get(dir) ?? new Set()); // 未授予条目 → 空集
+    for (const fm of treeIndex(dir, dir)) {
+      add(fm);
+      queue.push(fm);
+    }
+    // F7：非根包写 [package] 表报错
+    const dt = join(dir, "Tapestry.toml");
+    if (existsSync(dt)) {
+      const man = parseToml(readFileSync(dt, "utf8"));
+      if (man.hasPackageTable) {
+        manifestDiags.push({
+          code: E0514,
+          message: `${dir}/Tapestry.toml：非根包不得写 [package] 表（allow_effects 只在根包声明，依赖能力由根包 [dependencies] 条目授予）`,
+          fixRecipe: FIX_E0514,
+          span: { ...STUB_SPAN, file: dt },
+        });
+      }
+    }
   };
   add(entry);
   for (const m of index) add(m);
@@ -184,10 +275,7 @@ export function loadPackage(entryPath: string): LoadedPackage {
   // BFS：模块的 import 解析；同目录索引命中 → 本地模块；否则尝试 <dir>/<pkg>/ 外部包目录
   const queue = [...modules];
   const enqueued = new Set<string>();
-  while (queue.length > 0) {
-    const m = queue.shift()!;
-    if (enqueued.has(m.path)) continue;
-    enqueued.add(m.path);
+  const scanEdges = (m: LoadedModule): void => {
     const es: ImportEdge[] = [];
     for (const it of m.file.items) {
       if (it.kind === "ImportCDecl") {
@@ -203,29 +291,35 @@ export function loadPackage(entryPath: string): LoadedPackage {
       const mp = imp.path.join(".");
       let target = byPath.get(mp) ?? null;
       if (target === null) {
-        // 外部包目录：<rootDir>/<firstSeg>/
-        const pkgDir = join(rootDir, imp.path[0] ?? "");
-        if (existsSync(join(pkgDir, "pkg.jni")) || existsSync(join(pkgDir, "mod.jni"))) {
-          for (const fm of dirIndex(pkgDir)) {
-            add(fm);
-            queue.push(fm);
-          }
+        // 外部包目录：依赖条目路径或 <rootDir>/<firstSeg>/（含门面即独立包）
+        const named = depDirs.get(imp.path[0] ?? "");
+        const pkgDir = named ?? resolve(join(rootDir, imp.path[0] ?? ""));
+        if (named !== undefined || existsSync(join(pkgDir, "pkg.jni")) || existsSync(join(pkgDir, "mod.jni"))) {
+          loadPkgDir(pkgDir);
           target = byPath.get(mp) ?? null;
         }
       }
       es.push({ decl: imp, target, stdTag: null });
     }
     edges.set(m, es);
+  };
+  // 依赖条目声明的目录即使未被 import 命中也装载（授予判定需要其推导集）
+  for (const dir of depDirs.values()) loadPkgDir(dir);
+  while (queue.length > 0) {
+    const m = queue.shift()!;
+    if (enqueued.has(m.path)) continue;
+    enqueued.add(m.path);
+    scanEdges(m);
   }
 
-  return { rootDir, entry, modules, byPath, edges, cAliases, grants };
+  return { rootDir, entry, modules, byPath, edges, cAliases, grants, depGrants, rootPkgName, manifestDiags };
 }
 
 // ---------------------------------------------------------------------------
-// 模块图诊断（E0502 / E0504）——只报告 file 内的 import 声明
+// 模块图诊断（E0502 / E0504）
 // ---------------------------------------------------------------------------
 
-/** 找出入口模块所处 SCC（Tarjan，只在意含环的 SCC） */
+/** 找出装载闭包内所有含环 SCC 的成员（Tarjan） */
 function cyclicModules(pkg: LoadedPackage): Set<LoadedModule> {
   const nodes = [...pkg.edges.keys()];
   const idx = new Map<LoadedModule, number>();
@@ -289,7 +383,7 @@ function typeBaseName(t: { readonly kind: string; readonly path?: readonly strin
   return "";
 }
 
-/** next/01 §1.4 包级孤儿规则：impl T for U 须在 T 或 U 所属包内声明（S1-11） */
+/** next/01 §1.4 包级孤儿规则：impl T for U 须在 T 或 U 所属包内声明（S1-11；2026-10-30 裁定认可码位 E0513） */
 export function checkOrphanImpls(pkg: LoadedPackage): PkgDiag[] {
   const diags: PkgDiag[] = [];
   for (const m of pkg.modules) {
@@ -307,7 +401,7 @@ export function checkOrphanImpls(pkg: LoadedPackage): PkgDiag[] {
       if (pImpl !== pTrait && pImpl !== pType) {
         diags.push({
           code: E0513,
-          message: `impl ${traitName} for ${typeName}：孤儿 impl——impl 在包 ${pImpl}，trait 属包 ${pTrait ?? "?"}，type 属包 ${pType ?? "?"}`,
+          message: `impl ${traitName} for ${typeName}：孤儿 impl——impl 在包 ${pkgDisplayName(pkg, pImpl)}，trait 属包 ${pTrait !== null ? pkgDisplayName(pkg, pTrait) : "?"}，type 属包 ${pType !== null ? pkgDisplayName(pkg, pType) : "?"}`,
           fixRecipe: FIX_E0513,
           span: it.span,
         });
@@ -329,8 +423,10 @@ function memberVis(m: LoadedModule): Map<string, "pub" | "pkg" | null> {
 }
 
 /** 门面的 pub import 导出集：模块路径集 与 （模块路径,成员名） 对集 */
-function facadeExports(pkg: LoadedPackage, pkgName: string): { modules: Set<string>; members: Set<string> } {
-  const facade = pkg.byPath.get(pkgName);
+function facadeExports(pkg: LoadedPackage, pkgDir: string): { modules: Set<string>; members: Set<string> } {
+  const facade = [...pkg.byPath.values()].find((m) => m.pkgDir === pkgDir && m.module === basename(pkgDir))
+    ?? [...pkg.byPath.values()].find((m) => m.pkgDir === pkgDir && m.module.split(".").length === 1)
+    ?? [...pkg.byPath.values()].find((m) => m.pkgDir === pkgDir && m.path.endsWith("pkg.jni"));
   const modules = new Set<string>();
   const members = new Set<string>();
   for (const e of pkg.edges.get(facade ?? ({} as LoadedModule)) ?? []) {
@@ -360,29 +456,37 @@ export function reachableModules(pkg: LoadedPackage): LoadedModule[] {
 }
 
 export function checkModuleGraph(pkg: LoadedPackage): PkgDiag[] {
-  const diags: PkgDiag[] = [];
+  const diags: PkgDiag[] = [...pkg.manifestDiags];
   if (pkg.entry === null) return diags;
-  const entryPkg = packageOf(pkg.entry);
   const cyclic = cyclicModules(pkg);
 
+  // E0502：装载闭包内任一含环 SCC 的环上导入边全部报（不须经入口）
+  const seenCycle = new Set<string>();
+  for (const [src, es] of pkg.edges) {
+    if (!cyclic.has(src)) continue;
+    for (const e of es) {
+      if (e.target === null || !cyclic.has(e.target)) continue;
+      const key = `${e.decl.span.file}:${e.decl.span.startLine}:${e.decl.span.startCol}`;
+      if (seenCycle.has(key)) continue;
+      seenCycle.add(key);
+      diags.push({
+        code: E0502,
+        message: `import ${e.decl.path.join(".")}：模块依赖成环（${src.module || basename(src.path)} ↔ ${e.target.module || basename(e.target.path)}）`,
+        fixRecipe: FIX_E0502,
+        span: e.decl.span,
+      });
+    }
+  }
+
+  // E0504：只对入口模块的导入边做可见性判定（跨包 pub/门面导出）
   for (const e of pkg.edges.get(pkg.entry) ?? []) {
     const imp = e.decl;
     const mp = imp.path.join(".");
-    // E0502：导入目标与入口同处一环
-    if (e.target !== null && cyclic.has(pkg.entry) && cyclic.has(e.target)) {
-      diags.push({
-        code: E0502,
-        message: `import ${mp}：模块依赖成环（${pkg.entry.module || basename(pkg.entry.path)} ↔ ${mp}）`,
-        fixRecipe: FIX_E0502,
-        span: imp.span,
-      });
-      continue;
-    }
     if (e.target === null || e.stdTag !== null) continue;
-    // E0504：跨包导入的可见性
     const targetPkg = packageOf(e.target);
     const entryMembers = memberVis(e.target);
-    if (targetPkg === entryPkg) {
+    if (targetPkg === packageOf(pkg.entry)) {
+      // 同包（同一 manifest 目录树）：成员须非私有（无标注为模块私有）
       for (const n of imp.names ?? []) {
         const v = entryMembers.get(n);
         if (v === null) {
@@ -393,11 +497,12 @@ export function checkModuleGraph(pkg: LoadedPackage): PkgDiag[] {
     }
     // 外部包：目标模块须为门面本身，或被门面 pub import 覆盖
     const exp = facadeExports(pkg, targetPkg);
-    const isFacade = e.target.module === targetPkg;
+    const targetName = pkgDisplayName(pkg, targetPkg);
+    const isFacade = e.target.module === targetName || e.target.path.endsWith("pkg.jni") || e.target.path.endsWith("mod.jni");
     if (!isFacade && !exp.modules.has(mp)) {
       diags.push({
         code: E0504,
-        message: `import ${mp}：模块未被包 ${targetPkg} 的门面导出（pkg.jni 无 pub import ${mp}.…）`,
+        message: `import ${mp}：模块未被包 ${targetName} 的门面导出（pkg.jni 无 pub import ${mp}.…）`,
         fixRecipe: FIX_E0504,
         span: imp.span,
       });

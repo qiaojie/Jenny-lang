@@ -5,6 +5,6 @@
 // milestone: M4
 
 module case
-import ty.{W}
+import lib.{W}
 
 pub fn use(w: W) -> i64 { return w.n }

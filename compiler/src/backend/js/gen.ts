@@ -140,6 +140,7 @@ export class JsGen {
   private readonly contracts = new Map<string, FnDecl>();
   /** 声明为栈 `dyn` / `mut dyn` 的绑定（js 变量名）——根位赋值走 storeDyn 重借（S1.3 B3） */
   private readonly dynBinds = new Set<string>();
+  private readonly uncheckSeqs = new Set<string>(); // uncheck 列出序列名（下标走 rt.uindex）
   private readonly unsupported: string[] = [];
 
   // ---- 入口 ------------------------------------------------------------------
@@ -731,9 +732,16 @@ export class JsGen {
         }
         break;
       }
-      case "UncheckStmt":
+      case "UncheckStmt": {
+        // uncheck / mask 只影响编译期证明与 effect（core/04 §5.3）；参考执行保留全部检查（R0 §11）
+        // M4：列出序列下标走 rt.uindex——越界属健全性违例（UNCHECKED_OOB）而非普通故障
+        const listed = s.names;
+        for (const n of listed) this.uncheckSeqs.add(n);
+        this.block(s.body, null);
+        for (const n of listed) this.uncheckSeqs.delete(n);
+        break;
+      }
       case "MaskStmt":
-        // uncheck / mask 只影响编译期证明与 effect（core/04 §5.3）；参考执行保留全部检查（R0 §11），按普通块执行
         this.block(s.body, null);
         break;
       case "DropStmt": {
@@ -1144,7 +1152,8 @@ export class JsGen {
       }
       case "IndexExpr": {
         const t = this.gplace(e.target);
-        return { code: this.tmp(`rt.index(${t}, ${this.gp(e.index).code}, ${st})`), isPlace: true };
+        const unchk = e.target.kind === "IdentExpr" && this.uncheckSeqs.has(e.target.name);
+        return { code: this.tmp(`rt.${unchk ? "uindex" : "index"}(${t}, ${this.gp(e.index).code}, ${st})`), isPlace: true };
       }
       case "CallExpr":
         return { code: this.call(e), isPlace: false };

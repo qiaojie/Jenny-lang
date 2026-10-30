@@ -1,0 +1,13 @@
+// case: E0711-N7
+// spec: core/04 §5.3（复合赋值使支配界失效）
+// expect: E0711
+// mode: run
+// milestone: M4
+
+pub fn bad(buf: []i64, mut n: i64) -> i64 {
+  guard n <= buf.len() else { return 0 }
+  n += 10
+  uncheck(buf) {
+    return buf[n - 1]
+  }
+}

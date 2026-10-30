@@ -1,0 +1,5 @@
+```jenny_decl
+module lib
+pub import lib.t.{Show}
+pub import lib.ty.{W}
+```

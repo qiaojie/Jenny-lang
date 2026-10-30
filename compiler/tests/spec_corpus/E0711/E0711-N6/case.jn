@@ -1,0 +1,14 @@
+// case: E0711-N6
+// spec: core/04 §5.3（序列整绑定重指使 len 事实失效）
+// expect: E0711
+// mode: run
+// milestone: M4
+
+pub fn bad(a: []i64, b: []i64, mut s: []i64, mut i: i64) -> i64 {
+  s = a
+  guard i < s.len() else { return 0 }
+  s = b
+  uncheck(s) {
+    return s[i]
+  }
+}

@@ -23,6 +23,7 @@ export type ViolationKind =
   | "READ_MOVED" //     读已移交的槽
   | "READ_UNINIT" //    读未初始化的槽
   | "STALE_REF" //      经失效的位置引用或视图访问（存储已移出、覆写或重新分配）
+  | "UNCHECKED_OOB" //  uncheck 列出序列下标越界——编译期证明与运行期观测不一致（健全性缺陷）
   | "LEAK"; //          结束时仍存活的资源
 
 export class Violation extends Error {
@@ -1255,6 +1256,27 @@ export class Runtime {
       return this.subLoc(root, String(iv.v));
     }
     return this.elemLoc(base, iv.v, site);
+  }
+
+  /** uncheck 列出序列的下标（core/04 §5.3）：编译期已证界内，运行期仍校验——越界属健全性违例而非普通故障（验收 M4：UNCHECKED_OOB 单列） */
+  uindex(place: Value, i0: Value, site: string): Loc {
+    const iv = this.val(i0, site);
+    if (!isInt(iv)) throw new TypeConfusion(`jrt：下标须为整数 @${site}`);
+    const base = this.deref(this.val(place, site), site);
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
+      const n = Object.keys(base.f).length;
+      if (iv.v < 0n || iv.v >= BigInt(n)) throw new Violation("UNCHECKED_OOB", `uncheck 列出序列下标 ${iv.v} 不在 [0, ${n})（编译期证明与运行期观测不一致）`, site);
+      const root = isLoc(place) ? place : this.tmp(place, site);
+      return this.subLoc(root, String(iv.v));
+    }
+    const d = base;
+    const cells = isView(d) ? this.viewCells(d, site) : this.vecOf(d, site).buf.cells;
+    if (iv.v < 0n || iv.v >= BigInt(cells.length)) {
+      throw new Violation("UNCHECKED_OOB", `uncheck 列出序列下标 ${iv.v} 不在 [0, ${cells.length})（编译期证明与运行期观测不一致）`, site);
+    }
+    const c = cells[Number(iv.v)];
+    if (c === undefined) throw new Error("jrt：下标单元缺失");
+    return { k: "loc", cell: c, gen: c.gen, path: [] };
   }
 
   // =========================================================================

@@ -1,0 +1,6 @@
+# 根包授予 IO，但 std dep 条目授予为空——io.println 超出 std 条目授予面
+[package]
+allow_effects = ["IO"]
+
+[dependencies]
+std = { allow_effects = [] }
