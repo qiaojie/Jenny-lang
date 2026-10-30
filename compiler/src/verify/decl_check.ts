@@ -298,6 +298,18 @@ export function checkDeclRules(
    *  实参类型推不出按 Q4 不连坐。 */
   const checkErasure = (want: TypeExpr | null, arg: Expr, env: ReadonlyMap<string, TypeExpr>): void => {
     if (want === null) return;
+    // 容器元素位递归（§4.3 擦除入口一切构造位置，验收 B3）：元组 / 定长数组元素位逐位核查
+    {
+      const pk = want.kind === "TypeNullable" ? want.inner : want;
+      if (pk.kind === "TypeTuple" && arg.kind === "TupleExpr") {
+        arg.items.forEach((x, i) => checkErasure(pk.items[i] ?? null, x, env));
+        return;
+      }
+      if (pk.kind === "TypeArray" && arg.kind === "ArrayLitExpr") {
+        for (const x of arg.items) checkErasure(pk.elem, x, env);
+        return;
+      }
+    }
     const heapWrap = want.kind === "TypeRef" && want.ctor === "heap";
     const dynWant: TypeDyn | null = want.kind === "TypeDyn" ? want
       : heapWrap && want.inner.kind === "TypeDyn" ? want.inner : null;
@@ -960,7 +972,12 @@ export function checkDeclRules(
             return f?.type ?? null;
           };
           // 字段类型不可见（头未解析或字段未知，E0315/E0314 已按其码报出）→ OPAQUE 不连坐 E0312
-          for (const fi of e.init.items) if (fi.value) checkLit(fi.value, fieldType(fi.name) ?? OPAQUE, env);
+          for (const fi of e.init.items) {
+            if (!fi.value) continue;
+            const ft = fieldType(fi.name);
+            if (ft !== null) checkErasure(ft, fi.value, env); // §4.3 构造字段位擦除入口（验收 B3）
+            checkLit(fi.value, ft ?? OPAQUE, env);
+          }
         } else if (e.init.kind === "FillInit") {
           const want = h.kind === "ArrayHead" ? h.elem
             : h.kind === "RecordHead"
@@ -1145,7 +1162,10 @@ export function checkDeclRules(
   for (const d of file.items) {
     if (d.kind === "FnDecl") visitFn(d);
     else if (d.kind === "ImplDecl") {
-      const selfT: TypeExpr = { kind: "TypeName", path: [...d.target.path], segArgs: d.target.segArgs.map((a) => [...a]), span: d.target.span } as TypeExpr;
+      // S1.3 验收 M3：`impl Trait for C` 的 self 定型为 for 后的具体类型（d.target 是 trait 名）
+      const selfT: TypeExpr =
+        d.forType ??
+        ({ kind: "TypeName", path: [...d.target.path], segArgs: d.target.segArgs.map((a) => [...a]), span: d.target.span } as TypeExpr);
       // S1-7：错误类型的 impl 禁止定义合成方法族（除 `message` 可覆写）；命中即 E0218
       const ownerDecl = idx.enums.get(d.target.path[d.target.path.length - 1]);
       if (ownerDecl !== undefined && ownerDecl.kind === "ErrorDecl") {

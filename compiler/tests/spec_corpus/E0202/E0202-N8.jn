@@ -1,0 +1,16 @@
+// case: E0202-N8
+// spec: core/03 §3.2
+// expect: E0202
+// mode: run
+// milestone: M2
+
+struct Pair { d: dyn Show }
+trait Show { fn show(self) -> i64 }
+struct Good { v: i64 }
+impl Show for Good { fn show(self) -> i64 { return self.v } }
+fn bad() -> i64 {
+  var g = Good { v: 1 }
+  val p = Pair { d: g }
+  g = Good { v: 9 }
+  return p.d.show()
+}

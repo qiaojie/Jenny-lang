@@ -241,12 +241,68 @@ class Checker {
    * next/01 §2 栈 dyn 是源位置的借用胖指针）；其余按既有视图路径溯源。
    */
   private destViewOrigin(ty: CoreType | null, e: CoreExpr): { org: Set<string>; via: Set<string> } {
-    if (this.isDynTy(ty) && !this.isViewTy(this.inferType(e))) {
-      const out = new Set<string>();
-      this.dynEraseOrigin(e, out);
-      return { org: out, via: new Set() };
+    const out = new Set<string>();
+    const saved = this.contractAccum;
+    this.contractAccum = new Set<string>();
+    this.collectOriginIn(ty, e, out);
+    const via = this.contractAccum;
+    this.contractAccum = saved;
+    if (saved !== null) for (const t of via) saved.add(t);
+    return { org: out, via };
+  }
+
+  /**
+   * 去向类型感知的位置溯源（S1.3 验收 B3）：构造式字段位、变体载荷位、
+   * 元组 / 数组 / 容器元素位擦除为 dyn / mutdyn 时，非视图源同样走
+   * dynEraseOrigin（§4.3 擦除入口——一切构造位置）；其余按类型位递归，
+   * 兜底 collectOrigin。
+   */
+  private collectOriginIn(ty: CoreType | null, e: CoreExpr, out: Set<string>): void {
+    const pk = ty === null ? null : peelNullable(ty);
+    if (pk !== null && this.isDynTy(pk)) {
+      const src = this.inferType(e);
+      if (src === null || !this.isViewTy(src)) {
+        this.dynEraseOrigin(e, out);
+        return;
+      }
     }
-    return this.viewOriginTracked(e);
+    switch (e.kind) {
+      case "struct":
+      case "alloc": {
+        const st = e.typeName === "" ? undefined : this.model.structs.get(e.typeName);
+        e.fields.forEach((f, i) => this.collectOriginIn(st?.fields[i]?.ty ?? null, f, out));
+        return;
+      }
+      case "seq": {
+        // 元组 / 数组字面量与 new 操作数的元素位：位型由去向类型逐位对齐
+        let elems: readonly (CoreType | null)[] | null = null;
+        if (pk?.kind === "tuple") elems = [...pk.items];
+        else if (pk?.kind === "array") elems = e.exprs.map(() => pk.elem);
+        else if (pk?.kind === "name" && pk.args.length > 0) elems = e.exprs.map(() => pk.args[0] ?? null);
+        if (elems !== null) {
+          e.exprs.forEach((x, i) => this.collectOriginIn(elems![i] ?? null, x, out));
+          return;
+        }
+        for (const x of e.exprs) this.collectOrigin(x, out);
+        return;
+      }
+      case "call": {
+        if (e.callee.kind === "opaque" && e.callee.path !== null) {
+          // 枚举 / 错误变体构造：载荷位按载荷类型溯源（dyn 载荷 = 擦除边）
+          const path = e.callee.path;
+          const en = path.length >= 2 ? this.model.enums.get(path[path.length - 2] ?? "") : undefined;
+          const v = en?.variants.find((x) => x.name === path[path.length - 1]);
+          if (v !== undefined) {
+            e.args.forEach((a, i) => this.collectOriginIn(v.payload[i] ?? null, a.expr, out));
+            return;
+          }
+        }
+        break;
+      }
+      default:
+        break;
+    }
+    this.collectOrigin(e, out);
   }
 
   private classify(ty: CoreType | null): Storage {
@@ -672,9 +728,14 @@ class Checker {
         this.err(E0207, st.span, `绑定 ${st.name} 的视图来自语句级临时对象，分号处即销毁；先把宿主绑定到局部再取视图${note}`);
       }
       this.checkViewContainer(ty, st.span);
-      // `mut dyn` 是独占借用：来源须为可变位置（core/03 §3.2）
-      if (this.isMutDynTy(ty) && !this.placeMutable(st.init)) {
-        this.err(E0106, st.span, `mut dyn 借用需要可变位置（var 或 mut 形参）`);
+      // `mut dyn` 是独占借用：来源须为可变位置（core/03 §3.2），
+      // 且不得已被其他借用 / 视图冻结（core/02 §3.1 MutBorrowed 要求 Alive）
+      if (this.isMutDynTy(ty)) {
+        if (!this.placeMutable(st.init)) {
+          this.err(E0106, st.span, `mut dyn 借用需要可变位置（var 或 mut 形参）`);
+        } else {
+          this.checkFrozen(st.init, st.span, "mut dyn 借用");
+        }
       }
     }
     frame.push({
@@ -915,13 +976,22 @@ class Checker {
           for (const t of r) out.add(t);
           return;
         }
-        // opaque 变体构造等非签名调用：视图载荷并入实参 Origin
-        if (e.callee.kind === "opaque") for (const a of e.args) this.collectOrigin(a.expr, out);
+        // opaque 变体构造等非签名调用：载荷位按载荷类型溯源（dyn 载荷 = 擦除边，B3）
+        if (e.callee.kind === "opaque" && e.callee.path !== null) {
+          const path = e.callee.path;
+          const en = path.length >= 2 ? this.model.enums.get(path[path.length - 2] ?? "") : undefined;
+          const v = en?.variants.find((x) => x.name === path[path.length - 1]);
+          e.args.forEach((a, i) => this.collectOriginIn(v?.payload[i] ?? null, a.expr, out));
+        }
         return;
       }
       case "struct":
-        for (const f of e.fields) this.collectOrigin(f, out);
+      case "alloc": {
+        // 构造字段位按字段类型溯源（dyn 字段 = 擦除边，B3）
+        const st = e.typeName === "" ? undefined : this.model.structs.get(e.typeName);
+        e.fields.forEach((f, i) => this.collectOriginIn(st?.fields[i]?.ty ?? null, f, out));
         return;
+      }
       case "branch":
         for (const arm of e.arms) {
           const last = arm[arm.length - 1];
@@ -943,8 +1013,11 @@ class Checker {
           }
         }
         return;
-      case "alloc":
       case "seq":
+        // 嵌套 seq（元组 / 数组字面量位型不可知的内层）：视图元素照并，
+        // dyn 元素位由 collectOriginIn 按去向类型逐位对齐
+        for (const x of e.exprs) this.collectOrigin(x, out);
+        return;
       case "loop":
       case "island":
       case "pipe":
@@ -1101,6 +1174,42 @@ class Checker {
     const path = this.rootPath(e);
     if (path === null) return false;
     return this.frozenPlace(path.name, path.fields, span, what);
+  }
+
+  /**
+   * MutBorrowed 命中（S1.3 验收 M5，core/02 §3.1 F7 变体）：
+   * 存活 `mut dyn` 绑定是独占借用——其 Origin 覆盖的位置借用期禁只读访问。
+   * 与 frozenHit 同形，但只认 mutdyn 绑定产出的令牌（写 / mut / own 已由冻结拦截）。
+   */
+  private exclusiveHit(b: Binding, path: readonly string[]): string | null {
+    for (const frame of this.stack) {
+      for (const cand of frame) {
+        if (cand.ty === null || !this.isMutDynTy(cand.ty)) continue;
+        for (const t of cand.origin) {
+          const inf = this.tokInfo(t);
+          if (inf === null || (inf.kind !== "local" && inf.kind !== "place")) continue;
+          if (inf.name !== b.name) continue;
+          if (inf.kind === "local" && inf.seq !== b.seq) continue;
+          const fp = inf.path;
+          const wp = path;
+          const pre = (a: readonly string[], c: readonly string[]) => a.every((x, i) => c[i] === x);
+          if (pre(fp, wp) || pre(wp, fp)) return cand.name;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** 只读访问命中 MutBorrowed → E0106 变体（只读命中 mut dyn 的独占借用） */
+  private exclusivePlace(e: CoreExpr, span: SourceSpan): boolean {
+    const path = this.rootPath(e);
+    if (path === null) return false;
+    const b = this.lookup(path.name);
+    if (b === null) return false;
+    const hit = this.exclusiveHit(b, path.fields);
+    if (hit === null) return false;
+    this.err(E0106, span, `位置 ${path.name} 被 ${hit} 独占借用（mut dyn），借用期禁只读访问`);
+    return true;
   }
 
   // -------------------------------------------------------------------------
@@ -1392,6 +1501,7 @@ class Checker {
       this.err(E0201, e.span, `绑定 ${path.name} 已移交，不能再复制`);
       return;
     }
+    this.exclusivePlace(e, e.span); // C3.3 M5：mut dyn 独占借用期禁只读复制（E0106）
     const ty = this.inferType(e);
     if (ty === null) return; // 位置类型解析不到就跳过，避免对未声明结构误报
     if (this.classify(ty) === "unique") {
@@ -1609,6 +1719,8 @@ class Checker {
       return;
     }
     // 只读接收者是瞬时借用（预订语义）：不查冲突，只登记占位挡 own/mut（A3-N5/P2）
+    // M5：mut dyn 独占借用期禁只读接收者（E0106 变体）
+    this.exclusivePlace(expr, expr.span);
     this.reserveAdd(expr, "read");
   }
 
@@ -1730,13 +1842,18 @@ class Checker {
       case "ident":
       case "self": {
         const path = this.rootPath(e);
-        if (path !== null) this.noteMoved(path, e.span);
+        if (path !== null) {
+          this.noteMoved(path, e.span);
+          this.exclusivePlace(e, e.span); // C3.3 M5：mut dyn 独占借用期禁只读访问（E0106）
+        }
         break;
       }
       case "field": {
         const path = this.rootPath(e);
-        if (path !== null) this.noteMoved(path, e.span);
-        else this.checkExpr(e.target);
+        if (path !== null) {
+          this.noteMoved(path, e.span);
+          this.exclusivePlace(e, e.span);
+        } else this.checkExpr(e.target);
         break;
       }
       case "index": {
@@ -1753,10 +1870,13 @@ class Checker {
         // 类型含未知片段按 Q4 免报（M5 的 arena / BumpArena 等不归本片归类）。
         if (e.drop === true) {
           const t = this.inferType(e.inner);
+          // S1.3 验收 B4：栈 dyn / mut dyn 是借用视图——trait 名实参不在类型表里，
+          // hasUnknown 的 Q4 豁免不得盖过"视图无可释放内容"判定
           if (
             t !== null &&
-            !hasUnknown(this.model, t, this.curTypeParams) &&
-            (this.classify(t) === "trivial" || this.isViewTy(t))
+            (this.isDynTy(t) ||
+              (!hasUnknown(this.model, t, this.curTypeParams) &&
+                (this.classify(t) === "trivial" || this.isViewTy(t))))
           ) {
             this.err(E0221, e.span, "drop 的对象必须是 NeedsDrop 值，TrivialCopy 与视图没有要释放的所有权");
             break;

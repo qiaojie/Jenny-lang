@@ -58,7 +58,11 @@ interface VariantInfo {
   readonly owner: string;
   readonly name: string;
   readonly tuple: number;
+  /** tuple 载荷类型（dyn 载荷位存借用，S1.3 B3） */
+  readonly tupleTypes: readonly TypeExpr[] | null;
   readonly record: readonly string[] | null;
+  /** record 载荷字段（名 + 类型；dyn 字段位存借用，S1.3 B3） */
+  readonly recordTypes: readonly { readonly name: string; readonly type: TypeExpr }[] | null;
 }
 
 interface FnInfo {
@@ -134,6 +138,8 @@ export class JsGen {
   private readonly methods = new Map<string, Map<string, FnInfo>>();
   /** 蓝图（jenny_decl）里的契约，按 Owner.name / name */
   private readonly contracts = new Map<string, FnDecl>();
+  /** 声明为栈 `dyn` / `mut dyn` 的绑定（js 变量名）——根位赋值走 storeDyn 重借（S1.3 B3） */
+  private readonly dynBinds = new Set<string>();
   private readonly unsupported: string[] = [];
 
   // ---- 入口 ------------------------------------------------------------------
@@ -179,7 +185,9 @@ export class JsGen {
               owner: it.name,
               name: v.name,
               tuple: v.tuplePayload?.length ?? 0,
+              tupleTypes: v.tuplePayload ?? null,
               record: v.recordPayload?.map((f) => f.name) ?? null,
+              recordTypes: v.recordPayload ?? null,
             });
           }
           break;
@@ -655,9 +663,11 @@ export class JsGen {
       case "ValStmt": {
         if (s.pattern.kind !== "PatternBinding") throw new Unsupported("val 解构模式", s.span);
         const js = this.bind(s.pattern.name);
-        // 栈 `dyn Trait` 绑定 = 借用胖指针：存宿主位置引用、不拥有（next/01 §2.1 零堆分配擦除）
+        // 栈 `dyn Trait` 绑定 = 借用胖指针：存宿主位置引用、不拥有（next/01 §2.1 零堆分配擦除）。
+        // dynOf 归一 gplace：视图值 / 借用形参的内层位置直通（M4：return dyn 形参不再指语句临时）
         if (s.typeAnn !== null && s.typeAnn.kind === "TypeDyn") {
-          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${this.gplace(s.value)}, false, ${st});`);
+          this.dynBinds.add(js);
+          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, rt.dynOf(${this.gplace(s.value)}, ${st}), false, ${st});`);
           break;
         }
         // `heap dyn Trait` 擦除 = 堆壳移交（Box 属 UniqueMove，use 复制会成双重句柄 → DOUBLE_DROP）
@@ -665,21 +675,22 @@ export class JsGen {
           this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, rt.take(${this.gplace(s.value)}, ${st}), true, ${st});`);
           break;
         }
-        const v = this.coerce(this.gv(s.value), s.typeAnn, s.span);
+        const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${v}, true, ${st});`);
         break;
       }
       case "VarStmt": {
         const js = this.bind(s.name);
         if (s.typeAnn !== null && s.typeAnn.kind === "TypeDyn") {
-          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${this.gplace(s.value)}, false, ${st});`);
+          this.dynBinds.add(js);
+          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, rt.dynOf(${this.gplace(s.value)}, ${st}), false, ${st});`);
           break;
         }
         if (isHeapDyn(s.typeAnn)) {
           this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, rt.take(${this.gplace(s.value)}, ${st}), true, ${st});`);
           break;
         }
-        const v = this.coerce(this.gv(s.value), s.typeAnn, s.span);
+        const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${v}, true, ${st});`);
         break;
       }
@@ -758,6 +769,11 @@ export class JsGen {
     // 覆写三步第 ①、①′ 步：先求值右值，再定位左值（core/02 §3.1 第 7 条）
     let rhs = this.gv(value);
     if (t.path.length === 0) {
+      if (op === "=" && this.dynBinds.has(c)) {
+        // dyn / mut dyn 绑定重借：换所指不写透（S1.3 B3；mut 形参的写透引用由 rt.store 承担）
+        this.emit(`rt.storeDyn(${c}, ${this.gplace(value)}, ${st});`);
+        return;
+      }
       if (op !== "=") rhs = this.tmp(`rt.binop(${JSON.stringify(op.slice(0, -1))}, rt.place(${c}, ${st}), ${rhs}, ${st})`);
       this.emit(`rt.store(${c}, ${rhs}, ${st});`);
       return;
@@ -768,7 +784,12 @@ export class JsGen {
       else if (seg.kind === "index") p = this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
       else throw new Unsupported("左值中的内建位置调用", seg.span);
     }
-    if (op !== "=") rhs = this.tmp(`rt.binop(${JSON.stringify(op.slice(0, -1))}, ${p}, ${rhs}, ${st})`);
+    if (op === "=") {
+      // 字段 / 元素位按现值判别：胖指针槽（dyn）重借、值槽写入（B3）
+      this.emit(`rt.lwriteDyn(${p}, ${this.gplace(value)}, ${st});`);
+      return;
+    }
+    rhs = this.tmp(`rt.binop(${JSON.stringify(op.slice(0, -1))}, ${p}, ${rhs}, ${st})`);
     this.emit(`rt.lwrite(${p}, ${rhs}, ${st});`);
   }
 
@@ -1065,8 +1086,17 @@ export class JsGen {
 
   // ---- 表达式 ----------------------------------------------------------------
 
-  /** 求值：返回位置或右值 */
-  private gp(e: Expr): { code: string; isPlace: boolean } {
+  /** 元组 / 数组 / 容器字面量第 i 位的去向类型（dyn 元素位存借用，B3） */
+  private elemWant(want: TypeExpr | null, i: number): TypeExpr | null {
+    const pk = want !== null && want.kind === "TypeNullable" ? want.inner : want;
+    if (pk === null) return null;
+    if (pk.kind === "TypeArray" || pk.kind === "TypeSlice") return pk.elem;
+    if (pk.kind === "TypeTuple") return pk.items[i] ?? null;
+    if (pk.kind === "TypeName") return pk.segArgs[0]?.[0] ?? null; // Vec<T> 等一元容器元素位
+    return null;
+  }
+
+  private gp(e: Expr, want: TypeExpr | null = null): { code: string; isPlace: boolean } {
     const st = this.site(e.span);
     switch (e.kind) {
       case "LiteralExpr":
@@ -1180,7 +1210,8 @@ export class JsGen {
         return { code: this.closure(e, false).fn, isPlace: false };
       case "ArrayLitExpr":
       case "TupleExpr": {
-        const items = e.items.map((x) => this.held(this.gv(x), x.span));
+        // 元素位按去向类型取值（dyn 元素位 = 借用胖指针，B3）
+        const items = e.items.map((x, i) => this.held(this.gv(x, this.elemWant(want, i)), x.span));
         return { code: this.tmp(`rt.arr([${items.join(", ")}])`), isPlace: false };
       }
       case "NewExpr": {
@@ -1206,10 +1237,13 @@ export class JsGen {
 
   /** 交出的值（return、块尾）：绑定名按绑定判定移交或复制，其余按右值 */
   private retValue(e: Expr): string {
+    const rt0 = this.fn?.ret?.type ?? null;
+    // `-> dyn Trait` 返回的是借用胖指针：dynOf 解出视图值 / 形参位的内层位置直通（M4）
+    if (rt0 !== null && rt0.kind === "TypeDyn") return this.gv(e, rt0);
     const name = e.kind === "IdentExpr" ? e.name : e.kind === "SelfExpr" ? "self" : null;
     const c = name !== null ? this.lookup(name) : null;
     if (c !== null) return this.tmp(`rt.retBinding(${c}, ${this.site(e.span)})`);
-    return this.gv(e);
+    return this.gv(e, rt0);
   }
 
   /**
@@ -1221,9 +1255,13 @@ export class JsGen {
     return `rt.take(${loc}, ${this.site(span)})`;
   }
 
-  /** 右值：位置当值用即复制（R0 §2） */
-  private gv(e: Expr): string {
-    const r = this.gp(e);
+  /** 右值：位置当值用即复制（R0 §2）；want 为去向类型（dyn 去向 = 借用胖指针） */
+  private gv(e: Expr, want: TypeExpr | null = null): string {
+    if (want !== null && want.kind === "TypeDyn") {
+      // 栈 dyn / mut dyn 去向位：位置直借、视图值与借用位内层位置直通（S1.3 B3/M4）
+      return this.tmp(`rt.dynOf(${this.gplace(e)}, ${this.site(e.span)})`);
+    }
+    const r = this.gp(e, want);
     return r.isPlace ? this.tmp(`rt.use(${r.code}, ${this.site(e.span)})`) : r.code;
   }
 
@@ -1302,7 +1340,7 @@ export class JsGen {
       const owner = c.target.name;
       const v = this.variants.get(`${owner}.${c.name}`);
       if (v !== undefined) {
-        const ps = e.args.map((a) => this.argOwned(a));
+        const ps = e.args.map((a, i) => this.argOwned(a, v.tupleTypes?.[i] ?? null));
         return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${ps.join(", ")}])`);
       }
       if (this.structs.has(owner) || this.enums.has(owner) || owner === "Vec" || owner === "String" || this.methods.has(owner)) {
@@ -1357,10 +1395,10 @@ export class JsGen {
     return this.gplace(a.value);
   }
 
-  /** 进入新对象的实参（变体载荷）：own 移出，否则复制 */
-  private argOwned(a: { mode: "mut" | "own" | null; value: Expr }): string {
+  /** 进入新对象的实参（变体载荷）：own 移出，否则复制；dyn 载荷位存借用胖指针（B3） */
+  private argOwned(a: { mode: "mut" | "own" | null; value: Expr }, want: TypeExpr | null = null): string {
     if (a.mode === "own") return this.arg(a);
-    return this.held(this.gv(a.value), a.value.span);
+    return this.held(this.gv(a.value, want), a.value.span);
   }
 
   private construct(e: ConstructExpr): string {
@@ -1391,7 +1429,10 @@ export class JsGen {
       if (v === undefined || v.record === null) throw new Unsupported(`未知的记录变体 ${path.join(".")}`, e.span);
       if (e.init.kind !== "FieldInits") throw new Unsupported("记录变体须字段初始化", e.span);
       const vals = new Map<string, string>();
-      for (const f of e.init.items) vals.set(f.name, this.held(this.fieldValue(f.name, f.value, f.span), f.span));
+      for (const f of e.init.items) {
+        const ft = v.recordTypes?.find((x) => x.name === f.name)?.type ?? null;
+        vals.set(f.name, this.held(this.fieldValue(f.name, f.value, ft, f.span), f.span));
+      }
       const ps = v.record.map((n) => vals.get(n) ?? "undefined");
       return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(v.name)}, [${ps.join(", ")}])`);
     }
@@ -1406,21 +1447,21 @@ export class JsGen {
     const vals = new Map<string, string>();
     for (const f of e.init.items) {
       const fd = fields.find((x) => x.name === f.name);
-      vals.set(f.name, this.held(this.coerce(this.fieldValue(f.name, f.value, f.span), fd?.type ?? null, f.span), f.span));
+      vals.set(f.name, this.held(this.coerce(this.fieldValue(f.name, f.value, fd?.type ?? null, f.span), fd?.type ?? null, f.span), f.span));
     }
     for (const fd of fields) {
       if (vals.has(fd.name)) continue;
       if (fd.default === null) throw new Unsupported(`构造不完整：缺字段 ${fd.name}`, e.span);
-      vals.set(fd.name, this.held(this.coerce(this.gv(fd.default), fd.type, fd.span), fd.span));
+      vals.set(fd.name, this.held(this.coerce(this.gv(fd.default, fd.type), fd.type, fd.span), fd.span));
     }
     const init = fields.map((fd) => `${JSON.stringify(fd.name)}: ${vals.get(fd.name) ?? "undefined"}`).join(", ");
     return this.tmp(`rt.rec(${JSON.stringify(name)}, { ${init} }, ${st})`);
   }
 
-  /** 字段初始化式：`{ f }` 简写取同名绑定；own 显式移交，否则复制 */
-  private fieldValue(name: string, value: Expr | null, span: SourceSpan): string {
+  /** 字段初始化式：`{ f }` 简写取同名绑定；own 显式移交，否则按字段类型取值（dyn 位 = 借用） */
+  private fieldValue(name: string, value: Expr | null, fdType: TypeExpr | null, span: SourceSpan): string {
     const e: Expr = value ?? { kind: "IdentExpr", name, span };
-    return this.gv(e);
+    return this.gv(e, fdType);
   }
 }
 

@@ -1037,6 +1037,49 @@ export class Runtime {
     if (!isLoc(v)) this.dropValue(v, site);
   }
 
+  /**
+   * 栈 `dyn` / `mut dyn` 擦除位求值（next/01 §2.1，S1.3 验收 B3/M4）：
+   * gplace 产出的值归一为"借用胖指针"——位置引用逐层解到非位置值的宿主位
+   * （槽里存位置引用 = 视图值 / 借用形参的胖指针，取其内层指向真正宿主）；
+   * 右值（具体值）入语句临时——静态 E0207 已拦，此处兜底不扩展其寿命。
+   */
+  dynOf(v: Value, site: string): Value {
+    let cur = v;
+    for (;;) {
+      if (!isLoc(cur)) return this.tmp(cur, site);
+      const inner = this.val(cur, site);
+      if (!isLoc(inner)) return cur;
+      cur = inner;
+    }
+  }
+
+  /**
+   * dyn 视图槽重借（var d: dyn = …; d = …）：赋值换所指（重新借用），
+   * 不写透进旧宿主——与 mut 形参的写透引用区分（S1.3 验收 B3）。
+   */
+  storeDyn(c: Cell, v: Value, site: string): void {
+    this.checkCell(c, site);
+    const cur = c.state === "alive" ? c.value : undefined;
+    if (isLoc(cur)) {
+      this.assign(c, this.dynOf(v, site), site);
+      return;
+    }
+    this.assign(c, isLoc(v) ? this.use(v, site) : v, site);
+  }
+
+  /**
+   * 字段 / 元素位 dyn 槽重借：目标位现值是位置引用（胖指针槽）→ dynOf 换所指；
+   * 否则按值写入（与 lwrite 一致）。写 `h.d = g`（d: dyn）存 Loc{g} 而非拷贝（B3）。
+   */
+  lwriteDyn(l: Loc, v: Value, site: string): void {
+    const cur = this.val(l, site);
+    if (isLoc(cur)) {
+      this.lwrite(l, this.dynOf(v, site), site);
+      return;
+    }
+    this.lwrite(l, isLoc(v) ? this.use(v, site) : v, site);
+  }
+
   // =========================================================================
   // R2：整数、运算、相等（core/01 §1、§1.3；R0 §8）
   // =========================================================================

@@ -1,0 +1,14 @@
+// case: E0512-N3
+// spec: next/01 §4.3
+// expect: E0512
+// mode: run
+// milestone: M2
+
+struct Pair { d: dyn Show }
+trait Show { fn show(self) -> i64 }
+struct Bad { v: i64 }
+fn bad() -> i64 {
+  var b = Bad { v: 1 }
+  val p = Pair { d: b }
+  return p.d.show()
+}
