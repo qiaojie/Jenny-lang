@@ -73,9 +73,116 @@ typedef struct jn_handle_entry {
   3. 推进 `entry.gen`（未饱和则回收槽位），随后调用对象的 `drop_fn(p)` 并释放内存。
 * **域退出检查**：执行域销毁句柄表时，若发现任何槽位 `entry.borrow != 0`，立即 `abort`（`HANDLE_DOMAIN_TEARDOWN_VIOLATION`）。
 
-### 2.2 `rcheck(x) { ... }` 普通对象动态借用计数表
+### 2.2 `rcheck(x) { ... }` 普通对象动态借用计数表与统一 `borrow T` 守卫设计
 
-对应 [`next/05`](../next/05_handle_and_runtime_borrow.md) 的 `rcheck` 围栏（已知 guard 不得逃逸出围栏块 `E0227`）：
-* 在 `rcheck(x)` 入口，以根对象地址 `addr` 在当前域的轻量级开放寻址借用表 `BorrowSideTable` 中登记读计数 `count++`；
-* 在围栏活跃期间，若通过别名路径触发了对 `addr` 的移动、析构或可变改写检查点，查表发现 `count > 0` 即触发故障 `RUNTIME_BORROW_VIOLATION`；
-* 离开 `rcheck` 围栏块（含正常退出与拆栈）时递减计数，归零即移除表项。
+对应 [`next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) §4–§7 的拍板规则：
+* `rcheck(x, ...) { ... }` 只产生**只读借用守卫 `borrow T`**（写借用 `borrow(mut) T` 仅由 `handle T` 的 `get_mut()` 产生，`rcheck` 内写 `borrow(mut) T` 报 `E0326`）；
+* `rcheck` 产出的 `borrow T` **严禁逃逸出围栏块**（报 `E0227_RCHECK_GUARD_ESCAPES_FENCE`）；
+* 读者与读者之间绝不冲突；运行期唯一需要拦截的是：**在 `borrow T` 存活期间，通过静态无法判明别名的路径对被借根对象执行了析构（`drop`）、所有权移动（`own`）或可变修改（`mut`）**（触发可恢复级故障 `RUNTIME_BORROW_VIOLATION`）。
+
+#### 2.2.1 `borrow T` 守卫的 $2P$ 三通道同构物理表示（C14）
+
+由于 `h.get()`（Handle 通道）与 `rcheck(x)`（栈槽通道 / 堆侧表通道）返回的是同一个类型 `borrow T`（可传入同一个接收 `borrow T` 的函数），`borrow T` 采用 **$2P$（64 位 16B / 32 位 8B）双字结构**，在 Word 0 存放直接数据指针（保证字段读取 `g.field` 零间接开销），在 Word 1 存放带 2-bit 通道标签的解锁令牌 `unlock_token`：
+
+```c
+// unlock_token 低 2 位通道标签：
+#define JN_GUARD_TAG_STACK      ((uintptr_t)0x0u) // 0b00: 指向栈帧内编译期 uint32_t 计数槽指针
+#define JN_GUARD_TAG_SIDETABLE  ((uintptr_t)0x1u) // 0b01: 指向域级稀疏侧表的 slot 索引 (slot_idx << 2) | 0x1
+#define JN_GUARD_TAG_HANDLE_RD  ((uintptr_t)0x2u) // 0b10: HandleTable 读锁 (handle_idx << 2) | 0x2
+#define JN_GUARD_TAG_HANDLE_WR  ((uintptr_t)0x3u) // 0b11: HandleTable 写锁 (handle_idx << 2) | 0x3 (仅 borrow(mut) T)
+
+typedef struct jn_borrow_guard {
+    void*     ptr;          // Word 0: 被借对象（或子字段）的直接内存地址，解引用零查表开销
+    uintptr_t unlock_token; // Word 1: 解锁目标编码（0 表示已 Moved 失效）
+} jn_borrow_guard_t;
+```
+
+* **解引用快路径**：访问 `g.field` 直接编译为 `((T*)g.ptr)->field`，与普通原生指针完全同速；
+* **全出口统一解锁函数 `__jn_borrow_guard_drop(jn_borrow_guard_t* g)`**：
+  ```c
+  static inline void __jn_borrow_guard_drop(jn_borrow_guard_t* g) {
+      uintptr_t tok = g->unlock_token;
+      if (tok == 0) return; // 已 Moved 或已提前 drop g
+      g->unlock_token = 0;
+      switch (tok & 0x3u) {
+          case JN_GUARD_TAG_STACK: {
+              uint32_t* cnt_ptr = (uint32_t*)tok;
+              (*cnt_ptr)--;
+              break;
+          }
+          case JN_GUARD_TAG_SIDETABLE: {
+              uint32_t slot_idx = (uint32_t)(tok >> 2);
+              __jn_rcheck_sidetable_dec_slot(slot_idx);
+              break;
+          }
+          case JN_GUARD_TAG_HANDLE_RD: {
+              uint32_t h_idx = (uint32_t)(tok >> 2);
+              __jn_handle_unlock_read(h_idx);
+              break;
+          }
+          case JN_GUARD_TAG_HANDLE_WR: {
+              uint32_t h_idx = (uint32_t)(tok >> 2);
+              __jn_handle_unlock_write(h_idx);
+              break;
+          }
+      }
+  }
+  ```
+
+#### 2.2.2 域级稀疏动态借用侧表（`jn_rcheck_side_table_t`）的精确数据结构
+
+对于非纯局部栈槽（如 `heap T` 对象、容器内部缓冲区或经参数传入可能存在别名的根对象），每个执行载体（主线程、`SyncContext`、以及 `WorkStealing` 下的**每个 Worker 线程独立一张**，[`next/05`](../next/05_handle_and_runtime_borrow.md) §7 C-34）维护一张**单线程无锁开放寻址哈希表（Robin Hood Hashing）**：
+
+```c
+#define JN_BORROW_COUNT_MAX ((uint32_t)0xFFFFFFFEu) // 读者数上限，再递增报 BORROW_COUNT_OVERFLOW
+
+typedef struct jn_rcheck_entry {
+    uintptr_t root_addr;    // 被借根对象的起始地址（0 表示空桶）
+    uint32_t  readers;      // 当前活跃的 borrow T 守卫数（> 0；归 0 时立即从表中移除！）
+    uint32_t  psl;          // Robin Hood 探测步长 (Probe Sequence Length)
+    const char* first_loc;  // 首个活跃 guard 的源码加锁位置（如 "foo.jn:18:9"，供确定性故障报告）
+} jn_rcheck_entry_t;
+
+typedef struct jn_rcheck_side_table {
+    uint32_t           active_entries; // 当前正在被借用的不同根对象总数（== 0 时写检查点 O(1) 零查表跳过！）
+    uint32_t           cap;            // 桶容量（2 的幂，初始懒分配为 16）
+    jn_rcheck_entry_t* buckets;        // 开放寻址桶数组
+} jn_rcheck_side_table_t;
+```
+
+#### 2.2.3 三步生命周期协议：加锁、写检查点拦截、解锁归零即删
+
+1. **取守卫加锁：`__jn_rcheck_acquire(uintptr_t root_addr, const char* loc) -> uint32_t slot_idx`**
+   * 在 `rcheck(x) { val g: borrow T = ... }` 取守卫处调用；
+   * 以 `hash_ptr(root_addr)` 在当前载体的 `side_table` 中查找或插入 `root_addr`：
+     * 若已存在：检查 `entry->readers == JN_BORROW_COUNT_MAX`，若是则触发可恢复级故障 `BORROW_COUNT_OVERFLOW`；否则 `entry->readers++`；
+     * 若不存在：插入新表项 `{ root_addr, readers = 1, psl, first_loc = loc }`，并递增 `side_table->active_entries++`；
+   * 返回槽位编号，组装为 `unlock_token = (slot_idx << 2) | JN_GUARD_TAG_SIDETABLE`。
+   * *(注：为防止侧表扩容（Rehash）改变 `slot_idx`，当 `active_entries` 触发扩容时，或采用稳定槽池 `entries[]` + 哈希索引数组 `index_buckets[]` 分离结构，使 `slot_idx` 在守卫存活期内恒定不变！)*
+
+2. **写/移动/析构检查点拦截：`__jn_rcheck_assert_unborrowed(uintptr_t root_addr, const char* op_loc)`**
+   * 在根对象类型 $T$ 的析构（`drop`）、`own` 移动或 `mut` 借用入口织入；
+   * **两级零全民税快速短路（Zero-Tax Fast Path）**：
+     ```c
+     // 第一级（编译/链接期消除，next/05 §7 D-1）：
+     // 若全程序推导元数据表明类型 T 从未出现在任何模块的 rcheck(...) 清单中，
+     // 链接期常量 __jn_rcheck_type_used_<TypeId> == 0，整段检查被编译器死代码消除！
+     if (!__jn_rcheck_type_used_Foo) return;
+
+     // 第二级（运行期空表 O(1) 短路）：
+     // 只要当前执行载体此刻没有活跃的 rcheck 守卫（99.9% 的运行时间），单条判断即返回，不查哈希表！
+     jn_rcheck_side_table_t* tbl = &__jn_tls_domain->rcheck_table;
+     if (__builtin_expect(tbl->active_entries == 0, 1)) return;
+
+     // 第三级（慢路径哈希探测）：
+     jn_rcheck_entry_t* hit = __jn_rcheck_find(tbl, root_addr);
+     if (__builtin_expect(hit != NULL && hit->readers > 0, 0)) {
+         // 检出冲突！输出确定性源码点位（加锁点 hit->first_loc 与冲突点 op_loc，不用裸地址）
+         __jn_fault_recoverable_ borrow_violation(hit->first_loc, op_loc);
+     }
+     ```
+
+3. **守卫析构解锁：`__jn_rcheck_sidetable_dec_slot(uint32_t slot_idx)`**
+   * 当 `borrow T` 离开作用域或执行 `drop g` 时，`entry->readers--`；
+   * **归零即删（Sparse Invariant）**：一旦 `entry->readers == 0`，立即将该槽位从哈希索引中摘除，并递减 `tbl->active_entries--`；
+   * 当最外层 `rcheck` 围栏退出时，`active_entries` 恢复为 `0`，后续所有代码自动回到第二级单指令短路快路径。
