@@ -26,8 +26,8 @@
 | :---: | :--- | :---: | :--- | :--- | :--- |
 | **`T-1`** | `G-23`<br>（S1.4 验收 B1 / B1′） | **L0 安全公理** | `BoundsProver`（`core/04 §5.3`）只写了区间事实的建立与沿赋值传播，未写**事实何时失效（Kill）**及**循环单调步进不回绕引理** | [`core/04 §5.3`](../design/specs/core/04_errors_and_effects.md) | `S1.5` 阶段 1 复验 |
 | **`T-2`** | `G-14`、`G-20`、`G-26`<br>（S1.4 验收 B2 / R3） | **L0 / L1 边界** | 跨包效果并入 vs 依赖边核对、依赖库单独 `jenny check` 时的根包授予死锁（`E0204` vs `E0514`）、标准库模块能力标签来源 | [`surface/02 §4`](../design/specs/surface/02_modules_and_blueprint.md)、[`core/04 §5.2`](../design/specs/core/04_errors_and_effects.md)、[`surface/03`](../design/specs/surface/03_stdlib_surface.md)、[`next/08`](../design/specs/next/08_diagnostics_registry.md) | `S1.5`（含 `next/01` `E0506` 跨包上限） |
-| **`T-3`** | `G-21`、`G-25`、`S1.4 M6` | **L1 模块表面** | 从子目录入口向上查找包根、无清单/门面时的单文件退化语义（防递归污染）、`Tapestry.toml` 与 `pkg.jni`/`mod.jni` 优先级 | [`surface/02 §4`](../design/specs/surface/02_modules_and_blueprint.md) | `S1.5` 阶段 1 复验 |
-| **`T-4`** | `G-24`、`S1.3 B3 / M5` | **L0 借用与擦除** | 已知具体类型上调用未知方法（如 `Vec.clear`）静默放行致漏报 `E0202`；`dyn` / `mut dyn` 六类擦除位与独占借用双向拦截规则回填 | [`surface/01 §7`](../design/specs/surface/01_syntax_and_control_flow.md)、[`surface/03`](../design/specs/surface/03_stdlib_surface.md)、[`core/03 §3.1`](../design/specs/core/03_view_calculus.md)、[`next/01 §1.5 / §4.3`](../design/specs/next/01_traits_and_generics.md) | `S1.5`（`next/01` 升格） |
+| **`T-3`** | `G-21`、`G-25`、`G-27`、`G-28`、`S1.4 M6` | **L1 模块与包体系** | **包与模块规范（`surface/02`）系统性补全（6 大子项 `3A`–`3F`）**：<br>• `3A`（`G-27`）：三平面架构与编译产物派生元数据（`FlowImpl`、`EffectSummary`、`W0202`）及跨模块打通<br>• `3B`（`G-21`/`G-25`/`M6`）：包根（`Tapestry.toml`/`pkg.jni`）vs 子模块门面（`mod.jni`）、向上查找与无清单退化<br>• `3C`（`G-28`①）：`module a.b` 逻辑路径与物理目录映射、`.jni`/`.jn` 配对一致性<br>• `3D`（`G-28`②）：`Tapestry.toml` 完整 Schema 与传递依赖（`A→B→C`）能力授权<br>• `3E`（`G-28`③④）：高阶回调跨包能力归属、`pub import` 重导出类型时 `impl` 方法伴随可见性<br>• `3F`（`G-28`⑤）：包发布/入库产物结构与四步发布验真闭环 | [`surface/02`](../design/specs/surface/02_modules_and_blueprint.md)、[`core/03 §3.6`](../design/specs/core/03_views_and_origin.md) | `S1.5` 阶段 1 复验 |
+| **`T-4`** | `G-24`、`S1.3 B3 / M5` | **L0 借用与擦除** | 已知具体类型上调用未知方法（如 `Vec.clear`）静默放行致漏报 `E0202`；`dyn` / `mut dyn` 六类擦除位与独占借用双向拦截规则回填 | [`surface/01 §7`](../design/specs/surface/01_syntax_and_control_flow.md)、[`surface/03`](../design/specs/surface/03_stdlib_surface.md)、[`core/03 §3.1`](../design/specs/core/03_views_and_origin.md)、[`next/01 §1.5 / §4.3`](../design/specs/next/01_traits_and_generics.md) | `S1.5`（`next/01` 升格） |
 | **`T-5`** | `G-13`（`S1-8`）、`G-16`（`S1-10`）、二元字面量定型 | **L1 类型与文法** | `new arena(a) str { raw }` 与 `E0315`（`str` 不可构造）冲突；`Self.Item` / `T.Item` 投影归一规则回填正文；同质二元运算期望类型向下传播 | [`core/01 §1.1–§1.2`](../design/specs/core/01_types.md)、[`next/01 §1.2`](../design/specs/next/01_traits_and_generics.md)、[`next/04 §4`](../design/specs/next/04_arena.md) | `S1.5`（`next/01` 升格）与 `S2.3`（Arena） |
 
 ---
@@ -109,18 +109,19 @@
   1. **废止“非根包禁写 `[package]`”禁令（退役或重定 `E0514`）**：任何包（无论是可执行根包还是 `lib/` 依赖库包）均可在其 `Tapestry.toml` 中编写 `[package] allow_effects = [...]`（缺省为 `[]`），语义统一为**“本包自身源码及传递调用所允许触及的能力上限（Self Capability Ceiling）”**。
      - 当单独运行 `jenny check lib/logger/pkg.jni` 时，按 `lib/logger/Tapestry.toml` 的 `[package] allow_effects` 校验，完美支持库包独立检查；
      - 当检查 [`next/01`](../design/specs/next/01_traits_and_generics.md) 的 `E0506`（跨包 `impl` 不得超出 trait 声明包能力上限）时，直接读取 trait 所属包的 `[package] allow_effects`，概念完全自洽！
-  2. **原生 C 库与系统 API 的声明、静态/动态链接区分及权限桥接（`[ffi]` 表 + 公共库入库 AI/人工审计）**：
-     - 凡使用 `import c "<header_name>" as <alias>` 链接原生 C 库或系统 API 的包，源码中仅声明头文件/接口名（不硬编码 `.so`/`.dll`/`.a` 后缀），而在其 `Tapestry.toml` 的 `[ffi]` 表中统一声明依赖的原生库名、**链接方式（`link = "static" | "dynamic"`，默认优先 `static` 静态链接以保证构建产物自包含且防运行期动态库替换劫持；系统 API/共享库显式标 `dynamic`）**以及**经审计确认的实际能力标签（`effects`）**：
+  2. **原生 C 库与系统 API 的平台无关权限声明（`[ffi]` 表 + 公共库入库 AI/人工审计，构建配置彻底剥离）**：
+     - 凡使用 `import c "<header_name>" as <alias>` 链接原生 C 库或系统 API 的包，源码中仅声明头文件/接口名，而在其 `Tapestry.toml` 的 `[ffi]` 表中**仅声明平台无关的逻辑头文件与经审计确认的实际能力标签（`effects`）**（具体的平台库名映射与静态/动态链接方式属于平台相关的工程构建职责，从 `Tapestry.toml` 剥离并交由独立构建机制承载）：
        ```toml
        [package]
-       name = "http_client"
+       name = "@acme/http_client"
+       version = "0.1.0"
        allow_effects = ["Net"]
 
        [ffi]
        # 键对应源码中 import c "..." as <alias> 的别名
-       # 包进入公共库 / Code Review 时，由 AI + 人工审计其绑定的 C 库与系统 API，核准链接方式与实际权限
-       zlib = { lib = "z", link = "static", headers = ["zlib.h"], effects = [] }       # 静态链接纯计算库：无外部 OS 权限
-       curl = { lib = "curl", link = "dynamic", headers = ["curl/curl.h"], effects = ["Net"] } # 动态链接网络库
+       # 包进入公共库 / Code Review 时，由 AI + 人工审计其绑定的 C 库与系统 API，核准实际权限
+       zlib = { headers = ["zlib.h"], effects = [] }           # 纯计算库：无外部 OS 权限
+       curl = { headers = ["curl/curl.h"], effects = ["Net"] } # 网络库：触及 Net 权限
        ```
      - *(注：反向导出 C ABI——即 `@export_c`、`staticlib`/`cdylib` 产物与 `.h` 自动生成——已同步补入阶段 4 提案 [`c_ffi_and_domain_boundary_completion_proposal.md`](../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md) §5.3 & §6。)*
      - **编译器推导规则（简单、确定、零启发式误判）**：
@@ -145,29 +146,109 @@
 
 ---
 
-### 3.3 议题 `T-3`（`G-21` + `G-25` + `S1.4 M6`，包边界与装载模型）：包根向上查找、无清单退化语义与优先级
+### 3.3 议题 `T-3`（`G-21` + `G-25` + `G-27` + `G-28` + `S1.4 M6`）：包与模块系统规范（`surface/02`）深度论证与补全
 
-#### 1. 问题暴露
-1. **`S1.4 M6`（子目录入口导致包身份漂移）**：
-   - 现行 `loadPackage(entryFile)` 直接以 `dirname(entryFile)` 为起点，未向上查找父目录的 `Tapestry.toml` / `pkg.jni` / `mod.jni`。
-   - 结果：对于同一个包含 `Tapestry.toml` 与 `sub/mod.jn` 的包，从根目录执行 `jenny check main.jn` 与从子目录执行 `jenny check sub/mod.jn` 会得出完全不同的包根、不同的 `allow_effects` 授予、不同的同包 `pkg` 可见性（`E0504`）和孤儿规则（`E0513`）判定结论。
-2. **`G-25`（无任何清单/门面时的退化边界）**：
-   - 当用户在临时目录（如 `/tmp/probe.jn`）或单文件脚本上运行 `jenny check /tmp/probe.jn`，且向上直到文件系统根目录都没有任何 `Tapestry.toml` / `pkg.jni` / `mod.jni` 时，若以 `dirname(entryFile)`（即 `/tmp`）为包根并执行 `treeIndex` 递归扫描整個目录树，会把 `/tmp` 下毫不相干的其他测试子目录全部吸进当前包的模块图，触发虚假的 `E0204` / `E0502` 错误。
-3. **`G-21`（`Tapestry.toml` 与 `pkg.jni` / `mod.jni` 的优先级与嵌套子包边界）**：
-   - `surface/02 §4` 定义了包是以 `Tapestry.toml` 或 `pkg.jni` / `mod.jni` 为根的目录树，但未明确：① 若子目录有一个模块门面 `sub/mod.jni`（用于组织子模块），它究竟是**父包内的子模块目录**，还是**独立的嵌套子包**？② 向上查找包根时，遇到子目录的 `mod.jni` 是否停止，还是继续向上找 `Tapestry.toml`？
+> **专项设计提案（含 5 个完整场景示例）**：[`../design/specs/proposal/package_and_module_system_proposal.md`](../design/specs/proposal/package_and_module_system_proposal.md)（**P-13**）
 
-#### 2. 拟回填 `surface/02 §4` 的包边界封闭规则
+现行 [`surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) 从 v2.0 第 09、12 两卷浓缩而来时，§4（包管理与能力授予边界）被压缩到了仅约 20 行摘要，且保留了包与模块脱节的双轨机制（目录启发式扫描 `pkg.jni` / `mod.jni` vs 清单文件 `Tapestry.toml`），导致**编译产物元数据（如 `FlowImpl`）、包根与子模块边界、逻辑与物理路径映射、`Tapestry.toml` 完整 Schema、跨包重导出与发布验真**等六大核心机制缺失或未打通。本节将其拆解为 **`3A`～`3F` 六个子议题**逐一论证，并在提案 [`P-13`](../design/specs/proposal/package_and_module_system_proposal.md) 中给出完整方案与 5 个端到端场景示例：
 
-为彻底消除歧义，拟在 [`surface/02 §4`](../design/specs/surface/02_modules_and_blueprint.md) 明文规定以下三条规则：
+---
 
-1. **规则 1（包根标志与子模块门面的区分）**：
-   - **`Tapestry.toml` 与 `pkg.jni` 是“包根标志（Package Root Marker）”**：凡含有 `Tapestry.toml` 或 `pkg.jni` 的目录，定义一个独立的**包（Package）**；子目录若自带 `Tapestry.toml` 或 `pkg.jni`（如 `lib/dep/`），则自成一包，不属于外层包的源码树；
-   - **`mod.jni` 是“包内模块门面（Submodule Facade）”**：仅当从入口文件向上直到文件系统根均无 `Tapestry.toml` 或 `pkg.jni` 时，最顶层的 `mod.jni` 才退化充当包根；若外层目录存在 `Tapestry.toml` 或 `pkg.jni`，则内层子目录中的 `mod.jni` 仅作为该包内部的模块门面，**不切分出新包**（同属外层包，共享 `pkg` 可见性与包级 `allow_effects`）。
-2. **规则 2（从入口文件向上查找包根算法）**：
-   - 给定任意入口文件 `F`，从 `dirname(F)` 开始向父目录逐级上溯（但不越过工作区根目录或文件系统根）：
-     - 第一优先级：查找最近的含 `Tapestry.toml` 或 `pkg.jni` 的目录 `D_pkg`，若找到则以 `D_pkg` 为当前包根目录；
-     - 第二优先级：若上溯全程未见 `Tapestry.toml` / `pkg.jni`，但途中经过含 `mod.jni` 的目录，则以最外层含 `mod.jni` 的目录为包根目录；
-     - 第三优先级（**无标志单文件/显式导入模式，关闭 `G-25`**）：若上溯全程未见任何 `Tapestry.toml`、`pkg.jni`、`mod.jni`，则进入**无清单模式（Manifest-less Mode）**——以 `dirname(F)` 为基础解析路径，但**禁止递归扫描无关目录树（不做全树 `treeIndex`）**，仅装载入口文件 `F` 及其通过 `import` 显式引用的相对模块闭包。
+#### 子议题 `3A`（`G-27`）：三平面架构、编译产物派生元数据（`FlowImpl` / `EffectSummary`）与跨模块打通
+
+1. **问题暴露（规范断层 + 编译器跨模块未打通）**：
+   - 在 [`core/03 §3.6`](../design/specs/core/03_views_and_origin.md) 与 [`core/04 §5.1`](../design/specs/core/04_errors_and_effects.md) 中规定：函数的精确视图流摘要 `FlowImpl(f)` 与效果推导集 `EffectSummary(f)` **不回写进 `.jni` 蓝图（保持 `.jni` 零机器生成物污染），而是随“模块编译产物”产出**；跨模块直接调用时优先使用被调方的 `FlowImpl`，相邻构建边集扩大时报 `W0202_FLOW_IMPL_WIDENED`；
+   - **规范缺口**：作为模块与包规范主卷的 [`surface/02`](../design/specs/surface/02_modules_and_blueprint.md) 全卷只讲了 `.jni` 与 `.jn` 两个源码平面，**完全未定义“第三平面：模块编译产物元数据（Module Artifact Metadata）”**，附录 A 也漏列了 `W0202`；
+   - **实现断层**：M2（`C3.5`）在 `ownership_checker.ts` 与 `flow_summary.ts` 中只实现了**单文件内部**的 `FlowImpl` 推导与序列化；`S1.4` 引入多模块装载 `pkg = loadPackage(file)` 后，[`sema/check.ts`](../../compiler/src/sema/check.ts) 第 52 行调用 `checkOwnership(desugarModule(file))` 时**未传入 `pkg` 中被导入模块的 `.jni` 签名（`FlowContract`）与 `.jn` 推导出的 `FlowImpl`**，导致跨模块调用函数时视图逃逸与借用冻结检查沦为盲区！
+2. **拟回填 `surface/02` 的“模块三平面契约”与编译器打通方案**：
+   - **明确三平面职责**：
+     1. **创作与契约平面（`<mod>.jni`）**：含 `jenny_decl`（公开类型、函数签名、`requires`/`ensures`/`invariant`）与 `jenny_test`，供人类与 AI 读写，严禁写入推导产物；
+     2. **私有实现平面（`<mod>.jn`）**：含函数体实现与模块私有辅助项；
+     3. **编译产物元数据平面（Module Artifact Metadata，编译自动生成）**：随模块构建缓存与发布包产物附带，记录 **4 项编译器派生事实**：
+        - `jni_abi_hash`：`jenny_decl` 规范化 AST 的 SHA-256 指纹；
+        - `FlowSummary`（`core/03 §3.6`）：每函数的 `FlowImpl(f)` 精确边集（`In(p)/Place(p) -> ret/mut d`）、`K1-I0` 通过标记及签名缓存依赖键 `sigKey`；相邻构建对比边集扩大时报 `W0202_FLOW_IMPL_WIDENED`；
+        - `EffectSummary`（`core/04 §5.1`）：每函数推导出的能力标签集、域局部事实集（`AllocGC`/`AllocHandle`/`AccessDomainLocal`）及运行期借用类型集；
+        - `GenericCtorFacts`（`next/00 §1.7.1`）：泛型类型形参出现在引用构造器下时的禁止嵌套约束。
+   - **跨模块调用时的 `FlowImpl` / `FlowContract` 选用与打通**：
+     - 当模块 `A` 调用 `import b.{foo}`（或跨模块方法调用）时：
+       - 若被调模块 `b` 的 `.jn` 实现或编译产物在当前装载闭包 `pkg` 中可用，直接使用 `b` 推导出的精确 **`FlowImpl(foo)`**；
+       - 若被调模块 `b` 仅有 `.jni` 蓝图（如纯接口蓝图或外部未编译声明），回退使用由 `.jni` 签名决定的保守契约 **`FlowContract(foo)`**。
+
+---
+
+#### 子议题 `3B`（`G-21` + `G-25` + `S1.4 M6`）：统一由 `Tapestry.toml` 定义包根与模块索引、裁撤 `pkg.jni`、统一 `mod.jni` 约定
+
+1. **问题暴露**：
+   - **`G-21`**：`surface/02 §4` 笼统写“以 `Tapestry.toml`（或 `pkg.jni`/`mod.jni` 门面）为根”，实现 `isPkgRoot` 将包内子目录门面 `sub/mod.jni` 也当成独立外部包，导致包内子模块无法访问同包 `pkg` 成员（误报 `E0504`）或触发孤儿规则（误报 `E0513`）；
+   - **`S1.4 M6`**：从子目录 `jenny check sub/x.jn` 进入时未向上查找父目录 `Tapestry.toml`，导致包身份随命令行入口路径漂移；
+   - **`G-25`**：对无任何清单/门面的临时单文件（如 `/tmp/a.jn`）检查时，递归扫描了整个 `/tmp` 目录树。
+2. **拟回填 `surface/02 §4` 的统一规则（详见 [`P-13`](../design/specs/proposal/package_and_module_system_proposal.md) §2）**：
+   - **规则 1（`Tapestry.toml` 是包的唯一物理根边界，裁撤 `pkg.jni`）**：
+     - **`Tapestry.toml`** 是定义一个包的**唯一物理边界标志**；从 `dirname(entryFile)` 向上逐级查找最近的含 `Tapestry.toml` 的目录作为 `rootDir`；
+     - 彻底**裁撤 `pkg.jni`**：无论是包的根模块还是包内子模块，其默认蓝图与实现文件名**统一约定为 `mod.jni` + `mod.jn`**；子目录中的 `mod.jni` 永远只是模块文件，绝不会触发“包分裂”；
+     - 若上溯至工作区/文件系统根均无 `Tapestry.toml`，则进入**无清单单文件/脚本模式（Single-File / Script Mode）**：仅装载入口 `.jn`（及同名 `.jni`），**禁止递归扫描目录树**。
+   - **规则 2（`[modules]` 声明式模块索引 + 零样板默认约定）**：
+     - 包包含哪些模块、每个模块对应哪个 `.jni`、模块对包外是否可见（`vis = "pub" | "pkg"`），统一由 `Tapestry.toml` 的 **`[modules]`** 表声明（若省略根模块条目且包根目录存在 `mod.jni`，自动隐式注册根模块 `vis = "pub"`）；
+     - 编译器装载包时**只按 `Tapestry.toml` 的 `[modules]` 索引精确加载模块**，彻底废除盲目的全目录递归扫描。
+
+---
+
+#### 子议题 `3C`（`G-28` ①）：模块级与符号级两级可见性、逻辑模块名与配对文件一致性
+
+1. **问题暴露（规范空白）**：
+   - 现行 `surface/02` 未区分“模块本身对包外是否可见”与“模块内符号的可见性”，也未规定配对的 `mod.jni` 与 `mod.jn` 若声明了不同的 `module` 路径、或签名不一致时如何报错。
+2. **拟回填规则（详见 [`P-13`](../design/specs/proposal/package_and_module_system_proposal.md) §2.2–§2.3）**：
+   1. **两级可见性正交模型**：
+      - **第一级（模块级，在 `Tapestry.toml` `[modules]` 配置）**：`vis = "pub"`（默认，外部包可 `import <pkg>.<mod>`） vs `vis = "pkg"`（包内私有子模块，外部包直接 `import` 报 `E0504_VISIBILITY_VIOLATION`）；
+      - **第二级（符号级，在 `.jni` / `.jn` 声明）**：`pub`（包外可见，前提是所在模块 `vis = "pub"` 或经根模块 `pub import` 重导出）、`pkg`（同包任意模块可见）、无修饰私有（仅本模块 `.jn` 内可见）。
+   2. **`module` 头声明与 `[modules]` 索引键一致**：
+      - 文件顶部的 `module <full_name>` 必须与该模块在 `Tapestry.toml` `[modules]` 中的逻辑全名 `<pkg_name>[.<submod>]` 一致，且配对的 `.jni` 与 `.jn` 必须一致（不一致报 `E0104`）；
+   3. **`.jni` 与 `.jn` 配对签名全等校验（`E0104`）**：`.jni` 中声明的 `pub` / `pkg` 函数、方法、结构体与枚举，在 `.jn` 中实现时，其可见性、类型参数、形参模式（只读/`mut`/`own`）、形参类型与返回类型必须严格一致，不一致统一报 `E0104`。
+
+---
+
+#### 子议题 `3D`（`G-28` ②）：`Tapestry.toml` 清单完整 Schema 与传递依赖（`A → B → C`）能力授予
+
+1. **问题暴露（规范空白）**：
+   - `surface/02 §4` 仅给出了 6 行 TOML 片段，未定义 `Tapestry.toml` 的完整合法表与字段集合；
+   - **传递依赖（Transitive Dependency）授权问题**：若根包 `A` 依赖库包 `B`，而 `B` 依赖底层库 `C`（`C` 触及了 `Net`）：
+     - `B` 在 `B/Tapestry.toml` 中已声明 `[package] allow_effects = ["Net"]` 且 `[dependencies] C = { path = "...", allow_effects = ["Net"] }`；
+     - 那么根包 `A` 在 `A/Tapestry.toml` 中，是否只需要对直接依赖写 `[dependencies] B = { path = "...", allow_effects = ["Net"] }` 并在 `[package] allow_effects = ["Net"]` 中包含 `"Net"`，而**无需**在 `A/Tapestry.toml` 的 `[dependencies]` 中把间接依赖 `C` 再列一遍？
+2. **建议规则（供论证拍板）**：
+   - **1. `Tapestry.toml` 平台无关标准四表结构（构建配置彻底剥离）**：
+     - `[package]`：仅含平台无关的 `name`（`@scope/name` 或本地名）、`version`、`allow_effects`（本包能力上限，缺省 `[]`）；**不含** `targets`、`gc_policy`、`panic` 等编译/构建选项；
+     - `[modules]`：本包模块索引与模块级可见性声明（`<submod> = "dir_or_file"` 或 `{ path = "...", vis = "pub" | "pkg" }`，指向目录时默认解析为 `<dir>/mod.jni` + `<dir>/mod.jn`；省略根模块条目时默认注册根目录 `mod.jni` 为 `vis = "pub"`）；
+     - `[dependencies]`：直接依赖项 `local_alias = { package = "@scope/name", path = "...", version = "...", allow_effects = [...] }`（缺省 `allow_effects = []`）；
+     - `[ffi]`：本包直接绑定的逻辑原生接口与权限声明 `alias = { headers = [...], effects = [...] }`（平台特定的库文件名、搜索路径及 `static`/`dynamic` 链接方式全部交由独立构建机制管理）。
+   - **2. 传递依赖（`A → B → C`）的逐级边核对 + 根包总表核对模型**：
+     - 每个包 `P` 的 `[dependencies]` **只需声明并约束 `P` 的直接依赖 `D`**（即核对 `P` 调用 `D` 的入口边推导集 $\subseteq P.\text{depGrants}[D]$，且 `D` 自身满足 $D.\text{inferred} \subseteq D.\text{packageAllow}$）；
+     - `A` 无需在 `A` 的 `[dependencies]` 中重复列出 `B` 的内部间接依赖 `C`；但因为 `C` 的 `Net` 已传递并入 `B` 的被调函数推导集，`A` 在 `[dependencies] B` 的 `allow_effects` 和根包 `A` 的 `[package] allow_effects` 中仍必须显式包含 `"Net"`。这样既保证了**封装性**（`A` 不必感知 `B` 内部拆了几个子包 `C`），又保证了**权限不泄露**（`B` 只要间接用到了 `Net`，`A` 给 `B` 的授权和 `A` 的总权限表就必须批复 `Net`）。
+
+---
+
+#### 子议题 `3E`（`G-28` ③④）：高阶回调跨包时的能力归属、门面 `pub import` 重导出类型的伴随可见性
+
+1. **问题暴露**：
+   - **问题 ③（高阶回调/泛型跨包调用的能力归属）**：假设纯算法库包 `algo`（`allow_effects = []`）提供了一个高阶函数 `pub fn for_each(xs: []i64, f: fn(i64) -> void)`。主包 `app`（`allow_effects = ["IO"]`）调用 `algo.for_each(xs, fn(x: i64) -> void { io.println(x) })`。
+     - 此时闭包体里的 `IO` 是**调用方 `app` 传入的**，而不是 `algo` 库自身产生的！
+     - 在效果推导中，`algo.for_each` 自身的定义体推导集应为 `∅`（满足 `algo` 的 `allow_effects = []`），而在 `app` 的调用点实例化的组合效果为 `IO`（归属给调用方 `app` 核对），绝不能因为 `app` 传了一个带 `IO` 的回调就报错说纯算法库 `algo` 违反了 `algo` 的 `allow_effects = []`！（注：现行 `effect_inferencer.ts` 第 295 行将 `ClosureExpr` 的效果直接并入构造闭包的外围函数——即 `app` 的函数，天然满足这一归属，需将此规则正式写进 `surface/02` 与 `core/04`！）
+   - **问题 ④（`pub import` 重导出类型时 `impl` 方法与关联函数的伴随可见性）**：
+     - 当包根模块 `mod.jni`（或公开子模块 `mod.jni`）通过 `pub import pkg.sub.{Vec}` 重导出一个结构体/枚举/Trait `Vec` 时，定义在子模块中的固有方法 `impl Vec { pub fn push(...) }` 以及该包对 `Vec` 实现的公开 Trait 方法，**自动随类型 `Vec` 对导入方可见**，无需也不应该在 `pub import` 花括号里逐个列举方法名。
+2. **建议规则**：将上述两条规则（回调闭包效果归属构造点所在包、门面 `pub import` 类型自动伴随导出其 `pub` 方法与 `Trait` 实现）明文写入 [`surface/02 §4`](../design/specs/surface/02_modules_and_blueprint.md)。
+
+---
+
+#### 子议题 `3F`（`G-28` ⑤）：包发布 / 入公共库的产物形态与四步验真闭环
+
+1. **问题暴露**：
+   - `core/04 §5.1` 與 `surface/02 §4` 多次提到“模块发布时执行安全性校验”，但从未集中列出**一个包发布或进入公共库（Package Registry）时包含哪些文件、执行哪几步验证**。
+2. **拟回填 `surface/02` 的包发布与入库四步验真标准**：
+   - **发布的白盒包结构**：包含 `Tapestry.toml`、全部模块的 `.jni` 蓝图与 `.jn` 源码、以及编译器生成的模块派生元数据摘要（`FlowSummary` + `EffectSummary` + `jni_abi_hash`）；
+   - **入库四步验真闭环**：
+     1. **配对与静态检查全绿**：全包运行 `jenny check` 零错误，所有 `.jni` 与 `.jn` 满足 `E0104` 配对一致性且 $\text{FlowImpl}(f) \subseteq \text{FlowContract}(\text{sig})$；
+     2. **派生元数据重推一致性校验**：从 `.jn` 源码重新推导 `FlowSummary` 与 `EffectSummary`，必须与包产物携带的元数据摘要以及 `[package] allow_effects` 100% 一致；
+     3. **蓝图 `jenny_test` 验收通过**：运行全包 `.jni` 中的 `jenny_test` 验收测试全部通过；
+     4. **`[ffi]` 原生依赖权限审计（仅针对含 `import c` / `[ffi]` 的包）**：由 AI 审计模型粗审 + 大模型/人工复审其绑定的 C 库与系统 API，核准 `[ffi]` 中的 `link` 模式与 `effects` 权限标签。
 
 ---
 
@@ -189,9 +270,9 @@
 
 - **问题暴露**：
   `S1.3` 第二轮 `jrt` 验收发现：
-  1. **B3**：规范 [`next/01 §1.5`](../design/specs/next/01_traits_and_generics.md) 与 [`core/03 §3.1`](../design/specs/core/03_view_calculus.md) 阐述了栈 `dyn Trait` 是借用视图（`IsView(dyn Trait) = true`），但未穷尽列出触发“具体值 `T` → 栈 `dyn Trait` 擦除”并产生视图来源令牌（`Origin`）与 `E0512` 检查的全部语法位置。首轮实现只覆盖了 `val`/`var` 绑定、赋值、`return` 与函数调用实参，漏掉了**结构体字段初始化式（`Pair { d: b }`）、枚举变体载荷、元组/数组字面量元素**；
+  1. **B3**：规范 [`next/01 §1.5`](../design/specs/next/01_traits_and_generics.md) 与 [`core/03 §3.1`](../design/specs/core/03_views_and_origin.md) 阐述了栈 `dyn Trait` 是借用视图（`IsView(dyn Trait) = true`），但未穷尽列出触发“具体值 `T` → 栈 `dyn Trait` 擦除”并产生视图来源令牌（`Origin`）与 `E0512` 检查的全部语法位置。首轮实现只覆盖了 `val`/`var` 绑定、赋值、`return` 与函数调用实参，漏掉了**结构体字段初始化式（`Pair { d: b }`）、枚举变体载荷、元组/数组字面量元素**；
   2. **M5**：`mut dyn Trait` 作为可变擦除借用视图，在存活期间不仅应阻止原宿主的写入与再借出 `mut`（`E0202`），还必须同 `core/02 §4.7` 的可变借用绑定一致，**双向阻止对原宿主位置的直接读取**（报 `E0106_MUT_BORROW_CONFLICT`），且禁止从已处于 `Borrowed` / `FrozenByView` 的位置擦除构造 `mut dyn Trait`（报 `E0202`）。
-- **建议**：将上述 **6 类擦除入口位置清单** 与 **`mut dyn Trait` 独占借用双向封锁规则（`E0106` + `E0202`）** 明文回填至 [`next/01 §1.5`](../design/specs/next/01_traits_and_generics.md) 与 [`core/03 §3.1`](../design/specs/core/03_view_calculus.md)。
+- **建议**：将上述 **6 类擦除入口位置清单** 与 **`mut dyn Trait` 独占借用双向封锁规则（`E0106` + `E0202`）** 明文回填至 [`next/01 §1.5`](../design/specs/next/01_traits_and_generics.md) 与 [`core/03 §3.1`](../design/specs/core/03_views_and_origin.md)。
 
 ---
 
@@ -241,7 +322,7 @@
 | :---: | :--- | :--- | :--- |
 | **`T-1`** (`G-23`) | `core/04 §5.3` `BoundsProver` 失效规则与循环单调引理 | **采纳 §3.1 规则 A + B + C**（围栏内序列冻结 + 五类封闭 Kill 规则 + `i += C (C > 0)` 保下界及 `i64` 溢出故障不回绕引理） | 仅保留最严格无循环写规则（任何循环内对 `i` 的赋值一律全杀上下界，要求循环体内部重写 `guard i >= 0`） |
 | **`T-2`** (`G-14`/`G-20`/`G-26`) | 跨包效果传播、依赖库单独检查与原生 C 库/标准库效果源 | **采纳 §3.2 方案 A + `[ffi]` 声明与入库审计**：① 所有包均可写 `[package] allow_effects` 声明本包能力上限；② 链接 C 库/系统 API 的包在 `Tapestry.toml` `[ffi]` 中声明原生库及权限标签（入公共库时由 AI + 人工审计核准，编译器不做复杂符号扫描，直接按 `[ffi]` 声明注入权限标签且不被 `mask [Unsafe]` 抹除）；③ 调用方经 `[dependencies]` 与根包 `[package]` 双重门禁核对；④ `E0514` 退役或改义；⑤ `core/04 §5.2` 补标准库模块能力映射表 | **方案 B**：维持 `[package]` 仅限根包（保留 `E0514`），无 `[package]` 的包单独检查时豁免根包上限核对 |
-| **`T-3`** (`G-21`/`G-25`/`M6`) | 包根向上查找、无标志单文件退化与 `mod.jni` 定位 | **采纳 §3.3 规则 1 + 2**：`Tapestry.toml`/`pkg.jni` 为包根标志，外层有包根时内层 `mod.jni` 仅为子模块门面；入口向上查找最近包根；找不到任何标志时按**单文件 + 显式 `import` 闭包**装载，不做目录树递归扫描 | 找不到标志时仍递归扫描入口所在目录树 |
+| **`T-3`** (`G-21`/`G-25`/`G-27`/`G-28`/`M6`) | 包与模块系统规范（`surface/02`）系统性补全（`3A`～`3F` 及提案 [`P-13`](../design/specs/proposal/package_and_module_system_proposal.md)） | **采纳 §3.3 全部六项子方案（`3A`–`3F`）与 `P-13`**：<br>• `3A`：明确模块三平面契约（`.jni` + `.jn` + 编译产物元数据含 `FlowImpl`/`EffectSummary`/`W0202`）并在编译器打通跨模块 `FlowImpl`/`FlowContract`<br>• `3B`：`Tapestry.toml` 为包的唯一物理根标志（裁撤 `pkg.jni`），统一 `mod.jni` + `mod.jn` 约定，由 `[modules]` 声明式索引模块与 `vis = "pub" \| "pkg"` 模块级可见性；无标志时单文件显式导入退化<br>• `3C`：同包 `module` 名唯一、配对 `.jni`/`.jn` 签名与模块名全等校验（`E0104`）<br>• `3D`：`Tapestry.toml` 保持 100% 平台无关与构建无关（四表结构：`[package]`/`[modules]`/`[dependencies]`/`[ffi]`），目标文件构建（复用 CMake 工具链）彻底剥离；`@scope/name` + `[dependencies]` 本地别名 + `pkg_id` 消解包名冲突<br>• `3E`：高阶回调能力归属构造点所在包；门面 `pub import` 类型自动伴随导出其 `pub` 方法与 `Trait` 实现<br>• `3F`：包发布/入库四步验真闭环与 `Tapestry.lock` | 仅修补 `3B`（包根向上查找与无清单退化），其余 `3A`/`3C`–`3F` 延后 |
 | **`T-4`** (`G-24`/`B3`/`M5`) | 已知具体类型未知方法处置 + `dyn` 擦除位回填 | **采纳 §3.4 方案 A（子选项 A1）+ 4B**：补齐 `surface/03` 容器修改方法签名，且在冻结态变量上调用未解析方法保守按 `mut self` 报 `E0202`；回填 `dyn` 6 类擦除位与 `mut dyn` 双向封锁规则 | 子选项 A2：对已知具体类型调用未知方法一律报新静态错误码 |
 | **`T-5`** (`G-13`/`G-16`/二元定型) | `arena` 字符串构造语法冲突 + 关联类型正文 + 二元运算期望类型传播 | **采纳 §3.5 方案 A（`a.alloc_str(raw)`）+ 5B + 5C**：`BumpArena` 提供 `alloc_str` 方法、保持 `E0315` `str` 不可构造零特例；回填 `next/01 §1.2` 关联类型投影正文；`core/01 §1.1` 同质二元算术/位运算向下传播期望类型 | **方案 B（5A）**：在 `core/01 §1.2` 为 `new arena(a) str { expr }` 开语法与类型检查特例 |
 
@@ -250,7 +331,7 @@
 ## 6. `S1.4b` 门禁切片准出标准
 
 1. **拍板确认**：用户对 §5 汇总表 `T-1`～`T-5` 给出明确裁定，裁定原文贴入 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §8.7；
-2. **规范同批回填**：受影响的规范卷（[`core/01`](../design/specs/core/01_types.md)、[`core/03`](../design/specs/core/03_view_calculus.md)、[`core/04`](../design/specs/core/04_errors_and_effects.md)、[`surface/02`](../design/specs/surface/02_modules_and_blueprint.md)、[`surface/03`](../design/specs/surface/03_stdlib_surface.md)、[`next/01`](../design/specs/next/01_traits_and_generics.md)、[`next/04`](../design/specs/next/04_arena.md)、[`next/08`](../design/specs/next/08_diagnostics_registry.md)）同批修订完毕，`diag-sync` / `diag-check` / `grammar-check` / `attr-check` 全绿；
-3. **台账清零**：[`spec_gap_ledger.md`](./spec_gap_ledger.md) 中阶段 1 相关的全部“暂行 / 待裁定”项（`G-13`、`G-14`、`G-16`、`G-20`、`G-21`、`G-22`、`G-23`、`G-24`、`G-25`、`G-26`）全部转为 **已回填**；
+2. **规范同批回填**：受影响的规范卷（[`core/01`](../design/specs/core/01_types.md)、[`core/03`](../design/specs/core/03_views_and_origin.md)、[`core/04`](../design/specs/core/04_errors_and_effects.md)、[`surface/02`](../design/specs/surface/02_modules_and_blueprint.md)、[`surface/03`](../design/specs/surface/03_stdlib_surface.md)、[`next/01`](../design/specs/next/01_traits_and_generics.md)、[`next/04`](../design/specs/next/04_arena.md)、[`next/08`](../design/specs/next/08_diagnostics_registry.md)）同批修订完毕，`diag-sync` / `diag-check` / `grammar-check` / `attr-check` 全绿；
+3. **台账清零**：[`spec_gap_ledger.md`](./spec_gap_ledger.md) 中阶段 1 相关的全部“暂行 / 待裁定”项（`G-13`、`G-14`、`G-16`、`G-20`～`G-28`）全部转为 **已回填**；
 4. **编译器与回测对齐**：编译器实现与修订后规范严格一致，新增正反例登记入 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md)，`regress.ts`、`spec_corpus.ts`、`k0_axiom_examples.ts`、`ref_exec.ts`、`fuzz.ts` 全部通过（健全性缺陷 0/0）；
 5. **解锁后续计划**：满足以上 1–4 条后，方可启动 `S1.5`（阶段 1 独立复验与 `next/01` 升格）及阶段 2（M5 同步存储域）。

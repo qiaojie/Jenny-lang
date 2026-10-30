@@ -113,31 +113,33 @@
    * `@extern("C") fn` 的返回类型**严禁使用错误通道 `T ! E`**（静态报 `E0604_ERROR_CHANNEL_IN_EXTERN_C`），必须返回 C 错误码（如 `i32`）或可空指针；
    * 若在 `@extern("C") fn` 执行体内触发了未捕获的可恢复级故障（如数组越界 `INDEX_OUT_OF_BOUNDS` 或整数溢出 `INTEGER_OVERFLOW`），由于 C 调用栈不支持 Jenny 的隔离单元拆栈协议，运行时防火墙在 `@extern("C")` 边界**无条件将其升级为致命级 `abort`（`FFI_BOUNDARY_FAULT`）**，严禁跨越 C 栈帧展开。
 
-### 5.3 外部 C 库的静态链接 vs 动态链接与 `Tapestry.toml` `[ffi]` 权限声明协议（L1）
+### 5.3 原生 C 库平台无关权限声明（`Tapestry.toml` `[ffi]`）、入库审计与构建期静态/动态链接解耦（L1）
 
-现行规范仅写了 `import c "..." as alias`，未明确字符串字面量的含义、静态链接与动态链接的区分，以及 C 库实际权限如何纳入 Effect 推导。为此统一规定如下：
+现行规范仅写了 `import c "..." as alias`，未明确字符串字面量的含义、静态链接与动态链接的区分，以及 C 库实际权限如何纳入 Effect 推导。为同时保证**包定义的 100% 平台无关性**与**权限审计可追溯性**，统一规定如下：
 
-1. **源码 `import c` 与清单 `[ffi]` 的职责分离**：
-   * 在 `.jni` / `.jn` 源码中，`import c "<header_name>" as <alias>`（如 `import c "zlib.h" as zlib`）仅声明**C 头文件接口与模块别名**，不在源码字符串中硬编码平台相关的 `.so` / `.dll` / `.a` 文件后缀；
-   * 在包清单 `Tapestry.toml` 的 **`[ffi]` 表**中，统一声明该别名对应的原生库名称、**链接方式（`static` vs `dynamic`）**以及**经审计确认的实际权限标签（`effects`）**：
+1. **源码 `import c` 与清单 `[ffi]` 的职责分离（`Tapestry.toml` 保持平台无关）**：
+   * 在 `.jni` / `.jn` 源码中，`import c "<header_name>" as <alias>`（如 `import c "zlib.h" as zlib`）仅声明**C 头文件接口与模块别名**；
+   * 在包清单 `Tapestry.toml` 的 **`[ffi]` 表**中，**仅声明平台无关的逻辑头文件路径与经审计确认的实际权限标签（`effects`）**，不在 `Tapestry.toml` 中写死操作系统相关的物理库名（如 `libz.a` vs `zlibstatic.lib`）或构建期链接参数：
      ```toml
      [package]
-     name = "compression_pkg"
+     name = "@acme/compression_pkg"
+     version = "0.1.0"
      allow_effects = ["Net"]
 
      [ffi]
-     # 1. 静态链接（默认推荐）：将 libz.a / zlibstatic.lib 编译期静态织入产物，防运行期动态库劫持
-     zlib = { lib = "z", link = "static", headers = ["zlib.h"], effects = [] }
+     # 1. 纯内存压缩库：经入库审计确认无外部 OS 权限 (effects = [])
+     zlib = { headers = ["zlib.h"], effects = [] }
 
-     # 2. 动态链接：仅用于 OS 系统 API 或大型共享库（如 libc / libcurl.so / ws2_32.dll）
-     curl = { lib = "curl", link = "dynamic", headers = ["curl/curl.h"], effects = ["Net"] }
+     # 2. 网络库：经入库审计确认触及 Net 权限
+     curl = { headers = ["curl/curl.h"], effects = ["Net"] }
      ```
-2. **静态链接（`link = "static"`）vs 动态链接（`link = "dynamic"`）的工程与安全准则**：
-   * **默认优先静态链接（`link = "static"`，缺省值）**：第三方 C 算法库（如 `zlib`、`sqlite3`、`zstd`）默认采用静态链接（归档进最终二进制或静态库产物）。好处是：**二进制自包含、零运行期缺库故障，且在进入公共包仓库接受 AI/人工权限审计后，其机器码不可在运行期被外部同名 `.so`/`.dll` 替换劫持**；
-   * **受控动态链接（`link = "dynamic"`）**：适用于操作系统宿主 API（`libc`、`libm`、`pthread`、`kernel32.dll`、`libSystem.B.dylib`）或受许可证/体积限制必须动态加载的系统共享库；
-   * **严禁未声明的运行期 `dlopen` / `LoadLibrary` 逃逸**：若包内调用动态加载器 API，必须在 `[ffi]` 的 `effects` 中显式标注全部可能触及的最高权限（通常须含 `Unsafe` + `FileSystem` / `Process`）。
+2. **静态链接 vs 动态链接由独立构建机制承载**：
+   * 具体在目标平台（Linux / macOS / Windows）上链接哪个物理库文件、采用静态链接还是动态链接，属于**平台相关的构建职责**，从 `Tapestry.toml` 剥离，交由独立的构建机制处理：
+     * **默认优先静态链接（推荐用于第三方 C 算法库）**：如 `zlib`、`sqlite3`、`zstd`，在构建目标二进制时优先采用静态链接。好处是：**二进制自包含、零运行期缺库故障，且在进入公共包仓库接受 AI/人工权限审计后，其机器码不可在运行期被外部同名 `.so`/`.dll` 替换劫持**；
+     * **受控动态链接（用于 OS 系统 API 与大型共享库）**：适用于操作系统宿主 API（`libc`、`libm`、`pthread`、`kernel32.dll`、`libSystem.B.dylib`）或受许可证/体积限制必须动态加载的系统共享库；
+     * **严禁未声明的运行期 `dlopen` / `LoadLibrary` 逃逸**：若包内调用动态加载器 API，必须在 `[ffi]` 的 `effects` 中显式标注全部可能触及的最高权限（通常须含 `Unsafe` + `FileSystem` / `Process`）。
 3. **FFI 权限入库审计与编译期确定性注入**：
-   * 编译器**不对 C 库做复杂的启发式符号扫描**；当包进入公共库（Package Registry）或执行 Code Review 时，由 AI + 人工根据 `[ffi]` 列表审计其链接的原生库与系统 API，核准 `effects` 字段；
+   * 编译器**不对 C 库做复杂的启发式符号扫描**；当包进入公共库（Package Registry）或执行 Code Review 时，由 AI + 人工根据 `[ffi]` 列表审计其绑定的原生库与系统 API，核准 `effects` 字段；
    * 编译期 `effect_inferencer` 直接将 `[ffi].<alias>.effects` 注入调用该别名的 Jenny 函数推导集，且**该语义能力标签不受 `mask [Unsafe]` 消解影响**。
 
 ---
@@ -172,18 +174,18 @@ pub fn parse_header(buf: raw u8, len: usize, out_hdr: raw(mut) PacketHeader) -> 
 3. **边界故障防火墙自动织入（FFI Fault Firewall）**：编译器在每个 `@export_c` 函数的外层自动包裹一层零成本故障拦截边界——若函数内部（或其调用的深层 Jenny 函数）触发了可恢复故障（如越界、除零、断言失败），在退回 C 调用栈之前立即按配置执行当前隔离域清理并 `abort`（或写入线程局部错误码），**绝不允许跨越外部 C 栈帧执行栈展开**；
 4. **符号唯一性（`E0605_DUPLICATE_EXPORT_C_SYMBOL`）**：同一构建产物内所有 `@export_c` 导出的 C 符号名必须全局唯一，且不得与 `libjenny_rt` 的 `__jn_*` 保留前缀冲突。
 
-### 6.2 产物类型（`Tapestry.toml`）与 C 头文件自动生成
+### 6.2 构建目标产物形态（与 `Tapestry.toml` 解耦）及 C99 源码 / `.h` 头文件自动生成
 
-在 `Tapestry.toml` 的 `[package]` 中，通过 `targets`（或 `artifact`）指定包的编译产物形态：
+包的 `Tapestry.toml` 保持平台无关，不绑定具体的编译产物形态；由**构建命令（`jenny build --emit <kind>`）或独立的工程构建配置**指定输出的产物类型：
 
-| 产物形态 | 输出文件（Linux / macOS / Windows） | 适用场景 |
+| 构建产物形态 (`--emit`) | 输出文件（跨平台 / Linux / macOS / Windows） | 适用场景 |
 | :--- | :--- | :--- |
-| `"bin"`（默认可执行包） | `<name>` / `<name>.exe` | 独立运行的 Jenny 应用程序 |
-| `"rlib"`（默认库包） | `<name>.jnpkg`（含编译产物与推导元数据） | 供其他 Jenny 包通过 `import` 依赖 |
-| `"staticlib"`（C 静态库） | `lib<name>.a` + `<name>.h` / `<name>.lib` + `<name>.h` | 静态链接嵌入 C/C++/Rust/iOS 宿主工程 |
-| `"cdylib"`（C 动态共享库） | `lib<name>.so` / `.dylib` / `<name>.dll` + `<name>.h` | 动态加载供 Python (`ctypes`/`cffi`)、Node FFI、C#、Android JNI 调用 |
+| **`"c"`（可移植 C99 源码 + `CMakeLists.txt`，一等公民）** | `<name>.c` + `<name>.h` + 裁剪后的 `jenny_rt` + `CMakeLists.txt` | **复用 CMake 工具链（第一阶段最优解）**：直接交由 CMake 完成跨平台编译链接，或通过 `add_subdirectory` 嵌入现有 C/C++/移动端工程，不重复造跨平台构建轮子 |
+| **`"bin"`（可执行文件）** | `<name>` / `<name>.exe` | 含 `pub fn main()` 的独立 Jenny 应用程序（底层可调用 CMake 驱动产出） |
+| **`"staticlib"`（C 静态库）** | `lib<name>.a` + `<name>.h` / `<name>.lib` + `<name>.h` | 静态链接嵌入 C/C++/Rust/iOS 宿主工程 |
+| **`"cdylib"`（C 动态共享库）** | `lib<name>.so` / `.dylib` / `<name>.dll` + `<name>.h` | 动态加载供 Python (`ctypes`/`cffi`)、Node FFI、C#、Android JNI 调用 |
 
-* **零手写 `.h` 头文件自动生成**：当构建 `"staticlib"` 或 `"cdylib"` 时，编译器根据 `.jni` 蓝图中的 `@repr(C)` 类型与 `@export_c` 函数签名，**自动生成标准 C99/C11 兼容的 `<name>.h` 头文件**（含 `extern "C"` 保护宏与 `stdint.h` / `stddef.h` / `stdbool.h` 定宽类型映射）。
+* **零手写 `.h` 头文件与跨平台符号可见性宏自动生成**：当构建 `"c"`、`"staticlib"` 或 `"cdylib"` 时，编译器根据 `.jni` 蓝图中的 `@repr(C)` 类型与 `@export_c` 函数签名，**自动生成标准 C99/C11 兼容的 `<name>.h` 头文件**（含 `extern "C"` 保护宏、`stdint.h`/`stddef.h`/`stdbool.h` 定宽类型映射、以及自动适配 Windows `__declspec(dllexport)` 与 Unix `visibility("default")` 的 `JENNY_EXPORT` 宏）。
 
 ### 6.3 外部 C 宿主调用 Jenny 库时的运行时生命周期（`libjenny_rt` 嵌入协议）
 
@@ -193,6 +195,16 @@ pub fn parse_header(buf: raw u8, len: usize, out_hdr: raw(mut) PacketHeader) -> 
 2. **使用托管域 / 句柄 / 纤程的导出函数（显式生命周期 API + 惰性 TLS 兜底）**：
    * 生成的 `<name>.h` 自动导出标准运行时管理函数：`void jenny_rt_init(void)`、`void jenny_rt_thread_enter(void)`、`void jenny_rt_thread_exit(void)`（触发当前线程域结束七步清理协议，释放该线程的 `ArenaTable` / `HandleTable` / `JnGcHeapDomain`）、`void jenny_rt_shutdown(void)`；
    * 若外部 C 线程未显式调用 `jenny_rt_thread_enter()` 就直接调用了涉及 `gc` / `handle` 的 `@export_c` 函数，运行时通过 OS 原生 TLS 析构钩子（POSIX `pthread_key_create` 析构器 / Windows `FlsAlloc` 回调）在首次访问时惰性初始化线程局部域，并在该 C 线程退出时自动执行域结束七步清理。
+
+### 6.4 远期演进方向：原生 Jenny 动态链接库（`jndylib`）与《标准 Jenny ABI》
+
+* **第一阶段（当前至阶段 4）**：聚焦于 **`--emit c`（C99 + `CMakeLists.txt`）+ `cdylib`（标准 C ABI）**，严格遵守 `E0601` 边界禁令（动态库边界只传 `FfiSafe` 值类型，不跨界泄漏内部句柄与 `type_id`），最快速度实现跨平台工程落地。
+* **远期阶段（原生 `jndylib` 插件体系）**：当后期需要支持 Jenny 主程序动态加载另一个独立编译的 Jenny 动态库（跨 `.so`/`.dll` 直接传递 `String`、`Vec<T>`、`T ! E`、`dyn Trait` 甚至 `handle T` / `gc T`）时，将在 C99 值返回模型之上正式制定冻结的 **《标准 Jenny ABI（Standard Jenny ABI）》**，锁定以下 5 项核心契约：
+  1. **确定性结构体/枚举布局算法**：固定未标 `@repr(C)` 的普通 `struct` / `enum` 字段对齐重排算法，保证不同版本编译器算出完全一致的字段偏移；
+  2. **`T ! E` 错误通道值返回布局**：统一按标准 C 联合体结构 `{ uint8_t is_err; union { T ok; E err; } }` 遵循宿主平台寄存器/栈槽返回规则（无异常栈展开）；
+  3. **标准符号修饰规则（Standard Name Mangling）**：基于 `@scope/pkg_name`、主版本号、模块与函数名生成确定性导出符号；
+  4. **去中心化的 64 位哈希 `type_id`**：将跨库 `type_id` 定义为 `"@scope/pkg@major::module::TypeName"` 的确定性 64 位哈希（消除单二进制自增 `type_id` 在独立编译动态库间的碰撞）；
+  5. **全进程强制动态共享单一 `libjenny_rt.so` / `jenny_rt.dll`**：所有 `jndylib` 与主程序必须动态链接同一份运行时动态库，共享全局唯一的堆分配器与线程局部 `HandleTable` / `ArenaTable` / `JnGcHeapDomain`，从根源上消除跨 DLL 释放内存崩溃与句柄表分裂问题。
 
 ---
 
