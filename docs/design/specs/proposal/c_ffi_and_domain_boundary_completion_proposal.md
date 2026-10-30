@@ -113,14 +113,105 @@
    * `@extern("C") fn` 的返回类型**严禁使用错误通道 `T ! E`**（静态报 `E0604_ERROR_CHANNEL_IN_EXTERN_C`），必须返回 C 错误码（如 `i32`）或可空指针；
    * 若在 `@extern("C") fn` 执行体内触发了未捕获的可恢复级故障（如数组越界 `INDEX_OUT_OF_BOUNDS` 或整数溢出 `INTEGER_OVERFLOW`），由于 C 调用栈不支持 Jenny 的隔离单元拆栈协议，运行时防火墙在 `@extern("C")` 边界**无条件将其升级为致命级 `abort`（`FFI_BOUNDARY_FAULT`）**，严禁跨越 C 栈帧展开。
 
+### 5.3 外部 C 库的静态链接 vs 动态链接与 `Tapestry.toml` `[ffi]` 权限声明协议（L1）
+
+现行规范仅写了 `import c "..." as alias`，未明确字符串字面量的含义、静态链接与动态链接的区分，以及 C 库实际权限如何纳入 Effect 推导。为此统一规定如下：
+
+1. **源码 `import c` 与清单 `[ffi]` 的职责分离**：
+   * 在 `.jni` / `.jn` 源码中，`import c "<header_name>" as <alias>`（如 `import c "zlib.h" as zlib`）仅声明**C 头文件接口与模块别名**，不在源码字符串中硬编码平台相关的 `.so` / `.dll` / `.a` 文件后缀；
+   * 在包清单 `Tapestry.toml` 的 **`[ffi]` 表**中，统一声明该别名对应的原生库名称、**链接方式（`static` vs `dynamic`）**以及**经审计确认的实际权限标签（`effects`）**：
+     ```toml
+     [package]
+     name = "compression_pkg"
+     allow_effects = ["Net"]
+
+     [ffi]
+     # 1. 静态链接（默认推荐）：将 libz.a / zlibstatic.lib 编译期静态织入产物，防运行期动态库劫持
+     zlib = { lib = "z", link = "static", headers = ["zlib.h"], effects = [] }
+
+     # 2. 动态链接：仅用于 OS 系统 API 或大型共享库（如 libc / libcurl.so / ws2_32.dll）
+     curl = { lib = "curl", link = "dynamic", headers = ["curl/curl.h"], effects = ["Net"] }
+     ```
+2. **静态链接（`link = "static"`）vs 动态链接（`link = "dynamic"`）的工程与安全准则**：
+   * **默认优先静态链接（`link = "static"`，缺省值）**：第三方 C 算法库（如 `zlib`、`sqlite3`、`zstd`）默认采用静态链接（归档进最终二进制或静态库产物）。好处是：**二进制自包含、零运行期缺库故障，且在进入公共包仓库接受 AI/人工权限审计后，其机器码不可在运行期被外部同名 `.so`/`.dll` 替换劫持**；
+   * **受控动态链接（`link = "dynamic"`）**：适用于操作系统宿主 API（`libc`、`libm`、`pthread`、`kernel32.dll`、`libSystem.B.dylib`）或受许可证/体积限制必须动态加载的系统共享库；
+   * **严禁未声明的运行期 `dlopen` / `LoadLibrary` 逃逸**：若包内调用动态加载器 API，必须在 `[ffi]` 的 `effects` 中显式标注全部可能触及的最高权限（通常须含 `Unsafe` + `FileSystem` / `Process`）。
+3. **FFI 权限入库审计与编译期确定性注入**：
+   * 编译器**不对 C 库做复杂的启发式符号扫描**；当包进入公共库（Package Registry）或执行 Code Review 时，由 AI + 人工根据 `[ffi]` 列表审计其链接的原生库与系统 API，核准 `effects` 字段；
+   * 编译期 `effect_inferencer` 直接将 `[ffi].<alias>.effects` 注入调用该别名的 Jenny 函数推导集，且**该语义能力标签不受 `mask [Unsafe]` 消解影响**。
+
 ---
 
-## 6. 新增诊断码登记预览（[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)）
+## 6. 反向互操作：Jenny 导出 C ABI（`@export_c`、`staticlib` / `cdylib` 与 `.h` 自动生成）
+
+为了让 Jenny 编写的高可靠核心模块能够无缝嵌入现有 C / C++ / Rust / Python / Go / 移动端宿主工程，Jenny **完整支持向外部导出标准 C ABI**。
+
+### 6.1 `@export_c` 属性与导出函数规则（L0 / L1）
+
+在 `.jni`（及配对 `.jn`）的 `pub fn` 上标注 **`@export_c`**（或指定导出符号名 `@export_c("custom_c_name")`）：
+
+```jenny
+@repr(C)
+pub struct PacketHeader {
+    magic: u32,
+    payload_len: u32,
+}
+
+// 导出为 C 符号 `jn_parse_header`，使用宿主平台标准 C 调用约定
+@export_c("jn_parse_header")
+pub fn parse_header(buf: raw u8, len: usize, out_hdr: raw(mut) PacketHeader) -> i32 {
+    guard buf != null && out_hdr != null else { return -1 }
+    // ...
+    return 0
+}
+```
+
+**编译期硬性门禁（L0 安全公理）**：
+1. **签名类型准入（`E0601`）**：`@export_c` 函数的所有参数类型与返回值类型必须满足 §5.1 的 **`FfiSafe(T)`** 谓词。**严禁导出 `String`、`str`、`[]T`、`heap T`、`gc T`、`handle T`、`arena T`、`dyn Trait`**（保证了 `MEMORY.md` 锁定的铁律：动态库边界绝不泄露内部 `HandleTable`、`ArenaTable` 或编译期 `type_id`！）；
+2. **错误通道禁令（`E0604`）**：`@export_c` 函数签名严禁携带 `T ! E` 错误通道（外部 C 调用方不理解 Jenny 的 16B 错误通道 ABI），必须通过返回整数状态码、布尔值或 `@repr(C)` 状态结构体向 C 报告错误；
+3. **边界故障防火墙自动织入（FFI Fault Firewall）**：编译器在每个 `@export_c` 函数的外层自动包裹一层零成本故障拦截边界——若函数内部（或其调用的深层 Jenny 函数）触发了可恢复故障（如越界、除零、断言失败），在退回 C 调用栈之前立即按配置执行当前隔离域清理并 `abort`（或写入线程局部错误码），**绝不允许跨越外部 C 栈帧执行栈展开**；
+4. **符号唯一性（`E0605_DUPLICATE_EXPORT_C_SYMBOL`）**：同一构建产物内所有 `@export_c` 导出的 C 符号名必须全局唯一，且不得与 `libjenny_rt` 的 `__jn_*` 保留前缀冲突。
+
+### 6.2 产物类型（`Tapestry.toml`）与 C 头文件自动生成
+
+在 `Tapestry.toml` 的 `[package]` 中，通过 `targets`（或 `artifact`）指定包的编译产物形态：
+
+| 产物形态 | 输出文件（Linux / macOS / Windows） | 适用场景 |
+| :--- | :--- | :--- |
+| `"bin"`（默认可执行包） | `<name>` / `<name>.exe` | 独立运行的 Jenny 应用程序 |
+| `"rlib"`（默认库包） | `<name>.jnpkg`（含编译产物与推导元数据） | 供其他 Jenny 包通过 `import` 依赖 |
+| `"staticlib"`（C 静态库） | `lib<name>.a` + `<name>.h` / `<name>.lib` + `<name>.h` | 静态链接嵌入 C/C++/Rust/iOS 宿主工程 |
+| `"cdylib"`（C 动态共享库） | `lib<name>.so` / `.dylib` / `<name>.dll` + `<name>.h` | 动态加载供 Python (`ctypes`/`cffi`)、Node FFI、C#、Android JNI 调用 |
+
+* **零手写 `.h` 头文件自动生成**：当构建 `"staticlib"` 或 `"cdylib"` 时，编译器根据 `.jni` 蓝图中的 `@repr(C)` 类型与 `@export_c` 函数签名，**自动生成标准 C99/C11 兼容的 `<name>.h` 头文件**（含 `extern "C"` 保护宏与 `stdint.h` / `stddef.h` / `stdbool.h` 定宽类型映射）。
+
+### 6.3 外部 C 宿主调用 Jenny 库时的运行时生命周期（`libjenny_rt` 嵌入协议）
+
+当 C 程序作为 `main()` 宿主调用 Jenny 导出的 `staticlib` / `cdylib` 时，`libjenny_rt` 按以下两级模型运作：
+1. **纯计算 / 栈与原生堆函数（零运行时初始化）**：
+   * 若导出的 `@export_c` 函数内部仅使用栈、标量、`@repr(C)` 结构体或 `heap T`（推导集不含 `AllocGC`、`AllocHandle`、`AccessDomainLocal` 及并发纤程），则**无需任何运行时初始化即可被任意 C 线程直接并发调用**，与手写 C 函数完全等价；
+2. **使用托管域 / 句柄 / 纤程的导出函数（显式生命周期 API + 惰性 TLS 兜底）**：
+   * 生成的 `<name>.h` 自动导出标准运行时管理函数：`void jenny_rt_init(void)`、`void jenny_rt_thread_enter(void)`、`void jenny_rt_thread_exit(void)`（触发当前线程域结束七步清理协议，释放该线程的 `ArenaTable` / `HandleTable` / `JnGcHeapDomain`）、`void jenny_rt_shutdown(void)`；
+   * 若外部 C 线程未显式调用 `jenny_rt_thread_enter()` 就直接调用了涉及 `gc` / `handle` 的 `@export_c` 函数，运行时通过 OS 原生 TLS 析构钩子（POSIX `pthread_key_create` 析构器 / Windows `FlsAlloc` 回调）在首次访问时惰性初始化线程局部域，并在该 C 线程退出时自动执行域结束七步清理。
+
+---
+
+## 7. 新增诊断码与属性登记预览（[`next/08`](../next/08_diagnostics_registry.md) & [`next/09`](../next/09_attributes_registry.md)）
+
+### 7.1 诊断码（`next/08`）
 
 | 诊断码 | 名称 | 触发条件 |
 | :--- | :--- | :--- |
-| `E0601` | `E0601_NOT_FFI_SAFE` | 在 `import c` 签名或 `@repr(C)` 类型成员中使用了非 `FfiSafe` 的 Jenny 类型（如 `String`, `[]T`, `gc T` 等） |
+| `E0601` | `E0601_NOT_FFI_SAFE` | 在 `import c` 签名、`@export_c` 签名或 `@repr(C)` 类型成员中使用了非 `FfiSafe` 的 Jenny 类型（如 `String`, `[]T`, `gc T`, `handle T` 等） |
 | `E0602` | `E0602_EMPTY_REPR_C_STRUCT` | `@repr(C)` 结构体没有任何字段（C99 未定义空结构体布局） |
 | `E0603` | `E0603_CLOSURE_CAPTURES_IN_EXTERN_C` | 将带有环境捕获的闭包转换为 `@extern("C") fn` 函数指针 |
-| `E0604` | `E0604_ERROR_CHANNEL_IN_EXTERN_C` | `@extern("C") fn` 签名使用了 Jenny 错误通道 `T ! E` |
-| `FFI_BOUNDARY_FAULT` | 运行时致命级故障 | `@extern("C")` 回调函数内部触发未捕获故障试图跨 C 栈帧传播时立即终止进程 |
+| `E0604` | `E0604_ERROR_CHANNEL_IN_EXTERN_C` | `@extern("C") fn` 或 `@export_c` 函数签名使用了 Jenny 错误通道 `T ! E` |
+| `E0605` | `E0605_DUPLICATE_EXPORT_C_SYMBOL` | 同一构建产物中 `@export_c` 导出的 C 符号名重复或与运行时保留符号冲突 |
+| `FFI_BOUNDARY_FAULT` | 运行时致命级故障 | `@extern("C")` 回调或 `@export_c` 导出函数内部触发未捕获故障试图跨 C 栈帧传播时立即终止进程 |
+
+### 7.2 属性（`next/09`）
+
+| 属性 | 状态 | 附着位置 | 参数 | 定义处 | 作用 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `@export_c` | vnext | FnDecl | 可选一个字符串字面量（导出符号名，缺省为函数名） | next/06 Part B | 将 `pub fn` 按宿主平台 C ABI 导出为外部可见符号，并生成 `.h` 声明 |
+| `@extern` | vnext | FnDecl | 一个字符串字面量（`"C"`） | next/06 Part B | 声明零捕获函数/回调使用 C 调用约定 |

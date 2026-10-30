@@ -96,38 +96,52 @@
    - 当根包 `app` 在 `[dependencies]` 中写明 `logger = { path = "./lib/logger", allow_effects = ["IO"] }`，且 `app` 调用 `logger.info()` 时，`logger.info` 的 `IO` 标签是否并入 `app` 自身的函数推导集？
    - 若**并入**（当前暂行实现）：`app` 不仅要在 `[dependencies] logger` 写 `allow_effects = ["IO"]`，还必须在 `[package] allow_effects` 中再写一遍 `"IO"`；否则报 `E0204`。
    - 若**不并入**：`app` 的 `[package] allow_effects` 仅代表“`app` 自身源码直接或通过未封装泛型回调触发的能力”，还是代表“整个进程的总能力清单”？
-3. **`G-20`（标准库模块能力标签的规范来源）**：
-   - 当前编译器在 `effect_inferencer.ts` 中通过硬编码模块名前缀（`std.net` → `Net`、`std.fs` → `FileSystem`、`std.env` → `Env`、`std.process` → `Process`、`std.io` → `IO`）生成效果事实，且对 `std.math` 等纯计算模块无标签。但规范 [`core/04 §5.2`](../design/specs/core/04_errors_and_effects.md) 与 [`surface/03`](../design/specs/surface/03_stdlib_surface.md) 中并未写明标准库各子模块与六大能力标签的精确映射表。
+3. **`G-20` 与原生 C 库 / 系统 API 权限来源（FFI 权限黑盒与声明审计问题）**：
+   - **现状缺口**：当前编译器在 `effect_inferencer.ts` 中通过硬编码模块名前缀（`std.net` → `Net`、`std.fs` → `FileSystem` 等）生成效果事实；而对 `import c` 外部调用仅产生 `Unsafe`，且一旦包内使用 `mask [Unsafe] { c.xxx() }` 封装，连 `Unsafe` 也被消解为空集 `∅`（如语料 `E0204-P2`）。
+   - **核心问题（2026-10-30 用户指出）**：如果某个包通过 `import c` 链接了原生 C 库或系统 API，编译器既无法静态分析 C 二进制内部实际获取了哪些系统权限（如 `Net`、`FileSystem`、`Process`），若试图用编译器/链接器去静态扫描符号表，又会像 `E0905` 反硬编码审计一样规则极其复杂、充满平台差异漏洞与误判。
+   - **设计原则（用户拍板方向）**：**编译器不做启发式 C 符号扫描；对原生库实际获取何种权限的审计职责交给 AI 与人工（在包进入公共库或 Code Review 时审计），由包在 `Tapestry.toml` 声明中显式列出所依赖的原生库/系统 API 及其经审计确认的实际权限标签**，编译器只负责按声明做确定性的图传播与门禁校验。
 
-#### 2. 候选方案对比
+#### 2. 候选方案对比与原生库权限声明模型
 
-针对 `G-14` + `G-26`，提出以下两个候选方案：
+针对 `G-14` + `G-26` + **原生库/系统 API 权限声明（含 `G-20`）**，提出以下整合方案：
 
-- **方案 A（推荐：每个包用 `[package] allow_effects` 声明本包能力上限 + 调用方在 `[dependencies]` 显式授予 + 传递并入根包总清单）**：
+- **方案 A（推荐：每个包用 `[package] allow_effects` 声明本包能力上限 + `[ffi]` 声明原生库及经审计权限 + 调用方 `[dependencies]` 双重门禁）**：
   1. **废止“非根包禁写 `[package]`”禁令（退役或重定 `E0514`）**：任何包（无论是可执行根包还是 `lib/` 依赖库包）均可在其 `Tapestry.toml` 中编写 `[package] allow_effects = [...]`（缺省为 `[]`），语义统一为**“本包自身源码及传递调用所允许触及的能力上限（Self Capability Ceiling）”**。
      - 当单独运行 `jenny check lib/logger/pkg.jni` 时，按 `lib/logger/Tapestry.toml` 的 `[package] allow_effects` 校验，完美支持库包独立检查；
      - 当检查 [`next/01`](../design/specs/next/01_traits_and_generics.md) 的 `E0506`（跨包 `impl` 不得超出 trait 声明包能力上限）时，直接读取 trait 所属包的 `[package] allow_effects`，概念完全自洽！
-  2. **双重门禁（Self Ceiling + Dependency Grant）**：
+  2. **原生 C 库与系统 API 的声明、静态/动态链接区分及权限桥接（`[ffi]` 表 + 公共库入库 AI/人工审计）**：
+     - 凡使用 `import c "<header_name>" as <alias>` 链接原生 C 库或系统 API 的包，源码中仅声明头文件/接口名（不硬编码 `.so`/`.dll`/`.a` 后缀），而在其 `Tapestry.toml` 的 `[ffi]` 表中统一声明依赖的原生库名、**链接方式（`link = "static" | "dynamic"`，默认优先 `static` 静态链接以保证构建产物自包含且防运行期动态库替换劫持；系统 API/共享库显式标 `dynamic`）**以及**经审计确认的实际能力标签（`effects`）**：
+       ```toml
+       [package]
+       name = "http_client"
+       allow_effects = ["Net"]
+
+       [ffi]
+       # 键对应源码中 import c "..." as <alias> 的别名
+       # 包进入公共库 / Code Review 时，由 AI + 人工审计其绑定的 C 库与系统 API，核准链接方式与实际权限
+       zlib = { lib = "z", link = "static", headers = ["zlib.h"], effects = [] }       # 静态链接纯计算库：无外部 OS 权限
+       curl = { lib = "curl", link = "dynamic", headers = ["curl/curl.h"], effects = ["Net"] } # 动态链接网络库
+       ```
+     - *(注：反向导出 C ABI——即 `@export_c`、`staticlib`/`cdylib` 产物与 `.h` 自动生成——已同步补入阶段 4 提案 [`c_ffi_and_domain_boundary_completion_proposal.md`](../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md) §5.3 & §6。)*
+     - **编译器推导规则（简单、确定、零启发式误判）**：
+       - 在 Jenny 函数体内调用 `alias.fn(...)` 时：
+         1. `Unsafe` 仍代表“裸 C 调用点 / 裸指针内存安全义务”，必须由包作者在内部用 `mask [Unsafe] { ... }` 显式圈定消解（未圈定则报 `E0204` 缺 `Unsafe`）；
+         2. **同时**，编译器直接读取该包 `Tapestry.toml` `[ffi]` 表中为 `<alias>` 声明的 `effects` 集合（如 `curl` 的 `["Net"]`），将其作为**不可被 `mask [Unsafe]` 抹除的真实语义能力标签**注入当前函数的推导集，并沿调用链向上传播！
+         3. 若本地单文件或测试中未配置 `[ffi].<alias>` 条目，默认 `effects = []`（保持与现有 `E0204-P2` `libm.sqrt` 语料完全兼容）；而在包发布/入公共库审计流程中，要求所有 `import c` 别名均须在 `[ffi]` 中显式登记并接受 AI/人工权限核准。
+  3. **双重门禁（Self Ceiling + Dependency Grant）**：
      - 当包 `P` 依赖包 `D`（在 `P` 的 `Tapestry.toml` 中声明 `[dependencies] D = { ..., allow_effects = G_D }`）时：
-       - **门禁 1（依赖边授予核对）**：`P` 调用 `D` 中某函数 `f`（或 `D` 的模块级推导集）所触及的能力标签集合 $E(f)$，必须满足 $E(f) \subseteq G_D$，否则在 `P` 的引入/调用处报 `E0204`（防止供应链依赖偷偷使用未经调用方授权的能力）；且 $G_D$ 中声明的标签不能超出 `D` 自身 `[package] allow_effects` 的实际需要（或 `D` 自身实现不得超出 `D` 的 `[package] allow_effects`）；
-       - **门禁 2（传递并入调用方）**：`P` 调用 `D.f` 后，$E(f)$ **传递并入** `P` 的调用函数推导集，最终受 `P` 自身的 `[package] allow_effects` 约束。这样根包 `Tapestry.toml` 的 `[package] allow_effects` 始终是**全程序运行期的总能力物料清单（SBOM / Total Process Sandbox Profile）**，审计员只需看根包 `[package] allow_effects` 即可获知整个二进制进程需要哪些 OS 权限，看 `[dependencies]` 即可获知每个第三方库分走了哪些权限。
-  3. **`E0514` 的去向**：
-     - 选项 A1：将 `E0514` 改义为“`Tapestry.toml` 中出现未知顶层表或非法字段”（或“`[dependencies]` 授予了被依赖包 `[package] allow_effects` 未声明的能力”）；
-     - 选项 A2：直接退役 `E0514`（因其系 S1.4 首轮修复时新登记的码，尚未对外发布）。
+       - **门禁 1（依赖边授予核对）**：`P` 调用 `D` 所触及的能力标签集合（含 `D` 经 `[ffi]` 桥接出的能力标签）必须满足 $\subseteq G_D$，否则在 `P` 的引入/调用处报 `E0204`；
+       - **门禁 2（传递并入调用方）**：被调用方的能力标签**传递并入** `P` 的调用函数推导集，最终受 `P` 自身的 `[package] allow_effects` 约束，使根包 `[package] allow_effects` 始终成为全程序真实权限的总清单。
+  4. **`E0514` 的去向**：
+     - 选项 A1：将 `E0514` 改义为“`Tapestry.toml` 清单格式或字段非法”；
+     - 选项 A2：直接退役 `E0514`（因其系 S1.4 首轮修复时临时登记的码，尚未对外发布）。
 
 - **方案 B（维持 `[package]` 仅限根包，通过“无 `[package]` 的库包单独检查时豁免根包核对”绕开 `G-26`）**：
   - 保留 `E0514`（非根包禁写 `[package]`）；规定当 `jenny check` 的入口包没有 `[package]` 表、只有 `[dependencies]` 表时，将其视为“纯库包”，只校验其对 `[dependencies]`（如 `std`）的引入点授予，不校验包级总上限。
   - **缺陷**：① 根包若漏写 `[package]` 会被误判为纯库包从而静默跳过根包检查（正是 S1.4 首轮验收 B2 指出过的漏洞！）；② 库包无法表达自身的 `allow_effects` 上限，导致 `next/01` `E0506` 中“trait 声明包的 `allow_effects` 上限”在库包未调用 `std` 时无法声明。
 
-针对 `G-20`（标准库能力标签来源）：
-- **建议方案**：在 [`core/04 §5.2`](../design/specs/core/04_errors_and_effects.md) 与 [`surface/03 §1`](../design/specs/surface/03_stdlib_surface.md) 中明文给出**标准库模块能力标签封闭映射表**：
-  - `std.io` → `{IO}`
-  - `std.fs` → `{FileSystem, IO}`（或 `{FileSystem}`，按现行语料 `std.fs` → `FileSystem` 保持一致）
-  - `std.net` → `{Net}`
-  - `std.env` → `{Env}`
-  - `std.process` → `{Process}`
-  - `std.sync`（锁原语获取操作）→ `{Lock}`
-  - `std.math`、`std.fmt`、`std.collections`、`std.mem`、`std.testing` → `{}`（纯内存计算，无外部 OS 能力标签；若内部调用分配原语则按存储类别产生 `AllocGC` / `AllocHandle`）。
+- **针对 `G-20`（标准库能力标签来源）的统一收口**：
+  - 标准库 `std` 与上述第三方原生封装包遵循同一逻辑：在 [`core/04 §5.2`](../design/specs/core/04_errors_and_effects.md) 与 [`surface/03 §1`](../design/specs/surface/03_stdlib_surface.md) 中明文给出**标准库模块经审计的固定能力标签映射表**（`std.io` → `{IO}`、`std.fs` → `{FileSystem}`、`std.net` → `{Net}`、`std.env` → `{Env}`、`std.process` → `{Process}`、`std.sync` 锁获取 → `{Lock}`，其余纯内存计算模块 `std.math`/`std.fmt`/`std.collections`/`std.mem` → `{}`）。
 
 ---
 
@@ -226,7 +240,7 @@
 | 议题 | 待拍板问题 | 推荐选项 | 备选选项 |
 | :---: | :--- | :--- | :--- |
 | **`T-1`** (`G-23`) | `core/04 §5.3` `BoundsProver` 失效规则与循环单调引理 | **采纳 §3.1 规则 A + B + C**（围栏内序列冻结 + 五类封闭 Kill 规则 + `i += C (C > 0)` 保下界及 `i64` 溢出故障不回绕引理） | 仅保留最严格无循环写规则（任何循环内对 `i` 的赋值一律全杀上下界，要求循环体内部重写 `guard i >= 0`） |
-| **`T-2`** (`G-14`/`G-20`/`G-26`) | 跨包效果传播、依赖库单独检查与标准库效果源 | **采纳 §3.2 方案 A + 标准库映射表**：所有包均可写 `[package] allow_effects` 声明本包能力上限（支持库包独立检查与 `E0506`）；调用方通过 `[dependencies]` 门禁 1 核对依赖引入点，并传递并入调用方受门禁 2（根包总清单）核对；`E0514` 退役或改义；`core/04 §5.2` 补标准库模块能力映射表 | **方案 B**：维持 `[package]` 仅限根包（保留 `E0514`），无 `[package]` 的包单独检查时豁免根包上限核对 |
+| **`T-2`** (`G-14`/`G-20`/`G-26`) | 跨包效果传播、依赖库单独检查与原生 C 库/标准库效果源 | **采纳 §3.2 方案 A + `[ffi]` 声明与入库审计**：① 所有包均可写 `[package] allow_effects` 声明本包能力上限；② 链接 C 库/系统 API 的包在 `Tapestry.toml` `[ffi]` 中声明原生库及权限标签（入公共库时由 AI + 人工审计核准，编译器不做复杂符号扫描，直接按 `[ffi]` 声明注入权限标签且不被 `mask [Unsafe]` 抹除）；③ 调用方经 `[dependencies]` 与根包 `[package]` 双重门禁核对；④ `E0514` 退役或改义；⑤ `core/04 §5.2` 补标准库模块能力映射表 | **方案 B**：维持 `[package]` 仅限根包（保留 `E0514`），无 `[package]` 的包单独检查时豁免根包上限核对 |
 | **`T-3`** (`G-21`/`G-25`/`M6`) | 包根向上查找、无标志单文件退化与 `mod.jni` 定位 | **采纳 §3.3 规则 1 + 2**：`Tapestry.toml`/`pkg.jni` 为包根标志，外层有包根时内层 `mod.jni` 仅为子模块门面；入口向上查找最近包根；找不到任何标志时按**单文件 + 显式 `import` 闭包**装载，不做目录树递归扫描 | 找不到标志时仍递归扫描入口所在目录树 |
 | **`T-4`** (`G-24`/`B3`/`M5`) | 已知具体类型未知方法处置 + `dyn` 擦除位回填 | **采纳 §3.4 方案 A（子选项 A1）+ 4B**：补齐 `surface/03` 容器修改方法签名，且在冻结态变量上调用未解析方法保守按 `mut self` 报 `E0202`；回填 `dyn` 6 类擦除位与 `mut dyn` 双向封锁规则 | 子选项 A2：对已知具体类型调用未知方法一律报新静态错误码 |
 | **`T-5`** (`G-13`/`G-16`/二元定型) | `arena` 字符串构造语法冲突 + 关联类型正文 + 二元运算期望类型传播 | **采纳 §3.5 方案 A（`a.alloc_str(raw)`）+ 5B + 5C**：`BumpArena` 提供 `alloc_str` 方法、保持 `E0315` `str` 不可构造零特例；回填 `next/01 §1.2` 关联类型投影正文；`core/01 §1.1` 同质二元算术/位运算向下传播期望类型 | **方案 B（5A）**：在 `core/01 §1.2` 为 `new arena(a) str { expr }` 开语法与类型检查特例 |
