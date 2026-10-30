@@ -2,8 +2,8 @@
 
 > **状态**：草案（待用户评审拍板）
 > **提出日期**：2026-10-30
-> **遵循宪章**：[`AGENTS.md`](../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺、第 7 条 L0 推演）
-> **关联规范**：[`next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) §4 / §5.1 / §7.1、[`core/01_types.md`](../design/specs/core/01_types.md) §2、[`core/02_ownership_and_borrowing.md`](../design/specs/core/02_ownership_and_borrowing.md) §2 / §3.5、[`core/03_views_and_origin.md`](../design/specs/core/03_views_and_origin.md)、[`core/00_memory_model.md`](../design/specs/core/00_memory_model.md) §11（`A3`、`A5`、`A7`、`A14`）
+> **遵循宪章**：[`AGENTS.md`](../../../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺、第 7 条 L0 推演）
+> **关联规范**：[`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §4 / §5.1 / §7.1、[`core/01_types.md`](../core/01_types.md) §2、[`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §2 / §3.5、[`core/03_views_and_origin.md`](../core/03_views_and_origin.md)、[`core/00_memory_model.md`](../core/00_memory_model.md) §11（`A3`、`A5`、`A7`、`A14`）
 
 ---
 
@@ -18,10 +18,10 @@
 
 在现行规范中，上述算法被以下三处规则卡住：
 1. **卡点一：结构化并行作用域禁止只读捕获切片视图 `[]T` 与 `str`**
-   - [`next/02 §5.1` 第 2 行](../design/specs/next/02_concurrency_and_fiber.md) 为防止视图跨非结构化通道逃逸，将 `[]T` 与 `str` 标为 `¬Send ∧ ¬Sync`；
-   - 连带导致 [`next/02 §4` 规则 5.2](../design/specs/next/02_concurrency_and_fiber.md) 的结构化并行闭包（其生命周期明明受作用域汇合点严格包裹）也无法只读借用捕获外围的 `[]T` 切片或 `str`。
+   - [`next/02 §5.1` 第 2 行](../next/02_concurrency_and_fiber.md) 为防止视图跨非结构化通道逃逸，将 `[]T` 与 `str` 标为 `¬Send ∧ ¬Sync`；
+   - 连带导致 [`next/02 §4` 规则 5.2](../next/02_concurrency_and_fiber.md) 的结构化并行闭包（其生命周期明明受作用域汇合点严格包裹）也无法只读借用捕获外围的 `[]T` 切片或 `str`。
 2. **卡点二：缺少可变切片形参模式 `mut s: []T` 的元素写入规则与不相交分块下发机制**
-   - [`core/01 §2`](../design/specs/core/01_types.md) 的切片视图 `[]T` 目前仅作为只读视图使用；用户无法将 `mut Vec<T>` 或 `mut [N]T` 交由白盒并行算子切分为多个不相交的可写子切片 `mut tile: []T` 分发给不同工作线程。
+   - [`core/01 §2`](../core/01_types.md) 的切片视图 `[]T` 目前仅作为只读视图使用；用户无法将 `mut Vec<T>` 或 `mut [N]T` 交由白盒并行算子切分为多个不相交的可写子切片 `mut tile: []T` 分发给不同工作线程。
 3. **卡点三：缺少编译期防死锁、防读写竞争的“结构化同步点（Phase Barrier）”**
    - 如果直接向用户暴露非结构化的裸 `barrier.wait()`，存在两大安全隐患：
      - **隐患 A（同步点前跨分块偷读导致数据竞争 `A14`）**：若线程在同步点前同时持有整条数组的读视图 `all[0..N]` 和分块写视图 `mut tile`，线程 1 可在同步点前直接读取线程 0 正在修改的元素；
@@ -29,7 +29,7 @@
 
 ---
 
-## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../AGENTS.md)）
+## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../../../AGENTS.md)）
 
 - **A（编码心智负担最低）**：
   - **不引入新的切片类型名，不引入下标区间 SMT 证明**：直接复用 Jenny 现有的参数三态——`s: []T` 为只读切片（可全范围随机读），`mut s: []T` 为可变借用切片形参（独占写本分块）；
@@ -46,7 +46,7 @@
 
 ## 3. 核心设计
 
-### 3.1 规则一：可变切片形参模式 `mut s: []T`（[`core/01 §2`](../design/specs/core/01_types.md)、[`core/02 §2`](../design/specs/core/02_ownership_and_borrowing.md)）
+### 3.1 规则一：可变切片形参模式 `mut s: []T`（[`core/01 §2`](../core/01_types.md)、[`core/02 §2`](../core/02_ownership_and_borrowing.md)）
 
 1. **只读切片 vs 可变切片形参**：
    - 类型名统一为 `[]T`（16B `{ ptr: *T, len: 62bit, tag: 2bit = 0b00 }`），不新增类型构造器；
@@ -58,7 +58,7 @@
 
 ---
 
-### 3.2 规则二：结构化并行作用域允许只读借用捕获 `[]T`（当 `T: Sync`）与 `str`（[`next/02 §4` 规则 5.2](../design/specs/next/02_concurrency_and_fiber.md)）
+### 3.2 规则二：结构化并行作用域允许只读借用捕获 `[]T`（当 `T: Sync`）与 `str`（[`next/02 §4` 规则 5.2](../next/02_concurrency_and_fiber.md)）
 
 在结构化并行入口（`FiberScope.spawn_parallel` 及 §3.3 的 `std.fiber.parallel` 各算子）的闭包字面量中，放宽只读借用捕获规则：
 - 除满足 `Sync(U)` 的非视图类型外，**允许只读借用捕获 `str` 以及满足 `Sync(T)` 的切片 `[]T`**，前提与既有规则 4.1 完全一致：
@@ -71,7 +71,7 @@
 
 ---
 
-### 3.3 规则三：`std.fiber.parallel` 结构化分相数据并行原语（[`next/02 §7.1`](../design/specs/next/02_concurrency_and_fiber.md)）
+### 3.3 规则三：`std.fiber.parallel` 结构化分相数据并行原语（[`next/02 §7.1`](../next/02_concurrency_and_fiber.md)）
 
 在 `std.fiber.parallel` 模块中定义三层白盒数据并行原语：
 
@@ -215,9 +215,9 @@ par.region(fn[mut buf](mut r: par.ParRegion) -> void {
 
 | 类别 | 文件 | 修改内容 |
 | :--- | :--- | :--- |
-| **L0 类型与借用规范** | [`docs/design/specs/core/01_types.md`](../design/specs/core/01_types.md)、[`core/02_ownership_and_borrowing.md`](../design/specs/core/02_ownership_and_borrowing.md) | 明确切片形参 `mut s: []T` 允许原地修改元素（`s[i] = v`），实参容器在调用期进入 `MutBorrowed`（`A3`），局部/返回切片视图保持只读 |
-| **vNext 并发与数据并行规范** | [`docs/design/specs/next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) | • §4 规则 5.2：允许结构化并行闭包只读借用捕获 Origin 在作用域外的 `str` 与 `[]T`（`T: Sync`）；<br>• §7.1 `std.fiber.parallel`：展开 `ParRegion`（`region` / `phase_mut` / `phase_chunks_mut`）、`ping_pong` 及 `for_each_mut` / `map` / `reduce` / `sort_by` 的正式签名与静态检查规则 |
-| **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](./next_full_implementation_plan.md) | 阶段 3 S3.3 纳入 `mut []T` 形参元素写检查与 `std.fiber.parallel` 原语的检查器及 `jrt` 确定性验证 |
+| **L0 类型与借用规范** | [`docs/design/specs/core/01_types.md`](../core/01_types.md)、[`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) | 明确切片形参 `mut s: []T` 允许原地修改元素（`s[i] = v`），实参容器在调用期进入 `MutBorrowed`（`A3`），局部/返回切片视图保持只读 |
+| **vNext 并发与数据并行规范** | [`docs/design/specs/next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) | • §4 规则 5.2：允许结构化并行闭包只读借用捕获 Origin 在作用域外的 `str` 与 `[]T`（`T: Sync`）；<br>• §7.1 `std.fiber.parallel`：展开 `ParRegion`（`region` / `phase_mut` / `phase_chunks_mut`）、`ping_pong` 及 `for_each_mut` / `map` / `reduce` / `sort_by` 的正式签名与静态检查规则 |
+| **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) | 阶段 3 S3.3 纳入 `mut []T` 形参元素写检查与 `std.fiber.parallel` 原语的检查器及 `jrt` 确定性验证 |
 
 ---
 

@@ -2,14 +2,14 @@
 
 > **状态**：草案（待用户评审拍板）
 > **提出日期**：2026-10-30
-> **遵循宪章**：[`AGENTS.md`](../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺、第 7 条 L0 推演）
-> **关联规范**：[`next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) §5.1 / §6 / §7.1、[`core/00_memory_model.md`](../design/specs/core/00_memory_model.md) §11（`A1`、`A14`、`A16`）、[`next/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md) §1.7.1
+> **遵循宪章**：[`AGENTS.md`](../../../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺、第 7 条 L0 推演）
+> **关联规范**：[`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §5.1 / §6 / §7.1、[`core/00_memory_model.md`](../core/00_memory_model.md) §11（`A1`、`A14`、`A16`）、[`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.7.1
 
 ---
 
 ## 1. 背景与问题定位
 
-在现行 [`next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) §5.1 第 7″ 行与 [`next/00 §1.7.1`](../design/specs/next/00_syntax_and_control_flow.md) 中，`Atomic<F>`（及 `shared(atomic) U`）的内层类型 `F` **仅限标量类型**（整数、`bool`）。
+在现行 [`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §5.1 第 7″ 行与 [`next/00 §1.7.1`](../next/00_syntax_and_control_flow.md) 中，`Atomic<F>`（及 `shared(atomic) U`）的内层类型 `F` **仅限标量类型**（整数、`bool`）。
 
 这一限制导致：
 - **已支持**：基于定长数组、下标与序列号的无锁算法（如 SPSC/MPMC 有界环形队列、无锁位图、`{ idx: u32, gen: u32 }` 打包整数句柄池）可以用纯安全代码写出；
@@ -23,7 +23,7 @@
 
 ---
 
-## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../AGENTS.md)）
+## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../../../AGENTS.md)）
 
 - **A（编码心智负担最低）**：
   - 用户无需理解或管理 Hazard Pointer 槽位、Epoch `pin(&Guard)` 生命周期传染或裸指针；
@@ -69,7 +69,7 @@
 - **适用场景**：
   1. **RCU（Read-Copy-Update）无锁读多写少热更新**：全局配置、路由表、快照字典的无锁读取与后台原子切换；
   2. **动态节点无锁数据结构**：Treiber 无锁栈、Michael-Scott 无锁队列、无锁链表与跳表。
-- **类型要求**：内层 `T` 必须满足 `shared T` 的载荷约束（即 **`Send(T) ∧ Sync(T)`**，[`next/02 §5.1`](../design/specs/next/02_concurrency_and_fiber.md) 第 7 行；若用于 `AtomicSharedMutex<T>` 则需 `Send(T)`）且不得为引用构造器类型；
+- **类型要求**：内层 `T` 必须满足 `shared T` 的载荷约束（即 **`Send(T) ∧ Sync(T)`**，[`next/02 §5.1`](../next/02_concurrency_and_fiber.md) 第 7 行；若用于 `AtomicSharedMutex<T>` 则需 `Send(T)`）且不得为引用构造器类型；
 - **自身特征**：`UniqueMove(AtomicShared<T>)`；当 `Send(T) ∧ Sync(T)` 时满足 `Send(AtomicShared<T>) ∧ Sync(AtomicShared<T>)`。
 
 #### 3.2.2 完备 API 表面与语义
@@ -179,16 +179,16 @@ impl Gateway {
 
 | 类别 | 文件 | 修改内容 |
 | :--- | :--- | :--- |
-| **vNext 并发与纤程规范** | [`docs/design/specs/next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) | • §5.1 判定表第 16 行：在 `Atomic<F>` 旁并列登记 `AtomicHeap<T>`（$\text{Send} \land \text{Sync} \iff \text{Send}(T)$）与 `AtomicShared<T>`（$\text{Send} \land \text{Sync} \iff \text{Send}(T) \land \text{Sync}(T)$）；<br>• §7.1 `std.fiber.sync` / `std.thread.atomic`：补充 `AtomicHeap<T>` 与 `AtomicShared<T>` 的方法表面与线性化契约 |
-| **vNext 谓词封闭表** | [`docs/design/specs/next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) | §4.3 六大类型谓词表补入 `AtomicHeap<T>` / `AtomicShared<T>` 行（`NeedsDrop = true`，`IsView = false`，`DomainBound = false`，`MayContainStrongGc = false`） |
-| **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](./next_full_implementation_plan.md) | 阶段 3 S3.3（同步原语实现）纳入 `AtomicHeap<T>` 与 `AtomicShared<T>` 的检查器与 `jrt` 建模 |
+| **vNext 并发与纤程规范** | [`docs/design/specs/next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) | • §5.1 判定表第 16 行：在 `Atomic<F>` 旁并列登记 `AtomicHeap<T>`（$\text{Send} \land \text{Sync} \iff \text{Send}(T)$）与 `AtomicShared<T>`（$\text{Send} \land \text{Sync} \iff \text{Send}(T) \land \text{Sync}(T)$）；<br>• §7.1 `std.fiber.sync` / `std.thread.atomic`：补充 `AtomicHeap<T>` 与 `AtomicShared<T>` 的方法表面与线性化契约 |
+| **vNext 谓词封闭表** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) | §4.3 六大类型谓词表补入 `AtomicHeap<T>` / `AtomicShared<T>` 行（`NeedsDrop = true`，`IsView = false`，`DomainBound = false`，`MayContainStrongGc = false`） |
+| **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) | 阶段 3 S3.3（同步原语实现）纳入 `AtomicHeap<T>` 与 `AtomicShared<T>` 的检查器与 `jrt` 建模 |
 
 ---
 
 ## 5. 待用户拍板的决策点
 
 1. **决策点 Q1（命名与形态）**：
-   - 采用独立具名泛型类型 **`AtomicHeap<T>`** 与 **`AtomicShared<T>`**（位于 `std.thread.atomic` / `std.fiber.sync`），既遵守 [`next/00 §1.7.1`](../design/specs/next/00_syntax_and_control_flow.md)“引用构造器不直接嵌套”的结构规则，又把独占语义（只许 `swap`/`take`/`try_put`）与共享语义（支持 `load`/`compare_exchange`）在类型名上清晰分开——是否同意？
+   - 采用独立具名泛型类型 **`AtomicHeap<T>`** 与 **`AtomicShared<T>`**（位于 `std.thread.atomic` / `std.fiber.sync`），既遵守 [`next/00 §1.7.1`](../next/00_syntax_and_control_flow.md)“引用构造器不直接嵌套”的结构规则，又把独占语义（只许 `swap`/`take`/`try_put`）与共享语义（支持 `load`/`compare_exchange`）在类型名上清晰分开——是否同意？
 2. **决策点 Q2（`AtomicHeap<T>` 严禁 `load` 的安全边界）**：
    - 确认 `AtomicHeap<T>` 仅提供转移所有权的 `take` / `swap` / `store` / `try_put` 与布尔探测 `is_null`，不暴露 `load()`，以确保 8B 零开销且 100% 满足 `A1` 独占守恒——是否同意？
 3. **决策点 Q3（`AtomicShared<T>` 的 CAS 失败返回值）**：

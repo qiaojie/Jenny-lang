@@ -60,6 +60,18 @@
 
 卷间依赖：next/00 是各卷的语法载体；next/01 是 next/02（`Send` / `SyncContext`）与 next/03（`GcTrace`）的概念上游；next/03 的推演是 next/02 帧根与取消语义的前置。
 
+### proposal/ —— 候选特性设计提案（评审中）
+
+经深入探讨与设计推演的语言特性及标准库演进提案，评审拍板后将逐步回填合入对应规范卷：
+
+| 提案 | 核心方向 | 关联规范卷 | 状态 |
+| :--- | :--- | :--- | :--- |
+| [String 内部编码与 ASCII 快速路径提案](./proposal/string_encoding_ascii_tag_and_utf16_proposal.md) | `String` 存储布局（UTF-8 + is_ascii 标志位）、跨 FFI/Regex 零开销 | core/01, surface/03, next/06 | 待评审 |
+| [GC 无环静态门禁编译选项提案](./proposal/gc_acyclic_compile_option_proposal.md) | `--gc-mode=acyclic` 静态禁止强环引用、确定性纯 RC 释放、0 GC 运行时开销 | core/02, next/03 | 待评审 |
+| [Lock-Free 无锁算法与原子指针提案](./proposal/lock_free_atomic_pointers_proposal.md) | `AtomicShared<T>`、`AtomicHeap<T>`、CAS、Acq/Rel 内存序与 Epoch 回收 | core/00, next/00, next/02 | 待评审 |
+| [结构化多核分相数据并行提案](./proposal/structured_data_parallelism_proposal.md) | `std.fiber.parallel`、`par.region`、`par.ping_pong`、BSP 屏障与分区借用 | core/02, core/03, next/02 | 待评审 |
+| [可移植 SIMD 向量化运算支持提案](./proposal/portable_simd_support_proposal.md) | `std.simd`、`Simd<T, N>`、掩码分支消除、LLVM 目标后端固有指令映射 | core/01, core/04, surface/03 | 待评审 |
+
 ## 3. MVP 范围索引
 
 第一版编译器的实现义务（原 `docs/design/mvp/specs/` 目录拆除后，MVP 只在此处与各节标注中出现）：

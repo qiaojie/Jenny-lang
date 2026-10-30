@@ -2,8 +2,8 @@
 
 > **状态**：草案（待用户评审拍板）
 > **提出日期**：2026-10-30
-> **遵循宪章**：[`AGENTS.md`](../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺）
-> **关联规范**：[`core/01_types.md`](../design/specs/core/01_types.md) §1 / §2、[`core/02_ownership_and_borrowing.md`](../design/specs/core/02_ownership_and_borrowing.md) §2、[`core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §5.3、[`surface/03_stdlib_surface.md`](../design/specs/surface/03_stdlib_surface.md)
+> **遵循宪章**：[`AGENTS.md`](../../../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺）
+> **关联规范**：[`core/01_types.md`](../core/01_types.md) §1 / §2、[`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §2、[`core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §5.3、[`surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)
 > **互补提案**：[`structured_data_parallelism_proposal.md`](./structured_data_parallelism_proposal.md)（多核分相数据并行 BSP；本提案负责单核指令级数据并行 SIMD，二者正交组合）
 
 ---
@@ -15,15 +15,15 @@
 2. **单核指令级数据并行（SIMD Vectorization）**：利用 CPU 的 128-bit（SSE / ARM NEON）、256-bit（AVX2）、512-bit（AVX-512）向量寄存器，单条指令同时处理 4～64 个数据通道，广泛用于数值/科学计算、AI 算子/向量检索、图像/音频处理，以及高速文本处理（UTF-8 校验、`memchr`、JSON 解析、正则前缀过滤）。
 
 借鉴 **Zig `@Vector`、Swift `SIMD8<T>`、Rust `std::simd`、C++26 `std::simd`** 等现代语言的最佳实践，同时吸取传统 C/C++ 硬件内建函数（Intrinsics，如 `_mm256_permute2x128_si256`）**不可移植、心智负担极高、大模型幻觉率（SHR）极高**的教训，Jenny 采用 **“两层可移植 SIMD 架构”**：
-- **第一层（隐式零负担层）**：利用 Jenny L0 借用排他公理 `A3` 在后端**自动生成 `restrict` / `noalias` 无别名证明**，配合现有的 `uncheck` 免检围栏（[`core/04 §5.3`](../design/specs/core/04_errors_and_effects.md)），让普通标量循环获得远超 C/C++/Go 的自动向量化成功率；
+- **第一层（隐式零负担层）**：利用 Jenny L0 借用排他公理 `A3` 在后端**自动生成 `restrict` / `noalias` 无别名证明**，配合现有的 `uncheck` 免检围栏（[`core/04 §5.3`](../core/04_errors_and_effects.md)），让普通标量循环获得远超 C/C++/Go 的自动向量化成功率；
 - **第二层（显式可移植层）**：在标准库 `std.simd` 提供跨架构可移植的定宽向量值类型 **`Simd2<T>` / `Simd4<T>` / `Simd8<T>` / `Simd16<T>` / `Simd32<T>` / `Simd64<T>`** 与向量掩码 **`SimdMask2`..`SimdMask64`**，**零文法改动、零 `unsafe` 裸指针、一套代码在 x86 AVX2 与 ARM NEON 上 100% 通用**。
 
 ---
 
-## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../AGENTS.md)）
+## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../../../AGENTS.md)）
 
 - **A（编码心智负担与 AI 友好度）**：
-  - **零 EBNF 文法改动、零常量泛型（Const Generics）复杂度**：硬件 SIMD 的有效通道数只有 2 的幂次 `2, 4, 8, 16, 32, 64`（同 Swift `SIMD4<T>`..`SIMD64<T>`），直接以具名泛型类型 `Simd4<T>`..`Simd64<T>` 表达，完全复用现行 `TypePath` 文法（[`next/00` 附录 A.4](../design/specs/next/00_syntax_and_control_flow.md)）；
+  - **零 EBNF 文法改动、零常量泛型（Const Generics）复杂度**：硬件 SIMD 的有效通道数只有 2 的幂次 `2, 4, 8, 16, 32, 64`（同 Swift `SIMD4<T>`..`SIMD64<T>`），直接以具名泛型类型 `Simd4<T>`..`Simd64<T>` 表达，完全复用现行 `TypePath` 文法（[`next/00` 附录 A.4](../next/00_syntax_and_control_flow.md)）；
   - **高 Token 压缩比（TCR）与低幻觉率（SHR）**：用统一的 `v1 + v2`、`mask.select(a, b)`、`v.reduce_add()`、`mask.to_bitmask()` 替代上千个平台专属汇编内建名。
 - **B（编译期形式化安全）**：
   - 所有向量类型为纯值类型（`TrivialCopy ∧ Send ∧ Sync ∧ ¬IsView ∧ ¬NeedsDrop`），完全服从现有类型与所有权公理；
@@ -41,7 +41,7 @@
 在 C / C++ 中，标量循环自动向量化失败的头号原因是编译器无法证明输出指针与输入指针不重叠（Pointer Aliasing）。Jenny 将所有权公理直接转化为后端向量化保证：
 
 1. **由 `A3` 自动导出 `restrict` / `noalias`（零用户标注）**：
-   - 根据 [`core/00 §11.1 A3`（读写排他）](../design/specs/core/00_memory_model.md) 与 [`core/02 §2`](../design/specs/core/02_ownership_and_borrowing.md)，任何以 `mut` 模式传入的容器或可变切片形参（`mut out: Vec<T>` 或 `mut out: []T`）在调用期内独占其目标存储，与同一函数的所有其他只读切片/容器形参（`a: []T`, `b: []T`）及外围捕获变量**静态保证 100% 内存不重叠**；
+   - 根据 [`core/00 §11.1 A3`（读写排他）](../core/00_memory_model.md) 与 [`core/02 §2`](../core/02_ownership_and_borrowing.md)，任何以 `mut` 模式传入的容器或可变切片形参（`mut out: Vec<T>` 或 `mut out: []T`）在调用期内独占其目标存储，与同一函数的所有其他只读切片/容器形参（`a: []T`, `b: []T`）及外围捕获变量**静态保证 100% 内存不重叠**；
    - 因此，C99 后端在降低函数签名与 `uncheck` 块内切片指针时，**自动为 `mut` 切片的数据指针生成 C99 `restrict` 限定符**。
 2. **`uncheck` 围栏内的循环向量化提示**：
    - 在 `uncheck(out, a, b) { for i: i64 in 0..n { ... } }` 围栏内，证明器完成边界证明并剥离越界分支后，C99 后端自动在无循环携带依赖的内层 `for` 循环前注入 `#pragma clang loop vectorize(enable)`（GCC 对应 `#pragma GCC ivdep`）。
@@ -80,7 +80,7 @@ pub fn saxpy(a_factor: f32, x: []f32, y: []f32, mut out: []f32) -> void {
 | `Simd32<T>` | `SimdMask32` | 32 | `Simd32<u8>` = 256-bit | **AVX2 高速文本/UTF-8/正则/JSON 单指令 32 字节扫描** |
 | `Simd64<T>` | `SimdMask64` | 64 | `Simd64<u8>` = 512-bit | AVX-512 / 64B 缓存行整行字节扫描 |
 
-3. **类型特征（接入 [`next/01 §4.3`](../design/specs/next/01_traits_and_generics.md) 与 [`next/02 §5.1`](../design/specs/next/02_concurrency_and_fiber.md)）**：
+3. **类型特征（接入 [`next/01 §4.3`](../next/01_traits_and_generics.md) 与 [`next/02 §5.1`](../next/02_concurrency_and_fiber.md)）**：
    - 所有 `SimdN<T>` 与 `SimdMaskN` 均满足：**`TrivialCopy ∧ Send ∧ Sync`**，且 `IsView = false`、`NeedsDrop = false`、`ArenaStorable = true`、`DomainBound = false`。
 
 ---
@@ -102,7 +102,7 @@ pub fn saxpy(a_factor: f32, x: []f32, y: []f32, mut out: []f32) -> void {
 ##### (2) 逐通道并行算术与位运算（Lane-wise Operations）
 
 > **整数溢出语义说明（重要）**：
-> 在硬件 SIMD 寄存器中，单指令整数加法（如 x86 `vpaddd` / ARM `add.4s`）原生为**按模回绕（Wrapping）**或**饱和（Saturating）**指令，不存在不拆包就能抛异常的硬件向量指令。为保持与 [`core/01 §1.3`](../design/specs/core/01_types.md) 标量算术规则的一致性并兼顾硬件零开销，提供以下清晰方案（见 §5 决策点 Q2）：
+> 在硬件 SIMD 寄存器中，单指令整数加法（如 x86 `vpaddd` / ARM `add.4s`）原生为**按模回绕（Wrapping）**或**饱和（Saturating）**指令，不存在不拆包就能抛异常的硬件向量指令。为保持与 [`core/01 §1.3`](../core/01_types.md) 标量算术规则的一致性并兼顾硬件零开销，提供以下清晰方案（见 §5 决策点 Q2）：
 > - **浮点向量 `SimdN<f32/f64>`**：直接使用 `+`、`-`、`*`、`/`（IEEE-754 逐通道并行运算，与标量浮点完全一致，永不产生故障），并提供融合乘加 `v.fma(mul: SimdN<T>, add: SimdN<T>) -> SimdN<T>`；
 > - **整数向量 `SimdN<i*/u*>`**：提供显式零开销硬件指令方法 `wrapping_add` / `wrapping_sub` / `wrapping_mul` 与 `saturating_add` / `saturating_sub`，以及按位运算 `&`、`|`、`^`、`~`、`<<`、`>>`。
 
@@ -202,10 +202,10 @@ pub fn parallel_simd_relu(input: []f32, mut output: Vec<f32>) -> void ! par.Para
 
 | 类别 | 文件 | 修改内容 |
 | :--- | :--- | :--- |
-| **L0 类型与证明规范** | [`docs/design/specs/core/01_types.md`](../design/specs/core/01_types.md)、[`core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) | • 明确 `A3` 排他借用在后端降级时自动导出无别名保证（`restrict` / `noalias`）；<br>• `core/04 §5.3` `uncheck` 围栏除覆盖 `seq[i]` 外，同步覆盖 `SimdN.load(seq, off)` 与 `v.store(mut seq, off)` 的 `off + N <= seq.len()` 区间证明 |
-| **vNext 谓词与并发规范** | [`docs/design/specs/next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md)、[`next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) | 登记 `Simd2<T>..Simd64<T>` 与 `SimdMask2..SimdMask64` 为 `TrivialCopy ∧ Send ∧ Sync` 值类型，以及内建约束 `SimdElement` |
-| **标准库表面** | [`docs/design/specs/surface/03_stdlib_surface.md`](../design/specs/surface/03_stdlib_surface.md) | 登记 `std.simd` 模块 API 表面 |
-| **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](./next_full_implementation_plan.md) | 在 `jrt` 中以定长数组精确模拟 `SimdN<T>` 语义；在阶段 4 S4.2 C99 后端中映射为 `__attribute__((vector_size(...)))` 与 `restrict` |
+| **L0 类型与证明规范** | [`docs/design/specs/core/01_types.md`](../core/01_types.md)、[`core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) | • 明确 `A3` 排他借用在后端降级时自动导出无别名保证（`restrict` / `noalias`）；<br>• `core/04 §5.3` `uncheck` 围栏除覆盖 `seq[i]` 外，同步覆盖 `SimdN.load(seq, off)` 与 `v.store(mut seq, off)` 的 `off + N <= seq.len()` 区间证明 |
+| **vNext 谓词与并发规范** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)、[`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) | 登记 `Simd2<T>..Simd64<T>` 与 `SimdMask2..SimdMask64` 为 `TrivialCopy ∧ Send ∧ Sync` 值类型，以及内建约束 `SimdElement` |
+| **标准库表面** | [`docs/design/specs/surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) | 登记 `std.simd` 模块 API 表面 |
+| **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) | 在 `jrt` 中以定长数组精确模拟 `SimdN<T>` 语义；在阶段 4 S4.2 C99 后端中映射为 `__attribute__((vector_size(...)))` 与 `restrict` |
 
 ---
 

@@ -2,8 +2,8 @@
 
 > **状态**：草案（待用户评审拍板）
 > **提出日期**：2026-10-30
-> **遵循宪章**：[`AGENTS.md`](../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-C 两阶段迭代、R-D 不做过度承诺）
-> **关联规范**：[`next/03_gc_and_managed_heap.md`](../design/specs/next/03_gc_and_managed_heap.md)、[`next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §4.3、[`surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) §4、[`next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)
+> **遵循宪章**：[`AGENTS.md`](../../../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-C 两阶段迭代、R-D 不做过度承诺）
+> **关联规范**：[`next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)、[`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §4.3、[`surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) §4、[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)
 
 ---
 
@@ -26,7 +26,7 @@
 
 ---
 
-## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../AGENTS.md)）
+## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../../../AGENTS.md)）
 
 - **A（编码心智负担）**：
   - 用户不学两套语言：`gc T` 与 `gc(weak) T` 的语法与语义在两种模式下完全一致；
@@ -60,7 +60,7 @@
 
 #### 3.2.1 为什么“纯不可变字段（`val`）的自递归类型”绝对不可能成环？
 
-根据 [`core/02 §3.2` 构造事务公理](../design/specs/core/02_ownership_and_borrowing.md)，`new gc T { f1: e1, ... }` 必须先完成所有字段初始值的求值，最后才分配并返回新对象 $o$。
+根据 [`core/02 §3.2` 构造事务公理](../core/02_ownership_and_borrowing.md)，`new gc T { f1: e1, ... }` 必须先完成所有字段初始值的求值，最后才分配并返回新对象 $o$。
 - 为每个运行期诞生的 `gc` 对象赋予严格递增的出生序号 $t(o) \in \mathbb{N}$；
 - 若对象 $o_1$ 通过**不可变（构造后永不改写）**路径直接或间接持有对象 $o_2$ 的强引用，则 $o_2$ 必定在 $o_1$ 分配前就已存在，故必有：
   $$t(o_1) > t(o_2)$$
@@ -74,7 +74,7 @@
 1. **顶点集 $V$**：
    - 程序中所有具名复合类型（`struct`、`enum`）、函数签名擦除类型（`gc fn(...) -> R`）与动态特征擦除类型（`gc dyn Trait`）。
 2. **完全忽略的边（不进入 $G_S$）**：
-   - **弱引用 `gc(weak) U`**：弱引用不增加 `rc`（[`next/03 §5`](../design/specs/next/03_gc_and_managed_heap.md)），不会阻止目标对象 `rc` 归零析构；
+   - **弱引用 `gc(weak) U`**：弱引用不增加 `rc`（[`next/03 §5`](../next/03_gc_and_managed_heap.md)），不会阻止目标对象 `rc` 归零析构；
    - **非托管引用 `arena U` / `handle U` / `raw U`**：不属于 `gc` 强引用。
 3. **只读强边 $T \xrightarrow{\text{val}} U$**：
    - 从类型 $T$ 出发，经由 `struct` 的 **`val`（不可变）字段**、`enum` 变体载荷、元组或定长数组 `[N]...`（不含 `var` 字段、不含可追加容器），直接到达 `gc U`（或经内联值类型/`heap` 独占盒传递到达 `gc U`）。
@@ -187,9 +187,9 @@ pub fn bind_ok(c: gc Controller) -> void {
 1. **保留部分**：
    - `gc T` 8B 裸指针表示、对象头 `JnGcHeader`（8B）、`rc` 统一引用计数（A16）、`gc(weak) T` 侧表（`JnGcWeakTable`）、`KA` / `KB` 隐式访问守卫（A9）、域结束第 1–4 步（纤程、`@tls`、句柄表释放）。
 2. **编译期直接裁除的部分（0 开销）**：
-   - **零影子栈帧（Shadow Stack）**：函数入口/出口无需维护影子帧链表，局部变量与临时值无需登记到影子槽（[`next/03 §3.1`](../design/specs/next/03_gc_and_managed_heap.md)）；
-   - **零复合根双链表**：`Vec<gc T>`、栈闭包、句柄表无需在构造/析构时插拔 `composite_roots` 双链表（[`next/03 §3.2`](../design/specs/next/03_gc_and_managed_heap.md)）；
-   - **零 `trace_fn` / `detach_fn` 代码生成**：无需为每个含 `gc` 类型生成追踪与拆边函数（[`next/03 §7`](../design/specs/next/03_gc_and_managed_heap.md)）；
+   - **零影子栈帧（Shadow Stack）**：函数入口/出口无需维护影子帧链表，局部变量与临时值无需登记到影子槽（[`next/03 §3.1`](../next/03_gc_and_managed_heap.md)）；
+   - **零复合根双链表**：`Vec<gc T>`、栈闭包、句柄表无需在构造/析构时插拔 `composite_roots` 双链表（[`next/03 §3.2`](../next/03_gc_and_managed_heap.md)）；
+   - **零 `trace_fn` / `detach_fn` 代码生成**：无需为每个含 `gc` 类型生成追踪与拆边函数（[`next/03 §7`](../next/03_gc_and_managed_heap.md)）；
    - **零后备标记-清扫收集器**：运行期永不触发整堆扫描，100% 确定性在 `rc == 0` 时当场析构并归还内存。
 
 ---
@@ -198,11 +198,11 @@ pub fn bind_ok(c: gc Controller) -> void {
 
 | 类别 | 文件 | 修改内容 |
 | :--- | :--- | :--- |
-| **vNext 托管堆规范** | [`docs/design/specs/next/03_gc_and_managed_heap.md`](../design/specs/next/03_gc_and_managed_heap.md) | 新增一节 `gc_policy` 三档策略（`cyclic` / `acyclic` / `forbid`）、强 `gc` 类型图 $G_S$ 与可变边静态无环判据，以及 `acyclic` 构建下豁免影子栈与后备追踪的规则 |
-| **vNext 谓词表** | [`docs/design/specs/next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) | §4.3 补充说明 `MayContainStrongGc` 在 `acyclic` 模式下细分为只读边与可变边，供类型图 SCC 检查消费 |
-| **模块与包配置** | [`docs/design/specs/surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) | §4 `Tapestry.toml` 补充 `gc_policy = "cyclic" \| "acyclic" \| "forbid"` 配置说明 |
-| **诊断码注册表** | [`docs/design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md) | 登记 `E0339_GC_STRONG_CYCLE_POTENTIAL`（`vnext`，定义处 `next/03`） |
-| **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](./next_full_implementation_plan.md) | 在阶段 2 S2.4（`next/03` 统一引用计数）加入 `--gc-policy=acyclic` 与 `E0339` 静态检查 |
+| **vNext 托管堆规范** | [`docs/design/specs/next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) | 新增一节 `gc_policy` 三档策略（`cyclic` / `acyclic` / `forbid`）、强 `gc` 类型图 $G_S$ 与可变边静态无环判据，以及 `acyclic` 构建下豁免影子栈与后备追踪的规则 |
+| **vNext 谓词表** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) | §4.3 补充说明 `MayContainStrongGc` 在 `acyclic` 模式下细分为只读边与可变边，供类型图 SCC 检查消费 |
+| **模块与包配置** | [`docs/design/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) | §4 `Tapestry.toml` 补充 `gc_policy = "cyclic" \| "acyclic" \| "forbid"` 配置说明 |
+| **诊断码注册表** | [`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) | 登记 `E0339_GC_STRONG_CYCLE_POTENTIAL`（`vnext`，定义处 `next/03`） |
+| **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) | 在阶段 2 S2.4（`next/03` 统一引用计数）加入 `--gc-policy=acyclic` 与 `E0339` 静态检查 |
 
 ---
 
