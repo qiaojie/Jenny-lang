@@ -1,0 +1,10 @@
+// case: E0513-P1
+// spec: next/01 §1.4（包级孤儿规则：impl 在 type 所属包内合法）
+// expect: -
+// mode: run
+// milestone: M4
+
+module case
+import ty.{W}
+
+pub fn use(w: W) -> i64 { return w.n }

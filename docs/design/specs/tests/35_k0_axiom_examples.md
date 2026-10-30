@@ -262,7 +262,7 @@ fn bad(own v: Vec<Elem>, own e: Elem) {
 
 依据：A8；core/01 §2、core/04 §5.3。卡片：不适用——卡片模板没有承接 A8 的行（K0 A8 无“承接”项），下标与偏移的检查不随存储类别变化。
 
-```jenny k0 A8-P1 mode=gap expect=-
+```jenny k0 A8-P1 mode=run expect=-
 pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
   var acc: i64 = 0
   guard n <= buf.len() else { return acc }
@@ -277,9 +277,9 @@ pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
 }
 ```
 
-`uncheck` 围栏内每次下标都有支配 guard。期望零诊断。◐ 待 C4（BoundsProver）。
+`uncheck` 围栏内每次下标都有支配 guard。期望零诊断。
 
-```jenny k0 A8-N1 mode=gap expect=E0711
+```jenny k0 A8-N1 mode=run expect=E0711
 fn bad(buf: []u8, i: i64) -> u8 {
   uncheck(buf) {
     val x: u8 = buf[i]
@@ -289,15 +289,15 @@ fn bad(buf: []u8, i: i64) -> u8 {
 }
 ```
 
-围栏内下标未证明在界内。期望 `E0711`。◐ 待 C4。
+围栏内下标未证明在界内。期望 `E0711`。
 
-```jenny k0 A8-P2 mode=gap expect=-
+```jenny k0 A8-P2 mode=run expect=-
 fn at(xs: []i64, i: i64) -> i64 {
   return xs[i]
 }
 ```
 
-围栏外的默认下标走运行期检查：静态零诊断，`i` 越界时报 `INDEX_OUT_OF_BOUNDS`，先于访问。◐ 待 C3b 后端（M2b，运行级用例）。
+围栏外的默认下标走运行期检查：静态零诊断，`i` 越界时报 `INDEX_OUT_OF_BOUNDS`，先于访问（jrt 断言已覆盖）。
 
 ---
 
@@ -1115,7 +1115,7 @@ fn many(n: gc Node) -> void {
 | A5 | 1 | 1 | 2 | `E0202` | ✅ 实跑 3/3（C3.3） | C3 |
 | A6 | 2 | 1 | 3 | `E0203`、`E0205`、`E0226` | ✅ 实跑 4/4（A6-N3 的 `E0226` 随 C3.5 提前落地） | C3 |
 | A7 | 3 | 4 | 2 | `E0202`、`E0203`（`E0712` 随 2026-10-30 M-S1 退役：A7-N1 / N2 翻转为 A7-P2 / P3，新增 A7-P4、A7-N3 / N4） | ◐ 待 M6 | K-3（M6） |
-| A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ◐ 待 C4 / C3b 后端 | C4 BoundsProver + C3b 后端（M2b） |
+| A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ✅ run（S1.4 C4 BoundsProver 落地） | — |
 | A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`、`E0714`；`RUNTIME_BORROW_VIOLATION` | ◐ 待 M5 / M6 | K-4、K-6（M5）；K-7（M6） |
 | A10 | 3 | 1 | 2 | `E0335`（B6c 改名）、`E0227` | ◐ 待 M5 | C2（σ 析构点）；K-2、K-4、K-6（M5） |
 | A11 | 3 | 1 | 2 | `E0322`；`ArenaError.Invalid`；`HandleError.Invalid` | ◐ 待 M5 | K-4、K-6（M5） |
@@ -1170,9 +1170,9 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A5-P1 | run | - | - | ✅ 通过 |
 | A5-N1 | run | E0202 | E0202 | ✅ 通过 |
 | A5-N2 | run | E0202 | E0202 | ✅ 通过 |
-| A8-P1 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
-| A8-N1 | gap | E0711 | - | ◐ 漏报（组件未实现） |
-| A8-P2 | gap | - | - | ◐ 零诊断（组件未实现，不构成验证） |
+| A8-P1 | run | - | - | ✅ S1.4 BoundsProver 通过 |
+| A8-N1 | run | E0711 | - | ✅ S1.4 BoundsProver 拦截 |
+| A8-P2 | run | - | - | ✅ 静态零诊断；运行期 INDEX_OUT_OF_BOUNDS 由 jrt 断言覆盖 |
 | A3-P2 | run | - | - | ✅ 通过 |
 | A3-N6 | run | E0106 | E0106 | ✅ 通过 |
 | A3-N7 | run | E0106 | E0106 | ✅ 通过 |
@@ -1232,7 +1232,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 共 71 条：run 29/29 通过；gap 6 条（待组件 6，已命中 0，误报 0）；parse 36 条（解析通过 36）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
 
 - **`run`**：29/29 通过——C2 第一批 11 条（A1 5、A2 3、A3 3），C3.2 视图逃逸 6 条（A4-P1/N1/N2、A6-P1/N1/N2），C3.3 冻结与预约 9 条（A3-P2/N3–N7、A5-P1/N1/N2），C3.5 两层摘要与 drop 钩子 3 条（A4-P2、A4-N3、A6-N3）。
-- **`gap`**：6 条——A2-P3、A8-P2 待 C3b 后端（M2b）；A8-P1、A8-N1 待 C4（M3）；A4-P3、A4-N4 为构建级用例（两次构建比对摘要），由 C3.5 `flow_summary_tests` 承接验证，单文件实跑不构成验证。
+- **`gap`**：4 条——A2-P3 待 C3b 后端（M2b）；A4-P3、A4-N4 为构建级用例（两次构建比对摘要），由 C3.5 `flow_summary_tests` 承接验证，单文件实跑不构成验证。（A8-P1/N1/P2 于 S1.4 随 BoundsProver 转正。）
 - **`parse`**：36 条全部可解析，其中 34 条被 `E0109` 门禁按 deferred 特性拦截，符合预期；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。原先因 F-2 报 `E0105` 的 A11-N1、A12-N1、A15-N1，已于 2026-10-28 落地批次 B4 随文法切换为“解析通过（门禁 E0109）”。
 
 ### 6.3 编写中发现的问题

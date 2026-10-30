@@ -1,0 +1,573 @@
+// ============================================================================
+// bounds_prover —— core/04 §5.3 朴素边界证明器（S1.4 / C4）
+//
+// `uncheck(seq1..seqN)` 围栏内对列出序列的每次下标必须证明在界内：
+//   (a) guard 路径公理——支配当前点的 guard/if/循环条件比较谓词作为已知事实；
+//   (b) 线性区间代数——i64 变量在赋值与 +/- 上的常量区间传播；
+//   for i in a..b 循环变量自动获得 a <= i <= b-1。
+// 证明通过：下标免检且不向推导集引入 Unsafe；证明失败：E0711，不回退运行期检查。
+// 围栏规则 3：列出序列结构冻结——push/remove/clear/insert/own/mut/drop/覆写
+//   报 E0202 围栏变体（下标写 s[i]=v 不改变 len，不在禁令内）。
+// ============================================================================
+
+import type { BinaryExpr, Block, Expr, FnDecl, ModuleFile, Stmt, TopDecl } from "../frontend/surface_ast.ts";
+import type { SourceSpan } from "../frontend/span.ts";
+
+export const E0711 = "E0711_UNPROVEN_BOUNDS_CONTAINMENT";
+const FIX_E0711 = "补一条支配该访问的 guard（如 guard i < seq.len() else …），或改用围栏外受检下标 seq[i]。";
+const E0202 = "E0202_VIEW_INVALIDATION";
+const FIX_E0202_FENCE = "uncheck 围栏内列出序列结构冻结：把 push/remove/clear/own/mut/drop/覆写移出围栏。";
+
+export interface BoundsDiag {
+  readonly code: string;
+  readonly message: string;
+  readonly fixRecipe: string;
+  readonly span: SourceSpan;
+}
+
+// ---------------------------------------------------------------------------
+// 线性原子与比较事实
+// ---------------------------------------------------------------------------
+
+/** 线性原子：v + c 或 len(v) + c 或纯常量 c（v/len 不同时出现） */
+interface Atom {
+  readonly c: bigint;
+  readonly v?: string;
+  readonly len?: string;
+}
+
+/** 规范化的 <= 约束边：from.expr <= to.expr + w（from/to 已把 .c 折入 w） */
+interface Edge {
+  readonly from: string; // key：v:name 或 l:name
+  readonly to: string;
+  readonly w: bigint;
+}
+
+const keyOf = (a: Atom): string | null =>
+  a.v !== undefined ? `v:${a.v}` : a.len !== undefined ? `l:${a.len}` : null;
+
+/** 表达式 → 线性原子；无法成形的归 null（保守=证明失败） */
+function atomOf(e: Expr | null): Atom | null {
+  if (e === null) return null;
+  switch (e.kind) {
+    case "IdentExpr":
+      return { c: 0n, v: e.name };
+    case "LiteralExpr":
+      return e.litKind === "int" ? { c: BigInt(e.value.replace(/_/g, "")) } : null;
+    case "CallExpr": {
+      const len = lenTargetOf(e);
+      return len !== null ? { c: 0n, len } : null;
+    }
+    case "FieldExpr":
+      if (e.name === "len" && e.target.kind === "IdentExpr") return { c: 0n, len: e.target.name };
+      return null;
+    case "UnaryExpr":
+      if (e.op === "-" && e.operand.kind === "LiteralExpr" && e.operand.litKind === "int") {
+        return { c: -BigInt(e.operand.value.replace(/_/g, "")) };
+      }
+      return null;
+    case "BinaryExpr": {
+      if (e.op !== "+" && e.op !== "-") return null;
+      const l = atomOf(e.left);
+      const r = atomOf(e.right);
+      if (l === null || r === null || r.v !== undefined || r.len !== undefined) return null;
+      return { c: l.c + (e.op === "+" ? r.c : -r.c), v: l.v, len: l.len };
+    }
+    case "GroupExpr":
+      return atomOf(e.inner);
+    default:
+      return null;
+  }
+}
+
+/** `x.len()` → 序列名 */
+function lenTargetOf(e: Expr): string | null {
+  if (e.kind !== "CallExpr") return null;
+  const cal = e.callee;
+  if (cal.kind === "FieldExpr" && cal.name === "len" && cal.target.kind === "IdentExpr") return cal.target.name;
+  return null;
+}
+
+const CMP_OPS = new Set(["<", "<=", ">", ">=", "=="]);
+
+/** 比较谓词 → 约束边。`a <= b + c` 形（右侧可含常量偏移）；原子含 .c 的全部折入边权 */
+function edgesOfCond(e: Expr | null, out: Edge[], loOut?: Map<string, bigint>): void {
+  if (e === null) return;
+  if (e.kind === "GroupExpr") return edgesOfCond(e.inner, out, loOut);
+  if (e.kind === "BinaryExpr" && e.op === "&&") {
+    edgesOfCond(e.left, out, loOut);
+    edgesOfCond(e.right, out, loOut);
+    return;
+  }
+  if (e.kind !== "BinaryExpr" || !CMP_OPS.has(e.op)) return;
+  const l = atomOf(e.left);
+  const r = atomOf(e.right);
+  if (l === null || r === null) return;
+  const push = (a: Atom, b: Atom, w: bigint): void => {
+    // a <= b + w；常量→变量边补充变量下界
+    const ka = keyOf(a);
+    const kb = keyOf(b);
+    if (ka === null && kb !== null && loOut !== undefined) {
+      const lo = a.c - w - b.c; // a.c <= b.expr + w → b.expr >= a.c - w
+      const prev = loOut.get(kb);
+      if (prev === undefined || lo > prev) loOut.set(kb, lo);
+    }
+    if (ka !== null && kb !== null) out.push({ from: ka, to: kb, w: w + b.c - a.c });
+  };
+  switch (e.op) {
+    case "<":
+      push(l, r, -1n);
+      break;
+    case "<=":
+      push(l, r, 0n);
+      break;
+    case ">":
+      push(r, l, -1n);
+      break;
+    case ">=":
+      push(r, l, 0n);
+      break;
+    case "==":
+      push(l, r, 0n);
+      push(r, l, 0n);
+      break;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 环境：变量常量下界 + 事实边（分块层叠）
+// ---------------------------------------------------------------------------
+
+interface Env {
+  readonly lo: Map<string, bigint>; // key "v:name"|"l:name" → 最大已知下界
+  readonly edges: Edge[];
+  readonly parent: Env | null;
+}
+
+function childEnv(parent: Env | null): Env {
+  return { lo: new Map(parent?.lo ?? []), edges: [], parent };
+}
+
+function allEdges(e: Env | null): Edge[] {
+  const out: Edge[] = [];
+  for (let cur = e; cur !== null; cur = cur.parent) out.push(...cur.edges);
+  return out;
+}
+
+function loOf(e: Env | null, k: string): bigint | null {
+  for (let cur = e; cur !== null; cur = cur.parent) {
+    const l = cur.lo.get(k);
+    if (l !== undefined) return l;
+  }
+  return null;
+}
+
+/** from <= to 可证：最小偏移路径存在且满足 bound */
+function provableLE(a: Atom, b: Atom, edges: readonly Edge[]): boolean {
+  const ka = keyOf(a);
+  const kb = keyOf(b);
+  if (ka === null || kb === null) return false;
+  // 最短路（边数有限、负权可能——迭代至收敛上界 n 轮）
+  const keys = new Set<string>();
+  for (const e of edges) {
+    keys.add(e.from);
+    keys.add(e.to);
+  }
+  const dist = new Map<string, bigint>([[ka, 0n]]);
+  for (let i = 0; i < keys.size; i++) {
+    let changed = false;
+    for (const e of edges) {
+      const d = dist.get(e.from);
+      if (d === undefined) continue;
+      const nd = d + e.w;
+      const prev = dist.get(e.to);
+      if (prev === undefined || nd < prev) {
+        dist.set(e.to, nd);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  const w = dist.get(kb);
+  // a.expr <= b.expr + w；b.expr = b.var + b.c，a.expr = a.var + a.c
+  return w !== undefined && w + b.c - a.c <= 0n;
+}
+
+function provableGE0(a: Atom, e: Env | null): boolean {
+  const k = keyOf(a);
+  if (k === null) return a.c >= 0n;
+  if (a.len !== undefined) return a.c >= 0n; // len(x) >= 0 恒真
+  const lo = loOf(e, k);
+  return lo !== null && a.c + lo >= 0n;
+}
+
+// ---------------------------------------------------------------------------
+// 遍历
+// ---------------------------------------------------------------------------
+
+interface Ctx {
+  readonly diags: BoundsDiag[];
+}
+
+function diag(ctx: Ctx, code: string, message: string, fix: string, span: SourceSpan): void {
+  ctx.diags.push({ code, message, fixRecipe: fix, span });
+}
+
+const MUT_METHODS = new Set(["push", "remove", "clear", "insert", "set_len", "pop", "truncate"]);
+
+/** 列出序列的结构冻结：s∈S 上的结构方法调用 / own / mut 实参 / drop / 覆写 */
+function freezeCheck(ctx: Ctx, x: Expr | null, listed: ReadonlySet<string>): void {
+  if (x === null) return;
+  switch (x.kind) {
+    case "CallExpr": {
+      const cal = x.callee;
+      if (cal.kind === "FieldExpr" && cal.target.kind === "IdentExpr" && listed.has(cal.target.name) && MUT_METHODS.has(cal.name)) {
+        diag(ctx, E0202, `uncheck 围栏内列出序列 ${cal.target.name} 结构冻结：禁 ${cal.name}（len 不变式是证明前提）`, FIX_E0202_FENCE, x.span);
+      }
+      for (const a of x.args) {
+        if (a.mode !== null && a.value.kind === "IdentExpr" && listed.has(a.value.name)) {
+          diag(ctx, E0202, `uncheck 围栏内列出序列 ${a.value.name} 结构冻结：禁 ${a.mode} 实参`, FIX_E0202_FENCE, a.span);
+        }
+      }
+      break;
+    }
+    case "OwnExpr":
+      if (x.inner.kind === "IdentExpr" && listed.has(x.inner.name)) {
+        diag(ctx, E0202, `uncheck 围栏内列出序列 ${x.inner.name} 结构冻结：禁 own`, FIX_E0202_FENCE, x.span);
+      }
+      break;
+    default:
+      break;
+  }
+  for (const v of Object.values(x)) {
+    if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
+      const k = (v as { kind: string }).kind;
+      if (k.endsWith("Expr") || k === "DivergeExpr") freezeCheck(ctx, v as Expr, listed);
+      else if (k === "Block") walkFreezeBlock(ctx, v as Block, listed);
+    } else if (Array.isArray(v)) {
+      for (const it of v) {
+        if (it !== null && typeof it === "object" && "kind" in it) {
+          const k = (it as { kind: string }).kind;
+          if (k === "CallArg") freezeCheck(ctx, (it as { value: Expr }).value, listed);
+          else if (k.endsWith("Expr")) freezeCheck(ctx, it as Expr, listed);
+        }
+      }
+    }
+  }
+}
+
+function walkFreezeBlock(ctx: Ctx, b: Block, listed: ReadonlySet<string>): void {
+  for (const s of b.stmts) freezeStmt(ctx, s, listed);
+  if (b.tail !== null) freezeCheck(ctx, b.tail, listed);
+}
+
+function freezeStmt(ctx: Ctx, s: Stmt, listed: ReadonlySet<string>): void {
+  switch (s.kind) {
+    case "AssignStmt": {
+      // 整绑定覆写改变所指序列（len 不变式失效）；s[i]=/s.f= 不改 len 不在禁令
+      if (listed.has(s.target.base) && s.target.path.length === 0) {
+        diag(ctx, E0202, `uncheck 围栏内列出序列 ${s.target.base} 结构冻结：禁 覆写`, FIX_E0202_FENCE, s.span);
+      }
+      freezeCheck(ctx, s.value, listed);
+      return;
+    }
+    case "DropStmt":
+      if (s.target.kind === "IdentExpr" && listed.has(s.target.name)) {
+        diag(ctx, E0202, `uncheck 围栏内列出序列 ${s.target.name} 结构冻结：禁 drop`, FIX_E0202_FENCE, s.span);
+      }
+      return;
+    case "ValStmt":
+    case "VarStmt":
+      freezeCheck(ctx, s.value, listed);
+      return;
+    case "ExprStmt":
+      freezeCheck(ctx, s.expr, listed);
+      return;
+    case "WhileStmt":
+      freezeCheck(ctx, s.cond, listed);
+      walkFreezeBlock(ctx, s.body, listed);
+      return;
+    case "ForStmt":
+      freezeCheck(ctx, s.iter, listed);
+      walkFreezeBlock(ctx, s.body, listed);
+      return;
+    case "GuardStmt":
+      freezeCheck(ctx, s.cond, listed);
+      walkFreezeBlock(ctx, s.elseBlock, listed);
+      return;
+    case "UncheckStmt":
+      walkFreezeBlock(ctx, s.body, new Set([...listed, ...s.names]));
+      return;
+    case "MaskStmt":
+    case "RcheckStmt":
+      walkFreezeBlock(ctx, s.body, listed);
+      return;
+    default:
+      for (const v of Object.values(s)) {
+        if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
+          const k = (v as { kind: string }).kind;
+          if (k.endsWith("Expr")) freezeCheck(ctx, v as Expr, listed);
+          else if (k === "Block") walkFreezeBlock(ctx, v as Block, listed);
+        }
+      }
+  }
+}
+
+/** 赋值更新变量常量下界（只跟踪纯常量与自增减） */
+function applyAssign(lo: Map<string, bigint>, name: string, rhs: Expr, op: string): void {
+  const a = atomOf(rhs);
+  const k = `v:${name}`;
+  if (a === null) {
+    lo.delete(k);
+    return;
+  }
+  if (op !== "=") {
+    const prev = lo.get(k);
+    if (prev === undefined || a.v !== undefined || a.len !== undefined) {
+      lo.delete(k);
+      return;
+    }
+    lo.set(k, op === "+=" ? prev + a.c : op === "-=" ? prev - a.c : prev);
+    return;
+  }
+  if (a.v === name && a.len === undefined) {
+    const prev = lo.get(k);
+    if (prev !== undefined) lo.set(k, prev + a.c);
+    return;
+  }
+  if (a.v === undefined && a.len === undefined) lo.set(k, a.c);
+  else lo.delete(k);
+}
+
+/** 围栏内表达式扫描：对列出序列的下标访问做界内证明；表达式级 if/match 走条件环境 */
+function scanExpr(ctx: Ctx, x: Expr | null, e: Env, listed: ReadonlySet<string>): void {
+  if (x === null) return;
+  switch (x.kind) {
+    case "IndexExpr": {
+      if (x.target.kind === "IdentExpr" && listed.has(x.target.name)) {
+        const idx = atomOf(x.index);
+        const edges = allEdges(e);
+        const bound: Atom = { c: -1n, len: x.target.name }; // i <= len - 1 ⟺ i < len
+        const ok = idx !== null && provableGE0(idx, e) && provableLE(idx, bound, edges);
+        if (!ok) {
+          diag(
+            ctx,
+            E0711,
+            `uncheck 围栏内下标 \`${x.target.name}[…]\` 未证明在界内（需支配 guard / 区间代数推出 0 <= i < ${x.target.name}.len()）`,
+            FIX_E0711,
+            x.span,
+          );
+        }
+      }
+      scanExpr(ctx, x.target, e, listed);
+      scanExpr(ctx, x.index, e, listed);
+      return;
+    }
+    case "IfExpr": {
+      scanExpr(ctx, x.cond, e, listed);
+      const thenEnv = childEnv(e);
+      edgesOfCond(x.cond, thenEnv.edges, thenEnv.lo);
+      walkBlock(ctx, x.then, thenEnv, listed);
+      if (x.elseBranch !== null) {
+        if (x.elseBranch.kind === "Block") walkBlock(ctx, x.elseBranch, e, listed);
+        else scanExpr(ctx, x.elseBranch, e, listed);
+      }
+      return;
+    }
+    case "MatchExpr":
+      scanExpr(ctx, x.scrutinee, e, listed);
+      for (const arm of x.arms) {
+        const armEnv = childEnv(e);
+        if (arm.guard !== null) {
+          scanExpr(ctx, arm.guard, e, listed);
+          edgesOfCond(arm.guard, armEnv.edges, armEnv.lo);
+        }
+        if (arm.body.kind === "Block") walkBlock(ctx, arm.body, armEnv, listed);
+        else scanExpr(ctx, arm.body, armEnv, listed);
+      }
+      return;
+    case "CallExpr":
+      scanExpr(ctx, x.callee, e, listed);
+      for (const a of x.args) scanExpr(ctx, a.value, e, listed);
+      return;
+    case "ClosureExpr": {
+      const inner = childEnv(e);
+      if (x.body.kind === "Block") walkBlock(ctx, x.body, inner, listed);
+      else scanExpr(ctx, x.body, inner, listed);
+      return;
+    }
+    case "CatchExpr":
+      scanExpr(ctx, x.inner, e, listed);
+      if (x.body.kind === "Block") walkBlock(ctx, x.body, childEnv(e), listed);
+      else scanExpr(ctx, x.body, e, listed);
+      return;
+    default:
+      for (const v of Object.values(x)) {
+        if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
+          const k = (v as { kind: string }).kind;
+          if (k.endsWith("Expr") || k === "DivergeExpr") scanExpr(ctx, v as Expr, e, listed);
+          else if (k === "Block") walkBlock(ctx, v as Block, e, listed);
+        } else if (Array.isArray(v)) {
+          for (const it of v) {
+            if (it !== null && typeof it === "object" && "kind" in it) {
+              const k = (it as { kind: string }).kind;
+              if (k === "CallArg") scanExpr(ctx, (it as { value: Expr }).value, e, listed);
+              else if (k.endsWith("Expr")) scanExpr(ctx, it as Expr, e, listed);
+            }
+          }
+        }
+      }
+  }
+}
+
+function walkBlock(ctx: Ctx, b: Block, e: Env, listed: ReadonlySet<string>): void {
+  const inner = childEnv(e);
+  for (const s of b.stmts) walkStmt(ctx, s, inner, listed);
+  if (b.tail !== null) scanExpr(ctx, b.tail, inner, listed);
+}
+
+function walkStmt(ctx: Ctx, s: Stmt, e: Env, listed: ReadonlySet<string>): void {
+  switch (s.kind) {
+    case "ValStmt":
+      scanExpr(ctx, s.value, e, listed);
+      return;
+    case "VarStmt":
+      scanExpr(ctx, s.value, e, listed);
+      applyAssign(e.lo, s.name, s.value, "=");
+      return;
+    case "AssignStmt":
+      scanExpr(ctx, s.value, e, listed);
+      applyAssign(e.lo, s.target.base, s.value, s.op);
+      return;
+    case "GuardStmt":
+      scanExpr(ctx, s.cond, e, listed);
+      walkBlock(ctx, s.elseBlock, e, listed);
+      edgesOfCond(s.cond, e.edges, e.lo); // guard 公理支配其后同块语句
+      return;
+    case "WhileStmt": {
+      scanExpr(ctx, s.cond, e, listed);
+      const body = childEnv(e);
+      edgesOfCond(s.cond, body.edges, body.lo); // 循环条件支配体
+      walkBlock(ctx, s.body, body, listed);
+      return;
+    }
+    case "ForStmt": {
+      scanExpr(ctx, s.iter, e, listed);
+      const body = childEnv(e);
+      if (s.iter.kind === "BinaryExpr" && s.iter.op === "..") {
+        const a = atomOf(s.iter.left);
+        const b = atomOf(s.iter.right);
+        if (a !== null && keyOf(a) === null) body.lo.set(`v:${s.item}`, a.c);
+        else if (a !== null && keyOf(a) !== null) body.edges.push({ from: `v:${s.item}`, to: keyOf(a)!, w: 0n + a.c });
+        if (b !== null && keyOf(b) !== null) body.edges.push({ from: `v:${s.item}`, to: keyOf(b)!, w: -1n + b.c });
+      }
+      walkBlock(ctx, s.body, body, listed);
+      return;
+    }
+    case "ReturnStmt":
+    case "RaiseStmt":
+      scanExpr(ctx, s.value, e, listed);
+      return;
+    case "ExprStmt":
+      scanExpr(ctx, s.expr, e, listed);
+      return;
+    case "UncheckStmt": {
+      const inner = new Set([...listed, ...s.names]);
+      walkBlock(ctx, s.body, e, inner);
+      for (const st of s.body.stmts) freezeStmt(ctx, st, inner);
+      return;
+    }
+    case "MaskStmt":
+    case "RcheckStmt":
+      walkBlock(ctx, s.body, e, listed);
+      return;
+    default:
+      for (const v of Object.values(s)) {
+        if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
+          const k = (v as { kind: string }).kind;
+          if (k.endsWith("Expr")) scanExpr(ctx, v as Expr, e, listed);
+          else if (k === "Block") walkBlock(ctx, v as Block, e, listed);
+        }
+      }
+  }
+}
+
+/** 外层扫描：uncheck 进入证明态；guard/条件公理沿外层环境累积（uncheck 可嵌在守卫内） */
+function scanTop(ctx: Ctx, s: Stmt, e: Env): void {
+  switch (s.kind) {
+    case "UncheckStmt": {
+      const listed = new Set(s.names);
+      walkBlock(ctx, s.body, e, listed);
+      const fe = childEnv(e);
+      for (const st of s.body.stmts) freezeStmt(ctx, st, listed);
+      return;
+    }
+    case "GuardStmt":
+      scanExpr(ctx, s.cond, e, new Set());
+      scanTopBlock(ctx, s.elseBlock, e);
+      edgesOfCond(s.cond, e.edges, e.lo);
+      return;
+    case "WhileStmt": {
+      const body = childEnv(e);
+      edgesOfCond(s.cond, body.edges, body.lo);
+      scanTopBlock(ctx, s.body, body);
+      return;
+    }
+    case "ForStmt": {
+      const body = childEnv(e);
+      if (s.iter.kind === "BinaryExpr" && s.iter.op === "..") {
+        const a = atomOf(s.iter.left);
+        const b = atomOf(s.iter.right);
+        if (a !== null && keyOf(a) === null) body.lo.set(`v:${s.item}`, a.c);
+        if (b !== null && keyOf(b) !== null) body.edges.push({ from: `v:${s.item}`, to: keyOf(b)!, w: -1n + b.c });
+      }
+      scanTopBlock(ctx, s.body, body);
+      return;
+    }
+    case "VarStmt":
+      applyAssign(e.lo, s.name, s.value, "=");
+      return;
+    case "AssignStmt":
+      applyAssign(e.lo, s.target.base, s.value, s.op);
+      return;
+    case "ExprStmt":
+      scanExpr(ctx, s.expr, e, new Set());
+      return;
+    case "MaskStmt":
+    case "RcheckStmt":
+      scanTopBlock(ctx, s.body, e);
+      return;
+    default:
+      for (const v of Object.values(s)) {
+        if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
+          const k = (v as { kind: string }).kind;
+          if (k.endsWith("Expr")) scanExpr(ctx, v as Expr, e, new Set());
+          else if (k === "Block") scanTopBlock(ctx, v as Block, e);
+        }
+      }
+  }
+}
+
+function scanTopBlock(ctx: Ctx, b: Block, e: Env): void {
+  const inner = childEnv(e);
+  for (const s of b.stmts) scanTop(ctx, s, inner);
+}
+
+function walkFn(ctx: Ctx, f: FnDecl): void {
+  if (f.body === null) return;
+  const outer = childEnv(null);
+  for (const s of f.body.stmts) scanTop(ctx, s, outer);
+  if (f.body.tail !== null) scanExpr(ctx, f.body.tail, outer, new Set());
+}
+
+export function checkBounds(file: ModuleFile): BoundsDiag[] {
+  const ctx: Ctx = { diags: [] };
+  const go = (d: TopDecl): void => {
+    if (d.kind === "FnDecl") walkFn(ctx, d);
+    else if (d.kind === "ImplDecl" || d.kind === "TraitDecl") {
+      for (const m of d.members) if (m.kind === "FnDecl") walkFn(ctx, m);
+    }
+  };
+  for (const d of file.items) go(d);
+  return ctx.diags;
+}

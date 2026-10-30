@@ -18,6 +18,8 @@ import { exportFileTerms } from "./frontend/term_export.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode } from "./sema/check.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome } from "./backend/js/run.ts";
+import { loadPackage, reachableModules } from "./module/package.ts";
+import { auditTestLiterals } from "./verify/test_literal_audit.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 
@@ -179,12 +181,18 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
       ? (pairOk ? jniBlueprintAsts : [])
       : jniBlueprintAsts;
     const segInputs = current.segs.map((s) => ({ fenceKind: s.segment.fenceKind, ast: s.ast }));
+    // S1.4：包/模块图与效果推导需要文件系统视角——以入口文件为锚装载依赖闭包
+    const pkg = loadPackage(file);
+    const seen = new Set<string>();
     for (const seg of current.segs) {
       if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
       const fileStem = file.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
       // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
       const segBps = segBlueprints(file, segInputs, seg.ast, localBlueprints);
-      for (const s of checkModule(seg.ast, segBps, fileStem)) {
+      for (const s of checkModule(seg.ast, segBps, fileStem, pkg)) {
+        const key = `${s.code}@${s.span.file}:${s.span.startLine}:${s.span.startCol}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
         seg.diagnostics.push({
           message: `[${s.code}] ${s.message}`,
           span: s.span,
@@ -208,6 +216,19 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
           if (jniSide === current) seg.diagnostics.push(diag);
           else paired.push({ lines: jniSide.lines, diag: { ...diag, span: toFileSpan(d.span, seg.segment) } });
         }
+      }
+      // S1.4：jenny_test 字面量过拟合审计（E0905）——实现侧字面量命中蓝图测试断言字面量即报
+      const testAsts = jniSide.segs.filter((s) => s.segment.fenceKind === "jenny_test").map((s) => s.ast);
+      for (const d of auditTestLiterals(impls, testAsts)) {
+        paired.push({
+          lines: jnSide.lines,
+          diag: {
+            message: `[${d.code}] ${d.message}`,
+            span: d.span,
+            code: d.code,
+            fixRecipe: d.fixRecipe,
+          },
+        });
       }
       if (jniSide === current) {
         for (const seg of jnSide.segs) {
@@ -320,6 +341,12 @@ function cmdRun(args: string[]): number {
   const files = [file];
   const sib = siblingPath(file);
   if (sib !== null && existsSync(sib)) files.push(sib);
+  // S1.4：模块目录装载——import 闭包可达的同包/依赖 .jn 实现模块并入同一 VM
+  if (existsSync(file)) {
+    for (const m of reachableModules(loadPackage(file))) {
+      if (!m.isBlueprint && !files.includes(m.path)) files.push(m.path);
+    }
+  }
   const inputs = [];
   const parseErrors: string[] = [];
   for (const f of files) {

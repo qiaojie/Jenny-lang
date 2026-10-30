@@ -1,7 +1,7 @@
 // case: E0204-P1
 // spec: core/04 §5.1、§5.2；surface/02 §4
 // expect: -
-// mode: gap
+// mode: run
 // milestone: M3
 
 module case

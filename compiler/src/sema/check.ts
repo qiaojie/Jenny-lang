@@ -13,6 +13,9 @@ import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ow
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
 import { checkDeclRules } from "../verify/decl_check.ts";
+import { checkBounds } from "../verify/bounds_prover.ts";
+import { checkModuleGraph, checkOrphanImpls, type LoadedPackage } from "../module/package.ts";
+import { inferEffects } from "../verify/effect_inferencer.ts";
 
 export type { SemaDiagnostic };
 export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkTypeWellformed, isWarningCode };
@@ -34,17 +37,30 @@ export function checkModule(
   file: ModuleFile,
   blueprints: readonly ModuleFile[] = [],
   fileStem: string | null = null,
+  pkg: LoadedPackage | null = null,
 ): SemaDiagnostic[] {
-  return checkModuleReport(file, blueprints, fileStem).diagnostics;
+  return checkModuleReport(file, blueprints, fileStem, pkg).diagnostics;
 }
 
 export function checkModuleReport(
   file: ModuleFile,
   blueprints: readonly ModuleFile[] = [],
   fileStem: string | null = null,
+  pkg: LoadedPackage | null = null,
 ): CheckReport {
   const resolved = resolveModule(file, blueprints);
   const ownership = checkOwnership(desugarModule(file, resolved.opaque));
+  const pkgDiags: SemaDiagnostic[] = [];
+  if (pkg !== null) {
+    for (const d of [...checkModuleGraph(pkg), ...checkOrphanImpls(pkg)]) {
+      if (d.span.file === file.items[0]?.span.file || file.items.some((it) => it.span === d.span)) {
+        pkgDiags.push({ code: d.code, message: d.message, fixRecipe: d.fixRecipe, span: d.span });
+      }
+    }
+    for (const d of inferEffects(pkg).diags) {
+      pkgDiags.push({ code: d.code, message: d.message, fixRecipe: d.fixRecipe, span: d.span });
+    }
+  }
   return {
     diagnostics: [
       ...resolved.diagnostics,
@@ -53,6 +69,8 @@ export function checkModuleReport(
       ...checkTypeWellformed(file),
       ...checkDeclRules(file, blueprints, fileStem),
       ...checkMissingEnsures(file, blueprints),
+      ...checkBounds(file),
+      ...pkgDiags,
     ],
     unknownSites: ownership.unknownSites,
     flowImpls: ownership.flowImpls,

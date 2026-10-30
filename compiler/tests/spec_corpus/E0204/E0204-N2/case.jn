@@ -1,0 +1,12 @@
+// case: E0204-N2
+// spec: core/04 §5.1、§5.2；surface/02 §4
+// expect: E0204
+// mode: run
+// milestone: M3
+
+module case
+import lib.{touch}
+
+pub fn root() {
+  touch()
+}

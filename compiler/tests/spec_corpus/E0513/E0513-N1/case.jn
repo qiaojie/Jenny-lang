@@ -1,0 +1,12 @@
+// case: E0513-N1
+// spec: next/01 §1.4（包级孤儿规则）
+// expect: E0513
+// mode: run
+// milestone: M4
+
+module case
+import t.{Show}
+import ty.{W}
+
+impl Show for W {
+}

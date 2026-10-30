@@ -1,0 +1,3 @@
+# 授予为空，但 C 调用在 mask [Unsafe] 内——Unsafe 不进入推导集
+[dependencies]
+case = { path = ".", allow_effects = [] }

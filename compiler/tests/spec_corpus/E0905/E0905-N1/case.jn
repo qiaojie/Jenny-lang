@@ -1,7 +1,7 @@
 // case: E0905-N1
 // spec: surface/02 §6
 // expect: E0905
-// mode: gap
+// mode: run
 // milestone: M4
 
 pub fn answer(x: i64) -> i64 {

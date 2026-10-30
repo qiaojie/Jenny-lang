@@ -1,0 +1,7 @@
+module ty
+import t.{Show}
+
+pub struct W { n: i64 }
+
+impl Show for W {
+}

@@ -1,0 +1,6 @@
+module lib.io
+import std.io
+
+pub fn touch() {
+  io.println("x")
+}

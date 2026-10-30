@@ -114,13 +114,14 @@
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
 | `E0505` | `E0505_UNDECLARED_FFI_IMPORT` | E | 预留 | surface/02 附录 B | FFI 白盒桥接，细则随 FFI 专章回归 |
-| `E0506` | `E0506_IMPL_EFFECT_EXCEEDS_TRAIT` | E | vnext | next/01 §1.4 | 实现方法推导效果集超出 trait 方法效果上限 |
+| `E0506` | `E0506_IMPL_EFFECT_EXCEEDS_TRAIT` | E | 现行 | next/01 §1.4 | 实现方法推导效果集超出 trait 声明包（`allow_effects`）的效果上限 |
 | `E0507` | `E0507_IMPL_PRECONDITION_STRENGTHENED` | E | vnext | next/01 §1.4 | 实现方法 `requires` 严于 trait 声明（S1.3 已实现：可证明违例才报，规范已落地随卷升格转现行） |
 | `E0508` | `E0508_IMPL_POSTCONDITION_WEAKENED` | E | vnext | next/01 §1.4 | 实现方法 `ensures` 未蕴含 trait 声明（S1.3 已实现：可证明违例才报，规范已落地随卷升格转现行） |
 | `E0509` | `E0509_SEMVER_BEHAVIORAL_REGRESSION` | E | 预留 | next/01 §1.4、附录 | 行为退化，归宿待裁定（S2-GAP-10） |
 | `E0510` | `E0510_UNDECLARED_RT_INTRINSIC` | E | 预留 | surface/02 附录 B | FFI 白盒桥接，细则随 FFI 专章回归 |
 | `E0511` | `E0511_IMPL_TRAIT_METHOD_MISSING` | E | vnext | next/01 §1.4 | `impl Trait for Type` 未满足 trait 要求：抽象方法缺失/签名不符，或 impl 目标解析到非 trait 声明（S1.3 裁定认可码位、已实现，随卷升格转现行） |
 | `E0512` | `E0512_DYN_ERASURE_WITHOUT_IMPL` | E | vnext | next/01 §2.1 | 具体类型擦除为 `dyn Trait` / `heap dyn Trait` 但无对应 `impl Trait for T`（S1.3 裁定登记、已实现，随卷升格转现行） |
+| `E0513` | `E0513_ORPHAN_IMPL` | E | 现行 | next/01 §1.4（包级孤儿规则） | `impl Trait for Type` 既不在 trait 所属包内、也不在 type 所属包内声明（S1-11，2026-10-30 S1.4 落地） |
 | `E0701` | `E0701_AWAIT_OUTSIDE_ASYNC` | E | vnext | next/02 §9 | 非 `async fn` 中使用 `.await` |
 | `E0703` | `E0703_REENTRANT_BLOCK_ON` | E | vnext | next/02 §9 | Continuation 内重入 `block_on` |
 | `E0704` | `E0704_CROSS_DOMAIN_SEND` | E | vnext | next/02 §5、§9 | 跨域传递不满足 `Send` 的数据 |

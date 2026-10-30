@@ -1,9 +1,8 @@
 // case: E0506-N1
 // spec: next/01 §1.4 第 3 条（§5 反例 3）
-// expect: E0506
-// mode: gap
+// expect: E0204,E0506
+// mode: run
 // milestone: traits
-// vnext: true
 
 import std.net
 

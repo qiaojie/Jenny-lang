@@ -1,0 +1,4 @@
+module t
+
+pub trait Show {
+}

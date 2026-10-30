@@ -1,7 +1,7 @@
 // case: E0502-N1
 // spec: surface/02 §4
 // expect: E0502
-// mode: gap
+// mode: run
 // milestone: M4
 
 module case
