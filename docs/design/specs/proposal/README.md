@@ -1,0 +1,75 @@
+# Jenny 语言候选特性提案总索引（Feature Proposals Master Index）
+
+> **定位**：本目录存放已完成深入设计与安全公理推演、等待最终评审合入正式规范卷（`core/`、`surface/`、`next/`）的语言与标准库演进提案。
+> **规范入口**：[`../README.md`](../README.md)
+> **全量实施路线对标**：表中“建议实施阶段”严格对齐 [`../../../plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) 的阶段划分（阶段 1 `M3+M4+next/01` → 阶段 2 `M5 同步存储域` → 阶段 3 `M6 并发纤程` → 阶段 4 `next/06 FFI 与 C99 原生后端` → 阶段 5 `高性能与标准库扩展`）。
+
+---
+
+## 1. 提案全景总表（共 12 份，按优先级与实施阶段排序）
+
+| 编号 | 提案名称与文件链接 | 优先级 | 当前状态 | 建议实施阶段 | 关联规范卷 | 核心解决的问题与关键设计 |
+| :--- | :--- | :---: | :---: | :--- | :--- | :--- |
+| **P-01** | **[目标平台 32/64 位数据模型与物理布局 ABI 规范提案](./target_abi_and_32_64_layout_proposal.md)** | **P0**<br>*(架构底座)* | 待评审<br>`v1` | **阶段 1–4 贯穿**<br>*(阶段 1/2 规范回填；阶段 4 S4.0 C99 后端前冻结)* | `core/01`, `core/04`, `next/00`–`05` | • 将硬编码的 64 位字节数参数化为字长 $P \in \{4, 8\}$（32 位切片/字符串 `8B`、容器 `12B`、双字原子 `8B`）<br>• 锁定 `ptr - 8` 头 8B 对齐不变量与 `String?` 空位优化（$2P$ 零膨胀）<br>• 区分 Jenny 内部调用约定与宿主 C ABI（消解 Windows x64 vs System V 16B 寄存器差异） |
+| **P-02** | **[C FFI 互操作、外源内存 `raw T` 与域际边界（`next/06`）闭环提案](./c_ffi_and_domain_boundary_completion_proposal.md)** | **P0**<br>*(草案转正阻塞项)* | 待评审<br>`v1` | **阶段 4**<br>*(S4.1–S4.2，`next/06` 与 C99 后端联调)* | `next/06`, `core/00`, `core/05`, `next/08`, `next/09` | • 消解 `next/06` 全部 13 项 `🔬`：砍掉复杂的跨域图克隆原语，聚焦外源内存与 FFI<br>• 明确 `raw T` / `raw(mut) T` / `raw? T`、`uncheck(ffi)` 借用冻结窗口（防容器重分配悬垂）<br>• 定义 `FfiSafe(T)` 准入谓词（`E0601`）、`@repr(C)` 布局与 `@extern("C") fn` 禁抛错误防火墙 |
+| **P-03** | **[标准库核心容器（`HashMap`/`HashSet`/`VecDeque`）、相等哈希契约与 `std.mem` 原语提案](./stdlib_collections_cmp_and_mem_proposal.md)** | **P0**<br>*(核心底座)* | 待评审<br>`v1` | **阶段 1 末 / 阶段 2**<br>*(`Eq`/`Hash`/`std.mem` 随 S1.5；容器随阶段 2/4)* | `surface/03`, `core/01`, `core/02`, `next/01` | • 值类型自动合成 `Eq` / `Hash`（免 `@derive` 样板，排除 `f32`/`f64` 防 `NaN` 污染）<br>• `HashMap<K, V>` 查询与移除严格对齐 `UniqueMove` 所有权三分流<br>• 补齐 `mem.replace` / `mem.swap`（合法转移 `mut` 槽位内的 `UniqueMove`）、定宽字节序转换与 `try_reserve` 可恢复分配 |
+| **P-12** | **[Jenny 运行期库（`libjenny_rt`）分层架构、按需裁剪与模块拆分提案](./runtime_library_architecture_proposal.md)** | **P0**<br>*(运行期总纲)* | 待评审<br>`v1` | **阶段 1–4 贯穿**<br>*(阶段 1–3 指导 `jrt`；阶段 4 指导 C99 `libjenny_rt`)* | `core/00`–`05`, `next/01`–`07`, [`runtime/*`](../runtime/README.md) | • 确立 `libjenny_rt` 四层 12 组件架构与 `__jn_*` 原语 ABI，支持按所用存储域与 `gc_policy` 零膨胀裁剪链接<br>• 新建 [`docs/design/specs/runtime/`](../runtime/README.md) 独立目录，将 7 个复杂运行期子系统拆分为专卷设计 |
+| **P-04** | **[GC 纯引用计数编译选项（`gc_policy = "rc_only"`）提案](./gc_acyclic_compile_option_proposal.md)** | **P1**<br>*(存储域核心增强)* | 待评审<br>`v3` *(已过评审修订)* | **阶段 2**<br>*(S2.4，随 `next/03` GC 与托管堆同步落地)* | `next/03`, `surface/02`, `next/08` | • 三层协同：编译期类型图检查报非阻断警告 `W0301` → 调试/测试版域退出第 5 步精确检测残余强引用环报 `W_RT_GC_CYCLE`（0 误报） → 发布版完全关闭成环检测与后备追踪（0 Tracing GC、无影子栈） |
+| **P-05** | **[String 内部编码与 ASCII 快速路径（UTF-8 + `is_ascii` + UTF-16）提案](./string_encoding_ascii_tag_and_utf16_proposal.md)** | **P1**<br>*(核心类型增强)* | 待评审<br>`v2` *(已过评审修订)* | **阶段 2 / 阶段 4**<br>*(API 表面随阶段 2；位域与 Windows FFI 随阶段 4)* | `core/01`, `surface/03`, `next/06` | • 利用 `String`/`str`/`literal` 第二字最高位 `bit (W-1) = is_ascii`（`bit (W-2) = is_rc`），使 ASCII 文本获得 $O(1)$ 字符索引与快速大小写转换<br>• 提供显式 UTF-16 转换与 Windows 宽字符 `WCStr`/`WCString` FFI 桥接 |
+| **P-06** | **[可变字符串构建器 `StringBuf`、类型安全格式化与多行/原始字符串提案](./string_formatting_builder_and_literals_proposal.md)** | **P1**<br>*(高频开发体验)* | 待评审<br>`v1` | **阶段 2 / 阶段 4**<br>*(多行/原始串文法随阶段 2；`StringBuf`/`Format` 随阶段 2/4)* | `surface/03`, `core/01`, `next/00`, `next/08` | • `StringBuf` 预置 `ptr - 8` RC 头并增量维护 `is_ascii`，实现 `into_string(own self)` **$O(1)$ 零字节拷贝冻结**<br>• 单一 `Format` 契约 + 编译期展开的 `str.fmt(...)`（零运行期格式串解析开销）<br>• 补齐 `"""..."""` 多行字符串（自动剥离缩进）与 `r"..."`/`r#"..."#` 原始字符串（销项 `next/00` B.2 #5） |
+| **P-07** | **[编译期元编程 `@spin` 语义边界与语法遗留项收口提案](./compile_time_spin_and_syntax_tail_proposal.md)** | **P1**<br>*(文法未决项清零)* | 待评审<br>`v1` | **阶段 2**<br>*(`S1-8` 随 S2.3 Arena 落地；文法清理随 `grammar-sync`)* | `next/00`, `next/04`, `next/08`, `next/09` | • 收敛 `@spin if` 平台谓词集与 `@spin fn`/`@spin expr` 纯函数 CTFE 沙箱（防死循环步数上限）<br>• 裁撤无产生式的 `@spin dsl` 与 `@apply`（销项 B.2 #6），移除悬空保留字 `try`（49→48，销项 B.2 #1）<br>• 将 Arena 字符串与动态切片分配统一为 `a.alloc_str(s)` / `a.alloc_slice(s)`（消除 `S1-8` 与 `E0315` 冲突） |
+| **P-08** | **[Lock-Free 无锁算法与原子指针（`AtomicHeap<T>` & `AtomicShared<T>`）提案](./lock_free_atomic_pointers_proposal.md)** | **P1**<br>*(并发底座增强)* | 待评审<br>`v2` *(已过评审修订)* | **阶段 3**<br>*(S3.2–S3.3，随 `next/02` 并发与同步原语落地)* | `core/05`, `next/01`, `next/02` | • 拆分为两类正交原语：Part A `AtomicHeap<T>`（$1P$ 独占原子槽，`swap`/`take`/初始化写）与 Part B `AtomicShared<T>`（$2P$ Split-RC 差分引用计数无锁槽，支持并发 `load` 与双内存序 `compare_exchange`）<br>• 补齐全局 `static` 许可集与 `UniqueNode` 零泄漏 Treiber Stack 范式 |
+| **P-09** | **[时间原语（`Instant`/`Duration`）与结构化并发超时取消联动提案](./time_clock_and_fiber_timeout_proposal.md)** | **P2**<br>*(并发与系统支撑)* | 待评审<br>`v1` | **阶段 3**<br>*(S3.3–S3.4，随 `next/02` `FiberScope` 取消机制落地)* | `next/02`, `surface/03`, `core/04` | • 类型层隔离单调时钟 `Instant`（防时钟回拨）与日历挂钟 `SystemTime`<br>• `fiber.with_timeout` / `with_deadline` 层级化截止期取交集，到期触发结构化取消并严格等待全体子纤程完成 LIFO `drop` 析构后再返回 `TimeoutError`（守恒 A13） |
+| **P-10** | **[结构化多核分相数据并行（`std.fiber.parallel`）提案](./structured_data_parallelism_proposal.md)** | **P2**<br>*(高性能并行扩展)* | 待评审<br>`v2` *(已过评审修订)* | **阶段 3 末 / 阶段 5**<br>*(在 `next/02` 基础纤程闭环后作为高级并行库落地)* | `core/01`, `core/02`, `next/02` | • 提供 `par.for_each`、`par.reduce`（要求 `TrivialCopy + Send + Sync`）、`par.ping_pong`（$O(1)$ 24B `Vec` 头指针交换实现零尾部拷贝）、`par.region` 多相复合并行与不相交分块白盒契约<br>• 定义带故障感知的 `Faulted-Barrier` 退出协议（防工作线程死锁） |
+| **P-11** | **[可移植 SIMD 向量化运算支持（`std.simd` & `restrict`）提案](./portable_simd_support_proposal.md)** | **P2**<br>*(高性能计算扩展)* | 待评审<br>`v2` *(已过评审修订)* | **阶段 4 / 阶段 5**<br>*(`restrict` 导出随阶段 4 C99 后端；`std.simd` 随阶段 5)* | `core/01`, `core/04`, `surface/03` | • 层一：纯所有权路径 `mut` 切片/容器形参自动向 C99 导出 `restrict` 指针（移除不安全的自动 `ivdep`）<br>• 层二：`std.simd` 定宽向量值类型（`Simd2<T>..Simd64<T>`，复用 `next/00 §2.2` `SimdN.splat` 关联函数语法）、确定性二叉树浮点归约与防溢出 `0 <= offset && offset <= len - N` 边界证明 |
+
+---
+
+## 2. 阶段实施路线与依赖关系图
+
+```mermaid
+flowchart TD
+    subgraph Stage1_2 ["阶段 1 末 ~ 阶段 2（类型底座、文法收口与同步存储域）"]
+        P01["P-01: 32/64位数据模型与ABI (P0)"]
+        P03["P-03: 核心容器 HashMap / Eq+Hash / std.mem (P0)"]
+        P07["P-07: @spin 边界与 S1-8 / try 收口 (P1)"]
+        P04["P-04: GC rc_only 编译选项 (P1)"]
+        P05["P-05: String is_ascii 与 UTF-16 (P1)"]
+        P06["P-06: StringBuf 与多行/原始串 (P1)"]
+    end
+
+    subgraph Stage3 ["阶段 3（M6 并发、纤程与无锁原语）"]
+        P08["P-08: AtomicHeap & AtomicShared (P1)"]
+        P09["P-09: Instant/Duration 与并发超时联动 (P2)"]
+        P10["P-10: 结构化多核分相数据并行 (P2)"]
+    end
+
+    subgraph Stage4_5 ["阶段 4 ~ 阶段 5（C FFI、C99 后端与高性能 SIMD）"]
+        P02["P-02: C FFI 与 next/06 域际边界闭环 (P0)"]
+        P11["P-11: 可移植 SIMD 与 C99 restrict 导出 (P2)"]
+    end
+
+    P01 --> P02
+    P01 --> P05
+    P01 --> P08
+    P05 --> P06
+    P03 --> P04
+    P08 --> P10
+    P09 --> P10
+    P02 --> P11
+```
+
+---
+
+## 3. 建议评审与合入批次（Landing Batches）
+
+为了符合 `AGENTS.md` §3.3“同批落地、不留部分卷新部分卷旧”的工程纪律，建议按以下 **4 个批次** 依次评审并回填规范卷：
+
+1. **第一批（语法与存储域底座收口，服务阶段 2 准出）**：
+   * 涵盖：**P-07**（关闭 `next/00` B.2 #1/#6 与 `next/04` `S1-8`）、**P-04**（`next/03` `gc_policy = "rc_only"`）、**P-03**（`surface/03` `Eq`/`Hash`/`std.mem`/`HashMap`）。
+2. **第二批（字符串体系与 32/64 位布局统一）**：
+   * 涵盖：**P-01**（`core/01`、`core/04` 32/64 位尺寸参数化与 `String?` 空位优化）、**P-05**（`String` `is_ascii` 位与 UTF-16）、**P-06**（`StringBuf`、`Format` 与多行/原始字符串字面量）。
+3. **第三批（并发、无锁与时间截止期，服务阶段 3 `next/02`）**：
+   * 涵盖：**P-08**（`AtomicHeap` & `AtomicShared`）、**P-09**（`std.time` 与 `with_timeout`）、**P-10**（`std.fiber.parallel` 结构化数据并行）。
+4. **第四批（C FFI、`next/06` 转正与 C99/SIMD 后端，服务阶段 4/5）**：
+   * 涵盖：**P-02**（`next/06` C FFI 与 `raw T` 完整规范，将 `next/06` 由“草案”升格为“候选”）、**P-11**（`std.simd` 与 C99 `restrict` 导出）。

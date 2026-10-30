@@ -62,15 +62,36 @@
 
 ### proposal/ —— 候选特性设计提案（评审中）
 
-经深入探讨与设计推演的语言特性及标准库演进提案，评审拍板后将逐步回填合入对应规范卷：
+经深入探讨与设计推演的语言特性及标准库演进提案（完整优先级、依赖图与合入批次见 **[提案总索引 `./proposal/README.md`](./proposal/README.md)**）：
 
-| 提案 | 核心方向 | 关联规范卷 | 状态 |
-| :--- | :--- | :--- | :--- |
-| [String 内部编码与 ASCII 快速路径提案](./proposal/string_encoding_ascii_tag_and_utf16_proposal.md) | `String` 存储布局（UTF-8 + `bit 63 = is_ascii` 标志位）、UTF-16 转换与 Windows `WCStr`/`WCString` | core/01, surface/03, next/06 | 待评审（v2） |
-| [GC 纯引用计数编译选项（`rc_only`）提案](./proposal/gc_acyclic_compile_option_proposal.md) | `gc_policy = "rc_only"`：编译期静态检查报 `W0301` 警告、调试版运行期精确检测成环、发布版关闭成环检测与后备追踪 | next/03, surface/02, next/08 | 待评审（v3） |
-| [Lock-Free 无锁算法与原子指针提案](./proposal/lock_free_atomic_pointers_proposal.md) | Part A `AtomicHeap<T>`（8B 独占槽）与 Part B `AtomicShared<T>`（16B Split-RC 差分计数无锁槽） | core/05, next/01, next/02 | 待评审（v2） |
-| [结构化多核分相数据并行提案](./proposal/structured_data_parallelism_proposal.md) | `std.fiber.parallel`、`par.region`、`par.ping_pong`、带故障退出协议的相位 Barrier 与不相交分块 | core/01, core/02, next/02 | 待评审（v2） |
-| [可移植 SIMD 向量化运算支持提案](./proposal/portable_simd_support_proposal.md) | 纯所有权路径 `restrict` 导出、`std.simd`（`Simd2<T>..Simd64<T>`）、确定性成对归约与防溢出 `uncheck` | core/01, core/04, surface/03 | 待评审（v2） |
+| 编号 | 提案 | 优先级 | 建议实施阶段 | 关联规范卷 | 状态 |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| **P-01** | [目标平台 32/64 位数据模型与物理布局 ABI 规范提案](./proposal/target_abi_and_32_64_layout_proposal.md) | **P0** | 阶段 1–4 贯穿 | core/01, core/04, next/00–05 | 待评审（v1） |
+| **P-02** | [C FFI 互操作、外源内存 `raw T` 与域际边界（`next/06`）闭环提案](./proposal/c_ffi_and_domain_boundary_completion_proposal.md) | **P0** | 阶段 4 (S4.1–S4.2) | next/06, core/00, core/05, next/08, next/09 | 待评审（v1） |
+| **P-03** | [标准库核心容器（`HashMap`/`HashSet`/`VecDeque`）、相等哈希契约与 `std.mem` 原语提案](./proposal/stdlib_collections_cmp_and_mem_proposal.md) | **P0** | 阶段 1 末 / 阶段 2 | surface/03, core/01, core/02, next/01 | 待评审（v1） |
+| **P-12** | [Jenny 运行期库（`libjenny_rt`）分层架构、按需裁剪与模块拆分提案](./proposal/runtime_library_architecture_proposal.md) | **P0** | 阶段 1–4 贯穿 | core/00–05, next/01–07, [runtime/*](./runtime/README.md) | 待评审（v1） |
+| **P-04** | [GC 纯引用计数编译选项（`gc_policy = "rc_only"`）提案](./proposal/gc_acyclic_compile_option_proposal.md) | **P1** | 阶段 2 (S2.4) | next/03, surface/02, next/08 | 待评审（v3） |
+| **P-05** | [String 内部编码与 ASCII 快速路径提案](./proposal/string_encoding_ascii_tag_and_utf16_proposal.md) | **P1** | 阶段 2 / 阶段 4 | core/01, surface/03, next/06 | 待评审（v2） |
+| **P-06** | [可变字符串构建器 `StringBuf`、类型安全格式化与多行/原始字符串提案](./proposal/string_formatting_builder_and_literals_proposal.md) | **P1** | 阶段 2 / 阶段 4 | surface/03, core/01, next/00, next/08 | 待评审（v1） |
+| **P-07** | [编译期元编程 `@spin` 语义边界与语法遗留项收口提案](./proposal/compile_time_spin_and_syntax_tail_proposal.md) | **P1** | 阶段 2 (S2.3) | next/00, next/04, next/08, next/09 | 待评审（v1） |
+| **P-08** | [Lock-Free 无锁算法与原子指针提案](./proposal/lock_free_atomic_pointers_proposal.md) | **P1** | 阶段 3 (S3.2–S3.3) | core/05, next/01, next/02 | 待评审（v2） |
+| **P-09** | [时间原语（`Instant`/`Duration`）与结构化并发超时取消联动提案](./proposal/time_clock_and_fiber_timeout_proposal.md) | **P2** | 阶段 3 (S3.3–S3.4) | next/02, surface/03, core/04 | 待评审（v1） |
+| **P-10** | [结构化多核分相数据并行提案](./proposal/structured_data_parallelism_proposal.md) | **P2** | 阶段 3 末 / 阶段 5 | core/01, core/02, next/02 | 待评审（v2） |
+| **P-11** | [可移植 SIMD 向量化运算支持提案](./proposal/portable_simd_support_proposal.md) | **P2** | 阶段 4 / 阶段 5 | core/01, core/04, surface/03 | 待评审（v2） |
+
+### runtime/ —— 运行期库（`libjenny_rt` & `jrt`）模块化设计专卷
+
+将语言规范中的安全公理与 ABI 契约落地为运行期底层数据结构、状态机与 C99 导出原语（`__jn_*`），总索引见 **[`./runtime/README.md`](./runtime/README.md)**：
+
+| 卷 | 内容 | 状态 |
+| :--- | :--- | :--- |
+| [runtime/01 对齐分配器、字符串 RC 头与旁路帧栈](./runtime/01_allocator_and_string_rt.md) | `__jn_alloc`/`try_alloc`、`ptr - 8` 字符串 RC 头与溢出撤回、`StringBuf` 零拷贝冻结、`local_arena` 旁路帧栈 | 草案 v1 |
+| [runtime/02 错误注册表、三级故障拆栈与自愈遥测](./runtime/02_error_fault_and_telemetry_rt.md) | `__jn_error_registry`、`ErrorNode` 链、`ErrorTrace`、`panic = contain` 隔离拆栈、`Heal@k` 遥测 JSON | 草案 v1 |
+| [runtime/03 分块 Arena、代际句柄表与运行期借用守卫](./runtime/03_arena_and_handle_rt.md) | `ArenaTable`（`{gen, readers}` + `KR` 守卫）、`HandleTable`（跨类型复用 + `gen` 饱和退役）、`rcheck` 借用表 | 草案 v1 |
+| [runtime/04 双模式托管堆 GC 引擎（`tracing` vs `rc_only`）](./runtime/04_gc_dual_mode_engine_rt.md) | `gc T` 头部、`KA`/`KB` 守卫、影子栈与两遍清扫、`rc_only` 第 5 步精确环检测与发布版裁剪 | 草案 v1 |
+| [runtime/05 结构化纤程调度器、地址恒定异步帧与拆除续点](./runtime/05_fiber_scheduler_and_teardown_rt.md) | 地址恒定异步帧、`Local`/`SyncContext`/`WorkPool` 调度器、分层时间轮、拆除续点屏障（守恒 A13） | 草案 v1 |
+| [runtime/06 同步原语、生产等待图死锁检测与双字无锁运行时](./runtime/06_sync_waitgraph_and_lockfree_rt.md) | `shared` 写锁故障中毒、Wait-For Graph 增量死锁环检测、`AtomicShared` 双字 CAS、`Faulted-Barrier` | 草案 v1 |
+| [runtime/07 C FFI 边界防火墙、跨平台异步 I/O 反应器与宿主 PAL](./runtime/07_ffi_firewall_and_os_pal_rt.md) | `@extern("C")` 回调故障防火墙、`io_uring`/`epoll`/`kqueue`/`IOCP` 反应器桥接、Windows `WCStr` 栈缓冲转换 | 草案 v1 |
 
 ## 3. MVP 范围索引
 
