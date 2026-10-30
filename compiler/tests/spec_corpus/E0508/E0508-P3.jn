@@ -1,0 +1,11 @@
+// case: E0508-P3
+// spec: next/01 §1.4 第 3 条（证明不了按未证明：非关系域子句不报错，运行期兜底）
+// expect: -
+// mode: run
+// milestone: traits
+
+trait Shp { fn area(self) -> i64 ensures result >= 0 }
+struct Sq { s: i64 }
+impl Shp for Sq {
+  fn area(self) -> i64 ensures result != 0 { return 1 }
+}

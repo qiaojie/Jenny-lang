@@ -123,7 +123,8 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
        - **跨模块校验载体 = 编译产物元数据**：trait 定义模块发布时，其每个 `pub trait` 方法的效果上限作为派生元数据附着于编译产物；实现方模块编译时读取依赖产物元数据完成子集校验，**不读函数体、不回写 `.jni`**；模块发布时执行安全性校验（产物元数据与源码重新推导的一致性），与 [core/04 §5.1](../core/04_errors_and_effects.md) 的产物元数据模型同源；
        - 若实现内部使用了锁或底层指针但对外保持纯接口，必须通过 `mask [Lock]`（effect 标签 2026-10-25 由 `Sync` 更名）/ `mask [Unsafe]` 显式消解并接受编译器证明器的逃逸/边界检验（`E0709` / `E0711`；`Sync` 与并发诊断整体随卷 02 回归）。
      - **前置条件逆变（Precondition Contravariance，违例报 `E0507`）**：实现方法的 `requires` 不得严于 `Trait` 方法声明的 `requires`（默认直接继承 `Trait` 的 `requires`）；
-     - **后置条件协变（Postcondition Covariance，违例报 `E0508`）**：实现方法的 `ensures` 必须至少蕴含（Imply）`Trait` 方法声明的 `ensures`，编译器自动将 `Trait` 的 `ensures` 断言织入具体方法返回路径与契约 fuzz 压测中。
+     - **后置条件协变（Postcondition Covariance，违例报 `E0508`）**：实现方法的 `ensures` 必须至少蕴含（Imply）`Trait` 方法声明的 `ensures`，编译器自动将 `Trait` 的 `ensures` 断言织入具体方法返回路径与契约 fuzz 压测中；
+     - **判定口径（2026-10-30 裁定）**：以上两条只在编译期**能证明违例**时才报码——能证明实现前置严格更强（`E0507`）或实现后置可证不满足 trait 子句（`E0508`）才拦；证明不了的按"未证明"处理、不报错，由 `ensures` 织入与契约 fuzz 在运行期兜底。已实现的证明域：`requires true` 恒不严于、合取式中含 trait 子句即蕴含、整数域上 `> c` 与 `>= c+1` 等价（`<`/`<=` 对称）。
    - 【待裁定】旧诊断码表中的 `E0509`（行为退化）在旧形式化规范中无任何判定规则（S2-GAP-10）。两个候选：(a) 增补第四条法则（`jenny_test` 差分行为保持）；(b) 将 `E0509` 从诊断码表移除、下沉至 `spindle semver-check` 工具侧文档。随 vNext 推演裁定。
 
 > [^2] **原设计**：旧 04 卷 §1.4 法则一为"副作用子集律"——trait 与 impl 双侧签名均书写 `effects [...]` 声明子句，子集律比较双侧**声明集**。**改写理由**：MVP core/04 §5 已裁定逐函数声明制被否定（修改实现即破坏契约签名的强传染 churn、上限语义诱导保守过度声明），改为全量推导制（签名无 `effects` 子句）；声明集不复存在，子集律的比较对象相应改为"**实现侧推导集 vs trait 侧模块边界授予上限**"，跨模块载体由 `.jni` 签名改为编译产物元数据 + 发布时安全校验。
@@ -141,6 +142,8 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 | **`dyn Trait` / `mut dyn Trait`**<br>（用于函数参数） | **栈绑定借用胖指针**<br>（无需写 `&`） | **调用处隐式擦除 & 零堆分配（设计目标，待实测）**：只要 `T` 声明了 `impl Trait for T`，调用方手头是栈上值 `v` 或原生堆值（`v: heap T`），均可像 Go 一样**直接隐式传入 `elem: dyn Drawable`**（无需写 `as dyn Trait` 或装箱）；借用关系锚定唯一词法宿主，调用期间宿主进入 `Borrowed` 锁定（core/02 §3.1）。**托管对象（`v: gc T`）不在此列**（见下条）。 |
 | **`heap dyn Trait`** | **Native 堆唯一所有权多态对象** | `vtable` 头部固定内嵌具体类型的 `drop_and_dealloc` 函数指针；当 `heap dyn Trait` 离开作用域时，通过虚表精准执行底层具体结构体的析构与原生堆释放。 |
 | **`gc dyn Trait`** | **GC 托管堆共享多态指针** | 布局 `{ data_ptr, vtable_ptr }` 直接成立：`data_ptr` 为托管堆对象 8B 裸指针（地址恒定，跨 `AllocGC` 安全点驻留合法）；`gc dyn` 局部变量进影子帧槽位参与根枚举（GC 计划 §2.2），`data_ptr` 经虚表头部类型描述参与 GC 追踪。支持构建复杂异构对象图（如 `gc Vec<gc dyn Widget>`）。 |
+
+**擦除的 impl 前置（S1.3 裁定 2026-10-30）**：具体类型值（栈 `T` 或 `heap T`）擦除为 `dyn Trait` / `heap dyn Trait` 前，必须存在对应 `impl Trait for T` 声明；编译器在实参、绑定标注与 return 位置检查该 impl 关系存在，缺失报 **`E0512`**（判定只查关系存在，不做可赋值性全格）。
 
 **`gc T` 值的擦除限制（S2-PATCH-1 落地）**：托管共享对象（`v: gc T`）**只能隐式向上擦除为 `gc dyn Trait`**（托管多态指针），**严禁擦除为栈借用 `dyn Trait`**（违者报 `E0215` 多别名变体）[^4]：
 
@@ -376,8 +379,12 @@ pub fn push(mut self, own elem: T) -> void {
 
 ```jenny
 // ✅ 正例 1：空块盖章（已有方法签名全覆盖，零转发样板）
+//           关联类型不属于方法覆盖——含 `type` 成员的 trait 须在 impl 块内显式绑定
 pub struct JsonCodec { ... }              // 已实现 encode/decode/reset
-impl Codec for JsonCodec {}
+pub struct JsonFrame { ... }
+impl Codec for JsonCodec {
+    type Frame = JsonFrame                // S1-10：关联类型绑定（缺绑定报 E0511）
+}
 
 // ✅ 正例 2：栈值隐式向上擦除（借用锚定词法宿主）
 var btn = Button { width: 3, height: 4 }

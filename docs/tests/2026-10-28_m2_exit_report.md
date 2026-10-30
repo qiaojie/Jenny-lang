@@ -1,7 +1,7 @@
 # M2 视图与借用 准出报告
 
 日期：2026-10-28　范围：M2 / C3.0–C3.6（静态检查侧；后端拆出 M2b）
-依据：[M2 计划](../plan/m2_view_borrow_plan.md) §1 准出红线、§7 裁定；core/02、core/03
+依据：[M2 计划](../plan/archive/m2_view_borrow_plan.md) §1 准出红线、§7 裁定；core/02、core/03
 前置报告：[C3.1](./2026-10-28_c31_type_foundation_report.md)、[C3.2](./2026-10-28_c32_view_origin_report.md)、[C3.3](./2026-10-28_c33_freeze_reservation_report.md)
 
 ## 1. 准出红线核对

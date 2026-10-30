@@ -1,0 +1,12 @@
+// case: E0507-P7
+// spec: next/01 §1.4 第 3 条（trait 前置含不可解释子句时 impl 关系子句不报——M3）
+// expect: -
+// mode: run
+// milestone: traits
+
+trait Gate { fn check(k: i64) -> bool requires ok(k) }
+fn ok(k: i64) -> bool { return k > 0 }
+struct Gc { }
+impl Gate for Gc {
+  fn check(k: i64) -> bool requires ok(k) && k > 0 { return true }
+}

@@ -4,14 +4,14 @@
 > **所属阶段**：Stage 0 (`Jenny-Nano v0.1` 基准横向扩展)  
 > **状态**：🟢 已完成 (Completed & Verified)  
 > **前置计划**：[`./stage0_jenny_nano_plan.md`](./stage0_jenny_nano_plan.md)  
-> **关联规范**：[`../design/演进路线与最小验证集.md`](../design/演进路线与最小验证集.md)  
+> **关联规范**：[`../design/演进路线与最小验证集.md`](../../design/演进路线与最小验证集.md)  
 > **关联验收标准**：[`../tests/stage0_acceptance_criteria.md`](../tests/stage0_acceptance_criteria.md)
 
 ---
 
 ## 1. 阶段目标 (Objective)
 
-在已完成 `B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline` 首批 3 个基准题并跑通 `jenny-nano` 闭环的基础上，横向补齐 [`演进路线与最小验证集.md`](../design/演进路线与最小验证集.md) 中定义的其余 **7 个黄金种子基准任务（`B03`, `B04`, `B06` ~ `B10`）**，形成完整的 **`Jenny-Seed-10` 全量基准库**。
+在已完成 `B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline` 首批 3 个基准题并跑通 `jenny-nano` 闭环的基础上，横向补齐 [`演进路线与最小验证集.md`](../../design/演进路线与最小验证集.md) 中定义的其余 **7 个黄金种子基准任务（`B03`, `B04`, `B06` ~ `B10`）**，形成完整的 **`Jenny-Seed-10` 全量基准库**。
 
 全部 10 个基准任务均需包含：
 1. **`.jni` 文学化架构蓝图**（原生 Markdown + ```` ```jenny ```` 接口、结构不变量 `invariant`、前置/后置契约 `requires`/`ensures` 与 `@example` 验收测试）；

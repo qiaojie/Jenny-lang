@@ -1,7 +1,7 @@
 # K5 修正提案：M-K5-05 与 M-K5-06
 
 > **状态**：**已裁定**（2026-10-28，§6）；已写入 K1、K2、K4 论证稿卷首勘误。M-K5-01–04 已按评审采纳作为勘误写入 K1、K2、K3、K4、K6 论证稿卷首（K5 计划 §10.4），不在本提案中。
-> **来源**：[K5 论证稿](../design/memory/draft/k5_joint_verification_draft.md) §7 的 K5-F05、K5-F06；[K5 计划](./k5_joint_verification_plan.md) §10 独立评审意见（10.2 的作用域约束、10.3 的“双向合龙”解法与 J9 示例勘误）。
+> **来源**：[K5 论证稿](../../design/memory/draft/k5_joint_verification_draft.md) §7 的 K5-F05、K5-F06；[K5 计划](./k5_joint_verification_plan.md) §10 独立评审意见（10.2 的作用域约束、10.3 的“双向合龙”解法与 J9 示例勘误）。
 > **登记**：[修改清单](./reverify_fix_change_ledger.md) §2.10。
 > **纪律**：两项都只在 K1、K2、K4 论证稿的层面修正机制衔接，不触动冻结的 K0 第 4 版公理（评审 10.1 第 3 条）；规范卷与编译器随 K5 后的落地批次同步。
 

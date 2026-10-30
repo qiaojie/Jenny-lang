@@ -1,6 +1,6 @@
 # 规范语料覆盖报告（2026-10-28）
 
-> 依据：[规范语料补齐计划](../plan/spec_corpus_plan.md)；日志：[2026-10-28_spec_corpus](../log/2026-10-28_spec_corpus.md)。
+> 依据：[规范语料补齐计划](../plan/archive/spec_corpus_plan.md)；日志：[2026-10-28_spec_corpus](../log/2026-10-28_spec_corpus.md)。
 > 结论：next/08 全部 96 个现行 / vnext 诊断码均具备反例与近邻正例（`E0706` 反例豁免，待裁定 F9）；现行编译器在 214 条用例上误报 0，M1 码 49 条全部通过。语料已作为回测项 E16 进入 `regress.ts`。
 
 ## 1. 实测

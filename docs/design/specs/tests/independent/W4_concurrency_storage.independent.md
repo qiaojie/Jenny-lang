@@ -1,7 +1,7 @@
 # W4 独立纸面推演：并发 × 存储
 
 > **规范基线**：`80e2b03`。已核对该提交至当前工作树时，本包所读 `core/`、`next/` 规范无差异。
-> **范围**：按 [全量纸面推演计划](../../../../plan/full_dry_run_plan.md) §4 W4，覆盖三个非结构化投递入口 × 存储域、`Send` / `Sync` 判定表逐行、`fiber.scope` 借用与帧固定、取消与 `mut` 写回、`shared` 锁与中毒、`String` / `shared` 跨线程 RC。参阅主线 W8 仅用于确认遗留观察：[20_w8_full_volume_review.md](../20_w8_full_volume_review.md) §3。
+> **范围**：按 [全量纸面推演计划](../../../../plan/archive/full_dry_run_plan.md) §4 W4，覆盖三个非结构化投递入口 × 存储域、`Send` / `Sync` 判定表逐行、`fiber.scope` 借用与帧固定、取消与 `mut` 写回、`shared` 锁与中毒、`String` / `shared` 跨线程 RC。参阅主线 W8 仅用于确认遗留观察：[20_w8_full_volume_review.md](../20_w8_full_volume_review.md) §3。
 > **隔离与方法**：未读取其他 independent 报告或主线 W1–W7 报告；未修改规范、台账、计划、日志或其他文件。以下为纸面状态推演，片段未宣称经解析、编译或运行，不含实测数字。
 > **边界假设**：跨域仅经 `Send` 值的 `own` 移交；原生对象与托管对象不互转；`raw T` 仅核对其现有否定基例；动态库不共享域；`dyn` 虚调用 effect 与字典分派按已正确实现；环回收为 D-a。FFI、next/06、监督策略 API、D-b 与 L2 性能不在本包内。帧复合根搬移窗口归 W6，`gc` 路径 `heap?` 的 `take()` 归 W2，逃逸 guard 计数环归 W7。
 > **结论**：**不通过（存在 2 条内存安全缺口）**。完成 **42 个场景、69 个矩阵格**。缺陷 **2 🔴 / 2 🟠 / 1 🟡**。

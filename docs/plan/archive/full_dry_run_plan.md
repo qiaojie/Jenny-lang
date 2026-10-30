@@ -1,7 +1,7 @@
 # 内存对象模型全量纸面推演计划
 
 > **状态**：**待确认**（2026-10-26）。确认后按 §6 顺序执行。
-> **上游**：[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md) 阶段 5 之前的纸面成熟准出；[决策闭环检查](../tests/2026-10-26_memory_model_closure_check.md)；[收口裁定单](./archive/memory_closure_decisions.md)。本计划同时承接[阶段评审处置计划](./archive/stage_report_review_followup.md)遗留的 next/02–05 全卷复审，以及 RISK-1 的推演。
+> **上游**：[vNext 存储域成熟化计划](../vnext_domain_maturation_plan.md) 阶段 5 之前的纸面成熟准出；[决策闭环检查](../../tests/2026-10-26_memory_model_closure_check.md)；[收口裁定单](./memory_closure_decisions.md)。本计划同时承接[阶段评审处置计划](./stage_report_review_followup.md)遗留的 next/02–05 全卷复审，以及 RISK-1 的推演。
 > **规范基线**：提交 `c36447b`（2026-10-26）。推演期间对规范的修改按 §5 纪律进行，每份报告页首注明所依据的提交。
 
 ---

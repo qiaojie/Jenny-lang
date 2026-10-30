@@ -301,6 +301,12 @@ function parseImplDecl(p: Parser): TopDecl {
     if (p.at("}")) break;
     if (p.at("delegate")) {
       members.push(parseDelegateClause(p));
+    } else if (p.at("type")) {
+      const typeKw = p.next();
+      const assoc = p.expectTypeDeclName("关联类型名");
+      p.expect("=");
+      const bound = p.parseTypeExpr();
+      members.push({ kind: "AssocTypeBinding", name: assoc.value, bound, span: mergeSpans(typeKw.span, p.spanOfLast()) });
     } else {
       members.push(parseMemberFn(p) as ImplMember);
     }
@@ -316,7 +322,7 @@ export const feature: SyntaxFeature = {
     "ModuleFile", "ModuleDecl", "ModulePath", "ImportDecl", "IdentList", "TopLevelDecl",
     "Visibility", "ErrorDecl", "ErrorVariant", "EnumDecl", "EnumVariant", "StructDecl",
     "FieldDecl", "FieldList", "InvariantClause", "InvariantBlock", "DelegateClause", "TraitDecl",
-    "AssocTypeDecl", "TraitMethodDecl", "ImplDecl", "StaticDecl", "AttributeList", "Attribute", "AttrArg",
+    "AssocTypeDecl", "AssocTypeBinding", "TraitMethodDecl", "ImplDecl", "StaticDecl", "AttributeList", "Attribute", "AttrArg",
   ],
   declParser: {
     module: (p) => parseModuleDecl(p),

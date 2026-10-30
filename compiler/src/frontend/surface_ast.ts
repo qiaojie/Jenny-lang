@@ -680,7 +680,13 @@ export interface TraitDecl extends Node {
   readonly typeParams: readonly TypeParam[];
   readonly members: readonly TraitMember[];
 }
-export type ImplMember = DelegateClause | FnDecl;
+/** impl 内关联类型绑定：`type Name = TypeExpr`（S1-10 裁定 2026-10-30） */
+export interface AssocTypeBinding extends Node {
+  readonly kind: "AssocTypeBinding";
+  readonly name: string;
+  readonly bound: TypeExpr;
+}
+export type ImplMember = DelegateClause | FnDecl | AssocTypeBinding;
 export interface ImplDecl extends Node {
   readonly kind: "ImplDecl";
   readonly typeParams: readonly TypeParam[];

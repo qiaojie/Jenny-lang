@@ -523,7 +523,8 @@ TraitDecl       = [ Visibility ] , "trait" , Ident , [ TypeParams ] , "{" ,
 AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
 TraitMethodDecl = FnHeader , [ Block ] ;
 ImplDecl        = "impl" , [ TypeParams ] , TypePath , [ "for" , TypeExpr ] , "{" ,
-                  { DelegateClause | FnDecl } , "}" ;
+                  { DelegateClause | FnDecl | AssocTypeBinding } , "}" ;
+AssocTypeBinding = "type" , Ident , "=" , TypeExpr ;   (* S1-10 裁定 2026-10-30：impl 内关联类型绑定 *)
 
 (* ==================== A.3 函数、参数与契约 ==================== *)
 FnDecl          = [ AttributeList ] , FnHeader , [ Block ] ;

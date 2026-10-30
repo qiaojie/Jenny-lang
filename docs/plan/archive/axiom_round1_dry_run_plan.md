@@ -3,8 +3,8 @@
 > **状态**：**已确认**（2026-10-27）：M / A / B 三线，用户线 U 不参加；本轮不改编译器（§7）。
 > **上游**：
 > - [问题拆解](./reverify_problem_breakdown.md) §4.0 公理优先方法论；
-> - [K0 第 3 版公理体系](../design/memory/draft/k0_axiom_system_draft.md)（第 0 轮骨架）§1 完备性判据、§5 规则清单、§6 未决清单、§7 第 1 轮计划；
-> - [K1](../design/memory/draft/k1_view_flow_draft.md)、[K2](../design/memory/draft/k2_async_boundary_draft.md)、[K3](../design/memory/draft/k3_runtime_witness_draft.md)、[K4](../design/memory/draft/k4_opaque_carrier_draft.md) 论证稿与[存储域梳理](../design/memory/draft/storage_domain_review.md)（均为已裁定方向）；
+> - [K0 第 3 版公理体系](../../design/memory/draft/k0_axiom_system_draft.md)（第 0 轮骨架）§1 完备性判据、§5 规则清单、§6 未决清单、§7 第 1 轮计划；
+> - [K1](../../design/memory/draft/k1_view_flow_draft.md)、[K2](../../design/memory/draft/k2_async_boundary_draft.md)、[K3](../../design/memory/draft/k3_runtime_witness_draft.md)、[K4](../../design/memory/draft/k4_opaque_carrier_draft.md) 论证稿与[存储域梳理](../../design/memory/draft/storage_domain_review.md)（均为已裁定方向）；
 > - [规范修改清单](./reverify_fix_change_ledger.md)。
 >
 > **基线**：提交本计划时的 `develop` 头（K0 第 3 版骨架所在提交）。推演期间冻结规范、论证稿与修改清单，任何一线都不修改它们。
@@ -47,7 +47,7 @@
 
 ### 阶段 R2：历史反例回放（C3）
 
-R1 全部交付后，读 [29 号](../design/specs/tests/29_dry_run_consolidation.md) §2（C-01–C-57）、[31 号](../design/specs/tests/31_reverify_consolidation.md) §2（C-58–C-90），以及 K1、存储域、K3、K4、K2 稿中的评审附录。对每条与内存模型相关的缺陷，判定为下列之一：
+R1 全部交付后，读 [29 号](../../design/specs/tests/29_dry_run_consolidation.md) §2（C-01–C-57）、[31 号](../../design/specs/tests/31_reverify_consolidation.md) §2（C-58–C-90），以及 K1、存储域、K3、K4、K2 稿中的评审附录。对每条与内存模型相关的缺陷，判定为下列之一：
 
 - **被挡**：写出推导链（公理 → 规则 → 被拒或被检出）；
 - **被挡但依赖未裁定项**：写明依赖哪一项（如 K1 Q6）；

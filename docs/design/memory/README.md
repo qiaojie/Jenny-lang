@@ -12,9 +12,9 @@
 | [存储类别卡片](./storage_class_cards.md) | **已落地 [core/05](../specs/core/05_storage_classes.md)**（2026-10-28），本文只留起草记录与落点对照表；原为各类存储细则的唯一出处：九类存储与 `FiberLocal`、`ThreadLocal` 两类槽，每张 17 行（第 17 行为根公理守恒证明） |
 | [K5 联合接口表](./k5_interface_table.md) | **已落地 [core/00](../specs/core/00_memory_model.md) 附录 D**（2026-10-28），本文已改为指针；原跨机制接口概念（来源、执行期借用、见证、擦除事实、出口、位置与区间事件）的定义位置与生产 / 消费关系；跨机制接口概念的唯一出处 |
 
-- **冻结**：上述两份的公理与卡片内容已冻结（C1–C4 通过）。修改须走提案流程：在 `docs/plan/` 写提案并登记到[修改清单](../../plan/reverify_fix_change_ledger.md) → 纸面推演 → 用户裁定。
+- **冻结**：上述两份的公理与卡片内容已冻结（C1–C4 通过）。修改须走提案流程：在 `docs/plan/` 写提案并登记到[修改清单](../../plan/archive/reverify_fix_change_ledger.md) → 纸面推演 → 用户裁定。
 - **与规范卷的关系**：K5 联合核对通过后，公理与卡片分批写入规范卷（core/00 等），2026-10-28 落地批次 B0–B7 全部完成（M-S06 暂缓）。在某部分落地之前，本目录是该部分的唯一出处；落地之后以规范卷为准，本目录对应内容标为“已落地”。
-- **拟议修改**只在[修改清单](../../plan/reverify_fix_change_ledger.md)登记；C5 落地工作见 [C5 落地计划](../../plan/k0_c5_landing_plan.md)。
+- **拟议修改**只在[修改清单](../../plan/archive/reverify_fix_change_ledger.md)登记；C5 落地工作见 [C5 落地计划](../../plan/archive/k0_c5_landing_plan.md)。
 
 ## 2. 论证与推演记录（`draft/`）
 
@@ -34,7 +34,7 @@
 | [K4 不透明载体](./draft/k4_opaque_carrier_draft.md) | 六种封闭策略与封闭表、`TreeOnly`、`DomainBound` | 已落地（2026-10-28 B6c）：封闭表、封闭不变式、擦除入口、载体登记 → next/01 §4.3；`TreeOnly` → next/05 §5.3、next/02 §3；`E0335` 改名 → next/08；以规范为准 | — |
 | [K6 位置与求值](./draft/k6_place_and_evaluation_draft.md) | 位置模型、求值事件、赋值次序、区间事件 | 已落地 core/02 §2.1、§3.1、§3.5、§4.7（2026-10-28 B2）与 next/00 `PlaceCall` 文法（B4），以规范为准 | §3.4 构造预订（M-F2-01） |
 | [K7 拆除续点](./draft/k7_teardown_continuation_draft.md) | 三层续点、域结束七步、后备追踪逐对象提交、句柄表两阶段 | 已落地 next/02 §11.3、next/03 §6.4、§12（2026-10-28 B5、B6a；句柄表两阶段 → next/05 §2.2.1（B6c）），以规范为准 | §3 `Cold` / `Started` 与写回矩阵（M-H1-01） |
-| [K5 联合核对](./draft/k5_joint_verification_draft.md) | 跨机制接口联合核对：K1–K7 定稿条款的输入表（§1）、联合不变式、交界反例族 J1–J13、历史反例全量回放、未裁定条目结论、通过与否 | K5 通过（2026-10-28；接口定义只在接口表；修正规则见 K1、K2、K4 卷首 K5 勘误与 [K5 修正提案](../../plan/k5_fix_proposals.md)） | — |
+| [K5 联合核对](./draft/k5_joint_verification_draft.md) | 跨机制接口联合核对：K1–K7 定稿条款的输入表（§1）、联合不变式、交界反例族 J1–J13、历史反例全量回放、未裁定条目结论、通过与否 | K5 通过（2026-10-28；接口定义只在接口表；修正规则见 K1、K2、K4 卷首 K5 勘误与 [K5 修正提案](../../plan/archive/k5_fix_proposals.md)） | — |
 | [`FiberLocal` 访问 API](./draft/fiberlocal_access_api_draft.md) | 键 / 槽分离、闭包访问、槽状态、类型谓词 | 已落地 next/02 §7.2（2026-10-28 B5）与 core/05 §11、§9.1，以规范为准 | §3.3 与 §8 第 3 项中的“判不了即拒”（由 §9 取代）；§4.3 的 `WorkStealing` 论证（由 §10 取代） |
 
 相关推演记录在规范测试目录：[32 号](../specs/tests/32_axiom_round1_consolidation.md)（公理第 1 轮三线汇总）、[33 号](../specs/tests/33_card1_fiberlocal_workstealing_dry_run.md)（CARD-1）、[34 号](../specs/tests/34_k0v4_rev1_directed_reverify.md)（第 4 版定向复验与宿主矩阵）；公理正反例语料见 [35 号](../specs/tests/35_k0_axiom_examples.md)（C5 判据 (c)，`node compiler/tools/k0_axiom_examples.ts` 实跑）。

@@ -1,6 +1,6 @@
 # vNext 纸面推演 · 30：修复落地与受影响场景复推（2026-10-26）
 
-> **依据**：[修复方案与裁定单](../../../plan/dry_run_consolidated_fix_plan.md)（已拍板）§13 的批次顺序；合并编号见 [29 号](./29_dry_run_consolidation.md)。
+> **依据**：[修复方案与裁定单](../../../plan/archive/dry_run_consolidated_fix_plan.md)（已拍板）§13 的批次顺序；合并编号见 [29 号](./29_dry_run_consolidation.md)。
 > **写法**：
 > - 每批先列改动（卷与节），再逐条复推受影响的场景（主线 `NN 号第 k 场景` / 独立线 `IWn Sk`），最后记录检查结果；
 > - 复推若发现新问题，登记为 `30/D-k`，按 AGENTS.md §4 第 7 条处理：属于本批根因的，同批修；出现连环补丁时停下，回到裁定。

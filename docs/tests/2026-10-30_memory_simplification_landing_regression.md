@@ -1,8 +1,8 @@
 # 内存简化规范切片 M-S1 & M-S2 回测记录（2026-10-30）
 
 > **对象**：
-> - **M-S1**：[合并提案](../plan/string_two_state_simplification_proposal.md)（`String` 两态 + 帧与纤程控制块地址恒定，`E0712` 退役；含第二轮评审的 A7 范围限定与无名临时值进帧）
-> - **M-S2**：[统一布局提案](../plan/arena_branded_pointer_uniform_layout_proposal.md)（`arena('a) T` 全语境统一 16B、`arena('a) str` 统一 24B，可空 `arena('a)? T` 以 `idx = u32::MAX` 编码 `null`，废止 `next/04` 附录 D.9 字段 8B 瘦存储、`F-06` 与 `to_fat()`，关闭附录 B #23）
+> - **M-S1**：[合并提案](../plan/archive/string_two_state_simplification_proposal.md)（`String` 两态 + 帧与纤程控制块地址恒定，`E0712` 退役；含第二轮评审的 A7 范围限定与无名临时值进帧）
+> - **M-S2**：[统一布局提案](../plan/archive/arena_branded_pointer_uniform_layout_proposal.md)（`arena('a) T` 全语境统一 16B、`arena('a) str` 统一 24B，可空 `arena('a)? T` 以 `idx = u32::MAX` 编码 `null`，废止 `next/04` 附录 D.9 字段 8B 瘦存储、`F-06` 与 `to_fat()`，关闭附录 B #23）
 > **日志**：[落地日志](../log/2026-10-30_memory_simplification_landing.md) §1、§2
 > **依据**：AGENTS.md §3.3 第 4、5 条；[回测清单](../design/specs/tests/regression_catalog.md) §0 用法
 

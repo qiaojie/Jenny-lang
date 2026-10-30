@@ -2,7 +2,7 @@
 
 > **日期**：2026-10-17  
 > **阶段**：Stage 0 (`Jenny-Nano v0.1`) — 全量 10 大种子基准集（`B01` ~ `B10`）构建与验证  
-> **关联计划**：[`../plan/stage0_jenny_nano_plan.md`](../plan/stage0_jenny_nano_plan.md)、[`../plan/stage0_seed10_expansion_plan.md`](../plan/stage0_seed10_expansion_plan.md)  
+> **关联计划**：[`../plan/stage0_jenny_nano_plan.md`](../plan/archive/stage0_jenny_nano_plan.md)、[`../plan/stage0_seed10_expansion_plan.md`](../plan/archive/stage0_seed10_expansion_plan.md)  
 > **关联测试**：[`../tests/stage0_acceptance_criteria.md`](../tests/archive/stage0_acceptance_criteria.md)
 
 ---

@@ -3,7 +3,7 @@
 > **推演线**：B（对抗与跨卷视角）
 > **阶段**：R1（按公理盲推）
 > **基线提交**：`ee008a0`
-> **依据**：[公理体系第 1 轮计划](../../../../plan/axiom_round1_dry_run_plan.md) §4 X1、§4.1；[K0 第 3 版](../../../../plan/k0_axiom_system_draft.md) §6 U1–U3；[K2](../../../../plan/k2_async_boundary_draft.md) §5、§7.2；[K4](../../../../plan/k4_opaque_carrier_draft.md) §6 F2。
+> **依据**：[公理体系第 1 轮计划](../../../../../plan/archive/axiom_round1_dry_run_plan.md) §4 X1、§4.1；[K0 第 3 版](../../../../memory/draft/k0_axiom_system_draft.md) §6 U1–U3；[K2](../../../../memory/draft/k2_async_boundary_draft.md) §5、§7.2；[K4](../../../../memory/draft/k4_opaque_carrier_draft.md) §6 F2。
 > **场景总数**：**15 个场景**（U1: 5 个；U2: 5 个；U3: 5 个；满足每项 ≥ 5 个场景的下限）。
 > **三项结论速览**：
 > - **U1（N2：`async` 的 `mut` 实参在 `Fiber` 存活期间仅 `FrozenByView`）**：**可构造（🔴 UAF）**——甚至无需 `fiber.scope` 或并发，仅用 4 行顺序单纤程代码即可构造确定性 UAF；且发现 `M-K2-02` 在冷 `Fiber` 经 `own` 移动绑定（`val fut2 = own fut1`）时必须保持 `MutBorrowed` 不退化为 `FrozenByView`；

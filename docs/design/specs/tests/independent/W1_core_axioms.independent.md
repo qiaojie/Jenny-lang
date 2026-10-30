@@ -1,7 +1,7 @@
 # W1 独立纸面推演：核心公理（core/01–04）
 
 > **基线**：`80e2b03`
-> **工作包**：W1，依据 [`docs/plan/full_dry_run_plan.md`](../../../../plan/full_dry_run_plan.md) §2、§3、§4、§6。
+> **工作包**：W1，依据 [`docs/plan/full_dry_run_plan.md`](../../../../plan/archive/full_dry_run_plan.md) §2、§3、§4、§6。
 > **范围**：所有权状态机全部状态及合法/非法转移；借用绑定三禁忌；视图冻结、Origin 并集与返回视图三层规则；`Fiber` 视图判定；`String` 三态与计数边界；算术故障；错误值、字符串节点与 parent 节点链；`ErrorTrace`；故障分级、归级与析构路径。
 > **边界假设**：采用总计划 §2.2。跨域只经 `Send` 值的 `own` 移交；不推演 FFI、`raw T` 表示、跨域迁移、分配器/阈值实现及 L2 性能。`Fiber`、跨域错误和故障隔离只推演 core/01–04 直接引用的 vNext 条文；W2–W7 的存储域内部、泛型/`dyn`、并发交错和 RISK-1 不在此展开。W3 两张组合矩阵不在本包重复。
 > **方法边界**：以下是静态纸面推演；片段均标为 `jenny fragment`，未宣称经编译器解析或运行，不报告测试通过数。`...` 表示与当前规则无关的省略。引用标签 `core/01` 等分别指 `docs/design/specs/core/` 下对应卷。

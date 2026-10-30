@@ -2,7 +2,7 @@
 
 > **日期**：2026-10-17  
 > **阶段**：Stage 0 (`Jenny-Nano v0.1`) — 筹备与脚手架搭建  
-> **关联计划**：[`docs/plan/stage0_jenny_nano_plan.md`](../plan/stage0_jenny_nano_plan.md)  
+> **关联计划**：[`docs/plan/stage0_jenny_nano_plan.md`](../plan/archive/stage0_jenny_nano_plan.md)  
 > **关联测试**：[`docs/tests/archive/stage0_acceptance_criteria.md`](../tests/archive/stage0_acceptance_criteria.md)
 
 ---
@@ -48,13 +48,13 @@
 - [x] 初始化 Git 仓库并建立 `.gitignore`
 - [x] 编写并更新 [`AGENTS.md`](../../AGENTS.md)、[`MEMORY.md`](../../MEMORY.md)、[`README.md`](../../README.md)，植入 `plan -> log -> tests` 研发铁律
 - [x] 建立 `compiler/`、`benchmarks/`、`patterns/`、`stdlib/` 脚手架目录说明
-- [x] 编写 Stage 0 实施计划 [`docs/plan/stage0_jenny_nano_plan.md`](../plan/stage0_jenny_nano_plan.md)
+- [x] 编写 Stage 0 实施计划 [`docs/plan/stage0_jenny_nano_plan.md`](../plan/archive/stage0_jenny_nano_plan.md)
 - [x] 编写 Stage 0 验收与测试矩阵 [`docs/tests/archive/stage0_acceptance_criteria.md`](../tests/archive/stage0_acceptance_criteria.md)
 
 ---
 
 ## 4. 下一步行动 (Next Actions)
 
-1. 执行 [`PLAN-STAGE0-001`](../plan/stage0_jenny_nano_plan.md) 的 **Milestone 1**：在 `benchmarks/seed_10/` 下编写 `B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline` 的 Jenny (`.jni` + `.jn`) 与等价 Rust (`.rs`) 对照代码。
+1. 执行 [`PLAN-STAGE0-001`](../plan/archive/stage0_jenny_nano_plan.md) 的 **Milestone 1**：在 `benchmarks/seed_10/` 下编写 `B01_ring_buffer`、`B02_http_parser`、`B05_order_pipeline` 的 Jenny (`.jni` + `.jn`) 与等价 Rust (`.rs`) 对照代码。
 2. 执行 **Milestone 2**：编写 `benchmarks/eval/measure_tokens.py`，跑出首批 TCR 与 ECC 实测数据并填入 `docs/tests/archive/stage0_acceptance_criteria.md`。
 3. 执行 **Milestone 3 & 4**：实现 `compiler/jenny-nano` 原型转译器，调用 `clang.exe` 跑通 `@example` 沙箱测试与变异体 Bug 拦截测试。

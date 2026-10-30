@@ -1,6 +1,6 @@
 # 规范语料补齐日志（2026-10-28）
 
-依据：[规范语料补齐计划](../plan/spec_corpus_plan.md)。
+依据：[规范语料补齐计划](../plan/archive/spec_corpus_plan.md)。
 
 ## T1 基础设施 + M1 码
 

@@ -1,6 +1,6 @@
 # C3.1 类型底座测试报告（2026-10-28）
 
-依据：[M2 计划](../plan/m2_view_borrow_plan.md) C3.1 切片；日志：[2026-10-28_m2_view_borrow](../log/2026-10-28_m2_view_borrow.md)。
+依据：[M2 计划](../plan/archive/m2_view_borrow_plan.md) C3.1 切片；日志：[2026-10-28_m2_view_borrow](../log/2026-10-28_m2_view_borrow.md)。
 
 ## 范围
 

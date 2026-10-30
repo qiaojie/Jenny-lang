@@ -1,7 +1,7 @@
 # V-9 语料扫描计划
 
 > **状态**：计划（2026-10-27）。只做静态统计，不改规范、编译器与语料。
-> **来源**：[32 号](../design/specs/tests/32_axiom_round1_consolidation.md) §9 V-9（“P 类的影响面与修改清单 T4，只统计，不预设比例”）；[K0 第 4 版](../design/memory/k0_memory_axioms.md) §7 待办。
+> **来源**：[32 号](../../design/specs/tests/32_axiom_round1_consolidation.md) §9 V-9（“P 类的影响面与修改清单 T4，只统计，不预设比例”）；[K0 第 4 版](../../design/memory/k0_memory_axioms.md) §7 待办。
 > **交付**：扫描脚本 `tools/v9_corpus_scan.py`；结果报告 `docs/tests/2026-10-27_v9_corpus_scan.md`；开发日志。
 
 ---

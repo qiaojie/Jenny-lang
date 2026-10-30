@@ -1,0 +1,16 @@
+// case: E0202-N5
+// spec: core/03 §3.2
+// expect: E0202
+// mode: run
+// milestone: M2
+
+trait Show { fn show(self) -> i64 }
+struct Good { n: i64 }
+impl Show for Good { fn show(self) -> i64 { return self.n } }
+fn use_mut(mut x: Good) {}
+fn bad() -> i64 {
+  var g = Good { n: 1 }
+  val d: dyn Show = g
+  use_mut(mut g)
+  return d.show()
+}

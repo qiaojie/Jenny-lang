@@ -1,7 +1,7 @@
 # Stage 0 测试与准出验收记录 (`Jenny-Nano v0.1` & `Jenny-Seed-10` 全量基准)
 
 > **测试文档编号**：`TEST-STAGE0-001`  
-> **关联计划**：[`../plan/stage0_jenny_nano_plan.md`](../plan/stage0_jenny_nano_plan.md)、[`../plan/stage0_seed10_expansion_plan.md`](../plan/stage0_seed10_expansion_plan.md)  
+> **关联计划**：[`../plan/stage0_jenny_nano_plan.md`](../../plan/archive/stage0_jenny_nano_plan.md)、[`../plan/stage0_seed10_expansion_plan.md`](../../plan/archive/stage0_seed10_expansion_plan.md)  
 > **关联日志**：[`../log/2026-10-17_stage0_execution_log.md`](../../log/2026-10-17_stage0_execution_log.md)  
 > **当前状态**：🟢 **全部通过 (PASSED - Full `Jenny-Seed-10` Suite Verified)**
 

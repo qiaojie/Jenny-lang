@@ -6,7 +6,7 @@
 > **前置基线**：
 > * [《Stage 1 准出验收报告》](../tests/stage1_acceptance_criteria.md)
 > * [《Phase 1 本地大模型评测报告》](../tests/phase1_local_llm_eval_report.md)
-> * [《对象生命期与内存管理：AI 跨语言开发痛点、实证研究与 Stage 2 对比基线》](../design/对象生命期管理_AI跨语言痛点与实证基线.md)
+> * [《对象生命期与内存管理：AI 跨语言开发痛点、实证研究与 Stage 2 对比基线》](../../design/对象生命期管理_AI跨语言痛点与实证基线.md)
 > **参考规范**：
 > * [《模块一：AI 原生双轨内存与参数意图模型 (v2.0)》](../design/specs/01_memory_and_ownership.md)
 > * [《模块五：三层渐进式错误截断与静态副作用契约系统》](../design/specs/05_errors_and_effects.md)
@@ -94,4 +94,4 @@ flowchart TB
 | **2. 内存与副作用静态拦截率** | `E0201` (Use-After-Own)、`E0202` (可变混叠)、`E0203` (视图逃逸)、`E0204` (未声明 `AllocGC` 副作用) 静态拦截率 **`100%` (`4/4`)** | 静态负向测试集 (`--mutate`) |
 | **3. Token 压缩比 (`TCR`) vs Safe Rust** | `Mem-Bench-5` 总体 `TCR <= 0.70`（其中双向链表 `B16` 相比 Safe Rust `Rc<RefCell>` 达到 **`TCR <= 0.50`**，节省 50%+ Token） | `benchmarks/eval/measure_tokens.py` |
 | **4. 本地 Ollama `qwen2.5-coder:3b` 盲测** | 在 `Mem-Bench-5` 上执行真实盲写生成与 `--ai-json` 自愈，`Heal@2 >= 80%`，且零 `<'a>` / `Rc<RefCell>` 幻觉 | `benchmarks/eval/llm_eval_harness.py` |
-| **5. 跨语言对比基线回填** | 将 `Mem-Bench-5` 实测数据完整回填至 [`docs/design/对象生命期管理_AI跨语言痛点与实证基线.md`](../design/对象生命期管理_AI跨语言痛点与实证基线.md) 第 6 节 | 文档闭环检查 |
+| **5. 跨语言对比基线回填** | 将 `Mem-Bench-5` 实测数据完整回填至 [`docs/design/对象生命期管理_AI跨语言痛点与实证基线.md`](../../design/对象生命期管理_AI跨语言痛点与实证基线.md) 第 6 节 | 文档闭环检查 |

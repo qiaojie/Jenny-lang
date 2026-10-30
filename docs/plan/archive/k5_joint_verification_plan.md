@@ -1,7 +1,7 @@
 # K5 跨机制接口联合核对计划
 
 > **状态**：**已完成**（2026-10-28）。主线第 1 轮完成（不通过（有条件），见论证稿 §7）；独立评审意见附于 §10；评审后处置见 §11；修正提案已裁定并写入 K1、K2、K4（§12）；**2026-10-28 用户签署终审，K5 通过**（§13）。
-> **前置**：公理层冻结（[K0 第 4 版](../design/memory/k0_memory_axioms.md)与[存储类别卡片](../design/memory/storage_class_cards.md)，C1–C4 于 2026-10-27 判通过）；C5 映射完成（2026-10-28，[C5 落地计划](./k0_c5_landing_plan.md) §12）。
+> **前置**：公理层冻结（[K0 第 4 版](../../design/memory/k0_memory_axioms.md)与[存储类别卡片](../../design/memory/storage_class_cards.md)，C1–C4 于 2026-10-27 判通过）；C5 映射完成（2026-10-28，[C5 落地计划](./k0_c5_landing_plan.md) §12）。
 > **课题定义**：[问题拆解](./reverify_problem_breakdown.md) §K5 与附录 A.4、A.5.5、A.6、A.7、A.9。
 > **纪律**：K5 不新增语言机制、不另立规则、不代替各课题修缺陷（附录 A.4）。发现的问题按责任课题退回，因公理层已冻结，退回一律走提案流程（提案 → 推演 → 用户裁定），并先在[修改清单](./reverify_fix_change_ledger.md)登记。K5 通过之前不改规范卷与编译器源码。
 
@@ -13,18 +13,18 @@ K5 回答一个问题：K1–K4（连同其后的 K6、K7、H1、`FiberLocal` �
 
 | 交付 | 内容 | 位置 |
 | :--- | :--- | :--- |
-| 联合接口表 | 附录 A.6 的五类内部接口（另加 K6 的位置与区间事件），每个概念只有一处定义，写明生产者、消费者、不变式与出处 | [`docs/design/memory/k5_interface_table.md`](../design/memory/k5_interface_table.md) |
+| 联合接口表 | 附录 A.6 的五类内部接口（另加 K6 的位置与区间事件），每个概念只有一处定义，写明生产者、消费者、不变式与出处 | [`docs/design/memory/k5_interface_table.md`](../../design/memory/k5_interface_table.md) |
 | 联合不变式核对 | 各课题定理与不变式两两组合时的前提是否都由另一方兑现 | 论证稿 §3 |
 | 交界反例族 | §4 的 J1–J13，逐条写出各机制承担的义务、时序与结论 | 论证稿 §4 |
 | 全量历史反例回放 | K0 C3 遗留：29 号、31 号、32 号及各轮评审的全部反例，逐条标公理与推导链 | 论证稿 §5 |
 | 结论 | 通过 / 不通过；不通过时列出退回清单（责任课题、拟议修改编号） | 论证稿 §7 |
 | 修改清单同步 | K5 前汇总（本计划执行前完成，见 §6 第 1 步）；K5 后各条目改为“通过联合核对，待落地”或退回 | 修改清单 §5、§2 |
 
-“论证稿”指 [K5 论证稿](../design/memory/draft/k5_joint_verification_draft.md)，与 K1–K7 论证稿同在 `draft/`；未裁定条目的结论写在其 §6，K1–K7 定稿条款的链接在其 §1。不另建 36 号报告。
+“论证稿”指 [K5 论证稿](../../design/memory/draft/k5_joint_verification_draft.md)，与 K1–K7 论证稿同在 `draft/`；未裁定条目的结论写在其 §6，K1–K7 定稿条款的链接在其 §1。不另建 36 号报告。
 
 ## 2. 输入：K1–K4 “定稿”的口径
 
-问题拆解要求 K5 以“K1–K4 定稿”为前提。目前没有单独的 K1–K4 终稿文件：第 3 轮把它们的已裁定结论誊进了 K0 第 4 版与卡片，其余仍有效的细则由 [README](../design/memory/README.md) 的“现行细则”一列逐稿列出（以各稿卷首勘误为准）。
+问题拆解要求 K5 以“K1–K4 定稿”为前提。目前没有单独的 K1–K4 终稿文件：第 3 轮把它们的已裁定结论誊进了 K0 第 4 版与卡片，其余仍有效的细则由 [README](../../design/memory/README.md) 的“现行细则”一列逐稿列出（以各稿卷首勘误为准）。
 
 建议以下集合即为 K5 的输入，不另写 K1–K4 终稿（§8 第 1 条）：
 
@@ -126,7 +126,7 @@ K5 回答一个问题：K1–K4（连同其后的 K6、K7、H1、`FiberLocal` �
 
 | 项 | 结论 |
 | :--- | :--- |
-| §8 第 1 条 输入口径 | 采纳：不另写 K1–K4 终稿；K1–K7 的定稿条款逐节链接在 [K5 论证稿](../design/memory/draft/k5_joint_verification_draft.md) §1（输入快照基于 `43afbd2`） |
+| §8 第 1 条 输入口径 | 采纳：不另写 K1–K4 终稿；K1–K7 的定稿条款逐节链接在 [K5 论证稿](../../design/memory/draft/k5_joint_verification_draft.md) §1（输入快照基于 `43afbd2`） |
 | §8 第 2 条 文档位置 | 采纳并调整：论证与结论写在 `docs/design/memory/draft/k5_joint_verification_draft.md`（与 K1–K7 论证稿同处，不另建 36 号）；接口表在 `docs/design/memory/k5_interface_table.md`，现为草案，K5 通过后原地冻结。两份都在最终位置建立，事后不再搬迁 |
 | §8 第 3 条 未决条目 | 采纳（用户：“好的，按建议执行”）：在 K5 中逐条给结论，写在论证稿 §6，随 K5 结论一并裁定 |
 | §8 第 4 条 复验方式 | 采纳：主线执行，完成后由用户独立复验；J1–J13 出现 🔴 时再按需安排独立线 |
@@ -135,7 +135,7 @@ K5 回答一个问题：K1–K4（连同其后的 K6、K7、H1、`FiberLocal` �
 
 ## 10. 第一轮联合核对评审意见（2026-10-28）
 
-针对主线在 [K5 论证稿](../design/memory/draft/k5_joint_verification_draft.md) 输出的第 1 轮核对结论与发现（`K5-F01`–`F06`），给出独立复验评估意见：
+针对主线在 [K5 论证稿](../../design/memory/draft/k5_joint_verification_draft.md) 输出的第 1 轮核对结论与发现（`K5-F01`–`F06`），给出独立复验评估意见：
 
 ### 10.1 总体判断与止损判定
 
@@ -144,17 +144,17 @@ K5 回答一个问题：K1–K4（连同其后的 K6、K7、H1、`FiberLocal` �
    * **T1（红灯计数）**：`K5-F05`（G2）与 `K5-F06`（G4）分属不同根因组，且各自均为该组在 K5 的第 1 个 🔴（未达单课题/K5 阈值 3 个 🔴）；
    * **T2（回归引入）**：两项缺陷均非此前修复导致已关闭缺陷复现，而是跨课题接口初次进行生产者—消费者核对时暴露的交界空白；
    * **T3（新增见证）**：修复方案均沿用现有见证与令牌体系，不引入新见证种类。
-3. **公理层稳固性**：所有 6 项发现（含 2 项 🔴 与 1 项 🟠）全部发生在 K1/K2/K3/K4 的机制衔接处，**零项触动已冻结的 [K0 第 4 版](../design/memory/k0_memory_axioms.md) 公理体系（$\Omega_1 \sim \Omega_4$、`A1`–`A16`）**。联合接口表与交界反例族有效完成了兜底使命。
+3. **公理层稳固性**：所有 6 项发现（含 2 项 🔴 与 1 项 🟠）全部发生在 K1/K2/K3/K4 的机制衔接处，**零项触动已冻结的 [K0 第 4 版](../../design/memory/k0_memory_axioms.md) 公理体系（$\Omega_1 \sim \Omega_4$、`A1`–`A16`）**。联合接口表与交界反例族有效完成了兜底使命。
 
 ### 10.2 对 `K5-F05`（🔴，`J5` / `M-K5-05`：经 `gc` 路径借用实参的冷 `Fiber` 缺来源令牌）的评估
 
-* **反例成立性**：100% 成立。因为被调方 `walk` 返回值不含视图，签名 `Σ` 无借出边，[K1 论证稿](../design/memory/draft/k1_view_flow_draft.md) §6.1 的调用点 `E0215` 不被触发；但打包冷 `Fiber` 计算 `FrameBorrows` 时，因 K1 §2.3 来源令牌表未定义 `gc` 共享路径映射，导致来源集为空，冷 `Fiber` 被允许带出外层函数 `start`，而外层生成的隐式守卫在 `start` 返回后即已释放。
+* **反例成立性**：100% 成立。因为被调方 `walk` 返回值不含视图，签名 `Σ` 无借出边，[K1 论证稿](../../design/memory/draft/k1_view_flow_draft.md) §6.1 的调用点 `E0215` 不被触发；但打包冷 `Fiber` 计算 `FrameBorrows` 时，因 K1 §2.3 来源令牌表未定义 `gc` 共享路径映射，导致来源集为空，冷 `Fiber` 被允许带出外层函数 `start`，而外层生成的隐式守卫在 `start` 返回后即已释放。
 * **修复方案认可**：赞同将调用点生成的隐式守卫（见证锚定根）作为局部令牌 `{g_guard}` 记入 `FrameBorrows`，此方案与 `arena` 的 `{b}` 借用绑定完全同构，机制干净。
 * **补强约束**：在撰写 `M-K5-05` 提案与修订草案时，**必须明确局部令牌 `{g_guard}` 的作用域为打包该调用的最小外围词法块/语句**（而非外层整个函数体）。这不仅拦截 `return walk(...)`，同时能确保同函数内“内层块赋值给外层可空变量槽、出内层块后再 await”的变体被公理 A6（`E0203`）静态拒绝。
 
 ### 10.3 对 `K5-F06`（🔴，`J9` / `M-K5-06`：域局部推导事实经擦除载体丢失）的评估与最优解法
 
-* **示例细节勘误**：原 J9 片段中 `async fn task(f: heap fn() -> void)` 的形参 `f` 在离开构造点后，按 [K4 论证稿](../design/memory/draft/k4_opaque_carrier_draft.md) §3.1/§3.2 与 [02_concurrency_and_fiber.md](../design/specs/next/02_concurrency_and_fiber.md) §5.1 第 9 行的 `P` 策略，类型层 `Send(f) = false`，跨挂起点时 `<task>_Frame` 会直接判为 `¬Send`；但该漏洞在以下两条合法路径上 **100% 真实可构造**：
+* **示例细节勘误**：原 J9 片段中 `async fn task(f: heap fn() -> void)` 的形参 `f` 在离开构造点后，按 [K4 论证稿](../../design/memory/draft/k4_opaque_carrier_draft.md) §3.1/§3.2 与 [02_concurrency_and_fiber.md](../../design/specs/next/02_concurrency_and_fiber.md) §5.1 第 9 行的 `P` 策略，类型层 `Send(f) = false`，跨挂起点时 `<task>_Frame` 会直接判为 `¬Send`；但该漏洞在以下两条合法路径上 **100% 真实可构造**：
   1. 在 `FiberScope.spawn_parallel` 捕获处直接就地构造 `heap fn` / `heap dyn`（构造点仅检查了捕获环境 `Send`，未检查方法体/闭包体是否含 `AccessDomainLocal`）；
   2. 在 `WorkStealing` 任务内部直接构造并间接调用闭包/擦除载体。
 * **解法权衡（推荐“擦除构造点双向合龙”，反对纯 D 策略与类型级 P 方案）**：
@@ -167,7 +167,7 @@ K5 回答一个问题：K1–K4（连同其后的 K6、K7、H1、`FiberLocal` �
 
 ### 10.4 对 `K5-F01`–`F04` 与 §6 七项未决条目的意见
 
-* **`K5-F03`（🟠，`M-K5-03`）**：赞同将 [K4 论证稿](../design/memory/draft/k4_opaque_carrier_draft.md) §4.2 检查点改为引用 [K0 第 4 版](../design/memory/k0_memory_axioms.md) §5.12（A12 宿主表）作为单一真值源；
+* **`K5-F03`（🟠，`M-K5-03`）**：赞同将 [K4 论证稿](../../design/memory/draft/k4_opaque_carrier_draft.md) §4.2 检查点改为引用 [K0 第 4 版](../../design/memory/k0_memory_axioms.md) §5.12（A12 宿主表）作为单一真值源；
 * **`K5-F01 / F02 / F04`（🟡 文书勘误）**：赞同按登记内容修正；
 * **§6 跨课题未决条目**：赞同主线提出的全部 7 项裁定建议（`M-K1-06` 两层摘要、`M-K1-05` 删 `F_ret` 特例、`M-K1-07` 全集含常量、`M-K1-08` `yield` 纳入口、`M-S03` 挂起边界、`M-K2-10` 冷 Fiber 标 `¬Send`、`M-AX-01` A9 `C4` 约束），建议随 K5 一并签字锁定。
 

@@ -1,6 +1,6 @@
 # 2026-10-19 `std` 清单补全开发日志
 
-> 计划：[`../plan/std_checklist_expansion_plan.md`](../plan/std_checklist_expansion_plan.md) · 验收：[`../tests/std_checklist_expansion_report.md`](../tests/archive/std_checklist_expansion_report.md)
+> 计划：[`../plan/std_checklist_expansion_plan.md`](../plan/archive/std_checklist_expansion_plan.md) · 验收：[`../tests/std_checklist_expansion_report.md`](../tests/archive/std_checklist_expansion_report.md)
 
 ## 关键决策
 1. **只补 Plan 层**：本轮仅创建/更新 `CHECKLIST.md`，不写 `.jni` / `.jn`，所有新条目均为 `[ ]`。

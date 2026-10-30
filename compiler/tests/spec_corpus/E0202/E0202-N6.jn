@@ -1,0 +1,15 @@
+// case: E0202-N6
+// spec: core/03 §3.2
+// expect: E0202
+// mode: run
+// milestone: M2
+
+trait Show { fn show(self) -> i64 }
+struct Holder { s: String }
+impl Show for Holder { fn show(self) -> i64 { return 1 } }
+fn bad() -> i64 {
+  var g = Holder { s: "x" }
+  val d: dyn Show = g
+  val h: String = own g.s
+  return d.show()
+}

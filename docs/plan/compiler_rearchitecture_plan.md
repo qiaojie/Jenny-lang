@@ -95,7 +95,7 @@ export interface SyntaxFeature {
 | :--- | :--- | :--- |
 | **C1 前端**（M1 前置） | `grammar/` + `frontend/` 全部；完整 EBNF 可解析；`feature_gate` 门禁生效 | ① `seed_10` 十模块 `.jni`/`.jn` 100% 解析为 Surface AST；② `parse(print(ast)) ≡ ast` 往返恒等；③ `ebnf_sync` 校验语法表与附录 A 零漂移；④ deferred 构造正反例（用 `^T{...}` 等写反例，100% 拦截） |
 | **C2 语义底座**（M1 主体） | `hir/` + `sema/` + `verify/ownership_checker.ts`；三态参数/状态机/RAII | M1 准出：E0101–E0108、E0201/E0211/E0214 正反例 100% 拦截 / 0 误报 |
-| **C3 视图检查**（M2） | `view_origin_checker` + K-1 两层摘要 | M2 准出按 [M2 计划](./m2_view_borrow_plan.md) §1（E0202/03/07 + §4.6 三场景正反例 + K-1 语料） |
+| **C3 视图检查**（M2） | `view_origin_checker` + K-1 两层摘要 | M2 准出按 [M2 计划](./archive/m2_view_borrow_plan.md) §1（E0202/03/07 + §4.6 三场景正反例 + K-1 语料） |
 | **C3b 后端**（M2b） | `backend/` C99 生成 + `bounds_prover` 雏形 | M2b 准出：seed_10 子集端到端编译运行（2026-10-28 M2 计划 Q1 拆出；35 号 A2-P3、A8-P2） |
 | **C4 错误与副作用**（M3） | Tier-1 错误通道 + `effect_inferencer` + 产物元数据 + `uncheck`/BoundsProver | M3 准出：E0106/E0204/E0711 正反例；Tier-1 冒烟 |
 | **C5 门禁与基准**（M4） | `--fuzz`/故障变异注入/`--ai-json` 诊断输出 + seed_10 六指标实测 | M4 准出按 MVP 计划 §5 |
@@ -201,7 +201,7 @@ C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦
 
 ## 8. vNext 内存模型承担组件（K0 C5 判据 (d)，2026-10-28）
 
-> **依据**：[K0 C5 落地映射计划](./k0_c5_landing_plan.md) §4、§8.3 裁定；公理见 [K0 第 4 版](../design/memory/k0_memory_axioms.md) §5。正反例在 [35 号语料](../design/specs/tests/35_k0_axiom_examples.md)。
+> **依据**：[K0 C5 落地映射计划](./archive/k0_c5_landing_plan.md) §4、§8.3 裁定；公理见 [K0 第 4 版](../design/memory/k0_memory_axioms.md) §5。正反例在 [35 号语料](../design/specs/tests/35_k0_axiom_examples.md)。
 > **记号**：本节的“C5”指 K0 §1 的完备性判据第 5 条（公理映射闭合），与 §4 的编译器阶段“C5 门禁与基准”无关。
 > **约束**：M5 / M6 只是排期名称，不能绕过 K5 联合核对与 M1–M4 的 MVP 门禁提前开工。组件的诊断码按 C5 计划 §8.2 在 K5 后登记，本节写的是草案号（D-1 至 D-10）或现行码。
 

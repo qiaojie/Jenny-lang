@@ -5,7 +5,7 @@
 > **所属阶段**：Stage 3 (`Jenny-Spin v0.4`) & Phase 3 (`PL-LLM Track` 声明式元编程与 `10x+` Token 压缩实证)  
 > **前置基线**：
 > * [《Stage 2 准出验收报告》](../tests/stage2_acceptance_criteria.md)
-> * [《对象生命期与内存管理：AI 跨语言开发痛点、实证研究与 Stage 2 对比基线》](../design/对象生命期管理_AI跨语言痛点与实证基线.md)
+> * [《对象生命期与内存管理：AI 跨语言开发痛点、实证研究与 Stage 2 对比基线》](../../design/对象生命期管理_AI跨语言痛点与实证基线.md)
 > **参考规范**：
 > * [《模块四：Trait 契约、泛型系统与容器适配》](../design/specs/04_traits_and_generics.md)
 > * [《模块六：`@spin` 编译期白盒元编程》](../design/specs/06_spin_metaprogramming.md)

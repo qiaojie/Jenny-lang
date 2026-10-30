@@ -293,9 +293,9 @@ export function hasUnknown(
 }
 
 /**
- * IsView（core/03 §1.1、§1.2）：str / []T / fn(A)->B / 栈 dyn（deferred 无 AST 入口），
- * 结构体与枚举按字段 / 负载传染；泛型实参代换后递归。裸类型形参（typeParams 内）
- * 按“可能含视图”取真（core/03 §3.3a 第 4 条）。
+ * IsView（core/03 §1.1、§1.2）：str / []T / fn(A)->B / 栈 dyn 与 mut dyn（name 键
+ * "dyn" / "mutdyn"，S1.3 起有 AST 入口），结构体与枚举按字段 / 负载传染；
+ * 泛型实参代换后递归。裸类型形参（typeParams 内）按“可能含视图”取真（core/03 §3.3a 第 4 条）。
  */
 export function isView(
   model: DesugarResult,
@@ -321,6 +321,8 @@ export function isView(
     case "name": {
       if (typeParams.has(ty.name)) return true;
       if (ty.name === "str") return true;
+      // S1.3 B1：栈 `dyn Trait` / `mut dyn Trait` 是借用胖指针（视图），按视图公理
+      if (ty.name === "dyn" || ty.name === "mutdyn") return true;
       if (SCALARS.has(ty.name) || ty.name === "literal" || ty.name === "String") return false;
       if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut") {
         return ty.args.some((a) => isView(model, a, typeParams, seen));
@@ -361,6 +363,9 @@ export function placeCanEscape(
 ): boolean {
   if (p.mode === "own") return false;
   if (p.mode === "mut") return true;
+  // S1.3 B1：`mut dyn` 形参（mut 写在类型里）是调用方位置的独占借用
+  const pk = p.ty !== null ? peelNullable(p.ty) : null;
+  if (pk !== null && pk.kind === "name" && pk.name === "mutdyn") return true;
   if (p.ty !== null && p.ty.kind === "name" && typeParams.has(p.ty.name)) return true; // 泛型只读形参按地址
   return storageClass(model, p.ty) !== "trivial" || (p.ty !== null && peelNullable(p.ty).kind === "star");
 }

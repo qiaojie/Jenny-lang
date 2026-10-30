@@ -1,7 +1,7 @@
 # Jenny VS Code / Antigravity 插件与 LSP 服务端验收测试报告 (`vscode-jenny v0.2`)
 
 > **测试日期**：2026-10-17  
-> **关联计划**：[`docs/plan/vscode_jenny_extension_plan.md`](../plan/vscode_jenny_extension_plan.md)  
+> **关联计划**：[`docs/plan/vscode_jenny_extension_plan.md`](../../plan/archive/vscode_jenny_extension_plan.md)  
 > **关联日志**：[`docs/log/2026-10-17_vscode_jenny_extension_log.md`](../../log/2026-10-17_vscode_jenny_extension_log.md)
 
 ---

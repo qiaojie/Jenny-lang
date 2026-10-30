@@ -1,0 +1,12 @@
+// case: E0507-P6
+// spec: next/01 §1.4 第 3 条（impl 前置仅含非关系子句 = 证明不了，不报）
+// expect: -
+// mode: run
+// milestone: traits
+
+trait Gate { fn check(k: i64) -> bool requires k > 0 }
+fn ok(k: i64) -> bool { return true }
+struct Gb { }
+impl Gate for Gb {
+  fn check(k: i64) -> bool requires ok(k) { return true }
+}

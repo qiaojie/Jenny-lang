@@ -1,0 +1,12 @@
+// case: E0201-P2
+// spec: next/00 §6.1（own 捕获在体内是闭包环境盒自有值，m-2 修复）
+// expect: -
+// mode: run
+// milestone: traits
+
+fn mk(own n: String) -> heap fn(i64) -> i64 {
+  return new heap fn[own n](x: i64) -> i64 => x + n.len()
+}
+fn mk2(own s: String) -> heap fn(i64) -> i64 {
+  return new heap fn[own s](x: i64) -> i64 => x + s.len()
+}

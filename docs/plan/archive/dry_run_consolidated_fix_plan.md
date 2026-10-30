@@ -1,12 +1,12 @@
 # 全量纸面推演修复方案与裁定单
 
-> **状态**：**已拍板，全部落地**（2026-10-26，12 批；复推见 [30 号](../design/specs/tests/30_fix_landing_redry.md)；待计划第 7 阶段全量复验）。
+> **状态**：**已拍板，全部落地**（2026-10-26，12 批；复推见 [30 号](../../design/specs/tests/30_fix_landing_redry.md)；待计划第 7 阶段全量复验）。
 > - G1：方案 R，C12 按 `gc` 域语义解释；
 > - 其余 37 题：全部按正文“建议”裁定（第一档 8 题由用户逐项确认：D6.1 方案 A、D2.6 双侧规则、D2.2 求值即预订、D9.1 允许消费路径、D11.2 转故障拆除、D7.3 放行 `@tls` × arena、D8.5 `own` 捕获受控例外、D10.1 `raw` 两格改阶段 4 指针并修改门禁 2）；
 > - 不需要裁定的 15 条直接修。
 >
 > 落地按 §13 批次推进，进度见 §14。
-> **来源**：[29 号汇总报告](../design/specs/tests/29_dry_run_consolidation.md)，合并了主线与独立推演的缺陷，共 57 条（14 🔴 / 31 🟠 / 12 🟡），编号 `C-n`。[W1 裁定单](./w1_core_axioms_decisions.md) Q1–Q6 并入本单：Q1 → D3.1，Q2–Q6 → D2.1–D2.5，全文仍以 W1 裁定单为准。
+> **来源**：[29 号汇总报告](../../design/specs/tests/29_dry_run_consolidation.md)，合并了主线与独立推演的缺陷，共 57 条（14 🔴 / 31 🟠 / 12 🟡），编号 `C-n`。[W1 裁定单](./w1_core_axioms_decisions.md) Q1–Q6 并入本单：Q1 → D3.1，Q2–Q6 → D2.1–D2.5，全文仍以 W1 裁定单为准。
 > **纪律**：
 > - 用户裁定前，不改现行规范（AGENTS.md §3.3）；
 > - 按根因组整体落地，不逐条打补丁（AGENTS.md §4 第 7 条）；
@@ -297,7 +297,7 @@ next/03 §12 一次重写，同时吸收 D6.1（句柄表计数必为 0）、D7.
 
 ### D6.1 方案选择
 
-两线都推荐方案 A。材料见 [27 号报告](../design/specs/tests/27_w7_risk1_guard_cycles_dry_run.md) §3、[独立推演 W7](../design/specs/tests/independent/W7_risk1_guard_cycles.independent.md) §6–§8 与 [W7 差异对照](../design/specs/tests/independent/W7_risk1_guard_cycles.diff.md)。
+两线都推荐方案 A。材料见 [27 号报告](../../design/specs/tests/27_w7_risk1_guard_cycles_dry_run.md) §3、[独立推演 W7](../../design/specs/tests/independent/W7_risk1_guard_cycles.independent.md) §6–§8 与 [W7 差异对照](../../design/specs/tests/independent/W7_risk1_guard_cycles.diff.md)。
 
 **建议（方案 A，结构性禁止）**：
 

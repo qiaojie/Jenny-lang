@@ -25,7 +25,7 @@
 
 - **S7**：`gc` 自环持有指向独立句柄的 guard。最终清扫能回收这个 `gc` 环并解锁，但句柄表项已在第 2 步被跳过，而且“不补做”，所以仍泄漏。这与 27/D-1 是同一机制；方案 B（不动点处理）能消除这种情形，消除不了 S6；
 - **S11**：guard 经 `heap Cell<borrow T>` 包装后进入 `gc` 对象，只检查直接字段的禁令可以被绕过。方案 A 的 `ContainsGuard` 必须递归、跨包装、实例化后复检，还要覆盖擦除——与主线 27 号 §3 方案 A 的“按结构归纳”一致，独立线把判定层写全了（独立线 §6 矩阵 M4）；
-- **擦除的处理**：独立线建议 `heap dyn` / `heap fn` 保守视为可能含 guard。按此，`gc` 对象与句柄载荷将不能再持有任何 `heap dyn`，代价过大。汇总方案改为**在擦除点拒绝含 guard 的具体类型**，使 `ContainsGuard(heap dyn) = false` 恒成立（见[修复方案](../../../../plan/dry_run_consolidated_fix_plan.md) D6.1）。
+- **擦除的处理**：独立线建议 `heap dyn` / `heap fn` 保守视为可能含 guard。按此，`gc` 对象与句柄载荷将不能再持有任何 `heap dyn`，代价过大。汇总方案改为**在擦除点拒绝含 guard 的具体类型**，使 `ContainsGuard(heap dyn) = false` 恒成立（见[修复方案](../../../../plan/archive/dry_run_consolidated_fix_plan.md) D6.1）。
 
 ## 4. RISK-1 裁定材料的对照
 

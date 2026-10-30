@@ -1,6 +1,6 @@
 # 开发日志：全量纸面推演 W8 全卷复审（2026-10-26）
 
-> 计划：[全量纸面推演计划](../plan/full_dry_run_plan.md) W8（用户“先开始 W8”）；报告：[20 号](../design/specs/tests/20_w8_full_volume_review.md)；提交 `a135ec0`。
+> 计划：[全量纸面推演计划](../plan/archive/full_dry_run_plan.md) W8（用户“先开始 W8”）；报告：[20 号](../design/specs/tests/20_w8_full_volume_review.md)；提交 `a135ec0`。
 
 ## 1. 交付
 

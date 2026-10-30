@@ -1,7 +1,7 @@
 # F 批次规范修订 · 复审核销报告（2026-10-22）
 
 > **对象**：提交 `0ee0b93`（core/01–04 + surface/01/03 落地 F1–F9 + parent 链）
-> **依据**：[`../../plan/mvp_spec_remediation_plan.md`](../../plan/mvp_spec_remediation_plan.md)（F1–F9 改动点 + parent 链 §2.2 八条 + §4 落锤裁定）
+> **依据**：[`../../plan/mvp_spec_remediation_plan.md`](../../plan/archive/mvp_spec_remediation_plan.md)（F1–F9 改动点 + parent 链 §2.2 八条 + §4 落锤裁定）
 > **方式**：独立复审员逐条核销（覆盖性 / 一致性 / 交叉引用 / 内部矛盾 / 语料核对）
 > **结论**：**基本通过，1 处必修 + 语料缺口已在 `566a1ab` 修补**；修订后状态 = 全部裁定无措辞漂移、无语义走样。
 

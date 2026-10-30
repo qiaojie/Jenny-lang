@@ -1,11 +1,11 @@
 # 全量纸面推演第 7 阶段：多线独立复验计划
 
-> **状态**：**已执行，复验不通过并触发止损**（2026-10-26，[31 号汇总](../design/specs/tests/31_reverify_consolidation.md)）；原状态：**已确认**（2026-10-26）：用户确认按本计划执行，A、B 两线由用户分配给 agent，各自独立完成，最后汇总；U 线本轮不参加。
+> **状态**：**已执行，复验不通过并触发止损**（2026-10-26，[31 号汇总](../../design/specs/tests/31_reverify_consolidation.md)）；原状态：**已确认**（2026-10-26）：用户确认按本计划执行，A、B 两线由用户分配给 agent，各自独立完成，最后汇总；U 线本轮不参加。
 > **上游**：
 > - [全量纸面推演计划](./full_dry_run_plan.md) §6 第 7 阶段、§7 准出门禁；
 > - [修复方案与裁定单](./dry_run_consolidated_fix_plan.md)（已全部落地）；
-> - [29 号汇总](../design/specs/tests/29_dry_run_consolidation.md)；
-> - [30 号落地复推](../design/specs/tests/30_fix_landing_redry.md)。
+> - [29 号汇总](../../design/specs/tests/29_dry_run_consolidation.md)；
+> - [30 号落地复推](../../design/specs/tests/30_fix_landing_redry.md)。
 >
 > **复验基线**：提交 `538e391`（12 批修复落地后）。复验期间冻结规范，任何一线都不改规范、台账与编译器。
 
@@ -40,7 +40,7 @@
 
 ### 阶段 R2：回归回放
 
-R1 交付后，读 [29 号](../design/specs/tests/29_dry_run_consolidation.md) §2 的 C-01–C-57。对每条原缺陷，在 `538e391` 上构造最小反例并逐语句推演，判定为下列之一：
+R1 交付后，读 [29 号](../../design/specs/tests/29_dry_run_consolidation.md) §2 的 C-01–C-57。对每条原缺陷，在 `538e391` 上构造最小反例并逐语句推演，判定为下列之一：
 
 - **已关闭**；
 - **部分关闭**：写明残余路径；

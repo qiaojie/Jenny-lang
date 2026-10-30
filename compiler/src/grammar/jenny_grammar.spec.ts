@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 3ba976092e5b）
+// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: eff9c217550e）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -194,7 +194,7 @@ export interface ProductionSpec {
   readonly deferredAnnotated: boolean; // 产生式注释含 deferred 字样
 }
 
-/** 附录 A 产生式清单（共 133 条，按 EBNF 出现顺序） */
+/** 附录 A 产生式清单（共 134 条，按 EBNF 出现顺序） */
 export const PRODUCTIONS: readonly ProductionSpec[] = [
   {
     name: "ModuleFile",
@@ -444,6 +444,16 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     keywords: ["impl", "for"],
     operators: [],
     literals: ["impl", "for", "{", "}"],
+    deferredAnnotated: false,
+  },
+  {
+    name: "AssocTypeBinding",
+    section: "A.2",
+    sectionTitle: "类型与契约声明",
+    tier: "mvp" as Tier,
+    keywords: ["type"],
+    operators: ["="],
+    literals: ["type", "="],
     deferredAnnotated: false,
   },
   {

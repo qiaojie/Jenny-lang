@@ -216,6 +216,10 @@ export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0
       return variant % VARIANTS === 1 ? null : sampleValue(rt, t.inner, d, depth + 1, variant);
     case "TypeRef":
       if (t.ctor !== "heap") throw new NoDriver(`${t.ctor} 类型（vnext）`);
+      if (t.inner.kind === "TypeFn") {
+        const f = sampleValue(rt, t.inner, d, depth + 1, variant) as (...args: Value[]) => Value;
+        return rt.boxFn(f, [], DS);
+      }
       return rt.box("?", sampleValue(rt, t.inner, d, depth + 1, variant), DS);
     case "TypeArray": {
       const n = Number(t.len);

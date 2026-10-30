@@ -1,0 +1,11 @@
+// case: E0508-P2
+// spec: next/01 §1.4 第 3 条（合取式中含 trait 子句即蕴含）
+// expect: -
+// mode: run
+// milestone: traits
+
+trait Shp { fn area(self) -> i64 ensures result >= 0 }
+struct Sq { s: i64 }
+impl Shp for Sq {
+  fn area(self) -> i64 ensures result >= 0 && result >= 0 { return 1 }
+}

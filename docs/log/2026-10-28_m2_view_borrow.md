@@ -1,6 +1,6 @@
 # M2 开发日志：视图、借用绑定与两层视图流摘要（C3 + K-1）
 
-依据：[M2 计划](../plan/m2_view_borrow_plan.md)。前置：[规范语料补齐](../plan/spec_corpus_plan.md)（已完成）。
+依据：[M2 计划](../plan/archive/m2_view_borrow_plan.md)。前置：[规范语料补齐](../plan/archive/spec_corpus_plan.md)（已完成）。
 
 ## 开工与裁定落盘（2026-10-28）
 

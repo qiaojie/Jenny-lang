@@ -1,7 +1,7 @@
 # Stage 2 (`Jenny-Mem v0.3`) 开发与实证执行日志
 
 > **日期**：2026-10-17
-> **关联计划**：[`docs/plan/stage2_jenny_mem_plan.md`](../plan/stage2_jenny_mem_plan.md)
+> **关联计划**：[`docs/plan/stage2_jenny_mem_plan.md`](../plan/archive/stage2_jenny_mem_plan.md)
 > **关联验收报告**：[`docs/tests/archive/stage2_acceptance_criteria.md`](../tests/archive/stage2_acceptance_criteria.md)
 
 ---

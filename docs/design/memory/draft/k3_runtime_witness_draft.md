@@ -1,6 +1,6 @@
 # K3 论证稿：运行期见证协议（隐式守卫）
 
-> **落地**（2026-10-28 B7）：本稿已裁定的规则已写入规范卷（[落地批次](../../../plan/k5_landing_batches_plan.md) B0–B6），以规范为准；各条落点见[本目录说明](../README.md) §2 与[修改清单](../../../plan/reverify_fix_change_ledger.md)。下方“状态”行保留论证期原文。
+> **落地**（2026-10-28 B7）：本稿已裁定的规则已写入规范卷（[落地批次](../../../plan/k5_landing_batches_plan.md) B0–B6），以规范为准；各条落点见[本目录说明](../README.md) §2 与[修改清单](../../../plan/archive/reverify_fix_change_ledger.md)。下方“状态”行保留论证期原文。
 > **状态**：**方向已裁定，论证中**（2026-10-27）：用户采纳 §11 全部建议（见 §13）。用户裁定与 K5 联合核对通过之前，不改规范、不改编译器。
 > **定位**：按 [K0 第 2 版](./k0_lifetime_model_draft.md)的分解定理，K3 交付义务矩阵中的以下格子：
 > - §5.1 托管堆行 I2、I3（待定格 P2、P3）、Arena（`get()`）行 I2，以及句柄、`rcheck` 行“获取与释放协议的统一表述”；
@@ -8,7 +8,7 @@
 > - 引理 L2 的前提“见证覆盖最后一个共享对象”与引理 L4 的前提“见证由 σ 跟踪的持有者持有”。
 >
 > **依赖（相邻格子的交付物）**：K1 第 2 版的路径规则（哪个对象是“最后一个共享对象”）；K0 §7 异步帧卡片（冷帧丢弃 G-F1 归 K2）；K7（域结束拆除中的续点）。
-> **输入**：[问题拆解](../../../plan/reverify_problem_breakdown.md) K3 节七个子问题；[结构修复提案](../../../plan/reverify_structural_fix_plan.md) S2 与评审 A.4、SR-4；31 号 C-60、C-61、C-66、C-70、C-77、C-80；29 号 C-04、C-05、C-15；[存储域梳理](./storage_domain_review.md) F5、§7.2、D5、B5。
+> **输入**：[问题拆解](../../../plan/archive/reverify_problem_breakdown.md) K3 节七个子问题；[结构修复提案](../../../plan/archive/reverify_structural_fix_plan.md) S2 与评审 A.4、SR-4；31 号 C-60、C-61、C-66、C-70、C-77、C-80；29 号 C-04、C-05、C-15；[存储域梳理](./storage_domain_review.md) F5、§7.2、D5、B5。
 > **范围**（存储域附录 A.3、K0 §2.6）：K3 只统一**守卫协议**——保活与根登记、访问互斥、arena 读者，以及它们的获取、释放、回滚与受控移交。`handle` 的失效与代际校验、`gc(weak)` 的失效观测、`shared` 的锁语义仍属各自存储类别。
 
 >

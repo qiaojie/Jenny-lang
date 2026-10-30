@@ -1,6 +1,6 @@
 # 公理体系推演 · 32：第 1 轮多线汇总（2026-10-27）
 
-> **依据**：[第 1 轮推演计划](../../../plan/axiom_round1_dry_run_plan.md) §6。推演对象是 [K0 第 3 版](../../memory/draft/k0_axiom_system_draft.md)（第 0 轮骨架），基线 `ee008a0`。
+> **依据**：[第 1 轮推演计划](../../../plan/archive/axiom_round1_dry_run_plan.md) §6。推演对象是 [K0 第 3 版](../../memory/draft/k0_axiom_system_draft.md)（第 0 轮骨架），基线 `ee008a0`。
 >
 > **三线产出**：
 > - M 线 [summary](./axiom_r1/M/summary.md)：主线，演算级；
@@ -262,7 +262,7 @@ B 线判“可构造 UAF”，依据两组场景。主线按原文逐一复核�
 
 ## 6. 修改清单待登记与变更
 
-第 1 轮修订时，由主线写入[修改清单](../../../plan/reverify_fix_change_ledger.md)：
+第 1 轮修订时，由主线写入[修改清单](../../../plan/archive/reverify_fix_change_ledger.md)：
 
 | 动作 | 条目 | 依据 |
 | :--- | :--- | :--- |

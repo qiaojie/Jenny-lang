@@ -2,7 +2,7 @@
 
 > **日期**：2026-10-17  
 > **阶段**：Stage 1 (`Jenny-Flow v0.2`) — M1.1 ~ M1.4 实施与准出验收  
-> **关联计划**：[`../plan/stage1_jenny_flow_plan.md`](../plan/stage1_jenny_flow_plan.md)  
+> **关联计划**：[`../plan/stage1_jenny_flow_plan.md`](../plan/archive/stage1_jenny_flow_plan.md)  
 > **关联测试**：[`../tests/stage1_acceptance_criteria.md`](../tests/archive/stage1_acceptance_criteria.md)  
 > **关联路线图**：[`../../ROADMAP.md`](../../ROADMAP.md)
 

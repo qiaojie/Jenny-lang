@@ -1,9 +1,9 @@
 # K5 后规范落地批次计划
 
 > **状态**：执行中（2026-10-28）。§6 六项已裁定（§7）；B0–B7 全部完成（§8）；M-S06 暂缓。
-> **前置**：K5 通过（2026-10-28，[K5 计划](./k5_joint_verification_plan.md) §13）；[回测清单](../design/specs/tests/regression_catalog.md)已建立。
-> **依据**：[K5 计划](./k5_joint_verification_plan.md) §7；[C5 落地计划](./k0_c5_landing_plan.md) §8.2（诊断登记次序）；[修改清单](./reverify_fix_change_ledger.md)；AGENTS.md §3.3（同批落地、按回测清单验收、用例随规则同行）。
-> **范围**：修改清单中已裁定、已冻结或方向已裁定的 74 项（被 M-H1-01 取代的 5 项不落地；M-K5-02、04 只改论证稿，已完成），以及 [C5 落地计划](./k0_c5_landing_plan.md) §3 的诊断草案 D-1–D-10。
+> **前置**：K5 通过（2026-10-28，[K5 计划](./archive/k5_joint_verification_plan.md) §13）；[回测清单](../design/specs/tests/regression_catalog.md)已建立。
+> **依据**：[K5 计划](./archive/k5_joint_verification_plan.md) §7；[C5 落地计划](./archive/k0_c5_landing_plan.md) §8.2（诊断登记次序）；[修改清单](./archive/reverify_fix_change_ledger.md)；AGENTS.md §3.3（同批落地、按回测清单验收、用例随规则同行）。
+> **范围**：修改清单中已裁定、已冻结或方向已裁定的 74 项（被 M-H1-01 取代的 5 项不落地；M-K5-02、04 只改论证稿，已完成），以及 [C5 落地计划](./archive/k0_c5_landing_plan.md) §3 的诊断草案 D-1–D-10。
 
 ---
 

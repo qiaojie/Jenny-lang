@@ -106,7 +106,7 @@
 
 ### 3.2 `String`（16B 不可变拥有型字符串，`SharedValue`）
 
-MVP 两态位域布局（最高 2 位 `tag` 对齐于 bits 126..127；2026-10-30 内存简化 M-S1 删去 `0b10` SSO 与 `0b11` 共享子串，[合并提案](../../../plan/string_two_state_simplification_proposal.md)）：
+MVP 两态位域布局（最高 2 位 `tag` 对齐于 bits 126..127；2026-10-30 内存简化 M-S1 删去 `0b10` SSO 与 `0b11` 共享子串，[合并提案](../../../plan/archive/string_two_state_simplification_proposal.md)）：
 
 | tag | 形态 | 释放语义 |
 | :--- | :--- | :--- |
@@ -202,7 +202,7 @@ pub enum NetEvent {
 ## 附录 A：deferred 特性衔接承诺
 
 - `i128` / `u128` / `f16`：移出 MVP（下标验证已改为 `i64` 域）；若 seed_10 实测出现 128 位整数或半精度刚需场景再评估回归；
-- ~~`String` `0b11` 共享子串~~：**已删除，不再回归**（2026-10-30 内存简化 M-S1，[合并提案](../../../plan/string_two_state_simplification_proposal.md) §1.1.2：母串滞留、破坏 62-bit `len` 同构与 `ptr - 4` 哈希槽、2 GiB 上限；零拷贝切片需求由 `str` 视图承载）。arena 文本用 `arena str`（2026-10-25，next/04 第十轮第 44 条）；
+- ~~`String` `0b11` 共享子串~~：**已删除，不再回归**（2026-10-30 内存简化 M-S1，[合并提案](../../../plan/archive/string_two_state_simplification_proposal.md) §1.1.2：母串滞留、破坏 62-bit `len` 同构与 `ptr - 4` 哈希槽、2 GiB 上限；零拷贝切片需求由 `str` 视图承载）。arena 文本用 `arena str`（2026-10-25，next/04 第十轮第 44 条）；
 - `Array<T>`：若实测证明 `Vec` 无法满足定长堆数组场景，再评估回归；
 - dylib 字面量加载期重定位：随动态链接特性回归；
 - `Any`、更多容器、格式化体系：属 surface/ 层或后 MVP 特性。

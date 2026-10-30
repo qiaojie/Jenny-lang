@@ -37,3 +37,162 @@
 ## 5. 待办（下一切片 jrt 侧 + §8.5 挂账）
 
 `gen.ts`/`jrt`：实例化类型字典（`type_id`+谓词）、`dyn`/`heap dyn` 胖指针动态分发、`.try_as<T>()`、`heap fn` 盒装闭包求值与 m-2 误报；`heap T`→`heap dyn` 的 impl 关系校验（S1-13 待裁定）。
+
+---
+
+# 第二轮：静态侧验收修复（2026-10-30，按验收报告 B1/B2/M1/M2/m1 + §8.5 拍板）
+
+首轮独立验收不通过（[验收报告](../tests/2026-10-30_s1_3_static_acceptance.md)），裁定与修复同批落地：
+
+## 1. B1 里氏契约改"可证明违例才报"
+
+`E0507`/`E0508` 原实现把"证明不了蕴含"当违例——`requires true` 误判加严、`k >= 1` ≡ `k > 0`（整数域）误拒、`A && A` 不认为蕴含 `A`。按裁定改判定口径：
+
+- `relBound`：整数域 `x > K ≡ x >= K+1`、`x < K ≡ x <= K-1` 折算归一；浮点严格序保留 `gt`/`lt`；`x >= K` / `K <= x` 双向归一 `{lhs, dir, val}`。
+- `conjuncts`：顶层 `&&` 合取拆分；`clauseImplies(a, b)` 要求 b 的每个合取子句均被 a 覆盖；`isTrueLit`——`requires true` 恒不严于。
+- E0507：impl 前置子句**不被** trait 前置集蕴含且非 `true` → 可证明加严才报（`k > 5` vs `k > 0` 仍拦）。
+- E0508：trait 后置子句既不被 impl 蕴含、又有同 lhs 关系域界可证不蕴含（`provablyNotImplies`）→ 才报；证明不了不报错（`result != 0` vs `result >= 0` 放行，运行期兜底）。
+- 回填 next/01 §1.4 第 3 条"判定口径"。语料：E0507-P2/P3/P4、E0508-P2/P3。
+
+## 2. B2 + S1-13 裁定：`E0512_DYN_ERASURE_WITHOUT_IMPL`
+
+- `DeclIndex.impls: Map<trait, Set<type>>` 登记 `impl Trait for Type` 关系。
+- `checkErasure` 扩展：`want` 为 `dyn P`/`heap dyn P`、实参解析为具体类型 `T` 或 `heap T`（`typeOf` 新增 `NewExpr → TypeRef(heap, ·)`）→ 查 `impls[P] ∋ T`，缺失报 `E0512`；栈 dyn 与 heap dyn 同查，实参/绑定标注/return 三位同查。视图值进 `heap dyn`/`heap fn` 仍 `E0203`（优先）。dyn→dyn 传递与未决类型按 Q4 不连坐。
+- next/01 §2.1 补"擦除的 impl 前置"条文。语料：E0512-N1/N2/P1。
+
+## 3. M1（m-2）：`own`/`copy` 捕获在体内误报 E0201
+
+根因：`island` 克隆全栈，`own` 捕获名在体内解析到外层已 Moved 绑定。修复：闭包岛在栈顶压"环境盒绑定"——`own`/`copy` 捕获名在体内重新绑定为闭包自有 `Alive` 值（mutable、继承类型/存储类/Origin）；`mut`/默认借用捕获仍解析外层位置。外侧在捕获后再用仍 `E0201`（移交语义未破坏）。语料：E0201-P2。
+
+## 4. M2：E0507/E0508/E0511 回 `vnext`
+
+规划 §3.3：卷升格时才把该卷码转现行。三码状态改 `vnext`（描述注明"S1.3 已实现，随卷升格转现行"）；`E0512` 同登记 `vnext`。next/08 登记后 `diag-sync`。
+
+## 5. S1-10 裁定：关联类型绑定位 `type Name = TypeExpr`
+
+- 附录 A：`ImplDecl` 成员增 `AssocTypeBinding`；`grammar-sync`；解析器 `p.at("type")` 分支；AST `AssocTypeBinding{name, bound}`；`ImplMember` 并项；`ast_printer` 补打印；parser 覆盖表补正例。
+- `checkTraitImpl`：trait 的每个 `AssocTypeDecl` 须在 impl 有绑定（缺失 → `E0511`；`delegate` 合成协议整体豁免）；`sigKey` 把 `Self.X`/`Owner.X` 投影经绑定解析到具体类型——impl 写 `Self.Frame` 或直接写绑定类型均可对齐。
+- next/01 §5 示例修正：`impl Codec for JsonCodec` 补 `type Frame = JsonFrame`（空块盖章不盖关联类型）。语料：E0511-N4/P2。
+
+## 6. m1：139 处归档链接修复
+
+`df2317a` 计划归档搬迁未改引用方。脚本按 basename 解析重写：`docs/plan/archive/` 优先、仓库唯一同名次之；**`docs/design/archive/` 与 `compiler/archive/` 只读证据区内的链接一律不改**（误改已还原）。净修 ~96 处（规范卷 13 处含 D1 失效项），剩余断链均为迁移无关历史项与只读区内部项。E15 D1 21 → 8（回旧基线）。
+
+## 7. 基线
+
+`regress.ts` 25/25 全绿前曾出现两处"接受∧illtyped"（E0512-P1 调用 `dyn` 方法——分发属 jrt 侧未落地）：P 例改为只验证静态判定不调用 `dyn` 方法后清零。E2 107 码；E5/E8 断言随 `AssocTypeBinding` 增 1 更新（134 产生式）；E11 断言 106→107、全名 57→58；E16 250 条 run 163/163、覆盖 100/100；E23 330 单元干净 92、缺陷 0/0、拒绝且 illtyped 3；E24 缺陷 0/0、误拒率 68.0%（187/275）。
+
+---
+
+# 第二轮验收修复（2026-10-30，`78a29a1` 之上）
+
+## 8. B1′：E0507 前置侧"证明不了仍报"修复
+
+第二轮验收发现 `E0507` 口径与回填的 next/01 §1.4 第 3 条不一致：实现把"impl 前置子句不被 trait 前置集蕴含"当违例，而 `ok(k)` 这类非关系域子句证明不了蕴含也证明不了加严。
+
+**修法**（`decl_check.ts` `checkTraitImpl` 前置块）：与 `E0508` 的 `provablyNotImplies` 对称——impl 前置合取子句 `cj` 只在以下条件同时成立才报：
+
+1. `relBound(cj)` 非空（落在关系域界 `lhs ≥/≤ c`）；
+2. `cj` 不被 trait 前置集蕴含；
+3. trait 对 `cj.lhs` 无更宽覆盖——同 lhs 上不存在满足 `boundImplies(bt, bcj)` 的 trait 界。trait 完全未约束该左值时 impl 加界 = 可构造反例（取违背 impl 界的值仍满足 trait 前置），亦报。
+
+调用、析取 `||`、`!=`、跨变量关系等 `relBound` 为空的子句一律不报，由 `ensures` 织入与契约 fuzz 运行期兜底。
+
+**探针复核**（trait `requires k > 0`）：
+
+| impl requires | 期望 | 实测 |
+| :--- | :-: | :-: |
+| `k > 0 && ok(k)`（验收探针） | 放行 | ✅ 0 诊断 |
+| `ok(k)`（验收探针） | 放行 | ✅ 0 诊断 |
+| `k > 0 && k < 10` | `E0507` | ✅ 拦 |
+| `k > 5` | `E0507` | ✅ 拦 |
+| `k >= 1` ≡ `k > 0` | 放行 | ✅ |
+| `k >= 0`（更弱） | 放行 | ✅ |
+| `m > 0`（trait 未约束的左值） | `E0507` | ✅ 拦（trait 允许任意 m，impl 加下界 = 反例可构造） |
+
+**语料**：`E0507-P5`（`k > 0 && ok(k)` 放行）、`E0507-P6`（仅 `ok(k)` 放行），E16 250 → 252、run 165/165。
+
+## 9. 基线（B1′ 修复后）
+
+`regress.ts` **25/25 全绿**；E16 252 条 run 165/165、覆盖 100/100；E23 336 单元（干净 94、未验证 35、缺陷 0/0、违例 19、拒绝且 illtyped 3、非内存 38）；E24 种子 1×1000：接受 306（干净 206、未验证 100）、拒绝 438、缺陷 0/0、疑似误拒率 64.9%（168/259）。
+
+**m2 挂账**（第二轮 Minor，随 S1.3 jrt 侧）：参考执行不支持的 `dyn` 方法调用 / `heap fn` 调用当前归 `illtyped`（类型健全性缺陷格），应改抛 `Unrunnable` 归"接受但未验证"；jrt 侧落地后恢复 `E0512-P1` 的 `dyn` 调用形态。E23 未验证 27→35、fuzz 未验证升至 ~36% 的主要来源即此。
+
+---
+
+# S1.3 jrt 侧落地（2026-10-30，`0e39e8b` 之上）
+
+## 10. 泛型实例化类型字典（next/01 §3.2）
+
+- **`gen.ts` `emitFn`**：每个类型形参注入隐藏前导形参 `__td0..__td{n-1}`。
+- **调用点**（`call`）：`T` 以裸类型名出现在第 i 个形参时由实参值推导 `rt.dictOf(args[i])`；其余位置（无实参可推导）给 `dictOf(undefined)`（name=null，谓词位全假）。
+- **`jrt.dictOf`**：`{ k:"tdict", name, id: typeId(name), trivialCopy, needsDrop }`——`type_id` 为 FNV-1a 64 位名字指纹，谓词位按值的存储类推出（`trivialCopy = storage==="trivial"`、`needsDrop = unique||shared`）。`valueTypeName` 位置与堆壳透明穿透。
+
+## 11. dyn / heap dyn 动态分发与下转型
+
+- **栈 `dyn Trait`**：`val d: dyn Show = g` 绑定为 `g` 的非拥有位置引用（`rt.decl(…, rt.place(…), false)`）——借用胖指针 {宿主位置, 具体类型}，零堆分配。
+- **`heap dyn Trait`**：`val d: heap dyn Fin = w` 处生成 `rt.take(rt.place(w))`——`heap T → heap dyn` 是**移交**不是复制（原 box 句柄直接被 dyn 绑定拥有，不复制壳，杜绝 DOUBLE_DROP）。
+- **方法表**：`impl Trait for T` 的方法按**具体类型名**注册（`implOwner` 取 `forType`），trait 默认体在无 impl 覆写时注册为兜底——`d.show()` 按接收者值的具体类型分派，`own self` 解壳消费、`mut self` 经堆块原地写、只读 `self` 借用三种模式沿用既有 `rt.call` 三态。
+- **下转型**：`d is W(w)` 在 `matchAt` 中对 `loc`/`box` 值先解引用比对具体类型名——命中时 `w` 绑定为 pointee 借用位（栈 dyn）或堆壳内位（heap dyn，`own` 消费时 `rt.unbox` 复用壳）。`d.try_as<T>()` 合成 `ok(借用位)`/`err(…)` 错误值通道，不抛异常。
+
+## 12. heap fn 装箱闭包与 own 捕获
+
+- **`new heap fn[…]`**：捕获求值进独立环境盒 `rt.envCell(name, v, owned)` 数组（own `rt.take` 移出、copy `rt.use` 复制、借用存位非拥有），`rt.boxFn(fn, env)` 挂进 `hfn` 堆块值。
+- **闭包体**：捕获名经 `rt.loc($env[i])` 绑定为环境盒位置——own 名在体内是闭包自有活值（m-2 静态口径的运行镜像）。
+- **析构**：`dropValue` 对 `hfn` 逐个 `dropCell` 环境盒（own/copy 拥有单元析构值、借用单元仅释位）；`callFn` 解 `Box→hfn` 后调用。
+- **驱动器**：`run.ts sampleValue` 对 `heap fn` 形参造 `rt.boxFn` 装箱样本，此前走裸函数路径会被 `callFn` 判 TypeConfusion。
+
+## 13. m-2 归类
+
+`dyn`/`heap dyn`/`heap fn` 形参位驱动器构造不出实参 → `unrunnable`（接受但未验证），不归 `illtyped`。`E0512-P1` 恢复完整形态：`take(b: heap dyn Show)`、`val b: dyn Show = g; b.show()`。
+
+## 14. 过程中修复
+
+- **trait 默认方法**：`checkTraitImpl` 原把带默认体的 trait 方法当缺失拦 E0511。改 `cand === undefined && (delegated || mem.body !== null) → continue`——默认体兜底不强制覆盖；impl 有覆写仍走签名/契约校验。
+- **M3**（第三轮验收遗留）：`trUninterp`——trait 前置含任一不可解释子句（非 `true` 且 `relBound` 空）时对该 impl 前置关系比较整体不报。语料 `E0507-P7`。
+- **E0201-P2 用例修正**：原 `val s: String = str_new()`——extern 参考执行返回 `undefined`，`s` 为 uninit，`own s` 读即 READ_UNINIT（非健全性缺陷，是用例写法不可运行）。改 `own s: String` 形参由驱动采样。
+
+## 15. 基线（jrt 侧落地后）
+
+`regress.ts` **25/25 全绿**；E16 253 条 run 166/166；E20 31 通过（+6 组：栈/堆 dyn 分发、下转型/try_as、默认方法、环境盒、泛型字典）；E23 337 单元（干净 97、未验证 33、缺陷 0/0、unrunnable 26）；E24 缺陷 0/0、误拒率 66.9%（182/272）。A10-N1/A12-N1 宿主在 M5 存储域，保持 gap；spec_audit D3 稳定 8，无 heap fn 误报。
+
+## 16. jrt 侧验收修复（B1 擦除边视图化 + M1 单求值）
+
+第四轮验收 2 项发现全部修复：
+
+### B1（Blocker）：栈 `dyn` 未按视图溯源——擦除边 Origin 补齐
+
+**缺陷**：`val d: dyn Show = g` 后 `g = x`/`own g`/`drop g`/`use(mut g)` 均零诊断，参考执行 UAF/DOUBLE_DROP；`fn mk() -> dyn { val g; return g }`、`val d: dyn = Good{…}`/`own g`/`mkc()` 也零诊断。根因：`desugar` 已把栈 dyn 落 `name("dyn")`，但 `isView` 不认它，擦除边（`concrete → dyn`）不进 Origin，M2 冻结/逃逸机制完全不生效。
+
+**修复**（`types.ts`/`desugar.ts`/`ownership_checker.ts`）：
+
+- `isView` 认 `name("dyn")`/`name("mutdyn")`；`TypeDyn.mode === "mut"` 解糖为 `name("mutdyn")`（独占借用语义，mut 写在类型里）。
+- `dynEraseOrigin`：非视图源表达式的 Origin = `placeRoot`（`local:x@seq`/`place:p`，`heap` 源亦溯源到堆句柄绑定）；`own` 移出与非位置源（字面量、拥有值调用返回）→ `temp`。
+- `destViewOrigin` 包装：dyn 去向 + 非视图源走擦除边，其余走既有 `viewOriginTracked`。接进绑定、赋值 `d = h`、`return` 三位。
+- `checkReturn`：视图返回（含 `T→dyn` 隐式擦除）跳过拥有值消费路径——`return p`（`String` 借用形参 → `dyn`）原被 E0211 误拦为"借用当拥有值返回"。
+- `mut dyn`：`paramEffMode`（形参有效 mode）+ 绑定 `mutable |= mutdyn` + `placeCanEscape` 视 mutdyn 为调用方位；`val d: mut dyn = g` 要求 `placeMutable(g)`（E0106），`d.bump()` mut-self 分发放行，`use(mut g)`/`own g` 在 d 存活期 E0202。
+- `callApply.mapTok("in")`：dyn 形参的 `in:` 令牌改走擦除边——`use_dyn(g)`（`g` 具体类型）产生 `local:g`/`place:g`/`temp`，impl 路径与 FlowContract 路径同享。
+- `checkViewContainer` `star` 分支豁免 `peelNullable` 后的 `dyn`（`heap dyn`/`heap dyn?` 是拥有型擦除载体非栈视图，`star{closure}` 同理既有）。
+- `implicitStorageDeref`：`heap T` → `mut dyn` 同 dyn 豁免。
+
+**结果**：E0202-N4/N5/N6/N7（写/mut 出借/own/mut dyn）+ E0207-N4…N8（temp 字面量/`own` temp/调用 temp/局部返回/TrivialCopy 形参——`Good` 按值传参是被调方副本，不可作 dyn 源）全部拦截；P 例（双共享借用、mut dyn 自 var、`mut p → mut dyn` 返回、共享形参 → dyn 返回、heap dyn `own` 移交）全过。E23 原「接受∧未验证」的 dyn UAF 面转静态拒绝，缺陷仍 0/0。
+
+**已知简化**：`mut dyn` 冻结只拦写/mut/own/drop（与既有视图冻结模型一致），冻结期对源的只读访问不拦——读不检查冻结位是 M2 冻结模型的既有边界，登记备查。
+
+### M1（Major）：泛型字典注入使实参二次求值
+
+`id(own b)` 生成 `id(rt.dictOf(rt.take(…)), rt.take(…))`——`rt.take` 在 `dictOf` 与调用位各执行一次，第二次报 READ_MOVED（堆壳 DOUBLE_DROP）。修复：字典推导命中的实参先吊 `this.tmp` 临时量，`dictOf` 与调用位共用临时名。E20 增用例：`id(own s)`/`id(own h)` 堆壳各一次 take 通过。
+
+### 验收探针复核
+
+| 形态 | 实测 |
+| :--- | :-: |
+| `val d: dyn = g; g = x / drop g / use(mut g) / own g` | E0202 ×4（drop 先于 E0221 TrivialCopy 拦截） |
+| `fn mk() -> dyn { return local }`、`= own g`、`= Good{…}`、`= mkc()` | E0207 ×4 |
+| `val d: mut dyn = val g`、`use(mut g)` while mut-dyn alive | E0106 / E0202 |
+| `heap dyn = own g`、`mut p → mut dyn`、`p: String → dyn` 返回、`use_dyn(d)` | 放行（`Good` 为 TrivialCopy 按值副本 → E0207 正确拒绝） |
+| `E0302-N1`（`heap dyn Show?`） | 多报的 E0203 消除，只留 E0302 |
+
+### 基线（验收修复后）
+
+`regress.ts` **25/25 全绿**；E16 266 条 run 179/179、覆盖 100/100；E20 32 通过；E23 350 单元（干净 100、未验证 34、缺陷 0/0、unrunnable 27）；E24 接受 298/拒绝 445、缺陷 0/0、误拒率 71.6%（197/275）。

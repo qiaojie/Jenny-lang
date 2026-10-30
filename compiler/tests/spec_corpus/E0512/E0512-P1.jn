@@ -1,0 +1,19 @@
+// case: E0512-P1
+// spec: next/01 §2.1（擦除的 impl 前置——impl 存在即放行）
+// expect: -
+// mode: run
+// milestone: traits
+
+trait Show { fn show(self) -> i64 }
+struct Good { n: i64 }
+impl Show for Good { fn show(self) -> i64 { return self.n } }
+fn take(b: heap dyn Show) -> i64 { return b.show() }
+fn ok() -> i64 {
+  val g: heap Good = new heap Good { n: 2 }
+  return take(g)
+}
+fn ok2() -> i64 {
+  val g: Good = Good { n: 3 }
+  val b: dyn Show = g
+  return b.show()
+}

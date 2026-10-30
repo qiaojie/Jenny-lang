@@ -2,7 +2,7 @@
 
 * **测试日期**：2026-10-17
 * **所属阶段**：**Phase 1 (`PL-LLM Track`) —— 对应 Stage 1 (`Jenny-Flow v0.2`) 完成后首次真实大模型实证验证**
-* **关联计划**：[`docs/plan/phase1_local_llm_eval_plan.md`](../plan/phase1_local_llm_eval_plan.md)
+* **关联计划**：[`docs/plan/phase1_local_llm_eval_plan.md`](../../plan/archive/phase1_local_llm_eval_plan.md)
 * **关联日志**：[`docs/log/2026-10-17_phase1_local_llm_eval_log.md`](../../log/2026-10-17_phase1_local_llm_eval_log.md)
 * **原始评测产物**：[`.jenny-cache/phase1_ollama_qwen3b_eval.json`](../../.jenny-cache/phase1_ollama_qwen3b_eval.json)
 * **结论**：✅ **全部 3 项准出门禁 (`GP1-1` ~ `GP1-3`) 100% 达标通过**

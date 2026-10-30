@@ -2,7 +2,7 @@
 
 **日期**：2026-10-17  
 **状态**：✅ 已完成（24/24 基准模块 C99 原生编译全通过 + `.jni` ABI 防火墙与 CAS 缓存 100% 命中 + 13/13 变异拦截 + Ollama 3B 100% Heal@2）  
-**对应计划**：[`../plan/stage4_jenny_native_plan.md`](../plan/stage4_jenny_native_plan.md)  
+**对应计划**：[`../plan/stage4_jenny_native_plan.md`](../plan/archive/stage4_jenny_native_plan.md)  
 **对应测试报告**：[`../tests/stage4_acceptance_criteria.md`](../tests/archive/stage4_acceptance_criteria.md)
 
 ---
@@ -51,7 +51,7 @@
 
 ## 4. 三轨闭包生命期管理 (`B25_closure_lifetimes`) 与 C99 Lambda Lifting 落地
 
-根据 [`../plan/stage4_closure_lifetimes_plan.md`](../plan/stage4_closure_lifetimes_plan.md)，在 [`../../compiler/jenny-flow/jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h) 与 [`../../compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 中完成了三轨闭包的 C99 原生降级与静态生命期检查器：
+根据 [`../plan/stage4_closure_lifetimes_plan.md`](../plan/archive/stage4_closure_lifetimes_plan.md)，在 [`../../compiler/jenny-flow/jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h) 与 [`../../compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 中完成了三轨闭包的 C99 原生降级与静态生命期检查器：
 
 1. **三轨闭包运行时布局 (`jenny_rt.h`)**：
    - `JnFn_i64_to_i64`（16B 栈借用胖指针，`_Static_assert(sizeof(JnFn_i64_to_i64) == 16)`）：零堆分配、零 GC 开销；

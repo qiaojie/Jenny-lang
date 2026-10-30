@@ -564,6 +564,7 @@ function printTraitMember(m: TraitMember, ind: string): string {
 
 function printImplMember(m: ImplMember, ind: string): string {
   if (m.kind === "DelegateClause") return printStructMember(m, ind);
+  if (m.kind === "AssocTypeBinding") return `${ind}type ${m.name} = ${printType(m.bound)}`;
   return printFnDecl(m, ind);
 }
 

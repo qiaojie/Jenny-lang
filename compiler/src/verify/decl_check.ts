@@ -25,7 +25,7 @@
 import type { SourceSpan } from "../frontend/span.ts";
 import type {
   Block, ConstructExpr, EnumDecl, ErrorDecl, Expr, FnDecl, ImplDecl, MatchExpr, ModuleFile,
-  Pattern, Stmt, StructDecl, TraitDecl, TypeExpr, TypeName, VariantDecl,
+  Pattern, Stmt, StructDecl, TraitDecl, TypeDyn, TypeExpr, TypeName, VariantDecl,
 } from "../frontend/surface_ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 import { baseIndex, isViewType } from "./predicates.ts";
@@ -54,6 +54,7 @@ export const E0338 = "E0338_GUARD_ELSE_NOT_DIVERGING";
 export const E0507 = "E0507_IMPL_PRECONDITION_STRENGTHENED";
 export const E0508 = "E0508_IMPL_POSTCONDITION_WEAKENED";
 export const E0511 = "E0511_IMPL_TRAIT_METHOD_MISSING";
+export const E0512 = "E0512_DYN_ERASURE_WITHOUT_IMPL";
 
 const FIX: Record<string, string> = {
   [E0304]: "引用构造器不能源码直接嵌套：想要二级指针写命名字段包装（如 struct Cell { inner: heap T }）。",
@@ -78,6 +79,7 @@ const FIX: Record<string, string> = {
   [E0507]: "impl 方法的 requires 不得严于 trait 声明：删除新增前置条件或与 trait 保持一致。",
   [E0508]: "impl 方法的 ensures 必须蕴含 trait 声明：补齐 trait 的全部后置条件条款。",
   [E0511]: "impl Trait for Type 须提供 trait 要求的全部抽象方法（块内书写或类型自身方法签名全覆盖）。",
+  [E0512]: "擦除为 dyn Trait / heap dyn Trait 前须先声明 `impl Trait for 该具体类型`（或由类型自身方法经空块 impl 盖章）。",
 };
 
 /** S1-7：错误类型自动合成、impl 中禁止手写的合成方法族（`message` 不在内，可覆写） */
@@ -118,10 +120,11 @@ interface DeclIndex {
   readonly variants: Map<string, VariantInfo>; // "Owner.V" 与裸 "V"
   readonly fns: Map<string, FnDecl>;
   readonly methods: Map<string, FnDecl>; // "Type.name"；impl Trait for Type 的方法登记在具体类型名下
+  readonly impls: Map<string, Set<string>>; // trait 名 → 已 impl 的具体类型名集（E0512 擦除关系）
 }
 
 function buildIndex(files: readonly ModuleFile[]): DeclIndex {
-  const idx: DeclIndex = { structs: new Map(), enums: new Map(), traits: new Map(), variants: new Map(), fns: new Map(), methods: new Map() };
+  const idx: DeclIndex = { structs: new Map(), enums: new Map(), traits: new Map(), variants: new Map(), fns: new Map(), methods: new Map(), impls: new Map() };
   for (const f of files) {
     for (const d of f.items) {
       if (d.kind === "StructDecl") {
@@ -141,6 +144,12 @@ function buildIndex(files: readonly ModuleFile[]): DeclIndex {
         const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs } as TypeExpr);
         const owner = ownerT.kind === "TypeName" ? ownerT.path.join(".") : d.target.path.join(".");
         for (const m of d.members) if (m.kind === "FnDecl") idx.methods.set(`${owner}.${m.name}`, m);
+        // E0512：impl 关系登记（仅 `impl Trait for Type`；裸 `impl Type` 不是 trait 实现）
+        if (d.forType !== null) {
+          const key = d.target.path.join(".");
+          if (!idx.impls.has(key)) idx.impls.set(key, new Set());
+          idx.impls.get(key)!.add(owner);
+        }
       }
     }
   }
@@ -284,14 +293,33 @@ export function checkDeclRules(
     out.push({ code, message: msg, fixRecipe: FIX[code], span });
   };
 
-  /** S1.3 擦除入口（§4.3）：view 值不得进入 `heap dyn`/`heap fn` 目标位（实参/return/绑定标注）。
-   *  实参类型推不出按 Q4 不连坐；`heap T` 具体装箱路径不受本检查限。 */
+  /** S1.3 擦除入口（§4.3 + §2.1）：view 值不得进入 `heap dyn`/`heap fn` 目标位（实参/return/绑定标注）；
+   *  具体类型擦除为 `dyn`/`heap dyn` 须存在 `impl Trait for T`（E0512，裁定 2026-10-30，只查关系存在）。
+   *  实参类型推不出按 Q4 不连坐。 */
   const checkErasure = (want: TypeExpr | null, arg: Expr, env: ReadonlyMap<string, TypeExpr>): void => {
-    if (want === null || want.kind !== "TypeRef" || want.ctor !== "heap") return;
-    if (want.inner.kind !== "TypeDyn" && want.inner.kind !== "TypeFn") return;
+    if (want === null) return;
+    const heapWrap = want.kind === "TypeRef" && want.ctor === "heap";
+    const dynWant: TypeDyn | null = want.kind === "TypeDyn" ? want
+      : heapWrap && want.inner.kind === "TypeDyn" ? want.inner : null;
+    const heapFnWant = heapWrap && want.inner.kind === "TypeFn";
+    if (dynWant === null && !heapFnWant) return;
     const at = typeOf(arg, env);
-    if (at !== null && isViewType(predIx, at) === "yes") {
-      diag(E0203, `视图值不得擦除进 \`heap ${want.inner.kind === "TypeDyn" ? "dyn" : "fn"}\`（视图借用在装箱后失效）`, arg.span);
+    if (at === null) return;
+    if (heapWrap && isViewType(predIx, at) === "yes") {
+      diag(E0203, `视图值不得擦除进 \`heap ${heapFnWant ? "fn" : "dyn"}\`（视图借用在装箱后失效）`, arg.span);
+      return;
+    }
+    if (dynWant !== null) {
+      // 具体类型：`T`（栈值）或 `heap T`（堆装箱）；dyn→dyn 传递与视图值不在本条
+      const concrete = at.kind === "TypeName" && at.path[0] !== "<opaque>" ? at.path.join(".")
+        : at.kind === "TypeRef" && at.ctor === "heap" && at.inner.kind === "TypeName" ? at.inner.path.join(".")
+        : null;
+      if (concrete !== null) {
+        const traitName = dynWant.target.path.join(".");
+        if (!idx.impls.get(traitName)?.has(concrete)) {
+          diag(E0512, `\`${concrete}\` 未实现 trait \`${traitName}\`，不能擦除为 \`${want.kind === "TypeRef" ? "heap " : ""}dyn ${traitName}\``, arg.span);
+        }
+      }
     }
   };
 
@@ -474,6 +502,10 @@ export function checkDeclRules(
       }
       case "CallExpr": return sigOf(e, env)?.ret ?? null;
       case "IndexExpr": return elemOf(typeOf(e.target, env));
+      case "NewExpr": {
+        const inner = typeOf(e.operand, env);
+        return inner === null ? null : { kind: "TypeRef", ctor: "heap", params: [], brand: null, inner, span: e.span } as TypeExpr;
+      }
       case "ConstructExpr": {
         const h = e.head;
         if (h.kind === "ScalarHead") return { kind: "TypeName", path: [h.name], segArgs: [[]], span: h.span } as TypeName;
@@ -1152,15 +1184,22 @@ function keyOf(x: unknown): string {
   return `{${Object.keys(o).filter((k) => k !== "span").sort().map((k) => `${k}:${keyOf(o[k])}`).join(",")}}`;
 }
 
-/** 签名比较：序列化时将 trait 侧的 Self 名归一到实现的具体类型名 */
-function sigKey(t: TypeExpr | null, selfName: string | null): string {
+/** 签名比较：序列化时将 trait 侧的 Self 名归一到实现的具体类型名；
+ *  `Self.X` / `Owner.X` 关联类型投影经 impl `type X = T` 绑定解析到具体类型 */
+function sigKey(t: TypeExpr | null, selfName: string | null, assoc: ReadonlyMap<string, TypeExpr>): string {
   if (t === null) return "void";
-  if (t.kind === "TypeName" && t.path.length === 1 && t.path[0] === "Self") return `Self:=${selfName ?? "?"}`;
+  if (t.kind === "TypeName") {
+    if (t.path.length === 1 && t.path[0] === "Self") return `Self:=${selfName ?? "?"}`;
+    if (t.path.length === 2 && (t.path[0] === "Self" || t.path[0] === selfName)) {
+      const bound = assoc.get(t.path[1]);
+      if (bound !== undefined) return keyOf(bound);
+    }
+  }
   return keyOf(t);
 }
 
 /** 形参/返回签名形状兼容（不含契约；契约由里氏校验另查） */
-function sigCompat(traitM: FnDecl, implM: FnDecl, ownerName: string): boolean {
+function sigCompat(traitM: FnDecl, implM: FnDecl, ownerName: string, assoc: ReadonlyMap<string, TypeExpr>): boolean {
   if (traitM.params.length !== implM.params.length) return false;
   if ((traitM.variadic === null) !== (implM.variadic === null)) return false;
   if (traitM.typeParams.length !== implM.typeParams.length) return false;
@@ -1172,69 +1211,87 @@ function sigCompat(traitM: FnDecl, implM: FnDecl, ownerName: string): boolean {
       continue;
     }
     if (tp.mode !== ip.mode) return false;
-    if (sigKey(tp.type, ownerName) !== sigKey(ip.type, ownerName)) return false;
+    if (sigKey(tp.type, ownerName, assoc) !== sigKey(ip.type, ownerName, assoc)) return false;
   }
-  const tr = traitM.ret === null ? "void" : sigKey(traitM.ret.type, ownerName);
-  const ir = implM.ret === null ? "void" : sigKey(implM.ret.type, ownerName);
+  const tr = traitM.ret === null ? "void" : sigKey(traitM.ret.type, ownerName, assoc);
+  const ir = implM.ret === null ? "void" : sigKey(implM.ret.type, ownerName, assoc);
   return tr === ir;
 }
 
 const contractKeys = (m: FnDecl, kind: "RequiresClause" | "EnsuresClause"): string[] =>
   m.contracts.filter((c) => c.kind === kind).map((c) => keyOf(c.expr));
 
-/** `x >= 5` / `5 <= x` / `x == 5` 归一为 {lhs, dir, val}（无证明器时的轻量蕴含域） */
-interface RelBound { readonly lhs: string; readonly dir: "ge" | "le" | "eq"; readonly val: number }
-function numLit(e: Expr): number | null {
-  if (e.kind === "LiteralExpr" && (e.litKind === "int" || e.litKind === "float")) return Number(e.value);
-  if (e.kind === "UnaryExpr" && e.op === "-" && e.operand.kind === "LiteralExpr" && e.operand.litKind === "int") return -Number(e.operand.value);
+/** 顶层 `&&` 合取拆分（`a && b` → [a, b]） */
+function conjuncts(e: Expr): Expr[] {
+  return e.kind === "BinaryExpr" && e.op === "&&" ? [...conjuncts(e.left), ...conjuncts(e.right)] : [e];
+}
+
+/** 字面量 `true`：任何前置条件集都蕴含它，永不构成加严 */
+const isTrueLit = (e: Expr): boolean => e.kind === "LiteralExpr" && e.litKind === "bool" && e.value === "true";
+
+/** `x >= 5` / `5 <= x` / `x == 5` 归一为 {lhs, dir, val}（无证明器时的轻量蕴含域）。
+ *  整数域按裁定折算：`x > K ≡ x >= K+1`、`x < K ≡ x <= K-1`；浮点严格序保留 gt/lt。 */
+interface RelBound { readonly lhs: string; readonly dir: "ge" | "le" | "eq" | "gt" | "lt"; readonly val: number }
+function numLit(e: Expr): { readonly v: number; readonly isInt: boolean } | null {
+  if (e.kind === "LiteralExpr" && (e.litKind === "int" || e.litKind === "float")) return { v: Number(e.value), isInt: e.litKind === "int" };
+  if (e.kind === "UnaryExpr" && e.op === "-" && e.operand.kind === "LiteralExpr" && e.operand.litKind === "int") return { v: -Number(e.operand.value), isInt: true };
   return null;
 }
 function relBound(e: Expr): RelBound | null {
   if (e.kind !== "BinaryExpr") return null;
+  const mk = (lhs: string, op: string, lit: { v: number; isInt: boolean }): RelBound | null => {
+    if (op === "==") return { lhs, dir: "eq", val: lit.v };
+    if (op === ">") return lit.isInt ? { lhs, dir: "ge", val: lit.v + 1 } : { lhs, dir: "gt", val: lit.v };
+    if (op === ">=") return { lhs, dir: "ge", val: lit.v };
+    if (op === "<") return lit.isInt ? { lhs, dir: "le", val: lit.v - 1 } : { lhs, dir: "lt", val: lit.v };
+    if (op === "<=") return { lhs, dir: "le", val: lit.v };
+    return null;
+  };
   const lv = numLit(e.right), rv = numLit(e.left);
-  if (lv !== null) {
-    const dir = e.op === ">=" || e.op === ">" ? "ge" : e.op === "<=" || e.op === "<" ? "le" : e.op === "==" ? "eq" : null;
-    // `x > K` 保守按 `x >= K+1` 同级处理会过细；V1 把 >/< 归并到对应方向按同值比较（略严）
-    return dir === null ? null : { lhs: keyOf(e.left), dir, val: lv };
-  }
+  if (lv !== null) return mk(keyOf(e.left), e.op, lv);
   if (rv !== null) {
-    const dir = e.op === ">=" || e.op === ">" ? "le" : e.op === "<=" || e.op === "<" ? "ge" : e.op === "==" ? "eq" : null;
-    return dir === null ? null : { lhs: keyOf(e.right), dir, val: rv };
+    const flip: Record<string, string> = { ">": "<", "<": ">", ">=": "<=", "<=": ">=", "==": "==" };
+    return mk(keyOf(e.right), flip[e.op] ?? e.op, rv);
   }
   return null;
 }
 
-/** impl 条款 i 是否蕴含 trait 条款 t（ensures 协变用；无法证明 → false） */
-function clauseImplies(i: Expr, t: Expr): boolean {
-  if (keyOf(i) === keyOf(t)) return true;
-  const bi = relBound(i), bt = relBound(t);
-  if (bi === null || bt === null || bi.lhs !== bt.lhs) return false;
-  switch (bt.dir) {
-    case "ge": return (bi.dir === "ge" || bi.dir === "eq") && bi.val >= bt.val;
-    case "le": return (bi.dir === "le" || bi.dir === "eq") && bi.val <= bt.val;
-    case "eq": return bi.dir === "eq" && bi.val === bt.val;
+/** 关系域蕴含：bound a 是否蕴含 bound b（同 lhs 才可比） */
+function boundImplies(a: RelBound, b: RelBound): boolean {
+  if (a.lhs !== b.lhs) return false;
+  switch (b.dir) {
+    case "ge": return (a.dir === "ge" || a.dir === "gt" || a.dir === "eq") && a.val >= b.val;
+    case "gt": return (a.dir === "gt" && a.val >= b.val) || ((a.dir === "ge" || a.dir === "eq") && a.val > b.val);
+    case "le": return (a.dir === "le" || a.dir === "lt" || a.dir === "eq") && a.val <= b.val;
+    case "lt": return (a.dir === "lt" && a.val <= b.val) || ((a.dir === "le" || a.dir === "eq") && a.val < b.val);
+    case "eq": return a.dir === "eq" && a.val === b.val;
   }
 }
 
-/** impl requires 条款 i 相对 trait 条款 t 是否"加严"（E0507；域更窄或与 t 不相容） */
-function clauseStronger(i: Expr, t: Expr): boolean {
-  if (keyOf(i) === keyOf(t)) return false;
+/** 条款 a 蕴含条款 b：b 为 `true` 恒成立；否则 b 的每个合取子句均被 a 覆盖 */
+function clauseImplies(a: Expr, b: Expr): boolean {
+  return conjuncts(b).every((bc) => singleImplies(a, bc));
+}
+function singleImplies(a: Expr, b: Expr): boolean {
+  if (isTrueLit(b)) return true;
+  if (keyOf(a) === keyOf(b)) return true;
+  const ba = relBound(a), bb = relBound(b);
+  return ba !== null && bb !== null && boundImplies(ba, bb);
+}
+
+/** 可证明的"不满足"（E0508 用）：同 lhs 关系域上 i 的界不覆盖 t 的界 → i 必不蕴含 t */
+function provablyNotImplies(i: Expr, t: Expr): boolean {
   const bi = relBound(i), bt = relBound(t);
-  if (bi === null || bt === null || bi.lhs !== bt.lhs) return true; // 无法证明更弱 → 按加严
-  switch (bt.dir) {
-    case "ge": return bi.dir !== "ge" || bi.val > bt.val;
-    case "le": return bi.dir !== "le" || bi.val < bt.val;
-    case "eq": return bi.dir === "eq" && bi.val !== bt.val; // impl 区间/更宽谓词均为弱化，仅等值偏移违例
-  }
+  return bi !== null && bt !== null && bi.lhs === bt.lhs && !boundImplies(bi, bt);
 }
 
 /**
  * §1.4：`impl Trait for Type` 定义处兼容校验。
  * - 覆盖：trait 的抽象方法须由 impl 块内方法或 Type 自身方法覆盖（空块盖章）；
- *   关联类型因 impl 文法无 `type` 绑定位暂跳过（§8 S1-10 待裁定）。
- * - E0507：impl 的 requires 集合须 ⊆ trait 的（按规范形式化串比较，无蕴含证明器→
- *   文本不同即按加严报）。
- * - E0508：trait 的 ensures 集合须 ⊆ impl 的。
+ *   关联类型因 impl 文法无 `type` 绑定位暂跳过（§8.5 S1-10 已裁定加产生式，见 impl_type_binding）。
+ * - E0507：impl requires 某子句不被 trait 前置条件集蕴含且非 `true` → 可证明加严才报。
+ * - E0508：trait ensures 某子句既不被 impl 覆盖、又有同 lhs 界可证明不蕴含 → 才报；
+ *   证明不了按未证明处理，由 ensures 织入与契约 fuzz 运行期兜底（2026-10-30 裁定）。
  * - E0506 效果子集律依赖 S1.4 effect_inferencer，本片不实现。
  * - 包级孤儿规则依赖 M4 模块图（包归属），单文件内两声明同包恒满足，随模块卷回归。
  */
@@ -1255,35 +1312,63 @@ function checkTraitImpl(
   }
   const ownerT = d.forType!;
   const ownerName = ownerT.kind === "TypeName" ? ownerT.path[ownerT.path.length - 1] : keyOf(ownerT);
+  // S1-10：impl 内 `type X = T` 关联类型绑定（签名中 `Self.X` / `Owner.X` 投影经它解析）
+  const assoc = new Map<string, TypeExpr>();
+  for (const m of d.members) if (m.kind === "AssocTypeBinding") assoc.set(m.name, m.bound);
   // `delegate Trait to self.x` 合成整个协议（impl 块内或目标类型结构体内均可声明）
   const delegated = d.members.some((m) => m.kind === "DelegateClause" && lastSeg(m.target) === tr.name)
     || idx.structs.get(ownerName)?.members.some((m) => m.kind === "DelegateClause" && lastSeg(m.target) === tr.name) === true;
   for (const mem of tr.members) {
-    if (mem.kind !== "FnDecl") continue; // AssocTypeDecl：文法暂不可绑定，见头注
+    if (mem.kind === "AssocTypeDecl") {
+      // S1-10：trait 的每个关联类型须在 impl 中有绑定（delegate 合成的协议整体豁免）
+      if (!assoc.has(mem.name) && !delegated) {
+        diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 缺关联类型 \`${mem.name}\` 的绑定（写 \`type ${mem.name} = …\`）`, d.span);
+      }
+      continue;
+    }
+    if (mem.kind !== "FnDecl") continue;
     const cand = d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem.name)
       ?? idx.methods.get(`${ownerName}.${mem.name}`);
-    if (cand === undefined && delegated) continue; // delegate 合成方法：无声明体可查，跳过契约比较
-    if (cand === undefined || !sigCompat(mem, cand, ownerName)) {
+    if (cand === undefined && (delegated || mem.body !== null)) continue; // delegate 合成 / trait 默认体兜底：不强制覆盖
+    if (cand === undefined || !sigCompat(mem, cand, ownerName, assoc)) {
       diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 未满足 trait 方法 \`${mem.name}\`（缺失或签名不符）`, d.span);
       continue;
     }
-    // §1.4：requires/ensures 未声明 = 直接继承 trait（无违例）；声明了才做蕴含比较
+    // §1.4：requires/ensures 未声明 = 直接继承 trait（无违例）；声明了才做蕴含比较。
+    // 裁定（2026-10-30）：只在可证明违例时报码，证明不了不报错（运行期兜底）。
     if (cand.contracts.some((c) => c.kind === "RequiresClause")) {
-      const trReq = mem.contracts.filter((c): c is Extract<typeof c, { kind: "RequiresClause" }> => c.kind === "RequiresClause");
+      const trReq = mem.contracts.filter((c): c is Extract<typeof c, { kind: "RequiresClause" }> => c.kind === "RequiresClause")
+        .map((c) => c.expr);
+      const trBounds: RelBound[] = trReq.flatMap((t) => conjuncts(t).map(relBound).filter((b): b is RelBound => b !== null));
+      // M3：trait 前置含任一不可解释子句（relBound 为空且非 true）时整体不报——
+      // 该子句可能已约束 impl 子句涉及的左值，"满足 trait 却不满足 impl"的取值构造不出来。
+      const trUninterp = trReq.flatMap(conjuncts).some((cj) => !isTrueLit(cj) && relBound(cj) === null);
       for (const c of cand.contracts) {
-        if (c.kind !== "RequiresClause") continue;
-        // 条款须能被 trait 某前置条件"覆盖"（不更严）：全部 trait 条款都被其加严 → 违例
-        if (trReq.length === 0 || trReq.every((t) => clauseStronger(c.expr, t.expr))) {
-          diag(E0507, `impl 方法 \`${mem.name}\` 的 requires 严于 trait 声明（trait 未要求该前置条件）`, c.span);
+        if (c.kind !== "RequiresClause" || trUninterp) continue;
+        // 可证明加严才报（裁定口径，与 E0508 对称）：impl 子句须落在关系域，
+        // 且同 lhs 上无 trait 界蕴含它——此时可构造"满足 trait 前置却不满足 impl 前置"的取值
+        // （trait 未约束该左值 = 无界可查，impl 加界即加严）。调用/析取/跨变量等证不了 → 不报。
+        const provable = conjuncts(c.expr).some((cj) => {
+          if (isTrueLit(cj) || trReq.some((t) => clauseImplies(t, cj))) return false;
+          const bcj = relBound(cj);
+          if (bcj === null) return false;
+          return !trBounds.some((bt) => bt.lhs === bcj.lhs && boundImplies(bt, bcj));
+        });
+        if (provable) {
+          diag(E0507, `impl 方法 \`${mem.name}\` 的 requires 可证明严于 trait 声明`, c.span);
         }
       }
     }
     if (cand.contracts.some((c) => c.kind === "EnsuresClause")) {
       const implEns = cand.contracts.filter((c) => c.kind === "EnsuresClause").map((c) => c.expr);
-      const missing = mem.contracts.filter((c): c is Extract<typeof c, { kind: "EnsuresClause" }> => c.kind === "EnsuresClause")
-        .filter((t) => !implEns.some((i) => clauseImplies(i, t.expr)));
-      if (missing.length > 0) {
-        diag(E0508, `impl 方法 \`${mem.name}\` 的 ensures 未蕴含 trait 声明的全部后置条件`, cand.span);
+      const provablyMissing = mem.contracts
+        .filter((c): c is Extract<typeof c, { kind: "EnsuresClause" }> => c.kind === "EnsuresClause")
+        .map((c) => c.expr)
+        .filter((t) => conjuncts(t).some((tc) =>
+          !implEns.some((i) => clauseImplies(i, tc))
+          && implEns.some((i) => conjuncts(i).some((ic) => provablyNotImplies(ic, tc)))));
+      if (provablyMissing.length > 0) {
+        diag(E0508, `impl 方法 \`${mem.name}\` 的 ensures 可证明弱于 trait 声明的后置条件`, cand.span);
       }
     }
   }

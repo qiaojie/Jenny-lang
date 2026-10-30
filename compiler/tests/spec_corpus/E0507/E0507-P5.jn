@@ -1,0 +1,12 @@
+// case: E0507-P5
+// spec: next/01 §1.4 第 3 条（不可证明子句放行：ok(k) 非关系域，运行期兜底）
+// expect: -
+// mode: run
+// milestone: traits
+
+trait Gate { fn check(k: i64) -> bool requires k > 0 }
+fn ok(k: i64) -> bool { return true }
+struct Ga { }
+impl Gate for Ga {
+  fn check(k: i64) -> bool requires k > 0 && ok(k) { return true }
+}
