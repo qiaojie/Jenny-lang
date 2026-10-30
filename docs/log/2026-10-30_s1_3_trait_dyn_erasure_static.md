@@ -196,3 +196,39 @@
 ### 基线（验收修复后）
 
 `regress.ts` **25/25 全绿**；E16 266 条 run 179/179、覆盖 100/100；E20 32 通过；E23 350 单元（干净 100、未验证 34、缺陷 0/0、unrunnable 27）；E24 接受 298/拒绝 445、缺陷 0/0、误拒率 71.6%（197/275）。
+
+## 17. jrt 侧第二轮验收修复（B3/B4/M3/M4/M5）
+
+第五轮验收（jrt 侧第二轮）5 项发现全部修复，`regress.ts` 25/25 全绿：
+
+### B3：构造式 / 变体载荷 / 容器元素位擦除未视图化 + 表示缺陷
+
+**缺陷**：`Pair { d: g }`（字段位 `dyn` 声明）对 `g` 的借用不进 Origin——`g = x` 零诊断；运行侧字段位 dyn 存的是临时槽指针非源 Loc。根因：`collectOrigin` 只认绑定/实参/返回三个去向，构造字段、变体载荷、元组数组元素位没有擦除边。
+
+**修复**：
+
+- `ownership_checker`：新增 `collectOriginIn(e, destTy)` 递归把擦除边打进容器内层——`struct` 按 `model.structs` 字段序对位、`call(opaque)` 按 `model.enums` 变体载荷型对位、`seq` 按元组/数组元素型对位；`destViewOrigin` 改为统一入口（顶层 + 内层全走）。`checkErasure`（decl_check）同步补字段位与元组/数组元素位递归——`Pair { d: b }`（`Bad` 无 impl）→ E0512。
+- `gen`：`variants` 表项补 `tupleTypes`/`recordTypes` 载荷类型元数据；`gv`/`gp` 接受 `want` 去向类型（`TypeDyn` 时走 `rt.dynOf` 保留源位置）；`elemWant` 推导元组/数组元素去向；`fieldValue`/`argOwned` 按声明字段型/载荷型发射。
+- `jrt`：新增 `dynOf`（栈 dyn 归一到被借位置）、`storeDyn`（dyn 绑定赋值 = 重借胖指针非写透旧宿主）、`lwriteDyn`（路径位同语义）。`gen` 跟踪 `dynBinds`，根位 dyn 赋值走 `storeDyn`。
+
+**验证**：`Pair{d:g}` 借用进 Origin（`g = x` → E0202 语料 N8）；`Pair{d:b}` → E0512（语料 N3）；`d = h` 重借后 `d.show()` 派到新宿主、`h` 可继续用；`mut dyn` `d.bump()` 写透到 `g`；枚举载荷借用与 `is` 下转型绑定全通。
+
+### B4：`drop dyn` 未拦
+
+`drop d`（栈 dyn）零诊断——`hasUnknown(mutdyn)` 因 trait 名不在 `model.types` 返真触发 Q4 豁免，`ownPlace` 对 TrivialCopy 又早退未记 Moved。修复：`isDynTy` 判定独立于 trait 解析态，`drop` 视图/平凡值统一 E0221（上轮已随 `isDynTy` 修复生效，本轮复核确认）。
+
+### M3：trait impl `self` 定型误报
+
+`impl Bump for C` 内 `self.v` 报 E0312——`check.ts` 把 impl 自型定成 `d.target`（trait 名）而非 `d.forType`（具体类型）。修正为 `forType`，探针零诊断 + 运行通过。
+
+### M4：jrt dyn 形参返回假 UAF
+
+`fn pick(x: dyn Show) -> dyn Show { return x }` 生成 `rt.retBinding($a_8)`——返回形参槽位置，槽随帧释放后 `d.show()` 报 `violation [UAF] 位置 <临时>`。修复：`retValue` 认 `TypeDyn` 返回型，走 `gv(e, TypeDyn)` → `rt.dynOf` 取回被借源 Loc 而非槽指针；同型实参位与 `use_dyn(g)` 隐式擦除共享此路径。探针端到端通过无违例。
+
+### M5：`mut dyn` 独占借用期源读未拦
+
+`val md: mut dyn = g` 后读 `g`/`g.v`、以 `g` 作只读实参与只读接收者均零诊断；共享借用期再取 `mut dyn` 也未拦。修复（`ownership_checker`）：`exclusiveHit`/`exclusivePlace`（溯源命中 mutdyn Origin 即独占冲突）接入 `checkExpr` ident/field 读、`copyPlace`、`checkReceiver` 只读接收者 → E0106；`mutdyn` 绑定初始化对源 `checkFrozen` → 已冻结源报 E0202。探针：存活期读源 E0106、再取 mut dyn E0202 + 读 E0106。
+
+### 基线（第二轮修复后）
+
+E16 **269 条**（+3：E0512-N3/P2 字段位 impl 正反、E0202-N8 字段位冻结源写）run 182/182；E23 **353 单元**缺陷 0/0（干净 101、拒绝且违例 25、拒绝且 illtyped 4、疑似误拒 28）；E24 接受 312/拒绝 452、缺陷 0/0、误拒率 **63.2%**（177/280，违例 105）——容器位 Origin 与 mut dyn 双向拦截把更多变异体正确归违例桶。
