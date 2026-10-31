@@ -80,3 +80,42 @@
 - 新增回归套件 `E27 operators & type queries (P-15 v3)`（[`compiler/tests/operators/run_tests.ts`](../../compiler/tests/operators/run_tests.ts) T1–T7 共 7 组测试）与 `spec_corpus/E0340/`、`spec_corpus/E0341/` 正反例。
 - `node compiler/tools/regress.ts`：**26/26 全部通过**（`E5` 134/134 产生式，`E16` 304 条语料 `run` 229/229 覆盖 106/106，`E23` 393 单元健全性缺陷 0/0，`E24` 差分模糊健全性缺陷 0/0）。
 - `node compiler/tools/regress.ts --catalog`：**309/309 用例 ID 完全匹配**。
+
+---
+
+## 3. 子切片 `S1.4c-3`：`P-03 v3 前半`（`Eq`/`Ord`/`Hash` 自动合成、标量字节序与 `std.mem` 原语）
+
+### 3.1 规范、注册表与标准库落地
+
+1. **规范卷回填**：
+   - [`docs/design/specs/core/01_types.md`](../design/specs/core/01_types.md) §3.1 / §3.2：回填 `literal` / `str` / `String` 的非零 32 位 FNV-1a 缓存 `h32: u32` 经 `h32.as<u64>()` 零扩展映射为公开 `Hash.hash(self) -> u64`（跨三种字符串表示形式 100% 恒等且非零）；
+   - [`docs/design/specs/next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §1.2：写入 `Eq` / `Ord` / `Hash` 全类型支持与自动合成矩阵（排除 `f32`/`f64` 与 `handle T`）、名义纯值 `struct`/`enum` 按声明序合成 `Eq`+`Hash`（`enum` 先比较/混入变体判别标签，不自动合成 `Ord`）、泛型条件合成规则以及成组覆写双向一致性规则（显式 `impl Eq` 或 `@operator("==")` 自动抑制 `Hash` 合成；手写 `impl Hash`/`impl Ord` 缺显式 `Eq` 报 `E0511_IMPL_TRAIT_METHOD_MISSING`）；
+   - [`docs/design/specs/surface/03_stdlib_surface.md`](../design/specs/surface/03_stdlib_surface.md) §6.2 & 附录 A：新增 `std.mem`（`swap<T>`、`replace<T>`、`take<T>`）规范章节并销项附录 A 中 `std.mem` 挂账；
+   - [`docs/design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md) & [`docs/design/specs/next/10_builtins_registry.md`](../design/specs/next/10_builtins_registry.md)：将 `Eq`、`Ord`、`Hash`、`Ordering` 及标量字节序转换（`to_le_bytes`/`to_be_bytes`/`from_le_bytes`/`from_be_bytes`/`swap_bytes`）与浮点 IEEE 754 位/全序原语（`total_cmp`/`to_bits`/`from_bits`）升为 `现行`，运行 `diag-sync`/`diag-check` 与 `builtin-sync`/`builtin-check` 通过。
+2. **标准库 `library/std/mem/` 建设**：
+   - 新建 [`library/std/mem/mod.jni`](../../library/std/mem/mod.jni)（含 `swap<T>`、`replace<T>`、`take<T>` 蓝图契约与 `jenny_test` 验收测试）与 [`library/std/mem/mod.jn`](../../library/std/mem/mod.jn)（对接编译器白盒内建 `__jn_mem_swap`、`__jn_mem_replace`、`__jn_mem_take`）；
+   - 更新 [`library/std/Tapestry.toml`](../../library/std/Tapestry.toml)、[`library/std/mod.jni`](../../library/std/mod.jni)、[`library/std/mod.jn`](../../library/std/mod.jn) 与 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)；
+   - `node compiler/src/jenny.ts check library/std/Tapestry.toml` 0 诊断通过，`node compiler/src/jenny.ts run library/std/mem/mod.jni` 1/1 测试通过（0 泄漏）。
+
+### 3.2 编译器与运行时实现
+
+1. **静态检查（[`compiler/src/verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts) & [`compiler/src/verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)）**：
+   - 在 `decl_check.ts` 中实现递归结构归纳判定 `satisfiesTrait(T, "Eq" | "Ord" | "Hash", tpBounds)`：
+     - `f32`/`f64`、`handle T`、`raw T`、带自定义 `drop` 的 `UniqueMove` 资源及 `Vec<T>` / `heap T` 等不自动满足 `Eq`/`Ord`/`Hash`（传入泛型约束位报 `E0515_TRAIT_BOUND_UNSATISFIED`，直接调用比较或 `.eq`/`.cmp`/`.hash` 报 `E0339_UNKNOWN_MEMBER_OR_METHOD`）；
+     - 名义纯值 `struct` / `enum` 按字段/变体条件合成 `Eq` 与 `Hash`（不自动合成 `Ord`）；
+     - 实现成组覆写双向一致性检查：显式 `impl Eq`（或 `@operator("==")`）关闭自动 `Hash` 合成；手写 `impl Hash` 或 `impl Ord` 而未显式提供 `Eq` 报 `E0511_IMPL_TRAIT_METHOD_MISSING`；
+   - 在 `ownership_checker.ts` 中对 `mem.swap`、`mem.replace`、`mem.take` 实施 `mut` 左值可写性、活跃视图冻结（`E0202_VIEW_INVALIDATION`）、`drop` 部分移出（`E0214`）、`own` 显式移交（`E0211`）及同根 `CallReserve` 重叠拦截（`E0106_READONLY_PARAM_MUTATION` / `E0201_USE_AFTER_OWN`）。
+2. **代码生成与运行期（[`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts) & [`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)）**：
+   - 在 `jrt.ts` 实现 `rt.valEq`、`rt.valCmp`、`rt.valHash`（`struct` 按声明序、`enum` 先混入变体标签、`literal`/`str`/`String` 走非零 32-bit FNV-1a 零扩展 `u64`）；
+   - 实现 `i16`/`u16`/`i32`/`u32`/`i64`/`u64`/`f32`/`f64` 的 `to_le_bytes`/`to_be_bytes`/`from_le_bytes`/`from_be_bytes`/`swap_bytes` 及 `f32`/`f64` 的 `total_cmp`/`to_bits`/`from_bits`；
+   - 实现 `rt.memSwap`、`rt.memReplace`、`rt.memTake` 的零中间态析构执行语义（原地交换/替换 `Cell` 或 `Loc` 槽位，保证 `UniqueMove` 旧值与新值在各自生命周期结束时各析构恰好一次）。
+3. **开发过程中定位并修复的摩擦点**：
+   - **修复 1**：初版 `checkMethodOrAssocCall` 在 `TypeRef`（`ctor !== "heap"`）上无条件对未知方法报 `E0339`，导致 `spec_corpus --strict` 中 `gc`/`arena`/`shared`/`handle` 接收者方法测试出现 15 例误报；将 `TypeRef` 分支收窄为仅拦截 `eq`/`cmp`/`hash` 后，`spec_corpus.ts --strict` 229/229 全绿（0 误报）。
+   - **修复 2**：验收测试 `mem_and_traits/run_tests.ts` 初稿误用函数式 `f32(1.5)` / `u16(4660)` 而非 Jenny 标量构造语法 `f32 { 1.5 }` / `u16 { 4660 }`，修正为标量大括号构造后 9/9 全绿。
+
+### 3.3 验证与量化指标（`S1.4c-3`）
+
+- 新增回归套件 `mem_and_traits (P-03 v3)`（[`compiler/tests/mem_and_traits/run_tests.ts`](../../compiler/tests/mem_and_traits/run_tests.ts) T1–T9 共 9 组测试，并入 `E9` 语义套件使 `E9` 达 178 通过）。
+- `node compiler/tools/regress.ts`：**26/26 全部通过**（`E9` 178 通过，`E16` 304 条语料 `run` 229/229 覆盖 106/106，`E23` 388 单元健全性缺陷 0/0，`E24` 差分模糊健全性缺陷 0/0，`E26` 20 类 / 3 错误 / 50 常量 / 337 方法）。
+- `node compiler/tools/regress.ts --catalog`：**309/309 用例 ID 完全匹配**。
+

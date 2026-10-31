@@ -1,6 +1,6 @@
 # 阶段 1 · `S1.4c`（批次 1 提案：`P-14` + `P-15` + `P-03 前半`）规范合入与编译器/标准库同批落地实施计划
 
-> **状态**：**待实施**（2026-10-31 制定；前置提案 [`P-14 v5`](../design/specs/proposal/builtin_types_jni_blueprint_proposal.md)、[`P-15 v3`](../design/specs/proposal/operators_and_overloading_proposal.md)、[`P-03 v3 前半`](../design/specs/proposal/stdlib_collections_cmp_and_mem_proposal.md) 已完成两轮独立评审与跨卷/跨编译器自查闭环）
+> **状态**：**已全部落地（2026-10-31，`S1.4c-1`～`S1.4c-3` 三个子切片全部完成并验证通过，实施日志见 [`../log/2026-10-31_s1_4c_batch1_implementation.md`](../log/2026-10-31_s1_4c_batch1_implementation.md)，验收报告见 [`../tests/2026-10-31_s1_4c_acceptance.md`](../tests/2026-10-31_s1_4c_acceptance.md)）**
 > **所属里程碑**：[`docs/plan/next_full_implementation_plan.md`](./next_full_implementation_plan.md) §4.2 阶段 1 末（`S1.4b` 已收官，作为 `S1.5` 将 [`next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) 由“候选”升格为“现行”的前置切片）
 > **工程纪律**：严格遵循 [`AGENTS.md`](../../AGENTS.md) §2（`plan` $\rightarrow$ `log` $\rightarrow$ `tests` 与按子切片 Git 提交）与 §3.3（受影响规范卷、真值源生成物、编译器、`jrt`、语料与回测清单在同一子切片内原子切换，不留中间态）。
 
