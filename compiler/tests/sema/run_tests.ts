@@ -1139,3 +1139,7 @@ await import("../builtins/run_tests.ts");
 
 // S1.4c-2 运算符重载、下标/区间切片与编译期类型反射算符自检（P-15 v3）
 await import("../operators/run_tests.ts");
+
+// S1.4c-3 std.mem 白盒内存原语、Eq/Ord/Hash 结构化自动合成与标量位/字节序自检（P-03 v3）
+await import("../mem_and_traits/run_tests.ts");
+

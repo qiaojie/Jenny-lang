@@ -15,3 +15,4 @@
 | `std.env` | `Env` | [`env/mod.jni`](./env/mod.jni) | [`env/mod.jn`](./env/mod.jn) | ✅ | ✅ |
 | `std.process` | `Process` | [`process/mod.jni`](./process/mod.jni) | [`process/mod.jn`](./process/mod.jn) | ✅ | ✅ |
 | `std.math` | $\emptyset$ (`Pure`) | [`math/mod.jni`](./math/mod.jni) | [`math/mod.jn`](./math/mod.jn) | ✅ | ✅ |
+| `std.mem` | $\emptyset$ (`Pure`) | [`mem/mod.jni`](./mem/mod.jni) | [`mem/mod.jn`](./mem/mod.jn) | ✅ | ✅ |

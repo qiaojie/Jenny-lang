@@ -147,7 +147,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
       "Range<T>",
       "RangeInclusive<T>"
     ],
-    "status": "`现行` *(标量区间与 `Structural(T)`)* / `vnext` *(泛型 `T: Ord` 随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "kind": "builtin_struct",
@@ -260,7 +260,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
       "Ord",
       "Hash"
     ],
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "marker.jni",
     "kind": "builtin_trait",
@@ -272,7 +272,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "names": [
       "Ordering"
     ],
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "marker.jni",
     "kind": "builtin_enum",
@@ -2146,7 +2146,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "Range",
     "name": "is_empty",
-    "status": "`现行` *(标量)* / `vnext` *(`T: Ord` 随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [
@@ -2169,7 +2169,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "RangeInclusive",
     "name": "is_empty",
-    "status": "`现行` *(标量)* / `vnext` *(`T: Ord` 随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [
@@ -2192,7 +2192,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "Range",
     "name": "contains",
-    "status": "`现行` *(标量)* / `vnext` *(`T: Ord` 随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [
@@ -2221,7 +2221,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "RangeInclusive",
     "name": "contains",
-    "status": "`现行` *(标量)* / `vnext` *(`T: Ord` 随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [
@@ -2250,7 +2250,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "Eq",
     "name": "eq",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "marker.jni",
     "typeParams": [],
@@ -2273,7 +2273,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "Ord",
     "name": "cmp",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "marker.jni",
     "typeParams": [],
@@ -2296,7 +2296,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "Hash",
     "name": "hash",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "marker.jni",
     "typeParams": [],
@@ -6835,7 +6835,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u16",
     "name": "to_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -6852,7 +6852,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u16",
     "name": "to_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -6869,7 +6869,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i16",
     "name": "to_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -6886,7 +6886,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i16",
     "name": "to_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -6903,7 +6903,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u16",
     "name": "from_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -6926,7 +6926,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u16",
     "name": "from_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -6949,7 +6949,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i16",
     "name": "from_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -6972,7 +6972,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i16",
     "name": "from_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -6995,7 +6995,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u32",
     "name": "to_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7012,7 +7012,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u32",
     "name": "to_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7029,7 +7029,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i32",
     "name": "to_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7046,7 +7046,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i32",
     "name": "to_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7063,7 +7063,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u32",
     "name": "from_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7086,7 +7086,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u32",
     "name": "from_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7109,7 +7109,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i32",
     "name": "from_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7132,7 +7132,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i32",
     "name": "from_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7155,7 +7155,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u64",
     "name": "to_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7172,7 +7172,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u64",
     "name": "to_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7189,7 +7189,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i64",
     "name": "to_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7206,7 +7206,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i64",
     "name": "to_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7223,7 +7223,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u64",
     "name": "from_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7246,7 +7246,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u64",
     "name": "from_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7269,7 +7269,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i64",
     "name": "from_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7292,7 +7292,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i64",
     "name": "from_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7315,7 +7315,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u16",
     "name": "swap_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7332,7 +7332,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i16",
     "name": "swap_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7349,7 +7349,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u32",
     "name": "swap_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7366,7 +7366,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i32",
     "name": "swap_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7383,7 +7383,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "u64",
     "name": "swap_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7400,7 +7400,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "i64",
     "name": "swap_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7519,7 +7519,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f32",
     "name": "total_cmp",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7542,7 +7542,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f64",
     "name": "total_cmp",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7565,7 +7565,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f32",
     "name": "to_bits",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7582,7 +7582,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f32",
     "name": "from_bits",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7605,7 +7605,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f32",
     "name": "to_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7622,7 +7622,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f32",
     "name": "to_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7639,7 +7639,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f32",
     "name": "from_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7662,7 +7662,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f32",
     "name": "from_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7685,7 +7685,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f64",
     "name": "to_bits",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7702,7 +7702,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f64",
     "name": "from_bits",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7725,7 +7725,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f64",
     "name": "to_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7742,7 +7742,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f64",
     "name": "to_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7759,7 +7759,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f64",
     "name": "from_le_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],
@@ -7782,7 +7782,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "f64",
     "name": "from_be_bytes",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "scalars.jni",
     "typeParams": [],

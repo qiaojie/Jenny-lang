@@ -122,11 +122,11 @@
 | `E0508` | `E0508_IMPL_POSTCONDITION_WEAKENED` | E | vnext | next/01 §1.4 | 实现方法 `ensures` 未蕴含 trait 声明（S1.3 已实现：可证明违例才报，规范已落地随卷升格转现行） |
 | `E0509` | `E0509_SEMVER_BEHAVIORAL_REGRESSION` | E | 预留 | next/01 §1.4、附录 | 行为退化，归宿待裁定（S2-GAP-10） |
 | `E0510` | `E0510_UNDECLARED_RT_INTRINSIC` | E | 预留 | surface/02 附录 B | FFI 白盒桥接，细则随 FFI 专章回归 |
-| `E0511` | `E0511_IMPL_TRAIT_METHOD_MISSING` | E | vnext | next/01 §1.4 | `impl Trait for Type` 未满足 trait 要求：抽象方法缺失/签名不符，或 impl 目标解析到非 trait 声明（S1.3 裁定认可码位、已实现，随卷升格转现行） |
+| `E0511` | `E0511_IMPL_TRAIT_METHOD_MISSING` | E | 现行 | next/01 §1.2、§1.4 | `impl Trait for Type` 未满足 trait 要求：抽象方法缺失/签名不符、impl 目标解析到非 trait 声明，或为名义类型显式编写 `impl Hash` / `impl Ord` 而未显式提供配套的 `impl Eq`（或 `@operator("==")`）（S1.3 登记、2026-10-31 S1.4c-3 扩充成组覆写规则并升现行） |
 | `E0512` | `E0512_DYN_ERASURE_WITHOUT_IMPL` | E | vnext | next/01 §2.1 | 具体类型擦除为 `dyn Trait` / `heap dyn Trait` 但无对应 `impl Trait for T`（S1.3 裁定登记、已实现，随卷升格转现行） |
 | `E0513` | `E0513_ORPHAN_IMPL` | E | 现行 | next/01 §1.1、§1.4、next/10 §1 | 包级孤儿规则违例：`impl Trait for Type` 既不在 trait 所属包也不在 type 所属包声明；或对非本包名义类型（含 `ownerPkg = "<builtin>"` 的内建名义类型 `Vec`/`String`/`SlotBuf` 等）编写固有 `impl`；或用户手写 `impl` 四大自动标记特征（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）（2026-10-31 S1.4c-1 升格为现行并扩充覆盖范围） |
 | `E0514` | `E0514_INVALID_PACKAGE_MANIFEST` | E | 现行 | surface/02 §4 | `Tapestry.toml` 清单配置非法（`[package]` 字段非法、`[modules]` 路径不存在或 `vis` 取值不在 `"pub"` / `"pkg"` 内、`[ffi]` 字段/能力名非法或含重复/悬空未使用别名等；2026-10-31 S1.4b 由 `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` 扩充更名） |
-| `E0515` | `E0515_TRAIT_BOUND_UNSATISFIED` | E | vnext | next/01 §1.1、§4.1、next/10 §1 | 泛型函数/类型实例化点或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）的类型实参不满足所需的 Trait 约束（2026-10-31 S1.4c-1 登记，随 next/01 卷升格转现行） |
+| `E0515` | `E0515_TRAIT_BOUND_UNSATISFIED` | E | 现行 | next/01 §1.1、§1.2、§4.1、next/10 §1 | 泛型函数/类型实例化点或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）的类型实参不满足所需的 Trait 约束（含 `Eq`/`Ord`/`Hash`）（2026-10-31 S1.4c-1 登记，S1.4c-3 升格为现行） |
 | `E0701` | `E0701_AWAIT_OUTSIDE_ASYNC` | E | vnext | next/02 §9 | 非 `async fn` 中使用 `.await` |
 | `E0703` | `E0703_REENTRANT_BLOCK_ON` | E | vnext | next/02 §9 | Continuation 内重入 `block_on` |
 | `E0704` | `E0704_CROSS_DOMAIN_SEND` | E | vnext | next/02 §5、§9 | 跨域传递不满足 `Send` 的数据 |

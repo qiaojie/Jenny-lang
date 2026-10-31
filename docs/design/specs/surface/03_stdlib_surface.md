@@ -85,7 +85,7 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 
 ## 6. 阶段 1 最小标准库模块表与未知成员/方法检查（`E0339_UNKNOWN_MEMBER_OR_METHOD`）
 
-1. **第 0 层语言内建（`builtin`）与第 1 层最小标准库（`library/std/`）模块边界（2026-10-31 S1.4b-3 & S1.4c-1 落地）**：
+1. **第 0 层语言内建（`builtin`）与第 1 层最小标准库（`library/std/`）模块边界（2026-10-31 S1.4b-3、`S1.4c-1` & `S1.4c-3` 落地）**：
    - **第 0 层语言内建预置表面（`builtin`，免 `import`）**：登记于 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md)，展示蓝图位于 `library/builtin/{marker,scalars,string,vec,slots}.jni`（覆盖标量关联常量与方法、`Vec<T>`、`String` / `str` / `literal`、`[]T`、`[N]T`、`SlotBuf<T>` / `SlotPut<T>`、`Range<T>` / `RangeInclusive<T>`、`T?`、`T ! E`、内建特征与内建错误）；
    - **第 1 层标准库包（`std`，须显式 `import std.<submod>`）**：
      - `std.io`（能力标签 `{IO}`）：终端标准输入输出（`println`、`print`、`eprintln`、`read_line`）；
@@ -93,15 +93,38 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
      - `std.net`（能力标签 `{Net}`）：网络套接字基础连接与收发（`connect`、`send`、`close`）；
      - `std.env`（能力标签 `{Env}`）：环境变量与命令行参数查询（`get_var`、`args_count`）；
      - `std.process`（能力标签 `{Process}`）：进程状态与退出码控制（`exit_code`、`pid`）；
-     - `std.math`（能力标签 `∅`）：纯数值计算辅助函数（`abs_i64`、`min_i64`、`max_i64`、`clamp_i64`）。
+     - `std.math`（能力标签 `∅`）：纯数值计算辅助函数（`abs_i64`、`min_i64`、`max_i64`、`clamp_i64`）；
+     - `std.mem`（能力标签 `∅`）：受控白盒内存交换与替换原语（`swap<T>`、`replace<T>`、`take<T>`，见 §6.1）。
 2. **已知类型未知成员/方法诊断（`E0339_UNKNOWN_MEMBER_OR_METHOD`）**：
    - 对任何已知类型（本包或导入包定义的 `struct`/`enum`/`error`、`dyn Trait`、内建标量、切片 `[]T`、定长数组 `[N]T`、`Vec<T>`、`String`/`str`/`literal`、`SlotBuf<T>`），访问不存在的字段、调用不存在的实例方法或调用不存在的关联函数，编译期直接报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**（结构体构造字面量中的未知字段仍报专属码 `E0314_CONSTRUCT_INIT_MISMATCH`）。
+
+### 6.1 `std.mem` 受控白盒内存原语（2026-10-31 `S1.4c-3` / `P-03` 落地）
+
+由于普通用户函数无法仅凭表面语法从 `mut dest` 槽位中单向移出 `UniqueMove` 值而不触发 `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP`（部分移出活位置留下未初始化空洞），`std.mem` 提供三个由编译器支撑的受控白盒内建原语（在 `library/std/mem/mod.jni` 声明契约，在 `library/std/mem/mod.jn` 实现，适用于任意 `T` 含 `UniqueMove`）：
+
+```jenny fragment
+module std.mem
+
+pub fn swap<T>(mut a: T, mut b: T)
+pub fn replace<T>(mut dest: T, own src: T) -> T
+pub fn take<T>(mut dest: T?) -> T?
+```
+
+1. **调用点静态借用与同根重叠检查（严格对齐 [core/02 §2.1 第 2 条“求值即进入”与 §4.7 借用区间表](../core/02_ownership_and_borrowing.md)）**：
+   - **可写与未冻结检查**：`mut a`、`mut b`、`mut dest` 的目标必须为可写位置（根为 `var` 或 `mut` 形参，只读报 **`E0106_READONLY_PARAM_MUTATION`**），且未被跨语句活跃视图或借用绑定冻结（否则报 **`E0202_VIEW_INVALIDATION`**）；
+   - **`mem.swap(mut a, mut b)` 同根重叠拦截**：第 1 个实参 `mut a` 求值后立即对 `a` 所在根绑定建立调用期预订（`CallReserve`）；当求值第 2 个实参 `mut b` 时，若 `b` 与 `a` 共享同一根绑定（如 `mem.swap(mut x, mut x)`、`mem.swap(mut s, mut s.f)`、`mem.swap(mut arr[i], mut arr[j])`），直接命中已预订根绑定不可再次可变借用规则，静态报 **`E0106_READONLY_PARAM_MUTATION`**；
+   - **`mem.replace(mut dest, own src) -> T` 同根重叠拦截**：第 1 个实参 `mut dest` 先对 `dest` 根绑定建立调用期预订（`CallReserve`）；求值第 2 个实参 `own src` 时，若 `src` 试图 `own` 消费与 `dest` 共享同一根绑定的路径（如 `mem.replace(mut x, own x)` 或 `mem.replace(mut s.f, own s)`），直接命中被借出期间禁止 `own` 移动规则，静态报 **`E0201_USE_AFTER_OWN`**；若 `src` 子表达式试图再次可变借用已预订的 `dest` 根绑定，静态报 **`E0106_READONLY_PARAM_MUTATION`**；
+   - **`mem.take(mut dest) -> T?`**：要求 `dest` 为类型为 `T?` 的可写且未冻结位置。
+2. **运行期零空洞与单次析构状态转移保证（守恒 $\Omega_1$）**：
+   - `mem.replace(mut dest, own src)`：先求值 `src` 得到新值 $v_{\text{new}}$，再将 `dest` 原值 $v_{\text{old}}$ 移入返回槽并将 $v_{\text{new}}$ 写入 `dest`，**移出 $v_{\text{old}}$ 的瞬间不调用 `drop`、不改变引用计数**；$v_{\text{old}}$ 与 $v_{\text{new}}$ 在各自最终所属绑定离开作用域时各析构恰好一次；
+   - `mem.swap(mut a, mut b)`：直接原位交换 `a` 与 `b` 槽位持有的底层值，**期间不触发任何 `drop`、`retain` 或 `release`**；
+   - `mem.take(mut dest)`：等价于 `mem.replace(mut dest, null)`，将 `dest` 原值作为 `T?` 移出返回并将 `dest` 原地置为 `null`（满足 `ensures dest == null`）。
 
 ---
 
 ## 附录 A：deferred 特性衔接承诺
 
-- **`std.mem` 原语全集**（`alloc_array`/`free_array`/`replace`/`write_at`/`read_at`）：随 `std.mem` 誊写回归；`new heap` 表达式是唯一语言级创建入口；
+- **`std.mem` 底层裸内存原语**（`alloc_array`/`free_array`/`write_at`/`read_at`）：安全层 `swap`/`replace`/`take` 已于 `S1.4c-3` 落地（§6.1），裸指针读写原语随阶段 4 FFI 回归；`new heap` 表达式是唯一语言级堆盒创建入口；
 - **OOM 错误化**（分配返回 `! AllocError`）：需先评『全局分配失败策略』，后 MVP；
 - **容器家族与格式化体系**：`HashMap`/`VecDeque`/`StringBuf`、`std.str.fmt` 三层架构随标准库建设节奏回归；
 - **Arena 与栈动态分配入口**（`BumpArena` / `new arena(a) T{...}`，next/04；`new stack [n]T { fill: v }` → `[]T`，next/07）：fast-follow，回归时本卷 §1 新增一节。

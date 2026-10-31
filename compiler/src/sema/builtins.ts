@@ -58,7 +58,7 @@ function parseCoreTypeStr(raw: string, assocUnknownT = false): CoreType | null {
   const arrMatch = s.match(/^\[(\d+)\](.+)$/);
   if (arrMatch) {
     const elem = parseCoreTypeStr(arrMatch[2], assocUnknownT);
-    return { kind: "array", elem: elem ?? { kind: "unknown" } };
+    return { kind: "array", elem: elem ?? { kind: "unknown" }, len: arrMatch[1] };
   }
   const genMatch = s.match(/^([A-Za-z0-9_]+)<(.+)>$/);
   if (genMatch) {

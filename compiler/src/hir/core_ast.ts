@@ -14,7 +14,7 @@ export type CoreType =
   | { readonly kind: "star"; readonly inner: CoreType }
   | { readonly kind: "nullable"; readonly inner: CoreType }
   | { readonly kind: "slice"; readonly elem: CoreType }
-  | { readonly kind: "array"; readonly elem: CoreType }
+  | { readonly kind: "array"; readonly elem: CoreType; readonly len?: string }
   | { readonly kind: "tuple"; readonly items: readonly CoreType[] }
   // C3.1：栈闭包接口 fn(A) -> B（堆闭包经 TypeRef，deferred 仍归 unknown）
   | {

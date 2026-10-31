@@ -145,6 +145,7 @@ export class JsGen {
   private readonly contracts = new Map<string, FnDecl>();
   /** 声明为栈 `dyn` / `mut dyn` 的绑定（js 变量名）——根位赋值走 storeDyn 重借（S1.3 B3） */
   private readonly dynBinds = new Set<string>();
+  private readonly bindScalars = new Map<string, string>();
   private readonly uncheckSeqs = new Set<string>(); // uncheck 列出序列名（下标走 rt.uindex）
   private readonly unsupported: string[] = [];
 
@@ -365,13 +366,19 @@ export class JsGen {
   }
 
   private emitEnum(d: EnumDecl): void {
-    if (d.typeParams.length > 0) return;
+    const vnames = JSON.stringify(d.variants.map((v) => v.name));
+    if (d.typeParams.length > 0) {
+      this.emit(`rt.defineEnum(${JSON.stringify(d.name)}, { variants: ${vnames} });`);
+      return;
+    }
     const qCtx = this.queryCtx();
     const tExpr: TypeExpr = { kind: "TypeName", path: [d.name], segArgs: [[]], span: d.span };
     const layout = evalLayout(tExpr, qCtx);
     const id = evalTypeId(tExpr, qCtx).id;
     if (layout !== null) {
-      this.emit(`rt.defineEnum(${JSON.stringify(d.name)}, { size: ${layout.size}n, align: ${layout.align}n, id: ${id}n });`);
+      this.emit(`rt.defineEnum(${JSON.stringify(d.name)}, { variants: ${vnames}, size: ${layout.size}n, align: ${layout.align}n, id: ${id}n });`);
+    } else {
+      this.emit(`rt.defineEnum(${JSON.stringify(d.name)}, { variants: ${vnames} });`);
     }
   }
 
@@ -516,7 +523,9 @@ export class JsGen {
       // 钩子的 self 不拥有：析构由 jrt 的合成析构负责，避免钩子出口再析构一次
       const owned = p.mode === "own" && !(isHook && p.isSelf);
       // 只读标量形参按值复制并定型（TrivialCopy）；mut 形参保持位置引用，写入落到调用方
-      const s = p.mode === null && !p.isSelf ? this.scalarOf(p.type) : null;
+      const pScalar = this.scalarOf(p.type);
+      if (pScalar !== null) this.bindScalars.set(js, pScalar);
+      const s = p.mode === null && !p.isSelf ? pScalar : null;
       const init = s !== null ? `rt.coerce(rt.use(a${i}, ${this.site(p.span)}), ${JSON.stringify(s)}, ${this.site(p.span)})` : `a${i}`;
       this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${init}, ${s !== null || owned}, ${this.site(p.span)});`);
     });
@@ -764,6 +773,8 @@ export class JsGen {
           this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, rt.take(${this.gplace(s.value)}, ${st}), true, ${st});`);
           break;
         }
+        const sc = this.scalarOf(s.typeAnn) ?? this.exprScalar(s.value);
+        if (sc !== null) this.bindScalars.set(js, sc);
         const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${v}, true, ${st});`);
         break;
@@ -779,6 +790,8 @@ export class JsGen {
           this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, rt.take(${this.gplace(s.value)}, ${st}), true, ${st});`);
           break;
         }
+        const sc = this.scalarOf(s.typeAnn) ?? this.exprScalar(s.value);
+        if (sc !== null) this.bindScalars.set(js, sc);
         const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${v}, true, ${st});`);
         break;
@@ -1489,9 +1502,75 @@ export class JsGen {
     return null;
   }
 
+  private exprScalar(e: Expr): string | null {
+    switch (e.kind) {
+      case "GroupExpr":
+        return this.exprScalar(e.inner);
+      case "IdentExpr": {
+        const js = this.lookup(e.name);
+        return js !== null ? (this.bindScalars.get(js) ?? null) : null;
+      }
+      case "ConstructExpr":
+        return e.head.kind === "ScalarHead" ? e.head.name : null;
+      case "CastExpr":
+        return !e.checked ? this.scalarOf(e.toType) : null;
+      case "UnaryExpr":
+        return e.op === "-" ? this.exprScalar(e.operand) : null;
+      case "FieldExpr":
+        if (e.target.kind === "IdentExpr" && this.lookup(e.target.name) === null && SCALARS.has(e.target.name) && e.name !== "BITS") {
+          return e.target.name;
+        }
+        return null;
+      case "CallExpr":
+        if (
+          e.callee.kind === "FieldExpr" &&
+          e.callee.target.kind === "IdentExpr" &&
+          this.lookup(e.callee.target.name) === null &&
+          SCALARS.has(e.callee.target.name) &&
+          (e.callee.name === "from_bits" || e.callee.name === "from_le_bytes" || e.callee.name === "from_be_bytes")
+        ) {
+          return e.callee.target.name;
+        }
+        return null;
+      default:
+        return null;
+    }
+  }
+
   private call(e: Extract<Expr, { kind: "CallExpr" }>): string {
     const st = this.site(e.span);
     const c = e.callee;
+    const isMemPath =
+      c.kind === "FieldExpr" &&
+      ((c.target.kind === "IdentExpr" && this.lookup(c.target.name) === null && c.target.name === "mem") ||
+        (c.target.kind === "FieldExpr" &&
+          c.target.target.kind === "IdentExpr" &&
+          this.lookup(c.target.target.name) === null &&
+          c.target.target.name === "std" &&
+          c.target.name === "mem"));
+    if (
+      (isMemPath && c.kind === "FieldExpr" && c.name === "swap") ||
+      (c.kind === "IdentExpr" && this.lookup(c.name) === null && (c.name === "__jn_mem_swap" || (c.name === "swap" && !this.fns.has("swap"))))
+    ) {
+      const a0 = e.args[0] !== undefined ? this.arg(e.args[0]) : "undefined";
+      const a1 = e.args[1] !== undefined ? this.arg(e.args[1]) : "undefined";
+      return this.tmp(`rt.memSwap(${a0}, ${a1}, ${st})`);
+    }
+    if (
+      (isMemPath && c.kind === "FieldExpr" && c.name === "replace") ||
+      (c.kind === "IdentExpr" && this.lookup(c.name) === null && (c.name === "__jn_mem_replace" || (c.name === "replace" && !this.fns.has("replace"))))
+    ) {
+      const a0 = e.args[0] !== undefined ? this.arg(e.args[0]) : "undefined";
+      const a1 = e.args[1] !== undefined ? this.arg(e.args[1]) : "undefined";
+      return this.tmp(`rt.memReplace(${a0}, ${a1}, ${st})`);
+    }
+    if (
+      (isMemPath && c.kind === "FieldExpr" && c.name === "take") ||
+      (c.kind === "IdentExpr" && this.lookup(c.name) === null && (c.name === "__jn_mem_take" || (c.name === "take" && !this.fns.has("take"))))
+    ) {
+      const a0 = e.args[0] !== undefined ? this.arg(e.args[0]) : "undefined";
+      return this.tmp(`rt.memTake(${a0}, ${st})`);
+    }
     // 变体构造 E.V(a, b) 与关联函数 T.f(...)
     if (c.kind === "FieldExpr" && c.target.kind === "IdentExpr" && this.lookup(c.target.name) === null) {
       const owner = c.target.name;
@@ -1538,7 +1617,9 @@ export class JsGen {
       // 右值接收者是语句级临时（core/03 §3.4）：语句出口析构，其上的视图随之失效
       const recv = this.gplace(c.target);
       const args = e.args.map((a) => this.arg(a));
-      return this.tmp(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
+      const sc = this.exprScalar(c.target);
+      const scArg = sc === "f32" ? `, "f32"` : "";
+      return this.tmp(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scArg})`);
     }
     if (c.kind === "IdentExpr" && this.lookup(c.name) === null) {
       if (c.name === "assert") {

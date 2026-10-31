@@ -50,7 +50,7 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
 
 **接收者与参数三态**：trait 方法签名与本卷全部示例遵守 MVP 参数三态铁律——默认只读借用（无 `&T`）、`mut` 原地修改、`own` 所有权移交；接收者只标意图、不标存储域（方法只挂在值类型 `T` 上，调用点自动脱壳一层的完整规则见 [core/02 §2.5](../core/02_ownership_and_borrowing.md)，回归时零新增语法）。
 
-### 1.2 自动合成基础能力（免 `@derive` 样板）、全语言运算符分类与 `@operator` 注解（2026-10-31 `S1.4c-2` / `P-15`）
+### 1.2 自动合成基础能力（免 `@derive` 样板）、全语言运算符分类与 `@operator` 注解（2026-10-31 `S1.4c-2` / `P-15` & `S1.4c-3` / `P-03`）
 
 站在 Token 经济学（消灭无脑样板代码）视角下，Jenny 彻底废除传统语言中满屏的 `@derive(Eq, PartialEq, Hash, Debug, Clone)` 噪音，并将全语言 [14 级运算符](./00_syntax_and_control_flow.md) 统一收口于四类确定性机制：
 
@@ -59,9 +59,25 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
    - **第二类：相等与全序比较算符（由内建 `Eq` / `Ord` 契约统一驱动，废除幽灵记号 `<=>`）**：`==`、`!=`、`<`、`<=`、`>`、`>=`；
    - **第三类：算术、位运算与移位算符（支持 `@operator` 白名单重载）**：一元 `-`/`~`、二元 `*`/`/`/`%`/`+`/`-`/`<<`/`>>`/`&`/`^`/`|`（`String + String` 为内建字符串拼接，切片 `[]T` 不支持 `+` 拼接）；
    - **第四类：容器下标与复合赋值（受控 `@operator` 与确定性脱糖）**：`c[i]` 绑定 `@operator("[]")`、`c[i] = v` 绑定 `@operator("[]=")`、`lv op= rhs`（`op` $\in \{+, -, *, /, \%\}$）禁止单独重载，仅对默认只读 `self` 的二元 `@operator("op")` 按 [core/02 §3.1 第 7 条](../core/02_ownership_and_borrowing.md) 单位置受控求值与“先写入新值、后析构旧临时”协议确定性脱糖（对 `own self` 二元算符调用 `lv op= rhs` 报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**）。
-2. **纯数据类型的基础能力默认自动合成（Zero-Boilerplate Synthesis）**：
-   - 只要一个 `struct` 或 `enum` 的所有字段/载荷均支持相等比较/哈希（不含 `f32`/`f64`、`handle T` 与 `UniqueMove` 资源），编译器**默认自动为其合成按声明序逐字段比对的 `Eq`（`==`/`!=`）与 `Hash`（`.hash()`）**；合成实现走与手写 `impl` 相同的白盒 `Eq`/`Ord`/`Hash` 契约底座（见 [core/01 §8](../core/01_types.md) 与 [next/10 §1.2](./10_builtins_registry.md)），无二套语义；
-   - **相等与全序比较桥接**：在 `impl T` 中编写 `@operator("==") pub fn eq(self, other: T) -> bool` 与显式编写 `impl Eq for T` 语义完全等价（自动登记 `T: Eq` 满足性，且 `a != b` 恒脱糖为 `!(a == b)` 保证互补性；二者在同一包内互斥，重复或同时声明报 **`E0317_DUPLICATE_NAME`**）。自定义类型的 `<`、`<=`、`>`、`>=` 统一通过实现 `impl Ord for T`（`cmp(self, other: Self) -> Ordering`，要求 `T: Eq`）获得。
+2. **`Eq` / `Ord` / `Hash` 全类型支持与结构化自动合成矩阵（Zero-Boilerplate Synthesis）**：
+   - 内建特征签名归属 `builtin`（登记于 [next/10](./10_builtins_registry.md) 与 `library/builtin/marker.jni`）：`Eq`（`pub fn eq(self, other: Self) -> bool`）、`Ord: Eq`（`pub fn cmp(self, other: Self) -> Ordering`）、`Hash`（`pub fn hash(self) -> u64`）；
+   - **各类型类别的 `Eq` / `Ord` / `Hash` 满足与自动合成规则**：
+     - **10 个整数标量 `I` / `U`、`bool`、`char`**：内建满足 `Eq`、`Ord`（`false < true`；`char` 按 Unicode 码点）、`Hash`（64 位整数混合）；
+     - **字符串族 `literal`、`str`、`String`**：内建满足 `Eq`（UTF-8 字节序列相等）、`Ord`（UTF-8 字节字典序）、`Hash`（先对 UTF-8 字节序列算非零 32 位 FNV-1a `h32: u32`，再无符号零扩展 `h32.as<u64>()`，跨三种形态 100% 恒等，见 [core/01 §3.1/§3.2](../core/01_types.md)）；
+     - **浮点数 `f32`、`f64`**：**不实现 `Eq`、`Ord`、`Hash`**（防止 `NaN != NaN` 破坏哈希键自反性与有序容器全序不变量；直接传入 `<T: Eq>` / `<T: Ord>` / `<T: Hash>` 静态报 **`E0515_TRAIT_BOUND_UNSATISFIED`**；表达式层仍支持 IEEE 754 `==`/`!=`/`<`/`<=`/`>`/`>=`，全序比较用 `.total_cmp()`，位模式用 `.to_bits()`）；
+     - **定长数组 `[N]T`、切片 `[]T`、匿名元组 `(T1, T2, ...)`**：条件内建满足 `Eq` / `Ord`（字典序）/ `Hash`（先混入长度再按元素顺序折叠），当且仅当元素或各分量类型递归满足对应契约；
+     - **区间 `Range<T>`、`RangeInclusive<T>`**：当 `T: Eq` 时条件满足 `Eq`，当 `T: Hash` 时条件满足 `Hash`；**不自动实现 `Ord`**（区间无天然全序）；
+     - **用户名义 `struct S<T1..Tn>` 与 `enum E<T1..Tn>`**：
+       - **条件自动合成 `Eq` 与 `Hash`**：当且仅当未显式覆写对应特征、无自定义 `pub fn drop(own self)` 析构钩子、且实例化后全体字段或全体变体载荷字段递归满足 `Eq`（对 `Hash` 要求满足 `Eq + Hash`）时，编译器自动合成；泛型名义类型无需在定义处写 `<T: Eq>`，在实例化点按实例化后的字段类型条件归纳判定；
+       - **`struct` 合成算法**：严格按**字段声明顺序**依次短路比较 `self.f1 == other.f1 && ...`（空结构体恒为 `true`），或以 64 位 FNV-1a 基态按字段声明顺序依次混入 `self.fi.hash()`；
+       - **`enum` 合成算法**：`Eq` **先比较活跃变体判别标签 `self.tag == other.tag`**，不同立即返回 `false`，相同再按声明顺序比较该变体的载荷字段；`Hash` **先将活跃变体判别标签 `tag: u32` 混入哈希状态**，再按声明顺序混入该变体的载荷字段（保证同载荷不同变体如 `E.A(1)` 与 `E.B(1)` 不相等且不发生必然哈希碰撞）；
+       - **名义 `struct`/`enum` 不自动合成 `Ord`**：领域类型无唯一天然全序，需排序或用于 `<`/`<=`/`>`/`>=` 时由用户显式编写 `impl Ord for T`；
+     - **句柄 `handle T`、独占/托管容器与堆盒（`heap T`、`gc T`、`Vec<T>`、`SlotBuf<T>`、具名 `error` / `AnyError`）**：**严禁自动合成 `Eq`、`Ord` 或 `Hash`**（`handle T` 受 [next/05 §1.2](./05_handle_and_runtime_borrow.md) C15 观测置空规则约束，失效后相等与哈希随时间跳变；直接作 `<T: Eq>` / `<T: Hash>` 实参报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）。
+   - **自定义覆写的成组一致性铁律（Group Override Coherence）**：
+     - **相等比较桥接**：在 `impl T` 中编写 `@operator("==") pub fn eq(self, other: T) -> bool` 与显式编写 `impl Eq for T` 语义完全等价（自动登记 `T: Eq` 满足性，`a != b` 恒脱糖为 `!(a == b)`；二者在同一包内互斥，重复声明报 **`E0317_DUPLICATE_NAME`**）；
+     - **规则 1（显式覆写 `Eq` 自动关闭自动 `Hash`）**：若用户为名义类型 `T` 显式编写了 `impl Eq for T`（或 `@operator("==")`），编译器**停止为 `T` 自动合成 `Hash`**；若需 `T: Hash`，必须同时显式编写 `impl Hash for T`（否则传入 `<K: Hash>` 上下文报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）；
+     - **规则 2（显式覆写 `Hash` 或 `Ord` 必须显式配对 `Eq`）**：若用户为名义类型 `T` 显式编写了 `impl Hash for T` 或 `impl Ord for T`，则**必须同时在同一包内显式提供 `impl Eq for T`（或 `@operator("==")`）**；严禁手写 `Hash`/`Ord` 却混用编译器自动合成的全字段 `Eq`，违者静态报 **`E0511_IMPL_TRAIT_METHOD_MISSING`**。
+   - **三大数学契约义务**：自动合成实现在构造上恒满足，用户显式手写时作为契约与 `fuzz.ts` 属性测试检验义务：① `Eq` 等价关系（自反、对称、传递）；② `Ord` 严格全序且 `(x.cmp(y) is Ordering.Equal) ⇔ (x == y)`；③ `Hash` 同余公理 `(x == y) ⇒ (x.hash() == y.hash())`。
 3. **`@operator("...")` 14 项白名单、签名良构与包级唯一性**：
    - 避免将算符拆碎成二十多个单方法 Trait。`@operator` 仅允许附着在 `impl` 块内的 `FnDecl` 上，参数必须属于以下 **14 个合法算符字符串字面量**之一（非法位置、非白名单字符串或签名形态违例统一报 **`E0112_UNKNOWN_ATTRIBUTE`**；对未定义对应算符的类型使用运算符报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**）：
      - **二元算术/位运算**（`"+"`, `"-"`, `"*"`, `"/"`, `"%"`, `"&"`, `"|"`, `"^"`, `"<<"`, `">>"`）：恰好 2 个形参 `(self, rhs: Rhs)` 或 `(own self, rhs: Rhs)`（严禁 `mut self`），返回非 `void` 且无 `! E` 错误通道；

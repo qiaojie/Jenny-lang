@@ -13,7 +13,7 @@
 | `[N]T` | `现行` | `type_ctor` | `Structural(T)` | `N * sizeof(T)` | `core/01 §2` |
 | `T?` | `现行` | `type_ctor` | `Structural(T)` | `空位优化或标签联合` | `core/01 §6`, `core/01 §8` |
 | `(T1, T2, ...)` | `现行` | `type_ctor` | `Structural(T1, T2, ...)` | `栈内联积类型` | `core/01 §7`, `core/01 §8` |
-| `Range<T>`, `RangeInclusive<T>` | `现行` *(标量区间与 `Structural(T)`)* / `vnext` *(泛型 `T: Ord` 随 `S1.5` 升现行)* | `builtin_struct` | `Structural(T)` | `{ start: T, end: T }` | `core/01 §8`, `next/00 §1.5` |
+| `Range<T>`, `RangeInclusive<T>` | `现行` | `builtin_struct` | `Structural(T)` | `{ start: T, end: T }` | `core/01 §8`, `next/00 §1.5` |
 | `heap T` | `现行` | `type_ctor` | `UniqueMove ∧ NeedsDrop` | `1P (8B @ 64-bit)` | `core/01 §6`, `core/02 §2.2` |
 
 ## 2. 原语关联常量总表 (`BUILTIN_CONSTS`)

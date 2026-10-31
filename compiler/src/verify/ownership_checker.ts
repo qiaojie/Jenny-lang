@@ -1853,7 +1853,7 @@ class Checker {
       return;
     }
     if (call.callee.kind === "ident") {
-      const sig = this.model.sigs.get(call.callee.name);
+      const sig = this.callSig(call) ?? this.model.sigs.get(call.callee.name);
       if (sig !== undefined) {
         const saved = this.callReserve;
         this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
@@ -1871,7 +1871,13 @@ class Checker {
   private checkPipe(e: Extract<CoreExpr, { kind: "pipe" }>): void {
     let sig: FnSig | null = null;
     if (e.callee.kind === "ident") {
-      sig = this.model.sigs.get(e.callee.name) ?? null;
+      const fake: Extract<CoreExpr, { kind: "call" }> = {
+        kind: "call",
+        callee: e.callee,
+        args: e.args,
+        span: e.span,
+      };
+      sig = this.callSig(fake) ?? this.model.sigs.get(e.callee.name) ?? null;
     } else if (e.callee.kind === "field") {
       this.checkExpr(e.callee.target);
       const fake: Extract<CoreExpr, { kind: "call" }> = {

@@ -83,6 +83,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   const prelude: Scope = { names: new Map() };
   for (const t of PRELUDE_TYPES) prelude.names.set(t, "type");
   for (const m of PRELUDE_MODULES) prelude.names.set(m, "module");
+  for (const fn of ["__jn_mem_swap", "__jn_mem_replace", "__jn_mem_take"]) prelude.names.set(fn, "value-decl");
   const moduleScope: Scope = { names: new Map() };
   const declareModuleLevel = (name: string, kind: NameKind, span: SourceSpan, isCurrentFile = false): void => {
     if (isCurrentFile && kind === "type" && PRELUDE_BUILTIN_NAMES.has(name) && !span.file.replace(/\\/g, "/").includes("library/builtin/")) {

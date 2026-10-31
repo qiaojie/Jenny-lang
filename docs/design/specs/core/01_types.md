@@ -63,7 +63,7 @@
 6. **浮点**：IEEE 754，不产生故障（除零得 ±∞ 或 NaN）；
 7. **`.as<T>()` 永不产生故障**：整数 → 整数（窄化或跨符号）取低位截断，按二进制补码重新解释；浮点 → 整数向零取整后饱和到目标类型范围，NaN 得 0；整数 → 浮点、`f64` → `f32` 按 IEEE 754 就近取偶，超出范围得 ±∞；
 8. **`.try_as<T>() -> T ! CastError`**：结果不在目标类型范围内（含浮点的 NaN、±∞）时返回 `CastError.OutOfRange`（64 位复合码高 32 位键 `"builtin.CastError"`），不截断、不饱和；
-9. **标量关联常量与方法真值源（2026-10-31 `S1.4c-1` / `P-14`）**：标量关联常量（10 个整数的 `MIN`/`MAX`/`BITS`，`f32`/`f64` 的 `MIN`/`MAX`/`MIN_POSITIVE`/`EPSILON`/`INFINITY`/`NEG_INFINITY`/`NAN`/`BITS`，`char` 的 `MIN`/`MAX`/`REPLACEMENT_CHAR`/`BITS`）与标量方法（含 `f32`/`f64` 的 `is_nan`/`is_infinite`/`is_finite` 等）以 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md) 表 3、表 4 及 `library/builtin/scalars.jni` 为唯一真值源。
+9. **标量关联常量与方法真值源（2026-10-31 `S1.4c-1` & `S1.4c-3` / `P-14` & `P-03`）**：标量关联常量（10 个整数的 `MIN`/`MAX`/`BITS`，`f32`/`f64` 的 `MIN`/`MAX`/`MIN_POSITIVE`/`EPSILON`/`INFINITY`/`NEG_INFINITY`/`NAN`/`BITS`，`char` 的 `MIN`/`MAX`/`REPLACEMENT_CHAR`/`BITS`）与标量方法（含定宽整数 `u16`/`i16`/`u32`/`i32`/`u64`/`i64` 的小端/大端字节序转换 `to_le_bytes`/`to_be_bytes`/`from_le_bytes`/`from_be_bytes`/`swap_bytes`，以及 `f32`/`f64` 的 `is_nan`/`is_infinite`/`is_finite`、IEEE 754 `totalOrder` 全序比较 `total_cmp`、位模式转换 `to_bits`/`from_bits` 与字节序转换 `to_le_bytes`/`to_be_bytes`/`from_le_bytes`/`from_be_bytes`）以 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md) 表 3、表 4 及 `library/builtin/scalars.jni` 为唯一真值源。
 
 ## 2. 序列类型三级（`[N]T` / `[]T` / `Vec<T>`）
 
@@ -102,8 +102,8 @@
 
 ### 3.1 `literal`（16B 全局唯一驻留字面量，`TrivialCopy`）
 
-- 布局：`{ ro_ptr, len: 62bit, tag: 2bit = 0b00 }`，`ro_ptr - 4` 预置 32-bit 非零哈希；
-- `lit1 == lit2` 恒为单条指针比较；`lit.hash()` 恒为单条加载；
+- 布局：`{ ro_ptr, len: 62bit, tag: 2bit = 0b00 }`，`ro_ptr - 4` 预置 32-bit 非零 FNV-1a 哈希 `h32: u32`（对 UTF-8 字节序列按基值 `0x811c9dc5`、质数 `0x01000193` 计算，若算得 `0` 则归一化为 `1`）；
+- `lit1 == lit2` 恒为单条指针比较；公开 `lit.hash() -> u64` 恒为单条 32 位加载指令并无符号零扩展至 64 位（`h32.as<u64>()`，高 32 位为 `0`）；
 - 默认仅编译期 `.rodata` 静态池（只读无锁）；运行期动态池须显式 `literal.enable_dynamic_pool()` 开启；
 - `s.get_literal() -> literal?` 只读探测（不存在返回 `null`，0 分配）；`s.create_literal() -> literal ! StrError` 查找或注册（动态池未开启时报 `StrError.DynamicLiteralPoolDisabled`）；
 - `literal?` 以 `ro_ptr == 0x0` 空位优化，保持 16B。
@@ -122,7 +122,7 @@ MVP 两态位域布局（最高 2 位 `tag` 对齐于 bits 126..127；2026-10-30
 - `SharedValue` 语义（S1-PATCH-12）：赋值 `val b = a` 自动 `retain`（`0b01` 态 `rc++`，`0b00` 态为空操作），`own` 为零计数移动；**绝不隐式 Move 失效**；
 - **计数溢出**（2026-10-28 落地，M-V4-01；[core/00](./00_memory_model.md) A16，取代 2026-10-26 的饱和规则）：递增将越过上限时撤回本次递增，报可恢复级故障 `REFCOUNT_OVERFLOW`（core/04 §7），新的强持有位置不产生；计数原子增减，并发递增在撤回前可能暂时多出，但只会多、不会少，不导致提前释放；计数永不停止、永不回绕（上限与余量属实现）；
 - **跨线程前提**（2026-10-25，Send / Sync 补全提案；2026-10-26 全量推演 C-11 补 `hash_cache`）：`0b01` 态 `rc` 的增减是原子操作；`hash_cache` 的读写是 relaxed 原子操作——值幂等，relaxed 已足够，多个线程首次同时调用 `hash()` 时的同值写入由此成为有定义行为。`String` 因此 `Send ∧ Sync`（next/02 §5.1 判定表第 1 行）；MVP 单线程下语义不变，原子指令的成本归 L2 实测。
-- `==` 与 `hash` 求值序（S1-PATCH-9）：`==` 先比 `len`，两侧均为 `0b00` 态时指针判等短路，其余按字节内容比较；`hash()` 对 `0b00` 读预置哈希，`0b01` 用 `hash_cache`（幂等写）；
+- **`==` 与 `hash` 求值序及跨形态 `h32.as<u64>()` 零扩展恒等（S1-PATCH-9；2026-10-31 `S1.4c-3` / `P-03` 补齐）**：`==` 先比 `len`，两侧均为 `0b00` 态时指针判等短路，其余按 UTF-8 字节内容比较；`literal`、`str`、`String` 的 `.hash(self) -> u64` 统一基于 UTF-8 字节序列的非零 32 位 FNV-1a 指纹 `h32: u32`（算得 `0` 归约为 `1`）：`0b00` 态直接读 `[ptr - 4]` 预置 `h32`，`0b01` 态以 relaxed 原子读写 `[ptr - 4]` 的 `hash_cache: u32`（`0` 表示尚未计算，算得非零 `h32` 后缓存），`str` 切片直接扫描 `[ptr .. ptr + len]` 计算 `h32`，三者公开返回值统一为 **`h32.as<u64>()`**（32 位无符号零扩展至 64 位），从而 100% 保证相同文本的 `literal`、`str` 与 `String` 产出完全相等的 `u64` 哈希值；
 - 默认借用传参 `s: String` 按 16B 双寄存器传值（零计数借用：调用方实参在调用期冻结并保活底层块）；`own`/返回同样按 16B 传值。2026-10-30 M-S1 前为“传只读指针，保证 SSO 态栈内地址在调用期有效”；本次只改物理传参约定，视图来源与逃逸规则（core/03 §3.3、§3.4）不变；
 - 字符串 `+` / `str.format` 等操作产生堆分配，属**推导型实现事实**（effect 体系见 04 卷），不进签名；
 - `sub_string` 为独立拥有型子串：`len == 0` 返回静态空串，取全串时 `retain` 返回原串，其余分配新的 `0b01` 块并拷贝（零拷贝切片由 `str` 视图 `slice` 承载；共享子串 `0b11` 随 M-S1 删除，不再回归）；

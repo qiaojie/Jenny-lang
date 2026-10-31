@@ -9,4 +9,5 @@ pub import std.net
 pub import std.env
 pub import std.process
 pub import std.math
+pub import std.mem
 ```

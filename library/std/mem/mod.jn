@@ -1,0 +1,15 @@
+module std.mem
+
+pub fn swap<T>(mut a: T, mut b: T) {
+  __jn_mem_swap(mut a, mut b)
+}
+
+pub fn replace<T>(mut dest: T, own src: T) -> T {
+  return __jn_mem_replace(mut dest, own src)
+}
+
+pub fn take<T>(mut dest: T?) -> T?
+  ensures dest == null
+{
+  return __jn_mem_take(mut dest)
+}

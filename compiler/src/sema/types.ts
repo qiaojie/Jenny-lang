@@ -385,12 +385,108 @@ export interface InferEnv {
 const i64 = (): CoreType => name("i64");
 const strTy = (): CoreType => name("str");
 
+function memIntrinsicKind(model: DesugarResult, c: CoreExpr): "swap" | "replace" | "take" | null {
+  if (c.kind === "opaque" && c.path !== null) {
+    const joined = c.path.join(".");
+    if (joined === "mem.swap" || joined === "std.mem.swap") return "swap";
+    if (joined === "mem.replace" || joined === "std.mem.replace") return "replace";
+    if (joined === "mem.take" || joined === "std.mem.take") return "take";
+  }
+  if (c.kind === "ident") {
+    if (c.name === "__jn_mem_swap") return "swap";
+    if (c.name === "__jn_mem_replace") return "replace";
+    if (c.name === "__jn_mem_take") return "take";
+    if (c.name === "swap" || c.name === "replace" || c.name === "take") {
+      const userSig = model.sigs.get(c.name);
+      if (userSig === undefined || userSig.typeParams.length === 1) {
+        return c.name;
+      }
+    }
+  }
+  return null;
+}
+
+function memIntrinsicSig(
+  model: DesugarResult,
+  e: Extract<CoreExpr, { kind: "call" }>,
+  env: InferEnv,
+): FnSig | null {
+  const kind = memIntrinsicKind(model, e.callee);
+  if (kind === null) return null;
+  const t0: CoreType =
+    e.args[0] !== undefined
+      ? (inferType(model, e.args[0].expr, env) ?? { kind: "unknown" })
+      : { kind: "unknown" };
+  if (kind === "swap") {
+    return {
+      typeParams: [],
+      params: [
+        { name: "a", isSelf: false, mode: "mut", ty: t0 },
+        { name: "b", isSelf: false, mode: "mut", ty: t0 },
+      ],
+      ret: null,
+    };
+  }
+  if (kind === "replace") {
+    return {
+      typeParams: [],
+      params: [
+        { name: "dest", isSelf: false, mode: "mut", ty: t0 },
+        { name: "src", isSelf: false, mode: "own", ty: t0 },
+      ],
+      ret: t0,
+    };
+  }
+  return {
+    typeParams: [],
+    params: [{ name: "dest", isSelf: false, mode: "mut", ty: t0 }],
+    ret: t0,
+  };
+}
+
+function traitMethodFallbackSig(rt: CoreType, methodName: string): BuiltinSig | null {
+  const selfTy = autoDeref(rt);
+  if (methodName === "eq") {
+    const sig: FnSig = {
+      typeParams: [],
+      params: [
+        { name: "self", isSelf: true, mode: null, ty: selfTy },
+        { name: "other", isSelf: false, mode: null, ty: selfTy },
+      ],
+      ret: name("bool"),
+    };
+    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "next/01 §1.2" };
+  }
+  if (methodName === "cmp") {
+    const sig: FnSig = {
+      typeParams: [],
+      params: [
+        { name: "self", isSelf: true, mode: null, ty: selfTy },
+        { name: "other", isSelf: false, mode: null, ty: selfTy },
+      ],
+      ret: name("Ordering"),
+    };
+    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "next/01 §1.2" };
+  }
+  if (methodName === "hash") {
+    const sig: FnSig = {
+      typeParams: [],
+      params: [{ name: "self", isSelf: true, mode: null, ty: selfTy }],
+      ret: name("u64"),
+    };
+    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "next/01 §1.2" };
+  }
+  return null;
+}
+
 /** 被调签名：用户签名优先，内建方法 / 关联函数查表，返回签名与实参代换环境 */
 function callSig(
   model: DesugarResult,
   e: Extract<CoreExpr, { kind: "call" }>,
   env: InferEnv,
 ): { sig: FnSig; substEnv: ReadonlyMap<string, CoreType> } | null {
+  const memSig = memIntrinsicSig(model, e, env);
+  if (memSig !== null) return { sig: memSig, substEnv: new Map() };
   const c = e.callee;
   if (c.kind === "ident") {
     const sig = model.sigs.get(c.name);
@@ -417,19 +513,22 @@ function callSig(
       if (bi !== undefined) return { sig: bi.sig, substEnv: argMap(bi.sig.typeParams, [rt.inner]) };
     }
     const key = receiverKey(rt);
-    if (key === null) return null;
-    const user = model.sigs.get(`${key}.${c.name}`);
-    if (user !== undefined) {
-      const st = model.structs.get(key);
-      const env2 = st !== undefined && st.typeParams.length > 0 && rt.kind === "name" ? argMap(st.typeParams, rt.args) : new Map<string, CoreType>();
-      return { sig: user, substEnv: env2 };
+    if (key !== null) {
+      const user = model.sigs.get(`${key}.${c.name}`);
+      if (user !== undefined) {
+        const st = model.structs.get(key);
+        const env2 = st !== undefined && st.typeParams.length > 0 && rt.kind === "name" ? argMap(st.typeParams, rt.args) : new Map<string, CoreType>();
+        return { sig: user, substEnv: env2 };
+      }
+      const bi = lookupBuiltinMethod(model, key, c.name);
+      if (bi !== undefined) {
+        const base = autoDeref(rt);
+        const args = base.kind === "name" ? base.args : base.kind === "slice" || base.kind === "array" ? [base.elem] : [];
+        return { sig: bi.sig, substEnv: argMap(bi.sig.typeParams, args) };
+      }
     }
-    const bi = lookupBuiltinMethod(model, key, c.name);
-    if (bi !== undefined) {
-      const base = autoDeref(rt);
-      const args = base.kind === "name" ? base.args : base.kind === "slice" || base.kind === "array" ? [base.elem] : [];
-      return { sig: bi.sig, substEnv: argMap(bi.sig.typeParams, args) };
-    }
+    const tf = traitMethodFallbackSig(rt, c.name);
+    if (tf !== null) return { sig: tf.sig, substEnv: new Map() };
     return null;
   }
   if (c.kind === "opaque" && c.path !== null) {
@@ -499,6 +598,14 @@ export function builtinSig(
   e: Extract<CoreExpr, { kind: "call" }>,
   env: InferEnv,
 ): { sig: FnSig; builtin: BuiltinSig | null; substEnv: ReadonlyMap<string, CoreType> } | null {
+  const memSig = memIntrinsicSig(model, e, env);
+  if (memSig !== null) {
+    return {
+      sig: memSig,
+      builtin: { sig: memSig, err: null, retView: null, typeParamBounds: {}, doc: "surface/03 §6.1" },
+      substEnv: new Map(),
+    };
+  }
   const c = e.callee;
   if (c.kind === "field") {
     const rt = inferType(model, c.target, env);
@@ -508,19 +615,22 @@ export function builtinSig(
       if (bi !== undefined) return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, [rt.inner]) };
     }
     const key = receiverKey(rt);
-    if (key === null) return null;
-    const user = model.sigs.get(`${key}.${c.name}`);
-    if (user !== undefined) {
-      const st = model.structs.get(key);
-      const env2 = st !== undefined && st.typeParams.length > 0 && rt.kind === "name" ? argMap(st.typeParams, rt.args) : new Map<string, CoreType>();
-      return { sig: user, builtin: null, substEnv: env2 };
+    if (key !== null) {
+      const user = model.sigs.get(`${key}.${c.name}`);
+      if (user !== undefined) {
+        const st = model.structs.get(key);
+        const env2 = st !== undefined && st.typeParams.length > 0 && rt.kind === "name" ? argMap(st.typeParams, rt.args) : new Map<string, CoreType>();
+        return { sig: user, builtin: null, substEnv: env2 };
+      }
+      const bi = lookupBuiltinMethod(model, key, c.name);
+      if (bi !== undefined) {
+        const base = autoDeref(rt);
+        const args = base.kind === "name" ? base.args : base.kind === "slice" || base.kind === "array" ? [base.elem] : [];
+        return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, args) };
+      }
     }
-    const bi = lookupBuiltinMethod(model, key, c.name);
-    if (bi !== undefined) {
-      const base = autoDeref(rt);
-      const args = base.kind === "name" ? base.args : base.kind === "slice" || base.kind === "array" ? [base.elem] : [];
-      return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, args) };
-    }
+    const tf = traitMethodFallbackSig(rt, c.name);
+    if (tf !== null) return { sig: tf.sig, builtin: tf, substEnv: new Map() };
     return null;
   }
   if (c.kind === "opaque" && c.path !== null) {

@@ -267,6 +267,7 @@ export interface TypeLayoutMeta {
   readonly size?: bigint;
   readonly align?: bigint;
   readonly id?: bigint;
+  readonly variants?: readonly string[];
 }
 
 /** 类型描述：codegen 为每个用户类型登记（字段按声明顺序；hook 为用户 drop 钩子） */
@@ -328,6 +329,9 @@ export class Runtime {
   private readonly temps: Cell[] = [];
   private readonly types = new Map<string, TypeDesc>();
   private readonly typeMeta = new Map<string, { size: bigint; align: bigint; id: bigint }>();
+  private readonly enumVariants = new Map<string, readonly string[]>([
+    ["Ordering", ["Less", "Equal", "Greater"]],
+  ]);
   private readonly operators = new Map<string, Map<string, OperatorDef>>();
   readonly events: DropEvent[] = [];
   private steps = 0;
@@ -360,6 +364,9 @@ export class Runtime {
   defineEnum(name: string, meta?: TypeLayoutMeta): void {
     if (meta?.size !== undefined && meta.align !== undefined && meta.id !== undefined) {
       this.typeMeta.set(name, { size: meta.size, align: meta.align, id: meta.id });
+    }
+    if (meta?.variants !== undefined) {
+      this.enumVariants.set(name, meta.variants);
     }
   }
 
@@ -548,6 +555,65 @@ export class Runtime {
     const old = r.f[last];
     r.f[last] = v;
     this.dropValue(old, site);
+  }
+
+  private resolveTargetLoc(v: Value, site: string): Loc {
+    if (!isLoc(v)) throw new TypeConfusion(`jrt：期望可变位置，得到 ${describe(v)} @${site}`);
+    let cur = v;
+    while (cur.path.length === 0 && isLoc(cur.cell.value)) {
+      this.checkLoc(cur, site);
+      cur = cur.cell.value;
+    }
+    return cur;
+  }
+
+  /** std.mem 白盒位置替换写：不析构旧值，直接交回旧值（surface/03 §6.1 单次析构保证） */
+  private swapWriteLoc(l0: Value, v: Value, site: string): Value {
+    const l = this.resolveTargetLoc(l0, site);
+    this.checkLoc(l, site);
+    if (l.path.length === 0) {
+      const old = l.cell.value;
+      const next =
+        isInt(old) && old.w !== null && isInt(v) && v.w === null
+          ? this.int(this.fit(v.v, old.w, site), old.w)
+          : v;
+      l.cell.value = next;
+      return old;
+    }
+    let host: Value = l.cell.value;
+    for (const f of l.path.slice(0, -1)) host = this.field(host, f, site);
+    const last = l.path[l.path.length - 1] ?? "";
+    const r = this.recOf(this.deref(host, site), site);
+    if (r.mv.has(last)) throw new Violation("READ_MOVED", `字段 ${r.t}.${last} 已移出`, site);
+    const old = r.f[last];
+    const next =
+      isInt(old) && old.w !== null && isInt(v) && v.w === null
+        ? this.int(this.fit(v.v, old.w, site), old.w)
+        : v;
+    r.f[last] = next;
+    return old;
+  }
+
+  /** std.mem.swap<T>(mut a: T, mut b: T) -> void（surface/03 §6.1） */
+  memSwap(a0: Value, b0: Value, site: string): Value {
+    const la = this.resolveTargetLoc(a0, site);
+    const lb = this.resolveTargetLoc(b0, site);
+    const valA = this.lread(la, site);
+    const valB = this.lread(lb, site);
+    this.swapWriteLoc(la, valB, site);
+    this.swapWriteLoc(lb, valA, site);
+    return undefined;
+  }
+
+  /** std.mem.replace<T>(mut dest: T, own src: T) -> T（surface/03 §6.1） */
+  memReplace(dest0: Value, src0: Value, site: string): Value {
+    const newVal = isLoc(src0) ? this.take(src0, site) : src0;
+    return this.swapWriteLoc(dest0, newVal, site);
+  }
+
+  /** std.mem.take<T>(mut dest: T?) -> T?（surface/03 §6.1） */
+  memTake(dest0: Value, site: string): Value {
+    return this.memReplace(dest0, null, site);
   }
 
   // ---- 记录、枚举、堆块 -------------------------------------------------------
@@ -1496,6 +1562,13 @@ export class Runtime {
       if (op === "|") return a || b;
       if (op === "^") return a !== b;
     }
+    if (op === "<" || op === "<=" || op === ">" || op === ">=") {
+      const ord = this.valCmp(a0, b0, site);
+      if (op === "<") return ord === "Less";
+      if (op === "<=") return ord === "Less" || ord === "Equal";
+      if (op === ">") return ord === "Greater";
+      return ord === "Greater" || ord === "Equal";
+    }
     throw new TypeConfusion(`jrt：不支持的运算 ${describe(a)} ${op} ${describe(b)} @${site}`);
   }
 
@@ -1533,6 +1606,17 @@ export class Runtime {
     if (typeof a !== "object" || typeof b !== "object") return a === b;
     if (isChar(a) && isChar(b)) return a.c === b.c;
     if (isText(a) && isText(b)) return this.text(a, site) === this.text(b, site);
+    if (isView(a) && isView(b) && a.sb === null && b.sb === null) {
+      const ca = this.viewCells(a, site);
+      const cb = this.viewCells(b, site);
+      if (ca.length !== cb.length) return false;
+      for (let i = 0; i < ca.length; i++) {
+        const va = this.lread({ k: "loc", cell: ca[i]!, gen: ca[i]!.gen, path: [] }, site);
+        const vb = this.lread({ k: "loc", cell: cb[i]!, gen: cb[i]!.gen, path: [] }, site);
+        if (!this.eq(va, vb, site)) return false;
+      }
+      return true;
+    }
     if ((a.k === "enum" && b.k === "enum") || (a.k === "rec" && b.k === "rec")) {
       if (a.t !== b.t) return false;
       if (a.t !== "[]") {
@@ -1553,10 +1637,141 @@ export class Runtime {
         return a.v === b.v && a.p.length === b.p.length && a.p.every((x, i) => this.eq(x, b.p[i], site));
       }
       if (a.k === "rec" && b.k === "rec") {
-        return Object.keys(a.f).every((n) => this.eq(a.f[n], b.f[n], site));
+        const order = this.types.get(a.t)?.fields ?? Object.keys(a.f);
+        return order.every((n) => this.eq(a.f[n], b.f[n], site));
       }
     }
     return a === b;
+  }
+
+  /** Ord 全序比较（next/01 §1.2）：支持标量、字符串、切片、定长数组、元组、Ordering 与用户 impl Ord */
+  valCmp(a0: Value, b0: Value, site: string): "Less" | "Equal" | "Greater" {
+    const a = this.deref(this.val(a0, site), site);
+    const b = this.deref(this.val(b0, site), site);
+    if (a === null && b === null) return "Equal";
+    if (a === null) return "Less";
+    if (b === null) return "Greater";
+    if (isInt(a) && isInt(b)) return a.v < b.v ? "Less" : a.v > b.v ? "Greater" : "Equal";
+    if (typeof a === "boolean" && typeof b === "boolean") return a === b ? "Equal" : !a ? "Less" : "Greater";
+    if (isChar(a) && isChar(b)) {
+      const ca = a.c.codePointAt(0) ?? 0;
+      const cb = b.c.codePointAt(0) ?? 0;
+      return ca < cb ? "Less" : ca > cb ? "Greater" : "Equal";
+    }
+    if (isText(a) && isText(b)) {
+      const ba = new TextEncoder().encode(this.text(a, site));
+      const bb = new TextEncoder().encode(this.text(b, site));
+      const len = Math.min(ba.length, bb.length);
+      for (let i = 0; i < len; i++) {
+        if (ba[i]! < bb[i]!) return "Less";
+        if (ba[i]! > bb[i]!) return "Greater";
+      }
+      return ba.length < bb.length ? "Less" : ba.length > bb.length ? "Greater" : "Equal";
+    }
+    if (isView(a) && isView(b) && a.sb === null && b.sb === null) {
+      const ca = this.viewCells(a, site);
+      const cb = this.viewCells(b, site);
+      const len = Math.min(ca.length, cb.length);
+      for (let i = 0; i < len; i++) {
+        const va = this.lread({ k: "loc", cell: ca[i]!, gen: ca[i]!.gen, path: [] }, site);
+        const vb = this.lread({ k: "loc", cell: cb[i]!, gen: cb[i]!.gen, path: [] }, site);
+        const c = this.valCmp(va, vb, site);
+        if (c !== "Equal") return c;
+      }
+      return ca.length < cb.length ? "Less" : ca.length > cb.length ? "Greater" : "Equal";
+    }
+    if (a !== null && b !== null && typeof a === "object" && typeof b === "object" && "k" in a && "k" in b) {
+      if ((a.k === "rec" && b.k === "rec") || (a.k === "enum" && b.k === "enum")) {
+        if (a.t !== "[]") {
+          const mCmp = this.methods.get(a.t)?.get("cmp");
+          if (mCmp !== undefined) {
+            const selfArg = isLoc(a0) ? a0 : this.tmpBorrow(a, site);
+            const rhsArg = isLoc(b0) ? b0 : this.tmpBorrow(b, site);
+            const ord = this.call(selfArg, "cmp", [rhsArg], site);
+            if (ord !== null && typeof ord === "object" && "k" in ord && ord.k === "enum" && ord.t === "Ordering") {
+              return ord.v as "Less" | "Equal" | "Greater";
+            }
+          }
+        }
+        if (a.k === "rec" && b.k === "rec" && a.t === "[]") {
+          const ka = Object.keys(a.f);
+          const kb = Object.keys(b.f);
+          const len = Math.min(ka.length, kb.length);
+          for (let i = 0; i < len; i++) {
+            const c = this.valCmp(a.f[String(i)], b.f[String(i)], site);
+            if (c !== "Equal") return c;
+          }
+          return ka.length < kb.length ? "Less" : ka.length > kb.length ? "Greater" : "Equal";
+        }
+        if (a.k === "enum" && b.k === "enum" && a.t === "Ordering") {
+          const variants = this.enumVariants.get(a.t) ?? ["Less", "Equal", "Greater"];
+          const ia = variants.indexOf(a.v);
+          const ib = variants.indexOf(b.v);
+          return ia < ib ? "Less" : ia > ib ? "Greater" : "Equal";
+        }
+      }
+    }
+    throw new TypeConfusion(`jrt：不支持的全序比较 ${describe(a)} cmp ${describe(b)} @${site}`);
+  }
+
+  /** Hash 哈希计算（next/01 §1.2；core/01 §3.1/§3.2）：支持标量、字符串非零 FNV-1a、数组/切片/元组、合成 struct/enum 与用户 impl Hash */
+  valHash(v0: Value, site: string): bigint {
+    const v = this.deref(this.val(v0, site), site);
+    if (v === null || v === undefined) return FNV64_BASIS;
+    if (isInt(v)) return mixHash(FNV64_BASIS, v.v);
+    if (typeof v === "boolean") return mixHash(FNV64_BASIS, v ? 1n : 0n);
+    if (isChar(v)) return mixHash(FNV64_BASIS, BigInt(v.c.codePointAt(0) ?? 0));
+    if (isText(v)) return fnv1a32NonZero(this.text(v, site));
+    if (isView(v) && v.sb === null) {
+      const cs = this.viewCells(v, site);
+      let h = mixHash(FNV64_BASIS, BigInt(cs.length));
+      for (const c of cs) {
+        const elem = this.lread({ k: "loc", cell: c, gen: c.gen, path: [] }, site);
+        h = mixHash(h, this.valHash(elem, site));
+      }
+      return h;
+    }
+    if (typeof v === "object" && "k" in v) {
+      if (v.k === "rec") {
+        if (v.t === "[]") {
+          const keys = Object.keys(v.f);
+          let h = mixHash(FNV64_BASIS, BigInt(keys.length));
+          for (let i = 0; i < keys.length; i++) {
+            h = mixHash(h, this.valHash(v.f[String(i)], site));
+          }
+          return h;
+        }
+        const mHash = this.methods.get(v.t)?.get("hash");
+        if (mHash !== undefined) {
+          const selfArg = isLoc(v0) ? v0 : this.tmpBorrow(v, site);
+          const res = this.call(selfArg, "hash", [], site);
+          return isInt(res) ? BigInt.asUintN(64, res.v) : 0n;
+        }
+        const order = this.types.get(v.t)?.fields ?? Object.keys(v.f);
+        let h = FNV64_BASIS;
+        for (const f of order) {
+          h = mixHash(h, this.valHash(v.f[f], site));
+        }
+        return h;
+      }
+      if (v.k === "enum") {
+        const mHash = this.methods.get(v.t)?.get("hash");
+        if (mHash !== undefined) {
+          const selfArg = isLoc(v0) ? v0 : this.tmpBorrow(v, site);
+          const res = this.call(selfArg, "hash", [], site);
+          return isInt(res) ? BigInt.asUintN(64, res.v) : 0n;
+        }
+        const variants = this.enumVariants.get(v.t);
+        const tag = variants !== undefined ? variants.indexOf(v.v) : -1;
+        const tagVal = tag >= 0 ? BigInt(tag) : fnv1a32(v.v);
+        let h = mixHash(FNV64_BASIS, tagVal);
+        for (const p of v.p) {
+          h = mixHash(h, this.valHash(p, site));
+        }
+        return h;
+      }
+    }
+    throw new TypeConfusion(`jrt：不支持哈希计算的值 ${describe(v)} @${site}`);
   }
 
   // =========================================================================
@@ -1829,6 +2044,20 @@ export class Runtime {
     }
   }
 
+  private extractBytesArray(arg: Value, site: string): Uint8Array {
+    const d = this.deref(this.val(arg, site), site);
+    if (d !== null && typeof d === "object" && "k" in d && d.k === "rec" && d.t === "[]") {
+      const n = Object.keys(d.f).length;
+      const out = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const b = this.val(d.f[String(i)], site);
+        out[i] = isInt(b) ? Number(BigInt.asUintN(8, b.v)) : 0;
+      }
+      return out;
+    }
+    throw new TypeConfusion(`jrt：期望字节数组 [N]u8，得到 ${describe(d)} @${site}`);
+  }
+
   /** 类型名.函数(...)：用户关联函数优先，其次内建（Vec.new / String.from_str 等） */
   callStatic(t: string, name: string, args: readonly Value[], site: string): Value {
     const user = this.methods.get(t)?.get(name);
@@ -1850,11 +2079,45 @@ export class Runtime {
       this.dynamicLiteralPool = true;
       return undefined;
     }
+    if (isIntTy(t) && (name === "from_le_bytes" || name === "from_be_bytes")) {
+      const bytes = this.extractBytesArray(args[0], site);
+      let u = 0n;
+      if (name === "from_le_bytes") {
+        for (let i = bytes.length - 1; i >= 0; i--) {
+          u = (u << 8n) | BigInt(bytes[i]!);
+        }
+      } else {
+        for (let i = 0; i < bytes.length; i++) {
+          u = (u << 8n) | BigInt(bytes[i]!);
+        }
+      }
+      return this.int(wrap(u, t), t);
+    }
+    if (t === "f32" || t === "f64") {
+      if (name === "from_bits") {
+        const bv = this.val(args[0], site);
+        const u = isInt(bv) ? bv.v : 0n;
+        const buf = new ArrayBuffer(8);
+        const dv = new DataView(buf);
+        if (t === "f32") {
+          dv.setUint32(0, Number(BigInt.asUintN(32, u)), true);
+          return dv.getFloat32(0, true);
+        }
+        dv.setBigUint64(0, BigInt.asUintN(64, u), true);
+        return dv.getFloat64(0, true);
+      }
+      if (name === "from_le_bytes" || name === "from_be_bytes") {
+        const bytes = this.extractBytesArray(args[0], site);
+        const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const le = name === "from_le_bytes";
+        return t === "f32" ? dv.getFloat32(0, le) : dv.getFloat64(0, le);
+      }
+    }
     throw new TypeConfusion(`jrt：未定义的关联函数 ${t}.${name} @${site}`);
   }
 
   /** 方法调用：recv 为位置或值；接收者三态由被调方法声明决定（core/02 §2.5） */
-  call(recv: Value, name: string, args: readonly Value[], site: string): Value {
+  call(recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string): Value {
     const v0 = this.val(recv, site);
     const base = this.deref(v0, site);
     const tn = base !== null && typeof base === "object" && "k" in base && (base.k === "rec" || base.k === "enum") ? base.t : null;
@@ -1870,7 +2133,7 @@ export class Runtime {
       if (m.self === "mut") return m.fn(isLoc(place) ? place : this.tmp(place, site), ...args);
       return m.fn(place, ...args);
     }
-    return this.builtin(recv, base, name, args, site);
+    return this.builtin(recv, base, name, args, site, scalarHint);
   }
 
   /** own self 作用于 heap T：pointee 移出，堆壳释放（消费式解壳，core/02 §2.5 第 3 条） */
@@ -1888,17 +2151,23 @@ export class Runtime {
   private ltVal(a0: Value, b0: Value, site: string): boolean {
     const a = this.val(a0, site);
     const b = this.val(b0, site);
-    if (isInt(a) && isInt(b)) return a.v < b.v;
-    if (isChar(a) && isChar(b)) return a.c < b.c;
-    if (typeof a === "boolean" && typeof b === "boolean") return (!a && b);
-    if (isText(a) && isText(b)) return this.text(a, site) < this.text(b, site);
     if (typeof a === "number" && typeof b === "number") return a < b;
-    return false;
+    return this.valCmp(a0, b0, site) === "Less";
   }
 
   /** 内建方法：只实现 surface/03 与 core/01 写明的部分（R0 §6、G1） */
-  private builtin(recv: Value, base: Value, name: string, args: readonly Value[], site: string): Value {
+  private builtin(recv: Value, base: Value, name: string, args: readonly Value[], site: string, scalarHint?: string): Value {
     const a0 = args[0];
+    // Eq.eq / Ord.cmp / Hash.hash 内建与合成方法分派（next/01 §1.2）
+    if (name === "eq" && args.length === 1) {
+      return this.eq(recv, a0, site);
+    }
+    if (name === "cmp" && args.length === 1) {
+      return this.enumv("Ordering", this.valCmp(recv, a0, site), []);
+    }
+    if (name === "hash" && args.length === 0) {
+      return this.int(this.valHash(recv, site), "u64");
+    }
     // dyn / heap dyn 的 .dyn_type_id(self) -> u64（next/01 §2.3）
     if (name === "dyn_type_id" && args.length === 0) {
       const tn = this.valueTypeName(base, site);
@@ -2121,6 +2390,7 @@ export class Runtime {
       }
     }
     if (typeof base === "number") {
+      const isF32 = scalarHint === "f32";
       switch (name) {
         case "is_nan": return Number.isNaN(base);
         case "is_infinite": return !Number.isFinite(base) && !Number.isNaN(base);
@@ -2144,6 +2414,38 @@ export class Runtime {
           const hi = Number(this.val(args[1], site));
           if (lo > hi) throw new Fault("CONTRACT_VIOLATION", "clamp min > max", site);
           return Math.min(Math.max(base, lo), hi);
+        }
+        case "to_bits": {
+          const buf = new ArrayBuffer(8);
+          const dv = new DataView(buf);
+          if (isF32) {
+            dv.setFloat32(0, Math.fround(base), true);
+            return this.int(BigInt(dv.getUint32(0, true)), "u32");
+          }
+          dv.setFloat64(0, base, true);
+          return this.int(dv.getBigUint64(0, true), "u64");
+        }
+        case "to_le_bytes":
+        case "to_be_bytes": {
+          const le = name === "to_le_bytes";
+          const byteLen = isF32 ? 4 : 8;
+          const buf = new ArrayBuffer(byteLen);
+          const dv = new DataView(buf);
+          if (isF32) dv.setFloat32(0, Math.fround(base), le);
+          else dv.setFloat64(0, base, le);
+          const u8 = new Uint8Array(buf);
+          return this.arr(Array.from(u8, (b) => this.int(BigInt(b), "u8")));
+        }
+        case "total_cmp": {
+          const b = Number(this.val(a0, site));
+          if (isF32) {
+            const ka = floatTotalKey32(base);
+            const kb = floatTotalKey32(b);
+            return this.enumv("Ordering", ka < kb ? "Less" : ka > kb ? "Greater" : "Equal", []);
+          }
+          const ka = floatTotalKey64(base);
+          const kb = floatTotalKey64(b);
+          return this.enumv("Ordering", ka < kb ? "Less" : ka > kb ? "Greater" : "Equal", []);
         }
       }
     }
@@ -2283,6 +2585,34 @@ export class Runtime {
           while (p < u) p <<= 1n;
           if (p > max) throw new Fault("INTEGER_OVERFLOW", "next_power_of_two 溢出", site);
           return this.int(p, w);
+        }
+        case "to_le_bytes": {
+          const byteLen = Number(bits) / 8;
+          const u = BigInt.asUintN(Number(bits), base.v);
+          const items: Value[] = [];
+          for (let i = 0; i < byteLen; i++) {
+            items.push(this.int((u >> BigInt(i * 8)) & 0xffn, "u8"));
+          }
+          return this.arr(items);
+        }
+        case "to_be_bytes": {
+          const byteLen = Number(bits) / 8;
+          const u = BigInt.asUintN(Number(bits), base.v);
+          const items: Value[] = [];
+          for (let i = byteLen - 1; i >= 0; i--) {
+            items.push(this.int((u >> BigInt(i * 8)) & 0xffn, "u8"));
+          }
+          return this.arr(items);
+        }
+        case "swap_bytes": {
+          const byteLen = Number(bits) / 8;
+          const u = BigInt.asUintN(Number(bits), base.v);
+          let swapped = 0n;
+          for (let i = 0; i < byteLen; i++) {
+            const b = (u >> BigInt(i * 8)) & 0xffn;
+            swapped = (swapped << 8n) | b;
+          }
+          return this.int(wrap(swapped, w), w);
         }
       }
     }
@@ -2667,6 +2997,36 @@ function fnv1a32(s: string): bigint {
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return BigInt(h);
+}
+
+function fnv1a32NonZero(s: string): bigint {
+  const h = fnv1a32(s);
+  return h === 0n ? 1n : h;
+}
+
+const FNV64_BASIS = 0xcbf29ce484222325n;
+const FNV64_PRIME = 0x100000001b3n;
+
+function mixHash(seed: bigint, val: bigint): bigint {
+  return BigInt.asUintN(64, (seed ^ BigInt.asUintN(64, val)) * FNV64_PRIME);
+}
+
+function floatTotalKey32(x: number): number {
+  const buf = new ArrayBuffer(4);
+  const dv = new DataView(buf);
+  dv.setFloat32(0, Math.fround(x), true);
+  let bits = dv.getInt32(0, true);
+  if (bits < 0) bits ^= 0x7fffffff;
+  return bits;
+}
+
+function floatTotalKey64(x: number): bigint {
+  const buf = new ArrayBuffer(8);
+  const dv = new DataView(buf);
+  dv.setFloat64(0, x, true);
+  let bits = dv.getBigInt64(0, true);
+  if (bits < 0n) bits ^= 0x7fffffffffffffffn;
+  return bits;
 }
 
 const BUILTIN_ERR_NAMES = new Set(["BoundsError", "CastError", "StrError"]);
