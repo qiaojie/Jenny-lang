@@ -32,6 +32,7 @@ import type {
   TypeExpr,
 } from "../../frontend/surface_ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
+import { evalLayout, evalTypeId, type TypeQueryContext } from "../../sema/type_id.ts";
 
 export interface GenInput {
   readonly file: string;
@@ -86,6 +87,7 @@ interface FnCtx {
   readonly d0: string;
   readonly ensures: readonly Expr[];
   readonly olds: Map<Expr, string>;
+  readonly typeParams: readonly string[];
 }
 
 const SCALARS = new Set([
@@ -132,6 +134,8 @@ export class JsGen {
 
   private readonly structs = new Map<string, StructDecl>();
   private readonly enums = new Map<string, EnumDecl | ErrorDecl>();
+  private readonly onlyEnums = new Map<string, EnumDecl>();
+  private readonly onlyErrors = new Map<string, ErrorDecl>();
   private readonly variants = new Map<string, VariantInfo>();
   private readonly traits = new Map<string, TraitDecl>();
   private readonly fns = new Map<string, FnInfo>();
@@ -152,7 +156,8 @@ export class JsGen {
     this.emit(`"use strict";`, 0);
     this.emit(`return function install(rt, J) {`, 0);
     for (const s of this.structs.values()) this.emitType(s);
-    for (const d of this.enums.values()) if (d.kind === "ErrorDecl") this.emitError(d);
+    for (const d of this.onlyEnums.values()) this.emitEnum(d);
+    for (const d of this.onlyErrors.values()) this.emitError(d);
     for (const inp of inputs) {
       this.file = inp.file;
       for (const it of inp.ast.items) {
@@ -211,6 +216,8 @@ export class JsGen {
         case "EnumDecl":
         case "ErrorDecl":
           this.enums.set(it.name, it);
+          if (it.kind === "EnumDecl") this.onlyEnums.set(it.name, it);
+          else this.onlyErrors.set(it.name, it);
           for (const v of it.variants) {
             this.variants.set(`${it.name}.${v.name}`, {
               owner: it.name,
@@ -332,11 +339,40 @@ export class JsGen {
     return v;
   }
 
+  private queryCtx(): TypeQueryContext {
+    return {
+      structs: this.structs,
+      enums: this.onlyEnums,
+      errors: this.onlyErrors,
+    };
+  }
+
   private emitType(s: StructDecl): void {
     const fields = s.members.filter((m): m is FieldDecl => m.kind === "FieldDecl").map((f) => f.name);
     const hook = this.methods.get(s.name)?.get("drop");
     const h = hook !== undefined ? `(self) => ${hook.js}(self)` : "null";
-    this.emit(`rt.defineType(${JSON.stringify(s.name)}, { fields: ${JSON.stringify(fields)}, hook: ${h} });`);
+    let meta = "";
+    if (s.typeParams.length === 0 && s.name !== "Range" && s.name !== "RangeInclusive") {
+      const qCtx = this.queryCtx();
+      const tExpr: TypeExpr = { kind: "TypeName", path: [s.name], segArgs: [[]], span: s.span };
+      const layout = evalLayout(tExpr, qCtx);
+      const id = evalTypeId(tExpr, qCtx).id;
+      if (layout !== null) {
+        meta = `, size: ${layout.size}n, align: ${layout.align}n, id: ${id}n`;
+      }
+    }
+    this.emit(`rt.defineType(${JSON.stringify(s.name)}, { fields: ${JSON.stringify(fields)}, hook: ${h}${meta} });`);
+  }
+
+  private emitEnum(d: EnumDecl): void {
+    if (d.typeParams.length > 0) return;
+    const qCtx = this.queryCtx();
+    const tExpr: TypeExpr = { kind: "TypeName", path: [d.name], segArgs: [[]], span: d.span };
+    const layout = evalLayout(tExpr, qCtx);
+    const id = evalTypeId(tExpr, qCtx).id;
+    if (layout !== null) {
+      this.emit(`rt.defineEnum(${JSON.stringify(d.name)}, { size: ${layout.size}n, align: ${layout.align}n, id: ${id}n });`);
+    }
   }
 
   /** 错误类型登记：变体文案与记录字段名（合成方法与 parent 链的元数据，core/04 §2.3–2.4） */
@@ -348,7 +384,30 @@ export class JsGen {
           `rec: ${v.recordPayload === null ? "null" : JSON.stringify(v.recordPayload.map((f) => f.name))} }`,
       )
       .join(", ");
-    this.emit(`rt.defineError(${JSON.stringify(d.name)}, { ${vs} });`);
+    const qCtx = this.queryCtx();
+    const tExpr: TypeExpr = { kind: "TypeName", path: [d.name], segArgs: [[]], span: d.span };
+    const layout = evalLayout(tExpr, qCtx);
+    const id = evalTypeId(tExpr, qCtx).id;
+    const meta = layout !== null ? `, { size: ${layout.size}n, align: ${layout.align}n, id: ${id}n }` : "";
+    this.emit(`rt.defineError(${JSON.stringify(d.name)}, { ${vs} }${meta});`);
+  }
+
+  private emitMethodAndOp(owner: string, m: FnDecl): void {
+    const self = m.params.find((p) => p.isSelf);
+    const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
+    this.emitFn(m, owner);
+    const js = this.methods.get(owner)?.get(m.name)?.js ?? "";
+    this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js});`);
+    const opAttr = m.attrs.find((a) => a.name === "operator");
+    if (opAttr !== undefined && opAttr.args.length === 1 && opAttr.args[0]?.kind === "string") {
+      const opSym = unquote(opAttr.args[0].text);
+      const arity = m.params.length;
+      const selfMode = self === undefined || self.mode === null ? "read" : self.mode;
+      const argModes = m.params.filter((p) => !p.isSelf).map((p) => (p.mode === null ? "read" : p.mode));
+      this.emit(
+        `rt.defineOperator(${JSON.stringify(owner)}, ${JSON.stringify(opSym)}, ${arity}, ${JSON.stringify(selfMode)}, ${JSON.stringify(argModes)}, ${js});`,
+      );
+    }
   }
 
   private emitImpl(d: ImplDecl): void {
@@ -369,20 +428,12 @@ export class JsGen {
     }
     for (const m of d.members) {
       if (m.kind !== "FnDecl" || m.body === null) continue;
-      const self = m.params.find((p) => p.isSelf);
-      const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
-      this.emitFn(m, owner);
-      const js = this.methods.get(owner)?.get(m.name)?.js ?? "";
-      this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js});`);
+      this.emitMethodAndOp(owner, m);
     }
     if (trait !== undefined) {
       for (const m of trait.members) {
         if (m.kind !== "FnDecl" || m.body === null || overridden.has(m.name)) continue;
-        const self = m.params.find((p) => p.isSelf);
-        const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
-        this.emitFn(m, owner);
-        const js = this.methods.get(owner)?.get(m.name)?.js ?? "";
-        this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js});`);
+        this.emitMethodAndOp(owner, m);
       }
     }
   }
@@ -410,6 +461,7 @@ export class JsGen {
         d0,
         ensures: contracts.filter((c) => c.kind === "EnsuresClause").map((c) => c.expr),
         olds: new Map(),
+        typeParams: d.typeParams.map((tp) => tp.name),
       };
       this.declParams(d.params, owner !== null && d.name === "drop");
       for (const c of contracts) {
@@ -537,7 +589,7 @@ export class JsGen {
     this.emit(`const ${d0} = rt.depth;`);
     this.emit(`rt.enter();`);
     this.pushScope();
-    this.fn = { fallible: e.ret?.error != null, ret: e.ret, d0, ensures: [], olds: new Map() };
+    this.fn = { fallible: e.ret?.error != null, ret: e.ret, d0, ensures: [], olds: new Map(), typeParams: [] };
     for (const c of caps) {
       const js = this.bind(c.name);
       this.emit(`const ${js} = rt.decl(${JSON.stringify(c.name)}, ${c.loc}, false, ${st});`);
@@ -647,7 +699,7 @@ export class JsGen {
     this.emit(`const ${d0} = rt.depth;`);
     this.emit(`rt.enter();`);
     this.pushScope();
-    this.fn = { fallible: true, ret: null, d0, ensures: [], olds: new Map() };
+    this.fn = { fallible: true, ret: null, d0, ensures: [], olds: new Map(), typeParams: [] };
     try {
       const got = this.gp(a.expr).code;
       if (a.errorType !== null) {
@@ -810,16 +862,47 @@ export class JsGen {
     const st = this.site(span);
     const c = t.base === "self" ? this.lookup("self") : this.lookup(t.base);
     if (c === null) throw new Unsupported(`未定义的绑定 ${t.base}`, span);
-    // 覆写三步第 ①、①′ 步：先求值右值，再定位左值（core/02 §3.1 第 7 条）
-    let rhs = this.gv(value);
-    if (t.path.length === 0) {
-      if (op === "=" && this.dynBinds.has(c)) {
-        // dyn / mut dyn 绑定重借：换所指不写透（S1.3 B3；mut 形参的写透引用由 rt.store 承担）
-        this.emit(`rt.storeDyn(${c}, ${this.gplace(value)}, ${st});`);
+    if (op === "=") {
+      // 覆写三步第 ①、①′ 步：先求值右值，再定位左值（core/02 §3.1 第 7 条）
+      if (t.path.length === 0) {
+        if (this.dynBinds.has(c)) {
+          const rhs = this.gplace(value);
+          this.emit(`rt.storeDyn(${c}, ${rhs}, ${st});`);
+          return;
+        }
+        const rhs = this.gv(value);
+        this.emit(`rt.store(${c}, ${rhs}, ${st});`);
         return;
       }
-      if (op !== "=") rhs = this.tmp(`rt.binop(${JSON.stringify(op.slice(0, -1))}, rt.place(${c}, ${st}), ${rhs}, ${st})`);
-      this.emit(`rt.store(${c}, ${rhs}, ${st});`);
+      const lastSeg = t.path[t.path.length - 1];
+      if (lastSeg !== undefined && lastSeg.kind === "index") {
+        const rhs = this.gp(value).code;
+        let p = this.tmp(`rt.place(${c}, ${st})`);
+        for (const seg of t.path.slice(0, -1)) {
+          if (seg.kind === "field") p = this.tmp(`rt.subLoc(${p}, ${JSON.stringify(seg.name)})`);
+          else if (seg.kind === "index") p = this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
+          else throw new Unsupported("左值中的内建位置调用", seg.span);
+        }
+        const unchk = t.path.length === 1 && this.uncheckSeqs.has(t.base);
+        const ix = this.gp(lastSeg.index).code;
+        this.emit(`rt.indexSet(${p}, ${ix}, ${rhs}, ${unchk}, ${st});`);
+        return;
+      }
+      const rhs = this.gp(value).code;
+      let p = this.tmp(`rt.place(${c}, ${st})`);
+      for (const seg of t.path) {
+        if (seg.kind === "field") p = this.tmp(`rt.subLoc(${p}, ${JSON.stringify(seg.name)})`);
+        else if (seg.kind === "index") p = this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
+        else throw new Unsupported("左值中的内建位置调用", seg.span);
+      }
+      this.emit(`rt.lwriteDyn(${p}, ${rhs}, ${st});`);
+      return;
+    }
+    // 复合赋值 lv op= rhs（next/00 §4.2 / next/01 §1.7）：lv 仅定位求值一次
+    const binOp = JSON.stringify(op.slice(0, -1));
+    if (t.path.length === 0) {
+      const rhs = this.gp(value).code;
+      this.emit(`rt.compoundAssign(${binOp}, ${c}, true, ${rhs}, ${st});`);
       return;
     }
     let p = this.tmp(`rt.place(${c}, ${st})`);
@@ -828,13 +911,8 @@ export class JsGen {
       else if (seg.kind === "index") p = this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
       else throw new Unsupported("左值中的内建位置调用", seg.span);
     }
-    if (op === "=") {
-      // 字段 / 元素位按现值判别：胖指针槽（dyn）重借、值槽写入（B3）
-      this.emit(`rt.lwriteDyn(${p}, ${this.gplace(value)}, ${st});`);
-      return;
-    }
-    rhs = this.tmp(`rt.binop(${JSON.stringify(op.slice(0, -1))}, ${p}, ${rhs}, ${st})`);
-    this.emit(`rt.lwrite(${p}, ${rhs}, ${st});`);
+    const rhs = this.gp(value).code;
+    this.emit(`rt.compoundAssign(${binOp}, ${p}, false, ${rhs}, ${st});`);
   }
 
   private whileStmt(s: Extract<Stmt, { kind: "WhileStmt" }>): void {
@@ -1248,6 +1326,29 @@ export class JsGen {
           return { code: this.tmp(`rt.dynCast(${p}, ${JSON.stringify(lastSeg(e.toType.path))}, ${st})`), isPlace: false };
         }
         return { code: this.tmp(`rt.cast(${this.gp(e.target).code}, ${JSON.stringify(ty)}, ${e.checked}, ${st})`), isPlace: false };
+      }
+      case "TypeQueryExpr": {
+        const w = e.op === "typeid" ? '"u64"' : '"usize"';
+        if (
+          e.targetType.kind === "TypeName" &&
+          e.targetType.path.length === 1 &&
+          e.targetType.segArgs.every((a) => a.length === 0)
+        ) {
+          const name = e.targetType.path[0] ?? "";
+          const tpIdx = this.fn?.typeParams.indexOf(name) ?? -1;
+          if (tpIdx >= 0) {
+            const prop = e.op === "sizeof" ? "size" : e.op === "alignof" ? "align" : "id";
+            return { code: this.tmp(`rt.int(__td${tpIdx}.${prop}, ${w})`), isPlace: false };
+          }
+        }
+        const qCtx = this.queryCtx();
+        if (e.op === "typeid") {
+          const id = evalTypeId(e.targetType, qCtx).id;
+          return { code: this.tmp(`rt.int(${id}n, "u64")`), isPlace: false };
+        }
+        const layout = evalLayout(e.targetType, qCtx);
+        const val = e.op === "sizeof" ? (layout?.size ?? 0n) : (layout?.align ?? 1n);
+        return { code: this.tmp(`rt.int(${val}n, "usize")`), isPlace: false };
       }
       case "ConstructExpr":
         return { code: this.construct(e), isPlace: false };

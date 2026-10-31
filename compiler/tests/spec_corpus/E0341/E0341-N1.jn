@@ -1,0 +1,19 @@
+// case: E0341-N1
+// spec: next/01 §3.2.1（全构建图内两个不同规范化类型键产生相同 64 位 typeid 散列指纹时编译期硬报 E0341）
+// expect: E0341
+// mode: run
+// milestone: M4
+
+struct Ty_im9m4g_1a9s {
+  v: i64
+}
+
+struct Ty_q72qon_25zb {
+  v: i64
+}
+
+fn trigger_collision() -> i64 {
+  val a: Ty_im9m4g_1a9s = Ty_im9m4g_1a9s { v: 1 }
+  val b: Ty_q72qon_25zb = Ty_q72qon_25zb { v: 2 }
+  return a.v + b.v
+}

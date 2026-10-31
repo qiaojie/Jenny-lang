@@ -96,6 +96,8 @@ export class Cell {
   gen = 0;
   /** 存储本身已释放（作用域结束、所在缓冲区或堆块释放） */
   dead = false;
+  /** 语句级右值临时（自定义 @operator("[]") 或区间切片产出）：rt.use 时移出而非复制 */
+  rval = false;
   constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string) {
     this.id = id;
     this.name = name;
@@ -160,6 +162,8 @@ export interface View {
   readonly cells: readonly Cell[];
   readonly lo: number;
   readonly hi: number;
+  readonly hostCell?: Cell;
+  readonly hostGen?: number;
 }
 /** 位置引用：借用绑定、mut 实参、元素位置（R0 §1 Loc） */
 export interface Loc {
@@ -174,11 +178,13 @@ export interface HfnV {
   readonly fn: (...args: Value[]) => Value;
   readonly env: Cell[];
 }
-/** 泛型实例化类型字典（next/01 §3.2 JnTypeDict 的参考执行形态）：type_id + 谓词位 */
+/** 泛型实例化类型字典（next/01 §3.2 JnTypeDict 的参考执行形态）：size + align + type_id + 谓词位 */
 export interface TypeDict {
   readonly k: "tdict";
   readonly name: string | null;
   readonly id: bigint;
+  readonly size: bigint;
+  readonly align: bigint;
   readonly trivialCopy: boolean;
   readonly needsDrop: boolean;
 }
@@ -243,14 +249,28 @@ export interface MethodDef {
   readonly fn: (...args: Value[]) => Value;
 }
 
+export interface OperatorDef {
+  readonly op: string;
+  readonly arity: 1 | 2 | 3;
+  readonly self: SelfMode;
+  readonly argModes: readonly ("read" | "mut" | "own")[];
+  readonly fn: (...args: Value[]) => Value;
+}
+
 export interface DropEvent {
   readonly what: string;
   readonly type: string;
   readonly site: string;
 }
 
+export interface TypeLayoutMeta {
+  readonly size?: bigint;
+  readonly align?: bigint;
+  readonly id?: bigint;
+}
+
 /** 类型描述：codegen 为每个用户类型登记（字段按声明顺序；hook 为用户 drop 钩子） */
-export interface TypeDesc {
+export interface TypeDesc extends TypeLayoutMeta {
   readonly fields: readonly string[];
   readonly hook: ((self: Value) => void) | null;
 }
@@ -307,6 +327,8 @@ export class Runtime {
   /** 语句级临时（core/03 §3.4 Temp_stmt）：拥有的单元，在语句出口或作用域出口逆序析构 */
   private readonly temps: Cell[] = [];
   private readonly types = new Map<string, TypeDesc>();
+  private readonly typeMeta = new Map<string, { size: bigint; align: bigint; id: bigint }>();
+  private readonly operators = new Map<string, Map<string, OperatorDef>>();
   readonly events: DropEvent[] = [];
   private steps = 0;
   private readonly budget: number;
@@ -330,12 +352,40 @@ export class Runtime {
 
   defineType(name: string, desc: TypeDesc): void {
     this.types.set(name, desc);
+    if (desc.size !== undefined && desc.align !== undefined && desc.id !== undefined) {
+      this.typeMeta.set(name, { size: desc.size, align: desc.align, id: desc.id });
+    }
+  }
+
+  defineEnum(name: string, meta?: TypeLayoutMeta): void {
+    if (meta?.size !== undefined && meta.align !== undefined && meta.id !== undefined) {
+      this.typeMeta.set(name, { size: meta.size, align: meta.align, id: meta.id });
+    }
   }
 
   private readonly errors = new Map<string, ErrorDesc>();
 
-  defineError(name: string, desc: ErrorDesc): void {
+  defineError(name: string, desc: ErrorDesc, meta?: TypeLayoutMeta): void {
     this.errors.set(name, desc);
+    if (meta?.size !== undefined && meta.align !== undefined && meta.id !== undefined) {
+      this.typeMeta.set(name, { size: meta.size, align: meta.align, id: meta.id });
+    }
+  }
+
+  defineOperator(
+    t: string,
+    op: string,
+    arity: 1 | 2 | 3,
+    self: SelfMode,
+    argModes: readonly ("read" | "mut" | "own")[],
+    fn: (...args: Value[]) => Value,
+  ): void {
+    let m = this.operators.get(t);
+    if (m === undefined) {
+      m = new Map();
+      this.operators.set(t, m);
+    }
+    m.set(`${op}#${arity}`, { op, arity, self, argModes, fn });
   }
 
   tick(): void {
@@ -573,26 +623,94 @@ export class Runtime {
     return this.box("fn", { k: "hfn", fn, env }, site);
   }
 
-  /** FNV-1a 64 位类型指纹（type_id 的参考执行形态：名字散列；§2.2 头 0 的 PkgHash 分量在单模块下为 0） */
+  /**
+   * 64 位类型指纹（next/01 §3.2.1）：(fnv1a32(PkgModKey) << 32) | fnv1a32(CanonicalTypeKey)。
+   * 已由 defineType / defineEnum / defineError 登记的类型直接取登记 id；内建与缺省类型按公式计算。
+   */
   typeId(name: string): bigint {
-    let h = 0xcbf29ce484222325n;
-    for (let i = 0; i < name.length; i++) {
-      h ^= BigInt(name.charCodeAt(i));
-      h = BigInt.asUintN(64, h * 0x100000001b3n);
+    const meta = this.typeMeta.get(name);
+    if (meta !== undefined) return meta.id;
+    const isBuiltin =
+      isIntTy(name) ||
+      name === "f32" ||
+      name === "f64" ||
+      name === "bool" ||
+      name === "char" ||
+      name === "void" ||
+      name === "str" ||
+      name === "literal" ||
+      name === "String" ||
+      name === "AnyError" ||
+      name === "BoundsError" ||
+      name === "CastError" ||
+      name === "StrError" ||
+      name === "Ordering" ||
+      name === "Range" ||
+      name === "RangeInclusive" ||
+      name.startsWith("Vec<") ||
+      name.startsWith("[") ||
+      name.startsWith("heap ") ||
+      name.startsWith("(");
+    const pkgMod = isBuiltin ? "builtin" : "<main>";
+    return BigInt.asUintN(64, (fnv1a32(pkgMod) << 32n) | fnv1a32(name));
+  }
+
+  private layoutOfName(name: string): { size: bigint; align: bigint } {
+    const meta = this.typeMeta.get(name);
+    if (meta !== undefined) return { size: meta.size, align: meta.align };
+    switch (name) {
+      case "void":
+        return { size: 0n, align: 1n };
+      case "bool":
+      case "i8":
+      case "u8":
+        return { size: 1n, align: 1n };
+      case "i16":
+      case "u16":
+        return { size: 2n, align: 2n };
+      case "i32":
+      case "u32":
+      case "f32":
+      case "char":
+        return { size: 4n, align: 4n };
+      case "i64":
+      case "u64":
+      case "isize":
+      case "usize":
+      case "f64":
+        return { size: 8n, align: 8n };
+      case "str":
+      case "literal":
+      case "[]":
+      case "fn":
+        return { size: 16n, align: 8n };
+      case "String":
+        return { size: 24n, align: 8n };
+      default:
+        if (name.startsWith("Vec<")) return { size: 24n, align: 8n };
+        if (name.startsWith("heap ")) return { size: 8n, align: 8n };
+        return { size: 8n, align: 8n };
     }
-    return h;
   }
 
   /**
-   * 泛型实例化类型字典（next/01 §3.2）：由实参值推导具体类型名与谓词位。
+   * 泛型实例化类型字典（next/01 §3.2）：由实参值推导具体类型名、布局与谓词位。
    * 值给不出类型信息（形参未以裸 `T` 出现）时 name 为 null —— 谓词位按不可知假处理。
    */
   dictOf(v: Value, site: string): TypeDict {
     const name = this.valueTypeName(v, site);
-    if (name === null) return { k: "tdict", name: null, id: 0n, trivialCopy: false, needsDrop: false };
-    // 谓词位按值的存储类推出：TrivialCopy / NeedsDrop（其余谓词待实例化谓词机接入）
+    if (name === null) return { k: "tdict", name: null, id: 0n, size: 0n, align: 1n, trivialCopy: false, needsDrop: false };
     const st = this.valueStorage(v, site);
-    return { k: "tdict", name, id: this.typeId(name), trivialCopy: st === "trivial", needsDrop: st === "unique" || st === "shared" };
+    const { size, align } = this.layoutOfName(name);
+    return {
+      k: "tdict",
+      name,
+      id: this.typeId(name),
+      size,
+      align,
+      trivialCopy: st === "trivial",
+      needsDrop: st === "unique" || st === "shared",
+    };
   }
 
   /** 值的具体类型名（type_id 推导与 dyn 分发的诊断用）：位置与堆壳透明穿透 */
@@ -954,6 +1072,13 @@ export class Runtime {
   }
 
   private viewCells(w: View, site: string): readonly Cell[] {
+    if (w.hostCell !== undefined) {
+      if (w.hostCell.dead) throw new Violation("UAF", `切片视图的宿主数组 ${w.hostCell.name} 存储已释放`, site);
+      if (w.hostCell.gen !== w.hostGen || w.hostCell.state !== "alive") {
+        throw new Violation("STALE_REF", `切片视图的宿主数组 ${w.hostCell.name} 已被移出或覆写`, site);
+      }
+      return w.cells;
+    }
     if (w.buf === null) throw new TypeConfusion(`jrt：期望切片视图 @${site}`);
     if (!w.buf.res.live) throw new Violation("STALE_REF", `切片视图的缓冲区（分配于 ${w.buf.res.site}）已重新分配或释放`, site);
     return w.cells;
@@ -963,8 +1088,27 @@ export class Runtime {
   subSlice(w: View, i: bigint, j: bigint, site: string): View {
     const n = BigInt(w.sb !== null ? this.text(w, site).length : this.viewCells(w, site).length);
     if (i < 0n || i > j || j > n) throw new Fault("INDEX_OUT_OF_BOUNDS", `区间 [${i}, ${j}) 不在 [0, ${n}]`, site);
-    if (w.sb !== null) return { k: "view", sb: w.sb, buf: null, cells: [], lo: w.lo + Number(i), hi: w.lo + Number(j) };
-    return { k: "view", sb: null, buf: w.buf, cells: w.cells.slice(Number(i), Number(j)), lo: w.lo + Number(i), hi: w.lo + Number(j) };
+    if (w.sb !== null) {
+      const txt = this.text(w, site);
+      this.checkStrSliceBoundary(txt, Number(i), Number(j), site);
+      return { k: "view", sb: w.sb, buf: null, cells: [], lo: w.lo + Number(i), hi: w.lo + Number(j) };
+    }
+    return {
+      k: "view",
+      sb: null,
+      buf: w.buf,
+      cells: w.cells.slice(Number(i), Number(j)),
+      lo: w.lo + Number(i),
+      hi: w.lo + Number(j),
+      ...(w.hostCell !== undefined ? { hostCell: w.hostCell, hostGen: w.hostGen } : {}),
+    };
+  }
+
+  private checkStrSliceBoundary(txt: string, lo: number, hi: number, site: string): void {
+    const isTrailSurrogate = (idx: number): boolean => idx > 0 && idx < txt.length && txt.charCodeAt(idx) >= 0xdc00 && txt.charCodeAt(idx) <= 0xdfff;
+    if (isTrailSurrogate(lo) || isTrailSurrogate(hi)) {
+      throw new Fault("INDEX_OUT_OF_BOUNDS", `字符串切片 [${lo}, ${hi}) 落在非 UTF-8 字符边界`, site);
+    }
   }
 
   /** 下标的元素位置（core/01 §2）：越界为故障，先于访问 */
@@ -1076,6 +1220,14 @@ export class Runtime {
     return { k: "loc", cell: c, gen: c.gen, path: [] };
   }
 
+  /** 右值产出的临时位置（自定义 @operator("[]") 与区间切片）：rt.use 时直接移出，不重复拷贝 */
+  tmpRval(v: Value, site: string): Loc {
+    const c = new Cell(this.nextId++, "<右值临时>", v, "alive", true, site);
+    c.rval = true;
+    this.temps.push(c);
+    return { k: "loc", cell: c, gen: c.gen, path: [] };
+  }
+
   /**
    * for own x in own c 的第 i 个元素（core/02 §4.5）：按槽位顺序移出；
    * 提前退出时剩余元素随容器残骸按 RAII 析构（Vec 析构只析构仍 Alive 的元素）
@@ -1090,8 +1242,15 @@ export class Runtime {
     return c.value;
   }
 
-  /** 位置当值用：复制（TrivialCopy 按值、SharedValue 计数加一） */
+  /** 位置当值用：复制（TrivialCopy 按值、SharedValue 计数加一）；右值临时直接移出 */
   use(p: Value, site: string): Value {
+    if (isLoc(p) && p.path.length === 0 && p.cell.rval) {
+      this.checkLoc(p, site);
+      const v = p.cell.value;
+      p.cell.state = "moved";
+      p.cell.gen++;
+      return v;
+    }
     return isLoc(p) ? this.copy(this.lread(p, site)) : p;
   }
 
@@ -1213,11 +1372,55 @@ export class Runtime {
     return x;
   }
 
+  private prepOpSelf(opDef: OperatorDef, recv: Value, site: string): Value {
+    const v0 = this.val(recv, site);
+    const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;
+    if (opDef.self === "own") {
+      if (isBox(v0)) return this.unbox(this.take(recv, site), site);
+      return this.take(recv, site);
+    }
+    return isLoc(place) ? place : this.tmp(place, site);
+  }
+
+  private prepOpArg(mode: "read" | "mut" | "own" | undefined, arg: Value, site: string): Value {
+    if (mode === "own") return this.take(arg, site);
+    return isLoc(arg) ? arg : this.tmp(arg, site);
+  }
+
   binop(op: string, a0: Value, b0: Value, site: string): Value {
-    const a = this.val(a0, site);
-    const b = this.val(b0, site);
-    if (op === "==") return this.eq(a, b, site);
-    if (op === "!=") return !this.eq(a, b, site);
+    const a = this.deref(this.val(a0, site), site);
+    const b = this.deref(this.val(b0, site), site);
+    if (op === "==") return this.eq(a0, b0, site);
+    if (op === "!=") return !this.eq(a0, b0, site);
+    const baseA = a;
+    if (
+      baseA !== null &&
+      typeof baseA === "object" &&
+      "k" in baseA &&
+      (baseA.k === "rec" || baseA.k === "enum") &&
+      baseA.t !== "[]"
+    ) {
+      const opDef = this.operators.get(baseA.t)?.get(`${op}#2`);
+      if (opDef !== undefined) {
+        const selfArg = this.prepOpSelf(opDef, a0, site);
+        const rhsArg = this.prepOpArg(opDef.argModes[0], b0, site);
+        return opDef.fn(selfArg, rhsArg);
+      }
+      if (op === "<" || op === "<=" || op === ">" || op === ">=") {
+        const cmpMethod = this.methods.get(baseA.t)?.get("cmp");
+        if (cmpMethod !== undefined) {
+          const selfArg = isLoc(a0) ? a0 : this.tmp(a0, site);
+          const rhsArg = isLoc(b0) ? b0 : this.tmp(b0, site);
+          const ord = this.call(selfArg, "cmp", [rhsArg], site);
+          if (ord !== null && typeof ord === "object" && "k" in ord && ord.k === "enum" && ord.t === "Ordering") {
+            if (op === "<") return ord.v === "Less";
+            if (op === "<=") return ord.v === "Less" || ord.v === "Equal";
+            if (op === ">") return ord.v === "Greater";
+            return ord.v === "Greater" || ord.v === "Equal";
+          }
+        }
+      }
+    }
     if (isInt(a) && isInt(b)) {
       const w = a.w ?? b.w ?? "i64";
       switch (op) {
@@ -1297,7 +1500,20 @@ export class Runtime {
   }
 
   unop(op: string, a0: Value, site: string): Value {
-    const a = this.val(a0, site);
+    const a = this.deref(this.val(a0, site), site);
+    const baseA = a;
+    if (
+      baseA !== null &&
+      typeof baseA === "object" &&
+      "k" in baseA &&
+      (baseA.k === "rec" || baseA.k === "enum") &&
+      baseA.t !== "[]"
+    ) {
+      const opDef = this.operators.get(baseA.t)?.get(`${op}#1`);
+      if (opDef !== undefined) {
+        return opDef.fn(this.prepOpSelf(opDef, a0, site));
+      }
+    }
     if (op === "!" && typeof a === "boolean") return !a;
     if (op === "-" && isInt(a)) return this.int(this.neg(a.v, a.w ?? "i64", site), a.w);
     if (op === "-" && typeof a === "number") return -a;
@@ -1305,7 +1521,7 @@ export class Runtime {
     throw new TypeConfusion(`jrt：不支持的一元运算 ${op}${describe(a)} @${site}`);
   }
 
-  /** 相等（R0 §12 G4：标量、字符串、变体与平凡记录） */
+  /** 相等（R0 §12 G4：标量、字符串、变体与平凡记录；支持自定义 @operator("==") 与 impl Eq） */
   eq(a0: Value, b0: Value, site: string): boolean {
     const a = this.val(a0, site);
     const b = this.val(b0, site);
@@ -1317,11 +1533,28 @@ export class Runtime {
     if (typeof a !== "object" || typeof b !== "object") return a === b;
     if (isChar(a) && isChar(b)) return a.c === b.c;
     if (isText(a) && isText(b)) return this.text(a, site) === this.text(b, site);
-    if (a.k === "enum" && b.k === "enum") {
-      return a.t === b.t && a.v === b.v && a.p.length === b.p.length && a.p.every((x, i) => this.eq(x, b.p[i], site));
-    }
-    if (a.k === "rec" && b.k === "rec") {
-      return a.t === b.t && Object.keys(a.f).every((n) => this.eq(a.f[n], b.f[n], site));
+    if ((a.k === "enum" && b.k === "enum") || (a.k === "rec" && b.k === "rec")) {
+      if (a.t !== b.t) return false;
+      if (a.t !== "[]") {
+        const opEq = this.operators.get(a.t)?.get("==#2");
+        if (opEq !== undefined) {
+          const selfArg = this.prepOpSelf(opEq, isLoc(a0) ? a0 : this.tmpBorrow(a, site), site);
+          const rhsArg = this.prepOpArg(opEq.argModes[0], isLoc(b0) ? b0 : this.tmpBorrow(b, site), site);
+          return this.truth(opEq.fn(selfArg, rhsArg), site);
+        }
+        const mEq = this.methods.get(a.t)?.get("eq");
+        if (mEq !== undefined) {
+          const selfArg = isLoc(a0) ? a0 : this.tmpBorrow(a, site);
+          const rhsArg = isLoc(b0) ? b0 : this.tmpBorrow(b, site);
+          return this.truth(this.call(selfArg, "eq", [rhsArg], site), site);
+        }
+      }
+      if (a.k === "enum" && b.k === "enum") {
+        return a.v === b.v && a.p.length === b.p.length && a.p.every((x, i) => this.eq(x, b.p[i], site));
+      }
+      if (a.k === "rec" && b.k === "rec") {
+        return Object.keys(a.f).every((n) => this.eq(a.f[n], b.f[n], site));
+      }
     }
     return a === b;
   }
@@ -1345,11 +1578,76 @@ export class Runtime {
     return { k: "rec", t: "[]", f, res: null, mv: new Set() };
   }
 
-  /** 下标位置：越界为故障，先于访问（core/01 §2） */
+  /** 下标位置或切片/自定义索引结果：越界为故障，先于访问（core/01 §2；next/01 §1.7 @operator("[]")） */
   index(place: Value, i0: Value, site: string): Loc {
-    const iv = this.val(i0, site);
-    if (!isInt(iv)) throw new TypeConfusion(`jrt：下标须为整数 @${site}`);
     const base = this.deref(this.val(place, site), site);
+    if (
+      base !== null &&
+      typeof base === "object" &&
+      "k" in base &&
+      (base.k === "rec" || base.k === "enum") &&
+      base.t !== "[]"
+    ) {
+      const opDef = this.operators.get(base.t)?.get("[]#2");
+      if (opDef !== undefined) {
+        const selfArg = this.prepOpSelf(opDef, place, site);
+        const idxArg = this.prepOpArg(opDef.argModes[0], i0, site);
+        return this.tmpRval(opDef.fn(selfArg, idxArg), site);
+      }
+    }
+    const iv = this.val(i0, site);
+    if (
+      iv !== null &&
+      typeof iv === "object" &&
+      "k" in iv &&
+      iv.k === "rec" &&
+      (iv.t === "Range" || iv.t === "RangeInclusive")
+    ) {
+      const s = iv.f.start;
+      const e = iv.f.end;
+      if (!isInt(s) || !isInt(e)) throw new TypeConfusion(`jrt：切片区间端点须为整数 @${site}`);
+      const lo = s.v;
+      const hi = iv.t === "RangeInclusive" ? e.v + 1n : e.v;
+      if (isText(base)) {
+        const w = this.asStr(base, site);
+        const txt = this.text(base, site);
+        if (lo < 0n || lo > hi || hi > BigInt(txt.length)) {
+          throw new Fault("INDEX_OUT_OF_BOUNDS", `字符串切片区间 [${lo}, ${hi}) 不在 [0, ${txt.length}]`, site);
+        }
+        this.checkStrSliceBoundary(txt, Number(lo), Number(hi), site);
+        return this.tmpRval({ k: "view", sb: w.sb, buf: null, cells: [], lo: w.lo + Number(lo), hi: w.lo + Number(hi) }, site);
+      }
+      if (isView(base)) {
+        return this.tmpRval(this.subSlice(base, lo, hi, site), site);
+      }
+      if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") {
+        return this.tmpRval(this.subSlice(this.asSlice(base, site), lo, hi, site), site);
+      }
+      if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
+        const n = BigInt(Object.keys(base.f).length);
+        if (lo < 0n || lo > hi || hi > n) {
+          throw new Fault("INDEX_OUT_OF_BOUNDS", `数组切片区间 [${lo}, ${hi}) 不在 [0, ${n}]`, site);
+        }
+        const root = isLoc(place) ? place : this.tmp(place, site);
+        const cells: Cell[] = [];
+        for (let k = Number(lo); k < Number(hi); k++) {
+          cells.push(new Cell(this.nextId++, `arr[${k}]`, base.f[String(k)], "alive", false, site));
+        }
+        const view: View = {
+          k: "view",
+          sb: null,
+          buf: null,
+          cells,
+          lo: Number(lo),
+          hi: Number(hi),
+          hostCell: root.cell,
+          hostGen: root.cell.gen,
+        };
+        return this.tmpRval(view, site);
+      }
+      throw new TypeConfusion(`jrt：不支持区间切片的目标 ${describe(base)} @${site}`);
+    }
+    if (!isInt(iv)) throw new TypeConfusion(`jrt：下标须为整数 @${site}`);
     if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
       const n = Object.keys(base.f).length;
       if (iv.v < 0n || iv.v >= BigInt(n)) throw new Fault("INDEX_OUT_OF_BOUNDS", `下标 ${iv.v} 不在 [0, ${n})`, site);
@@ -1357,6 +1655,87 @@ export class Runtime {
       return this.subLoc(root, String(iv.v));
     }
     return this.elemLoc(base, iv.v, site);
+  }
+
+  /** 下标写入：优先命中自定义 @operator("[]=")，否则按内建容器位置写入 */
+  indexSet(place: Value, i0: Value, rhs0: Value, unchk: boolean, site: string): void {
+    const base = this.deref(this.val(place, site), site);
+    if (
+      base !== null &&
+      typeof base === "object" &&
+      "k" in base &&
+      (base.k === "rec" || base.k === "enum") &&
+      base.t !== "[]"
+    ) {
+      const opDef = this.operators.get(base.t)?.get("[]=#3");
+      if (opDef !== undefined) {
+        const selfArg = this.prepOpSelf(opDef, place, site);
+        const idxArg = this.prepOpArg(opDef.argModes[0], i0, site);
+        const valArg = this.prepOpArg(opDef.argModes[1], rhs0, site);
+        const res = opDef.fn(selfArg, idxArg, valArg);
+        this.discard(res, site);
+        return;
+      }
+    }
+    const loc = unchk ? this.uindex(place, i0, site) : this.index(place, i0, site);
+    this.lwriteDyn(loc, rhs0, site);
+  }
+
+  /** 复合赋值 lv op= rhs（next/00 §4.2 / next/01 §1.7）：lv 只定位一次，支持自定义 @operator(op) */
+  compoundAssign(binOp: string, target: Cell | Loc, isCell: boolean, rhs0: Value, site: string): void {
+    const loc = isCell ? this.place(target as Cell, site) : (target as Loc);
+    const cur = this.lread(loc, site);
+    const base = this.deref(cur, site);
+    if (
+      base !== null &&
+      typeof base === "object" &&
+      "k" in base &&
+      (base.k === "rec" || base.k === "enum") &&
+      base.t !== "[]"
+    ) {
+      const opDef = this.operators.get(base.t)?.get(`${binOp}#2`);
+      if (opDef !== undefined) {
+        const rhsArg = this.prepOpArg(opDef.argModes[0], rhs0, site);
+        if (opDef.self === "own") {
+          this.checkLoc(loc, site);
+          if (loc.path.length === 0) {
+            const oldVal = loc.cell.value;
+            loc.cell.state = "moved";
+            loc.cell.gen++;
+            const nextVal = opDef.fn(oldVal, rhsArg);
+            loc.cell.value = nextVal;
+            loc.cell.state = "alive";
+            loc.cell.gen++;
+            return;
+          }
+          let host: Value = loc.cell.value;
+          for (const f of loc.path.slice(0, -1)) host = this.field(host, f, site);
+          const last = loc.path[loc.path.length - 1] ?? "";
+          const r = this.recOf(this.deref(host, site), site);
+          if (r.mv.has(last)) throw new Violation("READ_MOVED", `字段 ${r.t}.${last} 已移出`, site);
+          const oldVal = r.f[last];
+          r.mv.add(last);
+          const nextVal = opDef.fn(oldVal, rhsArg);
+          r.mv.delete(last);
+          r.f[last] = nextVal;
+          loc.cell.gen++;
+          return;
+        }
+        const nextVal = opDef.fn(loc, rhsArg);
+        if (isCell) {
+          this.store(target as Cell, nextVal, site);
+        } else {
+          this.lwrite(loc, nextVal, site);
+        }
+        return;
+      }
+    }
+    const nextVal = this.binop(binOp, loc, rhs0, site);
+    if (isCell) {
+      this.store(target as Cell, nextVal, site);
+    } else {
+      this.lwrite(loc, nextVal, site);
+    }
   }
 
   /** uncheck 列出序列的下标（core/04 §5.3）：编译期已证界内，运行期仍校验——越界属健全性违例而非普通故障（验收 M4：UNCHECKED_OOB 单列） */
@@ -1430,7 +1809,7 @@ export class Runtime {
           const v = this.val(c.value, site);
           if (isInt(v)) bytes.push(Number(BigInt.asUintN(8, v.v)));
         }
-      } else if (d.k === "view" && d.buf !== null) {
+      } else if (d.k === "view" && d.sb === null) {
         for (const c of this.viewCells(d, site)) {
           const v = this.lread({ k: "loc", cell: c, gen: c.gen, path: [] }, site);
           if (isInt(v)) bytes.push(Number(BigInt.asUintN(8, v.v)));
@@ -1520,6 +1899,11 @@ export class Runtime {
   /** 内建方法：只实现 surface/03 与 core/01 写明的部分（R0 §6、G1） */
   private builtin(recv: Value, base: Value, name: string, args: readonly Value[], site: string): Value {
     const a0 = args[0];
+    // dyn / heap dyn 的 .dyn_type_id(self) -> u64（next/01 §2.3）
+    if (name === "dyn_type_id" && args.length === 0) {
+      const tn = this.valueTypeName(base, site);
+      return this.int(tn !== null ? this.typeId(tn) : 0n, "u64");
+    }
     // T?.take(mut self) -> T?
     if (name === "take" && args.length === 0 && isLoc(recv)) {
       const cur = this.lread(recv, site);
@@ -1693,7 +2077,7 @@ export class Runtime {
         }
       }
     }
-    if (base !== null && typeof base === "object" && "k" in base && base.k === "view" && base.buf !== null) {
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "view" && base.sb === null) {
       if (name === "len") return this.int(this.len(base, site), "i64");
       if (name === "is_empty") return this.len(base, site) === 0n;
       if (name === "first") {

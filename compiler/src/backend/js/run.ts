@@ -222,7 +222,7 @@ export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0
       }
       return rt.box("?", sampleValue(rt, t.inner, d, depth + 1, variant), DS);
     case "TypeArray": {
-      const n = Number(t.len);
+      const n = t.len !== "" ? Number(t.len) : 1;
       return rt.arr(Array.from({ length: n }, () => sampleValue(rt, t.elem, d, depth + 1, variant)));
     }
     case "TypeSlice": {

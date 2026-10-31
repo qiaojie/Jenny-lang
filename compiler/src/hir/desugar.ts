@@ -398,6 +398,9 @@ export function desugarExpr(e: Expr): CoreExpr {
     case "OwnExpr":
       return { kind: "own", inner: desugarExpr(e.inner), span: e.span };
     case "UnaryExpr":
+      if (e.op === "-" || e.op === "~") {
+        return { kind: "seq", exprs: [desugarExpr(e.operand)], op: e.op, span: e.span };
+      }
       return desugarExpr(e.operand);
     case "AwaitExpr":
     case "OldExpr":
@@ -406,6 +409,8 @@ export function desugarExpr(e: Expr): CoreExpr {
       return { kind: "unwrap", inner: desugarExpr(e.inner), span: e.span };
     case "CastExpr":
       return desugarExpr(e.target);
+    case "TypeQueryExpr":
+      return { kind: "literal", lit: "int", span: e.span };
     case "OptChainExpr":
       return { kind: "field", target: desugarExpr(e.target), name: e.name, optional: true, span: e.span };
     case "FieldExpr":
@@ -444,7 +449,7 @@ export function desugarExpr(e: Expr): CoreExpr {
           span: e.span,
         };
       }
-      return seq(e.span, [left, right]);
+      return { kind: "seq", exprs: [left, right], op: e.op, span: e.span };
     }
     case "IsTestExpr":
       return desugarExpr(e.target);
@@ -645,6 +650,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
           fields,
           indexed,
           indexes,
+          op: s.op,
           value: desugarExpr(s.value),
           span: s.span,
         },
@@ -830,22 +836,45 @@ function implOwner(d: ImplDecl): string | null {
 }
 
 /** 第 1 遍：登记签名与 drop（不看函数体） */
-function registerSig(fn: FnDecl, owner: string | null, sigs: Map<string, FnSig>, userDrop: Set<string>): void {
-  const params: CoreParam[] = fn.params.map((p) => ({
-    name: p.name,
-    isSelf: p.isSelf,
-    mode: p.mode,
-    ty: p.isSelf && owner !== null ? { kind: "name", name: owner, args: [] } : coreType(p.type),
-    span: p.span,
-  }));
-  const ret = coreType(fn.ret !== null ? fn.ret.type : null);
-  sigs.set(owner !== null ? `${owner}.${fn.name}` : fn.name, {
-    typeParams: fn.typeParams.map((tp) => tp.name),
-    params,
-    ret,
-  });
-  const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
-  if (isDrop && owner !== null) userDrop.add(owner);
+function registerSig(
+  fn: FnDecl,
+  owner: string | null,
+  sigs: Map<string, FnSig>,
+  operators: Map<string, string>,
+  userDrop: Set<string>,
+): void {
+  const prevAlias = selfAlias;
+  selfAlias = owner;
+  try {
+    const params: CoreParam[] = fn.params.map((p) => ({
+      name: p.name,
+      isSelf: p.isSelf,
+      mode: p.mode,
+      ty: p.isSelf && owner !== null ? { kind: "name", name: owner, args: [] } : coreType(p.type),
+      span: p.span,
+    }));
+    const ret = coreType(fn.ret !== null ? fn.ret.type : null);
+    sigs.set(owner !== null ? `${owner}.${fn.name}` : fn.name, {
+      typeParams: fn.typeParams.map((tp) => tp.name),
+      params,
+      ret,
+    });
+    if (owner !== null) {
+      for (const a of fn.attrs) {
+        if (a.name === "operator" && a.args.length === 1) {
+          const raw = a.args[0]?.text ?? "";
+          if (raw.startsWith('"') && raw.endsWith('"')) {
+            const op = raw.slice(1, -1);
+            operators.set(`${owner}.${op}.${params.length}`, `${owner}.${fn.name}`);
+          }
+        }
+      }
+    }
+    const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
+    if (isDrop && owner !== null) userDrop.add(owner);
+  } finally {
+    selfAlias = prevAlias;
+  }
 }
 
 /** 第 2 遍：脱糖函数体 */
@@ -892,6 +921,7 @@ export function desugarModule(
   const structs = new Map<string, StructInfo>();
   const enums = new Map<string, EnumInfo>();
   const sigs = new Map<string, FnSig>();
+  const operators = new Map<string, string>();
   const userDrop = new Set<string>();
   const fns: CoreFn[] = [];
   const tParam: CoreType = { kind: "name", name: "T", args: [] };
@@ -956,24 +986,24 @@ export function desugarModule(
           enumNames.add(item.name);
           break;
         case "FnDecl":
-          registerSig(item, null, sigs, userDrop);
+          registerSig(item, null, sigs, operators, userDrop);
           if (mod !== file && modShort !== null && modShort !== "") {
-            registerSig(item, modShort, sigs, userDrop);
+            registerSig(item, modShort, sigs, operators, userDrop);
           }
           if (mod !== file && modPath !== null && modPath !== "" && modPath !== modShort) {
-            registerSig(item, modPath, sigs, userDrop);
+            registerSig(item, modPath, sigs, operators, userDrop);
           }
           break;
         case "ImplDecl": {
           const owner = implOwner(item);
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, owner, sigs, userDrop);
+            if (m.kind === "FnDecl") registerSig(m, owner, sigs, operators, userDrop);
           }
           break;
         }
         case "TraitDecl":
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, item.name, sigs, userDrop);
+            if (m.kind === "FnDecl") registerSig(m, item.name, sigs, operators, userDrop);
           }
           break;
         default:
@@ -1004,5 +1034,5 @@ export function desugarModule(
         break;
     }
   }
-  return { structs, enums, sigs, userDrop, fns };
+  return { structs, enums, sigs, operators, userDrop, fns };
 }

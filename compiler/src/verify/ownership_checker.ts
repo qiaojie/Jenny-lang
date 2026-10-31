@@ -757,9 +757,47 @@ class Checker {
     });
   }
 
+  private indexOpCall(e: Extract<CoreExpr, { kind: "index" }>): Extract<CoreExpr, { kind: "call" }> | null {
+    const t = this.inferType(e.target);
+    if (t === null) return null;
+    const base = autoDeref(t);
+    if (base.kind !== "name") return null;
+    const opFnKey = this.model.operators?.get(`${base.name}.[].2`);
+    if (opFnKey === undefined) return null;
+    const dot = opFnKey.indexOf(".");
+    const mName = dot >= 0 ? opFnKey.slice(dot + 1) : opFnKey;
+    return {
+      kind: "call",
+      callee: { kind: "field", target: e.target, name: mName, optional: false, span: e.span },
+      args: [{ mode: null, expr: e.index, span: e.index.span }],
+      span: e.span,
+    };
+  }
+
   private checkAssign(st: Extract<CoreStmt, { kind: "assign" }>): void {
-    for (const ix of st.indexes) this.checkExpr(ix);
     const b = this.lookup(st.base);
+    // c[i] = v 且容器实现了 @operator("[]=")：按 (mut self, idx, val) 方法调用检查
+    if ((st.op === undefined || st.op === "=") && st.indexed && b !== null && st.indexes.length > 0) {
+      const containerTy = st.fields.length > 0 ? this.placeType(b, st.fields) : b.ty;
+      const cBase = containerTy !== null ? autoDeref(containerTy) : null;
+      const opSetKey = cBase !== null && cBase.kind === "name" ? this.model.operators?.get(`${cBase.name}.[]=.3`) : undefined;
+      const sig = opSetKey !== undefined ? this.model.sigs.get(opSetKey) : undefined;
+      if (sig !== undefined && sig.params.length === 3) {
+        let lvExpr: CoreExpr =
+          st.base === "self" ? { kind: "self", span: st.span } : { kind: "ident", name: st.base, span: st.span };
+        for (const f of st.fields) lvExpr = { kind: "field", target: lvExpr, name: f, optional: false, span: st.span };
+        for (const ix of st.indexes.slice(0, -1)) this.checkExpr(ix);
+        const idxExpr = st.indexes[st.indexes.length - 1]!;
+        const saved = this.callReserve;
+        this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+        this.checkReceiver(lvExpr, "mut");
+        this.checkArg({ mode: null, expr: idxExpr, span: idxExpr.span }, sig.params[1]!);
+        this.checkArg({ mode: null, expr: st.value, span: st.value.span }, sig.params[2]!);
+        this.callReserve = saved;
+        return;
+      }
+    }
+    for (const ix of st.indexes) this.checkExpr(ix);
     const before = b?.state;
     const n0 = this.diagnostics.length;
     const destTy =
@@ -767,7 +805,32 @@ class Checker {
       : st.fields.length > 0 ? this.placeType(b, st.fields)
       : st.indexed ? (b.ty !== null ? elemType(b.ty) : null)
       : b.ty;
-    this.consumeInit(st.value, false, destTy);
+    if (st.op !== undefined && st.op !== "=") {
+      if (b !== null && b.state === "moved") {
+        this.err(E0201, st.span, `绑定 ${st.base} 已移交，不能参与复合赋值 ${st.op}`);
+        return;
+      }
+      const dBase = destTy !== null ? autoDeref(destTy) : null;
+      const opFnKey =
+        dBase !== null && dBase.kind === "name"
+          ? this.model.operators?.get(`${dBase.name}.${st.op.slice(0, -1)}.2`)
+          : undefined;
+      const sig = opFnKey !== undefined ? this.model.sigs.get(opFnKey) : undefined;
+      if (sig !== undefined && sig.params.length === 2) {
+        let lvExpr: CoreExpr =
+          st.base === "self" ? { kind: "self", span: st.span } : { kind: "ident", name: st.base, span: st.span };
+        for (const f of st.fields) lvExpr = { kind: "field", target: lvExpr, name: f, optional: false, span: st.span };
+        const saved = this.callReserve;
+        this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+        this.reserveAdd(lvExpr, "read");
+        this.checkArg({ mode: null, expr: st.value, span: st.value.span }, sig.params[1]!);
+        this.callReserve = saved;
+      } else {
+        this.consumeInit(st.value, false, destTy);
+      }
+    } else {
+      this.consumeInit(st.value, false, destTy);
+    }
     if (b === null) return;
     // E0219：drop 钩子里禁整体覆写 self（字段级写放开，core/02 §3.4 第 5 条）
     if (this.inDrop && st.base === "self" && st.fields.length === 0 && !st.indexed) {
@@ -976,10 +1039,22 @@ class Checker {
         this.hostViewOrigin(e.target, out);
         return;
       }
-      case "index":
+      case "index": {
+        const opCall = this.indexOpCall(e);
+        if (opCall !== null) {
+          for (const t of this.callApply(opCall).result) out.add(t);
+          return;
+        }
+        const targetTy = this.inferType(e.target);
+        if (!this.isViewTy(targetTy) && this.isViewTy(this.inferType(e))) {
+          const r = this.placeRoot(e.target);
+          if (r !== null) out.add(r);
+          return;
+        }
         // 下标穿过 []T 视图边或容器所有权边，元素内的视图随宿主 Origin
         this.collectOrigin(e.target, out);
         return;
+      }
       case "call": {
         const r = this.callApply(e).result;
         if (r.size > 0) {
@@ -1873,6 +1948,11 @@ class Checker {
         break;
       }
       case "index": {
+        const opCall = this.indexOpCall(e);
+        if (opCall !== null) {
+          this.checkCall(opCall);
+          break;
+        }
         // 下标位置不是字段链：容器与下标各自求值
         this.checkExpr(e.target);
         this.checkExpr(e.index);
@@ -1983,9 +2063,38 @@ class Checker {
         this.closureBoundary = sBound;
         break;
       }
-      case "seq":
+      case "seq": {
+        if (e.op !== undefined && e.exprs.length === 1) {
+          const opnd = e.exprs[0]!;
+          const ot = this.inferType(opnd.kind === "own" ? opnd.inner : opnd);
+          const base = ot !== null ? autoDeref(ot) : null;
+          const opFnKey = base !== null && base.kind === "name" ? this.model.operators?.get(`${base.name}.${e.op}.1`) : undefined;
+          const sig = opFnKey !== undefined ? this.model.sigs.get(opFnKey) : undefined;
+          if (sig !== undefined && sig.params.length === 1) {
+            this.checkArg({ mode: null, expr: opnd, span: opnd.span }, sig.params[0]!);
+            break;
+          }
+        }
+        if (e.op !== undefined && e.exprs.length === 2) {
+          const left = e.exprs[0]!;
+          const right = e.exprs[1]!;
+          const lt = this.inferType(left.kind === "own" ? left.inner : left);
+          const base = lt !== null ? autoDeref(lt) : null;
+          const opKey = e.op === "==" || e.op === "!=" ? "==" : e.op;
+          const opFnKey = base !== null && base.kind === "name" ? this.model.operators?.get(`${base.name}.${opKey}.2`) : undefined;
+          const sig = opFnKey !== undefined ? this.model.sigs.get(opFnKey) : undefined;
+          if (sig !== undefined && sig.params.length === 2) {
+            const saved = this.callReserve;
+            this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+            this.checkArg({ mode: null, expr: left, span: left.span }, sig.params[0]!);
+            this.checkArg({ mode: null, expr: right, span: right.span }, sig.params[1]!);
+            this.callReserve = saved;
+            break;
+          }
+        }
         for (const x of e.exprs) this.checkExpr(x);
         break;
+      }
       case "struct":
         for (const f of e.fields) this.checkExpr(f);
         break;

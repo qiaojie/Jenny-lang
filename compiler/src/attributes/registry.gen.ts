@@ -18,7 +18,7 @@ export interface AttrSpec {
 export const ATTRIBUTES: readonly AttrSpec[] = [
   { name: "tls", status: "vnext", positions: ["StaticDecl"], arg: "none" },
   { name: "safe", status: "vnext", positions: ["FnDecl"], arg: "string" },
-  { name: "operator", status: "vnext", positions: ["FnDecl"], arg: "string" },
+  { name: "operator", status: "现行", positions: ["FnDecl"], arg: "string" },
   { name: "dynamic", status: "vnext", positions: ["FnDecl"], arg: "none" },
   { name: "non_suspendable", status: "vnext", positions: ["StructDecl"], arg: "none" },
   { name: "repr", status: "vnext", positions: ["StructDecl"], arg: "ident" },

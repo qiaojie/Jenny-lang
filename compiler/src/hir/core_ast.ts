@@ -51,7 +51,7 @@ export type CoreExpr =
       readonly body: readonly CoreStmt[];
       readonly span: SourceSpan;
     }
-  | { readonly kind: "seq"; readonly exprs: readonly CoreExpr[]; readonly span: SourceSpan }
+  | { readonly kind: "seq"; readonly exprs: readonly CoreExpr[]; readonly op?: string; readonly span: SourceSpan }
   | { readonly kind: "struct"; readonly typeName: string; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
   | { readonly kind: "alloc"; readonly typeName: string; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
   | {
@@ -135,6 +135,7 @@ export type CoreStmt =
       readonly fields: readonly string[];
       readonly indexed: boolean;
       readonly indexes: readonly CoreExpr[];
+      readonly op?: string;
       readonly value: CoreExpr;
       readonly span: SourceSpan;
     }
@@ -202,6 +203,7 @@ export interface DesugarResult {
   /** enum / error 名 → 变体表（名、负载类型、record 字段名） */
   readonly enums: ReadonlyMap<string, EnumInfo>;
   readonly sigs: ReadonlyMap<string, FnSig>;
+  readonly operators?: ReadonlyMap<string, string>;
   readonly userDrop: ReadonlySet<string>;
   readonly fns: readonly CoreFn[];
 }

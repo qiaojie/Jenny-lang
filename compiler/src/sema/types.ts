@@ -624,7 +624,28 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
     }
     case "index": {
       const t = inferType(model, e.target, env);
-      return t !== null ? elemType(t) : null;
+      if (t === null) return null;
+      const base = autoDeref(t);
+      if (base.kind === "name") {
+        const opFnKey = model.operators?.get(`${base.name}.[].2`);
+        if (opFnKey !== undefined) {
+          const sig = model.sigs.get(opFnKey);
+          if (sig?.ret != null) {
+            const st = model.structs.get(base.name) ?? model.enums.get(base.name);
+            const substEnv =
+              st !== undefined && st.typeParams.length > 0 ? argMap(st.typeParams, base.args) : new Map<string, CoreType>();
+            return subst(sig.ret, substEnv);
+          }
+        }
+      }
+      if (e.index.kind === "struct" && (e.index.typeName === "Range" || e.index.typeName === "RangeInclusive")) {
+        if (base.kind === "name" && (base.name === "String" || base.name === "str" || base.name === "literal")) {
+          return strTy();
+        }
+        const el = elemType(t);
+        if (el !== null) return { kind: "slice", elem: el };
+      }
+      return elemType(t);
     }
     case "struct": {
       if ((e.typeName === "Range" || e.typeName === "RangeInclusive") && e.fields.length > 0) {
@@ -662,7 +683,54 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
       }
       return null;
     }
-    case "seq":
+    case "seq": {
+      if (e.op !== undefined) {
+        if (e.exprs.length === 1) {
+          if (e.op === "!") return name("bool");
+          const ot = inferType(model, e.exprs[0]!, env);
+          if (ot === null) return null;
+          const base = autoDeref(ot);
+          if (base.kind === "name") {
+            const opFnKey = model.operators?.get(`${base.name}.${e.op}.1`);
+            if (opFnKey !== undefined) {
+              const sig = model.sigs.get(opFnKey);
+              if (sig?.ret != null) {
+                const st = model.structs.get(base.name) ?? model.enums.get(base.name);
+                const substEnv =
+                  st !== undefined && st.typeParams.length > 0 ? argMap(st.typeParams, base.args) : new Map<string, CoreType>();
+                return subst(sig.ret, substEnv);
+              }
+            }
+          }
+          return ot;
+        }
+        if (e.exprs.length === 2) {
+          if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
+            return name("bool");
+          }
+          const lt = inferType(model, e.exprs[0]!, env);
+          if (lt === null) return null;
+          const base = autoDeref(lt);
+          if (base.kind === "name") {
+            const opFnKey = model.operators?.get(`${base.name}.${e.op}.2`);
+            if (opFnKey !== undefined) {
+              const sig = model.sigs.get(opFnKey);
+              if (sig?.ret != null) {
+                const st = model.structs.get(base.name) ?? model.enums.get(base.name);
+                const substEnv =
+                  st !== undefined && st.typeParams.length > 0 ? argMap(st.typeParams, base.args) : new Map<string, CoreType>();
+                return subst(sig.ret, substEnv);
+              }
+            }
+            if (e.op === "+" && (base.name === "String" || base.name === "str" || base.name === "literal")) {
+              return name("String");
+            }
+          }
+          return lt;
+        }
+      }
+      return null;
+    }
     case "loop":
     case "island":
       return null;

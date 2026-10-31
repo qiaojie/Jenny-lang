@@ -50,7 +50,7 @@
 - **存储/引用构造器**：`heap` `gc` `raw` `arena` `handle` `borrow` `shared`——在类型位置一律按构造器解析（类型命名空间保留：不得用作类型名、类型别名与泛型形参名），在 `new` 之后作类型头；值命名空间不保留，可作局部名（[路径提案](../../../plan/archive/dot_path_unification_proposal.md) §6）；
 - **创建、释放与构造**（2026-10-24 拍板，S4 落地）：`new`（其后紧跟 `NewHead` 首词，或紧跟 `(` 且配对 `)` 之后紧跟 `NewHead` 首词时生效，前瞻不跨语句终结）；`stack`（仅作 `new` 类型头）；`drop`（仅在语句开头、后随表达式起始记号且不是 `(` 时生效）；`fill`（仅 `InitList` 中的 `fill:`）；
 - **构造器参数**：`weak`（仅 `gc(weak)` / `shared(..., weak)`）、`readonly` `mutex` `rwlock` `atomic`（仅 `shared(...)`）；`borrow(mut)` 中的 `mut` 仍是保留字；
-- **其他**：`c`（仅 `import c "..." as X`）、`to`（`delegate ... to`）、`copy`（闭包捕获）、`dsl` / `expr`（`@spin` 之后）、`await`（`.await` 后缀）、`async`（仅 `fn` 之前，deferred，2026-10-25）、`static`（仅顶层声明开头，含属性之后，2026-10-25）、`rcheck`（仅语句开头、其后紧跟 `(`，运行期借用围栏，deferred，2026-10-25）。
+- **其他**：`c`（仅 `import c "..." as X`）、`to`（`delegate ... to`）、`copy`（闭包捕获）、`dsl` / `expr`（`@spin` 之后）、`await`（`.await` 后缀）、`async`（仅 `fn` 之前，deferred，2026-10-25）、`static`（仅顶层声明开头，含属性之后，2026-10-25）、`rcheck`（仅语句开头、其后紧跟 `(`，运行期借用围栏，deferred，2026-10-25）、`sizeof` / `alignof` / `typeid`（仅值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()`，编译期/泛型类型查询算符，2026-10-31 `S1.4c-2` / `P-15`）。
 - **结果与可空构造**（2026-10-25，[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) E1）：`some` / `ok` / `err` 只在模式位置与构造表达式位置（其后紧跟 `(`）是终结符；其余位置是普通标识符，可作变量、`catch` 绑定（`catch err { … }`）、字段与参数名。
 
 **deferred 关键字**（00 推演 🟡-9）：表中 `iter`、`yield`（§7）、`dyn`、`delegate`（next/01）、`try`（附录 B.2 第 1 条）已保留但为 deferred，MVP 编译器遇到即报 `E0109`。
@@ -76,7 +76,7 @@
 | 1 | 后缀访问与传播 | `.` `()` `[]` `?.` `?` `.await` (deferred) | 左 | 字段/方法调用、下标、可空链式访问、错误/可空传播、异步挂起 |
 | 2 | 一元前缀 | `!` `-` `~` | 右 | 逻辑非、取负、按位取反；`own` 与对象创建 `new <类型头> <值>`（上下文关键字，不属算符）同级结合：`new heap a + b` 解析为 `(new heap a) + b` |
 | 3 | 乘除模 | `*` `/` `%` | 左 | 整数溢出、除零为故障，开发与发布构建一致（core/01 §1.3） |
-| 4 | 加减 | `+` `-` | 左 | 算术加减、字符串/切片拼接 |
+| 4 | 加减 | `+` `-` | 左 | 算术加减、`String + String` 内建拼接（切片 `[]T` 不支持 `+` 拼接）；全语言 14 级算符的四类语义与 `@operator` 可重载边界见 [next/01 §1.2](./01_traits_and_generics.md) |
 | 5 | 位移 | `<<` `>>` | 左 | |
 | 6 | 按位与 | `&` | 左 | **严禁作为一元取地址运算符** |
 | 7 | 按位异或 / 或 | `^` `\|` | 左 | 两者同级、左结合（旧表原样保留） |
@@ -656,9 +656,11 @@ ArgList         = Arg , { "," , Arg } ;
 Arg             = [ Ident , ":" ] , [ "mut" | "own" ] , Expr ; (* 调用点三态 f(mut x) / f(own x)：core/02 §2.1；C2.1 回填。实参中的 own 按本修饰符解析，UnaryExpr 的前缀 own 只用于值位置（00 推演 🟡-2） *)
 PrimaryExpr     = Literal | Ident | "self" | "result" | "null"
                 | "old" , "(" , Expr , ")"
+                | TypeQueryExpr
                 | IfExpr | MatchExpr | ClosureExpr | ConstructExpr | SpinExpr
                 | "(" , Expr , { "," , Expr } , ")"      (* 分组 / 元组 *)
                 | ArrayLit ;
+TypeQueryExpr   = ( "sizeof" | "alignof" | "typeid" ) , "<" , TypeExpr , ">" , "(" , ")" ;   (* 2026-10-31 S1.4c-2 / P-15 *)
 Literal         = IntLit | FloatLit | StringLit | CharLit | "true" | "false" ;
 ArrayLit        = "[" , Expr , { "," , Expr } , "]" ;
 ConstructExpr   = ConstructHead , "{" , [ InitList ] , "}" ;   (* 条件位置不解析为构造，附录 B.2 第 7 条 *)

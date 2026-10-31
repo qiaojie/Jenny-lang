@@ -113,7 +113,7 @@ export interface ParseResult {
 /** 内部控制流异常：诊断已入列，抛至语句/声明边界恢复 */
 class ParseError extends Error {}
 
-const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%="]);
+const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "^=", "|="]);
 
 /** 存储/引用构造器（类型上下文关键字，next/00 §1.2 上下文关键字段落） */
 export const REF_CTORS: ReadonlySet<string> = new Set(["heap", "gc", "raw", "arena", "handle", "borrow", "shared"]);
@@ -621,6 +621,12 @@ export class Parser {
         return { kind: "TypeSlice", elem, span: mergeSpans(tok.span, elem.span) };
       }
       const len = this.peek();
+      if (len.kind === "ident" && (len.value === "sizeof" || len.value === "alignof" || len.value === "typeid")) {
+        const lenExpr = this.parseExpr(0);
+        this.expect("]");
+        const elem = this.parseTypeExpr();
+        return { kind: "TypeArray", len: "0", lenExpr, elem, span: mergeSpans(tok.span, elem.span) };
+      }
       if (len.kind !== "int") this.error(`定长数组长度期望整数字面量，得到 ${describeToken(len)}`, len.span);
       this.next();
       this.expect("]");

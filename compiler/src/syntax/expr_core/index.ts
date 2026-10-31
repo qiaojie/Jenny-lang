@@ -77,13 +77,32 @@ function unaryNud(op: "!" | "-" | "~") {
   };
 }
 
+function typeQueryNud(op: "sizeof" | "alignof" | "typeid") {
+  return (p: Parser, tok: Token): Expr => {
+    const mark = p.mark();
+    try {
+      p.next();
+      p.expect("<");
+      const targetType = p.parseTypeExpr();
+      p.splitShr();
+      p.expect(">");
+      p.expect("(");
+      const close = p.expect(")");
+      return { kind: "TypeQueryExpr", op, targetType, span: mergeSpans(tok.span, close.span) };
+    } catch {
+      p.reset(mark);
+      return pathNud(p, tok);
+    }
+  };
+}
+
 export const feature: SyntaxFeature = {
   name: "expr_core",
   tier: "mvp",
   covers: [
     "Expr", "LogicOrExpr", "LogicAndExpr", "CompareExpr", "RangeExpr", "BitOrExpr",
     "BitAndExpr", "ShiftExpr", "AddExpr", "MulExpr", "UnaryExpr", "PostfixExpr",
-    "PostfixOp", "ArgList", "Arg", "PrimaryExpr", "Literal", "ArrayLit",
+    "PostfixOp", "ArgList", "Arg", "PrimaryExpr", "TypeQueryExpr", "Literal", "ArrayLit",
     "ConstructExpr", "ConstructHead", "ConstructableScalar", "ArrayHead", "InitList", "FieldInit", "PosInit",
   ],
   prattHooks: {
@@ -94,6 +113,9 @@ export const feature: SyntaxFeature = {
       some: pathNud,
       ok: pathNud,
       err: pathNud,
+      sizeof: typeQueryNud("sizeof"),
+      alignof: typeQueryNud("alignof"),
+      typeid: typeQueryNud("typeid"),
       true: (p, tok) => {
         p.next();
         return { kind: "LiteralExpr", litKind: "bool", value: tok.value, span: tok.span };

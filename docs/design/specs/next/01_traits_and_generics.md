@@ -50,15 +50,26 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
 
 **接收者与参数三态**：trait 方法签名与本卷全部示例遵守 MVP 参数三态铁律——默认只读借用（无 `&T`）、`mut` 原地修改、`own` 所有权移交；接收者只标意图、不标存储域（方法只挂在值类型 `T` 上，调用点自动脱壳一层的完整规则见 [core/02 §2.5](../core/02_ownership_and_borrowing.md)，回归时零新增语法）。
 
-### 1.2 自动合成基础能力（免 `@derive` 样板）与 `@operator` 注解
+### 1.2 自动合成基础能力（免 `@derive` 样板）、全语言运算符分类与 `@operator` 注解（2026-10-31 `S1.4c-2` / `P-15`）
 
-站在 Token 经济学（消灭无脑样板代码）视角下，Jenny 彻底废除传统语言中满屏的 `@derive(Eq, PartialEq, Hash, Debug, Clone)` 噪音：
+站在 Token 经济学（消灭无脑样板代码）视角下，Jenny 彻底废除传统语言中满屏的 `@derive(Eq, PartialEq, Hash, Debug, Clone)` 噪音，并将全语言 [14 级运算符](./00_syntax_and_control_flow.md) 统一收口于四类确定性机制：
 
-1. **纯数据类型的基础能力默认自动合成（Zero-Boilerplate Synthesis）**：
-   - 只要一个 `struct` 或 `enum` 的所有字段均支持相等比较/哈希/格式化，编译器**默认自动为其合成按字段逐一比对的 `==`、`!=`、`.hash()` 以及结构化调试文本 `.to_debug_str()`**；合成实现走与手写 `impl` 相同的白盒 `Eq`/`Ord`/`Hash` 契约底座（见 [core/01 §8](../core/01_types.md)），无二套语义；
-   - 仅当开发者需要自定义特殊比较逻辑（如忽略某个缓存时间戳字段）时，才需通过在 `impl` 中定义 `@operator("==")` 显式覆写默认合成实现。
-2. **`@operator("...")` 方法注解 + 高内聚领域 Trait**：
-   - 避免将 `+`, `-`, `*`, `/`, `[]` 拆碎成二十多个单方法 Trait（如 Rust 的 `std::ops::*`）。直接在 `impl Type` 中使用 `@operator("+")` 绑定预定义安全运算符（`+`, `-`, `*`, `/`, `%`, `==`, `<=>`, `[]`, `[]=`），并通过 `Equatable`、`Comparable`、`Numeric` 进行高内聚泛型约束：
+1. **全语言 14 级运算符的四类划分**：
+   - **第一类：语言结构、类型查询与控制流算符（严禁任何形式重载）**：`.`、`()`、`?.`、`?`、`catch`、`.as<T>()`、`.try_as<T>()`、`sizeof<T>()`、`alignof<T>()`、`typeid<T>()`、`.await`、`own`、`new`、`..`、`..=`、`is`、`!`、`&&`、`||`、`??`、`|>`、`=`；
+   - **第二类：相等与全序比较算符（由内建 `Eq` / `Ord` 契约统一驱动，废除幽灵记号 `<=>`）**：`==`、`!=`、`<`、`<=`、`>`、`>=`；
+   - **第三类：算术、位运算与移位算符（支持 `@operator` 白名单重载）**：一元 `-`/`~`、二元 `*`/`/`/`%`/`+`/`-`/`<<`/`>>`/`&`/`^`/`|`（`String + String` 为内建字符串拼接，切片 `[]T` 不支持 `+` 拼接）；
+   - **第四类：容器下标与复合赋值（受控 `@operator` 与确定性脱糖）**：`c[i]` 绑定 `@operator("[]")`、`c[i] = v` 绑定 `@operator("[]=")`、`lv op= rhs`（`op` $\in \{+, -, *, /, \%\}$）禁止单独重载，仅对默认只读 `self` 的二元 `@operator("op")` 按 [core/02 §3.1 第 7 条](../core/02_ownership_and_borrowing.md) 单位置受控求值与“先写入新值、后析构旧临时”协议确定性脱糖（对 `own self` 二元算符调用 `lv op= rhs` 报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**）。
+2. **纯数据类型的基础能力默认自动合成（Zero-Boilerplate Synthesis）**：
+   - 只要一个 `struct` 或 `enum` 的所有字段/载荷均支持相等比较/哈希（不含 `f32`/`f64`、`handle T` 与 `UniqueMove` 资源），编译器**默认自动为其合成按声明序逐字段比对的 `Eq`（`==`/`!=`）与 `Hash`（`.hash()`）**；合成实现走与手写 `impl` 相同的白盒 `Eq`/`Ord`/`Hash` 契约底座（见 [core/01 §8](../core/01_types.md) 与 [next/10 §1.2](./10_builtins_registry.md)），无二套语义；
+   - **相等与全序比较桥接**：在 `impl T` 中编写 `@operator("==") pub fn eq(self, other: T) -> bool` 与显式编写 `impl Eq for T` 语义完全等价（自动登记 `T: Eq` 满足性，且 `a != b` 恒脱糖为 `!(a == b)` 保证互补性；二者在同一包内互斥，重复或同时声明报 **`E0317_DUPLICATE_NAME`**）。自定义类型的 `<`、`<=`、`>`、`>=` 统一通过实现 `impl Ord for T`（`cmp(self, other: Self) -> Ordering`，要求 `T: Eq`）获得。
+3. **`@operator("...")` 14 项白名单、签名良构与包级唯一性**：
+   - 避免将算符拆碎成二十多个单方法 Trait。`@operator` 仅允许附着在 `impl` 块内的 `FnDecl` 上，参数必须属于以下 **14 个合法算符字符串字面量**之一（非法位置、非白名单字符串或签名形态违例统一报 **`E0112_UNKNOWN_ATTRIBUTE`**；对未定义对应算符的类型使用运算符报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**）：
+     - **二元算术/位运算**（`"+"`, `"-"`, `"*"`, `"/"`, `"%"`, `"&"`, `"|"`, `"^"`, `"<<"`, `">>"`）：恰好 2 个形参 `(self, rhs: Rhs)` 或 `(own self, rhs: Rhs)`（严禁 `mut self`），返回非 `void` 且无 `! E` 错误通道；
+     - **一元前缀**（`"-"` 单参, `"~"`）：恰好 1 个形参 `(self)` 或 `(own self)`（严禁 `mut self`），返回非 `void` 且无 `! E`；
+     - **相等比较**（`"=="`）：恰好 2 个形参 `(self, other: Self)`，返回 `bool` 且无 `! E`（禁止单独重载 `"!="`）；
+     - **下标读取**（`"[]"`）：恰好 2 个形参 `(self, idx: Idx)`，返回类型 `Elem` 必须满足 `(TrivialCopy(Elem) ∨ SharedValue(Elem)) ∨ IsView(Elem)` 且无 `! E`（严禁返回 `UniqueMove`）；当 `IsView(Elem)` 时完全纳入 [core/03 §3.3](../core/03_views_and_origin.md) 的 `FlowContract` + `FlowImpl` 溯源检查（`TrivialCopy` 接收者返回借用局部副本的切片报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**）；
+     - **下标写入**（`"[]="`）：恰好 3 个形参 `(mut self, idx: Idx, val: Val)`，返回 `void` 且无 `! E`。
+   - **包级全局唯一性（`E0317_DUPLICATE_NAME`）**：同一目标类型 `T` 在全包所有 `impl` 块中对同一 `(算符字面量, 形参个数)` 至多只能声明一次（不支持按不同 `Rhs` 类型做多态重载），重复声明报 **`E0317_DUPLICATE_NAME`**。
 
 ```jenny
 pub struct Vec3 {
@@ -66,7 +77,6 @@ pub struct Vec3 {
     pub y: f64,
     pub z: f64,
 }
-// 注：Vec3 已默认自动具备 ==、!=、.hash() 与 .to_debug_str()，无需手写！
 
 impl Vec3 {
     @operator("+")
@@ -217,6 +227,19 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈
 2. **栈 `dyn`** 上调用 `own self` 方法报 `E0211` 绑定变体：没有可消费的值。**`gc dyn`** 上同样报 `E0211`：它是共享引用，见 §2.3；
 3. 消费型向下转型见 §2.3。
 
+**编译期/泛型类型查询三算符（`sizeof<T>()` / `alignof<T>()` / `typeid<T>()`）、`CanonicalTypeKey` 规范与 `dyn_type_id()`**（2026-10-31 `S1.4c-2` / `P-15`）：
+
+1. **三算符良构约束与单态化 vs 字典模式求值时机**：
+   - **`sizeof<T>() -> usize` 与 `alignof<T>() -> usize`**：要求 `T` 为有固定物理尺寸的完整类型（禁止 `void`、`never`、裸 `dyn Trait` / `mut dyn Trait`，违者报 **`E0340_INVALID_TYPE_QUERY_TARGET`**）。当 `T` 为具体类型（或经单态化展开后）时为编译期常量，**可用于定长数组长度 `[sizeof<Header>()]u8`** 及 `@spin expr` / `@spin fn`；当 `T` 为未单态化的泛型形参时，降级为运行期读取隐藏字典形参 `__td.size` / `__td.align`（禁止在泛型体内用于 `[sizeof<T>()]u8` 数组长度或 `@spin expr`，违者报 `E0340`）；
+   - **`typeid<T>() -> u64`**：要求 `T` 满足 **`¬IsView(T) ∧ ¬ContainsBrand(T)`** 且非 `void`/`never`（禁止对借用视图 `str`、`[]U`、`dyn Trait`、栈闭包、含视图字段的 `struct`/`enum`，或含编译期区域品牌 `'a` 的类型如 `BumpArena<'a>` / `arena('a) U` 求静态类型指纹，违者报 **`E0340_INVALID_TYPE_QUERY_TARGET`**）。支持**两阶段检查**（§4.1 第 4 条）：泛型函数定义处允许对类型形参写 `typeid<T>()` 并读取 `__td.type_id`；在每个实例化点校验具体实参满足 `¬IsView(T) ∧ ¬ContainsBrand(T)`（违者在实例化点报 `E0340`）；
+   - **`dyn_val.dyn_type_id() -> u64`**：所有 `dyn Trait` / `mut dyn Trait` / `heap dyn Trait` / `gc dyn Trait` 内建提供只读方法 `.dyn_type_id() -> u64`（直接读取 `vtable->type_id`），与 `typeid<Concrete>()` 共用同一生成公式；不提供从值表达式反向推导类型的 `typeof(expr)`。
+2. **`CanonicalTypeKey` 唯一规范化键与全构建图碰撞检测（`E0341_TYPE_ID_COLLISION`）**：
+   - 任意满足 `¬IsView(T) ∧ ¬ContainsBrand(T)` 的类型 `T` 先将关联类型投影完全归一为具体目标类型，再按以下无空格规则确定 `(PkgModKey, CanonicalTypeKey)`：
+     - 内建非泛型类型：`PkgModKey = "builtin"`，`CanonicalTypeKey = "<TypeName>"`；
+     - 内建泛型与构造器：`PkgModKey = "builtin"`，子类型全称 `full(U)`（当 `PkgModKey(U) == "builtin"` 时取 `CanonicalTypeKey(U)`，否则取 `PkgModKey(U) + ":" + CanonicalTypeKey(U)`）：`Vec<U>` $\rightarrow$ `"Vec<" + full(U) + ">"`（`SlotBuf`/`SlotPut`/`Range`/`RangeInclusive` 同理），可空 `U?` $\rightarrow$ `"opt<" + full(U) + ">"`（`heap? U` 先归一为 `opt<heap<U>>`），结果 `U ! E1 | E2` $\rightarrow$ `"res<" + full(U) + "!" + sort(full(Ei)).join("|") + ">"`，定长数组 `[N]U` $\rightarrow$ `"[" + N + "]" + full(U)`，元组 $\rightarrow$ `"(" + full(U1) + "," + ... + ")"`，存储与外源构造器 $\rightarrow$ `"heap<...>"` / `"gc<...>"` / `"gc_weak<...>"` / `"shared<" + mode + "," + full(U) + ">"` / `"shared_weak<" + mode + "," + full(U) + ">"`（裸 `shared` 归一为 `mode = "readonly"`）/ `"handle<...>"` / `"borrow<...>"` / `"borrow_mut<...>"` / `"arena<...>"`（含 `"arena<str>"`）/ `"arena_mut<...>"` / `"raw<...>"` / `"raw_mut<...>"`，装箱函数与擦除多态 $\rightarrow$ `"heap_fn<(" + params + ")->" + full(Ret) + errSuffix + ">"`（每个形参编码为 `(read|mut|own):full(Pi)`）/ `"gc_fn<...>"` / `"heap_dyn<...>"` / `"gc_dyn<...>"`；
+     - 用户包名义类型（`struct`/`enum`/`error`）：`PkgModKey = "<pkg_id>::<mod_path>"`（单文件模式取 `"<main>"`），`CanonicalTypeKey = "<DeclName>"` 或 `"<DeclName><" + full(U1) + ",...>"`。
+   - 生成公式固定为 $\text{typeid}(T) = (\text{fnv1a}_{32}(\text{PkgModKey}) \ll 32) \mid \text{fnv1a}_{32}(\text{CanonicalTypeKey})$。编译器在全构建图维护全局映射 `Map<u64, string>`，若两个不同规范化类型产生相同 64 位 `type_id`，静态报 **`E0341_TYPE_ID_COLLISION`**。
+
 ### 2.3 基于类型指纹的安全向下转型（`if elem is ConcreteType(v)`）
 
 为了在不引入 C++ 重量级 RTTI 字符串表的前提下，支持像 Go 的 `v, ok := x.(ConcreteType)` / `type switch` 一样安全的运行时向下转型（Downcasting）：
@@ -260,20 +283,21 @@ Jenny **严禁 C++ 风格的鸭子类型无约束模板**，所有泛型类型�
 
 > [^6] **与旧卷差异**：旧 04 卷本条的成立依据是"4B 句柄 / 8B 裸指针双表示下全等宽"；GC vNext 已废除双表示（全 8B 裸指针），同构擦除的成立性更强、且不再依赖句柄池。
 
-### 3.2 字典传递类型描述符 `JnTypeDict` 规范布局（S2-PATCH-6 落地）
+### 3.2 字典传递类型描述符 `JnTypeDict` 规范布局（S2-PATCH-6 落地；2026-10-31 `S1.4c-2` / `P-15` 扩为九元组）
 
-S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携带完整的复制/析构/引用计数/追踪协议，则同一份泛型机器码在 `Vec<String>` / `Vec<gc Node>` 上必然丢失 retain，酿成内存错误。规范布局固定为**八元组**（2026-10-26：写屏障标志删除，新增 `detach_fn`，仍为八项）：
+S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携带完整的复制/析构/引用计数/追踪协议，则同一份泛型机器码在 `Vec<String>` / `Vec<gc Node>` 上必然丢失 retain，酿成内存错误。规范布局在原八元组基础上于第 0 槽追加 `type_id: u64`（与 `VTable` 头 0 槽对齐），固定为**九元组**（2026-10-26：写屏障标志删除，新增 `detach_fn`；2026-10-31 `P-15`：前置追加 `type_id: u64`，完整保留原八项）：
 
-| 字段 | 类型 | 各特征下的织入义务 |
-| :--- | :--- | :--- |
-| `size: u64` | 标量 | 槽位宽度计算的 ground truth（对应单态化的 `sizeof(T)`） |
-| `align: u64` | 标量 | 槽位对齐 |
-| `copy_fn` | 函数指针 | 按位拷贝（移动语义载体）：`TrivialCopy` 退化为 `memcpy`；`UniqueMove` 的移动点同样走按位拷贝，源槽失效由机器码静态保证；`SharedValue` 的**浅拷贝**（不含 retain） |
-| `drop_fn` | 函数指针或 null | `NeedsDrop` 必载（元素级析构）；`TrivialCopy` 为 null（销毁无元素级义务） |
-| `retain_fn` | 函数指针或 null | `SharedValue` 必载（如 `String` 的 `jn_str_retain`），缺失即 rc 漏加 → Double-Free；其余为 null |
-| `release_fn` | 函数指针或 null | `SharedValue` 必载，与 `retain_fn` 配对 |
-| `trace_fn` | 函数指针或 null | `MayContainStrongGc` 必载（按指针位图追踪元素内的 `gc U`，供后备追踪标记）；其余为 null |
-| `detach_fn` | 函数指针或 null | `MayContainStrongGc` 必载（2026-10-26）：后备追踪清扫时可变地拆除元素内的强 `gc` 边（next/03 §4.4、§6.4）；其余为 null |
+| 槽位 | 字段 | 类型 | 各特征下的织入义务 |
+| :---: | :--- | :--- | :--- |
+| 0 | `type_id: u64` | 标量 | 64 位复合 FNV-1a 类型指纹（与 VTable 头 0 槽及 `typeid<T>()` 同源；当实参为视图 `IsView(T)` 时置 `0`） |
+| 1 | `size: u64` | 标量 | 槽位宽度计算的 ground truth（对应单态化的 `sizeof<T>()`） |
+| 2 | `align: u64` | 标量 | 槽位对齐（对应单态化的 `alignof<T>()`） |
+| 3 | `copy_fn` | 函数指针 | 按位拷贝（移动语义载体）：`TrivialCopy` 退化为 `memcpy`；`UniqueMove` 的移动点同样走按位拷贝，源槽失效由机器码静态保证；`SharedValue` 的**浅拷贝**（不含 retain） |
+| 4 | `drop_fn` | 函数指针或 null | `NeedsDrop` 必载（元素级析构）；`TrivialCopy` 为 null（销毁无元素级义务） |
+| 5 | `retain_fn` | 函数指针或 null | `SharedValue` 必载（如 `String` 的 `jn_str_retain`），缺失即 rc 漏加 → Double-Free；其余为 null |
+| 6 | `release_fn` | 函数指针或 null | `SharedValue` 必载，与 `retain_fn` 配对 |
+| 7 | `trace_fn` | 函数指针或 null | `MayContainStrongGc` 必载（按指针位图追踪元素内的 `gc U`，供后备追踪标记）；其余为 null |
+| 8 | `detach_fn` | 函数指针或 null | `MayContainStrongGc` 必载（2026-10-26）：后备追踪清扫时可变地拆除元素内的强 `gc` 边（next/03 §4.4、§6.4）；其余为 null |
 
 > 2026-10-26：原 `gc_write_barrier_flag` 删除（next/03 写屏障随统一引用计数删除）；`gc U` 元素的计数由 `retain_fn` / `release_fn` 承担，与 `String` 同一套类型驱动生成。
 
@@ -310,7 +334,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
   4. **两类判定的时机不同**（[19 号推演](../tests/19_memory_closure_dry_run.md) 19/D-1）：
      - 所有权操作（第 1–3 条）：定义处按保守假设检查，已覆盖全部实例，**实例化处不新增诊断**；
      - 视图（2026-10-26 全量推演 C-03）：类型形参的值按“可能是视图”参与 core/03 §3.3a 被调方规则（可作写入 `mut` 位置的视图源，其 Origin 计为该形参）；调用方规则按实例化后的类型判定，泛型实例自动覆盖；
-     - 类型良构谓词——`ArenaStorable`（next/04 §6.2）、`TreeOnly` 非树宿主禁令（next/05 §5.3，2026-10-26；2026-10-28 由 `ContainsGuard` 并入）、`DomainBound`（next/02 §5.1）、构造器组合矩阵（next/00 §1.7.1）、含 `gc` 类型的钩子禁令 `E0213`（next/03 §11 第 3 条）、`Send` / `Sync` 约束的满足：定义处只检查写出的具体类型，涉及形参的部分**推迟到实例化后检查**，违者在实例化点报错并指向定义。这与既有的“定义处 + 实例化后两次检查”一致。
+     - 类型良构谓词——`ArenaStorable`（next/04 §6.2）、`TreeOnly` 非树宿主禁令（next/05 §5.3，2026-10-26；2026-10-28 由 `ContainsGuard` 并入）、`DomainBound`（next/02 §5.1）、构造器组合矩阵（next/00 §1.7.1）、含 `gc` 类型的钩子禁令 `E0213`（next/03 §11 第 3 条）、`Send` / `Sync` 约束的满足、以及泛型体内 `typeid<T>()` 的 `¬IsView(T) ∧ ¬ContainsBrand(T)` 约束（`E0340`，§2.2）：定义处只检查写出的具体类型，涉及形参的部分**推迟到实例化后检查**，违者在实例化点报错并指向定义。这与既有的“定义处 + 实例化后两次检查”一致。
   示例：`pub fn dup<T: TrivialCopy>(x: T) -> (T, T) { val y = x  return (x, y) }`；不写约束则 `val y = x` 报 `E0211`。
 - **`Mutate` 特征已删除**（S2-PATCH-5 方案 a）：`mut self` 的可变性由参数三态与 `E0106` 静态表达，不属于类型特征，也不属于 effect 标签（MVP core/04 §5.2 标签集 11→6 已同步删除）。
 

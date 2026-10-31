@@ -70,6 +70,7 @@ export interface TypeBrand extends Node {
 export interface TypeArray extends Node {
   readonly kind: "TypeArray"; // [N]T
   readonly len: string; // IntLit 原文
+  readonly lenExpr?: Expr; // [sizeof<T>()]U 等编译期常量长度表达式（S1.4c-2）
   readonly elem: TypeExpr;
 }
 export interface TypeSlice extends Node {
@@ -140,6 +141,7 @@ export type Expr =
   | PropagateExpr
   | AwaitExpr
   | CastExpr
+  | TypeQueryExpr
   | PipeExpr
   | CatchExpr
   | IfExpr
@@ -250,6 +252,12 @@ export interface CastExpr extends Node {
   readonly target: Expr;
   readonly toType: TypeExpr;
   readonly checked: boolean; // true = try_as，false = as
+}
+/** sizeof<T>() / alignof<T>() / typeid<T>()：类型查询算符（2026-10-31 S1.4c-2 / P-15） */
+export interface TypeQueryExpr extends Node {
+  readonly kind: "TypeQueryExpr";
+  readonly op: "sizeof" | "alignof" | "typeid";
+  readonly targetType: TypeExpr;
 }
 export interface PipeArg extends Node {
   readonly kind: "PipeArg";

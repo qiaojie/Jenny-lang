@@ -1,0 +1,21 @@
+// case: E0340-P1
+// spec: next/01 §3.2, §3.2.1（sizeof<T>() / alignof<T>() / typeid<T>() 对定长非视图类型与 [sizeof<u32>()]u8 数组长度正常求值）
+// expect: -
+// mode: run
+// milestone: M4
+
+struct Point {
+  x: i64
+  y: i64
+}
+
+fn good_type_query() -> usize {
+  val s: usize = sizeof<Point>()
+  val a: usize = alignof<Point>()
+  val id: u64 = typeid<Point>()
+  val buf: [sizeof<u32>()]u8 = [1, 2, 3, 4]
+  if id == 0 {
+    return 0
+  }
+  return s + a + buf.len().as<usize>()
+}

@@ -107,7 +107,7 @@ function printType(t: TypeExpr): string {
     case "TypeBrand":
       return `'${t.name}`;
     case "TypeArray":
-      return `[${t.len}]${printType(t.elem)}`;
+      return `[${t.lenExpr !== undefined ? printExpr(t.lenExpr, 0, "") : t.len}]${printType(t.elem)}`;
     case "TypeSlice":
       return `[]${printType(t.elem)}`;
     case "TypeDyn":
@@ -324,6 +324,9 @@ function printExpr(e: Expr, ctx: number, ind: string): string {
       break;
     case "CastExpr":
       s = `${printExpr(e.target, BP_POSTFIX, ind)}.${e.checked ? "try_as" : "as"}<${printType(e.toType)}>()`;
+      break;
+    case "TypeQueryExpr":
+      s = `${e.op}<${printType(e.targetType)}>()`;
       break;
     case "PipeExpr": {
       const args = e.args

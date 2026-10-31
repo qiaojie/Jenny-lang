@@ -103,6 +103,9 @@ const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "some", // Pattern / 构造：some(p)（2026-10-25 E1 由保留字降为上下文关键字）
   "ok",
   "err",
+  "sizeof", // TypeQueryExpr（上下文关键字，2026-10-31 S1.4c-2 / P-15）
+  "alignof",
+  "typeid",
   "e",
   "E",
   "n",

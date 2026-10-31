@@ -1136,3 +1136,6 @@ await import("./flow_summary_tests.ts");
 
 // S1.4c-1 内建类型、常量、方法与第四单一真值源自检（P-14 v5）
 await import("../builtins/run_tests.ts");
+
+// S1.4c-2 运算符重载、下标/区间切片与编译期类型反射算符自检（P-15 v3）
+await import("../operators/run_tests.ts");

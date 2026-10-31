@@ -119,6 +119,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["ArgList", EX(`f(1, name: 2, 3)`)],
   ["Arg", EX(`f(label: own x, mut y)`)],
   ["PrimaryExpr", M(`impl S {\n  fn f(self, x: i64) -> i64 requires x > 0 ensures result > old(x) {\n    val a = null\n    val b = (1, 2)\n    return self.x\n  }\n}`)],
+  ["TypeQueryExpr", EX(`sizeof<i64>() + alignof<i64>() + typeid<i64>().as<usize>()\nval sizeof: i64 = 1`)],
   ["Literal", EX(`true\nval b = false\nval cc = 1_000\nval d = 0xFF\nval e = 1.5e-3\nval f = "s"\nval g = 'x'`)],
   ["ArrayLit", EX(`[1, 2, 3]`)],
   ["ConstructExpr", EX(`Point { x: 1, y }\nval b = NetEvent.Message { s: 1 }\nval c = Box<i64> { value: 1 }`)],

@@ -204,8 +204,8 @@
 | `AnyError` | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `core/04 §1.1` |
 | `AnyError` | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `core/04 §1.1` |
 | `AnyError` | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `core/04 §1.1` |
-| `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-15`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §2.2` |
-| *(内建类型查询算符)* | `sizeof<T>()` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §2.2` |
-| *(内建类型查询算符)* | `alignof<T>()` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §2.2` |
-| *(内建类型查询算符)* | `typeid<T>()` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-15`) | `marker.jni` | `T` *(`¬IsView(T) ∧ ¬ContainsBrand(T)` 且非 `void`/`never`，否则报 `E0340`)* | `()` | `u64` | `—` | `—` | `next/00 §1.5`, `next/01 §2.2` |
+| `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `现行` | 阶段 1 末 (`P-15`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §3.2.1` |
+| *(内建类型查询算符)* | `sizeof<T>()` | `现行` | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
+| *(内建类型查询算符)* | `alignof<T>()` | `现行` | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
+| *(内建类型查询算符)* | `typeid<T>()` | `现行` | 阶段 1 末 (`P-15`) | `marker.jni` | `T` *(`¬IsView(T) ∧ ¬ContainsBrand(T)` 且非 `void`/`never`，否则报 `E0340`)* | `()` | `u64` | `—` | `—` | `next/00 §1.5`, `next/01 §3.2.1` |
 <!-- BUILTIN_METHODS_END -->

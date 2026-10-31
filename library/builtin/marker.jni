@@ -32,8 +32,8 @@
 | `AnyError` | `error_code` | `(self)` | `i64` | `—` | `—` | `core/04 §1.1` |
 | `AnyError` | `message` | `(self)` | `String` | `—` | `—` | `core/04 §1.1` |
 | `AnyError` | `format` | `(self)` | `String` | `—` | `—` | `core/04 §1.1` |
-| `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `(self)` | `u64` | `—` | `—` *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §2.2` |
-| *(内建类型查询算符)* | `typeid<T>()` | `()` | `u64` | `—` | `—` | `next/00 §1.5`, `next/01 §2.2` |
+| `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `(self)` | `u64` | `—` | `—` *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §3.2.1` |
+| *(内建类型查询算符)* | `typeid<T>()` | `()` | `u64` | `—` | `—` | `next/00 §1.5`, `next/01 §3.2.1` |
 
 ## 3. 名义内建特征、枚举与错误蓝图声明
 

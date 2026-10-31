@@ -109,9 +109,10 @@ export interface SyntaxFeature {
 // Pratt 辅助工厂（特性共用；数据源自 §1.5 生成表，非手写副本）
 // ---------------------------------------------------------------------------
 
-/** 查 §1.5 表得 token 的结合强度：bp = (15 - level) * 10（level 1 最紧 = 140） */
+/** 查 §1.5 表得中缀/后缀 token 的结合强度：bp = (15 - level) * 10（level 1 最紧 = 140；跳过 level 2 一元前缀） */
 export function tableBp(tokenValue: string): number | undefined {
   for (const lv of OPERATOR_LEVELS) {
+    if (lv.level === 2) continue;
     if (lv.operators.some((o) => o.token === tokenValue)) return (15 - lv.level) * 10;
   }
   return undefined;
@@ -119,6 +120,7 @@ export function tableBp(tokenValue: string): number | undefined {
 
 function tableAssoc(tokenValue: string): "left" | "right" | "none" {
   for (const lv of OPERATOR_LEVELS) {
+    if (lv.level === 2) continue;
     if (lv.operators.some((o) => o.token === tokenValue)) return lv.associativity;
   }
   throw new Error(`tableAssoc：${tokenValue} 不在 §1.5 算符表`);

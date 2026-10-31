@@ -7975,7 +7975,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   {
     "host": "dyn",
     "name": "dyn_type_id",
-    "status": "`vnext` *(随 `S1.5` 升现行)*",
+    "status": "`现行`",
     "stage": 1,
     "jniFile": "marker.jni",
     "typeParams": [],
@@ -7987,7 +7987,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`next/01 §2.2`"
+    "specRef": "`next/01 §3.2.1`"
   }
 ];
 

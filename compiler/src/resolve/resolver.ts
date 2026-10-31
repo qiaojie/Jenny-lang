@@ -149,6 +149,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         walkType(stack, t.inner);
         return;
       case "TypeArray":
+        if (t.lenExpr !== undefined) walkExpr(stack as Scope[], t.lenExpr);
+        walkType(stack, t.elem);
+        return;
       case "TypeSlice":
         walkType(stack, t.elem);
         return;
@@ -289,6 +292,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       case "CastExpr":
         walkExpr(stack, e.target);
         walkType(stack, e.toType);
+        return;
+      case "TypeQueryExpr":
+        walkType(stack, e.targetType);
         return;
       default:
         walkChildren(stack, e);

@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: aac7fd9c4c19）
+// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 47a52236c0aa）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -108,7 +108,7 @@ export const OPERATOR_LEVELS: readonly OperatorLevel[] = [
     level: 4,
     category: "加减",
     associativity: "left" as Associativity,
-    note: "算术加减、字符串/切片拼接",
+    note: "算术加减、`String + String` 内建拼接（切片 `[]T` 不支持 `+` 拼接）；全语言 14 级算符的四类语义与 `@operator` 可重载边界见 [next/01 §1.2](./01_traits_and_generics.md)",
     operators: [{ token: "+", deferred: false }, { token: "-", deferred: false }],
   },
   {
@@ -194,7 +194,7 @@ export interface ProductionSpec {
   readonly deferredAnnotated: boolean; // 产生式注释含 deferred 字样
 }
 
-/** 附录 A 产生式清单（共 134 条，按 EBNF 出现顺序） */
+/** 附录 A 产生式清单（共 135 条，按 EBNF 出现顺序） */
 export const PRODUCTIONS: readonly ProductionSpec[] = [
   {
     name: "ModuleFile",
@@ -1224,6 +1224,16 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     keywords: ["self", "result", "null", "old"],
     operators: [],
     literals: ["self", "result", "null", "old", "(", ")", ","],
+    deferredAnnotated: false,
+  },
+  {
+    name: "TypeQueryExpr",
+    section: "A.6",
+    sectionTitle: "表达式、模式与闭包",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: ["<", ">"],
+    literals: ["sizeof", "alignof", "typeid", "<", ">", "(", ")"],
     deferredAnnotated: false,
   },
   {

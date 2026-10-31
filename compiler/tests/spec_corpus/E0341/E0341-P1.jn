@@ -1,0 +1,41 @@
+// case: E0341-P1
+// spec: next/01 §3.2.1（不同名义类型产生互异 64 位 typeid，且与 dyn_type_id() 一致）
+// expect: -
+// mode: run
+// milestone: M4
+
+trait Tag {
+  fn tag(self) -> i64
+}
+
+struct Alpha {
+  v: i64
+}
+
+struct Beta {
+  v: i64
+}
+
+impl Tag for Alpha {
+  fn tag(self) -> i64 {
+    return self.v
+  }
+}
+
+impl Tag for Beta {
+  fn tag(self) -> i64 {
+    return self.v
+  }
+}
+
+fn distinct_type_ids() -> i64 {
+  val a: Alpha = Alpha { v: 10 }
+  val d: dyn Tag = a
+  if typeid<Alpha>() == typeid<Beta>() {
+    return -1
+  }
+  if d.dyn_type_id() != typeid<Alpha>() {
+    return -2
+  }
+  return d.tag()
+}

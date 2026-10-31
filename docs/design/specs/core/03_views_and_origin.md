@@ -150,6 +150,7 @@ $$\text{Legal}(\text{ret}) = \{\texttt{Static}\} \cup \{\text{In}(p_i)\} \cup \{
 - `own` 非视图形参的落点为被调方所有，`Place` 非法；视图类型的 `own` 形参仍有 `In`；
 - 按值复制的 `TrivialCopy` 形参落点为被调方副本，`Place` 非法（N1）；
 - 默认只读的 `UniqueMove` 形参与泛型默认只读形参落点为调用方位置，`Place` 合法。
+- **自定义下标 `@operator("[]")` 返回视图**（2026-10-31 `S1.4c-2` / `P-15`）：当 `@operator("[]")` 返回类型 `Elem` 满足 `IsView(Elem)` 时，完全遵循本节与 §3.6 的 `FlowContract` + `FlowImpl` 溯源规则——`IsView(Self)` 时传播 `In(self)`；`¬TrivialCopy(Self) ∧ ¬IsView(Self)` 时传播 `Place(self)`（调用点 `c[idx]` 冻结宿主位置 `c`）；`TrivialCopy(Self) ∧ ¬IsView(Self)` 时 `self` 落点为被调方局部副本，`Place(self)` 不属于 `Legal(ret)`，试图返回借用 `self` 字段的内部切片在方法定义处报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**。
 
 旧分层规则（0 源禁止 / 1 源直通 / 多源联合）是签名契约 `FlowContract`（§3.6）的特例：调用点使用 `FlowImpl` 时，多源并集变为精确并集。
 

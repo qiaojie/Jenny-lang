@@ -1,0 +1,11 @@
+// case: E0340-N1
+// spec: next/01 §3.2, §3.2.1（sizeof<void>() 作用于无静态定长类型或 typeid<str>() 作用于含视图类型报 E0340）
+// expect: E0340
+// mode: run
+// milestone: M4
+
+fn bad_type_query() -> usize {
+  val a: usize = sizeof<void>()
+  val b: u64 = typeid<str>()
+  return a + b.as<usize>()
+}

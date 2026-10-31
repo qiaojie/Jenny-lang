@@ -82,8 +82,8 @@
 | `f64` | `from_bits` | `(bits: u64)` | `f64` | `—` | `—` | `core/01 §1.3` |
 | `f64` | `to_le_bytes`, `to_be_bytes` | `(self)` | `[8]u8` | `—` | `—` | `core/01 §1.3` |
 | `f64` | `from_le_bytes`, `from_be_bytes` | `(b: [8]u8)` | `f64` | `—` | `—` | `core/01 §1.3` |
-| *(内建类型查询算符)* | `sizeof<T>()` | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §2.2` |
-| *(内建类型查询算符)* | `alignof<T>()` | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §2.2` |
+| *(内建类型查询算符)* | `sizeof<T>()` | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
+| *(内建类型查询算符)* | `alignof<T>()` | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
 
 ## 4. 区间结构体名义蓝图声明 (`Range<T>` / `RangeInclusive<T>`)
 
