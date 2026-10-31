@@ -245,7 +245,7 @@ flowchart TB
 
 $$R(y) = R_{\text{compile}}(y) + R_{\text{contract}}(y) + R_{\text{perf}}(y) - P_{\text{overfit}}(y) - \lambda \cdot \text{LengthPenalty}(y)$$
 
-* **反作弊清零项 $-P_{\text{overfit}}(y)$**：一旦触发 `E0905_TEST_LITERAL_OVERFITTING`（针对测试字面量硬编码走捷径），当次奖励直接清零；
+* **反作弊清零项 $-P_{\text{overfit}}(y)$**：一旦被零信任盲测与 Code Review 反硬编码审计检出针对测试输入的硬编码走捷径（原编译期 `E0905_TEST_LITERAL_OVERFITTING` 已退役移交 Code Review），当次奖励直接清零；
 * **Token 经济学长度惩罚项 $-\lambda \cdot \text{LengthPenalty}(y)$**：在所有 100% 通过编译与契约沙箱的候选代码 $y_i$ 中，**Token 越短、越善于复用 `@spin` 与 `.jnp` 模式库的实现，获得的净奖励最高**！
 * **双向自递归的正反馈奇点**：一方面，强化学习迫使模型自发淘汰冗余代码、内化 Jenny 的内存与契约直觉；另一方面，模型在成千上万次强化学习采样中暴露出的高频报错热力图与重复 AST 模式，又自动指导 Jenny 语言淘汰高摩擦语法、蒸馏出更高维的 `.jnp` 原语。**语言因模型而变得更精炼，模型因语言而变得更可靠。**
 
@@ -286,7 +286,7 @@ flowchart TB
     end
 
     subgraph T3["🛡️ 第三层：编译器与 Spindle 执行【100% 确定性形式化验证】 (Formal Compiler Verification)"]
-        C1["零概率幻觉的终极铁判官 (毫秒级自动执行，无需 AI 口水战)：\n• requires/ensures/invariant 霍尔契约织入 + 33,380 次属性 Fuzzing\n• Jenny-BoundsProver (QF_LIA) 免检边界数学完备性证明 (E0711)\n• E0905 盲测防硬编码污点审计 + spindle semver-check 契约子类型证明"]
+        C1["零概率幻觉的终极铁判官 (毫秒级自动执行，无需 AI 口水战)：\n• requires/ensures/invariant 霍尔契约织入 + 33,380 次属性 Fuzzing\n• Jenny-BoundsProver (QF_LIA) 免检边界数学完备性证明 (E0711)\n• 零信任盲测隔离 + spindle semver-check 契约子类型证明"]
     end
 
     T1 -->|"锁定高层意图"| T2
@@ -298,7 +298,7 @@ flowchart TB
 | :--- | :--- | :--- |
 | **人类工程师审什么？** | ❌ 被迫逐行审阅上千行底层实现代码，耗时比自己写还长，极易沦为橡皮图章 | ✅ **只审“意图”**：仅审阅 `.jni` 蓝图中的自然语言业务规则与核心红线契约，5 分钟完成高质量决策 |
 | **架构师 AI 审什么？** | ❌ 与 Coder AI 在同一源码平面围绕代码风格与猜测性边界反复拉扯，陷入无限递归 | ✅ **审“蓝图设计与高维信号”**：打磨 `.jni` 契约完备性、抽检 `spindle audit` 暴露的极少数 `mask [...]` 块、并在 `Heal@3` 耗尽时以全视角执行 **`RC1`–`RC3` 降维裁决**（严禁同级无限互搏） |
-| **底层实现代码谁来审？** | ❌ 靠人类肉眼找 Bug，或靠另一个概率 AI 猜 Bug | ✅ **100% 交给编译器形式化验证**：由 `Jenny-BoundsProver`（`QF_LIA` 数学证明）、霍尔契约沙箱、3 万次 Fuzzing 与 `E0905` 反作弊器给出**非黑即白的确定性裁决** |
+| **底层实现代码谁来审？** | ❌ 靠人类肉眼找 Bug，或靠另一个概率 AI 猜 Bug | ✅ **100% 交给编译器形式化验证**：由 `Jenny-BoundsProver`（`QF_LIA` 数学证明）、霍尔契约沙箱、3 万次 Fuzzing 与零信任盲测沙箱给出**非黑即白的确定性裁决** |
 
 通过这套 **“人类审意图 $\rightarrow$ 架构师 AI 审蓝图与关键信号 $\rightarrow$ 编译器做数学形式化验证”** 的三级正交体系，Jenny 既把人类从“审代码比写代码还累”的泥潭中彻底解放出来，又用编译器的确定性数学铁律斩断了“两个 AI 无限拉扯”的死循环。
 
@@ -394,9 +394,9 @@ impl RingBuffer {
 注意看 `ring_buffer.jn` 里发生了什么：
 1. **零防御式样板代码**：`push` 和 `pop` 内部根本不需要手写 `if self.len >= self.capacity { return Err(...) }`！因为 `.jni` 蓝图中的 `requires self.len < self.capacity else RingError.Full` 会由编译器**自动织入函数入口**；`RingBuffer.new()` 甚至无需在 `.jn` 中手写，编译器根据结构体字段默认值自动合成并校验 `invariant`！
 2. **69.41% 跨模块上下文压缩与 ABI 编译防火墙**：当其他模块 `import ring_buffer` 时，只需向 LLM 上下文喂入 `ring_buffer.jni` 的 `jenny_decl` 区（相比喂入完整源码**节省 65.31% ~ 69.41% 的上下文 Token**）。同时，编译器的 `jni_abi_hash` 仅对 `jenny_decl` 计算哈希——**只要不改 `.jni` 接口，无论 AI 如何重构 `.jn` 内部算法，下游依赖模块 100% 零重新编译！**
-3. **零信任盲测隔离（`E0905`）与架构师根因审计（`RC1`–`RC3`）**：
+3. **零信任盲测隔离与架构师根因审计（`RC1`–`RC3`）**：
    * 许多 AI 编程工具在让模型写代码时把单元测试一起喂给模型，导致模型学会了“针对测试输入写 `if x == 42 { return 100 }`”的作弊套路（Reward Hacking）。
-   * Jenny 编译器在调用编码模型（Code Agent）时，通过 `stripJennyTestForAgent` **100% 物理剥离 `jenny_test` 章节**（编码模型只能看到 Markdown 规范与 `jenny_decl` 契约），并通过静态污点分析器 `E0905_TEST_LITERAL_OVERFITTING` 拦截任何针对测试专有字面量的硬编码分支。
+   * Jenny 编译器在调用编码模型（Code Agent）时，通过 `stripJennyTestForAgent` **100% 物理剥离 `jenny_test` 章节**（编码模型只能看到 Markdown 规范与 `jenny_decl` 契约），并在合入流水线配合 Code Review 反硬编码审计拦截任何针对测试输入的硬编码分支。
    * 如果编码模型在 3 轮编译修复（`Heal@3`）后仍未通过，编译器会自动唤醒拥有全视角的**架构设计模型（Architect Agent）执行根因定责审计**：精准判定究竟是 **蓝图契约欠规范（`RC1`）**、**测试用例自身写错（`RC2`）**，还是 **编码小模型陷入了算法死胡同（`RC3`）**。
 
 ---

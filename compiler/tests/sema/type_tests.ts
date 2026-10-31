@@ -581,4 +581,36 @@ fn f() {
   assert.equal(tyStr(ts.get("h") ?? null), "heap Doc");
 });
 
+test("T24 二元算术/位运算与移位期望类型下传及字面量移位位宽检查（S1.4b-1 / T-5）", () => {
+  const ok = checkModuleReport(
+    parseSrc(`
+fn f() -> u64 {
+  val x: i64 = 1 + 2
+  val m: u64 = (1 << 8) - 1
+  val s: u8 = 1 << 7
+  return m + u64(x) + u64(s)
+}
+`).ast,
+  );
+  assert.deepEqual(ok.diagnostics.map((d) => d.code), []);
+
+  const bad64 = checkModuleReport(
+    parseSrc(`
+fn f() {
+  val m: u64 = 1 << 64
+}
+`).ast,
+  );
+  assert.deepEqual(bad64.diagnostics.map((d) => d.code), ["E0313_LITERAL_OUT_OF_RANGE"]);
+
+  const badNeg = checkModuleReport(
+    parseSrc(`
+fn f() {
+  val m: i32 = 1 >> -1
+}
+`).ast,
+  );
+  assert.deepEqual(badNeg.diagnostics.map((d) => d.code), ["E0313_LITERAL_OUT_OF_RANGE"]);
+});
+
 console.log(`\n${passed} passed`);

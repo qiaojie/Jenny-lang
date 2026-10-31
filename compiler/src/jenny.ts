@@ -20,7 +20,6 @@ import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode } from "./sema/check.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome } from "./backend/js/run.ts";
 import { loadPackage, reachableModules } from "./module/package.ts";
-import { auditTestLiterals } from "./verify/test_literal_audit.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 
@@ -225,21 +224,6 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
           if (jniSide === current) seg.diagnostics.push(diag);
           else paired.push({ lines: jniSide.lines, diag: { ...diag, span: toFileSpan(d.span, seg.segment) } });
         }
-      }
-      // S1.4：jenny_test 字面量过拟合审计（E0905）——2026-10-30 第二轮验收裁定 M5：规则过复杂、
-      // 排除口径可被哑分支绕过且易误判，编译器暂不输出该诊断，特性延后论证（保留实现备查）。
-      const E0905_DEFERRED = true;
-      const testAsts = jniSide.segs.filter((s) => s.segment.fenceKind === "jenny_test").map((s) => s.ast);
-      for (const d of E0905_DEFERRED ? [] : auditTestLiterals(impls, testAsts, blueprints)) {
-        paired.push({
-          lines: jnSide.lines,
-          diag: {
-            message: `[${d.code}] ${d.message}`,
-            span: d.span,
-            code: d.code,
-            fixRecipe: d.fixRecipe,
-          },
-        });
       }
       if (jniSide === current) {
         for (const seg of jnSide.segs) {

@@ -239,7 +239,7 @@ In the outer **Compiler-in-the-Loop RLVR** loop, the Jenny compiler computes a d
 
 $$R(y) = R_{\text{compile}}(y) + R_{\text{contract}}(y) + R_{\text{perf}}(y) - P_{\text{overfit}}(y) - \lambda \cdot \text{LengthPenalty}(y)$$
 
-* **Anti-Cheating Zero-Out Penalty $-P_{\text{overfit}}(y)$**: Triggering `E0905_TEST_LITERAL_OVERFITTING` zeroes out the reward immediately;
+* **Anti-Cheating Zero-Out Penalty $-P_{\text{overfit}}(y)$**: Detecting test-input hardcoding via zero-trust blind testing and Code Review anti-overfitting audit (retired `E0905_TEST_LITERAL_OVERFITTING`) zeroes out the reward immediately;
 * **Token-Economy Length Penalty $-\lambda \cdot \text{LengthPenalty}(y)$**: Among all candidate implementations $y_i$ that pass 100% of compilation and contract sandboxes, **shorter implementations that effectively leverage `@spin` and `.jnp` patterns receive the highest net reward**!
 * **Positive Feedback Singularity**: Reinforcement learning forces the model to internalize Jenny's compact memory and contract idioms, while high-frequency error heatmaps and recurring AST patterns across thousands of RL rollouts guide the Jenny language to prune high-friction syntax and distill higher-level `.jnp` primitives.
 
@@ -280,7 +280,7 @@ flowchart TB
     end
 
     subgraph T3["🛡️ Tier 3: Compiler & Spindle Execute [100% Deterministic Formal Verification] (Formal Compiler Verification)"]
-        C1["Zero-hallucination mathematical referee (executes in milliseconds, zero LLM debate):\n• requires/ensures/invariant Hoare contract weaving + 33,380 property fuzzing runs\n• Jenny-BoundsProver (QF_LIA) compile-time bounds completeness proof (E0711)\n• E0905 blind anti-overfitting taint audit + spindle semver-check contract subtyping proof"]
+        C1["Zero-hallucination mathematical referee (executes in milliseconds, zero LLM debate):\n• requires/ensures/invariant Hoare contract weaving + 33,380 property fuzzing runs\n• Jenny-BoundsProver (QF_LIA) compile-time bounds completeness proof (E0711)\n• Zero-trust blind test isolation + spindle semver-check contract subtyping proof"]
     end
 
     T1 -->|"Locks High-Level Intent"| T2
@@ -292,7 +292,7 @@ flowchart TB
 | :--- | :--- | :--- |
 | **What Does the Human Review?** | ❌ Forced to read 1,000+ lines of low-level implementation code; takes longer than writing by hand | ✅ **Reviews "Intent" Only**: Reads natural-language business rules and redline contracts in `.jni`, making high-leverage decisions in 5 minutes |
 | **What Does the Architect AI Review?** | ❌ Argues with Coder AI on the same source file over style and guessed edge cases in infinite loops | ✅ **Reviews "Blueprint Design & High-Level Signals"**: Refines `.jni` completeness, inspects rare `mask [...]` signals surfaced by `spindle audit`, and issues authoritative **`RC1`–`RC3` root-cause rulings** only if `Heal@3` fails |
-| **Who Reviews the Low-Level Implementation?** | ❌ Human eyeballs or another guessing LLM | ✅ **100% Verified by the Formal Compiler**: `Jenny-BoundsProver` (`QF_LIA` solver), Hoare contract sandboxes, 33,380 fuzz runs, and `E0905` taint analysis render **deterministic binary verdicts** |
+| **Who Reviews the Low-Level Implementation?** | ❌ Human eyeballs or another guessing LLM | ✅ **100% Verified by the Formal Compiler**: `Jenny-BoundsProver` (`QF_LIA` solver), Hoare contract sandboxes, 33,380 fuzz runs, and zero-trust blind test sandboxes render **deterministic binary verdicts** |
 
 ---
 
@@ -386,8 +386,8 @@ impl RingBuffer {
 Notice what happens in `ring_buffer.jn`:
 1. **Zero Defensive Boilerplate**: `push` and `pop` do not manually write `if self.len >= self.capacity { return Err(...) }` because the compiler **automatically weaves `requires self.len < self.capacity else RingError.Full` into the function prologue**! Even `RingBuffer.new()` is automatically synthesized from struct field defaults and verified against `invariant`.
 2. **69.41% Cross-Module Context Savings & ABI Compilation Firewall**: When downstream modules `import ring_buffer`, only the `jenny_decl` zone of `ring_buffer.jni` enters the LLM context (saving **65.31%–69.41% of context tokens**). Meanwhile, `jni_abi_hash` hashes only `jenny_decl`—**as long as `.jni` declarations are unchanged, AI can rewrite `.jn` ten times with 100% zero downstream recompilation!**
-3. **Zero-Trust Blind Test Isolation (`E0905`) & Architect Root-Cause Audit (`RC1`–`RC3`)**:
-   * When invoking a Coding Agent, the compiler runs `stripJennyTestForAgent` to **physically strip `jenny_test`**, and uses static taint analysis (`E0905_TEST_LITERAL_OVERFITTING`) to reject hardcoded branches targeting secret test literals.
+3. **Zero-Trust Blind Test Isolation & Architect Root-Cause Audit (`RC1`–`RC3`)**:
+   * When invoking a Coding Agent, the compiler runs `stripJennyTestForAgent` to **physically strip `jenny_test`**, and pairs with Code Review anti-hardcoding audits in the merge pipeline to reject hardcoded branches targeting test inputs.
    * If the Coding Agent fails after 3 self-healing rounds (`Heal@3`), the compiler wakes the full-view **Architect Agent** to classify the root cause into **Blueprint Underspecification (`RC1`)**, **Test Defect (`RC2`)**, or **Algorithmic Bottleneck (`RC3`)**.
 
 ---

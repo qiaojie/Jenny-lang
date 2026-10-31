@@ -1,0 +1,19 @@
+// case: E0711-N10
+// spec: core/04 §5.3（K5：闭包在 guard 后构造且捕获可变变量——构造点作废事实）
+// expect: E0711
+// mode: run
+// milestone: M4
+
+pub fn bad_closure_construct_after_guard(buf: []i64, mut i: i64) -> i64 {
+  guard i >= 0 && i < buf.len() else {
+    return -1
+  }
+  val tamper = fn() -> void {
+    i = 99
+  }
+  var acc: i64 = 0
+  uncheck(buf) {
+    acc = buf[i]
+  }
+  return acc
+}

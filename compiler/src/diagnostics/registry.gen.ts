@@ -111,7 +111,6 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0711", fullName: "E0711_UNPROVEN_BOUNDS_CONTAINMENT", level: "E", status: "现行" },
   { code: "E0713", fullName: "E0713_DOMAIN_BOUND_IN_THREAD_LOCAL", level: "E", status: "vnext" },
   { code: "E0714", fullName: "E0714_LOCAL_SLOT_SAME_KEY_REENTRY", level: "E", status: "vnext" },
-  { code: "E0905", fullName: "E0905_TEST_LITERAL_OVERFITTING", level: "E", status: "现行" },
   { code: "W0201", fullName: "W0201_GUARD_ESCAPE", level: "W", status: "vnext" },
   { code: "W0202", fullName: "W0202_FLOW_IMPL_WIDENED", level: "W", status: "现行" },
   { code: "W0301", fullName: "W0301_BOXED_OPTION_SUSPECT", level: "W", status: "现行" },
@@ -123,6 +122,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0503", fullName: null, level: "E", status: "退役" },
   { code: "E0708", fullName: null, level: "E", status: "退役" },
   { code: "E0712", fullName: null, level: "E", status: "退役" },
+  { code: "E0905", fullName: null, level: "E", status: "退役" },
 ];
 
 /** 变体名 → 所属码（与全名同义，可在编译器中使用） */
@@ -139,6 +139,7 @@ export const RETIRED_NAMES: Readonly<Record<string, string>> = {
   E0713_MANAGED_IN_THREAD_LOCAL: "E0713",
   E0712_FRAME_VIEW_ACROSS_AWAIT: "E0712",
   E0712_ADDRESS_REF_ACROSS_SUSPEND: "E0712",
+  E0905_TEST_LITERAL_OVERFITTING: "E0905",
   E0328_ARENA_RETURN_UNMAPPED_DOMAIN: "E0328",
   E0335_GUARD_IN_NON_TREE_STORAGE: "E0335",
   E0202_ARENA_INVALIDATION: "E0202",

@@ -252,6 +252,10 @@ function provableGE0(a: Atom, e: Env | null): boolean {
 
 interface Ctx {
   readonly diags: BoundsDiag[];
+  /** 当前函数内闭包变量名 → 该闭包体可变捕获（赋值或结构修改）的变量/序列集合（K5） */
+  readonly closureWrites: Map<string, Set<string>>;
+  /** 当前函数内任一闭包体可变捕获的全部变量/序列并集（未知可调用值调用时保守失效，K5） */
+  readonly allClosureWrites: Set<string>;
 }
 
 function diag(ctx: Ctx, code: string, message: string, fix: string, span: SourceSpan): void {
@@ -414,16 +418,18 @@ function collectAssigns(b: Block, out: Map<string, "inc" | "other">): void {
   if (b.tail !== null) collectAssignsExpr(b.tail, out, mark);
 }
 
-/** 块内全部整绑定赋值目标名（递归嵌套块/if/match/闭包体）——分支合流与循环回写的失效名单 */
+/** 块内全部整绑定赋值目标名及结构修改序列名（递归嵌套块/if/match/闭包体）——分支合流、循环回写与闭包捕获失效名单 */
 function collectAssigned(b: Block, out: Set<string>): void {
   for (const s of b.stmts) {
     if (s.kind === "AssignStmt" && s.target.path.length === 0) out.add(s.target.base);
+    if (s.kind === "DropStmt" && s.target.kind === "IdentExpr") out.add(s.target.name);
     collectAssignedStmt(s, out);
   }
   if (b.tail !== null) collectAssignedExpr(b.tail, out);
 }
 
 function collectAssignedStmt(s: Stmt, out: Set<string>): void {
+  if (s.kind === "DropStmt" && s.target.kind === "IdentExpr") out.add(s.target.name);
   for (const v of Object.values(s)) {
     if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
       const k = (v as { kind: string }).kind;
@@ -444,6 +450,17 @@ function collectAssignedStmt(s: Stmt, out: Set<string>): void {
 
 function collectAssignedExpr(x: Expr | null, out: Set<string>): void {
   if (x === null) return;
+  if (x.kind === "CallExpr") {
+    const cal = x.callee;
+    if (cal.kind === "FieldExpr" && cal.target.kind === "IdentExpr" && MUT_METHODS.has(cal.name)) {
+      out.add(cal.target.name);
+    }
+    for (const a of x.args) {
+      if (a.mode !== null && a.value.kind === "IdentExpr") out.add(a.value.name);
+    }
+  } else if (x.kind === "OwnExpr" && x.inner.kind === "IdentExpr") {
+    out.add(x.inner.name);
+  }
   for (const v of Object.values(x)) {
     if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
       const k = (v as { kind: string }).kind;
@@ -465,6 +482,7 @@ function collectAssignedExpr(x: Expr | null, out: Set<string>): void {
 type MarkFn = (name: string, inc: boolean) => void;
 
 function collectAssignsStmt(s: Stmt, out: Map<string, "inc" | "other">, mark: MarkFn): void {
+  if (s.kind === "DropStmt" && s.target.kind === "IdentExpr") mark(s.target.name, false);
   for (const v of Object.values(s)) {
     if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
       const k = (v as { kind: string }).kind;
@@ -485,6 +503,17 @@ function collectAssignsStmt(s: Stmt, out: Map<string, "inc" | "other">, mark: Ma
 
 function collectAssignsExpr(x: Expr | null, out: Map<string, "inc" | "other">, mark: MarkFn): void {
   if (x === null) return;
+  if (x.kind === "CallExpr") {
+    const cal = x.callee;
+    if (cal.kind === "FieldExpr" && cal.target.kind === "IdentExpr" && MUT_METHODS.has(cal.name)) {
+      mark(cal.target.name, false);
+    }
+    for (const a of x.args) {
+      if (a.mode !== null && a.value.kind === "IdentExpr") mark(a.value.name, false);
+    }
+  } else if (x.kind === "OwnExpr" && x.inner.kind === "IdentExpr") {
+    mark(x.inner.name, false);
+  }
   for (const v of Object.values(x)) {
     if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
       const k = (v as { kind: string }).kind;
@@ -579,6 +608,14 @@ function scanExpr(ctx: Ctx, x: Expr | null, e: Env, listed: ReadonlySet<string>)
       for (const a of x.args) {
         if (a.mode !== null && a.value.kind === "IdentExpr") killLen(e, a.value.name);
       }
+      // K5 调用点失效：已知闭包变量调用作废其可变捕获集；其他非纯 .len() 调用保守作废全函数闭包可变捕获并集
+      if (lenTargetOf(x) === null) {
+        if (cal.kind === "IdentExpr" && ctx.closureWrites.has(cal.name)) {
+          for (const n of ctx.closureWrites.get(cal.name)!) killVar(e, n);
+        } else if (ctx.allClosureWrites.size > 0) {
+          for (const n of ctx.allClosureWrites) killVar(e, n);
+        }
+      }
       scanExpr(ctx, x.callee, e, listed);
       for (const a of x.args) scanExpr(ctx, a.value, e, listed);
       return;
@@ -593,8 +630,14 @@ function scanExpr(ctx: Ctx, x: Expr | null, e: Env, listed: ReadonlySet<string>)
       if (x.body.kind === "Block") {
         walkBlock(ctx, x.body, inner, listed);
         collectAssigned(x.body, assigned);
-      } else scanExpr(ctx, x.body, inner, listed);
-      for (const n of assigned) killVar(e, n); // 闭包可能在任意后被调用点回写捕获变量
+      } else {
+        scanExpr(ctx, x.body, inner, listed);
+        collectAssignedExpr(x.body, assigned);
+      }
+      for (const n of assigned) {
+        ctx.allClosureWrites.add(n);
+        killVar(e, n); // K5 构造点失效：闭包构造时即作废可变捕获变量事实
+      }
       return;
     }
     case "CatchExpr": {
@@ -632,16 +675,35 @@ function walkBlock(ctx: Ctx, b: Block, e: Env, listed: ReadonlySet<string>): voi
   if (b.tail !== null) scanExpr(ctx, b.tail, inner, listed);
 }
 
+/** 若右式含闭包或绑定自已知闭包变量，登记到 closureWrites（K5） */
+function bindClosureWrites(ctx: Ctx, name: string, rhs: Expr): void {
+  if (rhs.kind === "ClosureExpr") {
+    const writes = new Set<string>();
+    if (rhs.body.kind === "Block") collectAssigned(rhs.body, writes);
+    else collectAssignedExpr(rhs.body, writes);
+    const prev = ctx.closureWrites.get(name) ?? new Set<string>();
+    for (const w of writes) prev.add(w);
+    ctx.closureWrites.set(name, prev);
+  } else if (rhs.kind === "IdentExpr" && ctx.closureWrites.has(rhs.name)) {
+    const prev = ctx.closureWrites.get(name) ?? new Set<string>();
+    for (const w of ctx.closureWrites.get(rhs.name)!) prev.add(w);
+    ctx.closureWrites.set(name, prev);
+  }
+}
+
 function walkStmt(ctx: Ctx, s: Stmt, e: Env, listed: ReadonlySet<string>): void {
   switch (s.kind) {
     case "ValStmt":
+      if (s.pattern.kind === "PatternBinding") bindClosureWrites(ctx, s.pattern.name, s.value);
       scanExpr(ctx, s.value, e, listed);
       return;
     case "VarStmt":
+      bindClosureWrites(ctx, s.name, s.value);
       scanExpr(ctx, s.value, e, listed);
       applyAssign(e, s.name, s.value, "=");
       return;
     case "AssignStmt":
+      if (s.target.path.length === 0) bindClosureWrites(ctx, s.target.base, s.value);
       scanExpr(ctx, s.value, e, listed);
       if (s.target.path.length === 0) applyAssign(e, s.target.base, s.value, s.op);
       return;
@@ -737,10 +799,17 @@ function scanTop(ctx: Ctx, s: Stmt, e: Env): void {
       scanTopBlock(ctx, s.body, body);
       return;
     }
+    case "ValStmt":
+      if (s.pattern.kind === "PatternBinding") bindClosureWrites(ctx, s.pattern.name, s.value);
+      scanExpr(ctx, s.value, e, new Set());
+      return;
     case "VarStmt":
+      bindClosureWrites(ctx, s.name, s.value);
+      scanExpr(ctx, s.value, e, new Set());
       applyAssign(e, s.name, s.value, "=");
       return;
     case "AssignStmt":
+      if (s.target.path.length === 0) bindClosureWrites(ctx, s.target.base, s.value);
       scanExpr(ctx, s.value, e, new Set());
       if (s.target.path.length === 0) applyAssign(e, s.target.base, s.value, s.op);
       return;
@@ -772,13 +841,15 @@ function scanTopBlock(ctx: Ctx, b: Block, e: Env): void {
 
 function walkFn(ctx: Ctx, f: FnDecl): void {
   if (f.body === null) return;
+  ctx.closureWrites.clear();
+  ctx.allClosureWrites.clear();
   const outer = childEnv(null);
   for (const s of f.body.stmts) scanTop(ctx, s, outer);
   if (f.body.tail !== null) scanExpr(ctx, f.body.tail, outer, new Set());
 }
 
 export function checkBounds(file: ModuleFile): BoundsDiag[] {
-  const ctx: Ctx = { diags: [] };
+  const ctx: Ctx = { diags: [], closureWrites: new Map(), allClosureWrites: new Set() };
   const go = (d: TopDecl): void => {
     if (d.kind === "FnDecl") walkFn(ctx, d);
     else if (d.kind === "ImplDecl" || d.kind === "TraitDecl") {

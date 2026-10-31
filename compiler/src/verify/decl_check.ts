@@ -495,6 +495,19 @@ export function checkDeclRules(
       case "IdentExpr": case "SelfExpr": return env.get(e.kind === "SelfExpr" ? "self" : e.name) ?? null;
       case "GroupExpr": return typeOf(e.inner, env);
       case "OwnExpr": return typeOf(e.inner, env);
+      case "UnaryExpr":
+        return e.op === "-" || e.op === "~" ? typeOf(e.operand, env) : null;
+      case "BinaryExpr":
+        if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%" || e.op === "&" || e.op === "|" || e.op === "^") {
+          return typeOf(e.left, env) ?? typeOf(e.right, env);
+        }
+        if (e.op === "<<" || e.op === ">>") {
+          return typeOf(e.left, env);
+        }
+        if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=" || e.op === "&&" || e.op === "||") {
+          return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeName;
+        }
+        return null;
       case "CastExpr": return e.toType;
       case "OldExpr": return typeOf(e.inner, env);
       case "PropagateExpr": {
@@ -909,6 +922,33 @@ export function checkDeclRules(
         if (e.op === ".." || e.op === "..=") {
           checkLit(e.left, expected, env);
           checkLit(e.right, expected, env);
+          return;
+        }
+        if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%" || e.op === "&" || e.op === "|" || e.op === "^") {
+          const operand = typeOf(e.left, env) ?? typeOf(e.right, env) ?? expected;
+          checkLit(e.left, operand, env);
+          checkLit(e.right, operand, env);
+          return;
+        }
+        if (e.op === "<<" || e.op === ">>") {
+          const lhsWant = typeOf(e.left, env) ?? expected;
+          const rhsWant = typeOf(e.right, env) ?? lhsWant;
+          checkLit(e.left, lhsWant, env);
+          checkLit(e.right, rhsWant, env);
+          const sn = lhsWant !== null ? scalarOf(lhsWant) : null;
+          if (sn !== null && sn in INT_RANGES) {
+            const bw = BigInt((INT_BYTES[sn] ?? 8) * 8);
+            let shiftVal: bigint | null = null;
+            if (e.right.kind === "LiteralExpr" && e.right.litKind === "int") {
+              shiftVal = intLitValue(e.right.value);
+            } else if (e.right.kind === "UnaryExpr" && e.right.op === "-" && e.right.operand.kind === "LiteralExpr" && e.right.operand.litKind === "int") {
+              const v0 = intLitValue(e.right.operand.value);
+              if (v0 !== null) shiftVal = -v0;
+            }
+            if (shiftVal !== null && (shiftVal < 0n || shiftVal >= bw)) {
+              diag(E0313, `移位位数 \`${shiftVal}\` 超出 \`${sn}\` 位宽范围 [0, ${bw})`, e.right.span);
+            }
+          }
           return;
         }
         const operand = typeOf(e.left, env) ?? typeOf(e.right, env);

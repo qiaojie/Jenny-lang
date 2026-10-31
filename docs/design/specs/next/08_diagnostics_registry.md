@@ -133,7 +133,6 @@
 | `E0711` | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | E | 现行 | core/04 §5.3 | `uncheck` 围栏内访问未证明在界内 |
 | `E0713` | `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §11 | `ThreadLocal<T>` 的 `T` 含域绑定类型（`gc`、`gc(weak)`、`handle`、`arena` 等；2026-10-26 由“托管引用”放宽） |
 | `E0714` | `E0714_LOCAL_SLOT_SAME_KEY_REENTRY` | E | vnext | next/02 §7.2 | 对同一 `FiberLocal` / `ThreadLocal` 键的冲突嵌套访问（`read` 内 `write`、`write` 内任意访问）经摘要可证时编译期拒绝；判不了的由槽状态在运行期检出 `RUNTIME_BORROW_VIOLATION`（M-K2-11、M-CD-06；2026-10-28 B5 落地） |
-| `E0905` | `E0905_TEST_LITERAL_OVERFITTING` | E | 现行 | surface/02 §6 | `.jn` 中出现 `jenny_test` 专用字面量（2026-10-30 S1.4 第二轮验收裁定：排除口径可被哑分支绕过且易误判，**编译器暂不输出**，规则论证后回归；语料转 gap） |
 | `W0201` | `W0201_GUARD_ESCAPE` | W | vnext | next/05 §5.2 | 句柄 guard 被 `return`、存入更长寿的树形结构、被闭包捕获或跨 `.await` 存活；`@safe("…")` 消警。`rcheck` guard 逃出围栏块是错误 `E0227`（C-68、M-K8-01；2026-10-28 B6c 落地） |
 | `W0202` | `W0202_FLOW_IMPL_WIDENED` | W | 现行 | core/04 §5.1；core/03 §3.6 | 上游 `FlowImpl` 的边集相对上次构建扩大，提示可能影响下游；只是提示，失效由缓存依赖键保证（M-K1-06；2026-10-28 B3 落地，规范已落地，编译器待补） |
 | `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现）；vNext 形态 `gc(weak) T?` / `arena T?` / `borrow T?` 同码（2026-10-26 全量推演 C-52，编译器待补） |
@@ -145,6 +144,7 @@
 | `E0503` | — | E | 退役 | core/04 §5.1 | 已并入 `E0204` |
 | `E0708` | — | E | 退役 | next/02 §9 | 原悬空码号，已实体化为 `W0708` |
 | `E0712` | — | E | 退役 | next/02 §1.3；core/00 A7 | 2026-10-30 内存简化 M-S1 退役：`String` 删去 SSO、异步帧与纤程控制块地址恒定，可搬移存储为空集，“地址引用跨挂起点”不再是违例；跨挂起点的来源改写、提前释放分别由 `E0202` / `E0106`、`E0203` / `E0207` 承担。码号不复用；最后全名入 §3 退役名 |
+| `E0905` | — | E | 退役 | surface/02 §6 | 2026-10-30 S1.4 第三轮验收裁定退役：字面量集合比对可被算术拆分或哑分支零成本绕过且易误伤协议魔数，反硬编码审计移交 Code Review；码号不复用；最后全名入 §3 退役名 |
 
 ## 3. 变体名与退役名
 
@@ -156,6 +156,7 @@
 | `E0713_MANAGED_IN_THREAD_LOCAL` | `E0713` | 退役 | 2026-10-26 改名 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` |
 | `E0712_FRAME_VIEW_ACROSS_AWAIT` | `E0712` | 退役 | 2026-10-28 改名 `E0712_ADDRESS_REF_ACROSS_SUSPEND`，判定扩到一切地址引用（M-AX-09） |
 | `E0712_ADDRESS_REF_ACROSS_SUSPEND` | `E0712` | 退役 | 2026-10-30 内存简化 M-S1 随码退役（可搬移存储为空集） |
+| `E0905_TEST_LITERAL_OVERFITTING` | `E0905` | 退役 | 2026-10-30 S1.4 第三轮验收裁定随码退役：反硬编码审计移交 Code Review |
 | `E0328_ARENA_RETURN_UNMAPPED_DOMAIN` | `E0328` | 退役 | 2026-10-28 改义为 `E0328_ARENA_VIEW_ESCAPES_CALL`：参数直通返回的计数交接删除（D6-a′，M-K1-09、M-K1-10） |
 | `E0335_GUARD_IN_NON_TREE_STORAGE` | `E0335` | 退役 | 2026-10-28 改名 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`：`ContainsGuard` 并入 `TreeOnly`，非树宿主以 core/00 A12 表为准（M-K4-03、M-K5-03） |
 | `E0105_JN_PARSE_ERROR` | `E0105` | 变体 | `.jn` 实现文件的解析错误（编译器 `forbid.ts`） |

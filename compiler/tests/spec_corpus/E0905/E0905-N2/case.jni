@@ -1,7 +1,0 @@
-```jenny_decl
-pub fn answer(x: i64) -> i64
-```
-
-```jenny_test
-answer(7) => 42
-```
