@@ -7,6 +7,6 @@
 module case
 import lib.{Logger}
 
-fn go(l: Logger) {
+fn go(mut l: Logger) {
   l.log()
 }

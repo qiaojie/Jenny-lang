@@ -178,7 +178,7 @@ $$\text{Legal}(\text{ret}) = \{\texttt{Static}\} \cup \{\text{In}(p_i)\} \cup \{
 
 | 调用形态 | 使用 |
 | :--- | :--- |
-| 直接调用具名函数（含跨模块）、静态解析到具体类型的方法 | 目标的 `FlowImpl`；拿不到可用产物的已验证目标用 `FlowContract` |
+| 直接调用具名函数（含跨模块 / `pub import` 重导出函数）、静态解析到具体类型的方法（含跨模块重导出类型的 `impl` 方法） | 目标的 `FlowImpl`（跨模块调用沿包模块图按拓扑序自底向上推导并注入被导入模块的 `FlowImpl`，surface/02 §4.4）；仅无 `.jn` 实现体的外部蓝图声明回退 `FlowContract` |
 | 静态解析到未被覆盖的 trait 默认方法 | 默认方法体在 trait 定义处推导的单份 `FlowImpl`；体内经 `self` 调用的其他 trait 方法走 `FlowContract` |
 | 经类型形参约束调用（泛型体内 `x.m()`）、`dyn` 方法、函数值（`fn` / `heap fn` / `gc fn`） | `FlowContract`；诊断注明“此处使用签名契约” |
 | 未验证的外部目标（FFI 声明、`raw` 函数指针） | `FlowContract` 作为**假设**，属用户担保区（core/00 §2.3），计入审计报告 |

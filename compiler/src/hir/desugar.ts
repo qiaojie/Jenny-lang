@@ -870,8 +870,13 @@ function pushFn(fn: FnDecl, owner: string | null, ownerTypeParams: readonly stri
 
 /**
  * @param opaque 名字解析判定为非字段链的点分路径节点（resolver 输出）；desugar 期间生效
+ * @param externalDecls 同干 .jni 蓝图与跨模块导入的声明 AST（仅参与第 1 遍类型/签名收集，不脱糖其函数体）
  */
-export function desugarModule(file: ModuleFile, opaque: ReadonlySet<object> = new Set()): DesugarResult {
+export function desugarModule(
+  file: ModuleFile,
+  opaque: ReadonlySet<object> = new Set(),
+  externalDecls: readonly ModuleFile[] = [],
+): DesugarResult {
   opaquePaths = opaque;
   enumNames = new Set();
   selfAlias = null;
@@ -880,38 +885,51 @@ export function desugarModule(file: ModuleFile, opaque: ReadonlySet<object> = ne
   const sigs = new Map<string, FnSig>();
   const userDrop = new Set<string>();
   const fns: CoreFn[] = [];
-  // 第 1 遍：类型与签名（函数体在第 2 遍，枚举表对一切函数体可见）
-  for (const item of file.items) {
-    switch (item.kind) {
-      case "StructDecl":
-        structs.set(item.name, structInfo(item));
-        break;
-      case "EnumDecl":
-      case "ErrorDecl":
-        enums.set(item.name, {
-          name: item.name,
-          typeParams: item.kind === "EnumDecl" ? item.typeParams.map((tp) => tp.name) : [],
-          variants: variantInfos(item),
-        });
-        enumNames.add(item.name);
-        break;
-      case "FnDecl":
-        registerSig(item, null, sigs, userDrop);
-        break;
-      case "ImplDecl": {
-        const owner = implOwner(item);
-        for (const m of item.members) {
-          if (m.kind === "FnDecl") registerSig(m, owner, sigs, userDrop);
+  // 第 1 遍：类型与签名（先扫外部/蓝图声明，再扫当前文件，使当前文件同名定义优先）
+  for (const mod of [...externalDecls, file]) {
+    const modPath = mod.module !== null ? mod.module.path.join(".") : null;
+    const modShort =
+      mod.module !== null
+        ? (mod.module.path[mod.module.path.length - 1] ?? null)
+        : (mod.span.file.replace(/.*[\\/]/, "").replace(/\.(jni|jn)$/, "") || null);
+    for (const item of mod.items) {
+      switch (item.kind) {
+        case "StructDecl":
+          structs.set(item.name, structInfo(item));
+          break;
+        case "EnumDecl":
+        case "ErrorDecl":
+          enums.set(item.name, {
+            name: item.name,
+            typeParams: item.kind === "EnumDecl" ? item.typeParams.map((tp) => tp.name) : [],
+            variants: variantInfos(item),
+          });
+          enumNames.add(item.name);
+          break;
+        case "FnDecl":
+          registerSig(item, null, sigs, userDrop);
+          if (mod !== file && modShort !== null && modShort !== "") {
+            registerSig(item, modShort, sigs, userDrop);
+          }
+          if (mod !== file && modPath !== null && modPath !== "" && modPath !== modShort) {
+            registerSig(item, modPath, sigs, userDrop);
+          }
+          break;
+        case "ImplDecl": {
+          const owner = implOwner(item);
+          for (const m of item.members) {
+            if (m.kind === "FnDecl") registerSig(m, owner, sigs, userDrop);
+          }
+          break;
         }
-        break;
+        case "TraitDecl":
+          for (const m of item.members) {
+            if (m.kind === "FnDecl") registerSig(m, item.name, sigs, userDrop);
+          }
+          break;
+        default:
+          break;
       }
-      case "TraitDecl":
-        for (const m of item.members) {
-          if (m.kind === "FnDecl") registerSig(m, item.name, sigs, userDrop);
-        }
-        break;
-      default:
-        break;
     }
   }
   // 第 2 遍：函数体

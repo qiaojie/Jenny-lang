@@ -42,10 +42,10 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：109 码（退役 5），17 别名，23 故障名（S1.3：E0511 登记、E0507/E0508 转现行；S1.4：E0513 登记、E0506 转现行；S1.4 验收修复：E0514 登记、E0506/E0513 回 vnext；S1.4b-1：E0905 退役，最后全名入退役名）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
+test("统计：109 码（退役 5），18 别名，23 故障名（S1.3：E0511 登记、E0507/E0508 转现行；S1.4：E0513 登记、E0506 转现行；S1.4 验收修复：E0514 登记、E0506/E0513 回 vnext；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
   assert.equal(reg.diagnostics.length, 109);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 5);
-  assert.equal(reg.aliases.length, 17);
+  assert.equal(reg.aliases.length, 18);
   assert.equal(reg.panics.length, 23);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
   // K5 后落地批次新登记码的状态：随所属批次落地后由 已分配 改 现行 / vnext（docs/plan/k5_landing_batches_plan.md）

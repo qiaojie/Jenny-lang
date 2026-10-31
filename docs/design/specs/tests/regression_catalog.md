@@ -21,16 +21,16 @@
 | # | 项 | 命令 | 覆盖 | 基线（2026-10-28） |
 | :-: | :--- | :--- | :--- | :--- |
 | E1 | 文法真值源 | `src/jenny.ts grammar-check` | next/00 §1.2、§1.5、附录 A 与生成物四方一致 | 通过 |
-| E2 | 诊断登记 | `src/jenny.ts diag-check` | next/08 与编译器码表、规范引用一致 | 通过（109 码含 5 退役 / 17 别名 / 23 故障名含 2 退役；2026-10-31 S1.4b-1：E0905 退役，最后全名入退役名） |
+| E2 | 诊断登记 | `src/jenny.ts diag-check` | next/08 与编译器码表、规范引用一致 | 通过（109 码含 5 退役 / 18 别名 / 23 故障名含 2 退役；2026-10-31 S1.4b-1：E0905 退役；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名） |
 | E3 | 属性登记 | `src/jenny.ts attr-check` | next/09 与编译器属性表、规范引用一致 | 通过（10 属性） |
 | E4 | C1 门禁 | `tests/c1_gate/run_tests.ts` | 前端准出：解析、往返、deferred 门禁（15 条反例）、`new arena(mut a)` 迁移诊断 | 7 通过 |
 | E5 | 文法自检 | `tests/grammar/run_tests.ts` | 语法表生成器（附录 A 134 条产生式；2026-10-28 B4 增 `PlaceCall`，2026-10-30 S1-10 裁定增 `AssocTypeBinding`） | 12 通过 |
 | E6 | 词法 | `tests/lexer/run_tests.ts` | 词法与 ASI | 28 通过 |
 | E7 | 命名基线 | `tests/naming/run_tests.ts` | 命名统一迁移的语义基线 | 6 通过 |
 | E8 | 解析 | `tests/parser/run_tests.ts` | 产生式覆盖、往返 | 30 通过 |
-| E9 | 语义 | `tests/sema/run_tests.ts` | M1 语义检查 + C3.1 类型底座 + C3.2 视图来源与逃逸 | 141 通过（run 50 + type 24 + view 20 + freeze 22 + flow_summary 25；2026-10-28 C3.7 增 T21–T23；2026-10-31 S1.4b-1 增 T24） |
+| E9 | 语义 | `tests/sema/run_tests.ts` | M1 语义检查 + C3.1 类型底座 + C3.2 视图来源与逃逸 | 147 通过（run 50 + type 24 + view 20 + freeze 22 + flow_summary 31；2026-10-28 C3.7 增 T21–T23；2026-10-31 S1.4b-1 增 T24；S1.4b-2 增 flow_summary T26–T31） |
 | E10 | M1 准出门禁 | `tests/sema/m1_gate.ts` | E0101–E0108、E0201、E0211、E0214 正反例；seed_10 配对 | 6 通过 |
-| E11 | 诊断格式 | `tests/diagnostics/run_tests.ts` | 注册表解析、计数快照、生成物一致、诊断输出 | 14 通过（计数快照随 next/08 增删码同步；S1.4b-1 改为退役 5、别名 17） |
+| E11 | 诊断格式 | `tests/diagnostics/run_tests.ts` | 注册表解析、计数快照、生成物一致、诊断输出 | 14 通过（计数快照随 next/08 增删码同步；S1.4b-2 改为退役 5、别名 18） |
 | E12 | 表面基线 | `tests/surface/run_tests.ts` | 表面统一迁移的语义基线与 ABI 字符串 | 24 通过 |
 | E13 | seed_10 | `src/jenny.ts check <file>`，`benchmarks/seed_10` 下全部 `.jn` / `.jni` | 端到端解析与 M1 语义 | 20 / 20 退出码 0 |
 | E14 | K0 公理语料 | `tools/k0_axiom_examples.ts` | [35 号](./35_k0_axiom_examples.md) | 74 条（2026-10-30 M-S1：A7-N1 / N2 翻转为 A7-P2 / P3，新增 A7-P4、A7-N3、A7-N4）：run 32/32；gap 3（待组件 3——构建级 A4-P3 / A4-N4 由 flow_summary_tests 与 m2_gate 承接、A2-P3 待 M2b，已命中 0，误报 0；2026-10-30 S1.4 BoundsProver 落地后 A8-P1 / N1 转正、A8-P2 静态转正（运行期由 jrt INDEX_OUT_OF_BOUNDS 断言覆盖））；parse 39/39（2026-10-28 C3.5 增 A4-P2 / A4-N3 / A6-N3；M-S1 增 3） |

@@ -1,1 +1,6 @@
-# lib 为独立包根；不写 [package] 表——合法
+# 合法：[package] 与 [modules] 声明均符合规范
+[package]
+name = "lib"
+
+[modules]
+x = { path = "x.jn", vis = "pkg" }

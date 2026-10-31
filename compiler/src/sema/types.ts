@@ -426,7 +426,10 @@ function callSig(
     return null;
   }
   if (c.kind === "opaque" && c.path !== null) {
-    const bi = BUILTIN_FUNCS.get(c.path.join("."));
+    const joined = c.path.join(".");
+    const userFull = model.sigs.get(joined);
+    if (userFull !== undefined) return { sig: userFull, substEnv: new Map() };
+    const bi = BUILTIN_FUNCS.get(joined);
     if (bi !== undefined) return { sig: bi.sig, substEnv: new Map() };
     // 枚举变体构造 Packet.Data(...) → 枚举名
     if (c.path.length >= 2) {
@@ -434,6 +437,11 @@ function callSig(
       if (en !== undefined && en.variants.some((v) => v.name === c.path![c.path!.length - 1])) {
         return { sig: { typeParams: [], params: [], ret: name(en.name) }, substEnv: new Map() };
       }
+    }
+    const last = c.path[c.path.length - 1];
+    if (last !== undefined) {
+      const userLast = model.sigs.get(last);
+      if (userLast !== undefined) return { sig: userLast, substEnv: new Map() };
     }
     return null;
   }
@@ -487,8 +495,16 @@ export function builtinSig(
     return null;
   }
   if (c.kind === "opaque" && c.path !== null) {
-    const bi = BUILTIN_FUNCS.get(c.path.join("."));
+    const joined = c.path.join(".");
+    const userFull = model.sigs.get(joined);
+    if (userFull !== undefined) return { sig: userFull, builtin: null, substEnv: new Map() };
+    const bi = BUILTIN_FUNCS.get(joined);
     if (bi !== undefined) return { sig: bi.sig, builtin: bi, substEnv: new Map() };
+    const last = c.path[c.path.length - 1];
+    if (last !== undefined) {
+      const userLast = model.sigs.get(last);
+      if (userLast !== undefined) return { sig: userLast, builtin: null, substEnv: new Map() };
+    }
   }
   if (c.kind === "ident") {
     const sig = model.sigs.get(c.name);

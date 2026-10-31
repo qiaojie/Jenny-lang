@@ -5,8 +5,12 @@
 // E0225 copy 捕获、E0226 视图类型 drop 钩子（core/02 §2.3 / §3.4 / §4.6；next/00 §6.1）。
 
 import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
+import { loadPackage } from "../../src/module/package.ts";
 import { checkModule, checkModuleReport } from "../../src/sema/check.ts";
 import { resolveModule } from "../../src/resolve/resolver.ts";
 import { desugarModule } from "../../src/hir/desugar.ts";
@@ -324,3 +328,136 @@ impl Line {
   fn drop(own self) {}
 }`);
 });
+
+// ---------- S1.4b-2 (T-3)：包/模块装载器核心、[modules] 可见性、pub import 与跨模块 FlowImpl ----------
+
+function withTmpDir(fn: (dir: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-t3-"));
+  try {
+    fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function checkFileInPkg(entryPath: string, src: string): { code: string; message: string }[] {
+  const lx = lex(src, entryPath);
+  const pr = parseTokens(lx.tokens, entryPath);
+  const pkg = loadPackage(entryPath);
+  return checkModule(pr.file, [], null, pkg).map((d) => ({ code: d.code, message: d.message }));
+}
+
+test("T26 向上搜索 Tapestry.toml：从子目录入口定位根包并解析同包模块", () => {
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\n`);
+    writeFileSync(join(dir, "helper.jn"), `module helper\npub fn add1(x: i64) -> i64 { return x + 1 }\n`);
+    mkdirSync(join(dir, "sub"));
+    const entry = join(dir, "sub", "main.jn");
+    const mainSrc = `module sub.main\nimport helper.{add1}\nfn run() -> i64 { return add1(41) }\n`;
+    writeFileSync(entry, mainSrc);
+    const ds = checkFileInPkg(entry, mainSrc);
+    assert.deepEqual(ds, []);
+  });
+});
+
+test("T27 无清单单文件模式：未找到 Tapestry.toml 时本地跨文件 import 报 E0504", () => {
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "other.jn"), `module other\npub fn f() -> i64 { return 1 }\n`);
+    const entry = join(dir, "main.jn");
+    const mainSrc = `module main\nimport other.{f}\nfn run() -> i64 { return f() }\n`;
+    writeFileSync(entry, mainSrc);
+    const ds = checkFileInPkg(entry, mainSrc);
+    assert.ok(ds.some((d) => d.code === "E0504_UNEXPORTED_MODULE" && d.message.includes("无清单单文件模式")));
+  });
+});
+
+test("T28 [modules] 显式模块可见性（vis = pub | pkg）与非法配置 E0514", () => {
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\n\n[dependencies]\nlib = { path = "lib" }\n`);
+    mkdirSync(join(dir, "lib"));
+    writeFileSync(
+      join(dir, "lib", "Tapestry.toml"),
+      `[package]\nname = "lib"\n\n[modules]\npub_mod = { path = "pub_mod.jn", vis = "pub" }\npkg_mod = { path = "pkg_mod.jn", vis = "pkg" }\n`,
+    );
+    writeFileSync(join(dir, "lib", "pub_mod.jn"), `module lib.pub_mod\npub fn ok_fn() -> i64 { return 1 }\n`);
+    writeFileSync(join(dir, "lib", "pkg_mod.jn"), `module lib.pkg_mod\npub fn hidden_fn() -> i64 { return 2 }\n`);
+
+    const entryOk = join(dir, "ok.jn");
+    const okSrc = `module ok\nimport lib.pub_mod.{ok_fn}\nfn run() -> i64 { return ok_fn() }\n`;
+    writeFileSync(entryOk, okSrc);
+    assert.deepEqual(checkFileInPkg(entryOk, okSrc), []);
+
+    const entryBad = join(dir, "bad.jn");
+    const badSrc = `module bad\nimport lib.pkg_mod.{hidden_fn}\nfn run() -> i64 { return hidden_fn() }\n`;
+    writeFileSync(entryBad, badSrc);
+    const badDiags = checkFileInPkg(entryBad, badSrc);
+    assert.ok(badDiags.some((d) => d.code === "E0504_UNEXPORTED_MODULE"));
+  });
+});
+
+test("T29 pkg_id 唯一性：不同路径包同名 [package].name 不得互相访问 pkg 成员或绕过孤儿规则 E0513", () => {
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "spoof"\n\n[dependencies]\ndep = { path = "dep" }\n`);
+    mkdirSync(join(dir, "dep"));
+    writeFileSync(
+      join(dir, "dep", "Tapestry.toml"),
+      `[package]\nname = "spoof"\n\n[modules]\napi = { path = "api.jn", vis = "pub" }\n`,
+    );
+    writeFileSync(
+      join(dir, "dep", "api.jn"),
+      `module dep.api\npkg fn secret() -> i64 { return 7 }\npub trait ForeignTrait {}\npub struct ForeignType { v: i64 }\n`,
+    );
+    const entry = join(dir, "main.jn");
+    const mainSrc = `module main\nimport dep.api.{secret, ForeignTrait, ForeignType}\nimpl ForeignTrait for ForeignType {}\nfn run() -> i64 { return secret() }\n`;
+    writeFileSync(entry, mainSrc);
+    const ds = checkFileInPkg(entry, mainSrc);
+    assert.ok(ds.some((d) => d.code === "E0504_UNEXPORTED_MODULE"), "同名不同路径包不得访问对方 pkg 成员");
+    assert.ok(ds.some((d) => d.code === "E0513_ORPHAN_IMPL"), "同名不同路径包不得绕过孤儿规则 E0513");
+  });
+});
+
+test("T30 pub import 门面重导出：结构体伴随 impl 方法与枚举变体对导入方可见", () => {
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\n\n[dependencies]\nlib = { path = "lib" }\n`);
+    mkdirSync(join(dir, "lib"));
+    writeFileSync(join(dir, "lib", "Tapestry.toml"), `[package]\nname = "lib"\n`);
+    writeFileSync(join(dir, "lib", "mod.jni"), "```jenny_decl\nmodule lib\npub import lib.inner.{Boxed}\n```\n");
+    writeFileSync(
+      join(dir, "lib", "inner.jn"),
+      `module lib.inner\npub struct Boxed { n: i64 }\nimpl Boxed {\n  pub fn get(self) -> i64 { return self.n }\n}\n`,
+    );
+    const entry = join(dir, "main.jn");
+    const mainSrc = `module main\nimport lib.{Boxed}\nfn run(b: Boxed) -> i64 {\n  return b.get()\n}\n`;
+    writeFileSync(entry, mainSrc);
+    assert.deepEqual(checkFileInPkg(entry, mainSrc), []);
+  });
+});
+
+test("T31 跨模块 FlowImpl 精度与纯 .jni 蓝图 FlowContract 回退契约注明", () => {
+  // (a) 存在 .jn 实现时：pick(x, y) 精确返回 in:x，第二个实参为临时借用不触发 E0207
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\n`);
+    writeFileSync(join(dir, "b.jni"), "```jenny_decl\nmodule b\npub fn pick(x: str, y: str) -> str\n```\n");
+    writeFileSync(join(dir, "b.jn"), `module b\npub fn pick(x: str, y: str) -> str {\n  return x\n}\n`);
+    const entry = join(dir, "a.jn");
+    const aSrc = `module a\nimport b.{pick}\nfn ok(s: String) -> i64 {\n  val v: str = pick(s.as_str(), String.from_str("tmp").as_str())\n  return v.len()\n}\n`;
+    writeFileSync(entry, aSrc);
+    const ds = checkFileInPkg(entry, aSrc);
+    assert.deepEqual(ds, []);
+  });
+
+  // (b) 仅有 .jni 蓝图无 .jn 实现时：回退 FlowContract（ret = {in:x, in:y}），报 E0207 且注明“此处使用签名契约”
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\n`);
+    writeFileSync(join(dir, "b.jni"), "```jenny_decl\nmodule b\npub fn pick(x: str, y: str) -> str\n```\n");
+    const entry = join(dir, "a.jn");
+    const aSrc = `module a\nimport b.{pick}\nfn bad(s: String) -> i64 {\n  val v: str = pick(s.as_str(), String.from_str("tmp").as_str())\n  return v.len()\n}\n`;
+    writeFileSync(entry, aSrc);
+    const ds = checkFileInPkg(entry, aSrc);
+    assert.ok(
+      ds.some((d) => d.code === "E0207_LOCAL_VIEW_RETURN_ESCAPE" && d.message.includes("此处使用签名契约")),
+      `期望 E0207 且含“此处使用签名契约”，实际 ${JSON.stringify(ds)}`,
+    );
+  });
+});
+

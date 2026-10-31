@@ -197,8 +197,11 @@ class Checker {
    */
   private contractAccum: Set<string> | null = null;
 
-  constructor(model: DesugarResult) {
+  constructor(model: DesugarResult, externalImpls?: ReadonlyMap<string, FlowImpl>) {
     this.model = model;
+    if (externalImpls !== undefined) {
+      for (const [k, v] of externalImpls) this.impls.set(k, v);
+    }
   }
 
   run(): void {
@@ -1286,7 +1289,7 @@ class Checker {
     return out;
   }
 
-  /** FlowImpl 查找键：与签名表同构（name / Owner.m）；闭包值被调无具名目标 */
+  /** FlowImpl 查找键：与签名表同构（name / Owner.m / mod.fn）；闭包值被调无具名目标 */
   private calleeKey(call: Extract<CoreExpr, { kind: "call" }>): string | null {
     const c = call.callee;
     if (c.kind === "ident") {
@@ -1299,6 +1302,12 @@ class Checker {
       if (rt === null) return null;
       const t = autoDeref(rt);
       if (t.kind === "name") return `${t.name}.${c.name}`;
+    }
+    if (c.kind === "opaque" && c.path !== null) {
+      const joined = c.path.join(".");
+      if (this.impls.has(joined) || this.model.sigs.has(joined)) return joined;
+      const last = c.path[c.path.length - 1];
+      if (last !== undefined) return last;
     }
     return null;
   }
@@ -2001,8 +2010,8 @@ export interface OwnershipReport {
   readonly flowImpls: ReadonlyMap<string, FlowImpl>;
 }
 
-export function checkOwnership(model: DesugarResult): OwnershipReport {
-  const checker = new Checker(model);
+export function checkOwnership(model: DesugarResult, externalImpls?: ReadonlyMap<string, FlowImpl>): OwnershipReport {
+  const checker = new Checker(model, externalImpls);
   checker.run();
   return { diagnostics: checker.diagnostics, unknownSites: checker.unknownSites, flowImpls: checker.impls };
 }

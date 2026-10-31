@@ -1,3 +1,6 @@
-# 违例：非根包写 [package] 表
+# 违例：[modules] 表中 vis 取值不在 "pub" | "pkg" 范围内（报 E0514_INVALID_PACKAGE_MANIFEST）
 [package]
-allow_effects = ["IO"]
+name = "lib"
+
+[modules]
+x = { path = "x.jn", vis = "internal" }

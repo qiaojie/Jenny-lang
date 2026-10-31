@@ -14,7 +14,7 @@ import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
 import { checkDeclRules } from "../verify/decl_check.ts";
 import { checkBounds } from "../verify/bounds_prover.ts";
-import { checkModuleGraph, checkOrphanImpls, type LoadedPackage } from "../module/package.ts";
+import { checkModuleGraph, checkOrphanImpls, collectImportedModules, type LoadedPackage } from "../module/package.ts";
 import { inferEffects } from "../verify/effect_inferencer.ts";
 
 export type { SemaDiagnostic };
@@ -48,8 +48,34 @@ export function checkModuleReport(
   fileStem: string | null = null,
   pkg: LoadedPackage | null = null,
 ): CheckReport {
+  const externalDecls: ModuleFile[] = [];
+  const externalImpls = new Map<string, FlowImpl>();
+  if (pkg !== null && pkg.entry !== null) {
+    const depMods = collectImportedModules(pkg, pkg.entry);
+    for (const dep of depMods) {
+      externalDecls.push(dep.file);
+      if (dep.implFile !== null && dep.implFile !== undefined) {
+        const depBp = dep.bpFile !== null && dep.bpFile !== undefined ? [dep.bpFile] : [];
+        const depSubMods = collectImportedModules(pkg, dep).map((m) => m.file);
+        const depRes = resolveModule(dep.implFile, depBp);
+        const depOwn = checkOwnership(
+          desugarModule(dep.implFile, depRes.opaque, [...depBp, ...depSubMods]),
+          externalImpls,
+        );
+        const shortMod = dep.module.split(".").pop() ?? "";
+        for (const [k, v] of depOwn.flowImpls) {
+          externalImpls.set(k, v);
+          if (shortMod !== "" && !k.includes(".")) externalImpls.set(`${shortMod}.${k}`, v);
+          if (dep.module !== "" && dep.module !== shortMod && !k.includes(".")) {
+            externalImpls.set(`${dep.module}.${k}`, v);
+          }
+        }
+      }
+    }
+  }
+  const allExternalDecls = [...blueprints, ...externalDecls];
   const resolved = resolveModule(file, blueprints);
-  const ownership = checkOwnership(desugarModule(file, resolved.opaque));
+  const ownership = checkOwnership(desugarModule(file, resolved.opaque, allExternalDecls), externalImpls);
   const pkgDiags: SemaDiagnostic[] = [];
   if (pkg !== null) {
     // 包级诊断不按当前文件过滤：装载闭包内任何模块的违规都计入（jenny.ts 按 span 去重，
@@ -64,7 +90,7 @@ export function checkModuleReport(
       ...ownership.diagnostics,
       ...checkForbiddenTypes(file),
       ...checkTypeWellformed(file),
-      ...checkDeclRules(file, blueprints, fileStem),
+      ...checkDeclRules(file, allExternalDecls, fileStem),
       ...checkMissingEnsures(file, blueprints),
       ...checkBounds(file),
       ...pkgDiags,

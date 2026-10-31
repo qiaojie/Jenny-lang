@@ -45,28 +45,59 @@
 - **`invariant <cond>`**：`struct` 内声明，构造完成时与任何 `pub fn` 调用前后恒成立；
 - **MVP 验证方式（两阶段迭代裁定）**：契约在 Debug 构建织入**运行期断言**（违例为可恢复级故障 `CONTRACT_VIOLATION`，core/04 §7，输出结构化诊断，供 AI Heal 闭环）；编译期仅做朴素静态求证（区间代数），证不了不报错；Release 构建可关闭运行期断言（性能层，L2 实测）。
 
-## 4. 包管理与能力授予边界
+## 4. 包管理与能力授予边界（2026-10-31 `P-13` 回填）
 
-- **导入规则**：禁通配符导入（`E0501`）；`pub import` 门面重导出（`pkg.jni`/`mod.jni` 聚合符号，下游 `import std.collections.{Vec}` 按需穿透、零解析无关模块）；导入未导出的内部模块报 `E0504`；
-- **模块依赖图禁环**（`E0502`）；
-- **永久禁绝图灵完备构建脚本**（`build.rs`/`postinstall` 类）；代码生成 100% 走 `@spin` 内存沙箱落盘 `.spun/`；
-- **能力授予（`E0204`）**：`Tapestry.toml` 声明 `allow_effects`，**缺省 = 空集（无授予即无能力，F7）**——
+> 完整设计依据见 [包管理、模块系统与编译产物三平面契约提案](../proposal/package_and_module_system_proposal.md)（`P-13`）。
+
+### 4.1 包根判定与无清单单文件模式
+- **唯一物理包根标记 = `Tapestry.toml`**：编译器以入口文件 `<entry>` 所在目录为起点，沿父目录向上查找最近的 `Tapestry.toml`；找到的目录即为根包目录 `root_pkg_dir`。`mod.jni` / `pkg.jni` 仅在含 `Tapestry.toml` 的包根目录内充当根模块（Facade）文件，不再单独将子目录提升为独立包。
+- **无清单单文件模式（Manifest-less Single-File Mode）**：若向上查找至工作区/文件系统根仍未找到 `Tapestry.toml`，则进入无清单单文件模式——
+  - 仅装载 `<entry>` 及其同目录同茎配对的 `.jni` / `.jn` 文件，隐式包名为文件茎名，隐式能力授予集 `allow_effects = []`（纯计算模式）；
+  - 仅允许 `import std.*` 中的纯计算子模块（如 `std.option`、`std.result`、`std.vec`、`std.string`、`std.clone`、`std.math`）；任何跨文件本地模块导入（`import a.b`）因无包清单寻址报 `E0504_UNEXPORTED_MODULE`。
+
+### 4.2 逻辑模块路径、物理文件映射与模块级可见性（`vis`）
+设包名为 `<pkg>`（取自 `[package].name`，缺省取包目录名）：
+- **显式模块映射表 `[modules]`**：`Tapestry.toml` 可通过 `[modules]` 表显式声明模块逻辑路径、物理相对路径与模块级可见性 `vis = "pub" | "pkg"`（路径不存在、重复映射或 `vis` 取值非法报 `E0514_INVALID_PACKAGE_MANIFEST`）；
+- **缺省约定映射**：未写 `[modules]`（或未列入的模块）按包根目录树扫描 `.jni` / `.jn`——包根下的 `mod.jni` / `pkg.jni` 映射为根模块 `<pkg>`，子路径 `<a>/<b>.jni`（或 `src/<a>/<b>.jni`）映射为 `<pkg>.<a>.<b>`（根包内亦兼容省略 `<pkg>.` 前缀的相对模块名 `<a>.<b>`）；
+- **模块级可见性缺省规则**：
+  - 根模块 `<pkg>` 缺省为 `vis = "pub"`；
+  - 子模块 `<pkg>.<a>.<b>` 缺省为 `vis = "pkg"`（包内跨模块可见，包外不可直接 `import`）。子模块对包外可见仅有两种合法途径：① 在 `[modules]` 中显式声明 `vis = "pub"`；或 ② 由根模块 `mod.jni` / `pkg.jni` 通过 `pub import` 门面重导出。外部包直接导入 `vis = "pkg"` 且未被门面重导出的子模块报 `E0504_UNEXPORTED_MODULE`；
+- **模块依赖图禁环**（`E0502_CIRCULAR_DEPENDENCY`）：包内与跨包的模块 `import` 依赖图须为有向无环图（DAG），强连通分量含环即报 `E0502`；禁通配符导入 `import a.*`（`E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE`）。
+
+### 4.3 `Tapestry.toml` 清单规范与能力授予边界
+- **永久禁绝图灵完备构建脚本**（`build.rs` / `postinstall` 类）；代码生成 100% 走 `@spin` 内存沙箱落盘 `.spun/`。
+- **每个包（含根包与依赖包）的 `Tapestry.toml` 均可声明 `[package]`、`[modules]`、`[dependencies]` 与 `[ffi]`**：
 
 ```toml
 [package]
-# 根包自身的能力上限：推导集只能落在此集合内；不写 allow_effects = 空集
-allow_effects = ["FileSystem"]
+name = "my_app"
+version = "0.1.0"
+# 本包自身的能力上限：缺省 = 空集（无授予即无能力，F7）
+allow_effects = ["FileSystem", "IO"]
+
+[modules]
+"my_app" = { path = "mod.jni", vis = "pub" }
+"my_app.internal" = { path = "internal.jni", vis = "pkg" }
 
 [dependencies]
-# 依赖条目的 allow_effects 约束该依赖引入点（std 别名调用、依赖包推导集并入）
-# 硬实时模块：std 可用，但不授予任何能力标签
-std = { path = "../std", allow_effects = [] }
+# 依赖条目的 allow_effects 构成调用方对该依赖包的调用点能力配额上限
+std = { path = "../std", allow_effects = ["IO"] }
 ```
 
-  - **包边界**：包 = 以其 `Tapestry.toml`（或 `pkg.jni`/`mod.jni` 门面）为根的目录树；树内全部 `.jn`/`.jni` 属同一包，子目录里的独立清单/门面自成一包（2026-10-30 S1.4 验收裁定 M2）。
-  - **授予面**：根包推导集 vs `[package].allow_effects`；`std` 别名调用引入的标签 vs `[dependencies] std` 条目授予；依赖包推导集并入调用方后同样按调用方包授予面核对（依赖包推导事实是否应并入调用方推导集，规范口径待论证，暂按并入处理）。
-  - **非根包清单**：依赖包目录里的 `Tapestry.toml` 只标记包边界，不得写 `[package]` 表（授予只在根包声明）——写了报 `E0514`。
-  - 推导集越界（inferred − grant ≠ ∅）报 `E0204`（诊断列越界标签 + 首次引入函数 + 调用链）；过度授予（grant − inferred ≠ ∅）由 `spindle audit` 出审计警告；**发布时执行安全性校验**（产物元数据与源码重推一致性，core/04 §5.1）。
+- **包唯一标识（`pkg_id`）与可见性隔离**：
+  - 本地路径包（根包或 `{ path = "..." }` 依赖）的唯一标识为 `path:<规范化绝对路径>`；版本库依赖（`{ version = "x.y.z" }`）的唯一标识为 `<name>@<version>`；
+  - `pkg` 级符号与 `vis = "pkg"` 子模块的同包判定、以及 `next/01 §1.4` 包级孤儿规则（`E0513_ORPHAN_IMPL`）严格比较 `pkg_id` 相等性，不同路径的同名包互不穿透。
+- **`pub import` 门面重导出的伴随可见性**：
+  - 当门面模块通过 `pub import sub.mod.{MyStruct, MyError, my_fn}` 重导出符号时，下游导入 `pkg.{MyStruct, MyError, my_fn}` 同时获得 `my_fn` 的函数签名与 `FlowImpl` 摘要、`MyStruct` 的公开字段及其在被重导出模块中声明的全部 `pub fn` 固有方法与 `impl Trait for MyStruct` 实例、以及 `MyError` / `enum` 的全部变体构造器。
+- **能力授予（`E0204_EFFECT_GRANT_VIOLATION`）**：
+  - 包自身模块推导集超出本包 `[package].allow_effects`、或跨包调用依赖包函数推导出的能力超出调用方 `[dependencies].<dep>.allow_effects` 与调用方自身授予集时，报 `E0204`（诊断列越界标签 + 首次引入函数 + 调用链）。
+
+### 4.4 三平面契约（`.jni` + `.jn` + `.jnsum`）与发布产物
+- **三平面职责正交**：
+  1. **创作契约平面（`.jni`）**：承载对外类型、函数签名与霍尔契约，绝不写入编译器推导出的 `FlowImpl` 或 `EffectSummary`；
+  2. **私有实现平面（`.jn`）**：承载函数体与模块私有辅助定义；
+  3. **编译产物派生元数据平面（`.jnsum`）**：按模块拓扑序自底向上编译 `.jn` 时产出，记录每函数的 `FlowImpl` 视图流摘要（core/03 §3.6）、`EffectSummary` 效果推导集（core/04 §5.1）及签名缓存依赖键 `sig_key`。跨模块调用直接注入被调模块的 `FlowImpl` 与 `EffectSummary`；相邻构建对比 `FlowImpl` 边集扩大时报 `W0202_FLOW_IMPL_WIDENED`。
+- **包发布与验真**：源码包发布包含 `Tapestry.toml`、全部 `.jni` / `.jn` 与预编译 `.jnsum`；消费或入库时编译器重推 `.jn` 并校验与 `.jnsum` 完全一致且满足 `FlowImpl ⊆ FlowContract` 及 `allow_effects` 上限。
 
 ## 5. 完整范例（MVP 口径）
 
@@ -164,7 +195,8 @@ test "fifo_and_full_guard" {
 | :--- | :--- | :--- |
 | `E0501` | 通配符导入 / 模块缺配对文件（合并旧两义） | §4 |
 | `E0502` | 模块依赖环 | §4 |
-| `E0504` | 导入未导出的内部模块 | §4 |
+| `E0504` | 导入未导出的内部模块或私有/`pkg` 成员 | §4 |
+| `E0514` | `Tapestry.toml` 包清单格式、路径映射或属性配置非法 | §4 |
 | `E0204` | 能力越界（合并旧 `E0503`） | core/04 §5.1 |
 | `E0110` | 使用已删除的 `::` 路径分隔符 | §7 |
 | `E0316` | 内层名字与可见外层名字同名 | §7 |

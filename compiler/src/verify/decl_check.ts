@@ -335,8 +335,14 @@ export function checkDeclRules(
     }
   };
 
-  // --- E0501：`module X` 与所在文件主干名不符 → 该模块缺配对文件（surface/02 §4 近似） ---
-  if (file.module !== null && fileStem !== null && file.module.path[file.module.path.length - 1] !== fileStem) {
+  // --- E0501：`module X` 与所在文件主干名不符 → 该模块缺配对文件（surface/02 §4；pkg/mod 为包根门面特例） ---
+  if (
+    file.module !== null &&
+    fileStem !== null &&
+    fileStem !== "pkg" &&
+    fileStem !== "mod" &&
+    file.module.path[file.module.path.length - 1] !== fileStem
+  ) {
     diag(E0501, `\`module ${file.module.path.join(".")}\` 缺配对文件（找不到 ${file.module.path.join(".")}.jn/.jni）`, file.module.span);
   }
 
