@@ -88,6 +88,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0336", fullName: "E0336_MISSING_EXPLICIT_RETURN", level: "E", status: "现行" },
   { code: "E0337", fullName: "E0337_NON_EXHAUSTIVE_MATCH", level: "E", status: "现行" },
   { code: "E0338", fullName: "E0338_GUARD_ELSE_NOT_DIVERGING", level: "E", status: "现行" },
+  { code: "E0339", fullName: "E0339_UNKNOWN_MEMBER_OR_METHOD", level: "E", status: "现行" },
   { code: "E0501", fullName: "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE", level: "E", status: "现行" },
   { code: "E0502", fullName: "E0502_CIRCULAR_DEPENDENCY", level: "E", status: "现行" },
   { code: "E0504", fullName: "E0504_UNEXPORTED_MODULE", level: "E", status: "现行" },

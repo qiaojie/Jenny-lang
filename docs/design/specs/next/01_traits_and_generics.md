@@ -145,7 +145,16 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 | **`heap dyn Trait`** | **Native 堆唯一所有权多态对象** | `vtable` 头部固定内嵌具体类型的 `drop_and_dealloc` 函数指针；当 `heap dyn Trait` 离开作用域时，通过虚表精准执行底层具体结构体的析构与原生堆释放。 |
 | **`gc dyn Trait`** | **GC 托管堆共享多态指针** | 布局 `{ data_ptr, vtable_ptr }` 直接成立：`data_ptr` 为托管堆对象 8B 裸指针（地址恒定，跨 `AllocGC` 安全点驻留合法）；`gc dyn` 局部变量进影子帧槽位参与根枚举（GC 计划 §2.2），`data_ptr` 经虚表头部类型描述参与 GC 追踪。支持构建复杂异构对象图（如 `gc Vec<gc dyn Widget>`）。 |
 
-**擦除的 impl 前置（S1.3 裁定 2026-10-30）**：具体类型值（栈 `T` 或 `heap T`）擦除为 `dyn Trait` / `heap dyn Trait` 前，必须存在对应 `impl Trait for T` 声明；编译器在实参、绑定标注与 return 位置检查该 impl 关系存在，缺失报 **`E0512`**（判定只查关系存在，不做可赋值性全格）。
+**擦除的 impl 前置与 7 类擦除入口位置清单（S1.3 裁定 2026-10-30；S1.4b-3 补齐 7 类位置与 `mut dyn` 双向封锁）**：
+1. **7 类擦除入口位置（`E0512_DYN_ERASURE_WITHOUT_IMPL` + 视图 `Origin` 溯源）**：具体类型值（栈 `T` 或 `heap T`）擦除为 `dyn Trait` / `mut dyn Trait` / `heap dyn Trait` 前，必须存在对应 `impl Trait for T` 声明（缺失报 **`E0512`**）。对于栈借用胖指针 `dyn Trait` / `mut dyn Trait`（`IsView = true`），编译器在以下全部 **7 类语法位置**统一执行 `E0512` 校验与视图来源令牌（`Origin`）登记（[core/03 §3.1](../core/03_views_and_origin.md)）：
+   1. **局部变量 `val` / `var` 绑定初始化式**（`val d: dyn Drawable = b`）；
+   2. **赋值语句右值**（`d = b`）；
+   3. **函数 / 方法 / 闭包调用位置实参**（`render(b)`）；
+   4. **`return` 返回表达式**（`return b`）；
+   5. **结构体构造字面量字段初始化式**（`new Holder { item: b }`）；
+   6. **枚举 / 错误变体构造载荷**（`Node.Leaf(b)`）；
+   7. **固定数组与元组字面量元素**（`[b1, b2]` 或 `(b, 1)`）。
+2. **`mut dyn Trait` 独占借用双向封锁（M5）**：擦除为 `mut dyn Trait` 要求源位置为可变位置（否则报 `E0106_READONLY_PARAM_MUTATION`）且未被既有借用或视图冻结（否则报 `E0202_VIEW_INVALIDATION`）；在 `mut dyn Trait` 存活期间，原宿主进入 `MutBorrowed` 状态，既禁止写入 / `mut` / `own` / `drop`（`E0202`），也**双向禁止对原宿主位置的直接只读访问**（`E0106`）。
 
 **`gc T` 值的擦除限制（S2-PATCH-1 落地）**：托管共享对象（`v: gc T`）**只能隐式向上擦除为 `gc dyn Trait`**（托管多态指针），**严禁擦除为栈借用 `dyn Trait`**（违者报 `E0215` 多别名变体）[^4]：
 

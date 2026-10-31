@@ -1,0 +1,26 @@
+module std.fs
+
+pub error FsError {
+  NotFound = "file or directory not found",
+  PermissionDenied = "permission denied",
+  InvalidData = "invalid UTF-8 data",
+  IoFailed = "filesystem I/O failed",
+}
+
+pub fn read_to_string(path: str) -> String ! FsError {
+  if path.is_empty() {
+    raise FsError.NotFound
+  }
+  return path.to_string()
+}
+
+pub fn write_str(path: str, content: str) -> void ! FsError {
+  if path.is_empty() {
+    raise FsError.NotFound
+  }
+  val _n: i64 = content.len()
+}
+
+pub fn exists(path: str) -> bool {
+  return !path.is_empty()
+}

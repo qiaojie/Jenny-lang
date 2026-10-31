@@ -1,0 +1,32 @@
+// case: E0339-P1
+// spec: surface/03 §2, §4（Vec<T> 与 String 补齐方法 is_empty/clear/reserve/truncate/insert/remove 正常调用）
+// expect: -
+// mode: run
+// milestone: M4
+
+fn vec_and_string_methods() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  if !v.is_empty() {
+    return -1
+  }
+  v.reserve(4)
+  v.push(own 10)
+  v.push(own 30)
+  v.insert(1, own 20)
+  val removed: i64 = v.remove(0)
+  v.truncate(1)
+  guard v.len() > 0 else {
+    return -4
+  }
+  val kept: i64 = v[0]
+  v.clear()
+  var s: String = String.from_str("hi")
+  if s.is_empty() {
+    return -2
+  }
+  s.clear()
+  if !s.is_empty() || !v.is_empty() {
+    return -3
+  }
+  return removed + kept
+}

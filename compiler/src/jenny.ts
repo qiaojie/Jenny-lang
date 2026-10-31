@@ -339,7 +339,9 @@ function cmdRun(args: string[]): number {
   // S1.4：模块目录装载——import 闭包可达的同包/依赖 .jn 实现模块并入同一 VM
   if (existsSync(file)) {
     for (const m of reachableModules(loadPackage(file))) {
-      if (!m.isBlueprint && !files.includes(m.path)) files.push(m.path);
+      if (!files.includes(m.path)) files.push(m.path);
+      const msib = siblingPath(m.path);
+      if (msib !== null && existsSync(msib) && !files.includes(msib)) files.push(msib);
     }
   }
   const inputs = [];

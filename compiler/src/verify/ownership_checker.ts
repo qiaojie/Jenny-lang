@@ -183,6 +183,7 @@ class Checker {
   private curImpl: FlowImpl | null = null;
   private legalRet: ReadonlySet<string> = new Set();
   private seqCounter = 0;
+  private checkedMutDyn = new Set<CoreExpr>();
   /** 已分析函数的 FlowImpl（按签名表键：name / Owner.m），前向引用回退契约 */
   readonly impls = new Map<string, FlowImpl>();
   /**
@@ -262,6 +263,14 @@ class Checker {
    */
   private collectOriginIn(ty: CoreType | null, e: CoreExpr, out: Set<string>): void {
     const pk = ty === null ? null : peelNullable(ty);
+    if (pk !== null && this.isMutDynTy(pk) && !this.checkedMutDyn.has(e)) {
+      this.checkedMutDyn.add(e);
+      if (!this.placeMutable(e)) {
+        this.err(E0106, e.span, `mut dyn 借用需要可变位置（var 或 mut 形参）`);
+      } else {
+        this.checkFrozen(e, e.span, "mut dyn 借用");
+      }
+    }
     if (pk !== null && this.isDynTy(pk)) {
       const src = this.inferType(e);
       if (src === null || !this.isViewTy(src)) {
@@ -400,6 +409,7 @@ class Checker {
     this.curTypeParams = new Set(fn.typeParams);
     this.curImpl = { ret: new Set(), dests: new Map() };
     this.seqCounter = fn.params.length;
+    this.checkedMutDyn = new Set();
     for (const p of fn.params) this.checkViewContainer(p.ty, p.span);
     this.checkViewContainer(fn.ret, fn.span);
     // E0226：视图类型不得定义用户 drop 钩子（core/02 §3.4 第 9 条）
@@ -710,16 +720,16 @@ class Checker {
       });
       return;
     }
-    if (st.ty !== null && st.ty.kind === "unknown") {
+    const peeled = this.peelOwn(st.init);
+    const ty = st.ty ?? this.inferType(st.consuming || peeled.owned ? peeled.expr : st.init);
+    if (ty !== null && ty.kind === "unknown") {
       // 声明注解解析为 unknown（borrow 等 M5 词）按未知类型口径免归类，
       // 只查初始化式内部（Q4 未知不报；登记 unknownSites）
       this.unknownSites++;
       this.checkExpr(st.init);
     } else {
-      this.consumeInit(st.init, st.consuming);
+      this.consumeInit(st.init, st.consuming, ty);
     }
-    const peeled = this.peelOwn(st.init);
-    const ty = st.ty ?? this.inferType(st.consuming || peeled.owned ? peeled.expr : st.init);
     if (ty === null && st.ty === null) this.unknownSites++;
     const origin = new Set<string>();
     if (isView(this.model, ty, this.curTypeParams)) {
@@ -731,15 +741,6 @@ class Checker {
         this.err(E0207, st.span, `绑定 ${st.name} 的视图来自语句级临时对象，分号处即销毁；先把宿主绑定到局部再取视图${note}`);
       }
       this.checkViewContainer(ty, st.span);
-      // `mut dyn` 是独占借用：来源须为可变位置（core/03 §3.2），
-      // 且不得已被其他借用 / 视图冻结（core/02 §3.1 MutBorrowed 要求 Alive）
-      if (this.isMutDynTy(ty)) {
-        if (!this.placeMutable(st.init)) {
-          this.err(E0106, st.span, `mut dyn 借用需要可变位置（var 或 mut 形参）`);
-        } else {
-          this.checkFrozen(st.init, st.span, "mut dyn 借用");
-        }
-      }
     }
     frame.push({
       name: st.name,
@@ -761,7 +762,12 @@ class Checker {
     const b = this.lookup(st.base);
     const before = b?.state;
     const n0 = this.diagnostics.length;
-    this.consumeInit(st.value, false);
+    const destTy =
+      b === null ? null
+      : st.fields.length > 0 ? this.placeType(b, st.fields)
+      : st.indexed ? (b.ty !== null ? elemType(b.ty) : null)
+      : b.ty;
+    this.consumeInit(st.value, false, destTy);
     if (b === null) return;
     // E0219：drop 钩子里禁整体覆写 self（字段级写放开，core/02 §3.4 第 5 条）
     if (this.inDrop && st.base === "self" && st.fields.length === 0 && !st.indexed) {
@@ -837,10 +843,11 @@ class Checker {
     for (const t of org) b.origin.add(t);
   }
 
-  /** 绑定初始化或赋值右值：own 移交，纯路径按复制规则，其余只检查内部调用。 */
-  private consumeInit(expr: CoreExpr, consuming: boolean): void {
+  /** 绑定初始化或赋值右值：own 移交，栈 dyn/mut dyn 去向按借用求值，纯路径按复制规则，其余只检查内部调用。 */
+  private consumeInit(expr: CoreExpr, consuming: boolean, destTy: CoreType | null = null): void {
     const peeled = this.peelOwn(expr);
     if (consuming || peeled.owned) this.ownPlace(peeled.expr);
+    else if (destTy !== null && this.isDynTy(peelNullable(destTy))) this.checkExpr(expr);
     else if (this.rootPath(expr) !== null) this.copyPlace(expr);
     else this.checkExpr(expr);
   }

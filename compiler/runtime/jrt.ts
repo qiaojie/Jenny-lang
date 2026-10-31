@@ -797,6 +797,16 @@ export class Runtime {
     cur.sb = this.string(oldText + add, site).sb;
   }
 
+  /** s.clear()（surface/03 §4）：清空字符串内容，释放旧缓冲持有 */
+  clearStr(target: Loc, site: string): void {
+    const cur = this.lread(target, site);
+    if (!isStr(cur)) throw new TypeConfusion(`jrt：clear 期望 String @${site}`);
+    this.liveText(cur.sb, site);
+    const old = cur.sb;
+    this.releaseStr(old, site);
+    cur.sb = this.string("", site).sb;
+  }
+
   // ---- Vec（surface/03 §2；R0 §6；最坏情况：每次 push 都重新分配） -------------
 
   vec(t: string, site: string): VecV {
@@ -834,6 +844,85 @@ export class Runtime {
     c.state = "moved";
     c.dead = true;
     c.gen++;
+    return out;
+  }
+
+  clearVec(target: Value, site: string): void {
+    const v = this.vecOf(target, site);
+    const old = v.buf;
+    const elems = old.cells.splice(0, old.cells.length);
+    for (const c of elems) {
+      if (c.state === "alive") this.dropValue(c.value, site);
+      c.state = "moved";
+      c.dead = true;
+      c.gen++;
+    }
+    v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells: [] };
+    this.release(old.res, "buf", site);
+  }
+
+  reserveVec(target: Value, add0: Value, site: string): void {
+    const v = this.vecOf(target, site);
+    const add = this.val(add0, site);
+    if (!isInt(add) || add.v < 0n) throw new Fault("INDEX_OUT_OF_BOUNDS", `reserve 参数不在 >= 0 范围`, site);
+    const old = v.buf;
+    const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
+    v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
+    for (const c of old.cells) {
+      c.dead = true;
+      c.gen++;
+    }
+    old.cells.length = 0;
+    this.release(old.res, "buf", site);
+  }
+
+  truncateVec(target: Value, len0: Value, site: string): void {
+    const v = this.vecOf(target, site);
+    const n = this.val(len0, site);
+    if (!isInt(n) || n.v < 0n) return;
+    const keep = Number(n.v);
+    if (keep >= v.buf.cells.length) return;
+    const dropped = v.buf.cells.splice(keep);
+    for (let i = dropped.length - 1; i >= 0; i--) {
+      const c = dropped[i]!;
+      if (c.state === "alive") this.dropValue(c.value, site);
+      c.state = "moved";
+      c.dead = true;
+      c.gen++;
+    }
+  }
+
+  insertVec(target: Value, idx0: Value, item: Value, site: string): void {
+    const v = this.vecOf(target, site);
+    const idx = this.val(idx0, site);
+    if (!isInt(idx) || idx.v < 0n || idx.v > BigInt(v.buf.cells.length)) {
+      this.dropValue(item, site);
+      throw new Fault("INDEX_OUT_OF_BOUNDS", `insert 下标 ${isInt(idx) ? idx.v : "?"} 不在 [0, ${v.buf.cells.length}]`, site);
+    }
+    const old = v.buf;
+    const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
+    cells.splice(Number(idx.v), 0, new Cell(this.nextId++, `${v.t}[${idx.v}]`, item, "alive", true, site));
+    v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
+    for (const c of old.cells) {
+      c.dead = true;
+      c.gen++;
+    }
+    old.cells.length = 0;
+    this.release(old.res, "buf", site);
+  }
+
+  removeVec(target: Value, idx0: Value, site: string): Value {
+    const v = this.vecOf(target, site);
+    const idx = this.val(idx0, site);
+    if (!isInt(idx) || idx.v < 0n || idx.v >= BigInt(v.buf.cells.length)) {
+      throw new Fault("INDEX_OUT_OF_BOUNDS", `remove 下标 ${isInt(idx) ? idx.v : "?"} 不在 [0, ${v.buf.cells.length})`, site);
+    }
+    const [removed] = v.buf.cells.splice(Number(idx.v), 1);
+    if (removed === undefined) throw new Error("jrt：remove 单元缺失");
+    const out = removed.value;
+    removed.state = "moved";
+    removed.dead = true;
+    removed.gen++;
     return out;
   }
 
@@ -1348,6 +1437,22 @@ export class Runtime {
         case "len":
         case "cap":
           return this.int(this.len(recv, site), "i64");
+        case "is_empty":
+          return this.len(recv, site) === 0n;
+        case "clear":
+          this.clearVec(recv, site);
+          return undefined;
+        case "reserve":
+          this.reserveVec(recv, a0, site);
+          return undefined;
+        case "truncate":
+          this.truncateVec(recv, a0, site);
+          return undefined;
+        case "insert":
+          this.insertVec(recv, a0, args[1], site);
+          return undefined;
+        case "remove":
+          return this.removeVec(recv, a0, site);
         case "as_slice":
           return this.asSlice(recv, site);
         case "get":
@@ -1365,12 +1470,17 @@ export class Runtime {
       switch (name) {
         case "len":
           return this.int(BigInt(this.text(base, site).length), "i64");
+        case "is_empty":
+          return this.text(base, site).length === 0;
         case "as_str":
           return this.asStr(base, site);
         case "to_string":
           return this.string(this.text(base, site), site);
         case "push_str":
           this.pushStr(isLoc(recv) ? recv : this.tmp(recv, site), a0, site);
+          return undefined;
+        case "clear":
+          this.clearStr(isLoc(recv) ? recv : this.tmp(recv, site), site);
           return undefined;
         case "slice":
         case "sub_string": {
@@ -1388,6 +1498,7 @@ export class Runtime {
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "view" && base.buf !== null) {
       if (name === "len") return this.int(this.len(base, site), "i64");
+      if (name === "is_empty") return this.len(base, site) === 0n;
     }
     if (name === "to_string") {
       if (isInt(base)) return this.string(base.v.toString(), site);

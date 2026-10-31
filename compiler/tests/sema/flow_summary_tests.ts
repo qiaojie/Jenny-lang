@@ -461,3 +461,69 @@ test("T31 跨模块 FlowImpl 精度与纯 .jni 蓝图 FlowContract 回退契约�
   });
 });
 
+test("T32 Vec/String 补齐方法：clear/reserve/truncate/insert/remove 要求 mut 并使存活切片视图失效 E0202", () => {
+  const clearInv = codes(`
+fn use_slice(s: []i64) {}
+fn bad() {
+  var v: Vec<i64> = Vec.new()
+  v.push(own 1)
+  val s: []i64 = v.as_slice()
+  v.clear()
+  use_slice(s)
+}
+`);
+  assert.deepEqual(clearInv, ["E0202_VIEW_INVALIDATION"]);
+
+  const readonlyClear = codes(`
+fn bad(v: Vec<i64>) {
+  v.clear()
+}
+`);
+  assert.deepEqual(readonlyClear, ["E0106_READONLY_PARAM_MUTATION"]);
+});
+
+test("T33 dyn / mut dyn 7 类擦除落点：未绑定 E0512 与只读源擦除 mut dyn E0106 全覆盖", () => {
+  // 7 个位置擦除未 impl 的 Unbound → 7 处 E0512
+  const unbound7 = codes(`
+trait Show {
+  fn show(self) -> i64
+}
+struct Unbound { v: i64 }
+struct Holder { d: dyn Show }
+enum Wrap { Item(dyn Show) }
+fn take_dyn(d: dyn Show) {}
+fn ret_dyn(u: Unbound) -> dyn Show {
+  return u
+}
+fn all_sites(u: Unbound, mut dSlot: dyn Show) {
+  val d1: dyn Show = u
+  dSlot = u
+  take_dyn(u)
+  val h: Holder = Holder { d: u }
+  val w: Wrap = Wrap.Item(u)
+  val t: (dyn Show, i64) = (u, 1)
+}
+`);
+  assert.equal(unbound7.filter((c) => c === "E0512_DYN_ERASURE_WITHOUT_IMPL").length, 7);
+
+  // mut dyn 在赋值右值、实参、结构体字段位借用只读源 → E0106
+  const mutDynSites = codes(`
+trait Tick {
+  fn tick(mut self)
+}
+struct Counter { n: i64 }
+impl Tick for Counter {
+  fn tick(mut self) { self.n = self.n + 1 }
+}
+struct MutHolder { d: mut dyn Tick }
+fn take_mut(d: mut dyn Tick) {}
+fn bad(c1: Counter, c2: Counter, c3: Counter, mut slot: mut dyn Tick) {
+  slot = c1
+  take_mut(mut c2)
+  val h: MutHolder = MutHolder { d: c3 }
+}
+`);
+  assert.equal(mutDynSites.filter((c) => c === "E0106_READONLY_PARAM_MUTATION").length, 3);
+});
+
+

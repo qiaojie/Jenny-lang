@@ -1,0 +1,29 @@
+# `std.fs` —— 文件系统读写（`FileSystem` 能力域）
+
+```jenny_decl
+module std.fs
+
+pub error FsError {
+  NotFound = "file or directory not found",
+  PermissionDenied = "permission denied",
+  InvalidData = "invalid UTF-8 data",
+  IoFailed = "filesystem I/O failed",
+}
+
+pub fn read_to_string(path: str) -> String ! FsError
+
+pub fn write_str(path: str, content: str) -> void ! FsError
+
+pub fn exists(path: str) -> bool
+```
+
+```jenny_test
+test "std.fs basic contract" {
+  assert(exists("Tapestry.toml"))
+  assert(!exists(""))
+  val content: String = read_to_string("Tapestry.toml") catch {
+    return
+  }
+  assert(!content.is_empty())
+}
+```

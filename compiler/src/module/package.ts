@@ -599,7 +599,9 @@ export function loadPackage(entryPath: string): LoadedPackage {
       if (it.kind !== "ImportDecl") continue;
       const imp = it;
       if (imp.path[0] === "std") {
-        es.push({ decl: imp, target: null, stdTag: imp.path[imp.path.length - 1] ?? null });
+        const mp = imp.path.join(".");
+        const stdTarget = rootPkgName === "std" ? (byPath.get(mp) ?? null) : null;
+        es.push({ decl: imp, target: stdTarget, stdTag: imp.path[1] ?? imp.path[imp.path.length - 1] ?? null });
         continue;
       }
       if (isManifestLess) {

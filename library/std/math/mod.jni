@@ -1,0 +1,30 @@
+# `std.math` —— 纯计算数学原语（`Pure` 零能力域）
+
+```jenny_decl
+module std.math
+
+pub fn abs_i64(x: i64) -> i64
+  ensures result >= 0
+
+pub fn min_i64(a: i64, b: i64) -> i64
+  ensures result <= a && result <= b
+
+pub fn max_i64(a: i64, b: i64) -> i64
+  ensures result >= a && result >= b
+
+pub fn clamp_i64(x: i64, lo: i64, hi: i64) -> i64
+  requires lo <= hi
+  ensures result >= lo && result <= hi
+```
+
+```jenny_test
+test "std.math integer primitives" {
+  assert(abs_i64(-42) == 42)
+  assert(abs_i64(0) == 0)
+  assert(min_i64(3, 9) == 3)
+  assert(max_i64(3, 9) == 9)
+  assert(clamp_i64(15, 0, 10) == 10)
+  assert(clamp_i64(-5, 0, 10) == 0)
+  assert(clamp_i64(5, 0, 10) == 5)
+}
+```

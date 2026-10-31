@@ -52,7 +52,9 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 | 创建 | `Vec.new() -> Vec<T>` / `Vec.with_capacity(cap: i64) -> Vec<T>` | `len = 0`；`T` 属于类型 `Vec<T>`，由声明标注或调用上下文给出（`val v: Vec<i64> = Vec.new()`，表达式位置不写类型实参，next/00 §2.2） |
 | 追加 | `push(mut self, own item: T) -> void` | 扩容语义为实现细节（L2）；迭代冻结见 core/02 §4.4 |
 | 弹出 | `pop(mut self) -> T?` | 空返回 `null` |
-| 查询 | `len(self) -> i64` / `cap(self) -> i64` | 契约 `0 <= len && len <= cap` |
+| 查询 | `len(self) -> i64` / `cap(self) -> i64` / `is_empty(self) -> bool` | 契约 `0 <= len && len <= cap`；`is_empty` 等价于 `len() == 0` |
+| 容量与清空 | `clear(mut self) -> void` / `reserve(mut self, additional: i64) -> void` / `truncate(mut self, new_len: i64) -> void` | 均为可变借用（活跃视图存在时报 `E0202`）；`clear` 逐元素析构并置 `len = 0`；`reserve` 在 `additional < 0` 或溢出时触发故障；`truncate` 在 `new_len < 0` 时触发 `INDEX_OUT_OF_BOUNDS` 故障 |
+| 定点插入/移除 | `insert(mut self, idx: i64, own item: T) -> void` / `remove(mut self, idx: i64) -> T` | 均为可变借用；`insert` 在 `idx < 0` 或 `idx > len()`、`remove` 在 `idx < 0` 或 `idx >= len()` 时触发 `INDEX_OUT_OF_BOUNDS` 故障 |
 | 下标/切片 | `v[i]` / `v.get(i)` / `v.as_slice() -> []T` | 三级模型见 core/01 §2；`as_slice` 溯源 `Origin = {v}` |
 | 遍历 | `for x in v` / `for own x in own v` | 借用/消费双范式（core/02 §4.5） |
 
@@ -83,8 +85,8 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 | 构造 | `String.from_str(s: str) -> String` | 拷贝入 RC 堆块（空串返回静态池空串） |
 | 借用视图 | `s.as_str() -> str` / `s.slice(start: i64, len: i64) -> str ! StrError` | 溯源 `Origin = {s}`，core/03 |
 | 拥有子串 | `s.sub_string(start: i64, len: i64) -> String ! StrError` | **拷贝语义**：独立拥有型子串（`0b11` 共享子串随 2026-10-30 M-S1 删除，core/01 §3.2） |
-| 追加 | `push_str(mut self, s: str) -> void` | 2026-10-28 M2 Q2 裁定补登（A3-N7 锚点）；容量增长为实现细节（L2）。`String` 不可变（core/01 §3.2）：`push_str` 让 `self` 改指一个内容为“原内容 + `s`”的新 `String`，原缓冲区按 `drop` 语义释放一份持有，其他共享者看到的内容不变（2026-10-28 M2b-1 R0 G2） |
-| 查询 | `len(self) -> i64` / `hash(self) -> u64` / `==` | `String` 与 `str` 均定义为**方法**（`str` 的 `len` 为所引字符序列长度）；求值序见 core/01 §3.2 |
+| 追加/清空 | `push_str(mut self, s: str) -> void` / `clear(mut self) -> void` | 2026-10-28 M2 Q2 裁定补登（A3-N7 锚点）；容量增长为实现细节（L2）。`String` 不可变（core/01 §3.2）：`push_str` 让 `self` 改指一个内容为“原内容 + `s`”的新 `String`，`clear` 让 `self` 改指静态空串 `""`，原缓冲区按 `drop` 语义释放一份持有，其他共享者看到的内容不变（2026-10-28 M2b-1 R0 G2） |
+| 查询 | `len(self) -> i64` / `is_empty(self) -> bool` / `hash(self) -> u64` / `==` | `String` 与 `str` 均定义为**方法**（`str` 的 `len` 为所引字符序列长度，`is_empty` 等价于 `len() == 0`）；求值序见 core/01 §3.2 |
 | 拼接 | `a + b -> String` | 堆分配为推导诊断事实（core/04 §5.1） |
 | 标量转字符串 | `x.to_string() -> String`（整数、浮点、`bool`、`char`） | 2026-10-25 最小 API（[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) Q5，供错误 `message` 格式化）；整数十进制、浮点最短往返表示、`bool` 为 `true` / `false`；完整格式化体系随 `std.str.fmt` 回归 |
 | 字面量 | `s.get_literal() -> literal?` / `s.create_literal() -> literal ! StrError` | 动态池未开启报 `StrError.DynamicLiteralPoolDisabled` |
@@ -97,6 +99,20 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 | `T ! E` / `expr?` / `catch` | `std.core.result.Result<T, E>` | core/04 §4 |
 
 `std.core.option` 提供 `some(v)` / `null`、`.take()`（可空槽位移出，供"单次消费"范式）等基础操作；错误侧 API（`error_code`/`format` 等）由编译器合成（core/04 §1.1）；`format_with_trace()` 随 `ErrorTrace` 回归（vNext，core/04 §2.5），只在绑定该错误的 `catch` 块内附带轨迹。
+
+## 6. 阶段 1 最小标准库模块表与未知成员/方法检查（`E0339_UNKNOWN_MEMBER_OR_METHOD`）
+
+1. **阶段 1 最小标准库（`library/std/`）模块边界（2026-10-31 S1.4b-3 落地）**：
+   - **根预导入表面（`std`）**：`Vec<T>`、`String` / `str` / `literal`、`[]T`、`SlotBuf<T>` / `SlotPut<T>`、`T?` 及标量 `.to_string()`；
+   - **宿主能力与纯计算子模块（5+1 表）**：
+     - `std.io`（能力标签 `{IO}`）：终端标准输入输出（`println`、`print`、`eprintln`、`read_line`）；
+     - `std.fs`（能力标签 `{FileSystem}`）：文件读写与存在性探测（`read_to_string`、`write_str`、`exists`）；
+     - `std.net`（能力标签 `{Net}`）：网络套接字基础连接与收发（`connect`、`send`、`close`）；
+     - `std.env`（能力标签 `{Env}`）：环境变量与命令行参数查询（`get_var`、`args_count`）；
+     - `std.process`（能力标签 `{Process}`）：进程状态与退出码控制（`exit_code`、`pid`）；
+     - `std.math`（能力标签 `∅`）：纯数值计算辅助函数（`abs_i64`、`min_i64`、`max_i64`、`clamp_i64`）。
+2. **已知类型未知成员/方法诊断（`E0339_UNKNOWN_MEMBER_OR_METHOD`）**：
+   - 对任何已知类型（本包或导入包定义的 `struct`/`enum`/`error`、`dyn Trait`、内建标量、切片 `[]T`、定长数组 `[N]T`、`Vec<T>`、`String`/`str`/`literal`、`SlotBuf<T>`），访问不存在的字段、调用不存在的实例方法或调用不存在的关联函数，编译期直接报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**（结构体构造字面量中的未知字段仍报专属码 `E0314_CONSTRUCT_INIT_MISMATCH`）。
 
 ---
 

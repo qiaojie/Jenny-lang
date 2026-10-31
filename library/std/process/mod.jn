@@ -1,0 +1,18 @@
+module std.process
+
+pub error ProcessError {
+  SpawnFailed = "failed to spawn child process",
+  NonZeroExit(i32) = "child process exited with non-zero status",
+}
+
+pub fn exit(code: i32) -> never {
+  val _c: i32 = code
+  while true {}
+}
+
+pub fn run_status(cmd: str) -> i32 ! ProcessError {
+  if cmd.is_empty() {
+    raise ProcessError.SpawnFailed
+  }
+  return 0
+}

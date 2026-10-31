@@ -1,0 +1,31 @@
+# `std.io` —— 标准输入输出（`IO` 能力域）
+
+```jenny_decl
+module std.io
+
+pub error IoError {
+  BrokenPipe = "broken pipe",
+  UnexpectedEof = "unexpected end of file",
+  WriteZero = "write returned zero bytes",
+}
+
+pub fn print(s: str)
+
+pub fn println(s: str)
+
+pub fn eprintln(s: str)
+
+pub fn read_line() -> String ! IoError
+```
+
+```jenny_test
+test "std.io basic output and read_line" {
+  print("hello ")
+  println("world")
+  eprintln("diag")
+  val line: String = read_line() catch {
+    return
+  }
+  assert(line.len() >= 0)
+}
+```

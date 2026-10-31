@@ -51,6 +51,7 @@ export const E0205 = "E0205_STACK_CLOSURE_ESCAPE";
 export const E0336 = "E0336_MISSING_EXPLICIT_RETURN";
 export const E0337 = "E0337_NON_EXHAUSTIVE_MATCH";
 export const E0338 = "E0338_GUARD_ELSE_NOT_DIVERGING";
+export const E0339 = "E0339_UNKNOWN_MEMBER_OR_METHOD";
 export const E0507 = "E0507_IMPL_PRECONDITION_STRENGTHENED";
 export const E0508 = "E0508_IMPL_POSTCONDITION_WEAKENED";
 export const E0511 = "E0511_IMPL_TRAIT_METHOD_MISSING";
@@ -76,6 +77,7 @@ const FIX: Record<string, string> = {
   [E0205]: "堆闭包只允许 own/copy 捕获：借用捕获随宿主栈帧失效。改用 own（移入）或 copy（复制）捕获。",
   [E0336]: "非 void 函数与多行闭包的所有控制流出口必须显式 return expr。",
   [E0338]: "guard 的 else 块必须发散：以 return/raise/break/continue 或 never 调用等终止语句结束。",
+  [E0339]: "该类型或接收者未声明此成员或方法：核对 surface/03 内建与 std 签名，或检查拼写与 impl 声明。",
   [E0507]: "impl 方法的 requires 不得严于 trait 声明：删除新增前置条件或与 trait 保持一致。",
   [E0508]: "impl 方法的 ensures 必须蕴含 trait 声明：补齐 trait 的全部后置条件条款。",
   [E0511]: "impl Trait for Type 须提供 trait 要求的全部抽象方法（块内书写或类型自身方法签名全覆盖）。",
@@ -467,6 +469,66 @@ export function checkDeclRules(
       }
     }
     return null;
+  };
+
+  const BUILTIN_HOSTS = new Set(["Vec", "SlotBuf", "SlotPut", "String", "str", "literal", ...SCALARS]);
+
+  /** E0339：方法或关联函数调用存在性核查（仅当接收者或关联宿主为已知类型时检查；Q4 未知类型跳过） */
+  const checkMethodOrAssocCall = (c: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
+    if (c.target.kind === "IdentExpr" && !env.has(c.target.name)) {
+      const host = c.target.name;
+      if (host === "Vec" || host === "SlotBuf" || host === "String") {
+        if (!BUILTIN_FUNCS.has(`${host}.${c.name}`) && !idx.methods.has(`${host}.${c.name}`)) {
+          diag(E0339, `内建类型 \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
+        }
+      }
+      return;
+    }
+    const bt0 = typeOf(c.target, env);
+    if (bt0 === null) return;
+    const bt = bt0.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
+    if (bt.kind === "TypeSlice") {
+      if (!BUILTIN_METHODS.has(`[]T.${c.name}`) && c.name !== "enumerate" && !idx.methods.has(`[]T.${c.name}`)) {
+        diag(E0339, `切片类型 \`[]T\` 没有方法 \`${c.name}\``, c.span);
+      }
+      return;
+    }
+    if (bt.kind === "TypeDyn") {
+      const tname = lastSeg(bt.target);
+      const tr = idx.traits.get(tname);
+      if (tr !== undefined) {
+        const has = tr.members.some((m) => m.kind === "FnDecl" && m.name === c.name) || c.name === "to_string";
+        if (!has) diag(E0339, `\`dyn ${tname}\` 未声明方法 \`${c.name}\``, c.span);
+      }
+      return;
+    }
+    if (bt.kind === "TypeName") {
+      const tname = lastSeg(bt);
+      if (tname === "<opaque>" || tname === "Self") return;
+      if (BUILTIN_HOSTS.has(tname)) {
+        const ok = BUILTIN_METHODS.has(`${tname}.${c.name}`) || idx.methods.has(`${tname}.${c.name}`) || (tname === "Vec" && c.name === "enumerate");
+        if (!ok) diag(E0339, `内建类型 \`${tname}\` 没有方法 \`${c.name}\``, c.span);
+      }
+    }
+  };
+
+  /** E0339：非调用位字段访问存在性核查（仅当宿主为已知内建或无委托声明的同域结构体时检查） */
+  const checkFieldAccess = (e: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
+    const bt0 = typeOf(e.target, env);
+    if (bt0 === null) return;
+    const bt = bt0.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
+    if (bt.kind === "TypeName") {
+      const tname = lastSeg(bt);
+      if (tname === "SlotPut") {
+        if (e.name !== "index" && e.name !== "evicted") {
+          diag(E0339, `\`SlotPut\` 没有字段 \`${e.name}\``, e.span);
+        }
+        return;
+      }
+      if (BUILTIN_HOSTS.has(tname)) {
+        diag(E0339, `内建类型 \`${tname}\` 没有公开字段 \`${e.name}\`（若为方法调用请补括号 \`()\`）`, e.span);
+      }
+    }
   };
 
   /** 位置类型：base 沿 field/index 段下钻（用于赋值目标约束） */
@@ -988,7 +1050,12 @@ export function checkDeclRules(
         return;
       }
       case "CallExpr": {
-        checkLit(e.callee, null, env);
+        if (e.callee.kind === "FieldExpr") {
+          checkLit(e.callee.target, null, env);
+          checkMethodOrAssocCall(e.callee, env);
+        } else {
+          checkLit(e.callee, null, env);
+        }
         const sig = sigOf(e, env);
         // 未解析被调：实参位置有形式类型约束（不可见），不报 E0312
         for (const [i, a] of e.args.entries()) {
@@ -1005,7 +1072,10 @@ export function checkDeclRules(
           const want = h.kind === "ScalarHead"
             ? { kind: "TypeName", path: [h.name], segArgs: [[]], span: h.span } as TypeName
             : h.kind === "ArrayHead" ? h.elem : OPAQUE;
-          for (const a of e.init.items) checkLit(a, want, env);
+          for (const a of e.init.items) {
+            if (want !== OPAQUE) checkErasure(want, a, env);
+            checkLit(a, want, env);
+          }
         } else if (e.init.kind === "FieldInits") {
           const fieldType = (name: string): TypeExpr | null => {
             if (h.kind !== "RecordHead") return null;
@@ -1031,6 +1101,7 @@ export function checkDeclRules(
                 ?? variantOf(h.type)?.variant.recordPayload?.find((x) => x.name === "fill")?.type
                 ?? OPAQUE
               : OPAQUE;
+          if (want !== OPAQUE) checkErasure(want, e.init.value, env);
           checkLit(e.init.value, want, env);
         }
         return;
@@ -1066,6 +1137,7 @@ export function checkDeclRules(
           if (e.ret !== null && scalarOf(e.ret.type) !== "void") checkReturnExits("闭包", e.ret.type, e.body, e.span, env, false);
           blockLits(e.body, e.ret?.type ?? null, env);
         } else {
+          if (e.ret !== null) checkErasure(e.ret.type, e.body, env);
           checkLit(e.body, e.ret?.type ?? null, env);
         }
         ctx = saved;
@@ -1076,7 +1148,7 @@ export function checkDeclRules(
         checkLit(e.index, { kind: "TypeName", path: ["i64"], segArgs: [[]], span: e.index.span } as TypeName, env);
         return;
       }
-      case "FieldExpr": checkLit(e.target, null, env); return;
+      case "FieldExpr": checkLit(e.target, null, env); checkFieldAccess(e, env); return;
       case "OptChainExpr": checkLit(e.target, null, env); return;
       case "PropagateExpr": checkLit(e.inner, expected, env); return;
       case "CatchExpr": {
@@ -1093,7 +1165,10 @@ export function checkDeclRules(
           : expected.kind === "TypeTuple"
             ? expected.items.map((t) => t as TypeExpr | null)
             : e.items.map(() => elemOf(expected) ?? OPAQUE);
-        for (const [i, it] of e.items.entries()) checkLit(it, wants[i] ?? OPAQUE, env);
+        for (const [i, it] of e.items.entries()) {
+          const w = wants[i] ?? OPAQUE;
+          checkLit(it, w, env);
+        }
         return;
       }
       case "AwaitExpr": checkLit(e.inner, null, env); return;
@@ -1114,7 +1189,10 @@ export function checkDeclRules(
 
   const blockLits = (b: Block, tailExpected: TypeExpr | null, env: Map<string, TypeExpr>): void => {
     for (const s of b.stmts) stmtCheck(s, env);
-    if (b.tail) checkLit(b.tail, tailExpected, env);
+    if (b.tail) {
+      if (tailExpected !== null && tailExpected !== OPAQUE) checkErasure(tailExpected, b.tail, env);
+      checkLit(b.tail, tailExpected, env);
+    }
   };
 
   function stmtCheck(s: Stmt, env: Map<string, TypeExpr>): void {
@@ -1140,7 +1218,9 @@ export function checkDeclRules(
       }
       case "AssignStmt": {
         // 目标类型不可见（未声明/推不出）按 Q4 免报：OPAQUE 约束字面量
-        checkLit(s.value, lvalueType(s.target, env) ?? OPAQUE, env);
+        const lt = lvalueType(s.target, env);
+        if (lt !== null) checkErasure(lt, s.value, env);
+        checkLit(s.value, lt ?? OPAQUE, env);
         for (const seg of s.target.path) if (seg.kind === "index") checkLit(seg.index, I64, env);
         return;
       }

@@ -4,10 +4,12 @@
 // mode: run
 // milestone: M4
 
-pub fn bad(v: []i64, mut i: i64) -> i64 {
+pub fn bad(mut v: Vec<i64>, mut i: i64) -> i64 {
   guard i < v.len() else { return 0 }
   v.clear()
+  var acc: i64 = 0
   uncheck(v) {
-    return v[i]
+    acc = v[i]
   }
+  return acc
 }

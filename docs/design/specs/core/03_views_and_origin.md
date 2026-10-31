@@ -115,7 +115,19 @@ $$\begin{aligned}
 
 ~~**同域豁免【vNext】**（2026-10-23）~~——2026-10-28 撤销（M-K1-12，core/00 §4.1）：arena 对象不承载视图（`literal` 除外，`E0327`），arena 内互指用 `arena T` 胖指针。
 
-**擦除点**【vNext】（2026-10-28 落地，M-K4-06；core/00 A12）：具体类型擦除为 `heap dyn` / `gc dyn`、闭包擦除为 `heap fn` / `gc fn` 时，`IsView` 为真的内容在擦除点被拒（`E0203`；借用捕获进入 `heap fn` / `gc fn` 报 `E0205`），所以这四种擦除载体都不是视图（谓词封闭表见 next/01）。
+**擦除点与 7 类擦除入口位置清单**【vNext】（2026-10-28 落地，M-K4-06；2026-10-31 S1.4b-3 补齐 7 类入口与 `mut dyn` 双向封锁；core/00 A12）：
+1. **堆/托管擦除载体**：具体类型擦除为 `heap dyn` / `gc dyn`、闭包擦除为 `heap fn` / `gc fn` 时，`IsView` 为真的内容在擦除点被拒（`E0203`；借用捕获进入 `heap fn` / `gc fn` 报 `E0205`），所以这四种擦除载体都不是视图（谓词封闭表见 next/01）。
+2. **栈 `dyn Trait` / `mut dyn Trait` 借用视图的 7 类擦除入口位置（S1.3 B3 / S1.4b-3）**：栈 `dyn Trait` 与 `mut dyn Trait` 满足 `IsView = true`，从非视图具体值 `e`（栈 `T` 或 `heap T`）隐式向上擦除为栈 `dyn Trait` / `mut dyn Trait` 时，在以下全部 **7 类语法位置**均产生擦除借用边（`Origin` 取被擦除源位置的根令牌 `Place(p)` / `{x}`，临时值取 `Temp`）并执行 `impl Trait for T` 存在性校验（缺失报 `E0512_DYN_ERASURE_WITHOUT_IMPL`）：
+   1. **局部变量 `val` / `var` 绑定初始化式**（`val d: dyn Reader = b`）；
+   2. **赋值语句右值**（`d = b`）；
+   3. **函数 / 方法 / 闭包调用位置实参**（`consume(b)`，形参为 `dyn Trait` 或含 `dyn Trait` 的复合类型）；
+   4. **`return` 返回表达式**（`return b`，受 §3.3 返回视图溯源约束）；
+   5. **结构体构造字面量字段初始化式**（`new Pair { d: b }`）；
+   6. **枚举 / 错误变体构造载荷**（`Wrapper.Item(b)`）；
+   7. **固定数组与元组字面量元素**（`[b1, b2]` 或 `(b, 1)`）。
+3. **`mut dyn Trait` 独占借用双向封锁（S1.3 M5 / S1.4b-3）**：
+   - 擦除构造 `mut dyn Trait` 要求源位置 `e` 为可变位置（`var` 或 `mut` 形参，否则报 `E0106_READONLY_PARAM_MUTATION`），且未处于 `Borrowed` / `FrozenByView` 状态（否则报 `E0202_VIEW_INVALIDATION`）；
+   - 在 `mut dyn Trait` 绑定的活跃区间 $\text{Live}$ 内，其 `Origin` 覆盖的源位置进入 `MutBorrowed` 独占借用锁定：不仅禁止写入、再借出 `mut`、`own` 移交与 `drop`（报 `E0202_VIEW_INVALIDATION`），**同时双向禁止对原宿主位置的直接只读访问或复制**（报 `E0106_READONLY_PARAM_MUTATION`），与 `core/02 §4.7` 可变借用绑定一致。
 
 ### 3.2 活跃区间源冻结（`E0202_VIEW_INVALIDATION`）
 

@@ -1,0 +1,10 @@
+// case: E0339-N2
+// spec: surface/03 §4, §6（内建 String 上访问未声明的字段或方法名报 E0339）
+// expect: E0339
+// mode: run
+// milestone: M4
+
+fn bad_string_member() -> i64 {
+  val s: String = String.from_str("abc")
+  return s.len
+}

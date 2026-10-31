@@ -1,0 +1,23 @@
+# `std.process` —— 进程退出与子进程状态（`Process` 能力域）
+
+```jenny_decl
+module std.process
+
+pub error ProcessError {
+  SpawnFailed = "failed to spawn child process",
+  NonZeroExit(i32) = "child process exited with non-zero status",
+}
+
+pub fn exit(code: i32) -> never
+
+pub fn run_status(cmd: str) -> i32 ! ProcessError
+```
+
+```jenny_test
+test "std.process run_status contract" {
+  val st: i32 = run_status("echo ok") catch {
+    return
+  }
+  assert(st == 0)
+}
+```

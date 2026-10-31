@@ -50,6 +50,12 @@ const methods: [string, BuiltinSig][] = [
       ["Vec.pop", sig([selfP(name("Vec", [T()]), "mut")], nullable(T()), null, "surface/03 §2", ["T"])],
       ["Vec.len", sig([selfP(name("Vec", [T()]))], i64(), null, "surface/03 §2", ["T"])],
       ["Vec.cap", sig([selfP(name("Vec", [T()]))], i64(), null, "surface/03 §2", ["T"])],
+      ["Vec.is_empty", sig([selfP(name("Vec", [T()]))], bool(), null, "surface/03 §2", ["T"])],
+      ["Vec.clear", sig([selfP(name("Vec", [T()]), "mut")], null, null, "surface/03 §2", ["T"])],
+      ["Vec.reserve", sig([selfP(name("Vec", [T()]), "mut"), { name: "additional", ty: i64() }], null, null, "surface/03 §2", ["T"])],
+      ["Vec.truncate", sig([selfP(name("Vec", [T()]), "mut"), { name: "len", ty: i64() }], null, null, "surface/03 §2", ["T"])],
+      ["Vec.insert", sig([selfP(name("Vec", [T()]), "mut"), { name: "index", ty: i64() }, { name: "item", mode: "own", ty: T() }], null, null, "surface/03 §2", ["T"])],
+      ["Vec.remove", sig([selfP(name("Vec", [T()]), "mut"), { name: "index", ty: i64() }], T(), null, "surface/03 §2", ["T"])],
       ["Vec.get", sig([selfP(name("Vec", [T()])), { name: "i", ty: i64() }], T(), null, "surface/03 §2", ["T"])],
       ["Vec.get_opt", sig([selfP(name("Vec", [T()])), { name: "i", ty: i64() }], nullable(T()), null, "surface/03 §2", ["T"])],
       ["Vec.as_slice", sig([selfP(name("Vec", [T()]))], slice(T()), "selfPlace", "surface/03 §2", ["T"])],
@@ -67,7 +73,9 @@ const methods: [string, BuiltinSig][] = [
       ["String.slice", sig([selfP(name("String")), { name: "start", ty: i64() }, { name: "len", ty: i64() }], str(), "selfPlace", "surface/03 §4")],
       ["String.sub_string", sig([selfP(name("String")), { name: "start", ty: i64() }, { name: "len", ty: i64() }], name("String"), null, "surface/03 §4")],
       ["String.push_str", sig([selfP(name("String"), "mut"), { name: "s", ty: str() }], null, null, "surface/03 §4")],
+      ["String.clear", sig([selfP(name("String"), "mut")], null, null, "surface/03 §4")],
       ["String.len", sig([selfP(name("String"))], i64(), null, "surface/03 §4")],
+      ["String.is_empty", sig([selfP(name("String"))], bool(), null, "surface/03 §4")],
       ["String.hash", sig([selfP(name("String"))], u64(), null, "surface/03 §4")],
       ["String.get_literal", sig([selfP(name("String"))], nullable(name("literal")), null, "surface/03 §4")],
       ["String.create_literal", sig([selfP(name("String"))], name("literal"), null, "surface/03 §4")],
@@ -76,6 +84,7 @@ const methods: [string, BuiltinSig][] = [
 
       // ---- str（surface/03 §4）----
       ["str.len", sig([selfP(str())], i64(), null, "surface/03 §4")],
+      ["str.is_empty", sig([selfP(str())], bool(), null, "surface/03 §4")],
       ["str.hash", sig([selfP(str())], u64(), null, "surface/03 §4")],
       ["str.slice", sig([selfP(str()), { name: "start", ty: i64() }, { name: "len", ty: i64() }], str(), "selfIn", "surface/03 §4")],
       ["str.get_literal", sig([selfP(str())], nullable(name("literal")), null, "surface/03 §4")],
@@ -87,10 +96,12 @@ const methods: [string, BuiltinSig][] = [
       // ---- literal（core/01 §3.1）----
       ["literal.hash", sig([selfP(name("literal"))], u64(), null, "core/01 §3.1")],
       ["literal.len", sig([selfP(name("literal"))], i64(), null, "core/01 §3.1")],
+      ["literal.is_empty", sig([selfP(name("literal"))], bool(), null, "core/01 §3.1")],
       ["literal.to_string", sig([selfP(name("literal"))], name("String"), null, "core/01 §3.1")],
 
       // ---- []T 切片（surface/03 §2，Q2 裁定 len 为方法）----
       ["[]T.len", sig([selfP(slice(T()))], i64(), null, "surface/03 §2", ["T"])],
+      ["[]T.is_empty", sig([selfP(slice(T()))], bool(), null, "surface/03 §2", ["T"])],
       ["[]T.slice", sig([selfP(slice(T())), { name: "start", ty: i64() }, { name: "len", ty: i64() }], slice(T()), "selfIn", "surface/03 §2", ["T"])],
       ["[]T.get", sig([selfP(slice(T())), { name: "i", ty: i64() }], T(), null, "surface/03 §2", ["T"])],
       ["[]T.get_opt", sig([selfP(slice(T())), { name: "i", ty: i64() }], nullable(T()), null, "surface/03 §2", ["T"])],

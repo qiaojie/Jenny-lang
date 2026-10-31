@@ -136,6 +136,7 @@ export class JsGen {
   private readonly traits = new Map<string, TraitDecl>();
   private readonly fns = new Map<string, FnInfo>();
   private readonly methods = new Map<string, Map<string, FnInfo>>();
+  private readonly importAliases = new Set<string>();
   /** 蓝图（jenny_decl）里的契约，按 Owner.name / name */
   private readonly contracts = new Map<string, FnDecl>();
   /** 声明为栈 `dyn` / `mut dyn` 的绑定（js 变量名）——根位赋值走 storeDyn 重借（S1.3 B3） */
@@ -198,6 +199,12 @@ export class JsGen {
           break;
         case "TraitDecl":
           this.traits.set(it.name, it);
+          break;
+        case "ImportDecl":
+          this.importAliases.add(lastSeg(it.path));
+          break;
+        case "ImportCDecl":
+          this.importAliases.add(it.alias);
           break;
         case "ImplDecl": {
           const owner = implOwner(it);
@@ -1355,6 +1362,25 @@ export class JsGen {
       if (this.structs.has(owner) || this.enums.has(owner) || owner === "Vec" || owner === "String" || this.methods.has(owner)) {
         const args = e.args.map((a) => this.arg(a));
         return this.tmp(`rt.callStatic(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
+      }
+      if (this.importAliases.has(owner)) {
+        const f = this.fns.get(c.name);
+        if (f !== undefined) {
+          const dictSrc = f.decl.typeParams.map((tp) =>
+            f.decl.params.findIndex(
+              (p) => p.type !== null && p.type.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === tp.name,
+            ),
+          );
+          const usedInDict = new Set(dictSrc.filter((i) => i >= 0));
+          const args = e.args.map((a, i) => {
+            const code = this.arg(a);
+            return usedInDict.has(i) ? this.tmp(code) : code;
+          });
+          const dicts = dictSrc.map((i) => (i >= 0 ? `rt.dictOf(${args[i]}, ${st})` : `rt.dictOf(undefined, ${st})`));
+          return this.tmp(`${f.js}(${[...dicts, ...args].join(", ")})`);
+        }
+        const args = e.args.map((a) => this.arg(a));
+        return this.tmp(`rt.extern(${JSON.stringify(`${owner}.${c.name}`)}, [${args.join(", ")}], ${st})`);
       }
     }
     if (c.kind === "FieldExpr") {

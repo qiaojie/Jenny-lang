@@ -1,0 +1,76 @@
+[package]
+name = "std"
+version = "1.0.0"
+edition = "2.0"
+blueprint = "pkg.jni"
+description = "Spinning Jenny Standard Library v1.0 (21 domains, 64 modules, 1,176 verified APIs)"
+
+# Supply-Chain Capability Sandboxing (Spec Module 12 §3)
+# All 64 std modules are strictly white-box blueprints with explicit capability sandboxing.
+allow_effects = []
+
+[modules]
+"std::prim::limits"           = { jni = "prim/limits.jni",           jn = "prim/limits.jn",           rs = "prim/limits.rs" }
+"std::prim::cast"             = { jni = "prim/cast.jni",             jn = "prim/cast.jn",             rs = "prim/cast.rs" }
+"std::prim::endian"           = { jni = "prim/endian.jni",           jn = "prim/endian.jn",           rs = "prim/endian.rs" }
+"std::prim::scalar"           = { jni = "prim/scalar.jni",           jn = "prim/scalar.jn",           rs = "prim/scalar.rs" }
+"std::core::option"           = { jni = "core/option.jni",           jn = "core/option.jn",           rs = "core/option.rs" }
+"std::core::result"           = { jni = "core/result.jni",           jn = "core/result.jn",           rs = "core/result.rs" }
+"std::core::error"            = { jni = "core/error.jni",            jn = "core/error.jn",            rs = "core/error.rs" }
+"std::core::tuple"            = { jni = "core/tuple.jni",            jn = "core/tuple.jn",            rs = "core/tuple.rs" }
+"std::core::range"            = { jni = "core/range.jni",            jn = "core/range.jn",            rs = "core/range.rs" }
+"std::core::cmp"              = { jni = "core/cmp.jni",              jn = "core/cmp.jn",              rs = "core/cmp.rs" }
+"std::core::any"              = { jni = "core/any.jni",              jn = "core/any.jn",              rs = "core/any.rs" }
+"std::spin::reflect"          = { jni = "spin/reflect.jni",          jn = "spin/reflect.jn",          rs = "spin/reflect.rs" }
+"std::spin::tokens"           = { jni = "spin/tokens.jni",           jn = "spin/tokens.jn",           rs = "spin/tokens.rs" }
+"std::spin::emit"             = { jni = "spin/emit.jni",             jn = "spin/emit.jn",             rs = "spin/emit.rs" }
+"std::rt::intrinsics"         = { jni = "rt/intrinsics.jni",         jn = "rt/intrinsics.jn",         rs = "rt/intrinsics.rs" }
+"std::ffi::c_abi"             = { jni = "ffi/c_abi.jni",             jn = "ffi/c_abi.jn",             rs = "ffi/c_abi.rs" }
+"std::math::int"              = { jni = "math/int.jni",              jn = "math/int.jn",              rs = "math/int.rs" }
+"std::math::float"            = { jni = "math/float.jni",            jn = "math/float.jn",            rs = "math/float.rs" }
+"std::slice::ops"             = { jni = "slice/ops.jni",             jn = "slice/ops.jn",             rs = "slice/ops.rs", allow_effects = "Unsafe" }
+"std::slice::sort"            = { jni = "slice/sort.jni",            jn = "slice/sort.jn",            rs = "slice/sort.rs" }
+"std::slice::search"          = { jni = "slice/search.jni",          jn = "slice/search.jn",          rs = "slice/search.rs" }
+"std::hash::hasher"           = { jni = "hash/hasher.jni",           jn = "hash/hasher.jn",           rs = "hash/hasher.rs" }
+"std::hash::fnv"              = { jni = "hash/fnv.jni",              jn = "hash/fnv.jn",              rs = "hash/fnv.rs" }
+"std::hash::siphash"          = { jni = "hash/siphash.jni",          jn = "hash/siphash.jn",          rs = "hash/siphash.rs", allow_effects = "IO" }
+"std::mem::raw_buf"           = { jni = "mem/raw_buf.jni",           jn = "mem/raw_buf.jn",           rs = "mem/raw_buf.rs" }
+"std::mem::arena"             = { jni = "mem/arena.jni",             jn = "mem/arena.jn",             rs = "mem/arena.rs" }
+"std::collections::vec"       = { jni = "collections/vec.jni",       jn = "collections/vec.jn",       rs = "collections/vec.rs" }
+"std::collections::vec_deque" = { jni = "collections/vec_deque.jni", jn = "collections/vec_deque.jn", rs = "collections/vec_deque.rs" }
+"std::collections::hash_map"  = { jni = "collections/hash_map.jni",  jn = "collections/hash_map.jn",  rs = "collections/hash_map.rs" }
+"std::collections::lru_cache" = { jni = "collections/lru_cache.jni", jn = "collections/lru_cache.jn", rs = "collections/lru_cache.rs" }
+"std::str::str_view"          = { jni = "str/str_view.jni",          jn = "str/str_view.jn",          rs = "str/str_view.rs" }
+"std::str::string_buf"        = { jni = "str/string_buf.jni",        jn = "str/string_buf.jn",        rs = "str/string_buf.rs" }
+"std::str::fmt"               = { jni = "str/fmt.jni",               jn = "str/fmt.jn",               rs = "str/fmt.rs" }
+"std::str::chars"             = { jni = "str/chars.jni",             jn = "str/chars.jn",             rs = "str/chars.rs" }
+"std::str::search"            = { jni = "str/search.jni",            jn = "str/search.jn",            rs = "str/search.rs" }
+"std::str::parse"             = { jni = "str/parse.jni",             jn = "str/parse.jn",             rs = "str/parse.rs" }
+"std::str::cstr"              = { jni = "str/cstr.jni",              jn = "str/cstr.jn",              rs = "str/cstr.rs" }
+"std::io::cursor"             = { jni = "io/cursor.jni",             jn = "io/cursor.jn",             rs = "io/cursor.rs" }
+"std::io::buf_io"             = { jni = "io/buf_io.jni",             jn = "io/buf_io.jn",             rs = "io/buf_io.rs" }
+"std::io::path_buf"           = { jni = "io/path_buf.jni",           jn = "io/path_buf.jn",           rs = "io/path_buf.rs" }
+"std::codec::varint"          = { jni = "codec/varint.jni",          jn = "codec/varint.jn",          rs = "codec/varint.rs" }
+"std::rand::seeded"           = { jni = "rand/seeded.jni",           jn = "rand/seeded.jn",           rs = "rand/seeded.rs" }
+"std::rand::entropy"          = { jni = "rand/entropy.jni",          jn = "rand/entropy.jn",          rs = "rand/entropy.rs", allow_effects = "IO" }
+"std::time::duration"         = { jni = "time/duration.jni",         jn = "time/duration.jn",         rs = "time/duration.rs" }
+"std::time::instant"          = { jni = "time/instant.jni",          jn = "time/instant.jn",          rs = "time/instant.rs", allow_effects = "IO" }
+"std::time::clock"            = { jni = "time/clock.jni",            jn = "time/clock.jn",            rs = "time/clock.rs", allow_effects = "IO" }
+"std::env::args"              = { jni = "env/args.jni",              jn = "env/args.jn",              rs = "env/args.rs", allow_effects = "Env" }
+"std::env::vars"              = { jni = "env/vars.jni",              jn = "env/vars.jn",              rs = "env/vars.rs", allow_effects = "Env" }
+"std::process::command"       = { jni = "process/command.jni",       jn = "process/command.jn",       rs = "process/command.rs", allow_effects = "Process|IO" }
+"std::process::exit"          = { jni = "process/exit.jni",          jn = "process/exit.jn",          rs = "process/exit.rs", allow_effects = "Process|IO" }
+"std::fs::file"               = { jni = "fs/file.jni",               jn = "fs/file.jn",               rs = "fs/file.rs", allow_effects = "FileSystem|Sync" }
+"std::fs::dir"                = { jni = "fs/dir.jni",                jn = "fs/dir.jn",                rs = "fs/dir.rs", allow_effects = "FileSystem" }
+"std::fs::meta"               = { jni = "fs/meta.jni",               jn = "fs/meta.jn",               rs = "fs/meta.rs", allow_effects = "FileSystem" }
+"std::net::addr"              = { jni = "net/addr.jni",              jn = "net/addr.jn",              rs = "net/addr.rs" }
+"std::net::tcp"               = { jni = "net/tcp.jni",               jn = "net/tcp.jn",               rs = "net/tcp.rs", allow_effects = "Net" }
+"std::net::udp"               = { jni = "net/udp.jni",               jn = "net/udp.jn",               rs = "net/udp.rs", allow_effects = "Net" }
+"std::thread::atomic"         = { jni = "thread/atomic.jni",         jn = "thread/atomic.jn",         rs = "thread/atomic.rs", allow_effects = "Sync" }
+"std::thread::os_thread"      = { jni = "thread/os_thread.jni",      jn = "thread/os_thread.jn",      rs = "thread/os_thread.rs", allow_effects = "Sync" }
+"std::thread::sync"           = { jni = "thread/sync.jni",           jn = "thread/sync.jn",           rs = "thread/sync.rs", allow_effects = "Sync" }
+"std::thread::os_sync"        = { jni = "thread/os_sync.jni",        jn = "thread/os_sync.jn",        rs = "thread/os_sync.rs", allow_effects = "Sync|FileSystem" }
+"std::fiber::task"            = { jni = "fiber/task.jni",            jn = "fiber/task.jn",            rs = "fiber/task.rs", allow_effects = "Async|Sync" }
+"std::fiber::channel"         = { jni = "fiber/channel.jni",         jn = "fiber/channel.jn",         rs = "fiber/channel.rs", allow_effects = "Async|Sync" }
+"std::fiber::sync"            = { jni = "fiber/sync.jni",            jn = "fiber/sync.jn",            rs = "fiber/sync.rs", allow_effects = "Async|Sync" }
+"std::fiber::parallel"        = { jni = "fiber/parallel.jni",        jn = "fiber/parallel.jn",        rs = "fiber/parallel.rs", allow_effects = "Async|Sync" }

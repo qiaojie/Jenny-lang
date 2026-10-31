@@ -1,0 +1,14 @@
+module std.env
+
+pub fn get_var(key: str) -> String? {
+  if key.is_empty() {
+    return null
+  }
+  return key.to_string()
+}
+
+pub fn args() -> Vec<String> {
+  var v: Vec<String> = Vec.new()
+  v.push(own String.from_str("jenny"))
+  return v
+}

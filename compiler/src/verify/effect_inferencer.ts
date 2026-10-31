@@ -40,6 +40,7 @@ const STD_TAGS = new Map<string, string>([
   ["fs", "FileSystem"],
   ["env", "Env"],
   ["proc", "Process"],
+  ["process", "Process"],
   ["io", "IO"],
 ]);
 
@@ -59,7 +60,13 @@ function aliasTable(pkg: LoadedPackage, m: LoadedModule): Map<string, Alias> {
     const imp = e.decl;
     if (e.stdTag !== null) {
       const tag = STD_TAGS.get(e.stdTag);
-      if (tag !== undefined) out.set(e.stdTag, { kind: "std", tag });
+      if (tag !== undefined) {
+        if (imp.names === null) {
+          out.set(e.stdTag, { kind: "std", tag });
+        } else {
+          for (const n of imp.names) out.set(n, { kind: "std", tag });
+        }
+      }
       continue;
     }
     if (e.target === null) continue;
@@ -135,6 +142,8 @@ function collectNodes(pkg: LoadedPackage): {
       tls: tlsNames,
       fnByName: new Map(),
     };
+    const subMod = m.module.startsWith("std.") ? (m.module.split(".")[1] ?? "") : "";
+    const stdIntrinsicCap = STD_TAGS.get(subMod);
     const mk = (decl: FnDecl): FnNode => {
       const n: FnNode = {
         decl,
@@ -146,6 +155,10 @@ function collectNodes(pkg: LoadedPackage): {
         full: [],
         domain: [],
       };
+      if (stdIntrinsicCap !== undefined) {
+        n.local.add(stdIntrinsicCap);
+        n.sites.set(stdIntrinsicCap, decl.span);
+      }
       nodes.push(n);
       return n;
     };
@@ -232,6 +245,11 @@ function scanExpr(node: FnNode, ctx: ModCtx, all: Map<LoadedModule, ModCtx>, pkg
       if (cal.kind === "IdentExpr") {
         const target = ctx.fnByName.get(cal.name);
         if (target !== undefined && target !== node) node.full.push(target);
+        const a = ctx.aliases.get(cal.name);
+        if (a !== undefined && a.kind === "std") {
+          site(a.tag, x.span);
+          if (!node.stdSites.has(a.tag)) node.stdSites.set(a.tag, x.span);
+        }
       } else if (cal.kind === "FieldExpr") {
         const root = rootIdent(cal.target);
         if (root !== null && ctx.cAliases.has(root)) {

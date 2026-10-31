@@ -1,0 +1,11 @@
+// case: E0339-N1
+// spec: surface/03 §2, §6（内建 Vec<T> 上调用未声明的方法名报 E0339）
+// expect: E0339
+// mode: run
+// milestone: M4
+
+fn bad_vec_method() {
+  var v: Vec<i64> = Vec.new()
+  v.push(own 1)
+  v.nonexistent_method()
+}

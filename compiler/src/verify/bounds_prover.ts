@@ -262,7 +262,7 @@ function diag(ctx: Ctx, code: string, message: string, fix: string, span: Source
   ctx.diags.push({ code, message, fixRecipe: fix, span });
 }
 
-const MUT_METHODS = new Set(["push", "remove", "clear", "insert", "set_len", "pop", "truncate"]);
+const MUT_METHODS = new Set(["push", "remove", "clear", "insert", "set_len", "pop", "truncate", "reserve", "push_str"]);
 
 /** 列出序列的结构冻结：s∈S 上的结构方法调用 / own / mut 实参 / drop / 覆写 */
 function freezeCheck(ctx: Ctx, x: Expr | null, listed: ReadonlySet<string>): void {

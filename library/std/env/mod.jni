@@ -1,0 +1,18 @@
+# `std.env` —— 环境变量与命令行参数（`Env` 能力域）
+
+```jenny_decl
+module std.env
+
+pub fn get_var(key: str) -> String?
+
+pub fn args() -> Vec<String>
+```
+
+```jenny_test
+test "std.env get_var and args" {
+  val missing: String? = get_var("")
+  assert(missing == null)
+  val a: Vec<String> = args()
+  assert(!a.is_empty())
+}
+```

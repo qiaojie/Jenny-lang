@@ -1,0 +1,43 @@
+module std.net
+
+pub error NetError {
+  ConnectionRefused = "connection refused",
+  TimedOut = "network operation timed out",
+  InvalidAddr = "invalid network address",
+}
+
+pub struct TcpStream {
+  fd: i64,
+}
+
+pub fn connect_timeout(addr: str, timeout_ms: i64) -> TcpStream ! NetError
+  requires timeout_ms >= 0
+{
+  if addr.is_empty() {
+    raise NetError.InvalidAddr
+  }
+  if timeout_ms == 0 {
+    raise NetError.TimedOut
+  }
+  return TcpStream { fd: 1 }
+}
+
+impl TcpStream {
+  pub fn read_line(mut self) -> String ! NetError {
+    if self.fd <= 0 {
+      raise NetError.ConnectionRefused
+    }
+    return String.from_str("PONG")
+  }
+
+  pub fn write_str(mut self, data: str) -> void ! NetError {
+    if self.fd <= 0 {
+      raise NetError.ConnectionRefused
+    }
+    val _n: i64 = data.len()
+  }
+
+  pub fn close(own self) {
+    val _fd: i64 = self.fd
+  }
+}

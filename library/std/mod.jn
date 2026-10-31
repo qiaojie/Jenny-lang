@@ -1,0 +1,8 @@
+module std
+
+pub import std.io
+pub import std.fs
+pub import std.net
+pub import std.env
+pub import std.process
+pub import std.math
