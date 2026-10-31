@@ -6,10 +6,11 @@
 
 ---
 
-## 1. 提案全景总表（共 13 份，按优先级与实施阶段排序）
+## 1. 提案全景总表（共 14 份，按优先级与实施阶段排序）
 
 | 编号 | 提案名称与文件链接 | 优先级 | 当前状态 | 建议实施阶段 | 关联规范卷 | 核心解决的问题与关键设计 |
 | :--- | :--- | :---: | :---: | :--- | :--- | :--- |
+| **P-14** | **[语言内建基础类型（`builtin`）文学化蓝图真值源与 `builtin` / `std` 分层设计提案](./builtin_types_jni_blueprint_proposal.md)** | **P0**<br>*(内建真值源)* | 待评审<br>`v1` | **阶段 1 末**<br>*(S1.5 启动前或与 S1.5 同步落地)* | `surface/02`, `surface/03`, `core/01`, `next/00`, `next/01` | • 严格划清语言内建层（`compiler/builtin/*.jni`，不归属任何包、免 `import` 全局预置、免跨包效应门禁）与标准库包（`library/std/`，标准包 `std`，必须显式 `import std.<submod>`）的边界<br>• 将 14 个标量、切片 `[]T`、`String`/`str`/`literal`、`Vec<T>`、`SlotBuf<T>`/`SlotPut<T>` 与 7 个内建契约/错误接口全部显式落盘为 `compiler/builtin/*.jni` 文学化蓝图<br>• 放宽 `next/00` `ImplDecl` 文法支持基元/切片目标（受 `E0513` 孤儿规则约束），新增 `jenny builtin-check` 机器校验内建 `.jni` 与 `sema/builtins.ts` 零漂移 |
 | **P-13** | **[Jenny 包与模块系统（`Tapestry.toml` 统一索引、`mod.jni` 约定与三平面编译元数据）设计提案](./package_and_module_system_proposal.md)** | **P0**<br>*(S1.4b 阻塞项)* | **已拍板**<br>`v1.2` *(已过独立评审)* | **阶段 1 阻塞门禁**<br>*(S1.4b-3 / S1.4b-4 规范回填与多模块打通)* | `surface/02`, `core/03`, `core/04`, `next/08` | • 以 `Tapestry.toml` 作为包的唯一物理根边界与 `[modules]` 声明式索引（裁撤 `pkg.jni`，统一 `mod.jni` + `mod.jn` 约定与 `vis = "pub" \| "pkg"` 两级可见性）<br>• 补齐模块三平面架构（`.jni` + `.jn` + 编译产物四项元数据 `jni_abi_hash` / `FlowSummary` / `EffectSummary` / `GenericCtorFacts`）与跨模块 `FlowImpl` 检查<br>• 统一全包 `[package] allow_effects`、`[ffi]` 强制显式登记（缺登记报 `E0514`）、`@scope/name` 全局标识与 SemVer 兼容约束交集解析、包配置与平台构建彻底剥离 |
 | **P-01** | **[目标平台 32/64 位数据模型与物理布局 ABI 规范提案](./target_abi_and_32_64_layout_proposal.md)** | **P0**<br>*(架构底座)* | 待评审<br>`v1` | **阶段 1–4 贯穿**<br>*(阶段 1/2 规范回填；阶段 4 S4.0 C99 后端前冻结)* | `core/01`, `core/04`, `next/00`–`05` | • 将硬编码的 64 位字节数参数化为字长 $P \in \{4, 8\}$（32 位切片/字符串 `8B`、容器 `12B`、双字原子 `8B`）<br>• 锁定 `ptr - 8` 头 8B 对齐不变量与 `String?` 空位优化（$2P$ 零膨胀）<br>• 区分 Jenny 内部调用约定与宿主 C ABI（消解 Windows x64 vs System V 16B 寄存器差异） |
 | **P-02** | **[C FFI 互操作、外源内存 `raw T` 与域际边界（`next/06`）闭环提案](./c_ffi_and_domain_boundary_completion_proposal.md)** | **P0**<br>*(草案转正阻塞项)* | 待评审<br>`v1` | **阶段 4**<br>*(S4.1–S4.2，`next/06` 与 C99 后端联调)* | `next/06`, `core/00`, `core/05`, `next/08`, `next/09` | • 消解 `next/06` 全部 13 项 `🔬`：砍掉复杂的跨域图克隆原语，聚焦外源内存与 FFI<br>• 明确 `raw T` / `raw(mut) T` / `raw? T`、`uncheck(ffi)` 借用冻结窗口（防容器重分配悬垂）<br>• 定义 `FfiSafe(T)` 准入谓词（`E0601`）、`Tapestry.toml` `[ffi]` 静态/动态链接与入库权限审计、反向导出 C ABI（`@export_c`、`staticlib`/`cdylib` 与 `.h` 头文件自动生成） |
