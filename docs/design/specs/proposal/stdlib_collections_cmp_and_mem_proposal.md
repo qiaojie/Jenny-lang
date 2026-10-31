@@ -1,13 +1,30 @@
 # 标准库核心容器（`HashMap`/`HashSet`/`VecDeque`）、相等哈希契约与 `std.mem` 原语提案（P-03）
 
-> **状态**：**前半部分（§2 `Eq`/`Ord`/`Hash` + §4 `std.mem`）待复审（v2，2026-10-31，已按第一轮独立评审 P03A-B1、P03A-M1～M6、P03A-m1～m2 定点修订）；后半部分（§3 容器 + §5 OOM）随阶段 2/4 评审**
+> **状态**：**前半部分（§2 `Eq`/`Ord`/`Hash` + §4 `std.mem`）待复审（v3，2026-10-31，已按第二轮独立评审 R2-M1～M3、R2-m1～m3 定点修订）；后半部分（§3 容器 + §5 OOM）随阶段 2/4 评审**
 > **优先级**：**P0（标准库与日常系统编程核心底座）**
 > **建议实施阶段**：**前半部分（§2 `Eq`/`Ord`/`Hash` + §4 `std.mem` 含字节序）随阶段 1 末 `S1.4c` / `S1.5` 前置落地；后半部分（§3 `HashMap`/`VecDeque` + §5 可恢复分配）随阶段 2/4 落地**
-> **关联规范卷**：[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)（附录 A 挂账销项）、[`../core/01_types.md`](../core/01_types.md) §2/§8、[`../core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §2.3/§3.3/§4.6、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.2、[`../next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) §1.2、[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)（关联 `P-14`）
+> **关联规范卷**：[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)（附录 A 挂账销项）、[`../core/01_types.md`](../core/01_types.md) §2/§3.1/§3.2/§8、[`../core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §2.1/§3.3/§4.6/§4.7、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.2、[`../next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) §1.2、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)（关联 `P-14`）
 
 ---
 
-## 0. v2 定点修订摘要（响应前半部分第一轮独立评审 P03A-B1、P03A-M1～M6、P03A-m1～m2）
+## 0. 版本修订摘要
+
+### 0.1 v3 定点修订摘要（响应前半部分第二轮独立评审 R2-M1～M3、R2-m1～m3）
+
+1. **对齐 `core/01 §3.1/§3.2` 的 32 位字符串哈希缓存布局与公开 `u64` 哈希确定性映射（响应 `R2-M1`）**：
+   * 保持 [`core/01 §3.1`](../core/01_types.md)（`literal` 在 `ro_ptr - 4` 预置 32 位非零哈希）与 `§3.2`（`String` 在 `ptr - 8` 保持 `{ rc: u32, hash_cache: u32 }` 8B 头，不改变物理布局）不变；
+   * 明确规定底层文本哈希算法与 `u64` 映射：`literal`、`str`、`String` 统一对 UTF-8 字节序列计算 **32 位 FNV-1a 指纹 `h32: u32`**（若算得 `0` 则归一化为 `1`，与 `hash_cache == 0` 未计算哨兵区分）；公开 `.hash(self) -> u64` 统一返回 **`h32.as<u64>()`（32 位无符号零扩展至 64 位）**——在 64 位指令集上 `lit.hash()` 仍为单条 32 位加载指令（自动零扩展至 64 位寄存器），`0b01` 态 `String` 保持 `hash_cache` 幂等缓存快速路径，且相同文本的 `literal`、`str`、`String` 100% 产出相等的 `u64` 哈希值。
+2. **与 `P-14` 同批在 `next/08` 新登记通用 Trait 约束不满足诊断 `E0515_TRAIT_BOUND_UNSATISFIED`（响应 `R2-M2`）**：
+   * 停止误用专指动态特征擦除缺实现的 `E0512_DYN_ERASURE_WITHOUT_IMPL`；将 §2.2、§2.3 与 §4.3 中泛型实参未满足 `Eq` / `Ord` / `Hash` 约束的诊断统一改为新登记的 **`E0515_TRAIT_BOUND_UNSATISFIED`**。
+3. **对齐 `core/02 §2.1` 求值即进入条款与 `next/08` 现行借用诊断码（响应 `R2-M3`）**：
+   * 移除未登记的 `E0201_DOUBLE_MUT_BORROW` 与已退役的 `E0209`；
+   * 严格对齐 [`core/02 §2.1 第 2 条（求值即进入）`](../core/02_ownership_and_borrowing.md) 与 `§4.7`（借用区间表）：在 `mem.swap(mut a, mut b)` 中，`mut a` 先进入只读预订，同根重叠的第二个 `mut b`（如 `swap(mut x, mut x)`、`swap(mut s, mut s.f)`）命中已预订位置静态报 **`E0106_READONLY_PARAM_MUTATION`**；在 `mem.replace(mut dest, own src)` 中，`mut dest` 先进入预订，同根重叠的 `own src`（如 `replace(mut x, own x)`）命中已借用位置静态报 **`E0201_USE_AFTER_OWN`**。
+4. **修正自定义 `drop` 签名、浮点不提供 `swap_bytes` 的理由及编译器触点文件名（响应 `R2-m1`～`R2-m3`）**：
+   * 将 §2.2 说明中的析构钩子签名修正为现行 `pub fn drop(own self)`；
+   * 将 §4.2 浮点不提供 `swap_bytes` 的理由修正为范围选择（避免对浮点数直接做无数值意义的字节翻转，跨端序序列化统一走 `to_le_bytes`/`to_be_bytes` 或 `to_bits().swap_bytes()`）；
+   * 将 §4.3 编译器触点路径修正为 `compiler/src/verify/ownership_checker.ts`。
+
+### 0.2 v2 定点修订摘要（响应前半部分第一轮独立评审 P03A-B1、P03A-M1～M6、P03A-m1～m2）
 
 1. **从 `Eq` / `Ord` / `Hash` 自动合成基例中移除 `handle T`（响应 `P03A-B1`）**：
    * 严格遵守 [`next/05_handle_and_runtime_borrow.md` §1.2（C15 空值与观测规范化）](../next/05_handle_and_runtime_borrow.md)：由于有效句柄在目标对象失效后经观测会被规范化为 `null`，其相等性与哈希值会随时间改变，一旦存入 `HashMap` 将直接破坏桶定位不变量；且“Handle 作为哈希键”在 `next/05 §1.2` 中已明确留待独立提案评审。因此**严禁为 `handle T` 自动合成 `Eq`、`Ord` 或 `Hash`**（在 §4.3 验收矩阵中补入拒绝反例）。
@@ -70,13 +87,13 @@ pub trait Hash {
 }
 ```
 
-### 2.2 全类型 `Eq` / `Ord` / `Hash` 支持与结构化自动合成矩阵（响应 `P03A-B1`、`P03A-M1`、`P03A-M3`、`P03A-m2`）
+### 2.2 全类型 `Eq` / `Ord` / `Hash` 支持与结构化自动合成矩阵（响应 `P03A-B1`、`P03A-M1`、`P03A-M3`、`P03A-m2`、`R2-M1`、`R2-M2`、`R2-m1`）
 
 | 类型类别 | `Eq`（`==` / `!=`） | `Ord`（`<` / `<=` / `>` / `>=` / `.cmp()`） | `Hash`（`.hash() -> u64`） | 合成与判定细则 |
 | :--- | :---: | :---: | :---: | :--- |
 | **10 个整数标量 `I` / `U`、`bool`、`char`** | ✅ 内建 | ✅ 内建<br>*(`false < true`；`char` 按 Unicode 码点)* | ✅ 内建<br>*(64 位 FNV-1a / 整数混合)* | 语言原语内建实现，不可覆写 |
-| **字符串族 `literal`、`str`、`String`** | ✅ 内建<br>*(UTF-8 字节序列相等)* | ✅ 内建<br>*(UTF-8 字节字典序)* | ✅ 内建<br>*(UTF-8 字节流 64 位 FNV-1a，三者对相同文本产出相同哈希)* | 语言内建实现，保证 `literal <: String <: str` 哈希与相等一致 |
-| **浮点数 `f32`、`f64`** | ❌ **不实现 `Eq`**<br>*(但支持 IEEE 754 `==`/`!=`，`NaN != NaN`)* | ❌ **不实现 `Ord`**<br>*(支持 IEEE 754 `<`/`<=`/`>`/`>=`；全序用 `.total_cmp()`)* | ❌ **不实现 `Hash`**<br>*(位级哈希用 `.to_bits()` 并归一 `±0.0`)* | 防止 `NaN != NaN` 破坏 `HashMap` 键自反性与有序容器全序不变量（直接作 `<K: Eq>` 实参报 `E0512`） |
+| **字符串族 `literal`、`str`、`String`** | ✅ 内建<br>*(UTF-8 字节序列相等)* | ✅ 内建<br>*(UTF-8 字节字典序)* | ✅ 内建<br>*(先算非零 32 位 FNV-1a `h32: u32`，再无符号零扩展 `h32.as<u64>()`)* | 语言内建实现，100% 保持 [`core/01 §3.1/§3.2`](../core/01_types.md) 的 8B 头布局与单条加载快速路径，并保证相同文本的 `literal`、`str`、`String` 产出完全相同的 `u64` 哈希（见表后专段） |
+| **浮点数 `f32`、`f64`** | ❌ **不实现 `Eq`**<br>*(但支持 IEEE 754 `==`/`!=`，`NaN != NaN`)* | ❌ **不实现 `Ord`**<br>*(支持 IEEE 754 `<`/`<=`/`>`/`>=`；全序用 `.total_cmp()`)* | ❌ **不实现 `Hash`**<br>*(位级哈希用 `.to_bits()` 并归一 `±0.0`)* | 防止 `NaN != NaN` 破坏 `HashMap` 键自反性与有序容器全序不变量（直接作 `<K: Eq>` 实参报 **`E0515_TRAIT_BOUND_UNSATISFIED`**） |
 | **定长数组 `[N]T` 与切片 `[]T`** | ✅ 条件内建<br>*(当且仅当 `T: Eq`)* | ✅ 条件内建<br>*(当且仅当 `T: Ord`，按索引 `0..len` 字典序)* | ✅ 条件内建<br>*(当且仅当 `T: Hash`，先混入 `len` 再按 `0..len` 混入元素)* | 编译器按元素类型 `T` 递归判定 |
 | **匿名元组 `(T1, T2, ...)`** | ✅ 条件内建<br>*(当且仅当 $\forall i.\; T_i: \text{Eq}$)* | ✅ 条件内建<br>*(当且仅当 $\forall i.\; T_i: \text{Ord}$，按 `.0, .1, ...` 字典序)* | ✅ 条件内建<br>*(当且仅当 $\forall i.\; T_i: \text{Hash}$，按 `.0, .1, ...` 顺序折叠)* | 编译器按各分量类型递归判定 |
 | **区间 `Range<T>`、`RangeInclusive<T>`** | ✅ 条件内建<br>*(当且仅当 `T: Eq`，比较 `start` 与 `end`)* | ❌ 不自动实现 | ✅ 条件内建<br>*(当且仅当 `T: Hash`)* | 区间无天然全序，故不实现 `Ord` |
@@ -84,16 +101,24 @@ pub trait Hash {
 | **用户名义 `enum E<T1..Tn>`** | ✅ **条件自动合成**<br>*(未显式覆写、无自定义 `drop`、且全体变体载荷字段 $F_{v,i}: \text{Eq}$)* | ❌ **不自动合成**<br>*(需排序时由用户显式 `impl Ord for E`)* | ✅ **条件自动合成**<br>*(未显式覆写 `Eq`/`Hash`、无自定义 `drop`、且全体变体载荷字段 $F_{v,i}: \text{Eq} + \text{Hash}$)* | • **`Eq` 合成算法**：**先比较活跃变体判别标签 `self.tag == other.tag`**；若不同立即返回 `false`，若相同再按声明顺序比较该变体的载荷字段；<br>• **`Hash` 合成算法**：**先将活跃变体判别标签 `tag: u32` 混入哈希状态**，再按声明顺序混入该变体的载荷字段 |
 | **句柄 `handle T`、独占/托管分配 `heap T`、`gc T`、`Vec<T>`、`SlotBuf<T>`、具名 `error` / `AnyError`** | ❌ 不自动合成 | ❌ 不自动合成 | ❌ 不自动合成 | • **`handle T` 禁令（响应 `P03A-B1`）**：受 `next/05 §1.2` C15 观测置空规则约束，失效后相等/哈希会随时间跳变，严禁自动合成 `Eq`/`Hash`；<br>• 独占容器/堆盒若需值相等，由用户在包装类型上显式实现 |
 
-> **关于“自动合成排除含自定义 `drop` 钩子类型”的范围说明（响应 `P03A-m2`）**：
-> 带有自定义 `fn drop(mut self)` 的结构体通常封装了外部操作系统文件描述符、套接字或非对称资源句柄，其字段的按位/结构相等往往不代表底层资源身份相等。为降低首版白盒合成的心智意外，编译器对定义了自定义 `drop` 的类型默认不自动合成 `Eq` / `Hash`；若某自定义析构类型确实具备纯值相等语义，用户只需显式编写 `impl Eq for MyType` / `impl Hash for MyType` 即可（后续阶段可据实测需求评估是否放宽）。
+> **关于字符串族 32 位哈希缓存与公开 `u64` 哈希的映射规范（响应 `R2-M1`）**：
+> 为 100% 保持 [`core/01_types.md`](../core/01_types.md) §3.1（`literal` 静态块 `ro_ptr - 4` 预置 32 位非零哈希）与 §3.2（`String` 动态块 `ptr - 8` 的 `{ rc: u32, hash_cache: u32 }` 8B 头布局，见 `P-01`）的物理 ABI 及单条指令加载快速路径，字符串族 `literal`、`str`、`String` 的 `.hash(self) -> u64` 统一按以下两步规则定义：
+> 1. **内部非零 32 位 FNV-1a 哈希 `h32: u32`**：对 UTF-8 字节序列计算标准 32 位 FNV-1a（基值 `0x811c9dc5`，质数 `0x01000193`）；若算得结果为 `0`，统一归约为 `1`（保留 `0` 作为动态块“尚未计算”标记）：
+>    * `literal`（及 `tag = 0b00` 的 `String`）：直接单条指令读取编译期在 `[ro_ptr - 4]` 预置好的 `h32: u32`；
+>    * `tag = 0b01` 的动态 `String`：以 `Relaxed` 原子加载读取 `[ptr - 4]` 的 `hash_cache: u32`；若非 `0` 直接复用，若为 `0` 则扫描 UTF-8 字节算出非零 `h32: u32` 并以 `Relaxed` 原子写回 `[ptr - 4]`；
+>    * `str` 切片：直接对 `[ptr .. ptr + len]` 的 UTF-8 字节序列计算同一个非零 32 位 FNV-1a `h32: u32`。
+> 2. **公开 `u64` 哈希零扩展**：三者的 `.hash(self) -> u64` 统一返回 **`h32.as<u64>()`**（32 位无符号零扩展至 64 位，高 32 位为 `0`）。由此，相同文本内容的 `literal`、`str` 与 `String` 无论底层处于静态只读段、动态堆块还是任意子切片，产出的 `u64` 哈希值 100% 恒等（当放入 `HashMap` 时，SwissTable 内部再对该 `u64` 执行轻量 Fibonacci/wyhash 混合以均匀打散高 7 位 `H2` 控制字节与低位桶索引）。
 
-### 2.3 自定义覆写的成组一致性铁律（Group Override Coherence，响应 `P03A-M2`）
+> **关于“自动合成排除含自定义 `drop` 钩子类型”的范围说明（响应 `P03A-m2`、`R2-m1`）**：
+> 带有自定义 `pub fn drop(own self)`（[`core/02 §4.3`](../core/02_ownership_and_borrowing.md)）的结构体通常封装了外部操作系统文件描述符、套接字或非对称资源句柄，其字段的按位/结构相等往往不代表底层资源身份相等。为降低首版白盒合成的心智意外，编译器对定义了自定义 `drop` 的类型默认不自动合成 `Eq` / `Hash`；若某自定义析构类型确实具备纯值相等语义，用户只需显式编写 `impl Eq for MyType` / `impl Hash for MyType` 即可（后续阶段可据实测需求评估是否放宽）。
+
+### 2.3 自定义覆写的成组一致性铁律（Group Override Coherence，响应 `P03A-M2`、`R2-M2`）
 
 为防止“自定义了其中一个契约、另一个契约仍沿用全字段自动合成”导致运行时违反等价/哈希/全序不变量，编译器对名义类型 `T` 强制执行以下**成组覆写规则**：
 
 1. **显式覆写 `Eq` 自动关闭 `Hash` 合成**：
    * 若用户为 `T` 显式编写了 `impl Eq for T`（或在 `impl T` 中标注了等价糖 `@operator("==")`），编译器**停止为 `T` 自动合成 `Hash`**；
-   * 若此后将 `T` 传入要求 `<K: Hash>` 的上下文，用户必须同时显式编写与该 `Eq` 逻辑一致的 `impl Hash for T`（否则报 `E0512` 未实现 `Hash`）。
+   * 若此后将 `T` 传入要求 `<K: Hash>` 的上下文，用户必须同时显式编写与该 `Eq` 逻辑一致的 `impl Hash for T`（否则报 **`E0515_TRAIT_BOUND_UNSATISFIED`** 未满足 `Hash` 约束）。
 2. **显式覆写 `Hash` 或 `Ord` 必须显式配对 `Eq`**：
    * 若用户为名义类型 `T` 显式编写了 `impl Hash for T` 或 `impl Ord for T`，则**必须同时在同一包内显式编写 `impl Eq for T`（或 `@operator("==")`）**；
    * 若只手写 `impl Hash for T`（或只手写 `impl Ord for T`）而试图依赖编译器自动合成的 `Eq`，编译器静态报 **`E0511_IMPL_TRAIT_METHOD_MISSING`**（提示必须显式提供配套的 `Eq` 实现，杜绝手写 `Hash`/`Ord` 与自动全字段 `Eq` 发生逻辑失配）。
@@ -171,17 +196,17 @@ pub fn take<T>(mut dest: T?) -> T?
 //   typeid<T>() -> u64
 ```
 
-#### 调用点静态借用检查与运行期单次析构状态机（L0 公理闭环）
+#### 调用点静态借用检查与运行期单次析构状态机（L0 公理闭环，响应 `R2-M3`）
 
 | 原语调用 | 调用点静态借用与别名检查（`core/02`） | 运行期操作序列与单次析构保证 |
 | :--- | :--- | :--- |
-| **`mem.replace(mut dest, own src) -> T`** | 1. `dest` 必须为可写位置（根为 `var` 或 `mut` 形参，否则报 `E0106`），且未被活跃视图或借用绑定冻结（否则报 `E0202`）；<br>2. 实参按 [`core/02 §2.3`](../core/02_ownership_and_borrowing.md) 同时受调用期独占预订约束：`mut dest` 独占锁定 `dest` 路径，若 `src` 试图移动或读取与 `dest` 重叠的路径（如 **`mem.replace(mut x, own x)`** 或 `mem.replace(mut s.f, own s)`），静态直接报 **`E0201_DOUBLE_MUT_BORROW` / `E0209_MOVE_WHILE_BORROWED`**。 | 1. 先求值 `src` 得到新值 $v_{\text{new}}$（若 `src` 子表达式触发可恢复故障退出，`dest` 原值未动）；<br>2. 将 `dest` 槽位中的旧值 $v_{\text{old}}$ 移入返回值临时槽（**不调用 `drop`，不改变 `rc`**）；<br>3. 立即将 $v_{\text{new}}$ 写入 `dest` 槽位；<br>4. 将 $v_{\text{old}}$ 作为独立拥有值返回给调用方。<br>$\Rightarrow$ **全过程无任何可观测未初始化空洞（守恒 $\Omega_1$），$v_{\text{old}}$ 与 $v_{\text{new}}$ 在各自所属绑定离开作用域时各析构恰好一次**。 |
-| **`mem.swap(mut a, mut b)`** | 1. `a` 与 `b` 均必须为未被冻结的可写位置；<br>2. 按 `core/02 §2.3` 同根可变借用不相交规则：若 `a` 与 `b` 共享同一根变量且路径重叠（如 **`mem.swap(mut x, mut x)`**、`mem.swap(mut s, mut s.f)`、`mem.swap(mut arr[i], mut arr[j])`），静态直接报 **`E0201_DOUBLE_MUT_BORROW`**。 | 直接交换位置 `a` 与位置 `b` 持有的底层值/单元内容，**期间不触发任何 `drop`、`retain` 或 `release`**；两值在各自位置后续离开作用域时各析构恰好一次。 |
-| **`mem.take(mut dest) -> T?`** | `dest` 必须为类型为 `T?` 的可写位置且未被冻结（否则报 `E0106` / `E0202`）。 | 等价于 `mem.replace<T?>(mut dest, null)`：将 `dest` 原值移出作为 `T?` 返回，并将 `dest` 原地置为 `null`（满足 `ensures dest == null`，旧值不在此处触发 `drop`）。 |
+| **`mem.replace(mut dest, own src) -> T`** | 1. `dest` 必须为可写位置（根为 `var` 或 `mut` 形参，否则报 `E0106_READONLY_PARAM_MUTATION`），且未被活跃视图或借用绑定冻结（否则报 `E0202_MUTATE_WHILE_BORROWED`）；<br>2. 实参按 [`core/02 §2.1 第 2 条（求值即进入）与 §4.7（借用区间表）`](../core/02_ownership_and_borrowing.md) 自左向右求值并进入预订：第 1 个实参 `mut dest` 先对 `dest` 根路径建立调用期预订；当求值第 2 个实参 `own src` 时，若 `src` 试图消费与 `dest` 重叠的路径（如 **`mem.replace(mut x, own x)`** 或 `mem.replace(mut s.f, own s)`），直接命中 `core/02 §2.1`“处于被借出期间禁止被 `own` 移动”规则，静态报 **`E0201_USE_AFTER_OWN`**。 | 1. 先求值 `src` 得到新值 $v_{\text{new}}$（若 `src` 子表达式触发可恢复故障退出，`dest` 原值未动）；<br>2. 将 `dest` 槽位中的旧值 $v_{\text{old}}$ 移入返回值临时槽（**不调用 `drop`，不改变 `rc`**）；<br>3. 立即将 $v_{\text{new}}$ 写入 `dest` 槽位；<br>4. 将 $v_{\text{old}}$ 作为独立拥有值返回给调用方。<br>$\Rightarrow$ **全过程无任何可观测未初始化空洞（守恒 $\Omega_1$），$v_{\text{old}}$ 与 $v_{\text{new}}$ 在各自所属绑定离开作用域时各析构恰好一次**。 |
+| **`mem.swap(mut a, mut b)`** | 1. `a` 与 `b` 均必须为未被冻结的可写位置；<br>2. 按 `core/02 §2.1 第 2 条（求值即进入）与 §4.7`：第 1 个实参 `mut a` 求值后立即进入只读预订期，锁定 `a` 所在根路径不可再被可变借用；当求值第 2 个实参 `mut b` 时，若 `b` 与 `a` 共享同一根变量且路径重叠（如 **`mem.swap(mut x, mut x)`**、`mem.swap(mut s, mut s.f)`、`mem.swap(mut arr[i], mut arr[j])`），直接命中已预订只读绑定不可再作 `mut` 实参规则，静态报 **`E0106_READONLY_PARAM_MUTATION`**。 | 直接交换位置 `a` 与位置 `b` 持有的底层值/单元内容，**期间不触发任何 `drop`、`retain` 或 `release`**；两值在各自位置后续离开作用域时各析构恰好一次。 |
+| **`mem.take(mut dest) -> T?`** | `dest` 必须为类型为 `T?` 的可写位置且未被冻结（否则报 `E0106_READONLY_PARAM_MUTATION` / `E0202_MUTATE_WHILE_BORROWED`）。 | 等价于 `mem.replace<T?>(mut dest, null)`：将 `dest` 原值移出作为 `T?` 返回，并将 `dest` 原地置为 `null`（满足 `ensures dest == null`，旧值不在此处触发 `drop`）。 |
 
 ---
 
-### 4.2 定宽标量字节序转换与 IEEE 754 浮点位/全序原语（响应 `P03A-M5`）
+### 4.2 定宽标量字节序转换与 IEEE 754 浮点位/全序原语（响应 `P03A-M5`、`R2-m2`）
 
 所有定宽整数（`u16`, `i16`, `u32`, `i32`, `u64`, `i64`）与浮点数（`f32`, `f64`）在语言内建层（`builtin`，已同步登记入 [`P-14`](./builtin_types_jni_blueprint_proposal.md) 表 4）提供以下无故障纯函数方法：
 
@@ -190,40 +215,41 @@ pub fn take<T>(mut dest: T?) -> T?
 | **`u16`、`i16`** | • `x.to_le_bytes(self) -> [2]u8`<br>• `x.to_be_bytes(self) -> [2]u8`<br>• `u16.from_le_bytes(b: [2]u8) -> u16` / `i16.from_le_bytes(b: [2]u8) -> i16`<br>• `u16.from_be_bytes(b: [2]u8) -> u16` / `i16.from_be_bytes(b: [2]u8) -> i16`<br>• `x.swap_bytes(self) -> Self`（返回同型 `u16` 或 `i16`） | 有符号整数 `i16` 按 16 位二进制补码（Two's Complement）位模式执行小端/大端字节序拆分、还原与高低字节翻转。 |
 | **`u32`、`i32`** | • `x.to_le_bytes(self) -> [4]u8`<br>• `x.to_be_bytes(self) -> [4]u8`<br>• `u32.from_le_bytes(b: [4]u8) -> u32` / `i32.from_le_bytes(b: [4]u8) -> i32`<br>• `u32.from_be_bytes(b: [4]u8) -> u32` / `i32.from_be_bytes(b: [4]u8) -> i32`<br>• `x.swap_bytes(self) -> Self`（返回同型 `u32` 或 `i32`） | 有符号整数 `i32` 按 32 位二进制补码位模式转换与 4 字节逆序翻转（对应硬件 `bswap32`）。 |
 | **`u64`、`i64`** | • `x.to_le_bytes(self) -> [8]u8`<br>• `x.to_be_bytes(self) -> [8]u8`<br>• `u64.from_le_bytes(b: [8]u8) -> u64` / `i64.from_le_bytes(b: [8]u8) -> i64`<br>• `u64.from_be_bytes(b: [8]u8) -> u64` / `i64.from_be_bytes(b: [8]u8) -> i64`<br>• `x.swap_bytes(self) -> Self`（返回同型 `u64` 或 `i64`） | 有符号整数 `i64` 按 64 位二进制补码位模式转换与 8 字节逆序翻转（对应硬件 `bswap64`）。 |
-| **`f32`** | • `x.total_cmp(self, other: f32) -> Ordering`<br>• `x.to_bits(self) -> u32`<br>• `f32.from_bits(bits: u32) -> f32`<br>• `x.to_le_bytes(self) -> [4]u8`<br>• `x.to_be_bytes(self) -> [4]u8`<br>• `f32.from_le_bytes(b: [4]u8) -> f32`<br>• `f32.from_be_bytes(b: [4]u8) -> f32`<br>*(注：浮点数**不提供** `swap_bytes`，防逆序位模式落入非法 signaling NaN)* | • `total_cmp` 严格遵循 IEEE 754-2008 §5.10 `totalOrder` 全序关系：$-q\text{NaN} < -s\text{NaN} < -\infty < \dots < -0.0 < +0.0 < \dots < +\infty < +s\text{NaN} < +q\text{NaN}$；<br>• `to_le_bytes` / `from_le_bytes` 等价于经 IEEE 754 `u32` 位模式执行小端/大端转换。 |
-| **`f64`** | • `x.total_cmp(self, other: f64) -> Ordering`<br>• `x.to_bits(self) -> u64`<br>• `f64.from_bits(bits: u64) -> f64`<br>• `x.to_le_bytes(self) -> [8]u8`<br>• `x.to_be_bytes(self) -> [8]u8`<br>• `f64.from_le_bytes(b: [8]u8) -> f64`<br>• `f64.from_be_bytes(b: [8]u8) -> f64`<br>*(注：浮点数**不提供** `swap_bytes`)* | • `total_cmp` 遵循 IEEE 754 64 位 `totalOrder` 全序；<br>• `to_le_bytes` / `from_le_bytes` 等价于经 IEEE 754 `u64` 位模式执行小端/大端转换。 |
+| **`f32`** | • `x.total_cmp(self, other: f32) -> Ordering`<br>• `x.to_bits(self) -> u32`<br>• `f32.from_bits(bits: u32) -> f32`<br>• `x.to_le_bytes(self) -> [4]u8`<br>• `x.to_be_bytes(self) -> [4]u8`<br>• `f32.from_le_bytes(b: [4]u8) -> f32`<br>• `f32.from_be_bytes(b: [4]u8) -> f32`<br>*(注：浮点数**不提供** `swap_bytes` 便捷方法——范围收敛选择：对浮点数直接反转字节无数值语义，跨端序序列化统一走 `to_le_bytes`/`to_be_bytes` 或显式 `to_bits().swap_bytes()`)* | • `total_cmp` 严格遵循 IEEE 754-2008 §5.10 `totalOrder` 全序关系：$-q\text{NaN} < -s\text{NaN} < -\infty < \dots < -0.0 < +0.0 < \dots < +\infty < +s\text{NaN} < +q\text{NaN}$；<br>• `to_le_bytes` / `from_le_bytes` 等价于经 IEEE 754 `u32` 位模式执行小端/大端转换。 |
+| **`f64`** | • `x.total_cmp(self, other: f64) -> Ordering`<br>• `x.to_bits(self) -> u64`<br>• `f64.from_bits(bits: u64) -> f64`<br>• `x.to_le_bytes(self) -> [8]u8`<br>• `x.to_be_bytes(self) -> [8]u8`<br>• `f64.from_le_bytes(b: [8]u8) -> f64`<br>• `f64.from_be_bytes(b: [8]u8) -> f64`<br>*(注：浮点数**不提供** `swap_bytes`，理由同 `f32`)* | • `total_cmp` 遵循 IEEE 754 64 位 `totalOrder` 全序；<br>• `to_le_bytes` / `from_le_bytes` 等价于经 IEEE 754 `u64` 位模式执行小端/大端转换。 |
 
 ---
 
-### 4.3 前半部分（`Eq`/`Ord`/`Hash` + `std.mem`）规范/编译器触点与量化验收矩阵（响应 `P03A-M6`）
+### 4.3 前半部分（`Eq`/`Ord`/`Hash` + `std.mem`）规范/编译器触点与量化验收矩阵（响应 `P03A-M6`、`R2-M1`～`R2-M3`、`R2-m3`）
 
 #### 1. 落地触点清单
 
 | 触点类别 | 文件路径 | 修改内容 |
 | :--- | :--- | :--- |
-| **规范卷** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.2<br>[`docs/design/specs/surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)<br>[`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md) | 1. `next/01 §1.2`：写入 §2.2–§2.4 的 `Eq`/`Ord`/`Hash` 全类型支持矩阵、字段/变体声明序合成算法、泛型条件合成及成组覆写一致性规则；<br>2. `surface/03`：新增 `std.mem`（`swap`/`replace`/`take`）章节并销项附录 A 对应挂账；<br>3. `next/10`（随 `P-14`）：登记 `Eq`、`Ord`、`Hash`、`Ordering` 及标量 `total_cmp`/`to_bits`/`from_bits`/字节序转换方法。 |
+| **规范卷** | [`docs/design/specs/core/01_types.md`](../core/01_types.md) §3.1, §3.2<br>[`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.2<br>[`docs/design/specs/surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)<br>[`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)<br>[`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md) | 1. `core/01 §3.1/§3.2`：补充非零 32 位 FNV-1a 缓存 `h32: u32` 经 `h32.as<u64>()` 零扩展映射为公开 `Hash.hash() -> u64` 的说明；<br>2. `next/01 §1.2`：写入 §2.2–§2.4 的 `Eq`/`Ord`/`Hash` 全类型支持矩阵、字段/变体声明序合成算法、泛型条件合成及成组覆写一致性规则；<br>3. `surface/03`：新增 `std.mem`（`swap`/`replace`/`take`）章节并销项附录 A 对应挂账；<br>4. `next/08`（与 `P-14` 同批）：新增登记通用泛型约束不满足诊断码 **`E0515_TRAIT_BOUND_UNSATISFIED`**，并运行 `node compiler/src/jenny.ts diag-sync && diag-check`；<br>5. `next/10`（随 `P-14`）：登记 `Eq`、`Ord`、`Hash`、`Ordering` 及标量 `total_cmp`/`to_bits`/`from_bits`/字节序转换方法。 |
 | **标准库模块** | `library/std/Tapestry.toml`<br>`library/std/mem/mod.jni`<br>`library/std/mem/mod.jn`<br>`library/std/CHECKLIST.md` | 新增 `std.mem` 纯内存操作子模块（`effects = []`），遵循四阶闭环并通过 `jenny check` 与 `jenny run`。 |
-| **编译器与 `jrt` 触点** | `compiler/src/verify/decl_check.ts`<br>`compiler/src/verify/ownership_check.ts`<br>`compiler/src/backend/js/gen.ts`<br>`compiler/runtime/jrt.ts` | 1. `decl_check.ts`：实现 `satisfiesTrait(T, "Eq" \| "Ord" \| "Hash")` 结构归纳判定、成组覆写检查（单写 `Hash`/`Ord` 未写 `Eq` 报 `E0511`；写 `Eq` 自动关闭自动 `Hash`）；<br>2. `ownership_check.ts`：校验 `mem.swap` / `mem.replace` / `mem.take` 的可变位置与同根重叠拒绝（`E0201` / `E0209` / `E0202`）；<br>3. `gen.ts` & `jrt.ts`：生成按字段声明序/变体标签的结构化 `eq`/`hash`、标量字节序与浮点位方法、以及 `__jn_mem_swap` / `__jn_mem_replace` / `__jn_mem_take` 的零中间析构执行语义。 |
+| **编译器与 `jrt` 触点** | `compiler/src/verify/decl_check.ts`<br>`compiler/src/verify/ownership_checker.ts`<br>`compiler/src/backend/js/gen.ts`<br>`compiler/runtime/jrt.ts` | 1. `decl_check.ts`：实现 `satisfiesTrait(T, "Eq" \| "Ord" \| "Hash")` 结构归纳判定（未满足约束报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）、成组覆写检查（单写 `Hash`/`Ord` 未写 `Eq` 报 `E0511`；写 `Eq` 自动关闭自动 `Hash`）；<br>2. `ownership_checker.ts`：按 `core/02 §2.1` 求值即进入规则校验 `mem.swap` / `mem.replace` / `mem.take` 的可变位置、冻结检查与同根重叠拒绝（`E0106_READONLY_PARAM_MUTATION` / `E0201_USE_AFTER_OWN` / `E0202_MUTATE_WHILE_BORROWED`）；<br>3. `gen.ts` & `jrt.ts`：生成按字段声明序/变体标签的结构化 `eq`/`hash`、字符串族 `h32.as<u64>()` 零扩展哈希、标量字节序与浮点位方法、以及 `__jn_mem_swap` / `__jn_mem_replace` / `__jn_mem_take` 的零中间析构执行语义。 |
 
 #### 2. 前半部分量化验收门禁（9 项）
 
 1. **浮点 IEEE 754 隔离与 `total_cmp` / `to_bits` 测试**：
-   * 反例：将 `f32`、`f64` 或含浮点字段的未覆写 `struct` 传入 `<T: Eq>` / `<T: Ord>` / `<T: Hash>` 泛型函数，静态报 **`E0512`**；
+   * 反例：将 `f32`、`f64` 或含浮点字段的未覆写 `struct` 传入 `<T: Eq>` / `<T: Ord>` / `<T: Hash>` 泛型函数，静态报 **`E0515_TRAIT_BOUND_UNSATISFIED`**；
    * 正例：`f64.NAN != f64.NAN`、`-0.0 == +0.0`；而 `(-0.0).total_cmp(+0.0) is Ordering.Less`、`(+0.0).total_cmp(f64.NAN) is Ordering.Less`、`f64.from_bits((3.14).to_bits()).total_cmp(3.14) is Ordering.Equal`。
-2. **`enum` 同载荷不同变体与 `struct` 声明序合成测试**：
-   * 正例：`enum Token { Ident(i64), Number(i64) }` 中，`Token.Ident(1) != Token.Number(1)` 且 `Token.Ident(1).hash() != Token.Number(1).hash()`；`struct` 按字段声明顺序比较与折叠哈希。
+2. **`enum` 同载荷不同变体、`struct` 声明序合成与字符串族跨形态哈希恒等测试（响应 `R2-M1`）**：
+   * 正例 A：`enum Token { Ident(i64), Number(i64) }` 中，`Token.Ident(1) != Token.Number(1)` 且 `Token.Ident(1).hash() != Token.Number(1).hash()`；`struct` 按字段声明顺序比较与折叠哈希；
+   * 正例 B（`literal` / `str` / `String` 32 位缓存零扩展恒等）：对字面量 `"hello"`、动态构造的字符串 `String.from("hel") + "lo"` 以及切片 `("xhello")[1..6]`，验证三者 `a == b` 为 `true` 且 `.hash()` 返回完全相等的 `u64`（高 32 位为 `0`，低 32 位为非零 FNV-1a `h32`）。
 3. **泛型名义类型条件合成测试**：
    * 正例：`struct Pair<A, B> { a: A, b: B }` 在 `Pair<i64, String>` 实例化下自动满足 `Eq + Hash`；
-   * 反例：`Pair<i64, f64>` 或 `Pair<i64, Vec<i64>>` 不满足 `Eq` / `Hash`（传入 `<T: Eq>` 报 `E0512`）。
-4. **成组覆写双向一致性测试（响应 `P03A-M2`）**：
-   * 反例 A（手写 `Eq` 自动关闭 `Hash`）：为 `struct User` 仅显式编写 `impl Eq for User`（或 `@operator("==")`），将其传入 `<T: Hash>` 函数时报 **`E0512`**；补写 `impl Hash for User` 后通过；
+   * 反例：`Pair<i64, f64>` 或 `Pair<i64, Vec<i64>>` 不满足 `Eq` / `Hash`（传入 `<T: Eq>` 报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）。
+4. **成组覆写双向一致性测试（响应 `P03A-M2`、`R2-M2`）**：
+   * 反例 A（手写 `Eq` 自动关闭 `Hash`）：为 `struct User` 仅显式编写 `impl Eq for User`（或 `@operator("==")`），将其传入 `<T: Hash>` 函数时报 **`E0515_TRAIT_BOUND_UNSATISFIED`**；补写 `impl Hash for User` 后通过；
    * 反例 B（手写 `Hash` 或 `Ord` 漏写 `Eq`）：为名义 `struct User` 仅编写 `impl Hash for User` 或仅编写 `impl Ord for User` 而未显式编写 `impl Eq for User`，静态报 **`E0511_IMPL_TRAIT_METHOD_MISSING`**。
-5. **`handle T` 禁止自动 `Eq` / `Hash` 测试（响应 `P03A-B1`）**：
-   * 反例：对 `h: handle Node`（或含 `handle` 字段的结构体）调用 `.hash()` 或传入 `<T: Eq>` / `<T: Hash>` 泛型约束，静态报 `E0339` / `E0512`。
+5. **`handle T` 禁止自动 `Eq` / `Hash` 测试（响应 `P03A-B1`、`R2-M2`）**：
+   * 反例：对 `h: handle Node`（或含 `handle` 字段的结构体）调用 `.hash()` 或传入 `<T: Eq>` / `<T: Hash>` 泛型约束，静态报 `E0339_UNKNOWN_MEMBER_OR_METHOD` / **`E0515_TRAIT_BOUND_UNSATISFIED`**。
 6. **`UniqueMove` 在 `mem.swap` / `mem.replace` / `mem.take` 下的单次析构测试（响应 `P03A-M4`）**：
    * 正例：对 `heap Node`、`Vec<String>`、结构体内部字段 `self.head` 及可空槽位 `opt: (heap Node)?` 执行 `mem.swap`、`mem.replace`、`mem.take`（覆盖正常返回、`?` 提前返回、分支汇合出口），`jrt` 审计验证底层资源恰好析构一次（`DOUBLE_DROP = 0`、`LEAK = 0`、`UAF = 0`）。
-7. **`mem.swap` / `mem.replace` 同根重叠与借用冻结拦截测试（响应 `P03A-M4`）**：
-   * 反例：`mem.swap(mut x, mut x)`、`mem.swap(mut s, mut s.field)`、`mem.replace(mut x, own x)` 静态报 **`E0201` / `E0209`**；当目标被活跃切片视图冻结时调用 `mem.replace` / `mem.swap` 静态报 **`E0202`**。
+7. **`mem.swap` / `mem.replace` 同根重叠与借用冻结拦截测试（响应 `P03A-M4`、`R2-M3`）**：
+   * 反例：`mem.swap(mut x, mut x)`、`mem.swap(mut s, mut s.field)` 静态报 **`E0106_READONLY_PARAM_MUTATION`**；`mem.replace(mut x, own x)`、`mem.replace(mut s.field, own s)` 静态报 **`E0201_USE_AFTER_OWN`**；当目标被活跃切片视图冻结时调用 `mem.replace` / `mem.swap` 静态报 **`E0202_MUTATE_WHILE_BORROWED`**。
 8. **全标量字节序 Round-Trip 测试（响应 `P03A-M5`）**：
    * 正例：对 `u16`、`i16`（含负数 `-12345`）、`u32`、`i32`、`u64`、`i64`、`f32`、`f64` 验证 `T.from_le_bytes(x.to_le_bytes())` 与 `T.from_be_bytes(x.to_be_bytes())` 100% 还原原位模式；整数 `x.swap_bytes().swap_bytes() == x`；
    * 反例：对 `f32` / `f64` 调用 `.swap_bytes()` 静态报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**。
@@ -289,3 +315,38 @@ map.try_reserve(mut self, additional: i64) -> void ! AllocError
   * **v2 响应**：已在 §2.1 将归属修正为 `builtin`（`next/10` / `library/builtin/marker.jni`）。
 - **P03A-m2. “自动合成排除自定义 drop”需要说明这是保守范围选择，而不是相等/哈希的语义必然。** 自定义析构与只读值比较本身没有逻辑冲突；若保留该限制，应写明为了降低首版白盒推演范围，后续可凭实测需要单独放宽。
   * **v2 响应**：已在 §2.2 下方专段说明这是首版保守范围选择（且允许用户显式 `impl Eq`/`impl Hash`）。
+
+---
+
+## 7. 独立评审记录（第二轮，仅前半部分）与 v3 逐项响应
+
+> **评审范围**：仅修订后的 §2 `Eq` / `Ord` / `Hash` 与 §4 `std.mem`（含定宽字节序转换）；§3 容器和 §5 OOM 仍不在本次通过范围内。
+>
+> **评审结论**：**不通过，剩余 3 个 Major、3 个 Minor，建议定点修订后复审。**（**v3 已逐项完成修订并标注响应位置，待复审确认**）
+>
+> v2 已关闭 `handle` 自动合成这一阻断项，并补齐 `Ord` 矩阵、成组覆写、泛型条件合成、白盒内存状态机和验收矩阵。以下为复审意见，不代表拍板结论。
+
+### 7.1 第一轮问题复核
+
+- **P03A-B1：已关闭。** `handle T` 已从自动合成基例移除，并保留拒绝用例。
+- **P03A-M1～M5：主体已关闭。** `Ord` 支持与合成边界、双向覆写规则、字段/变体算法、泛型条件合成、白盒原语及逐类型字节序矩阵均已落实；诊断问题另见 R2-M2、R2-M3。
+- **P03A-M6：触点与验收主体已补齐，实际文件路径见 R2-m3。**
+- **P03A-m1～m2：归属与范围说明已响应；drop 示例签名见 R2-m1。**
+
+### 7.2 Major（v3 已响应 / 待复审确认）
+
+- **R2-M1. 64 位字符串哈希与现行 32 位缓存布局冲突。** §2.2 规定 `literal` / `str` / `String` 对相同文本统一产出 UTF-8 字节流的 64 位 FNV-1a，但 `core/01 §3.1` 的 literal 预置哈希与 §3.2 的 String `hash_cache` 均为 32 位。必须明确选择并同批修改：扩展缓存布局，或规定现有 32 位缓存如何映射为公开 `u64` 哈希；同时保持三类型的相等/哈希一致性与现有单条加载快速路径。
+  * **v3 响应**：已在 §0.1 第 1 条、§2.2 表格及表后专段明确规定：保持 [`core/01 §3.1/§3.2`](../core/01_types.md) 现行 8B 头布局（`{ rc: u32, hash_cache: u32 }`）与 `[ro_ptr - 4]` 单条指令加载快速路径不变，`literal`、`str`、`String` 统一对 UTF-8 字节序列计算非零 32 位 FNV-1a `h32: u32`（算得 `0` 归约为 `1`），公开 `.hash(self) -> u64` 统一返回无符号零扩展 **`h32.as<u64>()`**，并在 §4.3 触点与验收矩阵第 2 项补入三者跨形态 `u64` 哈希恒等测试。
+- **R2-M2. 泛型 trait 约束失败误用 `E0512`。** §2.2、§2.3 与 §4.3 多处将未满足 `Eq` / `Ord` / `Hash` 报为 `E0512`，但该码现义仅为 `E0512_DYN_ERASURE_WITHOUT_IMPL`。应与 P-14 的 Range 约束问题同批登记通用约束不满足诊断，不得扩张 dyn 专用码的含义。
+  * **v3 响应**：已与 [`P-14 v5`](./builtin_types_jni_blueprint_proposal.md) 同批在 `next/08` 新增通用泛型约束不满足诊断码 **`E0515_TRAIT_BOUND_UNSATISFIED`**，并将 §2.2、§2.3 及 §4.3 第 1、3、4、5 项中的 `E0512` 全部替换为 `E0515_TRAIT_BOUND_UNSATISFIED`。
+- **R2-M3. `std.mem` 使用不存在或已退役的诊断。** `E0201_DOUBLE_MUT_BORROW` 未登记；`E0209_MOVE_WHILE_BORROWED` 使用了已退役且不得复用的 E0209。同根 `mut` 冲突与已借出后移动应分别回到 `core/02 §2.1` 的现行 `E0106` / `E0201` 规则，并将引用节号由 §2.3 改为实际的求值即进入/借用区间条款。
+  * **v3 响应**：已在 §0.1 第 3 条、§4.1 表格及 §4.3 第 7 项将引用修正为 [`core/02 §2.1 第 2 条（求值即进入）与 §4.7（借用区间表）`](../core/02_ownership_and_borrowing.md)：`mem.swap(mut x, mut x)` / `mem.swap(mut s, mut s.f)` 因第 1 个实参已进入只读预订而静态报 **`E0106_READONLY_PARAM_MUTATION`**；`mem.replace(mut x, own x)` / `mem.replace(mut s.f, own s)` 因 `dest` 处于被借出期间禁止被 `own` 移动而静态报 **`E0201_USE_AFTER_OWN`**。
+
+### 7.3 Minor（v3 已响应 / 待复审确认）
+
+- **R2-m1. 自定义 drop 示例签名不合法。** §2.2 下方的 `fn drop(mut self)` 应改为现行 `fn drop(own self)`。
+  * **v3 响应**：已在 §2.2 下方说明段落将签名修正为现行 **`pub fn drop(own self)`**（[`core/02 §4.3`](../core/02_ownership_and_borrowing.md)）。
+- **R2-m2. 浮点 `swap_bytes` 的禁用理由不准确。** 所有定宽位模式均可表示 IEEE 浮点值，signaling NaN 也不是“非法位模式”，且 `from_bits` 已允许构造它。可不提供该便捷方法，但应改为范围选择或避免无意义位翻转的理由。
+  * **v3 响应**：已在 §4.2 表格 `f32`/`f64` 行将理由修正为范围收敛选择（对浮点数直接反转字节无数值语义，跨端序序列化统一走 `to_le_bytes`/`to_be_bytes` 或显式 `to_bits().swap_bytes()`）。
+- **R2-m3. 编译器触点文件名错误。** `compiler/src/verify/ownership_check.ts` 不存在，实际为 `compiler/src/verify/ownership_checker.ts`。
+  * **v3 响应**：已在 §4.3 触点清单中修正为真实路径 **`compiler/src/verify/ownership_checker.ts`**。

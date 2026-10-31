@@ -1,6 +1,6 @@
 # 语言内建基础类型（`builtin`）单一真值源、双路生成（`.jni` 展示蓝图 + 编译器规则表）与 `builtin` / `std` 分层设计提案（P-14）
 
-> **状态**：**待复审（v4，2026-10-31，已按第三轮独立评审 R3-B1、R3-M1～M5、R3-m1～m2 定点修订）**
+> **状态**：**待复审（v5，2026-10-31，已按第四轮独立评审 R4-M1～M2、R4-m1～m2 定点修订）**
 > **优先级**：**P0（语言内建底座与单一真值源闭环）**
 > **建议实施阶段**：**阶段 1 末（`S1.4c` / `S1.5` 前置）落地阶段 1 内建类型真值表与双路生成器；阶段 2（M5）随 `next/04` 与 `P-16` 扩展存储域及反射内建项**
 > **关联规范卷**：[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)（新增单一真值源卷）、[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)、[`../core/01_types.md`](../core/01_types.md) §1–§8、[`../core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §3.3、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §1、[`../surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) §4.1、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.1/§1.4、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)
@@ -9,15 +9,25 @@
 
 ## 0. 版本修订摘要
 
-### 0.1 v4 定点修订摘要（响应第三轮独立评审 R3-B1、R3-M1～M5、R3-m1～m2）
+### 0.1 v5 定点修订摘要（响应第四轮独立评审 R4-M1～M2、R4-m1～m2）
+
+1. **拆分 `Range<T>` / `RangeInclusive<T>` 的成熟度标记，消除与候选 `Ord` 的阶段自相矛盾（响应 `R4-M1`）**：
+   * 在 §3.2 表 1 与表 4 中，将 `Range<T>` / `RangeInclusive<T>` 的**结构所有权修复（`Structural(T)`）与 MVP 整数/有序标量区间**标为 `现行 | 阶段 1 (MVP)`；而将其**泛化 `T: Ord` 构造入口约束及 `is_empty`/`contains` 的 `T: Ord` 泛型边界**显式标为 `vnext (随 S1.5 升现行) | 阶段 1 末 (S1.4c/S1.5, P-03/P-15)`，不在依赖仍为候选时将 `T: Ord` 混标为 MVP 现行。
+2. **与 `P-03` 同批在 `next/08` 新登记通用 Trait 约束不满足诊断 `E0515_TRAIT_BOUND_UNSATISFIED`（响应 `R4-M2`）**：
+   * 停止误用专指动态擦除缺实现的 `E0512_DYN_ERASURE_WITHOUT_IMPL`；与 `P-03` 同批在 `next/08` 新增 **`E0515_TRAIT_BOUND_UNSATISFIED`**（泛型实例化点或受约束内建构造如 `Range<T>` 的类型实参未满足所需的 Trait 约束），同步更新 §0.2、§3.2 表 1/表 4、§4 触点表与 §5 第 9 项。
+3. **修正 §5 第 8 项验收中的诊断码全名与 §0 版本摘要编号（响应 `R4-m1`、`R4-m2`）**：
+   * 将 §0.2 与 §5 第 8 项中未登记的 `E0211_MOVE_REQUIRED`、`E0201_USE_AFTER_MOVE` 修正为 `next/08` 现行注册全名 **`E0211_IMPLICIT_MOVE_FORBIDDEN`** 与 **`E0201_USE_AFTER_OWN`**；
+   * 将 §0 各轮修订摘要依次重编号为 `§0.1`（v5）、`§0.2`（v4）、`§0.3`（v3）、`§0.4`（v2）。
+
+### 0.2 v4 定点修订摘要（响应第三轮独立评审 R3-B1、R3-M1～M5、R3-m1～m2）
 
 1. **修正 `AnyError` 所有权分类为 `UniqueMove ∧ NeedsDrop`（响应 `R3-B1`）**：
-   * 严格对齐 [`core/04_errors_and_effects.md` §2.3](../core/04_errors_and_effects.md) 与 `compiler/src/verify/predicates.ts` 的 `needsDrop` 判定：由于 `AnyError` 可能擦除包裹含 `parent: AnyError` 节点链或 `String` 载荷的错误值，表 1 将 `AnyError` 的所有权分类修正为 **`UniqueMove ∧ NeedsDrop`**（禁止隐式按位拷贝，移交必须显式写 `own`）；并在 §5 验收矩阵补入“`AnyError` 拷贝报 `E0211_MOVE_REQUIRED`、`own` 移交后节点链恰好析构一次”的正反例。
-2. **修正 `Range<T>` / `RangeInclusive<T>` 所有权分类为 `Structural(T)` 并明确 `T: Ord` 构造约束（响应 `R3-M1`）**：
-   * 表 1 将 `Range<T>` 与 `RangeInclusive<T>` 的所有权分类由固定的 `TrivialCopy` 修正为 **`Structural(T)`**（递归推导 `TrivialCopy` / `SharedValue` / `UniqueMove` / `NeedsDrop`，例如 `Range<String>` 为 `SharedValue` 并对称执行 `retain`/`release`），同时规定区间语法 `a..b` 与 `a..=b` 在构造入口强制检查端点类型满足 **`T: Ord`**（对 `f64` 或未实现 `Ord` 的类型构造区间报 `E0512`）。
+   * 严格对齐 [`core/04_errors_and_effects.md` §2.3](../core/04_errors_and_effects.md) 与 `compiler/src/verify/predicates.ts` 的 `needsDrop` 判定：由于 `AnyError` 可能擦除包裹含 `parent: AnyError` 节点链或 `String` 载荷的错误值，表 1 将 `AnyError` 的所有权分类修正为 **`UniqueMove ∧ NeedsDrop`**（禁止隐式按位拷贝，移交必须显式写 `own`）；并在 §5 验收矩阵补入“`AnyError` 拷贝报 `E0211_IMPLICIT_MOVE_FORBIDDEN`、`own` 移交后节点链恰好析构一次”的正反例。
+2. **修正 `Range<T>` / `RangeInclusive<T>` 所有权分类为 `Structural(T)` 并明确 `T: Ord` 构造约束（响应 `R3-M1`、`R4-M1`、`R4-M2`）**：
+   * 表 1 将 `Range<T>` 与 `RangeInclusive<T>` 的所有权分类由固定的 `TrivialCopy` 修正为 **`Structural(T)`**（`现行`，递归推导 `TrivialCopy` / `SharedValue` / `UniqueMove` / `NeedsDrop`，例如 `Range<String>` 为 `SharedValue` 并对称执行 `retain`/`release`），同时规定区间语法 `a..b` 与 `a..=b` 随 `S1.5`（`P-03`/`P-15`）在构造入口强制检查端点类型满足 **`T: Ord`**（对 `f64` 或未实现 `Ord` 的类型构造区间报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）。
 3. **四张真值表统一增加 `状态 | 实施阶段 | 依赖提案` 列，剥离未评审的阶段 2 `P-16` 条目（响应 `R3-M2`）**：
    * 表 1、表 2、表 3、表 4 统一设置 `状态`（`现行` | `vnext`）与 `实施阶段 / 依赖提案` 列：MVP 既有条目为 `现行 | 阶段 1 (MVP)`；依赖本批次 `next/01`、`P-03 前半`、`P-15` 的条目显式标注 `vnext | 阶段 1 末 (S1.4c/S1.5, P-03/P-15)`（随本批次拍板与 `S1.5` 升格转为 `现行`）；
-   * 将属于阶段 2 `P-16` 的 `typename<T>()`、`typeinfo<T>()` 与 `TypeInfo`/`FieldInfo`/`VariantInfo` 从阶段 1 表 4 中移出，单列于 §3.4“阶段 2 扩展预告（不进入阶段 1 生成物）”，确保阶段 1 生成器绝不混入未评审的阶段 2 接口。
+   * 将属于阶段 2 `P-16` 的 `typename<T>()`、`typeinfo<T>()` 与 `TypeInfo`/`FieldInfo`/`VariantInfo` 从阶段 1 表 4 中移出，单列于 §3.2 末“阶段 2 扩展预告（不进入阶段 1 生成物）”，确保阶段 1 生成器绝不混入未评审的阶段 2 接口。
 4. **将表 4 改造为确定性的机器生成 Schema（消除异构合并行，响应 `R3-M3`）**：
    * 将原先异构压缩的 `Range.is_empty / contains`、具名 `error` 7 个合成方法、`AnyError` 3 个合成方法、`sizeof<T>()` / `alignof<T>()` / `typeid<T>()` 拆分为**独立单方法行**，每行具备唯一确定的参数列表、返回类型与契约子句（其中仅 `sizeof<T>()` 与 `alignof<T>()` 携带 `ensures result > 0`，`typeid<T>()` 为无前置/后置算术契约的 64 位哈希）；
    * 明确齐次标量族展开规则：仅当同一标量族（如 `I10`、`Int16_64`、`F2`）的多个方法具有**完全相同的参数签名、返回类型、`retView` 与契约**时才允许在同一单元格以逗号并列，由 `builtin-sync` 按笛卡尔积确定性展开。
@@ -26,9 +36,9 @@
    * 同步对齐 `P-03` 的 `Ord` 规则：移除表 4 `Ord.cmp` 中“值类型默认合成 `<`/`<=`/`>`/`>=`”的错误注记（名义 `struct`/`enum` 不自动合成 `Ord`）。
 6. **补齐所有权、成熟度过滤与多模块一致性验收矩阵，修正表号与 L2 措辞（响应 `R3-M5`、`R3-m1`、`R3-m2`）**：
    * 在 §5 新增第 8、9、10 项门禁测试（覆盖 `AnyError` 单次析构、`Range<String>` 引用计数平衡与非 `Ord` 端点拒绝、`vnext` 阶段过滤、单文件与多模块谓词一致性）；
-   * 统一修正 §0.2、§6、§7 中对方法表的引用为“表 4”；将 §2 C 维度的性能表述修正为“运行期不新增语义开销；编译期开销待实测”。
+   * 统一修正 §0.3、§6、§7 中对方法表的引用为“表 4”；将 §2 C 维度的性能表述修正为“运行期不新增语义开销；编译期开销待实测”。
 
-### 0.2 v3 定点修订摘要（响应第二轮独立评审 R2-B1、R2-M1～M4、R2-m1～m3）
+### 0.3 v3 定点修订摘要（响应第二轮独立评审 R2-B1、R2-M1～M4、R2-m1～m3）
 
 1. **修正内建与标准库错误码为现行 64 位复合编码（响应 `R2-B1`）**：
    * 严格遵循 [`core/04_errors_and_effects.md` §1.1 第 2 条](../core/04_errors_and_effects.md) 的 64 位复合判别码公式：
@@ -52,7 +62,7 @@
    * `library/builtin/*.jni` 中使用标准文档注释 `/// [builtin] ...` 展示内建元数据，不引入非文法 `@builtin(k = v)` 属性；
    * 修正 §4 触点路径为 `compiler/src/verify/effect_inferencer.ts` 与 `compiler/runtime/jrt.ts`。
 
-### 0.2 v2 修订摘要（响应第一轮评审与用户架构拍板）
+### 0.4 v2 修订摘要（响应第一轮评审与用户架构拍板）
 
 * 确立以 `docs/design/specs/next/10_builtins_registry.md` 为唯一真值源，通过 `node src/jenny.ts builtin-sync` **双路生成**面向用户/LLM 的展示蓝图 `library/builtin/*.jni` 与面向编译器内部检验的静态表 `compiler/src/sema/builtins.gen.ts`；编译器在编译用户代码时不解析 `library/builtin/*.jni`。
 
@@ -145,7 +155,7 @@
    | `T?` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `Structural(T)` | 空位优化或标签联合 | 可空类型构造器（禁止写 `Option<T>`，报 `E0107`；原 `core/01 §8` `std.core.option` 归入此处） | `core/01 §6, §8` |
    | `T ! E` | `现行` | 阶段 1 (MVP) | `marker.jni` | `type_ctor` | `Structural(T, E)` | 结果通道（双寄存器 ABI） | 错误结果构造器（禁止写 `Result<T, E>`，报 `E0107`；原 `core/01 §8` `std.core.result` 归入此处） | `core/04 §1`, `core/01 §8` |
    | `(T1, T2, ...)` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `Structural(T1, T2, ...)` | 栈内联积类型 | 匿名元组构造器（至少两项，`.0`/`.1` 访问；原 `core/01 §8` `std.core.tuple` 归入此处） | `core/01 §7, §8` |
-   | `Range<T>`, `RangeInclusive<T>` | `现行` | 阶段 1 (MVP / `P-03`) | `scalars.jni` | `builtin_struct` | **`Structural(T)`** | `{ start: T, end: T }` | 区间构造语法 `a..b`（左闭右开）与 `a..=b`（闭区间），**构造入口强制要求端点 `T: Ord`**（不满足报 `E0512`），所有权与 `NeedsDrop` 按字段 `T` 递归归纳 | `core/01 §8`, `next/00 §1.5` |
+   | `Range<T>`, `RangeInclusive<T>` | `现行` *(标量区间与 `Structural(T)`)* / `vnext` *(泛型 `T: Ord` 随 `S1.5` 升现行)* | 阶段 1 (MVP) / 阶段 1 末 (`S1.5`, `P-03`) | `scalars.jni` | `builtin_struct` | **`Structural(T)`** | `{ start: T, end: T }` | 区间构造语法 `a..b`（左闭右开）与 `a..=b`（闭区间），所有权与 `NeedsDrop` 按字段 `T` 递归归纳（`现行`）；泛型构造入口要求端点 **`T: Ord`**（随 `S1.5` / `P-03` 升现行，不满足报 **`E0515_TRAIT_BOUND_UNSATISFIED`**） | `core/01 §8`, `next/00 §1.5`, `P-03` |
    | `heap T` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `UniqueMove ∧ NeedsDrop` | `1P (8B @ 64-bit)` | 唯一拥有堆盒，经 `new heap` 创建（`surface/03 §1`） | `core/01 §6`, `core/02 §2.2` |
    | `String` | `现行` | 阶段 1 (MVP) | `string.jni` | `opaque_struct` | `SharedValue ∧ NeedsDrop` | `2P (16B @ 64-bit)` | 禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
    | `str` | `现行` | 阶段 1 (MVP) | `string.jni` | `view` | `View` | `2P (16B @ 64-bit)` | 借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §3.3`, `core/03` |
@@ -259,8 +269,8 @@
    | `[N]T` | `get` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: i64)` | **`T ! BoundsError`** | `—` | `—` | `core/01 §2` |
    | `[N]T` | `get_opt` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: i64)` | `T?` | `—` | `—` | `core/01 §2` |
    | `T?` | `take` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(mut self)` | `T?` | `—` | `ensures self == null` | `core/01 §6`, `surface/03 §1.3` |
-   | `Range<T>`, `RangeInclusive<T>` | `is_empty` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `core/01 §8` |
-   | `Range<T>`, `RangeInclusive<T>` | `contains` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `core/01 §8` |
+   | `Range<T>`, `RangeInclusive<T>` | `is_empty` | `现行` *(标量)* / `vnext` *(`T: Ord` 随 `S1.5` 升现行)* | 阶段 1 (MVP) / 阶段 1 末 (`S1.5`, `P-03`) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8`, `P-03` |
+   | `Range<T>`, `RangeInclusive<T>` | `contains` | `现行` *(标量)* / `vnext` *(`T: Ord` 随 `S1.5` 升现行)* | 阶段 1 (MVP) / 阶段 1 末 (`S1.5`, `P-03`) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8`, `P-03` |
    | `Eq` *(trait)* | `eq` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-03`/`P-15`) | `marker.jni` | `—` | `(self, other: Self)` | `bool` | `—` | `—` *(纯值类型按 `P-03 §2.2` 自动合成 `==`/`!=`)* | `core/01 §8`, `next/01 §1.2` |
    | `Ord` *(trait)* | `cmp` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-03`/`P-15`) | `marker.jni` | `—` | `(self, other: Self)` | `Ordering` | `—` | `—` *(内建有序标量/字符串/序列/元组自动实现；名义 `struct`/`enum` 须显式 `impl Ord`)* | `core/01 §8`, `next/01 §1.2` |
    | `Hash` *(trait)* | `hash` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-03`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` *(纯值类型按 `P-03 §2.2` 自动合成 `.hash()`)* | `core/01 §8`, `next/01 §1.2` |
@@ -391,7 +401,7 @@ impl<T> Vec<T> {
 | **单一真值源（新增）** | [`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md)<br>[`docs/design/specs/README.md`](../README.md)<br>[`AGENTS.md`](../../../../AGENTS.md) | 新增内建类型、内建错误与内建方法单一真值源卷 `next/10`；在规范总索引与 `AGENTS.md` §1.4 中登记第四个真值源（`builtin-sync` / `builtin-check`）。 |
 | **L1 规范** | [`docs/design/specs/surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)<br>[`docs/design/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) §4.1 | 1. 明确区分第 0 层语言内建层（`builtin`，展示蓝图位于 `library/builtin/*.jni`）与第 1 层标准库包（`library/std/`）；<br>2. 删除 `surface/03` §2–§4 中的重复方法签名表格，改为引用 `next/10` 与 `library/builtin/*.jni`；<br>3. 清理 `std.core.option` / `std.core.result` / `std.core.slots` / `std.vec` / `std.string` 旧路径表述。 |
 | **L0 规范** | [`docs/design/specs/core/01_types.md`](../core/01_types.md) §1.3/§2/§3/§6–§8<br>[`docs/design/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §3.3<br>[`docs/design/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §1.1 | 1. `core/01` & `core/02`：将 `std.core.*` 统一修正为语言内建层（`builtin`），内建方法签名统一指向 `next/10`；<br>2. `core/04 §1.1`：明确内建具名错误的高 32 位类型哈希键取 `"builtin.<ErrorName>"`，低 32 位取 `"<VariantName>"`，合成 64 位复合错误码。 |
-| **Trait 与诊断真值源** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.1/§1.4<br>[`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) | 1. `next/01 §1.1/§1.4`：明确内建类型与自动标记特征属主为保留标识 `"<builtin>"`；用户包对名义内建类型编写固有 `impl` 或手动 `impl` 四大自动标记特征均报 `E0513_ORPHAN_IMPL`；允许用户包为任何内建类型实现本包自定义 `Trait`；<br>2. `next/08`：将 `E0513_ORPHAN_IMPL` 状态升级为 `现行` 并更新判定说明，运行 `diag-sync`。 |
+| **Trait 与诊断真值源** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.1/§1.4<br>[`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) | 1. `next/01 §1.1/§1.4`：明确内建类型与自动标记特征属主为保留标识 `"<builtin>"`；用户包对名义内建类型编写固有 `impl` 或手动 `impl` 四大自动标记特征均报 `E0513_ORPHAN_IMPL`；允许用户包为任何内建类型实现本包自定义 `Trait`；<br>2. `next/08`：将 `E0513_ORPHAN_IMPL` 状态升级为 `现行` 并更新判定说明；与 `P-03` 同批新增通用 Trait 约束不满足诊断码 **`E0515_TRAIT_BOUND_UNSATISFIED`**（覆盖泛型类型实参与 `Range<T>` 的 `T: Ord` 端点检查），运行 `diag-sync`。 |
 | **双路生成物** | `library/builtin/{marker,scalars,string,vec,slots}.jni`<br>`compiler/src/sema/builtins.gen.ts` | 由 `node src/jenny.ts builtin-sync` 从 `next/10_builtins_registry.md` 一键生成。 |
 | **编译器各阶段触点** | `compiler/src/sema/builtin_sync.ts`（新增）<br>`compiler/src/hir/core_ast.ts`<br>`compiler/src/sema/builtins.ts`<br>`compiler/src/verify/effect_inferencer.ts`<br>`compiler/src/resolve/resolver.ts`<br>`compiler/src/verify/predicates.ts`<br>`compiler/src/verify/decl_check.ts`<br>`compiler/src/module/package.ts`<br>`compiler/runtime/jrt.ts`<br>`compiler/src/jenny.ts`<br>`compiler/tools/regress.ts` | 1. `builtin_sync.ts`：解析 `next/10` 生成 `library/builtin/*.jni` 与 `builtins.gen.ts`，提供 `builtin-sync` / `builtin-check`；<br>2. `core_ast.ts` & `decl_check.ts`：`FnSig` / `BuiltinSig` 增加可选错误通道 `err: readonly string[] | null`，使 `sigOf` 对带 `! E` 的内建方法返回 `TypeResult`；<br>3. `resolver.ts` & `decl_check.ts`：从 `builtins.gen.ts` 读取全局内建名表，拦截用户顶层同名声明（`E0317_DUPLICATE_NAME`）与不可构造内建头 `T { ... }` 构造（`E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE`）；<br>4. `predicates.ts`：从 `builtins.gen.ts` 读取内建所有权分类与内建错误表；<br>5. `package.ts` & `decl_check.ts`：拦截用户对名义内建类型或外包类型的固有 `impl`、以及手动 `impl` 四大标记特征（`E0513_ORPHAN_IMPL`）；<br>6. `compiler/runtime/jrt.ts`：对齐内建错误 `(fnv1a_32("builtin.<Error>") << 32) \| fnv1a_32("<Tag>")` 64 位复合错误码计算。 |
 
@@ -414,12 +424,12 @@ impl<T> Vec<T> {
    * 无 `Tapestry.toml` 单文件模式与多包模式下均可免 `import` 使用全部 `builtin` 类型、原语关联常量（`i64.MIN`、`i64.MAX`、`u32.MAX`、`usize.BITS`、`f64.INFINITY`、`f64.NAN`、`f64.EPSILON`、`char.MAX` 等）与方法（含 `is_nan`/`is_infinite`/`is_finite`、`wrapping_neg`/`shl`/`shr`、`checked_neg`/`shl`/`shr`、`literal.enable_dynamic_pool` 与错误合成方法）；
    * 访问原语上未登记的关联常量（如 `i64.FOO`）报 `E0339_UNKNOWN_MEMBER_OR_METHOD`。
 7. **内建 64 位复合稳定错误码测试**：验证 `BoundsError.OutOfBounds.error_code()`、`CastError.OutOfRange.error_code()`、`StrError.OutOfBounds.error_code()` 的高 32 位等于 `fnv1a_32("builtin.<ErrorName>")`、低 32 位等于 `fnv1a_32("<VariantName>")`。
-8. **`AnyError` 独占所有权与单次析构测试（响应 `R3-B1`、`R3-M5`）**：
-   * 反例：将 `e: AnyError` 不加 `own` 直接赋值给另一变量或传入函数，静态报 `E0211_MOVE_REQUIRED`（或移动后再次读取报 `E0201_USE_AFTER_MOVE`）；
+8. **`AnyError` 独占所有权与单次析构测试（响应 `R3-B1`、`R3-M5`、`R4-m1`）**：
+   * 反例：将 `e: AnyError` 不加 `own` 直接赋值给另一变量或传入函数，静态报 `E0211_IMPLICIT_MOVE_FORBIDDEN`（或移动后再次读取报 `E0201_USE_AFTER_OWN`）；
    * 正例：将携带 `parent: AnyError` 节点链与 `String` 载荷的 `AnyError` 经 `own e` 移交并在作用域退出时析构，`jrt` 审计确认底层错误节点链与字符串资源恰好析构一次（`DOUBLE_DROP = 0`、`LEAK = 0`）。
-9. **`Range<T>` / `RangeInclusive<T>` 结构所有权与端点 `Ord` 约束测试（响应 `R3-M1`、`R3-M5`）**：
+9. **`Range<T>` / `RangeInclusive<T>` 结构所有权与端点 `Ord` 约束测试（响应 `R3-M1`、`R3-M5`、`R4-M1`、`R4-M2`）**：
    * 正例：`Range<String>`（`SharedValue`）在复制与离开作用域时对称执行 `retain` / `release`（`LEAK = 0`）；
-   * 反例：对不满足 `Ord` 的类型（如 `0.0..1.0` 浮点数或未实现 `Ord` 的自定义 `struct Point`）构造区间，静态报 `E0512` 约束不满足。
+   * 反例：对不满足 `Ord` 的类型（如 `0.0..1.0` 浮点数或未实现 `Ord` 的自定义 `struct Point`）构造区间，静态报 **`E0515_TRAIT_BOUND_UNSATISFIED`**。
 10. **阶段成熟度过滤与单文件/多模块谓词一致性门禁（响应 `R3-M2`、`R3-M5`）**：
     * 验证阶段 2 / 未激活 `vnext` 条目（`ArenaError`、`HandleError`、阶段 2 反射接口）不进入阶段 1 默认可见集；
     * 验证同一份 `builtins.gen.ts` 在无清单单文件模式与 `Tapestry.toml` 多模块模式下对所有内建类型的六大谓词（`TrivialCopy`、`SharedValue`、`UniqueMove`、`IsView`、`NeedsDrop`、`Send`/`Sync`）给出 100% 相同的答案。
@@ -461,7 +471,7 @@ impl<T> Vec<T> {
 
 ### 7.1 Blocker（已关闭）
 
-* **R2-B1. 内建错误码算法违背现行 64 位复合编码** → *已在 §0.2、§3.1、§3.2 表 2 与 §5 第 7 项恢复 `(fnv1a_32("builtin.<ErrorName>") << 32) | fnv1a_32("<VariantName>")` 64 位复合编码，标准库错误同步恢复 `typeKey = "std.<submod>.<ErrorName>"`。*
+* **R2-B1. 内建错误码算法违背现行 64 位复合编码** → *已在 §0.3、§3.1、§3.2 表 2 与 §5 第 7 项恢复 `(fnv1a_32("builtin.<ErrorName>") << 32) | fnv1a_32("<VariantName>")` 64 位复合编码，标准库错误同步恢复 `typeKey = "std.<submod>.<ErrorName>"`。*
 
 ### 7.2 Major（已关闭）
 
@@ -494,15 +504,15 @@ impl<T> Vec<T> {
 - **R2-M3、R2-M4：已关闭。** 诊断全名和 `impl i64` / `impl String` 的分阶段处理已与现行文法一致。
 - **R2-m1～m3：已关闭。** 注释格式、实现路径与历史记录措辞均已修正。
 
-### 8.2 Blocker（v4 已响应 / 待复审确认）
+### 8.2 Blocker（已关闭）
 
 - **R3-B1. `AnyError` 被错误登记为 `TrivialCopy`，会导致节点错误被按位复制并双重析构。** §3.2 表 1 将 `AnyError` 的所有权分类写成 `TrivialCopy`，但 `core/04 §2.3` 明确规定：可能承载 `parent` / 字符串节点的具名错误与 `AnyError` 均为 `UniqueMove`；`compiler/src/verify/predicates.ts` 的 `needsDrop` 也将 `AnyError` 判为真。若生成器把该行送入 `predicates.ts` 或复制/析构逻辑，就会直接违反 L0。应改为 `UniqueMove ∧ NeedsDrop`，并补“含 `parent` 的 `AnyError` 拷贝被拒绝、`own` 移交后只析构一次”的正反例，不能只改展示蓝图。
-  * **v4 响应**：已在 §0.1 第 1 条、§3.2 表 1 `AnyError` 行将所有权分类修正为 **`UniqueMove ∧ NeedsDrop`**（同时明确 `heap T`、`Vec<T>`、`SlotBuf<T>` 为 `UniqueMove ∧ NeedsDrop`，`String` 为 `SharedValue ∧ NeedsDrop`），并在 §5 第 8 项新增 `AnyError` 拷贝拒绝（`E0211`）与 `own` 移交单次析构验收项。
+  * **v4 响应**：已在 §0.2 第 1 条、§3.2 表 1 `AnyError` 行将所有权分类修正为 **`UniqueMove ∧ NeedsDrop`**（同时明确 `heap T`、`Vec<T>`、`SlotBuf<T>` 为 `UniqueMove ∧ NeedsDrop`，`String` 为 `SharedValue ∧ NeedsDrop`），并在 §5 第 8 项新增 `AnyError` 拷贝拒绝（`E0211_IMPLICIT_MOVE_FORBIDDEN`）与 `own` 移交单次析构验收项。
 
-### 8.3 Major（v4 已响应 / 待复审确认）
+### 8.3 Major（已关闭，其中 R3-M1 的 `Ord` 成熟度与诊断码见 §9 R4-M1/M2）
 
 - **R3-M1. `Range<T>` / `RangeInclusive<T>` 的所有权不能恒为 `TrivialCopy`。** 表 1 同时给出布局 `{ start: T, end: T }` 和固定的 `TrivialCopy`，因此 `Range<String>`、`Range<heap Node>` 会得到错误的复制与析构语义。应与其他复合类型一致改为 `Structural(T)`，递归推导 `TrivialCopy` / `SharedValue` / `UniqueMove` / `NeedsDrop`；若首版只支持平凡有序端点，则必须显式写 `T: TrivialCopy + Ord` 并在构造入口检查，而不能依赖表中的错误默认分类。
-  * **v4 响应**：已在 §0.1 第 2 条、§3.2 表 1 将 `Range<T>` 与 `RangeInclusive<T>` 的所有权分类修正为 **`Structural(T)`**（递归推导四类所有权与 `NeedsDrop`），并明确区间构造 `a..b` / `a..=b` 入口强制要求 `T: Ord`（违例报 `E0512`），在 §5 第 9 项补入 `Range<String>` 引用计数平衡与非 `Ord` 端点拒绝测试。
+  * **v4/v5 响应**：已在 §0.2 第 2 条、§3.2 表 1 将 `Range<T>` 与 `RangeInclusive<T>` 的所有权分类修正为 **`Structural(T)`**（递归推导四类所有权与 `NeedsDrop`），将泛化 `T: Ord` 构造入口约束标注为 `vnext (随 S1.5 升现行)`、违例诊断修正为 `E0515_TRAIT_BOUND_UNSATISFIED`，并在 §5 第 9 项补入 `Range<String>` 引用计数平衡与非 `Ord` 端点拒绝测试。
 - **R3-M2. “阶段 1 全量表”混入未拍板和阶段 2 条目，且方法行没有成熟度字段。** 表 1 将依赖候选 `next/01`、仍在评审的 P-03/P-15 的 `Eq` / `Ord` / `Hash` 标为 `现行`；表 4 又纳入 P-16 的 `typename` / `typeinfo` / `TypeInfo` 方法，而 P-16 的建议阶段是阶段 2。当前结构无法让 `builtin-sync` 判断哪些条目应在阶段 1 生成。应为类型、常量、关联函数和方法统一增加 `状态 / 实施阶段 / 依赖提案`，生成器按阶段过滤；未拍板条目标为候选，不得借真值表登记提前升现行。
   * **v4 响应**：已在 §3.2 表 1、表 2、表 3、表 4 全部增加 `状态` 与 `实施阶段 / 依赖提案` 列，将依赖 `P-03`/`P-15` 的条目标为 `vnext (随 S1.5 升现行)`，并将属于阶段 2 `P-16` 的 `typename` / `typeinfo` / `TypeInfo` 从阶段 1 表 4 中移出至文末“阶段 2 扩展预告”。
 - **R3-M3. 真值表尚不是确定性的机器生成 schema。** 多行把不同方法压缩成 `a / b / c`，但参数、返回类型和契约并不总能一一展开，例如 `Range.is_empty / contains`、错误合成方法组、五个类型查询共用一个 `ensures result > 0`。后者对 `typename`（返回 `literal`）和 `typeinfo`（返回 `TypeInfo`）甚至不是良构布尔表达式，对 `typeid` 也没有规范依据。建议采用“一行一方法”或正式定义展开 DSL、分组字段映射与契约继承规则；每个查询单独写良构约束，避免解析器靠自然语言猜测。
@@ -512,9 +522,39 @@ impl<T> Vec<T> {
 - **R3-M5. 验收矩阵没有覆盖本次新增的所有权与成熟度风险。** §5 应至少增加：`AnyError` 节点链不得复制、`Range<String>` retain / release 对称、非法 Range 元素在定义或实例化点被拒、阶段 2/未拍板条目不进入阶段 1 两份生成物，以及同一份真值表在单文件与多模块模式下产生相同谓词答案。现有检查主要验证名称、签名和错误码，无法发现 R3-B1/R3-M1 这类语义回归。
   * **v4 响应**：已在 §5 新增第 8、9、10 项门禁测试，覆盖上述全部 5 类语义回归场景。
 
-### 8.4 Minor（v4 已响应 / 待复审确认）
+### 8.4 Minor（已关闭）
 
 - **R3-m1. 修订摘要和历史复核中的表号已过期。** §0.1、§6、§7 多处仍称“表 3 方法表 / 契约列”，v3 正文实际为表 4；应统一修正，避免后续生成器和评审继续引用错表。
-  * **v4 响应**：已统一修正 §0.2、§6、§7 中的方法表编号为“表 4”。
+  * **v4 响应**：已统一修正 §0.3、§6、§7 中的方法表编号为“表 4”。
 - **R3-m2. §2 的“编译期双零额外开销”属于未实测的性能断言。** 不解析展示蓝图确实避免一类开销，但 Markdown 真值表解析、双产物一致性校验和更大的内建表仍有构建成本。建议改为“运行期不新增语义开销；编译期开销待实测”，符合 L2 纪律。
   * **v4 响应**：已在 §2 C 维度修正为“运行期不新增语义开销；编译期开销待实测”。
+
+---
+
+## 9. 独立评审记录（第四轮）与 v5 逐项响应
+
+> **评审对象**：P-14 v4。
+>
+> **评审结论**：**不通过，剩余 2 个 Major、2 个 Minor，建议定点修订后复审。**（**v5 已逐项完成修订并标注响应位置，待复审确认**）
+>
+> v4 已修复 `AnyError` 所有权这一 L0 阻断项；真值表阶段列、机器生成 Schema、P-16 阶段拆分和跨提案 API 收录也已基本闭合。以下为复审意见，不代表拍板结论。
+
+### 9.1 第三轮问题复核
+
+- **R3-B1：已关闭。** `AnyError` 已改为 `UniqueMove ∧ NeedsDrop`，并补充单次析构验收。
+- **R3-M1：所有权部分已关闭。** `Range<T>` / `RangeInclusive<T>` 已改为 `Structural(T)`；新增 `Ord` 约束带来的成熟度与诊断问题见 R4-M1、R4-M2。
+- **R3-M2～M5、R3-m1～m2：主体已关闭。** 阶段过滤、独立方法行、P-03/P-15 API 归表、验收扩充、表号与 L2 措辞均已落实。
+
+### 9.2 Major（v5 已响应 / 待复审确认）
+
+- **R4-M1. Range 条目的成熟度仍自相矛盾。** §3.2 表 1 将 `Range<T>` / `RangeInclusive<T>` 标为“现行 / 阶段 1 MVP”，但其构造入口新增 `T: Ord`，依赖尚未升现行的 P-03 与 `Ord` 契约。应把“结构所有权修复”与“新增 Ord 构造约束”分开标阶段，或让该条目随本批次统一标为 vnext；不能在依赖仍为候选时保留 MVP 现行标记。
+  * **v5 响应**：已在 §0.1 第 1 条、§3.2 表 1 与表 4 中将 `Range<T>` / `RangeInclusive<T>` 的“标量区间与 `Structural(T)` 结构所有权修复”（`现行 / 阶段 1 MVP`）与“泛型 `T: Ord` 构造入口约束及泛型方法边界”（`vnext (随 S1.5 升现行) / 阶段 1 末 (S1.5, P-03)`）分开标明成熟度。
+- **R4-M2. 区间端点约束失败误用 `E0512`。** 该码现行全名为 `E0512_DYN_ERASURE_WITHOUT_IMPL`，专指具体类型擦除为 `dyn Trait` / `heap dyn Trait` 时缺少实现，不能表示 `T: Ord` 或其他泛型约束不满足。应与 P-03 同批登记通用 trait 约束不满足诊断，并同步 `next/08` 与语料。
+  * **v5 响应**：已在 §0.1 第 2 条、§3.2 表 1/表 4、§4 触点表及 §5 第 9 项停止使用 `E0512`，与 `P-03` 同批在 `next/08` 新增通用 Trait 约束不满足诊断码 **`E0515_TRAIT_BOUND_UNSATISFIED`**。
+
+### 9.3 Minor（v5 已响应 / 待复审确认）
+
+- **R4-m1. 新增验收使用未登记的诊断全名。** §5 第 8 项的 `E0211_MOVE_REQUIRED`、`E0201_USE_AFTER_MOVE` 应分别改为现行 `E0211_IMPLICIT_MOVE_FORBIDDEN`、`E0201_USE_AFTER_OWN`。
+  * **v5 响应**：已在 §0.2、§5 第 8 项与 §8.2 将两处诊断全名修正为 `E0211_IMPLICIT_MOVE_FORBIDDEN` 与 `E0201_USE_AFTER_OWN`。
+- **R4-m2. 版本摘要编号重复。** v3 摘要与 v2 摘要均编号为 `§0.2`，应调整后续编号，保持修订链可引用。
+  * **v5 响应**：已在 §0 将各轮修订摘要重新编号为 `§0.1`（v5）、`§0.2`（v4）、`§0.3`（v3）、`§0.4`（v2）。
