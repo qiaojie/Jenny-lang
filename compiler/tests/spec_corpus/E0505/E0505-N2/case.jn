@@ -1,0 +1,12 @@
+// case: E0505-N2
+// spec: core/04 §5.2；surface/02 §4.3
+// expect: E0505
+// mode: run
+// milestone: M4
+
+module case
+import c "libssl.so" as ssl
+
+pub fn connect_host() -> i32 {
+  return ssl.connect()
+}

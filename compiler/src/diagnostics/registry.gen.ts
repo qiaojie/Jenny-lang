@@ -92,7 +92,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0501", fullName: "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE", level: "E", status: "现行" },
   { code: "E0502", fullName: "E0502_CIRCULAR_DEPENDENCY", level: "E", status: "现行" },
   { code: "E0504", fullName: "E0504_UNEXPORTED_MODULE", level: "E", status: "现行" },
-  { code: "E0505", fullName: "E0505_UNDECLARED_FFI_IMPORT", level: "E", status: "预留" },
+  { code: "E0505", fullName: "E0505_UNDECLARED_FFI_IMPORT", level: "E", status: "现行" },
   { code: "E0506", fullName: "E0506_IMPL_EFFECT_EXCEEDS_TRAIT", level: "E", status: "vnext" },
   { code: "E0507", fullName: "E0507_IMPL_PRECONDITION_STRENGTHENED", level: "E", status: "vnext" },
   { code: "E0508", fullName: "E0508_IMPL_POSTCONDITION_WEAKENED", level: "E", status: "vnext" },

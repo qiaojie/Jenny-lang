@@ -1,0 +1,7 @@
+# 合法：[ffi] 完整登记别名 m 与头文件 "libm.so"，且 [package] allow_effects 授予 Unsafe
+[package]
+name = "case"
+allow_effects = ["Unsafe"]
+
+[ffi]
+m = { headers = ["libm.so"], effects = [] }

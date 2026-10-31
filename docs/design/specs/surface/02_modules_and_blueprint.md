@@ -82,6 +82,10 @@ allow_effects = ["FileSystem", "IO"]
 [dependencies]
 # 依赖条目的 allow_effects 构成调用方对该依赖包的调用点能力配额上限
 std = { path = "../std", allow_effects = ["IO"] }
+
+[ffi]
+# 源码 import c "<header>" as <alias> 必须在此显式登记 headers 与 effects（否则报 E0505）
+libm = { headers = ["math.h"], effects = [] }
 ```
 
 - **包唯一标识（`pkg_id`）与可见性隔离**：
@@ -89,8 +93,10 @@ std = { path = "../std", allow_effects = ["IO"] }
   - `pkg` 级符号与 `vis = "pkg"` 子模块的同包判定、以及 `next/01 §1.4` 包级孤儿规则（`E0513_ORPHAN_IMPL`）严格比较 `pkg_id` 相等性，不同路径的同名包互不穿透。
 - **`pub import` 门面重导出的伴随可见性**：
   - 当门面模块通过 `pub import sub.mod.{MyStruct, MyError, my_fn}` 重导出符号时，下游导入 `pkg.{MyStruct, MyError, my_fn}` 同时获得 `my_fn` 的函数签名与 `FlowImpl` 摘要、`MyStruct` 的公开字段及其在被重导出模块中声明的全部 `pub fn` 固有方法与 `impl Trait for MyStruct` 实例、以及 `MyError` / `enum` 的全部变体构造器。
-- **能力授予（`E0204_EFFECT_GRANT_VIOLATION`）**：
-  - 包自身模块推导集超出本包 `[package].allow_effects`、或跨包调用依赖包函数推导出的能力超出调用方 `[dependencies].<dep>.allow_effects` 与调用方自身授予集时，报 `E0204`（诊断列越界标签 + 首次引入函数 + 调用链）。
+- **全包能力上限、跨包双重门禁与 `[ffi]` 强制登记（`E0204` / `E0505` / `E0514`，2026-10-31 `S1.4b-4` 回填）**：
+  1. **全包 `[package] allow_effects`**：所有包（应用根包与库包）均通过 `[package] allow_effects` 声明自身能力上限（缺省 `[]`），库包可独立执行 `jenny check`；
+  2. **跨包双重门禁**：包 `P` 调用直接依赖包 `D`（含 `std`）的函数时，触及的能力标签既须 $\subseteq P.\text{dependencies}[D].\text{allow\_effects}$（门禁 1），又传递并入 `P` 的调用函数推导集并须 $\subseteq P.\text{package}.\text{allow\_effects}$（门禁 2），任一违反均报 **`E0204_EFFECT_GRANT_VIOLATION`**；传递依赖 `A → B → C` 中 `A` 仅需声明直接依赖 `B`，高阶回调闭包的能力归属闭包构造点所在包；
+  3. **`[ffi]` 强制显式登记（`E0505_UNDECLARED_FFI_IMPORT`）**：源码中每条 `import c "<header>" as <alias>` 必须在所属包 `Tapestry.toml` 的 `[ffi]` 表中存在同名 `<alias>` 条目且 `"<header>"` 精确包含于 `[ffi].<alias>.headers`（无 `Tapestry.toml` 的单文件模式、未登记 `<alias>` 或 `"<header>"` 不匹配一律报 **`E0505_UNDECLARED_FFI_IMPORT`**）；`[ffi].<alias>.effects` 注入调用函数推导集且**不可被 `mask [Unsafe]` 消解**；`[ffi]` 表含非法字段、非法效果名、重复别名或未被本包源码 `import c` 使用的悬空别名时报 **`E0514_INVALID_PACKAGE_MANIFEST`**。
 
 ### 4.4 三平面契约（`.jni` + `.jn` + `.jnsum`）与发布产物
 - **三平面职责正交**：
@@ -196,7 +202,8 @@ test "fifo_and_full_guard" {
 | `E0501` | 通配符导入 / 模块缺配对文件（合并旧两义） | §4 |
 | `E0502` | 模块依赖环 | §4 |
 | `E0504` | 导入未导出的内部模块或私有/`pkg` 成员 | §4 |
-| `E0514` | `Tapestry.toml` 包清单格式、路径映射或属性配置非法 | §4 |
+| `E0505` | `import c "<header>" as <alias>` 缺少 `Tapestry.toml`、`[ffi].<alias>` 未登记或 `<header>` 不在 `headers` 中 | §4.3、core/04 §5.2 |
+| `E0514` | `Tapestry.toml` 包清单格式、路径映射、`[modules]` 或 `[ffi]` 配置非法 | §4 |
 | `E0204` | 能力越界（合并旧 `E0503`） | core/04 §5.1 |
 | `E0110` | 使用已删除的 `::` 路径分隔符 | §7 |
 | `E0316` | 内层名字与可见外层名字同名 | §7 |

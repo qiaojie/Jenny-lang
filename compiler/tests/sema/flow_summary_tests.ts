@@ -526,4 +526,86 @@ fn bad(c1: Counter, c2: Counter, c3: Counter, mut slot: mut dyn Tick) {
   assert.equal(mutDynSites.filter((c) => c === "E0106_READONLY_PARAM_MUTATION").length, 3);
 });
 
+test("T34 [ffi] 强制登记 E0505 与悬空/非法配置 E0514", () => {
+  // (a) 无清单单文件模式含 import c → 报 E0505
+  withTmpDir((dir) => {
+    const entry = join(dir, "single.jn");
+    const src = `module single\nimport c "libm.so" as m\npub fn f(x: f64) -> f64 { return m.sqrt(x) }\n`;
+    writeFileSync(entry, src);
+    const ds = checkFileInPkg(entry, src);
+    assert.ok(ds.some((d) => d.code === "E0505_UNDECLARED_FFI_IMPORT"));
+  });
+
+  // (b) 悬空 [ffi] 条目（包内无對應 import c）与非法 effects 标签 → 报 E0514
+  withTmpDir((dir) => {
+    writeFileSync(
+      join(dir, "Tapestry.toml"),
+      `[package]\nname = "app"\nallow_effects = ["Unsafe"]\n\n[ffi]\nunused_lib = { headers = ["foo.h"], effects = ["BogusCap"] }\n`,
+    );
+    const entry = join(dir, "main.jn");
+    const src = `module app\npub fn f() -> i64 { return 1 }\n`;
+    writeFileSync(entry, src);
+    const ds = checkFileInPkg(entry, src);
+    assert.ok(ds.filter((d) => d.code === "E0514_INVALID_PACKAGE_MANIFEST").length >= 2);
+  });
+});
+
+test("T35 [ffi].<alias>.effects 不受 mask [Unsafe] 消解：mask [Unsafe] 消解 Unsafe 但保留 Net 触发 E0204", () => {
+  withTmpDir((dir) => {
+    writeFileSync(
+      join(dir, "Tapestry.toml"),
+      `[package]\nname = "app"\nallow_effects = []\n\n[ffi]\nssl = { headers = ["libssl.so"], effects = ["Net"] }\n`,
+    );
+    const entry = join(dir, "main.jn");
+    const src = `module app\nimport c "libssl.so" as ssl\npub fn connect() {\n  mask [Unsafe] {\n    ssl.handshake()\n  }\n}\n`;
+    writeFileSync(entry, src);
+    const ds = checkFileInPkg(entry, src);
+    assert.ok(
+      ds.some((d) => d.code === "E0204_EFFECT_GRANT_VIOLATION" && d.message.includes("Net")),
+      `期望 mask [Unsafe] 后仍报 Net 的 E0204，实际 ${JSON.stringify(ds)}`,
+    );
+  });
+});
+
+test("T36 全包 [package] allow_effects 与 A -> B -> C 传递依赖双重门禁 E0204", () => {
+  // A -> B -> C：C 产生 Net；B 自身上界含 Net 且对 C 边配额含 Net；但 A 对 B 的边配额仅给 IO（缺 Net），即使 A 自身上界含 Net 仍触发 Gate 1b E0204
+  withTmpDir((dir) => {
+    writeFileSync(
+      join(dir, "Tapestry.toml"),
+      `[package]\nname = "a"\nallow_effects = ["IO", "Net"]\n\n[dependencies]\nb = { path = "b", allow_effects = ["IO"] }\n`,
+    );
+    mkdirSync(join(dir, "b"));
+    writeFileSync(
+      join(dir, "b", "Tapestry.toml"),
+      `[package]\nname = "b"\nallow_effects = ["IO", "Net"]\n\n[modules]\napi = { path = "api.jn", vis = "pub" }\n\n[dependencies]\nc = { path = "c", allow_effects = ["Net"] }\n`,
+    );
+    mkdirSync(join(dir, "b", "c"));
+    writeFileSync(
+      join(dir, "b", "c", "Tapestry.toml"),
+      `[package]\nname = "c"\nallow_effects = ["Net"]\n\n[modules]\nnet_op = { path = "net_op.jn", vis = "pub" }\n`,
+    );
+    writeFileSync(
+      join(dir, "b", "c", "net_op.jn"),
+      `module c.net_op\nimport std.net\npub fn ping() {\n  net.dial("127.0.0.1")\n}\n`,
+    );
+    writeFileSync(
+      join(dir, "b", "api.jn"),
+      `module b.api\nimport c.net_op.{ping}\npub fn call_c() {\n  ping()\n}\n`,
+    );
+    const entryA = join(dir, "main.jn");
+    const srcA = `module a\nimport b.api.{call_c}\npub fn run() {\n  call_c()\n}\n`;
+    writeFileSync(entryA, srcA);
+    const ds = checkFileInPkg(entryA, srcA);
+    assert.ok(
+      ds.some((d) => d.code === "E0204_EFFECT_GRANT_VIOLATION" && d.message.includes("跨包调用") && d.message.includes("Net")),
+      `期望 A->B 边配额拦截传递效果 Net 报 E0204，实际 ${JSON.stringify(ds)}`,
+    );
+
+    // 单独以库包 B 为入口检查时完全通过（B 自身上界与 B->C 边配额均满足）
+    const dsB = checkFileInPkg(join(dir, "b", "api.jn"), `module b.api\nimport c.net_op.{ping}\npub fn call_c() {\n  ping()\n}\n`);
+    assert.deepEqual(dsB, []);
+  });
+});
+
+
 

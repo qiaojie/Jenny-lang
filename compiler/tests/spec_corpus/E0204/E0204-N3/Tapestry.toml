@@ -1,2 +1,5 @@
 [package]
 allow_effects = []
+
+[ffi]
+c = { headers = ["libc.so"], effects = [] }

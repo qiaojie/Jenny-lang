@@ -1,0 +1,4 @@
+# 违例：源码含 import c "libm.so" as m，但 [ffi] 表未登记别名 m
+[package]
+name = "case"
+allow_effects = ["Unsafe"]

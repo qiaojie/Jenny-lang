@@ -1,3 +1,6 @@
 # 根包授予为空；case 调用外部 C 函数，推导集含 Unsafe（F7：根包授予写 [package]）
 [package]
 allow_effects = []
+
+[ffi]
+m = { headers = ["libm.so"], effects = [] }

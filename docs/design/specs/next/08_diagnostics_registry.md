@@ -114,7 +114,7 @@
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
-| `E0505` | `E0505_UNDECLARED_FFI_IMPORT` | E | 预留 | surface/02 附录 B | FFI 白盒桥接，细则随 FFI 专章回归 |
+| `E0505` | `E0505_UNDECLARED_FFI_IMPORT` | E | 现行 | surface/02 §4.3、core/04 §5.2 | 源码 `import c "<header>" as <alias>` 所在包缺失 `Tapestry.toml`、`[ffi]` 表未登记 `<alias>`、或 `"<header>"` 未包含在 `[ffi].<alias>.headers` 中（2026-10-31 S1.4b-4 由预留转为现行） |
 | `E0506` | `E0506_IMPL_EFFECT_EXCEEDS_TRAIT` | E | vnext | next/01 §1.4 | 实现方法推导效果集超出 trait 声明包（`allow_effects`）的效果上限（S1.4 已实现，随 next/01 卷升格转现行） |
 | `E0507` | `E0507_IMPL_PRECONDITION_STRENGTHENED` | E | vnext | next/01 §1.4 | 实现方法 `requires` 严于 trait 声明（S1.3 已实现：可证明违例才报，规范已落地随卷升格转现行） |
 | `E0508` | `E0508_IMPL_POSTCONDITION_WEAKENED` | E | vnext | next/01 §1.4 | 实现方法 `ensures` 未蕴含 trait 声明（S1.3 已实现：可证明违例才报，规范已落地随卷升格转现行） |
@@ -123,7 +123,7 @@
 | `E0511` | `E0511_IMPL_TRAIT_METHOD_MISSING` | E | vnext | next/01 §1.4 | `impl Trait for Type` 未满足 trait 要求：抽象方法缺失/签名不符，或 impl 目标解析到非 trait 声明（S1.3 裁定认可码位、已实现，随卷升格转现行） |
 | `E0512` | `E0512_DYN_ERASURE_WITHOUT_IMPL` | E | vnext | next/01 §2.1 | 具体类型擦除为 `dyn Trait` / `heap dyn Trait` 但无对应 `impl Trait for T`（S1.3 裁定登记、已实现，随卷升格转现行） |
 | `E0513` | `E0513_ORPHAN_IMPL` | E | vnext | next/01 §1.4（包级孤儿规则） | `impl Trait for Type` 既不在 trait 所属包内、也不在 type 所属包内声明（S1-11；2026-10-30 S1.4 验收裁定保留码位、随 next/01 卷升格转现行） |
-| `E0514` | `E0514_INVALID_PACKAGE_MANIFEST` | E | 现行 | surface/02 §4 | `Tapestry.toml` 清单配置非法（`[package]` 字段非法、`[modules]` 路径不存在或 `vis` 取值不在 `"pub"` / `"pkg"` 内等；2026-10-31 S1.4b 由 `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` 扩充更名） |
+| `E0514` | `E0514_INVALID_PACKAGE_MANIFEST` | E | 现行 | surface/02 §4 | `Tapestry.toml` 清单配置非法（`[package]` 字段非法、`[modules]` 路径不存在或 `vis` 取值不在 `"pub"` / `"pkg"` 内、`[ffi]` 字段/能力名非法或含重复/悬空未使用别名等；2026-10-31 S1.4b 由 `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` 扩充更名） |
 | `E0701` | `E0701_AWAIT_OUTSIDE_ASYNC` | E | vnext | next/02 §9 | 非 `async fn` 中使用 `.await` |
 | `E0703` | `E0703_REENTRANT_BLOCK_ON` | E | vnext | next/02 §9 | Continuation 内重入 `block_on` |
 | `E0704` | `E0704_CROSS_DOMAIN_SEND` | E | vnext | next/02 §5、§9 | 跨域传递不满足 `Send` 的数据 |

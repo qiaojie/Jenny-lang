@@ -1,3 +1,6 @@
 # 根包授予 Unsafe（F7：根包授予写 [package]）
 [package]
 allow_effects = ["Unsafe"]
+
+[ffi]
+m = { headers = ["libm.so"], effects = [] }

@@ -27,11 +27,13 @@ import type { SourceSpan } from "../frontend/span.ts";
 
 export const E0502 = "E0502_CIRCULAR_DEPENDENCY";
 export const E0504 = "E0504_UNEXPORTED_MODULE";
+export const E0505 = "E0505_UNDECLARED_FFI_IMPORT";
 export const E0514 = "E0514_INVALID_PACKAGE_MANIFEST";
 
 const FIX_E0502 = "模块依赖成环：拆出公共底层模块，或将环上一侧改为运行时注入（trait/函数值）。";
 const FIX_E0504 = "导入的模块或成员未对外导出：改为从包门面 pub import 的路径导入，在 [modules] 标 vis = \"pub\"，或将成员标 pub。";
-const FIX_E0514 = "修正 Tapestry.toml 清单：检查 [package] 字段、[modules] 的 path 是否存在且 vis 仅取 \"pub\" 或 \"pkg\"。";
+const FIX_E0505 = "在包根 Tapestry.toml 的 [ffi] 表下登记 <alias> = { headers = [\"<header>\"], effects = [...] }，并在 [package] allow_effects 中授予 Unsafe 与对应能力标签。";
+const FIX_E0514 = "修正 Tapestry.toml 清单：检查 [package] 字段、[modules] 的 path 是否存在且 vis 仅取 \"pub\" 或 \"pkg\"、[ffi] 条目格式与 headers/effects 合法性。";
 
 export interface PkgDiag {
   readonly code: string;
@@ -60,6 +62,13 @@ export interface ImportEdge {
   readonly stdTag: string | null; // import std.X 时的末段别名标签（net/fs/env/proc/io）
 }
 
+export interface TomlFfiEntry {
+  readonly alias: string;
+  readonly headers: Set<string>;
+  readonly effects: Set<string>;
+  readonly span: SourceSpan;
+}
+
 export interface LoadedPackage {
   readonly rootDir: string;
   readonly entry: LoadedModule | null;
@@ -67,12 +76,15 @@ export interface LoadedPackage {
   readonly byPath: Map<string, LoadedModule>; // module 声明路径 → 模块
   readonly edges: Map<LoadedModule, ImportEdge[]>; // 每模块的导入解析
   readonly cAliases: Set<string>; // import c 别名（→ Unsafe）
-  readonly grants: Map<string, Set<string>>; // 包目录 → allow_effects 集（缺省=空集）
-  readonly depGrants: Map<string, Set<string>>; // 依赖名 → allow_effects（std 等无目录条目）
+  readonly grants: Map<string, Set<string>>; // 包目录 → 自身 [package] allow_effects 上界（缺省=空集）
+  readonly depGrants: Map<string, Set<string>>; // 根包依赖名 → allow_effects（std 等无目录条目兼容索引）
   readonly rootPkgName: string; // 根包显示名（[package].name ?? 目录干名）
   readonly manifestDiags: PkgDiag[]; // 清单诊断（E0514）
   readonly isManifestLess?: boolean; // 是否为无清单单文件模式
   readonly pkgNames?: Map<string, string>; // pkgDir → 显示包名
+  readonly ffiByPkg?: Map<string, Map<string, TomlFfiEntry>>; // pkgDir → (alias → [ffi] 条目)
+  readonly depEdgeGrants?: Map<string, Map<string, Set<string>>>; // callerPkgDir → (calleePkgDir → [dependencies] allow_effects)
+  readonly stdGrantsByPkg?: Map<string, Set<string>>; // pkgDir → [dependencies].std.allow_effects
 }
 
 /** 模块所属包的唯一身份（pkg_id：规范化包根绝对路径） */
@@ -133,16 +145,20 @@ interface TomlManifest {
   readonly packageAllow: Set<string> | null;
   readonly deps: TomlDepEntry[];
   readonly mods: TomlModEntry[];
+  readonly ffi: Map<string, TomlFfiEntry>;
   readonly diags: PkgDiag[];
 }
 
 const STUB_SPAN: SourceSpan = { file: "<manifest>", startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
 const ALLOWED_PKG_KEYS = new Set(["name", "version", "edition", "allow_effects"]);
 const ALLOWED_SECTIONS = new Set(["package", "modules", "dependencies", "ffi"]);
+const ALLOWED_FFI_KEYS = new Set(["headers", "effects"]);
+const VALID_FFI_EFFECTS = new Set(["Net", "FileSystem", "Env", "Process", "IO", "Unsafe", "Lock", "Alloc", "Panic"]);
 
 function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest {
   const deps: TomlDepEntry[] = [];
   const mods: TomlModEntry[] = [];
+  const ffi = new Map<string, TomlFfiEntry>();
   const diags: PkgDiag[] = [];
   let section = "";
   let hasPackageTable = false;
@@ -255,9 +271,68 @@ function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest
       const path = (getInline(val, "path") ?? "\".\"").replace(/^"|"$/g, "");
       const effRaw = getInline(val, "allow_effects");
       deps.push({ name, path, allowEffects: effRaw === null ? new Set() : listOf(effRaw) });
+      continue;
+    }
+    if (section === "ffi") {
+      const kv = /^("[^"]+"|[A-Za-z0-9_]+)\s*=\s*(.+)$/.exec(line);
+      if (kv === null) continue;
+      const alias = (kv[1] ?? "").replace(/^"|"$/g, "");
+      const val = (kv[2] ?? "").trim();
+      if (ffi.has(alias)) {
+        diags.push({
+          code: E0514,
+          message: `${tomlFile}：[ffi].${alias} 重复定义`,
+          fixRecipe: FIX_E0514,
+          span,
+        });
+        continue;
+      }
+      if (!val.startsWith("{") || !val.endsWith("}")) {
+        diags.push({
+          code: E0514,
+          message: `${tomlFile}：[ffi].${alias} 须为内联表 { headers = [...], effects = [...] }`,
+          fixRecipe: FIX_E0514,
+          span,
+        });
+        continue;
+      }
+      for (const km of val.matchAll(/\b([A-Za-z0-9_]+)\s*=/g)) {
+        const ik = km[1] ?? "";
+        if (!ALLOWED_FFI_KEYS.has(ik)) {
+          diags.push({
+            code: E0514,
+            message: `${tomlFile}：[ffi].${alias} 含未知键 \`${ik}\`（仅允许 headers 与 effects）`,
+            fixRecipe: FIX_E0514,
+            span,
+          });
+        }
+      }
+      const headersRaw = getInline(val, "headers");
+      const headers = headersRaw !== null && headersRaw.startsWith("[") ? listOf(headersRaw) : new Set<string>();
+      if (headersRaw === null || !headersRaw.startsWith("[") || headers.size === 0) {
+        diags.push({
+          code: E0514,
+          message: `${tomlFile}：[ffi].${alias}.headers 必须为非空字符串数组`,
+          fixRecipe: FIX_E0514,
+          span,
+        });
+      }
+      const effectsRaw = getInline(val, "effects");
+      const effects = effectsRaw !== null && effectsRaw.startsWith("[") ? listOf(effectsRaw) : new Set<string>();
+      for (const eff of effects) {
+        if (!VALID_FFI_EFFECTS.has(eff)) {
+          diags.push({
+            code: E0514,
+            message: `${tomlFile}：[ffi].${alias}.effects 含未知能力或效果标签 \`${eff}\``,
+            fixRecipe: FIX_E0514,
+            span,
+          });
+        }
+      }
+      ffi.set(alias, { alias, headers, effects, span });
     }
   }
-  return { hasPackageTable, packageName, packageAllow, deps, mods, diags };
+  return { hasPackageTable, packageName, packageAllow, deps, mods, ffi, diags };
 }
 
 // ---------------------------------------------------------------------------
@@ -465,6 +540,9 @@ export function loadPackage(entryPath: string): LoadedPackage {
   const grants = new Map<string, Set<string>>();
   const depGrants = new Map<string, Set<string>>();
   const pkgNames = new Map<string, string>();
+  const ffiByPkg = new Map<string, Map<string, TomlFfiEntry>>();
+  const depEdgeGrants = new Map<string, Map<string, Set<string>>>();
+  const stdGrantsByPkg = new Map<string, Set<string>>();
   const manifestDiags: PkgDiag[] = [];
   let rootPkgName = basename(rootDir);
   grants.set(rootDir, new Set());
@@ -489,15 +567,22 @@ export function loadPackage(entryPath: string): LoadedPackage {
   if (!isManifestLess && existsSync(rootToml)) {
     rootMan = parseToml(readFileSync(rootToml, "utf8"), rootToml, rootDir);
     manifestDiags.push(...rootMan.diags);
+    ffiByPkg.set(rootDir, rootMan.ffi);
     if (rootMan.packageName !== null && rootMan.packageName !== "") rootPkgName = rootMan.packageName;
     if (rootMan.packageAllow !== null) grants.set(rootDir, rootMan.packageAllow);
+    const rootEdges = new Map<string, Set<string>>();
+    depEdgeGrants.set(rootDir, rootEdges);
     for (const e of rootMan.deps) {
       depGrants.set(e.name, e.allowEffects);
+      if (e.name === "std") {
+        stdGrantsByPkg.set(rootDir, e.allowEffects);
+        continue;
+      }
       const dir = resolve(join(rootDir, e.path));
       if (dir !== rootDir && existsSync(dir)) {
         depDirs.set(e.name, dir);
         depDirSet.add(dir);
-        grants.set(dir, e.allowEffects);
+        rootEdges.set(dir, e.allowEffects);
       }
     }
   }
@@ -554,14 +639,33 @@ export function loadPackage(entryPath: string): LoadedPackage {
     const absDir = resolve(dir);
     if (loadedPkgDirs.has(absDir)) return;
     loadedPkgDirs.add(absDir);
-    grants.set(absDir, grants.get(absDir) ?? new Set());
     const dt = join(absDir, "Tapestry.toml");
     let depMan: TomlManifest | null = null;
     let depPkgName = depAlias ?? basename(absDir);
+    const subDepDirs: Array<[string, string]> = [];
     if (existsSync(dt)) {
       depMan = parseToml(readFileSync(dt, "utf8"), dt, absDir);
       manifestDiags.push(...depMan.diags);
+      ffiByPkg.set(absDir, depMan.ffi);
+      grants.set(absDir, depMan.packageAllow ?? new Set());
       if (depMan.packageName !== null && depMan.packageName !== "") depPkgName = depMan.packageName;
+      const subEdges = new Map<string, Set<string>>();
+      depEdgeGrants.set(absDir, subEdges);
+      for (const e of depMan.deps) {
+        if (e.name === "std") {
+          stdGrantsByPkg.set(absDir, e.allowEffects);
+          continue;
+        }
+        const subDir = resolve(join(absDir, e.path));
+        if (subDir !== absDir && existsSync(subDir)) {
+          depDirSet.add(subDir);
+          if (!depDirs.has(e.name)) depDirs.set(e.name, subDir);
+          subEdges.set(subDir, e.allowEffects);
+          subDepDirs.push([e.name, subDir]);
+        }
+      }
+    } else {
+      grants.set(absDir, grants.get(absDir) ?? new Set());
     }
     pkgNames.set(absDir, depPkgName);
     const vm = buildVisMap(absDir, depMan);
@@ -582,6 +686,7 @@ export function loadPackage(entryPath: string): LoadedPackage {
         if (fm !== null) queue.push(fm);
       }
     }
+    for (const [subAlias, subDir] of subDepDirs) loadPkgDir(subDir, subAlias);
   };
 
   if (!isManifestLess) {
@@ -649,6 +754,9 @@ export function loadPackage(entryPath: string): LoadedPackage {
     manifestDiags,
     isManifestLess,
     pkgNames,
+    ffiByPkg,
+    depEdgeGrants,
+    stdGrantsByPkg,
   };
 }
 
@@ -864,8 +972,18 @@ export function checkModuleGraph(pkg: LoadedPackage): PkgDiag[] {
   const diags: PkgDiag[] = [...pkg.manifestDiags];
   if (pkg.entry === null) return diags;
 
-  // 无清单单文件模式：拒绝本地跨文件模块导入（P-13 §2.1）
+  // 无清单单文件模式：拒绝本地跨文件模块导入（P-13 §2.1）与任何未登记 FFI 导入（P-12 §3.2 E0505）
   if (pkg.isManifestLess) {
+    for (const it of pkg.entry.file.items) {
+      if (it.kind === "ImportCDecl") {
+        diags.push({
+          code: E0505,
+          message: `import c ${it.target} as ${it.alias}：无清单单文件模式禁止未登记的 FFI 导入（未找到 Tapestry.toml 的 [ffi] 表）`,
+          fixRecipe: FIX_E0505,
+          span: it.span,
+        });
+      }
+    }
     for (const e of pkg.edges.get(pkg.entry) ?? []) {
       if (e.stdTag !== null) continue;
       const imp = e.decl;
@@ -879,6 +997,54 @@ export function checkModuleGraph(pkg: LoadedPackage): PkgDiag[] {
       }
     }
     return diags;
+  }
+
+  // E0505 & E0514：校验包内 import c 与 Tapestry.toml [ffi] 表双向闭环（P-12 §3.2）
+  const usedFfiByPkg = new Map<string, Set<string>>();
+  for (const m of pkg.modules) {
+    const pDir = packageOf(m);
+    const ffiMap = pkg.ffiByPkg?.get(pDir);
+    let used = usedFfiByPkg.get(pDir);
+    if (used === undefined) {
+      used = new Set<string>();
+      usedFfiByPkg.set(pDir, used);
+    }
+    for (const it of m.file.items) {
+      if (it.kind !== "ImportCDecl") continue;
+      const header = it.target.replace(/^"|"$/g, "");
+      const entry = ffiMap?.get(it.alias);
+      if (entry === undefined) {
+        diags.push({
+          code: E0505,
+          message: `import c "${header}" as ${it.alias}：FFI 别名 \`${it.alias}\` 未在包 ${pkgDisplayName(pkg, pDir)} 的 Tapestry.toml [ffi] 表中登记`,
+          fixRecipe: FIX_E0505,
+          span: it.span,
+        });
+      } else {
+        used.add(it.alias);
+        if (!entry.headers.has(header)) {
+          diags.push({
+            code: E0505,
+            message: `import c "${header}" as ${it.alias}：头文件/库 "${header}" 未列入 Tapestry.toml [ffi].${it.alias}.headers（已登记：[${[...entry.headers].join(", ")}]）`,
+            fixRecipe: FIX_E0505,
+            span: it.span,
+          });
+        }
+      }
+    }
+  }
+  for (const [pDir, ffiMap] of pkg.ffiByPkg ?? []) {
+    const used = usedFfiByPkg.get(pDir) ?? new Set<string>();
+    for (const [alias, entry] of ffiMap) {
+      if (!used.has(alias)) {
+        diags.push({
+          code: E0514,
+          message: `${entry.span.file}：[ffi].${alias} 悬空——包 ${pkgDisplayName(pkg, pDir)} 内没有任何模块包含 \`import c ... as ${alias}\``,
+          fixRecipe: FIX_E0514,
+          span: entry.span,
+        });
+      }
+    }
   }
 
   const cyclic = cyclicModules(pkg);

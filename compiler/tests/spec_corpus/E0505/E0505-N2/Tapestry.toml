@@ -1,0 +1,7 @@
+# 违例：[ffi].ssl 仅登记 "openssl/ssl.h"，未包含源码导入的 "libssl.so"
+[package]
+name = "case"
+allow_effects = ["Unsafe", "Net"]
+
+[ffi]
+ssl = { headers = ["openssl/ssl.h"], effects = ["Net"] }

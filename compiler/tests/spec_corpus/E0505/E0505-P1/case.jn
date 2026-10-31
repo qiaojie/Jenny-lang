@@ -1,0 +1,12 @@
+// case: E0505-P1
+// spec: core/04 §5.2；surface/02 §4.3
+// expect: -
+// mode: run
+// milestone: M4
+
+module case
+import c "libm.so" as m
+
+pub fn root(x: f64) -> f64 {
+  return m.sqrt(x)
+}

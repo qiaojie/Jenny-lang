@@ -194,7 +194,13 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
 
 - **effect 全量编译期推导**（ground truth 不可撒谎）：函数体实际触及的能力由编译器沿调用图推导，**函数签名不再书写 `effects [...]` 子句**；推导遇递归调用环时取强连通分量上的**最小不动点**（标签单调递增、集合有限，必终止）；闭包体照常推导，单态化实例各自独立推导（同一泛型函数配不同闭包实参 = 不同推导集），高阶透传由此自然成立；
 - **推导结果的跨模块载体 = 编译产物，不是 `.jni`**（2026-10-21 裁定）：推导出的 effect 集合作为编译器派生元数据附着在**模块编译产物**中（与目标文件/包清单一同产出）；`.jni` 保持纯创作平面，零机器生成物污染；跨模块推导只读依赖模块的产物元数据，不读函数体，`.jni` 防火墙不破；**模块发布时执行安全性校验**——推导集 vs grant 复核 + 产物元数据与源码重新推导的一致性校验，防止产物被篡改或滞后；
-- **唯一检查点是模块能力授予边界**：模块在 `Tapestry.toml` 声明 `allow_effects = [...]`（grant）；
+- **唯一检查点是包与依赖能力授予边界（全包 `allow_effects` + 跨包双重门禁，2026-10-31 `S1.4b-4` 回填）**：
+  1. **全包自身能力上限（`[package] allow_effects`）**：所有包（含应用根包与被依赖库包）均在其 `Tapestry.toml` 的 `[package]` 表中声明 `allow_effects = [...]`（缺省为空集 `[]`），作为本包内所有函数（含传递调用依赖后）的**自身能力上限**。对任意库包单独执行 `jenny check` 时，直接按该库包自身的 `Tapestry.toml` 完成独立闭合检查；`next/01 §1.4` 的 `E0506_IMPL_EFFECT_EXCEEDS_TRAIT` 亦直接读取 Trait 定义包的 `[package] allow_effects` 上限。
+  2. **跨包调用双重门禁（Self Ceiling + Dependency Grant）**：当包 `P` 调用直接依赖包 `D`（含 `std`）的公开函数或方法 `callee` 时，设 `callee` 的推导能力标签集为 $E_{\text{cap}}(\text{callee}) = \text{Effects}(\text{callee}) \cap \{\text{IO}, \text{FileSystem}, \text{Net}, \text{Env}, \text{Process}\}$：
+     - **门禁 1（依赖边配额核对）**：必须满足 $E_{\text{cap}}(\text{callee}) \subseteq P.\text{dependencies}[D].\text{allow\_effects}$，否则在调用方报 **`E0204_EFFECT_GRANT_VIOLATION`**；
+     - **门禁 2（传递并入调用方上限核对）**：$E_{\text{cap}}(\text{callee})$ **无条件传递并入** `P` 中调用者函数的推导集，并沿调用图向上传播，最终必须满足 $\text{Effects}(f_P) \subseteq P.\text{package}.\text{allow\_effects}$（违者报 **`E0204_EFFECT_GRANT_VIOLATION`**）。
+     - **传递依赖（`A → B → C`）封装与不泄露**：包 `A` 的 `[dependencies]` 仅需声明直接依赖 `B` 的 `allow_effects`，无需列出 `B` 的内部间接依赖 `C`；但 `C` 触及的能力标签已并入 `B` 的导出函数推导集，故 `A` 对 `B` 的依赖授权及 `A` 的 `[package] allow_effects` 仍须包含该能力标签。
+     - **高阶回调跨包调用的责任归属**：当包 `A` 向无能力纯库 `B` 的高阶函数 `B.map(xs, fn(x) => io.println(x))` 传入闭包时，`IO` 源自 `A` 词法作用域内的闭包构造体，直接计入 `A` 外围函数的推导集；纯库 `B` 自身的推导集仍为 `{}`，无需在 `B` 的 `Tapestry.toml` 中声明 `IO`。
   - 推导集 − grant ≠ ∅（越界使用未授予能力）→ 报 **`E0204_EFFECT_GRANT_VIOLATION`**（合并旧 E0204/E0503），诊断列出越界标签、首次引入的函数与调用链；
   - grant − 推导集 ≠ ∅（过度授予）→ 审计警告，供 `spindle audit` 收敛最小授权；
 - **推导诊断事实**：`AllocNative` 等纯实现事实仍被推导并进入诊断输出（`--ai-json`），但不构成 grant 义务、不进任何签名。
@@ -217,6 +223,19 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
 **已删除/降级**：`Mutate`（由 `mut`/所有权系统承载，S2-PATCH-5 方案 a）、`Async`（由函数种类承载，随并发 deferred）、`Parallel`（由类型域承载，随并发 deferred）、`AllocNative`/`AllocGC`（降级为推导诊断事实）。`Sync` 随并发整体 deferred，回归时走三层诊断架构（附录 B）。
 
 **未消解 `Unsafe` 的边界处理**：推导集中残留的 `Unsafe` 与能力类标签同构——模块 grant 须显式包含 `Unsafe`，否则报 `E0204`；`mask [Unsafe]` / `uncheck` 围栏是把 `Unsafe` 从推导集中消除的仅有途径。
+
+**阶段 1 标准库（`std`）固定 5+1 能力标签映射表（2026-10-31 `S1.4b-4` 回填，`G-20`）**：
+- 宿主能力子模块：`std.io` → `{IO}`、`std.fs` → `{FileSystem}`、`std.net` → `{Net}`、`std.env` → `{Env}`、`std.process` → `{Process}`；
+- 纯计算子模块与预导入核心表面：`std.math` 及 `Vec<T>` / `String` / `str` / `[]T` 的能力标签集恒为 `{}`。
+
+**原生 C 外部接口（`import c`）的 `[ffi]` 强制显式登记与双轨校验（`E0505_UNDECLARED_FFI_IMPORT`，2026-10-31 `S1.4b-4` 回填）**：
+1. **强制显式登记（零静默空权限漏洞）**：
+   - 在有 `Tapestry.toml` 的包中，源码每条 `import c "<header>" as <alias>` 必须同时满足：① `<alias>` 在所属包 `Tapestry.toml` 的 `[ffi]` 表中已登记；② 字符串 `"<header>"` 精确包含于 `[ffi].<alias>.headers` 列表（纯计算 C 库亦须显式登记 `effects = []`，如 `libm = { headers = ["math.h"], effects = [] }`）。**凡 `<alias>` 未在 `[ffi]` 登记或 `"<header>"` 不在 `[ffi].<alias>.headers` 中的，直接报编译错误 `E0505_UNDECLARED_FFI_IMPORT`**；
+   - 在**无 `Tapestry.toml` 的单文件/脚本模式**下，源码一旦出现 `import c "<header>" as <alias>`，因缺少 `[ffi]` 权限声明表，**一律报 `E0505_UNDECLARED_FFI_IMPORT`**；
+   - 若 `Tapestry.toml` 的 `[ffi]` 表存在未知字段、非法能力名、重复别名、或未被本包任何源码 `import c` 使用的悬空 `<alias>` 条目，报 **`E0514_INVALID_PACKAGE_MANIFEST`**。
+2. **`Unsafe` 与 `[ffi].<alias>.effects` 双轨独立校验**：
+   - 调用 `<alias>.fn(...)` 同时向当前函数引入 `Unsafe` 与 `[ffi].<alias>.effects` 中声明的全部能力标签；
+   - `mask [Unsafe] { ... }` **仅消解 `Unsafe` 内存安全义务，绝不消解 `[ffi].<alias>.effects` 中的宿主能力标签**（如 `curl = { headers = ["curl/curl.h"], effects = ["Net"] }` 在 `mask [Unsafe]` 内调用后，`Net` 仍保留在函数推导集中并向上传播，受包与依赖的 `allow_effects` 约束）。
 
 **纯函数**：推导集为空的函数即观测纯函数，编译器可据此做常量折叠/缓存等优化；纯度无需用户声明。
 
