@@ -53,7 +53,7 @@
 - **唯一物理包根标记 = `Tapestry.toml`**：编译器以入口文件 `<entry>` 所在目录为起点，沿父目录向上查找最近的 `Tapestry.toml`；找到的目录即为根包目录 `root_pkg_dir`。`mod.jni` / `pkg.jni` 仅在含 `Tapestry.toml` 的包根目录内充当根模块（Facade）文件，不再单独将子目录提升为独立包。
 - **无清单单文件模式（Manifest-less Single-File Mode）**：若向上查找至工作区/文件系统根仍未找到 `Tapestry.toml`，则进入无清单单文件模式——
   - 仅装载 `<entry>` 及其同目录同茎配对的 `.jni` / `.jn` 文件，隐式包名为文件茎名，隐式能力授予集 `allow_effects = []`（纯计算模式）；
-  - 仅允许 `import std.*` 中的纯计算子模块（如 `std.option`、`std.result`、`std.vec`、`std.string`、`std.clone`、`std.math`）；任何跨文件本地模块导入（`import a.b`）因无包清单寻址报 `E0504_UNEXPORTED_MODULE`。
+  - 语言内建基础类型与契约（`Vec<T>`、`String`、`str`、`literal`、`SlotBuf<T>`、`SlotPut<T>`、`Range<T>`、`RangeInclusive<T>`、`Ordering`、`TrivialCopy`/`SharedValue`/`Send`/`Sync`、`Eq`/`Ord`/`Hash`、`AnyError`、`BoundsError`、`CastError`、`StrError`，见 §4.5 与 [next/10](../next/10_builtins_registry.md)）天然处于全局预置作用域（无需 `import`）；此外允许显式 `import std.*` 中的纯计算子模块（如 `std.math`、`std.mem`），任何跨文件本地模块导入（`import a.b`）因无包清单寻址报 `E0504_UNEXPORTED_MODULE`。
 
 ### 4.2 逻辑模块路径、物理文件映射与模块级可见性（`vis`）
 设包名为 `<pkg>`（取自 `[package].name`，缺省取包目录名）：
@@ -104,6 +104,16 @@ libm = { headers = ["math.h"], effects = [] }
   2. **私有实现平面（`.jn`）**：承载函数体与模块私有辅助定义；
   3. **编译产物派生元数据平面（`.jnsum`）**：按模块拓扑序自底向上编译 `.jn` 时产出，记录每函数的 `FlowImpl` 视图流摘要（core/03 §3.6）、`EffectSummary` 效果推导集（core/04 §5.1）及签名缓存依赖键 `sig_key`。跨模块调用直接注入被调模块的 `FlowImpl` 与 `EffectSummary`；相邻构建对比 `FlowImpl` 边集扩大时报 `W0202_FLOW_IMPL_WIDENED`。
 - **包发布与验真**：源码包发布包含 `Tapestry.toml`、全部 `.jni` / `.jn` 与预编译 `.jnsum`；消费或入库时编译器重推 `.jn` 并校验与 `.jnsum` 完全一致且满足 `FlowImpl ⊆ FlowContract` 及 `allow_effects` 上限。
+
+### 4.5 语言内建层（`builtin`）与标准库包（`std`）正交分层（2026-10-31 `S1.4c-1` / `P-14` 回填）
+Jenny 的基础能力严格分为职责正交的两层：
+
+| 维度 | 第 0 层：语言内建层（`builtin`） | 第 1 层：标准库包（`std`） |
+| :--- | :--- | :--- |
+| **真值源与落盘** | 单一真值表 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md)；通过 `node src/jenny.ts builtin-sync` 双路生成只读展示蓝图 `library/builtin/*.jni` 与编译器表 `compiler/src/sema/builtins.gen.ts` | 独立包 `library/std/`（含 `library/std/Tapestry.toml` 与各子模块 `mod.jni` + `mod.jn`） |
+| **包归属与可见性** | 对用户不属于任何包（严禁写 `import builtin.*`），编译器内部保留属主标识 `ownerPkg = "<builtin>"`；在一切 `.jn` / `.jni` 中全局预置免 `import`，顶层同名声明报 **`E0317_DUPLICATE_NAME`** | 独立标准包 `std`，使用前必须显式 `import std.<submod>` |
+| **孤儿规则与 `impl` 约束** | 用户包对名义内建类型（`Vec`、`String`、`SlotBuf` 等）编写固有 `impl`、或手写 `impl` 四大自动标记特征（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）报 **`E0513_ORPHAN_IMPL`**；对原语/切片（`i64`、`str`、`[]T`）写固有 `impl` 在解析期报 **`E0105_PARSE_ERROR`**；允许为任何内建类型实现本包自定义 `Trait` | 遵循 [`next/01 §1.4`](../next/01_traits_and_generics.md) 包级孤儿规则（`Trait` 或目标类型至少一方属于当前包，否则报 `E0513_ORPHAN_IMPL`） |
+| **效果门禁（`E0204`）** | 纯计算或由存储域专属规则管控，不经 `[dependencies]` 跨包边门禁 | 宿主能力子模块（`io`/`fs`/`net`/`env`/`process`）受 `[package] allow_effects` 与 `[dependencies].std.allow_effects` 双重门禁约束 |
 
 ## 5. 完整范例（MVP 口径）
 

@@ -412,10 +412,12 @@ pub fn make_uploader(own buf: heap ImageBuffer, retry: i64) -> heap fn() -> bool
 `iter fn` 在 `FnHeader` 上以 `iter` 前缀标记（附录 A），函数体内可使用 `yield expr`（`YieldStmt`）：
 
 ```jenny
-impl<T> Vec<T> {
+struct Seq<T> { data: Vec<T> }
+
+impl<T> Seq<T> {
     pub iter fn items(self) -> T {
-        for i in 0..self.len() {
-            yield self[i]
+        for i in 0..self.data.len() {
+            yield self.data[i]
         }
     }
 }

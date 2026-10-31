@@ -124,6 +124,7 @@ export interface EnumV {
   readonly t: string;
   readonly v: string;
   readonly p: Value[];
+  readonly anyError?: boolean;
 }
 export interface Box {
   readonly k: "box";
@@ -309,9 +310,20 @@ export class Runtime {
   readonly events: DropEvent[] = [];
   private steps = 0;
   private readonly budget: number;
+  private dynamicLiteralPool = false;
 
   constructor(budget = 1_000_000) {
     this.budget = budget;
+    this.types.set("Range", { fields: ["start", "end"], hook: null });
+    this.types.set("RangeInclusive", { fields: ["start", "end"], hook: null });
+    this.errors.set("BoundsError", { OutOfBounds: { msg: "索引或切片区间越界", rec: null } });
+    this.errors.set("CastError", { OutOfRange: { msg: "数值或动态类型转换超出目标范围", rec: null } });
+    this.errors.set("StrError", {
+      OutOfRange: { msg: "字符串切片区间越界或非 UTF-8 字符边界", rec: null },
+      InvalidUtf8: { msg: "非法 UTF-8 字节序列", rec: null },
+      InvalidSyntax: { msg: "字符串解析数值语法非法", rec: null },
+      Overflow: { msg: "字符串解析数值溢出目标类型范围", rec: null },
+    });
   }
 
   // ---- 类型登记与计步 ---------------------------------------------------------
@@ -1383,12 +1395,82 @@ export class Runtime {
     m.set(name, { self, fn });
   }
 
+  /** 标量关联常量（surface/03 §4.0 / next/10 §3） */
+  scalarConst(ty: string, name: string, site: string): Value {
+    if (isIntTy(ty)) {
+      if (name === "MIN") return this.int(intRange(ty).min, ty);
+      if (name === "MAX") return this.int(intRange(ty).max, ty);
+      if (name === "BITS") return this.int(bitsOf(ty).bits, "i64");
+    }
+    if (ty === "f32" || ty === "f64") {
+      if (name === "MIN") return ty === "f32" ? -3.4028234663852886e38 : -Number.MAX_VALUE;
+      if (name === "MAX") return ty === "f32" ? 3.4028234663852886e38 : Number.MAX_VALUE;
+      if (name === "MIN_POSITIVE") return ty === "f32" ? 1.1754943508222875e-38 : 2.2250738585072014e-308;
+      if (name === "EPSILON") return ty === "f32" ? 1.1920928955078125e-7 : Number.EPSILON;
+      if (name === "INFINITY") return Infinity;
+      if (name === "NEG_INFINITY") return -Infinity;
+      if (name === "NAN") return NaN;
+      if (name === "BITS") return this.int(ty === "f32" ? 32n : 64n, "i64");
+    }
+    if (ty === "char") {
+      if (name === "MIN") return this.char("\u0000");
+      if (name === "MAX") return this.char("\u{10FFFF}");
+      if (name === "REPLACEMENT_CHAR") return this.char("\uFFFD");
+      if (name === "BITS") return this.int(32n, "i64");
+    }
+    throw new TypeConfusion(`jrt：未定义的标量常量 ${ty}.${name} @${site}`);
+  }
+
+  private decodeUtf8Bytes(arg: Value, site: string): string | null {
+    const d = this.deref(this.val(arg, site), site);
+    const bytes: number[] = [];
+    if (d !== null && typeof d === "object" && "k" in d) {
+      if (d.k === "vec") {
+        for (const c of d.buf.cells) {
+          const v = this.val(c.value, site);
+          if (isInt(v)) bytes.push(Number(BigInt.asUintN(8, v.v)));
+        }
+      } else if (d.k === "view" && d.buf !== null) {
+        for (const c of this.viewCells(d, site)) {
+          const v = this.lread({ k: "loc", cell: c, gen: c.gen, path: [] }, site);
+          if (isInt(v)) bytes.push(Number(BigInt.asUintN(8, v.v)));
+        }
+      } else if (d.k === "rec" && d.t === "[]") {
+        const n = Object.keys(d.f).length;
+        for (let i = 0; i < n; i++) {
+          const v = d.f[String(i)];
+          if (isInt(v)) bytes.push(Number(BigInt.asUintN(8, v.v)));
+        }
+      }
+    }
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
+    } catch {
+      return null;
+    }
+  }
+
   /** 类型名.函数(...)：用户关联函数优先，其次内建（Vec.new / String.from_str 等） */
   callStatic(t: string, name: string, args: readonly Value[], site: string): Value {
     const user = this.methods.get(t)?.get(name);
     if (user !== undefined) return user.fn(...args);
     if (t === "Vec" && (name === "new" || name === "with_capacity")) return this.vec("?", site);
-    if (t === "String" && name === "from_str") return this.string(this.text(args[0], site), site);
+    if (t === "String") {
+      if (name === "new" || name === "with_capacity") return this.string("", site);
+      if (name === "from_str") return this.string(this.text(args[0], site), site);
+      if (name === "from_bytes" || name === "from_utf8") {
+        const s = this.decodeUtf8Bytes(args[0], site);
+        return s === null ? this.err(this.enumv("StrError", "InvalidUtf8", [])) : this.ok(this.string(s, site));
+      }
+    }
+    if (t === "str" && name === "from_utf8") {
+      const s = this.decodeUtf8Bytes(args[0], site);
+      return s === null ? this.err(this.enumv("StrError", "InvalidUtf8", [])) : this.ok(this.asStr(this.litStr(s), site));
+    }
+    if (t === "literal" && name === "enable_dynamic_pool") {
+      this.dynamicLiteralPool = true;
+      return undefined;
+    }
     throw new TypeConfusion(`jrt：未定义的关联函数 ${t}.${name} @${site}`);
   }
 
@@ -1424,9 +1506,41 @@ export class Runtime {
     return v;
   }
 
+  private ltVal(a0: Value, b0: Value, site: string): boolean {
+    const a = this.val(a0, site);
+    const b = this.val(b0, site);
+    if (isInt(a) && isInt(b)) return a.v < b.v;
+    if (isChar(a) && isChar(b)) return a.c < b.c;
+    if (typeof a === "boolean" && typeof b === "boolean") return (!a && b);
+    if (isText(a) && isText(b)) return this.text(a, site) < this.text(b, site);
+    if (typeof a === "number" && typeof b === "number") return a < b;
+    return false;
+  }
+
   /** 内建方法：只实现 surface/03 与 core/01 写明的部分（R0 §6、G1） */
   private builtin(recv: Value, base: Value, name: string, args: readonly Value[], site: string): Value {
     const a0 = args[0];
+    // T?.take(mut self) -> T?
+    if (name === "take" && args.length === 0 && isLoc(recv)) {
+      const cur = this.lread(recv, site);
+      if (cur === null || (typeof cur !== "object" || !("k" in cur) || (cur.k !== "vec" && cur.k !== "view"))) {
+        this.lwrite(recv, null, site);
+        return cur;
+      }
+    }
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && (base.t === "Range" || base.t === "RangeInclusive")) {
+      const s = base.f.start;
+      const e = base.f.end;
+      if (name === "is_empty") {
+        return base.t === "Range" ? !this.ltVal(s, e, site) : this.ltVal(e, s, site);
+      }
+      if (name === "contains") {
+        const x = this.val(a0, site);
+        return base.t === "Range"
+          ? !this.ltVal(x, s, site) && this.ltVal(x, e, site)
+          : !this.ltVal(x, s, site) && !this.ltVal(e, x, site);
+      }
+    }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") {
       switch (name) {
         case "push":
@@ -1455,6 +1569,24 @@ export class Runtime {
           return this.removeVec(recv, a0, site);
         case "as_slice":
           return this.asSlice(recv, site);
+        case "first": {
+          const n = this.len(recv, site);
+          return n > 0n ? this.use(this.elemLoc(base, 0n, site), site) : null;
+        }
+        case "last": {
+          const n = this.len(recv, site);
+          return n > 0n ? this.use(this.elemLoc(base, n - 1n, site), site) : null;
+        }
+        case "slice": {
+          const i = this.val(a0, site);
+          const len = this.val(args[1], site);
+          const n = this.len(recv, site);
+          if (!isInt(i) || !isInt(len) || i.v < 0n || len.v < 0n || i.v + len.v > n) {
+            return this.err(this.enumv("BoundsError", "OutOfBounds", []));
+          }
+          return this.ok(this.subSlice(this.asSlice(recv, site), i.v, i.v + len.v, site));
+        }
+        case "at":
         case "get":
         case "get_opt": {
           const i = this.val(a0, site);
@@ -1469,6 +1601,7 @@ export class Runtime {
     if (isText(base)) {
       switch (name) {
         case "len":
+        case "byte_len":
           return this.int(BigInt(this.text(base, site).length), "i64");
         case "is_empty":
           return this.text(base, site).length === 0;
@@ -1476,19 +1609,83 @@ export class Runtime {
           return this.asStr(base, site);
         case "to_string":
           return this.string(this.text(base, site), site);
+        case "get_literal":
+          return this.dynamicLiteralPool ? this.literal(this.text(base, site)) : null;
+        case "create_literal": {
+          if (!this.dynamicLiteralPool) {
+            return this.err(this.enumv("StrError", "DynamicLiteralPoolDisabled", []));
+          }
+          return this.ok(this.literal(this.text(base, site)));
+        }
         case "push_str":
           this.pushStr(isLoc(recv) ? recv : this.tmp(recv, site), a0, site);
           return undefined;
+        case "push_char": {
+          const ch = this.val(a0, site);
+          const cStr = isChar(ch) ? ch.c : "";
+          this.pushStr(isLoc(recv) ? recv : this.tmp(recv, site), this.literal(cStr), site);
+          return undefined;
+        }
         case "clear":
           this.clearStr(isLoc(recv) ? recv : this.tmp(recv, site), site);
           return undefined;
+        case "reserve":
+          return undefined;
+        case "contains":
+          return this.text(base, site).includes(this.text(a0, site));
+        case "starts_with":
+          return this.text(base, site).startsWith(this.text(a0, site));
+        case "ends_with":
+          return this.text(base, site).endsWith(this.text(a0, site));
+        case "find": {
+          const idx = this.text(base, site).indexOf(this.text(a0, site));
+          return idx < 0 ? null : this.int(BigInt(idx), "i64");
+        }
+        case "trim": {
+          const t = this.text(base, site).trim();
+          return this.asStr(this.litStr(t), site);
+        }
+        case "trim_start": {
+          const t = this.text(base, site).trimStart();
+          return this.asStr(this.litStr(t), site);
+        }
+        case "trim_end": {
+          const t = this.text(base, site).trimEnd();
+          return this.asStr(this.litStr(t), site);
+        }
+        case "to_uppercase":
+          return this.string(this.text(base, site).toUpperCase(), site);
+        case "to_lowercase":
+          return this.string(this.text(base, site).toLowerCase(), site);
+        case "repeat": {
+          const n = this.val(a0, site);
+          const count = isInt(n) && n.v > 0n ? Number(n.v) : 0;
+          return this.string(this.text(base, site).repeat(count), site);
+        }
+        case "replace":
+          return this.string(this.text(base, site).replaceAll(this.text(a0, site), this.text(args[1], site)), site);
+        case "parse_int": {
+          const raw = this.text(base, site).trim();
+          if (!/^[+-]?\d+$/.test(raw)) return this.err(this.enumv("StrError", "InvalidSyntax", []));
+          const v = BigInt(raw);
+          const { min, max } = intRange("i64");
+          if (v < min || v > max) return this.err(this.enumv("StrError", "Overflow", []));
+          return this.ok(this.int(v, "i64"));
+        }
+        case "parse_float": {
+          const raw = this.text(base, site).trim();
+          if (raw === "") return this.err(this.enumv("StrError", "InvalidSyntax", []));
+          const n = Number(raw);
+          if (Number.isNaN(n) && raw !== "NaN") return this.err(this.enumv("StrError", "InvalidSyntax", []));
+          return this.ok(n);
+        }
         case "slice":
         case "sub_string": {
           const i = this.val(a0, site);
           const n = this.val(args[1], site);
           const txt = this.text(base, site);
           if (!isInt(i) || !isInt(n) || i.v < 0n || n.v < 0n || i.v + n.v > BigInt(txt.length)) {
-            return this.err(this.enumv("StrError", "OutOfRange", []));
+            return this.err(this.enumv("StrError", "OutOfBounds", []));
           }
           if (name === "sub_string") return this.ok(this.string(txt.slice(Number(i.v), Number(i.v + n.v)), site));
           const w = this.asStr(base, site);
@@ -1499,6 +1696,211 @@ export class Runtime {
     if (base !== null && typeof base === "object" && "k" in base && base.k === "view" && base.buf !== null) {
       if (name === "len") return this.int(this.len(base, site), "i64");
       if (name === "is_empty") return this.len(base, site) === 0n;
+      if (name === "first") {
+        const cs = this.viewCells(base, site);
+        return cs.length > 0 ? this.use({ k: "loc", cell: cs[0]!, gen: cs[0]!.gen, path: [] }, site) : null;
+      }
+      if (name === "last") {
+        const cs = this.viewCells(base, site);
+        return cs.length > 0 ? this.use({ k: "loc", cell: cs[cs.length - 1]!, gen: cs[cs.length - 1]!.gen, path: [] }, site) : null;
+      }
+      if (name === "get" || name === "at" || name === "get_opt") {
+        const i = this.val(a0, site);
+        const cs = this.viewCells(base, site);
+        const inRange = isInt(i) && i.v >= 0n && i.v < BigInt(cs.length);
+        const got = inRange && isInt(i) ? this.use(this.elemLoc(base, i.v, site), site) : null;
+        if (name === "get_opt") return got;
+        return inRange ? this.ok(got) : this.err(this.enumv("BoundsError", "OutOfBounds", []));
+      }
+      if (name === "slice") {
+        const i = this.val(a0, site);
+        const len = this.val(args[1], site);
+        const cs = this.viewCells(base, site);
+        if (!isInt(i) || !isInt(len) || i.v < 0n || len.v < 0n || i.v + len.v > BigInt(cs.length)) {
+          return this.err(this.enumv("BoundsError", "OutOfBounds", []));
+        }
+        return this.ok(this.subSlice(base, i.v, i.v + len.v, site));
+      }
+    }
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
+      const n = BigInt(Object.keys(base.f).length);
+      if (name === "len") return this.int(n, "i64");
+      if (name === "is_empty") return n === 0n;
+      if (name === "first") return n > 0n ? this.copy(base.f["0"]) : null;
+      if (name === "last") return n > 0n ? this.copy(base.f[String(n - 1n)]) : null;
+      if (name === "get" || name === "at" || name === "get_opt") {
+        const i = this.val(a0, site);
+        const inRange = isInt(i) && i.v >= 0n && i.v < n;
+        const got = inRange && isInt(i) ? this.copy(base.f[String(i.v)]) : null;
+        if (name === "get_opt") return got;
+        return inRange ? this.ok(got) : this.err(this.enumv("BoundsError", "OutOfBounds", []));
+      }
+    }
+    if (typeof base === "number") {
+      switch (name) {
+        case "is_nan": return Number.isNaN(base);
+        case "is_infinite": return !Number.isFinite(base) && !Number.isNaN(base);
+        case "is_finite": return Number.isFinite(base);
+        case "abs": return Math.abs(base);
+        case "floor": return Math.floor(base);
+        case "ceil": return Math.ceil(base);
+        case "round": return Math.round(base);
+        case "trunc": return Math.trunc(base);
+        case "sqrt": return Math.sqrt(base);
+        case "min": {
+          const b = Number(this.val(a0, site));
+          return Math.min(base, b);
+        }
+        case "max": {
+          const b = Number(this.val(a0, site));
+          return Math.max(base, b);
+        }
+        case "clamp": {
+          const lo = Number(this.val(a0, site));
+          const hi = Number(this.val(args[1], site));
+          if (lo > hi) throw new Fault("CONTRACT_VIOLATION", "clamp min > max", site);
+          return Math.min(Math.max(base, lo), hi);
+        }
+      }
+    }
+    if (isInt(base)) {
+      const w = base.w ?? "i64";
+      const { bits, signed } = bitsOf(w);
+      const { min, max } = intRange(w);
+      const bVal = (): bigint => {
+        const x = this.val(a0, site);
+        return isInt(x) ? x.v : 0n;
+      };
+      switch (name) {
+        case "abs":
+          return this.int(this.fit(base.v < 0n ? -base.v : base.v, w, site), w);
+        case "min": {
+          const b = bVal();
+          return this.int(base.v < b ? base.v : b, w);
+        }
+        case "max": {
+          const b = bVal();
+          return this.int(base.v > b ? base.v : b, w);
+        }
+        case "clamp": {
+          const lo = bVal();
+          const hiv = this.val(args[1], site);
+          const hi = isInt(hiv) ? hiv.v : 0n;
+          if (lo > hi) throw new Fault("CONTRACT_VIOLATION", "clamp min > max", site);
+          return this.int(base.v < lo ? lo : base.v > hi ? hi : base.v, w);
+        }
+        case "wrapping_add":
+          return this.int(wrap(base.v + bVal(), w), w);
+        case "wrapping_sub":
+          return this.int(wrap(base.v - bVal(), w), w);
+        case "wrapping_mul":
+          return this.int(wrap(base.v * bVal(), w), w);
+        case "wrapping_neg":
+          return this.int(wrap(-base.v, w), w);
+        case "wrapping_shl": {
+          const s = bVal() & (bits - 1n);
+          return this.int(wrap(base.v << s, w), w);
+        }
+        case "wrapping_shr": {
+          const s = bVal() & (bits - 1n);
+          const u = signed ? base.v : BigInt.asUintN(Number(bits), base.v);
+          return this.int(wrap(u >> s, w), w);
+        }
+        case "saturating_add": {
+          const s = base.v + bVal();
+          return this.int(s < min ? min : s > max ? max : s, w);
+        }
+        case "saturating_sub": {
+          const s = base.v - bVal();
+          return this.int(s < min ? min : s > max ? max : s, w);
+        }
+        case "saturating_mul": {
+          const s = base.v * bVal();
+          return this.int(s < min ? min : s > max ? max : s, w);
+        }
+        case "checked_add": {
+          const s = base.v + bVal();
+          return s < min || s > max ? null : this.int(s, w);
+        }
+        case "checked_sub": {
+          const s = base.v - bVal();
+          return s < min || s > max ? null : this.int(s, w);
+        }
+        case "checked_mul": {
+          const s = base.v * bVal();
+          return s < min || s > max ? null : this.int(s, w);
+        }
+        case "checked_div": {
+          const b = bVal();
+          if (b === 0n) return null;
+          const s = base.v / b;
+          return s < min || s > max ? null : this.int(s, w);
+        }
+        case "checked_rem": {
+          const b = bVal();
+          if (b === 0n || (signed && base.v === min && b === -1n)) return null;
+          return this.int(base.v % b, w);
+        }
+        case "checked_neg": {
+          const s = -base.v;
+          return s < min || s > max ? null : this.int(s, w);
+        }
+        case "checked_shl": {
+          const n = bVal();
+          if (n < 0n || n >= bits) return null;
+          return this.int(wrap(base.v << n, w), w);
+        }
+        case "checked_shr": {
+          const n = bVal();
+          if (n < 0n || n >= bits) return null;
+          const u = signed ? base.v : BigInt.asUintN(Number(bits), base.v);
+          return this.int(wrap(u >> n, w), w);
+        }
+        case "count_ones": {
+          let u = BigInt.asUintN(Number(bits), base.v);
+          let c = 0n;
+          while (u > 0n) { u &= u - 1n; c++; }
+          return this.int(c, "i64");
+        }
+        case "count_zeros": {
+          let u = BigInt.asUintN(Number(bits), base.v);
+          let c = 0n;
+          while (u > 0n) { u &= u - 1n; c++; }
+          return this.int(bits - c, "i64");
+        }
+        case "leading_zeros": {
+          const u = BigInt.asUintN(Number(bits), base.v);
+          if (u === 0n) return this.int(bits, "i64");
+          let c = 0n;
+          for (let bit = bits - 1n; bit >= 0n; bit--) {
+            if (((u >> bit) & 1n) !== 0n) break;
+            c++;
+          }
+          return this.int(c, "i64");
+        }
+        case "trailing_zeros": {
+          const u = BigInt.asUintN(Number(bits), base.v);
+          if (u === 0n) return this.int(bits, "i64");
+          let c = 0n;
+          for (let bit = 0n; bit < bits; bit++) {
+            if (((u >> bit) & 1n) !== 0n) break;
+            c++;
+          }
+          return this.int(c, "i64");
+        }
+        case "is_power_of_two": {
+          const u = BigInt.asUintN(Number(bits), base.v);
+          return u > 0n && (u & (u - 1n)) === 0n;
+        }
+        case "next_power_of_two": {
+          const u = BigInt.asUintN(Number(bits), base.v);
+          if (u <= 1n) return this.int(1n, w);
+          let p = 1n;
+          while (p < u) p <<= 1n;
+          if (p > max) throw new Fault("INTEGER_OVERFLOW", "next_power_of_two 溢出", site);
+          return this.int(p, w);
+        }
+      }
     }
     if (name === "to_string") {
       if (isInt(base)) return this.string(base.v.toString(), site);
@@ -1521,19 +1923,34 @@ export class Runtime {
           return this.string(parts.join(": "), site);
         }
         case "into_parent": {
-          // 拆链唯一通道（§2.4 第 3 条）：消费外层错误，移出节点内 parent；无 parent 得 null
+          // 拆链唯一通道（§2.4 第 3 条）：消费外层错误，移出节点内 parent 并释放其余拥有字段；无 parent 得 null
           const outer = this.deref(this.take(recv, site), site);
           if (outer === null || typeof outer !== "object" || !("k" in outer) || outer.k !== "enum") {
             throw new TypeConfusion(`jrt：into_parent 期望错误值，得到 ${describe(outer)} @${site}`);
           }
-          return this.errorParent(outer);
+          const rec = this.errorMeta(outer)?.rec;
+          const pIdx = rec ? rec.indexOf("parent") : -1;
+          for (let i = outer.p.length - 1; i >= 0; i--) {
+            if (i !== pIdx) this.dropValue(outer.p[i], site);
+          }
+          const par = pIdx >= 0 ? (outer.p[pIdx] ?? null) : null;
+          if (par !== null && typeof par === "object" && "k" in par && par.k === "enum") {
+            return { ...par, anyError: true };
+          }
+          return par;
         }
         case "variant_name":
           return { k: "view", sb: { res: null, text: base.v }, buf: null, cells: [], lo: 0, hi: base.v.length };
         case "error_code":
           return this.int(errorCode64(base.t, base.v), "i64");
-        case "to_any_error": // E -> AnyError 零指令向上转型：同构布局，值不变（§2.1 第 2 条）
-          return base;
+        case "to_any_error": {
+          // E -> AnyError 消费接收者（own self，core/04 §2.3）并标记 AnyError 单所有权
+          const outer = this.deref(this.take(recv, site), site);
+          if (outer !== null && typeof outer === "object" && "k" in outer && outer.k === "enum") {
+            return { ...outer, anyError: true };
+          }
+          return outer;
+        }
       }
     }
     throw new TypeConfusion(`jrt：未定义的方法 ${describe(base)}.${name} @${site}`);
@@ -1592,8 +2009,12 @@ export class Runtime {
         if (v.res !== null) return "unique";
         return combine(Object.values(v.f).map((x) => this.storage(x)));
       }
-      case "enum":
-        return combine(v.p.map((x) => this.storage(x)));
+      case "enum": {
+        if (v.anyError === true || this.errorParent(v) !== null) return "unique";
+        const c = combine(v.p.map((x) => this.storage(x)));
+        if (this.errors.has(v.t) && c !== "trivial") return "unique";
+        return c;
+      }
       default:
         return "trivial";
     }
@@ -1697,6 +2118,12 @@ export class Runtime {
   cast(v0: Value, ty: string, checked: boolean, site: string): Value {
     const v = this.val(v0, site);
     if (isIntTy(ty)) {
+      if (isChar(v)) {
+        const cp = BigInt(v.c.codePointAt(0) ?? 0);
+        if (!checked) return this.int(this.asInt(cp, ty), ty);
+        const r = this.tryAsInt(cp, ty);
+        return r === null ? this.err(this.enumv("CastError", "OutOfRange", [])) : this.ok(this.int(r, ty));
+      }
       if (isInt(v)) {
         if (!checked) return this.int(this.asInt(v.v, ty), ty);
         const r = this.tryAsInt(v.v, ty);
@@ -1707,6 +2134,17 @@ export class Runtime {
         if (!Number.isFinite(v)) return this.err(this.enumv("CastError", "OutOfRange", []));
         const r = this.tryAsInt(BigInt(Math.trunc(v)), ty);
         return r === null ? this.err(this.enumv("CastError", "OutOfRange", [])) : this.ok(this.int(r, ty));
+      }
+    }
+    if (ty === "char") {
+      if (isChar(v)) return checked ? this.ok(v) : v;
+      if (isInt(v)) {
+        const cp = v.v;
+        const valid = (cp >= 0n && cp <= 0xd7ffn) || (cp >= 0xe000n && cp <= 0x10ffffn);
+        if (checked) {
+          return valid ? this.ok(this.char(String.fromCodePoint(Number(cp)))) : this.err(this.enumv("CastError", "OutOfRange", []));
+        }
+        return this.char(valid ? String.fromCodePoint(Number(cp)) : "\uFFFD");
       }
     }
     if (ty === "f32" || ty === "f64") {
@@ -1847,6 +2285,9 @@ function fnv1a32(s: string): bigint {
   return BigInt(h);
 }
 
+const BUILTIN_ERR_NAMES = new Set(["BoundsError", "CastError", "StrError"]);
+
 function errorCode64(t: string, v: string): bigint {
-  return BigInt.asIntN(64, (fnv1a32(t) << 32n) | fnv1a32(v));
+  const qName = BUILTIN_ERR_NAMES.has(t) ? `builtin.${t}` : t;
+  return BigInt.asIntN(64, (fnv1a32(qName) << 32n) | fnv1a32(v));
 }

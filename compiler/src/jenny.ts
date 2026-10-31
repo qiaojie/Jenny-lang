@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
 import { checkRegistry, syncRegistry, REGISTRY_GEN_REL } from "./diagnostics/registry_sync.ts";
 import { checkAttrRegistry, syncAttrRegistry, ATTR_GEN_REL } from "./attributes/registry_sync.ts";
+import { checkBuiltins, syncBuiltins, BUILTIN_GEN_REL, BUILTIN_JNI_DIR_REL, BUILTIN_JNI_FILES } from "./sema/builtin_sync.ts";
 import { extractSegments, isBlueprintFence as fenceIsBlueprint, type CodeSegment } from "./frontend/fence_extractor.ts";
 import { segBlueprints } from "./frontend/module_scope.ts";
 import { lex } from "./frontend/lexer.ts";
@@ -33,6 +34,8 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
                                     规范正文的码与全名和注册表一致；问题即非零退出
   node src/jenny.ts attr-sync       解析属性登记表（next/09），重新生成 attributes/registry.gen.ts（幂等）
   node src/jenny.ts attr-check      登记表自洽 + 生成物一致 + 规范代码块中的 @名字 均已登记
+  node src/jenny.ts builtin-sync    解析内建登记表（next/10），双路生成 library/builtin/*.jni 与 sema/builtins.gen.ts
+  node src/jenny.ts builtin-check   内建登记表自洽 + 双路生成物一致 + 展示蓝图零语法错误
   node src/jenny.ts parse <file>    解析单个 .jn / .jni（jenny_decl/jenny_test 双区），
                                     打印 AST 摘要与诊断；--ai-json 输出机器可读 JSON；
                                     默认启用 deferred 门禁（E0109），--allow-vnext 旁路
@@ -460,6 +463,25 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       console.error(`attr-check：发现 ${problems.length} 处问题：`);
+      for (const p of problems) console.error(`✗ ${p}`);
+      return 1;
+    }
+    case "builtin-sync": {
+      const reg = syncBuiltins(root);
+      console.log(
+        `builtin-sync：已生成 ${BUILTIN_GEN_REL} 与 ${BUILTIN_JNI_DIR_REL}/{${BUILTIN_JNI_FILES.join(",")}}（${reg.types.filter((t) => t.stage === 1).length} 类 / ${reg.errors.filter((e) => e.stage === 1).length} 错误 / ${reg.consts.length} 常量 / ${reg.methods.length} 方法）`,
+      );
+      return 0;
+    }
+    case "builtin-check": {
+      const { problems, typeCount, errorCount, constCount, methodCount } = checkBuiltins(root);
+      if (problems.length === 0) {
+        console.log(
+          `builtin-check：登记表 ${typeCount} 类 / ${errorCount} 错误 / ${constCount} 常量 / ${methodCount} 方法，双路生成物与展示蓝图解析全部一致。`,
+        );
+        return 0;
+      }
+      console.error(`builtin-check：发现 ${problems.length} 处问题：`);
       for (const p of problems) console.error(`✗ ${p}`);
       return 1;
     }

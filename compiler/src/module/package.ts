@@ -831,7 +831,20 @@ export function checkOrphanImpls(pkg: LoadedPackage): PkgDiag[] {
   const diags: PkgDiag[] = [];
   for (const m of pkg.modules) {
     for (const it of m.file.items) {
-      if (it.kind !== "ImplDecl" || it.forType === null) continue;
+      if (it.kind !== "ImplDecl") continue;
+      if (it.forType === null) {
+        const targetName = it.target.path[it.target.path.length - 1] ?? "";
+        const typeMod = targetName !== "" ? declOwner(pkg, "type", targetName) : null;
+        if (typeMod !== null && packageOf(typeMod) !== packageOf(m)) {
+          diags.push({
+            code: E0513,
+            message: `impl ${it.target.path.join(".")}：孤儿固有 impl——类型属包 ${pkgDisplayName(pkg, packageOf(typeMod))}，不得在包 ${pkgDisplayName(pkg, packageOf(m))} 内编写固有 impl`,
+            fixRecipe: FIX_E0513,
+            span: it.span,
+          });
+        }
+        continue;
+      }
       const traitName = it.target.path.join(".");
       const typeName = typeBaseName(it.forType);
       const traitMod = declOwner(pkg, "trait", traitName.split(".").pop() ?? traitName);

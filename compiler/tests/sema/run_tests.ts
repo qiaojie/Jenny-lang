@@ -1133,3 +1133,6 @@ await import("./freeze_tests.ts");
 
 // C3.5 两层摘要产物化与 M2 剩余码自检（W0202 差分 / 契约注明 / E0212 / E0216 / E0219–E0221 / E0225 / E0226）
 await import("./flow_summary_tests.ts");
+
+// S1.4c-1 内建类型、常量、方法与第四单一真值源自检（P-14 v5）
+await import("../builtins/run_tests.ts");

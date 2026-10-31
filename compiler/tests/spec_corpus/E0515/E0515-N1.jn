@@ -1,0 +1,9 @@
+// case: E0515-N1
+// spec: next/01 §1.2, next/10 §1（Range<T> 要求 T: Ord，f64 不实现 Ord 故报 E0515）
+// expect: E0515
+// mode: run
+// milestone: M4
+
+fn bad_float_range() {
+  val r: Range<f64> = 0.0..1.0
+}

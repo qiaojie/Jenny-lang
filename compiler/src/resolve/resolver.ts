@@ -14,6 +14,7 @@
 import type { SourceSpan } from "../frontend/span.ts";
 import type { Block, Expr, FnDecl, ModuleFile, Pattern, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../frontend/surface_ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
+import { BUILTIN_ERRORS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
 
 export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";
 
@@ -47,6 +48,7 @@ const PRELUDE_TYPES = [
   "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
   "f16", "f32", "f64", "bool", "char", "str", "String", "literal",
   "Vec", "SlotBuf", "SlotPut", "BumpArena", "AnyError",
+  ...PRELUDE_BUILTIN_NAMES,
 ];
 const PRELUDE_MODULES = ["std"];
 
@@ -67,6 +69,11 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   const opaque = new Set<object>();
   const diagnostics: ResolveDiagnostic[] = [];
   const variants = new Map<string, Set<string>>(); // 枚举 / 错误类型 → 变体名
+  for (const err of BUILTIN_ERRORS) {
+    variants.set(err.name, new Set(err.variants));
+  }
+  variants.set("Ordering", new Set(["Less", "Equal", "Greater"]));
+  variants.set("SlotPut", new Set(["Placed", "Full"]));
 
   const diag = (code: string, message: string, fixRecipe: string, span: SourceSpan): void => {
     diagnostics.push({ code, message, fixRecipe, span });
@@ -77,7 +84,16 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   for (const t of PRELUDE_TYPES) prelude.names.set(t, "type");
   for (const m of PRELUDE_MODULES) prelude.names.set(m, "module");
   const moduleScope: Scope = { names: new Map() };
-  const declareModuleLevel = (name: string, kind: NameKind, span: SourceSpan): void => {
+  const declareModuleLevel = (name: string, kind: NameKind, span: SourceSpan, isCurrentFile = false): void => {
+    if (isCurrentFile && kind === "type" && PRELUDE_BUILTIN_NAMES.has(name) && !span.file.replace(/\\/g, "/").includes("library/builtin/")) {
+      diag(
+        E0317,
+        `顶层声明 \`${name}\` 与全局内建类型/契约/错误重名（builtin 层符号全局预置，禁止重定义）`,
+        `将该声明改名，避免与内建符号 \`${name}\` 冲突`,
+        span,
+      );
+      return;
+    }
     const prev = moduleScope.names.get(name);
     if (prev !== undefined && prev !== kind) {
       diag(E0317, `\`${name}\` 在同一作用域内既是${KIND_TEXT[prev]}又是${KIND_TEXT[kind]}`, "改名，使模块、类型与值声明互不同名", span);
@@ -85,9 +101,10 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     }
     moduleScope.names.set(name, kind);
   };
-  for (const f of [...blueprints, file]) {
-    for (const d of f.items) collectTop(d, declareModuleLevel, variants);
+  for (const f of blueprints) {
+    for (const d of f.items) collectTop(d, (n, k, s) => declareModuleLevel(n, k, s, false), variants);
   }
+  for (const d of file.items) collectTop(d, (n, k, s) => declareModuleLevel(n, k, s, true), variants);
 
   const lookup = (stack: readonly Scope[], name: string): NameKind | undefined => {
     for (let i = stack.length - 1; i >= 0; i--) {

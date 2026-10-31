@@ -62,7 +62,8 @@
 5. **静态消除**：证明器（core/04 §5.3 的区间代数）能证明不溢出、除数非零时省去检查；消除率为目标值（待实测）；
 6. **浮点**：IEEE 754，不产生故障（除零得 ±∞ 或 NaN）；
 7. **`.as<T>()` 永不产生故障**：整数 → 整数（窄化或跨符号）取低位截断，按二进制补码重新解释；浮点 → 整数向零取整后饱和到目标类型范围，NaN 得 0；整数 → 浮点、`f64` → `f32` 按 IEEE 754 就近取偶，超出范围得 ±∞；
-8. **`.try_as<T>()`**：结果不在目标类型范围内（含浮点的 NaN、±∞）时返回错误，不截断、不饱和。
+8. **`.try_as<T>() -> T ! CastError`**：结果不在目标类型范围内（含浮点的 NaN、±∞）时返回 `CastError.OutOfRange`（64 位复合码高 32 位键 `"builtin.CastError"`），不截断、不饱和；
+9. **标量关联常量与方法真值源（2026-10-31 `S1.4c-1` / `P-14`）**：标量关联常量（10 个整数的 `MIN`/`MAX`/`BITS`，`f32`/`f64` 的 `MIN`/`MAX`/`MIN_POSITIVE`/`EPSILON`/`INFINITY`/`NEG_INFINITY`/`NAN`/`BITS`，`char` 的 `MIN`/`MAX`/`REPLACEMENT_CHAR`/`BITS`）与标量方法（含 `f32`/`f64` 的 `is_nan`/`is_infinite`/`is_finite` 等）以 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md) 表 3、表 4 及 `library/builtin/scalars.jni` 为唯一真值源。
 
 ## 2. 序列类型三级（`[N]T` / `[]T` / `Vec<T>`）
 
@@ -171,7 +172,7 @@ pub enum NetEvent {
 ## 6. 可空 `T?` 三层架构与空位表
 
 1. 语法层：`T?`、`null`、`x ?? default`、`if x is some(v)`；
-2. 白盒层：`T?` 确定性解糖为 `std.core.option.Option<T>`；
+2. 语言内建层（`builtin`）：`T?` 为语言内建可空类型构造器（登记于 [`next/10`](../next/10_builtins_registry.md) 表 1，所有权按 `Structural(T)` 递归判定；禁止书写 `Option<T>`，违者报 `E0107`）；
 3. 后端空位优化（S1-PATCH-8 空位表）：
 
 | `T` | `T?` 表示 | 大小 |
@@ -186,19 +187,21 @@ pub enum NetEvent {
 
 ## 7. 元组
 
-匿名积类型 `(T1, T2, ...)`（至少两项；**单元素圆括号 `(T)` 是分组，不是一元组**——与表达式 `(e)` 一致，2026-10-24 命名统一 N2.5 明确），栈内联，`.0`/`.1` 访问，`val (a, b) = pair` 解构，多返回值载体；解糖至 `std.core.tuple` 白盒底座（`Pair`/`Triple`/变参 `Tuple<...Ts>`），具备 `Eq`/`Ord`/`Hash` 契约。
+匿名积类型 `(T1, T2, ...)`（至少两项；**单元素圆括号 `(T)` 是分组，不是一元组**——与表达式 `(e)` 一致，2026-10-24 命名统一 N2.5 明确），栈内联，`.0`/`.1` 访问，`val (a, b) = pair` 解构，多返回值载体；属第 0 层语言内建类型构造器（`builtin`，登记于 [`next/10`](../next/10_builtins_registry.md) 表 1，所有权按 `Structural(T1, T2, ...)` 递归归纳），具备 `Eq`/`Ord`/`Hash` 契约。
 
-## 8. 白盒底座映射（MVP 子集）
+## 8. 语言内建底座映射（`builtin`，单一真值源：`next/10`）
 
-| 语法糖 | 白盒模块 | 说明 |
+> 2026-10-31 `S1.4c-1`（`P-14`）：废止历史 `std.core.*` 路径表述，语言内建类型、构造器、标记契约与内建错误统一归属第 0 层 `builtin`（内部属主 `ownerPkg = "<builtin>"`，全局预置免 `import`，展示蓝图位于 `library/builtin/*.jni`，单一真值源为 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md)）。
+
+| 语法 / 内建类型 | 内建类别（`next/10`） | 所有权与约束说明 |
 | :--- | :--- | :--- |
-| `T?` `null` `??` | `std.core.option` | `Option<T>`，空位优化 |
-| `T ! E` `?` | `std.core.result` | `Result<T, E>`，双寄存器 ABI |
-| `(A, B)` | `std.core.tuple` | 积类型 |
-| `a..b` `a..=b` | `std.core.range` | 区间 |
-| `==` `<` | `std.core.cmp` | `Eq`/`Ord`/`Hash` |
-
-`std.core.any.Any` 与 `std.core.error` 的细节分别 deferred / 见 04 卷。
+| `T?` / `null` / `??` | `type_ctor`（`scalars.jni`） | `Structural(T)`，空位优化；提供 `.take(mut self) -> T?` |
+| `T ! E` / `?` / `catch` | `type_ctor`（`marker.jni`） | `Structural(T, E)`，双寄存器 ABI（core/04 §1–§4） |
+| `(A, B, ...)` | `type_ctor`（`scalars.jni`） | `Structural(A, B, ...)` 栈内联积类型 |
+| `a..b`（`Range<T>`）/ `a..=b`（`RangeInclusive<T>`） | `builtin_struct`（`scalars.jni`） | 布局 `{ start: T, end: T }`，所有权分类为 **`Structural(T)`**（按 `T` 递归推导 `TrivialCopy`/`SharedValue`/`UniqueMove`/`NeedsDrop`）；构造与方法（`is_empty`/`contains`）要求端点满足 **`T: Ord`**，不满足报 **`E0515_TRAIT_BOUND_UNSATISFIED`** |
+| `TrivialCopy` / `SharedValue` / `Send` / `Sync` | `marker_trait`（`marker.jni`） | 编译器自动结构归纳，禁止用户手写 `impl`（违者报 `E0513_ORPHAN_IMPL`） |
+| `Eq` / `Ord` / `Hash` / `Ordering` | `builtin_trait` / `builtin_enum`（`marker.jni`） | 基础相等、全序与哈希契约（next/01 §1.2） |
+| `AnyError` / `BoundsError` / `CastError` / `StrError` | `error_root` / `builtin_error` | `AnyError` 为 `UniqueMove ∧ NeedsDrop`；内建具名错误为 `TrivialCopy`，64 位错误码高 32 位键为 `"builtin.<ErrorName>"`（core/04 §1.1） |
 
 ---
 

@@ -13,6 +13,7 @@
 // ============================================================================
 
 import { lastTypeArgs } from "../frontend/surface_ast.ts";
+import { BUILTIN_ERRORS } from "../sema/builtins.ts";
 import type {
   Block,
   EnumDecl,
@@ -435,6 +436,14 @@ export function desugarExpr(e: Expr): CoreExpr {
       if (e.op === "||") {
         return { kind: "branch", cond: left, arms: [[], [exprStmt(right)]], fallthrough: false, span: e.span };
       }
+      if (e.op === ".." || e.op === "..=") {
+        return {
+          kind: "struct",
+          typeName: e.op === ".." ? "Range" : "RangeInclusive",
+          fields: [left, right],
+          span: e.span,
+        };
+      }
       return seq(e.span, [left, right]);
     }
     case "IsTestExpr":
@@ -695,7 +704,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
     case "ForStmt": {
       const iterExpr = desugarExpr(s.iter);
       const binds: CoreStmt[] = [];
-      const isRange = s.iter.kind === "BinaryExpr" && s.iter.op === "..";
+      const isRange = s.iter.kind === "BinaryExpr" && (s.iter.op === ".." || s.iter.op === "..=");
       if (isRange) {
         // 区间迭代：下标为 i64 按值绑定（非借用）
         binds.push({
@@ -885,6 +894,45 @@ export function desugarModule(
   const sigs = new Map<string, FnSig>();
   const userDrop = new Set<string>();
   const fns: CoreFn[] = [];
+  const tParam: CoreType = { kind: "name", name: "T", args: [] };
+  structs.set("Range", {
+    name: "Range",
+    typeParams: ["T"],
+    fields: [{ name: "start", ty: tParam }, { name: "end", ty: tParam }],
+  });
+  structs.set("RangeInclusive", {
+    name: "RangeInclusive",
+    typeParams: ["T"],
+    fields: [{ name: "start", ty: tParam }, { name: "end", ty: tParam }],
+  });
+  enums.set("Ordering", {
+    name: "Ordering",
+    typeParams: [],
+    variants: [
+      { name: "Less", payload: [], fieldNames: null },
+      { name: "Equal", payload: [], fieldNames: null },
+      { name: "Greater", payload: [], fieldNames: null },
+    ],
+  });
+  enumNames.add("Ordering");
+  enums.set("SlotPut", {
+    name: "SlotPut",
+    typeParams: ["T"],
+    variants: [
+      { name: "Placed", payload: [{ kind: "name", name: "i64", args: [] }], fieldNames: null },
+      { name: "Full", payload: [tParam], fieldNames: null },
+    ],
+  });
+  enumNames.add("SlotPut");
+  for (const err of BUILTIN_ERRORS) {
+    enums.set(err.name, {
+      name: err.name,
+      typeParams: [],
+      variants: err.variants.map((v) => ({ name: v, payload: [], fieldNames: null })),
+      isError: true,
+    });
+    enumNames.add(err.name);
+  }
   // 第 1 遍：类型与签名（先扫外部/蓝图声明，再扫当前文件，使当前文件同名定义优先）
   for (const mod of [...externalDecls, file]) {
     const modPath = mod.module !== null ? mod.module.path.join(".") : null;
@@ -903,6 +951,7 @@ export function desugarModule(
             name: item.name,
             typeParams: item.kind === "EnumDecl" ? item.typeParams.map((tp) => tp.name) : [],
             variants: variantInfos(item),
+            isError: item.kind === "ErrorDecl",
           });
           enumNames.add(item.name);
           break;

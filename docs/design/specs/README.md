@@ -57,6 +57,7 @@
 | [next/07 栈动态分配](./next/07_stack_dynamic_alloc.md) | `new stack [n]T { fill: v }`、可扩容帧栈 | 候选（2026-10-25 由草案升级） |
 | [next/08 诊断码注册表](./next/08_diagnostics_registry.md) | 全语言诊断码与 panic 名（`diag-sync` / `diag-check`） | **现行**（单一真值源） |
 | [next/09 属性登记表](./next/09_attributes_registry.md) | 全语言属性名、附着位置、参数（`attr-sync` / `attr-check`） | **现行**（单一真值源） |
+| [next/10 内建类型与方法登记表](./next/10_builtins_registry.md) | 全语言内建类型、内建错误、标量关联常量与内建方法（`builtin-sync` / `builtin-check`） | **现行**（单一真值源） |
 
 卷间依赖：next/00 是各卷的语法载体；next/01 是 next/02（`Send` / `SyncContext`）与 next/03（`GcTrace`）的概念上游；next/03 的推演是 next/02 帧根与取消语义的前置。
 

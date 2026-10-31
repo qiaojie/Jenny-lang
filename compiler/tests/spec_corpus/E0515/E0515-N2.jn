@@ -1,0 +1,11 @@
+// case: E0515-N2
+// spec: next/01 §1.2, next/10 §1（未实现 Ord 的名义结构体构造 Range<T> 报 E0515）
+// expect: E0515
+// mode: run
+// milestone: M4
+
+struct Unord { x: i64 }
+
+fn bad_struct_range(a: Unord, b: Unord) {
+  val r: Range<Unord> = Range { start: a, end: b }
+}

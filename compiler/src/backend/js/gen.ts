@@ -147,6 +147,7 @@ export class JsGen {
   // ---- 入口 ------------------------------------------------------------------
 
   generate(inputs: readonly GenInput[]): GenResult {
+    this.initBuiltins();
     for (const inp of inputs) this.collect(inp);
     this.emit(`"use strict";`, 0);
     this.emit(`return function install(rt, J) {`, 0);
@@ -171,6 +172,34 @@ export class JsGen {
     this.emit(`return { fns: { ${fnTable} }, tests: [${tests.join(", ")}] };`, 1);
     this.emit(`};`, 0);
     return { code: this.lines.join("\n"), unsupported: this.unsupported };
+  }
+
+  private initBuiltins(): void {
+    const fakeSpan: SourceSpan = { file: "", startLine: 0, startCol: 0, endLine: 0, endCol: 0 };
+    const mkRange = (name: string): StructDecl => ({
+      kind: "StructDecl",
+      attrs: [],
+      vis: "pub",
+      name,
+      typeParams: [],
+      members: [
+        { kind: "FieldDecl", vis: "pub", name: "start", type: { kind: "TypeName", path: ["T"], segArgs: [[]], span: fakeSpan }, default: null, span: fakeSpan },
+        { kind: "FieldDecl", vis: "pub", name: "end", type: { kind: "TypeName", path: ["T"], segArgs: [[]], span: fakeSpan }, default: null, span: fakeSpan },
+      ],
+      span: fakeSpan,
+    });
+    this.structs.set("Range", mkRange("Range"));
+    this.structs.set("RangeInclusive", mkRange("RangeInclusive"));
+    for (const v of ["Less", "Equal", "Greater"]) {
+      this.variants.set(`Ordering.${v}`, { owner: "Ordering", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
+    }
+    this.variants.set("SlotPut.Placed", { owner: "SlotPut", name: "Placed", tuple: 0, tupleTypes: null, record: ["index"], recordTypes: null });
+    this.variants.set("SlotPut.Full", { owner: "SlotPut", name: "Full", tuple: 0, tupleTypes: null, record: ["index", "evicted"], recordTypes: null });
+    this.variants.set("BoundsError.OutOfBounds", { owner: "BoundsError", name: "OutOfBounds", tuple: 0, tupleTypes: null, record: null, recordTypes: null });
+    this.variants.set("CastError.OutOfRange", { owner: "CastError", name: "OutOfRange", tuple: 0, tupleTypes: null, record: null, recordTypes: null });
+    for (const v of ["OutOfRange", "InvalidUtf8", "InvalidUtf8Boundary", "OutOfBounds", "DynamicLiteralPoolDisabled", "InvalidSyntax", "Overflow"]) {
+      this.variants.set(`StrError.${v}`, { owner: "StrError", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
+    }
   }
 
   private collect(inp: GenInput): void {
@@ -1334,15 +1363,26 @@ export class JsGen {
       this.close();
       return { code: out, isPlace: false };
     }
-    if (e.op === ".." || e.op === "..=") throw new Unsupported("区间值（只支持 for 中的区间）", e.span);
+    if (e.op === ".." || e.op === "..=") {
+      const start = this.held(this.gv(e.left), e.left.span);
+      const end = this.held(this.gv(e.right), e.right.span);
+      const rname = e.op === "..=" ? "RangeInclusive" : "Range";
+      return { code: this.tmp(`rt.rec(${JSON.stringify(rname)}, { start: ${start}, end: ${end} }, ${st})`), isPlace: false };
+    }
     const l = this.gp(e.left).code;
     const r = this.gp(e.right).code;
     return { code: this.tmp(`rt.binop(${JSON.stringify(e.op)}, ${l}, ${r}, ${st})`), isPlace: false };
   }
 
-  /** E.V（单元变体）与类型名作首段的路径 */
+  /** E.V（单元变体）、标量关联常量与类型名作首段的路径 */
   private staticPath(e: Extract<Expr, { kind: "FieldExpr" }>): { code: string; isPlace: boolean } | null {
     if (e.target.kind !== "IdentExpr" || this.lookup(e.target.name) !== null) return null;
+    if (SCALARS.has(e.target.name)) {
+      return {
+        code: this.tmp(`rt.scalarConst(${JSON.stringify(e.target.name)}, ${JSON.stringify(e.name)}, ${this.site(e.span)})`),
+        isPlace: false,
+      };
+    }
     const v = this.variants.get(`${e.target.name}.${e.name}`);
     if (v !== undefined) return { code: this.tmp(`rt.enumv(${JSON.stringify(v.owner)}, ${JSON.stringify(v.name)}, [])`), isPlace: false };
     return null;
@@ -1359,7 +1399,17 @@ export class JsGen {
         const ps = e.args.map((a, i) => this.argOwned(a, v.tupleTypes?.[i] ?? null));
         return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${ps.join(", ")}])`);
       }
-      if (this.structs.has(owner) || this.enums.has(owner) || owner === "Vec" || owner === "String" || this.methods.has(owner)) {
+      if (
+        this.structs.has(owner) ||
+        this.enums.has(owner) ||
+        SCALARS.has(owner) ||
+        owner === "Vec" ||
+        owner === "SlotBuf" ||
+        owner === "String" ||
+        owner === "str" ||
+        owner === "literal" ||
+        this.methods.has(owner)
+      ) {
         const args = e.args.map((a) => this.arg(a));
         return this.tmp(`rt.callStatic(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
       }

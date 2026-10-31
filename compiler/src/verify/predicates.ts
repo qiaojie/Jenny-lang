@@ -83,10 +83,12 @@ export function withTypeParams(ix: PredIndex, params: readonly TypeParam[]): Pre
 
 const SCALARS = new Set([
   "i8", "u8", "bool", "i16", "u16", "i32", "u32", "f32", "char",
-  "i64", "u64", "f64", "isize", "usize",
+  "i64", "u64", "f64", "isize", "usize", "Ordering",
 ]);
 /** next/02 §5.1 第 8 行：白盒容器，Send / Sync 按类型实参，缓冲指针不参与 */
-const WHITE_BOX = new Set(["Vec", "SlotBuf", "SlotPut", "VecDeque", "HashMap", "LruCache"]);
+const WHITE_BOX = new Set(["Vec", "SlotBuf", "VecDeque", "HashMap", "LruCache"]);
+/** 结构化复合内建类型（Structural(T)）：所有权与 NeedsDrop 按类型实参递归归纳 */
+const STRUCTURAL_BUILTIN = new Set(["Option", "Result", "SlotPut", "Range", "RangeInclusive"]);
 /** next/04 §6.2：arena 可存的冻结容器只有 Vec */
 const FROZEN_STORABLE = new Set(["Vec"]);
 /** 第 16‴ 行：锁守卫族（运行期守卫值；TreeOnly 基例只含 borrow / 冷 Fiber） */
@@ -103,6 +105,7 @@ const CHANNEL_ENDS = new Set(["Sender", "Receiver", "CompletionSender", "Complet
 const SEND_SYNC_BUILTINS = new Set(["SyncContext", "WorkPool", "Atomic", "WaitGroup"]);
 /** 内建错误枚举：与具名 error 同规则（Send 恒真，载荷平凡） */
 const BUILTIN_ERRORS = new Set([
+  "BoundsError", "CastError", "StrError",
   "HandleError", "ArenaError", "ChannelError", "SyncError", "TaskError",
 ]);
 /** 域槽描述符：槽内值不属槽本身成员，按类型实参归纳（E0713 由载荷检查另行承担） */
@@ -288,7 +291,7 @@ const isView: P = (ctx, t) => {
       // 与通道端点 / 域槽均为拥有句柄（载荷经缓冲流动，非端点成员）
       if (n === "BumpArena" || n === "FiberScope" || MUTEX_TYPES.has(n) || SEND_SYNC_BUILTINS.has(n)
         || LOCK_GUARDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n)) return NO;
-      if (WHITE_BOX.has(n) || n === "Option" || n === "Result") {
+      if (WHITE_BOX.has(n) || STRUCTURAL_BUILTIN.has(n)) {
         return orAny(lastArgs(t).map((a) => isView(ctx, a)));
       }
       return foldNamed(ctx, t, isView, orAny);
@@ -318,7 +321,7 @@ const treeOnly: P = (ctx, t) => {
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
       if (n === "BumpArena" || LOCK_GUARDS.has(n)) return NO; // BumpArena 是域属主而非守卫；锁守卫未列入基例
       if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
-        || SEND_SYNC_BUILTINS.has(n) || n === "Option" || n === "Result" || n === "FiberScope") {
+        || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope") {
         return orAny(lastArgs(t).map((a) => treeOnly(ctx, a)));
       }
       return foldNamed(ctx, t, treeOnly, orAny);
@@ -352,7 +355,7 @@ const domainBound: P = (ctx, t) => {
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
       if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
-        || SEND_SYNC_BUILTINS.has(n) || n === "Option" || n === "Result" || n === "FiberScope" || LOCK_GUARDS.has(n)) {
+        || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope" || LOCK_GUARDS.has(n)) {
         return orAny(lastArgs(t).map((a) => domainBound(ctx, a)));
       }
       return foldNamed(ctx, t, domainBound, orAny);
@@ -384,7 +387,7 @@ const mayContainStrongGc: P = (ctx, t) => {
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n) || n === "BumpArena" || LOCAL_CHANNEL_ENDS.has(n) || LOCK_GUARDS.has(n)) return NO;
       if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
-        || SEND_SYNC_BUILTINS.has(n) || n === "Option" || n === "Result" || n === "FiberScope") {
+        || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope") {
         return orAny(lastArgs(t).map((a) => mayContainStrongGc(ctx, a)));
       }
       return foldNamed(ctx, t, mayContainStrongGc, orAny);
@@ -419,7 +422,7 @@ const needsDrop: P = (ctx, t) => {
       if (BUILTIN_ERRORS.has(n)) return NO; // 平凡载荷错误枚举
       if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return YES; // 拥有缓冲 / 端点 / 锁状态
-      if (n === "Option" || n === "Result") return orAny(lastArgs(t).map((a) => needsDrop(ctx, a)));
+      if (STRUCTURAL_BUILTIN.has(n)) return orAny(lastArgs(t).map((a) => needsDrop(ctx, a)));
       if (ctx.ix.hasUserDrop(n)) return YES; // 自定义 drop 优先于字段归纳
       return foldNamed(ctx, t, needsDrop, orAny);
     }
@@ -452,7 +455,7 @@ const arenaStorable: P = (ctx, t) => {
       if (FROZEN_STORABLE.has(n)) return andAll(lastArgs(t).map((a) => arenaStorable(ctx, a)));
       if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return NO;
-      if (n === "Option" || n === "Result") return andAll(lastArgs(t).map((a) => arenaStorable(ctx, a)));
+      if (STRUCTURAL_BUILTIN.has(n)) return andAll(lastArgs(t).map((a) => arenaStorable(ctx, a)));
       if (ctx.ix.hasUserDrop(n)) return NO; // 自定义 drop → NeedsDrop → 不可存
       return foldNamed(ctx, t, arenaStorable, andAll);
     }
@@ -490,7 +493,7 @@ const send: P = (ctx, t) => {
       if (SEND_SYNC_BUILTINS.has(n)) return YES; // 第 15 / 16 行
       if (MUTEX_TYPES.has(n)) return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 16′ 行
       if (n === "OsRwLock") return andAll(lastArgs(t).flatMap((a) => [send(ctx, a), sync(ctx, a)])); // 第 16″ 行
-      if (WHITE_BOX.has(n) || SLOT_TYPES.has(n) || n === "Option" || n === "Result") {
+      if (WHITE_BOX.has(n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
         return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 8 行白盒按实参
       }
       const en = ctx.ix.enum(n);
@@ -531,13 +534,70 @@ const sync: P = (ctx, t) => {
       if (SEND_SYNC_BUILTINS.has(n)) return YES;
       if (MUTEX_TYPES.has(n)) return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 16′ 行「⇔ Send(T)」
       if (n === "OsRwLock") return andAll(lastArgs(t).flatMap((a) => [send(ctx, a), sync(ctx, a)]));
-      if (WHITE_BOX.has(n) || SLOT_TYPES.has(n) || n === "Option" || n === "Result") {
+      if (WHITE_BOX.has(n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
         return andAll(lastArgs(t).map((a) => sync(ctx, a)));
       }
       return foldNamed(ctx, t, sync, andAll);
     }
   }
 };
+
+type StorageKind = "trivial" | "view" | "shared" | "unique" | "deferred";
+
+function combineStorage(xs: readonly StorageKind[]): StorageKind {
+  if (xs.some((x) => x === "deferred")) return "deferred";
+  if (xs.some((x) => x === "unique")) return "unique";
+  if (xs.some((x) => x === "view")) return "view";
+  if (xs.some((x) => x === "shared")) return "shared";
+  return "trivial";
+}
+
+function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
+  switch (t.kind) {
+    case "TypeSlice": case "TypeFn": case "TypeDyn": return "view";
+    case "TypeBrand": return "trivial";
+    case "TypeNullable": return classifyStorage(ctx, t.inner);
+    case "TypeArray": return classifyStorage(ctx, t.elem);
+    case "TypeTuple": return combineStorage(t.items.map((i) => classifyStorage(ctx, i)));
+    case "TypeResult": return combineStorage(resultParts(t).map((p) => classifyStorage(ctx, p)));
+    case "TypeRef": {
+      switch (t.ctor) {
+        case "heap": case "borrow": return "unique";
+        case "shared": return "shared";
+        case "gc": return t.params.includes("weak") ? "trivial" : "shared";
+        case "arena": case "handle": case "raw": return "trivial";
+      }
+    }
+    case "TypeName": {
+      const b = isParam(ctx.ix, t);
+      if (b !== null) {
+        if (b.has("TrivialCopy")) return "trivial";
+        if (b.has("SharedValue")) return "shared";
+        return "unique";
+      }
+      const n = lastSeg(t);
+      if (n === "str") return "view";
+      if (SCALARS.has(n) || n === "literal" || n === "void" || n === "never" || BUILTIN_ERRORS.has(n)) return "trivial";
+      if (n === "String") return "shared";
+      if (n === "AnyError" || n === "Fiber" || n === "FiberScope" || n === "BumpArena"
+        || WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
+        || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return "unique";
+      if (STRUCTURAL_BUILTIN.has(n) || FROZEN_STORABLE.has(n)) {
+        return combineStorage(lastArgs(t).map((a) => classifyStorage(ctx, a)));
+      }
+      if (ctx.ix.hasUserDrop(n)) return "unique";
+      const en = ctx.ix.enum(n);
+      const parts = namedParts(ctx.ix, t, ctx.seen);
+      if (parts === null || parts === CYCLIC) return "deferred";
+      const ans = combineStorage(parts.map((p) => classifyStorage(ctx, p)));
+      ctx.seen.delete(n);
+      if (en !== undefined && en.kind === "ErrorDecl" && ans !== "trivial" && ans !== "deferred") {
+        return "unique";
+      }
+      return ans;
+    }
+  }
+}
 
 // ---------------- 出口 ----------------
 
@@ -558,3 +618,21 @@ export function mayContainStrongGcType(ix: PredIndex, t: TypeExpr): PredAnswer {
 export function needsDropType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "needsDrop", t); }
 export function sendType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "send", t); }
 export function syncType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "sync", t); }
+
+export function trivialCopyType(ix: PredIndex, t: TypeExpr): PredAnswer {
+  const s = classifyStorage({ ix, seen: new Set() }, t);
+  if (s === "deferred") return DEF;
+  return s === "trivial" ? YES : NO;
+}
+
+export function sharedValueType(ix: PredIndex, t: TypeExpr): PredAnswer {
+  const s = classifyStorage({ ix, seen: new Set() }, t);
+  if (s === "deferred") return DEF;
+  return s === "shared" ? YES : NO;
+}
+
+export function uniqueMoveType(ix: PredIndex, t: TypeExpr): PredAnswer {
+  const s = classifyStorage({ ix, seen: new Set() }, t);
+  if (s === "deferred") return DEF;
+  return s === "unique" ? YES : NO;
+}

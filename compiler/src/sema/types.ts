@@ -14,7 +14,7 @@ import type {
   FnSig,
   ParamMode,
 } from "../hir/core_ast.ts";
-import { BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "./builtins.ts";
+import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "./builtins.ts";
 
 export type Storage = "trivial" | "unique" | "shared";
 
@@ -206,7 +206,7 @@ export function storageClass(model: DesugarResult, ty: CoreType | null, seen: Se
       // 自定义 drop 优先于 String / 字段归类，避免复制后双析构。
       if (model.userDrop.has(ty.name)) return "unique";
       if (ty.name === "String") return "shared";
-      if (ty.name === "Vec" || ty.name === "SlotBuf") return "unique";
+      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "AnyError") return "unique";
       if (seen.has(ty.name)) return "trivial";
       const st = model.structs.get(ty.name);
       if (st !== undefined) {
@@ -224,7 +224,10 @@ export function storageClass(model: DesugarResult, ty: CoreType | null, seen: Se
           v.payload.map((t) => storageClass(model, env !== undefined ? subst(t, env) : t, seen)),
         );
         seen.delete(ty.name);
-        return combine(parts);
+        const comb = combine(parts);
+        // core/04 §2.3：含 parent 或 String 节点载荷的具名错误类型为 UniqueMove ∧ NeedsDrop
+        if (en.isError === true) return comb === "trivial" ? "trivial" : "unique";
+        return comb;
       }
       return "trivial";
     }
@@ -262,10 +265,10 @@ export function hasUnknown(
       return [ty.ret, ...ty.params].some((t) => hasUnknown(model, t, typeParams, seen));
     case "name": {
       if (typeParams.has(ty.name)) return true;
-      if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "String") {
+      if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError") {
         return ty.args.some((a) => hasUnknown(model, a, typeParams, seen));
       }
-      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut") {
+      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut" || ty.name === "Range" || ty.name === "RangeInclusive") {
         return ty.args.some((a) => hasUnknown(model, a, typeParams, seen));
       }
       if (seen.has(ty.name)) return false;
@@ -323,8 +326,8 @@ export function isView(
       if (ty.name === "str") return true;
       // S1.3 B1：栈 `dyn Trait` / `mut dyn Trait` 是借用胖指针（视图），按视图公理
       if (ty.name === "dyn" || ty.name === "mutdyn") return true;
-      if (SCALARS.has(ty.name) || ty.name === "literal" || ty.name === "String") return false;
-      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut") {
+      if (SCALARS.has(ty.name) || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError") return false;
+      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut" || ty.name === "Range" || ty.name === "RangeInclusive") {
         return ty.args.some((a) => isView(model, a, typeParams, seen));
       }
       if (seen.has(ty.name)) return false;
@@ -409,6 +412,10 @@ function callSig(
   if (c.kind === "field") {
     const rt = inferType(model, c.target, env);
     if (rt === null) return null;
+    if (rt.kind === "nullable" && c.name === "take") {
+      const bi = BUILTIN_METHODS.get("T?.take");
+      if (bi !== undefined) return { sig: bi.sig, substEnv: argMap(bi.sig.typeParams, [rt.inner]) };
+    }
     const key = receiverKey(rt);
     if (key === null) return null;
     const user = model.sigs.get(`${key}.${c.name}`);
@@ -417,10 +424,10 @@ function callSig(
       const env2 = st !== undefined && st.typeParams.length > 0 && rt.kind === "name" ? argMap(st.typeParams, rt.args) : new Map<string, CoreType>();
       return { sig: user, substEnv: env2 };
     }
-    const bi = BUILTIN_METHODS.get(`${key}.${c.name}`);
+    const bi = lookupBuiltinMethod(model, key, c.name);
     if (bi !== undefined) {
       const base = autoDeref(rt);
-      const args = base.kind === "name" ? base.args : [];
+      const args = base.kind === "name" ? base.args : base.kind === "slice" || base.kind === "array" ? [base.elem] : [];
       return { sig: bi.sig, substEnv: argMap(bi.sig.typeParams, args) };
     }
     return null;
@@ -448,11 +455,29 @@ function callSig(
   return null;
 }
 
-/** 接收者类型的查表键：具名取其名，切片取 "[]T"（surface/03 §2 Q2 裁定） */
+function lookupBuiltinMethod(model: DesugarResult, key: string, methodName: string): BuiltinSig | undefined {
+  const direct = BUILTIN_METHODS.get(`${key}.${methodName}`);
+  if (direct !== undefined) return direct;
+  if (key === "dyn" || key === "mutdyn") {
+    return BUILTIN_METHODS.get(`dyn.${methodName}`);
+  }
+  const en = model.enums.get(key);
+  if (en !== undefined && en.isError === true) {
+    const errMethod = BUILTIN_METHODS.get(`<error>.${methodName}`);
+    if (errMethod !== undefined) return errMethod;
+    if (en.variants.some((v) => v.fieldNames !== null && v.fieldNames.includes("parent"))) {
+      return BUILTIN_METHODS.get(`<error_parent>.${methodName}`);
+    }
+  }
+  return undefined;
+}
+
+/** 接收者类型的查表键：具名取其名，切片取 "[]T"，数组取 "[N]T"（surface/03 §2 Q2 裁定） */
 function receiverKey(ty: CoreType): string | null {
   const t = autoDeref(ty);
   if (t.kind === "name") return t.name;
   if (t.kind === "slice") return "[]T";
+  if (t.kind === "array") return "[N]T";
   if (t.kind === "closure") return "fn";
   return null;
 }
@@ -478,6 +503,10 @@ export function builtinSig(
   if (c.kind === "field") {
     const rt = inferType(model, c.target, env);
     if (rt === null) return null;
+    if (rt.kind === "nullable" && c.name === "take") {
+      const bi = BUILTIN_METHODS.get("T?.take");
+      if (bi !== undefined) return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, [rt.inner]) };
+    }
     const key = receiverKey(rt);
     if (key === null) return null;
     const user = model.sigs.get(`${key}.${c.name}`);
@@ -486,10 +515,10 @@ export function builtinSig(
       const env2 = st !== undefined && st.typeParams.length > 0 && rt.kind === "name" ? argMap(st.typeParams, rt.args) : new Map<string, CoreType>();
       return { sig: user, builtin: null, substEnv: env2 };
     }
-    const bi = BUILTIN_METHODS.get(`${key}.${c.name}`);
+    const bi = lookupBuiltinMethod(model, key, c.name);
     if (bi !== undefined) {
       const base = autoDeref(rt);
-      const args = base.kind === "name" ? base.args : [];
+      const args = base.kind === "name" ? base.args : base.kind === "slice" || base.kind === "array" ? [base.elem] : [];
       return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, args) };
     }
     return null;
@@ -597,8 +626,13 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
       const t = inferType(model, e.target, env);
       return t !== null ? elemType(t) : null;
     }
-    case "struct":
+    case "struct": {
+      if ((e.typeName === "Range" || e.typeName === "RangeInclusive") && e.fields.length > 0) {
+        const elem = inferType(model, e.fields[0], env);
+        return name(e.typeName, elem !== null ? [elem] : []);
+      }
       return name(e.typeName);
+    }
     case "alloc":
       return { kind: "star", inner: name(e.typeName) };
     case "call":
@@ -617,10 +651,20 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
       };
     case "branch":
       return branchValue(model, e, env);
+    case "opaque": {
+      if (e.path !== null && e.path.length === 2) {
+        const constTy = BUILTIN_CONST_MAP[`${e.path[0]}.${e.path[1]}`];
+        if (constTy !== undefined) return name(constTy);
+        const en = model.enums.get(e.path[0]);
+        if (en !== undefined && en.variants.some((v) => v.name === e.path![1])) {
+          return name(en.name);
+        }
+      }
+      return null;
+    }
     case "seq":
     case "loop":
     case "island":
-    case "opaque":
       return null;
   }
 }

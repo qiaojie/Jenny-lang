@@ -1,0 +1,14 @@
+// case: E0515-P1
+// spec: next/01 §1.2, next/10 §1（整数与实现 Ord 的类型构造 Range<T> / RangeInclusive<T> 合法）
+// expect: -
+// mode: run
+// milestone: M4
+
+fn ok_int_range() -> i64 {
+  val r: Range<i64> = 1..5
+  val ri: RangeInclusive<i64> = 1..=5
+  if r.contains(3) && ri.contains(5) && !r.is_empty() {
+    return r.start + ri.end
+  }
+  return 0
+}

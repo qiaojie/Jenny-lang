@@ -284,6 +284,13 @@ function parseTraitDecl(p: Parser, vis: Visibility | null): TopDecl {
   return { kind: "TraitDecl", vis, name: name.value, typeParams, members, span: mergeSpans(kw.span, p.spanOfLast()) };
 }
 
+const PRIMITIVE_IMPL_TARGETS: ReadonlySet<string> = new Set([
+  "i8", "i16", "i32", "i64", "isize",
+  "u8", "u16", "u32", "u64", "usize",
+  "f16", "bf16", "f32", "f64",
+  "bool", "char", "str", "literal", "void", "never",
+]);
+
 function parseImplDecl(p: Parser): TopDecl {
   const kw = p.expect("impl");
   const typeParams = p.at("<") ? p.parseTypeParams() : [];
@@ -292,6 +299,12 @@ function parseImplDecl(p: Parser): TopDecl {
   if (p.at("for")) {
     p.next();
     forType = p.parseTypeExpr();
+  } else if (target.path.length === 1 && PRIMITIVE_IMPL_TARGETS.has(target.path[0])) {
+    p.noteParseError(
+      `原语类型 \`${target.path[0]}\` 不允许编写固有 \`impl\` 块（仅允许 \`impl UserTrait for ${target.path[0]}\`）`,
+      `删除固有 impl，或改为为该原语实现自定义 trait（impl MyTrait for ${target.path[0]}）。`,
+      target.span,
+    );
   }
   p.skipSemis();
   p.expect("{");

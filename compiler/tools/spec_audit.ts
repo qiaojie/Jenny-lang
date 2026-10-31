@@ -82,7 +82,7 @@ function d1(docs: readonly Doc[]): Finding[] {
   for (const d of docs) {
     d.lines.forEach((l, i) => {
       // 卷限定引用：core/02 §3.1、next/04 §4.5、surface/02 §2（允许中间夹括号或空格）
-      for (const m of l.matchAll(/\b((?:core|surface)\/0\d|next\/0\d)\s*(?:\)|）|卷)?\s*§\s*(\d+(?:\.\d+)*|[A-Z](?:\.\d+)?)/g)) {
+      for (const m of l.matchAll(/\b((?:core|surface)\/0\d|next\/\d\d)\s*(?:\)|）|卷)?\s*§\s*(\d+(?:\.\d+)*|[A-Z](?:\.\d+)?)/g)) {
         const target = byKey.get(m[1]);
         if (target === undefined) {
           out.push({ dim: "D1", file: d.rel, line: i + 1, what: `引用不存在的卷 ${m[1]}`, text: m[0] });

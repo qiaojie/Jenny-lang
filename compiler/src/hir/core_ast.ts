@@ -182,6 +182,7 @@ export interface EnumInfo {
   readonly name: string;
   readonly typeParams: readonly string[];
   readonly variants: readonly VariantInfo[];
+  readonly isError?: boolean;
 }
 
 export interface FnSig {
@@ -193,6 +194,7 @@ export interface FnSig {
     readonly ty: CoreType | null;
   }[];
   readonly ret: CoreType | null;
+  readonly err?: readonly string[] | null;
 }
 
 export interface DesugarResult {
