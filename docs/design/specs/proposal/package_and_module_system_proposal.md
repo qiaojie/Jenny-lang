@@ -1,8 +1,8 @@
 # 白盒包管理、模块映射与三平面产物体系重构提案（Package, Module Mapping & Three-Plane Artifact Proposal）
 
-> **状态**：**已拍板（经独立评审修订终稿）**（v1.2，2026-10-31）
+> **状态**：**已拍板（经两轮独立评审修订终稿）**（v1.3，2026-10-31）
 > **优先级**：**P0（阶段 1 `S1.4b` 规范缺口门禁核心议题 `T-2` & `T-3`）**
-> **建议实施阶段**：**阶段 1 `S1.4b-3` / `S1.4b-4` 回填 [`surface/02`](../surface/02_modules_and_blueprint.md)，跨模块 `FlowImpl` 与新装载器同批落地**
+> **建议实施阶段**：**阶段 1 `S1.4b-2`（包与模块核心 §2.1–§2.3 及 §2.5 本地 `pkg_id`）/ `S1.4b-4`（跨包能力双门禁与 `[ffi]` 强制登记 §2.4）回填 [`surface/02`](../surface/02_modules_and_blueprint.md)；公共 Registry、SemVer 多版本解析器/`Tapestry.lock` 生成器（§2.5 远端部分、§2.6）及 CMake/`jndylib` 构建工具链（§2.7）作为工具链规范回填 `surface/02 §4.4–§4.5` 并在阶段 4 落地**
 > **关联规范卷**：[`../surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md)（主改卷）、[`../core/03_views_and_origin.md`](../core/03_views_and_origin.md) §3.6–§3.7、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §5.1–§5.2、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.4、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)
 > **覆盖缺口台账**：`G-14`、`G-20`、`G-21`、`G-25`、`G-26`、`G-27`、`G-28` 及 `S1.4` 验收 `M6`
 
@@ -32,11 +32,11 @@
 1. **包的唯一物理根标志 = `Tapestry.toml`**：
    * 废除靠 `pkg.jni` / `mod.jni` 猜测包边界的规则。一个有清单的 Jenny 包，严格由其根目录下的 **`Tapestry.toml`** 唯一界定；
    * **向上查找包根**：当对任意文件 `F` 执行 `jenny check` / `jenny run` 时，编译器从 `dirname(F)` 向父目录逐级上溯，找到第一个含 `Tapestry.toml` 的目录即为当前包根目录 `pkgRoot`；
-   * **无清单单文件模式（关闭 `G-25`）**：若上溯至工作区或文件系统根均未找到 `Tapestry.toml`，则进入**无清单轻量模式**——仅以入口文件 `F` 为根，按 `F` 中的 `import` 显式加载同目录下的配对模块，**严禁递归扫描子目录**。
+   * **无清单单文件模式（关闭 `G-25`）**：若上溯至工作区或文件系统根均未找到 `Tapestry.toml`，则进入**无清单轻量模式**——仅以入口文件 `F` 为根，按 `F` 中使用标准 `import <mod>` 语法（不改变 `next/00` 文法）显式引用的模块名加载同目录下的配对 `<mod>.jni` + `<mod>.jn`，**严禁递归扫描子目录**。
 2. **`Tapestry.toml` 的 `[modules]` 表统一管理“逻辑模块 $\leftrightarrow$ 物理 `.jni` 路径 + 模块级可见性”**：
    * 编译器不再递归盲扫磁盘目录树，而是直接由 `Tapestry.toml` 的 **`[modules]`** 表索引到每个模块的 `.jni` 蓝图文件（并自动配对同目录同名的 `.jn` 实现文件）；
    * **模块定义文件统一约定为 `mod.jni`（配对 `mod.jn`）**：淘汰 `pkg.jni` 特殊文件名。当 `[modules]` 中填写的路径指向一个目录（如 `path = "client"`）时，按约定自动索引到该目录下的 **`client/mod.jni`**（及 `client/mod.jn`）；当指向具体文件（如 `path = "router.jni"`）时，直接索引该文件（及 `router.jn`）；
-   * **零配置默认约定（Convention over Configuration）**：若单模块包省略了 `[modules]` 表（或未在 `[modules]` 中显式列出根模块），编译器默认将 `[package].name` 映射到包根目录下的 **`mod.jni`**（及 `mod.jn`），默认可见性为 `vis = "pub"`。
+   * **零配置默认约定与默认可见性（修复 `R2-M4`）**：若单模块包省略了 `[modules]` 表（或未在 `[modules]` 中显式列出根模块），编译器默认将 `[package].name` 的短名 `<short_name>` 映射到包根目录下的 **`mod.jni`**（及 `mod.jn`），**包根模块默认可见性为 `vis = "pub"`**；而在 `[modules]` 表中声明的**子模块**（`<short_name>.<sub>`）若省略 `vis` 字段，按最小暴露原则**默认可见性为 `vis = "pkg"`**（包内私有，对外公开子模块必须显式写 `vis = "pub"`）。
 
 ### 2.2 法则二：清晰正交的“两级可见性模型”（模块级配置 + 成员级关键字）
 
@@ -44,7 +44,7 @@
 
 | 层级 | 控制位置 | 取值 | 语义规则与诊断码 |
 | :--- | :--- | :---: | :--- |
-| **第 1 层：模块级可见性**<br>*(Module Visibility)* | `Tapestry.toml` 的 `[modules]` 表 | **`vis = "pub"`** | **公开模块**：允许本包模块及任何依赖本包的外部包通过 `import <pkg>.<mod>` 导入。 |
+| **第 1 层：模块级可见性**<br>*(Module Visibility)* | `Tapestry.toml` 的 `[modules]` 表 | **`vis = "pub"`**<br>*(根模块默认)* | **公开模块**：允许本包模块及任何依赖本包的外部包通过 `import <pkg>.<mod>` 导入。 |
 | | | **`vis = "pkg"`**<br>*(子模块默认)* | **包内模块**：仅允许同一 `Tapestry.toml` 包内的模块导入；**外部包一旦尝试 `import` 该模块，直接报 `E0504_UNEXPORTED_MODULE`**。 |
 | **第 2 层：模块内成员可见性**<br>*(Member Visibility)* | `.jni` 与 `.jn` 源码声明头 | **`pub`** | 声明在 `.jni` 中：若所在模块为 `vis = "pub"`，则对包内外均可见；若所在模块为 `vis = "pkg"`，则随模块限制仅在包内可见。 |
 | | | **`pkg`** | 声明在 `.jni` 中：即使所在模块本身是 `vis = "pub"`，该特定成员也**仅供本包内部其他模块访问**；外部包导入该成员报 `E0504`。 |
@@ -68,10 +68,10 @@ flowchart LR
         I1["公开函数体实现 + 模块内私有辅助函数/类型"]
     end
     subgraph P3 ["平面 3：编译产物派生元数据 (Artifact Metadata)"]
-        M1["1. jni_abi_hash：jenny_decl 规范化指纹"]
-        M2["2. FlowSummary：每函数精确视图流边集 FlowImpl + K1-I0 验真位"]
-        M3["3. EffectSummary：能力标签集 + 域局部事实集 + rcheck 借用类型集"]
-        M4["4. GenericCtorFacts：泛型形参禁嵌套引用构造器派生约束"]
+        M1["1. jni_abi_hash：jenny_decl 规范化指纹 (源自 .jni)"]
+        M2["2. FlowSummary：每函数精确视图流边集 FlowImpl + K1-I0 验真位 (源自 .jni + .jn)"]
+        M3["3. EffectSummary：能力标签集 + 域局部事实集 + rcheck 借用类型集 (源自 .jni + .jn)"]
+        M4["4. GenericCtorFacts：泛型形参禁嵌套引用构造器派生约束 (源自 .jni + .jn)"]
     end
     P1 -->|"E0501 模块配对 / E0104 签名全等校验"| P2
     P1 & P2 -->|"jenny check / build 自动推导产出"| P3
@@ -87,18 +87,18 @@ flowchart LR
 
 ### 2.4 法则四：统一包能力上限、依赖边授权与原生 C 库强制显式登记（`G-14`、`G-20`、`G-26`）
 
-1. **所有包均可声明 `[package] allow_effects`（`E0514` 改义为 `E0514_INVALID_PACKAGE_MANIFEST`）**：
+1. **所有包均可声明 `[package] allow_effects`（`E0514` 锁定为 `E0514_INVALID_PACKAGE_MANIFEST`）**：
    * 无论是可执行根包还是依赖库包，其 `Tapestry.toml` 的 `[package] allow_effects = [...]`（缺省 `[]`）统一表示**本包自身及传递调用的能力上限**；
    * 单独对库包运行 `jenny check` 时按其 `[package] allow_effects` 核对；跨包检查 `impl Trait` 效果上限（`E0506`）时直接读取 Trait 所属包的 `[package] allow_effects`。
 2. **跨包调用双重门禁**：
    * 包 `P` 调用直接依赖包 `D` 的函数时，触及的能力标签既须落在 `P` 的 `[dependencies] D = { allow_effects = [...] }` 授予集内（门禁 1），又传递并入 `P` 的推导集并受 `P` 自身 `[package] allow_effects` 约束（门禁 2）。
    * 高阶函数回调闭包的能力标签在闭包构造点并入**调用方**，不污染被调纯算法库。
-3. **原生 C 库与系统 API 的 `[ffi]` 强制显式登记与入库审计（封闭 `B1` 逃逸通道）**：
-   * 源码 `import c "<header>" as <alias>` 只声明接口名；在含 `Tapestry.toml` 的包内，**每一个 `import c "<header>" as <alias>` 必须在 `Tapestry.toml` 的 `[ffi].<alias>` 中显式登记**平台无关的逻辑头文件与实际系统权限 `effects = [...]`（如 `curl = { headers = ["curl/curl.h"], effects = ["Net"] }`；纯计算 C 库显式写 `libm = { headers = ["math.h"], effects = [] }`）；
-   * **严禁对未登记的 `import c` 别名默认赋予空权限 `effects = []`**：若源码中存在未在 `[ffi]` 表中登记的 `<alias>`，编译器直接报 **`E0514_INVALID_PACKAGE_MANIFEST`**；
-   * 包进入公共库或 Code Review 时由 AI + 人工审计核准 `[ffi]` 中的 `effects`，且发布验真分别独立校验 `rederived(metadata) == artifact(metadata)` 与 `rederivedEffects ⊆ package.allow_effects`（修复 `M1`）；编译器直接将 `[ffi].<alias>.effects` 注入调用函数推导集，且不受 `mask [Unsafe]` 消解影响。
+3. **原生 C 库与系统 API 的 `[ffi]` 强制显式登记与头文件核对（封闭 `B1` 与 `R2-B1` 逃逸通道）**：
+   * **源码级核对（复用 `next/08` 既有码 `E0505_UNDECLARED_FFI_IMPORT`）**：源码中出现任何 `import c "<header>" as <alias>` 时，必须同时满足：① 当前包存在 `Tapestry.toml`（**无清单单文件模式下使用 `import c` 直接报 `E0505_UNDECLARED_FFI_IMPORT`**，因为无清单模式无 `[ffi]` 审计载体）；② `Tapestry.toml` 的 `[ffi]` 表中存在键 `<alias>`；③ 源码写的字符串 `"<header>"` 精确出现在 `[ffi].<alias>.headers` 列表中。违反任一条件（缺清单、缺 `<alias>` 或 `<header>` 不匹配）均直接报 **`E0505_UNDECLARED_FFI_IMPORT`**，**严禁对未登记或头文件不匹配的 `import c` 赋予默认空权限 `effects = []`**；
+   * **清单级校验（`E0514_INVALID_PACKAGE_MANIFEST`）**：若 `Tapestry.toml` 的 `[ffi]` 表中存在重复别名、`headers` 为空数组、或声明了包内任何源码均未使用的冗余 `[ffi].<alias>` 条目或冗余 `headers` 项，直接报 **`E0514_INVALID_PACKAGE_MANIFEST`**；
+   * 包进入公共库或 Code Review 时由 AI + 人工审计核准 `[ffi]` 中的 `effects`，且发布验真分别独立校验：① 从配对 `.jni + .jn` 源码重推的四项元数据与编译产物完全一致（不一致属构建工具链篡改拒绝）；② `rederivedEffects ⊆ package.allow_effects`（越界直接报既有码 **`E0204_EFFECT_GRANT_VIOLATION`**，真子集静默合法，修复 `M1` & `R2-M8`）；编译器直接将 `[ffi].<alias>.effects` 注入调用函数推导集，且不受 `mask [Unsafe]` 消解影响。
 
-### 2.5 法则五：全局包命名空间（`@scope/name`）与三层包名冲突消解
+### 2.5 法则五：全局包命名空间（`@scope/name`）、本地路径包与三层包名冲突消解
 
 当包发布到公共包管理器（Package Registry）或在大型依赖图中组合时，通过**“全局注册名带命名空间、`Tapestry.toml` 键名做本地映射、编译器按 `pkg_id` 隔离符号”**的三层解耦机制彻底解决包名冲突，且**无需修改 `.jni` / `.jn` 的任何语法**：
 
@@ -106,22 +106,24 @@ flowchart LR
    * 发布到公共仓库的包，其 `[package].name` 必须采用带组织/作者命名空间的 **`@<scope>/<short_name>`** 格式（如 `@acme/http`、`@alice/ring_buffer`；无前缀的 `std` 保留给官方标准库）；
    * **源码与组织前缀解耦**：在该包自身的 `.jni` / `.jn` 代码中，`module` 声明与包内模块导入**只使用斜杠后的 `<short_name>`**（如 `module http`、`import http.client`），绝不在 `.jni` / `.jn` 源码中出现 `@acme/`。包迁移组织或 Fork 时源码零改动。
 2. **第二层（解同项目引入两个同名包）：`[dependencies]` 左侧键名即“本地导入别名（Local Alias）”**：
-   * 在消费方的 `Tapestry.toml` 中，`[dependencies]` 表的**左侧键名（Key）**定义该依赖在当前包代码中的本地模块根名，右侧 `package = "@scope/name"` 指向公共仓库的全局包 ID：
+   * 在消费方的 `Tapestry.toml` 中，`[dependencies]` 表的**左侧键名（Key）**定义该依赖在当前包代码中的本地模块根名，右侧 `package = "@scope/name"` 指向公共仓库的全局包 ID（或 `path = "..."` 指向本地路径包）：
      * **无冲突常规写法**：`http = { package = "@acme/http", version = "0.2.0", allow_effects = ["Net"] }`（本地写 `import http.{...}`）；
-     * **同名包消歧写法**：当同时依赖 `@acme/json` 与 `@simd/json` 时，在 `[dependencies]` 中分别绑定为 `acme_json = { package = "@acme/json", ... }` 与 `simd_json = { package = "@simd/json", ... }`，代码内直接写 `import acme_json.{...}` 与 `import simd_json.{...}`。
-3. **第三层（解传递依赖撞名与底层链接冲突）：包级私有导入作用域 + `pkg_id` 符号重整**：
+     * **同名包消歧写法**：当同时依赖 `@acme/json` 与 `@simd/json`（或两个不同路径下短名都叫 `json` 的本地包）时，在 `[dependencies]` 中分别绑定为 `acme_json = { ... }` 与 `simd_json = { ... }`，代码内直接写 `import acme_json.{...}` 与 `import simd_json.{...}`。
+3. **第三层（解传递依赖撞名、本地路径包碰撞与底层链接冲突，修复 `R2-M5`）：包级私有导入作用域 + 按来源区分的 `pkg_id` 符号重整**：
    * 每个包的 `import` 仅在**本包自身的 `Tapestry.toml` `[dependencies]` 键名空间**内解析（依赖包 `A` 用的 `http` 与依赖包 `B` 用的 `http` 互不串线）；
-   * 编译器内部在计算类型唯一身份、检查 Trait 孤儿规则（`E0513`）及生成 C99 后端符号名（Name Mangling）时，均绑定由 **`(@scope/name, version)` 派生出的全局唯一指纹 `pkg_id`**（如 `jn_p7f3a_http__Client_get`），确保静态链接零符号冲突、不同包的同名类型在类型系统中严格区分。
+   * 编译器内部在计算类型唯一身份、检查 Trait 孤儿规则（`E0513`）及生成 C99 后端符号名（Name Mangling）时，均绑定**全局唯一指纹 `pkg_id`**：
+     * **公共仓库包（Registry Package）**：`pkg_id = hash("registry", "@scope/name", version)`；
+     * **本地路径依赖包（Path Package）**：`pkg_id = hash("path", canonical_pkg_root_path, name, version)`（纳入规范化包根物理路径，确保即使两个不同目录下的本地路径包短名同为 `json`、版本同为 `0.1.0`，仍派生出互不相同的 `pkg_id`，严防类型身份混淆与符号碰撞）。
 
-### 2.6 法则六：版本管理、依赖解析与锁文件机制（可落地基线 vs 契约兼容演进目标）
+### 2.6 法则六：版本管理、依赖解析与锁文件机制（可落地基线 vs 契约兼容演进目标，阶段 4 工具链落地）
 
 > **吸取 v2.0 纸面推演教训**：v2.0 曾设想过“用 `.jni` 契约逻辑蕴涵自动判定多版本兼容并静默合并不同大版本”，但经纸面推演证实该设想存在三大不可逾越的实现缺口：① 一般算术/容器不变式的 SMT 蕴涵（$\text{requires}_{v2} \implies \text{requires}_{v1}$）静态不可完备判定；② `.jni` 签名相同不代表结构体私有字段物理布局（ABI）或内部状态机兼容，强行混用实例会导致内存损坏；③ 契约公式未覆盖的运行期行为（如排序稳定性、`FlowImpl` 边集扩大）无法靠公式等价保证替换安全。
 > 因此，本提案严格区分**“现行规范的确定性工程基线”**与**“未来工具链想要达到的契约辅助目标”**，绝不在规范中主张无法落地的黑盒自动合并。
 
 1. **可落地的版本管理工程基线（Normative Baseline）**：
-   * **语义化版本（SemVer 2.0）与兼容版本约束交集归一（修复 `M6`）**：
+   * **语义化版本（SemVer 2.0）与兼容版本约束交集归一（修复 `M6` & `§8.4 #6`）**：
      * 包版本遵循 `MAJOR.MINOR.PATCH`；`[dependencies]` 支持标准 SemVer 版本约束（如 `"1.2.0"` 默认代表兼容区间 `^1.2.0` 即 `>= 1.2.0, < 2.0.0`；`"0.2.0"` 默认代表 `^0.2.0` 即 `>= 0.2.0, < 0.3.0`；或显式写区间/精确版本 `"= 1.2.3"`）；
-     * 在同一依赖图中，对于同一全局包 `@scope/name` 的多个版本约束请求，当且仅当**所有 SemVer 兼容版本约束的交集非空**（例如模块 `A` 请求 `^1.2.0`、模块 `B` 请求 `^1.4.0`，交集为 `[1.4.0, 2.0.0)`；而 `^0.2.0` 与 `^0.3.0` 交集为空，绝不合并）时，包管理器将其解析并归一为满足该交集的单一兼容版本（如 `1.4.2`），全图共享同一份编译实例。
+     * 在同一依赖图中，对于同一全局包 `@scope/name` 的多个版本约束请求，当且仅当**所有 SemVer 兼容版本约束的交集非空**（例如模块 `A` 请求 `^1.2.0`、模块 `B` 请求 `^1.4.0`，交集为 `[1.4.0, 2.0.0)`；而 `^0.2.0` 与 `^0.3.0` 交集为空，绝不合并）时，包管理器将其确定性解析并归一为满足该交集的**最高可用版本（Highest Available Compatible Version）**，并写入 `Tapestry.lock` 固化，全图共享同一份编译实例。
    * **跨无交集不兼容版本（如 `v1.x` 与 `v2.x`，或 `0.2.x` 与 `0.3.x`）的并存隔离与边界检查**：
      * 当依赖图中同一包的多个版本约束交集为空时，允许二者作为具有不同 `pkg_id` 的独立包在依赖图内部并存（或在严格单版本策略下直接报依赖冲突错误）；
      * 不同 `pkg_id` 的同名类型在编译器中互不相容：若某库包将不同 `pkg_id` 版本的依赖类型暴露在公开 `.jni` 签名中导致调用方跨版本混传，类型检查器直接拦截并在诊断信息中打印完整 `@scope/name@version` 路径。
@@ -133,7 +135,7 @@ flowchart LR
    * **目标二（基于 `.jni` 文学化契约差异的跨大版本 AI 自动迁移与适配器生成）**：
      * 当工程确实遇到钻石依赖大版本冲突（`v1` vs `v2`）时，不由编译器在后台冒险做隐式类型合并，而是由工具链读取 `v1` 与 `v2` 的 `.jni` 蓝图差异，辅助开发者或 AI Agent 自动生成调用点升级补丁或显式薄适配层（Adapter），将多版本冲突透明、安全地消解在源码层。
 
-### 2.7 法则七：包定义的平台无关性与目标构建机制彻底剥离
+### 2.7 法则七：包定义的平台无关性与目标构建机制彻底剥离（阶段 4 工具链落地）
 
 1. **`Tapestry.toml` 严格保持 100% 平台无关与构建无关**：
    * 包（Package）只定义**逻辑模块拓扑、蓝图契约、依赖关系与系统权限上限**，其 `Tapestry.toml` 仅包含四张纯语义表：
@@ -571,10 +573,10 @@ allow_effects = []
 | 痛点 / 台账编号 | 旧模型的问题 | 新提案的解决方式 |
 | :--- | :--- | :--- |
 | **`G-21` / `M6`**（包根与子目录混乱） | 靠 `Tapestry.toml` / `pkg.jni` / `mod.jni` 三者猜包根，子目录 `mod.jni` 把包切碎 | **包根唯一标志 = `Tapestry.toml`**；从任意文件向上找最近的 `Tapestry.toml`；淘汰 `pkg.jni`，统一用 `mod.jni` |
-| **`G-25`**（递归盲扫目录污染） | 对入口目录执行 `treeIndex` 递归扫描全部子目录 | **不再盲扫目录树**！有清单时只加载 `[modules]` 索引的模块（及默认根 `mod.jni`）；无清单时只加载单文件与同目录显式 `import` |
+| **`G-25`**（递归盲扫目录污染） | 对入口目录执行 `treeIndex` 递归扫描全部子目录 | **不再盲扫目录树**！有清单时只加载 `[modules]` 索引的模块（及默认根 `mod.jni`）；无清单时只加载单文件与同目录标准 `import <mod>` 引用的配对模块 |
 | **`G-26`**（库包无法单独 `jenny check`） | 非根包禁写 `[package]`（`E0514`），单独检查时缺省为空集必败 | **所有包均写 `[package] allow_effects`** 声明自身能力上限，库包独立检查与被依赖检查完全一致（`E0514` 锁定改义为 `E0514_INVALID_PACKAGE_MANIFEST`） |
-| **`G-14` / `G-20`**（跨包与 C 库权限来源） | `import c` 经 `mask [Unsafe]` 后权限消失，编译器无法扫描 C 库 | **包内任何 `import c` 必须在 `Tapestry.toml` `[ffi]` 显式登记逻辑头文件与 `effects`**（缺登记直接报 `E0514`，严禁默认空权限），入公共库时由 AI+人工审计，编译期确定性注入 |
+| **`G-14` / `G-20`**（跨包与 C 库权限来源） | `import c` 经 `mask [Unsafe]` 后权限消失，编译器无法扫描 C 库 | **任何 `import c "<header>" as <alias>` 必须在 `Tapestry.toml` `[ffi].<alias>.headers` 中精确登记 `<alias>` 与 `"<header>"` 并声明 `effects`**（无清单、缺 `<alias>` 或 `<header>` 不匹配直接报 `E0505_UNDECLARED_FFI_IMPORT`，冗余/重复 `[ffi]` 项报 `E0514`，严禁默认空权限），入公共库时由 AI+人工审计，编译期确定性注入 |
 | **`G-27`**（`FlowImpl` 跨模块断层） | `surface/02` 未定义编译产物元数据，`checkOwnership` 只跑单文件 | 确立 **`.jni` + `.jn` + 编译产物四项元数据（`jni_abi_hash` / `FlowSummary` / `EffectSummary` / `GenericCtorFacts`）三平面**，跨模块直接调用精确传递 `FlowImpl` |
-| **`G-28`**（可见性冗余与重导出不清） | 写了 `pub` 还要去 `pkg.jni` 登记，否则报 `E0504` | **模块级可见性由 `Tapestry.toml` `[modules]` 的 `vis = "pub" \| "pkg"` 决定**，代码级成员可见性由 `pub` / `pkg` / 无修饰决定，配对与签名错误明确由 `E0501` / `E0104` 分工承载 |
-| **公共库包名冲突与版本管理** | 短名易抢注撞车；v2.0“靠契约自动合并多版本”存在不可判定与内存布局不兼容缺口 | **`@scope/name` 全局标识 + `[dependencies]` 键名本地别名 + `pkg_id` 符号隔离**；版本管理以 **SemVer 兼容版本约束交集非空时归一 + 无交集版本 `pkg_id` 隔离 + `Tapestry.lock`** 为可落地基线，将**基于三平面元数据的 `semver-check` 与 AI 跨版本迁移向导**定为工具链演进目标 |
+| **`G-28`**（可见性冗余与重导出不清） | 写了 `pub` 还要去 `pkg.jni` 登记，否则报 `E0504` | **模块级可见性由 `Tapestry.toml` `[modules]` 的 `vis = "pub" \| "pkg"` 决定（根模块默认 `pub`，子模块默认 `pkg`）**，代码级成员可见性由 `pub` / `pkg` / 无修饰决定，配对与签名错误明确由 `E0501` / `E0104` 分工承载 |
+| **公共库包名冲突与版本管理** | 短名易抢注撞车；本地同名路径包碰撞；v2.0“靠契约自动合并多版本”存在不可判定与内存布局不兼容缺口 | **`@scope/name` 全局标识 + `[dependencies]` 键名本地别名 + 按来源区分的 `pkg_id`（路径包纳入规范化根路径）符号隔离**；版本管理以 **SemVer 兼容交集非空时归一为最高可用版本 + 无交集版本 `pkg_id` 隔离 + `Tapestry.lock`** 为可落地基线 |
 | **包配置与平台构建职责混杂** | 把 `targets`、`gc_policy`、`link = "static"\|"dynamic"` 塞进 `Tapestry.toml`，导致公共包污染宿主构建与跨平台冲突 | **将 `build` 从 `Tapestry.toml` 彻底剥离**：`Tapestry.toml` 保持 100% 平台无关与构建无关；目标产物构建第一阶段复用 **CMake 工具链**，远期 `jndylib` 制定《标准 Jenny ABI》 |

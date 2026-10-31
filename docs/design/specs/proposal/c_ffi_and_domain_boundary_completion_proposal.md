@@ -138,8 +138,9 @@
      * **默认优先静态链接（推荐用于第三方 C 算法库）**：如 `zlib`、`sqlite3`、`zstd`，在构建目标二进制时优先采用静态链接。好处是：**二进制自包含、零运行期缺库故障，且在进入公共包仓库接受 AI/人工权限审计后，其机器码不可在运行期被外部同名 `.so`/`.dll` 替换劫持**；
      * **受控动态链接（用于 OS 系统 API 与大型共享库）**：适用于操作系统宿主 API（`libc`、`libm`、`pthread`、`kernel32.dll`、`libSystem.B.dylib`）或受许可证/体积限制必须动态加载的系统共享库；
      * **严禁未声明的运行期 `dlopen` / `LoadLibrary` 逃逸**：若包内调用动态加载器 API，必须在 `[ffi]` 的 `effects` 中显式标注全部可能触及的最高权限（通常须含 `Unsafe` + `FileSystem` / `Process`）。
-3. **FFI 强制显式登记、权限入库审计与编译期确定性注入（封闭 `B1` 逃逸通道）**：
-   * **强制显式登记**：包内任何 `import c "<header>" as <alias>` **必须在 `Tapestry.toml` 的 `[ffi].<alias>` 中显式登记**（纯计算 C 库显式写 `effects = []`），**缺失 `[ffi].<alias>` 登记直接报 `E0514_INVALID_PACKAGE_MANIFEST`**，严禁将未登记别名默认视为无权限；
+3. **FFI 强制显式登记、头文件核对、权限入库审计与编译期确定性注入（封闭 `B1` 与 `R2-B1` 逃逸通道）**：
+   * **源码级核对（复用 `next/08` 既有码 `E0505_UNDECLARED_FFI_IMPORT`）**：源码中出现任何 `import c "<header>" as <alias>` 时，必须同时满足：① 当前包存在 `Tapestry.toml`（无清单单文件模式下使用 `import c` 直接报 `E0505_UNDECLARED_FFI_IMPORT`）；② `Tapestry.toml` 的 `[ffi]` 表中存在键 `<alias>`（纯计算 C 库显式写 `effects = []`）；③ 源码写的字符串 `"<header>"` 精确出现在 `[ffi].<alias>.headers` 列表中。违反任一条件（缺清单、缺 `<alias>` 或 `<header>` 不匹配）均直接报 **`E0505_UNDECLARED_FFI_IMPORT`**，严禁将未登记或头文件不匹配的别名默认视为无权限；
+   * **清单级校验（`E0514_INVALID_PACKAGE_MANIFEST`）**：若 `Tapestry.toml` 的 `[ffi]` 表中存在重复别名、`headers` 为空数组、或声明了包内任何源码均未使用的冗余 `[ffi].<alias>` 条目或冗余 `headers` 项，直接报 **`E0514_INVALID_PACKAGE_MANIFEST`**；
    * 编译器**不对 C 库做复杂的启发式符号扫描**；当包进入公共库（Package Registry）或执行 Code Review 时，由 AI + 人工根据 `[ffi]` 列表审计其绑定的原生库与系统 API，核准 `effects` 字段；
    * 编译期 `effect_inferencer` 直接将 `[ffi].<alias>.effects` 注入调用该别名的 Jenny 函数推导集，且**该语义能力标签不受 `mask [Unsafe]` 消解影响**。
 
