@@ -18,7 +18,7 @@
    * 停止误用专指动态特征擦除缺实现的 `E0512_DYN_ERASURE_WITHOUT_IMPL`；将 §2.2、§2.3 与 §4.3 中泛型实参未满足 `Eq` / `Ord` / `Hash` 约束的诊断统一改为新登记的 **`E0515_TRAIT_BOUND_UNSATISFIED`**。
 3. **对齐 `core/02 §2.1` 求值即进入条款与 `next/08` 现行借用诊断码（响应 `R2-M3`）**：
    * 移除未登记的 `E0201_DOUBLE_MUT_BORROW` 与已退役的 `E0209`；
-   * 严格对齐 [`core/02 §2.1 第 2 条（求值即进入）`](../core/02_ownership_and_borrowing.md) 与 `§4.7`（借用区间表）：在 `mem.swap(mut a, mut b)` 中，`mut a` 先进入只读预订，同根重叠的第二个 `mut b`（如 `swap(mut x, mut x)`、`swap(mut s, mut s.f)`）命中已预订位置静态报 **`E0106_READONLY_PARAM_MUTATION`**；在 `mem.replace(mut dest, own src)` 中，`mut dest` 先进入预订，同根重叠的 `own src`（如 `replace(mut x, own x)`）命中已借用位置静态报 **`E0201_USE_AFTER_OWN`**。
+   * 严格对齐 [`core/02 §2.1 第 2 条（求值即进入）`](../core/02_ownership_and_borrowing.md) 与 `§4.7`（借用区间表）：调用预订按根绑定粒度（`CallReserve`）记录，在 `mem.swap(mut a, mut b)` 中，`mut a` 先进入只读预订，同根重叠的第二个 `mut b`（如 `swap(mut x, mut x)`、`swap(mut s, mut s.f)`）命中已预订根绑定静态报 **`E0106_READONLY_PARAM_MUTATION`**；在 `mem.replace(mut dest, own src)` 中，`mut dest` 先对 `dest` 根绑定建立排他预订，同根重叠的 `own src`（如 `replace(mut x, own x)`）静态报 **`E0201_USE_AFTER_OWN`**，若 `src` 子表达式试图再次借用已预订的 `dest` 根绑定则静态报 **`E0106_READONLY_PARAM_MUTATION`**；当目标已被跨语句活跃视图/借用绑定冻结时统一报 `next/08` 注册全名 **`E0202_VIEW_INVALIDATION`**。
 4. **修正自定义 `drop` 签名、浮点不提供 `swap_bytes` 的理由及编译器触点文件名（响应 `R2-m1`～`R2-m3`）**：
    * 将 §2.2 说明中的析构钩子签名修正为现行 `pub fn drop(own self)`；
    * 将 §4.2 浮点不提供 `swap_bytes` 的理由修正为范围选择（避免对浮点数直接做无数值意义的字节翻转，跨端序序列化统一走 `to_le_bytes`/`to_be_bytes` 或 `to_bits().swap_bytes()`）；
@@ -163,7 +163,7 @@ map.contains_key(self, key: K) -> bool
 
 * **遍历期间结构冻结公理**：
   * `for (k, v) in map { ... }` 产生关于 `map` 的借用绑定（当 `V` 为 `UniqueMove` 时，`v` 为只读借用绑定）；
-  * 在循环体内严禁对 `map` 执行 `insert`、`remove`、`clear` 或 `own map`（静态报 `E0202_MUTATE_WHILE_BORROWED`）。
+  * 在循环体内严禁对 `map` 执行 `insert`、`remove`、`clear` 或 `own map`（静态报 `E0202_VIEW_INVALIDATION`）。
 
 ### 3.2 `HashSet<T>`（要求 `T: Eq + Hash`）与 `VecDeque<T>`
 
@@ -200,9 +200,9 @@ pub fn take<T>(mut dest: T?) -> T?
 
 | 原语调用 | 调用点静态借用与别名检查（`core/02`） | 运行期操作序列与单次析构保证 |
 | :--- | :--- | :--- |
-| **`mem.replace(mut dest, own src) -> T`** | 1. `dest` 必须为可写位置（根为 `var` 或 `mut` 形参，否则报 `E0106_READONLY_PARAM_MUTATION`），且未被活跃视图或借用绑定冻结（否则报 `E0202_MUTATE_WHILE_BORROWED`）；<br>2. 实参按 [`core/02 §2.1 第 2 条（求值即进入）与 §4.7（借用区间表）`](../core/02_ownership_and_borrowing.md) 自左向右求值并进入预订：第 1 个实参 `mut dest` 先对 `dest` 根路径建立调用期预订；当求值第 2 个实参 `own src` 时，若 `src` 试图消费与 `dest` 重叠的路径（如 **`mem.replace(mut x, own x)`** 或 `mem.replace(mut s.f, own s)`），直接命中 `core/02 §2.1`“处于被借出期间禁止被 `own` 移动”规则，静态报 **`E0201_USE_AFTER_OWN`**。 | 1. 先求值 `src` 得到新值 $v_{\text{new}}$（若 `src` 子表达式触发可恢复故障退出，`dest` 原值未动）；<br>2. 将 `dest` 槽位中的旧值 $v_{\text{old}}$ 移入返回值临时槽（**不调用 `drop`，不改变 `rc`**）；<br>3. 立即将 $v_{\text{new}}$ 写入 `dest` 槽位；<br>4. 将 $v_{\text{old}}$ 作为独立拥有值返回给调用方。<br>$\Rightarrow$ **全过程无任何可观测未初始化空洞（守恒 $\Omega_1$），$v_{\text{old}}$ 与 $v_{\text{new}}$ 在各自所属绑定离开作用域时各析构恰好一次**。 |
-| **`mem.swap(mut a, mut b)`** | 1. `a` 与 `b` 均必须为未被冻结的可写位置；<br>2. 按 `core/02 §2.1 第 2 条（求值即进入）与 §4.7`：第 1 个实参 `mut a` 求值后立即进入只读预订期，锁定 `a` 所在根路径不可再被可变借用；当求值第 2 个实参 `mut b` 时，若 `b` 与 `a` 共享同一根变量且路径重叠（如 **`mem.swap(mut x, mut x)`**、`mem.swap(mut s, mut s.f)`、`mem.swap(mut arr[i], mut arr[j])`），直接命中已预订只读绑定不可再作 `mut` 实参规则，静态报 **`E0106_READONLY_PARAM_MUTATION`**。 | 直接交换位置 `a` 与位置 `b` 持有的底层值/单元内容，**期间不触发任何 `drop`、`retain` 或 `release`**；两值在各自位置后续离开作用域时各析构恰好一次。 |
-| **`mem.take(mut dest) -> T?`** | `dest` 必须为类型为 `T?` 的可写位置且未被冻结（否则报 `E0106_READONLY_PARAM_MUTATION` / `E0202_MUTATE_WHILE_BORROWED`）。 | 等价于 `mem.replace<T?>(mut dest, null)`：将 `dest` 原值移出作为 `T?` 返回，并将 `dest` 原地置为 `null`（满足 `ensures dest == null`，旧值不在此处触发 `drop`）。 |
+| **`mem.replace(mut dest, own src) -> T`** | 1. `dest` 必须为可写位置（根为 `var` 或 `mut` 形参，否则报 `E0106_READONLY_PARAM_MUTATION`），且未被活跃视图或借用绑定冻结（否则报 `E0202_VIEW_INVALIDATION`）；<br>2. 实参按 [`core/02 §2.1 第 2 条（求值即进入）与 §4.7（借用区间表）`](../core/02_ownership_and_borrowing.md) 自左向右求值并按根绑定粒度（`CallReserve`）进入预订：第 1 个实参 `mut dest` 先对 `dest` 根绑定建立调用期预订；当求值第 2 个实参 `own src` 时，若 `src` 试图 `own` 消费与 `dest` 共享同一根绑定的路径（如 **`mem.replace(mut x, own x)`** 或 `mem.replace(mut s.f, own s)`），直接命中 `core/02 §2.1`“处于被借出期间禁止被 `own` 移动”规则，静态报 **`E0201_USE_AFTER_OWN`**；若 `src` 子表达式试图再次可变借用已进入 `CallReserve` 的同一根绑定（如 `mem.replace(mut x, take_mut(mut x))`），静态报 **`E0106_READONLY_PARAM_MUTATION`**。 | 1. 先求值 `src` 得到新值 $v_{\text{new}}$（若 `src` 子表达式触发可恢复故障退出，`dest` 原值未动）；<br>2. 将 `dest` 槽位中的旧值 $v_{\text{old}}$ 移入返回值临时槽（**不调用 `drop`，不改变 `rc`**）；<br>3. 立即将 $v_{\text{new}}$ 写入 `dest` 槽位；<br>4. 将 $v_{\text{old}}$ 作为独立拥有值返回给调用方。<br>$\Rightarrow$ **全过程无任何可观测未初始化空洞（守恒 $\Omega_1$），$v_{\text{old}}$ 与 $v_{\text{new}}$ 在各自所属绑定离开作用域时各析构恰好一次**。 |
+| **`mem.swap(mut a, mut b)`** | 1. `a` 与 `b` 均必须为未被冻结的可写位置（被活跃视图冻结报 `E0202_VIEW_INVALIDATION`）；<br>2. 按 `core/02 §2.1 第 2 条（求值即进入）与 §4.7`：第 1 个实参 `mut a` 求值后立即对 `a` 所在根绑定进入调用期预订（`CallReserve`），锁定该根绑定不可再被可变借用；当求值第 2 个实参 `mut b` 时，若 `b` 与 `a` 共享同一根变量（如 **`mem.swap(mut x, mut x)`**、`mem.swap(mut s, mut s.f)`、`mem.swap(mut arr[i], mut arr[j])`），直接命中已预订只读绑定不可再作 `mut` 实参规则，静态报 **`E0106_READONLY_PARAM_MUTATION`**。 | 直接交换位置 `a` 与位置 `b` 持有的底层值/单元内容，**期间不触发任何 `drop`、`retain` 或 `release`**；两值在各自位置后续离开作用域时各析构恰好一次。 |
+| **`mem.take(mut dest) -> T?`** | `dest` 必须为类型为 `T?` 的可写位置且未被冻结（否则报 `E0106_READONLY_PARAM_MUTATION` / `E0202_VIEW_INVALIDATION`）。 | 等价于 `mem.replace<T?>(mut dest, null)`：将 `dest` 原值移出作为 `T?` 返回，并将 `dest` 原地置为 `null`（满足 `ensures dest == null`，旧值不在此处触发 `drop`）。 |
 
 ---
 
@@ -228,7 +228,7 @@ pub fn take<T>(mut dest: T?) -> T?
 | :--- | :--- | :--- |
 | **规范卷** | [`docs/design/specs/core/01_types.md`](../core/01_types.md) §3.1, §3.2<br>[`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.2<br>[`docs/design/specs/surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)<br>[`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)<br>[`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md) | 1. `core/01 §3.1/§3.2`：补充非零 32 位 FNV-1a 缓存 `h32: u32` 经 `h32.as<u64>()` 零扩展映射为公开 `Hash.hash() -> u64` 的说明；<br>2. `next/01 §1.2`：写入 §2.2–§2.4 的 `Eq`/`Ord`/`Hash` 全类型支持矩阵、字段/变体声明序合成算法、泛型条件合成及成组覆写一致性规则；<br>3. `surface/03`：新增 `std.mem`（`swap`/`replace`/`take`）章节并销项附录 A 对应挂账；<br>4. `next/08`（与 `P-14` 同批）：新增登记通用泛型约束不满足诊断码 **`E0515_TRAIT_BOUND_UNSATISFIED`**，并运行 `node compiler/src/jenny.ts diag-sync && diag-check`；<br>5. `next/10`（随 `P-14`）：登记 `Eq`、`Ord`、`Hash`、`Ordering` 及标量 `total_cmp`/`to_bits`/`from_bits`/字节序转换方法。 |
 | **标准库模块** | `library/std/Tapestry.toml`<br>`library/std/mem/mod.jni`<br>`library/std/mem/mod.jn`<br>`library/std/CHECKLIST.md` | 新增 `std.mem` 纯内存操作子模块（`effects = []`），遵循四阶闭环并通过 `jenny check` 与 `jenny run`。 |
-| **编译器与 `jrt` 触点** | `compiler/src/verify/decl_check.ts`<br>`compiler/src/verify/ownership_checker.ts`<br>`compiler/src/backend/js/gen.ts`<br>`compiler/runtime/jrt.ts` | 1. `decl_check.ts`：实现 `satisfiesTrait(T, "Eq" \| "Ord" \| "Hash")` 结构归纳判定（未满足约束报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）、成组覆写检查（单写 `Hash`/`Ord` 未写 `Eq` 报 `E0511`；写 `Eq` 自动关闭自动 `Hash`）；<br>2. `ownership_checker.ts`：按 `core/02 §2.1` 求值即进入规则校验 `mem.swap` / `mem.replace` / `mem.take` 的可变位置、冻结检查与同根重叠拒绝（`E0106_READONLY_PARAM_MUTATION` / `E0201_USE_AFTER_OWN` / `E0202_MUTATE_WHILE_BORROWED`）；<br>3. `gen.ts` & `jrt.ts`：生成按字段声明序/变体标签的结构化 `eq`/`hash`、字符串族 `h32.as<u64>()` 零扩展哈希、标量字节序与浮点位方法、以及 `__jn_mem_swap` / `__jn_mem_replace` / `__jn_mem_take` 的零中间析构执行语义。 |
+| **编译器与 `jrt` 触点** | `compiler/src/verify/decl_check.ts`<br>`compiler/src/verify/ownership_checker.ts`<br>`compiler/src/backend/js/gen.ts`<br>`compiler/runtime/jrt.ts` | 1. `decl_check.ts`：实现 `satisfiesTrait(T, "Eq" \| "Ord" \| "Hash")` 结构归纳判定（未满足约束报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）、成组覆写检查（单写 `Hash`/`Ord` 未写 `Eq` 报 `E0511`；写 `Eq` 自动关闭自动 `Hash`）；<br>2. `ownership_checker.ts`：按 `core/02 §2.1` 求值即进入规则校验 `mem.swap` / `mem.replace` / `mem.take` 的可变位置、冻结检查与同根重叠拒绝（`E0106_READONLY_PARAM_MUTATION` / `E0201_USE_AFTER_OWN` / `E0202_VIEW_INVALIDATION`）；<br>3. `gen.ts` & `jrt.ts`：生成按字段声明序/变体标签的结构化 `eq`/`hash`、字符串族 `h32.as<u64>()` 零扩展哈希、标量字节序与浮点位方法、以及 `__jn_mem_swap` / `__jn_mem_replace` / `__jn_mem_take` 的零中间析构执行语义。 |
 
 #### 2. 前半部分量化验收门禁（9 项）
 
@@ -249,7 +249,7 @@ pub fn take<T>(mut dest: T?) -> T?
 6. **`UniqueMove` 在 `mem.swap` / `mem.replace` / `mem.take` 下的单次析构测试（响应 `P03A-M4`）**：
    * 正例：对 `heap Node`、`Vec<String>`、结构体内部字段 `self.head` 及可空槽位 `opt: (heap Node)?` 执行 `mem.swap`、`mem.replace`、`mem.take`（覆盖正常返回、`?` 提前返回、分支汇合出口），`jrt` 审计验证底层资源恰好析构一次（`DOUBLE_DROP = 0`、`LEAK = 0`、`UAF = 0`）。
 7. **`mem.swap` / `mem.replace` 同根重叠与借用冻结拦截测试（响应 `P03A-M4`、`R2-M3`）**：
-   * 反例：`mem.swap(mut x, mut x)`、`mem.swap(mut s, mut s.field)` 静态报 **`E0106_READONLY_PARAM_MUTATION`**；`mem.replace(mut x, own x)`、`mem.replace(mut s.field, own s)` 静态报 **`E0201_USE_AFTER_OWN`**；当目标被活跃切片视图冻结时调用 `mem.replace` / `mem.swap` 静态报 **`E0202_MUTATE_WHILE_BORROWED`**。
+   * 反例：`mem.swap(mut x, mut x)`、`mem.swap(mut s, mut s.field)` 静态报 **`E0106_READONLY_PARAM_MUTATION`**；`mem.replace(mut x, own x)`、`mem.replace(mut s.field, own s)` 静态报 **`E0201_USE_AFTER_OWN`**；当目标被活跃切片视图冻结时调用 `mem.replace` / `mem.swap` 静态报 **`E0202_VIEW_INVALIDATION`**。
 8. **全标量字节序 Round-Trip 测试（响应 `P03A-M5`）**：
    * 正例：对 `u16`、`i16`（含负数 `-12345`）、`u32`、`i32`、`u64`、`i64`、`f32`、`f64` 验证 `T.from_le_bytes(x.to_le_bytes())` 与 `T.from_be_bytes(x.to_be_bytes())` 100% 还原原位模式；整数 `x.swap_bytes().swap_bytes() == x`；
    * 反例：对 `f32` / `f64` 调用 `.swap_bytes()` 静态报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**。

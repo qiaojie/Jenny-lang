@@ -15,8 +15,9 @@
    * 在 §3.2 表 1 与表 4 中，将 `Range<T>` / `RangeInclusive<T>` 的**结构所有权修复（`Structural(T)`）与 MVP 整数/有序标量区间**标为 `现行 | 阶段 1 (MVP)`；而将其**泛化 `T: Ord` 构造入口约束及 `is_empty`/`contains` 的 `T: Ord` 泛型边界**显式标为 `vnext (随 S1.5 升现行) | 阶段 1 末 (S1.4c/S1.5, P-03/P-15)`，不在依赖仍为候选时将 `T: Ord` 混标为 MVP 现行。
 2. **与 `P-03` 同批在 `next/08` 新登记通用 Trait 约束不满足诊断 `E0515_TRAIT_BOUND_UNSATISFIED`（响应 `R4-M2`）**：
    * 停止误用专指动态擦除缺实现的 `E0512_DYN_ERASURE_WITHOUT_IMPL`；与 `P-03` 同批在 `next/08` 新增 **`E0515_TRAIT_BOUND_UNSATISFIED`**（泛型实例化点或受约束内建构造如 `Range<T>` 的类型实参未满足所需的 Trait 约束），同步更新 §0.2、§3.2 表 1/表 4、§4 触点表与 §5 第 9 项。
-3. **修正 §5 第 8 项验收中的诊断码全名与 §0 版本摘要编号（响应 `R4-m1`、`R4-m2`）**：
+3. **修正 §5 第 8 项验收中的诊断码全名、具名错误合成方法 `to_any_error`/`variant_name` 细节与 §0 版本摘要编号（响应 `R4-m1`、`R4-m2` 及自查）**：
    * 将 §0.2 与 §5 第 8 项中未登记的 `E0211_MOVE_REQUIRED`、`E0201_USE_AFTER_MOVE` 修正为 `next/08` 现行注册全名 **`E0211_IMPLICIT_MOVE_FORBIDDEN`** 与 **`E0201_USE_AFTER_OWN`**；
+   * 对齐 `core/04 §2.3`：含 `parent` 或 `String` 变体的具名错误与 `AnyError` 同为 `UniqueMove ∧ NeedsDrop`（持有 `heap ErrorNode` 指针），将表 4 中 `to_any_error` 的接收者形参明确为 **`(own self) -> AnyError`**（无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误消费移交节点所有权以防双析构），并注记 `variant_name(self) -> str` 返回静态只读池切片（`Origin = ∅`，故 `retView` 为 `—`）；
    * 将 §0 各轮修订摘要依次重编号为 `§0.1`（v5）、`§0.2`（v4）、`§0.3`（v3）、`§0.4`（v2）。
 
 ### 0.2 v4 定点修订摘要（响应第三轮独立评审 R3-B1、R3-M1～M5、R3-m1～m2）
@@ -52,7 +53,7 @@
    * 补齐浮点判别方法：`f32`/`f64` 的 `is_nan(self) -> bool`、`is_infinite(self) -> bool`、`is_finite(self) -> bool`；
    * 补齐 [`core/01 §1.3`](../core/01_types.md) 整数显式变体：`wrapping_neg`、`wrapping_shl`、`wrapping_shr`、`checked_neg`、`checked_shl`、`checked_shr`；
    * 补齐 [`core/01 §3.1`](../core/01_types.md) 动态字面量池开关：`literal.enable_dynamic_pool() -> void`；
-   * 补齐 [`core/04 §1.1`](../core/04_errors_and_effects.md) 错误自动合成方法全集：无条件合成的 `error_code(self) -> i64`、`variant_name(self) -> str`、`message(self) -> String`、`declared_message(self) -> String`、`format(self) -> String`、`to_any_error(self) -> AnyError`，含 `parent` 字段变体的条件合成方法 `into_parent(own self) -> AnyError`，以及 `AnyError` 自身的 `error_code` / `message` / `format`。
+   * 补齐 [`core/04 §1.1`](../core/04_errors_and_effects.md) 错误自动合成方法全集：无条件合成的 `error_code(self) -> i64`、`variant_name(self) -> str`、`message(self) -> String`、`declared_message(self) -> String`、`format(self) -> String`、`to_any_error(own self) -> AnyError`，含 `parent` 字段变体的条件合成方法 `into_parent(own self) -> AnyError`，以及 `AnyError` 自身的 `error_code` / `message` / `format`。
 4. **对齐 `next/08` 已登记诊断码全名并消除 `impl i64` 解析/诊断矛盾（响应 `R2-M3`、`R2-M4`）**：
    * 统一使用 `next/08` 现行全名：顶层同名冲突使用 **`E0317_DUPLICATE_NAME`**；禁止用 `T { ... }` 构造不可构造内建类型使用 **`E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE`**；
    * 将 `E0513_ORPHAN_IMPL` 在 `next/08` 升为 `现行` 并明确覆盖三类违例：(a) `impl Trait for Type` 既不在 `Trait` 所属包也不在 `Type` 所属包；(b) 对非本包名义类型（含 `ownerPkg = "<builtin>"` 的 `Vec`/`String`/`SlotBuf`）编写固有 `impl`；(c) 用户手动 `impl` 编译器自动推导的四大标记特征（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）；
@@ -302,11 +303,11 @@
    | `f64` | `to_le_bytes`, `to_be_bytes` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-03`) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `P-03 §4.2` |
    | `f64` | `from_le_bytes`, `from_be_bytes` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-03`) | `scalars.jni` | `—` | `(b: [8]u8)` | `f64` | `—` | `—` | `P-03 §4.2` |
    | 全体具名 `error`（无条件合成） | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
-   | 全体具名 `error`（无条件合成） | `variant_name` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
+   | 全体具名 `error`（无条件合成） | `variant_name` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` *(静态池字符串切片，`Origin = ∅`，故 `retView` 为 `—`；手写覆写报 `E0218`)* | `core/04 §1.1` |
    | 全体具名 `error`（无条件合成） | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` *(允许用户 `impl` 覆写)* | `core/04 §1.1, §2.3` |
    | 全体具名 `error`（无条件合成） | `declared_message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
    | 全体具名 `error`（无条件合成） | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
-   | 全体具名 `error`（无条件合成） | `to_any_error` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `AnyError` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
+   | 全体具名 `error`（无条件合成） | `to_any_error` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` *(无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误移交节点所有权防双析构；手写覆写报 `E0218`)* | `core/04 §1.1, §2.3` |
    | 含 `parent` 字段的 `error`（条件合成） | `into_parent` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` *(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)* | `core/04 §1.1, §2.4` |
    | `AnyError` | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `core/04 §1.1` |
    | `AnyError` | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `core/04 §1.1` |
@@ -314,7 +315,7 @@
    | `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-15`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §2.2`, `P-15` |
    | *(内建类型查询算符)* | `sizeof<T>()` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `ensures result > 0` | `next/00`, `P-15 §3.5` |
    | *(内建类型查询算符)* | `alignof<T>()` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `ensures result > 0` | `next/00`, `P-15 §3.5` |
-   | *(内建类型查询算符)* | `typeid<T>()` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-15`) | `marker.jni` | `T` *(`¬IsView(T)` 且非 `void`/`never`，否则报 `E0340`)* | `()` | `u64` | `—` | `—` | `next/01 §2.2`, `P-15 §3.5` |
+   | *(内建类型查询算符)* | `typeid<T>()` | `vnext` *(随 `S1.5` 升现行)* | 阶段 1 末 (`P-15`) | `marker.jni` | `T` *(`¬IsView(T) ∧ ¬ContainsBrand(T)` 且非 `void`/`never`，否则报 `E0340`)* | `()` | `u64` | `—` | `—` | `next/01 §2.2`, `P-15 §3.5` |
 
 > **阶段 2 扩展预告（不进入阶段 1 生成物，响应 `R3-M2`、`R3-M4`）**：
 > 1. 阶段 2 存储域内建类型（`BumpArena<'a>`、`ArenaError`、`HandleError`）将在阶段 2 `S2.2`/`S2.3` 随 `next/04`、`next/05` 升格登记入 `next/10` 并生成 `library/builtin/domains.jni`；

@@ -16,9 +16,9 @@
    * 明确将 `lv op= rhs` 的“先求值左值路径与下标子表达式一次（建立读借用）、再求值 `rhs` 与算符方法（读借用随即结束）、最后获取写侧见证完成覆写”登记为相对于普通赋值 `lv = rhs`（先右后左）的**受控例外**：既满足二元运算“先左操作数后右操作数”（`core/02 §2.1 第 1 条`）且下标只求值一次，又保证读侧临时守卫在写侧见证获取前已经结束，不会产生读写自冲突。
 2. **修复九元组 `JnTypeDict` 布局，完整保留原八元组 `retain_fn` / `release_fn` 及双模式逐指令等价不变式（响应 `R2-B2`）**：
    * 修正 §3.5 第 3 款：在 [`next/01 §3.2`](../next/01_traits_and_generics.md) 现行八元组（`size`, `align`, `copy_fn`, `drop_fn`, `retain_fn`, `release_fn`, `trace_fn`, `detach_fn`）基础上**纯粹追加第 0 槽 `type_id: u64`** 构成九元组，不删除 `retain_fn` / `release_fn`，不引入未定义的 `flags` / `vtables`，完整维持 `String` / `gc` 泛型实例的引用计数对称性与双模式逐指令等价不变式。
-3. **补齐 `CanonicalTypeKey` 全类型覆盖、泛型定义/实例化两阶段检查与 `E0341_TYPE_ID_COLLISION` 碰撞诊断（响应 `R2-M1`）**：
-   * 在 §3.5 第 4 款补齐 `shared(mode) U`、`shared(mode, weak) U`、`raw U`、`raw(mut) U` 及可空变体，并在 `heap fn` / `gc fn` 规范键中显式编码每个形参的传递三态模态（`read:` / `mut:` / `own:`）与错误通道 `!E`；
-   * 对齐 [`next/01 §4.1 第 4 条`](../next/01_traits_and_generics.md) 规定泛型形参 `T` 的 `¬IsView` 检查时机：泛型函数定义处允许写 `typeid<T>()`（经字典 `__td.type_id` 读取），**在实例化点校验具体实参满足 `¬IsView(T)`**（若以 `str` / `[]U` 实例化，在实例化点报 `E0340_INVALID_TYPE_QUERY_TARGET` 并附实例化链）；
+3. **补齐 `CanonicalTypeKey` 全类型覆盖、编译期品牌排除、泛型定义/实例化两阶段检查与 `E0341_TYPE_ID_COLLISION` 碰撞诊断（响应 `R2-M1` 及自查）**：
+   * 在 §3.5 第 4 款补齐 `shared(mode) U` / `shared(mode, weak) U`（含裸 `shared U` 归一化后的 `readonly` 模态，即 `mode` $\in \{\texttt{readonly}, \texttt{mutex}, \texttt{rwlock}, \texttt{atomic}\}$）、`borrow U` / `borrow(mut) U`、`arena str`、`raw U`、`raw(mut) U` 及可空变体，并在 `heap fn` / `gc fn` 规范键中显式编码每个形参的传递三态模态（`read:` / `mut:` / `own:`）与错误通道 `!E`；
+   * 对齐 [`next/01 §4.1 第 4 条`](../next/01_traits_and_generics.md) 与 `§4.3` 规定 `typeid<T>()` 的良构约束为 **`¬IsView(T) ∧ ¬ContainsBrand(T)`**（排除借用视图以及编译期擦除的区域品牌 `'a` 类型如 `BumpArena<'a>`、`arena('a) U`）：泛型函数定义处允许写 `typeid<T>()`（经字典 `__td.type_id` 读取），**在实例化点校验具体实参满足 `¬IsView(T) ∧ ¬ContainsBrand(T)`**（若以 `str` / `[]U` 或带品牌 `'a` 类型实例化，在实例化点报 `E0340_INVALID_TYPE_QUERY_TARGET` 并附实例化链）；
    * 在 `next/08` 新增专用诊断码 **`E0341_TYPE_ID_COLLISION`**，拦截全构建图中两个不同规范化类型产生相同 64 位 `type_id` 的哈希碰撞。
 4. **拆分阶段 1 `TypeQueryExpr` 产生式并修正具体类型查询在数组长度 `[N]T` 等常量语境的可用性（响应 `R2-M2`）**：
    * §3.5 第 1 款将阶段 1 落地的 `TypeQueryExpr` 产生式收敛为 `"sizeof" | "alignof" | "typeid"`（阶段 2 `P-16` 的 `typename` / `typeinfo` 留待阶段 2 扩展，不提前开放）；
@@ -172,7 +172,7 @@ Jenny **不设**独立的 `@operator("+=")` 重载，所有复合赋值语句 `l
    | :--- | :---: | :--- | :--- | :--- |
    | **`sizeof<T>()`** | `usize` | `T` 必须为有固定物理尺寸的完整类型（禁止 `void`、`never`、裸动态特征视图 `dyn Trait` / `mut dyn Trait`） | 编译期折叠为目标平台字节数常量，**可用于定长数组长度 `[sizeof<Header>()]u8`**（`next/00` `ArrayHead = "[" Expr "]"` 且 `core/01 §2.1` 要求编译期常量）及 `@spin expr` / `@spin fn` | 当 `T` 为未单态化的泛型形参时，降级为运行期读取隐藏字典形参 `__td.size: u64`（因非编译期常量，禁止在泛型体内用于 `[sizeof<T>()]u8` 数组长度或 `@spin expr`，违者报 `E0340`） |
    | **`alignof<T>()`** | `usize` | 同上 | 编译期折叠为目标平台字节对齐度常量（2 的幂，可用于定长数组长度、`@spin expr` / `@spin fn`） | 当 `T` 为未单态化的泛型形参时，降级为运行期读取 `__td.align: u64`（同上，禁入编译期常量位置） |
-   | **`typeid<T>()`** | `u64` | `T` 必须满足 **`¬IsView(T)`** 且非 `void`/`never`（禁止对借用视图 `str`、`[]U`、`dyn Trait`、栈闭包或含视图字段的 `struct`/`enum` 求静态类型指纹） | 编译期折叠为 64 位复合 FNV-1a 类型指纹常量（可用于 `@spin expr` / `@spin fn`） | **两阶段检查（对齐 `next/01 §4.1 第 4 条`）**：泛型定义处允许对类型形参写 `typeid<T>()` 并读取 `__td.type_id: u64`；**在每个实例化点校验具体实参满足 `¬IsView(T)`**，若以 `str` / `[]U` 等视图类型实例化，在实例化点报 `E0340_INVALID_TYPE_QUERY_TARGET`（附实例化链） |
+   | **`typeid<T>()`** | `u64` | `T` 必须满足 **`¬IsView(T) ∧ ¬ContainsBrand(T)`** 且非 `void`/`never`（禁止对借用视图 `str`、`[]U`、`dyn Trait`、栈闭包、含视图字段的 `struct`/`enum`，或携带编译期擦除区域品牌 `'a` 的类型如 `BumpArena<'a>` / `arena('a) U` 求静态类型指纹） | 编译期折叠为 64 位复合 FNV-1a 类型指纹常量（可用于 `@spin expr` / `@spin fn`） | **两阶段检查（对齐 `next/01 §4.1 第 4 条`）**：泛型定义处允许对类型形参写 `typeid<T>()` 并读取 `__td.type_id: u64`；**在每个实例化点校验具体实参满足 `¬IsView(T) ∧ ¬ContainsBrand(T)`**，若以 `str` / `[]U` 或带 `'a` 品牌的类型实例化，在实例化点报 `E0340_INVALID_TYPE_QUERY_TARGET`（附实例化链） |
 
 3. **同步扩展 [`next/01 §3.2`](../next/01_traits_and_generics.md) 运行期类型字典 `JnTypeDict`（响应 `P15-M2`、`R2-B2`）**：
    * 在 [`next/01 §3.2`](../next/01_traits_and_generics.md) 现行八元组基础上**完整保留原全部 8 个字段**（含保障 `String` / `gc` 泛型实例引用计数对称性的 `retain_fn` 与 `release_fn`），仅在第 0 槽追加 `type_id: u64` 扩展为**九元组**：
@@ -187,7 +187,7 @@ Jenny **不设**独立的 `@operator("+=")` 重载，所有复合赋值语句 `l
        - 错误结果 `U ! E1 | E2` $\rightarrow$ `"res<" + full(U) + "!" + sort(full(Ei)).join("|") + ">"`；
        - 定长数组 `[N]U` $\rightarrow$ `"[" + N + "]" + full(U)`；
        - 元组 `(U1, U2, ...)` $\rightarrow$ `"(" + full(U1) + "," + full(U2) + ... + ")"`；
-       - 存储类与外源指针包装（全集）$\rightarrow$ `"heap<" + full(U) + ">"`, `"gc<" + full(U) + ">"`, `"gc_weak<" + full(U) + ">"`, `"shared<" + mode + "," + full(U) + ">"`, `"shared_weak<" + mode + "," + full(U) + ">"`（其中 `mode` $\in \{\texttt{mutex}, \texttt{rwlock}, \texttt{atomic}\}$）, `"handle<" + full(U) + ">"`, `"arena<" + full(U) + ">"`, `"arena_mut<" + full(U) + ">"`, `"raw<" + full(U) + ">"`, `"raw_mut<" + full(U) + ">"`；
+       - 存储类与外源指针包装（全集）$\rightarrow$ `"heap<" + full(U) + ">"`, `"gc<" + full(U) + ">"`, `"gc_weak<" + full(U) + ">"`, `"shared<" + mode + "," + full(U) + ">"`, `"shared_weak<" + mode + "," + full(U) + ">"`（其中 `mode` $\in \{\texttt{readonly}, \texttt{mutex}, \texttt{rwlock}, \texttt{atomic}\}$；裸 `shared U` / `shared(weak) U` 按 [`next/00 §1.7`](../next/00_syntax_and_control_flow.md) 归一为 `mode = "readonly"`）, `"handle<" + full(U) + ">"`, `"borrow<" + full(U) + ">"`, `"borrow_mut<" + full(U) + ">"`, `"arena<" + full(U) + ">"`（含 `arena str` $\rightarrow$ `"arena<str>"`）, `"arena_mut<" + full(U) + ">"`, `"raw<" + full(U) + ">"`, `"raw_mut<" + full(U) + ">"`；
        - 装箱闭包与拥有型擦除接口（含形参三态模态 `read` / `mut` / `own` 与错误集）$\rightarrow$ `"heap_fn<(" + params(P1..Pn) + ")->" + full(Ret) + errSuffix + ">"`（其中每个形参编码为 `mode + ":" + full(Pi)`，`mode` $\in \{\texttt{read}, \texttt{mut}, \texttt{own}\}$；无错误通道时 `errSuffix = ""`，有错误通道时为 `"!" + sort(full(Ei)).join("|")`）、`"gc_fn<...>"`、`"heap_dyn<" + full(Trait) + ">"`、`"gc_dyn<" + full(Trait) + ">"`；
      * **用户包名义类型（`struct` / `enum` / `error`）**：`PkgModKey = "<pkg_id>::<mod_path>"`（无清单单文件模式取 `"<main>"`），非泛型 `CanonicalTypeKey = "<DeclName>"`，泛型实例 `CanonicalTypeKey = "<DeclName><" + full(U1) + "," + ... + ">"`。
    * **统一生成公式与全构建图碰撞诊断（`E0341_TYPE_ID_COLLISION`）**：
@@ -210,7 +210,7 @@ Jenny **不设**独立的 `@operator("+=")` 重载，所有复合赋值语句 `l
 | `@operator("[]")` 返回视图 `IsView(Elem)` 但违反 `FlowContract` / `FlowImpl`（如 `TrivialCopy` 接收者返回借用被调方局部副本内部字段的切片，或返回局部临时视图） | **`E0207_LOCAL_VIEW_RETURN_ESCAPE`** | `现行` | 返回 Origin 含被调方局部副本/局部令牌的视图（`core/03 §3.3`） |
 | 同一目标类型在全包范围内（跨 `impl` 块）对同一 `(算符, 元数)` 重复标记多个 `@operator` 方法，或同时声明 `@operator("==")` 与 `impl Eq for T` | **`E0317_DUPLICATE_NAME`** | `现行` | 包级算符或 `Eq` 契约绑定冲突 |
 | 对未定义对应 `@operator`（或未实现 `Eq`/`Ord`）的类型使用算术/位运算/比较/下标/复合赋值运算符 | **`E0339_UNKNOWN_MEMBER_OR_METHOD`** | `现行` | 该类型未声明对应的运算符方法 |
-| `sizeof<T>()` / `alignof<T>()` 的类型实参为无固定尺寸类型（`void`、`never`、裸 `dyn Trait`），或将未单态化泛型形参的 `sizeof<T>()` 用于 `[N]T` 数组长度 / `@spin expr`；或 `typeid<T>()` 的类型实参（定义处或泛型实例化点）为 `void`、`never` 或借用视图 `IsView(T)`（`str`、`[]U`、`dyn Trait`） | **`E0340_INVALID_TYPE_QUERY_TARGET`** *(新登记)* | `vnext` *(随 `S1.5` 升现行)* | 类型查询算符的目标类型实参或常量语境不满足良构约束（定义处：`next/01 §2.2`） |
+| `sizeof<T>()` / `alignof<T>()` 的类型实参为无固定尺寸类型（`void`、`never`、裸 `dyn Trait`），或将未单态化泛型形参的 `sizeof<T>()` 用于 `[N]T` 数组长度 / `@spin expr`；或 `typeid<T>()` 的类型实参（定义处或泛型实例化点）为 `void`、`never`、借用视图 `IsView(T)`（`str`、`[]U`、`dyn Trait`）或含编译期区域品牌 `ContainsBrand(T)`（`BumpArena<'a>`、`arena('a) U`） | **`E0340_INVALID_TYPE_QUERY_TARGET`** *(新登记)* | `vnext` *(随 `S1.5` 升现行)* | 类型查询算符的目标类型实参或常量语境不满足良构约束（定义处：`next/01 §2.2`） |
 | 全构建图中两个不同规范化类型键 `CanonicalTypeKey(T1) != CanonicalTypeKey(T2)` 计算出相同的 64 位 `type_id` | **`E0341_TYPE_ID_COLLISION`** *(新登记)* | `vnext` *(随 `S1.5` 升现行)* | 64 位复合 FNV-1a 类型指纹发生哈希碰撞（定义处：`next/01 §2.2`） |
 
 ---
