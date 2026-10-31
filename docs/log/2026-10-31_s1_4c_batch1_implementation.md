@@ -40,3 +40,43 @@
 - 新增回归套件 `E26 builtins (P-14 v5)`（[`compiler/tests/builtins/run_tests.ts`](../../compiler/tests/builtins/run_tests.ts) T1–T10 共 10 组测试）与 `spec_corpus/E0515/`（`E0515-N1.jn`、`E0515-N2.jn`、`E0515-P1.jn`）。
 - `node compiler/tools/regress.ts`：**26/26 全部通过**（`E16` 300 条语料 `run` 225/225 覆盖 104/104，`E23` 385 单元健全性缺陷 0/0，`E24` 差分模糊健全性缺陷 0/0）。
 - `node compiler/tools/regress.ts --catalog`：**309/309 用例 ID 完全匹配**。
+
+---
+
+## 2. 子切片 `S1.4c-2`：`P-15 v3` 运算符重载、下标/区间切片与编译期类型反射
+
+### 2.1 规范与单一真值源落地
+
+1. **文法与优先级表 [`docs/design/specs/next/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md) & [`docs/design/specs/surface/01_syntax_control_flow.md`](../design/specs/surface/01_syntax_control_flow.md)**：
+   - §1.2 增设上下文关键字 `sizeof`、`alignof`、`typeid`；
+   - §1.5 将运算符优先级表由 12 级扩展为 **14 级**（新增第 5 级移位 `<<`/`>>`、第 8 级按位与 `&`、第 9 级按位异或 `^`、第 10 级按位或 `|`，第 2 级一元前缀补 `~`）；
+   - §4.2 复合赋值扩展支持 `<<=`、`>>=`、`&=`、`^=`、`|=`；
+   - 附录 A EBNF 新增 `TypeQueryExpr = ( "sizeof" | "alignof" | "typeid" ) "<" TypeExpr ">" "(" ")"` 并将 `ArrayType` 扩展为 `"[" ( INT_LIT | IDENT | TypeQueryExpr ) "]" TypeExpr`，共 **134 条产生式**（`grammar-sync`/`grammar-check` 同步通过）。
+2. **所有权、视图与泛型规范同步**：
+   - [`docs/design/specs/core/02_ownership_and_borrowing.md`](../design/specs/core/02_ownership_and_borrowing.md)：§2.2 明确运算符不支持 `own` 操作数（须走具名方法以保持调用点显式 `own`），§2.5 明确运算符接收者遵循方法接收者自动脱壳，§5 明确复合赋值 `lv op= rhs` 左值预订与同根冲突检查规则；
+   - [`docs/design/specs/core/03_views_and_origin.md`](../design/specs/core/03_views_and_origin.md)：§2.2 明确 `c[i]`、`c[start..end]`、`c[start..=end]` 当返回 `IsView(R)` 时建立 `Origin(result) = Origin(c)` 视图边；
+   - [`docs/design/specs/next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md)：§1.7–§1.8 落地 `@operator("op")` 14 个运算符白名单、下标读 `[]` / 下标写 `[]=` / 区间切片 `Range<usize>`、`RangeInclusive<usize>` 重载、复合赋值降级及左值单次求值语义；§2.2–§2.3 与 §3.2.1 落地 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` / `.dyn_type_id()` 及 64-bit FNV-1a 规范化类型名指纹算法（碰撞诊断 `E0341_TYPE_ID_COLLISION`、非法查询目标 `E0340_INVALID_TYPE_QUERY_TARGET`）。
+3. **注册表升格**：
+   - `next/08_diagnostics_registry.md`：`E0340_INVALID_TYPE_QUERY_TARGET`、`E0341_TYPE_ID_COLLISION` 升格为 `现行`（`diag-sync`/`diag-check` 通过）；
+   - `next/09_attributes_registry.md`：`@operator` 升格为 `现行`（`attr-sync`/`attr-check` 通过）；
+   - `next/10_builtins_registry.md`：`dyn_type_id`、`sizeof<T>()`、`alignof<T>()`、`typeid<T>()` 升格为 `现行`（`builtin-sync`/`builtin-check` 通过）。
+
+### 2.2 编译器与运行时实现
+
+1. **前端解析与文法同步**：
+   - `compiler/src/syntax/feature.ts`：对齐 14 级优先级表，`tableBp`/`tableAssoc` 跳过第 2 级一元前缀以避免二元 `-` 误绑为前缀优先级；
+   - `compiler/src/frontend/rd_parser.ts` & `compiler/src/syntax/expr_core/index.ts`：解析 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` 为 `TypeQueryExpr`，支持在 `[sizeof<T>()]u8` 数组长度位出现；
+   - `compiler/src/hir/desugar.ts`：保留 `TypeQueryExpr` 并在 `AssignStmt` 上保留 `op`（`=` / `+=` / `<<=` 等）供后端实现左值单次求值。
+2. **类型查询、指纹与 `@operator` 校验（[`compiler/src/sema/type_id.ts`](../../compiler/src/sema/type_id.ts) & [`compiler/src/verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts)）**：
+   - 实现 64-bit FNV-1a 规范化类型指纹 `fnv1a64TypeId` 与编译期布局大小/对齐估算 `computeLayoutSizeAlign`（支持 `[sizeof<T>()]u8` 折叠）；
+   - 拦截裸 `dyn Trait` / 裸切片 `[]T` / `void` 上的 `sizeof`/`alignof` 及含未绑定泛型形参或 `dyn` 的 `typeid`（报 `E0340_INVALID_TYPE_QUERY_TARGET`）；全模块登记的 `typeid` 指纹做碰撞检测（报 `E0341_TYPE_ID_COLLISION`）；
+   - 校验 `@operator("op")` 仅挂 `impl` 方法、符号属 14 个白名单、参数个数与接收者模式合法（禁 `own` 参数、禁 `!=`/`<`/`<=`/`>`/`>=` 直接绑定），并将自定义二元/一元/下标/切片运算符接入表达式类型推导与复合赋值检查。
+3. **所有权检查与运行时执行（[`compiler/src/verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)、[`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts)、[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)）**：
+   - `ownership_checker.ts`：支持自定义 `c[i]` / `c[a..b]` 返回视图时建立 `Origin(c)` 借用边，支持 `c[i] = v` 与 `lv op= rhs` 的 `CallReserve` 同根读写冲突拦截（`v[0] += v[0]` 报 `E0106`）；
+   - `gen.ts` & `jrt.ts`：实现 `@operator` 方法运行期分派、`[]T` / `[N]T` / `Vec<T>` / `String` / `str` 的区间切片视图 `c[start..end]` 与 `c[start..=end]`（越界或 `start > end` 触发 `INDEX_OUT_OF_BOUNDS`）、`rt.compoundAssign` 左值单次求值（区分局部 `Cell` 与复合路径 `Loc` 以保持 `mut` 借用写透且不误增外层代际号）、`typeid<T>()` 与 `.dyn_type_id()` 一致性求值。
+
+### 2.3 验证与量化指标（`S1.4c-2`）
+
+- 新增回归套件 `E27 operators & type queries (P-15 v3)`（[`compiler/tests/operators/run_tests.ts`](../../compiler/tests/operators/run_tests.ts) T1–T7 共 7 组测试）与 `spec_corpus/E0340/`、`spec_corpus/E0341/` 正反例。
+- `node compiler/tools/regress.ts`：**26/26 全部通过**（`E5` 134/134 产生式，`E16` 304 条语料 `run` 229/229 覆盖 106/106，`E23` 393 单元健全性缺陷 0/0，`E24` 差分模糊健全性缺陷 0/0）。
+- `node compiler/tools/regress.ts --catalog`：**309/309 用例 ID 完全匹配**。
