@@ -67,3 +67,38 @@
 ### 2.3 回测结果
 - `node compiler/tools/regress.ts`：**25 / 25 全部通过**（`E2` 109 码 / 18 别名，`E9` 147 通过，`E15` D2=0，`E16` 291 条 `run` 216/216 通过，`E19` `tsc` 0 错误）；
 - `node compiler/tools/regress.ts --catalog`：309 / 309 一致。
+
+---
+
+## 3. 子切片 `S1.4b-3`（`T-4`：最小 `std` 标准库重建、`E0339` 未知成员/方法拦截与 `dyn` 7 擦除位补齐）
+
+### 3.1 规范回填与旧版标准库归档
+1. **旧版 `library/std/` 归档与 Stage 1 最小 `std` 重建**：
+   - 将 v2.0 时代的 `library/std/`（含 `borrowed`、`&mut`、`effects [...]` 等失效语法）整体 `git mv` 归档至 [`library/archive/v2.0_std/`](../../library/archive/v2.0_std/)；
+   - 按 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 四阶闭环重建 Stage 1 最小 `library/std/`：包清单 [`library/std/Tapestry.toml`](../../library/std/Tapestry.toml)、根门面 [`mod.jni`](../../library/std/mod.jni) / [`mod.jn`](../../library/std/mod.jn)，以及 5 个效果承载子模块（`io`、`fs`、`net`、`env`、`process`）+ 1 个纯模块（`math`）的配对 `.jni` + `.jn` 与 `jenny_test` 验收块；
+   - 7 个模块经 `node compiler/src/jenny.ts check` 与 `node compiler/src/jenny.ts run` 全部零诊断通过，6 组 `jenny_test` 全部通过。
+2. **[`docs/design/specs/surface/03_stdlib_surface.md`](../design/specs/surface/03_stdlib_surface.md) §2、§4、§6（`T-4` / `G-24`）**：
+   - 补齐 `Vec<T>` 的 `is_empty(self) -> bool`、`clear(mut self)`、`reserve(mut self, additional: i64)`、`truncate(mut self, len: i64)`、`insert(mut self, index: i64, own val: T)`、`remove(mut self, index: i64) -> T`；
+   - 补齐 `String` 的 `is_empty(self) -> bool`、`clear(mut self)`，以及 `str` / `literal` / `[]T` 的 `is_empty(self) -> bool`；
+   - 新增 §6 规定 Stage 1 最小 `std` 模块表与未知成员/方法访问诊断规则（`E0339_UNKNOWN_MEMBER_OR_METHOD`）。
+3. **[`docs/design/specs/core/03_views_and_origin.md`](../design/specs/core/03_views_and_origin.md) §3.1 & [`docs/design/specs/next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §2.1**：
+   - 回填栈上 `dyn Trait` / `mut dyn Trait` 全部 7 类语法擦除落点（`val`/`var` 初始化、赋值右值 `=`、调用实参、函数/闭包返回、结构体字段初始化、枚举/错误变体载荷、元组/定长数组元素）的 `E0512`、`E0106`、`E0202` 与 `Origin` 规则。
+4. **[`docs/design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)**：
+   - 登记现行错误码 `E0339`（`E0339_UNKNOWN_MEMBER_OR_METHOD`）并运行 `diag-sync`。
+
+### 3.2 编译器与语料落地
+1. **[`compiler/src/sema/builtins.ts`](../../compiler/src/sema/builtins.ts)、[`compiler/src/verify/bounds_prover.ts`](../../compiler/src/verify/bounds_prover.ts)、[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)**：
+   - 在 `builtins.ts` 注册 `Vec`/`String`/`str`/`literal`/`[]T` 补齐方法签名；
+   - 在 `bounds_prover.ts` 的 `MUT_METHODS` 中加入 `reserve`、`truncate`、`insert`、`remove` 以触发 `K4` 序列长度事实失效；
+   - 在 `jrt.ts` 实现运行期 `is_empty`、`clear`、`reserve`、`truncate`、`insert`、`remove` 及其对活跃切片视图的 `invalidateElemViews` 失效标记。
+2. **[`compiler/src/verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts) & [`compiler/src/verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)**：
+   - 在 `decl_check.ts` 实现 `checkMethodOrAssocCall` 与 `checkFieldAccess`（对已知内建类型、`[]T`、`dyn Trait` 拦截未知成员/方法/关联函数报 `E0339`；未知/泛型类型按 Q4 免报），并消除 `TupleExpr`/`ArrayLitExpr` 在 `checkLit` 中的重复 `checkErasure` 调用；
+   - 在 `ownership_checker.ts` 的 `collectOriginIn` 与 `consumeInit` 中补齐全部 7 类 `dyn`/`mut dyn` 擦除落点的可变源检查（`E0106`）、冻结检查（`E0202`）与借用求值。
+3. **语料与单测**：
+   - 新增 [`compiler/tests/spec_corpus/E0339/E0339-N1.jn`](../../compiler/tests/spec_corpus/E0339/E0339-N1.jn)、[`E0339-N2.jn`](../../compiler/tests/spec_corpus/E0339/E0339-N2.jn)、[`E0339-P1.jn`](../../compiler/tests/spec_corpus/E0339/E0339-P1.jn)；
+   - 将 [`compiler/tests/spec_corpus/E0711/E0711-N5/case.jn`](../../compiler/tests/spec_corpus/E0711/E0711-N5/case.jn) 中误写为只读切片 `v: []i64` 调用 `v.clear()` 的形参修正为 `mut v: Vec<i64>`；
+   - 在 [`compiler/tests/sema/flow_summary_tests.ts`](../../compiler/tests/sema/flow_summary_tests.ts) 新增 `T32`、`T33`。
+
+### 3.3 回测结果
+- `node compiler/tools/regress.ts`：**25 / 25 全部通过**（`E2` 110 码 / 18 别名，`E9` 149 通过，`E11` 14 通过，`E16` 294 条 `run` 219/219 通过、覆盖 102/102 码，`E19` `tsc` 0 错误，`E23`/`E24` 健全性缺陷 0/0）；
+- `node compiler/tools/regress.ts --catalog`：309 / 309 一致。
