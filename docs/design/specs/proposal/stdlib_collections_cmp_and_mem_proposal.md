@@ -116,9 +116,10 @@ pub fn replace<T>(mut dest: T, own src: T) -> T
 // 将可空槽位 dest: T? 置为 null，并将原值作为 T? 移出返回（等价于 dest.take()）
 pub fn take<T>(mut dest: T?) -> T?
 
-// 编译期常量：查询类型在当前目标平台下的物理字节大小与对齐度
-pub fn size_of<T>() -> i64
-pub fn align_of<T>() -> i64
+// 注：查询类型的编译期字节大小、对齐度与 64 位类型指纹统一使用语言内建算符（无需 import std.mem，见 P-14 / P-15）：
+//   sizeof<T>() -> usize
+//   alignof<T>() -> usize
+//   typeid<T>() -> u64
 ```
 
 * **为什么 `mem.replace` 是 L0 安全且完备的**：

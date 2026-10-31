@@ -254,6 +254,8 @@
    | 全体具名 `error`（无条件合成） | `error_code` / `variant_name` / `message` / `declared_message` / `format` / `to_any_error` | `marker.jni` | `—` | `(self)` | `i64` / `str` / `String` / `String` / `String` / `AnyError` | `—` | `—` *(编译器合成；手写除 `message` 外报 `E0218`)* | `core/04 §1.1` |
    | 含 `parent` 字段的 `error`（条件合成） | `into_parent` | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` *(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)* | `core/04 §1.1`, `§2.4` |
    | `AnyError` | `error_code` / `message` / `format` | `marker.jni` | `—` | `(self)` | `i64` / `String` / `String` | `—` | `—` | `core/04 §1.1` |
+   | `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §2.2`, `P-15` |
+   | *(编译期类型查询内建算符)* | `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` | `scalars.jni` | `T` | `()` | `usize` / `usize` / `u64` | `—` | `ensures result > 0` *(编译期常量算符，见 `P-15 §3.5`)* | `next/00`, `next/01 §2.2`, `P-15` |
 
 ---
 
