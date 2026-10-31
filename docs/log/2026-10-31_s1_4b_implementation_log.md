@@ -37,3 +37,33 @@
 ### 1.3 回测结果
 - `node compiler/tools/regress.ts`：**25 / 25 全部通过**（`E9` 141 通过，`E11` 14 通过，`E15` D3 降至 7，`E16` 291 条中 `run` 216/216、`gap` 75、覆盖 101/101 码，`E19` `tsc` 0 错误）；
 - `node compiler/tools/regress.ts --catalog`：309 / 309 一致。
+
+---
+
+## 2. 子切片 `S1.4b-2`（`T-3`：包/模块装载器核心、`[modules]` 可见性、`pub import` 与跨模块 `FlowImpl`）
+
+### 2.1 规范回填
+1. **[`docs/design/specs/surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) §4、附录 A（`P-13`）**：
+   - 确立 `Tapestry.toml` 为唯一包根标识，从入口文件所在目录向上搜索 `Tapestry.toml`，未找到时进入“无清单单文件模式”（本地跨文件 `import` 报 `E0504_UNEXPORTED_MODULE`）；
+   - 确立包身份唯一性（`pkg_id`：路径包取 `path:<canonical_abs_dir>`，版本包取 `<name>@<version>`），所有包均可声明 `[package]`，`pkg` 可见性与 `E0513` 孤儿规则一律按 `pkg_id` 判定；
+   - 定义 `[modules]` 显式模块表与模块级可见性（根模块默认 `vis = "pub"`，子模块默认 `vis = "pkg"`，可由 `[modules]` 显式覆写为 `"pub"` 或 `"pkg"`）；
+   - 定义 `pub import` 门面重导出与结构体/枚举/错误的伴随 `impl` 块及变体可见性；
+   - 定义 `.jni` + `.jn` + `.jnsum` 三平面契约与跨模块 `FlowImpl` / `EffectSummary` 传递规则。
+2. **[`docs/design/specs/core/03_views_and_origin.md`](../design/specs/core/03_views_and_origin.md) §3.6 & [`docs/design/specs/core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §5.1**：
+   - 回填跨模块 `FlowImpl` 按模块依赖 DAG 拓扑逆序推导注入，纯 `.jni` 蓝图回退 `FlowContract` 并触发 `"此处使用签名契约"` 诊断注明。
+3. **[`docs/design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)**：
+   - 将 `E0514` 更名为 `E0514_INVALID_PACKAGE_MANIFEST`（原名 `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` 移入 §3 退役别名）。
+
+### 2.2 编译器与语料落地
+1. **[`compiler/src/module/package.ts`](../../compiler/src/module/package.ts)**：
+   - 实现 `findPkgRoot` 向上搜索 `Tapestry.toml` 及无清单单文件模式 `isManifestLess`；
+   - 实现同干 `.jni` 与 `.jn` 配对合并装载（`parsePairedModule` / `mergePairedAst`），兼顾 `.jni` 可见性与 `.jn` 函数体；
+   - 实现 `[modules]` 表解析与 `E0514_INVALID_PACKAGE_MANIFEST` 校验、两级可见性（模块级 `vis` + 符号级 `pub`/`pkg`/私有）、以及 `collectImportedModules` 拓扑逆序依赖收集。
+2. **[`compiler/src/hir/desugar.ts`](../../compiler/src/hir/desugar.ts)、[`compiler/src/sema/types.ts`](../../compiler/src/sema/types.ts)、[`compiler/src/verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)、[`compiler/src/sema/check.ts`](../../compiler/src/sema/check.ts)**：
+   - `desugarModule` 第 1 遍纳入同干蓝图与跨模块导入声明（含模块限定函数名注册）；
+   - `sema/check.ts` 按拓扑逆序为含 `.jn` 实现的依赖模块推导 `FlowImpl` 注入 `externalImpls`，纯 `.jni` 模块回退 `FlowContract`；
+   - 在 [`compiler/tests/sema/flow_summary_tests.ts`](../../compiler/tests/sema/flow_summary_tests.ts) 新增 `T26`～`T31` 覆盖全部 6 项准出验收场景，并为多文件规范语料补齐 `Tapestry.toml`。
+
+### 2.3 回测结果
+- `node compiler/tools/regress.ts`：**25 / 25 全部通过**（`E2` 109 码 / 18 别名，`E9` 147 通过，`E15` D2=0，`E16` 291 条 `run` 216/216 通过，`E19` `tsc` 0 错误）；
+- `node compiler/tools/regress.ts --catalog`：309 / 309 一致。
