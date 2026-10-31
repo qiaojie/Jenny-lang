@@ -829,4 +829,35 @@ fn b() -> i64 {
   assert.equal(call(ld, "b"), 1n); // 堆壳 take 恰一次：重复会 DOUBLE_DROP
 });
 
+test("泛型见证字典 JnWitnessDict (01/🟠-3 & B1)：受约束调用经 __td 分派，未绑定方法在运行期亦由 TypeConfusion 兜底拦截", () => {
+  const ld = compile(`
+trait Measurable {
+  fn measure(self) -> i64
+}
+struct Item {
+  v: i64,
+}
+impl Measurable for Item {
+  fn measure(self) -> i64 { return self.v * 2 }
+}
+fn run_bound<T: Measurable>(x: T) -> i64 {
+  return x.measure()
+}
+fn run_unbound<T>(x: T) -> i64 {
+  return x.measure()
+}
+fn ok_call() -> i64 {
+  val it: Item = Item { v: 21 }
+  return run_bound(it)
+}
+fn bad_call() -> i64 {
+  val it: Item = Item { v: 21 }
+  return run_unbound(it)
+}
+`);
+  assert.equal(call(ld, "ok_call"), 42n);
+  const badRes = run(ld, "bad_call");
+  assert.equal(badRes.kind, "illtyped");
+});
+
 console.log(`\n${passed} passed`);

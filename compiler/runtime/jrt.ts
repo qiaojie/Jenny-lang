@@ -178,7 +178,7 @@ export interface HfnV {
   readonly fn: (...args: Value[]) => Value;
   readonly env: Cell[];
 }
-/** 泛型实例化类型字典（next/01 §3.2 JnTypeDict 的参考执行形态）：size + align + type_id + 谓词位 */
+/** 泛型实例化类型字典与见证字典（next/01 §3.2 JnTypeDict / §3.4 JnWitnessDict 的参考执行形态） */
 export interface TypeDict {
   readonly k: "tdict";
   readonly name: string | null;
@@ -187,6 +187,7 @@ export interface TypeDict {
   readonly align: bigint;
   readonly trivialCopy: boolean;
   readonly needsDrop: boolean;
+  readonly allowedMethods: ReadonlySet<string> | null;
 }
 export type Value =
   | bigint
@@ -760,12 +761,16 @@ export class Runtime {
   }
 
   /**
-   * 泛型实例化类型字典（next/01 §3.2）：由实参值推导具体类型名、布局与谓词位。
+   * 泛型实例化类型字典与见证字典（next/01 §3.2 / §3.4）：由实参值推导具体类型名、布局与谓词位，
+   * 并携带形参 Trait 约束允许调用的方法白名单 `allowedMethods`（null 表示未受静态本地约束限制）。
    * 值给不出类型信息（形参未以裸 `T` 出现）时 name 为 null —— 谓词位按不可知假处理。
    */
-  dictOf(v: Value, site: string): TypeDict {
+  dictOf(v: Value, site: string, allowedMethods?: readonly string[]): TypeDict {
+    const allowed = allowedMethods !== undefined ? new Set(allowedMethods) : null;
     const name = this.valueTypeName(v, site);
-    if (name === null) return { k: "tdict", name: null, id: 0n, size: 0n, align: 1n, trivialCopy: false, needsDrop: false };
+    if (name === null) {
+      return { k: "tdict", name: null, id: 0n, size: 0n, align: 1n, trivialCopy: false, needsDrop: false, allowedMethods: allowed };
+    }
     const st = this.valueStorage(v, site);
     const { size, align } = this.layoutOfName(name);
     return {
@@ -776,6 +781,7 @@ export class Runtime {
       align,
       trivialCopy: st === "trivial",
       needsDrop: st === "unique" || st === "shared",
+      allowedMethods: allowed,
     };
   }
 
@@ -2134,6 +2140,22 @@ export class Runtime {
       return m.fn(place, ...args);
     }
     return this.builtin(recv, base, name, args, site, scalarHint);
+  }
+
+  /** 泛型形参 `x: T` 上的受约束方法分派（next/01 §3.4 JnWitnessDict）：校验方法属于 Trait 约束见证字典 */
+  callBound(td: TypeDict | undefined, recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string): Value {
+    if (td !== undefined && td.allowedMethods !== null && !td.allowedMethods.has(name)) {
+      throw new TypeConfusion(`jrt：泛型见证字典未包含方法 ${name} @${site}`);
+    }
+    return this.call(recv, name, args, site, scalarHint);
+  }
+
+  /** 泛型形参 `T.f(...)` 上的受约束关联函数分派（next/01 §3.4 JnWitnessDict） */
+  callBoundStatic(td: TypeDict | undefined, name: string, args: readonly Value[], site: string): Value {
+    if (td === undefined || td.name === null || (td.allowedMethods !== null && !td.allowedMethods.has(name))) {
+      throw new TypeConfusion(`jrt：泛型见证字典未包含关联函数 ${name} @${site}`);
+    }
+    return this.callStatic(td.name, name, args, site);
   }
 
   /** own self 作用于 heap T：pointee 移出，堆壳释放（消费式解壳，core/02 §2.5 第 3 条） */

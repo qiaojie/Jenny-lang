@@ -117,13 +117,12 @@
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
 | `E0505` | `E0505_UNDECLARED_FFI_IMPORT` | E | 现行 | surface/02 §4.3、core/04 §5.2 | 源码 `import c "<header>" as <alias>` 所在包缺失 `Tapestry.toml`、`[ffi]` 表未登记 `<alias>`、或 `"<header>"` 未包含在 `[ffi].<alias>.headers` 中（2026-10-31 S1.4b-4 由预留转为现行） |
-| `E0506` | `E0506_IMPL_EFFECT_EXCEEDS_TRAIT` | E | vnext | next/01 §1.4 | 实现方法推导效果集超出 trait 声明包（`allow_effects`）的效果上限（S1.4 已实现，随 next/01 卷升格转现行） |
-| `E0507` | `E0507_IMPL_PRECONDITION_STRENGTHENED` | E | vnext | next/01 §1.4 | 实现方法 `requires` 严于 trait 声明（S1.3 已实现：可证明违例才报，规范已落地随卷升格转现行） |
-| `E0508` | `E0508_IMPL_POSTCONDITION_WEAKENED` | E | vnext | next/01 §1.4 | 实现方法 `ensures` 未蕴含 trait 声明（S1.3 已实现：可证明违例才报，规范已落地随卷升格转现行） |
-| `E0509` | `E0509_SEMVER_BEHAVIORAL_REGRESSION` | E | 预留 | next/01 §1.4、附录 | 行为退化，归宿待裁定（S2-GAP-10） |
+| `E0506` | `E0506_IMPL_EFFECT_EXCEEDS_TRAIT` | E | 现行 | next/01 §1.4 | 实现方法推导效果集超出 trait 声明包（`allow_effects`）的效果上限（S1.4 已实现，2026-11-01 S1.5 随 next/01 升格转现行） |
+| `E0507` | `E0507_IMPL_PRECONDITION_STRENGTHENED` | E | 现行 | next/01 §1.4 | 实现方法 `requires` 严于 trait 声明（S1.3 已实现：可证明违例才报，2026-11-01 S1.5 随 next/01 升格转现行） |
+| `E0508` | `E0508_IMPL_POSTCONDITION_WEAKENED` | E | 现行 | next/01 §1.4 | 实现方法 `ensures` 未蕴含 trait 声明（S1.3 已实现：可证明违例才报，2026-11-01 S1.5 随 next/01 升格转现行） |
 | `E0510` | `E0510_UNDECLARED_RT_INTRINSIC` | E | 预留 | surface/02 附录 B | FFI 白盒桥接，细则随 FFI 专章回归 |
 | `E0511` | `E0511_IMPL_TRAIT_METHOD_MISSING` | E | 现行 | next/01 §1.2、§1.4 | `impl Trait for Type` 未满足 trait 要求：抽象方法缺失/签名不符、impl 目标解析到非 trait 声明，或为名义类型显式编写 `impl Hash` / `impl Ord` 而未显式提供配套的 `impl Eq`（或 `@operator("==")`）（S1.3 登记、2026-10-31 S1.4c-3 扩充成组覆写规则并升现行） |
-| `E0512` | `E0512_DYN_ERASURE_WITHOUT_IMPL` | E | vnext | next/01 §2.1 | 具体类型擦除为 `dyn Trait` / `heap dyn Trait` 但无对应 `impl Trait for T`（S1.3 裁定登记、已实现，随卷升格转现行） |
+| `E0512` | `E0512_DYN_ERASURE_WITHOUT_IMPL` | E | 现行 | next/01 §2.1 | 具体类型擦除为 `dyn Trait` / `heap dyn Trait` 但无对应 `impl Trait for T`（S1.3 裁定登记、已实现，2026-11-01 S1.5 随 next/01 升格转现行） |
 | `E0513` | `E0513_ORPHAN_IMPL` | E | 现行 | next/01 §1.1、§1.4、next/10 §1 | 包级孤儿规则违例：`impl Trait for Type` 既不在 trait 所属包也不在 type 所属包声明；或对非本包名义类型（含 `ownerPkg = "<builtin>"` 的内建名义类型 `Vec`/`String`/`SlotBuf` 等）编写固有 `impl`；或用户手写 `impl` 四大自动标记特征（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）（2026-10-31 S1.4c-1 升格为现行并扩充覆盖范围） |
 | `E0514` | `E0514_INVALID_PACKAGE_MANIFEST` | E | 现行 | surface/02 §4 | `Tapestry.toml` 清单配置非法（`[package]` 字段非法、`[modules]` 路径不存在或 `vis` 取值不在 `"pub"` / `"pkg"` 内、`[ffi]` 字段/能力名非法或含重复/悬空未使用别名等；2026-10-31 S1.4b 由 `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` 扩充更名） |
 | `E0515` | `E0515_TRAIT_BOUND_UNSATISFIED` | E | 现行 | next/01 §1.1、§1.2、§4.1、next/10 §1 | 泛型函数/类型实例化点或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）的类型实参不满足所需的 Trait 约束（含 `Eq`/`Ord`/`Hash`）（2026-10-31 S1.4c-1 登记，S1.4c-3 升格为现行） |
@@ -146,6 +145,7 @@
 | `W0710` | `W0710_EXTERNAL_CALL_UNDER_MASKED_LOCK` | W | vnext | next/02 §8.2 | `mask [Lock]` 下的外部调用 |
 | `E0209` | — | E | 退役 | next/04 §0（第五轮） | 原 `ARENA_PTR_ESCAPE` / `LOCAL_ARENA_ESCAPE` 静态禁令已废止，码号不复用 |
 | `E0503` | — | E | 退役 | core/04 §5.1 | 已并入 `E0204` |
+| `E0509` | — | E | 退役 | next/01 §1.4 | 2026-11-01 S1.5 随 next/01 升格裁定退役：跨版本行为退化需跨版本双份构建图比对，属包发布工具链审计职责，不设单次编译期诊断码；码号不复用；最后全名入 §3 退役名 |
 | `E0708` | — | E | 退役 | next/02 §9 | 原悬空码号，已实体化为 `W0708` |
 | `E0712` | — | E | 退役 | next/02 §1.3；core/00 A7 | 2026-10-30 内存简化 M-S1 退役：`String` 删去 SSO、异步帧与纤程控制块地址恒定，可搬移存储为空集，“地址引用跨挂起点”不再是违例；跨挂起点的来源改写、提前释放分别由 `E0202` / `E0106`、`E0203` / `E0207` 承担。码号不复用；最后全名入 §3 退役名 |
 | `E0905` | — | E | 退役 | surface/02 §6 | 2026-10-30 S1.4 第三轮验收裁定退役：字面量集合比对可被算术拆分或哑分支零成本绕过且易误伤协议魔数，反硬编码审计移交 Code Review；码号不复用；最后全名入 §3 退役名 |
@@ -161,6 +161,7 @@
 | `E0712_FRAME_VIEW_ACROSS_AWAIT` | `E0712` | 退役 | 2026-10-28 改名 `E0712_ADDRESS_REF_ACROSS_SUSPEND`，判定扩到一切地址引用（M-AX-09） |
 | `E0712_ADDRESS_REF_ACROSS_SUSPEND` | `E0712` | 退役 | 2026-10-30 内存简化 M-S1 随码退役（可搬移存储为空集） |
 | `E0905_TEST_LITERAL_OVERFITTING` | `E0905` | 退役 | 2026-10-30 S1.4 第三轮验收裁定随码退役：反硬编码审计移交 Code Review |
+| `E0509_SEMVER_BEHAVIORAL_REGRESSION` | `E0509` | 退役 | 2026-11-01 S1.5 随码退役：跨版本行为退化移交发布工具链审计 |
 | `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` | `E0514` | 退役 | 2026-10-31 S1.4b-2 随 `P-13` 改名为 `E0514_INVALID_PACKAGE_MANIFEST`（依赖包均须含 `[package]` 表，原“非根包禁写 `[package]`”废止） |
 | `E0328_ARENA_RETURN_UNMAPPED_DOMAIN` | `E0328` | 退役 | 2026-10-28 改义为 `E0328_ARENA_VIEW_ESCAPES_CALL`：参数直通返回的计数交接删除（D6-a′，M-K1-09、M-K1-10） |
 | `E0335_GUARD_IN_NON_TREE_STORAGE` | `E0335` | 退役 | 2026-10-28 改名 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`：`ContainsGuard` 并入 `TreeOnly`，非树宿主以 core/00 A12 表为准（M-K4-03、M-K5-03） |

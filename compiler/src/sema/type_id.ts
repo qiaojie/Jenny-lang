@@ -249,13 +249,14 @@ export function evalLayout(
     case "TypeFn":
       return { size: 16, align: 8 };
     case "TypeRef": {
-      if (t.inner.kind === "TypeDyn" || t.inner.kind === "TypeFn") {
+      const inner = t.inner.kind === "TypeNullable" ? t.inner.inner : t.inner;
+      if (inner.kind === "TypeDyn" || inner.kind === "TypeFn") {
         return { size: 16, align: 8 };
       }
       if (
         t.ctor === "arena" &&
-        (t.inner.kind === "TypeSlice" ||
-          (t.inner.kind === "TypeName" && t.inner.path.length === 1 && t.inner.path[0] === "str"))
+        (inner.kind === "TypeSlice" ||
+          (inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "str"))
       ) {
         return { size: 16, align: 8 };
       }

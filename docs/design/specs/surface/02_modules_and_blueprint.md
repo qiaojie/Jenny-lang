@@ -5,7 +5,7 @@
 > **验证状态**：誊写自旧卷已过推演部分 + 新 effect 模型改写；待 M0 准出
 > **旧卷出处**：`archive/v2.0/specs/09_literate_blueprint_and_contracts.md`；`archive/v2.0/specs/12_package_management_and_module_system.md` §1–§3/§6
 > **GAP 修复**：E0503 并入 E0204（core/04 §5.1）；`effects [...]` 签名子句全卷删除（推导制）；旧示例 `usize` 改 `i64`（S1-PATCH-1）
-> **MVP 边界**：无 dylib 热替换、无 `spindle pack/.jnast`、无契约差分 semver-check（E0506–E0509 deferred）；FFI 白盒桥接（E0505/E0510）仅保留条文骨架，细则随 FFI 章节回归。
+> **MVP 边界**：无 dylib 热替换、无 `spindle pack/.jnast`、无契约差分 semver-check（`E0509` 已退役下沉至工具侧文档；`E0506`–`E0508` 已随 [`next/01`](../next/01_traits_and_generics.md) 升格现行）；FFI 白盒桥接（`E0505` 已落地，`E0510` 随 FFI 细则回归）。
 
 ---
 
@@ -104,6 +104,7 @@ libm = { headers = ["math.h"], effects = [] }
   2. **私有实现平面（`.jn`）**：承载函数体与模块私有辅助定义；
   3. **编译产物派生元数据平面（`.jnsum`）**：按模块拓扑序自底向上编译 `.jn` 时产出，记录每函数的 `FlowImpl` 视图流摘要（core/03 §3.6）、`EffectSummary` 效果推导集（core/04 §5.1）及签名缓存依赖键 `sig_key`。跨模块调用直接注入被调模块的 `FlowImpl` 与 `EffectSummary`；相邻构建对比 `FlowImpl` 边集扩大时报 `W0202_FLOW_IMPL_WIDENED`。
 - **包发布与验真**：源码包发布包含 `Tapestry.toml`、全部 `.jni` / `.jn` 与预编译 `.jnsum`；消费或入库时编译器重推 `.jn` 并校验与 `.jnsum` 完全一致且满足 `FlowImpl ⊆ FlowContract` 及 `allow_effects` 上限。
+- **Trait 定义包 `allow_effects` 变更的 SemVer Major 与重编义务（`01/🟡-6` 落卷，2026-11-01 `S1.5`）**：由于导出 `pub trait` 的库包以其 `Tapestry.toml` 的 `[package] allow_effects` 作为抽象 Trait 方法的效果上限 $\varepsilon_{\max}(m_{\text{trait}})$（见 [next/01 §1.4.3](../next/01_traits_and_generics.md)），修改该库包的 `[package] allow_effects` 属于**破坏性语义变更（SemVer Major）**——收紧上限可导致下游 `impl Trait for Type` 违反 `E0506_IMPL_EFFECT_EXCEEDS_TRAIT`，放宽上限则扩大下游 `dyn Trait` 虚表调用方的推导效果集并可能触发 `E0204_EFFECT_GRANT_VIOLATION`；`.jnsum` 的缓存依赖键 `sig_key` 必须纳入被依赖 Trait 定义包的 `allow_effects` 指纹，下游包升级版本后必须重跑效果推导与门禁校验。
 
 ### 4.5 语言内建层（`builtin`）与标准库包（`std`）正交分层（2026-10-31 `S1.4c-1` / `P-14` 回填）
 Jenny 的基础能力严格分为职责正交的两层：

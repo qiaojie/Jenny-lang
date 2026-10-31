@@ -201,6 +201,8 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
      - **门禁 2（传递并入调用方上限核对）**：$E_{\text{cap}}(\text{callee})$ **无条件传递并入** `P` 中调用者函数的推导集，并沿调用图向上传播，最终必须满足 $\text{Effects}(f_P) \subseteq P.\text{package}.\text{allow\_effects}$（违者报 **`E0204_EFFECT_GRANT_VIOLATION`**）。
      - **传递依赖（`A → B → C`）封装与不泄露**：包 `A` 的 `[dependencies]` 仅需声明直接依赖 `B` 的 `allow_effects`，无需列出 `B` 的内部间接依赖 `C`；但 `C` 触及的能力标签已并入 `B` 的导出函数推导集，故 `A` 对 `B` 的依赖授权及 `A` 的 `[package] allow_effects` 仍须包含该能力标签。
      - **高阶回调跨包调用的责任归属**：当包 `A` 向无能力纯库 `B` 的高阶函数 `B.map(xs, fn(x) => io.println(x))` 传入闭包时，`IO` 源自 `A` 词法作用域内的闭包构造体，直接计入 `A` 外围函数的推导集；纯库 `B` 自身的推导集仍为 `{}`，无需在 `B` 的 `Tapestry.toml` 中声明 `IO`。
+     - **`dyn Trait` 虚表调用的效果传导（`01/🟠-1` 落卷，2026-11-01 `S1.5`）**：对 `x: dyn Trait` / `heap dyn Trait` / `gc dyn Trait` 的虚表方法调用 `x.m(...)`，因编译期底层具体类型已被擦除，推导器将 Trait 方法的效果上限集 $\varepsilon_{\max}(\text{Trait}::m)$（即 Trait 定义包的 `[package] allow_effects` 授予集，见 [next/01 §1.4.3](../next/01_traits_and_generics.md)）直接并入外围调用函数的推导集，并受调用方包的 `allow_effects` 边界校验（`E0204`）。
+     - **泛型 `<T: Trait>` 受约束调用的参数化效果摘要（`01/🟠-2` 落卷，2026-11-01 `S1.5`）**：泛型函数 `fn f<T: Trait>(x: T)` 内调用 `x.m(...)` 时，不按粗粒度上限 $\varepsilon_{\max}(\text{Trait}::m)$ 保守封顶，而是在 `f` 的效果摘要 `EffectSummary` 中记录参数化依赖项 `boundCalls: [(T, Trait, m)]`；当调用点以具体类型实参 `c: Concrete`（实例化 `T = Concrete`）调用 `f(c)` 时，推导器精确代入 `impl Trait for Concrete` 中具体实现方法 `Concrete::m` 的真实推导效果集 $\varepsilon_{\text{infer}}(\text{Concrete}::m)$（若实参仍为外层泛型形参 `U`，则继续沿泛型调用链向调用方传递参数化依赖），与高阶闭包单态化同构。
   - 推导集 − grant ≠ ∅（越界使用未授予能力）→ 报 **`E0204_EFFECT_GRANT_VIOLATION`**（合并旧 E0204/E0503），诊断列出越界标签、首次引入的函数与调用链；
   - grant − 推导集 ≠ ∅（过度授予）→ 审计警告，供 `spindle audit` 收敛最小授权；
 - **推导诊断事实**：`AllocNative` 等纯实现事实仍被推导并进入诊断输出（`--ai-json`），但不构成 grant 义务、不进任何签名。

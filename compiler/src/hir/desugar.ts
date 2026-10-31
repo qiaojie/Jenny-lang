@@ -29,6 +29,8 @@ import type {
   Stmt,
   StructDecl,
   TypeExpr,
+  TypeName,
+  TypeParam,
 } from "../frontend/surface_ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type {
@@ -878,7 +880,7 @@ function registerSig(
 }
 
 /** 第 2 遍：脱糖函数体 */
-function pushFn(fn: FnDecl, owner: string | null, ownerTypeParams: readonly string[], fns: CoreFn[]): void {
+function pushFn(fn: FnDecl, owner: string | null, ownerTypeParams: readonly TypeParam[], fns: CoreFn[]): void {
   if (fn.body === null) return;
   const prevAlias = selfAlias;
   selfAlias = owner;
@@ -891,11 +893,21 @@ function pushFn(fn: FnDecl, owner: string | null, ownerTypeParams: readonly stri
       span: p.span,
     }));
     const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
+    const allTps = [...ownerTypeParams, ...fn.typeParams];
+    const typeParamBounds: Record<string, string[]> = {};
+    for (const tp of allTps) {
+      const bs = (tp.bounds ?? [])
+        .filter((b): b is TypeName => b.kind === "TypeName")
+        .map((b) => b.path[b.path.length - 1] ?? "");
+      if (bs.includes("Ord") && !bs.includes("Eq")) bs.push("Eq");
+      if (bs.length > 0) typeParamBounds[tp.name] = bs;
+    }
     fns.push({
       name: fn.name,
       owner,
       isDrop,
-      typeParams: [...ownerTypeParams, ...fn.typeParams.map((tp) => tp.name)],
+      typeParams: allTps.map((tp) => tp.name),
+      typeParamBounds,
       params,
       ret: coreType(fn.ret !== null ? fn.ret.type : null),
       body: desugarBlock(fn.body),
@@ -1019,15 +1031,14 @@ export function desugarModule(
         break;
       case "ImplDecl": {
         const owner = implOwner(item);
-        const tps = item.typeParams.map((tp) => tp.name);
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, owner, tps, fns);
+          if (m.kind === "FnDecl") pushFn(m, owner, item.typeParams, fns);
         }
         break;
       }
       case "TraitDecl":
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, item.name, item.typeParams.map((tp) => tp.name), fns);
+          if (m.kind === "FnDecl") pushFn(m, item.name, item.typeParams, fns);
         }
         break;
       default:

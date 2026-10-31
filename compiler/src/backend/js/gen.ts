@@ -30,6 +30,7 @@ import type {
   StructDecl,
   TraitDecl,
   TypeExpr,
+  TypeParam,
 } from "../../frontend/surface_ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import { evalLayout, evalTypeId, type TypeQueryContext } from "../../sema/type_id.ts";
@@ -146,6 +147,8 @@ export class JsGen {
   /** 声明为栈 `dyn` / `mut dyn` 的绑定（js 变量名）——根位赋值走 storeDyn 重借（S1.3 B3） */
   private readonly dynBinds = new Set<string>();
   private readonly bindScalars = new Map<string, string>();
+  /** 绑定类型为裸泛型形参 `T`（或 `heap T`）时记录其形参下标 `tpIdx`，供见证字典方法分派（next/01 §3.4） */
+  private readonly bindTypeParams = new Map<string, number>();
   private readonly uncheckSeqs = new Set<string>(); // uncheck 列出序列名（下标走 rt.uindex）
   private readonly unsupported: string[] = [];
 
@@ -525,10 +528,48 @@ export class JsGen {
       // 只读标量形参按值复制并定型（TrivialCopy）；mut 形参保持位置引用，写入落到调用方
       const pScalar = this.scalarOf(p.type);
       if (pScalar !== null) this.bindScalars.set(js, pScalar);
+      const tpIdx = this.bareTypeParamIdx(p.type);
+      if (tpIdx >= 0) this.bindTypeParams.set(js, tpIdx);
       const s = p.mode === null && !p.isSelf ? pScalar : null;
       const init = s !== null ? `rt.coerce(rt.use(a${i}, ${this.site(p.span)}), ${JSON.stringify(s)}, ${this.site(p.span)})` : `a${i}`;
       this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${init}, ${s !== null || owned}, ${this.site(p.span)});`);
     });
+  }
+
+  /** 若类型标注为当前函数的裸类型形参 `T`（或 `heap T`），返回其形参下标；否则返回 -1 */
+  private bareTypeParamIdx(t: TypeExpr | null): number {
+    if (t === null || this.fn === null || this.fn.typeParams.length === 0) return -1;
+    const inner = t.kind === "TypeRef" && t.ctor === "heap" ? t.inner : t;
+    if (inner.kind === "TypeName" && inner.path.length === 1 && (inner.segArgs[0]?.length ?? 0) === 0) {
+      return this.fn.typeParams.indexOf(inner.path[0] ?? "");
+    }
+    return -1;
+  }
+
+  /** 提取泛型形参 `tp` 的 Trait 约束允许调用的方法白名单；若含未解析外部 Trait 则返回 null */
+  private allowedMethodsForTypeParam(tp: TypeParam): string[] | null {
+    const out = new Set<string>();
+    for (const b of tp.bounds ?? []) {
+      if (b.kind !== "TypeName") continue;
+      const bName = lastSeg(b.path);
+      if (bName === "Eq") {
+        out.add("eq");
+      } else if (bName === "Ord") {
+        out.add("cmp");
+        out.add("eq");
+      } else if (bName === "Hash") {
+        out.add("hash");
+      } else if (bName === "Send" || bName === "Share") {
+        // 标记 Trait 无方法
+      } else {
+        const td = this.traits.get(bName);
+        if (td === undefined) return null;
+        for (const m of td.members) {
+          if (m.kind === "FnDecl") out.add(m.name);
+        }
+      }
+    }
+    return [...out];
   }
 
   /**
@@ -775,6 +816,13 @@ export class JsGen {
         }
         const sc = this.scalarOf(s.typeAnn) ?? this.exprScalar(s.value);
         if (sc !== null) this.bindScalars.set(js, sc);
+        const tpIdx =
+          this.bareTypeParamIdx(s.typeAnn) >= 0
+            ? this.bareTypeParamIdx(s.typeAnn)
+            : s.value.kind === "IdentExpr"
+              ? (this.bindTypeParams.get(this.lookup(s.value.name) ?? "") ?? -1)
+              : -1;
+        if (tpIdx >= 0) this.bindTypeParams.set(js, tpIdx);
         const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${v}, true, ${st});`);
         break;
@@ -792,6 +840,13 @@ export class JsGen {
         }
         const sc = this.scalarOf(s.typeAnn) ?? this.exprScalar(s.value);
         if (sc !== null) this.bindScalars.set(js, sc);
+        const tpIdx =
+          this.bareTypeParamIdx(s.typeAnn) >= 0
+            ? this.bareTypeParamIdx(s.typeAnn)
+            : s.value.kind === "IdentExpr"
+              ? (this.bindTypeParams.get(this.lookup(s.value.name) ?? "") ?? -1)
+              : -1;
+        if (tpIdx >= 0) this.bindTypeParams.set(js, tpIdx);
         const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${v}, true, ${st});`);
         break;
@@ -1579,6 +1634,11 @@ export class JsGen {
         const ps = e.args.map((a, i) => this.argOwned(a, v.tupleTypes?.[i] ?? null));
         return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${ps.join(", ")}])`);
       }
+      const tpStaticIdx = this.fn?.typeParams.indexOf(owner) ?? -1;
+      if (tpStaticIdx >= 0) {
+        const args = e.args.map((a) => this.arg(a));
+        return this.tmp(`rt.callBoundStatic(__td${tpStaticIdx}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
+      }
       if (
         this.structs.has(owner) ||
         this.enums.has(owner) ||
@@ -1606,7 +1666,11 @@ export class JsGen {
             const code = this.arg(a);
             return usedInDict.has(i) ? this.tmp(code) : code;
           });
-          const dicts = dictSrc.map((i) => (i >= 0 ? `rt.dictOf(${args[i]}, ${st})` : `rt.dictOf(undefined, ${st})`));
+          const dicts = dictSrc.map((i, ti) => {
+            const allowed = this.allowedMethodsForTypeParam(f.decl.typeParams[ti]!);
+            const allowedArg = allowed !== null ? `, ${JSON.stringify(allowed)}` : "";
+            return i >= 0 ? `rt.dictOf(${args[i]}, ${st}${allowedArg})` : `rt.dictOf(undefined, ${st}${allowedArg})`;
+          });
           return this.tmp(`${f.js}(${[...dicts, ...args].join(", ")})`);
         }
         const args = e.args.map((a) => this.arg(a));
@@ -1619,6 +1683,13 @@ export class JsGen {
       const args = e.args.map((a) => this.arg(a));
       const sc = this.exprScalar(c.target);
       const scArg = sc === "f32" ? `, "f32"` : "";
+      const recvTpIdx =
+        c.target.kind === "IdentExpr"
+          ? (this.bindTypeParams.get(this.lookup(c.target.name) ?? "") ?? -1)
+          : -1;
+      if (recvTpIdx >= 0) {
+        return this.tmp(`rt.callBound(__td${recvTpIdx}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scArg})`);
+      }
       return this.tmp(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scArg})`);
     }
     if (c.kind === "IdentExpr" && this.lookup(c.name) === null) {
@@ -1641,7 +1712,11 @@ export class JsGen {
           const code = this.arg(a);
           return usedInDict.has(i) ? this.tmp(code) : code;
         });
-        const dicts = dictSrc.map((i) => (i >= 0 ? `rt.dictOf(${args[i]}, ${st})` : `rt.dictOf(undefined, ${st})`));
+        const dicts = dictSrc.map((i, ti) => {
+          const allowed = this.allowedMethodsForTypeParam(f.decl.typeParams[ti]!);
+          const allowedArg = allowed !== null ? `, ${JSON.stringify(allowed)}` : "";
+          return i >= 0 ? `rt.dictOf(${args[i]}, ${st}${allowedArg})` : `rt.dictOf(undefined, ${st}${allowedArg})`;
+        });
         return this.tmp(`${f.js}(${[...dicts, ...args].join(", ")})`);
       }
       const args = e.args.map((a) => this.arg(a));

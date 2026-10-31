@@ -673,7 +673,11 @@ export function checkDeclRules(
     for (const tp of tps) {
       const s = new Set<string>();
       for (const b of tp.bounds ?? []) {
-        if (b.kind === "TypeName") s.add(lastSeg(b));
+        if (b.kind === "TypeName") {
+          const bn = lastSeg(b);
+          s.add(bn);
+          if (bn === "Ord") s.add("Eq");
+        }
       }
       outMap.set(tp.name, s);
     }
@@ -1015,6 +1019,49 @@ export function checkDeclRules(
     return null;
   };
 
+  const hasUnresolvedTraitBound = (tpName: string): boolean => {
+    const bs = ctx.typeParams.get(tpName);
+    if (bs === undefined) return false;
+    for (const b of bs) {
+      if (!idx.traits.has(b) && !AUTO_MARKER_TRAITS.has(b)) return true;
+    }
+    return false;
+  };
+
+  const findTraitBoundMethod = (tpName: string, methodName: string, isAssoc: boolean): FnDecl | null => {
+    const bs = ctx.typeParams.get(tpName);
+    if (bs === undefined) return null;
+    for (const bName of bs) {
+      const tr = idx.traits.get(bName);
+      if (tr === undefined) continue;
+      for (const m of tr.members) {
+        if (m.kind === "FnDecl" && m.name === methodName) {
+          const hasSelf = m.params.length > 0 && m.params[0].isSelf;
+          if (isAssoc ? !hasSelf : hasSelf) return m;
+        }
+      }
+    }
+    return null;
+  };
+
+  const findTraitBoundOperator = (tpName: string, op: string, arity: number): FnDecl | null => {
+    const bs = ctx.typeParams.get(tpName);
+    if (bs === undefined) return null;
+    for (const bName of bs) {
+      const tr = idx.traits.get(bName);
+      if (tr === undefined) continue;
+      for (const m of tr.members) {
+        if (m.kind === "FnDecl" && m.params.length === arity) {
+          const opAttr = m.attrs.find(
+            (a) => a.name === "operator" && a.args.length === 1 && a.args[0]?.kind === "string" && a.args[0].text.slice(1, -1) === op,
+          );
+          if (opAttr !== undefined) return m;
+        }
+      }
+    }
+    return null;
+  };
+
   /** 调用签名（参数类型 + 返回类型；self 形参已剔除）；自由函数 / impl 方法 / 变体载荷 / 内建 */
   const sigOf = (e: Expr, env: ReadonlyMap<string, TypeExpr>): { params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null => {
     if (e.kind !== "CallExpr") return null;
@@ -1074,6 +1121,20 @@ export function checkDeclRules(
         const tm = idx.traits.get(dynTrait)?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === c.name);
         if (tm) return { params: tm.params.filter((p) => !p.isSelf).map((p) => p.type), ret: tm.ret?.type ?? null };
       }
+      if (recvKey !== null && ctx.typeParams.has(recvKey) && bt0 !== null && bt0 !== undefined) {
+        if (c.name === "dyn_type_id") return { params: [], ret: U64 };
+        const tm = findTraitBoundMethod(recvKey, c.name, false);
+        if (tm !== null) {
+          const okRet = substSelf(tm.ret?.type ?? null, bt0);
+          const ret = tm.ret?.error && okRet
+            ? ({ kind: "TypeResult", ok: okRet, error: tm.ret.error, span: e.span } as TypeExpr)
+            : okRet;
+          return {
+            params: tm.params.filter((p) => !p.isSelf).map((p) => substSelf(p.type, bt0)),
+            ret,
+          };
+        }
+      }
       if (recvKey !== null) {
         const m = idx.methods.get(`${recvKey}.${c.name}`);
         if (m) return { params: m.params.filter((p) => !p.isSelf).map((p) => p.type), ret: m.ret?.type ?? null };
@@ -1101,8 +1162,22 @@ export function checkDeclRules(
           return { params: [bt0], ret: { kind: "TypeName", path: ["Ordering"], segArgs: [[]], span: e.span } as TypeExpr };
         }
       }
-      // 关联路径调用 E.V(...) / Vec.new()：先试变体载荷，再试内建关联函数
+      // 关联路径调用 E.V(...) / Vec.new() / T.default()：先试变体载荷，再试类型形参关联函数与内建关联函数
       if (c.target.kind === "IdentExpr") {
+        if (!env.has(c.target.name) && ctx.typeParams.has(c.target.name)) {
+          const tm = findTraitBoundMethod(c.target.name, c.name, true);
+          if (tm !== null) {
+            const tpTy: TypeExpr = { kind: "TypeName", path: [c.target.name], segArgs: [[]], span: e.span };
+            const okRet = substSelf(tm.ret?.type ?? null, tpTy);
+            const ret = tm.ret?.error && okRet
+              ? ({ kind: "TypeResult", ok: okRet, error: tm.ret.error, span: e.span } as TypeExpr)
+              : okRet;
+            return {
+              params: tm.params.map((p) => substSelf(p.type, tpTy)),
+              ret,
+            };
+          }
+        }
         const v = idx.variants.get(`${c.target.name}.${c.name}`) ?? idx.variants.get(c.name);
         if (v?.variant.tuplePayload) {
           return {
@@ -1150,6 +1225,12 @@ export function checkDeclRules(
   const checkMethodOrAssocCall = (c: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
     if (c.target.kind === "IdentExpr" && !env.has(c.target.name)) {
       const host = c.target.name;
+      if (ctx.typeParams.has(host)) {
+        if (!hasUnresolvedTraitBound(host) && findTraitBoundMethod(host, c.name, true) === null) {
+          diag(E0339, `类型形参 \`${host}\` 的 Trait 约束未声明关联函数 \`${c.name}\``, c.span);
+        }
+        return;
+      }
       if (BUILTIN_HOSTS.has(host)) {
         if (!BUILTIN_FUNCS.has(`${host}.${c.name}`) && !idx.methods.has(`${host}.${c.name}`) && !idx.variants.has(`${host}.${c.name}`)) {
           diag(E0339, `内建类型 \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
@@ -1213,6 +1294,12 @@ export function checkDeclRules(
     if (bt.kind === "TypeName") {
       const tname = lastSeg(bt);
       if (tname === "<opaque>" || tname === "Self") return;
+      if (ctx.typeParams.has(tname)) {
+        if (!hasUnresolvedTraitBound(tname) && c.name !== "dyn_type_id" && findTraitBoundMethod(tname, c.name, false) === null) {
+          diag(E0339, `类型形参 \`${tname}\` 的 Trait 约束未声明方法 \`${c.name}\``, c.span);
+        }
+        return;
+      }
       if (BUILTIN_HOSTS.has(tname)) {
         const isErr = idx.enums.get(tname)?.kind === "ErrorDecl";
         const ok = BUILTIN_METHODS.has(`${tname}.${c.name}`)
@@ -1239,6 +1326,10 @@ export function checkDeclRules(
   const checkFieldAccess = (e: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
     if (e.target.kind === "IdentExpr" && !env.has(e.target.name)) {
       const host = e.target.name;
+      if (ctx.typeParams.has(host)) {
+        diag(E0339, `类型形参 \`${host}\` 没有关联常量或变体 \`${e.name}\``, e.span);
+        return;
+      }
       if (SCALARS.has(host)) {
         if (BUILTIN_CONST_MAP[`${host}.${e.name}`] === undefined) {
           diag(E0339, `标量类型 \`${host}\` 没有关联常量 \`${e.name}\``, e.span);
@@ -1261,6 +1352,10 @@ export function checkDeclRules(
     const bt = bt0.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
     if (bt.kind === "TypeName") {
       const tname = lastSeg(bt);
+      if (ctx.typeParams.has(tname)) {
+        diag(E0339, `类型形参 \`${tname}\` 不支持直接访问字段 \`${e.name}\`（Trait 约束仅提供方法）`, e.span);
+        return;
+      }
       if (tname === "SlotPut") {
         if (e.name !== "index" && e.name !== "evicted") {
           diag(E0339, `\`SlotPut\` 没有字段 \`${e.name}\``, e.span);
@@ -1291,9 +1386,12 @@ export function checkDeclRules(
         cur = f?.kind === "FieldDecl" ? f.type : null;
       } else if (seg.kind === "index") {
         if (cur.kind === "TypeName") {
-          const getOp = idx.operators.get(`${lastSeg(cur)}.[].2`);
-          if (getOp !== undefined) {
-            cur = substSelf(getOp.fn.ret?.type ?? null, cur);
+          const tname = lastSeg(cur);
+          const getOpFn =
+            idx.operators.get(`${tname}.[].2`)?.fn ??
+            (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, "[]", 2) : null);
+          if (getOpFn !== null && getOpFn !== undefined) {
+            cur = substSelf(getOpFn.ret?.type ?? null, cur);
             continue;
           }
         }
@@ -1327,11 +1425,14 @@ export function checkDeclRules(
           const ot0 = typeOf(e.operand, env);
           const ot = ot0?.kind === "TypeRef" && ot0.ctor === "heap" ? ot0.inner : ot0;
           if (ot?.kind === "TypeName") {
-            const opInfo = idx.operators.get(`${lastSeg(ot)}.${e.op}.1`);
-            if (opInfo !== undefined) {
-              const okRet = substSelf(opInfo.fn.ret?.type ?? null, ot);
-              if (opInfo.fn.ret?.error && okRet) {
-                return { kind: "TypeResult", ok: okRet, error: opInfo.fn.ret.error, span: e.span } as TypeExpr;
+            const tname = lastSeg(ot);
+            const opFn =
+              idx.operators.get(`${tname}.${e.op}.1`)?.fn ??
+              (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, e.op, 1) : null);
+            if (opFn !== null && opFn !== undefined) {
+              const okRet = substSelf(opFn.ret?.type ?? null, ot);
+              if (opFn.ret?.error && okRet) {
+                return { kind: "TypeResult", ok: okRet, error: opFn.ret.error, span: e.span } as TypeExpr;
               }
               return okRet;
             }
@@ -1354,11 +1455,14 @@ export function checkDeclRules(
         const lt0 = typeOf(e.left, env);
         const lt = lt0?.kind === "TypeRef" && lt0.ctor === "heap" ? lt0.inner : lt0;
         if (lt?.kind === "TypeName") {
-          const opInfo = idx.operators.get(`${lastSeg(lt)}.${e.op}.2`);
-          if (opInfo !== undefined) {
-            const okRet = substSelf(opInfo.fn.ret?.type ?? null, lt);
-            if (opInfo.fn.ret?.error && okRet) {
-              return { kind: "TypeResult", ok: okRet, error: opInfo.fn.ret.error, span: e.span } as TypeExpr;
+          const tname = lastSeg(lt);
+          const opFn =
+            idx.operators.get(`${tname}.${e.op}.2`)?.fn ??
+            (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, e.op, 2) : null);
+          if (opFn !== null && opFn !== undefined) {
+            const okRet = substSelf(opFn.ret?.type ?? null, lt);
+            if (opFn.ret?.error && okRet) {
+              return { kind: "TypeResult", ok: okRet, error: opFn.ret.error, span: e.span } as TypeExpr;
             }
             return okRet;
           }
@@ -1416,11 +1520,14 @@ export function checkDeclRules(
         const bt0 = typeOf(e.target, env);
         const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
         if (bt?.kind === "TypeName") {
-          const opInfo = idx.operators.get(`${lastSeg(bt)}.[].2`);
-          if (opInfo !== undefined) {
-            const okRet = substSelf(opInfo.fn.ret?.type ?? null, bt);
-            if (opInfo.fn.ret?.error && okRet) {
-              return { kind: "TypeResult", ok: okRet, error: opInfo.fn.ret.error, span: e.span } as TypeExpr;
+          const tname = lastSeg(bt);
+          const opFn =
+            idx.operators.get(`${tname}.[].2`)?.fn ??
+            (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, "[]", 2) : null);
+          if (opFn !== null && opFn !== undefined) {
+            const okRet = substSelf(opFn.ret?.type ?? null, bt);
+            if (opFn.ret?.error && okRet) {
+              return { kind: "TypeResult", ok: okRet, error: opFn.ret.error, span: e.span } as TypeExpr;
             }
             return okRet;
           }
@@ -1902,7 +2009,12 @@ export function checkDeclRules(
         if (ot !== null && (e.op === "-" || e.op === "~")) {
           if (ot.kind === "TypeName") {
             const tname = lastSeg(ot);
-            if (tname !== "<opaque>" && tname !== "Self" && !ctx.typeParams.has(tname)) {
+            if (ctx.typeParams.has(tname)) {
+              const boundOp = findTraitBoundOperator(tname, e.op, 1);
+              if (boundOp === null && !hasUnresolvedTraitBound(tname)) {
+                diag(E0339, `类型形参 \`${tname}\` 的 Trait 约束未定义一元运算符 \`${e.op}\``, e.span);
+              }
+            } else if (tname !== "<opaque>" && tname !== "Self") {
               const hasUserOp = idx.operators.has(`${tname}.${e.op}.1`);
               const okBuiltin =
                 e.op === "-"
@@ -1957,9 +2069,11 @@ export function checkDeclRules(
         if (lt?.kind === "TypeName") {
           const tname = lastSeg(lt);
           const lookupOp = e.op === "!=" ? "==" : e.op;
-          const opInfo = idx.operators.get(`${tname}.${lookupOp}.2`);
-          if (opInfo !== undefined) {
-            const rhsWant = substSelf(opInfo.fn.params[1]?.type ?? null, lt);
+          const opFn =
+            idx.operators.get(`${tname}.${lookupOp}.2`)?.fn ??
+            (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, lookupOp, 2) : null);
+          if (opFn !== null && opFn !== undefined) {
+            const rhsWant = substSelf(opFn.params[1]?.type ?? null, lt);
             checkLit(e.left, lt, env);
             checkLit(e.right, rhsWant ?? OPAQUE, env);
             const rtAfter = typeOf(e.right, env);
@@ -1979,8 +2093,7 @@ export function checkDeclRules(
             BINARY_ARITH_BIT_OPS.has(e.op) &&
             tname !== "<opaque>" &&
             tname !== "Self" &&
-            !ctx.typeParams.has(tname) &&
-            (idx.structs.has(tname) || idx.enums.has(tname))
+            (idx.structs.has(tname) || idx.enums.has(tname) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
           ) {
             diag(E0339, `类型 \`${tname}\` 未实现二元运算符 \`@operator("${e.op}")\``, e.span);
           }
@@ -1990,18 +2103,16 @@ export function checkDeclRules(
             e.right.kind !== "NullExpr" &&
             tname !== "<opaque>" &&
             tname !== "Self" &&
-            !ctx.typeParams.has(tname) &&
-            (idx.structs.has(tname) || idx.onlyEnums.has(tname)) &&
+            (idx.structs.has(tname) || idx.onlyEnums.has(tname) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname))) &&
             !satisfiesTrait(lt, "Eq", ctx.typeParams)
           ) {
-            diag(E0339, `类型 \`${tname}\` 不满足 \`Eq\` 自动合成条件且未实现 \`impl Eq\` 或 \`@operator("==")\``, e.span);
+            diag(E0339, `类型 \`${tname}\` 不满足 \`Eq\` 约束且未实现 \`impl Eq\` 或 \`@operator("==")\``, e.span);
           }
           if (
             (e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
             tname !== "<opaque>" &&
             tname !== "Self" &&
-            !ctx.typeParams.has(tname) &&
-            (idx.structs.has(tname) || idx.onlyEnums.has(tname)) &&
+            (idx.structs.has(tname) || idx.onlyEnums.has(tname) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname))) &&
             !satisfiesTrait(lt, "Ord", ctx.typeParams)
           ) {
             diag(E0339, `类型 \`${tname}\` 未实现 \`impl Ord\`，不支持有序比较运算符 \`${e.op}\``, e.span);
@@ -2267,9 +2378,11 @@ export function checkDeclRules(
         const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
         if (bt?.kind === "TypeName") {
           const tname = lastSeg(bt);
-          const opInfo = idx.operators.get(`${tname}.[].2`);
-          if (opInfo !== undefined) {
-            const idxWant = substSelf(opInfo.fn.params[1]?.type ?? null, bt);
+          const opFn =
+            idx.operators.get(`${tname}.[].2`)?.fn ??
+            (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, "[]", 2) : null);
+          if (opFn !== null && opFn !== undefined) {
+            const idxWant = substSelf(opFn.params[1]?.type ?? null, bt);
             checkLit(e.index, idxWant ?? OPAQUE, env);
             return;
           }
@@ -2280,9 +2393,14 @@ export function checkDeclRules(
             tname === "str" ||
             tname === "literal" ||
             tname === "<opaque>" ||
-            tname === "Self" ||
-            ctx.typeParams.has(tname);
-          if (!builtinIndexable && (idx.structs.has(tname) || idx.enums.has(tname) || BUILTIN_HOSTS.has(tname))) {
+            tname === "Self";
+          if (
+            !builtinIndexable &&
+            (idx.structs.has(tname) ||
+              idx.enums.has(tname) ||
+              BUILTIN_HOSTS.has(tname) ||
+              (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
+          ) {
             diag(E0339, `类型 \`${tname}\` 未实现下标读取运算符 \`@operator("[]")\``, e.span);
           }
         }
@@ -2369,6 +2487,18 @@ export function checkDeclRules(
         return;
       }
       case "AssignStmt": {
+        {
+          let cur = env.get(s.target.base) ?? null;
+          for (const seg of s.target.path) {
+            if (cur === null) break;
+            const bareCur = cur.kind === "TypeRef" && cur.ctor === "heap" ? cur.inner : cur;
+            if (seg.kind === "field" && bareCur.kind === "TypeName" && ctx.typeParams.has(lastSeg(bareCur))) {
+              diag(E0339, `类型形参 \`${lastSeg(bareCur)}\` 不支持直接访问或赋值字段 \`${seg.name}\`（Trait 约束仅提供方法）`, s.span);
+              break;
+            }
+            cur = lvalueType({ ...s.target, path: [seg] }, new Map([[s.target.base, cur]]));
+          }
+        }
         if (s.op === "=" && s.target.path.length > 0 && s.target.path[s.target.path.length - 1].kind === "index") {
           const prefixPath = s.target.path.slice(0, -1);
           const ct0 = lvalueType({ ...s.target, path: prefixPath }, env);
@@ -2380,10 +2510,12 @@ export function checkDeclRules(
             (idxTy?.kind === "TypeName" && (lastSeg(idxTy) === "Range" || lastSeg(idxTy) === "RangeInclusive"));
           if (ct?.kind === "TypeName") {
             const tname = lastSeg(ct);
-            const setOp = idx.operators.get(`${tname}.[]=.3`);
-            if (setOp !== undefined) {
-              const idxWant = substSelf(setOp.fn.params[1]?.type ?? null, ct);
-              const valWant = substSelf(setOp.fn.params[2]?.type ?? null, ct);
+            const setOpFn =
+              idx.operators.get(`${tname}.[]=.3`)?.fn ??
+              (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, "[]=", 3) : null);
+            if (setOpFn !== null && setOpFn !== undefined) {
+              const idxWant = substSelf(setOpFn.params[1]?.type ?? null, ct);
+              const valWant = substSelf(setOpFn.params[2]?.type ?? null, ct);
               for (const seg of prefixPath) if (seg.kind === "index") checkLit(seg.index, I64, env);
               checkLit(lastIdxSeg.index, idxWant ?? OPAQUE, env);
               if (valWant !== null) checkErasure(valWant, s.value, env);
@@ -2394,9 +2526,14 @@ export function checkDeclRules(
               tname === "Vec" ||
               tname === "SlotBuf" ||
               tname === "<opaque>" ||
-              tname === "Self" ||
-              ctx.typeParams.has(tname);
-            if (!builtinIndexAssignable && (idx.structs.has(tname) || idx.enums.has(tname) || BUILTIN_HOSTS.has(tname))) {
+              tname === "Self";
+            if (
+              !builtinIndexAssignable &&
+              (idx.structs.has(tname) ||
+                idx.enums.has(tname) ||
+                BUILTIN_HOSTS.has(tname) ||
+                (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
+            ) {
               diag(E0339, `类型 \`${tname}\` 未实现下标写入运算符 \`@operator("[]=")\``, s.span);
             } else if (isRangeIdx) {
               diag(E0339, `内建容器的区间切片返回只读右值视图，不支持作为赋值左值（未实现 \`@operator("[]=")\`）`, s.span);
@@ -2410,17 +2547,19 @@ export function checkDeclRules(
           const binOp = s.op.slice(0, -1);
           if (lt?.kind === "TypeName") {
             const tname = lastSeg(lt);
-            const opInfo = idx.operators.get(`${tname}.${binOp}.2`);
-            if (opInfo !== undefined) {
-              if (opInfo.fn.params[0]?.mode === "own") {
+            const opFn =
+              idx.operators.get(`${tname}.${binOp}.2`)?.fn ??
+              (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, binOp, 2) : null);
+            if (opFn !== null && opFn !== undefined) {
+              if (opFn.params[0]?.mode === "own") {
                 diag(
                   E0211,
                   `复合赋值 \`${s.op}\` 要求 \`@operator("${binOp}")\` 的接收者为只读 \`self\`（当前为 \`own self\`，触发隐式移动）`,
                   s.span,
                 );
               }
-              const retTy = substSelf(opInfo.fn.ret?.type ?? null, lt);
-              const retOk = retTy?.kind === "TypeName" && lastSeg(retTy) === tname && !opInfo.fn.ret?.error;
+              const retTy = substSelf(opFn.ret?.type ?? null, lt);
+              const retOk = retTy?.kind === "TypeName" && lastSeg(retTy) === tname && !opFn.ret?.error;
               if (!retOk) {
                 diag(
                   E0339,
@@ -2428,13 +2567,17 @@ export function checkDeclRules(
                   s.span,
                 );
               }
-              const rhsWant = substSelf(opInfo.fn.params[1]?.type ?? null, lt);
+              const rhsWant = substSelf(opFn.params[1]?.type ?? null, lt);
               if (rhsWant !== null) checkErasure(rhsWant, s.value, env);
               checkLit(s.value, rhsWant ?? OPAQUE, env);
               for (const seg of s.target.path) if (seg.kind === "index") checkLit(seg.index, I64, env);
               return;
             }
-            if (tname !== "<opaque>" && tname !== "Self" && !ctx.typeParams.has(tname) && (idx.structs.has(tname) || idx.enums.has(tname))) {
+            if (
+              tname !== "<opaque>" &&
+              tname !== "Self" &&
+              (idx.structs.has(tname) || idx.enums.has(tname) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
+            ) {
               diag(E0339, `类型 \`${tname}\` 未实现二元运算符 \`@operator("${binOp}")\`，不能使用 \`${s.op}\``, s.span);
             }
           }

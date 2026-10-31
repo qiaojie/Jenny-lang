@@ -159,6 +159,7 @@ export interface CoreFn {
   readonly owner: string | null;
   readonly isDrop: boolean;
   readonly typeParams: readonly string[];
+  readonly typeParamBounds?: Readonly<Record<string, readonly string[]>>;
   readonly params: readonly CoreParam[];
   readonly ret: CoreType | null;
   readonly body: CoreStmt;

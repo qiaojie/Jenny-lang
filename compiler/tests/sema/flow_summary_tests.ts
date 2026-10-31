@@ -12,6 +12,7 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { loadPackage } from "../../src/module/package.ts";
 import { checkModule, checkModuleReport } from "../../src/sema/check.ts";
+import { inferEffects } from "../../src/verify/effect_inferencer.ts";
 import { resolveModule } from "../../src/resolve/resolver.ts";
 import { desugarModule } from "../../src/hir/desugar.ts";
 import { checkOwnership } from "../../src/verify/ownership_checker.ts";
@@ -606,6 +607,159 @@ test("T36 全包 [package] allow_effects 与 A -> B -> C 传递依赖双重门�
     assert.deepEqual(dsB, []);
   });
 });
+
+test("T37 S1.5 B1 & 01/🟡-1: 泛型类型参数 T 的 Trait Bound 方法/运算符/字段/接收者模态校验与可空 dyn 16B 空位优化", () => {
+  // (a) 未绑定 Trait 的泛型形参调用方法/字段/运算符 → E0339
+  const badUnbound = codes(`
+fn bad_method<T>(x: T) -> i64 {
+  return x.nope()
+}
+fn bad_field<T>(x: T) -> i64 {
+  return x.f
+}
+fn bad_eq<T>(a: T, b: T) -> bool {
+  return a == b
+}
+`);
+  assert.equal(badUnbound.filter((c) => c === "E0339_UNKNOWN_MEMBER_OR_METHOD").length, 3);
+
+  // (b) 声明 Trait Bound 后合法调用方法，以及 T: Ord 隐含 Eq 允许 == 与 <
+  const okBound = codes(`
+trait Measurable {
+  fn measure(self) -> i64
+}
+fn measure_it<T: Measurable>(x: T) -> i64 {
+  return x.measure()
+}
+fn cmp_ord<T: Ord>(a: T, b: T) -> bool {
+  return a < b && a == b
+}
+fn nullable_dyn_layout() -> usize {
+  val buf: [sizeof<heap? dyn Measurable>()]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  return sizeof<heap? dyn Measurable>() + sizeof<gc? dyn Measurable>() + buf.len()
+}
+`);
+  assert.deepEqual(okBound, []);
+
+  // (c) 泛型形参 T 调用 Trait Bound 的 mut self / own self 方法时强制校验 E0106 / E0211 / E0201
+  const badModes = codes(`
+trait Actor {
+  fn step(mut self)
+  fn finish(own self) -> i64
+}
+fn bad_mut<T: Actor>(x: T) {
+  x.step()
+}
+fn bad_own_consume<T: Actor>(own x: T) -> i64 {
+  val a: i64 = x.finish()
+  val b: i64 = x.finish()
+  return a + b
+}
+`);
+  assert.ok(badModes.includes("E0106_READONLY_PARAM_MUTATION"), `期望 E0106，实际 ${JSON.stringify(badModes)}`);
+  assert.ok(badModes.includes("E0201_USE_AFTER_OWN"), `期望 E0201，实际 ${JSON.stringify(badModes)}`);
+});
+
+test("T38 S1.5 M1: 结构体字段读取 c.name 不再误并在其他类型上定义的同名方法 fn name(self) 之 IO 效果", () => {
+  withTmpDir((dir) => {
+    const entry = join(dir, "main.jn");
+    const src = `module app
+import std.io
+struct Config {
+  name: i64,
+}
+struct Logger {
+  id: i64,
+}
+impl Logger {
+  fn name(self) -> i64 {
+    io.println("reading logger name")
+    return self.id
+  }
+}
+pub fn read_config_name(c: Config) -> i64 {
+  return c.name
+}
+`;
+    writeFileSync(entry, src);
+    const fullDiags = checkFileInPkg(entry, src);
+    assert.equal(
+      fullDiags.filter((d) => d.code === "E0204_EFFECT_GRANT_VIOLATION" && d.message.includes("read_config_name")).length,
+      0,
+      `read_config_name 仅读取字段，不应被污染 IO 效果：${JSON.stringify(fullDiags)}`,
+    );
+    assert.equal(fullDiags.filter((d) => d.code === "E0204_EFFECT_GRANT_VIOLATION").length, 1);
+  });
+});
+
+test("T39 S1.5 01/🟠-1 & 01/🟠-2: dyn Trait 虚调用效果传导与泛型 <T: Trait> 参数化效果摘要实例化", () => {
+  // 01/🟠-2：同一包内 trait Action 有纯实现 PureAct 与带 IO 实现 IoAct；
+  // 泛型函数 run_generic<T: Action>(x: T) 调用 x.act()：
+  // - run_generic 自身仅记录 boundCalls，推导集为 ∅
+  // - call_pure 实例化 run_generic(p) 推导效果为 ∅
+  // - call_io 实例化 run_generic(a) 推导效果含 IO
+  withTmpDir((dir) => {
+    const entry = join(dir, "main.jn");
+    const src = `module app
+import std.io
+pub trait Action {
+  fn act(self) -> i64
+}
+pub struct PureAct { v: i64 }
+impl Action for PureAct {
+  pub fn act(self) -> i64 { return self.v }
+}
+pub struct IoAct { v: i64 }
+impl Action for IoAct {
+  pub fn act(self) -> i64 {
+    io.println("io act")
+    return self.v
+  }
+}
+pub fn run_generic<T: Action>(x: T) -> i64 {
+  return x.act()
+}
+pub fn call_pure(p: PureAct) -> i64 {
+  return run_generic(p)
+}
+pub fn call_io(a: IoAct) -> i64 {
+  return run_generic(a)
+}
+`;
+    writeFileSync(entry, src);
+    const rep = inferEffects(loadPackage(entry));
+    const byName = new Map<string, Set<string>>();
+    for (const [fn, set] of rep.sets) byName.set(fn.name, set);
+    assert.deepEqual([...(byName.get("run_generic") ?? [])], []);
+    assert.deepEqual([...(byName.get("call_pure") ?? [])], []);
+    assert.deepEqual([...(byName.get("call_io") ?? [])], ["IO"]);
+  });
+
+  // 01/🟠-1：dyn Trait 虚表调用保守并入 Trait 定义包 allow_effects 上限集
+  withTmpDir((dir) => {
+    writeFileSync(
+      join(dir, "Tapestry.toml"),
+      `[package]\nname = "app"\nallow_effects = ["IO"]\n`,
+    );
+    const entry = join(dir, "main.jn");
+    const src = `module app
+import std.io
+pub trait LoggerTrait {
+  fn log(self) -> i64
+}
+pub fn call_dyn(d: dyn LoggerTrait) -> i64 {
+  return d.log()
+}
+`;
+    writeFileSync(entry, src);
+    const pkg = loadPackage(entry);
+    const pkgRep = inferEffects(pkg);
+    const byName = new Map<string, Set<string>>();
+    for (const [fn, set] of pkgRep.sets) byName.set(fn.name, set);
+    assert.deepEqual([...(byName.get("call_dyn") ?? [])], ["IO"]);
+  });
+});
+
 
 
 

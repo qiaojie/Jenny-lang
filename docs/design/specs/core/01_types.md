@@ -178,6 +178,7 @@ pub enum NetEvent {
 | `T` | `T?` 表示 | 大小 |
 | :--- | :--- | :--- |
 | `heap U` / 函数指针 | 全零地址 `0x0` = `null` | 8B（零膨胀） |
+| `heap dyn Trait` / `gc dyn Trait`（书写 `heap? dyn Trait` / `gc? dyn Trait`） | `{ data_ptr: 0, vtable_ptr: 0 }`（`vtable_ptr == 0` 哨兵 = `null`，见 [next/01 §2.1](../next/01_traits_and_generics.md) `01/🟡-1`） | 16B（零膨胀） |
 | `bool` / 有限 `enum` | 非法位模式（`0x02` / 判别式空值） | 与原类型等大 |
 | `String` / `i64` 等满位宽值 | `{ tag: u8, val: T }` 宽带标签（S1-GAP-8；原理由“`0b10` 全零 = 合法空串”随 2026-10-30 M-S1 失效：两态 `String` 的 `ptr` 恒非空，可改用 `ptr == 0` 空位；该改动变更布局，须另立提案，现行仍为宽带标签） | 按对齐拓宽 |
 

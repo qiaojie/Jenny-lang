@@ -42,14 +42,14 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：113 码（退役 5），18 别名，23 故障名（S1.3：E0511 登记、E0507/E0508 转现行；S1.4：E0513 登记、E0506 转现行；S1.4 验收修复：E0514 登记、E0506/E0513 回 vnext；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
+test("统计：113 码（退役 6），19 别名，23 故障名（S1.5：E0509 退役入退役名，E0506/E0507/E0508/E0512 随 next/01 升格转现行；S1.3：E0511 登记；S1.4：E0513 登记；S1.4 验收修复：E0514 登记；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
   assert.equal(reg.diagnostics.length, 113);
-  assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 5);
-  assert.equal(reg.aliases.length, 18);
+  assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 6);
+  assert.equal(reg.aliases.length, 19);
   assert.equal(reg.panics.length, 23);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
   // K5 后落地批次新登记码的状态：随所属批次落地后由 已分配 改 现行 / vnext（docs/plan/k5_landing_batches_plan.md）
-  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "vnext", E0712: "退役", E0905: "退役", E0328: "vnext", E0335: "vnext", E0227: "vnext" };
+  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "vnext", E0712: "退役", E0905: "退役", E0509: "退役", E0506: "现行", E0507: "现行", E0508: "现行", E0512: "现行", E0328: "vnext", E0335: "vnext", E0227: "vnext" };
   for (const [c, st] of Object.entries(landing)) assert.equal(byCode.get(c), st, c);
   // E0712（B5 改名，2026-10-30 M-S1 退役）、E0328（B6b）、E0335（B6c）均已改名落地，见 landing 表
 });

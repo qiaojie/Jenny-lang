@@ -176,7 +176,10 @@ class Checker {
   private inDrop = false;
   private selfType: string | null = null;
   private readonly model: DesugarResult;
-  private readonly env: InferEnv = { bindingType: (n) => this.lookup(n)?.ty ?? null };
+  private readonly env: InferEnv = {
+    bindingType: (n) => this.lookup(n)?.ty ?? null,
+    typeParamBounds: (tp) => this.curFn?.typeParamBounds?.[tp],
+  };
   // ---- C3.2 视图层状态 ----
   private curFn: CoreFn | null = null;
   private curTypeParams: ReadonlySet<string> = new Set();
@@ -318,6 +321,12 @@ class Checker {
   }
 
   private classify(ty: CoreType | null): Storage {
+    if (ty !== null && ty.kind === "name" && ty.args.length === 0 && this.curTypeParams.has(ty.name)) {
+      const bounds = this.curFn?.typeParamBounds?.[ty.name] ?? [];
+      if (bounds.includes("TrivialCopy")) return "trivial";
+      if (bounds.includes("SharedValue")) return "shared";
+      return "unique";
+    }
     return storageClass(this.model, ty);
   }
 

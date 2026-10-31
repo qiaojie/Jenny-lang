@@ -34,21 +34,21 @@
 
 ### A.2 [01 Traits](./01_traits_dry_run.md)（🔴 0 / 🟠 5 / 🟡 6）
 
-next/01 无任何销项标注（页首自 2026-10-22 起注“缺陷销项台账待建”），以下“未修”均据此并抽查核实。
+next/01 已于 2026-11-01 `S1.5` 全部销项并升格为 **现行**。
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| 01/🟠-1 | `dyn` 虚调用点 effect 推导规则缺失 | T | 未修 | — |
-| 01/🟠-2 | 泛型函数跨模块 effect 元数据形态未规定 | T | 未修 | — |
-| 01/🟠-3 | 字典传递缺 trait bound 方法分派载体 | T | 未修 | — |
+| 01/🟠-1 | `dyn` 虚调用点 effect 推导规则缺失 | T | 已修 | 2026-11-01 `S1.5` 落地：next/01 §1.4.3、core/04 §5.1，`dyn Trait` 虚表调用并入 Trait 定义包 `allow_effects` 上限集 $\varepsilon_{\max}(\text{Trait}::m)$，编译器 `effect_inferencer.ts` 实装 |
+| 01/🟠-2 | 泛型函数跨模块 effect 元数据形态未规定 | T | 已修 | 2026-11-01 `S1.5` 落地：next/01 §1.4.3、core/04 §5.1，`EffectSummary.boundCalls` 参数化依赖并在实例化点代入具体 `impl` 方法效果集，编译器 `effect_inferencer.ts` 实装 |
+| 01/🟠-3 | 字典传递缺 trait bound 方法分派载体 | T | 已修 | 2026-11-01 `S1.5` 落地：next/01 §3.3 `JnWitnessDict` 编译期生成与见证字典方法分派布局，`jrt.ts` / `gen.ts` `rt.callBound` 实装 |
 | 01/🟠-4 | 泛型形参 `T` 定义处的所有权 / 特征判定层级缺失 | P1 | 已修 | 2026-10-26 [收口裁定单](../../../plan/archive/memory_closure_decisions.md) K1 落地：next/01 §4.1 抽象形参判定层级、内建标记约束 `TrivialCopy` / `SharedValue`；19 号推演 |
 | 01/🟠-5 | vtable 头部无 GC 追踪 / 终结描述 | P2a | 已修 | 2026-10-25：next/01 §2.2 vtable 头 4 增 `trace_fn`（随 GC-R4） |
-| 01/🟡-1 | `dyn` 可空形式空位表示未定义 | T | 未修 | — |
-| 01/🟡-2 | vtable `type_id` 构建期唯一性扫描未规定 | T | 未修 | — |
-| 01/🟡-3 | `dyn Trait` 合法位置与 `gc dyn` 特征归类未划定 | P1 | 已修 | 2026-10-26 收口裁定 K2：三种 `dyn` 特征归类（next/01 §2.1）、`gc(weak)` / `arena` / `shared` × `dyn` 为 ❌（next/00 §1.7.1）；`dyn` 虚调用 effect 仍属 T（01/🟠-1） |
+| 01/🟡-1 | `dyn` 可空形式空位表示未定义 | T | 已修 | 2026-11-01 `S1.5` 落地：next/01 §2.1、core/01 §6，`heap? dyn Trait` / `gc? dyn Trait` 采用 `{0, 0}` 16B 空指针位优化（`type_id.ts` `evalLayout` 实装） |
+| 01/🟡-2 | vtable `type_id` 构建期唯一性扫描未规定 | T | 已修 | 2026-10-31 `S1.2b` / `S1.4c-2` 落地：next/01 §2.2 `CanonicalTypeKey` 全构建图碰撞检测与 `E0341_TYPE_ID_COLLISION` |
+| 01/🟡-3 | `dyn Trait` 合法位置与 `gc dyn` 特征归类未划定 | P1 | 已修 | 2026-10-26 收口裁定 K2：三种 `dyn` 特征归类（next/01 §2.1）、`gc(weak)` / `arena` / `shared` × `dyn` 为 ❌（next/00 §1.7.1）；`dyn` 虚调用 effect 亦已于 `01/🟠-1` 落地 |
 | 01/🟡-4 | next/03 §2.2 规则 1 与 next/01 §2.3“借用绑定不动 `root_rc`”字面张力 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
 | 01/🟡-5 | 容器矩阵缺 `SharedValue` 元素，`pop` 计数协议未逐点规定 | P2a | 已修 | 2026-10-26 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) 落地：统一引用计数（next/03 §2.2、§4）、终结规则 C′（§11）、域结束协议（§12）；[18 号推演](./18_gc_batch_decisions_dry_run.md) |
-| 01/🟡-6 | trait 包 `allow_effects` 收紧后的跨包失效传播 | T | 未修 | — |
+| 01/🟡-6 | trait 包 `allow_effects` 收紧后的跨包失效传播 | T | 已修 | 2026-11-01 `S1.5` 落地：next/01 §1.4.3、surface/02 §4.4，修改 Trait 定义包 `[package] allow_effects` 属 SemVer Major，纳入 `.jnsum` `sig_key` 并要求下游重编复核 |
 
 ### A.3 [02 并发](./02_concurrency_dry_run.md)（🔴 1 / 🟠 7 / 🟡 9）
 
@@ -442,8 +442,8 @@ next/03 正文无任何 F 编号引用；core/00 §4.2 / 附录 B 第 6 条登�
 
 | 条目 | 摘要 | 阶段 |
 | :--- | :--- | :-: |
-| 1 | `E0509` 归宿 | T |
-| 2 | 抽象 trait 方法效果上限粒度 | T |
+| 1 | `E0509` 归宿 | 已修（2026-11-01 `S1.5`：从 `next/08` 现行诊断码移除并归入历史退役别名表，下沉至 `spindle semver-check` 工具侧文档） |
+| 2 | 抽象 trait 方法效果上限粒度 | 已修（2026-10-31 `S1.4b-4` & 2026-11-01 `S1.5`：采用 Trait 定义包 `[package] allow_effects` 授予集作为上限，结合泛型 `boundCalls` 参数化效果摘要） |
 | 3 | `dyn Trait` 参数与 `for` 遍历（GC 计划开放问题） | P2a |
 
 ### C.4 next/02 附录 B / C

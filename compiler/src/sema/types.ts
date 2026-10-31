@@ -380,6 +380,7 @@ export function placeCanEscape(
 /** 调用方绑定环境：类型推导只需按名取绑定类型 */
 export interface InferEnv {
   readonly bindingType: (name: string) => CoreType | null;
+  readonly typeParamBounds?: (tpName: string) => readonly string[] | undefined;
 }
 
 const i64 = (): CoreType => name("i64");
@@ -526,6 +527,15 @@ function callSig(
         const args = base.kind === "name" ? base.args : base.kind === "slice" || base.kind === "array" ? [base.elem] : [];
         return { sig: bi.sig, substEnv: argMap(bi.sig.typeParams, args) };
       }
+      const tpBounds = env.typeParamBounds?.(key);
+      if (tpBounds !== undefined) {
+        for (const b of tpBounds) {
+          const bSig = model.sigs.get(`${b}.${c.name}`);
+          if (bSig !== undefined) {
+            return { sig: bSig, substEnv: new Map([[b, autoDeref(rt)]]) };
+          }
+        }
+      }
     }
     const tf = traitMethodFallbackSig(rt, c.name);
     if (tf !== null) return { sig: tf.sig, substEnv: new Map() };
@@ -627,6 +637,15 @@ export function builtinSig(
         const base = autoDeref(rt);
         const args = base.kind === "name" ? base.args : base.kind === "slice" || base.kind === "array" ? [base.elem] : [];
         return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, args) };
+      }
+      const tpBounds = env.typeParamBounds?.(key);
+      if (tpBounds !== undefined) {
+        for (const b of tpBounds) {
+          const bSig = model.sigs.get(`${b}.${c.name}`);
+          if (bSig !== undefined) {
+            return { sig: bSig, builtin: null, substEnv: new Map([[b, autoDeref(rt)]]) };
+          }
+        }
       }
     }
     const tf = traitMethodFallbackSig(rt, c.name);
@@ -852,7 +871,10 @@ export function fnInferEnv(fn: CoreFn): { env: InferEnv; bind: (name: string, ty
   const table = new Map<string, CoreType | null>();
   for (const p of fn.params) table.set(p.name, p.ty);
   return {
-    env: { bindingType: (n) => table.get(n) ?? null },
+    env: {
+      bindingType: (n) => table.get(n) ?? null,
+      typeParamBounds: (tp) => fn.typeParamBounds?.[tp],
+    },
     bind: (n, ty) => table.set(n, ty),
   };
 }

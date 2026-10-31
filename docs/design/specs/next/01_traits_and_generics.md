@@ -1,8 +1,8 @@
-# vNext 规范 · 01：Trait 契约、泛型系统与容器适配（Traits, Generics & Container Adaptation）
+# 规范 · 01：Trait 契约、泛型系统与容器适配（Traits, Generics & Container Adaptation）
 
-> **成熟度**：候选（2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
-> **层级**：vNext 候选规范（deferred 特性回归时的目标文本；节内标注 L0 公理 / L1 表面 / L2 性能）。MVP 准出前编译器不实现本卷任何特性。
-> **验证状态**：誊写自旧 04 卷已过推演主干 + 按 S2 推演 PATCH 清单重写；**纸面推演已完成**（[`../tests/01_traits_dry_run.md`](../tests/01_traits_dry_run.md)，2026-10-22；缺陷状态见[缺陷销项台账](../tests/defect_ledger.md)）。
+> **成熟度**：现行（2026-11-01 `S1.5` Stage 1 准出升格；2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
+> **层级**：现行规范（节内标注 L0 公理 / L1 表面 / L2 性能；其中 §1.3 `delegate`、§2.1 `gc dyn` 运行时与 §4.2 `@spin if` 标 deferred 随 Stage 2/3 回归）。
+> **验证状态**：誊写自旧 04 卷已过推演主干 + 按 S2 推演 PATCH 清单重写；**纸面推演与 Stage 1 编译器实现已闭环**（[`../tests/01_traits_dry_run.md`](../tests/01_traits_dry_run.md)，2026-10-22；2026-11-01 `S1.5` 全部高/中低危缺陷清零，见[缺陷销项台账](../tests/defect_ledger.md)）。
 > **誊写来源**：[`../../archive/v2.0/specs/04_traits_and_generics.md`](../../archive/v2.0/specs/04_traits_and_generics.md)（182 行全量）；[`../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md`](../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md)（S2 推演报告）。
 > **已落地 PATCH**：S2-PATCH-1（§2.1）、S2-PATCH-3（§2.1/§2.2）、S2-PATCH-4（§2.3）、S2-PATCH-5（§4.1，`Mutate` 删除已由 MVP effect 新模型消化）、S2-PATCH-6（§3.2）、S2-PATCH-9（§4 整节重写）；改写点①（effect 推导制）贯穿全卷。
 > **旧卷出处映射**：本卷 §1 ← 旧 04 §1（誊写 + 改写点①）；§2 ← 旧 04 §2（S2-PATCH-1/3/4）；§3 ← 旧 04 §3（S2-PATCH-6 + L2 措辞降级）；§4 ← 旧 04 §4（S2-PATCH-5/9 整节重写）。
@@ -153,11 +153,14 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
        $$\varepsilon_{\text{infer}}(m_{\text{impl}}) \setminus \mu_{\text{mask}}(m_{\text{impl}}) \;\subseteq\; \varepsilon_{\max}(m_{\text{trait}})$$
        - **效果上限的取值（2026-10-31 `S1.4b-4` 回填）**：所有包（含独立库包）均在其 `Tapestry.toml` 的 `[package]` 表中声明 `allow_effects` 上限（缺省 `[]`）；抽象 trait 方法（无默认体）的效果上限 $\varepsilon_{\max}(m_{\text{trait}})$ 即等于 **trait 定义包在 `Tapestry.toml` `[package] allow_effects` 声明的授予集**；带默认实现的方法，其默认体推导集本身必须 $\subseteq$ 该授予集（由普通 `E0204` 校验保证），上限同取该授予集；
        - **跨模块校验载体 = 编译产物元数据**：trait 定义模块发布时，其每个 `pub trait` 方法的效果上限作为派生元数据附着于编译产物；实现方模块编译时读取依赖产物元数据完成子集校验，**不读函数体、不回写 `.jni`**；模块发布时执行安全性校验（产物元数据与源码重新推导的一致性），与 [core/04 §5.1](../core/04_errors_and_effects.md) 的产物元数据模型同源；
+       - **Trait 定义包版本演进与重编义务（`01/🟡-6` 落卷）**：由于 $\varepsilon_{\max}(m_{\text{trait}})$ 取自 Trait 定义包的 `[package] allow_effects`，修改 Trait 定义包的 `allow_effects`（无论是收紧导致下游 `impl` 违背 `E0506`，还是放宽导致下游 `dyn Trait` 调用方推导效果集膨胀并触发 `E0204`）均属于**破坏性语义变更（SemVer Major）**，下游依赖包更新版本后必须重新执行编译期效果校验（详见 [surface/02 §4](../surface/02_modules_and_blueprint.md)）；
+       - **`dyn Trait` 虚表调用的效果传导（`01/🟠-1` 落卷）**：编译期无法获知 `x: dyn Trait` / `heap dyn Trait` / `gc dyn Trait` 的底层具体类型，因此虚表调用 `x.m(...)` 在效果推导中保守并入该 Trait 方法的上限集 $\varepsilon_{\max}(\text{Trait}::m)$（即 Trait 定义包的 `allow_effects` 授予集），并沿调用图向上传递接受调用方 `E0204` 边界检验（详见 [core/04 §5.1](../core/04_errors_and_effects.md)）；
+       - **泛型 `<T: Trait>` 受约束调用的参数化效果摘要（`01/🟠-2` 落卷）**：泛型函数 `fn f<T: Trait>(x: T)` 内调用 `x.m(...)` 时，不立即按粗粒度上限 $\varepsilon_{\max}(\text{Trait}::m)$ 封顶，而是在 `f` 的编译期效果摘要 `EffectSummary` 中记录参数化依赖项 `boundCalls: [(T, Trait, m)]`；当调用点以具体类型实参 `c: Concrete`（实例化 `T = Concrete`）调用 `f(c)` 时，推导器精确代入 `impl Trait for Concrete` 中具体实现方法 `Concrete::m` 的真实效果集 $\varepsilon_{\text{infer}}(\text{Concrete}::m)$（若实参仍为未绑定的上层类型参数 `U`，则继续沿泛型调用链向调用方传递参数化依赖），从而在零显式效果多态标注下实现精确的静态泛型效果推导（详见 [core/04 §5.1](../core/04_errors_and_effects.md)）；
        - 若实现内部使用了锁或底层指针但对外保持纯接口，必须通过 `mask [Lock]`（effect 标签 2026-10-25 由 `Sync` 更名）/ `mask [Unsafe]` 显式消解并接受编译器证明器的逃逸/边界检验（`E0709` / `E0711`；`Sync` 与并发诊断整体随卷 02 回归）。
      - **前置条件逆变（Precondition Contravariance，违例报 `E0507`）**：实现方法的 `requires` 不得严于 `Trait` 方法声明的 `requires`（默认直接继承 `Trait` 的 `requires`）；
      - **后置条件协变（Postcondition Covariance，违例报 `E0508`）**：实现方法的 `ensures` 必须至少蕴含（Imply）`Trait` 方法声明的 `ensures`，编译器自动将 `Trait` 的 `ensures` 断言织入具体方法返回路径与契约 fuzz 压测中；
      - **判定口径（2026-10-30 裁定）**：以上两条只在编译期**能证明违例**时才报码——能证明实现前置严格更强（`E0507`）或实现后置可证不满足 trait 子句（`E0508`）才拦；证明不了的按"未证明"处理、不报错，由 `ensures` 织入与契约 fuzz 在运行期兜底。已实现的证明域：`requires true` 恒不严于、合取式中含 trait 子句即蕴含、整数域上 `> c` 与 `>= c+1` 等价（`<`/`<=` 对称）。
-   - 【待裁定】旧诊断码表中的 `E0509`（行为退化）在旧形式化规范中无任何判定规则（S2-GAP-10）。两个候选：(a) 增补第四条法则（`jenny_test` 差分行为保持）；(b) 将 `E0509` 从诊断码表移除、下沉至 `spindle semver-check` 工具侧文档。随 vNext 推演裁定。
+   - **关于旧 `E0509` 的裁定（2026-11-01 `S1.5` 裁定）**：旧诊断码表中的 `E0509`（行为退化）属于跨版本对比的工具链 `spindle semver-check` 职责而非单次编译期的 L0 类型规则，已按候选方案 (b) 从 [next/08 §2.5](./08_diagnostics_registry.md) 现行诊断码表中移除并归入历史退役别名表。
 
 > [^2] **原设计**：旧 04 卷 §1.4 法则一为"副作用子集律"——trait 与 impl 双侧签名均书写 `effects [...]` 声明子句，子集律比较双侧**声明集**。**改写理由**：MVP core/04 §5 已裁定逐函数声明制被否定（修改实现即破坏契约签名的强传染 churn、上限语义诱导保守过度声明），改为全量推导制（签名无 `effects` 子句）；声明集不复存在，子集律的比较对象相应改为"**实现侧推导集 vs trait 侧模块边界授予上限**"，跨模块载体由 `.jni` 签名改为编译产物元数据 + 发布时安全校验。
 
@@ -218,6 +221,8 @@ render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈
 | `gc dyn Trait` | `SharedValue`，本身是强 `gc` 引用 | 按统一引用计数计数（next/03 §2.2）；追踪与终结经对象头 `type_idx`，不经 vtable | 任何可持有 `gc` 的位置 |
 
 **擦除点不得含 guard**（2026-10-26，next/05 §5.3）：构造 `heap dyn` / `gc dyn` 时，具体类型须满足 $\neg\text{TreeOnly}$（含 guard 与冷 `Fiber`，2026-10-28 由 `ContainsGuard` 并入），否则报 `E0335`；因此擦除类型本身恒不含 guard（§4.3 封闭表）。
+
+**可空胖指针的空指针位优化布局（Niche Optimization，2026-11-01 `S1.5` 关闭 `01/🟡-1`）**：裸 `dyn Trait` 不定长、禁止直接后缀 `?`（`E0302_NULLABLE_DYN`，见 [next/00 §1.7](../next/00_syntax_and_control_flow.md)）；可空动态多态引用统一书写为 **`heap? dyn Trait` 与 `gc? dyn Trait`**。由于任何非空 `heap dyn Trait` / `gc dyn Trait` 实例的 `vtable_ptr`（及 `data_ptr`）恒非空，`heap? dyn Trait` 与 `gc? dyn Trait` 统一采用全零双字 `{ data_ptr: 0, vtable_ptr: 0 }` 表示 `null`，物理尺寸恒为 **16 字节、对齐 8 字节**（`sizeof<heap? dyn Trait>() == 16`，不退化为 24 字节带标签联合体；见 [core/01 §6](../core/01_types.md)）。
 
 其余存储域不提供 `dyn` 形态：`gc(weak) dyn`、`arena dyn`、`shared dyn`、`shared(weak) dyn` 报 `E0304`（next/00 §1.7.1 第 1 条）——擦除后无法按具体类型判定 `Send` / `Sync`、品牌与 `ArenaStorable`。用具名字段“包一层”并不能绕开这些限制（2026-10-26 全量推演 C-38）：`heap dyn` 字段使宿主在 arena 中仍报 `E0327`，进入 `shared` 时仍不满足 `Send` / `Sync`。替代写法按需求选：
 - arena 与 `shared` 中需要多态时，改用 `enum` 或具体类型；
@@ -318,6 +323,17 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 > 2026-10-26：原 `gc_write_barrier_flag` 删除（next/03 写屏障随统一引用计数删除）；`gc U` 元素的计数由 `retain_fn` / `release_fn` 承担，与 `String` 同一套类型驱动生成。
 
 **双模式逐指令等价不变式**：单态化（Release）与字典传递（Debug）两种编译模式，对同一程序点的 `retain` / `release` / `drop` 的**触发次数与先后顺序必须逐指令等价**（可观察析构时点不变式）；两模式允许的差异仅限于分派形式（静态直接调用 vs 描述符间接调用）与内联深度。该不变式是 Debug/Release 行为一致性的验收基准，随 vNext 推演与编译器落地逐点核验。
+
+### 3.3 泛型约束见证字典 `JnWitnessDict` 与定义处严格约束检查（2026-11-01 `S1.5` 关闭 `01/🟠-3`）
+
+为保证泛型函数在定义处完成 100% 静态类型与所有权检查、且在 Debug 字典传递模式下无需单态化即可分派 Trait 约束方法，编译器执行双层契约闭环：
+
+1. **定义处静态边界拦截（`E0339` + 接收者三态校验）**：
+   - 在泛型函数或泛型 `impl` 体内，对类型为裸泛型形参 `T`（或 `heap T`）的接收者 `x`：仅允许调用 `T` 的 Trait Bounds（含 `Ord` 自动蕴含的 `Eq`）中声明的实例方法、关联函数（`T.f(...)`）与 `@operator` 运算符；调用任何未在 Trait Bounds 中声明的方法/关联函数/运算符，或直接访问/赋值字段 `x.field`，在泛型定义处直接静态报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**；
+   - **接收者三态强制校验**：Trait 约束方法的接收者模式（默认只读 `self` / `mut self` / `own self`）在泛型定义处直接绑定到 `x: T` 的调用点——对只读形参 `x: T` 调用 `mut self` 约束方法报 **`E0106_READONLY_PARAM_MUTATION`**，调用 `own self` 约束方法未写 `own` 报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**，消费后再次使用 `x` 报 **`E0201_USE_AFTER_OWN`**。
+2. **运行期见证字典 `JnWitnessDict` 分派协议**：
+   - 当泛型形参 `T` 带有 Trait 约束 `T: B_1 + ... + B_k` 时，Debug 字典传递模式除传入 `JnTypeDict`（负责尺寸、对齐、复制、析构与 GC 追踪）外，同步为每个约束传入对应的见证函数表 **`JnWitnessDict`**（函数指针数组按 Trait 方法声明序排列，与 `VTable` 第 `6..` 槽同构）；
+   - 泛型体内对 `x.m(args...)` 或 `T.f(args...)` 的调用经 `JnWitnessDict` 间接分派（参考执行器 `jrt.ts` 中由 `TypeDict.allowedMethods` 与 `rt.callBound` / `rt.callBoundStatic` 强校验方法归属，任何越界调用立即以 `TypeConfusion` 拦截）。
 
 ---
 
@@ -430,13 +446,19 @@ pub fn push(mut self, own elem: T) -> void {
 
 ---
 
-## 5. 规范性正反例语料（vNext 推演与回归验收的锚点）
+## 5. 规范性正反例语料（推演与回归验收的锚点）
 
-```jenny
+### 5.1 正例（合法用法）
+
+```jenny fragment
 // ✅ 正例 1：空块盖章（已有方法签名全覆盖，零转发样板）
 //           关联类型不属于方法覆盖——含 `type` 成员的 trait 须在 impl 块内显式绑定
-pub struct JsonCodec { ... }              // 已实现 encode/decode/reset
-pub struct JsonFrame { ... }
+pub struct JsonCodec {
+    pub version: i64,
+}
+pub struct JsonFrame {
+    pub len: i64,
+}
 impl Codec for JsonCodec {
     type Frame = JsonFrame                // S1-10：关联类型绑定（缺绑定报 E0511）
 }
@@ -448,31 +470,35 @@ print(render_element(btn, mut canvas))
 // ✅ 正例 3：gc T 值擦除为 gc dyn Trait（托管多态指针）
 val w: gc dyn Drawable = my_gc_btn
 
-// ❌ 反例 1：gc T 值擦除为栈借用 dyn Trait（E0215 多别名变体，S2-PATCH-1）
-render_element(my_gc_btn, mut canvas)     // 拒：gc T 值只许擦除为 gc dyn Drawable
-
 // ✅ 正例 4：向下转型借用绑定（S2-PATCH-4）
 if elem is Button(b) { print(b.width) }
-
-// ❌ 反例 2：own 向下转型借用绑定（E0211 绑定变体）
-if elem is Button(b) { sink(own b) }      // 拒：b 是借用绑定
 
 // ✅ 正例 5：消费型模式绑定（位置值可消费）
 res catch err {
     if err is IoError.Failed(own pkt) { sink(own pkt) }   // pkt 获得完整所有权
 }
+```
+
+### 5.2 反例（必须静态拦截的违规写法）
+
+```jenny fragment
+// ❌ 反例 1：gc T 值擦除为栈借用 dyn Trait（E0215 多别名变体，S2-PATCH-1）
+render_element(my_gc_btn, mut canvas)     // 拒：gc T 值只许擦除为 gc dyn Drawable
+
+// ❌ 反例 2：own 向下转型借用绑定（E0211 绑定变体）
+if elem is Button(b) { sink(own b) }      // 拒：b 是借用绑定
 
 // ❌ 反例 3：里氏推导集子集律违例（E0506）
 // trait 定义包 allow_effects = ["FileSystem"]，实现体推导集含 Net
 impl StorageEngine for NetBackedStore {
     pub fn put(mut self, key: str, value: []u8) -> void ! StoreError {
-        net.replicate(key, val)          // 拒：推导集 ∋ Net ⊄ 上限 {FileSystem}
+        net.replicate(key, value)         // 拒：推导集 ∋ Net ⊄ 上限 {FileSystem}
     }
 }
 
-// ❌ 反例 4：旧语法残留（S2-PATCH-9）
-#if T is UniqueMove { ... }               // 拒：#if 已废除，写 @spin if
-val a: Array<i64> = ...                   // 拒：定长 Array<T> 已砍，用 Vec<T> 或 [N]i64
+// ❌ 反例 4：旧语法残留（S2-PATCH-9，E0105 / E0315）
+// #if T is UniqueMove { ... }            // 拒：#if 已废除，写 @spin if
+// val a: Array<i64> = ...                // 拒：定长 Array<T> 已砍，用 Vec<T> 或 [N]i64
 ```
 
 ---
@@ -486,10 +512,10 @@ val a: Array<i64> = ...                   // 拒：定长 Array<T> 已砍，用 
 | ③ S2-PATCH-3：`gc dyn` 16B `{data_ptr, vtable}` 成立 | §2.1 表格 `gc dyn` 行（脚注 3） | S2-GAP-3；GC 计划 §2.1/§3 |
 | ④ S2-PATCH-4：向下转型绑定 = 借用绑定；`own` 消费绑定可用 | §2.3（脚注 5） | S2-GAP-4；core/02 §4.6；core/04 §2.3 |
 | ⑤ S2-PATCH-5/9：删 `Mutate`、五特征表对齐 MVP、`#if`→`@spin if`、`Array`→`Vec`、`usize`→`i64` | §4.1/§4.2 整节重写 | S2-GAP-5/9；S1-PATCH-1/12/13 |
-| ⑥ S2-PATCH-6：`JnTypeDict` 八元组 + 双模式逐指令等价不变式 | §3.2 | S2-GAP-6 |
+| ⑥ S2-PATCH-6：`JnTypeDict` 九元组 + `JnWitnessDict` 见证字典 + 双模式逐指令等价不变式 | §3.2、§3.3 | S2-GAP-6；01/🟠-3 |
 
-## 附录 B：【待裁定】清单
+## 附录 B：历史待裁定项归档（已全部关闭）
 
-1. **`E0509`（行为退化）的归宿**（S2-GAP-10，§1.4.3 末条）：增补第四条里氏法则（`jenny_test` 差分行为保持）vs 下沉至 `spindle semver-check` 工具侧——随 vNext 推演裁定。
-2. **抽象 trait 方法效果上限的表达粒度**（§1.4.3 法则一）：本卷默认取 trait 定义包整包 `allow_effects` 作为上限；是否需要逐方法级更细的上限表达机制（及对应语法位置），待 vNext 推演以真实跨模块场景检验误拒/漏检后裁定。
+1. ~~**`E0509`（行为退化）的归宿**~~ **已关闭（2026-11-01 `S1.5`）**：跨版本行为退化需要新旧双版本构建图差分，不属单次编译期静态诊断；`E0509_SEMVER_BEHAVIORAL_REGRESSION` 已从 `next/08` 正式退役，移交 `spindle semver-check` 发布审计工具链（§1.4.3）。
+2. ~~**抽象 trait 方法效果上限的表达粒度**~~ **已关闭（2026-11-01 `S1.5`）**：正式锁定以 trait 定义包 `Tapestry.toml` `[package] allow_effects` 授予集作为该包 `pub trait` 的静态效果上限（`E0506`），配合泛型约束调用的参数化 `EffectSummary`（`01/🟠-2`）与 `dyn Trait` 虚调用推导规则（`01/🟠-1`），无需在函数签名重新引入逐方法 `effects` 子句（§1.4.3）。
 3. ~~**`dyn Trait` 参数与 `for` 遍历的交互**~~ **已关闭（2026-10-26）**：收口裁定 K4 定为首版不放宽 `E0215`，`gc T` 值 → 栈 `dyn Trait` 维持禁止；经 `gc` 路径的借用另由 next/03 §8.6 访问独占覆盖。原文：（§2.1 脚注 4 的边界）GC 计划 §2.5 留有开放问题"是否可放宽为允许从 `gc T` 借视图（要求视图活跃区间内源对象存在词法根且容器结构只读）"——若该放宽成立，`gc T` 值 → `dyn Trait` 的限制是否同步放宽，随 GC 阶段 1 dry-run 一并裁定，本卷当前取禁止（保守）。
