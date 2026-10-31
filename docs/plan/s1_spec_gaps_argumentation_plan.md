@@ -1,6 +1,6 @@
 # 阶段 1（S1.1–S1.4）规范缺口集中论证与回填计划（S1.4b 门禁切片）
 
-> **状态**：**已过两轮独立评审并完成修订（v3，2026-10-31）**（已完成 `T-1`～`T-5` 论证、第一轮独立评审 §7 与第二轮独立评审 §8 全部 Blocker / Major / Minor 缺陷修订，并按依赖拓扑排定 `S1.4b-1`～`S1.4b-4` 四个可独立验收的子切片）
+> **状态**：**已全部落地（2026-10-31，`S1.4b-1`～`S1.4b-4` 四个子切片全部完成并验证通过，实施日志见 [`../log/2026-10-31_s1_4b_implementation_log.md`](../log/2026-10-31_s1_4b_implementation_log.md)）**
 > **关联台账**：[`spec_gap_ledger.md`](./spec_gap_ledger.md)（`G-01`–`G-28`）
 > **专项设计提案**：[`../design/specs/proposal/package_and_module_system_proposal.md`](../design/specs/proposal/package_and_module_system_proposal.md)（**P-13**，对应议题 `T-2` & `T-3`）
 > **前置输入**：

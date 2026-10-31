@@ -102,3 +102,37 @@
 ### 3.3 回测结果
 - `node compiler/tools/regress.ts`：**25 / 25 全部通过**（`E2` 110 码 / 18 别名，`E9` 149 通过，`E11` 14 通过，`E16` 294 条 `run` 219/219 通过、覆盖 102/102 码，`E19` `tsc` 0 错误，`E23`/`E24` 健全性缺陷 0/0）；
 - `node compiler/tools/regress.ts --catalog`：309 / 309 一致。
+
+---
+
+## 4. 子切片 `S1.4b-4`（`T-2`：全包 `allow_effects`、跨包双重门禁与 `[ffi]` 强制登记 `E0505`）
+
+### 4.1 规范回填
+1. **[`docs/design/specs/core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §5.1–§5.2（`T-2` / `G-14` / `G-20` / `G-26`）**：
+   - 统一全包 `[package] allow_effects` 自身能力上界（所有包——无论是应用根包还是被依赖库包——均声明自身 `[package] allow_effects`，缺省为空集 `[]`；库包单独执行 `jenny check` 时直接对照自身上界验证，彻底解除 `G-26` 死锁）；
+   - 回填跨包调用双重门禁（Gate 1 依赖边配额 $\text{Effects}(g) \cap \text{CAP\_TAGS} \subseteq P.\text{dependencies}[D].\text{allow\_effects}$ + Gate 2 调用方自身上界 $\text{Effects}(f) \cap \text{CAP\_TAGS} \subseteq P.\text{package}.\text{allow\_effects}$）、传递依赖 `A -> B -> C` 逐跳授权，以及高阶回调闭包效果归属构造点规则；
+   - 回填 Stage 1 最小 `std` 5+1 子模块能力映射表（`std.io -> IO`、`std.fs -> FileSystem`、`std.net -> Net`、`std.env -> Env`、`std.process -> Process`、`std.math -> ∅`）；
+   - 回填 `import c "<header>" as <alias>` 与 `Tapestry.toml` `[ffi]` 表的强制核对规则（缺登记或头文件不匹配报 `E0505_UNDECLARED_FFI_IMPORT`，悬空未使用 `[ffi]` 条目报 `E0514_INVALID_PACKAGE_MANIFEST`），并明确 `[ffi].<alias>.effects` 声明的非 `Unsafe` 能力标签**不受 `mask [Unsafe]` 消解**。
+2. **[`docs/design/specs/surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) §4.3、附录 A & [`docs/design/specs/next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §1.4**：
+   - 在 `surface/02 §4.3` 与附录 A 补齐 `[ffi]` 表规则、`E0505` 校验与跨包双重门禁公式；
+   - 在 `next/01 §1.4` 明确 `E0506_IMPL_EFFECT_EXCEEDS_TRAIT` 读取 Trait 定义包自身的 `[package] allow_effects`。
+3. **[`docs/design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)**：
+   - 将 `E0505`（`E0505_UNDECLARED_FFI_IMPORT`）由 `预留` 升格为 `现行` 并运行 `diag-sync`。
+
+### 4.2 编译器与语料落地
+1. **[`compiler/src/module/package.ts`](../../compiler/src/module/package.ts)**：
+   - 在 `parseToml` 中解析 `[ffi]` 表（校验重复别名、未知内联键、非空 `headers` 数组与合法 `effects` 标签，违例报 `E0514_INVALID_PACKAGE_MANIFEST`）；
+   - 在 `loadPackage` / `loadPkgDir` 中分离存储各包自身 `[package] allow_effects`（`grants`）与跨包依赖边配额（`depEdgeGrants`、`stdGrantsByPkg`），并递归装载传递依赖 `A -> B -> C`；
+   - 在 `checkModuleGraph` 中对无清单模式下的 `import c`、未登记 `[ffi].<alias>` 或 `<header>` 未列入 `headers` 报 `E0505_UNDECLARED_FFI_IMPORT`，对包内未使用的悬空 `[ffi]` 条目报 `E0514_INVALID_PACKAGE_MANIFEST`。
+2. **[`compiler/src/verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)**：
+   - 在 `scanExpr` 中将 `[ffi].<alias>.effects` 注入调用点（`Unsafe` 可被 `mask [Unsafe]` 消解，其余能力标签不受 `mask [Unsafe]` 消解），并记录跨包调用边 `crossCallSites`；
+   - 在 `inferEffects` 中同时执行 Gate 2（包自身 `[package] allow_effects`）、Gate 1a（`[dependencies] std` 配额）与 Gate 1b（跨包 `P -> D` 依赖边配额）。
+3. **语料与单测**：
+   - 为现有 5 处 `import c` 语料（`E0204-N1`、`E0204-N3`、`E0204-P1`、`E0204-P2`、`W0710-N1`）的 `Tapestry.toml` 补齐 `[ffi]` 登记；
+   - 新增 [`compiler/tests/spec_corpus/E0505/E0505-N1/`](../../compiler/tests/spec_corpus/E0505/E0505-N1/case.jn)、[`E0505-N2/`](../../compiler/tests/spec_corpus/E0505/E0505-N2/case.jn)、[`E0505-P1/`](../../compiler/tests/spec_corpus/E0505/E0505-P1/case.jn)；
+   - 在 [`compiler/tests/sema/flow_summary_tests.ts`](../../compiler/tests/sema/flow_summary_tests.ts) 新增 `T34`、`T35`、`T36`。
+
+### 4.3 回测结果与 `S1.4b` 总验收结论
+- `node compiler/tools/regress.ts`：**25 / 25 全部通过**（`E2` 110 码 / 18 别名，`E9` 152 通过，`E11` 14 通过，`E16` 297 条 `run` 222/222 通过、覆盖 103/103 码，`E19` `tsc` 0 错误，`E23` 384 单元健全性缺陷 0/0，`E24` 健全性缺陷 0/0、疑似误拒率 63.7%）；
+- `node compiler/tools/regress.ts --catalog`：309 / 309 一致；
+- [`docs/plan/spec_gap_ledger.md`](../plan/spec_gap_ledger.md) 统计：**已回填 25 条 / 保守暂行 0 条 / 待裁定 0 条 / 待落地 3 条（`G-03`、`G-04`、`G-05` 属后续阶段）**。阶段 1 规范缺口 100% 闭环，正式解锁 `S1.5` 阶段 1 独立复验。
