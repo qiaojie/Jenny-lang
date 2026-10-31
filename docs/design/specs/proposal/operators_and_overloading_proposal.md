@@ -105,9 +105,10 @@ Jenny **不设**独立的 `@operator("+=")` 重载，所有复合赋值语句 `l
 ### 3.5 编译期类型查询三算符（`sizeof<T>()` / `alignof<T>()` / `typeid<T>()`）、`dyn_type_id()` 与禁设 `typeof`
 
 1. **文法与上下文关键字设计（[`next/00` §1.2、附录 A.6](../next/00_syntax_and_control_flow.md)）**：
-   * `sizeof`、`alignof`、`typeid` 登记为**上下文关键字**：仅当处于值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()` 时作为内建类型查询算符解析（其余位置可作普通标识符，不占用全局保留字）：
+   * `sizeof`、`alignof`、`typeid`（以及 [`P-16`](./compile_time_reflection_and_meta_attributes_proposal.md) 扩展的 `typename`、`typeinfo`）登记为**上下文关键字**：仅当处于值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()` 时作为内建类型查询算符解析（其余位置可作普通标识符，不占用全局保留字）：
      ```ebnf
-     TypeQueryExpr ::= ( "sizeof" | "alignof" | "typeid" ) , "<" , TypeExpr , ">" , "(" , ")" ;
+     TypeQueryExpr ::= ( "sizeof" | "alignof" | "typeid" | "typename" | "typeinfo" )
+                     , "<" , TypeExpr , ">" , "(" , ")" ;
      ```
 2. **三算符精确语义与求值时机**：
    | 算符语法 | 返回类型 | 类型实参 `T` 良构约束 | 语义与求值规则 |

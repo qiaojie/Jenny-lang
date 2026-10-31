@@ -65,7 +65,7 @@ val TABLE: [256]u32 = @spin expr { crc32_table() }
 
 * **拍板结论**：
   * 从 [`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) 附录 A.7 中**移除 `@spin dsl` 产生式与悬空的 `DslRule`**，并将上下文关键字表中的 `dsl` 移除；
-  * 将 [`next/09_attributes_registry.md`](../next/09_attributes_registry.md) 中的 `@apply(<spin_fn>)` 标记为 **退役/不进入 v1.0**（相等/哈希/格式化已由编译器按规则自动合成，无需过程宏属性派生）。
+  * 将 [`next/09_attributes_registry.md`](../next/09_attributes_registry.md) 中的 `@apply(<spin_fn>)` 标记为 **退役/不进入 v1.0**（相等/哈希/格式化已由编译器按规则自动合成；需要读取字段结构与 `@meta` 描述信息生成序列化/ORM/反射表的场景，统一使用 [`P-16`](./compile_time_reflection_and_meta_attributes_proposal.md) 定义的 **`@spin for` 编译期结构展开 + `typeinfo<T>()` + `@meta(key[, value])`**，无需黑盒 AST 过程宏）。
 
 ---
 

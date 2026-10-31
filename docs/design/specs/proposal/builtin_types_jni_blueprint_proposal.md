@@ -255,7 +255,8 @@
    | 含 `parent` 字段的 `error`（条件合成） | `into_parent` | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` *(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)* | `core/04 §1.1`, `§2.4` |
    | `AnyError` | `error_code` / `message` / `format` | `marker.jni` | `—` | `(self)` | `i64` / `String` / `String` | `—` | `—` | `core/04 §1.1` |
    | `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §2.2`, `P-15` |
-   | *(编译期类型查询内建算符)* | `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` | `scalars.jni` | `T` | `()` | `usize` / `usize` / `u64` | `—` | `ensures result > 0` *(编译期常量算符，见 `P-15 §3.5`)* | `next/00`, `next/01 §2.2`, `P-15` |
+   | *(编译期类型查询内建算符)* | `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` / `typename<T>()` / `typeinfo<T>()` | `scalars.jni` / `marker.jni` | `T` | `()` | `usize` / `usize` / `u64` / `literal` / `TypeInfo` | `—` | `ensures result > 0` *(编译期类型查询算符，见 `P-15 §3.5` 与 `P-16 §3`)* | `next/00`, `next/01 §2.2`, `P-15`, `P-16` |
+   | `TypeInfo` / `FieldInfo` / `VariantInfo` *(反射描述结构，随 `P-16`)* | `has_meta` / `get_meta` / `get_meta_i64` / `get_meta_bool` | `marker.jni` | `—` | `(self, key: str)` | `bool` / `literal?` / `i64?` / `bool?` | `—` | `—` *(查询 `@meta(key[, value])` 编译期/静态只读元数据表，见 `P-16 §3.2`)* | `next/09`, `next/10`, `P-16` |
 
 ---
 
