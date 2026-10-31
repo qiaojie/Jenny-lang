@@ -33,47 +33,60 @@
 
 ```mermaid
 flowchart TD
-    subgraph Stage1_2 ["阶段 1 末 ~ 阶段 2（类型底座、文法收口与同步存储域）"]
-        P01["P-01: 32/64位数据模型与ABI (P0)"]
-        P03["P-03: 核心容器 HashMap / Eq+Hash / std.mem (P0)"]
-        P07["P-07: @spin 边界与 S1-8 / try 收口 (P1)"]
-        P04["P-04: GC rc_only 编译选项 (P1)"]
-        P05["P-05: String is_ascii 与 UTF-16 (P1)"]
-        P06["P-06: StringBuf 与多行/原始串 (P1)"]
+    subgraph Batch0 ["已拍板落地（S1.4b 阶段 1 阻塞门禁）"]
+        P13["P-13: Tapestry.toml 包与模块三平面 (已落地)"]
     end
 
-    subgraph Stage3 ["阶段 3（M6 并发、纤程与无锁原语）"]
+    subgraph Batch1 ["批次 1：阶段 1 末（S1.5 next/01 升格前门禁）"]
+        P14["P-14: builtin 单一真值源 next/10 与双路生成 (P0)"]
+        P15["P-15: 运算符体系、@operator 与 sizeof/typeid (P1)"]
+        P03A["P-03 (前半): Eq / Ord / Hash 合成与 std.mem (P0)"]
+    end
+
+    subgraph Batch2 ["批次 2：阶段 2 入口与中段（M5 同步存储域 + 静态元编程）"]
+        P07["P-07: @spin 边界与 S1-8 / try 收口 (P1)"]
+        P16["P-16: 编译期结构反射 typeinfo/@spin for 与 @meta (P1)"]
+        P04["P-04: GC rc_only 编译选项 (P1)"]
+        P01["P-01: 32/64位数据模型与 ABI 参数化 (P0)"]
+        P05["P-05: String is_ascii 与 UTF-16 (P1)"]
+        P06["P-06: StringBuf、Format 与多行/原始串 (P1)"]
+        P03B["P-03 (后半): HashMap / HashSet / VecDeque (P0)"]
+    end
+
+    subgraph Batch3 ["批次 3：阶段 3（M6 并发、纤程与无锁原语）"]
         P08["P-08: AtomicHeap & AtomicShared (P1)"]
         P09["P-09: Instant/Duration 与并发超时联动 (P2)"]
         P10["P-10: 结构化多核分相数据并行 (P2)"]
     end
 
-    subgraph Stage4_5 ["阶段 4 ~ 阶段 5（C FFI、C99 后端与高性能 SIMD）"]
+    subgraph Batch4 ["批次 4：阶段 4 ~ 阶段 5（next/06 转正、C99 libjenny_rt 与 SIMD）"]
         P02["P-02: C FFI 与 next/06 域际边界闭环 (P0)"]
+        P12["P-12: libjenny_rt 运行期库四层架构 (P0)"]
         P11["P-11: 可移植 SIMD 与 C99 restrict 导出 (P2)"]
     end
 
-    P01 --> P02
-    P01 --> P05
-    P01 --> P08
-    P05 --> P06
-    P03 --> P04
-    P08 --> P10
+    P13 --> P14
+    P14 --> P15
+    P15 --> P03A
+    P14 --> P16
+    P07 --> P16
+    P03A --> P03B
+    P01 --> P05 --> P06
+    P01 --> P08 --> P10
     P09 --> P10
-    P02 --> P11
+    P01 --> P02 --> P12 --> P11
 ```
 
 ---
 
-## 3. 建议评审与合入批次（Landing Batches）
+## 3. 评审时间窗与进入正式规范批次（Review & Spec-Entry Schedule）
 
-为了符合 `AGENTS.md` §3.3“同批落地、不留部分卷新部分卷旧”的工程纪律，建议按以下 **4 个批次** 依次评审并回填规范卷：
+遵循 `AGENTS.md` §3.3“先评审拍板、再同批落地规范与编译器、不留部分卷新部分卷旧”的准则，结合 [`next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) 的卷升格节点（`S1.5` 升格 `next/01` → `S2.8` 升格 `next/07,05,04` → `S3.5` 升格 `next/03,02` → `S4.1` 升格 `next/06`），全体 16 份提案按以下 **5 个批次** 进行评审与合入规范：
 
-1. **第一批（语法与存储域底座收口，服务阶段 2 准出）**：
-   * 涵盖：**P-07**（关闭 `next/00` B.2 #1/#6 与 `next/04` `S1-8`）、**P-04**（`next/03` `gc_policy = "rc_only"`）、**P-03**（`surface/03` `Eq`/`Hash`/`std.mem`/`HashMap`）。
-2. **第二批（字符串体系与 32/64 位布局统一）**：
-   * 涵盖：**P-01**（`core/01`、`core/04` 32/64 位尺寸参数化与 `String?` 空位优化）、**P-05**（`String` `is_ascii` 位与 UTF-16）、**P-06**（`StringBuf`、`Format` 与多行/原始字符串字面量）。
-3. **第三批（并发、无锁与时间截止期，服务阶段 3 `next/02`）**：
-   * 涵盖：**P-08**（`AtomicHeap` & `AtomicShared`）、**P-09**（`std.time` 与 `with_timeout`）、**P-10**（`std.fiber.parallel` 结构化数据并行）。
-4. **第四批（C FFI、`next/06` 转正与 C99/SIMD 后端，服务阶段 4/5）**：
-   * 涵盖：**P-02**（`next/06` C FFI 与 `raw T` 完整规范，将 `next/06` 由“草案”升格为“候选”）、**P-11**（`std.simd` 与 C99 `restrict` 导出）。
+| 批次 | 包含提案 | 评审时机（Review Window） | 进入正式规范阶段（Spec-Entry Gate） | 为什么在此节点合入规范 |
+| :--- | :--- | :--- | :--- | :--- |
+| **批次 0**<br>*(已完成)* | • **P-13**（包与模块系统） | ✅ 已于 `S1.4b` 完成两轮独立评审并拍板 | **阶段 1 `S1.4b-1`～`S1.4b-4`**<br>*(已合入 `surface/02`, `core/03`, `core/04`, `next/08`)* | 解决阶段 1 多模块装载、跨包 `allow_effects` 与 `[ffi]` 阻塞项。 |
+| **批次 1**<br>*(当前立即启动)* | • **P-14**（`next/10` 内建真值源与双路生成）<br>• **P-15**（运算符体系、`@operator` 与 `sizeof`/`alignof`/`typeid`）<br>• **P-03 前半**（`Eq`/`Ord`/`Hash` 自动合成规则与 `std.mem`） | **现在（`S1.4b` 已收官，`S1.5` 复验启动前）**<br>*(其中 `P-14 v3` 已完成两轮评审修订，待终审联合 `P-15` 一并拍板)* | **阶段 1 末（`S1.4c` / `S1.5` 前置）**<br>*(在 `S1.5` 将 `next/01` 升格为“现行”之前合入 `next/10`、`next/01 §1.2/§2.2`、`surface/03`、`next/00`)* | `S1.5` 的核心任务是将 `next/01`（Trait 与泛型）由“候选”升为“现行”。必须在升格前清掉 `next/01 §1.2` 的幽灵算符 `<=>`、补齐 `@operator` 与 `Eq`/`Ord`/`Hash` 规则，并建立 `next/10` 内建真值源（消除 `surface/03` 重复表）。 |
+| **批次 2**<br>*(阶段 2 同步存储域与编译期元编程)* | • **P-07**（`@spin` 边界、`try`/`@spin dsl` 裁剪、`S1-8`）<br>• **P-16**（`typeinfo<T>()`、`@spin for` 与 `@meta`）<br>• **P-04**（`gc_policy = "rc_only"`）<br>• **P-01**（32/64 位数据模型参数化）<br>• **P-05** & **P-06**（`String` `is_ascii`/UTF-16、`StringBuf`/`Format`、多行/原始串）<br>• **P-03 后半**（`HashMap`/`HashSet`/`VecDeque`） | **分两小步评审**：<br>1. **阶段 2 入口（`S1.5` 后、`S2.1` 前）**：评审 **P-07 + P-16 + P-01**<br>2. **阶段 2 中段（`S2.3` Arena 后、`S2.4` GC 前）**：评审 **P-04 + P-05 + P-06 + P-03 后半** | **阶段 2（`S2.1`～`S2.8`）**：<br>• `P-07` + `P-16` + `P-01` 在阶段 2 初合入 `next/00`、`next/01`、`next/09`、`core/01`（彻底清空 `next/00` B.2 遗留项）；<br>• `P-04` 随 `S2.4`/`S2.7` 合入 `next/03`；<br>• `P-05`/`P-06`/`P-03 后半` 在 `S2.8` 阶段 2 复验前合入 `surface/03`。 | • `P-07` 与 `P-16` 共同构成 `@spin` 编译期元编程完整闭环（`@spin if/fn/expr/for` + `@meta` + `typeinfo<T>()`），一次改完 `next/00` 与 `next/09`；<br>• `P-04` 直接检验 `S2.4`（RC）与 `S2.7`（域退出环检测）的解耦；<br>• `P-01` 为 `next/04`（Arena 16B/24B）与 `next/05`（Handle）升格提供 32/64 位统一布局表述。 |
+| **批次 3**<br>*(阶段 3 M6 并发与纤程)* | • **P-08**（`AtomicHeap` & `AtomicShared`）<br>• **P-09**（`Instant`/`Duration` 与 `fiber.with_timeout`）<br>• **P-10**（`std.fiber.parallel` 结构化数据并行） | **阶段 2 准出后、阶段 3 启动前（`S2.8` → `S3.1`/`S3.3` 之间）** | **阶段 3（`S3.3`～`S3.5`）**：<br>• `P-08` 与 `P-09` 随 `S3.3`（结构化并发与 `shared` 同步原语）合入 `next/02` 与 `core/05`，随 `S3.5` 一起将 `next/02` 升为“现行”；<br>• `P-10` 在 `S3.5` 后作为高级并行标准库合入 `surface/03` / `next/02`。 | `P-08`（无锁原子槽）和 `P-09`（超时取消守恒 `A13`）直接挂钩 `next/02` 的纤程取消协议（`S3.2`/`S3.3`）与 `Send`/`Sync` 封闭表，必须在 `next/02` 升格前验证闭环。 |
+| **批次 4**<br>*(阶段 4 C FFI、原生后端与阶段 5 SIMD)* | • **P-02**（C FFI、`raw T` 与 `next/06` 闭环）<br>• **P-12**（`libjenny_rt` 运行期库架构与 `runtime/*` 专卷）<br>• **P-11**（`std.simd` 与 C99 `restrict` 导出） | **阶段 3 准出后、阶段 4 启动前（`S3.5` → `S4.1` 之间）** | **阶段 4（`S4.1`～`S4.2`）与阶段 5**：<br>• `P-02` 在 **`S4.1`** 合入 `next/06`（消除全部 13 个 `🔬`，将 `next/06` 从“草案”升为“现行”）；<br>• `P-12` 与 `P-11`（层一 `restrict`）在 **`S4.2`**（C99 后端与 `libjenny_rt` 实现）合入；`P-11`（层二 `std.simd`）在阶段 5 合入。 | 严格贯彻“先在 `jrt` 解释器把 M3–M6 语言规范推至成熟，阶段 4 再集中攻克 `next/06` FFI 与 C99 原生后端（M2b-2）”的路线战略。 |
