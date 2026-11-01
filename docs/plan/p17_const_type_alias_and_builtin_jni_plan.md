@@ -81,3 +81,26 @@ flowchart LR
    * 存量语料中标量/字符串顶层 `static` 迁移为 `const`；
    * 补齐 `E0342`、`E0343`、`E0344` 的 `spec_corpus` 正反例及 `P-17 v9` §6 全部门禁单测；
    * 跑通 `regress.ts`、`spec_corpus.ts --strict`、`ref_exec.ts`、多种子 `fuzz.ts` 与 `regress.ts --catalog`，出具日志与验收报告。
+
+---
+
+## 4. 独立验收问题修复清单（子切片 `P17-4`）
+
+根据 [`docs/tests/2026-11-01_p17_independent_acceptance.md`](../tests/2026-11-01_p17_independent_acceptance.md) 独立复验报告（4 Blocker / 1 Major / 2 Minor），在子切片 `P17-4` 中逐项清零：
+
+1. **Blocker B1（`result(T, E)` 布局公式修复，`compiler/src/sema/type_id.ts`）**：
+   * 严格按 `P-17 v9` §2.2 & §4.4 #5 实现：`sizeof(E) = 16, alignof(E) = 8`（8B 错误码 + 8B 载荷），`align = max(alignof(T), 8)`（`T = void` 时 `size = 0, align = 1`），`size = alignUp(alignUp(8, align) + max(sizeof(T), 8), align)`。
+   * 覆盖 `void ! E`（`16B`）、`i32 ! E`（`16B`）、`i64 ! E`（`16B`）、`String ! E`（64 位 `24B` / 32 位 `16B`）、`Vec<u8> ! E`（64 位 `32B` / 32 位 `24B`）、`[3]i64 ! AnyError`（`32B`）。
+2. **Blocker B2（`gc fn` 与 `heap fn` 闭包三轨布局修复，`compiler/src/sema/type_id.ts`）**：
+   * 栈局部借用闭包 `fn(...) -> R` 与托管闭包 `gc fn(...) -> R` 均为 `2 * P`（64 位 `16B`、32 位 `8B`，`{ env, call }`）；仅独占闭包 `heap fn(...) -> R` 为 `3 * P`（64 位 `24B`、32 位 `12B`，`{ env, call, drop_fn }`）。
+3. **Blocker B3（普通无载荷 `enum` 最小判别式规则统一，`compiler/src/sema/type_id.ts`）**：
+   * 移除 `Ordering` / `SlotPut` 按名字特判分支，所有内建与用户 `enum` 统一走 `evalEnumLayout`：按变体总数 $V$ 选择最小无符号整数判别式（$V \le 256 \implies \texttt{u8}\ (1\text{B}, \text{align } 1)$；$256 < V \le 65536 \implies \texttt{u16}\ (2\text{B}, \text{align } 2)$；$V > 65536 \implies \texttt{u32}\ (4\text{B}, \text{align } 4)$），无载荷枚举直接返回 `{ size: tagSize, align: tagAlign }`，带载荷枚举按判别式与载荷联合对齐计算。
+4. **Blocker B4（`sizeof<T ! E>()` / `alignof<T ! E>()` / `typeid<T ! E>()` 解析器支持，`next/00` & `expr_core/index.ts`）**：
+   * 在 [`docs/design/specs/next/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md) 附录 A.6 将 `TypeQueryExpr` 产生式更新为 `( "sizeof" | "alignof" | "typeid" ) , "<" , TypeExpr , [ "!" , ErrorSpec ] , ">" , "(" , ")" ;` 并执行 `grammar-sync`；
+   * 在 `compiler/src/syntax/expr_core/index.ts` 的 `typeQueryNud` 中消费可选 `! ErrorSpec` 并构造 `TypeResult`，打通源码级 `sizeof<T ! E>()` 端到端链路。
+5. **Major 1（`<T: A | B>` 候选序号见证参数 `__ts_<Param>`、`switch` 分派与子集重映射表 `__map[__ts_U]`，`gen.ts` & `jrt.ts`）**：
+   * 严格按 `P-17 v9` §2.4 规则 4：递归展开类型集别名并按 `(pkgModKey, canonicalKey)` 规范化去重排序得到 $S_j = [\tau_0, \dots, \tau_{n-1}]$；
+   * 泛型函数签名注入 `__ts_<Param>` 见证参数（合并 `.jni` 蓝图约束）；函数体内针对 `T_j` 的关联常量、关联函数、实例方法、二元/一元算符、`.as<T>()` 强转与字面量强制转换生成穷尽 `switch (__ts_<Param>)`；
+   * 泛型套泛型子集转发 `g<U: S_sub>` $\to$ `f<T: S_super>` 生成静态重映射数组 `__map[__ts_U]` 并传入被调函数。
+6. **Minor 1 & Minor 2（单测断言修正、`evalLayout` 去特判与验收文档同步）**：
+   * 修正 `compiler/tests/builtins/run_tests.ts` 中 `Vec<u8> ! MyErr` 的断言值（64 位 `32B` / 32 位 `24B`），补齐 `B1–B4` 与 `Major 1` 的源码级端到端单测，并同步更新实施日志与验收报告。

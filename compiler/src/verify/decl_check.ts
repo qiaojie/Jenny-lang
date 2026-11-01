@@ -2036,7 +2036,7 @@ export function checkDeclRules(
             for (let pi = 0; pi < d.params.length; pi++) {
               const pt = d.params[pi]?.type;
               if (pt?.kind === "TypeName" && pt.path.length === 1 && pt.path[0] === tp.name && e.args[pi]?.value) {
-                found = typeOf(e.args[pi]!.value, env);
+                found = typeOf(e.args[pi]!.value, env) ?? inferLiteralTargetType(e.args[pi]!.value);
                 if (found !== null) break;
               }
               if (pt?.kind === "TypeArray" && e.args[pi]?.value) {

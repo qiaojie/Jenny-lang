@@ -669,7 +669,7 @@ PrimaryExpr     = Literal | Ident | "self" | "result" | "null"
                 | IfExpr | MatchExpr | ClosureExpr | ConstructExpr | SpinExpr
                 | "(" , Expr , { "," , Expr } , ")"      (* 分组 / 元组 *)
                 | ArrayLit ;
-TypeQueryExpr   = ( "sizeof" | "alignof" | "typeid" ) , "<" , TypeExpr , ">" , "(" , ")" ;   (* 2026-10-31 S1.4c-2 / P-15 *)
+TypeQueryExpr   = ( "sizeof" | "alignof" | "typeid" ) , "<" , TypeExpr , [ "!" , ErrorSpec ] , ">" , "(" , ")" ;   (* 2026-10-31 S1.4c-2 / P-15；2026-11-01 P17-4 补 ["!" ErrorSpec] *)
 Literal         = IntLit | FloatLit | StringLit | CharLit | "true" | "false" ;
 ArrayLit        = "[" , Expr , { "," , Expr } , "]" ;
 ConstructExpr   = ConstructHead , "{" , [ InitList ] , "}" ;   (* 条件位置不解析为构造，附录 B.2 第 7 条 *)

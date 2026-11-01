@@ -15,7 +15,7 @@ import type {
 import { lastTypeArgs } from "../frontend/surface_ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 
-const SCALAR_LAYOUT: Readonly<Record<string, { size: number; align: number }>> = {
+const FIXED_SCALAR_LAYOUT: Readonly<Record<string, { size: number; align: number }>> = {
   bool: { size: 1, align: 1 },
   i8: { size: 1, align: 1 },
   u8: { size: 1, align: 1 },
@@ -29,18 +29,26 @@ const SCALAR_LAYOUT: Readonly<Record<string, { size: number; align: number }>> =
   i64: { size: 8, align: 8 },
   u64: { size: 8, align: 8 },
   f64: { size: 8, align: 8 },
-  isize: { size: 8, align: 8 },
-  usize: { size: 8, align: 8 },
   i128: { size: 16, align: 16 },
   u128: { size: 16, align: 16 },
-  str: { size: 16, align: 8 },
-  literal: { size: 16, align: 8 },
-  String: { size: 16, align: 8 },
-  AnyError: { size: 16, align: 8 },
 };
 
+const BUILTIN_ERROR_NAMES = new Set<string>([
+  "BoundsError",
+  "CastError",
+  "StrError",
+  "ArenaError",
+  "HandleError",
+]);
+
 const BUILTIN_TYPE_NAMES = new Set<string>([
-  ...Object.keys(SCALAR_LAYOUT),
+  ...Object.keys(FIXED_SCALAR_LAYOUT),
+  "isize",
+  "usize",
+  "str",
+  "literal",
+  "String",
+  "AnyError",
   "void",
   "never",
   "Ordering",
@@ -52,11 +60,7 @@ const BUILTIN_TYPE_NAMES = new Set<string>([
   "BumpArena",
   "FiberLocal",
   "ThreadLocal",
-  "BoundsError",
-  "CastError",
-  "StrError",
-  "ArenaError",
-  "HandleError",
+  ...BUILTIN_ERROR_NAMES,
 ]);
 
 export interface TypeQueryContext {
@@ -281,6 +285,91 @@ export function evalConstTypeQuery(
   return res !== null && res >= 0 ? res : null;
 }
 
+/** 算子 1：`scalar(N)` —— 12 个定宽标量原语与 `isize`/`usize` 平台透明别名 */
+function evalScalarLayout(declName: string, P: number): { size: number; align: number } | null {
+  if (declName === "isize") return FIXED_SCALAR_LAYOUT[P === 4 ? "i32" : "i64"]!;
+  if (declName === "usize") return FIXED_SCALAR_LAYOUT[P === 4 ? "u32" : "u64"]!;
+  return FIXED_SCALAR_LAYOUT[declName] ?? null;
+}
+
+/** 算子 2：`fields` —— 标准 C/Rust 结构体/元组顺序对齐累加 */
+function evalFieldsLayout(fields: readonly { size: number; align: number }[]): { size: number; align: number } {
+  if (fields.length === 0) return { size: 0, align: 1 };
+  let offset = 0;
+  let maxAlign = 1;
+  for (const f of fields) {
+    offset = alignUp(offset, f.align) + f.size;
+    if (f.align > maxAlign) maxAlign = f.align;
+  }
+  return { size: alignUp(offset, maxAlign), align: maxAlign };
+}
+
+/** 算子 3：`array(T, N)` —— 定长数组布局 */
+function evalArrayLayout(elem: { size: number; align: number }, n: number): { size: number; align: number } {
+  return { size: n * elem.size, align: elem.align };
+}
+
+/** 算子 4：`nullable(T)` —— 四档空位优化（core/01 §6 & P-17 §4.4 #4） */
+function evalNullableLayout(
+  innerResolved: TypeExpr,
+  inner: { size: number; align: number },
+  ctx: TypeQueryContext,
+): { size: number; align: number } {
+  if (innerResolved.kind === "TypeRef" || innerResolved.kind === "TypeFn") {
+    return inner;
+  }
+  if (innerResolved.kind === "TypeName") {
+    const declName = innerResolved.path[innerResolved.path.length - 1] ?? "";
+    if (declName === "bool" || declName === "Ordering") {
+      return inner;
+    }
+    const en = ctx.enums.get(declName);
+    if (en !== undefined) {
+      const hasPayload = en.variants.some(
+        (v) => (v.tuplePayload?.length ?? 0) > 0 || (v.recordPayload?.length ?? 0) > 0,
+      );
+      const V = en.variants.length;
+      if (!hasPayload && V !== 256 && V !== 65536 && V < 4294967296) {
+        return inner;
+      }
+    }
+  }
+  const align = Math.max(1, inner.align);
+  const size = alignUp(alignUp(1, inner.align) + inner.size, align);
+  return { size, align };
+}
+
+/** 算子 5：`result(T, E)` —— 结果联合布局（sizeof(E) = 16, alignof(E) = 8，P-17 §2.2 & §4.4 #5） */
+function evalResultLayout(ok: { size: number; align: number }): { size: number; align: number } {
+  const align = Math.max(ok.align, 8);
+  const size = alignUp(alignUp(8, align) + Math.max(ok.size, 8), align);
+  return { size, align };
+}
+
+/** 算子 6：`enum` —— 最小无符号判别式位宽（V<=256 -> u8, V<=65536 -> u16, V>65536 -> u32，core/01 §5 & P-17 §4.4 #6） */
+function evalEnumLayout(
+  variantCount: number,
+  variantPayloads: readonly (readonly { size: number; align: number }[])[],
+): { size: number; align: number } {
+  const tagSize = variantCount <= 256 ? 1 : variantCount <= 65536 ? 2 : 4;
+  const tagAlign = tagSize;
+  const hasPayload = variantPayloads.some((vp) => vp.length > 0);
+  if (!hasPayload) {
+    return { size: tagSize, align: tagAlign };
+  }
+  let maxPayloadSize = 0;
+  let maxPayloadAlign = 1;
+  for (const vp of variantPayloads) {
+    if (vp.length === 0) continue;
+    const pl = evalFieldsLayout(vp);
+    if (pl.size > maxPayloadSize) maxPayloadSize = pl.size;
+    if (pl.align > maxPayloadAlign) maxPayloadAlign = pl.align;
+  }
+  const align = Math.max(tagAlign, maxPayloadAlign);
+  const size = alignUp(alignUp(tagSize, maxPayloadAlign) + maxPayloadSize, align);
+  return { size, align };
+}
+
 /**
  * 计算类型 `T` 的编译期物理尺寸与对齐 `{ size, align }`（默认 64 位目标，支持 targetPtrBytes = 4 | 8，next/01 §2.2 & P-17 §2.5）。
  * 若 `T` 为 `void`、`never`、裸 `dyn Trait` / `mut dyn Trait` 或含未单态化类型形参，返回 `null`。
@@ -292,6 +381,9 @@ export function evalLayout(
   seen: Set<string> = new Set(),
 ): { size: number; align: number } | null {
   const P = ctx.targetPtrBytes ?? 8;
+  const ptrField = { size: P, align: P };
+  const u32Field = { size: 4, align: 4 };
+  const u64Field = { size: 8, align: 8 };
   const t = ctx.resolveType !== undefined ? ctx.resolveType(raw) : raw;
   switch (t.kind) {
     case "TypeBrand":
@@ -300,127 +392,106 @@ export function evalLayout(
       return null;
     case "TypeSlice":
     case "TypeFn":
-      return { size: 2 * P, align: P };
+      // Slice<T> { data: ptr<T>, len_and_tag: usize } / fn(A)->B { env: ptr<u8>, call: ptr<u8> }
+      return evalFieldsLayout([ptrField, ptrField]);
     case "TypeRef": {
       const innerRaw = t.inner.kind === "TypeNullable" ? t.inner.inner : t.inner;
       const inner = ctx.resolveType !== undefined ? ctx.resolveType(innerRaw) : innerRaw;
-      // closure_box: heap fn(...) -> ... / gc fn(...) -> ... => { ptr, drop_fn, size } = 3 * P
-      if ((t.ctor === "heap" || t.ctor === "gc") && !t.params.includes("weak") && inner.kind === "TypeFn") {
-        return { size: 3 * P, align: P };
+      // 独占堆轨闭包：heap fn(...) -> R => { env, call, drop_fn } = 3 * P（next/00 §6.3 & P-17 §2.2）
+      if (t.ctor === "heap" && inner.kind === "TypeFn") {
+        return evalFieldsLayout([ptrField, ptrField, ptrField]);
       }
-      // dyn_object: heap dyn Trait / gc dyn Trait / borrow dyn Trait => 2 * P
+      // 托管轨闭包：gc fn(...) -> R => { gc_env, call } = 2 * P（next/00 §6.3 & P-17 §2.2）
+      if (t.ctor === "gc" && !t.params.includes("weak") && inner.kind === "TypeFn") {
+        return evalFieldsLayout([ptrField, ptrField]);
+      }
+      // DynObject<Trait>: heap dyn Trait / gc dyn Trait / borrow dyn Trait => { data, vtable } = 2 * P
       if (inner.kind === "TypeDyn") {
-        return { size: 2 * P, align: P };
+        if (t.ctor === "arena") {
+          return evalFieldsLayout([u32Field, u32Field, ptrField, ptrField]);
+        }
+        return evalFieldsLayout([ptrField, ptrField]);
       }
-      // arena_ref(T): arena('a) str => 3 * P (24B on 64-bit); arena('a) T => 2 * P (16B on 64-bit)
+      // ArenaRef<T>: arena('a) str => { idx: u32, gen: u32, data: ptr<u8>, len_and_tag: usize }; arena('a) T => { idx: u32, gen: u32, obj: ptr<T> }
       if (t.ctor === "arena") {
         if (inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "str") {
-          return { size: 3 * P, align: P };
+          return evalFieldsLayout([u32Field, u32Field, ptrField, ptrField]);
         }
         if (evalLayout(inner, ctx, typeParams, seen) === null) return null;
-        return { size: 2 * P, align: P };
+        return evalFieldsLayout([u32Field, u32Field, ptrField]);
       }
-      // gc_weak(T): gc(weak) T => 1 * P (8B on 64-bit)
-      if (t.ctor === "gc" && t.params.includes("weak")) {
+      // WeakGcRef<T> / HandleRef<T>: { idx: u32, gen: u32 } = 8B, align 4B
+      if ((t.ctor === "gc" && t.params.includes("weak")) || t.ctor === "handle") {
         if (evalLayout(inner, ctx, typeParams, seen) === null) return null;
-        return { size: P, align: P };
+        return evalFieldsLayout([u32Field, u32Field]);
       }
-      return { size: P, align: P };
+      // BorrowGuard<T>: { ptr: ptr<T>, slot_state: ptr<u32> } = 2 * P
+      if (t.ctor === "borrow") {
+        if (evalLayout(inner, ctx, typeParams, seen) === null) return null;
+        return evalFieldsLayout([ptrField, ptrField]);
+      }
+      // HeapBox<T> / GcRef<T> / Shared*<T> / RawPtr<T>: { ptr: ptr<T> } = 1 * P
+      return evalFieldsLayout([ptrField]);
     }
     case "TypeNullable": {
-      // 非空指针 / 函数引用走空指针位优化，与内层同宽
-      if (t.inner.kind === "TypeRef" || t.inner.kind === "TypeFn") {
-        return evalLayout(t.inner, ctx, typeParams, seen);
-      }
-      const inner = evalLayout(t.inner, ctx, typeParams, seen);
+      const innerResolved = ctx.resolveType !== undefined ? ctx.resolveType(t.inner) : t.inner;
+      const inner = evalLayout(innerResolved, ctx, typeParams, seen);
       if (inner === null) return null;
-      const align = Math.max(1, inner.align);
-      const size = alignUp(alignUp(1, inner.align) + inner.size, align);
-      return { size, align };
+      return evalNullableLayout(innerResolved, inner, ctx);
     }
     case "TypeResult": {
-      // result(T, E): void ! E => 2 * P (16B on 64-bit); T ! E => alignUp(max(size(T), 2*P) + P, max(align(T), P))
       const okResolved = ctx.resolveType !== undefined ? ctx.resolveType(t.ok) : t.ok;
-      if (okResolved.kind === "TypeName" && okResolved.path.length === 1 && okResolved.path[0] === "void") {
-        return { size: 2 * P, align: P };
-      }
-      const ok = evalLayout(okResolved, ctx, typeParams, seen);
+      const isVoidOk =
+        okResolved.kind === "TypeName" && okResolved.path.length === 1 && okResolved.path[0] === "void";
+      const ok = isVoidOk ? { size: 0, align: 1 } : evalLayout(okResolved, ctx, typeParams, seen);
       if (ok === null) return null;
-      const align = Math.max(P, ok.align);
-      const maxPayload = Math.max(ok.size, 2 * P);
-      return { size: alignUp(maxPayload + P, align), align };
+      return evalResultLayout(ok);
     }
     case "TypeArray": {
       const n = evalArrayLen(t, ctx, typeParams, seen);
       if (n === null) return null;
       const elem = evalLayout(t.elem, ctx, typeParams, seen);
       if (elem === null) return null;
-      return { size: n * elem.size, align: elem.align };
+      return evalArrayLayout(elem, n);
     }
     case "TypeTuple": {
-      if (t.items.length === 0) return { size: 0, align: 1 };
-      let offset = 0;
-      let maxAlign = 1;
+      const itemLayouts: { size: number; align: number }[] = [];
       for (const item of t.items) {
         const l = evalLayout(item, ctx, typeParams, seen);
         if (l === null) return null;
-        offset = alignUp(offset, l.align) + l.size;
-        if (l.align > maxAlign) maxAlign = l.align;
+        itemLayouts.push(l);
       }
-      return { size: alignUp(offset, maxAlign), align: maxAlign };
+      return evalFieldsLayout(itemLayouts);
     }
     case "TypeName": {
       const declName = t.path[t.path.length - 1] ?? "";
       if (declName === "void" || declName === "never") return null;
       if (typeParams.has(declName)) return null;
-      if (declName === "isize" || declName === "usize") {
-        return { size: P, align: P };
+      const scalar = evalScalarLayout(declName, P);
+      if (scalar !== null) return scalar;
+      if (declName === "ptr") {
+        // struct ptr<T> { val: usize }（不递归求值 T，支持自引用/容器指针字段）
+        return evalFieldsLayout([ptrField]);
       }
-      if (declName === "str" || declName === "literal" || declName === "String" || declName === "AnyError") {
-        return { size: 2 * P, align: P };
+      if (declName === "AnyError" || BUILTIN_ERROR_NAMES.has(declName) || ctx.errors.has(declName)) {
+        // { code: u64, payload: i64 } = 16B, align 8B
+        return evalFieldsLayout([u64Field, u64Field]);
       }
-      if (declName === "Ordering") {
-        return { size: 1, align: 1 };
-      }
-      if (declName === "FiberLocal" || declName === "ThreadLocal") {
-        const arg = lastTypeArgs(t)[0];
-        if (arg !== undefined && evalLayout(arg, ctx, typeParams, seen) === null) return null;
-        return { size: 4, align: 4 };
-      }
-      const scalar = SCALAR_LAYOUT[declName];
-      if (scalar !== undefined) return scalar;
-      if (declName === "Vec" || declName === "SlotBuf" || declName === "BumpArena") {
-        const args = lastTypeArgs(t);
-        for (const a of args) {
+      // 对含类型形参的内建容器先校验实参良构性（未绑定类型形参或 void 返回 null）
+      if (
+        declName === "Vec" ||
+        declName === "SlotBuf" ||
+        declName === "BumpArena" ||
+        declName === "FiberLocal" ||
+        declName === "ThreadLocal" ||
+        declName === "Range" ||
+        declName === "RangeInclusive"
+      ) {
+        for (const a of lastTypeArgs(t)) {
           if (a.kind !== "TypeBrand" && evalLayout(a, ctx, typeParams, seen) === null) return null;
         }
-        return { size: 3 * P, align: P };
       }
-      if (declName === "SlotPut") {
-        const arg = lastTypeArgs(t)[0];
-        const el = arg !== undefined ? evalLayout(arg, ctx, typeParams, seen) : { size: P, align: P };
-        if (el === null) return null;
-        const maxAlign = Math.max(P, el.align);
-        const maxPayload = Math.max(P, el.size);
-        return { size: alignUp(alignUp(1, maxAlign) + maxPayload, maxAlign), align: maxAlign };
-      }
-      if (declName === "Range" || declName === "RangeInclusive") {
-        const arg = lastTypeArgs(t)[0];
-        const el = arg !== undefined ? evalLayout(arg, ctx, typeParams, seen) : { size: P, align: P };
-        if (el === null) return null;
-        return { size: el.size * 2, align: el.align };
-      }
-      if (
-        declName === "BoundsError" ||
-        declName === "CastError" ||
-        declName === "StrError" ||
-        declName === "ArenaError" ||
-        declName === "HandleError" ||
-        ctx.errors.has(declName)
-      ) {
-        return { size: 2 * P, align: P };
-      }
-      if (seen.has(declName)) return { size: P, align: P };
+      if (seen.has(declName)) return evalFieldsLayout([ptrField]);
       const st = ctx.structs.get(declName);
       if (st !== undefined) {
         const args = lastTypeArgs(t);
@@ -429,21 +500,19 @@ export function evalLayout(
           if (args[i] !== undefined) env.set(tp.name, args[i]!);
         });
         const fields = st.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
-        if (fields.length === 0) return { size: 0, align: 1 };
+        if (fields.length === 0) return evalFieldsLayout([]);
         seen.add(declName);
-        let offset = 0;
-        let maxAlign = 1;
+        const fieldLayouts: { size: number; align: number }[] = [];
         for (const f of fields) {
           const fl = evalLayout(substTypeExpr(f.type, env), ctx, typeParams, seen);
           if (fl === null) {
             seen.delete(declName);
             return null;
           }
-          offset = alignUp(offset, fl.align) + fl.size;
-          if (fl.align > maxAlign) maxAlign = fl.align;
+          fieldLayouts.push(fl);
         }
         seen.delete(declName);
-        return { size: alignUp(offset, maxAlign), align: maxAlign };
+        return evalFieldsLayout(fieldLayouts);
       }
       const en = ctx.enums.get(declName);
       if (en !== undefined) {
@@ -453,26 +522,47 @@ export function evalLayout(
           if (args[i] !== undefined) env.set(tp.name, args[i]!);
         });
         seen.add(declName);
-        let maxPayloadSize = 0;
-        let maxAlign = 4;
+        const variantPayloads: { size: number; align: number }[][] = [];
         for (const v of en.variants) {
           const types = v.tuplePayload ?? v.recordPayload?.map((f) => f.type) ?? [];
-          let vOffset = 0;
+          const vp: { size: number; align: number }[] = [];
           for (const pt of types) {
             const pl = evalLayout(substTypeExpr(pt, env), ctx, typeParams, seen);
             if (pl === null) {
               seen.delete(declName);
               return null;
             }
-            vOffset = alignUp(vOffset, pl.align) + pl.size;
-            if (pl.align > maxAlign) maxAlign = pl.align;
+            vp.push(pl);
           }
-          if (vOffset > maxPayloadSize) maxPayloadSize = vOffset;
+          variantPayloads.push(vp);
         }
         seen.delete(declName);
-        if (maxPayloadSize === 0) return { size: 4, align: 4 };
-        const total = alignUp(alignUp(4, maxAlign) + maxPayloadSize, maxAlign);
-        return { size: total, align: maxAlign };
+        return evalEnumLayout(en.variants.length, variantPayloads);
+      }
+      // 兜底：单测未预装载 library/builtin/*.jni 时，按 .jni 同构声明调用 evalFieldsLayout / evalEnumLayout
+      if (declName === "str" || declName === "literal" || declName === "String") {
+        return evalFieldsLayout([ptrField, ptrField]);
+      }
+      if (declName === "Vec" || declName === "SlotBuf" || declName === "BumpArena") {
+        return evalFieldsLayout([ptrField, ptrField, ptrField]);
+      }
+      if (declName === "FiberLocal" || declName === "ThreadLocal") {
+        return evalFieldsLayout([u32Field]);
+      }
+      if (declName === "Range" || declName === "RangeInclusive") {
+        const arg = lastTypeArgs(t)[0];
+        const el = arg !== undefined ? evalLayout(arg, ctx, typeParams, seen) : ptrField;
+        if (el === null) return null;
+        return evalFieldsLayout([el, el]);
+      }
+      if (declName === "Ordering") {
+        return evalEnumLayout(3, [[], [], []]);
+      }
+      if (declName === "SlotPut") {
+        const arg = lastTypeArgs(t)[0];
+        const el = arg !== undefined ? evalLayout(arg, ctx, typeParams, seen) : ptrField;
+        if (el === null) return null;
+        return evalEnumLayout(2, [[ptrField], [el]]);
       }
       return null;
     }

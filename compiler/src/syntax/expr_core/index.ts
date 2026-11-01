@@ -9,7 +9,7 @@
 import { makeSpan, mergeSpans } from "../../frontend/span.ts";
 import type { Parser } from "../../frontend/rd_parser.ts";
 import type { Token } from "../../frontend/lexer.ts";
-import type { ConstructHead, Expr, TypeName } from "../../frontend/surface_ast.ts";
+import type { ConstructHead, Expr, TypeExpr, TypeName } from "../../frontend/surface_ast.ts";
 import { E0110, E0223, FIX_E0110, FIX_E0223 } from "../../frontend/forbid.ts";
 import { binaryLed, NUD_IDENT, NUD_LITERAL, type SyntaxFeature } from "../feature.ts";
 
@@ -83,7 +83,12 @@ function typeQueryNud(op: "sizeof" | "alignof" | "typeid") {
     try {
       p.next();
       p.expect("<");
-      const targetType = p.parseTypeExpr();
+      const ok = p.parseTypeExpr();
+      let targetType: TypeExpr = ok;
+      if (p.at("!")) {
+        const error = p.parseErrorSpecAfterBang();
+        targetType = { kind: "TypeResult", ok, error, span: mergeSpans(ok.span, error.span) };
+      }
       p.splitShr();
       p.expect(">");
       p.expect("(");

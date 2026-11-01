@@ -18,6 +18,7 @@ import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType 
 import { inferEffects } from "../../src/verify/effect_inferencer.ts";
 import { loadPackage } from "../../src/module/package.ts";
 import type { EnumDecl, ErrorDecl, StructDecl, TypeExpr } from "../../src/frontend/surface_ast.ts";
+import { generateJs } from "../../src/backend/js/gen.ts";
 import { load, parseSource, runOne } from "../../src/backend/js/run.ts";
 
 const root = repoRoot();
@@ -556,10 +557,183 @@ error MyErr { Bad }
   assert.deepEqual(evalLayout(parseType("u64?"), ctx64), { size: 16, align: 8 });
   // enum 带载荷标签 + 最大变体对齐
   assert.deepEqual(evalLayout(parseType("Choice"), ctx64), { size: 24, align: 8 });
-  // T ! E 遵循 core/04 §6.1 max(8, alignof(T))
-  const resType = (parseType("Vec<u8 ! MyErr>") as Extract<TypeExpr, { kind: "TypeName" }>).segArgs[0]![0]!;
-  assert.deepEqual(evalLayout(resType, ctx64), { size: 24, align: 8 });
-  assert.deepEqual(evalLayout(resType, ctx32), { size: 12, align: 4 });
+  // T ! E 遵循 core/04 §6.1 max(8, alignof(T)) + alignUp(alignUp(8, align) + max(sizeof(T), 8), align)
+  const u8Res = (parseType("Vec<u8 ! MyErr>") as Extract<TypeExpr, { kind: "TypeName" }>).segArgs[0]![0]!;
+  assert.deepEqual(evalLayout(u8Res, ctx64), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(u8Res, ctx32), { size: 16, align: 8 });
+  const vecRes = (parseType("Vec<Vec<u8> ! MyErr>") as Extract<TypeExpr, { kind: "TypeName" }>).segArgs[0]![0]!;
+  assert.deepEqual(evalLayout(vecRes, ctx64), { size: 32, align: 8 });
+  assert.deepEqual(evalLayout(vecRes, ctx32), { size: 24, align: 8 });
+});
+
+// 14. P-17 独立验收 B1–B4 专项回归：Result 布局、三轨闭包布局、普通 enum 最小判别式与 sizeof<T ! E>() 端到端
+test("T14 P-17 B1–B4 Result/三轨闭包/普通枚举最小判别式与 sizeof<T ! E>() 端到端", () => {
+  const v2 = Array.from({ length: 2 }, (_, i) => `V${i}`).join(", ");
+  const v256 = Array.from({ length: 256 }, (_, i) => `V${i}`).join(", ");
+  const v257 = Array.from({ length: 257 }, (_, i) => `V${i}`).join(", ");
+  const src = `
+enum E2 { ${v2} }
+enum E256 { ${v256} }
+enum E257 { ${v257} }
+error MyErr { Bad }
+`;
+  const { tokens } = lex(src, "b1_b4.jn");
+  const { file } = parseTokens(tokens, "b1_b4.jn");
+  const structs = new Map<string, StructDecl>();
+  const enums = new Map<string, EnumDecl>();
+  const errors = new Map<string, ErrorDecl>();
+  for (const it of file.items) {
+    if (it.kind === "StructDecl") structs.set(it.name, it);
+    if (it.kind === "EnumDecl") enums.set(it.name, it);
+    if (it.kind === "ErrorDecl") errors.set(it.name, it);
+  }
+  const e2Decl = enums.get("E2")!;
+  const makeSyntheticEnum = (name: string, count: number): EnumDecl => ({
+    ...e2Decl,
+    name,
+    variants: Array.from({ length: count }, (_, i) => ({
+      ...e2Decl.variants[0]!,
+      name: `V${i}`,
+    })),
+  });
+  enums.set("E65536", makeSyntheticEnum("E65536", 65536));
+  enums.set("E65537", makeSyntheticEnum("E65537", 65537));
+  const ctx64: TypeQueryContext = { structs, enums, errors, targetPtrBytes: 8 };
+  const ctx32: TypeQueryContext = { structs, enums, errors, targetPtrBytes: 4 };
+
+  // B1: result(T, E) 布局核验
+  const parseRes = (t: string): TypeExpr =>
+    (parseType(`Vec<${t}>`) as Extract<TypeExpr, { kind: "TypeName" }>).segArgs[0]![0]!;
+  assert.deepEqual(evalLayout(parseRes("void ! BoundsError"), ctx64), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(parseRes("i32 ! BoundsError"), ctx64), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(parseRes("i64 ! BoundsError"), ctx64), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(parseRes("String ! StrError"), ctx64), { size: 24, align: 8 });
+  assert.deepEqual(evalLayout(parseRes("String ! StrError"), ctx32), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(parseRes("[3]i64 ! AnyError"), ctx64), { size: 32, align: 8 });
+
+  // B2: 三轨闭包布局：fn / gc fn = 2*P，仅独占 heap fn = 3*P
+  assert.deepEqual(evalLayout(parseType("fn(i64) -> i64"), ctx64), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(parseType("gc fn(i64) -> i64"), ctx64), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(parseType("heap fn(i64) -> i64"), ctx64), { size: 24, align: 8 });
+  assert.deepEqual(evalLayout(parseType("fn(i64) -> i64"), ctx32), { size: 8, align: 4 });
+  assert.deepEqual(evalLayout(parseType("gc fn(i64) -> i64"), ctx32), { size: 8, align: 4 });
+  assert.deepEqual(evalLayout(parseType("heap fn(i64) -> i64"), ctx32), { size: 12, align: 4 });
+
+  // B3: 普通无载荷 enum 最小无符号整数判别式（V <= 256 -> u8(1,1), 256 < V <= 65536 -> u16(2,2), V > 65536 -> u32(4,4)）
+  assert.deepEqual(evalLayout(parseType("E2"), ctx64), { size: 1, align: 1 });
+  assert.deepEqual(evalLayout(parseType("E256"), ctx64), { size: 1, align: 1 });
+  assert.deepEqual(evalLayout(parseType("E257"), ctx64), { size: 2, align: 2 });
+  assert.deepEqual(evalLayout(parseType("E65536"), ctx64), { size: 2, align: 2 });
+  assert.deepEqual(evalLayout(parseType("E65537"), ctx64), { size: 4, align: 4 });
+  assert.deepEqual(evalLayout(parseType("SlotPut<i64>"), ctx64), { size: 16, align: 8 });
+
+  // B4: 源码级 sizeof<T ! E>() / alignof<T ! E>() / typeid<T ! E>() 端到端解析、语义与运行
+  const querySrc = `
+enum Color { Red, Green, Blue }
+fn query_all() -> isize {
+  val s_void = sizeof<void ! BoundsError>()
+  val s_i32 = sizeof<i32 ! BoundsError>()
+  val s_i64 = sizeof<i64 ! BoundsError>()
+  val s_str = sizeof<String ! StrError>()
+  val s_arr = sizeof<[3]i64 ! AnyError>()
+  val a_i32 = alignof<i32 ! BoundsError>()
+  val tid1 = typeid<i32 ! BoundsError>()
+  val tid2 = typeid<i32 ! BoundsError>()
+  val s_fn = sizeof<fn(i64) -> i64>()
+  val s_gc_fn = sizeof<gc fn(i64) -> i64>()
+  val s_heap_fn = sizeof<heap fn(i64) -> i64>()
+  val s_color = sizeof<Color>()
+  if tid1 != tid2 { return -1 }
+  return (s_void + s_i32 + s_i64 + s_str + s_arr + a_i32 + s_fn + s_gc_fn + s_heap_fn + s_color).as<isize>()
+}
+`;
+  assert.deepEqual(checkCodes(querySrc), []);
+  const r = runCode(querySrc, "query_all");
+  // 16 + 16 + 16 + 24 + 32 + 8 + 16 + 16 + 24 + 1 = 169
+  assert.equal(r, 169n);
+});
+
+// 15. P-17 独立验收 Major 1 专项回归：__ts_<Param> 见证索引、典范序、多参数、子集转发 __map[__ts_U] 与 .jni/.jn 独立编译
+test("T15 P-17 Major 1 封闭类型集 __ts_<Param> 见证索引、switch 静态分派与 __map[__ts_U] 子集转发", () => {
+  const src = `
+type OrderA = i64 | i32
+type OrderB = i32 | i64
+type Small = i32 | i64
+type Big = i16 | i32 | i64
+type FloatSet = f32 | f64
+
+fn f_a<T: OrderA>(x: T) -> usize { return sizeof<T>() }
+fn f_b<T: OrderB>(x: T) -> usize { return sizeof<T>() }
+
+fn leaf<T: Big>(x: T) -> T {
+  return x + i64 { 1 }.as<T>()
+}
+
+fn mid<U: Small>(x: U) -> U {
+  return leaf(x)
+}
+
+fn pair_size<T: Small, W: FloatSet>(a: T, b: W) -> usize {
+  return sizeof<T>() + sizeof<W>()
+}
+
+fn run_major1() -> isize {
+  val a: usize = f_a(i32 { 7 }) + f_b(10)
+  val m32: i32 = mid(i32 { 41 })
+  val m64: i64 = mid(99)
+  val ps: usize = pair_size(i32 { 1 }, 2.5)
+  return a.as<isize>() + m32.as<isize>() + m64.as<isize>() + ps.as<isize>()
+}
+`;
+  assert.deepEqual(checkCodes(src), []);
+  const { inputs, parseErrors } = parseSource(src, "major1.jn");
+  assert.deepEqual(parseErrors, []);
+  const gen = generateJs(inputs);
+  assert.deepEqual(gen.unsupported, []);
+
+  // 1. 验证生成 JS 含有 __ts_T / __ts_U / __ts_W 见证索引形参与 switch (__ts_...) 静态分派
+  assert.ok(gen.code.includes("function F_f_a(__td0, __ts_T, a0)"));
+  assert.ok(gen.code.includes("function F_f_b(__td0, __ts_T, a0)"));
+  assert.ok(gen.code.includes("switch (__ts_T)"));
+  // 2. 验证 OrderA (i64 | i32) 与 OrderB (i32 | i64) 按典范序归一化后 0 -> i32 (4n), 1 -> i64 (8n) 完全一致
+  assert.ok(gen.code.includes("function F_pair_size(__td0, __td1, __ts_T, __ts_W, a0, a1)"));
+  // 3. 验证 mid<U: Small> -> leaf<T: Big> 生成静态重映射表 const __map_U_T = [1, 2]; 并传递 __map_U_T[__ts_U]
+  assert.ok(gen.code.includes("const __map_U_T = [1, 2];"));
+  assert.ok(gen.code.includes("__map_U_T[__ts_U]"));
+
+  // 4. 端到端运行结果验证：a = (4 + 8) = 12, m32 = 42, m64 = 100, ps = (4 + 8) = 12 => 166
+  assert.equal(runCode(src, "run_major1"), 166n);
+
+  // 5. .jni 蓝图带 <T: SignedInt> + .jn 实现省写约束的跨文件联合编译与运行验证
+  const jni = "```jenny\npub type Signed = i32 | i64\npub fn bump<T: Signed>(x: T) -> T\n```\n";
+  const jn = `
+pub fn bump<T>(x: T) -> T {
+  return x + 5.as<T>()
+}
+pub fn entry() -> isize {
+  val a: i32 = bump(i32 { 10 })
+  val b: i64 = bump(20)
+  return a.as<isize>() + b.as<isize>()
+}
+`;
+  const pJni = parseSource(jni, "mod.jni");
+  const pJn = parseSource(jn, "mod.jn");
+  assert.deepEqual(pJni.parseErrors, []);
+  assert.deepEqual(pJn.parseErrors, []);
+  const combined = [...pJni.inputs, ...pJn.inputs];
+  const genPair = generateJs(combined);
+  assert.deepEqual(genPair.unsupported, []);
+  assert.ok(genPair.code.includes("function F_bump(__td0, __ts_T, a0)"));
+  assert.ok(genPair.code.includes("switch (__ts_T)"));
+  const ld = load(combined);
+  let v: unknown = null;
+  const out = runOne(ld, "entry", () => {
+    const res = ld.fns["entry"]!();
+    v = res;
+    return res;
+  });
+  assert.equal(out.kind, "pass");
+  assert.equal((v as { v: bigint }).v, 40n);
 });
 
 console.log(`\n${passed} passed (builtins)`);

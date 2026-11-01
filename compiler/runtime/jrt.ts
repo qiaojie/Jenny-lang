@@ -761,7 +761,7 @@ export class Runtime {
       case "fn":
         return { size: 16n, align: 8n };
       case "String":
-        return { size: 24n, align: 8n };
+        return { size: 16n, align: 8n };
       default:
         if (name.startsWith("Vec<")) return { size: 24n, align: 8n };
         if (name.startsWith("heap ")) return { size: 8n, align: 8n };
@@ -796,6 +796,19 @@ export class Runtime {
 
   dictOfType(name: string | null, site: string, allowedMethods?: readonly string[] | null): TypeDict {
     return this.dictOf(undefined, site, allowedMethods, name);
+  }
+
+  /**
+   * 计算运行期值 `v` 在规范化排序后的类型集候选列表 `candidates` 中的候选序号 `__ts_T`（P-17 §2.4 规则 4）。
+   */
+  tsIndexOf(v: Value, candidates: readonly string[], site: string): number {
+    const raw = this.valueTypeName(v, site);
+    if (raw === null) return 0;
+    const norm = raw === "isize" ? "i64" : raw === "usize" ? "u64" : raw;
+    const idx = candidates.indexOf(norm);
+    if (idx >= 0) return idx;
+    const rawIdx = candidates.indexOf(raw);
+    return rawIdx >= 0 ? rawIdx : 0;
   }
 
   private nameStorage(name: string): "trivial" | "shared" | "unique" {
@@ -1653,6 +1666,42 @@ export class Runtime {
     throw new TypeConfusion(`jrt：不支持的一元运算 ${op}${describe(a)} @${site}`);
   }
 
+  /** 按指定候选类型 `typeName` 执行二元运算（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4） */
+  binopForType(typeName: string, op: string, a0: Value, b0: Value, site: string): Value {
+    if (op === "==") return this.eq(a0, b0, site);
+    if (op === "!=") return !this.eq(a0, b0, site);
+    const opDef = this.operators.get(typeName)?.get(`${op}#2`);
+    if (opDef !== undefined) {
+      const selfArg = this.prepOpSelf(opDef, a0, site);
+      const rhsArg = this.prepOpArg(opDef.argModes[0], b0, site);
+      return opDef.fn(selfArg, rhsArg);
+    }
+    const res = this.binop(op, a0, b0, site);
+    if (isIntTy(typeName) && isInt(res)) {
+      return this.int(this.fit(res.v, typeName, site), typeName);
+    }
+    if (typeName === "f32" && typeof res === "number") {
+      return Math.fround(res);
+    }
+    return res;
+  }
+
+  /** 按指定候选类型 `typeName` 执行一元运算（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4） */
+  unopForType(typeName: string, op: string, a0: Value, site: string): Value {
+    const opDef = this.operators.get(typeName)?.get(`${op}#1`);
+    if (opDef !== undefined) {
+      return opDef.fn(this.prepOpSelf(opDef, a0, site));
+    }
+    const res = this.unop(op, a0, site);
+    if (isIntTy(typeName) && isInt(res)) {
+      return this.int(this.fit(res.v, typeName, site), typeName);
+    }
+    if (typeName === "f32" && typeof res === "number") {
+      return Math.fround(res);
+    }
+    return res;
+  }
+
   /** 相等（R0 §12 G4：标量、字符串、变体与平凡记录；支持自定义 @operator("==") 与 impl Eq） */
   eq(a0: Value, b0: Value, site: string): boolean {
     const a = this.val(a0, site);
@@ -2220,6 +2269,23 @@ export class Runtime {
       throw new TypeConfusion(`jrt：泛型见证字典未包含关联函数 ${name} @${site}`);
     }
     return this.callStatic(td.name, name, args, site);
+  }
+
+  /** 按指定候选类型 `typeName` 分派实例方法（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4） */
+  callForType(typeName: string, recv: Value, name: string, args: readonly Value[], site: string): Value {
+    const v0 = this.val(recv, site);
+    const m = !(name === "format" && this.errors.has(typeName)) ? this.methods.get(typeName)?.get(name) : undefined;
+    if (m !== undefined) {
+      const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;
+      if (m.self === "own") {
+        if (isBox(v0)) return m.fn(this.unbox(this.take(recv, site), site), ...args);
+        return m.fn(this.take(recv, site), ...args);
+      }
+      if (m.self === "mut") return m.fn(isLoc(place) ? place : this.tmp(place, site), ...args);
+      return m.fn(place, ...args);
+    }
+    const base = this.deref(v0, site);
+    return this.builtin(recv, base, name, args, site, typeName === "f32" ? "f32" : undefined);
   }
 
   /** own self 作用于 heap T：pointee 移出，堆壳释放（消费式解壳，core/02 §2.5 第 3 条） */
