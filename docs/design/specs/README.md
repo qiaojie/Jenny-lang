@@ -67,7 +67,7 @@
 
 | 编号 | 提案 | 优先级 | 建议实施阶段 | 关联规范卷 | 状态 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **P-17** | [编译期常量 `const`、受控常量泛型 `<T, const N: isize>`、类型别名 `type`、`isize`/`usize` 平台透明别名、类型集约束 `<T: A \| B>`、`ptr<T>` 与内建蓝图直通提案](./proposal/const_and_executable_builtin_jni_proposal.md) | **P0** | 阶段 2 入口 | next/00, next/01, next/08–10, core/01, core/04, surface/03 | 待复审（v6） |
+| **P-17** | [编译期常量 `const`、受控常量泛型 `<T, const N: isize>`、类型别名 `type`、`isize`/`usize` 平台透明别名、类型集约束 `<T: A \| B>`、`ptr<T>` 与内建蓝图直通提案](./proposal/const_and_executable_builtin_jni_proposal.md) | **P0** | 阶段 2 入口 | next/00, next/01, next/08–10, core/01, core/04, surface/03 | 待复审（v7） |
 | **P-14** | [语言内建基础类型（`builtin`）单一真值源、双路生成与 `builtin` / `std` 分层设计提案](./proposal/builtin_types_jni_blueprint_proposal.md) | **P0** | 阶段 1 末 | next/10, surface/02, surface/03, core/01, core/04 | 已拍板合入（v5） |
 | **P-15** | [语言运算符完整语义体系与 `@operator` 受控重载闭环提案](./proposal/operators_and_overloading_proposal.md) | **P1** | 阶段 1 末 | next/00, next/01, core/01, core/02, next/08–10 | 已拍板合入（v3） |
 | **P-16** | [编译期结构自省（`typeinfo<T>()` / `@spin for`）与 `@meta` 元数据驱动代码生成提案](./proposal/compile_time_reflection_and_meta_attributes_proposal.md) | **P1** | 阶段 2 / 阶段 3 | next/00, next/01, next/08–10, surface/02 | 待评审（v1） |
