@@ -1,15 +1,22 @@
 # 编译期常量 `const`、受控常量泛型 `<T, const N: isize>`、顶层类型别名 `type`、泛型类型集约束 `<T: A | B>`、`isize` 长度自适应与内建蓝图直通提案（P-17）
 
-> **状态**：**待复审（v8，2026-11-01，已响应第三轮独立复审 C.1–C.7：`void`/`never` 保留字原语仅在 `next/10` 与语义表登记而不生成非法 `pub struct void/never`；浮点 `INFINITY`/`NEG_INFINITY`/`NAN` 改用 IEEE 754 标准算术表达式 `1.0 / 0.0`、`-1.0 / 0.0`、`0.0 / 0.0` 彻底移除无文法承载的 `@builtin_float_*`；在 §2.2 将 `gc T` (`SharedValue ∧ NeedsDrop`) 与 `gc(weak) T` (`TrivialCopy ∧ NoDrop`) 拆分为独立行；在 §2.4 规则 5 与 §5/§6 补齐类型集约束的参数化效果摘要 `EffectSummary.setCalls`、跨模块传播与同方法异效果 `E0204` 正反例；将 `arena []T` 标回 `next/04 附录 B #22` 候选并修正 §2.5 常量形参类型计数口径）**
+> **状态**：**已拍板（v9，2026-11-01，经四轮独立复审主体方案通过并完成 D.2–D.4 定向闭环：补齐 `ThreadLocal<T>` 的全局 `static` 键描述符规则、覆盖矩阵行及 `¬DomainBound(T)` (`E0713`) / `E0706` 正反例，补齐 `char.MIN = '\0'` 使 44 个定宽标量关联常量 100% 精确闭合，修正 `compiler/src/verify/effect_inferencer.ts` 实施触点）**
 > **优先级**：**P0（语言基础声明正交化与内建蓝图单一真值源闭环）**
 > **建议实施阶段**：**阶段 2 入口（紧随 `S1.5` 之后、与 `P-01`/`P-07`/`P-16` 同批更新 `next/00`、`next/01`、`next/08`、`next/09`、`next/10` 与 `core/04`）**
 > **前置与协同提案**：直接建立在 **[`P-14`](./builtin_types_jni_blueprint_proposal.md)**（`next/10` 双路生成）与 **[`P-15`](./operators_and_overloading_proposal.md)**（`@operator` 与 `sizeof`/`alignof`/`typeid`）之上；32/64 位字长参数化与 `isize` 长度契约协同 **[`P-01`](./target_abi_and_32_64_layout_proposal.md)**；Stage 2 CTFE 纯函数扩展协同 **[`P-07`](./compile_time_spin_and_syntax_tail_proposal.md)**。
-> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.2/§2.1/§2.4/§6/§7/附录 A、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.1/§1.2/§3.1–§3.3、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)、[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)、[`../core/01_types.md`](../core/01_types.md) §1–§8、[`../core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §4.4–§4.5、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §1–§2/§5.1、[`../core/05_storage_classes.md`](../core/05_storage_classes.md) §3/§11/§12.3、[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) §2–§5、[`../next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §1–§6、[`../next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) §5.1、[`../next/04_arena.md`](../next/04_arena.md) M-S2
+> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.2/§2.1/§2.4/§6/§7/附录 A、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.1/§1.2/§3.1–§3.3、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)、[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)、[`../core/01_types.md`](../core/01_types.md) §1–§8、[`../core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §4.4–§4.5、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §1–§2/§5.1、[`../core/05_storage_classes.md`](../core/05_storage_classes.md) §3/§11/§12.3、[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) §2–§5、[`../next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §1–§7.2、[`../next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) §5.1、[`../next/04_arena.md`](../next/04_arena.md) M-S2
 
 ---
 
 ## 0. 版本演进摘要
 
+* **v9（2026-11-01，响应第四轮独立复审 D.1–D.4 定向闭环，进入实施定稿）**：
+  1. **补齐 `ThreadLocal<T>` 编译期键描述符的 `static` 准入与 §2.2 覆盖矩阵（响应 D.2 Major）**：
+     * 严格对齐 [`next/02 §7.2`](../next/02_concurrency_and_fiber.md)：在 §4.1 模块顶层全局 `static` 允许类型集合中纳入 `ThreadLocal<U>`（与 `FiberLocal<U>` 同为 `4B` `{ key: u32 }` 编译期键描述符，`TrivialCopy ∧ Send ∧ Sync`，区别于 `@tls static` 的 `JnGcHeapDomain` 堆域局部实例槽）；
+     * 在 §2.2 Stage 3 补齐 `ThreadLocal<T>` 的完整语义与约束：要求 **`¬DomainBound(T)`**（若 `T` 含 `gc`、`gc(weak)`、`handle`、`arena` 等域绑定类型，静态报 **`E0713_DOMAIN_BOUND_IN_THREAD_LOCAL`**），且在可能迁移 OS 线程的上下文（`WorkStealing` / `StrandSerial`）中跨 `.await` 借用报 **`E0706_TLS_BORROW_ACROSS_AWAIT`**；在 §6 增加相应正反例；
+  2. **补齐 `char.MIN` 关联常量与修正效果推导器文件名（响应 D.3 Minor 1–2）**：
+     * 在 §4.3 `scalars.jni` 的 `char` 声明中补齐 **`pub const MIN: char = '\0'`**（使 8 个整数 $\times 3 + 2$ 个浮点 $\times 8 + \text{char} \times 4 = 44$ 个定宽标量关联常量与 `next/10` 表 3 100% 精确闭合）；
+     * 在 §5 编译器触点表中将 `effect_check.ts` 修正为实际实现文件 **[`compiler/src/verify/effect_inferencer.ts`](../../../../compiler/src/verify/effect_inferencer.ts)**。
 * **v8（2026-11-01，响应第三轮独立复审 C.1–C.7 全量修订）**：
   1. **消除 `void` / `never` 保留字与 `StructDecl` 标识符的语法冲突（响应 C.2 Blocker 1）**：
      * `void` 与 `never` 在 `next/00 §1.2` 中是全局保留关键字，且无方法、无关联常量、无字段；明确规定二者仅在 `next/10` 与编译器内建语义表（`TypeCtor`: `Void` / `Never`）中登记，**不在 `scalars.jni` 中生成 `pub struct void {}` / `pub struct never {}`**，并从 `@builtin` Schema 中移除冗余的 `"scalar(0)"`；
@@ -157,7 +164,7 @@
 | **Stage 2** | **`gc(weak) T`**<br>*(托管堆弱引用，`next/03 §5.1`)* | `@builtin(ref_ctor, syntax = "gc(weak) T", ownership = "TrivialCopy", drop = "NoDrop", layout = "fields")`<br>`struct WeakGcRef<T> { entry_idx: u32, gen: u32 }` *($8\text{B}$)* | **`TrivialCopy ∧ NoDrop`**<br>*(按 `next/03 §5.1` 复制与销毁均无 RC 义务)*<br>`!Send ∧ !Sync` | `fields`：固定 $8\text{B}$（对齐 $4\text{B}$，代际表槽索引） | • 方法：`upgrade(self) -> gc? T` |
 | **Stage 2** | **`handle T` / `borrow T` / `borrow(mut) T`**<br>*(代际句柄表，`next/05`)* | `struct HandleRef<T> { index: u32, gen: u32 }` *($8\text{B}$)*<br>`struct BorrowGuard<T> { ptr: ptr<T>, slot_state: ptr<u32> }` *($2P$)* | • `HandleRef`: `TrivialCopy`<br>• `BorrowGuard`: `TreeOnly ∧ IsView` | `fields`：`HandleRef` 为 $8\text{B}$，`BorrowGuard` 为 $2P$ | • `HandleRef<T>`：`get`, `get_mut`, `invalidate`, `is_alive` |
 | **Stage 2** | **`arena T` / `arena('a) T` / `arena str`**<br>*(区域内存引用，`next/04` M-S2)* | `struct ArenaRef<T> { idx: u32, gen: u32, obj: ptr<T> }` *($16\text{B}/12\text{B}$，对齐 `next/04` M-S2)*<br>*(注：`arena str` / `arena('a) str` 为 $24\text{B}/16\text{B}$ `{ idx, gen, data, len_and_tag }`；`arena []T` 仍属 `next/04 附录 B #22` 待实测评估候选，不列入本表既定范围)* | `TrivialCopy`<br>`!Send ∧ !Sync` | `fields`：品牌与非品牌全语境统一（64位 $16\text{B}$，`arena str` $24\text{B}$），**不折叠为单指针** | • 自动脱壳转发至只读 `T`；分配走 `BumpArena` 方法 |
-| **Stage 3** | **`shared(mode) T` & `Fiber<R>` & `FiberLocal<T>`**<br>*(并发、纤程与同步，`next/02`)* | `struct SharedMutex<T> { ctrl: ptr<u8> }` 等 *($1P$)*<br>`pub struct Fiber<R> { frame: ptr<u8> }` *($1P$)*<br>`pub struct FiberLocal<T> { key: u32 }` *($4\text{B}$)* | • `Shared*`: `SharedValue ∧ Send ∧ Sync`<br>• `Fiber`: `UniqueMove ∧ NeedsDrop` | `fields`：$1P$（`FiberLocal` 为 $4\text{B}$） | • `SharedMutex.with_lock` 等：临界区闭包内禁止 `.await`（报 **`E0705_LOCK_ACROSS_AWAIT`**）<br>• Continuation：`CompletionSender<T, E>` & `CompletionFuture<T, E>` |
+| **Stage 3** | **`shared(mode) T` & `Fiber<R>` & `FiberLocal<T>` & `ThreadLocal<T>`**<br>*(并发、纤程、同步与局部存储键描述符，`next/02`)* | `struct SharedMutex<T> { ctrl: ptr<u8> }` 等 *($1P$)*<br>`pub struct Fiber<R> { frame: ptr<u8> }` *($1P$)*<br>`pub struct FiberLocal<T> { key: u32 }` *($4\text{B}$)*<br>`pub struct ThreadLocal<T> { key: u32 }` *($4\text{B}$)* | • `Shared*`: `SharedValue ∧ Send ∧ Sync`<br>• `Fiber`: `UniqueMove ∧ NeedsDrop`<br>• `FiberLocal` / `ThreadLocal`: `TrivialCopy ∧ Send ∧ Sync` *(编译期键描述符，非槽位本身)* | `fields`：$1P$（`FiberLocal` 与 `ThreadLocal` 键描述符均为固定 $4\text{B}$，对齐 $4\text{B}$） | • `SharedMutex.with_lock` 等：临界区闭包内禁止 `.await`（报 **`E0705_LOCK_ACROSS_AWAIT`**）<br>• 三类局部存储正交区分（`next/02 §5.2 & §7.2`）：`FiberLocal<T>` 为每纤程控制块槽位键描述符；`ThreadLocal<T>` 为每 OS 线程槽位键描述符（`define`/`read`/`write`，**要求 `¬DomainBound(T)`，含 `gc`/`gc(weak)`/`handle`/`arena` 等域绑定类型报 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL`**，且在 `WorkStealing`/`StrandSerial` 中借用跨 `.await` 报 **`E0706_TLS_BORROW_ACROSS_AWAIT`**）；`@tls static` 为每 `JnGcHeapDomain` 域局部实例槽（允许持有 `gc T`）<br>• Continuation：`CompletionSender<T, E>` & `CompletionFuture<T, E>` |
 | **Stage 4** | **`raw T` / `raw(mut) T`**<br>*(外源 FFI 指针，`next/06`)* | `struct RawPtr<T> { addr: ptr<T> }` *($1P$)* | `TrivialCopy` | `fields`：$1P$ | • 仅限 `uncheck(ffi)` 块内解引用，受 `FfiSafe(T)`（`E0601`）门禁保护 |
 
 ---
@@ -316,7 +323,7 @@
 | 声明形式 | 语义定位 | 允许出现位置 | 类型与初值要求 | 存储与求值特性 |
 | :--- | :--- | :--- | :--- | :--- |
 | **`[pub\|pkg] const NAME: T = Expr`** | **编译期常量** | 1. 模块顶层（`TopLevelDecl`）<br>2. `struct` 体内（`StructDecl`）<br>3. `impl` 块内（`ImplDecl`） | **类型标注 `: T` 与初值 `= Expr` 在所有位置（含 `library/builtin/*.jni`）一律必写**，且 `Expr` 须为**编译期常量表达式（CTFE 子集）** | 编译期求值并折叠；无运行期内存地址、不占 `struct` 实例布局（`sizeof` 不变）；可作定长数组长度 `[NAME]U` 或常量泛型实参；经 `Type.NAME` 或 `Self.NAME` 访问 |
-| **`[@tls] [pub\|pkg] static NAME: T = Expr`** | **运行期静态存储槽** | 仅模块顶层（`TopLevelDecl`） | 全局 `static` 仅限 `shared(mode) U` 或 `FiberLocal<U>`；`@tls static` 为域局部存储（[`next/02 §5.2`](../next/02_concurrency_and_fiber.md)） | 进程级或 `JnGcHeapDomain` 域级驻留存储槽；全局 `shared` 经 `OsOnce` 懒初始化且永不析构，`@tls static` 在域退出时逆序析构 |
+| **`[@tls] [pub\|pkg] static NAME: T = Expr`** | **运行期静态存储槽 / 局部存储键描述符** | 仅模块顶层（`TopLevelDecl`） | 全局 `static` 仅限 **`shared(mode) U`、`FiberLocal<U>` 或 `ThreadLocal<U>`**（其中 `ThreadLocal<U>` 须满足 `¬DomainBound(U)`，违者报 **`E0713_DOMAIN_BOUND_IN_THREAD_LOCAL`**）；`@tls static` 为 `JnGcHeapDomain` 域局部实例槽（[`next/02 §5.2 & §7.2`](../next/02_concurrency_and_fiber.md)） | 进程级驻留槽、编译期 4B 键描述符（`FiberLocal`/`ThreadLocal`）或 `JnGcHeapDomain` 域级驻留实例槽；全局 `shared` 经 `OsOnce` 懒初始化且永不析构，`@tls static` 在域退出时逆序析构 |
 | **`val` / `var`** | **局部运行期绑定** | 函数、闭包、控制流块内（`Stmt`） | 遵循 `next/00 §2.1` 本行类型可见规则（`E0311`） | 栈帧或异步帧局部存储，服从 `core/02` $\sigma$ 状态机与 LIFO 析构 |
 
 * **`const` 关键字词法地位（修复 A.5 第 3 条）**：
@@ -333,9 +340,9 @@
      * 位运算（`&`, `|`, `^`, `~`, `<<`, `>>`）、比较与逻辑运算（`==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`）、标量显式转换 `.as<U>()`；
      * **复合常量构造（严格对齐 `core/01 §2.1`，严禁已废止的 `[e; N]` 语法）**：定长数组构造 **`[N]T { e1, e2, ..., en }`**、定长数组填充构造 **`[N]T { fill: e }`**、数组字面量 **`[e1, e2, ..., en]`** 以及元组构造 **`(e1, ..., en)`**，其中每个子表达式 $e_i$ 与 $e$ 递归满足 CTFE 规则；
      * 阶段 2 `P-07` 落地后的 `@spin fn` 纯函数调用。
-  3. **从旧 `static` 编译期常量迁移的兼容与切换协议（修复 M1 第 3 条）**：
-     * 现行代码库与测试语料（`benchmarks/seed_10/`、`docs/design/specs/` 示例、`compiler/tests/`）中凡是用于声明**标量/字符串编译期常量**的顶层 `static NAME: Scalar = ...`（非 `shared(mode)`、非 `@tls static`、非 `FiberLocal`），在同一切片内一次性迁移为 `const NAME: Scalar = ...`；
-     * 迁移后，不带 `@tls` 的模块顶层 `static` 若其类型既不是 `shared(mode) T` 也不是 `FiberLocal<T>`，编译器报错并给出明确修复建议：“编译期常量请改用 `const NAME: T = Expr`；域局部可变静态槽请加 `@tls static`”。
+  3. **从旧 `static` 编译期常量迁移的兼容与切换协议（修复 M1 第 3 条 & D.2 Major）**：
+     * 现行代码库与测试语料（`benchmarks/seed_10/`、`docs/design/specs/` 示例、`compiler/tests/`）中凡是用于声明**标量/字符串编译期常量**的顶层 `static NAME: Scalar = ...`（非 `shared(mode)`、非 `@tls static`、非 `FiberLocal`、非 `ThreadLocal`），在同一切片内一次性迁移为 `const NAME: Scalar = ...`；
+     * 迁移后，不带 `@tls` 的模块顶层 `static` 若其类型既不是 `shared(mode) T`、也不是 `FiberLocal<T>` 或 `ThreadLocal<T>`，编译器报错并给出明确修复建议：“编译期常量请改用 `const NAME: T = Expr`；域局部可变静态槽请加 `@tls static`”；若为 `ThreadLocal<U>` 但 `U` 含有域绑定类型（`gc`、`gc(weak)`、`handle`、`arena` 等），静态报 **`E0713_DOMAIN_BOUND_IN_THREAD_LOCAL`**。
 
 ---
 
@@ -516,6 +523,7 @@ pub struct bool {}
 
 @builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)")
 pub struct char {
+  pub const MIN: char = '\0'
   pub const MAX: char = '\u{10FFFF}'
   pub const REPLACEMENT_CHAR: char = '\u{FFFD}'
   pub const BITS: u32 = 32
@@ -865,39 +873,41 @@ pub struct Vec<T> {
 | **规范卷** | [`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md) | 表 1、表 3、表 4 补齐：将 `isize`/`usize` 定义为平台透明类型别名；`void`/`never` 仅在表 1 与 `builtins.gen.ts` 登记而不生成 `StructDecl`；将 `.len()` / `.cap()` / 下标与 `SlotPut` 索引统一升级为 `isize`；补齐 44 个定宽标量常量的机器可读 `= Expr` 初值（含 `1.0 / 0.0` 等 IEEE 754 浮点初值）、5 个标量类型集别名、`ptr<T>`、`Array<T, const N: isize>`、`Slice<T>`、`Nullable<T>`、`Result<T, E>`、`DynObject<Trait>`、`HeapBox<T>`、`UniqueMove`、`Default`/`Clone` |
 | **规范卷** | [`docs/design/specs/surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) & [`core/01_types.md`](../core/01_types.md) | 将 `S1-PATCH-1` 有符号长度/下标契约升级为 32/64 位自适应有符号 `isize`；保持 `SlotPut<T>` 元组变体 `Placed(isize)` / `Full(T)`；补充 `const`、`type` 别名、`<T, const N: isize>` 与 `@builtin` 说明 |
 | **同步工具** | [`compiler/src/sema/builtin_sync.ts`](../../../../compiler/src/sema/builtin_sync.ts) | 升级 `.jni` 生成器与 `builtin-check`：输出全量带 `@builtin` 封闭 Schema 与常量初值的 `.jni` 声明，并新增 **`.jni` AST $\leftrightarrow$ `builtins.gen.ts` 逐项语义一致性校验** |
-| **前端与语义** | `rd_parser.ts`、`desugar.ts`、`resolver.ts`、`decl_check.ts`、`types.ts`、`type_id.ts`、`effect_check.ts`、`gen.ts` | 支持 `ConstDecl`、`TypeAliasDecl`、`ConstGenericParam`、`TypeUnionBound`、`AttrArg` 键值、`[Expr]T` 与 `EffectSummary.setCalls`；修复 `decl_check.ts` 与 `gen.ts` 中 `SlotPut` 的记录变体偏差；修复 `type_id.ts` 中 `enum` 最小判别式位宽、`result(T, E)` 对齐与 `heap fn` 24B 布局 |
+| **前端与语义** | `rd_parser.ts`、`desugar.ts`、`resolver.ts`、`decl_check.ts`、`types.ts`、`type_id.ts`、`compiler/src/verify/effect_inferencer.ts`、`gen.ts` | 支持 `ConstDecl`、`TypeAliasDecl`、`ConstGenericParam`、`TypeUnionBound`、`AttrArg` 键值、`[Expr]T` 与 `EffectSummary.setCalls`；修复 `decl_check.ts` 与 `gen.ts` 中 `SlotPut` 的记录变体偏差；修复 `type_id.ts` 中 `enum` 最小判别式位宽、`result(T, E)` 对齐与 `heap fn` 24B 布局 |
 
 ---
 
-## 6. 准出验收标准（Gate Criteria，对齐评审 M6、第二轮 B.8 与第三轮 C.7 全量扩展）
+## 6. 准出验收标准（Gate Criteria，对齐评审 M6、第二轮 B.8、第三轮 C.7 与第四轮 D.4 全量扩展）
 
-1. **`builtin-check` 全量解析、封闭 Schema 机械校验与双路语义等价门禁（响应 B.2, B.8, C.2, C.3）**：
-   * `node src/jenny.ts builtin-check` 对 `library/builtin/{marker,scalars,string,vec,slots}.jni` 执行**现行标准解析器（`rd_parser.ts`）零特例解析**（`void` 与 `never` 不生成 `StructDecl`，故无保留字标识符冲突）、**§2.1 `@builtin` 封闭参数 Schema 机械校验（拒绝任何未登记的 `kind`、键名、所有权枚举或变体）**，且逐项比对 `.jni` AST 与 `builtins.gen.ts` 的类型名、所有权谓词、`NeedsDrop`、布局算子、44 个定宽标量常量初值（含 `f64.INFINITY = 1.0 / 0.0`、`f64.NEG_INFINITY = -1.0 / 0.0`、`f64.NAN = 0.0 / 0.0` CTFE 求值及 `isize`/`usize` 透明继承）、~206 个方法签名、返回视图源（`selfIn`/`selfPlace`）、内建错误变体（`OutOfBounds`/`OutOfRange` 等）与 Trait 满足性，**0 差异、0 诊断错误**；
-2. **全量物理布局、强/弱 GC 引用所有权与 32/64 位 ABI 对照断言测试（响应 B.3, B.8, C.4）**：
+1. **`builtin-check` 全量解析、封闭 Schema 机械校验与双路语义等价门禁（响应 B.2, B.8, C.2, C.3, D.3）**：
+   * `node src/jenny.ts builtin-check` 对 `library/builtin/{marker,scalars,string,vec,slots}.jni` 执行**现行标准解析器（`rd_parser.ts`）零特例解析**（`void` 与 `never` 不生成 `StructDecl`，故无保留字标识符冲突）、**§2.1 `@builtin` 封闭参数 Schema 机械校验（拒绝任何未登记的 `kind`、键名、所有权枚举或变体）**，且逐项比对 `.jni` AST 与 `builtins.gen.ts` 的类型名、所有权谓词、`NeedsDrop`、布局算子、44 个定宽标量常量初值（含 `char.MIN = '\0'`、`f64.INFINITY = 1.0 / 0.0`、`f64.NEG_INFINITY = -1.0 / 0.0`、`f64.NAN = 0.0 / 0.0` CTFE 求值及 `isize`/`usize` 透明继承）、~206 个方法签名、返回视图源（`selfIn`/`selfPlace`）、内建错误变体（`OutOfBounds`/`OutOfRange` 等）与 Trait 满足性，**0 差异、0 诊断错误**；
+2. **全量物理布局、强/弱 GC 引用所有权与 32/64 位 ABI 对照断言测试（响应 B.3, B.8, C.4, D.2）**：
    * 在 64 位基线与 `P-01` 32 位对照下，对 §2.2 覆盖矩阵的全部类型执行 `sizeof<T>()` / `alignof<T>()` 与所有权谓词断言：
      * 容器与视图：64 位下 `sizeof<String>() == 16`、`sizeof<Vec<i64>>() == 24`、`sizeof<SlotBuf<i64>>() == 24`、`sizeof<[]i64>() == 16`、`sizeof<[4]i64>() == 32`、`sizeof<[2 + 2]i64>() == 32`（32 位下 `String`/`[]T` 收敛为 `8B`、`Vec`/`SlotBuf` 收敛为 `12B`）；
      * `enum` 最小判别式位宽（修复 B.3）：无载荷枚举 `sizeof<Ordering>() == 1`、`alignof<Ordering>() == 1`；带载荷元组变体枚举 `sizeof<SlotPut<i64>>() == 16`、`alignof<SlotPut<i64>>() == 8`；
      * `result(T, E)` 联合布局（修复 B.3）：`sizeof<void ! BoundsError>() == 16`、`sizeof<i64 ! BoundsError>() == 16`、`sizeof<String ! StrError>() == 24`、`sizeof<[3]i64 ! AnyError>() == 32`；
      * 函数与闭包三轨布局（修复 B.3）：`sizeof<fn(i64) -> i64>() == 16`、**`sizeof<heap fn(i64) -> i64>() == 24`**、`sizeof<gc fn(i64) -> i64>() == 16`；
-     * 引用、空位优化与强/弱 GC 所有权（修复 C.4）：`sizeof<heap i64>() == 8`、`sizeof<heap? i64>() == 8`、`sizeof<heap? dyn Eq>() == 16`、`sizeof<(heap fn() -> void)?>() == 24`、`sizeof<i64?>() == 16`、`sizeof<AnyError>() == 16`、`sizeof<gc(weak) Node>() == 8`（且验证 `gc Node` 满足 `SharedValue ∧ NeedsDrop`，而 **`gc(weak) Node` 满足 `TrivialCopy ∧ ¬NeedsDrop`**）、`sizeof<arena('a) Node>() == 16`、`sizeof<arena('a) str>() == 24`；
+     * 引用、空位优化、强/弱 GC 所有权与局部存储键描述符（修复 C.4 & D.2）：`sizeof<heap i64>() == 8`、`sizeof<heap? i64>() == 8`、`sizeof<heap? dyn Eq>() == 16`、`sizeof<(heap fn() -> void)?>() == 24`、`sizeof<i64?>() == 16`、`sizeof<AnyError>() == 16`、`sizeof<gc(weak) Node>() == 8`（且验证 `gc Node` 满足 `SharedValue ∧ NeedsDrop`，而 **`gc(weak) Node` 满足 `TrivialCopy ∧ ¬NeedsDrop`**）、`sizeof<arena('a) Node>() == 16`、`sizeof<arena('a) str>() == 24`、`sizeof<FiberLocal<i64>>() == 4`、`sizeof<ThreadLocal<i64>>() == 4`（两者均满足 `TrivialCopy ∧ Send ∧ Sync`）；
 3. **信任边界、`builtin` 名字空间防冲突、`Vec` Trait 禁令与 `SlotPut` 元组变体测试（响应 B.2, B.5, B.6 M1）**：
    * 用户代码定义与任何 `builtin` 声明同名的 `struct`/`enum`/`error`/`trait`/`type` 报 **`E0317_DUPLICATE_NAME`**；
    * 用户代码（即使放置在伪造的 `library/builtin/` 相对路径下）书写 `@builtin(...)` 报 **`E0112_UNKNOWN_ATTRIBUTE`**；
    * 用户代码直接书写非公开内部类名 `ptr<i64>`、`Slice<i64>`、`Array<i64, 4>`、`Nullable<i64>`、`Result<i64, MyErr>` 或直接访问内建类型私有字段 `v.data` / `b.buf` 静态报错拦截；
    * 将 `Vec<i64>` 或 `SlotBuf<i64>` 传入要求 `<T: Eq>` / `<T: Ord>` / `<T: Hash>` 的泛型函数静态报 **`E0515_TRAIT_BOUND_UNSATISFIED`**（验证 `Vec<T>` 未误加 `Eq`/`Ord`/`Hash`）；
    * `SlotBuf.put` 返回值支持规范元组模式匹配 `match buf.put(own x) { SlotPut.Placed(idx) -> ..., SlotPut.Full(own leftover) -> ... }`；
-4. **`const`、受控常量泛型 `<T, const N: isize>`、`type` 别名与 `<T: A | B>`（含跨模块 `.jni`/`.jn` 字典模式与 `EffectSummary.setCalls` 效果推导）正反例测试（响应 B.4, B.6 M2, C.3, C.5）**：
+4. **`const`、`static`（含 `ThreadLocal<T>`）、受控常量泛型 `<T, const N: isize>`、`type` 别名与 `<T: A | B>`（含跨模块 `.jni`/`.jn` 字典模式与 `EffectSummary.setCalls` 效果推导）正反例测试（响应 B.4, B.6 M2, C.3, C.5, D.2, D.3）**：
    * **正例**：
-     1. 顶层/`struct` 内/`impl` 内 `const` 声明、44 个定宽标量常量（含 `f64.INFINITY == 1.0 / 0.0`、`f64.NEG_INFINITY == -1.0 / 0.0`、`f64.NAN != f64.NAN`）与 `isize.MAX`/`usize.MAX` CTFE 求值、复合常量 `[4]i32 { fill: 0 }` 与元组常量、作为数组长度 `[Limits.MAX]u8` 与 `[2 + 2]i32`；
-     2. 保留现行 `TypeArg` 形态：`Fiber<void ! AnyError>`、`BumpArena<'a>` 与新增常量实参 `SmallBuf<i32, 4>`、`SmallBuf<i32, (2 + 2)>` 同时正常解析与类型检查；
-     3. 普通透明类型别名 `pub type Pair<K, V> = (K, V)` 展开，以及间接类型集别名 `type MyInt = SignedInt` 在多类型形参 `<T: MyInt, U: Float>`、子集转发 `g<U: SignedInt>(x: U) -> f<T: Numeric>(x)` 在 **Debug 字典传递模式（`__ts_T: u32` 序号分派）与 Release 单态化模式**下的行为 100% 一致；
-     4. **类型集约束跨模块效果推导正例（响应 C.5）**：设 `PureLogger.log(self)` 推导效果为 `{}`，`IoLogger.log(self)` 推导效果为 `{IO}`，泛型函数 `pub fn run_log<T: PureLogger | IoLogger>(x: T) { x.log() }` 及其外层转发函数 `pub fn forward_log<U: PureLogger | IoLogger>(y: U) { run_log(y) }`；在 `allow_effects = []` 的纯包中调用 `forward_log(PureLogger {})` 精确代入 `{}` 并**合法通过**；在 `allow_effects = ["IO"]` 的包中调用 `forward_log(IoLogger {})` 精确代入 `{IO}` 并**合法通过**；
+     1. 顶层/`struct` 内/`impl` 内 `const` 声明、44 个定宽标量常量（含 `char.MIN == '\0'`、`f64.INFINITY == 1.0 / 0.0`、`f64.NEG_INFINITY == -1.0 / 0.0`、`f64.NAN != f64.NAN`）与 `isize.MAX`/`usize.MAX` CTFE 求值、复合常量 `[4]i32 { fill: 0 }` 与元组常量、作为数组长度 `[Limits.MAX]u8` 与 `[2 + 2]i32`；
+     2. 模块顶层合法 `static` 声明：`static SHARED_CFG: shared(rwlock) Config = ...`、`static FIBER_KEY: FiberLocal<RequestContext> = FiberLocal.define(...)`、**`static THREAD_KEY: ThreadLocal<RequestContext> = ThreadLocal.define(...)`**（其中 `RequestContext` 满足 `¬DomainBound`）以及域局部 `@tls static DOMAIN_CACHE: gc CacheNode = ...`；
+     3. 保留现行 `TypeArg` 形态：`Fiber<void ! AnyError>`、`BumpArena<'a>` 与新增常量实参 `SmallBuf<i32, 4>`、`SmallBuf<i32, (2 + 2)>` 同时正常解析与类型检查；
+     4. 普通透明类型别名 `pub type Pair<K, V> = (K, V)` 展开，以及间接类型集别名 `type MyInt = SignedInt` 在多类型形参 `<T: MyInt, U: Float>`、子集转发 `g<U: SignedInt>(x: U) -> f<T: Numeric>(x)` 在 **Debug 字典传递模式（`__ts_T: u32` 序号分派）与 Release 单态化模式**下的行为 100% 一致；
+     5. **类型集约束跨模块效果推导正例（响应 C.5）**：设 `PureLogger.log(self)` 推导效果为 `{}`，`IoLogger.log(self)` 推导效果为 `{IO}`，泛型函数 `pub fn run_log<T: PureLogger | IoLogger>(x: T) { x.log() }` 及其外层转发函数 `pub fn forward_log<U: PureLogger | IoLogger>(y: U) { run_log(y) }`；在 `allow_effects = []` 的纯包中调用 `forward_log(PureLogger {})` 精确代入 `{}` 并**合法通过**；在 `allow_effects = ["IO"]` 的包中调用 `forward_log(IoLogger {})` 精确代入 `{IO}` 并**合法通过**；
    * **反例**：
      1. `type A = B; type B = A` 或 `const C1: i64 = C2; const C2: i64 = C1` 报 **`E0342_CYCLIC_TYPE_OR_CONST`**；
      2. 将 `i32 | i64`、`SignedInt` 或间接类型集别名 `MyInt` 用于变量/参数/返回值/字段类型（如 `val x: MyInt = 1`）报 **`E0343_TYPE_SET_IN_VALUE_POSITION`**；
      3. 用运行期变量作 `const` 初值或数组长度（`val n = 4; val a: [n]i32`）、整数常量除零 `const BAD: i64 = 1 / 0` 或负数组长度 `[-1]i32` 报 **`E0344_NON_CONST_EXPR`**；写已删除的 `[0; 4]` 语法报语法错误；用浮点数声明常量泛型 `<const F: f64>` 静态报错；
      4. 以不在候选集内的类型（如 `String`）实例化 `<T: SignedInt>`，或组合出空交集 `<T: SignedInt + UnsignedInt>`，报 **`E0515_TRAIT_BOUND_UNSATISFIED`**；
      5. **类型集约束跨模块效果越界反例（响应 C.5）**：在 `allow_effects = []` 的无权限包中直接调用 `run_log(IoLogger {})` 或经泛型转发调用 `forward_log(IoLogger {})`，编译器沿 `EffectSummary.setCalls` 推导得出 `{IO}` 超出包上限，静态报 **`E0204_EFFECT_GRANT_VIOLATION`**；
+     6. **`ThreadLocal<T>` 域绑定与跨 `.await` 反例（响应 D.2）**：声明 `static BAD_TLS: ThreadLocal<gc Node> = ThreadLocal.define(...)` 静态报 **`E0713_DOMAIN_BOUND_IN_THREAD_LOCAL`**；在 `WorkStealing`/`StrandSerial` 异步上下文中持有 `ThreadLocal.read` 借用跨 `.await` 静态报 **`E0706_TLS_BORROW_ACROSS_AWAIT`**；不带 `@tls` 声明普通标量 `static X: i64 = 1` 静态报错并提示改用 `const`；
 5. **全量回归与健全性门禁**：
    * `node compiler/tools/regress.ts`、`spec_corpus --strict`、`ref_exec`、多种子 `fuzz` 与 `regress.ts --catalog` 100% 全绿，且 `35_soundness_matrix` 零新增 `accepted ∧ illtyped`。
 
@@ -1212,11 +1222,11 @@ fn use<T: A | B>(x: T) { x.log() }
 
 | 第三轮复审项 | 问题细项 | `v8` 修订方案与所在章节 | 状态 |
 | :---: | :--- | :--- | :---: |
-| **C.2 Blocker 1**<br>*(`void` / `never` 保留字声明冲突)* | `void` 与 `never` 在 `next/00 §1.2` 是全局保留字，不能生成 `pub struct void {}` / `pub struct never {}` | 见 **§2.1、§2.2 第 1 行、§4.3 `scalars.jni`、§4.4、§5、§6**：<br>1. 采纳评审建议：`void` 与 `never`（无方法、无关联常量、无字段）仅在 `next/10` 与编译器内建语义表（`TypeCtor`: `Void` / `Never`）中登记，**不在 `scalars.jni` 中生成 `StructDecl`**；<br>2. 从 §2.1 `@builtin` Schema 中移除 `"scalar(0)"`，确保 `scalars.jni` 100% 通过现行标准解析器零特例解析。 | 已响应 / 待复验 |
-| **C.3 Blocker 2**<br>*(特殊浮点常量构造无文法落点)* | `@builtin_float_inf()` 等在 `next/00` 无产生式、在 `next/09` 无登记 | 见 **§4.1 第 2 条、§4.3 `scalars.jni`、§5、§6**：<br>1. 采纳评审建议，彻底删除 `@builtin_float_inf()`、`@builtin_float_neg_inf()`、`@builtin_float_nan()`；<br>2. 直接复用 `core/01 §1` IEEE 754 浮点除零不产生故障的现行规则，在 CTFE 与 `scalars.jni` 中使用 **`1.0 / 0.0`（`+Infinity`）、`-1.0 / 0.0`（`-Infinity`）、`0.0 / 0.0`（`NaN`）** 作为 `f64` 与 `f32`（经 `.as<f32>()`）的机器可读初值。 | 已响应 / 待复验 |
-| **C.4 Major 1**<br>*(`gc(weak) T` 所有权误列为 `SharedValue`)* | §2.2 将 `gc T` 与 `gc(weak) T` 合并写为 `SharedValue`，违反 `next/03 §5.1`（弱引用为 `TrivialCopy`） | 见 **§2.2 Stage 2 强/弱 GC 两行、§6 第 2 条**：<br>在 §2.2 中拆分为独立两行：`gc T`（`GcRef<T>`）为 **`SharedValue ∧ NeedsDrop`**（$1P$），而 `gc(weak) T`（`WeakGcRef<T>`）严格对齐 `next/03 §5.1` 标为 **`TrivialCopy ∧ NoDrop`**（固定 $8\text{B}$ `{ entry_idx: u32, gen: u32 }`，复制与销毁均无 RC 义务）。 | 已响应 / 待复验 |
-| **C.5 Major 2**<br>*(类型集约束缺编译期 `EffectSummary` 推导规则)* | 同一方法名在不同候选类型上效果可能不同（如 `A.log()` 纯函数 vs `B.log()` 含 `IO`），需明确编译期效果求值与泛型转发规则 | 见 **§2.4 规则 5、§5 `core/04` 触点、§6 第 4 条正例 4 & 反例 5**：<br>1. 与 `core/04 §5.1` 的 `boundCalls` 同构，在模块编译产物（`.jnsum`）的 `EffectSummary` 中新增类型集调用依赖 **`setCalls: [(T_j, op)]`**；<br>2. 具体候选 $\tau_k \in S_j$ 实例化时精确代入 $\varepsilon_{\text{infer}}(\tau_k :: \text{op})$ 并执行 `E0204_EFFECT_GRANT_VIOLATION` 门禁检查；<br>3. 泛型到泛型转发 `g<U>(y) -> f<U>(y)` 时重绑定为外层 `(U, op)` 继续跨模块传播；并在 §6 加入 `PureLogger` vs `IoLogger` 的直接调用与转发调用正反例。 | 已响应 / 待复验 |
-| **C.6 Minor 1–2** | 1. `arena []T` 仍属 `next/04 附录 B #22` 候选<br>2. §2.5 “12 个整数标量 + `bool` + `char`”计数口径不准 | 见 **§2.2 `arena T` 行、§2.5 第 2 条、§4.2、§4.4**：<br>1. 将 `arena []T` 标回 `next/04 附录 B #22` 待实测评估候选，移出 Stage 2 既定范围（Stage 2 仅含 `arena T` 与 `arena str`）；<br>2. 将 §2.5 与 §4.2 统一改写为“**共 12 个允许的离散值类型/别名（8 个定宽整数原语 `i8`..`i64`、`u8`..`u64`，2 个平台字长整数别名 `isize`、`usize`，以及 `bool` 与 `char`）**”。 | 已响应 / 待复验 |
+| **C.2 Blocker 1**<br>*(`void` / `never` 保留字声明冲突)* | `void` 与 `never` 在 `next/00 §1.2` 是全局保留字，不能生成 `pub struct void {}` / `pub struct never {}` | 见 **§2.1、§2.2 第 1 行、§4.3 `scalars.jni`、§4.4、§5、§6**：<br>1. 采纳评审建议：`void` 与 `never`（无方法、无关联常量、无字段）仅在 `next/10` 与编译器内建语义表（`TypeCtor`: `Void` / `Never`）中登记，**不在 `scalars.jni` 中生成 `StructDecl`**；<br>2. 从 §2.1 `@builtin` Schema 中移除 `"scalar(0)"`，确保 `scalars.jni` 100% 通过现行标准解析器零特例解析。 | 第四轮已确认关闭 |
+| **C.3 Blocker 2**<br>*(特殊浮点常量构造无文法落点)* | `@builtin_float_inf()` 等在 `next/00` 无产生式、在 `next/09` 无登记 | 见 **§4.1 第 2 条、§4.3 `scalars.jni`、§5、§6**：<br>1. 采纳评审建议，彻底删除 `@builtin_float_inf()`、`@builtin_float_neg_inf()`、`@builtin_float_nan()`；<br>2. 直接复用 `core/01 §1` IEEE 754 浮点除零不产生故障的现行规则，在 CTFE 与 `scalars.jni` 中使用 **`1.0 / 0.0`（`+Infinity`）、`-1.0 / 0.0`（`-Infinity`）、`0.0 / 0.0`（`NaN`）** 作为 `f64` 与 `f32`（经 `.as<f32>()`）的机器可读初值。 | 第四轮已确认关闭 |
+| **C.4 Major 1**<br>*(`gc(weak) T` 所有权误列为 `SharedValue`)* | §2.2 将 `gc T` 与 `gc(weak) T` 合并写为 `SharedValue`，违反 `next/03 §5.1`（弱引用为 `TrivialCopy`） | 见 **§2.2 Stage 2 强/弱 GC 两行、§6 第 2 条**：<br>在 §2.2 中拆分为独立两行：`gc T`（`GcRef<T>`）为 **`SharedValue ∧ NeedsDrop`**（$1P$），而 `gc(weak) T`（`WeakGcRef<T>`）严格对齐 `next/03 §5.1` 标为 **`TrivialCopy ∧ NoDrop`**（固定 $8\text{B}$ `{ entry_idx: u32, gen: u32 }`，复制与销毁均无 RC 义务）。 | 第四轮已确认关闭 |
+| **C.5 Major 2**<br>*(类型集约束缺编译期 `EffectSummary` 推导规则)* | 同一方法名在不同候选类型上效果可能不同（如 `A.log()` 纯函数 vs `B.log()` 含 `IO`），需明确编译期效果求值与泛型转发规则 | 见 **§2.4 规则 5、§5 `core/04` 触点、§6 第 4 条正例 4 & 反例 5**：<br>1. 与 `core/04 §5.1` 的 `boundCalls` 同构，在模块编译产物（`.jnsum`）的 `EffectSummary` 中新增类型集调用依赖 **`setCalls: [(T_j, op)]`**；<br>2. 具体候选 $\tau_k \in S_j$ 实例化时精确代入 $\varepsilon_{\text{infer}}(\tau_k :: \text{op})$ 并执行 `E0204_EFFECT_GRANT_VIOLATION` 门禁检查；<br>3. 泛型到泛型转发 `g<U>(y) -> f<U>(y)` 时重绑定为外层 `(U, op)` 继续跨模块传播；并在 §6 加入 `PureLogger` vs `IoLogger` 的直接调用与转发调用正反例。 | 第四轮已确认关闭 |
+| **C.6 Minor 1–2** | 1. `arena []T` 仍属 `next/04 附录 B #22` 候选<br>2. §2.5 “12 个整数标量 + `bool` + `char`”计数口径不准 | 见 **§2.2 `arena T` 行、§2.5 第 2 条、§4.2、§4.4**：<br>1. 将 `arena []T` 标回 `next/04 附录 B #22` 待实测评估候选，移出 Stage 2 既定范围（Stage 2 仅含 `arena T` 与 `arena str`）；<br>2. 将 §2.5 与 §4.2 统一改写为“**共 12 个允许的离散值类型/别名（8 个定宽整数原语 `i8`..`i64`、`u8`..`u64`，2 个平台字长整数别名 `isize`、`usize`，以及 `bool` 与 `char`）**”。 | 第四轮已确认关闭 |
 
 ---
 
@@ -1260,3 +1270,13 @@ static KEY: ThreadLocal<RequestContext> = ThreadLocal.define(...)
 3. 修正 `effect_inferencer.ts` 文件名，并将上述三项加入 §6 的全量核对清单。
 
 完成后，若不再引入新规则，可将本轮结论更新为“通过”，无需再开启新一轮结构性评审。
+
+---
+
+### D.5 `v9` 针对第四轮独立复审（D.2–D.3）的逐项闭环与最终拍板记录
+
+| 第四轮复审项 | 问题细项 | `v9` 修订方案与所在章节 | 状态 |
+| :---: | :--- | :--- | :---: |
+| **D.2 Major**<br>*(`ThreadLocal<T>` 漏入合法 `static` 与 §2.2 覆盖矩阵)* | `next/02 §7.2` 规定 `ThreadLocal<T>` 与 `FiberLocal<T>` 同为编译期 4B 键描述符（可放在全局 `static`），需补入 §2.2 矩阵、§4.1 `static` 合法类型集合及 §6 正反例 | 见 **§2.2 Stage 3 行、§4.1 表格与迁移规则、§6 第 2 条 & 第 4 条正例 2 / 反例 6**：<br>1. 在 §2.2 Stage 3 行补齐 `pub struct ThreadLocal<T> { key: u32 }`（$4\text{B}$，`TrivialCopy ∧ Send ∧ Sync`），并明确区分三类局部存储：`FiberLocal<T>`（每纤程控制块槽位键描述符）、`ThreadLocal<T>`（每 OS 线程槽位键描述符，要求 `¬DomainBound(T)` 否则报 `E0713`，跨 `.await` 借用报 `E0706`）、`@tls static`（每 `JnGcHeapDomain` 域局部实例槽，可持有 `gc T`）；<br>2. 在 §4.1 将模块顶层合法 `static` 类型扩充为 **`shared(mode) U`、`FiberLocal<U>` 或 `ThreadLocal<U>`（满足 `¬DomainBound(U)`，`E0713`）**；<br>3. 在 §6 补齐 `static THREAD_KEY: ThreadLocal<RequestContext> = ThreadLocal.define(...)` 正例与 `ThreadLocal<gc Node>`（`E0713`）/ 跨 `.await`（`E0706`）反例。 | 已闭环（拍板 v9） |
+| **D.3 Minor 1**<br>*(`char.MIN` 漏列)* | §4.3 `scalars.jni` 的 `pub struct char` 缺少 `pub const MIN: char = '\0'` | 见 **§4.3 `scalars.jni`、§6 第 1 & 4 条**：<br>在 `pub struct char` 首行补齐 **`pub const MIN: char = '\0'`**，使 `char` 的 4 个关联常量（`MIN`、`MAX`、`REPLACEMENT_CHAR`、`BITS`）与 `next/10` 表 3 及 44 个定宽标量常量总数（$8 \times 3 + 2 \times 8 + 4 = 44$）100% 严丝合缝。 | 已闭环（拍板 v9） |
+| **D.3 Minor 2**<br>*(`effect_inferencer.ts` 路径)* | §5 受影响文件误写为 `effect_check.ts` | 见 **§5 前端与语义行**：<br>已修正为编译器真实实现路径 **`compiler/src/verify/effect_inferencer.ts`**。 | 已闭环（拍板 v9） |
