@@ -1,9 +1,9 @@
 # C FFI 互操作、外源内存 `raw T` 与域际边界（`next/06`）闭环提案（C FFI Interop & Domain Boundary Completion Proposal）
 
-> **状态**：待评审（v1，2026-10-30 起草）
+> **状态**：待评审（v2，2026-11-02 更新：补齐 `@repr(C)` C 风格 `struct`/`union`、字段免 `pub`、`: width` 位域、`align(N)`/`packed` 与全内存域准入矩阵）
 > **优先级**：**P0（`next/06` 草案转候选唯一阻塞项）**
 > **建议实施阶段**：**阶段 4（S4.1–S4.2，`next/06` 落地与 C99 原生后端联调）**
-> **关联规范卷**：[`../next/06_domain_boundary.md`](../next/06_domain_boundary.md)（全卷）、[`../core/00_memory_model.md`](../core/00_memory_model.md) §3、[`../core/05_storage_classes.md`](../core/05_storage_classes.md) §10、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)
+> **关联规范卷**：[`../next/06_domain_boundary.md`](../next/06_domain_boundary.md)（全卷）、[`../core/00_memory_model.md`](../core/00_memory_model.md) §3、[`../core/05_storage_classes.md`](../core/05_storage_classes.md) §10、[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)
 
 ---
 
@@ -146,11 +146,173 @@
 
 ---
 
-## 6. 反向互操作：Jenny 导出 C ABI（`@export_c`、`staticlib` / `cdylib` 与 `.h` 自动生成）
+## 6. Part B 闭环四：`@repr(C)` C 风格 `struct` / `union`、位域（Bit Field）、对齐（`align` / `packed`）与内存域准入
+
+为了直接兼容 OS 内核接口、网络协议头、硬件寄存器与存量 C 库头文件，凡标注 **`@repr(C)`** 的类型进入 **C ABI 纯数据布局（POD）模式**，彻底剥离 Jenny 对象模型，在语法和物理布局上与 C11 保持 1:1 对应。
+
+### 6.1 核心设计准则：免 `pub` 与纯平凡值约束（L0 / L1）
+
+1. **字段默认全公开（免写 `pub`）**：
+   * C 的 `struct` / `union` 是纯物理数据块，不存在字段级私有封装。在 `@repr(C)` 的 `struct` / `union`（含内联嵌套块）内部，**所有字段默认均为 `pub` 可见**，无需在字段前重复书写 `pub`（若写出 `pub` 亦兼容，但规范推荐省略以保持 C 风格简洁度）。
+2. **字段仅限 C 平凡值（`FfiSafe(T) ∧ TrivialCopy(T) ∧ ¬IsView(T) ∧ ¬NeedsDrop(T)`）**：
+   * `@repr(C)` 的 `struct` / `union` 字段**严禁使用任何 Jenny 对象类型或借用视图**（如 `String`、`Vec<T>`、`str`、`[]T`、`heap T`、`gc T`、`arena T`、`handle T`、`dyn Trait`、`T ! E`）；
+   * 仅允许 §5.1 定义的 `FfiSafe` 平凡值类型：定宽整数、浮点、`bool`、`raw T` / `raw(mut) T` / `raw? T`、`@extern("C") fn`、定长平凡数组 `[N]T`，以及嵌套的 `@repr(C)` `struct` / `union` / 无载荷 `enum`；
+   * 违反此门禁编译期直接报 **`E0601_NOT_FFI_SAFE`**，从根源上保证任何对 `@repr(C)` 内存的按字节覆写、联合体重叠读写或 C 端直接修改，**绝不会破坏 Jenny 的引用计数、析构器或借用视图不变量（$\Omega_1$）**。
+3. **禁止定义 `drop` 钩子**：
+   * `@repr(C)` 类型恒为 `TrivialCopy ∧ ¬NeedsDrop`，禁止为其实现 `drop(own self)`（违者报 `E0226` / `E0601`）。
+
+### 6.2 贴近 C11 风格的语法体系（位域、`union`、`align`、`packed`）
+
+#### 1. 位域（Bit Fields）：`name: IntType : Width` 与零宽对齐 `_: IntType : 0`
+仅在 `@repr(C) struct` 内部允许字段类型后跟 `: <ConstExpr>` 声明位宽：
+
+```jenny
+@repr(C)
+pub struct Ipv4Hdr {
+    ihl: u8 : 4,
+    version: u8 : 4,
+    tos: u8,
+    tot_len: u16,
+    id: u16,
+    flags: u16 : 3,
+    frag_off: u16 : 13,
+    ttl: u8,
+    protocol: u8,
+    check: u16,
+    saddr: u32,
+    daddr: u32,
+}
+```
+* **基底类型与位宽校验（`E0606_INVALID_BITFIELD`）**：
+  * 基底类型 $T$ 仅限固定宽度整数（`u8`..`u64`、`i8`..`i64`、`usize`、`isize`）或 `bool`；
+  * 位宽 $W$ 必须为编译期整数常量（CTFE 求值）：具名位域要求 $1 \le W \le \text{bitwidth}(T)$；占位符字段 `_` 允许位宽 $0 \le W \le \text{bitwidth}(T)$（其中 `_: u8 : 0` 对应 C99 强制对齐到下一存储单元边界的无名零宽位域）；
+  * 在未标 `@repr(C)` 的普通 `struct` 或在 `union` 中书写 `: W` 位域直接报 **`E0606_INVALID_BITFIELD`**。
+* **纯按值访问与禁取地址（`E0607_UNADDRESSED_FIELD_BORROW`）**：
+  * 读取 `hdr.version` 自动提取对应位段并零扩展/符号扩展为基底类型 $T$；
+  * 写入 `hdr.version = 4` 自动按位掩码更新对应位段（截断低 $W$ 位）；
+  * 与 C99 禁止 `&hdr.version` 一致，**严禁对位域字段取裸指针（`raw.ptr_to(hdr.version)`）或将其作为 `mut` 位置借用跨函数传递**（违者报 **`E0607_UNADDRESSED_FIELD_BORROW`**）。
+
+#### 2. 联合体（`union`）：顶层 `@repr(C) union` 与结构体内联匿名/具名 `union` / `struct`
+`union` 作为仅在 `@repr(C)` 声明头及 `@repr(C)` 类型体内部生效的**上下文关键字**（不占用普通代码标识符）：
+
+```jenny
+// (a) 顶层 C 联合体
+@repr(C)
+pub union EpollData {
+    ptr: raw(mut) void,
+    fd: i32,
+    u32_val: u32,
+    u64_val: u64,
+}
+
+// (b) C11 风格内联匿名 union / struct（内部字段直接提升到外层词法作用域，如 addr.s_addr、addr.s_b）
+@repr(C)
+pub struct InAddr {
+    union {
+        s_b: [4]u8,
+        s_w: [2]u16,
+        s_addr: u32,
+    }
+}
+
+// (c) 具名内联 union / struct（通过 ev.data.key 或 ev.data.rel.x 访问）
+@repr(C)
+pub struct InputEvent {
+    type_code: u16,
+    data: union {
+        key: u32,
+        rel: struct { x: i16, y: i16 },
+    },
+}
+```
+* **构造与读取安全规则**：
+  * **单字段构造（`E0314`）**：构造 `union`（或初始化匿名 `union` 分支）时必须且只能提供**恰好一个**成员字段（如 `EpollData { fd: 3 }`），其余重叠字节按零初始化；
+  * **字段名冲突检查（`E0317`）**：匿名 `union { ... }` / `struct { ... }` 提升到外层结构体作用域的字段名不得与外层或其他匿名块字段重名；
+  * **读取权限分级**：读写纯数值/数组字段（如 `InAddr` 的 `s_addr` 与 `s_b`）完全安全，无需 `uncheck`；**读取 `union` 中的 `raw T` / `raw(mut) T` 裸指针字段或含裸指针的嵌套字段必须位于 `uncheck(ffi) { ... }` 围栏内**（防止将任意整数位模式伪造为裸指针后解引用）。
+
+#### 3. 对齐（`align(N)`）与紧凑打包（`packed` / `pack(K)`）
+支持在 `@repr(C, ...)` 属性中修饰整个类型，以及在 `@repr(C)` 结构体字段前使用上下文修饰符 `align(N)`（对应 C11 `_Alignas(N)`）：
+
+```jenny
+// 1. 紧凑打包（对应 __attribute__((packed)) / #pragma pack(1)，消除字段间对齐空洞）
+@repr(C, packed)
+pub struct EthHdr {
+    dst: [6]u8,
+    src: [6]u8,
+    proto: u16,
+}
+
+// 2. 指定打包对齐上限 K（对应 #pragma pack(K)，K 须为 2 的幂）
+@repr(C, pack(2))
+pub struct DosHdr { ... }
+
+// 3. 类型级对齐 + 字段级对齐（对应 C11 _Alignas(N)，N 须为 2 的幂）
+@repr(C, align(64))
+pub struct RingBufferHdr {
+    head: u64,
+    align(64) tail: u64,   // 独占 64B 缓存行，生成 C11: _Alignas(64) uint64_t tail;
+    data: [1024]u8,
+}
+```
+* **合法性校验（`E0608_INVALID_REPR_ALIGN_OR_PACK`）**：
+  * `align(N)` 与 `pack(K)` 的参数必须为编译期整数常量且为正的 2 的幂（$1, 2, 4, 8, 16, 32, 64, \dots$）；
+  * 字段级 `align(N)` 仅允许出现在 `@repr(C)` 类型内部，且不得降低字段自身的自然对齐度（除非配合 `packed`）；
+  * **非对齐字段安全限制（`E0607_UNADDRESSED_FIELD_BORROW`）**：在 `packed` 或 `pack(K)` 结构体中，若某字段的有效对齐度小于其类型的自然对齐度（如对齐度为 1 的 `u32`），允许直接按值读写（编译器生成安全非对齐加载/存储），但**禁止对该非对齐字段取裸指针 `raw.ptr_to` 或作为 `mut` 借用跨函数传递**，彻底杜绝 C99 非对齐指针解引用 UB。
+
+### 6.3 文法产生式增量（`next/00` 附录 A 预览）
+
+```ebnf
+(* 顶层支持 @repr(C) union 声明；union 为跟在 AttributeList / Visibility 后的上下文关键字 *)
+UnionDecl        = AttributeList , [ Visibility ] , "union" , IDENT , "{" , { ReprCFieldItem } , "}" ;
+
+(* @repr(C) struct / union 内部字段项：免写 pub，支持字段级 align(N)、位域 : Expr 与内联匿名/具名 struct/union *)
+ReprCFieldItem   = [ "align" , "(" , Expr , ")" ] ,
+                   ( AnonRecordBlock
+                   | ( IDENT | "_" ) , ":" , ( InlineRecordType | TypeExpr , [ ":" , Expr ] ) ) ,
+                   [ "," ] ;
+AnonRecordBlock  = ( "union" | "struct" ) , "{" , { ReprCFieldItem } , "}" ;
+InlineRecordType = ( "union" | "struct" ) , "{" , { ReprCFieldItem } , "}" ;
+```
+
+### 6.4 受控布局解释器（`evalLayout`）计算规则
+
+在 `P-17` 落地的 `evalLayout`（`compiler/src/sema/type_id.ts`）基础上，对 `@repr(C)` 类型扩展如下确定性规则：
+1. **`@repr(C) union`**：
+   * $\text{align} = \max(\text{typeAlign}, \max_i \text{align}(F_i))$；
+   * $\text{size} = \text{alignUp}(\max_i \text{size}(F_i), \text{align})$。
+2. **`@repr(C) struct`（含 `align(N)` 与 `packed`/`pack(K)`）**：
+   * 设打包上限 $P_{\text{cap}} = 1$（若 `packed`）、$K$（若 `pack(K)`）或 $\infty$（默认）；
+   * 每个普通字段 $F_i$ 的有效对齐度 $a_i = \max(\text{fieldAlign}_i, \min(\text{align}(T_i), P_{\text{cap}}))$；
+   * 偏移量 $\text{offset}_i = \text{alignUp}(\text{cursor}, a_i)$，$\text{cursor} = \text{offset}_i + \text{size}(T_i)$；
+   * 结构体最终对齐度 $\text{align} = \max(\text{typeAlign}, \max_i a_i)$，最终大小 $\text{size} = \text{alignUp}(\text{cursor}, \text{align})$。
+3. **位域（Bit Fields）打包算法**：
+   * 连续位域字段共享当前存储单元（Storage Unit）：当剩余位数 $\ge W$ 且（在 MSVC/Windows ABI 下基底类型大小相同，或在 System V ABI 下不跨越对齐边界）时，紧缩进当前单元；否则（或遇到 `: 0` 零宽位域时）推进到下一存储单元对齐边界。
+
+### 6.5 `@repr(C)` 类型在 Jenny 各内存域的准入矩阵
+
+由于 `@repr(C)` `struct` / `union` 强制只含 C 平凡值（无 Jenny 对象、无借用视图、无析构器），其类型谓词恒满足：
+$$\texttt{TrivialCopy} = \text{true}, \quad \texttt{NeedsDrop} = \text{false}, \quad \texttt{IsView} = \text{false}, \quad \texttt{DomainBound} = \text{false}, \quad \texttt{MayContainStrongGc} = \text{false}, \quad \texttt{TreeOnly} = \text{false}, \quad \texttt{ArenaStorable} = \text{true}$$
+
+因此，**`@repr(C)` 类型可无缝放入 Jenny 的全部内存域**，且在任何域中其载荷字节区间 `[ptr .. ptr + sizeof<T>()]` 均保持 100% 原生 C 布局：
+
+| 内存域 / 容器 | 写法示例 | 准入状态 | 底层机制与典型场景 |
+| :--- | :--- | :---: | :--- |
+| **1. 栈（Stack）**<br>*(局部变量 & 栈动态数组)* | `val hdr = Ipv4Hdr { ... }`<br>`new stack [n]EpollEvent { ... }` | ✅ **完全支持** | 栈上直接内联分配，通过 `raw.mut_ptr_to(mut hdr)` 传给 C 函数，出作用域直接退栈，零分配/零析构开销。 |
+| **2. 外源内存（Foreign C 域）** | `raw Ipv4Hdr`<br>`raw(mut) EpollEvent`<br>`raw? CNode` | ✅ **完全支持** | 直接映射 C `malloc`、`mmap`、硬件寄存器或 C 库返回的指针，在 `uncheck(ffi)` 内零拷贝读写。 |
+| **3. `Arena` 区域堆** | `new arena(a) Ipv4Hdr { ... }`<br>`new arena('a) Ipv4Hdr { ... }` | ✅ **完全支持** | 天然满足 `ArenaStorable`（`¬NeedsDrop ∧ ¬MayContainStrongGc`），可高速指针碰撞批量分配，随 Arena $O(1)$ 整块释放。 |
+| **4. 独占堆与连续容器**<br>*(`heap` / `Vec` / `SlotBuf`)* | `new heap Ipv4Hdr { ... }`<br>`Vec<EpollEvent>` | ✅ **完全支持** | 用 `Vec<EpollEvent>` 管理连续 C 结构体数组，在 `uncheck(ffi)` 中经 `events.as_mut_ptr()` 直接传给 `epoll_wait` 等 C API。 |
+| **5. 线程局部静态存储**<br>*(`@tls static` / `ThreadLocal` / `FiberLocal`)* | `@tls static ctx: CThreadCtx = ...` | ✅ **完全支持** | 恒满足 `¬DomainBound`，**即使含 `raw T` 裸指针字段**也可放入 `@tls static`（直接对应 C 的 `__thread struct ctx`）。 |
+| **6. 跨线程共享域**<br>*(`shared(mutex/rwlock)`)* | `shared(mutex) CStats` | ⚠️ **按是否含裸指针分流** | • **不含 `raw T` 字段**：恒满足 `Send ∧ Sync`，**可直接放入 `shared` 跨线程共享**；<br>• **含 `raw T` 裸指针字段**：因裸指针默认 `¬Send ∧ ¬Sync`，默认报 `E0704` 拦截跨线程共享（除非显式声明线程安全）。 |
+| **7. 代际句柄池（`handle`）** | `new handle(pool) CNode { ... }` | ✅ **完全支持** | 满足 `¬TreeOnly ∧ ¬IsView`，可放入句柄池按 64 位代际索引安全引用。 |
+| **8. 托管堆（`gc`）** | `new gc Ipv4Hdr { ... }` | ✅ **允许但无必要** | 语法与安全公理上合法（`trace_fn` 为空操作），但因系无环纯数据，工程上推荐放栈、`Vec` 或 `Arena`。 |
+
+---
+
+## 7. 反向互操作：Jenny 导出 C ABI（`@export_c`、`staticlib` / `cdylib` 与 `.h` 自动生成）
 
 为了让 Jenny 编写的高可靠核心模块能够无缝嵌入现有 C / C++ / Rust / Python / Go / 移动端宿主工程，Jenny **完整支持向外部导出标准 C ABI**。
 
-### 6.1 `@export_c` 属性与导出函数规则（L0 / L1）
+### 7.1 `@export_c` 属性与导出函数规则（L0 / L1）
 
 在 `.jni`（及配对 `.jn`）的 `pub fn` 上标注 **`@export_c`**（或指定导出符号名 `@export_c("custom_c_name")`）：
 
@@ -176,7 +338,7 @@ pub fn parse_header(buf: raw u8, len: usize, out_hdr: raw(mut) PacketHeader) -> 
 3. **边界故障防火墙自动织入（FFI Fault Firewall）**：编译器在每个 `@export_c` 函数的外层自动包裹一层零成本故障拦截边界——若函数内部（或其调用的深层 Jenny 函数）触发了可恢复故障（如越界、除零、断言失败），在退回 C 调用栈之前立即按配置执行当前隔离域清理并 `abort`（或写入线程局部错误码），**绝不允许跨越外部 C 栈帧执行栈展开**；
 4. **符号唯一性（`E0605_DUPLICATE_EXPORT_C_SYMBOL`）**：同一构建产物内所有 `@export_c` 导出的 C 符号名必须全局唯一，且不得与 `libjenny_rt` 的 `__jn_*` 保留前缀冲突。
 
-### 6.2 构建目标产物形态（与 `Tapestry.toml` 解耦）及 C99 源码 / `.h` 头文件自动生成
+### 7.2 构建目标产物形态（与 `Tapestry.toml` 解耦）及 C99 源码 / `.h` 头文件自动生成
 
 包的 `Tapestry.toml` 保持平台无关，不绑定具体的编译产物形态；由**构建命令（`jenny build --emit <kind>`）或独立的工程构建配置**指定输出的产物类型：
 
@@ -189,7 +351,7 @@ pub fn parse_header(buf: raw u8, len: usize, out_hdr: raw(mut) PacketHeader) -> 
 
 * **零手写 `.h` 头文件与跨平台符号可见性宏自动生成**：当构建 `"c"`、`"staticlib"` 或 `"cdylib"` 时，编译器根据 `.jni` 蓝图中的 `@repr(C)` 类型与 `@export_c` 函数签名，**自动生成标准 C99/C11 兼容的 `<name>.h` 头文件**（含 `extern "C"` 保护宏、`stdint.h`/`stddef.h`/`stdbool.h` 定宽类型映射、以及自动适配 Windows `__declspec(dllexport)` 与 Unix `visibility("default")` 的 `JENNY_EXPORT` 宏）。
 
-### 6.3 外部 C 宿主调用 Jenny 库时的运行时生命周期（`libjenny_rt` 嵌入协议）
+### 7.3 外部 C 宿主调用 Jenny 库时的运行时生命周期（`libjenny_rt` 嵌入协议）
 
 当 C 程序作为 `main()` 宿主调用 Jenny 导出的 `staticlib` / `cdylib` 时，`libjenny_rt` 按以下两级模型运作：
 1. **纯计算 / 栈与原生堆函数（零运行时初始化）**：
@@ -198,7 +360,7 @@ pub fn parse_header(buf: raw u8, len: usize, out_hdr: raw(mut) PacketHeader) -> 
    * 生成的 `<name>.h` 自动导出标准运行时管理函数：`void jenny_rt_init(void)`、`void jenny_rt_thread_enter(void)`、`void jenny_rt_thread_exit(void)`（触发当前线程域结束七步清理协议，释放该线程的 `ArenaTable` / `HandleTable` / `JnGcHeapDomain`）、`void jenny_rt_shutdown(void)`；
    * 若外部 C 线程未显式调用 `jenny_rt_thread_enter()` 就直接调用了涉及 `gc` / `handle` 的 `@export_c` 函数，运行时通过 OS 原生 TLS 析构钩子（POSIX `pthread_key_create` 析构器 / Windows `FlsAlloc` 回调）在首次访问时惰性初始化线程局部域，并在该 C 线程退出时自动执行域结束七步清理。
 
-### 6.4 远期演进方向：原生 Jenny 动态链接库（`jndylib`）与《标准 Jenny ABI》
+### 7.4 远期演进方向：原生 Jenny 动态链接库（`jndylib`）与《标准 Jenny ABI》
 
 * **第一阶段（当前至阶段 4）**：聚焦于 **`--emit c`（C99 + `CMakeLists.txt`）+ `cdylib`（标准 C ABI）**，严格遵守 `E0601` 边界禁令（动态库边界只传 `FfiSafe` 值类型，不跨界泄漏内部句柄与 `type_id`），最快速度实现跨平台工程落地。
 * **远期阶段（原生 `jndylib` 插件体系）**：当后期需要支持 Jenny 主程序动态加载另一个独立编译的 Jenny 动态库（跨 `.so`/`.dll` 直接传递 `String`、`Vec<T>`、`T ! E`、`dyn Trait` 甚至 `handle T` / `gc T`）时，将在 C99 值返回模型之上正式制定冻结的 **《标准 Jenny ABI（Standard Jenny ABI）》**，锁定以下 5 项核心契约：
@@ -210,22 +372,26 @@ pub fn parse_header(buf: raw u8, len: usize, out_hdr: raw(mut) PacketHeader) -> 
 
 ---
 
-## 7. 新增诊断码与属性登记预览（[`next/08`](../next/08_diagnostics_registry.md) & [`next/09`](../next/09_attributes_registry.md)）
+## 8. 新增诊断码与属性登记预览（[`next/08`](../next/08_diagnostics_registry.md) & [`next/09`](../next/09_attributes_registry.md)）
 
-### 7.1 诊断码（`next/08`）
+### 8.1 诊断码（`next/08`）
 
 | 诊断码 | 名称 | 触发条件 |
 | :--- | :--- | :--- |
 | `E0601` | `E0601_NOT_FFI_SAFE` | 在 `import c` 签名、`@export_c` 签名或 `@repr(C)` 类型成员中使用了非 `FfiSafe` 的 Jenny 类型（如 `String`, `[]T`, `gc T`, `handle T` 等） |
-| `E0602` | `E0602_EMPTY_REPR_C_STRUCT` | `@repr(C)` 结构体没有任何字段（C99 未定义空结构体布局） |
+| `E0602` | `E0602_EMPTY_REPR_C_STRUCT` | `@repr(C)` 结构体/联合体没有任何字段（C99 未定义空结构体/联合体布局） |
 | `E0603` | `E0603_CLOSURE_CAPTURES_IN_EXTERN_C` | 将带有环境捕获的闭包转换为 `@extern("C") fn` 函数指针 |
 | `E0604` | `E0604_ERROR_CHANNEL_IN_EXTERN_C` | `@extern("C") fn` 或 `@export_c` 函数签名使用了 Jenny 错误通道 `T ! E` |
 | `E0605` | `E0605_DUPLICATE_EXPORT_C_SYMBOL` | 同一构建产物中 `@export_c` 导出的 C 符号名重复或与运行时保留符号冲突 |
+| `E0606` | `E0606_INVALID_BITFIELD` | 在非 `@repr(C) struct` 中使用 `: width` 位域、位域基底类型非定宽整数/布尔，或位宽超出 `[0, bitwidth(T)]` |
+| `E0607` | `E0607_UNADDRESSED_FIELD_BORROW` | 对 `@repr(C)` 位域字段或 `packed` 非对齐字段取裸指针（`raw.ptr_to`）或作为 `mut` 位置借用跨函数传递 |
+| `E0608` | `E0608_INVALID_REPR_ALIGN_OR_PACK` | `@repr(C, align(N) / pack(K))` 或字段 `align(N)` 的参数不是正的 2 的幂，或与自然对齐冲突 |
 | `FFI_BOUNDARY_FAULT` | 运行时致命级故障 | `@extern("C")` 回调或 `@export_c` 导出函数内部触发未捕获故障试图跨 C 栈帧传播时立即终止进程 |
 
-### 7.2 属性（`next/09`）
+### 8.2 属性（`next/09`）
 
 | 属性 | 状态 | 附着位置 | 参数 | 定义处 | 作用 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| `@repr` | vnext | StructDecl、UnionDecl、EnumDecl | `C`（或无载荷枚举的 `i8`..`u64`），可选附加 `packed`、`pack(K)`、`align(N)` | surface/02 附录 B、next/06 Part B | C ABI 布局契约：字段默认全 `pub`、仅限 `FfiSafe` 平凡值，支持 `union`、`: width` 位域与 `align(N)`/`packed` |
 | `@export_c` | vnext | FnDecl | 可选一个字符串字面量（导出符号名，缺省为函数名） | next/06 Part B | 将 `pub fn` 按宿主平台 C ABI 导出为外部可见符号，并生成 `.h` 声明 |
 | `@extern` | vnext | FnDecl | 一个字符串字面量（`"C"`） | next/06 Part B | 声明零捕获函数/回调使用 C 调用约定 |

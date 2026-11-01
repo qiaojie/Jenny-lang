@@ -73,7 +73,7 @@
 | **P-16** | [编译期结构自省（`typeinfo<T>()` / `@spin for`）与 `@meta` 元数据驱动代码生成提案](./proposal/compile_time_reflection_and_meta_attributes_proposal.md) | **P1** | 阶段 2 / 阶段 3 | next/00, next/01, next/08–10, surface/02 | 待评审（v1） |
 | **P-13** | [Jenny 包与模块系统（`Tapestry.toml` 统一索引、`mod.jni` 约定与三平面编译元数据）设计提案](./proposal/package_and_module_system_proposal.md) | **P0** | 阶段 1 | surface/02, core/03, core/04, next/08 | 已拍板合入（v1.2） |
 | **P-01** | [目标平台 32/64 位数据模型与物理布局 ABI 规范提案](./proposal/target_abi_and_32_64_layout_proposal.md) | **P0** | 阶段 1–4 贯穿 | core/01, core/04, next/00–05 | 待评审（v1） |
-| **P-02** | [C FFI 互操作、外源内存 `raw T` 与域际边界（`next/06`）闭环提案](./proposal/c_ffi_and_domain_boundary_completion_proposal.md) | **P0** | 阶段 4 (S4.1–S4.2) | next/06, core/00, core/05, next/08, next/09 | 待评审（v1） |
+| **P-02** | [C FFI 互操作、外源内存 `raw T` 与域际边界（`next/06`）闭环提案](./proposal/c_ffi_and_domain_boundary_completion_proposal.md) | **P0** | 阶段 4 (S4.1–S4.2) | next/06, core/00, core/05, next/00, next/08, next/09 | 待评审（v2） |
 | **P-03** | [标准库核心容器（`HashMap`/`HashSet`/`VecDeque`）、相等哈希契约与 `std.mem` 原语提案](./proposal/stdlib_collections_cmp_and_mem_proposal.md) | **P0** | 阶段 1 末 / 阶段 2 | surface/03, core/01, core/02, next/01 | Part A 已合入 / Part B 待评审（v3） |
 | **P-12** | [Jenny 运行期库（`libjenny_rt`）分层架构、按需裁剪与模块拆分提案](./proposal/runtime_library_architecture_proposal.md) | **P0** | 阶段 1–4 贯穿 | core/00–05, next/01–07, [runtime/*](./runtime/README.md) | 待评审（v1） |
 | **P-04** | [GC 纯引用计数编译选项（`gc_policy = "rc_only"`）提案](./proposal/gc_acyclic_compile_option_proposal.md) | **P1** | 阶段 2 (S2.4) | next/03, surface/02, next/08 | 待评审（v3） |
