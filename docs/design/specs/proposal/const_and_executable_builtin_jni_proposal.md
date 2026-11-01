@@ -1217,3 +1217,46 @@ fn use<T: A | B>(x: T) { x.log() }
 | **C.4 Major 1**<br>*(`gc(weak) T` 所有权误列为 `SharedValue`)* | §2.2 将 `gc T` 与 `gc(weak) T` 合并写为 `SharedValue`，违反 `next/03 §5.1`（弱引用为 `TrivialCopy`） | 见 **§2.2 Stage 2 强/弱 GC 两行、§6 第 2 条**：<br>在 §2.2 中拆分为独立两行：`gc T`（`GcRef<T>`）为 **`SharedValue ∧ NeedsDrop`**（$1P$），而 `gc(weak) T`（`WeakGcRef<T>`）严格对齐 `next/03 §5.1` 标为 **`TrivialCopy ∧ NoDrop`**（固定 $8\text{B}$ `{ entry_idx: u32, gen: u32 }`，复制与销毁均无 RC 义务）。 | 已响应 / 待复验 |
 | **C.5 Major 2**<br>*(类型集约束缺编译期 `EffectSummary` 推导规则)* | 同一方法名在不同候选类型上效果可能不同（如 `A.log()` 纯函数 vs `B.log()` 含 `IO`），需明确编译期效果求值与泛型转发规则 | 见 **§2.4 规则 5、§5 `core/04` 触点、§6 第 4 条正例 4 & 反例 5**：<br>1. 与 `core/04 §5.1` 的 `boundCalls` 同构，在模块编译产物（`.jnsum`）的 `EffectSummary` 中新增类型集调用依赖 **`setCalls: [(T_j, op)]`**；<br>2. 具体候选 $\tau_k \in S_j$ 实例化时精确代入 $\varepsilon_{\text{infer}}(\tau_k :: \text{op})$ 并执行 `E0204_EFFECT_GRANT_VIOLATION` 门禁检查；<br>3. 泛型到泛型转发 `g<U>(y) -> f<U>(y)` 时重绑定为外层 `(U, op)` 继续跨模块传播；并在 §6 加入 `PureLogger` vs `IoLogger` 的直接调用与转发调用正反例。 | 已响应 / 待复验 |
 | **C.6 Minor 1–2** | 1. `arena []T` 仍属 `next/04 附录 B #22` 候选<br>2. §2.5 “12 个整数标量 + `bool` + `char`”计数口径不准 | 见 **§2.2 `arena T` 行、§2.5 第 2 条、§4.2、§4.4**：<br>1. 将 `arena []T` 标回 `next/04 附录 B #22` 待实测评估候选，移出 Stage 2 既定范围（Stage 2 仅含 `arena T` 与 `arena str`）；<br>2. 将 §2.5 与 §4.2 统一改写为“**共 12 个允许的离散值类型/别名（8 个定宽整数原语 `i8`..`i64`、`u8`..`u64`，2 个平台字长整数别名 `isize`、`usize`，以及 `bool` 与 `char`）**”。 | 已响应 / 待复验 |
+
+---
+
+## 附录 D：第四轮独立复审（2026-11-01，针对 v8）
+
+### D.1 复审结论：主体方案通过，但全覆盖验收仍不通过
+
+第三轮的 **C.2、C.3、C.4、C.5、C.6 已全部关闭**：保留字声明冲突已消除，浮点 CTFE 已复用现行 IEEE 754 规则，强 / 弱 GC 所有权已拆分，`EffectSummary.setCalls` 已覆盖实例化与泛型转发，`arena []T` 和常量形参计数已回到正确边界。
+
+此前确定的 `TypeCtor` 架构、布局算子、封闭 `@builtin` Schema、候选序号分派及跨模块效果摘要现在可以作为实施方案保留。本轮没有发现新的结构性反例。
+
+但“全量覆盖”仍有一项 Major 和两项 Minor 未闭合，暂不建议直接标记为最终拍板版本。
+
+### D.2 Major：`ThreadLocal<T>` 被排除在合法 `static` 形态与覆盖矩阵之外
+
+§4.1 将模块顶层 `static` 限定为 `shared(mode) U` 或 `FiberLocal<U>`，但 `next/02 §7.2` 明确规定 `ThreadLocal<T>` 与 `FiberLocal<T>` 同形，均可作为编译期键描述符放在全局 `static`：
+
+```jenny
+static KEY: ThreadLocal<RequestContext> = ThreadLocal.define(...)
+```
+
+因此，当前规则会错误拒绝现行合法的 `ThreadLocal` 描述符声明。与此同时，§2.2 的“全覆盖矩阵”只有 `FiberLocal<T>`，没有 `ThreadLocal<T>`，所以“全部内建类型已覆盖”的结论仍不成立。
+
+需要同时补齐：
+
+1. `static` 的合法类型集合，纳入 `ThreadLocal<U>`，并保持其 `¬DomainBound(U)`（`E0713`）约束；
+2. §2.2 的 `ThreadLocal<T>` 类型行，区分“描述符 / 键”与“OS 线程局部槽”，不要与 `@tls static` 的域局部实例混同；
+3. `ThreadLocal` 描述符的合法 `static` 正例，以及承载域绑定类型的反例。
+
+### D.3 Minor
+
+1. §4.3 的 `char` 声明缺少 **`pub const MIN: char = '\0'`**，与“44 个常量全量展开”和 `next/10` 当前 `MIN` / `MAX` / `REPLACEMENT_CHAR` / `BITS` 清单不符。
+2. §5 的受影响文件列写 `effect_check.ts`，实际实现文件是 **`compiler/src/verify/effect_inferencer.ts`**，应改正以便实施定位。
+
+### D.4 定向复验建议
+
+本轮无需再重做架构论证。完成以下定向修订后即可进入最终复核：
+
+1. 补 `ThreadLocal<T>` 的 `static` 规则、覆盖矩阵与正反例；
+2. 补 `char.MIN`；
+3. 修正 `effect_inferencer.ts` 文件名，并将上述三项加入 §6 的全量核对清单。
+
+完成后，若不再引入新规则，可将本轮结论更新为“通过”，无需再开启新一轮结构性评审。
