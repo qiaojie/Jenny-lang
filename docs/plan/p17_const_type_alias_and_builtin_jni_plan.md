@@ -104,3 +104,16 @@ flowchart LR
    * 泛型套泛型子集转发 `g<U: S_sub>` $\to$ `f<T: S_super>` 生成静态重映射数组 `__map[__ts_U]` 并传入被调函数。
 6. **Minor 1 & Minor 2（单测断言修正、`evalLayout` 去特判与验收文档同步）**：
    * 修正 `compiler/tests/builtins/run_tests.ts` 中 `Vec<u8> ! MyErr` 的断言值（64 位 `32B` / 32 位 `24B`），补齐 `B1–B4` 与 `Major 1` 的源码级端到端单测，并同步更新实施日志与验收报告。
+
+---
+
+## 5. 子切片 `P17-5`：`FaultCode` 内建运行期故障码枚举登记与双路生成
+
+1. **规范与第四真值源登记（`next/10`、`core/04`、`next/02`）**：
+   * 在 [`docs/design/specs/next/10_builtins_registry.md`](../design/specs/next/10_builtins_registry.md) 表 1（`BUILTIN_TYPES`）登记 `FaultCode`（`现行`，`marker.jni`，`builtin_enum`，`TrivialCopy`，`enum (1B)`），1:1 对应 [`next/08_diagnostics_registry.md` §4](../design/specs/next/08_diagnostics_registry.md) 全部 14 个非退役运行期故障变体（`IntegerOverflow`、`DivideByZero`、`IndexOutOfBounds`、`ContractViolation`、`RefcountOverflow`、`OutOfMemory`、`StackOverflow`、`RuntimeBorrowViolation`、`BorrowCountOverflow`、`StackAllocBadLength`、`HandlePoolDestroying`、`HandleDestroyWithLiveGuard`、`FaultDuringTeardown`、`DomainSealedAccess`）；
+   * 在 `next/10` 表 4（`BUILTIN_METHODS`）登记 `FaultCode.name(self) -> str`（返回静态字面量池中的标准大写故障名，如 `"DIVIDE_BY_ZERO"`，`Origin = ∅`）；
+   * 在 [`docs/design/specs/core/04_errors_and_effects.md` §7.5](../design/specs/core/04_errors_and_effects.md) 与 [`docs/design/specs/next/02_concurrency_and_fiber.md` §3 & §11.4](../design/specs/next/02_concurrency_and_fiber.md) 同步 `FaultCode` 与 `TaskError.Faulted(FaultCode)`。
+2. **双路生成与编译器、`jrt` 接入（`builtin_sync.ts`、`predicates.ts`、`decl_check.ts`、`gen.ts`、`jrt.ts`）**：
+   * 更新 `compiler/src/sema/builtin_sync.ts` 在 `library/builtin/marker.jni` 生成 `pub enum FaultCode` 与 `impl FaultCode { pub fn name(self) -> str }`，并在 `builtin-check` 中校验 `FaultCode` 14 个变体与 `PANIC_NAMES` 非退役集合一致；
+   * 在 `predicates.ts`、`decl_check.ts`、`gen.ts` 与 `jrt.ts` 中接入 `FaultCode` 枚举变体、1B 布局（`sizeof<FaultCode>() == 1`）、自动合成 `Eq`/`Hash` 及 `.name(self) -> str` 执行语义；
+   * 在 `compiler/tests/builtins/run_tests.ts` 新增 `FaultCode` 专项测试并跑通全量回归。

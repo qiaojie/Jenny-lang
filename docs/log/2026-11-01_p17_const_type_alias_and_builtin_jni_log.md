@@ -75,7 +75,7 @@
    - 顶层不带 `@tls` 的 `static` 仅允许 `shared(mode) U`、`FiberLocal<U>` 或 `ThreadLocal<U>`（其余类型报 `E0704_CROSS_DOMAIN_SEND`），且 `ThreadLocal<U>` 与 `@tls static` 强制满足 `¬DomainBound(U)`（违者报 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL`），`E0704` 与 `E0713` 语料由 `gap` 升格为 `run`；
    - 修复 `decl_check.ts` 与 `gen.ts` 中 `SlotPut<T>` 的历史记录变体偏差，统一为 `SlotPut.Placed(isize)` / `SlotPut.Full(T)` 元组变体。
 
-### 2.4 子切片 `P17-4`：独立验收问题全量修复（B1–B4、Major 1、Minor 1–2）
+### 2.4 子切片 `P17-4`（`9377920`）：独立验收问题全量修复（B1–B4、Major 1、Minor 1–2）
 
 针对独立验收报告（[`docs/tests/2026-11-01_p17_independent_acceptance.md`](../tests/2026-11-01_p17_independent_acceptance.md)）检出的 4 项 Blocker、1 项 Major 与 2 项 Minor，逐一落地根治：
 
@@ -98,6 +98,20 @@
    - 将 `type_id.ts` 重构收口为 6 个正交算子函数（`evalScalarLayout`、`evalFieldsLayout`、`evalArrayLayout`、`evalNullableLayout`、`evalResultLayout`、`evalEnumLayout`）；
    - 在 `decl_check.ts` 的 `sigOf` 中补齐泛型调用实参的 `inferLiteralTargetType` 回退，修复无后缀浮点/整数字面量传入多参数类型集泛型函数时的 `E0313` 误报；
    - 修正 `tests/builtins/run_tests.ts` 中 `Vec<u8 ! MyErr>` / `Vec<Vec<u8> ! MyErr>` 的断言期望，并新增 `T14`（B1–B4 专项）与 `T15`（Major 1 专项）。
+
+### 2.5 子切片 `P17-5`：`FaultCode` 内建运行期故障码枚举登记与双路生成
+
+1. **规范真值源登记与跨卷同步（`next/10`、`core/04`、`next/02`）**：
+   - 在 [`docs/design/specs/next/10_builtins_registry.md`](../design/specs/next/10_builtins_registry.md) §0.3、表 1（`BUILTIN_TYPES`）与表 4（`BUILTIN_METHODS`）正式登记 `FaultCode`（`enum`，`1B`，`TrivialCopy ∧ ¬IsView ∧ ¬NeedsDrop`，对应 `library/builtin/marker.jni`）与 `FaultCode.name(self) -> str`（返回 `next/08 §4` 标准 `SCREAMING_SNAKE_CASE` 故障名）；内建总数扩充至 **27 类 / 3 错误 / 50 常量 / 340 方法**；
+   - 在 [`docs/design/specs/core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §7.5 增补 `pub enum FaultCode`（14 个非退役运行期故障变体 `0..13`）与 `FaultCode.name(self) -> str` 的内建蓝图契约说明；
+   - 在 [`docs/design/specs/next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) §5.3 将 `TaskError` 的 `Faulted` 变体升级为 `Faulted(FaultCode)`，使生产级 `panic = contain` 拆除隔离单元后父任务/监督树可通过结构化 `FaultCode` 精确匹配子任务故障原因。
+2. **`builtin-sync` / `builtin-check` 双路生成与 `next/08 §4` `PANIC_LEVELS` 交叉门禁（`builtin_sync.ts`、`builtins.gen.ts`、`library/builtin/marker.jni`）**：
+   - 在 `builtin_sync.ts` 中新增 `FAULT_CODE_NAME_MAP`（14 个 `PascalCase` 变体到 `SCREAMING_SNAKE_CASE` 故障名的 1:1 映射），向 `library/builtin/marker.jni` 发射 `pub enum FaultCode` 与 `impl FaultCode { pub fn name(self) -> str }`，向 `builtins.gen.ts` 导出 `FAULT_CODE_VARIANTS` 与 `FAULT_CODE_NAME_MAP`；
+   - 在 `verifyJniAstAgainstRegistry` 中新增 `FaultCode` 枚举变体序列校验及 `Object.values(FAULT_CODE_NAME_MAP).sort()` 与 `next/08 §4` `Object.keys(PANIC_LEVELS).sort()` 的 1:1 双向一致性门禁。
+3. **编译器与 `jrt` 运行时接线（`type_id.ts`、`predicates.ts`、`decl_check.ts`、`desugar.ts`、`gen.ts`、`jrt.ts`）**：
+   - `type_id.ts`：注册 `FaultCode`（`1B`）及 `FaultCode?`（14 个变体 < 255，判别标签 `255` 表 `null`，保持 `1B` 空位优化）；
+   - `predicates.ts`：将 `FaultCode` 纳入 `SCALARS`（满足 `TrivialCopy`、`Send`、`Sync`、`ArenaStorable`、`¬IsView`、`¬NeedsDrop`）；
+   - `decl_check.ts` / `desugar.ts` / `gen.ts` / `jrt.ts`：注册 `FaultCode` 14 个无载荷变体，支持穷尽 `match` 静态检查与 `FaultCode.name(self) -> str` 运行期方法调用，并新增 `T16` 专项测试（`16/16` 全绿）。
 
 ---
 
