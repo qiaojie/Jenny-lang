@@ -308,9 +308,24 @@ class Scanner {
   private scanEscape(sl: number, sc: number): void {
     this.advance(); // 反斜杠
     const e = this.peek();
+    if (e === "u" && this.peek(1) === "{") {
+      this.advance(); // u
+      this.advance(); // {
+      let digits = 0;
+      while (this.pos < this.src.length && isHexDigit(this.peek())) {
+        this.advance();
+        digits += 1;
+      }
+      if (digits < 1 || digits > 6 || this.peek() !== "}") {
+        this.error("Unicode 转义序列格式须为 \\u{1..6 位十六进制}", this.spanFrom(sl, sc));
+      } else {
+        this.advance(); // }
+      }
+      return;
+    }
     if (ESCAPE_MAP[e] === undefined) {
       this.error(
-        `未定义的转义序列 \\${e}（规范未枚举转义全集，保守支持 \\\\ \\" \\' \\n \\t \\r \\0）`,
+        `未定义的转义序列 \\${e}（规范未枚举转义全集，保守支持 \\\\ \\" \\' \\n \\t \\r \\0 \\u{...}）`,
         this.spanFrom(sl, sc),
       );
     }

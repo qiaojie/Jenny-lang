@@ -93,7 +93,7 @@ function printTypeName(t: TypeName): string {
   return t.path.map((seg, i) => (t.segArgs[i].length > 0 ? `${seg}<${t.segArgs[i].map(printType).join(", ")}>` : seg)).join(".");
 }
 
-function printType(t: TypeExpr): string {
+export function printType(t: TypeExpr): string {
   switch (t.kind) {
     case "TypeName":
       return printTypeName(t);
@@ -263,7 +263,7 @@ function printNewHead(h: NewHead): string {
   return h.params.length > 0 ? `${h.ctor}(${h.params.join(", ")})` : h.ctor;
 }
 
-function printExpr(e: Expr, ctx: number, ind: string): string {
+export function printExpr(e: Expr, ctx = 0, ind = ""): string {
   let s: string;
   switch (e.kind) {
     case "LiteralExpr":

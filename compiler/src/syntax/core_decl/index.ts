@@ -338,7 +338,7 @@ function parseImplDecl(p: Parser): TopDecl {
   if (p.at("for")) {
     p.next();
     forType = p.parseTypeExpr();
-  } else if (target.path.length === 1 && PRIMITIVE_IMPL_TARGETS.has(target.path[0])) {
+  } else if (!p.allowBuiltinAttr && target.path.length === 1 && PRIMITIVE_IMPL_TARGETS.has(target.path[0])) {
     p.noteParseError(
       `原语类型 \`${target.path[0]}\` 不允许编写固有 \`impl\` 块（仅允许 \`impl UserTrait for ${target.path[0]}\`）`,
       `删除固有 impl，或改为为该原语实现自定义 trait（impl MyTrait for ${target.path[0]}）。`,

@@ -16,7 +16,7 @@
 | :--- | :--- | :--- |
 | 有符号整数 | `i8` `i16` `i32` `i64` | 二进制补码；溢出为故障，开发与发布构建一致（§1.3） |
 | 无符号整数 | `u8` `u16` `u32` `u64` | 字节数据统一 `u8`（无 `byte` 别名）；溢出为故障（§1.3） |
-| 平台字长 | `isize` `usize` | 与指针等宽，专用于内存偏移 |
+| 平台字长 | `isize` `usize` | 与指针等宽的平台条件透明类型别名（`@builtin(target_alias)`：64 位下展开为 `i64`/`u64`，32 位下展开为 `i32`/`u32`，见 `next/10` 表 1），专用于内存偏移、容器长度与下标 |
 | 浮点 | `f32` `f64` | IEEE-754 |
 | 布尔/字符 | `bool` `char` | `bool` 1B；`char` 4B（Unicode 标量值） |
 | 单元/底 | `void` `never` | `never` 用于发散分支（`raise`/`return`/无限循环） |
@@ -69,9 +69,9 @@
 
 | 类型 | 布局 | 语义 |
 | :--- | :--- | :--- |
-| `[N]T` | `N * sizeof(T)`，内联于栈/结构体 | 编译期定长；字面量 `[1,2,3]`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`（§2.1）；与 C 数组 1:1；可零成本降级为 `[]T` |
-| `[]T` | 16B `{ ptr, len: 62bit, tag: 2bit=0b00 }`（S1-PATCH-9） | 借用切片视图，`IsView` 为真，规则见 03 卷 |
-| `Vec<T>` | 24B `{ buf: RawBuf, len: i64, cap: i64 }`（S1-PATCH-1：`len/cap` 统一 `i64` 有符号，杜绝 `len-4` 无符号回绕击穿守卫） | 动态扩容，契约 `0 <= len && len <= cap`；`UniqueMove` |
+| `[N]T` | `N * sizeof(T)`，内联于栈/结构体 | 编译期定长（内部关联 `Array<T, const N: isize>`，要求编译期常量 $N \ge 0$，`E0344`）；字面量 `[1,2,3]`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`（§2.1）；与 C 数组 1:1；可零成本降级为 `[]T` |
+| `[]T` | `2P`（64 位 16B）`{ data: ptr<T>, len_and_tag: usize }`（S1-PATCH-9） | 借用切片视图，`IsView` 为真，公开 `len(self) -> isize`，规则见 03 卷 |
+| `Vec<T>` | `3P`（64 位 24B）`{ data: ptr<T>, len: isize, cap: isize }`（S1-PATCH-1 & `P-17`：`len/cap` 统一有符号平台字长 `isize`，32/64 位自适应且杜绝 `len-4` 无符号回绕击穿守卫） | 动态扩容，契约 `0 <= len && len <= cap`；`UniqueMove` |
 
 **下标访问三级模型**：
 
@@ -200,8 +200,8 @@ pub enum NetEvent {
 | `T ! E` / `?` / `catch` | `type_ctor`（`marker.jni`） | `Structural(T, E)`，双寄存器 ABI（core/04 §1–§4） |
 | `(A, B, ...)` | `type_ctor`（`scalars.jni`） | `Structural(A, B, ...)` 栈内联积类型 |
 | `a..b`（`Range<T>`）/ `a..=b`（`RangeInclusive<T>`） | `builtin_struct`（`scalars.jni`） | 布局 `{ start: T, end: T }`，所有权分类为 **`Structural(T)`**（按 `T` 递归推导 `TrivialCopy`/`SharedValue`/`UniqueMove`/`NeedsDrop`）；构造与方法（`is_empty`/`contains`）要求端点满足 **`T: Ord`**，不满足报 **`E0515_TRAIT_BOUND_UNSATISFIED`** |
-| `TrivialCopy` / `SharedValue` / `Send` / `Sync` | `marker_trait`（`marker.jni`） | 编译器自动结构归纳，禁止用户手写 `impl`（违者报 `E0513_ORPHAN_IMPL`） |
-| `Eq` / `Ord` / `Hash` / `Ordering` | `builtin_trait` / `builtin_enum`（`marker.jni`） | 基础相等、全序与哈希契约（next/01 §1.2） |
+| `TrivialCopy` / `SharedValue` / `UniqueMove` / `Send` / `Sync` | `marker_trait`（`marker.jni`） | 编译器自动结构归纳，禁止用户手写 `impl`（违者报 `E0513_ORPHAN_IMPL`） |
+| `Eq` / `Ord` / `Hash` / `Default` / `Clone` / `Ordering` | `builtin_trait` / `builtin_enum`（`marker.jni`） | 基础相等、全序、哈希、默认值与显式克隆契约（next/01 §1.2） |
 | `AnyError` / `BoundsError` / `CastError` / `StrError` | `error_root` / `builtin_error` | `AnyError` 为 `UniqueMove ∧ NeedsDrop`；内建具名错误为 `TrivialCopy`，64 位错误码高 32 位键为 `"builtin.<ErrorName>"`（core/04 §1.1） |
 
 ---

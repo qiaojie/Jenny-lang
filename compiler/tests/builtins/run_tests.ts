@@ -73,8 +73,13 @@ test("T1 builtin-check 双路一致性与 library/builtin/*.jni 零错误解析"
     assert.deepEqual(ex.diagnostics, []);
     for (const seg of ex.segments) {
       const { tokens, diagnostics: lexD } = lex(seg.code, name);
-      const { diagnostics: parseD } = parseTokens(tokens, name);
+      const { diagnostics: parseD } = parseTokens(tokens, name, { allowBuiltinAttr: true });
       assert.deepEqual([...lexD, ...parseD], [], `${name} 应零错误解析`);
+      const { diagnostics: userParseD } = parseTokens(tokens, `library/builtin/${name}`);
+      assert.ok(
+        userParseD.some((d) => d.code === "E0112_UNKNOWN_ATTRIBUTE"),
+        `未传 allowBuiltinAttr 时即使路径含 library/builtin/ 也应拦截 @builtin 并报 E0112`,
+      );
     }
   }
 });

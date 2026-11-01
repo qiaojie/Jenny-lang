@@ -7,13 +7,17 @@
 import type { CoreType, FnSig, ParamMode } from "../hir/core_ast.ts";
 import {
   AUTO_MARKER_TRAITS,
+  BUILTIN_CONST_EXPR_MAP,
   BUILTIN_CONST_MAP,
   BUILTIN_CONSTS,
   BUILTIN_ERRORS,
   BUILTIN_ERRORS_ALL,
   BUILTIN_METHODS_RAW,
+  BUILTIN_TARGET_ALIASES,
   BUILTIN_TRAITS,
+  BUILTIN_TYPE_SET_ALIASES,
   BUILTIN_TYPES,
+  INTERNAL_BUILTIN_TYPES,
   NOMINAL_BUILTIN_TYPES,
   OPAQUE_BUILTIN_STRUCTS,
   PRELUDE_BUILTIN_NAMES,
@@ -21,13 +25,17 @@ import {
 
 export {
   AUTO_MARKER_TRAITS,
+  BUILTIN_CONST_EXPR_MAP,
   BUILTIN_CONST_MAP,
   BUILTIN_CONSTS,
   BUILTIN_ERRORS,
   BUILTIN_ERRORS_ALL,
   BUILTIN_METHODS_RAW,
+  BUILTIN_TARGET_ALIASES,
   BUILTIN_TRAITS,
+  BUILTIN_TYPE_SET_ALIASES,
   BUILTIN_TYPES,
+  INTERNAL_BUILTIN_TYPES,
   NOMINAL_BUILTIN_TYPES,
   OPAQUE_BUILTIN_STRUCTS,
   PRELUDE_BUILTIN_NAMES,
@@ -92,8 +100,9 @@ const methodEntries: [string, BuiltinSig][] = [];
 const funcEntries: [string, BuiltinSig][] = [];
 
 for (const m of BUILTIN_METHODS_RAW) {
+  const effectiveTypeParams = m.typeParams.filter((tp) => !tp.startsWith("const "));
   if (!m.isAssocFn) {
-    const recvTy = receiverCoreType(m.host, m.typeParams);
+    const recvTy = receiverCoreType(m.host, effectiveTypeParams);
     const params = [
       { name: "self", isSelf: true, mode: (m.recvMode ?? null) as ParamMode, ty: recvTy },
       ...m.params.map((p) => ({
@@ -107,7 +116,7 @@ for (const m of BUILTIN_METHODS_RAW) {
     methodEntries.push([
       `${m.host}.${m.name}`,
       {
-        sig: { typeParams: m.typeParams, params, ret },
+        sig: { typeParams: effectiveTypeParams, params, ret },
         err: m.retErr,
         retView: m.retView,
         typeParamBounds: m.typeParamBounds,
@@ -115,7 +124,7 @@ for (const m of BUILTIN_METHODS_RAW) {
       },
     ]);
   } else {
-    const assocUnknownT = m.typeParams.includes("T");
+    const assocUnknownT = effectiveTypeParams.includes("T");
     const params = m.params.map((p) => ({
       name: p.name,
       isSelf: false,
@@ -126,7 +135,7 @@ for (const m of BUILTIN_METHODS_RAW) {
     funcEntries.push([
       `${m.host}.${m.name}`,
       {
-        sig: { typeParams: assocUnknownT ? [] : m.typeParams, params, ret },
+        sig: { typeParams: assocUnknownT ? [] : effectiveTypeParams, params, ret },
         err: m.retErr,
         retView: m.retView,
         typeParamBounds: m.typeParamBounds,

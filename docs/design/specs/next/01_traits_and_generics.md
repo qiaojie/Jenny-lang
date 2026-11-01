@@ -78,6 +78,9 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
      - **规则 1（显式覆写 `Eq` 自动关闭自动 `Hash`）**：若用户为名义类型 `T` 显式编写了 `impl Eq for T`（或 `@operator("==")`），编译器**停止为 `T` 自动合成 `Hash`**；若需 `T: Hash`，必须同时显式编写 `impl Hash for T`（否则传入 `<K: Hash>` 上下文报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）；
      - **规则 2（显式覆写 `Hash` 或 `Ord` 必须显式配对 `Eq`）**：若用户为名义类型 `T` 显式编写了 `impl Hash for T` 或 `impl Ord for T`，则**必须同时在同一包内显式提供 `impl Eq for T`（或 `@operator("==")`）**；严禁手写 `Hash`/`Ord` 却混用编译器自动合成的全字段 `Eq`，违者静态报 **`E0511_IMPL_TRAIT_METHOD_MISSING`**。
    - **三大数学契约义务**：自动合成实现在构造上恒满足，用户显式手写时作为契约与 `fuzz.ts` 属性测试检验义务：① `Eq` 等价关系（自反、对称、传递）；② `Ord` 严格全序且 `(x.cmp(y) is Ordering.Equal) ⇔ (x == y)`；③ `Hash` 同余公理 `(x == y) ⇒ (x.hash() == y.hash())`。
+   - **`Default` 与 `Clone` 内建特征完整语义规则（2026-11-01 `P-17 v9` §2.6 落地）**：
+     - **`Default`（`pub fn default() -> Self`）**：10 个定宽整数与 `isize`/`usize`（`0`）、`f32`/`f64`（`0.0`）、`bool`（`false`）、`char`（`'\0'`）、`String`/`str`/`literal`（空串 `""`）、`T?`（`null`）、`[N]T`（当 `T: Default` 时生成 $N$ 个 `T.default()`）、`(T1, ..., Tn)`（当各元素满足 `Default` 时）以及 `Vec<T>`（空容器 `Vec.new()`）内建自动满足；非空独占/托管指针 `heap T`、`gc T`、`arena T`、`shared(mode) T` 与 `SlotBuf<T>` 不自动满足 `Default`；用户 `struct` 可显式 `impl Default for MyStruct`；
+     - **`Clone`（`pub fn clone(self) -> Self`）**：所有满足 `TrivialCopy` 的类型（按位浅拷贝）、满足 `SharedValue` 的类型（`String`、`gc T`、`shared(mode) T`，递增引用计数或复制句柄）、`Vec<T>`（当 `T: Clone` 时分配新缓冲区并逐元素 `.clone()` 深拷贝）以及 `T?`、`T ! E`、`[N]T`、`(T1, ..., Tn)`（内部元素满足 `Clone` 时递归满足）内建满足；`UniqueMove` 类型严禁隐式按位复制（`E0211`），须显式调用 `x.clone()` 执行深拷贝。
 3. **`@operator("...")` 14 项白名单、签名良构与包级唯一性**：
    - 避免将算符拆碎成二十多个单方法 Trait。`@operator` 仅允许附着在 `impl` 块内的 `FnDecl` 上，参数必须属于以下 **14 个合法算符字符串字面量**之一（非法位置、非白名单字符串或签名形态违例统一报 **`E0112_UNKNOWN_ATTRIBUTE`**；对未定义对应算符的类型使用运算符报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**）：
      - **二元算术/位运算**（`"+"`, `"-"`, `"*"`, `"/"`, `"%"`, `"&"`, `"|"`, `"^"`, `"<<"`, `">>"`）：恰好 2 个形参 `(self, rhs: Rhs)` 或 `(own self, rhs: Rhs)`（严禁 `mut self`），返回非 `void` 且无 `! E` 错误通道；
@@ -334,6 +337,13 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 2. **运行期见证字典 `JnWitnessDict` 分派协议**：
    - 当泛型形参 `T` 带有 Trait 约束 `T: B_1 + ... + B_k` 时，Debug 字典传递模式除传入 `JnTypeDict`（负责尺寸、对齐、复制、析构与 GC 追踪）外，同步为每个约束传入对应的见证函数表 **`JnWitnessDict`**（函数指针数组按 Trait 方法声明序排列，与 `VTable` 第 `6..` 槽同构）；
    - 泛型体内对 `x.m(args...)` 或 `T.f(args...)` 的调用经 `JnWitnessDict` 间接分派（参考执行器 `jrt.ts` 中由 `TypeDict.allowedMethods` 与 `rt.callBound` / `rt.callBoundStatic` 强校验方法归属，任何越界调用立即以 `TypeConfusion` 拦截）。
+3. **泛型类型并集约束 `<T: A | B>` 与类型集别名（2026-11-01 `P-17 v9` §2.4 落地）**：
+   - **递归分类与位置门禁**：顶层 `type` 声明展开后含 `|`（或间接引用类型集别名如 `SignedInt`、`UnsignedInt`、`Int`、`Float`、`Numeric`）归类为 `TypeSetAlias`，仅允许出现在泛型类型形参约束位置 `<T: ...>` 或另一 `type` 右侧；用于变量、参数、返回值、字段等值类型位置报 **`E0343_TYPE_SET_IN_VALUE_POSITION`**；直接或间接循环引用报 **`E0342_CYCLIC_TYPE_OR_CONST`**；
+   - **候选集规范化与定义处一致性**：将 `<T: ...>` 展开为按 `(PkgModKey, CanonicalTypeKey)` 字典序去重排序的确定性序列 $S = [\tau_0, \dots, \tau_{n-1}]$（交集为空集报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）；函数体内对 `T` 的算符、字面量、方法调用与关联常量须对每个 $\tau_i \in S$ 均合法且将 $\tau_i$ 还原为 `T` 后的返回类型与错误通道 `! E` 100% 精确相等；
+   - **字典传递 ABI（`__ts_<Param>: u32`）与 `EffectSummary.setCalls`**：在 Debug 字典传递模式下，不改动九元组 `JnTypeDict`，而是按 `.jni` 签名唯一决定的候选序列 $S_j$ 传入候选序号见证参数 **`uint32_t __ts_Tj`**（取值 $k \in [0, |S_j|)$），被调函数体内按 `switch (__ts_Tj)` $O(1)$ 分派；编译期效果推导在 `EffectSummary` 中记录参数化依赖 **`setCalls: [(T_j, op)]`**（见 [core/04 §5.1](../core/04_errors_and_effects.md)）。
+4. **受控常量泛型参数 `<T, const N: IntType>`（2026-11-01 `P-17 v9` §2.5 落地）**：
+   - **允许的常量形参类型**：严格限定为 **12 个离散值类型/别名**（8 个定宽整数 `i8..u64`、2 个平台字长别名 `isize`/`usize`、`bool`、`char`），禁止浮点数或结构体；
+   - **编译期求值与传递**：常量实参（及 `[N]T` 长度位）须通过 CTFE 求值为确定常量（非常量、整数除零/溢出或数组长度 $N < 0$ 报 **`E0344_NON_CONST_EXPR`**）；两个实例相等当且仅当类型实参与求值后的常量值均相等（如 `[4]i32` 与 `[2 + 2]i32` 同型）；在 Debug 字典传递模式下，每个常量形参 `const N: T_c` 作为独立标量形参 **`__const_N: T_c`** 传入。
 
 ---
 

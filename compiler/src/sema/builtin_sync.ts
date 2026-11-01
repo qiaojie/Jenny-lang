@@ -1,9 +1,9 @@
 // ============================================================================
-// sema/builtin_sync —— 内建类型、错误、常量与方法单一真值源同步器（S1.4c-1 / P-14 v5）
+// sema/builtin_sync —— 内建类型、错误、常量与方法单一真值源同步器（S1.4c-1 / P-14 & P-17 v9）
 //
 // 唯一真值源：docs/design/specs/next/10_builtins_registry.md
 // 双路生成物：
-//   1. library/builtin/{marker,scalars,string,vec,slots}.jni（展示型蓝图）
+//   1. library/builtin/{marker,scalars,string,vec,slots}.jni（带封闭 @builtin Schema 的可执行内建蓝图）
 //   2. compiler/src/sema/builtins.gen.ts（编译器静态检验表）
 //
 // 子命令：
@@ -13,9 +13,11 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { printExpr, printType } from "../frontend/ast_printer.ts";
 import { extractSegments } from "../frontend/fence_extractor.ts";
 import { lex } from "../frontend/lexer.ts";
-import { parseTokens } from "../frontend/rd_parser.ts";
+import { parseTokens, validateBuiltinAttrSchema } from "../frontend/rd_parser.ts";
+import type { Attribute, FnDecl, ModuleFile } from "../frontend/surface_ast.ts";
 
 export const BUILTIN_DOC_REL = "docs/design/specs/next/10_builtins_registry.md";
 export const BUILTIN_GEN_REL = "compiler/src/sema/builtins.gen.ts";
@@ -62,6 +64,7 @@ export interface BuiltinConstRow {
   readonly stage: 1 | 2;
   readonly jniFile: string;
   readonly rawType: string;
+  readonly initExpr: string;
   readonly desc: string;
   readonly specRef: string;
 }
@@ -70,6 +73,8 @@ export interface BuiltinConstEntry {
   readonly host: string;
   readonly name: string;
   readonly ty: string;
+  readonly initExpr: string;
+  readonly isTargetAlias: boolean;
   readonly jniFile: string;
   readonly desc: string;
   readonly specRef: string;
@@ -113,6 +118,7 @@ export interface BuiltinMethodEntry {
   readonly retView: "selfIn" | "selfPlace" | null;
   readonly contracts: readonly string[];
   readonly specRef: string;
+  readonly isTargetAlias?: boolean;
 }
 
 export interface ParsedBuiltinRegistry {
@@ -125,12 +131,33 @@ export interface ParsedBuiltinRegistry {
   readonly violations: readonly string[];
 }
 
-const SIGNED_INTS = ["i8", "i16", "i32", "i64", "isize"] as const;
-const UNSIGNED_INTS = ["u8", "u16", "u32", "u64", "usize"] as const;
-const ALL_INTS = [...SIGNED_INTS, ...UNSIGNED_INTS] as const;
+const FIXED_SIGNED_INTS = ["i8", "i16", "i32", "i64"] as const;
+const FIXED_UNSIGNED_INTS = ["u8", "u16", "u32", "u64"] as const;
+const FIXED_INTS = [...FIXED_SIGNED_INTS, ...FIXED_UNSIGNED_INTS] as const;
 const FLOATS = ["f32", "f64"] as const;
-const NUMERIC_AND_CHAR = [...ALL_INTS, ...FLOATS, "char"] as const;
-const ALL_SCALARS = [...ALL_INTS, ...FLOATS, "bool", "char"] as const;
+const FIXED_NUMERIC_AND_CHAR = [...FIXED_INTS, ...FLOATS, "char"] as const;
+const FIXED_SCALARS = [...FIXED_INTS, ...FLOATS, "bool", "char"] as const;
+
+const SIGNED_INTS_WITH_ALIAS = [...FIXED_SIGNED_INTS, "isize"] as const;
+const UNSIGNED_INTS_WITH_ALIAS = [...FIXED_UNSIGNED_INTS, "usize"] as const;
+const ALL_INTS_WITH_ALIAS = [...SIGNED_INTS_WITH_ALIAS, ...UNSIGNED_INTS_WITH_ALIAS] as const;
+const NUMERIC_AND_CHAR_WITH_ALIAS = [...ALL_INTS_WITH_ALIAS, ...FLOATS, "char"] as const;
+const ALL_SCALARS_WITH_ALIAS = [...ALL_INTS_WITH_ALIAS, ...FLOATS, "bool", "char"] as const;
+
+const SCALAR_BYTE_SIZE: Readonly<Record<string, number>> = {
+  i8: 1,
+  i16: 2,
+  i32: 4,
+  i64: 8,
+  u8: 1,
+  u16: 2,
+  u32: 4,
+  u64: 8,
+  f32: 4,
+  f64: 8,
+  bool: 1,
+  char: 4,
+};
 
 function stripBackticks(s: string): string {
   return s.trim().replace(/^`+|`+$/g, "").trim();
@@ -171,56 +198,65 @@ function detectStage(stageText: string): 1 | 2 {
   return stageText.includes("阶段 2") ? 2 : 1;
 }
 
-function expandConstHosts(rawHost: string): { hosts: readonly string[]; placeholder: string | null } {
-  if (rawHost.startsWith("有符号整数")) return { hosts: SIGNED_INTS, placeholder: "I" };
-  if (rawHost.startsWith("无符号整数")) return { hosts: UNSIGNED_INTS, placeholder: "U" };
-  if (rawHost.startsWith("浮点数")) return { hosts: FLOATS, placeholder: "F" };
-  const clean = stripBackticks(rawHost);
-  return { hosts: [clean], placeholder: null };
+function extractConstInitExpr(desc: string, violations: string[], host: string, name: string): string {
+  const m = desc.match(/`=\s*([^`]+)`/);
+  if (!m) {
+    violations.push(`BUILTIN_CONSTS ${host}.${name} 缺少机器可读初值 \`= Expr\`：${desc}`);
+    return "0";
+  }
+  return m[1].trim();
 }
 
 function expandMethodHosts(rawHost: string): {
-  hosts: readonly string[];
+  jniHosts: readonly string[];
+  allHosts: readonly string[];
   placeholder: string | null;
   skipMethodMap: boolean;
 } {
-  if (rawHost.startsWith("全体 14 标量")) {
-    return { hosts: ALL_SCALARS, placeholder: "S", skipMethodMap: false };
+  if (rawHost.startsWith("全体 12 定宽标量") || rawHost.startsWith("全体 14 标量")) {
+    return { jniHosts: FIXED_SCALARS, allHosts: ALL_SCALARS_WITH_ALIAS, placeholder: "S", skipMethodMap: false };
   }
-  if (rawHost.startsWith("数值/字符标量")) {
-    return { hosts: NUMERIC_AND_CHAR, placeholder: "S", skipMethodMap: false };
+  if (rawHost.startsWith("11 个数值/字符定宽标量") || rawHost.startsWith("数值/字符标量")) {
+    return {
+      jniHosts: FIXED_NUMERIC_AND_CHAR,
+      allHosts: NUMERIC_AND_CHAR_WITH_ALIAS,
+      placeholder: "S",
+      skipMethodMap: false,
+    };
   }
-  if (rawHost.startsWith("10 个整数标量")) {
-    return { hosts: ALL_INTS, placeholder: "I", skipMethodMap: false };
+  if (rawHost.startsWith("8 个定宽整数标量") || rawHost.startsWith("10 个整数标量")) {
+    return { jniHosts: FIXED_INTS, allHosts: ALL_INTS_WITH_ALIAS, placeholder: "I", skipMethodMap: false };
   }
   if (rawHost.startsWith("2 个浮点标量")) {
-    return { hosts: FLOATS, placeholder: "F", skipMethodMap: false };
+    return { jniHosts: FLOATS, allHosts: FLOATS, placeholder: "F", skipMethodMap: false };
   }
   if (rawHost.startsWith("定宽整数")) {
     const names = [...rawHost.matchAll(/`([a-z0-9]+)`/g)].map((m) => m[1]);
-    return { hosts: names, placeholder: "Self", skipMethodMap: false };
+    return { jniHosts: names, allHosts: names, placeholder: "Self", skipMethodMap: false };
   }
   if (rawHost.includes("全体具名") && rawHost.includes("error")) {
-    return { hosts: ["<error>"], placeholder: null, skipMethodMap: false };
+    return { jniHosts: ["<error>"], allHosts: ["<error>"], placeholder: null, skipMethodMap: false };
   }
   if (rawHost.includes("parent") && rawHost.includes("error")) {
-    return { hosts: ["<error_parent>"], placeholder: null, skipMethodMap: false };
+    return { jniHosts: ["<error_parent>"], allHosts: ["<error_parent>"], placeholder: null, skipMethodMap: false };
   }
   if (rawHost.includes("dyn Trait")) {
-    return { hosts: ["dyn"], placeholder: null, skipMethodMap: false };
+    return { jniHosts: ["dyn"], allHosts: ["dyn"], placeholder: null, skipMethodMap: false };
   }
   if (rawHost.includes("内建类型查询算符")) {
-    return { hosts: ["<type_query>"], placeholder: null, skipMethodMap: true };
+    return { jniHosts: ["<type_query>"], allHosts: ["<type_query>"], placeholder: null, skipMethodMap: true };
   }
   if (rawHost.includes("*(trait)*")) {
     const m = rawHost.match(/`([A-Za-z0-9_]+)`/);
-    return { hosts: m ? [m[1]] : [stripBackticks(rawHost)], placeholder: null, skipMethodMap: false };
+    const h = m ? [m[1]] : [stripBackticks(rawHost)];
+    return { jniHosts: h, allHosts: h, placeholder: null, skipMethodMap: false };
   }
   const names = [...rawHost.matchAll(/`([^`]+)`/g)].map((m) => m[1].replace(/<.*>$/, ""));
   if (names.length > 0) {
-    return { hosts: names, placeholder: null, skipMethodMap: false };
+    return { jniHosts: names, allHosts: names, placeholder: null, skipMethodMap: false };
   }
-  return { hosts: [stripBackticks(rawHost).replace(/<.*>$/, "")], placeholder: null, skipMethodMap: false };
+  const single = [stripBackticks(rawHost).replace(/<.*>$/, "")];
+  return { jniHosts: single, allHosts: single, placeholder: null, skipMethodMap: false };
 }
 
 function parseTypeParamsCell(raw: string): {
@@ -236,6 +272,13 @@ function parseTypeParamsCell(raw: string): {
   for (const part of inside.split(",")) {
     const seg = part.trim();
     if (!seg) continue;
+    if (seg.startsWith("const ")) {
+      const m = seg.match(/^const\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+)$/);
+      if (m) {
+        typeParams.push(`const ${m[1]}: ${m[2].trim()}`);
+      }
+      continue;
+    }
     const colon = seg.indexOf(":");
     if (colon < 0) {
       typeParams.push(seg);
@@ -252,6 +295,8 @@ function parseTypeParamsCell(raw: string): {
   }
   return { typeParams, bounds };
 }
+
+const BUILTIN_TRAIT_HOSTS = new Set(["Eq", "Ord", "Hash", "Default", "Clone"]);
 
 function parseParamsCell(
   raw: string,
@@ -285,7 +330,7 @@ function parseParamsCell(
     const left = p.slice(0, colon).trim();
     let ty = p.slice(colon + 1).trim();
     if (placeholder !== null && ty === placeholder) ty = host;
-    if (ty === "Self" && host !== "Eq" && host !== "Ord" && host !== "Hash") ty = host;
+    if (ty === "Self" && !BUILTIN_TRAIT_HOSTS.has(host)) ty = host;
     let mode: "mut" | "own" | null = null;
     let name = left;
     if (left.startsWith("mut ")) {
@@ -305,7 +350,7 @@ function parseReturnCell(
   host: string,
   placeholder: string | null,
 ): { retOk: string; retErr: string | null } {
-  let clean = stripBackticks(stripBold(raw));
+  const clean = stripBackticks(stripBold(raw));
   let retOk = clean;
   let retErr: string | null = null;
   if (clean.includes("!")) {
@@ -317,7 +362,7 @@ function parseReturnCell(
     if (retOk === placeholder) retOk = host;
     else if (retOk === `${placeholder}?`) retOk = `${host}?`;
   }
-  if (retOk === "Self" && host !== "Eq" && host !== "Ord" && host !== "Hash") {
+  if (retOk === "Self" && !BUILTIN_TRAIT_HOSTS.has(host)) {
     retOk = host;
   }
   return { retOk, retErr };
@@ -405,7 +450,7 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
       continue;
     }
     const hostGroup = r[0];
-    const { hosts, placeholder } = expandConstHosts(hostGroup);
+    const host = stripBackticks(hostGroup);
     const name = stripBackticks(r[1]);
     const status = r[2];
     const stageText = r[3];
@@ -413,23 +458,45 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
     const jniFile = stripBackticks(r[4]);
     const rawType = stripBackticks(r[5]);
     const desc = r[6];
+    const initExpr = extractConstInitExpr(desc, violations, host, name);
     const specRef = r[7];
     constRows.push({
       hostGroup,
-      hosts,
+      hosts: [host],
       name,
       status,
       stageText,
       stage,
       jniFile,
       rawType,
+      initExpr,
       desc,
       specRef,
     });
     if (stage === 1) {
-      for (const h of hosts) {
-        const ty = placeholder !== null && rawType === placeholder ? h : rawType;
-        consts.push({ host: h, name, ty, jniFile, desc, specRef });
+      consts.push({ host, name, ty: rawType, initExpr, isTargetAlias: false, jniFile, desc, specRef });
+      if (host === "i64") {
+        consts.push({
+          host: "isize",
+          name,
+          ty: rawType === "i64" ? "isize" : rawType,
+          initExpr,
+          isTargetAlias: true,
+          jniFile,
+          desc,
+          specRef,
+        });
+      } else if (host === "u64") {
+        consts.push({
+          host: "usize",
+          name,
+          ty: rawType === "u64" ? "usize" : rawType,
+          initExpr,
+          isTargetAlias: true,
+          jniFile,
+          desc,
+          specRef,
+        });
       }
     }
   }
@@ -481,10 +548,11 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
     });
 
     if (stage === 1) {
-      const { hosts, placeholder, skipMethodMap } = expandMethodHosts(rawHost);
+      const { jniHosts, allHosts, placeholder, skipMethodMap } = expandMethodHosts(rawHost);
+      const jniHostSet = new Set(jniHosts);
       const { typeParams, bounds } = parseTypeParamsCell(rawTypeParams);
       if (!skipMethodMap) {
-        for (const h of hosts) {
+        for (const h of allHosts) {
           const { isAssocFn, recvMode, params } = parseParamsCell(rawParams, h, placeholder);
           const { retOk, retErr } = parseReturnCell(rawRet, h, placeholder);
           for (const mNameRaw of rawMethods) {
@@ -505,6 +573,7 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
               retView,
               contracts,
               specRef,
+              isTargetAlias: !jniHostSet.has(h),
             });
           }
         }
@@ -515,11 +584,29 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
   return { types, errors, constRows, consts, methodRows, methods, violations };
 }
 
+export const BUILTIN_TYPE_SET_MAP: Readonly<Record<string, readonly string[]>> = {
+  SignedInt: ["i8", "i16", "i32", "i64"],
+  UnsignedInt: ["u8", "u16", "u32", "u64"],
+  Int: ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"],
+  Float: ["f32", "f64"],
+  Numeric: ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64"],
+};
+
+export const BUILTIN_TARGET_ALIAS_MAP: Readonly<
+  Record<string, { readonly target32: string; readonly target64: string }>
+> = {
+  isize: { target32: "i32", target64: "i64" },
+  usize: { target32: "u32", target64: "u64" },
+};
+
+const SYNTAX_CTOR_NAMES = new Set(["[]T", "[N]T", "T?", "T ! E", "(T1, T2, ...)", "dyn Trait", "heap T"]);
+
 export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
   const stage1Types = reg.types.filter((t) => t.stage === 1);
   const stage1Errors = reg.errors.filter((e) => e.stage === 1);
 
   const preludeNames: string[] = [];
+  const internalBuiltinTypes: string[] = [];
   const nominalBuiltinTypes: string[] = [];
   const autoMarkerTraits: string[] = [];
   const builtinTraits: string[] = [];
@@ -527,6 +614,7 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
 
   for (const t of stage1Types) {
     for (const rawN of t.names) {
+      if (SYNTAX_CTOR_NAMES.has(rawN)) continue;
       const base = rawN.replace(/<.*>$/, "");
       if (
         t.kind === "opaque_struct" ||
@@ -535,9 +623,22 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
         t.kind === "marker_trait" ||
         t.kind === "builtin_trait" ||
         t.kind === "error_root" ||
-        t.kind === "builtin_error"
+        t.kind === "builtin_error" ||
+        t.kind === "type_set" ||
+        t.kind === "pointer_primitive" ||
+        t.kind === "type_ctor" ||
+        t.kind === "ref_ctor" ||
+        t.kind === "error_base"
       ) {
         if (!preludeNames.includes(base)) preludeNames.push(base);
+      }
+      if (
+        t.kind === "pointer_primitive" ||
+        t.kind === "type_ctor" ||
+        t.kind === "ref_ctor" ||
+        t.kind === "error_base"
+      ) {
+        if (!internalBuiltinTypes.includes(base)) internalBuiltinTypes.push(base);
       }
       if (
         t.kind === "opaque_struct" ||
@@ -562,8 +663,10 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
   }
 
   const constMap: Record<string, string> = {};
+  const constExprMap: Record<string, string> = {};
   for (const c of reg.consts) {
     constMap[`${c.host}.${c.name}`] = c.ty;
+    constExprMap[`${c.host}.${c.name}`] = c.initExpr;
   }
 
   const lines: string[] = [
@@ -597,6 +700,8 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "  readonly host: string;",
     "  readonly name: string;",
     "  readonly ty: string;",
+    "  readonly initExpr: string;",
+    "  readonly isTargetAlias: boolean;",
     "  readonly jniFile: string;",
     "  readonly specRef: string;",
     "}",
@@ -623,6 +728,7 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "  readonly retView: \"selfIn\" | \"selfPlace\" | null;",
     "  readonly contracts: readonly string[];",
     "  readonly specRef: string;",
+    "  readonly isTargetAlias?: boolean;",
     "}",
     "",
     `export const BUILTIN_TYPES: readonly GenBuiltinType[] = ${JSON.stringify(
@@ -673,6 +779,8 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
         host: c.host,
         name: c.name,
         ty: c.ty,
+        initExpr: c.initExpr,
+        isTargetAlias: c.isTargetAlias,
         jniFile: c.jniFile,
         specRef: c.specRef,
       })),
@@ -682,9 +790,16 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "",
     `export const BUILTIN_CONST_MAP: Readonly<Record<string, string>> = ${JSON.stringify(constMap, null, 2)};`,
     "",
+    `export const BUILTIN_CONST_EXPR_MAP: Readonly<Record<string, string>> = ${JSON.stringify(constExprMap, null, 2)};`,
+    "",
     `export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = ${JSON.stringify(reg.methods, null, 2)};`,
     "",
+    `export const BUILTIN_TYPE_SET_ALIASES: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(BUILTIN_TYPE_SET_MAP, null, 2)};`,
+    "",
+    `export const BUILTIN_TARGET_ALIASES: Readonly<Record<string, { readonly target32: string; readonly target64: string }>> = ${JSON.stringify(BUILTIN_TARGET_ALIAS_MAP, null, 2)};`,
+    "",
     `export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(${JSON.stringify(preludeNames)});`,
+    `export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(${JSON.stringify(internalBuiltinTypes)});`,
     `export const NOMINAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(${JSON.stringify(nominalBuiltinTypes)});`,
     `export const AUTO_MARKER_TRAITS: ReadonlySet<string> = new Set(${JSON.stringify(autoMarkerTraits)});`,
     `export const BUILTIN_TRAITS: ReadonlySet<string> = new Set(${JSON.stringify(builtinTraits)});`,
@@ -697,7 +812,7 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
 function renderMethodDeclLines(m: BuiltinMethodEntry, indent = "  "): string[] {
   const out: string[] = [];
   if (m.retView !== null) {
-    out.push(`${indent}/// [builtin] ret_view: ${m.retView}`);
+    out.push(`${indent}@builtin(builtin_fn, ret_view = "${m.retView}")`);
   }
   const paramStrs: string[] = [];
   if (!m.isAssocFn) {
@@ -706,13 +821,15 @@ function renderMethodDeclLines(m: BuiltinMethodEntry, indent = "  "): string[] {
   for (const p of m.params) {
     paramStrs.push(`${p.mode ? `${p.mode} ` : ""}${p.name}: ${p.ty}`);
   }
+  const fnTypeParams = m.typeParams.filter((tp) => tp === "U");
+  const tpSuffix = fnTypeParams.length > 0 ? `<${fnTypeParams.join(", ")}>` : "";
   const retStr =
     m.retOk === "void" && m.retErr === null
       ? ""
       : m.retErr !== null
         ? ` -> ${m.retOk} ! ${m.retErr}`
         : ` -> ${m.retOk}`;
-  out.push(`${indent}pub fn ${m.name}(${paramStrs.join(", ")})${retStr}`);
+  out.push(`${indent}pub fn ${m.name}${tpSuffix}(${paramStrs.join(", ")})${retStr}`);
   for (const c of m.contracts) {
     out.push(`${indent}  ${c}`);
   }
@@ -744,7 +861,7 @@ function renderSummaryTables(
   if (consts.length > 0) {
     lines.push("## 2. 原语关联常量总表 (`BUILTIN_CONSTS`)");
     lines.push("");
-    lines.push("| 宿主原语类型 | 关联常量名 | 常量类型 | 值与语义说明 | 规范出处 |");
+    lines.push("| 宿主原语类型 | 关联常量名 | 常量类型 | 初值表达式 (`= Expr`) 与语义说明 | 规范出处 |");
     lines.push("| :--- | :--- | :---: | :--- | :--- |");
     for (const c of consts) {
       lines.push(`| ${c.hostGroup} | \`${c.name}\` | \`${c.rawType}\` | ${c.desc} | ${c.specRef} |`);
@@ -780,65 +897,118 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
 
   // 1. marker.jni
   {
+    const errorValueMethods = reg.methods.filter((m) => m.host === "<error>");
+    const chainedErrorMethods = reg.methods.filter((m) => m.host === "<error_parent>");
+    const dynMethods = reg.methods.filter((m) => m.host === "dyn");
     const lines = [
       ...header("Marker Traits, Core Comparison Contracts & Built-in Errors (`marker.jni`)", "`core/01 §8`, `core/04 §1`, `next/01 §1`"),
       ...renderSummaryTables("marker.jni", reg),
       "## 3. 名义内建特征、枚举与错误蓝图声明",
       "",
       "```jenny_decl",
-      "/// [builtin] kind: marker_trait | compiler auto-derived; manual user impl forbidden (E0513)",
+      "@builtin(marker_trait, auto_derive = \"true\")",
       "pub trait TrivialCopy {}",
       "",
-      "/// [builtin] kind: marker_trait | compiler auto-derived; manual user impl forbidden (E0513)",
+      "@builtin(marker_trait, auto_derive = \"true\")",
       "pub trait SharedValue {}",
       "",
-      "/// [builtin] kind: marker_trait | compiler auto-derived; manual user impl forbidden (E0513)",
+      "@builtin(marker_trait, auto_derive = \"true\")",
+      "pub trait UniqueMove {}",
+      "",
+      "@builtin(marker_trait, auto_derive = \"true\")",
       "pub trait Send {}",
       "",
-      "/// [builtin] kind: marker_trait | compiler auto-derived; manual user impl forbidden (E0513)",
+      "@builtin(marker_trait, auto_derive = \"true\")",
       "pub trait Sync {}",
       "",
-      "/// [builtin] kind: builtin_enum | ownership: TrivialCopy | layout: 1B",
+      "@builtin(builtin_enum, ownership = \"TrivialCopy\", layout = \"enum\")",
       "pub enum Ordering {",
       "  Less,",
       "  Equal,",
       "  Greater,",
       "}",
       "",
-      "/// [builtin] kind: builtin_trait | pure value types auto-synthesize == / !=",
+      "@builtin(builtin_trait, auto_derive = \"true\")",
       "pub trait Eq {",
       "  fn eq(self, other: Self) -> bool",
       "}",
       "",
-      "/// [builtin] kind: builtin_trait | total ordering contract",
+      "@builtin(builtin_trait, auto_derive = \"false\")",
       "pub trait Ord {",
       "  fn cmp(self, other: Self) -> Ordering",
       "}",
       "",
-      "/// [builtin] kind: builtin_trait | pure value types auto-synthesize .hash()",
+      "@builtin(builtin_trait, auto_derive = \"true\")",
       "pub trait Hash {",
       "  fn hash(self) -> u64",
       "}",
       "",
-      "/// [builtin] kind: builtin_error | typeKey: \"builtin.BoundsError\" | ownership: TrivialCopy",
+      "@builtin(builtin_trait, auto_derive = \"false\")",
+      "pub trait Default {",
+      "  fn default() -> Self",
+      "}",
+      "",
+      "@builtin(builtin_trait, auto_derive = \"false\")",
+      "pub trait Clone {",
+      "  fn clone(self) -> Self",
+      "}",
+      "",
+      "@builtin(builtin_error, type_key = \"builtin.BoundsError\")",
       "pub error BoundsError {",
       "  OutOfBounds = \"index or slice range out of bounds\",",
       "}",
       "",
-      "/// [builtin] kind: builtin_error | typeKey: \"builtin.CastError\" | ownership: TrivialCopy",
+      "@builtin(builtin_error, type_key = \"builtin.CastError\")",
       "pub error CastError {",
       "  OutOfRange = \"numeric or char conversion out of target range\",",
       "}",
       "",
-      "/// [builtin] kind: error_root | ownership: UniqueMove & NeedsDrop | layout: 2P (16B @ 64-bit)",
-      "/// [builtin] constraints: forbid_literal_construct (E0315), forbid_user_inherent_impl (E0513)",
-      "pub struct AnyError {}",
+      "@builtin(error_root, ownership = \"UniqueMove\", drop = \"NeedsDrop\", layout = \"fields\")",
+      "pub struct AnyError {",
+      "  code: u64,",
+      "  payload: i64,",
+      "}",
       "",
       "impl AnyError {",
       ...reg.methods
         .filter((m) => m.host === "AnyError")
         .flatMap((m) => renderMethodDeclLines(m)),
       "}",
+      "",
+      "@builtin(error_base, auto_derive = \"true\")",
+      "trait ErrorValue {",
+      ...errorValueMethods.map((m) => {
+        const recv = m.recvMode ? `${m.recvMode} self` : "self";
+        return `  fn ${m.name}(${recv}) -> ${m.retOk}`;
+      }),
+      "}",
+      "",
+      "@builtin(error_parent_base, auto_derive = \"true\")",
+      "trait ChainedError {",
+      ...chainedErrorMethods.map((m) => {
+        const recv = m.recvMode ? `${m.recvMode} self` : "self";
+        return `  fn ${m.name}(${recv}) -> ${m.retOk}`;
+      }),
+      "}",
+      "",
+      "@builtin(type_ctor, syntax = \"T ! E\", ownership = \"Structural\", layout = \"result(T, E)\")",
+      "enum Result<T, E> {",
+      "  ok(T),",
+      "  err(E),",
+      "}",
+      "",
+      "@builtin(type_ctor, syntax = \"dyn Trait\", ownership = \"View\", layout = \"fields\")",
+      "struct DynObject<Trait> {",
+      "  data: ptr<u8>,",
+      "  vtable: ptr<u8>,",
+      "}",
+      "",
+      "impl<Trait> DynObject<Trait> {",
+      ...dynMethods.flatMap((m) => renderMethodDeclLines(m)),
+      "}",
+      "",
+      "@builtin(type_query, query = \"typeid\")",
+      "pub fn typeid<T>() -> u64",
       "```",
       "",
     ];
@@ -847,16 +1017,111 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
 
   // 2. scalars.jni
   {
+    const scalarDecls: string[] = [];
+    for (const s of FIXED_SCALARS) {
+      const byteSize = SCALAR_BYTE_SIZE[s];
+      const sConsts = reg.consts.filter((c) => c.host === s && !c.isTargetAlias);
+      scalarDecls.push(`@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(${byteSize})")`);
+      if (sConsts.length === 0) {
+        scalarDecls.push(`pub struct ${s} {}`);
+      } else {
+        scalarDecls.push(`pub struct ${s} {`);
+        for (const c of sConsts) {
+          scalarDecls.push(`  pub const ${c.name}: ${c.ty} = ${c.initExpr}`);
+        }
+        scalarDecls.push("}");
+      }
+      scalarDecls.push("");
+    }
+
+    const scalarImpls: string[] = [];
+    for (const s of FIXED_SCALARS) {
+      const sMethods = reg.methods.filter((m) => m.host === s && !m.isTargetAlias);
+      if (sMethods.length === 0) continue;
+      scalarImpls.push(`impl ${s} {`);
+      for (const m of sMethods) {
+        scalarImpls.push(...renderMethodDeclLines(m));
+      }
+      scalarImpls.push("}");
+      scalarImpls.push("");
+    }
+
+    const sliceMethods = reg.methods.filter((m) => m.host === "[]T");
+    const arrayMethods = reg.methods.filter((m) => m.host === "[N]T");
+    const nullableMethods = reg.methods.filter((m) => m.host === "T?");
     const rangeMethods = reg.methods.filter((m) => m.host === "Range");
     const rangeIncMethods = reg.methods.filter((m) => m.host === "RangeInclusive");
+
     const lines = [
-      ...header("Scalars, Slices, Arrays, Optionals, Tuples & Ranges (`scalars.jni`)", "`core/01 §1–§8`, `surface/03 §1–§2`"),
+      ...header("Scalars, Type Aliases, Slices, Arrays, Optionals, Tuples & Ranges (`scalars.jni`)", "`core/01 §1–§8`, `surface/03 §1–§2`"),
       ...renderSummaryTables("scalars.jni", reg),
-      "## 4. 区间结构体名义蓝图声明 (`Range<T>` / `RangeInclusive<T>`)",
+      "## 4. 标量、类型别名、内部构造器类与区间结构体形式化蓝图声明",
       "",
       "```jenny_decl",
-      "/// [builtin] kind: builtin_struct | ownership: Structural(T) | layout: { start: T, end: T }",
-      "/// [builtin] constraints: endpoints require T: Ord (E0515), forbid_user_inherent_impl (E0513)",
+      "// 1. 平台字长条件透明类型别名",
+      "@builtin(target_alias, target_32 = \"i32\", target_64 = \"i64\")",
+      "pub type isize = i64",
+      "",
+      "@builtin(target_alias, target_32 = \"u32\", target_64 = \"u64\")",
+      "pub type usize = u64",
+      "",
+      "// 2. 内建标量类型集别名",
+      "@builtin(type_set)",
+      "pub type SignedInt = i8 | i16 | i32 | i64",
+      "",
+      "@builtin(type_set)",
+      "pub type UnsignedInt = u8 | u16 | u32 | u64",
+      "",
+      "@builtin(type_set)",
+      "pub type Int = SignedInt | UnsignedInt",
+      "",
+      "@builtin(type_set)",
+      "pub type Float = f32 | f64",
+      "",
+      "@builtin(type_set)",
+      "pub type Numeric = Int | Float",
+      "",
+      "// 3. 12 个定宽标量原语及其关联常量",
+      ...scalarDecls,
+      "// 4. 12 个定宽标量原语内建方法",
+      ...scalarImpls,
+      "// 5. 内部指针描述类与核心类型构造器关联声明（非 pub）",
+      "@builtin(pointer_primitive, ownership = \"TrivialCopy\", layout = \"fields\")",
+      "struct ptr<T> {",
+      "  addr: usize,",
+      "}",
+      "",
+      "@builtin(type_ctor, syntax = \"[]T\", ownership = \"View\", layout = \"fields\", iter_elem = \"T\")",
+      "struct Slice<T> {",
+      "  data: ptr<T>,",
+      "  len_and_tag: usize,",
+      "}",
+      "",
+      "impl<T> Slice<T> {",
+      ...sliceMethods.flatMap((m) => renderMethodDeclLines(m)),
+      "}",
+      "",
+      "@builtin(type_ctor, syntax = \"[N]T\", ownership = \"Structural\", layout = \"array(T, N)\", iter_elem = \"T\")",
+      "struct Array<T, const N: isize> {}",
+      "",
+      "impl<T, const N: isize> Array<T, N> {",
+      ...arrayMethods.flatMap((m) => renderMethodDeclLines(m)),
+      "}",
+      "",
+      "@builtin(type_ctor, syntax = \"T?\", ownership = \"Structural\", layout = \"nullable(T)\")",
+      "struct Nullable<T> {}",
+      "",
+      "impl<T> Nullable<T> {",
+      ...nullableMethods.flatMap((m) => renderMethodDeclLines(m)),
+      "}",
+      "",
+      "@builtin(ref_ctor, syntax = \"heap T\", ownership = \"UniqueMove\", drop = \"NeedsDrop\", layout = \"fields\")",
+      "struct HeapBox<T> {",
+      "  ptr: ptr<T>,",
+      "}",
+      "",
+      "// 6. 公开区间结构体与内建类型查询算符",
+      "@builtin(builtin_struct, ownership = \"Structural\", layout = \"fields\", iter_elem = \"T\")",
       "pub struct Range<T> {",
       "  pub start: T,",
       "  pub end: T,",
@@ -866,8 +1131,7 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       ...rangeMethods.flatMap((m) => renderMethodDeclLines(m)),
       "}",
       "",
-      "/// [builtin] kind: builtin_struct | ownership: Structural(T) | layout: { start: T, end: T }",
-      "/// [builtin] constraints: endpoints require T: Ord (E0515), forbid_user_inherent_impl (E0513)",
+      "@builtin(builtin_struct, ownership = \"Structural\", layout = \"fields\", iter_elem = \"T\")",
       "pub struct RangeInclusive<T> {",
       "  pub start: T,",
       "  pub end: T,",
@@ -876,6 +1140,14 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       "impl<T: Ord> RangeInclusive<T> {",
       ...rangeIncMethods.flatMap((m) => renderMethodDeclLines(m)),
       "}",
+      "",
+      "@builtin(type_query, query = \"sizeof\")",
+      "pub fn sizeof<T>() -> usize",
+      "  ensures result > 0",
+      "",
+      "@builtin(type_query, query = \"alignof\")",
+      "pub fn alignof<T>() -> usize",
+      "  ensures result > 0",
       "```",
       "",
     ];
@@ -885,25 +1157,49 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
   // 3. string.jni
   {
     const stringMethods = reg.methods.filter((m) => m.host === "String");
+    const strMethods = reg.methods.filter((m) => m.host === "str");
+    const litMethods = reg.methods.filter((m) => m.host === "literal");
     const lines = [
       ...header("UTF-8 Strings, String Slices & Interned Literals (`string.jni`)", "`core/01 §3`, `surface/03 §4`"),
       ...renderSummaryTables("string.jni", reg),
-      "## 3. `StrError` 与 `String` 名义蓝图声明",
+      "## 3. `StrError`、`String`、`str` 与 `literal` 形式化蓝图声明",
       "",
       "```jenny_decl",
-      "/// [builtin] kind: builtin_error | typeKey: \"builtin.StrError\" | ownership: TrivialCopy",
+      "@builtin(builtin_error, type_key = \"builtin.StrError\")",
       "pub error StrError {",
       "  InvalidUtf8Boundary = \"byte range does not land on UTF-8 char boundary\",",
       "  OutOfBounds = \"byte slice range out of bounds\",",
       "  DynamicLiteralPoolDisabled = \"dynamic literal pool is not enabled\",",
       "}",
       "",
-      "/// [builtin] kind: opaque_struct | ownership: SharedValue & NeedsDrop | layout: 2P (16B @ 64-bit)",
-      "/// [builtin] constraints: forbid_literal_construct (E0315), forbid_user_inherent_impl (E0513)",
-      "pub struct String {}",
+      "@builtin(opaque_struct, ownership = \"SharedValue\", drop = \"NeedsDrop\", layout = \"fields\", iter_elem = \"char\")",
+      "pub struct String {",
+      "  data: ptr<u8>,",
+      "  len_and_tag: usize,",
+      "}",
       "",
       "impl String {",
       ...stringMethods.flatMap((m) => renderMethodDeclLines(m)),
+      "}",
+      "",
+      "@builtin(view, ownership = \"View\", layout = \"fields\", iter_elem = \"char\")",
+      "pub struct str {",
+      "  data: ptr<u8>,",
+      "  len_and_tag: usize,",
+      "}",
+      "",
+      "impl str {",
+      ...strMethods.flatMap((m) => renderMethodDeclLines(m)),
+      "}",
+      "",
+      "@builtin(literal_str, ownership = \"TrivialCopy\", layout = \"fields\", iter_elem = \"char\")",
+      "pub struct literal {",
+      "  data: ptr<u8>,",
+      "  len_and_tag: usize,",
+      "}",
+      "",
+      "impl literal {",
+      ...litMethods.flatMap((m) => renderMethodDeclLines(m)),
       "}",
       "```",
       "",
@@ -920,9 +1216,12 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       "## 3. `Vec<T>` 名义蓝图声明",
       "",
       "```jenny_decl",
-      "/// [builtin] kind: opaque_struct | ownership: UniqueMove & NeedsDrop | layout: 3P (24B @ 64-bit)",
-      "/// [builtin] constraints: forbid_literal_construct (E0315), forbid_user_inherent_impl (E0513)",
-      "pub struct Vec<T> {}",
+      "@builtin(opaque_struct, ownership = \"UniqueMove\", drop = \"NeedsDrop\", layout = \"fields\", iter_elem = \"T\")",
+      "pub struct Vec<T> {",
+      "  data: ptr<T>,",
+      "  len: isize,",
+      "  cap: isize,",
+      "}",
       "",
       "impl<T> Vec<T> {",
       ...vecMethods.flatMap((m) => renderMethodDeclLines(m)),
@@ -942,16 +1241,18 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       "## 3. `SlotPut<T>` 与 `SlotBuf<T>` 名义蓝图声明",
       "",
       "```jenny_decl",
-      "/// [builtin] kind: builtin_enum | ownership: Structural(T)",
-      "/// [builtin] constraints: forbid_user_inherent_impl (E0513)",
+      "@builtin(builtin_enum, ownership = \"Structural\", layout = \"enum\")",
       "pub enum SlotPut<T> {",
-      "  Placed(i64),",
+      "  Placed(isize),",
       "  Full(T),",
       "}",
       "",
-      "/// [builtin] kind: opaque_struct | ownership: UniqueMove & NeedsDrop | layout: 3P (24B @ 64-bit)",
-      "/// [builtin] constraints: forbid_literal_construct (E0315), forbid_user_inherent_impl (E0513)",
-      "pub struct SlotBuf<T> {}",
+      "@builtin(opaque_struct, ownership = \"UniqueMove\", drop = \"NeedsDrop\", layout = \"fields\", iter_elem = \"T\")",
+      "pub struct SlotBuf<T> {",
+      "  buf: ptr<T>,",
+      "  len: isize,",
+      "  cap: isize,",
+      "}",
       "",
       "impl<T> SlotBuf<T> {",
       ...slotMethods.flatMap((m) => renderMethodDeclLines(m)),
@@ -982,6 +1283,255 @@ export function syncBuiltins(root: string): ParsedBuiltinRegistry {
     writeFileSync(join(jniDir, name), content, "utf8");
   }
   return reg;
+}
+
+function getBuiltinAttr(attrs: readonly Attribute[] | undefined): Attribute | undefined {
+  return attrs?.find((a) => a.name === "builtin");
+}
+
+function getAttrKv(attr: Attribute | undefined, key: string): string | null {
+  if (!attr) return null;
+  const found = attr.args.find((a) => a.key === key);
+  if (!found) return null;
+  return found.kind === "string" ? found.text.slice(1, -1) : found.text;
+}
+
+const IMPL_HOST_REMAP: Readonly<Record<string, string>> = {
+  Slice: "[]T",
+  Array: "[N]T",
+  Nullable: "T?",
+  DynObject: "dyn",
+  ErrorValue: "<error>",
+  ChainedError: "<error_parent>",
+};
+
+function verifyJniAstAgainstRegistry(
+  parsedModules: ReadonlyMap<string, readonly ModuleFile[]>,
+  reg: ParsedBuiltinRegistry,
+  problems: string[],
+): void {
+  const astConsts = new Map<string, { ty: string; initExpr: string }>();
+  const astErrors = new Map<string, { typeKey: string | null; variants: string[] }>();
+  const astMethods = new Map<
+    string,
+    {
+      isAssocFn: boolean;
+      recvMode: "mut" | "own" | null;
+      params: { name: string; mode: "mut" | "own" | null; ty: string }[];
+      retOk: string;
+      retErr: string | null;
+      retView: string | null;
+    }
+  >();
+  const astTargetAliases = new Map<string, { target32: string | null; target64: string | null; rhs: string }>();
+  const astTypeSets = new Map<string, string[]>();
+  const astQueryFns = new Set<string>();
+
+  const recordFnSig = (host: string, fn: FnDecl): void => {
+    const mappedHost = IMPL_HOST_REMAP[host] ?? host;
+    let isAssocFn = true;
+    let recvMode: "mut" | "own" | null = null;
+    const params: { name: string; mode: "mut" | "own" | null; ty: string }[] = [];
+    for (let i = 0; i < fn.params.length; i++) {
+      const p = fn.params[i];
+      if (i === 0 && p.isSelf) {
+        isAssocFn = false;
+        recvMode = p.mode;
+        continue;
+      }
+      params.push({
+        name: p.name,
+        mode: p.mode,
+        ty: p.type ? printType(p.type) : "unknown",
+      });
+    }
+    let retOk = "void";
+    let retErr: string | null = null;
+    if (fn.ret) {
+      retOk = printType(fn.ret.type);
+      if (fn.ret.error) {
+        if (fn.ret.error.kind === "ErrorAny") retErr = "AnyError";
+        else if (fn.ret.error.kind === "ErrorSingle") retErr = fn.ret.error.target.path.join(".");
+        else retErr = fn.ret.error.targets.map((t) => t.path.join(".")).join(" | ");
+      }
+    }
+    const bAttr = getBuiltinAttr(fn.attrs);
+    const retView = getAttrKv(bAttr, "ret_view");
+    astMethods.set(`${mappedHost}.${fn.name}`, { isAssocFn, recvMode, params, retOk, retErr, retView });
+  };
+
+  for (const [fileName, modList] of parsedModules) {
+    for (const mod of modList) {
+      for (const item of mod.items) {
+        if (
+          item.kind === "StructDecl" ||
+          item.kind === "EnumDecl" ||
+          item.kind === "ErrorDecl" ||
+          item.kind === "TraitDecl" ||
+          item.kind === "TypeAliasDecl" ||
+          item.kind === "FnDecl"
+        ) {
+          const bAttr = getBuiltinAttr(item.attrs);
+          if (!bAttr) {
+            problems.push(`${fileName}: 顶层声明 \`${item.name}\` 缺少 @builtin(...) 属性`);
+          } else {
+            const schemaErr = validateBuiltinAttrSchema(bAttr, item.kind);
+            if (schemaErr) {
+              problems.push(`${fileName}: 顶层声明 \`${item.name}\` 的 @builtin 属性违反封闭 Schema：${schemaErr}`);
+            }
+          }
+        }
+
+        if (item.kind === "StructDecl") {
+          for (const m of item.members) {
+            if (m.kind === "ConstDecl") {
+              astConsts.set(`${item.name}.${m.name}`, {
+                ty: printType(m.type),
+                initExpr: printExpr(m.value),
+              });
+            }
+          }
+        } else if (item.kind === "ErrorDecl") {
+          const bAttr = getBuiltinAttr(item.attrs);
+          astErrors.set(item.name, {
+            typeKey: getAttrKv(bAttr, "type_key"),
+            variants: item.variants.map((v) => v.name),
+          });
+        } else if (item.kind === "TraitDecl") {
+          const bAttr = getBuiltinAttr(item.attrs);
+          const bKind = bAttr?.args[0]?.text;
+          for (const m of item.members) {
+            if (m.kind === "FnDecl") {
+              if (bKind === "error_base" || bKind === "error_parent_base" || BUILTIN_TRAIT_HOSTS.has(item.name)) {
+                recordFnSig(item.name, m);
+              }
+            }
+          }
+        } else if (item.kind === "ImplDecl") {
+          const hostName = item.target.path[item.target.path.length - 1];
+          for (const m of item.members) {
+            if (m.kind === "FnDecl") {
+              for (const a of m.attrs) {
+                if (a.name === "builtin") {
+                  const err = validateBuiltinAttrSchema(a, "FnDecl");
+                  if (err) problems.push(`${fileName}: 方法 ${hostName}.${m.name} 的 @builtin 违反封闭 Schema：${err}`);
+                }
+              }
+              recordFnSig(hostName, m);
+            }
+          }
+        } else if (item.kind === "TypeAliasDecl") {
+          const bAttr = getBuiltinAttr(item.attrs);
+          const bKind = bAttr?.args[0]?.text;
+          if (bKind === "target_alias") {
+            astTargetAliases.set(item.name, {
+              target32: getAttrKv(bAttr, "target_32"),
+              target64: getAttrKv(bAttr, "target_64"),
+              rhs: item.targets.map((t) => printType(t)).join(" | "),
+            });
+          } else if (bKind === "type_set") {
+            astTypeSets.set(item.name, item.targets.map((t) => printType(t)));
+          }
+        } else if (item.kind === "FnDecl") {
+          const bAttr = getBuiltinAttr(item.attrs);
+          const q = getAttrKv(bAttr, "query");
+          if (q) astQueryFns.add(item.name);
+        }
+      }
+    }
+  }
+
+  // 1. Check 44 fixed-width constants in scalars.jni AST vs reg.consts
+  const fixedConsts = reg.consts.filter((c) => !c.isTargetAlias);
+  if (astConsts.size !== fixedConsts.length) {
+    problems.push(`scalars.jni AST 常量数量 (${astConsts.size}) 与真值表定宽常量数 (${fixedConsts.length}) 不一致`);
+  }
+  for (const c of fixedConsts) {
+    const key = `${c.host}.${c.name}`;
+    const found = astConsts.get(key);
+    if (!found) {
+      problems.push(`scalars.jni AST 缺少定宽标量关联常量 \`${key}\``);
+      continue;
+    }
+    if (found.ty !== c.ty) {
+      problems.push(`常量 \`${key}\` 类型不一致：.jni AST 为 \`${found.ty}\`，真值表为 \`${c.ty}\``);
+    }
+    // Compare normalized AST printed expressions
+    const initLex = lex(c.initExpr, "<const-check>");
+    const initParsed = parseTokens(lex(`const X: ${c.ty} = ${c.initExpr}`, "<const-check>").tokens, "<const-check>");
+    const initDecl = initParsed.file.items[0];
+    const expectedNorm = initDecl?.kind === "ConstDecl" ? printExpr(initDecl.value) : c.initExpr;
+    if (found.initExpr !== expectedNorm && initLex.diagnostics.length === 0) {
+      problems.push(`常量 \`${key}\` 初值表达式不一致：.jni AST 为 \`${found.initExpr}\`，真值表为 \`${expectedNorm}\``);
+    }
+  }
+
+  // 2. Check target_alias & type_set in scalars.jni AST
+  for (const [aliasName, spec] of Object.entries(BUILTIN_TARGET_ALIAS_MAP)) {
+    const got = astTargetAliases.get(aliasName);
+    if (!got || got.target32 !== spec.target32 || got.target64 !== spec.target64 || got.rhs !== spec.target64) {
+      problems.push(`scalars.jni AST 的 @builtin(target_alias) \`${aliasName}\` 与预期不一致`);
+    }
+  }
+  for (const setName of Object.keys(BUILTIN_TYPE_SET_MAP)) {
+    if (!astTypeSets.has(setName)) {
+      problems.push(`scalars.jni AST 缺少 @builtin(type_set) \`${setName}\``);
+    }
+  }
+
+  // 3. Check stage-1 builtin errors in .jni AST vs reg.errors
+  for (const err of reg.errors.filter((e) => e.stage === 1)) {
+    const got = astErrors.get(err.name);
+    if (!got) {
+      problems.push(`.jni AST 缺少内建错误声明 \`${err.name}\``);
+      continue;
+    }
+    if (got.typeKey !== err.typeKey) {
+      problems.push(`内建错误 \`${err.name}\` type_key 不一致：.jni 为 ${got.typeKey}，真值表为 ${err.typeKey}`);
+    }
+    if (got.variants.join(",") !== err.variants.join(",")) {
+      problems.push(`内建错误 \`${err.name}\` 变体列表不一致：.jni 为 [${got.variants.join(", ")}]，真值表为 [${err.variants.join(", ")}]`);
+    }
+  }
+
+  // 4. Check all non-target-alias methods in reg.methods vs .jni AST
+  const directMethods = reg.methods.filter((m) => !m.isTargetAlias);
+  if (astMethods.size !== directMethods.length) {
+    problems.push(`.jni AST 方法总数 (${astMethods.size}) 与真值表非别名方法总数 (${directMethods.length}) 不一致`);
+  }
+  for (const m of directMethods) {
+    const key = `${m.host}.${m.name}`;
+    const got = astMethods.get(key);
+    if (!got) {
+      problems.push(`.jni AST 缺少方法声明 \`${key}\``);
+      continue;
+    }
+    if (got.isAssocFn !== m.isAssocFn || got.recvMode !== m.recvMode) {
+      problems.push(`方法 \`${key}\` 接收者形态不一致`);
+    }
+    if (got.retOk !== m.retOk || got.retErr !== m.retErr) {
+      problems.push(`方法 \`${key}\` 返回类型不一致：.jni 为 ${got.retOk}${got.retErr ? " ! " + got.retErr : ""}，真值表为 ${m.retOk}${m.retErr ? " ! " + m.retErr : ""}`);
+    }
+    if ((got.retView ?? null) !== m.retView) {
+      problems.push(`方法 \`${key}\` ret_view 不一致：.jni 为 ${got.retView}，真值表为 ${m.retView}`);
+    }
+    if (got.params.length !== m.params.length) {
+      problems.push(`方法 \`${key}\` 参数个数不一致`);
+    } else {
+      for (let i = 0; i < m.params.length; i++) {
+        if (got.params[i].mode !== m.params[i].mode || got.params[i].ty !== m.params[i].ty) {
+          problems.push(`方法 \`${key}\` 第 ${i + 1} 个参数不一致`);
+        }
+      }
+    }
+  }
+
+  // 5. Check type queries
+  for (const q of ["sizeof", "alignof", "typeid"]) {
+    if (!astQueryFns.has(q)) {
+      problems.push(`.jni AST 缺少 @builtin(type_query) 函数 \`${q}\``);
+    }
+  }
 }
 
 export function checkBuiltins(root: string): {
@@ -1018,8 +1568,9 @@ export function checkBuiltins(root: string): {
     }
   }
 
-  // 2. Check library/builtin/*.jni byte-for-byte + parse check
+  // 2. Check library/builtin/*.jni byte-for-byte + parse check + closed @builtin schema + AST semantic equivalence
   const jniMap = generateBuiltinJniFiles(reg);
+  const parsedModules = new Map<string, ModuleFile[]>();
   for (const [name, expectedJni] of jniMap) {
     const relPath = `${BUILTIN_JNI_DIR_REL}/${name}`;
     const fullPath = join(root, relPath);
@@ -1031,21 +1582,27 @@ export function checkBuiltins(root: string): {
     if (actualJni !== expectedJni) {
       problems.push(`生成蓝图 ${relPath} 与 ${BUILTIN_DOC_REL} 不一致（请运行 node src/jenny.ts builtin-sync）`);
     }
-    // Parse all jenny_decl fences in the generated .jni file
     const extracted = extractSegments(actualJni, relPath);
     for (const fd of extracted.diagnostics) {
       problems.push(`${relPath}:${fd.line} 围栏错误：${fd.message}`);
     }
+    const mods: ModuleFile[] = [];
     for (const seg of extracted.segments) {
       const lexed = lex(seg.code, relPath);
       for (const ld of lexed.diagnostics) {
         problems.push(`${relPath}:${ld.span.startLine + seg.lineOffset - 1} 词法错误：${ld.message}`);
       }
-      const parsed = parseTokens(lexed.tokens, relPath);
+      const parsed = parseTokens(lexed.tokens, relPath, { allowBuiltinAttr: true });
       for (const pd of parsed.diagnostics) {
         problems.push(`${relPath}:${pd.span.startLine + seg.lineOffset - 1} 语法错误：${pd.message}`);
       }
+      mods.push(parsed.file);
     }
+    parsedModules.set(relPath, mods);
+  }
+
+  if (problems.length === 0) {
+    verifyJniAstAgainstRegistry(parsedModules, reg, problems);
   }
 
   return {

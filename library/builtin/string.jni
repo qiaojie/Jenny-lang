@@ -8,10 +8,10 @@
 
 | 名称 | 状态 | 类别 (`kind`) | 所有权分类 (`ownership`) | 布局概要 (`layout`) | 规范出处 |
 | :--- | :---: | :--- | :--- | :--- | :--- |
-| `String` | `现行` | `opaque_struct` | `SharedValue ∧ NeedsDrop` | `2P (16B @ 64-bit)` | `core/01 §3.2`, `surface/03 §4` |
-| `str` | `现行` | `view` | `View` | `2P (16B @ 64-bit)` | `core/01 §3.3`, `core/03` |
-| `literal` | `现行` | `literal_str` | `TrivialCopy` | `2P (16B @ 64-bit)` | `core/01 §3.1` |
-| `StrError` | `现行` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误` | `core/01 §3.2`, `surface/03 §4` |
+| `String` | `现行` | `opaque_struct` | `SharedValue ∧ NeedsDrop` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | `core/01 §3.2`, `surface/03 §4` |
+| `str` | `现行` | `view` | `View` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | `core/01 §3.3`, `core/03` |
+| `literal` | `现行` | `literal_str` | `TrivialCopy` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | `core/01 §3.1` |
+| `StrError` | `现行` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | `core/01 §3.2`, `surface/03 §4` |
 
 ## 2. 关联函数与实例方法总表 (`BUILTIN_METHODS`)
 
@@ -19,60 +19,62 @@
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
 | `String` | `from_str` | `(s: str)` | `String` | `—` | `ensures result.len() == s.len()` | `surface/03 §4` |
 | `String` | `as_str` | `(self)` | `str` | `selfPlace` | `ensures result.len() == self.len()` | `surface/03 §4` |
-| `String` | `slice` | `(self, start: i64, len: i64)` | `str ! StrError` | `selfPlace` | `—` | `surface/03 §4` |
-| `String` | `sub_string` | `(self, start: i64, len: i64)` | `String ! StrError` | `—` | `—` | `surface/03 §4` |
+| `String` | `slice` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfPlace` | `—` | `surface/03 §4` |
+| `String` | `sub_string` | `(self, start: isize, len: isize)` | `String ! StrError` | `—` | `—` | `surface/03 §4` |
 | `String` | `push_str` | `(mut self, s: str)` | `void` | `—` | `ensures self.len() == old(self.len()) + s.len()` | `surface/03 §4` |
 | `String` | `clear` | `(mut self)` | `void` | `—` | `ensures self.len() == 0` | `surface/03 §4` |
-| `String` | `len` | `(self)` | `i64` | `—` | `ensures result >= 0` | `surface/03 §4` |
+| `String` | `len` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §4` |
 | `String` | `is_empty` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §4` |
 | `String` | `hash` | `(self)` | `u64` | `—` | `—` | `surface/03 §4` |
 | `String` | `get_literal` | `(self)` | `literal?` | `—` | `—` | `surface/03 §4` |
 | `String` | `create_literal` | `(self)` | `literal ! StrError` | `—` | `—` | `surface/03 §4` |
 | `String` | `to_string` | `(self)` | `String` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
 | `String` | `eq` | `(self, other: String)` | `bool` | `—` | `—` | `surface/03 §4` |
-| `str` | `len` | `(self)` | `i64` | `—` | `ensures result >= 0` | `surface/03 §4` |
+| `str` | `len` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §4` |
 | `str` | `is_empty` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §4` |
 | `str` | `hash` | `(self)` | `u64` | `—` | `—` | `surface/03 §4` |
-| `str` | `slice` | `(self, start: i64, len: i64)` | `str ! StrError` | `selfIn` | `—` | `surface/03 §4` |
+| `str` | `slice` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfIn` | `—` | `surface/03 §4` |
 | `str` | `get_literal` | `(self)` | `literal?` | `—` | `—` | `surface/03 §4` |
 | `str` | `create_literal` | `(self)` | `literal ! StrError` | `—` | `—` | `surface/03 §4` |
 | `str` | `to_string` | `(self)` | `String` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
 | `str` | `eq` | `(self, other: str)` | `bool` | `—` | `—` | `surface/03 §4` |
 | `str` | `as_str` | `(self)` | `str` | `selfIn` | `ensures result.len() == self.len()` | `surface/03 §4` |
 | `literal` | `enable_dynamic_pool` | `()` | `void` | `—` | `—` | `core/01 §3.1` |
-| `literal` | `len` | `(self)` | `i64` | `—` | `ensures result >= 0` | `core/01 §3.1` |
+| `literal` | `len` | `(self)` | `isize` | `—` | `ensures result >= 0` | `core/01 §3.1` |
 | `literal` | `is_empty` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `core/01 §3.1` |
 | `literal` | `hash` | `(self)` | `u64` | `—` | `—` | `core/01 §3.1` |
 | `literal` | `to_string` | `(self)` | `String` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
 
-## 3. `StrError` 与 `String` 名义蓝图声明
+## 3. `StrError`、`String`、`str` 与 `literal` 形式化蓝图声明
 
 ```jenny_decl
-/// [builtin] kind: builtin_error | typeKey: "builtin.StrError" | ownership: TrivialCopy
+@builtin(builtin_error, type_key = "builtin.StrError")
 pub error StrError {
   InvalidUtf8Boundary = "byte range does not land on UTF-8 char boundary",
   OutOfBounds = "byte slice range out of bounds",
   DynamicLiteralPoolDisabled = "dynamic literal pool is not enabled",
 }
 
-/// [builtin] kind: opaque_struct | ownership: SharedValue & NeedsDrop | layout: 2P (16B @ 64-bit)
-/// [builtin] constraints: forbid_literal_construct (E0315), forbid_user_inherent_impl (E0513)
-pub struct String {}
+@builtin(opaque_struct, ownership = "SharedValue", drop = "NeedsDrop", layout = "fields", iter_elem = "char")
+pub struct String {
+  data: ptr<u8>,
+  len_and_tag: usize,
+}
 
 impl String {
   pub fn from_str(s: str) -> String
     ensures result.len() == s.len()
-  /// [builtin] ret_view: selfPlace
+  @builtin(builtin_fn, ret_view = "selfPlace")
   pub fn as_str(self) -> str
     ensures result.len() == self.len()
-  /// [builtin] ret_view: selfPlace
-  pub fn slice(self, start: i64, len: i64) -> str ! StrError
-  pub fn sub_string(self, start: i64, len: i64) -> String ! StrError
+  @builtin(builtin_fn, ret_view = "selfPlace")
+  pub fn slice(self, start: isize, len: isize) -> str ! StrError
+  pub fn sub_string(self, start: isize, len: isize) -> String ! StrError
   pub fn push_str(mut self, s: str)
     ensures self.len() == old(self.len()) + s.len()
   pub fn clear(mut self)
     ensures self.len() == 0
-  pub fn len(self) -> i64
+  pub fn len(self) -> isize
     ensures result >= 0
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
@@ -82,5 +84,46 @@ impl String {
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
   pub fn eq(self, other: String) -> bool
+}
+
+@builtin(view, ownership = "View", layout = "fields", iter_elem = "char")
+pub struct str {
+  data: ptr<u8>,
+  len_and_tag: usize,
+}
+
+impl str {
+  pub fn len(self) -> isize
+    ensures result >= 0
+  pub fn is_empty(self) -> bool
+    ensures result == (self.len() == 0)
+  pub fn hash(self) -> u64
+  @builtin(builtin_fn, ret_view = "selfIn")
+  pub fn slice(self, start: isize, len: isize) -> str ! StrError
+  pub fn get_literal(self) -> literal?
+  pub fn create_literal(self) -> literal ! StrError
+  pub fn to_string(self) -> String
+    ensures result.len() == self.len()
+  pub fn eq(self, other: str) -> bool
+  @builtin(builtin_fn, ret_view = "selfIn")
+  pub fn as_str(self) -> str
+    ensures result.len() == self.len()
+}
+
+@builtin(literal_str, ownership = "TrivialCopy", layout = "fields", iter_elem = "char")
+pub struct literal {
+  data: ptr<u8>,
+  len_and_tag: usize,
+}
+
+impl literal {
+  pub fn enable_dynamic_pool()
+  pub fn len(self) -> isize
+    ensures result >= 0
+  pub fn is_empty(self) -> bool
+    ensures result == (self.len() == 0)
+  pub fn hash(self) -> u64
+  pub fn to_string(self) -> String
+    ensures result.len() == self.len()
 }
 ```

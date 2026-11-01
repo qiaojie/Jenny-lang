@@ -8,46 +8,48 @@
 
 | 名称 | 状态 | 类别 (`kind`) | 所有权分类 (`ownership`) | 布局概要 (`layout`) | 规范出处 |
 | :--- | :---: | :--- | :--- | :--- | :--- |
-| `SlotBuf<T>` | `现行` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `3P (24B @ 64-bit)` | `surface/03 §3` |
-| `SlotPut<T>` | `现行` | `builtin_enum` | `Structural(T)` | `标签联合` | `surface/03 §3` |
+| `SlotBuf<T>` | `现行` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields: { buf: ptr<T>, len: isize, cap: isize } (3P)` | `surface/03 §3` |
+| `SlotPut<T>` | `现行` | `builtin_enum` | `Structural(T)` | `enum` | `surface/03 §3` |
 
 ## 2. 关联函数与实例方法总表 (`BUILTIN_METHODS`)
 
 | 宿主类型 | 方法/关联函数 | 形参列表 | 返回类型与错误通道 | `retView` | 契约子句 | 规范出处 |
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
-| `SlotBuf<T>` | `new` | `(cap: i64)` | `SlotBuf<T>` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() == cap` | `surface/03 §3` |
+| `SlotBuf<T>` | `new` | `(cap: isize)` | `SlotBuf<T>` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() == cap` | `surface/03 §3` |
 | `SlotBuf<T>` | `put` | `(mut self, own x: T)` | `SlotPut<T>` | `—` | `ensures self.len() <= self.cap()` | `surface/03 §3` |
-| `SlotBuf<T>` | `take` | `(mut self, idx: i64)` | `T?` | `—` | `ensures self.len() <= old(self.len())` | `surface/03 §3` |
-| `SlotBuf<T>` | `is_occupied` | `(self, idx: i64)` | `bool` | `—` | `—` | `surface/03 §3` |
-| `SlotBuf<T>` | `len` | `(self)` | `i64` | `—` | `ensures 0 <= result && result <= self.cap()` | `surface/03 §3` |
-| `SlotBuf<T>` | `cap` | `(self)` | `i64` | `—` | `ensures result >= 0` | `surface/03 §3` |
+| `SlotBuf<T>` | `take` | `(mut self, idx: isize)` | `T?` | `—` | `ensures self.len() <= old(self.len())` | `surface/03 §3` |
+| `SlotBuf<T>` | `is_occupied` | `(self, idx: isize)` | `bool` | `—` | `—` | `surface/03 §3` |
+| `SlotBuf<T>` | `len` | `(self)` | `isize` | `—` | `ensures 0 <= result && result <= self.cap()` | `surface/03 §3` |
+| `SlotBuf<T>` | `cap` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §3` |
 
 ## 3. `SlotPut<T>` 与 `SlotBuf<T>` 名义蓝图声明
 
 ```jenny_decl
-/// [builtin] kind: builtin_enum | ownership: Structural(T)
-/// [builtin] constraints: forbid_user_inherent_impl (E0513)
+@builtin(builtin_enum, ownership = "Structural", layout = "enum")
 pub enum SlotPut<T> {
-  Placed(i64),
+  Placed(isize),
   Full(T),
 }
 
-/// [builtin] kind: opaque_struct | ownership: UniqueMove & NeedsDrop | layout: 3P (24B @ 64-bit)
-/// [builtin] constraints: forbid_literal_construct (E0315), forbid_user_inherent_impl (E0513)
-pub struct SlotBuf<T> {}
+@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", iter_elem = "T")
+pub struct SlotBuf<T> {
+  buf: ptr<T>,
+  len: isize,
+  cap: isize,
+}
 
 impl<T> SlotBuf<T> {
-  pub fn new(cap: i64) -> SlotBuf<T>
+  pub fn new(cap: isize) -> SlotBuf<T>
     requires cap >= 0
     ensures result.len() == 0 && result.cap() == cap
   pub fn put(mut self, own x: T) -> SlotPut<T>
     ensures self.len() <= self.cap()
-  pub fn take(mut self, idx: i64) -> T?
+  pub fn take(mut self, idx: isize) -> T?
     ensures self.len() <= old(self.len())
-  pub fn is_occupied(self, idx: i64) -> bool
-  pub fn len(self) -> i64
+  pub fn is_occupied(self, idx: isize) -> bool
+  pub fn len(self) -> isize
     ensures 0 <= result && result <= self.cap()
-  pub fn cap(self) -> i64
+  pub fn cap(self) -> isize
     ensures result >= 0
 }
 ```

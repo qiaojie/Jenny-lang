@@ -366,7 +366,8 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
 
 | 声明 | 允许内容 | 违者 |
 | :--- | :--- | :--- |
-| 全局共享 `static` | 仅允许**常量**（编译期可求值、无运行期初始化副作用）或满足 §5.1 判定表第 7 行的 `shared(mode) T`（即 `Send(shared(mode) T)`）；懒初始化与永不析构见 §2.1 | `E0704` |
+| 编译期常量 `const` | 顶层/`struct`/`impl` 编译期常量（`[pub\|pkg] const NAME: T = Expr`），编译期求值折叠、无运行期地址 | 非常量初值报 `E0344`；循环引用报 `E0342` |
+| 全局共享 `static` | 仅允许满足 §5.1 判定表第 7 行的 **`shared(mode) T`**（即 `Send(shared(mode) T)`，懒初始化与永不析构见 §2.1）、**`FiberLocal<T>`** 或 **`ThreadLocal<T>`**（编译期 4B 键描述符，§7.2；其中 `ThreadLocal<T>` 要求 `¬DomainBound(T)`，违者报 `E0713`） | `E0704` / `E0713`（普通标量常量请改用 `const`） |
 | 线程/域私有 `@tls static` | 允许含 `gc T` 的托管对象——实例随 `JnGcHeapDomain` 一份（**域局部**，非 OS 线程局部，随 Strand 迁移）；`@tls static` 的引用照常计数，域结束时按初始化逆序析构（next/03 §12） | 缺 `@tls` 而含托管/可变非 `shared(mode) T` 状态 → `E0704` |
 
 > 【改写脚注】原设计：旧 07 卷 §3 表将 `E0704` 触发条件写为"跨 `WorkStealing` 线程发送"。／改写理由：S3-GAP-1——合法与否取决于收发双方堆域是否同一，按种类书写留下 `ThreadPinned`↔`ThreadPinned` 的跨域 UAF 空洞；裁定 4 将 `static` 分流提升为显式条款。

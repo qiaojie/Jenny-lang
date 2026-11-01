@@ -138,11 +138,13 @@ export class Parser {
   private readonly tokens: Token[]; // 可变副本：类型上下文拆分 `>>`
   private readonly registry: Registry;
   private readonly file: string;
+  private readonly allowBuiltinAttr: boolean;
 
-  constructor(tokens: readonly Token[], registry: Registry, file: string) {
+  constructor(tokens: readonly Token[], registry: Registry, file: string, allowBuiltinAttr = false) {
     this.tokens = [...tokens];
     this.registry = registry;
     this.file = file;
+    this.allowBuiltinAttr = allowBuiltinAttr;
   }
 
   // ---------------- 基础 ----------------
@@ -1010,7 +1012,7 @@ export class Parser {
    */
   parseFnDecl(vis: Visibility | null, isIter: boolean, isAsync = false, attrs: readonly Attribute[] = []): TopDecl {
     const fnTok = this.expect("fn");
-    const name = this.expectIdent("函数名");
+    const name = this.allowBuiltinAttr && this.at("as") ? this.next() : this.expectIdent("函数名");
     const typeParams = this.at("<") ? this.parseTypeParams() : [];
     this.expect("(", "形参列表 `(`");
     const { params, variadic } = this.parseParamList();
@@ -1119,14 +1121,13 @@ export class Parser {
     attrs: readonly Attribute[],
     position: "FnDecl" | "StructDecl" | "EnumDecl" | "ErrorDecl" | "TraitDecl" | "TypeAliasDecl" | "ConstDecl" | "StaticDecl" | null,
   ): void {
-    const isBuiltinFile = this.file.replaceAll("\\", "/").includes("library/builtin/");
     for (const a of attrs) {
       const spec = ATTRIBUTES.find((x) => x.name === a.name);
       if (spec === undefined) {
         this.note(E0112, `属性 \`@${a.name}\` 未在 next/09 登记。`, FIX_E0112, a.span);
         continue;
       }
-      if (a.name === "builtin" && !isBuiltinFile) {
+      if (a.name === "builtin" && !this.allowBuiltinAttr) {
         this.note(E0112, `属性 \`@builtin\` 仅限语言内建声明（ownerPkg === "<builtin>"）使用，用户代码禁止使用。`, FIX_E0112, a.span);
         continue;
       }
@@ -1144,7 +1145,16 @@ export class Parser {
         : spec.arg === "ident" ? a.args.length === 1 && a.args[0].kind === "ident" && a.args[0].key === undefined
         : spec.arg === "kv" ? a.args.length >= 1 && a.args[0].kind === "ident" && a.args[0].key === undefined && a.args.slice(1).every((x) => x.key !== undefined)
         : true;
-      if (!shapeOk) this.note(E0112, `属性 \`@${a.name}\` 参数形态不符（登记为 ${spec.arg}）。`, FIX_E0112, a.span);
+      if (!shapeOk) {
+        this.note(E0112, `属性 \`@${a.name}\` 参数形态不符（登记为 ${spec.arg}）。`, FIX_E0112, a.span);
+        continue;
+      }
+      if (a.name === "builtin") {
+        const schemaErr = validateBuiltinAttrSchema(a, position);
+        if (schemaErr !== null) {
+          this.note(E0112, `属性 \`@builtin\` 违反封闭 Schema：${schemaErr}`, FIX_E0112, a.span);
+        }
+      }
     }
   }
 
@@ -1392,8 +1402,170 @@ export function getRegistry(): Registry {
   return defaultRegistry;
 }
 
-export function parseTokens(tokens: readonly Token[], file: string): ParseResult {
-  const parser = new Parser(tokens, getRegistry(), file);
+const BUILTIN_STRUCT_ENUM_KINDS = new Set([
+  "scalar",
+  "pointer_primitive",
+  "view",
+  "literal_str",
+  "opaque_struct",
+  "builtin_struct",
+  "builtin_enum",
+  "error_root",
+  "type_ctor",
+  "ref_ctor",
+]);
+const BUILTIN_SYNTAX_ENUM = new Set([
+  "[N]T",
+  "[]T",
+  "T?",
+  "T ! E",
+  "dyn Trait",
+  "heap T",
+  "gc T",
+  "gc(weak) T",
+  "handle T",
+  "borrow T",
+  "arena T",
+  "shared T",
+  "raw T",
+]);
+const BUILTIN_OWNERSHIP_ENUM = new Set([
+  "TrivialCopy",
+  "SharedValue",
+  "UniqueMove",
+  "Structural",
+  "View",
+]);
+const BUILTIN_DROP_ENUM = new Set(["NeedsDrop", "NoDrop"]);
+const BUILTIN_LAYOUT_ENUM = new Set([
+  "fields",
+  "scalar(1)",
+  "scalar(2)",
+  "scalar(4)",
+  "scalar(8)",
+  "array(T, N)",
+  "nullable(T)",
+  "result(T, E)",
+  "enum",
+]);
+const BUILTIN_TRAIT_KINDS = new Set(["marker_trait", "builtin_trait", "error_base", "error_parent_base"]);
+const BUILTIN_ERROR_TYPE_KEYS = new Set([
+  "builtin.BoundsError",
+  "builtin.CastError",
+  "builtin.StrError",
+  "builtin.ArenaError",
+  "builtin.HandleError",
+]);
+const BUILTIN_FN_KINDS = new Set(["builtin_fn", "type_query"]);
+const BUILTIN_TYPE_ALIAS_KINDS = new Set(["type_set", "target_alias"]);
+
+export function validateBuiltinAttrSchema(attr: Attribute, position: string | null): string | null {
+  if (attr.args.length === 0 || attr.args[0].kind !== "ident" || attr.args[0].key !== undefined) {
+    return "首个参数必须为无键名的子类别标识符 kind";
+  }
+  const kind = attr.args[0].text;
+  const kvMap = new Map<string, string>();
+  for (let i = 1; i < attr.args.length; i++) {
+    const arg = attr.args[i];
+    if (!arg.key) return `第 ${i + 1} 个参数必须为 key = "value" 形式`;
+    if (kvMap.has(arg.key)) return `重复的键值参数 \`${arg.key}\``;
+    const rawVal = arg.kind === "string" ? arg.text.slice(1, -1) : arg.text;
+    kvMap.set(arg.key, rawVal);
+  }
+
+  if (position === "StructDecl" || position === "EnumDecl") {
+    if (!BUILTIN_STRUCT_ENUM_KINDS.has(kind)) {
+      return `${position} 不允许 @builtin(${kind}) 子类别`;
+    }
+    for (const [k, v] of kvMap) {
+      if (k === "syntax") {
+        if (!BUILTIN_SYNTAX_ENUM.has(v)) return `非法 syntax 值 "${v}"`;
+      } else if (k === "ownership") {
+        if (!BUILTIN_OWNERSHIP_ENUM.has(v)) return `非法 ownership 值 "${v}"`;
+      } else if (k === "drop") {
+        if (!BUILTIN_DROP_ENUM.has(v)) return `非法 drop 值 "${v}"`;
+      } else if (k === "layout") {
+        if (!BUILTIN_LAYOUT_ENUM.has(v)) return `非法 layout 值 "${v}"`;
+      } else if (k === "iter_elem") {
+        if (!v) return `iter_elem 不能为空`;
+      } else {
+        return `${position} 的 @builtin(${kind}) 不允许未知键 \`${k}\``;
+      }
+    }
+    return null;
+  }
+
+  if (position === "TraitDecl") {
+    if (!BUILTIN_TRAIT_KINDS.has(kind)) {
+      return `TraitDecl 不允许 @builtin(${kind}) 子类别`;
+    }
+    for (const [k, v] of kvMap) {
+      if (k === "auto_derive") {
+        if (v !== "true" && v !== "false") return `非法 auto_derive 值 "${v}"（仅限 "true" | "false"）`;
+      } else {
+        return `TraitDecl 的 @builtin(${kind}) 不允许未知键 \`${k}\``;
+      }
+    }
+    return null;
+  }
+
+  if (position === "ErrorDecl") {
+    if (kind !== "builtin_error") {
+      return `ErrorDecl 仅允许 @builtin(builtin_error)`;
+    }
+    const tk = kvMap.get("type_key");
+    if (!tk || !BUILTIN_ERROR_TYPE_KEYS.has(tk) || kvMap.size !== 1) {
+      return `ErrorDecl 的 @builtin(builtin_error) 必须且仅允许合法的 type_key 参数`;
+    }
+    return null;
+  }
+
+  if (position === "FnDecl") {
+    if (!BUILTIN_FN_KINDS.has(kind)) {
+      return `FnDecl 不允许 @builtin(${kind}) 子类别`;
+    }
+    if (kind === "builtin_fn") {
+      for (const [k, v] of kvMap) {
+        if (k === "ret_view") {
+          if (v !== "selfIn" && v !== "selfPlace") return `非法 ret_view 值 "${v}"`;
+        } else {
+          return `FnDecl 的 @builtin(builtin_fn) 不允许未知键 \`${k}\``;
+        }
+      }
+    } else {
+      const q = kvMap.get("query");
+      if ((q !== "sizeof" && q !== "alignof" && q !== "typeid") || kvMap.size !== 1) {
+        return `FnDecl 的 @builtin(type_query) 必须且仅允许 query = "sizeof" | "alignof" | "typeid"`;
+      }
+    }
+    return null;
+  }
+
+  if (position === "TypeAliasDecl") {
+    if (!BUILTIN_TYPE_ALIAS_KINDS.has(kind)) {
+      return `TypeAliasDecl 不允许 @builtin(${kind}) 子类别`;
+    }
+    if (kind === "type_set") {
+      if (kvMap.size !== 0) return `TypeAliasDecl 的 @builtin(type_set) 不接受额外键值参数`;
+    } else {
+      const t32 = kvMap.get("target_32");
+      const t64 = kvMap.get("target_64");
+      if ((t32 !== "i32" && t32 !== "u32") || (t64 !== "i64" && t64 !== "u64") || kvMap.size !== 2) {
+        return `TypeAliasDecl 的 @builtin(target_alias) 必须指定合法的 target_32 与 target_64`;
+      }
+    }
+    return null;
+  }
+
+  return `不支持在 ${position ?? "未知位置"} 上附着 @builtin`;
+}
+
+export function parseTokens(
+  tokens: readonly Token[],
+  file: string,
+  opts?: { readonly allowBuiltinAttr?: boolean },
+): ParseResult {
+  const parser = new Parser(tokens, getRegistry(), file, opts?.allowBuiltinAttr ?? false);
   const moduleFile = parser.parseModuleFile();
   return { file: moduleFile, diagnostics: parser.diagnostics };
 }

@@ -8,12 +8,14 @@
 
 | 名称 | 状态 | 类别 (`kind`) | 所有权分类 (`ownership`) | 布局概要 (`layout`) | 规范出处 |
 | :--- | :---: | :--- | :--- | :--- | :--- |
-| `T ! E` | `现行` | `type_ctor` | `Structural(T, E)` | `结果通道（双寄存器 ABI）` | `core/04 §1`, `core/01 §8` |
-| `TrivialCopy`, `SharedValue`, `Send`, `Sync` | `现行` | `marker_trait` | `—` | `—` | `core/01 §8`, `next/01 §1.1` |
-| `Eq`, `Ord`, `Hash` | `现行` | `builtin_trait` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
-| `Ordering` | `现行` | `builtin_enum` | `TrivialCopy` | `1B` 枚举` | `core/01 §8`, `next/01 §1.2` |
-| `AnyError` | `现行` | `error_root` | `UniqueMove ∧ NeedsDrop` | `2P (16B @ 64-bit)` | `core/04 §1`, `core/04 §2.3` |
-| `BoundsError`, `CastError` | `现行` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误` | `core/01 §1.3`, `core/01 §2` |
+| `T ! E`, `Result<T, E>` | `现行` | `type_ctor` | `Structural(T, E)` | `result(T, E)` | `core/04 §1`, `core/01 §8` |
+| `dyn Trait`, `DynObject<Trait>` | `现行` | `type_ctor` | `View` | `fields: { data: ptr<u8>, vtable: ptr<u8> } (2P)` | `next/01 §2.1` |
+| `TrivialCopy`, `SharedValue`, `UniqueMove`, `Send`, `Sync` | `现行` | `marker_trait` | `—` | `—` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
+| `Eq`, `Ord`, `Hash`, `Default`, `Clone` | `现行` | `builtin_trait` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
+| `ErrorValue`, `ChainedError` | `现行` | `error_base` | `—` | `—` | `core/04 §1.1` |
+| `Ordering` | `现行` | `builtin_enum` | `TrivialCopy` | `enum (1B)` | `core/01 §8`, `next/01 §1.2` |
+| `AnyError` | `现行` | `error_root` | `UniqueMove ∧ NeedsDrop` | `fields: { code: u64, payload: i64 } (16B)` | `core/04 §1`, `core/04 §2.3` |
+| `BoundsError`, `CastError` | `现行` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | `core/01 §1.3`, `core/01 §2` |
 
 ## 2. 关联函数与实例方法总表 (`BUILTIN_METHODS`)
 
@@ -22,6 +24,8 @@
 | `Eq` *(trait)* | `eq` | `(self, other: Self)` | `bool` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
 | `Ord` *(trait)* | `cmp` | `(self, other: Self)` | `Ordering` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
 | `Hash` *(trait)* | `hash` | `(self)` | `u64` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
+| `Default` *(trait)* | `default` | `()` | `Self` | `—` | `—` | `next/01 §1.2` |
+| `Clone` *(trait)* | `clone` | `(self)` | `Self` | `—` | `—` | `next/01 §1.2` |
 | 全体具名 `error`（无条件合成） | `error_code` | `(self)` | `i64` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
 | 全体具名 `error`（无条件合成） | `variant_name` | `(self)` | `str` | `—` | `—` *(静态池字符串切片，`Origin = ∅`；手写覆写报 `E0218`)* | `core/04 §1.1` |
 | 全体具名 `error`（无条件合成） | `message` | `(self)` | `String` | `—` | `—` *(允许用户 `impl` 覆写)* | `core/04 §1.1`, `core/04 §2.3` |
@@ -38,57 +42,106 @@
 ## 3. 名义内建特征、枚举与错误蓝图声明
 
 ```jenny_decl
-/// [builtin] kind: marker_trait | compiler auto-derived; manual user impl forbidden (E0513)
+@builtin(marker_trait, auto_derive = "true")
 pub trait TrivialCopy {}
 
-/// [builtin] kind: marker_trait | compiler auto-derived; manual user impl forbidden (E0513)
+@builtin(marker_trait, auto_derive = "true")
 pub trait SharedValue {}
 
-/// [builtin] kind: marker_trait | compiler auto-derived; manual user impl forbidden (E0513)
+@builtin(marker_trait, auto_derive = "true")
+pub trait UniqueMove {}
+
+@builtin(marker_trait, auto_derive = "true")
 pub trait Send {}
 
-/// [builtin] kind: marker_trait | compiler auto-derived; manual user impl forbidden (E0513)
+@builtin(marker_trait, auto_derive = "true")
 pub trait Sync {}
 
-/// [builtin] kind: builtin_enum | ownership: TrivialCopy | layout: 1B
+@builtin(builtin_enum, ownership = "TrivialCopy", layout = "enum")
 pub enum Ordering {
   Less,
   Equal,
   Greater,
 }
 
-/// [builtin] kind: builtin_trait | pure value types auto-synthesize == / !=
+@builtin(builtin_trait, auto_derive = "true")
 pub trait Eq {
   fn eq(self, other: Self) -> bool
 }
 
-/// [builtin] kind: builtin_trait | total ordering contract
+@builtin(builtin_trait, auto_derive = "false")
 pub trait Ord {
   fn cmp(self, other: Self) -> Ordering
 }
 
-/// [builtin] kind: builtin_trait | pure value types auto-synthesize .hash()
+@builtin(builtin_trait, auto_derive = "true")
 pub trait Hash {
   fn hash(self) -> u64
 }
 
-/// [builtin] kind: builtin_error | typeKey: "builtin.BoundsError" | ownership: TrivialCopy
+@builtin(builtin_trait, auto_derive = "false")
+pub trait Default {
+  fn default() -> Self
+}
+
+@builtin(builtin_trait, auto_derive = "false")
+pub trait Clone {
+  fn clone(self) -> Self
+}
+
+@builtin(builtin_error, type_key = "builtin.BoundsError")
 pub error BoundsError {
   OutOfBounds = "index or slice range out of bounds",
 }
 
-/// [builtin] kind: builtin_error | typeKey: "builtin.CastError" | ownership: TrivialCopy
+@builtin(builtin_error, type_key = "builtin.CastError")
 pub error CastError {
   OutOfRange = "numeric or char conversion out of target range",
 }
 
-/// [builtin] kind: error_root | ownership: UniqueMove & NeedsDrop | layout: 2P (16B @ 64-bit)
-/// [builtin] constraints: forbid_literal_construct (E0315), forbid_user_inherent_impl (E0513)
-pub struct AnyError {}
+@builtin(error_root, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
+pub struct AnyError {
+  code: u64,
+  payload: i64,
+}
 
 impl AnyError {
   pub fn error_code(self) -> i64
   pub fn message(self) -> String
   pub fn format(self) -> String
 }
+
+@builtin(error_base, auto_derive = "true")
+trait ErrorValue {
+  fn error_code(self) -> i64
+  fn variant_name(self) -> str
+  fn message(self) -> String
+  fn declared_message(self) -> String
+  fn format(self) -> String
+  fn to_any_error(own self) -> AnyError
+}
+
+@builtin(error_parent_base, auto_derive = "true")
+trait ChainedError {
+  fn into_parent(own self) -> AnyError
+}
+
+@builtin(type_ctor, syntax = "T ! E", ownership = "Structural", layout = "result(T, E)")
+enum Result<T, E> {
+  ok(T),
+  err(E),
+}
+
+@builtin(type_ctor, syntax = "dyn Trait", ownership = "View", layout = "fields")
+struct DynObject<Trait> {
+  data: ptr<u8>,
+  vtable: ptr<u8>,
+}
+
+impl<Trait> DynObject<Trait> {
+  pub fn dyn_type_id(self) -> u64
+}
+
+@builtin(type_query, query = "typeid")
+pub fn typeid<T>() -> u64
 ```

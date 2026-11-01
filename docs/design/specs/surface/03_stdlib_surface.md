@@ -49,9 +49,9 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 
 > **单一真值源（2026-10-31 `S1.4c-1` / `P-14`）**：`Vec<T>` 与切片 `[]T` 属第 0 层语言内建层（`builtin`，全局预置免 `import`）；其完整方法签名、错误通道（`get(i) -> T ! BoundsError`）、返回视图源（`retView`）与 `requires`/`ensures` 契约子句以 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md) 表 4 及自动生成的只读展示蓝图 `library/builtin/vec.jni`、`library/builtin/scalars.jni` 为唯一真值源，本节仅规定核心语义与所有权规则。
 
-- **创建与容量**：`Vec.new() -> Vec<T>`、`Vec.with_capacity(cap: i64) -> Vec<T>` 创建空容器（`len = 0`；`T` 由声明标注或调用上下文给出，如 `val v: Vec<i64> = Vec.new()`，表达式位置不写类型实参，next/00 §2.2）；`len(self) -> i64`、`cap(self) -> i64`、`is_empty(self) -> bool` 满足 `0 <= len() && len() <= cap()`；
+- **创建与容量**：`Vec.new() -> Vec<T>`、`Vec.with_capacity(cap: isize) -> Vec<T>` 创建空容器（`len = 0`；`T` 由声明标注或调用上下文给出，如 `val v: Vec<i64> = Vec.new()`，表达式位置不写类型实参，next/00 §2.2）；`len(self) -> isize`、`cap(self) -> isize`、`is_empty(self) -> bool` 满足 `0 <= len() && len() <= cap()`；
 - **可变操作与故障边界**：`push`、`pop`、`clear`、`reserve`、`truncate`、`insert`、`remove` 均为 `mut self` 可变借用（活跃视图存在时报 `E0202_VIEW_INVALIDATION`，迭代冻结见 core/02 §4.4）；`clear` 逐元素析构并置 `len = 0`；`reserve` 在 `additional < 0` 或溢出时触发故障；`truncate` 在 `len < 0`、`insert` 在 `index < 0 || index > len()`、`remove` 在 `index < 0 || index >= len()` 时触发 `INDEX_OUT_OF_BOUNDS` 故障；
-- **下标、受检读取与切片**：`v[i]`、`v.get(i) -> T ! BoundsError`、`v.get_opt(i) -> T?` 遵循 core/01 §2 下标三级模型；`v.as_slice() -> []T` 产出借用视图（`Origin = {v}`）；切片视图 `[]T` 的 `len(self) -> i64`、`is_empty(self) -> bool`、`slice(self, start: i64, len: i64) -> []T`、`get(self, i: i64) -> T ! BoundsError`、`get_opt(self, i: i64) -> T?` 均定义为方法（字段形 `.len` 不是语言写法）；
+- **下标、受检读取与切片**：`v[i]`、`v.get(i: isize) -> T ! BoundsError`、`v.get_opt(i: isize) -> T?` 遵循 core/01 §2 下标三级模型；`v.as_slice() -> []T` 产出借用视图（`Origin = {v}`）；切片视图 `[]T` 的 `len(self) -> isize`、`is_empty(self) -> bool`、`slice(self, start: isize, len: isize) -> []T`、`get(self, i: isize) -> T ! BoundsError`、`get_opt(self, i: isize) -> T?` 均定义为方法（字段形 `.len` 不是语言写法）；
 - **遍历与元素所有权三分流（2026-10-22 F2 注明）**：支持 `for x in v`（借用）与 `for own x in own v`（消费）双范式（core/02 §4.5）。元素为 `NeedsDrop` 类型时，容器销毁自动逐元素析构（core/02 §3.2 合成析构）。`v[i]` / `v.get(i)` 的返回按元素类型分流——`TrivialCopy` 按值、`SharedValue` retain、`UniqueMove` 借用绑定（core/01 §2 表）；拿走元素只走 `pop` / `remove` / `for own` drain。`pop` 腾空槽位的合法性依据 = 外置活性边界（core/02 §3.3 第三类，白盒分层，非语法豁免）。
 
 ## 3. `SlotBuf<T>`：用户层槽位能力通道（2026-10-22 F1 落地；签名真值源：`next/10`）
@@ -60,9 +60,9 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 
 内建白盒槽位缓冲——堆上定容量 + 逐槽占用位图，向用户层暴露与 `Vec` 内部对等的槽位腾空/填入能力（自建内联栈/freelist/对象池）；表面层依然无「从活位置移出」的语法通道（core/02 §3.3 L0 公理不动）：
 
-- **填入与满槽交回**：`SlotBuf.new(cap: i64) -> SlotBuf<T>` 创建全空槽位；`put(mut self, own x: T) -> SlotPut<T>` 在有空槽时占用一槽并返回 `SlotPut.Placed(idx)`，满槽时以 `SlotPut.Full(x)` 原样交回元素，不经错误通道（2026-10-26 全量推演 C-56：错误载荷限 8B 平凡值，装不下 `T`）；
-- **取走与查询**：`take(mut self, idx: i64) -> T?` 腾空槽位（占用位清除，空槽或越界返回 `null`）；`is_occupied(self, idx: i64) -> bool`、`len(self) -> i64`、`cap(self) -> i64` 查询活槽状态；支持 `for x in buf` / `for own x in own buf` 遍历；
-- **`SlotPut<T>`**：内建枚举 `enum SlotPut<T> { Placed(i64), Full(T) }`，取回元素写 `if r is SlotPut.Full(own x) { … }`；
+- **填入与满槽交回**：`SlotBuf.new(cap: isize) -> SlotBuf<T>` 创建全空槽位；`put(mut self, own x: T) -> SlotPut<T>` 在有空槽时占用一槽并返回 `SlotPut.Placed(idx)`，满槽时以 `SlotPut.Full(x)` 原样交回元素，不经错误通道（2026-10-26 全量推演 C-56：错误载荷限 8B 平凡值，装不下 `T`）；
+- **取走与查询**：`take(mut self, idx: isize) -> T?` 腾空槽位（占用位清除，空槽或越界返回 `null`）；`is_occupied(self, idx: isize) -> bool`、`len(self) -> isize`、`cap(self) -> isize` 查询活槽状态；支持 `for x in buf` / `for own x in own buf` 遍历；
+- **`SlotPut<T>`**：内建枚举 `enum SlotPut<T> { Placed(isize), Full(T) }`，取回元素写 `if r is SlotPut.Full(own x) { … }`；
 - **边界**：仅堆上（内联 `[N]` 槽位是结构性活位置，给不了）；较 `[N]heap T` 多一张占用位图；
 - 元素为 `NeedsDrop` 时，销毁自动逐活槽析构；`GcTrace` 复合体属性随 vNext GC 规则登记（next/03 §7 按类型义务，规则 5 举例）。
 
@@ -70,9 +70,9 @@ buf = Vec.with_capacity(64)     // drop 之后可重新初始化 var 绑定
 
 > **单一真值源（2026-10-31 `S1.4c-1` / `P-14`）**：`String`、`str`、`literal` 与 `StrError` 属第 0 层语言内建层（`builtin`）；其完整方法签名、错误通道（`! StrError`）、返回视图源（`retView`）与契约子句以 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md) 表 4 及 `library/builtin/string.jni` 为唯一真值源。
 
-- **构造与子串**：`String.from_str(s: str) -> String` 拷贝入 RC 堆块（空串返回静态池空串）；`s.as_str() -> str` 与 `s.slice(start: i64, len: i64) -> str ! StrError` 产出借用视图（`Origin = {s}`，core/03）；`s.sub_string(start: i64, len: i64) -> String ! StrError` 返回独立拥有型子串（拷贝语义，`0b11` 共享子串随 2026-10-30 M-S1 删除，core/01 §3.2）；
+- **构造与子串**：`String.from_str(s: str) -> String` 拷贝入 RC 堆块（空串返回静态池空串）；`s.as_str() -> str` 与 `s.slice(start: isize, len: isize) -> str ! StrError` 产出借用视图（`Origin = {s}`，core/03）；`s.sub_string(start: isize, len: isize) -> String ! StrError` 返回独立拥有型子串（拷贝语义，`0b11` 共享子串随 2026-10-30 M-S1 删除，core/01 §3.2）；
 - **追加与清空**：`push_str(mut self, s: str) -> void` 与 `clear(mut self) -> void`（2026-10-28 M2 Q2 裁定补登，A3-N7 锚点）。`String` 底层块不可变（core/01 §3.2）：`push_str` 让 `self` 改指内容为“原内容 + `s`”的新 `String`，`clear` 让 `self` 改指静态空串 `""`，原缓冲区按 `drop` 语义释放一份持有，其他共享者看到的内容不变（2026-10-28 M2b-1 R0 G2）；
-- **查询、拼接与字面量池**：`len(self) -> i64`、`is_empty(self) -> bool`、`hash(self) -> u64`、`eq`、`to_string(self) -> String` 均定义为方法；`a + b -> String` 拼接（堆分配为推导诊断事实，core/04 §5.1）；标量（整数、浮点、`bool`、`char`）与序列提供 `.to_string() -> String`；`s.get_literal() -> literal?`、`s.create_literal() -> literal ! StrError`、`literal.enable_dynamic_pool() -> void` 见 core/01 §3.1（动态池未开启报 `StrError.DynamicLiteralPoolDisabled`）。
+- **查询、拼接与字面量池**：`len(self) -> isize`、`is_empty(self) -> bool`、`hash(self) -> u64`、`eq`、`to_string(self) -> String` 均定义为方法；`a + b -> String` 拼接（堆分配为推导诊断事实，core/04 §5.1）；标量（整数、浮点、`bool`、`char`）与序列提供 `.to_string() -> String`；`s.get_literal() -> literal?`、`s.create_literal() -> literal ! StrError`、`literal.enable_dynamic_pool() -> void` 见 core/01 §3.1（动态池未开启报 `StrError.DynamicLiteralPoolDisabled`）。
 
 ## 5. `T?` 与 `T ! E` 的内建类型构造语义
 
