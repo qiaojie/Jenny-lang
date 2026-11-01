@@ -31,12 +31,12 @@
 
 每个 Jenny 逻辑模块由同目录 `<mod>.jni`（文学化蓝图，顶层为原生 Markdown，形式化代码分 ```` ```jenny_decl ```` 声明区与 ```` ```jenny_test ```` 测试区）与 `<mod>.jn`（实现）双平面构成；双平面公理、盲测剥离与 ABI 哈希不变量见 [`../mvp/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md)，本卷不重复。源码编码 UTF-8。
 
-### 1.2 保留关键字全集（共 49 个，S1-PATCH-7 落地；2026-10-24 `c` / `weak`、2026-10-25 `some` / `ok` / `err` 降为上下文关键字）
+### 1.2 保留关键字全集（共 50 个，S1-PATCH-7 落地；2026-10-24 `c` / `weak`、2026-10-25 `some` / `ok` / `err` 降为上下文关键字；2026-11-01 `P-17` 正式收入 `const`）
 
 | 类别 | 关键字 |
 | :--- | :--- |
 | 模块与可见性（5） | `module` `import` `pub` `pkg` `as` |
-| 类型与契约声明（8） | `struct` `enum` `error` `trait` `impl` `type` `delegate` `dyn` |
+| 类型与契约声明（9） | `struct` `enum` `error` `trait` `impl` `type` `const` `delegate` `dyn` |
 | 函数与霍尔契约（8） | `fn` `iter` `mask` `requires` `ensures` `invariant` `old` `result` |
 | 三态参数与绑定（7） | `val` `var` `mut` `own` `self` `Self` `in` |
 | 控制流、错误与边界（16） | `if` `else` `match` `is` `guard` `for` `while` `return` `raise` `catch` `yield` `break` `continue` `test` `uncheck` `try` |
@@ -153,9 +153,9 @@
 
 ## 2. 声明与函数（L1）
 
-### 2.1 `val` / `var` 与声明处类型可见（2026-10-25 表面统一 S5；编译器待补）
+### 2.1 `val` / `var` 与声明处类型可见（2026-10-25 表面统一 S5；2026-11-01 `P-17` 补齐 `const` 编译期常量分工）
 
-- `val`：不可变绑定（默认推荐）；`var`：可变绑定。废除 `const` / `let`；**函数签名、方法签名、结构体字段禁止省略类型**（100% 上下文局部性）；
+- `val`：局部不可变运行期绑定（默认推荐）；`var`：局部可变运行期绑定；`const`：编译期常量声明与受控常量泛型形参（见 §2.4）。废除 `let`；**函数签名、方法签名、结构体字段、`const` 与 `static` 声明禁止省略类型**（100% 上下文局部性）；
 - **规则一：结果类型本行可见**（用户 2026-10-24 裁定方案 B，[类型可见提案](../../../plan/archive/declared_type_visibility_proposal.md) §1）。`val` / `var` 绑定的类型必须在声明这一行看得见：写类型标注，或初始化式是**名义构造**——其结果类型完整写在初始化式里。名义构造（免标注）只有六种：
   1. struct / 变体记录字面量：`Point { x: 1, y: 2 }`、`NetEvent.Message { sender: s, payload: own b }`；
   2. 变体构造：位置变体 `NetEvent.Ping(1)`、单元变体 `NetEvent.Connected`——判据是该路径经名字解析（[surface/02 §7](../surface/02_modules_and_blueprint.md)）为枚举 / 错误变体，`Limits.MAX` 这类关联常量、`Type.func()` 静态函数都不算；
@@ -194,10 +194,12 @@
 
 文法见附录 A §A.2。语义分属：`error` 三层签名与 `AnyError` 见 [core/04](../core/04_errors_and_effects.md)（vNext Tier-2/3 deferred）；`trait`/泛型/`delegate` 见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)。`pub error` 载荷绑定双态（借用 / `own` 消费）见 §5.3。
 
-### 2.4 `static` 声明与属性（2026-10-25 文法缺口提案 G3 / G4）
+### 2.4 `const`、`type`、`static` 声明与属性（2026-10-25 G3 / G4；2026-11-01 `P-17` 落地）
 
-- **`static`**：`[属性] [可见性] static 名: 类型 = 初始化式`。`static` 是上下文关键字（只在顶层声明开头生效），类型标注与初始化式都必写，绑定不可重赋值。全局 `static` 只允许常量或 `shared(mode) T`、`@tls static` 为域局部（[next/02 §5.2](./02_concurrency_and_fiber.md)）；**MVP 只放行常量形态**（`static MAX: i64 = 1024`），`shared` 与 `@tls` 形态随 vNext。可变全局状态经 `shared` 的锁或内部可变容器表达，不设 `static var`。
-- **属性**：`@名字` 或 `@名字(参数, …)`，可附着于函数、结构体与 `static` 声明之前。文法只定外形；**有哪些属性、能附着在哪里、参数是什么，以 [next/09 属性登记表](./09_attributes_registry.md) 为单一真值源**，各属性的语义写在其所属专卷。未登记的属性名、放错位置或参数不符报 `E0112_UNKNOWN_ATTRIBUTE`。`@spin` 是保留名，走自己的产生式（§3.6、附录 A.7）。
+- **`const`（编译期常量）**：`[属性] [可见性] const 名: 类型 = 编译期常量表达式`。允许出现在模块顶层、`struct` 体内与 `impl` 块内；类型标注 `: T` 与机器可读初值 `= Expr` 在所有位置（含 `library/builtin/*.jni`）一律必写，初值须满足 CTFE 子集（循环依赖报 `E0342_CYCLIC_TYPE_OR_CONST`，非常量表达式或整数常量除零/溢出报 `E0344_NON_CONST_EXPR`）。
+- **`type`（顶层类型别名与类型集别名）**：`[属性] [可见性] type 名[<泛型形参>] = TypeExpr { "|" TypeExpr }`。递归展开后不含 `|` 的为普通透明类型别名（`ValueTypeAlias`，含 `isize`/`usize` 平台字长透明别名），可用于任何类型位置；递归展开后含 `|` 的为类型集别名（`TypeSetAlias`，如 `SignedInt`、`Numeric`），仅允许出现在泛型约束 `<T: ...>` 或另一 `type` 右侧（误用于值类型位置报 `E0343_TYPE_SET_IN_VALUE_POSITION`，循环依赖报 `E0342_CYCLIC_TYPE_OR_CONST`）。
+- **`static`（运行期静态存储槽 / 局部存储键描述符）**：`[属性] [可见性] static 名: 类型 = 初始化式`。`static` 是上下文关键字（只在顶层声明开头生效），类型标注与初始化式都必写，绑定不可重赋值。不带 `@tls` 的全局 `static` 只允许 `shared(mode) T`、`FiberLocal<T>` 或 `ThreadLocal<T>`（其中 `ThreadLocal<T>` 须满足 `¬DomainBound(T)`，违者报 `E0713`）；`@tls static` 为 `JnGcHeapDomain` 域局部存储槽（[next/02 §5.2 & §7.2](./02_concurrency_and_fiber.md)）。编译期常量一律使用 `const`，不再由 `static` 兼任。
+- **属性**：`@名字` 或 `@名字(参数, …)`（支持键值属性参数 `key = val`），可附着于函数、结构体、枚举、错误类型、特征、类型别名、`const` 与 `static` 声明之前。文法只定外形；**有哪些属性、能附着在哪里、参数是什么，以 [next/09 属性登记表](./09_attributes_registry.md) 为单一真值源**，各属性的语义写在其所属专卷。未登记的属性名、放错位置或参数不符报 `E0112_UNKNOWN_ATTRIBUTE`。`@spin` 是保留名，走自己的产生式（§3.6、附录 A.7）。
 
 ---
 
@@ -501,31 +503,33 @@ ImportDecl      = [ "pub" ] , "import" , ModulePath , [ "." , "{" , IdentList , 
                 | "import" , "c" , StringLit , "as" , Ident ;
 IdentList       = Ident , { "," , Ident } ;
 TopLevelDecl    = ErrorDecl | EnumDecl | StructDecl | TraitDecl | ImplDecl
-                | FnDecl | StaticDecl | SpinDecl ;
+                | FnDecl | ConstDecl | TypeAliasDecl | StaticDecl | SpinDecl ;
+ConstDecl       = [ AttributeList ] , [ Visibility ] , "const" , Ident , ":" , TypeExpr , "=" , Expr ;   (* 编译期常量声明；类型与机器可读初值必写，§2.4 *)
+TypeAliasDecl   = [ AttributeList ] , [ Visibility ] , "type" , Ident , [ TypeParams ] , "=" , TypeExpr , { "|" , TypeExpr } ;   (* 顶层类型别名与类型集别名，§2.4 *)
 StaticDecl      = [ AttributeList ] , [ Visibility ] , "static" , Ident , ":" , TypeExpr , "=" , Expr ;   (* static 为上下文关键字；类型与初始化式必写，§2.4 *)
 AttributeList   = Attribute , { Attribute } ;
 Attribute       = "@" , Ident , [ "(" , [ AttrArg , { "," , AttrArg } ] , ")" ] ;   (* 属性名、附着位置与参数由 next/09 属性登记表登记；spin 为保留名，走 SpinDecl / SpinExpr *)
-AttrArg         = Literal | Ident ;
+AttrArg         = [ Ident , "=" ] , ( Literal | Ident ) ;
 
 (* ==================== A.2 类型与契约声明 ==================== *)
 Visibility      = "pub" | "pkg" ;
-ErrorDecl       = [ Visibility ] , "error" , Ident , "{" , ErrorVariant , { ( "," | "\n" ) , ErrorVariant } , [ "," ] , "}" ;
+ErrorDecl       = [ AttributeList ] , [ Visibility ] , "error" , Ident , "{" , ErrorVariant , { ( "," | "\n" ) , ErrorVariant } , [ "," ] , "}" ;
 ErrorVariant    = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] , [ "=" , StringLit ] ;   (* 变体文案，message() 的默认来源（2026-10-25 E3） *)
-EnumDecl        = [ Visibility ] , "enum" , Ident , [ TypeParams ] , "{" , EnumVariant , { ( "," | "\n" ) , EnumVariant } , [ "," ] , "}" ;
+EnumDecl        = [ AttributeList ] , [ Visibility ] , "enum" , Ident , [ TypeParams ] , "{" , EnumVariant , { ( "," | "\n" ) , EnumVariant } , [ "," ] , "}" ;
 EnumVariant     = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
 StructDecl      = [ AttributeList ] , [ Visibility ] , "struct" , Ident , [ TypeParams ] , "{" ,
-                  { ( FieldDecl | InvariantClause | InvariantBlock | DelegateClause ) , [ "," ] } , "}" ;   (* 成员以换行或逗号分隔，允许尾逗号（2026-10-25 1C G9） *)
+                  { ( ConstDecl | FieldDecl | InvariantClause | InvariantBlock | DelegateClause ) , [ "," ] } , "}" ;   (* 成员以换行或逗号分隔，允许尾逗号（2026-10-25 1C G9） *)
 FieldDecl       = [ Visibility ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
 FieldList       = FieldDecl , { ( "," | "\n" ) , FieldDecl } , [ "," ] ;
 InvariantClause = "invariant" , Expr ;
 InvariantBlock  = "invariant" , "{" , { Expr } , "}" ;   (* 块形式 = 各表达式之合取；C1.4 前置裁定：seed_10 实扫 10/20 文件使用块形式，为自然创作形态 *)
 DelegateClause  = "delegate" , TypePath , "to" , "self" , "." , Ident ;   (* deferred：随 next/01 卷回归，见附录 B.3 *)
-TraitDecl       = [ Visibility ] , "trait" , Ident , [ TypeParams ] , "{" ,
+TraitDecl       = [ AttributeList ] , [ Visibility ] , "trait" , Ident , [ TypeParams ] , "{" ,
                   { AssocTypeDecl | TraitMethodDecl } , "}" ;
 AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
 TraitMethodDecl = FnHeader , [ Block ] ;
 ImplDecl        = "impl" , [ TypeParams ] , TypePath , [ "for" , TypeExpr ] , "{" ,
-                  { DelegateClause | FnDecl | AssocTypeBinding } , "}" ;
+                  { DelegateClause | FnDecl | AssocTypeBinding | ConstDecl } , "}" ;
 AssocTypeBinding = "type" , Ident , "=" , TypeExpr ;   (* S1-10 裁定 2026-10-30：impl 内关联类型绑定 *)
 
 (* ==================== A.3 函数、参数与契约 ==================== *)
@@ -546,13 +550,17 @@ ContractClause  = "requires" , Expr , [ "else" , Expr ]
                 | "ensures" , Expr ;
 
 (* ==================== A.4 类型表达式 ==================== *)
-TypeParams      = "<" , TypeParam , { "," , TypeParam } , ">" ;
-TypeParam       = Ident , [ ":" , TraitBounds ] ;
+TypeParams      = "<" , GenericParam , { "," , GenericParam } , ">" ;
+GenericParam    = ConstGenericParam | TypeParam ;
+ConstGenericParam = "const" , Ident , ":" , TypePath ;   (* 仅限共 12 个允许的离散值类型/别名：i8..u64、isize/usize、bool、char，P-17 §2.5 *)
+TypeParam       = Ident , [ ":" , TypeParamConstraint ] ;
+TypeParamConstraint = TypeUnionBound | TraitBounds ;
 TraitBounds     = TypePath , { "+" , TypePath } ;
+TypeUnionBound  = TypeExpr , "|" , TypeExpr , { "|" , TypeExpr } ;
 TypeExpr        = BaseType , [ "?" ] ;
 BaseType        = ScalarType
                 | RefCtor , [ "?" ] , TypeExpr                        (* 存储/引用构造器（命名统一提案）：内层 TypeExpr 贪婪吸收 ?——heap T? = heap Option<T>，heap? T = Option<heap T>；heap dyn / heap fn 与 heap 以外的构造器 deferred *)
-                | "[" , IntLit , "]" , TypeExpr                       (* 定长栈数组 [N]T *)
+                | "[" , Expr , "]" , TypeExpr                         (* 定长栈数组 [N]T：长度位支持编译期常量表达式 Expr，如 [4]i32、[N]T、[2 + 2]i32 *)
                 | "[" , "]" , TypeExpr                                (* 切片视图 []T *)
                 | [ "mut" ] , "dyn" , TypePath                        (* 栈借用 dyn / mut dyn：deferred *)
                 | "(" , [ TypeExpr , { "," , TypeExpr } ] , ")"       (* 元组 / 分组 *)
@@ -572,7 +580,8 @@ TypePath        = PathHead , { "." , PathSeg } ;                      (* 逐段�
 PathHead        = "Self" | PathSeg ;
 PathSeg         = Ident , [ "<" , TypeArgList , ">" ] ;               (* 实参只许附着于泛型类型 / 关联类型段，模块段报 E0318 *)
 TypeArgList     = TypeArg , { "," , TypeArg } ;
-TypeArg         = TypeExpr , [ "!" , ErrorSpec ] | Brand ;           (* 类型实参可为错误联合 Fiber<void ! AnyError>（1C G6）；Brand 实参 deferred：仅 BumpArena<'a> 品牌染色位，语义层判定 *)
+TypeArg         = TypeExpr , [ "!" , ErrorSpec ] | Brand | ConstArgExpr ; (* 类型实参可为错误联合 Fiber<void ! AnyError>（1C G6）、Brand 实参（deferred：仅 BumpArena<'a> 品牌染色位）或常量泛型实参 ConstArgExpr（P-17 §2.5） *)
+ConstArgExpr    = Literal | "(" , Expr , ")" ;                        (* 单一标识符 N、点分常量 Limits.MAX 与类型查询 sizeof<U>() 在语法上由 TypeExpr 分支承载，在 <...> 内写算术表达式须加括号如 SmallBuf<i32, (2 + 2)> *)
 FnTypeParam     = [ ParamMode ] , TypeExpr ;
 TypeList        = TypeExpr , { "," , TypeExpr } ;
 ScalarType      = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"

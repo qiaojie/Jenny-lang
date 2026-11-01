@@ -169,19 +169,52 @@ function parseVariantBlock(p: Parser, allowMessage = false): VariantDecl[] {
   return variants;
 }
 
-function parseErrorDecl(p: Parser, vis: Visibility | null): TopDecl {
+function parseErrorDecl(p: Parser, vis: Visibility | null, attrs: readonly Attribute[] = []): TopDecl {
   const kw = p.expect("error");
   const name = p.expectTypeDeclName("错误类型名");
   const variants = parseVariantBlock(p, true);
-  return { kind: "ErrorDecl", vis, name: name.value, variants, span: mergeSpans(kw.span, p.spanOfLast()) };
+  return { kind: "ErrorDecl", attrs, vis, name: name.value, variants, span: mergeSpans(attrs[0]?.span ?? kw.span, p.spanOfLast()) };
 }
 
-function parseEnumDecl(p: Parser, vis: Visibility | null): TopDecl {
+function parseEnumDecl(p: Parser, vis: Visibility | null, attrs: readonly Attribute[] = []): TopDecl {
   const kw = p.expect("enum");
   const name = p.expectTypeDeclName("枚举名");
   const typeParams = p.at("<") ? p.parseTypeParams() : [];
   const variants = parseVariantBlock(p);
-  return { kind: "EnumDecl", vis, name: name.value, typeParams, variants, span: mergeSpans(kw.span, p.spanOfLast()) };
+  return { kind: "EnumDecl", attrs, vis, name: name.value, typeParams, variants, span: mergeSpans(attrs[0]?.span ?? kw.span, p.spanOfLast()) };
+}
+
+/** ConstDecl = [AttributeList] [Visibility] "const" Ident ":" TypeExpr "=" Expr（P-17 §4.1） */
+function parseConstDecl(p: Parser, vis: Visibility | null, attrs: readonly Attribute[] = []): TopDecl & { kind: "ConstDecl" } {
+  const kw = p.expect("const");
+  const name = p.expectIdent("const 常量名");
+  p.expect(":", "const 类型标注 `:`（常量声明禁止省略类型，next/00 §2.4）");
+  const type = p.parseTypeExpr();
+  p.expect("=", "const 初值 `=`（编译期常量必须写出 `= Expr`，next/00 §2.4）");
+  const value = p.parseExpr(0);
+  return { kind: "ConstDecl", attrs, vis, name: name.value, type, value, span: mergeSpans(attrs[0]?.span ?? kw.span, value.span) };
+}
+
+/** TypeAliasDecl = [AttributeList] [Visibility] "type" Ident [TypeParams] "=" TypeExpr {"|" TypeExpr}（P-17 §2.4） */
+function parseTypeAliasDecl(p: Parser, vis: Visibility | null, attrs: readonly Attribute[] = []): TopDecl & { kind: "TypeAliasDecl" } {
+  const kw = p.expect("type");
+  const name = p.expectTypeDeclName("类型别名名");
+  const typeParams = p.at("<") ? p.parseTypeParams() : [];
+  p.expect("=", "类型别名 `=`");
+  const targets: TypeExpr[] = [p.parseTypeExpr()];
+  while (p.at("|")) {
+    p.next();
+    targets.push(p.parseTypeExpr());
+  }
+  return {
+    kind: "TypeAliasDecl",
+    attrs,
+    vis,
+    name: name.value,
+    typeParams,
+    targets,
+    span: mergeSpans(attrs[0]?.span ?? kw.span, targets[targets.length - 1].span),
+  };
 }
 
 function parseStructDecl(p: Parser, vis: Visibility | null, attrs: readonly Attribute[] = []): TopDecl {
@@ -213,13 +246,19 @@ function parseStructDecl(p: Parser, vis: Visibility | null, attrs: readonly Attr
       }
     } else if (p.at("delegate")) {
       members.push(parseDelegateClause(p));
+    } else if (p.at("@") || p.at("const") || (p.atAny(["pub", "pkg"]) && p.peek(1).value === "const")) {
+      const mAttrs = p.parseAttributeList();
+      let mVis: Visibility | null = null;
+      if (p.atAny(["pub", "pkg"])) mVis = p.next().value as Visibility;
+      p.checkAttributes(mAttrs, "ConstDecl");
+      members.push(parseConstDecl(p, mVis, mAttrs));
     } else {
       members.push(parseFieldDecl(p));
     }
     if (p.at(",")) p.next(); // 成员以换行或逗号分隔，允许尾逗号（2026-10-25 1C G9）
   }
   p.expect("}");
-  return { kind: "StructDecl", attrs, vis, name: name.value, typeParams, members, span: mergeSpans(kw.span, p.spanOfLast()) };
+  return { kind: "StructDecl", attrs, vis, name: name.value, typeParams, members, span: mergeSpans(attrs[0]?.span ?? kw.span, p.spanOfLast()) };
 }
 
 /** trait / impl 共用的成员函数头（FnHeader [Block]，含 [Visibility] ["iter"]） */
@@ -251,7 +290,7 @@ function parseStaticDecl(p: Parser, vis: Visibility | null, attrs: readonly Attr
   return { kind: "StaticDecl", attrs, vis, name: name.value, type, value, span: mergeSpans(attrs[0]?.span ?? kw.span, value.span) };
 }
 
-function parseTraitDecl(p: Parser, vis: Visibility | null): TopDecl {
+function parseTraitDecl(p: Parser, vis: Visibility | null, attrs: readonly Attribute[] = []): TopDecl {
   const kw = p.expect("trait");
   const name = p.expectTypeDeclName("trait 名");
   const typeParams = p.at("<") ? p.parseTypeParams() : [];
@@ -281,7 +320,7 @@ function parseTraitDecl(p: Parser, vis: Visibility | null): TopDecl {
     }
   }
   p.expect("}");
-  return { kind: "TraitDecl", vis, name: name.value, typeParams, members, span: mergeSpans(kw.span, p.spanOfLast()) };
+  return { kind: "TraitDecl", attrs, vis, name: name.value, typeParams, members, span: mergeSpans(attrs[0]?.span ?? kw.span, p.spanOfLast()) };
 }
 
 const PRIMITIVE_IMPL_TARGETS: ReadonlySet<string> = new Set([
@@ -320,8 +359,30 @@ function parseImplDecl(p: Parser): TopDecl {
       p.expect("=");
       const bound = p.parseTypeExpr();
       members.push({ kind: "AssocTypeBinding", name: assoc.value, bound, span: mergeSpans(typeKw.span, p.spanOfLast()) });
+    } else if (p.at("const") || (p.atAny(["pub", "pkg"]) && p.peek(1).value === "const")) {
+      let mVis: Visibility | null = null;
+      if (p.atAny(["pub", "pkg"])) mVis = p.next().value as Visibility;
+      members.push(parseConstDecl(p, mVis, []));
     } else {
-      members.push(parseMemberFn(p) as ImplMember);
+      const mAttrs = p.parseAttributeList();
+      let mVis: Visibility | null = null;
+      if (p.atAny(["pub", "pkg"])) mVis = p.next().value as Visibility;
+      if (p.at("const")) {
+        p.checkAttributes(mAttrs, "ConstDecl");
+        members.push(parseConstDecl(p, mVis, mAttrs));
+      } else {
+        let isIter = false;
+        let isAsync = false;
+        if (p.at("iter")) {
+          p.next();
+          isIter = true;
+        } else if (p.at("async") && p.peek(1).value === "fn") {
+          p.next();
+          isAsync = true;
+        }
+        p.checkAttributes(mAttrs, "FnDecl");
+        members.push(p.parseFnDecl(mVis, isIter, isAsync, mAttrs) as ImplMember);
+      }
     }
   }
   p.expect("}");
@@ -335,7 +396,7 @@ export const feature: SyntaxFeature = {
     "ModuleFile", "ModuleDecl", "ModulePath", "ImportDecl", "IdentList", "TopLevelDecl",
     "Visibility", "ErrorDecl", "ErrorVariant", "EnumDecl", "EnumVariant", "StructDecl",
     "FieldDecl", "FieldList", "InvariantClause", "InvariantBlock", "DelegateClause", "TraitDecl",
-    "AssocTypeDecl", "AssocTypeBinding", "TraitMethodDecl", "ImplDecl", "StaticDecl", "AttributeList", "Attribute", "AttrArg",
+    "AssocTypeDecl", "AssocTypeBinding", "TraitMethodDecl", "ImplDecl", "ConstDecl", "TypeAliasDecl", "StaticDecl", "AttributeList", "Attribute", "AttrArg",
   ],
   declParser: {
     module: (p) => parseModuleDecl(p),
@@ -345,6 +406,8 @@ export const feature: SyntaxFeature = {
     error: (p, vis) => parseErrorDecl(p, vis),
     enum: (p, vis) => parseEnumDecl(p, vis),
     struct: (p, vis) => parseStructDecl(p, vis),
+    const: (p, vis) => parseConstDecl(p, vis),
+    type: (p, vis) => parseTypeAliasDecl(p, vis),
     static: (p, vis) => parseStaticDecl(p, vis),
     trait: (p, vis) => parseTraitDecl(p, vis),
     impl: (p) => parseImplDecl(p),

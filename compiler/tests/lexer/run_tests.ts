@@ -44,10 +44,10 @@ test("关键字查表识别（含 try/Self 保留字；ident 不误判）", () =
   );
 });
 
-test("语法表 49 个关键字全部被识别为 keyword", () => {
+test("语法表 50 个关键字全部被识别为 keyword", () => {
   const src = KEYWORDS.map((k) => k.word).join(" ");
   const ts = tokensOf(src);
-  assert.equal(ts.filter((t) => t.kind === "keyword").length, 49);
+  assert.equal(ts.filter((t) => t.kind === "keyword").length, 50);
 });
 
 // ---------------------------------------------------------------------------

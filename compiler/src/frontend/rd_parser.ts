@@ -612,7 +612,7 @@ export class Parser {
     if (tok.value === "dyn") return this.parseTypeDyn(null, tok.span);
     // 栈闭包接口类型 "fn" "(" [TypeList] ")" "->" ReturnSpec（heap fn / gc fn 经 RefCtor 包裹）
     if (tok.value === "fn") return this.parseTypeFn(tok.span);
-    // "[" IntLit "]" TypeExpr / "[" "]" TypeExpr
+    // "[" Expr "]" TypeExpr / "[" "]" TypeExpr
     if (tok.value === "[") {
       this.next();
       if (this.at("]")) {
@@ -620,18 +620,15 @@ export class Parser {
         const elem = this.parseTypeExpr();
         return { kind: "TypeSlice", elem, span: mergeSpans(tok.span, elem.span) };
       }
-      const len = this.peek();
-      if (len.kind === "ident" && (len.value === "sizeof" || len.value === "alignof" || len.value === "typeid")) {
-        const lenExpr = this.parseExpr(0);
-        this.expect("]");
-        const elem = this.parseTypeExpr();
-        return { kind: "TypeArray", len: "0", lenExpr, elem, span: mergeSpans(tok.span, elem.span) };
-      }
-      if (len.kind !== "int") this.error(`定长数组长度期望整数字面量，得到 ${describeToken(len)}`, len.span);
-      this.next();
+      const lenTok = this.peek();
+      const lenExpr = this.parseExpr(0);
       this.expect("]");
       const elem = this.parseTypeExpr();
-      return { kind: "TypeArray", len: len.value, elem, span: mergeSpans(tok.span, elem.span) };
+      if (lenExpr.kind === "LiteralExpr" && lenExpr.litKind === "int") {
+        return { kind: "TypeArray", len: lenExpr.value, elem, span: mergeSpans(tok.span, elem.span) };
+      }
+      const rawLen = lenExpr.kind === "IdentExpr" ? lenExpr.name : lenTok.value;
+      return { kind: "TypeArray", len: rawLen, lenExpr, elem, span: mergeSpans(tok.span, elem.span) };
     }
     // "(" [TypeExpr {"," TypeExpr}] ")"
     if (tok.value === "(") {
@@ -680,7 +677,7 @@ export class Parser {
     return { kind: "TypeName", path, segArgs, span: mergeSpans(first.span, this.peek(-1).span) };
   }
 
-  /** "<" TypeArg {"," TypeArg} ">"；TypeArg = TypeExpr | Brand（品牌仅 BumpArena<'a> 染色位，语义层判定） */
+  /** "<" TypeArg {"," TypeArg} ">"；TypeArg = TypeExpr ["!" ErrorSpec] | Brand | ConstArgExpr */
   private parseTypeArgs(): TypeExpr[] {
     const args: TypeExpr[] = [];
     this.expect("<");
@@ -689,6 +686,14 @@ export class Parser {
       if (this.atKind("brand")) {
         const b = this.next();
         args.push({ kind: "TypeBrand", name: b.value.slice(1), span: b.span });
+      } else if (this.isConstArgLiteralStart()) {
+        const expr = this.parseConstLiteralArg();
+        args.push({ kind: "TypeConstArg", expr, span: expr.span });
+      } else if (this.at("(") && !this.looksLikeTupleTypeArg()) {
+        const open = this.next();
+        const expr = this.parseExpr(0);
+        const close = this.expect(")");
+        args.push({ kind: "TypeConstArg", expr, span: mergeSpans(open.span, close.span) });
       } else {
         const ok = this.parseTypeExpr();
         if (this.at("!")) {
@@ -706,6 +711,39 @@ export class Parser {
     this.splitShr();
     this.expect(">", "泛型实参列表闭合 `>`");
     return args;
+  }
+
+  private isConstArgLiteralStart(): boolean {
+    const t = this.peek();
+    if (t.kind === "int" || t.kind === "float" || t.kind === "string" || t.kind === "char") return true;
+    if (t.value === "true" || t.value === "false") return true;
+    if (t.value === "-" && (this.peek(1).kind === "int" || this.peek(1).kind === "float")) return true;
+    return false;
+  }
+
+  /** 解析 `<...>` 内的单字面量常量实参（不吃 `>` 比较中缀，复合算术须加括号 `(2 + 2)`） */
+  private parseConstLiteralArg(): Expr {
+    if (this.at("-")) {
+      const minus = this.next();
+      const lit = this.parseConstLiteralArg();
+      return { kind: "UnaryExpr", op: "-", operand: lit, span: mergeSpans(minus.span, lit.span) };
+    }
+    const t = this.next();
+    const litKind = t.value === "true" || t.value === "false" ? "bool" : (t.kind as "int" | "float" | "string" | "char");
+    return { kind: "LiteralExpr", litKind, value: t.value, span: t.span };
+  }
+
+  /** 试探 `(` 后是否为合法元组类型实参 `(T1, ...)`，否则按括号常量表达式 `(Expr)` 解析 */
+  private looksLikeTupleTypeArg(): boolean {
+    const m = this.mark();
+    try {
+      this.parseBaseType();
+      return this.at(",") || this.at(">") || this.at(">>") || this.at("?") || this.at("!");
+    } catch {
+      return false;
+    } finally {
+      this.reset(m);
+    }
   }
 
   private parseTypeFn(start: SourceSpan): TypeExpr {
@@ -807,27 +845,57 @@ export class Parser {
     return { kind: "TypeDyn", mode, target, span: mergeSpans(start, target.span) };
   }
 
-  /** TypeParams = "<" TypeParam {"," TypeParam} ">"；TypeParam = Ident [":" Bounds] */
+  /** TypeParams = "<" GenericParam {"," GenericParam} ">"；GenericParam = ConstGenericParam | TypeParam */
   parseTypeParams(): TypeParam[] {
     const params: TypeParam[] = [];
     this.expect("<");
     this.skipSemis();
     for (;;) {
-      const nameTok = this.expectTypeDeclName("类型形参名");
-      let bounds: TypeName[] | null = null;
-      if (this.at(":")) {
-        this.next();
-        bounds = [this.parseTypeName()];
-        while (this.at("+")) {
+      if (this.at("const")) {
+        const constTok = this.next();
+        const nameTok = this.expectTypeDeclName("常量泛型形参名");
+        this.expect(":", "常量泛型形参类型标注 `:`");
+        const constType = this.parseTypeName();
+        params.push({
+          kind: "TypeParam",
+          name: nameTok.value,
+          bounds: null,
+          unionBounds: null,
+          isConst: true,
+          constType,
+          span: mergeSpans(constTok.span, constType.span),
+        });
+      } else {
+        const nameTok = this.expectTypeDeclName("类型形参名");
+        let bounds: TypeName[] | null = null;
+        let unionBounds: TypeExpr[] | null = null;
+        if (this.at(":")) {
           this.next();
-          bounds.push(this.parseTypeName());
+          // 试探是否为 TypeUnionBound = TypeExpr "|" TypeExpr {"|" TypeExpr} 或 TraitBounds = TypePath {"+" TypePath}
+          const first = this.parseTypeExpr();
+          if (this.at("|")) {
+            unionBounds = [first];
+            while (this.at("|")) {
+              this.next();
+              unionBounds.push(this.parseTypeExpr());
+            }
+          } else if (first.kind === "TypeName") {
+            bounds = [first];
+            while (this.at("+")) {
+              this.next();
+              bounds.push(this.parseTypeName());
+            }
+          } else {
+            unionBounds = [first];
+          }
         }
+        params.push({ kind: "TypeParam", name: nameTok.value, bounds, unionBounds, span: nameTok.span });
       }
-      params.push({ kind: "TypeParam", name: nameTok.value, bounds, span: nameTok.span });
       if (!this.at(",")) break;
       this.next();
       this.skipSemis();
     }
+    this.splitShr();
     this.expect(">", "类型形参列表闭合 `>`");
     return params;
   }
@@ -1015,7 +1083,7 @@ export class Parser {
     while (this.at("@") && this.peek(1).value !== "spin") {
       const at = this.next();
       const name = this.expectIdent("属性名");
-      const args: { kind: "string" | "ident" | "literal"; text: string }[] = [];
+      const args: { key?: string; kind: "string" | "ident" | "literal"; text: string }[] = [];
       let hasParens = false;
       let end = name.span;
       if (this.at("(")) {
@@ -1023,11 +1091,16 @@ export class Parser {
         this.next();
         if (!this.at(")")) {
           for (;;) {
+            let key: string | undefined;
+            if (this.peek().kind === "ident" && this.peek(1).value === "=") {
+              key = this.next().value;
+              this.next(); // =
+            }
             const t = this.next();
-            if (t.kind === "string") args.push({ kind: "string", text: t.value });
-            else if (t.kind === "ident") args.push({ kind: "ident", text: t.value });
+            if (t.kind === "string") args.push(key !== undefined ? { key, kind: "string", text: t.value } : { kind: "string", text: t.value });
+            else if (t.kind === "ident") args.push(key !== undefined ? { key, kind: "ident", text: t.value } : { kind: "ident", text: t.value });
             else if (t.kind === "int" || t.kind === "float" || t.kind === "char" || t.value === "true" || t.value === "false") {
-              args.push({ kind: "literal", text: t.value });
+              args.push(key !== undefined ? { key, kind: "literal", text: t.value } : { kind: "literal", text: t.value });
             } else this.error(`属性参数只能是字面量或标识符，得到 ${describeToken(t)}`, t.span);
             if (!this.at(",")) break;
             this.next();
@@ -1042,11 +1115,19 @@ export class Parser {
   }
 
   /** 按 next/09 登记表校验名字、附着位置与参数形态（E0112）；vnext 状态由特性门禁报 E0109 */
-  checkAttributes(attrs: readonly Attribute[], position: "FnDecl" | "StructDecl" | "StaticDecl" | null): void {
+  checkAttributes(
+    attrs: readonly Attribute[],
+    position: "FnDecl" | "StructDecl" | "EnumDecl" | "ErrorDecl" | "TraitDecl" | "TypeAliasDecl" | "ConstDecl" | "StaticDecl" | null,
+  ): void {
+    const isBuiltinFile = this.file.replaceAll("\\", "/").includes("library/builtin/");
     for (const a of attrs) {
       const spec = ATTRIBUTES.find((x) => x.name === a.name);
       if (spec === undefined) {
         this.note(E0112, `属性 \`@${a.name}\` 未在 next/09 登记。`, FIX_E0112, a.span);
+        continue;
+      }
+      if (a.name === "builtin" && !isBuiltinFile) {
+        this.note(E0112, `属性 \`@builtin\` 仅限语言内建声明（ownerPkg === "<builtin>"）使用，用户代码禁止使用。`, FIX_E0112, a.span);
         continue;
       }
       if (spec.status === "退役" || spec.status === "预留" || spec.status === "保留名") {
@@ -1058,9 +1139,10 @@ export class Parser {
         this.note(E0112, `属性 \`@${a.name}\` 不能附着在此处（登记位置：${spec.positions.join(" / ")}）。`, FIX_E0112, a.span);
       }
       const shapeOk =
-        spec.arg === "none" ? !a.hasParens || a.args.length === 0
-        : spec.arg === "string" ? a.args.length === 1 && a.args[0].kind === "string"
-        : spec.arg === "ident" ? a.args.length === 1 && a.args[0].kind === "ident"
+        spec.arg === "none" ? (!a.hasParens || a.args.length === 0) && a.args.every((x) => x.key === undefined)
+        : spec.arg === "string" ? a.args.length === 1 && a.args[0].kind === "string" && a.args[0].key === undefined
+        : spec.arg === "ident" ? a.args.length === 1 && a.args[0].kind === "ident" && a.args[0].key === undefined
+        : spec.arg === "kv" ? a.args.length >= 1 && a.args[0].kind === "ident" && a.args[0].key === undefined && a.args.slice(1).every((x) => x.key !== undefined)
         : true;
       if (!shapeOk) this.note(E0112, `属性 \`@${a.name}\` 参数形态不符（登记为 ${spec.arg}）。`, FIX_E0112, a.span);
     }

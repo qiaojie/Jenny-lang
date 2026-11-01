@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 47a52236c0aa）
+// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 1b17a83c63e6）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -13,7 +13,7 @@ export interface KeywordSpec {
   readonly category: string;
 }
 
-/** §1.2 保留关键字全集（49 个，逐一对齐规范表格行序） */
+/** §1.2 保留关键字全集（50 个，逐一对齐规范表格行序） */
 export const KEYWORDS: readonly KeywordSpec[] = [
   { word: "module", category: "模块与可见性" },
   { word: "import", category: "模块与可见性" },
@@ -26,6 +26,7 @@ export const KEYWORDS: readonly KeywordSpec[] = [
   { word: "trait", category: "类型与契约声明" },
   { word: "impl", category: "类型与契约声明" },
   { word: "type", category: "类型与契约声明" },
+  { word: "const", category: "类型与契约声明" },
   { word: "delegate", category: "类型与契约声明" },
   { word: "dyn", category: "类型与契约声明" },
   { word: "fn", category: "函数与霍尔契约" },
@@ -194,7 +195,7 @@ export interface ProductionSpec {
   readonly deferredAnnotated: boolean; // 产生式注释含 deferred 字样
 }
 
-/** 附录 A 产生式清单（共 135 条，按 EBNF 出现顺序） */
+/** 附录 A 产生式清单（共 142 条，按 EBNF 出现顺序） */
 export const PRODUCTIONS: readonly ProductionSpec[] = [
   {
     name: "ModuleFile",
@@ -257,6 +258,26 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     deferredAnnotated: false,
   },
   {
+    name: "ConstDecl",
+    section: "A.1",
+    sectionTitle: "模块与导入",
+    tier: "mvp" as Tier,
+    keywords: ["const"],
+    operators: ["="],
+    literals: ["const", ":", "="],
+    deferredAnnotated: false,
+  },
+  {
+    name: "TypeAliasDecl",
+    section: "A.1",
+    sectionTitle: "模块与导入",
+    tier: "mvp" as Tier,
+    keywords: ["type"],
+    operators: ["=", "|"],
+    literals: ["type", "=", "|"],
+    deferredAnnotated: false,
+  },
+  {
     name: "StaticDecl",
     section: "A.1",
     sectionTitle: "模块与导入",
@@ -292,8 +313,8 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     sectionTitle: "模块与导入",
     tier: "mvp" as Tier,
     keywords: [],
-    operators: [],
-    literals: [],
+    operators: ["="],
+    literals: ["="],
     deferredAnnotated: false,
   },
   {
@@ -567,6 +588,26 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     deferredAnnotated: false,
   },
   {
+    name: "GenericParam",
+    section: "A.4",
+    sectionTitle: "类型表达式",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: [],
+    deferredAnnotated: false,
+  },
+  {
+    name: "ConstGenericParam",
+    section: "A.4",
+    sectionTitle: "类型表达式",
+    tier: "mvp" as Tier,
+    keywords: ["const"],
+    operators: [],
+    literals: ["const", ":"],
+    deferredAnnotated: false,
+  },
+  {
     name: "TypeParam",
     section: "A.4",
     sectionTitle: "类型表达式",
@@ -577,6 +618,16 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     deferredAnnotated: false,
   },
   {
+    name: "TypeParamConstraint",
+    section: "A.4",
+    sectionTitle: "类型表达式",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: [],
+    deferredAnnotated: false,
+  },
+  {
     name: "TraitBounds",
     section: "A.4",
     sectionTitle: "类型表达式",
@@ -584,6 +635,16 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     keywords: [],
     operators: ["+"],
     literals: ["+"],
+    deferredAnnotated: false,
+  },
+  {
+    name: "TypeUnionBound",
+    section: "A.4",
+    sectionTitle: "类型表达式",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: ["|"],
+    literals: ["|"],
     deferredAnnotated: false,
   },
   {
@@ -695,6 +756,16 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     operators: ["!"],
     literals: ["!"],
     deferredAnnotated: true,
+  },
+  {
+    name: "ConstArgExpr",
+    section: "A.4",
+    sectionTitle: "类型表达式",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: ["(", ")"],
+    deferredAnnotated: false,
   },
   {
     name: "FnTypeParam",

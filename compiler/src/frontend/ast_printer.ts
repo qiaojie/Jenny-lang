@@ -106,6 +106,8 @@ function printType(t: TypeExpr): string {
       return `${printRefHead(t)} ${printType(t.inner)}`;
     case "TypeBrand":
       return `'${t.name}`;
+    case "TypeConstArg":
+      return t.expr.kind === "LiteralExpr" ? t.expr.value : `(${printExpr(t.expr, 0, "")})`;
     case "TypeArray":
       return `[${t.lenExpr !== undefined ? printExpr(t.lenExpr, 0, "") : t.len}]${printType(t.elem)}`;
     case "TypeSlice":
@@ -122,9 +124,10 @@ function printType(t: TypeExpr): string {
 }
 
 /** 属性列表（next/09）：每个属性后接一个空格，与其后的声明同行 */
-function printAttrs(attrs: readonly Attribute[]): string {
+function printAttrs(attrs?: readonly Attribute[]): string {
+  if (!attrs || attrs.length === 0) return "";
   return attrs
-    .map((a) => `@${a.name}${a.hasParens ? `(${a.args.map((x) => x.text).join(", ")})` : ""} `)
+    .map((a) => `@${a.name}${a.hasParens ? `(${a.args.map((x) => (x.key !== undefined ? `${x.key} = ${x.text}` : x.text)).join(", ")})` : ""} `)
     .join("");
 }
 
@@ -504,7 +507,11 @@ function printVis(vis: "pub" | "pkg" | null): string {
 function printTypeParams(tps: readonly TypeParam[]): string {
   if (tps.length === 0) return "";
   return `<${tps
-    .map((tp) => `${tp.name}${tp.bounds !== null ? `: ${tp.bounds.map(printTypeName).join(" + ")}` : ""}`)
+    .map((tp) => {
+      if (tp.isConst && tp.constType) return `const ${tp.name}: ${printTypeName(tp.constType)}`;
+      if (tp.unionBounds && tp.unionBounds.length > 0) return `${tp.name}: ${tp.unionBounds.map(printType).join(" | ")}`;
+      return `${tp.name}${tp.bounds !== null ? `: ${tp.bounds.map(printTypeName).join(" + ")}` : ""}`;
+    })
     .join(", ")}>`;
 }
 
@@ -524,6 +531,8 @@ function printFieldDeclInline(f: FieldDecl, ind: string): string {
 
 function printStructMember(m: StructMember, ind: string): string {
   switch (m.kind) {
+    case "ConstDecl":
+      return `${ind}${printAttrs(m.attrs)}${printVis(m.vis)}const ${m.name}: ${printType(m.type)} = ${printExpr(m.value, 0, ind)}`;
     case "FieldDecl":
       return `${ind}${printFieldDeclInline(m, ind)}`;
     case "InvariantClause":
@@ -566,7 +575,7 @@ function printTraitMember(m: TraitMember, ind: string): string {
 }
 
 function printImplMember(m: ImplMember, ind: string): string {
-  if (m.kind === "DelegateClause") return printStructMember(m, ind);
+  if (m.kind === "DelegateClause" || m.kind === "ConstDecl") return printStructMember(m, ind);
   if (m.kind === "AssocTypeBinding") return `${ind}type ${m.name} = ${printType(m.bound)}`;
   return printFnDecl(m, ind);
 }
@@ -588,7 +597,7 @@ function printTopDecl(d: TopDecl, ind: string): string {
     case "EnumDecl": {
       const kw = d.kind === "ErrorDecl" ? "error" : "enum";
       const variants = d.variants.map((v) => printVariant(v, inner)).join("\n");
-      return `${ind}${printVis(d.vis)}${kw} ${d.name}${d.kind === "EnumDecl" ? printTypeParams(d.typeParams) : ""} {\n${variants}\n${ind}}`;
+      return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}${kw} ${d.name}${d.kind === "EnumDecl" ? printTypeParams(d.typeParams) : ""} {\n${variants}\n${ind}}`;
     }
     case "StructDecl": {
       if (d.members.length === 0) return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}struct ${d.name}${printTypeParams(d.typeParams)} {}`;
@@ -597,7 +606,7 @@ function printTopDecl(d: TopDecl, ind: string): string {
     }
     case "TraitDecl": {
       const members = d.members.map((m) => printTraitMember(m, inner)).join("\n");
-      return `${ind}${printVis(d.vis)}trait ${d.name}${printTypeParams(d.typeParams)} {\n${members}\n${ind}}`;
+      return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}trait ${d.name}${printTypeParams(d.typeParams)} {\n${members}\n${ind}}`;
     }
     case "ImplDecl": {
       let head = `${ind}impl${printTypeParams(d.typeParams)} ${printTypeName(d.target)}`;
@@ -607,6 +616,10 @@ function printTopDecl(d: TopDecl, ind: string): string {
     }
     case "FnDecl":
       return printFnDecl(d, ind);
+    case "ConstDecl":
+      return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}const ${d.name}: ${printType(d.type)} = ${printExpr(d.value, 0, ind)}`;
+    case "TypeAliasDecl":
+      return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}type ${d.name}${printTypeParams(d.typeParams)} = ${d.targets.map(printType).join(" | ")}`;
     case "StaticDecl":
       return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}static ${d.name}: ${printType(d.type)} = ${printExpr(d.value, 0, ind)}`;
     case "SpinFnDecl":

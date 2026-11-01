@@ -14,11 +14,20 @@ export const SPEC_DIRS_REL = ["docs/design/specs/core", "docs/design/specs/surfa
 
 export const ATTR_STATUSES = ["现行", "vnext", "预留", "退役", "保留名"] as const;
 export type AttrStatus = (typeof ATTR_STATUSES)[number];
-/** 附着位置只取文法允许的三处（next/00 附录 A） */
-export const ATTR_POSITIONS = ["FnDecl", "StructDecl", "StaticDecl"] as const;
+/** 附着位置只取文法允许的声明处（next/00 附录 A） */
+export const ATTR_POSITIONS = [
+  "FnDecl",
+  "StructDecl",
+  "EnumDecl",
+  "ErrorDecl",
+  "TraitDecl",
+  "TypeAliasDecl",
+  "ConstDecl",
+  "StaticDecl",
+] as const;
 export type AttrPosition = (typeof ATTR_POSITIONS)[number];
-/** 参数形态：无参数 / 一个字符串字面量 / 一个标识符；未定（预留、退役、保留名）为 null */
-export type AttrArgShape = "none" | "string" | "ident";
+/** 参数形态：无参数 / 一个字符串字面量 / 一个标识符 / 封闭键值参数表；未定（预留、退役、保留名）为 null */
+export type AttrArgShape = "none" | "string" | "ident" | "kv";
 
 export interface AttrEntry {
   readonly name: string; // 不含 @
@@ -63,12 +72,13 @@ function sectionRows(doc: string, n: number): string[][] {
 const isStatus = (s: string): s is AttrStatus => (ATTR_STATUSES as readonly string[]).includes(s);
 const isPosition = (s: string): s is AttrPosition => (ATTR_POSITIONS as readonly string[]).includes(s);
 
-/** “参数”列：无 / 一个字符串字面量… / 一个标识符… / — */
+/** “参数”列：无 / 一个字符串字面量… / 一个标识符… / 封闭键值参数表… / — */
 function parseArgShape(cell: string): AttrArgShape | null | undefined {
   if (cell === "—") return null;
   if (cell === "无") return "none";
   if (cell.startsWith("一个字符串字面量")) return "string";
   if (cell.startsWith("一个标识符")) return "ident";
+  if (cell.startsWith("封闭键值参数表")) return "kv";
   return undefined;
 }
 
@@ -126,8 +136,8 @@ export function generateAttrTs(reg: AttrRegistry): string {
     "// ============================================================================",
     "",
     'export type AttrStatus = "现行" | "vnext" | "预留" | "退役" | "保留名";',
-    'export type AttrPosition = "FnDecl" | "StructDecl" | "StaticDecl";',
-    'export type AttrArgShape = "none" | "string" | "ident";',
+    'export type AttrPosition = "FnDecl" | "StructDecl" | "EnumDecl" | "ErrorDecl" | "TraitDecl" | "TypeAliasDecl" | "ConstDecl" | "StaticDecl";',
+    'export type AttrArgShape = "none" | "string" | "ident" | "kv";',
     "",
     "export interface AttrSpec {",
     "  readonly name: string;",

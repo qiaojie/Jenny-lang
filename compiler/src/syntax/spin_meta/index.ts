@@ -45,9 +45,18 @@ function parseAtDecl(p: Parser): TopDecl {
   if (p.peek(1).value === "spin") return parseSpinDecl(p);
   const attrs = p.parseAttributeList();
   const decl = p.dispatchDecl(null);
-  if (decl.kind === "FnDecl" || decl.kind === "StructDecl" || decl.kind === "StaticDecl") {
+  if (
+    decl.kind === "FnDecl" ||
+    decl.kind === "StructDecl" ||
+    decl.kind === "EnumDecl" ||
+    decl.kind === "ErrorDecl" ||
+    decl.kind === "TraitDecl" ||
+    decl.kind === "TypeAliasDecl" ||
+    decl.kind === "ConstDecl" ||
+    decl.kind === "StaticDecl"
+  ) {
     p.checkAttributes(attrs, decl.kind);
-    return { ...decl, attrs: [...attrs, ...decl.attrs], span: mergeSpans(attrs[0].span, decl.span) };
+    return { ...decl, attrs: [...attrs, ...(decl.attrs ?? [])], span: mergeSpans(attrs[0].span, decl.span) };
   }
   p.checkAttributes(attrs, null);
   return decl;

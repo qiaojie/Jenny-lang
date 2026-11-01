@@ -20,6 +20,7 @@ export type TypeExpr =
   | TypeNullable
   | TypeRef
   | TypeBrand
+  | TypeConstArg
   | TypeArray
   | TypeSlice
   | TypeDyn
@@ -66,6 +67,11 @@ export interface TypeRef extends Node {
 export interface TypeBrand extends Node {
   readonly kind: "TypeBrand";
   readonly name: string; // 不含 '
+}
+/** 常量泛型实参 ConstArgExpr = Literal | "(" Expr ")"（P-17 §2.5） */
+export interface TypeConstArg extends Node {
+  readonly kind: "TypeConstArg";
+  readonly expr: Expr;
 }
 export interface TypeArray extends Node {
   readonly kind: "TypeArray"; // [N]T
@@ -585,12 +591,14 @@ export interface VariantDecl extends Node {
 }
 export interface ErrorDecl extends Node {
   readonly kind: "ErrorDecl";
+  readonly attrs?: readonly Attribute[];
   readonly vis: Visibility | null;
   readonly name: string;
   readonly variants: readonly VariantDecl[];
 }
 export interface EnumDecl extends Node {
   readonly kind: "EnumDecl";
+  readonly attrs?: readonly Attribute[];
   readonly vis: Visibility | null;
   readonly name: string;
   readonly typeParams: readonly TypeParam[];
@@ -616,12 +624,30 @@ export interface DelegateClause extends Node {
   readonly target: TypeName;
   readonly member: string;
 }
-export type StructMember = FieldDecl | InvariantClause | InvariantBlock | DelegateClause;
-/** `@名字` / `@名字(参数, …)`；名字与附着位置由 next/09 登记（2026-10-25 1C G4） */
+/** [属性] [可见性] const 名: 类型 = 编译期常量表达式（P-17 §4.1） */
+export interface ConstDecl extends Node {
+  readonly kind: "ConstDecl";
+  readonly attrs: readonly Attribute[];
+  readonly vis: Visibility | null;
+  readonly name: string;
+  readonly type: TypeExpr;
+  readonly value: Expr;
+}
+/** [属性] [可见性] type 名[<泛型形参>] = TypeExpr {"|" TypeExpr}（P-17 §2.4） */
+export interface TypeAliasDecl extends Node {
+  readonly kind: "TypeAliasDecl";
+  readonly attrs: readonly Attribute[];
+  readonly vis: Visibility | null;
+  readonly name: string;
+  readonly typeParams: readonly TypeParam[];
+  readonly targets: readonly TypeExpr[]; // 单一类型为普通别名，length > 1（或引用类型集）为类型集别名
+}
+export type StructMember = ConstDecl | FieldDecl | InvariantClause | InvariantBlock | DelegateClause;
+/** `@名字` / `@名字(参数, …)`；名字与附着位置由 next/09 登记（2026-10-25 1C G4；P-17 支持键值参数 key = val） */
 export interface Attribute extends Node {
   readonly kind: "Attribute";
   readonly name: string;
-  readonly args: readonly { readonly kind: "string" | "ident" | "literal"; readonly text: string }[];
+  readonly args: readonly { readonly key?: string; readonly kind: "string" | "ident" | "literal"; readonly text: string }[];
   readonly hasParens: boolean;
 }
 export interface StructDecl extends Node {
@@ -636,6 +662,9 @@ export interface TypeParam extends Node {
   readonly kind: "TypeParam";
   readonly name: string;
   readonly bounds: readonly TypeName[] | null; // T: A + B
+  readonly unionBounds?: readonly TypeExpr[] | null; // T: A | B（P-17 §2.4）
+  readonly isConst?: boolean; // const N: IntType（P-17 §2.5）
+  readonly constType?: TypeName | null;
 }
 export interface AssocTypeDecl extends Node {
   readonly kind: "AssocTypeDecl"; // type Name [: Bounds]
@@ -683,6 +712,7 @@ export interface FnDecl extends Node {
 export type TraitMember = AssocTypeDecl | FnDecl;
 export interface TraitDecl extends Node {
   readonly kind: "TraitDecl";
+  readonly attrs?: readonly Attribute[];
   readonly vis: Visibility | null;
   readonly name: string;
   readonly typeParams: readonly TypeParam[];
@@ -694,7 +724,7 @@ export interface AssocTypeBinding extends Node {
   readonly name: string;
   readonly bound: TypeExpr;
 }
-export type ImplMember = DelegateClause | FnDecl | AssocTypeBinding;
+export type ImplMember = DelegateClause | FnDecl | AssocTypeBinding | ConstDecl;
 export interface ImplDecl extends Node {
   readonly kind: "ImplDecl";
   readonly typeParams: readonly TypeParam[];
@@ -749,6 +779,8 @@ export type TopDecl =
   | TraitDecl
   | ImplDecl
   | FnDecl
+  | ConstDecl
+  | TypeAliasDecl
   | StaticDecl
   | SpinFnDecl
   | SpinDslDecl

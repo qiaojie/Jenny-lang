@@ -27,6 +27,7 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
   "TypeNullable",
   "TypeRef",
   "TypeBrand",
+  "TypeConstArg",
   "TypeArray",
   "TypeSlice",
   "TypeDyn",
@@ -83,6 +84,8 @@ export function typeTerm(t: TypeExpr): string {
       return refTerm(t);
     case "TypeBrand":
       return `'${t.name}`;
+    case "TypeConstArg":
+      return t.expr.kind === "LiteralExpr" ? t.expr.value : `const_expr`;
     case "TypeArray":
       return `[${t.len}]${typeTerm(t.elem)}`;
     case "TypeSlice":

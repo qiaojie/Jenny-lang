@@ -113,6 +113,9 @@
 | `E0339` | `E0339_UNKNOWN_MEMBER_OR_METHOD` | E | 现行 | surface/01 §7、surface/03 | 在已知类型上访问不存在的字段、调用不存在的实例方法或关联函数（2026-10-31 S1.4b-3 登记，废除已知类型未知方法宽松策略） |
 | `E0340` | `E0340_INVALID_TYPE_QUERY_TARGET` | E | 现行 | next/01 §3.2、§3.2.1 | `sizeof<T>()` / `alignof<T>()` 作用于无静态定长的类型（`void`/`never`/裸 `dyn Trait`），或 `typeid<T>()` 作用于含视图/品牌的类型（`IsView(T) ∨ ContainsBrand(T)`）（2026-10-31 S1.4c-2 落地） |
 | `E0341` | `E0341_TYPE_ID_COLLISION` | E | 现行 | next/01 §3.2.1 | 全构建图存在两个不同规范化类型键产生相同的 64 位 `typeid` 指纹（2026-10-31 S1.4c-2 落地） |
+| `E0342` | `E0342_CYCLIC_TYPE_OR_CONST` | E | 现行 | next/00 §2.4、next/01 §1.1 | `type` 类型别名或 `const` 编译期常量声明存在直接或间接循环依赖（2026-11-01 `P-17` 落地） |
+| `E0343` | `E0343_TYPE_SET_IN_VALUE_POSITION` | E | 现行 | next/00 §2.4、next/01 §1.1 | 将类型并集（如 `i32` 与 `i64` 并集）或类型集别名（如 `SignedInt`、`Numeric`）用于变量、参数、返回值、字段等值类型位置（仅允许出现在泛型约束 `<T: ...>` 或 `type` 右侧）（2026-11-01 `P-17` 落地） |
+| `E0344` | `E0344_NON_CONST_EXPR` | E | 现行 | next/00 §2.4、next/01 §3.1 | `const` 初值、定长数组长度 `[N]T` 或受控常量泛型实参不是合法的编译期常量表达式，或常量求值出现整数除零/溢出/负数数组长度（2026-11-01 `P-17` 落地） |
 | `E0501` | `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE` | E | 现行 | surface/02 §4、附录 A | 通配符导入，或模块缺配对文件（合并旧两义） |
 | `E0502` | `E0502_CIRCULAR_DEPENDENCY` | E | 现行 | surface/02 §4、附录 A | 模块依赖环 |
 | `E0504` | `E0504_UNEXPORTED_MODULE` | E | 现行 | surface/02 §4、附录 A | 导入未导出的内部模块 |
