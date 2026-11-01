@@ -160,7 +160,7 @@ fn f(s: String) {
 `);
   const ts = bindTypes(m, "f");
   assert.equal(tyStr(ts.get("a") ?? null), "str");
-  assert.equal(tyStr(ts.get("n") ?? null), "i64");
+  assert.equal(tyStr(ts.get("n") ?? null), "isize");
   assert.equal(tyStr(ts.get("t") ?? null), "str");
   assert.equal(tyStr(ts.get("u") ?? null), "String");
 });
@@ -534,7 +534,7 @@ fn f() {
 `);
   const ts = bindTypes(m, "f");
   assert.equal(tyStr(ts.get("s") ?? null), "String");
-  assert.equal(tyStr(ts.get("n") ?? null), "i64");
+  assert.equal(tyStr(ts.get("n") ?? null), "isize");
 });
 
 // --------------------------------------------------------------------------

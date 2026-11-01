@@ -15,6 +15,7 @@
 
 import type {
   Block,
+  ConstDecl,
   ConstructExpr,
   EnumDecl,
   ErrorDecl,
@@ -29,10 +30,12 @@ import type {
   Stmt,
   StructDecl,
   TraitDecl,
+  TypeAliasDecl,
   TypeExpr,
   TypeParam,
 } from "../../frontend/surface_ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
+import { BUILTIN_TYPE_SET_ALIASES } from "../../sema/builtins.gen.ts";
 import { evalLayout, evalTypeId, type TypeQueryContext } from "../../sema/type_id.ts";
 
 export interface GenInput {
@@ -139,6 +142,9 @@ export class JsGen {
   private readonly onlyErrors = new Map<string, ErrorDecl>();
   private readonly variants = new Map<string, VariantInfo>();
   private readonly traits = new Map<string, TraitDecl>();
+  private readonly typeAliases = new Map<string, TypeExpr>();
+  private readonly typeSets = new Map<string, readonly TypeExpr[]>();
+  private readonly consts = new Map<string, { decl: ConstDecl; js: string }>();
   private readonly fns = new Map<string, FnInfo>();
   private readonly methods = new Map<string, Map<string, FnInfo>>();
   private readonly importAliases = new Set<string>();
@@ -162,6 +168,7 @@ export class JsGen {
     for (const s of this.structs.values()) this.emitType(s);
     for (const d of this.onlyEnums.values()) this.emitEnum(d);
     for (const d of this.onlyErrors.values()) this.emitError(d);
+    for (const c of this.consts.values()) this.emitConst(c.decl, c.js);
     for (const inp of inputs) {
       this.file = inp.file;
       for (const it of inp.ast.items) {
@@ -199,11 +206,17 @@ export class JsGen {
     });
     this.structs.set("Range", mkRange("Range"));
     this.structs.set("RangeInclusive", mkRange("RangeInclusive"));
+    for (const [k, members] of Object.entries(BUILTIN_TYPE_SET_ALIASES)) {
+      this.typeSets.set(
+        k,
+        members.map((m) => ({ kind: "TypeName" as const, path: [m], segArgs: [[]], span: fakeSpan })),
+      );
+    }
     for (const v of ["Less", "Equal", "Greater"]) {
       this.variants.set(`Ordering.${v}`, { owner: "Ordering", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
     }
-    this.variants.set("SlotPut.Placed", { owner: "SlotPut", name: "Placed", tuple: 0, tupleTypes: null, record: ["index"], recordTypes: null });
-    this.variants.set("SlotPut.Full", { owner: "SlotPut", name: "Full", tuple: 0, tupleTypes: null, record: ["index", "evicted"], recordTypes: null });
+    this.variants.set("SlotPut.Placed", { owner: "SlotPut", name: "Placed", tuple: 1, tupleTypes: null, record: null, recordTypes: null });
+    this.variants.set("SlotPut.Full", { owner: "SlotPut", name: "Full", tuple: 1, tupleTypes: null, record: null, recordTypes: null });
     this.variants.set("BoundsError.OutOfBounds", { owner: "BoundsError", name: "OutOfBounds", tuple: 0, tupleTypes: null, record: null, recordTypes: null });
     this.variants.set("CastError.OutOfRange", { owner: "CastError", name: "OutOfRange", tuple: 0, tupleTypes: null, record: null, recordTypes: null });
     for (const v of ["OutOfRange", "InvalidUtf8", "InvalidUtf8Boundary", "OutOfBounds", "DynamicLiteralPoolDisabled", "InvalidSyntax", "Overflow"]) {
@@ -216,6 +229,23 @@ export class JsGen {
       switch (it.kind) {
         case "StructDecl":
           this.structs.set(it.name, it);
+          for (const m of it.members) {
+            if (m.kind === "ConstDecl") {
+              this.consts.set(`${it.name}.${m.name}`, { decl: m, js: `C_${ident(it.name)}_${ident(m.name)}` });
+            }
+          }
+          break;
+        case "TypeAliasDecl":
+          if (it.typeParams.length === 0) {
+            if (it.targets.length > 1) {
+              this.typeSets.set(it.name, it.targets);
+            } else if (it.targets[0] !== undefined) {
+              this.typeAliases.set(it.name, it.targets[0]);
+            }
+          }
+          break;
+        case "ConstDecl":
+          this.consts.set(it.name, { decl: it, js: `C_${ident(it.name)}` });
           break;
         case "EnumDecl":
         case "ErrorDecl":
@@ -249,6 +279,10 @@ export class JsGen {
         case "ImplDecl": {
           const owner = implOwner(it);
           for (const m of it.members) {
+            if (m.kind === "ConstDecl") {
+              this.consts.set(`${owner}.${m.name}`, { decl: m, js: `C_${ident(owner)}_${ident(m.name)}` });
+              continue;
+            }
             if (m.kind !== "FnDecl") continue;
             if (m.body === null) {
               this.contracts.set(`${owner}.${m.name}`, m);
@@ -324,20 +358,56 @@ export class JsGen {
 
   // ---- 类型与函数 ------------------------------------------------------------
 
-  private scalarOf(t: TypeExpr | null): string | null {
+  private resolveType(t: TypeExpr | null, seen = new Set<string>()): TypeExpr | null {
     if (t === null) return null;
-    if (t.kind === "TypeName" && t.path.length === 1 && SCALARS.has(t.path[0] ?? "")) return t.path[0] ?? null;
+    if (t.kind === "TypeName" && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
+      const name = t.path[0] ?? "";
+      const target = this.typeAliases.get(name);
+      if (target !== undefined && !seen.has(name)) {
+        seen.add(name);
+        return this.resolveType(target, seen);
+      }
+    }
+    return t;
+  }
+
+  private resolveOwnerName(name: string): string {
+    const seen = new Set<string>();
+    let cur = name;
+    while (!seen.has(cur)) {
+      seen.add(cur);
+      const t = this.typeAliases.get(cur);
+      if (t !== undefined && t.kind === "TypeName" && t.path.length >= 1) {
+        cur = lastSeg(t.path);
+      } else {
+        break;
+      }
+    }
+    return cur;
+  }
+
+  private scalarOf(t: TypeExpr | null): string | null {
+    const rt = this.resolveType(t);
+    if (rt === null) return null;
+    if (rt.kind === "TypeName" && rt.path.length === 1 && SCALARS.has(rt.path[0] ?? "")) return rt.path[0] ?? null;
     return null;
   }
 
-  /** 在类型边界定型（R0 §8）：标量直接定型；定长数组逐元素定型 */
+  /** 在类型边界定型（R0 §8）：标量直接定型；泛型裸 T 按字典定型；定长数组逐元素定型 */
   private coerce(v: string, t: TypeExpr | null, span: SourceSpan): string {
-    const s = this.scalarOf(t);
+    const rt = this.resolveType(t);
+    const s = this.scalarOf(rt);
     if (s !== null) return `rt.coerce(${v}, ${JSON.stringify(s)}, ${this.site(span)})`;
-    if (t !== null && t.kind === "TypeArray") {
-      const e = this.scalarOf(t.elem);
+    const tpIdx = this.bareTypeParamIdx(rt);
+    if (tpIdx >= 0) return `rt.coerce(${v}, __td${tpIdx}.name, ${this.site(span)})`;
+    if (rt !== null && rt.kind === "TypeArray") {
+      const e = this.scalarOf(rt.elem);
       if (e !== null) {
         return `J.mapArr(rt, ${v}, (x) => rt.coerce(x, ${JSON.stringify(e)}, ${this.site(span)}))`;
+      }
+      const elemTpIdx = this.bareTypeParamIdx(rt.elem);
+      if (elemTpIdx >= 0) {
+        return `J.mapArr(rt, ${v}, (x) => rt.coerce(x, __td${elemTpIdx}.name, ${this.site(span)}))`;
       }
     }
     return v;
@@ -348,7 +418,118 @@ export class JsGen {
       structs: this.structs,
       enums: this.onlyEnums,
       errors: this.onlyErrors,
+      resolveType: (t) => this.resolveType(t) ?? t,
+      evalConstInt: (e) => {
+        const v = this.evalConstExpr(e);
+        return v !== null ? Number(v) : null;
+      },
     };
+  }
+
+  private evalConstExpr(e: Expr, seen = new Set<string>()): bigint | null {
+    switch (e.kind) {
+      case "LiteralExpr":
+        if (e.litKind === "int") {
+          try {
+            return BigInt(e.value.replaceAll("_", ""));
+          } catch {
+            return null;
+          }
+        }
+        return null;
+      case "GroupExpr":
+        return this.evalConstExpr(e.inner, seen);
+      case "IdentExpr": {
+        const c = this.consts.get(e.name);
+        if (c === undefined || seen.has(e.name)) return null;
+        seen.add(e.name);
+        return this.evalConstExpr(c.decl.value, seen);
+      }
+      case "FieldExpr": {
+        if (e.target.kind !== "IdentExpr") return null;
+        const owner = this.resolveOwnerName(e.target.name);
+        const key = `${owner}.${e.name}`;
+        const c = this.consts.get(key) ?? this.consts.get(`${e.target.name}.${e.name}`);
+        if (c !== undefined && !seen.has(key)) {
+          seen.add(key);
+          return this.evalConstExpr(c.decl.value, seen);
+        }
+        if (SCALARS.has(owner)) {
+          const bitsMap: Record<string, bigint> = {
+            i8: 8n, u8: 8n, i16: 16n, u16: 16n, i32: 32n, u32: 32n, f32: 32n, char: 32n,
+            i64: 64n, u64: 64n, isize: 64n, usize: 64n, f64: 64n,
+          };
+          const bits = bitsMap[owner];
+          if (bits === undefined) return null;
+          if (e.name === "BITS") return bits;
+          const signed = owner.startsWith("i");
+          if (e.name === "MIN") return signed ? -(1n << (bits - 1n)) : 0n;
+          if (e.name === "MAX") return signed ? (1n << (bits - 1n)) - 1n : (1n << bits) - 1n;
+        }
+        return null;
+      }
+      case "TypeQueryExpr": {
+        const qCtx = this.queryCtx();
+        if (e.op === "typeid") return evalTypeId(e.targetType, qCtx).id;
+        const layout = evalLayout(e.targetType, qCtx);
+        if (layout === null) return null;
+        return e.op === "sizeof" ? BigInt(layout.size) : BigInt(layout.align);
+      }
+      case "CastExpr":
+        return !e.checked ? this.evalConstExpr(e.target, seen) : null;
+      case "UnaryExpr": {
+        const v = this.evalConstExpr(e.operand, seen);
+        if (v === null) return null;
+        if (e.op === "-") return -v;
+        if (e.op === "~") return ~v;
+        return null;
+      }
+      case "BinaryExpr": {
+        const l = this.evalConstExpr(e.left, seen);
+        const r = this.evalConstExpr(e.right, seen);
+        if (l === null || r === null) return null;
+        switch (e.op) {
+          case "+": return l + r;
+          case "-": return l - r;
+          case "*": return l * r;
+          case "/": return r === 0n ? null : l / r;
+          case "%": return r === 0n ? null : l % r;
+          case "<<": return r < 0n || r >= 64n ? null : l << r;
+          case ">>": return r < 0n || r >= 64n ? null : l >> r;
+          case "&": return l & r;
+          case "|": return l | r;
+          case "^": return l ^ r;
+          default: return null;
+        }
+      }
+      default:
+        return null;
+    }
+  }
+
+  private emitConst(d: ConstDecl, js: string): void {
+    const cache = `$c_${js}`;
+    this.emit(`let ${cache};`);
+    const mark = this.lines.length;
+    const savedIndent = this.indent;
+    try {
+      this.open(`function ${js}()`);
+      this.emit(`if (${cache} !== undefined) return ${cache};`);
+      const m = `$m${this.tmpN++}`;
+      this.emit(`const ${m} = rt.tmark();`);
+      const v = this.coerce(this.gv(d.value, d.type), d.type, d.span);
+      this.emit(`${cache} = rt.use(${v}, ${this.site(d.span)});`);
+      this.emit(`rt.tend(${m}, ${this.site(d.span)});`);
+      this.emit(`return ${cache};`);
+      this.close();
+    } catch (e) {
+      if (!(e instanceof Unsupported)) throw e;
+      this.lines.length = mark;
+      this.indent = savedIndent;
+      const why = `const ${d.name}：${e.message}（${e.span.file}:${e.span.startLine}）`;
+      this.unsupported.push(why);
+      this.emit(`function ${js}() { throw new J.Unrunnable(${JSON.stringify(why)}); }`);
+    }
   }
 
   private emitType(s: StructDecl): void {
@@ -473,6 +654,15 @@ export class JsGen {
         olds: new Map(),
         typeParams: d.typeParams.map((tp) => tp.name),
       };
+      d.typeParams.forEach((tp, i) => {
+        if (!tp.isConst) return;
+        const js = this.bind(tp.name);
+        const s = this.scalarOf(tp.constType ?? null) ?? "isize";
+        this.bindScalars.set(js, s);
+        this.emit(
+          `const ${js} = rt.decl(${JSON.stringify(tp.name)}, rt.coerce(__td${i}, ${JSON.stringify(s)}, ${this.site(tp.span)}), false, ${this.site(tp.span)});`,
+        );
+      });
       this.declParams(d.params, owner !== null && d.name === "drop");
       for (const c of contracts) {
         if (c.kind !== "RequiresClause") continue;
@@ -546,12 +736,14 @@ export class JsGen {
     return -1;
   }
 
-  /** 提取泛型形参 `tp` 的 Trait 约束允许调用的方法白名单；若含未解析外部 Trait 则返回 null */
+  /** 提取泛型形参 `tp` 的 Trait 约束允许调用的方法白名单；若含类型集合约束或未解析外部 Trait 则返回 null */
   private allowedMethodsForTypeParam(tp: TypeParam): string[] | null {
+    if (tp.isConst || (tp.unionBounds !== undefined && tp.unionBounds !== null && tp.unionBounds.length > 0)) return null;
     const out = new Set<string>();
     for (const b of tp.bounds ?? []) {
       if (b.kind !== "TypeName") continue;
       const bName = lastSeg(b.path);
+      if (this.typeSets.has(bName)) return null;
       if (bName === "Eq") {
         out.add("eq");
       } else if (bName === "Ord") {
@@ -1298,6 +1490,8 @@ export class JsGen {
       case "IdentExpr": {
         const c = this.lookup(e.name);
         if (c !== null) return { code: this.tmp(`rt.place(${c}, ${st})`), isPlace: true };
+        const k = this.consts.get(e.name);
+        if (k !== undefined) return { code: this.tmp(`rt.copy(${k.js}())`), isPlace: false };
         const f = this.fns.get(e.name);
         if (f !== undefined) return { code: f.js, isPlace: false };
         throw new Unsupported(`未定义的名字 ${e.name}`, e.span);
@@ -1338,7 +1532,7 @@ export class JsGen {
         return { code: this.tmp(`rt.${unchk ? "uindex" : "index"}(${t}, ${this.gp(e.index).code}, ${st})`), isPlace: true };
       }
       case "CallExpr":
-        return { code: this.call(e), isPlace: false };
+        return { code: this.call(e, want), isPlace: false };
       case "PropagateExpr": {
         const v = this.gv(e.inner);
         this.open(`if (rt.isFail(${v}, ${st}))`);
@@ -1388,6 +1582,10 @@ export class JsGen {
       case "CastExpr": {
         const ty = this.scalarOf(e.toType);
         if (ty === null) {
+          const tpIdx = this.bareTypeParamIdx(e.toType);
+          if (tpIdx >= 0) {
+            return { code: this.tmp(`rt.cast(${this.gp(e.target).code}, __td${tpIdx}.name ?? "i64", ${e.checked}, ${st})`), isPlace: false };
+          }
           // dyn / heap dyn 的 .try_as<Concrete>()（next/01 §2.3 的函数调用形态）；as<T> 强转非标量不支持
           if (!e.checked || e.toType.kind !== "TypeName") throw new Unsupported("非标量的 as / try_as", e.span);
           const p = this.gplace(e.target);
@@ -1397,12 +1595,13 @@ export class JsGen {
       }
       case "TypeQueryExpr": {
         const w = e.op === "typeid" ? '"u64"' : '"usize"';
+        const rtTarget = this.resolveType(e.targetType) ?? e.targetType;
         if (
-          e.targetType.kind === "TypeName" &&
-          e.targetType.path.length === 1 &&
-          e.targetType.segArgs.every((a) => a.length === 0)
+          rtTarget.kind === "TypeName" &&
+          rtTarget.path.length === 1 &&
+          rtTarget.segArgs.every((a) => a.length === 0)
         ) {
-          const name = e.targetType.path[0] ?? "";
+          const name = rtTarget.path[0] ?? "";
           const tpIdx = this.fn?.typeParams.indexOf(name) ?? -1;
           if (tpIdx >= 0) {
             const prop = e.op === "sizeof" ? "size" : e.op === "alignof" ? "align" : "id";
@@ -1411,11 +1610,24 @@ export class JsGen {
         }
         const qCtx = this.queryCtx();
         if (e.op === "typeid") {
-          const id = evalTypeId(e.targetType, qCtx).id;
+          const id = evalTypeId(rtTarget, qCtx).id;
           return { code: this.tmp(`rt.int(${id}n, "u64")`), isPlace: false };
         }
-        const layout = evalLayout(e.targetType, qCtx);
-        const val = e.op === "sizeof" ? (layout?.size ?? 0n) : (layout?.align ?? 1n);
+        const layout = evalLayout(rtTarget, qCtx);
+        if (layout === null && rtTarget.kind === "TypeArray") {
+          const elemQuery: Expr = { kind: "TypeQueryExpr", op: e.op, targetType: rtTarget.elem, span: e.span };
+          const elemCode = this.gv(elemQuery);
+          if (e.op === "alignof") return { code: elemCode, isPlace: false };
+          const lenCode =
+            rtTarget.lenExpr !== undefined
+              ? this.gv(rtTarget.lenExpr)
+              : `rt.int(${BigInt(rtTarget.len.replaceAll("_", ""))}n, "usize")`;
+          return {
+            code: this.tmp(`rt.binop("*", rt.cast(${lenCode}, "usize", false, ${st}), ${elemCode}, ${st})`),
+            isPlace: false,
+          };
+        }
+        const val = e.op === "sizeof" ? BigInt(layout?.size ?? 0) : BigInt(layout?.align ?? 1);
         return { code: this.tmp(`rt.int(${val}n, "usize")`), isPlace: false };
       }
       case "ConstructExpr":
@@ -1543,16 +1755,28 @@ export class JsGen {
     return { code: this.tmp(`rt.binop(${JSON.stringify(e.op)}, ${l}, ${r}, ${st})`), isPlace: false };
   }
 
-  /** E.V（单元变体）、标量关联常量与类型名作首段的路径 */
+  /** E.V（单元变体）、关联常量、标量关联常量与类型名作首段的路径 */
   private staticPath(e: Extract<Expr, { kind: "FieldExpr" }>): { code: string; isPlace: boolean } | null {
     if (e.target.kind !== "IdentExpr" || this.lookup(e.target.name) !== null) return null;
-    if (SCALARS.has(e.target.name)) {
+    const owner = this.resolveOwnerName(e.target.name);
+    const k = this.consts.get(`${owner}.${e.name}`) ?? this.consts.get(`${e.target.name}.${e.name}`);
+    if (k !== undefined) {
+      return { code: this.tmp(`rt.copy(${k.js}())`), isPlace: false };
+    }
+    if (SCALARS.has(owner)) {
       return {
-        code: this.tmp(`rt.scalarConst(${JSON.stringify(e.target.name)}, ${JSON.stringify(e.name)}, ${this.site(e.span)})`),
+        code: this.tmp(`rt.scalarConst(${JSON.stringify(owner)}, ${JSON.stringify(e.name)}, ${this.site(e.span)})`),
         isPlace: false,
       };
     }
-    const v = this.variants.get(`${e.target.name}.${e.name}`);
+    const tpIdx = this.fn?.typeParams.indexOf(e.target.name) ?? -1;
+    if (tpIdx >= 0) {
+      return {
+        code: this.tmp(`rt.scalarConst(__td${tpIdx}.name ?? "i64", ${JSON.stringify(e.name)}, ${this.site(e.span)})`),
+        isPlace: false,
+      };
+    }
+    const v = this.variants.get(`${owner}.${e.name}`) ?? this.variants.get(`${e.target.name}.${e.name}`);
     if (v !== undefined) return { code: this.tmp(`rt.enumv(${JSON.stringify(v.owner)}, ${JSON.stringify(v.name)}, [])`), isPlace: false };
     return null;
   }
@@ -1592,7 +1816,93 @@ export class JsGen {
     }
   }
 
-  private call(e: Extract<Expr, { kind: "CallExpr" }>): string {
+  /** 构造泛型函数调用的字典与实参并生成调用代码（支持值实参/返回类型推导与 const N 泛型参数） */
+  private emitGenericFnCall(f: FnInfo, e: Extract<Expr, { kind: "CallExpr" }>, st: string, want: TypeExpr | null = null): string {
+    const dictSrc = f.decl.typeParams.map((tp) => {
+      if (tp.isConst) {
+        return f.decl.params.findIndex(
+          (p) =>
+            p.type !== null &&
+            p.type.kind === "TypeArray" &&
+            (p.type.lenExpr?.kind === "IdentExpr" ? p.type.lenExpr.name === tp.name : p.type.len === tp.name),
+        );
+      }
+      const bareIdx = f.decl.params.findIndex(
+        (p) => p.type !== null && p.type.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === tp.name,
+      );
+      if (bareIdx >= 0) return bareIdx;
+      return f.decl.params.findIndex(
+        (p) =>
+          p.type !== null &&
+          p.type.kind === "TypeArray" &&
+          p.type.elem.kind === "TypeName" &&
+          p.type.elem.path.length === 1 &&
+          p.type.elem.path[0] === tp.name,
+      );
+    });
+    const usedInDict = new Set(dictSrc.filter((i) => i >= 0));
+    const args = e.args.map((a, i) => {
+      const code = this.arg(a);
+      return usedInDict.has(i) ? this.tmp(code) : code;
+    });
+    const retType = f.decl.ret?.type ?? null;
+    const dicts = f.decl.typeParams.map((tp, ti) => {
+      if (tp.isConst) {
+        const pi = dictSrc[ti] ?? -1;
+        if (pi >= 0 && args[pi] !== undefined) {
+          return `rt.int(rt.len(rt.val(${args[pi]}, ${st}), ${st}), "isize")`;
+        }
+        if (
+          want !== null &&
+          want.kind === "TypeArray" &&
+          retType !== null &&
+          retType.kind === "TypeArray" &&
+          (retType.lenExpr?.kind === "IdentExpr" ? retType.lenExpr.name === tp.name : retType.len === tp.name)
+        ) {
+          if (want.lenExpr !== undefined) return this.gv(want.lenExpr);
+          return `rt.int(${BigInt(want.len.replaceAll("_", ""))}n, "isize")`;
+        }
+        return `rt.int(0n, "isize")`;
+      }
+      const allowed = this.allowedMethodsForTypeParam(tp);
+      const allowedArg = allowed !== null ? `, ${JSON.stringify(allowed)}` : `, null`;
+      let explicitName: string | null = null;
+      if (
+        want !== null &&
+        retType !== null &&
+        retType.kind === "TypeName" &&
+        retType.path.length === 1 &&
+        retType.path[0] === tp.name
+      ) {
+        const callerTpIdx = this.bareTypeParamIdx(want);
+        if (callerTpIdx >= 0) {
+          return `rt.dictOfType(__td${callerTpIdx}.name, ${st}${allowedArg})`;
+        }
+        const resolvedWant = this.resolveType(want);
+        if (resolvedWant !== null && resolvedWant.kind === "TypeName" && resolvedWant.path.length >= 1) {
+          explicitName = lastSeg(resolvedWant.path);
+        }
+      }
+      const pi = dictSrc[ti] ?? -1;
+      if (pi >= 0 && args[pi] !== undefined) {
+        const paramType = f.decl.params[pi]?.type ?? null;
+        if (paramType !== null && paramType.kind === "TypeArray") {
+          const hintArg = explicitName !== null ? `, ${JSON.stringify(explicitName)}` : "";
+          return `rt.dictOf(rt.val(rt.index(${args[pi]}, rt.int(0n, "isize"), ${st}), ${st}), ${st}${allowedArg}${hintArg})`;
+        }
+        const scHint = explicitName ?? (e.args[pi] !== undefined ? this.exprScalar(e.args[pi]!.value) : null);
+        const hintArg = scHint === "f32" || explicitName !== null ? `, ${JSON.stringify(scHint)}` : "";
+        return `rt.dictOf(${args[pi]}, ${st}${allowedArg}${hintArg})`;
+      }
+      if (explicitName !== null) {
+        return `rt.dictOfType(${JSON.stringify(explicitName)}, ${st}${allowedArg})`;
+      }
+      return `rt.dictOf(undefined, ${st}${allowedArg})`;
+    });
+    return this.tmp(`${f.js}(${[...dicts, ...args].join(", ")})`);
+  }
+
+  private call(e: Extract<Expr, { kind: "CallExpr" }>, want: TypeExpr | null = null): string {
     const st = this.site(e.span);
     const c = e.callee;
     const isMemPath =
@@ -1628,13 +1938,14 @@ export class JsGen {
     }
     // 变体构造 E.V(a, b) 与关联函数 T.f(...)
     if (c.kind === "FieldExpr" && c.target.kind === "IdentExpr" && this.lookup(c.target.name) === null) {
-      const owner = c.target.name;
-      const v = this.variants.get(`${owner}.${c.name}`);
+      const rawOwner = c.target.name;
+      const owner = this.resolveOwnerName(rawOwner);
+      const v = this.variants.get(`${owner}.${c.name}`) ?? this.variants.get(`${rawOwner}.${c.name}`);
       if (v !== undefined) {
         const ps = e.args.map((a, i) => this.argOwned(a, v.tupleTypes?.[i] ?? null));
-        return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${ps.join(", ")}])`);
+        return this.tmp(`rt.enumv(${JSON.stringify(v.owner)}, ${JSON.stringify(v.name)}, [${ps.join(", ")}])`);
       }
-      const tpStaticIdx = this.fn?.typeParams.indexOf(owner) ?? -1;
+      const tpStaticIdx = this.fn?.typeParams.indexOf(rawOwner) ?? -1;
       if (tpStaticIdx >= 0) {
         const args = e.args.map((a) => this.arg(a));
         return this.tmp(`rt.callBoundStatic(__td${tpStaticIdx}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
@@ -1653,28 +1964,13 @@ export class JsGen {
         const args = e.args.map((a) => this.arg(a));
         return this.tmp(`rt.callStatic(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
       }
-      if (this.importAliases.has(owner)) {
+      if (this.importAliases.has(rawOwner)) {
         const f = this.fns.get(c.name);
         if (f !== undefined) {
-          const dictSrc = f.decl.typeParams.map((tp) =>
-            f.decl.params.findIndex(
-              (p) => p.type !== null && p.type.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === tp.name,
-            ),
-          );
-          const usedInDict = new Set(dictSrc.filter((i) => i >= 0));
-          const args = e.args.map((a, i) => {
-            const code = this.arg(a);
-            return usedInDict.has(i) ? this.tmp(code) : code;
-          });
-          const dicts = dictSrc.map((i, ti) => {
-            const allowed = this.allowedMethodsForTypeParam(f.decl.typeParams[ti]!);
-            const allowedArg = allowed !== null ? `, ${JSON.stringify(allowed)}` : "";
-            return i >= 0 ? `rt.dictOf(${args[i]}, ${st}${allowedArg})` : `rt.dictOf(undefined, ${st}${allowedArg})`;
-          });
-          return this.tmp(`${f.js}(${[...dicts, ...args].join(", ")})`);
+          return this.emitGenericFnCall(f, e, st, want);
         }
         const args = e.args.map((a) => this.arg(a));
-        return this.tmp(`rt.extern(${JSON.stringify(`${owner}.${c.name}`)}, [${args.join(", ")}], ${st})`);
+        return this.tmp(`rt.extern(${JSON.stringify(`${rawOwner}.${c.name}`)}, [${args.join(", ")}], ${st})`);
       }
     }
     if (c.kind === "FieldExpr") {
@@ -1700,24 +1996,7 @@ export class JsGen {
       }
       const f = this.fns.get(c.name);
       if (f !== undefined) {
-        // 泛型调用点注入实例化字典：T 以裸类型名出现在第 i 个形参时由实参值推导；否则字典不可知。
-        // 字典推导到的实参先吊到临时量——own 实参的 take 表达式不得随 dictOf 二次求值（M1）
-        const dictSrc = f.decl.typeParams.map((tp) =>
-          f.decl.params.findIndex(
-            (p) => p.type !== null && p.type.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === tp.name,
-          ),
-        );
-        const usedInDict = new Set(dictSrc.filter((i) => i >= 0));
-        const args = e.args.map((a, i) => {
-          const code = this.arg(a);
-          return usedInDict.has(i) ? this.tmp(code) : code;
-        });
-        const dicts = dictSrc.map((i, ti) => {
-          const allowed = this.allowedMethodsForTypeParam(f.decl.typeParams[ti]!);
-          const allowedArg = allowed !== null ? `, ${JSON.stringify(allowed)}` : "";
-          return i >= 0 ? `rt.dictOf(${args[i]}, ${st}${allowedArg})` : `rt.dictOf(undefined, ${st}${allowedArg})`;
-        });
-        return this.tmp(`${f.js}(${[...dicts, ...args].join(", ")})`);
+        return this.emitGenericFnCall(f, e, st, want);
       }
       const args = e.args.map((a) => this.arg(a));
       return this.tmp(`rt.extern(${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
@@ -1754,7 +2033,13 @@ export class JsGen {
     }
     if (h.kind === "ArrayHead") {
       const elem = this.scalarOf(h.elem);
-      const co = (v: string): string => (elem !== null ? `rt.coerce(${v}, ${JSON.stringify(elem)}, ${st})` : v);
+      const elemTpIdx = this.bareTypeParamIdx(h.elem);
+      const co = (v: string): string =>
+        elem !== null
+          ? `rt.coerce(${v}, ${JSON.stringify(elem)}, ${st})`
+          : elemTpIdx >= 0
+            ? `rt.coerce(${v}, __td${elemTpIdx}.name, ${st})`
+            : v;
       if (e.init.kind === "FillInit") {
         const n = this.gv(h.len);
         const v = this.gv(e.init.value);
@@ -1766,7 +2051,7 @@ export class JsGen {
     }
     const path = h.type.path;
     if (path.length >= 2) {
-      const owner = path[path.length - 2] ?? "";
+      const owner = this.resolveOwnerName(path[path.length - 2] ?? "");
       const v = this.variants.get(`${owner}.${lastSeg(path)}`);
       if (v === undefined || v.record === null) throw new Unsupported(`未知的记录变体 ${path.join(".")}`, e.span);
       if (e.init.kind !== "FieldInits") throw new Unsupported("记录变体须字段初始化", e.span);
@@ -1778,7 +2063,7 @@ export class JsGen {
       const ps = v.record.map((n) => vals.get(n) ?? "undefined");
       return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(v.name)}, [${ps.join(", ")}])`);
     }
-    const name = lastSeg(path);
+    const name = this.resolveOwnerName(lastSeg(path));
     const decl = this.structs.get(name);
     if (decl === undefined) throw new Unsupported(`未知的结构体 ${name}`, e.span);
     if (e.init.kind !== "FieldInits") throw new Unsupported("结构体须字段初始化", e.span);

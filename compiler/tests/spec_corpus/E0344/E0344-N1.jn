@@ -1,0 +1,7 @@
+// case: E0344-N1
+// spec: next/00 §2.4、§3.11
+// expect: E0344
+// mode: run
+// milestone: M4
+
+const BAD_DIV: i64 = 10 / 0

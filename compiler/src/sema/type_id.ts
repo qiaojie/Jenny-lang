@@ -43,27 +43,36 @@ const BUILTIN_TYPE_NAMES = new Set<string>([
   ...Object.keys(SCALAR_LAYOUT),
   "void",
   "never",
+  "Ordering",
   "Vec",
   "SlotBuf",
   "SlotPut",
   "Range",
   "RangeInclusive",
   "BumpArena",
+  "FiberLocal",
+  "ThreadLocal",
   "BoundsError",
   "CastError",
   "StrError",
+  "ArenaError",
+  "HandleError",
 ]);
 
 export interface TypeQueryContext {
   /** 当前模块限定前缀（单文件模式为 `"<main>"`，包模式为 `"<pkg_id>::<mod_path>"`） */
   readonly pkgModPrefix?: string;
+  /** 目标平台指针字节宽度（默认 8 = 64 位；4 = 32 位，驱动 isize/usize 与指针类布局） */
+  readonly targetPtrBytes?: 4 | 8;
   readonly structs: ReadonlyMap<string, StructDecl>;
   readonly enums: ReadonlyMap<string, EnumDecl>;
   readonly errors: ReadonlyMap<string, ErrorDecl>;
   /** 可选：跨模块名义类型的归属 `<pkg_id>::<mod_path>` 查询 */
   readonly ownerPkgMod?: (declName: string) => string | null;
-  /** 可选：关联类型投影归一化 */
+  /** 可选：关联类型投影与透明类型别名归一化 */
   readonly resolveType?: (t: TypeExpr) => TypeExpr;
+  /** 可选：通用编译期整型常量求值器（CTFE） */
+  readonly evalConstInt?: (e: Expr) => number | null;
 }
 
 /** 标准 32 位 FNV-1a（offset_basis = 0x811c9dc5, prime = 0x01000193） */
@@ -101,8 +110,16 @@ function substTypeExpr(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): TypeExp
       return { ...t, inner: substTypeExpr(t.inner, env) };
     case "TypeRef":
       return { ...t, inner: substTypeExpr(t.inner, env) };
-    case "TypeArray":
-      return { ...t, elem: substTypeExpr(t.elem, env) };
+    case "TypeArray": {
+      const elem = substTypeExpr(t.elem, env);
+      if (t.lenExpr?.kind === "IdentExpr") {
+        const hit = env.get(t.lenExpr.name);
+        if (hit?.kind === "TypeConstArg") {
+          return { ...t, lenExpr: hit.expr, elem };
+        }
+      }
+      return { ...t, elem };
+    }
     case "TypeSlice":
       return { ...t, elem: substTypeExpr(t.elem, env) };
     case "TypeTuple":
@@ -133,6 +150,8 @@ export function containsBrand(
   switch (t.kind) {
     case "TypeBrand":
       return true;
+    case "TypeConstArg":
+      return false;
     case "TypeRef":
       if (t.brand !== null) return true;
       return containsBrand(t.inner, ctx, seen);
@@ -218,20 +237,52 @@ export function evalConstTypeQuery(
   typeParams: ReadonlySet<string> = new Set(),
   seen: Set<string> = new Set(),
 ): number | null {
-  if (e.kind === "LiteralExpr" && e.litKind === "int") {
-    const n = Number(e.value.replaceAll("_", ""));
-    return Number.isFinite(n) && n >= 0 ? n : null;
+  if (ctx.evalConstInt !== undefined) {
+    const v = ctx.evalConstInt(e);
+    if (v !== null) return v >= 0 ? v : null;
   }
-  if (e.kind === "TypeQueryExpr" && (e.op === "sizeof" || e.op === "alignof")) {
-    const layout = evalLayout(e.targetType, ctx, typeParams, seen);
-    if (layout === null) return null;
-    return e.op === "sizeof" ? layout.size : layout.align;
-  }
-  return null;
+  const evalSigned = (expr: Expr): number | null => {
+    if (ctx.evalConstInt !== undefined) {
+      const v = ctx.evalConstInt(expr);
+      if (v !== null) return v;
+    }
+    if (expr.kind === "LiteralExpr" && expr.litKind === "int") {
+      const n = Number(expr.value.replaceAll("_", ""));
+      return Number.isFinite(n) ? n : null;
+    }
+    if (expr.kind === "GroupExpr") {
+      return evalSigned(expr.inner);
+    }
+    if (expr.kind === "UnaryExpr" && expr.op === "-") {
+      const v = evalSigned(expr.operand);
+      return v !== null ? -v : null;
+    }
+    if (expr.kind === "BinaryExpr") {
+      const l = evalSigned(expr.left);
+      const r = evalSigned(expr.right);
+      if (l === null || r === null) return null;
+      switch (expr.op) {
+        case "+": return l + r;
+        case "-": return l - r;
+        case "*": return l * r;
+        case "/": return r !== 0 ? Math.trunc(l / r) : null;
+        case "%": return r !== 0 ? Math.trunc(l % r) : null;
+        default: return null;
+      }
+    }
+    if (expr.kind === "TypeQueryExpr" && (expr.op === "sizeof" || expr.op === "alignof")) {
+      const layout = evalLayout(expr.targetType, ctx, typeParams, seen);
+      if (layout === null) return null;
+      return expr.op === "sizeof" ? layout.size : layout.align;
+    }
+    return null;
+  };
+  const res = evalSigned(e);
+  return res !== null && res >= 0 ? res : null;
 }
 
 /**
- * 计算类型 `T` 的编译期物理尺寸与对齐 `{ size, align }`（64 位目标，next/01 §2.2）。
+ * 计算类型 `T` 的编译期物理尺寸与对齐 `{ size, align }`（默认 64 位目标，支持 targetPtrBytes = 4 | 8，next/01 §2.2 & P-17 §2.5）。
  * 若 `T` 为 `void`、`never`、裸 `dyn Trait` / `mut dyn Trait` 或含未单态化类型形参，返回 `null`。
  */
 export function evalLayout(
@@ -240,27 +291,41 @@ export function evalLayout(
   typeParams: ReadonlySet<string> = new Set(),
   seen: Set<string> = new Set(),
 ): { size: number; align: number } | null {
+  const P = ctx.targetPtrBytes ?? 8;
   const t = ctx.resolveType !== undefined ? ctx.resolveType(raw) : raw;
   switch (t.kind) {
     case "TypeBrand":
+    case "TypeConstArg":
     case "TypeDyn":
       return null;
     case "TypeSlice":
     case "TypeFn":
-      return { size: 16, align: 8 };
+      return { size: 2 * P, align: P };
     case "TypeRef": {
-      const inner = t.inner.kind === "TypeNullable" ? t.inner.inner : t.inner;
-      if (inner.kind === "TypeDyn" || inner.kind === "TypeFn") {
-        return { size: 16, align: 8 };
+      const innerRaw = t.inner.kind === "TypeNullable" ? t.inner.inner : t.inner;
+      const inner = ctx.resolveType !== undefined ? ctx.resolveType(innerRaw) : innerRaw;
+      // closure_box: heap fn(...) -> ... / gc fn(...) -> ... => { ptr, drop_fn, size } = 3 * P
+      if ((t.ctor === "heap" || t.ctor === "gc") && !t.params.includes("weak") && inner.kind === "TypeFn") {
+        return { size: 3 * P, align: P };
       }
-      if (
-        t.ctor === "arena" &&
-        (inner.kind === "TypeSlice" ||
-          (inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "str"))
-      ) {
-        return { size: 16, align: 8 };
+      // dyn_object: heap dyn Trait / gc dyn Trait / borrow dyn Trait => 2 * P
+      if (inner.kind === "TypeDyn") {
+        return { size: 2 * P, align: P };
       }
-      return { size: 8, align: 8 };
+      // arena_ref(T): arena('a) str => 3 * P (24B on 64-bit); arena('a) T => 2 * P (16B on 64-bit)
+      if (t.ctor === "arena") {
+        if (inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "str") {
+          return { size: 3 * P, align: P };
+        }
+        if (evalLayout(inner, ctx, typeParams, seen) === null) return null;
+        return { size: 2 * P, align: P };
+      }
+      // gc_weak(T): gc(weak) T => 1 * P (8B on 64-bit)
+      if (t.ctor === "gc" && t.params.includes("weak")) {
+        if (evalLayout(inner, ctx, typeParams, seen) === null) return null;
+        return { size: P, align: P };
+      }
+      return { size: P, align: P };
     }
     case "TypeNullable": {
       // 非空指针 / 函数引用走空指针位优化，与内层同宽
@@ -274,9 +339,16 @@ export function evalLayout(
       return { size, align };
     }
     case "TypeResult": {
-      const ok = evalLayout(t.ok, ctx, typeParams, seen);
+      // result(T, E): void ! E => 2 * P (16B on 64-bit); T ! E => alignUp(max(size(T), 2*P) + P, max(align(T), P))
+      const okResolved = ctx.resolveType !== undefined ? ctx.resolveType(t.ok) : t.ok;
+      if (okResolved.kind === "TypeName" && okResolved.path.length === 1 && okResolved.path[0] === "void") {
+        return { size: 2 * P, align: P };
+      }
+      const ok = evalLayout(okResolved, ctx, typeParams, seen);
       if (ok === null) return null;
-      return { size: Math.max(16, alignUp(8 + ok.size, 8)), align: 8 };
+      const align = Math.max(P, ok.align);
+      const maxPayload = Math.max(ok.size, 2 * P);
+      return { size: alignUp(maxPayload + P, align), align };
     }
     case "TypeArray": {
       const n = evalArrayLen(t, ctx, typeParams, seen);
@@ -301,6 +373,20 @@ export function evalLayout(
       const declName = t.path[t.path.length - 1] ?? "";
       if (declName === "void" || declName === "never") return null;
       if (typeParams.has(declName)) return null;
+      if (declName === "isize" || declName === "usize") {
+        return { size: P, align: P };
+      }
+      if (declName === "str" || declName === "literal" || declName === "String" || declName === "AnyError") {
+        return { size: 2 * P, align: P };
+      }
+      if (declName === "Ordering") {
+        return { size: 1, align: 1 };
+      }
+      if (declName === "FiberLocal" || declName === "ThreadLocal") {
+        const arg = lastTypeArgs(t)[0];
+        if (arg !== undefined && evalLayout(arg, ctx, typeParams, seen) === null) return null;
+        return { size: 4, align: 4 };
+      }
       const scalar = SCALAR_LAYOUT[declName];
       if (scalar !== undefined) return scalar;
       if (declName === "Vec" || declName === "SlotBuf" || declName === "BumpArena") {
@@ -308,21 +394,33 @@ export function evalLayout(
         for (const a of args) {
           if (a.kind !== "TypeBrand" && evalLayout(a, ctx, typeParams, seen) === null) return null;
         }
-        return { size: 24, align: 8 };
+        return { size: 3 * P, align: P };
       }
       if (declName === "SlotPut") {
-        return { size: 16, align: 8 };
+        const arg = lastTypeArgs(t)[0];
+        const el = arg !== undefined ? evalLayout(arg, ctx, typeParams, seen) : { size: P, align: P };
+        if (el === null) return null;
+        const maxAlign = Math.max(P, el.align);
+        const maxPayload = Math.max(P, el.size);
+        return { size: alignUp(alignUp(1, maxAlign) + maxPayload, maxAlign), align: maxAlign };
       }
       if (declName === "Range" || declName === "RangeInclusive") {
         const arg = lastTypeArgs(t)[0];
-        const el = arg !== undefined ? evalLayout(arg, ctx, typeParams, seen) : { size: 8, align: 8 };
+        const el = arg !== undefined ? evalLayout(arg, ctx, typeParams, seen) : { size: P, align: P };
         if (el === null) return null;
         return { size: el.size * 2, align: el.align };
       }
-      if (declName === "BoundsError" || declName === "CastError" || declName === "StrError" || ctx.errors.has(declName)) {
-        return { size: 16, align: 8 };
+      if (
+        declName === "BoundsError" ||
+        declName === "CastError" ||
+        declName === "StrError" ||
+        declName === "ArenaError" ||
+        declName === "HandleError" ||
+        ctx.errors.has(declName)
+      ) {
+        return { size: 2 * P, align: P };
       }
-      if (seen.has(declName)) return { size: 8, align: 8 };
+      if (seen.has(declName)) return { size: P, align: P };
       const st = ctx.structs.get(declName);
       if (st !== undefined) {
         const args = lastTypeArgs(t);
@@ -398,6 +496,11 @@ export function canonicalTypeParts(
   switch (t.kind) {
     case "TypeBrand":
       return { pkgModKey: "builtin", canonicalKey: `'${t.name}` };
+    case "TypeConstArg": {
+      const n = evalConstTypeQuery(t.expr, ctx);
+      const valStr = n !== null ? String(n) : t.expr.kind === "LiteralExpr" ? t.expr.value : "const";
+      return { pkgModKey: "builtin", canonicalKey: valStr };
+    }
     case "TypeNullable":
       return { pkgModKey: "builtin", canonicalKey: `opt<${full(t.inner)}>` };
     case "TypeResult": {
@@ -479,7 +582,12 @@ export function canonicalTypeParts(
       return { pkgModKey: "builtin", canonicalKey: `${tag}<${full(t.inner)}>` };
     }
     case "TypeName": {
-      const declName = t.path[t.path.length - 1] ?? "";
+      const rawName = t.path[t.path.length - 1] ?? "";
+      const P = ctx.targetPtrBytes ?? 8;
+      const declName =
+        rawName === "isize" ? (P === 4 ? "i32" : "i64") :
+        rawName === "usize" ? (P === 4 ? "u32" : "u64") :
+        rawName;
       const args = lastTypeArgs(t);
       const argsSuffix = args.length > 0 ? `<${args.map((a) => full(a)).join(",")}>` : "";
       if (BUILTIN_TYPE_NAMES.has(declName)) {

@@ -689,12 +689,18 @@ function branchValue(model: DesugarResult, e: Extract<CoreExpr, { kind: "branch"
   return ty;
 }
 
+function normScalarName(n: string): string {
+  if (n === "isize") return "i64";
+  if (n === "usize") return "u64";
+  return n;
+}
+
 export function typeEq(a: CoreType | null, b: CoreType | null): boolean {
   if (a === null || b === null) return a === b;
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
     case "name":
-      return a.name === (b as { name: string }).name && a.args.length === (b as { args: readonly CoreType[] }).args.length &&
+      return normScalarName(a.name) === normScalarName((b as { name: string }).name) && a.args.length === (b as { args: readonly CoreType[] }).args.length &&
         a.args.every((x, i) => typeEq(x, (b as { args: readonly CoreType[] }).args[i]));
     case "star":
     case "nullable":

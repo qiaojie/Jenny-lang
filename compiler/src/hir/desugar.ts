@@ -28,6 +28,7 @@ import type {
   Pattern,
   Stmt,
   StructDecl,
+  TypeAliasDecl,
   TypeExpr,
   TypeName,
   TypeParam,
@@ -55,23 +56,69 @@ const opaque = (span: SourceSpan, path: readonly string[] | null = null): CoreEx
   span,
 });
 
-function coreType(t: TypeExpr | null): CoreType | null {
+function substSurfaceType(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): TypeExpr {
+  if (env.size === 0) return t;
+  switch (t.kind) {
+    case "TypeName": {
+      if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
+        const hit = env.get(t.path[0] ?? "");
+        if (hit !== undefined) return hit;
+      }
+      return { ...t, segArgs: t.segArgs.map((as) => as.map((a) => substSurfaceType(a, env))) };
+    }
+    case "TypeNullable":
+      return { ...t, inner: substSurfaceType(t.inner, env) };
+    case "TypeRef":
+      return { ...t, inner: substSurfaceType(t.inner, env) };
+    case "TypeArray":
+      return { ...t, elem: substSurfaceType(t.elem, env) };
+    case "TypeSlice":
+      return { ...t, elem: substSurfaceType(t.elem, env) };
+    case "TypeTuple":
+      return { ...t, items: t.items.map((i) => substSurfaceType(i, env)) };
+    case "TypeFn":
+      return {
+        ...t,
+        params: t.params.map((p) => substSurfaceType(p, env)),
+        ret: { ...t.ret, type: substSurfaceType(t.ret.type, env) },
+      };
+    case "TypeResult":
+      return { ...t, ok: substSurfaceType(t.ok, env) };
+    default:
+      return t;
+  }
+}
+
+function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): CoreType | null {
   if (t === null) return null;
   switch (t.kind) {
     case "TypeName": {
       // impl 体内 Self 解析为宿主名（MVP 单文件，不处理模块段）
       const last = t.path[t.path.length - 1] ?? "";
       const name = t.path[0] === "Self" && selfAlias !== null && t.path.length === 1 ? selfAlias : last;
+      const alias = typeAliases.get(name);
+      if (alias !== undefined && alias.targets.length === 1 && !seenAliases.has(name)) {
+        seenAliases.add(name);
+        const args = lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg");
+        const tps = alias.typeParams.filter((tp) => !tp.isConst);
+        const env = new Map<string, TypeExpr>();
+        tps.forEach((tp, i) => {
+          if (args[i] !== undefined) env.set(tp.name, args[i]!);
+        });
+        const expanded = coreType(substSurfaceType(alias.targets[0]!, env), seenAliases);
+        seenAliases.delete(name);
+        return expanded;
+      }
       return {
         kind: "name",
         name,
-        args: lastTypeArgs(t).map((a) => coreType(a) ?? unknown()),
+        args: lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown()),
       };
     }
     case "TypeRef":
       // MVP 语义只认 heap（原 *T）；其余构造器 deferred，语义层按未知处理
       if (t.ctor === "heap" && t.inner.kind !== "TypeDyn" && t.inner.kind !== "TypeFn") {
-        return { kind: "star", inner: coreType(t.inner) ?? unknown() };
+        return { kind: "star", inner: coreType(t.inner, seenAliases) ?? unknown() };
       }
       // S1.3：heap dyn / heap fn 为堆上擦除载体——star 归 unique 存储类；
       // dyn 具体类型以 name("dyn", [trait]) 保留 trait 名供分发/检查使用
@@ -80,30 +127,31 @@ function coreType(t: TypeExpr | null): CoreType | null {
       }
       if (t.ctor === "heap" && t.inner.kind === "TypeFn") {
         const f = t.inner;
-        return { kind: "star", inner: { kind: "closure", params: f.params.map((p) => coreType(p) ?? unknown()), modes: f.paramModes, ret: coreType(f.ret.type) } };
+        return { kind: "star", inner: { kind: "closure", params: f.params.map((p) => coreType(p, seenAliases) ?? unknown()), modes: f.paramModes, ret: coreType(f.ret.type, seenAliases) } };
       }
       return unknown();
     case "TypeNullable":
-      return { kind: "nullable", inner: coreType(t.inner) ?? unknown() };
+      return { kind: "nullable", inner: coreType(t.inner, seenAliases) ?? unknown() };
     case "TypeSlice":
-      return { kind: "slice", elem: coreType(t.elem) ?? unknown() };
+      return { kind: "slice", elem: coreType(t.elem, seenAliases) ?? unknown() };
     case "TypeArray":
-      return { kind: "array", elem: coreType(t.elem) ?? unknown() };
+      return { kind: "array", elem: coreType(t.elem, seenAliases) ?? unknown() };
     case "TypeTuple":
       // 单元素圆括号是分组，不是一元组（core/01 §7；附录 A“元组 / 分组”）
-      if (t.items.length === 1) return coreType(t.items[0]);
-      return { kind: "tuple", items: t.items.map((i) => coreType(i) ?? unknown()) };
+      if (t.items.length === 1) return coreType(t.items[0], seenAliases);
+      return { kind: "tuple", items: t.items.map((i) => coreType(i, seenAliases) ?? unknown()) };
     case "TypeFn":
       return {
         kind: "closure",
-        params: t.params.map((p) => coreType(p) ?? unknown()),
+        params: t.params.map((p) => coreType(p, seenAliases) ?? unknown()),
         modes: t.paramModes,
-        ret: coreType(t.ret.type),
+        ret: coreType(t.ret.type, seenAliases),
       };
     case "TypeResult":
       // 类型实参位置的 T ! E：值类型按 ok 侧取（错误侧不进签名）
-      return coreType(t.ok);
+      return coreType(t.ok, seenAliases);
     case "TypeBrand":
+    case "TypeConstArg":
       return unknown();
     case "TypeDyn":
       // S1.3：栈 dyn 胖指针=视图位（name 键 "dyn"/"mutdyn" 带 trait 名）；借用语义由检查侧承担
@@ -145,6 +193,7 @@ function initExprs(init: InitList): CoreExpr[] {
 let opaquePaths: ReadonlySet<object> = new Set();
 let enumNames: Set<string> = new Set();
 let selfAlias: string | null = null;
+let typeAliases: Map<string, TypeAliasDecl> = new Map();
 
 function isOpaquePath(e: Expr): boolean {
   return opaquePaths.has(e);
@@ -808,7 +857,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
 function structInfo(d: StructDecl): StructInfo {
   return {
     name: d.name,
-    typeParams: d.typeParams.map((tp) => tp.name),
+    typeParams: d.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name),
     fields: d.members
       .filter((m) => m.kind === "FieldDecl")
       .map((m) => ({ name: m.name, ty: coreType(m.type) ?? unknown() })),
@@ -857,7 +906,7 @@ function registerSig(
     }));
     const ret = coreType(fn.ret !== null ? fn.ret.type : null);
     sigs.set(owner !== null ? `${owner}.${fn.name}` : fn.name, {
-      typeParams: fn.typeParams.map((tp) => tp.name),
+      typeParams: fn.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name),
       params,
       ret,
     });
@@ -893,7 +942,7 @@ function pushFn(fn: FnDecl, owner: string | null, ownerTypeParams: readonly Type
       span: p.span,
     }));
     const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
-    const allTps = [...ownerTypeParams, ...fn.typeParams];
+    const allTps = [...ownerTypeParams, ...fn.typeParams].filter((tp) => !tp.isConst);
     const typeParamBounds: Record<string, string[]> = {};
     for (const tp of allTps) {
       const bs = (tp.bounds ?? [])
@@ -930,6 +979,12 @@ export function desugarModule(
   opaquePaths = opaque;
   enumNames = new Set();
   selfAlias = null;
+  typeAliases = new Map();
+  for (const mod of [...externalDecls, file]) {
+    for (const item of mod.items) {
+      if (item.kind === "TypeAliasDecl") typeAliases.set(item.name, item);
+    }
+  }
   const structs = new Map<string, StructInfo>();
   const enums = new Map<string, EnumInfo>();
   const sigs = new Map<string, FnSig>();
@@ -991,7 +1046,7 @@ export function desugarModule(
         case "ErrorDecl":
           enums.set(item.name, {
             name: item.name,
-            typeParams: item.kind === "EnumDecl" ? item.typeParams.map((tp) => tp.name) : [],
+            typeParams: item.kind === "EnumDecl" ? item.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name) : [],
             variants: variantInfos(item),
             isError: item.kind === "ErrorDecl",
           });

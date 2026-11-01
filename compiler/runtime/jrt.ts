@@ -143,6 +143,14 @@ export interface VecV {
   readonly t: string;
   buf: Buf;
 }
+/** SlotBuf 头：固定容量槽位缓冲区（next/10 §2.2 / library/builtin/slots.jni） */
+export interface SlotBufV {
+  readonly k: "slotbuf";
+  readonly t: string;
+  readonly cap: number;
+  readonly res: Res;
+  readonly cells: (Cell | null)[];
+}
 export interface StrBuf {
   readonly res: Res | null; // null = 静态区（literal），永不释放
   readonly text: string;
@@ -199,6 +207,7 @@ export type Value =
   | EnumV
   | Box
   | VecV
+  | SlotBufV
   | StrV
   | View
   | Loc
@@ -765,13 +774,13 @@ export class Runtime {
    * 并携带形参 Trait 约束允许调用的方法白名单 `allowedMethods`（null 表示未受静态本地约束限制）。
    * 值给不出类型信息（形参未以裸 `T` 出现）时 name 为 null —— 谓词位按不可知假处理。
    */
-  dictOf(v: Value, site: string, allowedMethods?: readonly string[]): TypeDict {
-    const allowed = allowedMethods !== undefined ? new Set(allowedMethods) : null;
-    const name = this.valueTypeName(v, site);
+  dictOf(v: Value, site: string, allowedMethods?: readonly string[] | null, nameHint?: string | null): TypeDict {
+    const allowed = allowedMethods != null ? new Set(allowedMethods) : null;
+    const name = nameHint ?? this.valueTypeName(v, site);
     if (name === null) {
       return { k: "tdict", name: null, id: 0n, size: 0n, align: 1n, trivialCopy: false, needsDrop: false, allowedMethods: allowed };
     }
-    const st = this.valueStorage(v, site);
+    const st = v !== undefined ? this.valueStorage(v, site) : this.nameStorage(name);
     const { size, align } = this.layoutOfName(name);
     return {
       k: "tdict",
@@ -783,6 +792,33 @@ export class Runtime {
       needsDrop: st === "unique" || st === "shared",
       allowedMethods: allowed,
     };
+  }
+
+  dictOfType(name: string | null, site: string, allowedMethods?: readonly string[] | null): TypeDict {
+    return this.dictOf(undefined, site, allowedMethods, name);
+  }
+
+  private nameStorage(name: string): "trivial" | "shared" | "unique" {
+    if (
+      isIntTy(name) ||
+      name === "f32" ||
+      name === "f64" ||
+      name === "bool" ||
+      name === "char" ||
+      name === "void" ||
+      name === "str" ||
+      name === "literal" ||
+      name === "Ordering"
+    ) {
+      return "trivial";
+    }
+    if (name === "String") return "shared";
+    if (name.startsWith("Vec<") || name.startsWith("SlotBuf<") || name.startsWith("heap ") || name === "AnyError") {
+      return "unique";
+    }
+    const desc = this.types.get(name);
+    if (desc?.hook != null) return "unique";
+    return "trivial";
   }
 
   /** 值的具体类型名（type_id 推导与 dyn 分发的诊断用）：位置与堆壳透明穿透 */
@@ -803,6 +839,8 @@ export class Runtime {
         return "String";
       case "vec":
         return `Vec<${d.t}>`;
+      case "slotbuf":
+        return `SlotBuf<${d.t}>`;
       case "int":
         return d.w ?? "i64";
       case "char":
@@ -920,6 +958,21 @@ export class Runtime {
           c.gen++;
         }
         this.release(buf.res, "buf", site);
+        return;
+      }
+      case "slotbuf": {
+        if (!v.res.live) throw new Violation("DOUBLE_DROP", `SlotBuf 缓冲区（分配于 ${v.res.site}）被重复释放`, site);
+        for (let i = v.cells.length - 1; i >= 0; i--) {
+          const c = v.cells[i];
+          if (c !== null && c !== undefined) {
+            if (c.state === "alive") this.dropValue(c.value, site);
+            c.state = "moved";
+            c.dead = true;
+            c.gen++;
+            v.cells[i] = null;
+          }
+        }
+        this.release(v.res, "buf", site);
         return;
       }
       case "str":
@@ -2000,7 +2053,7 @@ export class Runtime {
     if (isIntTy(ty)) {
       if (name === "MIN") return this.int(intRange(ty).min, ty);
       if (name === "MAX") return this.int(intRange(ty).max, ty);
-      if (name === "BITS") return this.int(bitsOf(ty).bits, "i64");
+      if (name === "BITS") return this.int(bitsOf(ty).bits, "usize");
     }
     if (ty === "f32" || ty === "f64") {
       if (name === "MIN") return ty === "f32" ? -3.4028234663852886e38 : -Number.MAX_VALUE;
@@ -2010,13 +2063,13 @@ export class Runtime {
       if (name === "INFINITY") return Infinity;
       if (name === "NEG_INFINITY") return -Infinity;
       if (name === "NAN") return NaN;
-      if (name === "BITS") return this.int(ty === "f32" ? 32n : 64n, "i64");
+      if (name === "BITS") return this.int(ty === "f32" ? 32n : 64n, "usize");
     }
     if (ty === "char") {
       if (name === "MIN") return this.char("\u0000");
       if (name === "MAX") return this.char("\u{10FFFF}");
       if (name === "REPLACEMENT_CHAR") return this.char("\uFFFD");
-      if (name === "BITS") return this.int(32n, "i64");
+      if (name === "BITS") return this.int(32n, "usize");
     }
     throw new TypeConfusion(`jrt：未定义的标量常量 ${ty}.${name} @${site}`);
   }
@@ -2069,6 +2122,17 @@ export class Runtime {
     const user = this.methods.get(t)?.get(name);
     if (user !== undefined) return user.fn(...args);
     if (t === "Vec" && (name === "new" || name === "with_capacity")) return this.vec("?", site);
+    if (t === "SlotBuf" && (name === "new" || name === "with_capacity")) {
+      const cv = this.val(args[0], site);
+      const cap = isInt(cv) && cv.v >= 0n ? Number(cv.v) : 0;
+      return {
+        k: "slotbuf",
+        t: "?",
+        cap,
+        res: this.newRes("buf", "SlotBuf<?>", site),
+        cells: Array.from({ length: cap }, () => null),
+      };
+    }
     if (t === "String") {
       if (name === "new" || name === "with_capacity") return this.string("", site);
       if (name === "from_str") return this.string(this.text(args[0], site), site);
@@ -2147,7 +2211,7 @@ export class Runtime {
     if (td !== undefined && td.allowedMethods !== null && !td.allowedMethods.has(name)) {
       throw new TypeConfusion(`jrt：泛型见证字典未包含方法 ${name} @${site}`);
     }
-    return this.call(recv, name, args, site, scalarHint);
+    return this.call(recv, name, args, site, scalarHint ?? (td?.name === "f32" ? "f32" : undefined));
   }
 
   /** 泛型形参 `T.f(...)` 上的受约束关联函数分派（next/01 §3.4 JnWitnessDict） */
@@ -2214,6 +2278,43 @@ export class Runtime {
         return base.t === "Range"
           ? !this.ltVal(x, s, site) && this.ltVal(x, e, site)
           : !this.ltVal(x, s, site) && !this.ltVal(e, x, site);
+      }
+    }
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "slotbuf") {
+      if (!base.res.live) throw new Violation("UAF", `SlotBuf 缓冲区（分配于 ${base.res.site}）已释放`, site);
+      switch (name) {
+        case "len": {
+          let n = 0;
+          for (const c of base.cells) if (c !== null) n++;
+          return this.int(BigInt(n), "isize");
+        }
+        case "cap":
+          return this.int(BigInt(base.cap), "isize");
+        case "is_occupied": {
+          const i = this.val(a0, site);
+          if (!isInt(i) || i.v < 0n || i.v >= BigInt(base.cap)) return false;
+          return base.cells[Number(i.v)] !== null;
+        }
+        case "put": {
+          const idx = base.cells.findIndex((c) => c === null);
+          if (idx < 0) return this.enumv("SlotPut", "Full", [a0]);
+          base.cells[idx] = new Cell(this.nextId++, `SlotBuf[${idx}]`, a0, "alive", true, site);
+          return this.enumv("SlotPut", "Placed", [this.int(BigInt(idx), "isize")]);
+        }
+        case "take": {
+          const i = this.val(a0, site);
+          if (!isInt(i) || i.v < 0n || i.v >= BigInt(base.cap)) {
+            throw new Fault("INDEX_OUT_OF_BOUNDS", `SlotBuf.take 下标不在 [0, ${base.cap})`, site);
+          }
+          const c = base.cells[Number(i.v)] ?? null;
+          if (c === null) return null;
+          const out = c.value;
+          c.state = "moved";
+          c.dead = true;
+          c.gen++;
+          base.cells[Number(i.v)] = null;
+          return out;
+        }
       }
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") {
@@ -2740,6 +2841,7 @@ export class Runtime {
         return v.sb.res === null ? "trivial" : "shared";
       case "box":
       case "vec":
+      case "slotbuf":
         return "unique";
       case "rec": {
         if (v.res !== null) return "unique";
@@ -2924,6 +3026,9 @@ export class Runtime {
         return;
       case "vec":
         for (const c of this.vecOf(v0, site).buf.cells) if (c.state === "alive") this.probe(c.value, site, seen);
+        return;
+      case "slotbuf":
+        for (const c of v0.cells) if (c !== null && c.state === "alive") this.probe(c.value, site, seen);
         return;
       case "res":
         return this.probe(v0.v, site, seen);

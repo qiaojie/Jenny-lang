@@ -28,12 +28,12 @@ async function test(name: string, fn: () => void | Promise<void>): Promise<void>
 
 // ---- 正例 1：真值源解析统计量（对齐 §1.2 / §1.5 / 附录 A） ------------------
 const analysis = analyzeSpec(doc);
-await test("附录 A 解析出 135 条产生式（2026-10-31 S1.4c-2 增 TypeQueryExpr）", () => {
-  assert.equal(analysis.productions.length, 135);
+await test("附录 A 解析出 142 条产生式（2026-11-01 P-17 增 ConstDecl/TypeAliasDecl/ConstGenericParam 等）", () => {
+  assert.equal(analysis.productions.length, 142);
 });
-await test("§1.2 关键字表 = 49 项，且与标题声明数一致", () => {
-  assert.equal(analysis.keywords.length, 49);
-  assert.equal(analysis.declaredKeywordTotal, 49);
+await test("§1.2 关键字表 = 50 项（2026-11-01 P-17 增 const），且与标题声明数一致", () => {
+  assert.equal(analysis.keywords.length, 50);
+  assert.equal(analysis.declaredKeywordTotal, 50);
 });
 await test("§1.5 优先级表 = 14 级，级号 1..14 连续", () => {
   assert.equal(analysis.operatorLevels.length, 14);
@@ -79,14 +79,14 @@ await test("规范文档删掉保留字 guard → 规则①违规且点名 guard
   const tampered = doc.replace("`is` `guard`", "`is`"); // §1.2 表格中删除 guard
   assert.notEqual(tampered, doc);
   const a2 = analyzeSpec(tampered);
-  assert.equal(a2.keywords.length, 48);
+  assert.equal(a2.keywords.length, 49);
   // guard 仍在 EBNF（GuardStmt）中引用 → 正向规则①触发；行内计数与总数声明同时报漂移
   assert.ok(
     a2.violations.some((v) => v.includes('"guard"') && v.includes("产生式 GuardStmt")),
     `应报 guard 不在关键字表；实际：${a2.violations.join(" | ")}`,
   );
   assert.ok(a2.violations.some((v) => v.includes("声明 16 个关键字，实列 15 个")));
-  assert.ok(a2.violations.some((v) => v.includes("共 49 个关键字，实列 48 个")));
+  assert.ok(a2.violations.some((v) => v.includes("共 50 个关键字，实列 49 个")));
 });
 
 // ---- 反例 3：规范文档 §1.5 篡改优先级 token（|> → ||>）→ 规则②违规 ---------

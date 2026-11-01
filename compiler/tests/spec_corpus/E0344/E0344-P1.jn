@@ -1,0 +1,13 @@
+// case: E0344-P1
+// spec: next/00 §2.4、§3.11
+// expect: -
+// mode: run
+// milestone: M4
+
+const MASK: u64 = (1 << 8) - 1
+const BUF_LEN: usize = sizeof<u64>() * 2
+
+fn check_buf() -> usize {
+  val buf: [BUF_LEN]u8 = [BUF_LEN]u8 { fill: 0 }
+  return buf.len().as<usize>() + MASK.as<usize>()
+}

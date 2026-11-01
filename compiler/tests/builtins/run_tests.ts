@@ -4,7 +4,8 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "../../src/grammar/ebnf_sync.ts";
 import { checkBuiltins } from "../../src/sema/builtin_sync.ts";
@@ -12,8 +13,11 @@ import { extractSegments } from "../../src/frontend/fence_extractor.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { checkModule } from "../../src/sema/check.ts";
+import { evalLayout, type TypeQueryContext } from "../../src/sema/type_id.ts";
 import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType } from "../../src/verify/predicates.ts";
-import type { TypeExpr } from "../../src/frontend/surface_ast.ts";
+import { inferEffects } from "../../src/verify/effect_inferencer.ts";
+import { loadPackage } from "../../src/module/package.ts";
+import type { EnumDecl, ErrorDecl, StructDecl, TypeExpr } from "../../src/frontend/surface_ast.ts";
 import { load, parseSource, runOne } from "../../src/backend/js/run.ts";
 
 const root = repoRoot();
@@ -241,7 +245,7 @@ test("T8 标量关联常量（MIN/MAX/BITS/INFINITY/NAN/EPSILON/REPLACEMENT_CHAR
 fn scalar_consts() -> i64 {
   val a: i8 = i8.MIN
   val b: u8 = u8.MAX
-  val bits: u32 = i64.BITS
+  val bits: usize = i64.BITS
   val inf: f64 = f64.INFINITY
   val ninf: f64 = f64.NEG_INFINITY
   val nan: f64 = f64.NAN
@@ -306,9 +310,9 @@ test("T10 SlotBuf<T> / SlotPut<T> 结构化谓词与 put/take/is_occupied/len/ca
     checkCodes(`
 fn slot_ops() -> i64 {
   var b: SlotBuf<i64> = SlotBuf.new(2)
-  val i0: i64 = match b.put(own 10) {
-    SlotPut.Placed { index } -> index
-    SlotPut.Full { index, evicted } -> -1
+  val i0: isize = match b.put(own 10) {
+    SlotPut.Placed(index) -> index
+    SlotPut.Full(evicted) -> -1
   }
   val occ0: bool = b.is_occupied(i0)
   val t0: i64 = if b.take(i0) is some(v) { v } else { 0 }
@@ -320,6 +324,29 @@ fn slot_ops() -> i64 {
 `),
     [],
   );
+  const slotRes = runCode(
+    `
+fn slot_ops_exec() -> i64 {
+  var b: SlotBuf<i64> = SlotBuf.new(1)
+  val i0: isize = match b.put(own 10) {
+    SlotPut.Placed(index) -> index
+    SlotPut.Full(_) -> -1
+  }
+  val full_ev: i64 = match b.put(own 99) {
+    SlotPut.Placed(_) -> 0
+    SlotPut.Full(evicted) -> evicted
+  }
+  val occ0: bool = b.is_occupied(i0)
+  val t0: i64 = if b.take(i0) is some(v) { v } else { 0 }
+  if b.cap() == 1 && b.len() == 0 && occ0 && full_ev == 99 {
+    return t0
+  }
+  return 0
+}
+`,
+    "slot_ops_exec",
+  );
+  assert.equal(slotRes, 10n);
   assert.ok(
     checkCodes(`
 fn bad_slot() {
@@ -328,6 +355,211 @@ fn bad_slot() {
 }
 `).includes("E0339_UNKNOWN_MEMBER_OR_METHOD"),
   );
+});
+
+// 11. P-17 Gate 2：const 声明、CTFE 算术/位运算/.as<T>()、E0342 循环依赖、E0344 求值失败与 static E0704/E0713
+test("T11 P-17 const 声明、CTFE 求值、E0342 循环依赖、E0344 除零/移位越界与 static E0704/E0713", () => {
+  // 用户源码写 @builtin 报 E0112_UNKNOWN_ATTRIBUTE
+  assert.ok(checkCodes(`@builtin(opaque_struct) struct UserOpaque {}`).includes("E0112_UNKNOWN_ATTRIBUTE"));
+
+  // E0342 const 循环依赖
+  assert.ok(
+    checkCodes(`
+const A: i64 = B + 1
+const B: i64 = A + 1
+`).includes("E0342_CYCLIC_TYPE_OR_CONST"),
+  );
+
+  // E0344 除零、MIN / -1、移位越界、.try_as<T>()、运行期函数调用
+  assert.ok(checkCodes(`const Z: i64 = 10 / 0`).includes("E0344_NON_CONST_EXPR"));
+  assert.ok(checkCodes(`const M: i8 = i8.MIN / -1`).includes("E0344_NON_CONST_EXPR"));
+  assert.ok(checkCodes(`const S: u64 = 1 << 64`).includes("E0344_NON_CONST_EXPR"));
+  assert.ok(checkCodes(`const T: i32 = (100).try_as<i32>()`).includes("E0344_NON_CONST_EXPR"));
+  assert.ok(
+    checkCodes(`
+fn rt_fn() -> i64 { return 1 }
+const C: i64 = rt_fn()
+`).includes("E0344_NON_CONST_EXPR"),
+  );
+
+  // static E0704 与 E0713
+  assert.ok(checkCodes(`static BAD_VAL: i64 = 42`).includes("E0704_CROSS_DOMAIN_SEND"));
+  assert.ok(
+    checkCodes(`
+struct Node { v: i64 }
+static BAD_H: ThreadLocal<handle Node> = ThreadLocal.define(fn() -> handle Node {
+  return new handle Node { v: 0 }
+})
+`).includes("E0713_DOMAIN_BOUND_IN_THREAD_LOCAL"),
+  );
+
+  // const + CTFE + [Expr]T 端到端运行
+  const r = runCode(
+    `
+const PAGE: usize = 1 << 4
+const HALF: usize = PAGE / 2
+struct BufCfg {
+  const HEADER: usize = sizeof<u64>()
+  const TOTAL: usize = HALF + BufCfg.HEADER
+}
+fn ctfe_exec() -> usize {
+  val arr: [BufCfg.TOTAL]u8 = [BufCfg.TOTAL]u8 { fill: 3 }
+  return arr.len().as<usize>() + (arr[0]).as<usize>()
+}
+`,
+    "ctfe_exec",
+  );
+  assert.equal(r, 19n);
+});
+
+// 12. P-17 Gate 3：type 透明别名、候选类型集并集、泛型 <T: Set> 交集校验与 <T, const N: usize>
+test("T12 P-17 type 别名/类型集（E0342/E0343/E0515）、候选集交集校验与 const N 泛型参数", () => {
+  // E0342 type 别名循环
+  assert.ok(
+    checkCodes(`
+type T1 = T2
+type T2 = T1
+`).includes("E0342_CYCLIC_TYPE_OR_CONST"),
+  );
+
+  // E0343 类型集直接作值类型 / 内联并集作值类型 / 参数化并集
+  assert.ok(
+    checkCodes(`
+type Signed = i32 | i64
+fn f(x: Signed) {}
+`).includes("E0343_TYPE_SET_IN_VALUE_POSITION"),
+  );
+  assert.ok(checkCodes(`fn f(x: i32 | i64) {}`).includes("E0343_TYPE_SET_IN_VALUE_POSITION"));
+  assert.ok(checkCodes(`type Bad<T> = T | i32`).includes("E0343_TYPE_SET_IN_VALUE_POSITION"));
+
+  // E0515 候选集外实参被拒
+  assert.ok(
+    checkCodes(`
+type Signed = i32 | i64
+fn dbl<T: Signed>(x: T) -> T { return x + x }
+fn caller() -> u32 { return dbl(10.as<u32>()) }
+`).includes("E0515_TRAIT_BOUND_UNSATISFIED"),
+  );
+
+  // E0339 仅部分候选支持的方法/算符在泛型体内被拒（例如 f64 不支持按位与 &）
+  assert.ok(
+    checkCodes(`
+type Num = i64 | f64
+fn bad_bit<T: Num>(a: T, b: T) -> T { return a & b }
+`).includes("E0339_UNKNOWN_MEMBER_OR_METHOD"),
+  );
+
+  // E0344 非离散标量 const 泛型形参被拒
+  assert.ok(checkCodes(`struct BadConst<const F: f64> { v: i64 }`).includes("E0344_NON_CONST_EXPR"));
+
+  // 透明别名 + 候选类型集 + const N 泛型端到端运行
+  const r = runCode(
+    `
+type Word = i64
+type Signed = i32 | i64
+fn add_both<T: Signed>(a: T, b: T) -> T {
+  return a + b
+}
+fn arr_cap<const N: isize>(a: [N]Word) -> isize {
+  return N + a[0].as<isize>()
+}
+fn alias_and_const_generic() -> isize {
+  val s32: i32 = add_both(i32 { 10 }, i32 { 20 })
+  val s64: i64 = add_both(100, 200)
+  val a: [4]Word = [5, 6, 7, 8]
+  return s32.as<isize>() + s64.as<isize>() + arr_cap(a)
+}
+`,
+    "alias_and_const_generic",
+  );
+  assert.equal(r, 339n);
+});
+
+// 13. P-17 Gate 4：EffectSummary.setCalls 候选集效果并集推导（E0204）与 evalLayout 64/32 位布局全解
+test("T13 P-17 EffectSummary.setCalls 候选集效果推导与 evalLayout 64/32 位复合布局", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-p17-setcalls-"));
+  try {
+    writeFileSync(
+      join(dir, "Tapestry.toml"),
+      `[package]\nname = "app"\nallow_effects = []\n`,
+    );
+    const entry = join(dir, "main.jn");
+    writeFileSync(
+      entry,
+      `module app
+import std.io
+pub struct PureWorker { v: i64 }
+impl PureWorker {
+  pub fn run(self) -> i64 { return self.v }
+}
+pub struct IoWorker { v: i64 }
+impl IoWorker {
+  pub fn run(self) -> i64 {
+    io.println("io work")
+    return self.v
+  }
+}
+pub type AnyWorker = PureWorker | IoWorker
+pub fn dispatch<T: AnyWorker>(w: T) -> i64 {
+  return w.run()
+}
+pub fn entry_pure(p: PureWorker) -> i64 {
+  return dispatch(p)
+}
+pub fn entry_io(w: IoWorker) -> i64 {
+  return dispatch(w)
+}
+`,
+    );
+    const pkg = loadPackage(entry);
+    const rep = inferEffects(pkg);
+    const byName = new Map<string, Set<string>>();
+    for (const [fn, set] of rep.sets) byName.set(fn.name, set);
+    assert.deepEqual([...(byName.get("entry_pure") ?? [])], []);
+    assert.deepEqual([...(byName.get("entry_io") ?? [])], ["IO"]);
+    assert.ok((rep.setCalls?.get([...rep.sets.keys()].find((f) => f.name === "dispatch")!) ?? []).some((sc) => sc.tpName === "T" && sc.method === "run"));
+    assert.ok(rep.diags.some((d) => d.code === "E0204_EFFECT_GRANT_VIOLATION"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // evalLayout 64 位与 32 位复合布局核验
+  const src = `
+struct Pair { a: u8, b: u64 }
+enum Choice { Empty, Val(u64), PairV(u64, u8) }
+error MyErr { Bad }
+`;
+  const { tokens } = lex(src, "layout.jn");
+  const { file } = parseTokens(tokens, "layout.jn");
+  const structs = new Map<string, StructDecl>();
+  const enums = new Map<string, EnumDecl>();
+  const errors = new Map<string, ErrorDecl>();
+  for (const it of file.items) {
+    if (it.kind === "StructDecl") structs.set(it.name, it);
+    if (it.kind === "EnumDecl") enums.set(it.name, it);
+    if (it.kind === "ErrorDecl") errors.set(it.name, it);
+  }
+  const ctx64: TypeQueryContext = { structs, enums, errors, targetPtrBytes: 8 };
+  const ctx32: TypeQueryContext = { structs, enums, errors, targetPtrBytes: 4 };
+
+  assert.deepEqual(evalLayout(parseType("usize"), ctx64), { size: 8, align: 8 });
+  assert.deepEqual(evalLayout(parseType("usize"), ctx32), { size: 4, align: 4 });
+  assert.deepEqual(evalLayout(parseType("str"), ctx64), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(parseType("str"), ctx32), { size: 8, align: 4 });
+  assert.deepEqual(evalLayout(parseType("String"), ctx64), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(parseType("String"), ctx32), { size: 8, align: 4 });
+  assert.deepEqual(evalLayout(parseType("Pair"), ctx64), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(parseType("(u8, u32)"), ctx64), { size: 8, align: 4 });
+  assert.deepEqual(evalLayout(parseType("[4]u16"), ctx64), { size: 8, align: 2 });
+  // T? 指针类零开销空位优化 vs 值类型外置标签
+  assert.deepEqual(evalLayout(parseType("heap? u64"), ctx64), { size: 8, align: 8 });
+  assert.deepEqual(evalLayout(parseType("u64?"), ctx64), { size: 16, align: 8 });
+  // enum 带载荷标签 + 最大变体对齐
+  assert.deepEqual(evalLayout(parseType("Choice"), ctx64), { size: 24, align: 8 });
+  // T ! E 遵循 core/04 §6.1 max(8, alignof(T))
+  const resType = (parseType("Vec<u8 ! MyErr>") as Extract<TypeExpr, { kind: "TypeName" }>).segArgs[0]![0]!;
+  assert.deepEqual(evalLayout(resType, ctx64), { size: 24, align: 8 });
+  assert.deepEqual(evalLayout(resType, ctx32), { size: 12, align: 4 });
 });
 
 console.log(`\n${passed} passed (builtins)`);

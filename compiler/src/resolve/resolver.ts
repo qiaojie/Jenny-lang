@@ -173,6 +173,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         return;
       case "TypeBrand":
         return;
+      case "TypeConstArg":
+        walkExpr(stack as Scope[], t.expr);
+        return;
     }
   };
 
@@ -383,8 +386,14 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
 
   const bindTypeParams = (stack: Scope[], params: readonly TypeParam[]): void => {
     for (const tp of params) {
-      bind(stack, tp.name, "type", tp.span);
-      for (const b of tp.bounds ?? []) checkTypeName(stack, b);
+      if (tp.isConst) {
+        if (tp.constType) checkTypeName(stack, tp.constType);
+        bind(stack, tp.name, "value", tp.span);
+      } else {
+        bind(stack, tp.name, "type", tp.span);
+        for (const b of tp.bounds ?? []) checkTypeName(stack, b);
+        for (const ub of tp.unionBounds ?? []) walkType(stack, ub);
+      }
     }
   };
 
@@ -430,6 +439,12 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         walkChildren(inner, d);
         return;
       }
+      case "TypeAliasDecl": {
+        const inner: Scope[] = [...stack, { names: new Map() }];
+        bindTypeParams(inner, d.typeParams);
+        for (const t of d.targets) walkType(inner, t);
+        return;
+      }
       default:
         walkChildren(stack, d);
     }
@@ -449,6 +464,7 @@ function collectTop(
   switch (d.kind) {
     case "StructDecl":
     case "TraitDecl":
+    case "TypeAliasDecl":
       declare(d.name, "type", d.span);
       return;
     case "EnumDecl":
@@ -457,6 +473,8 @@ function collectTop(
       variants.set(d.name, new Set(d.variants.map((v) => v.name)));
       return;
     case "FnDecl":
+    case "ConstDecl":
+    case "StaticDecl":
       declare(d.name, "value-decl", d.span);
       return;
     case "ImportDecl":

@@ -1,0 +1,8 @@
+// case: E0342-N1
+// spec: next/01 §1.1.1、next/00 §2.4
+// expect: E0342
+// mode: run
+// milestone: M4
+
+type Loop = LoopB
+type LoopB = Loop

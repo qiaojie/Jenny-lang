@@ -138,7 +138,7 @@ export class Parser {
   private readonly tokens: Token[]; // 可变副本：类型上下文拆分 `>>`
   private readonly registry: Registry;
   private readonly file: string;
-  private readonly allowBuiltinAttr: boolean;
+  readonly allowBuiltinAttr: boolean;
 
   constructor(tokens: readonly Token[], registry: Registry, file: string, allowBuiltinAttr = false) {
     this.tokens = [...tokens];
@@ -587,13 +587,24 @@ export class Parser {
 
   // ---------------- 基质：类型表达式（A.4） ----------------
 
-  parseTypeExpr(): TypeExpr {
+  parseTypeExpr(allowPipeAfter = false): TypeExpr {
     const base = this.parseBaseType();
+    let out: TypeExpr = base;
     if (this.at("?")) {
       const q = this.next();
-      return { kind: "TypeNullable", inner: base, span: mergeSpans(base.span, q.span) };
+      out = { kind: "TypeNullable", inner: base, span: mergeSpans(base.span, q.span) };
     }
-    return base;
+    if (!allowPipeAfter && this.at("|")) {
+      let endSpan = out.span;
+      while (this.at("|")) {
+        this.next();
+        const rhs = this.parseBaseType();
+        endSpan = rhs.span;
+        if (this.at("?")) endSpan = this.next().span;
+      }
+      (out as { invalidUnionSpan?: SourceSpan }).invalidUnionSpan = mergeSpans(out.span, endSpan);
+    }
+    return out;
   }
 
   private parseBaseType(): TypeExpr {
@@ -874,12 +885,19 @@ export class Parser {
         if (this.at(":")) {
           this.next();
           // 试探是否为 TypeUnionBound = TypeExpr "|" TypeExpr {"|" TypeExpr} 或 TraitBounds = TypePath {"+" TypePath}
-          const first = this.parseTypeExpr();
+          const first = this.parseTypeExpr(true);
           if (this.at("|")) {
             unionBounds = [first];
             while (this.at("|")) {
               this.next();
-              unionBounds.push(this.parseTypeExpr());
+              unionBounds.push(this.parseTypeExpr(true));
+            }
+            if (this.at("+")) {
+              bounds = [];
+              while (this.at("+")) {
+                this.next();
+                bounds.push(this.parseTypeName());
+              }
             }
           } else if (first.kind === "TypeName") {
             bounds = [first];

@@ -1,0 +1,11 @@
+// case: E0343-N1
+// spec: next/01 §1.1.1、§2.1.1
+// expect: E0343
+// mode: run
+// milestone: M4
+
+type Signed = i32 | i64
+
+fn bad(x: Signed) -> i64 {
+  return 0
+}

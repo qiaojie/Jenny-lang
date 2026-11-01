@@ -81,6 +81,7 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean): void {
       checkType(t.ok, out, false);
       return;
     case "TypeDyn":
+    case "TypeConstArg":
       return;
   }
 }

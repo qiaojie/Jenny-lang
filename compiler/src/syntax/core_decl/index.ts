@@ -201,10 +201,10 @@ function parseTypeAliasDecl(p: Parser, vis: Visibility | null, attrs: readonly A
   const name = p.expectTypeDeclName("类型别名名");
   const typeParams = p.at("<") ? p.parseTypeParams() : [];
   p.expect("=", "类型别名 `=`");
-  const targets: TypeExpr[] = [p.parseTypeExpr()];
+  const targets: TypeExpr[] = [p.parseTypeExpr(true)];
   while (p.at("|")) {
     p.next();
-    targets.push(p.parseTypeExpr());
+    targets.push(p.parseTypeExpr(true));
   }
   return {
     kind: "TypeAliasDecl",

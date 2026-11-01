@@ -1,8 +1,9 @@
 // case: E0704-P1
 // spec: next/02 §5.2
 // expect: -
-// mode: gap
+// mode: run
 // milestone: M6
 // vnext: true
 
-static LIMIT: i64 = 1024
+const LIMIT: i64 = 1024
+static HITS: ThreadLocal<i64> = ThreadLocal.define(fn() -> i64 { return 0 })
