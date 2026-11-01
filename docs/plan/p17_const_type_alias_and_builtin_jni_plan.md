@@ -1,6 +1,6 @@
 # `P-17 v9`（编译期常量 `const`、受控常量泛型 `<T, const N: isize>`、类型别名 `type`、`isize`/`usize` 平台透明别名、类型集约束 `<T: A | B>`、`ptr<T>` 与内建蓝图直通）实施计划
 
-> **状态**：**进行中（2026-11-01 立项，按 3 个原子子切片推进）**
+> **状态**：**已完成（2026-11-01，`P17-1` `da33873` / `P17-2` `c2fc6aa` / `P17-3` `8680298` 全部落地并通过 26/26 回归验收；实施日志见 [`docs/log/2026-11-01_p17_const_type_alias_and_builtin_jni_log.md`](../log/2026-11-01_p17_const_type_alias_and_builtin_jni_log.md)，验收报告见 [`docs/tests/2026-11-01_p17_verification_report.md`](../tests/2026-11-01_p17_verification_report.md)）**
 > **依据提案**：[`docs/design/specs/proposal/const_and_executable_builtin_jni_proposal.md`](../design/specs/proposal/const_and_executable_builtin_jni_proposal.md)（`v9`，已通过四轮独立评审并正式拍板）
 > **所属阶段**：[`docs/plan/next_full_implementation_plan.md`](./next_full_implementation_plan.md) 阶段 2 入口前置底座（紧随 `S1.5` 之后）
 > **工程纪律**：严格遵循 [`AGENTS.md`](../../AGENTS.md) §2（`plan` $\rightarrow$ `log` $\rightarrow$ `tests` 与按子切片 Git 提交）与 §3.3（受影响规范卷、真值源生成物、编译器、`jrt`、语料与回测清单在同一子切片内切换）。
