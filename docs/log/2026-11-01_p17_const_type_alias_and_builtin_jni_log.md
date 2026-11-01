@@ -9,6 +9,7 @@
 > - `da33873`：`feat(p17-1): expand grammar, diagnostics, attributes and parser for const, type alias, const generics and type union bounds`
 > - `c2fc6aa`：`feat(p17-2): update next/10 SOT, cross-specs, @builtin closed schema and builtin-sync dual-path equivalence`
 > - `8680298`：`feat(p17-3): implement CTFE, type alias/set, const generics, evalLayout, setCalls, static E0713 and corpus migration`
+> - `9377920`：`feat(p17-4): fix independent acceptance findings B1-B4, Major 1 and Minor 1-2`
 
 ---
 
@@ -73,6 +74,30 @@
 6. **`static` 职责收敛（`E0704` / `E0713`）与 `SlotPut` 元组变体修复**：
    - 顶层不带 `@tls` 的 `static` 仅允许 `shared(mode) U`、`FiberLocal<U>` 或 `ThreadLocal<U>`（其余类型报 `E0704_CROSS_DOMAIN_SEND`），且 `ThreadLocal<U>` 与 `@tls static` 强制满足 `¬DomainBound(U)`（违者报 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL`），`E0704` 与 `E0713` 语料由 `gap` 升格为 `run`；
    - 修复 `decl_check.ts` 与 `gen.ts` 中 `SlotPut<T>` 的历史记录变体偏差，统一为 `SlotPut.Placed(isize)` / `SlotPut.Full(T)` 元组变体。
+
+### 2.4 子切片 `P17-4`：独立验收问题全量修复（B1–B4、Major 1、Minor 1–2）
+
+针对独立验收报告（[`docs/tests/2026-11-01_p17_independent_acceptance.md`](../tests/2026-11-01_p17_independent_acceptance.md)）检出的 4 项 Blocker、1 项 Major 与 2 项 Minor，逐一落地根治：
+
+1. **Blocker B1（`result(T, E)` 布局公式与 `P-17 v9` §2.2 / §4.4 #5 对齐，`type_id.ts`）**：
+   - 将 `evalResultLayout` 修正为 `align = Math.max(ok.align, 8); size = alignUp(alignUp(8, align) + Math.max(ok.size, 8), align)`（其中 `void` 为 `{ size: 0, align: 1 }`）；
+   - 修正后：`void ! BoundsError` = `16B`、`i32 ! BoundsError` = `16B`、`i64 ! BoundsError` = `16B`、`String ! StrError` = `24B`（64 位）/ `16B`（32 位）、`Vec<u8> ! MyErr` = `32B`（64 位）/ `24B`（32 位）、`[3]i64 ! AnyError` = `32B`。
+2. **Blocker B2（三轨闭包布局区分 `fn` / `gc fn` 与 `heap fn`，`type_id.ts`）**：
+   - 遵循 `next/00 §6` 与 `P-17 v9` §4.4 #5：栈轨 `fn(...) -> R` 与托管轨 `gc fn(...) -> R` 均为 `2 * P`（64 位 `16B` / 32 位 `8B`），仅独占堆轨 `heap fn(...) -> R` 为 `3 * P`（64 位 `24B` / 32 位 `12B`）。
+3. **Blocker B3（普通无载荷 `enum` 最小无符号整数判别式统一进 `evalEnumLayout`，`type_id.ts`）**：
+   - 删除普通枚举固定 `4B` 的旧分支，统一使用 `evalEnumLayout` 按变体数 $V$ 选择最小判别式：$V \le 256 \implies \texttt{u8}\ (1\text{B}, \text{align } 1)$；$256 < V \le 65536 \implies \texttt{u16}\ (2\text{B}, \text{align } 2)$；$V > 65536 \implies \texttt{u32}\ (4\text{B}, \text{align } 4)$；带载荷枚举按 `align = max(tagAlign, maxPayloadAlign)` 与 `alignUp(alignUp(tagSize, maxPayloadAlign) + maxPayloadSize, align)` 计算。
+4. **Blocker B4（`sizeof<T ! E>()` / `alignof<T ! E>()` / `typeid<T ! E>()` 文法与解析打通，`next/00` & `expr_core/index.ts`）**：
+   - 更新 `next/00` 附录 A `TypeQueryExpr = ( "sizeof" | "alignof" | "typeid" ) , "<" , TypeExpr , [ "!" , ErrorSpec ] , ">" , "(" , ")" ;`，运行 `grammar-sync` / `grammar-check` 同步；
+   - 在 `expr_core/index.ts` 的 `typeQueryNud` 中支持可选 `! ErrorSpec` 解析并构造 `TypeResult`。
+5. **Major 1（`__ts_<Param>` 候选序号见证协议、`switch (__ts_<Param>)` 穷尽分派与 `__map[__ts_U]` 子集重映射，`gen.ts` & `jrt.ts`）**：
+   - 在 `gen.ts` 中递归展开类型集别名并按 `(pkgModKey, canonicalKey)` 典范序排列去重候选集 $S = [C_0, \dots, C_{k-1}]$（使 `i64 | i32` 与 `i32 | i64` 具有完全一致的序号 `0 -> i32, 1 -> i64`），同时合并 `.jni` 蓝图与 `.jn` 实现的泛型参数约束（`effectiveTypeParams`）；
+   - 为每个类型集形参在生成函数签名注入 `__ts_<Param>` 见证形参；
+   - 对泛型体内的 `coerce`、一元运算、二元运算、`.as<U>()`、`sizeof<T>()` / `alignof<T>()` / `typeid<T>()`、`T.CONST`、`T.f(...)` 与 `recv.m(...)` 生成基于 `switch (__ts_<Param>)` 的穷尽静态分派；
+   - 在泛型子集转发调用 `mid<U: Small>` $\to$ `leaf<T: Big>` 时自动生成静态重映射表 `const __map_U_T = [...]` 并传入 `__map_U_T[__ts_U]`。
+6. **Minor 1 & Minor 2（`type_id.ts` 6 算子收口、泛型实参字面量推导补齐与测试断言修正）**：
+   - 将 `type_id.ts` 重构收口为 6 个正交算子函数（`evalScalarLayout`、`evalFieldsLayout`、`evalArrayLayout`、`evalNullableLayout`、`evalResultLayout`、`evalEnumLayout`）；
+   - 在 `decl_check.ts` 的 `sigOf` 中补齐泛型调用实参的 `inferLiteralTargetType` 回退，修复无后缀浮点/整数字面量传入多参数类型集泛型函数时的 `E0313` 误报；
+   - 修正 `tests/builtins/run_tests.ts` 中 `Vec<u8 ! MyErr>` / `Vec<Vec<u8> ! MyErr>` 的断言期望，并新增 `T14`（B1–B4 专项）与 `T15`（Major 1 专项）。
 
 ---
 

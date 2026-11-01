@@ -33,7 +33,7 @@
 | `E6` | `lexer` | `35 passed, 0 failed` | ✅ |
 | `E7` | `naming` | `17 passed, 0 failed` | ✅ |
 | `E8` | `parser` | `46 passed, 0 failed` | ✅ |
-| `E9` | `sema` | `184 passed, 0 failed`（含 `tests/builtins/run_tests.ts` `T1`–`T13` 13/13） | ✅ |
+| `E9` | `sema` | `9 passed (mem_and_traits)` + `tests/builtins/run_tests.ts` `T1`–`T15` 15/15 | ✅ |
 | `E10` | `diagnostics` | `14 passed, 0 failed` | ✅ |
 | `E11` | `surface` | `22 passed, 0 failed` | ✅ |
 | `E12` | `seed_10` | `20 / 20 files clean` | ✅ |
@@ -68,7 +68,7 @@
 | `E0704` | `E0704-N1.jn` / `E0704-P1.jn` | `run`（由 `gap` 升格） | 不带 `@tls` 的顶层 `static` 非 `shared`/`FiberLocal`/`ThreadLocal` 报 `E0704` vs `shared(rwlock)` 正例 | ✅ |
 | `E0713` | `E0713-N1.jn` / `E0713-P1.jn` | `run`（由 `gap` 升格） | `@tls static` 含域绑定类型 `gc Data` 报 `E0713` vs `@tls static counter: i64` 正例 | ✅ |
 
-### 3.2 `compiler/tests/builtins/run_tests.ts` 新增专项测试（`T11` ～ `T13`）
+### 3.2 `compiler/tests/builtins/run_tests.ts` 新增专项测试（`T11` ～ `T15`，15/15 通过）
 
 - **`T11`（Gate 2 & `const`/`type` 语义门禁）**：
   - 用户代码使用 `@builtin` 报 `E0112_UNKNOWN_ATTRIBUTE`；
@@ -76,14 +76,21 @@
   - 类型集别名 `SignedInt` 或传递含并集的别名用于值类型位置报 `E0343_TYPE_SET_IN_VALUE_POSITION`；
   - CTFE 整数除零、有符号 `i8` 溢出（`127 + 1`）、负数组长度 `[-1]i32` 均报 `E0344_NON_CONST_EXPR`；
   - 顶层 `static` 非法容器报 `E0704_CROSS_DOMAIN_SEND`，`ThreadLocal<gc Node>` 报 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL`。
-- **`T12`（Gate 3 & Gate 4：`isize`/`usize`、`evalLayout` 32/64 位切换、`<T, const N: isize>`、`<T: A | B>`、`EffectSummary.setCalls`）**：
-  - 64 位下 `sizeof<isize>() == 8`、`sizeof<String>() == 16`、`sizeof<Vec<i32>>() == 24`、`sizeof<Ordering>() == 1`、`sizeof<SlotPut<i64>>() == 16`、`sizeof<i32 ! BoundsError>() == 16`、`sizeof<[16]u8 ! BoundsError>() == 24`、`sizeof<heap fn(i64) -> i64>() == 24`；
-  - 切换 32 位（`setTargetPointerBits(32)`）下 `sizeof<isize>() == 4`、`sizeof<String>() == 8`、`sizeof<Vec<i32>>() == 12`、`sizeof<heap fn(i64) -> i64>() == 12`；
-  - `<T, const N: isize>` 区分 `FixedBuf<i32, 4>` 与 `FixedBuf<i32, 8>`，支持 `<i32, (2 + 2)>` 表达式实参；
-  - `<T: i32 | i64>` 正例通过、实参 `f64` 报 `E0515_TRAIT_BOUND_UNSATISFIED`；
-  - `EffectSummary.setCalls` 记录泛型类型集方法调用 `(T, "act")`，实例化为带 `IO` 副作用的 `Noisy` 时在无 `IO` 授权包中准确报 `E0204_EFFECT_GRANT_VIOLATION`，实例化为纯类型 `Quiet` 时放行。
-- **`T13`（Gate 3 & Gate 5：`jrt` 参考执行端到端验证）**：
-  - 端到端运行顶层/结构体/`impl` 关联 `const`、`<T, const N: isize>`（函数内读取 `N`）、`<T: i32 | i64>` 算术与方法分派、`Default.default()` / `.clone()`，以及 `SlotPut.Placed(isize)` / `SlotPut.Full(T)` 元组变体构造与模式匹配。
+- **`T12`（Gate 3：`type` 别名/类型集、`const N` 泛型与端到端运行）**：
+  - `<T, const N: isize>` 与 `<T: Signed>` 正反例校验（`E0342` / `E0343` / `E0344` / `E0515` / `E0339`）及端到端运行。
+- **`T13`（Gate 3 & Gate 4：`EffectSummary.setCalls` 候选集效果推导与 `evalLayout` 64/32 位复合布局）**：
+  - `EffectSummary.setCalls` 记录泛型类型集方法调用 `(T, "run")`，实例化为带 `IO` 副作用的 `IoWorker` 时在无 `IO` 授权包中准确报 `E0204_EFFECT_GRANT_VIOLATION`，实例化为纯类型 `PureWorker` 时放行；
+  - 64/32 位下 `usize`/`str`/`String`/`Pair`/`(u8, u32)`/`[4]u16`/`heap? u64`/`u64?`/`Choice`/`u8 ! MyErr`（`16B`）/`Vec<u8> ! MyErr`（64 位 `32B`、32 位 `24B`）精确对齐。
+- **`T14`（独立验收 B1–B4 专项回归）**：
+  - **B1**：`void ! BoundsError`（`16B`）、`i32 ! BoundsError`（`16B`）、`i64 ! BoundsError`（`16B`）、`String ! StrError`（64 位 `24B` / 32 位 `16B`）、`[3]i64 ! AnyError`（`32B`）；
+  - **B2**：三轨闭包布局 `fn(i64) -> i64`（`16B`/`8B`）、`gc fn(i64) -> i64`（`16B`/`8B`）、`heap fn(i64) -> i64`（`24B`/`12B`）；
+  - **B3**：普通无载荷枚举变体数边界 `2`（`1B`）、`256`（`1B`）、`257`（`2B`）、`65536`（`2B`）、`65537`（`4B`）及带载荷枚举 `SlotPut<i64>`（`16B`）；
+  - **B4**：源码级 `sizeof<T ! E>()` / `alignof<T ! E>()` / `typeid<T ! E>()` 解析、语义检查（0 诊断）与 `jrt` 端到端运行。
+- **`T15`（独立验收 Major 1 专项回归）**：
+  - 生成 JS 含 `__ts_T` / `__ts_U` / `__ts_W` 见证形参与 `switch (__ts_...)` 穷尽分派；
+  - `OrderA = i64 | i32` 与 `OrderB = i32 | i64` 按典范序归一化后序号完全一致（`0 -> i32, 1 -> i64`）；
+  - `mid<U: Small>` $\to$ `leaf<T: Big>` 生成静态重映射表 `const __map_U_T = [1, 2];` 并传入 `__map_U_T[__ts_U]`；
+  - `.jni` 蓝图带 `<T: Signed>` + `.jn` 实现省写约束的跨文件联合编译与端到端运行通过。
 
 ---
 

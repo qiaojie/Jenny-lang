@@ -125,3 +125,16 @@ P-17 §6 明确要求 `sizeof<void ! BoundsError>()`、`sizeof<i64 ! BoundsError
 3. 实现 `__ts_<Param>` 及子集映射协议，补跨模块分派验证；
 4. 更新实施测试与验收报告，重跑 `regress.ts`、`spec_corpus --strict`、`ref_exec`、至少两个新种子 `fuzz` 及本报告全部探针；
 5. 在上述事项完成前，不建议将 P-17 标记为“准予结项”。
+
+---
+
+## 7. 修复与复验闭环记录（子切片 `P17-4`，2026-11-01）
+
+上述 **B1–B4、Major 1、Minor 1–2** 共 7 项问题已在子切片 `P17-4` 中全部根治并合入回归测试（详见 [`docs/log/2026-11-01_p17_const_type_alias_and_builtin_jni_log.md`](../log/2026-11-01_p17_const_type_alias_and_builtin_jni_log.md) §2.4 与 `compiler/tests/builtins/run_tests.ts` `T13`–`T15`）：
+
+1. **B1 已修复**：`type_id.ts` 的 `evalResultLayout` 已严格按 `align = max(alignof(T), 8)` 与 `size = alignUp(alignUp(8, align) + max(sizeof(T), 8), align)` 实现；`void ! E`（`16B`）、`i32 ! E`（`16B`）、`i64 ! E`（`16B`）、`String ! E`（64 位 `24B` / 32 位 `16B`）、`Vec<u8> ! E`（64 位 `32B` / 32 位 `24B`）、`[3]i64 ! AnyError`（`32B`）全部在 `T13`/`T14` 断言通过；
+2. **B2 已修复**：`type_id.ts` 仅对 `heap fn` 返回 `3 * P`（`24B`/`12B`），`fn` 与 `gc fn` 返回 `2 * P`（`16B`/`8B`），`T14` 已覆盖 64/32 位三轨闭包对照测试；
+3. **B3 已修复**：`type_id.ts` 已删除普通枚举固定 `4B` 路径，统一由 `evalEnumLayout` 按变体数计算最小判别式（$\le 256 \to 1\text{B}$，$\le 65536 \to 2\text{B}$，$> 65536 \to 4\text{B}$），`T14` 已覆盖 `2`、`256`、`257`、`65536`、`65537` 变体边界与带载荷枚举；
+4. **B4 已修复**：`next/00` `TypeQueryExpr` 已支持可选 `"!" , ErrorSpec`，`grammar-sync` / `grammar-check` 零漂移，`expr_core/index.ts` 已打通解析，`T14` 已覆盖源码级 `sizeof<T ! E>()` / `alignof<T ! E>()` / `typeid<T ! E>()` 语义检查与运行；
+5. **Major 1 已修复**：`gen.ts` 与 `jrt.ts` 已实现每个类型集形参的 `__ts_<Param>` 见证序号、典范序去重排序、穷尽 `switch (__ts_<Param>)` 分派、泛型子集到超集的静态重映射表 `const __map_U_T = [...]; __map_U_T[__ts_U]` 以及 `.jni`/`.jn` 分离编译约束合并，`T15` 已覆盖全部 5 类场景；
+6. **Minor 1–2 已修复**：`type_id.ts` 已收口为 6 个正交算子函数，`run_tests.ts` 期望值与实施验收报告已同步修正；`regress.ts` **26 / 26** 全绿，`--catalog` **309 / 309** 一致，`fuzz.ts` 种子 `20261101` 与 `47` 内存/类型健全性缺陷均为 **0 / 0**。
