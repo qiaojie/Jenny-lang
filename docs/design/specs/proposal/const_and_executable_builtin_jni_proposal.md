@@ -1,15 +1,28 @@
 # 编译期常量 `const`、受控常量泛型 `<T, const N: isize>`、顶层类型别名 `type`、泛型类型集约束 `<T: A | B>`、`isize` 长度自适应与内建蓝图直通提案（P-17）
 
-> **状态**：**待复审（v7，2026-11-01，已响应第二轮独立复审 B.1–B.8：用封闭 `@builtin` Schema 机械统一 §2.2 与 §4.3 全部示例，修正 `result(T, E)` / `enum` 最小判别式位宽 / `heap fn` 24B / `SlotBuf` 连续槽位+尾置位图布局，修复 `TypeArg` / `BaseType` / `AttrArg` EBNF 与移除 `[e; N]`，移除 `Vec<T>` 非法 `Eq`/`Ord`/`Hash` 并统一 `SlotPut<T>` 元组变体，补齐类型集约束跨 `.jni`/`.jn` 独立编译的候选序号 witness 协议 `__ts_T: u32`）**
+> **状态**：**待复审（v8，2026-11-01，已响应第三轮独立复审 C.1–C.7：`void`/`never` 保留字原语仅在 `next/10` 与语义表登记而不生成非法 `pub struct void/never`；浮点 `INFINITY`/`NEG_INFINITY`/`NAN` 改用 IEEE 754 标准算术表达式 `1.0 / 0.0`、`-1.0 / 0.0`、`0.0 / 0.0` 彻底移除无文法承载的 `@builtin_float_*`；在 §2.2 将 `gc T` (`SharedValue ∧ NeedsDrop`) 与 `gc(weak) T` (`TrivialCopy ∧ NoDrop`) 拆分为独立行；在 §2.4 规则 5 与 §5/§6 补齐类型集约束的参数化效果摘要 `EffectSummary.setCalls`、跨模块传播与同方法异效果 `E0204` 正反例；将 `arena []T` 标回 `next/04 附录 B #22` 候选并修正 §2.5 常量形参类型计数口径）**
 > **优先级**：**P0（语言基础声明正交化与内建蓝图单一真值源闭环）**
-> **建议实施阶段**：**阶段 2 入口（紧随 `S1.5` 之后、与 `P-01`/`P-07`/`P-16` 同批更新 `next/00`、`next/01`、`next/08`、`next/09` 与 `next/10`）**
+> **建议实施阶段**：**阶段 2 入口（紧随 `S1.5` 之后、与 `P-01`/`P-07`/`P-16` 同批更新 `next/00`、`next/01`、`next/08`、`next/09`、`next/10` 与 `core/04`）**
 > **前置与协同提案**：直接建立在 **[`P-14`](./builtin_types_jni_blueprint_proposal.md)**（`next/10` 双路生成）与 **[`P-15`](./operators_and_overloading_proposal.md)**（`@operator` 与 `sizeof`/`alignof`/`typeid`）之上；32/64 位字长参数化与 `isize` 长度契约协同 **[`P-01`](./target_abi_and_32_64_layout_proposal.md)**；Stage 2 CTFE 纯函数扩展协同 **[`P-07`](./compile_time_spin_and_syntax_tail_proposal.md)**。
-> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.2/§2.1/§2.4/§6/§7/附录 A、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.1/§1.2/§3.1–§3.3、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)、[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)、[`../core/01_types.md`](../core/01_types.md) §1–§8、[`../core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §4.4–§4.5、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §1–§2、[`../core/05_storage_classes.md`](../core/05_storage_classes.md) §3/§11/§12.3、[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) §2–§5、[`../next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §1–§6、[`../next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) §5.1、[`../next/04_arena.md`](../next/04_arena.md) M-S2
+> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.2/§2.1/§2.4/§6/§7/附录 A、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.1/§1.2/§3.1–§3.3、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)、[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)、[`../core/01_types.md`](../core/01_types.md) §1–§8、[`../core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §4.4–§4.5、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §1–§2/§5.1、[`../core/05_storage_classes.md`](../core/05_storage_classes.md) §3/§11/§12.3、[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) §2–§5、[`../next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §1–§6、[`../next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) §5.1、[`../next/04_arena.md`](../next/04_arena.md) M-S2
 
 ---
 
 ## 0. 版本演进摘要
 
+* **v8（2026-11-01，响应第三轮独立复审 C.1–C.7 全量修订）**：
+  1. **消除 `void` / `never` 保留字与 `StructDecl` 标识符的语法冲突（响应 C.2 Blocker 1）**：
+     * `void` 与 `never` 在 `next/00 §1.2` 中是全局保留关键字，且无方法、无关联常量、无字段；明确规定二者仅在 `next/10` 与编译器内建语义表（`TypeCtor`: `Void` / `Never`）中登记，**不在 `scalars.jni` 中生成 `pub struct void {}` / `pub struct never {}`**，并从 `@builtin` Schema 中移除冗余的 `"scalar(0)"`；
+  2. **移除无文法承载的 `@builtin_float_*`，复用 IEEE 754 标准浮点算术表达式（响应 C.3 Blocker 2）**：
+     * 删除 §4.1 中未在 `next/00` / `next/09` 登记的 `@builtin_float_inf()`、`@builtin_float_neg_inf()`、`@builtin_float_nan()`；
+     * 直接复用 `core/01 §1` IEEE 754 浮点除零不产生故障的现行规则：在 CTFE 与 `scalars.jni` 中使用 **`1.0 / 0.0`（`+Infinity`）、`-1.0 / 0.0`（`-Infinity`）、`0.0 / 0.0`（`NaN`）** 作为 `f64` 与 `f32` 特殊常量的机器可读初值，并在 §4.3 完整展开全部 12 个定宽标量的声明；
+  3. **拆分 `gc T` 与 `gc(weak) T` 的所有权与析构描述（响应 C.4 Major 1）**：
+     * 在 §2.2 覆盖矩阵中将强/弱 GC 引用拆为独立两行：`gc T`（`GcRef<T>`）为 **`SharedValue ∧ NeedsDrop`**（$1P$），而 `gc(weak) T`（`WeakGcRef<T>`）严格对齐 `next/03 §5.1` 标为 **`TrivialCopy ∧ NoDrop`**（固定 $8\text{B}$ `{ entry_idx: u32, gen: u32 }`，复制与销毁均无 RC 义务）；
+  4. **补齐类型集约束 `<T: A | B>` 的参数化效果推导规则 `EffectSummary.setCalls`（响应 C.5 Major 2）**：
+     * 在 §2.4 新增**规则 5**，并与 `core/04 §5.1` 的 `boundCalls` 同构扩展模块编译产物（`.jnsum`）中的 `EffectSummary`：增加类型集调用依赖 **`setCalls: [(T_j, op)]`**；当以具体候选 $\tau_k \in S_j$ 实例化时精确代入 $\varepsilon_{\text{infer}}(\tau_k :: \text{op})$ 并执行 `E0204_EFFECT_GRANT_VIOLATION` 检查；泛型到泛型转发时重绑定为外层形参依赖继续跨模块传播；
+  5. **清理候选特性边界与计数口径（响应 C.6 Minor 1–2）**：
+     * 将 `arena []T` 明确标注为 `next/04 附录 B 第 22 项` 待实测评估候选，移出本轮 Stage 2 既定承诺（Stage 2 仅承诺 `arena T` 与 `arena str`）；
+     * 将 §2.5 与 §4.2 的 `ConstParamType` 计数口径修正为“**共 12 个允许的离散值类型/别名（8 个定宽整数原语 `i8`..`i64`、`u8`..`u64`，2 个平台字长整数别名 `isize`、`usize`，以及 `bool` 与 `char`）**”。
 * **v7（2026-11-01，响应第二轮独立复审 B.1–B.8 全量修订）**：
   1. **用同一套封闭 `@builtin` Schema 机械校验并统一 §2.1、§2.2 与 §4.3 全部 5 份 `.jni` 声明（响应 B.2 Blocker 1）**：
      * 修正 §4.3 中 `AnyError` 为 `@builtin(error_root, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")`（100% 对齐 `core/04 §2.3`）；
@@ -97,7 +110,7 @@
 
    | 附着节点 | 必填首个位置参数 `kind` | 允许的命名键值参数（封闭枚举） | 示例 |
    | :--- | :--- | :--- | :--- |
-   | **`StructDecl` / `EnumDecl`** | `scalar` \| `pointer_primitive` \| `view` \| `literal_str` \| `opaque_struct` \| `builtin_struct` \| `builtin_enum` \| `error_root` \| `type_ctor` \| `ref_ctor` | • `syntax`: `"[N]T"` \| `"[]T"` \| `"T?"` \| `"T ! E"` \| `"dyn Trait"` \| `"heap T"` \| `"gc T"` \| `"gc(weak) T"` \| `"handle T"` \| `"borrow T"` \| `"arena T"` \| `"shared T"` \| `"raw T"`<br>• `ownership`: `"TrivialCopy"` \| `"SharedValue"` \| `"UniqueMove"` \| `"Structural"` \| `"View"`<br>• `drop`: `"NeedsDrop"` \| `"NoDrop"`<br>• `layout`: `"fields"` \| `"scalar(0)"` \| `"scalar(1)"` \| `"scalar(2)"` \| `"scalar(4)"` \| `"scalar(8)"` \| `"array(T, N)"` \| `"nullable(T)"` \| `"result(T, E)"` \| `"enum"`<br>• `iter_elem`: 类型表达式字符串（如 `"T"` 或 `"char"`） | `@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)", iter_elem = "T")`<br>`struct Array<T, const N: isize> {}` |
+   | **`StructDecl` / `EnumDecl`** | `scalar` \| `pointer_primitive` \| `view` \| `literal_str` \| `opaque_struct` \| `builtin_struct` \| `builtin_enum` \| `error_root` \| `type_ctor` \| `ref_ctor` | • `syntax`: `"[N]T"` \| `"[]T"` \| `"T?"` \| `"T ! E"` \| `"dyn Trait"` \| `"heap T"` \| `"gc T"` \| `"gc(weak) T"` \| `"handle T"` \| `"borrow T"` \| `"arena T"` \| `"shared T"` \| `"raw T"`<br>• `ownership`: `"TrivialCopy"` \| `"SharedValue"` \| `"UniqueMove"` \| `"Structural"` \| `"View"`<br>• `drop`: `"NeedsDrop"` \| `"NoDrop"`<br>• `layout`: `"fields"` \| `"scalar(1)"` \| `"scalar(2)"` \| `"scalar(4)"` \| `"scalar(8)"` \| `"array(T, N)"` \| `"nullable(T)"` \| `"result(T, E)"` \| `"enum"`<br>• `iter_elem`: 类型表达式字符串（如 `"T"` 或 `"char"`） | `@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)", iter_elem = "T")`<br>`struct Array<T, const N: isize> {}` |
    | **`TraitDecl`** | `marker_trait` \| `builtin_trait` \| `error_base` \| `error_parent_base` | • `auto_derive`: `"true"` \| `"false"` | `@builtin(marker_trait, auto_derive = "true")`<br>`pub trait TrivialCopy {}` |
    | **`ErrorDecl`** | `builtin_error` | • `type_key`: `"builtin.BoundsError"` \| `"builtin.CastError"` \| `"builtin.StrError"` \| `"builtin.ArenaError"` \| `"builtin.HandleError"` | `@builtin(builtin_error, type_key = "builtin.BoundsError")` |
    | **`FnDecl`** | `builtin_fn` \| `type_query` | • `ret_view`: `"selfIn"` \| `"selfPlace"`（仅当 `kind = builtin_fn` 时可选）<br>• `query`: `"sizeof"` \| `"alignof"` \| `"typeid"`（当 `kind = type_query` 时必填） | `@builtin(builtin_fn, ret_view = "selfIn")`<br>`@builtin(type_query, query = "sizeof")` |
@@ -105,10 +118,10 @@
 
 ---
 
-### 2.2 全语言核心 `TypeExpr` × 内建声明 × 方法 × 所有权 × 逻辑布局全覆盖矩阵（响应 B.2, B.3, B.5，并统一 `isize`/`usize` 平台类型别名与长度契约）
+### 2.2 全语言核心 `TypeExpr` × 内建声明 × 方法 × 所有权 × 逻辑布局全覆盖矩阵（响应 B.2, B.3, B.5, C.2, C.4, C.6，并统一 `isize`/`usize` 平台类型别名与长度契约）
 
-> **设计原则（回应评审 B3 & M3 & B.2–B.5，并拍板 `isize`/`usize` 平台透明类型别名与长度契约）**：
-> 1. **声明与签名统一由 `.jni` 承载，核心语义由 `TypeCtor` 分发**：`T?`、`T ! E`、`[N]T`、`[]T`、`heap T`、`dyn Trait` 等在 `.jni` 中声明为非 `pub` 内部泛型类，使方法查找、Trait 实现与契约校验走统一入口；但它们在语义层映射至带明确 `kind` 的 **`TypeCtor` 语义模型**，保留各自专属的空位优化、错误通道、借用 Origin、自动脱壳与构造门禁规则，不强行退化为普通结构体。
+> **设计原则（回应评审 B3 & M3 & B.2–B.5 & C.2/C.4/C.6，并拍板 `isize`/`usize` 平台透明类型别名与长度契约）**：
+> 1. **声明与签名统一由 `.jni` 承载，核心语义由 `TypeCtor` 分发**：`T?`、`T ! E`、`[N]T`、`[]T`、`heap T`、`dyn Trait` 等在 `.jni` 中声明为非 `pub` 内部泛型类，使方法查找、Trait 实现与契约校验走统一入口；但它们在语义层映射至带明确 `kind` 的 **`TypeCtor` 语义模型**，保留各自专属的空位优化、错误通道、借用 Origin、自动脱壳与构造门禁规则，不强行退化为普通结构体。`void` 与 `never` 作为无方法、无关联常量、无字段的全局保留字原语类型（`next/00 §1.2`），直接在 `next/10` 与语义表（`TypeCtor`: `Void` / `Never`）中登记，**不生成 `StructDecl`**。
 > 2. **将 `isize` / `usize` 定义为平台字长条件透明类型别名（12 个定宽标量原语 + 2 个平台透明别名）**：
 >    * 在 `library/builtin/scalars.jni` 中，将 `isize` 与 `usize` 正式定义为目标字长条件透明类型别名：
 >      ```jenny
@@ -117,13 +130,13 @@
 >      @builtin(target_alias, target_32 = "u32", target_64 = "u64")
 >      pub type usize = u64
 >      ```
->    * **五大收益**：① 基础标量原语从 14 个收敛为 **12 个定宽原语**（`i8..i64, u8..u64, f32, f64, bool, char`），无需在 `next/10` 与 `scalars.jni` 中为 `isize`/`usize` 重复声明 6 个常量和 44 个方法（透明继承 `i64`/`u64` 或 32 位下 `i32`/`u32` 的全部常量、方法与 Trait）；② `evalLayout` 的 `scalar(N)` 只剩定宽字节数 `0/1/2/4/8`，无需 `scalar(P)` 特判；③ 与 `core/01 §1` 同符号无损自动拓宽（`i8 → i16 → i32 → i64`）天然协同，`val n: i64 = xs.len()` 与 `xs[idx_i32]` 在 32 位和 64 位下均 100% 免 `.as<...>()` 合法通过；④ 现有 64 位代码库与测试语料 100% 零破坏兼容。
+>    * **五大收益**：① 基础标量原语从 14 个收敛为 **12 个定宽原语**（`i8..i64, u8..u64, f32, f64, bool, char`），无需在 `next/10` 与 `scalars.jni` 中为 `isize`/`usize` 重复声明 6 个常量和 44 个方法（透明继承 `i64`/`u64` 或 32 位下 `i32`/`u32` 的全部常量、方法与 Trait）；② `evalLayout` 的 `scalar(N)` 只剩定宽字节数 `1/2/4/8`，无需 `scalar(P)` 特判；③ 与 `core/01 §1` 同符号无损自动拓宽（`i8 → i16 → i32 → i64`）天然协同，`val n: i64 = xs.len()` 与 `xs[idx_i32]` 在 32 位和 64 位下均 100% 免 `.as<...>()` 合法通过；④ 现有 64 位代码库与测试语料 100% 零破坏兼容。
 > 3. **公开 `.len()` / `.cap()` / 下标与容器内部长度字段全语言统一为有符号平台字长 `isize`（32/64 位自适应）**：
 >    * 将 [`core/01` `S1-PATCH-1`](../core/01_types.md) 的有符号长度契约统一写作 **`isize`**（64 位下展开为 `i64`，32 位下展开为 `i32`），既保持有符号防空容器下溢（`0 .. xs.len() - 1` 为合法空区间），又使容器物理字段与公开 API 在 32/64 位 ABI 上完全同构。
 
 | 阶段 | 表面类型 / `TypeExpr` 种类 | `builtin/*.jni` 声明与逻辑布局（100% 符合 §2.1 封闭 Schema 与现行规范） | 所有权与视图 (`ownership` / `IsView`) | 布局计算算子 (`layout`) 与字节数 ($P \in \{4, 8\}$) | 挂载方法、Trait 与专属语义规则 |
 | :---: | :--- | :--- | :--- | :--- | :--- |
-| **Stage 1** | **`void` / `never`**<br>*(单元与底类型)* | `@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(0)")`<br>`pub struct void {}` / `pub struct never {}`<br>*(于 `scalars.jni`)* | `TrivialCopy`<br>`IsView = false` | `scalar(0)`：`sizeof`/`alignof`/`typeid` 静态报 `E0340` | • 无实例方法；`void` 为无返回值函数返回类型，`never` 为发散表达式底类型（可隐式窄化为任意类型） |
+| **Stage 1** | **`void` / `never`**<br>*(单元与底类型，保留字原语)* | *（全局保留关键字类型，无方法/无常量/无字段；仅在 `next/10` 与 `builtins.gen.ts` 语义 `TypeCtor`（`Void` / `Never`）中登记，不生成 `StructDecl`）* | `TrivialCopy`<br>`IsView = false` | 零尺寸原语：调 `sizeof`/`alignof`/`typeid` 静态报 `E0340` | • 无实例方法；`void` 为无返回值函数返回类型，`never` 为发散表达式底类型（可隐式窄化为任意类型） |
 | **Stage 1** | **12 个定宽标量原语 + 2 个平台字长别名 (`isize`/`usize`)** | `@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(1/2/4/8)")`<br>`pub struct i64 { pub const MIN: i64 = ... }` 等 12 个定宽原语 +<br>`@builtin(target_alias, target_32 = "i32", target_64 = "i64") pub type isize = i64`<br>`@builtin(target_alias, target_32 = "u32", target_64 = "u64") pub type usize = u64` | `TrivialCopy`<br>`IsView = false` | `scalar(1/2/4/8)`<br>（`isize`/`usize` 按目标平台展开为 `scalar(8)` 或 `scalar(4)`） | • 44 个定宽标量 `pub const` 关联常量 + ~206 个算术/位/字节序/转型方法（`isize`/`usize` 透明复用目标类型全部常量与方法）<br>• `Eq`/`Ord`/`Hash`（`f32`/`f64` 除外）+ `Default` + `Clone` |
 | **Stage 1** | **内部指针类型 `ptr<T>`**<br>*(非 `pub`，仅限内建)* | `@builtin(pointer_primitive, ownership = "TrivialCopy", layout = "fields")`<br>`struct ptr<T> { val: usize }`<br>*(于 `scalars.jni`)* | `TrivialCopy`<br>`IsView = false` | `fields`：唯一字段 `val: usize`（$1P$：64位 $8\text{B}$ / 32位 $4\text{B}$，不递归求值 `T`） | • 仅供内建类型描述指针槽位尺寸与 C99 `T*` 降级映射；用户代码不可见，不可解引用 |
 | **Stage 1** | **`[]T`**<br>*(切片视图，`TypeSlice`)* | `@builtin(type_ctor, syntax = "[]T", ownership = "View", layout = "fields", iter_elem = "T")`<br>`struct Slice<T> { data: ptr<T>, len_and_tag: usize }`<br>*(于 `scalars.jni`，对齐 `core/01 §2`：`len:(8P-2)bit + tag:2bit`)* | `TrivialCopy` (描述符)<br>**`IsView = true`** | `fields`：$2P$（64位 $16\text{B}$ / 32位 $8\text{B}$），对齐 $1P$ | • 公开方法：`len(self) -> isize`、`is_empty`、`slice(self, start: isize, len: isize)`（`@builtin(builtin_fn, ret_view = "selfIn")`）、`get(self, i: isize)`、`get_opt(self, i: isize)`、`to_string` + `@operator("[]")`<br>• Trait（条件按 `T` 合成）：`Eq`, `Ord`, `Hash` |
@@ -140,9 +153,10 @@
 | **Stage 1** | **`AnyError`**<br>*(万用错误擦除根，`core/04 §2`)* | `@builtin(error_root, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")`<br>`pub struct AnyError { code: u64, payload: i64 }`<br>*(于 `marker.jni`，严格对齐 `core/04 §2.1–§2.3`)* | `UniqueMove ∧ NeedsDrop`<br>`IsView = false` | `fields`：`16B`（`code: u64` + `payload: i64`，可存 Tier-1 标量或 `heap ErrorNode` 句柄） | • 方法：`error_code(self) -> i64`, `message(self) -> String`, `format(self) -> String` |
 | **Stage 1** | **五大自动标记特征与基础 Trait** | `TrivialCopy`, `SharedValue`, `UniqueMove`, `Send`, `Sync`<br>`Eq`, `Ord`, `Hash`, `Default`, `Clone`<br>*(于 `marker.jni`)* | `—` | `—` | • 前五者由编译器按结构自动派生，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`<br>• `Default` 与 `Clone` 语义规则见 §2.6 |
 | **Stage 1** | **`(T1, T2, ...)` & `fn(A) -> B`**<br>*(变长元数结构类型)* | *保持语义 `TypeCtor` 中的 `Tuple` / `Fn` 结构构造器* | • `Tuple`: `Structural`<br>• `Fn`: 栈闭包 `IsView = true` | • `Tuple`: 元素对齐累加<br>• `Fn`: 栈轨 `fn` / 托管轨 `gc fn` 为 `{ env, call }` $2P$（$16\text{B}/8\text{B}$）；**独占堆轨 `heap fn` 为 `{ env, call, drop_fn }` $3P$（$24\text{B}/12\text{B}$，`next/00 §6.3`）** | • 元组：`.0`/`.1` 投影，按元素自动合成 `Eq`/`Ord`/`Hash`/`Default`/`Clone` |
-| **Stage 2** | **`gc T` / `gc(weak) T`**<br>*(托管堆引用，`next/03 §5.1`)* | `struct GcRef<T> { ptr: ptr<T> }` *($1P$)*<br>`struct WeakGcRef<T> { entry_idx: u32, gen: u32 }` *($8\text{B}$，对齐 `next/03 §5.1`)* | `SharedValue`<br>`!Send ∧ !Sync` | `fields`：`GcRef` 为 $1P$，`WeakGcRef` 为 $8\text{B}$ 代际槽索引 | • `GcRef<T>.weak(self) -> gc(weak) T`<br>• `WeakGcRef<T>.upgrade(self) -> gc? T` |
+| **Stage 2** | **`gc T`**<br>*(托管堆强引用，`next/03 §2.2`)* | `@builtin(ref_ctor, syntax = "gc T", ownership = "SharedValue", drop = "NeedsDrop", layout = "fields")`<br>`struct GcRef<T> { ptr: ptr<T> }` *($1P$)* | **`SharedValue ∧ NeedsDrop`**<br>`!Send ∧ !Sync` | `fields`：$1P$（64位 $8\text{B}$ / 32位 $4\text{B}$） | • 方法：`weak(self) -> gc(weak) T` + `Clone`（递增引用计数） |
+| **Stage 2** | **`gc(weak) T`**<br>*(托管堆弱引用，`next/03 §5.1`)* | `@builtin(ref_ctor, syntax = "gc(weak) T", ownership = "TrivialCopy", drop = "NoDrop", layout = "fields")`<br>`struct WeakGcRef<T> { entry_idx: u32, gen: u32 }` *($8\text{B}$)* | **`TrivialCopy ∧ NoDrop`**<br>*(按 `next/03 §5.1` 复制与销毁均无 RC 义务)*<br>`!Send ∧ !Sync` | `fields`：固定 $8\text{B}$（对齐 $4\text{B}$，代际表槽索引） | • 方法：`upgrade(self) -> gc? T` |
 | **Stage 2** | **`handle T` / `borrow T` / `borrow(mut) T`**<br>*(代际句柄表，`next/05`)* | `struct HandleRef<T> { index: u32, gen: u32 }` *($8\text{B}$)*<br>`struct BorrowGuard<T> { ptr: ptr<T>, slot_state: ptr<u32> }` *($2P$)* | • `HandleRef`: `TrivialCopy`<br>• `BorrowGuard`: `TreeOnly ∧ IsView` | `fields`：`HandleRef` 为 $8\text{B}$，`BorrowGuard` 为 $2P$ | • `HandleRef<T>`：`get`, `get_mut`, `invalidate`, `is_alive` |
-| **Stage 2** | **`arena T` / `arena('a) T`**<br>*(区域内存引用，`next/04` M-S2)* | `struct ArenaRef<T> { idx: u32, gen: u32, obj: ptr<T> }` *($16\text{B}/12\text{B}$，对齐 `next/04` M-S2)*<br>*(注：`arena str` / `arena []T` 为 $24\text{B}/16\text{B}$ `{ idx, gen, data, len_and_tag }`)* | `TrivialCopy`<br>`!Send ∧ !Sync` | `fields`：品牌与非品牌全语境统一（64位 $16\text{B}$，切片/字符串 $24\text{B}$），**不折叠为单指针** | • 自动脱壳转发至只读 `T`；分配走 `BumpArena` 方法 |
+| **Stage 2** | **`arena T` / `arena('a) T` / `arena str`**<br>*(区域内存引用，`next/04` M-S2)* | `struct ArenaRef<T> { idx: u32, gen: u32, obj: ptr<T> }` *($16\text{B}/12\text{B}$，对齐 `next/04` M-S2)*<br>*(注：`arena str` / `arena('a) str` 为 $24\text{B}/16\text{B}$ `{ idx, gen, data, len_and_tag }`；`arena []T` 仍属 `next/04 附录 B #22` 待实测评估候选，不列入本表既定范围)* | `TrivialCopy`<br>`!Send ∧ !Sync` | `fields`：品牌与非品牌全语境统一（64位 $16\text{B}$，`arena str` $24\text{B}$），**不折叠为单指针** | • 自动脱壳转发至只读 `T`；分配走 `BumpArena` 方法 |
 | **Stage 3** | **`shared(mode) T` & `Fiber<R>` & `FiberLocal<T>`**<br>*(并发、纤程与同步，`next/02`)* | `struct SharedMutex<T> { ctrl: ptr<u8> }` 等 *($1P$)*<br>`pub struct Fiber<R> { frame: ptr<u8> }` *($1P$)*<br>`pub struct FiberLocal<T> { key: u32 }` *($4\text{B}$)* | • `Shared*`: `SharedValue ∧ Send ∧ Sync`<br>• `Fiber`: `UniqueMove ∧ NeedsDrop` | `fields`：$1P$（`FiberLocal` 为 $4\text{B}$） | • `SharedMutex.with_lock` 等：临界区闭包内禁止 `.await`（报 **`E0705_LOCK_ACROSS_AWAIT`**）<br>• Continuation：`CompletionSender<T, E>` & `CompletionFuture<T, E>` |
 | **Stage 4** | **`raw T` / `raw(mut) T`**<br>*(外源 FFI 指针，`next/06`)* | `struct RawPtr<T> { addr: ptr<T> }` *($1P$)* | `TrivialCopy` | `fields`：$1P$ | • 仅限 `uncheck(ffi)` 块内解引用，受 `FfiSafe(T)`（`E0601`）门禁保护 |
 
@@ -161,7 +175,7 @@
 
 ---
 
-### 2.4 顶层类型别名 `type` 与泛型类型并集约束 `<T: i32 | i64>` 的闭合语义（修复 B4 & B.6 M2）
+### 2.4 顶层类型别名 `type` 与泛型类型并集约束 `<T: i32 | i64>` 的闭合语义（修复 B4, B.6 M2 & C.5 Major 2）
 
 将 **顶层 `type` 类型别名** 与 **泛型类型并集约束 `<T: A | B>`** 结合，能以极简语法同时解决“长类型缩写”与“数值泛型约束”两大需求：
 
@@ -201,7 +215,7 @@
        return if x < 0 { -x } else { x }
    }
    ```
-4. **闭合语义规则（彻底消除 B4 与 B.6 M2 的全部二义性）**：
+4. **闭合语义规则（彻底消除 B4、B.6 M2 与 C.5 Major 2 的全部二义性）**：
    * **规则 1（按展开后的语义类别递归分类，支持模块内任意前向引用）**：
      * `type` 别名究竟是 **`ValueTypeAlias`（普通透明类型别名）** 还是 **`TypeSetAlias`（类型集别名）**，**绝不只看当前行表面是否含 `|`**，而是由编译器在声明收集后按依赖有向图（DAG）递归展开右侧判定：
        * 若右侧包含 `|`，或右侧引用的单一名称展开后为 `TypeSetAlias`（例如 `type MyInt = SignedInt`），则该别名递归归类为 **`TypeSetAlias`**；
@@ -221,10 +235,16 @@
          1. **签名唯一决定的候选序号见证参数（`__ts_<Param>: u32`）**：对于每个带有类型集约束 $S_j = [\tau_0, \dots, \tau_{n-1}]$ 的泛型类型形参 `T_j`，其排序后的候选序列 $S_j$ **100% 由 `.jni` 函数签名中的约束表达式唯一决定（与 `.jn` 函数体内部实际调用了哪些算符/方法完全无关）**。在字典传递 ABI 中，除为 `T_j` 传入标准九元组 `const JnTypeDict* __td_Tj`（及任何普通 Trait 约束的 `const JnWitnessDict*`）外，为该类型集约束传入一个编译期确定的候选序号见证参数 **`uint32_t __ts_Tj`（取值 $k \in [0, |S_j|)$，即实参 $\tau_k$ 在规范化排序序列 $S_j$ 中的唯一下标）**；
          2. **被调函数体内的闭集分派（Multi-Param & Overload Safe）**：在泛型函数 `.jn` 实现体内，任何针对 `T_j` 的闭集操作（算符 `+`/`<`、字面量 `0` 转换、固有方法 `x.m(...)`、关联常量 `T_j.MIN`）直接编译为以 `__ts_Tj` 为索引的 $O(1)$ 穷尽跳转表 `switch (__ts_Tj) { case 0: /* 按 τ₀ 分派 */; ... case n-1: /* 按 τ_{n-1} 分派 */; }`。由于每个类型形参 `T_1, T_2, ...` 拥有各自独立的 `__ts_T1`, `__ts_T2` 序号参数，多类型形参、同名方法或带参调用均按各自的 `__ts_Tj` 正交分派，零键名冲突，且对 `str` / `[]T` 等视图类型（`JnTypeDict.type_id == 0`）同样 100% 适用；
          3. **泛型到泛型的子集转发（Subset-to-Superset Forwarding）**：若泛型函数 `g<U: S_sub>` 调用 `f<T: S_super>(x)`（其中 $S_{\text{sub}} \subseteq S_{\text{super}}$），由于调用点编译期同时已知 $S_{\text{sub}}$ 与 $S_{\text{super}}$ 的规范化排序序列，编译器直接生成静态只读序号映射表 `static const uint32_t __map[|S_sub|]` 并传入 `__map[__ts_U]`。
+   * **规则 5（类型集约束的参数化效果推导 `EffectSummary.setCalls` 与跨模块传播，对齐 `core/04 §5.1`，响应 C.5 Major 2）**：
+     * **问题背景**：在 `fn use<T: A | B>(x: T) { x.log() }` 中，不同候选类型上的同名方法/算符可能具有不同的能力集（例如 `A.log()` 为纯函数 `{}`，而 `B.log()` 触及 `{IO}`）。仅靠运行期 `__ts_T` 分派不能替代编译期 `E0204_EFFECT_GRANT_VIOLATION` 能力边界门禁。
+     * **与 `core/04 §5.1` `boundCalls` 同构的参数化效果摘要 `setCalls`**：
+       1. **定义处记录参数化依赖 `setCalls: [(T_j, op)]`**：当泛型函数 `f<T_j: S_j>` 体内对类型为 `T_j` 的接收者调用闭集操作 `op`（实例方法 `m`、关联函数 `T_j.g` 或重载运算符 `@operator`）时，推导器不在 `f` 的固定效果集 `directEffects` 中粗粒度并入全部候选的效果，而是在 `f` 的 `EffectSummary`（随模块编译产物 `.jnsum` 跨模块持久化，不进 `.jni` 签名）中记录参数化依赖项 **`setCalls: [(T_j, op)]`**（`f` 自身的 `directEffects` 仍照常接受定义包 `[package] allow_effects` 校验）；
+       2. **具体类型实例化时的精确效果代入（Call-Site Exact Substitution）**：当调用方以具体候选类型 $\tau_k \in S_j$ 调用 `f<\tau_k>(...)` 时，效果推导器遍历 `f.EffectSummary.setCalls` 中绑定于 `T_j` 的每个 `(T_j, op)`，**精确代入该具体候选实现 $\tau_k :: \text{op}$ 的真实推导效果集 $\varepsilon_{\text{infer}}(\tau_k :: \text{op})$** 并并入调用方函数的推导集，执行调用方包的 `[package] allow_effects` 与依赖边 `[dependencies].allow_effects` 双重门禁检查（`E0204_EFFECT_GRANT_VIOLATION`）。因此，在 `allow_effects = []` 的纯包中调用 `use<A>(a)` 推导集为 `{}` **合法放行**；调用 `use<B>(b)` 推导集为 `{IO}` **精确报错 `E0204_EFFECT_GRANT_VIOLATION`**；
+       3. **泛型到泛型转发时的依赖链无损传播（Generic-to-Generic Forwarding）**：当外层泛型函数 `g<U: S_{\text{sub}}>(y: U)`（其中 $S_{\text{sub}} \subseteq S_j$）在函数体内调用 `f<U>(y)` 时，定义处尚无法确定具体候选，推导器将内层 `f.EffectSummary.setCalls` 中的 `(T_j, op)` 重绑定为外层形参依赖 **`(U, op)`** 并并入 `g.EffectSummary.setCalls`，随 `.jnsum` 编译产物继续向更上层调用方跨模块传播。
 
 ---
 
-### 2.5 受控常量泛型参数（Controlled Const Generics `<T, const N: IntType>`）与 `Array<T, const N: isize>`（修复 B2）
+### 2.5 受控常量泛型参数（Controlled Const Generics `<T, const N: IntType>`）与 `Array<T, const N: isize>`（修复 B2 & C.6 Minor 2）
 
 评审 B2 指出：若要将 `[N]T` 在语义层统一表示为 `Array<T, N>`，且让 `Array` 的方法（`.len()` / `.get()` / `.get_opt()`）与固定长度类型别名（如 `pub type Mat4<T> = [4][4]T` 或 `pub struct RingBuf<T, const CAP: isize>`）获得正式声明模型，泛型参数列表就必须支持**受控编译期常量形参（Controlled Const Generics）**。
 
@@ -252,7 +272,7 @@
      }
      ```
 2. **受控边界与良构规则（为什么不会引发 C++ 模板图灵完备膨胀？）**：
-   * **允许的常量形参类型（`ConstParamType`）**：严格限定为具有精确离散相等性的 **12 个整数标量（`i8`..`i64`, `u8`..`u64`, `isize`, `usize`）、`bool` 与 `char`**；严禁使用浮点数 `f32` / `f64`（规避 `NaN != NaN` 与 `-0.0` 破坏类型相等性）或复合结构体作为常量泛型形参类型。
+   * **允许的常量形参类型（`ConstParamType`）**：严格限定为具有精确离散相等性的 **共 12 个允许的离散值类型/别名（8 个定宽整数原语 `i8`..`i64`、`u8`..`u64`，2 个平台字长整数别名 `isize`、`usize`，以及 `bool` 与 `char`）**；严禁使用浮点数 `f32` / `f64`（规避 `NaN != NaN` 与 `-0.0` 破坏类型相等性）或复合结构体作为常量泛型形参类型。
    * **常量实参求值与良构检查（专用诊断码 `E0344`）**：
      * 传给 `const N: T`（或 `[N]T`）的实参表达式 `ConstArgExpr` 必须在编译期通过 CTFE 求值为类型 `T` 的确定常量值 $v$；若实参不是合法的编译期常量表达式（如引用了运行期局部变量 `val n = 4`），静态报专用诊断码 **`E0344_NON_CONST_EXPR`**；
      * 对于内建定长数组 `[N]T`（即 `Array<T, N>`，`const N: isize`），额外要求求值结果 $N \ge 0$（负数如 `[-1]i32` 或整数溢出在编译期直接报 `E0344_NON_CONST_EXPR`）。
@@ -301,14 +321,16 @@
 
 * **`const` 关键字词法地位（修复 A.5 第 3 条）**：
   * `const` 正式登记入 [`next/00 §1.2`](../next/00_syntax_and_control_flow.md) 全局保留关键字表（取代 `next/00 §2.1` 原先“废除 `const`、由 `static` 兼任编译期常量”的旧规则）。
-* **`const` 编译期常量表达式（CTFE）完整准入边界与求值规则（修复 M1 & B.4 第 3 条）**：
+* **`const` 编译期常量表达式（CTFE）完整准入边界与求值规则（修复 M1, B.4 第 3 条 & C.3 Blocker 2）**：
   1. **允许的常量类型 `T`**：12 个定宽标量原语（`i8`..`u64`、`f32`、`f64`、`bool`、`char`）与 2 个平台透明别名（`isize`、`usize`）、静态字符串字面量 `literal` / `str`、元素为常量的定长数组 `[N]T` 与元组 `(T1, ..., Tn)`；
-  2. **允许的初值表达式 `Expr`（递归定义）**：
+  2. **允许的初值表达式 `Expr`（递归定义，零私有语法特例）**：
      * 标量整数字面量、浮点字面量、布尔字面量（`true`/`false`）、字符字面量、字符串字面量；
-     * 特殊浮点常量内建构造：`@builtin_float_inf()`、`@builtin_float_neg_inf()`、`@builtin_float_nan()`（仅供 `library/builtin/scalars.jni` 中 `f32`/`f64` 的 `INFINITY`/`NEG_INFINITY`/`NAN` 初值使用）；
      * 已声明的顶层 `const`、关联常量 `Type.CONST` / `Self.CONST` 或当前作用域内的常量泛型形参 `N`（按依赖 DAG 拓扑序求值；发现循环依赖报 **`E0342_CYCLIC_TYPE_OR_CONST`**）；
      * 编译期类型查询表达式：`sizeof<U>()`、`alignof<U>()`、`typeid<U>()`（其中 `U` 不含未绑定的泛型类型参数，或处于单态化/已知布局上下文中）；
-     * 标量纯算术运算（`+`, `-`, `*`, `/`, `%`，整数除零或有符号溢出在编译期直接报 `E0344_NON_CONST_EXPR`，包括 `-MIN` 溢出；无符号边界常量可使用一元按位取反 `~` 或字面量）、位运算（`&`, `|`, `^`, `~`, `<<`, `>>`）、比较与逻辑运算（`==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`）、标量显式转换 `.as<U>()`；
+     * 标量纯算术运算（`+`, `-`, `*`, `/`, `%`）：
+       * **整数算术**：整数除零（`/ 0` 或 `% 0`）或有符号整数溢出（含 `-MIN`）在编译期直接报 **`E0344_NON_CONST_EXPR`**；无符号边界常量可使用字面量或一元按位取反 `~`；
+       * **IEEE 754 浮点算术（响应 C.3 Blocker 2）**：严格遵循 [`core/01 §1`](../core/01_types.md) 现行规则，浮点除零不产生故障，直接按 IEEE 754 求值为特殊浮点值——**`1.0 / 0.0` 求值为 `+Infinity`、`-1.0 / 0.0` 求值为 `-Infinity`、`0.0 / 0.0` 求值为静默 `NaN`**（`library/builtin/scalars.jni` 中 `f64` 与 `f32` 的 `INFINITY`、`NEG_INFINITY`、`NAN` 关联常量直接使用这三个标准算术表达式，无需引入任何 `@builtin_float_*` 伪属性语法）；
+     * 位运算（`&`, `|`, `^`, `~`, `<<`, `>>`）、比较与逻辑运算（`==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`）、标量显式转换 `.as<U>()`；
      * **复合常量构造（严格对齐 `core/01 §2.1`，严禁已废止的 `[e; N]` 语法）**：定长数组构造 **`[N]T { e1, e2, ..., en }`**、定长数组填充构造 **`[N]T { fill: e }`**、数组字面量 **`[e1, e2, ..., en]`** 以及元组构造 **`(e1, ..., en)`**，其中每个子表达式 $e_i$ 与 $e$ 递归满足 CTFE 规则；
      * 阶段 2 `P-07` 落地后的 `@spin fn` 纯函数调用。
   3. **从旧 `static` 编译期常量迁移的兼容与切换协议（修复 M1 第 3 条）**：
@@ -317,7 +339,7 @@
 
 ---
 
-### 4.2 法则二：EBNF 文法扩充（`next/00`）、诊断码登记（`next/08`）与 `@builtin` 封闭 Schema（`next/09`）（响应 B.4）
+### 4.2 法则二：EBNF 文法扩充（`next/00`）、诊断码登记（`next/08`）与 `@builtin` 封闭 Schema（`next/09`）（响应 B.4 & C.6）
 
 1. **在 [`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) 扩充 `ConstDecl`、`TypeAliasDecl`、`ConstGenericParam`、`TypeUnionBound`、`BaseType`、`TypeArg` 与 `AttrArg`（零回归保留现行产生式）**：
    ```ebnf
@@ -345,7 +367,7 @@
    TypeParams      = "<" , GenericParam , { "," , GenericParam } , ">" ;
    GenericParam    = ConstGenericParam | TypeParam ;
    ConstGenericParam = "const" , Ident , ":" , TypePath ;
-                   (* TypePath 仅限 12 个定宽整数标量 i8..u64、2 个平台别名 isize/usize、bool、char *)
+                   (* TypePath 仅限共 12 个允许的离散值类型/别名：8 个定宽整数原语 i8..u64、2 个平台字长别名 isize/usize、bool、char *)
    TypeParam       = Ident , [ ":" , TypeParamConstraint ] ;
    TypeParamConstraint = TypeUnionBound | TraitBounds ;
    TraitBounds     = TypePath , { "+" , TypePath } ;
@@ -377,12 +399,14 @@
 
 ---
 
-### 4.3 法则三：`library/builtin/*.jni` 的 `jenny_decl` 全量声明规范（100% 机械对齐 §2.1 封闭 Schema 与现行规范，响应 B.2, B.3, B.5, M1）
+### 4.3 法则三：`library/builtin/*.jni` 的 `jenny_decl` 全量声明规范（100% 机械对齐 §2.1 封闭 Schema 与现行规范，响应 B.2, B.3, B.5, C.2, C.3）
 
-通过 `node src/jenny.ts builtin-sync`，从 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md) 生成的 5 个 `.jni` 文件将在 `jenny_decl` 块中完整包含以下声明（所有 `@builtin(...)` 均 100% 符合 §2.1 封闭 Schema，所有 `pub const` 均带机器可读初值 `= Expr`，所有错误变体与布局均严格对齐现行规范）：
+通过 `node src/jenny.ts builtin-sync`，从 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md) 生成的 5 个 `.jni` 文件将在 `jenny_decl` 块中完整包含以下声明（所有 `@builtin(...)` 均 100% 符合 §2.1 封闭 Schema，所有 `pub const` 均带合法机器可读初值 `= Expr`，`void`/`never` 保留字不生成 `StructDecl`）：
 
 #### 1. `library/builtin/scalars.jni`
 ```jenny
+// 注：void 与 never 为全局保留关键字原语类型（无方法、无常量、无字段），仅在 next/10 与编译器语义表登记，不在本文件生成 StructDecl。
+
 // 1. 平台字长透明类型别名（64 位目标下展开为 i64/u64，32 位目标下展开为 i32/u32，自动继承全部常量、方法与 Trait）
 @builtin(target_alias, target_32 = "i32", target_64 = "i64")
 pub type isize = i64
@@ -406,18 +430,95 @@ pub type Float = f32 | f64
 @builtin(type_set)
 pub type Numeric = Int | Float
 
-// 3. 单元与底类型 + 12 个定宽标量原语及其关联常量（全部带机器可读初值）与方法
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(0)")
-pub struct void {}
+// 3. 12 个定宽标量原语及其关联常量（全部带合法机器可读初值，浮点特殊值复用 IEEE 754 算术表达式）
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(1)")
+pub struct i8 {
+  pub const MIN: i8 = -128
+  pub const MAX: i8 = 127
+  pub const BITS: u32 = 8
+}
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(0)")
-pub struct never {}
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(2)")
+pub struct i16 {
+  pub const MIN: i16 = -32768
+  pub const MAX: i16 = 32767
+  pub const BITS: u32 = 16
+}
+
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)")
+pub struct i32 {
+  pub const MIN: i32 = -2147483648
+  pub const MAX: i32 = 2147483647
+  pub const BITS: u32 = 32
+}
 
 @builtin(scalar, ownership = "TrivialCopy", layout = "scalar(8)")
 pub struct i64 {
   pub const MIN: i64 = -9223372036854775807 - 1
   pub const MAX: i64 = 9223372036854775807
   pub const BITS: u32 = 64
+}
+
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(1)")
+pub struct u8 {
+  pub const MIN: u8 = 0
+  pub const MAX: u8 = 255
+  pub const BITS: u32 = 8
+}
+
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(2)")
+pub struct u16 {
+  pub const MIN: u16 = 0
+  pub const MAX: u16 = 65535
+  pub const BITS: u32 = 16
+}
+
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)")
+pub struct u32 {
+  pub const MIN: u32 = 0
+  pub const MAX: u32 = 4294967295
+  pub const BITS: u32 = 32
+}
+
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(8)")
+pub struct u64 {
+  pub const MIN: u64 = 0
+  pub const MAX: u64 = ~0
+  pub const BITS: u32 = 64
+}
+
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)")
+pub struct f32 {
+  pub const MIN: f32 = -3.40282347e+38
+  pub const MAX: f32 = 3.40282347e+38
+  pub const MIN_POSITIVE: f32 = 1.17549435e-38
+  pub const EPSILON: f32 = 1.19209290e-7
+  pub const INFINITY: f32 = (1.0 / 0.0).as<f32>()
+  pub const NEG_INFINITY: f32 = (-1.0 / 0.0).as<f32>()
+  pub const NAN: f32 = (0.0 / 0.0).as<f32>()
+  pub const BITS: u32 = 32
+}
+
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(8)")
+pub struct f64 {
+  pub const MIN: f64 = -1.7976931348623157e+308
+  pub const MAX: f64 = 1.7976931348623157e+308
+  pub const MIN_POSITIVE: f64 = 2.2250738585072014e-308
+  pub const EPSILON: f64 = 2.2204460492503131e-16
+  pub const INFINITY: f64 = 1.0 / 0.0
+  pub const NEG_INFINITY: f64 = -1.0 / 0.0
+  pub const NAN: f64 = 0.0 / 0.0
+  pub const BITS: u32 = 64
+}
+
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(1)")
+pub struct bool {}
+
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)")
+pub struct char {
+  pub const MAX: char = '\u{10FFFF}'
+  pub const REPLACEMENT_CHAR: char = '\u{FFFD}'
+  pub const BITS: u32 = 32
 }
 
 impl i64 {
@@ -448,7 +549,7 @@ impl i64 {
   pub fn swap_bytes(self) -> i64
 }
 
-// （其余 11 个定宽标量 i8, i16, i32, u8, u16, u32, u64, f32, f64, bool, char 同理全量展开；isize/usize 经透明别名直接复用 i64/u64 或 i32/u32）
+// （i8, i16, i32, u8, u16, u32, u64, f32, f64, bool, char 的 impl 方法块由 builtin-sync 按 next/10 表 4 同构全量生成）
 
 // 4. 内部指针描述类与核心构造器关联的内部泛型类（非 pub，用户仅可写 []T, [N]T, T?, heap T）
 @builtin(pointer_primitive, ownership = "TrivialCopy", layout = "fields")
@@ -697,33 +798,33 @@ pub struct Vec<T> {
 
 ---
 
-### 4.4 法则四：三阶段 AST/IR 流水线（Surface `TypeExpr` $\to$ 语义 `TypeCtor` 关联内建声明 $\to$ C99 展开）与受控布局算子（修复 B3, M3, M4, A.5, B.3）
+### 4.4 法则四：三阶段 AST/IR 流水线（Surface `TypeExpr` $\to$ 语义 `TypeCtor` 关联内建声明 $\to$ C99 展开）与受控布局算子（修复 B3, M3, M4, A.5, B.3, C.2, C.6）
 
-采纳评审 B3、M3 与 B.3 的关键指正：**不把核心类型构造器的特殊语义（空位窄化、错误通道、视图源追踪、存储域生命周期）抹平为无差别的普通 `struct`**，而是建立**“统一构造器登记与语义 `TypeCtor` 分发 + `.jni` 统一承载方法/常量/逻辑布局元数据”**的三阶段架构：
+采纳评审 B3、M3、B.3 与 C.2/C.6 的关键指正：**不把核心类型构造器的特殊语义（空位窄化、错误通道、视图源追踪、存储域生命周期）抹平为无差别的普通 `struct`**，而是建立**“统一构造器登记与语义 `TypeCtor` 分发 + `.jni` 统一承载方法/常量/逻辑布局元数据”**的三阶段架构：
 
 1. **阶段一：表层语法树（Surface AST，`frontend/surface_ast.ts`）——保留源码语法糖与访问门禁**
    * 解析器产出的 Surface AST 保持 `TypeSlice`（`[]T`）、`TypeArray`（`[N]T`）、`TypeNullable`（`T?`）、`TypeResult`（`T ! E`）、`TypeDyn`（`dyn Trait`）、`TypeRef`（`heap T` / `gc T` / `arena('a) T` / `shared(mode) T`）等语法节点。
    * 名字解析器（`resolver.ts`）在表层拦截用户代码直接书写非 `pub` 的内部类名（`ptr<T>`、`Slice<T>`、`Array<T, N>`、`Nullable<T>`、`Result<T, E>`、`DynObject<Trait>`、`HeapBox<T>`）或访问内建类型的私有字段。
 
 2. **阶段二：语义层（Sema `TypeCtor` 模型 & 受控布局解释器 `evalLayout`）——专用构造器语义与统一声明表协同**
-   * **语义 `TypeCtor` 模型（回应 B3）**：
+   * **语义 `TypeCtor` 模型（回应 B3 & C.2）**：
      * 语义层类型表示为结构化的 `SemanticType = { ctor: TypeCtor, typeArgs: SemanticType[], constArgs: ConstValue[], decl?: BuiltinOrUserDecl }`，其中 `TypeCtor` 包含：
-       * `Scalar(prim)`、`Void`、`Never`
+       * `Scalar(prim)`、`Void`（保留字单元类型，无 `.jni` `StructDecl`）、`Never`（保留字底类型，无 `.jni` `StructDecl`）
        * `Slice`（关联 `Slice<T>` 声明，保留 `View` 与 Origin 语义）
        * `Array`（关联 `Array<T, const N: isize>` 声明，携带求值后的常量实参 `N`）
        * `Nullable`（关联 `Nullable<T>` 声明，保留 `null`、`some` 模式窄化与空位优化语义）
        * `Result`（关联 `Result<T, E>` 声明，保留受限位置、`?`/`catch` 与双通道错误语义）
        * `Dyn`（关联 `DynObject<Trait>` 声明，保留 vtable 擦除与存储修饰语义）
-       * `Ref(kind, mode, brand)`（关联 `HeapBox<T>` / `GcRef<T>` / `WeakGcRef<T>` / `ArenaBrandRef<T, 'a>` / `SharedSync<T, Mode>` 声明，保留各存储域的所有权、借用锁与品牌逃逸规则）
+       * `Ref(kind, mode, brand)`（关联 `HeapBox<T>` / `GcRef<T>` / `WeakGcRef<T>` / `ArenaRef<T>` / `SharedSync<T, Mode>` 声明，保留各存储域的所有权、借用锁与品牌逃逸规则）
        * `Tuple(arity)`、`Fn(track, paramModes)`、`Nominal(pkg, name)`
      * **统一的方法、常量、算符与迭代元素查找**：所有 `SemanticType` 通过其关联的 `decl`（来自预装载的 `library/builtin/*.jni` AST 或用户 AST）经统一的泛型实参代换 `subst(typeArgs, constArgs)` 查找方法签名、关联常量、`@operator` 与 `iter_elem`，彻底消除 `decl_check.ts` 手写伪造 AST 与 `types.ts` 的双轨方法查表。
-   * **受控布局算子解释器 `evalLayout`（响应 B2, M3, B.3 四项布局修复）**：
-     * [`compiler/src/sema/type_id.ts`](../../../../compiler/src/sema/type_id.ts) 中的 `evalLayout` 升级为驱动 `@builtin(..., layout = "...")` 的**受控布局算子解释器**，包含 6 个精确完备的正交算子：
-       1. `scalar(N)`：12 个定宽标量原语的基础字节数与对齐（`N` $\in \{0, 1, 2, 4, 8\}$；`scalar(0)` 对 `void`/`never` 在 `sizeof`/`alignof` 时报 `E0340`；`isize`/`usize` 先按目标平台透明别名展开为 `i64`/`u64` 或 `i32`/`u32`）；
+   * **受控布局算子解释器 `evalLayout`（响应 B2, M3, B.3, C.2, C.6）**：
+     * [`compiler/src/sema/type_id.ts`](../../../../compiler/src/sema/type_id.ts) 中的 `evalLayout` 升级为驱动 `@builtin(..., layout = "...")` 的**受控布局算子解释器**（对 `TypeCtor` 为 `Void`、`Never` 或裸 `Dyn` 的目标在 `sizeof`/`alignof` 入口直接报 `E0340`），包含 6 个精确完备的正交算子：
+       1. `scalar(N)`：12 个定宽标量原语的基础字节数与对齐（`N` $\in \{1, 2, 4, 8\}$；`isize`/`usize` 先按目标平台透明别名展开为 `i64`/`u64` 或 `i32`/`u32`）；
        2. `fields`：按 `struct` 声明中的字段列表（含 `ptr<T> { val: usize }` 与 `len: isize`）执行标准 C ABI 顺序对齐累加：
           * 64 位下自动得出：`ptr<T>`=$8\text{B}$、`HeapBox`=$8\text{B}$、`GcRef`=$8\text{B}$、`WeakGcRef`=$8\text{B}$、`ArenaRef`=$16\text{B}$、`AnyError`=$16\text{B}$、`String`/`str`/`literal`/`Slice`/`DynObject`=$16\text{B}$、`Vec`/`SlotBuf`=$24\text{B}$；
           * 32 位下自动得出：`Slice`/`String`/`str`/`literal`=$8\text{B}$、`Vec`/`SlotBuf`=$12\text{B}$；
-          * 注：当 `TypeRef` 为 `heap dyn Trait` / `gc dyn Trait` 时取 $2P$（$16\text{B}/8\text{B}$）；当为 **`heap fn(A) -> B` 时取 $3P$（64 位 $24\text{B}$ / 32 位 $12\text{B}$，`{ env, call, drop_fn }`，修复 `type_id.ts` 历史 16B 偏差）**；当为 `arena str` / `arena []T` 时取 $24\text{B}/16\text{B}$；
+          * 注：当 `TypeRef` 为 `heap dyn Trait` / `gc dyn Trait` 时取 $2P$（$16\text{B}/8\text{B}$）；当为 **`heap fn(A) -> B` 时取 $3P$（64 位 $24\text{B}$ / 32 位 $12\text{B}$，`{ env, call, drop_fn }`，修复 `type_id.ts` 历史 16B 偏差）**；当为 `arena str` / `arena('a) str` 时取 $24\text{B}/16\text{B}$；
        3. `array(T, N)`：读取 `Array<T, const N: isize>` 的非负常量实参 $N$，计算 $\text{size} = N \times \text{sizeof}(T),\ \text{align} = \text{alignof}(T)$；
        4. `nullable(T)`：严格按 [`core/01 §6`](../core/01_types.md) 四档空位优化计算：
           * 非空引用与函数接口（`heap U`、`gc U`、`shared(mode) U`、`fn(A)->B`、`heap fn(A)->B`、`gc fn(A)->B`、`heap dyn Trait`、`gc dyn Trait`、`arena('a) U`、`handle U`）：复用全零或 `idx == UINT32_MAX` 空位，尺寸与对齐同 `T`（零膨胀，如 `sizeof<heap? i64>() == 8`、`sizeof<heap? dyn Trait>() == 16`、`sizeof<(heap fn()->void)?>() == 24`）；
@@ -757,43 +858,46 @@ pub struct Vec<T> {
 | 类别 | 文件路径 | 变更内容 |
 | :--- | :--- | :--- |
 | **规范卷** | [`docs/design/specs/next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) | §1.2/§2.1/§2.4/附录 A：将 `const` 正式收入全局保留关键字表；引入 `ConstDecl`（强制要求 `= Expr`）、`TypeAliasDecl`、`ConstGenericParam`（`<const N: isize>`）与 `TypeUnionBound`（`<T: A \| B>`）；保留 `TypeArg` 的错误联合与品牌并追加 `ConstArgExpr`；将 `BaseType` 定长数组长度扩充为 `"[" , Expr , "]"`；将 `AttrArg` 扩充为 `[ Ident , "=" ] , ( Literal \| Ident )`；为 `EnumDecl`/`ErrorDecl`/`TraitDecl` 补齐 `[ AttributeList ]` |
-| **规范卷** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) | §1.1/§1.2/§3.1–§3.3/§4.1：补齐 `Default` 与 `Clone` 的完整语义规则（保持 `Vec<T>` 严禁合成 `Eq`/`Ord`/`Hash` 不变）；补充受控常量泛型 `<T, const N: isize>`（字典模式下传独立标量 `__const_N`）与类型并集约束 `<T: T1 \| T2>`（字典模式下传签名唯一决定的候选序号 `__ts_T: u32`）的完整规则 |
+| **规范卷** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) | §1.1/§1.2/§3.1–§3.3/§4.1：补齐 `Default` 与 `Clone` 的完整语义规则（保持 `Vec<T>` 严禁合成 `Eq`/`Ord`/`Hash` 不变）；补充受控常量泛型 `<T, const N: isize>`（字典模式下传独立标量 `__const_N`）与类型并集约束 `<T: T1 \| T2>`（字典模式下传签名唯一决定的候选序号 `__ts_T: u32`，编译期效果推导记录 `EffectSummary.setCalls`）的完整规则 |
+| **规范卷** | [`docs/design/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) | §5.1：与 `boundCalls: [(T, Trait, m)]` 同构扩展模块编译产物（`.jnsum`）中的 `EffectSummary`，增加类型集约束调用依赖 **`setCalls: [(T_j, op)]`**（具体类型实例化时精确代入 $\varepsilon_{\text{infer}}(\tau_k :: \text{op})$，泛型到泛型转发时重绑定外层形参依赖继续跨模块传播） |
 | **规范卷** | [`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) | 新增登记专用诊断码 **`E0342_CYCLIC_TYPE_OR_CONST`**（类型别名或常量循环依赖）、**`E0343_TYPE_SET_IN_VALUE_POSITION`**（类型集误用为值类型）、**`E0344_NON_CONST_EXPR`**（非常量表达式或常量求值越界） |
 | **规范卷** | [`docs/design/specs/next/09_attributes_registry.md`](../next/09_attributes_registry.md) | 登记 `@builtin` 属性及其封闭键值参数 Schema（限定仅 `ownerPkg === "<builtin>"` 可用，用户代码使用报 `E0112`） |
-| **规范卷** | [`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md) | 表 1、表 3、表 4 补齐：将 `isize`/`usize` 定义为平台透明类型别名；将 `.len()` / `.cap()` / 下标与 `SlotPut` 索引统一升级为 `isize`；补齐 44 个定宽标量常量的机器可读 `= Expr` 初值、5 个标量类型集别名、`ptr<T>`、`Array<T, const N: isize>`、`Slice<T>`、`Nullable<T>`、`Result<T, E>`、`DynObject<Trait>`、`HeapBox<T>`、`UniqueMove`、`Default`/`Clone` |
+| **规范卷** | [`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md) | 表 1、表 3、表 4 补齐：将 `isize`/`usize` 定义为平台透明类型别名；`void`/`never` 仅在表 1 与 `builtins.gen.ts` 登记而不生成 `StructDecl`；将 `.len()` / `.cap()` / 下标与 `SlotPut` 索引统一升级为 `isize`；补齐 44 个定宽标量常量的机器可读 `= Expr` 初值（含 `1.0 / 0.0` 等 IEEE 754 浮点初值）、5 个标量类型集别名、`ptr<T>`、`Array<T, const N: isize>`、`Slice<T>`、`Nullable<T>`、`Result<T, E>`、`DynObject<Trait>`、`HeapBox<T>`、`UniqueMove`、`Default`/`Clone` |
 | **规范卷** | [`docs/design/specs/surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) & [`core/01_types.md`](../core/01_types.md) | 将 `S1-PATCH-1` 有符号长度/下标契约升级为 32/64 位自适应有符号 `isize`；保持 `SlotPut<T>` 元组变体 `Placed(isize)` / `Full(T)`；补充 `const`、`type` 别名、`<T, const N: isize>` 与 `@builtin` 说明 |
 | **同步工具** | [`compiler/src/sema/builtin_sync.ts`](../../../../compiler/src/sema/builtin_sync.ts) | 升级 `.jni` 生成器与 `builtin-check`：输出全量带 `@builtin` 封闭 Schema 与常量初值的 `.jni` 声明，并新增 **`.jni` AST $\leftrightarrow$ `builtins.gen.ts` 逐项语义一致性校验** |
-| **前端与语义** | `rd_parser.ts`、`desugar.ts`、`resolver.ts`、`decl_check.ts`、`types.ts`、`type_id.ts`、`gen.ts` | 支持 `ConstDecl`、`TypeAliasDecl`、`ConstGenericParam`、`TypeUnionBound`、`AttrArg` 键值与 `[Expr]T`；修复 `decl_check.ts` 与 `gen.ts` 中 `SlotPut` 的记录变体偏差；修复 `type_id.ts` 中 `enum` 最小判别式位宽、`result(T, E)` 对齐与 `heap fn` 24B 布局 |
+| **前端与语义** | `rd_parser.ts`、`desugar.ts`、`resolver.ts`、`decl_check.ts`、`types.ts`、`type_id.ts`、`effect_check.ts`、`gen.ts` | 支持 `ConstDecl`、`TypeAliasDecl`、`ConstGenericParam`、`TypeUnionBound`、`AttrArg` 键值、`[Expr]T` 与 `EffectSummary.setCalls`；修复 `decl_check.ts` 与 `gen.ts` 中 `SlotPut` 的记录变体偏差；修复 `type_id.ts` 中 `enum` 最小判别式位宽、`result(T, E)` 对齐与 `heap fn` 24B 布局 |
 
 ---
 
-## 6. 准出验收标准（Gate Criteria，对齐评审 M6 与第二轮复审 B.8 全量扩展）
+## 6. 准出验收标准（Gate Criteria，对齐评审 M6、第二轮 B.8 与第三轮 C.7 全量扩展）
 
-1. **`builtin-check` 全量解析、封闭 Schema 机械校验与双路语义等价门禁（响应 B.2, B.8）**：
-   * `node src/jenny.ts builtin-check` 对 `library/builtin/{marker,scalars,string,vec,slots}.jni` 执行词法、语法、**§2.1 `@builtin` 封闭参数 Schema 机械校验（拒绝任何未登记的 `kind`、键名、所有权枚举或变体）**，且逐项比对 `.jni` AST 与 `builtins.gen.ts` 的类型名、所有权谓词、`NeedsDrop`、布局算子、44 个定宽标量常量初值（及 `isize`/`usize` 透明继承）、~206 个方法签名、返回视图源（`selfIn`/`selfPlace`）、内建错误变体（`OutOfBounds`/`OutOfRange` 等）与 Trait 满足性，**0 差异、0 诊断错误**；
-2. **全量物理布局与 32/64 位 ABI 对照断言测试（响应 B.3, B.8）**：
-   * 在 64 位基线与 `P-01` 32 位对照下，对 §2.2 覆盖矩阵的全部类型执行 `sizeof<T>()` / `alignof<T>()` 断言：
+1. **`builtin-check` 全量解析、封闭 Schema 机械校验与双路语义等价门禁（响应 B.2, B.8, C.2, C.3）**：
+   * `node src/jenny.ts builtin-check` 对 `library/builtin/{marker,scalars,string,vec,slots}.jni` 执行**现行标准解析器（`rd_parser.ts`）零特例解析**（`void` 与 `never` 不生成 `StructDecl`，故无保留字标识符冲突）、**§2.1 `@builtin` 封闭参数 Schema 机械校验（拒绝任何未登记的 `kind`、键名、所有权枚举或变体）**，且逐项比对 `.jni` AST 与 `builtins.gen.ts` 的类型名、所有权谓词、`NeedsDrop`、布局算子、44 个定宽标量常量初值（含 `f64.INFINITY = 1.0 / 0.0`、`f64.NEG_INFINITY = -1.0 / 0.0`、`f64.NAN = 0.0 / 0.0` CTFE 求值及 `isize`/`usize` 透明继承）、~206 个方法签名、返回视图源（`selfIn`/`selfPlace`）、内建错误变体（`OutOfBounds`/`OutOfRange` 等）与 Trait 满足性，**0 差异、0 诊断错误**；
+2. **全量物理布局、强/弱 GC 引用所有权与 32/64 位 ABI 对照断言测试（响应 B.3, B.8, C.4）**：
+   * 在 64 位基线与 `P-01` 32 位对照下，对 §2.2 覆盖矩阵的全部类型执行 `sizeof<T>()` / `alignof<T>()` 与所有权谓词断言：
      * 容器与视图：64 位下 `sizeof<String>() == 16`、`sizeof<Vec<i64>>() == 24`、`sizeof<SlotBuf<i64>>() == 24`、`sizeof<[]i64>() == 16`、`sizeof<[4]i64>() == 32`、`sizeof<[2 + 2]i64>() == 32`（32 位下 `String`/`[]T` 收敛为 `8B`、`Vec`/`SlotBuf` 收敛为 `12B`）；
      * `enum` 最小判别式位宽（修复 B.3）：无载荷枚举 `sizeof<Ordering>() == 1`、`alignof<Ordering>() == 1`；带载荷元组变体枚举 `sizeof<SlotPut<i64>>() == 16`、`alignof<SlotPut<i64>>() == 8`；
      * `result(T, E)` 联合布局（修复 B.3）：`sizeof<void ! BoundsError>() == 16`、`sizeof<i64 ! BoundsError>() == 16`、`sizeof<String ! StrError>() == 24`、`sizeof<[3]i64 ! AnyError>() == 32`；
      * 函数与闭包三轨布局（修复 B.3）：`sizeof<fn(i64) -> i64>() == 16`、**`sizeof<heap fn(i64) -> i64>() == 24`**、`sizeof<gc fn(i64) -> i64>() == 16`；
-     * 引用与空位优化：`sizeof<heap i64>() == 8`、`sizeof<heap? i64>() == 8`、`sizeof<heap? dyn Eq>() == 16`、`sizeof<(heap fn() -> void)?>() == 24`、`sizeof<i64?>() == 16`、`sizeof<AnyError>() == 16`、`sizeof<gc(weak) Node>() == 8`、`sizeof<arena('a) Node>() == 16`、`sizeof<arena('a) str>() == 24`；
+     * 引用、空位优化与强/弱 GC 所有权（修复 C.4）：`sizeof<heap i64>() == 8`、`sizeof<heap? i64>() == 8`、`sizeof<heap? dyn Eq>() == 16`、`sizeof<(heap fn() -> void)?>() == 24`、`sizeof<i64?>() == 16`、`sizeof<AnyError>() == 16`、`sizeof<gc(weak) Node>() == 8`（且验证 `gc Node` 满足 `SharedValue ∧ NeedsDrop`，而 **`gc(weak) Node` 满足 `TrivialCopy ∧ ¬NeedsDrop`**）、`sizeof<arena('a) Node>() == 16`、`sizeof<arena('a) str>() == 24`；
 3. **信任边界、`builtin` 名字空间防冲突、`Vec` Trait 禁令与 `SlotPut` 元组变体测试（响应 B.2, B.5, B.6 M1）**：
    * 用户代码定义与任何 `builtin` 声明同名的 `struct`/`enum`/`error`/`trait`/`type` 报 **`E0317_DUPLICATE_NAME`**；
    * 用户代码（即使放置在伪造的 `library/builtin/` 相对路径下）书写 `@builtin(...)` 报 **`E0112_UNKNOWN_ATTRIBUTE`**；
    * 用户代码直接书写非公开内部类名 `ptr<i64>`、`Slice<i64>`、`Array<i64, 4>`、`Nullable<i64>`、`Result<i64, MyErr>` 或直接访问内建类型私有字段 `v.data` / `b.buf` 静态报错拦截；
    * 将 `Vec<i64>` 或 `SlotBuf<i64>` 传入要求 `<T: Eq>` / `<T: Ord>` / `<T: Hash>` 的泛型函数静态报 **`E0515_TRAIT_BOUND_UNSATISFIED`**（验证 `Vec<T>` 未误加 `Eq`/`Ord`/`Hash`）；
    * `SlotBuf.put` 返回值支持规范元组模式匹配 `match buf.put(own x) { SlotPut.Placed(idx) -> ..., SlotPut.Full(own leftover) -> ... }`；
-4. **`const`、受控常量泛型 `<T, const N: isize>`、`type` 别名与 `<T: A | B>`（含跨模块 `.jni`/`.jn` 字典模式）正反例测试（响应 B.4, B.6 M2, B.8）**：
+4. **`const`、受控常量泛型 `<T, const N: isize>`、`type` 别名与 `<T: A | B>`（含跨模块 `.jni`/`.jn` 字典模式与 `EffectSummary.setCalls` 效果推导）正反例测试（响应 B.4, B.6 M2, C.3, C.5）**：
    * **正例**：
-     1. 顶层/`struct` 内/`impl` 内 `const` 声明、44 个定宽标量常量与 `isize.MAX`/`usize.MAX` CTFE 求值、复合常量 `[4]i32 { fill: 0 }` 与元组常量、作为数组长度 `[Limits.MAX]u8` 与 `[2 + 2]i32`；
+     1. 顶层/`struct` 内/`impl` 内 `const` 声明、44 个定宽标量常量（含 `f64.INFINITY == 1.0 / 0.0`、`f64.NEG_INFINITY == -1.0 / 0.0`、`f64.NAN != f64.NAN`）与 `isize.MAX`/`usize.MAX` CTFE 求值、复合常量 `[4]i32 { fill: 0 }` 与元组常量、作为数组长度 `[Limits.MAX]u8` 与 `[2 + 2]i32`；
      2. 保留现行 `TypeArg` 形态：`Fiber<void ! AnyError>`、`BumpArena<'a>` 与新增常量实参 `SmallBuf<i32, 4>`、`SmallBuf<i32, (2 + 2)>` 同时正常解析与类型检查；
      3. 普通透明类型别名 `pub type Pair<K, V> = (K, V)` 展开，以及间接类型集别名 `type MyInt = SignedInt` 在多类型形参 `<T: MyInt, U: Float>`、子集转发 `g<U: SignedInt>(x: U) -> f<T: Numeric>(x)` 在 **Debug 字典传递模式（`__ts_T: u32` 序号分派）与 Release 单态化模式**下的行为 100% 一致；
+     4. **类型集约束跨模块效果推导正例（响应 C.5）**：设 `PureLogger.log(self)` 推导效果为 `{}`，`IoLogger.log(self)` 推导效果为 `{IO}`，泛型函数 `pub fn run_log<T: PureLogger | IoLogger>(x: T) { x.log() }` 及其外层转发函数 `pub fn forward_log<U: PureLogger | IoLogger>(y: U) { run_log(y) }`；在 `allow_effects = []` 的纯包中调用 `forward_log(PureLogger {})` 精确代入 `{}` 并**合法通过**；在 `allow_effects = ["IO"]` 的包中调用 `forward_log(IoLogger {})` 精确代入 `{IO}` 并**合法通过**；
    * **反例**：
      1. `type A = B; type B = A` 或 `const C1: i64 = C2; const C2: i64 = C1` 报 **`E0342_CYCLIC_TYPE_OR_CONST`**；
      2. 将 `i32 | i64`、`SignedInt` 或间接类型集别名 `MyInt` 用于变量/参数/返回值/字段类型（如 `val x: MyInt = 1`）报 **`E0343_TYPE_SET_IN_VALUE_POSITION`**；
-     3. 用运行期变量作 `const` 初值或数组长度（`val n = 4; val a: [n]i32`）或负数组长度 `[-1]i32` 报 **`E0344_NON_CONST_EXPR`**；写已删除的 `[0; 4]` 语法报语法错误；用浮点数声明常量泛型 `<const F: f64>` 静态报错；
+     3. 用运行期变量作 `const` 初值或数组长度（`val n = 4; val a: [n]i32`）、整数常量除零 `const BAD: i64 = 1 / 0` 或负数组长度 `[-1]i32` 报 **`E0344_NON_CONST_EXPR`**；写已删除的 `[0; 4]` 语法报语法错误；用浮点数声明常量泛型 `<const F: f64>` 静态报错；
      4. 以不在候选集内的类型（如 `String`）实例化 `<T: SignedInt>`，或组合出空交集 `<T: SignedInt + UnsignedInt>`，报 **`E0515_TRAIT_BOUND_UNSATISFIED`**；
+     5. **类型集约束跨模块效果越界反例（响应 C.5）**：在 `allow_effects = []` 的无权限包中直接调用 `run_log(IoLogger {})` 或经泛型转发调用 `forward_log(IoLogger {})`，编译器沿 `EffectSummary.setCalls` 推导得出 `{IO}` 超出包上限，静态报 **`E0204_EFFECT_GRANT_VIOLATION`**；
 5. **全量回归与健全性门禁**：
    * `node compiler/tools/regress.ts`、`spec_corpus --strict`、`ref_exec`、多种子 `fuzz` 与 `regress.ts --catalog` 100% 全绿，且 `35_soundness_matrix` 零新增 `accepted ∧ illtyped`。
 
@@ -1028,14 +1132,88 @@ v6 选择记录变体 `Placed { index }` / `Full { index, evicted }` 并称“�
 
 ---
 
-### B.9 `v7` 针对第二轮独立复审（B.2–B.7）的逐项响应与待复验核对表
+### B.9 `v7` 针对第二轮独立复审（B.2–B.7）的逐项响应与复核表
 
-| 第二轮复审项 | 问题细项 | `v7` 修订方案与所在章节 | 状态 |
+| 第二轮复审项 | 问题细项 | `v7` 修订方案与所在章节 | 状态（按 C.1 复核） |
 | :---: | :--- | :--- | :---: |
-| **B.2 Blocker 1**<br>*(示例与 Schema / 现行所有权冲突)* | 1. §4.3 `AnyError` 误写 `error_any` + `SharedValue`<br>2. §4.3 `BoundsError`/`CastError` 变体与 `next/10` 表 2 冲突<br>3. §4.3 `Result` 误写 `Ok`/`Err`<br>4. `@builtin(ret_view, source = ...)` 不在 Schema 中<br>5. `needs_drop`、`protocol_trait`、`ModeDependent`、`query` 未对齐 Schema<br>6. `marker.jni` 漏列 `UniqueMove` | 见 **§2.1 第 3 条、§4.3 全文**：<br>1. `AnyError` 统一为 `@builtin(error_root, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")`；<br>2. `BoundsError { OutOfBounds }`、`CastError { OutOfRange }`、`StrError { InvalidUtf8Boundary, OutOfBounds, DynamicLiteralPoolDisabled }` 100% 对齐 `next/10` 表 2；<br>3. `Result<T, E>` 变体统一为小写 `ok(T), err(E)`；<br>4. `Slice.slice` 统一为 `@builtin(builtin_fn, ret_view = "selfIn")`；<br>5. 全部 `needs_drop = true` 统一为 `drop = "NeedsDrop"`，`protocol_trait` 统一为 `builtin_trait`，`ModeDependent` 统一为 `View`，并在 `FnDecl` Schema 中登记 `query: "sizeof" \| "alignof" \| "typeid"`；<br>6. `marker.jni` 完整声明 `TrivialCopy`、`SharedValue`、`UniqueMove`、`Send`、`Sync` 五大自动标记特征。 | 已响应 / 待复验 |
-| **B.3 Blocker 2**<br>*(布局模型四处硬错误)* | 1. `result(T, E)` 忽略 `E` 与对齐<br>2. `enum` 固定为 4B 标签（与 `core/01 §5` 及 `Ordering: 1B` 冲突）<br>3. `heap fn` 错写为 `2P`（应为 24B `3P`）<br>4. `SlotBuf.cap_and_len` 位域未定义 | 见 **§2.2、§4.3、§4.4 第 2–3 条、§5、§6**：<br>1. `result(T, E)` 显式纳入 `T` 与 `E`（`16B`, align `8B`）：$\text{align} = \max(\text{alignof}(T), \text{alignof}(E))$，$\text{size} = \text{alignUp}(\text{alignUp}(8, \text{align}) + \max(\text{sizeof}(T), \text{sizeof}(E) - 8), \text{align})$；<br>2. `enum` 严格按 `core/01 §5` 变体数 $V$ 选择最小无符号判别式 `u8`/`u16`/`u32`（无载荷枚举直接取 tag 大小，使 `Ordering` 自然算得 `1B`，并同步修正 `type_id.ts` 历史偏差）；<br>3. `heap fn(A) -> B` 在 §2.2 与 §4.4 统一修正为 **$3P$（64位 `24B` / 32位 `12B`）`{ env, call, drop_fn }`**；<br>4. `SlotBuf<T>` 消除 `cap_and_len` 位域，明确定义为 `{ buf: ptr<T>, len: isize, cap: isize }`（$3P$：64位 `24B` / 32位 `12B`，`buf` 指向单块连续堆内存：`T[cap]` 槽位 + 尾置对齐占用位图，`len`/`cap` 为独立字段）。 | 已响应 / 待复验 |
-| **B.4 Blocker 3**<br>*(EBNF 回归与 `[e; N]` 残留)* | 1. `TypeArg` 丢失 `[ "!" , ErrorSpec ]` 与 `Brand`<br>2. 数组长度位 `[2 + 2]i32` 未同步修改 `BaseType`<br>3. §4.1 写入已废止的 `[e; N]`<br>4. `AttrArg` 缺 `Ident = Literal` 键值产生式 | 见 **§4.1 第 2 条、§4.2 第 1 条**：<br>1. `TypeArg = TypeExpr , [ "!" , ErrorSpec ] \| Brand \| ConstArgExpr` 完整保留现行错误联合与品牌；<br>2. `BaseType` 定长数组分支升级为 `"[" , Expr , "]" , TypeExpr`（与 `ArrayHead` 对齐）；<br>3. 从 §4.1 删除 `[e; N]`，统一为现行 `core/01 §2.1` 的 **`[N]T { fill: e }`**；<br>4. `AttrArg` 扩充为 `[ Ident , "=" ] , ( Literal \| Ident )`。 | 已响应 / 待复验 |
-| **B.5 Blocker 4**<br>*(内建矩阵与现行 Trait/错误冲突)* | 1. §2.2 `Vec<T>` 行误列 `Eq`, `Ord`, `Hash`（违反 `next/01 §1.2`）<br>2. `BoundsError`/`CastError` 变体不一致 | 见 **§2.2 `Vec<T>` 行、§4.3、§6**：<br>1. 从 `Vec<T>` 行移除 `Eq`/`Ord`/`Hash`，明确标注遵循 `next/01 §1.2` 严禁自动合成（传入 `<T: Eq>` 报 `E0515`）；<br>2. 内建错误变体 100% 保持 `next/10` 表 2 现行定义。 | 已响应 / 待复验 |
-| **B.6 Major M1**<br>*(`SlotPut` 变体真值冲突)* | v6 选记录变体与 `surface/03 §3` 现行元组变体 `Placed(i64)` / `Full(T)` 冲突 | 见 **§1.4、§2.2、§4.3、§5、§6**：<br>以现行规范 `surface/03 §3`、`next/10` 表 1、`slots.jni`、`hir/desugar.ts` 及全部推演报告为准，保持 **`pub enum SlotPut<T> { Placed(isize), Full(T) }` 元组变体**不变，修复 `decl_check.ts` 与 `backend/js/gen.ts` 中残留的记录变体实现偏差。 | 已响应 / 待复验 |
-| **B.6 Major M2**<br>*(类型集字典 witness 绑定规则)* | 需明确 witness 归属、多形参/同名方法键控，以及调用点如何在不读 `.jn` 函数体的前提下对接九元组 `JnTypeDict` | 见 **§2.4 规则 4、§2.5**：<br>1. 九元组 `JnTypeDict`（`next/01 §3.2`）保持 100% 不变；<br>2. 每个带类型集约束 $S_j = [\tau_0, \dots, \tau_{n-1}]$ 的形参 `T_j`，在字典模式下传递**仅由 `.jni` 签名决定的规范化排序候选序号 `uint32_t __ts_Tj`（$k \in [0, |S_j|)$）**，与 `.jn` 函数体无关；<br>3. 被调函数体内按每个形参独立的 `switch (__ts_Tj)` 穷尽跳转表分派闭集操作；泛型子集到超集调用通过编译期静态序号映射表 `__map[__ts_U]` 转发。 | 已响应 / 待复验 |
-| **B.7 Minor 1–3** | 1. `E0201_USE_AFTER_MOVE` 应为 `E0211` / `E0201_USE_AFTER_OWN`<br>2. 提案头部 `core/04` 与 `next/04` 链接文件名有误<br>3. A.7 状态列不宜标为 ✅ | 见 **提案头部、§2.6、附录 A.7**：<br>1. §2.6 修正为 `E0211_IMPLICIT_MOVE_FORBIDDEN` 与 `E0201_USE_AFTER_OWN`；<br>2. 提案头部链接已修正为 `../core/04_errors_and_effects.md` 与 `../next/04_arena.md`；<br>3. A.7 与 B.9 状态列统一标为“已响应 / 待复验”。 | 已响应 / 待复验 |
+| **B.2 Blocker 1**<br>*(示例与 Schema / 现行所有权冲突)* | 1. §4.3 `AnyError` 误写 `error_any` + `SharedValue`<br>2. §4.3 `BoundsError`/`CastError` 变体与 `next/10` 表 2 冲突<br>3. §4.3 `Result` 误写 `Ok`/`Err`<br>4. `@builtin(ret_view, source = ...)` 不在 Schema 中<br>5. `needs_drop`、`protocol_trait`、`ModeDependent`、`query` 未对齐 Schema<br>6. `marker.jni` 漏列 `UniqueMove` | 见 **§2.1 第 3 条、§4.3 全文**：<br>1. `AnyError` 统一为 `@builtin(error_root, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")`；<br>2. `BoundsError { OutOfBounds }`、`CastError { OutOfRange }`、`StrError { InvalidUtf8Boundary, OutOfBounds, DynamicLiteralPoolDisabled }` 100% 对齐 `next/10` 表 2；<br>3. `Result<T, E>` 变体统一为小写 `ok(T), err(E)`；<br>4. `Slice.slice` 统一为 `@builtin(builtin_fn, ret_view = "selfIn")`；<br>5. 全部 `needs_drop = true` 统一为 `drop = "NeedsDrop"`，`protocol_trait` 统一为 `builtin_trait`，`ModeDependent` 统一为 `View`，并在 `FnDecl` Schema 中登记 `query: "sizeof" \| "alignof" \| "typeid"`；<br>6. `marker.jni` 完整声明 `TrivialCopy`、`SharedValue`、`UniqueMove`、`Send`、`Sync` 五大自动标记特征（`v8` 进一步移除了 `pub struct void/never` 保留字冲突）。 | 已响应 / 待第四轮复验 |
+| **B.3 Blocker 2**<br>*(布局模型四处硬错误)* | 1. `result(T, E)` 忽略 `E` 与对齐<br>2. `enum` 固定为 4B 标签（与 `core/01 §5` 及 `Ordering: 1B` 冲突）<br>3. `heap fn` 错写为 `2P`（应为 24B `3P`）<br>4. `SlotBuf.cap_and_len` 位域未定义 | 见 **§2.2、§4.3、§4.4 第 2–3 条、§5、§6**：<br>1. `result(T, E)` 显式纳入 `T` 与 `E`（`16B`, align `8B`）：$\text{align} = \max(\text{alignof}(T), \text{alignof}(E))$，$\text{size} = \text{alignUp}(\text{alignUp}(8, \text{align}) + \max(\text{sizeof}(T), \text{sizeof}(E) - 8), \text{align})$；<br>2. `enum` 严格按 `core/01 §5` 变体数 $V$ 选择最小无符号判别式 `u8`/`u16`/`u32`（无载荷枚举直接取 tag 大小，使 `Ordering` 自然算得 `1B`，并同步修正 `type_id.ts` 历史偏差）；<br>3. `heap fn(A) -> B` 在 §2.2 与 §4.4 统一修正为 **$3P$（64位 `24B` / 32位 `12B`）`{ env, call, drop_fn }`**；<br>4. `SlotBuf<T>` 消除 `cap_and_len` 位域，明确定义为 `{ buf: ptr<T>, len: isize, cap: isize }`（$3P$：64位 `24B` / 32位 `12B`，`buf` 指向单块连续堆内存：`T[cap]` 槽位 + 尾置对齐占用位图，`len`/`cap` 为独立字段）。 | **第三轮已确认关闭** |
+| **B.4 Blocker 3**<br>*(EBNF 回归与 `[e; N]` 残留)* | 1. `TypeArg` 丢失 `[ "!" , ErrorSpec ]` 与 `Brand`<br>2. 数组长度位 `[2 + 2]i32` 未同步修改 `BaseType`<br>3. §4.1 写入已废止的 `[e; N]`<br>4. `AttrArg` 缺 `Ident = Literal` 键值产生式 | 见 **§4.1 第 2 条、§4.2 第 1 条**：<br>1. `TypeArg = TypeExpr , [ "!" , ErrorSpec ] \| Brand \| ConstArgExpr` 完整保留现行错误联合与品牌；<br>2. `BaseType` 定长数组分支升级为 `"[" , Expr , "]" , TypeExpr`（与 `ArrayHead` 对齐）；<br>3. 从 §4.1 删除 `[e; N]`，统一为现行 `core/01 §2.1` 的 **`[N]T { fill: e }`**；<br>4. `AttrArg` 扩充为 `[ Ident , "=" ] , ( Literal \| Ident )`（`v8` 进一步移除了 `@builtin_float_*`）。 | 已响应 / 待第四轮复验 |
+| **B.5 Blocker 4**<br>*(内建矩阵与现行 Trait/错误冲突)* | 1. §2.2 `Vec<T>` 行误列 `Eq`, `Ord`, `Hash`（违反 `next/01 §1.2`）<br>2. `BoundsError`/`CastError` 变体不一致 | 见 **§2.2 `Vec<T>` 行、§4.3、§6**：<br>1. 从 `Vec<T>` 行移除 `Eq`/`Ord`/`Hash`，明确标注遵循 `next/01 §1.2` 严禁自动合成（传入 `<T: Eq>` 报 `E0515`）；<br>2. 内建错误变体 100% 保持 `next/10` 表 2 现行定义。 | **第三轮已确认关闭** |
+| **B.6 Major M1**<br>*(`SlotPut` 变体真值冲突)* | v6 选记录变体与 `surface/03 §3` 现行元组变体 `Placed(i64)` / `Full(T)` 冲突 | 见 **§1.4、§2.2、§4.3、§5、§6**：<br>以现行规范 `surface/03 §3`、`next/10` 表 1、`slots.jni`、`hir/desugar.ts` 及全部推演报告为准，保持 **`pub enum SlotPut<T> { Placed(isize), Full(T) }` 元组变体**不变，修复 `decl_check.ts` 与 `backend/js/gen.ts` 中残留的记录变体实现偏差。 | **第三轮已确认关闭** |
+| **B.6 Major M2**<br>*(类型集字典 witness 绑定规则)* | 需明确 witness 归属、多形参/同名方法键控，以及调用点如何在不读 `.jn` 函数体的前提下对接九元组 `JnTypeDict` | 见 **§2.4 规则 4–5、§2.5**：<br>1. 九元组 `JnTypeDict`（`next/01 §3.2`）保持 100% 不变；<br>2. 每个带类型集约束 $S_j = [\tau_0, \dots, \tau_{n-1}]$ 的形参 `T_j`，在字典模式下传递**仅由 `.jni` 签名决定的规范化排序候选序号 `uint32_t __ts_Tj`（$k \in [0, |S_j|)$）**，与 `.jn` 函数体无关；<br>3. 被调函数体内按每个形参独立的 `switch (__ts_Tj)` 穷尽跳转表分派闭集操作；泛型子集到超集调用通过编译期静态序号映射表 `__map[__ts_U]` 转发（`v8` 进一步补齐了编译期参数化效果摘要 `EffectSummary.setCalls`）。 | 已响应 / 待第四轮复验 |
+| **B.7 Minor 1–3** | 1. `E0201_USE_AFTER_MOVE` 应为 `E0211` / `E0201_USE_AFTER_OWN`<br>2. 提案头部 `core/04` 与 `next/04` 链接文件名有误<br>3. A.7 状态列不宜标为 ✅ | 见 **提案头部、§2.6、附录 A.7**：<br>1. §2.6 修正为 `E0211_IMPLICIT_MOVE_FORBIDDEN` 与 `E0201_USE_AFTER_OWN`；<br>2. 提案头部链接已修正为 `../core/04_errors_and_effects.md` 与 `../next/04_arena.md`；<br>3. A.7 与 B.9 状态列统一标为“已响应 / 待复验”。 | **第三轮已确认关闭** |
+
+---
+
+## 附录 C：第三轮独立复审（2026-11-01，针对 v7）及 `v8` 逐项响应记录
+
+### C.1 复审结论：仍不通过，但主体方案已接近可评审定稿
+
+第二轮提出的主要问题已有实质修复：`AnyError` 所有权与错误变体已对齐，`Result` 双侧布局、`enum` 最小判别式、`heap fn = 3P`、`SlotBuf` 独立 `len` / `cap` 均已修正；`TypeArg` 保留错误联合与品牌，数组长度文法得到补齐，`[e; N]` 已移除；`Vec` 的非法 Trait 已删除，`SlotPut` 元组变体已统一，候选序号 `__ts_T` 也回答了 witness 的归属、多形参与跨模块分派问题。
+
+因此，第二轮的 **B.3、B.5、B.6 M1、B.7** 可以判为关闭，B.4 的候选序号分派模型本身成立。当前仍有 **2 项 Blocker、2 项 Major、2 项 Minor**，不能据“全部已响应”直接拍板。
+
+### C.2 Blocker 1：`void` / `never` 仍不能按普通 `struct` 声明生成
+
+§2.2 与 §4.3 输出：
+
+```jenny
+pub struct void {}
+pub struct never {}
+```
+
+但 `void` 与 `never` 在 `next/00 §1.2` 是全局保留关键字，`StructDecl` 的名称位置要求 `Ident`，不能用保留字充当声明标识符。当前示例仍无法通过现行解析器，更谈不上由普通 AST 声明统一消费。
+
+建议：这两个无方法、无字段的关键字类型只在 `next/10` 与内建语义表登记，不生成普通 `StructDecl`；若坚持生成声明，则必须另给受控内建声明产生式，而不是依赖未声明的解析特例。
+
+### C.3 Blocker 2：特殊浮点常量构造没有文法或注册落点
+
+§4.1 使用 `@builtin_float_inf()`、`@builtin_float_neg_inf()`、`@builtin_float_nan()` 作为表达式，但：
+
+- `next/00` 没有这类表达式的产生式；
+- `next/09` 没有登记这些名字，§2.1 / §4.2 的 `@builtin` Schema 也不覆盖它们；
+- 它们不是 §4.3 声明的内建函数，调用形态与现有属性语法不一致。
+
+最简处理是直接复用现行 IEEE 754 浮点语义：`1.0 / 0.0`、`-1.0 / 0.0`、`0.0 / 0.0`，浮点除零本来就不产生故障。若确需内建构造，则必须补独立文法、注册、受信边界和正反例，不能只在 CTFE 清单中写三个名字。
+
+### C.4 Major 1：`gc(weak) T` 的所有权仍被误列为 `SharedValue`
+
+§2.2 将 `gc T` 与 `gc(weak) T` 合在一行，所有权统一写成 `SharedValue`。但 `next/03 §5.1` 明确规定 `gc(weak) T` 是 **`TrivialCopy`**，复制与销毁均无 RC 义务。应把该行拆成 `GcRef<T>: SharedValue ∧ NeedsDrop` 与 `WeakGcRef<T>: TrivialCopy` 两行，避免生成错误的 `retain` / `release` 与析构描述。
+
+### C.5 Major 2：类型集约束只有执行分派，没有效果推导规则
+
+`__ts_T` 解决了“运行期调用哪个候选”，但 §2.4 与受影响卷清单没有说明“编译期效果集如何求值”。同一方法名在不同候选类型上可能有不同能力：
+
+```jenny
+fn use<T: A | B>(x: T) { x.log() }
+```
+
+若 `A.log()` 为纯函数、`B.log()` 含 `IO`，仅按 `__ts_T` 生成 `switch` 不能替代 `EffectSummary`。调用方仍须知道该泛型实例的效果，以执行 `E0204` 边界检查；泛型到泛型转发时也不能只传候选序号而丢失效果依赖。
+
+建议复用现行 `boundCalls` 的参数化思想，增加类型集调用依赖（如 `setCalls: [(T, m)]`）：实例化时按实际候选取 `Concrete::m` 的真实效果，定义处无法确定候选时保留依赖并继续向调用方传播；跨模块时与 `__ts_T` 一样由签名承载。至少补一组“同方法不同效果”的正反例和泛型转发测试，并更新 `core/04 §5.1` / `next/01` 的效果摘要规则。
+
+### C.6 Minor
+
+1. §2.2 把 `arena []T` 及其布局写成既定 Stage 2 形态，但 `next/04 附录 B 第 22 项` 仍是候选、待实测评估。应标为候选或移出本轮全覆盖承诺。
+2. §2.5 的“12 个整数标量（`i8`..`i64`, `u8`..`u64`, `isize`, `usize`）、`bool` 与 `char`”计数不准确：这里是 10 个整数类型/别名，再加 `bool` 与 `char` 共 12 个允许的常量形参类型，建议按总数口径改写。
+
+### C.7 第四轮复审门槛
+
+1. 处理 `void` / `never` 的保留字声明冲突，确保 §4.3 全部声明可解析；
+2. 删除或正式定义三个特殊浮点构造，并加入对应 CTFE 用例；
+3. 拆分强 / 弱 GC 引用的所有权与析构描述；
+4. 补齐类型集约束的 `EffectSummary`、跨模块传播与不同效果候选测试；
+5. 将上述场景加入 §6 后再复审。完成前，仍不能把“全部核心类型统一描述”视为已闭环。
+
+---
+
+### C.8 `v8` 针对第三轮独立复审（C.2–C.6）的逐项响应与待复验核对表
+
+| 第三轮复审项 | 问题细项 | `v8` 修订方案与所在章节 | 状态 |
+| :---: | :--- | :--- | :---: |
+| **C.2 Blocker 1**<br>*(`void` / `never` 保留字声明冲突)* | `void` 与 `never` 在 `next/00 §1.2` 是全局保留字，不能生成 `pub struct void {}` / `pub struct never {}` | 见 **§2.1、§2.2 第 1 行、§4.3 `scalars.jni`、§4.4、§5、§6**：<br>1. 采纳评审建议：`void` 与 `never`（无方法、无关联常量、无字段）仅在 `next/10` 与编译器内建语义表（`TypeCtor`: `Void` / `Never`）中登记，**不在 `scalars.jni` 中生成 `StructDecl`**；<br>2. 从 §2.1 `@builtin` Schema 中移除 `"scalar(0)"`，确保 `scalars.jni` 100% 通过现行标准解析器零特例解析。 | 已响应 / 待复验 |
+| **C.3 Blocker 2**<br>*(特殊浮点常量构造无文法落点)* | `@builtin_float_inf()` 等在 `next/00` 无产生式、在 `next/09` 无登记 | 见 **§4.1 第 2 条、§4.3 `scalars.jni`、§5、§6**：<br>1. 采纳评审建议，彻底删除 `@builtin_float_inf()`、`@builtin_float_neg_inf()`、`@builtin_float_nan()`；<br>2. 直接复用 `core/01 §1` IEEE 754 浮点除零不产生故障的现行规则，在 CTFE 与 `scalars.jni` 中使用 **`1.0 / 0.0`（`+Infinity`）、`-1.0 / 0.0`（`-Infinity`）、`0.0 / 0.0`（`NaN`）** 作为 `f64` 与 `f32`（经 `.as<f32>()`）的机器可读初值。 | 已响应 / 待复验 |
+| **C.4 Major 1**<br>*(`gc(weak) T` 所有权误列为 `SharedValue`)* | §2.2 将 `gc T` 与 `gc(weak) T` 合并写为 `SharedValue`，违反 `next/03 §5.1`（弱引用为 `TrivialCopy`） | 见 **§2.2 Stage 2 强/弱 GC 两行、§6 第 2 条**：<br>在 §2.2 中拆分为独立两行：`gc T`（`GcRef<T>`）为 **`SharedValue ∧ NeedsDrop`**（$1P$），而 `gc(weak) T`（`WeakGcRef<T>`）严格对齐 `next/03 §5.1` 标为 **`TrivialCopy ∧ NoDrop`**（固定 $8\text{B}$ `{ entry_idx: u32, gen: u32 }`，复制与销毁均无 RC 义务）。 | 已响应 / 待复验 |
+| **C.5 Major 2**<br>*(类型集约束缺编译期 `EffectSummary` 推导规则)* | 同一方法名在不同候选类型上效果可能不同（如 `A.log()` 纯函数 vs `B.log()` 含 `IO`），需明确编译期效果求值与泛型转发规则 | 见 **§2.4 规则 5、§5 `core/04` 触点、§6 第 4 条正例 4 & 反例 5**：<br>1. 与 `core/04 §5.1` 的 `boundCalls` 同构，在模块编译产物（`.jnsum`）的 `EffectSummary` 中新增类型集调用依赖 **`setCalls: [(T_j, op)]`**；<br>2. 具体候选 $\tau_k \in S_j$ 实例化时精确代入 $\varepsilon_{\text{infer}}(\tau_k :: \text{op})$ 并执行 `E0204_EFFECT_GRANT_VIOLATION` 门禁检查；<br>3. 泛型到泛型转发 `g<U>(y) -> f<U>(y)` 时重绑定为外层 `(U, op)` 继续跨模块传播；并在 §6 加入 `PureLogger` vs `IoLogger` 的直接调用与转发调用正反例。 | 已响应 / 待复验 |
+| **C.6 Minor 1–2** | 1. `arena []T` 仍属 `next/04 附录 B #22` 候选<br>2. §2.5 “12 个整数标量 + `bool` + `char`”计数口径不准 | 见 **§2.2 `arena T` 行、§2.5 第 2 条、§4.2、§4.4**：<br>1. 将 `arena []T` 标回 `next/04 附录 B #22` 待实测评估候选，移出 Stage 2 既定范围（Stage 2 仅含 `arena T` 与 `arena str`）；<br>2. 将 §2.5 与 §4.2 统一改写为“**共 12 个允许的离散值类型/别名（8 个定宽整数原语 `i8`..`i64`、`u8`..`u64`，2 个平台字长整数别名 `isize`、`usize`，以及 `bool` 与 `char`）**”。 | 已响应 / 待复验 |
