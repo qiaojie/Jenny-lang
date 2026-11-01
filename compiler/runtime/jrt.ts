@@ -341,6 +341,25 @@ export class Runtime {
   private readonly typeMeta = new Map<string, { size: bigint; align: bigint; id: bigint }>();
   private readonly enumVariants = new Map<string, readonly string[]>([
     ["Ordering", ["Less", "Equal", "Greater"]],
+    [
+      "FaultCode",
+      [
+        "IntegerOverflow",
+        "DivideByZero",
+        "IndexOutOfBounds",
+        "ContractViolation",
+        "RefcountOverflow",
+        "OutOfMemory",
+        "StackOverflow",
+        "RuntimeBorrowViolation",
+        "BorrowCountOverflow",
+        "StackAllocBadLength",
+        "HandlePoolDestroying",
+        "HandleDestroyWithLiveGuard",
+        "FaultDuringTeardown",
+        "DomainSealedAccess",
+      ],
+    ],
   ]);
   private readonly operators = new Map<string, Map<string, OperatorDef>>();
   readonly events: DropEvent[] = [];
@@ -2809,6 +2828,28 @@ export class Runtime {
       if (isInt(base)) return this.string(base.v.toString(), site);
       if (typeof base === "number" || typeof base === "boolean") return this.string(String(base), site);
       if (isChar(base)) return this.string(base.c, site);
+    }
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "enum" && base.t === "FaultCode") {
+      if (name === "name" && args.length === 0) {
+        const faultNameMap: Record<string, string> = {
+          IntegerOverflow: "INTEGER_OVERFLOW",
+          DivideByZero: "DIVIDE_BY_ZERO",
+          IndexOutOfBounds: "INDEX_OUT_OF_BOUNDS",
+          ContractViolation: "CONTRACT_VIOLATION",
+          RefcountOverflow: "REFCOUNT_OVERFLOW",
+          OutOfMemory: "OUT_OF_MEMORY",
+          StackOverflow: "STACK_OVERFLOW",
+          RuntimeBorrowViolation: "RUNTIME_BORROW_VIOLATION",
+          BorrowCountOverflow: "BORROW_COUNT_OVERFLOW",
+          StackAllocBadLength: "STACK_ALLOC_BAD_LENGTH",
+          HandlePoolDestroying: "HANDLE_POOL_DESTROYING",
+          HandleDestroyWithLiveGuard: "HANDLE_DESTROY_WITH_LIVE_GUARD",
+          FaultDuringTeardown: "FAULT_DURING_TEARDOWN",
+          DomainSealedAccess: "DOMAIN_SEALED_ACCESS",
+        };
+        const panicName = faultNameMap[base.v] ?? base.v;
+        return { k: "view", sb: { res: null, text: panicName }, buf: null, cells: [], lo: 0, hi: panicName.length };
+      }
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "enum" && this.errors.has(base.t)) {
       switch (name) {

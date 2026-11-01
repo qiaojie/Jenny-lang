@@ -175,7 +175,7 @@ pub error TaskError {
     NoContext,          // 2026-10-25 3C：在无堆域的 WorkStealing worker 上取当前上下文或同域投递
     SimForbiddenEffect, // 2026-10-26 D-7：ctx.spawn 投到 DeterministicSim，帧推导集含 sim 禁止的标签
     NoPool,             // 2026-10-26 D-10 ④：宿主没有 WorkStealing 线程池（default_pool）
-    Faulted,            // 2026-10-26 §11.4：任务所在的隔离单元因可恢复故障被拆除
+    Faulted(FaultCode), // 2026-10-26 §11.4（2026-11-01 P17-5 携 1B 内建枚举 FaultCode）：任务所在的隔离单元因可恢复故障被拆除
 }
 
 /// 生产端：UniqueMove；析构即 Abandoned（RAII 防死等仅对生产端生效）；Send ⟺ Send(T) ∧ Send(E)（共享状态块原子计数）

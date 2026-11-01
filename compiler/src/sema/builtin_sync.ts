@@ -13,6 +13,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { PANIC_LEVELS } from "../diagnostics/registry.gen.ts";
 import { printExpr, printType } from "../frontend/ast_printer.ts";
 import { extractSegments } from "../frontend/fence_extractor.ts";
 import { lex } from "../frontend/lexer.ts";
@@ -599,6 +600,25 @@ export const BUILTIN_TARGET_ALIAS_MAP: Readonly<
   usize: { target32: "u32", target64: "u64" },
 };
 
+export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
+  IntegerOverflow: "INTEGER_OVERFLOW",
+  DivideByZero: "DIVIDE_BY_ZERO",
+  IndexOutOfBounds: "INDEX_OUT_OF_BOUNDS",
+  ContractViolation: "CONTRACT_VIOLATION",
+  RefcountOverflow: "REFCOUNT_OVERFLOW",
+  OutOfMemory: "OUT_OF_MEMORY",
+  StackOverflow: "STACK_OVERFLOW",
+  RuntimeBorrowViolation: "RUNTIME_BORROW_VIOLATION",
+  BorrowCountOverflow: "BORROW_COUNT_OVERFLOW",
+  StackAllocBadLength: "STACK_ALLOC_BAD_LENGTH",
+  HandlePoolDestroying: "HANDLE_POOL_DESTROYING",
+  HandleDestroyWithLiveGuard: "HANDLE_DESTROY_WITH_LIVE_GUARD",
+  FaultDuringTeardown: "FAULT_DURING_TEARDOWN",
+  DomainSealedAccess: "DOMAIN_SEALED_ACCESS",
+};
+
+export const FAULT_CODE_VARIANTS: readonly string[] = Object.keys(FAULT_CODE_NAME_MAP);
+
 const SYNTAX_CTOR_NAMES = new Set(["[]T", "[N]T", "T?", "T ! E", "(T1, T2, ...)", "dyn Trait", "heap T"]);
 
 export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
@@ -798,6 +818,9 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "",
     `export const BUILTIN_TARGET_ALIASES: Readonly<Record<string, { readonly target32: string; readonly target64: string }>> = ${JSON.stringify(BUILTIN_TARGET_ALIAS_MAP, null, 2)};`,
     "",
+    `export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = ${JSON.stringify(FAULT_CODE_NAME_MAP, null, 2)};`,
+    `export const FAULT_CODE_VARIANTS: readonly string[] = ${JSON.stringify(FAULT_CODE_VARIANTS)};`,
+    "",
     `export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(${JSON.stringify(preludeNames)});`,
     `export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(${JSON.stringify(internalBuiltinTypes)});`,
     `export const NOMINAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(${JSON.stringify(nominalBuiltinTypes)});`,
@@ -926,6 +949,17 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       "  Less,",
       "  Equal,",
       "  Greater,",
+      "}",
+      "",
+      "@builtin(builtin_enum, ownership = \"TrivialCopy\", layout = \"enum\")",
+      "pub enum FaultCode {",
+      ...FAULT_CODE_VARIANTS.map((v) => `  ${v},`),
+      "}",
+      "",
+      "impl FaultCode {",
+      ...reg.methods
+        .filter((m) => m.host === "FaultCode")
+        .flatMap((m) => renderMethodDeclLines(m)),
       "}",
       "",
       "@builtin(builtin_trait, auto_derive = \"true\")",
@@ -1311,6 +1345,7 @@ function verifyJniAstAgainstRegistry(
   problems: string[],
 ): void {
   const astConsts = new Map<string, { ty: string; initExpr: string }>();
+  const astEnums = new Map<string, string[]>();
   const astErrors = new Map<string, { typeKey: string | null; variants: string[] }>();
   const astMethods = new Map<
     string,
@@ -1391,6 +1426,8 @@ function verifyJniAstAgainstRegistry(
               });
             }
           }
+        } else if (item.kind === "EnumDecl") {
+          astEnums.set(item.name, item.variants.map((v) => v.name));
         } else if (item.kind === "ErrorDecl") {
           const bAttr = getBuiltinAttr(item.attrs);
           astErrors.set(item.name, {
@@ -1531,6 +1568,23 @@ function verifyJniAstAgainstRegistry(
     if (!astQueryFns.has(q)) {
       problems.push(`.jni AST 缺少 @builtin(type_query) 函数 \`${q}\``);
     }
+  }
+
+  // 6. Check FaultCode enum in marker.jni AST & cross-check with next/08 §4 PANIC_LEVELS
+  const gotFaultVariants = astEnums.get("FaultCode");
+  if (!gotFaultVariants) {
+    problems.push(`marker.jni AST 缺少内建故障码枚举 \`FaultCode\``);
+  } else if (gotFaultVariants.join(",") !== FAULT_CODE_VARIANTS.join(",")) {
+    problems.push(
+      `marker.jni AST \`FaultCode\` 变体列表 [${gotFaultVariants.join(", ")}] 与预期 [${FAULT_CODE_VARIANTS.join(", ")}] 不一致`,
+    );
+  }
+  const expectedPanicNames = Object.keys(PANIC_LEVELS).sort();
+  const actualPanicNames = Object.values(FAULT_CODE_NAME_MAP).sort();
+  if (actualPanicNames.join(",") !== expectedPanicNames.join(",")) {
+    problems.push(
+      `FAULT_CODE_NAME_MAP (${actualPanicNames.join(", ")}) 与 next/08 §4 PANIC_LEVELS (${expectedPanicNames.join(", ")}) 不一致`,
+    );
   }
 }
 

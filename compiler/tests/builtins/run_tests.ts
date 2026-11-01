@@ -736,4 +736,64 @@ pub fn entry() -> isize {
   assert.equal((v as { v: bigint }).v, 40n);
 });
 
+// 16. P17-5 内建运行期故障码枚举 FaultCode 布局、14 变体 .name()、Eq/Hash 与 match 穷尽检查
+test("T16 P17-5 FaultCode 内建运行期故障码枚举 1B 布局、14 变体 .name()、Eq/Hash 与 E0337 穷尽性", () => {
+  const src = `
+fn describe_fault(code: FaultCode) -> str {
+  return code.name()
+}
+
+fn check_fault_code() -> isize {
+  val s1 = sizeof<FaultCode>()
+  val a1 = alignof<FaultCode>()
+  val s_opt = sizeof<FaultCode?>()
+  if s1 != 1 || a1 != 1 || s_opt != 1 { return -1 }
+
+  val c1 = FaultCode.DivideByZero
+  val c2 = FaultCode.DomainSealedAccess
+  if c1 == c2 { return -2 }
+  if c1 != FaultCode.DivideByZero { return -3 }
+  if c1.hash() == c2.hash() { return -4 }
+
+  val n1: str = describe_fault(c1)
+  val n2: str = c2.name()
+  val n3: str = FaultCode.HandleDestroyWithLiveGuard.name()
+  if n1 != "DIVIDE_BY_ZERO" { return -5 }
+  if n2 != "DOMAIN_SEALED_ACCESS" { return -6 }
+  if n3 != "HANDLE_DESTROY_WITH_LIVE_GUARD" { return -7 }
+
+  val tag: isize = match c1 {
+    FaultCode.IntegerOverflow -> 0
+    FaultCode.DivideByZero -> 1
+    FaultCode.IndexOutOfBounds -> 2
+    FaultCode.ContractViolation -> 3
+    FaultCode.RefcountOverflow -> 4
+    FaultCode.OutOfMemory -> 5
+    FaultCode.StackOverflow -> 6
+    FaultCode.RuntimeBorrowViolation -> 7
+    FaultCode.BorrowCountOverflow -> 8
+    FaultCode.StackAllocBadLength -> 9
+    FaultCode.HandlePoolDestroying -> 10
+    FaultCode.HandleDestroyWithLiveGuard -> 11
+    FaultCode.FaultDuringTeardown -> 12
+    FaultCode.DomainSealedAccess -> 13
+  }
+  return tag + 100
+}
+`;
+  assert.deepEqual(checkCodes(src), []);
+  assert.equal(runCode(src, "check_fault_code"), 101n);
+
+  // 非穷尽 match 报 E0337
+  const nonExhaustiveSrc = `
+fn bad_match(c: FaultCode) -> isize {
+  return match c {
+    FaultCode.IntegerOverflow -> 0
+    FaultCode.DivideByZero -> 1
+  }
+}
+`;
+  assert.ok(checkCodes(nonExhaustiveSrc).includes("E0337_NON_EXHAUSTIVE_MATCH"));
+});
+
 console.log(`\n${passed} passed (builtins)`);

@@ -87,7 +87,7 @@ export function withTypeParams(ix: PredIndex, params: readonly TypeParam[]): Pre
 
 const SCALARS = new Set([
   "i8", "u8", "bool", "i16", "u16", "i32", "u32", "f32", "char",
-  "i64", "u64", "f64", "isize", "usize", "Ordering",
+  "i64", "u64", "f64", "isize", "usize", "Ordering", "FaultCode",
 ]);
 /** next/02 §5.1 第 8 行：白盒容器，Send / Sync 按类型实参，缓冲指针不参与 */
 const WHITE_BOX = new Set(["Vec", "SlotBuf", "VecDeque", "HashMap", "LruCache"]);

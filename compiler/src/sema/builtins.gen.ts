@@ -371,6 +371,18 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
   },
   {
     "names": [
+      "FaultCode"
+    ],
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "kind": "builtin_enum",
+    "ownership": "TrivialCopy",
+    "layout": "enum (1B)",
+    "specRef": "`core/04 §7.5`, `next/08 §4`"
+  },
+  {
+    "names": [
       "AnyError"
     ],
     "status": "`现行`",
@@ -2655,6 +2667,24 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retView": null,
     "contracts": [],
     "specRef": "`next/01 §1.2`",
+    "isTargetAlias": false
+  },
+  {
+    "host": "FaultCode",
+    "name": "name",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "marker.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "str",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`core/04 §7.5`, `next/08 §4`",
     "isTargetAlias": false
   },
   {
@@ -8661,9 +8691,27 @@ export const BUILTIN_TARGET_ALIASES: Readonly<Record<string, { readonly target32
   }
 };
 
-export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["SignedInt","UnsignedInt","Int","Float","Numeric","ptr","Slice","Array","Nullable","Result","Range","RangeInclusive","DynObject","HeapBox","String","Vec","SlotBuf","SlotPut","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Eq","Ord","Hash","Default","Clone","ErrorValue","ChainedError","Ordering","AnyError","BoundsError","CastError","StrError"]);
+export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
+  "IntegerOverflow": "INTEGER_OVERFLOW",
+  "DivideByZero": "DIVIDE_BY_ZERO",
+  "IndexOutOfBounds": "INDEX_OUT_OF_BOUNDS",
+  "ContractViolation": "CONTRACT_VIOLATION",
+  "RefcountOverflow": "REFCOUNT_OVERFLOW",
+  "OutOfMemory": "OUT_OF_MEMORY",
+  "StackOverflow": "STACK_OVERFLOW",
+  "RuntimeBorrowViolation": "RUNTIME_BORROW_VIOLATION",
+  "BorrowCountOverflow": "BORROW_COUNT_OVERFLOW",
+  "StackAllocBadLength": "STACK_ALLOC_BAD_LENGTH",
+  "HandlePoolDestroying": "HANDLE_POOL_DESTROYING",
+  "HandleDestroyWithLiveGuard": "HANDLE_DESTROY_WITH_LIVE_GUARD",
+  "FaultDuringTeardown": "FAULT_DURING_TEARDOWN",
+  "DomainSealedAccess": "DOMAIN_SEALED_ACCESS"
+};
+export const FAULT_CODE_VARIANTS: readonly string[] = ["IntegerOverflow","DivideByZero","IndexOutOfBounds","ContractViolation","RefcountOverflow","OutOfMemory","StackOverflow","RuntimeBorrowViolation","BorrowCountOverflow","StackAllocBadLength","HandlePoolDestroying","HandleDestroyWithLiveGuard","FaultDuringTeardown","DomainSealedAccess"];
+
+export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["SignedInt","UnsignedInt","Int","Float","Numeric","ptr","Slice","Array","Nullable","Result","Range","RangeInclusive","DynObject","HeapBox","String","Vec","SlotBuf","SlotPut","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Eq","Ord","Hash","Default","Clone","ErrorValue","ChainedError","Ordering","FaultCode","AnyError","BoundsError","CastError","StrError"]);
 export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["ptr","Slice","Array","Nullable","Result","DynObject","HeapBox","ErrorValue","ChainedError"]);
-export const NOMINAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["Range","RangeInclusive","String","Vec","SlotBuf","SlotPut","Ordering","AnyError","BoundsError","CastError","StrError"]);
+export const NOMINAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["Range","RangeInclusive","String","Vec","SlotBuf","SlotPut","Ordering","FaultCode","AnyError","BoundsError","CastError","StrError"]);
 export const AUTO_MARKER_TRAITS: ReadonlySet<string> = new Set(["TrivialCopy","SharedValue","UniqueMove","Send","Sync"]);
 export const BUILTIN_TRAITS: ReadonlySet<string> = new Set(["TrivialCopy","SharedValue","UniqueMove","Send","Sync","Eq","Ord","Hash","Default","Clone"]);
 export const OPAQUE_BUILTIN_STRUCTS: ReadonlySet<string> = new Set(["String","Vec","SlotBuf","AnyError"]);

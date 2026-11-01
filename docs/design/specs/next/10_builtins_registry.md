@@ -16,7 +16,7 @@
 3. **两层边界铁律（`builtin` vs `std`）**：
    * `builtin` 层符号在所有 `.jn` / `.jni` 编译单元（含无 `Tapestry.toml` 的单文件模式与多模块包模式）中**无条件全局可见**，无需 `import`，内部属主标识为保留串 `"<builtin>"`；用户代码严禁使用 `@builtin(...)` 属性（违者报 **`E0112_UNKNOWN_ATTRIBUTE`**）；
    * 用户顶层声明与全局预置的 `builtin` 类型、类型别名、特征或内建错误重名时，报 **`E0317_DUPLICATE_NAME`**；
-   * 用户包对名义内建类型（`Vec`、`String`、`SlotBuf`、`SlotPut`、`Range`、`RangeInclusive`、`Ordering`、`AnyError`、`BoundsError`、`CastError`、`StrError`）编写固有 `impl`、或手动 `impl` 五大自动标记特征（`TrivialCopy`、`SharedValue`、`UniqueMove`、`Send`、`Sync`）时，报 **`E0513_ORPHAN_IMPL`**；对关键字原语或切片（`i64`、`str`、`[]T`）编写固有 `impl` 在语法层报 **`E0105_PARSE_ERROR`**；
+   * 用户包对名义内建类型（`Vec`、`String`、`SlotBuf`、`SlotPut`、`Range`、`RangeInclusive`、`Ordering`、`FaultCode`、`AnyError`、`BoundsError`、`CastError`、`StrError`）编写固有 `impl`、或手动 `impl` 五大自动标记特征（`TrivialCopy`、`SharedValue`、`UniqueMove`、`Send`、`Sync`）时，报 **`E0513_ORPHAN_IMPL`**；对关键字原语或切片（`i64`、`str`、`[]T`）编写固有 `impl` 在语法层报 **`E0105_PARSE_ERROR`**；
    * 用户包**允许**为任何内建类型（含名义类型、标量、切片）实现本包自定义的 `trait`（如 `impl MyTrait for Vec<i64>`、`impl MyTrait for i64`）。
 4. **机器生成 Schema 与阶段过滤规则**：
    * 四张表均包含 **`状态`（`现行` | `vnext`）** 与 **`实施阶段 / 依赖提案`** 列。`builtin-sync` 仅将阶段 1 条目导出为阶段 1 生成物；归属阶段 2+ 的条目（如表 2 中的 `ArenaError`、`HandleError`）在阶段 1 仅保留登记而不进入阶段 1 默认可见集；
@@ -52,6 +52,7 @@
 | `Eq`, `Ord`, `Hash`, `Default`, `Clone` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | `marker.jni` | `builtin_trait` | `—` | `—` | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
 | `ErrorValue`, `ChainedError` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `error_base` | `—` | `—` | 内部非公开具名错误合成方法基类特征（非 `pub`，自动挂载于全体 `error` 与含 `parent` 的 `error`） | `core/04 §1.1` |
 | `Ordering` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | `marker.jni` | `builtin_enum` | `TrivialCopy` | `enum (1B)` | 内建比较结果枚举 `Less` / `Equal` / `Greater`（禁止用户固有 `impl` `E0513`） | `core/01 §8`, `next/01 §1.2` |
+| `FaultCode` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `builtin_enum` | `TrivialCopy` | `enum (1B)` | 内建运行期故障码枚举（与 `next/08 §4` 14 个非退役故障名 1:1 对应；禁止用户固有 `impl` `E0513`） | `core/04 §7.5`, `next/08 §4` |
 | `AnyError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `error_root` | `UniqueMove ∧ NeedsDrop` | `fields: { code: u64, payload: i64 } (16B)` | 万用错误擦除根类型（可能持有 `parent` 链或堆载荷，依 `core/04 §2.3` 严禁按位拷贝，移交须 `own`）；禁止具名构造（`E0315`）与用户固有 `impl`（`E0513`） | `core/04 §1`, `core/04 §2.3` |
 | `BoundsError`, `CastError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `core/01 §1.3`, `core/01 §2` |
 | `StrError` | `现行` | 阶段 1 (MVP) | `string.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
@@ -201,6 +202,7 @@
 | `Hash` *(trait)* | `hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
 | `Default` *(trait)* | `default` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `()` | `Self` | `—` | `—` | `next/01 §1.2` |
 | `Clone` *(trait)* | `clone` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `Self` | `—` | `—` | `next/01 §1.2` |
+| `FaultCode` | `name` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` *(返回 `next/08 §4` 登记的标准大写故障名静态切片，`Origin = ∅`)* | `core/04 §7.5`, `next/08 §4` |
 | 全体 12 定宽标量 `S` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `core/01 §3.1` |
 | 11 个数值/字符定宽标量 `S` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `core/01 §1.3` |
 | 11 个数值/字符定宽标量 `S` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `core/01 §1.3` |

@@ -49,6 +49,7 @@ import {
   BUILTIN_METHODS,
   BUILTIN_TRAITS,
   BUILTIN_TYPE_SET_ALIASES,
+  FAULT_CODE_VARIANTS,
   INTERNAL_BUILTIN_TYPES,
   NOMINAL_BUILTIN_TYPES,
   OPAQUE_BUILTIN_STRUCTS,
@@ -424,6 +425,24 @@ function buildIndex(files: readonly ModuleFile[]): DeclIndex {
   idx.enums.set("Ordering", ordDecl);
   idx.onlyEnums.set("Ordering", ordDecl);
   for (const v of ordDecl.variants) idx.variants.set(`Ordering.${v.name}`, { owner: ordDecl, variant: v });
+  const faultCodeDecl: EnumDecl = {
+    kind: "EnumDecl",
+    vis: "pub",
+    name: "FaultCode",
+    typeParams: [],
+    variants: FAULT_CODE_VARIANTS.map((vn) => ({
+      kind: "VariantDecl",
+      name: vn,
+      tuplePayload: null,
+      recordPayload: null,
+      message: null,
+      span: OPAQUE_SPAN,
+    })),
+    span: OPAQUE_SPAN,
+  };
+  idx.enums.set("FaultCode", faultCodeDecl);
+  idx.onlyEnums.set("FaultCode", faultCodeDecl);
+  for (const v of faultCodeDecl.variants) idx.variants.set(`FaultCode.${v.name}`, { owner: faultCodeDecl, variant: v });
   const slotPutDecl: EnumDecl = {
     kind: "EnumDecl",
     vis: "pub",
@@ -2215,7 +2234,7 @@ export function checkDeclRules(
 
   const BUILTIN_HOSTS = new Set([
     "Vec", "SlotBuf", "SlotPut", "String", "str", "literal", "AnyError",
-    "Range", "RangeInclusive", "Ordering", ...BUILTIN_ERRORS.map((e) => e.name), ...SCALARS,
+    "Range", "RangeInclusive", "Ordering", "FaultCode", ...BUILTIN_ERRORS.map((e) => e.name), ...SCALARS,
   ]);
 
   const inferLiteralTargetType = (e: Expr): TypeExpr | null => {

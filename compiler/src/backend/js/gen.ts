@@ -35,7 +35,7 @@ import type {
   TypeParam,
 } from "../../frontend/surface_ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
-import { BUILTIN_TYPE_SET_ALIASES } from "../../sema/builtins.gen.ts";
+import { BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS } from "../../sema/builtins.gen.ts";
 import { canonicalTypeParts, evalLayout, evalTypeId, type TypeQueryContext } from "../../sema/type_id.ts";
 
 export interface GenInput {
@@ -222,6 +222,9 @@ export class JsGen {
     }
     for (const v of ["Less", "Equal", "Greater"]) {
       this.variants.set(`Ordering.${v}`, { owner: "Ordering", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
+    }
+    for (const v of FAULT_CODE_VARIANTS) {
+      this.variants.set(`FaultCode.${v}`, { owner: "FaultCode", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
     }
     this.variants.set("SlotPut.Placed", { owner: "SlotPut", name: "Placed", tuple: 1, tupleTypes: null, record: null, recordTypes: null });
     this.variants.set("SlotPut.Full", { owner: "SlotPut", name: "Full", tuple: 1, tupleTypes: null, record: null, recordTypes: null });

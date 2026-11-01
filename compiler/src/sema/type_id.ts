@@ -52,6 +52,7 @@ const BUILTIN_TYPE_NAMES = new Set<string>([
   "void",
   "never",
   "Ordering",
+  "FaultCode",
   "Vec",
   "SlotBuf",
   "SlotPut",
@@ -320,7 +321,7 @@ function evalNullableLayout(
   }
   if (innerResolved.kind === "TypeName") {
     const declName = innerResolved.path[innerResolved.path.length - 1] ?? "";
-    if (declName === "bool" || declName === "Ordering") {
+    if (declName === "bool" || declName === "Ordering" || declName === "FaultCode") {
       return inner;
     }
     const en = ctx.enums.get(declName);
@@ -557,6 +558,9 @@ export function evalLayout(
       }
       if (declName === "Ordering") {
         return evalEnumLayout(3, [[], [], []]);
+      }
+      if (declName === "FaultCode") {
+        return evalEnumLayout(14, Array.from({ length: 14 }, () => []));
       }
       if (declName === "SlotPut") {
         const arg = lastTypeArgs(t)[0];

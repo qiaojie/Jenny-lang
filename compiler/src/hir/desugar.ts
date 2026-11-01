@@ -13,7 +13,7 @@
 // ============================================================================
 
 import { lastTypeArgs } from "../frontend/surface_ast.ts";
-import { BUILTIN_ERRORS } from "../sema/builtins.ts";
+import { BUILTIN_ERRORS, FAULT_CODE_VARIANTS } from "../sema/builtins.ts";
 import type {
   Block,
   EnumDecl,
@@ -1012,6 +1012,12 @@ export function desugarModule(
     ],
   });
   enumNames.add("Ordering");
+  enums.set("FaultCode", {
+    name: "FaultCode",
+    typeParams: [],
+    variants: FAULT_CODE_VARIANTS.map((v) => ({ name: v, payload: [], fieldNames: null })),
+  });
+  enumNames.add("FaultCode");
   enums.set("SlotPut", {
     name: "SlotPut",
     typeParams: ["T"],
