@@ -21,9 +21,9 @@
    * [`core/01_types.md`](../core/01_types.md) §4–§5 仅原则性提及“默认允许编译器重排字段消除对齐空洞”与“`enum` 布局为 `{ tag, payload union }`”，缺少确定性的字段重排规则、`sizeof`/`alignof` 计算公式及字节序（Endianness）前提。
 
 ### A/B/C 三角取舍
-* **A（编码心智负担）**：**零增加**。表面 API（如 `s.len() -> i64`、下标 `i64` 域验证）在 32 位与 64 位平台上 100% 保持一致，用户代码无需感知底层字长差异。
+* **A（编码心智负担）**：**零增加**。`isize` / `usize` 正式定义为目标字长条件透明类型别名（64 位下为 `i64` / `u64`，32 位下为 `i32` / `u32`），所有序列的 `.len()` / `.cap()` 与下标验证域统一使用有符号 **`isize`**（配合 `core/01 §1` 同符号无损自动拓宽 `i8 → i16 → i32 → i64`），32 位与 64 位代码天然兼容且消除空容器无符号下溢陷阱。
 * **B（L0 静态安全公理）**：通过将物理尺寸参数化为目标字长 $P \in \{4, 8\}$，并锁定 8 字节前置头对齐不变量，彻底消除 32 位平台上的位域截断、非对齐访存故障与 DWCAS 宽度失配。
-* **C（实现期零成本）**：在 32 位平台上将 `str`/`String`/`[]T`/`dyn Trait`/`AtomicShared<T>` 自然收敛为 **8B（$2P$）**，使其在 32 位寄存器对（`r0:r1` / `eax:edx`）及 8B 原子指令（`CMPXCHG8B` / `LDREXD`）上同样获得原生双寄存器/双字 CAS 零开销。
+* **C（实现期零成本）**：在 32 位平台上将 `str`/`String`/`[]T`/`dyn Trait`/`AtomicShared<T>` 自然收敛为 **8B（$2P$）**、`Vec<T>`/`SlotBuf<T>` 收敛为 **12B（$3P$）**，使其在 32 位寄存器对（`r0:r1` / `eax:edx`）及 8B 原子指令（`CMPXCHG8B` / `LDREXD`）上获得原生字宽访问（目标值，待实测）。
 
 ---
 
@@ -46,11 +46,11 @@
 
 | 类型族 | 具体类型 | 64 位布局 ($P = 8\text{B}$) | 32 位布局 ($P = 4\text{B}$) | 对齐 ($\text{alignof}$) | 核心布局不变量与跨字长规则 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **平台字长标量** | `usize` / `isize` | `8B` (`u64` / `i64`) | `4B` (`u32` / `i32`) | $P$ (`8B` / `4B`) | 专用于指针算术、内存偏移与 FFI `size_t` / `ptrdiff_t` |
+| **平台字长透明别名** | `usize` / `isize` | `8B`（透明别名 `u64` / `i64`） | `4B`（透明别名 `u32` / `i32`） | $P$ (`8B` / `4B`) | 见 [`P-17 §2.2`](./const_and_executable_builtin_jni_proposal.md)：`@builtin(target_alias)` 透明类型别名，直接复用目标定宽整数的全部常量、方法与 Trait |
 | **单指针与独占/托管引用** | `raw T` / `raw(mut) T`<br>`heap T` / `gc T` / `shared T`<br>`AtomicHeap<T>` / 函数指针 | `8B` ($1P$) | `4B` ($1P$) | $P$ (`8B` / `4B`) | 可空形态（`heap? T` 等）统一以 `0x0` 空位编码 `null`，**零字节膨胀** |
-| **切片视图** | `[]T` | `16B` ($2P$)<br>`{ ptr: u64, meta: u64 }` | `8B` ($2P$)<br>`{ ptr: u32, meta: u32 }` | $P$ (`8B` / `4B`) | `meta` 最高 2 位为 `tag = 0b00`；`len` 在 64 位下占低 62 位，32 位下占低 **30 位**（最大元素数 $2^{30}-1 \approx 10.7\times 10^8$） |
-| **字符串三态族** | `literal` / `str` / `String` | `16B` ($2P$)<br>`{ ptr: u64, meta: u64 }` | `8B` ($2P$)<br>`{ ptr: u32, meta: u32 }` | $P$ (`8B` / `4B`) | 见 §2.3：高 3 位为 `is_ascii(1b) + is_rc(1b) + rsv(1b)`；64 位 `len` 占 61 位，**32 位 `len` 占低 29 位（单串上限 `512 MiB`）** |
-| **动态连续容器** | `Vec<T>` / `SlotBuf<T>` / `StringBuf` | `24B` ($3P$)<br>`{ buf: 8B, len: i64, cap: i64 }` | `12B` ($3P$)<br>`{ buf: 4B, len: i32, cap: i32 }` | $P$ (`8B` / `4B`) | 见 §2.4：32 位下物理字段为 `i32`，但**表面方法 `.len()` / `.cap()` 统一返回 `i64`**（读取时零开销符号/零扩展为 `i64`） |
+| **切片视图** | `[]T` | `16B` ($2P$)<br>`{ ptr: ptr<T>, meta: usize }` | `8B` ($2P$)<br>`{ ptr: ptr<T>, meta: usize }` | $P$ (`8B` / `4B`) | `meta` 最高 2 位为 `tag = 0b00`；`len` 在 64 位下占低 62 位，32 位下占低 **30 位**（最大元素数 $2^{30}-1 \approx 10.7\times 10^8$），`.len()` 返回 `isize` |
+| **字符串三态族** | `literal` / `str` / `String` | `16B` ($2P$)<br>`{ ptr: ptr<u8>, meta: usize }` | `8B` ($2P$)<br>`{ ptr: ptr<u8>, meta: usize }` | $P$ (`8B` / `4B`) | 见 §2.3：高 3 位为 `is_ascii(1b) + is_rc(1b) + rsv(1b)`；64 位 `len` 占 61 位，**32 位 `len` 占低 29 位（单串上限 `512 MiB`）**，`.len()` 返回 `isize` |
+| **动态连续容器** | `Vec<T>` / `SlotBuf<T>` / `StringBuf` | `24B` ($3P$)<br>`{ buf: ptr<T>, len: isize, cap: isize }` | `12B` ($3P$)<br>`{ buf: ptr<T>, len: isize, cap: isize }` | $P$ (`8B` / `4B`) | 见 §2.4：内部字段与**表面方法 `.len()` / `.cap()` 统一为有符号 `isize`**（64 位 `i64`，32 位 `i32`），物理布局与公开 API 100% 同构 |
 | **擦除胖引用与闭包** | `dyn Trait` / `mut dyn Trait`<br>`fn(...)` 栈闭包<br>`borrow T` / `borrow(mut) T` | `16B` ($2P$)<br>`{ data_ptr: 8B, vtable_or_fn: 8B }` | `8B` ($2P$)<br>`{ data_ptr: 4B, vtable_or_fn: 4B }` | $P$ (`8B` / `4B`) | 严格按 $2P$ 缩放，在 32/64 位下均占两个通用寄存器字宽 |
 | **双字无锁共享槽** | `AtomicShared<T>` | `16B` ($2P$)<br>`{ ctrl: u64, local: u64 }` | `8B` ($2P$)<br>`{ ctrl: u32, local: u32 }` | $2P$ (`16B` / `8B`) | 64 位用 16B DWCAS（`cmpxchg16b`/`CASP`）；32 位用 **8B 双字 CAS**（`CMPXCHG8B`/`LDREXD`），全局差值 `local_borrow` 为 `u32` |
 | **代数句柄** | `handle T` | `8B`（固定）<br>`{ idx: u32, gen: u32 }` | `8B`（固定）<br>`{ idx: u32, gen: u32 }` | `8B` | 与指针字宽无关；可空 `handle? T` 以 `idx == u32.MAX` 编码 `null`，保持 8B |
@@ -75,15 +75,18 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
 
 ---
 
-### 2.4 容器表面 `i64` 长度契约与 32 位物理字段的零摩擦衔接
+### 2.4 容器表面 `isize` 长度契约与 `isize`/`usize` 平台透明别名（2026-11-01 协同 P-17 拍板）
 
-[`core/01_types.md`](../core/01_types.md) S1-PATCH-1 确立了一条极其重要的安全设计：**所有序列的 `.len()` / `.cap()` 方法签名以及下标验证域统一使用有符号 `i64`**（彻底消除 `0..v.len() - 4` 在空容器上的无符号下溢回绕灾难）。
-
-在 32 位平台（$P = 4\text{B}$）上，我们同时兼顾**语言表面 `i64` 统一性**与**物理内存紧凑性**：
-1. **物理存储紧凑（`12B`）**：32 位平台上的 `Vec<T>` / `SlotBuf<T>` / `StringBuf` 内部结构体布局为 `{ buf: raw(mut) T, len: i32, cap: i32 }`（共 12 字节，对齐 4 字节；单容器最大容量 $2^{31}-1$ 字节，已达 32 位用户态虚拟地址空间上限）；
-2. **表面 API 恒为 `i64`**：
-   * `v.len() -> i64` 与 `v.cap() -> i64` 在 32 位下将内部非负 `i32` 零扩展为 `i64` 返回；
-   * `Vec.with_capacity(cap: i64)` 在 32 位下首先校验 `0 <= cap && cap <= i32.MAX`，超界即触发分配故障 `OUT_OF_MEMORY`。
+1. **`isize` 与 `usize` 定义为目标字长透明类型别名**：
+   * 在 `library/builtin/scalars.jni` 中：
+     * 64 位目标（$P = 8\text{B}$）下：`pub type isize = i64`、`pub type usize = u64`；
+     * 32 位目标（$P = 4\text{B}$）下：`pub type isize = i32`、`pub type usize = u32`；
+   * 二者作为透明类型别名，直接继承对应定宽标量的全部关联常量（`isize.MIN`/`MAX`/`BITS`）、内建方法与 Trait，使基础标量原语从 14 个收敛为 **12 个定宽原语**。
+2. **内部字段与表面 `.len()` / `.cap()` / 下标 100% 统一为有符号 `isize`**：
+   * 将 [`core/01_types.md`](../core/01_types.md) `S1-PATCH-1` 的有符号长度契约统一为 **`isize`**：
+     * 既完整保留有符号整数防空容器下溢（`0 .. v.len() - 1` 在 `v.len() == 0` 时为合法空区间 `0 .. -1`）的安全公理；
+     * 又使 `Vec<T> { data: ptr<T>, len: isize, cap: isize }` 在 64 位下为 `24B`、32 位下自动收敛为 `12B`，且 `v.len() -> isize` / `v.cap() -> isize` 直接读取 `len`/`cap` 字段，在 32 位与 64 位 CPU 上均为原生单寄存器操作；
+     * 配合 `core/01 §1` 的**同符号无损自动拓宽铁律（`i8 → i16 → i32 → i64`）**，`val n: i64 = v.len()` 与 `v[idx_i32]` 在 32 位与 64 位平台下均无需 `.as<...>()` 即可无损通过。
 
 ---
 
