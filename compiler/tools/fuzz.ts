@@ -44,11 +44,12 @@ interface Sites {
   readonly blocks: W[]; // Block（stmts 可改）
   readonly args: W[]; // CallArg
   readonly params: W[]; // 非 self 的 Param
+  readonly calls: W[]; // CallExpr（S1.6：增删实参）
   readonly values: { holder: W; key: string }[]; // 值位置上的表达式（ValStmt.value、ReturnStmt.value）
 }
 
 function collect(ast: ModuleFile): Sites {
-  const s: Sites = { blocks: [], args: [], params: [], values: [] };
+  const s: Sites = { blocks: [], args: [], params: [], values: [], calls: [] };
   const fns: FnDecl[] = [];
   for (const it of ast.items) {
     if (it.kind === "FnDecl" && it.body !== null) fns.push(it);
@@ -63,6 +64,7 @@ function collect(ast: ModuleFile): Sites {
     const w = n as W;
     if (w.kind === "Block") s.blocks.push(w);
     if (w.kind === "CallArg") s.args.push(w);
+    if (w.kind === "CallExpr") s.calls.push(w);
     if ((w.kind === "ValStmt" || w.kind === "ReturnStmt") && w.value !== null && w.value !== undefined) s.values.push({ holder: w, key: "value" });
     for (const [k, v] of Object.entries(w)) if (k !== "span") walk(v);
   };
@@ -74,6 +76,42 @@ function collect(ast: ModuleFile): Sites {
 }
 
 const MODES = [null, "own", "mut"] as const;
+
+/** 语句内出现的字段链（克隆用）；不进闭包体之外的语句块。 */
+function fieldsIn(n: unknown, out: W[] = []): W[] {
+  if (n === null || typeof n !== "object") return out;
+  if (Array.isArray(n)) {
+    for (const x of n) fieldsIn(x, out);
+    return out;
+  }
+  const w = n as W;
+  if (w.kind === "Block") return out;
+  if (w.kind === "CallExpr") {
+    // 被调者 x.m 不是字段读取，但 x.f.m 的 x.f 是
+    const c = w.callee as W;
+    if (c.kind === "FieldExpr") fieldsIn(c.target, out);
+    else fieldsIn(c, out);
+    fieldsIn(w.args, out);
+    return out;
+  }
+  if (w.kind === "FieldExpr") {
+    let cur: W = w;
+    while (cur.kind === "FieldExpr") cur = cur.target as W;
+    if (cur.kind === "IdentExpr" || cur.kind === "SelfExpr") out.push(w);
+    return out;
+  }
+  for (const [k, v] of Object.entries(w)) if (k !== "span") fieldsIn(v, out);
+  return out;
+}
+
+/** 与类型多半不兼容的值（S1.6：类型健全性算子）。 */
+function badLiteral(rng: () => number, span: unknown): W {
+  const r = rng();
+  if (r < 0.4) return { kind: "LiteralExpr", litKind: "bool", value: "true", span };
+  if (r < 0.7) return { kind: "LiteralExpr", litKind: "string", value: "s", span };
+  if (r < 0.85) return { kind: "NullExpr", span };
+  return { kind: "LiteralExpr", litKind: "int", value: "1", span };
+}
 
 function bindingNames(stmts: readonly Stmt[], upto: number): string[] {
   const out: string[] = [];
@@ -88,7 +126,70 @@ function bindingNames(stmts: readonly Stmt[], upto: number): string[] {
 /** 在克隆上施加一次变异，返回描述；没有可变异位置时返回 null */
 function mutate(ast: ModuleFile, rng: () => number): string | null {
   const s = collect(ast);
+  const pickFieldStmt = (): { st: Stmt[]; i: number; field: W } | null => {
+    const b = pick(rng, s.blocks);
+    if (b === undefined) return null;
+    const st = b.stmts as Stmt[];
+    const cands = st.flatMap((x, i) => fieldsIn(x).map((field) => ({ st, i, field })));
+    return pick(rng, cands) ?? null;
+  };
   const ops: (() => string | null)[] = [
+    // ---- S1.6：字段路径移动与类型健全性 ----
+    () => {
+      const hit = pickFieldStmt();
+      if (hit === null) return null;
+      const span = hit.field.span;
+      const mk = (n: string): Stmt =>
+        ({
+          kind: "ValStmt",
+          pattern: { kind: "PatternBinding", name: n, span },
+          typeAnn: null,
+          value: { kind: "OwnExpr", inner: structuredClone(hit.field), span },
+          span,
+        }) as unknown as Stmt;
+      hit.st.splice(hit.i + 1, 0, mk("__mv0"), mk("__mv1"));
+      return "字段路径 own 两次";
+    },
+    () => {
+      const hit = pickFieldStmt();
+      if (hit === null) return null;
+      const span = hit.field.span;
+      hit.st.splice(hit.i + 1, 0, { kind: "ReturnStmt", value: structuredClone(hit.field), span } as unknown as Stmt);
+      return "返回字段";
+    },
+    () => {
+      const v = pick(rng, s.values);
+      if (v === undefined) return null;
+      const e = v.holder[v.key] as Expr;
+      v.holder[v.key] = badLiteral(rng, e.span);
+      return "值位替换为异类字面量";
+    },
+    () => {
+      const a = pick(rng, s.args);
+      if (a === undefined) return null;
+      const e = a.value as Expr;
+      a.value = badLiteral(rng, e.span);
+      a.mode = null;
+      return "实参替换为异类字面量";
+    },
+    () => {
+      const c = pick(rng, s.calls);
+      if (c === undefined) return null;
+      const args = c.args as W[];
+      if (args.length === 0) return null;
+      args.pop();
+      return "删除实参";
+    },
+    () => {
+      const c = pick(rng, s.calls);
+      if (c === undefined) return null;
+      const args = c.args as W[];
+      const last = args[args.length - 1];
+      if (last === undefined) return null;
+      args.push(structuredClone(last));
+      return "增加实参";
+    },
+    // ---- 既有算子 ----
     () => {
       const a = pick(rng, s.args);
       if (a === undefined) return null;

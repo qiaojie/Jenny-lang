@@ -3160,6 +3160,24 @@ export function checkDeclRules(
     u8: ["u16", "u32", "u64"], u16: ["u32", "u64"], u32: ["u64"], u64: [],
     f32: ["f64"], f64: [],
   };
+  /** 本模块全部声明的类型形参名：别处签名未代换的 T 不算名义类型。 */
+  const anyTypeParamNames: ReadonlySet<string> = (() => {
+    const out = new Set<string>();
+    const add = (tps: readonly TypeParam[] | undefined): void => {
+      for (const tp of tps ?? []) out.add(tp.name);
+    };
+    for (const f of [file, ...blueprints]) {
+      for (const it of f.items) {
+        if (it.kind === "FnDecl" || it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ImplDecl" || it.kind === "TraitDecl") {
+          add(it.typeParams);
+        }
+        if (it.kind === "ImplDecl" || it.kind === "TraitDecl") {
+          for (const m of it.members) if (m.kind === "FnDecl") add(m.typeParams);
+        }
+      }
+    }
+    return out;
+  })();
   const normScalar = (n: string): string => (n === "isize" ? "i64" : n === "usize" ? "u64" : n);
   const STR_NAMES: ReadonlySet<string> = new Set(["str", "String", "literal"]);
   /** 名字确知：标量、字符串族、本构建可见的 struct / enum / error；其余（opaque、Self、内建不透明、trait）不比较。 */
@@ -3258,12 +3276,15 @@ export function checkDeclRules(
       return want.kind === "TypeNullable" || want.kind !== "TypeName" ? want.kind !== "TypeSlice" && want.kind !== "TypeArray" && want.kind !== "TypeTuple" : !(SCALARS.has(lastSeg(want)) || STR_NAMES.has(lastSeg(want)) || idx.structs.has(lastSeg(want)) || idx.enums.has(lastSeg(want)));
     }
     if (want.kind === "TypeNullable") return literalCompat(want.inner, fam);
-    if (want.kind === "TypeSlice" || want.kind === "TypeArray" || want.kind === "TypeTuple") {
+    if (want.kind === "TypeSlice" || want.kind === "TypeArray" || want.kind === "TypeTuple" || want.kind === "TypeRef") {
       return fam === "string" && want.kind === "TypeSlice";
     }
     if (want.kind !== "TypeName") return true;
     const n = lastSeg(want);
-    if (!knownName(n)) return true;
+    if (!knownName(n)) {
+      // 不在索引里的名字（索引已含包内外部声明，别名已展开）：除类型形参外都是名义类型，字面量确知不兼容
+      return n === "<opaque>" || n === "Self" || ctx.typeParams.has(n) || anyTypeParamNames.has(n);
+    }
     const isInt = n in INT_RANGES;
     const isFloat = FLOATS.has(n);
     switch (fam) {
@@ -3287,7 +3308,24 @@ export function checkDeclRules(
       }
       return;
     }
-    if (e.kind === "IfExpr" || e.kind === "MatchExpr" || e.kind === "CatchExpr") return; // 分支值逐支检查由合流规则负责
+    // 分支值逐支进入同一位置（core/01 §1.1 第 2 条合流、§1.4）；分支内绑定不在 env，推不出的不报
+    if (e.kind === "IfExpr") {
+      const thenEnv = new Map(env);
+      bindCond(e.cond, thenEnv);
+      if (e.then.tail !== null) assertCompat(want, e.then.tail, thenEnv, where);
+      if (e.elseBranch?.kind === "Block") {
+        if (e.elseBranch.tail !== null) assertCompat(want, e.elseBranch.tail, env, where);
+      } else if (e.elseBranch?.kind === "IfExpr") assertCompat(want, e.elseBranch, env, where);
+      return;
+    }
+    if (e.kind === "MatchExpr") {
+      for (const arm of e.arms) {
+        const body = arm.body.kind === "Block" ? arm.body.tail : arm.body;
+        if (body !== null) assertCompat(want, body, env, where);
+      }
+      return;
+    }
+    if (e.kind === "CatchExpr") return;
     const act = typeOf(e, env);
     if (act === null) return;
     if (!compat(want, act)) {
@@ -3327,14 +3365,13 @@ export function checkDeclRules(
     const c = e.callee;
     if (c.kind === "IdentExpr") return idx.fns.has(c.name) && !env.has(c.name);
     if (c.kind !== "FieldExpr") return false;
-    if (c.target.kind === "IdentExpr" && !env.has(c.target.name)) {
-      return idx.structs.has(c.target.name) || idx.enums.has(c.target.name);
-    }
+    // 关联路径：用户类型与内建类型（内建签名来自 next/10 注册表，同样定长）
+    if (c.target.kind === "IdentExpr" && !env.has(c.target.name)) return true;
     let rt = typeOf(c.target, env);
     if (rt?.kind === "TypeRef") rt = rt.inner;
     if (rt?.kind === "TypeNullable") rt = rt.inner;
     if (rt?.kind === "TypeDyn") return true;
-    return rt?.kind === "TypeName" && (idx.structs.has(lastSeg(rt)) || idx.enums.has(lastSeg(rt)) || ctx.typeParams.has(lastSeg(rt)));
+    return rt !== null && rt !== undefined;
   }
 
   // --- E0312/E0313 + 逐点检查：唯一递归载体 ---

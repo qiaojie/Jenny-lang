@@ -876,4 +876,48 @@ fn few() -> i64 { return f() }
   }
 });
 
+test("S1.6 M2：泛型体内间接接收者同样受 bound 约束（字段、下标、返回值、闭包捕获、impl 头部）", () => {
+  const ld = compile(`
+trait Tw { fn get(self) -> i64 }
+struct A { v: i64 }
+impl Tw for A { fn get(self) -> i64 { return self.v } }
+impl A { fn secret(self) -> i64 { return self.v } }
+struct W<T> { inner: T }
+impl<T: Tw> W<T> {
+  fn bad(self) -> i64 { return self.inner.secret() }
+  fn good(self) -> i64 { return self.inner.get() }
+}
+fn id<T>(x: T) -> T { return x }
+fn via_field<T: Tw>(w: W<T>) -> i64 { return w.inner.secret() }
+fn via_index<T: Tw>(xs: [1]T) -> i64 { return xs[0].secret() }
+fn via_ret<T: Tw>(x: T) -> i64 { return id(x).secret() }
+fn via_cap<T: Tw>(x: T) -> i64 {
+  val f: fn() -> i64 = fn[x]() -> i64 { return x.secret() }
+  return f()
+}
+fn t_field() -> i64 {
+  val w: W<A> = W<A> { inner: A { v: 1 } }
+  return via_field(w)
+}
+fn t_index() -> i64 {
+  val xs: [1]A = [A { v: 1 }]
+  return via_index(xs)
+}
+fn t_ret() -> i64 { return via_ret(A { v: 1 }) }
+fn t_cap() -> i64 { return via_cap(A { v: 1 }) }
+fn t_impl() -> i64 {
+  val w: W<A> = W<A> { inner: A { v: 1 } }
+  return w.bad()
+}
+fn t_ok() -> i64 {
+  val w: W<A> = W<A> { inner: A { v: 1 } }
+  return w.good()
+}
+`);
+  for (const name of ["t_field", "t_index", "t_ret", "t_cap", "t_impl"]) {
+    assert.equal(run(ld, name).kind, "illtyped", name);
+  }
+  assert.equal(run(ld, "t_ok").kind, "pass");
+});
+
 console.log(`\n${passed} passed`);

@@ -126,6 +126,11 @@ export function runOne(ld: Loaded, name: string, fn: () => Value): TestOutcome {
     if (e instanceof RangeError && /call stack/.test(e.message)) {
       return { name, kind: "fault", detail: "STACK_OVERFLOW: 调用栈溢出" };
     }
+    // S1.6：`val a = a` 这类自引用读到未初始化的 JS 绑定：与未声明名字同类，归不可执行，不算干净
+    // 生成代码跑在 vm 上下文里，异常来自另一 realm，只能按名字判
+    if ((e as { name?: unknown } | null)?.name === "ReferenceError") {
+      return { name, kind: "unrunnable", detail: `未声明或未初始化的名字：${(e as { message?: unknown }).message}` };
+    }
     if (e instanceof Unrunnable || (e instanceof Error && e.constructor.name === "Unrunnable")) return { name, kind: "unrunnable", detail: e.message };
     throw e;
   }

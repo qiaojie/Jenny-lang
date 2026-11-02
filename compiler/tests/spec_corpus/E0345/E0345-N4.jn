@@ -1,0 +1,15 @@
+// case: E0345-N4
+// spec: core/01 §1.4 第 1 条、§1.1 第 2 条（分支值逐支进入同一位置）
+// expect: E0345
+// mode: run
+// milestone: M3
+
+enum E1 { A, B }
+fn bad(b: bool, e: E1) -> i64 {
+  val x: i64 = if b { true } else { 1 }
+  val y: i64 = match e {
+    E1.A -> 1
+    E1.B -> false
+  }
+  return x + y
+}

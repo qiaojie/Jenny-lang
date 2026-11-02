@@ -1,0 +1,16 @@
+// case: E0345-P3
+// spec: core/01 §1.1 第 2 条（分支字面量按位置定型；never 分支不参与）
+// expect: -
+// mode: run
+// milestone: M3
+
+enum E1 { A, B }
+fn good(b: bool, e: E1, p: i64?) -> i64 {
+  val x: i64 = if b { 1 } else { 2 }
+  val y: i64 = match e {
+    E1.A -> 1
+    E1.B -> { return 0 }
+  }
+  val z: i64 = if p != null { p } else { 0 }
+  return x + y + z
+}

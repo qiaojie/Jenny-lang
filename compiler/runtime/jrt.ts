@@ -2292,6 +2292,11 @@ export class Runtime {
     return this.call(recv, name, args, site, scalarHint ?? (td?.name === "f32" ? "f32" : undefined));
   }
 
+  /** S1.6 M2：泛型体内对类型形参值调用 bound 之外的方法（绕过检查器时才会到这里） */
+  boundViolation(tp: string, name: string, site: string): never {
+    throw new TypeConfusion(`jrt：类型形参 ${tp} 的约束不含方法 ${name} @${site}`);
+  }
+
   /** 泛型形参 `T.f(...)` 上的受约束关联函数分派（next/01 §3.4 JnWitnessDict） */
   callBoundStatic(td: TypeDict | undefined, name: string, args: readonly Value[], site: string): Value {
     if (td === undefined || td.name === null || (td.allowedMethods !== null && !td.allowedMethods.has(name))) {

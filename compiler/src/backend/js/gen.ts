@@ -32,6 +32,7 @@ import type {
   TraitDecl,
   TypeAliasDecl,
   TypeExpr,
+  TypeName,
   TypeParam,
 } from "../../frontend/surface_ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
@@ -158,6 +159,12 @@ export class JsGen {
   private readonly bindScalars = new Map<string, string>();
   /** 绑定类型为裸泛型形参 `T`（或 `heap T`）时记录其形参下标 `tpIdx`，供见证字典方法分派（next/01 §3.4） */
   private readonly bindTypeParams = new Map<string, number>();
+  /** S1.6 M2：绑定的声明类型（js 名 → 类型）；泛型体内间接接收者按它判定是否落在类型形参上 */
+  private readonly declTypes = new Map<string, TypeExpr>();
+  /** 当前 impl 头部（`impl<T: A> W<T>`）的类型形参与 self 类型 */
+  private implTps: readonly TypeParam[] = [];
+  private implSelf: TypeExpr | null = null;
+  private curFnDecl: FnDecl | null = null;
   /** 绑定类型为类型集约束泛型形参 `T` 时记录形参名，供 `switch (__ts_T)` 分派（P-17 §2.4 规则 4） */
   private readonly bindTypeSetParams = new Map<string, string>();
   /** 绑定类型为具体名义类型时记录类型名，供调用点推导候选序号 `__ts_T` */
@@ -761,6 +768,19 @@ export class JsGen {
   }
 
   private emitImpl(d: ImplDecl): void {
+    const savedTps = this.implTps;
+    const savedSelf = this.implSelf;
+    this.implTps = d.typeParams;
+    this.implSelf = d.forType ?? d.target;
+    try {
+      this.emitImplBody(d);
+    } finally {
+      this.implTps = savedTps;
+      this.implSelf = savedSelf;
+    }
+  }
+
+  private emitImplBody(d: ImplDecl): void {
     const owner = implOwner(d);
     const overridden = new Set(d.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name));
     // trait 默认方法：impl 未覆写时登记到具体类型名下（dyn 分发缺省路径；next/01 §1.4）
@@ -796,6 +816,7 @@ export class JsGen {
     const contracts = [...(blueprint?.contracts ?? []), ...d.contracts];
     const ret = d.ret ?? blueprint?.ret ?? null;
     const args = d.params.map((_, i) => `a${i}`);
+    this.curFnDecl = d;
     // 泛型实例化类型字典（next/01 §3.2）：每个类型形参一个隐藏前导实参
     const dicts = tps.map((_, i) => `__td${i}`);
     const typeSetParams = new Map<string, readonly string[]>();
@@ -887,6 +908,9 @@ export class JsGen {
       // 只读标量形参按值复制并定型（TrivialCopy）；mut 形参保持位置引用，写入落到调用方
       const pScalar = this.scalarOf(p.type);
       if (pScalar !== null) this.bindScalars.set(js, pScalar);
+      if (p.isSelf) {
+        if (this.implSelf !== null) this.declTypes.set(js, this.implSelf);
+      } else if (p.type !== null) this.declTypes.set(js, p.type);
       const tsParam = this.bareTypeSetParam(p.type);
       if (tsParam !== null) this.bindTypeSetParams.set(js, tsParam);
       const tpIdx = this.bareTypeParamIdx(p.type);
@@ -930,6 +954,66 @@ export class JsGen {
   }
 
   /** 提取泛型形参 `tp` 的 Trait 约束允许调用的方法白名单；若含类型集合约束或未解析外部 Trait 则返回 null */
+  /** 当前函数与 impl 头部可见的类型形参声明。 */
+  private visibleTypeParam(name: string): TypeParam | null {
+    const own = this.curFnDecl?.typeParams.find((tp) => tp.name === name && !tp.isConst);
+    return own ?? this.implTps.find((tp) => tp.name === name && !tp.isConst) ?? null;
+  }
+
+  /** 表达式的声明类型（只走确知路径：绑定、字段、下标、用户函数返回；推不出返回 null）。 */
+  private exprDeclType(e: Expr): TypeExpr | null {
+    switch (e.kind) {
+      case "GroupExpr":
+        return this.exprDeclType(e.inner);
+      case "OwnExpr":
+        return this.exprDeclType(e.inner);
+      case "IdentExpr":
+        return this.declTypes.get(this.lookup(e.name) ?? "") ?? null;
+      case "SelfExpr":
+        return this.declTypes.get(this.lookup("self") ?? "") ?? this.implSelf;
+      case "IndexExpr": {
+        let t = this.exprDeclType(e.target);
+        if (t?.kind === "TypeRef" || t?.kind === "TypeNullable") t = t.inner;
+        if (t?.kind === "TypeArray" || t?.kind === "TypeSlice") return t.elem;
+        return null;
+      }
+      case "FieldExpr": {
+        let t = this.exprDeclType(e.target);
+        if (t?.kind === "TypeRef" || t?.kind === "TypeNullable") t = t.inner;
+        if (t?.kind !== "TypeName") return null;
+        const st = this.structs.get(lastSeg(t.path));
+        const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === e.name);
+        if (st === undefined || f?.kind !== "FieldDecl") return null;
+        if (f.type.kind === "TypeName" && f.type.path.length === 1) {
+          const i = st.typeParams.findIndex((tp) => tp.name === (f.type as TypeName).path[0]);
+          if (i >= 0) return t.segArgs[t.segArgs.length - 1]?.[i] ?? null;
+        }
+        return f.type;
+      }
+      case "CallExpr": {
+        if (e.callee.kind !== "IdentExpr" || this.lookup(e.callee.name) !== null) return null;
+        const d = this.fns.get(e.callee.name)?.decl;
+        const rt = d?.ret?.type ?? null;
+        if (d === undefined || rt === null) return null;
+        if (rt.kind === "TypeName" && rt.path.length === 1 && d.typeParams.some((tp) => tp.name === rt.path[0])) {
+          // 泛型返回 T：取第一个裸 T 形参位的实参类型
+          const i = d.params.findIndex((p) => p.type?.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === rt.path[0]);
+          const a = e.args[i]?.value;
+          return a === undefined ? null : this.exprDeclType(a);
+        }
+        return rt;
+      }
+      default:
+        return null;
+    }
+  }
+
+  private exprTypeParam(e: Expr): TypeParam | null {
+    const t = this.exprDeclType(e);
+    if (t?.kind !== "TypeName" || t.path.length !== 1) return null;
+    return this.visibleTypeParam(t.path[0]!);
+  }
+
   private allowedMethodsForTypeParam(tp: TypeParam): string[] | null {
     if (tp.isConst || (tp.unionBounds !== undefined && tp.unionBounds !== null && tp.unionBounds.length > 0)) return null;
     const out = new Set<string>();
@@ -967,6 +1051,7 @@ export class JsGen {
   private closure(e: Extract<Expr, { kind: "ClosureExpr" }>, boxed: boolean): { fn: string; env: string | null } {
     const st = this.site(e.span);
     const caps: { name: string; loc: string }[] = [];
+    const capTypes = new Map(e.captures.map((c) => [c.name, this.declTypes.get(this.lookup(c.name) ?? "")] as const));
     const envEntries: string[] = [];
     e.captures.forEach((c, i) => {
       const name = JSON.stringify(c.name);
@@ -1036,6 +1121,8 @@ export class JsGen {
     };
     for (const c of caps) {
       const js = this.bind(c.name);
+      const capTy = capTypes.get(c.name);
+      if (capTy !== undefined) this.declTypes.set(js, capTy);
       this.emit(`const ${js} = rt.decl(${JSON.stringify(c.name)}, ${c.loc}, false, ${st});`);
     }
     this.declParams(e.params, false);
@@ -1234,6 +1321,7 @@ export class JsGen {
             ? this.resolveOwnerName(lastSeg(annResolved.path))
             : this.exprConcreteType(s.value, false);
         if (valConcrete !== null) this.bindConcreteTypes.set(js, valConcrete);
+        if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
         const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${v}, true, ${st});`);
         break;
@@ -1266,6 +1354,7 @@ export class JsGen {
             ? this.resolveOwnerName(lastSeg(annResolved.path))
             : this.exprConcreteType(s.value, false);
         if (valConcrete !== null) this.bindConcreteTypes.set(js, valConcrete);
+        if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
         const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${v}, true, ${st});`);
         break;
@@ -1442,6 +1531,8 @@ export class JsGen {
       this.emit(`rt.enter();`);
       this.pushScope();
       const js = this.bind(s.item);
+    if (s.itemType !== null) this.declTypes.set(js, s.itemType);
+      if (s.itemType !== null) this.declTypes.set(js, s.itemType);
       this.emit(`const ${js} = rt.decl(${JSON.stringify(s.item)}, ${this.coerce(i, s.itemType, s.span)}, true, ${st});`);
       this.emit(`${i} = rt.binop("+", ${i}, rt.lit("1"), ${st});`);
       this.loops.push({ ...lp, inner: `${lp.outer} + 1` });
@@ -1478,6 +1569,7 @@ export class JsGen {
       this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.second)}, ${elemPlace}, false, ${st});`);
     } else {
       const ex = this.bind(s.item);
+      if (s.itemType !== null) this.declTypes.set(ex, s.itemType);
       this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item)}, ${elemPlace}, false, ${st});`);
     }
     this.emit(`${i} += 1n;`);
@@ -1507,6 +1599,7 @@ export class JsGen {
     this.emit(`rt.enter();`);
     this.pushScope();
     const js = this.bind(s.item);
+    if (s.itemType !== null) this.declTypes.set(js, s.itemType);
     this.emit(`const ${js} = rt.decl(${JSON.stringify(s.item)}, rt.drainAt(rt.place(${box}, ${st}), ${i}, ${st}), true, ${st});`);
     this.emit(`${i} += 1n;`);
     this.loops.push({ ...lp, inner: `${lp.outer} + 1` });
@@ -2429,6 +2522,14 @@ export class JsGen {
           return this.emitTypeSetSwitch(recvTs, cands, (cand) =>
             `rt.callForType(${JSON.stringify(cand)}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`,
           );
+        }
+      }
+      // S1.6 M2：接收者静态落在类型形参上时（含字段、下标、返回值、闭包捕获），方法须在 bound 内
+      const recvTp = this.exprTypeParam(c.target);
+      if (recvTp !== null && c.name !== "dyn_type_id") {
+        const allowed = this.allowedMethodsForTypeParam(recvTp);
+        if (allowed !== null && !allowed.includes(c.name)) {
+          return this.tmp(`rt.boundViolation(${JSON.stringify(recvTp.name)}, ${JSON.stringify(c.name)}, ${st})`);
         }
       }
       const sc = this.exprScalar(c.target);
