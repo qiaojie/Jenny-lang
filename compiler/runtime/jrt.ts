@@ -2270,7 +2270,13 @@ export class Runtime {
     const base = this.deref(v0, site);
     const tn = base !== null && typeof base === "object" && "k" in base && (base.k === "rec" || base.k === "enum") ? base.t : null;
     // format() 不可覆写（core/04 §2 第 3 条）：错误类型上跳过用户方法表直接进内建分派
-    const m = tn !== null && !(name === "format" && this.errors.has(tn)) ? this.methods.get(tn)?.get(name) : undefined;
+    let m = tn !== null && !(name === "format" && this.errors.has(tn)) ? this.methods.get(tn)?.get(name) : undefined;
+    // S1.6：标量上的用户 impl（`impl Show for bool`）同样按类型名分派
+    if (m === undefined || m === null) {
+      const scalarName = typeof base === "boolean" ? "bool" : isInt(base) ? base.w : typeof base === "number" ? "f64" : null;
+      const sm = scalarName !== null ? this.methods.get(scalarName)?.get(name) : undefined;
+      if (sm !== undefined) m = sm;
+    }
     if (m !== undefined) {
       // heap T 接收者自动脱壳一层：位置改指堆块内容
       const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;

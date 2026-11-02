@@ -2031,6 +2031,12 @@ export function checkDeclRules(
   };
 
   /** 调用签名（参数类型 + 返回类型；self 形参已剔除）；自由函数 / impl 方法 / 变体载荷 / 内建 */
+  const fnTypeOfBinding = (t0: TypeExpr | undefined): Extract<TypeExpr, { kind: "TypeFn" }> | null => {
+    let t = t0 === undefined ? null : expandTypeAlias(t0);
+    if (t?.kind === "TypeNullable") t = t.inner;
+    if (t?.kind === "TypeRef") t = t.inner;
+    return t?.kind === "TypeFn" ? t : null;
+  };
   const sigOf = (e: Expr, env: ReadonlyMap<string, TypeExpr>): { params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null => {
     if (e.kind !== "CallExpr") return null;
     const mk = memCallKind(e);
@@ -2049,6 +2055,9 @@ export function checkDeclRules(
     }
     const c = e.callee;
     if (c.kind === "IdentExpr") {
+      // S1.6 B2：局部闭包 / fn 形参调用按其函数类型比较实参
+      const localFn = fnTypeOfBinding(env.get(c.name));
+      if (localFn !== null) return { params: localFn.params, ret: localFn.ret?.type ?? null };
       const d = idx.fns.get(c.name);
       if (d) {
         if (d.typeParams.length > 0) {
@@ -3279,6 +3288,16 @@ export function checkDeclRules(
     if (want.kind === "TypeSlice" || want.kind === "TypeArray" || want.kind === "TypeTuple" || want.kind === "TypeRef") {
       return fam === "string" && want.kind === "TypeSlice";
     }
+    if (want.kind === "TypeFn") return false;
+    if (want.kind === "TypeDyn") {
+      // 字面量擦除到 dyn：其可定型的标量须实现该 Trait（core/01 §1.4 第 3 条）
+      const cands: readonly string[] =
+        fam === "bool" ? ["bool"] : fam === "char" ? ["char"] : fam === "string" ? ["str", "String", "literal"]
+        : fam === "float" ? [...FLOATS] : [...Object.keys(INT_RANGES), ...FLOATS];
+      const trait = lastSeg(want.target);
+      return cands.some((c) =>
+        satisfiesTrait({ kind: "TypeName", path: [c], segArgs: [[]], span: want.span } as TypeExpr, trait, ctx.typeParams));
+    }
     if (want.kind !== "TypeName") return true;
     const n = lastSeg(want);
     if (!knownName(n)) {
@@ -3363,7 +3382,10 @@ export function checkDeclRules(
   /** 被调者解析到用户声明（个数检查只查用户签名，内建变参由注册表负责）。 */
   function userCallee(e: Extract<Expr, { kind: "CallExpr" }>, env: ReadonlyMap<string, TypeExpr>): boolean {
     const c = e.callee;
-    if (c.kind === "IdentExpr") return idx.fns.has(c.name) && !env.has(c.name);
+    if (c.kind === "IdentExpr") {
+      if (env.has(c.name)) return fnTypeOfBinding(env.get(c.name)) !== null;
+      return idx.fns.has(c.name);
+    }
     if (c.kind !== "FieldExpr") return false;
     // 关联路径：用户类型与内建类型（内建签名来自 next/10 注册表，同样定长）
     if (c.target.kind === "IdentExpr" && !env.has(c.target.name)) return true;
@@ -3728,6 +3750,13 @@ export function checkDeclRules(
           }
         }
         const sig = sigOf(e, env);
+        if (e.callee.kind === "IdentExpr" && env.has(e.callee.name) && fnTypeOfBinding(env.get(e.callee.name)) === null) {
+          const lt = expandTypeAlias(env.get(e.callee.name) ?? null);
+          // 局部绑定确知不是函数（类型形参与未知名字不报）
+          if (lt !== null && (lt.kind !== "TypeName" || knownName(lastSeg(lt))) && lt.kind !== "TypeDyn") {
+            diag(E0345, `\`${e.callee.name}\` 的类型是 \`${showType(lt)}\`，不能调用`, e.span);
+          }
+        }
         // 未解析被调：实参位置有形式类型约束（不可见），不报 E0312
         if (sig !== null && userCallee(e, env) && e.args.length !== sig.params.length) {
           diag(E0346, `调用实参 ${e.args.length} 个，签名要求 ${sig.params.length} 个`, e.span);

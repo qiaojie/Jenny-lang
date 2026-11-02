@@ -1,0 +1,8 @@
+// case: E0346-N2
+// spec: core/01 §1.4（局部闭包与内建关联函数同样按签名比较个数）
+// expect: E0346
+// mode: run
+// milestone: M3
+
+fn apply(f: fn(i64) -> i64) -> i64 { return f() }
+fn bad() -> String { return String.from_str() }

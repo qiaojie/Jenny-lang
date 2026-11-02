@@ -1,0 +1,14 @@
+// case: E0345-P4
+// spec: core/01 §1.4 第 3 条（标量实现 Trait 时字面量可擦除到 dyn；闭包按 fn 类型调用）
+// expect: -
+// mode: run
+// milestone: M3
+
+trait Show { fn show(self) -> i64 }
+impl Show for bool { fn show(self) -> i64 { return 1 } }
+fn take_d(d: dyn Show) -> i64 { return d.show() }
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 { return f(x) }
+fn good() -> i64 {
+  val n: i64 = 1
+  return take_d(true) + apply(fn[n](x: i64) -> i64 { return x + n }, 2)
+}
