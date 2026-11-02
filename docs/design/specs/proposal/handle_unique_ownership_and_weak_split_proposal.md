@@ -1,10 +1,10 @@
 # Jenny 语言 `handle(own) T` 唯一所有权主柄、`handle T` 默认弱柄分离与存储域规则盲区修复提案（P-20）
 
 > **提案编号**：P-20
-> **状态**：待增量复验（`v3.1`，2026-11-02 修复附录 C 的 R1；`v3` 同日按[补充评审](../../../tests/2026-11-02_stage2_proposals_review.md) §7 修订；`v2` 同日修订，v1 同日起草）
+> **状态**：独立复验通过，待合入（`v3.1`，2026-11-02 修复附录 C 的 R1，复验见附录 E；`v3` 同日按[补充评审](../../../tests/2026-11-02_stage2_proposals_review.md) §7 修订；`v2` 同日修订，v1 同日起草）
 > **v2 用户裁定（2026-11-02）**：① 取消 `handle(own) T` 到 `handle T` 的隐式退化，一律写 `.weak()`；② 主柄析构时遇存活 guard 记**轻微级**诊断事件（`HANDLE_DESTROY_WITH_LIVE_GUARD`），对象析构延迟到 guard 全部归还（`Deferred`），不打断程序逻辑。
 > **v3 用户裁定（2026-11-02）**：③ 析构钩子的效果计入持有该值的函数（§3.4，36 号 🟠-1）；④ 接受弱柄 `Eq` 的单调跳变（§6.2）；⑤ `arena []T` 取代冻结 `Vec` 从本提案拆出，归 [P-07 §3.3](./compile_time_spin_and_syntax_tail_proposal.md)，单独合入。
-> **合入前置**：[36 号](../tests/36_handle_own_weak_split_dry_run.md)推演已独立复审（附录 A，针对 v2）；[37 号](../tests/37_p20_v3_arena_slice_delta_dry_run.md)增量推演已独立复审（附录 A），R1 修复（§3.4 第 1 行、37 号附录 B）待增量复验。
+> **合入前置**：[36 号](../tests/36_handle_own_weak_split_dry_run.md)推演已独立复审（附录 A，针对 v2）；[37 号](../tests/37_p20_v3_arena_slice_delta_dry_run.md)增量推演已独立复审（附录 A），R1 修复已通过增量复验（附录 E）。
 > **作者**：Jenny 语言联合设计组
 > **关联规范卷**：
 > - [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md)（Handle 与运行期借用主卷）
@@ -388,7 +388,7 @@ impl SessionManager {
 
 | 步骤 | 时间节点 | 动作 |
 | :---: | :--- | :--- |
-| **Step 1** | **当前** | 增量复验 R1 修复（§3.4 第 1 行、37 号附录 B）。 |
+| **Step 1** | ✅ 已完成 | 增量复验 R1 修复（附录 E）。 |
 | **Step 2** | **`S2.2` 开工前** | 按 §8.2 第 3 条跨卷清单同批修订 `core/00, 02, 04, 05`、`next/00, 01, 03, 05, 08, 10`、推导器及 35 号语料，运行 `grammar-sync`、`diag-sync`、`builtin-sync`，回归全绿。 |
 | **Step 3** | **阶段 2 切片 `S2.2`** | 在编译器与 `jrt` 中按 `handle(own) T` + `handle T` + `Deferred` 延迟析构实现 `S2.2`，翻转 `spec_corpus` 与 35 号语料并完成运行级验证。 |
 | **Step 4** | **阶段 2 末 `S2.8`** | 随阶段 2 独立复验通过，将 `next/05` 升格为“现行”。 |
