@@ -1,6 +1,6 @@
 # 编译期元编程 `@spin` 语义边界与语法遗留项收口提案（Compile-Time `@spin` & Syntax Tail Closure Proposal）
 
-> **状态**：**§2.3、§3 已合入 next/00、next/09（2026-11-02，S2.0）**；§2.1、§2.2 `@spin if` / `@spin fn` 语义待阶段 3 之后修订（须解决与 P-17 CTFE 的关系；诊断码不预占）
+> **状态**：**§2.3、§3.1、§3.2 已合入 next/00、next/04、next/09（2026-11-02，S2.0）**；**§3.3 待复审（2026-11-02 由 P-20 §6.3 移入，[37 号](../tests/37_p20_v3_arena_slice_delta_dry_run.md)推演）**；§2.1、§2.2 `@spin if` / `@spin fn` 语义待阶段 3 之后修订（须解决与 P-17 CTFE 的关系；诊断码不预占）
 > **优先级**：**P1（文法单一真值源 `next/00` 附录 B 未决项清零）**
 > **建议实施阶段**：**阶段 2（`S1-8` Arena 文本/切片分配随 S2.3 落地；`try` 与 `@spin dsl` 文法裁剪随 `grammar-sync` 落地；`@spin if`/`@spin fn` 随阶段 3/4 落地）**
 > **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.2 / §3.6 / 附录 A.7 / 附录 B.2、[`../next/04_arena.md`](../next/04_arena.md) §2.4、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)
@@ -91,26 +91,146 @@ val TABLE: [256]u32 = @spin expr { crc32_table() }
     //    带品牌 BumpArena<'a> 返回 arena('a) str
     val s: arena('a) str = a.alloc_str(raw_str)
 
-    // 2. 将任意只读切片 []T（要求 ArenaStorable(T) ∧ TrivialCopy(T)）拷贝分配到 Arena 中：
+    // 2. 将任意只读切片 []T 拷贝分配到 Arena 中（§3.3）：
     val items: arena('a) []Point = a.alloc_slice(src_slice)
-
-    // 3. 在 Arena 中分配运行期长度 n 的填充切片：
-    val buf: arena('a) []u8 = a.alloc_slice_fill(n, u8 { 0 })
     ```
-  * **以 `arena []T` / `arena('a) []T` 全面取代 `next/04 §6.2 & §8.2` 的“冻结 `Vec<T>`”（联动 [`P-20 v2 §6.3`](./handle_unique_ownership_and_weak_split_proposal.md)）**：
-    - `arena []T` 与 `arena str` 完全同构（`24B { idx: u32, gen: u32, ptr: ptr<T>, len: isize }`，32 位下 `16B`），满足 **`TrivialCopy ∧ ArenaStorable ∧ ¬IsView`**；
-    - 裁撤 `next/04 §8.2` 中使结构体变为“非平凡只读对象（禁 `arena(mut)` `E0323`）”的冻结 `Vec<T>` 特例（`Vec<U>` 统一按 `NeedsDrop` 报 `E0327`）；
-    - 由此，包含 `arena('a) str` 与 `arena('a) []T` 子节点列表的 AST / 图节点整体保持 `TrivialCopy ∧ ¬IsView`，天然支持通过 `arena(mut, 'a) AstNode<'a>` 在后续编译 Pass 中原地回填 `parent`、`inferred_type` 等属性！
+
+### 3.3 `arena []T` 取代冻结 `Vec`，并修复 `arena(mut)` 的别名写（待合入）
+
+**动机**：现行 next/04 §4.2 规定含冻结 `Vec` 的节点是非平凡对象，只读，`arena(mut)` 报 `E0323`。编译器 AST、场景图节点一旦有子节点列表，后续 Pass 就无法原地回填 `parent`、`inferred_type`。
+
+**取舍（AGENTS §4 第 1 条）**：保 A（一种列表写法，节点都能回填）和 B（关闭一个现存的类型混淆）；C 上每次只读使用都按位复制，成本写成目标值（待实测）。
+
+#### 3.3.1 前置修复：arena 对象的位置不外交（L0）
+
+**缺陷**：现行规范把“多个 `arena(mut)` 副本交错写”登记为只影响读到的值（core/00 §10.4、core/05 Arena 卡片第 7 行、09 号 S7）。前提是平凡对象不能取视图或借用，但 next/04 §4.2 又允许 `mut self` 方法和 `mut` 实参，两处矛盾。被调方不知道 `self` 来自 arena，会按“可写即独占”对载荷做借用绑定：
+
+```jenny fragment
+enum P { Ptr(arena Leaf), Num(i64, i64) }
+struct Node { p: P }
+
+impl Node {
+    fn m(mut self, alias: arena(mut) Node) -> i64 ! ArenaError {
+        if self.p is P.Ptr(leaf) {                  // leaf 借用载荷（core/02 §4.3）
+            alias.get_mut()?.p = P.Num(0, 0xdead)   // alias 可指向同一对象
+            return leaf.get()?.v                    // 载荷已是 Num 的比特（core/01：payload union）
+        }
+        return 0
+    }
+}
+// p.get_mut()?.m(p)
+```
+
+`leaf` 的 `{ idx, gen, obj }` 来自标量，`gen` 校验不是防线，这是安全代码里的任意读。同类还有 `if self.next != null { alias.get_mut()?.next = null; self.next.kind }`：窄化后免检访问会解引用空值。
+
+**规则**：从 arena 对象出发的位置（经 `arena` / `arena(mut)` 解引用，或 `get_mut()` 绑定得到的字段路径）**只能读和写，不能交给其他代码**。
+
+| 用法 | 规则 |
+| :--- | :--- |
+| 读 | 一律复制；`get()` 得到局部副本 |
+| 写 | 字段路径赋值，`n.f.g = v`、`n.arr[i] = v`，路径只经 `struct` 字段、元组分量、定长数组下标；或整值 `x.set(v)` |
+| `mut self` 调用、`mut` 实参、`mut` 捕获 | **`E0325`**（改义） |
+| 视图、借用绑定、`for` 元素借用内联数组 | **`E0325`**（不变） |
+| 模式匹配 `if n.p is P.Ptr(v)` | 先把被匹配值复制到隐藏临时，`v` 绑定临时。别名写影响不到它 |
+| 窄化 `if n.next != null` | **不窄化**字段路径，之后的免检访问报 `E0329`；先写 `val nx = n.next` |
+| 只读方法、只读实参 | 按位复制后传入（不变） |
+
+**依据**：字段路径只经固定布局，别名写改变不了路径上任何一步的合法性；路径不进入枚举载荷和 `T?`，后两者只能整值读写。需要 `mut` 方法时写 `var c = x.get()?; c.m(); x.set(c)`。
+
+**`x.set(v)`**：`arena(mut, 'a) T.set(self, v: T) -> void`，`arena(mut) T.set(self, v: T) -> void ! ArenaError`。整值复制，期间不运行用户代码。
+
+**复制消除的义务**：`get()` 和只读调用的复制可以优化掉，但必须同时满足：能证明调用期内没有经其他副本的写入；消除后持读者计数，因为被调方可能销毁域。证明不了就保留复制。否则被调方里的借用绑定会重新暴露上面的缺口（37 号 🟠-1）。
+
+**受影响的现行规则**：next/04 §0.1 第 35 条（其“struct”列举与 §4.2 公式不一致，以公式为准，`enum` 可写）、§4.2 表第 2 行与“已知边界”段，core/00 §10.4 的前提，core/05 Arena 卡片第 7、17 行，09 号 S7。
+
+#### 3.3.2 `arena []T`
+
+`arena []T` / `arena('a) []T` 与 `arena str` 同构。
+
+| 性质 | 规则 |
+| :--- | :--- |
+| 表示 | 24B `{ idx: u32, gen: u32, ptr, len }`（32 位 16B，core/01 §1.5），一切存储语境相同 |
+| 类型谓词 | `TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`、`¬Send`、`¬Sync` |
+| 元素 | `T` 须 `ArenaStorable`，否则 `E0327`。`arena []T` 本身是 §6.2 检查点的例外，`[]T` 是视图也不报 `E0327`，与 `arena str` 同 |
+| 创建 | `BumpArena<'a>.alloc_slice<T>(self, src: []T) -> arena('a) []T` / `BumpArena.alloc_slice<T>(self, src: []T) -> arena []T`，按位复制元素；空切片不分配，结果非空。`new arena(a) []T { ... }` 按 `E0315` 禁止 |
+| 空值 | 不带品牌可空，`arena? []T` 报 `E0331`；带品牌非空，可空写 `arena('a)? []T` |
+| 子切片 | `s[i..j]` → 同域 `arena []T`，零拷贝，只用 `len`，无需检查；越界为 `INDEX_OUT_OF_BOUNDS` |
+| 长度 | `s.len()` 只读胖指针，无需检查，空值得 0，已失效得原长度。与 `arena str` 同，只影响逻辑，不影响内存（37 号 🟡-1） |
+| 元素读取 | `s[i]`、`for x in s`、把 `s` 当 `[]T` 用：须满足 next/04 §4.1 的免检条件，否则 `E0329` |
+| 取视图 | `s.get()?` / `s.get_opt()` 得 `[]T`，持读者计数（§4.2），失效得 `ArenaError.Invalid` |
+| 可写性 | 只读。`s[i] = v` 报 `E0324`，`arena(mut) []T` 报 `E0323` |
+| 相等 / 哈希 | 带品牌的按内容，条件同 `[]T`（元素满足才满足）。不带品牌的不满足 `Eq` / `Hash`（`E0515`），先写 `s.get()?`，因为失效时读不到内容（37 号 🟠-2）。`arena str` 同步修订 |
+| 逃逸 | 同 `arena T`：不带品牌逃逸须 `@safe`（§4.7） |
+
+可写切片不在本提案内。要可写，元素放 `arena(mut, 'a) U`，写对象本身。v2 曾有的 `alloc_slice_fill` 删除：只读切片填常量没有用途。
+
+#### 3.3.3 裁撤冻结 `Vec` 与非平凡对象
+
+- `Vec<U>` 统一按 `NeedsDrop` 不满足 `ArenaStorable`，报 `E0327`；`new arena(a) own v` 对 `Vec` 不再成立；
+- 结构归纳的基例加 `arena []U`，去掉 `Vec<U>`。此后 `ArenaStorable(T) ⟹ TrivialCopy(T) ∧ ¬IsView(T)`，next/04 §4.2 的“非平凡”一行消失；
+- `new arena(a) T { ... }` 一律产出 `arena(mut) T`（品牌化时 `arena(mut, 'a) T`）；
+- `E0323` 只剩 `arena(mut) str`、`arena(mut) []T`；
+- 读者计数的持有者收窄为 `get_mut()` 绑定、`arena str` / `arena []T` 派生的视图。
+
+**这些是推翻已拍板的规则**（next/04 第 34、35、37、39 条，2026-11-02 用户裁定同意），并结束附录 B 第 22 条“待实测”的挂账。
+
+**代价**：内联数组不能再取视图（`E0325`），先复制或改用 `arena []T`；`get()` 和只读调用都是按位复制。AST 节点的复制成本为目标值（待实测，S2.3 回填）。
+
+#### 3.3.4 示例
+
+字段品牌沿用 next/04 §6.5 的写法，`struct` 不带 `<'a>`（第 20 条否决）。元素要写 `arena(mut, 'a)`，否则回填子节点报 `E0324`。
+
+```jenny fragment
+struct AstNode {
+    kind: i64
+    inferred: i64
+    text: arena('a) str
+    parent: arena(mut, 'a)? AstNode
+    children: arena('a) []arena(mut, 'a) AstNode
+}
+
+fn leaf(a: BumpArena<'a>, src: str) -> arena(mut, 'a) AstNode {
+    val kids: Vec<arena(mut, 'a) AstNode> = Vec.new()
+    return new arena(a) AstNode {
+        kind: 1,
+        inferred: 0,
+        text: a.alloc_str(src),
+        parent: null,
+        children: a.alloc_slice(kids.as_slice())
+    }
+}
+
+fn set_parents(a: BumpArena<'a>, p: arena(mut, 'a) AstNode) -> void {
+    for c in p.children {     // 读字段得到胖指针副本；切片内容只读
+        c.parent = p          // 写的是子节点对象，不是切片
+        c.inferred = p.kind
+    }
+}
+```
+
+#### 3.3.5 触点
+
+| 位置 | 内容 |
+| :--- | :--- |
+| next/04 | §0.1（第 34、35、37、39 条标注废止）、§1.1 第 2a 条、§1.2、§4.1、§4.2、§5 示例、§6.2、§6.5（含 `arena str` 相等与哈希）、§8.2（删除）、§9、附录 B 第 20、22 条、附录 D |
+| core/00 | §10.4 前提；§1 域表、§3.2 表示矩阵 |
+| core/05 | Arena 卡片第 6、7、11、16、17 行 |
+| next/00 | §1.7.1 组合矩阵增 `arena []T` |
+| next/01 | §4.3 谓词表、§3.2.1 类型键 |
+| next/08 | `E0323`、`E0325` 改义，`E0325` 改名待定（名字仍含 `TRIVIAL`） |
+| next/10 | `arena []T`、`alloc_slice`、`set` 及切片方法 |
+| 编译器 | `verify/predicates.ts` 的 `FROZEN_STORABLE`；`E0106` 不得拦截经 `arena(mut)` 的写（37 号 🟡-2）；语料 `E0323-N1`（改用 `arena(mut) str`），`tests/predicates` 的 `Vec<i64>` 翻转 |
 
 ---
 
 ## 4. 规范回填触点与诊断码预览
 
 1. **[`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)**：
-   * §1.2：删去未使用的保留字 `try`（49 → 48）与上下文关键字 `dsl`；
+   * §1.2：删去未使用的保留字 `try`（50 → 49，已合入）与上下文关键字 `dsl`；
    * §3.6 & 附录 A.7：明确 `@spin if` / `@spin expr` / `@spin fn` 规则，移除 `@spin dsl` 与 `DslRule`；
    * 附录 B.2：关闭第 1 条（`try`）与第 6 条（`DslRule`）。
 2. **[`next/04_arena.md`](../next/04_arena.md)**：
-   * §2.4、§4.2、§6.2、§6.5、§8.2：将 `new arena(a) str { raw }` 统一替换为 `a.alloc_str(raw)`，补充 `arena []T` / `arena('a) []T`（`a.alloc_slice(src)` 与 `a.alloc_slice_fill(n, fill)`）并取代冻结 `Vec<T>`，关闭 `S1-8` 与 AST 节点不可写盲区。
+   * §2.4：将 `new arena(a) str { raw }` 统一替换为 `a.alloc_str(raw)`，关闭 `S1-8`（已合入）；
+   * `arena []T` 与写限定的触点见 §3.3.5。
 3. **[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)**：
-   * 新增 `E0348_SPIN_FN_IMPURE`（`@spin fn` 包含非纯操作或非平凡类型）与 `E0349_SPIN_EVAL_STEP_LIMIT`（`@spin` 编译期求值超出步数上限）。
+   * `@spin fn` 含非纯操作或非平凡类型、`@spin` 编译期求值超出步数上限：各需一个诊断，码号合入时由 next/08 分配，不预占。

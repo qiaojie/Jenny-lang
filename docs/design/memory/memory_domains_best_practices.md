@@ -1,6 +1,7 @@
 # Jenny 语言对象内存域选型与最佳实践指南（Memory Domains Best Practices Guide）
 
 > **定位**：面向人类工程师与 AI Coding Agents 的 Jenny 内存域架构选型手册。帮助开发者在面对具体业务与系统场景时，精准选择最匹配的存储类别（Memory Domain），写出零悬垂、低开销、高可维护性的地道 Jenny 代码。
+> **状态**：本指南的示例含**尚未合入规范的写法**，P-20 与 P-07 §3.3 合入前都是候选：`handle(own) T`、弱柄 `Eq`、`arena []T`、`alloc_slice`。现行规则以规范卷为准，本指南不改变语言规则。下文的比例和性能描述都是目标值（待实测）。
 > **规范依据**：
 > - [`docs/design/specs/core/00_memory_model.md`](../specs/core/00_memory_model.md)（L0 内存模型总纲与公理 `A1`–`A16`）
 > - [`docs/design/specs/core/05_storage_classes.md`](../specs/core/05_storage_classes.md)（九类存储与两类槽的定义语义卡片）
@@ -14,7 +15,7 @@
 与强制要求全局垃圾回收（Go / Java / C#）或强制要求全静态生命周期标注（Rust `&'a T`）的语言不同，Jenny 将内存管理设计为一条**“从左到右：死亡确定性递减、拓扑灵活性递增、运行期成本按需递增”**的谱系（[`core/00 §1`](../specs/core/00_memory_model.md)）：
 
 ```
-[最左端：默认首选，100% 静态零开销] ------------------------------------> [最右端：按需显式 Opt-in，运行期见证]
+[最左端：默认首选，静态检查] ------------------------------------> [最右端：按需显式 Opt-in，运行期见证]
 
  栈值 / 视图 ([]T, str)  -->  独占堆树 (heap T, Vec<T>)  -->  批量同寿域 (arena T)  -->  主从世代句柄 (handle)  -->  多主托管堆 (gc T)  -->  跨线程同步 (shared)
  • 零分配或帧碰撞              • 唯一所有者 RAII             • O(1) 碰撞分配           • handle(own) 唯一主柄     • 多强引用计数 RC        • 原子 RC + 互斥锁
@@ -22,9 +23,9 @@
  • 0 运行期检查开销            • 可跨线程转移 (Send)         • 品牌 <'a> 免检访问      • borrow T 运行期读写锁    • 环路后备收集 / rc_only • 故障写锁中毒保护
 ```
 
-### 黄金选型第一定律（The 80/15/5 Rule）
+### 选型分层（比例为目标值，待实测）
 
-1. **80% 的代码**：只需使用 **栈值（`struct`/`enum`/`[N]T`）+ 切片视图（`[]T`/`str`）+ 独占容器/堆盒（`Vec<T>`/`String`/`heap T`）**。编译期 100% 静态保证安全，零引用计数、零运行期借用锁开销，且天然支持跨线程转移（`Send`）。
+1. **80% 的代码**：只需使用 **栈值（`struct`/`enum`/`[N]T`）+ 切片视图（`[]T`/`str`）+ 独占容器/堆盒（`Vec<T>`/`String`/`heap T`）**。编译期静态保证安全，零引用计数、零运行期借用锁开销，且天然支持跨线程转移（`Send`）。
 2. **15% 的复杂拓扑代码（同阶段批处理、ECS/会话池、双向树/图回边）**：根据**“能否指出唯一生命周期主人”**与**“是否同生共死”**，在 **`BumpArena`（`arena T`）**、**句柄（`handle(own) T` + `handle T`）** 和 **定容槽（`SlotBuf<T>`）** 中三选一。
 3. **5% 的多主共享或跨线程并发代码**：仅当确实不存在单一所有者时使用 **`gc T`**（单域内多主共享），仅当需要跨 OS 线程共享同一份数据时使用 **`shared(mode) T`**。
 
@@ -123,24 +124,24 @@ pub fn eval(e: Expr) -> i64 {
 - **品牌 `<'a>` 编译期免检**：在持有 `BumpArena<'a>` 的作用域内，访问 `arena('a) T` 由编译器静态证明域存活且非空，**直接点号访问字段，零运行期检查开销**！
 
 ```jenny
-struct AstNode<'a> {
+struct AstNode {
     kind: i32
     text: arena('a) str
-    parent: arena(mut, 'a)? AstNode<'a>       // 允许父子互指与后续 Pass 回填！
-    children: arena('a) []arena('a) AstNode<'a> // Arena 切片（TrivialCopy），保持节点整体可写！
+    parent: arena(mut, 'a)? AstNode             // 允许父子互指与后续 Pass 回填
+    children: arena('a) []arena(mut, 'a) AstNode // Arena 切片（TrivialCopy），元素可写才能回填子节点
     inferred_type: i32
 }
 
 pub fn compile_pass(source: str) -> i32 {
-    val a: BumpArena<'a> = BumpArena.new(65536) // 创建带品牌 'a 的 Arena
+    var a: BumpArena<'a> = BumpArena.new(65536) // 创建带品牌 'a 的 Arena
 
     val tok: arena('a) str = a.alloc_str(source)
-    val empty_kids: [0]arena('a) AstNode<'a> = [0]arena('a) AstNode<'a> {}
-    val root: arena(mut, 'a) AstNode<'a> = new arena(a) AstNode<'a> {
+    val empty_kids: Vec<arena(mut, 'a) AstNode> = Vec.new()
+    val root: arena(mut, 'a) AstNode = new arena(a) AstNode {
         kind: 1,
         text: tok,
         parent: null,
-        children: a.alloc_slice(empty_kids),
+        children: a.alloc_slice(empty_kids.as_slice()),
         inferred_type: 0
     }
 
@@ -305,7 +306,7 @@ Jenny 内建了 `SlotBuf<T>`（[`surface/03 §3`](../specs/surface/03_stdlib_sur
 
 **标准范式（扁平 `Vec<Node>` + `u32`/`isize` 索引）**：
 - 用 `Vec<Node>` 集中连续存储节点，节点间的边用 `u32` 或 `isize` 下标表示（`-1` 或 `u32.MAX` 表示空）；
-- 在所有权系统看来，整个 `Graph` 只是纯粹的 `Vec` 树形结构，**100% 满足 `Send` 与 `Sync`**，可通过 `own graph` 零拷贝跨线程转移，或放入 `new shared(readonly) own graph` 全线程零锁共享！
+- 在所有权系统看来，整个 `Graph` 只是纯粹的 `Vec` 树形结构，**满足 `Send` 与 `Sync`**，可通过 `own graph` 零拷贝跨线程转移，或放入 `new shared(readonly) own graph` 全线程零锁共享！
 
 ```jenny
 pub struct GraphNode {
@@ -321,7 +322,7 @@ pub struct GraphEdge {
 pub struct IndexGraph {
     pub nodes: Vec<GraphNode>
     pub edges: Vec<GraphEdge>
-} // IndexGraph 100% 满足 Send，可在后台线程构建后零拷贝跨线程返回！
+} // IndexGraph 满足 Send，可在后台线程构建后零拷贝跨线程返回！
 ```
 
 ---

@@ -1,6 +1,6 @@
 # 阶段 2 提案分阶段并入规范计划
 
-> **状态**：🔄 进行中（2026-11-02 起草；批次 2A 已独立验收通过，批次 2B、2B′ 待裁定）。
+> **状态**：🔄 进行中（2026-11-02 起草；批次 2A 已独立验收通过，批次 2B、2B′ 待独立复审）。
 > **依据**：[阶段 2 提案统一评审](../tests/2026-11-02_stage2_proposals_review.md)
 > **所属**：[`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §4.3
 > **流程**：AGENTS §3.3（提案 → 拍板 → 同批落地 → 验收），实施与验收分线（总计划 §3.4）
@@ -35,7 +35,7 @@
 
 **验收**：E1–E3 通过；E5 文法自检；`sizeof` 用例（已有 T12–T14）和规范表一致。另补：声明序不变的正例（析构、合成 `Eq` / `Hash`、初始化求值次序），以及 `@repr(C)` 不重排。
 
-### 批次 2B：P-20 v2（S2.1 之后、S2.2 之前）
+### 批次 2B：P-20 v3（S2.1 之后、S2.2 之前）
 
 | 内容 | 触点 |
 | :--- | :--- |
@@ -46,23 +46,29 @@
 | 内建与诊断 | next/10、next/08（`E0221`、`E0301`、`W0301` 描述） |
 | 语料迁移 | 35 号 A10-P1、A11-N2，语料中涉及 `handle` 的 7 个文件 |
 
-**前置**：裁定 1、2 已定，[P-20 v2](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 已按裁定修订；[36 号纸面推演](../design/specs/tests/36_handle_own_weak_split_dry_run.md)已完成（0 🔴）；待独立复审与析构钩子效果裁定（36 号 🟠-1）；core/04 §7 轻微级定义同批补“资源释放延后”。
+**前置**：[P-20 v3](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 已按裁定修订；[36 号](../design/specs/tests/36_handle_own_weak_split_dry_run.md)已独立复审，[37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)待独立复审。
 
 **验收**：S2.2 按新语义实现并翻转语料，`jrt` 覆盖主柄析构撞 guard 的延迟析构、`Deferred` 表项与严格模式。
 
-**P-20 §6 补充评审**（[评审报告 §7](../tests/2026-11-02_stage2_proposals_review.md)）：§6.1、§6.2 随本批合入，须先修 S1（主柄位置锁按路径判定）并由用户确认 S2（`Eq` 单调跳变）。
-
-### 批次 2B′：`arena []T` 取代冻结 `Vec`（S2.3 之前）
-
-P-20 §6.3 拆出，归 P-07 §3.2。
+另加两项：
 
 | 内容 | 触点 |
 | :--- | :--- |
-| 裁定 `arena(mut)` 别名写的类型混淆（S3） | core/00 §10.4、core/05 Arena 卡片、next/04 §4.2、09 号 S7 |
-| `arena []T` 表面规则（S7），裁撤冻结 `Vec` 与非平凡对象 | next/04（§0.1、§1.1、§4.1、§4.2、§5、§6.2、§6.5、§8.2、§9、附录 B / D），core/05 第 6、7、16、17 行，next/08，next/10 |
-| 谓词 | `verify/predicates.ts` 的 `FROZEN_STORABLE` 及其测试 |
+| 析构钩子效果 `DropEff`（P-20 §3.4，现行规则） | core/04 §5、`verify/effect_inferencer.ts`、`.jnsum`、next/10 `drops(T)`、`builtin-check`、语料正反例 |
+| 弱柄 `Eq`、主柄位置锁（P-20 §3.1、§6.1、§6.2） | next/01 §1.2、next/05、P-03 反例翻转 |
 
-**前置**：S3 裁定；S4、S5 修订；37 号增量推演；独立复审。
+### 批次 2B′：`arena []T` 取代冻结 `Vec`（S2.3 之前）
+
+[P-07 §3.3](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)，由 P-20 §6.3 拆出。
+
+| 内容 | 触点 |
+| :--- | :--- |
+| arena 对象的位置不外交（修复 `arena(mut)` 别名写的类型混淆） | core/00 §10.4、core/05 Arena 卡片、next/04 §4.1、§4.2、09 号 S7 |
+| `arena []T`，裁撤冻结 `Vec` 与非平凡对象 | P-07 §3.3.5 全部触点 |
+
+**前置**：[37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)待独立复审。
+
+**验收**：S2.3 翻转语料，别名写的反例进语料，AST 节点复制成本实测回填。
 
 ### 批次 2C：P-04 v4（随 GC 切片，分三步）
 
@@ -103,8 +109,8 @@ P-20 §6.3 拆出，归 P-07 §3.2。
 
 | 提案 | 新版本 | 必须解决 |
 | :--- | :--- | :--- |
-| P-20 | v3 | §6.1、§6.2 修 S1、S2；§6.3 拆出（报告 §7）；36 号 🟠-1 待裁定 |
-| P-07 | v2 增补 | 接收 §6.3，修 S3–S7（报告 §7），码号不预占 |
+| P-20 | v3 ✅ 已修订，待复审 | S1、S2；§3.4 钩子效果；§6.3 拆出（报告 §7） |
+| P-07 | §3.3 ✅ 已修订，待复审 | S3–S7（报告 §7）；拆分 `@spin` 语义留到阶段 3 后 |
 | P-04 | v4 | B1、M1–M3（报告 §3.4） |
 | P-01 | v2 | 删改冲突行、`@repr` 移交 P-02、`T ! E` 对齐 P-17（报告 §3.5） |
 | P-05 | v3 | 位域、`isize` |
@@ -117,6 +123,8 @@ P-20 §6.3 拆出，归 P-07 §3.2。
 ## 5. 用户裁定（2026-11-02，全部已定）
 
 见[评审报告 §6](../tests/2026-11-02_stage2_proposals_review.md)：隐式退化取消；主柄析构撞 guard 记轻微级并延迟析构；字符串位域 2 位；`rc_only` 泄漏登记为 A10 受控例外；`isize` 可移植性先接受；`struct` 默认按对齐重排、直接 `gc` 指针相邻；P-16 移出阶段 2；提案不预占码号。
+
+补充裁定见[评审报告 §7.7](../tests/2026-11-02_stage2_proposals_review.md)：`arena(mut)` 只写字段；接受弱柄 `Eq` 单调跳变；`arena []T` 拆到 P-07；钩子效果计入持有函数。
 
 ## 6. 指标
 
