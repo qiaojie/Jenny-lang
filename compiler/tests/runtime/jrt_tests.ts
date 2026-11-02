@@ -391,4 +391,73 @@ test("复制：TrivialCopy 记录按值，改副本不影响原值", () => {
   assert.equal(rt.field(a, "x", S), 1n);
 });
 
+// ---- S2.1：new stack 帧栈动态分配（next/07 §2–§4） --------------------------------
+
+test("new stack：allocStack 产出定长切片视图，fill 逐元素复制，下标读写正常", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const m = rt.stackMark();
+  const w = rt.allocStack(rt.int(3n, "i64"), rt.int(7n, "i64"), S);
+  assert.equal(rt.len(w, S), 3n);
+  rt.lwrite(rt.index(w, rt.int(0n, "i64"), S), rt.int(9n, "i64"), S);
+  const e1 = rt.lread(rt.index(w, rt.int(1n, "i64"), S), S);
+  assert.ok(e1 !== null && typeof e1 === "object" && "k" in e1 && e1.k === "int" && e1.v === 7n);
+  rt.stackRestore(m, S);
+  assert.deepEqual(rt.leaks(), []);
+  rt.exit(S);
+});
+
+test("new stack：fill 记录值逐元素深复制——改一个元素不影响其余", () => {
+  const rt = new Runtime();
+  rt.defineType("P", { fields: ["x"], hook: null });
+  rt.enter();
+  const m = rt.stackMark();
+  const w = rt.allocStack(rt.int(2n, "i64"), rt.rec("P", { x: 7n }, S), S);
+  const a = rt.lread(rt.index(w, rt.int(0n, "i64"), S), S);
+  rt.lwrite(rt.index(w, rt.int(0n, "i64"), S), rt.rec("P", { x: 9n }, S), S);
+  const b = rt.lread(rt.index(w, rt.int(1n, "i64"), S), S);
+  assert.ok(b !== null && typeof b === "object" && "k" in b && b.k === "rec");
+  assert.equal(rt.field(b, "x", S), 7n);
+  void a;
+  rt.stackRestore(m, S);
+  rt.exit(S);
+});
+
+test("new stack：STACK_ALLOC_BAD_LENGTH——负长度与超单次上限为可恢复故障", () => {
+  const rt = new Runtime();
+  rt.enter();
+  expectFault("STACK_ALLOC_BAD_LENGTH", () => rt.allocStack(rt.int(-1n, "i64"), 0n, S));
+  expectFault("STACK_ALLOC_BAD_LENGTH", () => rt.allocStack(rt.int(BigInt(1 << 23), "i64"), 0n, S));
+  rt.exit(S);
+});
+
+test("new stack：stackRestore 后视图访问报 STALE_REF，元素位置报 UAF", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const m = rt.stackMark();
+  const w = rt.allocStack(rt.int(2n, "i64"), rt.int(1n, "i64"), S);
+  const loc = rt.index(w, rt.int(0n, "i64"), S);
+  rt.stackRestore(m, S);
+  expectViolation("STALE_REF", () => rt.len(w, S));
+  expectViolation("UAF", () => rt.lread(loc, S));
+  rt.exit(S);
+});
+
+test("new stack：水位恢复只折叠 mark 之后的分配；内层恢复不动外层缓冲", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const outer = rt.stackMark();
+  const w0 = rt.allocStack(rt.int(1n, "i64"), rt.int(1n, "i64"), S);
+  const inner = rt.stackMark();
+  const w1 = rt.allocStack(rt.int(1n, "i64"), rt.int(2n, "i64"), S);
+  rt.stackRestore(inner, S);
+  expectViolation("STALE_REF", () => rt.len(w1, S));
+  assert.equal(rt.len(w0, S), 1n); // 外层视图仍有效
+  rt.stackRestore(outer, S);
+  expectViolation("STALE_REF", () => rt.len(w0, S));
+  rt.stackRestore(outer, S); // 幂等：重复恢复到同一水位不重复析构
+  assert.deepEqual(rt.leaks(), []);
+  rt.exit(S);
+});
+
 console.log(`\n${passed} passed`);

@@ -3,8 +3,8 @@
 // NewOperand，表面统一 S4）。`new` 是上下文关键字：其后紧跟 NewHead 首词，或紧跟
 // `(` 且配对 `)` 之后紧跟 NewHead 首词时才生效，前瞻不跨语句终结（ASI 注入的 `;`）；
 // 否则按普通标识符回落（`val new = 1` 等）。操作数为 UnaryExpr（§1.5 第 2 级）。
-// 门禁：只放行 `new heap` + 非闭包操作数；其余类型头、`new(...)` 选项、堆闭包与
-// 错误恢复形态报 E0109（new 提案 §6）。
+// 门禁：`new heap` / `new stack` 与 `new(...)` 选项括注放行（S2.1，next/07；
+// 选项白名单归 E0308）；其余类型头与错误恢复形态报 E0109（new 提案 §6）。
 // ============================================================================
 
 import { mergeSpans } from "../../frontend/span.ts";
@@ -103,18 +103,12 @@ function newNud(p: Parser, tok: Token): Expr {
 
 export const feature: SyntaxFeature = {
   name: "new_expr",
-  tier: "mvp", // new heap（非闭包操作数）为 MVP；其余类型头、选项、堆闭包 deferred
+  tier: "mvp", // new heap / new stack / new(...) 选项为实现；gc/shared/handle/arena 头、恢复形态 deferred
   covers: ["NewExpr", "NewOption", "NewHead", "NewHeadRecovery", "NewOperand"],
   prattHooks: {
     nud: { new: newNud },
   },
   gate: [
-    {
-      nodeKind: "NewOption",
-      production: "NewOption",
-      reason: "`new(...)` 运行期选项 deferred（当前只有 shared 的 level，随 next/02 回归）",
-      fixRecipe: "MVP 中删去选项括号",
-    },
     {
       nodeKind: "NewHead",
       matches: (n) => (n as { recovery: boolean }).recovery,
@@ -124,12 +118,16 @@ export const feature: SyntaxFeature = {
     },
     {
       nodeKind: "NewHead",
-      matches: (n) => !(n as { recovery: boolean }).recovery && (n as { ctor: string }).ctor !== "heap",
+      matches: (n) =>
+        !(n as { recovery: boolean }).recovery &&
+        (n as { ctor: string }).ctor !== "heap" &&
+        (n as { ctor: string }).ctor !== "stack",
       production: "NewHead",
-      reason: "`new` 的 gc / shared / handle / arena / stack 类型头 deferred（随对应 vNext 卷回归）",
-      fixRecipe: "MVP 替代：`new heap T { ... }` 原生独占堆",
+      reason: "`new` 的 gc / shared / handle / arena 类型头 deferred（随对应 vNext 卷回归）",
+      fixRecipe: "MVP 替代：`new heap T { ... }` 原生独占堆；帧栈动态分配写 `new stack [n]T { fill: v }`",
     },
     // S1.3：`new heap fn[...]` 放开（堆闭包装箱，own 捕获随 CaptureItem 放开）
+    // S2.1：`new stack` 与 `new(...)` 选项括注放开（next/07；未知选项归 E0308）
   ],
   corpusDir: "tests/parser/corpus",
 };

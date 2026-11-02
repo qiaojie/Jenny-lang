@@ -534,8 +534,18 @@ export function desugarExpr(e: Expr): CoreExpr {
       if (e.head.ctor === "heap" && op.kind === "ConstructExpr" && op.head.kind === "RecordHead" && op.init.kind === "FieldInits") {
         return { kind: "alloc", typeName: op.head.type.path[op.head.type.path.length - 1] ?? "", fields: fieldExprs(op.init.items), span: e.span };
       }
+      // S2.1：`new stack [n]T { fill: v }` 脱糖为帧栈分配节点（len / fill 求值次序同规范 §2.5）
+      if (e.head.ctor === "stack" && op.kind === "ConstructExpr" && op.head.kind === "ArrayHead" && op.init.kind === "FillInit") {
+        return {
+          kind: "stackalloc",
+          len: desugarExpr(op.head.len),
+          fill: desugarExpr(op.init.value),
+          elem: coreType(op.head.elem) ?? { kind: "unknown" },
+          span: e.span,
+        };
+      }
       const parts = [...e.options.map((o) => desugarExpr(o.value)), desugarExpr(op)];
-      // 非 heap 类型头（gc / shared / handle / arena / stack，deferred）不折叠单元素 seq：
+      // 非 heap/stack 类型头（gc / shared / handle / arena，deferred）不折叠单元素 seq：
       // 结果是该构造器的引用，不是操作数的值；seq 的类型为未知，按 Q4 不报。
       if (e.head.ctor !== "heap") return { kind: "seq", exprs: parts, span: e.span };
       return seq(e.span, parts);

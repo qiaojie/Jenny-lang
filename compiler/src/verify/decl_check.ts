@@ -28,7 +28,7 @@ import type {
   Pattern, ReturnSpec, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
 } from "../frontend/surface_ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
-import { baseIndex, domainBoundType, isViewType, uniqueMoveType } from "./predicates.ts";
+import { baseIndex, domainBoundType, isViewType, trivialCopyType, uniqueMoveType } from "./predicates.ts";
 import {
   canonicalTypeParts,
   containsBrand,
@@ -62,6 +62,10 @@ export const E0304 = "E0304_NESTED_REF_CTOR";
 export const E0305 = "E0305_NESTED_REF_CTOR_IN_INSTANTIATION";
 export const E0306 = "E0306_NEW_REDUNDANT_HEAP_BOX";
 export const E0307 = "E0307_NEW_NOT_CONSTRUCTIBLE";
+export const E0308 = "E0308_NEW_UNKNOWN_OPTION";
+export const E0309 = "E0309_NEW_STACK_REQUIRES_FILL_ARRAY";
+export const E0310 = "E0310_NEW_STACK_ELEMENT_NOT_PLAIN";
+export const W0303 = "W0303_NEW_STACK_CONSTANT_LENGTH";
 export const E0311 = "E0311_DECL_TYPE_NOT_VISIBLE";
 export const E0312 = "E0312_LITERAL_TYPE_UNDETERMINED";
 export const E0313 = "E0313_LITERAL_OUT_OF_RANGE";
@@ -105,6 +109,10 @@ const FIX: Record<string, string> = {
   [E0305]: "该泛型实参让被实例化类型出现引用构造器直接嵌套；换用命名字段包装类型。",
   [E0306]: "p 已是 heap T，直接写 own p 即可，不必再包 new heap。",
   [E0307]: "new 只接受可构造头；weak/borrow/raw 请从已有引用派生，不能用 new。",
+  [E0308]: "new(...) 选项按类型头白名单：当前只有 shared 头接受 level: u16（next/02 §6.4）；其他头删去选项括号。",
+  [E0309]: "new stack 的唯一合法操作数是 [n]T { fill: v }：填充值必写，逐元素列表不合法；单对象用 val / var。",
+  [E0310]: "new stack 元素须为 TrivialCopy 且不含视图（按位复制填充，帧出口零析构）：换标量 / 平凡聚合元素，或改用堆上 Vec。",
+  [W0303]: "new stack 长度是编译期常量时栈数组更省：改写 var buf = [N]T { fill: v }。",
   [E0311]: "本行写出结果类型：给绑定加类型标注，或改用名义构造（T{…} / E.V(…) / 标量构造）。",
   [E0312]: "字面量没有任何类型约束：给绑定/形参/构造头写类型标注，或让对侧操作数带类型。",
   [E0313]: "字面量超出目标类型范围或不能被目标类型精确表示：换类型或换字面量。",
@@ -2709,6 +2717,14 @@ export function checkDeclRules(
         return elemOf(bt ?? null);
       }
       case "NewExpr": {
+        // S2.1：`new stack [n]T { fill: v }` 定型为 []T 视图（next/07 §2 第 1 条）
+        if (e.head.ctor === "stack") {
+          const op = e.operand;
+          if (op.kind === "ConstructExpr" && op.head.kind === "ArrayHead") {
+            return { kind: "TypeSlice", elem: op.head.elem, span: e.span } as TypeExpr;
+          }
+          return null;
+        }
         const inner = typeOf(e.operand, env);
         return inner === null ? null : { kind: "TypeRef", ctor: "heap", params: [], brand: null, inner, span: e.span } as TypeExpr;
       }
@@ -3897,6 +3913,38 @@ export function checkDeclRules(
       case "NewExpr": {
         if (e.head.recovery || e.head.ctor === "borrow" || e.head.ctor === "raw") {
           diag(E0307, `\`new ${e.head.ctor}\` 不是可构造头`, e.head.span);
+        }
+        // S2.1：`new(...)` 选项白名单（E0308）——当前只有 shared 头接受 level: u16（next/02 §6.4）
+        for (const o of e.options) {
+          if (e.head.ctor === "shared" && o.name === "level") {
+            checkLit(o.value, { kind: "TypeName", path: ["u16"], segArgs: [[]], span: o.span } as TypeName, env);
+          } else {
+            diag(E0308, `\`new(...)\` 的选项 \`${o.name}\` 不被 \`${e.head.ctor}\` 头接受（当前只有 shared 接受 \`level\`）`, o.span);
+          }
+        }
+        // S2.1：`new stack` 契约（next/07 §2 第 5 条）：操作数形态 E0309、元素平凡性 E0310、定长警告 W0303
+        if (e.head.ctor === "stack") {
+          const op = e.operand;
+          if (op.kind !== "ConstructExpr" || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
+            diag(E0309, `\`new stack\` 的唯一合法操作数是 \`[n]T { fill: v }\``, op.span);
+          } else {
+            const elem = op.head.elem;
+            const plainIx = { ...predIx, typeParams: ctx.typeParams };
+            if (!(trivialCopyType(plainIx, elem) === "yes" && isViewType(plainIx, elem) === "no")) {
+              diag(E0310, `\`new stack\` 元素类型 \`${typeHeadName(elem)}\` 需要析构或含视图`, op.head.span);
+            }
+            const lenIsConst =
+              (op.head.len.kind === "LiteralExpr" && op.head.len.litKind === "int") ||
+              (op.head.len.kind === "TypeQueryExpr" &&
+                evalConstTypeQuery(op.head.len, idx.typeQueryContext, new Set(ctx.typeParams.keys())) !== null) ||
+              ((): boolean => {
+                const cv = evalConstVal(op.head.len, ISIZE, new Set(), ctx.constParams, false);
+                return cv !== null && cv.kind === "int";
+              })();
+            if (lenIsConst) {
+              diag(W0303, `\`new stack\` 的长度是编译期常量，改写 \`var buf = [n]T { fill: v }\``, op.head.len.span);
+            }
+          }
         }
         // S1.3：heap fn 擦除入口——借用/mut 捕获不得进入堆闭包（§4.3 heap fn 行 R）
         if (e.head.ctor === "heap" && e.operand.kind === "ClosureExpr") {

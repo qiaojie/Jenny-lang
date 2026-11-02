@@ -791,6 +791,9 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
     }
     case "alloc":
       return { kind: "star", inner: name(e.typeName) };
+    case "stackalloc":
+      // S2.1：`new stack [n]T { fill: v }` 定型为 []T 视图（next/07 §2 第 1 条）
+      return { kind: "slice", elem: e.elem };
     case "call":
       return callRet(model, e, env);
     case "pipe": {

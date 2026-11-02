@@ -188,6 +188,13 @@ class Checker {
   private curImpl: FlowImpl | null = null;
   private legalRet: ReadonlySet<string> = new Set();
   private seqCounter = 0;
+  /**
+   * S2.1 LocalFrame 作用域水位（next/07 §2 第 2 条）：`new stack` 视图的 Origin
+   * 记 `local:<stack>@<栈顶值>`。栈顶 = 最近一次进入“分配随其死亡”的作用域时的
+   * seqCounter 快照——函数帧为 0，循环迭代为其入口水位，闭包为其入口水位。
+   * 序比较（absorbDest）据此拒绝把迭代/闭包级分配赋给更长寿的外层绑定。
+   */
+  private frameScopeSeqs: number[] = [];
   private checkedMutDyn = new Set<CoreExpr>();
   /** 已分析函数的 FlowImpl（按签名表键：name / Owner.m），前向引用回退契约 */
   readonly impls = new Map<string, FlowImpl>();
@@ -430,6 +437,7 @@ class Checker {
     this.curTypeParams = new Set(fn.typeParams);
     this.curImpl = { ret: new Set(), dests: new Map() };
     this.seqCounter = fn.params.length;
+    this.frameScopeSeqs = [0];
     this.checkedMutDyn = new Set();
     for (const p of fn.params) this.checkViewContainer(p.ty, p.span);
     this.checkViewContainer(fn.ret, fn.span);
@@ -596,8 +604,15 @@ class Checker {
   }
 
   private checkLoop(e: Extract<CoreExpr, { kind: "loop" }>): void {
+    // S2.1：while 的 cond 每次迭代求值，属迭代级折叠域（next/07 §4 措辞“迭代入口”）；
+    // for 的 iter 只求值一次，留在循环外作用域。
+    const iterOnce = e.iter !== null;
+    if (!iterOnce) this.frameScopeSeqs.push(this.seqCounter);
     if (e.cond !== null) this.checkExpr(e.cond);
-    if (this.flow !== "fall") return;
+    if (this.flow !== "fall") {
+      if (!iterOnce) this.frameScopeSeqs.pop();
+      return;
+    }
     const parent = this.stack;
     const entry = this.cloneOf(parent);
     const bucket: LoopExits = { label: e.label, breaks: [], continues: [] };
@@ -605,7 +620,9 @@ class Checker {
     const saved = this.flow;
     this.stack = this.cloneOf(parent);
     this.flow = "fall";
+    if (iterOnce) this.frameScopeSeqs.push(this.seqCounter);
     this.checkStmts(e.body);
+    this.frameScopeSeqs.pop();
     const bodyFlow = this.flow;
     const bodyStack = this.stack;
     this.loops.pop();
@@ -646,8 +663,10 @@ class Checker {
   }
 
   /** 岛：mask / uncheck / 闭包。栈、控制流和 break 都不外溢。
-   *  extraBinds：闭包环境盒绑定（own / copy 捕获）压栈顶，体内解析到捕获值而非外层已移交位。 */
-  private island(body: readonly CoreStmt[], extraBinds: Binding[] = []): void {
+   *  extraBinds：闭包环境盒绑定（own / copy 捕获）压栈顶，体内解析到捕获值而非外层已移交位。
+   *  freshFrame：闭包是独立执行帧（其 new stack 分配死于闭包返回），压新的 LocalFrame 水位；
+   *  mask / uncheck 岛与宿主同帧，不压。 */
+  private island(body: readonly CoreStmt[], extraBinds: Binding[] = [], freshFrame = false): void {
     const savedStack = this.stack;
     const savedFlow = this.flow;
     const savedLoops = this.loops;
@@ -655,7 +674,9 @@ class Checker {
     if (extraBinds.length > 0) this.stack.push(extraBinds);
     this.flow = "fall";
     this.loops = [];
+    if (freshFrame) this.frameScopeSeqs.push(this.seqCounter);
     this.checkStmts(body);
+    if (freshFrame) this.frameScopeSeqs.pop();
     this.stack = savedStack;
     this.flow = savedFlow;
     this.loops = savedLoops;
@@ -1113,6 +1134,11 @@ class Checker {
         e.fields.forEach((f, i) => this.collectOriginIn(st?.fields[i]?.ty ?? null, f, out));
         return;
       }
+      case "stackalloc":
+        // S2.1：`new stack` 视图的 Origin = {LocalFrame}（next/07 §2 第 2 条）。
+        // 记法复用 local: 令牌——seq 取当前帧/迭代水位，序比较即寿命比较。
+        out.add(`local:<stack>@${this.frameScopeSeqs[this.frameScopeSeqs.length - 1] ?? 0}`);
+        return;
       case "branch":
         for (const arm of e.arms) {
           const last = arm[arm.length - 1];
@@ -2148,7 +2174,7 @@ class Checker {
             seq: 0,
           });
         }
-        this.island(e.body, capBinds);
+        this.island(e.body, capBinds, true);
         this.curFn = sFn;
         this.curImpl = sImpl;
         this.legalRet = sLegal;
@@ -2212,6 +2238,11 @@ class Checker {
         break;
       case "island":
         this.island(e.body);
+        break;
+      case "stackalloc":
+        // S2.1：len / fill 只读求值，其内部 own / 调用照常检查（§2.5 求值次序 n → v）
+        this.checkExpr(e.len);
+        this.checkExpr(e.fill);
         break;
     }
   }

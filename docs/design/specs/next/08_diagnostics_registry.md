@@ -79,9 +79,9 @@
 | `E0305` | `E0305_NESTED_REF_CTOR_IN_INSTANTIATION` | E | 现行 | next/00 §1.7.1 第 3 条 | 泛型实例化后出现引用构造器直接嵌套，报在实例化点（规范已落地，编译器待补） |
 | `E0306` | `E0306_NEW_REDUNDANT_HEAP_BOX` | E | 现行 | core/02 §2.2.1 第 4 条 | `new heap own p`，`p: heap T`（规范已落地，编译器待补） |
 | `E0307` | `E0307_NEW_NOT_CONSTRUCTIBLE` | E | 现行 | next/00 §3.3、new 提案 §2.3 | `new` 作用于弱引用 / `borrow` / `raw` 类型头（规范已落地，编译器待补） |
-| `E0308` | `E0308_NEW_UNKNOWN_OPTION` | E | vnext | next/00 §3.3、next/02 §6.4 | 未知 `new(...)` 选项或对不接受选项的类型头写选项（规范已落地，编译器待补） |
-| `E0309` | `E0309_NEW_STACK_REQUIRES_FILL_ARRAY` | E | vnext | next/07 §2 第 5 条 | `new stack` 操作数不是 `[n]T { fill: v }`（规范已落地，编译器待补） |
-| `E0310` | `E0310_NEW_STACK_ELEMENT_NOT_PLAIN` | E | vnext | next/07 §2 第 5 条 | `new stack` 元素需要析构或含视图（规范已落地，编译器待补） |
+| `E0308` | `E0308_NEW_UNKNOWN_OPTION` | E | 现行 | next/00 §3.3、next/02 §6.4 | 未知 `new(...)` 选项或对不接受选项的类型头写选项（S2.1 落地：当前只有 shared 头接受 `level`） |
+| `E0309` | `E0309_NEW_STACK_REQUIRES_FILL_ARRAY` | E | 现行 | next/07 §2 第 5 条 | `new stack` 操作数不是 `[n]T { fill: v }`（S2.1 落地） |
+| `E0310` | `E0310_NEW_STACK_ELEMENT_NOT_PLAIN` | E | 现行 | next/07 §2 第 5 条 | `new stack` 元素需要析构或含视图（S2.1 落地） |
 | `E0311` | `E0311_DECL_TYPE_NOT_VISIBLE` | E | 现行 | next/00 §2.1 | 声明的结果类型不在本行可见（规范已落地，编译器待补） |
 | `E0312` | `E0312_LITERAL_TYPE_UNDETERMINED` | E | 现行 | core/01 §1.1 | 字面量无任何类型约束（规范已落地，编译器待补） |
 | `E0313` | `E0313_LITERAL_OUT_OF_RANGE` | E | 现行 | core/01 §1.1 第 3–4 条 | 字面量超出目标类型范围或不能精确表示（规范已落地，编译器待补） |
@@ -146,7 +146,7 @@
 | `W0202` | `W0202_FLOW_IMPL_WIDENED` | W | 现行 | core/04 §5.1；core/03 §3.6 | 上游 `FlowImpl` 的边集相对上次构建扩大，提示可能影响下游；只是提示，失效由缓存依赖键保证（M-K1-06；2026-10-28 B3 落地，规范已落地，编译器待补） |
 | `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现）；vNext 形态 `gc(weak) T?` / `arena T?` / `borrow T?` 同码（2026-10-26 全量推演 C-52，编译器待补） |
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |
-| `W0303` | `W0303_NEW_STACK_CONSTANT_LENGTH` | W | vnext | next/07 §2 第 5 条 | `new stack` 长度为编译期常量（规范已落地，编译器待补） |
+| `W0303` | `W0303_NEW_STACK_CONSTANT_LENGTH` | W | 现行 | next/07 §2 第 5 条 | `new stack` 长度为编译期常量（S2.1 落地） |
 | `W0708` | `W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER` | W | vnext | next/02 §8.1、§9 | 嵌套加锁未走全序获取且未声明层级 |
 | `W0710` | `W0710_EXTERNAL_CALL_UNDER_MASKED_LOCK` | W | vnext | next/02 §8.2 | `mask [Lock]` 下的外部调用 |
 | `E0209` | — | E | 退役 | next/04 §0（第五轮） | 原 `ARENA_PTR_ESCAPE` / `LOCAL_ARENA_ESCAPE` 静态禁令已废止，码号不复用 |
@@ -206,7 +206,7 @@
 | `STACK_OVERFLOW` | 致命 | 现行 | core/04 §7.5 | 调用栈溢出（2026-10-26；致命为暂定） |
 | `REFCOUNT_SATURATED` | — | 退役 | — | 2026-10-28 由 `REFCOUNT_OVERFLOW` 取代（M-V4-01）：计数溢出撤回递增并报可恢复级故障，不再有饱和状态；core/01、core/04、next/02、next/03 已全部改写（落地批次 B3、B5、B6a） |
 | `REFCOUNT_OVERFLOW` | 可恢复 | 现行 | core/01 §3.2、core/04 §7.5；core/00 A16 | 强持有位置的计数递增将越过上限：撤回本次递增并报故障，新持有位置不产生，计数不回绕；`upgrade()` 溢出同样报本故障（M-V4-01；2026-10-28 B3 落地；`shared` 与 `gc` 的计数随 next/02、next/03 落地） |
-| `STACK_ALLOC_BAD_LENGTH` | 可恢复 | vnext | next/07 §2 第 4 条 | `new stack` 的 `n < 0` 或超过单次分配上限（2026-10-26） |
+| `STACK_ALLOC_BAD_LENGTH` | 可恢复 | 现行 | next/07 §2 第 4 条 | `new stack` 的 `n < 0` 或超过单次分配上限（2026-10-26；S2.1 落地） |
 | `FAULT_DURING_TEARDOWN` | 致命 | vnext | core/04 §7.6、next/02 §11.3 | 拆除过程中发生原本属于可恢复级的故障（如析构中整数溢出），诊断记录原故障名；自身为致命级的故障照报原名，轻微级仍只记录（2026-10-26；全量推演 C-45） |
 | `DOMAIN_SEALED_ACCESS` | 致命 | vnext | next/03 §12 | 域结束中访问已析构（逐项封闭）或封闭入口后的 `@tls static` / `FiberLocal`，或域结束第 2 步开始后首次懒初始化 `@tls static`（2026-10-26 GC-20；同日全量推演 C-14 / C-25 扩到逐项封闭） |
 | `MATCH_NO_ARM_HIT` | — | 退役 | — | 未经裁定登记，2026-10-30 补充裁定第 3 条撤出：`match` 无臂命中属检查器放行后的 ill-typed（`TypeConfusion`）路径，不设独立运行期故障名 |

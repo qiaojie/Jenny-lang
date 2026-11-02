@@ -229,7 +229,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 - 标量字面量：整数（含 `0x`/`0b`/`0o` 前缀与 `_` 分隔）、浮点、字符、字符串、`true` / `false` / `null`；
 - 数组字面量 `[e1, e2, ...]`、元组 `(e1, e2, ...)`；
 - **构造表达式** `ConstructExpr`：struct / 变体记录字面量 `TypePath { field: expr, ... }`（支持字段名简写 `{ field }`）、类型构造 `i64 { 42 }`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`；初始化项按构造头种类解释，规则见[声明处类型可见提案](../../../plan/archive/declared_type_visibility_proposal.md) §3。数组构造头与数组字面量撞形时试探解析 `"[" Expr "]" TypeExpr "{"`，完整匹配才是数组构造；
-- **对象创建** `new <类型头> <值>`：`new heap Packet { … }`（MVP）；`new gc` / `new shared[(mode)]` / `new handle` / `new arena(a)` / `new stack [n]T { fill: v }` 与 `new(level: n)` 选项为 deferred；结果类型与操作数规则见 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §2。堆闭包写 `new heap fn[...]`。
+- **对象创建** `new <类型头> <值>`：`new heap Packet { … }`（MVP）；`new stack [n]T { fill: v }` 与 `new(...)` 选项括注已实现（S2.1，`next/07`；选项白名单按类型头校验，未知选项报 `E0308`）；`new gc` / `new shared[(mode)]` / `new handle` / `new arena(a)` 为 deferred；结果类型与操作数规则见 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §2。堆闭包写 `new heap fn[...]`。
 
 ### 3.4 错误与可空操作符：`?` / `??` / `catch`
 
@@ -492,7 +492,7 @@ val report = raw_text
 
 ## 附录 A：完整 ISO EBNF（S1-PATCH-14 + S2-PATCH-7 完整版落地）
 
-> 相对旧形式化 §2 的补全：表达式层级全链（`BitAnd`/`BitOr`/`Shift`/`Add`/`Mul`/`Unary`/`Postfix`/`Call`）、`CatchExpr`、`MaskStmt`、`UncheckStmt`、`??` 提前中断右操作数、`AwaitOp`、`ConstructExpr`/`NewExpr`/`SpinExpr` 产生式、`PatternList`/`FieldPatternList`、字面量展开、`Label`、`TypeArgs`。删除项：`EffectClause`（推导制裁定）、接收者存储前缀（core/02 §2.5 裁定）。`iter`/`.await`/`dyn` 以及 `heap` 以外的存储/引用构造器（`gc`/`raw`/`arena`/`handle`/`borrow`/`shared`）、`heap dyn`/`heap fn` 相关产生式与 `new` 的非 `heap` 类型头、`new(...)` 选项为 **deferred 特性**的文法预留，实现以对应 vNext 卷推演通过为准。
+> 相对旧形式化 §2 的补全：表达式层级全链（`BitAnd`/`BitOr`/`Shift`/`Add`/`Mul`/`Unary`/`Postfix`/`Call`）、`CatchExpr`、`MaskStmt`、`UncheckStmt`、`??` 提前中断右操作数、`AwaitOp`、`ConstructExpr`/`NewExpr`/`SpinExpr` 产生式、`PatternList`/`FieldPatternList`、字面量展开、`Label`、`TypeArgs`。删除项：`EffectClause`（推导制裁定）、接收者存储前缀（core/02 §2.5 裁定）。`iter`/`.await`/`dyn` 以及 `heap` 以外的存储/引用构造器（`gc`/`raw`/`arena`/`handle`/`borrow`/`shared`）、`heap dyn`/`heap fn` 相关产生式与 `new` 的 `gc`/`shared`/`handle`/`arena` 类型头为 **deferred 特性**的文法预留，实现以对应 vNext 卷推演通过为准。`new stack` 类型头与 `new(...)` 选项括注已随 S2.1 落地（`next/07`）。
 
 ```ebnf
 (* ==================== A.1 模块与导入 ==================== *)
@@ -640,8 +640,8 @@ UnaryExpr       = ( "!" | "-" | "~" | "own" ) , UnaryExpr (* own expr：core/02 
                 | NewExpr
                 | PostfixExpr ;
 NewExpr         = "new" , [ "(" , NewOption , { "," , NewOption } , ")" ] , NewHead , NewOperand ;
-NewOption       = Ident , ":" , Expr ;                   (* 具名运行期选项（当前只有 level），deferred *)
-NewHead         = "heap"                                 (* heap 为 MVP；gc / shared / handle / arena / stack deferred *)
+NewOption       = Ident , ":" , Expr ;                   (* 具名运行期选项（当前只有 shared 的 level）；S2.1 放开，白名单与取值检查归 E0308 *)
+NewHead         = "heap"                                 (* heap / stack 已实现；gc / shared / handle / arena deferred *)
                 | "gc"
                 | "shared" , [ "(" , SharedMode , ")" ]
                 | "handle"

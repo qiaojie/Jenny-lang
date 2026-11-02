@@ -84,12 +84,16 @@ interface LoopCtx {
   readonly outer: string;
   /** 循环体作用域外的深度（continue 退到这里） */
   readonly inner: string;
+  /** 循环入口的帧栈分配水位（S2.1：迭代回边与 break 恢复到这里，next/07 §4） */
+  readonly smark: string;
 }
 
 interface FnCtx {
   readonly fallible: boolean;
   readonly ret: ReturnSpec | null;
   readonly d0: string;
+  /** 帧入口的帧栈分配水位（S2.1：return / raise / ? 出口恢复，next/07 §3.1） */
+  readonly smark: string;
   readonly ensures: readonly Expr[];
   readonly olds: Map<Expr, string>;
   readonly typeParams: readonly string[];
@@ -831,13 +835,16 @@ export class JsGen {
       this.open(`function ${info.js}(${[...dicts, ...tsParams, ...args].join(", ")})`);
       this.emit(`rt.checkArity(arguments.length, ${dicts.length + tsParams.length + args.length}, ${this.site(d.span)});`);
       const d0 = `$d${this.tmpN++}`;
+      const smark = `$sm${this.tmpN++}`;
       this.emit(`const ${d0} = rt.depth;`);
+      this.emit(`const ${smark} = rt.stackMark();`);
       this.emit(`rt.enter();`);
       this.pushScope();
       this.fn = {
         fallible: ret?.error != null,
         ret,
         d0,
+        smark,
         ensures: contracts.filter((c) => c.kind === "EnsuresClause").map((c) => c.expr),
         olds: new Map(),
         typeParams: tps.map((tp) => tp.name),
@@ -862,6 +869,7 @@ export class JsGen {
         this.open(`if (!rt.truth(${t}, ${this.site(c.span)}))`);
         if (c.elseExpr !== null) {
           const e = this.gv(c.elseExpr);
+          this.emit(`rt.stackRestore(${smark}, ${this.site(c.span)});`);
           this.emit(`rt.unwindTo(${d0}, ${this.site(c.span)});`);
           this.emit(`return rt.err(${e});`);
         } else {
@@ -1106,13 +1114,16 @@ export class JsGen {
     const args = e.params.map((_, i) => `a${i}`);
     this.open(`const ${fjs} = (${args.join(", ")}) =>`);
     const d0 = `$d${this.tmpN++}`;
+    const smark = `$sm${this.tmpN++}`;
     this.emit(`const ${d0} = rt.depth;`);
+    this.emit(`const ${smark} = rt.stackMark();`);
     this.emit(`rt.enter();`);
     this.pushScope();
     this.fn = {
       fallible: e.ret?.error != null,
       ret: e.ret,
       d0,
+      smark,
       ensures: [],
       olds: new Map(),
       typeParams: [],
@@ -1192,6 +1203,7 @@ export class JsGen {
       this.popScope();
       this.emit(`rt.exit(${st});`);
     }
+    this.emit(`rt.stackRestore(${f.smark}, ${st});`);
     this.emit(`rt.unwindTo(${f.d0}, ${st});`);
     this.emit(`return ${f.fallible ? `rt.ok(${v})` : v};`);
   }
@@ -1227,13 +1239,16 @@ export class JsGen {
     const fake = `F_${js}`;
     this.open(`function ${fake}()`);
     const d0 = `$d${this.tmpN++}`;
+    const smark = `$sm${this.tmpN++}`;
     this.emit(`const ${d0} = rt.depth;`);
+    this.emit(`const ${smark} = rt.stackMark();`);
     this.emit(`rt.enter();`);
     this.pushScope();
     this.fn = {
       fallible: true,
       ret: null,
       d0,
+      smark,
       ensures: [],
       olds: new Map(),
       typeParams: [],
@@ -1258,6 +1273,7 @@ export class JsGen {
     }
     void body;
     this.popScope();
+    this.emit(`rt.stackRestore(${smark}, ${this.site(span)});`);
     this.emit(`rt.unwindTo(${d0}, ${this.site(span)});`);
     this.emit(`return rt.ok(undefined);`);
     this.close();
@@ -1370,6 +1386,7 @@ export class JsGen {
         break;
       case "RaiseStmt": {
         const v = this.gv(s.value);
+        this.emit(`rt.stackRestore(${this.fn?.smark ?? "0"}, ${st});`);
         this.emit(`rt.unwindTo(${this.fn?.d0 ?? "0"}, ${st});`);
         this.emit(`return rt.err(${v});`);
         break;
@@ -1388,9 +1405,11 @@ export class JsGen {
         const lp = s.label === null ? this.loops[this.loops.length - 1] : this.loops.find((l) => l.label === s.label);
         if (lp === undefined) throw new Unsupported("循环外的 break / continue", s.span);
         if (s.kind === "BreakStmt") {
+          this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
           this.emit(`rt.unwindTo(${lp.outer}, ${st});`);
           this.emit(`break ${lp.js};`);
         } else {
+          this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
           this.emit(`rt.unwindTo(${lp.inner}, ${st});`);
           this.emit(`continue ${lp.js};`);
         }
@@ -1501,18 +1520,23 @@ export class JsGen {
     const c = this.gp(s.cond).code;
     this.emit(`const $c${this.tmpN} = rt.truth(${c}, ${st});`);
     this.emit(`rt.tend(${m}, ${st});`);
-    this.emit(`if (!$c${this.tmpN++}) break;`);
+    // S2.1：cond 也属迭代级折叠域（next/07 §4）——退出循环前恢复迭代水位
+    this.emit(`if (!$c${this.tmpN++}) { rt.stackRestore(${lp.smark}, ${st}); break; }`);
     this.loops.push(lp);
     this.block(s.body, null);
     this.loops.pop();
+    // 迭代回边：本次迭代的 new stack 分配至此失效
+    this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
     this.close();
   }
 
   private loopCtx(label: string | null): LoopCtx {
     const n = this.tmpN++;
     const outer = `$lo${n}`;
+    const smark = `$sl${n}`;
     this.emit(`const ${outer} = rt.depth;`);
-    return { label, js: `L${n}`, outer, inner: outer };
+    this.emit(`const ${smark} = rt.stackMark();`);
+    return { label, js: `L${n}`, outer, inner: outer, smark };
   }
 
   private forStmt(s: Extract<Stmt, { kind: "ForStmt" }>): void {
@@ -1540,6 +1564,8 @@ export class JsGen {
       this.loops.pop();
       this.popScope();
       this.emit(`rt.exit(${st});`);
+      // S2.1：迭代回边恢复帧栈水位（next/07 §4）
+      this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
       this.close();
       return;
     }
@@ -1578,6 +1604,8 @@ export class JsGen {
     this.loops.pop();
     this.popScope();
     this.emit(`rt.exit(${st});`);
+    // S2.1：迭代回边恢复帧栈水位（next/07 §4）
+    this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
     this.close();
   }
 
@@ -1607,6 +1635,8 @@ export class JsGen {
     this.loops.pop();
     this.popScope();
     this.emit(`rt.exit(${st});`);
+    // S2.1：迭代回边恢复帧栈水位（next/07 §4）
+    this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
     this.close();
     // 容器残骸（含提前退出时未移出的元素）随这一层作用域析构
     this.emit(`rt.exit(${st});`);
@@ -1871,6 +1901,7 @@ export class JsGen {
         const v = this.gv(e.inner);
         this.open(`if (rt.isFail(${v}, ${st}))`);
         this.emit(`const $pv = rt.propagate(${v}, ${this.fn?.fallible ?? false}, ${st});`);
+        this.emit(`rt.stackRestore(${this.fn?.smark ?? "0"}, ${st});`);
         this.emit(`rt.unwindTo(${this.fn?.d0 ?? "0"}, ${st});`);
         this.emit(`return $pv;`);
         this.close();
@@ -2002,6 +2033,16 @@ export class JsGen {
         return { code: this.tmp(`rt.arr([${items.join(", ")}])`), isPlace: false };
       }
       case "NewExpr": {
+        // S2.1：`new stack [n]T { fill: v }` 帧栈分配（next/07 §2；求值次序 n → v）
+        if (e.head.ctor === "stack") {
+          const op = e.operand;
+          if (op.kind !== "ConstructExpr" || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
+            throw new Unsupported(`new stack 的非 \`[n]T { fill: v }\` 操作数（应已被 E0309 拦截）`, e.span);
+          }
+          const n = this.gv(op.head.len);
+          const v = this.gv(op.init.value);
+          return { code: this.tmp(`rt.allocStack(${n}, ${v}, ${st})`), isPlace: false };
+        }
         if (e.head.ctor !== "heap") throw new Unsupported(`new ${e.head.ctor}（vnext）`, e.span);
         // `new heap fn[…]`：闭包 + 环境盒装箱（next/01 §2.2）
         if (e.operand.kind === "ClosureExpr") {

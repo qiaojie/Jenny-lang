@@ -1,9 +1,8 @@
 // case: E0309-N1
 // spec: next/07 §2 第 5 条
 // expect: E0309
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
 
 fn bad(n: i64) {
   val s: []u8 = new stack [n]u8 { 1, 2 }

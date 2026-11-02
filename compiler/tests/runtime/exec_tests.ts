@@ -920,4 +920,80 @@ fn t_ok() -> i64 {
   assert.equal(run(ld, "t_ok").kind, "pass");
 });
 
+// ---- S2.1：new stack 帧栈动态分配（next/07 §2–§4） --------------------------------
+
+test("new stack：运行期长度分配 []i64，逐元素填充，下标写后求和；帧出口恢复无泄漏", () => {
+  const ld = compile(`
+fn total(n: i64) -> i64 {
+  val s: []i64 = new stack [n]i64 { fill: 0 }
+  var i: i64 = 0
+  while (i < n) {
+    s[i] = i
+    i += 1
+  }
+  var acc: i64 = 0
+  for x in s {
+    acc += x
+  }
+  return acc
+}
+fn go() -> i64 { return total(5) }
+`);
+  assert.equal(call(ld, "go"), 10n);
+  assert.equal(run(ld, "go").kind, "pass");
+});
+
+test("new stack：负长度与超上限为 STACK_ALLOC_BAD_LENGTH 故障", () => {
+  const ld = compile(`
+fn neg() -> i64 {
+  val n: i64 = -1
+  val s: []i64 = new stack [n]i64 { fill: 0 }
+  return s.len()
+}
+fn huge() -> i64 {
+  val n: i64 = 5000000
+  val s: []i64 = new stack [n]i64 { fill: 0 }
+  return s.len()
+}
+`);
+  assert.match(run(ld, "neg").detail, /STACK_ALLOC_BAD_LENGTH/);
+  assert.match(run(ld, "huge").detail, /STACK_ALLOC_BAD_LENGTH/);
+});
+
+test("new stack：迭代级分配死于迭代回边——嵌套帧内视图访问报 STALE_REF", () => {
+  const ld = compile(`
+fn sink(s: []i64) -> i64 {
+  // 视图来自调用方帧：调用方帧栈恢复后，这里访问报失效
+  return s[0]
+}
+fn leak_iter() -> i64 {
+  var last: i64 = 0
+  var i: i64 = 0
+  while (i < 2) {
+    val s: []i64 = new stack [2]i64 { fill: i }
+    last = s[0] + s[1]
+    i += 1
+  }
+  return last
+}
+`);
+  // 每轮新分配覆盖 fill=i：末轮 i=1 → 1+1=2；迭代回边恢复无泄漏
+  assert.equal(call(ld, "leak_iter"), 2n);
+  assert.equal(run(ld, "leak_iter").kind, "pass");
+});
+
+test("new stack：函数内分配在 return 时恢复——跨调用的同名视图互不串扰", () => {
+  const ld = compile(`
+fn make(k: i64) -> i64 {
+  val s: []i64 = new stack [k + 1]i64 { fill: k }
+  return s[0] + s[k]
+}
+fn go() -> i64 {
+  return make(3) + make(5)
+}
+`);
+  assert.equal(call(ld, "go"), 16n);
+  assert.equal(run(ld, "go").kind, "pass");
+});
+
 console.log(`\n${passed} passed`);

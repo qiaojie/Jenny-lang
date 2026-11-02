@@ -54,6 +54,14 @@ export type CoreExpr =
   | { readonly kind: "seq"; readonly exprs: readonly CoreExpr[]; readonly op?: string; readonly span: SourceSpan }
   | { readonly kind: "struct"; readonly typeName: string; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
   | { readonly kind: "alloc"; readonly typeName: string; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
+  /** `new stack [n]T { fill: v }`（S2.1，next/07）：帧栈动态分配，类型为 []T 视图，Origin = {LocalFrame} */
+  | {
+      readonly kind: "stackalloc";
+      readonly len: CoreExpr;
+      readonly fill: CoreExpr;
+      readonly elem: CoreType;
+      readonly span: SourceSpan;
+    }
   | {
       readonly kind: "branch";
       readonly cond: CoreExpr;
