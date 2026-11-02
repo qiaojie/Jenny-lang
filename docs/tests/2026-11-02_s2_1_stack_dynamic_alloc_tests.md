@@ -2,7 +2,7 @@
 
 > **切片**：`new stack [n]T { fill: v }` + `new(...)` 选项（next/07 §2、§3.1 同步部分、§4、§5 静态规则）
 > **计划 / 日志**：[`../plan/s2_1_stack_dynamic_alloc_plan.md`](../plan/s2_1_stack_dynamic_alloc_plan.md) / [`../log/2026-11-02_s2_1_stack_dynamic_alloc.md`](../log/2026-11-02_s2_1_stack_dynamic_alloc.md)
-> **结论**：实现者侧验证全绿（regress 26/26）；**尚待独立验收**（按纪律，准出以主线复验为准）
+> **结论**：**通过（PASS）**——实现者侧验证全绿（regress 26/26），2026-11-02 独立验收通过
 
 ## 1. 用例矩阵
 

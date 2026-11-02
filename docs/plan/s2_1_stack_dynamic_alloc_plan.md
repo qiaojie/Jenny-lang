@@ -1,6 +1,6 @@
 # S2.1 实施计划：栈动态分配与 `new` 选项（`next/07` §2、§3.1 同步部分、§4、§5）
 
-> 状态：进行中（2026-11-02 开工，分支 `S2.1`，基线 `S2.0` @a678710）
+> 状态：✅ 已验收（2026-11-02 开工，分支 `S2.1`，基线 `S2.0` @a678710；2026-11-02 独立验收通过）
 > 总计划条目：[`./next_full_implementation_plan.md`](./next_full_implementation_plan.md) S2.1 行
 > 规范依据：[`../design/specs/next/07_stack_dynamic_alloc.md`](../design/specs/next/07_stack_dynamic_alloc.md)、[`../design/specs/next/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md) §3.3 / 附录 A、[`../design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)、`next/02` §6.4
 
