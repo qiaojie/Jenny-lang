@@ -1,7 +1,9 @@
 # Jenny 语言 `handle(own) T` 唯一所有权主柄与 `handle T` 默认弱柄分离提案（P-20）
 
 > **提案编号**：P-20
-> **状态**：待评审（`v1`，2026-11-02 起草）
+> **状态**：待复审（`v2`，2026-11-02 按[阶段 2 提案统一评审](../../../tests/2026-11-02_stage2_proposals_review.md) §3.1 与用户裁定修订；v1 同日起草）
+> **v2 用户裁定（2026-11-02）**：① 取消 `handle(own) T` 到 `handle T` 的隐式退化，一律写 `.weak()`；② 主柄析构时遇存活 guard 记**轻微级**诊断事件，对象析构延迟到 guard 全部归还，不打断程序逻辑
+> **合入前置**：L0 纸面推演（§8）与独立复审尚未完成
 > **作者**：Jenny 语言联合设计组
 > **关联规范卷**：
 > - [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md)（Handle 与运行期借用主卷）
@@ -11,6 +13,9 @@
 > - [`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md)（第四单一真值源：`handle(own) T`、`handle T` 与内建方法登记）
 > - [`docs/design/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（§2.2 唯一移动语义与 §3.4 `drop` 规则）
 > - [`docs/design/specs/core/05_storage_classes.md`](../core/05_storage_classes.md)（§8 存储类别 7：句柄卡片）
+> - [`docs/design/specs/core/00_memory_model.md`](../core/00_memory_model.md)（A9、A10、A11、A15）
+> - [`docs/design/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（§7 轻微级定义）
+> - [`docs/design/specs/next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)（§3.2 复合根、§12 域结束）
 > **建议合入阶段**：**阶段 2 切片 `S2.2`（Handle 统一句柄表与 `borrow` / `rcheck`）开工前**（详见 §7 阶段评估与落地路线）
 
 ---
@@ -30,8 +35,8 @@
 3. **与语言级 `drop` 机制割裂**：
    - 现行 `next/05 §2.2.1` 规定对 `handle T` 写 `drop h` 报 `E0221`，强制用户改写 `h.invalidate()`；当 `handle T` 存放在 `Vec<handle T>` 或 `HashMap<K, handle T>` 中时，`Vec.clear()` 或 `HashMap.remove()` 只能丢弃 `8B` 索引而**不会自动回收句柄表中的对象**，用户必须手写循环逐个 `invalidate()`。
 4. **为什么让 `handle T` 默认代表弱语义、用 `handle(own) T` 表达唯一主柄最优？**
-   - 在使用句柄的代码中，**约 10% 的位置是生命周期所有者**（`new handle` 创建点、主实体表 `Vec<handle(own) Entity>`），**约 90% 的位置是跨组件传递、副索引、图回边与回调持有的弱引用**；
-   - 让日常高频书写的 **`handle T` 默认就是可拷贝的弱引用（`TrivialCopy`）**，而将唯一所有权主柄显式写为 **`handle(own) T`（`UniqueMove ∧ NeedsDrop`）**，既保证了 Token 经济性（90% 引用点零额外修饰），又与 `borrow(mut) T`、`gc(weak) T`、`arena(mut) T` 的 `关键字(修饰词) T` 语法家族 100% 同构，且不引入任何新保留字（`own` 已是现有关键字）。
+   - 使用句柄的代码里，生命周期所有者集中在少数位置（`new handle` 创建点、主实体表 `Vec<handle(own) Entity>`），多数位置是跨组件传递、副索引、图回边与回调持有的弱引用（比例待实测）；
+   - 让高频书写的 **`handle T` 默认就是可拷贝的弱引用（`TrivialCopy`）**，唯一所有权主柄显式写为 **`handle(own) T`（`UniqueMove ∧ NeedsDrop`）**，与 `borrow(mut) T`、`gc(weak) T`、`arena(mut) T` 的 `关键字(修饰词) T` 语法家族同构，且不引入新保留字（`own` 已是现有关键字）。
 
 ---
 
@@ -44,9 +49,9 @@
 | **角色定位** | 句柄表项与目标对象 `T` 的**唯一生命周期所有者** | 指向句柄表项的**可拷贝世代弱引用（观察者）** |
 | **物理表示** | `8B { idx: u32, gen: u32 }`（32/64 位同布局） | `8B { idx: u32, gen: u32 }`（32/64 位同布局） |
 | **所有权与移动谓词** | **`UniqueMove ∧ NeedsDrop`**（`¬TrivialCopy`，不可隐式复制，转移须写 `own`） | **`TrivialCopy ∧ ¬NeedsDrop`**（按位自由复制，无析构动作） |
-| **产生方式** | 由 **`new handle T { ... }`**（或 `new handle own v`）直接返回 `handle(own) T` | 由主柄调用 **`owner.weak() -> handle T`** 派生（或只读传参退化，见 §2.3） |
+| **产生方式** | 由 **`new handle T { ... }`**（或 `new handle own v`）直接返回 `handle(own) T` | 由主柄调用 **`owner.weak() -> handle T`** 显式派生（无隐式退化，见 §2.3） |
 | **可空性与空位优化** | 主柄本身**非空**（与 `heap T` / `gc T` 一致）；可空形式写 **`handle(own)? T`**，复用 `idx = u32::MAX` 空位优化（`8B` 零膨胀），支持 `.take()` | **内建空值 `null`**（`idx = u32::MAX`，沿用 C15）；禁止冗余写 `handle? T`（报 `E0301`） |
-| **生命周期与自动清理** | **离开作用域、被覆写、从容器移除或执行 `drop h` 时，自动执行槽位失效（`gen++`）、完整析构 `T` 并释放对象内存** | 离开作用域无动作；当所属主柄 `handle(own) T` 析构后，所有存量 `handle T` 副本在下次 `.get()` / `.get_mut()` 时自动检出 `gen` 失配，规范化为 `null` 并返回 `HandleError.Invalid`（C15） |
+| **生命周期与自动清理** | **离开作用域、被覆写、从容器移除或执行 `drop h` 时，自动执行槽位失效（`gen++`）；无存活 guard 时立即完整析构 `T` 并释放，否则延迟到 guard 全部归还（§3.2）** | 离开作用域无动作；当所属主柄 `handle(own) T` 析构后，所有存量 `handle T` 副本在下次 `.get()` / `.get_mut()` 时自动检出 `gen` 失配，规范化为 `null` 并返回 `HandleError.Invalid`（C15） |
 | **读写借用 API** | `h.get() -> borrow T ! HandleError`<br>`h.get_mut() -> borrow(mut) T ! HandleError` | `w.get() -> borrow T ! HandleError`<br>`w.get_mut() -> borrow(mut) T ! HandleError` |
 | **销毁权限** | 拥有销毁权（自动 RAII 析构或显式 `drop h`） | **无销毁权**（无 `invalidate()` 方法；对 `w: handle T` 写 `drop w` 报 `E0221`） |
 
@@ -55,21 +60,23 @@
 在 [`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.7 与附录 A 中，将 `HandleType` 扩展为与 `GcType`、`BorrowType` 同构的可选括号修饰形态：
 
 ```ebnf
-HandleType     ::= "handle" [ "(" "own" ")" ] Type ;
+RefCtor         = ... | "handle" , [ "(" , "own" , ")" ] | ... ;   (* 既有 RefCtor 产生式；可空形式走 RefCtor , [ "?" ] , TypeExpr *)
 ```
 
-- **零新保留字**：`handle` 与 `own` 均为现行 49 个全局保留字中的既有成员；
+- **零新保留字**：`handle` 与 `own` 均为现行全局保留字（next/00 §1.2）；
 - **构造表达式语法不变**：创建表达式仍写为 `new handle T { ... }` 或 `new handle own expr`，其静态返回类型由 `handle T` 更新为 **`handle(own) T`**；
-- **禁止 `new handle(own) T` 冗余写法**：`new` 构造头统一写存储类名 `new handle`（如同 `new gc`、`new arena(a)`），写 `new handle(own)` 在语法或语义层报 `E0308_NEW_UNKNOWN_OPTION`（提示直接写 `new handle`）。
+- **禁止 `new handle(own) T` 冗余写法**：`new` 构造头统一写存储类名 `new handle`（如同 `new gc`、`new arena(a)`），写 `new handle(own)` 在语法或语义层报 `E0308_NEW_UNKNOWN_OPTION`（提示直接写 `new handle`）；
+- **组合矩阵**：next/00 §1.7.1 须增补 `handle(own)` 行（如 `heap handle(own) T` 的 `E0304`）。
 
-### 2.3 主柄派生弱柄与只读传参退化（Ergonomics）
+### 2.3 主柄派生弱柄：只有显式 `.weak()`
 
 1. **显式派生 `.weak()`**：
-   - `handle(own) T` 提供内建实例方法 `h.weak(self) -> handle T`（与 `gc T` 的 `g.weak(self) -> gc(weak) T` 完全对称）；
-   - 该操作仅复制 `8B { idx, gen }` 寄存器值，不访问句柄表、无运行期失败分支、开销为 $O(1)$。
-2. **只读位置隐式退化（`handle(own) T <: handle T`）**：
-   - 当函数形参、变量初始化或容器元素期望弱柄类型 `handle T`，而实参为只读借入的主柄 `owner: handle(own) T` 时，允许 `handle(own) T` 直接退化为 `handle T`（等价于隐式调用 `owner.weak()`，按位拷贝 `8B { idx, gen }`，不移动 `owner` 的所有权！）；
-   - **安全性证明**：退化仅拷贝观察索引 `{ idx, gen }`，原主柄 `owner: handle(own) T` 的所有权状态 `σ(owner)` 保持 `Alive`（若在函数实参位置则仅在调用期内只读借入），不会发生所有权双份拷贝或漏析构。
+   - `handle(own) T` 提供内建实例方法 `h.weak(self) -> handle T`（与 `gc T` 的 `g.weak(self) -> gc(weak) T` 对称）；
+   - 该操作仅复制 `8B { idx, gen }`，不访问句柄表，没有运行期失败分支，也不移动 `h` 的所有权。
+2. **没有隐式退化**（2026-11-02 用户裁定）：
+   - `handle(own) T` 与 `handle T` 是两个类型，主柄值进入弱柄位置报 `E0345_TYPE_MISMATCH`（core/01 §1.4），修复建议提示写 `.weak()`；
+   - 理由：v1 的隐式退化会让 `val h: handle S = new handle S { ... }`（临时主柄立即析构）、`return o`（局部主柄退出即析构）、`g(mut owner)`（经弱柄改写主柄）全部静默通过；也与 `heap T` 不隐式转 `T`（`E0216`）的立场一致；
+   - 反向同样不成立：`handle T` 不能进入 `handle(own) T` 位置。
 
 ```jenny
 struct Node {
@@ -91,8 +98,8 @@ fn example() -> void ! HandleError {
     }
     val w: handle Node = root.weak() // 显式派生 8B 弱句柄
     val id1: i64 = inspect_node(w)?
-    val id2: i64 = inspect_node(root)? // 只读传参直接退化为 handle Node，无需手写 .weak()
-} // <- root 出作用域：自动触发析构，槽位 gen++，释放 Node 及 children！
+    val id2: i64 = inspect_node(root.weak())? // 没有隐式退化，主柄传给弱柄形参必须写 .weak()
+} // <- root 出作用域：自动触发析构，槽位 gen++，释放 Node 及 children
 ```
 
 ---
@@ -101,51 +108,53 @@ fn example() -> void ! HandleError {
 
 将对象销毁从“显式返回 `HandleError` 的 `h.invalidate()`”改为“主柄 `handle(own) T` 的确定性析构（RAII / `drop`）”后，必须严格推演**主柄访问、弱柄访问与存活 `borrow` Guard 之间的交互不变式**。
 
-### 3.1 主柄 `handle(own) T` 的借用溯源与同作用域静态防冲突（A15 层间相干性）
+### 3.1 词法可判的冲突：编译错误（A15 层间相干性）
 
-在旧方案中，`handle T` 是无主的 `TrivialCopy`，因此 `next/05 §6` 认为“Handle 通道的对象无词法根，条件 5（静态知识存在处不许 fallback）永不触发”。
+旧方案中 `handle T` 无词法根，`next/05 §6` 认为“Handle 通道的对象无词法根，条件 5（静态知识存在处不许 fallback）永不触发”。引入主柄后，主柄本身是词法可追踪的绑定，条件 5 对它生效：
 
-引入唯一主柄 `handle(own) T` 后，**主柄本身就是词法可追踪的唯一所有权绑定**：
+1. **经主柄取 guard 并绑定时，绑定持有主柄位置的锁**：`val g: borrow T = owner.get()?` 的 `g` 按 core/02 §4.3 窄化锁同一机制（宿主锁令牌，与视图 `Origin` 分离）锁住 `owner`。`borrow T` 不是视图，不走 `Origin` 追踪，这里是新增规则，不是 `retView` 的推论；
+2. **静态拦截**：`g` 存活的词法范围内对 `owner` 执行 `drop`、`own` 移交或覆写，报 **`E0202_VIEW_INVALIDATION`**；
+3. **作用域出口无冲突**：`g` 声明在 `owner` 之后时，按 core/02 §3.2 的 LIFO 次序 `g` 先析构；声明在 `owner` 之前的 guard 槽（`var g: borrow T? = null` 后赋值）比主柄长寿，赋值报 `E0202`；
+4. **不覆盖的路径**：经弱柄取的 guard、`@safe` 逃逸的 guard、经函数返回的 guard 没有词法根，走 §3.2 运行期协议。
 
-1. **经主柄借用接入 `σ` 状态机**：
-   - `handle(own) T` 的 `.get(self) -> borrow T ! HandleError` 与 `.get_mut(self) -> borrow(mut) T ! HandleError` 在 [`next/10`](../next/10_builtins_registry.md) 中标记 `retView = selfPlace`（与 `Vec.as_slice`、`String.as_str` 相同）；
-   - 因此，当通过主柄 `val g: borrow T = owner.get()?` 取 guard 时，在 `g` 存活期间，`σ(owner)` 处于静态 `Borrowed` 状态！
-   - **静态拦截（`E0202`）**：在 `g` 存活的同一词法范围内，若对主柄执行 `drop owner`、`own owner` 移交或 `owner = ...` 覆写，编译器在编译期直接报 **`E0202_MUTATE_WHILE_BORROWED`**！
-   - **正常作用域出口（LIFO 零冲突）**：`g` 声明于 `owner` 之后，按 `core/04 §4` LIFO 级联析构次序，作用域退出时 `g` 必定先析构（解锁槽位 `borrow` 计数），随后 `owner` 再析构（此时 `borrow == 0`），100% 无冲突。
-2. **主柄存活性静态保证**：
-   - 只要主柄 `owner: handle(own) T` 存活，没有任何其他地方能销毁该句柄槽位；
-   - 因此对 `owner: handle(own) T` 调用 `owner.get()` / `owner.get_mut()` 时，**不可能发生 `HandleError.Invalid`**，唯一可能的运行期错误是某处弱柄 `handle T` 正持有冲突的借用锁（返回 `HandleError.Borrowed`）。
+**错误面**：主柄存活且域未封闭时，`owner.get()` / `get_mut()` 不会得到 `Invalid`，只可能得到 `Borrowed`。域结束第 4 步封闭后（next/03 §12），以及 `Destroying` 中已处理的表项，仍返回 `Invalid`，因此签名保留 `! HandleError`。
 
-### 3.2 主柄析构遇外部弱柄存活 Guard 的运行期协议（与 `rcheck` 通道完全统一）
+### 3.2 运行期冲突：延迟析构 + 轻微级诊断（2026-11-02 用户裁定）
 
-若某处通过弱柄 `w: handle T` 获取了 `val g: borrow T = w.get()?`，且在 `g` 尚未析构解锁时，主柄 `owner: handle(own) T` 提前析构（例如在 `g` 存活期间显式执行 `drop owner`，或 `owner` 位于内层块而 `w` 与 `g` 位于外层块，或 `g` 经 `@safe` 逃逸）：
+主柄析构时借用计数非零，属于“析构点写错了，但程序仍可正常运行”。析构不能返回错误，也不需要打断程序：
 
-由于析构函数（`drop`）不可返回业务错误，其运行期行为与 [`next/05 §3.1`](../next/05_handle_and_runtime_borrow.md) 第 3 条（`rcheck` 普通对象通道中根对象在 guard 存活期被析构）**完全统一**：
+1. **无存活 guard（`borrow == 0`）**：`gen++`（饱和则表项永久退役，`M-V4-02`）→ 完整合成析构 → 释放对象 → 表项归还 freelist；
+2. **有存活 guard（`borrow != 0`）**：
+   1. `gen++`：所有句柄此后得 `Invalid`，不会再产生新 guard；
+   2. 记录**轻微级**诊断事件 **`HANDLE_DESTROY_WITH_LIVE_GUARD`**（沿用现行故障名，不新增 `FaultCode`）：主柄析构的源码位置、句柄逻辑值 `{ idx, gen }`、各存活 guard 的加锁位置及 `@safe` 申明。这就是定位错误析构点的依据；
+   3. 表项进入 **`Deferred`** 状态：对象保留，表项不入 freelist；
+   4. 已有 guard 继续有效，读写的是完好的对象；
+3. **最后一个 guard 归还**（计数归零）：在该归还点同步执行合成析构、释放对象、归还表项。每个对象恰好析构一次；
+4. **严格模式**：core/04 §7 的“可选严格模式”按可恢复级处理，供 CI 把这类错误拦下来；
+5. **延迟析构中的故障**：钩子故障按普通析构处理，处于拆除过程时按 core/04 §7.6 升格；
+6. **与 C7 的关系**：这条路径没有失败，不返回错误也不拆隔离单元，C7“handle 通道失败返回 `HandleError`”不受影响；`RUNTIME_BORROW_VIOLATION` 仍只用于普通对象通道。
 
-1. **析构检查**：`handle(own) T` 析构时检查句柄表项 `table[idx]`：
-   - **正常路径（`table[idx].borrow == 0`）**：
-     1. `table[idx].gen++`（若达到 `u32::MAX` 饱和上限则标记表项永久退役，不入 freelist，`M-V4-02`）；
-     2. 执行目标对象 `T` 的完整合成析构（含用户 `drop` 钩子与字段级联析构）；
-     3. 释放对象内存，清空表项并归还至域 freelist。
-   - **违例路径（`table[idx].borrow != 0`，即仍有未归还的 `borrow` guard）**：
-     1. 立即将 `table[idx].gen++`（阻止任何后续新 `.get()` 借用），但**不释放对象内存、不执行 `T` 析构**（保证外围存活的 guard 在故障展开析构解锁前绝不发生物理 UAF，守恒 $\Omega_1$）；
-     2. 触发可恢复级故障 **`RUNTIME_BORROW_VIOLATION`（`F0404`）**，诊断事件精确记录主柄析构位置、句柄逻辑值 `{ idx, gen }`、当前活跃 guard 的加锁源码位置及关联的 `@safe` 申明；
-     3. 在开发配置下进程确定性终止并输出诊断；在生产配置下拆除当前隔离单元（`next/02 §11`），并在域结束协议（`next/05 §2.2.1`）中回收残留表项。
+**与域结束协议的衔接（next/05 §2.2.1）**：
 
-### 3.3 显式查询与受控非故障关闭 API：`is_borrowed()` 与 `try_drop()`
+- `Deferred` 表项计入 `Destroying` 工作集，按序处理：计数为 0 则析构；非零则跳过并记录事件，跳过即定局，沿用“不做延后析构”；
+- 进入 `Destroying` 后 guard 归还只减计数，不触发析构，析构一律由工作集推进，保证顺序可复现。
 
-为了支持池管理器或会话表在不确定外部是否有活跃弱柄借用时进行“探测式安全清理”而不触发 `RUNTIME_BORROW_VIOLATION` 故障，提供两个轻量内建方法：
+**需要接受的代价**：
 
-1. **`h.is_borrowed(self) -> bool`**（主柄 `handle(own) T` 与弱柄 `handle T` 均提供）：
-   - 对 `handle(own) T`：返回当前槽位 `table[idx].borrow != 0`；
-   - 对 `handle T`：若句柄有效且当前 `table[idx].borrow != 0` 返回 `true`，若句柄为空或已失效（触发 C15 规范化）返回 `false`；
-   - 由于 `handle(own) T` 与句柄表均为域私有（`!Send`，单线程串行执行，无抢占），`if !owner.is_borrowed() { drop owner }` 之间不存在任何并发交错，检查通过后 `drop owner` 100% 保证零故障成功！
-2. **`opt_h.try_drop(mut self) -> void ! HandleError`**（挂载于可空主柄 `handle(own)? T`）：
-   - 若 `opt_h` 为 `null`：返回 `HandleError.Invalid`；
-   - 若 `opt_h` 非空但 `table[idx].borrow != 0`：**保持 `opt_h` 原值不变（不丢失所有权）**，返回 `HandleError.Borrowed`；
-   - 若 `opt_h` 非空且 `table[idx].borrow == 0`：将 `opt_h` 置为 `null`，推进 `gen++`，完整析构并释放对象，返回 `void`。
+- 析构点后移：钩子里释放文件、连接等外部资源的时机晚于源码写的位置，内存也多占到 guard 归还。core/04 §7 轻微级定义“只损失资源（内存不能归还）”要相应补上“资源释放延后”；
+- 钩子在 guard 归还点运行，可能位于另一个包的函数里。能力标签按**主柄析构点**计入推导集，归还点不重复计入（§8 第 3 条推演）；
+- 生产配置下只记录（同类合并、限频），需要靠严格模式或诊断审计发现。
 
-> **移除 `invalidate()`**：原 `h.invalidate() -> void ! HandleError` 方法正式退役，由 `handle(own) T` 的自动 RAII 析构 / `drop owner` 及 `handle(own)? T.try_drop()` 全面取代。
+### 3.3 查询 API：`is_borrowed()`
+
+`h.is_borrowed(self) -> bool`（主柄与弱柄都提供）：
+
+- 主柄：返回 `table[idx].borrow != 0`；
+- 弱柄：句柄有效且 `borrow != 0` 返回 `true`；为空或已失效（触发 C15 规范化）返回 `false`。
+
+需要在析构前主动避开延迟的代码写 `if !owner.is_borrowed() { drop owner }`。句柄表域私有、单线程串行，两步之间没有交错。
+
+> **移除 `invalidate()`**：由主柄自动析构与 `drop owner` 取代。v1 的 `try_drop()` 随之删除：`drop` 不再有失败路径，不需要“可能失败的析构”。
 
 ---
 
@@ -169,6 +178,7 @@ fn example() -> void ! HandleError {
    - **域结束兜底不变（`next/05 §2.2.1`）**：即便用户通过可变载荷字段构造了 `handle(own)` 循环持有（如槽 0 的对象持有槽 1 的 `handle(own)`，槽 1 持有槽 0 的 `handle(own)`），域结束第 2.1 步仍按表项序号升序遍历工作集；当析构钩子内部级联触发某 `handle(own) T` 的合成析构时：
      - 若目标表项仍在工作集中：按普通协议立即析构并移出工作集；
      - 若目标表项已在前序步骤被处理（`gen` 已递增或表已 `Drained`）：合成析构静默忽略，确保每个表项至多析构一次。
+   - **环的泄漏边界**：`handle(own)` 互持，或 `gc O → handle(own) T → T → gc O`，主柄与后备追踪都断不开，对象一直保留到域结束。这条边属于 `P-04` 的强边（`handle(own) U` 进入 $G_S$，`handle U` 不进）。
 3. **`Eq` / `Ord` / `Hash` 派生排除规则（对齐 `P-03` / `S1.4c-3`）**：
    - `handle(own) T` 与 `handle T` 均不自动合成 `Eq`、`Ord`、`Hash`（保持 C15 观测等价不变量，防止直接按 `{ idx, gen }` 位模式比较或哈希导致空值与未规范化失效值可被区分）。
 
@@ -191,17 +201,16 @@ fn example() -> void ! HandleError {
 | 宿主类型 | 方法/关联函数 | 状态 | 实施阶段 / 依赖提案 | 蓝图文件 | 类型参数 | 形参列表（含模态） | 返回类型与错误通道 | `retView` | 契约子句 | 规范出处 |
 | :--- | :--- | :---: | :---: | :--- | :---: | :--- | :--- | :---: | :--- | :--- |
 | `handle(own) T` | `weak` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `handle T` | `—` | `—` | `next/05 §1.1` |
-| `handle(own) T` | `get` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow T ! HandleError` | `selfPlace` | `—` | `next/05 §2.3` |
-| `handle(own) T` | `get_mut` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow(mut) T ! HandleError` | `selfPlace` | `—` | `next/05 §2.3` |
+| `handle(own) T` | `get` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow T ! HandleError` | `—`（绑定持主柄位置锁，§3.1） | `—` | `next/05 §2.3` |
+| `handle(own) T` | `get_mut` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow(mut) T ! HandleError` | `—`（绑定持主柄位置锁，§3.1） | `—` | `next/05 §2.3` |
 | `handle(own) T` | `is_borrowed` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `bool` | `—` | `—` | `next/05 §2.2` |
-| `handle(own)? T` | `try_drop` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(mut self)` | `void ! HandleError` | `—` | `—` | `next/05 §2.2` |
 | `handle T` | `get` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow T ! HandleError` | `—` | `—` | `next/05 §2.3` |
 | `handle T` | `get_mut` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow(mut) T ! HandleError` | `—` | `—` | `next/05 §2.3` |
 | `handle T` | `is_borrowed` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `bool` | `—` | `—` | `next/05 §2.2` |
 
 ### 5.2 `next/08_diagnostics_registry.md` 诊断码调整（零新增诊断码，复用现行码）
 
-本提案**不需要新增任何 E-code 诊断码**，仅更新既有 4 个诊断码的适用描述：
+本提案**不需要新增诊断码与故障名**，只更新既有项的适用描述：
 
 1. **`E0221_DROP_NOTHING_TO_RELEASE`**：
    - 对弱句柄 `w: handle T`（`TrivialCopy`）写 `drop w` 报 `E0221`（修复建议提示：弱句柄无所有权，应销毁对应的主句柄 `drop owner`）；
@@ -213,6 +222,9 @@ fn example() -> void ! HandleError {
    - `new handle T { ... }` 合法并返回 `handle(own) T`；若写 `new handle(own) T { ... }` 报 `E0308_NEW_UNKNOWN_OPTION`（提示直接写 `new handle T`）。
 4. **`W0301_BOXED_OPTION_SUSPECT`**：
    - 覆盖 `handle T?` 与 `handle(own) T?`（提示若需可空主柄应写 `handle(own)? T`，若需弱柄直接写 `handle T`）。
+5. **`E0345_TYPE_MISMATCH`**：覆盖主柄与弱柄互入（修复建议提示 `.weak()`）。
+6. **`E0202_VIEW_INVALIDATION`**：覆盖 §3.1 的主柄位置锁。
+7. **`HANDLE_DESTROY_WITH_LIVE_GUARD`**（轻微）：触发条件增加“主柄析构时借用计数非零，对象延迟析构”。
 
 ---
 
@@ -280,3 +292,15 @@ impl SessionManager {
 | **Step 2** | **阶段 2 启动 / `S2.2` 开工前** | 同批修订 `next/00`、`next/01`、`next/05`、`next/08`、`next/10`、`core/05 §8` 及 35 号语料中的 `handle` 用例，运行 `grammar-sync`、`diag-sync`、`builtin-sync` 确保 E1–E4 真值源门禁全绿。 |
 | **Step 3** | **阶段 2 切片 `S2.2`** | 在编译器与 `jrt` 中直接按 `handle(own) T`（`UniqueMove ∧ NeedsDrop` 自动析构）与 `handle T`（`TrivialCopy` 弱句柄）实现 `K-4` 与 `HandleTable`，翻转 `spec_corpus` 与 35 号语料并完成运行级故障验证。 |
 | **Step 4** | **阶段 2 末 `S2.8`** | 随阶段 2 独立复验通过，将 `next/05` 正式升格为“现行”。 |
+
+---
+
+## 8. 合入前须完成的 L0 纸面推演
+
+按 AGENTS §3.2 第 3 条，合入前逐项推演并落 `docs/design/specs/tests/`：
+
+1. **A9 / A10 / A11**：“表是对象的拥有者”改为“主柄拥有对象”后，见证持有与两段死亡是否成立；`Deferred` 状态下对象、表项、guard 的转移图；
+2. **A15**：§3.1 位置锁与 §3.2 运行期路径的分层，是否满足 next/05 §6 健全性五条件；
+3. **effect**：钩子在 guard 归还点运行时，能力标签按主柄析构点计入是否留下授予面缺口（core/04 §5）；
+4. **域结束**：`Deferred` 表项、主柄互持循环与 next/05 §2.2.1、next/03 §12 的逐步核对；
+5. **触点**：core/00（5 处）、core/05（5 处）、next/03（2 处）、core/02（1 处）、next/08（2 处）、35 号（2 处）的 `invalidate` 表述逐条改写。
