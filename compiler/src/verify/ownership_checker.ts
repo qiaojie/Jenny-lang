@@ -79,7 +79,7 @@ const FIX: Record<SemaCode, string> = {
   E0207_LOCAL_VIEW_RETURN_ESCAPE: "返回视图的来源不能是本函数局部、own 形参或语句级临时值。改为返回拥有值（String），或让视图直接来自签名上可返回的形参。",
   E0211_IMPLICIT_MOVE_FORBIDDEN: "UniqueMove 要显式 own。调用写 f(own x)，绑定写 val y = own x；只读借用不要加 own。",
   E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN: "闭包体引用了未列入捕获清单的外层绑定。在 fn[...] 里写出捕获（默认借用 / mut / own / copy）。",
-  E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP: "带自定义 drop 的值只能在 fn drop(own self) 里拆字段。请整体 own 移交。",
+  E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP: "结构性位置不能单独 own：只能在 fn drop(own self) 里拆字段。请整体 own 宿主，或改用 T? 字段配合 .take()。",
   E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN: "heap T 不能隐式解引用传给 T 形参。在实参处显式写解引用，或改签名按 heap 形态传。",
   E0219_DROP_HOOK_CONSUMES_SELF: "drop 钩子里不能整体消费或覆写 self——钩子在析构路径上执行，self 的残体由运行期收尾。只读写字段，需要移交的值在调用 drop 前取走。",
   E0220_DIRECT_DROP_HOOK_CALL: "不得直接调用 drop 钩子。写 drop x 提前析构；钩子只能由析构路径调用。",
@@ -153,6 +153,8 @@ interface Binding {
   isParam: boolean;
   mode: ParamMode;
   seq: number;
+  /** S1.6 B1：drop 钩子内已 own / drop 移出的字段路径（core/02 §3.4 第 5 条）；may 并集汇合 */
+  movedFields?: Set<string>;
 }
 
 /** 每函数 FlowImpl：形参令牌 → ret / mut 去向（K1 §5，C3.5 落地产物序列化） */
@@ -399,6 +401,16 @@ class Checker {
     return null;
   }
 
+  /** 位置表达式是否经过字段或下标投影（结构性活位置，core/02 §3.3）；`unwrap` 不算投影。 */
+  private hasProjection(e: CoreExpr): boolean {
+    let cur = e;
+    for (;;) {
+      if (cur.kind === "field" || cur.kind === "index") return true;
+      if (cur.kind === "unwrap") cur = cur.inner;
+      else return false;
+    }
+  }
+
   private peelOwn(e: CoreExpr): { owned: boolean; expr: CoreExpr } {
     let owned = false;
     let cur = e;
@@ -484,7 +496,14 @@ class Checker {
   }
 
   private cloneOf(stack: Binding[][]): Binding[][] {
-    return stack.map((frame) => frame.map((b) => ({ ...b, origin: new Set(b.origin), lockSrc: new Set(b.lockSrc) })));
+    return stack.map((frame) =>
+      frame.map((b) => ({
+        ...b,
+        origin: new Set(b.origin),
+        lockSrc: new Set(b.lockSrc),
+        ...(b.movedFields !== undefined ? { movedFields: new Set(b.movedFields) } : {}),
+      })),
+    );
   }
 
   /** NeedsDrop 且仍由调用方拥有、尚未移交。平凡值和借用形参不析构。 */
@@ -539,6 +558,9 @@ class Checker {
         const states = alts.map((alt) => alt[i]?.[j]?.state ?? "moved");
         if (states.some((s) => s === "moved")) slot.state = "moved";
         else if (states.every((s) => s === "alive")) slot.state = "alive";
+        const movedFields = new Set<string>();
+        for (const alt of alts) for (const f of alt[i]?.[j]?.movedFields ?? []) movedFields.add(f);
+        if (movedFields.size > 0) slot.movedFields = movedFields;
         // 视图源按 may 并集汇合（任一路径写入都计入）
         const u = new Set<string>();
         for (const alt of alts) {
@@ -953,6 +975,11 @@ class Checker {
         }
         b.state = "moved";
       }
+      return;
+    }
+    // S1.6 B1：return 字段 / 下标位置是隐式移出，UniqueMove 走 E0211（core/02 §3.1 第 5 条）
+    if (path !== null && this.hasProjection(value)) {
+      this.copyPlace(value);
       return;
     }
     this.checkExpr(value);
@@ -1586,7 +1613,19 @@ class Checker {
     const b = this.lookup(path.name);
     if (b !== null && b.state === "moved") {
       this.err(E0201, span, `绑定 ${path.name} 已移交，不能再使用`);
+    } else if (b !== null && this.partialMoved(b, path.fields)) {
+      this.err(E0201, span, `${path.name} 的字段已移出，不能再整体使用该路径（部分移出，core/02 §3.4 第 5 条）`);
     }
+  }
+
+  /** 路径与已移出字段相交：路径本身或其前缀已移出，或路径是已移出字段的宿主（整体使用）。 */
+  private partialMoved(b: Binding, fields: readonly string[]): boolean {
+    if (b.movedFields === undefined || b.movedFields.size === 0) return false;
+    const key = fields.join(".");
+    for (const m of b.movedFields) {
+      if (key === "" || key === m || key.startsWith(`${m}.`) || m.startsWith(`${key}.`)) return true;
+    }
+    return false;
   }
 
   private copyPlace(e: CoreExpr): void {
@@ -1599,6 +1638,10 @@ class Checker {
     if (b === null) return;
     if (b.state === "moved") {
       this.err(E0201, e.span, `绑定 ${path.name} 已移交，不能再复制`);
+      return;
+    }
+    if (this.partialMoved(b, path.fields)) {
+      this.err(E0201, e.span, `${path.name} 的字段已移出，不能再读取该路径（部分移出）`);
       return;
     }
     this.exclusivePlace(e, e.span); // C3.3 M5：mut dyn 独占借用期禁只读复制（E0106）
@@ -1650,13 +1693,23 @@ class Checker {
       this.err(E0202, cur.span, `位置 ${path.name} 被冻结，冻结期禁 own`);
       return;
     }
-    if (path.fields.length > 0) {
+    if (this.hasProjection(cur)) {
       const dropName = this.tornTypeName(b, path.fields);
       const inside = this.inDrop && dropName === this.selfType;
       if (dropName !== null && this.model.userDrop.has(dropName) && !inside) {
         this.err(E0214, cur.span, `不能从 ${path.name} 拆出字段。该类型有自定义 drop`);
+      } else if (!inside && this.classify(this.inferType(cur)) === "unique") {
+        // S1.6 B1（core/02 §3.2–§3.3 F1）：结构性活位置禁止单独 own，全类型生效；只约束 UniqueMove 位置
+        this.err(E0214, cur.span, `不能单独移出 ${path.name} 的结构性位置：移出后留下类型层面不可表示的空洞。请整体 own 宿主，或改用 T? 字段配合 .take()`);
       }
-      // 非 drop 结构的字段级 own 本片不追踪，也不把根标成 Moved。
+      // 字段级 own 不把根标成 Moved：合法形态只剩 drop 钩子内拆字段与非 UniqueMove 位置。
+      if (inside) {
+        if (this.partialMoved(b, path.fields)) {
+          this.err(E0201, cur.span, `${path.name}.${path.fields.join(".")} 已移出，不能再 own`);
+        } else if (this.classify(this.inferType(cur)) !== "trivial") {
+          (b.movedFields ??= new Set()).add(path.fields.join("."));
+        }
+      }
       return;
     }
     if (b.storage === "trivial") return;
@@ -1667,7 +1720,7 @@ class Checker {
     const path = this.rootPath(e);
     if (path === null) return false;
     const b = this.lookup(path.name);
-    return b !== null && b.state === "moved";
+    return b !== null && (b.state === "moved" || this.partialMoved(b, path.fields));
   }
 
   private placeMutable(e: CoreExpr): boolean {
@@ -1834,11 +1887,33 @@ class Checker {
     this.applyCallAbsorb(call);
   }
 
+  /** 被调者是枚举变体构造时返回载荷类型表（`E.V(...)`，路径或字段两种形态）。 */
+  private variantPayload(callee: CoreExpr): readonly (CoreType | null)[] | null {
+    let enumName: string | undefined;
+    let variantName: string | undefined;
+    if (callee.kind === "opaque" && callee.path !== null && callee.path.length >= 2) {
+      enumName = callee.path[callee.path.length - 2];
+      variantName = callee.path[callee.path.length - 1];
+    } else if (callee.kind === "field" && callee.target.kind === "ident" && this.lookup(callee.target.name) === null) {
+      enumName = callee.target.name;
+      variantName = callee.name;
+    }
+    if (enumName === undefined) return null;
+    const v = this.model.enums.get(enumName)?.variants.find((x) => x.name === variantName);
+    return v === undefined ? null : v.payload;
+  }
+
   private checkCallModes(call: Extract<CoreExpr, { kind: "call" }>): void {
     if (call.callee.kind === "field" || call.callee.kind === "opaque") {
       const target = call.callee.kind === "field" ? call.callee.target : null;
       const sig = this.callSig(call);
       if (sig === null) {
+        // S1.6 B1（F6）：枚举变体构造的载荷位是消费位置，UniqueMove 须写 own
+        const payload = this.variantPayload(call.callee);
+        if (payload !== null) {
+          call.args.forEach((a, i) => this.consumeInit(a.expr, a.mode === "own", payload[i] ?? null));
+          return;
+        }
         if (target !== null) this.checkExpr(target);
         for (const a of call.args) this.checkExpr(a.expr);
         return;
@@ -2107,19 +2182,25 @@ class Checker {
             break;
           }
         }
-        for (const x of e.exprs) this.checkExpr(x);
+        // S1.6 B1（F6）：元组 / 数组字面量元素同为消费位置；带 op 的 seq 是算符操作数，只读求值
+        for (const x of e.exprs) {
+          if (e.op === undefined) this.consumeInit(x, false, null);
+          else this.checkExpr(x);
+        }
         break;
       }
       case "struct":
-        for (const f of e.fields) this.checkExpr(f);
-        break;
-      case "alloc":
-        for (const f of e.fields) this.checkExpr(f);
+      case "alloc": {
+        // S1.6 B1（core/02 §3.1 第 4 条 F6）：字面量字段是消费位置，UniqueMove 须写 own；字段位按其类型定去向
+        const st = e.typeName === "" ? undefined : this.model.structs.get(e.typeName);
+        e.fields.forEach((f, i) => this.consumeInit(f, false, st?.fields[i]?.ty ?? null));
+        if (e.kind === "struct") break;
         // C3.2：视图不得驻留堆上（core/03 §3.1）
         if (isView(this.model, { kind: "name", name: e.typeName, args: [] }, this.curTypeParams)) {
           this.err(E0203, e.span, `视图类型 ${e.typeName} 不得驻留堆上`);
         }
         break;
+      }
       case "branch":
         this.checkBranch(e);
         break;

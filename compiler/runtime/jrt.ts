@@ -2348,8 +2348,8 @@ export class Runtime {
     if (name === "take" && args.length === 0 && isLoc(recv)) {
       const cur = this.lread(recv, site);
       if (cur === null || (typeof cur !== "object" || !("k" in cur) || (cur.k !== "vec" && cur.k !== "view"))) {
-        this.lwrite(recv, null, site);
-        return cur;
+        // S1.6：取出不是覆写，旧值所有权交给调用方，不跑覆写三步的析构（core/02 §3.4 第 8 条）
+        return this.memTake(recv, site);
       }
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && (base.t === "Range" || base.t === "RangeInclusive")) {

@@ -1,0 +1,16 @@
+// case: E0201-N10
+// spec: core/02 §3.4 第 5 条（移出字段后不得整体使用 self）；S1.6 B1
+// expect: E0201
+// mode: run
+// milestone: M1
+
+struct R { p: heap i64 }
+fn free(own r: R) {}
+struct H { r: R, n: i64 }
+impl H {
+  fn peek(self) -> i64 { return self.n }
+  fn drop(own self) {
+    free(own self.r)
+    val k: i64 = self.peek()
+  }
+}

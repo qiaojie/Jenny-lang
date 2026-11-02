@@ -280,4 +280,17 @@ fn f() {
   assert.deepEqual(ld.rt.events.slice(before).map((e) => `${e.what}:${e.type}`), ["box:u8", "inst:Res", "box:u8"]);
 });
 
+test("S1.6：T?.take 是取出不是覆写，不跑旧值析构（core/02 §3.4 第 8 条）", () => {
+  const ld = compile(`
+struct O { q: heap? i64 }
+fn f() {
+  var r: heap? i64 = new heap i64 { 1 }
+  val a: heap? i64 = r.take()
+  var o: O = O { q: new heap i64 { 2 } }
+  val b: heap? i64 = o.q.take()
+}
+`);
+  assert.equal(runOne(ld, "f", () => ld.fns.f?.()).kind, "pass");
+});
+
 console.log(`\n${passed} passed`);

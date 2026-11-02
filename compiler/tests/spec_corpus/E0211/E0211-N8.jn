@@ -1,0 +1,13 @@
+// case: E0211-N8
+// spec: core/02 §3.1 第 4 条 F6（局部绑定进字面量字段须写 own）；S1.6 B1
+// expect: E0211
+// mode: run
+// milestone: M1
+
+struct R { p: heap i64 }
+impl R { fn finish(own self) -> i64 { return 1 } }
+struct W { inner: R }
+enum M { D(R), N }
+fn bad(own r: R) -> W {
+  return W { inner: r }
+}

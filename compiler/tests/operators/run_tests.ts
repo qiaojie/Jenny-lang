@@ -199,11 +199,11 @@ struct Buf {
 impl Buf {
   @operator("-")
   fn flip(own self) -> Buf {
-    return Buf { v: -self.v, tag: own self.tag }
+    return Buf { v: -self.v, tag: new heap 1 }
   }
   @operator("+")
   fn merge(own self, own other: Buf) -> Buf {
-    return Buf { v: self.v + other.v, tag: own self.tag }
+    return Buf { v: self.v + other.v, tag: new heap 2 }
   }
 }
 fn ok() -> i64 {

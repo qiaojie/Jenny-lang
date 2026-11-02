@@ -1,0 +1,13 @@
+// case: E0211-P6
+// spec: core/02 §3.1 第 4 条 F6（写 own 或整体返回合法）；S1.6 B1
+// expect: -
+// mode: run
+// milestone: M1
+
+struct R { p: heap i64 }
+impl R { fn finish(own self) -> i64 { return 1 } }
+struct W { inner: R }
+enum M { D(R), N }
+fn a(own r: R) -> W { return W { inner: own r } }
+fn b(own r: R) -> M { return M.D(own r) }
+fn c(own w: W) -> W { return own w }

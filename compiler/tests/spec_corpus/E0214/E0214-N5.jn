@@ -1,0 +1,11 @@
+// case: E0214-N5
+// spec: core/02 §3.3 第 1 条（泛型字段按抽象 UniqueMove）；S1.6 B1
+// expect: E0214
+// mode: run
+// milestone: M1
+
+trait Act { fn finish(own self) -> i64 }
+struct G<T> { inner: T }
+fn bad<T: Act>(own w: G<T>) -> i64 {
+  return w.inner.finish()
+}

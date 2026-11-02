@@ -8,5 +8,5 @@
 struct Node { v: i64 }
 struct Pair { a: heap Node, b: i64 }
 fn good(own p: Pair) {
-  val x: heap Node = own p.a
+  val x: Pair = own p
 }
