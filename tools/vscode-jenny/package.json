@@ -1,8 +1,8 @@
 {
   "name": "vscode-jenny",
   "displayName": "Spinning Jenny (.jni Blueprint & .jn Language Support)",
-  "description": "Literate Blueprint (.jni) Markdown rendering, Jenny v2.0 syntax highlighting, real-time contract diagnostics (--ai-json), and @example sandbox runner.",
-  "version": "0.2.0",
+  "description": "Literate Blueprint (.jni) Markdown rendering, Jenny syntax highlighting (core/surface/next), real-time compiler diagnostics (jenny check --ai-json), and blueprint test runner (jenny run).",
+  "version": "0.3.0",
   "publisher": "jenny-lang",
   "engines": {
     "vscode": "^1.75.0"
@@ -65,7 +65,7 @@
     "commands": [
       {
         "command": "jenny.runExamples",
-        "title": "Jenny: Run @example Contract Sandbox Tests",
+        "title": "Jenny: Run Blueprint Tests (jenny run)",
         "icon": "$(play)"
       },
       {
@@ -80,7 +80,7 @@
       },
       {
         "command": "jenny.checkFile",
-        "title": "Jenny: Check Contracts & v2.0 Syntax (--ai-json)",
+        "title": "Jenny: Check Semantics, Ownership & Contracts (jenny check)",
         "icon": "$(check)"
       }
     ],
@@ -92,14 +92,19 @@
           "group": "navigation@1"
         },
         {
+          "command": "jenny.checkFile",
+          "when": "resourceExtname == .jni || resourceExtname == .jn",
+          "group": "navigation@2"
+        },
+        {
           "command": "jenny.previewBlueprint",
           "when": "resourceExtname == .jni",
-          "group": "navigation@2"
+          "group": "navigation@3"
         },
         {
           "command": "jenny.generateSkeleton",
           "when": "resourceExtname == .jni",
-          "group": "navigation@3"
+          "group": "navigation@4"
         }
       ]
     }

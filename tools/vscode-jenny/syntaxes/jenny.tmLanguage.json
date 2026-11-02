@@ -4,13 +4,15 @@
   "scopeName": "source.jenny",
   "patterns": [
     { "include": "#comments" },
-    { "include": "#illegal-v2" },
+    { "include": "#illegal-syntax" },
     { "include": "#annotations" },
     { "include": "#contracts" },
-    { "include": "#ownership-modes" },
+    { "include": "#ownership-and-domains" },
     { "include": "#keywords" },
     { "include": "#types" },
     { "include": "#strings" },
+    { "include": "#characters" },
+    { "include": "#brands" },
     { "include": "#numbers" },
     { "include": "#operators" },
     { "include": "#functions" },
@@ -30,7 +32,7 @@
         }
       ]
     },
-    "illegal-v2": {
+    "illegal-syntax": {
       "patterns": [
         {
           "name": "invalid.illegal.reference.jenny",
@@ -39,6 +41,18 @@
         {
           "name": "invalid.illegal.let.jenny",
           "match": "\\blet\\b"
+        },
+        {
+          "name": "invalid.illegal.double-colon.jenny",
+          "match": "::"
+        },
+        {
+          "name": "invalid.illegal.option.jenny",
+          "match": "\\bOption\\s*(?=<)"
+        },
+        {
+          "name": "invalid.deprecated.attribute.jenny",
+          "match": "@derive\\b"
         }
       ]
     },
@@ -46,7 +60,11 @@
       "patterns": [
         {
           "name": "storage.type.annotation.jenny",
-          "match": "@(spin|example|apply|repr|export|operator|scoped|non_suspendable)\\b"
+          "match": "@(tls|safe|operator|builtin|dynamic|non_suspendable|repr|example|spin|apply|export_c|extern|meta)\\b"
+        },
+        {
+          "name": "storage.type.annotation.other.jenny",
+          "match": "@[a-zA-Z_][a-zA-Z0-9_]*\\b"
         }
       ]
     },
@@ -54,7 +72,7 @@
       "patterns": [
         {
           "name": "keyword.control.contract.jenny",
-          "match": "\\b(requires|ensures|invariant|effects|mask)\\b"
+          "match": "\\b(requires|ensures|invariant|mask)\\b"
         },
         {
           "name": "variable.language.contract.jenny",
@@ -62,15 +80,23 @@
         }
       ]
     },
-    "ownership-modes": {
+    "ownership-and-domains": {
       "patterns": [
         {
           "name": "storage.modifier.ownership.jenny",
-          "match": "\\b(mut|own)\\b"
+          "match": "\\b(mut|own|copy)\\b"
+        },
+        {
+          "name": "storage.modifier.domain.jenny",
+          "match": "\\b(heap|gc|weak|arena|handle|borrow|shared|readonly|mutex|rwlock|atomic|raw|stack)\\b"
+        },
+        {
+          "name": "keyword.operator.memory.jenny",
+          "match": "\\b(new|drop|rcheck)\\b"
         },
         {
           "name": "variable.language.self.jenny",
-          "match": "\\b(self)\\b"
+          "match": "\\b(self|Self)\\b"
         }
       ]
     },
@@ -78,11 +104,15 @@
       "patterns": [
         {
           "name": "keyword.control.jenny",
-          "match": "\\b(if|else|match|guard|is|for|in|while|return|raise|catch|yield|await)\\b"
+          "match": "\\b(if|else|match|guard|is|for|in|while|return|raise|catch|yield|await|break|continue|uncheck|try|defer)\\b"
         },
         {
           "name": "keyword.other.declaration.jenny",
-          "match": "\\b(module|pub|pkg|import|fn|iter|val|var|struct|enum|error|trait|impl|delegate|dsl|quote|as|test)\\b"
+          "match": "\\b(module|pub|pkg|import|fn|async|iter|val|var|const|static|type|struct|union|enum|error|trait|impl|delegate|dyn|as|test|align)\\b"
+        },
+        {
+          "name": "keyword.operator.typequery.jenny",
+          "match": "\\b(sizeof|alignof|typeid|some)\\b"
         },
         {
           "name": "constant.language.jenny",
@@ -94,7 +124,11 @@
       "patterns": [
         {
           "name": "storage.type.primitive.jenny",
-          "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|str|String|usize|void|AnyError)\\b"
+          "match": "\\b(i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize|f16|f32|f64|bool|char|literal|str|String|void|never)\\b"
+        },
+        {
+          "name": "support.type.builtin.jenny",
+          "match": "\\b(Vec|SlotBuf|SlotPut|Range|RangeInclusive|Ordering|FaultCode|AnyError|BoundsError|CastError|StrError|TrivialCopy|SharedValue|UniqueMove|Send|Sync|Eq|Ord|Hash|Default|Clone|SignedInt|UnsignedInt|Int|Float|Numeric|ptr|Array|Slice|Nullable|Result|DynObject|HeapBox|Fiber|FiberScope|TaskError|SyncError|HandleError)\\b"
         },
         {
           "name": "entity.name.type.jenny",
@@ -111,9 +145,25 @@
           "patterns": [
             {
               "name": "constant.character.escape.jenny",
-              "match": "\\\\."
+              "match": "\\\\[\\\\\"'ntr0]"
             }
           ]
+        }
+      ]
+    },
+    "characters": {
+      "patterns": [
+        {
+          "name": "string.quoted.single.char.jenny",
+          "match": "'(\\\\[\\\\\"'ntr0]|[^'\\\\])'"
+        }
+      ]
+    },
+    "brands": {
+      "patterns": [
+        {
+          "name": "storage.modifier.brand.jenny",
+          "match": "'[a-zA-Z_][a-zA-Z0-9_]*\\b(?!')"
         }
       ]
     },
@@ -121,7 +171,7 @@
       "patterns": [
         {
           "name": "constant.numeric.jenny",
-          "match": "\\b(0x[0-9a-fA-F_]+|[0-9][0-9_]*(\\.[0-9_]+)?)\\b"
+          "match": "\\b(0x[0-9a-fA-F_]+|0b[01_]+|0o[0-7_]+|[0-9][0-9_]*(\\.[0-9_]+)?([eE][+-]?[0-9_]+)?)\\b"
         }
       ]
     },
@@ -133,23 +183,27 @@
         },
         {
           "name": "keyword.operator.null-coalesce.jenny",
-          "match": "\\?\\?"
+          "match": "\\?\\?|\\?\\."
+        },
+        {
+          "name": "keyword.operator.range.jenny",
+          "match": "\\.\\.=|\\.\\.|\\.\\.\\."
         },
         {
           "name": "keyword.operator.error.jenny",
           "match": "->|=>|!|\\?"
         },
         {
-          "name": "keyword.operator.Pointer.jenny",
-          "match": "[*^]"
+          "name": "keyword.operator.assignment.jenny",
+          "match": "<<=|>>=|&=|\\^=|\\|=|\\+=|-=|\\*=|/=|%=|="
         },
         {
           "name": "keyword.operator.comparison.jenny",
-          "match": "==|!=|<=|>=|<|>|&&|\\|\\|"
+          "match": "==|!=|<=|>=|<<|>>|<|>|&&|\\|\\|"
         },
         {
-          "name": "keyword.operator.assignment.jenny",
-          "match": "\\+=|-=|\\*=|/=|="
+          "name": "keyword.operator.arithmetic.jenny",
+          "match": "\\+|-|\\*|/|%|&|\\||\\^|~"
         }
       ]
     },
@@ -163,7 +217,7 @@
           }
         },
         {
-          "match": "\\b([a-z_][a-zA-Z0-9_]*)\\s*(?=\\()",
+          "match": "\\b([a-z_][a-zA-Z0-9_]*)\\s*(?=(<[^>]*>)?\\s*\\()",
           "captures": {
             "1": { "name": "entity.name.function.call.jenny" }
           }

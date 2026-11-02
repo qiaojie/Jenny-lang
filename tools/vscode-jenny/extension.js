@@ -6,13 +6,13 @@ const fs = require("fs");
 const JENNY_HOVER_DOCS = {
   requires:
     "**`requires <cond> [else <ErrVariant>]`** — *First-Class Precondition Contract*\n\n" +
-    "Checked automatically at function entry before executing `.jn` body. If violated, immediately returns `<ErrVariant>` (or aborts in infallible functions).",
+    "Checked automatically at function entry before executing `.jn` body. If violated, raises `<ErrVariant>` (or triggers `CONTRACT_REQUIRES_FAILED` fault in infallible functions).",
   ensures:
     "**`ensures <cond>`** — *First-Class Postcondition Contract*\n\n" +
     "Verified automatically at every `return` site. Can reference `result` (return value) and `old(expr)` (entry snapshot).",
   invariant:
-    "**`invariant <cond>`** — *Struct Data Invariant*\n\n" +
-    "Checked after `Struct.new(...)` construction and after every `mut self` method invocation.",
+    "**`invariant <cond>` / `invariant { ... }`** — *Struct Data Invariant*\n\n" +
+    "Checked after struct construction and after every `mut self` method invocation (`CONTRACT_INVARIANT_FAILED`).",
   old:
     "**`old(<expr>)`** — *Pre-State Snapshot*\n\n" +
     "Captures the value of `<expr>` at function entry so `ensures` postconditions can verify state transitions (e.g. `ensures self.count == old(self.count) + 1`).",
@@ -20,29 +20,113 @@ const JENNY_HOVER_DOCS = {
     "**`result`** — *Return Value Binding in `ensures`*\n\n" +
     "Refers to the normal return value of the current function inside an `ensures` contract clause.",
   mut:
-    "**`mut`** — *In-Place Mutable Borrow Mode (Jenny v2.0)*\n\n" +
-    "In Jenny v2.0, `&T` and `&mut T` are abolished. Parameters are read-only borrows by default (`x: T`, `self`); write `mut x: T` or `mut self` for in-place mutation.",
+    "**`mut`** — *In-Place Mutable Borrow Mode (`core/02`)*\n\n" +
+    "Jenny abolishes `&T` and `&mut T`. Parameters are read-only borrows by default (`x: T`, `self`); write `mut x: T` or `mut self` for in-place mutation.",
   own:
-    "**`own`** — *Ownership Transfer Mode (Jenny v2.0)*\n\n" +
-    "Explicitly transfers and consumes ownership of the argument or receiver (e.g., `fn drop(own self)` or `own frame: *PcmFrame`).",
+    "**`own`** — *Ownership Transfer Mode (`core/02`)*\n\n" +
+    "Explicitly transfers and consumes ownership of a `UniqueMove` argument, receiver, or local (`own x: heap T`, `fn drop(own self)`, `own p`).",
+  val:
+    "**`val <pattern> [: T] = <expr>`** — *Immutable Binding (`next/00`)*\n\n" +
+    "Declares an immutable local binding. Explicit type annotation or nominal constructor head is required for non-obvious expressions (`E0311`).",
+  var:
+    "**`var <ident> [: T] = <expr>`** — *Mutable Binding (`next/00`)*\n\n" +
+    "Declares a mutable local binding that can be reassigned or passed to `mut` parameters.",
+  const:
+    "**`const <NAME>: <T> = <ConstExpr>`** — *Compile-Time Constant (`P-17`)*\n\n" +
+    "Evaluated by CTFE at compile time (`E0344`). Allowed at top-level, inside `struct`, and inside `impl` blocks.",
+  type:
+    "**`type <Name>[<Params>] = <TypeExpr> [| <TypeExpr> ...]`** — *Type Alias & Type Set (`P-17`)*\n\n" +
+    "Defines a value type alias (`ValueTypeAlias`) or a union type-set constraint (`TypeSetAlias`, e.g. `type Numeric = Int | Float` for `<T: Numeric>`).",
+  isize:
+    "**`isize`** — *Signed Pointer-Width Integer (`next/10`, `P-17`)*\n\n" +
+    "Target-transparent alias (`i64` on 64-bit, `i32` on 32-bit). Standard type for `.len()`, `.cap()`, and sequence indexing.",
+  usize:
+    "**`usize`** — *Unsigned Pointer-Width Integer (`next/10`, `P-17`)*\n\n" +
+    "Target-transparent alias (`u64` on 64-bit, `u32` on 32-bit). Used for raw memory sizes (`sizeof<T>()`, `alignof<T>()`) and addresses.",
   guard:
-    "**`guard <cond-or-pattern> else { ... }`** — *Linear Early-Exit Guard*\n\n" +
-    "Asserts a positive condition or pattern (`guard x is Variant(v) else { raise Err }`) and keeps the happy path unindented.",
+    "**`guard <cond> else { <diverging-block> }`** — *Linear Early-Exit Guard (`next/00`)*\n\n" +
+    "Asserts a condition (or `is` pattern); the `else` block must diverge (`return`, `raise`, `break`, or `continue`, `E0338`).",
+  new:
+    "**`new <domain> <ConstructExpr>`** — *Unified Domain Allocation (`surface/03`)*\n\n" +
+    "Allocates in the specified storage domain: `new heap T { ... }`, `new gc T { ... }`, `new arena(a) T { ... }`, `new handle(pool) T { ... }`, `new shared(mutex) T { ... }`, or `new stack [n]T { fill: v }`.",
+  drop:
+    "**`drop <binding>`** — *Explicit Early Destruction (`core/02 §3.2`)*\n\n" +
+    "Immediately runs the scope-exit destructor of `<binding>` and transitions its ownership state `σ` to `Moved`.",
+  heap:
+    "**`heap T` / `heap? T`** — *Unique Ownership Heap Box (`core/05`)*\n\n" +
+    "`UniqueMove` single-owner tree pointer (`1P`, null-niche optimized `heap? T`). Automatically freed at lexical scope exit.",
+  gc:
+    "**`gc T` / `gc(weak) T`** — *Managed Heap Reference (`next/03`)*\n\n" +
+    "Domain-local non-moving reference-counted + cycle-collected pointer with implicit `KA`/`KB` liveness guards.",
+  arena:
+    "**`arena T` / `arena('a) T`** — *Region Arena Pointer (`next/04`)*\n\n" +
+    "Bulk-allocated region reference (`ArenaStorable`: `¬NeedsDrop ∧ ¬MayContainStrongGc ∧ ¬IsView`) with `KR` reader guard or compile-time brand `'a`.",
+  handle:
+    "**`handle T`** — *Generational Pool Handle (`next/05`)*\n\n" +
+    "64-bit `{ index: u32, gen: u32 }` handle into a `HandlePool<T>`. Protects against ABA / use-after-free via non-wrapping generation numbers.",
+  borrow:
+    "**`borrow T` / `borrow(mut) T`** — *Runtime Borrow Guard (`next/05`)*\n\n" +
+    "`TreeOnly` runtime borrow guard acquired inside `rcheck(pool) { ... }` blocks.",
+  shared:
+    "**`shared(readonly|mutex|rwlock|atomic) T`** — *Cross-Thread Shared Container (`next/02`)*\n\n" +
+    "Thread-safe shared carrier enforcing `Send` / `Sync` boundaries across fibers and OS threads.",
+  raw:
+    "**`raw T` / `raw(mut) T` / `raw? T`** — *Foreign C Pointer (`next/06`, `P-02`)*\n\n" +
+    "Untracked C FFI pointer (`TrivialCopy`, `¬Send`, `¬Sync`). Dereferencing requires `uncheck(ffi) { ... }`.",
+  uncheck:
+    "**`uncheck(<seq1>, ...) { ... }`** — *Statically Proven Bounds-Check Elimination Fence (`core/04 §5.3`)*\n\n" +
+    "Requires `BoundsProver` to statically prove all indexing on listed sequences is in-bounds (`E0711` on proof failure).",
+  rcheck:
+    "**`rcheck(<pool>) { ... }`** — *Runtime Borrow Fence (`next/05`)*\n\n" +
+    "Lexical fence for acquiring `borrow T` / `borrow(mut) T` guards; guards cannot escape the fence (`E0227`).",
+  mask:
+    "**`mask [Unsafe]`** — *Effect Encapsulation Clause (`core/04 §5.3`)*\n\n" +
+    "Encapsulates `Unsafe` implementation effects after discharging safety obligations inside a module granted `allow_effects = [\"Unsafe\"]`.",
+  sizeof:
+    "**`sizeof<T>() -> usize`** — *Compile-Time Byte Size Query (`P-15`, `P-17`)*\n\n" +
+    "Evaluates the ABI size of `T` (or `T ! E`). Forbidden on unsized/view types (`E0340`).",
+  alignof:
+    "**`alignof<T>() -> usize`** — *Compile-Time Byte Alignment Query (`P-15`, `P-17`)*\n\n" +
+    "Evaluates the ABI alignment of `T` (or `T ! E`).",
+  typeid:
+    "**`typeid<T>() -> u64`** — *Compile-Time 64-bit FNV-1a Nominal Type ID (`P-15`)*\n\n" +
+    "Computes a deterministic 64-bit type fingerprint for non-view type `T`.",
   AnyError:
-    "**`AnyError`** — *16-Byte Inline Type-Erased Error Carrier*\n\n" +
-    "Used in Tier-2 (`T ! (BizError | AnyError)`) and Tier-3 (`T!`) error signatures. Zero heap allocation, paired with a 16-slot thread-local error trace ring buffer.",
-  "@example":
-    "**`@example(\"title\") { ... }`** — *Compile-Time Contract Sandbox Test*\n\n" +
-    "Embedded executable specification in `.jni`. Automatically compiled and verified by the Jenny compiler.",
+    "**`AnyError`** — *16-Byte Type-Erased Error Carrier (`core/04`, `next/10`)*\n\n" +
+    "`UniqueMove ∧ NeedsDrop` root error carrier for `T ! AnyError` (`T!`), supporting `.code()`, `.message()`, and `.parent()`.",
+  FaultCode:
+    "**`FaultCode`** — *Built-in Runtime Fault Code Enum (`core/04 §7.5`, `next/10`, `P17-5`)*\n\n" +
+    "1-byte `enum` with 14 variants (`IntegerOverflow` .. `GcHandleExhausted`) matching `next/08 §4` runtime faults 1:1. Supports `code.name() -> str`.",
+  "@operator":
+    "**`@operator(\"<op>\")`** — *Controlled Operator Overloading (`next/01 §1.7`, `P-15`)*\n\n" +
+    "Binds an `impl` method to one of the 14 whitelisted operators (`+`, `-`, `*`, `/`, `%`, `<<`, `>>`, `&`, `|`, `^`, `~`, unary `-`, `[]`, `[]=`).",
+  "@builtin":
+    "**`@builtin(<kind>, ...)`** — *Compiler Built-in Semantic Descriptor (`next/09`, `next/10`, `P-17`)*\n\n" +
+    "Restricted to `library/builtin/*.jni` (`ownerPkg === \"<builtin>\"`). Using `@builtin` in user code triggers `E0112`.",
+  "@repr":
+    "**`@repr(C[, packed | pack(K) | align(N)])`** — *C ABI Layout Contract (`next/09`, `P-02`)*\n\n" +
+    "Enforces C11-compatible POD layout (`FfiSafe` trivial fields, implicit `pub` fields, bitfields `: width`, and `union` support).",
+  "@tls":
+    "**`@tls static`** — *Domain/Thread-Local Static (`next/02`, `next/09`)*\n\n" +
+    "Declares a thread/domain-local static variable (`¬DomainBound` required for OS thread-local).",
+  "@safe":
+    "**`@safe(\"reason\")`** — *Audited Safety Justification (`next/05`, `next/09`)*\n\n" +
+    "Documents the safety invariant for runtime guard / low-level operations.",
+  "@non_suspendable":
+    "**`@non_suspendable`** — *Non-Suspendable Guard Marker (`next/02 §8.1`, `next/09`)*\n\n" +
+    "Marks a guard struct whose live range cannot cross an `.await` suspension point (`E0705`).",
+  "@dynamic":
+    "**`@dynamic`** — *Dictionary-Passing Generic Function (`next/01 §3`, `next/09`)*\n\n" +
+    "Preserves a single compiled function body using runtime witness dictionaries (`JnTypeDict`) even in Release builds.",
   "@spin":
-    "**`@spin`** — *White-Box Compile-Time Metaprogramming*\n\n" +
-    "Purely additive compile-time code generation (`@spin fn`, `@spin dsl`, `@spin if`), persisted to `.spun/<module>.spun.jn` for zero-magic debugging."
+    "**`@spin`** — *White-Box Compile-Time Metaprogramming (`next/00 §3.6`)*\n\n" +
+    "Compile-time conditional and pure evaluation (`@spin if`, `@spin fn`, `@spin expr`)."
 };
 
-function findCompilerScript(filePath) {
+function findCompilerCli(filePath) {
   let dir = path.dirname(filePath);
-  for (let i = 0; i < 6; i++) {
-    const candidate = path.join(dir, "compiler", "jenny-flow", "jenny_flow.py");
+  for (let i = 0; i < 8; i++) {
+    const candidate = path.join(dir, "compiler", "src", "jenny.ts");
     if (fs.existsSync(candidate)) {
       return candidate;
     }
@@ -52,7 +136,7 @@ function findCompilerScript(filePath) {
   }
   if (vscode.workspace.workspaceFolders) {
     for (const wf of vscode.workspace.workspaceFolders) {
-      const candidate = path.join(wf.uri.fsPath, "compiler", "jenny-flow", "jenny_flow.py");
+      const candidate = path.join(wf.uri.fsPath, "compiler", "src", "jenny.ts");
       if (fs.existsSync(candidate)) {
         return candidate;
       }
@@ -65,6 +149,59 @@ function isJennyRelatedDocument(doc) {
   if (!doc || !doc.fileName) return false;
   const ext = path.extname(doc.fileName).toLowerCase();
   return ext === ".jni" || ext === ".jn";
+}
+
+function isBlueprintFenceStart(trimmed) {
+  return (
+    trimmed.startsWith("```jenny_decl") ||
+    trimmed.startsWith("```jenny_test") ||
+    trimmed.startsWith("```jenny") ||
+    trimmed.startsWith("```jn")
+  );
+}
+
+function spanToRange(doc, span) {
+  if (!span) {
+    return new vscode.Range(0, 0, 0, 1);
+  }
+  const startLine = Math.max(0, Math.min((span.startLine || 1) - 1, Math.max(0, doc.lineCount - 1)));
+  const endLine = Math.max(startLine, Math.min((span.endLine || span.startLine || 1) - 1, Math.max(0, doc.lineCount - 1)));
+  const startLineLen = startLine < doc.lineCount ? doc.lineAt(startLine).text.length : 1;
+  const endLineLen = endLine < doc.lineCount ? doc.lineAt(endLine).text.length : 1;
+  const startCol = Math.max(0, Math.min((span.startCol || 1) - 1, startLineLen));
+  const rawEndCol = span.endCol ? span.endCol - 1 : startCol + 1;
+  const endCol = Math.max(startCol === endLine ? startCol + 1 : 0, Math.min(rawEndCol, endLineLen));
+  return new vscode.Range(startLine, startCol, endLine, endCol);
+}
+
+function generateJnSkeletonFromJni(jniText) {
+  const lines = jniText.split(/\r?\n/);
+  let inDeclFence = false;
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("```jenny_decl") || trimmed === "```jenny" || trimmed === "```jn") {
+      inDeclFence = true;
+      continue;
+    }
+    if (inDeclFence && trimmed.startsWith("```")) {
+      inDeclFence = false;
+      continue;
+    }
+    if (!inDeclFence) continue;
+    if (/^(?:pub\s+|pkg\s+)?(?:async\s+|iter\s+)?fn\s+[A-Za-z_][A-Za-z0-9_]*/.test(trimmed) && !trimmed.endsWith("{") && !trimmed.endsWith("}")) {
+      out.push(`${raw} {`);
+      out.push(`    // TODO: implement`);
+      out.push(`}`);
+    } else if (/^\s*(requires|ensures)\b/.test(trimmed)) {
+      // Contracts stay in .jni blueprint; skip in .jn skeleton
+      continue;
+    } else {
+      out.push(raw);
+    }
+  }
+  return out.join("\n").trim() + "\n";
 }
 
 function activate(context) {
@@ -84,7 +221,7 @@ function activate(context) {
       const rawLine = lines[i];
       const trimmed = rawLine.trim();
       if (ext === ".jni") {
-        if (trimmed.startsWith("```jenny") || trimmed.startsWith("```jn")) {
+        if (isBlueprintFenceStart(trimmed)) {
           inFence = true;
           continue;
         }
@@ -97,16 +234,16 @@ function activate(context) {
       const codePart = rawLine.split("//")[0];
       if (!codePart.trim()) continue;
 
-      const refMatch = codePart.match(/&\s*(mut\b|self\b|[A-Za-z_])/);
+      const refMatch = codePart.match(/&\s*(mut\b|self\b)/);
       if (refMatch) {
         const col = codePart.indexOf(refMatch[0]);
         const range = new vscode.Range(i, Math.max(0, col), i, Math.max(0, col + refMatch[0].length));
         const d = new vscode.Diagnostic(
           range,
-          "[E0101_FORBIDDEN_REF_SYNTAX] Jenny v2.0 abolishes `&T`, `&mut T`, and `&self`! Parameters default to read-only borrow (`x: T`, `self`); use `mut` or `own`.",
+          "[E0101_FORBIDDEN_REF_SYNTAX] Jenny abolishes `&T`, `&mut T`, and `&self`! Parameters default to read-only borrow (`x: T`, `self`); use `mut` or `own`.",
           vscode.DiagnosticSeverity.Error
         );
-        d.source = "jenny-v2";
+        d.source = "jenny";
         d.code = "E0101";
         diags.push(d);
       }
@@ -117,24 +254,38 @@ function activate(context) {
         const range = new vscode.Range(i, col, i, col + 3);
         const d = new vscode.Diagnostic(
           range,
-          "[E0102_FORBIDDEN_LET_BINDING] Jenny v2.0 uses `val` (immutable) or `var` (mutable), never `let`.",
+          "[E0102_FORBIDDEN_LET_BINDING] Jenny uses `val` (immutable), `var` (mutable), or `const` (compile-time constant), never `let`.",
           vscode.DiagnosticSeverity.Error
         );
-        d.source = "jenny-v2";
+        d.source = "jenny";
         d.code = "E0102";
         diags.push(d);
       }
 
-      if (ext === ".jn" && codePart.trimEnd().endsWith(";")) {
-        const semiCol = codePart.lastIndexOf(";");
-        const range = new vscode.Range(i, semiCol, i, semiCol + 1);
+      const optMatch = codePart.match(/\bOption\s*</);
+      if (optMatch) {
+        const col = codePart.indexOf(optMatch[0]);
+        const range = new vscode.Range(i, col, i, col + 6);
         const d = new vscode.Diagnostic(
           range,
-          "[W0103_TOLERANT_TRAILING_SEMICOLON] Jenny v2.0 is semicolon-free (trailing `;` is absorbed by the compiler).",
-          vscode.DiagnosticSeverity.Information
+          "[E0107_FORBIDDEN_OPTION_RESULT] Explicit `Option<T>` is forbidden; use built-in nullable syntax `T?`.",
+          vscode.DiagnosticSeverity.Error
         );
-        d.source = "jenny-v2";
-        d.code = "W0103";
+        d.source = "jenny";
+        d.code = "E0107";
+        diags.push(d);
+      }
+
+      const colonColonIdx = codePart.indexOf("::");
+      if (colonColonIdx >= 0) {
+        const range = new vscode.Range(i, colonColonIdx, i, colonColonIdx + 2);
+        const d = new vscode.Diagnostic(
+          range,
+          "[E0110_FORBIDDEN_DOUBLE_COLON] Path separator `::` is abolished; use `.` uniformly.",
+          vscode.DiagnosticSeverity.Error
+        );
+        d.source = "jenny";
+        d.code = "E0110";
         diags.push(d);
       }
     }
@@ -144,38 +295,63 @@ function activate(context) {
 
   function runCompilerCheckOnDisk(doc) {
     if (!isJennyRelatedDocument(doc)) return;
-    runFastEditorDiagnostics(doc);
-    const compilerScript = findCompilerScript(doc.fileName);
-    if (!compilerScript) return;
+    const compilerCli = findCompilerCli(doc.fileName);
+    if (!compilerCli) {
+      runFastEditorDiagnostics(doc);
+      return;
+    }
 
+    const compilerDir = path.dirname(path.dirname(compilerCli)); // <repo>/compiler
     cp.execFile(
-      "python",
-      [compilerScript, "--check-file", doc.fileName],
-      { cwd: path.dirname(compilerScript), timeout: 8000 },
+      "node",
+      [compilerCli, "check", doc.fileName, "--ai-json", "--allow-vnext"],
+      { cwd: compilerDir, timeout: 10000, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout) => {
-        if (err && !stdout) return;
+        if (err && !stdout) {
+          runFastEditorDiagnostics(doc);
+          return;
+        }
         try {
           const report = JSON.parse(stdout);
           const diags = [];
-          for (const item of report.diagnostics || []) {
-            const lineIdx = Math.max(0, (item.line || 1) - 1);
-            const lineText = lineIdx < doc.lineCount ? doc.lineAt(lineIdx).text : "";
-            const range = new vscode.Range(lineIdx, 0, lineIdx, Math.max(1, lineText.length));
-            const sev =
-              item.severity === "warning"
-                ? vscode.DiagnosticSeverity.Information
-                : vscode.DiagnosticSeverity.Error;
-            const msg = item.suggested_replacement
-              ? `[${item.code}] ${item.message}\n💡 Suggested Fix: ${item.suggested_replacement}`
-              : `[${item.code}] ${item.message}`;
-            const d = new vscode.Diagnostic(range, msg, sev);
-            d.source = "jenny-flow";
-            d.code = item.code;
+
+          for (const fd of report.fenceDiagnostics || []) {
+            const lineIdx = Math.max(0, (fd.line || 1) - 1);
+            const range = new vscode.Range(lineIdx, 0, lineIdx, 20);
+            const d = new vscode.Diagnostic(range, `[围栏] ${fd.message}`, vscode.DiagnosticSeverity.Error);
+            d.source = "jenny";
             diags.push(d);
           }
+
+          const pushCliDiag = (item) => {
+            const code = item.code || "E0105";
+            const isWarn = typeof code === "string" && code.startsWith("W");
+            const sev = isWarn ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error;
+            const range = spanToRange(doc, item.span);
+            const msg = item.fixRecipe
+              ? `${item.message}\n💡 修复建议：${item.fixRecipe}`
+              : item.message;
+            const d = new vscode.Diagnostic(range, msg, sev);
+            d.source = "jenny";
+            d.code = code;
+            diags.push(d);
+          };
+
+          for (const seg of report.segments || []) {
+            for (const item of seg.diagnostics || []) {
+              pushCliDiag(item);
+            }
+          }
+
+          for (const item of report.pairedDiagnostics || []) {
+            if (!item.span || !item.span.file || path.resolve(item.span.file) === path.resolve(doc.fileName)) {
+              pushCliDiag(item);
+            }
+          }
+
           diagCollection.set(doc.uri, diags);
         } catch (_) {
-          // Ignore parse errors during partial edits
+          runFastEditorDiagnostics(doc);
         }
       }
     );
@@ -188,37 +364,46 @@ function activate(context) {
         uriArg || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri);
       if (!targetUri) return;
       const filePath = targetUri.fsPath;
-      const compilerScript = findCompilerScript(filePath);
-      if (!compilerScript) {
-        vscode.window.showErrorMessage("Could not locate compiler/jenny-flow/jenny_flow.py in workspace.");
+      const compilerCli = findCompilerCli(filePath);
+      if (!compilerCli) {
+        vscode.window.showErrorMessage("Could not locate compiler/src/jenny.ts in workspace.");
         return;
       }
 
+      const compilerDir = path.dirname(path.dirname(compilerCli));
       outputChannel.show(true);
-      outputChannel.appendLine(`\n[Jenny] Running @example contract verification for: ${filePath} ...`);
+      outputChannel.appendLine(`\n[Jenny] Running reference execution (jenny run) for: ${filePath} ...`);
 
       cp.execFile(
-        "python",
-        [compilerScript, "--run-file", filePath],
-        { cwd: path.dirname(compilerScript), timeout: 15000 },
+        "node",
+        [compilerCli, "run", filePath, "--json"],
+        { cwd: compilerDir, timeout: 15000, maxBuffer: 4 * 1024 * 1024 },
         (err, stdout, stderr) => {
           if (stderr) outputChannel.appendLine(stderr);
           try {
             const res = JSON.parse(stdout);
-            outputChannel.appendLine(JSON.stringify(res, null, 2));
-            if (res.compile_ok && (res.examples || []).every((e) => e.passed)) {
-              const count = (res.examples || []).length;
+            const outcomes = res.outcomes || [];
+            for (const u of res.unsupported || []) {
+              outputChannel.appendLine(`  ◇ Unsupported: ${u}`);
+            }
+            for (const o of outcomes) {
+              const mark = o.kind === "pass" ? "✓" : "✗";
+              outputChannel.appendLine(`  ${mark} ${o.name}: ${o.kind}${o.detail ? ` (${o.detail})` : ""}`);
+            }
+            const passed = outcomes.filter((o) => o.kind === "pass").length;
+            const bad = outcomes.filter((o) => o.kind === "violation" || o.kind === "leak" || o.kind === "fail");
+            if (bad.length === 0) {
               vscode.window.showInformationMessage(
-                `✅ Jenny Module '${res.module}': All ${count}/${count} @example contract tests PASSED! (${res.compile_ms} ms)`
+                `✅ Jenny Run: ${passed}/${outcomes.length} tests passed (0 violations / 0 leaks).`
               );
             } else {
               vscode.window.showErrorMessage(
-                `❌ Jenny Module '${res.module}' verification failed. Check 'Spinning Jenny' output panel.`
+                `❌ Jenny Run: ${bad.length} failed/violated out of ${outcomes.length}. Check 'Spinning Jenny' output panel.`
               );
             }
-          } catch (e) {
+          } catch (_) {
             outputChannel.appendLine(stdout || String(err));
-            vscode.window.showErrorMessage("Failed to run Jenny @example tests.");
+            vscode.window.showErrorMessage("Failed to run Jenny tests. Check 'Spinning Jenny' output panel.");
           }
         }
       );
@@ -229,25 +414,17 @@ function activate(context) {
         uriArg || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri);
       if (!targetUri) return;
       const filePath = targetUri.fsPath;
-      const compilerScript = findCompilerScript(filePath);
-      if (!compilerScript) return;
-
-      cp.execFile(
-        "python",
-        [compilerScript, "--skeleton", filePath],
-        { cwd: path.dirname(compilerScript), timeout: 8000 },
-        async (err, stdout) => {
-          if (err || !stdout) {
-            vscode.window.showErrorMessage("Failed to generate .jn skeleton from .jni blueprint.");
-            return;
-          }
-          const doc = await vscode.workspace.openTextDocument({
-            language: "jenny",
-            content: stdout.trim() + "\n"
-          });
-          await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
-        }
-      );
+      try {
+        const src = fs.readFileSync(filePath, "utf8");
+        const skeleton = generateJnSkeletonFromJni(src);
+        const doc = await vscode.workspace.openTextDocument({
+          language: "jenny",
+          content: skeleton
+        });
+        await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+      } catch (e) {
+        vscode.window.showErrorMessage(`Failed to generate .jn skeleton: ${e.message}`);
+      }
     }),
 
     vscode.commands.registerCommand("jenny.previewBlueprint", async (uriArg) => {
@@ -260,7 +437,7 @@ function activate(context) {
     vscode.commands.registerCommand("jenny.checkFile", async () => {
       if (vscode.window.activeTextEditor) {
         runCompilerCheckOnDisk(vscode.window.activeTextEditor.document);
-        vscode.window.showInformationMessage("Jenny v2.0 contract & syntax check completed.");
+        vscode.window.showInformationMessage("Jenny compiler check (jenny check) completed.");
       }
     })
   );
@@ -275,13 +452,17 @@ function activate(context) {
 
       for (let i = 0; i < lines.length; i++) {
         const trimmed = lines[i].trim();
-        if (ext === ".jni" && (trimmed.startsWith("```jenny") || trimmed.startsWith("```jn"))) {
+        if (ext === ".jni" && isBlueprintFenceStart(trimmed)) {
           const range = new vscode.Range(i, 0, i, trimmed.length);
           lenses.push(
             new vscode.CodeLens(range, {
-              title: "▶ Run @example Contract Tests",
+              title: "▶ Run Blueprint Tests",
               command: "jenny.runExamples",
               arguments: [document.uri]
+            }),
+            new vscode.CodeLens(range, {
+              title: "🔍 Check Blueprint",
+              command: "jenny.checkFile"
             }),
             new vscode.CodeLens(range, {
               title: "🦴 Generate .jn Skeleton",
@@ -289,16 +470,16 @@ function activate(context) {
               arguments: [document.uri]
             }),
             new vscode.CodeLens(range, {
-              title: "👁️ Preview .jni Blueprint",
+              title: "👁️ Preview .jni",
               command: "jenny.previewBlueprint",
               arguments: [document.uri]
             })
           );
-        } else if (trimmed.startsWith("@example(")) {
+        } else if (/^test\s+"[^"]+"/.test(trimmed)) {
           const range = new vscode.Range(i, 0, i, trimmed.length);
           lenses.push(
             new vscode.CodeLens(range, {
-              title: "▶ Verify @example in Sandbox",
+              title: "▶ Run Jenny Test",
               command: "jenny.runExamples",
               arguments: [document.uri]
             })
@@ -307,12 +488,12 @@ function activate(context) {
           const range = new vscode.Range(i, 0, i, trimmed.length);
           lenses.push(
             new vscode.CodeLens(range, {
-              title: "▶ Run Module @example Contract Tests",
+              title: "▶ Run Module Tests (jenny run)",
               command: "jenny.runExamples",
               arguments: [document.uri]
             }),
             new vscode.CodeLens(range, {
-              title: "🔍 Check Contracts (--ai-json)",
+              title: "🔍 Check Module (jenny check)",
               command: "jenny.checkFile"
             })
           );
@@ -356,29 +537,40 @@ function activate(context) {
     )
   );
 
-  // Document Symbol Provider for .jn files
+  // Document Symbol Provider for .jn and .jni files
   const symbolProvider = {
     provideDocumentSymbols(document) {
       const symbols = [];
       const lines = document.getText().split(/\r?\n/);
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i].trim();
-        let m = line.match(/^(?:pub\s+)?(struct|enum|impl)\s+([A-Za-z0-9_]+)/);
+        let m = line.match(/^(?:pub\s+|pkg\s+)?(struct|union|enum|error|trait|impl|type|const|static)\s+([A-Za-z0-9_]+)/);
         if (m) {
-          const kind =
-            m[1] === "struct"
-              ? vscode.SymbolKind.Struct
-              : m[1] === "enum"
-              ? vscode.SymbolKind.Enum
-              : vscode.SymbolKind.Class;
+          const kindMap = {
+            struct: vscode.SymbolKind.Struct,
+            union: vscode.SymbolKind.Struct,
+            enum: vscode.SymbolKind.Enum,
+            error: vscode.SymbolKind.Enum,
+            trait: vscode.SymbolKind.Interface,
+            impl: vscode.SymbolKind.Class,
+            type: vscode.SymbolKind.TypeParameter,
+            const: vscode.SymbolKind.Constant,
+            static: vscode.SymbolKind.Variable
+          };
           const range = new vscode.Range(i, 0, i, lines[i].length);
-          symbols.push(new vscode.DocumentSymbol(m[2], m[1], kind, range, range));
+          symbols.push(new vscode.DocumentSymbol(m[2], m[1], kindMap[m[1]] || vscode.SymbolKind.Struct, range, range));
           continue;
         }
-        m = line.match(/^(?:pub\s+)?fn\s+([A-Za-z0-9_]+)\s*\(/);
+        m = line.match(/^(?:pub\s+|pkg\s+)?(?:async\s+|iter\s+)?fn\s+([A-Za-z0-9_]+)\s*(?:<[^>]*>)?\s*\(/);
         if (m) {
           const range = new vscode.Range(i, 0, i, lines[i].length);
           symbols.push(new vscode.DocumentSymbol(m[1], "fn", vscode.SymbolKind.Function, range, range));
+          continue;
+        }
+        m = line.match(/^test\s+"([^"]+)"/);
+        if (m) {
+          const range = new vscode.Range(i, 0, i, lines[i].length);
+          symbols.push(new vscode.DocumentSymbol(m[1], "test", vscode.SymbolKind.Event, range, range));
         }
       }
       return symbols;
@@ -386,7 +578,13 @@ function activate(context) {
   };
 
   context.subscriptions.push(
-    vscode.languages.registerDocumentSymbolProvider({ language: "jenny" }, symbolProvider)
+    vscode.languages.registerDocumentSymbolProvider(
+      [
+        { language: "jenny" },
+        { language: "markdown", pattern: "**/*.jni" }
+      ],
+      symbolProvider
+    )
   );
 
   // Document Lifecycle Listeners
