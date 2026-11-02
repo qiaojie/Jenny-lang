@@ -1,6 +1,6 @@
 # 编译期元编程 `@spin` 语义边界与语法遗留项收口提案（Compile-Time `@spin` & Syntax Tail Closure Proposal）
 
-> **状态**：**§2.3、§3.1、§3.2 已合入 next/00、next/04、next/09（2026-11-02，S2.0）**；**§3.3 待复审（2026-11-02 由 P-20 §6.3 移入，[37 号](../tests/37_p20_v3_arena_slice_delta_dry_run.md)推演）**；§2.1、§2.2 `@spin if` / `@spin fn` 语义待阶段 3 之后修订（须解决与 P-17 CTFE 的关系；诊断码不预占）
+> **状态**：**§2.3、§3.1、§3.2 已合入 next/00、next/04、next/09（2026-11-02，S2.0）**；**§3.3 复审通过后发现依据有误，§3.3.1 已更正，待增量复验（[39 号](../tests/39_arena_alias_write_rederivation.md)）**；§2.1、§2.2 `@spin if` / `@spin fn` 语义待阶段 3 之后修订（须解决与 P-17 CTFE 的关系；诊断码不预占）
 > **优先级**：**P1（文法单一真值源 `next/00` 附录 B 未决项清零）**
 > **建议实施阶段**：**阶段 2（`S1-8` Arena 文本/切片分配随 S2.3 落地；`try` 与 `@spin dsl` 文法裁剪随 `grammar-sync` 落地；`@spin if`/`@spin fn` 随阶段 3/4 落地）**
 > **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.2 / §3.6 / 附录 A.7 / 附录 B.2、[`../next/04_arena.md`](../next/04_arena.md) §2.4、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)
@@ -103,17 +103,16 @@ val TABLE: [256]u32 = @spin expr { crc32_table() }
 
 #### 3.3.1 前置修复：arena 对象的位置不外交（L0）
 
-**缺陷**：现行规范把“多个 `arena(mut)` 副本交错写”登记为只影响读到的值（core/00 §10.4、core/05 Arena 卡片第 7 行、09 号 S7）。前提是平凡对象不能取视图或借用，但 next/04 §4.2 又允许 `mut self` 方法和 `mut` 实参，两处矛盾。被调方不知道 `self` 来自 arena，会按“可写即独占”对载荷做借用绑定：
+**缺陷**（2026-11-02 更正，[39 号](../tests/39_arena_alias_write_rederivation.md)）：现行规范把“多个 `arena(mut)` 副本交错写”登记为只影响读到的值（core/00 §10.4、core/05 Arena 卡片第 7 行、09 号 S7）。前提是平凡对象不能取视图或借用，但 next/04 §4.2 又允许 `mut self` 方法和 `mut` 实参，两处矛盾。被调方不知道 `self` 来自 arena，字段窄化按名字，拦不住别名写：
 
 ```jenny fragment
-enum P { Ptr(arena Leaf), Num(i64, i64) }
-struct Node { p: P }
+struct Node { o: i64? }
 
 impl Node {
     fn m(mut self, alias: arena(mut) Node) -> i64 ! ArenaError {
-        if self.p is P.Ptr(leaf) {                  // leaf 借用载荷（core/02 §4.3）
-            alias.get_mut()?.p = P.Num(0, 0xdead)   // alias 可指向同一对象
-            return leaf.get()?.v                    // 载荷已是 Num 的比特（core/01：payload union）
+        if self.o != null {
+            alias.get_mut()?.o = null   // alias 可指向同一对象
+            return self.o + 1           // 窄化已失效
         }
         return 0
     }
@@ -121,7 +120,9 @@ impl Node {
 // p.get_mut()?.m(p)
 ```
 
-`leaf` 的 `{ idx, gen, obj }` 来自标量，`gen` 校验不是防线，这是安全代码里的任意读。同类还有 `if self.next != null { alias.get_mut()?.next = null; self.next.kind }`：窄化后免检访问会解引用空值。
+用两个指向同一位置的 `mut` 形参模拟，`jrt` 报 illtyped（`null + int`）。如果字段是带品牌的 arena 指针，免检访问会解引用空值（推导），违反 Ω₃ 第 3 款。
+
+> **已撤回**：本节原来的反例是枚举载荷类型混淆（`if self.p is P.Ptr(leaf)`）。它不成立：core/02 §4.1 规定 `TrivialCopy` 载荷是按位复制的独立值，别名写碰不到。
 
 **规则**：从 arena 对象出发的位置（经 `arena` / `arena(mut)` 解引用，或 `get_mut()` 绑定得到的字段路径）**只能读和写，不能交给其他代码**。
 
@@ -131,15 +132,15 @@ impl Node {
 | 写 | 字段路径赋值，`n.f.g = v`、`n.arr[i] = v`，路径只经 `struct` 字段、元组分量、定长数组下标；或整值 `x.set(v)` |
 | `mut self` 调用、`mut` 实参、`mut` 捕获 | **`E0325`**（改义） |
 | 视图、借用绑定、`for` 元素借用内联数组 | **`E0325`**（不变） |
-| 模式匹配 `if n.p is P.Ptr(v)` | 先把被匹配值复制到隐藏临时，`v` 绑定临时。别名写影响不到它 |
+| 模式匹配 `if n.p is P.Ptr(v)` | `v` 是按位复制的独立值（core/02 §4.1 现行语义），别名写影响不到它 |
 | 窄化 `if n.next != null` | **不窄化**字段路径，之后的免检访问报 `E0329`；先写 `val nx = n.next` |
 | 只读方法、只读实参 | 按位复制后传入（不变） |
 
-**依据**：字段路径只经固定布局，别名写改变不了路径上任何一步的合法性；路径不进入枚举载荷和 `T?`，后两者只能整值读写。需要 `mut` 方法时写 `var c = x.get()?; c.m(); x.set(c)`。
+**依据**：只要 arena 位置不交给其他代码，就没有“以为独占”的窄化；A3“可写即独占”也继续在全语言成立。字段路径只经固定布局，别名写改变不了路径上任何一步的合法性；路径不进入枚举载荷和 `T?`，后两者只能整值读写。需要 `mut` 方法时写 `var c = x.get()?; c.m(); x.set(c)`。
 
 **`x.set(v)`**：`arena(mut, 'a) T.set(self, v: T) -> void`，`arena(mut) T.set(self, v: T) -> void ! ArenaError`。整值复制，期间不运行用户代码。
 
-**复制消除的义务**：`get()` 和只读调用的复制可以优化掉，但必须同时满足：能证明调用期内没有经其他副本的写入；消除后持读者计数，因为被调方可能销毁域。证明不了就保留复制。否则被调方里的借用绑定会重新暴露上面的缺口（37 号 🟠-1）。
+**复制消除的义务**：`get()` 和只读调用的复制可以优化掉，但必须同时满足：能证明调用期内没有经其他副本的写入；消除后持读者计数，因为被调方可能销毁域。证明不了就保留复制。否则被调方里的字段窄化会重新暴露上面的缺口（37 号 🟠-1，39 号）。
 
 **受影响的现行规则**：next/04 §0.1 第 35 条（其“struct”列举与 §4.2 公式不一致，以公式为准，`enum` 可写）、§4.2 表第 2 行与“已知边界”段，core/00 §10.4 的前提，core/05 Arena 卡片第 7、17 行，09 号 S7。
 
