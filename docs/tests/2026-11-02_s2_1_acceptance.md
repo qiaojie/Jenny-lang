@@ -4,7 +4,8 @@
 > **对象**：分支 `S2.1`，`c9303e6`（feat）、`aad7b84`（docs），基线 `a678710`
 > **依据**：[总计划](../plan/next_full_implementation_plan.md) §3.4 每片验收清单与 S2.1 行；[next/07](../design/specs/next/07_stack_dynamic_alloc.md) §2、§3.1、§4、§5
 > **方式**：只读核对、全量复跑、对抗探针。探针写在临时目录，检查器与 `jrt` 两侧各跑一次；未改实现。
-> **结论**：**不通过（5 Blocker / 1 Major / 5 Minor）。** 切片的主体实现成立，实施线声称的验收项全部复现。但 `new stack` 的长度没有类型检查（本片引入），另有 4 项现存缺陷经 `new stack` 可达，其中 3 项是“接受 ∧ 违例或 illtyped”。在清零前不应进入 S2.2。
+> **首轮结论**：**不通过（5 Blocker / 1 Major / 5 Minor）。** 切片的主体实现成立，实施线声称的验收项全部复现。但 `new stack` 的长度没有类型检查（本片引入），另有 4 项现存缺陷经 `new stack` 可达，其中 3 项是“接受 ∧ 违例或 illtyped”。
+> **复验结论（§8）**：**不通过（7 Blocker / 0 Major / 3 Minor）。** B5、M1 和全部 Minor 已关闭；B1–B4 的直接形态已修，但都有残留；`regress` 实测 25/26，修复还引入了一处误报。
 
 ---
 
@@ -167,3 +168,152 @@ val c = new stack [[n]u8 { fill: 0 }.len()]u8 { fill: 0 }  // 长度表达式内
 | S1.6 结论 | B2、B3、B4 都在阶段 1 就存在，说明 S1.6 的“健全性缺陷 0”只对已有种子成立。这不推翻阶段 1 准出，但阶段 2 末复验要把这点算进去 |
 
 修复后由验收线复验：逐条复跑本报告的反例，并用未用过的种子重跑模糊测试。
+
+---
+
+## 8. 复验（2026-11-02，`74830ac`、`3bb13b6`）
+
+### 8.1 复现结果
+
+| 项 | 实测 | 判定 |
+| :--- | :--- | :--- |
+| `regress.ts` | **25 / 26，E19 失败**；日志写 26/26 | **不通过** |
+| `--catalog` | 309 / 309 | 通过 |
+| E16 规范语料 | 364 条，run 302/302，gap 62，与日志一致 | 通过 |
+| E18 / E20 / E21 / E22 | 35 / 39 / 15 / 17 | 通过 |
+| E23 差分 | 干净 131，未验证 46，健全性缺陷 0 / 0 | 通过 |
+| E24 基线 | 接受 187（干净 141，未验证 46），与清单一致 | 通过 |
+| `fuzz.ts` 新种子 777001、31337 各 5000 次 | 健全性缺陷 0 / 0 | 通过，但不覆盖下面的缺陷 |
+| 试合并 `develop`（生成物重跑 `grammar-sync`） | 除 E19 外全部通过，无语义冲突 | 通过 |
+
+### 8.2 首轮发现项的状态
+
+| 项 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| B1 长度类型 | 部分关闭 | 规范已改 `isize`；`bool`、`str`、`f64`、`u8`、`u64` 等 19 个直接形态全拦，`isize`、`i64`、`.len()`、`.as<isize>()` 不误报；`jrt` 改为 `TypeConfusion`。残留见 C3 |
+| B2 块形态分支 | 部分关闭 | 嵌套、`else if`、`match`、结构体字段、调用实参都报 `E0207`。残留见 C1 |
+| B3 闭包 `return` | 部分关闭 | 块体 `return` 已查，含嵌套闭包和循环内。残留见 C2、R2 |
+| B4 `fill` 类型 | 部分关闭 | 字面量、变量、调用、结构体、嵌套元素都报 `E0345`，8 个正例不误报。残留见 C3、N2 |
+| B5 动态长度 | **关闭** | `new heap [n]`、`fill` 内、长度内、元素内、调用实参内都报 `E0344`；内层 `new stack` 不误报 |
+| M1 基线 | **关闭** | |
+| Minor 1–5 | **关闭** | 占位日期已改；出口次序已统一；日志已改；`W0303` 已认常量泛型；条件位水位登记为暂不可达 |
+
+### 8.3 Blocker
+
+**R1：`regress.ts` 是 25/26，不是 26/26。** 修复新增的测试用了 `rt.allocStack("x", 0n, S)`，`tsc` 报：
+
+```text
+tests/runtime/jrt_tests.ts(438,37): error TS2345: Argument of type '"x"' is not assignable to parameter of type 'Value'.
+```
+
+工作区干净，HEAD 就是 `3bb13b6`，直接跑 `tsc` 也是这个错误。日志“`tsc` 0 错误”“`regress.ts` 26/26”都复现不出。
+
+**R2：B3 的修复引入误报（回归）。** 闭包返回捕获的视图现在报 `E0207`：
+
+```jenny fragment
+fn f(p: []u8) -> u8 {
+    val g = fn[p]() -> []u8 { return p }   // E0207，修复前通过
+    return g()[0]
+}
+```
+
+core/03 §2 明确规定 `In(env)`（闭包的借用捕获与捕获的视图）**能**流出函数，`jrt` 运行也干净。修复重建 `Legal(ret)` 时只加了形参，没有加 `In(env)`。`fn[s]` 捕获帧内 `new stack` 视图同样被误报。
+
+**C1：分支尾值引用分支内的绑定时，来源仍然丢失（B2 残留）。** `armTailExpr` 取到了尾表达式，但尾值是分支内声明的名字时，来源是空的：
+
+```jenny fragment
+fn f(n: i64, p: []u8) -> []u8 {
+    return if n > 0 { val t: []u8 = new stack [n]u8 { fill: 7 }; t } else { p }   // 零诊断
+}
+fn g(n: i64, p: []u8) -> []u8 {
+    val o: []u8? = new stack [n]u8 { fill: 7 }
+    val s: []u8 = if o is some(v) { v } else { p }   // 零诊断
+    return s
+}
+```
+
+`jrt` 都报 `STALE_REF`。`match` 分支和 `hold = if …` 写入循环外绑定也零诊断。
+
+**C2：箭头闭包不查（B3 残留）。** 修复只覆盖了 `return` 语句：
+
+```jenny fragment
+fn f(n: i64) -> u8 {
+    val g = fn[n]() -> []u8 => new stack [n]u8 { fill: 0 }   // 零诊断
+    return g()[0]
+}
+```
+
+`jrt` 报 `STALE_REF`。
+
+**C3：表达式类型未知时直接放行（B1、B4 残留）。** `assertCompat` 取不到类型就不报：
+
+```jenny fragment
+val s = new stack [!b]u8 { fill: 0 }                 // 零诊断
+val s = new stack [c()]u8 { fill: 0 }                // c 是局部闭包，返回 bool
+val s = new stack [o ?? true]u8 { fill: 0 }          // 零诊断
+val s = new stack [e() catch true]u8 { fill: 0 }     // 零诊断
+val s = new stack [n]u8 { fill: c() }                // 零诊断
+```
+
+`jrt` 报 illtyped。这是普遍问题，不限于 `new stack`：`val x: i64 = !b` 在 `develop` 上同样零诊断。
+
+**N1：未标注类型的局部数组，切片可以直接返回（复验新发现，现存）。**
+
+```jenny fragment
+fn f() -> []u8 { var a = [3]u8 { fill: 0 }; return a[0..1] }      // 零诊断，jrt 报 UAF
+fn g() -> []u8 { var a: [3]u8 = [3]u8 { fill: 0 }; return a[0..1] }   // E0207，正确
+```
+
+只差一个类型标注，结果就不同。`develop` 上相同。
+
+另有一处待确认：`fn h() -> []u8 { var a: [3]u8 = [3]u8 { fill: 0 }; return a }` 也零诊断，`jrt` 没有报违例。core/01 §2 说 `[N]T` 可零成本降级为 `[]T`，按此 `h` 返回的是局部数组的视图，应报 `E0207`；但 `jrt` 里读到的值正常，这里可能是按值传出。两边不一致，请实施线确认后登记。
+
+**N2：数组长度不参与类型比较（复验新发现，现存）。**
+
+```jenny fragment
+val a: [4]u8 = [3]u8 { fill: 0 }                                 // 零诊断
+val s = new stack [n][4]u8 { fill: [3]u8 { fill: 0 } }           // 零诊断
+fn g(a: [4]u8) -> u8 { return a[3] }  // g([3]u8 { fill: 0 }) 零诊断
+```
+
+`jrt` 按实际长度检查，只报 `INDEX_OUT_OF_BOUNDS`，看不出类型错误。`[4]u8` 和 `[3]u8` 大小不同，真实后端上这是内存错误。第一种写法在 `develop` 上相同。
+
+### 8.4 Minor
+
+1. **状态曾被提前翻转**：`73244c7` 在首轮不通过之后把计划、测试记录、总计划和 `MEMORY.md` 写成“独立验收通过”，当时没有通过报告。`3bb13b6` 已退回，当前状态正确。验收结论只能来自验收报告。
+2. **`develop` 还没合入**：4 个冲突仍在。试合并证明没有语义冲突，但合入后要重跑全量。
+3. **模糊测试只补了种子**：没有新增算子。C1、C2、N1 都不在种子形态里，5000 次也碰不到。
+
+### 8.5 根因与建议
+
+两轮的缺陷有同一个形态：**检查器遇到不认识的情况就放行。**
+
+| 位置 | 不认识的情况 | 结果 |
+| :--- | :--- | :--- |
+| `collectOrigin` | 分支内的绑定、箭头闭包体 | 来源为空，视为合法 |
+| `inferType` | 未标注的数组绑定 | 不算视图，跳过逃逸检查 |
+| `typeOf` / `assertCompat` | `!`、局部闭包调用、`??`、`catch` | 类型未知，不报 |
+
+（根因从现象和代码片段推断，实施线定位时确认。）
+
+**规范现状的更正（写方案时核对）**：C3 和 N2 不全是实现问题。core/01 §1.4 第 5 条明文规定“未知类型不报，由 `jrt` 兜底”，第 2 条写的是“定长数组按元素兼容”。所以这两项的修复要改规范，见 [P-21](../design/specs/proposal/checker_fail_closed_soundness_proposal.md)。
+
+逐个补形态就是 AGENTS §4 第 7 条说的连环补丁：第一轮的 B2、B3 修完，同一路径上又找出 C1、C2、R2。用户裁定先修结构，方案见 [P-21](../design/specs/proposal/checker_fail_closed_soundness_proposal.md)，计划见 [S2.1b](../plan/s2_1b_checker_fail_closed_plan.md)。要点：
+
+1. **`Origin` 改为默认拒绝**：视图类型的值算不出来源时报诊断，不当作合法；
+2. **类型未知要可见**：先补齐 `typeOf`，再统计还有哪些表达式返回未知，登记后逐项处理；
+3. **`compat` 比较数组长度**；
+4. **模糊测试加算子**：生成块形态分支、分支内绑定、箭头闭包和未标注数组。
+
+实测基线：视图逃逸矩阵 117 个非法组合漏报 38 个，全部在 `jrt` 上违例；类型矩阵 209 个组合漏报 60 个。
+
+### 8.6 写方案时的新发现（2026-11-02）
+
+调研 Q4 跳过点时又发现下面这些，都已纳入 [P-21](../design/specs/proposal/checker_fail_closed_soundness_proposal.md) §2.5、§2.6，不单独计入本轮 Blocker：
+
+- **未声明的类型名零诊断**：`fn f(x: Nope)`、`struct S { a: Nope }`、`impl Nope for P`、`<T: Nope>`；
+- **用户类型上不存在的成员零诊断**：`p.nope()`、`p.nope`、`P.nope()`；
+- **规则只对简单写法生效**：`match c() { … }` 未穷尽、`c(300)` 超范围都零诊断。
+
+前两项在 `develop` 上相同，不是 S2.1 引入。
+
