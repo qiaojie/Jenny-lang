@@ -507,7 +507,14 @@ export function desugarExpr(e: Expr): CoreExpr {
     case "TupleExpr":
       return seq(e.span, e.items.map(desugarExpr));
     case "ArrayLitExpr":
-      return seq(e.span, e.items.map(desugarExpr));
+      return {
+        kind: "arrlit",
+        len: null,
+        elem: null,
+        fill: null,
+        items: e.items.map(desugarExpr),
+        span: e.span,
+      };
     case "CallExpr":
       return {
         kind: "call",
@@ -526,7 +533,18 @@ export function desugarExpr(e: Expr): CoreExpr {
             : (path[path.length - 1] ?? "");
         return { kind: "struct", typeName: tn, fields: fieldExprs(e.init.items), span: e.span };
       }
-      return seq(e.span, [...(e.head.kind === "ArrayHead" ? [desugarExpr(e.head.len)] : []), ...initExprs(e.init)]);
+      if (e.head.kind === "ArrayHead") {
+        // S2.1b-2 N1：`[n]T { … }` 数组构造保型到 Core，定型为 array<elem>
+        return {
+          kind: "arrlit",
+          len: desugarExpr(e.head.len),
+          elem: coreType(e.head.elem) ?? { kind: "unknown" },
+          fill: e.init.kind === "FillInit" ? desugarExpr(e.init.value) : null,
+          items: e.init.kind === "FillInit" ? [] : initExprs(e.init),
+          span: e.span,
+        };
+      }
+      return seq(e.span, initExprs(e.init));
     }
     case "NewExpr": {
       const op = e.operand;
@@ -622,12 +640,25 @@ export function desugarExpr(e: Expr): CoreExpr {
         ty: coreType(p.type),
         span: p.span,
       }));
+      const cbody = armStmts(e.body);
+      // S2.1b-2 O3：尾表达式脱糖为 `return e`，逃逸检查与显式 return 同口径
+      // （箭头 `=> e` 与块尾值同规则：块尾 expr 语句改写为 return 语句）
+      const clast = cbody[cbody.length - 1];
+      if (clast !== undefined && clast.kind === "expr") {
+        cbody[cbody.length - 1] = { kind: "return", value: clast.expr, span: clast.span };
+      } else if (clast !== undefined && clast.kind === "block") {
+        const inner = clast.stmts as CoreStmt[];
+        const l2 = inner[inner.length - 1];
+        if (l2 !== undefined && l2.kind === "expr") {
+          inner[inner.length - 1] = { kind: "return", value: l2.expr, span: l2.span };
+        }
+      }
       return {
         kind: "closure",
         captures,
         params,
         ret: coreType(e.ret !== null ? e.ret.type : null),
-        body: armStmts(e.body),
+        body: cbody,
         span: e.span,
       };
     }

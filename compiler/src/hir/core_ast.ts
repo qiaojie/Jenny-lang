@@ -97,6 +97,15 @@ export type CoreExpr =
       readonly args: readonly CoreArg[];
       readonly span: SourceSpan;
     }
+  | {
+      /** 数组构造（S2.1b-2 N1）：`[a, b, …]` 与 `[n]T { fill: v }` / `[n]T { a, b }` */
+      readonly kind: "arrlit";
+      readonly len: CoreExpr | null;
+      readonly elem: CoreType | null;
+      readonly fill: CoreExpr | null;
+      readonly items: readonly CoreExpr[];
+      readonly span: SourceSpan;
+    }
   | { readonly kind: "opaque"; readonly path: readonly string[] | null; readonly span: SourceSpan };
 
 export interface CoreCapture {

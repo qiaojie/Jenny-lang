@@ -795,6 +795,17 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
     case "stackalloc":
       // S2.1：`new stack [n]T { fill: v }` 定型为 []T 视图（next/07 §2 第 1 条）
       return { kind: "slice", elem: e.elem };
+    case "arrlit": {
+      // S2.1b-2 N1：数组构造定型为 array<elem>；无标注时取首元素类型
+      const el =
+        e.elem ??
+        (e.items.length > 0
+          ? inferType(model, e.items[0]!, env)
+          : e.fill !== null
+            ? inferType(model, e.fill, env)
+            : null);
+      return { kind: "array", elem: el ?? { kind: "unknown" } };
+    }
     case "call":
       return callRet(model, e, env);
     case "pipe": {
@@ -846,6 +857,14 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
         if (e.exprs.length === 2) {
           if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
             return name("bool");
+          }
+          if (e.op === "??") {
+            // S2.1b-2：`x ?? y` 定型为剥空的左操作数（core/01：结果与 T 同型）；
+            // 左侧为 null 字面量（T? 元素未知）时取右操作数类型
+            const nl = inferType(model, e.exprs[0]!, env);
+            if (nl === null) return null;
+            const pl = peelNullable(nl);
+            return pl.kind === "unknown" ? inferType(model, e.exprs[1]!, env) : pl;
           }
           const lt = inferType(model, e.exprs[0]!, env);
           if (lt === null) return null;

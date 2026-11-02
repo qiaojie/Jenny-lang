@@ -191,6 +191,10 @@ class Checker {
   private curTypeParams: ReadonlySet<string> = new Set();
   private curImpl: FlowImpl | null = null;
   private legalRet: ReadonlySet<string> = new Set();
+  /** S2.1b-2 O2：branch 臂尾表达式在其作用域内算出的来源（键为尾表达式节点） */
+  private armOrg = new Map<CoreExpr, Set<string>>();
+  /** S2.1b-2 O2：已求值一次的表达式——return 先跑 checkExpr 再溯源时防重复检查 */
+  private checkedOnce = new Set<CoreExpr>();
   private seqCounter = 0;
   /**
    * S2.1 LocalFrame 作用域水位（next/07 §2 第 2 条）：`new stack` 视图的 Origin
@@ -596,6 +600,9 @@ class Checker {
       this.stack = this.cloneOf(parent);
       this.flow = "fall";
       this.checkStmts(arm);
+      // S2.1b-2 O2：臂尾来源在臂作用域存活时计算并记忆（臂内绑定、模式绑定）
+      const tail = armTailExpr(arm);
+      if (tail !== null) this.armOrg.set(tail, this.viewOrigin(tail));
       if (this.flow === "fall") normal.push(this.stack);
       else if (this.flow === "return") returned = true;
     }
@@ -637,7 +644,11 @@ class Checker {
     const backEdges = [...bucket.continues];
     if (bodyFlow === "fall") backEdges.push(bodyStack);
     this.noteBackEdges(parent, entry, backEdges, e.span);
-    this.phiMoved(parent, bucket.breaks);
+    // S2.1b-2 O1：出环汇合 = 父栈 ∪ 体尾 ∪ 各 break / continue 边——
+    // 循环体内对外层绑定的视图源吸收（克隆栈上）必须写回父栈，否则 `return o` 漏查
+    const alts: Binding[][][] = [parent, ...bucket.breaks, ...bucket.continues];
+    if (bodyFlow === "fall") alts.push(bodyStack);
+    this.phiMoved(parent, alts);
   }
 
   private noteBackEdges(
@@ -975,8 +986,16 @@ class Checker {
     else this.checkExpr(expr);
   }
 
+  private checkExprOnce(e: CoreExpr): void {
+    if (this.checkedOnce.has(e)) return;
+    this.checkedOnce.add(e);
+    this.checkExpr(e);
+  }
+
   private checkReturn(value: CoreExpr | null, span: SourceSpan, skipView = false): void {
     if (value === null) return;
+    // S2.1b-2 O2：branch 值先求值——臂内绑定的来源在臂作用域内算好再溯源
+    if (!skipView && value.kind === "branch") this.checkExprOnce(value);
     if (!skipView) this.checkRetView(value, span);
     const peeled = this.peelOwn(value);
     if (peeled.owned) {
@@ -986,7 +1005,7 @@ class Checker {
     // S1.3 B1：视图返回（含 `T → dyn` 隐式擦除）是借用/视图转发，不是拥有值移交
     const rt = this.curRet;
     if (!skipView && isView(this.model, rt, this.curTypeParams)) {
-      this.checkExpr(value);
+      this.checkExprOnce(value);
       return;
     }
     const path = this.rootPath(value);
@@ -1011,7 +1030,7 @@ class Checker {
       this.copyPlace(value);
       return;
     }
-    this.checkExpr(value);
+    this.checkExprOnce(value);
   }
 
   /**
@@ -1061,7 +1080,14 @@ class Checker {
     const out = new Set<string>();
     const saved = this.contractAccum;
     this.contractAccum = new Set<string>();
-    if (this.isViewTy(this.inferType(e))) this.collectOrigin(e, out);
+    const ty = this.inferType(e);
+    if (ty === null) {
+      // S2.1b-2 O5：类型算不出时按来源收集；仍无据 = 证不出（P-21）——记 {unknown}，去向一律拒
+      this.collectOrigin(e, out);
+      if (out.size === 0) out.add("unknown");
+    } else if (this.isViewTy(ty)) {
+      this.collectOrigin(e, out);
+    }
     const via = this.contractAccum;
     this.contractAccum = saved;
     if (saved !== null) for (const t of via) saved.add(t);
@@ -1147,10 +1173,25 @@ class Checker {
         return;
       case "branch":
         // 验收 B2：块形态臂（`{ … }`）的产出在块尾 expr，经 armTailExpr 下钻取源
+        // S2.1b-2 O2：优先取臂作用域内记忆的来源（臂内 / 模式绑定在其环境中算出）
         for (const arm of e.arms) {
           const tail = armTailExpr(arm);
-          if (tail !== null) this.collectOrigin(tail, out);
+          if (tail === null) continue;
+          const s = this.armOrg.get(tail);
+          if (s !== undefined) for (const t of s) out.add(t);
+          else this.collectOrigin(tail, out);
         }
+        // fallthrough 臂 = 条件值直通（`catch` 的成功边、`&&`/`||` 左值、match 未中臂）
+        if (e.fallthrough) this.collectOrigin(e.cond, out);
+        return;
+      case "seq":
+        // `x ?? y` 与非分支 seq：结果来源为各操作数来源之并（非视图操作数恒空集）
+        for (const x of e.exprs) this.collectOrigin(x, out);
+        return;
+      case "arrlit":
+        for (const x of e.items) this.collectOrigin(x, out);
+        if (e.fill !== null) this.collectOrigin(e.fill, out);
+        if (e.len !== null) this.collectOrigin(e.len, out);
         return;
       case "closure":
         // 借用捕获（默认 / mut）记被借位置；own / copy 捕获的视图值带入其 Origin
@@ -1162,11 +1203,19 @@ class Checker {
               if (b !== null) for (const t of b.origin) out.add(t);
             }
           } else if (c.init !== null) {
-            // S1.6：`fn[k = expr]` 初始化器为右值时按语句级临时封锁（core/03 §3.4，E0207）；为位置时借该位置
-            out.add(this.placeRoot(c.init) ?? "temp");
+            // S1.6：`fn[k = expr]` 初始化器为右值时按语句级临时封锁（core/03 §3.4，E0207）；为位置时借该位置。
+            // S2.1b-2 O4：视图类型初始化器按视图值 Origin 溯源（指针经借用读出），非视图才借位置。
+            const it = this.inferType(c.init);
+            if (this.isViewTy(it)) this.collectOrigin(c.init, out);
+            else out.add(this.placeRoot(c.init) ?? "temp");
           } else {
-            const tok = this.placeRoot({ kind: "ident", name: c.name, span: c.span });
-            if (tok !== null) out.add(tok);
+            // 借用捕获绑定本身：视图绑定借出的是指针，来源 = 绑定 Origin；非视图位置借位置
+            const b = this.lookup(c.name);
+            if (b !== null && this.isViewTy(b.ty)) for (const t of b.origin) out.add(t);
+            else {
+              const tok = this.placeRoot({ kind: "ident", name: c.name, span: c.span });
+              if (tok !== null) out.add(tok);
+            }
           }
         }
         return;
@@ -2156,13 +2205,36 @@ class Checker {
         const sTp = this.curTypeParams;
         const sBound = this.closureBoundary;
         this.curFn = null;
-        this.curRet = e.ret;
+        // S2.1b-2：未标注 ret 的闭包按体尾 return 值定型——产出视图同样过逃逸检查
+        let inferredRet = e.ret;
+        if (inferredRet === null) {
+          // 体尾 return（O3 脱糖产物：箭头 / 块尾值）的定型，取不到则保持未知
+          let stmts: readonly CoreStmt[] = e.body;
+          for (let s = stmts[stmts.length - 1]; s !== undefined && s.kind === "block"; s = stmts[stmts.length - 1]) {
+            stmts = s.stmts;
+          }
+          const tailStmt = stmts[stmts.length - 1];
+          if (tailStmt !== undefined && tailStmt.kind === "return" && tailStmt.value !== null) {
+            inferredRet = this.inferType(tailStmt.value);
+          }
+        }
+        this.curRet = inferredRet;
         this.curImpl = null;
         // 验收 B3：闭包体内 return 按闭包自身 ret 检查——Legal(ret) 同形参规则重建
         const clLegal = new Set<string>(["static"]);
         for (const p of e.params) {
           if (isView(this.model, p.ty, this.curTypeParams)) clLegal.add(`in:${p.name}`);
           if (placeCanEscape(this.model, p, this.curTypeParams)) clLegal.add(`place:${p.name}`);
+        }
+        // S2.1b-2 O4：捕获来源中的 In / Static / env 令牌对闭包合法（In(env) 补位）；
+        // local / place / temp 仍非法——栈闭包逃逸照旧拦
+        for (const c of e.captures) {
+          const org =
+            c.init !== null ? this.viewOrigin(c.init) : (this.lookup(c.name)?.origin ?? new Set<string>());
+          for (const t of org) {
+            const r = this.tokRootForm(t);
+            if (r === "static" || r === "env" || r.startsWith("in:")) clLegal.add(r);
+          }
         }
         this.legalRet = clLegal;
         this.closureBoundary = {
@@ -2262,6 +2334,12 @@ class Checker {
         // S2.1：len / fill 只读求值，其内部 own / 调用照常检查（§2.5 求值次序 n → v）
         this.checkExpr(e.len);
         this.checkExpr(e.fill);
+        break;
+      case "arrlit":
+        // S2.1b-2 N1：数组元素同字面量字段是消费位置（F6）；len / fill 只读求值
+        for (const x of e.items) this.consumeInit(x, false, e.elem);
+        if (e.len !== null) this.checkExpr(e.len);
+        if (e.fill !== null) this.consumeInit(e.fill, false, e.elem);
         break;
     }
   }
