@@ -133,7 +133,7 @@ stateDiagram-v2
 | **5. 独占堆盒：`heap U` / `heap? U`** | `ContainsOwningArena(U)` | **`Send = Send(U)`**：若 `ContainsOwningArena(U)` 为真，发送/接收时通过非空盒指针 `*h` 解引用对内部 `U` 递归执行握手（闭合 `heap Document` 路径！） |
 | **6. 动态容器：`Vec<U>`、`HashMap<K, V>`、`HashSet<K>`、`VecDeque<U>`、`SlotBuf<U>`** | 只要元素 `ContainsOwningArena` 即受限 | **当元素 `ContainsOwningArena == true` 时，强制 `Send = false`（报 `E0704`）**！禁止动态容器装载 `BumpArena` 主柄跨线程移交（故无需 `JnTypeDict` 握手钩子）；而装载 `arena T` 指针的 `Vec<CombatUnit>` 因 `ContainsOwningArena == false` 照常 `Send = true`！ |
 | **7. 跨线程共享与原子槽：`shared(mode) U`、`AtomicHeap<U>`、`AtomicShared<U>`** | — | **当 `ContainsOwningArena(U) == true` 时，强制拒绝构造 / `Send = false`（报 `E0704`）** |
-| **8. 闭包、纤程帧与动态特征对象：`heap fn`、冷 `Fiber<U>`、`dyn Trait`** | — | **禁止捕获或擦除含 `ContainsOwningArena` 的绑定跨线程投递（`Send = false`，报 `E0704`）** |
+| **8. 闭包、纤程帧与动态特征对象：`heap fn`、冷 `Fiber<U>`、`dyn Trait`** | — | **擦除后再跨线程一律禁止（`Send = false`，报 `E0704`）。例外（2026-11-02 用户裁定）：内建投递入口（位点 2、3）的闭包字面量或 `async` 调用，直接 `own` 捕获含 `BumpArena` 的绑定时允许：入口静态可见捕获项，按路径握手** |
 
 2. **完整的跨线程移交握手位点表**：
    - 位点 1：`Channel<T>.send(own v)` 发送入口与 `recv()` 接收出口；
@@ -560,3 +560,36 @@ v2.0 把本提案改成 P-22 的同时，`S2.1` 上的检查器提案也按裁�
 | **C.4 / #1**：域退出第 7 步全局表扫描 $O(n)$ 问题 | **已修复（§2.1、§2.4、§2.5）**：在 `JnArenaEntry` 中增设载体私有侵入式双向链表指针（`prev_owned` / `next_owned`），载体头维护 `owned_arena_head`；分配、销毁、发送解绑与接收认领均为 $O(1)$ 链表操作，域退出第 7 步仅遍历 `owned_arena_head` 链表（与全局表总容量无关）。 |
 | **C.4 / #2**：附录 B 诊断码叙述更新 | **已修复（附录 B）**：同步清理附录 B 中已被替换的 `E0705` / `W0302` 硬编码引用。 |
 | **C.4 / #3**：`ARENA_SLICE_BAD_LENGTH` 同步 `FaultCode`（`next/10`） | **已修复（`P-07 §3.3.3` & `§3.3.5`）**：明确 `ARENA_SLICE_BAD_LENGTH` 同时登记至 `next/08 §4` 故障码表与 `next/10` 的 `FaultCode` 内建枚举，保持 1:1 映射。 |
+
+---
+
+## 附录 E：v2.1 复审（2026-11-02）
+
+> **对象**：`c064822` 的本提案 v2.1 与 P-07 §3.3 的修订。
+> **方式**：对照附录 C 逐项核对，示例用编译器解析。丙的内容仍是纸面，未运行。
+> **结论**：**甲、乙通过，可按批次 2B′ 在 S2.3 前合入，前提是 39 号通过独立复审。丙方向成立，E.2 的矛盾已裁定，S3 合入前补推演。**
+
+### E.1 附录 C 的状态
+
+| 项 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| C1 `Send` 路径 | **关闭** | §2.4 改成对判定表全部构造器的封闭分类，`heap U`、`U?` 走路径握手，容器、`shared`、擦除类型拒绝 |
+| C2 `.await` 禁令 | **关闭** | 放到 `WorkStealing` 投递入口，不再占 `E0705`，不影响 `ThreadPinned` |
+| C3 `E0217` | **关闭** | core/04 §2.2 判据加 `¬DomainBound`，`DomainBound` 基例独立定义 |
+| C.3 #1 码号 | **关闭** | 不再预占 |
+| C.3 #2 `@safe` | **关闭** | 引用 P-07 §3.4 |
+| C.3 #3 示例 | **关闭** | 实测：范式 2 和 P-07 §3.3.4 除门禁外只剩 `E0106`（`arena(mut)` 字段写，S2.3 实现点）；范式 1 只剩语句级 `@safe` 未实现 |
+| C.3 #4 空切片 | **关闭** | 增加 `a.empty_slice<T>()` |
+| C.3 #5 39 号代价 | **关闭** | 两项约束已写入，39 号标为待复审 |
+| C.4 | **关闭** | 载体链表使域退出不用扫全表，`FaultCode` 同步 |
+
+### E.2 Major（丙，S3 前）
+
+**位点表和判定表矛盾。** §2.4 判定表第 8 行禁止闭包和冷 `Fiber` 捕获含 `BumpArena` 的绑定跨线程投递；但位点 2、3 写的是“任务投递入参（移动捕获）”“`spawn` 的 `own` 捕获入参”。按第 8 行，这两个入参握手走不到。范式 2 的注释“线程 1 构建后移交给线程 2”也只能走通道。
+
+**处置（2026-11-02 用户裁定）**：允许投递入口的直接 `own` 捕获（入口静态可见，可以握手），第 8 行限定在“擦除后再跨线程”，已改。S3 合入前按此补推演。
+
+### E.3 Minor
+
+附录 D 的 `&mut c[i]` 是 Rust 写法（AGENTS §3.1），改成“切片下标路径”；提案正文 §4.3 的措辞是对的。
+
