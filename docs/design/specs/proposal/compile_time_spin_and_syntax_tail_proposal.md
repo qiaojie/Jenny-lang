@@ -1,6 +1,6 @@
 # 编译期元编程 `@spin` 语义边界与语法遗留项收口提案（Compile-Time `@spin` & Syntax Tail Closure Proposal）
 
-> **状态**：**§2.3、§3.1、§3.2 已合入 next/00、next/04、next/09（2026-11-02，S2.0）**；**§3.3 复审通过后发现依据有误，§3.3.1 已更正，待增量复验（[39 号](../tests/39_arena_alias_write_rederivation.md)）**；§2.1、§2.2 `@spin if` / `@spin fn` 语义待阶段 3 之后修订（须解决与 P-17 CTFE 的关系；诊断码不预占）
+> **状态**：**§2.3、§3.1、§3.2 已合入 next/00、next/04、next/09（2026-11-02，S2.0）**；**§3.4 语句级 `@safe` 已拍板，待合入（2026-11-02）**；**§3.3 复审通过后发现依据有误，§3.3.1 已更正，待增量复验（[39 号](../tests/39_arena_alias_write_rederivation.md)）**；§2.1、§2.2 `@spin if` / `@spin fn` 语义待阶段 3 之后修订（须解决与 P-17 CTFE 的关系；诊断码不预占）
 > **优先级**：**P1（文法单一真值源 `next/00` 附录 B 未决项清零）**
 > **建议实施阶段**：**阶段 2（`S1-8` Arena 文本/切片分配随 S2.3 落地；`try` 与 `@spin dsl` 文法裁剪随 `grammar-sync` 落地；`@spin if`/`@spin fn` 随阶段 3/4 落地）**
 > **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.2 / §3.6 / 附录 A.7 / 附录 B.2、[`../next/04_arena.md`](../next/04_arena.md) §2.4、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)
@@ -144,34 +144,34 @@ impl Node {
 
 **受影响的现行规则**：next/04 §0.1 第 35 条（其“struct”列举与 §4.2 公式不一致，以公式为准，`enum` 可写）、§4.2 表第 2 行与“已知边界”段，core/00 §10.4 的前提，core/05 Arena 卡片第 7、17 行，09 号 S7。
 
-#### 3.3.2 `arena []T`
+#### 3.3.2 `arena []T` 与 `arena(mut) []T`（2026-11-02 增补可写切片、`alloc_slice_fill`、`empty_slice`、`s.at(i)` 与窄化警告协议）
 
-`arena []T` / `arena('a) []T` 与 `arena str` 同构。
+`arena []T` / `arena('a) []T` 与可写版本 `arena(mut) []T` / `arena(mut, 'a) []T` 均与 `arena str` 物理同构（推导依据见 [39 号推演 §3.3–§3.4](../tests/39_arena_alias_write_rederivation.md)，已通过独立复审；用户已拍板模型乙 + 窄化警告协议）。
 
 | 性质 | 规则 |
 | :--- | :--- |
 | 表示 | 24B `{ idx: u32, gen: u32, ptr, len }`（32 位 16B，core/01 §1.5），一切存储语境相同 |
 | 类型谓词 | `TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`、`¬Send`、`¬Sync` |
-| 元素 | `T` 须 `ArenaStorable`，否则 `E0327`。`arena []T` 本身是 §6.2 检查点的例外，`[]T` 是视图也不报 `E0327`，与 `arena str` 同 |
-| 创建 | `BumpArena<'a>.alloc_slice<T>(self, src: []T) -> arena('a) []T` / `BumpArena.alloc_slice<T>(self, src: []T) -> arena []T`，按位复制元素；空切片不分配，结果非空。`new arena(a) []T { ... }` 按 `E0315` 禁止 |
-| 空值 | 不带品牌可空，`arena? []T` 报 `E0331`；带品牌非空，可空写 `arena('a)? []T` |
-| 子切片 | `s[i..j]` → 同域 `arena []T`，零拷贝，只用 `len`，无需检查；越界为 `INDEX_OUT_OF_BOUNDS` |
+| 元素 | `T` 须 `ArenaStorable`，否则 `E0327`。`arena []T` / `arena(mut) []T` 本身是 §6.2 检查点的例外，`[]T` 是视图也不报 `E0327`，与 `arena str` 同 |
+| 创建（只读） | `BumpArena<'a>.alloc_slice<T>(self, src: []T) -> arena('a) []T` / `BumpArena.alloc_slice<T>(self, src: []T) -> arena []T`，按位复制元素；空切片不分配块内存，但保留所属域的 `{ idx: a.idx, gen: a.gen, ptr: dangling_aligned<T>(), len: 0 }`，结果非空 |
+| 创建（可写） | • `BumpArena<'a>.alloc_slice_fill<T>(self, n: isize, fill: T) -> arena(mut, 'a) []T` / `BumpArena.alloc_slice_fill<T>(self, n: isize, fill: T) -> arena(mut) []T`（`n < 0` 或溢出触发可恢复级故障 `ARENA_SLICE_BAD_LENGTH`；`n == 0` 保留所属域 `idx, gen`，返回非空零长切片）；<br>• `BumpArena<'a>.empty_slice<T>(self) -> arena(mut, 'a) []T` / `BumpArena.empty_slice<T>(self) -> arena(mut) []T`（无需传入 `fill` 样板值，直接返回 `{ idx: a.idx, gen: a.gen, ptr: dangling_aligned<T>(), len: 0 }`；按 `next/00 §2.2 G5` 调用点写 `a.empty_slice()`，元素类型 `T` 由绑定类型注解或目标字段类型给出，与 `Vec.new()` 一致，消除递归节点构造时的循环依赖）；<br>• `alloc_slice_mut<T>(self, src: []T)`（从现有切片复制创建可写切片）。`new arena(a) []T { ... }` 按 `E0315` 禁止 |
+| 空值 | 不带品牌的 `arena []T` / `arena(mut) []T` 本身可空，写 `arena? []T` / `arena(mut)? []T` 报 `E0331`；带品牌非空，可空写 `arena('a)? []T` / `arena(mut, 'a)? []T` |
+| 子切片 | `s[i..j]` → 同域同可变性的 `arena []T` / `arena(mut) []T`，零拷贝，只用 `len`，无需检查表项；越界为 `INDEX_OUT_OF_BOUNDS` |
 | 长度 | `s.len()` 只读胖指针，无需检查，空值得 0，已失效得原长度。与 `arena str` 同，只影响逻辑，不影响内存（37 号 🟡-1） |
-| 元素读取 | `s[i]`、`for x in s`、把 `s` 当 `[]T` 用：须满足 next/04 §4.1 的免检条件，否则 `E0329` |
-| 取视图 | `s.get()?` / `s.get_opt()` 得 `[]T`，持读者计数（§4.2），失效得 `ArenaError.Invalid` |
-| 可写性 | 只读。`s[i] = v` 报 `E0324`，`arena(mut) []T` 报 `E0323` |
+| 元素读取 | `s[i]`（按位复制得 `T`）、`for x in s`（按位复制元素 `x: T`）：须满足 next/04 §4.1 的免检条件，否则 `E0329`（无品牌切片先调 `s.get()?` 或 `s.at(i).get()?`） |
+| 元素写入 | 仅 `arena(mut, 'a) []T`（或无品牌 `s.get_mut()?` 借用绑定）支持沿固定布局路径写入：`s[i] = v`、`s[i].field = v`、`s[i].arr[j] = v`（期间持域级读者计数 `KR`，单次写无调用/kill 点时静态消去）；经只读 `arena []T` 写入报 `E0324_ARENA_WRITE_THROUGH_READONLY`；对 `s[i]` 调 `mut self` 方法或作 `mut` 实参报 `E0325_ARENA_BORROW_OF_TRIVIAL` |
+| 取元素指针 `s.at(i)` | `s.at(i: isize)` 检查 `0 <= i < s.len()`（越界触发 `INDEX_OUT_OF_BOUNDS`；若无品牌 `s` 为 `null` 也触发越界，无需查表项），零拷贝返回指向第 `i` 个元素的单对象胖指针 `{ idx: s.idx, gen: s.gen, obj: s.ptr + i }`：在 `arena(mut, 'a) []T` 上返回 `arena(mut, 'a) T`，在 `arena('a) []T` 上返回 `arena('a) T`，在无品牌可空切片上返回对应的 `arena(mut) T` / `arena T` |
+| 窄化与取视图（含 `@safe` 警告协议与实现约束） | • 只读 `arena('a) []T`（及 `s.get()?` / `s.get_opt()`）可直接借用为 `[]T` 视图，持读者计数（§4.2），失效得 `ArenaError.Invalid`，**零警告**；<br>• 可写 `arena(mut, 'a) []T` / `arena(mut) []T` 允许隐式降级（窄化）为只读 `arena('a) []T` / `arena []T`（及展宽为无品牌 `arena []T`），也允许经 `get()?` 或直接免检借用为只读 `[]T` 视图；<br>• **窄化/取视图默认警告与消警协议**：在 `arena(mut) []T`（含品牌版）窄化为只读 `arena []T` 或直接借用为 `[]T` 视图的位置，编译器发出默认警告（警告码在合入时由 `next/08` 分配，不预占），提醒此处只读借用不排除其他 `arena(mut) []T` 副本在后续写入，需由用户代码逻辑保证不变性；用户可通过语句级或函数级标注 **`@safe("填充已完成，后续无别名写入")`** 显式申明消除警告（§3.4）；<br>• **两项全语言实现约束（[39 号 §3.3](../tests/39_arena_alias_write_rederivation.md)）**：① 原生/C99 后端不得对只读 `[]T` 形参标 `restrict` / `noalias`（仅纯所有权路径的独占 `mut []T` 可标 `restrict`）；② 切片下标路径 `v[i]` 与 `v[i].field` 永不开放可空窄化（保持 `E0345` 拦截） |
 | 相等 / 哈希 | 带品牌的按内容，条件同 `[]T`（元素满足才满足）。不带品牌的不满足 `Eq` / `Hash`（`E0515`），先写 `s.get()?`，因为失效时读不到内容（37 号 🟠-2）。`arena str` 同步修订 |
 | 逃逸 | 同 `arena T`：不带品牌逃逸须 `@safe`（§4.7） |
-
-可写切片不在本提案内。要可写，元素放 `arena(mut, 'a) U`，写对象本身。v2 曾有的 `alloc_slice_fill` 删除：只读切片填常量没有用途。
 
 #### 3.3.3 裁撤冻结 `Vec` 与非平凡对象
 
 - `Vec<U>` 统一按 `NeedsDrop` 不满足 `ArenaStorable`，报 `E0327`；`new arena(a) own v` 对 `Vec` 不再成立；
-- 结构归纳的基例加 `arena []U`，去掉 `Vec<U>`。此后 `ArenaStorable(T) ⟹ TrivialCopy(T) ∧ ¬IsView(T)`，next/04 §4.2 的“非平凡”一行消失；
+- 结构归纳的基例加 `arena []U` 与 `arena(mut) []U`，去掉 `Vec<U>`。此后 `ArenaStorable(T) ⟹ TrivialCopy(T) ∧ ¬IsView(T)`，next/04 §4.2 的“非平凡”一行消失；
 - `new arena(a) T { ... }` 一律产出 `arena(mut) T`（品牌化时 `arena(mut, 'a) T`）；
-- `E0323` 只剩 `arena(mut) str`、`arena(mut) []T`；
-- 读者计数的持有者收窄为 `get_mut()` 绑定、`arena str` / `arena []T` 派生的视图。
+- `E0323` 只剩 `arena(mut) str`（`arena str` 恒只读）；
+- 读者计数的持有者收窄为 `get_mut()` 绑定、`arena str` / `arena []T` / `arena(mut) []T` 派生的视图。
 
 **这些是推翻已拍板的规则**（next/04 第 34、35、37、39 条，2026-11-02 用户裁定同意），并结束附录 B 第 22 条“待实测”的挂账。
 
@@ -179,7 +179,7 @@ impl Node {
 
 #### 3.3.4 示例
 
-字段品牌沿用 next/04 §6.5 的写法，`struct` 不带 `<'a>`（第 20 条否决）。元素要写 `arena(mut, 'a)`，否则回填子节点报 `E0324`。
+字段品牌沿用 next/04 §6.5 的写法，`struct` 不带 `<'a>`（第 20 条否决）。子节点列表既可写为指针切片 `arena('a) []arena(mut, 'a) AstNode`，也可直接写为连续可写节点切片 `arena(mut, 'a) []AstNode` 并配合 `a.empty_slice()` 与 `.at(i)` 递归回填：
 
 ```jenny fragment
 struct AstNode {
@@ -187,24 +187,33 @@ struct AstNode {
     inferred: i64
     text: arena('a) str
     parent: arena(mut, 'a)? AstNode
-    children: arena('a) []arena(mut, 'a) AstNode
+    children: arena(mut, 'a) []AstNode
 }
 
-fn leaf(a: BumpArena<'a>, src: str) -> arena(mut, 'a) AstNode {
-    val kids: Vec<arena(mut, 'a) AstNode> = Vec.new()
-    return new arena(a) AstNode {
+fn make_group(a: BumpArena<'a>, src: str, count: isize) -> arena(mut, 'a) AstNode {
+    val leaf: AstNode = AstNode {
         kind: 1,
         inferred: 0,
         text: a.alloc_str(src),
         parent: null,
-        children: a.alloc_slice(kids.as_slice())
+        children: a.empty_slice()
+    }
+    return new arena(a) AstNode {
+        kind: 2,
+        inferred: 0,
+        text: a.alloc_str(src),
+        parent: null,
+        children: a.alloc_slice_fill(count, leaf)
     }
 }
 
 fn set_parents(a: BumpArena<'a>, p: arena(mut, 'a) AstNode) -> void {
-    for c in p.children {     // 读字段得到胖指针副本；切片内容只读
-        c.parent = p          // 写的是子节点对象，不是切片
-        c.inferred = p.kind
+    var i: isize = 0
+    while i < p.children.len() {
+        p.children[i].parent = p              // 沿固定布局直接写连续切片内第 i 个节点的字段
+        p.children[i].inferred = p.kind
+        set_parents(a, p.children.at(i))      // s.at(i) 取出 arena(mut, 'a) AstNode 递归回填
+        i = i + 1
     }
 }
 ```
@@ -216,11 +225,92 @@ fn set_parents(a: BumpArena<'a>, p: arena(mut, 'a) AstNode) -> void {
 | next/04 | §0.1（第 34、35、37、39 条标注废止）、§1.1 第 2a 条、§1.2、§4.1、§4.2、§5 示例、§6.2、§6.5（含 `arena str` 相等与哈希）、§8.2（删除）、§9、附录 B 第 20、22 条、附录 D |
 | core/00 | §10.4 前提；§1 域表、§3.2 表示矩阵 |
 | core/05 | Arena 卡片第 6、7、11、16、17 行 |
-| next/00 | §1.7.1 组合矩阵增 `arena []T` |
+| next/00 | §1.7.1 组合矩阵增 `arena []T`、`arena(mut) []T`、`arena('a) []T`、`arena(mut, 'a) []T` |
 | next/01 | §4.3 谓词表、§3.2.1 类型键 |
-| next/08 | `E0323`、`E0325` 改义，`E0325` 改名待定（名字仍含 `TRIVIAL`） |
-| next/10 | `arena []T`、`alloc_slice`、`set` 及切片方法 |
+| next/08 | `E0323`、`E0325` 改义，`E0325` 改名待定（名字仍含 `TRIVIAL`）；分配 `arena(mut) []T` 窄化警告码（合入时由 next/08 分配，不预占）；§4 故障表新增 `ARENA_SLICE_BAD_LENGTH` |
+| next/10 | `arena []T`、`arena(mut) []T`、`alloc_slice`、`alloc_slice_fill`、`alloc_slice_mut`、`empty_slice`、`at`、`set` 及切片方法；`FaultCode` 枚举同步新增 `ARENA_SLICE_BAD_LENGTH` |
 | 编译器 | `verify/predicates.ts` 的 `FROZEN_STORABLE`；`E0106` 不得拦截经 `arena(mut)` 的写（37 号 🟡-2）；语料 `E0323-N1`（改用 `arena(mut) str`），`tests/predicates` 的 `Vec<i64>` 翻转 |
+
+### 3.4 语句级 `@safe` 与消警范围（2026-11-02 用户拍板，待合入）
+
+**动机**：窄化警告（§3.3.2）要在某一条语句上消除，而 `@safe` 现在只能写在函数上，会把整个函数的同类警告都消掉。需要一个精确到语句的写法。
+
+**取舍（AGENTS §4 第 1 条）**：保 A（不新造语法，复用 `@safe`）和 B（只有编译器证不出的警告才能消，理由必填并进审计）；不涉及 C，标注不影响代码生成和运行期检查。
+
+#### 3.4.1 哪些警告可以消
+
+警告分三类，只有第三类能用 `@safe` 消除：
+
+| 类别 | 警告 | 处理 |
+| :--- | :--- | :--- |
+| 写法问题 | `W0301`、`W0302`、`W0303`、`W0708` | 改写法，`@safe` 不生效 |
+| 提示与审计信号 | `W0202`、`W0710` | 不针对某一处代码的判断，`@safe` 不生效 |
+| **编译器证不出，只有用户知道** | `W0201`、不带品牌的 arena 指针逃逸（next/04 §4.7）、`arena(mut) []T` 窄化或取视图（§3.3.2） | **`@safe("理由")` 消除** |
+
+后两个还没有码号，合入时由 next/08 分配。可消除的集合是封闭的，在 next/08 的警告行上标明，新增警告默认不可消除。`@safe` 不影响任何错误诊断，比如 `E0322`、`E0202`。
+
+#### 3.4.2 语法
+
+```ebnf
+Stmt          = ... | AnnotatedStmt ;
+AnnotatedStmt = Attribute , ( ValStmt | VarStmt | AssignStmt | ReturnStmt | DropStmt | ExprStmt ) ;
+```
+
+- **属性**：目前只有 `@safe` 能写在语句上，由 next/09 的“附着位置”登记。其他属性写在语句上报 `E0112`；
+- **换行**：属性和语句之间可以换行，与写在函数上一样，自动分号不在这里断句；
+- **理由必填**：`@safe` 和 `@safe("")` 都报 `E0112`。next/09 现文“空串不消警”和 next/05 §5.2 的“空标注报 `E0112`”不一致，这里统一为报错。
+
+#### 3.4.3 范围
+
+**覆盖紧跟的下一条简单语句，不做块级。**
+
+| 写法 | 规则 |
+| :--- | :--- |
+| `val`、`var`、赋值、`return`、`drop`、表达式语句 | 覆盖这条语句自身的求值 |
+| 语句里的闭包字面量 | **不进入闭包体**。闭包体内的语句自己写 |
+| `if`、`match`、`while`、`for`、`guard` | 报 `E0112`，否则就成了块级消警 |
+| 块尾值（`Block` 的尾表达式） | 不是语句，报 `E0112`。先绑定，再标注绑定语句 |
+| 写在函数上 | 不变，覆盖整个函数体 |
+
+#### 3.4.4 无效标注
+
+语句（或函数）上没有可消除的警告时，`@safe` 没有作用，要报一个新警告“无效的 `@safe`”（码号合入时分配，本身不可消除）。如果该处只有写法类警告，原警告照报，并提示改写法。这样过期的标注不会留在代码和审计报告里。
+
+#### 3.4.5 审计
+
+`@safe` 的位置和理由都汇入诊断输出与 `spindle audit`（next/05 §5.2 现有要求）。语句级标注记到语句的位置。
+
+#### 3.4.6 示例
+
+```jenny fragment
+val curve: arena(mut) []i32 = a.alloc_slice_fill(levels, i32 { 0 })
+fill_curve(curve)
+
+@safe("填充已完成，此后没有 arena(mut) 副本写入")
+val ro: arena []i32 = curve            // 消除窄化警告
+
+val other: arena []i32 = curve         // 没有标注，照常警告
+
+@safe("这里没有需要消除的警告")
+val n: isize = curve.len()             // 无效的 @safe
+
+@safe("理由")
+if n > 0 { use_view(curve) }           // E0112：不能写在 if 上
+
+@safe("")
+val v: []i32 = curve                   // E0112：理由必填
+```
+
+#### 3.4.7 触点
+
+| 位置 | 内容 |
+| :--- | :--- |
+| next/00 | 附录 A 增 `AnnotatedStmt`，`grammar-sync`；§1 自动分号规则写明属性后不断句 |
+| next/09 | 文法说明与 `@safe` 行：附着位置增 `Stmt`，参数写明空串报 `E0112`；`attr-sync` |
+| next/08 | 警告行标明可否用 `@safe` 消除；分配 arena 逃逸、切片窄化、无效 `@safe` 三个码；`diag-sync` |
+| next/05 §5.2、next/04 §4.7 | 改为引用本节 |
+| 编译器 | 解析、属性校验、消警与无效标注判定；`@safe` 为 `vnext`，门禁随 S2.2 放开函数级，语句级随批次 2B′ |
+| 语料 | §3.4.6 每条进正反例，登记回测清单 |
 
 ---
 

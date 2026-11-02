@@ -65,6 +65,7 @@
 | :--- | :--- |
 | arena 对象的位置不外交（修复 `arena(mut)` 别名写的类型混淆） | core/00 §10.4、core/05 Arena 卡片、next/04 §4.1、§4.2、09 号 S7 |
 | `arena []T`，裁撤冻结 `Vec` 与非平凡对象 | P-07 §3.3.5 全部触点 |
+| 语句级 `@safe` 与消警范围 | P-07 §3.4.7 全部触点 |
 
 **前置**：P-07 §3.3 与 [37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)已独立复审通过（P-07 附录 A）。
 
