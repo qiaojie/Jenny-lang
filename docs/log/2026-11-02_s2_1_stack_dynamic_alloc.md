@@ -21,7 +21,7 @@
 
 - `E0308`：选项白名单仅 `shared` 头接受 `level`（值按 `u16` 走 `checkLit`）；其余一律报码不深查。
 - `E0309`：`new stack` 操作数须为 `ConstructExpr + ArrayHead + FillInit`，否则报码。
-- `E0310`：`trivialCopyType(ix, T) === yes ∧ isViewType(ix, T) === no` 之外报码；`ix` 带 `ctx.typeParams` 使受约束泛型正判，谓词 `deferred` 按 Q4 放行。
+- `E0310`：要求 `trivialCopyType(ix, T) === yes ∧ isViewType(ix, T) === no` **严格成立**才放行，其余（`no` / `deferred`）一律报码——`deferred` 即证不出，按保守口径拒绝而非放行（验收 Minor3 修正本行原措辞）；`ix` 带 `ctx.typeParams` 使 `T: TrivialCopy + Send` 这类完全约束形参正判通过，`T: TrivialCopy` 单独成立时仍报（T 可实例化为视图）。
 - `W0303`：int 字面量 / `evalConstTypeQuery` 命中 / `evalConstVal(..., ISIZE, emitDiag=false)` 得 int → 警告。
 - `typeOf(NewExpr)`：`stack` + ArrayHead → `TypeSlice{elem}`；其余栈操作数返回 null（E0309 已报）。
 - 登记：`E0308`–`E0310`、`W0303` 状态 `vnext`→`现行`；`STACK_ALLOC_BAD_LENGTH` 同转现行（next/08 §4）；`diag-sync` 重生成。
@@ -61,6 +61,62 @@
 
 ## 遗留
 
-- `inNewConstruct` 对 `new heap` 操作数同样放行运行期长度（既有行为，未收紧）。
+- `inNewConstruct` 对 `new heap` 操作数同样放行运行期长度（既有行为，未收紧）。**→ 验收 B5 已收紧：`new heap [n]` 现报 `E0344`。**
 - `async` 上下文中的 `new stack` 无特殊检查（async 未实现；S3.1 消费 `LocalFrame` 令牌做跨 `.await` 判定）。
 - `level` 选项无运行期消费点（`shared` 头落地时接上）。
+
+---
+
+## 验收修复（2026-11-02；[验收报告](../tests/2026-11-02_s2_1_acceptance.md)：不通过 5B/1M/5m）
+
+独立验收探针发现的长度类型缺口与 4 项现存缺陷，按用户裁定全部在 S2.1 清零。
+
+### B1 `new stack` 长度类型 → `isize`（用户裁定）
+
+- **规范**：next/07 §0 第 2 条、§2 第 1 条 `n: i64` → `n: isize`（与 `.len()` 返回类型、`[N]T` 的 `N: isize` 同口径；64 位目标 `i64` 等价放行）。
+- **静态**：`decl_check` 在 `new stack` 分支对 `op.head.len` 调 `assertCompat(ISIZE, …)`——`bool` / `str` / `f64` / `u8` / `u64` 报 `E0345`；`isize` / `i64` / `.len()` 通过。
+- **jrt**：`allocStack` 非整数长度改抛 `TypeConfusion`（原误报 `STACK_ALLOC_BAD_LENGTH`——类型错误伪装成可恢复故障，把 illtyped 藏进了「接受 ∧ fault」格）；`n<0` / 超上限仍为 `STACK_ALLOC_BAD_LENGTH`。
+- **语料**：E0345-N7（bool/str/f64）、N8（u8/u64）、P6（isize/i64/`.len()`）；jrt_tests 增非整数 TypeConfusion 1 组（E18 35 组）。
+
+### B2 块形态 `if` / `match` 臂丢视图来源（现存缺陷，用户裁定本片修）
+
+- **根因**：`collectOrigin` 的 `branch` 与 `types.ts` 的 `branchValue` 都只认臂末 `kind:"expr"`；块形态臂经 `armStmts` 包成 `kind:"block"`，溯源与定型双双落空——`val s = if … { new stack } else { p }` 与 `return if …` 零诊断，jrt 报 `STALE_REF`。
+- **修复**：`core_ast` 新增 `armTailExpr(stmts)`（末条 `expr` 取值、`block` 递归下钻）；`branchValue` 与 `collectOrigin` 的 `branch` 各调用一处。
+- **语料**：E0207-N15（if 臂绑定后返回）、N16（`return if …`）、N17（match 臂）。
+
+### B3 闭包体 `return` 不查视图逃逸（现存缺陷，用户裁定本片修）
+
+- **根因**：闭包体内 `curFn` 置 `null`，`checkRetView` 首行即返回——返回路径根本走不到比较；`legalRet` 也被清空，机制上无从对拍。
+- **修复**：引入 `curRet` 字段承载「当前返回位置的期望类型」（函数 `fn.ret` / 闭包 `e.ret`），`checkReturn` / `checkRetView` 改读 `curRet`；进入闭包时按闭包形参重建 `Legal(ret) = {Static} ∪ {In(p)} ∪ {Place(p)}`（与 `checkFn` 同规则）。
+- **语料**：E0207-N18（`fn[n]() -> []u8 { return new stack … }` → E0207）。
+
+### B4 数组 `fill` 无类型检查（现存缺陷，用户裁定本片修）
+
+- **根因**：`checkLit` 的 `FillInit` 分支只走 `checkErasure` + `checkLit`，跳过了 `PosInits`/`FieldInits` 都做的 `assertCompat`——`{ fill: true }` 进 `[2]u8` 零诊断，jrt 判 illtyped。
+- **修复**：`FillInit` 分支补 `assertCompat(want, e.init.value, env, "填充值")`，`want` 复用既有计算（数组 `h.elem` / 记录 `fill` 字段类型 / OPAQUE 不查）。栈字面量、`new heap`、`new stack`、记录 fill 全路径生效。
+- **语料**：E0345-N9（`[2]u8{fill:true}`、`new heap [3]u8{fill:true}`）、N10（`new stack` fill 类型）。
+
+### B5 动态长度泄漏出 `new stack`（规则与规范不符）
+
+- **根因**：`inNewConstruct` 布尔标志在进入任一 `new` 操作数时置真、整棵子树有效——`new heap [n]` 放行（规范 §2 第 5 条禁止），`new stack` 的 fill 内与长度表达式内的嵌套构造也放行。
+- **修复**：标志改为存操作数引用 `newStackOperand: Expr | null`，仅 `stack` 头赋值；`checkConstruct(e, newStackOperand === e)` 引用相等判定，子表达式自然复位；`checkLit` 的 `ConstructExpr` 分支补 `checkLit(h.len, ISIZE, env)`，长度表达式内的构造同样受检。
+- **语料**：E0344-N2（`new heap [n]`）、N3（fill 内 `[m]u8`）、N4（长度表达式内 `[n]u8{…}.len()`）。
+
+### M1 回测清单基线漂移
+
+- 修复后重测回填：E24 种子 1×1000 → 接受 187（干净 141 / 未验证 46）、拒绝 571（违例 97 / illtyped 102）、疑似误拒率 56.0%（102/182）、缺陷 0/0；E23 → 干净 131 / 未验证 46 / 违例 42 / illtyped 15 / 非内存 63。误拒率下降正是 B2/B4 修复的效应（原「接受 ∧ 违例/illtyped」变异体转归拒绝格）。
+
+### Minor
+
+1. `2026-11-XX` 占位日期 → `2026-11-02`（清单 §1 各行与计划文档项）。
+2. **出口次序统一为先析构后恢复**：`emitReturnCode` / `RaiseStmt` / `PropagateExpr` / `requires else` / `emitAssert` / `break` / `continue` 七处 `stackRestore` 与 `unwindTo` 次序对调（A13：局部析构在前；E0226 禁视图类型带钩子，原次序不可观测，但统一后消除潜在次序敏感）。
+3. 日志 §2 `E0310` 行措辞修正（见上）：谓词 `deferred` 是拒绝而非放行——`T: TrivialCopy` 单独成立报码（T 可实例化为视图），`T: TrivialCopy + Send` 全约束通过。
+4. `W0303` 增 `const N: isize` 泛型形参识别（`op.head.len` 为 `IdentExpr` 且 `ctx.constParams.has` → 定长告警）；语料 W0303-N2。
+5. `while` 条件位迭代级水位**登记为暂不可达**：`if` / `while` / `for` 头部解析器拒收构造表达式（`E0105`），条件位写不出 `new stack`，水位织入逻辑保留以待头部语法放开。
+
+### 验收修复验证
+
+- `tsc` 0 错误；`spec_corpus` 364 条：run 302/302（新增 13 例全过）、gap 62、误报 0、覆盖 112/112。
+- `regress.ts` 26/26；E18 35（+1）、E23/E24 按修复后实测回填（见 M1）。
+- 探针复核：B1 五类全拦且 isize/i64/`.len()` 放行；B2 三种形态均报 E0207；B3 闭包逃逸报 E0207；B4 四种 fill 错型报 E0345；B5 三形态报 E0344。
+- 模糊种子补给：新增语料（含块形态臂、闭包返回、错型 fill、动态长度嵌套）自动进 fuzz 种子池，回应验收「算子或种子」建议的种子侧；变异算子扩充留作后续。

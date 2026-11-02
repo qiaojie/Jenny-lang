@@ -1,6 +1,6 @@
 # S2.1 实施计划：栈动态分配与 `new` 选项（`next/07` §2、§3.1 同步部分、§4、§5）
 
-> 状态：✅ 已验收（2026-11-02 开工，分支 `S2.1`，基线 `S2.0` @a678710；2026-11-02 独立验收通过）
+> 状态：验收修复已提交、待复验（2026-11-02 开工，分支 `S2.1`，基线 `S2.0` @a678710；同日首轮独立验收**不通过**——5 Blocker / 1 Major / 5 Minor，[验收报告](../tests/2026-11-02_s2_1_acceptance.md)；全部发现项已按用户裁定在本片清零，修复记录见日志「验收修复」节）
 > 总计划条目：[`./next_full_implementation_plan.md`](./next_full_implementation_plan.md) S2.1 行
 > 规范依据：[`../design/specs/next/07_stack_dynamic_alloc.md`](../design/specs/next/07_stack_dynamic_alloc.md)、[`../design/specs/next/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md) §3.3 / 附录 A、[`../design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)、`next/02` §6.4
 
@@ -73,7 +73,7 @@
 - **spec_corpus 翻转**（`mode: gap`→`run`、`milestone: M5`→`S2.1`；`vnext: true` 仅 `shared` 头用例保留）：`E0308-N1`（`level` 写 `heap`）、`E0309-N1/P1`、`E0310-N1/P1`、`W0303-N1/P1`。`E0308-N2`、`E0308-P1` 维持 `gap`/`vnext`（`shared` 头仍 deferred）。补 `E0308-N3`（`new(foo:1) stack` —— stack 头不接受选项）。
 - **jrt_tests**：`allocStack` 正例（填充/下标/len/迭代）、`n < 0` → `STACK_ALLOC_BAD_LENGTH`、超上限同码、`stackRestore` 后视图访问 `STALE_REF` / 元素 `UAF`、泄漏稽核。
 - **exec_tests**：`new stack` 端到端——函数内分配读回、`return`/`break`/`continue`/`raise`/`?` 出边失效、循环回边失效（迭代间视图访问违例）、`for` 迭代对象内分配不折叠。
-- **文档**：`docs/log/2026-11-XX_s2_1_stack_alloc.md`、`docs/tests/` 验收记录、`MEMORY.md` 里程碑行、`next_full_implementation_plan.md` S2.1 行勾选。
+- **文档**：`docs/log/2026-11-02_s2_1_stack_dynamic_alloc.md`、`docs/tests/` 验收记录、`MEMORY.md` 里程碑行、`next_full_implementation_plan.md` S2.1 行勾选。
 
 ## 4. 验证命令
 
