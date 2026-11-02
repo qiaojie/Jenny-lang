@@ -1,22 +1,24 @@
-# Jenny 语言 `handle(own) T` 唯一所有权主柄与 `handle T` 默认弱柄分离提案（P-20）
+# Jenny 语言 `handle(own) T` 唯一所有权主柄、`handle T` 默认弱柄分离与存储域规则盲区修复提案（P-20）
 
 > **提案编号**：P-20
 > **状态**：待复审（`v2`，2026-11-02 按[阶段 2 提案统一评审](../../../tests/2026-11-02_stage2_proposals_review.md) §3.1 与用户裁定修订；v1 同日起草）
 > **v2 用户裁定（2026-11-02）**：① 取消 `handle(own) T` 到 `handle T` 的隐式退化，一律写 `.weak()`；② 主柄析构时遇存活 guard 记**轻微级**诊断事件，对象析构延迟到 guard 全部归还，不打断程序逻辑
 > **合入前置**：L0 纸面推演已完成（[36 号](../tests/36_handle_own_weak_split_dry_run.md)，0 🔴）；待独立复审与 🟠-1（析构钩子效果）裁定
+> 待评审（`v2`，2026-11-02 红队对抗性推演修订：补入容器多元素并发借用不冻结、C15 规范化 `Eq` 判等、以及联动 `P-07` 以 `arena []T` 取代冻结 `Vec` 三项规则盲区修复）
 > **作者**：Jenny 语言联合设计组
 > **关联规范卷**：
 > - [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md)（Handle 与运行期借用主卷）
+> - [`docs/design/specs/next/04_arena.md`](../next/04_arena.md)（§4.2、§6.2、§6.5、§8.2：`arena []T` 取代冻结 `Vec` 恢复节点 `TrivialCopy` 可写性）
 > - [`docs/design/specs/next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)（§1.7 引用类型构造器与附录 A `HandleType` 文法）
-> - [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（§4.3 六大类型谓词封闭表 K-2）
+> - [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（§1.2 `Eq` 规则与 §4.3 六大类型谓词封闭表 K-2）
 > - [`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)（诊断码表：`E0221`、`E0301`、`W0301`）
-> - [`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md)（第四单一真值源：`handle(own) T`、`handle T` 与内建方法登记）
+> - [`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md)（第四单一真值源：`handle(own) T`、`handle T`、`arena []T` 与内建方法登记）
 > - [`docs/design/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（§2.2 唯一移动语义与 §3.4 `drop` 规则）
-> - [`docs/design/specs/core/05_storage_classes.md`](../core/05_storage_classes.md)（§8 存储类别 7：句柄卡片）
+> - [`docs/design/specs/core/05_storage_classes.md`](../core/05_storage_classes.md)（§6 Arena 卡片与 §8 句柄卡片）
 > - [`docs/design/specs/core/00_memory_model.md`](../core/00_memory_model.md)（A9、A10、A11、A15）
 > - [`docs/design/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（§7 轻微级定义）
 > - [`docs/design/specs/next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)（§3.2 复合根、§12 域结束）
-> **建议合入阶段**：**阶段 2 切片 `S2.2`（Handle 统一句柄表与 `borrow` / `rcheck`）开工前**（详见 §7 阶段评估与落地路线）
+> **建议合入阶段**：**阶段 2 切片 `S2.2`（Handle 统一句柄表）与 `S2.3`（Arena）开工前**（详见 §8 阶段评估与落地路线）
 
 ---
 
@@ -180,7 +182,6 @@ fn example() -> void ! HandleError {
    - **域结束兜底不变（`next/05 §2.2.1`）**：即便用户通过可变载荷字段构造了 `handle(own)` 循环持有（如槽 0 的对象持有槽 1 的 `handle(own)`，槽 1 持有槽 0 的 `handle(own)`），域结束第 2.1 步仍按表项序号升序遍历工作集；当析构钩子内部级联触发某 `handle(own) T` 的合成析构时：
      - 若目标表项仍在工作集中：按普通协议立即析构并移出工作集；
      - 若目标表项已在前序步骤被处理（`gen` 已递增或表已 `Drained`）：合成析构静默忽略，确保每个表项至多析构一次。
-   - **环的泄漏边界**：`handle(own)` 互持，或 `gc O → handle(own) T → T → gc O`，主柄与后备追踪都断不开，对象一直保留到域结束。这条边属于 `P-04` 的强边（`handle(own) U` 进入 $G_S$，`handle U` 不进）。
 3. **`Eq` / `Ord` / `Hash` 派生排除规则（对齐 `P-03` / `S1.4c-3`）**：
    - `handle(own) T` 与 `handle T` 均不自动合成 `Eq`、`Ord`、`Hash`（保持 C15 观测等价不变量，防止直接按 `{ idx, gen }` 位模式比较或哈希导致空值与未规范化失效值可被区分）。
 
@@ -190,25 +191,28 @@ fn example() -> void ! HandleError {
 
 ### 5.1 `next/10_builtins_registry.md` 登记项
 
-#### 表 1 (`BUILTIN_TYPES`) 新增/更新行（阶段 2 `S2.2`）：
+#### 表 1 (`BUILTIN_TYPES`) 新增/更新行（阶段 2 `S2.2` / `S2.3`）：
 
 | 名称 | 状态 | 实施阶段 / 依赖提案 | 展示蓝图文件 | 内建类别 (`kind`) | 所有权分类 (`ownership`) | 布局概要 (`layout`) | 编译器内建约束 | 定义处 |
 | :--- | :---: | :---: | :--- | :--- | :--- | :--- | :--- | :--- |
-| `handle(own) T` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `8B { idx: u32, gen: u32 }` | 唯一所有权主句柄，经 `new handle T { ... }` 创建；析构时自动失效槽位并销毁 `T`；`handle(own)? T` 复用 `idx = u32::MAX` 空位优化 | `next/05 §1–§2` |
-| `handle T` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `ref_ctor` | `TrivialCopy` | `8B { idx: u32, gen: u32 }` | 默认弱语义句柄，经 `owner.weak()` 派生；内建 `null`（`idx = u32::MAX`）与 C15 观测规范化；禁止 `handle? T`（`E0301`）与 `drop`（`E0221`） | `next/05 §1–§2` |
+| `handle(own) T` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `8B { idx: u32, gen: u32 }` | 唯一所有权主句柄，经 `new handle T { ... }` 创建；析构时自动失效槽位并销毁 `T`；`handle(own)? T` 复用 `idx = u32::MAX` 空位优化；支持 `Eq` | `next/05 §1–§2` |
+| `handle T` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `ref_ctor` | `TrivialCopy` | `8B { idx: u32, gen: u32 }` | 默认弱语义句柄，经 `owner.weak()` 派生；内建 `null`（`idx = u32::MAX`）与 C15 观测规范化；支持 C15 规范化 `Eq`；禁止 `handle? T`（`E0301`）与 `drop`（`E0221`） | `next/05 §1–§2` |
 | `borrow T`, `borrow(mut) T` | `vnext` | 阶段 2 (`S2.2`) | `domains.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `实现定义 (TreeOnly)` | 运行期读写借用守卫，析构时自动解锁表项或根对象借用计数 | `next/05 §4` |
+| `arena []T`, `arena('a) []T` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-20`) | `domains.jni` | `ref_ctor` | `TrivialCopy` | `24B { idx: u32, gen: u32, ptr, len } (32位 16B)` | Arena 只读切片（`ArenaStorable ∧ TrivialCopy ∧ ¬IsView`），经 `a.alloc_slice(s)` 创建，取代非平凡冻结 `Vec` | `next/04 §6.5, §8.2` |
 
-#### 表 4 (`BUILTIN_METHODS`) 新增/更新行（阶段 2 `S2.2`）：
+#### 表 4 (`BUILTIN_METHODS`) 新增/更新行（阶段 2 `S2.2` / `S2.3`）：
 
 | 宿主类型 | 方法/关联函数 | 状态 | 实施阶段 / 依赖提案 | 蓝图文件 | 类型参数 | 形参列表（含模态） | 返回类型与错误通道 | `retView` | 契约子句 | 规范出处 |
 | :--- | :--- | :---: | :---: | :--- | :---: | :--- | :--- | :---: | :--- | :--- |
 | `handle(own) T` | `weak` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `handle T` | `—` | `—` | `next/05 §1.1` |
-| `handle(own) T` | `get` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow T ! HandleError` | `—`（绑定持主柄位置锁，§3.1） | `—` | `next/05 §2.3` |
-| `handle(own) T` | `get_mut` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow(mut) T ! HandleError` | `—`（绑定持主柄位置锁，§3.1） | `—` | `next/05 §2.3` |
+| `handle(own) T` | `get` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow T ! HandleError` | `selfPlace` | `—` | `next/05 §2.3` |
+| `handle(own) T` | `get_mut` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow(mut) T ! HandleError` | `selfPlace` | `—` | `next/05 §2.3` |
 | `handle(own) T` | `is_borrowed` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `bool` | `—` | `—` | `next/05 §2.2` |
+| `handle(own)? T` | `try_drop` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(mut self)` | `void ! HandleError` | `—` | `—` | `next/05 §2.2` |
 | `handle T` | `get` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow T ! HandleError` | `—` | `—` | `next/05 §2.3` |
 | `handle T` | `get_mut` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow(mut) T ! HandleError` | `—` | `—` | `next/05 §2.3` |
 | `handle T` | `is_borrowed` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `bool` | `—` | `—` | `next/05 §2.2` |
+| `handle T` | `eq` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self, other: handle T)` | `bool` | `—` | `—` | `next/05 §1.2` |
 
 ### 5.2 `next/08_diagnostics_registry.md` 诊断码调整（零新增诊断码，复用现行码）
 
@@ -230,7 +234,48 @@ fn example() -> void ! HandleError {
 
 ---
 
-## 6. 典型工程范式对比（Before vs After）
+## 6. 红队对抗性推演发现的三个规则盲区与修复细则
+
+在结合全内存域最佳实践进行红队对抗性推演（Red-Team Adversarial Dry-Run）时，定位出 3 个跨越 `next/05`、`next/01` 与 `next/04` 的规则盲区，统一由本节固化修复规则：
+
+### 6.1 盲区修复 1：主柄容器 `Vec<handle(own) T>` 多元素并发借用不冻结外层容器
+
+- **问题复现**：
+  主柄 `handle(own) Entity` 最典型的归宿是存放在管理器容器 `entities: Vec<handle(own) Entity>` 或 `HashMap<u64, handle(own) Entity>` 中。若 `handle(own) T.get()` 像静态视图方法（`Vec.as_slice`）那样标记 `retView = selfPlace`，则执行第一次借用 `val g1 = entities[i].get_mut()?` 时会将整张 `entities` 表静态置为 `FrozenByView`，导致紧接着借用另一个实体 `val g2 = entities[j].get_mut()?` 在编译期误报 `E0202`！
+- **修复规则（写入 `next/05 §2.3` 与 `next/10`）**：
+  1. `handle(own) T.get()` 与 `get_mut()` 的 `retView` 统一规定为 `—`（不产生 `Origin` 视图冻结边），允许从同一容器中同时借用任意多个不同实体的 `borrow` / `borrow(mut)` 守卫；
+  2. 若 `i == j`（借用同一实体且含写借用），由句柄表项 `table[idx].borrow` 在运行期确定性返回 `HandleError.Borrowed`；
+  3. 仅当对同一作用域内的直接局部主柄绑定 `owner: handle(own) T` 在其直接派生的 `g = owner.get()?` 词法存活期内显式写 `drop owner` / `own owner` 时，按 A-12 报编译期错误 `E0202`；其余经容器移除或别名触发的提前销毁由 §3.2 析构检查（`RUNTIME_BORROW_VIOLATION`）兜底。
+
+### 6.2 盲区修复 2：开放基于 C15 规范化的 `handle T` / `handle(own) T` 相等比较（`Eq`）
+
+- **问题复现**：
+  在 ECS 实体交互（如 `fn attack(attacker: handle Entity, target: handle Entity)`）、双账户转账或双向链表操作（判断 `node == self.tail`）中，若 `attacker` 与 `target` 指向同一对象，连续调用两次 `.get_mut()?` 会触发 `HandleError.Borrowed`。调用方必须先写 `if attacker == target { return }` 进行自指短路判断。但此前 `P-03` 为防止位模式泄漏 C15 未规范化失效态，将 `handle T` 排除出了 `Eq`，导致无法判等。
+- **修复规则（写入 `next/05 §1.2` 与 `next/01 §1.2`）**：
+  1. **`handle T` 与 `handle(own) T` 实现内建 `Eq`（支持 `==`、`!=` 与 `.eq()`，并可参与外层 `struct`/`enum` 的自动 `Eq` 合成）**；
+  2. **C15 规范化判等语义**：执行 `h1 == h2` 时，先对 `h1` 与 `h2` 分别执行 C15 活性校验与规范化（若 `idx != u32::MAX` 且句柄表项已失效，则将当前槽位规范化为 `idx = u32::MAX`），随后比较规范化后的 `{ idx, gen }`：
+     - 两个空句柄或已失效句柄比较恒得 `true`（遵守 C15“空值与失效值对用户完全不可区分”）；
+     - 两个有效句柄当且仅当 `h1.idx == h2.idx && h1.gen == h2.gen` 时得 `true`；
+     - 允许主柄 `owner: handle(own) T` 与弱柄 `w: handle T` 之间通过只读退化直接判等（如 `if owner == w`）。
+  3. **`Hash` 与 `Ord` 仍保持禁止**：因句柄失效后等价于 `null`，若允许 `Hash` 会破坏哈希表键的不变性，故 `handle T` 仍不实现 `Hash` 与 `Ord`。
+
+### 6.3 盲区修复 3（联动 `P-07`）：在 `next/04` Arena 中以 `arena('a) []T` 全面取代“冻结 `Vec<T>`”，恢复含列表节点的 `arena(mut)` 可写性
+
+- **问题复现**：
+  在现行 [`next/04_arena.md`](../next/04_arena.md) §4.2 与 §8.2 中，若 Arena 节点 `struct AstNode<'a>` 需要持有子节点列表，旧方案让其持有“冻结 `Vec<arena('a) AstNode<'a>>`”。但 `next/04 §4.2` 同时规定：**只有满足 `TrivialCopy(T) ∧ ¬IsView(T)` 的平凡对象才允许通过 `arena(mut) T` 修改字段；含冻结 `Vec` 的对象属“非平凡对象”，强制终生只读（写 `arena(mut)` 报 `E0323`）**！这导致编译器 AST 或场景图节点一旦拥有子节点列表，后续 Pass 就无法原地回填 `node.inferred_type` 或 `child.parent` 字段。
+- **修复规则（联动 [`P-07 §3.2`](./compile_time_spin_and_syntax_tail_proposal.md) 写入 `next/04 §4.2, §6.2, §6.5, §8.2`）**：
+  1. **正式引入 `arena []T` / `arena('a) []T`（Arena 切片）取代冻结 `Vec<T>`**：
+     - 物理表示为 `24B { idx: u32, gen: u32, ptr: ptr<T>, len: isize }`（32 位下 `16B`），与 `arena str` 完全同构；
+     - 类型谓词为 **`TrivialCopy ∧ ArenaStorable ∧ ¬IsView ∧ DomainBound ∧ ¬Send`**（要求元素 `T` 满足 `ArenaStorable(T) ∧ TrivialCopy(T)`）；
+     - 由 `a.alloc_slice(src: []T) -> arena('a) []T` 或 `a.alloc_slice_fill(n: isize, fill: T) -> arena('a) []T` 创建，支持 `s[i]` 下标读取、`s.len()` 与 `s[i..j]` 同域零拷贝子切片。
+  2. **裁撤 `next/04 §8.2` 的“冻结 `Vec`”特例**：
+     - `Vec<U>` 统一按 `NeedsDrop = true` 归入 `¬ArenaStorable`（报 `E0327`），消除编译器对 `Vec` 进入 Arena 时的特殊冻结搬迁分支；
+     - 由于 `arena('a) str` 与 `arena('a) []T` 均满足 **`TrivialCopy ∧ ¬IsView`**，全部合法的 `ArenaStorable` 结构体天然都是 `TrivialCopy ∧ ¬IsView` 平凡对象！
+     - **直接收益**：包含文本（`arena('a) str`）与子节点列表（`arena('a) []arena('a) AstNode<'a>`）的 AST / 图节点天然支持 `arena(mut, 'a) AstNode<'a>`，可在后续 Pass 中零分配原地回填 `parent`、`type_id` 等属性！
+
+---
+
+## 7. 典型工程范式对比（Before vs After）
 
 ### 场景：会话管理器（主表持有 `handle(own) Session`，外部组件持有 `handle Session`）
 
@@ -263,30 +308,31 @@ impl SessionManager {
 
 ---
 
-## 7. 提案进入规范的阶段评估（Stage & Gate Assessment）
+## 8. 提案进入规范的阶段评估（Stage & Gate Assessment）
 
-### 7.1 当前主线进度盘点
+### 8.1 当前主线进度盘点
 
 对照 [`docs/plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md)：
 - **阶段 1（M3 + M4 + `next/01`）**：当前处于阶段 1 收尾切片 `S1.6`（独立复验通过后即准出阶段 1）；
-- **阶段 2（M5 同步存储域：`S2.1` `new stack` $\rightarrow$ `S2.2` `next/05` Handle 与 `borrow`/`rcheck` $\rightarrow$ `S2.3` Arena $\rightarrow$ `S2.4`–`S2.7` GC）**：**尚未开工**；编译器与 `jrt` 中 `handle T` 的运行期表（`HandleTable`）与语义检查将在 **`S2.2`** 首次实现。
+- **阶段 2（M5 同步存储域：`S2.1` `new stack` $\rightarrow$ `S2.2` `next/05` Handle 与 `borrow`/`rcheck` $\rightarrow$ `S2.3` Arena $\rightarrow$ `S2.4`–`S2.7` GC）**：**尚未开工**；编译器与 `jrt` 中 `handle T` 的运行期表（`HandleTable`）与语义检查将在 **`S2.2`** 首次实现，Arena 将在 **`S2.3`** 首次实现。
 
-### 7.2 为什么最佳合入时机是 **阶段 2 入口（`S2.1` 之后、`S2.2` 开工前）**？
+### 8.2 为什么最佳合入时机是 **阶段 2 入口（`S2.1` 之后、`S2.2` / `S2.3` 开工前）**？
 
-1. **零返工成本（在 `S2.2` 实现前一次到位）**：
-   - 目前编译器仅在 C1 解析器（`rd_parser.ts`）和 `S1.2` 谓词表（`predicates.ts`）中有 `handle T` 的静态桩，尚未实现 `S2.2` 的 `HandleTable`、`get()`/`get_mut()` 与语料翻转；
-   - 若在 **`S2.2` 开工前**将 `P-20` 合入规范并同步更新 `grammar-sync`、`predicates.ts` 与 `next/05`，`S2.2` 就能直接按 `handle(own) T` + `handle T` 一次性实现编译器静态检查与 `jrt` 运行时，完全避免先实现旧版 `invalidate()` 再推倒重改的返工。
+1. **零返工成本（在 `S2.2` / `S2.3` 实现前一次到位）**：
+   - 目前编译器仅在 C1 解析器（`rd_parser.ts`）和 `S1.2` 谓词表（`predicates.ts`）中有 `handle T` 与 `arena T` 的静态桩，尚未实现 `S2.2` 的 `HandleTable`、`get()`/`get_mut()` 及 `S2.3` 的 `ArenaTable`；
+   - 若在 **`S2.2` 开工前**将 `P-20 v2` 合入规范并同步更新 `grammar-sync`、`predicates.ts`、`next/05` 与 `next/04`，`S2.2` 与 `S2.3` 就能直接按新规则一次性实现编译器静态检查与 `jrt` 运行时，完全避免先实现旧版 `invalidate()` / 冻结 `Vec` 再推倒重改的返工。
 2. **不干扰当前正在收尾的 `S1.6` 阶段 1 独立复验**：
    - 按 `AGENTS.md §3.3` 与实施规划纪律，`S1.6` 正在等待阶段 1 闭环复验；不在 `S1.6` 中途穿插修改规范，待 `S1.6` 复验通过、进入阶段 2 时，作为 `S2.2` 的前置规范修订一步到位。
 3. **影响面收敛且边界清晰**：
    - 合入时仅触及：
      - `next/00`（`HandleType` 产生式加 `[ "(" "own" ")" ]`，跑 `grammar-sync`）；
-     - `next/01 §4.3` & `compiler/src/verify/predicates.ts`（补 `handle(own) T` 谓词行）；
-     - `next/05` & `core/05 §8`（将无主 `invalidate()` 改写为主柄 `handle(own) T` 自动析构 + 弱柄 `handle T`）；
-     - `next/08` & `next/10`（更新 `E0221`/`E0301` 描述与 `handle(own) T` 方法表）；
-     - 35 号公理语料（`A10-P1`、`A11-N2`）与 `spec_corpus` 中涉及 `handle` 的约 6 条待跑（`gap`/`parse`）用例。
+     - `next/01 §1.2 & §4.3` & `compiler/src/verify/predicates.ts`（补 `handle(own) T` 谓词行，开放 `handle` 的 C15 规范化 `Eq`）；
+     - `next/05` & `core/05 §8`（主柄 `handle(own) T` 自动析构 + 弱柄 `handle T` + 容器多元素借用不冻结 + C15 `Eq`）；
+     - `next/04` & `core/05 §6`（联动 `P-07 §3.2`，以 `arena []T` / `arena('a) []T` 取代冻结 `Vec`，使全部 `ArenaStorable` 结构体保持 `TrivialCopy` 并支持 `arena(mut)`）；
+     - `next/08` & `next/10`（更新 `E0221`/`E0301` 描述与 `handle(own) T`、`handle T`、`arena []T` 方法表）；
+     - 35 号公理语料（`A10-P1`、`A11-N2`）与 `spec_corpus` 中涉及 `handle` / `arena` 的待跑（`gap`/`parse`）用例。
 
-### 7.3 建议落地步骤（合入 Checklist）
+### 8.3 建议落地步骤（合入 Checklist）
 
 | 步骤 | 时间节点 | 动作 |
 | :---: | :--- | :--- |
@@ -297,6 +343,33 @@ impl SessionManager {
 
 ---
 
-## 8. L0 纸面推演
+## 附录 A：独立复审（2026-11-02，针对 v2）
 
-已完成，见 [36 号推演](../tests/36_handle_own_weak_split_dry_run.md)：0 🔴 / 3 🟠 / 3 🟡，含合入时的逐条改写清单。
+> **复审对象**：P-20 v2 全文与 [36 号纸面推演](../tests/36_handle_own_weak_split_dry_run.md)
+> **复审方式**：逐条核对前次评审问题、类型与析构规则、公理推导及跨卷落地清单
+> **结论**：**有条件通过（CONDITIONAL PASS）**。核心设计与 36 号推导链成立，未发现新的 🔴；36 号 🟠-1 经独立核对属实，须先由用户裁定并与规范同批落地，在此之前不得合入 P-20。
+
+### A.1 前次问题与核心规则复核
+
+1. **隐式退化已取消**：主柄与弱柄为不同类型，双向均须显式转换；`new handle T` 返回 `handle(own) T`，弱柄只能经 `.weak()` 派生，消除了临时主柄静默析构等风险。
+2. **所有权与析构边界完整**：主柄为 `UniqueMove ∧ NeedsDrop`，弱柄为 `TrivialCopy ∧ ¬NeedsDrop`；主柄位置锁、弱柄禁 `drop`、容器持有与级联析构的职责一致。
+3. **延迟析构协议闭合**：主柄析构先递增 `gen`，阻止新 guard；有存活 guard 时进入 `Deferred`，最后一个 guard 归还后恰好析构一次。域结束的工作集、跳过与 `Drained` 后静默忽略规则能够衔接，不产生二次析构。
+4. **公理关系成立**：A9/A10 的 guard 见证、A11 的两段死亡、A13 的出口释放、A15 的静态优先与运行期兜底、A16 的强边守恒均与主柄/弱柄拆分兼容。
+5. **前次指出的配套规则已补入**：容器内不同主柄借用不冻结整个容器、C15 规范化 `Eq`、弱柄空值语义以及延迟析构的纤程位置均有明确条文。
+
+### A.2 合入前置：36 号 🟠-1
+
+P-20 §3.2 假定析构钩子的能力标签“按主柄析构点计入”，但现行 Effect 推导并未计入析构钩子的效果。36 号给出的作用域出口与显式 `drop` 两个 `IO` 钩子实测均为零诊断，证明这不是措辞问题，而是现存的 `E0204` 漏报。
+
+该缺陷并非 P-20 新引入，但 P-20 增加了 guard 归还点触发析构的路径，使“效果在哪个源码位置计入”成为必须明确的规则。复审不代替用户选择实现方案；须先裁定钩子效果的归属与覆盖范围（含作用域出口、显式 `drop`、覆写、容器/合成析构、泛型与 `dyn`），再同步修订 core/04、相关候选卷、推导器及正反例。**在此之前，本提案只能视为设计复审通过，不能视为已具备合入条件。**
+
+### A.3 非阻塞修订项
+
+1. §5.2 标题列为 `E0307_NEW_NOT_CONSTRUCTIBLE`，正文实际描述 `E0308_NEW_UNKNOWN_OPTION`；应统一标题，避免诊断码错引。
+2. §2.2 称 `handle` 与 `own` 都是全局保留字不准确；`handle` 是上下文关键字，应按 next/00 的关键字分类改写。
+3. §8.1、§8.2 仍写“当前处于 S1.6 / 等待 S1.6 复验”，而 S1.6 已独立验收通过；合入时应更新阶段状态。
+4. 36 号 🟠-3 的跨卷改写清单是强制落地项，尤其不得遗漏 core/00、core/02、core/04、core/05 与 next/03；不得只改 next/05 和生成物而形成双轨语义。
+
+### A.4 复审边界
+
+本结论只确认规范设计与纸面推导，不替代 S2.2 的编译器/`jrt` 实现验收。主柄析构撞 guard、`Deferred`、严格模式、跨纤程归还、域结束级联与恰好一次析构仍须以运行级正反例闭环。

@@ -22,7 +22,7 @@
 
 修改必须伴随纸面推演复审 + 编译器正反例测试。
 
-> **内存模型公理层**（2026-10-28 落地批次 B0–B7 完成：B1 写入 core/00、core/05，B2–B6 把规则落到 core/01–04 与 next/00–05，M-S06 暂缓）：基本概念与根公理、工作公理 `A1`–`A16`、规则归属、联合接口表见 [core/00](./core/00_memory_model.md) §10–§12 与附录 D，各类存储的定义语义（存储类别卡片）见 [core/05](./core/05_storage_classes.md)；公理层优先于专卷（core/00 §9.3）。其余拟议修改按[落地批次计划](../../plan/k5_landing_batches_plan.md) B2–B7 写入各卷，落地前现行规范卷仍是实现依据。论证记录见 [`docs/design/memory/`](../memory/README.md)。
+> **内存模型公理层**（2026-10-28 落地批次 B0–B7 完成：B1 写入 core/00、core/05，B2–B6 把规则落到 core/01–04 与 next/00–05，M-S06 暂缓）：基本概念与根公理、工作公理 `A1`–`A16`、规则归属、联合接口表见 [core/00](./core/00_memory_model.md) §10–§12 与附录 D，各类存储的定义语义（存储类别卡片）见 [core/05](./core/05_storage_classes.md)；公理层优先于专卷（core/00 §9.3）。其余拟议修改按[落地批次计划](../../plan/k5_landing_batches_plan.md) B2–B7 写入各卷，落地前现行规范卷仍是实现依据。论证记录见 [`docs/design/memory/`](../memory/README.md)，工程架构选型手册见 **[《对象内存域选型与最佳实践指南》](../memory/memory_domains_best_practices.md)**。
 
 | 卷 | 内容 | 成熟度 |
 | :--- | :--- | :--- |
@@ -68,6 +68,7 @@
 | 编号 | 提案 | 优先级 | 建议实施阶段 | 关联规范卷 | 状态 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
 | **P-17** | [编译期常量 `const`、受控常量泛型 `<T, const N: isize>`、类型别名 `type`、`isize`/`usize` 平台透明别名、类型集约束 `<T: A \| B>`、`ptr<T>` 与内建蓝图直通提案](./proposal/const_and_executable_builtin_jni_proposal.md) | **P0** | 阶段 2 入口 | next/00, next/01, next/08–10, core/01, core/04, surface/03 | 已拍板合入（v9） |
+| **P-20** | [`handle(own) T` 唯一所有权主柄、`handle T` 默认弱柄分离与存储域规则盲区修复提案](./proposal/handle_unique_ownership_and_weak_split_proposal.md) | **P0** | 阶段 2 (`S2.2`/`S2.3` 前) | next/05, next/04, next/00, next/01, next/08, next/10, core/02, core/05 | 待评审（v2） |
 | **P-18** | [无载荷 `enum` 底层整数类型绑定（`: IntType`）、显式判别值（`= ConstExpr`）与安全互转提案](./proposal/enum_backing_type_and_discriminants_proposal.md) | **P1** | 阶段 2 / 阶段 4 | next/00, core/01, next/01, next/06, next/08, next/10 | 待复审（v2） |
 | **P-19** | [吸收 Odin 语言优秀工程特性的语法与类型增强提案](./proposal/odin_inspired_ergonomics_proposal.md) | **P2** | 阶段 2 ～ 阶段 5 | next/00, core/01, core/02, core/04, next/10 | 待评审（v1，参考选型） |
 | **P-14** | [语言内建基础类型（`builtin`）单一真值源、双路生成与 `builtin` / `std` 分层设计提案](./proposal/builtin_types_jni_blueprint_proposal.md) | **P0** | 阶段 1 末 | next/10, surface/02, surface/03, core/01, core/04 | 已拍板合入（v5） |
