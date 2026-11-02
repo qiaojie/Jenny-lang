@@ -46,7 +46,7 @@
 | 内建与诊断 | next/10、next/08（`E0221`、`E0301`、`W0301` 描述） |
 | 语料迁移 | 35 号 A10-P1、A11-N2，语料中涉及 `handle` 的 7 个文件 |
 
-**前置**：裁定 1、2 已定，[P-20 v2](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 已按裁定修订；待 §8 纸面推演与独立复审；core/04 §7 轻微级定义同批补“资源释放延后”。
+**前置**：裁定 1、2 已定，[P-20 v2](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 已按裁定修订；[36 号纸面推演](../design/specs/tests/36_handle_own_weak_split_dry_run.md)已完成（0 🔴）；待独立复审与析构钩子效果裁定（36 号 🟠-1）；core/04 §7 轻微级定义同批补“资源释放延后”。
 
 **验收**：S2.2 按新语义实现并翻转语料，`jrt` 覆盖主柄析构撞 guard 的延迟析构、`Deferred` 表项与严格模式。
 
