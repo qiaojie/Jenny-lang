@@ -32,8 +32,8 @@
 | `@repr` | vnext | StructDecl | 一个标识符（`C`） | surface/02 附录 B、next/06 Part B | FFI 布局约定；细则随 FFI 专章 |
 | `@example` | 预留 | — | — | next/02 §2.1（`DeterministicSim` 表，仅提及） | 编译期沙箱与确定性重放测试的入口，形态未定 |
 | `@derive` | 退役 | — | — | next/01 §1.2 | 已废除：`Eq` / `Hash` / `Debug` / `Clone` 等基础能力由编译器自动合成，删掉即可 |
-| `@spin` | 保留名 | — | — | next/00 §3.6、附录 A.7 | 编译期元编程标记（`@spin if` / `@spin expr` / `@spin fn` / `@spin dsl`） |
-| `@apply` | 保留名 | — | — | next/00 §3.2 | `@spin` L5 块切面，仅作语句（deferred） |
+| `@spin` | 保留名 | — | — | next/00 §3.6、附录 A.7 | 编译期元编程标记（`@spin if` / `@spin expr` / `@spin fn`） |
+| `@apply` | 保留名 | — | — | next/00 §3.2 | 已退役（2026-11-02 `P-07`，不进入 v1.0）；名字保留，写出报 `E0112` |
 
 ## 3. 维护规则
 

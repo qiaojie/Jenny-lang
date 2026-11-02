@@ -149,7 +149,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["FieldPatternList", EX(`match x {\n  Point { x, own y, z: 0 } -> x\n  _ -> 0\n}`)],
   ["FieldPattern", EX(`match x {\n  Point { val a, b: _ } -> a\n  _ -> 0\n}`)],
   // ---- A.7 @spin 元编程与 .jni 验收测试
-  ["SpinDecl", M(`@spin fn gen(x: i64) -> i64 {\n  return x\n}\n@spin dsl rules {\n  foo => bar { baz }\n}`)],
+  ["SpinDecl", M(`@spin fn gen(x: i64) -> i64 {\n  return x\n}`)],
   ["SpinExpr", EX(`@spin if cond {\n  1\n} else {\n  2\n}\nval b = @spin expr {\n  3\n}`)],
   ["BlueprintTest", M(`fn add(a: i64, b: i64) -> i64 {\n  return a + b\n}\nadd(1, 2) => 3\nbomb() => err(LexError)\ntest "smoke" {\n  val x = 1\n}`)],
 ];

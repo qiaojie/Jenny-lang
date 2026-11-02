@@ -6,7 +6,7 @@
 > **旧卷出处**：`archive/v2.0/specs/03_syntax_and_control_flow.md` 全卷
 > **GAP 修复**：S2-PATCH-7（EBNF 产生式补全，落地为附录 A）
 > **F 批次修订**（2026-10-22）：F5（§4.3 闭包谓词两分同步句）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)
-> **MVP 边界**：闭包仅栈轨道 `fn[...]`（`heap fn`/`gc fn`/own 捕获 deferred）；无 `.await`/`try`；无 `dyn`。安全公理（E0201/E0202/E0211/E0212/E0205 等）的判定规则在 core/ 卷，本卷只给语法形态。
+> **MVP 边界**：闭包仅栈轨道 `fn[...]`（`heap fn`/`gc fn`/own 捕获 deferred）；无 `.await`；无 `dyn`。安全公理（E0201/E0202/E0211/E0212/E0205 等）的判定规则在 core/ 卷，本卷只给语法形态。
 
 ---
 
@@ -144,5 +144,5 @@ val report = raw_text
 ## 附录 B：deferred 特性衔接承诺
 
 - **`heap fn` / `gc fn` 堆闭包**：回归时恢复 `[own p]` 捕获、旧卷公理三（宿主绑定律）与 24B/16B 胖指针 ABI 行；
-- **`.await` / `try`**：随并发章节回归，届时补 `AwaitExpr` 产生式；
+- **`.await`**：随并发章节回归，届时补 `AwaitExpr` 产生式；
 - **`while true` 的 MIR 等价性**：L2 性能主张，实测回填。

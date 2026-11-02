@@ -1,7 +1,6 @@
 // ============================================================================
 // spin_meta —— @spin 元编程与 .jni 验收测试特性（A.7）
 // `@spin` 词法上是 `@` + 上下文关键字 spin（B.2 待裁定 3）。
-// DslRule 产生式规范未定义（缺口）：dsl 体保守按原文捕获，不发明语法。
 // ============================================================================
 
 import { mergeSpans } from "../../frontend/span.ts";
@@ -14,27 +13,6 @@ function expectSpin(p: Parser, at: ReturnType<Parser["peek"]>): void {
   const t = p.expectIdent("`@` 后期望 `spin`（@spin 元编程标记）");
   if (t.value !== "spin") p.error(`\`@\` 后期望 \`spin\`，得到 \`${t.value}\``, t.span);
   void at;
-}
-
-/** DslRule 无产生式（规范缺口）：配对花括号内原文捕获。
- *  ASI 注入的 semi 是词法噪声而非 dsl 内容，过滤之（否则 Printer 往返
- *  每轮多出一圈边界分号，rulesRaw 不稳定）。 */
-function captureRawBlock(p: Parser): string {
-  p.expect("{");
-  let depth = 1;
-  const raw: string[] = [];
-  for (;;) {
-    const t = p.next();
-    if (t.kind === "eof") p.error("未闭合的 @spin dsl 块", t.span);
-    if (t.kind === "semi") continue;
-    if (t.value === "{") depth += 1;
-    if (t.value === "}") {
-      depth -= 1;
-      if (depth === 0) break;
-    }
-    raw.push(t.value);
-  }
-  return raw.join(" ");
 }
 
 /**
@@ -76,13 +54,7 @@ function parseSpinDecl(p: Parser): TopDecl {
     const body = p.parseBlock();
     return { kind: "SpinFnDecl", name: name.value, params, ret, body, span: mergeSpans(at.span, body.span) };
   }
-  if (p.at("dsl")) {
-    p.next();
-    const name = p.expectIdent("@spin dsl 名");
-    const rulesRaw = captureRawBlock(p);
-    return { kind: "SpinDslDecl", name: name.value, rulesRaw, span: mergeSpans(at.span, p.spanOfLast()) };
-  }
-  p.error("`@spin` 后期望 `fn` 或 `dsl`", p.peek().span);
+  p.error("`@spin` 后期望 `fn`", p.peek().span);
 }
 
 function parseSpinExpr(p: Parser, at: ReturnType<Parser["peek"]>): Expr {

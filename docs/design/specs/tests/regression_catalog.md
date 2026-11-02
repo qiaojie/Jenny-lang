@@ -24,7 +24,7 @@
 | E2 | 诊断登记 | `src/jenny.ts diag-check` | next/08 与编译器码表、规范引用一致 | 通过（119 码含 6 退役；2026-11-02 S1.6：登记 E0345 / E0346 / E0347；此前 116 码含 6 退役 / 19 别名 / 23 故障名含 2 退役；2026-10-31 S1.4b-1：E0905 退役；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4b-4：E0505 由预留升格为现行；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；2026-11-01 S1.5：E0509 移入退役名，E0506–E0508 与 E0512 随 next/01 升格现行；P-17：E0342/E0343/E0344 登记现行） |
 | E3 | 属性登记 | `src/jenny.ts attr-check` | next/09 与编译器属性表、规范引用一致 | 通过（11 属性；2026-11-01 P-17：登记 `@builtin` 内部属性） |
 | E4 | C1 门禁 | `tests/c1_gate/run_tests.ts` | 前端准出：解析、往返、deferred 门禁（15 条反例）、`new arena(mut a)` 迁移诊断 | 7 通过 |
-| E5 | 文法自检 | `tests/grammar/run_tests.ts` | 语法表生成器（附录 A 142 条产生式、50 关键字；2026-10-28 B4 增 `PlaceCall`，2026-10-30 S1-10 裁定增 `AssocTypeBinding`，2026-10-31 S1.4c-2 增 `TypeQueryExpr`，2026-11-01 P-17 增 `const` 关键字与 `ConstDecl`/`TypeAliasDecl`/`ConstGenericParam`/`TypeUnionBound`/`ConstArgExpr` 等 7 条产生式） | 12 通过 |
+| E5 | 文法自检 | `tests/grammar/run_tests.ts` | 语法表生成器（附录 A 142 条产生式、49 关键字（2026-11-02 P-07 删 `try`）；2026-10-28 B4 增 `PlaceCall`，2026-10-30 S1-10 裁定增 `AssocTypeBinding`，2026-10-31 S1.4c-2 增 `TypeQueryExpr`，2026-11-01 P-17 增 `const` 关键字与 `ConstDecl`/`TypeAliasDecl`/`ConstGenericParam`/`TypeUnionBound`/`ConstArgExpr` 等 7 条产生式） | 12 通过 |
 | E6 | 词法 | `tests/lexer/run_tests.ts` | 词法与 ASI | 28 通过 |
 | E7 | 命名基线 | `tests/naming/run_tests.ts` | 命名统一迁移的语义基线 | 6 通过 |
 | E8 | 解析 | `tests/parser/run_tests.ts` | 产生式覆盖、往返 | 30 通过 |

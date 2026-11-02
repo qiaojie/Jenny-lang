@@ -749,12 +749,6 @@ export interface SpinFnDecl extends Node {
   readonly ret: TypeExpr;
   readonly body: Block;
 }
-/** @spin dsl Name { ... }：DslRule 产生式规范未定义（缺口），保守存原文 */
-export interface SpinDslDecl extends Node {
-  readonly kind: "SpinDslDecl";
-  readonly name: string;
-  readonly rulesRaw: string;
-}
 /** 蓝图断言：expr => expected / expr => err(TypePath) */
 export interface BlueprintAssert extends Node {
   readonly kind: "BlueprintAssert";
@@ -783,7 +777,6 @@ export type TopDecl =
   | TypeAliasDecl
   | StaticDecl
   | SpinFnDecl
-  | SpinDslDecl
   | BlueprintAssert
   | BlueprintTestBlock;
 

@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: cb0b4ca33cd0）
+// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 43c4d55eb148）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -13,7 +13,7 @@ export interface KeywordSpec {
   readonly category: string;
 }
 
-/** §1.2 保留关键字全集（50 个，逐一对齐规范表格行序） */
+/** §1.2 保留关键字全集（49 个，逐一对齐规范表格行序） */
 export const KEYWORDS: readonly KeywordSpec[] = [
   { word: "module", category: "模块与可见性" },
   { word: "import", category: "模块与可见性" },
@@ -59,7 +59,6 @@ export const KEYWORDS: readonly KeywordSpec[] = [
   { word: "continue", category: "控制流、错误与边界" },
   { word: "test", category: "控制流、错误与边界" },
   { word: "uncheck", category: "控制流、错误与边界" },
-  { word: "try", category: "控制流、错误与边界" },
   { word: "true", category: "字面量与内建名" },
   { word: "false", category: "字面量与内建名" },
   { word: "null", category: "字面量与内建名" },
@@ -1524,7 +1523,7 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     tier: "mvp" as Tier,
     keywords: ["fn"],
     operators: [],
-    literals: ["@spin", "fn", "(", ")", "->", "dsl", "{", "}"],
+    literals: ["@spin", "fn", "(", ")", "->"],
     deferredAnnotated: false,
   },
   {

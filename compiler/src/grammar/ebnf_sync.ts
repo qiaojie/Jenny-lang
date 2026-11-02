@@ -51,11 +51,9 @@ const LEXICAL_PRODUCTION_NAMES: ReadonlySet<string> = new Set([
 
 /**
  * 规则①反向豁免：§1.2 收录、但附录 A EBNF 全文未引用的保留字。
- * - try：§1.2 裁定链脚注明示"保留待用"（全规范无产生式与语义定义），附录 B.2 待裁定 1。
  * （Self 已由 2026-10-25 S4 的 PathHead 产生式引用，移出本白名单。）
  */
 const KEYWORD_UNREFERENCED_WHITELIST: ReadonlyMap<string, string> = new Map([
-  ["try", "§1.2 脚注：保留待用，附录 B.2 待裁定 1"],
 ]);
 
 /**
@@ -69,7 +67,7 @@ const KEYWORD_UNREFERENCED_WHITELIST: ReadonlyMap<string, string> = new Map([
  * - c       ImportDecl "import c"（2026-10-24 由保留字降级）；
  * - to      DelegateClause "delegate T to self.x"；
  * - copy    CaptureItem [copy v] 捕获标记；
- * - dsl/expr SpinDecl / SpinExpr 中 @spin 后的上下文关键字；
+ * - expr SpinExpr 中 @spin 后的上下文关键字；
  * - await   ".await" 后缀的上下文关键字（deferred）；
  * - e/E     FloatLit 指数标记（词法示意）。
  * - n/t/r   EscapeSeq 转义字符（词法示意，字符级，§1.6）。
@@ -94,7 +92,6 @@ const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "c",
   "to",
   "copy",
-  "dsl",
   "expr",
   "await",
   "async", // FnHeader async fn（上下文关键字，2026-10-25 1C G1）
@@ -126,7 +123,6 @@ const UNDEFINED_REF_WHITELIST: ReadonlyMap<string, string> = new Map([
   ["BinDigits", "A.8 词法示意"],
   ["OctDigits", "A.8 词法示意"],
   ["CharNoQuote", "A.8 词法示意"],
-  ["DslRule", "next/00 附录 B.2 第 6 条：@spin dsl 规则体无产生式，解析器按原文捕获"],
 ]);
 
 const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([

@@ -624,9 +624,6 @@ function printTopDecl(d: TopDecl, ind: string): string {
       return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}static ${d.name}: ${printType(d.type)} = ${printExpr(d.value, 0, ind)}`;
     case "SpinFnDecl":
       return `${ind}@spin fn ${d.name}(${printParams(d.params, null, ind)}) -> ${printType(d.ret)} ${printBlock(d.body, ind)}`;
-    case "SpinDslDecl":
-      // DslRule 无产生式（规范缺口）：原文 token 流原样回写
-      return `${ind}@spin dsl ${d.name} {\n${inner}${d.rulesRaw}\n${ind}}`;
     case "BlueprintAssert": {
       const lhs = printExpr(d.expr, 0, ind);
       if (d.errorType !== null) return `${ind}${lhs} => err(${printTypeName(d.errorType)})`;

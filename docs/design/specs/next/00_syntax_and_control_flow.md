@@ -31,7 +31,7 @@
 
 每个 Jenny 逻辑模块由同目录 `<mod>.jni`（文学化蓝图，顶层为原生 Markdown，形式化代码分 ```` ```jenny_decl ```` 声明区与 ```` ```jenny_test ```` 测试区）与 `<mod>.jn`（实现）双平面构成；双平面公理、盲测剥离与 ABI 哈希不变量见 [`../mvp/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md)，本卷不重复。源码编码 UTF-8。
 
-### 1.2 保留关键字全集（共 50 个，S1-PATCH-7 落地；2026-10-24 `c` / `weak`、2026-10-25 `some` / `ok` / `err` 降为上下文关键字；2026-11-01 `P-17` 正式收入 `const`）
+### 1.2 保留关键字全集（共 49 个，S1-PATCH-7 落地；2026-10-24 `c` / `weak`、2026-10-25 `some` / `ok` / `err` 降为上下文关键字；2026-11-01 `P-17` 正式收入 `const`；2026-11-02 `P-07` 删去 `try`）
 
 | 类别 | 关键字 |
 | :--- | :--- |
@@ -39,7 +39,7 @@
 | 类型与契约声明（9） | `struct` `enum` `error` `trait` `impl` `type` `const` `delegate` `dyn` |
 | 函数与霍尔契约（8） | `fn` `iter` `mask` `requires` `ensures` `invariant` `old` `result` |
 | 三态参数与绑定（7） | `val` `var` `mut` `own` `self` `Self` `in` |
-| 控制流、错误与边界（16） | `if` `else` `match` `is` `guard` `for` `while` `return` `raise` `catch` `yield` `break` `continue` `test` `uncheck` `try` |
+| 控制流、错误与边界（15） | `if` `else` `match` `is` `guard` `for` `while` `return` `raise` `catch` `yield` `break` `continue` `test` `uncheck` |
 | 字面量与内建名（5） | `true` `false` `null` `void` `never` |
 
 > **计数裁定脚注（S1-GAP-7）**：旧形式化规范 §1.2 正文声称"共 42 个"，表内实列 53 个，自相矛盾。本卷裁定链：旧表 53 − `move`（S1-PATCH-7：文法零使用，移出保留字表）− `effects`（effect 推导制删除签名子句，见 §2.2 脚注）− `none`（MVP 各卷已统一为 `null`，见下）＋ `null`（MVP 现行空值字面量，旧表遗漏）＋ `catch`（旧 05 卷长期使用，旧表遗漏）＋ `uncheck`（M0 新增免检围栏）＋ `weak`（类型表达式产生式长期使用，旧表遗漏）= **54**；2026-10-24 命名统一提案 − `c` − `weak`（降为上下文关键字，见下）= **52**。其中 **`try` 为保留待用**：旧优先级表将其列为一元前缀但全规范无任何产生式与语义定义，本卷不为其补产生式，去留见附录 B`【待裁定】`。
@@ -50,10 +50,10 @@
 - **存储/引用构造器**：`heap` `gc` `raw` `arena` `handle` `borrow` `shared`——在类型位置一律按构造器解析（类型命名空间保留：不得用作类型名、类型别名与泛型形参名），在 `new` 之后作类型头；值命名空间不保留，可作局部名（[路径提案](../../../plan/archive/dot_path_unification_proposal.md) §6）；
 - **创建、释放与构造**（2026-10-24 拍板，S4 落地）：`new`（其后紧跟 `NewHead` 首词，或紧跟 `(` 且配对 `)` 之后紧跟 `NewHead` 首词时生效，前瞻不跨语句终结）；`stack`（仅作 `new` 类型头）；`drop`（仅在语句开头、后随表达式起始记号且不是 `(` 时生效）；`fill`（仅 `InitList` 中的 `fill:`）；
 - **构造器参数**：`weak`（仅 `gc(weak)` / `shared(..., weak)`）、`readonly` `mutex` `rwlock` `atomic`（仅 `shared(...)`）；`borrow(mut)` 中的 `mut` 仍是保留字；
-- **其他**：`c`（仅 `import c "..." as X`）、`to`（`delegate ... to`）、`copy`（闭包捕获）、`dsl` / `expr`（`@spin` 之后）、`await`（`.await` 后缀）、`async`（仅 `fn` 之前，deferred，2026-10-25）、`static`（仅顶层声明开头，含属性之后，2026-10-25）、`rcheck`（仅语句开头、其后紧跟 `(`，运行期借用围栏，deferred，2026-10-25）、`sizeof` / `alignof` / `typeid`（仅值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()`，编译期/泛型类型查询算符，2026-10-31 `S1.4c-2` / `P-15`）。
+- **其他**：`c`（仅 `import c "..." as X`）、`to`（`delegate ... to`）、`copy`（闭包捕获）、`expr`（`@spin` 之后）、`await`（`.await` 后缀）、`async`（仅 `fn` 之前，deferred，2026-10-25）、`static`（仅顶层声明开头，含属性之后，2026-10-25）、`rcheck`（仅语句开头、其后紧跟 `(`，运行期借用围栏，deferred，2026-10-25）、`sizeof` / `alignof` / `typeid`（仅值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()`，编译期/泛型类型查询算符，2026-10-31 `S1.4c-2` / `P-15`）。
 - **结果与可空构造**（2026-10-25，[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) E1）：`some` / `ok` / `err` 只在模式位置与构造表达式位置（其后紧跟 `(`）是终结符；其余位置是普通标识符，可作变量、`catch` 绑定（`catch err { … }`）、字段与参数名。
 
-**deferred 关键字**（00 推演 🟡-9）：表中 `iter`、`yield`（§7）、`dyn`、`delegate`（next/01）、`try`（附录 B.2 第 1 条）已保留但为 deferred，MVP 编译器遇到即报 `E0109`。
+**deferred 关键字**（00 推演 🟡-9）：表中 `iter`、`yield`（§7）、`dyn`、`delegate`（next/01）已保留但为 deferred，MVP 编译器遇到即报 `E0109`。
 
 ### 1.3 禁用语法清单（静态报错 `E0101`–`E0107`、`E0110`、`E0111`、`E0223`，L0）
 
@@ -90,7 +90,7 @@
 
 > **`catch` 的位置**（00 推演 🟡-1）：`catch` 是作用于其左侧完整表达式的低优先级后缀构造（§3.4），低于第 13 级 `|>`、高于赋值；`x |> f() catch e { … }` 等价于 `(x |> f()) catch e { … }`。不单列表行。
 
-> **旧表移除项**：一元前缀 `try`（保留待用，见 §1.2 脚注）；后缀 `!`（旧 07 卷示例中的 `cache.put(...)!` 形式在优先级表与文法中均无定义，本卷不予承认——错误传播唯一后缀为 `?`）。
+> **旧表移除项**：一元前缀 `try`（2026-11-02 随 `P-07` 删去）；后缀 `!`（旧 07 卷示例中的 `cache.put(...)!` 形式在优先级表与文法中均无定义，本卷不予承认——错误传播唯一后缀为 `?`）。
 > **裁定（2026-10-21，编译器重构立项时落锤）**：优先级表与 EBNF 层级矛盾——旧表第 10 级将 `&&` 与 `\|\|` 列为同级、第 11 级将 `??` 与 `\|>` 列为同级，旧 EBNF 分两层。**裁定按 EBNF 分层（`&&` 紧于 `\|\|`、`??` 紧于 `\|>`）**，理由：通行语言惯例（C/JS/Rust 皆然），AI 模型心智模型亦训练于此；附录 A 与语法表以此为准，§1.5 优先级表已按分层修订。
 
 ### 1.6 注释与字面量细则（C1.2 实现回填，L1）
@@ -222,7 +222,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 - 尾表达式仅在**值位置**的块中有意义：`if`/`match` 分支块、`fn(...) => expr` 的多行等价块；
 - **具名函数体与多行闭包体不受尾值规则豁免**：返回非 `void` 时所有出口仍须显式 `return`（§2.2）；函数体尾部的裸表达式不产生返回值（报"未使用的值"警告，不写 `return` 即视为丢弃）；
-- `@spin` L5 块切面（`@apply(...) { ... }`）仅作语句使用，不产生块值（S4-GAP-11 的另一可选修复方向，本卷采用"值位置尾值 + L5 限语句"组合）。
+- `@apply(...)` 块切面已退役（2026-11-02 `P-07`），不进入 v1.0；需要按字段结构生成代码的场景留待 `P-16` 重新设计。
 
 ### 3.3 字面量与构造表达式
 
@@ -254,7 +254,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 ### 3.6 `@spin` 编译期表达式
 
-`@spin if cond { ... } else { ... }`（编译期条件分支，**取代旧 `#if`**）、`@spin expr { ... }`、`@spin fn` / `@spin dsl` 声明；落盘目录 `.spun/`。文法见附录 A §A.7，语义见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md) 与元编程卷。
+`@spin if cond { ... } else { ... }`（编译期条件分支，**取代旧 `#if`**）、`@spin expr { ... }`、`@spin fn` 声明；落盘目录 `.spun/`。文法见附录 A §A.7，语义见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md) 与元编程卷。
 
 ### 3.7 挂起表达式 `.await`（deferred）
 
@@ -706,8 +706,7 @@ FieldPattern    = [ "val" | "own" ] , Ident              (* { field } 简写，�
                 | Ident , ":" , Pattern ;
 
 (* ==================== A.7 @spin 元编程与 .jni 验收测试 ==================== *)
-SpinDecl        = "@spin" , "fn" , Ident , "(" , [ ParamList ] , ")" , "->" , TypeExpr , Block
-                | "@spin" , "dsl" , Ident , "{" , { DslRule } , "}" ;
+SpinDecl        = "@spin" , "fn" , Ident , "(" , [ ParamList ] , ")" , "->" , TypeExpr , Block ;
 SpinExpr        = "@spin" , "if" , Expr , Block , [ "else" , Block ]
                 | "@spin" , "expr" , Block ;
 BlueprintTest   = Expr , "=>" , ( "err" , "(" , TypePath , ")" | Expr )
@@ -745,12 +744,12 @@ Brand           = "'" , Ident ;                                       (* Arena �
 
 ### B.2 `【待裁定】`清单
 
-1. **`try` 关键字去留**：保留待用（无产生式、无语义），候选方向为传播前缀或删除——§1.2 脚注；
+1. ~~**`try` 关键字去留**~~ **已裁定（2026-11-02，`P-07`）**：删除；错误传播用后缀 `?`，捕获用 `catch`，`try` 释放为普通标识符；
 2. ~~**`Self` 关键字的引用点**（C1.1 `ebnf_sync` 检出的规范缺口）~~ **已裁定（2026-10-25，路径提案 v3 R10，S4 落地）**：`TypePath` 首段 `PathHead = "Self" | PathSeg`，`Self.Frame` 等由同一产生式表达；
 3. ~~**上下文关键字的规范登记**（C1.1 检出）~~ **已裁定（2026-10-24，命名统一提案 P1 与 §9 第 12 条）**：上下文关键字设计确认，§1.2 增设“上下文关键字”段落登记全集（含 `c` / `weak` 降级与七个存储/引用构造器）；`local` 随栈动态分配蒸发为 `stack.alloc` 移出文法；
 4. ~~ASI 规则②的 `<...>` 与小于号词法不可区分~~ **已裁定（2026-10-21）**：规则②删去 `<...>`，泛型跨行靠逗号续行，词法只跟踪 `(`/`[` 深度——§1.4 已修订；
 5. **多行字符串语法**（C1.2 检出）：全规范未定义。候选方向：① 不支持（现状）；② 反引号模板串；③ 三引号串。涉及 Token 经济学实测，随 vNext 推演裁定；
-6. ~~**EBNF 产生式缺口族**~~ **部分裁定（2026-10-25，[文法缺口提案](../../../plan/archive/grammar_gaps_proposal.md)）**：`AttributeList` 已补产生式并由 next/09 登记属性（G4）；表达式位置类型实参裁定为不支持（G5）；`DslRule` 仍无产生式（`@spin dsl` 体按原文捕获），保留待裁定。
+6. ~~**EBNF 产生式缺口族**~~ **部分裁定（2026-10-25，[文法缺口提案](../../../plan/archive/grammar_gaps_proposal.md)）**：`AttributeList` 已补产生式并由 next/09 登记属性（G4）；表达式位置类型实参裁定为不支持（G5）；`DslRule` **已裁定（2026-11-02，`P-07`）**：裁撤 `@spin dsl`，不设自定义 DSL。
 7. **模式/表达式消歧规则的规范追认**（2026-10-25 部分追认：`some` / `ok` / `err` 已降为上下文关键字，见 §1.2，[错误类型补充提案](../../../plan/archive/error_type_refinements_proposal.md) E1；构造表达式在条件位置抑制等其余条目仍待追认）（C1.3 实现决策，保守解读待追认）：`some`/`ok`/`err` 按模式位置上下文关键字处理；构造表达式在条件位置一律抑制（`if`/`while`/`guard`/`for`/`match` 条件、`@spin if`、契约子句，`{` 一律视为块；2026-10-25 S4 起覆盖全部构造形态：点分路径记录字面量、类型构造、数组构造、`new … { … }`，需要构造时加括号）；裸 `Ident` 模式按绑定消歧；§3.2 块尾值 × ASI 交互按"显式 `;` 才贬为语句"解读（块尾表达式后仅 ASI 注入分号即遇 `}` 者为尾值）；**`is T {…}` 字段模式与块起始的消歧**（S1-1，2026-10-29 裁定）：`guard` 条件位在 `is TypePath` 后出现的 `{…}` 凡按字段模式语法成立即无条件采纳为字段模式（`else` 已显式分隔分支块）；`if`/`while` 条件位仅当 `{…}` 解析为**非空** `FieldPatternList`、其闭合 `}` 后紧跟 `{`、`&&`、`||` 或 `)`，且整体条件最终仍接分支块 `{` 时才采纳为字段模式，否则 `{` 回退解释为分支块起始；其余条件位不在本条裁定范围；
 8. ~~**蓝图测试的"失败即 panic 解包"惯用法载体**~~ **已裁定（2026-10-25，G8）**：不提供后缀 `!`；蓝图测试用 `表达式 => 期望值` / `=> err(E)` 断言（附录 A `BlueprintTest`）。
 9. ~~**枚举变体记录载荷的尾逗号宽容度**~~ **已裁定（2026-10-25，G9）**：结构体成员、枚举 / 错误变体、变体记录载荷统一为逗号或换行分隔、允许尾逗号。
@@ -767,6 +766,6 @@ Brand           = "'" , Ident ;                                       (* Arena �
 
 - **`heap fn` / `gc fn` / `own` 捕获**：回归时恢复 §6.1 捕获表后两行、§6.2 公理三与 §6.3 ABI 行，语义衔接 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)；
 - **`iter fn` / `yield`**：回归前置条件见 §7 节首；
-- **`.await` / `try`**：`.await` 语义随 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md) 回归；`try` 见 B.2 待裁定 1；
+- **`.await`**：语义随 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md) 回归；
 - **`dyn` 三态 / 泛型 / `delegate`**：见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md)；
 - **L2 性能主张**（栈闭包零堆分配、`while true` MIR 等价等）：一律以"目标值（待实测）"措辞，实测数据回填后方可升格。
