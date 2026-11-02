@@ -1,6 +1,6 @@
 # 阶段 2 提案分阶段并入规范计划
 
-> **状态**：🔄 进行中（2026-11-02 起草；批次 2A 已独立验收通过，批次 2B、2B′ 待独立复审）。
+> **状态**：🔄 进行中（2026-11-02 起草；批次 2A 已独立验收通过，批次 2B、2B′ 文本已复审通过，待实施）。
 > **依据**：[阶段 2 提案统一评审](../tests/2026-11-02_stage2_proposals_review.md)
 > **所属**：[`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §4.3
 > **流程**：AGENTS §3.3（提案 → 拍板 → 同批落地 → 验收），实施与验收分线（总计划 §3.4）
@@ -35,7 +35,7 @@
 
 **验收**：E1–E3 通过；E5 文法自检；`sizeof` 用例（已有 T12–T14）和规范表一致。另补：声明序不变的正例（析构、合成 `Eq` / `Hash`、初始化求值次序），以及 `@repr(C)` 不重排。
 
-### 批次 2B：P-20 v3（S2.1 之后、S2.2 之前）
+### 批次 2B：P-20 v3.1（S2.1 之后、S2.2 之前）
 
 | 内容 | 触点 |
 | :--- | :--- |
@@ -46,7 +46,7 @@
 | 内建与诊断 | next/10、next/08（`E0221`、`E0301`、`W0301` 描述） |
 | 语料迁移 | 35 号 A10-P1、A11-N2，语料中涉及 `handle` 的 7 个文件 |
 
-**前置**：[P-20 v3](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 已按裁定修订；[36 号](../design/specs/tests/36_handle_own_weak_split_dry_run.md)已独立复审，[37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)待独立复审。
+**前置**：[P-20 v3.1](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 已按裁定修订；[36 号](../design/specs/tests/36_handle_own_weak_split_dry_run.md)、[37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)已独立复审；R1 修复（`raise` 等受控出口）已通过增量复验（提案附录 E）。
 
 **验收**：S2.2 按新语义实现并翻转语料，`jrt` 覆盖主柄析构撞 guard 的延迟析构、`Deferred` 表项与严格模式。
 
@@ -66,7 +66,7 @@
 | arena 对象的位置不外交（修复 `arena(mut)` 别名写的类型混淆） | core/00 §10.4、core/05 Arena 卡片、next/04 §4.1、§4.2、09 号 S7 |
 | `arena []T`，裁撤冻结 `Vec` 与非平凡对象 | P-07 §3.3.5 全部触点 |
 
-**前置**：[37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)待独立复审。
+**前置**：P-07 §3.3 与 [37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)已独立复审通过（P-07 附录 A）。
 
 **验收**：S2.3 翻转语料，别名写的反例进语料，AST 节点复制成本实测回填。
 
@@ -109,8 +109,8 @@
 
 | 提案 | 新版本 | 必须解决 |
 | :--- | :--- | :--- |
-| P-20 | v3 ✅ 已修订，待复审 | S1、S2；§3.4 钩子效果；§6.3 拆出（报告 §7） |
-| P-07 | §3.3 ✅ 已修订，待复审 | S3–S7（报告 §7）；拆分 `@spin` 语义留到阶段 3 后 |
+| P-20 | v3.1 ✅ 复验通过 | S1、S2；§3.4 钩子效果；§6.3 拆出（报告 §7） |
+| P-07 | §3.3 ✅ 复审通过 | S3–S7（报告 §7）；拆分 `@spin` 语义留到阶段 3 后 |
 | P-04 | v4 | B1、M1–M3（报告 §3.4） |
 | P-01 | v2 | 删改冲突行、`@repr` 移交 P-02、`T ! E` 对齐 P-17（报告 §3.5） |
 | P-05 | v3 | 位域、`isize` |

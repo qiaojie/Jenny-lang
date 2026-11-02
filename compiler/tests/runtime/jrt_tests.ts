@@ -435,7 +435,7 @@ test("new stack：非整数长度按类型混淆判（验收 B1；实参错误�
   const rt = new Runtime();
   rt.enter();
   assert.throws(() => rt.allocStack(true, 0n, S), TypeConfusion);
-  assert.throws(() => rt.allocStack("x", 0n, S), TypeConfusion);
+  assert.throws(() => rt.allocStack(rt.literal("x"), 0n, S), TypeConfusion);
   rt.exit(S);
 });
 
