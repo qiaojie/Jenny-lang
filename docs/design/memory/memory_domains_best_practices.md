@@ -189,7 +189,8 @@ impl World {
     }
 
     pub fn kill(mut self, id: u64) -> void {
-        // 支持回调内自删（重入安全）：若实体正处于外层 borrow 守卫中，移入墓碑队列延后至帧末释放
+        // 移除实体主柄：若无存活 guard 则当场析构；若在回调借用期内，可用 is_borrowed() 移入墓碑队列
+        // （即便直接析构，P-20 §3.2 也会安全推进 gen++ 并进入 Deferred 延迟到最后一个 guard 归还时析构）
         guard val owner: handle(own) Entity = self.entities.remove(id) else { return }
         if owner.is_borrowed() {
             self.graveyard.push(own owner)
