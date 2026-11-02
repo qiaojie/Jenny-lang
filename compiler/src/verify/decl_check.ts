@@ -3198,6 +3198,8 @@ export function checkDeclRules(
     return out;
   })();
   const normScalar = (n: string): string => (n === "isize" ? "i64" : n === "usize" ? "u64" : n);
+  /** E0107 禁用的类型头：已有专码，不再叠报 E0345。 */
+  const FORBIDDEN_HEADS: ReadonlySet<string> = new Set(["Option", "Result"]);
   const STR_NAMES: ReadonlySet<string> = new Set(["str", "String", "literal"]);
   /** 名字确知：标量、字符串族、本构建可见的 struct / enum / error；其余（opaque、Self、内建不透明、trait）不比较。 */
   const knownName = (n: string): boolean =>
@@ -3292,7 +3294,13 @@ export function checkDeclRules(
     if (want === null) return true;
     if (want.kind === "TypeResult") return literalCompat(want.ok, fam);
     if (fam === "null") {
-      return want.kind === "TypeNullable" || want.kind !== "TypeName" ? want.kind !== "TypeSlice" && want.kind !== "TypeArray" && want.kind !== "TypeTuple" : !(SCALARS.has(lastSeg(want)) || STR_NAMES.has(lastSeg(want)) || idx.structs.has(lastSeg(want)) || idx.enums.has(lastSeg(want)));
+      // null 只进可空位（`T?`、`heap? T` 都是 TypeNullable）；类型形参与未知名字不比较
+      if (want.kind === "TypeNullable") return true;
+      // vnext 引用（arena / gc …）的可空规则归各卷，S2 放开门禁时再比较；此处 E0109 已拦
+      if (want.kind === "TypeRef") return want.ctor !== "heap";
+      if (want.kind !== "TypeName") return false;
+      const n0 = lastSeg(want);
+      return !knownName(n0) && (n0 === "<opaque>" || n0 === "Self" || FORBIDDEN_HEADS.has(n0) || ctx.typeParams.has(n0) || anyTypeParamNames.has(n0));
     }
     if (want.kind === "TypeNullable") return literalCompat(want.inner, fam);
     if (want.kind === "TypeSlice" || want.kind === "TypeArray" || want.kind === "TypeTuple" || want.kind === "TypeRef") {
@@ -3312,7 +3320,7 @@ export function checkDeclRules(
     const n = lastSeg(want);
     if (!knownName(n)) {
       // 不在索引里的名字（索引已含包内外部声明，别名已展开）：除类型形参外都是名义类型，字面量确知不兼容
-      return n === "<opaque>" || n === "Self" || ctx.typeParams.has(n) || anyTypeParamNames.has(n);
+      return n === "<opaque>" || n === "Self" || FORBIDDEN_HEADS.has(n) || ctx.typeParams.has(n) || anyTypeParamNames.has(n);
     }
     const isInt = n in INT_RANGES;
     const isFloat = FLOATS.has(n);

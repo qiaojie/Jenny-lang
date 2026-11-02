@@ -19,3 +19,4 @@ fn d(n: N) -> i64 {
   if n.a != null { return f(n.a) }
   return f(n.a ?? 0)
 }
+fn e() -> heap? N { return null }

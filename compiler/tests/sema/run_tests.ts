@@ -404,7 +404,7 @@ test("单分支里 own 之后又赋回，汇合后可以使用", () => {
     check(`
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
-fn make() -> heap Node { return null }
+fn make() -> heap Node { return new heap Node { v: 0 } }
 fn use(p: heap Node) {}
 fn good() {
   var p: heap Node = make()
@@ -509,7 +509,7 @@ test("循环体内 own 后赋回，回边不报，循环后可用", () => {
     check(`
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
-fn make() -> heap Node { return null }
+fn make() -> heap Node { return new heap Node { v: 0 } }
 fn use(p: heap Node) {}
 fn good() {
   var p: heap Node = make()
@@ -563,7 +563,7 @@ test("覆写三步：s = f(own s) 之后仍可用", () => {
     check(`
 struct Node { v: i64 }
 fn give(own p: heap Node) -> heap Node { return p }
-fn make() -> heap Node { return null }
+fn make() -> heap Node { return new heap Node { v: 0 } }
 fn use(p: heap Node) {}
 fn good() {
   var p: heap Node = make()
@@ -581,7 +581,7 @@ test("覆写三步：进入前已 Moved 的右值不复活", () => {
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn give(own p: heap Node) -> heap Node { return p }
-fn make() -> heap Node { return null }
+fn make() -> heap Node { return new heap Node { v: 0 } }
 fn use(p: heap Node) {}
 fn bad() {
   var p: heap Node = make()
@@ -911,7 +911,7 @@ test("M4 调用返回类型进签名：val p = make() 之后可追踪移交", ()
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn make() -> heap Node { return null }
+fn make() -> heap Node { return new heap Node { v: 0 } }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
 fn bad() {
@@ -926,7 +926,7 @@ fn bad() {
     check(`
 struct Node { v: i64 }
 impl Node {
-  fn next(self) -> heap Node { return null }
+  fn next(self) -> heap Node { return new heap Node { v: 0 } }
 }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
@@ -1035,7 +1035,7 @@ fn bad(p: heap Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn make() -> heap Node { return null }
+fn make() -> heap Node { return new heap Node { v: 0 } }
 fn edit(mut p: heap Node) {}
 fn use(p: heap Node) {}
 fn good() {

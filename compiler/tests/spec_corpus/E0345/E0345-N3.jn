@@ -10,3 +10,6 @@ fn bad() -> i64 { return f(g()) }
 fn bad2() -> i64 { return null }
 fn gen<T>(x: T) -> T { val y: i64 = 1
   return y }
+trait Sh { fn show(self) -> i64 }
+fn t1(d: dyn Sh) -> i64 { return d.show() }
+fn bad3() -> i64 { return t1(null) }
