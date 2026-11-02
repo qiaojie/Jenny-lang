@@ -657,6 +657,8 @@ export class Parser {
         }
       }
       const close = this.expect(")");
+      // core/01 匿名积类型条（N2.5）：单元素圆括号 `(T)` 是分组不是一元组（S2.1b-3：`([]u8)?` 须能写出可空切片）
+      if (items.length === 1) return { ...items[0]!, span: mergeSpans(tok.span, close.span) };
       return { kind: "TypeTuple", items, span: mergeSpans(tok.span, close.span) };
     }
     // ScalarType / TypePath（含 Self 首段）

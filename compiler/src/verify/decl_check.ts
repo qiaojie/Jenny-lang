@@ -24,7 +24,7 @@
 
 import type { SourceSpan } from "../frontend/span.ts";
 import type {
-  Block, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, Expr, FnDecl, ImplDecl, MatchExpr, ModuleFile,
+  Block, CallArg, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, Expr, FnDecl, ImplDecl, MatchExpr, ModuleFile,
   Pattern, ReturnSpec, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
 } from "../frontend/surface_ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
@@ -100,9 +100,11 @@ export const E0706 = "E0706_TLS_BORROW_ACROSS_AWAIT";
 export const E0713 = "E0713_DOMAIN_BOUND_IN_THREAD_LOCAL";
 export const E0345 = "E0345_TYPE_MISMATCH";
 export const E0346 = "E0346_ARG_COUNT_MISMATCH";
+export const E0348 = "E0348_TYPE_NOT_PROVABLE";
 
 const FIX: Record<string, string> = {
   [E0345]: "值的类型与该位置不兼容：改用正确类型的值；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。",
+  [E0348]: "检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。",
   [E0346]: "实参个数与签名不符：按签名补齐或删除实参。",
   [E0112]: "检查属性名与参数：@operator(op) 仅允许在 impl/trait 成员函数上标注 14 项白名单运算符且签名须符合规范（next/01 §1.8）。",
   [E0211]: "所有权转移须显式标注 own；复合赋值 op= 的关联 @operator(op) 接收者须为只读 self。",
@@ -749,7 +751,8 @@ function coreToTypeExpr(
   switch (t.kind) {
     case "name": {
       const gi = typeParams.indexOf(t.name);
-      if (gi >= 0) return targs[gi] ?? null;
+      // S2.1b-3：泛型实参推不出时回退为类型形参名占位（compat 按未知名放行），保住 Vec<T> 这类返回形状
+      if (gi >= 0) return targs[gi] ?? ({ kind: "TypeName", path: [t.name], segArgs: [[]], span } as TypeExpr);
       const args = t.args.map((a) => coreToTypeExpr(a, targs, typeParams, span, depth + 1));
       if (args.some((a) => a === null)) return null;
       return { kind: "TypeName", path: [t.name], segArgs: [args as TypeExpr[]], span } as TypeExpr;
@@ -770,6 +773,9 @@ function coreToTypeExpr(
       const items = t.items.map((i) => coreToTypeExpr(i, targs, typeParams, span, depth + 1));
       return items.some((i) => i === null) ? null : ({ kind: "TypeTuple", items: items as TypeExpr[], span } as TypeExpr);
     }
+    case "unknown":
+      // S2.1b-3：内建关联签名中未实例化的 T → <opaque>（compat 按未知名放行，保住 Vec<T> 形状）
+      return { kind: "TypeName", path: ["<opaque>"], segArgs: [[]], span } as TypeExpr;
     default: return null;
   }
 }
@@ -2048,7 +2054,8 @@ export function checkDeclRules(
   /** 调用签名（参数类型 + 返回类型；self 形参已剔除）；自由函数 / impl 方法 / 变体载荷 / 内建 */
   /** 调用结果的完整类型：`T ! E` 包成 TypeResult，未处理的错误才会在 §1.4 位置被查出。 */
   const fullRet = (r: ReturnSpec | null | undefined, span: SourceSpan): TypeExpr | null => {
-    if (r === null || r === undefined) return null;
+    // S2.1b-3：无 `->` 标注 = void 返回（surface/01 §2）——不给 null 让调用点按「推不出」兜底
+    if (r === null || r === undefined) return { kind: "TypeName", path: ["void"], segArgs: [[]], span } as TypeExpr;
     if (r.error !== null && r.error !== undefined && r.type !== null) {
       return { kind: "TypeResult", ok: r.type, error: r.error, span } as TypeExpr;
     }
@@ -2556,6 +2563,65 @@ export function checkDeclRules(
     return null;
   };
 
+  /** S2.1b-3：返回应用条件窄化后的新 env（typeOf 合流定型用） */
+  const bindCondEnv = (e: Expr, env: ReadonlyMap<string, TypeExpr>): ReadonlyMap<string, TypeExpr> => {
+    const m = new Map(env);
+    bindCond(e, m);
+    return m;
+  };
+  /** S2.1b-3：返回应用模式绑定后的新 env */
+  const bindPatternEnv = (p: Pattern, ty: TypeExpr | null, env: ReadonlyMap<string, TypeExpr>): ReadonlyMap<string, TypeExpr> => {
+    const m = new Map(env);
+    bindPattern(p, ty ?? OPAQUE, m);
+    return m;
+  };
+  /**
+   * S2.1b-3：块内 `val/var` 绑定顺序收进 env，返回用于尾表达式定型的新 env。
+   * 只做顺序收集（无控制流），类型以标注或值推导为准；推不出的绑定跳过。
+   */
+  const blockTailEnv = (b: Block | null, env: ReadonlyMap<string, TypeExpr>): ReadonlyMap<string, TypeExpr> => {
+    if (b === null) return env;
+    const m = new Map(env);
+    for (const s of b.stmts) {
+      if ((s.kind === "ValStmt" || s.kind === "VarStmt") && s.typeAnn !== null) {
+        const name = s.kind === "ValStmt"
+          ? (s.pattern.kind === "PatternBinding" ? s.pattern.name : null)
+          : s.name;
+        if (name !== null) m.set(name, s.typeAnn);
+      } else if (s.kind === "VarStmt" && s.typeAnn === null) {
+        const t = typeOf(s.value, m);
+        if (t !== null) m.set(s.name, t);
+      }
+    }
+    return m;
+  };
+
+  /** S2.1b-3：TypeName 宿主上的字段/属性成员定型（FieldExpr 与 OptChainExpr 共用） */
+  const memberTyOf = (bt0: TypeExpr | null, name: string): TypeExpr | null => {
+    const bt = expandTypeAlias(bt0);
+    if (bt === null || bt.kind !== "TypeName") return null;
+    const tname = lastSeg(bt);
+    if ((tname === "Range" || tname === "RangeInclusive") && (name === "start" || name === "end")) {
+      return expandTypeAlias(bt.segArgs[bt.segArgs.length - 1]?.[0] ?? null);
+    }
+    if (ctx.typeParams.has(tname)) {
+      const cands = ctx.typeParamSets.get(tname);
+      if (cands !== undefined && cands.size > 0) {
+        const cand0 = [...cands][0]!;
+        const st0 = idx.structs.get(cand0);
+        const f0 = st0?.members.find((m) => m.kind === "FieldDecl" && m.name === name);
+        if (f0?.kind === "FieldDecl") return expandTypeAlias(f0.type);
+      }
+    }
+    const bm = BUILTIN_METHODS.get(`${tname}.${name}`);
+    if (bm !== undefined && bm.sig.params.length <= 1 && bm.sig.ret !== null) {
+      return coreToTypeExpr(bm.sig.ret, [], [], bt.span);
+    }
+    const st = idx.structs.get(tname);
+    const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === name);
+    return f && f.kind === "FieldDecl" ? expandTypeAlias(f.type) : null;
+  };
+
   /** 轻量类型推导（只覆盖约束来源需要的形态；推不出 → null） */
   function typeOf(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
     switch (e.kind) {
@@ -2566,14 +2632,50 @@ export function checkDeclRules(
         if (cp !== undefined) return expandTypeAlias(cp);
         const cd = idx.constDecls.get(e.name);
         if (cd !== undefined) return expandTypeAlias(cd.type);
+        // S2.1b-3：顶层函数名作值（`val g = helper`）定型为 fn 类型
+        const fd = idx.fns.get(e.name);
+        if (fd !== undefined) {
+          return {
+            kind: "TypeFn",
+            params: fd.params.map((p) => p.type ?? OPAQUE),
+            paramModes: fd.params.map((p) => p.mode),
+            ret: fd.ret ?? ({ type: { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr }),
+            span: e.span,
+          } as TypeExpr;
+        }
         return null;
       }
       case "SelfExpr": return expandTypeAlias(env.get("self") ?? null);
       case "GroupExpr": return typeOf(e.inner, env);
       case "OwnExpr": return typeOf(e.inner, env);
+      case "NullExpr": return null;
+      case "TupleExpr": {
+        // S2.1b-3：元组逐元定型（任一元推不出 → null）
+        const items: TypeExpr[] = [];
+        for (const x of e.items) { const t = typeOf(x, env); if (t === null) return null; items.push(t); }
+        return { kind: "TypeTuple", items, span: e.span } as TypeExpr;
+      }
       case "TypeQueryExpr":
         return e.op === "typeid" ? U64 : USIZE;
       case "UnaryExpr": {
+        if (e.op === "!") {
+          const ot0 = typeOf(e.operand, env);
+          const ot = ot0?.kind === "TypeRef" && ot0.ctor === "heap" ? ot0.inner : ot0;
+          if (ot?.kind === "TypeName") {
+            const tname = lastSeg(ot);
+            const opFn =
+              idx.operators.get(`${tname}.!.1`)?.fn ??
+              (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, "!", 1) : null);
+            if (opFn !== null && opFn !== undefined) {
+              const okRet = substSelf(opFn.ret?.type ?? null, ot);
+              if (opFn.ret?.error && okRet) {
+                return { kind: "TypeResult", ok: okRet, error: opFn.ret.error, span: e.span } as TypeExpr;
+              }
+              return okRet;
+            }
+          }
+          return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeName;
+        }
         if (e.op === "-" || e.op === "~") {
           const ot0 = typeOf(e.operand, env);
           const ot = ot0?.kind === "TypeRef" && ot0.ctor === "heap" ? ot0.inner : ot0;
@@ -2596,7 +2698,8 @@ export function checkDeclRules(
       }
       case "BinaryExpr": {
         if (e.op === ".." || e.op === "..=") {
-          const ep = typeOf(e.left, env) ?? typeOf(e.right, env);
+          // S2.1b-3：区间端点两侧皆字面量时用字面量自然型兜底（`1..5` → Range<i64>）
+          const ep = typeOf(e.left, env) ?? typeOf(e.right, env) ?? inferLiteralTargetType(e.left) ?? inferLiteralTargetType(e.right);
           if (ep === null) return null;
           return {
             kind: "TypeName",
@@ -2627,6 +2730,13 @@ export function checkDeclRules(
         }
         if (e.op === "<<" || e.op === ">>") {
           return lt;
+        }
+        if (e.op === "??") {
+          // `x ?? y` 定型为剥空的左操作数；左侧剥不出来时取右操作数（S2.1b-3）；字面量取自然型
+          const lt2 = expandTypeAlias(lt0);
+          const unwrapped = lt2?.kind === "TypeNullable" ? lt2.inner : lt2;
+          if (unwrapped !== null && unwrapped !== undefined) return unwrapped;
+          return typeOf(e.right, env) ?? inferLiteralTargetType(e.right);
         }
         if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=" || e.op === "&&" || e.op === "||") {
           return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeName;
@@ -2683,27 +2793,20 @@ export function checkDeclRules(
           }
         }
         const bt = expandTypeAlias(typeOf(e.target, env));
-        if (bt === null || bt.kind !== "TypeName") return null;
-        const tname = lastSeg(bt);
-        if ((tname === "Range" || tname === "RangeInclusive") && (e.name === "start" || e.name === "end")) {
-          return expandTypeAlias(bt.segArgs[bt.segArgs.length - 1]?.[0] ?? null);
-        }
-        if (ctx.typeParams.has(tname)) {
-          const cands = ctx.typeParamSets.get(tname);
-          if (cands !== undefined && cands.size > 0) {
-            const cand0 = [...cands][0]!;
-            const st0 = idx.structs.get(cand0);
-            const f0 = st0?.members.find((m) => m.kind === "FieldDecl" && m.name === e.name);
-            if (f0?.kind === "FieldDecl") return expandTypeAlias(f0.type);
-          }
-        }
-        const st = idx.structs.get(tname);
-        const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === e.name);
-        return f && f.kind === "FieldDecl" ? expandTypeAlias(f.type) : null;
+        return memberTyOf(bt, e.name);
       }
       case "CallExpr": return expandTypeAlias(sigOf(e, env)?.ret ?? null);
+      case "OptChainExpr": {
+        // S2.1b-3：`a?.m` 定型为成员类型的可空包（`T?` 上字段访问 → `M?`）
+        const t0 = expandTypeAlias(typeOf(e.target, env));
+        const inn = t0?.kind === "TypeNullable" ? t0.inner : t0;
+        const bt0 = inn?.kind === "TypeRef" && inn.ctor === "heap" ? inn.inner : inn;
+        const m = memberTyOf(bt0 ?? null, e.name);
+        return m === null ? null : ({ kind: "TypeNullable", inner: m, span: e.span } as TypeExpr);
+      }
       case "IndexExpr": {
-        const bt0 = typeOf(e.target, env);
+        // S2.1b-3：字面量目标按自然型（`"abcdef"[0..1]` → str）
+        const bt0 = typeOf(e.target, env) ?? inferLiteralTargetType(e.target);
         const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
         if (bt?.kind === "TypeName") {
           const tname = lastSeg(bt);
@@ -2741,7 +2844,8 @@ export function checkDeclRules(
           return null;
         }
         const inner = typeOf(e.operand, env);
-        return inner === null ? null : { kind: "TypeRef", ctor: "heap", params: [], brand: null, inner, span: e.span } as TypeExpr;
+        // S2.1b-3：保留真实域头（gc/arena/…）——probeRef 的门禁归因依赖宿主 ctor
+        return inner === null ? null : { kind: "TypeRef", ctor: e.head.ctor, params: [], brand: null, inner, span: e.span } as TypeExpr;
       }
       case "ConstructExpr": {
         const h = e.head;
@@ -2783,6 +2887,71 @@ export function checkDeclRules(
           return { kind: "TypeArray", len: "", elem: h.elem, span: h.span } as TypeExpr;
         }
         return null;
+      }
+      case "DivergeExpr":
+        // S2.1b-3：发散表达式定型 never——合流处被剔除（core/01 §1.4 never 吸收）
+        return { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeName;
+      case "IfExpr": {
+        // S2.1b-3：分支合流定型——never 臂不约束结果；两臂都推不出则失败
+        const thenEnv = blockTailEnv(e.then, bindCondEnv(e.cond, env));
+        const tt = e.then.tail !== null ? typeOf(e.then.tail, thenEnv) : null;
+        const et =
+          e.elseBranch === null || e.elseBranch === undefined ? null
+          : e.elseBranch.kind === "IfExpr" ? typeOf(e.elseBranch, env)
+          : e.elseBranch.tail !== null ? typeOf(e.elseBranch.tail, blockTailEnv(e.elseBranch, env)) : null;
+        if (isNeverTy(tt)) return et;
+        if (isNeverTy(et)) return tt;
+        if (tt === null || et === null) return null;
+        return compat(tt, et) ? tt : compat(et, tt) ? et : null;
+      }
+      case "MatchExpr": {
+        // S2.1b-3：臂尾合流定型——never 臂剔除；任一非 never 臂推不出则失败
+        let ty: TypeExpr | null = null;
+        const st = typeOf(e.scrutinee, env);
+        for (const arm of e.arms) {
+          const body = arm.body.kind === "Block" ? arm.body.tail : arm.body;
+          if (body === null) continue;
+          const armEnv = blockTailEnv(arm.body.kind === "Block" ? arm.body : null, bindPatternEnv(arm.pattern, st, env));
+          const t = typeOf(body, armEnv);
+          if (isNeverTy(t)) continue;
+          if (t === null) return null;
+          if (ty === null) ty = t;
+          else if (!compat(ty, t) && !compat(t, ty)) return null;
+        }
+        return ty ?? { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeName;
+      }
+      case "PipeExpr": {
+        // S2.1b-3：`x |> f(a, _)` 定型为被调返回——left 占 `_` 位（缺省首参）
+        const at = e.args.findIndex((a) => a.value === null);
+        const ins = at < 0 ? 0 : at;
+        const args: readonly CallArg[] = [
+          ...e.args.slice(0, ins).map((a) => ({ kind: "CallArg", name: a.name, mode: null, value: a.value!, span: a.span }) as CallArg),
+          { kind: "CallArg", name: null, mode: null, value: e.left, span: e.left.span } as CallArg,
+          ...e.args.slice(ins + (at < 0 ? 0 : 1)).map((a) => ({ kind: "CallArg", name: a.name, mode: null, value: a.value!, span: a.span }) as CallArg),
+        ];
+        const fake: Expr = { kind: "CallExpr", callee: e.callee, args, span: e.span } as Expr;
+        const s = sigOf(fake, env);
+        return s?.ret ?? null;
+      }
+      case "ClosureExpr": {
+        // S2.1b-3：闭包定型为 fn(...) -> Ret；未标注返回时块体按 void、表达式体按体定型
+        const retTy = e.ret !== null ? e.ret.type : (
+          e.body.kind === "Block" ? ({ kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr)
+          : typeOf(e.body, env));
+        if (retTy === null) return null;
+        return {
+          kind: "TypeFn",
+          params: e.params.map((p) => p.type ?? OPAQUE),
+          paramModes: e.params.map((p) => p.mode),
+          ret: e.ret !== null ? e.ret : { type: retTy },
+          span: e.span,
+        } as TypeExpr;
+      }
+      case "ArrayLitExpr": {
+        // S2.1b-3：位置数组字面量定型为 [N]T（E28 arr_lit）
+        const el = e.items.length > 0 ? (typeOf(e.items[0]!, env) ?? inferLiteralTargetType(e.items[0]!)) : null;
+        if (el === null) return null;
+        return { kind: "TypeArray", len: "", elem: el, span: e.span } as TypeExpr;
       }
       default: return null;
     }
@@ -3278,7 +3447,11 @@ export function checkDeclRules(
       return !isScalarLike(act);
     }
     if (want.kind === "TypeArray") {
-      if (act.kind === "TypeArray") return compat(want.elem, act.elem);
+      if (act.kind === "TypeArray") {
+        // core/01 §1.4 第 2 条（S2.1b-3）：两侧长度都已写定时逐字比较，未写定侧不约束
+        if (want.len !== "" && act.len !== "" && want.len !== act.len) return false;
+        return compat(want.elem, act.elem);
+      }
       return !isScalarLike(act) && act.kind !== "TypeSlice";
     }
     if (act.kind === "TypeSlice" || act.kind === "TypeArray") return !isScalarLike(want);
@@ -3367,6 +3540,116 @@ export function checkDeclRules(
       case "string": return STR_NAMES.has(n);
     }
   }
+  /** S2.1b-3：发散定型判定——`never` 在合流处被吸收（typeOf IfExpr/MatchExpr、compat） */
+  const isNeverTy = (t: TypeExpr | null | undefined): boolean =>
+    t !== null && t !== undefined && scalarOf(t) === "never";
+  /**
+   * S2.1b-3：定型不出时的责任归属三态判定。
+   * - "external"：依赖本编译单元不可见的成员/宿主（导入模块、外部类型、外部 trait 约束）——
+   *   surface/02 §7 第 7 条，不在本单元证明义务内。
+   * - "reported"：命中已登记的诊断域（值位未知名=E0347、可见宿主未知成员=E0339）——由对应管线报告。
+   * - null：本地可证但检查器能力缺口 → assertCompat 报 E0348。
+   */
+  const DEFERRED_CTORS = new Set(["gc", "raw", "arena", "handle", "borrow", "shared"]);
+  const importedNames = new Set<string>();
+  for (const d of file.items) if (d.kind === "ImportDecl") for (const n of d.names ?? []) importedNames.add(n);
+  const memberVisible = (host: string, name: string): boolean =>
+    idx.methods.has(`${host}.${name}`) || idx.variants.has(`${host}.${name}`) ||
+    BUILTIN_METHODS.has(`${host}.${name}`) || BUILTIN_FUNCS.has(`${host}.${name}`) ||
+    (idx.structs.get(host)?.members.some((m) => m.kind === "FieldDecl" && m.name === name) ?? false);
+  const hostVisible = (h: string): boolean =>
+    ctx.typeParams.has(h) || BUILTIN_HOSTS.has(h) || idx.structs.has(h) || idx.enums.has(h) ||
+    idx.traits.has(h) || idx.typeAliases.has(h) || idx.typeSets.has(h);
+  const containsDeferredTy = (t: TypeExpr | null | undefined, d = 0): boolean => {
+    if (t === null || t === undefined || d > 8) return false;
+    if (t.kind === "TypeRef") return DEFERRED_CTORS.has(t.ctor) || containsDeferredTy(t.inner, d + 1);
+    if (t.kind === "TypeName") return t.segArgs.some((seg) => seg.some((a) => containsDeferredTy(a, d + 1)));
+    if (t.kind === "TypeSlice" || t.kind === "TypeArray") return containsDeferredTy(t.elem, d + 1);
+    if (t.kind === "TypeNullable") return containsDeferredTy(t.inner, d + 1);
+    if (t.kind === "TypeResult") return containsDeferredTy(t.ok, d + 1);
+    if (t.kind === "TypeTuple") return t.items.some((a) => containsDeferredTy(a, d + 1));
+    if (t.kind === "TypeDyn") return containsDeferredTy(t.target, d + 1);
+    return false;
+  };
+  const probeRef = (e: Expr, env: ReadonlyMap<string, TypeExpr>, depth = 0): "external" | "reported" | "gated" | null => {
+    if (depth > 24) return null;
+    const nameResolvable = (n: string): boolean =>
+      env.has(n) || ctx.constParams.has(n) || idx.constDecls.has(n) || idx.fns.has(n) ||
+      idx.structs.has(n) || idx.enums.has(n) || idx.traits.has(n) || idx.typeAliases.has(n) || idx.typeSets.has(n);
+    let verdict: "external" | "reported" | "gated" | null = null;
+    let literalLeaf = false;
+    const walk = (x: Expr, d: number): void => {
+      if (verdict !== null || d > 24) return;
+      switch (x.kind) {
+        case "LiteralExpr":
+          // int/float 字面量的宽度由 checkLit 按上下文定向——本位置不重复裁决
+          if (x.litKind === "int" || x.litKind === "float") literalLeaf = true;
+          return;
+        case "IdentExpr":
+          // 值位未知名：已导入→external（导入表声明了它）；否则 E0347 域
+          if (!nameResolvable(x.name)) verdict = importedNames.has(x.name) ? "external" : "reported";
+          return;
+        case "FieldExpr": {
+          if (x.target.kind === "IdentExpr") {
+            if (!nameResolvable(x.target.name)) { verdict = importedNames.has(x.target.name) ? "external" : "reported"; return; }
+          }
+          // 延迟存储域（gc/raw/arena/handle/borrow/shared）宿主 → gated（特性未放开，E0109 域）
+          const tt = typeOf(x.target, env);
+          if (tt?.kind === "TypeRef" && DEFERRED_CTORS.has(tt.ctor)) { verdict = "gated"; return; }
+          const bt = tt?.kind === "TypeRef" ? tt.inner : tt?.kind === "TypeDyn" ? tt.target : tt;
+          if (bt?.kind === "TypeName") {
+            const h = lastSeg(bt);
+            if (ctx.typeParams.has(h)) {
+              const cands = ctx.typeParamSets.get(h);
+              if (cands === undefined || cands.size === 0) verdict = "external";
+              else for (const cname of cands) {
+                if (!hostVisible(cname)) { verdict = "external"; break; }
+                if (!memberVisible(cname, x.name)) { verdict = "reported"; break; }
+              }
+            } else if (!hostVisible(h)) {
+              verdict = "external";
+            } else if (!memberVisible(h, x.name) && idx.variants.get(`${h}.${x.name}`) === undefined) {
+              verdict = "reported";
+            } else {
+              // 成员本身可见但其声明类型是延迟域（如 `root: arena AstNode` 字段、`Vec<gc T>`）→ gated
+              const fd = idx.structs.get(h)?.members.find((m) => m.kind === "FieldDecl" && m.name === x.name);
+              if (fd !== undefined && fd.kind === "FieldDecl" && containsDeferredTy(fd.type)) verdict = "gated";
+            }
+          } else if (bt !== null && bt !== undefined && tt?.kind === "TypeDyn") {
+            verdict = null; // dyn 目标非 TypeName 的怪形态——保守不归类
+          }
+          walk(x.target, d + 1);
+          return;
+        }
+        case "CallExpr": case "PipeExpr": case "IndexExpr": case "OptChainExpr": {
+          const callee = x.kind === "IndexExpr" || x.kind === "OptChainExpr" ? x.target : x.callee;
+          if (callee.kind === "IdentExpr" && !env.has(callee.name) && !idx.fns.has(callee.name) &&
+              !ctx.constParams.has(callee.name) && !idx.constDecls.has(callee.name)) {
+            verdict = importedNames.has(callee.name) ? "external" : "reported";
+          }
+          const kids: readonly Expr[] =
+            x.kind === "CallExpr" ? [x.callee, ...x.args.map((a) => a.value)]
+            : x.kind === "PipeExpr" ? [x.left, x.callee, ...x.args.filter((a) => a.value !== null).map((a) => a.value!)]
+            : x.kind === "IndexExpr" ? [x.target, x.index]
+            : [x.target];
+          for (const k of kids) walk(k, d + 1);
+          return;
+        }
+        default: {
+          for (const v of Object.values(x)) {
+            if (v === null || v === undefined) continue;
+            if (Array.isArray(v)) { for (const it of v) if (it !== null && typeof it === "object" && "kind" in (it as object)) walk(it as Expr, d + 1); }
+            else if (typeof v === "object" && "kind" in (v as object) && (v as { kind: string }).kind.endsWith("Expr")) walk(v as Expr, d + 1);
+            else if (typeof v === "object" && "tail" in (v as object)) { const t = (v as { tail?: Expr | null }).tail; if (t) walk(t, d + 1); }
+          }
+          return;
+        }
+      }
+    };
+    walk(e, depth);
+    // 含上下文字面量且未归外部/已报域 → 移交 checkLit 字面量定向门禁（reported，诊断由 checkLit 出）
+    return verdict ?? (literalLeaf ? "reported" : null);
+  };
   /** 硬约束位置的兼容检查（core/01 §1.4 第 1 条）。 */
   function assertCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null || want === OPAQUE) return;
@@ -3380,26 +3663,59 @@ export function checkDeclRules(
       }
       return;
     }
-    // 分支值逐支进入同一位置（core/01 §1.1 第 2 条合流、§1.4）；分支内绑定不在 env，推不出的不报
+    // 分支值逐支进入同一位置（core/01 §1.1 第 2 条合流、§1.4）；臂内绑定经 blockTailEnv 纳入
     if (e.kind === "IfExpr") {
-      const thenEnv = new Map(env);
-      bindCond(e.cond, thenEnv);
+      const thenEnv = blockTailEnv(e.then, bindCondEnv(e.cond, env));
       if (e.then.tail !== null) assertCompat(want, e.then.tail, thenEnv, where);
       if (e.elseBranch?.kind === "Block") {
-        if (e.elseBranch.tail !== null) assertCompat(want, e.elseBranch.tail, env, where);
+        const elseEnv = blockTailEnv(e.elseBranch, env);
+        if (e.elseBranch.tail !== null) assertCompat(want, e.elseBranch.tail, elseEnv, where);
       } else if (e.elseBranch?.kind === "IfExpr") assertCompat(want, e.elseBranch, env, where);
       return;
     }
     if (e.kind === "MatchExpr") {
+      const st = typeOf(e.scrutinee, env);
       for (const arm of e.arms) {
         const body = arm.body.kind === "Block" ? arm.body.tail : arm.body;
-        if (body !== null) assertCompat(want, body, env, where);
+        const armEnv = blockTailEnv(arm.body.kind === "Block" ? arm.body : null, bindPatternEnv(arm.pattern, st, env));
+        if (body !== null) assertCompat(want, body, armEnv, where);
       }
       return;
     }
-    if (e.kind === "CatchExpr") { skip("E0345", "capability", siteOf(e.span)); return; }
+    if (e.kind === "CatchExpr") {
+      // S2.1b-3：`x catch body` 的值位是「inner 剥空」与「body 产出」的合流——两侧都须兼容
+      const it = expandTypeAlias(typeOf(e.inner, env));
+      const ok = it?.kind === "TypeResult" ? it.ok : it?.kind === "TypeNullable" ? it.inner : it;
+      if (ok === null || ok === undefined) {
+        const pr = probeRef(e.inner, env);
+        if (pr === "external") skip("E0345", "external", siteOf(e.span));
+        else if (pr === "gated") skip("E0345", "gated", siteOf(e.span));
+        else if (pr === "reported" || out.length > 0) skip("E0345", "reported", siteOf(e.span));
+        else diag(E0348, `${where}：值的类型在本位置推不出（检查器能力缺口）`, e.span);
+      }
+      else if (!compat(want, ok)) diag(E0345, `${where}：\`${showType(ok)}\` 不能进入 \`${showType(want)}\` 位置`, e.inner.span);
+      const body = e.body.kind === "Block" ? e.body.tail : e.body;
+      if (body !== null) assertCompat(want, body, env, where);
+      return;
+    }
+    if (e.kind === "ArrayLitExpr") {
+      // S2.1b-3：数组字面量逐元素定向到期望元素类型（字面量随上下文拓宽，不做整体定型比较）
+      const w = expandTypeAlias(want);
+      if (w !== null && (w.kind === "TypeArray" || w.kind === "TypeSlice")) {
+        for (const x of e.items) assertCompat(w.elem, x, env, where);
+        return;
+      }
+    }
     const act = typeOf(e, env);
-    if (act === null) { skip("E0345", "capability", siteOf(e.span)); return; }
+    // S2.1b-3：推不出默认拒绝（E0348）；外部成员归 external、门禁内归 gated、已登记诊断域归 reported
+    if (act === null) {
+      const pr = probeRef(e, env);
+      if (pr === "external") skip("E0345", "external", siteOf(e.span));
+      else if (pr === "gated") skip("E0345", "gated", siteOf(e.span));
+      else if (pr === "reported" || out.length > 0) skip("E0345", "reported", siteOf(e.span));
+      else diag(E0348, `${where}：值的类型在本位置推不出（检查器能力缺口）`, e.span);
+      return;
+    }
     if (!compat(want, act)) {
       diag(E0345, `${where}：\`${showType(act)}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
     }
@@ -4002,6 +4318,11 @@ export function checkDeclRules(
       }
       case "ClosureExpr": {
         for (const c of e.captures) if (c.init) checkLit(c.init, null, env);
+        // S2.1b-3：捕获名进闭包内 env——`k = init` 取 init 定型，`fn[k]` 简写取外层同名类型
+        for (const c of e.captures) {
+          const ct = c.init !== null && c.init !== undefined ? typeOf(c.init, env) : typeOf({ ...e, kind: "IdentExpr", name: c.name } as Expr, env);
+          if (ct !== null) env.set(c.name, ct);
+        }
         for (const p of e.params) if (p.type !== null) env.set(p.name, p.type);
         const saved = ctx;
         const savedActiveSets = activeCandidateSets;

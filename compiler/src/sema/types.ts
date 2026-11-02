@@ -673,13 +673,24 @@ export function builtinSig(
 }
 
 function branchValue(model: DesugarResult, e: Extract<CoreExpr, { kind: "branch" }>, env: InferEnv): CoreType | null {
-  // 值位置的 branch（if/match 表达式）：各臂末尾 expr 语句类型一致才算得出
+  // 值位置的 branch（if/match 表达式）：各臂末尾 expr 语句类型一致才算得出；
+  // S2.1b-3：发散臂（return/raise/break/continue 收尾或 loop/island 尾表达式）定型 never，不约束合流
+  const armDiverges = (stmts: readonly import("../hir/core_ast.js").CoreStmt[]): boolean => {
+    const last = stmts[stmts.length - 1];
+    if (last === undefined) return false;
+    if (last.kind === "return" || last.kind === "raise" || last.kind === "break" || last.kind === "continue") return true;
+    if (last.kind === "block") return armDiverges(last.stmts);
+    if (last.kind === "expr" && (last.expr.kind === "loop" || last.expr.kind === "island")) return true;
+    return false;
+  };
   let ty: CoreType | null = null;
   let decided = false;
   for (const arm of e.arms) {
+    if (armDiverges(arm)) continue;
     const tail = armTailExpr(arm);
     const t = tail !== null ? inferType(model, tail, env) : null;
     if (t === null) return null;
+    if (t.kind === "name" && t.name === "never") continue;
     if (!decided) {
       ty = t;
       decided = true;
@@ -687,7 +698,7 @@ function branchValue(model: DesugarResult, e: Extract<CoreExpr, { kind: "branch"
       return null;
     }
   }
-  return ty;
+  return decided ? ty : { kind: "name", name: "never", args: [] };
 }
 
 function normScalarName(n: string): string {

@@ -80,7 +80,8 @@ function transitExpr(tr: string, s: { pre: string[]; e: string }, vt: Vt): { pre
     case "call_id": return { pre: s.pre, e: `id(${s.e})` };
     case "struct_field": return { pre: [...s.pre, `val bx = ${vt === "str" ? "BxS" : "Bx"} { f: ${s.e} }`], e: `bx.f` };
     case "struct_method": return { pre: [...s.pre, `val bx = ${vt === "str" ? "BxS" : "Bx"} { f: ${s.e} }`], e: `bx.get()` };
-    case "opt_wrap": return { pre: [...s.pre, `val ov: ${vt}? = ${s.e}`], e: `ov ?? ${p}` };
+    // `(${vt})?`：可空须分组——`[]T?` 的 `?` 按规范属于元素类型（core/04 修饰符结合规则；S2.1b-3 修正）
+    case "opt_wrap": return { pre: [...s.pre, `val ov: (${vt})? = ${s.e}`], e: `ov ?? ${p}` };
     case "clo_cap_block": return { pre: [...s.pre, `val sv: ${vt} = ${s.e}`, `val g = fn[sv]() -> ${vt} { return sv }`], e: `g()` };
     case "clo_cap_arrow": return { pre: [...s.pre, `val sv: ${vt} = ${s.e}`, `val g = fn[sv]() -> ${vt} => sv`], e: `g()` };
     case "clo_prod_block": return { pre: [`val g = fn[n]() -> ${vt} { ${body} }`], e: `g()` };
