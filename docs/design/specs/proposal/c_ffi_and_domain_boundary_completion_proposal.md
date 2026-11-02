@@ -96,12 +96,13 @@
   * 固定宽度整数（`i8`..`i64`, `u8`..`u64`, `isize`, `usize`）、浮点（`f32`, `f64`）、`bool`（C99 `_Bool`，1B）；
   * `raw T` / `raw(mut) T` / `raw? T` / `raw(mut)? T`（其中 `T` 为 `FfiSafe` 或不透明外部 `extern struct`）；
   * 定长数组 `[N]T`（在 `@repr(C)` 结构体字段内为内联数组 `T[N]`；在 C 函数参数位自动退化为 `raw T`）；
-  * 显式标注 `@repr(C)` 的 `struct` / `union` 及显式标注 `@repr(C)` 或 `@repr(i32/u32/...)` 的无载荷 `enum`；
+  * 显式标注 `@repr(C)` 的 `struct` / `union`；
   * 零捕获 C 函数指针 `@extern("C") fn(...) -> R`（及其可空形式 `@extern("C") fn(...)?`）。
 * **严禁直接跨越 C FFI 的类型（`FfiSafe = false`，报 `E0601_NOT_FFI_SAFE`）**：
   * Jenny 专属胖结构：`String`、`str`、`literal`、`[]T`、`Vec<T>`、`dyn Trait`、`AnyError`、`T ! E`；
   * Jenny 托管与带守卫引用：`heap T`、`gc T`、`shared T`、`arena T`、`handle T`、`borrow T`；
-  * 未标注 `@repr(C)` 的普通 `struct` / `enum`（因其字段允许编译器重排）；
+  * 未标注 `@repr(C)` 的普通 `struct`；
+  * **所有 `enum`（含显式 `: IntType` 的无载荷枚举，2026-11-02 `P-18 v2` 拍板）**：为防止外部 C 代码直接注入未定义的非法枚举位模式破坏 $\Omega_1$ 与穷尽 `match`，**C FFI 函数签名与 `@repr(C)` 字段一律使用定宽整数（如 `i32`、`u32`、`u16`）**，跨界后在 Jenny 侧通过 `raw_val.try_as<MyEnum>()`（返回 `MyEnum?`）与 `my_enum.as<i32>()` 转换；
   * `char`（Jenny `char` 为 Unicode Scalar Value，存在 `0xD800..0xDFFF` 代理项非法区；跨 FFI 传 UTF-32 码点应显式使用 `u32`）。
 
 ### 5.2 C 回调函数指针与异常/故障防火墙（L0）
@@ -155,8 +156,8 @@
 1. **字段默认全公开（免写 `pub`）**：
    * C 的 `struct` / `union` 是纯物理数据块，不存在字段级私有封装。在 `@repr(C)` 的 `struct` / `union`（含内联嵌套块）内部，**所有字段默认均为 `pub` 可见**，无需在字段前重复书写 `pub`（若写出 `pub` 亦兼容，但规范推荐省略以保持 C 风格简洁度）。
 2. **字段仅限 C 平凡值（`FfiSafe(T) ∧ TrivialCopy(T) ∧ ¬IsView(T) ∧ ¬NeedsDrop(T)`）**：
-   * `@repr(C)` 的 `struct` / `union` 字段**严禁使用任何 Jenny 对象类型或借用视图**（如 `String`、`Vec<T>`、`str`、`[]T`、`heap T`、`gc T`、`arena T`、`handle T`、`dyn Trait`、`T ! E`）；
-   * 仅允许 §5.1 定义的 `FfiSafe` 平凡值类型：定宽整数、浮点、`bool`、`raw T` / `raw(mut) T` / `raw? T`、`@extern("C") fn`、定长平凡数组 `[N]T`，以及嵌套的 `@repr(C)` `struct` / `union` / 无载荷 `enum`；
+   * `@repr(C)` 的 `struct` / `union` 字段**严禁使用任何 Jenny 对象类型、枚举或借用视图**（如 `String`、`Vec<T>`、`str`、`[]T`、`heap T`、`gc T`、`arena T`、`handle T`、`dyn Trait`、`T ! E`、`enum`）；
+   * 仅允许 §5.1 定义的 `FfiSafe` 平凡值类型：定宽整数、浮点、`bool`、`raw T` / `raw(mut) T` / `raw? T`、`@extern("C") fn`、定长平凡数组 `[N]T`，以及嵌套的 `@repr(C)` `struct` / `union`（C 枚举字段统一声明为对应的定宽整数如 `i32` / `u32`，配合 `P-18` 的 `.try_as<Enum>()` / `.as<Int>()` 互转）；
    * 违反此门禁编译期直接报 **`E0601_NOT_FFI_SAFE`**，从根源上保证任何对 `@repr(C)` 内存的按字节覆写、联合体重叠读写或 C 端直接修改，**绝不会破坏 Jenny 的引用计数、析构器或借用视图不变量（$\Omega_1$）**。
 3. **禁止定义 `drop` 钩子**：
    * `@repr(C)` 类型恒为 `TrivialCopy ∧ ¬NeedsDrop`，禁止为其实现 `drop(own self)`（违者报 `E0226` / `E0601`）。
@@ -392,6 +393,6 @@ pub fn parse_header(buf: raw u8, len: usize, out_hdr: raw(mut) PacketHeader) -> 
 
 | 属性 | 状态 | 附着位置 | 参数 | 定义处 | 作用 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `@repr` | vnext | StructDecl、UnionDecl、EnumDecl | `C`（或无载荷枚举的 `i8`..`u64`），可选附加 `packed`、`pack(K)`、`align(N)` | surface/02 附录 B、next/06 Part B | C ABI 布局契约：字段默认全 `pub`、仅限 `FfiSafe` 平凡值，支持 `union`、`: width` 位域与 `align(N)`/`packed` |
+| `@repr` | vnext | StructDecl、UnionDecl | `C`，可选附加 `packed`、`pack(K)`、`align(N)` | surface/02 附录 B、next/06 Part B | C ABI 布局契约：字段默认全 `pub`、仅限 `FfiSafe` 平凡值，支持 `union`、`: width` 位域与 `align(N)`/`packed` |
 | `@export_c` | vnext | FnDecl | 可选一个字符串字面量（导出符号名，缺省为函数名） | next/06 Part B | 将 `pub fn` 按宿主平台 C ABI 导出为外部可见符号，并生成 `.h` 声明 |
 | `@extern` | vnext | FnDecl | 一个字符串字面量（`"C"`） | next/06 Part B | 声明零捕获函数/回调使用 C 调用约定 |

@@ -68,7 +68,7 @@
 | 编号 | 提案 | 优先级 | 建议实施阶段 | 关联规范卷 | 状态 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
 | **P-17** | [编译期常量 `const`、受控常量泛型 `<T, const N: isize>`、类型别名 `type`、`isize`/`usize` 平台透明别名、类型集约束 `<T: A \| B>`、`ptr<T>` 与内建蓝图直通提案](./proposal/const_and_executable_builtin_jni_proposal.md) | **P0** | 阶段 2 入口 | next/00, next/01, next/08–10, core/01, core/04, surface/03 | 已拍板合入（v9） |
-| **P-18** | [无载荷 `enum` 底层整数类型绑定（`: IntType`）、显式判别值（`= ConstExpr`）与安全互转提案](./proposal/enum_backing_type_and_discriminants_proposal.md) | **P1** | 阶段 2 / 阶段 4 | next/00, core/01, next/06, next/08 | 待评审（v1） |
+| **P-18** | [无载荷 `enum` 底层整数类型绑定（`: IntType`）、显式判别值（`= ConstExpr`）与安全互转提案](./proposal/enum_backing_type_and_discriminants_proposal.md) | **P1** | 阶段 2 / 阶段 4 | next/00, core/01, next/01, next/06, next/08, next/10 | 待复审（v2） |
 | **P-19** | [吸收 Odin 语言优秀工程特性的语法与类型增强提案](./proposal/odin_inspired_ergonomics_proposal.md) | **P2** | 阶段 2 ～ 阶段 5 | next/00, core/01, core/02, core/04, next/10 | 待评审（v1，参考选型） |
 | **P-14** | [语言内建基础类型（`builtin`）单一真值源、双路生成与 `builtin` / `std` 分层设计提案](./proposal/builtin_types_jni_blueprint_proposal.md) | **P0** | 阶段 1 末 | next/10, surface/02, surface/03, core/01, core/04 | 已拍板合入（v5） |
 | **P-15** | [语言运算符完整语义体系与 `@operator` 受控重载闭环提案](./proposal/operators_and_overloading_proposal.md) | **P1** | 阶段 1 末 | next/00, next/01, core/01, core/02, next/08–10 | 已拍板合入（v3） |

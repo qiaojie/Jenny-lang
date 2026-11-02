@@ -1,10 +1,10 @@
 # 无载荷 `enum` 底层整数类型绑定（`: IntType`）、显式判别值（`= ConstExpr`）与安全互转提案（Enum Backing Type & Explicit Discriminants Proposal）
 
 > **提案编号**：**P-18**
-> **状态**：待评审（v1，2026-11-02 起草）
+> **状态**：待复审（v2，2026-11-02 按独立评审与用户裁定修订：`n.try_as<E>()` 返回可空 `E?` 免抛异常；C FFI 签名与 `@repr(C)` 字段统一使用定宽整数、禁用 `enum`；补齐 `next/10` 语义矩阵与 `E0611`）
 > **优先级**：**P1（系统编程、网络协议与 C FFI 枚举映射核心增强）**
 > **建议实施阶段**：**阶段 2 入口 / 阶段 4 FFI 前置**（与 `P-17` CTFE 及 `P-02` C FFI 协同）
-> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) 附录 A、[`../core/01_types.md`](../core/01_types.md) §1.3 & §5、[`../next/06_domain_boundary.md`](../next/06_domain_boundary.md)、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`./c_ffi_and_domain_boundary_completion_proposal.md`](./c_ffi_and_domain_boundary_completion_proposal.md)（`P-02 v2`）
+> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) 附录 A、[`../core/01_types.md`](../core/01_types.md) §1.3 & §5、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.2、[`../next/06_domain_boundary.md`](../next/06_domain_boundary.md)、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)、[`./c_ffi_and_domain_boundary_completion_proposal.md`](./c_ffi_and_domain_boundary_completion_proposal.md)（`P-02 v2`）
 
 ---
 
@@ -16,18 +16,20 @@
 
 1. **标准协议状态码与硬件常量**：
    * 如 HTTP 状态码（`Ok = 200, NotFound = 404`）、TLS 握手类型、指令集操作码（Opcode）、POSIX `errno` 等，其判别值由外部标准固定，并非从 `0` 开始连续递增；
-2. **C FFI 枚举 1:1 映射**：
+2. **C FFI 与外部协议常量的类型化建模**：
    * C 语言头文件中的 `enum` 通常底层宽度为 `i32` 或 `u32`（C23 起亦支持 `enum Foo : uint16_t`），且常包含负数判别值（如 `STATUS_ERR = -1`）或稀疏值；
-   * 若 Jenny 的 `enum` 无法指定底层整数类型（`: i32` / `: u16`）与显式判别值（`= Expr`），在与 C 交互时只能退化为一堆松散的 `const` 整数常量，丧失了类型安全与 `match` 穷尽检查能力；
-3. **枚举与底层整数的安全双向转换未闭合**：
-   * 现行规范尚未定义如何将无载荷枚举零成本转换为整数（`status.as<u16>()`），以及如何从外部输入的原始整数安全解析为枚举实例（`raw_val.try_as<HttpStatus>()?`）。
+   * 若 Jenny 的 `enum` 无法指定底层整数类型（`: i32` / `: u16`）与显式判别值（`= Expr`），在对接外部协议与 C 常量时只能退化为一堆松散的 `const` 整数常量，丧失了类型安全与 `match` 穷尽检查能力；
+3. **枚举与底层整数的轻量双向转换未闭合**：
+   * 现行规范尚未定义如何将无载荷枚举转换为整数（`status.as<u16>()`），以及如何从外部输入的原始整数轻量、无异常地转换为枚举实例（`raw_val.try_as<HttpStatus>()` 返回 `HttpStatus?`）。
 
 ### A/B/C 三角取舍
-* **A（编码心智负担）**：借鉴 Odin 与 C23 的极简语法 **`pub enum Name : IntType { Variant = Expr, ... }`**，无需冗长的 `@repr(u16)` 属性；未写 `: IntType` 时 100% 保持现有自动紧凑布局，零迁移负担。
+* **A（编码心智负担）**：
+  * 借鉴 Odin 与 C23 的极简语法 **`pub enum Name : IntType { Variant = Expr, ... }`**，无需冗长的 `@repr(u16)` 属性；未写 `: IntType` 时 100% 保持现有自动紧凑布局，零迁移负担；
+  * **整数 $\to$ 枚举转换 `n.try_as<E>()` 直接返回可空类型 `E?`（而非抛出 `CastError` 异常）**：匹配变体返回 `some(v)`，非法值返回 `null`，调用方可直接配合 `??` 或 `if ... is some(v)` 处理，无需在函数签名上声明或传播错误通道！
 * **B（L0 静态安全公理）**：
-  * 严格区分**枚举 $\to$ 整数**（无损，`.as<IntType>()` 永不失败）与**整数 $\to$ 枚举**（受检，强制走 `.try_as<EnumType>() -> EnumType ! CastError`，禁止免检 `.as<EnumType>()` 构造非法枚举位模式，严格守护 $\Omega_1$ 类型与表示完整性）；
-  * 判别值表达式直接复用 `P-17` 已落地的 **CTFE 编译期常量求值器**，编译期静态拦截越界、溢出与重复判别值。
-* **C（实现期零成本）**：无载荷枚举在运行期与底层定宽整数 `IntType` 物理表示 100% 等同，C99 后端直接发射 `typedef IntType EnumName;`，`e.as<IntType>()` 为零指令 NOP。
+  * **严格守护 $\Omega_1$（类型与表示完整）**：一方面禁止免检 `n.as<EnumType>()`（报专用诊断 `E0611_UNCHECKED_ENUM_CAST`），强制走返回 `E?` 的 `n.try_as<E>()`；另一方面**规定 C FFI 边界（`import c`、`@export_c`、`@repr(C)` 字段）一律只使用定宽整数（`FfiSafe(Enum) = false`）**，杜绝 C 端绕过检查向 Jenny 枚举变量直接注入非法位模式；
+  * 判别值表达式直接复用 `P-17` 已落地的 **CTFE 编译期常量求值器**，编译期静态拦截越界、溢出与重复判别值（`E0610_DUPLICATE_ENUM_DISCRIMINANT`）。
+* **C（实现期优化目标）**：无载荷枚举在运行期与底层定宽整数 `IntType` 物理表示 100% 等同，相同底层类型转换 `e.as<IntType>()` 的零指令开销为实现期优化目标值（待实测）。
 
 ---
 
@@ -127,47 +129,72 @@ pub enum TlsRecordType {
 
 ---
 
-## 5. 枚举与整数的安全双向转换（`.as<U>()` vs `.try_as<E>()`）
+## 5. 枚举与整数的双向转换（`e.as<U>()` vs `n.try_as<E>() -> E?`）与内建语义矩阵
 
-为了严守 $\Omega_1$（枚举变量在任何时刻只持有合法定义的变体位模式，保证无 `else` 的穷尽 `match` 绝不落入未定义分支），双向转换采用**非对称安全门禁**：
+### 5.1 转换规则（回应评审 M1、Minor 1、Minor 2 与用户裁定）
+
+为了在严守 $\Omega_1$（枚举变量只持有合法变体位模式，保证无 `else` 的穷尽 `match` 安全）的同时避免异常传播的心智负担，双向转换规定如下：
 
 | 转换方向 | 语法 | 签名与返回类型 | 语义与编译期/运行期行为 |
 | :--- | :--- | :--- | :--- |
-| **1. 枚举 $\to$ 整数**<br>*(无损拓宽或同宽)* | `e.as<U>()` | `fn(self: E) -> U` | **编译期放行、运行期零开销**：允许将无载荷枚举 `e` 转为其底层整数类型 `IntType`，或 `IntType` 可无损拓宽到的目标整数类型 `U`（以及显式截断/跨符号整数 `U`）。在机器码层直接读取判别值。 |
-| **2. 整数 $\to$ 枚举**<br>*(禁止免检强转)* | ~~`n.as<E>()`~~ | ❌ **编译期拒绝**（报 `E0315` / `E0611`） | **严禁使用免检 `.as<E>()` 将整数强转为枚举**！因为任意整数 `n` 未必对应合法变体，免检强转会直接制造非法枚举位模式，击穿 `match` 穷尽性。 |
-| **3. 整数 $\to$ 枚举**<br>*(受检转换)* | `n.try_as<E>()` | `fn(self: Int) -> E ! CastError` | **100% 受检转换**：编译器自动生成判别值集合成员检查（连续区间编译为单条无符号范围比较 `(u - min) <= (max - min)`；稀疏集合编译为 `switch` 分支或位图查表）。若 `n` 匹配某变体判别值则返回该变体，否则返回 **`CastError.OutOfRange`**。 |
+| **1. 枚举 $\to$ 整数**<br>*(同宽 / 拓宽 / 截断)* | `e.as<U>()` | `fn(self: E) -> U`<br>*(`U` 为任意定宽/平台整数)* | **编译期放行、永不产生运行期故障**（分三档语义）：<br>① **同底层类型（`U == IntType`）**：位模式与数值均不变（零指令开销为实现期优化目标值（待实测））；<br>② **同符号无损拓宽（如 `: u8` 转 `u16`/`u64`，`: i16` 转 `i32`）**：按普通标量拓宽，数值保持不变；<br>③ **窄化或跨符号（如 `: i32` 转 `u8`）**：沿用 [`core/01_types.md` §1.3 第 7 条](../core/01_types.md) 标量 `.as<U>()` 的低位截断与二进制补码重解释规则（会改变高位或符号解释，不称作无损）。 |
+| **2. 整数 $\to$ 枚举**<br>*(禁止免检强转)* | ~~`n.as<E>()`~~ | ❌ **编译期拒绝**<br>（报 **`E0611_UNCHECKED_ENUM_CAST`**） | **严禁使用 `.as<E>()` 将整数免检强转为枚举**！因为任意整数 `n` 未必对应合法变体，免检强转会制造非法枚举位模式，破坏 `match` 穷尽性。 |
+| **3. 整数 $\to$ 枚举**<br>*(返回可空 `E?`，免抛异常)* | `n.try_as<E>()` | **`fn(self: Int) -> E?`**<br>*(返回可空类型，无错误通道)* | **轻量受检转换（用户 2026-11-02 拍板）**：编译器自动生成判别值集合成员检查（连续区间编译为范围比较；稀疏集合编译为 `switch` 分支）。若 `n` 在目标枚举底层类型范围内且精确匹配某变体判别值，返回 `some(variant)`；**否则直接返回 `null`（不抛 `CastError` 异常，不污染调用方错误通道）**。 |
+
+> **与标量间 `n.try_as<Int2>() -> Int2 ! CastError` 的重载分流规则**：
+> 后缀转换 `.try_as<Target>()` 按目标类型 `Target` 的种类在编译期静态分流：
+> * 当 `Target` 为数值标量（如 `i64.try_as<i32>()`）时，返回 `Target ! CastError`（保持 [`core/01_types.md` §1.3 第 8 条](../core/01_types.md) 既有规则不变）；
+> * 当 `Target` 为无载荷枚举 `E`（如 `raw_code.try_as<HttpStatus>()`）时，返回可空类型 **`E?`**（`pure = yes, retView = no`，无错误通道）。
+> * 对带载荷枚举调用 `.as<U>()` 或 `.try_as<E>()` 一律报 `E0611_UNCHECKED_ENUM_CAST`。
 
 ```jenny
-pub fn parse_status(raw_code: u16) -> str ! CastError {
-    // 1. 整数 -> 枚举：受检转换，非法状态码自动经 ? 返回 CastError.OutOfRange
-    val status = raw_code.try_as<HttpStatus>()?
+pub fn parse_status(raw_code: u16) -> str {
+    // 1. 整数 -> 枚举：返回 HttpStatus?，非法状态码直接走 ?? 分支返回默认值，无需 ! CastError
+    val status = raw_code.try_as<HttpStatus>() ?? return "Unknown Status"
 
-    // 2. 枚举 -> 整数：零开销无损转换
+    // 2. 枚举 -> 整数：同底层类型转换
     val code_num: u16 = status.as<u16>()
 
-    // 3. 穷尽 match：无需冗余 default 分支
+    // 3. 穷尽 match：无需冗余 else 分支（Jenny match 分支直接写 Pattern -> Expr）
     return match status {
-        case HttpStatus.Ok                  -> "200 OK"
-        case HttpStatus.Created             -> "201 Created"
-        case HttpStatus.Accepted            -> "202 Accepted"
-        case HttpStatus.BadRequest          -> "400 Bad Request"
-        case HttpStatus.Unauthorized        -> "401 Unauthorized"
-        case HttpStatus.Forbidden           -> "403 Forbidden"
-        case HttpStatus.NotFound            -> "404 Not Found"
-        case HttpStatus.InternalServerError -> "500 Internal Server Error"
+        HttpStatus.Ok                  -> "200 OK"
+        HttpStatus.Created             -> "201 Created"
+        HttpStatus.Accepted            -> "202 Accepted"
+        HttpStatus.BadRequest          -> "400 Bad Request"
+        HttpStatus.Unauthorized        -> "401 Unauthorized"
+        HttpStatus.Forbidden           -> "403 Forbidden"
+        HttpStatus.NotFound            -> "404 Not Found"
+        HttpStatus.InternalServerError -> "500 Internal Server Error"
     }
 }
 ```
 
+### 5.2 `next/10` 内建登记与特征/布局语义矩阵（回应评审 M3）
+
+无载荷枚举 $E$（无论省略 `: IntType` 还是显式声明 `: IntType`）在 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md)、[`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) 与 [`core/01_types.md`](../core/01_types.md) 中的完整语义契约如下：
+
+| 维度 | 规则定义 |
+| :--- | :--- |
+| **`next/10` 算符登记** | 在 [`next/10_builtins_registry.md` §0.2](../next/10_builtins_registry.md)（编译器多态后缀算符 `.as<T>()` / `.try_as<T>()`）增补无载荷枚举条目：<br>• `Enum.as<Int>(self) -> Int`（`pure = yes, retView = no, error = —`）<br>• `Int.try_as<Enum>(self) -> Enum?`（`pure = yes, retView = no, error = —`） |
+| **所有权与并发谓词** | `TrivialCopy(E) = true`、`SharedValue(E) = false`、`UniqueMove(E) = false`、`NeedsDrop(E) = false`、`IsView(E) = false`、`TreeOnly(E) = false`、`DomainBound(E) = false`、`ArenaStorable(E) = true`、`Send(E) = true`、`Sync(E) = true` |
+| **`Clone` 与 `Default`** | • **`Clone`**：因 `TrivialCopy(E) = true`，编译器自动合成 `clone(self) -> E`（按位拷贝）；<br>• **`Default`**：**不自动合成 `Default`**（编译器不猜测首个变体或 `0` 值变体为默认值；若业务需要默认值，由用户显式 `impl Default for E`）。 |
+| **`Eq`、`Hash` 与 `Ord`** | • **`Eq`**：编译器自动合成（等价于底层整数判别值 `a.as<IntType>() == b.as<IntType>()`）；<br>• **`Hash`**：编译器自动合成（将判别值转为定宽无符号字节序列送入 32-bit FNV-1a 哈希通道并零扩展为非零 `u64`，对齐 `P-03` 名义枚举哈希规则）；<br>• **`Ord`**：不自动合成（若用户未显式 `impl Ord for E`，比较大小报 `E0515`）。 |
+| **`typeid<E>()`** | 按名义类型规范键 `"<pkg>::<mod>::<EnumName>"` 计算 64-bit FNV-1a 指纹，与底层整数 `IntType` 的 `typeid` 严格区分。 |
+| **`sizeof` / `alignof`** | 由 `type_id.ts` 的 `evalEnumLayout` 统一计算（`P17-4` 已移除 `Ordering` 硬编码特判）：`sizeof<E>() == sizeof<IntType>()`，`alignof<E>() == alignof<IntType>()`；当 `: isize` / `: usize` 时随 32/64 位平台字长自适应为 `4B` 或 `8B`。 |
+
 ---
 
-## 6. 与 `P-02`（C FFI 与 `@repr(C)`）的无缝衔接
+## 6. 与 `P-02`（C FFI 与 `@repr(C)`）的边界隔离铁律（回应评审 A.2 Blocker、M2 与用户裁定）
 
-1. **显式 `: IntType` 的无载荷枚举天然满足 `FfiSafe`**：
-   * 凡显式声明了底层整数类型（如 `pub enum CSeekWhence : i32` 或 `pub enum EpollOp : u32`）的无载荷枚举，其 ABI 与 `IntType` 100% 相同；
-   * 该枚举无需再叠加 `@repr(C)` 属性，即可直接作为 `@repr(C) struct` / `union` 的字段类型，或出现在 `@export_c` 函数签名中。
-2. **跨 C FFI 边界的输入防护**：
-   * 在 `@export_c` 或 `import c` 返回枚举值时，若外部 C 代码可能传入未定义的枚举整数值，推荐在 C FFI 签名层声明为底层整数 `i32` / `u32`，进入 Jenny 后第一时间调用 `.try_as<MyEnum>()?` 完成合法性归一化。
+针对独立评审指出的“若允许 C FFI 直接返回或覆写 Jenny `enum` 字段，C 端可能注入非法判别值从而击穿 $\Omega_1$ 与穷尽 `match`”的 Blocker 问题，按用户裁定确立如下**强制隔离规则**（已同步更新 [`P-02 v2`](./c_ffi_and_domain_boundary_completion_proposal.md) §5.1、§6.1、§8.2）：
+
+1. **C FFI 签名与 `@repr(C)` 字段一律使用定宽整数，禁止直接使用 `enum`（`FfiSafe(Enum) = false`）**：
+   * 无论 `enum` 是否显式声明了 `: IntType`，**所有 Jenny `enum` 均满足 `FfiSafe(Enum) = false`**，且 `@repr` 属性不再附着于 `EnumDecl`；
+   * 在 `import c` 函数签名、`@export_c` 函数签名或 `@repr(C)` `struct` / `union` 字段中直接使用任何 `enum` 类型，编译期一律报 **`E0601_NOT_FFI_SAFE`**（提示改用对应的底层整数类型如 `i32` / `u32` / `u16`）。
+2. **跨 FFI 边界的标准范式（整数过界 + `try_as<E>()` 归一化）**：
+   * **从 C 接收**：`import c` 函数返回类型或 `@repr(C)` 字段声明为定宽整数（如 `i32` / `u16`），在 Jenny 侧通过 `raw_val.try_as<MyEnum>()` 转为 `MyEnum?`；
+   * **向 C 传递**：在 Jenny 侧通过 `my_enum.as<i32>()` 转为定宽整数后传入 C 函数或写入 `@repr(C)` 字段。
+   * **安全收益**：无需在 FFI 边界或每次读取 `@repr(C)` 结构体字段时插入隐式运行期检查，即可 **100% 静态保证任何 Jenny `enum` 变量永远不可能被外部 C 代码注入非法位模式**，$\Omega_1$ 在全语言范围内无条件成立！
 
 ---
 
@@ -176,7 +203,23 @@ pub fn parse_status(raw_code: u16) -> str ! CastError {
 | 诊断码 | 名称 | 状态 | 触发条件 |
 | :--- | :--- | :---: | :--- |
 | `E0609` | `E0609_INVALID_ENUM_BACKING_TYPE` | `vnext` | `enum` 的 `: BackingType` 不是合法的定宽整数类型、在带载荷枚举上使用了 `: IntType` 或 `= Expr`，或含负数判别值却未显式声明有符号底层类型 |
-| `E0610` | `E0610_DUPLICATE_ENUM_DISCRIMINANT` | `vnext` | 同一 `enum` 中两个变体的编译期判别值相等 |
+| `E0610` | `E0610_DUPLICATE_ENUM_DISCRIMINANT` | `vnext` | 同一 `enum` 中两个变体的编译期判别值相等（含显式指定与自动 `+1` 递增碰撞） |
+| `E0611` | `E0611_UNCHECKED_ENUM_CAST` | `vnext` | 试图使用免检 `.as<EnumType>()` 将整数强转为枚举，或对带载荷枚举使用整数互转算符（提示改用无载荷枚举的 `.try_as<EnumType>()`） |
+
+---
+
+## 8. 端到端验证用例矩阵（回应评审 A.5 #4）
+
+在进入规范与编译器实现切片时，专项测试须覆盖以下 8 类正反例：
+
+1. **稀疏正值与自动递增**：`HttpStatus : u16 { Ok = 200, Created, NotFound = 404 }`，验证 `HttpStatus.Created.as<u16>() == 201`；
+2. **有符号负数判别值**：`CSeekWhence : i32 { Invalid = -1, Set = 0, Cur }`，验证 `Invalid.as<i32>() == -1`、`Cur.as<i32>() == 1`；负数未写 `: i32` 报 `E0609`；
+3. **自动递增碰撞（`E0610`）**：`enum Bad : u8 { A = 1, B = 2, C = 1 }` 与 `enum Bad2 : u8 { A = 1, B, C = 2 }`（`B` 递增为 `2` 与 `C` 碰撞）均报 `E0610_DUPLICATE_ENUM_DISCRIMINANT`；
+4. **底层类型最大值递增溢出（`E0313`）**：`enum Overflow : u8 { A = 255, B }`（`B` 自动递增为 `256` 超出 `u8.MAX`）报 `E0313_LITERAL_OUT_OF_RANGE`；
+5. **受检转换 `try_as<E>()` 返回 `E?` 与禁免检 `.as<E>()`（`E0611`）**：`u16 { 200 }.try_as<HttpStatus>()` 返回 `some(HttpStatus.Ok)`，`u16 { 999 }.try_as<HttpStatus>()` 返回 `null`；写 `u16 { 200 }.as<HttpStatus>()` 报 `E0611_UNCHECKED_ENUM_CAST`；
+6. **可空哨兵零膨胀（`V < 2^W`）**：`sizeof<HttpStatus>() == 2` 且 `sizeof<HttpStatus?>() == 2`（选取未占用的 `0xFFFF` 作为 `null` 哨兵）；若 `0xFFFF` 已被某变体占用，自动向下选取 `0xFFFE` 作为哨兵，仍保持 `2B`；
+7. **占满全部位模式的 `E?` 退化（`V == 2^W`）**：定义含全部 256 个变体（`0..255`）的 `enum FullU8 : u8`，验证 `sizeof<FullU8>() == 1`、`sizeof<FullU8?>() == 2`（外置 `tag: u8`）；
+8. **32/64 位平台字长布局对照与 FFI 门禁（`E0601`）**：`enum WordEnum : isize` 在 64 位下 `sizeof == 8`、32 位下 `sizeof == 4`；在 `@repr(C) struct` 中直接写 `status: HttpStatus` 报 `E0601_NOT_FFI_SAFE`。
 
 ---
 
@@ -246,3 +289,13 @@ P-18 §6 称显式底层类型枚举“无需再叠加 `@repr(C)`”，但 P-02 
 2. 修正 `.as<U>()` 的无损/截断语义，消除与 P-02 的 `@repr` 冲突；
 3. 补齐 `next/10`、Default/Clone、Eq/Hash、布局与诊断登记，修正 `case` 示例；
 4. 增加以下端到端用例：稀疏正值、负值、自动递增碰撞、最大值溢出、非法 `try_as`、可空哨兵、占满全部位模式的 `E?`，以及 32/64 位 `sizeof` / `alignof` 对照。完成后再复审。
+
+### A.6 v2 修订回应（2026-11-02）
+
+| 评审项 | 处置结论与修订位置 |
+| :--- | :--- |
+| **A.2 Blocker & A.3 M2（FFI 枚举位模式安全与 `P-02` 一致性）** | ✅ **已按用户裁定彻底根治（§6 & `P-02 v2` §5.1/§6.1/§8.2）**：C FFI 签名（`import c`、`@export_c`）与 `@repr(C)` `struct`/`union` 字段**一律禁用 `enum`（`FfiSafe(Enum) = false`，`@repr` 不再附着于 `EnumDecl`），统一使用定宽整数**；跨界后在 Jenny 侧通过 `raw_val.try_as<E>()` / `e.as<IntType>()` 显式互转，从根源上消除 C 端注入非法枚举位模式的可能。 |
+| **用户裁定（`n.try_as<E>()` 返回可空 `E?` 免抛异常）** | ✅ **已修订（§1、§5.1、§5.2）**：将整数转无载荷枚举 `n.try_as<E>()` 的返回类型由 `E ! CastError` 改为 **`E?`**（合法变体返回 `some(v)`，非法值返回 `null`，无错误通道）。 |
+| **A.3 M1（`.as<U>()` 无损 vs 截断表述）** | ✅ **已拆清（§5.1）**：明确区分 ① 同底层类型（位模式与值不变）、② 同符号无损拓宽（值不变）、③ 窄化或跨符号（按 `core/01 §1.3` 低位截断与补码重解释，不称作无损）。 |
+| **A.3 M3（`next/10` 登记与特征/布局矩阵）** | ✅ **已补齐（§5.2）**：完整列出 `next/10` 多态后缀算符登记、所有权/并发谓词、`Clone`（自动合成） vs `Default`（不自动合成）、`Eq`/`Hash`（自动合成） vs `Ord`（不自动合成）、`typeid` 与 `sizeof`/`alignof` 规则。 |
+| **A.4 Minor 1–4** | ✅ **已全部修正**：① 固定免检强转诊断码为 `E0611_UNCHECKED_ENUM_CAST`（§5.1、§7）；② 删除 `match` 示例中的非法 `case` 关键字（§5.1）；③ 将零指令开销统一表述为“实现期优化目标值（待实测）”（§1、§5.1）；④ 在 §8 补齐 8 类端到端验证用例矩阵。 |
