@@ -13,7 +13,7 @@ import { extractSegments } from "../../src/frontend/fence_extractor.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { checkModule } from "../../src/sema/check.ts";
-import { evalLayout, type TypeQueryContext } from "../../src/sema/type_id.ts";
+import { evalLayout, evalStructOffsets, type TypeQueryContext } from "../../src/sema/type_id.ts";
 import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType } from "../../src/verify/predicates.ts";
 import { inferEffects } from "../../src/verify/effect_inferencer.ts";
 import { loadPackage } from "../../src/module/package.ts";
@@ -794,6 +794,65 @@ fn bad_match(c: FaultCode) -> isize {
 }
 `;
   assert.ok(checkCodes(nonExhaustiveSrc).includes("E0337_NON_EXHAUSTIVE_MATCH"));
+});
+
+test("T17 P-01 §3.1 默认布局：对齐降序 → 直接 gc 指针相邻 → 声明序；@repr(C) 保持声明序", () => {
+  const src = `
+trait Tr { fn m(self) -> i64 }
+struct Other { v: i64 }
+struct Wide { a: u8, b: u64, c: u8 }
+@repr(C)
+struct WideC { a: u8, b: u64, c: u8 }
+struct Mix { n: i64, a: gc Other, s: String, b: gc? Other, w: gc(weak) Other, f: u8 }
+struct Fat { n: i64, d: gc dyn Tr, g: gc fn() -> void, a: gc Other }
+struct Arr { x: [5]u8, y: u32, z: u16 }
+struct Sample { a: gc Other, b: i64, c: i32 }
+struct G<T> { n: i64, inner: T }
+enum E { P(u8, u64, u8), Q }
+`;
+  const lx = lex(src, "t17.jn");
+  const pr = parseTokens(lx.tokens, "t17.jn");
+  assert.deepEqual(pr.diagnostics.map((d) => d.message), []);
+  const structs = new Map<string, StructDecl>();
+  const enums = new Map<string, EnumDecl>();
+  for (const it of pr.file.items) {
+    if (it.kind === "StructDecl") structs.set(it.name, it);
+    if (it.kind === "EnumDecl") enums.set(it.name, it);
+  }
+  const ctx64: TypeQueryContext = { structs, enums, errors: new Map(), targetPtrBytes: 8 };
+  const ctx32: TypeQueryContext = { structs, enums, errors: new Map(), targetPtrBytes: 4 };
+  const off = (name: string, ctx: TypeQueryContext, args: readonly TypeExpr[] = []): string =>
+    (evalStructOffsets(name, args, ctx) ?? []).map((f) => `${f.name}@${f.offset}`).join(" ");
+  const ty = (t: string): TypeExpr => {
+    const f = parseTokens(lex(`fn f(x: ${t}) {}`, "t.jn").tokens, "t.jn").file.items[0];
+    return (f as { params: readonly { type: TypeExpr }[] }).params[0]!.type;
+  };
+
+  // 重排消除空洞；@repr(C) 不重排
+  assert.deepEqual(evalLayout(ty("Wide"), ctx64), { size: 16, align: 8 });
+  assert.equal(off("Wide", ctx64), "b@0 a@8 c@9");
+  assert.deepEqual(evalLayout(ty("WideC"), ctx64), { size: 24, align: 8 });
+  assert.equal(off("WideC", ctx64), "a@0 b@8 c@16");
+  // 按对齐而不是按大小：[5]u8 排在 u16 之后
+  assert.deepEqual(evalLayout(ty("Arr"), ctx64), { size: 12, align: 4 });
+  assert.equal(off("Arr", ctx64), "y@0 z@4 x@6");
+  // 直接强 gc 指针在同对齐组内相邻（gc? 算，gc(weak) 与胖指针不算）
+  assert.equal(off("Mix", ctx64), "a@0 b@8 n@16 s@24 w@40 f@48");
+  assert.equal(off("Fat", ctx64), "a@0 n@8 d@16 g@32");
+  // 32 位：对齐优先，gc 不抢在 i64 之前，没有额外空洞
+  assert.deepEqual(evalLayout(ty("Sample"), ctx32), { size: 16, align: 8 });
+  assert.equal(off("Sample", ctx32), "b@0 a@8 c@12");
+  // 泛型按实例化后的类型排序
+  assert.equal(off("G", ctx64, [ty("gc Other")]), "inner@0 n@8");
+  assert.equal(off("G", ctx64, [ty("i64")]), "n@0 inner@8");
+  // 可空空位：字符串族与切片 2P 零膨胀，char 4B 零膨胀（core/01 §6）
+  for (const t of ["String?", "str?", "literal?", "[]i64?"]) assert.deepEqual(evalLayout(ty(t), ctx64), { size: 16, align: 8 }, t);
+  assert.deepEqual(evalLayout(ty("String?"), ctx32), { size: 8, align: 4 });
+  assert.deepEqual(evalLayout(ty("char?"), ctx64), { size: 4, align: 4 });
+  assert.deepEqual(evalLayout(ty("i64?"), ctx64), { size: 16, align: 8 });
+  // 元组与枚举载荷同规则
+  assert.deepEqual(evalLayout(ty("(u8, u64, u8)"), ctx64), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(ty("E"), ctx64), { size: 24, align: 8 });
 });
 
 console.log(`\n${passed} passed (builtins)`);

@@ -1,6 +1,6 @@
 # 编译期元编程 `@spin` 语义边界与语法遗留项收口提案（Compile-Time `@spin` & Syntax Tail Closure Proposal）
 
-> **状态**：待评审（v1，2026-10-30 起草）
+> **状态**：**§2.3、§3 已合入 next/00、next/09（2026-11-02，S2.0）**；§2.1、§2.2 `@spin if` / `@spin fn` 语义待阶段 3 之后修订（须解决与 P-17 CTFE 的关系；诊断码不预占）
 > **优先级**：**P1（文法单一真值源 `next/00` 附录 B 未决项清零）**
 > **建议实施阶段**：**阶段 2（`S1-8` Arena 文本/切片分配随 S2.3 落地；`try` 与 `@spin dsl` 文法裁剪随 `grammar-sync` 落地；`@spin if`/`@spin fn` 随阶段 3/4 落地）**
 > **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.2 / §3.6 / 附录 A.7 / 附录 B.2、[`../next/04_arena.md`](../next/04_arena.md) §2.4、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)

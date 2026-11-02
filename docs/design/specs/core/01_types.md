@@ -84,6 +84,26 @@
 4. **泛型**：函数体按定义处检查：类型形参 `T` 只与 `T` 兼容（字面量进类型集形参位按候选集判定）；调用点先由实参推出实例，再比较其余形参；推不出的形参不比较。
 5. **未知类型不报**：位置或值的类型推不出时不报（M2 §7 Q4 口径），由 `jrt` 的定型检查兜底。
 
+### 1.5 目标平台数据模型（2026-11-02 `P-01`，L0）
+
+字长参数 $P \in \{4, 8\}$（32 位 / 64 位目标）；目标一律小端。各卷书写的字节数除另有说明外都按 64 位，32 位按下表缩放：
+
+| 类型族 | 尺寸 | 64 位 | 32 位 | 对齐 |
+| :--- | :--- | :-: | :-: | :--- |
+| `isize` / `usize` | $P$ | 8B | 4B | $P$ |
+| `heap T`、`gc T`、`shared T`、`raw T`、函数指针 | $P$ | 8B | 4B | $P$ |
+| `[]T`、`str`、`String`、`literal`、`dyn Trait`、`heap dyn` / `gc dyn`、`fn(...)`、`gc fn` | $2P$ | 16B | 8B | $P$ |
+| `Vec<T>`、`SlotBuf<T>`、`heap fn` | $3P$ | 24B | 12B | $P$ |
+| `handle T`、`gc(weak) T` | 固定 8B | 8B | 8B | 4B |
+| `arena T` | $8 + P$ | 16B | 12B | $P$ |
+| `arena str` | $8 + 2P$ | 24B | 16B | $P$ |
+| `AnyError` 及具名 `error` | 固定 16B | 16B | 16B | 8B |
+| `i64` / `u64` / `f64` | 固定 8B | 8B | 8B | 8B（32 位同样 8B 对齐） |
+
+调用约定（寄存器分配）不属语言语义，归 `S4.0`。
+
+**可移植性边界**（2026-11-02 用户裁定：先接受）：`isize` / `usize` 是透明别名，`val x: isize = some_i64` 在 64 位目标通过，在 32 位目标是窄化，报 `E0345`。跨字长的代码应写 `.as<isize>()`；编译器暂不对此告警。
+
 ## 2. 序列类型三级（`[N]T` / `[]T` / `Vec<T>`）
 
 | 类型 | 布局 | 语义 |
@@ -119,24 +139,44 @@
 
 子类型退化格：`literal <: String <: str`（零成本向上退化）。
 
-### 3.1 `literal`（16B 全局唯一驻留字面量，`TrivialCopy`）
+**编码不变式**（2026-11-02 `P-05`，L0）：
 
-- 布局：`{ ro_ptr, len: 62bit, tag: 2bit = 0b00 }`，`ro_ptr - 4` 预置 32-bit 非零 FNV-1a 哈希 `h32: u32`（对 UTF-8 字节序列按基值 `0x811c9dc5`、质数 `0x01000193` 计算，若算得 `0` 则归一化为 `1`）；
+1. `literal`、`String`、`str` 的字节序列恒为合法 UTF-8，`len` 是字节长度；
+2. `char` 恒为 Unicode 标量值：`0x0000..=0xD7FF` 或 `0xE000..=0x10FFFF`；
+3. 按字节偏移切分（`slice`、`sub_string`、`s[i..j]`）时，两端都须在码点边界，否则 `slice` / `sub_string` 报 `StrError.InvalidUtf8Boundary`。
+
+**第二字位域**（2026-11-02 `P-05`，用户裁定 2 位，L0）：第二字位宽 $W = 8P$，统一为：
+
+```text
+[ is_ascii : 1 | is_rc : 1 | byte_len : W-2 ]     byte_len 上限：64 位 2^62-1，32 位 2^30-1
+```
+
+- `is_rc`（bit $W-2$）是所有权位，判定 `retain` / `release` 只看这一位；
+- `is_ascii`（bit $W-1$）是单向保守提示：`1` 表示已证明全字节 `< 0x80`，`0` 表示未证明，不是“含非 ASCII”。它不属于值语义：`==` 与 `hash()` 只读 `byte_len` 与字节内容，抽象机与 `jrt` 不感知这一位；
+- 传播只做 $O(1)$ 操作：字面量编译期判定；`from_utf8` 在校验时一并得出；切片继承母串，绝不重扫字节；拼接取两侧的与；
+- 不提供“ASCII 时 $O(1)$、否则静默 $O(N)$”的字符下标方法。
+
+切片 `[]T` 的第二字保留原 2 位 `tag = 0b00`，`len` 占低 $W-2$ 位。
+
+
+### 3.1 `literal`（$2P$ 全局唯一驻留字面量，`TrivialCopy`）
+
+- 布局：`{ ro_ptr, meta }`（`is_rc = 0`，第二字见本节开头），`ro_ptr - 4` 预置 32-bit 非零 FNV-1a 哈希 `h32: u32`（对 UTF-8 字节序列按基值 `0x811c9dc5`、质数 `0x01000193` 计算，若算得 `0` 则归一化为 `1`）；
 - `lit1 == lit2` 恒为单条指针比较；公开 `lit.hash() -> u64` 恒为单条 32 位加载指令并无符号零扩展至 64 位（`h32.as<u64>()`，高 32 位为 `0`）；
 - 默认仅编译期 `.rodata` 静态池（只读无锁）；运行期动态池须显式 `literal.enable_dynamic_pool()` 开启；
 - `s.get_literal() -> literal?` 只读探测（不存在返回 `null`，0 分配）；`s.create_literal() -> literal ! StrError` 查找或注册（动态池未开启时报 `StrError.DynamicLiteralPoolDisabled`）；
 - `literal?` 以 `ro_ptr == 0x0` 空位优化，保持 16B。
 
-### 3.2 `String`（16B 不可变拥有型字符串，`SharedValue`）
+### 3.2 `String`（$2P$ 不可变拥有型字符串，`SharedValue`）
 
-MVP 两态位域布局（最高 2 位 `tag` 对齐于 bits 126..127；2026-10-30 内存简化 M-S1 删去 `0b10` SSO 与 `0b11` 共享子串，[合并提案](../../../plan/archive/string_two_state_simplification_proposal.md)）：
+MVP 两态（下表 `tag` 为 `is_ascii = 0` 时的取值，`is_ascii` 独立叠加；2026-10-30 内存简化 M-S1 删去 `0b10` SSO 与 `0b11` 共享子串，[合并提案](../../../plan/archive/string_two_state_simplification_proposal.md)）：
 
 | tag | 形态 | 释放语义 |
 | :--- | :--- | :--- |
 | `0b00` | 字面量态（与 `literal`/`str` 二进制同构，零指令互转），头 `{ immortal_rc, hash }` 恒在 `ptr - 8` | 空操作 |
 | `0b01` | 原生 RC 堆串（任意长度），头 `{ rc: u32, hash_cache: u32 }` 恒在 `ptr - 8` | `rc` 减至 0 时释放 |
 
-- **同构与地址**：两态布局均为 `{ ptr, len: 62bit, tag: 2bit }`，`ptr` 恒为非空首字节地址；`as_str()` 与 `len()` 只清 `tag` 位，无分支。字符只位于静态池或 RC 堆块上，地址自分配至释放不变，不随 `String` 值的复制、`own` 移动或所在帧变化而改变（core/00 §10.1“地址恒定”、A7）；
+- **同构与地址**：两态布局均为 `{ ptr, meta }`，`ptr` 恒为非空首字节地址；`as_str()` 只清 `is_rc`、保留 `is_ascii`，`len()` 屏蔽高 2 位，均无分支。字符只位于静态池或 RC 堆块上，地址自分配至释放不变，不随 `String` 值的复制、`own` 移动或所在帧变化而改变（core/00 §10.1“地址恒定”、A7）；
 - 运行期产生的空串可直接返回静态池中的空串（`0b00`），不分配；运行期产生的其余短串各需一次堆分配与原子计数，分配次数与吞吐变化为目标值（待实测，阶段 4 C99 后端）；
 - `SharedValue` 语义（S1-PATCH-12）：赋值 `val b = a` 自动 `retain`（`0b01` 态 `rc++`，`0b00` 态为空操作），`own` 为零计数移动；**绝不隐式 Move 失效**；
 - **计数溢出**（2026-10-28 落地，M-V4-01；[core/00](./00_memory_model.md) A16，取代 2026-10-26 的饱和规则）：递增将越过上限时撤回本次递增，报可恢复级故障 `REFCOUNT_OVERFLOW`（core/04 §7），新的强持有位置不产生；计数原子增减，并发递增在撤回前可能暂时多出，但只会多、不会少，不导致提前释放；计数永不停止、永不回绕（上限与余量属实现）；
@@ -147,7 +187,7 @@ MVP 两态位域布局（最高 2 位 `tag` 对齐于 bits 126..127；2026-10-30
 - `sub_string` 为独立拥有型子串：`len == 0` 返回静态空串，取全串时 `retain` 返回原串，其余分配新的 `0b01` 块并拷贝（零拷贝切片由 `str` 视图 `slice` 承载；共享子串 `0b11` 随 M-S1 删除，不再回归）；
 - **`drop s`**（2026-10-25 表面统一 S5，[core/02 §3.2](./02_ownership_and_borrowing.md)）：按上表两态执行释放语义——`0b01` 态计数减 1、归零释放；`0b00` 字面量态为空操作；之后 σ(s) = Moved。
 
-### 3.3 `str`（16B 借用切片视图）
+### 3.3 `str`（$2P$ 借用切片视图）
 
 `{ ptr: *const u8, len: 62bit, tag: 2bit = 0b00 }`；`literal` 与 `String` 零成本退化为 `str`；`IsView(str)` 为真，溯源与逃逸规则见 03 卷。只读文本参数的规范写法一律是 `str`。
 
@@ -163,7 +203,12 @@ pub struct HttpClientConfig {
 val cfg = HttpClientConfig { api_key: "sk-01", port: 8080 }
 ```
 
-默认允许编译器重排字段消除对齐空洞；`@repr(C)` 强制 C ABI 布局（供 FFI）。
+**默认布局**（2026-11-02 `P-01`，用户裁定，L0）：未标 `@repr` 的 `struct` 按 $(-\text{alignof}(F_i),\ \text{gcrank}(F_i),\ i)$ 升序排列字段，算法确定、无随机化；`gcrank` 对直接强指针 `gc T` / `gc? T` 取 `0`，其余取 `1`，$i$ 是声明序。总对齐取字段最大对齐，总大小向上取整。`@repr(C)` 保持声明序（供 FFI）。
+
+- 元组与枚举变体载荷同规则；定长数组不重排；内建类型布局由 next/10 固定；
+- 重排只改物理偏移：构造初始化求值、字段析构、自动合成的 `Eq` / `Ord` / `Hash` 一律按**声明序**；
+- 泛型按实例化后的类型计算，单态化与字典传递两种模式结果必须一致（next/01 §3.2）；
+- 排序键属 ABI，改动按破坏性变更处理。同对齐组内直接 `gc` 指针相邻，后备追踪可用 `{ 起始偏移, 数量 }` 走快路径，其余强 `gc` 边仍由 `trace_fn` / `detach_fn` 覆盖（next/03 §7）。
 
 **默认值约束（2026-10-22 F6 配套修订）**：构造时省略字段 = 走默认值；无默认值字段必填，省略即编译错误「构造不完整」。**非空 `heap T` 字段不可能有合法默认值**（core/02 §2.4 禁 `null`，堆对象非编译期常量），故必须显式 `own` 传入（`Pair { a: own p }`）；`heap? T` 字段可写 `= null` 默认，省略即空槽；`Vec` 等 `UniqueMove` 值字段同理——要么编译期可构造默认值，要么必填且显式 `own`；`String`（`SharedValue`）可写 `= ""`，传现存绑定按 retain 拷贝，无需 `own`。字面量字段初始化的 `own` 规则见 core/02 §3.1.4。
 
@@ -199,7 +244,9 @@ pub enum NetEvent {
 | `heap U` / 函数指针 | 全零地址 `0x0` = `null` | 8B（零膨胀） |
 | `heap dyn Trait` / `gc dyn Trait`（书写 `heap? dyn Trait` / `gc? dyn Trait`） | `{ data_ptr: 0, vtable_ptr: 0 }`（`vtable_ptr == 0` 哨兵 = `null`，见 [next/01 §2.1](../next/01_traits_and_generics.md) `01/🟡-1`） | 16B（零膨胀） |
 | `bool` / 有限 `enum` | 非法位模式（`0x02` / 判别式空值） | 与原类型等大 |
-| `String` / `i64` 等满位宽值 | `{ tag: u8, val: T }` 宽带标签（S1-GAP-8；原理由“`0b10` 全零 = 合法空串”随 2026-10-30 M-S1 失效：两态 `String` 的 `ptr` 恒非空，可改用 `ptr == 0` 空位；该改动变更布局，须另立提案，现行仍为宽带标签） | 按对齐拓宽 |
+| `String` / `str` / `literal` / `[]T` | `ptr == 0x0` = `null`（`ptr` 恒非空，空串指向静态池，空切片取非空悬垂地址；2026-11-02 `P-01`） | $2P$（零膨胀） |
+| `char` | `0x110000` = `null` | 4B（零膨胀） |
+| `i64` 等满位宽值、无空位 `struct` | `{ tag, val: T }` 宽带标签 | 按对齐拓宽 |
 
 4. **解包三分流（2026-10-22 F3 修订）**：`x ?? default` 与 `expr?` 的 some 路径对载荷按类型分流——`UniqueMove` 载荷 = **消费**（宿主置 `Moved`）；`TrivialCopy` 拷贝；`SharedValue` retain——与 core/02 §3.1.5 同一条三分流的延伸。`heap? T` 是唯一能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签等）消费解包后宿主整体 `Moved`，出口只析构新根。
 5. **引用构造器上的可空挂载（2026-10-24 命名统一提案 P3）**：`?` 挂在紧邻的完整引用构造器上——`heap? T` = `Option<heap T>`（指针本身可空，享受上表空位优化）；`heap T?` = `heap Option<T>`（堆上装一个可空值）。后者多为“想写可空指针”的误写，报结构化警告 `W0301_BOXED_OPTION_SUSPECT`（不影响退出码）；确需装箱 Option 时写分组形式 `heap (T?)`（语义与 `heap T?` 相同，仅表达意图）以消除警告。不得写 `heap Option<T>`（`Option` 显式名为 `E0107`）。良构规则全集见 next/00 §1.7。

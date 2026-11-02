@@ -1,6 +1,6 @@
 # 编译期结构自省（`typeinfo<T>()` / `@spin for`）与 `@meta` 元数据驱动代码生成提案（P-16）
 
-> **状态**：**待评审（v1，2026-10-31）**
+> **状态**：**退回（2026-11-02 用户裁定移出阶段 2）**：`@spin for` 在无约束 `T` 上展开字段，与 next/01 定义处检查和字典传递模式冲突，阶段 3 末重新设计后复审（[评审报告 §3.3](../../../tests/2026-11-02_stage2_proposals_review.md)）
 > **优先级**：**P1（模板元编程与零样板代码生成底座）**
 > **建议实施阶段**：**阶段 2（随 `P-07` `@spin` 元编程与 `next/01` 泛型系统协同落地）**
 > **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §2.4 / §3.6 / 附录 A.2 & A.7、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)、[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)（关联 [`P-07`](./compile_time_spin_and_syntax_tail_proposal.md)、[`P-14`](./builtin_types_jni_blueprint_proposal.md)、[`P-15`](./operators_and_overloading_proposal.md)）

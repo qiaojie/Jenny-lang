@@ -101,7 +101,7 @@
 
 **第十轮：arena 字符串（两条，2026-10-25，用户裁定；[裁定单](../../../plan/archive/arena_stack_batch_decisions.md) §7）**
 
-43. **`arena str`：arena 内的字符串**（§6.5）：`arena str` / `arena('a) str` 为 24B `{ idx: u32, gen: u32, ptr, len }`，`TrivialCopy`、`ArenaStorable`、不是视图（有效性由代际号校验，与 `arena T` 同）；`a.alloc_str(s)` 把 `s`（`str` / `literal` / `String` 借用为 `str`）的字节复制进 arena 一次（不走 `new arena(a) str { ... }` 构造语法，后者被 `E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE` 拦截）；`s[i..j]` 产出同域的 `arena str`，**零拷贝、O(1)**；读取时解引用为 `str` 视图，按 §4.2 持读者计数（静态可证所有者存活时消除）；只读，`arena(mut) str` 报 `E0323`；一切存储语境均为 24B（原“品牌字段存储为 16B `{ ptr, len }`”随 2026-10-30 M-S2 废止）。
+43. **`arena str`：arena 内的字符串**（§6.5）：`arena str` / `arena('a) str` 为 24B（32 位 16B，core/01 §1.5）`{ idx: u32, gen: u32, ptr, len }`，`TrivialCopy`、`ArenaStorable`、不是视图（有效性由代际号校验，与 `arena T` 同）；`a.alloc_str(s)` 把 `s`（`str` / `literal` / `String` 借用为 `str`）的字节复制进 arena 一次（不走 `new arena(a) str { ... }` 构造语法，后者被 `E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE` 拦截）；`s[i..j]` 产出同域的 `arena str`，**零拷贝、O(1)**；读取时解引用为 `str` 视图，按 §4.2 持读者计数（静态可证所有者存活时消除）；只读，`arena(mut) str` 报 `E0323`；一切存储语境均为 24B（原“品牌字段存储为 16B `{ ptr, len }`”随 2026-10-30 M-S2 废止）。
 44. **不采用 `String` `0b11` 共享子串**：`String` 是可自由复制、可跨线程（`Send`）的拥有型值；指向 arena 内存的 `String` 一旦被复制出 arena 对象就会比域长寿，要么对域计数（`String` 的释放要触及 arena 表，析构不再平凡，与第 39 条冲突，且 arena 为 `!Send`），要么复制出 arena 时深拷贝（复制语义随内部状态变化）；`0b11` 本身也是 core/01 附录 A 登记的高复杂度区，再加 arena 变体即第五种 `String` 状态（AGENTS.md §4 第 3 条 R-B）。`arena str` 承接全部需求：创建时复制一次，之后共享与取子串零成本。
 
 **第十一轮：去掉 arena 的 abort（三条，2026-10-26，用户裁定；[abort 盘点提案](../../../plan/archive/abort_inventory_and_alternatives.md) P1、R8、R10；增量推演 [16 号](../tests/16_abort_inventory_delta_dry_run.md)）**

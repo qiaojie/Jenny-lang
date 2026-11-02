@@ -315,7 +315,7 @@ Jenny **严禁 C++ 风格的鸭子类型无约束模板**，所有泛型类型�
 
 > [^6] **与旧卷差异**：旧 04 卷本条的成立依据是"4B 句柄 / 8B 裸指针双表示下全等宽"；GC vNext 已废除双表示（全 8B 裸指针），同构擦除的成立性更强、且不再依赖句柄池。
 
-### 3.2 字典传递类型描述符 `JnTypeDict` 规范布局（S2-PATCH-6 落地；2026-10-31 `S1.4c-2` / `P-15` 扩为九元组）
+### 3.2 字典传递类型描述符 `JnTypeDict` 规范布局（S2-PATCH-6 落地；2026-10-31 `S1.4c-2` / `P-15` 扩为九元组；2026-11-02 `P-01` 增第 9 槽为十元组）
 
 S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携带完整的复制/析构/引用计数/追踪协议，则同一份泛型机器码在 `Vec<String>` / `Vec<gc Node>` 上必然丢失 retain，酿成内存错误。规范布局在原八元组基础上于第 0 槽追加 `type_id: u64`（与 `VTable` 头 0 槽对齐），固定为**九元组**（2026-10-26：写屏障标志删除，新增 `detach_fn`；2026-10-31 `P-15`：前置追加 `type_id: u64`，完整保留原八项）：
 
@@ -330,6 +330,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 | 6 | `release_fn` | 函数指针或 null | `SharedValue` 必载，与 `retain_fn` 配对 |
 | 7 | `trace_fn` | 函数指针或 null | `MayContainStrongGc` 必载（按指针位图追踪元素内的 `gc U`，供后备追踪标记）；其余为 null |
 | 8 | `detach_fn` | 函数指针或 null | `MayContainStrongGc` 必载（2026-10-26）：后备追踪清扫时可变地拆除元素内的强 `gc` 边（next/03 §4.4、§6.4）；其余为 null |
+| 9 | `is_direct_gc: bool` | 标量 | 实参是直接强指针 `gc U` / `gc? U` 时为真（2026-11-02 `P-01`）：泛型 `struct` 按 core/01 §4 排序键计算字段偏移要用，`trace_fn` 非空不足以判定（`Vec<gc U>` 也非空） |
 
 > 2026-10-26：原 `gc_write_barrier_flag` 删除（next/03 写屏障随统一引用计数删除）；`gc U` 元素的计数由 `retain_fn` / `release_fn` 承担，与 `String` 同一套类型驱动生成。
 
@@ -348,7 +349,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 3. **泛型类型并集约束 `<T: A | B>` 与类型集别名（2026-11-01 `P-17 v9` §2.4 落地）**：
    - **递归分类与位置门禁**：顶层 `type` 声明展开后含 `|`（或间接引用类型集别名如 `SignedInt`、`UnsignedInt`、`Int`、`Float`、`Numeric`）归类为 `TypeSetAlias`，仅允许出现在泛型类型形参约束位置 `<T: ...>` 或另一 `type` 右侧；用于变量、参数、返回值、字段等值类型位置报 **`E0343_TYPE_SET_IN_VALUE_POSITION`**；直接或间接循环引用报 **`E0342_CYCLIC_TYPE_OR_CONST`**；
    - **候选集规范化与定义处一致性**：将 `<T: ...>` 展开为按 `(PkgModKey, CanonicalTypeKey)` 字典序去重排序的确定性序列 $S = [\tau_0, \dots, \tau_{n-1}]$（交集为空集报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）；函数体内对 `T` 的算符、字面量、方法调用与关联常量须对每个 $\tau_i \in S$ 均合法且将 $\tau_i$ 还原为 `T` 后的返回类型与错误通道 `! E` 100% 精确相等；
-   - **字典传递 ABI（`__ts_<Param>: u32`）与 `EffectSummary.setCalls`**：在 Debug 字典传递模式下，不改动九元组 `JnTypeDict`，而是按 `.jni` 签名唯一决定的候选序列 $S_j$ 传入候选序号见证参数 **`uint32_t __ts_Tj`**（取值 $k \in [0, |S_j|)$），被调函数体内按 `switch (__ts_Tj)` $O(1)$ 分派；编译期效果推导在 `EffectSummary` 中记录参数化依赖 **`setCalls: [(T_j, op)]`**（见 [core/04 §5.1](../core/04_errors_and_effects.md)）。
+   - **字典传递 ABI（`__ts_<Param>: u32`）与 `EffectSummary.setCalls`**：在 Debug 字典传递模式下，不改动 `JnTypeDict` 槽位，而是按 `.jni` 签名唯一决定的候选序列 $S_j$ 传入候选序号见证参数 **`uint32_t __ts_Tj`**（取值 $k \in [0, |S_j|)$），被调函数体内按 `switch (__ts_Tj)` $O(1)$ 分派；编译期效果推导在 `EffectSummary` 中记录参数化依赖 **`setCalls: [(T_j, op)]`**（见 [core/04 §5.1](../core/04_errors_and_effects.md)）。
 4. **受控常量泛型参数 `<T, const N: IntType>`（2026-11-01 `P-17 v9` §2.5 落地）**：
    - **允许的常量形参类型**：严格限定为 **12 个离散值类型/别名**（8 个定宽整数 `i8..u64`、2 个平台字长别名 `isize`/`usize`、`bool`、`char`），禁止浮点数或结构体；
    - **编译期求值与传递**：常量实参（及 `[N]T` 长度位）须通过 CTFE 求值为确定常量（非常量、整数除零/溢出或数组长度 $N < 0$ 报 **`E0344_NON_CONST_EXPR`**）；两个实例相等当且仅当类型实参与求值后的常量值均相等（如 `[4]i32` 与 `[2 + 2]i32` 同型）；在 Debug 字典传递模式下，每个常量形参 `const N: T_c` 作为独立标量形参 **`__const_N: T_c`** 传入。
@@ -530,7 +531,7 @@ impl StorageEngine for NetBackedStore {
 | ③ S2-PATCH-3：`gc dyn` 16B `{data_ptr, vtable}` 成立 | §2.1 表格 `gc dyn` 行（脚注 3） | S2-GAP-3；GC 计划 §2.1/§3 |
 | ④ S2-PATCH-4：向下转型绑定 = 借用绑定；`own` 消费绑定可用 | §2.3（脚注 5） | S2-GAP-4；core/02 §4.6；core/04 §2.3 |
 | ⑤ S2-PATCH-5/9：删 `Mutate`、五特征表对齐 MVP、`#if`→`@spin if`、`Array`→`Vec`、`usize`→`i64` | §4.1/§4.2 整节重写 | S2-GAP-5/9；S1-PATCH-1/12/13 |
-| ⑥ S2-PATCH-6：`JnTypeDict` 九元组 + `JnWitnessDict` 见证字典 + 双模式逐指令等价不变式 | §3.2、§3.3 | S2-GAP-6；01/🟠-3 |
+| ⑥ S2-PATCH-6：`JnTypeDict`（现为十元组）+ `JnWitnessDict` 见证字典 + 双模式逐指令等价不变式 | §3.2、§3.3 | S2-GAP-6；01/🟠-3 |
 
 ## 附录 B：历史待裁定项归档（已全部关闭）
 

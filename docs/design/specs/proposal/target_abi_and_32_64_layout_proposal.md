@@ -1,6 +1,6 @@
 # 目标平台 32/64 位数据模型与物理布局 ABI 规范提案（Target Data Model & 32/64-bit ABI Specification Proposal）
 
-> **状态**：待评审（v1，2026-10-30 起草）
+> **状态**：**§2–§3 已合入 core/01 §1.5、§3、§4、§6（v2，2026-11-02，S2.0）**；§4 调用约定待 S4.0；`@repr` 细则以 [`P-02`](./c_ffi_and_domain_boundary_completion_proposal.md) 为准，本文 §3.1 第 2、3 条不再是依据
 > **优先级**：**P0（架构底座级）**
 > **建议实施阶段**：**阶段 4 前置（S4.0，C99 原生后端与 FFI 落地前冻结；规范参数化修订可在阶段 1/2 同步回填）**
 > **关联规范卷**：[`../core/01_types.md`](../core/01_types.md) §1–§6、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §2、[`../core/05_storage_classes.md`](../core/05_storage_classes.md)、[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §6.3、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §3、[`../next/04_arena.md`](../next/04_arena.md) §2、[`../next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) §2
@@ -49,12 +49,12 @@
 | **平台字长透明别名** | `usize` / `isize` | `8B`（透明别名 `u64` / `i64`） | `4B`（透明别名 `u32` / `i32`） | $P$ (`8B` / `4B`) | 见 [`P-17 §2.2`](./const_and_executable_builtin_jni_proposal.md)：`@builtin(target_alias)` 透明类型别名，直接复用目标定宽整数的全部常量、方法与 Trait |
 | **单指针与独占/托管引用** | `raw T` / `raw(mut) T`<br>`heap T` / `gc T` / `shared T`<br>`AtomicHeap<T>` / 函数指针 | `8B` ($1P$) | `4B` ($1P$) | $P$ (`8B` / `4B`) | 可空形态（`heap? T` 等）统一以 `0x0` 空位编码 `null`，**零字节膨胀** |
 | **切片视图** | `[]T` | `16B` ($2P$)<br>`{ ptr: ptr<T>, meta: usize }` | `8B` ($2P$)<br>`{ ptr: ptr<T>, meta: usize }` | $P$ (`8B` / `4B`) | `meta` 最高 2 位为 `tag = 0b00`；`len` 在 64 位下占低 62 位，32 位下占低 **30 位**（最大元素数 $2^{30}-1 \approx 10.7\times 10^8$），`.len()` 返回 `isize` |
-| **字符串三态族** | `literal` / `str` / `String` | `16B` ($2P$)<br>`{ ptr: ptr<u8>, meta: usize }` | `8B` ($2P$)<br>`{ ptr: ptr<u8>, meta: usize }` | $P$ (`8B` / `4B`) | 见 §2.3：高 3 位为 `is_ascii(1b) + is_rc(1b) + rsv(1b)`；64 位 `len` 占 61 位，**32 位 `len` 占低 29 位（单串上限 `512 MiB`）**，`.len()` 返回 `isize` |
+| **字符串三态族** | `literal` / `str` / `String` | `16B` ($2P$)<br>`{ ptr: ptr<u8>, meta: usize }` | `8B` ($2P$)<br>`{ ptr: ptr<u8>, meta: usize }` | $P$ (`8B` / `4B`) | 见 §2.3：高 2 位为 `is_ascii(1b) + is_rc(1b)`；64 位 `len` 占 62 位，**32 位 `len` 占低 30 位（单串上限 `1 GiB`）**，`.len()` 返回 `isize` |
 | **动态连续容器** | `Vec<T>` / `SlotBuf<T>` / `StringBuf` | `24B` ($3P$)<br>`{ buf: ptr<T>, len: isize, cap: isize }` | `12B` ($3P$)<br>`{ buf: ptr<T>, len: isize, cap: isize }` | $P$ (`8B` / `4B`) | 见 §2.4：内部字段与**表面方法 `.len()` / `.cap()` 统一为有符号 `isize`**（64 位 `i64`，32 位 `i32`），物理布局与公开 API 100% 同构 |
-| **擦除胖引用与闭包** | `dyn Trait` / `mut dyn Trait`<br>`fn(...)` 栈闭包<br>`borrow T` / `borrow(mut) T` | `16B` ($2P$)<br>`{ data_ptr: 8B, vtable_or_fn: 8B }` | `8B` ($2P$)<br>`{ data_ptr: 4B, vtable_or_fn: 4B }` | $P$ (`8B` / `4B`) | 严格按 $2P$ 缩放，在 32/64 位下均占两个通用寄存器字宽 |
+| **擦除胖引用与闭包** | `dyn Trait` / `mut dyn Trait`<br>`fn(...)` 栈闭包<br>（`borrow T` 布局为实现定义，next/05） | `16B` ($2P$)<br>`{ data_ptr: 8B, vtable_or_fn: 8B }` | `8B` ($2P$)<br>`{ data_ptr: 4B, vtable_or_fn: 4B }` | $P$ (`8B` / `4B`) | 严格按 $2P$ 缩放，在 32/64 位下均占两个通用寄存器字宽 |
 | **双字无锁共享槽** | `AtomicShared<T>` | `16B` ($2P$)<br>`{ ctrl: u64, local: u64 }` | `8B` ($2P$)<br>`{ ctrl: u32, local: u32 }` | $2P$ (`16B` / `8B`) | 64 位用 16B DWCAS（`cmpxchg16b`/`CASP`）；32 位用 **8B 双字 CAS**（`CMPXCHG8B`/`LDREXD`），全局差值 `local_borrow` 为 `u32` |
-| **代数句柄** | `handle T` | `8B`（固定）<br>`{ idx: u32, gen: u32 }` | `8B`（固定）<br>`{ idx: u32, gen: u32 }` | `8B` | 与指针字宽无关；可空 `handle? T` 以 `idx == u32.MAX` 编码 `null`，保持 8B |
-| **Arena 校验胖指针** | `arena T` / `arena('a) T` | `16B`<br>`{ idx: u32, gen: u32, obj: u64 }` | `12B`（或 16B 对齐）<br>`{ idx: u32, gen: u32, obj: u32 }` | $P$ (`8B` / `4B`) | 32 位下 `{ idx: u32, gen: u32, obj: u32 }` 紧凑为 `12B`（`arena str` 为 `16B` `{ idx: u32, gen: u32, ptr: u32, len: u32 }`） |
+| **代数句柄** | `handle T` | `8B`（固定）<br>`{ idx: u32, gen: u32 }` | `8B`（固定）<br>`{ idx: u32, gen: u32 }` | `4B` | 与指针字宽无关；`handle T` 内建 `null`（`idx == u32.MAX`），`handle? T` 报 `E0301`；对齐按两个 `u32` 为 4B |
+| **Arena 校验胖指针** | `arena T` / `arena('a) T` | `16B`<br>`{ idx: u32, gen: u32, obj: u64 }` | `12B`<br>`{ idx: u32, gen: u32, obj: u32 }` | $P$ (`8B` / `4B`) | 32 位下 `{ idx: u32, gen: u32, obj: u32 }` 紧凑为 `12B`（`arena str` 为 `16B` `{ idx: u32, gen: u32, ptr: u32, len: u32 }`） |
 | **同构错误值** | `AnyError` 及具名 `error` | `16B`（固定）<br>`{ code: u64, payload: i64 }` | `16B`（固定）<br>`{ code: u64, payload: i64 }` | `8B` | 见 §2.5：错误码与 Tier-1 8B 标量载荷跨平台恒定 16B；32 位下节点指针 `heap ErrorNode` 零扩展存入 `payload: i64` 低 32 位 |
 
 ---
@@ -63,11 +63,11 @@
 
 结合 [`string_encoding_ascii_tag_and_utf16_proposal.md`](./string_encoding_ascii_tag_and_utf16_proposal.md)，`literal`、`str`、`String` 的第二字 `meta`（位宽 $W \in \{32, 64\}$）定义为：
 
-$$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 2)) \;\mid\; (\text{rsv} \ll (W - 3)) \;\mid\; \text{byte\_len}$$
+$$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 2)) \;\mid\; \text{byte\_len}$$
 
-* **长度掩码**：$\text{LEN\_MASK}_W = (1 \ll (W - 3)) - 1$：
-  * 64 位下（$W = 64$）：`byte_len` 占低 61 位（上限 $2\,\text{EiB} - 1$）；
-  * 32 位下（$W = 32$）：`byte_len` 占低 29 位（上限 $512\,\text{MiB} - 1$）。
+* **长度掩码**：$\text{LEN\_MASK}_W = (1 \ll (W - 2)) - 1$（2026-11-02 用户裁定 2 位，与 P-05 一致）：
+  * 64 位下（$W = 64$）：`byte_len` 占低 62 位（上限 $2^{62} - 1$）；
+  * 32 位下（$W = 32$）：`byte_len` 占低 30 位（上限 $1\,\text{GiB} - 1$）。
 * **前置头 `ptr - 8` 的跨平台 8B 恒定不变量**：
   * 无论在 32 位还是 64 位平台上，`.rodata` 静态字面量池与 `0b01` RC 字符串堆块的分配基址均**强制 8 字节对齐**；
   * `ptr - 8` 处恒存放 8 字节前置头 `{ rc: u32, hash_cache: u32 }`（字面量态为 `{ immortal_rc: u32, precomputed_hash: u32 }`）；
@@ -135,8 +135,8 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
    * 若为带载荷枚举（ADT），布局为 `{ tag: D, pad, payload: union }`（为了減少填充，若 $\text{alignof}(\text{payload}) > \text{sizeof}(D)$，按默认重排规则可将 `payload` 置于偏移 `0`、`tag` 置于末尾或嵌入变体头部空隙）。
 2. **`T?`（`Option<T>`）空位编码表（参数化字宽版）**：
    * **指针零值空位（大小 = $1P$，零膨胀）**：`heap? T`、`gc? T`、`shared? T`、`raw? T`、`raw(mut)? T`、函数指针 `fn(...)?`；
-   * **胖引用零指针空位（大小 = $2P$，零膨胀）**：`str?`、`literal?`、`String?`（注：2026-10-30 M-S1 删去 SSO 后，`String` 的 `ptr` 恒非空，故 **`String?` 正式升级为以 `ptr == 0x0` 作空位编码，保持 $2P$（64 位 16B / 32 位 8B）零膨胀**，消除旧版 24B 宽带标签开销！）、`[]T?`、`dyn Trait?`、`borrow? T`；
-   * **句柄全一空位（大小不变，零膨胀）**：`handle? T`（`8B`，`idx == u32.MAX`）、`arena? T` / `arena('a)? T`（`idx == u32.MAX`）；
+   * **胖引用零指针空位（大小 = $2P$，零膨胀）**：`str?`、`literal?`、`String?`（注：2026-10-30 M-S1 删去 SSO 后，`String` 的 `ptr` 恒非空，故 **`String?` 正式升级为以 `ptr == 0x0` 作空位编码，保持 $2P$（64 位 16B / 32 位 8B）零膨胀**，消除旧版 24B 宽带标签开销！）、`[]T?`（`dyn P?` 报 `E0302`；擦除胖指针的可空形式只有 `heap? dyn` / `gc? dyn`）；
+   * **句柄全一空位（大小不变，零膨胀）**：`handle(own)? T`（`8B`，`idx == u32.MAX`，见 P-20）、`arena? T` / `arena('a)? T`（`idx == u32.MAX`）；
    * **非法位模式空位（大小不变，零膨胀）**：`bool?`（`1B`，`0x02` 为 `null`）、`char?`（`4B`，`0x110000` 为 `null`，因合法 Unicode 标量值 $\le \text{0x10FFFF}$）、有限 `enum?`（取最大变体序号 + 1 为 `null`）；
    * **满位宽值（带外标签）**：`i8?`..`i64?`、`u8?`..`u64?`、`f32?`/`f64?`、无空位 `struct?`，布局为 `{ val: T, has_val: bool }`（按 $\text{alignof}(T)$ 对齐拓宽）。
 
@@ -154,7 +154,7 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
   * **`T ! E` 返回通道 ABI**：
     * 当成功类型 `T` 为 `void` 时：直接返回 `{ code: u64, payload: i64 }`（`code == 0` 表示 `ok(void)`）；
     * 当 $\text{sizeof}(T) \le 8\text{B}$ 且为平凡标量/单指针时：复用 `{ code: u64, payload: i64 }` 16B 通道——`code == 0` 时 `payload` 存放 `T` 的位模式，`code != 0` 时存放错误载荷！**成功与失败路径完全共享同一双字返回通道，零栈槽开销**；
-    * 当 $\text{sizeof}(T) > 8\text{B}$ 时：返回结构体 `{ is_err: bool, union { ok: T, err: AnyError } }`（在 C99 后端或宿主 ABI 下经返回值槽 RVO 传递）。
+    * 布局公式以已落地的 P-17 v9 §2.2 为准（8B 错误码开头）；经返回值槽 RVO 传递的细节随 S4.0 定。
 
 ### 4.2 宿主 C99 / Native FFI 调用约定（Host C ABI）
 * 在 Stage 4 C99 后端及 `import c` 外部函数调用点，严格遵循目标三元组（Target Triple）的宿主 C ABI：

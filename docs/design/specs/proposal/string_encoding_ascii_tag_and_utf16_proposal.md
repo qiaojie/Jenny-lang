@@ -1,6 +1,6 @@
 # 字符串编码完善提案：UTF-8 不变式、`is_ascii` 标志位快路径与 UTF-16（Windows API）支持
 
-> **状态**：草案 v2（2026-10-30 根据首轮独立评审意见修订：修正 `bit 62 = is_rc` / `bit 63 = is_ascii` 位号冲突、收敛为 UTF-16 API、明确 Windows 16-bit 宽字符载体边界）
+> **状态**：**§3.1 不变式与位域已合入 core/01 §3（2026-11-02，S2.0）**；§3.2.2 API 随 S2.7b（签名须改 `isize`），`WCStr` 随 S4.1。原状态：草案 v2（2026-10-30 根据首轮独立评审意见修订：修正 `bit 62 = is_rc` / `bit 63 = is_ascii` 位号冲突、收敛为 UTF-16 API、明确 Windows 16-bit 宽字符载体边界）
 > **提出日期**：2026-10-30
 > **遵循宪章**：[`AGENTS.md`](../../../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺）
 > **关联规范**：[`core/01_types.md`](../core/01_types.md) §3、[`surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) §4、[`next/06_domain_boundary.md`](../next/06_domain_boundary.md) §B.3
