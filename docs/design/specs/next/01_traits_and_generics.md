@@ -1,7 +1,6 @@
 # 规范 · 01：Trait 契约、泛型系统与容器适配（Traits, Generics & Container Adaptation）
 
 > **成熟度**：现行（2026-11-01 `S1.5` Stage 1 准出升格；2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
-> **未达条件**（2026-11-02 用户裁定保留“现行”时登记，`S1.6` 独立复验通过后撤销）：[S1.5 整体验收](../../../tests/2026-11-02_s1_5_acceptance.md) B3（泛型 effect 漏传）、B4（`dyn` 虚调用规范与实现不一致）已在 `S1.6-3` 修复，尚待独立复验。
 > **层级**：现行规范（节内标注 L0 公理 / L1 表面 / L2 性能；其中 §1.3 `delegate`、§2.1 `gc dyn` 运行时与 §4.2 `@spin if` 标 deferred 随 Stage 2/3 回归）。
 > **验证状态**：誊写自旧 04 卷已过推演主干 + 按 S2 推演 PATCH 清单重写；**纸面推演与 Stage 1 编译器实现已闭环**（[`../tests/01_traits_dry_run.md`](../tests/01_traits_dry_run.md)，2026-10-22；2026-11-01 `S1.5` 全部高/中低危缺陷清零，见[缺陷销项台账](../tests/defect_ledger.md)）。
 > **誊写来源**：[`../../archive/v2.0/specs/04_traits_and_generics.md`](../../archive/v2.0/specs/04_traits_and_generics.md)（182 行全量）；[`../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md`](../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md)（S2 推演报告）。
