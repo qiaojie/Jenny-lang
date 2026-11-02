@@ -1,7 +1,7 @@
 # 候选特性提案 P-21：全局共享 `ArenaTable`、归属域迁移（`owner_domain`）、Arena 跨线程移交（`Send`）与可写动态数组 `arena(mut) []T` 提案
 
 > **提案编号**：P-21
-> **状态**：待评审（v1.1：2026-11-02 起草并增补 §4 `arena(mut) []T` 可写动态数组与 `alloc_slice_fill`，拟在阶段 2 `S2.3` Arena 实现前合入规范）
+> **状态**：评审不通过，待修订（v1.1：2026-11-02 起草并增补 §4 `arena(mut) []T` 可写动态数组与 `alloc_slice_fill`；评审见附录 A，4 Blocker / 8 Major / 6 Minor，切片模型与拆分方案待用户裁定）
 > **关联规范卷**：
 > - [`docs/design/specs/next/04_arena.md`](../next/04_arena.md)（§1.2 物理表示、§3.2 `ArenaTable` 布局、§4.1 访问检查、§4.4 参数品牌声明、§7 线程亲和规则）
 > - [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（§4.3 类型谓词封闭表 `DomainBound` 与 `Send`/`Sync` 矩阵）
@@ -355,3 +355,115 @@ pub fn run_typecheck_on_worker2(mut unit: CompilationUnit) -> CompilationUnit {
    - 同步更新 `JnArenaEntry` 结构体定义、`__jn_arena_pre_send` / `__jn_arena_post_recv` 原语及两级分段全局表设计。
 6. **回测语料**：
    - 更新 `W3_cross_domain_composition.md` / `W4_concurrency_storage.md` 中涉及 `BumpArena` `Send` 判定的期望（`shared(mutex)` 持 `Document` / `BumpArena` 放行，`shared(readonly)` 因 `¬Sync` 仍报 `E0704`），并新增跨线程移交成功、移交后原线程残留 `arena T` 调 `get()` 得 `Invalid`、移交时 `borrow != 0` 报 `RUNTIME_BORROW_VIOLATION`、以及 `alloc_slice_fill` + `arena(mut) []T` 原地回填的正反例。
+
+---
+
+## 附录 A：独立评审（2026-11-02，针对 v1.1）
+
+> **对象**：本提案 v1.1（`86b1cc5`）与[选型指南](../../memory/memory_domains_best_practices.md)的相应改动。
+> **方式**：对照 next/02 §5.1、next/04、core/00、core/05、P-07 §3.3、37 号逐条核对。`arena` 与并发都被门禁拦着，下文的反例都是**纸面推导，未运行**。
+> **结论**：**不能合入（4 Blocker / 8 Major / 6 Minor）。** `owner_domain` 这个核心机制是成立的，跨线程移交方向值得做；但 §3.2、§4 各有一个健全性或设计问题，提案打破了现有 `WorkStealing` 的安全依据，而且没有纸面推演。建议拆成三份、分阶段合入。
+
+### A.1 成立的部分
+
+| 核对项 | 结论 |
+| :--- | :--- |
+| 残留副本 `get()` 的检查次序 | 成立。先读原子的 `owner_domain`，不等就返回，不碰 `gen`、`borrow`、对象 |
+| 非原子 `borrow`、游标 | 成立。只有 `owner == current` 的载体能访问，满足 Ω₄ |
+| 内存序 | 成立。自己写过 `UNBOUND` 后不会读到旧的自己；内容的 happens-before 由通道承担 |
+| `T_A → T_B → T_A` 回流 | 成立。回到 `T_A` 后旧副本重新有效，同一时刻仍只有一个属主 |
+| 在途析构、`Deferred` | 成立。`drop` 在 `UNBOUND` 下直接释放；延迟释放在属主线程完成 |
+| 品牌闭合（§3.1） | 成立。`own` 是 kill 点，残留品牌指针静态失效，擦除后走运行期检查 |
+| `Sync = false` | 成立，`shared(readonly)`、`shared(rwlock)` 按 next/02 第 7 行继续拒绝 |
+
+### A.2 Blocker
+
+**A1：`WorkStealing` 的安全依据失效。** next/04 §7 和 core/05 Arena 卡片第 12 行写得很明确：任务内的 arena 不能跨挂起点，“靠的是帧 `¬Send` 被投递入口拒绝”。提案把 `BumpArena` 改成 `Send` 后，这条防线就没有了，而 §2.1 又规定每个 worker 有各自的 `domain_id`：
+
+```jenny fragment
+async fn task() -> i64 {
+    var a: BumpArena = BumpArena.new(4096)
+    val x: arena Node = new arena(a) Node { v: 1 }
+    pause().await            // 现在帧是 Send，能投递；恢复时可能在另一个 worker
+    return x.get()?.v        // owner 是旧 worker，得 Invalid
+}
+```
+
+任务恢复不是发送边界，没有握手，所以正确程序会随机得到 `Invalid`，`drop` 和 `borrow` 的归属也都没有定义。
+
+**修复**：明确规定 `WorkStealing` 中 `BumpArena` 仍不得跨 `.await`，登记投递入口的推导事实，取代原来“靠帧 `¬Send`”的论证。或者把属主从 worker 改成任务，代价更大。
+
+**A2：主要动机的示例类型不符。** §4.2 规定 `s[i]` 按位拷贝，得到 `T`。范式 2 却写：
+
+```jenny fragment
+annotate_types(n.children[i], ty)    // 形参是 arena(mut, 'a) AstNode，实参是 AstNode 副本
+```
+
+既类型不符，就算放过去也只是改副本。提案说“无需二次指针间接”，但连续数组没有取元素指针的方法，递归回填这个核心场景写不出来。
+
+**修复**：增加 `s.at(i) -> arena(mut, 'a) T`。元素指针要带上切片的 `idx`、`gen`，并写明越界行为。
+
+**A3：§4 推翻了已复审通过的规则，且没有说明代价。** P-07 §3.3.2 和 37 号 §2.2 刚通过独立复审：切片内容只读，可以取 `[]T` 视图。§4 为了可写，禁止**所有** `arena []T` 转成 `[]T`，因为 `arena(mut) []T` 可隐式降级，只读切片也可能有写者。提案称“零妥协闭合”，但代价是：
+
+- arena 切片不能传给任何接受 `[]T` 的函数，`sort`、`hash`、`from_utf8`、用户算法都用不了，只能先复制；
+- 默认的 `alloc_slice` 也返回可写切片，每个切片都可能有别名写者。
+
+**建议（待裁定）**：分成两个没有子类型关系的类型。
+
+| | `arena []T` | `arena(mut) []T` |
+| :--- | :--- | :--- |
+| 内容 | 只读，没有写路径 | 可写 |
+| 取 `[]T` 视图 | 可以，持读者计数 | `E0325` |
+| 创建 | `alloc_slice(src)` | `alloc_slice_fill(n, fill)`、`alloc_slice_mut(src)` |
+| 相互转换 | 不能隐式转换；要变只读就复制一份 | |
+
+这样同时保住了 37 号的 Ω₂ 论证和 `[]T` 互操作，AST 回填也能用可写切片。
+
+**A4：§3.2 形参品牌去掉了“域必然存活”的前提。** next/04 §4.1 的免检依据是“品牌只能由 `BumpArena<'a>` 引入，作用域内域必然存活”。§3.2 允许 `fn visit(n: arena('a) T)` 不带宿主，改由调用方在“该次函数调用期间”锁宿主，有两个缺口：
+
+```jenny fragment
+val p: arena('a) Node = doc.root
+g(p, own doc)                 // 提案只说“字段或方法返回值作实参”才加锁，局部副本 p 不加
+
+async fn visit(n: arena('a) Node) -> i64 { pause().await; return n.kind }
+val f = visit(doc.root)       // 调用已结束，锁已释放，冷 Fiber 还带着 n
+drop doc
+f.await                       // 免检访问已释放的块
+```
+
+`arena('a) T` 不是视图，所以冷 `Fiber` 不会把它算作借用。`heap fn` 捕获 `n` 同理。
+
+**修复**：锁按**品牌实例**加，不按语法形式。只带品牌形参的函数不得是 `async`，其形参不得被 `heap fn` 捕获。这些都要推演，也可以先不做这一节，外部函数继续用无品牌 `arena T`，或把宿主传进来。
+
+### A.3 Major
+
+| # | 问题 | 处置 |
+| :-: | :--- | :--- |
+| M1 | 推翻 core/00 §7.1“落锤条款”、next/04 §7 和第 29 条，属 L0，没有纸面推演 | 合入前补推演（AGENTS §3.2） |
+| M2 | **握手位点不完备，`O(1)` 不成立。** 提案没有逐条列边界：闭包捕获、冷 `Fiber` 帧（next/02 第 10 行）、`CompletionFuture`、泛型容器（需要类型字典钩子，`JnTypeDict` 未提）。`Vec<Document>` 要遍历，是 O(n)。`shared(mutex)` 每次进出锁都要握手，且解锁时 `borrow != 0` 的故障语义没写。多 arena 结构体握手到一半失败也没有回滚规则 | 列完整的边界表，写明复杂度和失败语义 |
+| M3 | **触点漏列。** `Send` 的真值源是 next/02 §5.1 第 3 行，提案只写 next/01。还缺：next/03 §12 第 7 步（清空本域 arena 表）、next/04 §3.2 的确定性复用（跨线程 freelist 破坏诊断确定性）、卡片第 1、9、12 行。`DomainBound = false` 还会连带放开 `ThreadLocal<arena T>`（`E0713`）、错误载荷（`E0217`）、`FiberLocal`（M-CD-01），都没评估 | 逐项列入并判断 |
+| M4 | `get()` 返回 `arena('guard) []T`：表里是 `TrivialCopy`，却要在作用域结束时 `borrow--`，两者矛盾；复制一份就能带出作用域。`'guard` 也是新概念 | 沿用现行的借用绑定，不新增品牌 |
+| M5 | `alloc_slice(mut self, …)` 与 M-F2-02“带品牌的形参不得写 `mut`”冲突，分配也一直是只读借用（卡片第 3 行） | 改为 `self` |
+| M6 | 空切片 `{ idx: 0, gen: 0 }` 会让 `get()` 校验到无关表项，`levels = 0` 时范式 1 得 `Invalid`。“非空不变量、禁止可空”也与 P-07 §3.3.2、next/04 §4.1 不符 | 空切片保留所属域的 `idx`、`gen`；不带品牌的可空 |
+| M7 | `domain_id` 没有不回绕、不复用的规则（A11 对代际号有）；`ArenaError.Invalid` 从“空值或已死亡”变成也可能“暂时不归我”，回流后又有效，语义不再单调 | 写明 ID 规则；考虑增加 `WrongDomain` |
+| M8 | “100%”“零开销”“恒 O(1)”“单指令”都没有实测（AGENTS §4 第 5 条）。全局表相邻表项被不同线程写 `borrow` 有伪共享，寻址也多一级 | 改为目标值（待实测），实施时测量 |
+
+### A.4 Minor
+
+1. **诊断名不存在**：`E0325_ARENA_SLICE_VIEW`、`E0324_ARENA_MUT_BORROW`，实际是 `E0325_ARENA_BORROW_OF_TRIVIAL`、`E0324_ARENA_WRITE_THROUGH_READONLY`；可写切片的方法调用应报 `E0325`（P-07 §3.3.1）。
+2. **故障名**：arena 分配长度错误借用 `STACK_ALLOC_BAD_LENGTH`，`MAX_SLICE_LEN` 未定义；移交撞借用用 `RUNTIME_BORROW_VIOLATION`，含义要扩展。
+3. **示例语法**：`i as i32` 应写 `.as<i32>()`；`where T: …` 不是现行语法；`mut unit` 形参不能 `return own unit`。
+4. **引用过期**：还写 `P-20 §6.3`（已移到 P-07 §3.3）；37 号不变式 I 的原文是“`self` 和 `mut` 形参”，提案扩写了。
+5. **指南**：`shared(mutex/rwlock)` 写错，`rwlock` 要求 `Sync`；又把未合入的语义写成现状。
+6. **编号撞车**：`S2.1` 上的“检查器默认拒绝”也是 P-21，两份 README 合并会冲突。文本有几处繁体（`實際`、`絕不`）。
+
+### A.5 建议的拆分
+
+| 部分 | 内容 | 时机 | 前置 |
+| :--- | :--- | :--- | :--- |
+| **甲** | §4 可写切片、`alloc_slice_fill`、`at(i)` | 随批次 2B′，S2.3 前 | 裁定切片模型（A3），增量推演，并入 P-07 §3.3 |
+| **乙** | §2 全局表数据结构，`owner_domain` 字段 | S2.3 按全局表实现，**不放开 `Send`** | 单线程下等价，避免 S3 返工 |
+| **丙** | §2 跨线程握手、`Send` 放开、§3.1 品牌闭合 | S3.x 并发切片 | 修 A1、M1–M3，推演；`jrt` 用多域仿真验证 |
+| **丁** | §3.2 形参品牌 | 暂缓 | 修 A4，单独成案 |
+
+丙放到 S3 的原因是 S2.3 还没有通道、投递入口和跨线程边界，放开了也验证不了，不符合总计划 §3.1 第 4 条的反例运行级验证要求。
