@@ -91,6 +91,10 @@ function transitExpr(tr: string, s: { pre: string[]; e: string }, vt: Vt): { pre
       pre: [...s.pre, `var av = [2]${vt} { fill: ${s.e} }`, `var dv: ${vt} = ${p}`, `for x in av { dv = x }`],
       e: `dv`,
     };
+    // 二次复验 M1：视图数组的区间下标（[][]T 切片指向数组存储本身，恒非法）
+    // 与视图数组按值传参（元素来源经 In 边传递，合法性随来源）
+    case "arr_sub": return { pre: [...s.pre, `var av = [2]${vt} { fill: ${s.e} }`], e: `av[0..1]` };
+    case "arr_arg": return { pre: [...s.pre, `var av = [1]${vt} { fill: ${s.e} }`], e: `hel(av)` };
     case "pipe_id": return { pre: s.pre, e: `(${s.e}) |> id()` };
     case "demote": return null; // 非数组来源不可表达
     default: return null;
@@ -104,9 +108,9 @@ function demoteSrc(src: string): { pre: string[]; e: string } | null {
   return null;
 }
 
-/** 去向：渲染为语句串（末句返回持有逃逸视图的绑定，jrt 才能观测）。 */
-function sinkStmts(sk: string, e: string, vt: Vt): { helpers: string[]; stmts: string[] } | null {
-  const p = FALLBACK[vt];
+/** 去向：渲染为语句串（末句返回持有逃逸视图的绑定，jrt 才能观测）。fb 覆盖回退表达式（arr_sub 的 []vt 用 av[0..0]）。 */
+function sinkStmts(sk: string, e: string, vt: Vt, fb?: string): { helpers: string[]; stmts: string[] } | null {
+  const p = fb ?? FALLBACK[vt];
   const box = vt === "str" ? "BxS" : "Bx";
   switch (sk) {
     case "ret": return { helpers: [], stmts: [`return ${e}`] };
@@ -142,7 +146,7 @@ const TRANSITS = [
   "match_block", "match_arm_bind", "if_is", "null_coal", "catch", "call_id",
   "struct_field", "struct_method", "opt_wrap", "clo_cap_block", "clo_cap_arrow",
   "clo_prod_block", "clo_prod_arrow", "demote",
-  "arr_elem", "for_elem", "pipe_id",
+  "arr_elem", "for_elem", "arr_sub", "arr_arg", "pipe_id",
 ] as const;
 const SINKS = ["ret", "mut_param", "mut_field", "loop_outer", "outer_block", "heap_field", "local_use"] as const;
 
@@ -158,6 +162,7 @@ function viewMatrixCells(): { cell: Cell; unit: Unit }[] {
       `struct ${box} { f: ${vt} }`,
       `impl ${box} { pub fn get(self) -> ${vt} { return self.f } }`,
       `fn id(x: ${vt}) -> ${vt} { return x }`,
+      `fn hel(a: [1]${vt}) -> ${vt} { return a[0] }`,
       `pub error E1 { X }`,
       `fn ev() -> ${vt} ! E1 { raise E1.X }`,
     ];
@@ -172,21 +177,27 @@ function viewMatrixCells(): { cell: Cell; unit: Unit }[] {
       if (t === null) continue;
       if ((tr === "clo_prod_block" || tr === "clo_prod_arrow") && legal) continue; // 闭包内产生只测非法来源
       for (const sk of SINKS) {
-        const k = sinkStmts(sk, t.e, vt);
+        // arr_sub 的结果是 []vt（切片套切片）：mut_param/mut_field/heap_field
+        // 的帮手签名按 vt 定型，类型不匹配；local_use 无现成合法 []vt 值可返回
+        // ——这四类组合不可表达
+        if (tr === "arr_sub" && (sk === "mut_param" || sk === "mut_field" || sk === "heap_field" || sk === "local_use")) continue;
+        const rvt = tr === "arr_sub" ? (`[]${vt}` as Vt) : vt;
+        const k = sinkStmts(sk, t.e, rvt, tr === "arr_sub" ? "av[0..0]" : undefined);
         if (k === null) continue;
         // heap 去向只收 static 来源：param_view(In) 进 heap 属非法、应拒
         // 验收 M1：heap 去向对一切视图来源都应拒（视图不得驻留堆上，E0203），
         // str 字面量进堆属“静态源但堆结构拒”的正确拒绝——期望一律非法；
         // 验收 Minor2：local_use 去向对一切来源都应合法（只测误报）——
         // 但 clo_prod 中转的非法性发生在闭包自身 return（逃逸），与去向无关，
-        // 这类格仍按来源合法性判定
+        // 这类格仍按来源合法性判定；
+        // 二次复验 Q1：arr_sub 切片指向数组自身存储，对一切来源恒非法
         const cellLegal = sk === "local_use" && !tr.startsWith("clo_prod") ? true
-          : sk === "heap_field" ? false : legal;
+          : tr === "arr_sub" ? false : sk === "heap_field" ? false : legal;
         const id = `${src}/${tr}/${sk}`;
         const text = [
           ...helpersBase(vt),
           ...k.helpers,
-          `fn f(n: isize, p: ${vt}) -> ${vt} {`,
+          `fn f(n: isize, p: ${vt}) -> ${rvt} {`,
           `  ${[...t.pre, ...k.stmts].join("\n  ")}`,
           `}`,
         ].join("\n");
@@ -378,6 +389,13 @@ function ruleCells(): { cell: Cell; unit: Unit }[] {
   for (const fo of sForms) {
     add("E0512_dyn", fo.name, body(fo.pre, `val d: dyn Show2 = ${fo.e}`), "E0512");
   }
+  // 二次复验 M3：P-07 §3.3.2——下标路径永不开放窄化。
+  // `v[0] != null` 不窄化后续 `v[0]` 的类型：i64? 进 i64 位置 → E0345
+  add(
+    "E0345_idx_narrow", "direct",
+    body([`var v = [2]i64? { fill: 1 }`], `if v[0] != null { val t: i64 = v[0] }`),
+    "E0345",
+  );
   return out;
 }
 

@@ -1214,6 +1214,15 @@ class Checker {
           return;
         }
         const targetTy = this.inferType(e.target);
+        // 复验 Q1：区间下标产出指向容器存储的切片——目标是 owning 数组时
+        // 无论元素类型，视图源 = 容器位置根（不是元素内存储值）。
+        // 判定须先于 isViewTy(targetTy)：array<view> 本身也是视图类型
+        const idx0 = e.index.kind === "seq" && e.index.exprs.length === 1 ? e.index.exprs[0]! : e.index;
+        const isRangeIdx = idx0.kind === "struct" && (idx0.typeName === "Range" || idx0.typeName === "RangeInclusive");
+        if (isRangeIdx && targetTy !== null && targetTy.kind === "array") {
+          out.add(this.placeRoot(e.target) ?? "temp");
+          return;
+        }
         if (!this.isViewTy(targetTy) && this.isViewTy(this.inferType(e))) {
           // 复验 R1：拥有值容器按下标结果分两种——
           // 元素本身是视图（[N][]T / 视图字段数组）：视图源 = 元素内存储的
@@ -1677,6 +1686,13 @@ class Checker {
         if (p !== undefined && this.isDynTy(p.ty) && !this.isViewTy(this.inferType(a))) {
           const out = new Set<string>();
           this.dynEraseOrigin(a, out);
+          return [...out];
+        }
+        // 复验 Q2：`in:` 令牌按形参类型定向溯源——按值数组形参（[N]VT）
+        // 取实参的元素来源（值语义 In(a)↦元素 Origin）；切片形参才触发降级
+        if (p !== undefined && p.ty !== null && this.isViewTy(this.inferType(a))) {
+          const out = new Set<string>();
+          this.collectOriginIn(p.ty, a, out);
           return [...out];
         }
         return [...this.viewOrigin(a)];

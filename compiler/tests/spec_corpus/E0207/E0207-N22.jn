@@ -1,0 +1,11 @@
+// case: E0207-N22
+// spec: core/03 §3.3；S2.1b-2 二次复验 Q1（视图数组的区间下标产出指向
+//        数组自身存储的切片——与元素类型无关，源 = 容器位置根）
+// expect: E0207
+// mode: run
+// milestone: M5
+
+fn g(p: []u8) -> [][]u8 {
+  var ss = [2][]u8 { fill: p }
+  return ss[0..1]
+}

@@ -1,0 +1,18 @@
+// case: E0207-P11
+// spec: core/03 §3.3；S2.1b-2 二次复验 Q2（按值数组形参 In 边取实参元素
+//        来源——元素是调用方视图时 h 返回的元素可合法回返）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn h(a: [1][]u8) -> []u8 { return a[0] }
+fn f(n: isize, p: []u8) -> []u8 {
+  val ss: [1][]u8 = [p]
+  return h(ss)
+}
+fn main() -> i64 {
+  var a: [4]u8 = [4]u8 { fill: 1 }
+  val s0: []u8 = a[0..2]
+  val r: []u8 = f(4, s0)
+  return r.len()
+}
