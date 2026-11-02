@@ -97,6 +97,10 @@ val TABLE: [256]u32 = @spin expr { crc32_table() }
     // 3. 在 Arena 中分配运行期长度 n 的填充切片：
     val buf: arena('a) []u8 = a.alloc_slice_fill(n, u8 { 0 })
     ```
+  * **以 `arena []T` / `arena('a) []T` 全面取代 `next/04 §6.2 & §8.2` 的“冻结 `Vec<T>`”（联动 [`P-20 v2 §6.3`](./handle_unique_ownership_and_weak_split_proposal.md)）**：
+    - `arena []T` 与 `arena str` 完全同构（`24B { idx: u32, gen: u32, ptr: ptr<T>, len: isize }`，32 位下 `16B`），满足 **`TrivialCopy ∧ ArenaStorable ∧ ¬IsView`**；
+    - 裁撤 `next/04 §8.2` 中使结构体变为“非平凡只读对象（禁 `arena(mut)` `E0323`）”的冻结 `Vec<T>` 特例（`Vec<U>` 统一按 `NeedsDrop` 报 `E0327`）；
+    - 由此，包含 `arena('a) str` 与 `arena('a) []T` 子节点列表的 AST / 图节点整体保持 `TrivialCopy ∧ ¬IsView`，天然支持通过 `arena(mut, 'a) AstNode<'a>` 在后续编译 Pass 中原地回填 `parent`、`inferred_type` 等属性！
 
 ---
 
@@ -107,6 +111,6 @@ val TABLE: [256]u32 = @spin expr { crc32_table() }
    * §3.6 & 附录 A.7：明确 `@spin if` / `@spin expr` / `@spin fn` 规则，移除 `@spin dsl` 与 `DslRule`；
    * 附录 B.2：关闭第 1 条（`try`）与第 6 条（`DslRule`）。
 2. **[`next/04_arena.md`](../next/04_arena.md)**：
-   * §2.4：将 `new arena(a) str { raw }` 统一替换为 `a.alloc_str(raw)`，补充 `a.alloc_slice(src)` 与 `a.alloc_slice_fill(n, fill)`，关闭 `S1-8`。
+   * §2.4、§4.2、§6.2、§6.5、§8.2：将 `new arena(a) str { raw }` 统一替换为 `a.alloc_str(raw)`，补充 `arena []T` / `arena('a) []T`（`a.alloc_slice(src)` 与 `a.alloc_slice_fill(n, fill)`）并取代冻结 `Vec<T>`，关闭 `S1-8` 与 AST 节点不可写盲区。
 3. **[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)**：
-   * 新增 `E0344_SPIN_FN_IMPURE`（`@spin fn` 包含非纯操作或非平凡类型）与 `E0345_SPIN_EVAL_STEP_LIMIT`（`@spin` 编译期求值超出步数上限）。
+   * 新增 `E0348_SPIN_FN_IMPURE`（`@spin fn` 包含非纯操作或非平凡类型）与 `E0349_SPIN_EVAL_STEP_LIMIT`（`@spin` 编译期求值超出步数上限）。

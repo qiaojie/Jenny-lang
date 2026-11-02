@@ -126,25 +126,27 @@ pub fn eval(e: Expr) -> i64 {
 struct AstNode<'a> {
     kind: i32
     text: arena('a) str
-    parent: arena('a)? AstNode<'a>   // 允许父子互指！
-    left: arena('a)? AstNode<'a>
-    right: arena('a)? AstNode<'a>
+    parent: arena(mut, 'a)? AstNode<'a>       // 允许父子互指与后续 Pass 回填！
+    children: arena('a) []arena('a) AstNode<'a> // Arena 切片（TrivialCopy），保持节点整体可写！
+    inferred_type: i32
 }
 
 pub fn compile_pass(source: str) -> i32 {
     val a: BumpArena<'a> = BumpArena.new(65536) // 创建带品牌 'a 的 Arena
 
     val tok: arena('a) str = a.alloc_str(source)
-    val root: arena('a) AstNode<'a> = new arena(a) AstNode<'a> {
+    val empty_kids: [0]arena('a) AstNode<'a> = [0]arena('a) AstNode<'a> {}
+    val root: arena(mut, 'a) AstNode<'a> = new arena(a) AstNode<'a> {
         kind: 1,
         text: tok,
         parent: null,
-        left: null,
-        right: null
+        children: a.alloc_slice(empty_kids),
+        inferred_type: 0
     }
 
-    // 在 'a 作用域内，直接免检访问 root.kind 与 root.text！
-    return root.kind + root.text.len().as<i32>()
+    // 在 'a 作用域内，直接免检读写 root 字段（因为 arena str 与 arena []T 均为 TrivialCopy）！
+    root.inferred_type = 42
+    return root.kind + root.inferred_type
 } // <- 函数退出：a 析构，整块 Arena 内存 O(1) 一次性归还！
 ```
 
@@ -174,6 +176,8 @@ struct Entity {
 struct World {
     // 主实体表持有唯一所有权主柄 handle(own) Entity
     entities: HashMap<u64, handle(own) Entity>
+    // 墓碑队列：存放处于自身回调借用期内请求自删的实体主柄，在帧末统一清空
+    graveyard: Vec<handle(own) Entity>
 }
 
 impl World {
@@ -185,15 +189,24 @@ impl World {
     }
 
     pub fn kill(mut self, id: u64) -> void {
-        // 从 HashMap 移除返回值 handle(own)? Entity，出作用域即自动触发析构与 gen++！
-        // 所有曾把该实体设为 target 的其他 Entity，下次 target.get() 都会安全得到 HandleError.Invalid
-        val removed: handle(own)? Entity = self.entities.remove(id)
+        // 支持回调内自删（重入安全）：若实体正处于外层 borrow 守卫中，移入墓碑队列延后至帧末释放
+        guard val owner: handle(own) Entity = self.entities.remove(id) else { return }
+        if owner.is_borrowed() {
+            self.graveyard.push(own owner)
+        } else {
+            drop owner // 无人借用，当场触发析构与 gen++！
+        }
     }
 
     pub fn attack(self, attacker: handle Entity) -> void ! HandleError {
         val a_guard: borrow Entity = attacker.get()?
         val target_handle: handle Entity = a_guard.target
-        drop a_guard // 读完攻击者后立即释放锁（避免 attacker == target 自指时写锁冲突！）
+        drop a_guard // 读完攻击者后立即释放锁
+
+        // 若需同时借用两个句柄，可先用基于 C15 规范化的 == 判等防自指冲突：
+        if attacker == target_handle {
+            return
+        }
 
         // 尝试获取目标的写借用：若目标已死，这里返回 HandleError.Invalid
         var t_guard: borrow(mut) Entity = target_handle.get_mut()?
@@ -278,6 +291,53 @@ Jenny 内建了 `SlotBuf<T>`（[`surface/03 §3`](../specs/surface/03_stdlib_sur
    - 传给 C 函数的数据结构一律加 **`@repr(C)`**（字段默认全 `pub`、仅限 `FfiSafe` 平凡值，支持内联 `union` 与 `: width` 位域）；
    - `@repr(C)` 结构体本身是普通 `TrivialCopy` 值，在 Jenny 侧可以**自由放入栈、`heap T`、`Vec<T>`、`BumpArena`、`handle(own) T`、`gc T`、`shared(mode) T` 等任何内存域**；
    - 当把 `Vec<CVertex>` 或 `@repr(C) struct` 的指针临时借给 C 函数读取/写入时，使用 `uncheck(ffi)` 冻结借用窗口，无需拷贝内存。
+
+---
+
+### 场景 9：后台线程构建复杂图/资产 $\rightarrow$ 零拷贝跨线程传输 $\longrightarrow$ 首选 `扁平 Vec<Node> + 整数索引图 (IndexGraph)`
+
+**适用特征**：
+- 工作线程（`WorkPool.spawn_parallel` 或独立 `SyncContext`）加载并解析了含内部交叉引用、回边或网格邻接关系的复杂图结构（如 3D 场景网格、跨线程共享路由图），需要**零拷贝将整个图移交给主线程**，或打包进 `shared(readonly) Graph` 供所有线程并发读取。
+
+**为什么不能用 `arena` / `handle` / `gc`？**
+- `BumpArena`、`handle`、`gc` 均绑定于当前线程/并发域的私有表（`DomainBound = true`，`!Send`），跨线程发送会在编译期被 **`E0704_CROSS_DOMAIN_SEND`** 拦截。
+
+**标准范式（扁平 `Vec<Node>` + `u32`/`isize` 索引）**：
+- 用 `Vec<Node>` 集中连续存储节点，节点间的边用 `u32` 或 `isize` 下标表示（`-1` 或 `u32.MAX` 表示空）；
+- 在所有权系统看来，整个 `Graph` 只是纯粹的 `Vec` 树形结构，**100% 满足 `Send` 与 `Sync`**，可通过 `own graph` 零拷贝跨线程转移，或放入 `new shared(readonly) own graph` 全线程零锁共享！
+
+```jenny
+pub struct GraphNode {
+    pub weight: f32
+    pub first_edge: isize   // 邻接边表下标（-1 表示无出边）
+}
+
+pub struct GraphEdge {
+    pub target_node: isize  // 目标节点下标
+    pub next_edge: isize    // 同源下一条边下标（链式前向星）
+}
+
+pub struct IndexGraph {
+    pub nodes: Vec<GraphNode>
+    pub edges: Vec<GraphEdge>
+} // IndexGraph 100% 满足 Send，可在后台线程构建后零拷贝跨线程返回！
+```
+
+---
+
+### 场景 10：自包含零拷贝解析文档（结构体同时持有源缓冲区与子串切片） $\longrightarrow$ `Document` 品牌同寿模式或 `Span` 偏移对
+
+**适用特征**：
+- 读取一整块源码文本或网络报文后，解析出结构化记录，希望记录中的字符串字段直接指向源缓冲区（零二次内存拷贝），且能将该结构体作为函数返回值整体返回。
+
+**为什么不能直接写 `struct Doc { raw: String, tokens: Vec<str> }`？**
+- `str` 是借用视图（`IsView = true`），会导致 `Doc` 整体被染为视图，禁止作为函数返回值逃逸出创建它的栈帧（`E0203`）。
+
+**两种标准解法**：
+1. **单并发域内：使用 `BumpArena<'a>` + `arena('a) str`（`Document` 品牌同寿模式，[`next/04 §5`](../specs/next/04_arena.md)）**：
+   - 将源串通过 `a.alloc_str(raw)` 拷入 Arena 一次，后续所有子串切分 `s[i..j]` 均产出同域 `arena('a) str`（$O(1)$ 零拷贝，且 `¬IsView`！），连同 `arena: BumpArena<'a>` 一起装入 `struct Document` 即可自由从函数返回或移动。
+2. **需跨线程（`Send`）时：使用 `String` + `Span { start: u32, len: u32 }`**：
+   - 保存源 `String` 与 `8B` 整数偏移量对，跨线程传递后再按 `raw.slice(span.start, span.len)` 投影为局部 `str`。
 
 ---
 
