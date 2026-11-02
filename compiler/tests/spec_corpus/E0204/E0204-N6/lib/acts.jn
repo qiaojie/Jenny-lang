@@ -1,0 +1,23 @@
+module lib.acts
+import std.io
+pub trait Act { fn act(self) -> i64 }
+pub struct IoA { pub v: i64 }
+impl Act for IoA {
+  pub fn act(self) -> i64 {
+    io.println("x")
+    return self.v
+  }
+}
+impl IoA {
+  pub fn raw(self) -> i64 {
+    io.println("y")
+    return 1
+  }
+}
+pub struct Pure { pub v: i64 }
+impl Act for Pure {
+  pub fn act(self) -> i64 { return self.v }
+}
+impl Pure {
+  pub fn raw(self) -> i64 { return self.v }
+}

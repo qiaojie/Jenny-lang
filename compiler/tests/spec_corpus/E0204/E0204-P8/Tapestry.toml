@@ -1,0 +1,6 @@
+# S1.6-3：上限取 Trait 定义包自身 [package]，不取调用方 dep 条目
+[package]
+allow_effects = []
+
+[dependencies]
+lib = { path = "lib", allow_effects = ["IO"] }

@@ -1,0 +1,14 @@
+// case: E0204-N6
+// spec: next/01 §1.4.3 01/🟠-2（泛型 struct 的 impl 方法，接收者实参实例化 bound 调用）；S1.6 B3
+// expect: E0204
+// mode: run
+// milestone: M4
+
+module case
+import lib.{Act, IoA, Pure}
+
+struct W<T> { inner: T }
+impl<T: Act> W<T> {
+  fn run(self) -> i64 { return self.inner.act() }
+}
+fn go(w: W<IoA>) -> i64 { return w.run() }

@@ -1,0 +1,11 @@
+// case: E0204-N9
+// spec: core/04 §5.2（泛型字段按接收者实参代换后分派）；S1.6 B3
+// expect: E0204
+// mode: run
+// milestone: M4
+
+module case
+import lib.{Act, IoA, Pure}
+
+struct W<T> { inner: T }
+fn go(w: W<IoA>) -> i64 { return w.inner.raw() }

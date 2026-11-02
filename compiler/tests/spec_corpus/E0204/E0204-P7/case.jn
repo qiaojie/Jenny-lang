@@ -1,0 +1,19 @@
+// case: E0204-P7
+// spec: core/04 §5.2（下标、字段、泛型实例化按接收者类型分派，同名 IO 方法不污染）；S1.6 M1 / B3
+// expect: -
+// mode: run
+// milestone: M4
+
+module case
+import lib.{Act, IoA, Pure}
+
+struct H { a: Pure }
+struct W<T> { inner: T }
+impl<T: Act> W<T> {
+  fn run(self) -> i64 { return self.inner.act() }
+}
+fn gen<T: Act>(xs: [1]T) -> i64 { return xs[0].act() }
+fn a(xs: [1]Pure) -> i64 { return xs[0].raw() }
+fn b(h: H) -> i64 { return h.a.raw() }
+fn c(w: W<Pure>) -> i64 { return w.run() }
+fn d(xs: [1]Pure) -> i64 { return gen(xs) }

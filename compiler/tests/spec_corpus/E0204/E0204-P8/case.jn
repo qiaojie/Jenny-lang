@@ -1,0 +1,10 @@
+// case: E0204-P8
+// spec: next/01 §1.4.3 01/🟠-1（上限 = Trait 定义包自身 [package] allow_effects）；S1.6 B4
+// expect: -
+// mode: run
+// milestone: M4
+
+module case
+import lib.{Act}
+
+fn go(d: dyn Act) -> i64 { return d.act() }

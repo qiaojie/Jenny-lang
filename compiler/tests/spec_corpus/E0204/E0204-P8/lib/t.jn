@@ -1,0 +1,2 @@
+module lib.t
+pub trait Act { fn act(self) -> i64 }

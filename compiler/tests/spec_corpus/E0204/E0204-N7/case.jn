@@ -1,0 +1,14 @@
+// case: E0204-N7
+// spec: next/01 §1.4.3、core/04 §5.1（泛型函数作函数值，擦除点保守并入 bound 实现）；S1.6 B3
+// expect: E0204
+// mode: run
+// milestone: M4
+
+module case
+import lib.{Act, IoA, Pure}
+
+fn gen<T: Act>(x: T) -> i64 { return x.act() }
+fn go(x: IoA) -> i64 {
+  val h: fn(IoA) -> i64 = gen
+  return h(x)
+}

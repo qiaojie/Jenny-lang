@@ -1,0 +1,6 @@
+# S1.6-3
+[package]
+allow_effects = []
+
+[dependencies]
+lib = { path = "lib", allow_effects = ["IO"] }

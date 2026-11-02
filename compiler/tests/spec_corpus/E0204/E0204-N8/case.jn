@@ -1,0 +1,10 @@
+// case: E0204-N8
+// spec: next/01 §1.4.3 01/🟠-1（dyn 虚调用恒取 Trait 定义包上限集，与实现无关）；S1.6 B4
+// expect: E0204
+// mode: run
+// milestone: M4
+
+module case
+import lib.{Act, IoA, Pure}
+
+fn go(d: dyn Act) -> i64 { return d.act() }
