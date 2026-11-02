@@ -199,3 +199,31 @@ b-3 开工前按用户指示先修 `jrt` 两处缺口。实现：
 **验证**：N19/N20 绕过检查器复跑——`bad` 均报 `UAF`（`m`/`main` 放行，宿主驱动持有仍存活）；`f(b[0..2])` 右值实参 + 被调内 `h = p` 覆写链不再误报；反例不松动——`a` 覆写后降级视图访问仍报 `STALE_REF`。`jrt_tests` +5（demote UAF/STALE_REF/直通、stabilize 物化/借用）、`exec_tests` +5（端到端正反例），E18 40 passed、E20 44 passed。`tsc` 0 错误；`regress` **29/29**；E23 干净 137、E24 缺陷 0/0（误拒率 58.8%）；E27 1155 格异常 0；`--catalog` 309/309；std 8/8 零诊断。独立种子 **88888、207711 各 5000 次**：缺陷 **0（内存）/ 0（类型）**（变异体 392 / 375，误拒率 56.3% / 59.1%）。
 
 **过程登记**：`demote` 首版只接到 `val` 绑定——`var`/赋值/字段/构造槽漏挂（`var s: []u8 = a` 一度只复制记录、`return s` 降级才指到 `s` 自身），补齐全部切片去向后宿主名正确归因 `a`。另发现相邻缺口登记为 **J3**：`lwrite` 路径 0 透写引用槽不翻 `gen`——`mut` 形参覆写调用方存储不使借位视图失效（位置写自身须保有效，需位置/内容双代际；随 39 号 §4 一并处置，不阻塞 b-3）。
+
+## b-3 定型完备与 fail-closed 兼容（2026-11-02）
+
+按 b-3 计划落地「acceptance = proved」在类型检查层的完整闭环。表面 `typeOf`/`assertCompat` 与 core `inferType`/`branchValue` 双侧同步。
+
+**typeOf 补齐**（约束来源⑤⑥⑧⑩⑬ 的表面层落地）：
+
+| 形态 | 定型规则 |
+| :--- | :--- |
+| `!e` / `-e` / `~e` | 先查 `@operator` 签名返回；无签名时 `!`→`bool`、`-`/`~`→操作数类型 |
+| `x ?? y` | 左操作数剥 `TypeNullable`；剥不出取右操作数；字面量端点按自然型兜底 |
+| `a catch b` | 值位 = inner 剥空（`T!E`→`T`、`T?`→`T`）与 body 产出的合流，两侧都过 `assertCompat` |
+| `fn[…](…) -> R {…}` | `TypeFn{params, paramModes, ret}`；未标注返回时块体按 `void`、表达式体按体定型 |
+| `[x, y, …]` | 数组字面量 `[N]T`（元素定型 + 字面量自然型兜底） |
+| `x \|> f(a, _)` | 合成 `CallExpr`（`_` 位插入 left，缺省首参）按被调返回定型 |
+| 顶层函数名 / `TypeQueryExpr` / 元组 | `TypeFn` / `usize`+`u64` / 逐元 `TypeTuple` |
+| `p?.m` | `T?` 上成员访问 → `M?`（抽 `memberTyOf` 与 `FieldExpr` 共用：Range 字段、类型形参候选、内建字段式成员 `s.len`、结构体字段） |
+| `"lit"[i]` / `v[lo..hi]` | 字面量目标按自然型；`Range` 下标 → `str`/`[]T` |
+| `if` / `match` 值位 | 臂内绑定经 `blockTailEnv` 进 env、`if is`/`match` 模式经 `bindPatternEnv`；never 臂剔除；两臂不一致 → null |
+| `loop`/`island`/发散 | `DivergeExpr` 与发散臂定型 `never`（core `branchValue` 镜像剔除 `return/raise/break/continue` 收尾臂） |
+
+**assertCompat fail-closed**：`act === null` 不再静默放行——`probeRef` 三态归因：`external`（跨模块/导入宿主、`dyn` 外部 trait、类型形参外部约束）、`gated`（`gc/raw/arena/handle/borrow/shared` 延迟存储域宿主）、`reported`（值位未知名=E0347 域、可见宿主未知成员=E0339 域、含 int/float 字面量=checkLit 定向域、程序已带诊断）；皆不归 → **`E0348_TYPE_NOT_PROVABLE`**（登记入 next/08，语料 E0348-N1/P1）。
+
+**其余修补**：`fullRet(null)` → `void`（无 `->` 标注语义）；数组长度比较进 `compat`（`[3]u8` ≠ `[4]u8`）；`checkLit` 数组字面量逐元素定向期望元素类型（`[N]u8{…}` 的 `i64` 字面量按 `u8` 定向，不再整体 `[N]i64` 比较）；解析器 `(T)` 单元素按分组（`([]u8)?` 可写可空切片，矩阵 `opt_wrap` 生成 `(${vt})?`）；`checkLit` 闭包捕获绑定进 env（`fn[k = mk()]` 体内 `k` 可见）。
+
+**边界裁断**：int/float 字面量不给 `typeOf` 自然型（`1<<8` 进 `u64` 位由 checkLit 上下文定向，整体定型会假阳性 E0345）；`[]T?` 按规范是「元素可空的切片」非「可空切片」，矩阵生成器原写法即错因。
+
+**验证**：`regress` **29/29**；E27 1155 格 / E28 209 格 / E29 59 格异常 **0**（E29 余 7 项已登记 wrong-code 属 b-4 名字解析域）；语料 377 条 run 315/315、误报 0；sema/type_tests 全过（T24 字面量移位、T37 上下文元素定型、M3 `&&` 臂内 own、`fn[p]` 块体闭包）；`tsc` 0 错误、std 8/8 零诊断；种子 **777001 ×3000** fuzz 缺陷 **0/0**（误拒率 58.0%）。E0348 全语料实发 0 次——现有形态全覆盖或已正确归因。
