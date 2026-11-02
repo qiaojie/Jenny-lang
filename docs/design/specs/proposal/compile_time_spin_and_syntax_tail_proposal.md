@@ -1,6 +1,6 @@
 # 编译期元编程 `@spin` 语义边界与语法遗留项收口提案（Compile-Time `@spin` & Syntax Tail Closure Proposal）
 
-> **状态**：**§2.3、§3.1、§3.2 已合入 next/00、next/04、next/09（2026-11-02，S2.0）**；**§3.3 复审通过后发现依据有误，§3.3.1 已更正，待增量复验（[39 号](../tests/39_arena_alias_write_rederivation.md)）**；§2.1、§2.2 `@spin if` / `@spin fn` 语义待阶段 3 之后修订（须解决与 P-17 CTFE 的关系；诊断码不预占）
+> **状态**：**§2.3、§3.1、§3.2 已合入 next/00、next/04、next/09（2026-11-02，S2.0）**；**§3.4 语句级 `@safe` 已拍板，待合入（2026-11-02）**；**§3.3 复审通过后发现依据有误，§3.3.1 已更正，待增量复验（[39 号](../tests/39_arena_alias_write_rederivation.md)）**；§2.1、§2.2 `@spin if` / `@spin fn` 语义待阶段 3 之后修订（须解决与 P-17 CTFE 的关系；诊断码不预占）
 > **优先级**：**P1（文法单一真值源 `next/00` 附录 B 未决项清零）**
 > **建议实施阶段**：**阶段 2（`S1-8` Arena 文本/切片分配随 S2.3 落地；`try` 与 `@spin dsl` 文法裁剪随 `grammar-sync` 落地；`@spin if`/`@spin fn` 随阶段 3/4 落地）**
 > **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.2 / §3.6 / 附录 A.7 / 附录 B.2、[`../next/04_arena.md`](../next/04_arena.md) §2.4、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)
@@ -161,7 +161,7 @@ impl Node {
 | 元素读取 | `s[i]`（按位复制得 `T`）、`for x in s`（按位复制元素 `x: T`）：须满足 next/04 §4.1 的免检条件，否则 `E0329`（无品牌切片先调 `s.get()?` 或 `s.at(i).get()?`） |
 | 元素写入 | 仅 `arena(mut, 'a) []T`（或无品牌 `s.get_mut()?` 借用绑定）支持沿固定布局路径写入：`s[i] = v`、`s[i].field = v`、`s[i].arr[j] = v`（期间持域级读者计数 `KR`，单次写无调用/kill 点时静态消去）；经只读 `arena []T` 写入报 `E0324_ARENA_WRITE_THROUGH_READONLY`；对 `s[i]` 调 `mut self` 方法或作 `mut` 实参报 `E0325_ARENA_BORROW_OF_TRIVIAL` |
 | 取元素指针 `s.at(i)` | `s.at(i: isize)` 检查 `0 <= i < s.len()`（越界触发 `INDEX_OUT_OF_BOUNDS`；若无品牌 `s` 为 `null` 也触发越界，无需查表项），零拷贝返回指向第 `i` 个元素的单对象胖指针 `{ idx: s.idx, gen: s.gen, obj: s.ptr + i }`：在 `arena(mut, 'a) []T` 上返回 `arena(mut, 'a) T`，在 `arena('a) []T` 上返回 `arena('a) T`，在无品牌可空切片上返回对应的 `arena(mut) T` / `arena T` |
-| 窄化与取视图（含 `@safe` 警告协议） | • 只读 `arena('a) []T`（及 `s.get()?` / `s.get_opt()`）可直接借用为 `[]T` 视图，持读者计数（§4.2），失效得 `ArenaError.Invalid`，**零警告**；<br>• 可写 `arena(mut, 'a) []T` / `arena(mut) []T` 允许隐式降级（窄化）为只读 `arena('a) []T` / `arena []T`（及展宽为无品牌 `arena []T`），也允许经 `get()?` 或直接免检借用为只读 `[]T` 视图（[39 号 §3.3](../tests/39_arena_alias_write_rederivation.md) 已证 L0 内存安全）；<br>• **窄化/取视图默认警告与消警协议**：在 `arena(mut) []T`（含品牌版）窄化为只读 `arena []T` 或直接借用为 `[]T` 视图的位置，编译器发出默认警告 **`W0302_ARENA_MUT_SLICE_NARROWING`**，提醒此处只读借用不排除其他 `arena(mut) []T` 副本在后续写入，需由用户代码逻辑保证不变性；用户可通过标注 **`@safe("填充已完成，后续无别名写入")`** 显式申明消除警告（与 next/04 §4.7、next/05 §5.2 同一协议） |
+| 窄化与取视图（含 `@safe` 警告协议） | • 只读 `arena('a) []T`（及 `s.get()?` / `s.get_opt()`）可直接借用为 `[]T` 视图，持读者计数（§4.2），失效得 `ArenaError.Invalid`，**零警告**；<br>• 可写 `arena(mut, 'a) []T` / `arena(mut) []T` 允许隐式降级（窄化）为只读 `arena('a) []T` / `arena []T`（及展宽为无品牌 `arena []T`），也允许经 `get()?` 或直接免检借用为只读 `[]T` 视图（[39 号 §3.3](../tests/39_arena_alias_write_rederivation.md) 已证 L0 内存安全）；<br>• **窄化/取视图默认警告与消警协议**：在 `arena(mut) []T`（含品牌版）窄化为只读 `arena []T` 或直接借用为 `[]T` 视图的位置，编译器发出默认警告 **`W0302_ARENA_MUT_SLICE_NARROWING`**，提醒此处只读借用不排除其他 `arena(mut) []T` 副本在后续写入，需由用户代码逻辑保证不变性；用户可通过语句级标注 **`@safe("填充已完成，后续无别名写入")`** 显式申明消除警告（§3.4） |
 | 相等 / 哈希 | 带品牌的按内容，条件同 `[]T`（元素满足才满足）。不带品牌的不满足 `Eq` / `Hash`（`E0515`），先写 `s.get()?`，因为失效时读不到内容（37 号 🟠-2）。`arena str` 同步修订 |
 | 逃逸 | 同 `arena T`：不带品牌逃逸须 `@safe`（§4.7） |
 
@@ -230,6 +230,87 @@ fn set_parents(a: BumpArena<'a>, p: arena(mut, 'a) AstNode) -> void {
 | next/08 | `E0323`、`E0325` 改义，`E0325` 改名待定（名字仍含 `TRIVIAL`）；新增警告 `W0302_ARENA_MUT_SLICE_NARROWING` 与故障 `ARENA_SLICE_BAD_LENGTH` |
 | next/10 | `arena []T`、`arena(mut) []T`、`alloc_slice`、`alloc_slice_fill`、`alloc_slice_mut`、`at`、`set` 及切片方法 |
 | 编译器 | `verify/predicates.ts` 的 `FROZEN_STORABLE`；`E0106` 不得拦截经 `arena(mut)` 的写（37 号 🟡-2）；语料 `E0323-N1`（改用 `arena(mut) str`），`tests/predicates` 的 `Vec<i64>` 翻转 |
+
+### 3.4 语句级 `@safe` 与消警范围（2026-11-02 用户拍板，待合入）
+
+**动机**：窄化警告（§3.3.2）要在某一条语句上消除，而 `@safe` 现在只能写在函数上，会把整个函数的同类警告都消掉。需要一个精确到语句的写法。
+
+**取舍（AGENTS §4 第 1 条）**：保 A（不新造语法，复用 `@safe`）和 B（只有编译器证不出的警告才能消，理由必填并进审计）；不涉及 C，标注不影响代码生成和运行期检查。
+
+#### 3.4.1 哪些警告可以消
+
+警告分三类，只有第三类能用 `@safe` 消除：
+
+| 类别 | 警告 | 处理 |
+| :--- | :--- | :--- |
+| 写法问题 | `W0301`、`W0302`、`W0303`、`W0708` | 改写法，`@safe` 不生效 |
+| 提示与审计信号 | `W0202`、`W0710` | 不针对某一处代码的判断，`@safe` 不生效 |
+| **编译器证不出，只有用户知道** | `W0201`、不带品牌的 arena 指针逃逸（next/04 §4.7）、`arena(mut) []T` 窄化或取视图（§3.3.2） | **`@safe("理由")` 消除** |
+
+后两个还没有码号，合入时由 next/08 分配。可消除的集合是封闭的，在 next/08 的警告行上标明，新增警告默认不可消除。`@safe` 不影响任何错误诊断，比如 `E0322`、`E0202`。
+
+#### 3.4.2 语法
+
+```ebnf
+Stmt          = ... | AnnotatedStmt ;
+AnnotatedStmt = Attribute , ( ValStmt | VarStmt | AssignStmt | ReturnStmt | DropStmt | ExprStmt ) ;
+```
+
+- **属性**：目前只有 `@safe` 能写在语句上，由 next/09 的“附着位置”登记。其他属性写在语句上报 `E0112`；
+- **换行**：属性和语句之间可以换行，与写在函数上一样，自动分号不在这里断句；
+- **理由必填**：`@safe` 和 `@safe("")` 都报 `E0112`。next/09 现文“空串不消警”和 next/05 §5.2 的“空标注报 `E0112`”不一致，这里统一为报错。
+
+#### 3.4.3 范围
+
+**覆盖紧跟的下一条简单语句，不做块级。**
+
+| 写法 | 规则 |
+| :--- | :--- |
+| `val`、`var`、赋值、`return`、`drop`、表达式语句 | 覆盖这条语句自身的求值 |
+| 语句里的闭包字面量 | **不进入闭包体**。闭包体内的语句自己写 |
+| `if`、`match`、`while`、`for`、`guard` | 报 `E0112`，否则就成了块级消警 |
+| 块尾值（`Block` 的尾表达式） | 不是语句，报 `E0112`。先绑定，再标注绑定语句 |
+| 写在函数上 | 不变，覆盖整个函数体 |
+
+#### 3.4.4 无效标注
+
+语句（或函数）上没有可消除的警告时，`@safe` 没有作用，要报一个新警告“无效的 `@safe`”（码号合入时分配，本身不可消除）。如果该处只有写法类警告，原警告照报，并提示改写法。这样过期的标注不会留在代码和审计报告里。
+
+#### 3.4.5 审计
+
+`@safe` 的位置和理由都汇入诊断输出与 `spindle audit`（next/05 §5.2 现有要求）。语句级标注记到语句的位置。
+
+#### 3.4.6 示例
+
+```jenny fragment
+val curve: arena(mut) []i32 = a.alloc_slice_fill(levels, i32 { 0 })
+fill_curve(curve)
+
+@safe("填充已完成，此后没有 arena(mut) 副本写入")
+val ro: arena []i32 = curve            // 消除窄化警告
+
+val other: arena []i32 = curve         // 没有标注，照常警告
+
+@safe("这里没有需要消除的警告")
+val n: isize = curve.len()             // 无效的 @safe
+
+@safe("理由")
+if n > 0 { use_view(curve) }           // E0112：不能写在 if 上
+
+@safe("")
+val v: []i32 = curve                   // E0112：理由必填
+```
+
+#### 3.4.7 触点
+
+| 位置 | 内容 |
+| :--- | :--- |
+| next/00 | 附录 A 增 `AnnotatedStmt`，`grammar-sync`；§1 自动分号规则写明属性后不断句 |
+| next/09 | 文法说明与 `@safe` 行：附着位置增 `Stmt`，参数写明空串报 `E0112`；`attr-sync` |
+| next/08 | 警告行标明可否用 `@safe` 消除；分配 arena 逃逸、切片窄化、无效 `@safe` 三个码；`diag-sync` |
+| next/05 §5.2、next/04 §4.7 | 改为引用本节 |
+| 编译器 | 解析、属性校验、消警与无效标注判定；`@safe` 为 `vnext`，门禁随 S2.2 放开函数级，语句级随批次 2B′ |
+| 语料 | §3.4.6 每条进正反例，登记回测清单 |
 
 ---
 

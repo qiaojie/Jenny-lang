@@ -69,7 +69,7 @@ flowchart TD
 | **`new stack [n]T`** | `16B` (`[]T` 视图) | `IsView` (`Origin={LocalFrame}`) | 函数退出或循环回边自动回拨帧栈 | 直接切片访问，边界检查可经 `uncheck` 消除 | ❌ | ❌（须平凡值 `E0310`） | ❌ | 运行期长度已知的临时数组（替代 `alloca` / 小型 `Vec`） |
 | **`heap T`** | `8B`（`heap? T` 同为 `8B`） | `UniqueMove ∧ NeedsDrop` | 唯一绑定离开作用域或 `drop p` 自动析构 | 直接解引用访问，**0 引用计数、0 借用锁** | ❌（纯树形） | ✅ | ✅（当 `T: Send`） | 递归数据结构（链表/AST 树）、大对象装箱、跨函数/跨线程转移独占资源 |
 | **`SlotBuf<T>`** | 容器 `24B`；索引 `isize` | 容器 `UniqueMove` | `buf.take(idx)` 取出或容器析构时批量销毁占满槽 | 经容器 `buf` + 下标访问（需持有 `buf` 引用） | ✅（整数下标可任意存） | ✅ | ✅（当 `T: Send`） | 固定容量对象槽、环形队列底座、不希望引入句柄表间接层的紧凑池 |
-| **`BumpArena<'a>` + `arena('a) T`** | `16B` (`{idx, gen, obj}`；`arena str`/`[]T` `24B`) | `TrivialCopy` | **`BumpArena` 析构时整域一次性释放**（单个对象无析构） | 带品牌 `<'a>` 作用域内**直接免检访问**；无品牌调 `.get()?` 校验 `gen` + 读者计数 `KR` | ✅（`arena T` 可随意互相引用） | ❌（须满足 `ArenaStorable` `E0327`） | 现行 ❌（`DomainBound`）<br>*(阶段 3 提案 `P-22` 拟支持静态路径 `own` 移交 `Send`)* | 编译器 AST/IR、静态配置模板树 + 运行期对象树、协议解析树、单次请求上下文 |
+| **`BumpArena<'a>` + `arena('a) T`** | `16B` (`{idx, gen, obj}`；`arena str`/`[]T` `24B`) | `TrivialCopy` | **`BumpArena` 析构时整域一次性释放**（单个对象无析构） | 带品牌 `<'a>` 作用域内**直接免检访问**；无品牌调 `.get()?` 校验 `gen` + 读者计数 `KR` | ✅（`arena T` 可随意互相引用） | ❌（须满足 `ArenaStorable` `E0327`） | 现行 ❌（`DomainBound`）<br>*(阶段 3 提案 `P-21` 拟支持静态路径 `own` 移交 `Send`)* | 编译器 AST/IR、静态配置模板树 + 运行期对象树、协议解析树、单次请求上下文 |
 | **`handle(own) T` + `handle T`** *(P-20)* | 均为 `8B` (`{idx: u32, gen: u32}`) | 主柄 `UniqueMove ∧ NeedsDrop`<br>弱柄 `TrivialCopy` | **主柄 `handle(own) T` 析构时自动失效槽位（`gen++`）并销毁 `T`** | 调 `.get()?` / `.get_mut()?` 校验 `gen` 并加读写锁，返回 `borrow T` guard | ✅（弱柄 `handle T` 可任意拷贝、回指、进副索引） | ✅（除 `TreeOnly` 外任意类型） | ❌（`DomainBound`） | 游戏 ECS 实体、网络会话/连接池、UI 节点树、带多路索引的缓存、事件回调目标 |
 | **`gc T` + `gc(weak) T`** | 强引用 `8B` 指针<br>弱引用 `8B {idx, gen}` | 强引用 `SharedValue`<br>弱引用 `TrivialCopy` | 最后一个 `gc T` 强引用消失时立即析构（不可达环由后备追踪回收） | 直接字段/方法访问，编译器自动织入 `KA`（保活）与 `KB`（对象级读写独占检查） | ✅（强+弱无环，或强引用环由后备 GC 回收） | ✅（但含 `gc` 的类型禁自定义 `drop` 钩子 `E0213`） | ❌（`DomainBound`） | 多所有者共享图、复杂闭包共享环境、事先无法指定单一生命周期主人的模型 |
 | **`shared(mode) T`** | `8B` 指针 | `SharedValue` | 最后一个跨线程强引用消失时原子析构 | `readonly` 直接读；`mutex`/`rwlock` 经闭包或守卫加锁访问；`atomic` 原子操作 | ✅（配合 `shared(mode, weak) T`） | ✅（要求 `T: Send`） | ✅（`Send ∧ Sync`） | 全局静态状态（`static`）、跨线程共享缓存、多线程任务队列与工作池共享配置 |
@@ -296,7 +296,7 @@ Jenny 内建了 `SlotBuf<T>`（[`surface/03 §3`](../specs/surface/03_stdlib_sur
 
 ---
 
-### 场景 9：后台线程构建复杂图/资产 $\rightarrow$ 零拷贝跨线程传输 $\longrightarrow$ 首选 `扁平 Vec<Node> + 整数索引图 (IndexGraph)`（阶段 3 提案 `P-22` 扩展 `BumpArena` 整包移交）
+### 场景 9：后台线程构建复杂图/资产 $\rightarrow$ 零拷贝跨线程传输 $\longrightarrow$ 首选 `扁平 Vec<Node> + 整数索引图 (IndexGraph)`（阶段 3 提案 `P-21` 扩展 `BumpArena` 整包移交）
 
 **适用特征**：
 - 工作线程（`WorkPool.spawn_parallel` 或独立 `SyncContext`）加载并解析了含内部交叉引用、回边或静态模板节点的复杂图结构，需要**零拷贝将整个图移交给主线程**，或打包进 `shared(readonly) Graph` 供所有线程同时无锁读取。
@@ -307,9 +307,9 @@ Jenny 内建了 `SlotBuf<T>`（[`surface/03 §3`](../specs/surface/03_stdlib_sur
    - 现行规范中 `BumpArena`、`handle`、`gc` 均为 `DomainBound`（`!Send`）；且若需要将图放进 **`shared(readonly) Graph` 让所有 OS 线程同时无锁并发读取**：
    - 用 `Vec<Node>` 集中连续存储节点，节点间的边用 `u32` 或 `isize` 下标表示（`-1` 或 `u32.MAX` 表示空）；
    - 整个 `IndexGraph` 同时满足 **`Send + Sync`**，可直接放入 `new shared own graph` 全线程零锁共享！
-2. **范式 B（阶段 3 候选提案 [`P-22`](../specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 拟支持：单线程独占移交 `Send`）：`BumpArena` + 运行期对象树 / `Document` 品牌宿主**
+2. **范式 B（阶段 3 候选提案 [`P-21`](../specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 拟支持：单线程独占移交 `Send`）：`BumpArena` + 运行期对象树 / `Document` 品牌宿主**
    - 当目标是“后台线程构建 Arena 静态节点树与运行期对象树（持无品牌 `arena Node`），或构建 `Document` 品牌宿主，完成后**通过 `own` 移交给主线程或下一阶段线程独占使用**”时：
-   - 阶段 3 提案 `P-22` 通过进程级全局 `ArenaTable` 与 `owner_domain` 归属迁移，支持将静态字段路径上的 `BumpArena` 与运行期对象树一起通过 `own` 跨线程发送（发送端校验 `borrow == 0` 零锁定，接收端切换 `owner_domain`），无需修改容器内的 `arena Node` 指针。
+   - 阶段 3 提案 `P-21` 通过进程级全局 `ArenaTable` 与 `owner_domain` 归属迁移，支持将静态字段路径上的 `BumpArena` 与运行期对象树一起通过 `own` 跨线程发送（发送端校验 `borrow == 0` 零锁定，接收端切换 `owner_domain`），无需修改容器内的 `arena Node` 指针。
 
 ```jenny
 pub struct GraphNode {
@@ -339,7 +339,7 @@ pub struct IndexGraph {
 - `str` 是借用视图（`IsView = true`），会导致 `Doc` 整体被染为视图，禁止作为函数返回值逃逸出创建它的栈帧（`E0203`）。
 
 **两种标准解法**：
-1. **单并发域内零拷贝返回（阶段 3 提案 [`P-22`](../specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 拟扩展跨线程独占移交 `Send`）：使用 `BumpArena<'a>` + `arena('a) str`（`Document` 品牌同寿模式，[`next/04 §5`](../specs/next/04_arena.md)）**：
+1. **单并发域内零拷贝返回（阶段 3 提案 [`P-21`](../specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 拟扩展跨线程独占移交 `Send`）：使用 `BumpArena<'a>` + `arena('a) str`（`Document` 品牌同寿模式，[`next/04 §5`](../specs/next/04_arena.md)）**：
    - 将源串通过 `a.alloc_str(raw)` 拷入 Arena 一次，后续所有子串切分 `s[i..j]` 均产出同域 `arena('a) str`（$O(1)$ 零拷贝，且 `¬IsView`！），连同 `arena: BumpArena<'a>` 一起装入 `struct Document` 即可自由从函数返回。
 2. **需跨线程传输或放入 `shared(readonly)` 多线程同时共享（`Send + Sync`）时：使用 `String` + `Span { start: u32, len: u32 }`**：
    - 保存源 `String` 与 `8B` 整数偏移量对，多线程并发读取时按 `raw.slice(span.start, span.len)` 投影为局部 `str`。
@@ -357,7 +357,7 @@ pub struct IndexGraph {
 | **`BumpArena` 对象 (`new arena(a) T`)** | ✅ | ❌ (`E0327` `NeedsDrop`) | ❌ (`E0327` `NeedsDrop`) | ✅ | ✅ | ❌ (`E0327` 含 `gc`) | ❌ (`E0327` `TreeOnly`) | ❌ (`E0327` 用 `arena str`) |
 | **句柄载荷 (`new handle T`)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ (`E0335` `TreeOnly`) | ❌ (`E0203`) |
 | **托管堆对象 (`new gc T`)** | ✅ | ✅ *(禁自定义 `drop` `E0213`)* | ✅ | ✅ | ✅ | ✅ | ❌ (`E0335` `TreeOnly`) | ❌ (`E0203`) |
-| **跨线程共享 (`new shared(mode) T`)** | ✅ | ✅ *(要求 `T: Send`)* | ❌ (`E0704` `!Send`) | ❌ (`E0704` `!Send`) | ❌ (`E0704` 现行 `!Send`；`P-22` 仅开放通道/任务 `own` 移交) | ❌ (`E0704` `!Send`) | ❌ (`E0704` `!Send`) | ❌ (`E0203`) |
+| **跨线程共享 (`new shared(mode) T`)** | ✅ | ✅ *(要求 `T: Send`)* | ❌ (`E0704` `!Send`) | ❌ (`E0704` `!Send`) | ❌ (`E0704` 现行 `!Send`；`P-21` 仅开放通道/任务 `own` 移交) | ❌ (`E0704` `!Send`) | ❌ (`E0704` `!Send`) | ❌ (`E0203`) |
 | **C 兼容结构体 (`@repr(C) struct`)** | ✅ | ❌ (`E0601` 非 `FfiSafe`) | ❌ (`E0601`) | ❌ (`E0601`) | ❌ (`E0601`) | ❌ (`E0601`) | ❌ (`E0601`) | ❌ (`E0601` 用 `raw T`) |
 
 ### 三条最好记的架构口诀
