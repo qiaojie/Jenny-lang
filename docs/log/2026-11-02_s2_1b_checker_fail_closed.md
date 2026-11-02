@@ -101,3 +101,51 @@
 - `phiMoved` 的 `slot.origin = 并集` 原样可用——只补了 alts 输入侧。
 - `arrlit` 定型取 `elem ?? 首元素 ?? fill ?? unknown`；`inferType` 对 `??` 的 null 左操作数回退右操作数（`null ?? v` 得 v 型）。
 - 闭包捕获三态分化：`own/copy` 照旧 Origin；借用 `init` 为视图 → 视图 Origin、非视图 → `placeRoot`；简写 `fn[x]` 的绑定视图 → 绑定 Origin。
+
+---
+
+# S2.1b-2 验收修复（2026-11-02，按 `docs/tests/2026-11-02_s2_1b_acceptance.md`）
+
+验收结论 b-2 **不通过**（3 Blocker / 5 Major / 3 Minor）后的逐项修复记录。
+
+## Blocker
+
+| 项 | 现象 | 根因 | 修复 |
+| :-: | :--- | :--- | :--- |
+| B1 | `return if n>0 { val t: []u8 = p; t } else { p }` 误报 E0207 | 块形态臂的作用域在 `checkBranch` 汇合前已弹，臂尾来源退化为 `{unknown}` 把合法写法一并拦 | `checkBlock` 弹帧前把块尾 `expr` 的来源记入 `armOrg`；`checkBranch` 只在未记过时补记（不覆盖更深作用域的记录） |
+| B2 | 闭包捕获帧内视图（`fn[s]` 捕获 `new stack` 视图）被拒 | `clLegal` 只放 `static`/`in:`/`place:`，不含捕获绑定的 `local:` 令牌 | 闭包 `Legal(ret)` 补全部捕获来源令牌（剔除 `unknown`/`temp`）；拦截点仍在调用/逃逸去向（`return g()` 处） |
+| B3 | `var a: [3]u8 = …; return a` / `return m(a)` 零诊断（`[N]T`→`[]T` 隐式降级丢来源） | `collectOrigin` 对 `array` 类型无分支，去向感知路径 `destViewOrigin` 绕过追踪 | `collectOrigin` 顶层先判 `array` 类型：位置表达式取 `placeRoot`（局部→`local:a@seq`、mut 形参→`place:a`），非位置表达式记 `temp`——两条溯源路径都覆盖 |
+
+- B3 附注：by-value `[N]u8` 形参降级返回**也应拒**（`place:a` 不可逃逸——实参副本存在本帧），`mut a: [3]u8` 合法（调用方位置）；jrt 的 `a[lo..hi]` 切片已建模 `hostCell/hostGen`，但整体降级（值→视图）仍无建模，登记为 jrt 待修缺口（同 39 号 §4 疑点）。
+
+## Major
+
+| 项 | 处置 |
+| :-: | :--- |
+| M1 名单污染 | 生成器修：`if_is`/`opt_wrap` 的 `val o` → `val ov`（消与去向 `var o` 同名冲突）；`rebind` `val v` → `val vb`（消 `vec_slice` 的 `var v`）；`if_arm_bind`/`match_arm_bind`/`rebind`/`clo_cap_*` 绑定全部补 `: ${vt}` 标注（消 30 条合法 `E0311`）；`struct_field`/`struct_method` 按 `str` 选 `BxS`；`heap_field` 期望改全拒（视图一律不得驻堆，含 `str` 字面量）；`vec_slice` 预备 `v.push(own 7)`（消空 Vec 切片 jrt OOB）；`demote` 两形态补标注。重落名单：**98 → 0**（真缺陷 30 格已修；E0311 噪声 30、期望写错 18、同名冲突 20 全部清出） |
+| M2 `{unknown}` 半边覆盖 | `viewOriginTracked`：已知视图类型 + 来源集为空 → `{unknown}`；`collectOrigin` 的 `loop`/`island`/`pipe`/`opaque` 一律产 `{unknown}`（非视图位不消费来源，无害）。语料 E0207-N21 钉住：`return p |> id()` → E0207 |
+| M3 无新增语料 | E0207-P6/P7/P8（B1/B2/B3 正例）+ N19/N20/N21（B3 负例 ×2、M2 负例）入语料；E0309-N1 期望补 E0207（非法 `{1,2}` 操作数脱糖为语句级临时视图——拒绝程序上的真实二次诊断） |
+| M4 38 号与实现不符 | 38 号修正：O1 改记“出环写回”真实含义（含 `Moved`/`movedFields` 汇合）；O2 写明块臂在 `checkBlock` 弹帧前记忆的两档机制；§3 “仍接受”断言补验收 B1 注记；绑定处仍以 `isView` 为前提、下标未知目标按位置根两项**未实现**，登记 b-3/b-4 |
+| M5 局部同名零诊断 | 按计划排 b-4 第 7 项（`E0317` 扩到局部作用域）；develop 同样存在 |
+
+## Minor
+
+1. 计划状态与指标表已随实测回填（本提交）。
+2. 矩阵新增 `local_use` 去向（一切来源本地使用合法，只测误报）；非法格 `parse`/`vnext` 改显式跳过单列，不再计通过。E27 组合 804 → 938。
+3. `develop` 已合入（P-21 Arena 提案、39 号重推；两处 README 冲突按验收 §6 两行都保留）。
+
+## 矩阵与验证（修复后）
+
+| | 组合 | 接受 | 异常 | 备注 |
+| :-: | :-: | :-: | :-: | :-: |
+| E27 | 938 | 308 | **0** | 漏报 0 / 误报 0 / 显式跳过 0 |
+| E28 | 209 | 45 | 45 | 不变（b-3 范围） |
+| E29 | 58 | 12 | 12 | 不变（b-4 范围；码不符 26 单列） |
+
+**变异复验**（临时副本逐项关实现，跑 E27）：关 O2 臂来源记忆 → +20 异常；关 O1 出环写回 → +81 异常；关 O5 `{unknown}` 兜底 → E27 不动（结构性兜底，矩阵不产该形态），但语料 E0207-N21 失守——矩阵与语料互补生效。
+
+**前节归因更正**（M1 教训，如实登记）：b-2 落地节“残余漏报 30 多为 accept_unverified”实际都是 accept_clean 误判；“残余误报 68 主体是 E0311 属 b-3”不成立——其中 20 条是 B1 真回归、18 条是 `heap_field` 期望写错、30 条是生成器未标注噪声；“未新增误拒面”不成立。指标分母已按修正后重落（§2 指标表）。
+
+**验收探针复核**：`return a` / `return m(a)`（局部数组降级）→ E0207(local:a@0)；`return p |> id()` → E0207(unknown)；臂内绑定 / 捕获帧内视图 / `mut` 形参降级 → 零诊断放行。E16 语料 370 条 run 308/308；`tsc` 0 错误；std 8/8 零诊断；`--catalog` 309/309。
+
+**全量回归与模糊**：`regress` 29/29（E23 缺陷 0/0、疑似误拒 33→35；E24 缺陷 0/0、误拒率 56.0%→58.3%——`{unknown}` 兜底与局部数组降级属 P-22 有意收紧，已按计划在清单登记说明）。独立种子 **6061 ×5000**（3686 变异体）与 **8123 ×5000**（3778 变异体）：健全性缺陷 **0（内存）/ 0（类型）**，误拒率 58.1% / 59.2%（同口径说明）。`develop` 合入后回归复跑仍 29/29。
