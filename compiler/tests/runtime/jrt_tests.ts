@@ -468,4 +468,68 @@ test("new stack：水位恢复只折叠 mark 之后的分配；内层恢复不�
   rt.exit(S);
 });
 
+// ---- J1/J2：[N]T→[]T 整体降级与右值实参稳定化（总计划 §8.8） ----------------------
+
+test("demote：数组位置降级为指向宿主存储的视图；宿主释放后访问报 UAF（J1）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const a = rt.decl("a", rt.arr([rt.int(7n, "u8"), rt.int(8n, "u8")]), true, S);
+  const v = rt.demote(rt.place(a, S), S);
+  assert.ok(v !== null && typeof v === "object" && v.k === "view", "降级应产出切片视图");
+  // 宿主存活期间视图可读
+  const e = rt.lread(rt.index(v, rt.int(0n, "i64"), S), S);
+  assert.ok(e !== null && typeof e === "object" && e.k === "int" && e.v === 7n);
+  rt.exit(S); // 宿主帧出边
+  expectViolation("UAF", () => rt.index(v, rt.int(0n, "i64"), S));
+});
+
+test("demote：宿主被覆写后降级视图访问报 STALE_REF（J1 代际校验）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const a = rt.decl("a", rt.arr([rt.int(7n, "u8")]), true, S);
+  const v = rt.demote(rt.place(a, S), S);
+  rt.store(a, rt.arr([rt.int(0n, "u8")]), S); // 覆写宿主 → 代际翻转
+  expectViolation("STALE_REF", () => rt.index(v, rt.int(0n, "i64"), S));
+  rt.exit(S);
+});
+
+test("demote：非数组目标原样读值通过（视图位置取副本、纯值直通）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const v = rt.decl("v", rt.vec("u8", S), true, S);
+  const s = rt.decl("s", rt.asSlice(rt.place(v, S), S), true, S);
+  const sv = rt.demote(rt.place(s, S), S); // 切片视图不是数组记录：按位取副本
+  assert.ok(sv !== null && typeof sv === "object" && sv.k === "view");
+  const n = rt.demote(9n, S);
+  assert.equal(n, 9n);
+  rt.exit(S);
+});
+
+test("stabilize：右值临时槽移出值入形参槽，普通位置保持借用（J2）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const rv = rt.tmpRval(rt.arr([rt.int(1n, "u8")]), S);
+  const v = rt.stabilize(rv, S); // 移出右值槽：返回值本体
+  assert.ok(v !== null && typeof v === "object" && v.k === "rec" && v.t === "[]");
+  const b = rt.decl("b", rt.int(1n, "i64"), true, S);
+  const bp = rt.place(b, S);
+  assert.equal(rt.stabilize(bp, S), bp, "普通位置应原样返回（保持借用）");
+  rt.exit(S);
+});
+
+test("stabilize：右值切片实参入槽后可重复读取与覆写，不误报 STALE_REF（J2）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const b = rt.decl("b", rt.arr([rt.int(1n, "u8"), rt.int(2n, "u8"), rt.int(3n, "u8")]), true, S);
+  const range = rt.rec("Range", { start: rt.int(0n, "isize"), end: rt.int(2n, "isize") }, S);
+  const arg = rt.index(rt.place(b, S), range, S); // b[0..2] → 右值临时视图
+  const p = rt.decl("p", rt.stabilize(arg, S), true, S);
+  // 被调内重复读取与覆写：第二次读不再把已物化的值当移出
+  const h = rt.decl("h", rt.use(rt.place(p, S), S), true, S);
+  rt.lwrite(rt.place(h, S), rt.use(rt.place(p, S), S), S);
+  const e = rt.lread(rt.index(rt.place(h, S), rt.int(0n, "i64"), S), S);
+  assert.ok(e !== null && typeof e === "object" && e.k === "int" && e.v === 1n);
+  rt.exit(S);
+});
+
 console.log(`\n${passed} passed`);

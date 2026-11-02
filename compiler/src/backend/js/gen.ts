@@ -584,6 +584,17 @@ export class JsGen {
     return v;
   }
 
+  /**
+   * J1：去向为 []T 切片时把数组整体降级成指向宿主存储的视图（jrt.demote；检查器的去向分流在
+   * 运行侧的对应物）。非切片去向返回 null，由调用方退回常规模型；须用位置级求值（gplace），
+   * 值级会先复制记录、丢掉宿主链接
+   */
+  private demoteSlice(e: Expr, want: TypeExpr | null, span: SourceSpan): string | null {
+    const r = this.resolveType(want);
+    if (r === null || r.kind !== "TypeSlice") return null;
+    return `rt.demote(${this.gplace(e)}, ${this.site(span)})`;
+  }
+
   private queryCtx(): TypeQueryContext {
     return {
       structs: this.structs,
@@ -688,7 +699,7 @@ export class JsGen {
       this.emit(`if (${cache} !== undefined) return ${cache};`);
       const m = `$m${this.tmpN++}`;
       this.emit(`const ${m} = rt.tmark();`);
-      const v = this.coerce(this.gv(d.value, d.type), d.type, d.span);
+      const v = this.demoteSlice(d.value, d.type, d.span) ?? this.coerce(this.gv(d.value, d.type), d.type, d.span);
       this.emit(`${cache} = rt.use(${v}, ${this.site(d.span)});`);
       this.emit(`rt.tend(${m}, ${this.site(d.span)});`);
       this.emit(`return ${cache};`);
@@ -931,13 +942,21 @@ export class JsGen {
       const s = p.mode === null && !p.isSelf ? pScalar : null;
       const tsCands = tsParam !== null ? (this.fn?.typeSetParams.get(tsParam) ?? []) : [];
       const tsAllScalar = p.mode === null && !p.isSelf && tsCands.length > 0 && tsCands.every((c) => SCALARS.has(c));
+      // J2：右值临时实参经 stabilize 移出为槽内值（重复读取不再误报 STALE_REF），普通位置保持
+      // 借用引用（UniqueMove 不能复制）；mut/self 须位置引用以回写。切片形参经 demote 建模降级（J1）
       const init =
         s !== null
           ? `rt.coerce(rt.use(a${i}, ${this.site(p.span)}), ${JSON.stringify(s)}, ${this.site(p.span)})`
           : tsAllScalar
             ? this.coerce(`rt.use(a${i}, ${this.site(p.span)})`, p.type, p.span)
-            : `a${i}`;
-      this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${init}, ${s !== null || tsAllScalar || owned}, ${this.site(p.span)});`);
+            : p.mode === "mut" || p.isSelf
+              ? `a${i}`
+              : this.resolveType(p.type)?.kind === "TypeSlice"
+                ? `rt.demote(a${i}, ${this.site(p.span)})`
+                : `rt.stabilize(a${i}, ${this.site(p.span)})`;
+      // 物化后的槽（demote/stabilize/use 产物）归槽所有；loc 值析构为 no-op，置真安全
+      const owns = s !== null || tsAllScalar || owned || (p.mode !== "mut" && !p.isSelf);
+      this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${init}, ${owns}, ${this.site(p.span)});`);
     });
   }
 
@@ -1339,7 +1358,7 @@ export class JsGen {
             : this.exprConcreteType(s.value, false);
         if (valConcrete !== null) this.bindConcreteTypes.set(js, valConcrete);
         if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
-        const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
+        const v = this.demoteSlice(s.value, s.typeAnn, s.span) ?? this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${v}, true, ${st});`);
         break;
       }
@@ -1372,7 +1391,7 @@ export class JsGen {
             : this.exprConcreteType(s.value, false);
         if (valConcrete !== null) this.bindConcreteTypes.set(js, valConcrete);
         if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
-        const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
+        const v = this.demoteSlice(s.value, s.typeAnn, s.span) ?? this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${v}, true, ${st});`);
         break;
       }
@@ -1466,7 +1485,7 @@ export class JsGen {
           this.emit(`rt.storeDyn(${c}, ${rhs}, ${st});`);
           return;
         }
-        const rhs = this.gv(value);
+        const rhs = this.demoteSlice(value, this.declTypes.get(c) ?? null, span) ?? this.gv(value);
         this.emit(`rt.store(${c}, ${rhs}, ${st});`);
         return;
       }
@@ -2094,6 +2113,8 @@ export class JsGen {
     const rt0 = this.fn?.ret?.type ?? null;
     // `-> dyn Trait` 返回的是借用胖指针：dynOf 解出视图值 / 形参位的内层位置直通（M4）
     if (rt0 !== null && rt0.kind === "TypeDyn") return this.gv(e, rt0);
+    const dem = this.demoteSlice(e, rt0, e.span);
+    if (dem !== null) return this.tmp(dem);
     const name = e.kind === "IdentExpr" ? e.name : e.kind === "SelfExpr" ? "self" : null;
     const c = name !== null ? this.lookup(name) : null;
     if (c !== null) return this.tmp(`rt.retBinding(${c}, ${this.site(e.span)})`);
@@ -2656,19 +2677,22 @@ export class JsGen {
     if (h.kind === "ArrayHead") {
       const elem = this.scalarOf(h.elem);
       const elemTpIdx = this.bareTypeParamIdx(h.elem);
+      const elemIsSlice = this.resolveType(h.elem)?.kind === "TypeSlice";
       const co = (v: string): string =>
         elem !== null
           ? `rt.coerce(${v}, ${JSON.stringify(elem)}, ${st})`
           : elemTpIdx >= 0
             ? `rt.coerce(${v}, __td${elemTpIdx}.name, ${st})`
             : v;
+      const slotVal = (x: Expr): string => this.demoteSlice(x, h.elem, x.span) ?? co(this.gv(x));
       if (e.init.kind === "FillInit") {
         const n = this.gv(h.len);
-        const v = this.gv(e.init.value);
-        return this.tmp(`J.fillArr(rt, ${n}, ${co(v)}, ${st})`);
+        const demV = elemIsSlice ? this.demoteSlice(e.init.value, h.elem, e.init.value.span) : null;
+        const v = demV ?? co(this.gv(e.init.value));
+        return this.tmp(`J.fillArr(rt, ${n}, ${v}, ${st})`);
       }
       if (e.init.kind !== "PosInits") throw new Unsupported("数组构造的初始化项", e.span);
-      const items = e.init.items.map((x) => this.held(co(this.gv(x)), x.span));
+      const items = e.init.items.map((x) => this.held(slotVal(x), x.span));
       return this.tmp(`rt.arr([${items.join(", ")}])`);
     }
     const path = h.type.path;
@@ -2701,7 +2725,7 @@ export class JsGen {
     for (const fd of fields) {
       if (vals.has(fd.name)) continue;
       if (fd.default === null) throw new Unsupported(`构造不完整：缺字段 ${fd.name}`, e.span);
-      vals.set(fd.name, this.held(this.coerce(this.gv(fd.default, fd.type), fd.type, fd.span), fd.span));
+      vals.set(fd.name, this.held(this.demoteSlice(fd.default, fd.type, fd.span) ?? this.coerce(this.gv(fd.default, fd.type), fd.type, fd.span), fd.span));
     }
     const init = fields.map((fd) => `${JSON.stringify(fd.name)}: ${vals.get(fd.name) ?? "undefined"}`).join(", ");
     return this.tmp(`rt.rec(${JSON.stringify(name)}, { ${init} }, ${st})`);
@@ -2710,7 +2734,7 @@ export class JsGen {
   /** 字段初始化式：`{ f }` 简写取同名绑定；own 显式移交，否则按字段类型取值（dyn 位 = 借用） */
   private fieldValue(name: string, value: Expr | null, fdType: TypeExpr | null, span: SourceSpan): string {
     const e: Expr = value ?? { kind: "IdentExpr", name, span };
-    return this.gv(e, fdType);
+    return this.demoteSlice(e, fdType, span) ?? this.gv(e, fdType);
   }
 }
 

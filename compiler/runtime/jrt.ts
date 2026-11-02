@@ -1280,6 +1280,40 @@ export class Runtime {
     return { k: "view", sb: null, buf: v.buf, cells: [...v.buf.cells], lo: 0, hi: v.buf.cells.length };
   }
 
+  /**
+   * [N]T → []T 整体降级（总计划 §8.8 J1）：视图指向数组宿主存储（与 a[0..N] 同一建模），
+   * 宿主帧出边或宿主被覆写后访问即 UAF/STALE_REF；非数组目标原样读值通过
+   */
+  demote(place: Value, site: string): Value {
+    const base = this.deref(this.val(place, site), site);
+    if (base !== null && typeof base === "object" && base.k === "rec" && base.t === "[]") {
+      const root = isLoc(place) ? place : this.tmp(place, site);
+      const cells: Cell[] = Object.keys(base.f).map(
+        (k) => new Cell(this.nextId++, `arr[${k}]`, base.f[k], "alive", false, site),
+      );
+      return {
+        k: "view",
+        sb: null,
+        buf: null,
+        cells,
+        lo: 0,
+        hi: cells.length,
+        hostCell: root.cell,
+        hostGen: root.cell.gen,
+      };
+    }
+    return isLoc(place) ? this.use(place, site) : place;
+  }
+
+  /**
+   * 形参入槽稳定化（总计划 §8.8 J2）：右值临时槽移出值（值落入形参槽，重复读取不再误报
+   * STALE_REF）；普通位置原样返回，保持对调用方存储的借用引用
+   */
+  stabilize(place: Value, site: string): Value {
+    if (isLoc(place) && place.path.length === 0 && place.cell.rval) return this.use(place, site);
+    return place;
+  }
+
   private viewCells(w: View, site: string): readonly Cell[] {
     if (w.hostCell !== undefined) {
       if (w.hostCell.dead) throw new Violation("UAF", `切片视图的宿主数组 ${w.hostCell.name} 存储已释放`, site);
