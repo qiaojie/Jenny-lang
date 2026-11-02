@@ -60,3 +60,44 @@
 - `skip()` 尚未覆盖：E0313 非字面量分支、`checkConstruct` 的 opaque 头、ownership_checker 的 Origin 兜底、`sema/types.ts` `isView` null——随 b-2～b-4 改造时同步接线。
 - `bind-type`/`borrow-*`/`E0221` 只在 ownership_checker 路径计数，`checkerVerdict` 经由 `checkModule` 不全覆盖——E28 门禁加 `--skips` 统计或独立驱动，随 b-5 定。
 - E29 码不符 26 项（E0311/E0345 兜底）在 b-4 落地后应翻为命中；`known.json` 届时 `--emit-known` 重落。
+
+---
+
+# S2.1b-2：溯源完备（2026-11-02）
+
+先行纸面：[`38_origin_totalization_dry_run`](../design/specs/tests/38_origin_totalization_dry_run.md)——六项改动对 A4/A5/A6 单调收紧，已算出的令牌不变，算不出的归宿从放行改 `{unknown}` 拒绝。
+
+## 落地项
+
+| 项 | 内容 | 文件 |
+| :-: | :--- | :--- |
+| N1 | `arrlit` Core 节点：`[a,b]` 与 `[n]T{fill/items}` 保型，`inferType` 返 `array<elem>`；checkExpr 元素按消费位、collectOrigin 元素并集 | core_ast / desugar / types / ownership |
+| O1 | 出环 Origin 写回：`phiMoved` 汇合改为 `父栈 ∪ 体尾 ∪ break ∪ continue`——循环内对外层绑定的视图源吸收不再丢失（`return o` 恢复 E0207） | ownership.checkLoop |
+| O2 | 臂作用域来源记忆：`checkBranch` 在臂栈存活时算 `viewOrigin(臂尾)` 存 `armOrg`；`checkReturn` 对 branch 值先 `checkExprOnce` 再溯源；fallthrough 臂补 `cond` 来源（`catch` 成功边） | ownership.checkBranch / checkReturn / collectOrigin |
+| O3 | 闭包体尾表达式脱糖 `return`（箭头与块尾同口径）；未标注 ret 按体尾定型，`curRet` 兜底不再放掉 `=> new stack[…]` | desugar / ownership |
+| O4 | 闭包 `Legal(ret)` 补捕获来源的 `in:`/`static`/`env` 令牌（`local:`/`place:`/`temp` 仍非法）；借用捕获视图绑定按视图 Origin 溯源（原 `placeRoot` 记 `local:sv` 误报）；`g()` 继承闭包值 Origin（`env`→`calleeOrigin` 已有，今生效） | ownership |
+| O5 | `viewOriginTracked`：类型算不出且来源收集为空 → `out.add("unknown")`，三去向（ret / mut / 局部）一律拒 | ownership |
+| `??` | `inferType`：`x ?? y` 定型剥空左操作数，null 字面量取右侧；`collectOrigin` seq 全操作数并集 | types / ownership |
+
+## 矩阵对比（E27）
+
+| | 接受 | 漏报 | 误报 | 新发现 |
+| :-: | :-: | :-: | :-: | :-: |
+| b-1 基线 | 290 | 160 | 68 | — |
+| b-2 落地后 | 160 | 30 | 68 | 0 |
+
+- 已修 130 格：臂内绑定 / `if is` / `catch` / `??` 直去 / `loop_outer` 与 `outer_block` 全去向 / `arr_unann` 全形态 / 闭包捕获与产出 / `subslice`、`struct_*` 经 mut 去向等。
+- 残余漏报 30：多为 `accept_unverified`（jrt 观测不到但应拒——vec_slice 经下标/容器路径）与个别 `accept_bad`；逐条在 `known.json`。
+- 残余误报 68：主体是 `val` 未标注字面量 / 数组触 `E0311`（声明类型本行不可见——属 b-3 typeOf 完备范围）与 `heap_field` 结构化拒绝（视图驻堆禁令属正确规则，矩阵期望待裁定）。
+
+## 验证
+
+- `tsc` 0 错误；`regress` **29/29**（E27 重落 `known.json` 后新发现 0）。
+- E23 差分缺陷 0/0；E24 模糊缺陷 0/0、疑似误拒率 56.0%（与 b-1 持平——未新增误拒面）。
+- E16 语料 302/302；E13 seed_10 20/20；std 零诊断（E15 208 条审计不变）。
+
+## 生成器/实现摩擦补充
+
+- `phiMoved` 的 `slot.origin = 并集` 原样可用——只补了 alts 输入侧。
+- `arrlit` 定型取 `elem ?? 首元素 ?? fill ?? unknown`；`inferType` 对 `??` 的 null 左操作数回退右操作数（`null ?? v` 得 v 型）。
+- 闭包捕获三态分化：`own/copy` 照旧 Origin；借用 `init` 为视图 → 视图 Origin、非视图 → `placeRoot`；简写 `fn[x]` 的绑定视图 → 绑定 Origin。
