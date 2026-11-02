@@ -55,6 +55,7 @@ import {
   OPAQUE_BUILTIN_STRUCTS,
 } from "../sema/builtins.ts";
 import type { CoreType } from "../hir/core_ast.ts";
+import { skip } from "./skip_audit.ts";
 
 export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 export const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
@@ -612,6 +613,10 @@ function buildIndex(files: readonly ModuleFile[]): DeclIndex {
 
 /** 占位类型：实参/位置存在声明类型但推导不可见 → 不报 E0312、不做 E0313（Q4 口径） */
 const OPAQUE_SPAN: SourceSpan = { file: "", startLine: 0, startCol: 0, endLine: 0, endCol: 0 };
+/** skip() 定位：file:line:col */
+function siteOf(s: SourceSpan): string {
+  return `${s.file}:${s.startLine}:${s.startCol}`;
+}
 const OPAQUE: TypeExpr = { kind: "TypeName", path: ["<opaque>"], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr;
 const I64: TypeExpr = { kind: "TypeName", path: ["i64"], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr;
 const ISIZE: TypeExpr = { kind: "TypeName", path: ["isize"], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr;
@@ -2331,11 +2336,14 @@ export function checkDeclRules(
         if (!BUILTIN_FUNCS.has(`${host}.${c.name}`) && !idx.methods.has(`${host}.${c.name}`) && !idx.variants.has(`${host}.${c.name}`)) {
           diag(E0339, `内建类型 \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
         }
+      } else {
+        // 用户类型的关联函数尚未查（P-21 §2.6；S2.1b-4 补实现）
+        skip("E0339", "capability", siteOf(c.span));
       }
       return;
     }
     const bt0 = expandTypeAlias(typeOf(c.target, env) ?? inferLiteralTargetType(c.target));
-    if (bt0 === null) return;
+    if (bt0 === null) { skip("E0339", "capability", siteOf(c.span)); return; }
     if (bt0.kind === "TypeRef" && bt0.ctor !== "heap") {
       if (c.name === "eq" || c.name === "cmp" || c.name === "hash") {
         diag(E0339, `引用/句柄类型 \`${bt0.ctor} ${typeHeadName(bt0.inner)}\` 没有方法 \`${c.name}\``, c.span);
@@ -2421,6 +2429,13 @@ export function checkDeclRules(
           !isTraitValueMethodAllowed(bt0, c.name)
         ) {
           diag(E0339, `类型 \`${tname}\` 未实现或已被抑制 \`${c.name}\` 方法`, c.span);
+        } else if (
+          !idx.methods.has(`${tname}.${c.name}`) &&
+          !BUILTIN_METHODS.has(`${tname}.${c.name}`) &&
+          !isTraitValueMethodAllowed(bt0, c.name)
+        ) {
+          // 用户类型的其余成员尚未查（P-21 §2.6；S2.1b-4 补实现）
+          skip("E0339", "capability", siteOf(c.span));
         }
       }
     }
@@ -2894,7 +2909,7 @@ export function checkDeclRules(
       (a.pattern.kind === "PatternWildcard" || a.pattern.kind === "PatternBinding"));
     if (catchAll) return;
     const st = typeOf(m.scrutinee, env);
-    if (st === null) return; // 被匹配类型不可见 → Q4 免报
+    if (st === null) { skip("E0337", "capability", siteOf(m.span)); return; } // 被匹配类型不可见
     if (st.kind === "TypeNullable") {
       const some = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternSome");
       const nul = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternLiteral" && a.pattern.litKind === "null");
@@ -2931,6 +2946,8 @@ export function checkDeclRules(
       // 已知不可枚举头（标量、str/String/literal、内建名义类型）→ 必须通配；其余未知名按 Q4 免报
       if (NONCONSTRUCTIBLE_HEADS.has(name)) {
         diag(E0337, `match 未穷尽：\`${name}\` 值域不可枚举，需要通配 \`_\` 分支`, m.span);
+      } else if (!idx.enums.has(name)) {
+        skip("E0337", "capability", siteOf(m.span));
       }
       return;
     }
@@ -2996,6 +3013,8 @@ export function checkDeclRules(
       const name = lastSeg(tn);
       if (NONCONSTRUCTIBLE_HEADS.has(name) || idx.enums.has(name)) {
         diag(E0315, `\`${tn.path.join(".")}\` 不是可构造的记录 / 变体记录头`, h.span);
+      } else {
+        skip("E0315", "capability", siteOf(h.span));
       }
       return;
     }
@@ -3224,7 +3243,7 @@ export function checkDeclRules(
   function compat(want0: TypeExpr | null, act0: TypeExpr | null): boolean {
     const want = expandTypeAlias(want0);
     const act = expandTypeAlias(act0);
-    if (want === null || act === null) return true;
+    if (want === null || act === null) { skip("compat", "capability", `${want0 === null ? "want" : "act"}=null`); return true; }
     if (act.kind === "TypeName" && lastSeg(act) === "never") return true;
     if (want.kind === "TypeResult") {
       return act.kind === "TypeResult" ? compat(want.ok, act.ok) : compat(want.ok, act);
@@ -3271,7 +3290,7 @@ export function checkDeclRules(
       // 类型形参只与自身兼容；另一侧名字未知时不比较
       return !((ctx.typeParams.has(w) || knownName(w)) && (ctx.typeParams.has(a) || knownName(a)));
     }
-    if (!knownName(w) || !knownName(a)) return true;
+    if (!knownName(w) || !knownName(a)) { skip("compat/knownName", "capability", `${w}~${a}`); return true; }
     if (STR_NAMES.has(w) && STR_NAMES.has(a)) return true;
     const nw = normScalar(w);
     const na = normScalar(a);
@@ -3378,9 +3397,9 @@ export function checkDeclRules(
       }
       return;
     }
-    if (e.kind === "CatchExpr") return;
+    if (e.kind === "CatchExpr") { skip("E0345", "capability", siteOf(e.span)); return; }
     const act = typeOf(e, env);
-    if (act === null) return;
+    if (act === null) { skip("E0345", "capability", siteOf(e.span)); return; }
     if (!compat(want, act)) {
       diag(E0345, `${where}：\`${showType(act)}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
     }
@@ -4226,7 +4245,8 @@ export function checkDeclRules(
           }
         }
         // 目标类型不可见（未声明/推不出）按 Q4 免报：OPAQUE 约束字面量
-        if (lt !== null) {
+        if (lt === null) skip("assign", "capability", siteOf(s.span));
+        else {
           checkErasure(lt, s.value, env);
           if (s.op === "=") assertCompat(lt, s.value, env, "赋值");
         }
@@ -4700,6 +4720,8 @@ function checkTraitImpl(
     const other = idx.structs.get(tname) ?? idx.enums.get(tname) ?? idx.fns.get(tname);
     if (other !== undefined) {
       diag(E0511, `impl 目标 \`${d.target.path.join(".")}\` 不是 trait（解析到非 trait 声明）`, d.target.span);
+    } else {
+      skip("E0511", "capability", `${d.target.path.join(".")}`);
     }
     return;
   }

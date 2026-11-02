@@ -1,0 +1,61 @@
+// ============================================================================
+// verify/skip_audit —— 检查器跳过点统一计数（P-21 §2.6 / S2.1b-1）
+//
+// “接受 = 证明过”之前，检查器在算不出结论的位置静默放行（M2 Q4 临时口径）。
+// 本模块不改行为，只把每一处放行记到四类之一：
+//   reported    已报错：别处已有诊断拒绝本程序，不重复计数语义
+//   gated       门禁内：特性未放开（E0109 已拦），对应切片放开时必须补类型
+//   external    外部成员：导入模块蓝图不可用，按 surface/02 §7 第 7 条不判
+//   capability  能力缺口：检查器没实现的形态——回归门禁此类必须为 0
+// 所有跳过必须经 skip() 留痕；新增静默 return 视为缺陷（清单 E28 门禁）。
+// ============================================================================
+
+export type SkipCategory = "reported" | "gated" | "external" | "capability";
+
+export const SKIP_CATEGORY_NAMES: Record<SkipCategory, string> = {
+  reported: "已报错",
+  gated: "门禁内",
+  external: "外部成员",
+  capability: "能力缺口",
+};
+
+interface SkipEvent {
+  readonly rule: string;
+  readonly category: SkipCategory;
+  readonly site: string;
+}
+
+const events: SkipEvent[] = [];
+
+/**
+ * 记一次跳过。`rule` 是被绕过的规则（诊断码或检查名），`site` 给出定位（文件:行 或
+ * 源码描述）。只计数、不改变调用方行为。
+ */
+export function skip(rule: string, category: SkipCategory, site: string): void {
+  events.push({ rule, category, site });
+}
+
+export function resetSkips(): void {
+  events.length = 0;
+}
+
+/** 四类各自的累计次数（按记录顺序返回类别） */
+export function skipCounts(): ReadonlyMap<SkipCategory, number> {
+  const m = new Map<SkipCategory, number>();
+  for (const e of events) m.set(e.category, (m.get(e.category) ?? 0) + 1);
+  return m;
+}
+
+/** 各类别 × 规则 的明细计数 */
+export function skipByRule(): ReadonlyMap<string, number> {
+  const m = new Map<string, number>();
+  for (const e of events) {
+    const k = `${e.category}/${e.rule}`;
+    m.set(k, (m.get(k) ?? 0) + 1);
+  }
+  return m;
+}
+
+export function skipEvents(): readonly SkipEvent[] {
+  return events;
+}

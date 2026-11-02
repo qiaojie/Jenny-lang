@@ -29,6 +29,7 @@
 import type { SourceSpan } from "../frontend/span.ts";
 import type { CoreArg, CoreExpr, CoreFn, CoreStmt, CoreType, DesugarResult, FnSig, ParamMode } from "../hir/core_ast.ts";
 import { armTailExpr } from "../hir/core_ast.ts";
+import { skip } from "./skip_audit.ts";
 import {
   autoDeref,
   builtinSig,
@@ -744,7 +745,7 @@ class Checker {
       // 借用绑定产生点（core/02 §4.3）：host 已在 cond / 前置 own 语句处求值，
       // init 是 opaque 占位；borrow 建非拥有绑定，consume 建拥有绑定。
       const ty = this.borrowTy(st);
-      if (ty === null && st.ty === null) this.unknownSites++;
+      if (ty === null && st.ty === null) { this.unknownSites++; skip("borrow-bind", "capability", `${st.name}@${st.span.startLine}`); }
       // 视图载荷的借用绑定经宿主溯源：形参宿主记 In，局部视图宿主并入其 Origin
       // （core/02 §4.6 / core/03 §2；宿主临时值的 Live 覆盖整个模式语句，不查 Temp）
       const origin = new Set<string>();
@@ -762,6 +763,7 @@ class Checker {
       // 拥有关系同样按 §4.1 表分流：只有 UniqueMove 载荷是借用绑定（三禁忌）；
       // TrivialCopy 为按位复制、SharedValue 为 retain 出的独立值，可 own；
       // 类型未知（含 vnext 构造器）按 Q4 不报，同按独立值处理。
+      if (ty === null) skip("borrow-classify", "capability", `${st.name}@${st.span.startLine}`);
       frame.push({
         name: st.name,
         mutable: st.borrow === "consume",
@@ -783,11 +785,12 @@ class Checker {
       // 声明注解解析为 unknown（borrow 等 M5 词）按未知类型口径免归类，
       // 只查初始化式内部（Q4 未知不报；登记 unknownSites）
       this.unknownSites++;
+      skip("bind-ann", "gated", `${st.name}@${st.span.startLine}`);
       this.checkExpr(st.init);
     } else {
       this.consumeInit(st.init, st.consuming, ty);
     }
-    if (ty === null && st.ty === null) this.unknownSites++;
+    if (ty === null && st.ty === null) { this.unknownSites++; skip("bind-type", "capability", `${st.name}@${st.span.startLine}`); }
     const origin = new Set<string>();
     if (isView(this.model, ty, this.curTypeParams)) {
       const { org, via } = this.destViewOrigin(ty, st.init);
@@ -2091,6 +2094,9 @@ class Checker {
           const t = this.inferType(e.inner);
           // S1.3 验收 B4：栈 dyn / mut dyn 是借用视图——trait 名实参不在类型表里，
           // hasUnknown 的 Q4 豁免不得盖过"视图无可释放内容"判定
+          if (t !== null && hasUnknown(this.model, t, this.curTypeParams) && !this.isDynTy(t)) {
+            skip("E0221", "gated", `${e.span.file}:${e.span.startLine}`);
+          }
           if (
             t !== null &&
             (this.isDynTy(t) ||
