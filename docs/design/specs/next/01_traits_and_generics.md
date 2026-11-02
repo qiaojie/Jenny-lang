@@ -1,6 +1,7 @@
 # 规范 · 01：Trait 契约、泛型系统与容器适配（Traits, Generics & Container Adaptation）
 
 > **成熟度**：现行（2026-11-01 `S1.5` Stage 1 准出升格；2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
+> **未达条件**（2026-11-02 用户裁定保留“现行”时登记，`S1.6` 独立复验通过后撤销）：[S1.5 整体验收](../../../tests/2026-11-02_s1_5_acceptance.md) B3（泛型 effect 漏传）、B4（`dyn` 虚调用规范与实现不一致）已在 `S1.6-3` 修复，尚待独立复验。
 > **层级**：现行规范（节内标注 L0 公理 / L1 表面 / L2 性能；其中 §1.3 `delegate`、§2.1 `gc dyn` 运行时与 §4.2 `@spin if` 标 deferred 随 Stage 2/3 回归）。
 > **验证状态**：誊写自旧 04 卷已过推演主干 + 按 S2 推演 PATCH 清单重写；**纸面推演与 Stage 1 编译器实现已闭环**（[`../tests/01_traits_dry_run.md`](../tests/01_traits_dry_run.md)，2026-10-22；2026-11-01 `S1.5` 全部高/中低危缺陷清零，见[缺陷销项台账](../tests/defect_ledger.md)）。
 > **誊写来源**：[`../../archive/v2.0/specs/04_traits_and_generics.md`](../../archive/v2.0/specs/04_traits_and_generics.md)（182 行全量）；[`../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md`](../../archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md)（S2 推演报告）。
@@ -206,9 +207,17 @@ pub fn render_element(elem: dyn Drawable, mut canvas: Canvas) -> i64 {
     return elem.draw(mut canvas)
 }
 
-// 托管对象走托管多态指针：
-val w: gc dyn Drawable = my_gc_btn   // ✅ gc Button -> gc dyn Drawable 隐式擦除
-render_element(my_gc_btn, mut canvas)  // ❌ E0215：gc T 值禁止擦除为栈借用 dyn Trait
+// 托管对象走托管多态指针（✅ gc Button -> gc dyn Drawable 隐式擦除）：
+pub fn to_managed(my_gc_btn: gc Button) -> gc dyn Drawable {
+    return my_gc_btn
+}
+```
+
+```jenny
+// ❌ E0215：gc T 值禁止擦除为栈借用 dyn Trait
+fn bad(my_gc_btn: gc Button, mut canvas: Canvas) -> i64 {
+    return render_element(my_gc_btn, mut canvas)
+}
 ```
 
 > [^3] **S2-PATCH-3 落地与理由更替**：S2 推演发现旧 16B 布局中 `data_ptr` 无句柄槽位、无法承载移动式 GC 的词法根（S2-GAP-3），原 PATCH-3 方案为 `gc dyn` 单列 `{ handle: u32, vtable_ptr }` ABI。该方案的前提（句柄/裸指针双表示）已随 GC vNext"全 8B 裸指针"裁定整体消亡——裸指针地址恒定，16B `{ data_ptr, vtable_ptr }` 对三态 `dyn` 直接成立，虚调用 ABI 为单跳间接 `call vtable->slot[i](data_ptr, args...)`，无句柄池解引用，S2-GAP-3 整类消除。

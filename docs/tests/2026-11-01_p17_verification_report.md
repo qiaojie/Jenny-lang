@@ -23,34 +23,36 @@
 
 ## 2. 全量回归测试实测数据（`node compiler/tools/regress.ts`）
 
-| 编号 | 套件 | 实测输出摘要 | 结果 |
-| :--- | :--- | :--- | :---: |
-| `E1` | `grammar-check` | `142 productions, 50 keywords, 14 precedence levels, 0 drift` | ✅ |
-| `E2` | `diag-check` | `116 codes / 19 aliases / 23 panics, 0 drift` | ✅ |
-| `E3` | `attr-check` | `11 attributes, 0 drift` | ✅ |
-| `E4` | `c1_gate` | `20 passed, 0 failed` | ✅ |
-| `E5` | `grammar` | `142 productions tested, 0 failed` | ✅ |
-| `E6` | `lexer` | `35 passed, 0 failed` | ✅ |
-| `E7` | `naming` | `17 passed, 0 failed` | ✅ |
-| `E8` | `parser` | `46 passed, 0 failed` | ✅ |
-| `E9` | `sema` | `187 passed`（含 `mem_and_traits` 9 + `tests/builtins/run_tests.ts` `T1`–`T16` 16/16） | ✅ |
-| `E10` | `diagnostics` | `14 passed, 0 failed` | ✅ |
-| `E11` | `surface` | `22 passed, 0 failed` | ✅ |
-| `E12` | `seed_10` | `20 / 20 files clean` | ✅ |
-| `E13` | `verify` | `84 passed, 0 failed` | ✅ |
-| `E14` | `k0_axiom_examples` | `run 74 / 74 passed, gap 32` | ✅ |
-| `E15` | `spec_audit` | `0 exit code (D1: 20, D2: 0, D3: 6, D3f: 26, D4: 68, D5: 76)` | ✅ |
-| `E16` | `spec_corpus --strict` | `310 cases: run 239/239, gap 71 (0 false positives), known 0; coverage 109/109` | ✅ |
-| `E17` | `view_borrow` | `48 passed, 0 failed` | ✅ |
-| `E18` | `m2_corpus` | `42 passed, 0 failed` | ✅ |
-| `E19` | `typecheck` | `tsc --noEmit: 0 errors` | ✅ |
-| `E20` | `jrt` | `33 passed, 0 failed` | ✅ |
-| `E21` | `driver` | `12 passed, 0 failed` | ✅ |
-| `E22` | `jenny_run` | `8 passed, 0 failed` | ✅ |
-| `E23` | `ref_exec` | `394 units (119 clean, 36 unverified), soundness defects: 0 memory / 0 type` | ✅ |
-| `E24` | `fuzz` | `1000 variants seed 1 (260 accepted: 184 clean, 76 unverified; 446 rejected), soundness defects: 0 memory / 0 type` | ✅ |
-| `E25` | `predicates` | `14 passed, 0 failed` | ✅ |
-| `E26` | `builtin-check` | `27 classes / 3 errors / 50 consts / 340 methods, 0 drift, AST <-> gen.ts equivalence OK` | ✅ |
+> **更正（2026-11-02，S1.6-5）**：本节原表的 E 编号与[回测清单](../design/specs/tests/regression_catalog.md)不对应，部分数字复现不出（如 E14 原写“run 74 / 74，gap 32”，实测 run 32/32、gap 3、parse 39）。下表替换为 `77a6496` 上的实跑输出（[S1.5 整体验收](./2026-11-02_s1_5_acceptance.md) M4）。
+
+| 编号 | 套件 | 结果 | 实测摘要 |
+| :--- | :--- | :---: | :--- |
+| E1 | 文法真值源 | ✅ | grammar-check：四方一致（EBNF ↔ 关键字表 ↔ 优先级表 ↔ 生成物），注册表 covers 校验通过，零漂移。 |
+| E2 | 诊断登记 | ✅ | diag-check：注册表 116 码 / 19 别名 / 23 panic 名，生成物、编译器与规范引用一致。 |
+| E3 | 属性登记 | ✅ | attr-check：登记表 11 个属性，生成物与规范引用一致。 |
+| E4 | C1 门禁 | ✅ | 7 个准出用例全部通过。 |
+| E5 | 文法自检 | ✅ | 12 个自检用例全部通过。 |
+| E6 | 词法 | ✅ | 28 个自检用例全部通过。 |
+| E7 | 命名基线 | ✅ | 6 个自检用例全部通过。 |
+| E8 | 解析 | ✅ | 30 个自检用例全部通过。 |
+| E9 | 语义 | ✅ |   9 passed (mem_and_traits) |
+| E10 | M1 准出门禁 | ✅ | 6 passed |
+| E11 | 诊断格式 | ✅ | 14 项全部通过 |
+| E12 | 表面基线 | ✅ | 24 个自检用例全部通过。 |
+| E13 | seed_10 | ✅ | 20 / 20 退出码 0 |
+| E14 | K0 公理语料 | ✅ | 共 74 条：run 32/32 通过；gap 3 条（待组件 3，已命中 0，误报 0）；parse 39 条（解析通过 39）。 |
+| E15 | 规范审计 | ✅ | 196 条（D1 20、D2 0、D3 6、D3f 26、D4 68、D5 76） |
+| E16 | 规范语料 | ✅ | 共 310 条：run 239/239 通过；gap 71 条（待实现 71，已命中 0，误报 0）；known 0 条（未修 0，已修 0）。 |
+| E17 | M2 准出门禁 | ✅ | 5 passed |
+| E18 | 参考执行运行时 | ✅ | 29 passed |
+| E19 | 类型检查 | ✅ | tsc 0 错误 |
+| E20 | 参考执行 | ✅ | 33 passed |
+| E21 | 参考执行·所有权 | ✅ | 14 passed |
+| E22 | 参考执行·视图与闭包 | ✅ | 17 passed |
+| E23 | 参考执行·差分 | ✅ | 差分：接受且干净 119；接受但未验证 36；健全性缺陷 0（内存）/ 0（类型）；已知缺口 0；拒绝且违例 30；拒绝且 illtyped 6（类型层，单列）；疑似误拒 28（内存规则）；内存规则拒绝但未验证 3；非内存规则拒绝 52（不参与差分）。 |
+| E24 | 差分模糊 | ✅ | 差分：接受 260（干净 184，未验证 76，健全性缺陷 0（内存）/ 0（类型））；拒绝 446（违例 87，illtyped 53，内存规则拒绝且无违例 142，内存规则拒绝但未验证 31，非内存规则 133）；疑似误拒率 66.4%（142 / 214）。 |
+| E25 | 谓词封闭表 | ✅ | 14 个测试全部通过 |
+| E26 | 内建登记 | ✅ | builtin-check：登记表 27 类 / 3 错误 / 50 常量 / 340 方法，双路生成物与展示蓝图解析全部一致。 |
 
 - **回测清单核对（`node compiler/tools/regress.ts --catalog`）**：`309 / 309 IDs matched`。
 
