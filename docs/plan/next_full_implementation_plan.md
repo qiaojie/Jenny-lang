@@ -378,6 +378,13 @@ S1.4 首轮验收不通过（B1–B4 + M1–M4 + m1–m3）。用户裁定（选
 | **M-S1** `String` 两态 + 帧地址恒定 | [`string_two_state_simplification_proposal.md`](./archive/string_two_state_simplification_proposal.md)（原 P-S、P-F 合并） | ✅ 已落地（2026-10-30） | S3.1 开工 | S3.1 删去 `E0712` 与挂起点帧重分配模拟；S3.2 删去 `pin_count` 与三步搬移协议审计，(a′) 次序保留；§9 `E0712` 计入退役码 |
 | **M-S2** `arena('a) T` 统一 16B | [`arena_branded_pointer_uniform_layout_proposal.md`](./archive/arena_branded_pointer_uniform_layout_proposal.md) | ✅ 已落地（2026-10-30） | S2.3 开工 | S2.3 按全语境统一 16B / 24B 布局实现，无 D.9 瘦字段、`F-06` 与 `to_fat()` |
 
+### 8.8 S2.1b `jrt` 已知缺口登记（2026-11-02 验收二次复验，按 §5 通道登记）
+
+| 编号 | 缺口 | 证据 | 处置 |
+| :-: | :--- | :--- | :--- |
+| **J1** | `[N]T → []T` 整体降级在 `jrt` 无运行期建模 | `E0207-N19`、`E0207-N20` 绕过检查器送入 `jrt` 判干净——两个反例拿不到运行级验证（§3.1 第 4 条） | **b-3 开工前修完**，与 [39 号推演](../design/specs/tests/39_arena_alias_write_rederivation.md) §4 合并；修后补运行级正反例 |
+| **J2** | 右值切片实参 + 被调函数内覆写 → `jrt` 误报 `STALE_REF`（`develop` 上相同） | `fn f(p: []u8) -> []u8 { var h: []u8 = p; h = p; return h }` 以 `f(b[0..2])` 调用报 `STALE_REF`，先绑定再传则通过——裁判误报合法程序 | **b-3 开工前修完**；修后补运行级正反例 |
+
 ## 9. 全局里程碑与语料追踪
 
 各阶段的翻转目标以**码集合与用例集合**表述（见 §4 各切片“验收语料”列），进度数字在阶段末实测填入：
