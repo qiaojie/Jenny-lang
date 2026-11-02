@@ -1,14 +1,16 @@
-# 候选特性提案 P-21：全局共享 `ArenaTable`、归属域迁移（`owner_domain`）、Arena 跨线程移交（`Send`）与可写动态数组 `arena(mut) []T` 提案
+# 候选特性提案 P-22：全局共享 `ArenaTable`、归属域迁移（`owner_domain`）与 Arena 跨线程所有权移交（`Send`）提案
 
-> **提案编号**：P-21
-> **状态**：评审不通过，待修订（v1.1：2026-11-02 起草并增补 §4 `arena(mut) []T` 可写动态数组与 `alloc_slice_fill`；评审见附录 A，4 Blocker / 8 Major / 6 Minor，切片模型与拆分方案待用户裁定）
+> **提案编号**：P-22（原 P-21，为避免与 `S2.1` 分支编号冲突顺延为 P-22）
+> **状态**：**v2.0 已按独立评审与用户拍板修订**（2026-11-02：可写切片 `arena(mut) []T`、`alloc_slice_fill`、`s.at(i)` 与 `W0302` 窄化警告已拆出并入 [`P-07 §3.3.2`](./compile_time_spin_and_syntax_tail_proposal.md) 随 `S2.3` 落地；全局 `ArenaTable` 表项结构随 `S2.3` 实现；跨线程握手与 `Send` 放开排入**阶段 3 `S3.x` 并发切片**验证合入；评审问题逐项处置见附录 B）
 > **关联规范卷**：
-> - [`docs/design/specs/next/04_arena.md`](../next/04_arena.md)（§1.2 物理表示、§3.2 `ArenaTable` 布局、§4.1 访问检查、§4.4 参数品牌声明、§7 线程亲和规则）
+> - [`docs/design/specs/next/04_arena.md`](../next/04_arena.md)（§1.2 物理表示、§3.2 `ArenaTable` 布局、§4.1 访问检查、§7 线程亲和与跨线程移交规则）
+> - [`docs/design/specs/next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md)（§5.1 `Send`/`Sync` 真值源与 `WorkStealing` 跨 `.await` 帧约束）
+> - [`docs/design/specs/next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)（§12 域退出第 7 步）
 > - [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（§4.3 类型谓词封闭表 `DomainBound` 与 `Send`/`Sync` 矩阵）
 > - [`docs/design/specs/core/00_memory_model.md`](../core/00_memory_model.md)（§7.1 域亲和条款、§11 公理 A9/A11/A15）
-> - [`docs/design/specs/core/05_storage_classes.md`](../core/05_storage_classes.md)（§6 Arena 存储类卡片）
+> - [`docs/design/specs/core/05_storage_classes.md`](../core/05_storage_classes.md)（§6 Arena 存储类卡片第 1、9、12 行）
 > - [`docs/design/specs/runtime/03_arena_and_handle_rt.md`](../runtime/03_arena_and_handle_rt.md)（`ArenaTable` 运行期实现）
-> **优先级**：**P0（阶段 2 `S2.3` Arena 落地前置增强）**
+> **优先级**：**P0（分阶段推进：甲并入 `P-07 §3.3` → 乙 `S2.3` 全局表结构 → 丙 `S3.x` 跨线程握手与 `Send`）**
 
 ---
 
@@ -35,18 +37,18 @@
 
 ### 1.3 核心解决方案与 A/B/C 三角取舍
 
-本提案采纳**“进程级全局共享 `ArenaTable` + 表项归属域（`owner_domain`）迁移 + 移交时零借用锁定检查（`borrow == 0`）”**方案：
+本提案采纳**“进程级全局共享 `ArenaTable` + 表项归属域（`owner_domain`）迁移 + 静态路径 `BumpArena` 零借用锁定握手（`borrow == 0`）”**方案：
 
 - **A（编码心智负担最低）**：
-  - `BumpArena`、`BumpArena<'a>`、`arena T`、`arena(mut) T`、`arena('a) T`、`arena(mut, 'a) T`、`arena str`、`arena []T`、`arena(mut) []T`、`arena(mut, 'a) []T` 全部放开 **`Send = true`**（`DomainBound = false`），保持 **`Sync = false`**（单时刻单线程独占归属，通过 `own` 跨线程移交）；
-  - 移交时**无需遍历或改写运行期对象树中的任何 `arena T` 指针**（10 万个 `arena T` 指针随运行期对象树移交的成本恒为 **$O(1)$**，只切换 `ArenaTable[a.idx]` 一个表项的 `owner_domain`）；
-  - 顺带补齐外部函数通过 `fn visit(n: arena('a) T)` 直接声明形参品牌 `'a` 的规则（无需强迫暴露并传递 `BumpArena<'a>`），以及在 Arena 中直接按长度分配并原地回填平凡对象数组的能力（`a.alloc_slice_fill(n, fill) -> arena(mut, 'a) []T`）。
+  - 将 `DomainBound`（载体亲和：禁跨 `WorkStealing` `.await`、禁入错误载荷 `E0217`、禁入 `ThreadLocal`/`FiberLocal`）与跨线程所有权移交 `Send` 解耦；
+  - 对 `BumpArena`、品牌封闭宿主 `Document` 以及 `arena T`、`arena(mut) T`、`arena str`、`arena []T`、`arena(mut) []T` 放开显式跨线程移交边界的 **`Send = true`**，保持 **`Sync = false`**（单时刻单载体独占归属）；
+  - 限定跨线程移交的载荷中，`BumpArena` 主柄本身只出现在**静态已知的字段路径**上（禁止将动态主柄容器 `Vec<BumpArena>` 跨线程 `Send`，禁止将 `BumpArena` 放入 `shared(mutex)`），而装有任意多个 `arena T` 胖指针的动态容器（如 `Vec<CombatUnit>`）在移交时**无需遍历或改写任何 `arena T` 指针**，只切换静态字段上 `BumpArena` 表项的 `owner_domain`（复杂度 $O(K_{\text{arenas}})$，与 `arena T` 指针数量无关）。
 - **B（L0 安全公理硬保证）**：
-  - **移交前零锁定检查**：线程 $T_A$ 交出 `own arena` 时，运行期强制校验 `table[a.idx].borrow == 0`（无任何活跃的无品牌 `.get()` / `.get_mut()` 借用锁）；若 `borrow != 0`，当场触发可恢复级故障 **`RUNTIME_BORROW_VIOLATION`** 阻断移交；
+  - **移交前零锁定检查**：线程 $T_A$ 交出 `own arena` 时，运行期强制校验 `table[a.idx].borrow == 0`（无任何活跃的无品牌 `.get()` / `.get_mut()` 借用或视图锁）；若 `borrow != 0`，当场触发可恢复级故障 **`RUNTIME_BORROW_VIOLATION`** 阻断移交（多 Arena 结构体按序握手失败时回滚已解绑表项）；
   - **原线程残留指针确定性失效**：一旦移交成功，`table[a.idx].owner_domain` 切换为目标线程 $T_B$；原线程 $T_A$ 上任何残留的无品牌 `arena T` 副本此后调用 `.get()` / `.get_mut()` 时，因校验 `table[idx].owner_domain == current_domain` 失败，**确定性返回 `Err(ArenaError.Invalid)`**，绝不触碰 `borrow` 计数与底层对象内存。
-- **C（实现期常数成本极低）**：
-  - 全局 `ArenaTable` 采用两级分段定长页数组（寻址零锁）+ 线程本地空闲 `idx` 缓存（创建/销毁快路径零锁）；
-  - 因 `Sync = false` 保证任一时刻至多只有一个线程满足 `owner_domain == current_domain`，故本线程内的 `bump_ptr` 分配、`borrow` 读者计数增减以及 `arena(mut) T` 写入**全部保持非原子指令**，仅在 `.get()` 入口增加一次单指令 `owner_domain` 比较！
+- **C（实现期优化目标，待实测）**：
+  - 全局 `ArenaTable` 采用两级分段定长页数组（寻址零锁）+ 载体本地空闲 `idx` 列表（确定性 LIFO 复用）；
+  - 因 `Sync = false` 保证任一时刻至多只有一个线程满足 `owner_domain == current_domain`，故本线程内的 `bump_ptr` 分配、`borrow` 读者计数增减以及 `arena(mut) T` 写入全部保持非原子指令，仅在 `.get()` 入口增加一次 `owner_domain` 比较（性能开销为目标值，待 `S2.3`/`S3.x` 实测）。
 
 ---
 
@@ -57,25 +59,27 @@
 将 `ArenaTable` 由“每个执行载体一张”改为**进程级全局唯一表**：
 
 ```c
-#define JN_DOMAIN_UNBOUND  0u   /* 跨线程移交在途，或表项已销毁空闲 */
+#define JN_DOMAIN_UNBOUND  0ull  /* 跨线程移交在途，或表项已销毁空闲 */
 
 typedef struct JnArenaEntry {
-    uint32_t gen;               /* 代际号：域销毁时 gen++，饱和 (u32::MAX) 即永久退役 */
-    uint32_t owner_domain;      /* _Atomic uint32_t：当前独占拥有该 Arena 的并发域 ID */
-    uint32_t borrow;            /* 活跃读者/可写借用计数（仅在 owner_domain == current_domain 的线程内非原子增减） */
-    uint32_t pending;           /* 延迟释放标记（1 = 销毁时 borrow > 0，待最后一个借用退出时释放块） */
-    void*    pending_head;      /* 待释放的首块头部指针 JnArenaHeader* */
-} JnArenaEntry;
+    uint64_t owner_domain;       /* _Atomic uint64_t：当前独占拥有该 Arena 的并发域 ID（64 位单调不回绕） */
+    uint32_t gen;                /* 代际号：域销毁时 gen++，饱和 (u32::MAX) 即永久退役 */
+    uint32_t borrow;             /* 活跃读者/可写借用计数（仅在 owner_domain == current_domain 的载体上非原子增减） */
+    uint32_t pending;            /* 延迟释放标记（1 = 销毁时 borrow > 0，待最后一个借用退出时释放块） */
+    uint32_t _pad;
+    void*    pending_head;       /* 待释放的首块头部指针 JnArenaHeader* */
+} JnArenaEntry;                  /* 32B 对齐 */
 ```
 
-1. **两级分段寻址与线程本地空闲缓存**：
+1. **两级分段寻址与确定性空闲复用（修复 M3/M8）**：
    - 全局表组织为页指针数组 `JnArenaEntry* pages[MAX_PAGES]`（例如每页 $4096$ 项），已分配的页终身不搬移、不释放；任意线程通过 `pages[idx >> 12][idx & 0xFFF]` 寻址表项无需加锁；
-   - 每个执行载体维护本地空闲 `idx` 小缓存（local freelist），`BumpArena.new(cap)` 从本地缓存取 `idx`，写入当前 `gen`、`borrow = 0`、`owner_domain = current_domain_id`；
+   - 每个执行载体维护本地确定性空闲 `idx` 栈（local LIFO freelist），批量向全局页分配器申请空闲段，销毁时归还到当前属主载体的本地 freelist，保持单域及 `DeterministicSim` 下的表项分配顺序确定性；
    - `gen == u32::MAX` 的表项在销毁后永久退役（不归还 freelist），彻底杜绝 $2^{32}$ 次回绕后悬挂指针碰撞。
-2. **并发域身份 `current_domain_id`（对齐 `next/02`）**：
-   - 每个 `ThreadPinned` / `StrandSerial` 堆域或独立 OS 线程拥有进程内全局唯一的非零 `domain_id: u32`；
+2. **并发域身份 `current_domain_id: u64` 的不回绕不复用规则（修复 M7，对齐公理 A11）**：
+   - 进程维护全局原子递增计数器 `static _Atomic uint64_t g_next_domain_id = 1;`；
+   - 每个新建的 `ThreadPinned` / `StrandSerial` 堆域或 `WorkStealing` worker 线程在启动时通过 `atomic_fetch_add(&g_next_domain_id, 1)` 领取全局唯一的非零 `domain_id: u64`，**终身不复用、64 位永不回绕**；
    - 当 `StrandSerial` 纤程在不同 worker 线程间整体迁移时，其所属堆域的 `domain_id` 保持不变，域内持有的 `BumpArena` 与 `arena T` 无需额外更新；
-   - `WorkStealing` 池中每个 worker 线程拥有各自的 `domain_id`。
+   - `WorkStealing` 池中每个 worker 线程拥有各自的 `domain_id`（且 `WorkStealing` 任务禁止跨 `.await` 持有 `BumpArena` / `arena T`，见 §2.5）。
 
 ### 2.2 表项生命周期与跨线程移交状态机
 
@@ -94,142 +98,110 @@ stateDiagram-v2
 
 ### 2.3 无品牌 `arena T` 访问校验规则（修订 `next/04 §4.1`）
 
-当对不带品牌的 `x: arena T`、`arena(mut) T`、`arena str`、`arena []T` 调用 `x.get()`、`x.get_opt()` 或 `x.get_mut()` 时：
+当对不带品牌的 `x: arena T`、`arena(mut) T`、`arena str`、`arena []T`、`arena(mut) []T` 调用 `x.get()`、`x.get_opt()` 或 `x.get_mut()` 时：
 
-1. **空值检查**：若 `x.idx == u32::MAX`，返回 `Err(ArenaError.Invalid)`（`get_opt()` 返回 `null`）；
+1. **空值检查**：若 `x.idx == u32::MAX`（空指针），返回 `Err(ArenaError.Invalid)`（`get_opt()` 返回 `null`）；
 2. **归属域与代际号双重校验**：
    ```c
-   uint32_t owner = atomic_load_explicit(&entry->owner_domain, memory_order_acquire);
+   uint64_t owner = atomic_load_explicit(&entry->owner_domain, memory_order_acquire);
    if (owner != current_domain_id || entry->gen != x.gen) {
        return Err(ArenaError_Invalid);
    }
    ```
-   - **安全推论**：若 `x` 是残留在原线程 $T_A$ 上的旧副本，而所属 `BumpArena` 正在跨线程传输在途（`owner == 0`）或已移交给线程 $T_B$（`owner == T_B`），`owner != current_domain_id` 必然命中，**在触碰 `entry->borrow` 或解引用 `x.obj` 之前即安全返回 `ArenaError.Invalid`**！
+   - **安全推论与非单调性说明（修复 M7）**：若 `x` 是残留在原线程 $T_A$ 上的旧副本，而所属 `BumpArena` 正在跨线程传输在途（`owner == 0`）或已移交给线程 $T_B$（`owner == T_B`），`owner != current_domain_id` 必然命中，**在触碰 `entry->borrow` 或解引用 `x.obj` 之前即安全返回 `ArenaError.Invalid`**（若此后该 `BumpArena` 又通过 `own` 移交回 $T_A$ 且未销毁，则 $T_A$ 上的 `x.get()` 重新有效；任一时刻仍至多只有一个载体满足 `owner == current_domain_id`）。
 3. **本线程借用计数登记**：
    - 通过上述校验后，当前线程必定是该 Arena 的唯一拥有者线程（`owner == current_domain_id`）；
    - 执行非原子递增 `entry->borrow++`（若已达 `u32::MAX` 则触发 `BORROW_COUNT_OVERFLOW`），在借用绑定退出作用域时执行 `entry->borrow--`（若归零且 `entry->pending == 1` 则释放 `pending_head` 块链表并回收表项）。
 
-### 2.4 跨线程移交 `BumpArena` 的两阶段握手协议（新增 `next/04 §7.2`）
+### 2.4 跨线程移交边界表、静态路径限制与两阶段握手协议（修复 M2，新增 `next/04 §7.2`）
 
-当 `BumpArena`（或递归包含 `BumpArena` / `BumpArena<'a>` 字段的复合类型，如 `GameScene`、`Document`）通过跨线程边界（`WorkPool.spawn_parallel`、`SyncContext` 投递、`Channel.send/recv`、`shared(mutex)` 临界区进出）移交所有权时：
+1. **静态字段路径准入规则（为什么不需要 `JnTypeDict` 钩子与 `shared(mutex)` 钩子）**：
+   - 定义类型谓词 `ContainsOwningArena(T)`：`T` 为 `BumpArena`、`BumpArena<'a>`，或递归含有 `ContainsOwningArena` 字段的 `struct` / `enum` / 元组 / 定长数组 `[N]U`；
+   - **禁止动态主柄容器与互斥锁包裹**：
+     - 若泛型容器（如 `Vec<U>`、`HashMap<K, V>`、`SlotBuf<U>`）或动态特征对象、堆闭包中 `ContainsOwningArena(U) == true`，则该容器类型 **`Send = false`**（报 `E0704_CROSS_DOMAIN_SEND`）——即禁止将动态数量的 `BumpArena` 主柄装进 `Vec<BumpArena>` 跨线程移交；
+     - 禁止将 `ContainsOwningArena(T)` 的类型放入 `shared(mode) T`（含 `shared(mutex)`，报 `E0704`）；
+     - **反之，无品牌胖指针 `arena T`、`arena(mut) T`、`arena str`、`arena []T`、`arena(mut) []T` 的 `ContainsOwningArena == false`！** 它们可以任意装入 `Vec<CombatUnit>`、`HashMap` 等动态容器并自由跨线程移交，且移交时对容器**零遍历、零钩子**！
+   - 由此，任何跨线程移交的载荷类型 `T` 中所含的 `BumpArena` 主柄必定位于**编译期静态已知的有限条字段/变体路径**上（设为 $a_1, a_2, \dots, a_k$，通常 $k = 1$）。
+2. **完整的跨线程移交握手位点表**：
+   - 位点 1：`Channel<T>.send(own v)` 发送入口与 `recv()` 接收出口；
+   - 位点 2：`SyncContext` 跨载体任务投递入参（移动捕获）与 `CompletionFuture<T>` 结果读取；
+   - 位点 3：`WorkPool.spawn_parallel` / 独立线程 `spawn` 的 `own` 捕获入参与任务返回值。
+3. **两阶段握手与多 Arena 回滚协议**：
+   - **阶段 1：发送端解绑检查（`__jn_arena_pre_send`，在发送方线程 $T_A$ 按序对 $a_1, \dots, a_k$ 执行）**：
+     - 对第 $i$ 个 `BumpArena` 字段 $a_i$，检查 `entry_i->borrow == 0`：
+       - 若 **`entry_i->borrow != 0`**：先将前序已解绑的 $a_1, \dots, a_{i-1}$ 的 `owner_domain` 恢复为 `current_domain_id`（**原子回滚，不留半解绑状态**），随后当场触发可恢复级故障 **`RUNTIME_BORROW_VIOLATION`**（扩展其诊断含义涵盖“跨线程移交 `BumpArena` 时仍存在活跃借用”）；
+       - 若 **`entry_i->borrow == 0`**：执行 `atomic_store_explicit(&entry_i->owner_domain, JN_DOMAIN_UNBOUND, memory_order_release)`。
+   - **阶段 2：接收端认领绑定（`__jn_arena_post_recv`，在接收方线程 $T_B$ 对 $a_1, \dots, a_k$ 执行）**：
+     - 逐个执行 `atomic_store_explicit(&entry_i->owner_domain, current_domain_id, memory_order_release)`；
+     - **在途销毁兜底**：若含 `BumpArena` 的值在通道缓冲队列中未被接收即因通道关闭而直接析构（此时 `owner_domain == JN_DOMAIN_UNBOUND` 且 `borrow == 0`），`BumpArena_drop` 直接递增 `entry->gen++` 并释放底层内存块链表。
 
-1. **阶段 1：发送端解绑检查（`__jn_arena_pre_send(&arena)`，在发送方线程 $T_A$ 执行）**
-   - 检查 `entry->owner_domain == current_domain_id`；
-   - **检查无品牌借用锁定计数 `entry->borrow == 0`**：
-     - 若 **`entry->borrow != 0`**：说明发送方线程 $T_A$ 上仍有通过 `p.get()` / `p.get_mut()` 获得的活跃借用（或从 `arena str` / `arena []T` 派生的活跃视图）正在锁定该 Arena，此时移交所有权会导致接收线程与发送线程的活跃借用并发冲突；**当场触发可恢复级故障 `RUNTIME_BORROW_VIOLATION`**（携带 Arena 逻辑身份 `(idx, gen)`），阻止跨线程发送！
-     - 若 **`entry->borrow == 0`**：执行 `atomic_store_explicit(&entry->owner_domain, JN_DOMAIN_UNBOUND, memory_order_release)`。
-2. **阶段 2：接收端认领绑定（`__jn_arena_post_recv(&arena)`，在接收方线程 $T_B$ 执行）**
-   - 接收方线程获得该 `BumpArena`（或含 `BumpArena` 的外层结构体）时，执行：
-     `atomic_store_explicit(&entry->owner_domain, current_domain_id, memory_order_release)`；
-   - **在途销毁兜底**：若含 `BumpArena` 的值在通道缓冲队列中未被接收即因通道关闭而直接析构（此时 `owner_domain == JN_DOMAIN_UNBOUND` 且 `borrow == 0`），`BumpArena_drop` 直接递增 `entry->gen++` 并释放底层内存块链表，完全安全。
-3. **为什么移交复杂度恒为 $O(1)$？**
-   - 编译器仅对 `NeedsDrop` 树中實際含 `BumpArena` 的字段织入 `__jn_arena_pre_send` / `__jn_arena_post_recv`；
-   - 无品牌胖指针 `arena T`（`16B { idx, gen, obj }`）与 `arena str` / `arena []T`（`24B`）均为 `TrivialCopy ∧ ¬NeedsDrop`，其内部不存储线程 ID，随 `Vec<RuntimeActor>` 等容器跨线程移动时**零遍历、零改写**，到达线程 $T_B$ 后直接凭原有的 `{ idx, gen }` 访问全局表项 `ArenaTable[idx]` 即可通过 `owner_domain == T_B` 校验！
+### 2.5 `WorkStealing` 跨 `.await` 禁令与 `next/03 §12` 域退出衔接（修复 Blocker A1 & Major M3）
+
+1. **`WorkStealing` 任务帧不得跨 `.await` 持有 `BumpArena` 或 `arena T`（修复 A1）**：
+   - 在 `WorkStealing` 调度池中，纤程从 `.await` 挂起点恢复时可能被另一个 worker 线程窃取（`current_domain_id` 发生改变），且 `.await` 恢复点不是通道发送边界、不执行 `owner_domain` 握手；
+   - 因此，保持 `BumpArena` 与 `arena T` 族的 **`DomainBound = true`**，并在 `next/02 §5.1` 与 `next/04 §7` 明确规定：**`WorkStealing` 异步任务中，`BumpArena`、`BumpArena<'a>` 及一切 `arena` 指针不得跨越 `.await` 挂起点存活**（任务内不跨 `.await` 的同步词法块内仍可正常创建和使用 `BumpArena`）；编译期活跃变量分析在 `.await` 点检出存活的 Arena 类型绑定时报 `E0705_AWAIT_HOLDS_DOMAIN_BOUND`。
+2. **`DomainBound = true` 的其余守恒防线（修复 M3）**：
+   - 因为维持 **`DomainBound = true`**，现行规范中依赖 `DomainBound` 的三条防线 **100% 保持原样，不会连带放开**：
+     1. 错误载荷禁令 `E0217`：禁止错误类型携带 `arena T` 跨越 `raise` 拆栈边界；
+     2. `ThreadLocal` / `FiberLocal` 禁令 `E0713`（及 `M-CD-01`）：禁止将 `BumpArena` / `arena T` 存入线程/纤程局部静态槽；
+     3. 域退出清理（`next/03 §12` 第 7 步）：当一个独立堆域/载体退出时，仅回收 `owner_domain == exiting_domain_id` 的残留表项与本地 freelist，已移交其他载体的 `BumpArena` 不受影响。
 
 ---
 
-## 3. 品牌轨（`BumpArena<'a>` & `arena('a) T`）的跨线程安全性与外部访问增强
+## 3. 品牌轨（`BumpArena<'a>` & `arena('a) T`）的跨线程闭合规则
 
 ### 3.1 为什么免检的品牌指针 `arena('a) T` 不会留在原线程造成跨线程悬垂？
 
-带品牌的 `arena('a) T` 在品牌存活期内允许免 `.get()` 直接访问字段（不查 `ArenaTable`）。当开放 `Send` 后，以下两条静态规则（现行规范已具备第 1 条，本提案明确第 2 条）保证**免检的品牌指针绝对不可能与它的 `BumpArena<'a>` 分居两个线程**：
+带品牌的 `arena('a) T` 在品牌存活期内允许免 `.get()` 直接访问字段（不查 `ArenaTable`）。当开放 `Send` 后，以下两条静态规则保证**免检的品牌指针绝对不可能与它的 `BumpArena<'a>` 分居两个线程**：
 
 1. **移动 `own arena` / `own doc` 即编译期 Kill 点（现行 `next/04 §0.1 #25 F-04`）**：
    - 在线程 $T_A$ 的函数内，一旦将 `own a: BumpArena<'a>` 装入宿主或将 `own doc: Document` 发送给其他线程，原线程上的 `a` / `doc` 立即到达 kill 点（`Moved`）；
    - 原线程上此前从 `a` 或 `doc` 取出的任何同品牌局部指针 `p: arena('a) Node` 的静态存活证明即时切断，后续在原线程上直接访问 `p.kind` 在编译期直接报 **`E0329_ARENA_ACCESS_UNPROVEN`**！
    - 若原线程在发送前将 `p` 擦除品牌展宽为无品牌 `u: arena Node`（或改为调用 `p.get()?`），则自动落入 §2.3 的运行期全局表检查，因 `owner_domain` 已切换为 $T_B$ 而确定性返回 `Err(ArenaError.Invalid)`！
 2. **禁止跨线程闭包/通道单独捕获或传输自由品牌参数 `'a`（新增 `next/04 §7.3`）**：
-   - 跨线程投递边界（如 `WorkPool.spawn_parallel` 的闭包捕获集、`Channel<T>` 的元素类型）要求被传输类型 `T` 是**品牌闭合的（Brand-Closed）**：
-     - 要么 `T` 不含品牌参数 `'a`（如 `BumpArena`、无品牌 `arena Node`、`GameScene`）；
-     - 要么 `'a` 已由品牌宿主结构体（如 `struct Document { arena: BumpArena<'a>, root: arena('a) AstNode }`）在结构体内部存在性封闭（受 `F-02` 写一次 `E0333` 与 `F-05` 禁部分解构 `E0334` 保护，`BumpArena<'a>` 与 `arena('a) AstNode` 永远作为原子整体一起跨线程移动）！
-   - 禁止在函数内保持 `a: BumpArena<'a>` 留在父线程的同时，在 `spawn_parallel` 子线程闭包中单独捕获带自由品牌 `'a` 的 `p: arena('a) Node`（或反之，单独捕获 `own a: BumpArena<'a>` 而把 `p: arena('a) Node` 留在外层被并发使用），违者报 **`E0704_CROSS_DOMAIN_SEND`**（提示封装为品牌宿主结构体整体移交，或展宽为无品牌 `arena T` 连同 `BumpArena` 一起移交）。
+   - 跨线程投递边界要求被传输类型 `T` 是**品牌闭合的（Brand-Closed）**：
+     - 要么 `T` 不含品牌参数 `'a`（如 `BumpArena`、无品牌 `arena Node`、`StageBundle`）；
+     - 要么 `'a` 已由品牌宿主结构体（如 `struct CompilationUnit { arena: BumpArena<'a>, root: arena(mut, 'a) AstNode }`）在结构体内部存在性封闭（受 `F-02` 写一次 `E0333` 与 `F-05` 禁部分解构 `E0334` 保护，`BumpArena<'a>` 与 `arena('a) AstNode` 永远作为原子整体一起跨线程移动）！
+   - 禁止在函数内保持 `a: BumpArena<'a>` 留在父线程的同时，在子线程闭包中单独捕获带自由品牌 `'a` 的 `p: arena('a) Node`，违者报 **`E0704_CROSS_DOMAIN_SEND`**。
 
-### 3.2 外部函数形参直接声明品牌 `'a`（修订 `next/04 §0.1 #23` & `§4.4`）
+### 3.2 外部辅助函数访问品牌宿主的规范写法（撤回原 v1.1 §3.2，修复 Blocker A4）
 
-为解决“外部代码拿到品牌宿主 `doc: Document`（其中 `doc.arena` 为私有字段）时，如何不退化为无品牌 `arena T` 即可编写外部递归/辅助函数访问节点”的问题：
-
-- **放宽参数品牌声明规则**：
-  - 原规则：仅当函数形参写出 `a: BumpArena<'a>` 时才引入签名品牌参数 `'a`；
-  - **新规则**：函数形参列表中出现 **`BumpArena<'a>`、`arena('a) T`、`arena(mut, 'a) T`、`arena('a) str`、`arena('a) []T` 或 `arena(mut, 'a) []T`**（及其可空形式 `arena('a)? T`）时，均合法引入该函数的全称品牌参数 `'a`！
-- **调用期宿主借用锁定**：
-  - 当调用方以品牌宿主的字段或方法返回值作为实参调用该函数（如 `eval_tree(doc.root)`）时，编译器将 `'a` 实例化为 `doc` 的实例品牌，并在该次函数调用期间对宿主 `doc` 施加普通只读词法借用锁（确保调用期间 `doc` 不会被销毁或移走）；
-  - 被调函数内部及后续递归调用可全程免 `.get()` 直接访问所有同品牌 `'a` 节点字段！
+> **撤回说明**：v1.1 曾提议允许外部函数仅凭形参 `n: arena('a) T`（不带 `BumpArena<'a>`）引入品牌 `'a`。独立评审 A4 指出该设计在局部变量转发 `g(p, own doc)`、`async fn` 冷 `Fiber` 挂起以及 `heap fn` 捕获时会脱离宿主借用锁导致悬垂解引用。
+> **拍板裁定**：**撤回原 §3.2**，严格维持现行 `next/04 §4.4` 规则——**函数签名中的品牌 `'a` 只能由 `a: BumpArena<'a>` 形参（或品牌宿主结构体自身的方法 `impl CompilationUnit`）引入**。外部辅助函数可直接写为宿主方法，或显式传入 `(a: BumpArena<'a>, n: arena(mut, 'a) AstNode)`。
 
 ---
 
-## 4. Arena 平凡对象数组分配与可写动态切片 `arena(mut) []T`（L0 不变式 I 闭合）
+## 4. 可写动态切片 `arena(mut) []T` 与窄化警告协议（已拆出并入 `P-07 §3.3.2`）
 
-### 4.1 痛点背景：为什么需要 `arena(mut) []T` 与 `alloc_slice_fill`？
-
-在 [`37_p20_v3_arena_slice_delta_dry_run.md`](../tests/37_p20_v3_arena_slice_delta_dry_run.md) 与 [`P-07 §3.3.2`](./compile_time_spin_and_syntax_tail_proposal.md) 中，动态长度的 Arena 切片被设计为**只读 `arena []T` / `arena('a) []T`**（`E0323` 禁止 `arena(mut) []T`），且仅提供从已有切片拷贝创建的 `a.alloc_slice(src: []T)`。这带来两个工程不便：
-1. **无法在 Arena 中按运行期长度直接分配数组**：若想在 Arena 中分配 `n` 个 `AstNode` 或 `Vertex` 组成的动态数组，必须先在普通堆上构造一个 `Vec<T>` 填满元素，再调 `a.alloc_slice(vec.as_slice())` 拷贝进 Arena，再销毁临时 `Vec<T>`，凭空多出一次堆分配与整块拷贝；
-2. **无法对 Arena 动态数组元素做多阶段原地回填**：在编译器（如二阶段回填 AST 节点数组中的 `inferred_type`）或仿真场景中，即便 `AstNode` 是平凡对象（`ArenaStorable`），只要放进 `arena('a) []AstNode` 就变成了只读，迫使用户退回“切片里再套一层指针 `arena('a) []arena(mut, 'a) AstNode`”的二次间接寻址。
-
-### 4.2 根因复盘：为何 `37 号` 曾禁止 `arena(mut) []T`？如何零妥协闭合 L0 不变式 I？
-
-回看 [`37_p20_v3_arena_slice_delta_dry_run.md`](../tests/37_p20_v3_arena_slice_delta_dry_run.md) §1.1 的 **核心不变式 I（无指向可写 Arena 内部的窄化引用）**：
-- Jenny 的安全基石是：**任何函数的 `self`、非平凡 `mut` 形参、或普通 `[]T` 视图，其底层内存地址绝不落入可写 `arena(mut)` 对象内部**（否则被调函数拿到普通 `[]T` 视图后不知道它来自 Arena，可能在 `if v[0] is P.Ptr(leaf)` 分支借用载荷期间，通过别名 `arena(mut)` 覆写 `v[0]` 造成标签撕裂）；
-- 在 `37 号 §2.2` 中，因为允许了 `arena []T` **转换/窄化为普通 `[]T` 视图**（`val v: []T = s.get()?`），为了不让普通 `[]T` 视图指向可写 Arena 内存，才被迫禁止了 `arena(mut) []T`。
-
-**闭合方案：让动态长度的 `arena []T` / `arena(mut) []T` 与编译期定长数组 `arena [N]T` / `arena(mut) [N]T` 遵循完全统一的内建索引与值拷贝规则！**
-1. **禁止 `arena []T` / `arena(mut) []T` 转换为普通 `[]T` 视图（复用 `E0325_ARENA_SLICE_VIEW`）**：
-   - 正如 `37 号 §1.1` 对 Arena 内嵌定长数组 `[N]T` 禁止取 `[]T` 视图（报 `E0325`）而直接支持下标读写一样，`arena []T`、`arena(mut) []T`、`arena('a) []T`、`arena(mut, 'a) []T` **本身就是一等公民切片类型，不向普通 `[]T` 视图窄化**（只有不含枚举且永不可写的 `arena str` / `arena('a) str` 可窄化为只读 `str` 视图）；
-   - 如此一来，**不变式 I 100% 自动成立**：全程序依然没有任何普通 `[]T` 视图能指向可写 Arena 内存！
-2. **一等公民下标读取、路径写入、子切片与 `for` 迭代（完全满足 `37 号` 引理 L）**：
-   - **元素类型准入**：`T: ArenaStorable`（即 `TrivialCopy`、不含堆容器与资源句柄，可为标量、`struct`、`enum`、定长数组或嵌套 `arena` 指针）；
-   - **物理布局（24B）**：`{ idx: u32, gen: u32, ptr: *T, len: isize }`（与 `arena str` 完全同构，非空不变量，空切片用 `{ idx: 0, gen: 0, ptr: dangling_aligned<T>(), len: 0 }` 表示，禁止 `?` 可空包装）；
-   - **子类型隐式降级**：`arena(mut, 'a) []T <: arena('a) []T <: arena []T`，且 `arena(mut, 'a) []T <: arena(mut) []T <: arena []T`；
-   - **直接下标与固定偏移路径访问**：
-     - 对品牌版 `s: arena('a) []T` 或 `s: arena(mut, 'a) []T`（以及无品牌版经 `val b = s.get()?` / `var m = s.get_mut()?` 校验绑定后的局部切片访问器）：
-       - **读取（`s[i]` / `s[i].field`）**：运行期做 `0 <= i < s.len()` 边界检查后，**按位拷贝（`TrivialCopy`）**读取元素或字段值；若在 `if` / `match` 枚举模式匹配判别式位置出现 `s[i]`（如 `if s[i] is Expr.Add(l, r)`），按 `37 号 R6` 先将 `s[i]` 整值按位拷贝到栈上隐藏匿名临时量再匹配，分支内絕不持有指向 Arena 槽位的内部引用；
-       - **写入（仅限 `arena(mut, 'a) []T` 或 `s.get_mut()?`）**：允许沿固定布局偏移路径直接写入元素或字段：`s[i] = val_t`、`s[i].field = val_f`、`s[i].arr[j] = val_e`！若路径中间跨越枚举载荷或调用需借用槽位的方法，仍由 `E0324_ARENA_MUT_BORROW` 拦截；
-       - **子切片（`s[i..j]`）**：$O(1)$ 零拷贝返回同域同品牌的 `arena('a) []T` 或 `arena(mut, 'a) []T`（携带原 `idx, gen` 与偏移后的 `ptr + i, j - i`）；
-       - **`for x in s` 迭代**：编译期展开为按索引下标遍历（每次迭代按位拷贝 `val x: T = s[__idx]`），不生成普通 `[]T` 迭代器视图。
-
-### 4.3 Arena 数组分配的三种正交方式与内建方法表
-
-| 需求场景 | 分配语法 / 内建 API | 返回类型（品牌池 `a: BumpArena<'a>` / 无品牌池 `a: BumpArena`） | 物理大小 | 说明 |
-| :--- | :--- | :--- | :---: | :--- |
-| **1. 编译期已知常数长度 `N` 的定长数组** | `new arena(a) [N]T { fill: v }` 或 `{ e1, e2, ... }` | `arena(mut, 'a) [N]T` / `arena(mut) [N]T` | **16B** | 编译期已知大小，直接返回定长数组指针，可隐式降级为只读 `arena('a) [N]T` |
-| **2. 运行期已知长度 `n`、直接分配并原地填充** | **`a.alloc_slice_fill<T>(n: isize, fill: T)`** | **`arena(mut, 'a) []T` / `arena(mut) []T`** | **24B** | **无需临时 `Vec<T>`**！检查 `0 <= n <= MAX_SLICE_LEN`（负数触发 `STACK_ALLOC_BAD_LENGTH`），在 Arena 连续分配 `n` 个 `T` 并初始化为 `fill`，返回可写动态切片（可原地修改 `s[i] = ...`，也可隐式降级为只读 `arena('a) []T`） |
-| **3. 从已有切片 `[]T` 拷贝进 Arena** | **`a.alloc_slice<T>(src: []T)`** | **`arena(mut, 'a) []T` / `arena(mut) []T`** | **24B** | 将 `src` 的 `len` 个元素按位拷贝至 Arena 连续内存，返回可写动态切片（可隐式降级为只读 `arena('a) []T` / `arena []T`） |
-
-同步更新 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md) 中 `BumpArena` 与 `arena []T` / `arena(mut) []T` 的内建方法表：
-
-| 宿主类型 | 方法名 | 签名 | 语义说明 |
-| :--- | :--- | :--- | :--- |
-| `BumpArena` | `alloc_slice` | `fn(mut self, src: []T) -> arena(mut) []T where T: ArenaStorable` | 在无品牌 Arena 中拷贝分配可写切片（可隐式降级为 `arena []T`） |
-| `BumpArena` | `alloc_slice_fill` | `fn(mut self, n: isize, fill: T) -> arena(mut) []T where T: ArenaStorable` | 在无品牌 Arena 中按运行期长度 `n` 直接分配并以 `fill` 初始化可写切片 |
-| `BumpArena<'a>` | `alloc_slice` | `fn(mut self, src: []T) -> arena(mut, 'a) []T where T: ArenaStorable` | 在品牌 Arena 中拷贝分配同品牌可写切片（可隐式降级为 `arena('a) []T`） |
-| `BumpArena<'a>` | `alloc_slice_fill` | `fn(mut self, n: isize, fill: T) -> arena(mut, 'a) []T where T: ArenaStorable` | 在品牌 Arena 中按运行期长度 `n` 直接分配并以 `fill` 初始化同品牌可写切片 |
-| `arena []T` / `arena(mut) []T` | `len` | `fn(self) -> isize` | 直接读取 24B 胖切片的 `len` 字段（无需校验 `ArenaTable`） |
-| `arena []T` / `arena(mut) []T` | `get` | `fn(self) -> arena('guard) []T ! ArenaError` | 校验 `owner_domain == current_domain && gen == self.gen` 并加借用锁 `borrow++`，返回作用域内可直接 `b[i]` 读取的受保护切片绑定 |
-| `arena(mut) []T` | `get_mut` | `fn(self) -> arena(mut, 'guard) []T ! ArenaError` | 校验 `owner_domain == current_domain && gen == self.gen` 并加借用锁 `borrow++`，返回作用域内可直接 `m[i] = v` / `m[i].f = v` 读写的受保护切片绑定 |
-| `arena('a) []T` / `arena(mut, 'a) []T` | `len` | `fn(self) -> isize` | 直接返回切片长度；品牌切片无需 `.get()` 即可直接 `s[i]`、`s[i..j]`、`for x in s`（及 `arena(mut, 'a) []T` 的 `s[i] = v` / `s[i].f = v`） |
+> **拆分说明（对应评审 A.5“甲”部分）**：
+> 根据独立评审建议与用户拍板，关于 Arena 可写动态切片 `arena(mut) []T`、`alloc_slice_fill(n, fill)`、元素指针寻址 `s.at(i)` 以及窄化默认警告 `W0302_ARENA_MUT_SLICE_NARROWING` + `@safe("...")` 消警协议的完整规范细则，**已直接合入 [`P-07 §3.3.2–§3.3.5`](./compile_time_spin_and_syntax_tail_proposal.md)**，随阶段 2 `S2.3` 先行落地。核心要点摘要如下：
+> 1. **分配 API（接收者均为只读 `self`，空切片保留 `{ idx: a.idx, gen: a.gen }`，修复 M5/M6）**：
+>    - `a.alloc_slice(src: []T)` $\rightarrow$ 返回只读 `arena('a) []T` / `arena []T`（取 `[]T` 视图零警告）；
+>    - `a.alloc_slice_fill(n: isize, fill: T)` 与 `a.alloc_slice_mut(src: []T)` $\rightarrow$ 返回可写 `arena(mut, 'a) []T` / `arena(mut) []T`（`n < 0` 触发 `ARENA_SLICE_BAD_LENGTH`）。
+> 2. **元素寻址 `s.at(i)`（修复 Blocker A2）**：
+>    - `s.at(i: isize)` 检查 `0 <= i < s.len()`（越界触发 `INDEX_OUT_OF_BOUNDS`），返回指向第 `i` 个元素的单对象胖指针 `arena(mut, 'a) T` / `arena('a) T`（无品牌返回 `arena(mut) T` / `arena T`）。
+> 3. **窄化与取视图警告协议（修复 Blocker A3，对齐 [39 号推演 §3.4](../tests/39_arena_alias_write_rederivation.md)）**：
+>    - 允许 `arena(mut) []T` 隐式窄化为 `arena []T` 或借用为 `[]T` 视图（L0 内存安全已由 39 号证明）；
+>    - 窄化或从 `arena(mut) []T` 取 `[]T` 视图时发出默认警告 **`W0302_ARENA_MUT_SLICE_NARROWING`**，提醒此处只读借用不排除其他 `arena(mut) []T` 副本写入；用户可标注 **`@safe("...")`** 申明消除警告。
 
 ---
 
-## 5. 类型谓词表（`next/01 §4.3`）更新清单
+## 5. 类型谓词表（`next/01 §4.3` & `next/02 §5.1`）更新清单（阶段 3 `S3.x` 合入）
 
-在 [`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §4.3 与 `compiler/src/verify/predicates.ts` 中，更新 Arena 相关类型的 `DomainBound`、`Send` 与 `Sync` 列：
+在 [`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §4.3、[`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §5.1 与 `compiler/src/verify/predicates.ts` 中，保持 `DomainBound = true`，将静态路径下的 `Send` 更新为 `true`（`Sync` 保持 `false`）：
 
-| 类型构造器 | 所有权分类 | `NeedsDrop` | `IsView` | `TreeOnly` | `DomainBound` | `ArenaStorable` | `MayContainStrongGc` | `Send` | `Sync` |
+| 类型构造器 | 所有权分类 | `NeedsDrop` | `IsView` | `TreeOnly` | `DomainBound` | `ContainsOwningArena` | `ArenaStorable` | `Send` *(阶段 3 `S3.x` 启用)* | `Sync` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`BumpArena` / `BumpArena<'a>`** | `UniqueMove` | `true` | `false` | `false` | **`false`** *(原 `true`)* | `false` | `false` | **`true`** *(原 `false`)* | `false` |
-| **`arena T` / `arena('a) T`** | `TrivialCopy` | `false` | `false` | `false` | **`false`** *(原 `true`)* | `true` | `false` | **`true` (`T: Send`)** *(原 `false`)* | `false` |
-| **`arena(mut) T` / `arena(mut, 'a) T`** | `TrivialCopy` | `false` | `false` | `false` | **`false`** *(原 `true`)* | `true` | `false` | **`true` (`T: Send`)** *(原 `false`)* | `false` |
-| **`arena str` / `arena('a) str`** | `TrivialCopy` | `false` | `false` | `false` | **`false`** *(原 `true`)* | `true` | `false` | **`true`** *(原 `false`)* | `false` |
-| **`arena []T` / `arena('a) []T`** | `TrivialCopy` | `false` | `false` | `false` | **`false`** *(原 `true`)* | `true` | `false` | **`true` (`T: Send`)** *(原 `false`)* | `false` |
-| **`arena(mut) []T` / `arena(mut, 'a) []T`** | `TrivialCopy` | `false` | `false` | `false` | **`false`** | `true` | `false` | **`true` (`T: Send`)** | `false` |
-
-> **为什么统一保持 `Sync = false`？**
-> 因为 `BumpArena` 的游标推进（`new arena(a)`）、无品牌 `.get()` 的 `entry->borrow` 计数增减、以及 `arena(mut) T` / `arena(mut) []T` 的字段与槽位写入均为非原子操作。保持 **`Send = true, Sync = false`** 意味着：
-> - Arena 及其关联对象树可以通过 `own` 在不同线程之间**自由移交所有权**（以及装入 `shared(mutex) T` 跨线程互斥访问）；
-> - 在任意时刻，至多只有一个线程拥有该 Arena 的访问权（`owner_domain == current_domain`），从而使单线程内的所有分配与读写保持 **100% 零原子指令开销与零数据竞争**！
+| **`BumpArena` / `BumpArena<'a>`** | `UniqueMove` | `true` | `false` | `false` | **`true`** *(保持不变)* | **`true`** | `false` | **`true`（仅限静态字段路径，禁入动态容器与 `shared`）** | `false` |
+| **`arena T` / `arena('a) T`** | `TrivialCopy` | `false` | `false` | `false` | **`true`** *(保持不变)* | `false` | `true` | **`true` (`T: Send`，需品牌闭合)** | `false` |
+| **`arena(mut) T` / `arena(mut, 'a) T`** | `TrivialCopy` | `false` | `false` | `false` | **`true`** *(保持不变)* | `false` | `true` | **`true` (`T: Send`，需品牌闭合)** | `false` |
+| **`arena str` / `arena('a) str`** | `TrivialCopy` | `false` | `false` | `false` | **`true`** *(保持不变)* | `false` | `true` | **`true`（需品牌闭合）** | `false` |
+| **`arena []T` / `arena('a) []T`** | `TrivialCopy` | `false` | `false` | `false` | **`true`** *(保持不变)* | `false` | `true` | **`true` (`T: Send`，需品牌闭合)** | `false` |
+| **`arena(mut) []T` / `arena(mut, 'a) []T`** | `TrivialCopy` | `false` | `false` | `false` | **`true`** *(保持不变)* | `false` | `true` | **`true` (`T: Send`，需品牌闭合)** | `false` |
 
 ---
 
-## 6. 两大典型工程范式验证
+## 6. 两大典型工程范式验证（已修正全部语法与类型细节）
 
 ### 范式 1：Arena 静态节点树 + 运行期对象树（持无品牌 `arena T`）跨线程移交
 
@@ -250,7 +222,7 @@ pub struct CombatUnit {
     pub active_skill: arena SkillProto   // 16B { idx, gen, obj }，TrivialCopy ∧ Send！
 }
 
-// 3. 完整关卡包：同时持有 BumpArena 与运行期对象树
+// 3. 完整关卡包：静态字段持有 BumpArena，动态容器持有运行期对象树
 pub struct StageBundle {
     pub proto_arena: BumpArena
     pub units: Vec<CombatUnit>
@@ -260,22 +232,25 @@ pub struct StageBundle {
 pub fn build_stage_on_worker(raw_name: str, levels: isize) -> StageBundle ! ArenaError {
     var a: BumpArena = BumpArena.new(65536)
 
-    // 直接在 Arena 中按运行期长度 levels 分配平凡数组并原地填充，无需先建 Vec<i32>！
-    val curve: arena(mut) []i32 = a.alloc_slice_fill(levels, 0)
+    // 直接在 Arena 中按运行期长度 levels 分配可写平凡数组并原地填充
+    val curve: arena(mut) []i32 = a.alloc_slice_fill(levels, 0i32)
     {
-        var m = curve.get_mut()?
+        val m = curve.get_mut()?
         var i: isize = 0
-        while i < m.len() {
-            m[i] = (i as i32 + 1) * 50
+        while i < curve.len() {
+            m[i] = (i.as<i32>() + 1i32) * 50i32
             i = i + 1
         }
     } // m 作用域结束，borrow 归零
+
+    @safe("curve 初始化填充已完成，后续无其他 arena(mut) []i32 副本写入")
+    val ro_curve: arena []i32 = curve    // 窄化为只读切片，@safe 消除 W0302 警告
 
     val slash: arena SkillProto = new arena(a) SkillProto {
         id: 101,
         name: a.alloc_str(raw_name),
         cooldown_ms: 500,
-        damage_curve: curve,             // arena(mut) []i32 隐式降级为只读 arena []i32
+        damage_curve: ro_curve,
         next_combo: null
     }
 
@@ -284,7 +259,7 @@ pub fn build_stage_on_worker(raw_name: str, levels: isize) -> StageBundle ! Aren
     units.push(CombatUnit { unit_id: 2, hp: 800,  active_skill: slash })
 
     // 跨线程返回 StageBundle：
-    // 发送端自动校验 a 的 borrow == 0 并置 owner_domain = UNBOUND；
+    // 发送端自动校验 proto_arena 的 borrow == 0 并置 owner_domain = UNBOUND；
     // 接收端主线程自动认领 owner_domain = main_domain，无需遍历修改 units 中的任何指针！
     return StageBundle { proto_arena: own a, units: own units }
 }
@@ -294,17 +269,17 @@ pub fn tick_stage_on_main(stage: StageBundle) -> i64 ! ArenaError {
     val u = stage.units[0]
     val skill = u.active_skill.get()?    // ✅ 全局表 owner_domain == main_domain 且 gen 匹配！
     val curve = skill.damage_curve.get()?
-    return skill.cooldown_ms + (curve[0] as i64)
+    return skill.cooldown_ms + curve[0].as<i64>()
 }
 ```
 
-### 范式 2：自包含品牌宿主 `CompilationUnit` 连续节点数组 `arena(mut, 'a) []AstNode` + 跨线程流水线移交
+### 范式 2：自包含品牌宿主 `CompilationUnit` 连续节点数组 `arena(mut, 'a) []AstNode` + `s.at(i)` 递归回填 + 跨线程移交
 
 ```jenny
 pub struct AstNode {
     pub kind: i64
     pub text: arena('a) str
-    pub children: arena(mut, 'a) []AstNode   // ✅ 连续存储的平凡 AstNode 可写动态数组（无需二次指针间接！）
+    pub children: arena(mut, 'a) []AstNode   // ✅ 连续存储的可写节点动态切片
     pub inferred_type: i64
 }
 
@@ -313,48 +288,49 @@ pub struct CompilationUnit {
     pub root: arena(mut, 'a) AstNode
 } // 品牌 'a 在宿主体内存在性封闭，CompilationUnit 满足 Send！
 
-// 外部独立辅助函数：直接通过形参 arena(mut, 'a) AstNode 声明品牌参数 'a，无需传 BumpArena<'a>
-pub fn annotate_types(n: arena(mut, 'a) AstNode, ty: i64) -> void {
+// 外部独立辅助函数：显式传入 a: BumpArena<'a> 引入品牌参数 'a（遵循 next/04 §4.4）
+pub fn annotate_types(a: BumpArena<'a>, n: arena(mut, 'a) AstNode, ty: i64) -> void {
     n.inferred_type = ty                     // ✅ 品牌静态证明存活且非空，直接免检写入！
     var i: isize = 0
     while i < n.children.len() {
         n.children[i].inferred_type = ty     // ✅ 直接沿连续数组下标原地回填字段！
-        annotate_types(n.children[i], ty)
+        annotate_types(a, n.children.at(i), ty) // ✅ s.at(i) 取出 arena(mut, 'a) AstNode 递归调用！
         i = i + 1
     }
 }
 
 // 线程 1（Parser）构建 AST 后移交给线程 2（TypeChecker）原地回填类型：
-pub fn run_typecheck_on_worker2(mut unit: CompilationUnit) -> CompilationUnit {
-    annotate_types(unit.root, 42)
+pub fn run_typecheck_on_worker2(own unit: CompilationUnit) -> CompilationUnit {
+    annotate_types(unit.arena, unit.root, 42)
     return own unit                          // ✅ 继续移交给下一阶段线程（Codegen）
 }
 ```
 
 ---
 
-## 7. 跨卷落地清单与实施阶段评估
+## 7. 分阶段落地路线与跨卷修改清单（采纳评审 A.5 拆分方案）
 
-### 7.1 建议合入时机：**阶段 2 `S2.3`（Arena 实现）开工前**
-- 目前编译器与 `jrt` 尚未实现 `S2.3`（`next/04` Arena 与 `ArenaTable`）。在 `S2.3` 开工前将本提案与 `P-07 §3.3` / `P-20 §6.3` 同批并入规范，可使 `S2.3` 直接按全局 `ArenaTable` + `owner_domain` 状态机 + `arena(mut) []T` 一次实现到位，零返工。
+### 7.1 三步分阶段合入计划
 
-### 7.2 跨卷同批修改点清单
+| 阶段 | 落地内容 | 目标里程碑 | 验证要求 |
+| :--- | :--- | :---: | :--- |
+| **第一步（甲）** | 可写切片 `arena(mut) []T`、`alloc_slice_fill`、`s.at(i)`、`W0302` 窄化警告 + `@safe` 消警协议 | **阶段 2 `S2.3` 前**<br>*(已并入 [`P-07 §3.3.2`](./compile_time_spin_and_syntax_tail_proposal.md))* | 随批次 2B′ 合入规范，在 `S2.3` 验证正反例语料 |
+| **第二步（乙）** | 进程级全局分段 `ArenaTable` 数据结构、表项预留 64 位 `owner_domain` 字段与不回绕 `domain_id` 分配器 | **阶段 2 `S2.3`**<br>*(实现层先行到位，规范层暂保持 `Send = false`)* | 单线程下 `owner_domain == current_domain` 恒成立，避免阶段 3 重构底层表结构 |
+| **第三步（丙）** | 跨线程两阶段握手（`__jn_arena_pre_send` / `__jn_arena_post_recv`）、静态路径 `Send = true` 放开、`WorkStealing` 跨 `.await` 禁令（`E0705`） | **阶段 3 `S3.x`**<br>*(并发与通道切片)* | 补齐跨线程移交专项纸面推演，并在多域 `jrt` 上运行级验证跨线程移交、残留指针 `Invalid` 与 `borrow != 0` 故障反例 |
+
+### 7.2 阶段 3（丙）跨卷同批修改点清单
 1. **`next/04_arena.md`**：
-   - §0.1 第 14、28、29 条及 §3.2：将“每个执行载体一张 `ArenaTable`”更新为“进程级全局 `ArenaTable`，表项含 `{ gen, owner_domain, borrow, pending, pending_head }`”；
-   - §1.2 & §5.1：补充 `arena(mut) []T` / `arena(mut, 'a) []T`（24B）以及 `a.alloc_slice_fill(n, fill)` / `a.alloc_slice(src)`，明确 `arena []T` / `arena(mut) []T` 直接支持下标读写、`s[i..j]` 子切片与 `for x in s` 值拷贝迭代，禁止窄化为普通 `[]T` 视图（`E0325`），保持不变式 I 与引理 L；
+   - §0.1 第 14、28、29 条及 §3.2：将“每个执行载体一张 `ArenaTable`”更新为“进程级全局 `ArenaTable`，表项含 `{ owner_domain: u64, gen: u32, borrow: u32, pending: u32, pending_head }`”；
    - §4.1：`x.get()` / `get_opt()` / `get_mut()` 校验条件更新为 `entry.owner_domain == current_domain && entry.gen == x.gen`；
-   - §4.4 & §0.1 第 23 条：放宽函数形参品牌声明，允许 `arena('a) T` / `arena(mut, 'a) T` / `arena('a) str` / `arena('a) []T` / `arena(mut, 'a) []T` 直接引入函数品牌参数 `'a`；
-   - §7：将“域私有 `!Send`”更新为“`Send ∧ ¬Sync`：支持跨线程 `own` 移交所有权（两阶段握手：发送端检查 `borrow == 0` 置 `UNBOUND`，接收端认领 `owner_domain = current_domain`；禁止跨线程边界单独捕获未封闭的自由品牌 `'a`）”。
-2. **`next/01_traits_and_generics.md` §4.3 & `compiler/src/verify/predicates.ts`**：
-   - 将 `BumpArena`、`BumpArena<'a>`、`arena T`、`arena(mut) T`、`arena('a) T`、`arena(mut, 'a) T`、`arena str`、`arena []T`、`arena(mut) []T`、`arena(mut, 'a) []T` 的 `DomainBound` 改为 `false`，`Send` 改为 `true`（容器/指针元素递归要求 `T: Send`），`Sync` 保持 `false`。
-3. **`next/10_builtins_registry.md`**：
-   - 登记 `BumpArena` / `BumpArena<'a>` 的 `alloc_slice`、`alloc_slice_fill` 以及 `arena []T` / `arena(mut) []T` 的 `len`、`get`、`get_mut`。
-4. **`core/00_memory_model.md` §7.1 & `core/05_storage_classes.md` §6**：
-   - 同步更新 Arena 域亲和描述（从“终身绑定创建载体 `!Send`”更新为“单时刻单载体独占归属，支持 `borrow == 0` 前提下跨线程移交所有权 `Send`”）。
+   - §7：将“域私有 `!Send`”更新为“保持 `DomainBound = true`（禁止跨 `WorkStealing` `.await` `E0705`、禁入错误载荷 `E0217`、禁入 `ThreadLocal`/`FiberLocal` `E0713`），对静态字段路径上的 `BumpArena` 与品牌闭合的 `arena T` 族开放 `Send = true, Sync = false`（两阶段握手：发送端检查 `borrow == 0` 置 `UNBOUND` 并在失败时回滚，接收端认领 `owner_domain = current_domain`）”。
+2. **`next/02_concurrency_and_fiber.md` §5.1 & `next/01_traits_and_generics.md` §4.3**：
+   - 在 `next/02 §5.1`（`Send`/`Sync` 真值源）与 `next/01 §4.3` 中登记 `ContainsOwningArena` 静态路径准入规则、`WorkStealing` 跨 `.await` 帧约束与 `Send` 判定。
+3. **`next/03_gc_and_managed_heap.md` §12 第 7 步**：
+   - 域退出第 7 步明确为“清理 `owner_domain == exiting_domain_id` 的本域残留 Arena 表项并归还本地 freelist”。
+4. **`core/00_memory_model.md` §7.1 & `core/05_storage_classes.md` §6（第 1、9、12 行）**：
+   - 同步更新 Arena 域亲和条款与存储类卡片第 1、9、12 行（单时刻单载体独占归属，静态字段路径支持 `borrow == 0` 前提下跨线程移交所有权 `Send`，`WorkStealing` 跨 `.await` 由 `DomainBound` 直接拦截）。
 5. **`runtime/03_arena_and_handle_rt.md`**：
-   - 同步更新 `JnArenaEntry` 结构体定义、`__jn_arena_pre_send` / `__jn_arena_post_recv` 原语及两级分段全局表设计。
-6. **回测语料**：
-   - 更新 `W3_cross_domain_composition.md` / `W4_concurrency_storage.md` 中涉及 `BumpArena` `Send` 判定的期望（`shared(mutex)` 持 `Document` / `BumpArena` 放行，`shared(readonly)` 因 `¬Sync` 仍报 `E0704`），并新增跨线程移交成功、移交后原线程残留 `arena T` 调 `get()` 得 `Invalid`、移交时 `borrow != 0` 报 `RUNTIME_BORROW_VIOLATION`、以及 `alloc_slice_fill` + `arena(mut) []T` 原地回填的正反例。
+   - 同步更新 `JnArenaEntry` 32B 结构体定义、`__jn_arena_pre_send` / `__jn_arena_post_recv` 原语及两级分段全局表设计。
 
 ---
 
@@ -469,3 +445,23 @@ f.await                       // 免检访问已释放的块
 | **丁** | §3.2 形参品牌 | 暂缓 | 修 A4，单独成案 |
 
 丙放到 S3 的原因是 S2.3 还没有通道、投递入口和跨线程边界，放开了也验证不了，不符合总计划 §3.1 第 4 条的反例运行级验证要求。
+
+---
+
+## 附录 B：v2.0 评审问题逐项处置与用户拍板记录（2026-11-02）
+
+| 编号 | 评审问题摘要 | v2.0 拍板结论与处置位置 |
+| :-: | :--- | :--- |
+| **A1** | `WorkStealing` 跨 `.await` 安全依据失效 | **已修复（§2.5 & §5）**：保持 `DomainBound = true`，明确规定 `WorkStealing` 任务帧不得跨 `.await` 持有 `BumpArena` 或 `arena T`（报 `E0705_AWAIT_HOLDS_DOMAIN_BOUND`）。 |
+| **A2** | 连续数组 `s[i]` 按位拷贝，无法递归传 `arena(mut, 'a) T` | **已修复（§4 & §6 范式 2 & `P-07 §3.3.2`）**：新增内建方法 `s.at(i: isize) -> arena(mut, 'a) T`（只读切片返回 `arena('a) T`；无品牌返回 `arena(mut) T` / `arena T`），零拷贝取出第 `i` 个元素的胖指针。 |
+| **A3** | §4 切片模型选择与 `[]T` 视图互操作 | **已拍板并入 `P-07 §3.3.2`（§4 & `39 号 §3.4`）**：采纳模型乙 + 窄化默认警告协议：`alloc_slice(src)` 产出只读 `arena []T`（取 `[]T` 视图零警告），`alloc_slice_fill(n, fill)` / `alloc_slice_mut(src)` 产出可写 `arena(mut) []T`；允许 `arena(mut) []T` 窄化为 `arena []T` 或取 `[]T` 视图，窄化点发出默认警告 `W0302_ARENA_MUT_SLICE_NARROWING`，用户可标注 `@safe("...")` 申明消除警告。 |
+| **A4** | 原 §3.2 外部函数形参直接声明品牌 `'a` 存在局部变量转发与 `async`/`heap fn` 悬垂路径 | **已撤回（§3.2）**：撤回原 §3.2，维持 `next/04 §4.4` 现行规则（品牌 `'a` 仅由 `BumpArena<'a>` 形参或宿主自身方法引入）。 |
+| **M1** | L0 跨线程移交需纸面推演与运行级验证 | **已采纳（§7.1）**：按 A.5 拆分为甲（并入 `P-07 §3.3`）、乙（`S2.3` 实现全局表结构）、丙（`S3.x` 补齐跨线程移交专项推演并在多域 `jrt` 运行级验证后合入）。 |
+| **M2** | 握手位点不完备、动态容器 $O(n)$ 与 `shared(mutex)` 解锁故障未定义 | **已修复（§2.4）**：引入 `ContainsOwningArena(T)` 静态字段路径准入规则，禁止 `Vec<BumpArena>` 等动态主柄容器跨线程 `Send` 且禁止 `shared(mutex)` 包裹 `BumpArena`（而装有 `arena T` 指针的 `Vec<CombatUnit>` 仍自由 `Send` 且零遍历），无需 `JnTypeDict` 钩子；补齐多 Arena 结构体握手失败的逆序回滚规则。 |
+| **M3** | 触点漏列（`next/02 §5.1`、`next/03 §12`、`E0713`/`E0217`、freelist 确定性） | **已修复（§2.1、§2.5、§7.2）**：保持 `DomainBound = true` 以守住 `E0217`（禁入错误载荷）与 `E0713`（禁入 `ThreadLocal`/`FiberLocal`）；补齐 `next/02 §5.1`、`next/03 §12` 第 7 步与载体本地 LIFO freelist 确定性复用规则。 |
+| **M4** | `get()` 返回 `arena('guard) []T` 与 `TrivialCopy` 矛盾 | **已修复（`P-07 §3.3.2` & §6）**：移除 `'guard` 概念，沿用现行 `get()` / `get_mut()` 借用绑定机制。 |
+| **M5** | `alloc_slice(mut self, ...)` 与只读借用分配冲突 | **已修复（`P-07 §3.3.2`）**：接收者统一改为只读 `self`。 |
+| **M6** | 空切片 `{ idx: 0, gen: 0 }` 误检表项 0，且禁可空与 `P-07` 不符 | **已修复（`P-07 §3.3.2`）**：空切片保留所属域真实 `{ idx: a.idx, gen: a.gen, ptr: dangling_aligned<T>(), len: 0 }`；不带品牌切片本身可空，带品牌可空写 `arena('a)? []T` / `arena(mut, 'a)? []T`。 |
+| **M7** | `domain_id` 无不回绕规则，`Invalid` 非单调性未说明 | **已修复（§2.1 & §2.3）**：`domain_id` 改为 64 位单调递增原子分配（`u64`，终身不复用、永不回绕）；在 §2.3 写明跨线程回流后重新有效的非单调语义。 |
+| **M8** | 性能措辞含未实测断言 | **已修复（§1.3）**：统一改为“实现期优化目标（待 `S2.3`/`S3.x` 实测）”。 |
+| **Minor 1–6** | 诊断名、故障名、示例 `.as<T>()`/`own unit`、过期引用、指南未合入标注、P-21 编号撞车与繁体字 | **已全部修复**：提案编号顺延为 **P-22**；修正 `E0325_ARENA_BORROW_OF_TRIVIAL` / `E0324_ARENA_WRITE_THROUGH_READONLY` / `ARENA_SLICE_BAD_LENGTH`、示例语法、选型指南标注，并清理全文繁体字。 |
