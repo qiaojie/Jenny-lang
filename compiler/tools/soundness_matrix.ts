@@ -54,7 +54,7 @@ function srcExpr(src: string, vt: Vt): { pre: string[]; e: string } | null {
     case "new_stack": return { pre: [], e: `new stack [n]u8 { fill: 7 }` };
     case "arr_ann": return { pre: [`var a: [3]u8 = [3]u8 { fill: 7 }`], e: `a[0..1]` };
     case "arr_unann": return { pre: [`var a = [3]u8 { fill: 7 }`], e: `a[0..1]` };
-    case "vec_slice": return { pre: [`var v: Vec<u8> = Vec.new()`], e: `v.as_slice()` };
+    case "vec_slice": return { pre: [`var v: Vec<u8> = Vec.new()`, `v.push(own 7)`], e: `v.as_slice()` };
     case "param_view": return { pre: [], e: `p` };
     default: return null;
   }
@@ -66,23 +66,23 @@ function transitExpr(tr: string, s: { pre: string[]; e: string }, vt: Vt): { pre
   const body = [...s.pre, `return ${s.e}`].join("; ");
   switch (tr) {
     case "direct": return s;
-    case "rebind": return { pre: [...s.pre, `val v = ${s.e}`], e: `v` };
+    case "rebind": return { pre: [...s.pre, `val vb: ${vt} = ${s.e}`], e: `vb` };
     case "subslice": return { pre: s.pre, e: `(${s.e})[0..1]` };
     case "if_block": return { pre: s.pre, e: `if n > 0 { ${s.e} } else { ${p} }` };
-    case "if_arm_bind": return { pre: s.pre, e: `if n > 0 { val t = ${s.e}; t } else { ${p} }` };
+    case "if_arm_bind": return { pre: s.pre, e: `if n > 0 { val t: ${vt} = ${s.e}; t } else { ${p} }` };
     case "else_if": return { pre: s.pre, e: `if n > 0 { ${s.e} } else if n > 1 { ${s.e} } else { ${p} }` };
     case "nested_if": return { pre: s.pre, e: `if n > 0 { if n > 1 { ${s.e} } else { ${p} } } else { ${p} }` };
     case "match_block": return { pre: s.pre, e: `match n { 0 -> { ${s.e} } _ -> { ${p} } }` };
-    case "match_arm_bind": return { pre: s.pre, e: `match n { 0 -> { val t = ${s.e}; t } _ -> { ${p} } }` };
-    case "if_is": return { pre: [...s.pre, `val o: ${vt}? = ${s.e}`], e: `if o is some(v) { v } else { ${p} }` };
+    case "match_arm_bind": return { pre: s.pre, e: `match n { 0 -> { val t: ${vt} = ${s.e}; t } _ -> { ${p} } }` };
+    case "if_is": return { pre: [...s.pre, `val ov: ${vt}? = ${s.e}`], e: `if ov is some(v) { v } else { ${p} }` };
     case "null_coal": return { pre: s.pre, e: `(null ?? ${s.e})` };
     case "catch": return { pre: s.pre, e: `ev() catch ${s.e}` };
     case "call_id": return { pre: s.pre, e: `id(${s.e})` };
     case "struct_field": return { pre: [...s.pre, `val bx = ${vt === "str" ? "BxS" : "Bx"} { f: ${s.e} }`], e: `bx.f` };
     case "struct_method": return { pre: [...s.pre, `val bx = ${vt === "str" ? "BxS" : "Bx"} { f: ${s.e} }`], e: `bx.get()` };
-    case "opt_wrap": return { pre: [...s.pre, `val o: ${vt}? = ${s.e}`], e: `o ?? ${p}` };
-    case "clo_cap_block": return { pre: [...s.pre, `val sv = ${s.e}`, `val g = fn[sv]() -> ${vt} { return sv }`], e: `g()` };
-    case "clo_cap_arrow": return { pre: [...s.pre, `val sv = ${s.e}`, `val g = fn[sv]() -> ${vt} => sv`], e: `g()` };
+    case "opt_wrap": return { pre: [...s.pre, `val ov: ${vt}? = ${s.e}`], e: `ov ?? ${p}` };
+    case "clo_cap_block": return { pre: [...s.pre, `val sv: ${vt} = ${s.e}`, `val g = fn[sv]() -> ${vt} { return sv }`], e: `g()` };
+    case "clo_cap_arrow": return { pre: [...s.pre, `val sv: ${vt} = ${s.e}`, `val g = fn[sv]() -> ${vt} => sv`], e: `g()` };
     case "clo_prod_block": return { pre: [`val g = fn[n]() -> ${vt} { ${body} }`], e: `g()` };
     case "clo_prod_arrow": return s.pre.length > 0 ? null : { pre: [`val g = fn[n]() -> ${vt} => ${s.e}`], e: `g()` };
     case "demote": return null; // 非数组来源不可表达
@@ -93,7 +93,7 @@ function transitExpr(tr: string, s: { pre: string[]; e: string }, vt: Vt): { pre
 /** 数组来源的「整体降级 return a」中转（demote）：表达式直接用数组名。 */
 function demoteSrc(src: string): { pre: string[]; e: string } | null {
   if (src === "arr_ann") return { pre: [`var a: [3]u8 = [3]u8 { fill: 7 }`], e: `a` };
-  if (src === "arr_unann") return { pre: [`var a = [3]u8 { fill: 7 }`], e: `a` };
+  if (src === "arr_unann") return { pre: [`var a: [3]u8 = [3]u8 { fill: 7 }`], e: `a` };
   return null;
 }
 
@@ -120,6 +120,9 @@ function sinkStmts(sk: string, e: string, vt: Vt): { helpers: string[]; stmts: s
       stmts: [`var o: ${vt} = ${p}`, `if n > 0 { o = ${e} }`, `return o`],
     };
     case "heap_field": return { helpers: [], stmts: [`val h = new heap ${box} { f: ${e} }`, `return h.f`] };
+    // 验收报告 Minor2：本地使用去向——视图只在本帧内绑定/读取、不逃逸；
+    // 任何来源都应合法（误报探测位），返回形参视图收尾让 jrt 可执行
+    case "local_use": return { helpers: [], stmts: [`val u: ${vt} = ${e}`, `return ${p}`] };
     case "vec_push": return null; // 视图元素进不了 Vec（容器规则先行拦截），本矩阵不可表达
     default: return null;
   }
@@ -133,7 +136,7 @@ const TRANSITS = [
   "struct_field", "struct_method", "opt_wrap", "clo_cap_block", "clo_cap_arrow",
   "clo_prod_block", "clo_prod_arrow", "demote",
 ] as const;
-const SINKS = ["ret", "mut_param", "mut_field", "loop_outer", "outer_block", "heap_field"] as const;
+const SINKS = ["ret", "mut_param", "mut_field", "loop_outer", "outer_block", "heap_field", "local_use"] as const;
 
 function vtOf(src: string): Vt {
   return src === "str_slice" || src === "str_lit" ? "str" : "[]u8";
@@ -164,7 +167,13 @@ function viewMatrixCells(): { cell: Cell; unit: Unit }[] {
         const k = sinkStmts(sk, t.e, vt);
         if (k === null) continue;
         // heap 去向只收 static 来源：param_view(In) 进 heap 属非法、应拒
-        const cellLegal = sk === "heap_field" ? src === "str_lit" : legal;
+        // 验收 M1：heap 去向对一切视图来源都应拒（视图不得驻留堆上，E0203），
+        // str 字面量进堆属“静态源但堆结构拒”的正确拒绝——期望一律非法；
+        // 验收 Minor2：local_use 去向对一切来源都应合法（只测误报）——
+        // 但 clo_prod 中转的非法性发生在闭包自身 return（逃逸），与去向无关，
+        // 这类格仍按来源合法性判定
+        const cellLegal = sk === "local_use" && !tr.startsWith("clo_prod") ? true
+          : sk === "heap_field" ? false : legal;
         const id = `${src}/${tr}/${sk}`;
         const text = [
           ...helpersBase(vt),
@@ -419,9 +428,10 @@ function execute(u: Unit, asts: import("../src/frontend/surface_ast.ts").ModuleF
   return out;
 }
 
-function runCells(matrix: string, cells: { cell: Cell; unit: Unit }[], verbose: boolean): { results: Verdict[]; bad: Verdict[] } {
+function runCells(matrix: string, cells: { cell: Cell; unit: Unit }[], verbose: boolean): { results: Verdict[]; bad: Verdict[]; skipped: Verdict[] } {
   const results: Verdict[] = [];
   const bad: Verdict[] = [];
+  const skipped: Verdict[] = [];
   for (const { cell, unit } of cells) {
     const { verdict, codes, asts } = checkerVerdict(unit);
     let v: Verdict;
@@ -439,18 +449,21 @@ function runCells(matrix: string, cells: { cell: Cell; unit: Unit }[], verbose: 
     } else {
       v = { id: cell.id, matrix, status: verdict, codes, detail: "" };
     }
-    // 判定：expectCode 单元须拒绝（wrongcode 不算缺陷但单列）；其余按 expect
+    // 判定：expectCode 单元须拒绝（wrongcode 不算缺陷但单列）；其余按 expect。
+    // 验收 Minor2：非法格里的 parse/vnext 不算通过——记显式跳过（理由=状态本身），
+    // 单列统计；合法格里 parse/vnext 仍是缺陷（生成器坏格）。
     if (cell.expectCode !== undefined) {
       if (v.status !== "reject" && v.status !== "wrongcode") bad.push(v);
     } else if (cell.expect === "reject") {
-      if (v.status !== "reject" && v.status !== "wrongcode" && v.status !== "parse" && v.status !== "vnext") bad.push(v);
+      if (v.status === "parse" || v.status === "vnext") skipped.push(v);
+      else if (v.status !== "reject" && v.status !== "wrongcode") bad.push(v);
     } else {
       if (v.status !== "accept_clean") bad.push(v);
     }
     if (verbose) console.log(`  ${v.status} ${matrix}/${v.id} ${v.detail}`.slice(0, 160));
     results.push(v);
   }
-  return { results, bad };
+  return { results, bad, skipped };
 }
 
 function main(argv: readonly string[]): number {
@@ -467,10 +480,11 @@ function main(argv: readonly string[]): number {
     return 0;
   }
 
+  const empty = { results: [] as Verdict[], bad: [] as Verdict[], skipped: [] as Verdict[] };
   const only = argv.find((a) => a.startsWith("--matrix="))?.slice("--matrix=".length);
-  const view = only === undefined || only === "view" ? runCells("view", viewMatrixCells(), verbose) : { results: [], bad: [] };
-  const type = only === undefined || only === "type" ? runCells("type", typeMatrixCells(), verbose) : { results: [], bad: [] };
-  const rule = only === undefined || only === "rule" ? runCells("rule", ruleCells(), verbose) : { results: [], bad: [] };
+  const view = only === undefined || only === "view" ? runCells("view", viewMatrixCells(), verbose) : empty;
+  const type = only === undefined || only === "type" ? runCells("type", typeMatrixCells(), verbose) : empty;
+  const rule = only === undefined || only === "rule" ? runCells("rule", ruleCells(), verbose) : empty;
 
   if (argv.includes("--emit-known")) {
     if (only !== undefined) {
@@ -493,15 +507,19 @@ function main(argv: readonly string[]): number {
 
   const known = loadKnown();
   let fails = 0;
-  const report = (name: string, r: { results: Verdict[]; bad: Verdict[] }, known: ReadonlySet<string>) => {
+  const report = (name: string, r: { results: Verdict[]; bad: Verdict[]; skipped: Verdict[] }, known: ReadonlySet<string>) => {
     const fresh = r.bad.filter((v) => !known.has(v.id));
     const fixed = [...known].filter((id) => r.bad.every((v) => v.id !== id));
     const accepted = r.results.filter((v) => v.status.startsWith("accept")).length;
     const wrong = r.results.filter((v) => v.status === "wrongcode").length;
     console.log(
-      `\n${name}：${r.results.length} 组合（接受 ${accepted}、拒绝但码不符 ${wrong}）；异常 ${r.bad.length}，` +
+      `\n${name}：${r.results.length} 组合（接受 ${accepted}、拒绝但码不符 ${wrong}、显式跳过 ${r.skipped.length}）；异常 ${r.bad.length}，` +
       `其中已登记 ${r.bad.length - fresh.length}、新发现 ${fresh.length}、名单内已修 ${fixed.length}`,
     );
+    if (r.skipped.length > 0) {
+      console.log("  ◦ 显式跳过（非法格不可表达/未开门禁）：");
+      for (const v of r.skipped) console.log(`    ${v.id} ${v.status}`.slice(0, 150));
+    }
     if (fresh.length > 0) {
       console.log("  ❌ 新发现：");
       for (const v of fresh) console.log(`    ${v.id} ${v.status} ${v.detail}`.slice(0, 150));

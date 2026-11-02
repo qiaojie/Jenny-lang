@@ -1,0 +1,11 @@
+// case: E0207-N21
+// spec: core/03 §3.3；S2.1b-2 验收 M2（pipe 结果视图来源不可证 → {unknown}，
+//        fail-closed 拒绝逃逸）
+// expect: E0207
+// mode: run
+// milestone: M5
+
+fn id(p: []u8) -> []u8 { return p }
+fn bad(p: []u8) -> []u8 {
+  return p |> id()
+}

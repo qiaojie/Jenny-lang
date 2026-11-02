@@ -1,6 +1,6 @@
 // case: E0309-N1
 // spec: next/07 §2 第 5 条
-// expect: E0309
+// expect: E0309,E0207
 // mode: run
 // milestone: M5
 

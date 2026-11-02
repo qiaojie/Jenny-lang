@@ -510,6 +510,10 @@ class Checker {
     this.stack.push([]);
     this.checkStmts(stmts);
     if (this.flow !== "return") this.dropFrame(this.stack.length - 1);
+    // S2.1b-2 O2（验收 B1）：块尾表达式的来源在块作用域弹出前算出并记忆——
+    // 臂内 `val t` 绑定在本帧内可查，否则溯源只看到 {unknown}（误报）
+    const last = stmts[stmts.length - 1];
+    if (last !== undefined && last.kind === "expr") this.armOrg.set(last.expr, this.viewOrigin(last.expr));
     this.stack.pop();
   }
 
@@ -600,9 +604,10 @@ class Checker {
       this.stack = this.cloneOf(parent);
       this.flow = "fall";
       this.checkStmts(arm);
-      // S2.1b-2 O2：臂尾来源在臂作用域存活时计算并记忆（臂内绑定、模式绑定）
+      // S2.1b-2 O2：臂尾来源在臂作用域存活时计算并记忆（臂内绑定、模式绑定）；
+      // 块形态臂在 checkBlock 内已记过（作用域更深），不覆盖
       const tail = armTailExpr(arm);
-      if (tail !== null) this.armOrg.set(tail, this.viewOrigin(tail));
+      if (tail !== null && !this.armOrg.has(tail)) this.armOrg.set(tail, this.viewOrigin(tail));
       if (this.flow === "fall") normal.push(this.stack);
       else if (this.flow === "return") returned = true;
     }
@@ -1081,13 +1086,10 @@ class Checker {
     const saved = this.contractAccum;
     this.contractAccum = new Set<string>();
     const ty = this.inferType(e);
-    if (ty === null) {
-      // S2.1b-2 O5：类型算不出时按来源收集；仍无据 = 证不出（P-22）——记 {unknown}，去向一律拒
-      this.collectOrigin(e, out);
-      if (out.size === 0) out.add("unknown");
-    } else if (this.isViewTy(ty)) {
-      this.collectOrigin(e, out);
-    }
+    this.collectOrigin(e, out);
+    // S2.1b-2 O5（验收 M2）：类型算不出、或算得出是视图但来源为空——
+    // 都是“证不出”（P-22），记 {unknown}，去向一律拒
+    if (out.size === 0 && (ty === null || this.isViewTy(ty))) out.add("unknown");
     const via = this.contractAccum;
     this.contractAccum = saved;
     if (saved !== null) for (const t of via) saved.add(t);
@@ -1096,6 +1098,14 @@ class Checker {
 
   /** 按路径规则收集 e 的来源：以最后一条视图边 / 共享边为准 */
   private collectOrigin(e: CoreExpr, out: Set<string>): void {
+    // S2.1b 验收 B3：`[N]T` 隐式降级为 `[]T`（core/01 §2）——视图源 = 数组的
+    // 存储位置；非位置表达式（字面量 / 调用结果）按语句级临时值封锁
+    const et = this.inferType(e);
+    if (et !== null && et.kind === "array") {
+      const r = this.placeRoot(e);
+      out.add(r ?? "temp");
+      return;
+    }
     switch (e.kind) {
       case "literal":
         if (e.lit === "string") out.add("static");
@@ -1228,6 +1238,9 @@ class Checker {
       case "island":
       case "pipe":
       case "opaque":
+        // P-22 §2.2 / 验收 M2：这几类表达式的视图来源不可证 ——
+        // 一律记 unknown（fail-closed），非视图位从不被消费故无害
+        out.add("unknown");
         return;
     }
   }
@@ -2226,14 +2239,15 @@ class Checker {
           if (isView(this.model, p.ty, this.curTypeParams)) clLegal.add(`in:${p.name}`);
           if (placeCanEscape(this.model, p, this.curTypeParams)) clLegal.add(`place:${p.name}`);
         }
-        // S2.1b-2 O4：捕获来源中的 In / Static / env 令牌对闭包合法（In(env) 补位）；
-        // local / place / temp 仍非法——栈闭包逃逸照旧拦
+        // S2.1b-2 O4（验收 B2）：In(env) 补位——捕获的全部来源令牌对闭包体内合法
+        // （core/03 §2：捕获的视图可流出闭包，拦截点在调用结果 g() 的 Origin 继承）。
+        // unknown / temp 不合法：证不出的照旧拦。
         for (const c of e.captures) {
           const org =
             c.init !== null ? this.viewOrigin(c.init) : (this.lookup(c.name)?.origin ?? new Set<string>());
           for (const t of org) {
             const r = this.tokRootForm(t);
-            if (r === "static" || r === "env" || r.startsWith("in:")) clLegal.add(r);
+            if (r !== "unknown" && r !== "temp") clLegal.add(r);
           }
         }
         this.legalRet = clLegal;
