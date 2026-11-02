@@ -1,6 +1,6 @@
 # 开发日志：S2.1b 检查器默认拒绝（2026-11-02）
 
-依据：[S2.1b 计划](../plan/s2_1b_checker_fail_closed_plan.md)、[P-21 提案](../design/specs/proposal/checker_fail_closed_soundness_proposal.md)、S2.1 复验报告 §8（7 Blocker）。目标：把“检查器接受”的含义从“没发现问题”改成“证明过”。
+依据：[S2.1b 计划](../plan/s2_1b_checker_fail_closed_plan.md)、[P-22 提案](../design/specs/proposal/checker_fail_closed_soundness_proposal.md)、S2.1 复验报告 §8（7 Blocker）。目标：把“检查器接受”的含义从“没发现问题”改成“证明过”。
 
 ## b-0 基线收尾
 
@@ -10,7 +10,7 @@
 
 ## b-1 矩阵工具与基线
 
-新增 `tools/soundness_matrix.ts` + `tools/p21_impact.ts` + `src/verify/skip_audit.ts`。
+新增 `tools/soundness_matrix.ts` + `tools/p22_impact.ts` + `src/verify/skip_audit.ts`。
 
 ### 跳过点计数（`--skips`；覆盖规范语料 364 + 35 号 74 + seed_10 10）
 
@@ -29,7 +29,7 @@
 - **E28 漏报分布**：`!` / 局部闭包调用 / `??` / `catch` / 数组字面量五行 × 全位置，`typeOf` 返 null → Q4 静默；jrt `illtyped` 铁证占多数。
 - **E29**：E0347 类型位 7 处全漏（形参 / 返回 / 字段 / 标注 / 泛型实参 / 构造头 / `new` 头 / impl 目标 / trait 约束中 7 项接受）；E0337 经 clo_call / `??` / `if` / `match` 漏 4；E0313 漏 clo_call。码不符 26 项跟踪：E0339 全形态由 E0311 先行兜底拒绝（fail-closed 成立、专属码未达），E0347-ret/ann 由 E0345 兜底。
 
-### 启用前影响测量（`p21_impact.ts`；估算口径）
+### 启用前影响测量（`p22_impact.ts`；估算口径）
 
 | 语料 | (a) 类型位未声明名 | (b) 非 isize 下标 |
 | --- | --- | --- |

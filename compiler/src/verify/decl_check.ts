@@ -2337,7 +2337,7 @@ export function checkDeclRules(
           diag(E0339, `内建类型 \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
         }
       } else {
-        // 用户类型的关联函数尚未查（P-21 §2.6；S2.1b-4 补实现）
+        // 用户类型的关联函数尚未查（P-22 §2.6；S2.1b-4 补实现）
         skip("E0339", "capability", siteOf(c.span));
       }
       return;
@@ -2434,7 +2434,7 @@ export function checkDeclRules(
           !BUILTIN_METHODS.has(`${tname}.${c.name}`) &&
           !isTraitValueMethodAllowed(bt0, c.name)
         ) {
-          // 用户类型的其余成员尚未查（P-21 §2.6；S2.1b-4 补实现）
+          // 用户类型的其余成员尚未查（P-22 §2.6；S2.1b-4 补实现）
           skip("E0339", "capability", siteOf(c.span));
         }
       }

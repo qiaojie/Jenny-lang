@@ -1082,7 +1082,7 @@ class Checker {
     this.contractAccum = new Set<string>();
     const ty = this.inferType(e);
     if (ty === null) {
-      // S2.1b-2 O5：类型算不出时按来源收集；仍无据 = 证不出（P-21）——记 {unknown}，去向一律拒
+      // S2.1b-2 O5：类型算不出时按来源收集；仍无据 = 证不出（P-22）——记 {unknown}，去向一律拒
       this.collectOrigin(e, out);
       if (out.size === 0) out.add("unknown");
     } else if (this.isViewTy(ty)) {
