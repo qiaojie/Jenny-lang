@@ -140,8 +140,10 @@ function d3(docs: readonly Doc[]): Finding[] {
         return;
       }
       const sema = checkModule(p.file).filter((s) => !blocksSema(s.code));
+      // S1.6：fragment 片段有意省略辅助声明，只报未声明名字时单列 D3f
+      const onlyUndeclared = sema.every((s) => s.code === "E0347_UNDECLARED_NAME");
       if (sema.length > 0) {
-        out.push({ dim: "D3", file: d.rel, line: at, what: `段#${idx} 干净解析但语义诊断 ${sema.length}`, text: sema.map((s) => `L${s.span.startLine + at - 1} ${s.code}`).join("; ") });
+        out.push({ dim: seg.fragment && onlyUndeclared ? "D3f" : "D3", file: d.rel, line: at, what: `段#${idx} 干净解析但语义诊断 ${sema.length}`, text: sema.map((s) => `L${s.span.startLine + at - 1} ${s.code}`).join("; ") });
       }
     });
   }

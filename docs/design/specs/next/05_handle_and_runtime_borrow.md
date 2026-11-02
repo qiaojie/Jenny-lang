@@ -235,7 +235,7 @@ guard 是普通 `NeedsDrop`/`UniqueMove` 绑定，σ 五态（Alive/Borrowed/Mut
 
 **出口完备性**（04 推演 §2.6）：`return`、`?` 提前传播、`??`、`break`/`continue`/`raise`、分支汇合——**全部词法块出口由 core/04 §4 明文承接的 LIFO 级联析构解锁**，恰好一次：
 
-```jenny
+```jenny fragment
 fn all_exits(h: handle Session, flag: bool) -> i64 ! DbError {
     val g: borrow Session = h.get() catch e { return 0 }   // 出口 1：失败就地返回，g 未诞生
     if flag {
@@ -278,7 +278,7 @@ guard 经 `idx` 寻址句柄表项（Handle 通道）或编译期槽位 / 堆对
    - **围栏内取 guard 的形态**：对清单内对象的下标、字段访问与只读方法调用，在围栏内产生运行期**读**借用，绑定须写明 `borrow T`（声明处类型可见本就要求标注）；
    - **只允许读借用**（2026-10-25 用户裁定：运行期借用是逃生手段，不宜添加过多特性）：`rcheck` 内不产生 `borrow(mut) T`（绑定写成 `borrow(mut) T` 报 `E0326`），普通对象的修改走静态 `mut`；因此本通道计数只有读者，读者之间不冲突，只剩根对象的析构、`own` 移交、`mut` 改写与存活 guard 的冲突（§3.1 第 3 条、§7）。`borrow(mut) T` 只由 handle 的 `get_mut()` 产生——handle 是规范指定的可变图机制。
 
-```jenny
+```jenny fragment
 fn coherence(v: Vec<Session>, i: i64) -> void {
     rcheck(v) {                              // 显式对象清单 = 被借对象集合
         val g: borrow Session = v[i]         // 动态下标：静态知识缺席，运行期借用启用

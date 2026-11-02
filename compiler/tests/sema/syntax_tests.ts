@@ -400,7 +400,7 @@ pub fn free()
   const impl = parseOk(
     `
 impl Counter {
-  pub fn bump(mut self) {}
+  pub fn bump(flag: bool, mut self) {}
 }
 `,
     "b.jn",

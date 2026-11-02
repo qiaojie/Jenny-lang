@@ -1,0 +1,21 @@
+// case: E0347-N2
+// spec: surface/02 §7 第 7 条（局部绑定只在声明语句之后可见；块内绑定出块不可见）
+// expect: E0347
+// mode: run
+// milestone: M3
+
+fn self_ref() -> i64 {
+  val a: i64 = a
+  return a
+}
+fn before() -> i64 {
+  val x: i64 = y
+  val y: i64 = 1
+  return x + y
+}
+fn out_of_block(b: bool) -> i64 {
+  if b {
+    val inner: i64 = 1
+  }
+  return inner
+}

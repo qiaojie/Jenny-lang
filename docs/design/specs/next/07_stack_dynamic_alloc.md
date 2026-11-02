@@ -36,7 +36,7 @@ core/00 §1 栈域行的分配前提是"槽位尺寸编译期可知"。本卷承
 - **动态尺寸批量临时存储**（大缓冲、变长 scratch、解析工作台）：`new stack [n]T { fill: v }` 产出 `[]T` 切片视图——分配在 TLS 线性帧栈 `local_arena` 上（可扩容，§3.1；替代危险的 `alloca` 并防止硬件调用栈溢出），词法寿命、LIFO 死亡、帧私有，与普通栈绑定同权；
 - **不是独立存储域**：无域级元数据结构、无运行期清理链、无复位 API；死亡触发 = 帧返回（§3 织入），死亡确定性谱系位置 = 栈域本档（core/00 §1 词法确定性最左端）。
 
-```jenny
+```jenny fragment
 fn process_request(req: Request) -> Response ! ProcessError {
     // 尺寸运行期可知的帧内临时缓冲：零新类型，产物是普通切片视图
     val scratch: []u8 = new stack [req.hint]u8 { fill: 0 }   // Origin(scratch) = {LocalFrame}

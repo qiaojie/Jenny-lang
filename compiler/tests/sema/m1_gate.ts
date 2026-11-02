@@ -298,8 +298,8 @@ impl Counter {
   assert.ok(!codes.includes(E0108), codes.join(","));
 });
 
-test("B1：给未声明绑定赋值不报诊断、不抛（lookup 返回 null 而非 undefined）", () => {
-  assert.deepEqual(codesOf("fn f() {\n  x = 1\n}\n"), []);
+test("B1：给未声明绑定赋值只报 E0347、不抛（lookup 返回 null 而非 undefined；S1.6）", () => {
+  assert.deepEqual(codesOf("fn f() {\n  x = 1\n}\n"), ["E0347_UNDECLARED_NAME"]);
 });
 
 test("jenny_test 段的声明不参与蓝图配对", () => {

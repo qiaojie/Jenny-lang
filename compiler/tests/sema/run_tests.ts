@@ -351,7 +351,7 @@ test("单分支 own 在汇合后是 Moved", () => {
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
-fn bad(own p: heap Node) {
+fn bad(flag: bool, own p: heap Node) {
   if flag {
     take(own p)
   }
@@ -368,7 +368,7 @@ test("两分支都 own，汇合后使用报 E0201", () => {
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
-fn bad(own p: heap Node) {
+fn bad(flag: bool, own p: heap Node) {
   if flag {
     take(own p)
   } else {
@@ -386,7 +386,7 @@ test("两分支都不 own，汇合后可以使用", () => {
     check(`
 struct Node { v: i64 }
 fn use(p: heap Node) {}
-fn good(own p: heap Node) {
+fn good(flag: bool, own p: heap Node) {
   if flag {
     use(p)
   } else {
@@ -406,7 +406,7 @@ struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn make() -> heap Node { return new heap Node { v: 0 } }
 fn use(p: heap Node) {}
-fn good() {
+fn good(flag: bool) {
   var p: heap Node = make()
   if flag {
     take(own p)
@@ -424,7 +424,7 @@ test("一臂 return 把 own 带走，落空路径仍可用", () => {
     check(`
 struct Node { v: i64 }
 fn use(p: heap Node) {}
-fn good(own p: heap Node) {
+fn good(flag: bool, own p: heap Node) {
   if flag {
     return p
   }
@@ -440,7 +440,7 @@ test("两臂都 return 时，后面的使用不再检查", () => {
     check(`
 struct Node { v: i64 }
 fn use(p: heap Node) {}
-fn good(own p: heap Node) {
+fn good(flag: bool, own p: heap Node) {
   if flag {
     return p
   } else {
@@ -459,7 +459,7 @@ test("guard 的 else 返回后，落空路径仍可用", () => {
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
-fn good(own p: heap Node) {
+fn good(flag: bool, own p: heap Node) {
   guard flag else {
     take(own p)
     return
@@ -477,7 +477,7 @@ test("match 一臂 own、另一臂不用，汇合后报 E0201", () => {
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
-fn bad(own p: heap Node) {
+fn bad(flag: bool, own p: heap Node) {
   match flag {
     true -> take(own p)
     _ -> use(p)
@@ -494,7 +494,7 @@ test("循环体内 own 且不赋回，回边报 E0201", () => {
     check(`
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
-fn bad(own p: heap Node) {
+fn bad(flag: bool, own p: heap Node) {
   while flag {
     take(own p)
   }
@@ -511,7 +511,7 @@ struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn make() -> heap Node { return new heap Node { v: 0 } }
 fn use(p: heap Node) {}
-fn good() {
+fn good(flag: bool) {
   var p: heap Node = make()
   while flag {
     take(own p)
@@ -530,7 +530,7 @@ test("break 带走 own 不是回边，循环后使用报 E0201", () => {
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
-fn bad(own p: heap Node) {
+fn bad(flag: bool, own p: heap Node) {
   while flag {
     take(own p)
     break
@@ -547,7 +547,7 @@ test("continue 前 own，回边报 E0201", () => {
     check(`
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
-fn bad(own p: heap Node) {
+fn bad(flag: bool, own p: heap Node) {
   while flag {
     take(own p)
     continue
@@ -641,7 +641,7 @@ test("循环能看见进入循环之前的移交", () => {
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
-fn bad(own p: heap Node) {
+fn bad(flag: bool, own p: heap Node) {
   take(own p)
   while flag {
     use(p)
@@ -811,7 +811,7 @@ test("M1 ?? break/continue：成功边不消费，失败边快照进目标循环
     check(`
 struct Node { v: i64 }
 fn use(p: heap Node) {}
-fn good(own p: heap Node, x: heap? Node) {
+fn good(flag: bool, own p: heap Node, x: heap? Node) {
   while flag {
     val v: heap Node = x ?? break
     use(p)
@@ -824,7 +824,7 @@ fn good(own p: heap Node, x: heap? Node) {
     check(`
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
-fn bad(own p: heap Node, x: heap? Node) {
+fn bad(flag: bool, own p: heap Node, x: heap? Node) {
   while flag {
     take(own p)
     x ?? continue
@@ -842,7 +842,7 @@ struct Node { v: i64 }
 error Err { X }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
-fn good(own p: heap Node) {
+fn good(flag: bool, own p: heap Node) {
   if flag {
     take(own p)
     raise Err.X
@@ -869,7 +869,7 @@ test("M3 && / || 短路：右臂 own 走 branch 汇合，只读借用不报", ()
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
-fn bad(own p: heap Node) {
+fn bad(flag: bool, own p: heap Node) {
   if flag && take(own p) {
   }
   use(p)
@@ -882,7 +882,7 @@ fn bad(own p: heap Node) {
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
-fn bad(own p: heap Node) {
+fn bad(flag: bool, own p: heap Node) {
   if flag && take(own p) {
     use(p)
   }
@@ -895,7 +895,7 @@ fn bad(own p: heap Node) {
 struct Node { v: i64 }
 fn pred(p: heap Node) -> bool { return true }
 fn use(p: heap Node) {}
-fn good(own p: heap Node) {
+fn good(flag: bool, own p: heap Node) {
   if flag && pred(p) {
   }
   if flag || pred(p) {
@@ -940,6 +940,7 @@ fn bad(own p: heap Node) {
   );
   assert.deepEqual(
     check(`
+import ext.{mystery, take2}
 struct Node { v: i64 }
 fn use(p: heap Node) {}
 fn good() {
@@ -957,7 +958,7 @@ test("M5 标号跳转投递到目标循环：continue :outer 只报一条回边"
     check(`
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
-fn bad(own p: heap Node) {
+fn bad(flag2: bool, flag: bool, own p: heap Node) {
   :outer while flag {
     while flag2 {
       take(own p)
@@ -972,7 +973,7 @@ fn bad(own p: heap Node) {
     check(`
 struct Node { v: i64 }
 fn use(p: heap Node) {}
-fn good(own p: heap Node) {
+fn good(flag2: bool, flag: bool, own p: heap Node) {
   :outer while flag {
     if flag2 {
       break :outer
@@ -1013,6 +1014,7 @@ fn good(own p: heap Node) {
   );
   assert.deepEqual(
     check(`
+import ext.{mystery}
 struct Node { v: i64 }
 fn use(p: heap Node) {}
 fn good(own p: heap Node) {

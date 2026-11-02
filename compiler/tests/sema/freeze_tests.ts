@@ -7,7 +7,9 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { checkModule } from "../../src/sema/check.ts";
 
-function diags(src: string): string[] {
+function diags(src0: string): string[] {
+  // `print` 在语料里只是“使用一次”的占位外部函数
+  const src = `import ext.{print}\n${src0}`;
   const lx = lex(src, "test.jn");
   const pr = parseTokens(lx.tokens, "test.jn");
   if (pr.file === null) return [];

@@ -1,0 +1,11 @@
+// case: E0207-N13
+// spec: next/00 §6.1、core/03 §3.4（fn[k = expr] 初始化器为右值：语句级临时封锁）；S1.6
+// expect: E0207
+// mode: run
+// milestone: M2
+
+fn mk() -> i64 { return 1 }
+fn bad() -> i64 {
+  val c: fn() -> i64 = fn[k = mk()]() -> i64 { return k }
+  return c()
+}

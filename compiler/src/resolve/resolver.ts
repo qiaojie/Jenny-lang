@@ -7,14 +7,14 @@
 //     模块、类型、值声明同名）/ E0318（泛型实参附着于模块段）/ E0111（drop(x)）。
 // 名字四类：值绑定 / 值声明（自由函数、常量、成员导入）/ 类型 / 模块。蓝图不可用
 // 的外部成员登记为 external（种类未知，迁移计划 Q2）：唯一性照常检查，以它为首段
-// 的路径按 opaque 处理。首段在可见作用域里找不到时记 unresolved：不报错（未声明
-// 名字的诊断归 C3 类型检查器），desugar 按字段链处理，与 S4 之前一致。
+// 的路径按 opaque 处理。值位置的名字在可见作用域里找不到时报 E0347（S1.6，surface/02
+// §7 第 7 条）；desugar 仍按字段链处理，不连带其他诊断。
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
 import type { Block, Expr, FnDecl, ModuleFile, Pattern, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../frontend/surface_ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
-import { BUILTIN_ERRORS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
+import { BUILTIN_ERRORS, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
 
 export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";
 
@@ -39,6 +39,8 @@ export interface ResolveResult {
 export const E0316 = "E0316_NAME_SHADOWS_OUTER_NAME";
 export const E0317 = "E0317_DUPLICATE_NAME";
 export const E0318 = "E0318_GENERIC_ARGS_ON_MODULE";
+export const E0347 = "E0347_UNDECLARED_NAME";
+const FIX_E0347 = "名字未声明或未导入：检查拼写；局部绑定只在其声明语句之后可见；其他模块的成员先 import。";
 
 /**
  * prelude：现行内建名（core/01 标量与字符串、surface/03 Vec / SlotBuf / SlotPut、next/04 BumpArena、
@@ -51,6 +53,15 @@ const PRELUDE_TYPES = [
   ...PRELUDE_BUILTIN_NAMES,
 ];
 const PRELUDE_MODULES = ["std"];
+/** 值位置的内建名：不进作用域（不参与唯一性），只用于 E0347 放行。 */
+const VALUE_BUILTINS: ReadonlySet<string> = new Set([
+  "assert",
+  "_",
+  // vnext 域局部槽宿主（next/02 §7），尚未进 next/10 与 prelude
+  "ThreadLocal",
+  "FiberLocal",
+  ...[...BUILTIN_FUNCS.keys()].filter((k) => !k.includes(".")),
+]);
 
 interface Scope {
   readonly names: Map<string, NameKind>;
@@ -179,6 +190,14 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     }
   };
 
+  // ---------------- 未声明名字（E0347） ----------------
+  const undeclared = (name: string, span: SourceSpan): void => {
+    diag(E0347, `名字 \`${name}\` 未声明`, FIX_E0347, span);
+  };
+  const checkValueName = (stack: readonly Scope[], name: string, span: SourceSpan): void => {
+    if (lookup(stack, name) === undefined && !VALUE_BUILTINS.has(name)) undeclared(name, span);
+  };
+
   // ---------------- 点分链分类 ----------------
   const classify = (stack: readonly Scope[], outer: Expr & { kind: "FieldExpr" }): void => {
     const links: (Expr & { kind: "FieldExpr" })[] = [];
@@ -189,6 +208,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     }
     const root = cur.kind === "IdentExpr" ? cur.name : cur.kind === "SelfExpr" ? "self" : null;
     if (root === null) return; // 非纯链（调用结果等）：首段不是名字，交给普通遍历
+    handled.add(cur);
     const kind = lookup(stack, root);
     const first = links[0];
     let pathKind: PathKind;
@@ -213,6 +233,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         break;
       default:
         pathKind = "unresolved";
+        checkValueName(stack, root, cur.span);
     }
     chains.set(outer, pathKind);
     for (const l of links) handled.add(l);
@@ -224,15 +245,34 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   const walkExpr = (stack: Scope[], e: Expr | null): void => {
     if (e === null) return;
     switch (e.kind) {
+      case "IdentExpr":
+        // 点分链首段由 classify 负责，这里不重报
+        if (!handled.has(e)) checkValueName(stack, e.name, e.span);
+        return;
+      case "SelfExpr":
+        if (!handled.has(e)) checkValueName(stack, "self", e.span);
+        return;
       case "FieldExpr":
         if (!handled.has(e)) classify(stack, e);
         walkExpr(stack, e.target);
         return;
+      case "BinaryExpr": {
+        walkExpr(stack, e.left);
+        // `x is P(v) && v > 0`：左侧模式绑定在右侧可见（next/00 §1.5 第 10 级）
+        if (e.op === "&&") {
+          const inner: Scope[] = [...stack, { names: new Map() }];
+          for (const p of isPatterns(e.left)) bindPatternQuiet(inner, p);
+          walkExpr(inner, e.right);
+        } else walkExpr(stack, e.right);
+        return;
+      }
       case "CallExpr":
         if (e.callee.kind === "IdentExpr" && e.callee.name === "drop") {
           const k = lookup(stack, "drop");
           if (k !== "value" && k !== "value-decl" && k !== "external") {
             diag(E0111, "`drop(x)` 不是释放写法。", FIX_E0111, e.span);
+            for (const a of e.args) walkExpr(stack, a.value); // 已报 E0111，不再把 drop 报成未声明
+            return;
           }
         }
         walkExpr(stack, e.callee);
@@ -242,6 +282,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         const inner: Scope[] = [...stack, { names: new Map() }];
         for (const c of e.captures) {
           if (c.init !== null) walkExpr(stack, c.init);
+          else checkValueName(stack, c.name, c.span);
           inner[inner.length - 1].names.set(c.name, "value");
         }
         for (const p of e.params) {
@@ -312,12 +353,36 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       for (const item of Array.isArray(v) ? v : [v]) {
         if (item === null || typeof item !== "object" || typeof (item as { kind?: unknown }).kind !== "string") continue;
         const kind = (item as { kind: string }).kind;
-        if (kind === "Block") walkBlock(stack, item as Block);
+        if (kind === "FnDecl") walkFn(stack, item as FnDecl); // trait 成员：形参进作用域
+        else if (kind === "Block") walkBlock(stack, item as Block);
         else if (kind.startsWith("Type")) walkType(stack, item as TypeExpr);
         else if (kind === "CallArg") walkExpr(stack, (item as { value: Expr }).value);
         else if (kind.endsWith("Expr") || kind === "DivergeExpr") walkExpr(stack, item as Expr);
         else walkChildren(stack, item);
       }
+    }
+  };
+
+  /** 同一模式第二次进入作用域（`&&` 右侧、循环体）：只登记，不重复查 E0316 / E0318。 */
+  const bindPatternQuiet = (stack: Scope[], p: Pattern): void => {
+    switch (p.kind) {
+      case "PatternBinding":
+        stack[stack.length - 1].names.set(p.name, "value");
+        return;
+      case "PatternVariant":
+        for (const sub of p.tuple ?? []) bindPatternQuiet(stack, sub);
+        for (const f of p.record ?? []) {
+          if (f.pattern === null) stack[stack.length - 1].names.set(f.name, "value");
+          else bindPatternQuiet(stack, f.pattern);
+        }
+        return;
+      case "PatternSome":
+      case "PatternOk":
+      case "PatternErr":
+        bindPatternQuiet(stack, p.inner);
+        return;
+      default:
+        return;
     }
   };
 
@@ -368,6 +433,18 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         walkBlock(inner, s.body);
         return;
       }
+      case "WhileStmt": {
+        walkExpr(stack, s.cond);
+        const inner: Scope[] = [...stack, { names: new Map() }];
+        for (const p of isPatterns(s.cond)) bindPattern(inner, p);
+        walkBlock(inner, s.body);
+        return;
+      }
+      case "AssignStmt":
+        checkValueName(stack, s.target.base, s.target.span);
+        walkChildren(stack, s.target);
+        walkExpr(stack, s.value);
+        return;
       case "GuardStmt":
         walkExpr(stack, s.cond);
         walkBlock(stack, s.elseBlock);

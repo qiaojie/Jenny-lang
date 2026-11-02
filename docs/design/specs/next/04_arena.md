@@ -171,7 +171,7 @@ typedef struct JnArenaRef {
 
 ### 1.3 分配 API 与示例
 
-```jenny
+```jenny fragment
 pub fn parse_expr(arena: BumpArena<'a>, src: str) -> arena('a) AstNode ! ParseError {
     val node: arena('a) AstNode = new arena(arena) AstNode { kind: 1 }  // 品牌来自 arena 实例
     return node                              // ✅ 带品牌返回：调用方知道它属于哪个域，无需申明
@@ -457,7 +457,7 @@ fn make() -> arena Node {
 
 **困境（第三轮背景）**：struct 拥有 `BumpArena` 且大量字段持有从该 arena 分配的引用（`Document` 拥有 arena + `root`/`index` 引用）。静态路径下：`IsView` 传染使含 `arena T` 字段的 struct 整体变视图（自包含 struct 被误杀）；Origin 根坍缩使 `arena` 字段被自身其他字段永久冻结（`own arena` 入字段即冲突）。运行期胖指针路径下此困境整类消失：
 
-```jenny
+```jenny fragment
 pub struct Document {
     arena: BumpArena                     // 拥有域（UniqueMove 字段，句柄可移动，首块头部不动）
     root: arena AstNode                  // 自引用：字段持有从自身 arena 分配的胖指针
@@ -489,7 +489,7 @@ pub fn serve(doc: heap Document) -> String ! ArenaError {
 
 **品牌形态（第六轮第 20–24 条拍板）**：
 
-```jenny
+```jenny fragment
 pub struct Document {
     arena: BumpArena<'a>                 // 品牌作用域由本字段隐式张开；写一次三件套（第 22 条）
     root: arena('a) AstNode              // 16B（M-S2 起全语境统一）；同源性 = 名义匹配

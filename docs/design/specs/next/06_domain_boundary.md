@@ -51,7 +51,7 @@ val p = *Node.from(own g)?
 2. **逐字段深拷贝**：按 §A.3 的字段规则把源对象图复制到目标域——**不是按位 `memcpy`**，含指针字段的对象图须逐节点穿透复制；
 3. **`own` 消费源**：源对象随 `own` 移交死亡——原生方向源 `heap T` 在拷贝完成后按词法级联析构释放（含其原生子图）；托管方向源 `gc T` 失去该强引用（`rc--`），归零即析构，否则按 03 卷规则回收。**迁移后源指针值严禁再使用**（σ 状态机 `Moved` 死槽纪律，core/00 §2.2）。
 
-```jenny
+```jenny fragment
 // 例：原生子树整体迁入托管域
 struct Node {
     id: i64
@@ -152,7 +152,7 @@ fn bad3(own h: heap SliceHolder) -> void {
 - **`mask` 块内获取的资源（裸指针等）严禁逃逸出作用域，逃逸即编译错误**（core/04 §5.3 原文）；
 - `mask` 属用户担保区（core/00 §2.3）：检查器信任，责任移交用户。
 
-```jenny
+```jenny fragment
 // 调外部裸 C 函数 + 解引用外来指针，全程圈入 mask [Unsafe]
 fn foreign_len(p: raw CBuf) -> i64 {
     mask [Unsafe] {

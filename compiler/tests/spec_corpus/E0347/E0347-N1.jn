@@ -1,0 +1,15 @@
+// case: E0347-N1
+// spec: surface/02 §7 第 7 条（表达式、调用、路径首段、赋值目标、闭包捕获）
+// expect: E0347
+// mode: run
+// milestone: M3
+
+struct P { a: i64 }
+fn a1() -> i64 { return zzz }
+fn a2() -> i64 { return missing_fn(1) }
+fn a3() -> i64 { return nope.a }
+fn a4() { zz = 1 }
+fn a5() -> i64 {
+  val f: fn() -> i64 = fn[gone]() -> i64 { return 1 }
+  return f()
+}

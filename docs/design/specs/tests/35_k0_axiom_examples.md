@@ -237,11 +237,12 @@ fn last_len(s: String) -> i64 {
 视图与源同点死亡：出口先结束 `v` 的 Live，再析构 `s`。期望零诊断。✅ C3.3 已落地（Live 随绑定作用域结束，源析构在其后）。
 
 ```jenny k0 A5-N1 mode=run expect=E0202
+fn keep<T>(x: T) {}
 struct Elem { v: i64 }
 fn bad(own v: Vec<Elem>, own e: Elem) {
   val s: []Elem = v.as_slice()
   v.push(own e)
-  print(s[0])
+  keep(s[0])
 }
 ```
 
@@ -476,13 +477,14 @@ impl Header {
 依据：A3；异步帧卡片第 2、3、5 行；[H1](../../memory/draft/h1_async_mut_inplace_proposal.md) R1 与 S1、S11、S15（R2 出借帧固定随 2026-10-30 内存简化 M-S1 删除）。记号同 H1：调用方 `C`，被调方 `mutate`。
 
 ```jenny k0 A3-N8 mode=parse expect=E0106
+fn keep<T>(x: T) {}
 async fn mutate(mut v: String) -> void ! AnyError {
   return
 }
 async fn bad() -> void ! AnyError {
   var v: String = String.from_str("x")
   val fut = mutate(mut v)
-  print(v.len())
+  keep(v.len())
   fut.await?
   return
 }
@@ -511,6 +513,7 @@ async fn bad() -> void ! AnyError {
 H1 S11：冷 `Fiber` 经 `own` 移交给 `drive`，持有借用的是新持有者 `d`，区间延续到 `d` 被消费为止；移交不解除独占。期望 `E0106`。◐ 待 M6（K-3）。
 
 ```jenny k0 A3-P3 mode=parse expect=-
+fn keep<T>(x: T) {}
 async fn mutate(mut v: String) -> void ! AnyError {
   return
 }
@@ -522,7 +525,7 @@ async fn good() -> void ! AnyError {
   val fut = mutate(mut v)
   other().await?
   fut.await?
-  print(v.len())
+  keep(v.len())
   return
 }
 ```
@@ -530,6 +533,7 @@ async fn good() -> void ! AnyError {
 H1 S15：冷帧期间 `C` 在 `other().await` 挂起，`C` 帧地址恒定（A7），`v` 处于 `MutBorrowed` 独占区间；`fut` 消费后区间结束，`v` 恢复可用。期望零诊断；运行级断言：打包到 `fut.await` 完成之间 `v` 保持独占、`mutate` 经保存的地址访问的是 `C` 帧中的 `v`，之后 `v` 恢复可用（2026-10-30 M-S1 前断言固定计数，随出借帧固定删除而改写）。◐ 待 M6（K-3）。
 
 ```jenny k0 A3-P4 mode=parse expect=-
+fn keep<T>(x: T) {}
 async fn mutate(mut v: String) -> void ! AnyError {
   v = String.from_str("new")
   return
@@ -537,7 +541,7 @@ async fn mutate(mut v: String) -> void ! AnyError {
 async fn good() -> void ! AnyError {
   var v: String = String.from_str("old")
   mutate(mut v).await?
-  print(v.len())
+  keep(v.len())
   return
 }
 ```
@@ -549,6 +553,7 @@ R1：被调方直接覆写调用方位置（覆写三步），没有复制入帧
 依据：A7；异步帧卡片第 1、17 行；原生堆：计数卡片第 2 行；H1 S13；34 号 RV3-1。2026-10-30 内存简化 M-S1：帧与 `String` 字符地址恒定，`E0712` 退役，原反例 A7-N1、A7-N2 翻转为正例 A7-P2、A7-P3（[合并提案](../../../plan/archive/string_two_state_simplification_proposal.md) §5.2）；跨挂起点改写来源的反例由 `E0202` 语料承担。
 
 ```jenny k0 A7-P2 mode=parse expect=-
+fn keep<T>(x: T) {}
 async fn tick() -> void ! AnyError {
   return
 }
@@ -556,7 +561,7 @@ async fn good_str_across_await() -> void ! AnyError {
   val s: String = String.from_str("short")
   val v: str = s.as_str()
   tick().await?
-  print(v)
+  keep(v)
   return
 }
 ```
@@ -564,6 +569,7 @@ async fn good_str_across_await() -> void ! AnyError {
 原 A7-N1（M-S1 翻转）：两态 `String` 的字符在 RC 堆块上，`s` 位于地址恒定的帧槽并被 `v` 冻结保活（A5），视图 `v` 跨挂起点有效。期望零诊断；运行级断言无违例。◐ 待 M6（K-3 异步降级）。
 
 ```jenny k0 A7-P3 mode=parse expect=-
+fn keep<T>(x: T) {}
 async fn tick() -> void ! AnyError {
   return
 }
@@ -571,7 +577,7 @@ async fn good_borrow_bind_across_await(n: i64?) -> void ! AnyError {
   var box: i64? = n
   if box is some(x) {
     tick().await?
-    print(x)
+    keep(x)
   }
   return
 }
@@ -597,10 +603,11 @@ async fn good_temp_across_await() -> i64 ! AnyError {
 2026-10-30 M-S1 新增：临时 `String` 的视图在同一语句内跨越 `.await`；跨挂起点的无名临时值按 next/02 §1.2 第 2 条进帧，生命期到语句结束。期望零诊断；运行级断言无违例。◐ 待 M6。
 
 ```jenny k0 A7-P1 mode=parse expect=-
+fn keep<T>(x: T) {}
 async fn mutate(mut v: String) -> void ! AnyError {
   val s: str = v.as_str()
   tick().await?
-  print(s)
+  keep(s)
   return
 }
 async fn tick() -> void ! AnyError {
@@ -611,6 +618,7 @@ async fn tick() -> void ! AnyError {
 H1 S13：`v` 的目标在调用方帧内（帧地址恒定，A7），`String` 字符在堆块上，视图 Live 不超出被调方执行。期望零诊断（表达力放宽，是否在表面开放见 H1 §8 第 2 条）。◐ 待 M6。
 
 ```jenny k0 A7-N3 mode=parse expect=E0202
+fn keep<T>(x: T) {}
 async fn tick() -> void ! AnyError {
   return
 }
@@ -619,7 +627,7 @@ async fn bad_rebind_across_await() -> void ! AnyError {
   val v: str = s.as_str()
   tick().await?
   s = String.from_str("y")
-  print(v)
+  keep(v)
   return
 }
 ```
@@ -627,13 +635,14 @@ async fn bad_rebind_across_await() -> void ! AnyError {
 2026-10-30 M-S1 新增，与 A7-P2 成对：`E0712` 退役后，跨挂起点视图的来源仍受冻结约束——`v` 存活期间覆写 `s` 会使 `rc == 1` 的块被释放，由 A5 拒绝。期望 `E0202`。◐ 待 M6。
 
 ```jenny k0 A7-N4 mode=parse expect=E0203
+fn keep<T>(x: T) {}
 async fn tick() -> void ! AnyError {
   return
 }
 async fn bad_stack_across_await(n: i64) -> void ! AnyError {
   val buf: []u8 = new stack [n]u8 { fill: 0 }
   tick().await?
-  print(buf.len())
+  keep(buf.len())
   return
 }
 ```
@@ -947,12 +956,13 @@ H1 S7：`caller` 在 `.await fut` 处被取消时，按 (a′) 先等 `mutate` �
 
 ```jenny k0 A14-N1 mode=parse expect=E0704
 import std.fiber
+fn keep<T>(x: T) {}
 
 struct Session { user_id: i64 }
 async fn leak(h: handle Session) -> void ! AnyError {
   val g: borrow Session = h.get()?
   fiber.scope(fn[g](mut s: FiberScope) -> void ! AnyError {
-    s.spawn_parallel(fn[g]() -> void ! AnyError { print(g.user_id) })?
+    s.spawn_parallel(fn[g]() -> void ! AnyError { keep(g.user_id) })?
   }).await?
   return
 }
@@ -1056,11 +1066,12 @@ fn leak() -> arena Node {
 `drop a` 之后返回必然失效的引用：可判，不得降级为运行期检出。期望 `E0322`。◐ 待 M5（K-4）。
 
 ```jenny k0 A15-P1 mode=parse expect=-
+fn keep<T>(x: T) {}
 struct Session { user_id: i64 }
 fn coherence(v: Vec<Session>, i: i64) -> void {
   rcheck(v) {
     val g: borrow Session = v[i]
-    print(g.user_id)
+    keep(g.user_id)
   }
 }
 ```

@@ -137,7 +137,7 @@ pub error IoError {
 
 `AnyError.code` 完整保留 64 位复合码，`catch` 捕获后可用 `is` 模式匹配 O(1) 还原底层具名错误并自动解包载荷：
 
-```jenny
+```jenny fragment
 pub error AuthError {
     InvalidCredentials,
     TokenExpired,

@@ -1,0 +1,13 @@
+// case: E0207-P13
+// spec: next/00 §6.1（fn[copy k = expr] 按值捕获；fn[k = 位置] 借该位置）；S1.6
+// expect: -
+// mode: run
+// milestone: M2
+
+fn mk() -> i64 { return 1 }
+fn good() -> i64 {
+  val n: i64 = 2
+  val a: fn() -> i64 = fn[copy k = mk()]() -> i64 { return k }
+  val b: fn() -> i64 = fn[k = n]() -> i64 { return k }
+  return a() + b()
+}

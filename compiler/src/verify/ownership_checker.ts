@@ -1128,6 +1128,9 @@ class Checker {
               const b = this.lookup(c.name);
               if (b !== null) for (const t of b.origin) out.add(t);
             }
+          } else if (c.init !== null) {
+            // S1.6：`fn[k = expr]` 初始化器为右值时按语句级临时封锁（core/03 §3.4，E0207）；为位置时借该位置
+            out.add(this.placeRoot(c.init) ?? "temp");
           } else {
             const tok = this.placeRoot({ kind: "ident", name: c.name, span: c.span });
             if (tok !== null) out.add(tok);

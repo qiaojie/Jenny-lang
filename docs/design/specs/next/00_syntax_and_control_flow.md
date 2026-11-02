@@ -378,7 +378,7 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 
 > **L2 措辞降级**：原设计称栈闭包传参"100% 零堆分配"——该主张改写为**目标值（待实测）**：栈轨环境在调用方栈帧构造、不触发堆分配是设计意图，实际指令级证据待 M4 基准回填。16B/24B 布局为结构性 ABI 事实，不属于性能主张。
 
-```jenny
+```jenny fragment
 pub fn for_each_item(xs: []i64, action: fn(i64) -> void) -> void {
     for i in 0..xs.len() { action(xs[i]) }
 }

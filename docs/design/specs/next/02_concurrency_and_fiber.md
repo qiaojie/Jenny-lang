@@ -32,7 +32,7 @@
 ### 1.1 `async fn` 函数种类与 `.await` 后缀（L0 语义）
 
 1. **异步性由函数种类承载**：声明异步函数使用关键字前缀 **`async fn`**；异步性**不进入 effect 集合**（裁定 1）。
-   ```jenny
+   ```jenny fragment
    async fn fetch(url: str) -> String ! NetError {
        val resp: Response = http.get(url).await?
        return resp.body
@@ -231,7 +231,7 @@ impl FiberScope {
 
 **借用父帧**（`spawn_local` 的本来用途）：
 
-```jenny
+```jenny fragment
 import std.fiber
 
 async fn process_all(pkts: Vec<heap Packet>) -> void ! AnyError {
@@ -247,7 +247,7 @@ async fn process_all(pkts: Vec<heap Packet>) -> void ! AnyError {
 
 **消费父值**（移交所有权给并行子任务）：
 
-```jenny
+```jenny fragment
 import std.fiber
 
 async fn consume(own pkt: heap Packet) -> void ! AnyError {
@@ -278,7 +278,7 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
    2. **只读借用捕获**：被借类型须满足 `Sync`，Origin 须在 `fiber.scope` 调用之外（同规则 4.1），借用延长到汇合点（同规则 4.2）——安全性同规则 4.6：帧地址恒定（§1.3）且取消时等运行中的子任务结束（§1.4 (a′)）；
    3. `mut` 捕获：禁止（`E0704`）——多线程可变混叠只能经 `shared(mode) T`。
 
-   ```jenny
+   ```jenny fragment
    async fn sum_parallel(data: Vec<i64>) -> i64 ! AnyError {
        var total: shared(atomic) i64 = new shared(atomic) 0
        fiber.scope(fn[data, total](mut s: FiberScope) -> void ! AnyError {

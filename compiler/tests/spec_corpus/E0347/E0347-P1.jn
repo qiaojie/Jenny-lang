@@ -1,0 +1,40 @@
+// case: E0347-P1
+// spec: surface/02 §7 第 2、7 条（形参、捕获、模式、for、catch、值声明、外部成员都算已声明）
+// expect: -
+// mode: run
+// milestone: M3
+
+const LIMIT: i64 = 3
+error Bad { Oops }
+enum E1 { A(i64), B }
+struct P { a: i64 }
+impl P {
+  fn get(self) -> i64 { return self.a }
+}
+trait Tr {
+  fn take(self, n: i64) -> i64
+    requires n >= 0
+}
+fn helper(n: i64) -> i64 { return n }
+fn pats(e: E1, p: i64?) -> i64 {
+  if e is E1.A(v) && v > 0 { return v }
+  while e is E1.A(w) { return w }
+  guard p is some(q) else { return 0 }
+  val g: fn(i64) -> i64 = helper
+  val k: i64 = g(q)
+  for i: i64 in 0..LIMIT {
+    val j: i64 = i + k
+  }
+  return match e {
+    E1.A(z) -> z
+    E1.B -> k
+  }
+}
+fn rr() -> i64 ! Bad { return 1 }
+fn more(xs: []i64) -> i64 {
+  val c: fn() -> i64 = fn[copy limit2 = i64 { 1 }]() -> i64 { return limit2 }
+  val d: i64 = rr() catch err { return 0 }
+  var t: i64 = d
+  t = c()
+  return t
+}

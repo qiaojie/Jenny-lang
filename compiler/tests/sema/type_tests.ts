@@ -487,6 +487,7 @@ fn good(mut v: Vec<Item>, i: i64) {
 test("T18 unknownSites：推不出的调用与未知类型计数，不报诊断", () => {
   const r = checkModuleReport(
     parseSrc(`
+import ext.{mystery_call, unknown_fn}
 fn f(x: UnknownT) {
   match mystery_call() { y -> { } }
   match unknown_fn(x) { z -> { } }

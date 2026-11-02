@@ -213,7 +213,7 @@ pub fn to_managed(my_gc_btn: gc Button) -> gc dyn Drawable {
 }
 ```
 
-```jenny
+```jenny fragment
 // ❌ E0215：gc T 值禁止擦除为栈借用 dyn Trait
 fn bad(my_gc_btn: gc Button, mut canvas: Canvas) -> i64 {
     return render_element(my_gc_btn, mut canvas)
