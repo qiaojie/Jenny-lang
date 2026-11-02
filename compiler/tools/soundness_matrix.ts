@@ -85,6 +85,13 @@ function transitExpr(tr: string, s: { pre: string[]; e: string }, vt: Vt): { pre
     case "clo_cap_arrow": return { pre: [...s.pre, `val sv: ${vt} = ${s.e}`, `val g = fn[sv]() -> ${vt} => sv`], e: `g()` };
     case "clo_prod_block": return { pre: [`val g = fn[n]() -> ${vt} { ${body} }`], e: `g()` };
     case "clo_prod_arrow": return s.pre.length > 0 ? null : { pre: [`val g = fn[n]() -> ${vt} => ${s.e}`], e: `g()` };
+    // 复验 M1：视图数组读元素 / for 遍历视图数组 / 管道——来源经元素或调用边传递
+    case "arr_elem": return { pre: [...s.pre, `var av = [2]${vt} { fill: ${s.e} }`], e: `av[0]` };
+    case "for_elem": return {
+      pre: [...s.pre, `var av = [2]${vt} { fill: ${s.e} }`, `var dv: ${vt} = ${p}`, `for x in av { dv = x }`],
+      e: `dv`,
+    };
+    case "pipe_id": return { pre: s.pre, e: `(${s.e}) |> id()` };
     case "demote": return null; // 非数组来源不可表达
     default: return null;
   }
@@ -135,6 +142,7 @@ const TRANSITS = [
   "match_block", "match_arm_bind", "if_is", "null_coal", "catch", "call_id",
   "struct_field", "struct_method", "opt_wrap", "clo_cap_block", "clo_cap_arrow",
   "clo_prod_block", "clo_prod_arrow", "demote",
+  "arr_elem", "for_elem", "pipe_id",
 ] as const;
 const SINKS = ["ret", "mut_param", "mut_field", "loop_outer", "outer_block", "heap_field", "local_use"] as const;
 

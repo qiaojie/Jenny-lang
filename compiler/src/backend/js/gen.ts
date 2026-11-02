@@ -15,6 +15,7 @@
 
 import type {
   Block,
+  CallArg,
   ConstDecl,
   ConstructExpr,
   EnumDecl,
@@ -1897,6 +1898,31 @@ export class JsGen {
       }
       case "CallExpr":
         return { code: this.call(e, want), isPlace: false };
+      case "PipeExpr": {
+        // `x |> f(a, _, b)` == `f(a, x, b)`（next/00 §1.5）：`_` 是 left 的
+        // 插入位，无占位则作首实参。left 的消费模式由被调形参决定——
+        // ident 直接查声明；方法路径解析不出时按借用发射（own 移交由检查器
+        // 保证，运行期取值一致）
+        const at = e.args.findIndex((a) => a.value === null);
+        const insAt = at >= 0 ? at : 0;
+        const rest: CallArg[] = e.args
+          .filter((a) => a.value !== null)
+          .map((a) => ({ kind: "CallArg", name: a.name, mode: null, value: a.value!, span: a.span }));
+        let insMode: "mut" | "own" | null = null;
+        if (e.callee.kind === "IdentExpr") {
+          const d = this.fns.get(e.callee.name)?.decl;
+          insMode = d?.params[insAt]?.mode ?? null;
+        }
+        const ins: CallArg = { kind: "CallArg", name: null, mode: insMode, value: e.left, span: e.left.span };
+        const args = [...rest.slice(0, insAt), ins, ...rest.slice(insAt)];
+        const callExpr: Extract<Expr, { kind: "CallExpr" }> = {
+          kind: "CallExpr",
+          callee: e.callee,
+          args,
+          span: e.span,
+        };
+        return { code: this.call(callExpr, want), isPlace: false };
+      }
       case "PropagateExpr": {
         const v = this.gv(e.inner);
         this.open(`if (rt.isFail(${v}, ${st}))`);

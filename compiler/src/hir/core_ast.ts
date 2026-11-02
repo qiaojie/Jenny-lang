@@ -93,7 +93,10 @@ export type CoreExpr =
       /** `left |> callee(args)`：left 依被调首参的模式消费 */
       readonly kind: "pipe";
       readonly left: CoreExpr;
+      /** left 在最终实参表中的下标（`_` 占位位；无占位为 0） */
+      readonly at: number;
       readonly callee: CoreExpr;
+      /** 显式实参（不含 left） */
       readonly args: readonly CoreArg[];
       readonly span: SourceSpan;
     }

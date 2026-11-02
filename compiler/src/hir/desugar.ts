@@ -562,6 +562,9 @@ export function desugarExpr(e: Expr): CoreExpr {
           span: e.span,
         };
       }
+      // 复验 Minor1：`new stack` 的非合法操作数已被 E0309 拦截——脱糖为 opaque
+      // （不可证值），避免操作数的 seq 再连带出 E0207 噪声
+      if (e.head.ctor === "stack") return { kind: "opaque", path: null, span: e.span };
       const parts = [...e.options.map((o) => desugarExpr(o.value)), desugarExpr(op)];
       // 非 heap/stack 类型头（gc / shared / handle / arena，deferred）不折叠单元素 seq：
       // 结果是该构造器的引用，不是操作数的值；seq 的类型为未知，按 Q4 不报。
@@ -591,16 +594,22 @@ export function desugarExpr(e: Expr): CoreExpr {
         span: e.span,
       };
     }
-    case "PipeExpr":
+    case "PipeExpr": {
+      // `x |> f(a, _, b)`：`_` 占位是 left 在最终实参表中的下标（无占位为 0）。
+      // 不能降为普通调用——left 的消费模式由被调形参（own/mut/默认）决定，
+      // 签名在检查器侧才可见；保持 pipe 节点，各消费者按契约解释
+      const at = e.args.findIndex((a) => a.value === null);
       return {
         kind: "pipe",
         left: desugarExpr(e.left),
+        at: at >= 0 ? at : 0,
         callee: desugarExpr(e.callee),
         args: e.args
           .filter((a) => a.value !== null)
           .map((a): CoreArg => ({ mode: null, expr: desugarExpr(a.value!), span: a.span })),
         span: e.span,
       };
+    }
     case "CatchExpr": {
       const body = armStmts(e.body);
       if (e.binder !== null) {
