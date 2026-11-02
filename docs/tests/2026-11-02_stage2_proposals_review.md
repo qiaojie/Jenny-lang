@@ -319,6 +319,8 @@ val now: bool = a == b    // true：都已失效，都按 null 比较
 
 已核对成立的部分：`ArenaStorable` 的基例和结构归纳去掉 `Vec` 后，确实全部满足 `TrivialCopy ∧ ¬IsView`。搬入 arena 的成本也与冻结 `Vec` 相同。文法现在就能解析 `arena('a) []arena('a) X`。方向是真实的简化。
 
+> **更正（2026-11-02，[39 号](../design/specs/tests/39_arena_alias_write_rederivation.md)）：下面的枚举载荷反例不成立，已撤回。** core/02 §4.1 规定 `TrivialCopy` 载荷是按位复制的。第二条路径（字段窄化）成立，所以 S3 的结论和修复保留，依据改为窄化。
+
 **Blocker S3：`arena(mut)` 的别名写会造成枚举载荷类型混淆，§6.3 把它扩大到所有节点。**
 
 现行规范把多副本交错写登记为已接受边界，前提是“不可能使任何借用或视图悬垂、越界或读到半值”（core/00 §10.2、§10.4，core/05 Arena 卡片第 7 行，09 号 S7“只影响读到的值”）。这个前提对带载荷的枚举不成立：
