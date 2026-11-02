@@ -1,0 +1,8 @@
+// case: E0345-N10
+// spec: core/01 §1.4 第 1 条（值位类型兼容）；S2.1 验收 B4——new stack 的 fill 同样受检
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad1(n: i64) { val s: []u8 = new stack [n]u8 { fill: true } }
+fn bad2(n: i64) { val s: []i64 = new stack [n]i64 { fill: "x" } }

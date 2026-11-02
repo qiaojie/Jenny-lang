@@ -1,0 +1,12 @@
+// case: E0207-N18
+// spec: next/07 §2 第 2 条（Origin = {LocalFrame}）、core/03 §3.3；S2.1 验收 B3——闭包 return 按闭包 ret 检查
+// expect: E0207
+// mode: run
+// milestone: M5
+
+fn bad() -> u8 {
+  val n: i64 = 2
+  val g = fn[n]() -> []u8 { return new stack [n]u8 { fill: 0 } }
+  val t: []u8 = g()
+  return t[0]
+}

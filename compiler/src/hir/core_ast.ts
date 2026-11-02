@@ -154,6 +154,15 @@ export type CoreStmt =
   | { readonly kind: "expr"; readonly expr: CoreExpr; readonly span: SourceSpan }
   | { readonly kind: "block"; readonly stmts: readonly CoreStmt[]; readonly span: SourceSpan };
 
+/** 值位置臂的产出表达式：末条 expr 语句；块形态臂（`{ … }`）递归取其块尾（S2.1 验收 B2）。 */
+export function armTailExpr(stmts: readonly CoreStmt[]): CoreExpr | null {
+  const last = stmts[stmts.length - 1];
+  if (last === undefined) return null;
+  if (last.kind === "expr") return last.expr;
+  if (last.kind === "block") return armTailExpr(last.stmts);
+  return null;
+}
+
 export interface CoreParam {
   readonly name: string;
   readonly isSelf: boolean;

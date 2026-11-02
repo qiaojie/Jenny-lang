@@ -513,14 +513,19 @@ export class Runtime {
 
   /**
    * `new stack [n]T { fill: v }`：分配 n 个单元、各拷入 fill，返回整段切片视图。
-   * `n < 0` 或超过单次分配上限报可恢复级 STACK_ALLOC_BAD_LENGTH（next/07 §2 第 4 条；
-   * 上限按规范是可配置安全阀，参考实现以元素数计 2^22）。
+   * 长度须为 isize：非整数按类型混淆判（验收 B1）；`n < 0` 或超过单次分配上限报
+   * 可恢复级 STACK_ALLOC_BAD_LENGTH（next/07 §2 第 4 条；上限按规范是可配置安全阀，
+   * 参考实现以元素数计 2^22）。
    */
   allocStack(nv: Value, fill: Value, site: string): View {
     const n = this.val(nv, site);
     const len = isInt(n) ? n.v : typeof n === "bigint" ? n : null;
-    if (len === null || len < 0n || len > BigInt(STACK_ALLOC_CAP)) {
-      throw new Fault("STACK_ALLOC_BAD_LENGTH", `\`new stack\` 的长度 ${len === null ? "非整数" : `${len}`} 不在 [0, ${STACK_ALLOC_CAP}]`, site);
+    // 验收 B1：长度须为 isize（静态 E0345）；非整数不是实参错误，按类型混淆判
+    if (len === null) {
+      throw new TypeConfusion(`jrt：\`new stack\` 的长度须为整数，得到 ${describe(n)} @${site}`);
+    }
+    if (len < 0n || len > BigInt(STACK_ALLOC_CAP)) {
+      throw new Fault("STACK_ALLOC_BAD_LENGTH", `\`new stack\` 的长度 ${len} 不在 [0, ${STACK_ALLOC_CAP}]`, site);
     }
     const count = Number(len);
     const buf: Buf = { res: this.newRes("stackbuf", "stack[]", site), cells: [] };

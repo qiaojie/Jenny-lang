@@ -1,0 +1,10 @@
+// case: E0207-N15
+// spec: next/07 §2 第 2 条（Origin = {LocalFrame}）、core/03 §3.3；S2.1 验收 B2——块形态 if 臂取源
+// expect: E0207
+// mode: run
+// milestone: M5
+
+fn bad(n: i64, p: []u8) -> []u8 {
+  val s: []u8 = if n > 0 { new stack [n]u8 { fill: 7 } } else { p }
+  return s
+}

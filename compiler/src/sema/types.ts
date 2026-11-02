@@ -14,6 +14,7 @@ import type {
   FnSig,
   ParamMode,
 } from "../hir/core_ast.ts";
+import { armTailExpr } from "../hir/core_ast.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "./builtins.ts";
 
 export type Storage = "trivial" | "unique" | "shared";
@@ -676,8 +677,8 @@ function branchValue(model: DesugarResult, e: Extract<CoreExpr, { kind: "branch"
   let ty: CoreType | null = null;
   let decided = false;
   for (const arm of e.arms) {
-    const last = arm[arm.length - 1];
-    const t = last !== undefined && last.kind === "expr" ? inferType(model, last.expr, env) : null;
+    const tail = armTailExpr(arm);
+    const t = tail !== null ? inferType(model, tail, env) : null;
     if (t === null) return null;
     if (!decided) {
       ty = t;

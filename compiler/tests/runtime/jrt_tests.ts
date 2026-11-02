@@ -5,7 +5,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { Fault, Runtime, StepLimit, Violation, type ViolationKind, wrap } from "../../runtime/jrt.ts";
+import { Fault, Runtime, StepLimit, TypeConfusion, Violation, type ViolationKind, wrap } from "../../runtime/jrt.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -428,6 +428,14 @@ test("new stack：STACK_ALLOC_BAD_LENGTH——负长度与超单次上限为可�
   rt.enter();
   expectFault("STACK_ALLOC_BAD_LENGTH", () => rt.allocStack(rt.int(-1n, "i64"), 0n, S));
   expectFault("STACK_ALLOC_BAD_LENGTH", () => rt.allocStack(rt.int(BigInt(1 << 23), "i64"), 0n, S));
+  rt.exit(S);
+});
+
+test("new stack：非整数长度按类型混淆判（验收 B1；实参错误才报 STACK_ALLOC_BAD_LENGTH）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  assert.throws(() => rt.allocStack(true, 0n, S), TypeConfusion);
+  assert.throws(() => rt.allocStack("x", 0n, S), TypeConfusion);
   rt.exit(S);
 });
 

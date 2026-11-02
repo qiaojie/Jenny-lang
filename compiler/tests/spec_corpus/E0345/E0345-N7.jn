@@ -1,0 +1,9 @@
+// case: E0345-N7
+// spec: next/07 §2 第 1 条（n: isize）；S2.1 验收 B1
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad1(n: bool) { val s = new stack [n]u8 { fill: 0 } }
+fn bad2(n: str)  { val s = new stack [n]u8 { fill: 0 } }
+fn bad3(n: f64)  { val s = new stack [n]u8 { fill: 0 } }

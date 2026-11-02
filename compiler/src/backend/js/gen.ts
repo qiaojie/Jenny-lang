@@ -869,8 +869,8 @@ export class JsGen {
         this.open(`if (!rt.truth(${t}, ${this.site(c.span)}))`);
         if (c.elseExpr !== null) {
           const e = this.gv(c.elseExpr);
-          this.emit(`rt.stackRestore(${smark}, ${this.site(c.span)});`);
           this.emit(`rt.unwindTo(${d0}, ${this.site(c.span)});`);
+          this.emit(`rt.stackRestore(${smark}, ${this.site(c.span)});`);
           this.emit(`return rt.err(${e});`);
         } else {
           this.emit(`throw new J.Fault("CONTRACT_VIOLATION", "requires 不成立", ${this.site(c.span)});`);
@@ -1203,8 +1203,8 @@ export class JsGen {
       this.popScope();
       this.emit(`rt.exit(${st});`);
     }
-    this.emit(`rt.stackRestore(${f.smark}, ${st});`);
     this.emit(`rt.unwindTo(${f.d0}, ${st});`);
+    this.emit(`rt.stackRestore(${f.smark}, ${st});`);
     this.emit(`return ${f.fallible ? `rt.ok(${v})` : v};`);
   }
 
@@ -1273,8 +1273,8 @@ export class JsGen {
     }
     void body;
     this.popScope();
-    this.emit(`rt.stackRestore(${smark}, ${this.site(span)});`);
     this.emit(`rt.unwindTo(${d0}, ${this.site(span)});`);
+    this.emit(`rt.stackRestore(${smark}, ${this.site(span)});`);
     this.emit(`return rt.ok(undefined);`);
     this.close();
     this.fn = null;
@@ -1386,8 +1386,8 @@ export class JsGen {
         break;
       case "RaiseStmt": {
         const v = this.gv(s.value);
-        this.emit(`rt.stackRestore(${this.fn?.smark ?? "0"}, ${st});`);
         this.emit(`rt.unwindTo(${this.fn?.d0 ?? "0"}, ${st});`);
+        this.emit(`rt.stackRestore(${this.fn?.smark ?? "0"}, ${st});`);
         this.emit(`return rt.err(${v});`);
         break;
       }
@@ -1405,12 +1405,12 @@ export class JsGen {
         const lp = s.label === null ? this.loops[this.loops.length - 1] : this.loops.find((l) => l.label === s.label);
         if (lp === undefined) throw new Unsupported("循环外的 break / continue", s.span);
         if (s.kind === "BreakStmt") {
-          this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
           this.emit(`rt.unwindTo(${lp.outer}, ${st});`);
+          this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
           this.emit(`break ${lp.js};`);
         } else {
-          this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
           this.emit(`rt.unwindTo(${lp.inner}, ${st});`);
+          this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
           this.emit(`continue ${lp.js};`);
         }
         break;
@@ -1901,8 +1901,8 @@ export class JsGen {
         const v = this.gv(e.inner);
         this.open(`if (rt.isFail(${v}, ${st}))`);
         this.emit(`const $pv = rt.propagate(${v}, ${this.fn?.fallible ?? false}, ${st});`);
-        this.emit(`rt.stackRestore(${this.fn?.smark ?? "0"}, ${st});`);
         this.emit(`rt.unwindTo(${this.fn?.d0 ?? "0"}, ${st});`);
+        this.emit(`rt.stackRestore(${this.fn?.smark ?? "0"}, ${st});`);
         this.emit(`return $pv;`);
         this.close();
         return { code: this.tmp(`rt.unwrap(${v}, ${st})`), isPlace: false };

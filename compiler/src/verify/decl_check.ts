@@ -3431,7 +3431,9 @@ export function checkDeclRules(
   }
 
   // --- E0312/E0313 + 逐点检查：唯一递归载体 ---
-  let inNewConstruct = false;
+  // S2.1 验收 B5：动态长度只放行 `new stack` 操作数的最外层数组头；
+  // 存操作数表达式引用，checkConstruct 以引用相等判定，子表达式自然复位。
+  let newStackOperand: Expr | null = null;
   function checkLit(e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
     const expected = expandTypeAlias(expected0);
     switch (e.kind) {
@@ -3806,8 +3808,11 @@ export function checkDeclRules(
         return;
       }
       case "ConstructExpr": {
-        checkConstruct(e, inNewConstruct);
+        checkConstruct(e, newStackOperand === e);
         const h = e.head;
+        // B5：长度表达式内的构造（如 [n]u8 字面量）同样走完整检查——
+        // 嵌套构造的 newStackOperand !== e，动态长度按 E0344 拦。
+        if (h.kind === "ArrayHead") checkLit(h.len, ISIZE, env);
         if (e.init.kind === "PosInits") {
           const want = h.kind === "ScalarHead"
             ? { kind: "TypeName", path: [h.name], segArgs: [[]], span: h.span } as TypeName
@@ -3905,7 +3910,11 @@ export function checkDeclRules(
                 ?? variantOf(h.type)?.variant.recordPayload?.find((x) => x.name === "fill")?.type
                 ?? OPAQUE
               : OPAQUE;
-          if (want !== OPAQUE) checkErasure(want, e.init.value, env);
+          if (want !== OPAQUE) {
+            checkErasure(want, e.init.value, env);
+            // S2.1 验收 B4：fill 与初始化项同权——值位类型兼容（E0345）
+            assertCompat(want, e.init.value, env, "填充值");
+          }
           checkLit(e.init.value, want, env);
         }
         return;
@@ -3933,10 +3942,15 @@ export function checkDeclRules(
             if (!(trivialCopyType(plainIx, elem) === "yes" && isViewType(plainIx, elem) === "no")) {
               diag(E0310, `\`new stack\` 元素类型 \`${typeHeadName(elem)}\` 需要析构或含视图`, op.head.span);
             }
+            // 验收 B1：长度须为 isize（用户裁定 2026-11-02；64 位上 i64 等价放行，
+            // u8 / u64 / f64 / bool / str 均报 E0345）
+            assertCompat(ISIZE, op.head.len, env, "`new stack` 的长度");
             const lenIsConst =
               (op.head.len.kind === "LiteralExpr" && op.head.len.litKind === "int") ||
               (op.head.len.kind === "TypeQueryExpr" &&
                 evalConstTypeQuery(op.head.len, idx.typeQueryContext, new Set(ctx.typeParams.keys())) !== null) ||
+              // 验收 Minor4：`const N: isize` 泛型形参是编译期常量
+              (op.head.len.kind === "IdentExpr" && ctx.constParams.has(op.head.len.name)) ||
               ((): boolean => {
                 const cv = evalConstVal(op.head.len, ISIZE, new Set(), ctx.constParams, false);
                 return cv !== null && cv.kind === "int";
@@ -3960,10 +3974,11 @@ export function checkDeclRules(
             diag(E0306, `\`new heap own\` 的操作数已是 \`heap T\`（冗余装箱）`, e.span);
           }
         }
-        const prevInNew = inNewConstruct;
-        inNewConstruct = true;
+        const prevInNew = newStackOperand;
+        // B5：仅 `new stack` 的最外层数组头允许动态长度（next/07 §2 第 5 条）
+        newStackOperand = e.head.ctor === "stack" ? e.operand : null;
         checkLit(e.operand, expected?.kind === "TypeRef" ? expected.inner : null, env);
-        inNewConstruct = prevInNew;
+        newStackOperand = prevInNew;
         return;
       }
       case "ClosureExpr": {

@@ -28,6 +28,7 @@
 
 import type { SourceSpan } from "../frontend/span.ts";
 import type { CoreArg, CoreExpr, CoreFn, CoreStmt, CoreType, DesugarResult, FnSig, ParamMode } from "../hir/core_ast.ts";
+import { armTailExpr } from "../hir/core_ast.ts";
 import {
   autoDeref,
   builtinSig,
@@ -184,6 +185,8 @@ class Checker {
   };
   // ---- C3.2 视图层状态 ----
   private curFn: CoreFn | null = null;
+  /** 当前返回位置的期望返回类型：函数 fn.ret / 闭包 ret（验收 B3——闭包体内 return 同样走视图逃逸检查） */
+  private curRet: CoreType | null = null;
   private curTypeParams: ReadonlySet<string> = new Set();
   private curImpl: FlowImpl | null = null;
   private legalRet: ReadonlySet<string> = new Set();
@@ -434,6 +437,7 @@ class Checker {
     this.flow = "fall";
     this.loops = [];
     this.curFn = fn;
+    this.curRet = fn.ret;
     this.curTypeParams = new Set(fn.typeParams);
     this.curImpl = { ret: new Set(), dests: new Map() };
     this.seqCounter = fn.params.length;
@@ -485,6 +489,7 @@ class Checker {
     this.inDrop = false;
     this.selfType = null;
     this.curFn = null;
+    this.curRet = null;
     this.curImpl = null;
     this.legalRet = new Set();
   }
@@ -976,7 +981,7 @@ class Checker {
       return;
     }
     // S1.3 B1：视图返回（含 `T → dyn` 隐式擦除）是借用/视图转发，不是拥有值移交
-    const rt = this.curFn?.ret ?? null;
+    const rt = this.curRet;
     if (!skipView && isView(this.model, rt, this.curTypeParams)) {
       this.checkExpr(value);
       return;
@@ -1012,9 +1017,7 @@ class Checker {
    * 返回类型为闭包时按栈闭包逃逸报 E0205；零捕获字面量在构造点豁免（F5）。
    */
   private checkRetView(value: CoreExpr, span: SourceSpan): void {
-    const fn = this.curFn;
-    if (fn === null) return;
-    const rt = fn.ret;
+    const rt = this.curRet;
     if (!isView(this.model, rt, this.curTypeParams)) return;
     // 栈闭包逃逸（core/03 §1.1 两分 (b) / §3.5）：fn 类型值不得离开本次调用，
     // 唯一豁免是构造点的零捕获字面量（F5）——包括直接返回 fn 形参（E0205-N2）
@@ -1140,9 +1143,10 @@ class Checker {
         out.add(`local:<stack>@${this.frameScopeSeqs[this.frameScopeSeqs.length - 1] ?? 0}`);
         return;
       case "branch":
+        // 验收 B2：块形态臂（`{ … }`）的产出在块尾 expr，经 armTailExpr 下钻取源
         for (const arm of e.arms) {
-          const last = arm[arm.length - 1];
-          if (last !== undefined && last.kind === "expr") this.collectOrigin(last.expr, out);
+          const tail = armTailExpr(arm);
+          if (tail !== null) this.collectOrigin(tail, out);
         }
         return;
       case "closure":
@@ -2140,13 +2144,21 @@ class Checker {
         // 闭包体是内岛：return 与 FlowImpl 归属闭包自身，不外溢到外层函数。
         // E0212：设捕获边界——体内解析到边界以下的外层绑定即隐式捕获。
         const sFn = this.curFn;
+        const sRet = this.curRet;
         const sImpl = this.curImpl;
         const sLegal = this.legalRet;
         const sTp = this.curTypeParams;
         const sBound = this.closureBoundary;
         this.curFn = null;
+        this.curRet = e.ret;
         this.curImpl = null;
-        this.legalRet = new Set();
+        // 验收 B3：闭包体内 return 按闭包自身 ret 检查——Legal(ret) 同形参规则重建
+        const clLegal = new Set<string>(["static"]);
+        for (const p of e.params) {
+          if (isView(this.model, p.ty, this.curTypeParams)) clLegal.add(`in:${p.name}`);
+          if (placeCanEscape(this.model, p, this.curTypeParams)) clLegal.add(`place:${p.name}`);
+        }
+        this.legalRet = clLegal;
         this.closureBoundary = {
           depth: this.stack.length,
           allowed: new Set(e.captures.map((c) => c.name)),
@@ -2176,6 +2188,7 @@ class Checker {
         }
         this.island(e.body, capBinds, true);
         this.curFn = sFn;
+        this.curRet = sRet;
         this.curImpl = sImpl;
         this.legalRet = sLegal;
         this.curTypeParams = sTp;
