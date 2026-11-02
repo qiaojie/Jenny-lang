@@ -1,0 +1,19 @@
+// case: E0345-P5
+// spec: core/01 §1.4 第 2 条（return 可转发同错误的可失败调用；? 与 catch 取 ok 类型）
+// expect: -
+// mode: run
+// milestone: M3
+
+error Bad { Oops }
+fn rr(x: i64) -> i64 ! Bad { return x }
+struct A { v: i64 }
+impl A {
+  fn mm(self) -> i64 ! Bad { return self.v }
+}
+fn a1(a: A) -> i64 ! Bad { return a.mm() }
+fn a2() -> i64 ! Bad { return rr(1) }
+fn a3() -> i64 ! Bad {
+  val v: i64 = rr(1)?
+  return v
+}
+fn a4() -> i64 { return rr(1) catch 0 }

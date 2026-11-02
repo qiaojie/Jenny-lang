@@ -1,0 +1,17 @@
+// case: E0345-N6
+// spec: core/01 §1.4 第 2 条（S ! E 只进 T ! E 位；未处理错误不能当 T）
+// expect: E0345
+// mode: run
+// milestone: M3
+
+error Bad { Oops }
+fn rr(x: i64) -> i64 ! Bad { return x }
+struct A { v: i64 }
+impl A {
+  fn mm(self) -> i64 ! Bad { return self.v }
+}
+fn f() -> i64 {
+  val a: i64 = rr(1)
+  return a
+}
+fn g(a: A) -> i64 { return a.mm() }

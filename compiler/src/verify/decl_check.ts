@@ -25,7 +25,7 @@
 import type { SourceSpan } from "../frontend/span.ts";
 import type {
   Block, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, Expr, FnDecl, ImplDecl, MatchExpr, ModuleFile,
-  Pattern, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
+  Pattern, ReturnSpec, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
 } from "../frontend/surface_ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 import { baseIndex, domainBoundType, isViewType, uniqueMoveType } from "./predicates.ts";
@@ -1907,6 +1907,8 @@ export function checkDeclRules(
 
   interface FnCtx {
     readonly ret: TypeExpr | null;
+    /** 返回规格带 `! E` 时的错误规格（S1.6：`return g()` 转发同错误的可失败调用） */
+    readonly retError?: ReturnSpec["error"];
     readonly typeParams: ReadonlyMap<string, ReadonlySet<string>>;
     readonly typeParamSets: ReadonlyMap<string, ReadonlySet<string>>;
     readonly constParams: ReadonlyMap<string, TypeExpr>;
@@ -2031,6 +2033,14 @@ export function checkDeclRules(
   };
 
   /** 调用签名（参数类型 + 返回类型；self 形参已剔除）；自由函数 / impl 方法 / 变体载荷 / 内建 */
+  /** 调用结果的完整类型：`T ! E` 包成 TypeResult，未处理的错误才会在 §1.4 位置被查出。 */
+  const fullRet = (r: ReturnSpec | null | undefined, span: SourceSpan): TypeExpr | null => {
+    if (r === null || r === undefined) return null;
+    if (r.error !== null && r.error !== undefined && r.type !== null) {
+      return { kind: "TypeResult", ok: r.type, error: r.error, span } as TypeExpr;
+    }
+    return r.type;
+  };
   const fnTypeOfBinding = (t0: TypeExpr | undefined): Extract<TypeExpr, { kind: "TypeFn" }> | null => {
     let t = t0 === undefined ? null : expandTypeAlias(t0);
     if (t?.kind === "TypeNullable") t = t.inner;
@@ -2057,7 +2067,7 @@ export function checkDeclRules(
     if (c.kind === "IdentExpr") {
       // S1.6 B2：局部闭包 / fn 形参调用按其函数类型比较实参
       const localFn = fnTypeOfBinding(env.get(c.name));
-      if (localFn !== null) return { params: localFn.params, ret: localFn.ret?.type ?? null };
+      if (localFn !== null) return { params: localFn.params, ret: fullRet(localFn.ret, e.span) };
       const d = idx.fns.get(c.name);
       if (d) {
         if (d.typeParams.length > 0) {
@@ -2085,10 +2095,10 @@ export function checkDeclRules(
           }
           return {
             params: d.params.map((p) => (p.type ? substTypeParams(p.type, d.typeParams, inferredArgs) : null)),
-            ret: d.ret?.type ? substTypeParams(d.ret.type, d.typeParams, inferredArgs) : null,
+            ret: fullRet(d.ret && d.ret.type ? { ...d.ret, type: substTypeParams(d.ret.type, d.typeParams, inferredArgs) } : null, e.span),
           };
         }
-        return { params: d.params.map((p) => p.type), ret: d.ret?.type ?? null };
+        return { params: d.params.map((p) => p.type), ret: fullRet(d.ret, e.span) };
       }
       const b = BUILTIN_FUNCS.get(c.name);
       if (b) {
@@ -2126,7 +2136,7 @@ export function checkDeclRules(
       if (dynTrait !== null) {
         if (c.name === "dyn_type_id") return { params: [], ret: U64 };
         const tm = idx.traits.get(dynTrait)?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === c.name);
-        if (tm) return { params: tm.params.filter((p) => !p.isSelf).map((p) => p.type), ret: tm.ret?.type ?? null };
+        if (tm) return { params: tm.params.filter((p) => !p.isSelf).map((p) => p.type), ret: fullRet(tm.ret, e.span) };
       }
       if (recvKey !== null && ctx.typeParams.has(recvKey) && bt0 !== null && bt0 !== undefined) {
         if (c.name === "dyn_type_id") return { params: [], ret: U64 };
@@ -2169,7 +2179,7 @@ export function checkDeclRules(
       }
       if (recvKey !== null) {
         const m = idx.methods.get(`${recvKey}.${c.name}`);
-        if (m) return { params: m.params.filter((p) => !p.isSelf).map((p) => p.type), ret: m.ret?.type ?? null };
+        if (m) return { params: m.params.filter((p) => !p.isSelf).map((p) => p.type), ret: fullRet(m.ret, e.span) };
         let b = BUILTIN_METHODS.get(`${recvKey}.${c.name}`);
         if (!b && idx.enums.get(recvKey)?.kind === "ErrorDecl") {
           b = BUILTIN_METHODS.get(`<error>.${c.name}`) ?? BUILTIN_METHODS.get(`<error_parent>.${c.name}`);
@@ -2237,7 +2247,7 @@ export function checkDeclRules(
           const am = idx.methods.get(`${host}.${c.name}`);
           if (am !== undefined && !am.params.some((p) => p.isSelf)) {
             const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: e.span };
-            return { params: am.params.map((p) => substSelf(p.type, hostTy)), ret: substSelf(am.ret?.type ?? null, hostTy) };
+            return { params: am.params.map((p) => substSelf(p.type, hostTy)), ret: fullRet(am.ret ? { ...am.ret, type: substSelf(am.ret.type, hostTy) ?? am.ret.type } : null, e.span) };
           }
         }
         const b = BUILTIN_FUNCS.get(`${host}.${c.name}`);
@@ -3907,6 +3917,7 @@ export function checkDeclRules(
         const savedActiveSets = activeCandidateSets;
         ctx = {
           ret: e.ret?.type ?? null,
+          retError: e.ret?.error ?? undefined,
           typeParams: saved.typeParams,
           typeParamSets: saved.typeParamSets,
           constParams: saved.constParams,
@@ -4155,7 +4166,15 @@ export function checkDeclRules(
       case "ReturnStmt":
         if (s.value) {
           checkErasure(ctx.ret, s.value, env);
-          assertCompat(ctx.ret, s.value, env, "返回值");
+          // `-> T ! E` 体内 return g() 可转发可失败调用；ctx.ret 只存 T，这里补回错误位
+          assertCompat(
+            ctx.ret !== null && ctx.retError !== undefined
+              ? ({ kind: "TypeResult", ok: ctx.ret, error: ctx.retError, span: s.span } as TypeExpr)
+              : ctx.ret,
+            s.value,
+            env,
+            "返回值",
+          );
           checkLit(s.value, ctx.ret, env);
         }
         return;
@@ -4300,6 +4319,7 @@ export function checkDeclRules(
     const savedActiveSets = activeCandidateSets;
     ctx = {
       ret: d.ret?.type ?? null,
+      retError: d.ret?.error ?? undefined,
       typeParams: extractBounds(d.typeParams, outerTypeParams),
       typeParamSets: extractCandidateSets(d.typeParams, outerTypeParamSets, false),
       constParams: nextConstParams,
