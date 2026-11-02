@@ -1,0 +1,18 @@
+// case: E0345-N1
+// spec: core/01 §1.4 第 1 条（绑定 / 实参 / 返回 / 字段 / 赋值）
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct S { v: i64 }
+struct T2 { w: i64 }
+fn f(n: i64) -> i64 { return n + 1 }
+fn g(a: S) -> i64 { return a.v }
+fn bad(b: bool, t: T2) -> i64 {
+  val a: i64 = b
+  var c: i64 = 1
+  c = b
+  val s: S = S { v: b }
+  val r: i64 = g(t)
+  return f(b)
+}

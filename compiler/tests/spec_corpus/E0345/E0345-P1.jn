@@ -1,0 +1,22 @@
+// case: E0345-P1
+// spec: core/01 §1.4 第 2 条（同符号无损拓宽、可空提升、数组 / 切片 / 字符串族、T ! E）
+// expect: -
+// mode: run
+// milestone: M3
+
+error Bad { Oops }
+fn wide(n: i64) -> i64 { return n }
+fn opt(n: i64) -> i64? { return n }
+fn res(n: i64) -> i64 ! Bad { return n }
+fn sl(s: []i64) -> i64 { return 0 }
+fn st(s: str) -> i64 { return 0 }
+fn good(a: i8, xs: [2]i64, h: String) -> i64 {
+  val b: i64 = a
+  val c: i16 = a
+  val d: i16 = a + 200
+  val e: i64? = null
+  val f: f64 = 3
+  val g: bool = a < 1 && b > 2
+  return wide(a) + sl(xs) + st(h) + st("x")
+}
+fn gen<T>(x: T, y: T) -> T { return x }

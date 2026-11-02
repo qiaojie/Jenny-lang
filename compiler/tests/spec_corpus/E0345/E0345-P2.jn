@@ -1,0 +1,21 @@
+// case: E0345-P2
+// spec: core/01 §1.4 第 2 条；core/02 §2.2、§4.3（可空窄化区域内取非空类型）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct N { a: i64? }
+fn f(n: i64) -> i64 { return n }
+fn a(p: i64?) -> i64 {
+  if p != null { return f(p) }
+  return 0
+}
+fn b(p: i64?) -> i64 {
+  guard p != null else { return 0 }
+  return f(p)
+}
+fn c(p: i64?) -> bool { return p != null && f(p) > 0 }
+fn d(n: N) -> i64 {
+  if n.a != null { return f(n.a) }
+  return f(n.a ?? 0)
+}

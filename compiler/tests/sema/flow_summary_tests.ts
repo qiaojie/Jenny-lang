@@ -636,7 +636,7 @@ fn cmp_ord<T: Ord>(a: T, b: T) -> bool {
 }
 fn nullable_dyn_layout() -> usize {
   val buf: [sizeof<heap? dyn Measurable>()]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  return sizeof<heap? dyn Measurable>() + sizeof<gc? dyn Measurable>() + buf.len()
+  return sizeof<heap? dyn Measurable>() + sizeof<gc? dyn Measurable>() + buf.len().as<usize>()
 }
 `);
   assert.deepEqual(okBound, []);

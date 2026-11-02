@@ -1,0 +1,19 @@
+// case: E0346-N1
+// spec: core/01 §1.4（自由函数、方法、关联函数实参个数）
+// expect: E0346
+// mode: run
+// milestone: M3
+
+struct A { v: i64 }
+impl A {
+  fn add(self, n: i64) -> i64 { return self.v + n }
+  fn mk(n: i64) -> A { return A { v: n } }
+}
+fn f(n: i64) -> i64 { return n }
+fn bad(a: A) -> i64 {
+  val p: i64 = f()
+  val q: i64 = f(1, 2)
+  val r: i64 = a.add()
+  val s: A = A.mk()
+  return 0
+}

@@ -1,0 +1,12 @@
+// case: E0345-N3
+// spec: core/01 §1.4 第 2 条（T? 不兼容 T；null 只进可空位）；第 4 条（泛型定义处）
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn f(n: i64) -> i64 { return n }
+fn g() -> i64? { return null }
+fn bad() -> i64 { return f(g()) }
+fn bad2() -> i64 { return null }
+fn gen<T>(x: T) -> T { val y: i64 = 1
+  return y }

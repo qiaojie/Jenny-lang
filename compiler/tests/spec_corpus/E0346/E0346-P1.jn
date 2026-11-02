@@ -1,0 +1,16 @@
+// case: E0346-P1
+// spec: core/01 §1.4（个数相符；self 不计入）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct A { v: i64 }
+impl A {
+  fn add(self, n: i64) -> i64 { return self.v + n }
+  fn mk(n: i64) -> A { return A { v: n } }
+}
+fn f(n: i64) -> i64 { return n }
+fn good() -> i64 {
+  val a: A = A.mk(1)
+  return f(2) + a.add(3)
+}

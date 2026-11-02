@@ -860,4 +860,20 @@ fn bad_call() -> i64 {
   assert.equal(badRes.kind, "illtyped");
 });
 
+test("S1.6 B2：绕过检查器时 jrt 独立拦截标量定型与实参个数（core/01 §1.4）", () => {
+  const ld = compile(`
+fn f(n: i64) -> i64 { return n }
+fn ret_bool() -> i64 { return true }
+fn bind_bool() -> i64 {
+  val a: i64 = true
+  return a
+}
+fn extra() -> i64 { return f(1, 2) }
+fn few() -> i64 { return f() }
+`);
+  for (const name of ["ret_bool", "bind_bool", "extra", "few"]) {
+    assert.equal(run(ld, name).kind, "illtyped", name);
+  }
+});
+
 console.log(`\n${passed} passed`);

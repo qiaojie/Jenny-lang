@@ -808,6 +808,7 @@ export class JsGen {
     const savedIndent = this.indent;
     try {
       this.open(`function ${info.js}(${[...dicts, ...tsParams, ...args].join(", ")})`);
+      this.emit(`rt.checkArity(arguments.length, ${dicts.length + tsParams.length + args.length}, ${this.site(d.span)});`);
       const d0 = `$d${this.tmpN++}`;
       this.emit(`const ${d0} = rt.depth;`);
       this.emit(`rt.enter();`);

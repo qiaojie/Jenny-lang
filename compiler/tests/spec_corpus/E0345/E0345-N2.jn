@@ -1,0 +1,14 @@
+// case: E0345-N2
+// spec: core/01 §1.4 第 1、3 条（条件、布尔操作数、字面量族、二元公共拓宽）
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad(a: i64, u: u64, x: bool) -> i64 {
+  if a { return 1 }
+  val y: bool = x && a
+  val z: i64 = a + u
+  val b: bool = 1
+  val c: i64 = true
+  return 0
+}

@@ -1520,7 +1520,17 @@ export class Runtime {
     if (ty === null) return v;
     if (isIntTy(ty) && isInt(v)) return this.int(this.fit(v.v, ty, site), ty);
     if ((ty === "f32" || ty === "f64") && isInt(v)) return ty === "f32" ? Math.fround(Number(v.v)) : Number(v.v);
+    // S1.6 B2：标量边界独立定型（不依赖检查器）：bool 与数值互不相容
+    const isNum = isIntTy(ty) || ty === "f32" || ty === "f64";
+    if ((isNum && typeof v === "boolean") || (ty === "bool" && (isInt(v) || typeof v === "number"))) {
+      throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 ${ty} @${site}`);
+    }
     return v;
+  }
+
+  /** S1.6 B2：调用实参个数与形参个数不符（不依赖检查器；字典与候选序号形参计入 expected） */
+  checkArity(got: number, expected: number, site: string): void {
+    if (got !== expected) throw new TypeConfusion(`jrt：调用实参 ${got} 个，形参 ${expected} 个 @${site}`);
   }
 
   truth(v: Value, site: string): boolean {
