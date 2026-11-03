@@ -33,7 +33,7 @@
 
 ## 3. PL-LLM 协同演进：真实模型摩擦点驱动的编译器与工具链升级
 
-在对 `qwen2.5-coder:3b` 执行首轮盲写测试时，我们观察到了极具价值的 **真实大模型生成习性（LLM Generation Priors）**，并据此对 [`compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 与 [`benchmarks/eval/llm_eval_harness.py`](../../benchmarks/eval/llm_eval_harness.py) 进行了五项关键协同升级：
+在对 `qwen2.5-coder:3b` 执行首轮盲写测试时，我们观察到了极具价值的 **真实大模型生成习性（LLM Generation Priors）**，并据此对 [`compiler/jenny-flow/jenny_flow.py`](../../compiler/archive/python/jenny-flow/jenny_flow.py) 与 [`benchmarks/eval/llm_eval_harness.py`](../../benchmarks/eval/llm_eval_harness.py) 进行了五项关键协同升级：
 
 1. **新增 `jenny skeleton` 编译器骨架生成器 (`generate_jn_skeleton`)**：
    * **摩擦点**：仅提供 `.jni` 蓝图时，`3B` 小模型容易遗漏 `impl StructName { ... }` 块包裹或漏写 `Struct.new` 构造函数；

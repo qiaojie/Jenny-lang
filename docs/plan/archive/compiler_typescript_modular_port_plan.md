@@ -9,8 +9,8 @@
 ## 1. 背景与痛点分析
 
 随着 Jenny 语言从 Stage 0 演进至 Stage 4 及 `v0.2-alpha2`：
-* [`compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 单文件已膨胀至 **5,326 行**（涵盖 AST 定义、`.jni` 蓝图解析、`.jn` 解析、`@spin` 元编程展开、零信任盲测隔离、`QF_LIA` 边界证明器、Stage 2~4 静态检查器、C99 表达式与函数代码生成、CAS 缓存驱动及 18 项变异测试）；
-* [`compiler/spindle/spindle.py`](../../compiler/spindle/spindle.py) 单文件达 **1,568 行**（涵盖包清单解析、供应链审计、可达子图裁剪、霍尔逻辑语义版本校验、C 头文件自动桥接、`std.jnast` 打包与无损反编译）。
+* [`compiler/jenny-flow/jenny_flow.py`](../../../compiler/archive/python/jenny-flow/jenny_flow.py) 单文件已膨胀至 **5,326 行**（涵盖 AST 定义、`.jni` 蓝图解析、`.jn` 解析、`@spin` 元编程展开、零信任盲测隔离、`QF_LIA` 边界证明器、Stage 2~4 静态检查器、C99 表达式与函数代码生成、CAS 缓存驱动及 18 项变异测试）；
+* [`compiler/spindle/spindle.py`](../../../compiler/archive/python/spindle/spindle.py) 单文件达 **1,568 行**（涵盖包清单解析、供应链审计、可达子图裁剪、霍尔逻辑语义版本校验、C 头文件自动桥接、`std.jnast` 打包与无损反编译）。
 
 单文件超过 5,000 行严重影响了人类开发者的代码可读性、模块边界清晰度与 IDE 导航体验。同时，本机已配備 **Node.js `v24.15.0`**（内置原生 TypeScript 类型擦除执行引擎 `process.features.typescript === "strip"`），无需任何第三方打包器或 `node_modules` 依赖即可直接原生运行 `.ts` 模块。
 

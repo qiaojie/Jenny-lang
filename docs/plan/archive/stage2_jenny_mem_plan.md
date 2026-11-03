@@ -4,8 +4,8 @@
 > **创建日期**：2026-10-17  
 > **所属阶段**：Stage 2 (`Jenny-Mem v0.3`) & Phase 2 (`PL-LLM Track` 内存模型实证)  
 > **前置基线**：
-> * [《Stage 1 准出验收报告》](../tests/stage1_acceptance_criteria.md)
-> * [《Phase 1 本地大模型评测报告》](../tests/phase1_local_llm_eval_report.md)
+> * [《Stage 1 准出验收报告》](../../tests/archive/stage1_acceptance_criteria.md)
+> * [《Phase 1 本地大模型评测报告》](../../tests/archive/phase1_local_llm_eval_report.md)
 > * [《对象生命期与内存管理：AI 跨语言开发痛点、实证研究与 Stage 2 对比基线》](../../design/对象生命期管理_AI跨语言痛点与实证基线.md)
 > **参考规范**：
 > * [《模块一：AI 原生双轨内存与参数意图模型 (v2.0)》](../design/specs/01_memory_and_ownership.md)

@@ -22,7 +22,7 @@
 
 ## 2. `Jenny-Native v1.0` C99 原生代码生成后端与 `.jenny-cache/` 防火墙实现
 
-对 [`../../compiler/jenny-flow/jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h) 与 [`../../compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 进行了 `v1.0` 升级：
+对 [`../../compiler/jenny-flow/jenny_rt.h`](../../compiler/archive/python/jenny-flow/jenny_rt.h) 与 [`../../compiler/jenny-flow/jenny_flow.py`](../../compiler/archive/python/jenny-flow/jenny_flow.py) 进行了 `v1.0` 升级：
 
 1. **AST $\rightarrow$ C99 原生代码生成与 `JN_RESTRICT` 别名消除优化**：
    - 算术受检内联函数（`jn_add_i64` / `jn_sub_i64` / `jn_mul_i64`）、16 字节零堆分配错误值信道 `JnAnyError`、三态参数降级（只读借用、`mut` 独占指针附加 `JN_RESTRICT` / `__restrict`、`own` 消费释放）以及双轨内存原语（`*T`、`*in(arena) T`、`^T`）统一降级至 `.jenny-cache/c99/<module>.c`，并由 `clang -std=c11 -O3` 编译为 `.jenny-cache/bin/<module>.exe`。
@@ -51,7 +51,7 @@
 
 ## 4. 三轨闭包生命期管理 (`B25_closure_lifetimes`) 与 C99 Lambda Lifting 落地
 
-根据 [`../plan/stage4_closure_lifetimes_plan.md`](../plan/archive/stage4_closure_lifetimes_plan.md)，在 [`../../compiler/jenny-flow/jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h) 与 [`../../compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 中完成了三轨闭包的 C99 原生降级与静态生命期检查器：
+根据 [`../plan/stage4_closure_lifetimes_plan.md`](../plan/archive/stage4_closure_lifetimes_plan.md)，在 [`../../compiler/jenny-flow/jenny_rt.h`](../../compiler/archive/python/jenny-flow/jenny_rt.h) 与 [`../../compiler/jenny-flow/jenny_flow.py`](../../compiler/archive/python/jenny-flow/jenny_flow.py) 中完成了三轨闭包的 C99 原生降级与静态生命期检查器：
 
 1. **三轨闭包运行时布局 (`jenny_rt.h`)**：
    - `JnFn_i64_to_i64`（16B 栈借用胖指针，`_Static_assert(sizeof(JnFn_i64_to_i64) == 16)`）：零堆分配、零 GC 开销；

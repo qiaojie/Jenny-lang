@@ -1,7 +1,7 @@
 # `std` 标准库清单补全计划：缺失子域 + `slice` / `hash` + 字符串补缺
 
 > **目标**：让 `library/std/**/CHECKLIST.md` 在“规划层（Plan Checklist）”覆盖 v0.2 `Jenny-Std` 对标 Rust `std` 的完整范围。本轮**只补清单（Plan 层）**，不写 `.jni` / `.jn`。
-> **父级**：[`../../library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)
+> **父级**：[`../../library/std/CHECKLIST.md`](../../../library/std/CHECKLIST.md)
 
 ## 1. 范围
 
@@ -47,7 +47,7 @@
 2. 更新 `library/std/str/CHECKLIST.md`（新增 4 个模块）；
 3. 更新根 `library/std/CHECKLIST.md`（分层索引表、合计、命令名修正为 `node compiler/src/jenny.ts std-check`）；
 4. 修改 `compiler/src/spindle/bindgen_and_pack.ts`：`std-check` 的子域列表由硬编码改为扫描 `library/std/*/CHECKLIST.md`；
-5. 日志 [`../log/2026-10-19_std_checklist_expansion_log.md`](../../log/2026-10-19_std_checklist_expansion_log.md)、验收 [`../tests/std_checklist_expansion_report.md`](../tests/std_checklist_expansion_report.md)。
+5. 日志 [`../log/2026-10-19_std_checklist_expansion_log.md`](../../log/2026-10-19_std_checklist_expansion_log.md)、验收 [`../tests/std_checklist_expansion_report.md`](../../tests/archive/std_checklist_expansion_report.md)。
 
 ## 4. 验收指标
 - `node compiler/src/jenny.ts std-check` 能解析全部新子域，`planned_apis` 总数 = 旧 558 + 新增条数，旧 `169` 已实现数不变；

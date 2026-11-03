@@ -101,7 +101,7 @@ flowchart LR
 * **`.jn`（Jenny Implementation）**：仅包含函数体实现与私有辅助函数。需要指出的是，Jenny 并非消除了测试代码，而是将传统语言中散落在 `_test.rs` / `_test.go` 中的测试与边界规约，结构化地收敛到了 `.jni` 的 `requires`/`ensures`/`invariant` 与 `@example` 块中。
 
 ### 3.2 四维一等公民契约与 C99 降级机理
-在 `.jni` 围栏块中，四类契约直接参与 C99 代码生成（[`jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py)）：
+在 `.jni` 围栏块中，四类契约直接参与 C99 代码生成（[`jenny_flow.py`](../../compiler/archive/python/jenny-flow/jenny_flow.py)）：
 1. **前置条件（`requires cond [else ErrorExpr]`）**：织入生成 C99 函数的入口处。若声明了 `else ErrorExpr` 且函数返回错误联合类型（`T ! E`），则在条件不满足时直接构造并返回对应错误值（免去 `.jn` 中手写前置校验 `if`）；若为无 `else` 的硬性前置条件，则触发 `jn_contract_fail("requires", ...)`（退出码 `42`）。
 2. **后置条件与历史快照（`ensures cond` & `old(expr)`）**：若 `ensures` 引用了 `old(self.field)`，编译器在 C99 函数入口自动合成快照变量 `_old_0 = self->field`，并在所有正常成功返回（`return Ok` 或普通返回）路径前通过 `emit_exit_checks` 织入后置条件断言。
 3. **结构体不变量（`invariant cond`）**：声明在 `pub struct` 内，在构造函数返回及 `mut self` 方法正常返回前自动核验。
@@ -152,7 +152,7 @@ flowchart TB
    * 对每个合格函数，驱动器循环调用 **100 次**（前 16 次从 16 元常数边界表 `{-100, -10, -1, 0, 1, 2, 3, 4, 6, 8, 10, 16, 32, 50, 64, 100}` 取值，后 84 次使用 `xorshift64*` 在 `[-20, 99]` 区间采样），合计执行 **`15 × 100 = 1,500` 次标量函数调用**；随后将该模块内嵌的 `@example` 块循环重放 **20 次**（全库 `49 × 20 = 980` 次重放），每轮重放后调用 `jn_gc_collect_all()` 并读取运行时计数器验证 `jn_active_native_boxes() == 0`。两项合计按固定日程执行 **`2,480` 次调用（`1,500 + 980`）**。
    * **原型边界说明**：当前这 15 个函数的前置条件均采用 `requires ... else Error` 形式，非法输入会进入函数并走错误分支安全返回，而 `ensures` 后置断言仅织在正常成功返回路径上（且 `B03` `eval_binary` 与 `B10` `aggregate_both_sources` 仅含 `requires` 无 `ensures`）。支持结构体方法序列生成、基于 SMT 的 `requires` 输入域求解以及编译时开启 UBSan 检查，属于后续演进工作。
 3. **第三层（已实现回归套件）：26 项手写故障注入回归测试（`jenny_nano.py --mutate` 与 `jenny_flow.py --mutate`）**：
-   仓库内置了 **26 个手写故障注入回归用例**：其中 **13 个为运行期契约防伪用例**（[`jenny_nano.py --mutate`](../../compiler/jenny-nano/jenny_nano.py) 中的 `MUT-B01-A/B` 及 `MUT-B02-A`~`MUT-B10-A` 共 11 项，加上 [`jenny_flow.py --mutate`](../../compiler/jenny-flow/jenny_flow.py) 中的 `MUT-B11-A`、`MUT-B12-A` 共 2 项，均触发 `@example` 契约沙箱退出码 `42`），另外 **13 个为编译期静态安全回归用例**（`jenny_flow.py --mutate` 中逐一对应 `E0106`、`E0201`~`E0206`、`E0305`~`E0307`、`E0401`~`E0403` 的 13 项静态错误注入），用于回归验证契约织入器与静态检查器的有效性。
+   仓库内置了 **26 个手写故障注入回归用例**：其中 **13 个为运行期契约防伪用例**（[`jenny_nano.py --mutate`](../../compiler/archive/python/jenny-nano/jenny_nano.py) 中的 `MUT-B01-A/B` 及 `MUT-B02-A`~`MUT-B10-A` 共 11 项，加上 [`jenny_flow.py --mutate`](../../compiler/archive/python/jenny-flow/jenny_flow.py) 中的 `MUT-B11-A`、`MUT-B12-A` 共 2 项，均触发 `@example` 契约沙箱退出码 `42`），另外 **13 个为编译期静态安全回归用例**（`jenny_flow.py --mutate` 中逐一对应 `E0106`、`E0201`~`E0206`、`E0305`~`E0307`、`E0401`~`E0403` 的 13 项静态错误注入），用于回归验证契约织入器与静态检查器的有效性。
 4. **第四层（未来工作规划）：跨模型重织差分回归（Differential Re-Weaving Oracle）**：
    未来当更换底层编码模型重新生成 `.jn` 时，计划利用同一随机种子并排运行新旧二进制以比对输出与内存轨迹（当前编译器尚未实现 `--diff` 命令）。
 
@@ -172,7 +172,7 @@ Jenny 借鉴了 Hylo（原 Val）[5] 的可变值语义（Mutable Value Semantic
 与纯值语义的 Hylo 不同，Jenny 作为面向系统与全栈场景的双轨语言，在三态参数之上结合了显式的堆指针轨道（`*T` 与 `^T`）。由于 `mut x: T` 经 `E0202` 静态检查排除了同一调用语句内的重复可变借用，C99 后端为其生成 `JN_RESTRICT`（`__restrict`）修饰符，供底层 C 编译器进行别名优化。
 
 ### 4.2 双轨三态存储模型与当前 `jenny_rt.h` 运行时实现
-Jenny 废除了显式生命周期标注（`<'a>`），将对象存储划分为三条轨道（实现见 [`jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h)）：
+Jenny 废除了显式生命周期标注（`<'a>`），将对象存储划分为三条轨道（实现见 [`jenny_rt.h`](../../compiler/archive/python/jenny-flow/jenny_rt.h)）：
 
 1. **轨道一：栈值与编译器自动推导视图（`T`）**
    * 纯数值结构体直接按值分配在栈上。
@@ -182,7 +182,7 @@ Jenny 废除了显式生命周期标注（`<'a>`），将对象存储划分为�
    * `*in(arena) T` 在 `JnArena`（`jn_arena_init` / `jn_arena_alloc` 游标碰撞分配）上分配节点，并在作用域结束时由 `jn_arena_drop` 一次性释放整块区域内存（如 `B15_arena_ast_builder`、`B23_arena_json_tokenizer`）。
 3. **轨道三：托管共享句柄（`^T`）与副作用门禁（`effects [AllocGC]`）**
    * 针对双向链表（`B16_lru_doubly_linked`）等含循环引用的共享拓扑，提供 `^T` 托管句柄。
-   * **当前原型运行时实现说明**：在当前的 [`jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h) 原型中，`jn_gc_alloc(size)` 采用固定容量（1024 槽位）的全局指针注册表配合 `calloc` 实现，`jn_gc_collect_all()` 在任务或请求周期结束时遍历该表一次性 `free` 全部已注册指针并清空槽位（完整的多块式 Immix 标记-区域疏散回收器目前仅在设计规范中定义，属于第 9.4 节的后续工程演进）。
+   * **当前原型运行时实现说明**：在当前的 [`jenny_rt.h`](../../compiler/archive/python/jenny-flow/jenny_rt.h) 原型中，`jn_gc_alloc(size)` 采用固定容量（1024 槽位）的全局指针注册表配合 `calloc` 实现，`jn_gc_collect_all()` 在任务或请求周期结束时遍历该表一次性 `free` 全部已注册指针并清空槽位（完整的多块式 Immix 标记-区域疏散回收器目前仅在设计规范中定义，属于第 9.4 节的后续工程演进）。
    * **静态副作用隔离（`E0204`）**：任何分配 `^T` 或调用含 GC 副作用函数的代码，必须在 `.jni` 签名中显式标注 `effects [AllocGC]`，否则触发 `E0204_UNDECLARED_EFFECT`。
 
 ### 4.3 三轨闭包生命期与 C99 Lambda Lifting（`B25`）
@@ -219,7 +219,7 @@ Jenny 废除了显式生命周期标注（`<'a>`），将对象存储划分为�
 ## 6. 编译器管线、零胶水 C FFI 与增量 CAS 缓存
 
 ### 6.1 `jenny-flow` Python $\rightarrow$ C99 转译管线
-当前编译器原型 [`jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py)（约 4,100 行 Python）包含五个阶段：
+当前编译器原型 [`jenny_flow.py`](../../compiler/archive/python/jenny-flow/jenny_flow.py)（约 4,100 行 Python）包含五个阶段：
 1. **蓝图与实现解析**：提取 `.jni` 中的 ```` ```jenny ```` 块与契约，并对 `.jn` 执行容错词法归一化（静默剥离偶发的行尾分号 `;` 并记入 `W0103_TOLERANT_TRAILING_SEMICOLON` 计数）；
 2. **`@spin` 与 `delegate` 展开**：生成 `.spun/<module>.spun.jn`；
 3. **静态语义检查**：执行 `E0101`~`E0403` 检查，若启用 `--check-file` 则输出结构化 `--ai-json` 诊断（含行号、违规词元与 `suggested_replacement`）；
@@ -286,8 +286,8 @@ Jenny 废除了显式生命周期标注（`<'a>`），将对象存储划分为�
 1. **契约模糊测试与重放原型（`--fuzz`）**：
    在全部 **25/25 个模块**上，编译器生成的 `run_contract_fuzz_suite()` 均编译并运行成功（退出码 `0`）。如第 3.5 节所界定，该套件在 11 个模块的 **15 个标量自由函数上执行了 `1,500` 次边界与伪随机参数调用**，并在全部 25 个模块上对 **49 个 `@example` 块执行了 20 轮压力重放（`980` 次调用）**，合计完成 **`2,480` 次预定日程调用**；每轮重放并执行 `jn_gc_collect_all()` 后，动态读取的 `jn_active_native_boxes()` 计数器均为 **`0`**（输出快照见 [`.jenny-cache/fuzz_report.json`](../../.jenny-cache/fuzz_report.json)）。
 2. **13 项运行期契约防伪回归测试（`11 + 2 = 13` 项）**：
-   * 在 [`jenny_nano.py --mutate`](../../compiler/jenny-nano/jenny_nano.py) 中向 `B01`~`B10` 注入 **11 项**语义篡改（`MUT-B01-A`、`MUT-B01-B` 及 `MUT-B02-A`~`MUT-B10-A`），**11/11** 均在 `@example` 沙箱执行时触发契约守卫并以退出码 `42` 终止；
-   * 在 [`jenny_flow.py --mutate`](../../compiler/jenny-flow/jenny_flow.py) 中向 `B11`~`B12` 注入 **2 项**语义篡改（`MUT-B11-A` 将 `total_charged` 算错为 `sub - 100` 违反 `GatewayReceipt` 的 `invariant`、`MUT-B12-A` 跳过 `clamp_score` 上界违反 `ensures result <= 1000`），**2/2** 均以退出码 `42` 终止。
+   * 在 [`jenny_nano.py --mutate`](../../compiler/archive/python/jenny-nano/jenny_nano.py) 中向 `B01`~`B10` 注入 **11 项**语义篡改（`MUT-B01-A`、`MUT-B01-B` 及 `MUT-B02-A`~`MUT-B10-A`），**11/11** 均在 `@example` 沙箱执行时触发契约守卫并以退出码 `42` 终止；
+   * 在 [`jenny_flow.py --mutate`](../../compiler/archive/python/jenny-flow/jenny_flow.py) 中向 `B11`~`B12` 注入 **2 项**语义篡改（`MUT-B11-A` 将 `total_charged` 算错为 `sub - 100` 违反 `GatewayReceipt` 的 `invariant`、`MUT-B12-A` 跳过 `clamp_score` 上界违反 `ensures result <= 1000`），**2/2** 均以退出码 `42` 终止。
 3. **13 项编译期静态检查回归测试（`jenny_flow.py --mutate`，Stage 2~4）**：
    针对 `jenny_flow.py --mutate` 中构造的 **13 个静态违规变异体**（表 7.3；注：语法层面的 `E0101_FORBIDDEN_REF_SYNTAX`、`E0102_FORBIDDEN_LET_BINDING` 与 `E0108_MISSING_ENSURES_FIELD_MUTATION` 另由 `llm_eval_harness.py --provider mock` 及在线评测覆盖），编译器静态检查器均返回了对应的预期错误码：
 

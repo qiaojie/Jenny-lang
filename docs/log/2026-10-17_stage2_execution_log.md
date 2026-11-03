@@ -8,11 +8,11 @@
 
 ## Step 1: 双轨内存 C11 运行时 (`jenny_rt.h`) 与静态借用检查器 (`jenny_flow.py`) 落地
 
-1. **C11 双轨内存运行时扩展 ([`compiler/jenny-flow/jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h))**：
+1. **C11 双轨内存运行时扩展 ([`compiler/jenny-flow/jenny_rt.h`](../../compiler/archive/python/jenny-flow/jenny_rt.h))**：
    - **Track 1a (`*T` 独占堆盒)**：实现 `jn_box_alloc(size)` 与 `jn_box_free(ptr)`，维护全局活跃独占盒计数器 `_jn_active_native_boxes` 与累计分配计数器 `_jn_total_native_allocs`，并暴露契约内省原语 `active_native_boxes()` 与 `total_native_allocs()`，使 `.jni` 中的 `ensures active_native_boxes() == old(active_native_boxes())` 能够在契约沙箱中做 100% 确定性的零泄漏断言。
    - **Track 1b (`*in(arena) T` 区域池分配)**：实现 `JnArena`（`Arena.new(cap)`、`jn_arena_alloc`、`arena.alloc_count()`、`arena.used_bytes()`、`arena.reset()`、`arena.drop()`），提供 $O(1)$ 指针碰撞分配与批量一次性回收。
    - **Track 2 (`^T` 托管共享堆句柄)**：实现 `jn_gc_alloc(size)`、`active_gc_handles()` 与 `gc_collect_all()`，支持双向链表、图节点等环路互指结构。
-2. **三态参数、自动栈视图与 `effects [AllocGC]` 静态检查器 ([`compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py))**：
+2. **三态参数、自动栈视图与 `effects [AllocGC]` 静态检查器 ([`compiler/jenny-flow/jenny_flow.py`](../../compiler/archive/python/jenny-flow/jenny_flow.py))**：
    - **`E0201_USE_AFTER_OWN`**：跟踪每个函数体内局部 `*T` 变量在传入 `own` 形参后的线性消费状态；若消费后再次读取、传参或返回，立即生成带精确行号与修复建议的结构化 JSON 诊断。
    - **`E0106_READONLY_PARAM_MUTATION`**：检查所有默认只读借用参数（`x: T`、`self`），拦截任何 `param.field = ...` 或复合赋值篡改。
    - **`E0202_CONFLICTING_MUT_BORROW`**：检查同一调用表达式中对同一变量重复传递 `mut x` 导致的可变别名混叠。

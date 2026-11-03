@@ -24,7 +24,7 @@ Stage 1 (`Jenny-Flow v0.2`) 的 5 项核心量化与架构门禁已全部完成�
 
 ## 2. 评测一：16 字节 `AnyError` 与 Error Trace RingBuffer 物理验证 (`G1-1`)
 
-通过 [`compiler/jenny-flow/jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h) 与 `clang.exe -std=c11 -O1 -Wall` 实测验证：
+通过 [`compiler/jenny-flow/jenny_rt.h`](../../../compiler/archive/python/jenny-flow/jenny_rt.h) 与 `clang.exe -std=c11 -O1 -Wall` 实测验证：
 
 | 物理指标 / 测试项 | 规范要求 | 实测结果 | 状态 |
 | :--- | :--- | :--- | :---: |

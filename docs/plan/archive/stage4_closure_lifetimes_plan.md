@@ -8,7 +8,7 @@
 
 ## 1. 目标与背景
 
-在完成 Stage 0 ~ Stage 4（`B01` ~ `B24`）的基础上，将 Jenny v2.0 规范中定义的**三轨闭包生命期模型（Three-Track Closure Lifetimes）**完整落地至 C99 原生代码生成后端（[`../../compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 与 [`../../compiler/jenny-flow/jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h)），并新增第 25 个基准测试模块 `B25_closure_lifetimes` 进行端到端原生编译与变异拦截验证。
+在完成 Stage 0 ~ Stage 4（`B01` ~ `B24`）的基础上，将 Jenny v2.0 规范中定义的**三轨闭包生命期模型（Three-Track Closure Lifetimes）**完整落地至 C99 原生代码生成后端（[`../../compiler/jenny-flow/jenny_flow.py`](../../../compiler/archive/python/jenny-flow/jenny_flow.py) 与 [`../../compiler/jenny-flow/jenny_rt.h`](../../../compiler/archive/python/jenny-flow/jenny_rt.h)），并新增第 25 个基准测试模块 `B25_closure_lifetimes` 进行端到端原生编译与变异拦截验证。
 
 ---
 
@@ -31,8 +31,8 @@
 ## 3. 交付物与验收标准 (Deliverables & Gate Criteria)
 
 1. **运行时与编译器升级**：
-   - 在 [`../../compiler/jenny-flow/jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h) 中新增 `JnFn_i64_to_i64`（16B 栈闭包）、`JnBoxFn_i64_to_i64`（24B 含级联析构函数指针的独占堆闭包）与 `JnGcFn_i64_to_i64`（16B 托管堆闭包）定义及调用辅助宏。
-   - 在 [`../../compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 中实现 Lambda Lifting 闭包环境合成、调用点降级及 `E0205` / `E0206` 静态检查器。
+   - 在 [`../../compiler/jenny-flow/jenny_rt.h`](../../../compiler/archive/python/jenny-flow/jenny_rt.h) 中新增 `JnFn_i64_to_i64`（16B 栈闭包）、`JnBoxFn_i64_to_i64`（24B 含级联析构函数指针的独占堆闭包）与 `JnGcFn_i64_to_i64`（16B 托管堆闭包）定义及调用辅助宏。
+   - 在 [`../../compiler/jenny-flow/jenny_flow.py`](../../../compiler/archive/python/jenny-flow/jenny_flow.py) 中实现 Lambda Lifting 闭包环境合成、调用点降级及 `E0205` / `E0206` 静态检查器。
 2. **新增基准模块 `B25_closure_lifetimes`**：
    - 创建 `benchmarks/stage4_native/B25_closure_lifetimes/closure_lifetimes.{jni,jn,rs}`，验证三轨闭包在 `clang -std=c11 -O3` 下 100% 编译通过且 `@example` 断言（零堆分配栈闭包、`*fn[own box]` 级联释放、`^fn` 托管回收）全部通过。
 3. **变异测试 100% 拦截**：

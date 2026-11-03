@@ -6,7 +6,7 @@
 > **前置阶段**：[`./stage0_jenny_nano_plan.md`](./stage0_jenny_nano_plan.md)（已完成 ✅）  
 > **关联路线图**：[`../../ROADMAP.md`](../../../ROADMAP.md)  
 > **关联规范**：[模块二](../design/specs/02_types_and_adt.md)、[模块三](../design/specs/03_syntax_and_control_flow.md)、[模块五](../design/specs/05_errors_and_effects.md)、[模块十一](../design/specs/11_llm_codesign_and_empirical_training.md)  
-> **关联验收标准**：[`../tests/stage1_acceptance_criteria.md`](../tests/stage1_acceptance_criteria.md)
+> **关联验收标准**：[`../tests/stage1_acceptance_criteria.md`](../../tests/archive/stage1_acceptance_criteria.md)
 
 ---
 

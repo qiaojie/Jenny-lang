@@ -1,6 +1,6 @@
 # `jenny` 模块化 TypeScript 编译器与 Spindle 白盒工具链 (`compiler/`)
 
-本目录存放 **Spinning Jenny (`Jenny v0.2`)** 模块化原生 TypeScript 编译器（`compiler/src/flow/`）、白盒包管理器与供应链审计器（`compiler/src/spindle/`）、C99 原生运行时头文件（[`jenny-flow/jenny_rt.h`](./jenny-flow/jenny_rt.h)）及历史 Python 对照实现。
+本目录存放 **Spinning Jenny (`Jenny v0.2`)** 模块化原生 TypeScript 编译器（`compiler/src/flow/`）、白盒包管理器与供应链审计器（`compiler/src/spindle/`）、C99 原生运行时头文件（[`jenny-flow/jenny_rt.h`](../python/jenny-flow/jenny_rt.h)）及历史 Python 对照实现。
 
 ---
 
@@ -19,7 +19,7 @@
 5. **[`src/flow/blind_audit.ts`](./src/flow/blind_audit.ts)（270 行）**：零信任盲测剥离（`stripJennyTestForAgent`）、`E0905_TEST_LITERAL_OVERFITTING` 反硬编码作弊审计与 `RC1`~`RC3` 架构师根因审计。
 6. **[`src/flow/bounds_prover.ts`](./src/flow/bounds_prover.ts)（268 行）**：编译期 `QF_LIA` 数组边界完备性证明器（`Jenny-BoundsProver` & `E0711` 反例生成）与 `mask [...]` 副作用阻断安全审计（`E0709` / `W0710`）。
 7. **[`src/flow/checker.ts`](./src/flow/checker.ts)（596 行）**：Jenny v2.0 语法门禁、Stage 2 三态所有权/内存与副作用检查、Stage 3 特征约束检查与 Stage 4 FFI 边界检查。
-8. **[`src/flow/codegen_expr.ts`](./src/flow/codegen_expr.ts)（738 行）**：C99 类型映射、管道算子 `|>` 展开、具名参数对齐、基于 [`library/std/rt/builtin_dispatch.json`](../library/std/rt/builtin_dispatch.json) 的原语分发与表达式降级。
+8. **[`src/flow/codegen_expr.ts`](./src/flow/codegen_expr.ts)（738 行）**：C99 类型映射、管道算子 `|>` 展开、具名参数对齐、基于 [`library/std/rt/builtin_dispatch.json`](../../../library/archive/v2.0_std/rt/builtin_dispatch.json) 的原语分发与表达式降级。
 9. **[`src/flow/codegen_c99.ts`](./src/flow/codegen_c99.ts)（573 行）**：C99 函数体生成、`requires`/`ensures`/`invariant` 契约织入、RAII 独占盒析构与三轨闭包（`fn` / `*fn` / `^fn`）环境提升。
 10. **[`src/flow/codegen_harness.ts`](./src/flow/codegen_harness.ts)（320 行）**：`.jni` ABI 编译防火墙 `.h` 头文件生成、`@example` / `jenny_test` 运行器与 `--fuzz` 契约性质测试生成。
 11. **[`src/flow/driver.ts`](./src/flow/driver.ts)（604 行）**：跨模块 `import` 拓扑解析、`.jenny-cache/` 内容寻址缓存池与 `clang -O3` 原生构建驱动。

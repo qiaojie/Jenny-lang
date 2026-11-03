@@ -26,7 +26,7 @@
 ### 2.1 `jenny_flow.py` 新增毫秒级 `--check-only` 与单文件 CLI 接口
 * **背景**：此前 `jenny_flow.py` 每次运行都会遍历全部 12 个基准模块并调用 Clang 编译 `.exe`，耗时约 `1.2s`，不适合在 IDE 保存或按键防抖时高频调用。
 * **实现**：
-  * 在 [`compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 中新增 `check_single_file(file_path, custom_text)` 与 `check_only=True` 模式，仅执行词法/语法/三态借用/契约全路径静态分析（耗时 `< 15ms`）；
+  * 在 [`compiler/jenny-flow/jenny_flow.py`](../../compiler/archive/python/jenny-flow/jenny_flow.py) 中新增 `check_single_file(file_path, custom_text)` 与 `check_only=True` 模式，仅执行词法/语法/三态借用/契约全路径静态分析（耗时 `< 15ms`）；
   * 新增三个 CLI 参数供 IDE 插件与外部工具调用：
     * `--check-file <path>`：输出单文件 JSON 诊断与符号列表；
     * `--run-file <path>`：仅编译并执行当前文件所属模块的 `@example` 沙箱测试；

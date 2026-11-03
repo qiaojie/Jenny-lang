@@ -4,7 +4,7 @@
 > **创建日期**：2026-10-17  
 > **所属阶段**：Stage 3 (`Jenny-Spin v0.4`) & Phase 3 (`PL-LLM Track` 声明式元编程与 `10x+` Token 压缩实证)  
 > **前置基线**：
-> * [《Stage 2 准出验收报告》](../tests/stage2_acceptance_criteria.md)
+> * [《Stage 2 准出验收报告》](../../tests/archive/stage2_acceptance_criteria.md)
 > * [《对象生命期与内存管理：AI 跨语言开发痛点、实证研究与 Stage 2 对比基线》](../../design/对象生命期管理_AI跨语言痛点与实证基线.md)
 > **参考规范**：
 > * [《模块四：Trait 契约、泛型系统与容器适配》](../design/specs/04_traits_and_generics.md)
@@ -25,7 +25,7 @@ Stage 0 ~ Stage 2 已经验证了 Jenny 在基础语法、三层错误截断（`
 ## 2. 模块与里程碑拆解 (Milestones & Deliverables)
 
 ### M3.1：零样板多态与组合委托引擎 (`trait` / `delegate` / `dyn Trait` / 自动合成 `==`)
-* **文件**：[`compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py)、[`compiler/jenny-flow/jenny_rt.h`](../../compiler/jenny-flow/jenny_rt.h)
+* **文件**：[`compiler/jenny-flow/jenny_flow.py`](../../../compiler/archive/python/jenny-flow/jenny_flow.py)、[`compiler/jenny-flow/jenny_rt.h`](../../../compiler/archive/python/jenny-flow/jenny_rt.h)
 * **特性清单**：
   1. 解析 `.jni` 中的 `pub trait <TraitName> { fn ... }` 接口契约与 `struct` 内部的 `delegate <TraitName> to self.<field>` 声明；
   2. 自动为外层结构体生成未显式覆写的 `Trait` 转发方法，并写入 `.spun/<module>.spun.jn`；
@@ -33,7 +33,7 @@ Stage 0 ~ Stage 2 已经验证了 Jenny 在基础语法、三层错误截断（`
   4. 支持纯数据 `struct` 自动合成按字段 `==` / `!=` 与 `.hash()`，以及 `@operator("+")` / `@operator("*")` 运算符绑定。
 
 ### M3.2：`@spin` 编译期白盒元编程与首批 3 大官方纱锭模板 (`Spindle Patterns`)
-* **文件**：[`compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py)
+* **文件**：[`compiler/jenny-flow/jenny_flow.py`](../../../compiler/archive/python/jenny-flow/jenny_flow.py)
 * **三大官方标准模板 (`patterns::{fsm, codec, crud}`)**：
   1. **`@spin fsm::state_machine(<StructName>) { ... }`**：解析 `FromState --[Event]---> ToState guard (cond)` 声明式转移表，自动生成状态转移执行器、合法性检查与转移计数方法，白盒落盘至 `.spun/<module>.spun.jn`；
   2. **`@apply(codec::binary)`**：反射目标 `struct` 的全部字段，自动生成零拷贝字节流编码、解码、线长计算与校验和摘要方法；同时执行编译期架构审计（**`E0305_SPIN_GC_IN_BINARY_CODEC`**：严禁在二进制协议结构体中包含 `^T` 托管句柄）；

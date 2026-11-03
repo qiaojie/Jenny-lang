@@ -27,7 +27,7 @@
    - 自动抽取 10 个 `.jni` 中的形式化代码块（含全量与不含 `@example` 的纯接口视图），对比 `.jn` 实现与等价 `.rs` 源码的 Token 消耗。
    - 对全部 10 个模块执行 `SYN-01` ~ `SYN-05` 五项 v2.0 语法红线静态扫描（0 违例）。
 
-3. **实现 `jenny-nano` 原型编译器与 C99 契约织入器 ([`compiler/jenny-nano/jenny_nano.py`](../../compiler/jenny-nano/jenny_nano.py))**
+3. **实现 `jenny-nano` 原型编译器与 C99 契约织入器 ([`compiler/jenny-nano/jenny_nano.py`](../../compiler/archive/python/jenny-nano/jenny_nano.py))**
    - 将 10 个模块的 `struct invariant`、`requires ... else`、`old(expr)` 快照与 `ensures` 自动织入 C99 AST，输出白盒代码至 `.spun/c99_build/<module>.c`。
    - 调用本地 `C:\Tools\LLVM\bin\clang.exe -std=c99 -O1 -Wall` 编译并跑通全部 **19 个 `@example` 沙箱测试**与 **11 个变异体 Bug 注入拦截测试**。
 
@@ -46,7 +46,7 @@
   bool res1 = ((op_code == 1) ? (lhs + rhs) : (lhs - rhs));
   ```
   原因是 `jenny_nano.py` 在推导未标注类型的 `val res1 = if op_code == 1 { lhs + rhs } else { lhs - rhs }` 时，简单检查了 `"==" in rhs`，误把条件部分 `op_code == 1` 的比较符号当作整条表达式返回 `bool`，导致 C99 将 `42` 截断成了 `bool` 类型的 `1`！
-- **修复方案**：在 [`compiler/jenny-nano/jenny_nano.py`](../../compiler/jenny-nano/jenny_nano.py) 的局部变量类型推导中，排除以 `if ` 开头的值表达式被比较运算符误判为 `bool` 的情况。修复后 `B03` ~ `B10` 全部一次通过（充分体现了 `.spun/` 白盒落盘对排查编译器自身 Bug 的极高价值）。
+- **修复方案**：在 [`compiler/jenny-nano/jenny_nano.py`](../../compiler/archive/python/jenny-nano/jenny_nano.py) 的局部变量类型推导中，排除以 `if ` 开头的值表达式被比较运算符误判为 `bool` 的情况。修复后 `B03` ~ `B10` 全部一次通过（充分体现了 `.spun/` 白盒落盘对排查编译器自身 Bug 的极高价值）。
 
 ---
 

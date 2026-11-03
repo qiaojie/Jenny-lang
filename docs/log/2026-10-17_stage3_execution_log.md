@@ -25,7 +25,7 @@
 ---
 
 ## Step 3: 升级 `jenny_flow.py` 至 `Jenny-Spin v0.4` 编译器与白盒展开器
-- 在 [`compiler/jenny-flow/jenny_flow.py`](../../compiler/jenny-flow/jenny_flow.py) 中实现：
+- 在 [`compiler/jenny-flow/jenny_flow.py`](../../compiler/archive/python/jenny-flow/jenny_flow.py) 中实现：
   1. **`expand_stage3_spin_and_delegate`**：在编译前将 `delegate` 转发方法、`@spin fsm::state_machine`、`@apply(codec::binary)`、`@apply(crud::service)` 与 `@spin if` 展开为 100% 标准 Jenny v2.0 源码，并格式化落盘至 `.spun/<module>.spun.jn`；
   2. **16 字节 `dyn Trait` C11 VTable 代码生成**：生成 `JnVTable_<Trait>` 与 `typedef struct { void* data; const JnVTable_<Trait>* vtable; } JnDyn_<Trait>;`，通过 `_Static_assert(sizeof(JnDyn_KvEngine) == 16)` 强制编译期校验；
   3. **多结构体同名 Trait 方法消歧 (`var_types`)**：在 C99 转译器中追踪局部变量与参数的具体结构体类型，确保同一模块内 `MemKvStore.write_slot` 与 `AuditedKvDecorator.write_slot` 以及自动装箱传入 `dyn KvEngine` 时精准绑定各自的函数与 VTable；

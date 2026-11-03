@@ -5,7 +5,7 @@
 > **状态**：🟢 已完成 (Completed & Verified)  
 > **前置计划**：[`./stage0_jenny_nano_plan.md`](./stage0_jenny_nano_plan.md)  
 > **关联规范**：[`../design/演进路线与最小验证集.md`](../../design/演进路线与最小验证集.md)  
-> **关联验收标准**：[`../tests/stage0_acceptance_criteria.md`](../tests/stage0_acceptance_criteria.md)
+> **关联验收标准**：[`../tests/stage0_acceptance_criteria.md`](../../tests/archive/stage0_acceptance_criteria.md)
 
 ---
 

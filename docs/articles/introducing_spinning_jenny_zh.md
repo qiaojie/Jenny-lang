@@ -164,7 +164,7 @@ flowchart LR
 站在 Jenny **“`.jni` 人类契约平面与 `.jn` AI 实现平面物理分离”** 的第一性原理之上，我们问了自己一个本质问题：
 > *既然字符串拼接代码只存在于幕后的 `.jn` 实现文件中（由 AI 编码小模型生成、由 CPU 执行，人类日常只审阅 `.jni` 契约），我们为什么要为了讨好人类眼球的视觉习惯，去制造 7 万行的模板展开或编译器特权宏黑魔法？*
 
-于是，在 Jenny 的 [`std::str::fmt`](../../library/std/str/fmt.jni) 中，幕后 `.jn` 的格式化调用被设计为**彻底顺应 AI 自回归因果流与硬件直写极限**的形态：
+于是，在 Jenny 的 [`std::str::fmt`](../../library/archive/v2.0_std/str/fmt.jni) 中，幕后 `.jn` 的格式化调用被设计为**彻底顺应 AI 自回归因果流与硬件直写极限**的形态：
 
 ```jenny
 // 位于幕后 .jn 实现中（由 AI 生成，无需讨好人类视觉连贯性）：
@@ -192,7 +192,7 @@ val s = str::format("Key=", (48879, FmtSpec.HexLower, 4), " Count=", (1234567, F
 | **底层设计出发点** | 讨好人类眼球（内嵌 `%04x`） | 讨好人类眼球 + 硬套模板元编程（TMP） | 讨好人类眼球 + 编译器硬编码黑魔法 | **AI 第一性原理：不讨好人类视觉，追求极致因果局部性、Token 与运行期零开销** |
 | **调用处语法形式** | `snprintf(b, n, "K=%04x", k)` | `std::format("K={:04x}", k)` | `format!("K={:04x}", k)` | `str::format("K=", (k, FmtSpec.HexLower, 4))` *(位于幕后 `.jn`)* |
 | **AI 自回归生成友好度** | ❌ **差**（远距离位置对齐 + 零类型保护） | ❌ **极差**（远距离对齐 + 自定义类型需写 25 行 `std::formatter<T>` 模板特化天书） | ⚠️ **中**（远距离位置对齐 + `{{` 转义陷阱 + 字符串内嵌隐式迷你正则语言） | ✅ **极高**（文本与 `(val, FmtSpec, ...)` **单向因果就近绑定**，0 转义、0 格式串迷你语言） |
-| **实现机制与自举透明性** | 运行期 C 库状态机扫描 | ❌ **黑盒级复杂度**（`#include <format>` 展开 **5~7 万行** 模板与 SFINAE/Concept 嵌套） | ❌ **编译器特权黑魔法**（依赖内置 `format_args!`，无法用普通 Rust 代码自举） | ✅ **100% 白盒标准库自举**（[`fmt.jni`](../../library/std/str/fmt.jni) 仅用 **14 行代码、3 个 `@spin if` 分支**写完） |
+| **实现机制与自举透明性** | 运行期 C 库状态机扫描 | ❌ **黑盒级复杂度**（`#include <format>` 展开 **5~7 万行** 模板与 SFINAE/Concept 嵌套） | ❌ **编译器特权黑魔法**（依赖内置 `format_args!`，无法用普通 Rust 代码自举） | ✅ **100% 白盒标准库自举**（[`fmt.jni`](../../library/archive/v2.0_std/str/fmt.jni) 仅用 **14 行代码、3 个 `@spin if` 分支**写完） |
 | **编译速度与产物膨胀** | 快，但无编译期安全 | ❌ **灾难级慢编译与符号膨胀**（数十层模板类型展开，引爆 `.o` 与 DWARF 体积） | ⚠️ **较慢**（每个调用点构造 `fmt::Arguments` 与函数指针切片） | ✅ **亚秒级零膨胀**（连编译期解析格式串都省了！按类型签名哈希单态化展开至 `.spun/`） |
 | **报错时对 AI 自愈的信噪比** | ❌ 运行期直接崩溃或内存越界 | ❌ **灾难级（吐出 150~300 行模板实例化回溯，瞬间撑爆并污染 AI 上下文）** | ⚠️ 散文式教学报错 | ✅ **1 条结构化 JSON 处方（`E0309`）**：精准指出第 $N$ 个参数未满足 `Formattable` 联合约束 |
 | **CPU 运行期开销** | ❌ **慢**（每次运行期逐字符扫描解析 `%`） | ⚠️ 仍需构造 `basic_format_args` 类型擦除数组与动态内存缓冲 | ⚠️ 构造 `ArgumentV1` 虚表数组执行间接函数指针调用 | ✅ **物理极限**（编译期摊平为顺序内存追加：0 解析、0 虚表、512B 栈 Arena + 24B SSO **0 堆分配**） |
@@ -473,7 +473,7 @@ pub fn read_u32_le_fast(buf: []u8, offset: i64) -> i64 ! CodecError
 传统包管理器（如 Cargo、npm、pip）本质上是“黑盒整包信任模型”：引入一个第三方包，你就默认赋予了它读写磁盘、发起网络请求的全部权限，且补丁升级（`1.2.0 -> 1.2.1`）全凭作者自觉，随时可能发生隐蔽的行为破坏。
 
 Jenny 的官方包管理器 **`Spindle`**（配置文件 `Tapestry.toml`、双哈希锁文件 `Tapestry.lock`）确立了五大白盒范式：
-1. **包级零信任副作用沙箱（`allow_effects`）与 Layer-0 内建边界审计（`E0510`）**：在 `Tapestry.toml` 中声明允许的副作用上限（如纯算法库 `allow_effects = ["Mutate", "AllocNative"]`），任何子模块一旦夹带 `Net`、`FS` 或绕过 [`std::rt::intrinsics`](../../library/std/rt/intrinsics.jni) 蓝图私自调用底层 C 运行时函数，`spindle audit` 立即以 `E0503` / `E0505` / `E0510` 静态阻断。
+1. **包级零信任副作用沙箱（`allow_effects`）与 Layer-0 内建边界审计（`E0510`）**：在 `Tapestry.toml` 中声明允许的副作用上限（如纯算法库 `allow_effects = ["Mutate", "AllocNative"]`），任何子模块一旦夹带 `Net`、`FS` 或绕过 [`std::rt::intrinsics`](../../library/archive/v2.0_std/rt/intrinsics.jni) 蓝图私自调用底层 C 运行时函数，`spindle audit` 立即以 `E0503` / `E0505` / `E0510` 静态阻断。
 2. **基于霍尔逻辑契约子类型的语义版本校验（`spindle semver-check`）**：
    * 什么样的升级才是真正的向后兼容（Safe Patch Hot-Swap）？`Spindle` 不看版本号数字，而是形式化校验新旧 `.jni` 蓝图的霍尔契约满足子类型蕴含关系：
      $$E_{\text{new}} \subseteq E_{\text{old}} \quad \land \quad \text{Req}_{\text{old}} \implies \text{Req}_{\text{new}} \quad \land \quad \text{Ens}_{\text{new}} \implies \text{Ens}_{\text{old}}$$
