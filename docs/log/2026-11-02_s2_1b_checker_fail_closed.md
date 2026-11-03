@@ -332,3 +332,35 @@ b-3 开工前按用户指示先修 `jrt` 两处缺口。实现：
 **验证**：`regress` **29/29**；E27 1155 / E28 695（+24 格）/ E29 59 格——异常 **0 / 0 / 7 项已登记**（b-4 名字解析域不变，本轮定性 E0347/ret+ann 码不符同属该域不另修）；E16 417 条 run **355/355** 误报 0、覆盖 113/113 码；E15 211 条复原（D1 20、D3 15——enumerate 引用改 §7.2 消去 6 条假深层引用、gc 卷 `Vec.new()` 误拒修复消去 1 条假 D3）；`tsc` 0 错误、std 零诊断、`--catalog` 309/309、grammar-check 零漂移；fuzz 种子 **777333** ×3000（2300 变异体）缺陷 **0/0**。
 
 **挂账**：E29 码不符与 7 项 E0347 格异常（b-4）；J3/J5（jrt）；m2-a/m2-b、m3、m4。b-3 待独立复验。
+
+## b-3 五次复验修复轮（2026-11-03，同报告 §10 复验结论 + P-23 §8.0 第 1 步并入）
+
+**R5-B1（生成物失同步先修）**：提交态门禁 24/29——`builtin_sync`/`grammar_sync` 重跑复位生成物（差异为 §7.4→§7.2 引用与哈希漂移），regress 回 29/29。
+
+**R5-B6+B7+Q5（compat 默认拒绝）**：`compat` 改为肯定式放行表——kind 已知互异即拒 E0345（删三处「kind 不同放行」兜底）；`normalize` 统一展开 `isize`/`usize` 目标别名与用户别名（R5-M5：`[]isize`→`[]i64`/`[]u64` 过、`[]isize`→`[]i32` 拒）；`fn` 位双向收窄 + `T→heap U` 拒（P-22 §4#12，`borrow`/`gc`/`arena` 位归能力域不打）；函数名二元比较拒（R5-B7）；m1：诊断消息显示类型实参与定长数组长度（`B<i64>`、`[3]i64`）。
+
+**R5-B2/B4/B5（统一实例化路径）**：`instantiateSig`——显式实参 > 期望类型 > 实参合一，逐位校验未知名/约束/个数/种类；方法级形参代入校验、关联函数 impl 形参与方法形参合并（`Self` 展开为 `Owner<形参名>` 后合一）、记录变体载荷按属主实参推导（`variantArgs` 接线 `fieldType`）、枚举元组变体字面量按期望拓宽定向；`DeclIndex` 增 `methodImpls` 承载 impl 头形参与约束；`diag` 按 (code,span) 去重（`typeOf` 多路调用不再重复发射）；`B{v:1}`/`D{a:1,b:true}` 跨字段冲突推导被封。
+
+**R5-B3（jrt 消费 typeArgs）**：`emitGenericFnCall`/`emitGenericMethodCall` 调用点按 `e.typeArgs` 显式实参建 `rt.dictOf` 字典直通目标函数，包装层退为降级分派；`sizeof<u8>` 端到端验证字典值正确。
+
+**R5-B8/Q2（for 单绑定注解校验）**：注解与元素类型按 `val` 标注同规则相容校验（E0345）。
+
+**R5-B9/Q3（enumerate 位置）**：`for` 双绑定迭代源之外一律拒绝（本条后由 P-23 E0349 接管）。
+
+**R5-M1**：数组元素内元组字面量按期望类型逐项定向（`assertCompat` 对元组/数组字面量递归下放，定长数组长度校验保留）。
+
+**R5-B10（new heap v 漏检）**：`seq()` 单元素折叠使 `new heap h` 脱糖成裸 `h` 被当合法移出但 jrt 实际 `rt.box` 复制 → DOUBLE_DROP/UAF——desugar 不再折叠 + E0306 扩展到裸 heap 操作数（`return new heap h`/外层 own 位均拦）。
+
+**R5-B11（impl 层约束）**：方法调用点按 impl 头形参位置绑定并校验 impl 约束——`W<S2>.lt` 等越约束调用拒 E0515。
+
+**R5-M4（约束可证非视图）**：`viewParams`——`T: Int`/`TrivialCopy` 等候选集全为 TrivialCopy 成员的形参可证非视图，`Vec<T>`/`heap T` 形参免 E0203；无约束 T 保守仍拒；`classify` 同步把全 TrivialCopy 类型集界形参归 trivial——`T: Int` 区间端点按值复制不再误报 E0211。
+
+**J 系**：**J6** `Vec` 作 `[]T` 传参实参不降级 → DOUBLE_DROP——`demoteSliceArg` 按形参声明类型在调用点降级（`rt.demote` 管 `[N]T`、`rt.asSlice` 管 `Vec` 经 `J` 帮手统一）；**J5** `Vec.push`/`insertVec` 把实参 Loc 存进缓冲单元，语句出口 `<临时>` 释放后迭代读死位置 → 改存 `use(item)` 取值；**J7** 空切片泛型字典按 `rt.index(arg,0)` 猜类型越界 → `J.dictOfElem` 空容器按 hint/未知字典；**J8** `str`/`String`/区间 jrt 迭代——`iterView` 取 str 视图、`len` 按 Unicode 标量数、`index` 返回 `char`（astral 字符正确）。
+
+**P-23 §8.0 第 1 步（内建 `iter fn` 检查器侧）**：next/10 表 4 增 `形态` 列，8 宿主登记 `iterate`（`Vec<T>`/`[]T`/`[N]T`/`Range<T>`/`RangeInclusive<T>`/`String`/`str`/`literal`，`iter` 形态；Range 两宿主拆 `T: Int` 约束、`str`/`String`/`literal` 不提供 `enumerate`）；`builtin_sync` 解析 `形态`→`isIter`、jni 发 `pub iter fn`、删 `iter_elem`（343→351 方法）；`BuiltinSig`/`GenBuiltinMethod` 携 `isIter`；`E0349_ITER_CALL_NOT_VALUE` 登记 next/08（120→121 码）；`decl_check` 七条规则落地——`iterCallInfo` 按接收者类型 × 登记表 `isIter` 判定（不硬编码名）、位置规则（for 迭代源/`|>` 左端外一律 E0349，管道左端报 E0109 deferred）、声明返回顶层元组 ↔ 双绑定配对、`for own` 唯一合法形态 `for own x in own c`（Vec/[N]T 含一层 heap、视图源 E0211、其余 E0345、iter 调用 own 位 E0211）、迭代源 fail-closed（未解析名 E0348、泛型 T 拒 E0345、已知不可迭代 E0345、Range `T: Int` 违 E0515）、`T: Int` 注解穿透 `.iterate()` 驱动区间端点；级联抑制——E0349 已报后绑定 E0311/标注与实参 assertCompat/返回值相容跳过；`gen` 侧 `iterCallSig` 同规判定（`exprDeclType` 补区间/字面量/数组字面量定型 + GroupExpr 剥壳）；ownership_checker `classify` 类型集界全 TrivialCopy 形参归 trivial。
+
+**用例同行**：语料新增 3 条（E0349-N1/N2/P1——绑定位与裸语句/实参位反例 + `v.iterate()`/`(0..3).iterate()`/`v.enumerate()` 正例）；E28 新增 `for/iter_stmt`、`for/enum_single`、`for/dual_iterate`、`for/pipe_iter`、`for/own_vec`、`for/own_one`、`for/own_slice`、`for/own_iter`、`for/own_struct` 格（`for/generic` 按 P-23 Q6 拍板改 `reject`/E0345）；诊断测试计数 120→121、使用名 84→85。
+
+**验证**：`regress` **29/29**；E27 1155 / E28 710 / E29 59 格——异常 **0 / 0 / 7 项已登记**（b-4 域，0 新发现）；E16 420 条 run **358/358** 误报 0、覆盖 **114/114** 码；E15 211 条（D1 20、D3 15）；`tsc` 0 错误、`--catalog` 309/309；fuzz 种子 **90210** ×5000（3879 变异体）与 **424242** ×5000（3919 变异体）缺陷均 **0/0**；运行期探针——`v.iterate()`、`v.enumerate()`、`s.enumerate()`（切片）、`[10,20].enumerate()`、`str/String/literal.iterate()`（标量正确）、`(0..n).iterate()`、`for own x in own v`/`own hv: heap Vec`/`own ha: heap [3]i64`、冻结位 E0202 全通。
+
+**挂账**：同前轮——E29 码不符与 7 项 E0347 格异常（b-4）；J3（jrt）；m2-a/m2-b、m3、m4；R5-M3 生成式验收表未做。b-3 待独立复验。
