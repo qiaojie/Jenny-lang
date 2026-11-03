@@ -719,7 +719,7 @@ struct Document brand 'a {
     root: arena('a) Node
 
     fn find(self, name: str) -> arena('a) Node ! StrError {
-        for node in self.root.childs.iter() {
+        for node in self.root.childs {
             if node.name == name {
                 return node                 // 返回 arena('a) Node——品牌随类型自动传播给调用方
             }

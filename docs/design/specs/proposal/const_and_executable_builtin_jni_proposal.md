@@ -117,7 +117,7 @@
 
    | 附着节点 | 必填首个位置参数 `kind` | 允许的命名键值参数（封闭枚举） | 示例 |
    | :--- | :--- | :--- | :--- |
-   | **`StructDecl` / `EnumDecl`** | `scalar` \| `pointer_primitive` \| `view` \| `literal_str` \| `opaque_struct` \| `builtin_struct` \| `builtin_enum` \| `error_root` \| `type_ctor` \| `ref_ctor` | • `syntax`: `"[N]T"` \| `"[]T"` \| `"T?"` \| `"T ! E"` \| `"dyn Trait"` \| `"heap T"` \| `"gc T"` \| `"gc(weak) T"` \| `"handle T"` \| `"borrow T"` \| `"arena T"` \| `"shared T"` \| `"raw T"`<br>• `ownership`: `"TrivialCopy"` \| `"SharedValue"` \| `"UniqueMove"` \| `"Structural"` \| `"View"`<br>• `drop`: `"NeedsDrop"` \| `"NoDrop"`<br>• `layout`: `"fields"` \| `"scalar(1)"` \| `"scalar(2)"` \| `"scalar(4)"` \| `"scalar(8)"` \| `"array(T, N)"` \| `"nullable(T)"` \| `"result(T, E)"` \| `"enum"`<br>• `iter_elem`: 类型表达式字符串（如 `"T"` 或 `"char"`） | `@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)", iter_elem = "T")`<br>`struct Array<T, const N: isize> {}` |
+   | **`StructDecl` / `EnumDecl`** | `scalar` \| `pointer_primitive` \| `view` \| `literal_str` \| `opaque_struct` \| `builtin_struct` \| `builtin_enum` \| `error_root` \| `type_ctor` \| `ref_ctor` | • `syntax`: `"[N]T"` \| `"[]T"` \| `"T?"` \| `"T ! E"` \| `"dyn Trait"` \| `"heap T"` \| `"gc T"` \| `"gc(weak) T"` \| `"handle T"` \| `"borrow T"` \| `"arena T"` \| `"shared T"` \| `"raw T"`<br>• `ownership`: `"TrivialCopy"` \| `"SharedValue"` \| `"UniqueMove"` \| `"Structural"` \| `"View"`<br>• `drop`: `"NeedsDrop"` \| `"NoDrop"`<br>• `layout`: `"fields"` \| `"scalar(1)"` \| `"scalar(2)"` \| `"scalar(4)"` \| `"scalar(8)"` \| `"array(T, N)"` \| `"nullable(T)"` \| `"result(T, E)"` \| `"enum"` | `@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)")`<br>`struct Array<T, const N: isize> {}` |
    | **`TraitDecl`** | `marker_trait` \| `builtin_trait` \| `error_base` \| `error_parent_base` | • `auto_derive`: `"true"` \| `"false"` | `@builtin(marker_trait, auto_derive = "true")`<br>`pub trait TrivialCopy {}` |
    | **`ErrorDecl`** | `builtin_error` | • `type_key`: `"builtin.BoundsError"` \| `"builtin.CastError"` \| `"builtin.StrError"` \| `"builtin.ArenaError"` \| `"builtin.HandleError"` | `@builtin(builtin_error, type_key = "builtin.BoundsError")` |
    | **`FnDecl`** | `builtin_fn` \| `type_query` | • `ret_view`: `"selfIn"` \| `"selfPlace"`（仅当 `kind = builtin_fn` 时可选）<br>• `query`: `"sizeof"` \| `"alignof"` \| `"typeid"`（当 `kind = type_query` 时必填） | `@builtin(builtin_fn, ret_view = "selfIn")`<br>`@builtin(type_query, query = "sizeof")` |
@@ -146,15 +146,15 @@
 | **Stage 1** | **`void` / `never`**<br>*(单元与底类型，保留字原语)* | *（全局保留关键字类型，无方法/无常量/无字段；仅在 `next/10` 与 `builtins.gen.ts` 语义 `TypeCtor`（`Void` / `Never`）中登记，不生成 `StructDecl`）* | `TrivialCopy`<br>`IsView = false` | 零尺寸原语：调 `sizeof`/`alignof`/`typeid` 静态报 `E0340` | • 无实例方法；`void` 为无返回值函数返回类型，`never` 为发散表达式底类型（可隐式窄化为任意类型） |
 | **Stage 1** | **12 个定宽标量原语 + 2 个平台字长别名 (`isize`/`usize`)** | `@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(1/2/4/8)")`<br>`pub struct i64 { pub const MIN: i64 = ... }` 等 12 个定宽原语 +<br>`@builtin(target_alias, target_32 = "i32", target_64 = "i64") pub type isize = i64`<br>`@builtin(target_alias, target_32 = "u32", target_64 = "u64") pub type usize = u64` | `TrivialCopy`<br>`IsView = false` | `scalar(1/2/4/8)`<br>（`isize`/`usize` 按目标平台展开为 `scalar(8)` 或 `scalar(4)`） | • 44 个定宽标量 `pub const` 关联常量 + ~206 个算术/位/字节序/转型方法（`isize`/`usize` 透明复用目标类型全部常量与方法）<br>• `Eq`/`Ord`/`Hash`（`f32`/`f64` 除外）+ `Default` + `Clone` |
 | **Stage 1** | **内部指针类型 `ptr<T>`**<br>*(非 `pub`，仅限内建)* | `@builtin(pointer_primitive, ownership = "TrivialCopy", layout = "fields")`<br>`struct ptr<T> { val: usize }`<br>*(于 `scalars.jni`)* | `TrivialCopy`<br>`IsView = false` | `fields`：唯一字段 `val: usize`（$1P$：64位 $8\text{B}$ / 32位 $4\text{B}$，不递归求值 `T`） | • 仅供内建类型描述指针槽位尺寸与 C99 `T*` 降级映射；用户代码不可见，不可解引用 |
-| **Stage 1** | **`[]T`**<br>*(切片视图，`TypeSlice`)* | `@builtin(type_ctor, syntax = "[]T", ownership = "View", layout = "fields", iter_elem = "T")`<br>`struct Slice<T> { data: ptr<T>, len_and_tag: usize }`<br>*(于 `scalars.jni`，对齐 `core/01 §2`：`len:(8P-2)bit + tag:2bit`)* | `TrivialCopy` (描述符)<br>**`IsView = true`** | `fields`：$2P$（64位 $16\text{B}$ / 32位 $8\text{B}$），对齐 $1P$ | • 公开方法：`len(self) -> isize`、`is_empty`、`slice(self, start: isize, len: isize)`（`@builtin(builtin_fn, ret_view = "selfIn")`）、`get(self, i: isize)`、`get_opt(self, i: isize)`、`to_string` + `@operator("[]")`<br>• Trait（条件按 `T` 合成）：`Eq`, `Ord`, `Hash` |
-| **Stage 1** | **`[N]T`**<br>*(定长数组，`TypeArray`)* | `@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)", iter_elem = "T")`<br>`struct Array<T, const N: isize> {}`<br>*(于 `scalars.jni`，带受控常量泛型形参 `const N: isize`)* | `Structural(T)`<br>`IsView = IsView(T)` | `array(T, N)`：<br>`size = N * sizeof(T)`<br>`align = alignof(T)` | • 公开方法：`len(self) -> isize`（`ensures result == N`）、`get(self, i: isize)`、`get_opt(self, i: isize)` + `@operator("[]")`<br>• Trait（条件按 `T` 合成）：`Eq`, `Ord`, `Hash`, `Default`（当 `T: Default`）, `Clone`（当 `T: Clone`）<br>• 允许 `[N]T { e1..eN }` 与 `[N]T { fill: v }` 构造 |
+| **Stage 1** | **`[]T`**<br>*(切片视图，`TypeSlice`)* | `@builtin(type_ctor, syntax = "[]T", ownership = "View", layout = "fields")`<br>`struct Slice<T> { data: ptr<T>, len_and_tag: usize }`<br>*(于 `scalars.jni`，对齐 `core/01 §2`：`len:(8P-2)bit + tag:2bit`)* | `TrivialCopy` (描述符)<br>**`IsView = true`** | `fields`：$2P$（64位 $16\text{B}$ / 32位 $8\text{B}$），对齐 $1P$ | • 公开方法：`len(self) -> isize`、`is_empty`、`slice(self, start: isize, len: isize)`（`@builtin(builtin_fn, ret_view = "selfIn")`）、`get(self, i: isize)`、`get_opt(self, i: isize)`、`to_string` + `@operator("[]")`<br>• Trait（条件按 `T` 合成）：`Eq`, `Ord`, `Hash` |
+| **Stage 1** | **`[N]T`**<br>*(定长数组，`TypeArray`)* | `@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)")`<br>`struct Array<T, const N: isize> {}`<br>*(于 `scalars.jni`，带受控常量泛型形参 `const N: isize`)* | `Structural(T)`<br>`IsView = IsView(T)` | `array(T, N)`：<br>`size = N * sizeof(T)`<br>`align = alignof(T)` | • 公开方法：`len(self) -> isize`（`ensures result == N`）、`get(self, i: isize)`、`get_opt(self, i: isize)` + `@operator("[]")`<br>• Trait（条件按 `T` 合成）：`Eq`, `Ord`, `Hash`, `Default`（当 `T: Default`）, `Clone`（当 `T: Clone`）<br>• 允许 `[N]T { e1..eN }` 与 `[N]T { fill: v }` 构造 |
 | **Stage 1** | **`T?`** / **`heap? T`**<br>*(可空类型，`TypeNullable`)* | `@builtin(type_ctor, syntax = "T?", ownership = "Structural", layout = "nullable(T)")`<br>`struct Nullable<T> {}`<br>*(于 `scalars.jni`)* | `Structural(T)`<br>`IsView = IsView(T)` | `nullable(T)`：按 `core/01 §6` 四档空位优化（引用/函数同宽 $1P/2P/3P$，值类型加判别位对齐） | • 公开方法：`take(mut self) -> T?`<br>• Trait：`Eq`, `Ord`, `Hash`, `Default`（默认为 `null`）, `Clone`<br>• 专属窄化、`null`/`some(v)` 匹配与 `heap? T` 原地置空特权 |
 | **Stage 1** | **`T ! E`**<br>*(结果联合，`TypeResult`)* | `@builtin(type_ctor, syntax = "T ! E", ownership = "Structural", layout = "result(T, E)")`<br>`enum Result<T, E> { ok(T), err(E) }`<br>*(于 `marker.jni`)* | `Structural(T, E)`<br>`IsView = IsView(T)` | `result(T, E)`：含 `T` 与 `E`（`16B`，align `8B`）联合布局：`align = max(alignof(T), alignof(E))`，`size = alignUp(alignUp(8, align) + max(sizeof(T), sizeof(E) - 8), align)` | • 变体 `ok(T)` / `err(E)` 供模式匹配与 `?` / `catch` 解包<br>• 仅限函数返回位、类型实参位与局部绑定类型标注位 |
-| **Stage 1** | **`a..b` / `a..=b`**<br>*(区间类型)* | `@builtin(builtin_struct, ownership = "Structural", layout = "fields", iter_elem = "T")`<br>`pub struct Range<T> { pub start: T, pub end: T }`<br>`pub struct RangeInclusive<T> { pub start: T, pub end: T }` | `Structural(T)`<br>`IsView = IsView(T)` | `fields`：$2 \times \text{sizeof}(T)$，对齐 `alignof(T)` | • 方法（`T: Ord`）：`is_empty`, `contains`<br>• Trait：`Eq`, `Hash`, `Clone`（不实现 `Ord`，`next/01 §1.2`）<br>• 区间表达式与 `for` 迭代要求端点 `T: Ord`（`E0515`） |
+| **Stage 1** | **`a..b` / `a..=b`**<br>*(区间类型)* | `@builtin(builtin_struct, ownership = "Structural", layout = "fields")`<br>`pub struct Range<T> { pub start: T, pub end: T }`<br>`pub struct RangeInclusive<T> { pub start: T, pub end: T }` | `Structural(T)`<br>`IsView = IsView(T)` | `fields`：$2 \times \text{sizeof}(T)$，对齐 `alignof(T)` | • 方法（`T: Ord`）：`is_empty`, `contains`<br>• Trait：`Eq`, `Hash`, `Clone`（不实现 `Ord`，`next/01 §1.2`）<br>• 区间表达式与 `for` 迭代要求端点 `T: Ord`（`E0515`） |
 | **Stage 1** | **`dyn Trait` / `mut dyn Trait`**<br>*(特征擦除对象，`TypeDyn`)* | `@builtin(type_ctor, syntax = "dyn Trait", ownership = "View", layout = "fields")`<br>`struct DynObject<Trait> { data: ptr<u8>, vtable: ptr<u8> }`<br>*(于 `marker.jni`)* | 栈借用态 `IsView = true`<br>（`heap dyn` 为 `UniqueMove`） | `fields`：受包裹时为 $2P$（64位 $16\text{B}$ / 32位 $8\text{B}$）；裸 `dyn Trait` 调 `sizeof` 报 `E0340` | • 方法：`dyn_type_id(self) -> u64`（读 `vtable` 槽 0）<br>• 擦除构造处检查具体类型已实现 `Trait`（`E0512`） |
 | **Stage 1** | **`heap T`**<br>*(独占堆盒，`TypeRef`)* | `@builtin(ref_ctor, syntax = "heap T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")`<br>`struct HeapBox<T> { ptr: ptr<T> }`<br>*(于 `scalars.jni`)* | `UniqueMove ∧ NeedsDrop`<br>`IsView = false` | `fields`：包裹定长 `T` 时 $1P$（$8\text{B}/4\text{B}$）；`heap dyn` 为 $2P$（$16\text{B}/8\text{B}$）；**`heap fn` 为 $3P$（$24\text{B}/12\text{B}$，`{ env, call, drop_fn }`，对齐 `next/00 §6.3`）** | • 遵循 `core/02 §2.5` 一层自动脱壳转发字段与方法<br>• `new heap` 分配；`impl<T: Send> Send`、`impl<T: Sync> Sync`；不自动合成 `Eq`/`Ord`/`Hash` |
 | **Stage 1** | **`String` / `str` / `literal`**<br>*(字符串三族)* | `pub struct String { data: ptr<u8>, len_and_tag: usize }`<br>`pub struct str { data: ptr<u8>, len_and_tag: usize }`<br>`pub struct literal { data: ptr<u8>, len_and_tag: usize }`<br>*(于 `string.jni`，对齐 `core/01 §3`：`len:(8P-2)bit + tag:2bit`)* | • `String`: `SharedValue ∧ NeedsDrop`<br>• `str`: `View` (`IsView = true`)<br>• `literal`: `TrivialCopy` | `fields`：三者均为 $2P$（64位 $16\text{B}$ / 32位 $8\text{B}$），对齐 $1P$ | • 公开长度 `len(self) -> isize` 及各自内建方法 + `@operator("+")`、`@operator("[]")`<br>• 子类型退化链 `literal <: String <: str`<br>• `Eq`, `Ord`, `Hash`, `Default`（空串 `""`）, `Clone` |
-| **Stage 1** | **`Vec<T>`**<br>*(动态连续数组)* | `@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", iter_elem = "T")`<br>`pub struct Vec<T> { data: ptr<T>, len: isize, cap: isize }`<br>*(于 `vec.jni`)* | `UniqueMove ∧ NeedsDrop`<br>`IsView = IsView(T)` | `fields`：$3P$（64位 $24\text{B}$ / 32位 $12\text{B}$），对齐 $1P$ | • 公开方法：`new`, `with_capacity(cap: isize)`, `push`, `pop`, `len(self) -> isize`, `cap(self) -> isize` 等 16 个方法 + `@operator("[]")`<br>• Trait：仅 **`Default`（`Vec.new()`）与 `Clone`（当 `T: Clone`）**；**遵循 `next/01 §1.2` 严禁自动合成 `Eq`/`Ord`/`Hash`（传入 `<T: Eq>` 报 `E0515`）** |
+| **Stage 1** | **`Vec<T>`**<br>*(动态连续数组)* | `@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")`<br>`pub struct Vec<T> { data: ptr<T>, len: isize, cap: isize }`<br>*(于 `vec.jni`)* | `UniqueMove ∧ NeedsDrop`<br>`IsView = IsView(T)` | `fields`：$3P$（64位 $24\text{B}$ / 32位 $12\text{B}$），对齐 $1P$ | • 公开方法：`new`, `with_capacity(cap: isize)`, `push`, `pop`, `len(self) -> isize`, `cap(self) -> isize` 等 16 个方法 + `@operator("[]")`<br>• Trait：仅 **`Default`（`Vec.new()`）与 `Clone`（当 `T: Clone`）**；**遵循 `next/01 §1.2` 严禁自动合成 `Eq`/`Ord`/`Hash`（传入 `<T: Eq>` 报 `E0515`）** |
 | **Stage 1** | **`SlotBuf<T>` & `SlotPut<T>`**<br>*(固定容量槽位缓冲)* | `pub struct SlotBuf<T> { buf: ptr<T>, len: isize, cap: isize }`<br>`pub enum SlotPut<T> { Placed(isize), Full(T) }`<br>*(于 `slots.jni`，100% 对齐 `surface/03 §3` 与 `next/10`)* | • `SlotBuf`: `UniqueMove ∧ NeedsDrop`<br>• `SlotPut`: `Structural(T)` | • `SlotBuf`: `fields` $3P$（64位 $24\text{B}$ / 32位 $12\text{B}$；`buf` 指向单块连续堆内存：`T[cap]` 槽位 + 尾置对齐占用位图，`len`/`cap` 为独立 `isize` 字段）<br>• `SlotPut`: `enum` 标签联合 | • `SlotBuf` 方法：`new(cap: isize)`, `put`, `take(mut self, i: isize)`, `is_occupied(self, i: isize)`, `len(self) -> isize`, `cap(self) -> isize`<br>• `SlotPut<T>` 保持规范元组变体 `Placed(isize)` / `Full(T)`（修复 `decl_check.ts` 历史偏差） |
 | **Stage 1** | **`Ordering` & 内建错误**<br>(`BoundsError`, `CastError`, `StrError`) | `pub enum Ordering { Less, Equal, Greater }`<br>`pub error BoundsError { OutOfBounds }`、`pub error CastError { OutOfRange }`、`pub error StrError { ... }`<br>*(于 `marker.jni` / `string.jni`，对齐 `next/10` 表 2)* | `TrivialCopy`<br>`IsView = false` | • `Ordering`: `enum`（3 变体无载荷 $\implies$ `u8` tag = `1B`）<br>• 具名 `error`: `16B` 错误值 ABI | • `Ordering` 实现 `Eq`, `Ord`, `Hash`<br>• 全体具名 `error` 自动挂载 `ErrorValue`（含 `parent` 时挂载 `ChainedError`） |
 | **Stage 1** | **`AnyError`**<br>*(万用错误擦除根，`core/04 §2`)* | `@builtin(error_root, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")`<br>`pub struct AnyError { code: u64, payload: i64 }`<br>*(于 `marker.jni`，严格对齐 `core/04 §2.1–§2.3`)* | `UniqueMove ∧ NeedsDrop`<br>`IsView = false` | `fields`：`16B`（`code: u64` + `payload: i64`，可存 Tier-1 标量或 `heap ErrorNode` 句柄） | • 方法：`error_code(self) -> i64`, `message(self) -> String`, `format(self) -> String` |
@@ -173,7 +173,7 @@
 
 | 语法机制 | 是否对应内建泛型类 / Trait？ | 底层真实形态与设计依据（严格对齐 `core/02`、`next/00`、`next/02`） |
 | :--- | :---: | :--- |
-| **1. `for x in c` 与 `for own x in own c`**<br>*(容器迭代)* | **对应内部协议 Trait，但不生成运行期 `Iterator<'a, T>` 对象** | • **为何不生成 `Iterator<'a, T>` 结构体**：避免引入生命周期参数 `<'a>` 与视图结构体（`AGENTS.md §3.2`）；<br>• **在 `marker.jni` 中声明内部协议 Trait `Iterable<T>`**：密集序列 `[]T`/`[N]T`/`Vec<T>`/`Range<T>` 走 `len() + 下标`；稀疏槽位容器 `SlotBuf<T>`/`HashMap<K, V>` 走 [`core/05 §12.3`](../core/05_storage_classes.md) 的 `__slot_cap` / `__is_slot_occupied`，由编译器在循环处原位展开并施加 `core/02 §4.4` 迭代期容器结构冻结。 |
+| **1. `for x in c` 与 `for own x in own c`**<br>*(容器迭代)* | **对应内建 `iter fn` 协议（P-23），不生成运行期 `Iterator<'a, T>` 对象** | • **为何不生成 `Iterator<'a, T>` 结构体**：避免引入生命周期参数 `<'a>` 与视图结构体（`AGENTS.md §3.2`）；<br>• **迭代能力由 `next/10` 表 4 形态列 `iter` 条目唯一登记**（P-23 §2.2）：`[]T`/`[N]T`/`Vec<T>` 登记 `iterate` 与 `enumerate`；`Range<T>`/`RangeInclusive<T>`/`String`/`str`/`literal` 仅登记 `iterate`；裸 `SlotBuf<T>` 无 `iter` 条目、不支持 `for` 遍历（`gc` 槽位索引脱糖只属 `next/03 §8.4`）；由编译器在循环处原位展开并施加 `core/02 §4.4` 迭代期容器结构冻结。 |
 | **2. `iter fn` / `yield`**<br>*(生成器，`next/00 §7`)* | **无内部类（纯编译期 AST 原位内联展开）** | • [`next/00 §7.2`](../next/00_syntax_and_control_flow.md) 锁死：**“`iter fn` 调用是原位展开的语法构造，不是值、无类型”**，100% 保证跨 `yield` 存活的 `NeedsDrop` 局部变量严格遵循词法 LIFO 析构序。 |
 | **3. `async fn` 与 `.await`**<br>*(异步协程帧，`next/02 §1` & `core/05 §3`)* | **有！对应一等内建泛型类 `Fiber<R>`** | • 调用 `async fn foo() -> T ! E` 返回一等内建泛型类 **`pub struct Fiber<R> {}`**（其中 `R` 为 `T ! E`，`UniqueMove ∧ NeedsDrop`，持有独立分配且地址恒定的 `<foo>_Frame` 指针）；`.await` 即驱动其状态机步进 `__step`。 |
 | **4. Continuation（跨纤程/异步回调恢复契约，`next/02 §3`）** | **有！对应一等线性泛型类对 `CompletionSender<T, E>` & `CompletionFuture<T, E>`** | • [`next/02 §3`](../next/02_concurrency_and_fiber.md) 将 Continuation 具象化为一对**线性（`UniqueMove ∧ NeedsDrop`）泛型类**：写端 Continuation **`CompletionSender<T, E>`**（`complete_ok(own self, ...)` / `complete_err(own self, ...)`，静态防二次恢复，未调用即 `drop` 自动投递 `BrokenPromise` 防死锁）与读端 **`CompletionFuture<T, E>`**。 |
@@ -248,6 +248,7 @@
        1. **定义处记录参数化依赖 `setCalls: [(T_j, op)]`**：当泛型函数 `f<T_j: S_j>` 体内对类型为 `T_j` 的接收者调用闭集操作 `op`（实例方法 `m`、关联函数 `T_j.g` 或重载运算符 `@operator`）时，推导器不在 `f` 的固定效果集 `directEffects` 中粗粒度并入全部候选的效果，而是在 `f` 的 `EffectSummary`（随模块编译产物 `.jnsum` 跨模块持久化，不进 `.jni` 签名）中记录参数化依赖项 **`setCalls: [(T_j, op)]`**（`f` 自身的 `directEffects` 仍照常接受定义包 `[package] allow_effects` 校验）；
        2. **具体类型实例化时的精确效果代入（Call-Site Exact Substitution）**：当调用方以具体候选类型 $\tau_k \in S_j$ 调用 `f<\tau_k>(...)` 时，效果推导器遍历 `f.EffectSummary.setCalls` 中绑定于 `T_j` 的每个 `(T_j, op)`，**精确代入该具体候选实现 $\tau_k :: \text{op}$ 的真实推导效果集 $\varepsilon_{\text{infer}}(\tau_k :: \text{op})$** 并并入调用方函数的推导集，执行调用方包的 `[package] allow_effects` 与依赖边 `[dependencies].allow_effects` 双重门禁检查（`E0204_EFFECT_GRANT_VIOLATION`）。因此，在 `allow_effects = []` 的纯包中调用 `use<A>(a)` 推导集为 `{}` **合法放行**；调用 `use<B>(b)` 推导集为 `{IO}` **精确报错 `E0204_EFFECT_GRANT_VIOLATION`**；
        3. **泛型到泛型转发时的依赖链无损传播（Generic-to-Generic Forwarding）**：当外层泛型函数 `g<U: S_{\text{sub}}>(y: U)`（其中 $S_{\text{sub}} \subseteq S_j$）在函数体内调用 `f<U>(y)` 时，定义处尚无法确定具体候选，推导器将内层 `f.EffectSummary.setCalls` 中的 `(T_j, op)` 重绑定为外层形参依赖 **`(U, op)`** 并并入 `g.EffectSummary.setCalls`，随 `.jnsum` 编译产物继续向更上层调用方跨模块传播。
+   * **规则 6（`iter fn` 二元负载的语法判别受控例外，P-23 §2.3 第 3 条）**：`iter fn` 返回位置的负载元数按**展开前语法形态**判别——声明返回写顶层元组 `-> (A, B)` 者为二元负载（`for i, x in c.enumerate()` 双绑定解构）；写 `-> Pair` 之类指向元组类型的顶层 `type` 别名者按**一元**处理（别名不在语法判别范围内展开）。此例外保证负载配对检查与别名透明化互不干扰。
 
 ---
 
@@ -260,7 +261,7 @@
 1. **语法形式（复用 `const` 关键字，零新增关键字）**：
    * **泛型常量形参声明（`ConstGenericParam`）**：在 `<...>` 中书写 `const IDENT: ConstParamType`，例如：
      ```jenny
-     @builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)", iter_elem = "T")
+     @builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)")
      struct Array<T, const N: isize> {}
 
      impl<T, const N: isize> Array<T, N> {
@@ -565,7 +566,7 @@ struct ptr<T> {
   val: usize,
 }
 
-@builtin(type_ctor, syntax = "[]T", ownership = "View", layout = "fields", iter_elem = "T")
+@builtin(type_ctor, syntax = "[]T", ownership = "View", layout = "fields")
 struct Slice<T> {
   data: ptr<T>,
   len_and_tag: usize,
@@ -585,7 +586,7 @@ impl<T> Slice<T> {
   pub fn to_string(self) -> String
 }
 
-@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)", iter_elem = "T")
+@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)")
 struct Array<T, const N: isize> {}
 
 impl<T, const N: isize> Array<T, N> {
@@ -609,7 +610,7 @@ struct HeapBox<T> {
 }
 
 // 5. 公开区间名义泛型类与内建类型查询算符
-@builtin(builtin_struct, ownership = "Structural", layout = "fields", iter_elem = "T")
+@builtin(builtin_struct, ownership = "Structural", layout = "fields")
 pub struct Range<T> {
   pub start: T,
   pub end: T,
@@ -620,7 +621,7 @@ impl<T: Ord> Range<T> {
   pub fn contains(self, item: T) -> bool
 }
 
-@builtin(builtin_struct, ownership = "Structural", layout = "fields", iter_elem = "T")
+@builtin(builtin_struct, ownership = "Structural", layout = "fields")
 pub struct RangeInclusive<T> {
   pub start: T,
   pub end: T,
@@ -760,19 +761,19 @@ pub error StrError {
   DynamicLiteralPoolDisabled,
 }
 
-@builtin(opaque_struct, ownership = "SharedValue", drop = "NeedsDrop", layout = "fields", iter_elem = "char")
+@builtin(opaque_struct, ownership = "SharedValue", drop = "NeedsDrop", layout = "fields")
 pub struct String {
   data: ptr<u8>,
   len_and_tag: usize,
 }
 
-@builtin(view, ownership = "View", layout = "fields", iter_elem = "char")
+@builtin(view, ownership = "View", layout = "fields")
 pub struct str {
   data: ptr<u8>,
   len_and_tag: usize,
 }
 
-@builtin(literal_str, ownership = "TrivialCopy", layout = "fields", iter_elem = "char")
+@builtin(literal_str, ownership = "TrivialCopy", layout = "fields")
 pub struct literal {
   data: ptr<u8>,
   len_and_tag: usize,
@@ -786,7 +787,7 @@ pub enum SlotPut<T> {
   Full(T),
 }
 
-@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", iter_elem = "T")
+@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
 pub struct SlotBuf<T> {
   buf: ptr<T>,
   len: isize,
@@ -795,7 +796,7 @@ pub struct SlotBuf<T> {
 // （后接 impl<T> SlotBuf<T> 全量方法块：new, put, take, is_occupied, len, cap）
 
 // ==================== library/builtin/vec.jni ====================
-@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", iter_elem = "T")
+@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
 pub struct Vec<T> {
   data: ptr<T>,
   len: isize,
@@ -825,7 +826,7 @@ pub struct Vec<T> {
        * `Dyn`（关联 `DynObject<Trait>` 声明，保留 vtable 擦除与存储修饰语义）
        * `Ref(kind, mode, brand)`（关联 `HeapBox<T>` / `GcRef<T>` / `WeakGcRef<T>` / `ArenaRef<T>` / `SharedSync<T, Mode>` 声明，保留各存储域的所有权、借用锁与品牌逃逸规则）
        * `Tuple(arity)`、`Fn(track, paramModes)`、`Nominal(pkg, name)`
-     * **统一的方法、常量、算符与迭代元素查找**：所有 `SemanticType` 通过其关联的 `decl`（来自预装载的 `library/builtin/*.jni` AST 或用户 AST）经统一的泛型实参代换 `subst(typeArgs, constArgs)` 查找方法签名、关联常量、`@operator` 与 `iter_elem`，彻底消除 `decl_check.ts` 手写伪造 AST 与 `types.ts` 的双轨方法查表。
+     * **统一的方法、常量与算符查找**：所有 `SemanticType` 通过其关联的 `decl`（来自预装载的 `library/builtin/*.jni` AST 或用户 AST）经统一的泛型实参代换 `subst(typeArgs, constArgs)` 查找方法签名、关联常量与 `@operator`，彻底消除 `decl_check.ts` 手写伪造 AST 与 `types.ts` 的双轨方法查表。
    * **受控布局算子解释器 `evalLayout`（响应 B2, M3, B.3, C.2, C.6）**：
      * [`compiler/src/sema/type_id.ts`](../../../../compiler/src/sema/type_id.ts) 中的 `evalLayout` 升级为驱动 `@builtin(..., layout = "...")` 的**受控布局算子解释器**（对 `TypeCtor` 为 `Void`、`Never` 或裸 `Dyn` 的目标在 `sizeof`/`alignof` 入口直接报 `E0340`），包含 6 个精确完备的正交算子：
        1. `scalar(N)`：12 个定宽标量原语的基础字节数与对齐（`N` $\in \{1, 2, 4, 8\}$；`isize`/`usize` 先按目标平台透明别名展开为 `i64`/`u64` 或 `i32`/`u32`）；

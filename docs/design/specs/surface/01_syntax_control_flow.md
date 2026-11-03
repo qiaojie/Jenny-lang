@@ -63,7 +63,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 废除三段式 `for`、`do-while`、`loop` 关键字：
 
 1. **区间迭代**：`for i in 0..n`（左闭右开）、`for i in 0..=n`（闭区间）；
-2. **容器遍历**：`for item in c`（借用绑定，冻结公理见 core/02 §4.4）、`for own item in own c`（消费式遍历，core/02 §4.5）、`for i, item in c.enumerate()`；
+2. **容器遍历**：`for item in c`（借用绑定，冻结公理见 core/02 §4.4）、`for own item in own c`（消费式遍历，core/02 §4.5）、`for i, item in c.enumerate()`——借用遍历 `for ... in c` 在类型层按内建 `iter fn` 协议脱糖为 `for ... in c.iterate()`，带序号遍历等价 `for i, x in c.enumerate()`（P-23 §2.2，`next/10` 表 4 形态列登记 `iter` 的宿主才支持显式调用写法）；
 3. **条件循环**：`while cond { ... }`；无限循环统一写 `while true { ... }`（编译器静态识别，享有与专用 `loop` 等同的到达性分析）；
 4. **标签跳转**：`break :outer` / `continue :outer`。
 

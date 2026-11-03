@@ -463,7 +463,7 @@ impl<T> Seq<T> {
 
 针对 S1-GAP-10 的五个开放问题，逐问裁定：
 
-1. **可逃逸性**：`iter fn` 的调用表达式**不产生值、无类型**，不能赋给变量、不能作为参数/返回值、不能存入容器。它只能出现在两个语法位置：(a) `for ... in <iter-call>` 的迭代源位置；(b) `|>` 惰性管道的流源位置（§8.3）。出现在其他任何位置静态拒绝（语法位置约束，诊断码随编译器切片分配）。
+1. **可逃逸性**：`iter fn` 的调用表达式**不产生值、无类型**，不能赋给变量、不能作为参数/返回值、不能存入容器。它只能出现在两个语法位置：(a) `for ... in <iter-call>` 的迭代源位置；(b) `|>` 惰性管道的流源位置（§8.3）。出现在其他任何位置静态拒绝（语法位置约束，报 **`E0349_ITER_CALL_NOT_VALUE`**；MVP 位面 `|>` 流源属 deferred，报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`）。内建 `iter fn` 为 `现行`（`next/10` 表 4 形态列），用户 `iter fn` 声明与 `yield` 体仍为 `deferred`（`iter`/`yield` 前缀在 MVP 报 `E0109`）。禁止 `iter fn` 调用作消费式遍历迭代源（`own` 迭代源或 `own` 绑定位，报 `E0211`）；禁止括号或条件表达式包裹迭代源（同位 E0349）。
 2. **非融合降级路径**：**不存在**。"流融合"不是优化而是**定义**：`for x in c.items() { body }` 的语义恒等于将 `items` 体原位展开为循环骨架、将 `body` 代入 `yield` 点的代码。不存在"融合不成立时的备选语义"，因此程序语义不依赖优化层级。
 3. **跨 `yield` 资源的析构时点**：由定义直接确定——`iter fn` 体内跨 `yield` 存活的 `NeedsDrop` 局部量，其析构时点 = 原位展开后等价代码的词法作用域出口，与手写循环完全一致；确定性 RAII 不被破坏。
 4. **提前退出清理序**：消费者在 `for` 体内 `break` / `return` / `raise` / `?` 时，清理按展开后代码的词法嵌套序执行：迭代体局部量（内层）先按声明逆序析构，生成器跨 `yield` 局部量（外层）随后按声明逆序析构，整体严格 LIFO。
@@ -637,7 +637,7 @@ LValue          = ( "self" | Ident ) , { "." , Ident | "[" , Expr , "]" | PlaceC
 PlaceCall       = "." , Ident , "(" , ")" , "?" ;        (* 2026-10-28 M-K6-01 / M-K8-02：内建位置调用前缀（如 a.get_mut()?.succ = rhs），仅内建白名单，语义见 core/02 §3.5；随 handle / arena 回归，deferred *)
 GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue；不发散报 E0338（2026-10-30 补充裁定 S1-6 第 2 条） *)
 ForStmt         = [ Label ] , "for" , ForBinding , [ "," , ForBinding ] , "in" , [ "own" ] , Expr , Block ;
-ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;   (* 元素与源的 own 须同时出现或同时省略，双绑定仅末位可带 own：语义层判定 E0211，core/02 §4.5 *)
+ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;   (* 元素与源的 own 须同时出现或同时省略；消费式遍历仅限单绑定，双绑定任何绑定位均不带 own：语义层判定 E0211，core/02 §4.5 *)
 WhileStmt       = [ Label ] , "while" , Expr , Block ;
 Label           = ":" , Ident ;                          (* :outer for ... / break :outer *)
 ReturnStmt      = "return" , [ Expr ] ;

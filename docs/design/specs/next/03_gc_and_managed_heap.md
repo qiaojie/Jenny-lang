@@ -528,7 +528,7 @@ static void jn_gc_visit_slot(void** slot_addr) {
 
 ### 8.4 合规遍历范式：`GcTrace` 容器的槽位索引 `for` 脱糖
 
-为让 `for child in gc_obj.items { ... }` / `for (k, v) in gc_obj.table { ... }` 自然可用（且不向宿主函数注入虚假错误通道），编译器在 SurfaceAST → CoreAST 降级阶段对满足 `GcTrace` 的容器及 `gc T` 成员路径上的 `for` 循环，自动执行**免视图、免错误通道的槽位索引脱糖**（每次迭代重新读取 `len()`/槽位容量，当轮元素经操作提取绑定为词法根）：
+为让 `for child in gc_obj.items { ... }` / `for k, v in gc_obj.table { ... }` 自然可用（且不向宿主函数注入虚假错误通道），编译器在 SurfaceAST → CoreAST 降级阶段对满足 `GcTrace` 的容器及 `gc T` 成员路径上的 `for` 循环，自动执行**免视图、免错误通道的槽位索引脱糖**（每次迭代重新读取 `len()`/槽位容量，当轮元素经操作提取绑定为词法根；`gc` 路径的 `for` 循环在类型层同样按 P-23 解析 `iterate(self)` 签名，在降级层执行本节脱糖）：
 
 ```jenny fragment
 // 1. 线性序列容器脱糖（单堆域串行下 __idx < c.len() 与取元素之间无挂起点，0 <= __idx < len 恒成立）：

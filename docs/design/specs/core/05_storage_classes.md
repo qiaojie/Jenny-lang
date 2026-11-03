@@ -326,6 +326,6 @@ E-2 用“类型可能相等”而不是别名分析，所以不需要全程序�
 | `VecDeque` | 待按同一口径补 | 待补 | 待补 | — |
 | `SlotBuf` | `is_occupied`、`len`、`cap` | `put`、`take` | — | surface/03 §3 |
 | `T?` / `heap? T` | — | `take()`（写检查点第 3 类） | — | next/03 §8.6 第 8 条 |
-| 编译器内建 | `__get_unchecked`、`__slot_cap`、`__is_slot_occupied`、`__slot_key_unchecked`、`__slot_val_unchecked`（`for` 脱糖） | — | — | 只读；每轮提取后不持借用 |
+| 编译器内建 | `__get_unchecked`、`__slot_cap`、`__is_slot_occupied`、`__slot_key_unchecked`、`__slot_val_unchecked`（`for` 脱糖，仅服务 `next/03 §8.4` 的 `gc` 路径；裸 `SlotBuf<T>` 不直接支持 `for` 遍历） | — | — | 只读；每轮提取后不持借用 |
 
 说明：现有 `library/std/collections` 是阶段 0 的 `i64` 特化原型，表中只按签名与已读实现分类；泛型化后按同一口径重做，并由 `std-check` 校验“只读方法无写入、写方法足迹只含接收者与 `mut` / `own` 形参”。

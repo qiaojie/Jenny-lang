@@ -329,7 +329,7 @@ for own node in own vec_of_boxes {
 // 循环后 vec_of_boxes 为 Moved
 ```
 
-**两处 `own` 同时出现或同时省略**（2026-10-25，[所有权细则提案](../../../plan/archive/ownership_details_proposal.md) D1）：`for own x in c`（从借用的容器取走元素，调用方之后析构 `c` 即二次释放）与 `for x in own c`（消费容器却借用元素）都报 `E0211`（绑定变体），fix_recipe 给出“两处都写 `own`”与“两处都不写”两种改法；双绑定（`for i, x in c.enumerate()`）只有最后一个绑定可以带 `own`，下标恒为按值绑定。
+**两处 `own` 同时出现或同时省略**（2026-10-25，[所有权细则提案](../../../plan/archive/ownership_details_proposal.md) D1）：`for own x in c`（从借用的容器取走元素，调用方之后析构 `c` 即二次释放）与 `for x in own c`（消费容器却借用元素）都报 `E0211`（绑定变体），fix_recipe 给出“两处都写 `own`”与“两处都不写”两种改法；消费式遍历仅限单绑定 `for own x in own c`（`c` 经至多一层 `heap` 解壳后为 `Vec<T>` 或 `[N]T`，P-23 §2.3 第 4 条）；双绑定（`for i, x in c.enumerate()`）任何绑定都不可以带 `own`，下标与元素位均按借用解构。
 
 `for own x in own c` 要求 $\sigma(c) == \texttt{Alive}$，循环后 $c$ 置 $\texttt{Moved}$；元素按槽位顺序逐一移交，提前 `break`/`return` 时剩余元素随容器残骸按 RAII 规则析构。
 
