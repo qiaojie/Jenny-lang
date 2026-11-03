@@ -1,6 +1,6 @@
 # 阶段 2 · `S2.1b` 检查器默认拒绝计划
 
-> **状态**：🚧 进行中——b-0、b-1、b-2 已完成（三次复验 b-2 通过，1 Minor 挂账）；**jrt J1/J2 已修复**（总计划 §8.8 销项）；**b-3 已实施完毕待复验**（E27/E28/E29 异常 0、regress 29/29，日志 `2026-11-02_s2_1b_checker_fail_closed.md`）；b-4 起待实施。
+> **状态**：🚧 进行中——b-0、b-1、b-2 已完成（三次复验 b-2 通过，1 Minor 挂账）；**jrt J1/J2 已修复**（总计划 §8.8 销项）；**b-3 已实施并修复验收发现完毕、待复验**（E27 0 异常、E28 622 格 0 异常、E29 7 项已登记异常 + 24 格码不符、regress 29/29，日志 `2026-11-02_s2_1b_checker_fail_closed.md`）；b-4 起待实施。
 > **来源**：[S2.1 独立验收报告](../tests/2026-11-02_s2_1_acceptance.md) §8
 > **所属**：[`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §4.3，插在 S2.1 之后、S2.2 之前
 > **准入关系**：S2.1 与 S2.1b 一起验收，通过前不启动 S2.2
@@ -77,14 +77,14 @@
 | 顺序 | 内容 | 关闭 | 落地情况 |
 | :-: | :--- | :--- | :--- |
 | 1 | 补齐 `typeOf`：`!`、局部闭包调用、`??`、`catch`、数组字面量、闭包、方法调用 | C3 | ✅ 另补：一元 `-`/`~`、`PipeExpr`（`_` 位合成调用）、顶层函数名 `TypeFn`、`OptChainExpr`、元组、`DivergeExpr`、`IfExpr`/`MatchExpr` 臂内 env、内建字段式成员 `s.len`、区间端点与字面量目标自然型 |
-| 2 | `typeOf`、`inferType` 用 `never` 检查穷尽 | 结构 | ✅ 发散臂（`return/raise/break/continue` 收尾、loop/island 尾）两侧剔除，全发散 → `never` |
-| 3 | 登记“类型推不出”诊断（next/08 分配码号），能力缺口报码，已报错和门禁内不重复报 | 结构 | ✅ `E0348_TYPE_NOT_PROVABLE` 已登记；`probeRef` 三态归因 `external`/`gated`/`reported`（含字面量移交 checkLit 域）；语料 E0348-N1/P1 |
-| 4 | 数组长度比较（core/01 §1.4 第 2 条） | N2 | ✅ `compat` 比较 `want.len`/`act.len`（空长度=不定长放行） |
-| 5 | 下标类型检查（core/01 §1.4 第 1 条），先实测 seed_10、标准库、语料的影响 | 类型矩阵“下标”列 | ✅ 下标表达式按 `i64` 域（规范原文），区间下标 → `str`/`[]T`；`isize` 是 `get()` 方法形参位走内建签名；E0345_idx_narrow 格已在 b-2 覆盖 |
+| 2 | `typeOf`、`inferType` 用 `never` 检查穷尽 | 结构 | ✅ `typeOf` 补 `IsTestExpr`/`LiteralExpr`/`AwaitExpr`/`SpinExpr`/`ErrorExpr` 显式分支 + `default: never` 穷尽断言；`inferType`（20 种 CoreExpr 全覆盖）同补 `default: never`——新增表达式形态编译失败。另：发散臂（`return/raise/break/continue` 收尾、loop/island 尾）两侧剔除，全发散 → `never`（配套收益，非本项本体） |
+| 3 | 登记“类型推不出”诊断（next/08 分配码号），能力缺口报码，已报错和门禁内不重复报 | 结构 | ✅ `E0348_TYPE_NOT_PROVABLE` 已登记；`probeRef` 三态归因 `external`/`gated`/`reported`（`reported` 须 `errReportedAt` 命中真实错误级诊断；含字面量移交 checkLit 域、`static`/`ffi` 别名入 `importedNames`、延迟域绑定类型归 gated）；语料 E0348-N1/P1 |
+| 4 | 数组长度比较（core/01 §1.4 第 2 条） | N2 | ✅ `compat` 按 `lenValOf` 求值比较（`0x3`=`3`、`[sizeof<T>()]` 走 CTFE），求不出按原文，一侧写定一侧求不出保守拒；数组字面量逐元素定向 + 长度按值比较 |
+| 5 | 下标类型检查（core/01 §1.4 第 1 条），先实测 seed_10、标准库、语料的影响 | 类型矩阵“下标”列 | ✅ **P-22 裁定：`isize`**——标量下标须 `isize`、区间端点 `isize`，其他整型写 `.as<isize>()`；读/写/复合赋值下标同一判定（`checkIndexExpr`）；seed_10 与标准库影响面实测 0；语料按裁定随规则改（E0711 系列等 5 条），规范 core/01 §1/§1.1⑧/§1.4① 同批改写 |
 
-规范同批：`next/08` 登记 E0348（`diag-sync` 生成物一致）；`(T)` 分组解析修正与 `checkLit` 闭包捕获进 env 为配套修复。
+规范同批：`next/08` 登记 E0348（`diag-sync` 生成物一致）；`core/01` §1 下标 `isize` 裁定、§1.4 ① 下标检查位、§1.4 ② 定长数组「长度相等且元素兼容」、§1.4 ⑤ fail-closed 例外收窄（删字面量豁免、补 `jrt` 裁判句、标明 `E0339` 过渡态）；`(T)` 分组解析修正与 `checkLit` 闭包捕获进 env 为配套修复。
 
-**验收**：类型矩阵漏报 **0**（E28 209 格异常 0）；能力缺口类语料实发 **0**；E16 377 条 run 315/315 误报 0；`regress` 29/29；种子 777001×3000 缺陷 0/0。
+**验收**：类型矩阵漏报 **0**（E28 622 格异常 0，含 195 格同形态正例组与 arrlen/idx/binop/qq/catch/heap 专项格）；E29 59 格异常 **7 项全部已登记**（`E0347/*` 名解析格，b-4 域；另 24 格「拒绝但码不符」fail-closed 达成、规则覆盖随 b-4）；能力缺口类语料实发 **0**；E16 386 条 run 315/315 + 新增 E0345-N11..N18/P7 用例；`regress` 29/29；种子 777001/31337/555777×3000 缺陷 0/0；变异自检：删数组长度比较 → 矩阵报 3 格、`E0348` 改回放行 → 矩阵报 3 格（含 `scrut_gap`）。
 
 ### S2.1b-4：名字解析与其他跳过点（P-22 §2.5、§2.6）
 

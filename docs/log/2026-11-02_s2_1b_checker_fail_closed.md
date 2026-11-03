@@ -227,3 +227,38 @@ b-3 开工前按用户指示先修 `jrt` 两处缺口。实现：
 **边界裁断**：int/float 字面量不给 `typeOf` 自然型（`1<<8` 进 `u64` 位由 checkLit 上下文定向，整体定型会假阳性 E0345）；`[]T?` 按规范是「元素可空的切片」非「可空切片」，矩阵生成器原写法即错因。
 
 **验证**：`regress` **29/29**；E27 1155 格 / E28 209 格 / E29 59 格异常 **0**（E29 余 7 项已登记 wrong-code 属 b-4 名字解析域）；语料 377 条 run 315/315、误报 0；sema/type_tests 全过（T24 字面量移位、T37 上下文元素定型、M3 `&&` 臂内 own、`fn[p]` 块体闭包）；`tsc` 0 错误、std 8/8 零诊断；种子 **777001 ×3000** fuzz 缺陷 **0/0**（误拒率 58.0%）。E0348 全语料实发 0 次——现有形态全覆盖或已正确归因。
+
+## b-3 独立验收修复轮（2026-11-03，`docs/tests/2026-11-03_s2_1b_3_acceptance.md`）
+
+复验判 b-3 不通过（6 Blocker / 5 Major / 2 Minor）。按报告 §5 顺序：先修矩阵让缺口可见，再修误报、收口 fail-closed、补漏报、同步规范。
+
+**M1 矩阵修复**：E28/E29 改标注写法（`val t: i64 = …` 替裸表达式位、修 `ib` 自引用/`arr_lit`/`cast` bool 产出/`rebind` 未标注）、收编 195 格同形态正例组、补 `extra` 专项格（`arrlen`/`idx`/`binop`/`qq`/`catch`/`heap`/`arrow`/`gen`/`comp`/`match`/`w0303`）；`posStmt` 下标列括号化。生成器修复后真缺口全部暴露（92 格异常）。
+
+**B5 误报**：`memberTyOf` 剥 `heap`/TypeRef/`TypeNullable` + 泛型实参替换；`sigOf` 补 fn 类型字段被调与任意表达式被调两条路径。正例组全通过。
+
+**B3 数组长度**：`typeOf` 数组字面量写实长 `[N]T`；`compat` 经 `lenValOf`（`lenExpr` → `evalArrayLen`/`evalConstTypeQuery`）按值比较，`0x3`=`3`、`[sizeof<T>()]` 走 CTFE，求不出按原文、一侧写定一侧求不出保守拒。
+
+**B1+M3 fail-closed 收口**：`reported` 归因必须 `errReportedAt` 命中同 span 真实错误级诊断（`checkDeclRules` 传 resolver 先验诊断）；`probeRef` 收窄——字面量叶子不再无条件豁免、catch binder/match scrutinee 按真实作用域进 env、`static` 与 `import c … as m` 别名入 `importedNames`、延迟域绑定类型（`s: arena str`）归 `gated`、推不出的绑定仍记 `OPAQUE`（名字已声明不走 E0347 域）。
+
+**B2 下标 `isize` 裁定**：`checkIndexExpr` 统一读/写/复合赋值下标——标量须 `isize`、区间端点 `isize`、字面量与字面量复合式由 checkLit 定向；结构性类型（数组/元组/fn/可空）作下标报 E0345。语料随行：E0711 系列、`ring_buffer.jni` `head`/`tail`、sema T17/T18 参数改 `isize`。
+
+**B4 无尾值分支**：`armBlock`/`voidOk`——无尾非发散臂按 `void` 计，void 只进 `void`/`<opaque>` 位；`if` 缺 else、`match`/`catch` 无尾臂同判。`armDiverges` 修 `loop`/`island` 不误判发散（可完成）。`env` 落 `OPAQUE` 修复 arena:302 审计。
+
+**B6 漏报**：`??` 左位按 `want?` 右位按 `want`；箭头闭包体 `=> e` 按声明返回 `assertCompat`；泛型字段/方法经 `memberTyOf` 实参替换；复合赋值补 `assertCompat`；`checkBinaryCompat` 非数值字面量操作数拒（`1 + true`、`"a" - 1`），`==`/`!=` 除外（字符串/布尔相等合法）。
+
+**收尾三处真缺口**（矩阵与语料暴露）：
+1. `checkBinaryCompat` 字面量侧 `typeOf=null` 早退——`ltF`/`rtF` 以自然型补位（`s & 3`、`[1,2] & 3` 报 E0345），但标量字面量按对方类型定向不判（`u64 == 0` 的 `0` 定向 `u64` 不按自然 `i64`）；`literalNaturalType` 容器保结构型（`[1,2]`→`[2]i64`、`1..3`→`Range`），`scalarLiteralOnly` 拆出（`[1,2]` 不进 `isize` 位）。
+2. `knownName` 补 `SPECIAL_NAMES`（`void`/`AnyError`/`Range`/`RangeInclusive`）——`void` 函数结果进值位、`err`（AnyError）进 `i64` 不再宽松放行。
+3. `gen.ts` fn 类型字段调用（`w.hf(n)` 的 `hf: fn(isize)->i64`）按 `exprDeclType` 判 TypeFn → `rt.callFn` 字段值调用，不走方法分派（jrt 原报「未定义的方法」）。
+
+**M4**：`typeOf` 补 `IsTestExpr`(→bool)/`LiteralExpr`/`AwaitExpr`/`SpinExpr`/`ErrorExpr` 显式分支 + `default: never` 穷尽断言；`inferType` 同补——新增表达式形态编译失败。
+
+**M2 规范同批**（core/01）：§1 下标规则改写 `isize`（替换「任意整型按 i64 域」）、§1.1⑧ `isize` 域、§1.4① 增下标检查位（读写复合同一判定）、§1.4② 定长数组「长度相等且元素兼容（按值/CTFE）」、§1.4⑤ 例外收窄——删「字面量豁免」条款（无裁定依据）、补 `jrt` 裁判句（参考执行的裁判，非运行期兜底）、`E0339` 标明过渡态（b-4 补全）。
+
+**M5 用例同行**：E0345-N11..N18（数组长度、无尾臂、`??` 右、catch 合流、下标非 `isize`、bool 进算术、箭头闭包返回、heap 字段型错）+ E0345-P7（never 吸收/catch 合流/`??` 左可空/`(T)` 分组/heap 字段正例）。
+
+**变异自检**（报告 §7 要求）：删 `compat` 定长比较 → 矩阵报 `arrlen` 3 格；`reportUnprovable` 改回放行 → 矩阵报 `scrut_gap` 等 3 格。均检出。
+
+**验证**：`regress` **29/29**；E27 1155 / E28 622（含 195 正例格）/ E29 59 格——异常 **0 / 0 / 7 项已登记**（`E0347/*` 名解析格 = b-4 域；另 24 格「拒绝但码不符」fail-closed 达成）；E16 386 条 run 315/315 误报 0；`tsc` 0 错误、std 8/8 零诊断、E15 D3 审计 8 项基线不变；种子 **31337、555777 各 3000** fuzz 缺陷 **0/0**；`--catalog` 309/309。**m1**（回测清单 E2 行 119→120 码）与 **m2**（E29 口径统一「7 项已登记」）已修。
+
+**挂账**：E29 的 24 格码不符（`E0339/*` 各形归 E0348、`E0347/ret|ann` 归 E0345、`E0313_arg/rebind`）与 7 项 E0347 格异常同属 b-4 名字解析域，随 b-4 关闭；b-3 待独立复验。
