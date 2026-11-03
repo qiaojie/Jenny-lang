@@ -339,7 +339,7 @@ struct Counter {
   calls: i64
 }
 impl Counter {
-  fn next_idx(mut self) -> i64 {
+  fn next_idx(mut self) -> isize {
     self.calls += 1
     return 1
   }

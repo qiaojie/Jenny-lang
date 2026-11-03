@@ -4,7 +4,7 @@
 // mode: run
 // milestone: M4
 
-pub fn bad(buf: []i64, mut i: i64, flag: bool) -> i64 {
+pub fn bad(buf: []i64, mut i: isize, flag: bool) -> i64 {
   guard i < buf.len() else { return 0 }
   if flag { i = i - 5 }
   uncheck(buf) {

@@ -674,13 +674,13 @@ export function builtinSig(
 
 function branchValue(model: DesugarResult, e: Extract<CoreExpr, { kind: "branch" }>, env: InferEnv): CoreType | null {
   // 值位置的 branch（if/match 表达式）：各臂末尾 expr 语句类型一致才算得出；
-  // S2.1b-3：发散臂（return/raise/break/continue 收尾或 loop/island 尾表达式）定型 never，不约束合流
+  // S2.1b-3：发散臂（return/raise/break/continue 收尾）定型 never，不约束合流。
+  // S2.1b-3 复验 B4：while/for 都脱糖成 loop、且能正常完成——loop/island 一律不算发散。
   const armDiverges = (stmts: readonly import("../hir/core_ast.js").CoreStmt[]): boolean => {
     const last = stmts[stmts.length - 1];
     if (last === undefined) return false;
     if (last.kind === "return" || last.kind === "raise" || last.kind === "break" || last.kind === "continue") return true;
     if (last.kind === "block") return armDiverges(last.stmts);
-    if (last.kind === "expr" && (last.expr.kind === "loop" || last.expr.kind === "island")) return true;
     return false;
   };
   let ty: CoreType | null = null;
@@ -903,6 +903,11 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
     case "loop":
     case "island":
       return null;
+    default: {
+      // S2.1b-3 复验 M4：穷尽断言——新增 CoreExpr 形态在此处编译失败，杜绝静默 fallthrough
+      const _exhaustive: never = e;
+      return _exhaustive;
+    }
   }
 }
 

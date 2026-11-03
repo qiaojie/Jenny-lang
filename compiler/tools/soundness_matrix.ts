@@ -231,8 +231,12 @@ function valueForm(v: string): { pre: string[]; e: string; needsErr: boolean } {
     case "match_expr": return { pre: [], e: `match b { true -> { true } _ -> { false } }`, needsErr: false };
     case "paren": return { pre: [], e: `(b)`, needsErr: false };
     case "cast": return { pre: [], e: `n.as<bool>()`, needsErr: false };
-    case "rebind": return { pre: [`val q = !b`], e: `q`, needsErr: false };
+    case "rebind": return { pre: [`val q: bool = !b`], e: `q`, needsErr: false };
     case "arr_lit": return { pre: [], e: `[true, false]`, needsErr: false };
+    // 验收 M1/B5/B6：补 heap 字段访问、箭头闭包调用、泛型字段
+    case "heap_field": return { pre: [`val h = new heap Ib { x: true }`], e: `h.x`, needsErr: false };
+    case "clo_arrow": return { pre: [`val ca = fn[b]() -> bool => b`], e: `ca()`, needsErr: false };
+    case "gen_field": return { pre: [`val gb = Gb<bool> { v: true }`], e: `gb.v`, needsErr: false };
     default: throw new Error(v);
   }
 }
@@ -249,8 +253,9 @@ function posStmt(pos: string, e: string): string {
     case "stack_len": return `val s = new stack [${e}]i64 { fill: 0 }`;
     case "arr_fill": return `val a = [3]i64 { fill: ${e} }`;
     case "arr_elem": return `val a = [2]i64 { ${e}, 1 }`;
-    case "index": return `var a = [3]i64 { fill: 0 }; val t = a[${e}]`;
-    case "binop": return `val x = 1 + ${e}`;
+    // 验收 M1：标注写法——未标注 `val` 会先触 E0311，类型规则走不到
+    case "index": return `var a: [3]i64 = [3]i64 { fill: 0 }; val t: i64 = a[${e}]`;
+    case "binop": return `val x: i64 = 1 + ${e}`;
     default: throw new Error(pos);
   }
 }
@@ -258,6 +263,7 @@ function posStmt(pos: string, e: string): string {
 const VALUE_FORMS = [
   "lit", "param", "not", "cmp", "and", "call", "clo_call", "method", "field", "index",
   "null_coal", "catch", "propagate", "if_expr", "match_expr", "paren", "cast", "rebind", "arr_lit",
+  "heap_field", "clo_arrow", "gen_field",
 ] as const;
 const POSITIONS = [
   "val_ann", "assign", "arg", "ret", "field", "stack_fill", "stack_len", "arr_fill", "arr_elem", "index", "binop",
@@ -278,17 +284,252 @@ function typeMatrixCells(): { cell: Cell; unit: Unit }[] {
         `fn take(x: i64) { }`,
         `struct Ib { x: bool }`,
         `struct Ib2 { x: i64 }`,
+        `struct Gb<T> { v: T }`,
         `fn f(b: bool, n: isize) -> ${ret} {`,
         `  ${[...f.pre, posStmt(pos, f.e), ...tail].join("\n  ")}`,
         `}`,
       ].join("\n");
-      out.push({ cell: { id, source: text, expect: "reject" }, unit: unitOf(`type/${id}`, text) });
+      out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0345" }, unit: unitOf(`type/${id}`, text) });
     }
   }
   return out;
 }
 
-// ---- 规则矩阵 ----------------------------------------------------------------
+// ---- 正例组（验收 M1：同形态、类型匹配 → 必须接受且 jrt 干净） ------------------
+//
+// 每个值形态按位置期望类型取对应产出；产不出该类型的形态跳过。
+// `index`/`stack_len` 位的下标/长度表达式加 `& 3` 掩码：任何 isize 形态都落进
+// 运行时界内（[0,3]），保证 accept 格 jrt 干净。`propagate` 无正例——
+// `?` 传错必然 fail，没有干净的观察路径。
+
+type PosTy = "i64" | "isize" | "bool" | "[2]i64";
+
+/** 正例值形态：产出 ty 类型的表达式（产不出返回 null）。 */
+function posForm(v: string, ty: PosTy): { pre: string[]; e: string; needsErr: boolean } | null {
+  const i64: Record<string, { pre: string[]; e: string }> = {
+    lit: { pre: [], e: `3` },
+    param: { pre: [], e: `m` },
+    not: { pre: [], e: `-m` },
+    call: { pre: [], e: `mi()` },
+    clo_call: { pre: [`val c = fn[]() -> i64 { return 1 }`], e: `c()` },
+    clo_arrow: { pre: [`val ca = fn[m]() -> i64 => m`], e: `ca()` },
+    method: { pre: [`val ib = Ib2 { x: 3 }`], e: `ib.get()` },
+    field: { pre: [`val ib = Ib2 { x: 3 }`], e: `ib.x` },
+    heap_field: { pre: [`val h = new heap Ib2 { x: 3 }`], e: `h.x` },
+    index: { pre: [`var ai = [2]i64 { fill: 1 }`], e: `ai[0]` },
+    null_coal: { pre: [`val oi: i64? = null`], e: `(oi ?? 3)` },
+    catch: { pre: [], e: `(ei() catch 3)` },
+    propagate: { pre: [], e: `ei()?` },
+    if_expr: { pre: [], e: `if b { 1 } else { 2 }` },
+    match_expr: { pre: [], e: `match b { true -> { 1 } _ -> { 2 } }` },
+    paren: { pre: [], e: `(m)` },
+    cast: { pre: [], e: `n.as<i64>()` },
+    rebind: { pre: [`val q: i64 = m`], e: `q` },
+    gen_field: { pre: [`val gb = Gb<i64> { v: 3 }`], e: `gb.v` },
+  };
+  const iz: Record<string, { pre: string[]; e: string }> = {
+    lit: { pre: [], e: `3` },
+    param: { pre: [], e: `n` },
+    not: { pre: [], e: `-n` },
+    call: { pre: [], e: `mz()` },
+    clo_call: { pre: [`val cz = fn[]() -> isize { return 1 }`], e: `cz()` },
+    clo_arrow: { pre: [`val cz = fn[n]() -> isize => n`], e: `cz()` },
+    method: { pre: [`val iz = Iz { x: 3 }`], e: `iz.getz()` },
+    field: { pre: [`val iz = Iz { x: 3 }`], e: `iz.x` },
+    heap_field: { pre: [`val hz = new heap Iz { x: 3 }`], e: `hz.x` },
+    index: { pre: [`var az = [2]isize { fill: 1 }`], e: `az[0]` },
+    null_coal: { pre: [`val oz: isize? = null`], e: `(oz ?? 3)` },
+    catch: { pre: [], e: `(ez() catch 3)` },
+    propagate: { pre: [], e: `ez()?` },
+    if_expr: { pre: [], e: `if b { 1 } else { 2 }` },
+    match_expr: { pre: [], e: `match b { true -> { 1 } _ -> { 2 } }` },
+    paren: { pre: [], e: `(n)` },
+    cast: { pre: [], e: `m.as<isize>()` },
+    rebind: { pre: [`val qz: isize = n`], e: `qz` },
+    gen_field: { pre: [`val gz = Gb<isize> { v: 3 }`], e: `gz.v` },
+  };
+  switch (ty) {
+    case "i64": {
+      const f = i64[v]; return f === undefined ? null : { ...f, needsErr: v === "propagate" };
+    }
+    case "isize": {
+      const f = iz[v]; return f === undefined ? null : { ...f, needsErr: v === "propagate" };
+    }
+    case "bool": {
+      if (v === "arr_lit" || v === "cast") return null; // 产不出 bool（数组形态；数值→bool 无合法转换）
+      const f = valueForm(v); return { pre: f.pre, e: f.e, needsErr: f.needsErr };
+    }
+    case "[2]i64": {
+      if (v === "arr_lit") return { pre: [], e: `[1, 2]`, needsErr: false };
+      if (v === "param") return { pre: [], e: `pa`, needsErr: false };
+      return null;
+    }
+  }
+}
+
+/** 正例位置：渲染为语句；ty 为位置期望类型，`ret` 另行改签名。 */
+function posPos(pos: string, e: string, ty: PosTy): string | null {
+  const zero = ty === "bool" ? "true" : "1";
+  switch (pos) {
+    case "val_ann": return `val x: ${ty} = ${e}`;
+    case "assign": return `var x: ${ty} = ${zero}; x = ${e}`;
+    case "arg": return `take${ty === "bool" ? "b" : ty === "isize" ? "z" : ty === "[2]i64" ? "a" : "i"}(${e})`;
+    case "ret": return `return ${e}`;
+    case "field": return `val tgt = ${ty === "bool" ? "Ib" : ty === "isize" ? "Iz" : "Ib2"} { x: ${e} }`;
+    case "stack_fill": return `val s = new stack [n]${ty} { fill: ${e} }`;
+    case "stack_len": return ty === "isize" ? `val s = new stack [(${e}) & 3]i64 { fill: 0 }` : null;
+    case "arr_fill": return `val a = [3]${ty} { fill: ${e} }`;
+    case "arr_elem": return `val a = [2]${ty} { ${e}, ${zero} }`;
+    case "index": return ty === "isize" ? `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[(${e}) & 3]` : null;
+    case "binop": return ty === "bool" ? `val x: bool = b && (${e})` : `val x: ${ty} = (${e}) + 1`;
+    case "val_bool": return ty === "bool" ? `val x: bool = ${e}` : null;
+    case "ret_bool": return ty === "bool" ? `return ${e}` : null;
+    case "arr_bind": return ty === "[2]i64" ? `val a: [2]i64 = ${e}` : null;
+    default: throw new Error(pos);
+  }
+}
+
+const POS_POSITIONS: { pos: string; ty: PosTy }[] = [
+  { pos: "val_ann", ty: "i64" }, { pos: "assign", ty: "i64" }, { pos: "arg", ty: "i64" },
+  { pos: "ret", ty: "i64" }, { pos: "field", ty: "i64" }, { pos: "stack_fill", ty: "i64" },
+  { pos: "stack_len", ty: "isize" }, { pos: "arr_fill", ty: "i64" }, { pos: "arr_elem", ty: "i64" },
+  { pos: "index", ty: "isize" }, { pos: "binop", ty: "i64" },
+  { pos: "val_bool", ty: "bool" }, { pos: "ret_bool", ty: "bool" },
+  { pos: "arg", ty: "bool" }, { pos: "field", ty: "bool" }, { pos: "arr_fill", ty: "bool" },
+  { pos: "arr_elem", ty: "bool" }, { pos: "binop", ty: "bool" },
+  { pos: "arr_bind", ty: "[2]i64" },
+];
+
+function positiveCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  for (const v of VALUE_FORMS) {
+    if (v === "propagate") continue; // `?` 传错必 fail——没有干净观察路径，不产正例
+    for (const { pos, ty } of POS_POSITIONS) {
+      const f = posForm(v, ty);
+      if (f === null) continue;
+      const stmt = posPos(pos, f.e, ty);
+      if (stmt === null) continue;
+      const id = `pos/${v}/${pos}`;
+      const ret = pos === "ret_bool" ? "bool" : pos === "ret" ? (f.needsErr ? `${ty} ! E1` : ty) : "i64";
+      const tail = pos === "ret" || pos === "ret_bool" ? [] : [`return 0`];
+      const text = [
+        `pub error E1 { X }`,
+        `fn eb() -> bool ! E1 { raise E1.X }`,
+        `fn ei() -> i64 ! E1 { raise E1.X }`,
+        `fn ez() -> isize ! E1 { raise E1.X }`,
+        `fn fb() -> bool { return true }`,
+        `fn mi() -> i64 { return 1 }`,
+        `fn mz() -> isize { return 1 }`,
+        `fn takei(x: i64) { }`,
+        `fn takez(x: isize) { }`,
+        `fn takeb(x: bool) { }`,
+        `fn takea(x: [2]i64) { }`,
+        `struct Ib { x: bool }`,
+        `struct Ib2 { x: i64 }`,
+        `struct Iz { x: isize }`,
+        `impl Ib2 { pub fn get(self) -> i64 { return self.x } }`,
+        `impl Iz { pub fn getz(self) -> isize { return self.x } }`,
+        `struct Gb<T> { v: T }`,
+        `fn f(b: bool, n: isize, m: i64, pa: [2]i64) -> ${ret} {`,
+        `  ${[...f.pre, stmt, ...tail].join("\n  ")}`,
+        `}`,
+      ].join("\n");
+      out.push({ cell: { id, source: text, expect: "accept" }, unit: unitOf(`type/${id}`, text) });
+    }
+  }
+  return out;
+}
+
+// ---- 验收 B 系列与 M5 点名单元格 --------------------------------------------------
+//
+// 均站在类型/规则硬位置上：非法必须被拒（expectCode 标出期望诊断），合法必须被接受。
+
+function extraCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const pre = [
+    `pub error E1 { X }`,
+    `fn ei() -> i64 ! E1 { raise E1.X }`,
+    `fn eb() -> bool ! E1 { raise E1.X }`,
+    `struct Ib { x: bool }`,
+    `struct Ib2 { x: i64 }`,
+    `struct Wa { a: [3]u8 }`,
+    `struct Wh { h: heap Ib2 }`,
+    `struct Wf { hf: fn(isize) -> i64 }`,
+    `struct Gb<T> { v: T }`,
+    `impl Gb<T> { pub fn get(self) -> T { return self.v } }`,
+    `fn mk2() -> heap Ib2 { return new heap Ib2 { x: 1 } }`,
+    `fn mkf() -> fn(isize) -> i64 { return fn[]() -> i64 => 7 }`,
+    `fn takei(x: i64) { }`,
+    `fn ga(a: [3]u8) { }`,
+    `enum Ep { A(heap Ib2), B }`,
+  ];
+  const add = (id: string, body: string, expect: "reject" | "accept", code?: string, sig?: string): void => {
+    const text = [...pre, sig ?? `fn f(b: bool, n: isize, m: i64, x8: u8, fd: f64, p: []u8) -> i64 {`, `  ${body}`, `  return 0`, `}`].join("\n");
+    out.push({ cell: { id: `extra/${id}`, source: text, expect, expectCode: code }, unit: unitOf(`type/extra/${id}`, text) });
+  };
+  // B3：数组长度（能求值的按值比较）
+  add("arrlen/val_ann", `val a: [4]u8 = [3]u8 { fill: 0 }`, "reject", "E0345");
+  add("arrlen/lit", `val a: [3]u8 = [1, 2, 3, 4]`, "reject", "E0345");
+  add("arrlen/ret", `return [4]u8 { fill: 0 }`, "reject", "E0345", `fn f() -> [3]u8 {`);
+  add("arrlen/arg", `var b: [4]u8 = [4]u8 { fill: 0 }; ga(b)`, "reject", "E0345");
+  add("arrlen/field", `val w = Wa { a: [4]u8 { fill: 0 } }`, "reject", "E0345");
+  add("arrlen/hex_eq", `val a: [3]u8 = [0x3]u8 { fill: 0 }`, "accept");
+  // B6：?? 右操作数、catch 体绑定、箭头闭包返回、泛型、复合赋值、bool 字面量运算
+  add("qq/right", `val o: i64? = null; val y: i64 = o ?? true`, "reject", "E0345");
+  add("qq/left_gap", `val w = Ib { x: true }; val t: i64 = w.nope ?? m`, "reject");
+  add("catch/bind", `val y: i64 = ei() catch { val t: bool = true; t }`, "reject", "E0345");
+  add("catch/err_bind", `val y: i64 = ei() catch err { err }`, "reject");
+  add("catch/null_join", `val y: i64 = (eb() catch null) ?? true`, "reject", "E0345");
+  add("arrow/ret", `val c: fn() -> i64 = fn[]() -> i64 => true`, "reject", "E0345");
+  add("gen/field", `val gb = Gb<bool> { v: true }; val y: i64 = gb.v`, "reject", "E0345");
+  add("gen/method", `val gb = Gb<bool> { v: true }; val y: i64 = gb.get()`, "reject", "E0345");
+  add("comp/assign_bool", `var x: i64 = 0; x += true`, "reject", "E0345");
+  add("comp/assign_str", `var x: i64 = 0; x += "a"`, "reject", "E0345");
+  add("comp/assign_narrow", `var x: u8 = 1; x += n`, "reject", "E0345");
+  add("binop/bool_rhs", `val x: i64 = 1 + true`, "reject", "E0345");
+  add("binop/bool_lhs", `val x: i64 = m + true`, "reject", "E0345");
+  add("binop/bool_lhs2", `val x: i64 = true + m`, "reject", "E0345");
+  // B4：无尾值分支进值位
+  add("if/notail", `val y: i64 = if b { } else { 1 }`, "reject", "E0345");
+  add("if/noelse", `val y: i64 = if b { 1 }`, "reject", "E0345");
+  add("if/stmt_only", `val y: i64 = if b { val t: i64 = 1 } else { 1 }`, "reject", "E0345");
+  add("if/while_only", `val y: i64 = if b { while false { } } else { 1 }`, "reject", "E0345");
+  add("match/notail", `val y: i64 = match n { 0 -> { } _ -> { 1 } }`, "reject", "E0345");
+  add("catch/notail", `val y: i64 = ei() catch { }`, "reject", "E0345");
+  // B1：块内未标注绑定遮蔽外部同名
+  add("block/shadow", `val t: i64 = 1; val y: i64 = if b { val t = Ib2 { x: 1 }; t } else { 1 }`, "reject", "E0345");
+  add("match/scrut_gap", `val s = Ib { x: true }; val t: i64 = match s.nope { x -> { x } }`, "reject");
+  // B2：下标类型（裁定：isize；bool/f64/str/u8 均拒）
+  add("idx/bool", `var a: [3]i64 = [3]i64 { fill: 0 }; val t: i64 = a[b]`, "reject", "E0345");
+  add("idx/f64", `var a: [3]i64 = [3]i64 { fill: 0 }; val t: i64 = a[fd]`, "reject", "E0345");
+  add("idx/str", `var a: [3]i64 = [3]i64 { fill: 0 }; val t: i64 = a["x"]`, "reject", "E0345");
+  add("idx/u8", `var a: [3]i64 = [3]i64 { fill: 0 }; val t: i64 = a[x8]`, "reject", "E0345");
+  add("idx/range_u8", `val t: []u8 = p[x8..x8]`, "reject", "E0345");
+  add("idx/lit", `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[2]`, "accept");
+  add("idx/isize", `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[n & 3]`, "accept");
+  // B1 第三路径：文件级 `out.length` 把警告计入——另一函数的 W0303 不能豁免本函数的 E0348
+  {
+    const text = [
+      `fn g() { val s = new stack [3]u8 { fill: 0 } }`,
+      `struct Ib { x: bool }`,
+      `fn f(w: Ib) -> i64 { return w.nope }`,
+    ].join("\n");
+    out.push({ cell: { id: `extra/w0303_mask`, source: text, expect: "reject", expectCode: "E0348" }, unit: unitOf(`type/extra/w0303_mask`, text) });
+  }
+  // B5：heap 宿主字段/调用（正例必须全接受）
+  add("heap/field", `val h = new heap Ib2 { x: 1 }; return h.x`, "accept", undefined, `fn f() -> i64 {`);
+  add("heap/field_paren", `val h = new heap Ib2 { x: 1 }; return (h).x`, "accept", undefined, `fn f() -> i64 {`);
+  add("heap/param", `return h.x`, "accept", undefined, `fn f(h: heap Ib2) -> i64 {`);
+  add("heap/field_bool", `if h.x { return 1 }`, "accept", undefined, `fn f(h: heap Ib) -> i64 {`);
+  add("heap/nested", `return w.h.x`, "accept", undefined, `fn f(w: Wh) -> i64 {`);
+  add("heap/call_result", `return mk2().x`, "accept", undefined, `fn f() -> i64 {`);
+  add("heap/alias", `val h: HP = new heap Ib2 { x: 1 }; return h.x`, "accept", undefined, `type HP = heap Ib2\nfn f() -> i64 {`);
+  add("heap/nullable", `if h != null { return h.x }`, "accept", undefined, `fn f(h: heap? Ib2) -> i64 {`);
+  add("heap/payload", `match e { Ep.A(p) -> { return p.x } _ -> { return 0 } }`, "accept", undefined, `fn f(e: Ep) -> i64 {`);
+  add("heap/fn_field", `val w: Wf = Wf { hf: fn[](x: isize) -> i64 => x }; return w.hf(1)`, "accept", undefined, `fn f() -> i64 {`);
+  add("heap/fn_call_result", `return mkf()(n)`, "accept", undefined, `fn f(n: isize) -> i64 {`);
+  return out;
+}
 
 /** 规则矩阵单元：值形态 × 规则。 */
 function ruleCells(): { cell: Cell; unit: Unit }[] {
@@ -354,8 +595,9 @@ function ruleCells(): { cell: Cell; unit: Unit }[] {
     { name: "catch", pre: [], e: `(e300() catch 300)`, provable: true },
   ];
   for (const fo of sForms) {
-    add("E0339_method", fo.name, body(fo.pre, `val t = (${fo.e}).nope()`), "E0339");
-    add("E0339_field", fo.name, body(fo.pre, `val t = (${fo.e}).nope`), "E0339");
+    // 验收 M1：标注写法——未标注 `val` 会先触 E0311，掩盖目标码
+    add("E0339_method", fo.name, body(fo.pre, `val t: i64 = (${fo.e}).nope()`), "E0339");
+    add("E0339_field", fo.name, body(fo.pre, `val t: i64 = (${fo.e}).nope`), "E0339");
   }
   for (const fo of evForms) {
     add("E0337_match", fo.name, body(fo.pre, `match ${fo.e} { Ev.A -> { } }`), "E0337");
@@ -369,7 +611,7 @@ function ruleCells(): { cell: Cell; unit: Unit }[] {
     });
   }
   // 关联函数位（E0339）：只有类型名宿主
-  add("E0339_assoc", "direct", body([], `val t = S.nope()`), "E0339");
+  add("E0339_assoc", "direct", body([], `val t: i64 = S.nope()`), "E0339");
   // E0347 类型位置
   const e0347: { id: string; text: string }[] = [
     { id: "param", text: `fn f(x: Nope) { }` },
@@ -510,7 +752,9 @@ function main(argv: readonly string[]): number {
   const empty = { results: [] as Verdict[], bad: [] as Verdict[], skipped: [] as Verdict[] };
   const only = argv.find((a) => a.startsWith("--matrix="))?.slice("--matrix=".length);
   const view = only === undefined || only === "view" ? runCells("view", viewMatrixCells(), verbose) : empty;
-  const type = only === undefined || only === "type" ? runCells("type", typeMatrixCells(), verbose) : empty;
+  const type = only === undefined || only === "type"
+    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells()], verbose)
+    : empty;
   const rule = only === undefined || only === "rule" ? runCells("rule", ruleCells(), verbose) : empty;
 
   if (argv.includes("--emit-known")) {

@@ -90,7 +90,7 @@ export function checkModuleReport(
       ...ownership.diagnostics,
       ...checkForbiddenTypes(file),
       ...checkTypeWellformed(file),
-      ...checkDeclRules(file, allExternalDecls, fileStem),
+      ...checkDeclRules(file, allExternalDecls, fileStem, resolved.diagnostics),
       ...checkMissingEnsures(file, blueprints),
       ...checkBounds(file),
       ...pkgDiags,

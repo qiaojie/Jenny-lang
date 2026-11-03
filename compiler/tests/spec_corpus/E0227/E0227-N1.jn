@@ -6,7 +6,7 @@
 // vnext: true
 
 struct Session { user_id: i64 }
-fn leak(v: Vec<Session>, i: i64) -> borrow Session {
+fn leak(v: Vec<Session>, i: isize) -> borrow Session {
   rcheck(v) {
     val g: borrow Session = v[i]
     return g

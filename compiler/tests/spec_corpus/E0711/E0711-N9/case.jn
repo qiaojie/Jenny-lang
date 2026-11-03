@@ -4,7 +4,7 @@
 // mode: run
 // milestone: M4
 
-pub fn bad_closure_call_after_guard(buf: []i64, mut i: i64) -> i64 {
+pub fn bad_closure_call_after_guard(buf: []i64, mut i: isize) -> i64 {
   val tamper = fn() -> void {
     i = 99
   }

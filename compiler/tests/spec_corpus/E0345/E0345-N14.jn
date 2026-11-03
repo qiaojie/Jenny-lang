@@ -1,0 +1,11 @@
+// case: E0345-N14
+// spec: core/01 §1.4 第 1 条（S2.1b-3 复验 B4：catch 臂产出与剥空侧合流到同一位置，bool 臂进不了 i64）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn ei() -> i64 ! Err { return 1 }
+fn bad() -> i64 {
+  val y: i64 = ei() catch { true }
+  return y
+}

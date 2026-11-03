@@ -473,7 +473,7 @@ struct Item { n: i64 }
 impl Item {
   fn add(mut self, k: i64) {}
 }
-fn good(mut v: Vec<Item>, i: i64) {
+fn good(mut v: Vec<Item>, i: isize) {
   v[i].add(v.len())
 }
 `).ast,

@@ -4,7 +4,7 @@
 // mode: run
 // milestone: M4
 
-pub fn bad(a: []i64, b: []i64, mut s: []i64, mut i: i64) -> i64 {
+pub fn bad(a: []i64, b: []i64, mut s: []i64, mut i: isize) -> i64 {
   s = a
   guard i < s.len() else { return 0 }
   s = b

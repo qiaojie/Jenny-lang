@@ -2629,6 +2629,11 @@ export class JsGen {
       if (recvTpIdx >= 0) {
         return this.tmp(`rt.callBound(__td${recvTpIdx}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scArg})`);
       }
+      // fn 类型字段（`w.hf(n)` 的 hf: fn(isize) -> i64）是字段中的函数值调用，不走方法分派（S2.1b-3 复验）
+      if (this.exprDeclType(c)?.kind === "TypeFn") {
+        const fv = this.tmp(this.gp(c).code);
+        return this.tmp(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`);
+      }
       return this.tmp(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scArg})`);
     }
     if (c.kind === "IdentExpr" && this.lookup(c.name) === null) {

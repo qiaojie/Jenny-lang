@@ -1,0 +1,10 @@
+// case: E0345-N17
+// spec: core/01 §1.4 第 1、3 条（S2.1b-3 复验 B6：箭头闭包体按声明返回类型检查，`-> i64` 位不收 bool 体）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  val f = fn[]() -> i64 => true
+  return f()
+}

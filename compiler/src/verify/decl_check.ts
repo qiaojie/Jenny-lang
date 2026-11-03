@@ -25,7 +25,7 @@
 import type { SourceSpan } from "../frontend/span.ts";
 import type {
   Block, CallArg, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, Expr, FnDecl, ImplDecl, MatchExpr, ModuleFile,
-  Pattern, ReturnSpec, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
+  Pattern, ReturnSpec, StaticDecl, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
 } from "../frontend/surface_ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 import { baseIndex, domainBoundType, isViewType, trivialCopyType, uniqueMoveType } from "./predicates.ts";
@@ -212,6 +212,7 @@ interface DeclIndex {
   readonly typeAliases: Map<string, TypeAliasDecl>; // ValueTypeAlias
   readonly typeSets: Map<string, readonly string[]>; // TypeSetAlias（含内建 Int/UInt/Float/Numeric）
   readonly constDecls: Map<string, ConstDecl>; // "NAME" 或 "Owner.NAME"
+  readonly statics: Map<string, StaticDecl>; // 顶层 static（值位可解析，类型取其声明类型）
   readonly typeQueryContext: TypeQueryContext;
 }
 
@@ -386,6 +387,7 @@ function buildIndex(files: readonly ModuleFile[]): DeclIndex {
     Object.entries(BUILTIN_TYPE_SET_ALIASES).map(([k, v]) => [k, [...v]]),
   );
   const constDecls = new Map<string, ConstDecl>();
+  const statics = new Map<string, StaticDecl>();
   const pkgModPrefix = files[0]?.module !== null && files[0]?.module !== undefined
     ? `<main>::${files[0].module.path.join(".")}`
     : "<main>";
@@ -413,6 +415,7 @@ function buildIndex(files: readonly ModuleFile[]): DeclIndex {
     typeAliases,
     typeSets,
     constDecls,
+    statics,
     typeQueryContext,
   };
   idx.structs.set("Range", mkRangeStruct("Range"));
@@ -528,6 +531,8 @@ function buildIndex(files: readonly ModuleFile[]): DeclIndex {
         idx.rawTypeAliases.set(d.name, d);
       } else if (d.kind === "ConstDecl") {
         idx.constDecls.set(d.name, d);
+      } else if (d.kind === "StaticDecl") {
+        idx.statics.set(d.name, d);
       } else if (d.kind === "ImplDecl") {
         // S1.3：impl Trait for Type 的方法归在具体类型名下（与 desugar implOwner 同口径）
         const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs } as TypeExpr);
@@ -808,6 +813,7 @@ export function checkDeclRules(
   file: ModuleFile,
   blueprints: readonly ModuleFile[],
   fileStem: string | null = null,
+  priorDiags: readonly SemaDiagnostic[] = [],
 ): SemaDiagnostic[] {
   const out: SemaDiagnostic[] = [];
   const idx = buildIndex([file, ...blueprints]);
@@ -2199,7 +2205,18 @@ export function checkDeclRules(
       }
       if (recvKey !== null) {
         const m = idx.methods.get(`${recvKey}.${c.name}`);
-        if (m) return { params: m.params.filter((p) => !p.isSelf).map((p) => p.type), ret: fullRet(m.ret, e.span) };
+        if (m) {
+          // S2.1b-3 复验 B6：泛型宿主的方法签名按实参替换（`B<bool>.get() -> T` → `-> bool`）
+          const ownerTps = idx.structs.get(recvKey)?.typeParams ?? [];
+          const sub = (t: TypeExpr | null): TypeExpr | null =>
+            t !== null && ownerTps.length > 0 && recvTargs.length === ownerTps.length
+              ? substTypeParams(t, ownerTps, recvTargs)
+              : t;
+          return {
+            params: m.params.filter((p) => !p.isSelf).map((p) => sub(p.type)),
+            ret: fullRet(m.ret !== null ? { ...m.ret, type: sub(m.ret.type) ?? m.ret.type } : null, e.span),
+          };
+        }
         let b = BUILTIN_METHODS.get(`${recvKey}.${c.name}`);
         if (!b && idx.enums.get(recvKey)?.kind === "ErrorDecl") {
           b = BUILTIN_METHODS.get(`<error>.${c.name}`) ?? BUILTIN_METHODS.get(`<error_parent>.${c.name}`);
@@ -2223,6 +2240,9 @@ export function checkDeclRules(
         if (c.name === "cmp" && satisfiesTrait(bt0, "Ord", ctx.typeParams)) {
           return { params: [bt0], ret: { kind: "TypeName", path: ["Ordering"], segArgs: [[]], span: e.span } as TypeExpr };
         }
+        // S2.1b-3 复验 B5：fn 类型字段被调（`w.hf(n)`）——成员定型为 TypeFn 时取其签名
+        const ft = fnTypeOfBinding(memberTyOf(bt0, c.name) ?? undefined);
+        if (ft !== null) return { params: ft.params, ret: fullRet(ft.ret, e.span) };
       }
       // 关联路径调用 E.V(...) / Vec.new() / T.default()：先试变体载荷，再试类型形参关联函数与内建关联函数
       if (c.target.kind === "IdentExpr") {
@@ -2280,6 +2300,9 @@ export function checkDeclRules(
         }
       }
     }
+    // S2.1b-3 复验 B5：任意被调（`mkf()(n)`、`(expr)(args)`）——被调定型为 fn 类型时取其签名
+    const ft = fnTypeOfBinding(typeOf(c, env) ?? undefined);
+    if (ft !== null) return { params: ft.params, ret: fullRet(ft.ret, e.span) };
     return null;
   };
 
@@ -2583,22 +2606,48 @@ export function checkDeclRules(
     if (b === null) return env;
     const m = new Map(env);
     for (const s of b.stmts) {
-      if ((s.kind === "ValStmt" || s.kind === "VarStmt") && s.typeAnn !== null) {
+      if (s.kind === "ValStmt" || s.kind === "VarStmt") {
         const name = s.kind === "ValStmt"
           ? (s.pattern.kind === "PatternBinding" ? s.pattern.name : null)
           : s.name;
-        if (name !== null) m.set(name, s.typeAnn);
-      } else if (s.kind === "VarStmt" && s.typeAnn === null) {
-        const t = typeOf(s.value, m);
-        if (t !== null) m.set(s.name, t);
+        // S2.1b-3 复验 B1：未标注绑定也占位（OPAQUE），否则外层同名会穿过遮蔽被当成本绑定
+        if (name !== null) m.set(name, s.typeAnn ?? typeOf(s.value, m) ?? OPAQUE);
       }
     }
     return m;
   };
 
+  /** S2.1b-3 复验 B3：数组构造头的长度求值——可求值归一十进制原文，求不出返回 null */
+  const evalArrayLenExpr = (len: Expr): string | null => {
+    const L = len.kind === "GroupExpr" ? len.inner : len;
+    if (L.kind === "LiteralExpr" && L.litKind === "int") {
+      const v = intLitValue(L.value);
+      return v === null ? null : String(v);
+    }
+    if (L.kind === "TypeQueryExpr") {
+      const qn = evalConstTypeQuery(L, idx.typeQueryContext, new Set(ctx.typeParams.keys()));
+      return qn === null ? null : String(qn);
+    }
+    const cv = evalConstVal(L, ISIZE, new Set(), ctx.constParams, false);
+    return cv !== null && cv.kind === "int" ? String(cv.v) : null;
+  };
+
+  /** 定长数组的长度求值：优先 `lenExpr` 走 CTFE（`[sizeof<T>()]`/`const N`），求不出按 `len` 原文取整，再不行返回 null */
+  const lenValOf = (t: Extract<TypeExpr, { kind: "TypeArray" }>): bigint | null => {
+    if (t.lenExpr !== undefined && t.lenExpr !== null) {
+      const s = evalArrayLenExpr(t.lenExpr);
+      if (s !== null) return intLitValue(s);
+    }
+    return intLitValue(t.len);
+  };
+
   /** S2.1b-3：TypeName 宿主上的字段/属性成员定型（FieldExpr 与 OptChainExpr 共用） */
   const memberTyOf = (bt0: TypeExpr | null, name: string): TypeExpr | null => {
-    const bt = expandTypeAlias(bt0);
+    let bt = expandTypeAlias(bt0);
+    // S2.1b-3 复验 B5：剥 heap 等 TypeRef 与 T?——字段投影按宿主名义类型走
+    while (bt !== null && (bt.kind === "TypeRef" || bt.kind === "TypeNullable")) {
+      bt = expandTypeAlias(bt.inner);
+    }
     if (bt === null || bt.kind !== "TypeName") return null;
     const tname = lastSeg(bt);
     if ((tname === "Range" || tname === "RangeInclusive") && (name === "start" || name === "end")) {
@@ -2619,7 +2668,14 @@ export function checkDeclRules(
     }
     const st = idx.structs.get(tname);
     const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === name);
-    return f && f.kind === "FieldDecl" ? expandTypeAlias(f.type) : null;
+    if (f === undefined || f.kind !== "FieldDecl") return null;
+    const ft = expandTypeAlias(f.type);
+    // S2.1b-3 复验 B6：泛型字段按实参替换（`Gb<bool>.v` → `bool`）
+    const targs = bt.segArgs[bt.segArgs.length - 1] ?? [];
+    if (ft !== null && st!.typeParams.length > 0 && targs.length === st!.typeParams.length) {
+      return substTypeParams(ft, st!.typeParams, [...targs]);
+    }
+    return ft;
   };
 
   /** 轻量类型推导（只覆盖约束来源需要的形态；推不出 → null） */
@@ -2632,6 +2688,9 @@ export function checkDeclRules(
         if (cp !== undefined) return expandTypeAlias(cp);
         const cd = idx.constDecls.get(e.name);
         if (cd !== undefined) return expandTypeAlias(cd.type);
+        // S2.1b-3 复验 M3：顶层 static 名字按声明类型定型（`COUNTER.read(...)` 等）
+        const sd = idx.statics.get(e.name);
+        if (sd !== undefined && sd.type !== null) return expandTypeAlias(sd.type) ?? sd.type;
         // S2.1b-3：顶层函数名作值（`val g = helper`）定型为 fn 类型
         const fd = idx.fns.get(e.name);
         if (fd !== undefined) {
@@ -2736,6 +2795,8 @@ export function checkDeclRules(
           const lt2 = expandTypeAlias(lt0);
           const unwrapped = lt2?.kind === "TypeNullable" ? lt2.inner : lt2;
           if (unwrapped !== null && unwrapped !== undefined) return unwrapped;
+          // S2.1b-3 复验 B1：左侧是非字面量且推不出 → null 收口（`v.foo ?? n` 不能白拿右侧类型）
+          if (lt0 === null && !literalOnly(e.left)) return null;
           return typeOf(e.right, env) ?? inferLiteralTargetType(e.right);
         }
         if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=" || e.op === "&&" || e.op === "||") {
@@ -2845,7 +2906,14 @@ export function checkDeclRules(
         }
         const inner = typeOf(e.operand, env);
         // S2.1b-3：保留真实域头（gc/arena/…）——probeRef 的门禁归因依赖宿主 ctor
-        return inner === null ? null : { kind: "TypeRef", ctor: e.head.ctor, params: [], brand: null, inner, span: e.span } as TypeExpr;
+        if (inner !== null) {
+          return { kind: "TypeRef", ctor: e.head.ctor, params: [], brand: null, inner, span: e.span } as TypeExpr;
+        }
+        // 操作数是纯字面量族时定型依赖上下文（`new heap 1` 进 `heap i64`）——内层按 <opaque>，内容由 checkLit 裁定
+        if (literalOnly(e.operand)) {
+          return { kind: "TypeRef", ctor: e.head.ctor, params: [], brand: null, inner: OPAQUE, span: e.span } as TypeExpr;
+        }
+        return null;
       }
       case "ConstructExpr": {
         const h = e.head;
@@ -2884,7 +2952,9 @@ export function checkDeclRules(
         }
         if (h.kind === "ArrayHead") {
           // S1.6：数组构造式的类型是 [N]T，不是元素类型（core/01 §1.4）
-          return { kind: "TypeArray", len: "", elem: h.elem, span: h.span } as TypeExpr;
+          // S2.1b-3 复验 B3：写实长——可求值的按值归一（`0x3` → `3`），求不出的留原文
+          const lv = evalArrayLenExpr(h.len);
+          return { kind: "TypeArray", len: lv ?? "", elem: h.elem, span: h.span } as TypeExpr;
         }
         return null;
       }
@@ -2893,12 +2963,18 @@ export function checkDeclRules(
         return { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeName;
       case "IfExpr": {
         // S2.1b-3：分支合流定型——never 臂不约束结果；两臂都推不出则失败
+        // 复验：臂尾为纯字面量时按自然型计入合流（宽度/收窄裁定归 checkLit，如 `if b {1} else {2}` 进 u8）
+        const NEVERTY: TypeExpr = { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeName;
+        const armTy = (x: Expr, aenv: ReadonlyMap<string, TypeExpr>): TypeExpr | null =>
+          typeOf(x, aenv) ?? (literalOnly(x) ? literalNaturalType(x) : null);
         const thenEnv = blockTailEnv(e.then, bindCondEnv(e.cond, env));
-        const tt = e.then.tail !== null ? typeOf(e.then.tail, thenEnv) : null;
+        const tt = e.then.tail !== null ? armTy(e.then.tail, thenEnv)
+          : blockDiverges(e.then, thenEnv) ? NEVERTY : null;
         const et =
           e.elseBranch === null || e.elseBranch === undefined ? null
           : e.elseBranch.kind === "IfExpr" ? typeOf(e.elseBranch, env)
-          : e.elseBranch.tail !== null ? typeOf(e.elseBranch.tail, blockTailEnv(e.elseBranch, env)) : null;
+          : e.elseBranch.tail !== null ? armTy(e.elseBranch.tail, blockTailEnv(e.elseBranch, env))
+          : blockDiverges(e.elseBranch, env) ? NEVERTY : null;
         if (isNeverTy(tt)) return et;
         if (isNeverTy(et)) return tt;
         if (tt === null || et === null) return null;
@@ -2908,11 +2984,19 @@ export function checkDeclRules(
         // S2.1b-3：臂尾合流定型——never 臂剔除；任一非 never 臂推不出则失败
         let ty: TypeExpr | null = null;
         const st = typeOf(e.scrutinee, env);
+        if (st === null) return null;
         for (const arm of e.arms) {
-          const body = arm.body.kind === "Block" ? arm.body.tail : arm.body;
-          if (body === null) continue;
           const armEnv = blockTailEnv(arm.body.kind === "Block" ? arm.body : null, bindPatternEnv(arm.pattern, st, env));
-          const t = typeOf(body, armEnv);
+          const body = arm.body.kind === "Block" ? arm.body.tail : arm.body;
+          if (body === null) {
+            // S2.1b-3 复验 B4：无尾值臂——发散臂不约束，否则按 void 计入合流
+            if (arm.body.kind === "Block" && blockDiverges(arm.body, armEnv)) continue;
+            const voidT: TypeExpr = { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeName;
+            if (ty === null) { ty = voidT; continue; }
+            if (!compat(ty, voidT) && !compat(voidT, ty)) return null;
+            continue;
+          }
+          const t = typeOf(body, armEnv) ?? (literalOnly(body) ? literalNaturalType(body) : null);
           if (isNeverTy(t)) continue;
           if (t === null) return null;
           if (ty === null) ty = t;
@@ -2951,9 +3035,18 @@ export function checkDeclRules(
         // S2.1b-3：位置数组字面量定型为 [N]T（E28 arr_lit）
         const el = e.items.length > 0 ? (typeOf(e.items[0]!, env) ?? inferLiteralTargetType(e.items[0]!)) : null;
         if (el === null) return null;
-        return { kind: "TypeArray", len: "", elem: el, span: e.span } as TypeExpr;
+        // S2.1b-3 复验 B3：位置字面量的长度就是元素个数
+        return { kind: "TypeArray", len: String(e.items.length), elem: el, span: e.span } as TypeExpr;
       }
-      default: return null;
+      case "IsTestExpr": return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeName;
+      // S2.1b-3 复验 M4：以下形态刻意不定型——LiteralExpr 由 checkLit 上下文定向；
+      // AwaitExpr/SpinExpr 属 deferred（async 卷），ErrorExpr 是错误声明占位不是值
+      case "LiteralExpr": case "AwaitExpr": case "SpinExpr": case "ErrorExpr": return null;
+      default: {
+        // M4：穷尽断言——新增 Expr 形态在此处编译失败，杜绝静默 return null
+        const _exhaustive: never = e;
+        return _exhaustive;
+      }
     }
   }
 
@@ -3405,10 +3498,12 @@ export function checkDeclRules(
   /** E0107 禁用的类型头：已有专码，不再叠报 E0345。 */
   const FORBIDDEN_HEADS: ReadonlySet<string> = new Set(["Option", "Result"]);
   const STR_NAMES: ReadonlySet<string> = new Set(["str", "String", "literal"]);
+  /** 语义上确知的非数值名：`void`/`AnyError`/`Range`/`RangeInclusive` 进名位须严格比较（不能宽松放行） */
+  const SPECIAL_NAMES: ReadonlySet<string> = new Set(["void", "AnyError", "Range", "RangeInclusive"]);
   /** 名字确知：标量、字符串族、本构建可见的 struct / enum / error；其余（opaque、Self、内建不透明、trait）不比较。 */
   const knownName = (n: string): boolean =>
     n !== "<opaque>" && n !== "Self" &&
-    (SCALARS.has(n) || STR_NAMES.has(n) || idx.structs.has(n) || idx.enums.has(n));
+    (SCALARS.has(n) || STR_NAMES.has(n) || SPECIAL_NAMES.has(n) || idx.structs.has(n) || idx.enums.has(n));
   function compat(want0: TypeExpr | null, act0: TypeExpr | null): boolean {
     const want = expandTypeAlias(want0);
     const act = expandTypeAlias(act0);
@@ -3448,8 +3543,13 @@ export function checkDeclRules(
     }
     if (want.kind === "TypeArray") {
       if (act.kind === "TypeArray") {
-        // core/01 §1.4 第 2 条（S2.1b-3）：两侧长度都已写定时逐字比较，未写定侧不约束
-        if (want.len !== "" && act.len !== "" && want.len !== act.len) return false;
+        // core/01 §1.4 第 2 条（S2.1b-3）：两侧长度都已写定时按值比较（`0x3` = `3`、`[sizeof<T>()]` 走 CTFE），未写定侧不约束
+        if (want.len !== "" && act.len !== "") {
+          const wl = lenValOf(want);
+          const al = lenValOf(act);
+          if (wl !== null && al !== null) { if (wl !== al) return false; }
+          else if (want.len !== act.len) return false;
+        }
         return compat(want.elem, act.elem);
       }
       return !isScalarLike(act) && act.kind !== "TypeSlice";
@@ -3551,8 +3651,27 @@ export function checkDeclRules(
    * - null：本地可证但检查器能力缺口 → assertCompat 报 E0348。
    */
   const DEFERRED_CTORS = new Set(["gc", "raw", "arena", "handle", "borrow", "shared"]);
+  /** S2.1b-3 复验：resolver 认识但特性未放开的宿主名（next/02–06 各卷的域属主与同步原语） */
+  const DEFERRED_HOSTS = new Set([
+    "BumpArena", "FiberScope", "Fiber", "ThreadLocal", "FiberLocal",
+    "AsyncMutex", "OsMutex", "SpinLock",
+    "AsyncMutexGuard", "SpinLockGuard", "OsMutexGuard", "OsRwLockReadGuard", "OsRwLockWriteGuard",
+    "LocalSender", "LocalReceiver", "LocalChannel",
+    "Sender", "Receiver", "CompletionSender", "CompletionFuture", "Channel",
+    "SyncContext", "WorkPool", "Atomic", "WaitGroup",
+  ]);
   const importedNames = new Set<string>();
-  for (const d of file.items) if (d.kind === "ImportDecl") for (const n of d.names ?? []) importedNames.add(n);
+  for (const f of [file, ...blueprints]) {
+    for (const d of f.items) {
+      if (d.kind === "ImportDecl") {
+        // `import a.b` 的可用名是路径末段 `b`；`import a.b.{X,Y}` 还可直接用 X/Y
+        if (d.path.length > 0) importedNames.add(d.path[d.path.length - 1]);
+        for (const n of d.names ?? []) importedNames.add(n);
+      }
+      // S2.1b-3 复验 M3：`import c "lib.so" as m` 的别名也是外部声明的名字
+      if (d.kind === "ImportCDecl") importedNames.add(d.alias);
+    }
+  }
   const memberVisible = (host: string, name: string): boolean =>
     idx.methods.has(`${host}.${name}`) || idx.variants.has(`${host}.${name}`) ||
     BUILTIN_METHODS.has(`${host}.${name}`) || BUILTIN_FUNCS.has(`${host}.${name}`) ||
@@ -3574,23 +3693,25 @@ export function checkDeclRules(
   const probeRef = (e: Expr, env: ReadonlyMap<string, TypeExpr>, depth = 0): "external" | "reported" | "gated" | null => {
     if (depth > 24) return null;
     const nameResolvable = (n: string): boolean =>
-      env.has(n) || ctx.constParams.has(n) || idx.constDecls.has(n) || idx.fns.has(n) ||
+      env.has(n) || ctx.constParams.has(n) || idx.constDecls.has(n) || idx.statics.has(n) || idx.fns.has(n) ||
       idx.structs.has(n) || idx.enums.has(n) || idx.traits.has(n) || idx.typeAliases.has(n) || idx.typeSets.has(n);
     let verdict: "external" | "reported" | "gated" | null = null;
-    let literalLeaf = false;
     const walk = (x: Expr, d: number): void => {
       if (verdict !== null || d > 24) return;
       switch (x.kind) {
         case "LiteralExpr":
-          // int/float 字面量的宽度由 checkLit 按上下文定向——本位置不重复裁决
-          if (x.litKind === "int" || x.litKind === "float") literalLeaf = true;
           return;
         case "IdentExpr":
+          // 延迟域宿主（BumpArena/ThreadLocal/锁族……）：resolver 放行但特性未放开 → gated
+          if (DEFERRED_HOSTS.has(x.name)) { verdict = "gated"; return; }
           // 值位未知名：已导入→external（导入表声明了它）；否则 E0347 域
-          if (!nameResolvable(x.name)) verdict = importedNames.has(x.name) ? "external" : "reported";
+          if (!nameResolvable(x.name)) { verdict = importedNames.has(x.name) ? "external" : "reported"; return; }
+          // 绑定类型落在延迟域（`s: arena str`、`node: arena Node`）→ gated（S2.1b-3 复验）
+          { const bt = env.get(x.name); if (bt !== undefined && containsDeferredTy(bt)) verdict = "gated"; }
           return;
         case "FieldExpr": {
           if (x.target.kind === "IdentExpr") {
+            if (DEFERRED_HOSTS.has(x.target.name)) { verdict = "gated"; return; }
             if (!nameResolvable(x.target.name)) { verdict = importedNames.has(x.target.name) ? "external" : "reported"; return; }
           }
           // 延迟存储域（gc/raw/arena/handle/borrow/shared）宿主 → gated（特性未放开，E0109 域）
@@ -3599,6 +3720,7 @@ export function checkDeclRules(
           const bt = tt?.kind === "TypeRef" ? tt.inner : tt?.kind === "TypeDyn" ? tt.target : tt;
           if (bt?.kind === "TypeName") {
             const h = lastSeg(bt);
+            if (DEFERRED_HOSTS.has(h)) { verdict = "gated"; return; }
             if (ctx.typeParams.has(h)) {
               const cands = ctx.typeParamSets.get(h);
               if (cands === undefined || cands.size === 0) verdict = "external";
@@ -3647,8 +3769,111 @@ export function checkDeclRules(
       }
     };
     walk(e, depth);
-    // 含上下文字面量且未归外部/已报域 → 移交 checkLit 字面量定向门禁（reported，诊断由 checkLit 出）
-    return verdict ?? (literalLeaf ? "reported" : null);
+    return verdict;
+  };
+
+  /** S2.1b-3 复验 B1：整棵表达式全是字面量叶子（无 ident/field/call 等引用） */
+  const literalOnly = (x: Expr, d = 0): boolean => {
+    if (d > 24) return false;
+    switch (x.kind) {
+      case "LiteralExpr": case "NullExpr": return true;
+      case "GroupExpr": return literalOnly(x.inner, d + 1);
+      case "UnaryExpr": return literalOnly(x.operand, d + 1);
+      case "BinaryExpr": return literalOnly(x.left, d + 1) && literalOnly(x.right, d + 1);
+      case "TupleExpr": return x.items.every((i) => literalOnly(i, d + 1));
+      case "ArrayLitExpr": return x.items.every((i) => literalOnly(i, d + 1));
+      case "CastExpr": return literalOnly(x.target, d + 1);
+      default: return false;
+    }
+  };
+  /** S2.1b-3 复验：表达式值由字面量叶子决定（含全字面量臂的 if/match/复合式）——checkLit 可将其整体定向到期望类型 */
+  const literalValued = (x: Expr, d = 0): boolean => {
+    if (scalarLiteralOnly(x)) return true;
+    if (d > 24) return false;
+    switch (x.kind) {
+      case "GroupExpr": return literalValued(x.inner, d + 1);
+      case "UnaryExpr": return literalValued(x.operand, d + 1);
+      case "BinaryExpr": return literalValued(x.left, d + 1) && literalValued(x.right, d + 1);
+      case "CastExpr": return literalValued(x.target, d + 1);
+      case "IfExpr": {
+        if (x.then.tail === null || !literalValued(x.then.tail, d + 1)) return false;
+        const el = x.elseBranch;
+        if (el === null || el === undefined) return false;
+        if (el.kind === "IfExpr") return literalValued(el, d + 1);
+        return el.tail !== null && literalValued(el.tail, d + 1);
+      }
+      case "MatchExpr":
+        return x.arms.every((a) => {
+          const t = a.body.kind === "Block" ? a.body.tail : a.body;
+          return t !== null && literalValued(t, d + 1);
+        });
+      default: return false;
+    }
+  };
+  /** 纯字面量表达式的自然型：标量取字面量叶子的自然型；数组/元组字面量保结构型（`[1,2]` → `[2]i64`，checkLit 负责元素宽度） */
+  const literalNaturalType = (x: Expr, d = 0): TypeExpr | null => {
+    if (d > 24) return null;
+    if (x.kind === "LiteralExpr") return inferLiteralTargetType(x);
+    if (x.kind === "GroupExpr") return literalNaturalType(x.inner, d + 1);
+    if (x.kind === "UnaryExpr") return literalNaturalType(x.operand, d + 1);
+    if (x.kind === "BinaryExpr" && (x.op === ".." || x.op === "..=")) {
+      // 区间字面量的自然型是 Range，不是左端点（`val x: isize = 1..3` 须按 Range 判）
+      return { kind: "TypeName", path: ["Range"], segArgs: [[]], span: x.span } as TypeName;
+    }
+    if (x.kind === "BinaryExpr") return literalNaturalType(x.left, d + 1) ?? literalNaturalType(x.right, d + 1);
+    if (x.kind === "CastExpr") return expandTypeAlias(x.toType) ?? x.toType;
+    if (x.kind === "ArrayLitExpr") {
+      // 复验：数组字面量的自然型是数组，不是首个元素——`[1,2] & 3` 须按 `[2]i64` 判
+      const el = x.items.length > 0 ? literalNaturalType(x.items[0], d + 1) : null;
+      return el === null ? null : ({ kind: "TypeArray", len: String(x.items.length), elem: el, span: x.span } as TypeExpr);
+    }
+    if (x.kind === "TupleExpr") {
+      const items = x.items.map((i) => literalNaturalType(i, d + 1));
+      return items.some((t) => t === null) ? null : ({ kind: "TypeTuple", items: items as TypeExpr[], span: x.span } as TypeExpr);
+    }
+    return null;
+  };
+  /** 标量字面量态：与 literalOnly 同构但不含容器字面量——`[1,2]` 不能定向为 isize/u8 等标量位 */
+  const scalarLiteralOnly = (x: Expr, d = 0): boolean => {
+    if (d > 24) return false;
+    switch (x.kind) {
+      case "LiteralExpr": case "NullExpr": return true;
+      case "GroupExpr": return scalarLiteralOnly(x.inner, d + 1);
+      case "UnaryExpr": return scalarLiteralOnly(x.operand, d + 1);
+      case "BinaryExpr": return scalarLiteralOnly(x.left, d + 1) && scalarLiteralOnly(x.right, d + 1);
+      case "CastExpr": return scalarLiteralOnly(x.target, d + 1);
+      default: return false;
+    }
+  };
+  const NUMERIC_WANTS: ReadonlySet<string> = new Set([...Object.keys(INT_RANGES), "f32", "f64"]);
+  /** d.span 是否落在 span 内（同文件、起止均被包住） */
+  const spanWithin = (inner: SourceSpan, outer: SourceSpan): boolean =>
+    inner.file === outer.file &&
+    (inner.startLine > outer.startLine || (inner.startLine === outer.startLine && inner.startCol >= outer.startCol)) &&
+    (inner.endLine < outer.endLine || (inner.endLine === outer.endLine && inner.endCol <= outer.endCol));
+  /** S2.1b-3 复验 B1/M3：`reported` 必须有对应的真实错误级诊断（本趟 out 或 resolver 先行诊断），且落点在本表达式内 */
+  const errReportedAt = (span: SourceSpan): boolean =>
+    [...out, ...priorDiags].some((d) => !d.code.startsWith("W") && spanWithin(d.span, span));
+
+  /** act 推不出时的统一收口：三态归因各归其位，否则报 E0348（fail-closed） */
+  const reportUnprovable = (want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void => {
+    const pr = probeRef(e, env);
+    if (pr === "external") { skip("E0345", "external", siteOf(e.span)); return; }
+    if (pr === "gated") { skip("E0345", "gated", siteOf(e.span)); return; }
+    if (pr === "reported" && errReportedAt(e.span)) { skip("E0345", "reported", siteOf(e.span)); return; }
+    if (literalOnly(e)) {
+      const w = expandTypeAlias(want);
+      // 纯字面量 + 数值位：checkLit 是宽度/范围的权威，已报或合法，不重复判
+      if (w !== null && w.kind === "TypeName" && NUMERIC_WANTS.has(lastSeg(w))) { skip("E0345", "reported", siteOf(e.span)); return; }
+      // 纯字面量 + 非数值位：按自然型判（`1 + 1` → i64，进 str/bool 位即 E0345）
+      const nt = literalNaturalType(e);
+      if (nt === null || !compat(want, nt)) {
+        diag(E0345, `${where}：\`${showType(nt)}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
+      }
+      return;
+    }
+    // 「reported」无对应真实错误级诊断（如可见宿主未知成员，E0339 尚未覆盖字段访问）→ 能力缺口
+    diag(E0348, `${where}：值的类型在本位置推不出（检查器能力缺口）`, e.span);
   };
   /** 硬约束位置的兼容检查（core/01 §1.4 第 1 条）。 */
   function assertCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
@@ -3664,21 +3889,40 @@ export function checkDeclRules(
       return;
     }
     // 分支值逐支进入同一位置（core/01 §1.1 第 2 条合流、§1.4）；臂内绑定经 blockTailEnv 纳入
+    // S2.1b-3 复验 B4：值位块必须有尾值——无尾值且非发散的臂按 void 计入合流，void 只能进 void/opaque 位
+    const voidOk = (w: TypeExpr | null): boolean => {
+      const x = expandTypeAlias(w);
+      return x !== null && x.kind === "TypeName" && (lastSeg(x) === "void" || lastSeg(x) === "<opaque>");
+    };
+    const armBlock = (b: Block, benv: ReadonlyMap<string, TypeExpr>): void => {
+      if (b.tail !== null) { assertCompat(want, b.tail, benv, where); return; }
+      if (blockDiverges(b, benv)) return;
+      if (!voidOk(want)) {
+        diag(E0345, `${where}：分支块没有尾值，void 不能进入 \`${showType(want)}\` 位置`, b.span);
+      }
+    };
     if (e.kind === "IfExpr") {
       const thenEnv = blockTailEnv(e.then, bindCondEnv(e.cond, env));
-      if (e.then.tail !== null) assertCompat(want, e.then.tail, thenEnv, where);
-      if (e.elseBranch?.kind === "Block") {
-        const elseEnv = blockTailEnv(e.elseBranch, env);
-        if (e.elseBranch.tail !== null) assertCompat(want, e.elseBranch.tail, elseEnv, where);
-      } else if (e.elseBranch?.kind === "IfExpr") assertCompat(want, e.elseBranch, env, where);
+      armBlock(e.then, thenEnv);
+      if (e.elseBranch === null || e.elseBranch === undefined) {
+        if (!voidOk(want)) {
+          diag(E0345, `${where}：值位 \`if\` 缺少 else 分支，false 侧按 void 进入 \`${showType(want)}\` 位置`, e.span);
+        }
+      } else if (e.elseBranch.kind === "Block") {
+        armBlock(e.elseBranch, blockTailEnv(e.elseBranch, env));
+      } else {
+        assertCompat(want, e.elseBranch, env, where);
+      }
       return;
     }
     if (e.kind === "MatchExpr") {
       const st = typeOf(e.scrutinee, env);
+      // S2.1b-3 复验 B1：被匹配值推不出也要收口，绑定不能免费变 OPAQUE 蒙混过关
+      if (st === null) reportUnprovable(want, e.scrutinee, env, where);
       for (const arm of e.arms) {
-        const body = arm.body.kind === "Block" ? arm.body.tail : arm.body;
         const armEnv = blockTailEnv(arm.body.kind === "Block" ? arm.body : null, bindPatternEnv(arm.pattern, st, env));
-        if (body !== null) assertCompat(want, body, armEnv, where);
+        if (arm.body.kind === "Block") armBlock(arm.body, armEnv);
+        else assertCompat(want, arm.body, armEnv, where);
       }
       return;
     }
@@ -3686,34 +3930,71 @@ export function checkDeclRules(
       // S2.1b-3：`x catch body` 的值位是「inner 剥空」与「body 产出」的合流——两侧都须兼容
       const it = expandTypeAlias(typeOf(e.inner, env));
       const ok = it?.kind === "TypeResult" ? it.ok : it?.kind === "TypeNullable" ? it.inner : it;
-      if (ok === null || ok === undefined) {
-        const pr = probeRef(e.inner, env);
-        if (pr === "external") skip("E0345", "external", siteOf(e.span));
-        else if (pr === "gated") skip("E0345", "gated", siteOf(e.span));
-        else if (pr === "reported" || out.length > 0) skip("E0345", "reported", siteOf(e.span));
-        else diag(E0348, `${where}：值的类型在本位置推不出（检查器能力缺口）`, e.span);
-      }
+      if (ok === null || ok === undefined) reportUnprovable(want, e.inner, env, where);
       else if (!compat(want, ok)) diag(E0345, `${where}：\`${showType(ok)}\` 不能进入 \`${showType(want)}\` 位置`, e.inner.span);
-      const body = e.body.kind === "Block" ? e.body.tail : e.body;
-      if (body !== null) assertCompat(want, body, env, where);
+      // S2.1b-3 复验 B1：catch 绑定名进 env——类型取 inner 的错误位（ErrorSpec 为类型表达式时），否则按 AnyError
+      const errSpecTy =
+        it !== null && it !== undefined && it.kind === "TypeResult" && TYPE_KINDS.has(it.error.kind)
+          ? (it.error as unknown as TypeExpr)
+          : ({ kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: e.span } as TypeName);
+      const cenv = e.binder === null ? env : new Map(env).set(e.binder, errSpecTy);
+      // S2.1b-3 复验 B1/B4：catch 块体按真实作用域收绑定 + 无尾值收口
+      if (e.body.kind === "Block") armBlock(e.body, blockTailEnv(e.body, cenv));
+      else assertCompat(want, e.body, cenv, where);
       return;
     }
     if (e.kind === "ArrayLitExpr") {
       // S2.1b-3：数组字面量逐元素定向到期望元素类型（字面量随上下文拓宽，不做整体定型比较）
       const w = expandTypeAlias(want);
       if (w !== null && (w.kind === "TypeArray" || w.kind === "TypeSlice")) {
+        // S2.1b-3 复验 B3：定长位置的长度仍按值比较（`[2]i64 = [1,2,3]` 拒；`[sizeof<T>()]` 经 CTFE 求值后比）
+        const wl = w.kind === "TypeArray" && w.len !== "" ? lenValOf(w) : null;
+        if (wl !== null && wl !== BigInt(e.items.length)) {
+          diag(E0345, `${where}：位置数组长度 ${e.items.length} 不能进入 \`[${w.kind === "TypeArray" ? w.len : ""}]\` 位置`, e.span);
+        }
         for (const x of e.items) assertCompat(w.elem, x, env, where);
         return;
       }
     }
+    if (e.kind === "BinaryExpr" && e.op === "??") {
+      // S2.1b-3 复验 B6：`a ?? b` 的值位是「左剥空」与「右」的合流——两侧都须兼容 want
+      const lt = expandTypeAlias(typeOf(e.left, env));
+      const unwrapped = lt?.kind === "TypeNullable" ? lt.inner : lt;
+      if (unwrapped !== null && unwrapped !== undefined) {
+        if (!compat(want, unwrapped)) {
+          diag(E0345, `${where}：\`${showType(unwrapped)}\` 不能进入 \`${showType(want)}\` 位置`, e.left.span);
+        }
+      } else if (!literalOnly(e.left)) {
+        reportUnprovable(want, e.left, env, where);
+      }
+      assertCompat(want, e.right, env, where);
+      return;
+    }
     const act = typeOf(e, env);
-    // S2.1b-3：推不出默认拒绝（E0348）；外部成员归 external、门禁内归 gated、已登记诊断域归 reported
+    // S2.1b-3：推不出默认拒绝（E0348）；外部成员归 external、门禁内归 gated、有真实错误诊断归 reported
     if (act === null) {
-      const pr = probeRef(e, env);
-      if (pr === "external") skip("E0345", "external", siteOf(e.span));
-      else if (pr === "gated") skip("E0345", "gated", siteOf(e.span));
-      else if (pr === "reported" || out.length > 0) skip("E0345", "reported", siteOf(e.span));
-      else diag(E0348, `${where}：值的类型在本位置推不出（检查器能力缺口）`, e.span);
+      // S2.1b-3 复验 B6：被调者可证为非函数（已知名义/切片/数组/元组/可空）→ 类型错误 E0345，不是能力缺口
+      if (e.kind === "CallExpr") {
+        const ct =
+          e.callee.kind === "IdentExpr"
+            ? (env.get(e.callee.name) ?? null)
+            : e.callee.kind === "FieldExpr"
+              ? memberTyOf(typeOf(e.callee.target, env), e.callee.name)
+              : typeOf(e.callee, env);
+        const ctE = expandTypeAlias(ct);
+        if (ctE !== null && ctE !== undefined) {
+          const callable =
+            ctE.kind === "TypeFn" || ctE.kind === "TypeDyn" ||
+            (ctE.kind === "TypeRef" && ctE.inner.kind === "TypeFn") ||
+            (ctE.kind === "TypeName" &&
+              (lastSeg(ctE) === "<opaque>" || !knownName(lastSeg(ctE)) || ctx.typeParams.has(lastSeg(ctE))));
+          if (!callable) {
+            diag(E0345, `${where}：\`${showType(ctE)}\` 值不可调用`, e.callee.span);
+            return;
+          }
+        }
+      }
+      reportUnprovable(want, e, env, where);
       return;
     }
     if (!compat(want, act)) {
@@ -3740,13 +4021,50 @@ export function checkDeclRules(
       assertBool(e.right, renv, `\`${e.op}\` 右操作数`);
       return;
     }
-    if (!BIN_ARITH.has(e.op) || lt === null || rt === null) return;
+    if (!BIN_ARITH.has(e.op)) return;
+    // S2.1b-3 复验 B6：算术/位/比较运算的操作数不能是 bool/string/char/null 字面量（int/float 字面量随上下文定向，放行）；
+    // `==`/`!=` 是结构相等位（字符串/布尔等合法），等值两侧是否相容由下方公共拓宽判定负责
+    const badLitOperand = (x: Expr): TypeExpr | null => {
+      if (e.op === "==" || e.op === "!=") return null;
+      if (!literalOnly(x)) return null;
+      if (x.kind === "NullExpr") return { kind: "TypeName", path: ["null"], segArgs: [[]], span: x.span } as TypeName;
+      const nt = literalNaturalType(x);
+      if (nt === null) return null;
+      // 复验：容器字面量（数组/元组）与 bool/str/char 都不是数值操作数
+      if (nt.kind !== "TypeName") return nt;
+      const nm = lastSeg(nt);
+      if (NUMERIC_WANTS.has(nm)) return null;
+      if (nm === "bool" && (e.op === "&" || e.op === "|" || e.op === "^")) return null;
+      return nt;
+    };
+    const bad = badLitOperand(e.left) ?? badLitOperand(e.right);
+    if (bad !== null) {
+      diag(E0345, `\`${e.op}\` 的操作数须为数值类型，实得 \`${showType(bad)}\``, e.span);
+      return;
+    }
+    // 复验：字面量侧 typeOf 推不出时用自然型补位（`s & 3`、`1 + true` 不能再静默）
+    const ltF = lt ?? (literalOnly(e.left) ? literalNaturalType(e.left) : null);
+    const rtF = rt ?? (literalOnly(e.right) ? literalNaturalType(e.right) : null);
+    if (ltF === null || rtF === null) return;
     // 自定义算符按其签名判定，不在这里比较
-    if (lt.kind === "TypeName" && idx.operators.has(`${lastSeg(lt)}.${e.op}.2`)) return;
-    if (lt.kind === "TypeName" && (e.op === "!=" || e.op === "==") && idx.operators.has(`${lastSeg(lt)}.==.2`)) return;
-    if (lt.kind === "TypeName" && ctx.typeParams.has(lastSeg(lt))) return; // T 的算符按 bound 签名（E0339 路径）
-    if (compat(lt, rt) || compat(rt, lt)) return;
-    diag(E0345, `\`${e.op}\` 两侧类型 \`${showType(lt)}\` 与 \`${showType(rt)}\` 没有公共无损拓宽类型`, e.span);
+    if (ltF.kind === "TypeName" && idx.operators.has(`${lastSeg(ltF)}.${e.op}.2`)) return;
+    if (ltF.kind === "TypeName" && (e.op === "!=" || e.op === "==") && idx.operators.has(`${lastSeg(ltF)}.==.2`)) return;
+    if (ltF.kind === "TypeName" && ctx.typeParams.has(lastSeg(ltF))) return; // T 的算符按 bound 签名（E0339 路径）
+    if (compat(ltF, rtF) || compat(rtF, ltF)) return;
+    // 复验：标量字面量侧按对方类型定向——`u64 == 0` 的字面量自然型是 i64 但能定向到 u64，不按自然型判
+    const litFits = (x: Expr, other: TypeExpr, d = 0): boolean => {
+      if (d > 24) return false;
+      if (x.kind === "LiteralExpr") return literalCompat(other, x.litKind);
+      if (x.kind === "NullExpr") return literalCompat(other, "null");
+      if (x.kind === "GroupExpr") return litFits(x.inner, other, d + 1);
+      if (x.kind === "UnaryExpr") return litFits(x.operand, other, d + 1);
+      if (x.kind === "BinaryExpr") return litFits(x.left, other, d + 1) && litFits(x.right, other, d + 1);
+      if (x.kind === "CastExpr") return litFits(x.target, other, d + 1);
+      return false; // 容器字面量等非标量叶子不定向
+    };
+    if (literalOnly(e.left) && scalarLiteralOnly(e.left) && litFits(e.left, rtF)) return;
+    if (literalOnly(e.right) && scalarLiteralOnly(e.right) && litFits(e.right, ltF)) return;
+    diag(E0345, `\`${e.op}\` 两侧类型 \`${showType(ltF)}\` 与 \`${showType(rtF)}\` 没有公共无损拓宽类型`, e.span);
   }
   /** 被调者解析到用户声明（个数检查只查用户签名，内建变参由注册表负责）。 */
   function userCallee(e: Extract<Expr, { kind: "CallExpr" }>, env: ReadonlyMap<string, TypeExpr>): boolean {
@@ -3763,6 +4081,40 @@ export function checkDeclRules(
     if (rt?.kind === "TypeNullable") rt = rt.inner;
     if (rt?.kind === "TypeDyn") return true;
     return rt !== null && rt !== undefined;
+  }
+
+  /** S2.1b-3 复验 B2：下标位置的统一检查——字面量按 isize 定向，非字面量必须是 isize 或 isize 端点区间 */
+  function checkIndexExpr(ix: Expr, env: Map<string, TypeExpr>): void {
+    checkLit(ix, { kind: "TypeName", path: ["isize"], segArgs: [[]], span: ix.span } as TypeName, env);
+    // `a[x..y]` 字面区间：逐端点判 isize；纯字面量端点已由 checkLit 定向到 isize，不重复判
+    if (ix.kind === "BinaryExpr" && (ix.op === ".." || ix.op === "..=")) {
+      for (const ep of [ix.left, ix.right]) {
+        if (literalOnly(ep)) continue;
+        const et = expandTypeAlias(typeOf(ep, env));
+        if (et !== null && et !== undefined && !(et.kind === "TypeName" && lastSeg(et) === "isize")) {
+          diag(E0345, `区间下标端点：\`${showType(et)}\` 不能作为下标（须为 \`isize\`）`, ep.span);
+        }
+      }
+      return;
+    }
+    if (literalValued(ix)) return;
+    const ixTy = expandTypeAlias(typeOf(ix, env));
+    if (ixTy === null || ixTy === undefined) return;
+    if (ixTy.kind !== "TypeName") {
+      // 复验：结构性类型（数组/元组/切片/fn/可空/引用）确知不能作下标
+      diag(E0345, `下标表达式：\`${showType(ixTy)}\` 不能作为下标（须为 \`isize\` 或区间，其他整型写 \`.as<isize>()\`）`, ix.span);
+      return;
+    }
+    const n = lastSeg(ixTy);
+    if (n !== "isize" && n !== "Range" && n !== "RangeInclusive") {
+      diag(E0345, `下标表达式：\`${showType(ixTy)}\` 不能作为下标（须为 \`isize\` 或区间，其他整型写 \`.as<isize>()\`）`, ix.span);
+    } else if (n === "Range" || n === "RangeInclusive") {
+      const ep0 = ixTy.segArgs[ixTy.segArgs.length - 1]?.[0];
+      const ep = ep0 !== undefined ? expandTypeAlias(ep0) : null;
+      if (ep !== null && ep !== undefined && ep.kind === "TypeName" && lastSeg(ep) !== "isize") {
+        diag(E0345, `区间下标端点：\`${showType(ep)}\` 不能作为下标（须为 \`isize\`）`, ix.span);
+      }
+    }
   }
 
   // --- E0312/E0313 + 逐点检查：唯一递归载体 ---
@@ -3811,7 +4163,26 @@ export function checkDeclRules(
         return;
       }
       case "LiteralExpr": {
-        if (e.litKind !== "int" && e.litKind !== "float") return;
+        if (e.litKind !== "int" && e.litKind !== "float") {
+          // S2.1b-3 复验 B6：非数值字面量也须合位置族（箭头体 / 参数位等 assertCompat 不到的落点）；
+          // 与 assertCompat 已报同 span 的不重复报
+          if (
+            expected !== null &&
+            !literalCompat(expected, e.litKind) &&
+            !out.some(
+              (d) =>
+                !d.code.startsWith("W") &&
+                d.span.file === e.span.file &&
+                d.span.startLine === e.span.startLine &&
+                d.span.startCol === e.span.startCol &&
+                d.span.endLine === e.span.endLine &&
+                d.span.endCol === e.span.endCol,
+            )
+          ) {
+            diag(E0345, `\`${e.litKind === "bool" ? "bool" : e.litKind === "string" ? "str" : e.litKind} 字面量\` 不能进入 \`${showType(expected)}\` 位置`, e.span);
+          }
+          return;
+        }
         if (expected === null) { diag(E0312, `字面量 \`${e.value}\` 没有任何类型约束`, e.span); return; }
         const sn = scalarOf(expected);
         if (sn === null) return;
@@ -3826,6 +4197,25 @@ export function checkDeclRules(
           if (v < lo || v > hi) diag(E0313, `整数字面量 \`${e.value}\` 超出 \`${sn}\` 范围`, e.span);
         } else if (FLOATS.has(sn) && !exactInFloat(v, sn)) {
           diag(E0313, `整数字面量 \`${e.value}\` 不能被 \`${sn}\` 精确表示`, e.span);
+        }
+        return;
+      }
+      case "NullExpr": {
+        // S2.1b-3 复验 B6：null 只进可空位——assertCompat 覆盖不到的落点（箭头体等）在此收口
+        if (
+          expected !== null &&
+          !literalCompat(expected, "null") &&
+          !out.some(
+            (d) =>
+              !d.code.startsWith("W") &&
+              d.span.file === e.span.file &&
+              d.span.startLine === e.span.startLine &&
+              d.span.startCol === e.span.startCol &&
+              d.span.endLine === e.span.endLine &&
+              d.span.endCol === e.span.endCol,
+          )
+        ) {
+          diag(E0345, `\`null\` 不能进入 \`${showType(expected)}\` 位置`, e.span);
         }
         return;
       }
@@ -4022,6 +4412,16 @@ export function checkDeclRules(
               diag(E0313, `移位位数 \`${shiftVal}\` 超出 \`${sn}\` 位宽范围 [0, ${bw})`, e.right.span);
             }
           }
+          return;
+        }
+        if (e.op === "??") {
+          // S2.1b-3 复验：`a ?? b` 的左位是「可空的 want」、右位是 want——左操作数不能直接吃 want（`null ?? p` 合法）
+          const nullWant: TypeExpr | null =
+            expected !== null
+              ? ({ kind: "TypeNullable", inner: expected, span: e.left.span } as TypeExpr)
+              : (lt !== null && lt !== undefined ? lt : null);
+          checkLit(e.left, nullWant, env);
+          checkLit(e.right, expected ?? (lt?.kind === "TypeNullable" ? lt.inner : lt), env);
           return;
         }
         const operand = lt ?? rt;
@@ -4339,7 +4739,11 @@ export function checkDeclRules(
           if (e.ret !== null && scalarOf(e.ret.type) !== "void") checkReturnExits("闭包", e.ret.type, e.body, e.span, env, false);
           blockLits(e.body, e.ret?.type ?? null, env);
         } else {
-          if (e.ret !== null) checkErasure(e.ret.type, e.body, env);
+          if (e.ret !== null) {
+            checkErasure(e.ret.type, e.body, env);
+            // S2.1b-3 复验 B6：箭头体表达式须对标注返回类型收口（纯字面量体交给 checkLit 做族/宽度裁定）
+            if (!literalOnly(e.body)) assertCompat(e.ret.type, e.body, env, "闭包返回值");
+          }
           checkLit(e.body, e.ret?.type ?? null, env);
         }
         ctx = saved;
@@ -4378,7 +4782,8 @@ export function checkDeclRules(
             diag(E0339, `类型 \`${tname}\` 未实现下标读取运算符 \`@operator("[]")\``, e.span);
           }
         }
-        checkLit(e.index, { kind: "TypeName", path: ["i64"], segArgs: [[]], span: e.index.span } as TypeName, env);
+        // S2.1b-3 复验 B2：下标位置按 isize 域（P-22 §4 裁定 3——u8/u32 等要写 `.as<isize>()`）
+        checkIndexExpr(e.index, env);
         return;
       }
       case "FieldExpr": checkLit(e.target, null, env); checkFieldAccess(e, env); return;
@@ -4456,7 +4861,8 @@ export function checkDeclRules(
         }
         if (name !== null) {
           const t = s.typeAnn ?? typeOf(s.value, env);
-          if (t !== null) env.set(name, t);
+          // S2.1b-3 复验：推不出的绑定仍记 OPAQUE——名字已声明，后续使用不应按未知名走 E0347/E0348（未标注者已吃 E0311）
+          env.set(name, t ?? OPAQUE);
         } else if (pat !== null) {
           bindPattern(pat, s.typeAnn ?? typeOf(s.value, env) ?? OPAQUE, env);
         }
@@ -4493,7 +4899,7 @@ export function checkDeclRules(
             if (setOpFn !== null && setOpFn !== undefined) {
               const idxWant = substSelf(setOpFn.params[1]?.type ?? null, ct);
               const valWant = substSelf(setOpFn.params[2]?.type ?? null, ct);
-              for (const seg of prefixPath) if (seg.kind === "index") checkLit(seg.index, I64, env);
+              for (const seg of prefixPath) if (seg.kind === "index") checkIndexExpr(seg.index, env);
               checkLit(lastIdxSeg.index, idxWant ?? OPAQUE, env);
               if (valWant !== null) checkErasure(valWant, s.value, env);
               checkLit(s.value, valWant ?? OPAQUE, env);
@@ -4547,7 +4953,7 @@ export function checkDeclRules(
               const rhsWant = substSelf(opFn.params[1]?.type ?? null, lt);
               if (rhsWant !== null) checkErasure(rhsWant, s.value, env);
               checkLit(s.value, rhsWant ?? OPAQUE, env);
-              for (const seg of s.target.path) if (seg.kind === "index") checkLit(seg.index, I64, env);
+              for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);
               return;
             }
             const cands = ctx.typeParams.has(tname) ? ctx.typeParamSets.get(tname) : undefined;
@@ -4569,10 +4975,11 @@ export function checkDeclRules(
         if (lt === null) skip("assign", "capability", siteOf(s.span));
         else {
           checkErasure(lt, s.value, env);
-          if (s.op === "=") assertCompat(lt, s.value, env, "赋值");
+          // S2.1b-3 复验 B6：`=` 与 `op=` 的右值都要和目标位兼容（`x += true`、`u8x += i64` 拒）
+          assertCompat(lt, s.value, env, s.op === "=" ? "赋值" : "复合赋值");
         }
         checkLit(s.value, lt ?? OPAQUE, env);
-        for (const seg of s.target.path) if (seg.kind === "index") checkLit(seg.index, I64, env);
+        for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);
         return;
       }
       case "ReturnStmt":

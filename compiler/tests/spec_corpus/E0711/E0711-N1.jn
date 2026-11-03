@@ -4,7 +4,7 @@
 // mode: run
 // milestone: M3
 
-pub fn at(buf: []i64, i: i64) -> i64 {
+pub fn at(buf: []i64, i: isize) -> i64 {
   var acc: i64 = 0
   uncheck(buf) {
     acc = buf[i]

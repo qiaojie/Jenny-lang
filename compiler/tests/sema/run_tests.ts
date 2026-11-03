@@ -867,7 +867,7 @@ test("M3 && / || 短路：右臂 own 走 branch 汇合，只读借用不报", ()
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: heap Node) {}
+fn take(own p: heap Node) -> bool { return true }
 fn use(p: heap Node) {}
 fn bad(flag: bool, own p: heap Node) {
   if flag && take(own p) {
@@ -880,7 +880,7 @@ fn bad(flag: bool, own p: heap Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn take(own p: heap Node) {}
+fn take(own p: heap Node) -> bool { return true }
 fn use(p: heap Node) {}
 fn bad(flag: bool, own p: heap Node) {
   if flag && take(own p) {
