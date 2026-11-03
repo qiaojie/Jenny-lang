@@ -1,0 +1,7 @@
+// case: E0109-N2
+// spec: next/00 §1.7（S2.1b-3 三次复验 R3-M1 对照：未豁免的裸名延迟属主仍按 E0109 门禁——本条 E0109 属预期码）
+// expect: E0109
+// mode: run
+// milestone: M5
+
+fn bad(t: ThreadLocal) -> i64 { return 0 }

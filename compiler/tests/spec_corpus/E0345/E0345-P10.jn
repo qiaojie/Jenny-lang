@@ -1,0 +1,19 @@
+// case: E0345-P10
+// spec: core/01 §1.4 第 4 条（S2.1b-3 三次复验 R3-B2：常量形参转发 N:=M、A<M> 字段替换、省略实参构造头按字段推导、显式 g<3>(x) 调用实参）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct A<const N: isize> { d: [N]u8 }
+fn g<const N: isize>(a: [N]u8) -> i64 { return 0 }
+fn g2<const N: isize>(a: [N]u8) -> [N]u8 { return a }
+fn h<const M: isize>(a: [M]u8) -> i64 { return g(a) }
+fn h2<const M: isize>(a: [M]u8) -> [M]u8 { return g2(a) }
+fn h3<const M: isize>(a: A<M>) -> [M]u8 { return a.d }
+fn good(b: [3]u8) -> i64 {
+  val n1: i64 = g<3>(b)
+  val a = A { d: b }
+  val a3 = A<3> { d: b }
+  val r: [3]u8 = h3(a)
+  return h(b) + r[0].as<i64>() + n1
+}

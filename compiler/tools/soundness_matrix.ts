@@ -460,7 +460,10 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
     `impl Gb<T> { pub fn get(self) -> T { return self.v } }`,
     `struct Gn<const N: isize> { d: [N]u8 }`,
     `fn gn<const N: isize>(a: [N]u8) -> i64 { return 0 }`,
+    `fn gn2<const N: isize>(a: [N]u8) -> [N]u8 { return a }`,
     `fn ge<T>(x: T) -> i64 { return 0 }`,
+    `enum Gt<T> { S(T), N }`,
+    `fn ti(a: Gb<i64>) -> i64 { return 0 }`,
     `fn mk2() -> heap Ib2 { return new heap Ib2 { x: 1 } }`,
     `fn mkf() -> fn(isize) -> i64 { return fn[]() -> i64 => 7 }`,
     `fn takei(x: i64) { }`,
@@ -494,6 +497,26 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("genc/inst_bad", `val g = Gn<3> { d: [4]u8 { fill: 0 } }`, "reject", "E0345");
   add("genc/inst_read", `val g = Gn<3> { d: [3]u8 { fill: 0 } }; val t: [3]u8 = g.d`, "accept");
   add("genc/elem_infer", `ge(true)`, "accept");
+  // 三次复验 R3-B3：用户名义类型的实例实参逐个比较（B<bool> ≠ B<i64>、A<3> ≠ A<4>、enum 同规）
+  add("gix/assign", `val c: Gb<i64> = Gb<bool> { v: true }`, "reject", "E0345");
+  add("gix/ret", `var a: Gb<bool> = Gb<bool> { v: true }; val c: Gb<i64> = a; return 0`, "reject", "E0345", `fn f() -> i64 {`);
+  add("gix/arg", `ti(Gb<bool> { v: true })`, "reject", "E0345");
+  add("gix/param_pair", `val c: Gb<W> = a; return 0`, "reject", "E0345", `fn f<U, W>(a: Gb<U>) -> i64 {`);
+  add("gix/param_self", `val c: Gb<i64> = sid(Gb<i64> { v: 1 }); return c.v`, "accept", undefined, `fn sid<T>(a: Gb<T>) -> Gb<T> { return a }\nfn f() -> i64 {`);
+  add("gix/enum", `var a: Gt<bool> = Gt.N; val c: Gt<i64> = a; return 0`, "reject", "E0345", `fn f() -> i64 {`);
+  add("gix/const", `var a: Gn<3> = Gn<3> { d: [3]u8 { fill: 0 } }; val c: Gn<4> = a; return 0`, "reject", "E0345", `fn f() -> i64 {`);
+  add("gix/mixed", `val c: Gb<bool> = a; return 0`, "reject", "E0345", `fn f<T>(a: Gb<T>) -> i64 {`);
+  add("gix/ok", `var a: Gb<i64> = Gb<i64> { v: 1 }; val c: Gb<i64> = a; return 0`, "accept", undefined, `fn f() -> i64 {`);
+  add("gix/const_ok", `var a: Gn<3> = Gn<3> { d: [3]u8 { fill: 0 } }; val c: Gn<3> = a; return 0`, "accept", undefined, `fn f() -> i64 {`);
+  add("gix/field_ok", `var a: Gb<i64> = Gb<i64> { v: 1 }; return a.v`, "accept", undefined, `fn f() -> i64 {`);
+  // 三次复验 R3-B2：常量形参转发（`N := M`）、`A<M>` 字段、省略实参构造头、显式 `gn<3>(x)` 调用实参
+  add("genc/fwd_arg", `var a3: [3]u8 = [3]u8 { fill: 0 }; return hfwd(a3)`, "accept", undefined, `fn hfwd<const M: isize>(a: [M]u8) -> i64 { return gn(a) }\nfn f() -> i64 {`);
+  add("genc/fwd_ret", `var a3: [3]u8 = [3]u8 { fill: 0 }; val r: [3]u8 = hfwd2(a3); return r[0].as<i64>()`, "accept", undefined, `fn hfwd2<const M: isize>(a: [M]u8) -> [M]u8 { return gn2(a) }\nfn f() -> i64 {`);
+  add("genc/fwd_field", `var a = Gn<3> { d: [3]u8 { fill: 0 } }; val r: [3]u8 = hfwd3(a); return r[0].as<i64>()`, "accept", undefined, `fn hfwd3<const M: isize>(a: Gn<M>) -> [M]u8 { return a.d }\nfn f() -> i64 {`);
+  add("genc/ctor_infer", `val a = Gn { d: [3]u8 { fill: 0 } }; return a.d[0].as<i64>()`, "accept");
+  add("genc/explicit", `var a3: [3]u8 = [3]u8 { fill: 0 }; gn<3>(a3)`, "accept");
+  add("genc/explicit_bad", `var a4: [4]u8 = [4]u8 { fill: 0 }; gn<3>(a4)`, "reject", "E0345");
+  add("genc/explicit_cnt", `var a3: [3]u8 = [3]u8 { fill: 0 }; gn<3, 4>(a3)`, "reject", "E0346");
   add("comp/assign_bool", `var x: i64 = 0; x += true`, "reject", "E0345");
   add("comp/assign_str", `var x: i64 = 0; x += "a"`, "reject", "E0345");
   add("comp/assign_narrow", `var x: u8 = 1; x += n`, "reject", "E0345");
@@ -547,6 +570,25 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("nullh/plain", `return h.x`, "reject", "E0345", `fn f(h: Ib2?) -> i64 {`);
   add("nullh/opt_chain", `return h?.x ?? 0`, "accept", undefined, `fn f(h: heap? Ib2) -> i64 {`);
   add("nullh/is_narrow", `if h is some(v) { return v.x } return 0`, "accept", undefined, `fn f(h: Ib2?) -> i64 {`);
+  // R3-B4：`?.` 读可空字段压平（`a?.b` 于 `b: B?` 是 `B?` 非 `B??`）；两级链定型走通（jrt 装载缺口另登记总计划 §8.8）
+  add("nullh/flatten", `val r: Nb? = a?.b`, "accept", undefined, `struct Nb { x: i64 }\nstruct Na { b: Nb? }\nfn f(a: Na?) -> i64 {`);
+  add("nullh/qq_nullable", `return a?.b ?? n`, "accept", undefined, `struct Na2 { b: i64? }\nfn f(a: Na2?, n: i64) -> i64 {`);
+  add("nullh/flatten_bad", `val r: Nb = a?.b`, "reject", "E0345", `struct Nb { x: i64 }\nstruct Na { b: Nb? }\nfn f(a: Na?) -> i64 {`);
+  // 两级链 `a?.b?.x` 定型正确但 jrt 装载抛 `l.path is not iterable`（后端缺口登记总计划 §8.8）——矩阵不收正例格，语料层覆盖
+  // R3-B1：可空宿主的字段写/复合赋值/下标写与读同一条判定
+  add("nullh/write", `o.x = 1`, "reject", "E0345", `fn f(mut o: Ib2?) -> i64 {`);
+  add("nullh/write_add", `o.x += 1`, "reject", "E0345", `fn f(mut o: Ib2?) -> i64 {`);
+  add("nullh/write_heap", `h.x = 1`, "reject", "E0345", `fn f(mut h: heap? Ib2) -> i64 {`);
+  add("nullh/write_nested", `a.b.x = 1`, "reject", "E0345", `struct Na3 { b: Ib2? }\nfn f(mut a: Na3) -> i64 {`);
+  add("nullh/write_index", `p[0] = 1`, "reject", "E0345", `fn f(mut p: ([]u8)?) -> i64 {`);
+  // R3-M2：for 迭代源可迭代性（core/01 §1.4 第 1 条裁定）——可空/标量/struct 拦，切片/区间/类型形参放行
+  add("for/nullable", `var o: ([]u8)? = null; for x in o { val y: u8 = x }`, "reject", "E0345");
+  add("for/bool", `for x in b { val y: i64 = 1 }`, "reject", "E0345");
+  add("for/int", `for x in m { val y: i64 = 1 }`, "reject", "E0345");
+  add("for/struct", `var s0 = Ib2 { x: 1 }; for x in s0 { val y: i64 = 1 }`, "reject", "E0345");
+  add("for/slice", `for x in p { val y: u8 = x }`, "accept");
+  add("for/range", `for i in 0..n { val y: isize = i }`, "accept");
+  add("for/generic", `var a3: [3]u8 = [3]u8 { fill: 0 }; return fg(a3)`, "accept", undefined, `fn fg<T>(v: T) -> i64 { for x in v { return 1 } return 0 }\nfn f() -> i64 {`);
   add("heap/payload", `match e { Ep.A(p) -> { return p.x } _ -> { return 0 } }`, "accept", undefined, `fn f(e: Ep) -> i64 {`);
   add("heap/fn_field", `val w: Wf = Wf { hf: fn[](x: isize) -> i64 => x }; return w.hf(1)`, "accept", undefined, `fn f() -> i64 {`);
   add("heap/fn_call_result", `return mkf()(n)`, "accept", undefined, `fn f(n: isize) -> i64 {`);

@@ -66,7 +66,8 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean, localTy
       // S2.1b-3 二次复验 R-M2：延迟域属主类型名（FiberLocal/ThreadLocal/锁族……）在类型位出现即门禁域——
       // 产生式门禁只能拦语法节点，拦不到具名类型，此处补发真实 E0109（本地声明的同名类型不拦）
       const head = t.path[t.path.length - 1] ?? "";
-      if (DEFERRED_HOSTS.has(head) && !localTypes.has(head)) {
+      // R3-M1：只有单段裸名才可能解析到内建延迟属主；`foo.bar.Channel` 是具名导入路径不归内建
+      if (t.path.length === 1 && DEFERRED_HOSTS.has(head) && !localTypes.has(head)) {
         diag(out, E0109, `延迟域属主类型 \`${head}\` 未放开（随对应 vNext 卷回归）`, t.span);
       }
       // 品牌实参只许出现在 BumpArena 段的实参位（每段各自判定）
@@ -108,24 +109,54 @@ export function checkTypeWellformed(file: ModuleFile, allowVnext = false): SemaD
       localTypes.add(d.name);
     }
   }
+  // R3-M1：导入名（`import foo.bar.{Channel}` / 模块别名 / `import c "..." as X`）同样遮蔽延迟属主名——
+  // 只有既非本地声明、又未导入、也非类型形参的裸名才按内建延迟属主门禁
+  const importedNames = new Set<string>();
+  for (const d of file.items) {
+    if (d.kind === "ImportDecl") {
+      if (d.path.length > 0) importedNames.add(d.path[d.path.length - 1]!);
+      for (const n of d.names ?? []) importedNames.add(n);
+    }
+    if (d.kind === "ImportCDecl") importedNames.add(d.alias);
+  }
+  // 顶层声明子树内的全部类型形参名（嵌套 fn/impl 的形参一并收进该声明的作用域豁免）
+  const collectTypeParams = (v: unknown, into: Set<string>): void => {
+    if (v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      for (const item of v) collectTypeParams(item, into);
+      return;
+    }
+    const rec = v as Record<string, unknown>;
+    if (rec.kind === "TypeParam" && typeof rec.name === "string") {
+      into.add(rec.name);
+      return;
+    }
+    for (const [k, val] of Object.entries(rec)) {
+      if (k !== "span") collectTypeParams(val, into);
+    }
+  };
   const seen = new Set<object>();
-  const walk = (v: unknown): void => {
+  const walk = (v: unknown, exempt: ReadonlySet<string>): void => {
     if (v === null || typeof v !== "object" || seen.has(v)) return;
     seen.add(v);
     if (Array.isArray(v)) {
-      for (const item of v) walk(item);
+      for (const item of v) walk(item, exempt);
       return;
     }
     const rec = v as Record<string, unknown>;
     if (typeof rec.kind === "string" && TYPE_KINDS.has(rec.kind)) {
-      checkType(v as TypeExpr, out, false, localTypes);
+      checkType(v as TypeExpr, out, false, exempt);
       return;
     }
     for (const [k, val] of Object.entries(rec)) {
-      if (k !== "span") walk(val);
+      if (k !== "span") walk(val, exempt);
     }
   };
-  walk(file);
+  for (const d of file.items) {
+    const exempt = new Set([...localTypes, ...importedNames]);
+    collectTypeParams(d, exempt);
+    walk(d, exempt);
+  }
   if (allowVnext) return out.filter((d) => d.code !== E0109);
   return out;
 }

@@ -715,6 +715,13 @@ export class Runtime {
     throw new TypeConfusion(`jrt：期望记录，得到 ${describe(v)} @${site}`);
   }
 
+  /** `?.` 链段读：null 短路；宿主为位置时保字段级活性检查与复制语义，
+      两级以上链的中间值是物化右值（use 已取值），按普通字段读（S2.1b-3 R3-B4/J4） */
+  optChain(p: Value, name: string, site: string): Value {
+    if (this.val(p, site) === null) return null;
+    return isLoc(p) ? this.use(this.subLoc(p, name), site) : this.field(p, name, site);
+  }
+
   /** 字段读：heap 自动脱壳一层（core/02 §2.5） */
   field(v: Value, name: string, site: string): Value {
     const base = this.deref(v, site);

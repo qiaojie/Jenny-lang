@@ -655,6 +655,7 @@ NewHeadRecovery = "gc" , "(" , "weak" , ")"              (* 仅为错误恢复�
 NewOperand      = UnaryExpr ;                            (* own 由 UnaryExpr 提供；连续 own 报 E0223 *)
 PostfixExpr     = PrimaryExpr , { PostfixOp } ;
 PostfixOp       = "(" , [ ArgList ] , ")"                (* 调用，含具名实参 *)
+                | "<" , TypeArgList , ">" , "(" , [ ArgList ] , ")"  (* 显式泛型实参调用 f<A, 3>(x)：仅当左侧为 Ident / FieldExpr 且整串干净解析时采纳，否则 `<`/`>` 归中缀比较（R3-B2，2026-11-03） *)
                 | "[" , Expr , "]"                       (* 下标 *)
                 | "." , Ident                            (* 字段 / 方法名 *)
                 | "?." , Ident                           (* 可空链式访问 *)

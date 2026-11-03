@@ -693,7 +693,7 @@ export class Parser {
   }
 
   /** "<" TypeArg {"," TypeArg} ">"；TypeArg = TypeExpr ["!" ErrorSpec] | Brand | ConstArgExpr */
-  private parseTypeArgs(): TypeExpr[] {
+  parseTypeArgs(): TypeExpr[] {
     const args: TypeExpr[] = [];
     this.expect("<");
     this.skipSemis();

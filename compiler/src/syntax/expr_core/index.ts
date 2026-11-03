@@ -206,6 +206,33 @@ export const feature: SyntaxFeature = {
     },
     led: {
       ...Object.fromEntries(BINARY_OPS.map((op) => [op, binaryLed(op)])),
+      // `f<A, 3>(x)` 显式泛型实参（R3-B2，PostfixOp 备选支）：仅当左侧是 callee 形态
+      // （IdentExpr / FieldExpr）且 `< TypeArgList > (` 干净解析时采纳，否则回落 `<` 中缀比较
+      "<": (() => {
+        const cmp = binaryLed("<");
+        return {
+          bp: cmp.bp,
+          fn: (p, left, tok, bp) => {
+            if (left.kind === "IdentExpr" || left.kind === "FieldExpr") {
+              const mark = p.mark();
+              try {
+                const targs = p.parseTypeArgs();
+                if (!p.at("(")) throw new Error("not a generic call");
+                p.next();
+                const args = p.parseCallArgs();
+                const close = p.expect(")");
+                return {
+                  kind: "CallExpr", callee: left, args, typeArgs: targs,
+                  span: mergeSpans(left.span, close.span),
+                } as Expr;
+              } catch {
+                p.reset(mark); // 非泛型调用形态：回落 `<` 比较
+              }
+            }
+            return cmp.fn(p, left, tok, bp);
+          },
+        };
+      })(),
       "(": {
         bp: 140, // §1.5 第 1 级（表中为复合 token `()`，此处按 `(` 显式登记）
         fn: (p, left) => {

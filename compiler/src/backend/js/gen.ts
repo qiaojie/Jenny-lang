@@ -1908,7 +1908,8 @@ export class JsGen {
       }
       case "OptChainExpr": {
         const t = this.gp(e.target).code;
-        return { code: this.tmp(`rt.val(${t}, ${st}) === null ? null : rt.use(rt.subLoc(${t}, ${JSON.stringify(e.name)}), ${st})`), isPlace: false };
+        // J4：两级以上链的中间值是物化右值，不能进 subLoc；统一走 optChain（Loc→subLoc+use，值→field）
+        return { code: this.tmp(`rt.optChain(${t}, ${JSON.stringify(e.name)}, ${st})`), isPlace: false };
       }
       case "IndexExpr": {
         const t = this.gplace(e.target);

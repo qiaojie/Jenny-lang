@@ -1,0 +1,11 @@
+// case: E0348-P2
+// spec: core/01 §1.4 第 1 条（S2.1b-3 三次复验 R3-B4：?. 两级链全程可证——a?.b?.x ?? n 定型为 i64）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Nb { x: i64 }
+struct Na { b: Nb? }
+fn good(a: Na?, n: i64) -> i64 {
+  return a?.b?.x ?? n
+}

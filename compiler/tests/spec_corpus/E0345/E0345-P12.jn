@@ -1,0 +1,10 @@
+// case: E0345-P12
+// spec: next/00 §1.7（S2.1b-3 三次复验 R3-M1：延迟属主类型名门禁豁免导入名、类型形参与多段路径；真内建仍拦）
+// expect: -
+// mode: run
+// milestone: M5
+
+import foo.bar.{Channel}
+fn good1(m: Channel) -> i64 { return 0 }
+fn good2<Fiber>(x: Fiber) -> i64 { return 0 }
+fn good3(m: foo.bar.Channel) -> i64 { return 0 }

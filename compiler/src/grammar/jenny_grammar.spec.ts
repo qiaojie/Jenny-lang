@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: b0d8c7ee300e）
+// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 66383a4e78a9）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -1262,8 +1262,8 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     sectionTitle: "表达式、模式与闭包",
     tier: "mvp" as Tier,
     keywords: ["as"],
-    operators: [".", "?.", "?", "<", ">"],
-    literals: ["(", ")", "[", "]", ".", "?.", "?", "as", "try_as", "<", ">", "await"],
+    operators: ["<", ">", ".", "?.", "?"],
+    literals: ["(", ")", "<", ">", "[", "]", ".", "?.", "?", "as", "try_as", "await"],
     deferredAnnotated: true,
   },
   {

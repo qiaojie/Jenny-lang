@@ -532,4 +532,35 @@ test("stabilize：右值切片实参入槽后可重复读取与覆写，不误�
   rt.exit(S);
 });
 
+test("optChain：两级 ?. 链——中间物化值不再误当位置（J4），null 逐级短路", () => {
+  const rt = new Runtime();
+  rt.defineType("Nb", { fields: ["x"], hook: null });
+  rt.defineType("Na", { fields: ["b"], hook: null });
+  rt.enter();
+  // a?.b?.x：第一级宿主是位置（subLoc+use），第二级宿主是物化 Nb（field）
+  const a = rt.decl("a", rt.rec("Na", { b: rt.rec("Nb", { x: rt.int(7n, "i64") }, S) }, S), true, S);
+  const mid = rt.optChain(rt.place(a, S), "b", S);
+  assert.ok(mid !== null && typeof mid === "object" && mid.k === "rec", "a?.b 应得物化 Nb 右值");
+  const x = rt.optChain(mid, "x", S);
+  assert.ok(x !== null && typeof x === "object" && x.k === "int" && x.v === 7n);
+  // 第一级宿主 null → null；中间字段 null → null
+  const aNull = rt.decl("aNull", null, true, S);
+  assert.equal(rt.optChain(rt.place(aNull, S), "b", S), null);
+  const aNb = rt.decl("aNb", rt.rec("Na", { b: null }, S), true, S);
+  assert.equal(rt.optChain(rt.optChain(rt.place(aNb, S), "b", S), "x", S), null);
+  rt.exit(S);
+});
+
+test("optChain：位置宿主保持字段级活性检查——宿主移出后读报 STALE_REF/UAF", () => {
+  const rt = new Runtime();
+  rt.defineType("Nb", { fields: ["x"], hook: null });
+  rt.defineType("Na", { fields: ["b"], hook: null });
+  rt.enter();
+  const a = rt.decl("a", rt.rec("Na", { b: rt.rec("Nb", { x: rt.int(7n, "i64") }, S) }, S), true, S);
+  const p = rt.place(a, S);
+  rt.assign(a, rt.rec("Na", { b: null }, S), S); // 覆写 → gen 递增
+  expectViolation("STALE_REF", () => rt.optChain(p, "b", S));
+  rt.exit(S);
+});
+
 console.log(`\n${passed} passed`);

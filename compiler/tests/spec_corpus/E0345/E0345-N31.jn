@@ -1,0 +1,12 @@
+// case: E0345-N31
+// spec: core/01 §1.4 第 2 条（S2.1b-3 三次复验 R3-B3：常量泛型实参按值比较——Gn<3> ≠ Gn<4>）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Gn<const N: isize> { d: [N]u8 }
+fn bad() -> i64 {
+  var a: Gn<3> = Gn<3> { d: [3]u8 { fill: 0 } }
+  val c: Gn<4> = a
+  return 0
+}
