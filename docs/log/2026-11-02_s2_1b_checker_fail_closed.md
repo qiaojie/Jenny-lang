@@ -364,3 +364,18 @@ b-3 开工前按用户指示先修 `jrt` 两处缺口。实现：
 **验证**：`regress` **29/29**；E27 1155 / E28 710 / E29 59 格——异常 **0 / 0 / 7 项已登记**（b-4 域，0 新发现）；E16 420 条 run **358/358** 误报 0、覆盖 **114/114** 码；E15 211 条（D1 20、D3 15）；`tsc` 0 错误、`--catalog` 309/309；fuzz 种子 **90210** ×5000（3879 变异体）与 **424242** ×5000（3919 变异体）缺陷均 **0/0**；运行期探针——`v.iterate()`、`v.enumerate()`、`s.enumerate()`（切片）、`[10,20].enumerate()`、`str/String/literal.iterate()`（标量正确）、`(0..n).iterate()`、`for own x in own v`/`own hv: heap Vec`/`own ha: heap [3]i64`、冻结位 E0202 全通。
 
 **挂账**：同前轮——E29 码不符与 7 项 E0347 格异常（b-4）；J3（jrt）；m2-a/m2-b、m3、m4；R5-M3 生成式验收表未做。b-3 待独立复验。
+
+## b-3 R5-M3 生成式验收轮（2026-11-03，§10.7 第 4 项收口）
+
+**xtype/* 18×18 类型形态交叉表**：18 形态（i64/bool/str/String/S/E1/`Vec<i64>`/`[]i64`/`[3]i64`/`(i64,i64)`/`i64?`/`B<i64>`/`O<i64>`/`fn(i64)->i64`/`heap S`/`heap Vec<i64>`/`i64 ! AnyError`/`Ordering`）两两交叉——A 型值进 W 型位（`fn g(p: W)` + `fn f(q: A) { return g(q) }`）；合法对全集按 core/01 §1.4：同型、str↔String、`Vec<T>`/`[N]T`→`[]T`、`T`→`T?`、`T`→`T ! E`。`i64 ! AnyError` 只在返回位/泛型实参位可表达（`TypeArg = TypeExpr ["!" ErrorSpec]`）——res 行/列改走返回位跨越（`fn f(...) -> i64 ! AnyError { return … }`）；驱动不可合成的 A（`B<i64>`/`O<i64>`/`Ordering`）正例格用字面量实参直通（`B{v:1}`/`O.K(1)`/`Ordering.Less`），反例格仍走形参锁定实际型。共 324 格。
+
+**gencall/* 泛型调用形态 × 错误种类**：7 形态（自由函数 `gf<T>`/方法 `p.m<T>`/泛型 impl 方法级形参 `g.gm<U>`（Gb&lt;T&gt; impl 形参与方法形参分离）/关联函数 `P.nm<T>`/枚举元组变体 `O.K`/枚举记录变体 `OR.R{v:}`/构造头 `B{v:}`）× 7 错误（实参不符/返回不符/推导冲突→E0345、约束违例→E0515、显式实参个数→E0346、显式实参种类→E0345、未知名→E0347）——变体与构造头无显式实参位，arity/kind/unknown 三类不可表达不生成格（40 反例 + 7 正例 = 47 格）。
+
+**交叉表抓到并修掉三处真缺陷**：
+- **`T?`→`fn` 位误放行**（R5-M3 新发现）：`compat` 的 `TypeNullable` 分支放行 `want.kind === "TypeFn"`——`i64?` 值直通 `fn(i64)->i64` 形参且 jrt 干净（`xtype/opt_into_fn` 格 accept_clean 现形）——收窄为只放行 `TypeDyn`（可空值进任何非空位必须窄化，`fn` 位同判）。
+- **`Vec<T>`→`[]T` 降级误拒回归**：R5-B6 compat 改写丢了 core/01 §1.4 第 2 条的 Vec→切片借用降级（`xtype/Vec_into_slice` 格现形）——`TypeSlice` want 分支补 `TypeName Vec` 按元素不变式比较。
+- **`expandTargetAlias` TDZ 崩溃**：`enum Oi<T: Int>` 等声明级约束经 `walkTypes` 调 `satisfiesCandidateSet` 时该 const 尚未初始化（`Cannot access 'expandTargetAlias' before initialization`）——改函数声明提升。
+
+**验证**：`regress` **29/29**；E27 1155 / **E28 1081（+371 格）** / E29 59 格——异常 **0 / 0 / 7 项已登记**（b-4 域不变，0 新发现）、显式跳过 0；E16 420 条 run **358/358**；`tsc` 0 错误、`--catalog` 一致；新格全程不用 known 名单遮蔽——三处缺陷均为矩阵新发现后修复。
+
+**挂账**：E29 码不符 24 项与 7 项 E0347 格异常（b-4 名字解析域）；J3（jrt）；m2-a/m2-b、m3、m4。b-3 待独立复验。
