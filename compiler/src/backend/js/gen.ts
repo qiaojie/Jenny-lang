@@ -1396,6 +1396,18 @@ export class JsGen {
     this.emit(`rt.exit(${this.site(b.span)});`);
   }
 
+  /** 循环体的“语句 + 尾表达式”共用发射（R7-B1）：分号可选、末位裸表达式解析成
+   *  `b.tail`，按语句位求值并丢弃（与 block 的 out=null 分支同语义） */
+  private loopBodyStmts(b: Block): void {
+    for (const s of b.stmts) this.stmt(s);
+    if (b.tail !== null) {
+      const m = `$m${this.tmpN++}`;
+      this.emit(`const ${m} = rt.tmark();`);
+      this.emit(`rt.discard(${this.gp(b.tail).code}, ${this.site(b.tail.span)});`);
+      this.emit(`rt.tend(${m}, ${this.site(b.tail.span)});`);
+    }
+  }
+
   private stmt(s: Stmt): void {
     const st = this.site(s.span);
     this.emit(`rt.tick();`);
@@ -1627,7 +1639,7 @@ export class JsGen {
       this.pushScope();
       this.declareMatches(mm, cond.pattern, st);
       this.loops.push(lp);
-      for (const x of s.body.stmts) this.stmt(x);
+      this.loopBodyStmts(s.body);
       this.loops.pop();
       this.popScope();
       this.emit(`rt.exit(${st});`);
@@ -1692,7 +1704,7 @@ export class JsGen {
           ? `if (rt.truth(rt.binop(">=", ${i}, ${hi}, ${st}), ${st})) break ${lp.js}; ${i} = rt.binop("+", ${i}, rt.lit("1"), ${st});`
           : `${i} = rt.binop("+", ${i}, rt.lit("1"), ${st});`;
       this.loops.push({ ...lp, inner: `${lp.outer} + 1`, cont: step });
-      for (const x of s.body.stmts) this.stmt(x);
+      this.loopBodyStmts(s.body);
       this.loops.pop();
       this.popScope();
       this.emit(`rt.exit(${st});`);
@@ -1727,7 +1739,7 @@ export class JsGen {
     }
     this.emit(`${i} += 1n;`);
     this.loops.push({ ...lp, inner: `${lp.outer} + 1` });
-    for (const x of s.body.stmts) this.stmt(x);
+    this.loopBodyStmts(s.body);
     this.loops.pop();
     this.popScope();
     this.emit(`rt.exit(${st});`);
@@ -1758,7 +1770,7 @@ export class JsGen {
     this.emit(`const ${js} = rt.decl(${JSON.stringify(s.item)}, rt.drainAt(rt.place(${box}, ${st}), ${i}, ${st}), true, ${st});`);
     this.emit(`${i} += 1n;`);
     this.loops.push({ ...lp, inner: `${lp.outer} + 1` });
-    for (const x of s.body.stmts) this.stmt(x);
+    this.loopBodyStmts(s.body);
     this.loops.pop();
     this.popScope();
     this.emit(`rt.exit(${st});`);

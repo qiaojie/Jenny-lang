@@ -28,6 +28,8 @@ interface Cell {
   readonly expectCode?: string;
   /** 正例返回值断言（R6）：接受格驱动的 f 返回值经 rt.val 压平后须等于此串 */
   readonly expectRet?: string;
+  /** 执行结论断言（R7-B1）：接受格的驱动结论中须出现此 kind（`fail`=测试失败暴露、`fault`=故障暴露） */
+  readonly expectOutcome?: "fail" | "fault";
 }
 
 function unitOf(id: string, text: string): Unit {
@@ -472,9 +474,9 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
     `fn ga(a: [3]u8) { }`,
     `enum Ep { A(heap Ib2), B }`,
   ];
-  const add = (id: string, body: string, expect: "reject" | "accept", code?: string, sig?: string): void => {
+  const add = (id: string, body: string, expect: "reject" | "accept", code?: string, sig?: string, outcome?: "fail" | "fault"): void => {
     const text = [...pre, sig ?? `fn f(b: bool, n: isize, m: i64, m32: i32, m8: i8, x8: u8, uz: usize, fd: f64, p: []u8) -> i64 {`, `  ${body}`, `  return 0`, `}`].join("\n");
-    out.push({ cell: { id: `extra/${id}`, source: text, expect, expectCode: code }, unit: unitOf(`type/extra/${id}`, text) });
+    out.push({ cell: { id: `extra/${id}`, source: text, expect, expectCode: code, expectOutcome: outcome }, unit: unitOf(`type/extra/${id}`, text) });
   };
   // B3：数组长度（能求值的按值比较）
   add("arrlen/val_ann", `val a: [4]u8 = [3]u8 { fill: 0 }`, "reject", "E0345");
@@ -649,6 +651,24 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("inv/arr_widen", `val w: [3]i64 = a3`, "reject", "E0345", `fn f(a3: [3]i32) -> i64 {`);
   add("inv/vec_widen", `val v: Vec<i64> = vb`, "reject", "E0345", `fn f(vb: Vec<bool>) -> i64 {`);
   add("inv/tuple_ok", `val t: (i64, bool) = t32`, "accept", undefined, `fn f(t32: (i32, bool)) -> i64 {`);
+  // R7-B1：循环体尾表达式（分号可选、末位裸调用解析成 tail）必须执行——
+  // 尾表达式副作用 × 各 for 路径 × 出环 assert 观察；故障尾表达式（assert(false)/下标越界）必须暴露。
+  // 容器一律字面量构建、断言定长——合成容器长度不定会让空容器变体假绿（det=c）
+  add("tail/range_open", `var w: Vec<i64> = Vec.new(); for i in 0..3 { w.push(own i) } assert(w.len() == 3)`, "accept");
+  add("tail/range_incl", `var w: Vec<i64> = Vec.new(); for i in 0..=2 { w.push(own i) } assert(w.len() == 3)`, "accept");
+  add("tail/view_slice", `var v: Vec<i64> = Vec.new(); v.push(own 7); v.push(own 8); var w: Vec<i64> = Vec.new(); for x in v.as_slice() { w.push(own x) } assert(w.len() == 2)`, "accept");
+  add("tail/vec", `var v: Vec<i64> = Vec.new(); v.push(own 7); v.push(own 8); var w: Vec<i64> = Vec.new(); for x in v { w.push(own x) } assert(w.len() == 2)`, "accept");
+  add("tail/array", `val a: [3]u8 = [3]u8 { fill: 5 }; var w: Vec<i64> = Vec.new(); for x in a { w.push(own x.as<i64>()) } assert(w.len() == 3)`, "accept");
+  add("tail/iterate", `var v: Vec<i64> = Vec.new(); v.push(own 7); v.push(own 8); var w: Vec<i64> = Vec.new(); for x in v.iterate() { w.push(own x) } assert(w.len() == 2)`, "accept");
+  add("tail/enumerate", `var v: Vec<i64> = Vec.new(); v.push(own 7); v.push(own 8); var w: Vec<i64> = Vec.new(); for i, x in v.enumerate() { w.push(own i.as<i64>() + x) } assert(w.len() == 2)`, "accept");
+  add("tail/string", `var w: Vec<i64> = Vec.new(); for ch in "ab" { w.push(own 1) } assert(w.len() == 2)`, "accept");
+  add("tail/for_own", `var v: Vec<i64> = Vec.new(); v.push(own 7); v.push(own 8); var w: Vec<i64> = Vec.new(); for own x in own v { w.push(own x) } assert(w.len() == 2)`, "accept");
+  add("tail/while_is", `var o: Ib2? = Ib2 { x: 5 }; var w: Vec<i64> = Vec.new(); while o is some(v) { o = null; w.push(own v.x) } assert(w.len() == 1)`, "accept");
+  add("tail/nested", `var v: Vec<i64> = Vec.new(); v.push(own 7); v.push(own 8); var w: Vec<i64> = Vec.new(); for i in 0..2 { for x in v { w.push(own x) } } assert(w.len() == 4)`, "accept");
+  // 尾表达式故障暴露：修复前静默丢弃 → 接受且干净（假绿）；修复后 fail/fault 须出现
+  add("tail/assert_fail", `for i in 0..2 { assert(false) }`, "accept", undefined, undefined, "fail");
+  add("tail/oob_index", `val a: [1]i64 = [1]; for i in 0..2 { a[5] }`, "accept", undefined, undefined, "fault");
+  add("tail/oob_view", `var v: Vec<i64> = Vec.new(); v.push(own 7); v.push(own 8); var w: Vec<i64> = Vec.new(); for x in v { w[9] }`, "accept", undefined, undefined, "fault");
   // R4-B1/B2：枚举载荷与构造头按期望类型定型
   add("genctor/payload_ok", `val o: Gt<i64> = Gt.S(1)`, "accept");
   add("genctor/payload_bad", `val o: Gt<i64> = Gt.S(true)`, "reject", "E0345");
@@ -1108,7 +1128,24 @@ function runCells(matrix: string, cells: { cell: Cell; unit: Unit }[], verbose: 
       const u2 = unitOutcome(outcomes);
       const st = u2 === "bad" ? "accept_bad" : u2 === "illtyped" ? "accept_illtyped" : u2 === "clean" ? "accept_clean" : "accept_unverified";
       const det = [outcomes.filter((o) => o.kind !== "pass").map((o) => `${o.name}:${o.kind}`).join(" "), retDetail ?? ""].join(" ").trim();
-      v = { id: cell.id, matrix, status: retDetail !== undefined ? "accept_bad" : st, codes, detail: det };
+      const outMiss =
+        cell.expectOutcome !== undefined && !outcomes.some((o) => o.kind === cell.expectOutcome)
+          ? `期望执行结论 ${cell.expectOutcome} 未出现（实得 ${outcomes.map((o) => o.kind).join(",") || "无运行"}）`
+          : undefined;
+      v = {
+        id: cell.id,
+        matrix,
+        // expectOutcome 格：期望的 fail/fault 出现即达成（执行结论本身即断言对象，unitOutcome 恒非 clean）；
+        // 但 violation/illtyped 仍是健全性缺陷，不被 expectOutcome 命中掩盖
+        status:
+          retDetail !== undefined || outMiss !== undefined
+            ? "accept_bad"
+            : u2 === "bad" || u2 === "illtyped" || cell.expectOutcome === undefined
+              ? st
+              : "accept_clean",
+        codes,
+        detail: [det, outMiss ?? ""].join(" ").trim(),
+      };
     } else {
       v = { id: cell.id, matrix, status: verdict, codes, detail: "" };
     }
