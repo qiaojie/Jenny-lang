@@ -3949,7 +3949,8 @@ export function checkDeclRules(
   const unknownTypeName = (t: TypeExpr): boolean =>
     t.kind === "TypeName" && !ctx.typeParams.has(lastSeg(t)) && !ctx.constParams.has(lastSeg(t)) && !knownName(lastSeg(t));
   /** R5-M5：递归展开透明目标别名（`isize`→`i64`、`usize`→`u64`，64 位目标）——比较位不设特判，先规范化再比较 */
-  const expandTargetAlias = (t: TypeExpr): TypeExpr => {
+  // 函数声明提升：`satisfiesCandidateSet` 在 walkTypes 期（本 const 初始化位之前）即被调用——箭头函数会触发 TDZ
+  function expandTargetAlias(t: TypeExpr): TypeExpr {
     switch (t.kind) {
       case "TypeName": {
         const n = lastSeg(t);
@@ -3973,7 +3974,7 @@ export function checkDeclRules(
       };
       default: return t;
     }
-  };
+  }
   /** 比较前规范化：先展开用户 `type` 别名，再展开透明目标别名（含全部递归位） */
   const normalize = (t: TypeExpr | null): TypeExpr | null =>
     t === null ? null : expandTargetAlias(expandTypeAlias(t) ?? t);
@@ -3992,9 +3993,9 @@ export function checkDeclRules(
       return compat(want.inner, act.kind === "TypeNullable" ? act.inner : act);
     }
     if (act.kind === "TypeNullable") {
-      // 位置非空：T? 不兼容 T；位置类型未知（形参等）不比较
+      // 位置非空：T? 不兼容 T（fn 位同判——R5-M3 交叉表发现 i64?→fn 误放行）；dyn 擦除归 dyn 位规则；位置类型未知（形参等）不比较
       if (unknownTypeName(want)) return true;
-      return want.kind === "TypeDyn" || want.kind === "TypeFn";
+      return want.kind === "TypeDyn";
     }
     if (want.kind === "TypeRef") {
       if (act.kind === "TypeRef") {
@@ -4040,6 +4041,11 @@ export function checkDeclRules(
     if (want.kind === "TypeSlice") {
       // R4-B4（P-22 §4 第 10 项裁定）：切片元素位不变式——`[]i32` 与 `[]i64` 不互通
       if (act.kind === "TypeSlice" || act.kind === "TypeArray") return typeSame(want.elem, act.elem);
+      // core/01 §1.4 第 2 条：`Vec<T>` 兼容 `[]T`（借用降级，元素位不变式同判）
+      if (act.kind === "TypeName" && lastSeg(act) === "Vec") {
+        const ea = act.segArgs[act.segArgs.length - 1]?.[0];
+        return ea === undefined ? true : typeSame(want.elem, ea);
+      }
       if (unknownTypeName(act)) { skip("compat/slice", "capability", `${showType(act)}→[]`); return true; }
       return false;
     }

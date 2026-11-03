@@ -642,6 +642,222 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   return out;
 }
 
+// ---- R5-M3 生成式验收：类型形态 × 类型形态 18×18 交叉表 ------------------------
+//
+// 验收报告 §10.2/§10.7 第 4 项：A 型值进 W 型位（`fn g(p: W)` + `fn f(q: A) { return g(q) }`）。
+// 合法对全集按 core/01 §1.4 定义：
+//   同型；str ↔ String 互通；Vec<T> / [N]T → []T 降级；T → T?；T → T ! E（错误通道扩展）。
+// `i64 ! AnyError` 只在返回位/泛型实参位可表达（next/00 TypeArg 语法）——res 行/列改走
+// 返回位跨越（`fn f(...) -> i64 ! AnyError { return … }`），语义等价；行/列内不可表达
+// 的组合不生成格。驱动不可合成的 A（泛型 struct/enum、内建 Ordering）正例格用字面量实参
+// 直通；反例格仍走形参锁定实际型。
+
+const XTYPE_FORMS = [
+  { k: "i64", ty: "i64" },
+  { k: "bool", ty: "bool" },
+  { k: "str", ty: "str" },
+  { k: "String", ty: "String" },
+  { k: "S", ty: "S" },
+  { k: "E1", ty: "E1" },
+  { k: "Vec", ty: "Vec<i64>" },
+  { k: "slice", ty: "[]i64" },
+  { k: "arr", ty: "[3]i64" },
+  { k: "tuple", ty: "(i64, i64)" },
+  { k: "opt", ty: "i64?" },
+  { k: "B", ty: "B<i64>" },
+  { k: "O", ty: "O<i64>" },
+  { k: "fn", ty: "fn(i64) -> i64" },
+  { k: "heapS", ty: "heap S" },
+  { k: "heapVec", ty: "heap Vec<i64>" },
+  { k: "res", ty: "i64 ! AnyError" },
+  { k: "ord", ty: "Ordering" },
+] as const;
+
+const XTYPE_RES = "i64 ! AnyError";
+
+/** A 型值进入 W 型位是否合法（core/01 §1.4 兼容性放行全集；其余一律 fail-closed 拒绝） */
+function xtypeLegal(w: string, a: string): boolean {
+  if (w === a) return true;
+  if ((w === "str" || w === "String") && (a === "str" || a === "String")) return true;
+  if (w === "slice" && (a === "Vec" || a === "arr")) return true; // Vec<T> / [N]T → []T
+  if (w === "opt" && a === "i64") return true;                    // T → T?
+  if (w === "res" && a === "i64") return true;                    // T → T ! E
+  return false;
+}
+
+function xtypeCells(): { cell: Cell; unit: Unit }[] {
+  const pre = [
+    `struct S { x: i64 }`,
+    `enum E1 { A, Z }`,
+    `struct B<T> { v: T }`,
+    `enum O<T> { N, K(T) }`,
+    `fn h() -> ${XTYPE_RES} { return 0 }`,
+  ];
+  // 驱动不可合成的 A 形态（泛型 struct/enum、内建 Ordering）：正例格字面量实参直通
+  const LIT: Record<string, string> = { B: `B { v: 1 }`, O: `O.K(1)`, ord: `Ordering.Less` };
+  const out: { cell: Cell; unit: Unit }[] = [];
+  for (const w of XTYPE_FORMS) {
+    for (const a of XTYPE_FORMS) {
+      const legal = xtypeLegal(w.k, a.k);
+      const id = `xtype/${a.k}_into_${w.k}`;
+      let body: string;
+      if (a.k === "res" && w.k === "res") {
+        body = `fn f() -> ${XTYPE_RES} { return h() }`;
+      } else if (a.k === "res") {
+        // res 值进非 res 返回位——不 ?/catch 解包必拒
+        body = `fn f() -> ${w.ty} { return h() }`;
+      } else if (w.k === "res") {
+        // A 值进 res 返回位（仅 i64 扩展合法）
+        body = `fn f(q: ${a.ty}) -> ${XTYPE_RES} { return q }`;
+      } else {
+        const call = legal && LIT[a.k] !== undefined
+          ? `fn f() -> i64 { return g(${LIT[a.k]}) }`
+          : `fn f(q: ${a.ty}) -> i64 { return g(q) }`;
+        body = `fn g(p: ${w.ty}) -> i64 { return 0 }\n${call}`;
+      }
+      const text = [...pre, body].join("\n");
+      out.push({ cell: { id, source: text, expect: legal ? "accept" : "reject" }, unit: unitOf(`type/${id}`, text) });
+    }
+  }
+  return out;
+}
+
+// ---- R5-M3：泛型调用形态 × 错误种类 -------------------------------------------
+//
+// 七种调用形态：自由函数 / 方法 / 泛型 impl 方法级形参 / 关联函数 / 枚举元组变体 /
+// 枚举记录变体 / 记录构造头。七种错误：实参不符、返回不符、推导冲突（E0345）、
+// 约束违例（E0515）、显式实参个数（E0346）、显式实参种类（E0345）、未知名（E0347）。
+// 变体构造与构造头无显式实参位——arity/kind/unknown 三类不可表达，不生成格；
+// 每形态配一条正例格证明调用本身可用。
+
+const GENCALL_PRE = [
+  `struct P { x: i64 }`,
+  `impl P {`,
+  `  fn m<T>(self, a: T) -> T { return a }`,
+  `  fn m2<T>(self, a: T, b: T) -> T { return a }`,
+  `  fn mi<T: Int>(self, a: T) -> T { return a }`,
+  `  fn nm<T>(a: T) -> T { return a }`,
+  `  fn nm2<T>(a: T, b: T) -> T { return a }`,
+  `  fn nmi<T: Int>(a: T) -> T { return a }`,
+  `}`,
+  `struct Gb<T> { v: T }`,
+  `impl Gb<T> {`,
+  `  fn gm<U>(self, a: U) -> U { return a }`,
+  `  fn gm2<U>(self, a: U, b: U) -> U { return a }`,
+  `  fn gmi<U: Int>(self, a: U) -> U { return a }`,
+  `}`,
+  `fn gf<T>(a: T) -> T { return a }`,
+  `fn gf2<T>(a: T, b: T) -> T { return a }`,
+  `fn gi<T: Int>(a: T) -> T { return a }`,
+  `enum O<T> { N, K(T) }`,
+  `enum O2<T> { K2(T, T) }`,
+  `enum Oi<T: Int> { K(T) }`,
+  `enum OR<T> { R { v: T } }`,
+  `enum ORR<T> { R { a: T, b: T } }`,
+  `enum ORi<T: Int> { R { v: T } }`,
+  `struct B<T> { v: T }`,
+  `struct BB<T> { a: T, b: T }`,
+  `struct Bi<T: Int> { v: T }`,
+];
+
+type GKind = "argbad" | "retbad" | "conflict" | "bound" | "arity" | "kind" | "unknown";
+
+const GENCALL_SIGS = {
+  free: `fn f(n: i64, b: bool) -> i64`,
+  method: `fn f(p: P, n: i64, b: bool) -> i64`,
+  gmethod: `fn f(g: Gb<i64>, n: i64, b: bool) -> i64`,
+  assoc: `fn f(n: i64, b: bool) -> i64`,
+  enumvar: `fn f(n: i64, b: bool) -> i64`,
+  enumrec: `fn f(n: i64, b: bool) -> i64`,
+  ctor: `fn f(n: i64, b: bool) -> i64`,
+} as const;
+
+/** 每形态 × 错误种类的违例体（null = 该形态不可表达此错误） */
+const GENCALL_NEG: Record<keyof typeof GENCALL_SIGS, Partial<Record<GKind, { body: string; code: string }>>> = {
+  free: {
+    argbad: { body: `return gf<i64>(b)`, code: "E0345" },
+    retbad: { body: `val r: bool = gf<i64>(n); return 0`, code: "E0345" },
+    conflict: { body: `return gf2(n, b)`, code: "E0345" },
+    bound: { body: `val r: bool = gi(b); return 0`, code: "E0515" },
+    arity: { body: `return gf<i64,bool>(n)`, code: "E0346" },
+    kind: { body: `return gf<3>(n)`, code: "E0345" },
+    unknown: { body: `return gf<NoSuch>(n)`, code: "E0347" },
+  },
+  method: {
+    argbad: { body: `return p.m<i64>(b)`, code: "E0345" },
+    retbad: { body: `val r: bool = p.m<i64>(n); return 0`, code: "E0345" },
+    conflict: { body: `return p.m2(n, b)`, code: "E0345" },
+    bound: { body: `val r: bool = p.mi(b); return 0`, code: "E0515" },
+    arity: { body: `return p.m<i64,bool>(n)`, code: "E0346" },
+    kind: { body: `return p.m<3>(n)`, code: "E0345" },
+    unknown: { body: `return p.m<NoSuch>(n)`, code: "E0347" },
+  },
+  gmethod: {
+    argbad: { body: `return g.gm<i64>(b)`, code: "E0345" },
+    retbad: { body: `val r: bool = g.gm<i64>(n); return 0`, code: "E0345" },
+    conflict: { body: `return g.gm2(n, b)`, code: "E0345" },
+    bound: { body: `val r: bool = g.gmi(b); return 0`, code: "E0515" },
+    arity: { body: `return g.gm<i64,bool>(n)`, code: "E0346" },
+    kind: { body: `return g.gm<3>(n)`, code: "E0345" },
+    unknown: { body: `return g.gm<NoSuch>(n)`, code: "E0347" },
+  },
+  assoc: {
+    argbad: { body: `return P.nm<i64>(b)`, code: "E0345" },
+    retbad: { body: `val r: bool = P.nm<i64>(n); return 0`, code: "E0345" },
+    conflict: { body: `return P.nm2(n, b)`, code: "E0345" },
+    bound: { body: `val r: bool = P.nmi(b); return 0`, code: "E0515" },
+    arity: { body: `return P.nm<i64,bool>(n)`, code: "E0346" },
+    kind: { body: `return P.nm<3>(n)`, code: "E0345" },
+    unknown: { body: `return P.nm<NoSuch>(n)`, code: "E0347" },
+  },
+  enumvar: {
+    argbad: { body: `val o: O<i64> = O.K(b); return 0`, code: "E0345" },
+    retbad: { body: `val o: O<bool> = O.K(n); return 0`, code: "E0345" },
+    conflict: { body: `val o = O2.K2(n, b); return 0`, code: "E0345" },
+    bound: { body: `val o = Oi.K(b); return 0`, code: "E0515" },
+  },
+  enumrec: {
+    argbad: { body: `val o: OR<i64> = OR.R { v: b }; return 0`, code: "E0345" },
+    retbad: { body: `val o: OR<bool> = OR.R { v: n }; return 0`, code: "E0345" },
+    conflict: { body: `val o = ORR.R { a: n, b: b }; return 0`, code: "E0345" },
+    bound: { body: `val o = ORi.R { v: b }; return 0`, code: "E0515" },
+  },
+  ctor: {
+    argbad: { body: `val x: B<i64> = B { v: b }; return 0`, code: "E0345" },
+    retbad: { body: `val x: B<bool> = B { v: n }; return 0`, code: "E0345" },
+    conflict: { body: `val c = BB { a: n, b: b }; return 0`, code: "E0345" },
+    bound: { body: `val x = Bi { v: b }; return 0`, code: "E0515" },
+  },
+};
+
+/** 每形态的正例格（实参与结果位全部合法 → 必须接受且 jrt 干净） */
+const GENCALL_POS: { form: keyof typeof GENCALL_SIGS; sig: string; body: string }[] = [
+  { form: "free", sig: `fn f(n: i64) -> i64`, body: `return gf<i64>(n)` },
+  { form: "method", sig: `fn f(p: P, n: i64) -> i64`, body: `return p.m(n)` },
+  { form: "gmethod", sig: `fn f(n: i64) -> i64`, body: `val g = Gb<i64> { v: n }; return g.gm(n)` },
+  { form: "assoc", sig: `fn f(n: i64) -> i64`, body: `return P.nm<i64>(n)` },
+  { form: "enumvar", sig: `fn f(n: i64) -> i64`, body: `val o: O<i64> = O.K(n); return 0` },
+  { form: "enumrec", sig: `fn f(n: i64) -> i64`, body: `val o: OR<i64> = OR.R { v: n }; return 0` },
+  { form: "ctor", sig: `fn f(n: i64) -> i64`, body: `val x: B<i64> = B { v: n }; return 0` },
+];
+
+function gencallMatrixCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  for (const [form, kinds] of Object.entries(GENCALL_NEG) as [keyof typeof GENCALL_SIGS, Partial<Record<GKind, { body: string; code: string }>>][]) {
+    for (const [kind, spec] of Object.entries(kinds) as [GKind, { body: string; code: string }][]) {
+      const id = `gencall/${form}/${kind}`;
+      const text = [...GENCALL_PRE, `${GENCALL_SIGS[form]} { ${spec.body} }`].join("\n");
+      out.push({ cell: { id, source: text, expect: "reject", expectCode: spec.code }, unit: unitOf(`type/${id}`, text) });
+    }
+  }
+  for (const p of GENCALL_POS) {
+    const id = `gencall/${p.form}/ok`;
+    const text = [...GENCALL_PRE, `${p.sig} { ${p.body} }`].join("\n");
+    out.push({ cell: { id, source: text, expect: "accept" }, unit: unitOf(`type/${id}`, text) });
+  }
+  return out;
+}
+
 /** 规则矩阵单元：值形态 × 规则。 */
 function ruleCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
@@ -864,7 +1080,7 @@ function main(argv: readonly string[]): number {
   const only = argv.find((a) => a.startsWith("--matrix="))?.slice("--matrix=".length);
   const view = only === undefined || only === "view" ? runCells("view", viewMatrixCells(), verbose) : empty;
   const type = only === undefined || only === "type"
-    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells()], verbose)
+    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells()], verbose)
     : empty;
   const rule = only === undefined || only === "rule" ? runCells("rule", ruleCells(), verbose) : empty;
 
