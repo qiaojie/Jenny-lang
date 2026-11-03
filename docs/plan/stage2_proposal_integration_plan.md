@@ -91,7 +91,7 @@
 | 2 | 枚举底层类型、判别值、互转 | P-18 v3 | 小修后复审 |
 | 3 | `String` API 补齐（`from_utf8`、`as_bytes`、`char_len`、UTF-16 转换） | P-05 §3.2.2 | P-05 v3 |
 | 4 | `StringBuf`、`Format`、`str.fmt` | P-06 §2、§3 | 3 |
-| 5 | `HashMap`、`HashSet`、`VecDeque` | P-03 §3 | P-03 v4；裁定迭代顺序与层级 |
+| 5 | `HashMap`、`HashSet`、`VecDeque` | P-03 §3 | P-03 v4；裁定迭代顺序与层级；依赖 S2.7a（`yield`，P-23 §8.0 第 3 步） |
 
 ## 3. 留在阶段 2 之后
 
