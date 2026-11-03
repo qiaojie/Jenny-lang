@@ -31,7 +31,7 @@ pub enum SlotPut<T> {
   Full(T),
 }
 
-@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", iter_elem = "T")
+@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
 pub struct SlotBuf<T> {
   buf: ptr<T>,
   len: isize,

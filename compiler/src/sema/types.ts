@@ -457,7 +457,7 @@ function traitMethodFallbackSig(rt: CoreType, methodName: string): BuiltinSig | 
       ],
       ret: name("bool"),
     };
-    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "next/01 §1.2" };
+    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "next/01 §1.2", isIter: false };
   }
   if (methodName === "cmp") {
     const sig: FnSig = {
@@ -468,7 +468,7 @@ function traitMethodFallbackSig(rt: CoreType, methodName: string): BuiltinSig | 
       ],
       ret: name("Ordering"),
     };
-    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "next/01 §1.2" };
+    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "next/01 §1.2", isIter: false };
   }
   if (methodName === "hash") {
     const sig: FnSig = {
@@ -476,7 +476,7 @@ function traitMethodFallbackSig(rt: CoreType, methodName: string): BuiltinSig | 
       params: [{ name: "self", isSelf: true, mode: null, ty: selfTy }],
       ret: name("u64"),
     };
-    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "next/01 §1.2" };
+    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "next/01 §1.2", isIter: false };
   }
   return null;
 }
@@ -613,7 +613,7 @@ export function builtinSig(
   if (memSig !== null) {
     return {
       sig: memSig,
-      builtin: { sig: memSig, err: null, retView: null, typeParamBounds: {}, doc: "surface/03 §6.1" },
+      builtin: { sig: memSig, err: null, retView: null, typeParamBounds: {}, doc: "surface/03 §6.1", isIter: false },
       substEnv: new Map(),
     };
   }

@@ -39,6 +39,9 @@
 | `str` | `to_string` | `(self)` | `String` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
 | `str` | `eq` | `(self, other: str)` | `bool` | `—` | `—` | `surface/03 §4` |
 | `str` | `as_str` | `(self)` | `str` | `selfIn` | `ensures result.len() == self.len()` | `surface/03 §4` |
+| `String` | `iterate` | `(self)` | `char` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
+| `str` | `iterate` | `(self)` | `char` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
+| `literal` | `iterate` | `(self)` | `char` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
 | `literal` | `enable_dynamic_pool` | `()` | `void` | `—` | `—` | `core/01 §3.1` |
 | `literal` | `len` | `(self)` | `isize` | `—` | `ensures result >= 0` | `core/01 §3.1` |
 | `literal` | `is_empty` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `core/01 §3.1` |
@@ -55,7 +58,7 @@ pub error StrError {
   DynamicLiteralPoolDisabled = "dynamic literal pool is not enabled",
 }
 
-@builtin(opaque_struct, ownership = "SharedValue", drop = "NeedsDrop", layout = "fields", iter_elem = "char")
+@builtin(opaque_struct, ownership = "SharedValue", drop = "NeedsDrop", layout = "fields")
 pub struct String {
   data: ptr<u8>,
   len_and_tag: usize,
@@ -84,9 +87,10 @@ impl String {
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
   pub fn eq(self, other: String) -> bool
+  pub iter fn iterate(self) -> char
 }
 
-@builtin(view, ownership = "View", layout = "fields", iter_elem = "char")
+@builtin(view, ownership = "View", layout = "fields")
 pub struct str {
   data: ptr<u8>,
   len_and_tag: usize,
@@ -108,15 +112,17 @@ impl str {
   @builtin(builtin_fn, ret_view = "selfIn")
   pub fn as_str(self) -> str
     ensures result.len() == self.len()
+  pub iter fn iterate(self) -> char
 }
 
-@builtin(literal_str, ownership = "TrivialCopy", layout = "fields", iter_elem = "char")
+@builtin(literal_str, ownership = "TrivialCopy", layout = "fields")
 pub struct literal {
   data: ptr<u8>,
   len_and_tag: usize,
 }
 
 impl literal {
+  pub iter fn iterate(self) -> char
   pub fn enable_dynamic_pool()
   pub fn len(self) -> isize
     ensures result >= 0

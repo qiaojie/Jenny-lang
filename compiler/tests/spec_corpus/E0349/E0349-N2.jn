@@ -1,0 +1,11 @@
+// case: E0349-N2
+// spec: P-23 §2.3 第 2 条——iter fn 调用作裸表达式语句 / 函数实参 / 链式调用同样非法（非值）
+// expect: E0349
+// mode: run
+// milestone: M5
+
+fn take(v: Vec<i64>) -> i64 { return 0 }
+fn bad(v: Vec<i64>) -> i64 {
+  v.iterate();
+  return take(v.enumerate())
+}

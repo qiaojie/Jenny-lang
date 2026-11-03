@@ -1,6 +1,6 @@
 // case: E0203-N5
-// spec: next/01 §4.3（heap dyn 擦除入口：视图不得进入）
-// expect: E0203
+// spec: next/01 §4.3（heap dyn 擦除入口：视图不得进入）+ P-22 §4 第 12 项（`dyn D` 是裸 `T`，进 `heap dyn D` 位按 T→heap U 一并报 E0345）
+// expect: E0203, E0345
 // mode: run
 // milestone: traits
 

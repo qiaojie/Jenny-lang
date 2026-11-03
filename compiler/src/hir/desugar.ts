@@ -569,7 +569,9 @@ export function desugarExpr(e: Expr): CoreExpr {
       // 非 heap/stack 类型头（gc / shared / handle / arena，deferred）不折叠单元素 seq：
       // 结果是该构造器的引用，不是操作数的值；seq 的类型为未知，按 Q4 不报。
       if (e.head.ctor !== "heap") return { kind: "seq", exprs: parts, span: e.span };
-      return seq(e.span, parts);
+      // R5-B10：`new heap` 的操作数是消费位——即便无选项也不折叠单元素 seq，
+      // 否则 `return new heap h` 退化为裸 `h` 被当合法移出，漏掉隐式移动检查（jrt 实为 rt.box 复制→DOUBLE_DROP）
+      return { kind: "seq", exprs: parts, span: e.span };
     }
     case "IfExpr": {
       const { trueStmts, falseStmts } = isBindStmts(e.cond);

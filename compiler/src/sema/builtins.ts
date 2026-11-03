@@ -54,6 +54,8 @@ export interface BuiltinSig {
   /** 泛型类型形参的 Trait 约束（如 { T: ["Ord"] }） */
   readonly typeParamBounds: Readonly<Record<string, readonly string[]>>;
   readonly doc: string; // 规范出处
+  /** P-23：内建 `iter fn`（`next/10` 表 4 `形态` = `iter`）——调用不是值，仅供 for 迭代源/`|>` 流源 */
+  readonly isIter: boolean;
 }
 
 /** 顶层逗号切分（`(`/`<`/`[` 配对内的逗号不切断）——`Vec<(isize, T)>` 的实参位 */
@@ -168,6 +170,7 @@ for (const m of BUILTIN_METHODS_RAW) {
         retView: m.retView,
         typeParamBounds: m.typeParamBounds,
         doc: m.specRef,
+        isIter: m.isIter,
       },
     ]);
   } else {
@@ -187,6 +190,7 @@ for (const m of BUILTIN_METHODS_RAW) {
         retView: m.retView,
         typeParamBounds: m.typeParamBounds,
         doc: m.specRef,
+        isIter: m.isIter,
       },
     ]);
   }

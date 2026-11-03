@@ -1,0 +1,15 @@
+// case: E0349-P1
+// spec: P-23 §2.3 第 1/2/3 条——iter fn 调用的唯一合法位置 = 直接作借用 for 迭代源；
+//   iterate 一元负载单绑定、enumerate 二元负载双绑定、区间 .iterate() 注解穿透
+// expect: -
+// mode: run
+// milestone: M5
+
+fn good(v: Vec<i64>, s: str) -> i64 {
+  var acc: i64 = 0;
+  for x in v.iterate() { acc = acc + x }
+  for i, x in v.enumerate() { acc = acc + i.as<i64>() + x }
+  for ch in s.iterate() { acc = acc + 1 }
+  for i: i64 in (0..3).iterate() { acc = acc + i }
+  return acc
+}

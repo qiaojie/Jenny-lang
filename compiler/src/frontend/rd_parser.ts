@@ -1539,8 +1539,6 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
         if (!BUILTIN_DROP_ENUM.has(v)) return `非法 drop 值 "${v}"`;
       } else if (k === "layout") {
         if (!BUILTIN_LAYOUT_ENUM.has(v)) return `非法 layout 值 "${v}"`;
-      } else if (k === "iter_elem") {
-        if (!v) return `iter_elem 不能为空`;
       } else {
         return `${position} 的 @builtin(${kind}) 不允许未知键 \`${k}\``;
       }

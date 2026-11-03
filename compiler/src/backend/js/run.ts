@@ -48,11 +48,23 @@ const J = {
     if (!isInt(len) || len.v < 0n) throw new Fault("INDEX_OUT_OF_BOUNDS", "数组长度为负", site);
     return rt.arr(Array.from({ length: Number(len.v) }, () => rt.copy(v)));
   },
-  /** for 遍历：Vec 取切片视图（元素位置随视图失效）；定长数组与视图原样 */
+  /** for 遍历：Vec 取切片视图（元素位置随视图失效）、str/String 取 str 视图；定长数组与视图原样 */
   iterView(rt: Runtime, place: Value, site: string): Value {
     const base = rt.deref(rt.val(place, site), site);
     if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") return rt.asSlice(place, site);
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "str") return rt.asStr(place, site);
     return place;
+  },
+  /** J6：`[]T` 形参位的实参降级——Vec 走 asSlice，[N]T/数组 rec 走 demote，已是视图/其他值原样 */
+  demoteSliceArg(rt: Runtime, place: Value, site: string): Value {
+    const base = rt.deref(rt.val(place, site), site);
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") return rt.asSlice(place, site);
+    return rt.demote(place, site);
+  },
+  /** J7：切片/数组形参的元素字典按首元素猜类型；空容器无元素可取，退化为 hint/未知字典 */
+  dictOfElem(rt: Runtime, arg: Value, site: string, allowedMethods: readonly string[] | null, nameHint: string | null) {
+    if (rt.len(arg, site) === 0n) return rt.dictOf(undefined, site, allowedMethods, nameHint);
+    return rt.dictOf(rt.val(rt.index(arg, rt.int(0n, "isize"), site), site), site, allowedMethods, nameHint);
   },
 };
 

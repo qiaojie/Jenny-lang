@@ -588,7 +588,8 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("for/struct", `var s0 = Ib2 { x: 1 }; for x in s0 { val y: i64 = 1 }`, "reject", "E0345");
   add("for/slice", `for x in p { val y: u8 = x }`, "accept");
   add("for/range", `for i in 0..n { val y: isize = i }`, "accept");
-  add("for/generic", `var a3: [3]u8 = [3]u8 { fill: 0 }; return fg(a3)`, "accept", undefined, `fn fg<T>(v: T) -> i64 { for x in v { return 1 } return 0 }\nfn f() -> i64 {`);
+  // P-23 §2.3 第 5 条（Q6）：泛型类型形参不论约束一律不可迭代
+  add("for/generic", `var a3: [3]u8 = [3]u8 { fill: 0 }; return fg(a3)`, "reject", "E0345", `fn fg<T>(v: T) -> i64 { for x in v { return 1 } return 0 }\nfn f() -> i64 {`);
   // R4-M2：heap/引用包装容器按内层判定可迭代（可空仍拒）
   add("for/heap_vec", `var s: i64 = 0; for x in hv { s = s + x } return s`, "accept", undefined, `fn f(hv: heap Vec<i64>) -> i64 {`);
   add("for/heap_null", `for x in hv { val y: i64 = x }`, "reject", "E0345", `fn f(hv: heap? Vec<i64>) -> i64 {`);
@@ -600,6 +601,22 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("for/dual_range", `for i, x in 0..n { val y: i64 = x }`, "reject", "E0345");
   add("for/dual_ann_idx", `for i: bool, x in p.enumerate() { val y: u8 = x }`, "reject", "E0345");
   add("for/dual_ann_val", `for i, x: bool in p.enumerate() { val y: i64 = i.as<i64>() }`, "reject", "E0345");
+  // P-23 §2.3：iter fn 位置/配对/own 形态/Int 约束矩阵
+  add("for/iterate", `for x in p.iterate() { val y: u8 = x }`, "accept");
+  add("for/iterate_str", `for ch in s.iterate() { val y: i64 = 1 }`, "accept", undefined, `fn f(s: str) -> i64 {`);
+  add("for/iter_assign", `val e = p.iterate()`, "reject", "E0349");
+  add("for/iter_stmt", `p.iterate(); val y: i64 = 1`, "reject", "E0349");
+  add("for/enum_single", `for q in p.enumerate() { val y: i64 = 1 }`, "reject", "E0345");
+  add("for/dual_iterate", `for i, x in p.iterate() { val y: i64 = i }`, "reject", "E0345");
+  add("for/pipe_iter", `p.enumerate() |> idf()`, "reject", "E0109", `fn idf(x: (isize, u8)) -> i64 { return 0 }\nfn f(b: bool, n: isize, m: i64, m32: i32, m8: i8, x8: u8, uz: usize, fd: f64, p: []u8) -> i64 {`);
+  add("for/own_vec", `for own x in own v { val y: i64 = x } return 0`, "accept", undefined, `fn f(own v: Vec<i64>) -> i64 {`);
+  add("for/own_one", `for own x in v { val y: i64 = x }`, "reject", "E0211", `fn f(v: Vec<i64>) -> i64 {`);
+  add("for/own_slice", `for own x in own p { val y: u8 = x }`, "reject", "E0211");
+  add("for/own_iter", `for own x in own p.iterate() { val y: u8 = x }`, "reject", "E0211");
+  add("for/own_struct", `var s0 = Ib2 { x: 1 }; for own x in own s0 { val y: i64 = x }`, "reject", "E0345");
+  add("for/range_char", `for c in 'a'..'z' { val y: i64 = 1 }`, "reject", "E0515");
+  add("for/range_annot_iter", `for i: i64 in (0..n).iterate() { val y: i64 = i }`, "accept");
+  add("for/unknown", `for x in c { val y: i64 = 1 }`, "reject", "E0348", `fn f(c: Mystery) -> i64 {`);
   // R4-B3：显式泛型调用（next/00 §1.5.1——`>` 后随 `(` 即采纳，否则回落比较）
   add("gcall/fn", `return ge<i64>(m)`, "accept");
   add("gcall/method", `var a = Gb<i64> { v: 1 }; return a.gm<bool>(true)`, "accept");

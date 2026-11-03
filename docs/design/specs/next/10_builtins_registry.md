@@ -39,7 +39,7 @@
 | `T?`, `Nullable<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `Structural(T)` | `nullable(T)` | 可空类型构造器（内部关联非公开 `Nullable<T>`；禁止写 `Option<T>`，报 `E0107`） | `core/01 §6`, `core/01 §8` |
 | `T ! E`, `Result<T, E>` | `现行` | 阶段 1 (MVP) | `marker.jni` | `type_ctor` | `Structural(T, E)` | `result(T, E)` | 错误结果构造器（内部关联非公开 `enum Result<T, E> { ok(T), err(E) }`；禁止写 `Result<T, E>`，报 `E0107`） | `core/04 §1`, `core/01 §8` |
 | `(T1, T2, ...)` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `Structural(T1, T2, ...)` | `栈内联积类型` | 匿名元组构造器（至少两项，`.0`/`.1` 访问） | `core/01 §7`, `core/01 §8` |
-| `Range<T>`, `RangeInclusive<T>` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `builtin_struct` | `Structural(T)` | `fields: { pub start: T, pub end: T }` | 区间构造语法 `a..b` 与 `a..=b`；构造与迭代要求端点 `T: Ord`（不满足报 `E0515_TRAIT_BOUND_UNSATISFIED`）；禁止用户固有 `impl`（`E0513`） | `core/01 §8`, `next/00 §1.5` |
+| `Range<T>`, `RangeInclusive<T>` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `builtin_struct` | `Structural(T)` | `fields: { pub start: T, pub end: T }` | 区间构造语法 `a..b` 与 `a..=b`；区间构造与 `.is_empty()` / `.contains()` 要求 `T: Ord`；`for` 迭代（`iterate`）要求 `T: Int`（非整数区间迭代报 `E0515_TRAIT_BOUND_UNSATISFIED`）；禁止用户固有 `impl`（`E0513`） | `core/01 §8`, `next/00 §1.5` |
 | `dyn Trait`, `DynObject<Trait>` | `现行` | 阶段 1 末 (`P-15` / `P-17`) | `marker.jni` | `type_ctor` | `View` | `fields: { data: ptr<u8>, vtable: ptr<u8> } (2P)` | 特征擦除胖指针（内部关联非公开 `DynObject<Trait>`；裸 `dyn Trait` 调 `sizeof` 报 `E0340`，`heap dyn` / `gc dyn` 为 `2P`） | `next/01 §2.1` |
 | `heap T`, `HeapBox<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `fields: { ptr: ptr<T> } (1P; heap dyn 2P; heap fn 3P)` | 唯一拥有堆盒（内部关联非公开 `HeapBox<T>`），经 `new heap` 创建（`surface/03 §1`） | `core/01 §6`, `core/02 §2.2` |
 | `String` | `现行` | 阶段 1 (MVP) | `string.jni` | `opaque_struct` | `SharedValue ∧ NeedsDrop` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | 禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
@@ -134,117 +134,125 @@
 ## 4. 表 4：内建关联函数与实例方法全量登记表 (`BUILTIN_METHODS` & `BUILTIN_FUNCS`)
 
 <!-- BUILTIN_METHODS_START -->
-| 宿主类型 | 方法/关联函数 | 状态 | 实施阶段 / 依赖提案 | 蓝图文件 | 类型参数 | 形参列表（含模态） | 返回类型与错误通道 | `retView` | 契约子句（`requires` / `ensures`） | 规范出处 |
-| :--- | :--- | :---: | :---: | :--- | :---: | :--- | :--- | :---: | :--- | :--- |
-| `Vec<T>` | `new` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `()` | `Vec<T>` | `—` | `ensures result.len() == 0 && result.cap() == 0` | `surface/03 §2` |
-| `Vec<T>` | `with_capacity` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(cap: isize)` | `Vec<T>` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() >= cap` | `surface/03 §2` |
-| `Vec<T>` | `push` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, own item: T)` | `void` | `—` | `ensures self.len() == old(self.len()) + 1` | `surface/03 §2` |
-| `Vec<T>` | `pop` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self)` | `T?` | `—` | `ensures self.len() <= old(self.len())` | `surface/03 §2` |
-| `Vec<T>` | `len` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §2` |
-| `Vec<T>` | `cap` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `isize` | `—` | `ensures result >= self.len()` | `surface/03 §2` |
-| `Vec<T>` | `is_empty` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §2` |
-| `Vec<T>` | `clear` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self)` | `void` | `—` | `ensures self.len() == 0` | `surface/03 §2` |
-| `Vec<T>` | `reserve` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, additional: isize)` | `void` | `—` | `requires additional >= 0`<br>`ensures self.cap() >= self.len() + additional` | `surface/03 §2` |
-| `Vec<T>` | `truncate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, len: isize)` | `void` | `—` | `requires len >= 0`<br>`ensures self.len() <= len` | `surface/03 §2` |
-| `Vec<T>` | `insert` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, index: isize, own item: T)` | `void` | `—` | `requires 0 <= index && index <= self.len()`<br>`ensures self.len() == old(self.len()) + 1` | `surface/03 §2` |
-| `Vec<T>` | `remove` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, index: isize)` | `T` | `—` | `requires 0 <= index && index < self.len()`<br>`ensures self.len() == old(self.len()) - 1` | `surface/03 §2` |
-| `Vec<T>` | `get` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `core/01 §2` |
-| `Vec<T>` | `get_opt` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
-| `Vec<T>` | `as_slice` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `[]T` | `selfPlace` | `ensures result.len() == self.len()` | `surface/03 §2` |
-| `Vec<T>` | `to_string` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `String` | `—` | `—` | `core/01 §3.1` |
-| `Vec<T>` | `enumerate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `Vec<(isize, T)>` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
-| `SlotBuf<T>` | `new` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(cap: isize)` | `SlotBuf<T>` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() == cap` | `surface/03 §3` |
-| `SlotBuf<T>` | `put` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(mut self, own x: T)` | `SlotPut<T>` | `—` | `ensures self.len() <= self.cap()` | `surface/03 §3` |
-| `SlotBuf<T>` | `take` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(mut self, idx: isize)` | `T?` | `—` | `ensures self.len() <= old(self.len())` | `surface/03 §3` |
-| `SlotBuf<T>` | `is_occupied` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self, idx: isize)` | `bool` | `—` | `—` | `surface/03 §3` |
-| `SlotBuf<T>` | `len` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self)` | `isize` | `—` | `ensures 0 <= result && result <= self.cap()` | `surface/03 §3` |
-| `SlotBuf<T>` | `cap` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §3` |
-| `String` | `from_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(s: str)` | `String` | `—` | `ensures result.len() == s.len()` | `surface/03 §4` |
-| `String` | `as_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `str` | `selfPlace` | `ensures result.len() == self.len()` | `surface/03 §4` |
-| `String` | `slice` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfPlace` | `—` | `surface/03 §4` |
-| `String` | `sub_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, start: isize, len: isize)` | `String ! StrError` | `—` | `—` | `surface/03 §4` |
-| `String` | `push_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(mut self, s: str)` | `void` | `—` | `ensures self.len() == old(self.len()) + s.len()` | `surface/03 §4` |
-| `String` | `clear` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(mut self)` | `void` | `—` | `ensures self.len() == 0` | `surface/03 §4` |
-| `String` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §4` |
-| `String` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §4` |
-| `String` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `surface/03 §4` |
-| `String` | `get_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal?` | `—` | `—` | `surface/03 §4` |
-| `String` | `create_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal ! StrError` | `—` | `—` | `surface/03 §4` |
-| `String` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
-| `String` | `eq` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, other: String)` | `bool` | `—` | `—` | `surface/03 §4` |
-| `str` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §4` |
-| `str` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §4` |
-| `str` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `surface/03 §4` |
-| `str` | `slice` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfIn` | `—` | `surface/03 §4` |
-| `str` | `get_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal?` | `—` | `—` | `surface/03 §4` |
-| `str` | `create_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal ! StrError` | `—` | `—` | `surface/03 §4` |
-| `str` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
-| `str` | `eq` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, other: str)` | `bool` | `—` | `—` | `surface/03 §4` |
-| `str` | `as_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `str` | `selfIn` | `ensures result.len() == self.len()` | `surface/03 §4` |
-| `literal` | `enable_dynamic_pool` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `()` | `void` | `—` | `—` | `core/01 §3.1` |
-| `literal` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `ensures result >= 0` | `core/01 §3.1` |
-| `literal` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `core/01 §3.1` |
-| `literal` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `core/01 §3.1` |
-| `literal` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
-| `[]T` | `len` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §2` |
-| `[]T` | `is_empty` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §2` |
-| `[]T` | `slice` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, start: isize, len: isize)` | `[]T` | `selfIn` | `requires 0 <= start && 0 <= len && start + len <= self.len()`<br>`ensures result.len() == len` | `surface/03 §2` |
-| `[]T` | `get` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `core/01 §2` |
-| `[]T` | `get_opt` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
-| `[]T` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `String` | `—` | `—` | `core/01 §3.1` |
-| `[]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `Vec<(isize, T)>` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
-| `[N]T` | `len` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self)` | `isize` | `—` | `ensures result == N` | `core/01 §2` |
-| `[N]T` | `get` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `core/01 §2` |
-| `[N]T` | `get_opt` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
-| `[N]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `Vec<(isize, T)>` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
-| `T?` | `take` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(mut self)` | `T?` | `—` | `ensures self == null` | `core/01 §6`, `surface/03 §1` |
-| `Range<T>`, `RangeInclusive<T>` | `is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
-| `Range<T>`, `RangeInclusive<T>` | `contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
-| `Eq` *(trait)* | `eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | `marker.jni` | `—` | `(self, other: Self)` | `bool` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
-| `Ord` *(trait)* | `cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | `marker.jni` | `—` | `(self, other: Self)` | `Ordering` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
-| `Hash` *(trait)* | `hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
-| `Default` *(trait)* | `default` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `()` | `Self` | `—` | `—` | `next/01 §1.2` |
-| `Clone` *(trait)* | `clone` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `Self` | `—` | `—` | `next/01 §1.2` |
-| `FaultCode` | `name` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` *(返回 `next/08 §4` 登记的标准大写故障名静态切片，`Origin = ∅`)* | `core/04 §7.5`, `next/08 §4` |
-| 全体 12 定宽标量 `S` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `core/01 §3.1` |
-| 11 个数值/字符定宽标量 `S` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `core/01 §1.3` |
-| 11 个数值/字符定宽标量 `S` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `wrapping_add`, `wrapping_sub`, `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: I)` | `I` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `I` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `wrapping_shl`, `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `I` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `saturating_add`, `saturating_sub`, `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: I)` | `I` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `checked_add`, `checked_sub`, `checked_mul`, `checked_div`, `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: I)` | `I?` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `I?` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `checked_shl`, `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `I?` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u16`, `i16` | `to_le_bytes`, `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[2]u8` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u16`, `i16` | `from_le_bytes`, `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [2]u8)` | `Self` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u32`, `i32` | `to_le_bytes`, `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u32`, `i32` | `from_le_bytes`, `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [4]u8)` | `Self` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u64`, `i64` | `to_le_bytes`, `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u64`, `i64` | `from_le_bytes`, `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [8]u8)` | `Self` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u16`, `i16`, `u32`, `i32`, `u64`, `i64` | `swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `Self` | `—` | `—` | `core/01 §1.3` |
-| 2 个浮点标量 `F` (`f32`, `f64`) | `is_nan`, `is_infinite`, `is_finite` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `core/01 §1.3` |
-| 2 个浮点标量 `F` (`f32`, `f64`) | `total_cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self, other: F)` | `Ordering` | `—` | `—` | `core/01 §1.3`, `next/01 §1.2` |
-| `f32` | `to_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `u32` | `—` | `—` | `core/01 §1.3` |
-| `f32` | `from_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(bits: u32)` | `f32` | `—` | `—` | `core/01 §1.3` |
-| `f32` | `to_le_bytes`, `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `core/01 §1.3` |
-| `f32` | `from_le_bytes`, `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [4]u8)` | `f32` | `—` | `—` | `core/01 §1.3` |
-| `f64` | `to_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `u64` | `—` | `—` | `core/01 §1.3` |
-| `f64` | `from_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(bits: u64)` | `f64` | `—` | `—` | `core/01 §1.3` |
-| `f64` | `to_le_bytes`, `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `core/01 §1.3` |
-| `f64` | `from_le_bytes`, `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [8]u8)` | `f64` | `—` | `—` | `core/01 §1.3` |
-| 全体具名 `error`（无条件合成） | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
-| 全体具名 `error`（无条件合成） | `variant_name` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` *(静态池字符串切片，`Origin = ∅`；手写覆写报 `E0218`)* | `core/04 §1.1` |
-| 全体具名 `error`（无条件合成） | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` *(允许用户 `impl` 覆写)* | `core/04 §1.1`, `core/04 §2.3` |
-| 全体具名 `error`（无条件合成） | `declared_message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
-| 全体具名 `error`（无条件合成） | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
-| 全体具名 `error`（无条件合成） | `to_any_error` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` *(无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误移交节点所有权防双析构；手写覆写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.3` |
-| 含 `parent` 字段的 `error`（条件合成） | `into_parent` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` *(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.4` |
-| `AnyError` | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `core/04 §1.1` |
-| `AnyError` | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `core/04 §1.1` |
-| `AnyError` | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `core/04 §1.1` |
-| `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `现行` | 阶段 1 末 (`P-15`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §3.2.1` |
-| *(内建类型查询算符)* | `sizeof<T>()` | `现行` | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
-| *(内建类型查询算符)* | `alignof<T>()` | `现行` | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
-| *(内建类型查询算符)* | `typeid<T>()` | `现行` | 阶段 1 末 (`P-15`) | `marker.jni` | `T` *(`¬IsView(T) ∧ ¬ContainsBrand(T)` 且非 `void`/`never`，否则报 `E0340`)* | `()` | `u64` | `—` | `—` | `next/00 §1.5`, `next/01 §3.2.1` |
+| 宿主类型 | 方法/关联函数 | 状态 | 实施阶段 / 依赖提案 | 蓝图文件 | 类型参数 | 形参列表（含模态） | 返回类型与错误通道 | `retView` | `形态` | 契约子句（`requires` / `ensures`） | 规范出处 |
+| :--- | :--- | :---: | :---: | :--- | :---: | :--- | :--- | :---: | :---: | :--- | :--- |
+| `Vec<T>` | `new` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `()` | `Vec<T>` | `—` | `—` | `ensures result.len() == 0 && result.cap() == 0` | `surface/03 §2` |
+| `Vec<T>` | `with_capacity` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(cap: isize)` | `Vec<T>` | `—` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() >= cap` | `surface/03 §2` |
+| `Vec<T>` | `push` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, own item: T)` | `void` | `—` | `—` | `ensures self.len() == old(self.len()) + 1` | `surface/03 §2` |
+| `Vec<T>` | `pop` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self.len() <= old(self.len())` | `surface/03 §2` |
+| `Vec<T>` | `len` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §2` |
+| `Vec<T>` | `cap` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= self.len()` | `surface/03 §2` |
+| `Vec<T>` | `is_empty` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §2` |
+| `Vec<T>` | `clear` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self)` | `void` | `—` | `—` | `ensures self.len() == 0` | `surface/03 §2` |
+| `Vec<T>` | `reserve` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, additional: isize)` | `void` | `—` | `—` | `requires additional >= 0`<br>`ensures self.cap() >= self.len() + additional` | `surface/03 §2` |
+| `Vec<T>` | `truncate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, len: isize)` | `void` | `—` | `—` | `requires len >= 0`<br>`ensures self.len() <= len` | `surface/03 §2` |
+| `Vec<T>` | `insert` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, index: isize, own item: T)` | `void` | `—` | `—` | `requires 0 <= index && index <= self.len()`<br>`ensures self.len() == old(self.len()) + 1` | `surface/03 §2` |
+| `Vec<T>` | `remove` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, index: isize)` | `T` | `—` | `—` | `requires 0 <= index && index < self.len()`<br>`ensures self.len() == old(self.len()) - 1` | `surface/03 §2` |
+| `Vec<T>` | `get` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
+| `Vec<T>` | `get_opt` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
+| `Vec<T>` | `as_slice` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == self.len()` | `surface/03 §2` |
+| `Vec<T>` | `to_string` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `Vec<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `next/00 §7.2` |
+| `Vec<T>` | `enumerate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `SlotBuf<T>` | `new` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(cap: isize)` | `SlotBuf<T>` | `—` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() == cap` | `surface/03 §3` |
+| `SlotBuf<T>` | `put` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(mut self, own x: T)` | `SlotPut<T>` | `—` | `—` | `ensures self.len() <= self.cap()` | `surface/03 §3` |
+| `SlotBuf<T>` | `take` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(mut self, idx: isize)` | `T?` | `—` | `—` | `ensures self.len() <= old(self.len())` | `surface/03 §3` |
+| `SlotBuf<T>` | `is_occupied` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self, idx: isize)` | `bool` | `—` | `—` | `—` | `surface/03 §3` |
+| `SlotBuf<T>` | `len` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures 0 <= result && result <= self.cap()` | `surface/03 §3` |
+| `SlotBuf<T>` | `cap` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §3` |
+| `String` | `from_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(s: str)` | `String` | `—` | `—` | `ensures result.len() == s.len()` | `surface/03 §4` |
+| `String` | `as_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `str` | `selfPlace` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
+| `String` | `slice` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfPlace` | `—` | `—` | `surface/03 §4` |
+| `String` | `sub_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, start: isize, len: isize)` | `String ! StrError` | `—` | `—` | `—` | `surface/03 §4` |
+| `String` | `push_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(mut self, s: str)` | `void` | `—` | `—` | `ensures self.len() == old(self.len()) + s.len()` | `surface/03 §4` |
+| `String` | `clear` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(mut self)` | `void` | `—` | `—` | `ensures self.len() == 0` | `surface/03 §4` |
+| `String` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §4` |
+| `String` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §4` |
+| `String` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `surface/03 §4` |
+| `String` | `get_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal?` | `—` | `—` | `—` | `surface/03 §4` |
+| `String` | `create_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal ! StrError` | `—` | `—` | `—` | `surface/03 §4` |
+| `String` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
+| `String` | `eq` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, other: String)` | `bool` | `—` | `—` | `—` | `surface/03 §4` |
+| `str` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §4` |
+| `str` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §4` |
+| `str` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `surface/03 §4` |
+| `str` | `slice` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfIn` | `—` | `—` | `surface/03 §4` |
+| `str` | `get_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal?` | `—` | `—` | `—` | `surface/03 §4` |
+| `str` | `create_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal ! StrError` | `—` | `—` | `—` | `surface/03 §4` |
+| `str` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
+| `str` | `eq` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, other: str)` | `bool` | `—` | `—` | `—` | `surface/03 §4` |
+| `str` | `as_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `str` | `selfIn` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
+| `String` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
+| `str` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
+| `literal` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
+| `literal` | `enable_dynamic_pool` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `()` | `void` | `—` | `—` | `—` | `core/01 §3.1` |
+| `literal` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `core/01 §3.1` |
+| `literal` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `core/01 §3.1` |
+| `literal` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §3.1` |
+| `literal` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
+| `[]T` | `len` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §2` |
+| `[]T` | `is_empty` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §2` |
+| `[]T` | `slice` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, start: isize, len: isize)` | `[]T` | `selfIn` | `—` | `requires 0 <= start && 0 <= len && start + len <= self.len()`<br>`ensures result.len() == len` | `surface/03 §2` |
+| `[]T` | `get` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
+| `[]T` | `get_opt` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
+| `[]T` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `[]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素 | `next/00 §7.2` |
+| `[]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `[N]T` | `len` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self)` | `isize` | `—` | `—` | `ensures result == N` | `core/01 §2` |
+| `[N]T` | `get` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
+| `[N]T` | `get_opt` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
+| `[N]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
+| `[N]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `T?` | `take` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self == null` | `core/01 §6`, `surface/03 §1` |
+| `Range<T>`, `RangeInclusive<T>` | `is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
+| `Range<T>`, `RangeInclusive<T>` | `contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
+| `Range<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
+| `RangeInclusive<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
+| `Eq` *(trait)* | `eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | `marker.jni` | `—` | `(self, other: Self)` | `bool` | `—` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
+| `Ord` *(trait)* | `cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | `marker.jni` | `—` | `(self, other: Self)` | `Ordering` | `—` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
+| `Hash` *(trait)* | `hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
+| `Default` *(trait)* | `default` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `()` | `Self` | `—` | `—` | `—` | `next/01 §1.2` |
+| `Clone` *(trait)* | `clone` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `Self` | `—` | `—` | `—` | `next/01 §1.2` |
+| `FaultCode` | `name` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` | `—` *(返回 `next/08 §4` 登记的标准大写故障名静态切片，`Origin = ∅`)* | `core/04 §7.5`, `next/08 §4` |
+| 全体 12 定宽标量 `S` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| 11 个数值/字符定宽标量 `S` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| 11 个数值/字符定宽标量 `S` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| 8 个定宽整数标量 `I` | `wrapping_add`, `wrapping_sub`, `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: I)` | `I` | `—` | `—` | `—` | `core/01 §1.3` |
+| 8 个定宽整数标量 `I` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `I` | `—` | `—` | `—` | `core/01 §1.3` |
+| 8 个定宽整数标量 `I` | `wrapping_shl`, `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `I` | `—` | `—` | `—` | `core/01 §1.3` |
+| 8 个定宽整数标量 `I` | `saturating_add`, `saturating_sub`, `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: I)` | `I` | `—` | `—` | `—` | `core/01 §1.3` |
+| 8 个定宽整数标量 `I` | `checked_add`, `checked_sub`, `checked_mul`, `checked_div`, `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: I)` | `I?` | `—` | `—` | `—` | `core/01 §1.3` |
+| 8 个定宽整数标量 `I` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `I?` | `—` | `—` | `—` | `core/01 §1.3` |
+| 8 个定宽整数标量 `I` | `checked_shl`, `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `I?` | `—` | `—` | `—` | `core/01 §1.3` |
+| 定宽整数 `u16`, `i16` | `to_le_bytes`, `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[2]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| 定宽整数 `u16`, `i16` | `from_le_bytes`, `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [2]u8)` | `Self` | `—` | `—` | `—` | `core/01 §1.3` |
+| 定宽整数 `u32`, `i32` | `to_le_bytes`, `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| 定宽整数 `u32`, `i32` | `from_le_bytes`, `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [4]u8)` | `Self` | `—` | `—` | `—` | `core/01 §1.3` |
+| 定宽整数 `u64`, `i64` | `to_le_bytes`, `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| 定宽整数 `u64`, `i64` | `from_le_bytes`, `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [8]u8)` | `Self` | `—` | `—` | `—` | `core/01 §1.3` |
+| 定宽整数 `u16`, `i16`, `u32`, `i32`, `u64`, `i64` | `swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `Self` | `—` | `—` | `—` | `core/01 §1.3` |
+| 2 个浮点标量 `F` (`f32`, `f64`) | `is_nan`, `is_infinite`, `is_finite` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
+| 2 个浮点标量 `F` (`f32`, `f64`) | `total_cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self, other: F)` | `Ordering` | `—` | `—` | `—` | `core/01 §1.3`, `next/01 §1.2` |
+| `f32` | `to_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `from_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(bits: u32)` | `f32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `to_le_bytes`, `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `from_le_bytes`, `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [4]u8)` | `f32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `to_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `from_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(bits: u64)` | `f64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `to_le_bytes`, `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `from_le_bytes`, `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [8]u8)` | `f64` | `—` | `—` | `—` | `core/01 §1.3` |
+| 全体具名 `error`（无条件合成） | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `variant_name` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` | `—` *(静态池字符串切片，`Origin = ∅`；手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(允许用户 `impl` 覆写)* | `core/04 §1.1`, `core/04 §2.3` |
+| 全体具名 `error`（无条件合成） | `declared_message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `to_any_error` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` | `—` *(无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误移交节点所有权防双析构；手写覆写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.3` |
+| 含 `parent` 字段的 `error`（条件合成） | `into_parent` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` | `—` *(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.4` |
+| `AnyError` | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `core/04 §1.1` |
+| `AnyError` | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/04 §1.1` |
+| `AnyError` | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/04 §1.1` |
+| `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `现行` | 阶段 1 末 (`P-15`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §3.2.1` |
+| *(内建类型查询算符)* | `sizeof<T>()` | `现行` | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
+| *(内建类型查询算符)* | `alignof<T>()` | `现行` | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
+| *(内建类型查询算符)* | `typeid<T>()` | `现行` | 阶段 1 末 (`P-15`) | `marker.jni` | `T` *(`¬IsView(T) ∧ ¬ContainsBrand(T)` 且非 `void`/`never`，否则报 `E0340`)* | `()` | `u64` | `—` | `—` | `—` | `next/00 §1.5`, `next/01 §3.2.1` |
 <!-- BUILTIN_METHODS_END -->

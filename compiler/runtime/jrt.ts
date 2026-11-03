@@ -1172,7 +1172,7 @@ export class Runtime {
     const v = this.vecOf(target, site);
     const old = v.buf;
     const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
-    cells.push(new Cell(this.nextId++, `${v.t}[${cells.length}]`, item, "alive", true, site));
+    cells.push(new Cell(this.nextId++, `${v.t}[${cells.length}]`, this.use(item, site), "alive", true, site));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
     for (const c of old.cells) {
       c.dead = true;
@@ -1247,7 +1247,7 @@ export class Runtime {
     }
     const old = v.buf;
     const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
-    cells.splice(Number(idx.v), 0, new Cell(this.nextId++, `${v.t}[${idx.v}]`, item, "alive", true, site));
+    cells.splice(Number(idx.v), 0, new Cell(this.nextId++, `${v.t}[${idx.v}]`, this.use(item, site), "alive", true, site));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
     for (const c of old.cells) {
       c.dead = true;
@@ -1274,7 +1274,8 @@ export class Runtime {
 
   len(target: Value, site: string): bigint {
     const d = this.deref(target, site);
-    if (isStr(d) || (isView(d) && d.sb !== null)) return BigInt(this.text(d, site).length);
+    // str/String 的 len 是 Unicode 标量数（char 域，core/01 §1）：非 UTF-16 码元数
+    if (isStr(d) || (isView(d) && d.sb !== null)) return BigInt([...this.text(d, site)].length);
     // 读长度也是经视图的访问（R0 §1）：与 str 一致先校验缓冲区，不依赖 {ptr, len} 布局
     if (isView(d)) return BigInt(this.viewCells(d, site).length);
     if (d !== null && typeof d === "object" && "k" in d && d.k === "rec" && d.t === "[]") return BigInt(Object.keys(d.f).length);
@@ -2093,6 +2094,14 @@ export class Runtime {
       throw new TypeConfusion(`jrt：不支持区间切片的目标 ${describe(base)} @${site}`);
     }
     if (!isInt(iv)) throw new TypeConfusion(`jrt：下标须为整数 @${site}`);
+    // J8：`str`/`String`/str 视图的整数下标按 Unicode 标量取 char（for c in s 的元素位）
+    if (isText(base)) {
+      const chars = [...this.text(base, site)];
+      if (iv.v < 0n || iv.v >= BigInt(chars.length)) {
+        throw new Fault("INDEX_OUT_OF_BOUNDS", `字符串下标 ${iv.v} 不在 [0, ${chars.length})`, site);
+      }
+      return this.tmpRval(this.char(chars[Number(iv.v)]!), site);
+    }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
       const n = Object.keys(base.f).length;
       if (iv.v < 0n || iv.v >= BigInt(n)) throw new Fault("INDEX_OUT_OF_BOUNDS", `下标 ${iv.v} 不在 [0, ${n})`, site);

@@ -98,6 +98,7 @@ export interface BuiltinMethodRow {
   readonly rawParams: string;
   readonly rawRet: string;
   readonly retView: "selfIn" | "selfPlace" | null;
+  readonly rawKind: string;
   readonly rawContracts: string;
   readonly contracts: readonly string[];
   readonly specRef: string;
@@ -120,6 +121,8 @@ export interface BuiltinMethodEntry {
   readonly contracts: readonly string[];
   readonly specRef: string;
   readonly isTargetAlias?: boolean;
+  /** P-23：`iter fn` 内建生成器（`next/10` 表 4 `形态` 列 = `iter`）——调用不是值，仅供 for 迭代源/`|>` 流源 */
+  readonly isIter: boolean;
 }
 
 export interface ParsedBuiltinRegistry {
@@ -512,8 +515,8 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
   const methodRows: BuiltinMethodRow[] = [];
   const methods: BuiltinMethodEntry[] = [];
   for (const r of methodTable) {
-    if (r.length < 11) {
-      violations.push(`BUILTIN_METHODS 列数不足 11：${r.join(" | ")}`);
+    if (r.length < 12) {
+      violations.push(`BUILTIN_METHODS 列数不足 12：${r.join(" | ")}`);
       continue;
     }
     const rawHost = r[0];
@@ -528,9 +531,11 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
     const rvRaw = stripBackticks(r[8]);
     const retView: "selfIn" | "selfPlace" | null =
       rvRaw === "selfIn" ? "selfIn" : rvRaw === "selfPlace" ? "selfPlace" : null;
-    const rawContracts = r[9];
+    const rawKind = stripBackticks(r[9]);
+    const isIter = rawKind === "iter";
+    const rawContracts = r[10];
     const contracts = parseContractsCell(rawContracts);
-    const specRef = r[10];
+    const specRef = r[11];
 
     methodRows.push({
       rawHost,
@@ -543,6 +548,7 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
       rawParams,
       rawRet,
       retView,
+      rawKind,
       rawContracts,
       contracts,
       specRef,
@@ -575,6 +581,7 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
               contracts,
               specRef,
               isTargetAlias: !jniHostSet.has(h),
+              isIter,
             });
           }
         }
@@ -749,6 +756,7 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "  readonly contracts: readonly string[];",
     "  readonly specRef: string;",
     "  readonly isTargetAlias?: boolean;",
+    "  readonly isIter: boolean;",
     "}",
     "",
     `export const BUILTIN_TYPES: readonly GenBuiltinType[] = ${JSON.stringify(
@@ -852,7 +860,7 @@ function renderMethodDeclLines(m: BuiltinMethodEntry, indent = "  "): string[] {
       : m.retErr !== null
         ? ` -> ${m.retOk} ! ${m.retErr}`
         : ` -> ${m.retOk}`;
-  out.push(`${indent}pub fn ${m.name}${tpSuffix}(${paramStrs.join(", ")})${retStr}`);
+  out.push(`${indent}pub ${m.isIter ? "iter " : ""}fn ${m.name}${tpSuffix}(${paramStrs.join(", ")})${retStr}`);
   for (const c of m.contracts) {
     out.push(`${indent}  ${c}`);
   }
@@ -1125,7 +1133,7 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       "  addr: usize,",
       "}",
       "",
-      "@builtin(type_ctor, syntax = \"[]T\", ownership = \"View\", layout = \"fields\", iter_elem = \"T\")",
+      "@builtin(type_ctor, syntax = \"[]T\", ownership = \"View\", layout = \"fields\")",
       "struct Slice<T> {",
       "  data: ptr<T>,",
       "  len_and_tag: usize,",
@@ -1135,7 +1143,7 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       ...sliceMethods.flatMap((m) => renderMethodDeclLines(m)),
       "}",
       "",
-      "@builtin(type_ctor, syntax = \"[N]T\", ownership = \"Structural\", layout = \"array(T, N)\", iter_elem = \"T\")",
+      "@builtin(type_ctor, syntax = \"[N]T\", ownership = \"Structural\", layout = \"array(T, N)\")",
       "struct Array<T, const N: isize> {}",
       "",
       "impl<T, const N: isize> Array<T, N> {",
@@ -1155,7 +1163,7 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       "}",
       "",
       "// 6. 公开区间结构体与内建类型查询算符",
-      "@builtin(builtin_struct, ownership = \"Structural\", layout = \"fields\", iter_elem = \"T\")",
+      "@builtin(builtin_struct, ownership = \"Structural\", layout = \"fields\")",
       "pub struct Range<T> {",
       "  pub start: T,",
       "  pub end: T,",
@@ -1165,7 +1173,7 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       ...rangeMethods.flatMap((m) => renderMethodDeclLines(m)),
       "}",
       "",
-      "@builtin(builtin_struct, ownership = \"Structural\", layout = \"fields\", iter_elem = \"T\")",
+      "@builtin(builtin_struct, ownership = \"Structural\", layout = \"fields\")",
       "pub struct RangeInclusive<T> {",
       "  pub start: T,",
       "  pub end: T,",
@@ -1206,7 +1214,7 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       "  DynamicLiteralPoolDisabled = \"dynamic literal pool is not enabled\",",
       "}",
       "",
-      "@builtin(opaque_struct, ownership = \"SharedValue\", drop = \"NeedsDrop\", layout = \"fields\", iter_elem = \"char\")",
+      "@builtin(opaque_struct, ownership = \"SharedValue\", drop = \"NeedsDrop\", layout = \"fields\")",
       "pub struct String {",
       "  data: ptr<u8>,",
       "  len_and_tag: usize,",
@@ -1216,7 +1224,7 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       ...stringMethods.flatMap((m) => renderMethodDeclLines(m)),
       "}",
       "",
-      "@builtin(view, ownership = \"View\", layout = \"fields\", iter_elem = \"char\")",
+      "@builtin(view, ownership = \"View\", layout = \"fields\")",
       "pub struct str {",
       "  data: ptr<u8>,",
       "  len_and_tag: usize,",
@@ -1226,7 +1234,7 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       ...strMethods.flatMap((m) => renderMethodDeclLines(m)),
       "}",
       "",
-      "@builtin(literal_str, ownership = \"TrivialCopy\", layout = \"fields\", iter_elem = \"char\")",
+      "@builtin(literal_str, ownership = \"TrivialCopy\", layout = \"fields\")",
       "pub struct literal {",
       "  data: ptr<u8>,",
       "  len_and_tag: usize,",
@@ -1250,7 +1258,7 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       "## 3. `Vec<T>` 名义蓝图声明",
       "",
       "```jenny_decl",
-      "@builtin(opaque_struct, ownership = \"UniqueMove\", drop = \"NeedsDrop\", layout = \"fields\", iter_elem = \"T\")",
+      "@builtin(opaque_struct, ownership = \"UniqueMove\", drop = \"NeedsDrop\", layout = \"fields\")",
       "pub struct Vec<T> {",
       "  data: ptr<T>,",
       "  len: isize,",
@@ -1281,7 +1289,7 @@ export function generateBuiltinJniFiles(reg: ParsedBuiltinRegistry): ReadonlyMap
       "  Full(T),",
       "}",
       "",
-      "@builtin(opaque_struct, ownership = \"UniqueMove\", drop = \"NeedsDrop\", layout = \"fields\", iter_elem = \"T\")",
+      "@builtin(opaque_struct, ownership = \"UniqueMove\", drop = \"NeedsDrop\", layout = \"fields\")",
       "pub struct SlotBuf<T> {",
       "  buf: ptr<T>,",
       "  len: isize,",

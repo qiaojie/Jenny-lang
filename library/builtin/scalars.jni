@@ -79,14 +79,18 @@
 | `[]T` | `get` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `core/01 §2` |
 | `[]T` | `get_opt` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
 | `[]T` | `to_string` | `(self)` | `String` | `—` | `—` | `core/01 §3.1` |
-| `[]T` | `enumerate` | `(self)` | `Vec<(isize, T)>` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `[]T` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素 | `next/00 §7.2` |
+| `[]T` | `enumerate` | `(self)` | `(isize, T)` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `[N]T` | `len` | `(self)` | `isize` | `—` | `ensures result == N` | `core/01 §2` |
 | `[N]T` | `get` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `core/01 §2` |
 | `[N]T` | `get_opt` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
-| `[N]T` | `enumerate` | `(self)` | `Vec<(isize, T)>` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `[N]T` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
+| `[N]T` | `enumerate` | `(self)` | `(isize, T)` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `T?` | `take` | `(mut self)` | `T?` | `—` | `ensures self == null` | `core/01 §6`, `surface/03 §1` |
 | `Range<T>`, `RangeInclusive<T>` | `is_empty` | `(self)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `Range<T>`, `RangeInclusive<T>` | `contains` | `(self, item: T)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
+| `Range<T>` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
+| `RangeInclusive<T>` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
 | 全体 12 定宽标量 `S` | `to_string` | `(self)` | `String` | `—` | `—` | `core/01 §3.1` |
 | 11 个数值/字符定宽标量 `S` | `as<U>` | `(self)` | `U` | `—` | `—` | `core/01 §1.3` |
 | 11 个数值/字符定宽标量 `S` | `try_as<U>` | `(self)` | `U ! CastError` | `—` | `—` | `core/01 §1.3` |
@@ -498,7 +502,7 @@ struct ptr<T> {
   addr: usize,
 }
 
-@builtin(type_ctor, syntax = "[]T", ownership = "View", layout = "fields", iter_elem = "T")
+@builtin(type_ctor, syntax = "[]T", ownership = "View", layout = "fields")
 struct Slice<T> {
   data: ptr<T>,
   len_and_tag: usize,
@@ -516,10 +520,11 @@ impl<T> Slice<T> {
   pub fn get(self, i: isize) -> T ! BoundsError
   pub fn get_opt(self, i: isize) -> T?
   pub fn to_string(self) -> String
-  pub fn enumerate(self) -> Vec<(isize, T)>
+  pub iter fn iterate(self) -> T
+  pub iter fn enumerate(self) -> (isize, T)
 }
 
-@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)", iter_elem = "T")
+@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)")
 struct Array<T, const N: isize> {}
 
 impl<T, const N: isize> Array<T, N> {
@@ -527,7 +532,8 @@ impl<T, const N: isize> Array<T, N> {
     ensures result == N
   pub fn get(self, i: isize) -> T ! BoundsError
   pub fn get_opt(self, i: isize) -> T?
-  pub fn enumerate(self) -> Vec<(isize, T)>
+  pub iter fn iterate(self) -> T
+  pub iter fn enumerate(self) -> (isize, T)
 }
 
 @builtin(type_ctor, syntax = "T?", ownership = "Structural", layout = "nullable(T)")
@@ -544,7 +550,7 @@ struct HeapBox<T> {
 }
 
 // 6. 公开区间结构体与内建类型查询算符
-@builtin(builtin_struct, ownership = "Structural", layout = "fields", iter_elem = "T")
+@builtin(builtin_struct, ownership = "Structural", layout = "fields")
 pub struct Range<T> {
   pub start: T,
   pub end: T,
@@ -553,9 +559,10 @@ pub struct Range<T> {
 impl<T: Ord> Range<T> {
   pub fn is_empty(self) -> bool
   pub fn contains(self, item: T) -> bool
+  pub iter fn iterate(self) -> T
 }
 
-@builtin(builtin_struct, ownership = "Structural", layout = "fields", iter_elem = "T")
+@builtin(builtin_struct, ownership = "Structural", layout = "fields")
 pub struct RangeInclusive<T> {
   pub start: T,
   pub end: T,
@@ -564,6 +571,7 @@ pub struct RangeInclusive<T> {
 impl<T: Ord> RangeInclusive<T> {
   pub fn is_empty(self) -> bool
   pub fn contains(self, item: T) -> bool
+  pub iter fn iterate(self) -> T
 }
 
 @builtin(type_query, query = "sizeof")

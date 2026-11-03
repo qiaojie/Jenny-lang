@@ -1,0 +1,10 @@
+// case: E0349-N1
+// spec: P-23 §2.3 第 2 条（`builtin_iteration_declaration_proposal.md`）——iter fn 调用不是值，赋给局部变量属非法位置
+// expect: E0349
+// mode: run
+// milestone: M5
+
+fn bad(v: Vec<i64>) -> i64 {
+  val e = v.enumerate();
+  return 0
+}

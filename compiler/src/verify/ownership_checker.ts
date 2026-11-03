@@ -30,6 +30,7 @@ import type { SourceSpan } from "../frontend/span.ts";
 import type { CoreArg, CoreExpr, CoreFn, CoreStmt, CoreType, DesugarResult, FnSig, ParamMode } from "../hir/core_ast.ts";
 import { armTailExpr } from "../hir/core_ast.ts";
 import { skip } from "./skip_audit.ts";
+import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
 import {
   autoDeref,
   builtinSig,
@@ -189,6 +190,8 @@ class Checker {
   /** 当前返回位置的期望返回类型：函数 fn.ret / 闭包 ret（验收 B3——闭包体内 return 同样走视图逃逸检查） */
   private curRet: CoreType | null = null;
   private curTypeParams: ReadonlySet<string> = new Set();
+  /** R5-M4：视图判定用形参集——约束可证非视图的 `T`（`T: TrivialCopy` 或 `T: 标量类型集`）已剔除，无约束 `T` 保守保留 */
+  private viewParams: ReadonlySet<string> = new Set();
   private curImpl: FlowImpl | null = null;
   private legalRet: ReadonlySet<string> = new Set();
   /** S2.1b-2 O2：branch 臂尾表达式在其作用域内算出的来源（键为尾表达式节点） */
@@ -237,7 +240,7 @@ class Checker {
   }
 
   private isViewTy(ty: CoreType | null): boolean {
-    return isView(this.model, ty, this.curTypeParams);
+    return isView(this.model, ty, this.viewParams);
   }
 
   /** 栈 `dyn Trait` / `mut dyn Trait`（name 键 "dyn" / "mutdyn"）——S1.3 B1 视图公理 */
@@ -374,6 +377,18 @@ class Checker {
     if (ty !== null && ty.kind === "name" && ty.args.length === 0 && this.curTypeParams.has(ty.name)) {
       const bounds = this.curFn?.typeParamBounds?.[ty.name] ?? [];
       if (bounds.includes("TrivialCopy")) return "trivial";
+      // P-23 §2.3 第 7 条（P-17 §2.4 规则 3）：类型集界全部候选均 TrivialCopy → T 按值复制
+      if (
+        bounds.some(
+          (b) =>
+            b in BUILTIN_TYPE_SET_ALIASES &&
+            BUILTIN_TYPE_SET_ALIASES[b]!.every(
+              (m) => storageClass(this.model, { kind: "name", name: m, args: [] }) === "trivial",
+            ),
+        )
+      ) {
+        return "trivial";
+      }
       if (bounds.includes("SharedValue")) return "shared";
       return "unique";
     }
@@ -477,6 +492,12 @@ class Checker {
     this.curFn = fn;
     this.curRet = fn.ret;
     this.curTypeParams = new Set(fn.typeParams);
+    this.viewParams = new Set(
+      fn.typeParams.filter((n) => {
+        const bs = fn.typeParamBounds?.[n] ?? [];
+        return !bs.some((b) => b === "TrivialCopy" || b in BUILTIN_TYPE_SET_ALIASES);
+      }),
+    );
     this.curImpl = { ret: new Set(), dests: new Map() };
     this.seqCounter = fn.params.length;
     this.frameScopeSeqs = [0];
@@ -487,14 +508,14 @@ class Checker {
     if (
       fn.isDrop &&
       fn.owner !== null &&
-      isView(this.model, { kind: "name", name: fn.owner, args: [] }, this.curTypeParams)
+      isView(this.model, { kind: "name", name: fn.owner, args: [] }, this.viewParams)
     ) {
       this.err(E0226, fn.span, `视图类型 ${fn.owner} 不得定义 drop 钩子`);
     }
     const tp = this.curTypeParams;
     const legalRet = new Set<string>(["static"]);
     const bindings = fn.params.map((p, i): Binding => {
-      const view = isView(this.model, p.ty, tp);
+      const view = isView(this.model, p.ty, this.viewParams);
       if (view) legalRet.add(`in:${p.name}`);
       if (placeCanEscape(this.model, p, tp)) legalRet.add(`place:${p.name}`);
       const mutDyn = this.isMutDynTy(p.ty);
@@ -813,7 +834,7 @@ class Checker {
       // 视图载荷的借用绑定经宿主溯源：形参宿主记 In，局部视图宿主并入其 Origin
       // （core/02 §4.6 / core/03 §2；宿主临时值的 Live 覆盖整个模式语句，不查 Temp）
       const origin = new Set<string>();
-      if (isView(this.model, ty, this.curTypeParams) && st.host !== null) {
+      if (isView(this.model, ty, this.viewParams) && st.host !== null) {
         this.hostViewOrigin(st.host, origin);
       }
       // 宿主锁（core/02 §4.1–§4.4）：借用绑定存活期宿主锁定。
@@ -856,7 +877,7 @@ class Checker {
     }
     if (ty === null && st.ty === null) { this.unknownSites++; skip("bind-type", "capability", `${st.name}@${st.span.startLine}`); }
     const origin = new Set<string>();
-    if (isView(this.model, ty, this.curTypeParams)) {
+    if (isView(this.model, ty, this.viewParams)) {
       const { org, via } = this.destViewOrigin(ty, st.init);
       for (const t of org) origin.add(t);
       // 语句级临时值不得越过本语句进入绑定（core/03 §3.4）
@@ -1061,7 +1082,7 @@ class Checker {
     }
     // S1.3 B1：视图返回（含 `T → dyn` 隐式擦除）是借用/视图转发，不是拥有值移交
     const rt = this.curRet;
-    if (!skipView && isView(this.model, rt, this.curTypeParams)) {
+    if (!skipView && isView(this.model, rt, this.viewParams)) {
       this.checkExprOnce(value);
       return;
     }
@@ -1097,7 +1118,7 @@ class Checker {
    */
   private checkRetView(value: CoreExpr, span: SourceSpan): void {
     const rt = this.curRet;
-    if (!isView(this.model, rt, this.curTypeParams)) return;
+    if (!isView(this.model, rt, this.viewParams)) return;
     // 栈闭包逃逸（core/03 §1.1 两分 (b) / §3.5）：fn 类型值不得离开本次调用，
     // 唯一豁免是构造点的零捕获字面量（F5）——包括直接返回 fn 形参（E0205-N2）
     if (rt !== null && rt.kind === "closure") {
@@ -1746,10 +1767,10 @@ class Checker {
     }
     // FlowContract：只由签名决定的合法边（前向引用 / 函数值被调回退此处）
     const tp = new Set(sig.typeParams);
-    const mutViewDests = sig.params.filter((p) => p.mode === "mut" && isView(this.model, p.ty, tp));
+    const mutViewDests = sig.params.filter((p) => p.mode === "mut" && isView(this.model, p.ty, this.viewParams));
     apply("static", -1, "ret");
     sig.params.forEach((p, i) => {
-      if (isView(this.model, p.ty, tp)) {
+      if (isView(this.model, p.ty, this.viewParams)) {
         apply("in", i, "ret");
         for (const d of mutViewDests) apply("in", i, d.name);
       } else if (placeCanEscape(this.model, p, tp)) {
@@ -2349,7 +2370,7 @@ class Checker {
         // 验收 B3：闭包体内 return 按闭包自身 ret 检查——Legal(ret) 同形参规则重建
         const clLegal = new Set<string>(["static"]);
         for (const p of e.params) {
-          if (isView(this.model, p.ty, this.curTypeParams)) clLegal.add(`in:${p.name}`);
+          if (isView(this.model, p.ty, this.viewParams)) clLegal.add(`in:${p.name}`);
           if (placeCanEscape(this.model, p, this.curTypeParams)) clLegal.add(`place:${p.name}`);
         }
         // S2.1b-2 O4（验收 B2）：In(env) 补位——捕获的全部来源令牌对闭包体内合法
@@ -2443,7 +2464,7 @@ class Checker {
         e.fields.forEach((f, i) => this.consumeInit(f, false, st?.fields[i]?.ty ?? null));
         if (e.kind === "struct") break;
         // C3.2：视图不得驻留堆上（core/03 §3.1）
-        if (isView(this.model, { kind: "name", name: e.typeName, args: [] }, this.curTypeParams)) {
+        if (isView(this.model, { kind: "name", name: e.typeName, args: [] }, this.viewParams)) {
           this.err(E0203, e.span, `视图类型 ${e.typeName} 不得驻留堆上`);
         }
         break;
