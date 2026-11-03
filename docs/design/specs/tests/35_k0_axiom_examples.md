@@ -264,11 +264,11 @@ fn bad(own v: Vec<Elem>, own e: Elem) {
 依据：A8；core/01 §2、core/04 §5.3。卡片：不适用——卡片模板没有承接 A8 的行（K0 A8 无“承接”项），下标与偏移的检查不随存储类别变化。
 
 ```jenny k0 A8-P1 mode=run expect=-
-pub fn sum_prefix(buf: []i64, n: isize) -> i64 {
+pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
   var acc: i64 = 0
   guard n <= buf.len() else { return acc }
   uncheck(buf) {
-    var i: isize = 0
+    var i: i64 = 0
     while i < n {
       acc = acc + buf[i]
       i = i + 1
@@ -281,7 +281,7 @@ pub fn sum_prefix(buf: []i64, n: isize) -> i64 {
 `uncheck` 围栏内每次下标都有支配 guard。期望零诊断。
 
 ```jenny k0 A8-N1 mode=run expect=E0711
-fn bad(buf: []u8, i: isize) -> u8 {
+fn bad(buf: []u8, i: i64) -> u8 {
   uncheck(buf) {
     val x: u8 = buf[i]
     return x
@@ -293,7 +293,7 @@ fn bad(buf: []u8, i: isize) -> u8 {
 围栏内下标未证明在界内。期望 `E0711`。
 
 ```jenny k0 A8-P2 mode=run expect=-
-fn at(xs: []i64, i: isize) -> i64 {
+fn at(xs: []i64, i: i64) -> i64 {
   return xs[i]
 }
 ```
@@ -313,7 +313,7 @@ struct Item { n: i64 }
 impl Item {
   fn add(mut self, k: i64) {}
 }
-fn good(mut v: Vec<Item>, i: isize) {
+fn good(mut v: Vec<Item>, i: i64) {
   v[i].add(v.len())
 }
 ```
@@ -328,7 +328,7 @@ impl Item {
 fn push_and_get(mut v: Vec<Item>) -> i64 {
   return 0
 }
-fn bad(mut v: Vec<Item>, i: isize) {
+fn bad(mut v: Vec<Item>, i: i64) {
   v[i].add(push_and_get(mut v))
 }
 ```

@@ -1,0 +1,11 @@
+// case: E0345-N21
+// spec: core/01 §1 下标规则（S2.1b-3 二次复验 R-B3：字面量复合式按结果类型定向——`true && true` 定型 `bool` 进不了 `isize` 兼容位）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  var a: [4]i64 = [4]i64 { fill: 0 }
+  val t: i64 = a[true && true]
+  return t
+}

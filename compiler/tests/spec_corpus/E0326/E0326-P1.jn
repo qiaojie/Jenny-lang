@@ -7,7 +7,7 @@
 
 struct Session { user_id: i64 }
 fn show(n: i64) {}
-fn good(v: Vec<Session>, i: isize) {
+fn good(v: Vec<Session>, i: i64) {
   rcheck(v) {
     val g: borrow Session = v[i]
     show(g.user_id)

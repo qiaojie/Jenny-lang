@@ -1,9 +1,9 @@
 // case: E0345-N15
-// spec: core/01 §1 下标规则、§1.4 第 1 条（P-22 裁定：标量下标须为 isize，其他整型显式 .as<isize>()）
+// spec: core/01 §1 下标规则、§1.4 第 1 条（P-22 裁定选 A：下标须兼容 isize，无符号整型须显式 .as<isize>()）
 // expect: E0345
 // mode: run
 // milestone: M5
 
-fn bad(a: [3]i64, i: i64) -> i64 {
+fn bad(a: [3]i64, i: u8) -> i64 {
   return a[i]
 }

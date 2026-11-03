@@ -9,14 +9,17 @@
 import type { SourceSpan } from "../frontend/span.ts";
 import type { ModuleFile, TypeExpr } from "../frontend/surface_ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
+import { DEFERRED_HOSTS } from "./predicates.ts";
 
 export const E0301 = "E0301_REDUNDANT_HANDLE_NULLABLE";
 export const E0302 = "E0302_NULLABLE_DYN";
 export const E0303 = "E0303_BRAND_OUTSIDE_BUMPARENA";
+export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
 export const W0301 = "W0301_BOXED_OPTION_SUSPECT";
 export const W0302 = "W0302_NONCANONICAL_SHARED";
 
 const FIX: Record<string, string> = {
+  [E0109]: "该延迟域属主类型随对应 vNext 卷回归；MVP 内的共享/同步需求暂以 heap T 与值语义表达。",
   [E0301]: "handle T 已内建 null（idx = -1），去掉 ?：写 handle T；要指向可空值写 handle T?。",
   [E0302]: "trait 对象不定长，不能放进 Option。可空的堆上多态写 heap? dyn P（或 gc? dyn P）。",
   [E0303]: "品牌实参 'a 只能写在 BumpArena<'a> 与 arena('a) T 里；其余位置去掉品牌。",
@@ -32,8 +35,8 @@ function diag(out: SemaDiagnostic[], code: string, message: string, span: Source
   out.push({ code, message, fixRecipe: FIX[code], span });
 }
 
-/** 递归检查一棵类型树；brandOk = 当前节点处在 BumpArena<...> 的实参位 */
-function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean): void {
+/** 递归检查一棵类型树；brandOk = 当前节点处在 BumpArena<...> 的实参位；localTypes = 本模块声明的类型名（延迟属主名被本地声明遮蔽时不门禁） */
+function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean, localTypes: ReadonlySet<string>): void {
   switch (t.kind) {
     case "TypeBrand":
       if (!brandOk) diag(out, E0303, `品牌实参 '${t.name} 不在 BumpArena<'a> 位置`, t.span);
@@ -43,7 +46,7 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean): void {
         diag(out, E0301, "handle? T 叠加了冗余的可空：句柄自身已含 null", t.span);
       }
       if (t.inner.kind === "TypeDyn") diag(out, E0302, "dyn 对象不能作 Option 载荷", t.span);
-      checkType(t.inner, out, false);
+      checkType(t.inner, out, false, localTypes);
       return;
     case "TypeRef":
       // inner 直接是 T?（不经分组括号）才告警；heap (T?) 是显式意图
@@ -57,28 +60,34 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean): void {
           t.inner.path[0] === "Atomic" && t.inner.segArgs[0].length === 1;
         if (t.params.includes("readonly") || atomicInner) diag(out, W0302, "shared 类型未写成规范形", t.span);
       }
-      checkType(t.inner, out, false);
+      checkType(t.inner, out, false, localTypes);
       return;
     case "TypeName": {
+      // S2.1b-3 二次复验 R-M2：延迟域属主类型名（FiberLocal/ThreadLocal/锁族……）在类型位出现即门禁域——
+      // 产生式门禁只能拦语法节点，拦不到具名类型，此处补发真实 E0109（本地声明的同名类型不拦）
+      const head = t.path[t.path.length - 1] ?? "";
+      if (DEFERRED_HOSTS.has(head) && !localTypes.has(head)) {
+        diag(out, E0109, `延迟域属主类型 \`${head}\` 未放开（随对应 vNext 卷回归）`, t.span);
+      }
       // 品牌实参只许出现在 BumpArena 段的实参位（每段各自判定）
       t.segArgs.forEach((args, i) => {
-        for (const a of args) checkType(a, out, t.path[i] === "BumpArena");
+        for (const a of args) checkType(a, out, t.path[i] === "BumpArena", localTypes);
       });
       return;
     }
     case "TypeArray":
     case "TypeSlice":
-      checkType(t.elem, out, false);
+      checkType(t.elem, out, false, localTypes);
       return;
     case "TypeTuple":
-      for (const i of t.items) checkType(i, out, false);
+      for (const i of t.items) checkType(i, out, false, localTypes);
       return;
     case "TypeFn":
-      for (const p of t.params) checkType(p, out, false);
-      checkType(t.ret.type, out, false);
+      for (const p of t.params) checkType(p, out, false, localTypes);
+      checkType(t.ret.type, out, false, localTypes);
       return;
     case "TypeResult":
-      checkType(t.ok, out, false);
+      checkType(t.ok, out, false, localTypes);
       return;
     case "TypeDyn":
     case "TypeConstArg":
@@ -86,9 +95,19 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean): void {
   }
 }
 
-/** 收集模块里每棵最外层类型树并检查（子类型由 checkType 递归，不重复收集） */
-export function checkTypeWellformed(file: ModuleFile): SemaDiagnostic[] {
+/** 收集模块里每棵最外层类型树并检查（子类型由 checkType 递归，不重复收集）。allowVnext 与前端 --allow-vnext 同义：抑制 E0109 门禁码输出跑语义 */
+export function checkTypeWellformed(file: ModuleFile, allowVnext = false): SemaDiagnostic[] {
   const out: SemaDiagnostic[] = [];
+  // 本模块声明的类型名：用户类型若与延迟属主同名（`struct Fiber`、`struct Channel`），其使用归用户类型不门禁
+  const localTypes = new Set<string>();
+  for (const d of file.items) {
+    if (
+      d.kind === "StructDecl" || d.kind === "EnumDecl" || d.kind === "ErrorDecl" ||
+      d.kind === "TraitDecl" || d.kind === "TypeAliasDecl"
+    ) {
+      localTypes.add(d.name);
+    }
+  }
   const seen = new Set<object>();
   const walk = (v: unknown): void => {
     if (v === null || typeof v !== "object" || seen.has(v)) return;
@@ -99,7 +118,7 @@ export function checkTypeWellformed(file: ModuleFile): SemaDiagnostic[] {
     }
     const rec = v as Record<string, unknown>;
     if (typeof rec.kind === "string" && TYPE_KINDS.has(rec.kind)) {
-      checkType(v as TypeExpr, out, false);
+      checkType(v as TypeExpr, out, false, localTypes);
       return;
     }
     for (const [k, val] of Object.entries(rec)) {
@@ -107,6 +126,7 @@ export function checkTypeWellformed(file: ModuleFile): SemaDiagnostic[] {
     }
   };
   walk(file);
+  if (allowVnext) return out.filter((d) => d.code !== E0109);
   return out;
 }
 

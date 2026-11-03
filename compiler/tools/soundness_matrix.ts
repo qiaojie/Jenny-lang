@@ -74,7 +74,8 @@ function transitExpr(tr: string, s: { pre: string[]; e: string }, vt: Vt): { pre
     case "nested_if": return { pre: s.pre, e: `if n > 0 { if n > 1 { ${s.e} } else { ${p} } } else { ${p} }` };
     case "match_block": return { pre: s.pre, e: `match n { 0 -> { ${s.e} } _ -> { ${p} } }` };
     case "match_arm_bind": return { pre: s.pre, e: `match n { 0 -> { val t: ${vt} = ${s.e}; t } _ -> { ${p} } }` };
-    case "if_is": return { pre: [...s.pre, `val ov: ${vt}? = ${s.e}`], e: `if ov is some(v) { v } else { ${p} }` };
+    // `(${vt})?`：可空须分组——`[]T?` 的 `?` 按规范属于元素类型，`some` 模式要求宿主本身可空（二次复验 R-B3 模式形态检查抓出）
+    case "if_is": return { pre: [...s.pre, `val ov: (${vt})? = ${s.e}`], e: `if ov is some(v) { v } else { ${p} }` };
     case "null_coal": return { pre: s.pre, e: `(null ?? ${s.e})` };
     case "catch": return { pre: s.pre, e: `ev() catch ${s.e}` };
     case "call_id": return { pre: s.pre, e: `id(${s.e})` };
@@ -457,6 +458,9 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
     `struct Wf { hf: fn(isize) -> i64 }`,
     `struct Gb<T> { v: T }`,
     `impl Gb<T> { pub fn get(self) -> T { return self.v } }`,
+    `struct Gn<const N: isize> { d: [N]u8 }`,
+    `fn gn<const N: isize>(a: [N]u8) -> i64 { return 0 }`,
+    `fn ge<T>(x: T) -> i64 { return 0 }`,
     `fn mk2() -> heap Ib2 { return new heap Ib2 { x: 1 } }`,
     `fn mkf() -> fn(isize) -> i64 { return fn[]() -> i64 => 7 }`,
     `fn takei(x: i64) { }`,
@@ -464,7 +468,7 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
     `enum Ep { A(heap Ib2), B }`,
   ];
   const add = (id: string, body: string, expect: "reject" | "accept", code?: string, sig?: string): void => {
-    const text = [...pre, sig ?? `fn f(b: bool, n: isize, m: i64, x8: u8, fd: f64, p: []u8) -> i64 {`, `  ${body}`, `  return 0`, `}`].join("\n");
+    const text = [...pre, sig ?? `fn f(b: bool, n: isize, m: i64, m32: i32, m8: i8, x8: u8, uz: usize, fd: f64, p: []u8) -> i64 {`, `  ${body}`, `  return 0`, `}`].join("\n");
     out.push({ cell: { id: `extra/${id}`, source: text, expect, expectCode: code }, unit: unitOf(`type/extra/${id}`, text) });
   };
   // B3：数组长度（能求值的按值比较）
@@ -483,6 +487,13 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("arrow/ret", `val c: fn() -> i64 = fn[]() -> i64 => true`, "reject", "E0345");
   add("gen/field", `val gb = Gb<bool> { v: true }; val y: i64 = gb.v`, "reject", "E0345");
   add("gen/method", `val gb = Gb<bool> { v: true }; val y: i64 = gb.get()`, "reject", "E0345");
+  // 二次复验 R-B2：常量泛型——调用点按实参数组长度推 N，实例化字段类型把 N 替换为实参后再比长度
+  add("genc/call_ok", `var a3: [3]u8 = [3]u8 { fill: 0 }; gn(a3)`, "accept");
+  add("genc/call_ok4", `var a4: [4]u8 = [4]u8 { fill: 0 }; gn(a4)`, "accept");
+  add("genc/inst_ok", `val g = Gn<3> { d: [3]u8 { fill: 0 } }`, "accept");
+  add("genc/inst_bad", `val g = Gn<3> { d: [4]u8 { fill: 0 } }`, "reject", "E0345");
+  add("genc/inst_read", `val g = Gn<3> { d: [3]u8 { fill: 0 } }; val t: [3]u8 = g.d`, "accept");
+  add("genc/elem_infer", `ge(true)`, "accept");
   add("comp/assign_bool", `var x: i64 = 0; x += true`, "reject", "E0345");
   add("comp/assign_str", `var x: i64 = 0; x += "a"`, "reject", "E0345");
   add("comp/assign_narrow", `var x: u8 = 1; x += n`, "reject", "E0345");
@@ -499,14 +510,20 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   // B1：块内未标注绑定遮蔽外部同名
   add("block/shadow", `val t: i64 = 1; val y: i64 = if b { val t = Ib2 { x: 1 }; t } else { 1 }`, "reject", "E0345");
   add("match/scrut_gap", `val s = Ib { x: true }; val t: i64 = match s.nope { x -> { x } }`, "reject");
-  // B2：下标类型（裁定：isize；bool/f64/str/u8 均拒）
+  // B2：下标类型（P-22 裁定选 A：兼容 isize——i64/i32/i8 正例；bool/f64/str/u8/usize 反例）
   add("idx/bool", `var a: [3]i64 = [3]i64 { fill: 0 }; val t: i64 = a[b]`, "reject", "E0345");
   add("idx/f64", `var a: [3]i64 = [3]i64 { fill: 0 }; val t: i64 = a[fd]`, "reject", "E0345");
   add("idx/str", `var a: [3]i64 = [3]i64 { fill: 0 }; val t: i64 = a["x"]`, "reject", "E0345");
   add("idx/u8", `var a: [3]i64 = [3]i64 { fill: 0 }; val t: i64 = a[x8]`, "reject", "E0345");
+  add("idx/usize", `var a: [3]i64 = [3]i64 { fill: 0 }; val t: i64 = a[uz]`, "reject", "E0345");
   add("idx/range_u8", `val t: []u8 = p[x8..x8]`, "reject", "E0345");
+  add("idx/range_usize", `val t: []u8 = p[uz..uz]`, "reject", "E0345");
   add("idx/lit", `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[2]`, "accept");
   add("idx/isize", `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[n & 3]`, "accept");
+  add("idx/i64", `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[m & 3]`, "accept");
+  add("idx/i32", `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[m32 & 3]`, "accept");
+  add("idx/i8", `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[m8 & 3]`, "accept");
+  add("idx/range_i64", `val t: []u8 = p[(m & 3)..(m & 3)]`, "accept");
   // B1 第三路径：文件级 `out.length` 把警告计入——另一函数的 W0303 不能豁免本函数的 E0348
   {
     const text = [
@@ -525,6 +542,11 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("heap/call_result", `return mk2().x`, "accept", undefined, `fn f() -> i64 {`);
   add("heap/alias", `val h: HP = new heap Ib2 { x: 1 }; return h.x`, "accept", undefined, `type HP = heap Ib2\nfn f() -> i64 {`);
   add("heap/nullable", `if h != null { return h.x }`, "accept", undefined, `fn f(h: heap? Ib2) -> i64 {`);
+  // 二次复验 R-B1：可空宿主未窄化读字段须拒（memberTyOf 不再剥 TypeNullable）；窄化与 ?. 链仍接受
+  add("nullh/field", `return h.x`, "reject", "E0345", `fn f(h: heap? Ib2) -> i64 {`);
+  add("nullh/plain", `return h.x`, "reject", "E0345", `fn f(h: Ib2?) -> i64 {`);
+  add("nullh/opt_chain", `return h?.x ?? 0`, "accept", undefined, `fn f(h: heap? Ib2) -> i64 {`);
+  add("nullh/is_narrow", `if h is some(v) { return v.x } return 0`, "accept", undefined, `fn f(h: Ib2?) -> i64 {`);
   add("heap/payload", `match e { Ep.A(p) -> { return p.x } _ -> { return 0 } }`, "accept", undefined, `fn f(e: Ep) -> i64 {`);
   add("heap/fn_field", `val w: Wf = Wf { hf: fn[](x: isize) -> i64 => x }; return w.hf(1)`, "accept", undefined, `fn f() -> i64 {`);
   add("heap/fn_call_result", `return mkf()(n)`, "accept", undefined, `fn f(n: isize) -> i64 {`);

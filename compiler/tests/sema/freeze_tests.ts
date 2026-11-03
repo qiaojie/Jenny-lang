@@ -211,7 +211,7 @@ test("T17 接收者预订命中实参视图 → E0106", () => {
 
 // T18 瞬时读不撞预订（A3-P2）：v.len() 结果非视图
 test("T18 瞬时只读调用不撞预订零诊断", () => {
-  clean(`${VEC}fn ok(mut v: Vec<Item>, i: isize) {
+  clean(`${VEC}fn ok(mut v: Vec<Item>, i: i64) {
   v[i].add(v.len())
 }`);
 });

@@ -1,0 +1,10 @@
+// case: E0345-N20
+// spec: core/01 §1.4 第 1 条（S2.1b-3 二次复验 R-B3：`some`/`ok`/`err` 模式用在类型不符的值上判 E0345，不绑 OPAQUE）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64 {
+  if n is some(x) { val y: bool = x }
+  return 0
+}

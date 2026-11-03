@@ -4,11 +4,11 @@
 // mode: run
 // milestone: M3
 
-pub fn sum_prefix(buf: []i64, n: isize) -> i64 {
+pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
   var acc: i64 = 0
   guard n <= buf.len() else { return acc }
   uncheck(buf) {
-    var i: isize = 0
+    var i: i64 = 0
     while i < n {
       acc = acc + buf[i]
       i = i + 1

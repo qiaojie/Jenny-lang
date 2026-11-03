@@ -1,0 +1,13 @@
+// case: E0348-N2
+// spec: core/01 §1.4 第 1 条（S2.1b-3 二次复验 R-B3：语句位 scrutinee 同样收口——match/for/is 的测试对象推不出 → E0348，不只在 assertCompat 里收口）
+// expect: E0348
+// mode: run
+// milestone: M5
+
+struct V { x: i64 }
+fn bad(v: V) -> i64 {
+  match v.foo { x -> { val y: i64 = x } }
+  for q in v.foo { }
+  if v.foo is some(x) { }
+  return 0
+}

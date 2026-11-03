@@ -193,7 +193,7 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
       const fileStem: string = file.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
       // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
       const segBps = segBlueprints(file, segInputs, seg.ast, localBlueprints);
-      for (const s of checkModule(seg.ast, segBps, fileStem, pkg)) {
+      for (const s of checkModule(seg.ast, segBps, fileStem, pkg, allowVnext)) {
         const key = `${s.code}@${resolve(s.span.file)}:${s.span.startLine}:${s.span.startCol}`;
         if (seen.has(key)) continue;
         seen.add(key);

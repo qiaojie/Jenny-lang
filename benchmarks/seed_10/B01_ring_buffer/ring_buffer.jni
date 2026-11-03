@@ -20,8 +20,8 @@ pub error RingError {
 
 pub struct RingBuffer {
     pub data: [8]i32
-    pub head: isize = 0
-    pub tail: isize = 0
+    pub head: i64 = 0
+    pub tail: i64 = 0
     pub len: i64 = 0
     pub capacity: i64 = 8
 

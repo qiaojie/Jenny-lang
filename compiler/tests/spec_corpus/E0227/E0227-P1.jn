@@ -6,7 +6,7 @@
 // vnext: true
 
 struct Session { user_id: i64 }
-fn read_id(v: Vec<Session>, i: isize) -> i64 {
+fn read_id(v: Vec<Session>, i: i64) -> i64 {
   rcheck(v) {
     val g: borrow Session = v[i]
     return g.user_id

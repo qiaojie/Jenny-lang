@@ -6,7 +6,7 @@
 // vnext: true
 
 struct Session { user_id: i64 }
-fn bad(v: Vec<Session>, i: isize) {
+fn bad(v: Vec<Session>, i: i64) {
   rcheck(v) {
     val g: borrow(mut) Session = v[i]
   }

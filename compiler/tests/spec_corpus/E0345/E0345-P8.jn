@@ -1,0 +1,18 @@
+// case: E0345-P8
+// spec: core/01 §1.4 第 4 条（S2.1b-3 二次复验 R-B2：常量泛型调用点按实参数组长度推 N，实例化字段类型先替换 N 再比长度）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn gn<const N: i64>(a: [N]u8) -> i64 { return 0 }
+fn g2<const N: i64>(a: [N]u8) -> [N]u8 { return a }
+struct Gn<const N: i64> { d: [N]u8 }
+fn good(b: [3]u8) -> i64 {
+  val x: i64 = gn(b)
+  val b2 = [4]u8 { fill: 0 }
+  val y: i64 = gn(b2)
+  val c: [3]u8 = g2(b)
+  val g = Gn<3> { d: [3]u8 { fill: 0 } }
+  val t: [3]u8 = g.d
+  return x + y + c[0].as<i64>() + t[0].as<i64>()
+}

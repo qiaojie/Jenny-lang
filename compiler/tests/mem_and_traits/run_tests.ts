@@ -346,7 +346,7 @@ test("literal / str / String 跨表示形式 hash() 100% 恒等且非零，支�
       val h1: u64 = hash_of(lit)
       val h2: u64 = hash_of(owned)
       val h3: u64 = hash_of(view)
-      assert(h1 != u64(0))
+      assert(h1 != u64 { 0 })
       assert(h1 == h2 && h2 == h3)
       val s_a: literal = "alpha"
       val s_b: literal = "beta"
