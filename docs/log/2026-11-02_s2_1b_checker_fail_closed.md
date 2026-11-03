@@ -259,6 +259,28 @@ b-3 开工前按用户指示先修 `jrt` 两处缺口。实现：
 
 **变异自检**（报告 §7 要求）：删 `compat` 定长比较 → 矩阵报 `arrlen` 3 格；`reportUnprovable` 改回放行 → 矩阵报 `scrut_gap` 等 3 格。均检出。
 
-**验证**：`regress` **29/29**；E27 1155 / E28 622（含 195 正例格）/ E29 59 格——异常 **0 / 0 / 7 项已登记**（`E0347/*` 名解析格 = b-4 域；另 24 格「拒绝但码不符」fail-closed 达成）；E16 386 条 run 315/315 误报 0；`tsc` 0 错误、std 8/8 零诊断、E15 D3 审计 8 项基线不变；种子 **31337、555777 各 3000** fuzz 缺陷 **0/0**；`--catalog` 309/309。**m1**（回测清单 E2 行 119→120 码）与 **m2**（E29 口径统一「7 项已登记」）已修。
+**验证**：`regress` **29/29**；E27 1155 / E28 622（含 195 正例格）/ E29 59 格——异常 **0 / 0 / 7 项已登记**（`E0347/*` 名解析格 = b-4 域；另 24 格「拒绝但码不符」fail-closed 达成）；E16 386 条 run 324/324 误报 0；`tsc` 0 错误、std 8/8 零诊断、E15 D3 审计 8 项（基线 6→8：core/01 §1.4 示例块与 next/04 arena:302 各新增 1 条；其中 2 项实为 i64 下标 E0345 而非真门禁，二次复验裁定 A 后自动恢复）；种子 **31337、555777 各 3000** fuzz 缺陷 **0/0**；`--catalog` 309/309。**m1**（回测清单 E2 行 119→120 码）与 **m2**（E29 口径统一「7 项已登记」）已修。
 
 **挂账**：E29 的 24 格码不符（`E0339/*` 各形归 E0348、`E0347/ret|ann` 归 E0345、`E0313_arg/rebind`）与 7 项 E0347 格异常同属 b-4 名字解析域，随 b-4 关闭；b-3 待独立复验。
+
+## b-3 二次复验修复轮（2026-11-03，同报告 §7 复验结论：4 Blocker / 4 Major / 3 Minor）
+
+**R-M1（裁定 A 落地）**：`checkIndexExpr` 与区间端点改 `compat(isize, ·)` 兼容位判定（含可证性前置：推不出走 `reportUnprovable`）；撤回上轮纯为旧判定的 `i64`→`isize` 改写——`benchmarks/seed_10/B01_ring_buffer/ring_buffer.jni`、E0711 系列（N1/N3/P1）、E0227-N1/P1、E0326-N1/P1、35 号语料、`type_tests`/`freeze_tests` 全部按 `git checkout f672de5~1` 撤回逐条核对；E0345-N15 反例改 `u8` 下标（i64 在裁定 A 下合法）；E28 `idx/*` 补 i64/i32/i8 正例与 u8/usize 反例。
+
+**R-B1（可空宿主）**：`memberTyOf` 不再剥 `TypeNullable`——`heap? Ib2` / `Ib2?` 未窄化读字段判 E0345；`reportUnprovable` 可空宿主归可证型错而非 E0348；`if h != null`、`?.` 链、`is some(v)` 窄化路径仍接受。
+
+**R-B2（常量泛型）**：`sigOf` 调用点按实参数组长度推 `const N`（`g<const N: i64>(a: [N]u8)` + `b: [3]u8` → N:=3，含 `[N]u8` 返回与 `A<3> { d: [N]u8 }` 实例化字段替换后再比长度）。
+
+**R-B3/R-B4（结构性收口）**：`assertProvableOperand` 统一覆盖二元两侧、`!`/`.as` 操作数、`<<`/`>>`、match/for/is 语句位 scrutinee 与无尾值臂进值位；`checkIndexExpr` 推不出走 `reportUnprovable`；`checkPatternShape` 拦 `some`/`ok`/`err` 模式形态不符（不绑 OPAQUE）；`literalNaturalType`/`literalValued` 区分逻辑运算（`a[true && true]` → E0345）；调用类型名 `u64(x)` 判 E0345（`typeNameCallee`，backend `rt.extern` 回退静默错码一并封死），语料改 `.as<u64>()`。
+
+**R-M2（gated 归因对应真实门禁）**：`gatedPending` 记账式收口——接触点先归 gated 登记，模块扫完统一结算；`moduleGated` = `featureGate(file)` ∪ `checkTypeWellformed` 的 E0109（顺序无关）；`type_wellformed` 补延迟域属主类型名门禁（`DEFERRED_HOSTS` 上移 `predicates.ts`，`FiberLocal`/`BumpArena`/锁族在类型位发真实 E0109，本模块同名声明豁免）；`--allow-vnext` 透传 `checkModule` 抑制该门禁码输出（与前端 featureGate 旁路同义），vnext 语料口径不变。
+
+**R-M4**：`sigOf` FieldExpr 字面量接收者兜底 `inferLiteralTargetType`（`"abc".len()` 恢复接受）。
+
+**规范同批**：core/01 §1 下标规则改「`isize` 兼容位（无符号整型须显式 `.as<isize>()`）」+ §1.4① 同口径 + 两处 `i64` 域残句（core/01 §1 尾部、core/04 L273）改 `isize` 域。
+
+**用例同行**：语料新增 E0345-N19/P8（常量泛型实例化长度不符 / 调用点推导正例）、N20（`some` 模式形态不符）、N21（`true && true` 进下标位）、N22/P9（可空宿主未窄化读字段 / 窄化正例）、E0348-N2（match/for/is 语句位 scrutinee 推不出）共 7 条；E28 新增 `genc/*` 6 格与 `nullh/*` 4 格。
+
+**验证**：`regress` **29/29**；E27 1155 / E28 638（+16 格）/ E29 59 格——异常 **0 / 0 / 7 项已登记**（口径同上轮）；E16 393 条 run 331/331 误报 0；`tsc` 0 错误、std 8/8 零诊断、E15 211 条（D3 8→15、D3f 39→34——全部真门禁码命中，清单已重落）；种子 **998877 ×3000** fuzz 缺陷 **0/0**；`--catalog` 309/309；跳过审计 gated 9 次均对应真实 E0109（R-M2 收口）。**m1**（日志 E16 315→324）已修；**m2**（external 宿主成员调用、`fn` 值进标量位）与 **m3**（`p?.m()` 语义未定）登记计划 §5.2。
+
+**挂账**：同上轮——E29 码不符与 7 项 E0347 格异常属 b-4 域；b-3 待独立复验。
