@@ -938,6 +938,163 @@ const GENCALL_RET: { id: string; sig: string; body: string; ret: string }[] = [
   { id: "ret_assoc", sig: `fn f() -> i64`, body: `return P.nm<i64>(7)`, ret: "7" },
 ];
 
+// ============================================================================
+// R7-B2 字典传递矩阵（T-20261103-r7-b2）：按验收方 gen43.py G/H 族等价形态，
+// 断言 sizeof<T>() / 常量实参返回值——传进字典的类型才是被测对象。
+// ============================================================================
+
+const G2_PRE = [
+  `struct P { x: i64 }`,
+  `impl P {`,
+  `  fn sz<T>(self) -> usize { return sizeof<T>() }`,
+  `  fn sa<T>(self, a: T) -> usize { return sizeof<T>() }`,
+  `  fn ss<T>(self, a: []T) -> usize { return sizeof<T>() }`,
+  `  fn cn<const N: isize>(self) -> isize { return N }`,
+  `  fn ca<const N: isize>(self, a: [N]u8) -> isize { return N }`,
+  `  fn fw<T>(self, a: T) -> usize { return self.sz<T>() }`,
+  `  fn st<T>() -> usize { return sizeof<T>() }`,
+  `  fn sc<const N: isize>() -> isize { return N }`,
+  `  fn me<T>(self, a: T) -> usize { return sz<T>() }`,
+  `}`,
+  `struct W<T> { v: T }`,
+  `impl<T> W<T> {`,
+  `  fn wz(self) -> usize { return sizeof<T>() }`,
+  `  fn wm<U>(self) -> usize { return sizeof<T>() + sizeof<U>() }`,
+  `  fn nw(own v: T) -> W<T> { return W { v: own v } }`,
+  `}`,
+  `trait Sz {`,
+  `  fn sz(self) -> usize`,
+  `  fn szm<U>(self) -> usize`,
+  `}`,
+  `impl<T> Sz for W<T> {`,
+  `  fn sz(self) -> usize { return sizeof<T>() }`,
+  `  fn szm<U>(self) -> usize { return sizeof<T>() + sizeof<U>() }`,
+  `}`,
+  `impl<T> Sz for Vec<T> {`,
+  `  fn sz(self) -> usize { return sizeof<T>() }`,
+  `  fn szm<U>(self) -> usize { return sizeof<T>() + sizeof<U>() }`,
+  `}`,
+  `struct Q { p: P }`,
+  `fn mkp() -> P { return P { x: 1 } }`,
+  `fn sz<T>() -> usize { return sizeof<T>() }`,
+  `fn fw<T>(a: T) -> usize { return sz<T>() }`,
+  `fn fw2<T>(a: []T) -> usize { return sz<T>() }`,
+  `fn fzw<T>(a: T) -> usize { return sz<[2]T>() }`,
+  `fn cn<const N: isize>() -> isize { return N }`,
+  `fn gm<T>(p: P, a: T) -> usize { return p.me(a) }`,
+  `fn rc<T>(k: i64, a: T) -> usize { if k == 0 { return sizeof<T>() } return rc(k - 1, a) }`,
+  `fn bs<T: Sz>(a: T) -> usize { return a.sz() }`,
+  `fn bszm<T: Sz>(a: T) -> usize { return a.szm<i32>() }`,
+  `fn clo<T>(a: T) -> usize { val g = fn[]() -> usize { return sz<T>() }; return g() }`,
+  `fn takew(own a: W<i32>) -> usize { return a.sz() }`,
+  `fn idu(a: usize) -> usize { return a }`,
+];
+
+/** m1 常量转发载体（现检查器对 `cn<N>()` 报 E0345——只在需要它们的格注入前导） */
+const G2_M1_PRE = [
+  `fn cf<const N: isize>() -> isize { return cn<N>() }`,
+  `fn ca<const N: isize>(a: [N]u8) -> isize { return cn<N>() }`,
+];
+
+/** 接收者形态：预备语句 + 接收者表达式（gen43 RECV 表同构） */
+const G2_RECVS: { id: string; pre: string; recv: string }[] = [
+  { id: "ann", pre: `val p: P = P { x: 1 }`, recv: `p` },
+  { id: "noann", pre: `val p = P { x: 1 }`, recv: `p` },
+  { id: "var", pre: `var p = P { x: 1 }`, recv: `p` },
+  { id: "call", pre: ``, recv: `mkp()` },
+  { id: "fld", pre: `val q = Q { p: P { x: 1 } }`, recv: `q.p` },
+  { id: "lit", pre: ``, recv: `(P { x: 1 })` },
+  { id: "heap", pre: `val p: heap P = new heap P { x: 1 }`, recv: `p` },
+  { id: "heapna", pre: `val p = new heap P { x: 1 }`, recv: `p` },
+];
+
+/** 调用形态：返回类型 × 调用串 × 期望值（gen43 CALL 表同构） */
+const G2_CALLS: { id: string; ret: "usize" | "isize"; call: string; val: string }[] = [
+  { id: "exp", ret: "usize", call: `{r}.sz<i32>()`, val: "4" },
+  { id: "sa", ret: "usize", call: `{r}.sa(n)`, val: "4" },
+  { id: "saexp", ret: "usize", call: `{r}.sa<i64>(n)`, val: "8" },
+  { id: "ss", ret: "usize", call: `{r}.ss(b0[0..2])`, val: "4" },
+  { id: "cn", ret: "isize", call: `{r}.cn<7>()`, val: "7" },
+  { id: "ca", ret: "isize", call: `{r}.ca(b)`, val: "3" },
+  { id: "fw", ret: "usize", call: `{r}.fw(n)`, val: "4" },
+];
+
+/** 非接收者形态的正例（gen43 FREE + F2 族 + §14.3 维度）；extraPre=格级附加声明 */
+const G2_OTHER: { id: string; body: string; ret: string; fret?: string; outcome?: "fail" | "fault"; extraPre?: string[] }[] = [
+  // —— 自由/关联/impl 层 ——
+  { id: "x_st", fret: "usize", body: `val r: usize = P.st<i32>(); return r`, ret: "4" },
+  { id: "x_sc", fret: "isize", body: `val r: isize = P.sc<7>(); return r`, ret: "7" },
+  { id: "x_wz", fret: "usize", body: `val w: W<i32> = W<i32> { v: 1 }; val r: usize = w.wz(); return r`, ret: "4" },
+  { id: "x_wm", fret: "usize", body: `val w: W<i32> = W<i32> { v: 1 }; val r: usize = w.wm<i64>(); return r`, ret: "12" },
+  { id: "x_wn", fret: "usize", body: `val n: i32 = 1; val r: usize = W.nw(own n).wz(); return r`, ret: "4" },
+  { id: "x_wna", fret: "usize", body: `val wa = W<i32> { v: 1 }; val r: usize = wa.wz(); return r`, ret: "4" },
+  // —— 转发（gen43 H 族） ——
+  { id: "h_fw", fret: "usize", body: `val n: i32 = 1; val r: usize = fw(n); return r`, ret: "4" },
+  { id: "h_fw2", fret: "usize", body: `val b0: [2]i32 = [1, 2]; val r: usize = fw2(b0[0..2]); return r`, ret: "4" },
+  { id: "h_cf", body: `val r: isize = cf<7>(); return r`, ret: "7", extraPre: G2_M1_PRE },
+  { id: "h_ca", body: `val b: [3]u8 = [1, 2, 3]; val r: isize = ca(b); return r`, ret: "3", extraPre: G2_M1_PRE },
+  { id: "h_gm", fret: "usize", body: `val n: i32 = 1; val pp = P { x: 1 }; val r: usize = gm(pp, n); return r`, ret: "4" },
+  { id: "h_rc", fret: "usize", body: `val n: i32 = 1; val r: usize = rc(2, n); return r`, ret: "4" },
+  { id: "h_lit", fret: "usize", body: `val r: usize = fw(1); return r`, ret: "8" },
+  // —— §14.3：复合转发 ——
+  { id: "d_fzw", fret: "usize", body: `val n: i32 = 1; val r: usize = fzw(n); return r`, ret: "8" },
+  { id: "d_szc", fret: "usize", body: `val r: usize = sz<[2]u8>(); return r`, ret: "2" },
+  // —— §14.3：T 约束 / dyn 分派（impl 层字典从接收者 dicts 取） ——
+  { id: "d_bound_impl", fret: "usize", body: `val w: W<i32> = W<i32> { v: 1 }; val r: usize = bs(w); return r`, ret: "4" },
+  { id: "d_bound_gen", fret: "usize", body: `val w: W<i32> = W<i32> { v: 1 }; val r: usize = bszm(w); return r`, ret: "8" },
+  { id: "d_dyn", fret: "usize", body: `val d: heap dyn Sz = new heap W<i32> { v: 1 }; val r: usize = d.sz(); return r`, ret: "4" },
+  // —— §14.3：内建宿主 trait impl（R7-B5） ——
+  { id: "d_vec", fret: "usize", body: `val v: Vec<i32> = Vec.new(); val r: usize = v.sz(); return r`, ret: "4" },
+  { id: "d_vec_gen", fret: "usize", body: `val v: Vec<i32> = Vec.new(); val r: usize = v.szm<i64>(); return r`, ret: "12" },
+  // —— §14.3：闭包内用外层 T ——
+  { id: "d_clo", fret: "usize", body: `val n: i32 = 1; val r: usize = clo(n); return r`, ret: "4" },
+  // —— §14.3：调用所在位置 ——
+  { id: "p_stmt", fret: "usize", body: `val w: W<i32> = W<i32> { v: 1 }; w.wz(); val r: usize = 4; return r`, ret: "4" },
+  { id: "p_arg", fret: "usize", body: `val w: W<i32> = W<i32> { v: 1 }; val r: usize = idu(w.wz()); return r`, ret: "4" },
+  { id: "p_cond", body: `val w: W<i32> = W<i32> { v: 1 }; if w.wz() == 4 { return 7 } return 0`, ret: "7" },
+  { id: "p_ret", fret: "usize", body: `val w: W<i32> = W<i32> { v: 1 }; return w.wz()`, ret: "4" },
+  { id: "p_looptail", fret: "usize", body: `val w: W<i32> = W<i32> { v: 1 }; var s: usize = 0; for i in 0..2 { s = w.wz() } return s`, ret: "4" },
+  { id: "p_match", fret: "usize", body: `val w: W<i32> = W<i32> { v: 1 }; val k: i64 = 0; val r: usize = match k { 0 -> { w.wz() } _ -> { 0 } }; return r`, ret: "4" },
+  // —— §14.3：实例字典不影响 == / 移动 / 复制 ——
+  { id: "v_eq", body: `val a = W<i32> { v: 1 }; val c = W<i32> { v: 1 }; if a == c { return 7 } return 0`, ret: "7" },
+  { id: "v_move", fret: "usize", body: `val w = W<i32> { v: 1 }; val r: usize = takew(own w); return r`, ret: "4" },
+  { id: "v_copy", fret: "usize", body: `val w = W<i32> { v: 1 }; val w2: W<i32> = w; val r: usize = w2.wz(); return r`, ret: "4" },
+  // —— §14.3：析构路径读 impl 字典（sizeof 错 → assert 挂 → fail） ——
+  { id: "v_drop", fret: "usize", body: `val d = G2D<i32> { v: 1 }; return 0`, ret: "0", outcome: undefined },
+];
+
+/** 析构路径载体：drop 钩子断言 impl 字典取到的 sizeof<T>() */
+const G2_DROP_PRE = [
+  `struct G2D<T> { v: T }`,
+  `impl<T> Drop for G2D<T> {`,
+  `  fn drop(mut self) { assert(sizeof<T>() == 4) }`,
+  `}`,
+];
+
+function g2MatrixCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  for (const rv of G2_RECVS) {
+    for (const cl of G2_CALLS) {
+      const id = `gencall/recv/${rv.id}_${cl.id}`;
+      const body =
+        `fn f() -> ${cl.ret} { val n: i32 = 1; val b: [3]u8 = [1, 2, 3]; val b0: [2]i32 = [1, 2]; ` +
+        `${rv.pre}; val r: ${cl.ret} = ${cl.call.replace("{r}", rv.recv)}; return r }`;
+      const text = [...G2_PRE, body].join("\n");
+      out.push({ cell: { id, source: text, expect: "accept", expectRet: cl.val }, unit: unitOf(`type/${id}`, text) });
+    }
+  }
+  for (const o of G2_OTHER) {
+    const id = `gencall/${o.id}`;
+    const pre = [...G2_PRE, ...(o.id === "v_drop" ? G2_DROP_PRE : []), ...(o.extraPre ?? [])];
+    const text = [...pre, `fn f() -> ${o.fret ?? "i64"} { ${o.body} }`].join("\n");
+    out.push({
+      cell: { id, source: text, expect: "accept", expectRet: o.ret, expectOutcome: o.outcome },
+      unit: unitOf(`type/${id}`, text),
+    });
+  }
+  return out;
+}
+
 /** 规则矩阵单元：值形态 × 规则。 */
 function ruleCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
@@ -1184,7 +1341,7 @@ function main(argv: readonly string[]): number {
   const only = argv.find((a) => a.startsWith("--matrix="))?.slice("--matrix=".length);
   const view = only === undefined || only === "view" ? runCells("view", viewMatrixCells(), verbose) : empty;
   const type = only === undefined || only === "type"
-    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells()], verbose)
+    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells()], verbose)
     : empty;
   const rule = only === undefined || only === "rule" ? runCells("rule", ruleCells(), verbose) : empty;
 

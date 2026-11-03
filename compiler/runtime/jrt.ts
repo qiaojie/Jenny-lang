@@ -120,6 +120,9 @@ export interface Rec {
   /** 带析构钩子的实例身份（双重析构判定）；无钩子为 null */
   readonly res: Res | null;
   readonly mv: Set<string>;
+  /** R7-B2：泛型实例的 impl 层字典（`W<i32>` → [i32 的 TypeDict]；常量位存 IntV）——
+      动态/bound 分派时由 rt.call 前插进方法调用，不参与 ==/移动/复制的值语义 */
+  readonly dicts?: readonly Value[];
 }
 export interface EnumV {
   readonly k: "enum";
@@ -127,6 +130,8 @@ export interface EnumV {
   readonly v: string;
   readonly p: Value[];
   readonly anyError?: boolean;
+  /** R7-B2：同 Rec.dicts */
+  readonly dicts?: readonly Value[];
 }
 export interface Box {
   readonly k: "box";
@@ -142,6 +147,8 @@ export interface VecV {
   readonly k: "vec";
   readonly t: string;
   buf: Buf;
+  /** R7-B5：元素字典（`impl<T> Sz for Vec<T>` 的 impl 层实参） */
+  readonly dicts?: readonly Value[];
 }
 /** SlotBuf 头：固定容量槽位缓冲区（next/10 §2.2 / library/builtin/slots.jni） */
 export interface SlotBufV {
@@ -196,6 +203,9 @@ export interface TypeDict {
   readonly trivialCopy: boolean;
   readonly needsDrop: boolean;
   readonly allowedMethods: ReadonlySet<string> | null;
+  /** R7-B2：泛型名义类型的实例实参字典（`W<i32>` 的字典 → [i32 的字典]）——
+      bound 关联函数 `T.f()` 经 callBoundStatic 由此取 impl 层字典 */
+  readonly instanceDicts?: readonly TypeDict[];
 }
 export type Value =
   | bigint
@@ -257,6 +267,13 @@ function combine(parts: readonly ("trivial" | "shared" | "unique")[]): "trivial"
 export interface MethodDef {
   readonly self: SelfMode | null;
   readonly fn: (...args: Value[]) => Value;
+  /** R7-B2：impl 层形参个数——接收者值 dicts 的前插元数（非泛型 impl 为 0） */
+  readonly implArity?: number;
+  /** R7-B2：方法声明层形参个数——调用点注解字典的消耗元数（非泛型方法为 0） */
+  readonly dictArity?: number;
+  /** R7-B2：方法层类型集约束形参的候选表（与 dictArgs 对齐；无类型集位为 null）——
+      dyn/bound 分派时按注解字典名折算 __ts 序号 */
+  readonly tsCands?: readonly (readonly string[] | null)[];
 }
 
 export interface OperatorDef {
@@ -700,14 +717,14 @@ export class Runtime {
   // ---- 记录、枚举、堆块 -------------------------------------------------------
 
   /** 构造事务（core/02 §3.2 第 3 条）：调用方先把初始化式全部求值到 init，再调用本函数 */
-  rec(t: string, init: Record<string, Value>, site: string): Rec {
+  rec(t: string, init: Record<string, Value>, site: string, dicts?: readonly Value[]): Rec {
     const desc = this.types.get(t);
     const res = desc?.hook != null ? this.newRes("inst", t, site) : null;
-    return { k: "rec", t, f: { ...init }, res, mv: new Set() };
+    return { k: "rec", t, f: { ...init }, res, mv: new Set(), dicts };
   }
 
-  enumv(t: string, v: string, p: Value[]): EnumV {
-    return { k: "enum", t, v, p };
+  enumv(t: string, v: string, p: Value[], dicts?: readonly Value[]): EnumV {
+    return { k: "enum", t, v, p, dicts };
   }
 
   private recOf(v: Value, site: string): Rec {
@@ -876,6 +893,46 @@ export class Runtime {
     return this.dictOf(undefined, site, allowedMethods, name);
   }
 
+  /** R7-B2：泛型名义类型的字典（`W<i32>` → name "W<i32>" + instanceDicts [i32 字典]）——
+      bound 泛型形参 `T := W<i32>` 的字典携带 impl 层实参，`T.f()` 经此取回 */
+  dictOfInst(name: string, instDicts: readonly TypeDict[], site: string, allowedMethods?: readonly string[] | null): TypeDict {
+    const full = instDicts.length > 0
+      ? `${name}<${instDicts.map((d) => d.name ?? "?").join(",")}>`
+      : name;
+    return { ...this.dictOfType(full, site, allowedMethods), instanceDicts: instDicts };
+  }
+
+  /** R7-B2：转发外层字典但换见证白名单（调用方 bound 与被调 bound 不同时换壳） */
+  withAllowed(td: TypeDict, allowedMethods: readonly string[] | null): TypeDict {
+    return { ...td, allowedMethods: allowedMethods === null ? null : new Set(allowedMethods) };
+  }
+
+  /** R7-B2：定长数组 `[N]T` 的字典——布局 = N × 元素布局（`sizeof<[2]T>` 须给出 2*sizeof<T>） */
+  dictOfArr(n: Value, elem: TypeDict, site: string, allowedMethods?: readonly string[] | null): TypeDict {
+    const nv = this.val(n, site);
+    const len = isInt(nv) ? nv.v : typeof nv === "bigint" ? nv : 0n;
+    const name = `[${len}]${elem.name ?? "?"}`;
+    return {
+      k: "tdict",
+      name,
+      id: this.typeId(name),
+      size: len * elem.size,
+      align: elem.align,
+      trivialCopy: elem.trivialCopy,
+      needsDrop: elem.needsDrop,
+      allowedMethods: allowedMethods == null ? null : new Set(allowedMethods),
+      instanceDicts: [elem],
+    };
+  }
+
+  /** R7-B2：按字典名折算类型集候选序号（dyn/bound 分派时 __ts 位由注解字典名决定） */
+  tsIndexOfName(name: string | null, candidates: readonly string[]): number {
+    if (name === null) return 0;
+    const norm = name === "isize" ? "i64" : name === "usize" ? "u64" : name;
+    const i = candidates.indexOf(norm);
+    return i >= 0 ? i : 0;
+  }
+
   /**
    * 计算运行期值 `v` 在规范化排序后的类型集候选列表 `candidates` 中的候选序号 `__ts_T`（P-17 §2.4 规则 4）。
    */
@@ -984,9 +1041,9 @@ export class Runtime {
     if (v === null || typeof v !== "object") return v;
     switch (v.k) {
       case "rec":
-        return { k: "rec", t: v.t, f: Object.fromEntries(Object.entries(v.f).map(([n, x]) => [n, this.copy(x)])), res: v.res, mv: new Set(v.mv) };
+        return { k: "rec", t: v.t, f: Object.fromEntries(Object.entries(v.f).map(([n, x]) => [n, this.copy(x)])), res: v.res, mv: new Set(v.mv), dicts: v.dicts };
       case "enum":
-        return { k: "enum", t: v.t, v: v.v, p: v.p.map((x) => this.copy(x)) };
+        return { k: "enum", t: v.t, v: v.v, p: v.p.map((x) => this.copy(x)), dicts: v.dicts };
       case "str":
         if (v.sb.res !== null) v.sb.res.rc++;
         return { k: "str", sb: v.sb };
@@ -1155,8 +1212,8 @@ export class Runtime {
 
   // ---- Vec（surface/03 §2；R0 §6；最坏情况：每次 push 都重新分配） -------------
 
-  vec(t: string, site: string): VecV {
-    return { k: "vec", t, buf: { res: this.newRes("buf", `Vec<${t}>`, site), cells: [] } };
+  vec(t: string, site: string, dicts?: readonly Value[]): VecV {
+    return { k: "vec", t, buf: { res: this.newRes("buf", `Vec<${t}>`, site), cells: [] }, dicts };
   }
 
   private vecOf(v: Value, site: string): VecV {
@@ -2252,13 +2309,31 @@ export class Runtime {
 
   private readonly methods = new Map<string, Map<string, MethodDef>>();
 
-  defineMethod(t: string, name: string, self: SelfMode | null, fn: (...args: Value[]) => Value): void {
+  defineMethod(
+    t: string,
+    name: string,
+    self: SelfMode | null,
+    fn: (...args: Value[]) => Value,
+    implArity = 0,
+    dictArity = 0,
+    tsCands: readonly (readonly string[] | null)[] = [],
+  ): void {
     let m = this.methods.get(t);
     if (m === undefined) {
       m = new Map();
       this.methods.set(t, m);
     }
-    m.set(name, { self, fn });
+    m.set(name, { self, fn, implArity, dictArity, tsCands });
+  }
+
+  /** R7-B2：接收者值上的 impl 层实例字典——缺失/不足是内部不一致，fail-closed 报错不猜值 */
+  private instDicts(base: Value, need: number, site: string): readonly Value[] {
+    if (need === 0) return [];
+    const d = base !== null && typeof base === "object" && "dicts" in base ? (base as { dicts?: readonly Value[] }).dicts : undefined;
+    if (d === undefined || d.length < need) {
+      throw new TypeConfusion(`jrt：方法分派需要 ${need} 个 impl 层实例字典，接收者值 ${describe(base)} 未携带 @${site}`);
+    }
+    return d.slice(0, need);
   }
 
   /** 标量关联常量（surface/03 §4.0 / next/10 §3） */
@@ -2330,11 +2405,16 @@ export class Runtime {
     throw new TypeConfusion(`jrt：期望字节数组 [N]u8，得到 ${describe(d)} @${site}`);
   }
 
-  /** 类型名.函数(...)：用户关联函数优先，其次内建（Vec.new / String.from_str 等） */
-  callStatic(t: string, name: string, args: readonly Value[], site: string): Value {
+  /** 类型名.函数(...)：用户关联函数优先，其次内建（Vec.new / String.from_str 等）；
+      dicts = __td 序前导字典（impl 层在前、声明层在后，R7-B2） */
+  callStatic(t: string, name: string, args: readonly Value[], site: string, dicts?: readonly Value[]): Value {
     const user = this.methods.get(t)?.get(name);
-    if (user !== undefined) return user.fn(...args);
-    if (t === "Vec" && (name === "new" || name === "with_capacity")) return this.vec("?", site);
+    if (user !== undefined) return user.fn(...(dicts ?? []), ...args);
+    if (t === "Vec" && (name === "new" || name === "with_capacity")) {
+      const elem = dicts?.[0];
+      const tname = elem !== null && typeof elem === "object" && "k" in elem && elem.k === "tdict" ? (elem.name ?? "?") : "?";
+      return this.vec(tname, site, dicts);
+    }
     if (t === "SlotBuf" && (name === "new" || name === "with_capacity")) {
       const cv = this.val(args[0], site);
       const cap = isInt(cv) && cv.v >= 0n ? Number(cv.v) : 0;
@@ -2399,11 +2479,15 @@ export class Runtime {
     throw new TypeConfusion(`jrt：未定义的关联函数 ${t}.${name} @${site}`);
   }
 
-  /** 方法调用：recv 为位置或值；接收者三态由被调方法声明决定（core/02 §2.5） */
-  call(recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string): Value {
+  /** 方法调用：recv 为位置或值；接收者三态由被调方法声明决定（core/02 §2.5）。
+      R7-B2：mdicts = 调用点注解的方法层字典；impl 层字典取自接收者值（dicts），
+      __ts 位按方法层类型集形参从注解字典名折算 */
+  call(recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string, mdicts?: readonly Value[]): Value {
     const v0 = this.val(recv, site);
     const base = this.deref(v0, site);
-    const tn = base !== null && typeof base === "object" && "k" in base && (base.k === "rec" || base.k === "enum") ? base.t : null;
+    const tn = base !== null && typeof base === "object" && "k" in base
+      ? base.k === "rec" || base.k === "enum" ? base.t : base.k === "vec" ? "Vec" : null
+      : null;
     // format() 不可覆写（core/04 §2 第 3 条）：错误类型上跳过用户方法表直接进内建分派
     let m = tn !== null && !(name === "format" && this.errors.has(tn)) ? this.methods.get(tn)?.get(name) : undefined;
     // S1.6：标量上的用户 impl（`impl Show for bool`）同样按类型名分派
@@ -2413,24 +2497,34 @@ export class Runtime {
       if (sm !== undefined) m = sm;
     }
     if (m !== undefined) {
+      const lead = [
+        ...this.instDicts(base, m.implArity ?? 0, site),
+        ...(mdicts ?? []),
+        ...(m.tsCands ?? []).flatMap((c, i) => {
+          if (c === null) return [] as const;
+          const d = (mdicts ?? [])[i];
+          const dn = d !== null && typeof d === "object" && "k" in d && d.k === "tdict" ? d.name : null;
+          return [this.tsIndexOfName(dn, c)] as const;
+        }),
+      ];
       // heap T 接收者自动脱壳一层：位置改指堆块内容
       const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;
       if (m.self === "own") {
-        if (isBox(v0)) return m.fn(this.unbox(this.take(recv, site), site), ...args);
-        return m.fn(this.take(recv, site), ...args);
+        if (isBox(v0)) return m.fn(...lead, this.unbox(this.take(recv, site), site), ...args);
+        return m.fn(...lead, this.take(recv, site), ...args);
       }
-      if (m.self === "mut") return m.fn(isLoc(place) ? place : this.tmp(place, site), ...args);
-      return m.fn(place, ...args);
+      if (m.self === "mut") return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
+      return m.fn(...lead, place, ...args);
     }
     return this.builtin(recv, base, name, args, site, scalarHint);
   }
 
   /** 泛型形参 `x: T` 上的受约束方法分派（next/01 §3.4 JnWitnessDict）：校验方法属于 Trait 约束见证字典 */
-  callBound(td: TypeDict | undefined, recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string): Value {
+  callBound(td: TypeDict | undefined, recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string, mdicts?: readonly Value[]): Value {
     if (td !== undefined && td.allowedMethods !== null && !td.allowedMethods.has(name)) {
       throw new TypeConfusion(`jrt：泛型见证字典未包含方法 ${name} @${site}`);
     }
-    return this.call(recv, name, args, site, scalarHint ?? (td?.name === "f32" ? "f32" : undefined));
+    return this.call(recv, name, args, site, scalarHint ?? (td?.name === "f32" ? "f32" : undefined), mdicts);
   }
 
   /** S1.6 M2：泛型体内对类型形参值调用 bound 之外的方法（绕过检查器时才会到这里） */
@@ -2438,26 +2532,38 @@ export class Runtime {
     throw new TypeConfusion(`jrt：类型形参 ${tp} 的约束不含方法 ${name} @${site}`);
   }
 
-  /** 泛型形参 `T.f(...)` 上的受约束关联函数分派（next/01 §3.4 JnWitnessDict） */
-  callBoundStatic(td: TypeDict | undefined, name: string, args: readonly Value[], site: string): Value {
+  /** 泛型形参 `T.f(...)` 上的受约束关联函数分派（next/01 §3.4 JnWitnessDict）——
+      impl 层字典取自 td.instanceDicts（T := 具体泛型类型时其字典携带），方法层字典走注解 */
+  callBoundStatic(td: TypeDict | undefined, name: string, args: readonly Value[], site: string, dicts?: readonly Value[]): Value {
     if (td === undefined || td.name === null || (td.allowedMethods !== null && !td.allowedMethods.has(name))) {
       throw new TypeConfusion(`jrt：泛型见证字典未包含关联函数 ${name} @${site}`);
     }
-    return this.callStatic(td.name, name, args, site);
+    return this.callStatic(td.name, name, args, site, [...(td.instanceDicts ?? []), ...(dicts ?? [])]);
   }
 
   /** 按指定候选类型 `typeName` 分派实例方法（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4） */
-  callForType(typeName: string, recv: Value, name: string, args: readonly Value[], site: string): Value {
+  callForType(typeName: string, recv: Value, name: string, args: readonly Value[], site: string, mdicts?: readonly Value[]): Value {
     const v0 = this.val(recv, site);
+    const base0 = this.deref(v0, site);
     const m = !(name === "format" && this.errors.has(typeName)) ? this.methods.get(typeName)?.get(name) : undefined;
     if (m !== undefined) {
+      const lead = [
+        ...this.instDicts(base0, m.implArity ?? 0, site),
+        ...(mdicts ?? []),
+        ...(m.tsCands ?? []).flatMap((c, i) => {
+          if (c === null) return [] as const;
+          const d = (mdicts ?? [])[i];
+          const dn = d !== null && typeof d === "object" && "k" in d && d.k === "tdict" ? d.name : null;
+          return [this.tsIndexOfName(dn, c)] as const;
+        }),
+      ];
       const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;
       if (m.self === "own") {
-        if (isBox(v0)) return m.fn(this.unbox(this.take(recv, site), site), ...args);
-        return m.fn(this.take(recv, site), ...args);
+        if (isBox(v0)) return m.fn(...lead, this.unbox(this.take(recv, site), site), ...args);
+        return m.fn(...lead, this.take(recv, site), ...args);
       }
-      if (m.self === "mut") return m.fn(isLoc(place) ? place : this.tmp(place, site), ...args);
-      return m.fn(place, ...args);
+      if (m.self === "mut") return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
+      return m.fn(...lead, place, ...args);
     }
     const base = this.deref(v0, site);
     return this.builtin(recv, base, name, args, site, typeName === "f32" ? "f32" : undefined);

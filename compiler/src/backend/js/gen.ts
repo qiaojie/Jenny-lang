@@ -41,6 +41,7 @@ import { BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS } from "../../sema/builti
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { canonicalTypeParts, evalLayout, evalTypeId, type TypeQueryContext } from "../../sema/type_id.ts";
 import { semaNotesOf, type SemaNotes } from "../../sema/sema_notes.ts";
+import { checkDeclRules } from "../../verify/decl_check.ts";
 
 export interface GenInput {
   readonly file: string;
@@ -78,6 +79,8 @@ interface FnInfo {
   readonly decl: FnDecl;
   readonly owner: string | null;
   readonly js: string;
+  /** R7-B2：方法所属 impl 块（impl 层形参经 implTypeParamsOf 惰算；自由函数无） */
+  readonly implDecl?: ImplDecl;
 }
 
 interface LoopCtx {
@@ -199,6 +202,16 @@ export class JsGen {
       this.file = inp.file;
       // B-α：检查器注解随文件切换——iter 源元数与运算定型宽只消费本表
       this.notes = semaNotesOf(inp.ast);
+      if (this.notes === null) {
+        // R7-B4：`jenny run` / `load` 路径不经 checkModuleReport——就地跑检查器取注解
+        // （忽略诊断，只为 B-α 表）；检查器自身异常不阻断生成，缺注解的泛型调用走 unrunnable
+        try {
+          checkDeclRules(inp.ast, inputs.filter((x) => x !== inp).map((x) => x.ast), null, []);
+        } catch {
+          // 忽略：拿不到注解的调用点按缺注解处理
+        }
+        this.notes = semaNotesOf(inp.ast);
+      }
       for (const it of inp.ast.items) {
         if (it.kind === "FnDecl" && it.body !== null) this.emitFn(it, null);
         if (it.kind === "ImplDecl") this.emitImpl(it);
@@ -320,7 +333,7 @@ export class JsGen {
               tbl = new Map();
               this.methods.set(owner, tbl);
             }
-            tbl.set(m.name, { decl: m, owner, js: `M_${ident(owner)}_${ident(m.name)}` });
+            tbl.set(m.name, { decl: m, owner, js: `M_${ident(owner)}_${ident(m.name)}`, implDecl: it });
           }
           break;
         }
@@ -725,7 +738,8 @@ export class JsGen {
   private emitType(s: StructDecl): void {
     const fields = s.members.filter((m): m is FieldDecl => m.kind === "FieldDecl").map((f) => f.name);
     const hook = this.methods.get(s.name)?.get("drop");
-    const h = hook !== undefined ? `(self) => ${hook.js}(self)` : "null";
+    // R7-B2：drop 钩子的 impl 层字典取自实例 dicts（`impl<T> Drop for G<T>` 的 sizeof<T> 用）
+    const h = hook !== undefined ? `(self) => ${hook.js}(...(self.dicts ?? []), self)` : "null";
     let meta = "";
     if (s.typeParams.length === 0 && s.name !== "Range" && s.name !== "RangeInclusive") {
       const qCtx = this.queryCtx();
@@ -773,34 +787,43 @@ export class JsGen {
     this.emit(`rt.defineError(${JSON.stringify(d.name)}, { ${vs} }${meta});`);
   }
 
+  /**
+   * impl 块的发射体形参（__td 序前段），与检查器 decl_check 同规则：
+   * `impl<P…>` 显式形参优先；`impl Gb<U>` 形参在目标实参上的，按属主类型形参
+   * 位置取、但改用目标实参上的名字（方法体里可见的是目标实参名 U）。
+   */
+  private implTypeParamsOf(d: ImplDecl): readonly TypeParam[] {
+    if (d.typeParams.length > 0) return d.typeParams;
+    const owner = implOwner(d);
+    const decl = this.structs.get(owner) ?? this.enums.get(owner);
+    const ownerTps = decl !== undefined && "typeParams" in decl ? decl.typeParams : [];
+    if (ownerTps.length === 0) return [];
+    const tgt = d.forType ?? d.target;
+    const tgtArgs = tgt.kind === "TypeName" ? (tgt.segArgs[tgt.segArgs.length - 1] ?? []) : [];
+    return ownerTps.map((tp, i) => {
+      const a = tgtArgs[i];
+      return a !== undefined && a.kind === "TypeName" && a.path.length === 1
+        && (a.segArgs[0]?.length ?? 0) === 0 && a.path[0] !== undefined
+        ? { ...tp, name: a.path[0] }
+        : tp;
+    });
+  }
+
   private emitMethodAndOp(owner: string, m: FnDecl): void {
     const self = m.params.find((p) => p.isSelf);
     const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
     this.emitFn(m, owner);
     const js = this.methods.get(owner)?.get(m.name)?.js ?? "";
-    const st = this.site(m.span);
-    // 方法级类型形参（`fn m<T>(self, x: T)`）：发射体带 __td/__ts 前导形参。
-    // R5-B3：静态可解析的调用点已直接调发射体并按显式实参建字典（见 emitGenericMethodCall）；
-    // 此包装仅作 dyn/不可解析分派的降级路径，按实参值推字典兜底（rt.call/callStatic 只传 self 与值实参）。
-    if (m.typeParams.length > 0) {
-      const dicts: string[] = [];
-      const tsArgs: string[] = [];
-      for (const tp of m.typeParams) {
-        const pi = m.params.findIndex((p) => !p.isSelf && p.type?.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === tp.name);
-        if (tp.isConst) {
-          dicts.push(pi >= 0 ? `rt.int(rt.len(rt.val(__a[${pi}], ${st}), ${st}), "isize")` : `rt.int(0n, "isize")`);
-        } else {
-          dicts.push(pi >= 0 ? `rt.dictOf(__a[${pi}], ${st}, null)` : `rt.dictOf(undefined, ${st}, null)`);
-          const cands = this.getTypeParamCandidates(tp);
-          if (cands !== null) tsArgs.push(pi >= 0 ? `rt.tsIndexOf(__a[${pi}], ${JSON.stringify(cands)}, ${st})` : "0");
-        }
-      }
-      this.emit(
-        `rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, (...__a) => ${js}(${[...dicts, ...tsArgs, "...__a"].join(", ")}));`,
-      );
-    } else {
-      this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js});`);
-    }
+    // R7-B2：登记 impl 层/方法层字典元数与类型集候选表——rt.call/callStatic 按约定
+    // 前插「值上的 impl 字典 + 调用点注解的方法字典 + __ts 折算」，不再按实参值猜字典
+    const own = this.effectiveTypeParams(m, this.contracts.get(`${owner}.${m.name}`));
+    const implArity = this.implTps.length;
+    const dictArity = own.length;
+    const tsCands = own.map((tp) => this.getTypeParamCandidates(tp));
+    const meta = implArity > 0 || dictArity > 0 || tsCands.some((c) => c !== null)
+      ? `, ${implArity}, ${dictArity}, ${JSON.stringify(tsCands)}`
+      : "";
+    this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js}${meta});`);
     const opAttr = m.attrs.find((a) => a.name === "operator");
     if (opAttr !== undefined && opAttr.args.length === 1 && opAttr.args[0]?.kind === "string") {
       const opSym = unquote(opAttr.args[0].text);
@@ -816,7 +839,7 @@ export class JsGen {
   private emitImpl(d: ImplDecl): void {
     const savedTps = this.implTps;
     const savedSelf = this.implSelf;
-    this.implTps = d.typeParams;
+    this.implTps = this.implTypeParamsOf(d);
     this.implSelf = d.forType ?? d.target;
     try {
       this.emitImplBody(d);
@@ -839,7 +862,7 @@ export class JsGen {
           tbl = new Map();
           this.methods.set(owner, tbl);
         }
-        tbl.set(m.name, { decl: m, owner, js: `M_${ident(owner)}_${ident(m.name)}` });
+        tbl.set(m.name, { decl: m, owner, js: `M_${ident(owner)}_${ident(m.name)}`, implDecl: d });
       }
     }
     for (const m of d.members) {
@@ -858,7 +881,10 @@ export class JsGen {
     const info = owner === null ? this.fns.get(d.name) : this.methods.get(owner)?.get(d.name);
     if (info === undefined || d.body === null) return;
     const blueprint = this.contracts.get(owner === null ? d.name : `${owner}.${d.name}`);
-    const tps = this.effectiveTypeParams(d, blueprint);
+    const own = this.effectiveTypeParams(d, blueprint);
+    // R7-B2：impl 层形参进发射体 __td 序前段——`impl<T> W<T>` 的方法体里 `sizeof<T>()`
+    // 直接取 __td 槽；同名形参（方法声明遮蔽 impl）不重复占位
+    const tps = owner !== null ? [...this.implTps, ...own] : own;
     const contracts = [...(blueprint?.contracts ?? []), ...d.contracts];
     const ret = d.ret ?? blueprint?.ret ?? null;
     const args = d.params.map((_, i) => `a${i}`);
@@ -1006,7 +1032,7 @@ export class JsGen {
     if (t === null || this.fn === null || this.fn.typeParams.length === 0) return -1;
     const inner = t.kind === "TypeRef" && t.ctor === "heap" ? t.inner : t;
     if (inner.kind === "TypeName" && inner.path.length === 1 && (inner.segArgs[0]?.length ?? 0) === 0) {
-      return this.fn.typeParams.indexOf(inner.path[0] ?? "");
+      return this.fn.typeParams.lastIndexOf(inner.path[0] ?? "");
     }
     return -1;
   }
@@ -1223,9 +1249,11 @@ export class JsGen {
       smark,
       ensures: [],
       olds: new Map(),
-      typeParams: [],
-      typeSetParams: new Map(),
-      emittedTsMaps: new Map(),
+      // R7-B2：闭包体继承外层函数的 __td 序——`fn f<T>(…){ fn[]…{ sz<T>() } }`
+      // 闭包里注解实参的裸 T 按外层形参序直译外层 __td 槽（JS 词法作用域内可见）
+      typeParams: saved.fn?.typeParams ?? [],
+      typeSetParams: saved.fn?.typeSetParams ?? new Map(),
+      emittedTsMaps: saved.fn?.emittedTsMaps ?? new Map(),
     };
     for (const c of caps) {
       const js = this.bind(c.name);
@@ -2060,6 +2088,12 @@ export class JsGen {
           args,
           span: e.span,
         };
+        // R7-B2：检查器把管道 fake 调用的注解记回真实 PipeExpr 节点——
+        // gen 侧新造的 callExpr 复制同一条注解，使下游查表命中
+        for (const tbl of [this.notes?.callInst, this.notes?.ctorInst]) {
+          const n = tbl?.get(e);
+          if (n !== undefined) (tbl as unknown as Map<Expr, typeof n>).set(callExpr, n);
+        }
         return { code: this.call(callExpr, want), isPlace: false };
       }
       case "PropagateExpr": {
@@ -2505,168 +2539,132 @@ export class JsGen {
   }
 
   /** 构造泛型函数调用的字典、类型集候选序号 `__ts_T`（含子集转发 `__map[__ts_U]`）与实参并生成调用代码 */
+  /** R7-B2：缺注解/发不出的泛型调用按 fail-closed 发射 unrunnable，不回退按值猜字典 */
+  private unr(why: string): string {
+    return this.tmp(`(() => { throw new J.Unrunnable(${JSON.stringify(why)}); })()`);
+  }
+
+  /** R7-B2：检查器注解的一个泛型实参 → 运行期字典/常量值 JS 代码；发不出返回 null */
+  private dictCode(t: TypeExpr, allowed: readonly string[] | null, st: string): string | null {
+    if (t.kind === "TypeConstArg") {
+      return `rt.int(rt.val(${this.gp(t.expr).code}, ${st}).v, "isize")`;
+    }
+    // 裸外层形参（含常量位）：直取当前函数的 __td 槽——类型位槽存 TypeDict、常量位槽存 IntV
+    const tpIdx = this.bareTypeParamIdx(t);
+    if (tpIdx >= 0) {
+      return allowed === null ? `__td${tpIdx}` : `rt.withAllowed(__td${tpIdx}, ${JSON.stringify(allowed)})`;
+    }
+    const r = this.resolveType(t) ?? t;
+    const al = allowed === null ? ", null" : `, ${JSON.stringify(allowed)}`;
+    switch (r.kind) {
+      case "TypeName": {
+        const nm = this.resolveOwnerName(lastSeg(r.path));
+        const targs = r.segArgs[r.segArgs.length - 1] ?? [];
+        if (targs.length > 0) {
+          const codes = targs.map((a) => this.dictCode(a, null, st));
+          if (codes.some((x) => x === null)) return null;
+          return `rt.dictOfInst(${JSON.stringify(nm)}, [${codes.join(", ")}], ${st}${al})`;
+        }
+        return `rt.dictOfType(${JSON.stringify(nm)}, ${st}${al})`;
+      }
+      case "TypeArray": {
+        const el = this.dictCode(r.elem, null, st);
+        if (el === null) return null;
+        const len = r.lenExpr !== undefined
+          ? `rt.val(${this.gp(r.lenExpr).code}, ${st}).v`
+          : `${r.len !== "" ? BigInt(r.len) : 0n}n`;
+        return `rt.dictOfArr(${len}, ${el}, ${st}${al})`;
+      }
+      case "TypeSlice":
+        return `rt.dictOfType("[]", ${st}${al})`;
+      case "TypeNullable": {
+        const inn = this.dictCode(r.inner, null, st);
+        if (inn === null) return null;
+        return `rt.dictOfInst("T?", [${inn}], ${st}${al})`;
+      }
+      case "TypeDyn":
+        return `rt.dictOfType(${JSON.stringify(`dyn ${lastSeg(r.target.path)}`)}, ${st}${al})`;
+      case "TypeRef": {
+        if (r.ctor !== "heap") return null;
+        const inn = this.dictCode(r.inner, null, st);
+        if (inn === null) return null;
+        return `rt.dictOfInst("heap", [${inn}], ${st}${al})`;
+      }
+      default:
+        return null;
+    }
+  }
+
+  /** 注解的方法层/impl 层实参 → 前导字典代码数组；任一位发不出返回 null */
+  private dictList(
+    tps: readonly TypeParam[],
+    args: readonly TypeExpr[],
+    st: string,
+  ): string[] | null {
+    const out: string[] = [];
+    for (let i = 0; i < args.length; i++) {
+      const allowed = tps[i] !== undefined ? this.allowedMethodsForTypeParam(tps[i]) : null;
+      const c = this.dictCode(args[i]!, allowed, st);
+      if (c === null) return null;
+      out.push(c);
+    }
+    return out;
+  }
+
   private emitGenericFnCall(f: FnInfo, e: Extract<Expr, { kind: "CallExpr" }>, st: string, want: TypeExpr | null = null): string {
     const blueprint = this.contracts.get(f.owner === null ? f.decl.name : `${f.owner}.${f.decl.name}`);
     const tps = this.effectiveTypeParams(f.decl, blueprint);
-    const paramIndicesByTp = tps.map((tp) => {
-      if (tp.isConst) {
-        const idx = f.decl.params.findIndex(
-          (p) =>
-            p.type !== null &&
-            p.type.kind === "TypeArray" &&
-            (p.type.lenExpr?.kind === "IdentExpr" ? p.type.lenExpr.name === tp.name : p.type.len === tp.name),
-        );
-        return idx >= 0 ? [idx] : [];
-      }
-      const indices: number[] = [];
-      f.decl.params.forEach((p, idx) => {
-        if (p.type !== null && p.type.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === tp.name) {
-          indices.push(idx);
-        }
-      });
-      if (indices.length > 0) return indices;
-      const arrIdx = f.decl.params.findIndex(
-        (p) =>
-          p.type !== null &&
-          (p.type.kind === "TypeArray" || p.type.kind === "TypeSlice") &&
-          p.type.elem.kind === "TypeName" &&
-          p.type.elem.path.length === 1 &&
-          p.type.elem.path[0] === tp.name,
-      );
-      return arrIdx >= 0 ? [arrIdx] : [];
-    });
-    const dictSrc = paramIndicesByTp.map((idxs) => idxs[0] ?? -1);
-    const usedInDict = new Set(dictSrc.filter((i) => i >= 0));
-    const args = e.args.map((a, i) => {
-      const code = this.argDemoted(a, f.decl.params[i]?.type ?? null);
-      return usedInDict.has(i) ? this.tmp(code) : code;
-    });
-    const retType = f.decl.ret?.type ?? blueprint?.ret?.type ?? null;
+    const args = e.args.map((a, i) => this.argDemoted(a, f.decl.params[i]?.type ?? null));
+    if (tps.length === 0) return this.tmp(`${f.js}(${args.join(", ")})`);
+    // R7-B2：泛型函数的字典只来自检查器注解——无注解/长度不符按 fail-closed 发 unrunnable
+    const n = this.notes?.callInst.get(e)?.v ?? null;
+    if (n === null || n.dictArgs.length < tps.length) {
+      return this.unr(`泛型函数 ${f.decl.name} 缺检查器实例化注解`);
+    }
+    const dicts: string[] = [];
     const tsArgs: string[] = [];
-    const dicts = tps.map((tp, ti) => {
-      // R5-B3：显式泛型实参优先——`g<i64>(n)` 的类型位、`m<7>()` 的常量位都按源码实参建字典，不猜值
-      const ea = e.typeArgs?.[ti];
-      if (ea !== undefined) {
-        if (ea.kind === "TypeConstArg") {
-          // R6-B-α：rt.val 只剥 Loc——值形实参须取 `.v` 剥出 bigint 再定宽，否则 IntV 被套进 .v 字段
-          return `rt.int(rt.val(${this.gp(ea.expr).code}, ${st}).v, "isize")`;
-        }
-        const eaN = this.resolveType(ea) ?? ea;
-        if (eaN?.kind === "TypeName") {
-          const nm = this.resolveOwnerName(lastSeg(eaN.path));
-          const cands2 = this.getTypeParamCandidates(tp);
-          if (cands2 !== null) {
-            const norm2 = nm === "isize" ? "i64" : nm === "usize" ? "u64" : nm;
-            tsArgs.push(String(Math.max(0, cands2.indexOf(norm2))));
-          }
-          const allowed0 = this.allowedMethodsForTypeParam(tp);
-          return `rt.dictOfType(${JSON.stringify(nm)}, ${st}${allowed0 !== null ? `, ${JSON.stringify(allowed0)}` : ", null"})`;
-        }
-      }
-      if (tp.isConst) {
-        const pi = dictSrc[ti] ?? -1;
-        if (pi >= 0 && args[pi] !== undefined) {
-          return `rt.int(rt.len(rt.val(${args[pi]}, ${st}), ${st}), "isize")`;
-        }
-        if (
-          want !== null &&
-          want.kind === "TypeArray" &&
-          retType !== null &&
-          retType.kind === "TypeArray" &&
-          (retType.lenExpr?.kind === "IdentExpr" ? retType.lenExpr.name === tp.name : retType.len === tp.name)
-        ) {
-          if (want.lenExpr !== undefined) return this.gv(want.lenExpr);
-          return `rt.int(${BigInt(want.len.replaceAll("_", ""))}n, "isize")`;
-        }
-        return `rt.int(0n, "isize")`;
-      }
-      const allowed = this.allowedMethodsForTypeParam(tp);
-      const allowedArg = allowed !== null ? `, ${JSON.stringify(allowed)}` : `, null`;
-      let explicitName: string | null = null;
-      let callerTs: string | null = null;
-      if (
-        want !== null &&
-        retType !== null &&
-        retType.kind === "TypeName" &&
-        retType.path.length === 1 &&
-        retType.path[0] === tp.name
-      ) {
-        callerTs = this.bareTypeSetParam(want);
-        const callerTpIdx = this.bareTypeParamIdx(want);
-        if (callerTpIdx >= 0 && callerTs === null) {
-          return `rt.dictOfType(__td${callerTpIdx}.name, ${st}${allowedArg})`;
-        }
-        const resolvedWant = this.resolveType(want);
-        if (resolvedWant !== null && resolvedWant.kind === "TypeName" && resolvedWant.path.length >= 1 && callerTpIdx < 0) {
-          explicitName = this.resolveOwnerName(lastSeg(resolvedWant.path));
-        }
-      }
-      const pIdxs = paramIndicesByTp[ti] ?? [];
-      for (const idx of pIdxs) {
-        const argExpr = e.args[idx]?.value;
-        if (argExpr === undefined) continue;
-        if (callerTs === null) callerTs = this.exprTypeSetParam(argExpr);
-        if (explicitName === null) explicitName = this.exprConcreteType(argExpr, false);
-      }
-      if (explicitName === null && callerTs === null) {
-        for (const idx of pIdxs) {
-          const argExpr = e.args[idx]?.value;
-          if (argExpr === undefined) continue;
-          explicitName = this.exprConcreteType(argExpr, true);
-          if (explicitName !== null) break;
-        }
-      }
-      const cands = this.getTypeParamCandidates(tp);
-      const pi = dictSrc[ti] ?? -1;
-      if (cands !== null) {
-        if (callerTs !== null) {
-          const callerCands = this.fn?.typeSetParams.get(callerTs) ?? [];
-          const mapIndices = callerCands.map((c) => Math.max(0, cands.indexOf(c)));
-          const mapKey = `${callerTs}->${tp.name}:${mapIndices.join(",")}`;
-          let mapVar = this.fn?.emittedTsMaps.get(mapKey);
-          if (mapVar === undefined) {
-            const suffix = (this.fn?.emittedTsMaps.size ?? 0) > 0 ? `_${this.fn?.emittedTsMaps.size}` : "";
-            mapVar = `__map_${ident(callerTs)}_${ident(tp.name)}${suffix}`;
-            this.emit(`const ${mapVar} = [${mapIndices.join(", ")}];`);
-            this.fn?.emittedTsMaps.set(mapKey, mapVar);
-          }
-          tsArgs.push(`${mapVar}[__ts_${ident(callerTs)}]`);
-        } else if (explicitName !== null) {
-          const norm = explicitName === "isize" ? "i64" : explicitName === "usize" ? "u64" : explicitName;
-          const k = cands.indexOf(norm);
-          if (k >= 0) {
-            tsArgs.push(String(k));
-          } else if (pi >= 0 && args[pi] !== undefined) {
-            tsArgs.push(`rt.tsIndexOf(${args[pi]}, ${JSON.stringify(cands)}, ${st})`);
-          } else {
-            tsArgs.push("0");
-          }
-        } else if (pi >= 0 && args[pi] !== undefined) {
-          tsArgs.push(`rt.tsIndexOf(${args[pi]}, ${JSON.stringify(cands)}, ${st})`);
-        } else {
-          tsArgs.push("0");
-        }
-      }
-      if (pi >= 0 && args[pi] !== undefined) {
-        const paramType = f.decl.params[pi]?.type ?? null;
-        if (paramType !== null && (paramType.kind === "TypeArray" || paramType.kind === "TypeSlice")) {
-          const hintArg = explicitName !== null ? `, ${JSON.stringify(explicitName)}` : ", null";
-          return `J.dictOfElem(rt, ${args[pi]}, ${st}${allowedArg}${hintArg})`;
-        }
-        const scHint = explicitName ?? (e.args[pi] !== undefined ? this.exprScalar(e.args[pi]!.value) : null);
-        const hintArg = scHint === "f32" || explicitName !== null ? `, ${JSON.stringify(scHint)}` : "";
-        return `rt.dictOf(${args[pi]}, ${st}${allowedArg}${hintArg})`;
-      }
-      if (explicitName !== null) {
-        return `rt.dictOfType(${JSON.stringify(explicitName)}, ${st}${allowedArg})`;
-      }
-      return `rt.dictOf(undefined, ${st}${allowedArg})`;
-    });
+    for (const [ti, tp] of tps.entries()) {
+      const code = this.dictCode(n.dictArgs[ti]!, this.allowedMethodsForTypeParam(tp), st);
+      if (code === null) return this.unr(`泛型函数 ${f.decl.name} 的第 ${ti + 1} 个泛型实参无法发射字典`);
+      const dc = this.tmp(code);
+      dicts.push(dc);
+      const tsArg = this.tsIndexArg(n.dictArgs[ti]!, tp, dc);
+      if (tsArg !== null) tsArgs.push(tsArg);
+    }
     return this.tmp(`${f.js}(${[...dicts, ...tsArgs, ...args].join(", ")})`);
   }
 
-  /** R5-B3：静态可解析的泛型方法直接调 `M_owner_m` 发射体——显式 `typeArgs` 建 `__td/__ts` 字典，
-      不经 rt.call 包装层按实参值猜字典；解析不出方法或方法无类型形参时返回 null 走原分派。 */
+  /**
+   * 类型集见证序号实参：注解实参是外层类型集形参时发静态子集转发表
+   * `__map_U_T = [i…]` + `__map_U_T[__ts_U]`（P-17 §2.4）；其余按运行期字典名折算。
+   */
+  private tsIndexArg(argTy: TypeExpr, tp: TypeParam, dc: string): string | null {
+    const cands = this.getTypeParamCandidates(tp);
+    if (cands === null) return null;
+    const inner = argTy.kind === "TypeRef" && argTy.ctor === "heap" ? argTy.inner : argTy;
+    const callerTs = inner.kind === "TypeName" && inner.path.length === 1
+      && (inner.segArgs[0]?.length ?? 0) === 0 && this.fn !== null
+      && this.fn.typeSetParams.has(inner.path[0] ?? "")
+      ? inner.path[0]!
+      : null;
+    if (callerTs !== null) {
+      const callerCands = this.fn!.typeSetParams.get(callerTs) ?? [];
+      const mapIndices = callerCands.map((c) => Math.max(0, cands.indexOf(c)));
+      const mapKey = `${callerTs}->${tp.name}:${mapIndices.join(",")}`;
+      let mapVar = this.fn!.emittedTsMaps.get(mapKey);
+      if (mapVar === undefined) {
+        const suffix = this.fn!.emittedTsMaps.size > 0 ? `_${this.fn!.emittedTsMaps.size}` : "";
+        mapVar = `__map_${ident(callerTs)}_${ident(tp.name)}${suffix}`;
+        this.emit(`const ${mapVar} = [${mapIndices.join(", ")}];`);
+        this.fn!.emittedTsMaps.set(mapKey, mapVar);
+      }
+      return `${mapVar}[__ts_${ident(callerTs)}]`;
+    }
+    return `rt.tsIndexOfName(${dc}.name, ${JSON.stringify(cands)})`;
+  }
+
+  /** R7-B2：静态可解析的泛型方法直接调 `M_owner_m` 发射体——字典全部取自检查器注解
+      （impl 层在前、方法层在后）；方法无类型形参时返回 null 走 rt.call 分派。 */
   private emitGenericMethodCall(
     c: Extract<Expr, { kind: "FieldExpr" }>,
     e: Extract<Expr, { kind: "CallExpr" }>,
@@ -2677,57 +2675,68 @@ export class JsGen {
     staticOwner: string | null,
   ): string | null {
     let key: string | null = staticOwner;
+    const note = this.notes?.callInst.get(e)?.v ?? null;
     if (key === null) {
-      let recvTy = this.exprDeclType(c.target);
+      let recvTy = note?.recvTy ?? this.exprDeclType(c.target);
       if (recvTy?.kind === "TypeRef" && recvTy.ctor === "heap") recvTy = recvTy.inner;
       key = recvTy?.kind === "TypeName" ? this.resolveOwnerName(lastSeg(recvTy.path)) : null;
     }
     if (key === null) return null;
     const info = this.methods.get(key)?.get(c.name);
-    if (info === undefined || info.decl.typeParams.length === 0) return null;
+    if (info === undefined) return null;
     const m = info.decl;
-    const dicts: string[] = [];
+    const implTps = info.implDecl !== undefined ? this.implTypeParamsOf(info.implDecl) : [];
+    // 无方法级形参：impl 层字典经 rt.call 从接收者值取，不需要注解
+    if (m.typeParams.length === 0) return null;
+    // R7-B2：方法级形参的调用必须有检查器注解；dyn/bound 注解（recvDicts）不走直发
+    if (note === null) return this.unr(`泛型方法 ${key}.${c.name} 缺检查器实例化注解`);
+    if (note.recvDicts) return null;
+    if (note.dictArgs.length < m.typeParams.length || note.implArgs.length < implTps.length) {
+      return this.unr(`泛型方法 ${key}.${c.name} 的注解实参元数不符（${note.implArgs.length}+${note.dictArgs.length} < ${implTps.length}+${m.typeParams.length}）`);
+    }
+    const implDicts = this.dictList(implTps, note.implArgs, st);
+    const mDicts = this.dictList(m.typeParams, note.dictArgs, st);
+    if (implDicts === null || mDicts === null) {
+      return this.unr(`泛型方法 ${key}.${c.name} 的注解实参无法发射字典`);
+    }
+    const implTmps = implDicts.map((d) => this.tmp(d));
+    const mTmps = mDicts.map((d) => this.tmp(d));
     const tsArgs: string[] = [];
     for (const [ti, tp] of m.typeParams.entries()) {
-      const allowed = this.allowedMethodsForTypeParam(tp);
-      const allowedArg = allowed !== null ? `, ${JSON.stringify(allowed)}` : `, null`;
-      const ea = e.typeArgs?.[ti];
-      if (tp.isConst) {
-        dicts.push(
-          ea?.kind === "TypeConstArg"
-            ? `rt.int(rt.val(${this.gp(ea.expr).code}, ${st}).v, "isize")`
-            : `rt.int(0n, "isize")`,
-        );
-        continue;
-      }
-      let nm: string | null = null;
-      if (ea !== undefined) {
-        const eaN = this.resolveType(ea) ?? ea;
-        if (eaN.kind === "TypeName") nm = this.resolveOwnerName(lastSeg(eaN.path));
-      }
-      const retTy = m.ret?.type ?? null;
-      if (nm === null && want !== null && retTy?.kind === "TypeName" && retTy.path.length === 1 && retTy.path[0] === tp.name) {
-        const wantR = this.resolveType(want) ?? want;
-        if (wantR.kind === "TypeName") nm = this.resolveOwnerName(lastSeg(wantR.path));
-      }
-      if (nm === null) {
-        const pi = m.params.findIndex((p) => !p.isSelf && p.type?.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === tp.name);
-        const aExpr = pi > 0 ? e.args[pi - 1]?.value : undefined;
-        if (aExpr !== undefined) nm = this.exprConcreteType(aExpr, false) ?? this.exprConcreteType(aExpr, true);
-      }
-      if (nm !== null) {
-        const cands = this.getTypeParamCandidates(tp);
-        if (cands !== null) {
-          const norm = nm === "isize" ? "i64" : nm === "usize" ? "u64" : nm;
-          tsArgs.push(String(Math.max(0, cands.indexOf(norm))));
-        }
-        dicts.push(`rt.dictOfType(${JSON.stringify(nm)}, ${st}${allowedArg})`);
-      } else {
-        dicts.push(`rt.dictOf(undefined, ${st}${allowedArg})`);
-      }
+      const tsArg = this.tsIndexArg(note.dictArgs[ti]!, tp, mTmps[ti]!);
+      if (tsArg !== null) tsArgs.push(tsArg);
     }
     const lead = recv !== null ? [recv] : [];
-    return this.tmp(`${info.js}(${[...dicts, ...tsArgs, ...lead, ...args].join(", ")})`);
+    return this.tmp(`${info.js}(${[...implTmps, ...mTmps, ...tsArgs, ...lead, ...args].join(", ")})`);
+  }
+
+  /** R7-B2：调用点注解的方法层字典 → `[dict, …]` 代码；无注解返回 null（调用方按情形决定走原路径或 unrunnable） */
+  private callDicts(e: Expr, st: string): string | null {
+    const n = this.notes?.callInst.get(e)?.v ?? null;
+    if (n === null || n.dictArgs.length === 0) return null;
+    const codes = n.dictArgs.map((a) => this.dictCode(a, null, st));
+    if (codes.some((x) => x === null)) return `(() => { throw new J.Unrunnable("泛型方法注解实参无法发射字典"); })()`;
+    return `[${codes.join(", ")}]`;
+  }
+
+  /** R7-B2：静态直发路径的 __td 序前导字典（impl 层在前、方法层在后）；无注解返回 null */
+  private callLead(e: Expr, st: string): string | null {
+    const n = this.notes?.callInst.get(e)?.v ?? null;
+    if (n === null || n.recvDicts) return null;
+    const all = [...n.implArgs, ...n.dictArgs];
+    if (all.length === 0) return null;
+    const codes = all.map((a) => this.dictCode(a, null, st));
+    if (codes.some((x) => x === null)) return `(() => { throw new J.Unrunnable("泛型调用注解实参无法发射字典"); })()`;
+    return `[${codes.join(", ")}]`;
+  }
+
+  /** R7-B2：构造点注解的属主实参 → 值的实例字典数组代码；无注解返回 null（调用方决定兜底） */
+  private ctorDicts(e: Expr, st: string): string | null {
+    const n = this.notes?.ctorInst.get(e)?.v ?? null;
+    if (n === null) return null;
+    const codes = n.map((a) => this.dictCode(a, null, st));
+    if (codes.some((x) => x === null)) return `(() => { throw new J.Unrunnable("泛型构造注解实参无法发射字典"); })()`;
+    return `[${codes.join(", ")}]`;
   }
 
   private call(e: Extract<Expr, { kind: "CallExpr" }>, want: TypeExpr | null = null): string {
@@ -2771,7 +2780,9 @@ export class JsGen {
       const v = this.variants.get(`${owner}.${c.name}`) ?? this.variants.get(`${rawOwner}.${c.name}`);
       if (v !== undefined) {
         const ps = e.args.map((a, i) => this.argOwned(a, v.tupleTypes?.[i] ?? null));
-        return this.tmp(`rt.enumv(${JSON.stringify(v.owner)}, ${JSON.stringify(v.name)}, [${ps.join(", ")}])`);
+        // R7-B2：泛型枚举构造的实例字典（ctorInst），非泛型留 undefined
+        const dd = this.ctorDicts(e, st);
+        return this.tmp(`rt.enumv(${JSON.stringify(v.owner)}, ${JSON.stringify(v.name)}, [${ps.join(", ")}]${dd !== null ? `, ${dd}` : ""})`);
       }
       const tsStaticCands = this.fn?.typeSetParams.get(rawOwner);
       if (tsStaticCands !== undefined && tsStaticCands.length > 0) {
@@ -2783,7 +2794,9 @@ export class JsGen {
       const tpStaticIdx = this.fn?.typeParams.indexOf(rawOwner) ?? -1;
       if (tpStaticIdx >= 0) {
         const args = e.args.map((a) => this.arg(a));
-        return this.tmp(`rt.callBoundStatic(__td${tpStaticIdx}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
+        // R7-B2：`T.f()` bound 关联函数——方法层字典走注解，impl 层字典由 td.instanceDicts 恢复
+        const dd = this.callDicts(e, st);
+        return this.tmp(`rt.callBoundStatic(__td${tpStaticIdx}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${dd !== null ? `, ${dd}` : ""})`);
       }
       if (
         this.structs.has(owner) ||
@@ -2797,10 +2810,17 @@ export class JsGen {
         this.methods.has(owner)
       ) {
         const args = e.args.map((a, i) => this.argDemoted(a, this.callArgParamType(c, i, owner)));
-        // R5-B3：静态解析出的泛型关联函数直接调 M_ 发射体（显式实参建字典）
+        // R5-B3：静态解析出的泛型关联函数直接调 M_ 发射体（注解建字典）
         const directS = this.emitGenericMethodCall(c, e, null, args, st, want, owner);
         if (directS !== null) return directS;
-        return this.tmp(`rt.callStatic(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
+        // R7-B2/R7-B5：关联函数前导字典（callInst 的 impl+方法层全序；Vec.new 等内建构造取 ctorInst）
+        const dd = this.callLead(e, st);
+        const cd = dd ?? this.ctorDicts(e, st);
+        const info = this.methods.get(owner)?.get(c.name);
+        const needsDicts = info !== undefined && (info.decl.typeParams.length > 0
+          || (info.implDecl !== undefined && this.implTypeParamsOf(info.implDecl).length > 0));
+        const dictArg = cd !== null ? `, ${cd}` : needsDicts ? `, ${this.unr(`泛型关联函数 ${owner}.${c.name} 缺检查器实例化注解`)}` : "";
+        return this.tmp(`rt.callStatic(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${dictArg})`);
       }
       if (this.importAliases.has(rawOwner)) {
         const f = this.fns.get(c.name);
@@ -2819,8 +2839,10 @@ export class JsGen {
       if (recvTs !== null) {
         const cands = this.fn?.typeSetParams.get(recvTs);
         if (cands !== undefined && cands.length > 0) {
+          // R7-B2：类型集分派——方法层字典走注解，impl 层字典由接收者值携带
+          const dd = this.callDicts(e, st);
           return this.emitTypeSetSwitch(recvTs, cands, (cand) =>
-            `rt.callForType(${JSON.stringify(cand)}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`,
+            `rt.callForType(${JSON.stringify(cand)}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${dd !== null ? `, ${dd}` : ""})`,
           );
         }
       }
@@ -2839,17 +2861,23 @@ export class JsGen {
           ? (this.bindTypeParams.get(this.lookup(c.target.name) ?? "") ?? -1)
           : -1;
       if (recvTpIdx >= 0) {
-        return this.tmp(`rt.callBound(__td${recvTpIdx}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scArg})`);
+        // R7-B2：bound 接收者——方法层字典走注解（rt.callBound → rt.call 前插），impl 字典取自接收者值
+        const dd = this.callDicts(e, st);
+        const scFull = dd !== null ? (scArg !== "" ? scArg : `, undefined`) : scArg;
+        return this.tmp(`rt.callBound(__td${recvTpIdx}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scFull}${dd !== null ? `, ${dd}` : ""})`);
       }
       // fn 类型字段（`w.hf(n)` 的 hf: fn(isize) -> i64）是字段中的函数值调用，不走方法分派（S2.1b-3 复验）
       if (this.exprDeclType(c)?.kind === "TypeFn") {
         const fv = this.tmp(this.gp(c).code);
         return this.tmp(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`);
       }
-      // R5-B3：静态可解析的泛型方法直接调 M_ 发射体（显式实参建字典，不猜值）
+      // R7-B2：静态可解析的泛型方法直接调 M_ 发射体（注解建字典）
       const direct = this.emitGenericMethodCall(c, e, recv, args, st, want, null);
       if (direct !== null) return direct;
-      return this.tmp(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scArg})`);
+      // R7-B2：dyn/未直发的调用——方法层字典走注解，impl 字典取自接收者值
+      const dd = this.callDicts(e, st);
+      const scFull = dd !== null ? (scArg !== "" ? scArg : `, undefined`) : scArg;
+      return this.tmp(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scFull}${dd !== null ? `, ${dd}` : ""})`);
     }
     if (c.kind === "IdentExpr" && this.lookup(c.name) === null) {
       if (c.name === "assert") {
@@ -2952,7 +2980,8 @@ export class JsGen {
         vals.set(f.name, this.held(this.fieldValue(f.name, f.value, ft, f.span), f.span));
       }
       const ps = v.record.map((n) => vals.get(n) ?? "undefined");
-      return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(v.name)}, [${ps.join(", ")}])`);
+      const vdd = this.ctorDicts(e, st);
+      return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(v.name)}, [${ps.join(", ")}]${vdd !== null ? `, ${vdd}` : ""})`);
     }
     const name = this.resolveOwnerName(lastSeg(path));
     const decl = this.structs.get(name);
@@ -2973,7 +3002,9 @@ export class JsGen {
       vals.set(fd.name, this.held(this.demoteSlice(fd.default, fd.type, fd.span) ?? this.coerce(this.gv(fd.default, fd.type), fd.type, fd.span), fd.span));
     }
     const init = fields.map((fd) => `${JSON.stringify(fd.name)}: ${vals.get(fd.name) ?? "undefined"}`).join(", ");
-    return this.tmp(`rt.rec(${JSON.stringify(name)}, { ${init} }, ${st})`);
+    // R7-B2：泛型结构体的实例字典（ctorInst）；非泛型留 undefined
+    const dd = this.ctorDicts(e, st);
+    return this.tmp(`rt.rec(${JSON.stringify(name)}, { ${init} }, ${st}${dd !== null ? `, ${dd}` : ""})`);
   }
 
   /** 字段初始化式：`{ f }` 简写取同名绑定；own 显式移交，否则按字段类型取值（dyn 位 = 借用） */
