@@ -24,7 +24,7 @@
 
 import type { SourceSpan } from "../frontend/span.ts";
 import type {
-  Block, CallArg, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, Expr, FnDecl, ImplDecl, MatchExpr, ModuleFile,
+  Block, CallArg, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, ErrorSpec, Expr, FnDecl, ImplDecl, MatchExpr, ModuleFile,
   Pattern, ReturnSpec, StaticDecl, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
 } from "../frontend/surface_ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
@@ -2157,13 +2157,14 @@ export function checkDeclRules(
           const explicitArgs = e.typeArgs;
           if (explicitArgs !== undefined && explicitArgs.length > 0) {
             if (explicitArgs.length !== d.typeParams.length) {
-              diag(E0346, `泛型实参 ${explicitArgs.length} 个，签名要求 ${d.typeParams.length} 个`, e.span);
+              diag(E0346, `泛型实参 ${explicitArgs.length} 个，签名要求 ${d.typeParams.length} 个；` +
+                `若本意是两个比较，给任一个比较加括号：\`t((a < b), c > (d))\``, e.span);
             }
             for (let ti = 0; ti < Math.min(explicitArgs.length, d.typeParams.length); ti++) {
               const tp = d.typeParams[ti]!;
               const ta = explicitArgs[ti]!;
-              if (tp.isConst !== (ta.kind === "TypeConstArg")) {
-                diag(E0345, tp.isConst
+              if ((tp.isConst === true) !== (ta.kind === "TypeConstArg")) {
+                diag(E0345, tp.isConst === true
                   ? `泛型形参 \`${tp.name}\` 是常量位，实参须为常量表达式`
                   : `泛型形参 \`${tp.name}\` 是类型位，实参须为类型`, ta.span);
               }
@@ -2274,11 +2275,15 @@ export function checkDeclRules(
         const m = idx.methods.get(`${recvKey}.${c.name}`);
         if (m) {
           // S2.1b-3 复验 B6：泛型宿主的方法签名按实参替换（`B<bool>.get() -> T` → `-> bool`）
+          // R4-M1：`Self` 返回代入接收者实例实参（`B<bool>.me() -> Self` → `-> B<bool>`）
           const ownerTps = idx.structs.get(recvKey)?.typeParams ?? [];
-          const sub = (t: TypeExpr | null): TypeExpr | null =>
-            t !== null && ownerTps.length > 0 && recvTargs.length === ownerTps.length
+          const sub = (t: TypeExpr | null): TypeExpr | null => {
+            if (t === null || bt === undefined) return t;
+            const s1 = ownerTps.length > 0 && recvTargs.length === ownerTps.length
               ? substTypeParams(t, ownerTps, recvTargs)
               : t;
+            return bt !== null ? substSelf(s1, bt) ?? s1 : s1;
+          };
           return {
             params: m.params.filter((p) => !p.isSelf).map((p) => sub(p.type)),
             ret: fullRet(m.ret !== null ? { ...m.ret, type: sub(m.ret.type) ?? m.ret.type } : null, e.span),
@@ -2344,10 +2349,27 @@ export function checkDeclRules(
         }
         const v = idx.variants.get(`${host}.${c.name}`) ?? idx.variants.get(c.name);
         if (v?.variant.tuplePayload) {
-          return {
-            params: v.variant.tuplePayload,
-            ret: { kind: "TypeName", path: [v.owner.name], segArgs: [[]], span: e.span } as TypeExpr,
-          };
+          const payload = v.variant.tuplePayload;
+          let retTy: TypeExpr = { kind: "TypeName", path: [v.owner.name], segArgs: [[]], span: e.span } as TypeExpr;
+          const ownerTps = v.owner.kind === "EnumDecl" ? v.owner.typeParams : [];
+          if (ownerTps.length > 0) {
+            // R4-B1：变体构造实参按载荷与实参结构合一（`O.S(n)` → `O<i64>`；期望类型覆盖见 assertCompat）
+            const inferred: TypeExpr[] = [];
+            for (const tp of ownerTps) {
+              let found: TypeExpr | null = null;
+              for (let pi = 0; pi < payload.length && pi < e.args.length; pi++) {
+                const at = typeOf(e.args[pi]!.value, env) ?? inferLiteralTargetType(e.args[pi]!.value);
+                found = unifyForParam(payload[pi]!, at, tp, e.args[pi]!.span);
+                if (found !== null) break;
+              }
+              if (found === null) { inferred.length = 0; break; }
+              inferred.push(found);
+            }
+            if (inferred.length === ownerTps.length) {
+              retTy = { kind: "TypeName", path: [v.owner.name], segArgs: [inferred], span: e.span } as TypeExpr;
+            }
+          }
+          return { params: payload, ret: retTy };
         }
         // S1.6 B2：用户关联函数 T.f(...)（实参与个数检查需要其签名）
         if (!env.has(c.target.name)) {
@@ -2371,6 +2393,47 @@ export function checkDeclRules(
     const ft = fnTypeOfBinding(typeOf(c, env) ?? undefined);
     if (ft !== null) return { params: ft.params, ret: fullRet(ft.ret, e.span) };
     return null;
+  };
+
+  /** §1.5.1：被调自身声明的类型形参与常量形参总数——非泛型按 0，解析不出（外部/能力域）按 null */
+  const genericArityOf = (e: Extract<Expr, { kind: "CallExpr" }>, env: ReadonlyMap<string, TypeExpr>): number | null => {
+    const c = e.callee;
+    if (memCallKind(e) !== null) return 0;
+    if (c.kind === "IdentExpr") {
+      if (fnTypeOfBinding(env.get(c.name)) !== null) return 0;
+      const d = idx.fns.get(c.name);
+      if (d !== undefined) return d.typeParams.length;
+      const b = BUILTIN_FUNCS.get(c.name);
+      if (b !== undefined) return b.sig.typeParams.length;
+      return env.has(c.name) ? 0 : null; // 局部值确知非泛型；未知名留能力域
+    }
+    if (c.kind === "FieldExpr") {
+      if (c.target.kind === "IdentExpr" && !env.has(c.target.name)) {
+        const host = resolveNominalHost(c.target.name);
+        const am = idx.methods.get(`${host}.${c.name}`);
+        if (am !== undefined && !am.params.some((p) => p.isSelf)) return am.typeParams.length;
+        const v = idx.variants.get(`${host}.${c.name}`) ?? idx.variants.get(c.name);
+        if (v !== undefined) return 0;
+        const bf = BUILTIN_FUNCS.get(`${host}.${c.name}`);
+        if (bf !== undefined) return bf.sig.typeParams.length;
+        return null;
+      }
+      const bt0 = expandTypeAlias(typeOf(c.target, env) ?? inferLiteralTargetType(c.target));
+      const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
+      if (bt?.kind === "TypeName" && ctx.typeParams.has(lastSeg(bt))) return null;
+      const recvKey = bt?.kind === "TypeName" ? lastSeg(bt)
+        : bt?.kind === "TypeSlice" ? "[]T"
+        : bt?.kind === "TypeArray" ? "[N]T"
+        : bt?.kind === "TypeNullable" ? "T?"
+        : bt?.kind === "TypeDyn" ? "dyn" : null;
+      if (recvKey === null) return null;
+      const m = idx.methods.get(`${recvKey}.${c.name}`);
+      if (m !== undefined) return m.typeParams.length;
+      const bm = BUILTIN_METHODS.get(`${recvKey}.${c.name}`);
+      if (bm !== undefined) return bm.sig.typeParams.length;
+      return null;
+    }
+    return 0;
   };
 
   const BUILTIN_HOSTS = new Set([
@@ -2451,7 +2514,6 @@ export function checkDeclRules(
     if (bt.kind === "TypeSlice") {
       if (
         !BUILTIN_METHODS.has(`[]T.${c.name}`) &&
-        c.name !== "enumerate" &&
         !idx.methods.has(`[]T.${c.name}`) &&
         !isTraitValueMethodAllowed(bt0, c.name)
       ) {
@@ -2514,7 +2576,6 @@ export function checkDeclRules(
         const ok = BUILTIN_METHODS.has(`${tname}.${c.name}`)
           || idx.methods.has(`${tname}.${c.name}`)
           || isTraitValueMethodAllowed(bt0, c.name)
-          || (tname === "Vec" && c.name === "enumerate")
           || (isErr && (BUILTIN_METHODS.has(`<error>.${c.name}`) || BUILTIN_METHODS.has(`<error_parent>.${c.name}`)));
         if (!ok) diag(E0339, `内建类型 \`${tname}\` 没有方法 \`${c.name}\``, c.span);
         return;
@@ -2645,7 +2706,10 @@ export function checkDeclRules(
   /** R3-M2：for 迭代源的「可能可迭代」判定——类型形参与未知名/导入名归能力域放行；
    *  标量、已知 struct/enum、可空/元组/函数/Result/引用构造类型肯定不可迭代 */
   const mayBeIterable = (t0: TypeExpr): boolean => {
-    const t = expandTypeAlias(t0) ?? t0;
+    // R4-M2：剥 heap/引用形——`for x in heap Vec<T>` 与 `Vec<T>` 同规（core/01 §1.4 第 1 条）；
+    // 可空不剥——`for x in v?` 仍判不可迭代（R3-M2 裁定）
+    let t = expandTypeAlias(t0) ?? t0;
+    if (t.kind === "TypeRef") t = expandTypeAlias(t.inner) ?? t.inner;
     if (t.kind === "TypeArray" || t.kind === "TypeSlice") return true;
     if (t.kind !== "TypeName") return false;
     const n = lastSeg(t);
@@ -2654,7 +2718,8 @@ export function checkDeclRules(
     return true;
   };
   const elemOf = (t0: TypeExpr | null): TypeExpr | null => {
-    const t = expandTypeAlias(t0);
+    let t = expandTypeAlias(t0);
+    if (t?.kind === "TypeRef") t = expandTypeAlias(t.inner); // R4-M2：heap Vec<T> 元素位与 Vec<T> 同规
     if (t === null) return null;
     if (t.kind === "TypeArray" || t.kind === "TypeSlice") return expandTypeAlias(t.elem);
     if (t.kind === "TypeName" && (lastSeg(t) === "Vec" || lastSeg(t) === "Range" || lastSeg(t) === "RangeInclusive")) {
@@ -3008,7 +3073,30 @@ export function checkDeclRules(
         if (h.kind === "RecordHead") {
           const key = h.type.path.length >= 2 ? `${h.type.path[h.type.path.length - 2]}.${lastSeg(h.type)}` : "";
           const vi = idx.variants.get(key);
-          if (vi) return { kind: "TypeName", path: [vi.owner.name], segArgs: [[]], span: h.type.span } as TypeName;
+          if (vi) {
+            // R4-B1：记录变体同规——`O.S { v: n }` 按字段与初值合一（`O<i64>`；期望类型覆盖见 assertCompat）
+            const rp = vi.variant.recordPayload ?? [];
+            const oTps = vi.owner.kind === "EnumDecl" ? vi.owner.typeParams : [];
+            if (oTps.length > 0 && e.init.kind === "FieldInits") {
+              const inferred: TypeExpr[] = [];
+              for (const tp of oTps) {
+                let found: TypeExpr | null = null;
+                for (const f of rp) {
+                  const fi = e.init.items.find((x) => x.name === f.name);
+                  if (!fi?.value) continue;
+                  const vt = typeOf(fi.value, env) ?? inferLiteralTargetType(fi.value);
+                  found = unifyForParam(f.type, vt, tp, fi.value.span);
+                  if (found !== null) break;
+                }
+                if (found === null) { inferred.length = 0; break; }
+                inferred.push(found);
+              }
+              if (inferred.length === oTps.length) {
+                return { kind: "TypeName", path: [vi.owner.name], segArgs: [inferred], span: h.type.span } as TypeName;
+              }
+            }
+            return { kind: "TypeName", path: [vi.owner.name], segArgs: [[]], span: h.type.span } as TypeName;
+          }
           const resolvedHead = expandTypeAlias(h.type);
           const headTy = resolvedHead?.kind === "TypeName" ? resolvedHead : h.type;
           const st = idx.structs.get(lastSeg(headTy));
@@ -3653,10 +3741,13 @@ export function checkDeclRules(
   const STR_NAMES: ReadonlySet<string> = new Set(["str", "String", "literal"]);
   /** 语义上确知的非数值名：`void`/`AnyError`/`Range`/`RangeInclusive` 进名位须严格比较（不能宽松放行） */
   const SPECIAL_NAMES: ReadonlySet<string> = new Set(["void", "AnyError", "Range", "RangeInclusive"]);
-  /** 名字确知：标量、字符串族、本构建可见的 struct / enum / error；其余（opaque、Self、内建不透明、trait）不比较。 */
+  /** 名字确知：标量、字符串族、本构建可见的 struct / enum / error、泛型名义内建（`Vec`/`SlotBuf`/`SlotPut`——
+      R4-B4 实例实参不变式要求进入严格比较）；其余（opaque、Self、Ordering/FaultCode/具名错误等）不比较。 */
+  const GENERIC_NOMINAL_BUILTINS: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "SlotPut"]);
   const knownName = (n: string): boolean =>
     n !== "<opaque>" && n !== "Self" &&
-    (SCALARS.has(n) || STR_NAMES.has(n) || SPECIAL_NAMES.has(n) || idx.structs.has(n) || idx.enums.has(n));
+    (SCALARS.has(n) || STR_NAMES.has(n) || SPECIAL_NAMES.has(n) || GENERIC_NOMINAL_BUILTINS.has(n) ||
+      idx.structs.has(n) || idx.enums.has(n));
   function compat(want0: TypeExpr | null, act0: TypeExpr | null): boolean {
     const want = expandTypeAlias(want0);
     const act = expandTypeAlias(act0);
@@ -3691,7 +3782,8 @@ export function checkDeclRules(
       return w.items.length === a.items.length && w.items.every((x, i) => compat(x, a.items[i] ?? null));
     }
     if (want.kind === "TypeSlice") {
-      if (act.kind === "TypeSlice" || act.kind === "TypeArray") return compat(want.elem, act.elem);
+      // R4-B4（P-22 §4 第 10 项裁定）：切片元素位不变式——`[]i32` 与 `[]i64` 不互通
+      if (act.kind === "TypeSlice" || act.kind === "TypeArray") return typeSame(want.elem, act.elem);
       return !isScalarLike(act);
     }
     if (want.kind === "TypeArray") {
@@ -3703,7 +3795,8 @@ export function checkDeclRules(
           if (wl !== null && al !== null) { if (wl !== al) return false; }
           else if (want.len !== act.len) return false;
         }
-        return compat(want.elem, act.elem);
+        // R4-B4（同上裁定）：定长数组元素位不变式——`[3]i32` 与 `[3]i64` 不互通
+        return typeSame(want.elem, act.elem);
       }
       return !isScalarLike(act) && act.kind !== "TypeSlice";
     }
@@ -3723,9 +3816,13 @@ export function checkDeclRules(
     if (nw !== na) return (WIDEN[na] ?? []).includes(nw);
     // S2.1b-3 三次复验 R3-B3：同名名义类型的实例实参逐个比较（`B<bool>` ≠ `B<i64>`、`A<3>` ≠ `A<4>`、enum 同规）
     const ws = want.segArgs, as = act.segArgs;
+    // 实参全空=未实例化（`Vec.new()` 的裸 `Vec`、断言位回填前的裸构造头）——按能力域放行
+    if (as.length === 0) return true;
     if (ws.length !== as.length) return false;
     for (let i = 0; i < ws.length; i++) {
       const wa = ws[i]!, aa = as[i]!;
+      // 实参位为空=未实例化（如 `A<M,>` 部分位）——按能力域放行
+      if (aa.length === 0) continue;
       if (wa.length !== aa.length) return false;
       for (let j = 0; j < wa.length; j++) {
         if (!typeArgCompat(wa[j]!, aa[j]!)) return false;
@@ -3750,7 +3847,110 @@ export function checkDeclRules(
       && (ctx.constParams.has(w.path[0]!) || ctx.constParams.has(a.path[0]!))) {
       return w.path[0] === a.path[0];
     }
-    return compat(w, a);
+    return typeSame(w, a);
+  }
+  /** R4-B4（P-22 §4 第 10 项裁定）：递归位的「相同」判定——切片/定长数组元素、名义类型与枚举实例实参
+      不变式（`[3]i32`↛`[3]i64`、`Vec<i32>`↛`Vec<i64>`）。两侧任一名字不可证为已知名时归能力域放行，
+      与 compat 的「未知不比较」口径一致；元组元素与 `T?` 内层仍走 compat 拓宽。 */
+  function typeSame(w0: TypeExpr | null, a0: TypeExpr | null): boolean {
+    const w = expandTypeAlias(w0);
+    const a = expandTypeAlias(a0);
+    if (w === null || a === null) { skip("typeSame", "capability", `${w0 === null ? "want" : "act"}=null`); return true; }
+    if (w.kind === "TypeConstArg" || a.kind === "TypeConstArg") {
+      if (w.kind !== "TypeConstArg" || a.kind !== "TypeConstArg") return false;
+      const wv = evalArrayLenExpr(w.expr);
+      const av = evalArrayLenExpr(a.expr);
+      if (wv !== null && av !== null) return wv === av;
+      const wi = w.expr.kind === "IdentExpr" ? w.expr.name : null;
+      const ai = a.expr.kind === "IdentExpr" ? a.expr.name : null;
+      return wi !== null && wi === ai;
+    }
+    if (w.kind === "TypeName" && a.kind === "TypeName"
+      && w.path.length === 1 && a.path.length === 1
+      && (ctx.constParams.has(w.path[0]!) || ctx.constParams.has(a.path[0]!))) {
+      // 常量形参名按身份比较（`A<M>` vs `A<K>` 不同形参名）
+      return w.path[0] === a.path[0];
+    }
+    // 未实例化/未知名一侧（`Vec.new()` 的 `T` 占位名、`<opaque>` 等）按能力域放行——与「未知不比较」同口径；
+    // 已声明类型形参仍走严格分支（`Vec<T>` ↛ `Vec<gc DomNode>`）
+    const unboundName = (t: TypeExpr): boolean =>
+      t.kind === "TypeName" && t.path.length === 1 &&
+      !ctx.typeParams.has(t.path[0]!) && !ctx.constParams.has(t.path[0]!) && !knownName(t.path[0]!);
+    if (unboundName(w) || unboundName(a)) { skip("typeSame/unbound", "capability", "unbound type name"); return true; }
+    if (w.kind === "TypeName" && a.kind === "TypeName") {
+      const wn = lastSeg(w);
+      const an = lastSeg(a);
+      if (wn !== an) {
+        // 名字不同：两侧都确知→确证不同；任一未知→能力域放行
+        const wKnown = ctx.typeParams.has(wn) || ctx.constParams.has(wn) || knownName(wn);
+        const aKnown = ctx.typeParams.has(an) || ctx.constParams.has(an) || knownName(an);
+        if (wKnown && aKnown) return false;
+        skip("typeSame/name", "capability", `${wn}~${an}`);
+        return true;
+      }
+      if (a.segArgs.length === 0) return true; // 实参全空=未实例化——能力域放行
+      if (w.segArgs.length !== a.segArgs.length) return false;
+      for (let i = 0; i < w.segArgs.length; i++) {
+        const wa = w.segArgs[i]!, aa = a.segArgs[i]!;
+        if (aa.length === 0) continue; // 实参位未实例化（裸 `Vec` 头）——能力域放行
+        if (wa.length !== aa.length) return false;
+        for (let j = 0; j < wa.length; j++) if (!typeSame(wa[j]!, aa[j]!)) return false;
+      }
+      return true;
+    }
+    if (w.kind !== a.kind) return false;
+    switch (w.kind) {
+      case "TypeSlice":
+        return typeSame(w.elem, (a as Extract<TypeExpr, { kind: "TypeSlice" }>).elem);
+      case "TypeArray": {
+        const aa = a as Extract<TypeExpr, { kind: "TypeArray" }>;
+        if (w.len !== "" && aa.len !== "") {
+          const wl = lenValOf(w), al = lenValOf(aa);
+          if (wl !== null && al !== null) { if (wl !== al) return false; }
+          else if (w.len !== aa.len) return false;
+        }
+        return typeSame(w.elem, aa.elem);
+      }
+      case "TypeNullable":
+        return typeSame(w.inner, (a as Extract<TypeExpr, { kind: "TypeNullable" }>).inner);
+      case "TypeTuple": {
+        const aa = a as Extract<TypeExpr, { kind: "TypeTuple" }>;
+        return w.items.length === aa.items.length && w.items.every((x, i) => typeSame(x, aa.items[i] ?? null));
+      }
+      case "TypeRef": {
+        const aa = a as Extract<TypeExpr, { kind: "TypeRef" }>;
+        return w.ctor === aa.ctor && typeSame(w.inner, aa.inner);
+      }
+      case "TypeFn": {
+        const aa = a as Extract<TypeExpr, { kind: "TypeFn" }>;
+        const retSame = typeSame(w.ret.type, aa.ret.type) && errorSpecSame(w.ret.error, aa.ret.error);
+        return w.params.length === aa.params.length && retSame &&
+          w.params.every((p, i) => typeSame(p, aa.params[i]!));
+      }
+      case "TypeResult": {
+        const aa = a as Extract<TypeExpr, { kind: "TypeResult" }>;
+        return typeSame(w.ok, aa.ok) && errorSpecSame(w.error, aa.error);
+      }
+      case "TypeDyn": {
+        const aa = a as Extract<TypeExpr, { kind: "TypeDyn" }>;
+        return showType(w.target) === showType(aa.target);
+      }
+      case "TypeBrand":
+        return w.name === (a as Extract<TypeExpr, { kind: "TypeBrand" }>).name;
+      default:
+        return true;
+    }
+  }
+  /** ErrorSpec 相同：ErrorAny≡ErrorAny；单一/联合按成员名集合比较（联合无序） */
+  function errorSpecSame(w: ErrorSpec | null, a: ErrorSpec | null): boolean {
+    if (w === null || a === null) return w === a;
+    if (w.kind !== a.kind) return false;
+    if (w.kind === "ErrorAny") return true;
+    const wn = (e: ErrorSpec): readonly string[] =>
+      e.kind === "ErrorSingle" ? [lastSeg(e.target)]
+      : e.kind === "ErrorUnion" ? e.targets.map(lastSeg) : [];
+    const wl = wn(w), al = wn(a);
+    return wl.length === al.length && [...wl].sort().join(",") === [...al].sort().join(",");
   }
   function isScalarLike(t: TypeExpr): boolean {
     return t.kind === "TypeName" && (SCALARS.has(lastSeg(t)) || STR_NAMES.has(lastSeg(t)));
@@ -4187,7 +4387,7 @@ export function checkDeclRules(
       assertCompat(want, e.right, env, where);
       return;
     }
-    const act = typeOf(e, env);
+    let act = typeOf(e, env);
     // S2.1b-3：推不出默认拒绝（E0348）；外部成员归 external、门禁内归 gated、有真实错误诊断归 reported
     if (act === null) {
       // S2.1b-3 复验 B6：被调者可证为非函数（已知名义/切片/数组/元组/可空）→ 类型错误 E0345，不是能力缺口
@@ -4206,13 +4406,34 @@ export function checkDeclRules(
             (ctE.kind === "TypeName" &&
               (lastSeg(ctE) === "<opaque>" || !knownName(lastSeg(ctE)) || ctx.typeParams.has(lastSeg(ctE))));
           if (!callable) {
-            diag(E0345, `${where}：\`${showType(ctE)}\` 值不可调用`, e.callee.span);
+            const parenHint = (e.typeArgs?.length ?? 0) > 0
+              ? `；若本意是两个比较，给任一个比较加括号：\`t((a < b), c > (d))\``
+              : "";
+            diag(E0345, `${where}：\`${showType(ctE)}\` 值不可调用${parenHint}`, e.callee.span);
             return;
           }
         }
       }
       reportUnprovable(want, e, env, where);
       return;
+    }
+    // R4-B1：枚举构造对期望类型——裸 `O`（`O.N`、未推出实参的构造）在 `O<i64>` 位按 `O<i64>` 定型
+    const wantE = expandTypeAlias(want);
+    if (act.kind === "TypeName" && wantE?.kind === "TypeName"
+      && lastSeg(act) === lastSeg(wantE) && wantE.segArgs.some((s) => s.length > 0)) {
+      if (idx.enums.has(lastSeg(act)) && act.segArgs.every((s) => s.length === 0)) {
+        act = wantE;
+      } else if (
+        e.kind === "ConstructExpr" && e.head.kind === "RecordHead" &&
+        e.head.type.segArgs.every((s) => s.length === 0)
+      ) {
+        // R4-B2：构造头实参推导优先期望类型——裸头 `B { v: 1 }`/`O.S { … }` 进实例化位按期望实参定型
+        // （字段初值另经 checkLit 按 want 代换验证；头显式写出的实参不覆盖）
+        const hp = e.head.type;
+        const headOwner = hp.path.length >= 2 ? hp.path[hp.path.length - 2]! : lastSeg(hp);
+        const declOk = hp.path.length >= 2 ? variantOf(hp) !== null : idx.structs.has(lastSeg(hp));
+        if (headOwner === lastSeg(wantE) && declOk) act = wantE;
+      }
     }
     if (!compat(want, act)) {
       diag(E0345, `${where}：\`${showType(act)}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
@@ -4818,11 +5039,23 @@ export function checkDeclRules(
           }
         }
         const sig = sigOf(e, env);
+        // next/00 §1.5.1：显式实参个数须等于被调自身声明的类型形参与常量形参总数，
+        // 非泛型被调（普通函数/方法、闭包值）按形参 0 个处理；诊断提示两个比较的括号写法
+        if ((e.typeArgs?.length ?? 0) > 0) {
+          const arity = genericArityOf(e, env);
+          if (arity !== null && arity !== e.typeArgs!.length && !errReportedAt(e.span)) {
+            diag(E0346, `显式泛型实参 ${e.typeArgs!.length} 个，被调声明的类型形参与常量形参共 ${arity} 个；` +
+              `若本意是两个比较，给任一个比较加括号：\`t((a < b), c > (d))\``, e.span);
+          }
+        }
         if (e.callee.kind === "IdentExpr" && env.has(e.callee.name) && fnTypeOfBinding(env.get(e.callee.name)) === null) {
           const lt = expandTypeAlias(env.get(e.callee.name) ?? null);
           // 局部绑定确知不是函数（类型形参与未知名字不报）
           if (lt !== null && (lt.kind !== "TypeName" || knownName(lastSeg(lt))) && lt.kind !== "TypeDyn") {
-            diag(E0345, `\`${e.callee.name}\` 的类型是 \`${showType(lt)}\`，不能调用`, e.span);
+            const parenHint = (e.typeArgs?.length ?? 0) > 0
+              ? `；若本意是两个比较，给任一个比较加括号：\`t((a < b), c > (d))\``
+              : "";
+            diag(E0345, `\`${e.callee.name}\` 的类型是 \`${showType(lt)}\`，不能调用${parenHint}`, e.span);
           }
         } else if (
           e.callee.kind === "IdentExpr" && !env.has(e.callee.name) && !idx.fns.has(e.callee.name) &&
@@ -5348,10 +5581,12 @@ export function checkDeclRules(
         return;
       case "ForStmt": {
         const iter = s.iter;
-        let itemTy: TypeExpr | null = s.itemType;
+        // elemTy：迭代源产出的元素/负载类型（不含绑定注解；双绑定时为二元负载整体）
+        let elemTy: TypeExpr | null = null;
         if (iter.kind === "BinaryExpr" && (iter.op === ".." || iter.op === "..=")) {
           const other = typeOf(iter.left, env) ?? typeOf(iter.right, env);
-          const want = s.itemType ?? other;
+          // 双绑定时 s.itemType 注解的是下标分量，不驱动端点推导
+          const want = (s.second === null ? s.itemType : null) ?? other;
           checkLit(iter.left, want, env);
           checkLit(iter.right, want, env);
           if (want !== null && !satisfiesOrd(want, ctx.typeParams)) {
@@ -5363,7 +5598,7 @@ export function checkDeclRules(
           ) {
             diag(E0515, `浮点类型不满足 \`Ord\` 约束，不能构造区间`, iter.span);
           }
-          itemTy = itemTy ?? want;
+          elemTy = want;
         } else {
           checkLit(iter, null, env);
           // 二次复验 R-B3：迭代源须可证（`for x in v.foo` 不能绑 OPAQUE 蒙混）
@@ -5374,11 +5609,36 @@ export function checkDeclRules(
           if (it0 !== null && elemOf(it0) === null && !mayBeIterable(it0)) {
             diag(E0345, `类型 \`${showType(expandTypeAlias(it0) ?? it0)}\` 不可迭代（for 迭代源须为区间、数组/切片、Vec、str 或实现了迭代的容器）`, iter.span);
           }
-          itemTy = itemTy ?? elemOf(it0);
+          elemTy = elemOf(it0);
         }
         const inner = new Map(env);
-        inner.set(s.item, itemTy ?? OPAQUE); // 元素类型推不出按 OPAQUE，避免对绑定名下报 E0312
-        if (s.second !== null) inner.set(s.second, s.secondType ?? OPAQUE);
+        if (s.second !== null) {
+          // §7.4：双绑定解构 iter fn（如 `c.enumerate()`）产出的二元负载 (index, item)；
+          // 绑定注解标注解构后分量，不与负载整体比较
+          const el = elemTy !== null ? (expandTypeAlias(elemTy) ?? elemTy) : null;
+          if (el !== null && el.kind === "TypeTuple" && el.items.length === 2) {
+            const [idxT, valT] = el.items as [TypeExpr, TypeExpr];
+            if (s.itemType !== null && !compat(s.itemType, idxT)) {
+              diag(E0345, `for 第一绑定注解 \`${showType(s.itemType)}\` 与负载下标类型 \`${showType(idxT)}\` 不相容`, s.span);
+            }
+            if (s.secondType !== null && !compat(s.secondType, valT)) {
+              diag(E0345, `for 第二绑定注解 \`${showType(s.secondType)}\` 与负载元素类型 \`${showType(valT)}\` 不相容`, s.span);
+            }
+            inner.set(s.item, s.itemType ?? idxT);
+            inner.set(s.second, s.secondType ?? valT);
+          } else if (el !== null) {
+            // 已知非二元负载配双绑定——fail-closed
+            diag(E0345, `for 双绑定要求迭代源产出二元负载（\`iter fn\`，如 \`c.enumerate()\`），实际元素类型为 \`${showType(el)}\``, s.span);
+            inner.set(s.item, OPAQUE);
+            inner.set(s.second, OPAQUE);
+          } else {
+            inner.set(s.item, s.itemType ?? OPAQUE);
+            inner.set(s.second, s.secondType ?? OPAQUE);
+          }
+        } else {
+          // 单绑定：注解标注元素本身
+          inner.set(s.item, s.itemType ?? elemTy ?? OPAQUE); // 元素类型推不出按 OPAQUE，避免对绑定名下报 E0312
+        }
         blockLits(s.body, null, inner);
         return;
       }

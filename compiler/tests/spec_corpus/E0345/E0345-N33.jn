@@ -1,0 +1,11 @@
+// case: E0345-N33
+// spec: core/01 §1.4 第 1 条（S2.1b-3 四次复验 R4-M3：双绑定注解与负载分量不相容——下标 isize、元素 T）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad(v: Vec<i64>) -> i64 {
+  var s: i64 = 0
+  for i: bool, x in v.enumerate() { s = s + x }
+  return s
+}

@@ -1,0 +1,8 @@
+// case: E0346-N3
+// spec: next/00 §1.5.1（S2.1b-3 四次复验 R4-B3：非泛型被调带显式实参拒 E0346，诊断提示括号写法）
+// expect: E0346
+// mode: run
+// milestone: M5
+
+fn h(n: i64) -> i64 { return n }
+fn bad(n: i64) -> i64 { return h<i64>(n) }

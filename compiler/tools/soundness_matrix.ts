@@ -457,7 +457,7 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
     `struct Wh { h: heap Ib2 }`,
     `struct Wf { hf: fn(isize) -> i64 }`,
     `struct Gb<T> { v: T }`,
-    `impl Gb<T> { pub fn get(self) -> T { return self.v } }`,
+    `impl Gb<T> { pub fn get(self) -> T { return self.v } pub fn gm<U>(self, u: U) -> i64 { return 0 } pub fn me(self) -> Self { return self } }`,
     `struct Gn<const N: isize> { d: [N]u8 }`,
     `fn gn<const N: isize>(a: [N]u8) -> i64 { return 0 }`,
     `fn gn2<const N: isize>(a: [N]u8) -> [N]u8 { return a }`,
@@ -589,6 +589,36 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("for/slice", `for x in p { val y: u8 = x }`, "accept");
   add("for/range", `for i in 0..n { val y: isize = i }`, "accept");
   add("for/generic", `var a3: [3]u8 = [3]u8 { fill: 0 }; return fg(a3)`, "accept", undefined, `fn fg<T>(v: T) -> i64 { for x in v { return 1 } return 0 }\nfn f() -> i64 {`);
+  // R4-M2：heap/引用包装容器按内层判定可迭代（可空仍拒）
+  add("for/heap_vec", `var s: i64 = 0; for x in hv { s = s + x } return s`, "accept", undefined, `fn f(hv: heap Vec<i64>) -> i64 {`);
+  add("for/heap_null", `for x in hv { val y: i64 = x }`, "reject", "E0345", `fn f(hv: heap? Vec<i64>) -> i64 {`);
+  // R4-M3：enumerate 内建 iter fn——双绑定解构 (isize, T) 二元负载，非二元负载 fail-closed
+  add("for/enumerate", `var s: i64 = 0; for i, x in p.enumerate() { s = s + i.as<i64>() + x.as<i64>() } return s`, "accept");
+  add("for/enumerate_vec", `var s: i64 = 0; for i, x in v.enumerate() { s = s + i.as<i64>() + x } return s`, "accept", undefined, `fn f(v: Vec<i64>) -> i64 {`);
+  add("for/enumerate_arr", `var s: i64 = 0; for i, x in a.enumerate() { s = s + i.as<i64>() + x.as<i64>() } return s`, "accept", undefined, `fn f(a: [3]u8) -> i64 {`);
+  add("for/dual_nontuple", `for i, x in p { val y: u8 = x }`, "reject", "E0345");
+  add("for/dual_range", `for i, x in 0..n { val y: i64 = x }`, "reject", "E0345");
+  add("for/dual_ann_idx", `for i: bool, x in p.enumerate() { val y: u8 = x }`, "reject", "E0345");
+  add("for/dual_ann_val", `for i, x: bool in p.enumerate() { val y: i64 = i.as<i64>() }`, "reject", "E0345");
+  // R4-B3：显式泛型调用（next/00 §1.5.1——`>` 后随 `(` 即采纳，否则回落比较）
+  add("gcall/fn", `return ge<i64>(m)`, "accept");
+  add("gcall/method", `var a = Gb<i64> { v: 1 }; return a.gm<bool>(true)`, "accept");
+  add("gcall/nongeneric", `return ti<i64>(Gb<i64> { v: 1 })`, "reject", "E0346");
+  add("gcall/cmp_shift", `if m < n >> 1 { return 1 }`, "accept");
+  // R4-B4：递归位相同性——切片/定长数组元素与名义实参不变式；元组/标量拓宽保持
+  add("inv/slice_widen", `val s: []i64 = p32`, "reject", "E0345", `fn f(p32: []i32) -> i64 {`);
+  add("inv/arr_widen", `val w: [3]i64 = a3`, "reject", "E0345", `fn f(a3: [3]i32) -> i64 {`);
+  add("inv/vec_widen", `val v: Vec<i64> = vb`, "reject", "E0345", `fn f(vb: Vec<bool>) -> i64 {`);
+  add("inv/tuple_ok", `val t: (i64, bool) = t32`, "accept", undefined, `fn f(t32: (i32, bool)) -> i64 {`);
+  // R4-B1/B2：枚举载荷与构造头按期望类型定型
+  add("genctor/payload_ok", `val o: Gt<i64> = Gt.S(1)`, "accept");
+  add("genctor/payload_bad", `val o: Gt<i64> = Gt.S(true)`, "reject", "E0345");
+  add("genctor/nil_ok", `val o: Gt<i64> = Gt.N`, "accept");
+  add("genctor/bare_ok", `val b: Gb<u8> = Gb { v: 1 }; return b.v.as<i64>()`, "accept");
+  add("genctor/bare_range", `val b: Gb<u8> = Gb { v: 999999 }`, "reject", "E0313");
+  // R4-M1：Self 返回代入接收者实例实参
+  add("self/mismatch", `var a = Gb<bool> { v: true }; val c: Gb<i64> = a.me()`, "reject", "E0345");
+  add("self/ok", `var a = Gb<bool> { v: true }; val c: Gb<bool> = a.me(); if c.v { return 1 }`, "accept");
   add("heap/payload", `match e { Ep.A(p) -> { return p.x } _ -> { return 0 } }`, "accept", undefined, `fn f(e: Ep) -> i64 {`);
   add("heap/fn_field", `val w: Wf = Wf { hf: fn[](x: isize) -> i64 => x }; return w.hf(1)`, "accept", undefined, `fn f() -> i64 {`);
   add("heap/fn_call_result", `return mkf()(n)`, "accept", undefined, `fn f(n: isize) -> i64 {`);

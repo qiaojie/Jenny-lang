@@ -770,7 +770,28 @@ export class JsGen {
     const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
     this.emitFn(m, owner);
     const js = this.methods.get(owner)?.get(m.name)?.js ?? "";
-    this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js});`);
+    const st = this.site(m.span);
+    // 方法级类型形参（`fn m<T>(self, x: T)`）：发射体带 __td/__ts 前导形参，而 rt.call/callStatic
+    // 只传 self 与值实参——方法表登记一层包装，按实参值推字典与候选序号（R4-B3 §1.5.1 项 6）
+    if (m.typeParams.length > 0) {
+      const dicts: string[] = [];
+      const tsArgs: string[] = [];
+      for (const tp of m.typeParams) {
+        const pi = m.params.findIndex((p) => !p.isSelf && p.type?.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === tp.name);
+        if (tp.isConst) {
+          dicts.push(pi >= 0 ? `rt.int(rt.len(rt.val(__a[${pi}], ${st}), ${st}), "isize")` : `rt.int(0n, "isize")`);
+        } else {
+          dicts.push(pi >= 0 ? `rt.dictOf(__a[${pi}], ${st}, null)` : `rt.dictOf(undefined, ${st}, null)`);
+          const cands = this.getTypeParamCandidates(tp);
+          if (cands !== null) tsArgs.push(pi >= 0 ? `rt.tsIndexOf(__a[${pi}], ${JSON.stringify(cands)}, ${st})` : "0");
+        }
+      }
+      this.emit(
+        `rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, (...__a) => ${js}(${[...dicts, ...tsArgs, "...__a"].join(", ")}));`,
+      );
+    } else {
+      this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js});`);
+    }
     const opAttr = m.attrs.find((a) => a.name === "operator");
     if (opAttr !== undefined && opAttr.args.length === 1 && opAttr.args[0]?.kind === "string") {
       const opSym = unquote(opAttr.args[0].text);

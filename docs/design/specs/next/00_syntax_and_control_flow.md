@@ -303,7 +303,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 废除三段式 `for`、`do-while`、`loop`：
 
 1. **区间迭代**：`for i in 0..n`（左闭右开）、`for i in 0..=n`（闭区间）；
-2. **容器遍历**：`for item in c`（元素借用绑定）、`for own item in own c`（消费式遍历）、`for i, item in c.enumerate()`（双绑定，见 §7.4 与 `iter fn` 的关系）；
+2. **容器遍历**：`for item in c`（元素借用绑定）、`for own item in own c`（消费式遍历）、`for i, item in c.enumerate()`（双绑定，见 §7.2 与 `iter fn` 的关系）；
 3. **条件循环**：`while cond { ... }`；无限循环统一写 `while true { ... }`（编译器静态识别并享有与专用 `loop` 等同的到达性分析与 `never` 推导——其 MIR 等价性的**性能主张为目标值，待实测回填**）；
 4. **标签跳转**：循环标签写为 `:outer for ...` / `:outer while ...`，跳出写 `break :outer` / `continue :outer`。
 

@@ -173,13 +173,20 @@ export class Parser {
   skipSemis(): void {
     while (this.peek().kind === "semi") this.next();
   }
-  /** 回溯标记：记录 pos 与诊断数（试探性解析失败时回滚诊断） */
-  mark(): { pos: number; diags: number } {
-    return { pos: this.pos, diags: this.diagnostics.length };
+  /** `>>` 拆分撤销日志（试解析回落时还原记号流，next/00 §1.5.1：试解析不改变记号流） */
+  private shrSplits: { pos: number; orig: Token }[] = [];
+
+  /** 回溯标记：记录 pos、诊断数与 `>>` 拆分数（试探性解析失败时回滚诊断与记号流） */
+  mark(): { pos: number; diags: number; splits: number } {
+    return { pos: this.pos, diags: this.diagnostics.length, splits: this.shrSplits.length };
   }
-  reset(m: { pos: number; diags: number }): void {
+  reset(m: { pos: number; diags: number; splits: number }): void {
     this.pos = m.pos;
     this.diagnostics.length = m.diags;
+    while (this.shrSplits.length > m.splits) {
+      const s = this.shrSplits.pop()!;
+      this.tokens.splice(s.pos, 2, s.orig);
+    }
   }
   error(message: string, span: SourceSpan): never {
     this.diagnostics.push({ message, span });
@@ -222,12 +229,14 @@ export class Parser {
     return this.registry.nud.get(NUD_IDENT)!(this, tok);
   }
 
-  /** 类型上下文的 `>>`：拆成两个 `>`（嵌套泛型闭合，如 Vec<Vec<i64>>） */
+  /** 类型上下文的 `>>`：拆成两个 `>`（嵌套泛型闭合，如 Vec<Vec<i64>>）。
+      记入撤销日志——`reset()` 回到标记前的拆分一并还原 */
   splitShr(): void {
     const t = this.peek();
     if (t.value !== ">>") return;
     const first: Token = { ...t, value: ">", span: { ...t.span, endCol: t.span.startCol } };
     const second: Token = { ...t, value: ">", newlineBefore: false, span: { ...t.span, startCol: t.span.startCol + 1 } };
+    this.shrSplits.push({ pos: this.pos, orig: t });
     this.tokens.splice(this.pos, 1, first, second);
   }
 
@@ -525,6 +534,30 @@ export class Parser {
         continue;
       }
       const t = this.peek();
+      // `f<A, 3>(x)` 显式泛型调用（next/00 §1.5.1 消歧）：`<` 紧跟 IdentExpr/FieldExpr 时
+      // 按后缀级优先级试解 `"<" TypeArgList ">"`——`>` 后是 `(` 即采纳、不回落（实参错误按调用报告），
+      // 其余 reset 还原记号流与 `>>` 拆分、回到 `<` 中缀比较。挂在主循环而非 led，
+      // 使 `p.m<T>(x)` 在 `+` 等中缀右操作数内也能采纳而不改变比较分组
+      if (t.value === "<" && (left.kind === "IdentExpr" || left.kind === "FieldExpr")) {
+        const mark = this.mark();
+        let targs: TypeExpr[] | null = null;
+        try {
+          targs = this.parseTypeArgs();
+        } catch {
+          targs = null;
+        }
+        if (targs !== null && this.at("(")) {
+          this.next();
+          const args = this.parseCallArgs();
+          const close = this.expect(")");
+          left = {
+            kind: "CallExpr", callee: left, args, typeArgs: targs,
+            span: mergeSpans(left.span, close.span),
+          } as Expr;
+          continue;
+        }
+        this.reset(mark); // §1.5.1 第 2 条：定为比较，还原记号流
+      }
       const led = this.registry.led.get(t.value);
       if (!led) break;
       const bp = led.bp ?? tableBp(t.value);

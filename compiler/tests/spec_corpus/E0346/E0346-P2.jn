@@ -1,0 +1,13 @@
+// case: E0346-P2
+// spec: next/00 §1.5.1（S2.1b-3 四次复验 R4-B3：显式泛型调用 f<A>(x)，函数与方法两路；`>` 后随 `(` 即采纳）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Gb<T> { v: T }
+impl Gb<T> { pub fn gm<U>(self, u: U) -> i64 { return 0 } }
+fn ge<T>(x: T) -> i64 { return 0 }
+fn good(n: i64) -> i64 {
+  val a: Gb<i64> = Gb<i64> { v: n }
+  return ge<i64>(n) + a.gm<bool>(true) + a.gm<bool>(false)
+}

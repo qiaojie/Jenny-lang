@@ -1,0 +1,11 @@
+// case: E0345-N36
+// spec: core/01 §1.4（S2.1b-3 四次复验 R4-B1：枚举载荷按期望类型比对——Gt.S(true) 不进 Gt<i64>）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+enum Gt<T> { S(T), N }
+fn bad() -> i64 {
+  val o: Gt<i64> = Gt.S(true)
+  return 0
+}

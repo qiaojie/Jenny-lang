@@ -1,0 +1,10 @@
+// case: E0345-N35
+// spec: core/01 §1.4 第 2 条（S2.1b-3 四次复验 R4-B4：递归位相同性——切片元素与名义实参不变式，[]i32↛[]i64、Vec<bool>↛Vec<i64>）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad(p32: []i32, vb: Vec<bool>) -> i64 {
+  val s: []i64 = p32
+  return 0
+}

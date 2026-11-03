@@ -1,0 +1,14 @@
+// case: E0345-P14
+// spec: core/01 §1.4（S2.1b-3 四次复验 R4-B1/B2：枚举载荷与裸构造头按期望类型定型——Gt.S(1) 进 Gt<i64>、Gb{v:1} 进 Gb<u8>）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Gb<T> { v: T }
+enum Gt<T> { S(T), N }
+fn good() -> i64 {
+  val o: Gt<i64> = Gt.S(1)
+  val n: Gt<i64> = Gt.N
+  val b: Gb<u8> = Gb { v: 1 }
+  return b.v.as<i64>()
+}
