@@ -934,6 +934,8 @@ fn c() -> i64 { val a: [2]i64 = [1000, 2]; for x: u8 in a { val y: u8 = x } retu
 
 **Q5：P-22 §5 排除的 `fn` 和跨存储类别要不要收窄？** 现在 `i64` 能进 `fn(i64) -> i64`，`fn` 能进 `i64`，`Vec<i64>` 能进 `heap S`。§5 当时说这些“归各卷判定”，但各卷并没有放行这些写法。建议：**收窄确知错误的部分**：非函数值不进 `fn` 位，`fn` 值不进非函数位；`T` 进 `heap U` 一律拒。闭包转换和 `dyn` 擦除维持现状。这和 B6 改的是同一个函数，一起做最省事。
 
+**已裁定（2026-11-03）：按建议收窄**，记入 P-22 §4 第 12 项。
+
 **补充（同日）：** 用户要求 `enumerate` 和 `iter` 在 `builtin` 中显式声明，Q2、Q3、Q4 并入 [P-23](../design/specs/proposal/builtin_iteration_declaration_proposal.md)。Q4 的建议有更正：之前建议确认“`String` 须先 `.as_str()`”，后来查到蓝图 `string.jni` 早已写 `iter_elem = "char"`，而 `literal <: String <: str`，这条例外本身不一致，现建议撤销。
 
 ### 10.7 处置建议
