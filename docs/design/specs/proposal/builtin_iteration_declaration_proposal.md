@@ -1,7 +1,7 @@
 # `enumerate` 与 `iterate` 的内建声明及统一迭代协议提案（P-23）
 
 > **提案编号**：P-23
-> **状态**：已按 v2 独立评审与 Q1–Q4 拍板结论闭环修订（`v2.1`，2026-11-03；见[附录 A.7](#a7-v21-逐项修订闭环对账表)，待复审合入）。
+> **状态**：已按 v2 独立评审与 Q1–Q4 拍板结论闭环修订（`v2.1`，2026-11-03；见[附录 A.7](#a7-v21-逐项修订闭环对账表)，待复审合入）；同日拍板实施拆分，内建部分不依赖 `yield`，先行落地，见 [§8.0](#80-实施拆分2026-11-03-拍板)。
 > **来源**：用户 2026-11-03 要求 `enumerate`、`iterate` 在 `builtin` 中显式声明并统一规范；S2.1b-3 验收报告（`docs/tests/2026-11-03_s2_1b_3_acceptance.md`，在 `S2.1` 分支）§10 的 R5-B9、J8。
 > **影响的规范卷**：
 > - [`next/00 §4.1、§7、§8.3、附录 A`](../next/00_syntax_and_control_flow.md)
@@ -9,7 +9,7 @@
 > - [`next/08`](../next/08_diagnostics_registry.md)
 > - [`core/01 §1.4`](../core/01_types.md)（改写 `:74`，修订 `P-22 §4` 第 7 项）
 > - [`core/02 §4.5`](../core/02_ownership_and_borrowing.md)（D9 收紧，L0 增量推演见 §3.4）
-> - [`core/05 §12.3`](../core/05_storage_classes.md)（槽位脱糖适用范围明确为 `HashMap`/`HashSet`，不含裸 `SlotBuf<T>`）
+> - [`core/05 §12.3`](../core/05_storage_classes.md)（槽位脱糖只服务 `next/03 §8.4` 的 `gc` 路径，不使裸 `SlotBuf<T>` 可遍历）
 > - [`next/03 §8.4`](../next/03_gc_and_managed_heap.md)（`gc` 路径独立脱糖边界与 `for k, v in` 语法修正）
 > - [`next/04 附录 D`](../next/04_arena.md)
 > - [`surface/01 §3.1`](../surface/01_syntax_control_flow.md)
@@ -62,7 +62,7 @@
 4. **`现行` 与 `deferred` 的严格边界（回应 M2）**：
    - **内建 `iter fn`（`<builtin>`，由 `feature_gate.ts` 的 `allowBuiltinAttr` 开关放行）**：状态为 **`现行`**，在 `.jni` 中仅声明签名、无 `yield` 函数体，由编译器按 §3.1–§3.2 固定规则直接降级；
    - **用户自定义 `iter fn` 与 `yield` 语句体**：状态维持 **`deferred`（报 `E0109_DEFERRED_FEATURE`）**，[`next/00 §7`](../next/00_syntax_and_control_flow.md) 头部注记的 vNext 纸面推演前置条件仅约束此类含 `yield` 体的生成器；
-   - **标准库容器（`P-03` 的 `HashMap<K, V>`、`HashSet<T>`、`VecDeque<T>`）**：阶段 2 落地 `P-03 Part B` 时，其 `.jni` 蓝图声明无体 `pub iter fn iterate(self)`（及 `keys(self)`、`values(self)`），通过 `@builtin` 内建标记接入编译器固定降级（`HashMap`/`HashSet` 走 [`core/05 §12.3`](../core/05_storage_classes.md) 的 `__slot_cap` / `__is_slot_occupied` 槽位扫描，`VecDeque` 走环形下标展开），不依赖通用用户 `yield` 体开放。
+   - **标准库容器（`P-03` 的 `HashMap<K, V>`、`HashSet<T>`、`VecDeque<T>`）**：**不使用 `@builtin`，也不由编译器固定降级**，是在 `.jn` 中实现的普通库代码。其迭代方法待 `yield` 落地（§8.0 第 3 步，`S2.7a`）后以带 `yield` 体的 `pub iter fn iterate(self)`（及 `keys(self)`、`values(self)`）实现（§8.0 第 4 步，`S2.7b`）；在此之前这些容器不进入本提案的落地范围。
 
 ### 2.2 内建声明与 [`next/10`](../next/10_builtins_registry.md) 登记表规则
 
@@ -96,7 +96,7 @@
 | **`arena('a) str`** | `iterate` | `vnext` | 阶段 2 (`S2.3`) | *(阶段 2 `domains.jni`)* | `iter` | `—` | `(self)` | `char` | 随 `P-07 §3.3.2` 合入，按 UTF-8 标量值顺序产出 `char` |
 
 > **显式不登记 `iterate` 的类型**：
-> - **`SlotBuf<T>`**：带空槽的固定容量底层槽位池（[`surface/03 §3`](../surface/03_stdlib_surface.md)），仅支持按槽位号 `is_occupied(idx)` / `take(idx)` 访问，**不登记 `iterate` 也不登记 `enumerate`**，直接写 `for x in slot_buf` 静态报 `E0345_TYPE_MISMATCH`（[`core/05 §12.3`](../core/05_storage_classes.md) 的 `__slot_cap` / `__is_slot_occupied` 槽位脱糖专供上层 `HashMap` / `HashSet` 的 `iterate` 降级使用）；
+> - **`SlotBuf<T>`**：带空槽的固定容量底层槽位池（[`surface/03 §3`](../surface/03_stdlib_surface.md)），仅支持按槽位号 `is_occupied(idx)` / `take(idx)` 访问，**不登记 `iterate` 也不登记 `enumerate`**，直接写 `for x in slot_buf` 静态报 `E0345_TYPE_MISMATCH`（[`core/05 §12.3`](../core/05_storage_classes.md) 的 `__slot_cap` / `__is_slot_occupied` 槽位脱糖只服务 [`next/03 §8.4`](../next/03_gc_and_managed_heap.md) 的 `gc` 路径）；
 > - **无品牌 `arena []T`、`arena(mut) []T`、`arena str`**：不登记 `iterate`，必须先调用 `.get()?` 取得局部切片/字符串视图再遍历；若直接写在 `for x in a_slice` 中，优先按 `P-07 §3.3.2` 报 **`E0329`**（不落入普通“无 `iterate`”的 `E0345`）；
 > - **标量（`i64` 等）、无 `iterate` 的结构体、以及未受约束的泛型类型形参 `T`**：因无 `iter fn iterate(self)`，写 `for x in c` 一律静态报 **`E0345_TYPE_MISMATCH`**。
 
@@ -115,7 +115,7 @@
      - 仅当 `iter fn` 声明签名的返回类型在**泛型实参代入前、类型别名展开前**语法上直接写成顶层二元组 `-> (A, B)` 时，才表示每次迭代产出**二元位置投影**（不构造运行期元组值），**必须且只能**用双绑定 `for a, b in ...` 接收；
      - 声明返回类型为非顶层二元组 `-> T`（即使 `T` 在调用点被实例化为 `(isize, i64)`，或返回类型写为类型别名 `-> Pair`）的 `iter fn`，一律表示每次迭代产出**一元负载**，**必须且只能**用单绑定 `for x in ...` 接收；
      - 绑定个数与 `iter fn` 负载元数不符（如 `for p in v.enumerate()`，或对 `a: [](isize, i64)` / `v: Vec<(isize, i64)>` 写 `for i, x in a`）静态报 **`E0345_TYPE_MISMATCH`**。
-   - **二元 `iter fn` 体内 `yield` 与禁递归展开规则（补全 `next/00 §7.2` 语义，回应 M6）**：
+   - **二元 `iter fn` 体内 `yield` 与禁递归展开规则（补全 `next/00 §7.2` 语义，回应 M6；随 `yield` 在 §8.0 第 3 步生效，第 1 步不涉及）**：
      - 在声明返回 `-> (A, B)` 的二元 `iter fn` 体内，`yield` 的操作数在语法上**必须是二元组字面量 `yield (e1, e2)`**（禁止写 `yield pair` 变量）；原位展开时直接将 `e1`、`e2` 分别绑定到调用方 `for x1, x2` 的两个局部绑定，不构造运行期元组值，因此 `e1` 或 `e2` 可以是借用绑定而不违反“元组禁含借用绑定”规则；
      - **禁止递归展开**：`iter fn` 严禁直接或间接递归调用自身（包括在 `iter fn iterate(self)` 体内对 `self` 写 `for x in self`，因后者脱糖为 `self.iterate()` 构成隐式自递归），以保证编译期原位展开恒终止。
 4. **消费式遍历唯一形态与全情况诊断码（D9-A、B1、M5 & Q3）**：
@@ -268,10 +268,11 @@ pub fn count_chars_and_range(s: String, limit: isize) -> isize {
 }
 ```
 
-#### 示例 3：标准库键值容器（`P-03` `HashMap<K, V>`）与用户自定义容器（vNext 开放用户 `iter fn` 后）
+#### 示例 3：标准库键值容器（`P-03` `HashMap<K, V>`，§8.0 第 4 步）与用户自定义容器（§8.0 第 5 步，开放用户 `iter fn` 后）
 
 ```jenny fragment
 // A. 标准库 HashMap<K, V>：默认 iterate 产出 (K, V) 二元负载
+//    此处只示签名；实现在 .jn 中以 yield 体写出，不经 @builtin
 impl<K: Eq + Hash, V> HashMap<K, V> {
     pub iter fn iterate(self) -> (K, V)
     pub iter fn keys(self) -> K
@@ -356,6 +357,7 @@ impl<T> RingBuf<T> {
 | **Q2** | `iter fn` 调用作 `\|>` 流源 | **保留为 `next/00 §7.2 / §8.3` 合法语法位置，在 `\|>` 解禁前报 `E0109`** | 不破坏 `next/00 §7.2 / §8.3` 既定设计，同时拦截其流入运行期 |
 | **Q3** | `for own x in own h`（`heap Vec<T>` / `heap [N]T`） | **允许**（消费式遍历覆盖经一层 `heap` 解壳后的 `Vec<T>` 与 `[N]T`） | 对齐 `core/02 §2.5` 独占包装解壳规则与现有 `heap Vec<T>` 正向能力 |
 | **Q4** | 未知名类型（`c: Mystery`）作迭代源 | **报 `E0348`** | 与“迭代源类型无法确定”的现行规则及 `P-22` fail-closed 口径一致 |
+| **Q5** | 实施顺序与标准库容器的接入方式 | **按 §8.0 拆分**：内建部分先落地，`yield` 另立切片，`HashMap` 等在其后以 `.jn` 的 `iter fn` 实现，不经 `@builtin` | `yield` 依赖内建部分的位置与配对规则，反向不成立；`HashMap` 是普通库代码，没有进入内建层的理由 |
 
 ---
 
@@ -427,6 +429,20 @@ impl<T> RingBuf<T> {
 
 ## 8. 落地触点清单与回测索引
 
+### 8.0 实施拆分（2026-11-03 拍板）
+
+内建 `iter fn` 只有签名、由编译器固定降级，不依赖 `yield`；`yield` 反而要用到内建部分建立的位置规则、`FnDecl.isIter` 条目判定与负载配对规则。因此按以下顺序实施：
+
+| 步 | 内容 | 切片 | 依赖 `yield` |
+| :-: | :--- | :--- | :-: |
+| 1 | 内建部分：表 4 形态列与 §2.2 的 11 行现行条目、§2.3 的位置规则、负载配对、消费式遍历与诊断规则、`Range` 的 `T: Int`、字符串与区间的 `jrt` 补齐。关闭 `R5-B9`、`J8` | `S2.1b` | 否 |
+| 2 | §2.2 的 `arena` 条目 | `S2.3` | 否 |
+| 3 | `yield` 实现：补 `next/00 §7` 的纸面推演，实现原位展开与绑定检查，§2.3 第 3 条的 `yield` 与禁递归规则生效。开放范围在开工前裁定，建议先限 `library/std` | `S2.7a`（新增） | — |
+| 4 | `HashMap`、`HashSet`、`VecDeque`：在 `.jn` 中以 `iter fn` 实现 | `S2.7b` | 是 |
+| 5 | 开放用户 `iter fn` | 视第 3 步结果另行裁定 | 是 |
+
+§8.1、§8.2 与 §8.3 未注明步骤的触点均属第 1 步。第 3–5 步可随 `S2.7b` 整批后移，不影响阶段 2 升格。
+
 ### 8.1 规范卷与提案文档触点
 
 1. **[`next/10_builtins_registry.md`](../next/10_builtins_registry.md)**：
@@ -439,14 +455,14 @@ impl<T> RingBuf<T> {
 4. **[`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)**：
    - §4.5 第 332 行：删去双绑定末位可带 `own` 的表述，明确消费式遍历仅限单绑定 `for own x in own c`（`c` 经至多一层 `heap` 解壳后为 `Vec<T>` 或 `[N]T`）。
 5. **[`core/05_storage_classes.md`](../core/05_storage_classes.md)**：
-   - §12.3 第 329 行：明确 `__slot_cap` / `__is_slot_occupied` 等 `for` 脱糖内建专供 `HashMap` / `HashSet` 等高层关联容器的 `iterate` 降级使用，裸 `SlotBuf<T>` 不直接支持 `for` 遍历。
+   - §12.3 第 329 行：明确 `__slot_cap` / `__is_slot_occupied` 等 `for` 脱糖内建只服务 `next/03 §8.4` 的 `gc` 路径，裸 `SlotBuf<T>` 不直接支持 `for` 遍历。
 6. **[`next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)**：
    - §8.4 第 531 行：将不合文法的 `for (k, v) in gc_obj.table` 修正为 `for k, v in gc_obj.table`，并说明 `gc` 路径的 `for` 循环在类型层同样解析 `iterate(self)` 签名，在降级层执行本节免视图槽位索引脱糖。
 7. **[`surface/01_syntax_control_flow.md`](../surface/01_syntax_control_flow.md) §3.1、[`next/04_arena.md`](../next/04_arena.md) 附录 D**：
    - 将历史误写的 `c.iter()` 修正为 `c`。
 8. **[`P-17`](./const_and_executable_builtin_jni_proposal.md) 与 [`P-03`](./stdlib_collections_cmp_and_mem_proposal.md)**：
    - `P-17`：删除 `:120`、`:149–157`、`:263` 的 `iter_elem` 属性，修订 §2.3（`:176`）删除 `Iterable<T>` 与 `SlotBuf<T>` 槽位遍历表述；
-   - `P-03`：§3.1（`HashMap`）、§3.2（`HashSet`、`VecDeque`）对齐 `pub iter fn iterate(self)` 声明与无括号双绑定 `for k, v in map`、单绑定 `for x in set`。
+   - `P-03`（§8.0 第 4 步）：§3.1（`HashMap`）、§3.2（`HashSet`、`VecDeque`）对齐在 `.jn` 中实现的 `pub iter fn iterate(self)` 与无括号双绑定 `for k, v in map`、单绑定 `for x in set`，并注明依赖 `S2.7a`。
 9. **[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)**：
    - 分配并登记 `iter fn` 非法位置调用诊断码（`E_ITER_CALL_NOT_VALUE`）。
 
@@ -625,7 +641,7 @@ impl<T> RingBuf<T> {
 | **B1** | Blocker | 在 §2.1 与 §3.1 将 `for` 严格拆分为三条路径：借用遍历（脱糖为 `c.iterate()`）、消费式遍历 `for own x in own c`（独立所有权移交构造，不经 `iterate`）、区间字面量直遍历，消除恒定义自相矛盾 | ✅ 已闭环 |
 | **B2 / Q1** | Blocker | `Range<T>` / `RangeInclusive<T>` 的 `iterate` 约束收窄为 **`T: Int`**（构造与 `.contains()` 保持 `T: Ord`），非整数区间迭代报 `E0515`（§2.2、§6 #23）；§3.1 补齐半开区间与闭区间防 `T.MAX` 溢出的精确展开（§6 #24–#25）；§8.2 增加 `compiler/runtime/jrt.ts` 存储区间变量迭代落地项 | ✅ 已闭环 |
 | **M1 / Q2** | Major | §2.3 第 2 条与 §5 第 1 条明确 `iter fn` 调用作 `\|>` 左端流源为 `next/00 §7.2 / §8.3` 第二合法语法位置，在 `\|>` 解禁前报 **`E0109`**，其余值位置报 `E_ITER_CALL_NOT_VALUE`；§6 新增第 22 行，§8.1 补 `next/00 §8.3` | ✅ 已闭环 |
-| **M2** | Major | §2.1 第 4 条明确内建 `iter fn`（`allowBuiltinAttr`）为 `现行`、编译器固定降级；用户 `iter fn` 与 `yield` 体仍为 `deferred`（`E0109`）；`P-03` 标准库容器（`HashMap`/`HashSet`/`VecDeque`）通过无体蓝图声明 + `@builtin` 槽位/环形下标降级落地；§8.1 补齐 `P-03 §3.1、§3.2` | ✅ 已闭环 |
+| **M2** | Major | §2.1 第 4 条明确内建 `iter fn`（`allowBuiltinAttr`）为 `现行`、编译器固定降级；用户 `iter fn` 与 `yield` 体仍为 `deferred`（`E0109`）；`P-03` 标准库容器（`HashMap`/`HashSet`/`VecDeque`）不经 `@builtin`，待 `yield` 落地后以 `.jn` 的 `iter fn` 实现（Q5、§8.0）；§8.1 补齐 `P-03 §3.1、§3.2` | ✅ 已闭环 |
 | **M3** | Major | §2.1 第 2 条纳入 `next/03 §8.4` `gc` 路径独立脱糖边界；卷首与 §8.1/§8.2 补齐 `next/03 §8.4`、`core/05 §12.3`、`P-17 §2.1/§2.2/§2.3/§2.5`（`:120`、`:149–157`、`:176`、`:263`）与 `rd_parser.ts:1542` | ✅ 已闭环 |
 | **M4 / Q4** | Major | §2.3 第 5 条、§5 第 3 条与 §8.1 明确改写 `core/01 §1.4`（`:74`）并修订 `P-22 §4` 第 7 项：无约束 `T` 报 `E0345`，未知名类型 `Mystery` 报 **`E0348`**（§6 #28） | ✅ 已闭环 |
 | **M5 / Q3** | Major | §2.1、§2.3 第 4 条明确消费式遍历支持经至多一层 `heap` 解壳后的 `Vec<T>` 与 `[N]T`（含 `heap Vec<T>`、`heap [N]T`）；补齐视图报 `E0211`、其他类型报 `E0345` 的完整诊断规则（§6 #26–#27）、`jrt.ts` 对 `[N]T` 的 `for own` 落地项，以及 `coverage_table.ts:87-88` 与 `full_constructs.jn:58` 遗留双绑定 `own` 清理 | ✅ 已闭环 |
