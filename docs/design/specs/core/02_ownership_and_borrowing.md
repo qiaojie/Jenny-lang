@@ -7,7 +7,7 @@
 > **GAP 修复**：S1-PATCH-3（模式绑定所有权）、S1-PATCH-12（`String ∈ SharedValue`）、S1-PATCH-15（UniqueMove 容器遍历范式）——三处致命缺口由本卷 §4.6 统一收口
 > **新裁定落地**：own 传参易主语义、死槽置 NULL 时机、for 迭代冻结公理、借用终点词法先行、调用点同形诊断承载（2026-10-21，见 MEMORY.md）
 > **F 批次修订**（2026-10-22）：F1（§3.3 位置级立法 + E0214 扩展两档）、F3（消费型模式置 Moved）、F6（字面量字段 `own`）、F7（调用内进入序）、F8（死槽澄清 + 窄化锁）、F9（§2.6 物理层）；方案见 [`../../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)
-> **公理层落地**（2026-10-28，[落地批次](../../../plan/k5_landing_batches_plan.md) B2）：§2.1 `async mut` 原地借用与独占范围、§2.6 形参落点表、§3.1 覆写的左值定位与静态绑定只读、§3.2 隐式守卫、§3.4 第 9 条钩子禁令、§3.5 位置的形成、§4.3 `gc` 路径窄化、§4.7 借用区间表；公理见 [core/00](./00_memory_model.md) §11，存储类别细则见 [core/05](./05_storage_classes.md)。
+> **公理层落地**（2026-10-28，[落地批次](../../../plan/archive/k5_landing_batches_plan.md) B2）：§2.1 `async mut` 原地借用与独占范围、§2.6 形参落点表、§3.1 覆写的左值定位与静态绑定只读、§3.2 隐式守卫、§3.4 第 9 条钩子禁令、§3.5 位置的形成、§4.3 `gc` 路径窄化、§4.7 借用区间表；公理见 [core/00](./00_memory_model.md) §11，存储类别细则见 [core/05](./05_storage_classes.md)。
 > **MVP 边界**：本卷只覆盖栈值 `T` 与原生独占堆 `heap T`；标【vNext】的条款随对应卷回归生效，不构成 MVP 实现义务。`gc T`/GC、Arena（`arena T`）与栈动态分配（`new stack`）、`shared(mode) T`、`heap fn`/`gc fn` 闭包、`dyn` 均为 deferred，本卷不引用、不预留语法。
 
 ---

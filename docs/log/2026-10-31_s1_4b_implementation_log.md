@@ -2,7 +2,7 @@
 
 > **日期**：2026-10-31
 > **分支**：`S1.4b`
-> **依据计划**：[`docs/plan/s1_spec_gaps_argumentation_plan.md`](../plan/s1_spec_gaps_argumentation_plan.md) §6
+> **依据计划**：[`docs/plan/archive/s1_spec_gaps_argumentation_plan.md`](../plan/archive/s1_spec_gaps_argumentation_plan.md) §6
 
 ---
 

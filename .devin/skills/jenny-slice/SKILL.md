@@ -1,13 +1,13 @@
 ---
 name: jenny-slice
 description: 按实施 SOP 实施 Jenny 的切片或修复验收发现。开始一个切片、按计划实施、或修复验收报告时使用。
-argument-hint: "<计划路径或验收报告路径>"
+argument-hint: "<任务 ID、计划路径或验收报告路径>"
 triggers:
   - user
   - model
 ---
 
-按 `docs/plan/implementation_sop.md` 工作。先读这份 SOP 和用户指定的计划或验收报告，再读 `MEMORY.md` 里当前切片那一行，三者在同一轮读完。用户没有指定路径时，问一次。
+按 `docs/rules/implementation_sop.md` 工作。先读这份 SOP 和用户指定的内容（任务 ID 对应 `.handoff/<任务 ID>.md`，或计划、验收报告的路径），再读 `MEMORY.md` §1 里当前切片那一行，都放在同一轮读。用户没有指定时，问一次。提交标记和任务日志见 `docs/rules/agent_collaboration.md`，你的 Agent 标识是 `devin-impl`。
 
 ## 判断模式
 
@@ -18,18 +18,21 @@ triggers:
 
 每关的完成情况记入日志，通过后再进下一关：
 
-1. **G0 开工检查：** 确认分支和干净工作区，跑 `regress` 记下基线。
+1. **G0 开工检查：** 确认分支和干净工作区，跑 `regress` 记下基线，建任务日志 `docs/log/tasks/<任务 ID>.md`。
 2. **G1 计划：** 写好计划或修复表。有待裁定项时一次问完并给出建议，等回复。
 3. **G2 先红：** 先加矩阵格或语料，实测红格数。
 4. **G3 实现：** 成批修改，按 SOP §6 分层验证。
 5. **G4 提交态自检：** 提交后用 SOP §5 的导出副本命令跑 `--full`。日志只写这一步的数字。
-6. **G5 交接：** 把交接内容写进日志末尾，状态写“自检通过，待独立验收”。
+6. **G5 交接：** 补全任务日志，状态写“自检通过，待独立验收”，提交带 `Agent:`、`Task:` 标记，删除交接文件，告诉用户下一步交给谁。
 
 ## 全程遵守
 
 - **不写“已验收”，** 也不写 `docs/tests/*_acceptance.md`，这些由验收线负责。
+- **方案不缩水：** 用户确认的方案要做全；要缩小范围先问，并在交接内容写明没做什么。修复表每行都要写“关闭 / 未关闭”。
+- **用例要能区分对错：** 正例断言副作用次数或由实例化决定的值，不能只断言跑通（SOP §5 G2）。
+- **分批做：** 按根因类分批，每批做完就提交，写好交接内容后告诉用户可以开新会话继续（SOP §6 第 8 条）。
 - **减少轮数：** 互不依赖的读、搜、探针放同一轮；先 `grep` 定位再按范围读；成批修改后再验证；探针成批写（SOP §6）。
 - **保护工作区：** 变异实验只在导出副本上做；有未提交改动时，不用 `git checkout -- <路径>`、`git restore`、`git reset --hard`、`git clean`（SOP §7）。
 - **不自行裁定：** 规范之间或规范与编译器冲突时，登记后请用户裁定（AGENTS §3.1）。
 
-提交格式看 `docs/plan/git_commit_convention.md`；切片完成条件看 `docs/plan/next_full_implementation_plan.md` §3.1。
+提交格式看 `docs/rules/git_commit.md`；切片完成条件看 `docs/plan/next_full_implementation_plan.md` §3.1。

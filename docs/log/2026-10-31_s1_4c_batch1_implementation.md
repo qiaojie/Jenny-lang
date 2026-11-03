@@ -1,6 +1,6 @@
 # 开发日志：2026-10-31 `S1.4c` 第一批特性同批落地实施
 
-> **关联计划**：[`docs/plan/s1_4c_batch1_implementation_plan.md`](../plan/s1_4c_batch1_implementation_plan.md)
+> **关联计划**：[`docs/plan/archive/s1_4c_batch1_implementation_plan.md`](../plan/archive/s1_4c_batch1_implementation_plan.md)
 > **排期提案**：[`docs/plan/stage1_remaining_proposals_schedule.md`](../plan/stage1_remaining_proposals_schedule.md)
 > **实施分支**：`S1.4c`
 

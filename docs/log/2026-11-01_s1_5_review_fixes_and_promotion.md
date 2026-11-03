@@ -1,6 +1,6 @@
 # 开发日志：Stage 1 · `S1.5` 独立复验修复与 `next/01` 升格现行（2026-11-01）
 
-- **计划**：[`docs/plan/s1_5_review_fixes_and_promotion_plan.md`](../plan/s1_5_review_fixes_and_promotion_plan.md)
+- **计划**：[`docs/plan/archive/s1_5_review_fixes_and_promotion_plan.md`](../plan/archive/s1_5_review_fixes_and_promotion_plan.md)
 - **验收报告**：[`docs/tests/2026-11-01_s1_5_stage1_independent_review.md`](../tests/2026-11-01_s1_5_stage1_independent_review.md)
 - **范围**：修复 `S1.5` 独立复验发现的全部问题（`B1`、`B2`、`M1`、`Minor 1/2`），完成 `next/01_traits_and_generics.md` 升格为 **`现行`**，正式闭环 Stage 1。
 

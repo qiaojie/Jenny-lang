@@ -1,0 +1,68 @@
+# 归档 SOP
+
+> **何时读**：阶段或里程碑收尾时；`node compiler/tools/docs_audit.ts` 报警时。
+> **状态**：📋 草案（2026-11-03），首轮归档已按此执行。
+> **执行方式**：作为一个独立任务做，提交类型 `docs(archive)`，不和功能改动混在一起。
+
+---
+
+## 1. 什么时候做
+
+- 每个阶段或大切片验收通过之后。
+- `docs_audit` 报 `MEMORY.md` 超限，或列出待归档的计划之后。
+
+## 2. 计划文档
+
+**归档条件（同时满足）：**
+1. 状态是已完成或已验收，并且**验收线确认过**。
+2. 没有进行中的切片还依赖它。
+
+**不归档：** 总计划和路线（`next_full_implementation_plan.md`）、持续维护的台账（`spec_gap_ledger.md`）、进行中的计划。
+
+**怎么做：**
+运行 `node compiler/tools/docs_links.ts --move docs/plan/<文件> docs/plan/archive/<文件>`。它会移动文件，并改写全仓的链接和行内路径；`docs/design/archive/` 是只读证据存档，不改。之后用 `docs_audit` 确认核心文档没有失效链接。
+
+**状态行统一写法：** `📋 待实施`、`🚧 进行中`、`🔎 自检通过，待独立验收`、`✅ 已验收`、`⏸ 暂缓`。只有验收线能写 `✅ 已验收`。
+
+## 3. MEMORY.md
+
+**上限：** 全文 40 KB，§1 “当前状态” 8 KB。超限就归档。
+
+| 内容 | 放哪里 |
+| :--- | :--- |
+| 进行中的切片、下一步、未决项 | §1，每条尽量一两行，细节用链接 |
+| 完成的里程碑 | §6 一行索引，原文移到 `docs/memo/` |
+| 现行语言裁定的提要 | §3；细则在规范卷，不在这里展开 |
+| 被取代的裁定、过程记录 | `docs/memo/`，不和新说法并存 |
+
+**怎么做：**
+1. 原文一字不改地移到 `docs/memo/memory_archive_<日期>.md`，并在 `docs/memo/README.md` 登记范围。
+2. §6 留一行：结论加链接。
+3. 更新 `MEMORY.md` 的“最后更新”。
+
+归档内容只作历史查证，不作现行依据，也不再修改。
+
+## 4. 日志、报告和任务文件
+
+| 内容 | 处理 |
+| :--- | :--- |
+| `docs/log/`、`docs/log/tasks/`、`docs/tests/` | 不归档，它们本身就是记录 |
+| `.handoff/` 临时文件 | 任务完成后删除；有价值的内容先写进任务日志（[`agent_collaboration.md`](./agent_collaboration.md)） |
+
+## 5. 检查命令
+
+```bash
+node compiler/tools/docs_audit.ts        # 核心文档体积和链接、待归档计划、遗留任务文件、提交标记
+node compiler/tools/docs_audit.ts --all  # 另外列出全仓失效链接
+```
+
+**失效链接批量处理：**
+
+```bash
+node compiler/tools/docs_links.ts        # 列出能确定的修复、有多个候选的、找不到目标的
+node compiler/tools/docs_links.ts --fix  # 应用能确定的修复，其余由人判断
+```
+
+只有目标能唯一确定时才自动修。代码块和行内代码里的链接是示例，不算失效。
+
+退出码 1 只在核心问题时出现：`AGENTS.md`、`MEMORY.md` 超限，或者 `AGENTS.md`、`MEMORY.md`、`docs/rules/` 里有失效链接。其余只提示，由人判断。

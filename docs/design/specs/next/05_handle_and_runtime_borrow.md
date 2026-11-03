@@ -13,7 +13,7 @@
 > **MVP 边界衔接**：MVP 无 `handle T`/`borrow T`；本卷引用 MVP 公理层条文（σ 状态机、级联析构、特征四分法）而不复制，凡冲突以 MVP 裁定为准。
 > **记号约定**：命名统一提案（[`docs/plan/backlog/naming_unification_proposal.md`](../../../plan/backlog/naming_unification_proposal.md)）已于 2026-10-24 拍板并完成 N2 迁移：本卷记号为 `heap T`、`gc T`、`handle T`、`borrow T` / `borrow(mut) T`（旧写法 `*T` / `^T` / `Handle<T>` / `BorrowGuard<T>` / `MutBorrowGuard<T>` 仅见于历史记录）。
 
-> **公理层落地**（2026-10-28，[落地批次](../../../plan/k5_landing_batches_plan.md) B6c）：§2.2 代际号饱和即退役；§2.2.1 句柄表 `Destroying` → `Drained`，表头保留到域结束第 7 步；§5.1 显式声明制改为“存储类别即声明”；§5.2 逃逸警告定码 `W0201`、`rcheck` guard 不得逃逸出围栏块（`E0227`）；§5.3 `ContainsGuard` 并入 `TreeOnly`，`E0335` 改名；§6 引用判定分层。公理见 [core/00](../core/00_memory_model.md) §11（A9、A10、A11、A13、A15），句柄卡片见 [core/05](../core/05_storage_classes.md) §8。
+> **公理层落地**（2026-10-28，[落地批次](../../../plan/archive/k5_landing_batches_plan.md) B6c）：§2.2 代际号饱和即退役；§2.2.1 句柄表 `Destroying` → `Drained`，表头保留到域结束第 7 步；§5.1 显式声明制改为“存储类别即声明”；§5.2 逃逸警告定码 `W0201`、`rcheck` guard 不得逃逸出围栏块（`E0227`）；§5.3 `ContainsGuard` 并入 `TreeOnly`，`E0335` 改名；§6 引用判定分层。公理见 [core/00](../core/00_memory_model.md) §11（A9、A10、A11、A13、A15），句柄卡片见 [core/05](../core/05_storage_classes.md) §8。
 ---
 
 ## 0. 全卷裁定总览（L0）

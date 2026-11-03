@@ -1,6 +1,6 @@
 # K7 论证稿：故障拆除与域结束续点
 
-> **落地**（2026-10-28 B7）：本稿已裁定的规则已写入规范卷（[落地批次](../../../plan/k5_landing_batches_plan.md) B0–B6），以规范为准；各条落点见[本目录说明](../README.md) §2 与[修改清单](../../../plan/archive/reverify_fix_change_ledger.md)。下方“状态”行保留论证期原文。
+> **落地**（2026-10-28 B7）：本稿已裁定的规则已写入规范卷（[落地批次](../../../plan/archive/k5_landing_batches_plan.md) B0–B6），以规范为准；各条落点见[本目录说明](../README.md) §2 与[修改清单](../../../plan/archive/reverify_fix_change_ledger.md)。下方“状态”行保留论证期原文。
 > **状态**：**候选草案**（2026-10-27），对应 K0 第 3 版 U7；**2026-10-27 用户裁定方向采纳**（[K0](./k0_axiom_system_draft.md) §10.4），K5 通过前不改规范与编译器。已接入 [K0 第 3 版](./k0_axiom_system_draft.md)（评审后修订，候选），待裁定项汇总于 K0 §10。
 > **目标**：把 A13 的“每种出口有确定清理序列”展开为可续做的状态机，关闭 C-67、C-81、C-82，并修复评审新发现的首次步进写回缺口。
 > **上游**：[K0 第 3 版](./k0_axiom_system_draft.md)、[32 号 §7.3](../../specs/tests/32_axiom_round1_consolidation.md)、[K2](./k2_async_boundary_draft.md)、[K3](./k3_runtime_witness_draft.md)、next/02 §11、next/03 §6.4 / §12、next/05 §2.2.1。

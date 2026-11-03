@@ -44,7 +44,7 @@
 
 ## 3. 切片
 
-按 AGENTS.md §2 第 4 条与[提交约定](../git_commit_convention.md)：每个切片一次 `feat(compiler)`，日志与 MEMORY 在其后的 `docs` 提交。切片之间不留未提交实现。
+按 AGENTS.md §2 第 4 条与[提交约定](../../rules/git_commit.md)：每个切片一次 `feat(compiler)`，日志与 MEMORY 在其后的 `docs` 提交。切片之间不留未提交实现。
 
 | 切片 | 内容 | 依据（规范） | 转为 `run` 的语料 | 新增或改动的诊断 |
 | :--- | :--- | :--- | :--- | :--- |

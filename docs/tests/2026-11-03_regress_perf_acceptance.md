@@ -1,6 +1,6 @@
 # 回归门禁提速验收记录（2026-11-03）
 
-> 计划：[regress_perf_plan.md](../plan/regress_perf_plan.md)；日志：[2026-11-03_regress_perf.md](../log/2026-11-03_regress_perf.md)。
+> 计划：[regress_perf_plan.md](../plan/archive/regress_perf_plan.md)；日志：[2026-11-03_regress_perf.md](../log/2026-11-03_regress_perf.md)。
 > 结论：**验收通过**——门禁结论完全不变（29/29），E16 全量 31.6 秒、cross-check 差异 0，§5 七项验收全过。
 
 ## 1. 实测耗时（计划 §2 回填）

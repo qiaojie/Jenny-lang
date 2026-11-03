@@ -1,6 +1,6 @@
 # M2b-1 独立复验（2026-10-29）
 
-依据：[M2b-1 计划](../plan/m2b_reference_execution_plan.md) §7 指标 6、[R0 执行语义](../plan/m2b_reference_execution_semantics.md)及[准出报告](./2026-10-28_m2b1_exit_report.md)。本轮只读审查实现并独立运行测试；不修改编译器、运行时或规范。结论：**暂不通过独立复验**，1 项 Blocker、1 项 Major，待修复和复测后再决定准出。
+依据：[M2b-1 计划](../plan/archive/m2b_reference_execution_plan.md) §7 指标 6、[R0 执行语义](../plan/m2b_reference_execution_semantics.md)及[准出报告](./2026-10-28_m2b1_exit_report.md)。本轮只读审查实现并独立运行测试；不修改编译器、运行时或规范。结论：**暂不通过独立复验**，1 项 Blocker、1 项 Major，待修复和复测后再决定准出。
 
 ## 1. 发现
 

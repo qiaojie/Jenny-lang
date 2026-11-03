@@ -31,7 +31,7 @@
 | ```` ```jenny_decl ```` | `module`/`import`/`pub import`、`pub error`/`enum`/`struct`、`pub fn` 签名与契约。**严禁函数体与测试语句** | `jni_abi_hash`（SHA-256）仅对本区计算；`spindle context` 默认仅打包本区 |
 | ```` ```jenny_test ```` | 单行断言 `<expr> => <expected>` / `<expr> => err(E.Variant)`；多行 `test "<描述>" { ... }`——块体按 `-> void!` 函数体处理，`?` 传播出的错误即该测试失败（2026-10-25；不提供后缀 `!` 解包，[文法缺口提案](../../../plan/archive/grammar_gaps_proposal.md) G8） | 仅测试模式编译执行；不导出符号、不进生产二进制 |
 
-**测试区补充规则**（2026-10-28，[M2b-1 计划](../../../plan/m2b_reference_execution_plan.md) §8 Q1、Q2 裁定）：
+**测试区补充规则**（2026-10-28，[M2b-1 计划](../../../plan/archive/m2b_reference_execution_plan.md) §8 Q1、Q2 裁定）：
 
 - **`assert(c)`** 是测试区内建：`c` 为 `bool`，为假即本测试失败——与 `?` 传播出的错误同属测试失败，不是故障（core/04 §7），也不进生产代码；`jenny_decl` 区与 `.jn` 中没有这个名字；
 - 测试区的绑定同样适用 [next/00 §2.1](../next/00_syntax_and_control_flow.md) 规则一（类型本行可见）与规则二（字面量不设默认类型）。

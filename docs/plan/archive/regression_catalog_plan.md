@@ -13,7 +13,7 @@
 | 回测清单 | `docs/design/specs/tests/regression_catalog.md` | §1 可执行套件与基线；§2 规范位置 → 公理 / 套件的反查；§3 按公理的用例索引；§4 不回测项及理由；§5 维护规则 |
 | 回测脚本 | `compiler/tools/regress.ts` | 一条命令跑全部可执行项并与清单基线对比；`--catalog` 校验各出处的用例 ID 都已登记且只登记一次 |
 | 宪章规则 | `AGENTS.md` §3.3 | 改规范时按清单回测；新规则同时新增用例并登记 |
-| 提交规范 | `docs/plan/git_commit_convention.md` §2 | 新增 `docs(regress)` 一行 |
+| 提交规范 | `docs/rules/git_commit.md` §2 | 新增 `docs(regress)` 一行 |
 
 ## 2. 用例来源与 ID
 

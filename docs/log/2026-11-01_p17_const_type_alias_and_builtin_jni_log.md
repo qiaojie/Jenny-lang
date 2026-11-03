@@ -1,7 +1,7 @@
 # `P-17 v9`（编译期常量 `const`、受控常量泛型 `<T, const N: isize>`、类型别名 `type`、`isize`/`usize` 平台透明别名、类型集约束 `<T: A | B>`、`ptr<T>` 与内建蓝图直通）实施日志
 
 > **日期**：2026-11-01
-> **关联计划**：[`docs/plan/p17_const_type_alias_and_builtin_jni_plan.md`](../plan/p17_const_type_alias_and_builtin_jni_plan.md)
+> **关联计划**：[`docs/plan/archive/p17_const_type_alias_and_builtin_jni_plan.md`](../plan/archive/p17_const_type_alias_and_builtin_jni_plan.md)
 > **关联提案**：[`docs/design/specs/proposal/const_and_executable_builtin_jni_proposal.md`](../design/specs/proposal/const_and_executable_builtin_jni_proposal.md)（`v9`，已拍板）
 > **关联验收报告**：[`docs/tests/2026-11-01_p17_verification_report.md`](../tests/2026-11-01_p17_verification_report.md)
 > **Git 提交序列**：
@@ -21,7 +21,7 @@
 3. **受控常量泛型 `<T, const N: isize>` 与 `[Expr]T`**：支持 12 个离散值类型/别名（8 个定宽整数、`isize`/`usize`、`bool`、`char`）作为常量泛型形参，统一 `Array<T, const N: isize>` 的内建蓝图表示；
 4. **`@builtin` 封闭键值 Schema 与可执行 `library/builtin/*.jni`**：消除 `library/builtin/*.jni` 中 `pub static MAX: i64` 无初值伪语法与 `/* compiler-synthesized */` 魔法注释，实现 44 个定宽标量常量的机器可读初值、6 算子受控布局解释器 `evalLayout`，并在 `builtin-check` 中强制执行 `.jni` AST $\leftrightarrow$ `builtins.gen.ts` 逐项语义等价校验。
 
-按照 [`docs/plan/p17_const_type_alias_and_builtin_jni_plan.md`](../plan/p17_const_type_alias_and_builtin_jni_plan.md)，实施拆分为 `P17-1`、`P17-2`、`P17-3` 三个原子子切片推进。
+按照 [`docs/plan/archive/p17_const_type_alias_and_builtin_jni_plan.md`](../plan/archive/p17_const_type_alias_and_builtin_jni_plan.md)，实施拆分为 `P17-1`、`P17-2`、`P17-3` 三个原子子切片推进。
 
 ---
 

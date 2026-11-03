@@ -1,8 +1,8 @@
 # 阶段 1 · `S1.5` 独立复验修复与 `next/01` 升格实施计划
 
-> **状态**：✅ 已完成（2026-11-01，全部修复与复核通过，对应日志 [`docs/log/2026-11-01_s1_5_review_fixes_and_promotion.md`](../log/2026-11-01_s1_5_review_fixes_and_promotion.md) 与验收报告 [`docs/tests/2026-11-01_s1_5_stage1_independent_review.md`](../tests/2026-11-01_s1_5_stage1_independent_review.md) §9）
+> **状态**：✅ 已完成（2026-11-01，全部修复与复核通过，对应日志 [`docs/log/2026-11-01_s1_5_review_fixes_and_promotion.md`](../../log/2026-11-01_s1_5_review_fixes_and_promotion.md) 与验收报告 [`docs/tests/2026-11-01_s1_5_stage1_independent_review.md`](../../tests/2026-11-01_s1_5_stage1_independent_review.md) §9）
 > **前置完成**：[`S1.4c` 第一批提案实施计划](./s1_4c_batch1_implementation_plan.md)
-> **目标**：清零 `S1.5` 独立验收报告中的全部阻塞项（`B1`、`B2`）、重要问题（`M1`）与次要问题（`Minor 1`、`Minor 2`），关闭 [`01_traits_dry_run.md`](../design/specs/tests/01_traits_dry_run.md) 与 [`defect_ledger.md`](../design/specs/tests/defect_ledger.md) 中 `next/01` 关联的全部未决项，将 [`next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) 正式升格为 **`现行`**。
+> **目标**：清零 `S1.5` 独立验收报告中的全部阻塞项（`B1`、`B2`）、重要问题（`M1`）与次要问题（`Minor 1`、`Minor 2`），关闭 [`01_traits_dry_run.md`](../../design/specs/tests/01_traits_dry_run.md) 与 [`defect_ledger.md`](../../design/specs/tests/defect_ledger.md) 中 `next/01` 关联的全部未决项，将 [`next/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md) 正式升格为 **`现行`**。
 
 ---
 
@@ -41,8 +41,8 @@
 ### 1.3 `B2`（Blocker）与 `Minor 1, 2`：`next/01` 悬留项闭合、台账清零与升格
 
 1. **退役 `E0509` 并消除 `next/01` 全部 `【待裁定】` 标记**：
-   - 依据 `AGENTS.md` §4 第 4 条（不要求先验完美证明）与 `E0905` 同类裁定先例，跨版本无契约变动下的行为等价性判定属于外部 `semver-check` / 回归测试职责，编译器单模块静态检查无法完备判定。在 [`next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md) 中将 `E0509` 状态改为 `退役`（旧全名 `E0509_SEMVER_BEHAVIORAL_REGRESSION` 移入 §6 退役表），运行 `diag-sync`。
-   - 更新 [`next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §1.4 与附录 B.1，移除 `【待裁定】`。
+   - 依据 `AGENTS.md` §4 第 4 条（不要求先验完美证明）与 `E0905` 同类裁定先例，跨版本无契约变动下的行为等价性判定属于外部 `semver-check` / 回归测试职责，编译器单模块静态检查无法完备判定。在 [`next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) 中将 `E0509` 状态改为 `退役`（旧全名 `E0509_SEMVER_BEHAVIORAL_REGRESSION` 移入 §6 退役表），运行 `diag-sync`。
+   - 更新 [`next/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md) §1.4 与附录 B.1，移除 `【待裁定】`。
 2. **闭合 `01/🟠-1`（`dyn` 虚调用效果推导规则，消除附录 B.2 留白）**：
    - 在 `next/01 §1.4 / §2.1` 与 `core/04 §5.1` 写明并由 `effect_inferencer.ts` 实现：
      - 任一 `impl Trait for T` 在定义点受 `E0506` 约束（$\varepsilon(T.m) \subseteq \text{allow\_effects}(\text{Pkg}(\text{Trait}))$）。
@@ -61,11 +61,11 @@
    - 在 `next/01 §1.4` 与 `surface/02 §4.3 / §4.4` 明确：Trait 所属包的 `allow_effects` 纳入 `.jnsum` 摘要哈希；修改 Trait 所属包的 `allow_effects` 属于 SemVer Major 破坏性变更，下游实现包与消费包须重新编译并重验 `E0506` / `E0204`。
 7. **闭合 `G-05 / F10`（`next/01 §5` 混合示例块拆分）与台账更新**：
    - 将 `next/01 §5` 混合正反例代码块拆分为独立 `✅` 正例块与 `❌` 反例块，消除 `E15`（`spec_audit.ts`）中 `next/01` 的 D3 解析错误。
-   - 更新 [`docs/design/specs/tests/defect_ledger.md`](../design/specs/tests/defect_ledger.md) §A.2（`01/🟠-1`、`01/🟠-2`、`01/🟠-3`、`01/🟡-1`、`01/🟡-2`、`01/🟡-6`）与 §B（`审计/🟠-6`）状态为 `已修`。
-   - 更新 [`docs/design/specs/tests/regression_catalog.md`](../design/specs/tests/regression_catalog.md) E5 描述（`134 条产生式`）。
+   - 更新 [`docs/design/specs/tests/defect_ledger.md`](../../design/specs/tests/defect_ledger.md) §A.2（`01/🟠-1`、`01/🟠-2`、`01/🟠-3`、`01/🟡-1`、`01/🟡-2`、`01/🟡-6`）与 §B（`审计/🟠-6`）状态为 `已修`。
+   - 更新 [`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md) E5 描述（`134 条产生式`）。
 8. **正式升格 `next/01` 与关联诊断码**：
-   - 将 [`docs/design/specs/next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) 卷首成熟度改为 **`现行`**，同步更新 [`docs/design/specs/README.md`](../design/specs/README.md)。
-   - 将 [`docs/design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md) 中 `E0506_IMPL_EFFECT_EXCEEDS_TRAIT`、`E0507_TRAIT_PRECOND_STRENGTHENED`、`E0508_TRAIT_POSTCOND_WEAKENED`、`E0512_DYN_ERASURE_WITHOUT_IMPL` 状态由 `vnext` 升为 **`现行`**，运行 `diag-sync`。
+   - 将 [`docs/design/specs/next/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md) 卷首成熟度改为 **`现行`**，同步更新 [`docs/design/specs/README.md`](../../design/specs/README.md)。
+   - 将 [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) 中 `E0506_IMPL_EFFECT_EXCEEDS_TRAIT`、`E0507_TRAIT_PRECOND_STRENGTHENED`、`E0508_TRAIT_POSTCOND_WEAKENED`、`E0512_DYN_ERASURE_WITHOUT_IMPL` 状态由 `vnext` 升为 **`现行`**，运行 `diag-sync`。
 
 ---
 

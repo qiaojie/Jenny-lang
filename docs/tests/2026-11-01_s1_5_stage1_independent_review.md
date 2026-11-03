@@ -166,7 +166,7 @@ fn go(x: Item) -> i64 { return x.value }
 
 ## 9. 修复复核与准出闭环（2026-11-01 同日完成）
 
-对应计划 [`../plan/s1_5_review_fixes_and_promotion_plan.md`](../plan/s1_5_review_fixes_and_promotion_plan.md) 与开发日志 [`../log/2026-11-01_s1_5_review_fixes_and_promotion.md`](../log/2026-11-01_s1_5_review_fixes_and_promotion.md)，本报告全部发现项已逐一修复并验证通过：
+对应计划 [`../plan/s1_5_review_fixes_and_promotion_plan.md`](../plan/archive/s1_5_review_fixes_and_promotion_plan.md) 与开发日志 [`../log/2026-11-01_s1_5_review_fixes_and_promotion.md`](../log/2026-11-01_s1_5_review_fixes_and_promotion.md)，本报告全部发现项已逐一修复并验证通过：
 
 | 编号 | 修复内容与落点 | 验证结果 |
 | :--- | :--- | :--- |

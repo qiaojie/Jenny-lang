@@ -1,7 +1,7 @@
 # 阶段 1 · S1.6 独立验收报告
 
 > **日期**：2026-11-02
-> **验收依据**：[`../plan/s1_6_stage1_closure_plan.md`](../plan/s1_6_stage1_closure_plan.md) §5
+> **验收依据**：[`../plan/s1_6_stage1_closure_plan.md`](../plan/archive/s1_6_stage1_closure_plan.md) §5
 > **验收范围**：S1.6-1～S1.6-6 全部实现与相关规范、语料和文档，基线提交 `f4f8c9e`
 > **验收方式**：只读核对、全量回归复跑、新种子差分模糊、独立静态与 `jrt` 对抗探针
 > **结论**：**通过（PASS）**。未发现新的 Blocker、Major 或 Minor；S1.6 满足 §5 准出指标，可以解除 S2.1 阻塞。

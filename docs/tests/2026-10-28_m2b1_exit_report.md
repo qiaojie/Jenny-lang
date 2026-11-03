@@ -1,6 +1,6 @@
 # M2b-1 JS 参考执行 准出报告（2026-10-28）
 
-> **依据**：[M2b-1 计划](../plan/m2b_reference_execution_plan.md) §7 准出指标；语义依据 [R0 对照表](../plan/m2b_reference_execution_semantics.md)；过程见 [开发日志](../log/2026-10-28_m2b_reference_execution.md)。
+> **依据**：[M2b-1 计划](../plan/archive/m2b_reference_execution_plan.md) §7 准出指标；语义依据 [R0 对照表](../plan/m2b_reference_execution_semantics.md)；过程见 [开发日志](../log/2026-10-28_m2b_reference_execution.md)。
 > **结论**：§7 指标 1–6 全部达成，M2b-1 已准出。内存模型核心层（A1–A8）在规范语料、35 号、seed_10 与约 1.5 万个变异体上**未发现任何健全性缺陷**：检查器放行且执行完成的程序，参考执行在多组输入下均无内存违例、无泄漏。
 > **修订（2026-10-29，R8）**：首次[独立复验](./2026-10-29_m2b1_independent_review.md)未通过——B1（失效切片读 `len()` 漏报 V1）、M1（未执行完成的单元被计为“接受且干净”）。两项已修，§2、§3 数字按新口径重算：单元或变异体只有每个函数与测试至少一次执行完成（`pass`）才计“干净”，其余单列“未验证”，不进入干净数、疑似误拒与误拒率分母。原数字（接受且干净 122、疑似误拒 25、误拒比例 71.0% / 69.9% / 72.6%）作废。
 

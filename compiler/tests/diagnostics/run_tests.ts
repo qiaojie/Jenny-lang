@@ -48,7 +48,7 @@ test("统计：121 码（退役 6），19 别名，23 故障名（S1.6：E0345/E
   assert.equal(reg.aliases.length, 19);
   assert.equal(reg.panics.length, 23);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
-  // K5 后落地批次新登记码的状态：随所属批次落地后由 已分配 改 现行 / vnext（docs/plan/k5_landing_batches_plan.md）
+  // K5 后落地批次新登记码的状态：随所属批次落地后由 已分配 改 现行 / vnext（docs/plan/archive/k5_landing_batches_plan.md）
   const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "vnext", E0712: "退役", E0905: "退役", E0509: "退役", E0506: "现行", E0507: "现行", E0508: "现行", E0512: "现行", E0328: "vnext", E0335: "vnext", E0227: "vnext" };
   for (const [c, st] of Object.entries(landing)) assert.equal(byCode.get(c), st, c);
   // E0712（B5 改名，2026-10-30 M-S1 退役）、E0328（B6b）、E0335（B6c）均已改名落地，见 landing 表

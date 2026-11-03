@@ -9,7 +9,7 @@
 > **回归前置条件**：(1) MVP 准出（M0–M4）；(2) `gc dyn` / 托管容器相关条款依赖 [GC 重设计验证计划](../../../plan/backlog/gc_redesign_validation_plan.md) 阶段 1 dry-run + 阶段 2 原型实测准出；(3) 字典传递/单态化双模式的性能目标值依赖编译器 L2 后端落地后实测回填。
 > **MVP 依赖**：本卷直接引用而不复制 MVP 公理层条文——[core/01 类型底座](../core/01_types.md)（特征四分法、`String ∈ SharedValue`）、[core/02 所有权与借用](../core/02_ownership_and_borrowing.md)（§2.5 接收者存储适配、§4.6 借用绑定演算、for 迭代冻结公理）、[core/04 错误与副作用](../core/04_errors_and_effects.md)（§5 effect 推导 + 边界授予）。
 
-> **公理层落地**（2026-10-28，[落地批次](../../../plan/k5_landing_batches_plan.md) B6c）：新增 §4.3 谓词封闭表（六种策略、封闭表、封闭不变式、载体登记义务与擦除入口清单），作为擦除载体上类型谓词的单一出处；§4.1 补约束不经自动脱壳满足、经类型形参约束的调用用签名契约；`ContainsGuard` 改为 `TreeOnly`。公理见 [core/00](../core/00_memory_model.md) §11（A12、A14），联合接口见 core/00 附录 D.4。
+> **公理层落地**（2026-10-28，[落地批次](../../../plan/archive/k5_landing_batches_plan.md) B6c）：新增 §4.3 谓词封闭表（六种策略、封闭表、封闭不变式、载体登记义务与擦除入口清单），作为擦除载体上类型谓词的单一出处；§4.1 补约束不经自动脱壳满足、经类型形参约束的调用用签名契约；`ContainsGuard` 改为 `TreeOnly`。公理见 [core/00](../core/00_memory_model.md) §11（A12、A14），联合接口见 core/00 附录 D.4。
 ---
 
 ## 1. Trait 多态契约系统（L1 表面层；§1.4 里氏法则为 L0 公理）

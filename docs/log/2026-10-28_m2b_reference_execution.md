@@ -1,6 +1,6 @@
 # M2b-1 JS 参考执行开发日志（2026-10-28 起）
 
-依据：[M2b-1 计划](../plan/m2b_reference_execution_plan.md)。
+依据：[M2b-1 计划](../plan/archive/m2b_reference_execution_plan.md)。
 
 ## 裁定落盘
 

@@ -1,7 +1,7 @@
 # 阶段 1 · `S1.4c`（批次 1 提案：`P-14` + `P-15` + `P-03 前半`）准出验收报告
 
 > **日期**：2026-10-31
-> **关联计划**：[`../plan/s1_4c_batch1_implementation_plan.md`](../plan/s1_4c_batch1_implementation_plan.md)
+> **关联计划**：[`../plan/s1_4c_batch1_implementation_plan.md`](../plan/archive/s1_4c_batch1_implementation_plan.md)
 > **实施日志**：[`../log/2026-10-31_s1_4c_batch1_implementation.md`](../log/2026-10-31_s1_4c_batch1_implementation.md)
 > **分支与提交**：`S1.4c`（`S1.4c-1`: `b01b2cd` / `ec8a659`；`S1.4c-2`: `881caf2` / `33a61ab`；`S1.4c-3`: `ded2fba`）
 > **验收结论**：**PASS（26/26 全量回归套件通过，4 大真值源零漂移，内存与类型健全性缺陷 = 0 / 0，正式解锁 `S1.5` 阶段 1 独立复验与 `next/01` 升格）**

@@ -10,7 +10,17 @@
 
 ## 1. 主题
 
-一行中文，正文留空。说明放落地日志，不放 commit body。
+一行中文，正文留空。说明放落地日志，不放 commit body。结尾带标记（2026-11-03 起）：
+
+```text
+<主题>
+
+Agent: devin-impl
+Task: T-20261103-r7-b1
+Co-Authored-By: ...
+```
+
+标记的含义、查询方法和钩子见 [`agent_collaboration.md`](./agent_collaboration.md) §3。
 
 ```
 <type>(<scope>): <切片或主题>——<做法或验收数字>[；<补充>][/ <补充>]
@@ -36,8 +46,10 @@
 | `docs(compiler)` | 只改 `compiler/README.md`。不再跟一条日志提交 | `9582660` |
 | `docs(agents)` | 修订 `AGENTS.md` 宪章。可带同一次的 `MEMORY.md` 条目与因章节变动而改的引用注释；不跟日志提交 | 2026-10-24 §3 去细则、新增 v2.0 教训 |
 | `docs(audit)` | 规范一致性审计：审计报告（`docs/tests/`）、只读审计脚本（`compiler/tools/`）、对应日志与 MEMORY 条目；不改规范 | 2026-10-24 全卷一致性审计 |
+| `docs(rules)` | 修订 `docs/rules/` 下的工程规范，可带 `AGENTS.md` 入口的调整 | 2026-11-03 工程规范分层 |
+| `docs(archive)` | 归档计划和 `MEMORY.md`（[`archive_sop.md`](./archive_sop.md)）；不和功能改动混在一起 | 2026-11-03 首轮归档 |
 | `docs(regress)` | 回测清单（`docs/design/specs/tests/regression_catalog.md`）与只读回测脚本（`compiler/tools/regress.ts`）的建立与维护；不改规范与编译器源码 | 2026-10-28 回测清单建立 |
-| `test(corpus)` | 规范语料（`compiler/tests/spec_corpus/`）与其执行脚本（`compiler/tools/spec_corpus.ts`）的切片；不改规范与编译器检查逻辑。后面单独跟一条 `docs:` 日志 | 2026-10-28 [规范语料补齐计划](./archive/spec_corpus_plan.md) T1–T5 |
+| `test(corpus)` | 规范语料（`compiler/tests/spec_corpus/`）与其执行脚本（`compiler/tools/spec_corpus.ts`）的切片；不改规范与编译器检查逻辑。后面单独跟一条 `docs:` 日志 | 2026-10-28 [规范语料补齐计划](../plan/archive/spec_corpus_plan.md) T1–T5 |
 | `refactor(bench)` | 只改基准或 seed，没有编译器功能。后面单独跟一条 `docs:` 日志 | `cdcd256` 双区化，随后 `ab7be06` |
 
 新的 type 或 scope 先补进本表再用。这条线上不用 `fix`、`test`、`chore`，也不用无 type 的一句英文。

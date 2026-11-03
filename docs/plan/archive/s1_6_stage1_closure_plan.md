@@ -1,8 +1,8 @@
 # 阶段 1 · `S1.6` 收尾修复计划
 
-> **状态**：✅ 独立复验通过（2026-11-02，基线 `f4f8c9e`，[验收报告](../tests/2026-11-02_s1_6_independent_acceptance.md)、[日志](../log/2026-11-02_s1_6_closure.md)）
-> **来源**：[S1.5 整体验收报告](../tests/2026-11-02_s1_5_acceptance.md)（B1–B4、M1、M2、M4、Minor 1–3）
-> **所属**：[`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §4.2，插在 S1.5 之后、S2.1 之前
+> **状态**：✅ 独立复验通过（2026-11-02，基线 `f4f8c9e`，[验收报告](../../tests/2026-11-02_s1_6_independent_acceptance.md)、[日志](../../log/2026-11-02_s1_6_closure.md)）
+> **来源**：[S1.5 整体验收报告](../../tests/2026-11-02_s1_5_acceptance.md)（B1–B4、M1、M2、M4、Minor 1–3）
+> **所属**：[`next_full_implementation_plan.md`](../next_full_implementation_plan.md) §4.2，插在 S1.5 之后、S2.1 之前
 > **准入关系**：本切片复验通过前不启动 S2.1。
 
 ---
@@ -19,7 +19,7 @@
 
 ## 3. 子切片
 
-建议顺序如下，每片一次 `feat` + 一次 `docs`（[提交规范](./git_commit_convention.md)）。S1.6-1 涉及 L0，须先纸面推演。
+建议顺序如下，每片一次 `feat` + 一次 `docs`（[提交规范](../../rules/git_commit.md)）。S1.6-1 涉及 L0，须先纸面推演。
 
 ### S1.6-1：字段路径移动（B1，L0）
 
@@ -62,7 +62,7 @@ S1.6-4 新发现，用户裁定登记新码并在复验前补上：`E0347_UNDECL
 
 ## 4. 回测用例
 
-验收报告 §3–§4 的全部探针进入语料或编译器测试，并登记[回测清单](../design/specs/tests/regression_catalog.md)。每条规则同时补近邻正例，至少包括：
+验收报告 §3–§4 的全部探针进入语料或编译器测试，并登记[回测清单](../../design/specs/tests/regression_catalog.md)。每条规则同时补近邻正例，至少包括：
 
 - 整体 `own w` 后再 drain、`T?` 字段 `.take()`、`drop` 体内 `own self.f`（不得误拒）；
 - 字面量定型与无损拓宽（`val total: i16 = small + 200`）、`never` 分支、`T ! E` 错误联合（不得误拒）；
@@ -82,7 +82,7 @@ S1.6-4 新发现，用户裁定登记新码并在复验前补上：`E0347_UNDECL
 
 ## 6. 不在本切片内
 
-- `own self` 方法内拆字段、`if p == null { return }` 后的流敏感窄化（用户 2026-11-02 裁定保持现状，见[日志](../log/2026-11-02_s1_6_closure.md) S1.6-6）；
+- `own self` 方法内拆字段、`if p == null { return }` 后的流敏感窄化（用户 2026-11-02 裁定保持现状，见[日志](../../log/2026-11-02_s1_6_closure.md) S1.6-6）；
 
 - 按 Trait 收窄 effect 上限（待实测数据后提案）；
 - 阶段 2 提案评审（P-04、P-07、P-16、P-03 Part B），在依赖切片开工前另行拍板。

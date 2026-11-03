@@ -72,7 +72,7 @@ M3 一行比 [MVP 计划](../mvp_minimal_verifiable_plan.md) §4 的 M3（错误
 
 ## 5. 切片
 
-每个切片一次 `test(corpus)` 提交（[提交约定](../git_commit_convention.md) 新增一行），日志与 MEMORY 在其后的 `docs` 提交。
+每个切片一次 `test(corpus)` 提交（[提交约定](../../rules/git_commit.md) 新增一行），日志与 MEMORY 在其后的 `docs` 提交。
 
 | 切片 | 内容 | 验收 |
 | :--- | :--- | :--- |

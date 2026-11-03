@@ -1,9 +1,9 @@
 # K5 后规范落地批次计划
 
 > **状态**：执行中（2026-10-28）。§6 六项已裁定（§7）；B0–B7 全部完成（§8）；M-S06 暂缓。
-> **前置**：K5 通过（2026-10-28，[K5 计划](./archive/k5_joint_verification_plan.md) §13）；[回测清单](../design/specs/tests/regression_catalog.md)已建立。
-> **依据**：[K5 计划](./archive/k5_joint_verification_plan.md) §7；[C5 落地计划](./archive/k0_c5_landing_plan.md) §8.2（诊断登记次序）；[修改清单](./archive/reverify_fix_change_ledger.md)；AGENTS.md §3.3（同批落地、按回测清单验收、用例随规则同行）。
-> **范围**：修改清单中已裁定、已冻结或方向已裁定的 74 项（被 M-H1-01 取代的 5 项不落地；M-K5-02、04 只改论证稿，已完成），以及 [C5 落地计划](./archive/k0_c5_landing_plan.md) §3 的诊断草案 D-1–D-10。
+> **前置**：K5 通过（2026-10-28，[K5 计划](./k5_joint_verification_plan.md) §13）；[回测清单](../../design/specs/tests/regression_catalog.md)已建立。
+> **依据**：[K5 计划](./k5_joint_verification_plan.md) §7；[C5 落地计划](./k0_c5_landing_plan.md) §8.2（诊断登记次序）；[修改清单](./reverify_fix_change_ledger.md)；AGENTS.md §3.3（同批落地、按回测清单验收、用例随规则同行）。
+> **范围**：修改清单中已裁定、已冻结或方向已裁定的 74 项（被 M-H1-01 取代的 5 项不落地；M-K5-02、04 只改论证稿，已完成），以及 [C5 落地计划](./k0_c5_landing_plan.md) §3 的诊断草案 D-1–D-10。
 
 ---
 
@@ -14,7 +14,7 @@
 3. **按回测清单验收**：每批结束跑 `regress.ts` 与 `--catalog`；按清单 §2 反查本批改动位置涉及的公理，回测 §3 用例；纸面用例的推导依据被改到的，重写推导链并登记。
 4. **规则与用例同行**：本批新落地的规则若在 35 号或推演报告中没有对应用例，同批补写并登记清单（AGENTS.md §3.3 第 5 条）。
 5. **成熟度不因落地而改变**：core/ 各卷仍为“现行”，next/ 各卷仍为“候选”或原有成熟度；落地只更新条文。vNext 卷进入实现仍须走各自的推演与回归评审。
-6. **公理层文档转为指针**：某部分落地后，K0 第 4 版、存储类别卡片与联合接口表中对应部分标“已落地，以规范卷为准”，不删除（[memory README](../design/memory/README.md) §1）。
+6. **公理层文档转为指针**：某部分落地后，K0 第 4 版、存储类别卡片与联合接口表中对应部分标“已落地，以规范卷为准”，不删除（[memory README](../../design/memory/README.md) §1）。
 
 ## 2. 批次
 
@@ -35,7 +35,7 @@ B6 的条目多，开工时若单批改动面过大，按卷再拆成 B6a（next
 
 - **B0、B7**：只改 next/08 与生成的码表；编译器现行实现不引用将改名的 `E0328`、`E0335`、`E0712`（均为 `vnext`），`diag-check` 校验引用一致。
 - **B2、B3**：core/02、core/03 是 MVP 现行卷，C2 已实现其中的所有权部分。落地条款（借用区间表、位置与求值事件、视图来源规则等）是 C3 尚未实现的部分，C2 现行行为不变；验收以 E9、E10、E13、E14 结果不变为准，有变化即停下分析。
-- **B4**：唯一的文法变更批。按[提交规范](./git_commit_convention.md)走 `feat(spec+compiler)`：附录 A EBNF → `grammar-sync` → 解析器与诊断文案 → 语料 → `grammar-check`。完成后 35 号 A11-N1、A12-N1、A15-N1 应由“解析诊断 E0105”变为“解析通过（门禁 E0109）”，回测清单 E14 基线同步更新。
+- **B4**：唯一的文法变更批。按[提交规范](../../rules/git_commit.md)走 `feat(spec+compiler)`：附录 A EBNF → `grammar-sync` → 解析器与诊断文案 → 语料 → `grammar-check`。完成后 35 号 A11-N1、A12-N1、A15-N1 应由“解析诊断 E0105”变为“解析通过（门禁 E0109）”，回测清单 E14 基线同步更新。
 
 ## 4. 每批的步骤
 
@@ -97,7 +97,7 @@ B6 的条目多，开工时若单批改动面过大，按卷再拆成 B6a（next
 
 用户指出规范正文与 memory/ 两份内容重复、core/00 过长。采纳主线建议（不改为“规范只写摘要”：摘要会成为第二份出处，规则权威也会离开 `specs/` 与校验工具的覆盖）：
 
-- 附录 C 存储类别卡片拆为新卷 [core/05](../design/specs/core/05_storage_classes.md)（现行，L0），C.n 改为 §n；core/00 降至约 730 行，引用改为“core/05 §n”；
+- 附录 C 存储类别卡片拆为新卷 [core/05](../../design/specs/core/05_storage_classes.md)（现行，L0），C.n 改为 §n；core/00 降至约 730 行，引用改为“core/05 §n”；
 - memory/ 三份已落地文档改为指针：K0 第 4 版 §2–§6、卡片稿的卡片与 F-4、联合接口表全文；保留 K0 的判据、待办与评审处置，卡片稿的起草记录与落点对照表。改动前打 tag `pre-memory-stub`；
 - 规范总索引补 core/05 一行，回测清单 §2、memory README、MEMORY 同步。
 

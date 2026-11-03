@@ -1,6 +1,6 @@
 # 回归门禁提速实施日志（2026-11-03）
 
-> 计划：[regress_perf_plan.md](../plan/regress_perf_plan.md)（用户 2026-11-03 同意先做）；验收记录：[2026-11-03_regress_perf_acceptance.md](../tests/2026-11-03_regress_perf_acceptance.md)。
+> 计划：[regress_perf_plan.md](../plan/archive/regress_perf_plan.md)（用户 2026-11-03 同意先做）；验收记录：[2026-11-03_regress_perf_acceptance.md](../tests/2026-11-03_regress_perf_acceptance.md)。
 > 性质：工具小切片，插在 S2.1b 第五次独立复验之前；不改语言规则、不改规范、不削弱门禁。
 
 ## 1. 落地内容

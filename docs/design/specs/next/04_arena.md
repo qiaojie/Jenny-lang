@@ -18,7 +18,7 @@
 > **第五轮第 18/19 条已拍板**：arena 不可 reset（`reset()` API 移除，域唯一死亡触发 = `BumpArena` 值析构，§2）；非空拥有字段同寿（`BumpArena` 作 struct 非空拥有字段则宿主活 = arena 活，§4.5）。**第六轮第 20–26 条已拍板**：品牌参数提案采纳——token 式类型染色 `BumpArena<'a>`（候选 C，附录 D.10；`<'a>` 为品牌染色位受控例外，struct 级 `<'a>` 维持否决）；F-01–F-05 修复落地（每求值新鲜铸造、写一次三件套、参数品牌声明、kill 点实例化溯源、禁止部分解构）；D.9 品牌瘦指针同批采纳（品牌字段 8B 存储、加载展宽，边界 ABI 恒 16B）——dry-run [`../tests/04_arena_brand_dry_run.md`](../tests/04_arena_brand_dry_run.md)"补规则后可拍板"落地。`recycle` 底层块复用逃逸舱已由第七轮第 32 条关闭（不加 API，附录 B 第 21 条）。§4.4–§4.6 已按拍板修订为现行文本。
 > **MVP 边界衔接**：MVP 无 Arena；本卷与 MVP 不一致处以 MVP 裁定为准。
 
-> **公理层落地**（2026-10-28，[落地批次](../../../plan/k5_landing_batches_plan.md) B6b）：§4.1 借用绑定是自己的来源根；§4.2 读者计数即隐式守卫的 KR 能力，删除参数直通返回的计数交接（D6-a′），派生视图逃出调用报 `E0328`（改义）；§4.5 补 `mut` 传参的 kill 点与判定分层；§6.2 arena 对象不承载视图（`literal` 除外）。分配走只读借用的写法已于 B4 落地。公理见 [core/00](../core/00_memory_model.md) §11（A4、A5、A9、A11、A15），Arena 卡片见 [core/05](../core/05_storage_classes.md) §6。
+> **公理层落地**（2026-10-28，[落地批次](../../../plan/archive/k5_landing_batches_plan.md) B6b）：§4.1 借用绑定是自己的来源根；§4.2 读者计数即隐式守卫的 KR 能力，删除参数直通返回的计数交接（D6-a′），派生视图逃出调用报 `E0328`（改义）；§4.5 补 `mut` 传参的 kill 点与判定分层；§6.2 arena 对象不承载视图（`literal` 除外）。分配走只读借用的写法已于 B4 落地。公理见 [core/00](../core/00_memory_model.md) §11（A4、A5、A9、A11、A15），Arena 卡片见 [core/05](../core/05_storage_classes.md) §6。
 ---
 
 ## 0. 全卷裁定总览（L0）

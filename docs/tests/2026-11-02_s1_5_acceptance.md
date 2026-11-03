@@ -5,7 +5,7 @@
 > **验收依据**：[`../plan/next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) §3.2–§3.4、§4.2 S1.5
 > **方式**：只读。未改实现与规范，探针在临时目录；需固化的探针全文见本报告 §3–§4，由实施线补入。
 > **结论**：**不通过。不建议启动阶段 2。** 4 项 Blocker、4 项 Major、3 项 Minor。
-> **裁定**：2026-11-02 用户已裁定 §6 三项，见 §7；修复计划见 [`s1_6_stage1_closure_plan.md`](../plan/s1_6_stage1_closure_plan.md)。
+> **裁定**：2026-11-02 用户已裁定 §6 三项，见 §7；修复计划见 [`s1_6_stage1_closure_plan.md`](../plan/archive/s1_6_stage1_closure_plan.md)。
 
 ---
 
