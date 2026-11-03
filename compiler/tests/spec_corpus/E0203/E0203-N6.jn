@@ -1,0 +1,15 @@
+// case: E0203-N6
+// spec: next/07 §2 第 2 条、§4（迭代级分配死于迭代回边，不得赋给更长寿绑定）；S2.1
+// expect: E0203
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64 {
+  var hold: []i64 = new stack [n]i64 { fill: 0 }
+  var i: i64 = 0
+  while (i < n) {
+    hold = new stack [n]i64 { fill: 0 }
+    i += 1
+  }
+  return hold.len()
+}

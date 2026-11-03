@@ -507,7 +507,14 @@ export function desugarExpr(e: Expr): CoreExpr {
     case "TupleExpr":
       return seq(e.span, e.items.map(desugarExpr));
     case "ArrayLitExpr":
-      return seq(e.span, e.items.map(desugarExpr));
+      return {
+        kind: "arrlit",
+        len: null,
+        elem: null,
+        fill: null,
+        items: e.items.map(desugarExpr),
+        span: e.span,
+      };
     case "CallExpr":
       return {
         kind: "call",
@@ -526,7 +533,18 @@ export function desugarExpr(e: Expr): CoreExpr {
             : (path[path.length - 1] ?? "");
         return { kind: "struct", typeName: tn, fields: fieldExprs(e.init.items), span: e.span };
       }
-      return seq(e.span, [...(e.head.kind === "ArrayHead" ? [desugarExpr(e.head.len)] : []), ...initExprs(e.init)]);
+      if (e.head.kind === "ArrayHead") {
+        // S2.1b-2 N1：`[n]T { … }` 数组构造保型到 Core，定型为 array<elem>
+        return {
+          kind: "arrlit",
+          len: desugarExpr(e.head.len),
+          elem: coreType(e.head.elem) ?? { kind: "unknown" },
+          fill: e.init.kind === "FillInit" ? desugarExpr(e.init.value) : null,
+          items: e.init.kind === "FillInit" ? [] : initExprs(e.init),
+          span: e.span,
+        };
+      }
+      return seq(e.span, initExprs(e.init));
     }
     case "NewExpr": {
       const op = e.operand;
@@ -534,8 +552,21 @@ export function desugarExpr(e: Expr): CoreExpr {
       if (e.head.ctor === "heap" && op.kind === "ConstructExpr" && op.head.kind === "RecordHead" && op.init.kind === "FieldInits") {
         return { kind: "alloc", typeName: op.head.type.path[op.head.type.path.length - 1] ?? "", fields: fieldExprs(op.init.items), span: e.span };
       }
+      // S2.1：`new stack [n]T { fill: v }` 脱糖为帧栈分配节点（len / fill 求值次序同规范 §2.5）
+      if (e.head.ctor === "stack" && op.kind === "ConstructExpr" && op.head.kind === "ArrayHead" && op.init.kind === "FillInit") {
+        return {
+          kind: "stackalloc",
+          len: desugarExpr(op.head.len),
+          fill: desugarExpr(op.init.value),
+          elem: coreType(op.head.elem) ?? { kind: "unknown" },
+          span: e.span,
+        };
+      }
+      // 复验 Minor1：`new stack` 的非合法操作数已被 E0309 拦截——脱糖为 opaque
+      // （不可证值），避免操作数的 seq 再连带出 E0207 噪声
+      if (e.head.ctor === "stack") return { kind: "opaque", path: null, span: e.span };
       const parts = [...e.options.map((o) => desugarExpr(o.value)), desugarExpr(op)];
-      // 非 heap 类型头（gc / shared / handle / arena / stack，deferred）不折叠单元素 seq：
+      // 非 heap/stack 类型头（gc / shared / handle / arena，deferred）不折叠单元素 seq：
       // 结果是该构造器的引用，不是操作数的值；seq 的类型为未知，按 Q4 不报。
       if (e.head.ctor !== "heap") return { kind: "seq", exprs: parts, span: e.span };
       return seq(e.span, parts);
@@ -563,16 +594,22 @@ export function desugarExpr(e: Expr): CoreExpr {
         span: e.span,
       };
     }
-    case "PipeExpr":
+    case "PipeExpr": {
+      // `x |> f(a, _, b)`：`_` 占位是 left 在最终实参表中的下标（无占位为 0）。
+      // 不能降为普通调用——left 的消费模式由被调形参（own/mut/默认）决定，
+      // 签名在检查器侧才可见；保持 pipe 节点，各消费者按契约解释
+      const at = e.args.findIndex((a) => a.value === null);
       return {
         kind: "pipe",
         left: desugarExpr(e.left),
+        at: at >= 0 ? at : 0,
         callee: desugarExpr(e.callee),
         args: e.args
           .filter((a) => a.value !== null)
           .map((a): CoreArg => ({ mode: null, expr: desugarExpr(a.value!), span: a.span })),
         span: e.span,
       };
+    }
     case "CatchExpr": {
       const body = armStmts(e.body);
       if (e.binder !== null) {
@@ -612,12 +649,25 @@ export function desugarExpr(e: Expr): CoreExpr {
         ty: coreType(p.type),
         span: p.span,
       }));
+      const cbody = armStmts(e.body);
+      // S2.1b-2 O3：尾表达式脱糖为 `return e`，逃逸检查与显式 return 同口径
+      // （箭头 `=> e` 与块尾值同规则：块尾 expr 语句改写为 return 语句）
+      const clast = cbody[cbody.length - 1];
+      if (clast !== undefined && clast.kind === "expr") {
+        cbody[cbody.length - 1] = { kind: "return", value: clast.expr, span: clast.span };
+      } else if (clast !== undefined && clast.kind === "block") {
+        const inner = clast.stmts as CoreStmt[];
+        const l2 = inner[inner.length - 1];
+        if (l2 !== undefined && l2.kind === "expr") {
+          inner[inner.length - 1] = { kind: "return", value: l2.expr, span: l2.span };
+        }
+      }
       return {
         kind: "closure",
         captures,
         params,
         ret: coreType(e.ret !== null ? e.ret.type : null),
-        body: armStmts(e.body),
+        body: cbody,
         span: e.span,
       };
     }

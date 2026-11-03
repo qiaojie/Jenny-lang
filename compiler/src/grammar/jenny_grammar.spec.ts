@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 174018b056c0）
+// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: bfb851df35e4）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -87,7 +87,7 @@ export const OPERATOR_LEVELS: readonly OperatorLevel[] = [
     level: 1,
     category: "后缀访问与传播",
     associativity: "left" as Associativity,
-    note: "字段/方法调用、下标、可空链式访问、错误/可空传播、异步挂起",
+    note: "字段/方法调用、下标、可空链式访问、错误/可空传播、异步挂起；显式泛型调用 `f<A>(x)` 同级，与比较 `<` 的消歧见 §1.5.1",
     operators: [{ token: ".", deferred: false }, { token: "()", deferred: false }, { token: "[]", deferred: false }, { token: "?.", deferred: false }, { token: "?", deferred: false }, { token: ".await", deferred: true }],
   },
   {
@@ -1210,11 +1210,11 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     name: "NewOption",
     section: "A.6",
     sectionTitle: "表达式、模式与闭包",
-    tier: "vnext" as Tier,
+    tier: "mvp" as Tier,
     keywords: [],
     operators: [],
     literals: [":"],
-    deferredAnnotated: true,
+    deferredAnnotated: false,
   },
   {
     name: "NewHead",
@@ -1262,8 +1262,8 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     sectionTitle: "表达式、模式与闭包",
     tier: "mvp" as Tier,
     keywords: ["as"],
-    operators: [".", "?.", "?", "<", ">"],
-    literals: ["(", ")", "[", "]", ".", "?.", "?", "as", "try_as", "<", ">", "await"],
+    operators: ["<", ">", ".", "?.", "?"],
+    literals: ["(", ")", "<", ">", "[", "]", ".", "?.", "?", "as", "try_as", "await"],
     deferredAnnotated: true,
   },
   {

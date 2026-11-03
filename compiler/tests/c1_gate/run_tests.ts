@@ -109,7 +109,7 @@ const M = (body: string) => `module t\n${body}\n`;
 const GATE_NEGATIVES: ReadonlyArray<readonly [string, string, string]> = [
   // [用例名, 源码, 命中的产生式]
   ["new gc T{...} 托管堆分配", M(`fn f() {\n  val p = new gc Point { x: 1 }\n}`), "NewHead"],
-  ["new(...) 运行期选项", M(`fn f() {\n  val c = new(level: 3) heap Point { x: 1 }\n}`), "NewOption"],
+  ["new shared(mutex) 共享分配", M(`fn f() {\n  val c = new shared(mutex) Point { x: 1 }\n}`), "NewHead"],
   ["new gc(weak) 错误恢复形态", M(`fn f() {\n  val w = new gc(weak) Node { id: 1 }\n}`), "NewHeadRecovery"],
   [".await 后缀", M(`fn f() {\n  val v = task.await\n}`), "PostfixOp"],
   ["iter fn 声明", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "FnHeader"],
@@ -136,11 +136,13 @@ test("③ 门禁反例：deferred 构造各报 E0109 且 fix_recipe 非空", () 
   }
 });
 
-test("③ 门禁正例：MVP+S1.3 近邻构造不误报（new heap T{...} / fn[x] / own 捕获 / dyn / heap dyn / heap fn / new heap fn / 栈闭包 / 裸错误签名）", () => {
+test("③ 门禁正例：MVP+S1.3+S2.1 近邻构造不误报（new heap T{...} / new stack / new(...) 选项 / fn[x] / own 捕获 / dyn / heap dyn / heap fn / new heap fn / 栈闭包 / 裸错误签名）", () => {
   const src = M(
     `trait D { fn x(self) -> void }\n` +
       `fn f(p: heap Node, n: i64, d: dyn D, hd: heap dyn D, cb: heap fn(i64) -> i64) -> i64! {\n` +
       `  val heap = new heap Node { v: 0 }\n` +
+      `  val st = new stack [n]u8 { fill: 0 }\n` +
+      `  val c = new(level: 3) heap Node { v: 0 }\n` +
       `  val a = fn[x](y: i64) => x + y\n` +
       `  val b = fn[mut z]() {\n    z += 1\n  }\n` +
       `  val cl = fn[own n]() => n\n` +

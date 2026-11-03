@@ -1,0 +1,9 @@
+// case: E0345-P6
+// spec: next/07 §2 第 1 条（n: isize；64 位目标上 i64 等价放行）；S2.1 验收 B1
+// expect: -
+// mode: run
+// milestone: M5
+
+fn good1(n: isize)     { val s = new stack [n]u8 { fill: 0 } }
+fn good2(n: i64)       { val s = new stack [n]u8 { fill: 0 } }
+fn good3(a: [4]u8)     { val s = new stack [a.len()]u8 { fill: 0 } }

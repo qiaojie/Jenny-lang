@@ -1,0 +1,10 @@
+// case: E0348-P1
+// spec: core/01 §1.4 第 1 条（可证表达式不触发 E0348：字段/可选链/?? 全定型）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct P { x: i64 }
+fn good(p: P?) -> i64 {
+  return p?.x ?? 0
+}

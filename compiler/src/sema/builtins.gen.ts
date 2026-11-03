@@ -1485,6 +1485,26 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isTargetAlias": false
   },
   {
+    "host": "Vec",
+    "name": "enumerate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "vec.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "Vec<(isize, T)>",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`next/00 §7.4`",
+    "isTargetAlias": false
+  },
+  {
     "host": "SlotBuf",
     "name": "new",
     "status": "`现行`",
@@ -2361,6 +2381,26 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isTargetAlias": false
   },
   {
+    "host": "[]T",
+    "name": "enumerate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "Vec<(isize, T)>",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`next/00 §7.4`",
+    "isTargetAlias": false
+  },
+  {
     "host": "[N]T",
     "name": "len",
     "status": "`现行`",
@@ -2435,6 +2475,27 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retView": null,
     "contracts": [],
     "specRef": "`core/01 §2`",
+    "isTargetAlias": false
+  },
+  {
+    "host": "[N]T",
+    "name": "enumerate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "Vec<(isize, T)>",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`next/00 §7.4`",
     "isTargetAlias": false
   },
   {

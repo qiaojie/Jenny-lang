@@ -1,0 +1,11 @@
+// case: E0313-N3
+// spec: core/01 §1.1 第 4 条（S2.1b-3 四次复验 R4-B2：裸构造头按期望类型传字段——Gb{v:999999} 进 Gb<u8> 位报字面量越界而非泛型不符）
+// expect: E0313
+// mode: run
+// milestone: M5
+
+struct Gb<T> { v: T }
+fn bad() -> i64 {
+  val b: Gb<u8> = Gb { v: 999999 }
+  return 0
+}

@@ -1,0 +1,25 @@
+// case: E0207-P10
+// spec: core/03 §3.3；S2.1b-2 复验 R1（视图数组的元素视图来自元素内存储
+//        的值（宿主 Origin），不是数组位置——读元素 / for 遍历合法）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn f(n: isize, p: []u8) -> []u8 {
+  var ss = [2][]u8 { fill: p }
+  return ss[0]
+}
+fn h(n: isize, p: []u8) -> []u8 {
+  var ss = [2][]u8 { fill: p }
+  var d: []u8 = p
+  for x in ss { d = x }
+  return d
+}
+fn main() -> i64 {
+  var a: [4]u8 = [4]u8 { fill: 1 }
+  // J2（jrt 已登记缺口）：右值切片实参触发 STALE_REF 误报，先绑定再传
+  val s0: []u8 = a[0..2]
+  val r: []u8 = f(4, s0)
+  val s: []u8 = h(4, s0)
+  return r.len() + s.len()
+}

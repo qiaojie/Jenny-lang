@@ -1,0 +1,11 @@
+// case: E0345-N30
+// spec: core/01 §1.4 第 2 条（S2.1b-3 三次复验 R3-B3：同名名义类型的实例实参逐个比较——Gb<bool> ≠ Gb<i64>）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Gb<T> { v: T }
+fn bad() -> i64 {
+  val c: Gb<i64> = Gb<bool> { v: true }
+  return 0
+}

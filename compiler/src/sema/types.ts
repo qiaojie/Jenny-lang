@@ -14,6 +14,7 @@ import type {
   FnSig,
   ParamMode,
 } from "../hir/core_ast.ts";
+import { armTailExpr } from "../hir/core_ast.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "./builtins.ts";
 
 export type Storage = "trivial" | "unique" | "shared";
@@ -672,13 +673,24 @@ export function builtinSig(
 }
 
 function branchValue(model: DesugarResult, e: Extract<CoreExpr, { kind: "branch" }>, env: InferEnv): CoreType | null {
-  // 值位置的 branch（if/match 表达式）：各臂末尾 expr 语句类型一致才算得出
+  // 值位置的 branch（if/match 表达式）：各臂末尾 expr 语句类型一致才算得出；
+  // S2.1b-3：发散臂（return/raise/break/continue 收尾）定型 never，不约束合流。
+  // S2.1b-3 复验 B4：while/for 都脱糖成 loop、且能正常完成——loop/island 一律不算发散。
+  const armDiverges = (stmts: readonly import("../hir/core_ast.js").CoreStmt[]): boolean => {
+    const last = stmts[stmts.length - 1];
+    if (last === undefined) return false;
+    if (last.kind === "return" || last.kind === "raise" || last.kind === "break" || last.kind === "continue") return true;
+    if (last.kind === "block") return armDiverges(last.stmts);
+    return false;
+  };
   let ty: CoreType | null = null;
   let decided = false;
   for (const arm of e.arms) {
-    const last = arm[arm.length - 1];
-    const t = last !== undefined && last.kind === "expr" ? inferType(model, last.expr, env) : null;
+    if (armDiverges(arm)) continue;
+    const tail = armTailExpr(arm);
+    const t = tail !== null ? inferType(model, tail, env) : null;
     if (t === null) return null;
+    if (t.kind === "name" && t.name === "never") continue;
     if (!decided) {
       ty = t;
       decided = true;
@@ -686,7 +698,7 @@ function branchValue(model: DesugarResult, e: Extract<CoreExpr, { kind: "branch"
       return null;
     }
   }
-  return ty;
+  return decided ? ty : { kind: "name", name: "never", args: [] };
 }
 
 function normScalarName(n: string): string {
@@ -791,6 +803,20 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
     }
     case "alloc":
       return { kind: "star", inner: name(e.typeName) };
+    case "stackalloc":
+      // S2.1：`new stack [n]T { fill: v }` 定型为 []T 视图（next/07 §2 第 1 条）
+      return { kind: "slice", elem: e.elem };
+    case "arrlit": {
+      // S2.1b-2 N1：数组构造定型为 array<elem>；无标注时取首元素类型
+      const el =
+        e.elem ??
+        (e.items.length > 0
+          ? inferType(model, e.items[0]!, env)
+          : e.fill !== null
+            ? inferType(model, e.fill, env)
+            : null);
+      return { kind: "array", elem: el ?? { kind: "unknown" } };
+    }
     case "call":
       return callRet(model, e, env);
     case "pipe": {
@@ -843,6 +869,14 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
           if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
             return name("bool");
           }
+          if (e.op === "??") {
+            // S2.1b-2：`x ?? y` 定型为剥空的左操作数（core/01：结果与 T 同型）；
+            // 左侧为 null 字面量（T? 元素未知）时取右操作数类型
+            const nl = inferType(model, e.exprs[0]!, env);
+            if (nl === null) return null;
+            const pl = peelNullable(nl);
+            return pl.kind === "unknown" ? inferType(model, e.exprs[1]!, env) : pl;
+          }
           const lt = inferType(model, e.exprs[0]!, env);
           if (lt === null) return null;
           const base = autoDeref(lt);
@@ -869,6 +903,11 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
     case "loop":
     case "island":
       return null;
+    default: {
+      // S2.1b-3 复验 M4：穷尽断言——新增 CoreExpr 形态在此处编译失败，杜绝静默 fallthrough
+      const _exhaustive: never = e;
+      return _exhaustive;
+    }
   }
 }
 

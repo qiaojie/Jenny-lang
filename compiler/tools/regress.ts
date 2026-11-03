@@ -107,6 +107,9 @@ const items: readonly [string, string, () => Run][] = [
   ["E24", "差分模糊", () => simple(["tools/fuzz.ts", "--n", "1000", "--seed", "1", "--show", "0"])],
   ["E25", "谓词封闭表", () => simple(["tests/predicates/run_tests.ts"])],
   ["E26", "内建登记", () => simple(["src/jenny.ts", "builtin-check"])],
+  ["E27", "健全性矩阵·视图逃逸", () => simple(["tools/soundness_matrix.ts", "--matrix=view"])],
+  ["E28", "健全性矩阵·类型", () => simple(["tools/soundness_matrix.ts", "--matrix=type"])],
+  ["E29", "健全性矩阵·规则", () => simple(["tools/soundness_matrix.ts", "--matrix=rule"])],
 ];
 
 // ---------------------------------------------------------------------------

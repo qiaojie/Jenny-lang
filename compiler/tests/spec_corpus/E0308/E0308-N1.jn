@@ -1,9 +1,8 @@
 // case: E0308-N1
 // spec: next/00 §3.3；next/02 §6.4
 // expect: E0308
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
 
 struct Node { v: i64 }
 fn bad() {

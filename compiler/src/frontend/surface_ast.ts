@@ -228,6 +228,8 @@ export interface CallExpr extends Node {
   readonly kind: "CallExpr";
   readonly callee: Expr;
   readonly args: readonly CallArg[];
+  /** 显式泛型实参 `f<A, 3>(x)`（R3-B2；缺省 = 推导） */
+  readonly typeArgs?: readonly TypeExpr[];
 }
 export interface IndexExpr extends Node {
   readonly kind: "IndexExpr";

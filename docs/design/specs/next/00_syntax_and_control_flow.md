@@ -73,7 +73,7 @@
 
 | 级 | 类别 | 运算符 | 结合律 | 说明 |
 | :---: | :--- | :--- | :---: | :--- |
-| 1 | 后缀访问与传播 | `.` `()` `[]` `?.` `?` `.await` (deferred) | 左 | 字段/方法调用、下标、可空链式访问、错误/可空传播、异步挂起 |
+| 1 | 后缀访问与传播 | `.` `()` `[]` `?.` `?` `.await` (deferred) | 左 | 字段/方法调用、下标、可空链式访问、错误/可空传播、异步挂起；显式泛型调用 `f<A>(x)` 同级，与比较 `<` 的消歧见 §1.5.1 |
 | 2 | 一元前缀 | `!` `-` `~` | 右 | 逻辑非、取负、按位取反；`own` 与对象创建 `new <类型头> <值>`（上下文关键字，不属算符）同级结合：`new heap a + b` 解析为 `(new heap a) + b` |
 | 3 | 乘除模 | `*` `/` `%` | 左 | 整数溢出、除零为故障，开发与发布构建一致（core/01 §1.3） |
 | 4 | 加减 | `+` `-` | 左 | 算术加减、`String + String` 内建拼接（切片 `[]T` 不支持 `+` 拼接）；全语言 14 级算符的四类语义与 `@operator` 可重载边界见 [next/01 §1.2](./01_traits_and_generics.md) |
@@ -92,6 +92,40 @@
 
 > **旧表移除项**：一元前缀 `try`（2026-11-02 随 `P-07` 删去）；后缀 `!`（旧 07 卷示例中的 `cache.put(...)!` 形式在优先级表与文法中均无定义，本卷不予承认——错误传播唯一后缀为 `?`）。
 > **裁定（2026-10-21，编译器重构立项时落锤）**：优先级表与 EBNF 层级矛盾——旧表第 10 级将 `&&` 与 `\|\|` 列为同级、第 11 级将 `??` 与 `\|>` 列为同级，旧 EBNF 分两层。**裁定按 EBNF 分层（`&&` 紧于 `\|\|`、`??` 紧于 `\|>`）**，理由：通行语言惯例（C/JS/Rust 皆然），AI 模型心智模型亦训练于此；附录 A 与语法表以此为准，§1.5 优先级表已按分层修订。
+
+#### 1.5.1 `<` 的消歧：比较与显式泛型调用（2026-11-03 用户裁定，P-22 §4 第 9 项，L1）
+
+显式泛型调用写作 `f<A, 3>(x)`，与比较共用 `<` `>`。解析器按本节判定，结果只取决于记号序列，不查名字。
+
+**触发条件**：`<` 出现在中缀位置，且左操作数是标识符或字段访问（`f`、`a.b.m`）。其他左操作数（字面量、调用结果、下标、括号表达式）的 `<` 一律是比较。
+
+**判定**：从 `<` 起试解析 `"<" TypeArgList ">"`，看紧随其后的下一个记号：
+
+1. 试解析成功，且下一个记号是 `(`：**定为显式泛型调用，不再回落**。此后实参列表里的语法错误按调用报告；
+2. 其他情况：定为比较，回到 `<` 之后按表达式重新解析。
+
+**试解析不产生诊断，也不改变记号流**。`>>` 可以拆开闭合嵌套实参，回到比较时必须还原。拆开后，闭合最外层的是第一个 `>`，第二个 `>` 就是“下一个记号”，所以 `a < b >> (c)` 走第 2 条。
+
+| 写法 | 读作 | 依据 |
+| :--- | :--- | :--- |
+| `g<i64>(n)`、`g<3>(b)`、`g<Vec<Vec<i64>>>(n)`、`p.m<i64>(n)` | 显式泛型调用 | 第 1 条 |
+| `a < b`、`a < b && c > (d)`、`a < h(), c > (d)`、`a < b + 1, c > (d)` | 比较 | 第 2 条：`<` 之后不是 `TypeArgList >` |
+| `i < n >> 1`、`a < b >> (c)` | 比较 | 第 2 条：`>` 之后不是 `(` |
+| `(a) < b, c > (d)` | 比较 | 左操作数是括号表达式，不触发 |
+| `t(a < b, c > (d))`、`t(a < 1, 2 > (d))` | **一次**显式泛型调用，`t` 收到 **1** 个实参 | 第 1 条 |
+| `a < b > (c)` | 显式泛型调用 | 第 1 条；比较无结合（§1.5），这样写本来就不是合法比较 |
+
+**列表里的两个比较**：`t(a < b, c > (d))` 要表示两个比较时，给任意一个比较加括号，或去掉 `(d)` 的括号：`t((a < b), c > (d))`、`t(a < b, (c > (d)))`、`t(a < b, c > d)`。
+
+**不会静默改变含义**：读作泛型调用时，被调者必须是声明了类型形参或常量形参的函数或方法；读作比较时，左操作数不能是函数（core/01 §1.4 第 1 条）。两种读法不可能同时合法，所以这种写法只会得到诊断，不会换一种含义运行。诊断须提示上面的括号写法。
+
+**语义**：
+
+- 显式实参的个数须等于该函数或方法**自身声明**的类型形参与常量形参总数，不支持只写一部分，也不含 `impl` 头上的形参。个数不符报 `E0346`，被调者不是泛型函数或方法（含闭包值、普通函数）按形参 0 个处理，同样报 `E0346`；
+- 类型位写常量、常量位写类型，或显式实参与实参值不兼容，报 `E0345`；
+- 显式实参优先于推导（core/01 §1.4 第 4 条）。
+
+**不走本节的写法**：`.as<T>()` / `.try_as<T>()`、`sizeof<T>()` 等类型查询有独立产生式；构造头 `B<i64> { … }` 与类型路径按 `TypePath` 解析。
 
 ### 1.6 注释与字面量细则（C1.2 实现回填，L1）
 
@@ -229,7 +263,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 - 标量字面量：整数（含 `0x`/`0b`/`0o` 前缀与 `_` 分隔）、浮点、字符、字符串、`true` / `false` / `null`；
 - 数组字面量 `[e1, e2, ...]`、元组 `(e1, e2, ...)`；
 - **构造表达式** `ConstructExpr`：struct / 变体记录字面量 `TypePath { field: expr, ... }`（支持字段名简写 `{ field }`）、类型构造 `i64 { 42 }`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`；初始化项按构造头种类解释，规则见[声明处类型可见提案](../../../plan/archive/declared_type_visibility_proposal.md) §3。数组构造头与数组字面量撞形时试探解析 `"[" Expr "]" TypeExpr "{"`，完整匹配才是数组构造；
-- **对象创建** `new <类型头> <值>`：`new heap Packet { … }`（MVP）；`new gc` / `new shared[(mode)]` / `new handle` / `new arena(a)` / `new stack [n]T { fill: v }` 与 `new(level: n)` 选项为 deferred；结果类型与操作数规则见 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §2。堆闭包写 `new heap fn[...]`。
+- **对象创建** `new <类型头> <值>`：`new heap Packet { … }`（MVP）；`new stack [n]T { fill: v }` 与 `new(...)` 选项括注已实现（S2.1，`next/07`；选项白名单按类型头校验，未知选项报 `E0308`）；`new gc` / `new shared[(mode)]` / `new handle` / `new arena(a)` 为 deferred；结果类型与操作数规则见 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §2。堆闭包写 `new heap fn[...]`。
 
 ### 3.4 错误与可空操作符：`?` / `??` / `catch`
 
@@ -269,7 +303,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 废除三段式 `for`、`do-while`、`loop`：
 
 1. **区间迭代**：`for i in 0..n`（左闭右开）、`for i in 0..=n`（闭区间）；
-2. **容器遍历**：`for item in c`（元素借用绑定）、`for own item in own c`（消费式遍历）、`for i, item in c.enumerate()`（双绑定，见 §7.4 与 `iter fn` 的关系）；
+2. **容器遍历**：`for item in c`（元素借用绑定）、`for own item in own c`（消费式遍历）、`for i, item in c.enumerate()`（双绑定，见 §7.2 与 `iter fn` 的关系）；
 3. **条件循环**：`while cond { ... }`；无限循环统一写 `while true { ... }`（编译器静态识别并享有与专用 `loop` 等同的到达性分析与 `never` 推导——其 MIR 等价性的**性能主张为目标值，待实测回填**）；
 4. **标签跳转**：循环标签写为 `:outer for ...` / `:outer while ...`，跳出写 `break :outer` / `continue :outer`。
 
@@ -492,7 +526,7 @@ val report = raw_text
 
 ## 附录 A：完整 ISO EBNF（S1-PATCH-14 + S2-PATCH-7 完整版落地）
 
-> 相对旧形式化 §2 的补全：表达式层级全链（`BitAnd`/`BitOr`/`Shift`/`Add`/`Mul`/`Unary`/`Postfix`/`Call`）、`CatchExpr`、`MaskStmt`、`UncheckStmt`、`??` 提前中断右操作数、`AwaitOp`、`ConstructExpr`/`NewExpr`/`SpinExpr` 产生式、`PatternList`/`FieldPatternList`、字面量展开、`Label`、`TypeArgs`。删除项：`EffectClause`（推导制裁定）、接收者存储前缀（core/02 §2.5 裁定）。`iter`/`.await`/`dyn` 以及 `heap` 以外的存储/引用构造器（`gc`/`raw`/`arena`/`handle`/`borrow`/`shared`）、`heap dyn`/`heap fn` 相关产生式与 `new` 的非 `heap` 类型头、`new(...)` 选项为 **deferred 特性**的文法预留，实现以对应 vNext 卷推演通过为准。
+> 相对旧形式化 §2 的补全：表达式层级全链（`BitAnd`/`BitOr`/`Shift`/`Add`/`Mul`/`Unary`/`Postfix`/`Call`）、`CatchExpr`、`MaskStmt`、`UncheckStmt`、`??` 提前中断右操作数、`AwaitOp`、`ConstructExpr`/`NewExpr`/`SpinExpr` 产生式、`PatternList`/`FieldPatternList`、字面量展开、`Label`、`TypeArgs`。删除项：`EffectClause`（推导制裁定）、接收者存储前缀（core/02 §2.5 裁定）。`iter`/`.await`/`dyn` 以及 `heap` 以外的存储/引用构造器（`gc`/`raw`/`arena`/`handle`/`borrow`/`shared`）、`heap dyn`/`heap fn` 相关产生式与 `new` 的 `gc`/`shared`/`handle`/`arena` 类型头为 **deferred 特性**的文法预留，实现以对应 vNext 卷推演通过为准。`new stack` 类型头与 `new(...)` 选项括注已随 S2.1 落地（`next/07`）。
 
 ```ebnf
 (* ==================== A.1 模块与导入 ==================== *)
@@ -640,8 +674,8 @@ UnaryExpr       = ( "!" | "-" | "~" | "own" ) , UnaryExpr (* own expr：core/02 
                 | NewExpr
                 | PostfixExpr ;
 NewExpr         = "new" , [ "(" , NewOption , { "," , NewOption } , ")" ] , NewHead , NewOperand ;
-NewOption       = Ident , ":" , Expr ;                   (* 具名运行期选项（当前只有 level），deferred *)
-NewHead         = "heap"                                 (* heap 为 MVP；gc / shared / handle / arena / stack deferred *)
+NewOption       = Ident , ":" , Expr ;                   (* 具名运行期选项（当前只有 shared 的 level）；S2.1 放开，白名单与取值检查归 E0308 *)
+NewHead         = "heap"                                 (* heap / stack 已实现；gc / shared / handle / arena deferred *)
                 | "gc"
                 | "shared" , [ "(" , SharedMode , ")" ]
                 | "handle"
@@ -655,6 +689,7 @@ NewHeadRecovery = "gc" , "(" , "weak" , ")"              (* 仅为错误恢复�
 NewOperand      = UnaryExpr ;                            (* own 由 UnaryExpr 提供；连续 own 报 E0223 *)
 PostfixExpr     = PrimaryExpr , { PostfixOp } ;
 PostfixOp       = "(" , [ ArgList ] , ")"                (* 调用，含具名实参 *)
+                | "<" , TypeArgList , ">" , "(" , [ ArgList ] , ")"  (* 显式泛型调用 f<A, 3>(x)：左操作数限 Ident / FieldExpr，与比较 `<` 的消歧见 §1.5.1 *)
                 | "[" , Expr , "]"                       (* 下标 *)
                 | "." , Ident                            (* 字段 / 方法名 *)
                 | "?." , Ident                           (* 可空链式访问 *)
@@ -755,6 +790,7 @@ Brand           = "'" , Ident ;                                       (* Arena �
 9. ~~**枚举变体记录载荷的尾逗号宽容度**~~ **已裁定（2026-10-25，G9）**：结构体成员、枚举 / 错误变体、变体记录载荷统一为逗号或换行分隔、允许尾逗号。
 10. ~~**`static` 声明无产生式**~~ **已裁定（2026-10-25，G3）**：附录 A 补 `StaticDecl`，见 §2.4。
 11. ~~**函数接口类型不能写形参模式**~~ **已裁定（2026-10-25，G2）**：接口类型参数写 `[ParamMode] TypeExpr`，如 `fn(mut FiberScope)`。
+12. ~~**显式泛型调用与比较 `<` 的歧义**~~ **已裁定（2026-11-03，P-22 §4 第 9 项）**：保留 `f<A>(x)`，规则见 §1.5.1。
 
 （已裁定销项（C1.4 回填）：`self` 作 `LValue` 基部——`LValue = ("self" | Ident), {...}` 已修订；`.as<T>()`/`.try_as<T>()` 显式转换——`PostfixOp` 已增补产生式，对接 MVP core/01 §2；模式/表达式位置的 `XxxError.Variant` 点路径——C1.4 曾统一迁移为 `::` 路径；2026-10-24 路径提案拍板改为 `.` 唯一分隔符、`::` 删除，2026-10-25 S4 落地，点分路径由名字解析阶段分类（surface/02 §7）。）
 

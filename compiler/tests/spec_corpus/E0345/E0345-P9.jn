@@ -1,0 +1,13 @@
+// case: E0345-P9
+// spec: core/01 §1.4 第 1 条（S2.1b-3 二次复验 R-B1 对照：可空宿主经判空窄化或 ?. 链后字段访问合法）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Ib2 { x: i64 }
+fn good(h: heap? Ib2, h2: Ib2?) -> i64 {
+  val a: i64 = h?.x ?? 0
+  if h != null { return h.x }
+  if h2 is some(v) { return v.x }
+  return a
+}

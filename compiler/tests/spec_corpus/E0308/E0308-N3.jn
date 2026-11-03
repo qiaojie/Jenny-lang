@@ -1,0 +1,9 @@
+// case: E0308-N3
+// spec: next/00 §3.3；next/02 §6.4；next/07 §2；S2.1（stack 头不接受任何选项）
+// expect: E0308
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) {
+  val s: []u8 = new(foo: 1) stack [n]u8 { fill: 0 }
+}

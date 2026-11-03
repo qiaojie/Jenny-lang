@@ -54,6 +54,14 @@ export type CoreExpr =
   | { readonly kind: "seq"; readonly exprs: readonly CoreExpr[]; readonly op?: string; readonly span: SourceSpan }
   | { readonly kind: "struct"; readonly typeName: string; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
   | { readonly kind: "alloc"; readonly typeName: string; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
+  /** `new stack [n]T { fill: v }`（S2.1，next/07）：帧栈动态分配，类型为 []T 视图，Origin = {LocalFrame} */
+  | {
+      readonly kind: "stackalloc";
+      readonly len: CoreExpr;
+      readonly fill: CoreExpr;
+      readonly elem: CoreType;
+      readonly span: SourceSpan;
+    }
   | {
       readonly kind: "branch";
       readonly cond: CoreExpr;
@@ -85,8 +93,20 @@ export type CoreExpr =
       /** `left |> callee(args)`：left 依被调首参的模式消费 */
       readonly kind: "pipe";
       readonly left: CoreExpr;
+      /** left 在最终实参表中的下标（`_` 占位位；无占位为 0） */
+      readonly at: number;
       readonly callee: CoreExpr;
+      /** 显式实参（不含 left） */
       readonly args: readonly CoreArg[];
+      readonly span: SourceSpan;
+    }
+  | {
+      /** 数组构造（S2.1b-2 N1）：`[a, b, …]` 与 `[n]T { fill: v }` / `[n]T { a, b }` */
+      readonly kind: "arrlit";
+      readonly len: CoreExpr | null;
+      readonly elem: CoreType | null;
+      readonly fill: CoreExpr | null;
+      readonly items: readonly CoreExpr[];
       readonly span: SourceSpan;
     }
   | { readonly kind: "opaque"; readonly path: readonly string[] | null; readonly span: SourceSpan };
@@ -145,6 +165,15 @@ export type CoreStmt =
   | { readonly kind: "continue"; readonly label: string | null; readonly span: SourceSpan }
   | { readonly kind: "expr"; readonly expr: CoreExpr; readonly span: SourceSpan }
   | { readonly kind: "block"; readonly stmts: readonly CoreStmt[]; readonly span: SourceSpan };
+
+/** 值位置臂的产出表达式：末条 expr 语句；块形态臂（`{ … }`）递归取其块尾（S2.1 验收 B2）。 */
+export function armTailExpr(stmts: readonly CoreStmt[]): CoreExpr | null {
+  const last = stmts[stmts.length - 1];
+  if (last === undefined) return null;
+  if (last.kind === "expr") return last.expr;
+  if (last.kind === "block") return armTailExpr(last.stmts);
+  return null;
+}
 
 export interface CoreParam {
   readonly name: string;

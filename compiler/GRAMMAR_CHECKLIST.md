@@ -1,12 +1,12 @@
 # GRAMMAR_CHECKLIST —— 语法特性实现清单
 
 > **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成；
-> 真值源：`docs/design/specs/next/00_syntax_and_control_flow.md`（sha256 前 12 位: 174018b056c0）。
+> 真值源：`docs/design/specs/next/00_syntax_and_control_flow.md`（sha256 前 12 位: bfb851df35e4）。
 > 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`。
 
 - 产生式总数：**142**（附录 A 全量）
 - 关键字：**49** 个（§1.2）；运算符优先级：**14** 级（§1.5）
-- vnext（deferred）产生式：`DelegateClause`、`PlaceCall`、`YieldStmt`、`RcheckStmt`、`NewOption`、`NewHeadRecovery`
+- vnext（deferred）产生式：`DelegateClause`、`PlaceCall`、`YieldStmt`、`RcheckStmt`、`NewHeadRecovery`
 - 状态列回填规则（C1.4 起）：**Lexer** = 词法器表驱动全覆盖（✅ 全部）；
   **Parser** = 产生式已被特性模块 covers 登记且 `tests/parser/coverage_table.ts` 有正例 → ✅
   （A.8 词法元素 Parser 列记 `—`，由 lexer 持有）；其余列保持 ⬜，随 C2+ 切片回填。
@@ -141,7 +141,7 @@
 | `MulExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `UnaryExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `NewExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `NewOption` | ✅ | vnext | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| `NewOption` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `NewHead` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `NewHeadRecovery` | ✅ | vnext | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | `NewOperand` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
@@ -200,6 +200,6 @@
 - `BaseType` 部分 deferred：heap 以外的 RefCtor / heap dyn / heap fn / dyn 两态 deferred（行内注释）
 - `RefCtor` 部分 deferred：heap 为 MVP，gc/raw/arena/handle/borrow/shared deferred（门禁按构造器判定）
 - `TypeArg` 部分 deferred：Brand 实参 deferred（行尾注释）
-- `NewHead` 部分 deferred：heap 为 MVP；gc / shared / handle / arena / stack deferred（行尾注释，门禁按类型头判定）
+- `NewHead` 部分 deferred：heap / stack 已实现；gc / shared / handle / arena deferred（行尾注释，门禁按类型头判定）
 - `PostfixOp` 部分 deferred：".await" 后缀 deferred（行内注释）
 - `ScalarType` 部分 deferred：i128 / u128 / f16 deferred（尾注）

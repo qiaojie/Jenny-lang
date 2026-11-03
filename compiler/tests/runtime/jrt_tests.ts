@@ -5,7 +5,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { Fault, Runtime, StepLimit, Violation, type ViolationKind, wrap } from "../../runtime/jrt.ts";
+import { Fault, Runtime, StepLimit, TypeConfusion, Violation, type ViolationKind, wrap } from "../../runtime/jrt.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -389,6 +389,178 @@ test("复制：TrivialCopy 记录按值，改副本不影响原值", () => {
   if (b === null || typeof b !== "object" || !("k" in b) || b.k !== "rec") assert.fail();
   b.f.x = 9n;
   assert.equal(rt.field(a, "x", S), 1n);
+});
+
+// ---- S2.1：new stack 帧栈动态分配（next/07 §2–§4） --------------------------------
+
+test("new stack：allocStack 产出定长切片视图，fill 逐元素复制，下标读写正常", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const m = rt.stackMark();
+  const w = rt.allocStack(rt.int(3n, "i64"), rt.int(7n, "i64"), S);
+  assert.equal(rt.len(w, S), 3n);
+  rt.lwrite(rt.index(w, rt.int(0n, "i64"), S), rt.int(9n, "i64"), S);
+  const e1 = rt.lread(rt.index(w, rt.int(1n, "i64"), S), S);
+  assert.ok(e1 !== null && typeof e1 === "object" && "k" in e1 && e1.k === "int" && e1.v === 7n);
+  rt.stackRestore(m, S);
+  assert.deepEqual(rt.leaks(), []);
+  rt.exit(S);
+});
+
+test("new stack：fill 记录值逐元素深复制——改一个元素不影响其余", () => {
+  const rt = new Runtime();
+  rt.defineType("P", { fields: ["x"], hook: null });
+  rt.enter();
+  const m = rt.stackMark();
+  const w = rt.allocStack(rt.int(2n, "i64"), rt.rec("P", { x: 7n }, S), S);
+  const a = rt.lread(rt.index(w, rt.int(0n, "i64"), S), S);
+  rt.lwrite(rt.index(w, rt.int(0n, "i64"), S), rt.rec("P", { x: 9n }, S), S);
+  const b = rt.lread(rt.index(w, rt.int(1n, "i64"), S), S);
+  assert.ok(b !== null && typeof b === "object" && "k" in b && b.k === "rec");
+  assert.equal(rt.field(b, "x", S), 7n);
+  void a;
+  rt.stackRestore(m, S);
+  rt.exit(S);
+});
+
+test("new stack：STACK_ALLOC_BAD_LENGTH——负长度与超单次上限为可恢复故障", () => {
+  const rt = new Runtime();
+  rt.enter();
+  expectFault("STACK_ALLOC_BAD_LENGTH", () => rt.allocStack(rt.int(-1n, "i64"), 0n, S));
+  expectFault("STACK_ALLOC_BAD_LENGTH", () => rt.allocStack(rt.int(BigInt(1 << 23), "i64"), 0n, S));
+  rt.exit(S);
+});
+
+test("new stack：非整数长度按类型混淆判（验收 B1；实参错误才报 STACK_ALLOC_BAD_LENGTH）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  assert.throws(() => rt.allocStack(true, 0n, S), TypeConfusion);
+  assert.throws(() => rt.allocStack(rt.literal("x"), 0n, S), TypeConfusion);
+  rt.exit(S);
+});
+
+test("new stack：stackRestore 后视图访问报 STALE_REF，元素位置报 UAF", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const m = rt.stackMark();
+  const w = rt.allocStack(rt.int(2n, "i64"), rt.int(1n, "i64"), S);
+  const loc = rt.index(w, rt.int(0n, "i64"), S);
+  rt.stackRestore(m, S);
+  expectViolation("STALE_REF", () => rt.len(w, S));
+  expectViolation("UAF", () => rt.lread(loc, S));
+  rt.exit(S);
+});
+
+test("new stack：水位恢复只折叠 mark 之后的分配；内层恢复不动外层缓冲", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const outer = rt.stackMark();
+  const w0 = rt.allocStack(rt.int(1n, "i64"), rt.int(1n, "i64"), S);
+  const inner = rt.stackMark();
+  const w1 = rt.allocStack(rt.int(1n, "i64"), rt.int(2n, "i64"), S);
+  rt.stackRestore(inner, S);
+  expectViolation("STALE_REF", () => rt.len(w1, S));
+  assert.equal(rt.len(w0, S), 1n); // 外层视图仍有效
+  rt.stackRestore(outer, S);
+  expectViolation("STALE_REF", () => rt.len(w0, S));
+  rt.stackRestore(outer, S); // 幂等：重复恢复到同一水位不重复析构
+  assert.deepEqual(rt.leaks(), []);
+  rt.exit(S);
+});
+
+// ---- J1/J2：[N]T→[]T 整体降级与右值实参稳定化（总计划 §8.8） ----------------------
+
+test("demote：数组位置降级为指向宿主存储的视图；宿主释放后访问报 UAF（J1）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const a = rt.decl("a", rt.arr([rt.int(7n, "u8"), rt.int(8n, "u8")]), true, S);
+  const v = rt.demote(rt.place(a, S), S);
+  assert.ok(v !== null && typeof v === "object" && v.k === "view", "降级应产出切片视图");
+  // 宿主存活期间视图可读
+  const e = rt.lread(rt.index(v, rt.int(0n, "i64"), S), S);
+  assert.ok(e !== null && typeof e === "object" && e.k === "int" && e.v === 7n);
+  rt.exit(S); // 宿主帧出边
+  expectViolation("UAF", () => rt.index(v, rt.int(0n, "i64"), S));
+});
+
+test("demote：宿主被覆写后降级视图访问报 STALE_REF（J1 代际校验）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const a = rt.decl("a", rt.arr([rt.int(7n, "u8")]), true, S);
+  const v = rt.demote(rt.place(a, S), S);
+  rt.store(a, rt.arr([rt.int(0n, "u8")]), S); // 覆写宿主 → 代际翻转
+  expectViolation("STALE_REF", () => rt.index(v, rt.int(0n, "i64"), S));
+  rt.exit(S);
+});
+
+test("demote：非数组目标原样读值通过（视图位置取副本、纯值直通）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const v = rt.decl("v", rt.vec("u8", S), true, S);
+  const s = rt.decl("s", rt.asSlice(rt.place(v, S), S), true, S);
+  const sv = rt.demote(rt.place(s, S), S); // 切片视图不是数组记录：按位取副本
+  assert.ok(sv !== null && typeof sv === "object" && sv.k === "view");
+  const n = rt.demote(9n, S);
+  assert.equal(n, 9n);
+  rt.exit(S);
+});
+
+test("stabilize：右值临时槽移出值入形参槽，普通位置保持借用（J2）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const rv = rt.tmpRval(rt.arr([rt.int(1n, "u8")]), S);
+  const v = rt.stabilize(rv, S); // 移出右值槽：返回值本体
+  assert.ok(v !== null && typeof v === "object" && v.k === "rec" && v.t === "[]");
+  const b = rt.decl("b", rt.int(1n, "i64"), true, S);
+  const bp = rt.place(b, S);
+  assert.equal(rt.stabilize(bp, S), bp, "普通位置应原样返回（保持借用）");
+  rt.exit(S);
+});
+
+test("stabilize：右值切片实参入槽后可重复读取与覆写，不误报 STALE_REF（J2）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const b = rt.decl("b", rt.arr([rt.int(1n, "u8"), rt.int(2n, "u8"), rt.int(3n, "u8")]), true, S);
+  const range = rt.rec("Range", { start: rt.int(0n, "isize"), end: rt.int(2n, "isize") }, S);
+  const arg = rt.index(rt.place(b, S), range, S); // b[0..2] → 右值临时视图
+  const p = rt.decl("p", rt.stabilize(arg, S), true, S);
+  // 被调内重复读取与覆写：第二次读不再把已物化的值当移出
+  const h = rt.decl("h", rt.use(rt.place(p, S), S), true, S);
+  rt.lwrite(rt.place(h, S), rt.use(rt.place(p, S), S), S);
+  const e = rt.lread(rt.index(rt.place(h, S), rt.int(0n, "i64"), S), S);
+  assert.ok(e !== null && typeof e === "object" && e.k === "int" && e.v === 1n);
+  rt.exit(S);
+});
+
+test("optChain：两级 ?. 链——中间物化值不再误当位置（J4），null 逐级短路", () => {
+  const rt = new Runtime();
+  rt.defineType("Nb", { fields: ["x"], hook: null });
+  rt.defineType("Na", { fields: ["b"], hook: null });
+  rt.enter();
+  // a?.b?.x：第一级宿主是位置（subLoc+use），第二级宿主是物化 Nb（field）
+  const a = rt.decl("a", rt.rec("Na", { b: rt.rec("Nb", { x: rt.int(7n, "i64") }, S) }, S), true, S);
+  const mid = rt.optChain(rt.place(a, S), "b", S);
+  assert.ok(mid !== null && typeof mid === "object" && mid.k === "rec", "a?.b 应得物化 Nb 右值");
+  const x = rt.optChain(mid, "x", S);
+  assert.ok(x !== null && typeof x === "object" && x.k === "int" && x.v === 7n);
+  // 第一级宿主 null → null；中间字段 null → null
+  const aNull = rt.decl("aNull", null, true, S);
+  assert.equal(rt.optChain(rt.place(aNull, S), "b", S), null);
+  const aNb = rt.decl("aNb", rt.rec("Na", { b: null }, S), true, S);
+  assert.equal(rt.optChain(rt.optChain(rt.place(aNb, S), "b", S), "x", S), null);
+  rt.exit(S);
+});
+
+test("optChain：位置宿主保持字段级活性检查——宿主移出后读报 STALE_REF/UAF", () => {
+  const rt = new Runtime();
+  rt.defineType("Nb", { fields: ["x"], hook: null });
+  rt.defineType("Na", { fields: ["b"], hook: null });
+  rt.enter();
+  const a = rt.decl("a", rt.rec("Na", { b: rt.rec("Nb", { x: rt.int(7n, "i64") }, S) }, S), true, S);
+  const p = rt.place(a, S);
+  rt.assign(a, rt.rec("Na", { b: null }, S), S); // 覆写 → gen 递增
+  expectViolation("STALE_REF", () => rt.optChain(p, "b", S));
+  rt.exit(S);
 });
 
 console.log(`\n${passed} passed`);

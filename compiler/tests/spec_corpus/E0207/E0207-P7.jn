@@ -1,0 +1,16 @@
+// case: E0207-P7
+// spec: core/03 §3.3；S2.1b-2 验收 B2（捕获的帧内视图在闭包内合法）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn f(p: []u8) -> i64 {
+  val sv: []u8 = p
+  val g = fn[sv]() -> []u8 => sv
+  val r: []u8 = g()
+  return r.len()
+}
+fn main() -> i64 {
+  var a: [4]u8 = [4]u8 { fill: 1 }
+  return f(a)
+}

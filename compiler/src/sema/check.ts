@@ -38,8 +38,9 @@ export function checkModule(
   blueprints: readonly ModuleFile[] = [],
   fileStem: string | null = null,
   pkg: LoadedPackage | null = null,
+  allowVnext = false,
 ): SemaDiagnostic[] {
-  return checkModuleReport(file, blueprints, fileStem, pkg).diagnostics;
+  return checkModuleReport(file, blueprints, fileStem, pkg, allowVnext).diagnostics;
 }
 
 export function checkModuleReport(
@@ -47,6 +48,7 @@ export function checkModuleReport(
   blueprints: readonly ModuleFile[] = [],
   fileStem: string | null = null,
   pkg: LoadedPackage | null = null,
+  allowVnext = false,
 ): CheckReport {
   const externalDecls: ModuleFile[] = [];
   const externalImpls = new Map<string, FlowImpl>();
@@ -89,8 +91,8 @@ export function checkModuleReport(
       ...resolved.diagnostics,
       ...ownership.diagnostics,
       ...checkForbiddenTypes(file),
-      ...checkTypeWellformed(file),
-      ...checkDeclRules(file, allExternalDecls, fileStem),
+      ...checkTypeWellformed(file, allowVnext),
+      ...checkDeclRules(file, allExternalDecls, fileStem, resolved.diagnostics),
       ...checkMissingEnsures(file, blueprints),
       ...checkBounds(file),
       ...pkgDiags,

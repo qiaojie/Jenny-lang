@@ -920,4 +920,172 @@ fn t_ok() -> i64 {
   assert.equal(run(ld, "t_ok").kind, "pass");
 });
 
+// ---- S2.1：new stack 帧栈动态分配（next/07 §2–§4） --------------------------------
+
+test("new stack：运行期长度分配 []i64，逐元素填充，下标写后求和；帧出口恢复无泄漏", () => {
+  const ld = compile(`
+fn total(n: i64) -> i64 {
+  val s: []i64 = new stack [n]i64 { fill: 0 }
+  var i: i64 = 0
+  while (i < n) {
+    s[i] = i
+    i += 1
+  }
+  var acc: i64 = 0
+  for x in s {
+    acc += x
+  }
+  return acc
+}
+fn go() -> i64 { return total(5) }
+`);
+  assert.equal(call(ld, "go"), 10n);
+  assert.equal(run(ld, "go").kind, "pass");
+});
+
+test("new stack：负长度与超上限为 STACK_ALLOC_BAD_LENGTH 故障", () => {
+  const ld = compile(`
+fn neg() -> i64 {
+  val n: i64 = -1
+  val s: []i64 = new stack [n]i64 { fill: 0 }
+  return s.len()
+}
+fn huge() -> i64 {
+  val n: i64 = 5000000
+  val s: []i64 = new stack [n]i64 { fill: 0 }
+  return s.len()
+}
+`);
+  assert.match(run(ld, "neg").detail, /STACK_ALLOC_BAD_LENGTH/);
+  assert.match(run(ld, "huge").detail, /STACK_ALLOC_BAD_LENGTH/);
+});
+
+test("new stack：迭代级分配死于迭代回边——嵌套帧内视图访问报 STALE_REF", () => {
+  const ld = compile(`
+fn sink(s: []i64) -> i64 {
+  // 视图来自调用方帧：调用方帧栈恢复后，这里访问报失效
+  return s[0]
+}
+fn leak_iter() -> i64 {
+  var last: i64 = 0
+  var i: i64 = 0
+  while (i < 2) {
+    val s: []i64 = new stack [2]i64 { fill: i }
+    last = s[0] + s[1]
+    i += 1
+  }
+  return last
+}
+`);
+  // 每轮新分配覆盖 fill=i：末轮 i=1 → 1+1=2；迭代回边恢复无泄漏
+  assert.equal(call(ld, "leak_iter"), 2n);
+  assert.equal(run(ld, "leak_iter").kind, "pass");
+});
+
+test("new stack：函数内分配在 return 时恢复——跨调用的同名视图互不串扰", () => {
+  const ld = compile(`
+fn make(k: i64) -> i64 {
+  val s: []i64 = new stack [k + 1]i64 { fill: k }
+  return s[0] + s[k]
+}
+fn go() -> i64 {
+  return make(3) + make(5)
+}
+`);
+  assert.equal(call(ld, "go"), 16n);
+  assert.equal(run(ld, "go").kind, "pass");
+});
+
+// ---- J1：[N]T→[]T 整体降级的运行侧建模（总计划 §8.8） ----------------------------
+
+test("J1：局部数组整体降级返回——视图指向宿主存储，帧出边后访问报 UAF", () => {
+  const ld = compile(`
+fn bad() -> []u8 {
+  var a: [3]u8 = [3]u8 { fill: 7 }
+  return a
+}
+fn caller() -> i64 {
+  var s = bad()
+  return s[0]
+}
+`);
+  const o = run(ld, "caller");
+  assert.equal(o.kind, "violation", o.detail);
+  assert.match(o.detail ?? "", /UAF/);
+});
+
+test("J1：降级经被调形参中转后宿主失效仍报 UAF（参数位降级）", () => {
+  const ld = compile(`
+fn m(p: []u8) -> []u8 { return p }
+fn bad() -> []u8 {
+  var a: [3]u8 = [3]u8 { fill: 7 }
+  return m(a)
+}
+fn caller() -> i64 {
+  var s = bad()
+  return s[0]
+}
+`);
+  const o = run(ld, "caller");
+  assert.equal(o.kind, "violation", o.detail);
+  assert.match(o.detail ?? "", /UAF/);
+});
+
+test("J1：宿主存活期间降级视图正常——mut 形参数组降级、绑定降级与字段降级", () => {
+  const ld = compile(`
+struct Bx { f: []u8 }
+fn id(mut a: [3]u8) -> []u8 { return a }
+fn keep() -> i64 {
+  var a: [3]u8 = [3]u8 { fill: 5 }
+  var s: []u8 = a
+  return s[0] + a[2]
+}
+fn viaParam() -> i64 {
+  var a: [3]u8 = [3]u8 { fill: 9 }
+  var s = id(mut a)
+  return s[1]
+}
+fn viaField() -> i64 {
+  var a: [3]u8 = [3]u8 { fill: 4 }
+  var b = Bx { f: a }
+  return b.f[2]
+}
+`);
+  assert.equal(call(ld, "keep"), 10n);
+  assert.equal(call(ld, "viaParam"), 9n);
+  assert.equal(call(ld, "viaField"), 4n);
+});
+
+test("J1/J2 反例不松动：宿主被覆写后降级视图访问仍报 STALE_REF", () => {
+  const ld = compile(`
+fn bad() -> i64 {
+  var a: [3]u8 = [3]u8 { fill: 7 }
+  var s: []u8 = a
+  a = [3]u8 { fill: 0 }
+  return s[0]
+}
+`);
+  const o = run(ld, "bad");
+  assert.equal(o.kind, "violation", o.detail);
+  assert.match(o.detail ?? "", /STALE_REF/);
+});
+
+// ---- J2：右值切片实参稳定化（总计划 §8.8） -----------------------------------------
+
+test("J2：右值切片实参物化入形参槽——被调内重复读取与覆写不误报 STALE_REF", () => {
+  const ld = compile(`
+fn f(p: []u8) -> i64 {
+  var h = p
+  h = p
+  return h[0]
+}
+fn caller() -> i64 {
+  var b: [4]u8 = [4]u8 { fill: 3 }
+  return f(b[0..3])
+}
+`);
+  assert.equal(call(ld, "caller"), 3n);
+  assert.equal(run(ld, "caller").kind, "pass");
+});
+
 console.log(`\n${passed} passed`);

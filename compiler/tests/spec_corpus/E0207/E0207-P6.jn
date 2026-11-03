@@ -1,0 +1,17 @@
+// case: E0207-P6
+// spec: core/03 §3.3；S2.1b-2 验收 B1（臂内绑定在臂作用域内溯源）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn f1(n: isize, p: []u8) -> []u8 {
+  return if n > 0 { val t: []u8 = p; t } else { p }
+}
+fn f2(n: i64, p: []u8) -> []u8 {
+  return match n { 0 -> { val t: []u8 = p; t } _ -> { p } }
+}
+fn main() -> i64 {
+  var a: [4]u8 = [4]u8 { fill: 1 }
+  val r: []u8 = f1(1, a)
+  return r.len()
+}

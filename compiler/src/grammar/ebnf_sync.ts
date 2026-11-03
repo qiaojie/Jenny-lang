@@ -149,7 +149,6 @@ const WHOLE_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["YieldStmt", "附录 A 注释：仅 iter fn 体内合法，deferred，§7"],
   ["RcheckStmt", "附录 A 注释：运行期借用围栏，deferred，next/05 §5.1（2026-10-25）"],
   ["DelegateClause", "附录 A 行内注释：deferred，随 next/01 卷回归（原 B.3 承诺缺口已于 C1.1 回填）"],
-  ["NewOption", "附录 A 行尾注释：new(...) 具名运行期选项 deferred（new 提案 §6）"],
   ["NewHeadRecovery", "附录 A 行尾注释：仅为错误恢复，deferred（new 提案 §2.3 / §6）"],
   ["PlaceCall", "附录 A 行尾注释：内建位置调用前缀，随 handle / arena 回归，deferred（core/02 §3.5，2026-10-28 M-K8-02）"],
 ]);
@@ -172,7 +171,7 @@ const PARTIAL_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["BaseType", "heap 以外的 RefCtor / heap dyn / heap fn / dyn 两态 deferred（行内注释）"],
   ["RefCtor", "heap 为 MVP，gc/raw/arena/handle/borrow/shared deferred（门禁按构造器判定）"],
   ["TypeArg", "Brand 实参 deferred（行尾注释）"],
-  ["NewHead", "heap 为 MVP；gc / shared / handle / arena / stack deferred（行尾注释，门禁按类型头判定）"],
+  ["NewHead", "heap / stack 已实现；gc / shared / handle / arena deferred（行尾注释，门禁按类型头判定）"],
   ["PostfixOp", '".await" 后缀 deferred（行内注释）'],
   ["ScalarType", "i128 / u128 / f16 deferred（尾注）"],
 ]);

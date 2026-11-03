@@ -1,0 +1,16 @@
+// case: E0207-P9
+// spec: core/03 §3.3；S2.1b-2 复验 R2（`x |> f()` == `f(x)`——in:p 来源
+//        经管道返回合法）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn id(p: []u8) -> []u8 { return p }
+fn f(p: []u8) -> []u8 {
+  return p |> id()
+}
+fn main() -> i64 {
+  var a: [4]u8 = [4]u8 { fill: 1 }
+  val r: []u8 = f(a[0..2])
+  return r.len()
+}

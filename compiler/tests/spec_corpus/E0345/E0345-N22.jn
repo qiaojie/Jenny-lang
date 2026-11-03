@@ -1,0 +1,10 @@
+// case: E0345-N22
+// spec: core/01 §1.4 第 1 条（S2.1b-3 二次复验 R-B1：可空宿主未窄化读字段判 E0345——memberTyOf 不再剥 TypeNullable，窄化或 ?. 链后才可访问）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Ib2 { x: i64 }
+fn bad(h: heap? Ib2) -> i64 {
+  return h.x
+}

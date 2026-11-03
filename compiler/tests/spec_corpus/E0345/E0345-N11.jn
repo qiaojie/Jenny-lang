@@ -1,0 +1,10 @@
+// case: E0345-N11
+// spec: core/01 §1.4 第 2 条（S2.1b-3 复验：定长数组须长度相等且元素兼容——`[2]i64` 位收 `[3]` 字面量按值比较拒）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  val a: [2]i64 = [1, 2, 3]
+  return a[0]
+}

@@ -1,0 +1,11 @@
+// case: E0207-N19
+// spec: core/03 §3.3；S2.1b-2 验收 B3（局部 [N]T 隐式降级为 []T 时
+//        Origin = 数组存储位置 = local，返回逃逸拒）
+// expect: E0207
+// mode: run
+// milestone: M5
+
+fn bad() -> []u8 {
+  var a: [3]u8 = [3]u8 { fill: 7 }
+  return a
+}

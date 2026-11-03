@@ -63,7 +63,7 @@ export class StepLimit extends Error {}
 // 资源与存储单元
 // ---------------------------------------------------------------------------
 
-export type ResKind = "box" | "buf" | "strbuf" | "inst" | "node";
+export type ResKind = "box" | "buf" | "strbuf" | "inst" | "node" | "stackbuf";
 
 export class Res {
   readonly id: number;
@@ -327,6 +327,9 @@ export function intRange(t: IntTy): { min: bigint; max: bigint } {
   return signed ? { min: -(1n << (bits - 1n)), max: (1n << (bits - 1n)) - 1n } : { min: 0n, max: (1n << bits) - 1n };
 }
 
+/** S2.1：`new stack` 单次分配上限（next/07 §2 第 3 条安全阀；规范按 n×size(T) 计，参考实现以元素数近似） */
+const STACK_ALLOC_CAP = 1 << 22;
+
 // ---------------------------------------------------------------------------
 // 运行时
 // ---------------------------------------------------------------------------
@@ -498,6 +501,55 @@ export class Runtime {
     return this.scopes.length;
   }
 
+  // ---- 帧栈动态分配（S2.1，next/07 §2） ---------------------------------------
+
+  /** 本帧/本次迭代内尚未恢复的 `new stack` 缓冲区（按分配序，恢复逆序） */
+  private readonly stackAllocs: Buf[] = [];
+
+  /** 帧/迭代入口的栈分配水位：生成代码在入口记 mark、出口 stackRestore */
+  stackMark(): number {
+    return this.stackAllocs.length;
+  }
+
+  /**
+   * `new stack [n]T { fill: v }`：分配 n 个单元、各拷入 fill，返回整段切片视图。
+   * 长度须为 isize：非整数按类型混淆判（验收 B1）；`n < 0` 或超过单次分配上限报
+   * 可恢复级 STACK_ALLOC_BAD_LENGTH（next/07 §2 第 4 条；上限按规范是可配置安全阀，
+   * 参考实现以元素数计 2^22）。
+   */
+  allocStack(nv: Value, fill: Value, site: string): View {
+    const n = this.val(nv, site);
+    const len = isInt(n) ? n.v : typeof n === "bigint" ? n : null;
+    // 验收 B1：长度须为 isize（静态 E0345）；非整数不是实参错误，按类型混淆判
+    if (len === null) {
+      throw new TypeConfusion(`jrt：\`new stack\` 的长度须为整数，得到 ${describe(n)} @${site}`);
+    }
+    if (len < 0n || len > BigInt(STACK_ALLOC_CAP)) {
+      throw new Fault("STACK_ALLOC_BAD_LENGTH", `\`new stack\` 的长度 ${len} 不在 [0, ${STACK_ALLOC_CAP}]`, site);
+    }
+    const count = Number(len);
+    const buf: Buf = { res: this.newRes("stackbuf", "stack[]", site), cells: [] };
+    for (let i = 0; i < count; i++) {
+      buf.cells.push(new Cell(this.nextId++, `<stack[${i}]>`, this.copy(fill), "alive", true, site));
+    }
+    this.stackAllocs.push(buf);
+    return { k: "view", sb: null, buf, cells: [...buf.cells], lo: 0, hi: count };
+  }
+
+  /** 水位恢复：mark 之后的栈缓冲区逆序失效——单元置死、缓冲资源释放，残留视图访问报 STALE_REF/UAF */
+  stackRestore(mark: number, site: string): void {
+    while (this.stackAllocs.length > mark) {
+      const buf = this.stackAllocs.pop();
+      if (buf === undefined) break;
+      for (const c of buf.cells) {
+        c.state = "moved";
+        c.dead = true;
+        c.gen++;
+      }
+      if (buf.res.live) this.release(buf.res, "帧栈缓冲区", site);
+    }
+  }
+
   private checkCell(c: Cell, site: string): void {
     if (c.dead) throw new Violation("UAF", `槽 ${c.name} 的存储已释放`, site);
     if (c.state === "moved") throw new Violation("READ_MOVED", `槽 ${c.name} 已移交`, site);
@@ -661,6 +713,13 @@ export class Runtime {
   private recOf(v: Value, site: string): Rec {
     if (v !== null && typeof v === "object" && "k" in v && v.k === "rec") return v;
     throw new TypeConfusion(`jrt：期望记录，得到 ${describe(v)} @${site}`);
+  }
+
+  /** `?.` 链段读：null 短路；宿主为位置时保字段级活性检查与复制语义，
+      两级以上链的中间值是物化右值（use 已取值），按普通字段读（S2.1b-3 R3-B4/J4） */
+  optChain(p: Value, name: string, site: string): Value {
+    if (this.val(p, site) === null) return null;
+    return isLoc(p) ? this.use(this.subLoc(p, name), site) : this.field(p, name, site);
   }
 
   /** 字段读：heap 自动脱壳一层（core/02 §2.5） */
@@ -1226,6 +1285,40 @@ export class Runtime {
   asSlice(target: Value, site: string): View {
     const v = this.vecOf(target, site);
     return { k: "view", sb: null, buf: v.buf, cells: [...v.buf.cells], lo: 0, hi: v.buf.cells.length };
+  }
+
+  /**
+   * [N]T → []T 整体降级（总计划 §8.8 J1）：视图指向数组宿主存储（与 a[0..N] 同一建模），
+   * 宿主帧出边或宿主被覆写后访问即 UAF/STALE_REF；非数组目标原样读值通过
+   */
+  demote(place: Value, site: string): Value {
+    const base = this.deref(this.val(place, site), site);
+    if (base !== null && typeof base === "object" && base.k === "rec" && base.t === "[]") {
+      const root = isLoc(place) ? place : this.tmp(place, site);
+      const cells: Cell[] = Object.keys(base.f).map(
+        (k) => new Cell(this.nextId++, `arr[${k}]`, base.f[k], "alive", false, site),
+      );
+      return {
+        k: "view",
+        sb: null,
+        buf: null,
+        cells,
+        lo: 0,
+        hi: cells.length,
+        hostCell: root.cell,
+        hostGen: root.cell.gen,
+      };
+    }
+    return isLoc(place) ? this.use(place, site) : place;
+  }
+
+  /**
+   * 形参入槽稳定化（总计划 §8.8 J2）：右值临时槽移出值（值落入形参槽，重复读取不再误报
+   * STALE_REF）；普通位置原样返回，保持对调用方存储的借用引用
+   */
+  stabilize(place: Value, site: string): Value {
+    if (isLoc(place) && place.path.length === 0 && place.cell.rval) return this.use(place, site);
+    return place;
   }
 
   private viewCells(w: View, site: string): readonly Cell[] {

@@ -1,0 +1,15 @@
+// case: E0345-P11
+// spec: core/01 §1.4 第 2 条（S2.1b-3 三次复验 R3-B4：?. 读可空字段压平——a?.b 于 b: B? 是 B? 非 B??；两级链定型走通）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Nb { x: i64 }
+struct Na { b: Nb? }
+struct Na2 { b: i64? }
+fn good(a: Na?, a2: Na2?, n: i64) -> i64 {
+  val r: Nb? = a?.b
+  val y: i64 = a2?.b ?? n
+  val z: i64 = a?.b?.x ?? n
+  return y + z
+}

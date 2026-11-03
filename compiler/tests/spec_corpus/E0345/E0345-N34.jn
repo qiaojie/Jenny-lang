@@ -1,0 +1,13 @@
+// case: E0345-N34
+// spec: core/01 §1.4（S2.1b-3 四次复验 R4-M1：Self 返回代入接收者实例实参——Gb<bool>.me() 定型 Gb<bool> 不进 Gb<i64> 位）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Gb<T> { v: T }
+impl Gb<T> { pub fn me(self) -> Self { return self } }
+fn bad() -> i64 {
+  var a: Gb<bool> = Gb<bool> { v: true }
+  val c: Gb<i64> = a.me()
+  return 0
+}

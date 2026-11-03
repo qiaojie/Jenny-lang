@@ -1,0 +1,13 @@
+// case: E0345-P13
+// spec: core/01 §1.4 第 1 条、next/00 §7.4（S2.1b-3 四次复验 R4-M3：enumerate 内建 iter fn 双绑定解构 (isize, T)；heap 包装容器同判）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn good(v: Vec<i64>, s: []u8, hv: heap Vec<i64>) -> i64 {
+  var sum: i64 = 0
+  for i, x in v.enumerate() { sum = sum + i + x }
+  for i2, b in s.enumerate() { sum = sum + i2 + b.as<i64>() }
+  for y in hv { sum = sum + y }
+  return sum
+}

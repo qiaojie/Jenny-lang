@@ -1,0 +1,13 @@
+// case: E0207-N23
+// spec: core/03 §3.3；S2.1b-2 二次复验 Q2（按值数组形参 In 边取实参元素
+//        来源——元素是本帧局部视图时经调用传递逃逸仍拒）
+// expect: E0207
+// mode: run
+// milestone: M5
+
+fn h(a: [1][]u8) -> []u8 { return a[0] }
+fn f(n: isize) -> []u8 {
+  val s: []u8 = new stack [n]u8 { fill: 7 }
+  var ss = [1][]u8 { fill: s }
+  return h(ss)
+}

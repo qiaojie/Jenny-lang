@@ -15,6 +15,7 @@
 
 import type {
   Block,
+  CallArg,
   ConstDecl,
   ConstructExpr,
   EnumDecl,
@@ -84,12 +85,16 @@ interface LoopCtx {
   readonly outer: string;
   /** 循环体作用域外的深度（continue 退到这里） */
   readonly inner: string;
+  /** 循环入口的帧栈分配水位（S2.1：迭代回边与 break 恢复到这里，next/07 §4） */
+  readonly smark: string;
 }
 
 interface FnCtx {
   readonly fallible: boolean;
   readonly ret: ReturnSpec | null;
   readonly d0: string;
+  /** 帧入口的帧栈分配水位（S2.1：return / raise / ? 出口恢复，next/07 §3.1） */
+  readonly smark: string;
   readonly ensures: readonly Expr[];
   readonly olds: Map<Expr, string>;
   readonly typeParams: readonly string[];
@@ -579,6 +584,17 @@ export class JsGen {
     return v;
   }
 
+  /**
+   * J1：去向为 []T 切片时把数组整体降级成指向宿主存储的视图（jrt.demote；检查器的去向分流在
+   * 运行侧的对应物）。非切片去向返回 null，由调用方退回常规模型；须用位置级求值（gplace），
+   * 值级会先复制记录、丢掉宿主链接
+   */
+  private demoteSlice(e: Expr, want: TypeExpr | null, span: SourceSpan): string | null {
+    const r = this.resolveType(want);
+    if (r === null || r.kind !== "TypeSlice") return null;
+    return `rt.demote(${this.gplace(e)}, ${this.site(span)})`;
+  }
+
   private queryCtx(): TypeQueryContext {
     return {
       structs: this.structs,
@@ -683,7 +699,7 @@ export class JsGen {
       this.emit(`if (${cache} !== undefined) return ${cache};`);
       const m = `$m${this.tmpN++}`;
       this.emit(`const ${m} = rt.tmark();`);
-      const v = this.coerce(this.gv(d.value, d.type), d.type, d.span);
+      const v = this.demoteSlice(d.value, d.type, d.span) ?? this.coerce(this.gv(d.value, d.type), d.type, d.span);
       this.emit(`${cache} = rt.use(${v}, ${this.site(d.span)});`);
       this.emit(`rt.tend(${m}, ${this.site(d.span)});`);
       this.emit(`return ${cache};`);
@@ -754,7 +770,28 @@ export class JsGen {
     const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
     this.emitFn(m, owner);
     const js = this.methods.get(owner)?.get(m.name)?.js ?? "";
-    this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js});`);
+    const st = this.site(m.span);
+    // 方法级类型形参（`fn m<T>(self, x: T)`）：发射体带 __td/__ts 前导形参，而 rt.call/callStatic
+    // 只传 self 与值实参——方法表登记一层包装，按实参值推字典与候选序号（R4-B3 §1.5.1 项 6）
+    if (m.typeParams.length > 0) {
+      const dicts: string[] = [];
+      const tsArgs: string[] = [];
+      for (const tp of m.typeParams) {
+        const pi = m.params.findIndex((p) => !p.isSelf && p.type?.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === tp.name);
+        if (tp.isConst) {
+          dicts.push(pi >= 0 ? `rt.int(rt.len(rt.val(__a[${pi}], ${st}), ${st}), "isize")` : `rt.int(0n, "isize")`);
+        } else {
+          dicts.push(pi >= 0 ? `rt.dictOf(__a[${pi}], ${st}, null)` : `rt.dictOf(undefined, ${st}, null)`);
+          const cands = this.getTypeParamCandidates(tp);
+          if (cands !== null) tsArgs.push(pi >= 0 ? `rt.tsIndexOf(__a[${pi}], ${JSON.stringify(cands)}, ${st})` : "0");
+        }
+      }
+      this.emit(
+        `rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, (...__a) => ${js}(${[...dicts, ...tsArgs, "...__a"].join(", ")}));`,
+      );
+    } else {
+      this.emit(`rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js});`);
+    }
     const opAttr = m.attrs.find((a) => a.name === "operator");
     if (opAttr !== undefined && opAttr.args.length === 1 && opAttr.args[0]?.kind === "string") {
       const opSym = unquote(opAttr.args[0].text);
@@ -831,13 +868,16 @@ export class JsGen {
       this.open(`function ${info.js}(${[...dicts, ...tsParams, ...args].join(", ")})`);
       this.emit(`rt.checkArity(arguments.length, ${dicts.length + tsParams.length + args.length}, ${this.site(d.span)});`);
       const d0 = `$d${this.tmpN++}`;
+      const smark = `$sm${this.tmpN++}`;
       this.emit(`const ${d0} = rt.depth;`);
+      this.emit(`const ${smark} = rt.stackMark();`);
       this.emit(`rt.enter();`);
       this.pushScope();
       this.fn = {
         fallible: ret?.error != null,
         ret,
         d0,
+        smark,
         ensures: contracts.filter((c) => c.kind === "EnsuresClause").map((c) => c.expr),
         olds: new Map(),
         typeParams: tps.map((tp) => tp.name),
@@ -863,6 +903,7 @@ export class JsGen {
         if (c.elseExpr !== null) {
           const e = this.gv(c.elseExpr);
           this.emit(`rt.unwindTo(${d0}, ${this.site(c.span)});`);
+          this.emit(`rt.stackRestore(${smark}, ${this.site(c.span)});`);
           this.emit(`return rt.err(${e});`);
         } else {
           this.emit(`throw new J.Fault("CONTRACT_VIOLATION", "requires 不成立", ${this.site(c.span)});`);
@@ -922,13 +963,21 @@ export class JsGen {
       const s = p.mode === null && !p.isSelf ? pScalar : null;
       const tsCands = tsParam !== null ? (this.fn?.typeSetParams.get(tsParam) ?? []) : [];
       const tsAllScalar = p.mode === null && !p.isSelf && tsCands.length > 0 && tsCands.every((c) => SCALARS.has(c));
+      // J2：右值临时实参经 stabilize 移出为槽内值（重复读取不再误报 STALE_REF），普通位置保持
+      // 借用引用（UniqueMove 不能复制）；mut/self 须位置引用以回写。切片形参经 demote 建模降级（J1）
       const init =
         s !== null
           ? `rt.coerce(rt.use(a${i}, ${this.site(p.span)}), ${JSON.stringify(s)}, ${this.site(p.span)})`
           : tsAllScalar
             ? this.coerce(`rt.use(a${i}, ${this.site(p.span)})`, p.type, p.span)
-            : `a${i}`;
-      this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${init}, ${s !== null || tsAllScalar || owned}, ${this.site(p.span)});`);
+            : p.mode === "mut" || p.isSelf
+              ? `a${i}`
+              : this.resolveType(p.type)?.kind === "TypeSlice"
+                ? `rt.demote(a${i}, ${this.site(p.span)})`
+                : `rt.stabilize(a${i}, ${this.site(p.span)})`;
+      // 物化后的槽（demote/stabilize/use 产物）归槽所有；loc 值析构为 no-op，置真安全
+      const owns = s !== null || tsAllScalar || owned || (p.mode !== "mut" && !p.isSelf);
+      this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${init}, ${owns}, ${this.site(p.span)});`);
     });
   }
 
@@ -1106,13 +1155,16 @@ export class JsGen {
     const args = e.params.map((_, i) => `a${i}`);
     this.open(`const ${fjs} = (${args.join(", ")}) =>`);
     const d0 = `$d${this.tmpN++}`;
+    const smark = `$sm${this.tmpN++}`;
     this.emit(`const ${d0} = rt.depth;`);
+    this.emit(`const ${smark} = rt.stackMark();`);
     this.emit(`rt.enter();`);
     this.pushScope();
     this.fn = {
       fallible: e.ret?.error != null,
       ret: e.ret,
       d0,
+      smark,
       ensures: [],
       olds: new Map(),
       typeParams: [],
@@ -1193,6 +1245,7 @@ export class JsGen {
       this.emit(`rt.exit(${st});`);
     }
     this.emit(`rt.unwindTo(${f.d0}, ${st});`);
+    this.emit(`rt.stackRestore(${f.smark}, ${st});`);
     this.emit(`return ${f.fallible ? `rt.ok(${v})` : v};`);
   }
 
@@ -1227,13 +1280,16 @@ export class JsGen {
     const fake = `F_${js}`;
     this.open(`function ${fake}()`);
     const d0 = `$d${this.tmpN++}`;
+    const smark = `$sm${this.tmpN++}`;
     this.emit(`const ${d0} = rt.depth;`);
+    this.emit(`const ${smark} = rt.stackMark();`);
     this.emit(`rt.enter();`);
     this.pushScope();
     this.fn = {
       fallible: true,
       ret: null,
       d0,
+      smark,
       ensures: [],
       olds: new Map(),
       typeParams: [],
@@ -1259,6 +1315,7 @@ export class JsGen {
     void body;
     this.popScope();
     this.emit(`rt.unwindTo(${d0}, ${this.site(span)});`);
+    this.emit(`rt.stackRestore(${smark}, ${this.site(span)});`);
     this.emit(`return rt.ok(undefined);`);
     this.close();
     this.fn = null;
@@ -1322,7 +1379,7 @@ export class JsGen {
             : this.exprConcreteType(s.value, false);
         if (valConcrete !== null) this.bindConcreteTypes.set(js, valConcrete);
         if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
-        const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
+        const v = this.demoteSlice(s.value, s.typeAnn, s.span) ?? this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${v}, true, ${st});`);
         break;
       }
@@ -1355,7 +1412,7 @@ export class JsGen {
             : this.exprConcreteType(s.value, false);
         if (valConcrete !== null) this.bindConcreteTypes.set(js, valConcrete);
         if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
-        const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
+        const v = this.demoteSlice(s.value, s.typeAnn, s.span) ?? this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${v}, true, ${st});`);
         break;
       }
@@ -1371,6 +1428,7 @@ export class JsGen {
       case "RaiseStmt": {
         const v = this.gv(s.value);
         this.emit(`rt.unwindTo(${this.fn?.d0 ?? "0"}, ${st});`);
+        this.emit(`rt.stackRestore(${this.fn?.smark ?? "0"}, ${st});`);
         this.emit(`return rt.err(${v});`);
         break;
       }
@@ -1389,9 +1447,11 @@ export class JsGen {
         if (lp === undefined) throw new Unsupported("循环外的 break / continue", s.span);
         if (s.kind === "BreakStmt") {
           this.emit(`rt.unwindTo(${lp.outer}, ${st});`);
+          this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
           this.emit(`break ${lp.js};`);
         } else {
           this.emit(`rt.unwindTo(${lp.inner}, ${st});`);
+          this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
           this.emit(`continue ${lp.js};`);
         }
         break;
@@ -1446,7 +1506,7 @@ export class JsGen {
           this.emit(`rt.storeDyn(${c}, ${rhs}, ${st});`);
           return;
         }
-        const rhs = this.gv(value);
+        const rhs = this.demoteSlice(value, this.declTypes.get(c) ?? null, span) ?? this.gv(value);
         this.emit(`rt.store(${c}, ${rhs}, ${st});`);
         return;
       }
@@ -1501,18 +1561,23 @@ export class JsGen {
     const c = this.gp(s.cond).code;
     this.emit(`const $c${this.tmpN} = rt.truth(${c}, ${st});`);
     this.emit(`rt.tend(${m}, ${st});`);
-    this.emit(`if (!$c${this.tmpN++}) break;`);
+    // S2.1：cond 也属迭代级折叠域（next/07 §4）——退出循环前恢复迭代水位
+    this.emit(`if (!$c${this.tmpN++}) { rt.stackRestore(${lp.smark}, ${st}); break; }`);
     this.loops.push(lp);
     this.block(s.body, null);
     this.loops.pop();
+    // 迭代回边：本次迭代的 new stack 分配至此失效
+    this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
     this.close();
   }
 
   private loopCtx(label: string | null): LoopCtx {
     const n = this.tmpN++;
     const outer = `$lo${n}`;
+    const smark = `$sl${n}`;
     this.emit(`const ${outer} = rt.depth;`);
-    return { label, js: `L${n}`, outer, inner: outer };
+    this.emit(`const ${smark} = rt.stackMark();`);
+    return { label, js: `L${n}`, outer, inner: outer, smark };
   }
 
   private forStmt(s: Extract<Stmt, { kind: "ForStmt" }>): void {
@@ -1540,6 +1605,8 @@ export class JsGen {
       this.loops.pop();
       this.popScope();
       this.emit(`rt.exit(${st});`);
+      // S2.1：迭代回边恢复帧栈水位（next/07 §4）
+      this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
       this.close();
       return;
     }
@@ -1578,6 +1645,8 @@ export class JsGen {
     this.loops.pop();
     this.popScope();
     this.emit(`rt.exit(${st});`);
+    // S2.1：迭代回边恢复帧栈水位（next/07 §4）
+    this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
     this.close();
   }
 
@@ -1607,6 +1676,8 @@ export class JsGen {
     this.loops.pop();
     this.popScope();
     this.emit(`rt.exit(${st});`);
+    // S2.1：迭代回边恢复帧栈水位（next/07 §4）
+    this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
     this.close();
     // 容器残骸（含提前退出时未移出的元素）随这一层作用域析构
     this.emit(`rt.exit(${st});`);
@@ -1858,7 +1929,8 @@ export class JsGen {
       }
       case "OptChainExpr": {
         const t = this.gp(e.target).code;
-        return { code: this.tmp(`rt.val(${t}, ${st}) === null ? null : rt.use(rt.subLoc(${t}, ${JSON.stringify(e.name)}), ${st})`), isPlace: false };
+        // J4：两级以上链的中间值是物化右值，不能进 subLoc；统一走 optChain（Loc→subLoc+use，值→field）
+        return { code: this.tmp(`rt.optChain(${t}, ${JSON.stringify(e.name)}, ${st})`), isPlace: false };
       }
       case "IndexExpr": {
         const t = this.gplace(e.target);
@@ -1867,11 +1939,37 @@ export class JsGen {
       }
       case "CallExpr":
         return { code: this.call(e, want), isPlace: false };
+      case "PipeExpr": {
+        // `x |> f(a, _, b)` == `f(a, x, b)`（next/00 §1.5）：`_` 是 left 的
+        // 插入位，无占位则作首实参。left 的消费模式由被调形参决定——
+        // ident 直接查声明；方法路径解析不出时按借用发射（own 移交由检查器
+        // 保证，运行期取值一致）
+        const at = e.args.findIndex((a) => a.value === null);
+        const insAt = at >= 0 ? at : 0;
+        const rest: CallArg[] = e.args
+          .filter((a) => a.value !== null)
+          .map((a) => ({ kind: "CallArg", name: a.name, mode: null, value: a.value!, span: a.span }));
+        let insMode: "mut" | "own" | null = null;
+        if (e.callee.kind === "IdentExpr") {
+          const d = this.fns.get(e.callee.name)?.decl;
+          insMode = d?.params[insAt]?.mode ?? null;
+        }
+        const ins: CallArg = { kind: "CallArg", name: null, mode: insMode, value: e.left, span: e.left.span };
+        const args = [...rest.slice(0, insAt), ins, ...rest.slice(insAt)];
+        const callExpr: Extract<Expr, { kind: "CallExpr" }> = {
+          kind: "CallExpr",
+          callee: e.callee,
+          args,
+          span: e.span,
+        };
+        return { code: this.call(callExpr, want), isPlace: false };
+      }
       case "PropagateExpr": {
         const v = this.gv(e.inner);
         this.open(`if (rt.isFail(${v}, ${st}))`);
         this.emit(`const $pv = rt.propagate(${v}, ${this.fn?.fallible ?? false}, ${st});`);
         this.emit(`rt.unwindTo(${this.fn?.d0 ?? "0"}, ${st});`);
+        this.emit(`rt.stackRestore(${this.fn?.smark ?? "0"}, ${st});`);
         this.emit(`return $pv;`);
         this.close();
         return { code: this.tmp(`rt.unwrap(${v}, ${st})`), isPlace: false };
@@ -2002,6 +2100,16 @@ export class JsGen {
         return { code: this.tmp(`rt.arr([${items.join(", ")}])`), isPlace: false };
       }
       case "NewExpr": {
+        // S2.1：`new stack [n]T { fill: v }` 帧栈分配（next/07 §2；求值次序 n → v）
+        if (e.head.ctor === "stack") {
+          const op = e.operand;
+          if (op.kind !== "ConstructExpr" || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
+            throw new Unsupported(`new stack 的非 \`[n]T { fill: v }\` 操作数（应已被 E0309 拦截）`, e.span);
+          }
+          const n = this.gv(op.head.len);
+          const v = this.gv(op.init.value);
+          return { code: this.tmp(`rt.allocStack(${n}, ${v}, ${st})`), isPlace: false };
+        }
         if (e.head.ctor !== "heap") throw new Unsupported(`new ${e.head.ctor}（vnext）`, e.span);
         // `new heap fn[…]`：闭包 + 环境盒装箱（next/01 §2.2）
         if (e.operand.kind === "ClosureExpr") {
@@ -2027,6 +2135,8 @@ export class JsGen {
     const rt0 = this.fn?.ret?.type ?? null;
     // `-> dyn Trait` 返回的是借用胖指针：dynOf 解出视图值 / 形参位的内层位置直通（M4）
     if (rt0 !== null && rt0.kind === "TypeDyn") return this.gv(e, rt0);
+    const dem = this.demoteSlice(e, rt0, e.span);
+    if (dem !== null) return this.tmp(dem);
     const name = e.kind === "IdentExpr" ? e.name : e.kind === "SelfExpr" ? "self" : null;
     const c = name !== null ? this.lookup(name) : null;
     if (c !== null) return this.tmp(`rt.retBinding(${c}, ${this.site(e.span)})`);
@@ -2541,6 +2651,11 @@ export class JsGen {
       if (recvTpIdx >= 0) {
         return this.tmp(`rt.callBound(__td${recvTpIdx}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scArg})`);
       }
+      // fn 类型字段（`w.hf(n)` 的 hf: fn(isize) -> i64）是字段中的函数值调用，不走方法分派（S2.1b-3 复验）
+      if (this.exprDeclType(c)?.kind === "TypeFn") {
+        const fv = this.tmp(this.gp(c).code);
+        return this.tmp(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`);
+      }
       return this.tmp(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scArg})`);
     }
     if (c.kind === "IdentExpr" && this.lookup(c.name) === null) {
@@ -2589,19 +2704,22 @@ export class JsGen {
     if (h.kind === "ArrayHead") {
       const elem = this.scalarOf(h.elem);
       const elemTpIdx = this.bareTypeParamIdx(h.elem);
+      const elemIsSlice = this.resolveType(h.elem)?.kind === "TypeSlice";
       const co = (v: string): string =>
         elem !== null
           ? `rt.coerce(${v}, ${JSON.stringify(elem)}, ${st})`
           : elemTpIdx >= 0
             ? `rt.coerce(${v}, __td${elemTpIdx}.name, ${st})`
             : v;
+      const slotVal = (x: Expr): string => this.demoteSlice(x, h.elem, x.span) ?? co(this.gv(x));
       if (e.init.kind === "FillInit") {
         const n = this.gv(h.len);
-        const v = this.gv(e.init.value);
-        return this.tmp(`J.fillArr(rt, ${n}, ${co(v)}, ${st})`);
+        const demV = elemIsSlice ? this.demoteSlice(e.init.value, h.elem, e.init.value.span) : null;
+        const v = demV ?? co(this.gv(e.init.value));
+        return this.tmp(`J.fillArr(rt, ${n}, ${v}, ${st})`);
       }
       if (e.init.kind !== "PosInits") throw new Unsupported("数组构造的初始化项", e.span);
-      const items = e.init.items.map((x) => this.held(co(this.gv(x)), x.span));
+      const items = e.init.items.map((x) => this.held(slotVal(x), x.span));
       return this.tmp(`rt.arr([${items.join(", ")}])`);
     }
     const path = h.type.path;
@@ -2634,7 +2752,7 @@ export class JsGen {
     for (const fd of fields) {
       if (vals.has(fd.name)) continue;
       if (fd.default === null) throw new Unsupported(`构造不完整：缺字段 ${fd.name}`, e.span);
-      vals.set(fd.name, this.held(this.coerce(this.gv(fd.default, fd.type), fd.type, fd.span), fd.span));
+      vals.set(fd.name, this.held(this.demoteSlice(fd.default, fd.type, fd.span) ?? this.coerce(this.gv(fd.default, fd.type), fd.type, fd.span), fd.span));
     }
     const init = fields.map((fd) => `${JSON.stringify(fd.name)}: ${vals.get(fd.name) ?? "undefined"}`).join(", ");
     return this.tmp(`rt.rec(${JSON.stringify(name)}, { ${init} }, ${st})`);
@@ -2643,7 +2761,7 @@ export class JsGen {
   /** 字段初始化式：`{ f }` 简写取同名绑定；own 显式移交，否则按字段类型取值（dyn 位 = 借用） */
   private fieldValue(name: string, value: Expr | null, fdType: TypeExpr | null, span: SourceSpan): string {
     const e: Expr = value ?? { kind: "IdentExpr", name, span };
-    return this.gv(e, fdType);
+    return this.demoteSlice(e, fdType, span) ?? this.gv(e, fdType);
   }
 }
 

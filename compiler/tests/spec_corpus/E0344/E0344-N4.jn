@@ -1,0 +1,9 @@
+// case: E0344-N4
+// spec: next/07 §2 第 5 条（动态长度只在 new stack 最外层允许）；S2.1 验收 B5——长度表达式内的动态长度拦截
+// expect: E0344
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) {
+  val s = new stack [[n]u8 { fill: 0 }.len()]u8 { fill: 0 }
+}

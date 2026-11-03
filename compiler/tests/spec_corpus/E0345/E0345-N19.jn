@@ -1,0 +1,11 @@
+// case: E0345-N19
+// spec: core/01 §1.4 第 4 条（S2.1b-3 二次复验 R-B2：常量泛型实例化把 N 替换为实参后再比数组长度，`[4]u8` 进不了 `[3]u8` 字段）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Gn<const N: i64> { d: [N]u8 }
+fn bad() -> i64 {
+  val g = Gn<3> { d: [4]u8 { fill: 0 } }
+  return 0
+}

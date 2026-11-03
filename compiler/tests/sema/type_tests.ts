@@ -589,7 +589,7 @@ fn f() -> u64 {
   val x: i64 = 1 + 2
   val m: u64 = (1 << 8) - 1
   val s: u8 = 1 << 7
-  return m + u64(x) + u64(s)
+  return m + x.as<u64>() + s.as<u64>()
 }
 `).ast,
   );

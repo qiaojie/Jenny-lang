@@ -309,11 +309,12 @@ test("条件位置抑制全部构造形态；[a][0] 与 [3]i64 { … } 消歧", 
   assert.ok(b.kind === "ValStmt" && b.value.kind === "ConstructExpr" && b.value.head.kind === "ArrayHead");
 });
 
-test("门禁：new heap 记录构造与堆闭包合法；其余类型头、选项、恢复形态报 E0109", () => {
+test("门禁：new heap / new stack / new(...) 选项合法；其余类型头与恢复形态报 E0109（S2.1）", () => {
   const gate = (body: string): string[] => featureGate(parseTokens(lex(M(`fn f() -> void {\n  ${body}\n}`), "t.jn").tokens, "t.jn").file).map((g) => g.production);
   assert.deepEqual(gate(`val p = new heap Packet { id: 1 }`), []);
   assert.deepEqual(gate(`val p = new shared own raw`), ["NewHead"]);
-  assert.deepEqual(gate(`val p = new(level: 3) heap Packet { id: 1 }`), ["NewOption"]);
+  assert.deepEqual(gate(`val p = new(level: 3) heap Packet { id: 1 }`), []); // S2.1：选项括注放开，合法性归 E0308
+  assert.deepEqual(gate(`val s = new stack [n]u8 { fill: 0 }`), []); // S2.1：stack 头放开
   assert.deepEqual(gate(`val c = new heap fn() => 0`), []); // S1.3：堆闭包放开
   assert.deepEqual(gate(`val w = new raw own p`), ["NewHeadRecovery"]);
 });

@@ -1,0 +1,12 @@
+// case: E0207-N21
+// spec: core/03 §3.3；S2.1b-2 复验 R2（`x |> f()` == `f(x)`——管道结果
+//        取被调函数返回来源契约；本帧局部视图源经管道逃逸仍拒）
+// expect: E0207
+// mode: run
+// milestone: M5
+
+fn id(p: []u8) -> []u8 { return p }
+fn bad(n: isize, p: []u8) -> []u8 {
+  val s: []u8 = new stack [n]u8 { fill: 1 }
+  return s |> id()
+}

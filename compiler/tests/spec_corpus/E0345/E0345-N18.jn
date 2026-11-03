@@ -1,0 +1,12 @@
+// case: E0345-N18
+// spec: core/01 §1.4 第 1 条（S2.1b-3 复验 B5：heap 宿主字段访问按字段声明类型检查，i64 字段进不了 bool 位）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Ib2 { x: i64 }
+fn bad() -> i64 {
+  val h = new heap Ib2 { x: 1 }
+  val y: bool = h.x
+  return if y { 1 } else { 0 }
+}

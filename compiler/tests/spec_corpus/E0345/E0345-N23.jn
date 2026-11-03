@@ -1,0 +1,11 @@
+// case: E0345-N23
+// spec: core/01 §1.4 第 1 条（S2.1b-3 三次复验 R3-B1：可空宿主未窄化不能作为字段赋值目标）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Ib2 { x: i64 }
+fn bad(mut o: Ib2?) -> i64 {
+  o.x = 1
+  return 0
+}

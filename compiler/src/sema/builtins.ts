@@ -56,6 +56,38 @@ export interface BuiltinSig {
   readonly doc: string; // 规范出处
 }
 
+/** 顶层逗号切分（`(`/`<`/`[` 配对内的逗号不切断）——`Vec<(isize, T)>` 的实参位 */
+function splitTopLevel(s: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of s) {
+    if (ch === "(" || ch === "<" || ch === "[") depth++;
+    else if (ch === ")" || ch === ">" || ch === "]") depth--;
+    if (ch === "," && depth === 0) {
+      out.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim() !== "") out.push(cur);
+  return out;
+}
+
+/** `s` 是否整体被一对外层括号包裹（首 `(` 恰与尾 `)` 配对） */
+function wrappedInParens(s: string): boolean {
+  if (!s.startsWith("(") || !s.endsWith(")")) return false;
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!;
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    if (depth === 0) return i === s.length - 1;
+  }
+  return false;
+}
+
 function parseCoreTypeStr(raw: string, assocUnknownT = false): CoreType | null {
   const s = raw.trim();
   if (s === "void" || s === "") return null;
@@ -72,11 +104,22 @@ function parseCoreTypeStr(raw: string, assocUnknownT = false): CoreType | null {
     const elem = parseCoreTypeStr(arrMatch[2], assocUnknownT);
     return { kind: "array", elem: elem ?? { kind: "unknown" }, len: arrMatch[1] };
   }
+  if (wrappedInParens(s)) {
+    // `(A, B, …)` 元组；`(T)` 分组括号
+    const inner = s.slice(1, -1);
+    const parts = splitTopLevel(inner);
+    if (parts.length >= 2) {
+      return {
+        kind: "tuple",
+        items: parts.map((p) => parseCoreTypeStr(p, assocUnknownT) ?? { kind: "unknown" as const }),
+      };
+    }
+    return parseCoreTypeStr(inner, assocUnknownT);
+  }
   const genMatch = s.match(/^([A-Za-z0-9_]+)<(.+)>$/);
   if (genMatch) {
     const base = genMatch[1];
-    const args = genMatch[2]
-      .split(",")
+    const args = splitTopLevel(genMatch[2] ?? "")
       .map((a) => parseCoreTypeStr(a.trim(), assocUnknownT) ?? { kind: "unknown" as const });
     return { kind: "name", name: base, args };
   }

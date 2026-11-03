@@ -107,6 +107,15 @@ const LOCAL_CHANNEL_ENDS = new Set(["LocalSender", "LocalReceiver", "LocalChanne
 const CHANNEL_ENDS = new Set(["Sender", "Receiver", "CompletionSender", "CompletionFuture", "Channel"]);
 /** 第 15 行路由句柄与第 16 行同步原语：Send ∧ Sync */
 const SEND_SYNC_BUILTINS = new Set(["SyncContext", "WorkPool", "Atomic", "WaitGroup"]);
+/** resolver 认识但特性未放开的延迟域属主名（next/02–06 各卷的域属主与同步原语）；类型位出现即 E0109 域 */
+export const DEFERRED_HOSTS: ReadonlySet<string> = new Set([
+  "BumpArena", "FiberScope", "Fiber", "ThreadLocal", "FiberLocal",
+  "AsyncMutex", "OsMutex", "SpinLock",
+  "AsyncMutexGuard", "SpinLockGuard", "OsMutexGuard", "OsRwLockReadGuard", "OsRwLockWriteGuard",
+  "LocalSender", "LocalReceiver", "LocalChannel",
+  "Sender", "Receiver", "CompletionSender", "CompletionFuture", "Channel",
+  "SyncContext", "WorkPool", "Atomic", "WaitGroup",
+]);
 /** 内建错误枚举：与具名 error 同规则（Send 恒真，载荷平凡） */
 const BUILTIN_ERRORS = new Set([
   "BoundsError", "CastError", "StrError",

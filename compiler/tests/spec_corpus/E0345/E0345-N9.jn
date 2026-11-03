@@ -1,0 +1,8 @@
+// case: E0345-N9
+// spec: core/01 §1.4 第 1 条（值位类型兼容）；S2.1 验收 B4——数组 fill 与初始化项同权
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad1() { val a: [2]u8 = [2]u8 { fill: true } }
+fn bad2() { val h = new heap [3]u8 { fill: true } }

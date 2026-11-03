@@ -206,6 +206,9 @@ export const feature: SyntaxFeature = {
     },
     led: {
       ...Object.fromEntries(BINARY_OPS.map((op) => [op, binaryLed(op)])),
+      // `f<A, 3>(x)` 显式泛型调用（next/00 §1.5.1 消歧）不在此 led 表内——
+      // 它按后缀级优先级挂在 parseExpr 主循环（`left` 为 IdentExpr/FieldExpr 且 `<` 紧跟时试解析），
+      // 使 `p.m<T>(x)` 在 `+` 等中缀右操作数内也能采纳；试解析失败由该处 reset 回落 `<` 中缀比较
       "(": {
         bp: 140, // §1.5 第 1 级（表中为复合 token `()`，此处按 `(` 显式登记）
         fn: (p, left) => {

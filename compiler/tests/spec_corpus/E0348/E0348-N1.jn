@@ -1,0 +1,9 @@
+// case: E0348-N1
+// spec: core/01 §1.4 第 1 条（S2.1b-3 fail-closed：硬兼容位定型推不出且不归外部/门禁/已报域 → E0348；`[]u8` 上无成员解析域）
+// expect: E0348
+// mode: run
+// milestone: M5
+
+fn bad(v: []u8) -> i64 {
+  return v.foo
+}
