@@ -33,6 +33,8 @@
    * 功能或实验完成后，必须在 `docs/tests/` 下记录完整的测试用例、量化实测数据（如 **TCR** Token 压缩比、**$\text{Pass}@1 / \text{Heal}@k$**、契约拦截率）与准出验收结论。
 4. **按切片提交 Git（[`docs/plan/git_commit_convention.md`](./docs/plan/git_commit_convention.md)）**：
    * 编译器重构从 C1 起，一个切片一次 `feat`，落地日志与 `MEMORY.md` 在其后的 `docs` 提交。功能落地后即提交，不把未提交实现留在工作区跨切片累积。
+5. **实施流程看 [`docs/plan/implementation_sop.md`](./docs/plan/implementation_sop.md)**（草案，试行中）：
+   * 计划模板、修复验收发现的步骤、提交态自检和交接方式以该文件为准；Devin 实施线用 `/jenny-slice` 启动。
 
 ---
 
