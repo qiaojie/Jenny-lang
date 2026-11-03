@@ -79,11 +79,11 @@
 | `[]T` | `get` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `core/01 §2` |
 | `[]T` | `get_opt` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
 | `[]T` | `to_string` | `(self)` | `String` | `—` | `—` | `core/01 §3.1` |
-| `[]T` | `enumerate` | `(self)` | `Vec<(isize, T)>` | `—` | `内建 `iter fn`（`next/00 §7.4`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.4` |
+| `[]T` | `enumerate` | `(self)` | `Vec<(isize, T)>` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `[N]T` | `len` | `(self)` | `isize` | `—` | `ensures result == N` | `core/01 §2` |
 | `[N]T` | `get` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `core/01 §2` |
 | `[N]T` | `get_opt` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
-| `[N]T` | `enumerate` | `(self)` | `Vec<(isize, T)>` | `—` | `内建 `iter fn`（`next/00 §7.4`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.4` |
+| `[N]T` | `enumerate` | `(self)` | `Vec<(isize, T)>` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `T?` | `take` | `(mut self)` | `T?` | `—` | `ensures self == null` | `core/01 §6`, `surface/03 §1` |
 | `Range<T>`, `RangeInclusive<T>` | `is_empty` | `(self)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `Range<T>`, `RangeInclusive<T>` | `contains` | `(self, item: T)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |

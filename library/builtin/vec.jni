@@ -30,7 +30,7 @@
 | `Vec<T>` | `get_opt` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
 | `Vec<T>` | `as_slice` | `(self)` | `[]T` | `selfPlace` | `ensures result.len() == self.len()` | `surface/03 §2` |
 | `Vec<T>` | `to_string` | `(self)` | `String` | `—` | `—` | `core/01 §3.1` |
-| `Vec<T>` | `enumerate` | `(self)` | `Vec<(isize, T)>` | `—` | `内建 `iter fn`（`next/00 §7.4`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.4` |
+| `Vec<T>` | `enumerate` | `(self)` | `Vec<(isize, T)>` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 
 ## 3. `Vec<T>` 名义蓝图声明
 

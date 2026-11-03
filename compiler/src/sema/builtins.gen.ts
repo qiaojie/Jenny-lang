@@ -1501,7 +1501,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`next/00 §7.4`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false
   },
   {
@@ -2397,7 +2397,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`next/00 §7.4`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false
   },
   {
@@ -2495,7 +2495,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`next/00 §7.4`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false
   },
   {
