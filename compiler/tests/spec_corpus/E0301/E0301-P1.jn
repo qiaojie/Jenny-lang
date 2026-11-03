@@ -3,6 +3,7 @@
 // expect: E0109
 // mode: run
 // milestone: M1
+// exec: driver handle（vnext）实参合成未实现
 
 struct Node { v: i64 }
 fn good(a: handle Node) {}

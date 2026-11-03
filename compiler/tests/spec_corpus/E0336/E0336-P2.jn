@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M3
+// exec: skip 函数体本不终止（while true 无出口，终止性正例）
 
 // 无标号 break 归属内层循环，外循环仍无落出出口 → 函数体终止，不报 E0336
 fn ok() -> i64 {

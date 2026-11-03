@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M2
+// exec: skip 仅声明/impl/trait 用例，无自由函数入口
 
 struct Line { text: String }
 impl Line {

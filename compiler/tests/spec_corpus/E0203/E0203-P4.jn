@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: traits
+// exec: driver dyn 实参合成未实现
 
 pub trait D { fn x(self) -> void }
 struct C { k: i64 }

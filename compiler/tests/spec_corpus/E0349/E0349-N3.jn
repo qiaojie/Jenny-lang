@@ -1,0 +1,11 @@
+// case: E0349-N3
+// spec: P-23 §2.3 第 2 条（§6 第 5/13/14 行）——iter fn 调用作链式宿主、括号包裹、分支值同属非法位置（非值）
+// expect: E0349
+// mode: run
+// milestone: M5
+fn bad(v: Vec<i64>, w: Vec<i64>, c: bool) -> i64 {
+  val a = v.enumerate().len();
+  val b = (v.enumerate());
+  val d = if c { v.enumerate() } else { w.enumerate() }
+  return a + 0
+}

@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M3
+// exec: driver dyn 实参合成未实现
 
 trait Show { fn show(self) -> i64 }
 impl Show for bool { fn show(self) -> i64 { return 1 } }

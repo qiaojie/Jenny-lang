@@ -4,6 +4,7 @@
 // mode: run
 // milestone: M5
 // vnext: true
+// exec: skip vnext 构造体 new shared 体内，jrt 未实现
 
 pub struct Account {
   pub id: i64

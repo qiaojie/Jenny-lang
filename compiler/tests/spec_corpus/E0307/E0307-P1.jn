@@ -4,6 +4,7 @@
 // mode: run
 // milestone: M5
 // vnext: true
+// exec: skip vnext 构造体 new gc 体内，jrt 未实现
 
 struct Node { v: i64 }
 fn good() {

@@ -1,0 +1,16 @@
+// case: E0349-P4
+// spec: P-23 §2.3 第 5/7 条（§6 第 24/30 行）——Range 值可直接遍历，.iterate() 等价；
+//   绑定类型标注穿透 .iterate() 向区间端点字面量传期望类型
+// expect: -
+// mode: run
+// milestone: M5
+fn good() -> i64 {
+  var acc: i64 = 0
+  val r: Range<i64> = 0..3
+  for x in r { acc = acc + x }
+  for x in r.iterate() { acc = acc + x }
+  val ri: RangeInclusive<i64> = 0..=2
+  for x in ri { acc = acc + x }
+  for x: i64 in (0..3).iterate() { acc = acc + x }
+  return acc
+}

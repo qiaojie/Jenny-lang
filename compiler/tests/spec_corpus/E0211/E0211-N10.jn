@@ -1,0 +1,13 @@
+// case: E0211-N10
+// spec: P-23 §2.3 第 4 条、core/02 §4.5（§6 第 8/9/10/11 行）——iter fn 调用禁止消费式遍历：
+//   own 迭代源、own 元素绑定、own 双绑定，以及不经 enumerate 的 own 双绑定，一律 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+fn bad(v: Vec<i64>) -> i64 {
+  for own i, x in own v.enumerate() {}
+  for i, own x in own v.enumerate() {}
+  for i, own x in v.enumerate() {}
+  for i, own x in own v {}
+  return 0
+}

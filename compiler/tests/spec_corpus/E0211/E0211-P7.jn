@@ -1,0 +1,14 @@
+// case: E0211-P7
+// spec: P-23 §2.3 第 4 条、core/02 §4.5（§6 第 26 行）——消费式遍历仅限单绑定
+//   for own x in own c：Vec<T>、heap Vec<T>、[N]T、heap [N]T 四种宿主
+// expect: -
+// mode: run
+// milestone: M5
+fn good(own v: Vec<i64>, own h: heap Vec<i64>, own a: [2]i64, own ha: heap [2]i64) -> i64 {
+  var acc: i64 = 0
+  for own x in own v { acc = acc + x }
+  for own x in own h { acc = acc + x }
+  for own x in own a { acc = acc + x }
+  for own x in own ha { acc = acc + x }
+  return acc
+}

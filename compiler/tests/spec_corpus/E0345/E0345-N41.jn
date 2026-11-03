@@ -1,0 +1,8 @@
+// case: E0345-N41
+// spec: P-23 §2.3、core/01 §1.4（§6 第 12 行）——类型形参 T 直接作 for 迭代源一律拒绝
+//   （无约束、Ord、混合候选集同规）
+// expect: E0345
+// mode: run
+// milestone: M5
+fn g1<T>(c: T) -> i64 { for x in c {} return 0 }
+fn g2<T: Ord>(c: T) -> i64 { for x in c {} return 0 }

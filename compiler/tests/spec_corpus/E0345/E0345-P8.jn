@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
+// exec: driver 泛型函数未实例化
 
 fn gn<const N: i64>(a: [N]u8) -> i64 { return 0 }
 fn g2<const N: i64>(a: [N]u8) -> [N]u8 { return a }

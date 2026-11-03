@@ -1,0 +1,10 @@
+// case: E0105-N2
+// spec: P-23 §2.3（§6 第 16 行）——c.iter() 不是文法内方法名，解析即拒
+//   （修复提示引导写 for x in c 或 c.iterate()）
+// expect: E0105
+// mode: run
+// milestone: M5
+fn bad(v: Vec<i64>) -> i64 {
+  for x in v.iter() { val q: i64 = x }
+  return 0
+}

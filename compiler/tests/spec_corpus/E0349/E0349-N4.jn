@@ -1,0 +1,9 @@
+// case: E0349-N4
+// spec: P-23 §2.3 第 2 条（§6 第 4 行）——iter fn 调用按标注类型绑给局部变量同样非法（非值）
+// expect: E0349
+// mode: run
+// milestone: M5
+fn bad(v: Vec<i64>) -> i64 {
+  val e: Vec<(isize, i64)> = v.enumerate()
+  return 0
+}

@@ -4,5 +4,6 @@
 // mode: run
 // milestone: M6
 // vnext: true
+// exec: skip 仅声明/impl/trait 用例，无自由函数入口
 
 static HITS: ThreadLocal<i64> = ThreadLocal.define(fn() -> i64 { return 0 })

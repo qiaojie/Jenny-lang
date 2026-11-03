@@ -1,0 +1,10 @@
+// case: E0311-N2
+// spec: P-23 §2.3 第 2 条（§6 第 15 行）——iter fn 方法引用（不带调用）绑定给局部变量：
+//   方法引用位本行类型不可见 E0311 + 内建 iter fn 无普通成员 E0339
+// expect: E0311,E0339
+// mode: run
+// milestone: M5
+fn bad(v: Vec<i64>) -> i64 {
+  val g = v.enumerate
+  return 0
+}

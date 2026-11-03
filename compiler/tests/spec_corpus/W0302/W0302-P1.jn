@@ -3,5 +3,6 @@
 // expect: E0109
 // mode: run
 // milestone: M1
+// exec: driver shared（vnext）实参合成未实现
 
 fn good(a: shared(atomic) i64) {}

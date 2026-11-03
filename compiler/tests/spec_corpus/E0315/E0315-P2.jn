@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M3
+// exec: skip 跨模块类型 geo.shapes.Point 驱动未装载包
 
 import geo.shapes.{Point}
 

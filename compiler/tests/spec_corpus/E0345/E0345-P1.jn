@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M3
+// exec: driver 泛型函数 gen<T> 驱动不实例化
 
 error Bad { Oops }
 fn wide(n: i64) -> i64 { return n }

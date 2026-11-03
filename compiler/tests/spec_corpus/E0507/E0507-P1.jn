@@ -4,6 +4,7 @@
 // mode: run
 // milestone: traits
 // vnext: true
+// exec: skip 仅声明/impl/trait 用例，无自由函数入口
 
 pub trait Taker {
   fn take(self, n: i64) -> i64

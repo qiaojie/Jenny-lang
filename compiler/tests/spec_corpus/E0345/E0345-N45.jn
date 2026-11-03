@@ -1,0 +1,7 @@
+// case: E0345-N45
+// spec: P-23 §2.3、core/02 §4.5（§6 第 31 行）——泛型类型形参 own c: T 不可消费式遍历
+//   （c 非 Vec<T>/[N]T 形态）
+// expect: E0345
+// mode: run
+// milestone: M5
+fn g<T>(own c: T) -> i64 { for own x in own c {} return 0 }

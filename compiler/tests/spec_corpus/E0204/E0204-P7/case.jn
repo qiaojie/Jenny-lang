@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M4
+// exec: driver 泛型函数未实例化
 
 module case
 import lib.{Act, IoA, Pure}

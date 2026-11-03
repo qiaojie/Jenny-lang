@@ -14,6 +14,11 @@
 //   // known: 缺陷说明      mode 为 known 时必填
 //   // milestone: M2         实现该规则的里程碑
 //   // vnext: true           可选；以 --allow-vnext 运行，越过 E0109 门禁跑语义
+//   // exec: driver <原因>   可选；正例执行门禁豁免——自动驱动合成不出实参（dyn/
+//   //                         泛型/外部类型等），注明原因；执行仍跑，跑通则标陈旧
+//   // exec: skip <原因>     可选；无可执行内容或设计上不执行（死循环等），注明原因
+//   //                       run 模式正例（expect: - 且检查器接受）默认须 jrt 跑通
+//   //                       （S2.1b-3 R6-M2：正例“跑不通”算失败）
 //
 // 运行：node tools/spec_corpus.ts               逐条进程内执行，打印汇总
 //       node tools/spec_corpus.ts --verbose     另打印逐条结果表
@@ -31,6 +36,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkFile } from "../src/check_file.ts";
+import { collectDecls, drive, load, type TestOutcome } from "../src/backend/js/run.ts";
+import { unitOutcome } from "../src/backend/js/corpus.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..");
@@ -52,6 +59,8 @@ interface Case {
   readonly milestone: string;
   readonly vnext: boolean;
   readonly known: string;
+  /** `// exec:` 头注——`driver <原因>` 或 `skip <原因>`；null = 正例默认须执行干净 */
+  readonly exec: string | null;
 }
 
 export interface Verdict {
@@ -122,7 +131,7 @@ function selfTest(): number {
 function parseHeader(src: string, file: string): Case | string {
   const meta = new Map<string, string>();
   for (const line of src.split(/\r?\n/)) {
-    const m = /^\/\/\s*(case|spec|expect|mode|milestone|vnext|known):\s*(.*?)\s*$/.exec(line);
+    const m = /^\/\/\s*(case|spec|expect|mode|milestone|vnext|known|exec):\s*(.*?)\s*$/.exec(line);
     if (m !== null) meta.set(m[1] ?? "", m[2] ?? "");
     else if (line.trim() !== "" && !line.startsWith("//")) break;
   }
@@ -143,6 +152,10 @@ function parseHeader(src: string, file: string): Case | string {
   const expect = rawExpect === "-" ? [] : rawExpect.split(",").map((x) => x.trim());
   const kind = (m[2] ?? "N") as "N" | "P";
   if (kind === "N" && expect.length === 0) return `${file}：反例 ${id} 的 expect 不能为空`;
+  const execRaw = meta.get("exec");
+  if (execRaw !== undefined && !/^(driver|skip)\s+\S/.test(execRaw)) {
+    return `${file}：exec 须为 'driver <原因>' 或 'skip <原因>'`;
+  }
   return {
     id,
     code: m[1] ?? "",
@@ -154,6 +167,7 @@ function parseHeader(src: string, file: string): Case | string {
     milestone,
     vnext: meta.get("vnext") === "true",
     known,
+    exec: execRaw ?? null,
   };
 }
 
@@ -212,6 +226,62 @@ function probe(c: Case): Probe {
 
 function codesOf(c: Case): string[] {
   return [...probe(c).codes];
+}
+
+// ---------------------------------------------------------------------------
+// 正例执行门禁（R6-M2）：run 模式正例须 jrt 真正跑通，跑不通算失败。
+// 豁免：`// exec: driver <原因>`（驱动合成不出实参）/ `// exec: skip <原因>`。
+// ---------------------------------------------------------------------------
+
+/** 驱动实参合成失败的 unrunnable 明细样式（run.ts drive/NoDriver）——非语言缺陷 */
+const DRIVER_LIMIT = /构造不出实参|泛型函数|未生成/;
+
+interface ExecVerdict {
+  readonly kind: "clean" | "driver" | "noentry" | "fail" | "skip";
+  readonly detail: string;
+}
+
+function execRun(c: Case): ExecVerdict {
+  if (c.exec !== null && c.exec.startsWith("skip")) return { kind: "skip", detail: c.exec };
+  let ld;
+  try {
+    const r = checkFile(join(compilerDir, c.file), c.vnext);
+    const asts = r.current.segs.map((s) => ({ file: s.ast.span.file, ast: s.ast, fenceKind: s.segment.fenceKind }));
+    ld = load(asts, 50_000);
+    const d = collectDecls(asts.map((a) => a.ast));
+    if (d.fns.size === 0) return { kind: "noentry", detail: "无自由函数入口" };
+    const outs: TestOutcome[] = [];
+    for (const decl of d.fns.values()) for (let v = 0; v < 4; v++) outs.push(drive(ld, decl, d, v));
+    if (unitOutcome(outs) === "clean") return { kind: "clean", detail: "" };
+    const real = outs.filter((o) => o.kind !== "pass" && !(o.kind === "unrunnable" && DRIVER_LIMIT.test(o.detail)));
+    if (real.length === 0) {
+      return { kind: "driver", detail: outs.find((o) => o.kind !== "pass")?.detail ?? "" };
+    }
+    return { kind: "fail", detail: real.map((o) => `${o.name}:${o.kind} ${o.detail}`).slice(0, 3).join(" | ") };
+  } catch (e) {
+    return { kind: "fail", detail: `装载异常：${(e as Error).message}` };
+  }
+}
+
+/** run 正例执行结论并入判定：返回 null = 不执行（反例/gap/known/未接受） */
+function execLabel(c: Case): { ok: boolean; label: string } | null {
+  if (c.kind !== "P") return null;
+  const v = execRun(c);
+  switch (v.kind) {
+    case "clean":
+      if (c.exec !== null) return { ok: false, label: `❌ 执行豁免标注陈旧（实跑干净，请删 // exec:）` };
+      return { ok: true, label: "✅ 通过" };
+    case "driver":
+      if (c.exec?.startsWith("driver")) return { ok: true, label: `◐ 驱动豁免（${v.detail.slice(0, 60)}）` };
+      return { ok: false, label: `❌ 驱动合成不出实参（${v.detail.slice(0, 60)}）——扩驱动或标 // exec: driver` };
+    case "noentry":
+      if (c.exec?.startsWith("skip")) return { ok: true, label: "◐ 执行豁免（skip）" };
+      return { ok: false, label: "❌ 无可执行入口——补入口函数或标 // exec: skip" };
+    case "skip":
+      return { ok: true, label: "◐ 执行豁免（skip）" };
+    default:
+      return { ok: false, label: `❌ 接受但跑不通：${v.detail.slice(0, 100)}` };
+  }
 }
 
 /** 逐条起进程（cross-check 第三腿）：CLI --ai-json 真实路径。 */
@@ -319,7 +389,12 @@ function main(argv: readonly string[]): number {
   const knownList: string[] = [];
   for (const c of cases) {
     const actual = codesOf(c);
-    const v = judge(c.mode, c.expect, actual);
+    let v = judge(c.mode, c.expect, actual);
+    // R6-M2：run 正例须 jrt 真正跑通——判定过码后进入执行门禁
+    if (c.mode === "run" && v.ok) {
+      const ev = execLabel(c);
+      if (ev !== null) v = { ok: ev.ok, label: ev.label, hit: ev.ok };
+    }
     if (c.mode === "run") {
       if (v.ok) runPass += 1;
       else runFail += 1;

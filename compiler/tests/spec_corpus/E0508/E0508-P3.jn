@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: traits
+// exec: skip 仅声明/impl/trait 用例，无自由函数入口
 
 trait Shp { fn area(self) -> i64 ensures result >= 0 }
 struct Sq { s: i64 }

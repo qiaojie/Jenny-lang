@@ -1,0 +1,17 @@
+// case: E0349-P3
+// spec: P-23 §2.2（§6 第 19/20 行）——用户类型同名普通方法不被误判为内建 iter fn：
+//   返回值再经内建 iterate 合法；普通 iterate 方法 q.iterate() 同样合法
+// expect: -
+// mode: run
+// milestone: M5
+struct Q { n: i64 }
+impl Q {
+  fn enumerate(self) -> [2]i64 { return [self.n, self.n] }
+  fn iterate(self) -> [2]i64 { return [self.n, self.n + 1] }
+}
+fn good(q: Q) -> i64 {
+  var acc: i64 = 0
+  for x in q.enumerate() { acc = acc + x }
+  for x in q.iterate() { acc = acc + x }
+  return acc
+}

@@ -1,0 +1,10 @@
+// case: E0349-P5
+// spec: P-23 §2.3 第 5 条、core/01 §1.4（§6 第 29/32 行）——泛型整数区间 T: Int 的 a..b 迭代与
+//   泛型切片 []T / 有约束 Vec<T> 形参迭代均合法
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动不实例化
+fn g1<T: Int>(a: T, b: T) -> i64 { var s: i64 = 0; for x in a..b { val y: T = x; s = s + 1 }; return s }
+fn g2<T>(c: []T) -> i64 { var s: i64 = 0; for x in c { s = s + 1 }; return s }
+fn g3<T: Int>(c: Vec<T>) -> i64 { var s: i64 = 0; for x in c { s = s + 1 }; return s }

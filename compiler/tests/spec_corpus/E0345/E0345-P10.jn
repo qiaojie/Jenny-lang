@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
+// exec: driver 泛型函数未实例化
 
 struct A<const N: isize> { d: [N]u8 }
 fn g<const N: isize>(a: [N]u8) -> i64 { return 0 }

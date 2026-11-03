@@ -161,7 +161,7 @@ export class NoDriver extends Error {}
 
 const INT_NAMES = new Set(["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize"]);
 
-interface Decls {
+export interface Decls {
   readonly fns: Map<string, FnDecl>;
   readonly structs: Map<string, StructDecl>;
   readonly enums: Map<string, EnumDecl | ErrorDecl>;
@@ -267,11 +267,21 @@ export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0
  * 调用返回后驱动作用域退出，与“调用方仍是所有者”的真实执行一致
  */
 export function drive(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): TestOutcome {
+  return driveEx(ld, decl, d, variant).outcome;
+}
+
+/** 同 drive，另把返回值经 rt.val 压平成字符串——供矩阵 expectRet 断言返回值（R6：wrong-code 探针） */
+export function driveRet(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): { outcome: TestOutcome; value: string | undefined } {
+  return driveEx(ld, decl, d, variant);
+}
+
+function driveEx(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): { outcome: TestOutcome; value: string | undefined } {
   const f = ld.fns[decl.name];
-  if (f === undefined) return { name: decl.name, kind: "unrunnable", detail: "未生成" };
-  if (decl.typeParams.length > 0) return { name: decl.name, kind: "unrunnable", detail: "泛型函数" };
+  if (f === undefined) return { outcome: { name: decl.name, kind: "unrunnable", detail: "未生成" }, value: undefined };
+  if (decl.typeParams.length > 0) return { outcome: { name: decl.name, kind: "unrunnable", detail: "泛型函数" }, value: undefined };
   const rt = ld.rt;
-  return runOne(ld, decl.name, () => {
+  let captured: string | undefined;
+  const outcome = runOne(ld, decl.name, () => {
     rt.enter();
     let args: Value[];
     try {
@@ -291,8 +301,11 @@ export function drive(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): TestOutc
     decl.params.forEach((p, i) => {
       if (p.mode !== "own") rt.probe(args[i], DS);
     });
+    const u = rt.val(r, DS);
+    captured = u !== null && typeof u === "object" && "v" in u ? `${(u as { v: unknown }).v}` : `${u}`;
     rt.discard(r, DS);
     rt.exit(DS);
     return undefined;
   });
+  return { outcome, value: captured };
 }

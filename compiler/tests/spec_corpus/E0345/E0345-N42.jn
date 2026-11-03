@@ -1,0 +1,10 @@
+// case: E0345-N42
+// spec: P-23 §2.2、core/05 §12.3（§6 第 18 行）——SlotBuf<T> 无 iterate 登记，
+//   裸 SlotBuf 不支持 for 遍历
+// expect: E0345
+// mode: run
+// milestone: M5
+fn bad(sb: SlotBuf<i64>) -> i64 {
+  for x in sb { val q: i64 = x }
+  return 0
+}

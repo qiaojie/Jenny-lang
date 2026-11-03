@@ -1,0 +1,11 @@
+// case: E0515-N3
+// spec: P-23 §2.3 第 5 条（§6 第 23 行）——区间迭代要求端点 T: Int：char/str/bool 区间
+//   直写与经 .iterate() 均拒绝
+// expect: E0515
+// mode: run
+// milestone: M5
+fn bad() -> i64 {
+  for x in 'a'..'c' { val q: i64 = 1 }
+  for x in ('a'..'c').iterate() { val q: i64 = 1 }
+  return 0
+}

@@ -3,5 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M1
+// exec: driver 路径类型 std.codec.Foo 实参合成未实现
 
 fn good(x: std.codec.Foo<i64>) {}

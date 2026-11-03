@@ -14,7 +14,7 @@
 // ============================================================================
 
 import { checkerVerdict, unitOutcome, type Unit, specCorpus, corpus35, seed10 } from "../src/backend/js/corpus.ts";
-import { collectDecls, drive, load, type TestOutcome } from "../src/backend/js/run.ts";
+import { collectDecls, drive, driveRet, load, type Decls, type Loaded, type TestOutcome } from "../src/backend/js/run.ts";
 import { skipByRule, skipCounts, SKIP_CATEGORY_NAMES } from "../src/verify/skip_audit.ts";
 
 // ---- 生成 --------------------------------------------------------------------
@@ -26,6 +26,8 @@ interface Cell {
   readonly expect: "reject" | "accept";
   /** 规则矩阵：期望出现的诊断码 */
   readonly expectCode?: string;
+  /** 正例返回值断言（R6）：接受格驱动的 f 返回值经 rt.val 压平后须等于此串 */
+  readonly expectRet?: string;
 }
 
 function unitOf(id: string, text: string): Unit {
@@ -617,6 +619,26 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("for/range_char", `for c in 'a'..'z' { val y: i64 = 1 }`, "reject", "E0515");
   add("for/range_annot_iter", `for i: i64 in (0..n).iterate() { val y: i64 = i }`, "accept");
   add("for/unknown", `for x in c { val y: i64 = 1 }`, "reject", "E0348", `fn f(c: Mystery) -> i64 {`);
+  // R6：迭代源形态 × 宿主 × 绑定 × own 移出（A1 规范化 / A2 jrt / A3 内建名义 / A4 区间接收者）
+  // 复杂接收者——iter 调用形态识别不得靠 gen 侧弱化定型（R6-B4）
+  add("for/src_method_chain", `var s: i64 = 0; for i, x in v.as_slice().enumerate() { s = s + i.as<i64>() + x } return s`, "accept", undefined, `fn f(v: Vec<i64>) -> i64 {`);
+  add("for/src_chain_single", `var s: i64 = 0; for x in v.as_slice().iterate() { s = s + x } return s`, "accept", undefined, `fn f(v: Vec<i64>) -> i64 {`);
+  add("for/src_field", `val w = Wa { a: [3]u8 { fill: 7 } }; var s: i64 = 0; for i, x in w.a.enumerate() { s = s + i.as<i64>() + x.as<i64>() } return s`, "accept");
+  add("for/src_index", `var s: i64 = 0; for x in vv[0].iterate() { s = s + x } return s`, "accept", undefined, `fn f(vv: Vec<Vec<i64>>) -> i64 {`);
+  add("for/src_slice", `var s: i64 = 0; for i, x in a[0..2].enumerate() { s = s + i.as<i64>() + x.as<i64>() } return s`, "accept", undefined, `fn f(a: [3]u8) -> i64 {`);
+  // 区间值为迭代源 / 含端点区间（R6-B5：jrt iterView 覆盖 Range/RangeInclusive）
+  add("for/range_val", `var r: Range<i64> = 0..3; var s: i64 = 0; for i in r { s = s + i.as<i64>() } return s`, "accept");
+  add("for/range_incl", `var s: i64 = 0; for i in 0..=2 { s = s + i.as<i64>() } return s`, "accept");
+  // `..=` 上界为 i64.MAX：先自增后比序会在 i+1 处溢出（R6-B5）——须先测出口再自增
+  add("for/range_incl_max", `var s: i64 = 0; for i in 9223372036854775806..=9223372036854775807 { s = s + 1 } return s`, "accept");
+  // 定长数组消费遍历（drainAt/len 须支持 [N]T）
+  add("for/own_arr", `for own x in own a { val y: u8 = x } return 0`, "accept", undefined, `fn f(own a: [3]u8) -> i64 {`);
+  // R6-B1：iter 调用源的借用绑定被 own 移出必须拒（宿主规范化断裂时 owned=true 放行）；
+  // String 平凡可复制不作探针，用 heap Ib2；direct 格为对照（同一规则在直接迭代源上已生效）
+  add("for/own_move_iter", `for i, x in v.enumerate() { val y: heap Ib2 = own x } return 0`, "reject", "E0211", `fn f(v: Vec<heap Ib2>) -> i64 {`);
+  add("for/own_move_direct", `for x in v { val y: heap Ib2 = own x } return 0`, "reject", "E0211", `fn f(v: Vec<heap Ib2>) -> i64 {`);
+  // R6-B5 末行：内建名义但无登记表 iterate 的宿主（SlotBuf/SlotPut）须静态拒
+  add("for/slotbuf", `for x in b { val y: u8 = x }`, "reject", "E0345", `fn f(b: SlotBuf<u8>) -> i64 {`);
   // R4-B3：显式泛型调用（next/00 §1.5.1——`>` 后随 `(` 即采纳，否则回落比较）
   add("gcall/fn", `return ge<i64>(m)`, "accept");
   add("gcall/method", `var a = Gb<i64> { v: 1 }; return a.gm<bool>(true)`, "accept");
@@ -736,6 +758,7 @@ const GENCALL_PRE = [
   `  fn m<T>(self, a: T) -> T { return a }`,
   `  fn m2<T>(self, a: T, b: T) -> T { return a }`,
   `  fn mi<T: Int>(self, a: T) -> T { return a }`,
+  `  fn mc<const N: i64>(self) -> i64 { return N }`,
   `  fn nm<T>(a: T) -> T { return a }`,
   `  fn nm2<T>(a: T, b: T) -> T { return a }`,
   `  fn nmi<T: Int>(a: T) -> T { return a }`,
@@ -749,6 +772,7 @@ const GENCALL_PRE = [
   `fn gf<T>(a: T) -> T { return a }`,
   `fn gf2<T>(a: T, b: T) -> T { return a }`,
   `fn gi<T: Int>(a: T) -> T { return a }`,
+  `fn gc<const N: i64>() -> i64 { return N }`,
   `enum O<T> { N, K(T) }`,
   `enum O2<T> { K2(T, T) }`,
   `enum Oi<T: Int> { K(T) }`,
@@ -855,8 +879,44 @@ function gencallMatrixCells(): { cell: Cell; unit: Unit }[] {
     const text = [...GENCALL_PRE, `${p.sig} { ${p.body} }`].join("\n");
     out.push({ cell: { id, source: text, expect: "accept" }, unit: unitOf(`type/${id}`, text) });
   }
+  // R6-B2：条件位泛型调用——可定型非 bool 必须拒（assertBool 归因不得放行）
+  for (const c of GENCALL_COND) {
+    const id = `gencall/${c.id}`;
+    const text = [...GENCALL_PRE, `${c.sig} { ${c.body} }`].join("\n");
+    out.push({ cell: { id, source: text, expect: "reject", expectCode: c.code }, unit: unitOf(`type/${id}`, text) });
+  }
+  // R6-B3：返回值断言——实例化调用点的字典/常量实参按检查器结论传递（wrong-code 探针）
+  for (const r of GENCALL_RET) {
+    const id = `gencall/${r.id}`;
+    const text = [...GENCALL_PRE, `${r.sig} { ${r.body} }`].join("\n");
+    out.push({ cell: { id, source: text, expect: "accept", expectRet: r.ret }, unit: unitOf(`type/${id}`, text) });
+  }
   return out;
 }
+
+/** 条件位泛型调用违例（R6-B2）：全部须 E0345。推导形（不显式给实参）是触发面——
+ *  typeOf 对推导调用得 null → assertCompat 跳过分支静默放行；显式形已可拒（对照格） */
+const GENCALL_COND: { id: string; sig: string; body: string; code: string }[] = [
+  { id: "cond_if", sig: `fn f(p: P, n: i64) -> i64`, body: `if p.m(n) { return 1 } return 0`, code: "E0345" },
+  { id: "cond_while", sig: `fn f(p: P, n: i64) -> i64`, body: `while p.m(n) { return 1 } return 0`, code: "E0345" },
+  { id: "cond_and", sig: `fn f(b: bool, p: P, n: i64) -> i64`, body: `if b && p.m(n) { return 1 } return 0`, code: "E0345" },
+  { id: "cond_or", sig: `fn f(b: bool, p: P, n: i64) -> i64`, body: `if b || p.m(n) { return 1 } return 0`, code: "E0345" },
+  { id: "cond_guard", sig: `fn f(p: P, n: i64) -> i64`, body: `guard p.m(n) else { return 0 } return 1`, code: "E0345" },
+  { id: "cond_ifexpr", sig: `fn f(p: P, n: i64) -> i64`, body: `val v: i64 = if p.m(n) { 1 } else { 2 }; return v`, code: "E0345" },
+  { id: "cond_fn", sig: `fn f(n: i64) -> i64`, body: `if gf(n) { return 1 } return 0`, code: "E0345" },
+  { id: "cond_nested", sig: `fn f(n: i64) -> i64`, body: `if gf(gf(n)) { return 1 } return 0`, code: "E0345" },
+  { id: "cond_explicit", sig: `fn f(p: P, n: i64) -> i64`, body: `if p.m<i64>(n) { return 1 } return 0`, code: "E0345" },
+];
+
+/** 返回值断言正例（R6-B3）：实例化结果须按检查器结论发射 */
+const GENCALL_RET: { id: string; sig: string; body: string; ret: string }[] = [
+  { id: "ret_free", sig: `fn f() -> i64`, body: `return gf<i64>(7)`, ret: "7" },
+  { id: "ret_free_const", sig: `fn f() -> i64`, body: `return gc<7>()`, ret: "7" },
+  { id: "ret_method", sig: `fn f(p: P) -> i64`, body: `return p.m<i64>(7)`, ret: "7" },
+  { id: "ret_method_const", sig: `fn f(p: P) -> i64`, body: `return p.mc<7>()`, ret: "7" },
+  { id: "ret_gmethod", sig: `fn f() -> i64`, body: `val g = Gb<i64> { v: 0 }; return g.gm<i64>(7)`, ret: "7" },
+  { id: "ret_assoc", sig: `fn f() -> i64`, body: `return P.nm<i64>(7)`, ret: "7" },
+];
 
 /** 规则矩阵单元：值形态 × 规则。 */
 function ruleCells(): { cell: Cell; unit: Unit }[] {
@@ -1008,20 +1068,27 @@ interface Verdict {
 }
 
 /** 只驱动被测函数 f：帮手（ev/take/id 等）的运行不干扰矩阵结论 */
-function execute(u: Unit, asts: import("../src/frontend/surface_ast.ts").ModuleFile[]): TestOutcome[] {
+function execute(u: Unit, asts: import("../src/frontend/surface_ast.ts").ModuleFile[], expectRet?: string): { outcomes: TestOutcome[]; retDetail?: string } {
   const inputs = asts.map((ast) => ({ file: ast.span.file, ast }));
-  let ld;
+  let ld: Loaded;
   try {
     ld = load(inputs, 50_000);
   } catch (e) {
-    return [{ name: u.id, kind: "unrunnable", detail: `装载失败：${(e as Error).message}` }];
+    return { outcomes: [{ name: u.id, kind: "unrunnable", detail: `装载失败：${(e as Error).message}` }] };
   }
-  const d = collectDecls(asts);
+  const d: Decls = collectDecls(asts);
   const decl = d.fns.get("f");
-  if (decl === undefined) return [{ name: u.id, kind: "unrunnable", detail: "无 f" }];
+  if (decl === undefined) return { outcomes: [{ name: u.id, kind: "unrunnable", detail: "无 f" }] };
   const out: TestOutcome[] = [];
-  for (let v = 0; v < 4; v++) out.push(drive(ld, decl, d, v));
-  return out;
+  let retDetail: string | undefined;
+  for (let v = 0; v < 4; v++) {
+    const r = expectRet === undefined ? { outcome: drive(ld, decl, d, v), value: undefined } : driveRet(ld, decl, d, v);
+    out.push(r.outcome);
+    if (expectRet !== undefined && r.outcome.kind === "pass" && r.value !== expectRet) {
+      retDetail = `返回值 ${r.value} ≠ 期望 ${expectRet}`;
+    }
+  }
+  return { outcomes: out, retDetail };
 }
 
 function runCells(matrix: string, cells: { cell: Cell; unit: Unit }[], verbose: boolean): { results: Verdict[]; bad: Verdict[]; skipped: Verdict[] } {
@@ -1037,11 +1104,11 @@ function runCells(matrix: string, cells: { cell: Cell; unit: Unit }[], verbose: 
         ? { id: cell.id, matrix, status: "reject", codes, detail: "" }
         : { id: cell.id, matrix, status: "wrongcode", codes, detail: `拒绝但期望码 ${cell.expectCode} 未命中（实得 ${codes.join(",")}）` };
     } else if (verdict === "accepted") {
-      const outcomes = execute(unit, asts);
+      const { outcomes, retDetail } = execute(unit, asts, cell.expectRet);
       const u2 = unitOutcome(outcomes);
       const st = u2 === "bad" ? "accept_bad" : u2 === "illtyped" ? "accept_illtyped" : u2 === "clean" ? "accept_clean" : "accept_unverified";
-      const det = outcomes.filter((o) => o.kind !== "pass").map((o) => `${o.name}:${o.kind}`).join(" ");
-      v = { id: cell.id, matrix, status: st, codes, detail: det };
+      const det = [outcomes.filter((o) => o.kind !== "pass").map((o) => `${o.name}:${o.kind}`).join(" "), retDetail ?? ""].join(" ").trim();
+      v = { id: cell.id, matrix, status: retDetail !== undefined ? "accept_bad" : st, codes, detail: det };
     } else {
       v = { id: cell.id, matrix, status: verdict, codes, detail: "" };
     }

@@ -1,0 +1,16 @@
+// case: E0349-P2
+// spec: P-23 §2.3 第 1/3 条（§6 第 1/3 行）——enumerate 二元负载双绑定：Vec、[]T、[N]T、heap Vec 与
+//   调用结果接收者 mk().enumerate() 均合法
+// expect: -
+// mode: run
+// milestone: M5
+fn mk() -> Vec<i64> { return Vec.new() }
+fn good(v: Vec<i64>, s: []i64, a: [2]i64, h: heap Vec<i64>) -> i64 {
+  var acc: i64 = 0
+  for i, x in v.enumerate() { acc = acc + i.as<i64>() + x }
+  for i, x in s.enumerate() { acc = acc + i.as<i64>() + x }
+  for i, x in a.enumerate() { acc = acc + i.as<i64>() + x }
+  for i, x in h.enumerate() { acc = acc + i.as<i64>() + x }
+  for i, x in mk().enumerate() { acc = acc + i.as<i64>() + x }
+  return acc
+}

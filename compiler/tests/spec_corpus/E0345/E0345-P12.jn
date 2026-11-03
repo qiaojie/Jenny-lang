@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
+// exec: driver 外部类型 Channel 实参合成未实现
 
 import foo.bar.{Channel}
 fn good1(m: Channel) -> i64 { return 0 }

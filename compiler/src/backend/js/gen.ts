@@ -40,6 +40,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { canonicalTypeParts, evalLayout, evalTypeId, type TypeQueryContext } from "../../sema/type_id.ts";
+import { semaNotesOf, type SemaNotes } from "../../sema/sema_notes.ts";
 
 export interface GenInput {
   readonly file: string;
@@ -88,6 +89,8 @@ interface LoopCtx {
   readonly inner: string;
   /** 循环入口的帧栈分配水位（S2.1：迭代回边与 break 恢复到这里，next/07 §4） */
   readonly smark: string;
+  /** 回边代码（continue 前先跑——区间循环的 i++ 与 `..=` 出口测试，R6-A2） */
+  readonly cont?: string;
 }
 
 interface FnCtx {
@@ -177,6 +180,8 @@ export class JsGen {
   private readonly bindConcreteTypes = new Map<string, string>();
   private readonly uncheckSeqs = new Set<string>(); // uncheck 列出序列名（下标走 rt.uindex）
   private readonly unsupported: string[] = [];
+  /** B-α：当前文件的检查器注解表（iter 源元数、运算定型宽）——无注解时回退推导路径 */
+  private notes: SemaNotes | null = null;
 
   // ---- 入口 ------------------------------------------------------------------
 
@@ -192,6 +197,8 @@ export class JsGen {
     for (const c of this.consts.values()) this.emitConst(c.decl, c.js);
     for (const inp of inputs) {
       this.file = inp.file;
+      // B-α：检查器注解随文件切换——iter 源元数与运算定型宽只消费本表
+      this.notes = semaNotesOf(inp.ast);
       for (const it of inp.ast.items) {
         if (it.kind === "FnDecl" && it.body !== null) this.emitFn(it, null);
         if (it.kind === "ImplDecl") this.emitImpl(it);
@@ -1501,6 +1508,8 @@ export class JsGen {
         } else {
           this.emit(`rt.unwindTo(${lp.inner}, ${st});`);
           this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
+          // R6-A2：区间循环自增/`..=` 出口在回边——continue 须先跑否则跳过自增死循环
+          if (lp.cont !== undefined) this.emit(lp.cont);
           this.emit(`continue ${lp.js};`);
         }
         break;
@@ -1607,6 +1616,25 @@ export class JsGen {
     this.emit(`rt.tick();`);
     const m = `$m${this.tmpN++}`;
     this.emit(`const ${m} = rt.tmark();`);
+    // while-is：模式匹配定出口，命中绑定逐迭代声明（与 if is 同一路径，E0347-P1）
+    const cond = s.cond.kind === "GroupExpr" ? s.cond.inner : s.cond;
+    if (cond.kind === "IsTestExpr") {
+      const p = this.gplace(cond.target);
+      const mm = this.tmp(`rt.match(${p}, ${this.pat(cond.pattern)}, ${st})`);
+      this.emit(`rt.tend(${m}, ${st});`);
+      this.emit(`if (${mm} === null) { rt.stackRestore(${lp.smark}, ${st}); break; }`);
+      this.emit(`rt.enter();`);
+      this.pushScope();
+      this.declareMatches(mm, cond.pattern, st);
+      this.loops.push(lp);
+      for (const x of s.body.stmts) this.stmt(x);
+      this.loops.pop();
+      this.popScope();
+      this.emit(`rt.exit(${st});`);
+      this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
+      this.close();
+      return;
+    }
     const c = this.gp(s.cond).code;
     this.emit(`const $c${this.tmpN} = rt.truth(${c}, ${st});`);
     this.emit(`rt.tend(${m}, ${st});`);
@@ -1637,7 +1665,8 @@ export class JsGen {
     let indexed = false;
     // P-23 §2.3 第 6 条：`iter fn` 调用作迭代源——按登记表 isIter 条目判定（不按方法名）；
     // 一元负载等价直接遍历接收者，二元负载（声明返回顶层元组）配双绑定
-    const iterSig = this.iterCallSig(it);
+    // B-α：iter 调用元数优先吃检查器注解；无注解（未经检查路径）回退 iterCallSig 推导
+    const iterSig = this.notes?.forIter.get(s) ?? this.iterCallSig(it);
     if (iterSig !== null) {
       it = ((it as Extract<Expr, { kind: "CallExpr" }>).callee as Extract<Expr, { kind: "FieldExpr" }>).target;
       indexed = iterSig.binary;
@@ -1656,14 +1685,20 @@ export class JsGen {
       const js = this.bind(s.item);
       if (s.itemType !== null) this.declTypes.set(js, s.itemType);
       this.emit(`const ${js} = rt.decl(${JSON.stringify(s.item)}, ${this.coerce(i, s.itemType, s.span)}, true, ${st});`);
-      this.emit(`${i} = rt.binop("+", ${i}, rt.lit("1"), ${st});`);
-      this.loops.push({ ...lp, inner: `${lp.outer} + 1` });
+      // R6-A2：`..=` 上界为 i64.MAX 时先测出口再自增（i+1 溢出 INTEGER_OVERFLOW）；
+      // 回边代码挂在 LoopCtx.cont——continue 与落尾同走此段，`..` 无需出口测试（i < hi ≤ MAX 自增恒安全）
+      const step =
+        itInner.op === "..="
+          ? `if (rt.truth(rt.binop(">=", ${i}, ${hi}, ${st}), ${st})) break ${lp.js}; ${i} = rt.binop("+", ${i}, rt.lit("1"), ${st});`
+          : `${i} = rt.binop("+", ${i}, rt.lit("1"), ${st});`;
+      this.loops.push({ ...lp, inner: `${lp.outer} + 1`, cont: step });
       for (const x of s.body.stmts) this.stmt(x);
       this.loops.pop();
       this.popScope();
       this.emit(`rt.exit(${st});`);
       // S2.1：迭代回边恢复帧栈水位（next/07 §4）
       this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
+      this.emit(step);
       this.close();
       return;
     }
@@ -2286,6 +2321,11 @@ export class JsGen {
         };
       }
     }
+    // B-α：检查器定型宽注解优先——`a(i8) + 200` 在 i16 位按 i16 发射，不按值标签猜
+    const ann = this.notes?.binopTy.get(e);
+    if (ann !== undefined) {
+      return { code: this.tmp(`rt.binopForType(${JSON.stringify(ann)}, ${JSON.stringify(e.op)}, ${l}, ${r}, ${st})`), isPlace: false };
+    }
     return { code: this.tmp(`rt.binop(${JSON.stringify(e.op)}, ${l}, ${r}, ${st})`), isPlace: false };
   }
 
@@ -2496,7 +2536,8 @@ export class JsGen {
       const ea = e.typeArgs?.[ti];
       if (ea !== undefined) {
         if (ea.kind === "TypeConstArg") {
-          return `rt.int(rt.val(${this.gp(ea.expr).code}, ${st}), "isize")`;
+          // R6-B-α：rt.val 只剥 Loc——值形实参须取 `.v` 剥出 bigint 再定宽，否则 IntV 被套进 .v 字段
+          return `rt.int(rt.val(${this.gp(ea.expr).code}, ${st}).v, "isize")`;
         }
         const eaN = this.resolveType(ea) ?? ea;
         if (eaN?.kind === "TypeName") {
@@ -2642,7 +2683,7 @@ export class JsGen {
       if (tp.isConst) {
         dicts.push(
           ea?.kind === "TypeConstArg"
-            ? `rt.int(rt.val(${this.gp(ea.expr).code}, ${st}), "isize")`
+            ? `rt.int(rt.val(${this.gp(ea.expr).code}, ${st}).v, "isize")`
             : `rt.int(0n, "isize")`,
         );
         continue;

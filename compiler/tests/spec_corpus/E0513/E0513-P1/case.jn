@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M4
+// exec: driver 外部类型 W 实参合成未实现
 
 module case
 import lib.{W}

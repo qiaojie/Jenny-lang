@@ -1,0 +1,10 @@
+// case: E0345-N40
+// spec: P-23 §2.3 第 3 条（§6 第 6 行）——二元负载 iter fn（enumerate）必须双绑定，
+//   单绑定 for p in v.enumerate() 拒绝
+// expect: E0345
+// mode: run
+// milestone: M5
+fn bad(v: Vec<i64>) -> i64 {
+  for p in v.enumerate() { val q: i64 = 0 }
+  return 0
+}

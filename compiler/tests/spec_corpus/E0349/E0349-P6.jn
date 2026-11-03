@@ -1,0 +1,17 @@
+// case: E0349-P6
+// spec: P-23 §2.2（§6 第 2/17 行）——iterate() 一元负载单绑定覆盖 Vec、[]T、[N]T、Range、String、
+//   str、literal 接收者；字符串族不经调用亦可直接遍历（按 UTF-8 码点）
+// expect: -
+// mode: run
+// milestone: M5
+fn good(v: Vec<i64>, s: []i64, a: [2]i64, h: String, t: str) -> i64 {
+  var acc: i64 = 0
+  for x in v.iterate() { acc = acc + x }
+  for x in s.iterate() { acc = acc + x }
+  for x in a.iterate() { acc = acc + x }
+  for ch in h.iterate() { acc = acc + 1 }
+  for ch in t.iterate() { acc = acc + 1 }
+  for ch in t { acc = acc + 1 }
+  for x in "ab".iterate() { acc = acc + 1 }
+  return acc
+}

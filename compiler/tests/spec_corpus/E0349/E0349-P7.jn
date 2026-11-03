@@ -1,0 +1,11 @@
+// case: E0349-P7
+// spec: P-23 §2.3 第 5 条（§6 第 25 行）——闭区间上界 T.MAX 迭代安全收尾：先测出口再自增，
+//   i64.MAX + 1 不溢出
+// expect: -
+// mode: run
+// milestone: M5
+fn good() -> i64 {
+  var acc: i64 = 0
+  for x: i64 in (i64.MAX - 1)..=i64.MAX { acc = acc + 1 }
+  return acc
+}

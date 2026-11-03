@@ -1,0 +1,10 @@
+// case: E0109-N3
+// spec: P-23 §2.3 第 4 条（§6 第 22 行）——iter fn 调用作 |> 流源在 MVP 位面属 deferred，
+//   报 E0109（D8-B：流式接管属后续切片）
+// expect: E0109
+// mode: run
+// milestone: M5
+fn g(v: Vec<i64>) -> i64 { return 0 }
+fn bad(v: Vec<i64>) -> i64 {
+  return v.enumerate() |> g()
+}

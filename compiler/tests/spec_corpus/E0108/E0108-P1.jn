@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M1
+// exec: skip 仅声明/impl/trait 用例，无自由函数入口
 
 struct Counter { n: i64 }
 impl Counter {

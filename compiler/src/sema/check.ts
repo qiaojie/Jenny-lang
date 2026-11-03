@@ -77,6 +77,8 @@ export function checkModuleReport(
   }
   const allExternalDecls = [...blueprints, ...externalDecls];
   const resolved = resolveModule(file, blueprints);
+  // B-α：decl 检查先于 desugar——注解表（iter 源宿主、运算定型宽）由 desugar/gen 消费
+  const declDiags = checkDeclRules(file, allExternalDecls, fileStem, resolved.diagnostics);
   const ownership = checkOwnership(desugarModule(file, resolved.opaque, allExternalDecls), externalImpls);
   const pkgDiags: SemaDiagnostic[] = [];
   if (pkg !== null) {
@@ -92,7 +94,7 @@ export function checkModuleReport(
       ...ownership.diagnostics,
       ...checkForbiddenTypes(file),
       ...checkTypeWellformed(file, allowVnext),
-      ...checkDeclRules(file, allExternalDecls, fileStem, resolved.diagnostics),
+      ...declDiags,
       ...checkMissingEnsures(file, blueprints),
       ...checkBounds(file),
       ...pkgDiags,

@@ -57,6 +57,7 @@ import {
   OPAQUE_BUILTIN_STRUCTS,
 } from "../sema/builtins.ts";
 import type { CoreType } from "../hir/core_ast.ts";
+import { emptySemaNotes, recordSemaNotes } from "../sema/sema_notes.ts";
 import { skip } from "./skip_audit.ts";
 
 export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
@@ -834,6 +835,9 @@ export function checkDeclRules(
   priorDiags: readonly SemaDiagnostic[] = [],
 ): SemaDiagnostic[] {
   const out: SemaDiagnostic[] = [];
+  // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
+  const notes = emptySemaNotes();
+  recordSemaNotes(file, notes);
   const idx = buildIndex([file, ...blueprints]);
   const predIx = baseIndex(idx);
   const diag = (code: string, msg: string, span: SourceSpan): void => {
@@ -2628,6 +2632,8 @@ export function checkDeclRules(
 
   /** E0339：方法或关联函数调用存在性核查（仅当接收者或关联宿主为已知类型时检查；Q4 未知类型跳过） */
   const checkMethodOrAssocCall = (c: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
+    // P-23：iter fn 调用的链式/宿主位由 E0349 覆盖——非值调用不再级联 E0339/E0348
+    if (iterCallInfo(c.target, env) !== null) return;
     if (c.target.kind === "IdentExpr" && !env.has(c.target.name) && !idx.constDecls.has(c.target.name) && !ctx.constParams.has(c.target.name)) {
       if (idx.typeSets.has(c.target.name)) {
         diag(E0343, `类型集别名 \`${c.target.name}\` 仅允许用于泛型约束位，禁止作为关联调用宿主`, c.span);
@@ -2759,6 +2765,8 @@ export function checkDeclRules(
 
   /** E0339：非调用位字段访问存在性核查（仅当宿主为已知内建或无委托声明的同域结构体时检查） */
   const checkFieldAccess = (e: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
+    // P-23：iter fn 调用的链式位由 E0349 覆盖——非值调用不再级联 E0339
+    if (iterCallInfo(e.target, env) !== null) return;
     if (e.target.kind === "IdentExpr" && !env.has(e.target.name) && !idx.constDecls.has(e.target.name) && !ctx.constParams.has(e.target.name)) {
       if (idx.typeSets.has(e.target.name)) {
         diag(E0343, `类型集别名 \`${e.target.name}\` 仅允许用于泛型约束位，禁止作为关联常量宿主`, e.span);
@@ -2880,6 +2888,9 @@ export function checkDeclRules(
     const um = imp?.members.find((mm) => mm.kind === "FnDecl" && mm.name === "iterate");
     if (um !== undefined && um.kind === "FnDecl") return um.isIter === true;
     if (SCALARS.has(n) || STR_NAMES.has(n) || idx.structs.has(n) || idx.enums.has(n)) return false;
+    // R6-A3：内建名义兜底——已知内建类无登记表 iterate 条目即不可迭代（SlotBuf/SlotPut 等），
+    // 不走「未知名归能力域」放行（R6-B5 末行 `for x in b` 须 E0345）
+    if (NOMINAL_BUILTIN_TYPES.has(n)) return false;
     return true; // 未知名/导入名归能力域（b-4 收紧 E0347）
   };
   const elemOf = (t0: TypeExpr | null): TypeExpr | null => {
@@ -2924,6 +2935,30 @@ export function checkDeclRules(
       binary: b.sig.ret?.kind === "tuple",
       hostKey: key,
     };
+  };
+
+  /** P-23：表达式内是否含 iter fn 调用（剥壳、被调链宿主、if/match 分支尾值）——
+      含则该表达式的相容/定型级联一律跳过（E0349 已在调用点上报） */
+  const containsIterCall = (x: Expr, env: ReadonlyMap<string, TypeExpr>, d = 0): boolean => {
+    if (d > 12) return false;
+    if (iterCallInfo(x, env) !== null) return true;
+    switch (x.kind) {
+      case "GroupExpr": return containsIterCall(x.inner, env, d + 1);
+      case "UnaryExpr": return containsIterCall(x.operand, env, d + 1);
+      case "CallExpr":
+        return (x.callee.kind === "FieldExpr" && iterCallInfo(x.callee.target, env) !== null) ||
+          x.args.some((a) => containsIterCall(a.value, env, d + 1));
+      case "IfExpr": {
+        const tt = x.then.tail;
+        if (tt !== null && tt !== undefined && containsIterCall(tt, env, d + 1)) return true;
+        const eb = x.elseBranch;
+        if (eb === null || eb === undefined) return false;
+        if (eb.kind === "IfExpr") return containsIterCall(eb, env, d + 1);
+        const et = eb.tail;
+        return et !== null && et !== undefined && containsIterCall(et, env, d + 1);
+      }
+      default: return false;
+    }
   };
 
   /** S2.1b-3：返回应用条件窄化后的新 env（typeOf 合流定型用） */
@@ -4693,7 +4728,17 @@ export function checkDeclRules(
     if (e.kind === "CallExpr") {
       const wantE0 = expandTypeAlias(want);
       const sigE = sigOf(e, env, wantE0);
-      if (sigE?.ret !== null && sigE?.ret !== undefined) act = expandTypeAlias(sigE.ret) ?? act;
+      if (sigE?.ret !== null && sigE?.ret !== undefined) {
+        act = expandTypeAlias(sigE.ret) ?? act;
+        // R6-C：期望优先推导下实参仍须按实例化形参校验——`if p.m(n)`（T:=bool）不许 `n: i64` 静默进 T 位；
+        // 绑定位 checkLit 的「第 N 个实参」检查在条件位不跑，此处补齐（同 span 诊断经去重不级联）
+        for (const [i, a] of e.args.entries()) {
+          const p = sigE.params[i];
+          if (p !== null && p !== undefined && iterCallInfo(a.value, env) === null) {
+            assertCompat(p, a.value, env, `${where} 的第 ${i + 1} 个实参`);
+          }
+        }
+      }
     }
     // S2.1b-3：推不出默认拒绝（E0348）；外部成员归 external、门禁内归 gated、有真实错误诊断归 reported
     if (act === null) {
@@ -4720,6 +4765,8 @@ export function checkDeclRules(
             return;
           }
         }
+        // P-23：iter fn 调用作被调宿主——E0349 已报，整链不再级联 E0348
+        if (e.callee.kind === "FieldExpr" && iterCallInfo(e.callee.target, env) !== null) return;
       }
       reportUnprovable(want, e, env, where);
       return;
@@ -5213,6 +5260,9 @@ export function checkDeclRules(
             return n !== null && (n in INT_RANGES || FLOATS.has(n));
           };
           const operand = numericScalar(peer) && numericScalar(expected) && compat(expected, peer) ? expected : peer ?? expected;
+          // B-α：运算定型宽记入注解——`a(i8) + 200` 在 i16 位按 i16 运算，gen 不再按操作数值标签猜宽
+          const opScalar = scalarOf(operand);
+          if (opScalar !== null) notes.binopTy.set(e, opScalar);
           checkLit(e.left, operand, env);
           checkLit(e.right, operand, env);
           return;
@@ -5223,6 +5273,9 @@ export function checkDeclRules(
           if (rt === null) assertProvableOperand(e.right, env, `\`${e.op}\` 右操作数`);
           const lhsWant = lt ?? expected;
           const rhsWant = rt ?? lhsWant;
+          // B-α：移位结果宽随左操作数定型
+          const lhsScalar = scalarOf(lhsWant);
+          if (lhsScalar !== null) notes.binopTy.set(e, lhsScalar);
           checkLit(e.left, lhsWant, env);
           checkLit(e.right, rhsWant, env);
           const sn = lhsWant !== null ? scalarOf(lhsWant) : null;
@@ -5252,6 +5305,9 @@ export function checkDeclRules(
           return;
         }
         const operand = lt ?? rt;
+        // B-α：比较/其余运算同样按检查器定型宽记账（非标量 operand 记 null 不注解）
+        const defScalar = scalarOf(operand);
+        if (defScalar !== null) notes.binopTy.set(e, defScalar);
         checkLit(e.left, operand, env);
         checkLit(e.right, operand, env);
         return;
@@ -5775,9 +5831,10 @@ export function checkDeclRules(
           if (isRefutable(pat)) diag(E0320, `\`val\` 中使用了可反驳模式`, pat.span);
         }
         const simpleBind = pat === null || pat.kind === "PatternBinding" || pat.kind === "PatternWildcard";
-        // P-23：初值为 iter fn 调用时 E0349 已报——跳过 E0311 级联
-        if (simpleBind && s.typeAnn === null && !isNominal(s.value) && iterCallInfo(s.value, env) === null) diag(E0311, `绑定的结果类型在本行不可见`, s.span);
-        if (s.typeAnn !== null && iterCallInfo(s.value, env) === null) {
+        // P-23：初值含 iter fn 调用时 E0349 已报（含剥壳/链式/分支值位）——跳过 E0311/相容级联
+        const iterInit = containsIterCall(s.value, env);
+        if (simpleBind && s.typeAnn === null && !isNominal(s.value) && !iterInit) diag(E0311, `绑定的结果类型在本行不可见`, s.span);
+        if (s.typeAnn !== null && !iterInit) {
           checkErasure(s.typeAnn, s.value, env);
           assertCompat(s.typeAnn, s.value, env, "绑定初值");
         }
@@ -5967,6 +6024,8 @@ export function checkDeclRules(
           }
           elemTy = want;
         } else if (iterInfo !== null) {
+          // B-α：iter fn 调用作 for 源记入注解——desugar 宿主归一化与 gen 元数判定只消费本表
+          notes.forIter.set(s, { binary: iterInfo.binary });
           // P-23 §2.3：`iter fn` 调用仅可作为借用 for 迭代源——own 位与元数不配一律拒绝
           const callee = (iter as Extract<Expr, { kind: "CallExpr" }>).callee as Extract<Expr, { kind: "FieldExpr" }>;
           if (anyOwn) {

@@ -1279,6 +1279,15 @@ export class Runtime {
     // 读长度也是经视图的访问（R0 §1）：与 str 一致先校验缓冲区，不依赖 {ptr, len} 布局
     if (isView(d)) return BigInt(this.viewCells(d, site).length);
     if (d !== null && typeof d === "object" && "k" in d && d.k === "rec" && d.t === "[]") return BigInt(Object.keys(d.f).length);
+    // R6-A2：Range/RangeInclusive 值为迭代源（`for i in r`）——长度为元素个数，空/反向区间归 0
+    if (d !== null && typeof d === "object" && "k" in d && d.k === "rec" && (d.t === "Range" || d.t === "RangeInclusive")) {
+      const s = d.f.start;
+      const e = d.f.end;
+      if (isInt(s) && isInt(e)) {
+        const n = e.v - s.v + (d.t === "RangeInclusive" ? 1n : 0n);
+        return n < 0n ? 0n : n;
+      }
+    }
     return BigInt(this.vecOf(d, site).buf.cells.length);
   }
 
@@ -1484,6 +1493,12 @@ export class Runtime {
    * 提前退出时剩余元素随容器残骸按 RAII 析构（Vec 析构只析构仍 Alive 的元素）
    */
   drainAt(place: Value, i: bigint, site: string): Value {
+    // R6-A2：`for own x in own a`——定长数组（含 heap [N]T）元素按字段移出
+    const d0 = this.deref(this.val(place, site), site);
+    if (d0 !== null && typeof d0 === "object" && "k" in d0 && d0.k === "rec" && d0.t === "[]") {
+      if (!(String(i) in d0.f)) throw new Fault("INDEX_OUT_OF_BOUNDS", `定长数组消费下标 ${i} 越界`, site);
+      return this.moveField(d0, String(i), site);
+    }
     const v = this.vecOf(place, site);
     const c = v.buf.cells[Number(i)];
     if (c === undefined) throw new Error("jrt：drain 越界");
@@ -1799,7 +1814,15 @@ export class Runtime {
       const rhsArg = this.prepOpArg(opDef.argModes[0], b0, site);
       return opDef.fn(selfArg, rhsArg);
     }
-    const res = this.binop(op, a0, b0, site);
+    // B-α：整数注解宽先 coerce 两个操作数再算——`a(i8) + 200` 在 i16 位按 i16 运算，
+    // 否则值标签定宽让 i8 操作数在 binop 内提前溢出（E0345-P1 wrong-code）
+    const pre = isIntTy(typeName);
+    const res = this.binop(
+      op,
+      pre ? this.coerce(this.val(a0, site), typeName, site) : a0,
+      pre ? this.coerce(this.val(b0, site), typeName, site) : b0,
+      site,
+    );
     if (isIntTy(typeName) && isInt(res)) {
       return this.int(this.fit(res.v, typeName, site), typeName);
     }
@@ -2092,6 +2115,16 @@ export class Runtime {
         return this.tmpRval(view, site);
       }
       throw new TypeConfusion(`jrt：不支持区间切片的目标 ${describe(base)} @${site}`);
+    }
+    // R6-A2：Range/RangeInclusive 值为迭代源（`for i in r`）——元素 i = start + i（端点定宽）
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && (base.t === "Range" || base.t === "RangeInclusive")) {
+      const s = base.f.start;
+      const e = base.f.end;
+      if (!isInt(s) || !isInt(e)) throw new TypeConfusion(`jrt：区间端点须为整数 @${site}`);
+      if (!isInt(iv)) throw new TypeConfusion(`jrt：下标须为整数 @${site}`);
+      const n = e.v - s.v + (base.t === "RangeInclusive" ? 1n : 0n);
+      if (iv.v < 0n || iv.v >= n) throw new Fault("INDEX_OUT_OF_BOUNDS", `区间元素下标 ${iv.v} 不在 [0, ${n < 0n ? 0n : n})`, site);
+      return this.tmpRval(this.int(s.v + iv.v, s.w), site);
     }
     if (!isInt(iv)) throw new TypeConfusion(`jrt：下标须为整数 @${site}`);
     // J8：`str`/`String`/str 视图的整数下标按 Unicode 标量取 char（for c in s 的元素位）

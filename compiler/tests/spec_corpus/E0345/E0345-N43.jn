@@ -1,0 +1,12 @@
+// case: E0345-N43
+// spec: P-23 §2.2（§6 第 20 行）——用户类型同名普通方法 iterate 不升格为 iter fn：
+//   for x in q 直接遍历该类型仍拒绝（须先取返回值再迭代）
+// expect: E0345
+// mode: run
+// milestone: M5
+struct Q { n: i64 }
+impl Q { fn iterate(self) -> [2]i64 { return [1, 2] } }
+fn bad(q: Q) -> i64 {
+  for x in q { val v: i64 = x }
+  return 0
+}

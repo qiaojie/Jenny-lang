@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: traits
+// exec: driver dyn 实参合成未实现
 
 trait Show { fn show(self) -> i64 }
 struct Good { n: i64 }

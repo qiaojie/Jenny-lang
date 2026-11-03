@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M3
+// exec: skip 仅声明/impl/trait 用例，无自由函数入口
 
 pub error OrderError {
   Rejected { reason: i32, parent: AnyError }
