@@ -46,6 +46,8 @@ Co-Authored-By: ...
 | `docs(compiler)` | 只改 `compiler/README.md`。不再跟一条日志提交 | `9582660` |
 | `docs(agents)` | 修订 `AGENTS.md` 宪章。可带同一次的 `MEMORY.md` 条目与因章节变动而改的引用注释；不跟日志提交 | 2026-10-24 §3 去细则、新增 v2.0 教训 |
 | `docs(audit)` | 规范一致性审计：审计报告（`docs/tests/`）、只读审计脚本（`compiler/tools/`）、对应日志与 MEMORY 条目；不改规范 | 2026-10-24 全卷一致性审计 |
+| `docs(handoff)` | 派发交接文档（`docs/handoff/`），在任务开工之前 | 2026-11-03 |
+| `docs(tasks)` | 任务日志和完成情况汇总，在该任务的实现提交之后 | `8ec8872` |
 | `docs(rules)` | 修订 `docs/rules/` 下的工程规范，可带 `AGENTS.md` 入口的调整 | 2026-11-03 工程规范分层 |
 | `docs(archive)` | 归档计划和 `MEMORY.md`（[`archive_sop.md`](./archive_sop.md)）；不和功能改动混在一起 | 2026-11-03 首轮归档 |
 | `docs(regress)` | 回测清单（`docs/design/specs/tests/regression_catalog.md`）与只读回测脚本（`compiler/tools/regress.ts`）的建立与维护；不改规范与编译器源码 | 2026-10-28 回测清单建立 |

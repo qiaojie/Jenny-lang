@@ -4,9 +4,9 @@
 // 依据：docs/rules/archive_sop.md §5。不进回归门禁，由人判断处置。
 //
 // 运行：node compiler/tools/docs_audit.ts        核心文档体积和链接、待归档计划、
-//                                                遗留交接文件、提交标记
+//                                                未闭环的交接文档、提交标记
 //       node compiler/tools/docs_audit.ts --all  另外列出全仓失效链接
-// 退出码：AGENTS.md、MEMORY.md 超限，或 AGENTS.md、MEMORY.md、docs/rules/ 有失效
+// 退出码：AGENTS.md、MEMORY.md 超限，或 AGENTS.md、MEMORY.md、docs/rules/、docs/handoff/ 有失效
 //         链接时为 1；未知参数为 2；其余只提示。
 // ============================================================================
 
@@ -73,7 +73,13 @@ check(statusBytes <= LIMITS.memoryStatus, `MEMORY.md §1 ${kb(statusBytes)}（�
 
 // ---- 核心链接 --------------------------------------------------------------
 console.log("\n## 核心文档链接\n");
-const core = [join(repo, "AGENTS.md"), join(repo, "MEMORY.md"), ...markdownFiles(join(repo, "docs", "rules"))];
+const handoffRoot = join(repo, "docs", "handoff");
+const core = [
+  join(repo, "AGENTS.md"),
+  join(repo, "MEMORY.md"),
+  ...markdownFiles(join(repo, "docs", "rules")),
+  ...(existsSync(handoffRoot) ? markdownFiles(handoffRoot) : []),
+];
 let coreBroken = 0;
 for (const f of core) {
   for (const url of brokenLinks(f)) {
@@ -97,15 +103,21 @@ for (const name of readdirSync(planDir).sort()) {
 }
 if (candidates === 0) console.log("  无");
 
-// ---- 交接文件 --------------------------------------------------------------
-console.log("\n## 遗留交接文件（任务完成后应删除）\n");
-const handoff = join(repo, ".handoff");
-const handoffs = existsSync(handoff) ? readdirSync(handoff).filter((n) => n.endsWith(".md")) : [];
-for (const n of handoffs) {
-  const days = (Date.now() - statSync(join(handoff, n)).mtimeMs) / 86_400_000;
-  console.log(`  ${n}（${days.toFixed(1)} 天前修改）`);
+// ---- 交接文档 --------------------------------------------------------------
+console.log("\n## 未闭环的交接文档（缺完成情况汇总）\n");
+const handoffDir = join(repo, "docs", "handoff");
+let openTasks = 0;
+if (existsSync(handoffDir)) {
+  for (const n of readdirSync(handoffDir).sort()) {
+    if (!n.endsWith(".md")) continue;
+    const text = readFileSync(join(handoffDir, n), "utf8");
+    if (/^## 完成情况汇总/m.test(text)) continue;
+    openTasks += 1;
+    const days = (Date.now() - statSync(join(handoffDir, n)).mtimeMs) / 86_400_000;
+    console.log(`  ${n}（${days.toFixed(1)} 天前修改）`);
+  }
 }
-if (handoffs.length === 0) console.log("  无");
+if (openTasks === 0) console.log("  无");
 
 // ---- 提交标记 --------------------------------------------------------------
 console.log("\n## 提交标记（只查首个带标记的提交之后）\n");

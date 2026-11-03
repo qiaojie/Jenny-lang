@@ -16,7 +16,7 @@
 | :--- | :--- |
 | [`implementation_sop.md`](./implementation_sop.md) | 实施切片、修复验收发现 |
 | [`spec_change_sop.md`](./spec_change_sop.md) | 添加或修改语言规则、文法、诊断、属性、内建 |
-| [`agent_collaboration.md`](./agent_collaboration.md) | 接任务、派任务、提交标记、交接文件、任务日志 |
+| [`agent_collaboration.md`](./agent_collaboration.md) | 接任务、派任务、提交标记、交接文档、任务日志 |
 | [`git_commit.md`](./git_commit.md) | 提交格式和顺序 |
 | [`archive_sop.md`](./archive_sop.md) | 归档计划和 `MEMORY.md`、批量修复失效链接 |
 | [`design_principles.md`](./design_principles.md) | 设计语言特性、写规范 |
@@ -33,7 +33,7 @@
 | 切片日志 | `docs/log/` |
 | 任务日志 | `docs/log/tasks/<任务 ID>.md` |
 | 验收报告、实测 | `docs/tests/` |
-| 临时交接 | `.handoff/<任务 ID>.md`（不进 Git，完成后删除） |
+| 任务交接和完成情况 | `docs/handoff/<任务 ID>.md`；阶段收尾后 `docs/handoff/archive/` |
 | 过期记忆 | `docs/memo/` |
 | 探针、一次性脚本 | 临时目录，不进仓库 |
 

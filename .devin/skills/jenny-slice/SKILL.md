@@ -7,7 +7,7 @@ triggers:
   - model
 ---
 
-按 `docs/rules/implementation_sop.md` 工作。先读这份 SOP 和用户指定的内容（任务 ID 对应 `.handoff/<任务 ID>.md`，或计划、验收报告的路径），再读 `MEMORY.md` §1 里当前切片那一行，都放在同一轮读。用户没有指定时，问一次。提交标记和任务日志见 `docs/rules/agent_collaboration.md`，你的 Agent 标识是 `devin-impl`。
+按 `docs/rules/implementation_sop.md` 工作。先读这份 SOP 和用户指定的内容（任务 ID 对应 `docs/handoff/<任务 ID>.md`，或计划、验收报告的路径），再读 `MEMORY.md` §1 里当前切片那一行，都放在同一轮读。用户没有指定时，问一次。提交标记和任务日志见 `docs/rules/agent_collaboration.md`，你的 Agent 标识是 `devin-impl`。
 
 ## 判断模式
 
@@ -23,7 +23,7 @@ triggers:
 3. **G2 先红：** 先加矩阵格或语料，实测红格数。
 4. **G3 实现：** 成批修改，按 SOP §6 分层验证。
 5. **G4 提交态自检：** 提交后用 SOP §5 的导出副本命令跑 `--full`。日志只写这一步的数字。
-6. **G5 交接：** 补全任务日志，状态写“自检通过，待独立验收”，提交带 `Agent:`、`Task:` 标记，删除交接文件，告诉用户下一步交给谁。
+6. **G5 交接：** 补全任务日志，状态写“自检通过，待独立验收”，在交接文档末尾写“完成情况汇总”，提交带 `Agent:`、`Task:` 标记，告诉用户下一步交给谁。
 
 ## 全程遵守
 

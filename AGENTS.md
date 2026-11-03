@@ -7,7 +7,7 @@
 ## 1. 开工先做
 
 1. 读 [`MEMORY.md`](./MEMORY.md) 的 §1（当前状态）。需要时再看其他节，不要整篇读。
-2. **用户说“执行 `<任务 ID>`”时，** 读 `.handoff/<任务 ID>.md`，按里面的内容做。
+2. **用户说“执行 `<任务 ID>`”时，** 读 `docs/handoff/<任务 ID>.md`，按里面的内容做，完成后在文末写“完成情况汇总”。
 3. 按下表读当前任务需要的文档。
 
 ## 2. 按任务找规则
@@ -36,7 +36,7 @@
 7. **只报实测。** 日志只写提交态实测的数字；没有实测的数字写成“目标值（待实测）”。
 8. **用户确认的方案不能悄悄缩小。** 要缩小先问，没做的内容写进交接。
 9. **保护工作区。** 只提交自己任务的文件；变异实验在导出副本上做；有未提交改动时不用 `git checkout -- <路径>`、`git restore`、`git reset --hard`、`git clean`。
-10. **提交要可追踪。** 每次提交带 `Agent:`、`Task:` 标记，每个任务有 `docs/log/tasks/<任务 ID>.md`。只有用户要求时才提交和推送。
+10. **提交要可追踪，任务要闭环。** 每次提交带 `Agent:`、`Task:` 标记；每个任务有 `docs/log/tasks/<任务 ID>.md`；有交接文档的，完成后写汇总。除了交接文档和用户派给你的任务提交，只有用户要求时才提交；推送一律等用户要求。
 11. **`docs/design/archive/` 只读。** v2.0 归档是证据存档，不修改，也不当现行规范引用。
 
 ## 4. 项目速览
@@ -48,6 +48,6 @@
 | `MEMORY.md` | 当前状态、裁定提要、环境、里程碑索引 |
 | `docs/rules/` | 工程规范 |
 | `docs/design/specs/` | 语言规范（`core/`、`surface/`、`next/`、`proposal/`、`tests/`） |
-| `docs/plan/`、`docs/log/`、`docs/tests/` | 计划、日志、验收报告 |
+| `docs/plan/`、`docs/log/`、`docs/tests/`、`docs/handoff/` | 计划、日志、验收报告、任务交接 |
 | `compiler/` | 编译器和参考执行（`jrt`）；回归：`node compiler/tools/regress.ts` |
 | `library/`、`benchmarks/` | 内建蓝图和标准库、基准 |

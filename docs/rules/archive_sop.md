@@ -42,17 +42,17 @@
 
 归档内容只作历史查证，不作现行依据，也不再修改；修复失效链接除外。
 
-## 4. 日志、报告和任务文件
+## 4. 日志、报告和交接文档
 
 | 内容 | 处理 |
 | :--- | :--- |
 | `docs/log/`、`docs/log/tasks/`、`docs/tests/` | 不归档，它们本身就是记录 |
-| `.handoff/` 临时文件 | 任务完成后删除；有价值的内容先写进任务日志（[`agent_collaboration.md`](./agent_collaboration.md)） |
+| `docs/handoff/` | 阶段收尾时，把已闭环（有完成情况汇总，需要验收的还要有验收结论）的文档用 `docs_links.ts --move` 移到 `docs/handoff/archive/`（[`agent_collaboration.md`](./agent_collaboration.md) §4） |
 
 ## 5. 检查命令
 
 ```bash
-node compiler/tools/docs_audit.ts        # 核心文档体积和链接、待归档计划、遗留任务文件、提交标记
+node compiler/tools/docs_audit.ts        # 核心文档体积和链接、待归档计划、未闭环的交接文档、提交标记
 node compiler/tools/docs_audit.ts --all  # 另外列出全仓失效链接
 ```
 
@@ -65,4 +65,4 @@ node compiler/tools/docs_links.ts --fix  # 应用能确定的修复，其余由�
 
 只有目标能唯一确定时才自动修。代码块和行内代码里的链接是示例，不算失效。
 
-退出码 1 只在核心问题时出现：`AGENTS.md`、`MEMORY.md` 超限，或者 `AGENTS.md`、`MEMORY.md`、`docs/rules/` 里有失效链接。其余只提示，由人判断。
+退出码 1 只在核心问题时出现：`AGENTS.md`、`MEMORY.md` 超限，或者 `AGENTS.md`、`MEMORY.md`、`docs/rules/`、`docs/handoff/` 里有失效链接。其余只提示，由人判断。

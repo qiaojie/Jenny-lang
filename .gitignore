@@ -33,5 +33,3 @@ public/
 
 
 docs/archive
-# 多 Agent 临时交接文件（docs/rules/agent_collaboration.md §4）
-.handoff/
