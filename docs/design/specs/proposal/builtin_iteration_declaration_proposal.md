@@ -1,7 +1,7 @@
 # `enumerate` 与 `iterate` 的内建声明及统一迭代协议提案（P-23）
 
 > **提案编号**：P-23
-> **状态**：已按拍板结论修订（`v2`，2026-11-03 拍板 D1–D9 与 §5 统一迭代模型；待独立评审后合入正式规范）。
+> **状态**：已按拍板结论修订（`v2`，2026-11-03 拍板 D1–D9 与 §5 统一迭代模型；独立评审**不通过，须修订后复审**，见[附录 A](#附录-av2-独立评审2026-11-03)；A.5 的 Q1–Q4 待裁定）。
 > **来源**：用户 2026-11-03 要求 `enumerate`、`iterate` 在 `builtin` 中显式声明并统一规范；S2.1b-3 验收报告（`docs/tests/2026-11-03_s2_1b_3_acceptance.md`，在 `S2.1` 分支）§10 的 R5-B9、J8。
 > **影响的规范卷**：[`next/00 §4.1、§7`](../next/00_syntax_and_control_flow.md)；[`next/10 表 4`](../next/10_builtins_registry.md)；[`next/08`](../next/08_diagnostics_registry.md)；[`core/01 §1.4`](../core/01_types.md)；[`core/02 §4.5`](../core/02_ownership_and_borrowing.md)（D9 收紧，L0 增量推演见 §3.3）；[`next/04 附录 D`](../next/04_arena.md)；[`surface/01 §3.1`](../surface/01_syntax_control_flow.md)；[`P-17 §2.3`](./const_and_executable_builtin_jni_proposal.md)；[`P-03 §3`](./stdlib_collections_cmp_and_mem_proposal.md)。
 > **影响的编译器消费者**：`sema/builtin_sync.ts`、`sema/builtins.ts`、`frontend/feature_gate.ts`、`verify/decl_check.ts`、`verify/ownership_checker.ts`、`hir/desugar.ts`、`backend/js/gen.ts`、`runtime/jrt.ts`。
@@ -322,3 +322,144 @@ impl<T> RingBuf<T> {
    - `runtime/jrt.ts`：补齐 `String`、`str`、`literal` 的 UTF-8 码点迭代支持。
 3. **测试与回测清单**：
    - 将 §6 全部 19 项正反例纳入语料与编译器测试，并同步更新 [`regression_catalog.md`](../tests/regression_catalog.md)。
+
+---
+
+## 附录 A：v2 独立评审（2026-11-03）
+
+> **评审对象**：本提案 v2（`859c74e`）。下文的 §1–§8 指本提案正文，A.1–A.6 指本附录。
+> **实测基线**：`99c4b90`（`S2.1`，已同步生成物的快照）。P-23 尚未落地，“现状”指该提交的行为。
+> **方法**：逐条核对提案引用的规范条款与编译器位置；重跑 §6 全部 19 行与 §3.2 性质表；另测提案未覆盖的边界（共 84 个探针）。`jrt` 只有全部 pass 才算 clean。
+> **结论**：**不通过，修订后复审**。2 个 Blocker、6 个 Major、7 个 Minor。D1–D9 的方向不需要推翻，问题集中在规则的边界和落地清单。
+
+### A.1 Blocker
+
+#### B1. “恒定义”把唯一合法的消费式遍历判成非法
+
+- §2.1 和 §3.1 规定：迭代源不是显式 `iter fn` 调用、也不是区间字面量时，`for ... in c` 恒等于 `for ... in c.iterate()`。
+- 文法里源位置的 `own` 属于 `ForStmt`，不属于 `Expr`（`next/00` 附录 A）。所以 `for own x in own c` 的迭代源就是 `c`，按上述定义等于 `for own x in own c.iterate()`。
+- §2.3 第 4 条又规定后者报 `E0211`，同时规定前者是唯一合法形态。两条直接矛盾。
+- 同样，§2.1“能否用于 `for ... in c` 的充要条件是拥有 `iterate`”也不适用于消费式遍历：`String` 有 `iterate`，却不能 `for own`。
+
+**修改建议**：§2.1、§3.1 明确只定义借用遍历；消费式遍历单列一条，写明适用类型（见 M5），不经 `iterate`。
+
+#### B2. `Range<T>` 的 `T: Ord` 保留了本提案要关闭的同类漏洞
+
+§2.2 把 `Range<T>`、`RangeInclusive<T>` 的 `iterate` 登记为 `现行`，约束 `T: Ord`，语义是“从 `start` 递增至 `end`”。但 `Ord` 不提供后继运算：
+
+| 写法 | 现状（检查器 / `jrt`） |
+| :--- | :--- |
+| `for x in 'a'..'c'` | 接受 / illtyped（`char + int`） |
+| `for x in "a".."b"` | 接受 / illtyped（`str + int`） |
+| `for x in false..true` | 接受 / illtyped（`boolean + int`） |
+| `val r: Range<i64> = 0..3; for x in r` | 接受 / illtyped（期望 Vec，得到 rec） |
+| `val r: RangeInclusive<i64> = 0..=3; for x in r` | 接受 / illtyped |
+| `for x: i64 in (i64.MAX - 1)..=i64.MAX` | 接受 / `INTEGER_OVERFLOW` fault（合法程序被判故障） |
+
+连带问题：
+
+- §7“关闭全部静态放行但运行期崩溃的缺口”不成立。
+- §3 只给了序列和字符串的展开，没有区间的展开，闭区间到类型上界的终止语义没有写。
+- §6 第 2 行承诺 `Range` 接受且干净，但 §8 的 `jrt.ts` 只列了字符串，存储的区间值没有落地项。
+
+**需要裁定**：`iterate` 的约束收窄到什么范围（见 A.5 Q1）。无论选哪项，`next/10` 表 1 的“构造与迭代要求 `T: Ord`”都要拆开写。
+
+### A.2 Major
+
+#### M1. “仅限 `for`”与 `|>` 流源冲突
+
+- §2.3 第 2 条：`iter fn` 调用仅允许作 `for` 迭代源，其他位置报新码。
+- `next/00 §7.2` 第 1 条明确允许第二个位置“`|>` 惰性管道的流源”；§8.3 也写“惰性流由 `iter fn` 管道承担”。
+- §5 第 1 条说 `|>` “维持 deferred”，但 deferred 位置应报 `E0109` 还是新码没有写。§8 的触点也不含 `next/00 §8.3`。
+- 现状：`v.enumerate() |> g()` 接受 / illtyped，§6 没有这一行。
+
+#### M2. `现行` 与 `deferred` 的边界没有划清
+
+- §2.2 把内建 `iter fn` 标为 `现行`，而 `next/00 §7` 标题仍是 deferred，`next/00` 附录 A 也注明 `iter` 为 deferred，且 §7 的回归前置条件要求先做 vNext 纸面推演。提案只有 D9 的推演，没有说这些前置条件如何处理。
+- §2.3 第 1 条只豁免 `<builtin>`，§2.1、§3.4 示例 3A 却把 `HashMap`、`VecDeque` 列为统一对象。`library/std` 不属于 `<builtin>`，写 `iter fn` 会报 `E0109`，`yield` 体也没有实现路径。P-03 落地时无路可走。
+- §8 只改 P-03 §3.1，但 §3.2 的 `HashSet`（`for x in set`）和 `VecDeque` 同样受影响。
+
+**修改建议**：写明“内建 `iter fn` 由编译器固定降级，现行；用户和标准库的 `iter fn`、`yield` 仍 deferred，§7 前置条件只约束后者”，并说明 P-03 走哪条路。
+
+#### M3. “恒定义”未覆盖 `gc` 路径和槽位脱糖，影响卷有遗漏
+
+- `next/03 §8.4` 为 `gc` 路径规定了独立脱糖：免视图、每轮重读 `len()`，容器可经别名修改。这与 §3.1“只读冻结遍历”的恒等式不同。其中 `for (k, v) in` 也是不合文法的旧写法。
+- `core/05 §12.3` 把 `__slot_cap`、`__is_slot_occupied` 等登记为“`for` 脱糖”的编译器内建。
+- 已拍板的 P-17 §2.3 明确写 `SlotBuf<T>`、`HashMap` 走槽位遍历，与“`SlotBuf` 不可遍历”相反；§5 第 3 条只更新了 `Iterable<T>`。
+- 卷首影响列表和 §8 都没有 `next/03`、`core/05`。
+- 删除 `iter_elem` 只列了 `builtin_sync.ts`，漏了属性校验 `rd_parser.ts:1542` 和 P-17 的 `:120`、`:149–157`。
+
+#### M4. `core/01 §1.4` 现行条文与提案相反，P-22 第 7 项被覆盖却未声明
+
+`S2.1` 的 `core/01:74` 写的是“`String` 不直接可迭代，先经 `.as_str()`”和“类型形参与未知名按能力域不拦”（P-22 §4 第 7 项）。
+
+- §8 写“§1.4 确认 `String`、`str`、`literal` 统一支持”，但这里要改写，不是确认。
+- 第 12 行（`T` 静态拒绝）推翻了上述裁定的一部分，提案没有列 P-22，也没有说明这是对先前裁定的修改。
+- **未知名没有裁定**：`fn f(c: Mystery) { for x in c {} }` 现状接受。§5 第 3 条只处理类型形参（见 A.5 Q4）。
+
+#### M5. 消费式遍历的适用范围不完整
+
+§2.3 第 4 条只写 `Vec<T>` 或 `[N]T`，且 §6 没有任何一行测正向消费遍历。
+
+| 写法 | 现状 | 按现稿落地 |
+| :--- | :--- | :--- |
+| `for own x in own h`（`h: heap Vec<i64>`） | 接受 / clean | 被拒，提案未提及 |
+| `for own x in own a`（`[2]i64`、`[1]heap N`） | 接受 / illtyped | 规定合法，§8 无 `jrt` 落地项 |
+| `for own x in own b`（`SlotBuf<i64>`） | 接受 / 未验证 | 应拒，无行、无码 |
+| `for own c in own s`（`String`） | `E0345` | 代码未定 |
+| `for own c in own s`（`str`）、`for own x in own a`（`[]i64`） | `E0211` | 代码未定 |
+
+另外，`HashMap` 没有消费形态：§3.3 的“表达力等价性”只讨论 `enumerate`；`for own k, v in own map` 还留在 `compiler/tests/parser/coverage_table.ts:87-88` 和 `corpus/full_constructs.jn:58`。
+
+#### M6. 二元负载规则没有写全
+
+- **判定时点**：`Vec<T>.iterate() -> T` 在 `T = (isize, i64)` 时代入后也是二元组。第 7 行要求报错，说明必须按代入前的声明形态判定，§2.3 第 3 条没有写。类型别名 `-> Pair` 也未定义。
+- **`yield` 操作数**：“不构造元组值”要求 `yield` 的操作数在语法上就是二元组字面量。`yield pair` 怎么处理没有写，而示例 3B 的 `yield (i, x)` 中 `x` 是借用绑定，按普通元组构造会违反三禁忌。D6“零新文法”成立，但语义规则不能省。
+- **隐式递归**：`for x in c` 变成隐式调用后，`pub iter fn iterate(self) -> T { for x in self { yield x } }` 成了看不出来的无限展开。`next/00 §7` 没有禁止递归展开，开放用户 `iter fn` 前必须补上。
+
+### A.3 Minor
+
+1. **§6“现状”列有错**：第 13、14 行写“跑不了”，实测 illtyped（`未定义的方法 vec.enumerate`）；第 18 行写“未验证”，用 `SlotBuf.new(2)` 实测 illtyped。这三行沿用自 v1（由本评审者起草），当时测试不足。第 15 行实测同时报 `E0311` 和 `E0339`，不是只有 `E0311`。
+2. **诊断码没有定死**：第 11 行 `E0211 / E0345`、第 15 行 `E0311 / E0339` 都是二选一；第 12、18 行没写码。建议不可迭代统一 `E0345`（`core/01 §1.4` 和语料 `E0345-N27`～`N29` 已是如此）。若实现成方法查找报 `E0339`，这些语料会失败。
+3. **§6 缺行**：裸语句 `v.enumerate();`、实参 `g(v.enumerate())`（现状都是接受 / illtyped）；用户普通方法 `fn iterate`（`for x in q` 应拒，`for x in q.iterate()` 应接受）。
+4. **§3.2 的“恒等于”没限定范围**：只对内建序列成立，用户 `enumerate` 可以是别的语义。另外展开式写 `isize`，实现是 `i64`（`desugar.ts` 的默认类型、`gen.ts` 的 `rt.int(i, "i64")`）。
+5. **修复提示会漏加下标**：§2.3 第 4 条和 §3.3 的 `i = i + 1` 写在循环体末尾，遇到 `continue` 会漏加，而 §3.2 专门避开了这个问题。
+6. **落地细节**：
+   - `featureGate(root)` 没有 `ownerPkg` 概念，这个词只出现在 `rd_parser.ts:1184` 的诊断文案里，实际开关是 `allowBuiltinAttr`；
+   - `runtime/jrt.ts` 实际是 `compiler/runtime/jrt.ts`，与其他 `compiler/src` 相对路径不一致；
+   - 消费者列表漏了 `rd_parser.ts`；`bounds_prover.ts`、`effect_inferencer.ts`、`resolver.ts` 也有 `ForStmt` 分支，提案未说明是否受影响，本次评审也未逐一评估；
+   - 表 4 要求“一行一签名”，§2.2 的合并行（多宿主、`iterate, enumerate`）落地时要展开。
+7. **推演和回测范围偏窄**：
+   - §3.3 只覆盖收紧方向的 D9，放宽方向的 D5-A（`String` 可遍历）和第 19 行没有短推导；
+   - §8 第 3 项没有按回测清单 §2 反查公理（AGENTS §3.3 第 4 条）；
+   - 无品牌 `arena []T` 按 P-07 §3.3.2 报 `E0329`，§2.2 只说“先调 `.get()?`”，须防止它落入“无 `iterate`”的通用报错。
+
+### A.4 已核实无问题
+
+- **§3.2 性质表**：6 项在 `99c4b90` 实测全部相符（`E0202`、`E0211`、`E0106`、`UniqueMove` 元素、带标签跳转、临时接收者）。
+- **§6 其余行**：第 1–12、16、17、19 行的现状与实测一致。
+- **D8 可实施**：解析器保留 `GroupExpr`，括号包裹能判；`(v).enumerate()` 接收者带括号不受影响。
+- **没有绕过路径**：`Vec.enumerate(v)` 报 `E0339`，关联调用形式走不通。
+- **示例**：示例 1 原文通过；示例 2 现状报 `E0345`，符合第 17 行预期；§3.3 的计数器写法接受且 clean。
+- **其他**：`t_single`（元组元素单绑定，第 7 行的修复写法）clean；D9 的方向与 `core/02 §4.5`、`next/00 §7.3` 的修订目标一致；§ 引用与链接核对无误；`diag-check`、`attr-check` 在 `develop` 通过。
+
+### A.5 需要裁定
+
+| # | 问题 | 建议 | 理由 |
+| :-: | :--- | :--- | :--- |
+| Q1 | `Range.iterate` 的约束 | **收窄为 `T: Int`**，其他类型报 `E0515`；`char` 以后单独提案。闭区间须写明到上界正常结束 | 语料里没有遍历非整数区间的用例；`char` 后继要跳过代理区间，不值得现在定。`Range<String>`、`Range<str>` 有类型谓词测试（`tests/builtins/run_tests.ts:220-222`），所以只收窄 `iterate`，构造约束保持 `T: Ord` |
+| Q2 | `iter fn` 调用作 `\|>` 流源 | **保留为 deferred 位置，报 `E0109`**；其他位置报新码 | 不改 `next/00 §7.2`、§8.3 的既定设计，也不让它溜到运行期 |
+| Q3 | `for own x in own h`（`heap Vec<T>`） | **允许** | `core/02 §2.5` 的消费式解壳已有定义，现状可用；禁止它是无依据的回退 |
+| Q4 | 未知名类型作迭代源 | **报 `E0348`** | 与“迭代源类型推不出”的现行规则一致，符合 P-22 fail-closed |
+
+### A.6 主要探针（`99c4b90`）
+
+第 7 行：`for i, x in v`（`v: Vec<(isize, i64)>`）接受 / 跑不了（`未定义的名字 x`）。
+
+第 1 行 `heap`：`h: heap Vec<i64>` 形参接受 / clean。
+
+带约束形参：`fn g<T: Ord>(c: T) { for x in c {} }`，`g(1)` 接受 / illtyped，同第 12 行。
+
+用户 `Ord` 结构体的区间：`E0515`，不受 B2 影响。
+
+下标注解：`for i: i64, x in v.enumerate()` 在 64 位目标接受 / clean（别名展开）；`for i: bool, ...` 已有语料 `E0345-N33`。
