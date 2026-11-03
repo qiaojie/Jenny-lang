@@ -4,10 +4,16 @@
 // 依据：docs/plan/regression_catalog_plan.md；清单见
 // docs/design/specs/tests/regression_catalog.md。不改编译器、不改规范。
 //
-// 运行：node tools/regress.ts            跑清单 §1 的 E1–E17，逐项打印摘要
-//       node tools/regress.ts --catalog  校验各出处的用例 ID 都已在清单 §3 / §4 登记
-// 退出码：任一可执行项失败，或覆盖校验发现漏登 / 多登，即为 1。
+// 运行：node tools/regress.ts              跑清单 §1 的 E1–E29，逐项打印摘要
+//       node tools/regress.ts --only E16,E28 只跑列出的项（部分运行，非门禁结论）
+//       node tools/regress.ts --full        全量 + spec_corpus --cross-check
+//                                           （进程内/倒序进程内/逐条进程三跑比对）
+//       node tools/regress.ts --catalog     校验各出处的用例 ID 都已在清单 §3 / §4 登记
+// 退出码：任一可执行项失败，或覆盖校验发现漏登 / 多登，即为 1；
+//        未知参数 / 未知项号 / --only 缺参数即报用法错误，退出 2 不启动测试。
 // 基线数字只在清单 §1 维护；本脚本打印摘要供逐项对照，不重复保存基线。
+// 提速切片（regress_perf_plan）：孙进程一律继承 NODE_COMPILE_CACHE=
+//   compiler/.jenny-cache/node-compile（用户已设置时以用户值为准）。
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
@@ -35,8 +41,13 @@ interface Run {
   readonly summary: string;
 }
 
+/** Node 编译缓存目录（.jenny-cache/ 已在 .gitignore）；用户已设置 NODE_COMPILE_CACHE 时尊重其值。 */
+const compileCacheDir = join(compilerDir, ".jenny-cache", "node-compile");
+
 function node(args: readonly string[]): { code: number; out: string } {
-  const r = spawnSync(process.execPath, args, { cwd: compilerDir, encoding: "utf8" });
+  const env = { ...process.env };
+  env.NODE_COMPILE_CACHE ??= compileCacheDir;
+  const r = spawnSync(process.execPath, args, { cwd: compilerDir, encoding: "utf8", env });
   return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
 
@@ -188,17 +199,85 @@ function checkCatalog(): boolean {
 
 // ---------------------------------------------------------------------------
 
-if (process.argv.includes("--catalog")) {
+// ---------------------------------------------------------------------------
+// 命令行（严格解析：未知参数 / 未知项号即用法错误，退出 2，不启动任何测试）
+// ---------------------------------------------------------------------------
+
+const REGRESS_USAGE = `用法：
+  node tools/regress.ts                  全量门禁（E1–E29）
+  node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
+  node tools/regress.ts --full           全量 + spec_corpus --cross-check
+  node tools/regress.ts --catalog        覆盖校验（用例 ID ↔ 清单 §3/§4）
+  node tools/regress.ts --help           打印本说明`;
+
+function usageError(msg: string): never {
+  console.error(`${msg}\n\n${REGRESS_USAGE}`);
+  process.exit(2);
+}
+
+const argv = process.argv.slice(2);
+const KNOWN_ITEM_IDS = new Set(items.map(([id]) => id));
+let wantCatalog = false;
+let wantFull = false;
+let onlyIds: Set<string> | null = null;
+for (let i = 0; i < argv.length; i += 1) {
+  const a = argv[i]!;
+  if (a === "--catalog") wantCatalog = true;
+  else if (a === "--full") wantFull = true;
+  else if (a === "--help" || a === "-h") {
+    console.log(REGRESS_USAGE);
+    process.exit(0);
+  } else if (a === "--only") {
+    const v = argv[++i];
+    if (v === undefined || v.startsWith("--")) usageError("--only 需要逗号分隔的项号列表");
+    onlyIds = new Set(v.split(",").map((s) => s.trim()).filter((s) => s !== ""));
+    if (onlyIds.size === 0) usageError("--only 项号列表为空");
+  } else if (a.startsWith("--only=")) {
+    const v = a.slice("--only=".length);
+    onlyIds = new Set(v.split(",").map((s) => s.trim()).filter((s) => s !== ""));
+    if (onlyIds.size === 0) usageError("--only 项号列表为空");
+  } else {
+    usageError(`未知参数 ${a}`);
+  }
+}
+if (onlyIds !== null) {
+  for (const id of onlyIds) {
+    if (!KNOWN_ITEM_IDS.has(id)) usageError(`未知项号 ${id}（可选：${[...KNOWN_ITEM_IDS].join(", ")}）`);
+  }
+}
+
+if (wantCatalog) {
   process.exit(checkCatalog() ? 0 : 1);
 }
 
-const rows = ["| # | 项 | 结果 | 摘要 |", "| :-: | :--- | :-: | :--- |"];
+const selected = onlyIds === null ? items : items.filter(([id]) => onlyIds.has(id));
+const rows = ["| # | 项 | 结果 | 耗时 | 摘要 |", "| :-: | :--- | :-: | --: | :--- |"];
 let failed = 0;
-for (const [id, name, run] of items) {
+const tStart = performance.now();
+for (const [id, name, run] of selected) {
+  const t0 = performance.now();
   const r = run();
+  const secs = (performance.now() - t0) / 1000;
   if (!r.ok) failed += 1;
-  rows.push(`| ${id} | ${name} | ${r.ok ? "✅" : "❌"} | ${r.summary} |`);
+  rows.push(`| ${id} | ${name} | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
 }
+// --full：全量之外附跑 spec_corpus --cross-check（独立等价性腿，不计入 29 项分母）
+let extraFailed = 0;
+if (wantFull) {
+  const t0 = performance.now();
+  const r = simple(["tools/spec_corpus.ts", "--cross-check"]);
+  const secs = (performance.now() - t0) / 1000;
+  if (!r.ok) extraFailed += 1;
+  rows.push(`| E16x | 语料交叉校验（--full） | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
+}
+const totalSecs = (performance.now() - tStart) / 1000;
 console.log(rows.join("\n"));
-console.log(`\n${items.length - failed} / ${items.length} 项通过；摘要与回测清单 §1 基线逐项对照。`);
-process.exit(failed > 0 ? 1 : 0);
+if (onlyIds !== null) {
+  console.log(`\n部分运行：${selected.length - failed} / ${selected.length} 项通过，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒。`);
+} else {
+  console.log(
+    `\n${items.length - failed} / ${items.length} 项通过${wantFull ? `（+ spec_corpus --cross-check ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
+      `摘要与回测清单 §1 基线逐项对照。总耗时 ${totalSecs.toFixed(1)} 秒。`,
+  );
+}
+process.exit(failed + extraFailed > 0 ? 1 : 0);

@@ -4,23 +4,16 @@
 // ============================================================================
 
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
 import { checkRegistry, syncRegistry, REGISTRY_GEN_REL } from "./diagnostics/registry_sync.ts";
 import { checkAttrRegistry, syncAttrRegistry, ATTR_GEN_REL } from "./attributes/registry_sync.ts";
 import { checkBuiltins, syncBuiltins, BUILTIN_GEN_REL, BUILTIN_JNI_DIR_REL, BUILTIN_JNI_FILES } from "./sema/builtin_sync.ts";
-import { extractSegments, isBlueprintFence as fenceIsBlueprint, type CodeSegment } from "./frontend/fence_extractor.ts";
-import { segBlueprints } from "./frontend/module_scope.ts";
-import { lex } from "./frontend/lexer.ts";
-import { parseTokens, type ParseDiagnostic } from "./frontend/rd_parser.ts";
-import { featureGate } from "./frontend/feature_gate.ts";
 import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
-import { renderSpan, makeSpan, type SourceSpan } from "./frontend/span.ts";
+import { renderSpan } from "./frontend/span.ts";
 import { exportFileTerms } from "./frontend/term_export.ts";
-import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode } from "./sema/check.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome } from "./backend/js/run.ts";
 import { loadPackage, reachableModules } from "./module/package.ts";
+import { frontendRun, siblingPath, toFileSpan, type CliDiagnostic } from "./check_file.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 
@@ -53,45 +46,8 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 `;
 
 // ---------------------------------------------------------------------------
-// parse 子命令
+// parse 子命令（检查内核在 check_file.ts——工具进程内复用同一入口）
 // ---------------------------------------------------------------------------
-
-interface CliDiagnostic {
-  readonly message: string;
-  readonly span: SourceSpan;
-  readonly code: string | null; // E0109 等门禁码；语法诊断 null
-  readonly fixRecipe: string | null;
-}
-
-interface SegmentOutcome {
-  readonly segment: CodeSegment;
-  readonly ast: ModuleFile;
-  readonly diagnostics: CliDiagnostic[];
-}
-
-interface LoadedFile {
-  readonly file: string;
-  readonly lines: readonly string[];
-  readonly fenceDiags: readonly { message: string; file: string; line: number }[];
-  readonly segs: SegmentOutcome[];
-}
-
-interface MappedDiag {
-  readonly lines: readonly string[];
-  readonly diag: CliDiagnostic;
-}
-
-/** 段内 span → 原文件 span（行号加 lineOffset - 1） */
-function toFileSpan(span: SourceSpan, seg: CodeSegment): SourceSpan {
-  const off = seg.fenceKind === "jn" ? 0 : seg.lineOffset - 1;
-  return makeSpan(
-    span.file,
-    span.startLine + off,
-    span.startCol,
-    span.endLine + off,
-    span.endCol,
-  );
-}
 
 function declSummary(ast: ModuleFile): string {
   const names = ast.items.map((d) => {
@@ -108,154 +64,15 @@ function showMessage(d: CliDiagnostic): string {
   return d.message;
 }
 
-function fromParse(file: string, d: ParseDiagnostic): CliDiagnostic {
-  if (d.code !== undefined) {
-    return { message: d.message, span: d.span, code: d.code, fixRecipe: d.fixRecipe ?? null };
-  }
-  return { message: d.message, span: d.span, code: parseErrorCode(file), fixRecipe: FIX_E0105 };
-}
-
-function siblingPath(file: string): string | null {
-  if (file.endsWith(".jni")) return `${file.slice(0, -".jni".length)}.jn`;
-  if (file.endsWith(".jn")) return `${file.slice(0, -".jn".length)}.jni`;
-  return null;
-}
-
-function isBlueprintFence(kind: string): boolean {
-  return fenceIsBlueprint(kind);
-}
-
-function loadFile(file: string, allowVnext: boolean): LoadedFile {
-  const src = readFileSync(file, "utf8");
-  const { segments, diagnostics: fenceDiags } = extractSegments(src, file);
-  const segs: SegmentOutcome[] = segments.map((segment) => {
-    const lexed = lex(segment.code, file);
-    const parsed = parseTokens(lexed.tokens, file);
-    const diagnostics: CliDiagnostic[] = [
-      ...lexed.diagnostics.map((d) => ({
-        message: `[词法] ${d.message}`,
-        span: d.span,
-        code: parseErrorCode(file),
-        fixRecipe: FIX_E0105,
-      })),
-      ...parsed.diagnostics.map((d) => fromParse(file, d)),
-    ];
-    if (!allowVnext) {
-      for (const g of featureGate(parsed.file)) {
-        diagnostics.push({
-          message: `[${g.code}] ${g.message}`,
-          span: g.span,
-          code: g.code,
-          fixRecipe: g.fixRecipe,
-        });
-      }
-    }
-    return { segment, ast: parsed.file, diagnostics };
-  });
-  return { file, lines: src.split(/\r?\n/), fenceDiags, segs };
-}
-
-function fileClean(loaded: LoadedFile): boolean {
-  return loaded.fenceDiags.length === 0 && loaded.segs.every((s) => !s.diagnostics.some((d) => blocksSema(d.code)));
-}
-
 function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
   const file = args.find((a) => !a.startsWith("--"));
   const aiJson = args.includes("--ai-json");
   const allowVnext = args.includes("--allow-vnext");
-  const runSema = cmd === "check";
   if (!file) {
     console.error(`用法：node src/jenny.ts ${cmd} <file.jn|.jni> [--ai-json] [--allow-vnext]`);
     return 1;
   }
-  const current = loadFile(file, allowVnext);
-  const sibPath = siblingPath(file);
-  const sibling = runSema && sibPath !== null && existsSync(sibPath) ? loadFile(sibPath, allowVnext) : null;
-  const jniSide = file.endsWith(".jni") ? current : sibling;
-  const jnSide = file.endsWith(".jn") ? current : sibling;
-  const pairOk = sibling !== null && jniSide !== null && jnSide !== null && fileClean(jniSide) && fileClean(jnSide);
-  const paired: MappedDiag[] = [];
-
-  if (runSema) {
-    const jniBlueprintAsts = jniSide !== null
-      ? jniSide.segs.filter((s) => isBlueprintFence(s.segment.fenceKind)).map((s) => s.ast)
-      : [];
-    const localBlueprints = file.endsWith(".jn")
-      ? (pairOk ? jniBlueprintAsts : [])
-      : jniBlueprintAsts;
-    const segInputs = current.segs.map((s) => ({ fenceKind: s.segment.fenceKind, ast: s.ast }));
-    // S1.4：包/模块图与效果推导需要文件系统视角——以入口文件为锚装载依赖闭包
-    const pkg = loadPackage(file);
-    const seen = new Set<string>();
-    const linesByFile = new Map<string, readonly string[]>([[file, current.lines]]);
-    for (const seg of current.segs) {
-      if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
-      const fileStem: string = file.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
-      // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
-      const segBps = segBlueprints(file, segInputs, seg.ast, localBlueprints);
-      for (const s of checkModule(seg.ast, segBps, fileStem, pkg, allowVnext)) {
-        const key = `${s.code}@${resolve(s.span.file)}:${s.span.startLine}:${s.span.startCol}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const diag: CliDiagnostic = {
-          message: `[${s.code}] ${s.message}`,
-          span: s.span,
-          code: s.code,
-          fixRecipe: s.fixRecipe,
-        };
-        if (resolve(s.span.file) === resolve(file) || !existsSync(s.span.file)) {
-          seg.diagnostics.push(diag);
-        } else {
-          // 跨文件落点（包级/效果诊断）：用目标文件行渲染，走 paired 通道
-          if (!linesByFile.has(s.span.file)) linesByFile.set(s.span.file, readFileSync(s.span.file, "utf8").split(/\r?\n/));
-          paired.push({ lines: linesByFile.get(s.span.file)!, diag });
-        }
-      }
-    }
-    if (pairOk && jniSide !== null && jnSide !== null) {
-      const impls = jnSide.segs.filter((s) => s.segment.fenceKind === "jn").map((s) => s.ast);
-      const blueprints = jniSide.segs.filter((s) => isBlueprintFence(s.segment.fenceKind)).map((s) => s.ast);
-      for (const seg of jniSide.segs) {
-        if (!isBlueprintFence(seg.segment.fenceKind)) continue;
-        for (const d of checkMissingImpls([seg.ast], impls)) {
-          const diag: CliDiagnostic = {
-            message: `[${d.code}] ${d.message}`,
-            span: d.span,
-            code: d.code,
-            fixRecipe: d.fixRecipe,
-          };
-          if (jniSide === current) seg.diagnostics.push(diag);
-          else paired.push({ lines: jniSide.lines, diag: { ...diag, span: toFileSpan(d.span, seg.segment) } });
-        }
-      }
-      if (jniSide === current) {
-        for (const seg of jnSide.segs) {
-          if (seg.segment.fenceKind !== "jn") continue;
-          for (const d of checkMissingEnsures(seg.ast, blueprints)) {
-            paired.push({
-              lines: jnSide.lines,
-              diag: {
-                message: `[${d.code}] ${d.message}`,
-                span: toFileSpan(d.span, seg.segment),
-                code: d.code,
-                fixRecipe: d.fixRecipe,
-              },
-            });
-          }
-        }
-      }
-    }
-  }
-
-  const totalDiags =
-    current.fenceDiags.length +
-    current.segs.reduce((n, o) => n + o.diagnostics.length, 0) +
-    paired.length;
-  // W 开头的结构化警告打印但不计入退出码（next/00 §1.7）
-  const warnings =
-    current.segs.reduce((n, o) => n + o.diagnostics.filter((d) => isWarningCode(d.code)).length, 0) +
-    paired.filter((p) => isWarningCode(p.diag.code)).length;
-  const errors = totalDiags - warnings;
+  const { current, paired, totalDiags, warnings, errors } = frontendRun(file, cmd === "check", allowVnext);
 
   if (aiJson) {
     console.log(

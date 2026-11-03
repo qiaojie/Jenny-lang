@@ -15,10 +15,14 @@
 //   // milestone: M2         实现该规则的里程碑
 //   // vnext: true           可选；以 --allow-vnext 运行，越过 E0109 门禁跑语义
 //
-// 运行：node tools/spec_corpus.ts               逐条执行，打印汇总
+// 运行：node tools/spec_corpus.ts               逐条进程内执行，打印汇总
 //       node tools/spec_corpus.ts --verbose     另打印逐条结果表
 //       node tools/spec_corpus.ts --strict      覆盖缺失也算失败（T5 起由 regress 使用）
 //       node tools/spec_corpus.ts --self-test   判定逻辑的锁定测试
+//       node tools/spec_corpus.ts --cross-check 顺序进程内 / 倒序进程内 / 逐条起进程
+//                                               三种方式各跑一遍，逐条比对退出码与
+//                                               诊断码，任何差异即失败（回归提速切片
+//                                               §3.1 等价性验收）
 // 退出码：run 失败、gap 误报、元数据错误，或 --strict 下覆盖缺失，即为 1。
 // ============================================================================
 
@@ -26,6 +30,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkFile } from "../src/check_file.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..");
@@ -183,8 +188,34 @@ interface CliJson {
   readonly pairedDiagnostics: readonly { readonly code: string }[];
 }
 
-/** 与 jenny check 完全一致：取段诊断、配对诊断与围栏诊断（记为 E0105）的短码。 */
+interface Probe {
+  readonly codes: readonly string[];
+  readonly exit: number;
+}
+
+/** 进程内检查（与 jenny check 同一内核 check_file.ts）：取段诊断、配对诊断与
+ *  围栏诊断（记为 E0105）的短码 + 等价退出码（errors > 0）。单条抛异常记为该条
+ *  实际码 `<内部异常：…>`，沿用 `<CLI 输出无法解析>` 的判定路径，整轮继续。 */
+function probe(c: Case): Probe {
+  try {
+    // 语料路径按 compilerDir 解析——进程内没有 spawnSync cwd 兜底
+    const r = checkFile(join(compilerDir, c.file), c.vnext);
+    const codes: string[] = [];
+    if (r.current.fenceDiags.length > 0) codes.push("E0105");
+    for (const s of r.current.segs) for (const d of s.diagnostics) if (d.code !== null) codes.push(short(d.code));
+    for (const p of r.paired) if (p.diag.code !== null) codes.push(short(p.diag.code));
+    return { codes: [...new Set(codes)], exit: r.errors > 0 ? 1 : 0 };
+  } catch (e) {
+    return { codes: [`<内部异常：${((e as Error).message ?? `${e}`).split("\n")[0] ?? ""}>`], exit: 1 };
+  }
+}
+
 function codesOf(c: Case): string[] {
+  return [...probe(c).codes];
+}
+
+/** 逐条起进程（cross-check 第三腿）：CLI --ai-json 真实路径。 */
+function probeCli(c: Case): Probe {
   const args = ["src/jenny.ts", "check", c.file, "--ai-json"];
   if (c.vnext) args.push("--allow-vnext");
   const r = spawnSync(process.execPath, args, { cwd: compilerDir, encoding: "utf8" });
@@ -192,13 +223,13 @@ function codesOf(c: Case): string[] {
   try {
     json = JSON.parse(r.stdout) as CliJson;
   } catch {
-    return [`<CLI 输出无法解析：${(r.stderr ?? "").split("\n")[0] ?? ""}>`];
+    return { codes: [`<CLI 输出无法解析：${(r.stderr ?? "").split("\n")[0] ?? ""}>`], exit: r.status ?? 1 };
   }
   const codes: string[] = [];
   if (json.fenceDiagnostics.length > 0) codes.push("E0105");
   for (const s of json.segments) for (const d of s.diagnostics) codes.push(short(d.code));
   for (const d of json.pairedDiagnostics) codes.push(short(d.code));
-  return [...new Set(codes)];
+  return { codes: [...new Set(codes)], exit: r.status ?? 1 };
 }
 
 function registryCodes(): Map<string, string> {
@@ -220,10 +251,39 @@ function exemptions(): Map<string, { kinds: Set<string>; why: string }> {
   return out;
 }
 
+/** --cross-check：顺序进程内 / 倒序进程内 / 逐条起进程三跑，逐条比对退出码
+ *  与诊断码集合——进程内等价性的独立验证腿，任何差异即失败。 */
+function crossCheck(cases: readonly Case[]): number {
+  const t0 = performance.now();
+  const fwd = cases.map((c) => probe(c));
+  const rev = [...cases].reverse().map((c) => probe(c));
+  const cli = cases.map((c) => probeCli(c));
+  const diffs: string[] = [];
+  const key = (v: Probe): string => `${v.exit}|${[...v.codes].sort().join(",")}`;
+  for (let i = 0; i < cases.length; i += 1) {
+    const c = cases[i]!;
+    const ka = key(fwd[i]!);
+    const kb = key(rev[cases.length - 1 - i]!);
+    const kp = key(cli[i]!);
+    if (!(ka === kb && ka === kp)) {
+      diffs.push(`${c.id}：顺序 ${ka} / 倒序 ${kb} / 进程 ${kp}`);
+    }
+  }
+  const secs = ((performance.now() - t0) / 1000).toFixed(1);
+  if (diffs.length === 0) {
+    console.log(`cross-check：${cases.length} 条 × 3 方式（顺序进程内 / 倒序进程内 / 逐条起进程）差异 0，耗时 ${secs} 秒。`);
+    return 0;
+  }
+  console.log(`cross-check：${diffs.length} 条差异（退出码|诊断码 三列比对）：`);
+  for (const d of diffs) console.log(`  ${d}`);
+  return 1;
+}
+
 function main(argv: readonly string[]): number {
   if (argv.includes("--self-test")) return selfTest();
   const verbose = argv.includes("--verbose");
   const strict = argv.includes("--strict");
+  const xcheck = argv.includes("--cross-check");
 
   const errors: string[] = [];
   const cases: Case[] = [];
@@ -240,6 +300,12 @@ function main(argv: readonly string[]): number {
     const dirCode = basename(dirname(basename(f) === "case.jn" ? dirname(f) : f));
     if (dirCode !== parsed.code) errors.push(`${rel}：放在 ${dirCode}/ 下，但 ID 属于 ${parsed.code}`);
     cases.push({ ...parsed, file: rel });
+  }
+
+  if (xcheck) {
+    for (const e of errors) console.log(`❌ ${e}`);
+    const rc = crossCheck(cases);
+    return errors.length > 0 ? 1 : rc;
   }
 
   const rows = ["| ID | 模式 | 里程碑 | 期望 | 实际 | 结果 |", "| :--- | :-: | :-: | :--- | :--- | :--- |"];
