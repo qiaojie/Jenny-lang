@@ -987,7 +987,7 @@ fn good(flag2: bool, flag: bool, own p: heap Node) {
   );
 });
 
-test("M6 |> 按被调首参模式消费左侧", () => {
+test("M6 |> 与调用同一套模态：own 要写出，mut 按形参合成", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
@@ -995,6 +995,18 @@ fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
 fn bad(own p: heap Node) {
   p |> take()
+  use(p)
+}
+`),
+    [E0211],
+  );
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+fn take(own p: heap Node) {}
+fn use(p: heap Node) {}
+fn bad(own p: heap Node) {
+  own p |> take()
   use(p)
 }
 `),

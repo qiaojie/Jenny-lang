@@ -1697,8 +1697,13 @@ class Checker {
     const hit = builtinSig(this.model, call, this.env);
     let sig = hit?.sig ?? null;
     let closureTy: CoreType | null = null;
+    // 函数值的签名现在能从绑定类型取出。捕获来源仍要记 env 边，否则 g() 把局部视图送出去时查不到。
+    if (call.callee.kind === "ident") {
+      const b = this.lookup(call.callee.name);
+      if (b?.ty?.kind === "closure") closureTy = b.ty;
+    }
     if (sig === null) {
-      closureTy = this.inferType(call.callee);
+      if (closureTy === null) closureTy = this.inferType(call.callee);
       if (closureTy !== null && closureTy.kind === "closure") {
         const ct = closureTy;
         sig = {
