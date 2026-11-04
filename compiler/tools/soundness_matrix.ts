@@ -1657,7 +1657,7 @@ function r9LayoutCases(): R8Case[] {
 //   “先 mut 再读同一绑定”。
 // - 管道左侧不能写 `mut v |>`（同样 E0105）。mut 列改按脱糖后的形参模态测：
 //   `val v |> takem()`（r11/pipe/mut），正例 `var v |> takem()`（r11/pipe/mutok）。
-// 钩子禁令 R11-M1 的三格等用户确认结构方案后再加，本轮不生成（加了会一直红，E28 过不了）。
+// 钩子禁令 R11-M1 的格在 r11m1Cases()：先按实例化可达集的裁定写期望，再改检查器。
 // ============================================================================
 
 interface R11ModeForm {
@@ -2035,9 +2035,121 @@ function r11Cases(): R8Case[] {
   return out;
 }
 
+/**
+ * R11-M1：实例化可达集（core/02 §3.4 第 9 条，用户 2026-11-04 裁定）。
+ * 公共定义用 R10_HOOK；`c` 是 `C<[]i64>`。期望按裁定写，不照抄当前检查器。
+ * 规范里的擦除入口（core/03 §3.1）能到达钩子判定的都有格；
+ * 泛型形参擦除是 E0512，超 trait 写不成，这两类不加。
+ */
+function r11m1Cases(): R8Case[] {
+  const out: R8Case[] = [];
+  const hook = R10_HOOK;
+  const cset = `val b: [2]i64 = [1, 2]; val c: C<[]i64> = C<[]i64> { t: b[0..2] };`;
+  const i64 = `val c: C<i64> = C<i64> { t: 3 };`;
+  const rej = (id: string, src: string): void => {
+    out.push({ id, src, expect: "reject", code: "E0226" });
+  };
+  const ok = (id: string, src: string, ret = "1"): void => {
+    out.push({ id, src, expect: "accept", ret });
+  };
+  const nest = (n: number, inner: string): string => {
+    let t = inner;
+    for (let i = 0; i < n; i++) t = `O<${t}>`;
+    return `${t}?`;
+  };
+  /** n 个泛型函数 g0..g(n-1)，末级写下 W<T>。callerFirst 为假时被调方写在前面。 */
+  const chain = (n: number, callerFirst: boolean): string => {
+    const fns: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const body = i === n - 1 ? `val o: W<T>? = null; return 1` : `return g${i + 1}<T>()`;
+      fns.push(`fn g${i}<T>() -> i64 { ${body} }`);
+    }
+    const ordered = callerFirst ? fns : [...fns].reverse();
+    return `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\n${ordered.join("\n")}\nfn f() -> i64 { return g0<[]i64>() }`;
+  };
+  const many = (n: number): string => {
+    const lines: string[] = [];
+    for (let i = 0; i < n; i++) lines.push(`val a${i}: O<[${i + 1}]i64>? = null;`);
+    lines.push(`val w: W<[]i64>? = null;`, `return 1`);
+    return `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct O<T> { x: T? }\nfn f() -> i64 {\n  ${lines.join("\n  ")}\n}`;
+  };
+  const mw = `fn mw<T>() -> i64 { val o: W<T>? = null; return 1 }`;
+  const two = `struct W<T> { v: T }
+impl<T> W<T> { pub fn drop(own self) { } }
+struct C<T> { t: T }
+trait Tr { fn a(self) -> i64; fn w(self) -> i64 }
+impl<T> Tr for C<T> { fn a(self) -> i64 { return 1 } fn w(self) -> i64 { val o: W<T>? = null; return 1 } }`;
+
+  // ---- 应报 E0226：擦除来源进字段 / 数组 / 返回值 / 泛型宿主，调不调用都算 ----
+  rej("r11m1/field/call", `${hook}\nstruct H { d: dyn Tr }\nfn f() -> i64 { ${cset} val h: H = H { d: c }; return h.d.w() }`);
+  rej("r11m1/field/idle", `${hook}\nstruct H { d: dyn Tr }\nfn f() -> i64 { ${cset} val h: H = H { d: c }; return 1 }`);
+  rej("r11m1/field/copy", `${hook}\nstruct H { d: dyn Tr }\nfn f() -> i64 { ${cset} val h: H = H { d: c }; val e: dyn Tr = h.d; return e.w() }`);
+  rej("r11m1/local/idle", `${hook}\nfn f() -> i64 { ${cset} val d: dyn Tr = c; return 1 }`);
+  rej("r11m1/arr/call", `${hook}\nfn f() -> i64 { ${cset} val a: [1]dyn Tr = [c]; return a[0].w() }`);
+  rej("r11m1/ret/call", `${hook}\nfn mk(p: C<[]i64>) -> dyn Tr { return p }\nfn f() -> i64 { ${cset} val d: dyn Tr = mk(c); return d.w() }`);
+  rej("r11m1/host/call", `${hook}\nstruct Bx<U> { x: U }\nfn f() -> i64 { ${cset} val h: Bx<dyn Tr> = Bx<dyn Tr> { x: c }; return h.x.w() }`);
+  rej("r11m1/dyn/other", `${two}\nfn f() -> i64 { ${cset} val d: dyn Tr = c; return d.a() }`);
+  // 规范另列的擦除入口：赋值、枚举载荷、调用实参（不调方法）、闭包形参、元组元素。实测都能过检查，dynBind 记下来源。
+  rej("r11m1/asg/idle", `${hook}\nfn f() -> i64 { ${cset} val z: C<i64> = C<i64> { t: 1 }; var d: dyn Tr = z; d = c; return 1 }`);
+  rej("r11m1/enum/idle", `${hook}\nenum Wrap { Item(dyn Tr), No }\nfn f() -> i64 { ${cset} val w: Wrap = Wrap.Item(c); return 1 }`);
+  rej("r11m1/call/idle", `${hook}\nfn g(a: dyn Tr) -> i64 { return 1 }\nfn f() -> i64 { ${cset} return g(c) }`);
+  rej("r11m1/clo/idle", `${hook}\nfn f() -> i64 { ${cset} val g = fn[](a: dyn Tr) -> i64 { return 1 }; return g(c) }`);
+  rej("r11m1/tup/idle", `${hook}\nfn f() -> i64 { ${cset} val t: (dyn Tr, i64) = (c, 1); return 1 }`);
+
+  // ---- 默认体转发 Self：泛型 impl 只有调用才查；非泛型 impl 不调用也查 ----
+  const defBody = `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct C<T> { t: T }\n${mw}\ntrait Tr { fn w(self) -> i64 { return mw<Self>() } }`;
+  rej("r11m1/def/call", `${defBody}\nimpl<T> Tr for C<T> { }\nfn f() -> i64 { ${cset} return c.w() }`);
+  ok("r11m1/def/idle", `${defBody}\nimpl<T> Tr for C<T> { }\nfn f() -> i64 { ${cset} return 1 }`);
+  // §18.4 第三例：V 含 []i64。交接写“构造后 c.w()”，接收者是这个 V，不是 C。
+  const vhook = `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\n${mw}\nstruct V { s: []i64 }\ntrait Tr { fn w(self) -> i64 { return mw<Self>() } }\nimpl Tr for V { }`;
+  rej("r11m1/v/call", `${vhook}\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val v: V = V { s: b[0..2] }; return v.w() }`);
+  rej("r11m1/v/idle", `${vhook}\nfn f() -> i64 { return 1 }`);
+  ok("r11m1/v/ok", `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\n${mw}\nstruct V { s: i64 }\ntrait Tr { fn w(self) -> i64 { return mw<Self>() } }\nimpl Tr for V { }\nfn f() -> i64 { val v: V = V { s: 4 }; return v.w() }`);
+
+  // ---- 深度、转发链、单函数类型数、多态递归 ----
+  rej("r11m1/deep/w8", `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct O<T> { x: T? }\nfn f() -> i64 { val o: ${nest(8, "W<[]i64>")} = null; return 1 }`);
+  ok("r11m1/deep/wi8", `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct O<T> { x: T? }\nfn f() -> i64 { val o: ${nest(8, "W<i64>")} = null; return 1 }`);
+  ok("r11m1/deep/i10", `struct O<T> { x: T? }\nfn f() -> i64 { val o: ${nest(10, "i64")} = null; return 1 }`);
+  // 调用方先声明：实测 9 级已报 E0226（8 轮的最后一轮还能再传给 f），10 级起才放行。9 级作锁，12 与 20 是洞。
+  rej("r11m1/ch/c9", chain(9, true));
+  rej("r11m1/ch/c12", chain(12, true));
+  rej("r11m1/ch/c20", chain(20, true));
+  rej("r11m1/ch/k3", chain(3, true));
+  rej("r11m1/ch/k7", chain(7, true));
+  rej("r11m1/ch/e12", chain(12, false));
+  rej("r11m1/cap/n419", many(419));
+  rej("r11m1/cap/n10", many(10));
+  rej("r11m1/rec/arr", `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\nfn r<T>(n: i64) -> i64 { val o: W<T>? = null; if n == 0 { return 1 } return r<[1]T>(n - 1) }\nfn f() -> i64 { return r<i64>(0) }`);
+  rej("r11m1/rec/slice", `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\nfn r<T>(n: i64) -> i64 { val o: W<T>? = null; if n == 0 { return 1 } return r<[]T>(n - 1) }\nfn f() -> i64 { return r<i64>(1) }`);
+  ok("r11m1/rec/plain", `fn r<T>(n: i64) -> i64 { if n == 0 { return 1 } return r<[1]T>(n - 1) }\nfn f() -> i64 { return r<i64>(0) }`);
+
+  // ---- 锁：不该因为“有这个值”就查泛型方法；bound 只算实际调用的方法 ----
+  ok("r11m1/only/c", `${hook}\nfn f() -> i64 { ${cset} return 1 }`);
+  ok("r11m1/bound/a", `${two}\nfn g<U: Tr>(x: U) -> i64 { return x.a() }\nfn f() -> i64 { ${cset} return g(c) }`);
+  ok("r11m1/ok/field", `${hook}\nstruct H { d: dyn Tr }\nfn f() -> i64 { ${i64} val h: H = H { d: c }; return h.d.w() }`);
+  ok("r11m1/ok/arr", `${hook}\nfn f() -> i64 { ${i64} val a: [1]dyn Tr = [c]; return a[0].w() }`);
+  ok("r11m1/ok/host", `${hook}\nstruct Bx<U> { x: U }\nfn f() -> i64 { ${i64} val h: Bx<dyn Tr> = Bx<dyn Tr> { x: c }; return h.x.w() }`);
+  ok("r11m1/ok/asg", `${hook}\nfn f() -> i64 { ${i64} var d: dyn Tr = c; d = c; return d.w() }`);
+  ok("r11m1/ok/enum", `${hook}\nenum Wrap { Item(dyn Tr), No }\nfn f() -> i64 { ${i64} val w: Wrap = Wrap.Item(c); return 1 }`);
+  ok("r11m1/ok/call", `${hook}\nfn g(a: dyn Tr) -> i64 { return 1 }\nfn f() -> i64 { ${i64} return g(c) }`);
+  ok("r11m1/ok/clo", `${hook}\nfn f() -> i64 { ${i64} val g = fn[](a: dyn Tr) -> i64 { return 1 }; return g(c) }`);
+  ok("r11m1/ok/tup", `${hook}\nfn f() -> i64 { ${i64} val t: (dyn Tr, i64) = (c, 1); return 1 }`);
+
+  // ---- 锁：写死的 W<[]i64> 在哪都查，含未调用 ----
+  const bare = `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }`;
+  rej("r11m1/hard/fn", `${bare}\nfn hidden() -> i64 { val o: W<[]i64>? = null; return 1 }\nfn f() -> i64 { return 1 }`);
+  rej("r11m1/hard/impl", `${bare}\nstruct P { x: i64 }\nimpl P { fn hidden(self) -> i64 { val o: W<[]i64>? = null; return 1 } }\nfn f() -> i64 { return 1 }`);
+  rej("r11m1/hard/mw", `${bare}\n${mw}\nfn hidden() -> i64 { return mw<[]i64>() }\nfn f() -> i64 { return 1 }`);
+  rej("r11m1/hard/gfn", `${bare}\nfn g<T>() -> i64 { val o: W<[]i64>? = null; return 1 }\nfn f() -> i64 { return 1 }`);
+  rej("r11m1/hard/gimp", `${bare}\nstruct C<T> { t: T }\nimpl<T> C<T> { fn hidden(self) -> i64 { val o: W<[]i64>? = null; return 1 } }\nfn f() -> i64 { return 1 }`);
+  rej("r11m1/hard/tdef", `${bare}\ntrait Tr { fn w(self) -> i64 { val o: W<[]i64>? = null; return 1 } }\nfn f() -> i64 { return 1 }`);
+  rej("r11m1/hard/clo", `${hook}\nfn g(a: dyn Tr) -> i64 { val k = fn[a]() -> i64 { return a.w() }; return k() }\nfn f() -> i64 { ${cset} return g(c) }`);
+  return out;
+}
+
 function r8MatrixCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
-  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases()]) {
+  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases(), ...r11m1Cases()]) {
     out.push({
       cell: { id: c.id, source: c.src, expect: c.expect, expectCode: c.code, expectRet: c.ret, expectOutcome: c.outcome, fresh: c.fresh, forbid: c.forbid },
       unit: unitOf(`type/${c.id}`, c.src),
