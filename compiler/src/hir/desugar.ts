@@ -524,7 +524,8 @@ export function desugarExpr(e: Expr): CoreExpr {
         items: e.items.map(desugarExpr),
         span: e.span,
       };
-    case "CallExpr":
+    case "CallExpr": {
+      const implId = curNotes?.callInst.get(e)?.v.implId;
       return {
         kind: "call",
         callee: desugarExpr(e.callee),
@@ -532,7 +533,9 @@ export function desugarExpr(e: Expr): CoreExpr {
           (a): CoreArg => ({ mode: a.mode, expr: desugarExpr(a.value), span: a.span }),
         ),
         span: e.span,
+        ...(implId !== undefined ? { implId } : {}),
       };
+    }
     case "ConstructExpr": {
       if (e.head.kind === "RecordHead" && e.init.kind === "FieldInits") {
         const path = e.head.type.path;
@@ -610,6 +613,7 @@ export function desugarExpr(e: Expr): CoreExpr {
       // 不能降为普通调用——left 的消费模式由被调形参（own/mut/默认）决定，
       // 签名在检查器侧才可见；保持 pipe 节点，各消费者按契约解释
       const at = e.args.findIndex((a) => a.value === null);
+      const implId = curNotes?.callInst.get(e)?.v.implId;
       return {
         kind: "pipe",
         left: desugarExpr(e.left),
@@ -619,6 +623,7 @@ export function desugarExpr(e: Expr): CoreExpr {
           .filter((a) => a.value !== null)
           .map((a): CoreArg => ({ mode: null, expr: desugarExpr(a.value!), span: a.span })),
         span: e.span,
+        ...(implId !== undefined ? { implId } : {}),
       };
     }
     case "CatchExpr": {

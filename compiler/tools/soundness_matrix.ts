@@ -32,6 +32,8 @@ interface Cell {
   readonly expectOutcome?: "fail" | "fault";
   /** R8-M5：在全新解析的 AST 上装载运行（jenny run 路径——AST 上没有检查器注解） */
   readonly fresh?: boolean;
+  /** R11：这些码出现即算未通过（级联诊断锁；expectCode 只要求出现，不管多出来的码） */
+  readonly forbid?: readonly string[];
 }
 
 function unitOf(id: string, text: string): Unit {
@@ -1114,6 +1116,8 @@ interface R8Case {
   readonly ret?: string;
   readonly outcome?: "fail" | "fault";
   readonly fresh?: boolean;
+  /** 这些诊断码出现即算本格未通过（R11 级联锁） */
+  readonly forbid?: readonly string[];
 }
 
 const R8_W = `struct W<T> { v: T }`;
@@ -1640,11 +1644,402 @@ function r9LayoutCases(): R8Case[] {
   return out;
 }
 
+// ============================================================================
+// R11 调用形态 × 模态（验收报告 §18）
+//
+// 每格一个完整程序，`fn f` 为驱动入口。模态列用 UniqueMove（Vec<i64>），
+// 结果绑定写明 i64，避免 E0311 把所有权洞盖住。
+//
+// 不适用、不生成格（原因写在这里，不留空格）：
+// - 算符 `+` / `[]` ×「mut 传只读绑定」：`mut` 不是表达式。`p + mut v`、`p[mut v]`
+//   解析失败（E0105）。调用实参的 mut 只在调用括号里由文法吃掉；函数类型 `fn(mut T)` 可以。
+// - 算符 `+` / `[]` ×「mut 借用期间读」：二元与下标各只有一个操作数，同一次运算写不出
+//   “先 mut 再读同一绑定”。
+// - 管道左侧不能写 `mut v |>`（同样 E0105）。mut 列改按脱糖后的形参模态测：
+//   `val v |> takem()`（r11/pipe/mut），正例 `var v |> takem()`（r11/pipe/mutok）。
+// 钩子禁令 R11-M1 的三格等用户确认结构方案后再加，本轮不生成（加了会一直红，E28 过不了）。
+// ============================================================================
+
+interface R11ModeForm {
+  readonly id: string;
+  readonly pre: string;
+  /** 写在 val/var v 之前，各列共用（见证值等） */
+  readonly setup?: string;
+  readonly ownSetup?: string;
+  readonly omitSetup?: string;
+  readonly mutSetup?: string;
+  readonly durSetup?: string;
+  readonly posSetup?: string;
+  /** 消费 v、结果为 i64 的表达式 */
+  readonly own: string;
+  readonly omit: string;
+  readonly mut?: string;
+  readonly dur?: string;
+  /** 模态语句写在内层函数里，f 只负责用具体类型调用 */
+  readonly wrap?: { readonly sig: string; readonly call: string };
+}
+
+function r11Cases(): R8Case[] {
+  const out: R8Case[] = [];
+  const look = "fn look(x: Vec<i64>) -> i64 { return 1 }";
+  const addMode = (form: R11ModeForm): void => {
+    const pre = `${look}\n${form.pre}`;
+    const mk = (
+      col: string,
+      setup: string,
+      decl: string,
+      rest: string,
+      expect: "reject" | "accept",
+      code?: string,
+      ret?: string,
+    ): void => {
+      const body = [setup, decl, rest].filter((s) => s !== "").join("\n  ");
+      const src = form.wrap === undefined
+        ? `${pre}\nfn f() -> i64 {\n  ${body}\n}`
+        : `${pre}\n${form.wrap.sig} {\n  ${body}\n}\nfn f() -> i64 {\n  ${form.wrap.call}\n}`;
+      out.push({ id: `r11/${form.id}/${col}`, src, expect, code, ret });
+    };
+    const ownS = form.ownSetup ?? form.setup ?? "";
+    const omitS = form.omitSetup ?? ownS;
+    const posS = form.posSetup ?? ownS;
+    const mutS = form.mutSetup ?? form.setup ?? "";
+    const durS = form.durSetup ?? form.setup ?? "";
+    const v = "val v: Vec<i64> = Vec.new();";
+    // 结果绑定不用 a/b：bound 与 dyn 的接收者参数就叫 a，同名会把第二次调用打到 i64 上。
+    mk("own2", ownS, v, `val x: i64 = ${form.own}; val y: i64 = ${form.own}; return x + y`, "reject", "E0201");
+    mk("read", ownS, v, `val x: i64 = ${form.own}; return x + look(v)`, "reject", "E0201");
+    mk("omit", omitS, v, `return ${form.omit}`, "reject", "E0211");
+    if (form.mut !== undefined) mk("mut", mutS, v, `return ${form.mut}`, "reject", "E0106");
+    if (form.dur !== undefined) mk("dur", durS, "var v: Vec<i64> = Vec.new();", `return ${form.dur}`, "reject", "E0106");
+    mk("pos", posS, v, `return ${form.own}`, "accept", undefined, "1");
+  };
+
+  const freePre = [
+    "fn take(own v: Vec<i64>) -> i64 { return 1 }",
+    "fn takem(mut v: Vec<i64>) -> i64 { return 1 }",
+    "fn freem(mut a: Vec<i64>, b: Vec<i64>) -> i64 { return 1 }",
+  ].join("\n");
+  addMode({
+    id: "free",
+    pre: freePre,
+    own: "take(own v)",
+    omit: "take(v)",
+    mut: "takem(mut v)",
+    dur: "freem(mut v, v)",
+  });
+  addMode({
+    id: "gfn",
+    pre: [
+      "fn gtake<T>(own v: Vec<i64>, x: T) -> i64 { return 1 }",
+      "fn gtakem<T>(mut v: Vec<i64>, x: T) -> i64 { return 1 }",
+      "fn gfreem<T>(mut a: Vec<i64>, b: Vec<i64>, x: T) -> i64 { return 1 }",
+    ].join("\n"),
+    own: "gtake(own v, 1)",
+    omit: "gtake(v, 1)",
+    mut: "gtakem(mut v, 1)",
+    dur: "gfreem(mut v, v, 1)",
+  });
+
+  const methPre = [
+    "struct P { x: i64 }",
+    "impl P {",
+    "  fn m(self, own v: Vec<i64>) -> i64 { return 1 }",
+    "  fn mm(self, mut v: Vec<i64>) -> i64 { return 1 }",
+    "  fn md(self, mut a: Vec<i64>, b: Vec<i64>) -> i64 { return 1 }",
+    "}",
+  ].join("\n");
+  addMode({
+    id: "meth",
+    pre: methPre,
+    setup: "val p: P = P { x: 1 };",
+    own: "p.m(own v)",
+    omit: "p.m(v)",
+    mut: "p.mm(mut v)",
+    dur: "p.md(mut v, v)",
+  });
+
+  const trPre = [
+    "struct P { x: i64 }",
+    "trait Tr {",
+    "  fn m(self, own v: Vec<i64>) -> i64",
+    "  fn mm(self, mut v: Vec<i64>) -> i64",
+    "  fn md(self, mut a: Vec<i64>, b: Vec<i64>) -> i64",
+    "}",
+    "impl Tr for P {",
+    "  fn m(self, own v: Vec<i64>) -> i64 { return 1 }",
+    "  fn mm(self, mut v: Vec<i64>) -> i64 { return 1 }",
+    "  fn md(self, mut a: Vec<i64>, b: Vec<i64>) -> i64 { return 1 }",
+    "}",
+  ].join("\n");
+  addMode({
+    id: "tr",
+    pre: trPre,
+    setup: "val p: P = P { x: 1 };",
+    own: "p.m(own v)",
+    omit: "p.m(v)",
+    mut: "p.mm(mut v)",
+    dur: "p.md(mut v, v)",
+  });
+  addMode({
+    id: "bound",
+    pre: trPre,
+    own: "a.m(own v)",
+    omit: "a.m(v)",
+    mut: "a.mm(mut v)",
+    dur: "a.md(mut v, v)",
+    wrap: { sig: "fn g<T: Tr>(a: T) -> i64", call: "val p: P = P { x: 1 }; return g(p)" },
+  });
+  addMode({
+    id: "dyn",
+    pre: trPre,
+    own: "a.m(own v)",
+    omit: "a.m(v)",
+    mut: "a.mm(mut v)",
+    dur: "a.md(mut v, v)",
+    wrap: { sig: "fn d(a: dyn Tr) -> i64", call: "val p: P = P { x: 1 }; return d(p)" },
+  });
+
+  addMode({
+    id: "inh",
+    pre: [
+      "struct P { x: i64 }",
+      "impl P {",
+      "  fn am(own v: Vec<i64>) -> i64 { return 1 }",
+      "  fn ama(mut v: Vec<i64>) -> i64 { return 1 }",
+      "  fn ama2(mut a: Vec<i64>, b: Vec<i64>) -> i64 { return 1 }",
+      "}",
+    ].join("\n"),
+    own: "P.am(own v)",
+    omit: "P.am(v)",
+    mut: "P.ama(mut v)",
+    dur: "P.ama2(mut v, v)",
+  });
+  addMode({
+    id: "ginh",
+    pre: [
+      "struct Q<T> { x: T }",
+      "impl<T> Q<T> {",
+      "  fn am(t: T, own v: Vec<i64>) -> i64 { return 1 }",
+      "  fn ama(t: T, mut v: Vec<i64>) -> i64 { return 1 }",
+      "  fn ama2(t: T, mut a: Vec<i64>, b: Vec<i64>) -> i64 { return 1 }",
+      "}",
+    ].join("\n"),
+    setup: "val n: i64 = 1;",
+    own: "Q.am(n, own v)",
+    omit: "Q.am(n, v)",
+    mut: "Q.ama(n, mut v)",
+    dur: "Q.ama2(n, mut v, v)",
+  });
+
+  const amPre = (owner: string): string => [
+    `struct ${owner} { x: i64 }`,
+    "trait Am {",
+    "  fn am(own v: Vec<i64>) -> i64",
+    "  fn ama(mut v: Vec<i64>) -> i64",
+    "  fn ama2(mut a: Vec<i64>, b: Vec<i64>) -> i64",
+    "}",
+    `impl Am for ${owner} {`,
+    "  fn am(own v: Vec<i64>) -> i64 { return 1 }",
+    "  fn ama(mut v: Vec<i64>) -> i64 { return 1 }",
+    "  fn ama2(mut a: Vec<i64>, b: Vec<i64>) -> i64 { return 1 }",
+    "}",
+  ].join("\n");
+  addMode({
+    id: "tassoc",
+    pre: amPre("R"),
+    own: "R.am(own v)",
+    omit: "R.am(v)",
+    mut: "R.ama(mut v)",
+    dur: "R.ama2(mut v, v)",
+  });
+  addMode({
+    id: "tf",
+    pre: amPre("P"),
+    own: "T.am(own v)",
+    omit: "T.am(v)",
+    mut: "T.ama(mut v)",
+    dur: "T.ama2(mut v, v)",
+    wrap: { sig: "fn tf<T: Am>() -> i64", call: "return tf<P>()" },
+  });
+
+  addMode({
+    id: "fv",
+    pre: freePre,
+    ownSetup: "val g: fn(own Vec<i64>) -> i64 = take;",
+    mutSetup: "val g: fn(mut Vec<i64>) -> i64 = takem;",
+    durSetup: "val g: fn(mut Vec<i64>, Vec<i64>) -> i64 = freem;",
+    own: "g(own v)",
+    omit: "g(v)",
+    mut: "g(mut v)",
+    dur: "g(mut v, v)",
+  });
+  addMode({
+    id: "gfv",
+    pre: [
+      "fn gtake<T>(x: T, own v: Vec<i64>) -> i64 { return 1 }",
+      "fn gtakem<T>(x: T, mut v: Vec<i64>) -> i64 { return 1 }",
+      "fn gfreem<T>(x: T, mut a: Vec<i64>, b: Vec<i64>) -> i64 { return 1 }",
+    ].join("\n"),
+    ownSetup: "val g: fn(i64, own Vec<i64>) -> i64 = gtake;",
+    mutSetup: "val g: fn(i64, mut Vec<i64>) -> i64 = gtakem;",
+    durSetup: "val g: fn(i64, mut Vec<i64>, Vec<i64>) -> i64 = gfreem;",
+    own: "g(1, own v)",
+    omit: "g(1, v)",
+    mut: "g(1, mut v)",
+    dur: "g(1, mut v, v)",
+  });
+  addMode({
+    id: "clo",
+    pre: "",
+    ownSetup: "val g: fn(own Vec<i64>) -> i64 = fn(own x: Vec<i64>) -> i64 { return 1 };",
+    mutSetup: "val g: fn(mut Vec<i64>) -> i64 = fn(mut x: Vec<i64>) -> i64 { return 1 };",
+    durSetup: "val g: fn(mut Vec<i64>, Vec<i64>) -> i64 = fn(mut x: Vec<i64>, y: Vec<i64>) -> i64 { return 1 };",
+    own: "g(own v)",
+    omit: "g(v)",
+    mut: "g(mut v)",
+    dur: "g(mut v, v)",
+  });
+  addMode({
+    id: "cloimm",
+    pre: "",
+    // 形参名避开结果绑定 x：写在 `val x = (fn(own x: …)…)` 里会把形参和绑定打成 E0345。
+    own: "(fn(own z: Vec<i64>) -> i64 { return 1 })(own v)",
+    omit: "(fn(own z: Vec<i64>) -> i64 { return 1 })(v)",
+    mut: "(fn(mut z: Vec<i64>) -> i64 { return 1 })(mut v)",
+    dur: "(fn(mut z: Vec<i64>, w: Vec<i64>) -> i64 { return 1 })(mut v, v)",
+  });
+  addMode({
+    id: "pipe",
+    pre: freePre,
+    own: "own v |> take()",
+    omit: "v |> take()",
+    mut: "v |> takem()",
+    dur: "v |> freem(_, v)",
+  });
+  // mut / dur 不适用，原因见本节头注。
+  addMode({
+    id: "opadd",
+    pre: `struct P { x: i64 }\nimpl P { @operator("+") fn add(self, own v: Vec<i64>) -> i64 { return 1 } }`,
+    setup: "val p: P = P { x: 1 };",
+    own: "p + own v",
+    omit: "p + v",
+  });
+  addMode({
+    id: "opidx",
+    pre: `struct P { x: i64 }\nimpl P { @operator("[]") fn at(self, own v: Vec<i64>) -> i64 { return 1 } }`,
+    setup: "val p: P = P { x: 1 };",
+    own: "p[own v]",
+    omit: "p[v]",
+  });
+
+  // 管道 mut 正例：var 可以，关键字写不出，按形参模态合成后仍应接受。
+  out.push({
+    id: "r11/pipe/mutok",
+    src: `fn takem(mut v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { var v: Vec<i64> = Vec.new(); return v |> takem() }`,
+    expect: "accept",
+    ret: "1",
+  });
+
+  // 管道类型：脱糖后的实参必须和直接调用同一套相容规则。f 的返回类型与被调返回类型一致，避免返回类型先把格染绿。
+  const idTk = `fn id64(a: i64) -> i64 { return a }\nfn tk8(a: u8) -> u8 { return a }`;
+  out.push({ id: "r11/pipe/ty/u8", src: `${idTk}\nfn f() -> u8 { return id64(300) |> tk8() }`, expect: "reject", code: "E0345" });
+  out.push({ id: "r11/pipe/ty/u8direct", src: `${idTk}\nfn f() -> u8 { return tk8(id64(300)) }`, expect: "reject", code: "E0345" });
+  out.push({
+    id: "r11/pipe/ty/bool",
+    src: `fn tb() -> bool { return true }\nfn tk(a: i64) -> i64 { return a + 1 }\nfn f() -> i64 { return tb() |> tk() }`,
+    expect: "reject",
+    code: "E0345",
+  });
+  out.push({
+    id: "r11/pipe/ty/str",
+    src: `fn tk(a: i64) -> i64 { return a + 1 }\nfn f() -> i64 { return "x" |> tk() }`,
+    expect: "reject",
+    code: "E0345",
+  });
+  // heap T 传给 T：compat 故意放过，归 E0216，不归 E0345（与直接调用 tk(th()) 相同）。
+  out.push({
+    id: "r11/pipe/ty/heap",
+    src: `fn th() -> heap i64 { return new heap i64 { 1 } }\nfn tk(a: i64) -> i64 { return a + 1 }\nfn f() -> i64 { return th() |> tk() }`,
+    expect: "reject",
+    code: "E0216",
+  });
+  out.push({
+    id: "r11/pipe/ty/hole",
+    src: `fn tb() -> bool { return true }\nfn tk2(a: i64, b: bool) -> i64 { return a }\nfn f() -> i64 { return tb() |> tk2(_, true) }`,
+    expect: "reject",
+    code: "E0345",
+  });
+  out.push({
+    id: "r11/pipe/ty/ok",
+    src: `fn id64(a: i64) -> i64 { return a }\nfn f() -> i64 { return id64(1) |> id64() }`,
+    expect: "accept",
+    ret: "1",
+  });
+
+  // m2：泛型 impl 把 Self 写成 W<T> 不应 E0511；写 Self、写裸 P 是锁；写死 W<i32> 仍拒绝。
+  const m2w = `struct W<T> { v: T }\ntrait Mk { fn mk(own a: Self) -> Self }`;
+  out.push({
+    id: "r11/m2/wt",
+    src: `${m2w}\nimpl<T> Mk for W<T> { fn mk(own a: W<T>) -> W<T> { return a } }\nfn f() -> i64 { val n: u8 = 1; val w: W<u8> = W { v: n }; val o: W<u8> = W.mk(own w); return o.v.as<i64>() }`,
+    expect: "accept",
+    ret: "1",
+  });
+  out.push({
+    id: "r11/m2/self",
+    src: `${m2w}\nimpl<T> Mk for W<T> { fn mk(own a: Self) -> Self { return a } }\nfn f() -> i64 { val n: u8 = 1; val w: W<u8> = W { v: n }; val o: W<u8> = W.mk(own w); return o.v.as<i64>() }`,
+    expect: "accept",
+    ret: "1",
+  });
+  out.push({
+    id: "r11/m2/p",
+    src: `struct P { x: i64 }\ntrait Mk { fn mk(own a: Self) -> Self }\nimpl Mk for P { fn mk(own a: P) -> P { return a } }\nfn f() -> i64 { val p: P = P { x: 7 }; val q: P = P.mk(own p); return q.x }`,
+    expect: "accept",
+    ret: "7",
+  });
+  out.push({
+    id: "r11/m2/bad",
+    src: `${m2w}\nimpl<T> Mk for W<T> { fn mk(own a: W<i32>) -> W<i32> { return a } }\nfn f() -> i64 { return 1 }`,
+    expect: "reject",
+    code: "E0511",
+  });
+  // 嵌套位置同样把与 for 类型相同的写法当成 Self（sigKey 须递归，不只比根）。
+  out.push({
+    id: "r11/m2/nest",
+    src: `struct Hold<T> { v: T }\nstruct W<T> { v: T }\ntrait Nest { fn mk(own a: Hold<Self>) -> Hold<Self> }\nimpl<T> Nest for W<T> { fn mk(own a: Hold<W<T>>) -> Hold<W<T>> { return a } }\nfn f() -> i64 { return 1 }`,
+    expect: "accept",
+    ret: "1",
+  });
+
+  // m3：级联诊断。forbid 命中即失败；无参歧义调用只有 E0518，用来锁住“不要把真 E0518 一起删掉”。
+  out.push({
+    id: "r11/m3/over",
+    src: `struct P { x: i64 }\nimpl P { fn mk() -> i64 { return 1 } }\ntrait Mk { fn mk() -> i64 }\nimpl Mk for P { fn mk() -> i64 { return 2 } }\nfn f() -> i64 { return P.mk() }`,
+    expect: "reject",
+    code: "E0317",
+    forbid: ["E0518", "E0346"],
+  });
+  out.push({
+    id: "r11/m3/args",
+    src: `struct W<T> { v: T }\nimpl W<i32> { fn z(a: W<i32>) -> i64 { return a.v.as<i64>() } }\nimpl W<u8> { fn z(a: W<u8>) -> i64 { return a.v.as<i64>() } }\nfn f() -> i64 { val w: W<i32> = W { v: 1 }; return W.z(w) }`,
+    expect: "reject",
+    code: "E0518",
+    forbid: ["E0346"],
+  });
+  out.push({
+    id: "r11/m3/zero",
+    src: `struct W<T> { v: T }\nimpl W<i32> { fn z() -> i64 { return 1 } }\nimpl W<u8> { fn z() -> i64 { return 2 } }\nfn f() -> i64 { return W.z() }`,
+    expect: "reject",
+    code: "E0518",
+    forbid: ["E0346"],
+  });
+  return out;
+}
+
 function r8MatrixCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
-  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases()]) {
+  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases()]) {
     out.push({
-      cell: { id: c.id, source: c.src, expect: c.expect, expectCode: c.code, expectRet: c.ret, expectOutcome: c.outcome, fresh: c.fresh },
+      cell: { id: c.id, source: c.src, expect: c.expect, expectCode: c.code, expectRet: c.ret, expectOutcome: c.outcome, fresh: c.fresh, forbid: c.forbid },
       unit: unitOf(`type/${c.id}`, c.src),
     });
   }
@@ -1868,7 +2263,16 @@ function runCells(matrix: string, cells: { cell: Cell; unit: Unit }[], verbose: 
     // 判定：expectCode 单元须拒绝（wrongcode 不算缺陷但单列）；其余按 expect。
     // 验收 Minor2：非法格里的 parse/vnext 不算通过——记显式跳过（理由=状态本身），
     // 单列统计；合法格里 parse/vnext 仍是缺陷（生成器坏格）。
-    if (cell.expectCode !== undefined) {
+    // R11：forbid 命中即缺陷（级联诊断锁）。expectCode 只要求出现，多出来的码本来不算失败。
+    const forbidHit = cell.forbid?.find((fc) => codes.some((c) => c.startsWith(fc)));
+    if (forbidHit !== undefined) {
+      v = {
+        ...v,
+        status: "wrongcode",
+        detail: [v.detail, `出现禁止码 ${forbidHit}`].filter((s) => s !== "").join(" "),
+      };
+      bad.push(v);
+    } else if (cell.expectCode !== undefined) {
       if (v.status !== "reject" && v.status !== "wrongcode") bad.push(v);
     } else if (cell.expect === "reject") {
       if (v.status === "parse" || v.status === "vnext") skipped.push(v);

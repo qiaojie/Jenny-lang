@@ -32,6 +32,7 @@ import { armTailExpr } from "../hir/core_ast.ts";
 import { skip } from "./skip_audit.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
 import {
+  assocFnCandidate,
   autoDeref,
   builtinSig,
   elemType,
@@ -1060,6 +1061,8 @@ class Checker {
     const peeled = this.peelOwn(expr);
     if (consuming || peeled.owned) this.ownPlace(peeled.expr);
     else if (destTy !== null && this.isDynTy(peelNullable(destTy))) this.checkExpr(expr);
+    // 用户下标算符的操作数是调用实参。rootPath 会把它收成容器本身，copyPlace 就不再看 own。
+    else if (expr.kind === "index" && this.indexOpCall(expr) !== null) this.checkExpr(expr);
     else if (this.rootPath(expr) !== null) this.copyPlace(expr);
     else this.checkExpr(expr);
   }
@@ -1083,6 +1086,11 @@ class Checker {
     // S1.3 B1：视图返回（含 `T → dyn` 隐式擦除）是借用/视图转发，不是拥有值移交
     const rt = this.curRet;
     if (!skipView && isView(this.model, rt, this.viewParams)) {
+      this.checkExprOnce(value);
+      return;
+    }
+    // 用户下标算符：返回的是调用结果，不是容器。先走调用，避免 rootPath 把 `p[own v]` 当成返回 p。
+    if (value.kind === "index" && this.indexOpCall(value) !== null) {
       this.checkExprOnce(value);
       return;
     }
@@ -1355,6 +1363,7 @@ class Checker {
             ...e.args.slice(e.at),
           ],
           span: e.span,
+          ...(e.implId !== undefined ? { implId: e.implId } : {}),
         };
         const r = this.callApply(fake).result;
         if (r.size > 0) for (const t of r) out.add(t);
@@ -1656,6 +1665,12 @@ class Checker {
     if (c.kind === "opaque" && c.path !== null) {
       const joined = c.path.join(".");
       if (this.impls.has(joined) || this.model.sigs.has(joined)) return joined;
+      if (c.path.length >= 2) {
+        const owner = c.path[c.path.length - 2]!;
+        const member = c.path[c.path.length - 1]!;
+        const hit = assocFnCandidate(this.model, owner, member, call.implId);
+        if (hit !== null) return `${hit.implId}#${member}`;
+      }
       const last = c.path[c.path.length - 1];
       if (last !== undefined) return last;
     }
@@ -2145,6 +2160,18 @@ class Checker {
   }
 
   private checkCallModes(call: Extract<CoreExpr, { kind: "call" }>): void {
+    if (call.callee.kind === "closure") {
+      // 立即调用的闭包：体是内岛，实参模态跟这次调用的形参走，同一次预约。
+      const saved = this.callReserve;
+      this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+      this.checkExpr(call.callee);
+      this.zipArgs(
+        call.args,
+        call.callee.params.map((p) => ({ name: p.name, isSelf: false, mode: p.mode, ty: p.ty })),
+      );
+      this.callReserve = saved;
+      return;
+    }
     if (call.callee.kind === "field" || call.callee.kind === "opaque") {
       const target = call.callee.kind === "field" ? call.callee.target : null;
       const sig = this.callSig(call);
@@ -2192,52 +2219,33 @@ class Checker {
     for (const a of call.args) this.checkExpr(a.expr);
   }
 
-  /** `left |> callee(args)`：left 占被调的第一个位置参数，按其模式消费。 */
+  /**
+   * `left |> callee(args)` 脱糖为普通调用（next/00 §8.1：`x |> foo()` = `foo(x)`，不补 own）。
+   * mut 关键字写不出在管道左端，形参是 mut 时按 mut 实参合成，再走同一次调用的模态检查。
+   */
   private checkPipe(e: Extract<CoreExpr, { kind: "pipe" }>): void {
-    let sig: FnSig | null = null;
-    if (e.callee.kind === "ident") {
-      const fake: Extract<CoreExpr, { kind: "call" }> = {
-        kind: "call",
-        callee: e.callee,
-        args: e.args,
-        span: e.span,
-      };
-      sig = this.callSig(fake) ?? this.model.sigs.get(e.callee.name) ?? null;
-    } else if (e.callee.kind === "field") {
-      this.checkExpr(e.callee.target);
-      const fake: Extract<CoreExpr, { kind: "call" }> = {
-        kind: "call",
-        callee: e.callee,
-        args: e.args,
-        span: e.span,
-      };
-      sig = this.callSig(fake);
-    } else {
-      this.checkExpr(e.callee);
-    }
-    if (sig === null) {
-      this.checkExpr(e.left);
-      for (const a of e.args) this.checkExpr(a.expr);
-      return;
-    }
-    const params =
-      e.callee.kind === "field" && sig.params[0]?.isSelf === true ? sig.params.slice(1) : sig.params;
-    // `x |> f(a, _, b)` == `f(a, x, b)`：left 对应第 at 个位置参数
-    const first = params[e.at];
-    if (first === undefined || first.mode === null) {
-      this.checkExpr(e.left);
-    } else if (first.mode === "own") {
-      this.ownPlace(e.left);
-    } else {
-      if (this.alreadyMoved(e.left)) this.err(E0201, e.left.span, "实参已移交");
-      else if (!this.placeMutable(e.left)) {
-        this.err(E0106, e.left.span, `调用 mut 形参 ${first.name} 需要 var 或 mut 绑定`);
-      } else {
-        this.checkFrozen(e.left, e.left.span, "mut 出借"); // C3.3：冻结位置禁 mut 出借
+    const args: CoreArg[] = [
+      ...e.args.slice(0, e.at),
+      { mode: null, expr: e.left, span: e.left.span },
+      ...e.args.slice(e.at),
+    ];
+    const fake: Extract<CoreExpr, { kind: "call" }> = {
+      kind: "call",
+      callee: e.callee,
+      args,
+      span: e.span,
+      ...(e.implId !== undefined ? { implId: e.implId } : {}),
+    };
+    const sig = this.callSig(fake);
+    if (sig !== null) {
+      const params =
+        e.callee.kind === "field" && sig.params[0]?.isSelf === true ? sig.params.slice(1) : sig.params;
+      const slot = params[e.at];
+      if (slot !== undefined && slot.mode === "mut" && e.left.kind !== "own") {
+        args[e.at] = { mode: "mut", expr: e.left, span: e.left.span };
       }
-      if (this.rootPath(e.left) === null) this.checkExpr(e.left);
     }
-    for (const a of e.args) this.checkExpr(a.expr);
+    this.checkCallModes(fake);
   }
 
   /** `left ?? return/break/continue`：失败边克隆现场走一遍，随后还原。 */

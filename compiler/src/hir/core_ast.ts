@@ -37,7 +37,7 @@ export type CoreExpr =
   | { readonly kind: "literal"; readonly lit: "int" | "float" | "string" | "char" | "bool" | "null" | "other"; readonly span: SourceSpan }
   /** `drop x` 脱糖为带 drop 标记的 own：E0221 依此与显式 own 区分 */
   | { readonly kind: "own"; readonly inner: CoreExpr; readonly drop?: boolean; readonly span: SourceSpan }
-  | { readonly kind: "call"; readonly callee: CoreExpr; readonly args: readonly CoreArg[]; readonly span: SourceSpan }
+  | { readonly kind: "call"; readonly callee: CoreExpr; readonly args: readonly CoreArg[]; readonly span: SourceSpan; readonly implId?: string }
   | { readonly kind: "field"; readonly target: CoreExpr; readonly name: string; readonly optional: boolean; readonly span: SourceSpan }
   | { readonly kind: "index"; readonly target: CoreExpr; readonly index: CoreExpr; readonly span: SourceSpan }
   /** `expr?`：T!E / T? 解包为 T（PropagateExpr） */
@@ -99,6 +99,8 @@ export type CoreExpr =
       /** 显式实参（不含 left） */
       readonly args: readonly CoreArg[];
       readonly span: SourceSpan;
+      /** 检查器按 IT-5 选定的 impl；模态有歧义时用它，对不上再退回唯一候选 */
+      readonly implId?: string;
     }
   | {
       /** 数组构造（S2.1b-2 N1）：`[a, b, …]` 与 `[n]T { fill: v }` / `[n]T { a, b }` */

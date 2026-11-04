@@ -482,6 +482,61 @@ function traitMethodFallbackSig(rt: CoreType, methodName: string): BuiltinSig | 
   return null;
 }
 
+/** 形参模态序列相同即可共用一份签名做模态检查（具体类型仍由声明期 IT-5 选定）。 */
+function modesEqual(a: FnSig, b: FnSig): boolean {
+  if (a.params.length !== b.params.length) return false;
+  for (let i = 0; i < a.params.length; i++) {
+    if ((a.params[i]!.mode ?? null) !== (b.params[i]!.mode ?? null)) return false;
+    if (a.params[i]!.isSelf !== b.params[i]!.isSelf) return false;
+  }
+  return true;
+}
+
+/**
+ * 关联函数（无 self）的唯一或模态一致候选。
+ * implId 对得上用它；对不上再退回唯一候选或模态序列相同的任一候选。
+ * 模态不一致且没有 implId 时返回 null——调用点已经是 E0518，不再编一份空签名。
+ */
+export function assocFnCandidate(
+  model: DesugarResult,
+  owner: string,
+  member: string,
+  implId: string | undefined,
+): MethodSig | null {
+  const cands = [
+    ...(model.methodSigs.get(`${owner}.${member}`) ?? []),
+    ...(model.methodSigs.get(`*.${member}`) ?? []),
+  ].filter((ms) => !ms.viaDefault && !ms.sig.params.some((p) => p.isSelf));
+  if (cands.length === 0) return null;
+  if (implId !== undefined) {
+    const hit = cands.find((ms) => ms.implId === implId && ms.member === member);
+    if (hit !== undefined) return hit;
+  }
+  if (cands.length === 1) return cands[0]!;
+  if (cands.every((ms) => modesEqual(ms.sig, cands[0]!.sig))) return cands[0]!;
+  return null;
+}
+
+/** `dyn Tr` / `mut dyn Tr` 的方法签名在 trait 上（self 是首参）。`*.m` 不得先匹配到 dyn。 */
+function dynMethodSig(model: DesugarResult, rt: CoreType, method: string): FnSig | null {
+  const t = autoDeref(rt);
+  if (t.kind !== "name" || (t.name !== "dyn" && t.name !== "mutdyn")) return null;
+  const trait = t.args[0];
+  if (trait === undefined || trait.kind !== "name") return null;
+  return model.sigs.get(`${trait.name}.${method}`) ?? null;
+}
+
+/** 类型形参头 `T.f`：按 `T: Tr` 取 trait 成员签名（与字段路径的 bound 查找同一张表）。 */
+function boundMethodSig(model: DesugarResult, env: InferEnv, owner: string, member: string): FnSig | null {
+  const bounds = env.typeParamBounds?.(owner);
+  if (bounds === undefined) return null;
+  for (const b of bounds) {
+    const sig = model.sigs.get(`${b}.${member}`);
+    if (sig !== undefined) return sig;
+  }
+  return null;
+}
+
 /** 被调签名：用户签名优先，内建方法 / 关联函数查表，返回签名与实参代换环境 */
 function callSig(
   model: DesugarResult,
@@ -515,6 +570,8 @@ function callSig(
       const bi = BUILTIN_METHODS.get("T?.take");
       if (bi !== undefined) return { sig: bi.sig, substEnv: argMap(bi.sig.typeParams, [rt.inner]) };
     }
+    const dynSig = dynMethodSig(model, rt, c.name);
+    if (dynSig !== null) return { sig: dynSig, substEnv: new Map() };
     const key = receiverKey(rt);
     {
       const hit = selectMethodSig(model, rt, c.name);
@@ -549,10 +606,16 @@ function callSig(
     if (bi !== undefined) return { sig: bi.sig, substEnv: new Map() };
     // 枚举变体构造 Packet.Data(...) → 枚举名
     if (c.path.length >= 2) {
-      const en = model.enums.get(c.path[c.path.length - 2]);
-      if (en !== undefined && en.variants.some((v) => v.name === c.path![c.path!.length - 1])) {
+      const owner = c.path[c.path.length - 2]!;
+      const member = c.path[c.path.length - 1]!;
+      const en = model.enums.get(owner);
+      if (en !== undefined && en.variants.some((v) => v.name === member)) {
         return { sig: { typeParams: [], params: [], ret: name(en.name) }, substEnv: new Map() };
       }
+      const as = assocFnCandidate(model, owner, member, e.implId);
+      if (as !== null) return { sig: as.sig, substEnv: new Map() };
+      const bs = boundMethodSig(model, env, owner, member);
+      if (bs !== null) return { sig: bs, substEnv: new Map() };
     }
     const last = c.path[c.path.length - 1];
     if (last !== undefined) {
@@ -684,6 +747,8 @@ export function builtinSig(
       const bi = BUILTIN_METHODS.get("T?.take");
       if (bi !== undefined) return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, [rt.inner]) };
     }
+    const dynSig = dynMethodSig(model, rt, c.name);
+    if (dynSig !== null) return { sig: dynSig, builtin: null, substEnv: new Map() };
     const key = receiverKey(rt);
     {
       const hit = selectMethodSig(model, rt, c.name);
@@ -716,6 +781,14 @@ export function builtinSig(
     if (userFull !== undefined) return { sig: userFull, builtin: null, substEnv: new Map() };
     const bi = BUILTIN_FUNCS.get(joined);
     if (bi !== undefined) return { sig: bi.sig, builtin: bi, substEnv: new Map() };
+    if (c.path.length >= 2) {
+      const owner = c.path[c.path.length - 2]!;
+      const member = c.path[c.path.length - 1]!;
+      const as = assocFnCandidate(model, owner, member, e.implId);
+      if (as !== null) return { sig: as.sig, builtin: null, substEnv: new Map() };
+      const bs = boundMethodSig(model, env, owner, member);
+      if (bs !== null) return { sig: bs, builtin: null, substEnv: new Map() };
+    }
     const last = c.path[c.path.length - 1];
     if (last !== undefined) {
       const userLast = model.sigs.get(last);
@@ -725,6 +798,19 @@ export function builtinSig(
   if (c.kind === "ident") {
     const sig = model.sigs.get(c.name);
     if (sig !== undefined) return { sig, builtin: null, substEnv: new Map() };
+    // 与 callSig 同一回退：函数值 / 泛型函数值的模态在绑定的 fn 类型上
+    const ct = env.bindingType(c.name);
+    if (ct !== null && ct.kind === "closure") {
+      return {
+        sig: {
+          typeParams: [],
+          params: ct.params.map((ty, i) => ({ name: `p${i}`, isSelf: false, mode: ct.modes[i] ?? null, ty })),
+          ret: ct.ret,
+        },
+        builtin: null,
+        substEnv: new Map(),
+      };
+    }
   }
   return null;
 }

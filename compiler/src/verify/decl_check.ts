@@ -2851,6 +2851,8 @@ export function checkDeclRules(
   let instUndet: readonly boolean[] = [];
   /** R9-M1（IT-5 第 2 条）：多候选关联函数调用点——任何一趟按期望类型选定（注解带 implId）即消解 */
   const assocAmbig = new Map<Expr, string>();
+  /** 本调用的全部提供者目标两两重叠（已报 E0317）时不再另报 E0518。 */
+  const assocOverlap = new Set<Expr>();
   const instantiateSig = (
     span: SourceSpan,
     label: string,
@@ -3319,9 +3321,21 @@ export function checkDeclRules(
                 if (matchPat(patOfType(rS, tpSet, idx.typeAliases), expE, theta, tpSet, idx.typeAliases)) fitting.push({ prov, theta });
               }
               if (fitting.length !== 1) {
-                // 多趟求值：无期望类型的一趟选不中不算数，结算时仍无任何一趟选定才报（见文末 assocAmbig）
+                // 多趟求值：无期望类型的一趟选不中不算数，结算时仍无任何一趟选定才报（见文末 assocAmbig）。
+                // 返回 null 而不是空签名：空签名会让有实参的调用再报一次 E0346。
                 if (!assocAmbig.has(e)) assocAmbig.set(e, `经类型头 \`${host}\` 调用关联函数 \`${c.name}\` 时有 ${dist.length} 个 impl 目标可匹配，期望类型与返回类型不能唯一选定其中一个`);
-                return { params: [], ret: null };
+                const ents = dist.map((id) => provs.find((p) => p.entity.id === id)!.entity);
+                let overlap = ents.length >= 2;
+                for (let i = 0; overlap && i < ents.length; i++) {
+                  for (let j = i + 1; j < ents.length; j++) {
+                    if (!unifyPat(ents[i]!.target, ents[j]!.target, new Map())) {
+                      overlap = false;
+                      break;
+                    }
+                  }
+                }
+                if (overlap) assocOverlap.add(e);
+                return null;
               }
               selProv = fitting[0]!;
             } else if (dist.length === 1) {
@@ -6787,14 +6801,37 @@ export function checkDeclRules(
         // P-23 §2.3 第 2 条：`|>` 左端 iter fn 调用 = 惰性流源——管道解禁前报 E0109（先于 E0349）
         if (iterCallInfo(e.left, env) !== null) {
           diag(E0109, `\`iter fn\` 调用作 \`|>\` 惰性管道左端流源尚未解禁（deferred）`, e.left.span);
-        } else {
-          checkLit(e.left, null, env);
+          checkLit(e.callee, null, env);
+          for (const a of e.args) { if (a.value) checkLit(a.value, null, env); }
+          return;
         }
+        // next/00 §8.1：`x |> foo(a, _, b)` = `foo(a, x, b)`。按脱糖后的实参做同一套相容检查。
+        // 带期望类型的 sigOf 之后不再 typeOf：typeOf 会用无期望的注解盖掉这一次。
         checkLit(e.callee, null, env);
-        for (const a of e.args) { if (a.value) checkLit(a.value, null, env); }
-        // R8：sigOf 对非泛型被调不逐参定型——嵌套管道内层节点的 fake 调用注解
-        // 依赖 typeOf 落到本节点，此处补触发（`a |> id<T>() |> tk8()`）
-        typeOf(e, env);
+        const at = e.args.findIndex((a) => a.value === null);
+        const ins = at < 0 ? 0 : at;
+        const args: readonly CallArg[] = [
+          ...e.args.slice(0, ins).map((a) => ({ kind: "CallArg", name: a.name, mode: null, value: a.value!, span: a.span }) as CallArg),
+          { kind: "CallArg", name: null, mode: null, value: e.left, span: e.left.span } as CallArg,
+          ...e.args.slice(ins + (at < 0 ? 0 : 1)).map((a) => ({ kind: "CallArg", name: a.name, mode: null, value: a.value!, span: a.span }) as CallArg),
+        ];
+        const fake: Extract<Expr, { kind: "CallExpr" }> = { kind: "CallExpr", callee: e.callee, args, span: e.span };
+        const sig = sigOf(fake, env, expected);
+        const cn = notes.callInst.get(fake);
+        if (cn !== undefined) { notes.callInst.delete(fake); notes.callInst.set(e, cn); }
+        const tn = notes.ctorInst.get(fake);
+        if (tn !== undefined) { notes.ctorInst.delete(fake); notes.ctorInst.set(e, tn); }
+        if (sig !== null && (userCallee(fake, env) || (fake.callee.kind === "IdentExpr" && fake.callee.name === "assert")) && args.length !== sig.params.length) {
+          diag(E0346, `调用实参 ${args.length} 个，签名要求 ${sig.params.length} 个`, e.span);
+        }
+        for (const [i, a] of args.entries()) {
+          const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
+          if (want !== OPAQUE && iterCallInfo(a.value, env) === null) {
+            checkErasure(want, a.value, env);
+            assertCompat(want, a.value, env, `第 ${i + 1} 个实参`);
+          }
+          checkLit(a.value, want, env);
+        }
         return;
       }
       default: {
@@ -7505,6 +7542,7 @@ export function checkDeclRules(
   for (const [e, n] of notes.callInst) reportUndet(e, n.ph);
   for (const [e, n] of notes.ctorInst) reportUndet(e, n.ph);
   for (const [e, msg] of assocAmbig) {
+    if (assocOverlap.has(e)) continue;
     if (notes.callInst.get(e)?.v.implId === undefined) diag(E0518, msg, e.kind === "CallExpr" ? e.callee.span : e.span);
   }
 
@@ -7934,24 +7972,64 @@ function keyOf(x: unknown): string {
   return `{${Object.keys(o).filter((k) => k !== "span").sort().map((k) => `${k}:${keyOf(o[k])}`).join(",")}}`;
 }
 
-/** 签名比较：序列化时将 trait 侧的 Self 名归一到实现的具体类型名；
- *  `Self.X` / `Owner.X` 关联类型投影经 impl `type X = T` 绑定解析到具体类型 */
-function sigKey(t: TypeExpr | null, selfName: string | null, assoc: ReadonlyMap<string, TypeExpr>): string {
-  if (t === null) return "void";
+/** 无实参的单段类型名；`W<T>` 与 `Self.X` 都不是。 */
+function bareTypeName(t: TypeExpr): string | null {
+  if (t.kind !== "TypeName" || t.path.length !== 1) return null;
+  if ((t.segArgs[0]?.length ?? 0) !== 0) return null;
+  return t.path[0] ?? null;
+}
+
+/**
+ * 与 impl 的 for 类型同一写法，或（仅当 for 类型本身无实参时）裸属主名。
+ * `impl<T> Mk for W<T>` 里写 `W<T>` 是 Self；写裸 `W` 不是。
+ */
+function isSelfType(t: TypeExpr, selfName: string | null, forType: TypeExpr | null): boolean {
+  if (t.kind !== "TypeName") return false;
+  const bare = bareTypeName(t);
+  if (bare === "Self") return true;
+  if (forType !== null && keyOf(t) === keyOf(forType)) return true;
+  return bare !== null && bare === selfName && forType !== null && bareTypeName(forType) === selfName;
+}
+
+/** 签名节点规范化：Self 与 for 类型递归折成同一记号；投影先于 Self 判定。深度有上限。 */
+function keyNorm(
+  x: unknown,
+  selfName: string | null,
+  assoc: ReadonlyMap<string, TypeExpr>,
+  forType: TypeExpr | null,
+  depth: number,
+): string {
+  if (depth > 64) return "?";
+  if (x === null || x === undefined) return "null";
+  if (typeof x !== "object") return JSON.stringify(x);
+  if (Array.isArray(x)) return `[${x.map((y) => keyNorm(y, selfName, assoc, forType, depth + 1)).join(",")}]`;
+  const t = x as TypeExpr;
   if (t.kind === "TypeName") {
-    if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && (t.path[0] === "Self" || t.path[0] === selfName)) {
-      return `Self:=${selfName ?? "?"}`;
-    }
     if (t.path.length === 2 && (t.path[0] === "Self" || t.path[0] === selfName)) {
-      const bound = assoc.get(t.path[1]);
-      if (bound !== undefined) return keyOf(bound);
+      const bound = assoc.get(t.path[1] ?? "");
+      if (bound !== undefined) return keyNorm(bound, selfName, assoc, forType, depth + 1);
     }
+    if (isSelfType(t, selfName, forType)) return `Self:=${selfName ?? "?"}`;
   }
-  return keyOf(t);
+  const o = x as Record<string, unknown>;
+  return `{${Object.keys(o).filter((k) => k !== "span").sort().map((k) => `${k}:${keyNorm(o[k], selfName, assoc, forType, depth + 1)}`).join(",")}}`;
+}
+
+/** 签名比较：序列化时将 trait 侧的 Self 与「写出来等于 for 类型」的写法归一；
+ *  `Self.X` / `Owner.X` 关联类型投影经 impl `type X = T` 绑定解析到具体类型 */
+function sigKey(t: TypeExpr | null, selfName: string | null, assoc: ReadonlyMap<string, TypeExpr>, forType: TypeExpr | null): string {
+  if (t === null) return "void";
+  return keyNorm(t, selfName, assoc, forType, 0);
 }
 
 /** 形参/返回签名形状兼容（不含契约；契约由里氏校验另查） */
-function sigCompat(traitM: FnDecl, implM: FnDecl, ownerName: string, assoc: ReadonlyMap<string, TypeExpr>): boolean {
+function sigCompat(
+  traitM: FnDecl,
+  implM: FnDecl,
+  ownerName: string,
+  assoc: ReadonlyMap<string, TypeExpr>,
+  forType: TypeExpr | null,
+): boolean {
   if (traitM.params.length !== implM.params.length) return false;
   if ((traitM.variadic === null) !== (implM.variadic === null)) return false;
   if (traitM.typeParams.length !== implM.typeParams.length) return false;
@@ -7963,10 +8041,10 @@ function sigCompat(traitM: FnDecl, implM: FnDecl, ownerName: string, assoc: Read
       continue;
     }
     if (tp.mode !== ip.mode) return false;
-    if (sigKey(tp.type, ownerName, assoc) !== sigKey(ip.type, ownerName, assoc)) return false;
+    if (sigKey(tp.type, ownerName, assoc, forType) !== sigKey(ip.type, ownerName, assoc, forType)) return false;
   }
-  const tr = traitM.ret === null ? "void" : sigKey(traitM.ret.type, ownerName, assoc);
-  const ir = implM.ret === null ? "void" : sigKey(implM.ret.type, ownerName, assoc);
+  const tr = traitM.ret === null ? "void" : sigKey(traitM.ret.type, ownerName, assoc, forType);
+  const ir = implM.ret === null ? "void" : sigKey(implM.ret.type, ownerName, assoc, forType);
   return tr === ir;
 }
 
@@ -8085,7 +8163,7 @@ function checkTraitImpl(
     const cand = d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem.name)
       ?? inherentProviderFor(idx, mem.name, d.forType!) ?? undefined;
     if (cand === undefined && (delegated || mem.body !== null)) continue; // delegate 合成 / trait 默认体兜底：不强制覆盖
-    if (cand === undefined || !sigCompat(mem, cand, ownerName, assoc)) {
+    if (cand === undefined || !sigCompat(mem, cand, ownerName, assoc, d.forType!)) {
       diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 未满足 trait 方法 \`${mem.name}\`（缺失或签名不符）`, d.span);
       continue;
     }
