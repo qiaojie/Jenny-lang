@@ -1794,7 +1794,7 @@ val v: Vec<i64> = Vec.new(); return P.am(v)                                     
 val v: Vec<i64> = Vec.new(); P.ama(mut v)                                         // 接受；基线 E0106
 ```
 
-固有、泛型固有、trait 提供的关联函数共 11 格都一样。**成因：** `ownership_checker.ts:2150` 的 `callSig` 对 `P.am` 返回 `null`，后面只对实参做普通 `checkExpr`，`zipArgs` 被跳过，所以模态完全不查。修 P-24 §7.2 时，这条路径从按名字查 `sigs` 换成了按接收者选 `impl`，而关联函数没有接收者。
+固有、泛型固有、trait 提供的关联函数共 11 格都一样。**成因（插桩确认）：** `P.am` 的被调者是 `opaque ["P", "am"]`，`ownership_checker.ts:2150` 的 `callSig` 对它返回 `null`（`Vec.new` 不为 `null`），后面只对实参做普通 `checkExpr`，`zipArgs` 被跳过，所以模态完全不查。`callSig` 为什么取不到签名，`types.ts` 里 `opaque` 分支的改动是第一个要查的地方，这一层没有确认。
 
 **R11-B2（既有）：其他调用形态同样不查模态。** 基线也如此：
 
