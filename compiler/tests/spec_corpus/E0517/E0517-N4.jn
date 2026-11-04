@@ -1,0 +1,13 @@
+// case: E0517-N4
+// spec: next/01 §1.5 IT-7（嵌套目标 W<Vec<T>> 是部分特化，不得写 drop）
+// expect: E0517
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl<T> W<Vec<T>> {
+  pub fn drop(own self) { }
+}
+fn f() -> i64 {
+  return 1
+}

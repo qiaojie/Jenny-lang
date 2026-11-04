@@ -1,0 +1,13 @@
+// case: E0517-N3
+// spec: next/01 §1.5 IT-7（非线性目标 Pr<T, T> 不覆盖全部实例，不得写 drop）
+// expect: E0517
+// mode: run
+// milestone: M5
+
+struct Pr<A, B> { a: A, b: B }
+impl<T> Pr<T, T> {
+  pub fn drop(own self) { }
+}
+fn f() -> i64 {
+  return 1
+}

@@ -70,7 +70,7 @@
 | `E0223` | `E0223_OWN_REPEATED` | E | 现行 | next/00 §1.3、附录 A `NewOperand` | `own` 连续叠用（已实现） |
 | `E0224` | `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL` | E | vnext | next/02 §4 规则 4.3 | `spawn_local` 实参不是闭包字面量（规范已落地，编译器待补） |
 | `E0225` | `E0225_COPY_CAPTURE_NOT_COPYABLE` | E | 现行 | core/02 §1、§4.6 | `fn[copy k]` 的 `k` 不满足 `TrivialCopy ∨ SharedValue`（含视图）（2026-10-25，规范已落地，编译器待补） |
-| `E0226` | `E0226_DROP_HOOK_ON_VIEW_TYPE` | E | 现行 | core/02 §3.4 第 9 条 | 满足 `IsView` 的类型定义用户 `drop` 钩子（M-K1-11；2026-10-28 B2 落地，规范已落地，编译器待补） |
+| `E0226` | `E0226_DROP_HOOK_ON_VIEW_TYPE` | E | 现行 | core/02 §3.4 第 9 条 | 满足 `IsView` 的类型定义用户 `drop` 钩子（M-K1-11；2026-10-28 B2 落地）；泛型钩子类型以视图实参实例化时报在实例化点，含泛型转发（2026-11-04 `R9-M2`） |
 | `E0227` | `E0227_RCHECK_GUARD_ESCAPES_FENCE` | E | vnext | next/05 §5.2 | `rcheck` 产出的普通对象 guard 被 `return`、存入围栏外的位置或被围栏外存活的闭包捕获；`@safe` 不豁免（M-K3-08；2026-10-28 B6c 登记，按落地批次计划 §7 码号规则取 E02xx 最大号之后） |
 | `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 冗余可空（已实现） |
 | `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |
@@ -135,7 +135,7 @@
 | `E0514` | `E0514_INVALID_PACKAGE_MANIFEST` | E | 现行 | surface/02 §4 | `Tapestry.toml` 清单配置非法（`[package]` 字段非法、`[modules]` 路径不存在或 `vis` 取值不在 `"pub"` / `"pkg"` 内、`[ffi]` 字段/能力名非法或含重复/悬空未使用别名等；2026-10-31 S1.4b 由 `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` 扩充更名） |
 | `E0515` | `E0515_TRAIT_BOUND_UNSATISFIED` | E | 现行 | next/01 §1.1、§1.2、§4.1、next/10 §1 | 泛型函数/类型实例化点或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）的类型实参不满足所需的 Trait 约束（含 `Eq`/`Ord`/`Hash`）；亦含 impl 目标模式匹配后 impl 形参约束不满足（2026-10-31 S1.4c-1 登记，S1.4c-3 升格为现行；2026-11-04 P-24 扩充） |
 | `E0516` | `E0516_IMPL_TARGET_MALFORMED` | E | 现行 | next/01 §1.5、P-24 §5 | `impl` 目标模式非法：impl 形参未出现在目标中、目标含未声明的名字或关联类型投影、裸 impl 形参或裸泛型类型头作目标、trait impl 目标为裸形参（2026-11-04 P-24 登记） |
-| `E0517` | `E0517_DROP_ON_SPECIALIZED_IMPL` | E | 现行 | next/01 §1.5、P-24 §5 | 在特化目标（含具体实参的 impl 目标模式）上编写 `drop` 钩子；`drop` 只允许出现在全形参化或非泛型 impl 上（2026-11-04 P-24 登记） |
+| `E0517` | `E0517_DROP_ON_SPECIALIZED_IMPL` | E | 现行 | next/01 §1.5、P-24 §5 | 在特化目标（含具体实参的 impl 目标模式）上编写 `drop` 钩子；`drop` 只允许出现在非泛型 impl 或目标实参全为互不相同 impl 形参（不要求顺序）的 impl 上（2026-11-04 P-24 登记；§10 第 10 项改措辞） |
 | `E0518` | `E0518_AMBIGUOUS_ASSOC_FN_CALL` | E | 现行 | next/01 §1.5、P-24 §5 | 经裸类型头调用关联函数/常量时存在多个目标模式可匹配的候选 impl，期望类型与返回类型均无法唯一选定（2026-11-04 P-24 登记） |
 | `E0701` | `E0701_AWAIT_OUTSIDE_ASYNC` | E | vnext | next/02 §9 | 非 `async fn` 中使用 `.await` |
 | `E0703` | `E0703_REENTRANT_BLOCK_ON` | E | vnext | next/02 §9 | Continuation 内重入 `block_on` |

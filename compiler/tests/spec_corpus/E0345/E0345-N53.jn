@@ -1,0 +1,11 @@
+// case: E0345-N53
+// spec: core/01 §1.4 第 1 条（检查位置含字段默认值；记录变体的字段默认值同样按字段类型检查）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+enum E { R { a: usize = "x" }, K }
+fn f() -> i64 {
+  val e: E = E.K
+  return 1
+}

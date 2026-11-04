@@ -1,16 +1,20 @@
 // case: E0518-P1
-// spec: next/08 E0518 + P-24 §6.6（写全宿主实参消歧后正常分派）
+// spec: next/08 E0518 + next/01 §1.5 IT-5（多候选按期望类型筛选后唯一，正常分派）
 // expect: -
 // mode: run
 // milestone: M5
 
 struct W<T> { v: T }
 impl W<i32> {
-  fn mk() -> i64 { return 1 }
+  fn mk() -> W<i32> { return W { v: 1 } }
 }
 impl W<u8> {
-  fn mk() -> i64 { return 2 }
+  fn mk() -> W<u8> { return W { v: 2 } }
 }
 fn f() -> i64 {
-  return W<i32>.mk()
+  val w: W<i32> = W.mk()
+  assert(w.v == 1)
+  val x: W<u8> = W.mk()
+  assert(x.v == 2)
+  return 0
 }

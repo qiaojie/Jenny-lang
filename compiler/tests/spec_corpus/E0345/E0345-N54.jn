@@ -1,0 +1,11 @@
+// case: E0345-N54
+// spec: next/01 §3.4（泛型函数名作值：期望 fn 类型绑不出一致的类型实参）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn pk<T>(a: T, b: T) -> usize { return sizeof<T>() }
+fn f() -> i64 {
+  val g: fn(i64, u8) -> usize = pk
+  return 0
+}

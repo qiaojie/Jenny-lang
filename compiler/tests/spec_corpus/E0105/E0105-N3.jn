@@ -1,0 +1,13 @@
+// case: E0105-N3
+// spec: next/01 §1.5 IT-5（`W<u8>.mk()` 不是现行文法；关联函数按期望类型绑定）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl W<u8> {
+  fn mk() -> i64 { return 2 }
+}
+fn f() -> i64 {
+  return W<u8>.mk()
+}

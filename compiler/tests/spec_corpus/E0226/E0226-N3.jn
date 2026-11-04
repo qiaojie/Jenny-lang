@@ -1,0 +1,21 @@
+// case: E0226-N3
+// spec: core/02 §3.4 第 9 条（泛型转发：g<T> 体内 W<T> 以 T := []i64 实例化，报在实例化点）
+// expect: E0226
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl<T> W<T> {
+  pub fn drop(own self) { }
+}
+fn g<T>(own a: T) -> i64 {
+  val w: W<T> = W<T> { v: own a }
+  return 1
+}
+fn h<U>(own a: U) -> i64 {
+  return g(own a)
+}
+fn f() -> i64 {
+  val b: [2]i64 = [1, 2]
+  return h(own b[0..2])
+}

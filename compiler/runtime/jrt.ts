@@ -53,6 +53,15 @@ export class Fault extends Error {
  */
 export class TypeConfusion extends Error {}
 
+/** R9-B2：字典求不出布局 / typeid（无具体类型或类型无静态布局）——归“不可执行”，不给兜底值 */
+class Unrunnable extends Error {}
+
+/** R9-B2：装载器注入的类型查询器（与静态 sizeof/alignof/typeid 同一组函数）；ty 为具体类型 TypeExpr JSON */
+export interface RtTypeQuery {
+  layout(ty: unknown): { size: number; align: number } | null;
+  typeId(ty: unknown): bigint;
+}
+
 /** 蓝图测试失败（assert 为假或 ? 传出错误），不是故障 */
 export class TestFail extends Error {}
 
@@ -213,6 +222,13 @@ export interface TypeDict {
   readonly head?: string;
   /** R8：`[N]T` 字典的长度位（arr 模式的常量匹配） */
   readonly arrLen?: bigint;
+  /** R9-B2：字典代表的具体类型（TypeExpr JSON）；null = 求不出（布局/typeid 读取报不可执行） */
+  readonly ty?: unknown;
+  /** R9-B2：具体类型的缓存键（模板 + 子键） */
+  readonly tkey?: string;
+  /** R9-B2：装载器注入查询器后，布局 / typeid 是否求得（false 时 size/align/id 无意义） */
+  readonly layoutKnown?: boolean;
+  readonly idKnown?: boolean;
 }
 export type Value =
   | bigint
@@ -427,6 +443,15 @@ export class Runtime {
   private steps = 0;
   private readonly budget: number;
   private dynamicLiteralPool = false;
+
+  /** R9-B2：类型查询器（装载器注入）；未注入时（jrt 单测直接构造）沿用按名的旧口径 */
+  private typeQuery: RtTypeQuery | null = null;
+  private readonly tmplCache = new Map<string, unknown>();
+  private readonly tyMetaCache = new Map<string, { layout: { size: bigint; align: bigint } | null; id: bigint }>();
+
+  setTypeQuery(q: RtTypeQuery): void {
+    this.typeQuery = q;
+  }
 
   constructor(budget = 1_000_000) {
     this.budget = budget;
@@ -921,11 +946,11 @@ export class Runtime {
     const allowed = allowedMethods != null ? new Set(allowedMethods) : null;
     const name = nameHint ?? this.valueTypeName(v, site);
     if (name === null) {
-      return { k: "tdict", name: null, id: 0n, size: 0n, align: 1n, trivialCopy: false, needsDrop: false, allowedMethods: allowed };
+      return this.withTy({ k: "tdict", name: null, id: 0n, size: 0n, align: 1n, trivialCopy: false, needsDrop: false, allowedMethods: allowed }, null, "?");
     }
     const st = v !== undefined ? this.valueStorage(v, site) : this.nameStorage(name);
     const { size, align } = this.layoutOfName(name);
-    return {
+    const d: TypeDict = {
       k: "tdict",
       name,
       id: this.typeId(name),
@@ -936,10 +961,87 @@ export class Runtime {
       allowedMethods: allowed,
       head: name,
     };
+    // R9-B2：标识符名（标量、非泛型名义类型）即具体类型；其余（`Vec<i64>` 等按值猜出的名字）不明
+    return this.withTy(d, /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? { kind: "TypeName", path: [name], segArgs: [[]] } : null, `N:${name}`);
   }
 
-  dictOfType(name: string | null, site: string, allowedMethods?: readonly string[] | null): TypeDict {
-    return this.dictOf(undefined, site, allowedMethods, name);
+  dictOfType(name: string | null, site: string, allowedMethods?: readonly string[] | null, tmpl?: string): TypeDict {
+    const d = this.dictOf(undefined, site, allowedMethods, name);
+    // 叶子字典：标识符名即具体类型（dictOf 已挂）；`dyn X` 等由 gen 给出完整模板
+    return tmpl !== undefined && name !== null ? this.withTy(d, this.parseTmpl(tmpl), `T:${tmpl}`) : d;
+  }
+
+  private parseTmpl(tmpl: string): unknown {
+    let t = this.tmplCache.get(tmpl);
+    if (t === undefined) {
+      t = JSON.parse(tmpl) as unknown;
+      this.tmplCache.set(tmpl, t);
+    }
+    return t;
+  }
+
+  /** 子字典 → 具体类型：TypeDict 取 ty；常量位 IntV 代入为整数字面量 */
+  private kidTy(k: Value): { ty: unknown; key: string } | null {
+    if (k !== null && typeof k === "object" && "k" in k) {
+      if (k.k === "tdict") return k.ty !== undefined && k.ty !== null ? { ty: k.ty, key: k.tkey ?? "?" } : null;
+      if (k.k === "int") return { ty: { kind: "TypeConstArg", expr: { kind: "LiteralExpr", litKind: "int", value: `${k.v}` } }, key: `#${k.v}` };
+    }
+    return null;
+  }
+
+  /** 一阶模板代入：`{kind:"$hole", i}` 换成第 i 个子字典的具体类型；任一子类型不明则整体不明 */
+  private fillTmpl(tmpl: string, kids: readonly Value[]): { ty: unknown; key: string } | null {
+    const kt = kids.map((k) => this.kidTy(k));
+    if (kt.some((x) => x === null)) return null;
+    const go = (x: unknown): unknown => {
+      if (Array.isArray(x)) return x.map(go);
+      if (x !== null && typeof x === "object") {
+        const o = x as Record<string, unknown>;
+        if (o.kind === "$hole") return kt[o.i as number]!.ty;
+        const out: Record<string, unknown> = {};
+        for (const key of Object.keys(o)) out[key] = go(o[key]);
+        return out;
+      }
+      return x;
+    };
+    return { ty: go(this.parseTmpl(tmpl)), key: `${tmpl}(${kt.map((x) => x!.key).join(",")})` };
+  }
+
+  /** 挂上具体类型，并在查询器已注入时用它改写 size/align/id（唯一真值） */
+  private withTy(d: TypeDict, ty: unknown, key: string): TypeDict {
+    if (this.typeQuery === null) return { ...d, ty, tkey: key };
+    if (ty === null || ty === undefined) return { ...d, ty: null, tkey: key, layoutKnown: false, idKnown: false };
+    let m = this.tyMetaCache.get(key);
+    if (m === undefined) {
+      const l = this.typeQuery.layout(ty);
+      let id = -1n;
+      try {
+        id = this.typeQuery.typeId(ty);
+      } catch {
+        id = -1n;
+      }
+      m = { layout: l !== null ? { size: BigInt(l.size), align: BigInt(l.align) } : null, id };
+      this.tyMetaCache.set(key, m);
+    }
+    return {
+      ...d,
+      ty,
+      tkey: key,
+      size: m.layout?.size ?? -1n,
+      align: m.layout?.align ?? -1n,
+      id: m.id,
+      layoutKnown: m.layout !== null,
+      idKnown: m.id >= 0n,
+    };
+  }
+
+  /** R9-B2：泛型体内 `sizeof<T>()`/`alignof<T>()`/`typeid<T>()` 读字典——求不出即不可执行 */
+  tdq(d: TypeDict, prop: "size" | "align" | "id", site: string): bigint {
+    if (this.typeQuery !== null) {
+      const known = prop === "id" ? d.idKnown === true : d.layoutKnown === true;
+      if (!known) throw new Unrunnable(`jrt：类型字典 ${d.name ?? "?"} 求不出 ${prop}（无具体类型或无静态布局） @${site}`);
+    }
+    return d[prop];
   }
 
   /** R7-B2：泛型名义类型的字典（`W<i32>` → name "W<i32>" + instanceDicts [i32 字典]）——
@@ -951,17 +1053,20 @@ export class Runtime {
     site: string,
     allowedMethods?: readonly string[] | null,
     meta?: { size: bigint; align: bigint } | null,
+    tmpl?: string,
   ): TypeDict {
     const full = instDicts.length > 0
       ? `${name}<${instDicts.map((d) => this.dictName(d)).join(",")}>`
       : name;
-    const d = this.dictOfType(full, site, allowedMethods);
-    return {
-      ...d,
+    const d0 = this.dictOf(undefined, site, allowedMethods, full);
+    const d: TypeDict = {
+      ...d0,
       ...(meta !== null && meta !== undefined ? { size: meta.size, align: meta.align } : {}),
       instanceDicts: instDicts,
       head: name,
     };
+    const filled = tmpl !== undefined ? this.fillTmpl(tmpl, instDicts) : null;
+    return this.withTy(d, filled?.ty ?? null, filled?.key ?? `?:${full}`);
   }
 
   /** R7-B2：转发外层字典但换见证白名单（调用方 bound 与被调 bound 不同时换壳） */
@@ -983,7 +1088,7 @@ export class Runtime {
     const nv = this.val(n, site);
     const len = isInt(nv) ? nv.v : typeof nv === "bigint" ? nv : 0n;
     const name = `[${len}]${elem.name ?? "?"}`;
-    return {
+    const d: TypeDict = {
       k: "tdict",
       name,
       id: this.typeId(name),
@@ -996,6 +1101,8 @@ export class Runtime {
       head: "arr",
       arrLen: len,
     };
+    const et = this.kidTy(elem);
+    return this.withTy(d, et !== null ? { kind: "TypeArray", len: `${len}`, elem: et.ty } : null, `[${len}]${et?.key ?? "?"}`);
   }
 
   /** R7-B2：按字典名折算类型集候选序号（dyn/bound 分派时 __ts 位由注解字典名决定） */

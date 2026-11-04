@@ -19,7 +19,7 @@ import {
   type Value,
   Violation,
 } from "../../../runtime/jrt.ts";
-import { type GenInput, generateJs } from "./gen.ts";
+import { dictTmpl, type GenInput, generateJs } from "./gen.ts";
 import type { EnumDecl, ErrorDecl, FnDecl, ModuleFile, StructDecl, TypeExpr } from "../../frontend/surface_ast.ts";
 
 /** 不支持的构造（生成器桩），归“不可执行” */
@@ -106,12 +106,14 @@ export interface Loaded {
 }
 
 export function load(inputs: readonly GenInput[], budget = 1_000_000): Loaded {
-  const { code, unsupported } = generateJs(inputs);
+  const { code, unsupported, typeQuery } = generateJs(inputs);
   const install = runInNewContext(`(function () {\n${code}\n})()`, {}) as (
     rt: Runtime,
     j: typeof J,
   ) => { fns: Record<string, (...args: Value[]) => Value>; tests: { name: string; fn: () => Value; site: string }[] };
   const rt = new Runtime(budget);
+  // R9-B2：字典布局 / typeid 与静态 sizeof/alignof/typeid 共用同一组查询函数
+  rt.setTypeQuery(typeQuery);
   rt.enter(); // 全局作用域（调用实参的临时与驱动绑定）
   const m = install(rt, J);
   // 生成代码在 vm 沙箱的 realm 中创建对象；测试表转成宿主 realm 的数组
@@ -192,7 +194,7 @@ function sampleDict(rt: Runtime, t: TypeExpr, d: Decls): Value {
       const n = t.path[t.path.length - 1] ?? "?";
       const args = t.segArgs[t.segArgs.length - 1] ?? [];
       if (args.length === 0) return rt.dictOfType(n, DS);
-      return rt.dictOfInst(n, args.map((a) => sampleDict(rt, a, d)), DS);
+      return rt.dictOfInst(n, args.map((a) => sampleDict(rt, a, d)), DS, null, null, dictTmpl(t, n));
     }
     case "TypeConstArg": {
       const e = t.expr;
@@ -209,10 +211,10 @@ function sampleDict(rt: Runtime, t: TypeExpr, d: Decls): Value {
       const len = t.lenExpr !== undefined ? rt.int(0n, "isize") : rt.int(BigInt(t.len !== "" ? t.len : "0"), "isize");
       return rt.dictOfArr(len, sampleDict(rt, t.elem, d) as never, DS);
     }
-    case "TypeSlice": return rt.dictOfInst("[]", [sampleDict(rt, t.elem, d)], DS);
-    case "TypeTuple": return rt.dictOfInst("tup", t.items.map((i) => sampleDict(rt, i, d)), DS);
-    case "TypeNullable": return rt.dictOfInst("T?", [sampleDict(rt, t.inner, d)], DS);
-    case "TypeRef": return rt.dictOfInst(t.ctor, [sampleDict(rt, t.inner, d)], DS);
+    case "TypeSlice": return rt.dictOfInst("[]", [sampleDict(rt, t.elem, d)], DS, null, null, dictTmpl(t, null));
+    case "TypeTuple": return rt.dictOfInst("tup", t.items.map((i) => sampleDict(rt, i, d)), DS, null, null, dictTmpl(t, null));
+    case "TypeNullable": return rt.dictOfInst("T?", [sampleDict(rt, t.inner, d)], DS, null, null, dictTmpl(t, null));
+    case "TypeRef": return rt.dictOfInst(t.ctor, [sampleDict(rt, t.inner, d)], DS, null, null, dictTmpl(t, null));
     default: return rt.dictOfType("?", DS);
   }
 }

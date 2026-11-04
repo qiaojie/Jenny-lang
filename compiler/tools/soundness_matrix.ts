@@ -1211,8 +1211,8 @@ const R8_CASES: R8Case[] = [
   { id: "p24/s1", src: `${R8_W}\nimpl W<i32> { fn mk() -> W<i32> { return W { v: 1 } } }\nfn f() -> i64 { val w: W<i32> = W.mk(); return 1 }`, expect: "accept", ret: "1" },
   { id: "p24/s2", src: `${R8_W}\nimpl W<i32> { fn mk() -> W<i32> { return W { v: 1 } } }\nfn f() -> i64 { val w: W<u8> = W.mk(); return 1 }`, expect: "reject", code: "E0345" },
   { id: "p24/s3", src: `${R8_W}\nimpl W<i32> { fn mk() -> i64 { return 1 } }\nimpl W<u8> { fn mk() -> i64 { return 2 } }\nfn f() -> i64 { return W.mk() }`, expect: "reject", code: "E0518" },
-  { id: "p24/f1", src: `${R8_W}\nimpl W<i32> { const K: i64 = 1 }\nimpl W<u8> { const K: i64 = 2 }\nfn f() -> i64 { return W<i32>.K }`, expect: "accept", ret: "1" },
-  { id: "p24/f1b", src: `${R8_W}\nimpl W<i32> { const K: i64 = 1 }\nimpl W<u8> { const K: i64 = 2 }\nfn f() -> i64 { return W<u8>.K }`, expect: "accept", ret: "2" },
+  { id: "p24/f1", src: `${R8_W}\nimpl W<i32> { const K: i64 = 1 }\nimpl W<u8> { const K: i64 = 2 }\nfn f() -> i64 { return W.K }`, expect: "reject", code: "E0518" },
+  { id: "p24/f1b", src: `${R8_W}\nimpl W<i32> { const K: i64 = 1 }\nimpl W<u8> { const K: i64 = 2 }\nfn f() -> i64 { val k: i64 = W.K; return k }`, expect: "reject", code: "E0518" },
 
   // ---- P-24 §6.7 同名成员与空块盖章 ---------------------------------------
   { id: "p24/m1", src: `trait A { fn m(self) -> i64 }\ntrait B { fn m(self) -> i64 }\nstruct S { v: i32 }\nimpl A for S { fn m(self) -> i64 { return 1 } }\nimpl B for S { fn m(self) -> i64 { return 2 } }\nfn g<T: A>(x: T) -> i64 { return x.m() }\nfn f() -> i64 { val s: S = S { v: 1 }; return g(s) }`, expect: "reject", code: "E0317" },
@@ -1261,9 +1261,11 @@ const R8_CASES: R8Case[] = [
   { id: "r8/i_set", src: `${R8_W}\nimpl<T: i32 | u8> W<T> { fn b(self) -> i64 { return 2 } }\nfn f() -> i64 { val w: W<u8> = W<u8> { v: 1 }; assert(w.b() == 2); return 0 }`, expect: "accept" },
   { id: "r8/i_trait", src: `${R8_W}\ntrait Tk { fn t(self) -> i64 }\nimpl<T: Int> Tk for W<T> { fn t(self) -> i64 { return 2 } }\nfn g<U: Tk>(a: U) -> i64 { return a.t() }\nfn f() -> i64 { val w: W<u8> = W<u8> { v: 1 }; assert(g(w) == 2); return 0 }`, expect: "accept" },
   { id: "r8/i_ord", src: `${R8_W}\nimpl<T: Ord> W<T> { fn b(self) -> i64 { return 2 } }\nfn f() -> i64 { val w: W<u8> = W<u8> { v: 1 }; assert(w.b() == 2); return 0 }`, expect: "accept" },
-  { id: "r8/i_assoc", src: `${R8_W}\nimpl<T: Int> W<T> { fn b(a: T) -> i64 { return 2 } }\nfn f() -> i64 { val n: u8 = 1; assert(W<u8>.b(n) == 2); return 0 }`, expect: "accept" },
+  { id: "r8/i_assoc", src: `${R8_W}\nimpl<T: Int> W<T> { fn mk(a: T) -> W<T> { return W { v: a } } fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val n: u8 = 1; val w: W<u8> = W.mk(n); assert(w.sz() == 1); return 0 }`, expect: "accept", ret: "0" },
   { id: "r8/i_arith", src: `${R8_W}\nimpl<T: Int> W<T> { fn inc(self) -> T { return self.v + 1 } }\nfn f() -> i64 { val w: W<u8> = W<u8> { v: 1 }; val r: u8 = w.inc(); assert(r == 2); return 0 }`, expect: "accept" },
-  { id: "r8/i_assoc2", src: `${R8_W}\nimpl<T: Int> W<T> { fn mk() -> usize { return sizeof<T>() } }\nfn f() -> i64 { val r: usize = W<i64>.mk(); assert(r == 8); return 0 }`, expect: "accept" },
+  { id: "r8/i_assoc2", src: `struct Z<T> { n: usize }\nimpl<T: Int> Z<T> { fn mk() -> Z<T> { return Z { n: sizeof<T>() } } }\nfn f() -> i64 { val z: Z<i64> = Z.mk(); assert(z.n == 8); val y: Z<u8> = Z.mk(); assert(y.n == 1); return 0 }`, expect: "accept", ret: "0" },
+  { id: "r8/i_assoc3", src: `struct Z<T> { n: usize }\nimpl<T: Int> Z<T> { fn mk() -> Z<T> { return Z { n: sizeof<T>() } } }\nfn f() -> i64 { val n: usize = Z.mk().n; return 0 }`, expect: "reject", code: "E0345" },
+  { id: "r8/i_assoc4", src: `struct Z<T> { n: usize }\nimpl<T: Int> Z<T> { fn mk() -> Z<T> { return Z { n: sizeof<T>() } } }\nfn f() -> i64 { val z: Z<f64> = Z.mk(); return 0 }`, expect: "reject", code: "E0515" },
 
   // ---- R8-B3 泛型 impl 上的算符 ---------------------------------------------
   { id: "r8/op_add", src: `struct V<T> { v: i64, t: T }\nimpl<T> V<T> { @operator("+") fn add(self, o: V<T>) -> i64 { return self.v + o.v } }\nfn f() -> i64 { val a: V<u8> = V { v: 1, t: 1 }; val b: V<u8> = V { v: 2, t: 1 }; val r: i64 = a + b; assert(r == 3); return 0 }`, expect: "accept" },
@@ -1279,7 +1281,7 @@ const R8_CASES: R8Case[] = [
   { id: "r8/tf_gen", src: `trait Mk { fn mk() -> usize; fn mg<U>() -> usize }\n${R8_W}\nimpl<T> Mk for W<T> { fn mk() -> usize { return sizeof<T>() } fn mg<U>() -> usize { return sizeof<T>() + sizeof<U>() } }\nfn gg<T: Mk>() -> usize { return T.mg<i32>() }\nfn f() -> i64 { assert(gg<W<u8>>() == 5); return 0 }`, expect: "accept" },
   { id: "r8/tf_fwd", src: `trait Mk { fn mk() -> usize }\n${R8_W}\nimpl<T> Mk for W<T> { fn mk() -> usize { return sizeof<T>() } }\nfn g<T: Mk>() -> usize { return T.mk() }\nfn fg<T: Mk>() -> usize { return g<T>() }\nfn f() -> i64 { assert(fg<W<u8>>() == 1); return 0 }`, expect: "accept" },
   { id: "r8/tf_va", src: `trait Mk { fn mk() -> usize }\n${R8_W}\nimpl<T> Mk for W<T> { fn mk() -> usize { return sizeof<T>() } }\nfn va<T: Mk>(a: T) -> usize { return T.mk() }\nfn f() -> i64 { assert(va(W<u8> { v: 1 }) == 1); return 0 }`, expect: "accept" },
-  { id: "r8/tf_static", src: `trait Mk { fn mk() -> usize }\n${R8_W}\nimpl<T> Mk for W<T> { fn mk() -> usize { return sizeof<T>() } }\nfn f() -> i64 { assert(W<u8>.mk() == 1); return 0 }`, expect: "reject" },
+  { id: "r8/tf_static", src: `trait Mk { fn mk() -> usize }\n${R8_W}\nimpl<T> Mk for W<T> { fn mk() -> usize { return sizeof<T>() } }\nfn g<T: Mk>() -> usize { return T.mk() }\nfn f() -> i64 { assert(g<W<u8>>() == 1); assert(g<W<i64>>() == 8); return 0 }`, expect: "accept", ret: "0" },
   { id: "r8/tf_amb", src: `trait Mk { fn mk() -> usize }\n${R8_W}\nimpl<T> Mk for W<T> { fn mk() -> usize { return sizeof<T>() } }\nfn f() -> i64 { assert(W.mk() == 0); return 0 }`, expect: "reject" },
 
   // ---- R8-M1 元组/函数类型实参与内建容器 ------------------------------------
@@ -1405,7 +1407,7 @@ const R8_CASES: R8Case[] = [
   { id: "r8/r_bound", src: `enum O<T> { N, S(T), R { a: T } }\ntrait Sz { fn sz(self) -> usize }\nimpl<T> Sz for O<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn bs<T: Sz>(a: T) -> usize { return a.sz() }\nfn f() -> i64 { val o: O<i32> = O.R { a: 1 }; assert(bs(o) == 4); return 0 }`, expect: "accept" },
   { id: "r8/r_dyn", src: `enum O<T> { N, S(T), R { a: T } }\ntrait Sz { fn sz(self) -> usize }\nimpl<T> Sz for O<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn dd(a: dyn Sz) -> usize { return a.sz() }\nfn f() -> i64 { val o: O<i32> = O.R { a: 1 }; assert(dd(o) == 4); return 0 }`, expect: "accept" },
   { id: "r8/et_decl", src: `${R8_W}\nfn mkw() -> W<u8> { return W { v: 1 } }\nimpl<T> W<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val w: W<u8> = mkw(); assert(w.sz() == 1); return 0 }`, expect: "accept" },
-  { id: "r8/et_genfn", src: `${R8_W}\nfn mkw<T>(own v: T) -> W<T> { return W { v: v } }\nimpl<T> W<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val w: W<u8> = mkw<u8>(own 1); assert(w.sz() == 1); return 0 }`, expect: "accept" },
+  { id: "r8/et_genfn", src: `${R8_W}\nfn mkw<T>(own v: T) -> W<T> { return W { v: own v } }\nimpl<T> W<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val w: W<u8> = mkw<u8>(own 1); assert(w.sz() == 1); return 0 }`, expect: "accept" },
 
   // ---- 组合转发（二级/三级泛型转发字典链） --------------------------------------
   { id: "r8/e_fwd2", src: `fn sz<T>() -> usize { return sizeof<T>() }\nfn l1<T>(a: T) -> usize { return sz<T>() }\nfn l2<T>(a: T) -> usize { return l1<T>(a) }\nfn f() -> i64 { val n: u8 = 1; assert(l2(n) == 1); return 0 }`, expect: "accept" },
@@ -1443,9 +1445,164 @@ const R8_CASES: R8Case[] = [
   { id: "r8/bound_gen", src: `trait Sz { fn sz(self) -> usize }\n${R8_W}\nimpl<T> Sz for W<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn bs<T: Sz>(a: T) -> usize { return a.sz() }\nfn f() -> i64 { val a: W<u8> = W { v: 1 }; val b: W<i32> = W { v: 1 }; assert(bs(a) == 1); assert(bs(b) == 4); return 0 }`, expect: "accept" },
 ];
 
+// ============================================================================
+// R9 返工矩阵（验收报告 §16）
+// ============================================================================
+
+const R9_HOOK = `${R8_W}\nimpl<T> W<T> { pub fn drop(own self) { } }`;
+
+const R9_CASES: R8Case[] = [
+  // ---- R9-B1：裸泛型形参不可判定存储类 → 不得隐式复制（core/02 §3.3，E0211） ----------
+  { id: "r9/u1", src: `${R8_W}\nfn mkw<T>(v: T) -> W<T> { return W { v: v } }\nfn f() -> i64 { val h: Vec<i64> = Vec.new(); val w: W<Vec<i64>> = mkw(h); return 1 }`, expect: "reject", code: "E0211" },
+  { id: "r9/u2", src: `${R8_W}\nfn dd<T>(own v: T) -> i64 { val a: W<T> = W { v: v }; val b: W<T> = W { v: v }; return 1 }\nfn f() -> i64 { val h: heap i64 = new heap i64 { 1 }; return dd(own h) }`, expect: "reject", code: "E0211" },
+  { id: "r9/u3", src: `${R8_W}\nfn dd<T>(own v: T) -> i64 { val c: T = own v; val a: W<T> = W { v: c }; val b: W<T> = W { v: c }; return 1 }\nfn f() -> i64 { val h: heap i64 = new heap i64 { 1 }; return dd(own h) }`, expect: "reject", code: "E0211" },
+  { id: "r9/u4", src: `${R8_W}\nimpl<T> W<T> { fn mk(v: T) -> W<T> { return W { v: v } } }\nfn f() -> i64 { val h: heap i64 = new heap i64 { 1 }; val w: W<heap i64> = W.mk(h); return 1 }`, expect: "reject", code: "E0211" },
+  { id: "r9/u5", src: `fn c<T>(own a: T) -> i64 { val x: T = a; val y: T = a; return 1 }\nfn f() -> i64 { val h: heap i64 = new heap i64 { 1 }; return c(own h) }`, expect: "reject", code: "E0211" },
+  { id: "r9/u6", src: `${R8_W}\nfn mkw<T>(own v: T) -> W<T> { return W { v: own v } }\nfn f() -> i64 { val h: heap i64 = new heap i64 { 1 }; val w: W<heap i64> = mkw(own h); return 1 }`, expect: "accept", ret: "1" },
+  { id: "r9/u7", src: `fn c<T>(own a: T) -> i64 { val x: T = own a; return 1 }\nfn f() -> i64 { val h: heap i64 = new heap i64 { 1 }; return c(own h) }`, expect: "accept", ret: "1" },
+
+  // ---- R9-M2：钩子禁令按实例化检查（core/02 §3.4 第 9 条，E0226） -------------------
+  { id: "r9/dr1", src: `${R9_HOOK}\nfn f() -> i64 { val w: W<i64> = W<i64> { v: 1 }; return 1 }`, expect: "accept", ret: "1" },
+  { id: "r9/dr2", src: `${R9_HOOK}\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val w: W<[]i64> = W<[]i64> { v: b[0..2] }; return 1 }`, expect: "reject", code: "E0226" },
+  { id: "r9/dr3", src: `${R9_HOOK}\nfn g<T>(own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; return g(own b[0..2]) }`, expect: "reject", code: "E0226" },
+  { id: "r9/dr4", src: `${R9_HOOK}\nfn g<T>(own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 }\nfn h<U>(own a: U) -> i64 { return g(own a) }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; return h(own b[0..2]) }`, expect: "reject", code: "E0226" },
+  { id: "r9/dr5", src: `${R9_HOOK}\nfn g<T>(own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 }\nfn h<U>(own a: U) -> i64 { return g(own a) }\nfn f() -> i64 { return h<i64>(own 5) }`, expect: "accept", ret: "1" },
+  { id: "r9/dr6", src: `${R9_HOOK}\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val w = W { v: b[0..2] }; return 1 }`, expect: "reject", code: "E0226" },
+  { id: "r9/dr7", src: `${R9_HOOK}\nfn mkw<T>(own v: T) -> W<T> { return W { v: own v } }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; mkw(own b[0..2]); return 1 }`, expect: "reject", code: "E0226" },
+  { id: "r9/dr8", src: `${R9_HOOK}\nstruct P2<T> { w: W<T> }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val p: P2<[]i64> = P2 { w: W { v: b[0..2] } }; return 1 }`, expect: "reject", code: "E0226" },
+  { id: "r9/dr9", src: `${R9_HOOK}\nstruct Bx<T> { v: T }\nimpl<T> Bx<T> { fn wrap(self, own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 } }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: [2]i64 = [3, 4]; val x: Bx<[]i64> = Bx { v: b[0..2] }; return x.wrap(own c[0..2]) }`, expect: "reject", code: "E0226" },
+  { id: "r9/dr10", src: `${R9_HOOK}\nstruct Bx<T> { v: T }\nimpl<T> Bx<T> { fn wrap(self, own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 } }\nfn f() -> i64 { val x: Bx<i64> = Bx { v: 3 }; return x.wrap(own 4) }`, expect: "accept", ret: "1" },
+
+  // ---- 裁定 2：drop 目标换序合法；特化/非线性仍拒（IT-7） ----------------------------
+  { id: "r9/drp1", src: `${R8_PR}\nimpl<X, Y> Pr<Y, X> { pub fn drop(own self) { assert(false) } }\nfn f() -> i64 { val p: Pr<i64, u8> = Pr { a: 1, b: 2 }; return 1 }`, expect: "accept", outcome: "fail" },
+  { id: "r9/drp2", src: `${R8_PR}\nimpl<X, Y> Pr<Y, X> { pub fn drop(own self) { drop self.a } }\nfn f() -> i64 { val p: Pr<heap i64, i64> = Pr { a: new heap i64 { 1 }, b: 2 }; return 1 }`, expect: "accept", ret: "1" },
+  { id: "r9/drp3", src: `${R8_PR}\nimpl<T> Pr<T, T> { pub fn drop(own self) { } }\nfn f() -> i64 { return 1 }`, expect: "reject", code: "E0517" },
+  { id: "r9/drp4", src: `${R8_W}\nimpl W<i32> { pub fn drop(own self) { } }\nfn f() -> i64 { return 1 }`, expect: "reject", code: "E0517" },
+  { id: "r9/drp5", src: `${R8_W}\nimpl<T> W<Vec<T>> { pub fn drop(own self) { } }\nfn f() -> i64 { return 1 }`, expect: "reject", code: "E0517" },
+
+  // ---- R9-M1（裁定 1）：IT-5 按期望类型绑定（`W<u8>.mk()` 的解析拒绝见语料 E0105-N3/N4） ----
+  { id: "r9/m1_exp", src: `${R8_W}\nimpl W<i32> { fn mk() -> W<i32> { return W { v: 1 } } }\nimpl W<u8> { fn mk() -> W<u8> { return W { v: 2 } } }\nfn f() -> i64 { val w: W<u8> = W.mk(); assert(w.v == 2); val x: W<i32> = W.mk(); assert(x.v == 1); return 0 }`, expect: "accept", ret: "0" },
+
+  // ---- R9-m2：变体字段默认值走字段默认值同一检查（core/01 §1.4） ---------------------
+  { id: "r9/fdv1", src: `enum E { R { a: usize = "x" }, K }\nfn f() -> i64 { val e: E = E.K; return 1 }`, expect: "reject", code: "E0345" },
+  { id: "r9/fdv2", src: `enum E { R { a: u8 = 300 }, K }\nfn f() -> i64 { val e: E = E.K; return 1 }`, expect: "reject", code: "E0313" },
+  { id: "r9/fdv3", src: `enum E { R { a: usize = "x" }, K }\nfn f() -> i64 { val e: E = E.R { a: 5 }; return 1 }`, expect: "reject", code: "E0345" },
+  { id: "r9/fdv4", src: `enum E { R { a: usize = 3 }, K }\nfn f() -> i64 { val e: E = E.R { a: 5 }; var r: i64 = 0; match e { E.R { a } -> { r = a.as<i64>() } E.K -> { r = 9 } }; return r }`, expect: "accept", ret: "5" },
+  { id: "r9/fdv5", src: `enum E<T> { R { a: T = 1 }, K }\nfn f() -> i64 { val e: E<i64> = E.K; return 1 }`, expect: "reject", code: "E0345" },
+
+  // ---- R9-M5：泛型函数名作值按期望 fn 类型绑定 ------------------------------------
+  { id: "r9/fv_val", src: `fn szv<T>(a: T) -> usize { return sizeof<T>() }\nfn f() -> i64 { val g: fn(i32) -> usize = szv; val n: i32 = 1; assert(g(n) == 4); return 0 }`, expect: "accept", ret: "0" },
+  { id: "r9/fv_val8", src: `fn szv<T>(a: T) -> usize { return sizeof<T>() }\nfn f() -> i64 { val g: fn(u8) -> usize = szv; val n: u8 = 1; assert(g(n) == 1); return 0 }`, expect: "accept", ret: "0" },
+  { id: "r9/fv_arg", src: `fn szv<T>(a: T) -> usize { return sizeof<T>() }\nfn ap(g: fn(u8) -> usize, a: u8) -> usize { return g(a) }\nfn f() -> i64 { val n: u8 = 1; assert(ap(szv, n) == 1); return 0 }`, expect: "accept", ret: "0" },
+  { id: "r9/fv_gen", src: `fn szv<T>(a: T) -> usize { return sizeof<T>() }\nfn ap<T>(g: fn(T) -> usize, a: T) -> usize { return g(a) }\nfn f() -> i64 { val n: i32 = 1; assert(ap(szv, n) == 4); return 0 }`, expect: "accept", ret: "0" },
+  { id: "r9/fv_two", src: `fn pk<T>(a: T, b: T) -> usize { return sizeof<T>() }\nfn f() -> i64 { val g: fn(i64, i64) -> usize = pk; assert(g(1, 2) == 8); return 0 }`, expect: "accept", ret: "0" },
+  { id: "r9/fv_conf", src: `fn pk<T>(a: T, b: T) -> usize { return sizeof<T>() }\nfn f() -> i64 { val g: fn(i64, u8) -> usize = pk; return 0 }`, expect: "reject", code: "E0345" },
+  { id: "r9/fv_bound", src: `trait Sz { fn sz(self) -> usize }\nimpl Sz for u8 { fn sz(self) -> usize { return 11 } }\nfn cs<T: Sz>(a: T) -> usize { return a.sz() }\nfn f() -> i64 { val g: fn(u8) -> usize = cs; val n: u8 = 1; assert(g(n) == 11); return 0 }`, expect: "accept", ret: "0" },
+  { id: "r9/fv_boundx", src: `trait Sz { fn sz(self) -> usize }\nimpl Sz for u8 { fn sz(self) -> usize { return 11 } }\nfn cs<T: Sz>(a: T) -> usize { return a.sz() }\nfn f() -> i64 { val g: fn(i32) -> usize = cs; return 0 }`, expect: "reject", code: "E0515" },
+  { id: "r9/fv_fresh", src: `fn szv<T>(a: T) -> usize { return sizeof<T>() }\nfn f() -> i64 { val g: fn(i32) -> usize = szv; val n: i32 = 1; assert(g(n) == 4); return 0 }`, expect: "accept", ret: "0", fresh: true },
+];
+
+/** R9-B2：类型实参 × 转发方式 × sizeof/alignof/typeid，与静态查询差分（assert 断言转发值 == 静态值） */
+const R9_LAY_PRE = [
+  `struct W<T> { v: T }`,
+  `struct Pr<A, B> { a: A, b: B }`,
+  `enum O<T> { N, S(T) }`,
+  `type AG<T> = W<T>`,
+  `fn sz<T>() -> usize { return sizeof<T>() }`,
+  `fn al<T>() -> usize { return alignof<T>() }`,
+  `fn ti<T>() -> u64 { return typeid<T>() }`,
+  `fn sz2<T>() -> usize { return sz<T>() }`,
+  `fn al2<T>() -> usize { return al<T>() }`,
+  `fn ti2<T>() -> u64 { return ti<T>() }`,
+].join("\n");
+
+/** t：类型实参；comp：把一处叶子换成 T 的复合写法；leaf：T 的实参；noTid：静态 typeid 报 E0340 的视图/函数类型 */
+const R9_LAY_TYPES: readonly { key: string; t: string; comp: string; leaf: string; noTid?: boolean }[] = [
+  { key: "u8", t: "u8", comp: "T", leaf: "u8" },
+  { key: "u8q", t: "u8?", comp: "T?", leaf: "u8" },
+  { key: "wu8q", t: "W<u8>?", comp: "W<T>?", leaf: "u8" },
+  { key: "tu8u8", t: "(u8, u8)", comp: "(T, u8)", leaf: "u8" },
+  { key: "ti32u8", t: "(i32, u8)", comp: "(T, u8)", leaf: "i32" },
+  { key: "twi64", t: "(W<u8>, i64)", comp: "(W<T>, i64)", leaf: "u8" },
+  { key: "fn", t: "fn(i32) -> i32", comp: "fn(T) -> i32", leaf: "i32", noTid: true },
+  { key: "slice", t: "[]u8", comp: "[]T", leaf: "u8", noTid: true },
+  { key: "arrtup", t: "[2](u8, i32)", comp: "[2](T, i32)", leaf: "u8" },
+  { key: "ag", t: "AG<u8>", comp: "AG<T>", leaf: "u8" },
+  { key: "wu8", t: "W<u8>", comp: "W<T>", leaf: "u8" },
+  { key: "wi32", t: "W<i32>", comp: "W<T>", leaf: "i32" },
+  { key: "ww", t: "W<W<u8>>", comp: "W<W<T>>", leaf: "u8" },
+  { key: "arrw", t: "[2]W<u8>", comp: "[2]W<T>", leaf: "u8" },
+  { key: "warr", t: "W<[2]u8>", comp: "W<[2]T>", leaf: "u8" },
+  { key: "heap", t: "heap i64", comp: "heap T", leaf: "i64" },
+  { key: "vecw", t: "Vec<W<u8>>", comp: "Vec<W<T>>", leaf: "u8" },
+  { key: "ou8", t: "O<u8>", comp: "O<T>", leaf: "u8" },
+  { key: "oo", t: "O<O<u8>>", comp: "O<O<T>>", leaf: "u8" },
+  { key: "pr", t: "Pr<u8, i64>", comp: "Pr<T, i64>", leaf: "u8" },
+  { key: "big", t: "[1_000]u8", comp: "[1_000]T", leaf: "u8" },
+];
+
+function r9LayoutCases(): R8Case[] {
+  const out: R8Case[] = [];
+  const qs = [
+    { q: "sz", st: "sizeof", fw: "sz", fw2: "sz2", ty: "usize" },
+    { q: "al", st: "alignof", fw: "al", fw2: "al2", ty: "usize" },
+    { q: "ti", st: "typeid", fw: "ti", fw2: "ti2", ty: "u64" },
+  ] as const;
+  for (const T of R9_LAY_TYPES) {
+    for (const q of qs) {
+      if (q.q === "ti" && T.noTid === true) continue;
+      const stat = `${q.st}<${T.t}>()`;
+      out.push({ id: `r9/lay/${T.key}/${q.q}/d`, src: `${R9_LAY_PRE}\nfn f() -> i64 { assert(${q.fw}<${T.t}>() == ${stat}); return 0 }`, expect: "accept", ret: "0" });
+      out.push({ id: `r9/lay/${T.key}/${q.q}/f2`, src: `${R9_LAY_PRE}\nfn f() -> i64 { assert(${q.fw2}<${T.t}>() == ${stat}); return 0 }`, expect: "accept", ret: "0" });
+      out.push({
+        id: `r9/lay/${T.key}/${q.q}/c`,
+        src: `${R9_LAY_PRE}\nfn cq<T>() -> ${q.ty} { return ${q.fw}<${T.comp}>() }\nfn f() -> i64 { assert(cq<${T.leaf}>() == ${stat}); return 0 }`,
+        expect: "accept",
+        ret: "0",
+      });
+    }
+  }
+  // 静态值本身（报告 §16.2 表左列）
+  const lit: readonly [string, string, string][] = [
+    ["u8q", "sizeof<u8?>()", "2"], ["u8q_a", "alignof<u8?>()", "1"], ["tu8u8", "sizeof<(u8, u8)>()", "2"],
+    ["ti32u8_a", "alignof<(i32, u8)>()", "4"], ["twi64", "sizeof<(W<u8>, i64)>()", "16"], ["fn", "sizeof<fn(i32) -> i32>()", "16"],
+    ["slice", "sizeof<[]u8>()", "16"], ["arrtup_a", "alignof<[2](u8, i32)>()", "4"], ["ww", "sizeof<W<W<u8>>>()", "1"],
+  ];
+  for (const [k, e, v] of lit) {
+    out.push({ id: `r9/lay/lit/${k}`, src: `${R9_LAY_PRE}\nfn f() -> usize { return ${e} }`, expect: "accept", ret: v });
+    out.push({ id: `r9/lay/litfw/${k}`, src: `${R9_LAY_PRE}\nfn f() -> usize { return ${e.replace("sizeof<", "sz<").replace("alignof<", "al<")} }`, expect: "accept", ret: v });
+  }
+  // 方法路径：值上的字典（构造点）→ impl 层 T
+  const meth = `${R8_W}\nimpl<T> W<T> { fn z(self) -> usize { return sizeof<T>() } fn za(self) -> usize { return alignof<T>() } fn zt(self) -> u64 { return typeid<T>() } }\ntrait Q { fn q(self) -> usize }\nimpl<T> Q for W<T> { fn q(self) -> usize { return sizeof<T>() } }\nfn bq<X: Q>(a: X) -> usize { return a.q() }\nfn dq(a: dyn Q) -> usize { return a.q() }`;
+  const vals: readonly { key: string; t: string; mk: string; noTid?: boolean }[] = [
+    { key: "u8q", t: "u8?", mk: "val a: u8? = 1" },
+    { key: "tu8u8", t: "(u8, u8)", mk: "val a: (u8, u8) = (1, 2)" },
+    { key: "ti32u8", t: "(i32, u8)", mk: "val a: (i32, u8) = (1, 2)" },
+    { key: "slice", t: "[]u8", mk: "val b: [2]u8 = [1, 2]; val a: []u8 = b[0..2]", noTid: true },
+    { key: "wu8", t: "W<u8>", mk: "val a: W<u8> = W { v: 1 }" },
+    { key: "arrw", t: "[2]W<u8>", mk: "val a: [2]W<u8> = [W { v: 1 }, W { v: 2 }]" },
+  ];
+  for (const v of vals) {
+    const mk = `${v.mk}; val w: W<${v.t}> = W<${v.t}> { v: a }`;
+    out.push({ id: `r9/lay/m/${v.key}/sz`, src: `${meth}\nfn f() -> i64 { ${mk}; assert(w.z() == sizeof<${v.t}>()); return 0 }`, expect: "accept", ret: "0" });
+    out.push({ id: `r9/lay/m/${v.key}/al`, src: `${meth}\nfn f() -> i64 { ${mk}; assert(w.za() == alignof<${v.t}>()); return 0 }`, expect: "accept", ret: "0" });
+    if (v.noTid !== true) {
+      out.push({ id: `r9/lay/m/${v.key}/ti`, src: `${meth}\nfn f() -> i64 { ${mk}; assert(w.zt() == typeid<${v.t}>()); return 0 }`, expect: "accept", ret: "0" });
+    }
+    out.push({ id: `r9/lay/m/${v.key}/bound`, src: `${meth}\nfn f() -> i64 { ${mk}; assert(bq(w) == sizeof<${v.t}>()); return 0 }`, expect: "accept", ret: "0" });
+    out.push({ id: `r9/lay/m/${v.key}/dyn`, src: `${meth}\nfn f() -> i64 { ${mk}; assert(dq(w) == sizeof<${v.t}>()); return 0 }`, expect: "accept", ret: "0" });
+  }
+  // jenny run 路径（AST 无注解）
+  for (const k of ["u8q", "tu8u8", "ww", "slice"]) {
+    const T = R9_LAY_TYPES.find((x) => x.key === k)!;
+    out.push({ id: `r9/lay/fresh/${k}`, src: `${R9_LAY_PRE}\nfn cq<T>() -> usize { return sz<${T.comp}>() }\nfn f() -> i64 { assert(cq<${T.leaf}>() == sizeof<${T.t}>()); assert(sz<${T.t}>() == sizeof<${T.t}>()); return 0 }`, expect: "accept", ret: "0", fresh: true });
+  }
+  return out;
+}
+
 function r8MatrixCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
-  for (const c of R8_CASES) {
+  for (const c of [...R8_CASES, ...R9_CASES, ...r9LayoutCases()]) {
     out.push({
       cell: { id: c.id, source: c.src, expect: c.expect, expectCode: c.code, expectRet: c.ret, expectOutcome: c.outcome, fresh: c.fresh },
       unit: unitOf(`type/${c.id}`, c.src),

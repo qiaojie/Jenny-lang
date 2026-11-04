@@ -1,0 +1,17 @@
+// case: E0345-P17
+// spec: next/01 §3.4（泛型函数名作值按期望 fn 类型绑定类型实参；实参位与泛型被调同理）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数未实例化（执行结果由 E28 r9/dr5、r9/fv_* 断言）
+
+fn szv<T>(a: T) -> usize { return sizeof<T>() }
+fn ap<T>(g: fn(T) -> usize, a: T) -> usize { return g(a) }
+fn f() -> i64 {
+  val g: fn(i32) -> usize = szv
+  val n: i32 = 1
+  assert(g(n) == 4)
+  val m: u8 = 1
+  assert(ap(szv, m) == 1)
+  return 0
+}

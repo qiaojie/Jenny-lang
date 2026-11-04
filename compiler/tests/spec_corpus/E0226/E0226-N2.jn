@@ -1,0 +1,15 @@
+// case: E0226-N2
+// spec: core/02 §3.4 第 9 条（谓词按结构归纳，泛型在实例化后检查：W<[]i64> 是视图实例）
+// expect: E0226
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl<T> W<T> {
+  pub fn drop(own self) { }
+}
+fn f() -> i64 {
+  val b: [2]i64 = [1, 2]
+  val w: W<[]i64> = W<[]i64> { v: b[0..2] }
+  return 1
+}

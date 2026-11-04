@@ -288,8 +288,6 @@ export interface FieldExpr extends Node {
   readonly kind: "FieldExpr";
   readonly target: Expr;
   readonly name: string;
-  /** `W<u8>.b` / `W<i32>.K`：宿主路径首段的泛型实参（P-24 §7 静态关联路径） */
-  readonly hostArgs?: readonly TypeExpr[];
 }
 export interface OptChainExpr extends Node {
   readonly kind: "OptChainExpr"; // p?.field

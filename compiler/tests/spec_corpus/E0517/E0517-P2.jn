@@ -1,0 +1,14 @@
+// case: E0517-P2
+// spec: next/01 §1.5 IT-7 + P-24 §10 第 10 项（目标实参都是 impl 形参且互不相同，不要求顺序）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Pr<A, B> { a: A, b: B }
+impl<X, Y> Pr<Y, X> {
+  pub fn drop(own self) { drop self.a }
+}
+fn f() -> i64 {
+  val p: Pr<heap i64, i64> = Pr { a: new heap i64 { 1 }, b: 2 }
+  return 1
+}

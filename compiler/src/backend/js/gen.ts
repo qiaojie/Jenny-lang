@@ -54,6 +54,43 @@ export interface GenResult {
   readonly code: string;
   /** 生成为“不可执行”桩的函数及原因 */
   readonly unsupported: readonly string[];
+  /** R9-B2：运行期字典的布局与 typeid 查询器——与静态 sizeof/alignof/typeid 同一组函数、同一 TypeQueryContext */
+  readonly typeQuery: RtTypeQuery;
+}
+
+/** R9-B2：装载器注入 jrt 的类型查询接口（ty 为字典携带的具体类型 TypeExpr JSON） */
+export interface RtTypeQuery {
+  layout(ty: unknown): { size: number; align: number } | null;
+  typeId(ty: unknown): bigint;
+}
+
+/**
+ * R9-B2：字典的一阶类型模板——本层构造器照抄，子类型位换成 `{kind:"$hole", i}`，
+ * 由 jrt 用子字典携带的具体类型代入。gen 的 dictCode 与驱动的 sampleDict 共用这一份。
+ */
+export function dictTmpl(r: TypeExpr, nm: string | null): string {
+  const strip = (x: unknown): unknown => JSON.parse(JSON.stringify(x, (k, v: unknown) => (k === "span" ? undefined : v)));
+  let n = 0;
+  const h = (): { kind: string; i: number } => ({ kind: "$hole", i: n++ });
+  switch (r.kind) {
+    case "TypeName":
+      return JSON.stringify({ kind: "TypeName", path: [nm ?? lastSeg(r.path)], segArgs: [(r.segArgs[r.segArgs.length - 1] ?? []).map(() => h())] });
+    case "TypeSlice":
+      return JSON.stringify({ kind: "TypeSlice", elem: h() });
+    case "TypeTuple":
+      return JSON.stringify({ kind: "TypeTuple", items: r.items.map(() => h()) });
+    case "TypeFn": {
+      const params = r.params.map(() => h());
+      const ret = r.ret !== null ? { ...(strip(r.ret) as object), type: h() } : null;
+      return JSON.stringify({ kind: "TypeFn", params, paramModes: r.paramModes, ret });
+    }
+    case "TypeNullable":
+      return JSON.stringify({ kind: "TypeNullable", inner: h() });
+    case "TypeRef":
+      return JSON.stringify({ kind: "TypeRef", ctor: r.ctor, params: r.params, brand: r.brand, inner: h() });
+    default:
+      return JSON.stringify(strip(r));
+  }
 }
 
 class Unsupported extends Error {
@@ -259,7 +296,12 @@ export class JsGen {
     const fnTable = [...this.fns.entries()].map(([n, f]) => `${JSON.stringify(n)}: ${f.js}`).join(", ");
     this.emit(`return { fns: { ${fnTable} }, tests: [${tests.join(", ")}] };`, 1);
     this.emit(`};`, 0);
-    return { code: this.lines.join("\n"), unsupported: this.unsupported };
+    const qc = this.queryCtx();
+    const typeQuery: RtTypeQuery = {
+      layout: (ty) => evalLayout(ty as TypeExpr, qc),
+      typeId: (ty) => evalTypeId(ty as TypeExpr, qc).id,
+    };
+    return { code: this.lines.join("\n"), unsupported: this.unsupported, typeQuery };
   }
 
   private initBuiltins(): void {
@@ -2184,7 +2226,16 @@ export class JsGen {
         const k = this.consts.get(e.name);
         if (k !== undefined) return { code: this.tmp(`rt.copy(${k.js}())`), isPlace: false };
         const f = this.fns.get(e.name);
-        if (f !== undefined) return { code: f.js, isPlace: false };
+        if (f !== undefined) {
+          // R9-M5（next/01 §3.4）：泛型函数名作值——按作值点注解补前导，包成同元数的函数值
+          const tps = this.effectiveTypeParams(f.decl, this.contracts.get(f.owner === null ? f.decl.name : `${f.owner}.${f.decl.name}`));
+          if (tps.length > 0) {
+            const lead = this.genericFnLead(f, tps, e, st);
+            if (typeof lead === "string") return { code: lead, isPlace: false };
+            return { code: this.tmp(`((...$a) => ${f.js}(${[...lead, "...$a"].join(", ")}))`), isPlace: false };
+          }
+          return { code: f.js, isPlace: false };
+        }
         throw new Unsupported(`未定义的名字 ${e.name}`, e.span);
       }
       case "SelfExpr": {
@@ -2361,7 +2412,8 @@ export class JsGen {
                 const candType: TypeExpr = { kind: "TypeName", path: [cand], segArgs: [[]], span: e.span };
                 if (e.op === "typeid") return `rt.int(${evalTypeId(candType, qCtx).id}n, "u64")`;
                 const layout = evalLayout(candType, qCtx);
-                const val = e.op === "sizeof" ? BigInt(layout?.size ?? 0) : BigInt(layout?.align ?? 1);
+                if (layout === null) return `(() => { throw new J.Unrunnable("类型集候选无静态布局"); })()`;
+                const val = e.op === "sizeof" ? BigInt(layout.size) : BigInt(layout.align);
                 return `rt.int(${val}n, "usize")`;
               }),
               isPlace: false,
@@ -2370,7 +2422,8 @@ export class JsGen {
           const tpIdx = this.fn?.typeParams.indexOf(name) ?? -1;
           if (tpIdx >= 0) {
             const prop = e.op === "sizeof" ? "size" : e.op === "alignof" ? "align" : "id";
-            return { code: this.tmp(`rt.int(__td${tpIdx}.${prop}, ${w})`), isPlace: false };
+            // R9-B2：字典的布局/typeid 由 typeQuery 求得；求不出（无具体类型或无布局）报不可执行，不给兜底值
+            return { code: this.tmp(`rt.int(rt.tdq(__td${tpIdx}, "${prop}", ${st}), ${w})`), isPlace: false };
           }
         }
         const qCtx = this.queryCtx();
@@ -2392,7 +2445,9 @@ export class JsGen {
             isPlace: false,
           };
         }
-        const val = e.op === "sizeof" ? BigInt(layout?.size ?? 0) : BigInt(layout?.align ?? 1);
+        // R9-B2：无静态布局不给兜底值（检查器本应以 E0340 拒绝）
+        if (layout === null) throw new Unsupported(`${e.op} 目标无静态布局`, e.span);
+        const val = e.op === "sizeof" ? BigInt(layout.size) : BigInt(layout.align);
         return { code: this.tmp(`rt.int(${val}n, "usize")`), isPlace: false };
       }
       case "ConstructExpr":
@@ -2567,8 +2622,8 @@ export class JsGen {
       };
     }
     const owner = this.resolveOwnerName(e.target.name);
-    // P-24 §7：`W<u8>.K`——检查器按宿主实参直选 impl 实体（implId 注解）
-    if ((e.hostArgs?.length ?? 0) > 0) {
+    // P-24 IT-5：`W.K`——检查器在唯一候选时直选 impl 常量实体（implId 注解）
+    {
       const implId = this.notes?.callInst.get(e)?.v.implId;
       const kc = implId !== undefined ? this.implConstJs.get(`${implId}#${e.name}`) : undefined;
       if (kc !== undefined) {
@@ -2739,13 +2794,18 @@ export class JsGen {
     if (t.kind === "TypeConstArg") {
       return `rt.int(rt.val(${this.gp(t.expr).code}, ${st}).v, "isize")`;
     }
-    // 裸外层形参（含常量位）：直取当前函数的 __td 槽——类型位槽存 TypeDict、常量位槽存 IntV
-    const tpIdx = this.bareTypeParamIdx(t);
+    // 裸外层形参（含常量位）：直取当前函数的 __td 槽——类型位槽存 TypeDict、常量位槽存 IntV。
+    // R9-B2：`heap T` 不是裸形参——字典须代表实参本身（`heap T` 的 typeid 与 `T` 不同），走下方 TypeRef
+    const tpIdx = t.kind === "TypeRef" ? -1 : this.bareTypeParamIdx(t);
     if (tpIdx >= 0) {
       return allowed === null ? `__td${tpIdx}` : `rt.withAllowed(__td${tpIdx}, ${JSON.stringify(allowed)})`;
     }
-    const r = this.resolveType(t) ?? t;
+    // R9-B2：先展泛型别名（`AG<u8>` → `W<u8>`），字典名与携带的具体类型都按真实主体
+    const r = this.resolveTypeFull(t);
     const al = allowed === null ? ", null" : `, ${JSON.stringify(allowed)}`;
+    // R9-B2：每个复合字典都带一阶类型模板，jrt 代入子字典的具体类型后经 typeQuery
+    // （= 静态 sizeof/typeid 的 evalLayout/evalTypeId）求布局与 typeid
+    const tm = (nm: string | null): string => `, null, ${JSON.stringify(dictTmpl(r, nm))}`;
     switch (r.kind) {
       case "TypeName": {
         const nm = this.resolveOwnerName(lastSeg(r.path));
@@ -2753,10 +2813,7 @@ export class JsGen {
         if (targs.length > 0) {
           const codes = targs.map((a) => this.dictCode(a, null, st));
           if (codes.some((x) => x === null)) return null;
-          // R8：布局由 evalLayout（唯一真值）下发——`W<u8>` 的 sizeof 不再按名查表落空
-          const layout = evalLayout(r, this.queryCtx());
-          const meta = layout !== null ? `, {size: ${layout.size}n, align: ${layout.align}n}` : "";
-          return `rt.dictOfInst(${JSON.stringify(nm)}, [${codes.join(", ")}], ${st}${al}${meta})`;
+          return `rt.dictOfInst(${JSON.stringify(nm)}, [${codes.join(", ")}], ${st}${al}${tm(nm)})`;
         }
         return `rt.dictOfType(${JSON.stringify(nm)}, ${st}${al})`;
       }
@@ -2771,32 +2828,32 @@ export class JsGen {
       case "TypeSlice": {
         const el = this.dictCode(r.elem, null, st);
         if (el === null) return null;
-        return `rt.dictOfInst("[]", [${el}], ${st}${al})`;
+        return `rt.dictOfInst("[]", [${el}], ${st}${al}${tm(null)})`;
       }
       case "TypeTuple": {
         const codes = r.items.map((i) => this.dictCode(i, null, st));
         if (codes.some((x) => x === null)) return null;
-        return `rt.dictOfInst("tup", [${codes.join(", ")}], ${st}${al})`;
+        return `rt.dictOfInst("tup", [${codes.join(", ")}], ${st}${al}${tm(null)})`;
       }
       case "TypeFn": {
         const codes = r.params.map((p) => this.dictCode(p, null, st));
         if (codes.some((x) => x === null)) return null;
         const ret = r.ret !== null ? this.dictCode(r.ret.type, null, st) : null;
         if (r.ret !== null && ret === null) return null;
-        return `rt.dictOfInst("fn", [${[...codes, ...(ret !== null ? [ret] : [])].join(", ")}], ${st}${al})`;
+        return `rt.dictOfInst("fn", [${[...codes, ...(ret !== null ? [ret] : [])].join(", ")}], ${st}${al}${tm(null)})`;
       }
       case "TypeNullable": {
         const inn = this.dictCode(r.inner, null, st);
         if (inn === null) return null;
-        return `rt.dictOfInst("T?", [${inn}], ${st}${al})`;
+        return `rt.dictOfInst("T?", [${inn}], ${st}${al}${tm(null)})`;
       }
       case "TypeDyn":
-        return `rt.dictOfType(${JSON.stringify(`dyn ${lastSeg(r.target.path)}`)}, ${st}${al})`;
+        return `rt.dictOfType(${JSON.stringify(`dyn ${lastSeg(r.target.path)}`)}, ${st}${al}, ${JSON.stringify(dictTmpl(r, null))})`;
       case "TypeRef": {
         if (r.ctor !== "heap") return null;
         const inn = this.dictCode(r.inner, null, st);
         if (inn === null) return null;
-        return `rt.dictOfInst("heap", [${inn}], ${st}${al})`;
+        return `rt.dictOfInst("heap", [${inn}], ${st}${al}${tm(null)})`;
       }
       default:
         return null;
@@ -2824,7 +2881,14 @@ export class JsGen {
     const tps = this.effectiveTypeParams(f.decl, blueprint);
     const args = e.args.map((a, i) => this.argDemoted(a, f.decl.params[i]?.type ?? null));
     if (tps.length === 0) return this.tmp(`${f.js}(${args.join(", ")})`);
-    // R7-B2：泛型函数的字典只来自检查器注解——无注解/长度不符按 fail-closed 发 unrunnable
+    const lead = this.genericFnLead(f, tps, e, st);
+    if (typeof lead === "string") return lead;
+    return this.tmp(`${f.js}(${[...lead, ...args].join(", ")})`);
+  }
+
+  /** R7-B2 / R9-M5：泛型自由函数的前导 `[__td…, __ts…]`——字典只来自检查器注解（调用点或作值点），
+      无注解/长度不符按 fail-closed 返回 unrunnable 代码 */
+  private genericFnLead(f: FnInfo, tps: readonly TypeParam[], e: Expr, st: string): string[] | string {
     const n = this.notes?.callInst.get(e)?.v ?? null;
     if (n === null || n.dictArgs.length < tps.length) {
       return this.unr(`泛型函数 ${f.decl.name} 缺检查器实例化注解`);
@@ -2839,7 +2903,7 @@ export class JsGen {
       const tsArg = this.tsIndexArg(n.dictArgs[ti]!, tp, dc);
       if (tsArg !== null) tsArgs.push(tsArg);
     }
-    return this.tmp(`${f.js}(${[...dicts, ...tsArgs, ...args].join(", ")})`);
+    return [...dicts, ...tsArgs];
   }
 
   /**

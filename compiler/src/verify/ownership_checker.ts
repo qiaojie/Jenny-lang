@@ -1887,11 +1887,7 @@ class Checker {
     this.exclusivePlace(e, e.span); // C3.3 M5：mut dyn 独占借用期禁只读复制（E0106）
     const ty = this.inferType(e);
     if (ty === null) return; // 位置类型解析不到就跳过，避免对未声明结构误报
-    // R8：根绑定整体进字面量字段且类型是裸名形参时存储类静态不可决
-    // （`mkw<u8>` trivial、`mkw<Vec<i64>>` unique）——按可复制口径放行；
-    // 字段路径读出（`self.v` 两次）仍对泛型收口 E0211
-    const undecidableTp = path.fields.length === 0 && ty.kind === "name" && ty.args.length === 0 && this.curTypeParams.has(ty.name);
-    if (!undecidableTp && this.classify(ty) === "unique") {
+    if (this.classify(ty) === "unique") {
       const where = path.fields.length > 0 ? `${path.name}.${path.fields.join(".")}` : path.name;
       this.err(E0211, e.span, `不能隐式复制 ${where}。UniqueMove 需要 own`);
     }

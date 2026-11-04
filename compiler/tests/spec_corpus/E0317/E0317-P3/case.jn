@@ -1,0 +1,10 @@
+// case: E0317-P3
+// spec: next/01 §1.5 IT-4（包内跨模块：目标不可合一的 trait impl 合法）
+// expect: -
+// mode: run
+// milestone: M5
+
+import a
+import b
+impl a.Tr for a.W<i32> { fn t(self) -> i64 { return 1 } }
+fn f() -> i64 { return 0 }

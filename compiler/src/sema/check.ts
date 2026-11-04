@@ -12,9 +12,9 @@ import { resolveModule } from "../resolve/resolver.ts";
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
-import { checkDeclRules } from "../verify/decl_check.ts";
+import { checkDeclRules, checkPackageImplOverlap } from "../verify/decl_check.ts";
 import { checkBounds } from "../verify/bounds_prover.ts";
-import { checkModuleGraph, checkOrphanImpls, collectImportedModules, type LoadedPackage } from "../module/package.ts";
+import { checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, type LoadedPackage } from "../module/package.ts";
 import { inferEffects } from "../verify/effect_inferencer.ts";
 
 export type { SemaDiagnostic };
@@ -87,6 +87,14 @@ export function checkModuleReport(
     for (const d of [...checkModuleGraph(pkg), ...checkOrphanImpls(pkg), ...inferEffects(pkg).diags]) {
       pkgDiags.push({ code: d.code, message: d.message, fixRecipe: d.fixRecipe, span: d.span });
     }
+    // R9-M3：IT-4 不相交判定按包（同一 pkg_id 下的全部模块）
+    const byPkg = new Map<string, ModuleFile[]>();
+    for (const m of pkg.modules) {
+      const l = byPkg.get(packageOf(m)) ?? [];
+      l.push(m.file);
+      byPkg.set(packageOf(m), l);
+    }
+    for (const files of byPkg.values()) pkgDiags.push(...checkPackageImplOverlap(files));
   }
   return {
     diagnostics: [

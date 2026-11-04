@@ -1,0 +1,13 @@
+// case: E0105-N4
+// spec: next/01 §1.5 IT-5（`W<u8>.K` 不是现行文法；关联常量不写类型实参）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl W<u8> {
+  const K: i64 = 2
+}
+fn f() -> i64 {
+  return W<u8>.K
+}

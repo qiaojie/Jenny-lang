@@ -689,7 +689,7 @@ function inferExprType(
           const assocRecv: InferredType = {
             kind: "concrete",
             typeName: head,
-            args: cal.hostArgs?.map((a) => typeExprToInferred(a, typeParams)) ?? [],
+            args: [],
           };
           const assoc = selectImplNodes(ctx.methodsByType.get(`${head}.${cal.name}`) ?? [], assocRecv, all)[0];
           if (assoc !== undefined) {
@@ -882,7 +882,7 @@ function scanExpr(
             const assocRecv: InferredType = {
               kind: "concrete",
               typeName: head,
-              args: cal.hostArgs?.map((a) => typeExprToInferred(a, typeParams)) ?? [],
+              args: [],
             };
             for (const t of selectImplNodes(ctx.methodsByType.get(`${head}.${cal.name}`) ?? [], assocRecv, all)) {
               addFullEdge(node, t, x.span);
@@ -964,7 +964,7 @@ function scanExpr(
         const hostRecv: InferredType = {
           kind: "concrete",
           typeName: x.target.name,
-          args: x.hostArgs?.map((a) => typeExprToInferred(a, typeParams)) ?? [],
+          args: [],
         };
         for (const target of selectImplNodes(ctx.methodsByType.get(`${x.target.name}.${x.name}`) ?? [], hostRecv, all)) {
           addFullEdge(node, target, x.span);

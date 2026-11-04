@@ -1,0 +1,3 @@
+module b
+import a
+impl a.Tr for a.W<u8> { fn t(self) -> i64 { return 2 } }
