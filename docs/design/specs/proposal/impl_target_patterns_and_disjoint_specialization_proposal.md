@@ -1,7 +1,7 @@
 # `impl` 目标模式与不相交特化提案（P-24）
 
-> **提案编号**：P-24（`v1.1`，2026-11-04；`v1` 同日初稿）
-> **状态**：已拍板（2026-11-04 完成独立评审，用户全部按建议拍板；评审发现已并入正文），待随 `S2.1b-3` 同批实施。实施前不改现行规范。
+> **提案编号**：P-24（`v1.2`，2026-11-04；`v1` 初稿、`v1.1` 评审修订均为同日）
+> **状态**：已拍板（2026-11-04 完成独立评审，用户全部按建议拍板；评审发现已并入正文），待随 `S2.1b-3` 同批实施。定点复核新增 §10 第 8 项，**待用户裁定**（只影响固有方法和 trait 默认方法同名的情况）。实施前不改现行规范。
 > **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）。规范有缺口，补缺时要定新规则，所以走全流程。
 > **来源**：[S2.1b-3 验收报告](../../../tests/2026-11-03_s2_1b_3_acceptance.md) §15（R8-B5 与待裁定项）；用户 2026-11-04 要求评估代价并写提案。
 > **影响的规范卷**：next/01、next/08、next/10、core/02、surface/02。不改文法，不改公理。
@@ -93,7 +93,7 @@ fn f() -> i32 { val w: W<heap i64> = W { v: new heap i64 { 1 } }; return w.dup()
 - `decl_check.ts:554` 把方法登记到 `idx.methods["W.a"]`，后写的覆盖前写的，`W<i32>`、`W<u8>` 共用一个键。
 - `decl_check.ts:2502–2523` 按位置把接收者实参绑到 `impl` 形参，不检查目标能否匹配接收者。
 - `decl_check.ts:6498` 的 `seenTraitImpls` 只按 `Trait::类型头` 判重复。
-- `desugar.ts:964,1001` 把 `impl` 方法的 `self` 参数类型硬编码为 `{ kind: "name", name: owner, args: [] }`，丢掉了 `impl` 目标上的类型实参，导致 `sema/types.ts:94` 的 `fieldType` 无法代换字段类型（T5–T8 的成因）；同時 `desugar.ts:968`、`sema/types.ts:519`、`ownership_checker.ts:214,1646` 全部按 `Owner.method` 单值索引 `FnSig` 与 `FlowImpl`（O1、O2 的成因）。
+- `desugar.ts:964,1001` 把 `impl` 方法的 `self` 参数类型硬编码为 `{ kind: "name", name: owner, args: [] }`，丢掉了 `impl` 目标上的类型实参，导致 `sema/types.ts:94` 的 `fieldType` 无法代换字段类型（T5–T8 的成因）；同时 `desugar.ts:968`、`sema/types.ts:519`、`ownership_checker.ts:214,1646` 全部按 `Owner.method` 单值索引 `FnSig` 与 `FlowImpl`（O1、O2 的成因）。
 - `gen.ts:795` 的 `implTypeParamsOf` 在 `impl` 没写 `<…>` 时，把目标里的单段名字都当成形参名，包括 `i32`。这就是 A9 的成因。
 - `jrt.ts:2330` 的 `instDicts` 按位置截取值上的字典（R8-B5）。
 
@@ -273,7 +273,16 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 | (a) | 同一类型头的两个固有 `impl`，目标可合一且有同名成员 | `E0317` |
 | (b) | 同一 trait 头、同一目标类型头的两个 `impl`，目标可合一（不论成员） | `E0317` |
 | (c) | 算符沿用 next/01 §1.2 第 3 条，“同一目标类型”解释为“目标可合一” | `E0317` |
-| (d) | 同一目标类型头的两个不同 trait `impl`，或固有 `impl` 与 trait `impl`，目标可合一且存在同名方法体（空块盖章 `impl Tr for τ {}` 不算第二份方法体；但当空块盖章依赖固有方法覆盖 trait 抽象方法时，该固有 `impl` 的目标模式须单向涵盖 `τ`，否则报 `E0511`） | `E0317` / `E0511` |
+| (d) | 同一目标类型头的两个不同 trait `impl`，或固有 `impl` 与 trait `impl`，目标可合一，且同名方法有两个提供者（见下） | `E0317` |
+| (e) | trait `impl` 依赖固有方法提供 trait 方法时（不限于空块），该固有 `impl` 的目标模式须单向涵盖 `τ` | `E0511` |
+
+**提供者（v1.2）。** trait `impl` 里，方法 `m` 的提供者按下面的次序确定，只取第一个存在的：
+
+1. 这个 `impl` 里写出的方法体；
+2. 涵盖 `τ` 的固有方法（§10 第 8 项裁定后生效）；
+3. trait 的默认方法体。
+
+固有 `impl` 里写出的方法体是它自己的提供者。所以空块盖章本身不算方法体，但**它织入的默认方法体算**：`impl A for S {}` 和 `impl B for S {}` 都靠默认体提供 `m` 时报 `E0317`。
 
 合一判定：
 
@@ -331,7 +340,7 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 
 反例检查：T4 的 `W<heap i64>` 不匹配 `W<i32>`，调用报 `E0339`，方法体里的 `val x: i32 = self.v` 不会作用在 `heap i64` 上。
 
-**SP-2 唯一性。** 对任意具体类型 τ，每个成员名至多一个 `impl` 匹配。
+**SP-2 唯一性。** 对任意具体类型 τ，每个成员名至多一个 `impl` 匹配，且至多一个提供者（IT-4）。
 
 证明：若 `P`、`Q` 都匹配 τ，则 τ 是两者的公共实例，改名后 `unify(P, Q)` 有解；IT-4 已拒绝这种情况。（反向也成立：一阶合一有解就存在公共具体实例，所以 IT-4 不会误报不可能发生的重叠；唯一的例外是约束和 IT-6 的保守处理，这是有意的。）
 
@@ -347,7 +356,7 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 
 **SP-5 不相交判定是包内的。** 由孤儿规则（`E0513`），`impl Tr for H<…>` 只能在 `Tr` 或 `H` 的所属包内；写这个 `impl` 要同时能引用两者。若两包不同，`impl` 所在包必须依赖另一个包；包依赖无环（`E0502`），所以只有一个包能写。于是**同一 `(Tr, H)` 的全部 `impl` 都在一个包内**，不需要链接期全局检查。固有 `impl` 只能写在 `H` 的包内，结论相同。
 
-待评审核对：`seenTraitImpls` 现在是 `decl_check` 里的局部表（`decl_check.ts:6451`），要提升到包级。跨模块的情况本提案没有实测。
+评审已核实（附录 B.3 第 2 项）：`seenTraitImpls` 现在是 `decl_check` 里的局部表（`decl_check.ts:6451`），要提升到包级。跨模块的情况本提案没有实测。
 
 ---
 
@@ -372,7 +381,7 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 | T7 | `impl<A: TrivialCopy, B> Pr<B, A>` 里 `val x: B = self.a; val y: B = self.a`；`Pr<heap i64, i32>` | 接受 | `DOUBLE_DROP` | `E0211` |
 | T8 | `impl W<[]i64> { fn bad(mut self) { val arr = new stack [n]i64 { fill: 99 }; self.v = arr } }` | 接受 | `STALE_REF` | `E0203` |
 | O1 | `impl W<i32> { fn a(mut self) { self.v = 1 } }` + `impl W<u8> { fn a(self) {} }`；`val w: W<i32>` 调 `w.a()` | 接受 | — | `E0106` |
-| O2 | `impl W<i32> { fn pick(self, a: []i64, b: []i64) -> []i64 { return a } }` + `impl W<u8> { fn pick(…) -> []i64 { return b } }`；返回 `w.pick(local_stack, ext)` | 接受 | `STALE_REF` | `E0207` |
+| O2 | `impl W<i32> { fn pick(self, a: []i64, b: []i64) -> []i64 { return a } }` + `impl W<u8> { fn pick(…) -> []i64 { return b } }`；返回 `w.pick(local_stack, ext)` | 接受（只有前一个 `impl` 时报 `E0207`） | 得 1（运行期也走后写的方法，未复现 `STALE_REF`，见附录 C） | `E0207` |
 
 ### 6.2 适用性
 
@@ -470,7 +479,14 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 | :--- | :--- | :--- | :--- | :--- |
 | M1 | `impl A for S { fn m→1 }` + `impl B for S { fn m→2 }`；`g<T: A>(s)` | 接受 | 得 2 | `E0317` |
 | M2 | `impl S { fn m→1 }` + `impl A for S { fn m→2 }`；`s.m()` | 接受 | 得 2 | `E0317` |
-| C16 | `impl W<u8> { fn t(self) -> i64 { return 1 } }` + `impl Tr for W<i32> {}`（空块盖章，固有目标不涵盖 `W<i32>`） | 接受 | — | `E0511` |
+| C16 | `impl W<u8> { fn t(self) -> i64 { return 1 } }` + `impl Tr for W<i32> {}`（空块盖章，固有目标不涵盖 `W<i32>`） | 接受 | 得 1 | `E0511` |
+| D1 | `trait A { fn m→1 }`、`trait B { fn m→2 }` 都有默认体；`impl A for S {}` + `impl B for S {}`；`g<T: A>(s)` | 接受 | 得 2（换声明序得 1） | `E0317` |
+| D2 | A 有默认体，B 抽象；`impl A for S {}` + `impl B for S { fn m→2 }`；`g<T: A>(s)` | 接受 | 得 2 | `E0317` |
+| D3a | `impl S { fn m→2 }` + `impl A for S {}`，A 的 `m` 有默认体→1；`s.m()` | 接受 | 得 1（换声明序得 2） | 第 8 项选 (a)：接受，得 2；选 (b)：`E0317` |
+| D3b | 同上；`g<T: A>(s)` | 接受 | 得 1 | 第 8 项选 (a)：接受，得 2；选 (b)：`E0317` |
+| D3d | 同上，但 A 的 `m` 抽象；`g<T: A>(s)` | 接受 | 得 2 | 接受，得 2 |
+| D4 | `impl W<u8> { fn t }` + `impl Tr for W<i32> { fn u }`，`Tr` 要求 `t`、`u` | 接受 | `w.u()` 得 2 | `E0511` |
+| D6 | `trait A { fn q(self) -> i64; fn m(self) -> i64 { return self.q() } }`；`impl A for W<i32> { q→1 }` + `impl A for W<u8> { q→2 }`；`W<i32>.m()` | `E0348`、`E0317` | — | 接受，得 1 |
 
 ### 6.8 与其他缺陷的边界
 
@@ -513,7 +529,7 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 
 | 文件 | 改动 |
 | :--- | :--- |
-| `verify/decl_check.ts` | `idx.*` 改为候选列表；新增目标模式解析、`match`、`unify`；`:2502–2558` 和 `:2666–2691` 走匹配结果；`:6451` 判重复改成合一并提升到包级（含 IT-4(d) 跨 trait / 固有同名方法体 `E0317`）；`:6771` 空块盖章校验固有 `impl` 目标模式涵盖 trait `impl` 目标模式（`E0511`）；IT-1、IT-7、IT-8 的检查；3 个新诊断的文案 |
+| `verify/decl_check.ts` | `idx.*` 改为候选列表；新增目标模式解析、`match`、`unify`；`:2502–2558` 和 `:2666–2691` 走匹配结果；`:6451` 判重复改成合一并提升到包级（含 IT-4(d) 跨 trait / 固有同名方法体 `E0317`）；`:6771` 校验固有 `impl` 目标模式涵盖 trait `impl` 目标模式（`E0511`，不限空块）；计算提供者（IT-4）；IT-1、IT-7、IT-8 的检查；3 个新诊断的文案 |
 | `verify/syntax_checker.ts:41` | `.jni` / `.jn` 配对按 `impl` 实体 |
 | `hir/desugar.ts:944,964,1001` | `implOwner` 及其 `sigs` / `operators` 键按 `impl` 实体；**`:964` 与 `:1001` 中 `self` 的 `ty` 改为携带 `impl` 目标完整类型实参（`coreType(selfTargetType)`，而非 `args: []`），关闭 T5–T8** |
 | `sema/types.ts:519` | `callSig` 按接收者 `CoreType` 匹配候选 `impl` 目标模式，并按 `impl` 目标反解出的实参映射执行 `subst`（而非盲目按 `st.typeParams` 位置代换） |
@@ -521,7 +537,7 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 | `verify/effect_inferencer.ts:171,298` | `boundCalls` 的代入与具体方法调用按实例匹配选 `impl` |
 | `verify/bounds_prover.ts:855` | `requires` / `ensures` 按 `impl` 实体 |
 | `module/package.ts:379–421,834` | 门面重导出、`.jni`/`.jn` 合并配对、孤儿检查带目标模式 |
-| `backend/js/gen.ts:126,795,839` | 删除 `implTypeParamsOf` 的隐式形参路径；同名方法发射不同 JS 名；调用点用注解选 `impl` |
+| `backend/js/gen.ts:126,795,839,855` | 删除 `implTypeParamsOf` 的隐式形参路径；同名方法发射不同 JS 名；调用点用注解选 `impl`；`:855` 的默认方法按 `impl` 实体织入，不再覆盖固有方法（D3a、D6） |
 | `sema/sema_notes.ts` | `callInst` 增加选中的 `impl` 实体 |
 | `runtime/jrt.ts:431,2312,2330,2523` | 方法表支持多个 `impl`；`rt.defineOperator` 补 `impl` 元数；值上字典按目标取（与 R8-B5 同批） |
 
@@ -575,7 +591,7 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 
 ---
 
-## 10. 待裁定项（已于 2026-11-04 拍板关闭）
+## 10. 裁定项（第 1–7 项已于 2026-11-04 拍板，第 8 项待裁定）
 
 | # | 问题 | 选项 | 建议 | 拍板结论（2026-11-04） |
 | :-: | :--- | :--- | :--- | :--- |
@@ -586,6 +602,7 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 | 5 | 显式 `Eq` 只写一个实例时，其他实例是否保留自动合成 | (a) 整头关闭 (b) 逐实例保留 | **(a)**。(b) 会让泛型体 `a == b` 依赖实例，等于方案 O | **采纳 (a)** |
 | 6 | 泛型类型的裸 `impl W`、未声明的 `impl W<T>` | (a) 拒绝 (b) 当作 `impl<T> W<T>` 的语法糖 | **(a)**。(b) 正是 A9 的成因，且 `impl W<X>` 无法区分形参和类型 | **采纳 (a)** |
 | 7 | 实施节奏 | (a) 随 `S2.1b-3` 与 `T-20261104-r8-dict-fix` 同批一步到位 (b) 先做方案 N 再拆切片做方案 D | **(a)**。R8-B5 的字典匹配和本提案的目标匹配是同一段逻辑，同批做免返工两次 | **采纳 (a)** |
+| 8 | 固有方法和 trait 默认方法同名，且 `impl` 没有写方法体（D3a、D3b） | (a) 固有方法优先，作为 trait 方法的提供者 (b) `E0317` | **(a)**。符合 next/01 §1.4 “已有方法覆盖要求就盖章”；签名不符仍报 `E0511`。选 (b) 的话，给 trait 新增一个默认方法，就可能让下游已有同名固有方法的类型编译失败 | **待裁定** |
 
 ---
 
@@ -608,7 +625,7 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 
 > **评审 Agent**：`antigravity`（独立于提案作者 `claude-acceptance`，符合 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 2 步）。
 > **实测基线**：`7f3afc4`（编译器代码与 `500b138` / `ae7ff3d` 相同），使用 `parseSource` + `checkModule` + `load` + `driveRet` 实测验证。
-> **评审结论**：**方案选型与形式化推演（SP-1～SP-5）成立**；实测发现 `v1` 漏列了 HIR 脱糖与所有权/视图检查层的 **2 处 Blocker 级 L0 触点（对应 6 个新内存/借用违例探针 T5–T8、O1–O2）** 与 **1 处 Major 级空块盖章缺口（C16）**。上述发现已于 `v1.1` 直接并入正文（见 B.5 对账表），提案已闭环，具备同批实施条件。
+> **评审结论**：**方案选型与形式化推演（SP-1～SP-5）成立**；实测发现 `v1` 漏列了 HIR 脱糖与所有权/视图检查层的 **2 处 Blocker 级 L0 触点（对应 6 个新内存/借用违例探针 T5–T8、O1–O2）** 与 **1 处 Major 级空块盖章缺口（C16）**。上述发现已于 `v1.1` 直接并入正文（见 B.4 对账表），提案已闭环，具备同批实施条件。
 
 ### B.1 四个方案的代价与收益复核
 
@@ -616,7 +633,7 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 | :--- | :--- | :--- |
 | **N 禁止特化** | 不推荐（仅作退路） | 虽编译器改动最小，但需撤回 `next/01 §1.1` 与 `next/10 §1` 已明文承诺的 `impl MyTrait for Vec<i64>`，迫使用户写包装类型手写转发；且**即使选 N，B.2 的 T6/T7（形参改名与换序导致 `DOUBLE_DROP`）依然存在，不能免修 HIR `self` 实参传递**。 |
 | **D 不相交特化** | **推荐采纳** | 保留并闭合现行规范能力；由 SP-2 与 SP-3 保证静态分派在定义处唯一确定，**零运行期开销、零字典 ABI 变更、100% 保持定义处检查**；且目标匹配逻辑与 `T-20261104-r8-dict-fix`（R8-B5）完全同源。 |
-| **O 重叠特化** | 明确排除 | 在 Debug 字典传递模式下，`JnTypeDict` 十元组不含固有方法表；若允許 `impl<T> W<T>` 与 `impl W<i32>` 同名重叠，要么泛型内外调同一方法得到不同结果，要么必须破坏字典 ABI 并推翻 `FlowImpl`、`EffectSummary`、`requires/ensures` 的定义处封闭检查。按特征分流已有 `@spin if T is …` 与 `<T: A \| B>` 正交承接。 |
+| **O 重叠特化** | 明确排除 | 在 Debug 字典传递模式下，`JnTypeDict` 十元组不含固有方法表；若允许 `impl<T> W<T>` 与 `impl W<i32>` 同名重叠，要么泛型内外调同一方法得到不同结果，要么必须破坏字典 ABI 并推翻 `FlowImpl`、`EffectSummary`、`requires/ensures` 的定义处封闭检查。按特征分流已有 `@spin if T is …` 与 `<T: A \| B>` 正交承接。 |
 | **L 布局特化** | 明确排除 | 破坏名义类型的字段确定性、特征自动推导与 `Vec<gc T>` 同构指针擦除，与“定义处 100% 检查”根本冲突。 |
 
 ### B.2 评审发现项（Blocker / Major / Minor）
@@ -672,3 +689,32 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 | **R-M1** | Major | §4 IT-4(d)、§6.7 C16 与 §7.2 `decl_check.ts:6771` 补齐空块盖章 `impl Tr for τ {}` 对固有 `impl` 目标模式的涵盖（subsumption）检查（`E0511`） | ✅ 已并入 |
 | **R-m1** | Minor | §9 变异清单新增第 4 项（还原 `desugar.ts` 中 `self` 的 `args: []` 须转红） | ✅ 已并入 |
 | **拍板结论** | — | §10 与附录 A 记录用户对 1–7 项的全部拍板结论（全部按建议采纳方案 D 并与 `T-20261104-r8-dict-fix` 同批落地） | ✅ 已并入 |
+
+---
+
+## 附录 C：定点复核（2026-11-04，`v1.2`）
+
+> **复核 Agent**：`claude-acceptance`（提案作者）。基线 `1362a90`，编译器与 `500b138` 相同。只复核 `v1.1` 的新增内容；本附录是作者复核，新增规则还没有经过独立评审。
+
+**评审实测的复现结果：**
+
+| 用例 | 评审结论 | 复现 |
+| :--- | :--- | :--- |
+| T5、T6、T7 | 接受，`DOUBLE_DROP` | 成立 |
+| T8 | 接受，`STALE_REF` | 成立 |
+| O1 | 接受，漏报 `E0106` | 成立 |
+| O2 | 接受，漏报 `E0207`，`STALE_REF` | **检查器部分成立**（只有前一个 `impl` 时报 `E0207`）。**运行期未复现：** 按 §6.1 的写法得 1，因为运行期也走后写的方法，返回的是 `ext`。修复不受影响：落地后选中前一个方法，报 `E0207` |
+| C16 | 接受 | 成立 |
+| 代码位置 `desugar.ts:964,1001`、`types.ts:94,519`、`decl_check.ts:6771`、`ownership_checker.ts:214,1646` | — | 抽查都对得上 |
+
+**对账：**
+
+| 编号 | 级别 | 发现 | 处理 |
+| :--- | :--- | :--- | :--- |
+| C-M1 | Major | IT-4(d) 只看写出的方法体，漏了默认方法。D1、D2 在 `v1.1` 下仍被接受，`g<T: A>` 调到 `B.m`，SP-2 的唯一性不成立，SP-3 “无条件成立”的结论也随之不成立 | 引入“提供者”，修订 IT-4(d) 和 SP-2。这是第 2 项裁定 (a) 的直接推论 |
+| C-M2 | Major | 固有方法和默认方法同名时，结果取决于声明序（D3a 得 1，换序得 2）。规范没有写谁优先 | 新增 §10 第 8 项，**待用户裁定** |
+| C-M3 | Major | `E0511` 的涵盖检查只写了空块，非空的 trait `impl` 走同一段代码，有同样的缺口（D4） | 拆出 IT-4(e)，不限空块 |
+| C-m1 | Minor | O2 的运行期结论未复现 | §6.1 改为实测值 |
+| C-m2 | Minor | 正文引用不存在的 B.5；有 2 处繁体字；§5 还留着“待评审核对” | 已改 |
+
+**未解决的流程项，留给用户：** `antigravity` 没有登记到 [`agent_collaboration.md`](../../../rules/agent_collaboration.md) §1；`AGENTS.md` 新增的提交格式还没有同步到 [`git_commit.md`](../../../rules/git_commit.md) §1。
