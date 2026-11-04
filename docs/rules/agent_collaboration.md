@@ -38,18 +38,19 @@
 
 ## 3. 提交标记
 
-每次提交的结尾都要带标记，格式如下（空一行，放在 `Co-Authored-By` 之前）：
+每次提交的主题前都要加 Agent 标识，结尾都要带标记。格式如下（空一行，放在 `Co-Authored-By` 之前）：
 
 ```text
 [<AgentName>] <type>(<scope>): <summary>
 
+Agent: <AgentName>
 Task: <TaskId>
 Co-Authored-By: <ModelName>
 ```
 
 `human` 提交可以不带 `Task:`。提交格式的其他要求见 [`git_commit.md`](./git_commit.md)。
 
-**检查：** `.githooks/commit-msg` 会拒绝缺标记的提交。每个克隆启用一次：`git config core.hooksPath .githooks`。
+**检查：** 提交钩子已于 2026-11-04 移除，没有自动检查。验收时用下面的命令核对。
 
 **查询：**
 

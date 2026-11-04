@@ -10,10 +10,10 @@
 
 ## 1. 主题
 
-一行中文，正文留空。说明放落地日志，不放 commit body。结尾带标记（2026-11-03 起）：
+一行中文，正文留空。说明放落地日志，不放 commit body。主题前加 Agent 标识（2026-11-04 起），结尾带标记（2026-11-03 起）：
 
 ```text
-<主题>
+[devin-impl] <主题>
 
 Agent: devin-impl
 Task: T-20261103-r7-b1
@@ -23,7 +23,7 @@ Co-Authored-By: ...
 标记的含义、查询方法和钩子见 [`agent_collaboration.md`](./agent_collaboration.md) §3。
 
 ```
-<type>(<scope>): <切片或主题>——<做法或验收数字>[；<补充>][/ <补充>]
+[<AgentName>] <type>(<scope>): <切片或主题>——<做法或验收数字>[；<补充>][/ <补充>]
 ```
 
 - `type` 与 `scope` 用英文小写，冒号后一个空格。
