@@ -694,9 +694,51 @@ export class JsGen {
     return `rt.demote(${this.gplace(e)}, ${this.site(span)})`;
   }
 
+  /** R10-M2：trait 默认方法体织入 impl 发射时 `Self` := impl 目标（desugar selfAlias 的发射侧对应物）。
+   *  递归代入；`Self.X` 关联投影发射层不解析（检查器已在 impl 侧定型），implSelf 为空时恒等。 */
+  private substSelfTy(t: TypeExpr): TypeExpr {
+    const s = this.implSelf;
+    if (s === null) return t;
+    switch (t.kind) {
+      case "TypeName": {
+        if (t.path.length === 1 && t.path[0] === "Self" && (t.segArgs[0]?.length ?? 0) === 0) return s;
+        const args = t.segArgs[t.segArgs.length - 1] ?? [];
+        if (!args.some((a) => this.substSelfTy(a) !== a)) return t;
+        const segArgs = t.segArgs.slice(0, -1);
+        segArgs.push(args.map((a) => this.substSelfTy(a)));
+        return { ...t, segArgs };
+      }
+      case "TypeArray": return { ...t, elem: this.substSelfTy(t.elem) };
+      case "TypeSlice": return { ...t, elem: this.substSelfTy(t.elem) };
+      case "TypeNullable": return { ...t, inner: this.substSelfTy(t.inner) };
+      case "TypeRef": return { ...t, inner: this.substSelfTy(t.inner) };
+      case "TypeTuple": return { ...t, items: t.items.map((i) => this.substSelfTy(i)) };
+      case "TypeFn": return { ...t, params: t.params.map((p) => this.substSelfTy(p)), ret: { ...t.ret, type: this.substSelfTy(t.ret.type) } };
+      default: return t;
+    }
+  }
+
+  /** 目标类型是否提及当前发射函数的裸类型形参（含 impl 层 __td 前段对应的形参名） */
+  private mentionsFnTp(t: TypeExpr): boolean {
+    const tps = this.fn?.typeParams;
+    if (tps === undefined || tps.length === 0) return false;
+    const names = new Set(tps);
+    let hit = false;
+    const go = (x: unknown): void => {
+      if (hit || x === null || typeof x !== "object") return;
+      if (Array.isArray(x)) { for (const y of x) go(y); return; }
+      const o = x as Record<string, unknown>;
+      if (o.kind === "TypeName" && Array.isArray(o.path) && o.path.length === 1 && names.has(o.path[0] as string)) { hit = true; return; }
+      for (const k of Object.keys(o)) if (k !== "span") go(o[k]);
+    };
+    go(t);
+    return hit;
+  }
+
   /** R8：先展泛型别名（`AG<u8>`→`W<u8>`），再走裸名别名——sizeof/布局见真实主体 */
   private resolveTypeFull(t: TypeExpr): TypeExpr {
-    const x = expandAliasWithMap(t, this.rawTypeAliases);
+    const s = this.substSelfTy(t);
+    const x = expandAliasWithMap(s, this.rawTypeAliases);
     return this.resolveType(x) ?? x;
   }
 
@@ -2424,6 +2466,15 @@ export class JsGen {
             const prop = e.op === "sizeof" ? "size" : e.op === "alignof" ? "align" : "id";
             // R9-B2：字典的布局/typeid 由 typeQuery 求得；求不出（无具体类型或无布局）报不可执行，不给兜底值
             return { code: this.tmp(`rt.int(rt.tdq(__td${tpIdx}, "${prop}", ${st}), ${w})`), isPlace: false };
+          }
+        }
+        // R10-M2：含当前函数类型形参的复合目标（含 impl 体内 `Self:=W<T>`、`heap T`）——
+        // 与字典同一真值：dictCode 发一阶模板字典，jrt 代入具体类型后经 typeQuery 求值
+        if (this.mentionsFnTp(rtTarget)) {
+          const code = this.dictCode(rtTarget, null, st);
+          if (code !== null) {
+            const prop = e.op === "sizeof" ? "size" : e.op === "alignof" ? "align" : "id";
+            return { code: this.tmp(`rt.int(rt.tdq(${code}, "${prop}", ${st}), ${w})`), isPlace: false };
           }
         }
         const qCtx = this.queryCtx();

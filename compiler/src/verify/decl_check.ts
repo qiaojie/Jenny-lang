@@ -2053,11 +2053,17 @@ export function checkDeclRules(
       const concrete = at.kind === "TypeName" && at.path[0] !== "<opaque>" ? at.path.join(".")
         : at.kind === "TypeRef" && at.ctor === "heap" && at.inner.kind === "TypeName" ? at.inner.path.join(".")
         : null;
+      // R10-M1：擦除点定型落地——钩子禁令的动态分派闭包按实参取回具体类型
+      // （dyn→dyn 续传时 `at` 本身是 dyn 类型，解析端按实参表达式形状续查）
+      const traitName0 = dynWant.target.path.join(".");
+      if (concrete !== null || at.kind === "TypeDyn") {
+        const eraseTy0 = at.kind === "TypeRef" ? at.inner : at;
+        notes.dynBind.set(arg, { trait: traitName0, at: eraseTy0 });
+      }
       if (concrete !== null) {
-        const traitName = dynWant.target.path.join(".");
         const eraseTy = at.kind === "TypeRef" ? at.inner : at;
-        if (traitImplMatch(idx, traitName, eraseTy) === null) {
-          diag(E0512, `\`${concrete}\` 未实现 trait \`${traitName}\`，不能擦除为 \`${want.kind === "TypeRef" ? "heap " : ""}dyn ${traitName}\``, arg.span);
+        if (traitImplMatch(idx, traitName0, eraseTy) === null) {
+          diag(E0512, `\`${concrete}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${want.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, arg.span);
         }
       }
     }
@@ -3029,6 +3035,8 @@ export function checkDeclRules(
                 : null, e.span),
             };
           }
+          // R10-M1：非泛型 dyn 方法同样记注解——钩子禁令的动态分派闭包按 note 收集（发射不变：dictArgs 空）
+          noteCall(e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: [], recvDicts: true }, [], expected);
           return { params: tm.params.filter((p) => !p.isSelf).map((p) => p.type), ret: fullRet(tm.ret, e.span) };
         }
       }
@@ -3055,6 +3063,8 @@ export function checkDeclRules(
           const ret = tm.ret?.error && okRet
             ? ({ kind: "TypeResult", ok: okRet, error: tm.ret.error, span: e.span } as TypeExpr)
             : okRet;
+          // R10-M1：非泛型 bound 方法同样记注解（发射不变：dictArgs 空）
+          noteCall(e, { recvTy: bt0, implArgs: [], dictArgs: [], recvDicts: true }, [], expected);
           return {
             params: subbedP,
             ret,
@@ -3094,6 +3104,8 @@ export function checkDeclRules(
             const ret = m0.ret?.error && okRet
               ? ({ kind: "TypeResult", ok: okRet, error: m0.ret.error, span: e.span } as TypeExpr)
               : okRet;
+            // R10-M1：非泛型类型集分派方法同样记注解（发射不变：dictArgs 空）
+            noteCall(e, { recvTy: bt0, implArgs: [], dictArgs: [], recvDicts: true }, [], expected);
             return {
               params: subbedP,
               ret,
@@ -3281,17 +3293,18 @@ export function checkDeclRules(
         }
         // S1.6 B2：用户关联函数 T.f(...)（实参与个数检查需要其签名）
         if (!env.has(c.target.name)) {
-          // P-24 IT-5：`W.mk()` 不写类型实参（现行文法不接受 `W<u8>.mk()`）。只看固有 impl——
-          // trait impl 的成员经约束/接收者分派，不经静态路径（P-24 tf_static/tf_amb）。
+          // P-24 IT-5（用户裁定 2026-11-04）：`W.mk()` 不写类型实参（现行文法不接受 `W<u8>.mk()`）。
+          // 候选包括固有 impl 与 trait impl 的提供者（viaDefault 默认体除外，仍报 E0348）——
           // 唯一候选按期望类型绑定 impl 形参；多候选按期望类型与返回类型筛选，仍不唯一 → E0518
           let selProv: { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> } | null = null;
+          let soloProv: ImplProvider | null = null;
           {
             const provs = [
               ...(idx.memberCands.get(`${host}.${c.name}`) ?? []),
               ...(idx.memberCands.get(`*.${c.name}`) ?? []),
             ];
             const dist = [...new Set(
-              provs.filter((p) => p.entity.trait === null && !p.viaDefault && !p.fn.params.some((pp) => pp.isSelf)).map((p) => p.entity.id),
+              provs.filter((p) => !p.viaDefault && !p.fn.params.some((pp) => pp.isSelf)).map((p) => p.entity.id),
             )];
             if (dist.length > 1) {
               const expE = expandTypeAlias(expected);
@@ -3314,21 +3327,13 @@ export function checkDeclRules(
             } else if (dist.length === 1) {
               const prov = provs.find((p) => p.entity.id === dist[0])!;
               if (prov.entity.tps.length === 0) selProv = { prov, theta: new Map() };
+              else soloProv = prov;
             }
           }
-          const amCand = selProv !== null ? selProv.prov.fn : idx.methods.get(`${host}.${c.name}`);
-          const amImpl = amCand !== undefined ? idx.methodImpls.get(`${host}.${c.name}`) : undefined;
-          // trait impl 的关联函数不经静态路径（`W.mk()` 由 impl Tr for W 提供时拒用，须走约束/接收者）
-          const am = selProv !== null ? amCand
-            : amCand !== undefined && !(amImpl !== undefined && amImpl.forType !== null) ? amCand
-            : undefined;
-          if (am === undefined && amCand !== undefined && amImpl !== undefined && amImpl.forType !== null) {
-            diag(E0518, `\`${host}.${c.name}\` 由 trait 实现提供，关联路径不可直调——经接收者或 Trait 约束分派`, c.span);
-            return { params: [], ret: null };
-          }
+          const am = selProv !== null ? selProv.prov.fn : soloProv?.fn ?? idx.methods.get(`${host}.${c.name}`);
           if (am !== undefined && !am.params.some((p) => p.isSelf)) {
             // R5-B2：关联函数同样实例化——`Self` 先展开为 `Owner<impl 形参名>` 再参与合一
-            const impl = selProv !== null ? selProv.prov.entity.decl : idx.methodImpls.get(`${host}.${c.name}`);
+            const impl = selProv !== null ? selProv.prov.entity.decl : soloProv?.entity.decl ?? idx.methodImpls.get(`${host}.${c.name}`);
             const ownerDecl2 = idx.structs.get(host) ?? idx.enums.get(host);
             const implTps = impl !== undefined && impl.typeParams.length > 0
               ? impl.typeParams
@@ -7606,20 +7611,168 @@ export function checkDeclRules(
       go(t);
       return hit;
     };
-    interface CallSite { callee: FnDecl; tps: readonly TypeParam[]; args: readonly TypeExpr[]; span: SourceSpan }
-    interface FnFacts { tpNames: Set<string>; own: { t: TypeExpr; span: SourceSpan }[]; calls: CallSite[]; inst: Map<string, { t: TypeExpr; span: SourceSpan }> }
+    interface CallSite { callee: FnDecl; tps: readonly TypeParam[]; args: readonly TypeExpr[]; argExprs: readonly Expr[]; span: SourceSpan }
+    /** R10-M1：动态分派的延后调用点。site.ty = 接收者类型表达式（含本函数形参，待调用点代入）；
+     *  site.param = 接收者取自本函数第 argIdx 个调用实参位（dyn/heap dyn 形参，具体类型由调用方 dynBind 定） */
+    interface PendingCall {
+      readonly trait: string | null; // null = 类型集分派（各候选类型的固有方法）
+      readonly name: string;
+      readonly site: { readonly k: "ty"; readonly t: TypeExpr } | { readonly k: "param"; readonly argIdx: number };
+      readonly mArgs: readonly TypeExpr[];
+      readonly argExprs: readonly Expr[]; // 分派调用的值实参（续传给解析出的方法体 pending 用）
+      readonly span: SourceSpan;
+      resolved?: boolean;
+    }
+    interface FnFacts {
+      tpNames: Set<string>; own: { t: TypeExpr; span: SourceSpan }[]; calls: CallSite[]; pending: PendingCall[];
+      inst: Map<string, { t: TypeExpr; span: SourceSpan }>;
+      localDyn: Map<string, TypeExpr>; localAlias: Map<string, string>; paramArgIdx: Map<string, number>;
+      pendKeys: Set<string>; callKeys: Set<string>;
+    }
     const facts = new Map<FnDecl, FnFacts>();
     const tpOf = (n: string, span: SourceSpan): TypeParam => ({ kind: "TypeParam", name: n, bounds: [], span } as unknown as TypeParam);
+    const fnIds = new Map<FnDecl, number>();
+    const fnId = (fn: FnDecl): number => {
+      let id = fnIds.get(fn);
+      if (id === undefined) { id = fnIds.size; fnIds.set(fn, id); }
+      return id;
+    };
     const methodOf = (implId: string | undefined, name: string): { fn: FnDecl; implTps: readonly TypeParam[] } | null => {
       if (implId === undefined) return null;
       const ent = idx.implEntities.find((x) => implIdOf(x) === implId);
       const fn = ent?.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === name);
       return ent !== undefined && fn !== undefined ? { fn, implTps: ent.tps.map((n) => ent.decl.typeParams.find((tp) => tp.name === n) ?? tpOf(n, fn.span)) } : null;
     };
+    /** bound 形参的分派 trait：bounds 里声明 `member` 的 trait 名；只有类型集约束 → null；判不出 → undefined */
+    const traitOfBound = (tps: readonly TypeParam[], tpName: string, member: string): string | null | undefined => {
+      const tp = tps.find((t) => t.name === tpName);
+      if (tp === undefined) return undefined;
+      let sawSet = false;
+      for (const b of tp.bounds ?? []) {
+        const bn = lastSeg(b);
+        const tr = idx.traits.get(bn);
+        if (tr !== undefined) {
+          if (tr.members.some((m) => m.kind === "FnDecl" && m.name === member)) return bn;
+          continue;
+        }
+        if (idx.typeSets.has(bn)) sawSet = true;
+      }
+      return sawSet ? null : undefined;
+    };
+    /** 固有 impl 实体级方法匹配（dyn/类型集分派的固有方法与 trait 缺省覆盖情形共用） */
+    const inherentEntity = (name: string, ty: TypeExpr): { fn: FnDecl; ent: ImplEntity; env: Map<string, TypeExpr> } | null => {
+      for (const h of idx.implEntities) {
+        if (h.trait !== null || h.malformed !== null) continue;
+        const hm = h.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === name);
+        if (hm === undefined) continue;
+        const env = new Map<string, TypeExpr>();
+        if (matchPat(h.target, ty, env, new Set(h.tps), idx.typeAliases)) return { fn: hm, ent: h, env };
+      }
+      return null;
+    };
+    /** R10-M1：把动态分派解析成普通调用点——接收者具体类型 → 匹配 impl 实体 → θ 代入
+     *  （提供者次序同 IT-4：① impl 写出的方法体 → ② 涵盖目标的固有方法 → ③ trait 默认体） */
+    const resolveDispatch = (
+      trait: string | null, name: string, recv: TypeExpr, mArgs: readonly TypeExpr[],
+      argExprs: readonly Expr[], span: SourceSpan,
+    ): CallSite | null => {
+      const tpsOf = (ent: ImplEntity): TypeParam[] =>
+        ent.tps.map((n) => ent.decl.typeParams.find((tp) => tp.name === n) ?? tpOf(n, span));
+      const siteOf = (fn: FnDecl, eTps: readonly TypeParam[], env: ReadonlyMap<string, TypeExpr>): CallSite => ({
+        callee: fn,
+        tps: [...eTps, ...fn.typeParams],
+        args: [
+          ...eTps.map((tp) => env.get(tp.name) ?? ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span } as TypeExpr)),
+          ...mArgs,
+        ],
+        argExprs,
+        span,
+      });
+      if (trait !== null) {
+        const e = traitImplMatch(idx, trait, recv);
+        if (e === null) return null;
+        const im = e.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === name);
+        if (im !== undefined) {
+          const env = new Map<string, TypeExpr>();
+          matchPat(e.target, recv, env, new Set(e.tps), idx.typeAliases);
+          return siteOf(im, tpsOf(e), env);
+        }
+        const inh = inherentEntity(name, recv);
+        if (inh !== null) return siteOf(inh.fn, tpsOf(inh.ent), inh.env);
+        const td = idx.traits.get(trait)?.members.find(
+          (m): m is FnDecl => m.kind === "FnDecl" && m.name === name && m.body !== null,
+        );
+        return td !== undefined ? siteOf(td, [tpOf("Self", span)], new Map([["Self", recv]])) : null;
+      }
+      const inh = inherentEntity(name, recv);
+      return inh !== null ? siteOf(inh.fn, tpsOf(inh.ent), inh.env) : null;
+    };
+    const resolveReceiverIn = (f: FnFacts, nm: string, seen = new Set<string>()): PendingCall["site"] | null => {
+      const pi = f.paramArgIdx.get(nm);
+      if (pi !== undefined) return { k: "param", argIdx: pi };
+      const d = f.localDyn.get(nm);
+      if (d !== undefined) return { k: "ty", t: d };
+      const a = f.localAlias.get(nm);
+      if (a !== undefined && !seen.has(nm)) { seen.add(nm); return resolveReceiverIn(f, a, seen); }
+      return null;
+    };
+    const pushCallInto = (f: FnFacts, c: CallSite): boolean => {
+      const k = `${fnId(c.callee)}|${c.args.map(tyNoteKey).join(",")}`;
+      if (f.callKeys.has(k)) return false;
+      f.callKeys.add(k);
+      f.calls.push(c);
+      return true;
+    };
+    const pushPendingInto = (f: FnFacts, p: PendingCall): boolean => {
+      const k = `${p.trait}|${p.name}|${p.site.k === "ty" ? tyNoteKey(p.site.t) : `#${p.site.argIdx}`}|${p.mArgs.map(tyNoteKey).join(",")}`;
+      if (f.pendKeys.has(k)) return false;
+      f.pendKeys.add(k);
+      f.pending.push(p);
+      return true;
+    };
     const collect = (fn: FnDecl, implTps: readonly TypeParam[]): void => {
-      const f: FnFacts = { tpNames: new Set([...implTps, ...fn.typeParams].map((tp) => tp.name)), own: [], calls: [], inst: new Map() };
+      const f: FnFacts = {
+        tpNames: new Set([...implTps, ...fn.typeParams].map((tp) => tp.name)), own: [], calls: [], pending: [],
+        inst: new Map(), localDyn: new Map(), localAlias: new Map(), paramArgIdx: new Map(),
+        pendKeys: new Set(), callKeys: new Set(),
+      };
       for (const p of fn.params) if (p.type !== null) f.own.push({ t: p.type, span: p.type.span });
       if (fn.ret?.type) f.own.push({ t: fn.ret.type, span: fn.ret.type.span });
+      // R10-M1：dyn 局部绑定与形参位预收集（dynBind 注解由 checkErasure 落地）
+      {
+        let ai = 0;
+        for (const p of fn.params) {
+          if (p.isSelf) continue;
+          const pt = p.type !== null ? (expandTypeAlias(p.type) ?? p.type) : null;
+          if (pt !== null && (pt.kind === "TypeDyn" || (pt.kind === "TypeRef" && pt.ctor === "heap" && pt.inner.kind === "TypeDyn"))) {
+            f.paramArgIdx.set(p.name, ai);
+          }
+          ai++;
+        }
+        const scanLocals = (x: unknown): void => {
+          if (x === null || typeof x !== "object") return;
+          if (Array.isArray(x)) { for (const y of x) scanLocals(y); return; }
+          const o = x as Record<string, unknown>;
+          if (o.kind === "ValStmt" || o.kind === "VarStmt") {
+            const typeAnn = o.typeAnn as TypeExpr | null;
+            const ta = typeAnn !== null ? (expandTypeAlias(typeAnn) ?? typeAnn) : null;
+            const dynAnn = ta !== null && (ta.kind === "TypeDyn" || (ta.kind === "TypeRef" && ta.ctor === "heap" && ta.inner.kind === "TypeDyn"));
+            const nm = o.kind === "VarStmt"
+              ? (o.name as string)
+              : (o.pattern as { kind?: string; name?: string }).kind === "PatternBinding" ? (o.pattern as { name?: string }).name : undefined;
+            const value = o.value as Expr | undefined;
+            if (nm !== undefined && value !== undefined) {
+              const db = dynAnn ? notes.dynBind.get(value) : undefined;
+              if (db !== undefined && db.at.kind !== "TypeDyn") f.localDyn.set(nm, db.at);
+              else if (value.kind === "IdentExpr" && (dynAnn || typeAnn === null)) f.localAlias.set(nm, value.name);
+            }
+          }
+          for (const k of Object.keys(o)) if (k !== "span") scanLocals(o[k]);
+        };
+        scanLocals(fn.body);
+      }
+      const pushCall = (c: CallSite): void => { pushCallInto(f, c); };
+      const pushPending = (p: PendingCall): void => { pushPendingInto(f, p); };
       const walk = (x: unknown): void => {
         if (x === null || typeof x !== "object") return;
         if (Array.isArray(x)) { for (const y of x) walk(y); return; }
@@ -7641,9 +7794,10 @@ export function checkDeclRules(
         const cn = notes.callInst.get(ex);
         if (cn !== undefined) {
           const nameOf = ex.kind === "CallExpr" ? ex.callee : ex;
+          const argExprs = ex.kind === "CallExpr" ? ex.args.map((a) => a.value) : [];
           if (nameOf.kind === "IdentExpr" && !cn.v.recvDicts) {
             const g = idx.fns.get(nameOf.name);
-            if (g !== undefined && g.typeParams.length > 0) f.calls.push({ callee: g, tps: g.typeParams, args: cn.v.dictArgs, span: ex.span });
+            if (g !== undefined && g.typeParams.length > 0) pushCall({ callee: g, tps: g.typeParams, args: cn.v.dictArgs, argExprs, span: ex.span });
           } else if (nameOf.kind === "FieldExpr") {
             const m = methodOf(cn.v.implId, nameOf.name);
             let implArgs: readonly TypeExpr[] | null = cn.v.recvDicts ? null : cn.v.implArgs;
@@ -7657,8 +7811,30 @@ export function checkDeclRules(
                 implArgs = ent.tps.map((n) => env2.get(n) ?? ({ kind: "TypeName", path: [n], segArgs: [[]], span: ex.span } as TypeExpr));
               }
             }
-            if (m !== null && implArgs !== null) f.calls.push({ callee: m.fn, tps: [...m.implTps, ...m.fn.typeParams], args: [...implArgs, ...cn.v.dictArgs], span: ex.span });
+            if (m !== null && implArgs !== null) {
+              pushCall({ callee: m.fn, tps: [...m.implTps, ...m.fn.typeParams], args: [...implArgs, ...cn.v.dictArgs], argExprs, span: ex.span });
+            }
+            // R10-M1：recvDicts 且无 implId → bound（含 T.f()）/ dyn / 类型集分派——记延后调用点
+            if (cn.v.recvDicts && cn.v.implId === undefined && cn.v.recvTy !== null) {
+              const rtA = expandTypeAlias(cn.v.recvTy) ?? cn.v.recvTy;
+              const rt = rtA.kind === "TypeRef" && rtA.ctor === "heap" ? rtA.inner : rtA;
+              if (rt.kind === "TypeName" && rt.path.length === 1 && f.tpNames.has(rt.path[0]!)) {
+                const trait = traitOfBound([...implTps, ...fn.typeParams], rt.path[0]!, nameOf.name);
+                if (trait !== undefined) {
+                  pushPending({ trait, name: nameOf.name, site: { k: "ty", t: rt }, mArgs: cn.v.dictArgs, argExprs, span: ex.span });
+                }
+              } else if (rt.kind === "TypeDyn" && nameOf.target.kind === "IdentExpr") {
+                const site = resolveReceiverIn(f, nameOf.target.name);
+                if (site !== null) {
+                  pushPending({ trait: lastSeg(rt.target), name: nameOf.name, site, mArgs: cn.v.dictArgs, argExprs, span: ex.span });
+                }
+              }
+            }
           }
+        } else if (ex.kind === "CallExpr" && ex.callee.kind === "IdentExpr") {
+          // R10-M1：无注解的直接调用（非泛型函数）也记调用点——dyn 形参的 pending 续传需要实参
+          const g = idx.fns.get(ex.callee.name);
+          if (g !== undefined) pushCall({ callee: g, tps: g.typeParams, args: [], argExprs: ex.args.map((a) => a.value), span: ex.span });
         }
         for (const k of Object.keys(o)) if (k !== "span") walk(o[k]);
       };
@@ -7668,6 +7844,8 @@ export function checkDeclRules(
     for (const it of file.items) {
       if (it.kind === "FnDecl" && it.body !== null) collect(it, []);
       if (it.kind === "ImplDecl") for (const m of it.members) if (m.kind === "FnDecl" && m.body !== null) collect(m, it.typeParams);
+      // R10-M1：trait 默认方法体以 Self 为形参预收集（动态分派织入 impl 时按接收者代入）
+      if (it.kind === "TraitDecl") for (const m of it.members) if (m.kind === "FnDecl" && m.body !== null) collect(m, [tpOf("Self", m.span)]);
     }
     const add = (f: FnFacts, t: TypeExpr, span: SourceSpan): boolean => {
       const k = tyNoteKey(t);
@@ -7679,12 +7857,50 @@ export function checkDeclRules(
     for (let round = 0; round < 8; round++) {
       let grew = false;
       for (const f of facts.values()) {
-        for (const c of f.calls) {
+        // f 自己的 pending：site.ty 已具体（局部 dyn 绑定）→ 就地解析为合成调用
+        for (const p of f.pending) {
+          if (p.resolved === true || p.site.k !== "ty" || mentions(p.site.t, f.tpNames)) continue;
+          p.resolved = true;
+          const cs = resolveDispatch(p.trait, p.name, p.site.t, p.mArgs, p.argExprs, p.span);
+          if (cs !== null) grew = pushCallInto(f, cs) || grew;
+        }
+        for (let ci = 0; ci < f.calls.length; ci++) {
+          const c = f.calls[ci]!;
           const g = facts.get(c.callee);
           if (g === undefined || c.args.length < c.tps.length) continue;
           for (const { t } of [...g.inst.values()]) {
             if (!mentions(t, g.tpNames)) continue;
             if (add(f, substTypeParams(t, c.tps, c.args), c.span)) grew = true;
+          }
+          // R10-M1：callee 的动态分派按本调用点代入/解析——ty 形代入（仍含形参则续传），
+          // param 位取本调用点实参的 dynBind 擦除源；实参本身是本函数 dyn 形参则按位续传
+          for (const p of g.pending) {
+            const m2 = p.mArgs.map((a) => substTypeParams(a, c.tps, c.args));
+            if (p.site.k === "ty") {
+              const t2 = substTypeParams(p.site.t, c.tps, c.args);
+              if (mentions(t2, f.tpNames)) {
+                if (pushPendingInto(f, { trait: p.trait, name: p.name, site: { k: "ty", t: t2 }, mArgs: m2, argExprs: p.argExprs, span: c.span })) grew = true;
+              } else {
+                const cs = resolveDispatch(p.trait, p.name, t2, m2, p.argExprs, c.span);
+                if (cs !== null) grew = pushCallInto(f, cs) || grew;
+              }
+            } else {
+              const argE = c.argExprs[p.site.argIdx];
+              if (argE === undefined) continue;
+              const db = notes.dynBind.get(argE);
+              const at0 = db?.at;
+              if (at0 !== undefined && at0.kind !== "TypeDyn") {
+                if (mentions(at0, f.tpNames)) {
+                  if (pushPendingInto(f, { trait: p.trait, name: p.name, site: { k: "ty", t: at0 }, mArgs: m2, argExprs: p.argExprs, span: c.span })) grew = true;
+                } else {
+                  const cs = resolveDispatch(p.trait, p.name, at0, m2, p.argExprs, c.span);
+                  if (cs !== null) grew = pushCallInto(f, cs) || grew;
+                }
+              } else if (argE.kind === "IdentExpr") {
+                const site = resolveReceiverIn(f, argE.name);
+                if (site !== null && pushPendingInto(f, { trait: p.trait, name: p.name, site, mArgs: m2, argExprs: p.argExprs, span: c.span })) grew = true;
+              }
+            }
           }
         }
       }
