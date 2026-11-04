@@ -1,8 +1,9 @@
-// case: E0226-N3
+// case: E0226-P4
 // spec: core/02 §3.4 第 9 条（2026-11-05 R1-D：经泛型转发得到的 W<[]i64> 不再报 E0226；源是 own 形参）
 // expect: -
 // mode: run
 // milestone: M5
+// exec: driver 泛型函数未实例化（执行结果由 E28 r9/dr4 断言）
 
 struct W<T> { v: T }
 impl<T> W<T> {

@@ -2044,10 +2044,12 @@ export function checkDeclRules(
     if (dynWant === null && !heapFnWant) return;
     const at = typeOf(arg, env);
     if (at === null) return;
-    /** 变异点 (b2)：视图（含 heap/gc 壳里的视图）擦进 heap dyn / heap fn 报 E0203。清空函数体则放行。 */
+    /** 变异点 (b2)：视图（含 heap/gc 壳里的视图）擦进 heap dyn 报 E0203。heap fn 不是这条禁令。清空函数体则放行。 */
     const rejectHeapViewErasure = (src0: TypeExpr): boolean => {
+      if (heapFnWant) return false;
       let src = src0;
       if (src.kind === "TypeRef" && (src.ctor === "heap" || src.ctor === "gc")) src = src.inner;
+      if (src.kind === "TypeFn") return false;
       return isViewType(predIx, src) === "yes";
     };
     if (heapWrap && rejectHeapViewErasure(at)) {

@@ -1575,10 +1575,93 @@ class Checker {
   }
 
   /**
+   * 结构体字面量进 Core 时丢掉类型实参，`inferType` 只剩裸名。
+   * `W<S> { v: S { … } }` 因此被看成不带实参的 `W`，字段 `T` 代不回去，`IsView` 为假。
+   * 按字段初值把形参绑回去，供同根写入判定。非泛型字面量仍是裸名。
+   */
+  private instantiatedLiteral(e: Extract<CoreExpr, { kind: "struct" | "alloc" }>): CoreType {
+    const st = this.model.structs.get(e.typeName);
+    if (st === undefined || st.typeParams.length === 0) return { kind: "name", name: e.typeName, args: [] };
+    const env = new Map<string, CoreType>();
+    const params = new Set(st.typeParams);
+    for (let i = 0; i < e.fields.length && i < st.fields.length; i++) {
+      const got = this.literalAwareType(e.fields[i]!);
+      if (got !== null) this.bindTypeParams(st.fields[i]!.ty, got, params, env);
+    }
+    return {
+      kind: "name",
+      name: e.typeName,
+      args: st.typeParams.map((tp) => env.get(tp) ?? { kind: "unknown" as const }),
+    };
+  }
+
+  /** 字面量按实例化后的类型；其余表达式仍用 inferType。 */
+  private literalAwareType(e: CoreExpr): CoreType | null {
+    let cur = e;
+    while (cur.kind === "own" || cur.kind === "unwrap") cur = cur.inner;
+    if (cur.kind === "struct" || cur.kind === "alloc") return this.instantiatedLiteral(cur);
+    return this.inferType(cur);
+  }
+
+  /**
+   * 声明类型里的形参名用初值类型替换。只绑本结构体的形参，已有绑定不覆盖。
+   */
+  private bindTypeParams(
+    decl: CoreType,
+    got: CoreType,
+    params: ReadonlySet<string>,
+    env: Map<string, CoreType>,
+  ): void {
+    if (decl.kind === "name" && decl.args.length === 0 && params.has(decl.name)) {
+      if (!env.has(decl.name)) env.set(decl.name, got);
+      return;
+    }
+    if (decl.kind === "nullable") {
+      this.bindTypeParams(decl.inner, got.kind === "nullable" ? got.inner : got, params, env);
+      return;
+    }
+    if (decl.kind === "slice" && got.kind === "slice") {
+      this.bindTypeParams(decl.elem, got.elem, params, env);
+      return;
+    }
+    if (decl.kind === "array" && (got.kind === "array" || got.kind === "slice")) {
+      this.bindTypeParams(decl.elem, got.elem, params, env);
+      return;
+    }
+    if (decl.kind === "tuple" && got.kind === "tuple") {
+      const n = Math.min(decl.items.length, got.items.length);
+      for (let i = 0; i < n; i++) this.bindTypeParams(decl.items[i]!, got.items[i]!, params, env);
+      return;
+    }
+    if (decl.kind === "star" && got.kind === "star") {
+      this.bindTypeParams(decl.inner, got.inner, params, env);
+      return;
+    }
+    if (decl.kind === "name" && got.kind === "name" && decl.name === got.name) {
+      const n = Math.min(decl.args.length, got.args.length);
+      for (let i = 0; i < n; i++) this.bindTypeParams(decl.args[i]!, got.args[i]!, params, env);
+    }
+  }
+
+  /**
+   * 所写值是不是视图。泛型结构体字面量先按字段初值实例化再判，
+   * 避免 `W<S>` 被裸名漏掉；标量运算（`self.tail + 1`）仍不是视图。
+   */
+  private valueCarriesView(e: CoreExpr): boolean {
+    let cur = e;
+    while (cur.kind === "own" || cur.kind === "unwrap") cur = cur.inner;
+    const direct = this.inferType(cur);
+    if (direct !== null && this.isViewTy(direct)) return true;
+    if (cur.kind !== "struct" && cur.kind !== "alloc") return false;
+    return this.isViewTy(this.instantiatedLiteral(cur));
+  }
+
+  /**
    * 变异点 (b)：写入位置的根与值的 Origin 根相同就拒绝（E0202）。
    * 清空函数体则同根跨字段写入放行。
    */
   private rejectSameRootValue(dest: Binding, value: CoreExpr, span: SourceSpan): boolean {
+    if (!this.valueCarriesView(value)) return false;
     for (const t of this.viewOrigin(value)) {
       if (!this.tokenHitsBinding(t, dest)) continue;
       this.err(E0202, span, `不能把根 \`${dest.name}\` 的视图写回同一绑定（core/02 §3.4 第 9 条）`);
