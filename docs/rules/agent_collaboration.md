@@ -14,6 +14,8 @@
 | :--- | :--- | :--- |
 | `devin-impl` | Devin | 实施线：改编译器、规范、语料 |
 | `claude-acceptance` | Claude Code | 验收线：独立复验、评审，只读编译器 |
+| `antigravity` | Gemini | 提案、评审 |
+| `claude-code` | Claude Code | 实施线：编码 |
 | `human` | — | 用户手动提交 |
 
 新增 Agent 时先在这里登记。模型信息不写进标识，由 `Co-Authored-By` 记录。
@@ -39,11 +41,10 @@
 每次提交的结尾都要带标记，格式如下（空一行，放在 `Co-Authored-By` 之前）：
 
 ```text
-docs(plan): 实施 SOP 草案与入口——计划模板、修复表、提交态自检
+[<AgentName>] <type>(<scope>): <summary>
 
-Agent: claude-acceptance
-Task: T-20261103-rules-layout
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Task: <TaskId>
+Co-Authored-By: <ModelName>
 ```
 
 `human` 提交可以不带 `Task:`。提交格式的其他要求见 [`git_commit.md`](./git_commit.md)。
