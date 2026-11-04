@@ -725,6 +725,68 @@ function callRet(
   return hit.sig.ret !== null ? subst(hit.sig.ret, hit.substEnv) : null;
 }
 
+/**
+ * 变异点 (b1)：被调表达式按类型取 fn 签名，不限 ident。
+ * 清空函数体则字段、下标、条件表达式上的函数值不再查模态。
+ */
+function closureFromSig(sig: FnSig): CoreType {
+  return {
+    kind: "closure",
+    params: sig.params.map((p) => p.ty ?? { kind: "unknown" }),
+    modes: sig.params.map((p) => p.mode),
+    ret: sig.ret,
+  };
+}
+
+/** 被调表达式的 fn 类型：绑定、函数名、`??` 和 `if` 臂都算，不按语法另开模态路径。 */
+function fnTypeOfExpr(model: DesugarResult, e: CoreExpr, env: InferEnv): CoreType | null {
+  const direct = inferType(model, e, env);
+  if (direct?.kind === "closure") return direct;
+  switch (e.kind) {
+    case "ident": {
+      const sig = model.sigs.get(e.name);
+      return sig !== undefined ? closureFromSig(sig) : null;
+    }
+    case "own":
+    case "unwrap":
+      return fnTypeOfExpr(model, e.inner, env);
+    case "coalesce":
+      return fnTypeOfExpr(model, e.left, env);
+    case "branch": {
+      if (e.fallthrough) return null;
+      let found: CoreType | null = null;
+      for (const arm of e.arms) {
+        const tail = armTailExpr(arm);
+        if (tail === null) return null;
+        const at = fnTypeOfExpr(model, tail, env);
+        if (at === null || at.kind !== "closure") return null;
+        found = at;
+      }
+      return found;
+    }
+    default:
+      return direct;
+  }
+}
+
+export function calleeClosureSig(
+  model: DesugarResult,
+  callee: CoreExpr,
+  env: InferEnv,
+): { sig: FnSig; builtin: null; substEnv: ReadonlyMap<string, CoreType> } | null {
+  const ct = fnTypeOfExpr(model, callee, env);
+  if (ct === null || ct.kind !== "closure") return null;
+  return {
+    sig: {
+      typeParams: [],
+      params: ct.params.map((ty, i) => ({ name: `p${i}`, isSelf: false, mode: ct.modes[i] ?? null, ty })),
+      ret: ct.ret,
+    },
+    builtin: null,
+    substEnv: new Map(),
+  };
+}
+
 /** 内建签名：供 view 检查复用（C3.2 起） */
 export function builtinSig(
   model: DesugarResult,
@@ -773,6 +835,8 @@ export function builtinSig(
     }
     const tf = traitMethodFallbackSig(rt, c.name);
     if (tf !== null) return { sig: tf.sig, builtin: tf, substEnv: new Map() };
+    const asFn = calleeClosureSig(model, c, env);
+    if (asFn !== null) return asFn;
     return null;
   }
   if (c.kind === "opaque" && c.path !== null) {
@@ -812,7 +876,7 @@ export function builtinSig(
       };
     }
   }
-  return null;
+  return calleeClosureSig(model, c, env);
 }
 
 function branchValue(model: DesugarResult, e: Extract<CoreExpr, { kind: "branch" }>, env: InferEnv): CoreType | null {

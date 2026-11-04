@@ -1467,14 +1467,14 @@ const R9_CASES: R8Case[] = [
 
   // ---- R9-M2：钩子禁令按实例化检查（core/02 §3.4 第 9 条，E0226） -------------------
   { id: "r9/dr1", src: `${R9_HOOK}\nfn f() -> i64 { val w: W<i64> = W<i64> { v: 1 }; return 1 }`, expect: "accept", ret: "1" },
-  { id: "r9/dr2", src: `${R9_HOOK}\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val w: W<[]i64> = W<[]i64> { v: b[0..2] }; return 1 }`, expect: "reject", code: "E0226" },
-  { id: "r9/dr3", src: `${R9_HOOK}\nfn g<T>(own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; return g(own b[0..2]) }`, expect: "reject", code: "E0226" },
-  { id: "r9/dr4", src: `${R9_HOOK}\nfn g<T>(own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 }\nfn h<U>(own a: U) -> i64 { return g(own a) }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; return h(own b[0..2]) }`, expect: "reject", code: "E0226" },
+  { id: "r9/dr2", src: `${R9_HOOK}\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val w: W<[]i64> = W<[]i64> { v: b[0..2] }; return 1 }`, expect: "accept", ret: "1" },
+  { id: "r9/dr3", src: `${R9_HOOK}\nfn g<T>(own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; return g(own b[0..2]) }`, expect: "accept", ret: "1" },
+  { id: "r9/dr4", src: `${R9_HOOK}\nfn g<T>(own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 }\nfn h<U>(own a: U) -> i64 { return g(own a) }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; return h(own b[0..2]) }`, expect: "accept", ret: "1" },
   { id: "r9/dr5", src: `${R9_HOOK}\nfn g<T>(own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 }\nfn h<U>(own a: U) -> i64 { return g(own a) }\nfn f() -> i64 { return h<i64>(own 5) }`, expect: "accept", ret: "1" },
-  { id: "r9/dr6", src: `${R9_HOOK}\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val w = W { v: b[0..2] }; return 1 }`, expect: "reject", code: "E0226" },
-  { id: "r9/dr7", src: `${R9_HOOK}\nfn mkw<T>(own v: T) -> W<T> { return W { v: own v } }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; mkw(own b[0..2]); return 1 }`, expect: "reject", code: "E0226" },
-  { id: "r9/dr8", src: `${R9_HOOK}\nstruct P2<T> { w: W<T> }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val p: P2<[]i64> = P2 { w: W { v: b[0..2] } }; return 1 }`, expect: "reject", code: "E0226" },
-  { id: "r9/dr9", src: `${R9_HOOK}\nstruct Bx<T> { v: T }\nimpl<T> Bx<T> { fn wrap(self, own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 } }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: [2]i64 = [3, 4]; val x: Bx<[]i64> = Bx { v: b[0..2] }; return x.wrap(own c[0..2]) }`, expect: "reject", code: "E0226" },
+  { id: "r9/dr6", src: `${R9_HOOK}\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val w = W { v: b[0..2] }; return 1 }`, expect: "accept", ret: "1" },
+  { id: "r9/dr7", src: `${R9_HOOK}\nfn mkw<T>(own v: T) -> W<T> { return W { v: own v } }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; mkw(own b[0..2]); return 1 }`, expect: "accept", ret: "1" },
+  { id: "r9/dr8", src: `${R9_HOOK}\nstruct P2<T> { w: W<T> }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val p: P2<[]i64> = P2 { w: W { v: b[0..2] } }; return 1 }`, expect: "accept", ret: "1" },
+  { id: "r9/dr9", src: `${R9_HOOK}\nstruct Bx<T> { v: T }\nimpl<T> Bx<T> { fn wrap(self, own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 } }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: [2]i64 = [3, 4]; val x: Bx<[]i64> = Bx { v: b[0..2] }; return x.wrap(own c[0..2]) }`, expect: "accept", ret: "1" },
   { id: "r9/dr10", src: `${R9_HOOK}\nstruct Bx<T> { v: T }\nimpl<T> Bx<T> { fn wrap(self, own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 } }\nfn f() -> i64 { val x: Bx<i64> = Bx { v: 3 }; return x.wrap(own 4) }`, expect: "accept", ret: "1" },
 
   // ---- 裁定 2：drop 目标换序合法；特化/非线性仍拒（IT-7） ----------------------------
@@ -1514,14 +1514,14 @@ const R10_HOOK = `${R8_W}\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct C<
 
 const R10_CASES: R8Case[] = [
   // ---- R10-M1：钩子禁令覆盖 bound / dyn / T.f() 动态分派（E0226） ---------------------
-  { id: "r10/v1", src: `${R10_HOOK}\nfn g<U: Tr>(a: U) -> i64 { return a.w() }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return g(c) }`, expect: "reject", code: "E0226" },
-  { id: "r10/v2", src: `${R10_HOOK}\nfn g(a: dyn Tr) -> i64 { return a.w() }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return g(c) }`, expect: "reject", code: "E0226" },
-  { id: "r10/v3", src: `${R8_W}\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct C<T> { t: T? }\ntrait Mk { type I; fn w(own a: Self.I) -> i64 }\nimpl<T> Mk for C<T> { type I = T; fn w(own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 } }\nfn g<U: Mk>(own a: U.I) -> i64 { return U.w(own a) }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; return g<C<[]i64>>(own b[0..2]) }`, expect: "reject", code: "E0226" },
-  { id: "r10/x6", src: `${R8_W}\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct C<T> { t: T }\ntrait Mk { fn mk() -> i64 }\nimpl<T> Mk for C<T> { fn mk() -> i64 { val w: W<T>? = null; return 1 } }\nfn g<U: Mk>() -> i64 { return U.mk() }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return g<C<[]i64>>() }`, expect: "reject", code: "E0226" },
-  { id: "r10/v_local", src: `${R10_HOOK}\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; val d: dyn Tr = c; return d.w() }`, expect: "reject", code: "E0226" },
-  { id: "r10/v_chain", src: `${R10_HOOK}\nfn g(a: dyn Tr) -> i64 { return a.w() }\nfn h(a: dyn Tr) -> i64 { return g(a) }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return h(c) }`, expect: "reject", code: "E0226" },
-  { id: "r10/v_def", src: `${R8_W}\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct C<T> { t: T }\ntrait Tr { fn w(self) -> i64 { val o: W<Self>? = null; return 1 } }\nimpl Tr for C<[]i64> { }\nfn g<U: Tr>(a: U) -> i64 { return a.w() }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return g(c) }`, expect: "reject", code: "E0226" },
-  { id: "r10/v_def2", src: `${R8_W}\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct C<T> { t: T }\ntrait Tr { fn w(self) -> i64 { val o: W<Self>? = null; return 1 } }\nimpl Tr for C<[]i64> { }\nfn h(a: dyn Tr) -> i64 { return a.w() }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return h(c) }`, expect: "reject", code: "E0226" },
+  { id: "r10/v1", src: `${R10_HOOK}\nfn g<U: Tr>(a: U) -> i64 { return a.w() }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return g(c) }`, expect: "accept", ret: "1" },
+  { id: "r10/v2", src: `${R10_HOOK}\nfn g(a: dyn Tr) -> i64 { return a.w() }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return g(c) }`, expect: "accept", ret: "1" },
+  { id: "r10/v3", src: `${R8_W}\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct C<T> { t: T? }\ntrait Mk { type I; fn w(own a: Self.I) -> i64 }\nimpl<T> Mk for C<T> { type I = T; fn w(own a: T) -> i64 { val w: W<T> = W<T> { v: own a }; return 1 } }\nfn g<U: Mk>(own a: U.I) -> i64 { return U.w(own a) }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; return g<C<[]i64>>(own b[0..2]) }`, expect: "accept", ret: "1" },
+  { id: "r10/x6", src: `${R8_W}\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct C<T> { t: T }\ntrait Mk { fn mk() -> i64 }\nimpl<T> Mk for C<T> { fn mk() -> i64 { val w: W<T>? = null; return 1 } }\nfn g<U: Mk>() -> i64 { return U.mk() }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return g<C<[]i64>>() }`, expect: "accept", ret: "1" },
+  { id: "r10/v_local", src: `${R10_HOOK}\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; val d: dyn Tr = c; return d.w() }`, expect: "accept", ret: "1" },
+  { id: "r10/v_chain", src: `${R10_HOOK}\nfn g(a: dyn Tr) -> i64 { return a.w() }\nfn h(a: dyn Tr) -> i64 { return g(a) }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return h(c) }`, expect: "accept", ret: "1" },
+  { id: "r10/v_def", src: `${R8_W}\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct C<T> { t: T }\ntrait Tr { fn w(self) -> i64 { val o: W<Self>? = null; return 1 } }\nimpl Tr for C<[]i64> { }\nfn g<U: Tr>(a: U) -> i64 { return a.w() }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return g(c) }`, expect: "accept", ret: "1" },
+  { id: "r10/v_def2", src: `${R8_W}\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct C<T> { t: T }\ntrait Tr { fn w(self) -> i64 { val o: W<Self>? = null; return 1 } }\nimpl Tr for C<[]i64> { }\nfn h(a: dyn Tr) -> i64 { return a.w() }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C { t: b[0..2] }; return h(c) }`, expect: "accept", ret: "1" },
   { id: "r10/v_ok", src: `${R10_HOOK}\nfn g<U: Tr>(a: U) -> i64 { return a.w() }\nfn h(a: dyn Tr) -> i64 { return a.w() }\nfn f() -> i64 { val c: C<i64> = C { t: 3 }; return g(c) + h(c) }`, expect: "accept", ret: "2" },
   { id: "r10/v_ok2", src: `${R10_HOOK}\nfn g(a: dyn Tr) -> i64 { return a.w() }\nfn h(a: dyn Tr) -> i64 { return g(a) }\nfn f() -> i64 { val c: C<i64> = C { t: 3 }; val d: dyn Tr = c; return h(d) + d.w() }`, expect: "accept", ret: "2" },
 
@@ -2046,8 +2046,9 @@ function r11m1Cases(): R8Case[] {
   const hook = R10_HOOK;
   const cset = `val b: [2]i64 = [1, 2]; val c: C<[]i64> = C<[]i64> { t: b[0..2] };`;
   const i64 = `val c: C<i64> = C<i64> { t: 3 };`;
+  // R1-D（2026-11-05）：这些格不再因泛型钩子实例化拒绝，改成接受。
   const rej = (id: string, src: string): void => {
-    out.push({ id, src, expect: "reject", code: "E0226" });
+    out.push({ id, src, expect: "accept", ret: "1" });
   };
   const ok = (id: string, src: string, ret = "1"): void => {
     out.push({ id, src, expect: "accept", ret });
@@ -2147,9 +2148,96 @@ impl<T> Tr for C<T> { fn a(self) -> i64 { return 1 } fn w(self) -> i64 { val o: 
   return out;
 }
 
+/**
+ * R12（2026-11-05 裁定 R1-D / R12-B1 / R12-B2 / R2-A / R9-A）。
+ * 语句临时值与同根写入报 E0202；函数值按被调表达式的类型查模态；
+ * 视图擦成 heap dyn 报 E0203。
+ */
+function r12Cases(): R8Case[] {
+  const pre = [
+    "struct S { s: []i64 }",
+    "trait Rd { fn r(self) -> i64 }",
+    "impl Rd for S { fn r(self) -> i64 { return self.s[0] } }",
+    "struct W<T> { v: T }",
+    "impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }",
+    "fn kv(own v: Vec<i64>) -> void { }",
+    "fn kn(own v: Vec<i64>) -> i64 { return 1 }",
+    "fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }",
+    "fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }",
+    "fn u(w: W<S>) -> i64 { return 1 }",
+  ].join("\n");
+  const a = "var a: Vec<i64> = mkv7();";
+  const out: R8Case[] = [];
+  const rej = (id: string, body: string, code: string): void => {
+    out.push({ id, src: `${pre}\n${body}`, expect: "reject", code });
+  };
+  const ok = (id: string, body: string, ret = "1"): void => {
+    out.push({ id, src: `${pre}\n${body}`, expect: "accept", ret });
+  };
+  rej("r12/tmp/own", `fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return tk(mkw(a.as_slice()), own a) }`, "E0202");
+  rej("r12/tmp/mut", `fn tk(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }\nfn f() -> i64 { ${a} return tk(mkw(a.as_slice()), mut a) }`, "E0202");
+  rej("r12/tmp/add", `fn f() -> i64 { ${a} return u(mkw(a.as_slice())) + kn(own a) }`, "E0202");
+  rej("r12/tmp/asg", `fn rb(w: W<S>) -> Vec<i64> { return Vec.new() }\nfn f() -> i64 { ${a} a = rb(mkw(a.as_slice())); return 1 }`, "E0202");
+  rej("r12/tmp/eat", `impl<T: Rd> W<T> { fn eat(self, own v: Vec<i64>) -> i64 { return 1 } }\nfn f() -> i64 { ${a} return mkw(a.as_slice()).eat(own a) }`, "E0202");
+  rej("r12/tmp/if", `fn f() -> i64 { ${a} if u(mkw(a.as_slice())) > 0 { kv(own a) } return 1 }`, "E0202");
+  rej("r12/tmp/bx", `struct Bx { w: W<S> }\nfn tb(b: Bx, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return tb(Bx { w: mkw(a.as_slice()) }, own a) }`, "E0202");
+  rej("r12/tmp/te", `fn te(own w: W<S>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return te(own mkw(a.as_slice()), own a) }`, "E0202");
+  rej("r12/tmp/gen", `fn mkg<T: Rd>(own x: T) -> W<T> { return W<T> { v: own x } }\nfn tg<T: Rd>(w: W<T>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return tg(mkg(own S { s: a.as_slice() }), own a) }`, "E0202");
+  rej("r12/xf/direct", `struct P3 { w: W<S>?, src: Vec<i64> }\nfn f() -> i64 { var p: P3 = P3 { w: null, src: mkv7() }; p.w = W<S> { v: S { s: p.src.as_slice() } }; return 1 }`, "E0202");
+  rej("r12/xf/local", `struct P3 { w: W<S>?, src: Vec<i64> }\nfn f() -> i64 { var p: P3 = P3 { w: null, src: mkv7() }; val s: []i64 = p.src.as_slice(); p.w = W<S> { v: S { s: s } }; return 1 }`, "E0202");
+  rej("r12/xf/vec", `struct P5 { ws: Vec<W<S>>, src: Vec<i64> }\nfn f() -> i64 { var p: P5 = P5 { ws: Vec.new(), src: mkv7() }; p.ws.push(own W<S> { v: S { s: p.src.as_slice() } }); return 1 }`, "E0202");
+  rej("r12/xf/nest", `struct In { w: W<S>? }\nstruct P6 { i: In, src: Vec<i64> }\nfn f() -> i64 { var p: P6 = P6 { i: In { w: null }, src: mkv7() }; p.i.w = W<S> { v: S { s: p.src.as_slice() } }; return 1 }`, "E0202");
+  rej("r12/xf/order", `struct P4 { src: Vec<i64>, w: W<S>? }\nfn f() -> i64 { var p: P4 = P4 { src: mkv7(), w: null }; p.w = W<S> { v: S { s: p.src.as_slice() } }; return 1 }`, "E0202");
+  ok("r12/ok/bind", `fn f() -> i64 { ${a} val w: W<S> = W<S> { v: S { s: a.as_slice() } }; return 1 }`);
+  ok("r12/ok/next", `fn f() -> i64 { ${a} val n: i64 = u(mkw(a.as_slice())); kv(own a); return n }`);
+  ok("r12/ok/mutnext", `fn f() -> i64 { ${a} val n: i64 = u(mkw(a.as_slice())); a.clear(); a.push(own 7); return n }`);
+  ok("r12/ok/nohook", `struct Nw<T> { v: T }\nfn mnw(s: []i64) -> Nw<S> { return Nw<S> { v: S { s: s } } }\nfn tn(w: Nw<S>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return tn(mnw(a.as_slice()), own a) }`);
+  ok("r12/ok/fwd", `fn mk(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }\nfn f() -> i64 { ${a} val w: W<S> = mk(a.as_slice()); return 1 }`);
+  ok("r12/ok/param", `fn g(own a: Vec<i64>) -> i64 { val w: W<S> = W<S> { v: S { s: a.as_slice() } }; return 1 }\nfn f() -> i64 { return g(own mkv7()) }`);
+  ok("r12/ok/str", `struct Z { s: str }\nimpl Rd for Z { fn r(self) -> i64 { return self.s.len().as<i64>() } }\nfn f() -> i64 { var t: String = "abcdefg"; val w: W<Z> = W<Z> { v: Z { s: t.as_str() } }; return 1 }`);
+  rej("r12/lock/own", `fn f() -> i64 { ${a} val w: W<S> = W<S> { v: S { s: a.as_slice() } }; kv(own a); return 1 }`, "E0202");
+  rej("r12/lock/drop", `fn f() -> i64 { ${a} val w: W<S> = W<S> { v: S { s: a.as_slice() } }; drop a; return 1 }`, "E0202");
+  rej("r12/lock/reasg", `fn f() -> i64 { ${a} val w: W<S> = W<S> { v: S { s: a.as_slice() } }; a = Vec.new(); return 1 }`, "E0202");
+  rej("r12/lock/mut", `fn cl(mut v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} val w: W<S> = W<S> { v: S { s: a.as_slice() } }; return cl(mut a) }`, "E0202");
+  rej("r12/lock/both", `fn g(own w: W<S>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} val w: W<S> = W<S> { v: S { s: a.as_slice() } }; return g(own w, own a) }`, "E0202");
+  rej("r12/lock/lit", `struct P2 { w: W<S>, a: Vec<i64> }\nfn f() -> i64 { ${a} val w: W<S> = W<S> { v: S { s: a.as_slice() } }; val p: P2 = P2 { w: own w, a: own a }; return 1 }`, "E0202");
+  rej("r12/lock/vecfirst", `fn f() -> i64 { var xs: Vec<W<S>> = Vec.new(); ${a} val w: W<S> = W<S> { v: S { s: a.as_slice() } }; xs.push(own w); return 1 }`, "E0203");
+  rej("r12/lock/heapret", `fn g() -> heap W<S> { ${a} val w: W<S> = W<S> { v: S { s: a.as_slice() } }; return new heap own w }\nfn f() -> i64 { return 1 }`, "E0203");
+  rej("r12/lock/e22v", `struct V<T> { s: []T }\nimpl<T> V<T> { pub fn drop(own self) { } }\nfn f() -> i64 { return 1 }`, "E0226");
+  rej("r12/lock/e22d", `struct D<T> { w: W<[]T> }\nimpl<T> D<T> { pub fn drop(own self) { } }\nfn f() -> i64 { return 1 }`, "E0226");
+  rej("r12/lock/e22s", `struct D2 { x: S }\nimpl D2 { pub fn drop(own self) { } }\nfn f() -> i64 { return 1 }`, "E0226");
+  const fr = `fn fr(own v: Vec<i64>) -> i64 { return 1 }`;
+  rej("r12/b1/field2", `${fr}\nstruct Hk { k: fn(own Vec<i64>) -> i64 }\nfn f() -> i64 { var v: Vec<i64> = Vec.new(); val h: Hk = Hk { k: fr }; val x: i64 = h.k(own v); val y: i64 = h.k(own v); return x + y }`, "E0201");
+  rej("r12/b1/idx2", `${fr}\nfn f() -> i64 { var v: Vec<i64> = Vec.new(); val h: [1]fn(own Vec<i64>) -> i64 = [fr]; val x: i64 = h[0](own v); val y: i64 = h[0](own v); return x + y }`, "E0201");
+  rej("r12/b1/fieldomit", `${fr}\nstruct Hk { k: fn(own Vec<i64>) -> i64 }\nfn f() -> i64 { var v: Vec<i64> = Vec.new(); val h: Hk = Hk { k: fr }; return h.k(v) }`, "E0211");
+  rej("r12/b1/idxomit", `${fr}\nfn f() -> i64 { var v: Vec<i64> = Vec.new(); val h: [1]fn(own Vec<i64>) -> i64 = [fr]; return h[0](v) }`, "E0211");
+  rej("r12/b1/or", `${fr}\nfn f() -> i64 { var v: Vec<i64> = Vec.new(); val h: fn(own Vec<i64>) -> i64? = null; return (h ?? fr)(v) }`, "E0211");
+  rej("r12/b1/if", `${fr}\nfn g(own v: Vec<i64>) -> i64 { return 2 }\nfn f() -> i64 { var v: Vec<i64> = Vec.new(); return (if true { g } else { fr })(v) }`, "E0211");
+  rej("r12/b2/ret", `struct C<T> { t: T }\ntrait Tr { fn w(self) -> i64 }\nimpl Tr for C<[]i64> { fn w(self) -> i64 { return self.t[0] } }\nfn mk() -> heap dyn Tr { val b: [1]i64 = [5]; val c: heap C<[]i64> = new heap C<[]i64> { t: b[0..1] }; return own c }\nfn f() -> i64 { return 1 }`, "E0203");
+  rej("r12/b2/new", `struct C<T> { t: T }\ntrait Tr { fn w(self) -> i64 }\nimpl Tr for C<[]i64> { fn w(self) -> i64 { return self.t[0] } }\nfn f() -> i64 { val b: [1]i64 = [5]; val c: C<[]i64> = C<[]i64> { t: b[0..1] }; val h: heap dyn Tr = new heap own c; return 1 }`, "E0203");
+  ok("r12/r2/slice", `trait Tr { fn w(self) -> i64 }\nimpl Tr for []i64 { fn w(self) -> i64 { return self[0] } }\nfn f() -> i64 { val b: [2]i64 = [7, 8]; val s: []i64 = b[0..2]; val d: dyn Tr = s; return d.w() }`, "7");
+  ok("r12/r2/str", `trait Tr { fn w(self) -> i64 }\nimpl Tr for str { fn w(self) -> i64 { return self.len().as<i64>() } }\nfn f() -> i64 { val d: dyn Tr = "abc"; return d.w() }`, "3");
+  rej("r12/r9/bare", `fn g<T>(a: T) -> i64 { if a is some(v) { return 1 } return 0 }\nfn f() -> i64 { return g(1) }`, "E0345");
+  ok("r12/r9/null", `fn g(a: i64?) -> i64 { if a is some(v) { return v } return 0 }\nfn f() -> i64 { val x: i64? = null; return g(x) }`, "0");
+  ok("r12/pipe/own1", `fn o64(own a: i64) -> i64 { return a }\nfn f() -> i64 { return own 1 |> o64() }`);
+  rej("r12/ap/conf", `fn idd(a: i64) -> i64 { return a }\nfn ap<T>(k: fn(T) -> i64, c: T) -> i64 { return k(c) }\nfn f() -> i64 { val c: bool = true; return ap(idd, c) }`, "E0345");
+  const raw = (id: string, src: string, ret = "1"): void => {
+    out.push({ id, src, expect: "accept", ret });
+  };
+  raw("r12/x4", `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\nfn m2<T>(a: T) -> i64 { val o: W<T>? = null; return 1 }\nfn f() -> i64 { val k: fn([]i64) -> i64 = m2; val b: [2]i64 = [1, 2]; return k(b[0..2]) }`);
+  raw("r12/h9", `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\nstruct C<T> { t: T }\ntrait Tr { fn w(self) -> i64 }\nimpl<T> Tr for C<T> { fn w(self) -> i64 { val o: W<T>? = null; return 1 } }\nfn g<U: Tr>(a: U) -> i64 { return a.w() }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; val c: C<[]i64> = C<[]i64> { t: b[0..2] }; val k: fn(C<[]i64>) -> i64 = g; return k(c) }`);
+  out.push({
+    id: "r12/m1/res",
+    src: `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\nfn f() -> i64!W<[]i64> { return 1 }`,
+    expect: "accept",
+  });
+  raw("r12/m1/pipe", `struct W<T> { v: T }\nimpl<T> W<T> { pub fn drop(own self) { } }\nfn m2<T>(a: T) -> i64 { val o: W<T>? = null; return 1 }\nfn f() -> i64 { val b: [2]i64 = [1, 2]; return b[0..2] |> m2() }`);
+  return out;
+}
+
 function r8MatrixCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
-  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases(), ...r11m1Cases()]) {
+  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases(), ...r11m1Cases(), ...r12Cases()]) {
     out.push({
       cell: { id: c.id, source: c.src, expect: c.expect, expectCode: c.code, expectRet: c.ret, expectOutcome: c.outcome, fresh: c.fresh, forbid: c.forbid },
       unit: unitOf(`type/${c.id}`, c.src),

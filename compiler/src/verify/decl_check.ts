@@ -2044,7 +2044,13 @@ export function checkDeclRules(
     if (dynWant === null && !heapFnWant) return;
     const at = typeOf(arg, env);
     if (at === null) return;
-    if (heapWrap && isViewType(predIx, at) === "yes") {
+    /** 变异点 (b2)：视图（含 heap/gc 壳里的视图）擦进 heap dyn / heap fn 报 E0203。清空函数体则放行。 */
+    const rejectHeapViewErasure = (src0: TypeExpr): boolean => {
+      let src = src0;
+      if (src.kind === "TypeRef" && (src.ctor === "heap" || src.ctor === "gc")) src = src.inner;
+      return isViewType(predIx, src) === "yes";
+    };
+    if (heapWrap && rejectHeapViewErasure(at)) {
       diag(E0203, `视图值不得擦除进 \`heap ${heapFnWant ? "fn" : "dyn"}\`（视图借用在装箱后失效）`, arg.span);
       return;
     }
@@ -2056,10 +2062,6 @@ export function checkDeclRules(
       // R10-M1：擦除点定型落地——钩子禁令的动态分派闭包按实参取回具体类型
       // （dyn→dyn 续传时 `at` 本身是 dyn 类型，解析端按实参表达式形状续查）
       const traitName0 = dynWant.target.path.join(".");
-      if (concrete !== null || at.kind === "TypeDyn") {
-        const eraseTy0 = at.kind === "TypeRef" ? at.inner : at;
-        notes.dynBind.set(arg, { trait: traitName0, at: eraseTy0 });
-      }
       if (concrete !== null) {
         const eraseTy = at.kind === "TypeRef" ? at.inner : at;
         if (traitImplMatch(idx, traitName0, eraseTy) === null) {
@@ -2841,6 +2843,15 @@ export function checkDeclRules(
         if (r !== null) return r;
       }
     }
+    if (pte.kind === "TypeFn" && ate.kind === "TypeFn") {
+      const pp = pte.params;
+      const ap = ate.params;
+      for (let i = 0; i < pp.length && i < ap.length; i++) {
+        const r = unifyForParam(pp[i]!, ap[i]!, tp, span);
+        if (r !== null) return r;
+      }
+      if (pte.ret !== null && ate.ret !== null) return unifyForParam(pte.ret.type, ate.ret.type, tp, span);
+    }
     return null;
   };
   /** §10.7 第 2 项：泛型实例化统一路径——显式实参 > 期望类型（对返回模式合一）> 按实参合一；
@@ -2862,6 +2873,7 @@ export function checkDeclRules(
     argTys: readonly (TypeExpr | null)[],
     retPat: TypeExpr | null,
     expected: TypeExpr | null,
+    argHard?: readonly boolean[],
   ): readonly TypeExpr[] => {
     const out: (TypeExpr | undefined)[] = new Array<TypeExpr | undefined>(typeParams.length).fill(undefined);
     // 1) 显式实参：种类（常量位/类型位）与未知名逐位校验
@@ -2897,15 +2909,33 @@ export function checkDeclRules(
         if (f !== null) out[i] = f;
       }
     }
-    // 3) 按实参合一（每形参取首个命中位）
+    // 3) 按实参合一。字面量的自然类型不参与冲突（`O.S(1)` 进 `O<i32>` 仍按 i32）。
+    // 已有静态类型的实参再绑出不同类型才是冲突（`ap(idd, c)` 的 T）。
+    const sameInst = (a: TypeExpr, b: TypeExpr): boolean => {
+      const ae = expandTypeAlias(a) ?? a;
+      const be = expandTypeAlias(b) ?? b;
+      return showType(ae) === showType(be);
+    };
     for (let i = 0; i < typeParams.length; i++) {
-      if (out[i] !== undefined) continue;
       const tp = typeParams[i]!;
       for (let pi = 0; pi < paramPats.length; pi++) {
         const pt = paramPats[pi], at = argTys[pi];
         if (pt === null || pt === undefined || at === null || at === undefined) continue;
         const f = unifyForParam(pt, at, tp, span);
-        if (f !== null) { out[i] = f; break; }
+        if (f === null) continue;
+        const unsolved = (t: TypeExpr): boolean =>
+          t.kind === "TypeName" && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 &&
+          typeParams.some((x) => x.name === t.path[0]);
+        const prev = out[i];
+        if (prev === undefined || unsolved(prev)) {
+          if (prev === undefined || !unsolved(f)) out[i] = f;
+          if (argHard === undefined) break;
+          continue;
+        }
+        if (argHard?.[pi] === true && !unsolved(f) && !sameInst(prev, f)) {
+          diag(E0345, `\`${label}\` 的泛型形参 \`${tp.name}\` 绑定冲突：\`${showType(prev)}\` 与 \`${showType(f)}\``, span);
+          break;
+        }
       }
     }
     // 4) 约束校验：代入实参须满足形参 bound / 类型集（含显式实参——`g<i64>` 对 `T: Tr` 也拒）
@@ -2966,6 +2996,11 @@ export function checkDeclRules(
             d.params.map((p) => p.type),
             e.args.map((a) => expandTypeAlias(typeOf(a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
             d.ret?.type ?? null, expected,
+            e.args.map((a) => {
+              const v = a.value.kind === "OwnExpr" ? a.value.inner : a.value;
+              if (v.kind === "CallExpr" || v.kind === "LiteralExpr" || v.kind === "UnaryExpr") return false;
+              return typeOf(a.value, env) !== null;
+            }),
           );
           noteCall(e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false }, [...instUndet], expected);
           return {
@@ -4488,6 +4523,10 @@ export function checkDeclRules(
     switch (p.kind) {
       case "PatternSome":
         if (ty.kind === "TypeNullable") { checkPatternShape(p.inner, ty.inner, depth + 1); return; }
+        if (ty.kind === "TypeName" && ctx.typeParams.has(lastSeg(ty))) {
+          diag(E0345, `模式 \`some\` 要求静态类型已知可空（\`T?\`），类型形参 \`${lastSeg(ty)}\` 未知可空`, p.span);
+          return;
+        }
         if (provableWrong("nullable")) diag(E0345, `模式 \`some\` 要求可空类型 \`T?\`，实得 \`${showType(ty)}\``, p.span);
         return;
       case "PatternOk": case "PatternErr": {
@@ -5208,7 +5247,7 @@ export function checkDeclRules(
   }
   /** 值表达式的字面量族；null 表示不是字面量。 */
   function literalFamily(e: Expr): "int" | "float" | "string" | "char" | "bool" | "null" | null {
-    if (e.kind === "GroupExpr") return literalFamily(e.inner);
+    if (e.kind === "GroupExpr" || e.kind === "OwnExpr") return literalFamily(e.inner);
     if (e.kind === "NullExpr") return "null";
     if (e.kind === "LiteralExpr") return e.litKind;
     if (e.kind === "UnaryExpr" && e.op === "-") {
@@ -5538,7 +5577,7 @@ export function checkDeclRules(
   function assertCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null || want === OPAQUE) return;
     if (want.kind === "TypeName" && lastSeg(want) === "<opaque>") return;
-    if (e.kind === "GroupExpr") { assertCompat(want, e.inner, env, where); return; }
+    if (e.kind === "GroupExpr" || e.kind === "OwnExpr") { assertCompat(want, e.inner, env, where); return; }
     // R9-M5（next/01 §3.4）：泛型函数名作值——按期望 fn 类型绑定类型实参并写注解（gen 据此补前导）
     if (e.kind === "IdentExpr" && !env.has(e.name)) {
       const gfd = idx.fns.get(e.name);
@@ -7585,463 +7624,7 @@ export function checkDeclRules(
     }
   }
 
-  checkHookedViewInstances();
-
   return out;
-
-  /**
-   * core/02 §3.4 第 9 条（2026-11-04 第 12 项）：带用户 drop 的泛型头不得以视图实参实例化。
-   * 判定只有 `violation` 一处。调用、擦除、impl 和默认体只负责交出具体类型。
-   * 节点是（函数, 具体类型实参）。非泛型代码是起点；依赖形参的泛型代码只沿可达实例展开。
-   */
-  function checkHookedViewInstances(): void {
-    const hooked = new Set<string>();
-    for (const e of idx.implEntities) {
-      if (e.trait !== null || e.malformed !== null || e.target.k !== "t") continue;
-      const hd = idx.structs.get(e.target.name) ?? idx.onlyEnums.get(e.target.name);
-      if (hd === undefined || hd.typeParams.length === 0) continue;
-      if (e.decl.members.some((m) => m.kind === "FnDecl" && m.name === "drop" && m.params[0]?.isSelf === true && m.params[0]?.mode === "own")) hooked.add(e.target.name);
-    }
-    if (hooked.size === 0) return;
-
-    const TYPE_KINDS = new Set(["TypeName", "TypeArray", "TypeSlice", "TypeTuple", "TypeNullable", "TypeRef", "TypeFn", "TypeDyn", "TypeResult"]);
-    const NODE_CAP = 512;
-    const allParamNames = new Set<string>(["Self"]);
-    for (const it of file.items) {
-      if ("typeParams" in it && Array.isArray(it.typeParams)) for (const tp of it.typeParams) allParamNames.add(tp.name);
-      if (it.kind === "FnDecl") for (const tp of it.typeParams) allParamNames.add(tp.name);
-      if (it.kind === "ImplDecl" || it.kind === "TraitDecl") {
-        for (const tp of it.typeParams) allParamNames.add(tp.name);
-        for (const m of it.members) if (m.kind === "FnDecl") for (const tp of m.typeParams) allParamNames.add(tp.name);
-      }
-    }
-    for (const e of idx.implEntities) for (const n of e.tps) allParamNames.add(n);
-
-    const mentions = (t: TypeExpr, names: ReadonlySet<string>): boolean => {
-      let hit = false;
-      const go = (x: unknown): void => {
-        if (hit || x === null || typeof x !== "object") return;
-        if (Array.isArray(x)) { for (const y of x) go(y); return; }
-        const o = x as Record<string, unknown>;
-        if (o.kind === "TypeName" && Array.isArray(o.path) && o.path.length === 1 && names.has(o.path[0] as string)) {
-          const args = (o.segArgs as readonly (readonly unknown[])[] | undefined)?.[0] ?? [];
-          if (args.length === 0) { hit = true; return; }
-        }
-        if (o.kind === "IdentExpr" && typeof o.name === "string" && names.has(o.name)) { hit = true; return; }
-        for (const k of Object.keys(o)) if (k !== "span") go(o[k]);
-      };
-      go(t);
-      return hit;
-    };
-    const allConcrete = (args: readonly TypeExpr[]): boolean => args.every((a) => !mentions(a, allParamNames));
-    const tpOf = (n: string, span: SourceSpan): TypeParam => ({ kind: "TypeParam", name: n, bounds: [], span } as TypeParam);
-    const typeName = (owner: string, args: readonly TypeExpr[], span: SourceSpan): TypeExpr =>
-      ({ kind: "TypeName", path: [owner], segArgs: [[...args]], span } as TypeExpr);
-    const isDyn = (t: TypeExpr): boolean => {
-      const e = expandTypeAlias(t) ?? t;
-      if (e.kind === "TypeDyn") return true;
-      if (e.kind === "TypeNullable" || e.kind === "TypeRef") return isDyn(e.inner);
-      return false;
-    };
-    const peelRecv = (t: TypeExpr): TypeExpr => {
-      const e = expandTypeAlias(t) ?? t;
-      if (e.kind === "TypeRef" && (e.ctor === "heap" || e.ctor === "gc")) return e.inner;
-      return e;
-    };
-    /** 具体类型里的钩子视图实例。没有深度上限；`seen` 挡住递归结构。 */
-    const violation = (t0: TypeExpr, seen: Set<string>): TypeExpr | null => {
-      const t = expandTypeAlias(t0) ?? t0;
-      const key = tyNoteKey(t);
-      if (seen.has(key)) return null;
-      if (t.kind === "TypeName") {
-        const n = lastSeg(t);
-        const args = lastTypeArgs(t);
-        if (args.length > 0 && hooked.has(n) && isViewType(predIx, t) === "yes") return t;
-        seen.add(key);
-        for (const a of args) {
-          const v = violation(a, seen);
-          if (v !== null) return v;
-        }
-        const sd = idx.structs.get(n);
-        const ed = idx.onlyEnums.get(n);
-        const tps = sd?.typeParams ?? ed?.typeParams ?? [];
-        if (tps.length === 0 || args.length !== tps.length) return null;
-        const fts: TypeExpr[] = sd !== undefined
-          ? sd.members.filter((m): m is FieldDecl => m.kind === "FieldDecl").map((m) => m.type)
-          : (ed?.variants ?? []).flatMap((v) => [...(v.tuplePayload ?? []), ...(v.recordPayload ?? []).map((f) => f.type)]);
-        for (const ft of fts) {
-          const v = violation(substTypeParams(ft, tps, args), seen);
-          if (v !== null) return v;
-        }
-        return null;
-      }
-      seen.add(key);
-      switch (t.kind) {
-        case "TypeArray": case "TypeSlice": return violation(t.elem, seen);
-        case "TypeNullable": case "TypeRef": return violation(t.inner, seen);
-        case "TypeTuple":
-          for (const i of t.items) { const v = violation(i, seen); if (v !== null) return v; }
-          return null;
-        case "TypeFn":
-          for (const p of [...t.params, t.ret.type]) { const v = violation(p, seen); if (v !== null) return v; }
-          return null;
-        case "TypeResult": return violation(t.ok, seen);
-        default: return null;
-      }
-    };
-
-    const walkAst = (root: unknown, onType: (t: TypeExpr) => void, onExpr: (e: Expr) => void): void => {
-      const go = (x: unknown): void => {
-        if (x === null || typeof x !== "object") return;
-        if (Array.isArray(x)) { for (const y of x) go(y); return; }
-        const o = x as Record<string, unknown>;
-        if (typeof o.kind === "string" && TYPE_KINDS.has(o.kind)) { onType(x as TypeExpr); return; }
-        if (typeof o.kind === "string") onExpr(x as Expr);
-        for (const k of Object.keys(o)) if (k !== "span") go(o[k]);
-      };
-      go(root);
-    };
-    const ctorOwner = (ex: Expr): string | null => {
-      if (ex.kind === "ConstructExpr" && ex.head.kind === "RecordHead") {
-        const hp = ex.head.type.path;
-        return hp.length >= 2 && idx.onlyEnums.has(hp[hp.length - 2]!) ? hp[hp.length - 2]! : hp[hp.length - 1] ?? null;
-      }
-      if (ex.kind === "CallExpr" && ex.callee.kind === "FieldExpr" && ex.callee.target.kind === "IdentExpr") return ex.callee.target.name;
-      if (ex.kind === "FieldExpr" && ex.target.kind === "IdentExpr") return ex.target.name;
-      return null;
-    };
-    const calleeOf = (ex: Expr): Expr | null =>
-      ex.kind === "CallExpr" || ex.kind === "PipeExpr" ? ex.callee : null;
-
-    const reachesHook = new Set<FnDecl>();
-    const callEdges = new Map<FnDecl, FnDecl[]>();
-    const allFns: FnDecl[] = [];
-    for (const it of file.items) {
-      if (it.kind === "FnDecl") allFns.push(it);
-      if (it.kind === "ImplDecl" || it.kind === "TraitDecl") {
-        for (const m of it.members) if (m.kind === "FnDecl") allFns.push(m);
-      }
-    }
-    const mentionsHead = (fn: FnDecl): boolean => {
-      let hit = false;
-      const go = (x: unknown): void => {
-        if (hit || x === null || typeof x !== "object") return;
-        if (Array.isArray(x)) { for (const y of x) go(y); return; }
-        const o = x as Record<string, unknown>;
-        if (o.kind === "TypeName" && Array.isArray(o.path)) {
-          const segs = o.segArgs as readonly (readonly unknown[])[] | undefined;
-          const args = segs !== undefined && segs.length > 0 ? segs[segs.length - 1]! : [];
-          const n = o.path[o.path.length - 1] as string;
-          if (args.length > 0 && hooked.has(n)) { hit = true; return; }
-        }
-        for (const k of Object.keys(o)) if (k !== "span") go(o[k]);
-      };
-      go(fn);
-      return hit;
-    };
-    for (const fn of allFns) {
-      if (fn.body === null) continue;
-      if (mentionsHead(fn)) reachesHook.add(fn);
-      const edges: FnDecl[] = [];
-      walkAst(fn.body, () => {}, (ex) => {
-        const callee = calleeOf(ex);
-        if (callee === null) return;
-        if (callee.kind === "IdentExpr") {
-          const g = idx.fns.get(callee.name);
-          if (g !== undefined) edges.push(g);
-        } else if (callee.kind === "FieldExpr") {
-          for (const p of idx.memberAll.get(callee.name) ?? []) edges.push(p.fn);
-        }
-      });
-      callEdges.set(fn, edges);
-    }
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const [fn, edges] of callEdges) {
-        if (reachesHook.has(fn)) continue;
-        if (edges.some((g) => reachesHook.has(g))) { reachesHook.add(fn); grew = true; }
-      }
-    }
-    const traitReaches = (trait: string): boolean => {
-      const tr = idx.traits.get(trait);
-      if (tr !== undefined) {
-        for (const m of tr.members) if (m.kind === "FnDecl" && reachesHook.has(m)) return true;
-      }
-      for (const list of idx.memberAll.values()) {
-        for (const p of list) if (p.entity.trait === trait && reachesHook.has(p.fn)) return true;
-      }
-      return false;
-    };
-
-    interface ReachNode {
-      readonly fn: FnDecl;
-      readonly entity: ImplEntity | null;
-      readonly self: TypeExpr | null;
-      readonly implArgs: readonly TypeExpr[];
-      readonly methArgs: readonly TypeExpr[];
-      readonly span: SourceSpan;
-    }
-    const fnIds = new Map<FnDecl, number>();
-    const fnId = (fn: FnDecl): number => {
-      let id = fnIds.get(fn);
-      if (id === undefined) { id = fnIds.size; fnIds.set(fn, id); }
-      return id;
-    };
-    const nodeKey = (n: ReachNode): string =>
-      `${fnId(n.fn)}|${n.entity?.id ?? -1}|${n.self !== null ? tyNoteKey(n.self) : ""}|${n.implArgs.map(tyNoteKey).join(",")}#${n.methArgs.map(tyNoteKey).join(",")}`;
-    const seenNodes = new Set<string>();
-    const queue: ReachNode[] = [];
-    const reported = new Set<string>();
-    let realReports = 0;
-    let undecidedSpan: SourceSpan | null = null;
-    const report = (v: TypeExpr, span: SourceSpan): void => {
-      const key = `${span.file}:${span.startLine}:${span.startCol}`;
-      if (reported.has(key)) return;
-      reported.add(key);
-      realReports++;
-      diag(E0226, `视图实例 \`${showType(v)}\` 带用户 drop 钩子——泛型在实例化后检查（core/02 §3.4 第 9 条）`, span);
-    };
-    const markUndecided = (span: SourceSpan): void => {
-      if (undecidedSpan === null) undecidedSpan = span;
-    };
-    /** 变异点 (b)：上限命中时，只有该函数在泛型调用图上能到达钩子头才拒绝。清空函数体则改为放行。 */
-    const noteCapHit = (fn: FnDecl, span: SourceSpan): void => {
-      if (reachesHook.has(fn)) markUndecided(span);
-    };
-    const enqueue = (n: ReachNode): void => {
-      if (n.fn.body === null) return;
-      const k = nodeKey(n);
-      if (seenNodes.has(k)) return;
-      if (seenNodes.size >= NODE_CAP) { noteCapHit(n.fn, n.span); return; }
-      seenNodes.add(k);
-      queue.push(n);
-    };
-    const applyForType = (ent: ImplEntity, implArgs: readonly TypeExpr[]): TypeExpr => {
-      if (ent.tps.length === 0 || implArgs.length !== ent.tps.length) return ent.forType;
-      const params = ent.tps.map((n) => tpOf(n, ent.decl.span));
-      return substTypeParams(ent.forType, params, implArgs);
-    };
-
-    /**
-     * 变异点 (a)：擦除来源上该 trait 的全部方法入可达集。
-     * 清空函数体则擦除点不再展开方法。
-     */
-    const enqueueErasedTraitMethods = (trait: string, source0: TypeExpr, span: SourceSpan): void => {
-      const source = peelRecv(source0);
-      if (isDyn(source) || !allConcrete([source])) {
-        if (!isDyn(source) && traitReaches(trait)) markUndecided(span);
-        return;
-      }
-      const tr = idx.traits.get(trait);
-      if (tr === undefined) return;
-      for (const m of tr.members) {
-        if (m.kind !== "FnDecl") continue;
-        const sel = selectMemberProvider(idx, m.name, source);
-        if (sel === null || sel.prov.fn.body === null) {
-          if (m.body !== null && reachesHook.has(m)) markUndecided(span);
-          continue;
-        }
-        if (sel.prov.fn.typeParams.length > 0) {
-          if (reachesHook.has(sel.prov.fn)) markUndecided(span);
-          continue;
-        }
-        const implArgs: TypeExpr[] = [];
-        let open = false;
-        for (const n of sel.prov.entity.tps) {
-          const a = sel.theta.get(n);
-          if (a === undefined || !allConcrete([a])) { open = true; break; }
-          implArgs.push(a);
-        }
-        if (open) {
-          if (reachesHook.has(sel.prov.fn)) markUndecided(span);
-          continue;
-        }
-        enqueue({ fn: sel.prov.fn, entity: sel.prov.entity, self: source, implArgs, methArgs: [], span });
-      }
-    };
-
-    const considerCall = (
-      ex: Expr,
-      sub: (t: TypeExpr) => TypeExpr,
-      allowOpen: boolean,
-      span: SourceSpan,
-    ): void => {
-      const noted = notes.callInst.get(ex);
-      if (noted === undefined) return;
-      const cn = noted.v;
-      const callee = calleeOf(ex);
-      if (callee === null) return;
-      const unresolved = (fn: FnDecl | null, name: string | null): void => {
-        if (allowOpen) return;
-        if (fn !== null && reachesHook.has(fn)) markUndecided(span);
-        else if (name !== null) {
-          const list = idx.memberAll.get(name) ?? [];
-          if (list.some((p) => reachesHook.has(p.fn)) || (idx.fns.get(name) !== undefined && reachesHook.has(idx.fns.get(name)!))) {
-            markUndecided(span);
-          }
-        }
-      };
-      if (callee.kind === "IdentExpr" && !cn.recvDicts) {
-        const g = idx.fns.get(callee.name);
-        if (g === undefined || g.body === null) return;
-        if (g.typeParams.length === 0) return;
-        const args = cn.dictArgs.map(sub);
-        if (args.length !== g.typeParams.length || !allConcrete(args)) { unresolved(g, null); return; }
-        enqueue({ fn: g, entity: null, self: null, implArgs: [], methArgs: args, span: ex.span });
-        return;
-      }
-      if (callee.kind !== "FieldExpr") return;
-      if (cn.recvTy === null) {
-        const prov = cn.implId !== undefined ? (idx.memberAll.get(callee.name) ?? []).find((p) => implIdOf(p.entity) === cn.implId) ?? null : null;
-        let picked = prov;
-        if (picked === null && cn.implId === undefined && callee.target.kind === "IdentExpr") {
-          const host = callee.target.name;
-          const provs = [
-            ...(idx.memberCands.get(`${host}.${callee.name}`) ?? []),
-            ...(idx.memberCands.get(`*.${callee.name}`) ?? []),
-          ].filter((p) => !p.viaDefault && p.fn.body !== null);
-          const ids = [...new Set(provs.map((p) => p.entity.id))];
-          if (ids.length === 1) picked = provs.find((p) => p.entity.id === ids[0]) ?? null;
-          else if (!allowOpen && provs.some((p) => reachesHook.has(p.fn))) markUndecided(span);
-        }
-        if (picked === null || picked.fn.body === null) { if (cn.implId !== undefined) unresolved(null, callee.name); return; }
-        const implArgs = cn.implArgs.map(sub);
-        const methArgs = cn.dictArgs.map(sub);
-        if (implArgs.length !== picked.entity.tps.length || methArgs.length !== picked.fn.typeParams.length || !allConcrete(implArgs) || !allConcrete(methArgs)) {
-          unresolved(picked.fn, null);
-          return;
-        }
-        enqueue({
-          fn: picked.fn,
-          entity: picked.entity,
-          self: applyForType(picked.entity, implArgs),
-          implArgs,
-          methArgs,
-          span: ex.span,
-        });
-        return;
-      }
-      const recv = peelRecv(sub(cn.recvTy));
-      if (isDyn(recv)) return;
-      if (!allConcrete([recv])) { unresolved(null, callee.name); return; }
-      const sel = selectMemberProvider(idx, callee.name, recv);
-      if (sel === null || sel.prov.fn.body === null) { unresolved(null, callee.name); return; }
-      const implArgs: TypeExpr[] = [];
-      for (const n of sel.prov.entity.tps) {
-        const a = sel.theta.get(n);
-        if (a === undefined) { unresolved(sel.prov.fn, null); return; }
-        implArgs.push(a);
-      }
-      const methArgs = cn.dictArgs.map(sub);
-      if (!allConcrete(implArgs) || methArgs.length !== sel.prov.fn.typeParams.length || !allConcrete(methArgs)) {
-        unresolved(sel.prov.fn, null);
-        return;
-      }
-      enqueue({ fn: sel.prov.fn, entity: sel.prov.entity, self: recv, implArgs, methArgs, span: ex.span });
-    };
-
-    const envOf = (n: ReachNode): { params: TypeParam[]; args: TypeExpr[] } => {
-      const params: TypeParam[] = [];
-      const args: TypeExpr[] = [];
-      if (n.self !== null) { params.push(tpOf("Self", n.span)); args.push(n.self); }
-      n.entity?.tps.forEach((name, i) => {
-        const a = n.implArgs[i];
-        if (a !== undefined) { params.push(tpOf(name, n.span)); args.push(a); }
-      });
-      n.fn.typeParams.forEach((tp, i) => {
-        const a = n.methArgs[i];
-        if (a !== undefined) { params.push(tp); args.push(a); }
-      });
-      return { params, args };
-    };
-    const expandNode = (n: ReachNode): void => {
-      const env = envOf(n);
-      const scope = new Set(env.params.map((p) => p.name));
-      const sub = (t: TypeExpr): TypeExpr => substTypeParams(t, env.params, env.args);
-      walkAst(n.fn, (t) => {
-        if (!mentions(t, scope)) return;
-        const s = sub(t);
-        if (!allConcrete([s])) return;
-        const v = violation(s, new Set());
-        if (v !== null) report(v, n.span);
-      }, (ex) => {
-        const ci = notes.ctorInst.get(ex);
-        if (ci !== undefined && ci.v.length > 0 && ci.v.some((a) => mentions(a, scope))) {
-          const args = ci.v.map(sub);
-          if (allConcrete(args)) {
-            const owner = ctorOwner(ex);
-            if (owner !== null) {
-              const v = violation(typeName(owner, args, ex.span), new Set());
-              if (v !== null) report(v, n.span);
-            }
-          }
-        }
-        const db = notes.dynBind.get(ex);
-        if (db !== undefined) {
-          const at = sub(db.at);
-          if (!isDyn(at)) {
-            if (allConcrete([at])) enqueueErasedTraitMethods(db.trait, at, n.span);
-            else if (traitReaches(db.trait)) markUndecided(n.span);
-          }
-        }
-        considerCall(ex, sub, false, n.span);
-      });
-    };
-
-    // 写出来已经具体的类型：任何声明里都查，不看有没有被调用。
-    walkAst(file.items, (t) => {
-      if (!allConcrete([t])) return;
-      const v = violation(t, new Set());
-      if (v !== null) report(v, t.span);
-    }, (ex) => {
-      const ci = notes.ctorInst.get(ex);
-      if (ci !== undefined && ci.v.length > 0 && allConcrete(ci.v)) {
-        const owner = ctorOwner(ex);
-        if (owner !== null) {
-          const v = violation(typeName(owner, ci.v, ex.span), new Set());
-          if (v !== null) report(v, ex.span);
-        }
-      }
-      const db = notes.dynBind.get(ex);
-      if (db !== undefined && !isDyn(db.at) && allConcrete([db.at])) enqueueErasedTraitMethods(db.trait, db.at, ex.span);
-      considerCall(ex, (t) => t, true, ex.span);
-    });
-
-    for (const it of file.items) {
-      if (it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0) {
-        enqueue({ fn: it, entity: null, self: null, implArgs: [], methArgs: [], span: it.span });
-      }
-    }
-    for (const e of idx.implEntities) {
-      if (e.malformed !== null || e.tps.length > 0) continue;
-      for (const m of e.decl.members) {
-        if (m.kind === "FnDecl" && m.body !== null && m.typeParams.length === 0) {
-          enqueue({ fn: m, entity: e, self: e.forType, implArgs: [], methArgs: [], span: m.span });
-        }
-      }
-    }
-    /** 变异点 (c)：非泛型 impl 的默认方法是起点（Self 已是 impl 目标）。清空函数体则这些默认方法不查。 */
-    const enqueueNonGenericDefaultMethods = (): void => {
-      for (const e of idx.implEntities) {
-        if (e.malformed !== null || e.trait === null || e.tps.length > 0) continue;
-        const tr = idx.traits.get(e.trait);
-        if (tr === undefined) continue;
-        for (const tm of tr.members) {
-          if (tm.kind !== "FnDecl" || tm.body === null || tm.typeParams.length > 0) continue;
-          const sel = selectMemberProvider(idx, tm.name, e.forType);
-          if (sel === null || sel.prov.entity !== e || !sel.prov.viaDefault || sel.prov.fn.body === null) continue;
-          enqueue({ fn: sel.prov.fn, entity: e, self: e.forType, implArgs: [], methArgs: [], span: e.decl.span });
-        }
-      }
-    };
-    enqueueNonGenericDefaultMethods();
-
-    while (queue.length > 0) expandNode(queue.shift()!);
-    if (realReports === 0 && undecidedSpan !== null) {
-      diag(E0226, `泛型实例化未能判定是否构成带 drop 钩子的视图，按可达集拒绝（core/02 §3.4 第 9 条）`, undecidedSpan);
-    }
-  }
 }
 
 // ============================================================================

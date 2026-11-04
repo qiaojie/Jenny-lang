@@ -177,7 +177,10 @@ function lastSeg(path: readonly string[]): string {
 /** impl 的方法表属主：`impl Trait for T` 挂 T；`impl T` 挂 T（S1.3：trait impl 方法须可被 dyn 分发命中） */
 function implOwner(d: ImplDecl): string {
   const f = d.forType;
-  return f !== null && f.kind === "TypeName" ? lastSeg(f.path) : lastSeg(d.target.path);
+  if (f !== null && f.kind === "TypeName") return lastSeg(f.path);
+  // 切片没有名义头。运行期 recvNode 用 "[]"，impl 必须登记在同一个头上才能分派。
+  if (f !== null && f.kind === "TypeSlice") return "[]";
+  return lastSeg(d.target.path);
 }
 
 /** `heap dyn Trait` 标注位判定（TypeRef heap → TypeDyn） */
@@ -1707,7 +1710,7 @@ export class JsGen {
         // dynOf 归一 gplace：视图值 / 借用形参的内层位置直通（M4：return dyn 形参不再指语句临时）
         if (s.typeAnn !== null && s.typeAnn.kind === "TypeDyn") {
           this.dynBinds.add(js);
-          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, rt.dynOf(${this.gplace(s.value)}, ${st}), false, ${st});`);
+          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${this.dynOfExpr(s.value, st)}, false, ${st});`);
           break;
         }
         // `heap dyn Trait` 擦除 = 堆壳移交（Box 属 UniqueMove，use 复制会成双重句柄 → DOUBLE_DROP）
@@ -1741,7 +1744,7 @@ export class JsGen {
         const js = this.bind(s.name);
         if (s.typeAnn !== null && s.typeAnn.kind === "TypeDyn") {
           this.dynBinds.add(js);
-          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, rt.dynOf(${this.gplace(s.value)}, ${st}), false, ${st});`);
+          this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${this.dynOfExpr(s.value, st)}, false, ${st});`);
           break;
         }
         if (isHeapDyn(s.typeAnn)) {
@@ -2564,11 +2567,18 @@ export class JsGen {
     return `rt.take(${loc}, ${this.site(span)})`;
   }
 
+  /** 栈 dyn 擦除：切片附上元素字典，供 `impl Tr for []T` 在运行期对上。 */
+  private dynOfExpr(e: Expr, st: string): string {
+    const ty = this.exprDeclType(e);
+    const hint = ty !== null && ty.kind === "TypeSlice" ? this.dictCode(ty, null, st) : null;
+    return `rt.dynOf(${this.gplace(e)}, ${st}${hint !== null ? `, ${hint}` : ""})`;
+  }
+
   /** 右值：位置当值用即复制（R0 §2）；want 为去向类型（dyn 去向 = 借用胖指针） */
   private gv(e: Expr, want: TypeExpr | null = null): string {
     if (want !== null && want.kind === "TypeDyn") {
       // 栈 dyn / mut dyn 去向位：位置直借、视图值与借用位内层位置直通（S1.3 B3/M4）
-      return this.tmp(`rt.dynOf(${this.gplace(e)}, ${this.site(e.span)})`);
+      return this.tmp(this.dynOfExpr(e, this.site(e.span)));
     }
     const r = this.gp(e, want);
     return r.isPlace ? this.tmp(`rt.use(${r.code}, ${this.site(e.span)})`) : r.code;

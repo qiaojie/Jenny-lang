@@ -610,8 +610,8 @@ export function desugarExpr(e: Expr): CoreExpr {
     }
     case "PipeExpr": {
       // `x |> f(a, _, b)`：`_` 占位是 left 在最终实参表中的下标（无占位为 0）。
-      // 不能降为普通调用——left 的消费模式由被调形参（own/mut/默认）决定，
-      // 签名在检查器侧才可见；保持 pipe 节点，各消费者按契约解释
+      // 脱糖就是 `f(a, x, b)`（next/00 §8.1）：own 不合成，mut 由检查器按形参补。
+      // 保持 pipe 节点，签名在检查器侧才可见。
       const at = e.args.findIndex((a) => a.value === null);
       const implId = curNotes?.callInst.get(e)?.v.implId;
       return {

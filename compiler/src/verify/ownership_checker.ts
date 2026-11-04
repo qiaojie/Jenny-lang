@@ -208,6 +208,9 @@ class Checker {
   /** S2.1b-2 O2：已求值一次的表达式——return 先跑 checkExpr 再溯源时防重复检查 */
   private checkedOnce = new Set<CoreExpr>();
   private seqCounter = 0;
+  /** 当前语句里，带 drop 钩子且 Origin 非空的临时值冻结的来源根。语句结束弹出。 */
+  private stmtHooks: { name: string; seq: number; param: boolean }[] = [];
+  private stmtHookMarks: number[] = [];
   /**
    * S2.1 LocalFrame 作用域水位（next/07 §2 第 2 条）：`new stack` 视图的 Origin
    * 记 `local:<stack>@<栈顶值>`。栈顶 = 最近一次进入“分配随其死亡”的作用域时的
@@ -781,6 +784,13 @@ class Checker {
   }
 
   private checkStmt(st: CoreStmt): void {
+    this.stmtHookMarks.push(this.stmtHooks.length);
+    this.checkStmtBody(st);
+    const mark = this.stmtHookMarks.pop();
+    if (mark !== undefined) this.stmtHooks.length = mark;
+  }
+
+  private checkStmtBody(st: CoreStmt): void {
     switch (st.kind) {
       case "block":
         this.checkBlock(st.stmts);
@@ -977,6 +987,7 @@ class Checker {
     } else {
       this.consumeInit(st.value, false, destTy);
     }
+    if (b !== null && this.rejectSameRootValue(b, st.value, st.span)) return;
     if (b === null) return;
     // E0219：drop 钩子里禁整体覆写 self（字段级写放开，core/02 §3.4 第 5 条）
     if (this.inDrop && st.base === "self" && st.fields.length === 0 && !st.indexed) {
@@ -1525,9 +1536,89 @@ class Checker {
     const b = this.lookup(name);
     if (b === null) return false;
     const hit = this.frozenHit(b, fields);
-    if (hit === null) return false;
-    this.err(E0202, span, `位置 ${name}${fields.length > 0 ? "." + fields.join(".") : ""} 被绑定 ${hit} 冻结，冻结期禁 ${what}`);
-    return true;
+    if (hit !== null) {
+      this.err(E0202, span, `位置 ${name}${fields.length > 0 ? "." + fields.join(".") : ""} 被绑定 ${hit} 冻结，冻结期禁 ${what}`);
+      return true;
+    }
+    if (this.stmtHookBlocks(b)) {
+      this.err(E0202, span, `位置 ${name} 被本语句仍存活的带 drop 钩子的临时值借用，语句结束前禁 ${what}`);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 变异点 (a)：带用户 drop 且 Origin 非空的临时值活到当前语句结束。
+   * 这期间移走、mut 借出或覆写它的源报 E0202。清空函数体则这条规则放行。
+   */
+  private noteStmtHook(e: CoreExpr): void {
+    const ty = this.inferType(e);
+    if (!this.containsUserDrop(ty)) return;
+    for (const t of this.viewOrigin(e)) {
+      const inf = this.tokInfo(t);
+      if (inf === null) continue;
+      if (inf.kind === "local") this.stmtHooks.push({ name: inf.name, seq: inf.seq, param: false });
+      else if (inf.kind === "place" || inf.kind === "in") this.stmtHooks.push({ name: inf.name, seq: -1, param: true });
+    }
+  }
+
+  private stmtHookBlocks(b: Binding): boolean {
+    return this.stmtHooks.some((h) => h.name === b.name && h.param === b.isParam && (b.isParam || h.seq === b.seq));
+  }
+
+  private tokenHitsBinding(t: string, b: Binding): boolean {
+    const inf = this.tokInfo(t);
+    if (inf === null) return false;
+    if (inf.kind === "local") return !b.isParam && inf.name === b.name && inf.seq === b.seq;
+    if (inf.kind === "place" || inf.kind === "in") return b.isParam && inf.name === b.name;
+    return false;
+  }
+
+  /**
+   * 变异点 (b)：写入位置的根与值的 Origin 根相同就拒绝（E0202）。
+   * 清空函数体则同根跨字段写入放行。
+   */
+  private rejectSameRootValue(dest: Binding, value: CoreExpr, span: SourceSpan): boolean {
+    for (const t of this.viewOrigin(value)) {
+      if (!this.tokenHitsBinding(t, dest)) continue;
+      this.err(E0202, span, `不能把根 \`${dest.name}\` 的视图写回同一绑定（core/02 §3.4 第 9 条）`);
+      return true;
+    }
+    return false;
+  }
+
+  /** 类型结构里是否含用户 drop（外层、字段、类型实参、元素）。 */
+  private containsUserDrop(ty: CoreType | null, seen: Set<string> = new Set()): boolean {
+    if (ty === null) return false;
+    const t = peelNullable(ty);
+    if (hasCustomDrop(this.model, t)) return true;
+    const key = `${t.kind}:${t.kind === "name" ? t.name : ""}`;
+    if (seen.has(key) && t.kind === "name") return false;
+    if (t.kind === "name") seen.add(key);
+    switch (t.kind) {
+      case "name": {
+        if (t.args.some((a) => this.containsUserDrop(a, seen))) return true;
+        const st = this.model.structs.get(t.name);
+        if (st !== undefined) {
+          for (const f of st.fields) {
+            const ft = this.fieldType(t, f.name);
+            if (ft !== null && this.containsUserDrop(ft, seen)) return true;
+          }
+        }
+        return false;
+      }
+      case "nullable":
+        return this.containsUserDrop(t.inner, seen);
+      case "slice":
+      case "array":
+        return this.containsUserDrop(t.elem, seen);
+      case "tuple":
+        return t.items.some((x) => this.containsUserDrop(x, seen));
+      case "star":
+        return this.containsUserDrop(t.inner, seen);
+      default:
+        return false;
+    }
   }
 
   private checkFrozen(e: CoreExpr, span: SourceSpan, what: string): boolean {
@@ -1949,7 +2040,7 @@ class Checker {
       return;
     }
     // C3.3：冻结位置禁 own（core/03 §3.2、core/02 §4.1）
-    if (this.frozenHit(b, path.fields) !== null) {
+    if (this.frozenHit(b, path.fields) !== null || this.stmtHookBlocks(b)) {
       this.err(E0202, cur.span, `位置 ${path.name} 被冻结，冻结期禁 own`);
       return;
     }
@@ -2146,6 +2237,7 @@ class Checker {
   private checkCall(call: Extract<CoreExpr, { kind: "call" }>): void {
     this.checkCallModes(call);
     this.applyCallAbsorb(call);
+    this.noteStmtHook(call);
   }
 
   /** 被调者是枚举变体构造时返回载荷类型表（`E.V(...)`，路径或字段两种形态）。 */
@@ -2200,27 +2292,41 @@ class Checker {
         }
       }
       const selfParam = sig.params[0]?.isSelf === true ? sig.params[0] : null;
+      if (target !== null && this.rootPath(target) === null) this.checkExpr(target);
       // C3.3：本次调用的同根借用预约域——接收者先入，实参按序判定
       const saved = this.callReserve;
       this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
       if (selfParam !== null && target !== null) this.checkReceiver(target, selfParam.mode);
-      else if (target !== null) this.checkExpr(target);
-      this.zipArgs(call.args, selfParam !== null ? sig.params.slice(1) : sig.params);
+      else if (target !== null && this.rootPath(target) !== null) this.checkExpr(target);
+      const params = selfParam !== null ? sig.params.slice(1) : sig.params;
+      if (selfParam?.mode === "mut" && target !== null) {
+        const path = this.rootPath(target);
+        const dest = path === null ? null : this.lookup(path.name);
+        if (dest !== null) {
+          for (const a of call.args) {
+            const owned = a.mode === "own" || a.expr.kind === "own";
+            if (!owned) continue;
+            let ex: CoreExpr = a.expr;
+            while (ex.kind === "own") ex = ex.inner;
+            this.rejectSameRootValue(dest, ex, a.span);
+          }
+        }
+      }
+      this.zipArgs(call.args, params);
       this.callReserve = saved;
       return;
     }
-    if (call.callee.kind === "ident") {
-      const sig = this.callSig(call) ?? this.model.sigs.get(call.callee.name);
-      if (sig !== undefined) {
-        const saved = this.callReserve;
-        this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
-        this.zipArgs(call.args, sig.params);
-        this.callReserve = saved;
-        return;
-      }
-    } else {
-      this.checkExpr(call.callee);
+    // 函数值：不按 ident / 字段 / 下标 / 条件表达式分叉，签名从被调表达式的类型取。
+    const sig = this.callSig(call) ?? (call.callee.kind === "ident" ? this.model.sigs.get(call.callee.name) : undefined);
+    if (sig !== undefined && sig !== null) {
+      if (call.callee.kind !== "ident") this.checkExpr(call.callee);
+      const saved = this.callReserve;
+      this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+      this.zipArgs(call.args, sig.params);
+      this.callReserve = saved;
+      return;
     }
+    if (call.callee.kind !== "ident") this.checkExpr(call.callee);
     for (const a of call.args) this.checkExpr(a.expr);
   }
 
@@ -2251,6 +2357,7 @@ class Checker {
       }
     }
     this.checkCallModes(fake);
+    this.noteStmtHook(e);
   }
 
   /** `left ?? return/break/continue`：失败边克隆现场走一遍，随后还原。 */

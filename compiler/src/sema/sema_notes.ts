@@ -41,9 +41,6 @@ export interface SemaNotes {
   readonly callInst: ReadonlyMap<Expr, Noted<CallInstNote>>;
   /** 构造点属主实参（struct `T{…}` / 变体 `E.V(…)`/`E.V{…}`/内建 `Vec.new`）→ 值的实例字典 */
   readonly ctorInst: ReadonlyMap<Expr, Noted<readonly TypeExpr[]>>;
-  /** R10-M1：dyn 擦除点实参 → 擦除源类型（`Expr` 为被擦除的实参表达式；`at` 为检查器
-   *  在擦除点定型的具体类型——TypeDyn 时表示按位续传另一个 dyn 值） */
-  readonly dynBind: ReadonlyMap<Expr, { readonly trait: string; readonly at: TypeExpr }>;
 }
 
 export function emptySemaNotes(): {
@@ -51,9 +48,8 @@ export function emptySemaNotes(): {
   binopTy: Map<Expr, string>;
   callInst: Map<Expr, Noted<CallInstNote>>;
   ctorInst: Map<Expr, Noted<readonly TypeExpr[]>>;
-  dynBind: Map<Expr, { trait: string; at: TypeExpr }>;
 } {
-  return { forIter: new Map(), binopTy: new Map(), callInst: new Map(), ctorInst: new Map(), dynBind: new Map() };
+  return { forIter: new Map(), binopTy: new Map(), callInst: new Map(), ctorInst: new Map() };
 }
 
 const table = new WeakMap<ModuleFile, SemaNotes>();

@@ -190,6 +190,8 @@ export interface View {
   readonly hi: number;
   readonly hostCell?: Cell;
   readonly hostGen?: number;
+  /** 切片元素类型字典（`[]i64` 擦成 dyn 时用来匹配 `impl Tr for []i64`） */
+  dicts?: readonly Value[];
 }
 /** 位置引用：借用绑定、mut 实参、元素位置（R0 §1 Loc） */
 export interface Loc {
@@ -1807,14 +1809,36 @@ export class Runtime {
    * （槽里存位置引用 = 视图值 / 借用形参的胖指针，取其内层指向真正宿主）；
    * 右值（具体值）入语句临时——静态 E0207 已拦，此处兜底不扩展其寿命。
    */
-  dynOf(v: Value, site: string): Value {
+  dynOf(v: Value, site: string, hint?: Value): Value {
     let cur = v;
     for (;;) {
-      if (!isLoc(cur)) return this.tmp(cur, site);
+      if (!isLoc(cur)) {
+        cur = this.tmp(cur, site);
+        break;
+      }
       const inner = this.val(cur, site);
-      if (!isLoc(inner)) return cur;
+      if (!isLoc(inner)) break;
       cur = inner;
     }
+    const inner = this.val(cur, site);
+    const tempName = isLoc(cur) ? cur.cell.name : "";
+    const temp = tempName === "<临时>" || tempName === "<右值临时>" || tempName === "<借用临时>";
+    // 静态 str / 切片视图不能指着语句临时：临时在分号处析构，dyn 还指着它就是 UAF。
+    let out: Value = cur;
+    if (temp && isStr(inner) && inner.sb.res === null) {
+      out = { k: "view", sb: inner.sb, buf: null, cells: [], lo: 0, hi: inner.sb.text.length };
+    } else if (temp && isView(inner)) {
+      out = inner;
+    }
+    const view = isView(out) ? out : isLoc(out) && isView(this.val(out, site)) ? (this.val(out, site) as View) : null;
+    if (
+      view !== null && view.sb === null &&
+      hint !== null && hint !== undefined && typeof hint === "object" && "k" in hint && hint.k === "tdict" &&
+      (hint as TypeDict).head === "[]"
+    ) {
+      view.dicts = (hint as TypeDict).instanceDicts ?? [];
+    }
+    return out;
   }
 
   /**
@@ -2541,7 +2565,7 @@ export class Runtime {
       if (base.k === "str") return { head: "String", args: [] };
       if (base.k === "int") return { head: base.w ?? "i64", args: [] };
       if (base.k === "char") return { head: "char", args: [] };
-      if (base.k === "view") return { head: base.sb !== null ? "str" : "[]", args: [] };
+      if (base.k === "view") return { head: base.sb !== null ? "str" : "[]", args: base.sb !== null ? [] : (base.dicts ?? []) };
       if (base.k === "hfn") return { head: "fn", args: [] };
       return null;
     }
