@@ -1,0 +1,16 @@
+// case: E0317-N5
+// spec: next/08 E0317 + P-24 §6.7（空 trait impl 与覆盖的固有方法同名成员冲突）
+// expect: E0317
+// mode: run
+// milestone: M5
+
+trait A { fn m(self) -> i64 { return 1 } }
+trait B { fn m(self) -> i64 { return 2 } }
+struct S { v: i32 }
+impl A for S {}
+impl B for S {}
+fn g<T: A>(x: T) -> i64 { return x.m() }
+fn f() -> i64 {
+  val s: S = S { v: 1 }
+  return g(s)
+}

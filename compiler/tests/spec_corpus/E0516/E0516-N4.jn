@@ -1,0 +1,12 @@
+// case: E0516-N4
+// spec: next/08 E0516 + P-24 §5 IT-2（目标禁止关联投影 T.Item）
+// expect: E0516
+// mode: run
+// milestone: M5
+
+trait It { type Item }
+struct W<T> { v: T }
+impl<T: It> W<T.Item> {
+  fn x(self) -> i64 { return 1 }
+}
+fn f() -> i64 { return 0 }

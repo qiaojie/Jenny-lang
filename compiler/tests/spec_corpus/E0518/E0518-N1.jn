@@ -1,0 +1,16 @@
+// case: E0518-N1
+// spec: next/08 E0518 + P-24 §6.6（裸类型头无法确定关联函数目标 impl）
+// expect: E0518
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl W<i32> {
+  fn mk() -> i64 { return 1 }
+}
+impl W<u8> {
+  fn mk() -> i64 { return 2 }
+}
+fn f() -> i64 {
+  return W.mk()
+}

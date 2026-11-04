@@ -1,0 +1,12 @@
+// case: E0313-P2
+// spec: core/01 §1.4（字段默认值在域内合法省略构造）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Fd { a: u8 = 255 }
+fn f() -> i64 {
+  val d: Fd = Fd { }
+  assert(d.a == 255)
+  return 0
+}

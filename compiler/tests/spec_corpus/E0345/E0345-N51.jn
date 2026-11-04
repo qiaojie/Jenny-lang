@@ -1,0 +1,11 @@
+// case: E0345-N51
+// spec: core/01 §1.4（构造处显式给值不免除声明处默认值检查）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Fd { a: usize = "x" }
+fn f() -> usize {
+  val d: Fd = Fd { a: 5 }
+  return d.a
+}

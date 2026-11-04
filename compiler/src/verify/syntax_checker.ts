@@ -19,7 +19,8 @@ import {
   FIX_E0107,
   FIX_E0108,
 } from "../frontend/forbid.ts";
-import type { Block, FnDecl, ImplDecl, ModuleFile, TypeExpr } from "../frontend/surface_ast.ts";
+import type { Block, FnDecl, ImplDecl, ModuleFile } from "../frontend/surface_ast.ts";
+import { implEntityKey } from "../frontend/surface_ast.ts";
 
 export interface FnFact {
   readonly key: string;
@@ -32,15 +33,9 @@ export interface FnFact {
   readonly span: SourceSpan;
 }
 
-function typeTail(t: TypeExpr): string | null {
-  if (t.kind === "TypeName") return t.path[t.path.length - 1] ?? null;
-  if (t.kind === "TypeNullable") return typeTail(t.inner);
-  return null;
-}
-
+/** P-24：蓝图/实现配对按 impl 实体（完整目标模式 + 形参位置归一），不只按类型头。 */
 function implOwner(d: ImplDecl): string | null {
-  if (d.forType !== null) return typeTail(d.forType);
-  return d.target.path[d.target.path.length - 1] ?? null;
+  return implEntityKey(d);
 }
 
 function fnKey(owner: string | null, name: string): string {

@@ -1,0 +1,13 @@
+// case: E0345-P16
+// spec: core/01 §1.4（字段默认值可为泛型调用，声明处类型相容即可执行）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动不实例化
+
+fn sz<T>() -> usize { return sizeof<T>() }
+struct Fd { a: usize = sz<u8>() }
+fn f() -> usize {
+  val d: Fd = Fd { }
+  return d.a
+}

@@ -556,6 +556,21 @@ export class Parser {
           } as Expr;
           continue;
         }
+        // `W<u8>.b(n)` / `W<i32>.K`：宿主实参挂首段的静态关联路径（P-24 §7）
+        if (
+          targs !== null &&
+          left.kind === "IdentExpr" &&
+          this.at(".") &&
+          this.peek(1).kind === "ident"
+        ) {
+          this.next();
+          const idTok = this.next();
+          left = {
+            kind: "FieldExpr", target: left, name: idTok.value, hostArgs: targs,
+            span: mergeSpans(left.span, idTok.span),
+          } as Expr;
+          continue;
+        }
         this.reset(mark); // §1.5.1 第 2 条：定为比较，还原记号流
       }
       const led = this.registry.led.get(t.value);

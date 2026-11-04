@@ -1,0 +1,14 @@
+// case: E0339-N6
+// spec: next/08 E0339 + P-24 §5（非线性目标两槽位须同型）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Pr<A, B> { a: A, b: B }
+impl<T> Pr<T, T> {
+  fn x(self) -> usize { return sizeof<T>() }
+}
+fn f() -> usize {
+  val p: Pr<i32, u8> = Pr { a: 1, b: 2 }
+  return p.x()
+}

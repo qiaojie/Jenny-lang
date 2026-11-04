@@ -1,0 +1,17 @@
+// case: E0317-N2
+// spec: next/08 E0317 + P-24 §5 IT-8（可统一目标模式判重叠，拒绝先后无关）
+// expect: E0317
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl<T> W<T> {
+  fn a(self) -> i64 { return 1 }
+}
+impl W<i32> {
+  fn a(self) -> i64 { return 2 }
+}
+fn f() -> i64 {
+  val w: W<u8> = W { v: 1 }
+  return w.a()
+}

@@ -36,12 +36,15 @@ import {
   builtinSig,
   elemType,
   fieldType,
+  hasCustomDrop,
   hasUnknown,
   inferType,
   isView,
   named,
   peelNullable,
   placeCanEscape,
+  selectMethodSig,
+  selectOperator,
   selType,
   storageClass,
   type InferEnv,
@@ -91,6 +94,8 @@ const FIX: Record<SemaCode, string> = {
   E0226_DROP_HOOK_ON_VIEW_TYPE: "视图类型不得定义 drop 钩子——视图没有自己的资源要释放。把字段换成拥有值类型（如 String）。",
   W0202_FLOW_IMPL_WIDENED: "FlowImpl 边集比上一构建扩大，可能影响下游调用点的视图判定。复核该函数的来源去向，必要时收紧实现。",
 };
+
+const EMPTY_PARAMS: ReadonlySet<string> = new Set();
 
 const E0106 = "E0106_READONLY_PARAM_MUTATION";
 const E0201 = "E0201_USE_AFTER_OWN";
@@ -502,14 +507,15 @@ class Checker {
     this.seqCounter = fn.params.length;
     this.frameScopeSeqs = [0];
     this.checkedMutDyn = new Set();
-    for (const p of fn.params) this.checkViewContainer(p.ty, p.span);
+    // self 形参的类型来自 impl 目标模式，其中的 impl 形参由已构造的接收者绑定
+    // （Vec<视图> 根本无法构造，故 self: Vec<T> 中的 T 不会是视图），不按未约束形参保守判视
+    for (const p of fn.params) this.checkViewContainer(p.ty, p.span, p.isSelf ? EMPTY_PARAMS : this.viewParams);
     this.checkViewContainer(fn.ret, fn.span);
-    // E0226：视图类型不得定义用户 drop 钩子（core/02 §3.4 第 9 条）
-    if (
-      fn.isDrop &&
-      fn.owner !== null &&
-      isView(this.model, { kind: "name", name: fn.owner, args: [] }, this.viewParams)
-    ) {
+    // E0226：视图类型不得定义用户 drop 钩子（core/02 §3.4 第 9 条）。
+    // self 的 impl 形参由被销毁值绑定，不按未约束形参判视（与 512 行同口径）——
+    // `impl<T> W<T>` 的 drop 合法（P-24 §5 全异参数），`impl<T> W<[]T>` 仍按结构含视图而拒
+    const dropSelfTy = fn.params.find((p) => p.isSelf)?.ty ?? null;
+    if (fn.isDrop && fn.owner !== null && dropSelfTy !== null && isView(this.model, dropSelfTy, EMPTY_PARAMS)) {
       this.err(E0226, fn.span, `视图类型 ${fn.owner} 不得定义 drop 钩子`);
     }
     const tp = this.curTypeParams;
@@ -541,7 +547,7 @@ class Checker {
     // checkStmt 经 this 改写 flow；TS 不跟踪方法副作用，显式取当前值
     const endFlow: Flow = this.flow as Flow;
     if (endFlow !== "return") this.dropFrame(0);
-    const key = fn.owner !== null ? `${fn.owner}.${fn.name}` : fn.name;
+    const key = fn.implKey ?? (fn.owner !== null ? `${fn.owner}.${fn.name}` : fn.name);
     this.impls.set(key, this.curImpl);
     this.stack = [];
     this.flow = "fall";
@@ -906,11 +912,9 @@ class Checker {
     const t = this.inferType(e.target);
     if (t === null) return null;
     const base = autoDeref(t);
-    if (base.kind !== "name") return null;
-    const opFnKey = this.model.operators?.get(`${base.name}.[].2`);
-    if (opFnKey === undefined) return null;
-    const dot = opFnKey.indexOf(".");
-    const mName = dot >= 0 ? opFnKey.slice(dot + 1) : opFnKey;
+    const opHit = selectOperator(this.model, base, "[]", 2);
+    if (opHit === null) return null;
+    const mName = opHit.ms.member;
     return {
       kind: "call",
       callee: { kind: "field", target: e.target, name: mName, optional: false, span: e.span },
@@ -925,8 +929,7 @@ class Checker {
     if ((st.op === undefined || st.op === "=") && st.indexed && b !== null && st.indexes.length > 0) {
       const containerTy = st.fields.length > 0 ? this.placeType(b, st.fields) : b.ty;
       const cBase = containerTy !== null ? autoDeref(containerTy) : null;
-      const opSetKey = cBase !== null && cBase.kind === "name" ? this.model.operators?.get(`${cBase.name}.[]=.3`) : undefined;
-      const sig = opSetKey !== undefined ? this.model.sigs.get(opSetKey) : undefined;
+      const sig = cBase !== null ? selectOperator(this.model, cBase, "[]=", 3)?.ms.sig : undefined;
       if (sig !== undefined && sig.params.length === 3) {
         let lvExpr: CoreExpr =
           st.base === "self" ? { kind: "self", span: st.span } : { kind: "ident", name: st.base, span: st.span };
@@ -956,11 +959,8 @@ class Checker {
         return;
       }
       const dBase = destTy !== null ? autoDeref(destTy) : null;
-      const opFnKey =
-        dBase !== null && dBase.kind === "name"
-          ? this.model.operators?.get(`${dBase.name}.${st.op.slice(0, -1)}.2`)
-          : undefined;
-      const sig = opFnKey !== undefined ? this.model.sigs.get(opFnKey) : undefined;
+      const sig =
+        dBase !== null ? selectOperator(this.model, dBase, st.op.slice(0, -1), 2)?.ms.sig : undefined;
       if (sig !== undefined && sig.params.length === 2) {
         let lvExpr: CoreExpr =
           st.base === "self" ? { kind: "self", span: st.span } : { kind: "ident", name: st.base, span: st.span };
@@ -1366,6 +1366,12 @@ class Checker {
       case "opaque":
         // P-22 §2.2 / 验收 M2：这几类表达式的视图来源不可证 ——
         // 一律记 unknown（fail-closed），非视图位从不被消费故无害
+        // R8：无载荷的枚举单元变体（`O.N`）是全新拥有值——Origin 为空，不吃 unknown 兜底
+        if (e.kind === "opaque" && e.path !== null && e.path.length >= 2) {
+          const en = this.model.enums.get(e.path[e.path.length - 2] ?? "");
+          const v = en?.variants.find((x) => x.name === e.path![e.path!.length - 1]);
+          if (v !== undefined && v.payload.length === 0) return;
+        }
         out.add("unknown");
         return;
     }
@@ -1643,6 +1649,8 @@ class Checker {
       const rt = this.inferType(c.target);
       if (rt === null) return null;
       const t = autoDeref(rt);
+      const ms = selectMethodSig(this.model, rt, c.name);
+      if (ms !== null) return `${ms.ms.implId}#${c.name}`;
       if (t.kind === "name") return `${t.name}.${c.name}`;
     }
     if (c.kind === "opaque" && c.path !== null) {
@@ -1812,28 +1820,29 @@ class Checker {
    * 视图元素容器与堆视图禁令（core/03 §1.3 / §3.1）：
    * Vec / SlotBuf / SlotPut 的元素不得为视图；heap 指针不得指向视图。
    */
-  private checkViewContainer(ty: CoreType | null, span: SourceSpan): void {
+  private checkViewContainer(ty: CoreType | null, span: SourceSpan, typeParams: ReadonlySet<string> = this.viewParams): void {
     if (ty === null) return;
+    const isViewTy = (t: CoreType | null) => isView(this.model, t, typeParams);
     switch (ty.kind) {
       case "name":
         if (
           (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut") &&
-          ty.args.some((a) => this.isViewTy(a))
+          ty.args.some((a) => isViewTy(a))
         ) {
           this.err(E0203, span, `${ty.name}<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）`);
         }
-        for (const a of ty.args) this.checkViewContainer(a, span);
+        for (const a of ty.args) this.checkViewContainer(a, span, typeParams);
         return;
       case "star": {
         // S1.3：star{closure} 即 `heap fn`、star{dyn} 即 `heap dyn`——擦除载体（拥有位），非借用视图
         const pk = peelNullable(ty.inner);
-        if (pk.kind !== "closure" && !this.isDynTy(pk) && this.isViewTy(ty.inner)) {
+        if (pk.kind !== "closure" && !this.isDynTy(pk) && isViewTy(ty.inner)) {
           this.err(E0203, span, "视图不得驻留堆上（heap 视图禁构造）");
         }
         return;
       }
       case "nullable":
-        this.checkViewContainer(ty.inner, span);
+        this.checkViewContainer(ty.inner, span, typeParams);
         return;
       default:
         return;
@@ -1878,7 +1887,11 @@ class Checker {
     this.exclusivePlace(e, e.span); // C3.3 M5：mut dyn 独占借用期禁只读复制（E0106）
     const ty = this.inferType(e);
     if (ty === null) return; // 位置类型解析不到就跳过，避免对未声明结构误报
-    if (this.classify(ty) === "unique") {
+    // R8：根绑定整体进字面量字段且类型是裸名形参时存储类静态不可决
+    // （`mkw<u8>` trivial、`mkw<Vec<i64>>` unique）——按可复制口径放行；
+    // 字段路径读出（`self.v` 两次）仍对泛型收口 E0211
+    const undecidableTp = path.fields.length === 0 && ty.kind === "name" && ty.args.length === 0 && this.curTypeParams.has(ty.name);
+    if (!undecidableTp && this.classify(ty) === "unique") {
       const where = path.fields.length > 0 ? `${path.name}.${path.fields.join(".")}` : path.name;
       this.err(E0211, e.span, `不能隐式复制 ${where}。UniqueMove 需要 own`);
     }
@@ -1927,7 +1940,8 @@ class Checker {
     if (this.hasProjection(cur)) {
       const dropName = this.tornTypeName(b, path.fields);
       const inside = this.inDrop && dropName === this.selfType;
-      if (dropName !== null && this.model.userDrop.has(dropName) && !inside) {
+      const tornTy = this.inferType(cur);
+      if (tornTy !== null && hasCustomDrop(this.model, tornTy) && !inside) {
         this.err(E0214, cur.span, `不能从 ${path.name} 拆出字段。该类型有自定义 drop`);
       } else if (!inside && this.classify(this.inferType(cur)) === "unique") {
         // S1.6 B1（core/02 §3.2–§3.3 F1）：结构性活位置禁止单独 own，全类型生效；只约束 UniqueMove 位置
@@ -2153,8 +2167,8 @@ class Checker {
       if (call.callee.kind === "field" && call.callee.name === "drop" && target !== null) {
         const rt = this.inferType(target);
         const t = rt !== null ? autoDeref(rt) : null;
-        if (t !== null && t.kind === "name" && this.model.userDrop.has(t.name)) {
-          this.err(E0220, call.span, `不得直接调用 ${t.name}.drop 钩子；写 drop x 提前析构`);
+        if (t !== null && hasCustomDrop(this.model, t)) {
+          this.err(E0220, call.span, `不得直接调用 ${t.kind === "name" ? t.name : "?"}.drop 钩子；写 drop x 提前析构`);
         }
       }
       const selfParam = sig.params[0]?.isSelf === true ? sig.params[0] : null;
@@ -2426,8 +2440,7 @@ class Checker {
           const opnd = e.exprs[0]!;
           const ot = this.inferType(opnd.kind === "own" ? opnd.inner : opnd);
           const base = ot !== null ? autoDeref(ot) : null;
-          const opFnKey = base !== null && base.kind === "name" ? this.model.operators?.get(`${base.name}.${e.op}.1`) : undefined;
-          const sig = opFnKey !== undefined ? this.model.sigs.get(opFnKey) : undefined;
+          const sig = base !== null ? selectOperator(this.model, base, e.op, 1)?.ms.sig : undefined;
           if (sig !== undefined && sig.params.length === 1) {
             this.checkArg({ mode: null, expr: opnd, span: opnd.span }, sig.params[0]!);
             break;
@@ -2439,8 +2452,7 @@ class Checker {
           const lt = this.inferType(left.kind === "own" ? left.inner : left);
           const base = lt !== null ? autoDeref(lt) : null;
           const opKey = e.op === "==" || e.op === "!=" ? "==" : e.op;
-          const opFnKey = base !== null && base.kind === "name" ? this.model.operators?.get(`${base.name}.${opKey}.2`) : undefined;
-          const sig = opFnKey !== undefined ? this.model.sigs.get(opFnKey) : undefined;
+          const sig = base !== null ? selectOperator(this.model, base, opKey, 2)?.ms.sig : undefined;
           if (sig !== undefined && sig.params.length === 2) {
             const saved = this.callReserve;
             this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };

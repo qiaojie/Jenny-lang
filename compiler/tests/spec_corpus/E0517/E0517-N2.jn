@@ -1,0 +1,17 @@
+// case: E0517-N2
+// spec: next/08 E0517 + P-24 §5（任一特化目标上的 drop 同拒）
+// expect: E0517
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl W<i64> {
+  pub fn drop(own self) { }
+}
+impl W<u8> {
+  pub fn drop(own self) { assert(false) }
+}
+fn f() -> i64 {
+  val w: W<i64> = W { v: 1 }
+  return 1
+}

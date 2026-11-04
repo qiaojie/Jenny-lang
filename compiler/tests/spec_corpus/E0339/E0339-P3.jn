@@ -1,0 +1,18 @@
+// case: E0339-P3
+// spec: next/08 E0339 + P-24 §6.3（部分特化与交换形参目标可命中）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Pr<A, B> { a: A, b: B }
+impl<X> Pr<i32, X> {
+  fn x(self) -> usize { return sizeof<X>() }
+}
+impl<X, Y> Pr<Y, X> {
+  fn swapped(self) -> usize { return sizeof<X>() }
+}
+fn f() -> i64 {
+  val p: Pr<i32, u8> = Pr { a: 1, b: 2 }
+  assert(p.x() == 1)
+  return 0
+}

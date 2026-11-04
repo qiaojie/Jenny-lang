@@ -29,6 +29,7 @@ import type {
   Pattern,
   Stmt,
   StructDecl,
+  TraitDecl,
   TypeAliasDecl,
   TypeExpr,
   TypeName,
@@ -46,9 +47,11 @@ import type {
   DesugarResult,
   EnumInfo,
   FnSig,
+  MethodSig,
   StructInfo,
   VariantInfo,
 } from "./core_ast.ts";
+import { matchCorePattern } from "./core_ast.ts";
 
 const unknown = (): CoreType => ({ kind: "unknown" });
 const opaque = (span: SourceSpan, path: readonly string[] | null = null): CoreExpr => ({
@@ -94,9 +97,10 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
   if (t === null) return null;
   switch (t.kind) {
     case "TypeName": {
-      // impl 体内 Self 解析为宿主名（MVP 单文件，不处理模块段）
+      // impl 体内 Self 解析为宿主目标模式（P-24：含 impl 形参实参位）
+      if (t.path[0] === "Self" && selfAlias !== null && t.path.length === 1) return selfAlias;
       const last = t.path[t.path.length - 1] ?? "";
-      const name = t.path[0] === "Self" && selfAlias !== null && t.path.length === 1 ? selfAlias : last;
+      const name = last;
       const alias = typeAliases.get(name);
       if (alias !== undefined && alias.targets.length === 1 && !seenAliases.has(name)) {
         seenAliases.add(name);
@@ -193,7 +197,9 @@ function initExprs(init: InitList): CoreExpr[] {
 //   selfAlias：impl 体内 Self 的宿主名。
 let opaquePaths: ReadonlySet<object> = new Set();
 let enumNames: Set<string> = new Set();
-let selfAlias: string | null = null;
+//   selfAlias：impl/trait 体内 Self 的宿主核心类型（P-24：impl 用完整目标模式，
+//   `impl<Y,X> Pr<Y,X>` 体内 Self := Pr<Y,X> 而非裸头名）。
+let selfAlias: CoreType | null = null;
 let typeAliases: Map<string, TypeAliasDecl> = new Map();
 /** B-α：当前 desugar 文件的检查器注解表（随 desugarModule 入口重置，同 opaquePaths 约定） */
 let curNotes: SemaNotes | null = null;
@@ -941,64 +947,115 @@ function variantInfos(d: EnumDecl | ErrorDecl): VariantInfo[] {
   });
 }
 
+/** impl 目标模式（P-24）：forType ?? 裸 target 的完整核心类型（形参名=变量位） */
+function implTarget(d: ImplDecl): CoreType {
+  const t =
+    d.forType ??
+    ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, span: d.target.span } as TypeExpr);
+  return coreType(t) ?? unknown();
+}
+
+/** 方法/算符分桶键（与 types.ts receiverKey 同口径；不能按头归一的形态进 "*" 桶） */
+function implBucket(t: CoreType): string {
+  switch (t.kind) {
+    case "name": return t.name;
+    case "slice": return "[]T";
+    case "array": return "[N]T";
+    case "closure": return "fn";
+    case "nullable": case "star": return implBucket(t.inner);
+    default: return "*";
+  }
+}
+
+/** 结构性 impl 标识：`${trait ?? ""}|${serialize(target)}`（E0317 判重后唯一） */
+function serCore(t: CoreType): string {
+  switch (t.kind) {
+    case "name": return t.args.length === 0 ? t.name : `${t.name}<${t.args.map(serCore).join(",")}>`;
+    case "star": return `*${serCore(t.inner)}`;
+    case "nullable": return `${serCore(t.inner)}?`;
+    case "slice": return `[]${serCore(t.elem)}`;
+    case "array": return `[${t.len ?? "_"}]${serCore(t.elem)}`;
+    case "tuple": return `(${t.items.map(serCore).join(",")})`;
+    case "closure": return `fn(${t.params.map(serCore).join(",")})->${t.ret !== null ? serCore(t.ret) : "void"}`;
+    case "unknown": return "?";
+  }
+}
+
 function implOwner(d: ImplDecl): string | null {
   if (d.forType !== null) return typeNameOf(d.forType);
   return d.target.path[d.target.path.length - 1] ?? null;
 }
 
-/** 第 1 遍：登记签名与 drop（不看函数体） */
+interface SigTables {
+  readonly sigs: Map<string, FnSig>;
+  readonly methodSigs: Map<string, MethodSig[]>;
+  readonly operators: Map<string, MethodSig[]>;
+  readonly userDrop: Map<string, MethodSig[]>;
+}
+
+function pushBucket(m: Map<string, MethodSig[]>, key: string, ms: MethodSig): void {
+  let l = m.get(key);
+  if (l === undefined) { l = []; m.set(key, l); }
+  l.push(ms);
+}
+
+/** 第 1 遍：登记签名与 drop（不看函数体）；implCtx 非空=该成员属某 impl 实体 */
 function registerSig(
   fn: FnDecl,
   owner: string | null,
-  sigs: Map<string, FnSig>,
-  operators: Map<string, string>,
-  userDrop: Set<string>,
+  selfTy: CoreType | null,
+  implCtx: { readonly implId: string; readonly target: CoreType; readonly implTps: readonly string[] } | null,
+  viaDefault: boolean,
+  tab: SigTables,
 ): void {
   const prevAlias = selfAlias;
-  selfAlias = owner;
+  selfAlias = selfTy;
   try {
     const params: CoreParam[] = fn.params.map((p) => ({
       name: p.name,
       isSelf: p.isSelf,
       mode: p.mode,
-      ty: p.isSelf && owner !== null ? { kind: "name", name: owner, args: [] } : coreType(p.type),
+      ty: p.isSelf && selfTy !== null ? selfTy : coreType(p.type),
       span: p.span,
     }));
     const ret = coreType(fn.ret !== null ? fn.ret.type : null);
-    sigs.set(owner !== null ? `${owner}.${fn.name}` : fn.name, {
+    const sig: FnSig = {
       typeParams: fn.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name),
       params,
       ret,
-    });
-    if (owner !== null) {
+    };
+    if (implCtx !== null && owner !== null) {
+      const ms: MethodSig = { implId: implCtx.implId, owner, member: fn.name, target: implCtx.target, implTps: implCtx.implTps, sig, viaDefault };
+      pushBucket(tab.methodSigs, `${owner}.${fn.name}`, ms);
       for (const a of fn.attrs) {
         if (a.name === "operator" && a.args.length === 1) {
           const raw = a.args[0]?.text ?? "";
           if (raw.startsWith('"') && raw.endsWith('"')) {
-            const op = raw.slice(1, -1);
-            operators.set(`${owner}.${op}.${params.length}`, `${owner}.${fn.name}`);
+            pushBucket(tab.operators, `${owner}.${raw.slice(1, -1)}.${params.length}`, ms);
           }
         }
       }
+      const isDrop = fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
+      if (isDrop) pushBucket(tab.userDrop, owner, ms);
+      return;
     }
-    const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
-    if (isDrop && owner !== null) userDrop.add(owner);
+    tab.sigs.set(owner !== null ? `${owner}.${fn.name}` : fn.name, sig);
   } finally {
     selfAlias = prevAlias;
   }
 }
 
-/** 第 2 遍：脱糖函数体 */
-function pushFn(fn: FnDecl, owner: string | null, ownerTypeParams: readonly TypeParam[], fns: CoreFn[]): void {
+/** 第 2 遍：脱糖函数体；implKey = impl 实体方法的 FlowImpl 键 */
+function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: CoreFn[], implKey: string | null = null): void {
   if (fn.body === null) return;
   const prevAlias = selfAlias;
-  selfAlias = owner;
+  selfAlias = selfTy;
   try {
     const params: CoreParam[] = fn.params.map((p) => ({
       name: p.name,
       isSelf: p.isSelf,
       mode: p.mode,
-      ty: p.isSelf && owner !== null ? { kind: "name", name: owner, args: [] } : coreType(p.type),
+      ty: p.isSelf && selfTy !== null ? selfTy : coreType(p.type),
       span: p.span,
     }));
     const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
@@ -1014,6 +1071,7 @@ function pushFn(fn: FnDecl, owner: string | null, ownerTypeParams: readonly Type
     fns.push({
       name: fn.name,
       owner,
+      implKey,
       isDrop,
       typeParams: allTps.map((tp) => tp.name),
       typeParamBounds,
@@ -1050,9 +1108,19 @@ export function desugarModule(
   const structs = new Map<string, StructInfo>();
   const enums = new Map<string, EnumInfo>();
   const sigs = new Map<string, FnSig>();
-  const operators = new Map<string, string>();
-  const userDrop = new Set<string>();
+  const methodSigs = new Map<string, MethodSig[]>();
+  const operators = new Map<string, MethodSig[]>();
+  const userDrop = new Map<string, MethodSig[]>();
+  const tab: SigTables = { sigs, methodSigs, operators, userDrop };
   const fns: CoreFn[] = [];
+  // P-24：impl 实体表（trait impl 默认织入与固有覆盖判定用）
+  const implDecls: { d: ImplDecl; owner: string; target: CoreType; implTps: string[]; implId: string }[] = [];
+  const traitDecls = new Map<string, TraitDecl>();
+  for (const mod of [...externalDecls, file]) {
+    for (const item of mod.items) {
+      if (item.kind === "TraitDecl" && !traitDecls.has(item.name)) traitDecls.set(item.name, item);
+    }
+  }
   const tParam: CoreType = { kind: "name", name: "T", args: [] };
   structs.set("Range", {
     name: "Range",
@@ -1121,24 +1189,29 @@ export function desugarModule(
           enumNames.add(item.name);
           break;
         case "FnDecl":
-          registerSig(item, null, sigs, operators, userDrop);
+          registerSig(item, null, null, null, false, tab);
           if (mod !== file && modShort !== null && modShort !== "") {
-            registerSig(item, modShort, sigs, operators, userDrop);
+            registerSig(item, modShort, null, null, false, tab);
           }
           if (mod !== file && modPath !== null && modPath !== "" && modPath !== modShort) {
-            registerSig(item, modPath, sigs, operators, userDrop);
+            registerSig(item, modPath, null, null, false, tab);
           }
           break;
         case "ImplDecl": {
-          const owner = implOwner(item);
+          const target = implTarget(item);
+          const owner = implBucket(target);
+          const implTps = item.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name);
+          const traitName = item.forType !== null ? item.target.path.join(".") : null;
+          const implId = `${traitName ?? ""}|${serCore(target)}`;
+          implDecls.push({ d: item, owner, target, implTps, implId });
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, owner, sigs, operators, userDrop);
+            if (m.kind === "FnDecl") registerSig(m, owner, target, { implId, target, implTps }, false, tab);
           }
           break;
         }
         case "TraitDecl":
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, item.name, sigs, operators, userDrop);
+            if (m.kind === "FnDecl") registerSig(m, item.name, { kind: "name", name: item.name, args: [] }, null, false, tab);
           }
           break;
         default:
@@ -1146,27 +1219,47 @@ export function desugarModule(
       }
     }
   }
+  // P-24 §10.8：trait impl 未自带方法体时织入 trait 默认成员——但固有 impl 覆盖时固有胜出，
+  // 不登记默认候选（默认候选让位给非默认候选由选择侧 viaDefault 保证）。
+  for (const ie of implDecls) {
+    const traitDecl = ie.d.forType !== null ? traitDecls.get(ie.d.target.path.join(".")) : undefined;
+    if (traitDecl === undefined) continue;
+    for (const tm of traitDecl.members) {
+      if (tm.kind !== "FnDecl" || tm.body === null) continue;
+      if (ie.d.members.some((m) => m.kind === "FnDecl" && m.name === tm.name)) continue;
+      const covered = implDecls.some(
+        (h) => h.d.forType === null &&
+          h.d.members.some((m) => m.kind === "FnDecl" && m.name === tm.name) &&
+          matchCorePattern(h.target, new Set(h.implTps), ie.target) !== null,
+      );
+      if (covered) continue;
+      registerSig(tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab);
+    }
+  }
   // 第 2 遍：函数体
   for (const item of file.items) {
     switch (item.kind) {
       case "FnDecl":
-        pushFn(item, null, [], fns);
+        pushFn(item, null, null, [], fns);
         break;
       case "ImplDecl": {
         const owner = implOwner(item);
+        const target = implTarget(item);
+        const traitName = item.forType !== null ? item.target.path.join(".") : null;
+        const implId = `${traitName ?? ""}|${serCore(target)}`;
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, owner, item.typeParams, fns);
+          if (m.kind === "FnDecl") pushFn(m, owner, target, item.typeParams, fns, `${implId}#${m.name}`);
         }
         break;
       }
       case "TraitDecl":
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, item.name, item.typeParams, fns);
+          if (m.kind === "FnDecl") pushFn(m, item.name, { kind: "name", name: item.name, args: [] }, item.typeParams, fns);
         }
         break;
       default:
         break;
     }
   }
-  return { structs, enums, sigs, operators, userDrop, fns };
+  return { structs, enums, sigs, methodSigs, operators, userDrop, fns };
 }

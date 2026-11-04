@@ -88,7 +88,7 @@
 | `E0314` | `E0314_CONSTRUCT_INIT_MISMATCH` | E | 现行 | core/01 §2.1 | 构造初始化项与构造头种类不符（规范已落地，编译器待补） |
 | `E0315` | `E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE` | E | 现行 | core/01 §1.2 | 构造头不可构造（`str` / `void` 等）（规范已落地，编译器待补） |
 | `E0316` | `E0316_NAME_SHADOWS_OUTER_NAME` | E | 现行 | surface/02 §7 第 3 条 | 内层名字与可见的外层名字同名（已实现） |
-| `E0317` | `E0317_DUPLICATE_NAME` | E | 现行 | surface/02 §7 第 3 条 | 同一作用域内模块 / 类型 / 值声明同名（已实现模块级） |
+| `E0317` | `E0317_DUPLICATE_NAME` | E | 现行 | surface/02 §7 第 3 条、next/01 §1.5 | 同一作用域内模块 / 类型 / 值声明同名（已实现模块级）；亦含 impl 目标模式一阶可统一（含 occurs check、isize/usize 同义）判重叠：固有↔固有同成员、同 trait 同目标头、同名算符、trait 成员双提供者（2026-11-04 P-24 扩充） |
 | `E0318` | `E0318_GENERIC_ARGS_ON_MODULE` | E | 现行 | surface/02 §7 第 5 条 | 泛型实参附着在模块路径段（已实现首段） |
 | `E0319` | `E0319_PATTERN_SHAPE_MISMATCH` | E | 现行 | next/00 §5.1、§5.2 | 位置模式套具名字段变体、字段模式套元组变体、位置模式个数不符（2026-10-25，规范已落地；穷尽语义 2026-10-30 移交 E0337） |
 | `E0320` | `E0320_REFUTABLE_PATTERN_IN_VAL` | E | 现行 | next/00 §2.1 | `val` 中使用可反驳模式（2026-10-25，规范已落地，编译器待补） |
@@ -110,7 +110,7 @@
 | `E0336` | `E0336_MISSING_EXPLICIT_RETURN` | E | 现行 | next/00 §2.2 | 非 `void` 具名函数与多行闭包存在未显式 `return expr` 的控制流出口（R6-F1；2026-10-30 S1.1） |
 | `E0337` | `E0337_NON_EXHAUSTIVE_MATCH` | E | 现行 | next/00 §5.2 | `match` 缺分支未穷尽：枚举缺变体、可空/结果只覆一侧、bool 缺值、不可枚举类型无 `_` 通配或不可反驳绑定；守卫臂不计入穷尽（S1-4，2026-10-29，自 E0319 拆出） |
 | `E0338` | `E0338_GUARD_ELSE_NOT_DIVERGING` | E | 现行 | next/00 §4.2 | `guard … else {…}` 的 `else` 块按 S1-6 语法级终止性判定不发散（必须 `return`/`raise`/`break`/`continue`/`never` 调用等终止）（2026-10-30 补充裁定 S1-6 第 2 条） |
-| `E0339` | `E0339_UNKNOWN_MEMBER_OR_METHOD` | E | 现行 | surface/01 §7、surface/03 | 在已知类型上访问不存在的字段、调用不存在的实例方法或关联函数（2026-10-31 S1.4b-3 登记，废除已知类型未知方法宽松策略） |
+| `E0339` | `E0339_UNKNOWN_MEMBER_OR_METHOD` | E | 现行 | surface/01 §7、surface/03、next/01 §1.5 | 在已知类型上访问不存在的字段、调用不存在的实例方法或关联函数；亦含方法/算符调用没有任何 impl 目标模式匹配接收者实例（含部分特化、交换、嵌套、数组、非线性目标；2026-10-31 S1.4b-3 登记，2026-11-04 P-24 扩充） |
 | `E0340` | `E0340_INVALID_TYPE_QUERY_TARGET` | E | 现行 | next/01 §3.2、§3.2.1 | `sizeof<T>()` / `alignof<T>()` 作用于无静态定长的类型（`void`/`never`/裸 `dyn Trait`），或 `typeid<T>()` 作用于含视图/品牌的类型（`IsView(T) ∨ ContainsBrand(T)`）（2026-10-31 S1.4c-2 落地） |
 | `E0341` | `E0341_TYPE_ID_COLLISION` | E | 现行 | next/01 §3.2.1 | 全构建图存在两个不同规范化类型键产生相同的 64 位 `typeid` 指纹（2026-10-31 S1.4c-2 落地） |
 | `E0342` | `E0342_CYCLIC_TYPE_OR_CONST` | E | 现行 | next/00 §2.4、next/01 §1.1 | `type` 类型别名或 `const` 编译期常量声明存在直接或间接循环依赖（2026-11-01 `P-17` 落地） |
@@ -130,10 +130,13 @@
 | `E0508` | `E0508_IMPL_POSTCONDITION_WEAKENED` | E | 现行 | next/01 §1.4 | 实现方法 `ensures` 未蕴含 trait 声明（S1.3 已实现：可证明违例才报，2026-11-01 S1.5 随 next/01 升格转现行） |
 | `E0510` | `E0510_UNDECLARED_RT_INTRINSIC` | E | 预留 | surface/02 附录 B | FFI 白盒桥接，细则随 FFI 专章回归 |
 | `E0511` | `E0511_IMPL_TRAIT_METHOD_MISSING` | E | 现行 | next/01 §1.2、§1.4 | `impl Trait for Type` 未满足 trait 要求：抽象方法缺失/签名不符、impl 目标解析到非 trait 声明，或为名义类型显式编写 `impl Hash` / `impl Ord` 而未显式提供配套的 `impl Eq`（或 `@operator("==")`）（S1.3 登记、2026-10-31 S1.4c-3 扩充成组覆写规则并升现行） |
-| `E0512` | `E0512_DYN_ERASURE_WITHOUT_IMPL` | E | 现行 | next/01 §2.1 | 具体类型擦除为 `dyn Trait` / `heap dyn Trait` 但无对应 `impl Trait for T`（S1.3 裁定登记、已实现，2026-11-01 S1.5 随 next/01 升格转现行） |
+| `E0512` | `E0512_DYN_ERASURE_WITHOUT_IMPL` | E | 现行 | next/01 §2.1 | 具体类型擦除为 `dyn Trait` / `heap dyn Trait` 但没有任何 trait impl 目标模式匹配该实例（S1.3 裁定登记、已实现，2026-11-01 S1.5 随 next/01 升格转现行，2026-11-04 P-24 改述为实例匹配） |
 | `E0513` | `E0513_ORPHAN_IMPL` | E | 现行 | next/01 §1.1、§1.4、next/10 §1 | 包级孤儿规则违例：`impl Trait for Type` 既不在 trait 所属包也不在 type 所属包声明；或对非本包名义类型（含 `ownerPkg = "<builtin>"` 的内建名义类型 `Vec`/`String`/`SlotBuf` 等）编写固有 `impl`；或用户手写 `impl` 四大自动标记特征（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）（2026-10-31 S1.4c-1 升格为现行并扩充覆盖范围） |
 | `E0514` | `E0514_INVALID_PACKAGE_MANIFEST` | E | 现行 | surface/02 §4 | `Tapestry.toml` 清单配置非法（`[package]` 字段非法、`[modules]` 路径不存在或 `vis` 取值不在 `"pub"` / `"pkg"` 内、`[ffi]` 字段/能力名非法或含重复/悬空未使用别名等；2026-10-31 S1.4b 由 `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` 扩充更名） |
-| `E0515` | `E0515_TRAIT_BOUND_UNSATISFIED` | E | 现行 | next/01 §1.1、§1.2、§4.1、next/10 §1 | 泛型函数/类型实例化点或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）的类型实参不满足所需的 Trait 约束（含 `Eq`/`Ord`/`Hash`）（2026-10-31 S1.4c-1 登记，S1.4c-3 升格为现行） |
+| `E0515` | `E0515_TRAIT_BOUND_UNSATISFIED` | E | 现行 | next/01 §1.1、§1.2、§4.1、next/10 §1 | 泛型函数/类型实例化点或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）的类型实参不满足所需的 Trait 约束（含 `Eq`/`Ord`/`Hash`）；亦含 impl 目标模式匹配后 impl 形参约束不满足（2026-10-31 S1.4c-1 登记，S1.4c-3 升格为现行；2026-11-04 P-24 扩充） |
+| `E0516` | `E0516_IMPL_TARGET_MALFORMED` | E | 现行 | next/01 §1.5、P-24 §5 | `impl` 目标模式非法：impl 形参未出现在目标中、目标含未声明的名字或关联类型投影、裸 impl 形参或裸泛型类型头作目标、trait impl 目标为裸形参（2026-11-04 P-24 登记） |
+| `E0517` | `E0517_DROP_ON_SPECIALIZED_IMPL` | E | 现行 | next/01 §1.5、P-24 §5 | 在特化目标（含具体实参的 impl 目标模式）上编写 `drop` 钩子；`drop` 只允许出现在全形参化或非泛型 impl 上（2026-11-04 P-24 登记） |
+| `E0518` | `E0518_AMBIGUOUS_ASSOC_FN_CALL` | E | 现行 | next/01 §1.5、P-24 §5 | 经裸类型头调用关联函数/常量时存在多个目标模式可匹配的候选 impl，期望类型与返回类型均无法唯一选定（2026-11-04 P-24 登记） |
 | `E0701` | `E0701_AWAIT_OUTSIDE_ASYNC` | E | vnext | next/02 §9 | 非 `async fn` 中使用 `.await` |
 | `E0703` | `E0703_REENTRANT_BLOCK_ON` | E | vnext | next/02 §9 | Continuation 内重入 `block_on` |
 | `E0704` | `E0704_CROSS_DOMAIN_SEND` | E | vnext | next/02 §5、§9 | 跨域传递不满足 `Send` 的数据 |

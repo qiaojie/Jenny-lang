@@ -1,0 +1,11 @@
+// case: E0516-N5
+// spec: next/08 E0516 + P-24 §5 IT-2（裸 impl 形参不得作 trait impl 目标）
+// expect: E0516
+// mode: run
+// milestone: M5
+
+trait Tr { fn t(self) -> i64 }
+impl<T> Tr for T {
+  fn t(self) -> i64 { return 1 }
+}
+fn f() -> i64 { return 0 }

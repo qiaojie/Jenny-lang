@@ -1,0 +1,11 @@
+// case: E0345-P15
+// spec: core/01 §1.4（字段默认值合法省略构造）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Fd { a: usize = 3 }
+fn f() -> usize {
+  val d: Fd = Fd { }
+  return d.a
+}

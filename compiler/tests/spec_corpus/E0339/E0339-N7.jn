@@ -1,0 +1,15 @@
+// case: E0339-N7
+// spec: next/08 E0339 + P-24 §5（泛型上下文中外层形参刚性，W<T> 不命中 W<i32>）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl W<i32> {
+  fn a(self) -> i64 { return 1 }
+}
+fn g<T>(w: W<T>) -> i64 { return w.a() }
+fn f() -> i64 {
+  val w: W<u8> = W { v: 1 }
+  return g(w)
+}

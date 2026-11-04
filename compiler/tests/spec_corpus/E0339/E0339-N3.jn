@@ -1,0 +1,14 @@
+// case: E0339-N3
+// spec: next/08 E0339 + P-24 §5（接收者实例不匹配目标模式不得分派）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl W<i32> {
+  fn a(self) -> i64 { return 1 }
+}
+fn f() -> i64 {
+  val w: W<u8> = W { v: 1 }
+  return w.a()
+}

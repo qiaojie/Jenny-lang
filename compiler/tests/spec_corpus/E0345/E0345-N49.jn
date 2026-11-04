@@ -1,0 +1,9 @@
+// case: E0345-N49
+// spec: core/01 §1.4（字段默认值在声明处按字段类型检查，泛型调用同查）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn sz<T>() -> usize { return sizeof<T>() }
+struct Fd { a: bool = sz<u8>() }
+fn f() -> i32 { return 1 }

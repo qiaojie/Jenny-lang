@@ -20,6 +20,7 @@
 | `pub` | 公开导出 | **必须声明完整签名与契约** | 实现函数体；`.jn` 出现未在 `.jni` 声明的 `pub fn` 即报错 |
 
 - **契约免重复**：`jenny_decl` 中的 `requires`/`ensures`/`invariant` 无需在 `.jn` 重写，编译器自动织入 `.jn` 函数入口与出口；
+- **`impl` 配对按实体目标模式**（2026-11-04 `P-24` / `S2.1b-3`）：`.jn` 的 `impl` 块与 `.jni` 声明按完整目标模式配对（trait 维度 + 泛型实参；形参按位置归一），不只按类型头——`impl W<i32>` 与 `impl W<u8>`、固有 `impl` 与 trait `impl` 均为不同 `impl` 实体，不互为配对（匹配与不相交规则见 [next/01 §1.5](../next/01_traits_and_generics.md)）；
 - **终结"为测试而 pub"反模式**：私有辅助函数留在 `.jn`；测试全部写在 `.jni` 的 `jenny_test` 区（§3）。
 
 ## 2. `.jni` 双区结构：`jenny_decl` 与 `jenny_test`

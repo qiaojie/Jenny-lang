@@ -23,6 +23,7 @@ import { extractSegments } from "../frontend/fence_extractor.ts";
 import { lex } from "../frontend/lexer.ts";
 import { parseTokens } from "../frontend/rd_parser.ts";
 import type { FnDecl, ImplDecl, ImportDecl, ModuleDecl, ModuleFile, TopDecl } from "../frontend/surface_ast.ts";
+import { implEntityKey } from "../frontend/surface_ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 
 export const E0502 = "E0502_CIRCULAR_DEPENDENCY";
@@ -377,7 +378,7 @@ function mergePairedAst(bpFile: ModuleFile | null, implFile: ModuleFile | null, 
   for (const it of bp.items) {
     if (it.kind === "FnDecl") bpFnVis.set(it.name, it.vis);
     else if (it.kind === "ImplDecl") {
-      const owner = (it.forType ?? it.target).kind === "TypeName" ? ((it.forType ?? it.target) as { path: readonly string[] }).path.join(".") : "";
+      const owner = implEntityKey(it);
       for (const m of it.members) {
         if (m.kind === "FnDecl") bpImplVis.set(`${owner}.${m.name}`, m.vis);
       }
@@ -391,20 +392,14 @@ function mergePairedAst(bpFile: ModuleFile | null, implFile: ModuleFile | null, 
     else if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl") {
       implTypeNames.add(it.name);
     } else if (it.kind === "ImplDecl") {
-      const t = it.target.path.join(".");
-      const f = it.forType !== null && it.forType.kind === "TypeName" ? it.forType.path.join(".") : "";
-      implKeys.add(`${t}#${f}`);
+      implKeys.add(implEntityKey(it));
     }
   }
   const items: TopDecl[] = [];
   for (const it of bp.items) {
     if (it.kind === "FnDecl" && implFnNames.has(it.name)) continue;
     if ((it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl") && implTypeNames.has(it.name)) continue;
-    if (it.kind === "ImplDecl") {
-      const t = it.target.path.join(".");
-      const f = it.forType !== null && it.forType.kind === "TypeName" ? it.forType.path.join(".") : "";
-      if (implKeys.has(`${t}#${f}`)) continue;
-    }
+    if (it.kind === "ImplDecl" && implKeys.has(implEntityKey(it))) continue;
     items.push(it);
   }
   for (const it of im.items) {
@@ -412,7 +407,7 @@ function mergePairedAst(bpFile: ModuleFile | null, implFile: ModuleFile | null, 
       const v = it.vis ?? bpFnVis.get(it.name) ?? null;
       items.push(v !== it.vis ? ({ ...it, vis: v } as FnDecl) : it);
     } else if (it.kind === "ImplDecl") {
-      const owner = (it.forType ?? it.target).kind === "TypeName" ? ((it.forType ?? it.target) as { path: readonly string[] }).path.join(".") : "";
+      const owner = implEntityKey(it);
       const members = it.members.map((m) => {
         if (m.kind !== "FnDecl") return m;
         const v = m.vis ?? bpImplVis.get(`${owner}.${m.name}`) ?? null;

@@ -1,0 +1,8 @@
+// case: E0313-N4
+// spec: core/01 §1.4（字段默认值越界在声明处报 E0313）
+// expect: E0313
+// mode: run
+// milestone: M5
+
+struct Fd { a: u8 = 300 }
+fn f() -> i32 { return 1 }

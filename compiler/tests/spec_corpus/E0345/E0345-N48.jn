@@ -1,0 +1,9 @@
+// case: E0345-N48
+// spec: core/01 §1.4（字段默认值在声明处按字段类型检查，常量收窄同拒）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+const K: i64 = 300
+struct Fd { a: i8 = K }
+fn f() -> i32 { return 1 }

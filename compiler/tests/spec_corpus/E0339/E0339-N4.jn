@@ -1,0 +1,14 @@
+// case: E0339-N4
+// spec: next/08 E0339 + P-24 §5（目标模式含堆字段时实例不匹配同拒）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl W<i32> {
+  fn a(self) -> i32 { return self.v }
+}
+fn f() -> i32 {
+  val w: W<heap i64> = W { v: new heap i64 { 1 } }
+  return w.a()
+}

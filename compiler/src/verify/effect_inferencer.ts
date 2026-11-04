@@ -103,6 +103,8 @@ interface BoundCall {
 interface FnNode {
   readonly decl: FnDecl;
   readonly ownerType: string | null;
+  /** 所属 impl 实体（P-24：同头多 impl 按目标模式区分；trait 声明体/默认体为 null） */
+  readonly implDecl: ImplDecl | null;
   readonly typeParams: readonly string[];
   /** 全部类型形参声明（含 impl 头部，S1.6 B3）：bound 查询不能只看 decl.typeParams */
   readonly typeParamDecls: readonly TypeParam[];
@@ -265,10 +267,12 @@ function collectNodes(pkg: LoadedPackage): {
       extraTps: readonly string[],
       extraDecls: readonly TypeParam[] = [],
       implArgNames: readonly (string | null)[] = [],
+      implDecl: ImplDecl | null = null,
     ): FnNode => {
       const n: FnNode = {
         decl,
         ownerType,
+        implDecl,
         typeParams: [...extraTps, ...decl.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name)],
         typeParamDecls: [...extraDecls, ...decl.typeParams],
         implArgNames,
@@ -304,7 +308,7 @@ function collectNodes(pkg: LoadedPackage): {
         const members: FnNode[] = [];
         for (const mem of it.members) {
           if (mem.kind !== "FnDecl") continue;
-          const n = mk(mem, ownerType || null, implTps, it.typeParams.filter((tp) => !tp.isConst), implArgNames);
+          const n = mk(mem, ownerType || null, implTps, it.typeParams.filter((tp) => !tp.isConst), implArgNames, it);
           members.push(n);
           pushMap(ctx.methods, mem.name, n);
           const opSym = extractOperatorSymbol(mem);
@@ -442,6 +446,97 @@ function closedOver(t: InferredType | null, typeParams: ReadonlySet<string>): In
   return t;
 }
 
+// P-24 IT-2：同头多 impl 的目标模式匹配——推导侧只收敛、不扩大候选；
+// 接收者不可解的位一律保守放行（效果边宁多勿缺）。
+
+function inferKey(t: InferredType | null): string {
+  if (t === null) return "?";
+  switch (t.kind) {
+    case "concrete": return t.args === undefined ? t.typeName : `${t.typeName}<${t.args.map(inferKey).join(",")}>`;
+    case "seq": return `seq<${inferKey(t.elem)}>`;
+    case "dyn": return `dyn ${t.traitName}`;
+    case "typeParam": return `?${t.tpName}`;
+  }
+}
+
+function matchTargetArg(
+  pat: TypeExpr,
+  arg: InferredType | null,
+  tps: ReadonlySet<string>,
+  bound: Map<string, string>,
+): boolean {
+  if (arg === null || arg.kind === "typeParam") return true;
+  if (pat.kind === "TypeName" && pat.path.length === 1 && (pat.segArgs[0]?.length ?? 0) === 0 && tps.has(pat.path[0])) {
+    const key = inferKey(arg);
+    const prev = bound.get(pat.path[0]);
+    if (prev === undefined) {
+      bound.set(pat.path[0], key);
+      return true;
+    }
+    return prev === key; // 非线性位：同一形参各处须相等
+  }
+  if (pat.kind === "TypeName") {
+    if (arg.kind !== "concrete") return arg.kind === "seq" ? false : true;
+    if (lastSeg(pat.path) !== arg.typeName) return false;
+    const pArgs = pat.segArgs[pat.segArgs.length - 1] ?? [];
+    const rArgs = arg.args ?? [];
+    if (rArgs.length === 0) return true;
+    if (pArgs.length !== rArgs.length) return true;
+    return pArgs.every((pa, i) => matchTargetArg(pa, rArgs[i] ?? null, tps, bound));
+  }
+  if (pat.kind === "TypeArray" || pat.kind === "TypeSlice") {
+    if (arg.kind === "seq") return matchTargetArg(pat.elem, arg.elem, tps, bound);
+    return true;
+  }
+  if (pat.kind === "TypeNullable" || pat.kind === "TypeRef") {
+    return matchTargetArg(pat.inner, arg, tps, bound);
+  }
+  return true; // TypeConstArg/元组/fn/dyn 等：推不出即保守
+}
+
+function matchImplTarget(target: TypeExpr, tps: ReadonlySet<string>, recv: InferredType): boolean {
+  const bound = new Map<string, string>();
+  if (target.kind === "TypeName") {
+    if (recv.kind !== "concrete") return recv.kind !== "seq";
+    if (lastSeg(target.path) !== recv.typeName) return false;
+    const pArgs = target.segArgs[target.segArgs.length - 1] ?? [];
+    const rArgs = recv.args ?? [];
+    if (rArgs.length === 0 || pArgs.length !== rArgs.length) return true;
+    return pArgs.every((pa, i) => matchTargetArg(pa, rArgs[i] ?? null, tps, bound));
+  }
+  if ((target.kind === "TypeArray" || target.kind === "TypeSlice") && recv.kind === "seq") {
+    return matchTargetArg(target.elem, recv.elem, tps, bound);
+  }
+  return true;
+}
+
+function implTpNames(d: ImplDecl): Set<string> {
+  return new Set(d.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name));
+}
+
+/** 候选方法按接收者实例收窄到匹配目标模式的 impl 实体；收窄为空则回退全候选（绝不丢边）。 */
+function selectImplNodes(
+  cands: readonly FnNode[],
+  recv: InferredType | null,
+  all: ReadonlyMap<LoadedModule, ModCtx>,
+): readonly FnNode[] {
+  if (recv === null || cands.length <= 1) return cands;
+  const matched = cands.filter((n) => {
+    const d = n.implDecl;
+    if (d !== null) return matchImplTarget(d.forType ?? d.target, implTpNames(d), recv);
+    if (n.ownerType === null) return true;
+    // trait 声明体/默认体：存在任一 impl<...> ownerTrait for <匹配 recv> 才保留
+    for (const c of all.values()) {
+      for (const im of c.impls) {
+        if (im.trait !== n.ownerType) continue;
+        if (matchImplTarget(im.decl.forType ?? im.decl.target, implTpNames(im.decl), recv)) return true;
+      }
+    }
+    return false;
+  });
+  return matched.length > 0 ? matched : cands;
+}
+
 /** 形参类型与实参推导类型结构匹配，收集类型形参映射（S1.6 B3）。 */
 function unifyParam(
   pt: TypeExpr | null,
@@ -551,7 +646,7 @@ function inferExprType(
       const bt = inferExprType(e.target, ctx, all, pkg, env, typeParams);
       if (bt?.kind === "seq") return bt.elem;
       if (bt?.kind === "concrete") {
-        const op = ctx.methodsByType.get(`${bt.typeName}.[]`)?.[0];
+        const op = selectImplNodes(ctx.methodsByType.get(`${bt.typeName}.[]`) ?? [], bt, all)[0];
         if (op !== undefined) return callResult(op, bt, [], ctx, all, pkg, env, typeParams);
         if (bt.args?.length === 1) return bt.args[0] ?? null;
       }
@@ -591,7 +686,12 @@ function inferExprType(
             const target = memberOf(pkg, all, a.module, cal.name, 0);
             return target === undefined ? null : callResult(target, null, e.args, ctx, all, pkg, env, typeParams);
           }
-          const assoc = ctx.methodsByType.get(`${head}.${cal.name}`)?.[0];
+          const assocRecv: InferredType = {
+            kind: "concrete",
+            typeName: head,
+            args: cal.hostArgs?.map((a) => typeExprToInferred(a, typeParams)) ?? [],
+          };
+          const assoc = selectImplNodes(ctx.methodsByType.get(`${head}.${cal.name}`) ?? [], assocRecv, all)[0];
           if (assoc !== undefined) {
             const rt = callResult(assoc, null, e.args, ctx, all, pkg, env, typeParams);
             if (rt?.kind === "concrete" && rt.typeName === "Self") return { kind: "concrete", typeName: head };
@@ -600,7 +700,7 @@ function inferExprType(
         }
         const recvTy = inferExprType(cal.target, ctx, all, pkg, env, typeParams);
         if (recvTy?.kind === "concrete") {
-          const m = ctx.methodsByType.get(`${recvTy.typeName}.${cal.name}`)?.[0];
+          const m = selectImplNodes(ctx.methodsByType.get(`${recvTy.typeName}.${cal.name}`) ?? [], recvTy, all)[0];
           if (m !== undefined) {
             const rt = callResult(m, recvTy, e.args, ctx, all, pkg, env, typeParams);
             if (rt?.kind === "concrete" && rt.typeName === "Self") return recvTy;
@@ -648,6 +748,7 @@ function recordGenericCall(
 function recordOpOrMethodOnRecv(
   node: FnNode,
   ctx: ModCtx,
+  all: ReadonlyMap<LoadedModule, ModCtx>,
   recvTy: InferredType | null,
   methodOrOp: string,
   span: SourceSpan,
@@ -655,7 +756,9 @@ function recordOpOrMethodOnRecv(
   if (recvTy === null) return;
   if (recvTy.kind === "concrete") {
     const resolvedName = ctx.typeAliases.get(recvTy.typeName) ?? recvTy.typeName;
-    for (const target of ctx.methodsByType.get(`${resolvedName}.${methodOrOp}`) ?? []) {
+    const cands = ctx.methodsByType.get(`${resolvedName}.${methodOrOp}`) ?? [];
+    const recvForMatch = resolvedName !== recvTy.typeName ? { ...recvTy, typeName: resolvedName } : recvTy;
+    for (const target of selectImplNodes(cands, recvForMatch, all)) {
       addFullEdge(node, target, span);
     }
   } else if (recvTy.kind === "typeParam") {
@@ -776,12 +879,14 @@ function scanExpr(
               node.boundCalls.push({ tpName: head, method: cal.name, span: x.span });
             }
           } else {
-            const targets = ctx.methodsByType.get(`${head}.${cal.name}`);
-            if (targets !== undefined) {
-              for (const t of targets) {
-                addFullEdge(node, t, x.span);
-                recordGenericCall(node, t, x.args, x.span, ctx, all, pkg, env, typeParams);
-              }
+            const assocRecv: InferredType = {
+              kind: "concrete",
+              typeName: head,
+              args: cal.hostArgs?.map((a) => typeExprToInferred(a, typeParams)) ?? [],
+            };
+            for (const t of selectImplNodes(ctx.methodsByType.get(`${head}.${cal.name}`) ?? [], assocRecv, all)) {
+              addFullEdge(node, t, x.span);
+              recordGenericCall(node, t, x.args, x.span, ctx, all, pkg, env, typeParams);
             }
           }
         } else {
@@ -790,7 +895,8 @@ function scanExpr(
           if (recvTy !== null) {
             if (recvTy.kind === "concrete") {
               const resolvedName = ctx.typeAliases.get(recvTy.typeName) ?? recvTy.typeName;
-              for (const target of ctx.methodsByType.get(`${resolvedName}.${cal.name}`) ?? []) {
+              const recvForMatch = resolvedName !== recvTy.typeName ? { ...recvTy, typeName: resolvedName } : recvTy;
+              for (const target of selectImplNodes(ctx.methodsByType.get(`${resolvedName}.${cal.name}`) ?? [], recvForMatch, all)) {
                 addFullEdge(node, target, x.span);
                 recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams, recvTy);
               }
@@ -819,7 +925,7 @@ function scanExpr(
     case "UnaryExpr": {
       if (x.op === "-" || x.op === "~") {
         const ot = inferExprType(x.operand, ctx, all, pkg, env, typeParams);
-        recordOpOrMethodOnRecv(node, ctx, ot, x.op, x.span);
+        recordOpOrMethodOnRecv(node, ctx, all, ot, x.op, x.span);
       }
       scanExpr(node, ctx, all, pkg, x.operand, masked, env, typeParams);
       return;
@@ -827,14 +933,14 @@ function scanExpr(
     case "BinaryExpr": {
       const lt = inferExprType(x.left, ctx, all, pkg, env, typeParams);
       const opSym = x.op === "!=" ? "==" : x.op;
-      recordOpOrMethodOnRecv(node, ctx, lt, opSym, x.span);
+      recordOpOrMethodOnRecv(node, ctx, all, lt, opSym, x.span);
       scanExpr(node, ctx, all, pkg, x.left, masked, env, typeParams);
       scanExpr(node, ctx, all, pkg, x.right, masked, env, typeParams);
       return;
     }
     case "IndexExpr": {
       const bt = inferExprType(x.target, ctx, all, pkg, env, typeParams);
-      recordOpOrMethodOnRecv(node, ctx, bt, "[]", x.span);
+      recordOpOrMethodOnRecv(node, ctx, all, bt, "[]", x.span);
       scanExpr(node, ctx, all, pkg, x.target, masked, env, typeParams);
       scanExpr(node, ctx, all, pkg, x.index, masked, env, typeParams);
       return;
@@ -855,7 +961,12 @@ function scanExpr(
           if (target !== undefined) addFullEdge(node, target, x.span);
         }
       } else if (x.target.kind === "IdentExpr" && !env.has(x.target.name)) {
-        for (const target of ctx.methodsByType.get(`${x.target.name}.${x.name}`) ?? []) {
+        const hostRecv: InferredType = {
+          kind: "concrete",
+          typeName: x.target.name,
+          args: x.hostArgs?.map((a) => typeExprToInferred(a, typeParams)) ?? [],
+        };
+        for (const target of selectImplNodes(ctx.methodsByType.get(`${x.target.name}.${x.name}`) ?? [], hostRecv, all)) {
           addFullEdge(node, target, x.span);
           if (target.typeParams.length > 0) node.genericCalls.push({ target, tpMapping: new Map(), span: x.span });
         }
@@ -975,9 +1086,9 @@ function scanStmt(
     case "AssignStmt": {
       const baseTy = env.get(s.target.base) ?? null;
       if (s.op === "=" && s.target.path.length === 1 && s.target.path[0]!.kind === "index") {
-        recordOpOrMethodOnRecv(node, ctx, baseTy, "[]=", s.span);
+        recordOpOrMethodOnRecv(node, ctx, all, baseTy, "[]=", s.span);
       } else if (s.op !== "=" && s.target.path.length === 0) {
-        recordOpOrMethodOnRecv(node, ctx, baseTy, s.op.slice(0, -1), s.span);
+        recordOpOrMethodOnRecv(node, ctx, all, baseTy, s.op.slice(0, -1), s.span);
       }
       for (const seg of s.target.path) {
         if (seg.kind === "index") scanExpr(node, ctx, all, pkg, seg.index, masked, env, typeParams);
@@ -1072,8 +1183,8 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
         for (const bc of gc.target.boundCalls) {
           const mapped = gc.tpMapping.get(bc.tpName);
           if (mapped?.kind === "concrete") {
-            const impls = ctx.methodsByType.get(`${mapped.typeName}.${bc.method}`) ?? [];
-            for (const im of impls) {
+            // P-24：boundCalls 代入后按实例匹配选 impl（IT-2）
+            for (const im of selectImplNodes(ctx.methodsByType.get(`${mapped.typeName}.${bc.method}`) ?? [], mapped, modCtx)) {
               const prevLen = n.full.length;
               addFullEdge(n, im, gc.span);
               if (n.full.length > prevLen) bcChanged = true;

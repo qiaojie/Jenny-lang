@@ -427,7 +427,9 @@ export function evalStructOffsets(
   const layouts: { size: number; align: number; gc: boolean }[] = [];
   for (const f of fields) {
     const ft = substTypeExpr(f.type, env);
-    const fl = evalLayout(ft, ctx, new Set(), new Set([declName]));
+    const fl = evalLayout(ft, ctx, new Set(), new Set([
+      `${declName}<${args.map(layoutInstKey).join(",")}>`,
+    ]));
     if (fl === null) return null;
     layouts.push({ ...fl, gc: isDirectGcPtr(ft, ctx) });
   }
@@ -439,6 +441,19 @@ export function evalStructOffsets(
     at += layouts[i]!.size;
     return r;
   });
+}
+
+/** seen 键按名义实例序列化：`W<W<u8>>` 与 `W<u8>` 不同键；真递归（`L<T>` 内 `L<i32>`）同键 */
+function layoutInstKey(t: TypeExpr): string {
+  switch (t.kind) {
+    case "TypeName": return `${t.path.join(".")}<${lastTypeArgs(t).map(layoutInstKey).join(",")}>`;
+    case "TypeArray": return `[${t.lenExpr !== undefined ? "?" : t.len}]${layoutInstKey(t.elem)}`;
+    case "TypeSlice": return `[]${layoutInstKey(t.elem)}`;
+    case "TypeTuple": return `(${t.items.map(layoutInstKey).join(",")})`;
+    case "TypeNullable": return `${layoutInstKey(t.inner)}?`;
+    case "TypeRef": return `${t.ctor} ${layoutInstKey(t.inner)}`;
+    default: return t.kind;
+  }
 }
 
 /**
@@ -562,7 +577,8 @@ export function evalLayout(
           if (a.kind !== "TypeBrand" && evalLayout(a, ctx, typeParams, seen) === null) return null;
         }
       }
-      if (seen.has(declName)) return evalFieldsLayout([ptrField]);
+      const instKey = layoutInstKey(t);
+      if (seen.has(instKey)) return evalFieldsLayout([ptrField]);
       const st = ctx.structs.get(declName);
       if (st !== undefined) {
         const args = lastTypeArgs(t);
@@ -572,18 +588,18 @@ export function evalLayout(
         });
         const fields = st.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
         if (fields.length === 0) return evalFieldsLayout([]);
-        seen.add(declName);
+        seen.add(instKey);
         const fieldLayouts: { size: number; align: number; gc: boolean }[] = [];
         for (const f of fields) {
           const ft = substTypeExpr(f.type, env);
           const fl = evalLayout(ft, ctx, typeParams, seen);
           if (fl === null) {
-            seen.delete(declName);
+            seen.delete(instKey);
             return null;
           }
           fieldLayouts.push({ ...fl, gc: isDirectGcPtr(ft, ctx) });
         }
-        seen.delete(declName);
+        seen.delete(instKey);
         return hasReprC(st) ? evalFieldsLayout(fieldLayouts) : evalReorderedLayout(fieldLayouts);
       }
       const en = ctx.enums.get(declName);
@@ -593,7 +609,7 @@ export function evalLayout(
         en.typeParams.forEach((tp, i) => {
           if (args[i] !== undefined) env.set(tp.name, args[i]!);
         });
-        seen.add(declName);
+        seen.add(instKey);
         const variantPayloads: { size: number; align: number }[][] = [];
         for (const v of en.variants) {
           const types = v.tuplePayload ?? v.recordPayload?.map((f) => f.type) ?? [];
@@ -601,14 +617,14 @@ export function evalLayout(
           for (const pt of types) {
             const pl = evalLayout(substTypeExpr(pt, env), ctx, typeParams, seen);
             if (pl === null) {
-              seen.delete(declName);
+              seen.delete(instKey);
               return null;
             }
             vp.push(pl);
           }
           variantPayloads.push(vp);
         }
-        seen.delete(declName);
+        seen.delete(instKey);
         return evalEnumLayout(en.variants.length, variantPayloads);
       }
       // 兜底：单测未预装载 library/builtin/*.jni 时，按 .jni 同构声明调用 evalFieldsLayout / evalEnumLayout

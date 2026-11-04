@@ -1,0 +1,14 @@
+// case: E0517-P1
+// spec: next/08 E0517 + P-24 §5（全异参数 impl 上的 drop 合法）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl<T> W<T> {
+  pub fn drop(own self) {}
+}
+fn f() -> i64 {
+  val w: W<u8> = W { v: 1 }
+  return 1
+}

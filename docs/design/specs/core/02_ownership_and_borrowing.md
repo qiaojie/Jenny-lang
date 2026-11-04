@@ -234,6 +234,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 7. **同步析构公理（L0）**：所有析构动作同步完成，不含挂起点——作用域出口、`drop x`、取消步进中的 LIFO 析构都不会在 `}` 或 `drop` 处挂起。析构钩子不得为 `async`，钩子体内不得出现 `.await`，违者报 `E0222_ASYNC_DROP_FORBIDDEN`。某类资源的清理确需等待（汇合子任务、刷写远端）时，必须暴露为显式可 `.await` 的 API，由调用方在写出的挂起点完成（如 [next/02 §4](../next/02_concurrency_and_fiber.md) `fiber.scope`）。理由：异步析构会在作用域结束处制造看不见的挂起点，使以 `.await` 为锚点的静态检查（`E0705` 及跨挂起点的借用与视图检查）漏检，并迫使“含异步析构”属性传染所有容器与字段。
 8. **取出类方法不属释放**：`opt.take()`、`buf.take(idx)`、`v.pop()` 把值取出交给调用方，取出的值随后按其绑定的作用域规则释放。
 9. **钩子禁令**（2026-10-28 落地，M-K1-11；core/00 A6、A12）：满足 `IsView` 的类型不得定义用户 `drop` 钩子，报 `E0226_DROP_HOOK_ON_VIEW_TYPE`——视图的寿命按 `Origin` 计算，钩子会在源已析构后运行；满足 `MayContainStrongGc` 或 `TreeOnly` 的类型同样不得定义（`E0213`，next/03 §11）。谓词按结构归纳，泛型在实例化后检查。
+10. **钩子的 `impl` 位置限制**（2026-11-04 `P-24` / `S2.1b-3`）：`pub fn drop(own self)` 只能写在目标全部为互异形参且直列的 `impl`（`impl<T> W<T>`）或非泛型类型的 `impl` 上；部分/全部特化目标（`impl W<i32>`、`impl<T> W<Vec<T>>`）上写 `drop` 报 **`E0517_DROP_ON_SPECIALIZED_IMPL`**。理由与判定见 [next/01 §1.5 IT-7](../next/01_traits_and_generics.md)：`NeedsDrop` 与泛型体析构须能从定义判定，否则析构次数依赖实例。
 
 ### 3.5 位置的形成（2026-10-28 落地，M-K6-01）
 

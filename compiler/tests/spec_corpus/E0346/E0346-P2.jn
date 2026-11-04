@@ -6,7 +6,7 @@
 // exec: driver 泛型函数未实例化
 
 struct Gb<T> { v: T }
-impl Gb<T> { pub fn gm<U>(self, u: U) -> i64 { return 0 } }
+impl<T> Gb<T> { pub fn gm<U>(self, u: U) -> i64 { return 0 } }
 fn ge<T>(x: T) -> i64 { return 0 }
 fn good(n: i64) -> i64 {
   val a: Gb<i64> = Gb<i64> { v: n }

@@ -1,0 +1,14 @@
+// case: E0339-N5
+// spec: next/08 E0339 + P-24 §5（部分特化目标实例不匹配）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Pr<A, B> { a: A, b: B }
+impl<X> Pr<i32, X> {
+  fn x(self) -> usize { return sizeof<X>() }
+}
+fn f() -> usize {
+  val p: Pr<u8, u8> = Pr { a: 1, b: 2 }
+  return p.x()
+}

@@ -1,0 +1,14 @@
+// case: E0516-N1
+// spec: next/08 E0516 + P-24 §5 IT-3（impl 形参必须出现在目标中）
+// expect: E0348,E0516
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl<U> W<i32> {
+  fn x(self) -> usize { return sizeof<U>() }
+}
+fn f() -> usize {
+  val w: W<i32> = W { v: 1 }
+  return w.x()
+}

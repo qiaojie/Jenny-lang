@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M3
-// exec: driver 泛型结构体实参合成未实现
 
 struct Node { v: i64 }
 struct Box<T> { value: heap T }

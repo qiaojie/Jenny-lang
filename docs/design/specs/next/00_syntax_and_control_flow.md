@@ -564,6 +564,7 @@ AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
 TraitMethodDecl = FnHeader , [ Block ] ;
 ImplDecl        = "impl" , [ TypeParams ] , TypePath , [ "for" , TypeExpr ] , "{" ,
                   { DelegateClause | FnDecl | AssocTypeBinding | ConstDecl } , "}" ;
+                (* 注：目标是模式而非类型头——良构/匹配/不相交/提供者次序见 next/01 §1.5（P-24） *)
 AssocTypeBinding = "type" , Ident , "=" , TypeExpr ;   (* S1-10 裁定 2026-10-30：impl 内关联类型绑定 *)
 
 (* ==================== A.3 函数、参数与契约 ==================== *)

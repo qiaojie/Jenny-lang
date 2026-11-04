@@ -184,10 +184,72 @@ const DS = "<自动驱动>";
 /** 取值组数（R6 多组输入）：组 0 为 R5 默认值 */
 export const VARIANTS = 4;
 
+/** 按声明类型构造实例字典（R8：驱动值须携带 dicts 供运行期目标模式分派）。
+    裸形参/未知头给 "?" 占位字典——值仍可驱动，impl 匹配把它当具体类型绑定 */
+function sampleDict(rt: Runtime, t: TypeExpr, d: Decls): Value {
+  switch (t.kind) {
+    case "TypeName": {
+      const n = t.path[t.path.length - 1] ?? "?";
+      const args = t.segArgs[t.segArgs.length - 1] ?? [];
+      if (args.length === 0) return rt.dictOfType(n, DS);
+      return rt.dictOfInst(n, args.map((a) => sampleDict(rt, a, d)), DS);
+    }
+    case "TypeConstArg": {
+      const e = t.expr;
+      if (e.kind === "LiteralExpr") {
+        try {
+          return rt.int(BigInt(e.value.replaceAll("_", "")), "isize");
+        } catch {
+          return rt.dictOfType("?", DS);
+        }
+      }
+      return rt.dictOfType("?", DS);
+    }
+    case "TypeArray": {
+      const len = t.lenExpr !== undefined ? rt.int(0n, "isize") : rt.int(BigInt(t.len !== "" ? t.len : "0"), "isize");
+      return rt.dictOfArr(len, sampleDict(rt, t.elem, d) as never, DS);
+    }
+    case "TypeSlice": return rt.dictOfInst("[]", [sampleDict(rt, t.elem, d)], DS);
+    case "TypeTuple": return rt.dictOfInst("tup", t.items.map((i) => sampleDict(rt, i, d)), DS);
+    case "TypeNullable": return rt.dictOfInst("T?", [sampleDict(rt, t.inner, d)], DS);
+    case "TypeRef": return rt.dictOfInst(t.ctor, [sampleDict(rt, t.inner, d)], DS);
+    default: return rt.dictOfType("?", DS);
+  }
+}
+
 /**
  * 按类型构造一个实参值。组号改变取值以覆盖不同路径（R6）：
  * 整数 1 / 0 / 2 / -1（无符号取 3）、序列长度 2 / 0 / 3 / 1、组 1 的可空取 null、布尔交替、枚举按组轮换变体
  */
+/** R8：类型形参 → 实参的浅层替换（驱动取样用）——`W<i32>` 的字段 `v: T` 取样为 i32 */
+function substTy(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): TypeExpr {
+  switch (t.kind) {
+    case "TypeName": {
+      if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
+        const hit = env.get(t.path[0] ?? "");
+        if (hit !== undefined) return hit;
+      }
+      if (t.segArgs.some((a) => a.length > 0)) {
+        return { ...t, segArgs: t.segArgs.map((a) => a.map((x) => substTy(x, env))) };
+      }
+      return t;
+    }
+    case "TypeArray": return { ...t, elem: substTy(t.elem, env), lenExpr: t.lenExpr };
+    case "TypeSlice": return { ...t, elem: substTy(t.elem, env) };
+    case "TypeTuple": return { ...t, items: t.items.map((i) => substTy(i, env)) };
+    case "TypeNullable": return { ...t, inner: substTy(t.inner, env) };
+    case "TypeRef": return { ...t, inner: substTy(t.inner, env) };
+    case "TypeFn":
+      return {
+        ...t,
+        params: t.params.map((p) => substTy(p, env)),
+        ret: t.ret !== null ? { ...t.ret, type: substTy(t.ret.type, env) } : t.ret,
+      };
+    default:
+      return t;
+  }
+}
+
 export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0, variant = 0): Value {
   if (t === null) throw new NoDriver("形参无类型");
   if (depth > 6) throw new NoDriver("类型嵌套过深（可能递归）");
@@ -208,24 +270,27 @@ export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0
       if (n === "str" || n === "literal") return rt.literal("s");
       if (n === "Vec") {
         // 两个元素：驱动的整数默认取 1，下标 1 落在界内
-        const v = rt.vec("?", DS);
+        const v = rt.vec("?", DS, args.length > 0 ? [sampleDict(rt, args[0]!, d)] : undefined);
         const len = [2, 0, 3, 1][variant % VARIANTS] ?? 2;
         for (let i = 0; i < len; i++) rt.push(v, sampleValue(rt, args[0] ?? null, d, depth + 1, variant), DS);
         return v;
       }
       const st = d.structs.get(n);
       if (st !== undefined) {
-        if (st.typeParams.length > 0) throw new NoDriver(`泛型结构体 ${n}`);
+        const dicts = st.typeParams.length > 0 ? args.map((a) => sampleDict(rt, a, d)) : undefined;
+        const env = new Map(st.typeParams.map((tp, i) => [tp.name, args[i]] as const).filter((x): x is [string, TypeExpr] => x[1] !== undefined));
         const f: Record<string, Value> = {};
-        for (const m of st.members) if (m.kind === "FieldDecl") f[m.name] = sampleValue(rt, m.type, d, depth + 1, variant);
-        return rt.rec(n, f, DS);
+        for (const m of st.members) if (m.kind === "FieldDecl") f[m.name] = sampleValue(rt, substTy(m.type, env), d, depth + 1, variant);
+        return rt.rec(n, f, DS, dicts);
       }
       const en = d.enums.get(n);
       if (en !== undefined) {
         const v = en.variants[variant % en.variants.length];
         if (v === undefined) throw new NoDriver(`空枚举 ${n}`);
+        const dicts = en.kind === "EnumDecl" && en.typeParams.length > 0 ? args.map((a) => sampleDict(rt, a, d)) : undefined;
+        const env = en.kind === "EnumDecl" ? new Map(en.typeParams.map((tp, i) => [tp.name, args[i]] as const).filter((x): x is [string, TypeExpr] => x[1] !== undefined)) : new Map<string, TypeExpr>();
         const ps = v.tuplePayload ?? v.recordPayload?.map((f) => f.type) ?? [];
-        return rt.enumv(n, v.name, ps.map((p) => sampleValue(rt, p, d, depth + 1, variant)));
+        return rt.enumv(n, v.name, ps.map((p) => sampleValue(rt, substTy(p, env), d, depth + 1, variant)), dicts);
       }
       throw new NoDriver(`未知类型 ${n}`);
     }

@@ -1,0 +1,17 @@
+// case: E0317-N3
+// spec: next/08 E0317 + P-24 §6.4（isize 与 i64 同义类型同槽位判重叠）
+// expect: E0317
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl W<isize> {
+  fn a(self) -> i64 { return 1 }
+}
+impl W<i64> {
+  fn a(self) -> i64 { return 2 }
+}
+fn f() -> i64 {
+  val w: W<i64> = W { v: 1 }
+  return w.a()
+}

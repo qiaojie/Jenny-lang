@@ -17,6 +17,8 @@ export interface CallInstNote {
   readonly dictArgs: readonly TypeExpr[];
   /** true = impl 层字典运行期取自接收者值上的实例字典（dyn / 类型形参 bound / 类型集分派） */
   readonly recvDicts: boolean;
+  /** P-24/R8：静态可解时定位到具体 impl 实体的结构性标识（`${trait}|${serpat}`）；动态路径缺省 */
+  readonly implId?: string;
 }
 
 /** 优先级写入的注解槽：显式实参/期望类型推导=2，无期望推导=1；同级实解冲突是内部错误 */

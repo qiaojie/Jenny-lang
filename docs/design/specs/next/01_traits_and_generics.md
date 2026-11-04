@@ -18,15 +18,15 @@
 
 - **关联类型声明与实现绑定（Associated Types，2026-10-31 `S1.4b` 补齐 `G-16` 正文）**：
   1. **声明**：支持在 `trait` 体中声明抽象关联类型 `type Name`（可附带特征约束，如 `type Frame: Send`；文法见 [next/00 附录 A](./00_syntax_and_control_flow.md) `AssocTypeDecl`）；
-  2. **实现绑定**：在 `impl Trait for Type` 块中，必须通过 `type Name = ConcreteType`（文法 `AssocTypeBinding`）为该 `trait` 声明的每个关联类型绑定具体类型（若 `Type` 自身已声明同名关联项或由空块盖章继承除外），且 `ConcreteType` 必须满足 `trait` 中声明的关联类型约束；缺失关联类型绑定或签名不匹配报 `E0511_IMPL_TRAIT_METHOD_MISSING`；
-  3. **点号类型投影与归一（`Self.Name` / `T.Name`，告别 `<T as Trait>::Item`）**：在 `trait` 声明及 `impl` 块内部可通过 `Self.Name` 引用关联类型，在泛型函数签名与函数体中一律通过直观的点号路径 **`T.Name`** 访问类型形参 `T` 的关联类型（支持多级投影如 `T.Iter.Item`，见 [surface/02 §7](../surface/02_modules_and_blueprint.md) 第 5 条）。当 `T` 已知为具体类型 `ConcreteT` 且存在唯一 `impl Trait for ConcreteT` 将 `Name` 绑定为 `U` 时，类型检查器将 `ConcreteT.Name`（及 `impl` 内的 `Self.Name`）自动归一（Normalize）为具体类型 `U`。
+  2. **实现绑定**：在 `impl Trait for Type` 块中，必须通过 `type Name = ConcreteType`（文法 `AssocTypeBinding`）为该 `trait` 声明的每个关联类型绑定具体类型（若 `Type` 自身已声明同名关联项或由空块盖章继承除外），且 `ConcreteType` 必须满足 `trait` 中声明的关联类型约束；缺失关联类型绑定或签名不匹配报 `E0511_IMPL_TRAIT_METHOD_MISSING`。`Type` 是目标模式，良构规则见 §1.5 IT-1；
+  3. **点号类型投影与归一（`Self.Name` / `T.Name`，告别 `<T as Trait>::Item`）**：在 `trait` 声明及 `impl` 块内部可通过 `Self.Name` 引用关联类型，在泛型函数签名与函数体中一律通过直观的点号路径 **`T.Name`** 访问类型形参 `T` 的关联类型（支持多级投影如 `T.Iter.Item`，见 [surface/02 §7](../surface/02_modules_and_blueprint.md) 第 5 条）。当 `T` 已知为具体类型 `ConcreteT` 且存在唯一匹配 `ConcreteT` 的 `impl Trait` 实体（唯一性由 §1.5 IT-4 不相交保证）将 `Name` 绑定为 `U` 时，类型检查器将 `ConcreteT.Name`（及 `impl` 内的 `Self.Name`）自动归一（Normalize）为具体类型 `U`。
 - **内建标记特征 `Send` / `Sync`**（2026-10-25）：可写在约束位置（`<T: Send>`、`type Frame: Send`），由编译器按 [next/02 §5.1](./02_concurrency_and_fiber.md) 判定表推导；用户不能为类型实现或否定它们（手写 `impl` 报 `E0513_ORPHAN_IMPL`）。
 - **内建标记特征 `TrivialCopy` / `SharedValue`**（2026-10-26，[收口裁定单](../../../plan/archive/memory_closure_decisions.md) K1）：可写在约束位置（`<T: TrivialCopy>`、`<T: SharedValue>`），由编译器按 §4.1 推导；用户不能实现或否定（手写 `impl` 报 `E0513_ORPHAN_IMPL`）。声明后，泛型定义处按该特征判定所有权操作（§4.1 “抽象形参判定层级”）。
 - **包级孤儿规则与内建属主（Package-Level Coherence & `<builtin>`，2026-10-31 `S1.4c-1` / `P-14`）**：
   1. **跨包 `impl Trait for Type`**：必须定义在 **`Trait` 所属的包（Package）** 或 **`Type` 所属的包** 内部，既不在 `Trait` 所属包也不在 `Type` 所属包声明时报 **`E0513_ORPHAN_IMPL`**；
   2. **语言内建类型与特征属主（`ownerPkg = "<builtin>"`，[`next/10`](./10_builtins_registry.md)）**：用户包对非本包名义类型（含内建名义类型 `Vec<T>`、`String`、`SlotBuf<T>`、`SlotPut<T>`、`Range<T>`、`RangeInclusive<T>`、`Ordering`、`AnyError`、`BoundsError`、`CastError`、`StrError`）编写固有 `impl`、或手动 `impl` 四大自动标记特征（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）或为内建类型实现内建特征（`impl BuiltinTrait for BuiltinType`）时，均报 **`E0513_ORPHAN_IMPL`**；对关键字原语或切片（`i64`、`str`、`[]T`）写固有 `impl` 在语法解析阶段直接报 **`E0105_PARSE_ERROR`**；
   3. **允许为内建类型实现本包自定义 `Trait`**：当 `MyTrait` 声明于当前用户包时，`impl MyTrait for Vec<i64>`、`impl MyTrait for i64` 满足孤儿规则（`Trait` 属于本包），合法放行；
-  4. **泛型与内建构造的 Trait 约束校验（`E0515_TRAIT_BOUND_UNSATISFIED`）**：在泛型函数/类型实例化点或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）处，若具体类型实参不满足所需的 Trait 约束（`T: Bound`），报 **`E0515_TRAIT_BOUND_UNSATISFIED`**。
+  4. **泛型与内建构造的 Trait 约束校验（`E0515_TRAIT_BOUND_UNSATISFIED`）**：在泛型函数/类型实例化点或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）处，若具体类型实参不满足所需的 Trait 约束（`T: Bound`），报 **`E0515_TRAIT_BOUND_UNSATISFIED`**。满足性按实例判定：要求存在目标模式能匹配该具体实参的 `impl Bound` 实体（§1.5 IT-2）。
 
 ```jenny
 pub trait Codec {
@@ -68,7 +68,7 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
      - **定长数组 `[N]T`、切片 `[]T`、匿名元组 `(T1, T2, ...)`**：条件内建满足 `Eq` / `Ord`（字典序）/ `Hash`（先混入长度再按元素顺序折叠），当且仅当元素或各分量类型递归满足对应契约；
      - **区间 `Range<T>`、`RangeInclusive<T>`**：当 `T: Eq` 时条件满足 `Eq`，当 `T: Hash` 时条件满足 `Hash`；**不自动实现 `Ord`**（区间无天然全序）；
      - **用户名义 `struct S<T1..Tn>` 与 `enum E<T1..Tn>`**：
-       - **条件自动合成 `Eq` 与 `Hash`**：当且仅当未显式覆写对应特征、无自定义 `pub fn drop(own self)` 析构钩子、且实例化后全体字段或全体变体载荷字段递归满足 `Eq`（对 `Hash` 要求满足 `Eq + Hash`）时，编译器自动合成；泛型名义类型无需在定义处写 `<T: Eq>`，在实例化点按实例化后的字段类型条件归纳判定；
+       - **条件自动合成 `Eq` 与 `Hash`**：当且仅当未显式覆写对应特征、无自定义 `pub fn drop(own self)` 析构钩子、且实例化后全体字段或全体变体载荷字段递归满足 `Eq`（对 `Hash` 要求满足 `Eq + Hash`）时，编译器自动合成；泛型名义类型无需在定义处写 `<T: Eq>`，在实例化点按实例化后的字段类型条件归纳判定。**按实例判定（§1.5 IT-8）**：对 `H` 的任一实例显式写了 `impl Eq for H<…>`（或 `@operator("==")`），`H` 的全部实例即不再自动合成 `Eq`、`Hash`；
        - **`struct` 合成算法**：严格按**字段声明顺序**依次短路比较 `self.f1 == other.f1 && ...`（空结构体恒为 `true`），或以 64 位 FNV-1a 基态按字段声明顺序依次混入 `self.fi.hash()`；
        - **`enum` 合成算法**：`Eq` **先比较活跃变体判别标签 `self.tag == other.tag`**，不同立即返回 `false`，相同再按声明顺序比较该变体的载荷字段；`Hash` **先将活跃变体判别标签 `tag: u32` 混入哈希状态**，再按声明顺序混入该变体的载荷字段（保证同载荷不同变体如 `E.A(1)` 与 `E.B(1)` 不相等且不发生必然哈希碰撞）；
        - **名义 `struct`/`enum` 不自动合成 `Ord`**：领域类型无唯一天然全序，需排序或用于 `<`/`<=`/`>`/`>=` 时由用户显式编写 `impl Ord for T`；
@@ -76,7 +76,7 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
    - **自定义覆写的成组一致性铁律（Group Override Coherence）**：
      - **相等比较桥接**：在 `impl T` 中编写 `@operator("==") pub fn eq(self, other: T) -> bool` 与显式编写 `impl Eq for T` 语义完全等价（自动登记 `T: Eq` 满足性，`a != b` 恒脱糖为 `!(a == b)`；二者在同一包内互斥，重复声明报 **`E0317_DUPLICATE_NAME`**）；
      - **规则 1（显式覆写 `Eq` 自动关闭自动 `Hash`）**：若用户为名义类型 `T` 显式编写了 `impl Eq for T`（或 `@operator("==")`），编译器**停止为 `T` 自动合成 `Hash`**；若需 `T: Hash`，必须同时显式编写 `impl Hash for T`（否则传入 `<K: Hash>` 上下文报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）；
-     - **规则 2（显式覆写 `Hash` 或 `Ord` 必须显式配对 `Eq`）**：若用户为名义类型 `T` 显式编写了 `impl Hash for T` 或 `impl Ord for T`，则**必须同时在同一包内显式提供 `impl Eq for T`（或 `@operator("==")`）**；严禁手写 `Hash`/`Ord` 却混用编译器自动合成的全字段 `Eq`，违者静态报 **`E0511_IMPL_TRAIT_METHOD_MISSING`**。
+     - **规则 2（显式覆写 `Hash` 或 `Ord` 必须显式配对 `Eq`）**：若用户为名义类型 `T` 显式编写了 `impl Hash for T` 或 `impl Ord for T`，则**必须同时在同一包内显式提供 `impl Eq for T`（或 `@operator("==")`）**；严禁手写 `Hash`/`Ord` 却混用编译器自动合成的全字段 `Eq`，违者静态报 **`E0511_IMPL_TRAIT_METHOD_MISSING`**。**按实例判定（§1.5 IT-8）**：`impl Ord for W<i64>` 要求存在目标模式能匹配 `W<i64>` 的显式 `Eq` 提供者。
    - **三大数学契约义务**：自动合成实现在构造上恒满足，用户显式手写时作为契约与 `fuzz.ts` 属性测试检验义务：① `Eq` 等价关系（自反、对称、传递）；② `Ord` 严格全序且 `(x.cmp(y) is Ordering.Equal) ⇔ (x == y)`；③ `Hash` 同余公理 `(x == y) ⇒ (x.hash() == y.hash())`。
    - **`Default` 与 `Clone` 内建特征完整语义规则（2026-11-01 `P-17 v9` §2.6 落地）**：
      - **`Default`（`pub fn default() -> Self`）**：10 个定宽整数与 `isize`/`usize`（`0`）、`f32`/`f64`（`0.0`）、`bool`（`false`）、`char`（`'\0'`）、`String`/`str`/`literal`（空串 `""`）、`T?`（`null`）、`[N]T`（当 `T: Default` 时生成 $N$ 个 `T.default()`）、`(T1, ..., Tn)`（当各元素满足 `Default` 时）以及 `Vec<T>`（空容器 `Vec.new()`）内建自动满足；非空独占/托管指针 `heap T`、`gc T`、`arena T`、`shared(mode) T` 与 `SlotBuf<T>` 不自动满足 `Default`；用户 `struct` 可显式 `impl Default for MyStruct`；
@@ -88,7 +88,7 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
      - **相等比较**（`"=="`）：恰好 2 个形参 `(self, other: Self)`，返回 `bool` 且无 `! E`（禁止单独重载 `"!="`）；
      - **下标读取**（`"[]"`）：恰好 2 个形参 `(self, idx: Idx)`，返回类型 `Elem` 必须满足 `(TrivialCopy(Elem) ∨ SharedValue(Elem)) ∨ IsView(Elem)` 且无 `! E`（严禁返回 `UniqueMove`）；当 `IsView(Elem)` 时完全纳入 [core/03 §3.3](../core/03_views_and_origin.md) 的 `FlowContract` + `FlowImpl` 溯源检查（`TrivialCopy` 接收者返回借用局部副本的切片报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**）；
      - **下标写入**（`"[]="`）：恰好 3 个形参 `(mut self, idx: Idx, val: Val)`，返回 `void` 且无 `! E`。
-   - **包级全局唯一性（`E0317_DUPLICATE_NAME`）**：同一目标类型 `T` 在全包所有 `impl` 块中对同一 `(算符字面量, 形参个数)` 至多只能声明一次（不支持按不同 `Rhs` 类型做多态重载），重复声明报 **`E0317_DUPLICATE_NAME`**。
+   - **包级全局唯一性（`E0317_DUPLICATE_NAME`）**：同一 `(算符字面量, 形参个数)` 在全包所有 `impl` 块中，若两个 `impl` 的目标模式可合一（§1.5 IT-4(c)，即"同一目标类型"按可合一解释）则至多只能声明一次（不支持按不同 `Rhs` 类型做多态重载），重复声明报 **`E0317_DUPLICATE_NAME`**。
 
 ```jenny
 pub struct Vec3 {
@@ -167,6 +167,73 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 
 > [^2] **原设计**：旧 04 卷 §1.4 法则一为"副作用子集律"——trait 与 impl 双侧签名均书写 `effects [...]` 声明子句，子集律比较双侧**声明集**。**改写理由**：MVP core/04 §5 已裁定逐函数声明制被否定（修改实现即破坏契约签名的强传染 churn、上限语义诱导保守过度声明），改为全量推导制（签名无 `effects` 子句）；声明集不复存在，子集律的比较对象相应改为"**实现侧推导集 vs trait 侧模块边界授予上限**"，跨模块载体由 `.jni` 签名改为编译产物元数据 + 发布时安全校验。
 
+### 1.5 `impl` 目标模式与不相交特化（2026-11-04 `P-24` / `S2.1b-3` 方案 D 落地；文法不变）
+
+`impl` 声明的目标不是类型头而是一个**目标模式（Target Pattern）**：`impl<Ps> H<A₁…Aₙ>` 或 `impl<Ps> Tr for τ` 的 `H<A₁…Aₙ>` / `τ` 由已声明的 `impl` 形参、具体类型、常量与类型构造器组成。同一类型头允许存在多个 `impl`，只要目标两两不相交。文法不变（`ImplDecl`，[next/00 附录 A](./00_syntax_and_control_flow.md)），全部新增规则在声明期静态判定。
+
+#### IT-1 目标模式良构（违例报 `E0516_IMPL_TARGET_MALFORMED`）
+
+| 条款 | 规则 |
+| :--- | :--- |
+| (a) | 每个 `impl` 形参必须至少在目标里出现一次；只在方法体或 trait 实参里出现不算 |
+| (b) | 不隐式声明形参：目标里的名字必须是已声明的 `impl` 形参或可见类型/常量 |
+| (c) | 目标不得含关联类型投影（`impl<T: It> W<T.Item>`），因为无法反解 `T` |
+| (d) | 目标不得是裸 `impl` 形参（`impl<T> Tr for T`） |
+| (e) | 泛型类型头不得裸写（`impl W`），要写 `impl<T> W<T>` |
+| (f) | 类型别名先展开，常量实参先按 §3.3 第 4 条求值；类型集别名照旧报 `E0343` |
+| (g) | 允许具体实参、部分特化、换序、嵌套、数组目标和非线性目标（`impl<T> Pr<T, T>`） |
+
+#### IT-2 适用性（Applicability）
+
+一个 `impl` 只对**匹配**其目标模式的实例生效：
+
+1. **单向匹配**：只绑定 `impl` 形参，不反过来影响接收者定型；字面量不因 `impl` 反推。
+2. **脱壳**：先按 [core/02 §2.5](../core/02_ownership_and_borrowing.md) 脱壳再匹配。
+3. **泛型上下文**：外层类型形参是刚性的，只与自身或模式变量匹配（`W<U>` 匹配 `impl<T> W<T>`，不匹配 `impl W<i32>`）。
+4. **非线性目标**：同一形参多处出现时各处绑定须相等。
+5. **impl 约束**：匹配后再校验（`E0515`，语义不变）。
+6. 无匹配 impl 时：方法或算符调用报 `E0339`（文案指出已有 `impl` 目标与接收者实例）；`<T: Tr>` 实参报 `E0515`；擦除为 `dyn Tr` 报 `E0512`。
+
+#### IT-3 方法体的类型环境
+
+方法体只检查一次，`impl` 形参按刚性处理，`Self` 等于目标（`impl W<i32>` 内 `Self = W<i32>`，`self.v: i32`，`sizeof<i32>()` 恒为 4）。
+
+#### IT-4 不相交（Disjointness；违例报 `E0317`）
+
+| 条款 | 规则 |
+| :--- | :--- |
+| (a) | 同一类型头的两个固有 `impl`，目标可合一且有同名成员 → `E0317` |
+| (b) | 同一 trait 头、同一目标类型头的两个 `impl`，目标可合一（不论成员）→ `E0317` |
+| (c) | 算符沿用 §1.2 第 3 条，"同一目标类型"解释为"目标可合一" → `E0317` |
+| (d) | 同一目标类型头的两个不同 trait `impl`，或固有 `impl` 与 trait `impl`，目标可合一且同名方法有两个提供者 → `E0317` |
+| (e) | trait `impl` 依赖固有方法提供 trait 方法时（不限于空块盖章），该固有 `impl` 的目标模式须单向涵盖 `τ`，否则 `E0511` |
+
+**提供者次序**：trait `impl` 中方法 `m` 的提供者依次为 ① 该 `impl` 写出的方法体 → ② 涵盖 `τ` 的固有方法 → ③ trait 默认方法体。织入的默认方法体同样算提供者：两个空块 `impl A for S {}` / `impl B for S {}` 都靠默认体提供 `m` 时按 (d) 报 `E0317`。
+
+**合一判定**：两目标形参先改名分开做一阶合一（带出现检查）；约束不参与判定；判定范围是包。
+
+#### IT-5 关联函数
+
+`W.mk()` 不能写类型实参（现行文法不接受 `W<u8>.mk()`）。选择方法：唯一候选沿用现行规则用期望类型绑定 `impl` 形参（不符报 `E0345`）；多候选按期望类型与返回类型筛选，仍不唯一报 **`E0518_AMBIGUOUS_ASSOC_FN_CALL`**。`T.f()` 经见证分派不受影响。
+
+#### IT-6 平台字长别名
+
+`isize`/`usize` 是透明别名（[core/01 §1](../core/01_types.md)）：**匹配**按当前目标字长展开；**不相交判定**按全部支持目标的并集（`isize` 可与 `i32`、`i64` 合一，`usize` 可与 `u32`、`u64` 合一），程序不会只在某一字长下才报重叠。
+
+#### IT-7 析构钩子位置（违例报 `E0517_DROP_ON_SPECIALIZED_IMPL`）
+
+`pub fn drop(own self)` 只能写在**目标全部为互异形参且直列**的 `impl`（`impl<T> W<T>`）或非泛型类型的 `impl` 上；部分/全部特化目标（`impl W<i32>`、`impl<T> W<Vec<T>>`）上写 `drop` 报 `E0517`。理由：`NeedsDrop` 与泛型体的析构必须能从定义判定，否则 `fn g<T>(own w: W<T>)` 的析构次数依赖实例，破坏 §3.2 的逐指令等价不变式。
+
+#### IT-8 自动合成与成组覆写按实例判定
+
+只要对 `H` 的**任一**实例显式写了 `impl Eq for H<…>`（或 `@operator("==")`），`H` 的**全部**实例都不再自动合成 `Eq`、`Hash`（`fn g<U: Eq>(a: W<U>, b: W<U>)` 在定义处无法区分 `U` 是否落在显式实现上）。§1.2 规则 2 的成对要求按实例判定：`impl Ord for W<i64>` 要求存在目标能匹配 `W<i64>` 的显式 `Eq`。
+
+#### IT-9 动态分派按实例
+
+- 虚表与见证表按实例生成（§2.2 "每个具体类型 `T` 对 trait `I`"）：方法槽绑定匹配选中的方法，`impl` 形参的字典在匹配点确定；
+- `JnTypeDict` 十元组不变，`__td` 仍是 `impl` 层在前、方法层在后；
+- `fn g<T: Tr>` 以 `T := W<W<u8>>` 实例化时，`impl<U> Tr for W<W<U>>` 的 `U` 字典在匹配点绑定，结果必须与静态路径相同。
+
 ---
 
 ## 2. 三态动态分发胖指针（`dyn` / `heap dyn` / `gc dyn Trait`）与上下转型规则（L0 公理层）
@@ -182,7 +249,7 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 | **`gc dyn Trait`** | **GC 托管堆共享多态指针** | 布局 `{ data_ptr, vtable_ptr }` 直接成立：`data_ptr` 为托管堆对象 8B 裸指针（地址恒定，跨 `AllocGC` 安全点驻留合法）；`gc dyn` 局部变量进影子帧槽位参与根枚举（GC 计划 §2.2），`data_ptr` 经虚表头部类型描述参与 GC 追踪。支持构建复杂异构对象图（如 `gc Vec<gc dyn Widget>`）。 |
 
 **擦除的 impl 前置与 7 类擦除入口位置清单（S1.3 裁定 2026-10-30；S1.4b-3 补齐 7 类位置与 `mut dyn` 双向封锁）**：
-1. **7 类擦除入口位置（`E0512_DYN_ERASURE_WITHOUT_IMPL` + 视图 `Origin` 溯源）**：具体类型值（栈 `T` 或 `heap T`）擦除为 `dyn Trait` / `mut dyn Trait` / `heap dyn Trait` 前，必须存在对应 `impl Trait for T` 声明（缺失报 **`E0512`**）。对于栈借用胖指针 `dyn Trait` / `mut dyn Trait`（`IsView = true`），编译器在以下全部 **7 类语法位置**统一执行 `E0512` 校验与视图来源令牌（`Origin`）登记（[core/03 §3.1](../core/03_views_and_origin.md)）：
+1. **7 类擦除入口位置（`E0512_DYN_ERASURE_WITHOUT_IMPL` + 视图 `Origin` 溯源）**：具体类型值（栈 `T` 或 `heap T`）擦除为 `dyn Trait` / `mut dyn Trait` / `heap dyn Trait` 前，必须存在对应 `impl Trait for T` 声明（缺失报 **`E0512`**）。按实例判定（§1.5 IT-2/IT-9）：要求存在目标模式能匹配该具体类型的 `impl Trait` 实体，虚表按匹配结果生成。对于栈借用胖指针 `dyn Trait` / `mut dyn Trait`（`IsView = true`），编译器在以下全部 **7 类语法位置**统一执行 `E0512` 校验与视图来源令牌（`Origin`）登记（[core/03 §3.1](../core/03_views_and_origin.md)）：
    1. **局部变量 `val` / `var` 绑定初始化式**（`val d: dyn Drawable = b`）；
    2. **赋值语句右值**（`d = b`）；
    3. **函数 / 方法 / 闭包调用位置实参**（`render(b)`）；
@@ -241,7 +308,7 @@ fn bad(my_gc_btn: gc Button, mut canvas: Canvas) -> i64 {
 
 ### 2.2 `VTable` 头部布局
 
-每个具体类型 `T` 对 trait `I` 的实现生成一张全局唯一虚表，头部固定布局（S2 推演已核验与旧形式化规范 §8 闭环一致）：
+每个具体类型 `T` 对 trait `I` 的实现生成一张全局唯一虚表，头部固定布局（S2 推演已核验与旧形式化规范 §8 闭环一致）。按实例判定（§1.5 IT-9）：方法槽绑定目标模式匹配选中的 `impl` 实体方法，`impl` 形参的字典在匹配点确定：
 
 | 槽位 | 字段 | 用途 |
 | :--- | :--- | :--- |
@@ -344,7 +411,7 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
    - 在泛型函数或泛型 `impl` 体内，对类型为裸泛型形参 `T`（或 `heap T`）的接收者 `x`：仅允许调用 `T` 的 Trait Bounds（含 `Ord` 自动蕴含的 `Eq`）中声明的实例方法、关联函数（`T.f(...)`）与 `@operator` 运算符；调用任何未在 Trait Bounds 中声明的方法/关联函数/运算符，或直接访问/赋值字段 `x.field`，在泛型定义处直接静态报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**；
    - **接收者三态强制校验**：Trait 约束方法的接收者模式（默认只读 `self` / `mut self` / `own self`）在泛型定义处直接绑定到 `x: T` 的调用点——对只读形参 `x: T` 调用 `mut self` 约束方法报 **`E0106_READONLY_PARAM_MUTATION`**，调用 `own self` 约束方法未写 `own` 报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**，消费后再次使用 `x` 报 **`E0201_USE_AFTER_OWN`**。
 2. **运行期见证字典 `JnWitnessDict` 分派协议**：
-   - 当泛型形参 `T` 带有 Trait 约束 `T: B_1 + ... + B_k` 时，Debug 字典传递模式除传入 `JnTypeDict`（负责尺寸、对齐、复制、析构与 GC 追踪）外，同步为每个约束传入对应的见证函数表 **`JnWitnessDict`**（函数指针数组按 Trait 方法声明序排列，与 `VTable` 第 `6..` 槽同构）；
+   - 当泛型形参 `T` 带有 Trait 约束 `T: B_1 + ... + B_k` 时，Debug 字典传递模式除传入 `JnTypeDict`（负责尺寸、对齐、复制、析构与 GC 追踪）外，同步为每个约束传入对应的见证函数表 **`JnWitnessDict`**（函数指针数组按 Trait 方法声明序排列，与 `VTable` 第 `6..` 槽同构）。按实例判定（§1.5 IT-9）：实例化点按具体实参匹配 `impl` 实体生成见证表，`__td` 前导保持 impl 层在前、方法层在后；
    - 泛型体内对 `x.m(args...)` 或 `T.f(args...)` 的调用经 `JnWitnessDict` 间接分派（参考执行器 `jrt.ts` 中由 `TypeDict.allowedMethods` 与 `rt.callBound` / `rt.callBoundStatic` 强校验方法归属，任何越界调用立即以 `TypeConfusion` 拦截）。
 3. **泛型类型并集约束 `<T: A | B>` 与类型集别名（2026-11-01 `P-17 v9` §2.4 落地）**：
    - **递归分类与位置门禁**：顶层 `type` 声明展开后含 `|`（或间接引用类型集别名如 `SignedInt`、`UnsignedInt`、`Int`、`Float`、`Numeric`）归类为 `TypeSetAlias`，仅允许出现在泛型类型形参约束位置 `<T: ...>` 或另一 `type` 右侧；用于变量、参数、返回值、字段等值类型位置报 **`E0343_TYPE_SET_IN_VALUE_POSITION`**；直接或间接循环引用报 **`E0342_CYCLIC_TYPE_OR_CONST`**；

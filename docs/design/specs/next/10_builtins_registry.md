@@ -17,7 +17,7 @@
    * `builtin` 层符号在所有 `.jn` / `.jni` 编译单元（含无 `Tapestry.toml` 的单文件模式与多模块包模式）中**无条件全局可见**，无需 `import`，内部属主标识为保留串 `"<builtin>"`；用户代码严禁使用 `@builtin(...)` 属性（违者报 **`E0112_UNKNOWN_ATTRIBUTE`**）；
    * 用户顶层声明与全局预置的 `builtin` 类型、类型别名、特征或内建错误重名时，报 **`E0317_DUPLICATE_NAME`**；
    * 用户包对名义内建类型（`Vec`、`String`、`SlotBuf`、`SlotPut`、`Range`、`RangeInclusive`、`Ordering`、`FaultCode`、`AnyError`、`BoundsError`、`CastError`、`StrError`）编写固有 `impl`、或手动 `impl` 五大自动标记特征（`TrivialCopy`、`SharedValue`、`UniqueMove`、`Send`、`Sync`）时，报 **`E0513_ORPHAN_IMPL`**；对关键字原语或切片（`i64`、`str`、`[]T`）编写固有 `impl` 在语法层报 **`E0105_PARSE_ERROR`**；
-   * 用户包**允许**为任何内建类型（含名义类型、标量、切片）实现本包自定义的 `trait`（如 `impl MyTrait for Vec<i64>`、`impl MyTrait for i64`）。
+   * 用户包**允许**为任何内建类型（含名义类型、标量、切片）实现本包自定义的 `trait`（如 `impl MyTrait for Vec<i64>`、`impl MyTrait for i64`；构造目标 `[2]i32`、`[]i32`、`(i32, i32)` 等按 [next/01 §1.5](../next/01_traits_and_generics.md) IT-1/IT-2 判定良构与实例适用性）。
 4. **机器生成 Schema 与阶段过滤规则**：
    * 四张表均包含 **`状态`（`现行` | `vnext`）** 与 **`实施阶段 / 依赖提案`** 列。`builtin-sync` 仅将阶段 1 条目导出为阶段 1 生成物；归属阶段 2+ 的条目（如表 2 中的 `ArenaError`、`HandleError`）在阶段 1 仅保留登记而不进入阶段 1 默认可见集；
    * 表 4 采用**一行一签名**或**齐次标量族笛卡尔积展开**（`isize` 与 `usize` 作为 `@builtin(target_alias)` 平台字长透明类型别名，自动继承目标定宽整数类型的全部常量、方法与 Trait）。

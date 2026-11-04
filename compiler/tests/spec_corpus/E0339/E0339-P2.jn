@@ -1,0 +1,14 @@
+// case: E0339-P2
+// spec: next/08 E0339 + P-24 §6.2（接收者实例与目标模式逐形参绑定后分派）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl W<i32> {
+  fn a(self) -> i64 { return 1 }
+}
+fn f() -> i64 {
+  val w: W<i32> = W { v: 1 }
+  return w.a()
+}

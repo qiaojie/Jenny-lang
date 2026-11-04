@@ -1,0 +1,15 @@
+// case: E0515-N5
+// spec: next/08 E0515 + P-24 §6.5（具体类型 bound 不满足同拒）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Tr { fn t(self) -> i64 }
+impl Tr for i64 {
+  fn t(self) -> i64 { return 1 }
+}
+fn g<T: Tr>(x: T) -> i64 { return x.t() }
+fn f() -> i64 {
+  val a: u8 = 1
+  return g(a)
+}

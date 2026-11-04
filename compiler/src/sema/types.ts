@@ -12,9 +12,10 @@ import type {
   CoreType,
   DesugarResult,
   FnSig,
+  MethodSig,
   ParamMode,
 } from "../hir/core_ast.ts";
-import { armTailExpr } from "../hir/core_ast.ts";
+import { armTailExpr, matchCorePattern } from "../hir/core_ast.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "./builtins.ts";
 
 export type Storage = "trivial" | "unique" | "shared";
@@ -205,7 +206,7 @@ export function storageClass(model: DesugarResult, ty: CoreType | null, seen: Se
     case "name": {
       if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal") return "trivial";
       // 自定义 drop 优先于 String / 字段归类，避免复制后双析构。
-      if (model.userDrop.has(ty.name)) return "unique";
+      if (hasCustomDrop(model, ty)) return "unique";
       if (ty.name === "String") return "shared";
       if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "AnyError") return "unique";
       if (seen.has(ty.name)) return "trivial";
@@ -515,13 +516,11 @@ function callSig(
       if (bi !== undefined) return { sig: bi.sig, substEnv: argMap(bi.sig.typeParams, [rt.inner]) };
     }
     const key = receiverKey(rt);
+    {
+      const hit = selectMethodSig(model, rt, c.name);
+      if (hit !== null) return { sig: hit.ms.sig, substEnv: hit.substEnv };
+    }
     if (key !== null) {
-      const user = model.sigs.get(`${key}.${c.name}`);
-      if (user !== undefined) {
-        const st = model.structs.get(key);
-        const env2 = st !== undefined && st.typeParams.length > 0 && rt.kind === "name" ? argMap(st.typeParams, rt.args) : new Map<string, CoreType>();
-        return { sig: user, substEnv: env2 };
-      }
       const bi = lookupBuiltinMethod(model, key, c.name);
       if (bi !== undefined) {
         const base = autoDeref(rt);
@@ -592,6 +591,66 @@ function receiverKey(ty: CoreType): string | null {
   return null;
 }
 
+/**
+ * P-24/R8：按接收者类型在 impl 候选中做目标模式匹配，选出唯一提供者。
+ * 非默认提供者（固有/impl 自带方法体）优先于 trait 默认织入（§10.8）。
+ * substEnv = impl 形参 → 实参绑定表（签名里的 impl 形参名经它代换）。
+ */
+export function selectMethodSig(
+  model: DesugarResult,
+  rt: CoreType,
+  name: string,
+): { ms: MethodSig; substEnv: ReadonlyMap<string, CoreType> } | null {
+  const key = receiverKey(rt);
+  const t = autoDeref(rt);
+  const cands = [
+    ...(key !== null ? (model.methodSigs.get(`${key}.${name}`) ?? []) : []),
+    ...(model.methodSigs.get(`*.${name}`) ?? []),
+  ];
+  if (cands.length === 0) return null;
+  const hits: { ms: MethodSig; env: ReadonlyMap<string, CoreType> }[] = [];
+  for (const ms of cands) {
+    const env = matchCorePattern(ms.target, new Set(ms.implTps), t);
+    if (env !== null) hits.push({ ms, env });
+  }
+  if (hits.length === 0) return null;
+  const pick = (hits.filter((h) => !h.ms.viaDefault)[0] ?? hits[0])!;
+  return { ms: pick.ms, substEnv: pick.env };
+}
+
+/** 算符候选的同一选择（operands 基类型为接收者类型） */
+export function selectOperator(
+  model: DesugarResult,
+  rt: CoreType,
+  op: string,
+  arity: number,
+): { ms: MethodSig; substEnv: ReadonlyMap<string, CoreType> } | null {
+  const key = receiverKey(rt);
+  const t = autoDeref(rt);
+  const cands = [
+    ...(key !== null ? (model.operators?.get(`${key}.${op}.${arity}`) ?? []) : []),
+    ...(model.operators?.get(`*.${op}.${arity}`) ?? []),
+  ];
+  for (const pass of [cands.filter((m) => !m.viaDefault), cands]) {
+    for (const ms of pass) {
+      const env = matchCorePattern(ms.target, new Set(ms.implTps), t);
+      if (env !== null) return { ms, substEnv: env };
+    }
+  }
+  return null;
+}
+
+/** 类型是否有覆盖本实例的自定义 drop（实例级判定：impl 目标须匹配） */
+export function hasCustomDrop(model: DesugarResult, ty: CoreType): boolean {
+  const t = autoDeref(ty);
+  const key = receiverKey(t);
+  const cands = [
+    ...(key !== null ? (model.userDrop.get(key) ?? []) : []),
+    ...(model.userDrop.get("*") ?? []),
+  ];
+  return cands.some((ms) => matchCorePattern(ms.target, new Set(ms.implTps), t) !== null);
+}
+
 /** 方法 / 调用的返回类型（实参代换后） */
 function callRet(
   model: DesugarResult,
@@ -626,13 +685,11 @@ export function builtinSig(
       if (bi !== undefined) return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, [rt.inner]) };
     }
     const key = receiverKey(rt);
+    {
+      const hit = selectMethodSig(model, rt, c.name);
+      if (hit !== null) return { sig: hit.ms.sig, builtin: null, substEnv: hit.substEnv };
+    }
     if (key !== null) {
-      const user = model.sigs.get(`${key}.${c.name}`);
-      if (user !== undefined) {
-        const st = model.structs.get(key);
-        const env2 = st !== undefined && st.typeParams.length > 0 && rt.kind === "name" ? argMap(st.typeParams, rt.args) : new Map<string, CoreType>();
-        return { sig: user, builtin: null, substEnv: env2 };
-      }
       const bi = lookupBuiltinMethod(model, key, c.name);
       if (bi !== undefined) {
         const base = autoDeref(rt);
@@ -773,17 +830,9 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
       const t = inferType(model, e.target, env);
       if (t === null) return null;
       const base = autoDeref(t);
-      if (base.kind === "name") {
-        const opFnKey = model.operators?.get(`${base.name}.[].2`);
-        if (opFnKey !== undefined) {
-          const sig = model.sigs.get(opFnKey);
-          if (sig?.ret != null) {
-            const st = model.structs.get(base.name) ?? model.enums.get(base.name);
-            const substEnv =
-              st !== undefined && st.typeParams.length > 0 ? argMap(st.typeParams, base.args) : new Map<string, CoreType>();
-            return subst(sig.ret, substEnv);
-          }
-        }
+      {
+        const opHit = selectOperator(model, base, "[]", 2);
+        if (opHit !== null && opHit.ms.sig.ret != null) return subst(opHit.ms.sig.ret, opHit.substEnv);
       }
       if (e.index.kind === "struct" && (e.index.typeName === "Range" || e.index.typeName === "RangeInclusive")) {
         if (base.kind === "name" && (base.name === "String" || base.name === "str" || base.name === "literal")) {
@@ -851,17 +900,9 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
           const ot = inferType(model, e.exprs[0]!, env);
           if (ot === null) return null;
           const base = autoDeref(ot);
-          if (base.kind === "name") {
-            const opFnKey = model.operators?.get(`${base.name}.${e.op}.1`);
-            if (opFnKey !== undefined) {
-              const sig = model.sigs.get(opFnKey);
-              if (sig?.ret != null) {
-                const st = model.structs.get(base.name) ?? model.enums.get(base.name);
-                const substEnv =
-                  st !== undefined && st.typeParams.length > 0 ? argMap(st.typeParams, base.args) : new Map<string, CoreType>();
-                return subst(sig.ret, substEnv);
-              }
-            }
+          {
+            const opHit = selectOperator(model, base, e.op, 1);
+            if (opHit !== null && opHit.ms.sig.ret != null) return subst(opHit.ms.sig.ret, opHit.substEnv);
           }
           return ot;
         }
@@ -880,17 +921,11 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
           const lt = inferType(model, e.exprs[0]!, env);
           if (lt === null) return null;
           const base = autoDeref(lt);
+          {
+            const opHit = selectOperator(model, base, e.op, 2);
+            if (opHit !== null && opHit.ms.sig.ret != null) return subst(opHit.ms.sig.ret, opHit.substEnv);
+          }
           if (base.kind === "name") {
-            const opFnKey = model.operators?.get(`${base.name}.${e.op}.2`);
-            if (opFnKey !== undefined) {
-              const sig = model.sigs.get(opFnKey);
-              if (sig?.ret != null) {
-                const st = model.structs.get(base.name) ?? model.enums.get(base.name);
-                const substEnv =
-                  st !== undefined && st.typeParams.length > 0 ? argMap(st.typeParams, base.args) : new Map<string, CoreType>();
-                return subst(sig.ret, substEnv);
-              }
-            }
             if (e.op === "+" && (base.name === "String" || base.name === "str" || base.name === "literal")) {
               return name("String");
             }

@@ -5,7 +5,7 @@
 // milestone: M5
 
 struct Gb<T> { v: T }
-impl Gb<T> { pub fn me(self) -> Self { return self } }
+impl<T> Gb<T> { pub fn me(self) -> Self { return self } }
 fn bad() -> i64 {
   var a: Gb<bool> = Gb<bool> { v: true }
   val c: Gb<i64> = a.me()

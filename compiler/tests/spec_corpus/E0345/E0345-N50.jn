@@ -1,0 +1,8 @@
+// case: E0345-N50
+// spec: core/01 §1.4（泛型字段默认值在声明处按刚性形参检查）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct G<T> { a: T = 1 }
+fn f() -> i32 { return 1 }

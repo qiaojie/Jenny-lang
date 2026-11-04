@@ -157,6 +157,8 @@ export interface SlotBufV {
   readonly cap: number;
   readonly res: Res;
   readonly cells: (Cell | null)[];
+  /** S2.1b-3：元素字典（`impl<T> Tr for SlotBuf<T>` 的 impl 层实参） */
+  readonly dicts?: readonly Value[];
 }
 export interface StrBuf {
   readonly res: Res | null; // null = 静态区（literal），永不释放
@@ -204,8 +206,13 @@ export interface TypeDict {
   readonly needsDrop: boolean;
   readonly allowedMethods: ReadonlySet<string> | null;
   /** R7-B2：泛型名义类型的实例实参字典（`W<i32>` 的字典 → [i32 的字典]）——
-      bound 关联函数 `T.f()` 经 callBoundStatic 由此取 impl 层字典 */
-  readonly instanceDicts?: readonly TypeDict[];
+      bound 关联函数 `T.f()` 经 callBoundStatic 由此取 impl 层字典。
+      R8：常量实参位存 IntV，故元素类型放宽为 Value */
+  readonly instanceDicts?: readonly Value[];
+  /** R8：头名（`W<i32>` → "W"、`[3]u8` → "arr"、`heap T` → "heap"）——目标模式按头分桶 */
+  readonly head?: string;
+  /** R8：`[N]T` 字典的长度位（arr 模式的常量匹配） */
+  readonly arrLen?: bigint;
 }
 export type Value =
   | bigint
@@ -264,6 +271,36 @@ function combine(parts: readonly ("trivial" | "shared" | "unique")[]): "trivial"
   return "trivial";
 }
 
+/** R8：impl 目标模式的运行期序列化（生成器经 patOfType 产出；jrt 仅消费） */
+export type RPat =
+  | { readonly k: "v"; readonly n: string }
+  | { readonly k: "h"; readonly n: string; readonly a: readonly RPat[] }
+  | { readonly k: "c"; readonly v: bigint | null; readonly bind: string | null }
+  | { readonly k: "arr"; readonly len: bigint | null; readonly lenBind: string | null; readonly e: RPat }
+  | { readonly k: "s"; readonly e: RPat }
+  | { readonly k: "tup"; readonly a: readonly RPat[] }
+  | { readonly k: "nul"; readonly e: RPat }
+  | { readonly k: "ref"; readonly c: string; readonly e: RPat }
+  | { readonly k: "fn"; readonly p: readonly RPat[]; readonly r: RPat | null }
+  | { readonly k: "any" }
+  | { readonly k: "never" };
+
+/** R8：方法/算符分派的 impl 元数据（emitMethodAndOp 按 impl 实体下发） */
+export interface ImplMeta {
+  /** impl 层形参名（__td 序）——匹配环境按此序取 impl 层字典 */
+  readonly tps?: readonly string[];
+  /** impl 目标模式——接收者值字典树按此选出唯一 impl */
+  readonly pat?: RPat | null;
+  /** 每个 __td 槽对应的顶层目标实参位——匹配环境未覆盖该形参名时按位取数 */
+  readonly tpPos?: readonly (number | null)[];
+  /** impl 层类型集形参候选表（与 tps 对齐；无类型集位为 null） */
+  readonly implTsCands?: readonly (readonly string[] | null)[];
+  /** 结构性 impl 标识（callStatic 的静态直选） */
+  readonly id?: string;
+  /** P-24 §10.8：trait 默认织入的提供者——固有/写明候选先行匹配 */
+  readonly viaDefault?: boolean;
+}
+
 export interface MethodDef {
   readonly self: SelfMode | null;
   readonly fn: (...args: Value[]) => Value;
@@ -274,6 +311,7 @@ export interface MethodDef {
   /** R7-B2：方法层类型集约束形参的候选表（与 dictArgs 对齐；无类型集位为 null）——
       dyn/bound 分派时按注解字典名折算 __ts 序号 */
   readonly tsCands?: readonly (readonly string[] | null)[];
+  readonly impl?: ImplMeta;
 }
 
 export interface OperatorDef {
@@ -282,6 +320,9 @@ export interface OperatorDef {
   readonly self: SelfMode;
   readonly argModes: readonly ("read" | "mut" | "own")[];
   readonly fn: (...args: Value[]) => Value;
+  readonly dictArity?: number;
+  readonly tsCands?: readonly (readonly string[] | null)[];
+  readonly impl?: ImplMeta;
 }
 
 export interface DropEvent {
@@ -381,7 +422,7 @@ export class Runtime {
       ],
     ],
   ]);
-  private readonly operators = new Map<string, Map<string, OperatorDef>>();
+  private readonly operators = new Map<string, Map<string, OperatorDef[]>>();
   readonly events: DropEvent[] = [];
   private steps = 0;
   private readonly budget: number;
@@ -435,13 +476,20 @@ export class Runtime {
     self: SelfMode,
     argModes: readonly ("read" | "mut" | "own")[],
     fn: (...args: Value[]) => Value,
+    dictArity = 0,
+    tsCands: readonly (readonly string[] | null)[] = [],
+    impl?: ImplMeta,
   ): void {
     let m = this.operators.get(t);
     if (m === undefined) {
       m = new Map();
       this.operators.set(t, m);
     }
-    m.set(`${op}#${arity}`, { op, arity, self, argModes, fn });
+    const key = `${op}#${arity}`;
+    const def: OperatorDef = { op, arity, self, argModes, fn, dictArity, tsCands, impl };
+    const list = m.get(key);
+    if (list === undefined) m.set(key, [def]);
+    else list.push(def);
   }
 
   tick(): void {
@@ -886,6 +934,7 @@ export class Runtime {
       trivialCopy: st === "trivial",
       needsDrop: st === "unique" || st === "shared",
       allowedMethods: allowed,
+      head: name,
     };
   }
 
@@ -894,17 +943,39 @@ export class Runtime {
   }
 
   /** R7-B2：泛型名义类型的字典（`W<i32>` → name "W<i32>" + instanceDicts [i32 字典]）——
-      bound 泛型形参 `T := W<i32>` 的字典携带 impl 层实参，`T.f()` 经此取回 */
-  dictOfInst(name: string, instDicts: readonly TypeDict[], site: string, allowedMethods?: readonly string[] | null): TypeDict {
+      bound 泛型形参 `T := W<i32>` 的字典携带 impl 层实参，`T.f()` 经此取回。
+      R8：meta 由发射侧 evalLayout 给出（唯一布局真值），缺省回退按名查表 */
+  dictOfInst(
+    name: string,
+    instDicts: readonly Value[],
+    site: string,
+    allowedMethods?: readonly string[] | null,
+    meta?: { size: bigint; align: bigint } | null,
+  ): TypeDict {
     const full = instDicts.length > 0
-      ? `${name}<${instDicts.map((d) => d.name ?? "?").join(",")}>`
+      ? `${name}<${instDicts.map((d) => this.dictName(d)).join(",")}>`
       : name;
-    return { ...this.dictOfType(full, site, allowedMethods), instanceDicts: instDicts };
+    const d = this.dictOfType(full, site, allowedMethods);
+    return {
+      ...d,
+      ...(meta !== null && meta !== undefined ? { size: meta.size, align: meta.align } : {}),
+      instanceDicts: instDicts,
+      head: name,
+    };
   }
 
   /** R7-B2：转发外层字典但换见证白名单（调用方 bound 与被调 bound 不同时换壳） */
   withAllowed(td: TypeDict, allowedMethods: readonly string[] | null): TypeDict {
     return { ...td, allowedMethods: allowedMethods === null ? null : new Set(allowedMethods) };
+  }
+
+  /** 字典名：TypeDict 取 name，常量位 IntV 取其数值文本（`W<i32,3>` 序列化） */
+  private dictName(d: Value): string {
+    if (d !== null && typeof d === "object" && "k" in d) {
+      if (d.k === "tdict") return d.name ?? "?";
+      if (d.k === "int") return `${d.v}`;
+    }
+    return "?";
   }
 
   /** R7-B2：定长数组 `[N]T` 的字典——布局 = N × 元素布局（`sizeof<[2]T>` 须给出 2*sizeof<T>） */
@@ -922,6 +993,8 @@ export class Runtime {
       needsDrop: elem.needsDrop,
       allowedMethods: allowedMethods == null ? null : new Set(allowedMethods),
       instanceDicts: [elem],
+      head: "arr",
+      arrLen: len,
     };
   }
 
@@ -1733,15 +1806,16 @@ export class Runtime {
       (baseA.k === "rec" || baseA.k === "enum") &&
       baseA.t !== "[]"
     ) {
-      const opDef = this.operators.get(baseA.t)?.get(`${op}#2`);
-      if (opDef !== undefined) {
+      const opSel = this.selectDef(this.operators.get(baseA.t)?.get(`${op}#2`), this.recvNode(baseA));
+      if (opSel !== null) {
+        const { m: opDef, env } = opSel;
         const selfArg = this.prepOpSelf(opDef, a0, site);
         const rhsArg = this.prepOpArg(opDef.argModes[0], b0, site);
-        return opDef.fn(selfArg, rhsArg);
+        return opDef.fn(...this.leadOf(opDef, env, undefined, opSel.node), selfArg, rhsArg);
       }
       if (op === "<" || op === "<=" || op === ">" || op === ">=") {
-        const cmpMethod = this.methods.get(baseA.t)?.get("cmp");
-        if (cmpMethod !== undefined) {
+        const cmpMethod = (this.methods.get(baseA.t)?.get("cmp")?.length ?? 0) > 0;
+        if (cmpMethod) {
           const selfArg = isLoc(a0) ? a0 : this.tmp(a0, site);
           const rhsArg = isLoc(b0) ? b0 : this.tmp(b0, site);
           const ord = this.call(selfArg, "cmp", [rhsArg], site);
@@ -1849,9 +1923,9 @@ export class Runtime {
       (baseA.k === "rec" || baseA.k === "enum") &&
       baseA.t !== "[]"
     ) {
-      const opDef = this.operators.get(baseA.t)?.get(`${op}#1`);
-      if (opDef !== undefined) {
-        return opDef.fn(this.prepOpSelf(opDef, a0, site));
+      const opSel = this.selectDef(this.operators.get(baseA.t)?.get(`${op}#1`), this.recvNode(baseA));
+      if (opSel !== null) {
+        return opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), this.prepOpSelf(opSel.m, a0, site));
       }
     }
     if (op === "!" && typeof a === "boolean") return !a;
@@ -1865,11 +1939,12 @@ export class Runtime {
   binopForType(typeName: string, op: string, a0: Value, b0: Value, site: string): Value {
     if (op === "==") return this.eq(a0, b0, site);
     if (op === "!=") return !this.eq(a0, b0, site);
-    const opDef = this.operators.get(typeName)?.get(`${op}#2`);
-    if (opDef !== undefined) {
-      const selfArg = this.prepOpSelf(opDef, a0, site);
-      const rhsArg = this.prepOpArg(opDef.argModes[0], b0, site);
-      return opDef.fn(selfArg, rhsArg);
+    const aD = this.deref(this.val(a0, site), site);
+    const opSel = this.selectDef(this.operators.get(typeName)?.get(`${op}#2`), this.recvNode(aD));
+    if (opSel !== null) {
+      const selfArg = this.prepOpSelf(opSel.m, a0, site);
+      const rhsArg = this.prepOpArg(opSel.m.argModes[0], b0, site);
+      return opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), selfArg, rhsArg);
     }
     // B-α：整数注解宽先 coerce 两个操作数再算——`a(i8) + 200` 在 i16 位按 i16 运算，
     // 否则值标签定宽让 i8 操作数在 binop 内提前溢出（E0345-P1 wrong-code）
@@ -1891,9 +1966,10 @@ export class Runtime {
 
   /** 按指定候选类型 `typeName` 执行一元运算（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4） */
   unopForType(typeName: string, op: string, a0: Value, site: string): Value {
-    const opDef = this.operators.get(typeName)?.get(`${op}#1`);
-    if (opDef !== undefined) {
-      return opDef.fn(this.prepOpSelf(opDef, a0, site));
+    const aD = this.deref(this.val(a0, site), site);
+    const opSel = this.selectDef(this.operators.get(typeName)?.get(`${op}#1`), this.recvNode(aD));
+    if (opSel !== null) {
+      return opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), this.prepOpSelf(opSel.m, a0, site));
     }
     const res = this.unop(op, a0, site);
     if (isIntTy(typeName) && isInt(res)) {
@@ -1931,14 +2007,15 @@ export class Runtime {
     if ((a.k === "enum" && b.k === "enum") || (a.k === "rec" && b.k === "rec")) {
       if (a.t !== b.t) return false;
       if (a.t !== "[]") {
-        const opEq = this.operators.get(a.t)?.get("==#2");
-        if (opEq !== undefined) {
-          const selfArg = this.prepOpSelf(opEq, isLoc(a0) ? a0 : this.tmpBorrow(a, site), site);
-          const rhsArg = this.prepOpArg(opEq.argModes[0], isLoc(b0) ? b0 : this.tmpBorrow(b, site), site);
-          return this.truth(opEq.fn(selfArg, rhsArg), site);
+        const aNode = this.recvNode(a);
+        const opSel = this.selectDef(this.operators.get(a.t)?.get("==#2"), aNode);
+        if (opSel !== null) {
+          const selfArg = this.prepOpSelf(opSel.m, isLoc(a0) ? a0 : this.tmpBorrow(a, site), site);
+          const rhsArg = this.prepOpArg(opSel.m.argModes[0], isLoc(b0) ? b0 : this.tmpBorrow(b, site), site);
+          return this.truth(opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), selfArg, rhsArg), site);
         }
-        const mEq = this.methods.get(a.t)?.get("eq");
-        if (mEq !== undefined) {
+        const mEq = (this.methods.get(a.t)?.get("eq")?.length ?? 0) > 0;
+        if (mEq) {
           const selfArg = isLoc(a0) ? a0 : this.tmpBorrow(a, site);
           const rhsArg = isLoc(b0) ? b0 : this.tmpBorrow(b, site);
           return this.truth(this.call(selfArg, "eq", [rhsArg], site), site);
@@ -1994,8 +2071,8 @@ export class Runtime {
     if (a !== null && b !== null && typeof a === "object" && typeof b === "object" && "k" in a && "k" in b) {
       if ((a.k === "rec" && b.k === "rec") || (a.k === "enum" && b.k === "enum")) {
         if (a.t !== "[]") {
-          const mCmp = this.methods.get(a.t)?.get("cmp");
-          if (mCmp !== undefined) {
+          const mCmp = (this.methods.get(a.t)?.get("cmp")?.length ?? 0) > 0;
+          if (mCmp) {
             const selfArg = isLoc(a0) ? a0 : this.tmpBorrow(a, site);
             const rhsArg = isLoc(b0) ? b0 : this.tmpBorrow(b, site);
             const ord = this.call(selfArg, "cmp", [rhsArg], site);
@@ -2052,8 +2129,8 @@ export class Runtime {
           }
           return h;
         }
-        const mHash = this.methods.get(v.t)?.get("hash");
-        if (mHash !== undefined) {
+        const mHash = (this.methods.get(v.t)?.get("hash")?.length ?? 0) > 0;
+        if (mHash) {
           const selfArg = isLoc(v0) ? v0 : this.tmpBorrow(v, site);
           const res = this.call(selfArg, "hash", [], site);
           return isInt(res) ? BigInt.asUintN(64, res.v) : 0n;
@@ -2066,8 +2143,8 @@ export class Runtime {
         return h;
       }
       if (v.k === "enum") {
-        const mHash = this.methods.get(v.t)?.get("hash");
-        if (mHash !== undefined) {
+        const mHash = (this.methods.get(v.t)?.get("hash")?.length ?? 0) > 0;
+        if (mHash) {
           const selfArg = isLoc(v0) ? v0 : this.tmpBorrow(v, site);
           const res = this.call(selfArg, "hash", [], site);
           return isInt(res) ? BigInt.asUintN(64, res.v) : 0n;
@@ -2114,11 +2191,11 @@ export class Runtime {
       (base.k === "rec" || base.k === "enum") &&
       base.t !== "[]"
     ) {
-      const opDef = this.operators.get(base.t)?.get("[]#2");
-      if (opDef !== undefined) {
-        const selfArg = this.prepOpSelf(opDef, place, site);
-        const idxArg = this.prepOpArg(opDef.argModes[0], i0, site);
-        return this.tmpRval(opDef.fn(selfArg, idxArg), site);
+      const opSel = this.selectDef(this.operators.get(base.t)?.get("[]#2"), this.recvNode(base));
+      if (opSel !== null) {
+        const selfArg = this.prepOpSelf(opSel.m, place, site);
+        const idxArg = this.prepOpArg(opSel.m.argModes[0], i0, site);
+        return this.tmpRval(opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), selfArg, idxArg), site);
       }
     }
     const iv = this.val(i0, site);
@@ -2211,12 +2288,12 @@ export class Runtime {
       (base.k === "rec" || base.k === "enum") &&
       base.t !== "[]"
     ) {
-      const opDef = this.operators.get(base.t)?.get("[]=#3");
-      if (opDef !== undefined) {
-        const selfArg = this.prepOpSelf(opDef, place, site);
-        const idxArg = this.prepOpArg(opDef.argModes[0], i0, site);
-        const valArg = this.prepOpArg(opDef.argModes[1], rhs0, site);
-        const res = opDef.fn(selfArg, idxArg, valArg);
+      const opSel = this.selectDef(this.operators.get(base.t)?.get("[]=#3"), this.recvNode(base));
+      if (opSel !== null) {
+        const selfArg = this.prepOpSelf(opSel.m, place, site);
+        const idxArg = this.prepOpArg(opSel.m.argModes[0], i0, site);
+        const valArg = this.prepOpArg(opSel.m.argModes[1], rhs0, site);
+        const res = opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), selfArg, idxArg, valArg);
         this.discard(res, site);
         return;
       }
@@ -2237,8 +2314,10 @@ export class Runtime {
       (base.k === "rec" || base.k === "enum") &&
       base.t !== "[]"
     ) {
-      const opDef = this.operators.get(base.t)?.get(`${binOp}#2`);
-      if (opDef !== undefined) {
+      const opSel = this.selectDef(this.operators.get(base.t)?.get(`${binOp}#2`), this.recvNode(base));
+      if (opSel !== null) {
+        const opDef = opSel.m;
+        const opLead = this.leadOf(opDef, opSel.env, undefined, opSel.node);
         const rhsArg = this.prepOpArg(opDef.argModes[0], rhs0, site);
         if (opDef.self === "own") {
           this.checkLoc(loc, site);
@@ -2246,7 +2325,7 @@ export class Runtime {
             const oldVal = loc.cell.value;
             loc.cell.state = "moved";
             loc.cell.gen++;
-            const nextVal = opDef.fn(oldVal, rhsArg);
+            const nextVal = opDef.fn(...opLead, oldVal, rhsArg);
             loc.cell.value = nextVal;
             loc.cell.state = "alive";
             loc.cell.gen++;
@@ -2259,13 +2338,13 @@ export class Runtime {
           if (r.mv.has(last)) throw new Violation("READ_MOVED", `字段 ${r.t}.${last} 已移出`, site);
           const oldVal = r.f[last];
           r.mv.add(last);
-          const nextVal = opDef.fn(oldVal, rhsArg);
+          const nextVal = opDef.fn(...opLead, oldVal, rhsArg);
           r.mv.delete(last);
           r.f[last] = nextVal;
           loc.cell.gen++;
           return;
         }
-        const nextVal = opDef.fn(loc, rhsArg);
+        const nextVal = opDef.fn(...opLead, loc, rhsArg);
         if (isCell) {
           this.store(target as Cell, nextVal, site);
         } else {
@@ -2307,7 +2386,9 @@ export class Runtime {
   // R2：方法表与调用（core/02 §2.5；surface/03）
   // =========================================================================
 
-  private readonly methods = new Map<string, Map<string, MethodDef>>();
+  private readonly methods = new Map<string, Map<string, MethodDef[]>>();
+  /** R8：结构性 impl 标识 → 提供者（`implId#member`；callStatic 静态直选） */
+  private readonly methodById = new Map<string, MethodDef>();
 
   defineMethod(
     t: string,
@@ -2317,23 +2398,217 @@ export class Runtime {
     implArity = 0,
     dictArity = 0,
     tsCands: readonly (readonly string[] | null)[] = [],
+    impl?: ImplMeta,
   ): void {
     let m = this.methods.get(t);
     if (m === undefined) {
       m = new Map();
       this.methods.set(t, m);
     }
-    m.set(name, { self, fn, implArity, dictArity, tsCands });
+    const def: MethodDef = { self, fn, implArity, dictArity, tsCands, impl };
+    const list = m.get(name);
+    if (list === undefined) m.set(name, [def]);
+    else list.push(def);
+    if (impl?.id !== undefined) this.methodById.set(`${impl.id}#${name}`, def);
   }
 
-  /** R7-B2：接收者值上的 impl 层实例字典——缺失/不足是内部不一致，fail-closed 报错不猜值 */
-  private instDicts(base: Value, need: number, site: string): readonly Value[] {
-    if (need === 0) return [];
-    const d = base !== null && typeof base === "object" && "dicts" in base ? (base as { dicts?: readonly Value[] }).dicts : undefined;
-    if (d === undefined || d.length < need) {
-      throw new TypeConfusion(`jrt：方法分派需要 ${need} 个 impl 层实例字典，接收者值 ${describe(base)} 未携带 @${site}`);
+  // ---- R8：impl 目标模式分派 -------------------------------------------------
+
+  /** 接收者值 → 字典树节点（{head, args}；args = 值携带的实例字典，缺省按无参模式处理） */
+  private recvNode(base: Value): { head: string; args: readonly Value[]; arrLen?: bigint } | null {
+    if (base !== null && typeof base === "object" && "k" in base) {
+      if (base.k === "rec" || base.k === "enum") {
+        if (base.t === "[]") {
+          // 元组/定长数组：构造方若下发整体字典（dicts[0] 为 tdict），按其形态分派
+          const w = (base as { dicts?: readonly Value[] }).dicts;
+          const d0 = w?.[0];
+          if (w?.length === 1 && d0 !== null && typeof d0 === "object" && "k" in d0 && d0.k === "tdict") {
+            return this.dictNode(d0);
+          }
+          return { head: "[]", args: w ?? [] };
+        }
+        return { head: base.t, args: (base as { dicts?: readonly Value[] }).dicts ?? [] };
+      }
+      if (base.k === "vec") return { head: "Vec", args: (base as { dicts?: readonly Value[] }).dicts ?? [] };
+      if (base.k === "slotbuf") return { head: "SlotBuf", args: (base as { dicts?: readonly Value[] }).dicts ?? [] };
+      if (base.k === "str") return { head: "String", args: [] };
+      if (base.k === "int") return { head: base.w ?? "i64", args: [] };
+      if (base.k === "char") return { head: "char", args: [] };
+      if (base.k === "view") return { head: base.sb !== null ? "str" : "[]", args: [] };
+      if (base.k === "hfn") return { head: "fn", args: [] };
+      return null;
     }
-    return d.slice(0, need);
+    if (typeof base === "boolean") return { head: "bool", args: [] };
+    if (typeof base === "number") return { head: "f64", args: [] };
+    if (typeof base === "bigint") return { head: "i64", args: [] };
+    return null;
+  }
+
+  private dictNode(td: TypeDict): { head: string; args: readonly Value[]; arrLen?: bigint } {
+    const head = td.head ?? (td.name !== null && td.name.includes("<") ? td.name.slice(0, td.name.indexOf("<")) : (td.name ?? "?"));
+    return { head, args: td.instanceDicts ?? [], arrLen: td.arrLen };
+  }
+
+  /** 头名归一（与 decl_check normHead 同口径：isize→i64、usize→u64） */
+  private normHead(n: string): string {
+    return n === "isize" ? "i64" : n === "usize" ? "u64" : n;
+  }
+
+  /** 两个字典实参的相等判定（非线性模式的重复变量位）：TypeDict 按名，IntV 按值 */
+  private dictArgEq(a: Value, b: Value): boolean {
+    const ka = a !== null && typeof a === "object" && "k" in a ? a.k : null;
+    const kb = b !== null && typeof b === "object" && "k" in b ? b.k : null;
+    if (ka === "tdict" && kb === "tdict") {
+      const na = (a as TypeDict).name ?? "";
+      const nb = (b as TypeDict).name ?? "";
+      return na === nb || this.normHead(na) === this.normHead(nb);
+    }
+    if (ka === "int" && kb === "int") return (a as IntV).v === (b as IntV).v;
+    return a === b;
+  }
+
+  /**
+   * 目标模式对运行期字典实参的匹配（pat 经 patOfType 序列化下发）：
+   * `v`/`c.bind`/`arr.lenBind` 位绑入 env；非线性重复位按 dictArgEq 判等。
+   * arg 可以是 TypeDict（类型位）、IntV（常量位）或字典树节点 {head,args}（顶层接收者）。
+   */
+  private matchRPat(
+    pat: RPat,
+    arg: Value | { head: string; args: readonly Value[]; arrLen?: bigint },
+    env: Map<string, Value>,
+  ): boolean {
+    const isTd = arg !== null && typeof arg === "object" && "k" in arg && arg.k === "tdict";
+    const node = isTd
+      ? this.dictNode(arg as TypeDict)
+      : arg !== null && typeof arg === "object" && "head" in arg && "args" in arg
+        ? (arg as { head: string; args: readonly Value[]; arrLen?: bigint })
+        : null;
+    if (pat.k === "v") {
+      const prev = env.get(pat.n);
+      if (prev !== undefined) return this.dictArgEq(prev, arg as Value);
+      env.set(pat.n, arg as Value);
+      return true;
+    }
+    if (pat.k === "c") {
+      // 常量位：实参须是 IntV（或 bigint）；bind 绑名，否则按值比
+      const cv = isInt(arg as Value) ? (arg as IntV).v : typeof arg === "bigint" ? arg : null;
+      if (cv === null) return false;
+      if (pat.bind !== null) {
+        const prev = env.get(pat.bind);
+        if (prev !== undefined) return this.dictArgEq(prev, arg as Value);
+        env.set(pat.bind, arg as Value);
+        return true;
+      }
+      return pat.v !== null && pat.v === cv;
+    }
+    if (node === null) return false;
+    switch (pat.k) {
+      case "h": {
+        if (this.normHead(node.head) !== this.normHead(pat.n)) return false;
+        if (node.args.length !== pat.a.length) return false;
+        return pat.a.every((p, i) => this.matchRPat(p, node.args[i]!, env));
+      }
+      case "arr": {
+        if (node.head !== "arr") return false;
+        if (pat.lenBind !== null) {
+          const prev = env.get(pat.lenBind);
+          const nv = this.int(node.arrLen ?? 0n, "isize");
+          if (prev !== undefined) return this.dictArgEq(prev, nv);
+          env.set(pat.lenBind, nv);
+        } else if (pat.len !== null && (node.arrLen === undefined || node.arrLen !== pat.len)) {
+          return false;
+        }
+        return node.args.length >= 1 && this.matchRPat(pat.e, node.args[0]!, env);
+      }
+      case "s": return node.head === "[]" && node.args.length >= 1 && this.matchRPat(pat.e, node.args[0]!, env);
+      case "tup":
+        return node.head === "tup" && node.args.length === pat.a.length && pat.a.every((p, i) => this.matchRPat(p, node.args[i]!, env));
+      case "nul": return node.head === "T?" && node.args.length >= 1 && this.matchRPat(pat.e, node.args[0]!, env);
+      case "ref": return node.head === pat.c && node.args.length >= 1 && this.matchRPat(pat.e, node.args[0]!, env);
+      case "fn": {
+        if (node.head !== "fn") return false;
+        const want = pat.p.length + (pat.r !== null ? 1 : 0);
+        if (node.args.length !== want) return false;
+        if (!pat.p.every((p, i) => this.matchRPat(p, node.args[i]!, env))) return false;
+        return pat.r === null || this.matchRPat(pat.r, node.args[pat.p.length]!, env);
+      }
+      case "any": return true;
+      default: return false;
+    }
+  }
+
+  /** 候选选择：写明/固有候选先于 trait 默认织入（P-24 §10.8）；无模式候选仅在无模式信息时兜底 */
+  private selectDef<M extends { impl?: ImplMeta }>(
+    list: readonly M[] | undefined,
+    node: { head: string; args: readonly Value[]; arrLen?: bigint } | null,
+  ): { m: M; env: Map<string, Value>; node: { head: string; args: readonly Value[]; arrLen?: bigint } | null } | null {
+    if (list === undefined || list.length === 0) return null;
+    for (const pass of [false, true]) {
+      for (const m of list) {
+        if ((m.impl?.viaDefault ?? false) !== pass) continue;
+        const env = new Map<string, Value>();
+        if (m.impl?.pat === undefined || m.impl.pat === null) {
+          if (list.length === 1 || node === null) return { m, env, node };
+          continue;
+        }
+        if (node === null) continue;
+        if (this.matchRPat(m.impl.pat, node, env)) return { m, env, node };
+      }
+    }
+    return null;
+  }
+
+  /** impl 层字典：按 tps 序取——模式变量位由匹配环境绑定；具体实参位（如
+      `impl Sz for Vec<i64>` 的派生形参名）按 tpPos 回取节点实参 */
+  private implDictsOf(
+    impl: ImplMeta | undefined,
+    env: ReadonlyMap<string, Value>,
+    node: { head: string; args: readonly Value[]; arrLen?: bigint } | null,
+  ): Value[] {
+    return (impl?.tps ?? []).map((n, i) => {
+      const bound = env.get(n);
+      if (bound !== undefined) return bound;
+      const pos = impl?.tpPos?.[i];
+      const v = pos !== null && pos !== undefined ? (node?.args[pos] ?? null) : null;
+      // fail-closed：impl 形参既未被模式绑定也无目标位可取——正常程序不会到这里
+      // （E0516 拒绝格才可能），发健全性违例而不是让空字典在下游崩成 TypeError
+      if (v === null) throw new TypeConfusion(`jrt：impl 形参 ${n} 无字典来源（目标模式未绑定）`);
+      return v;
+    });
+  }
+
+  /** 前导 __ts 折算：impl 层在前、方法层在后（与 emitFn 的 tps=[implTps,own] 序一致） */
+  private tsLead(
+    impl: ImplMeta | undefined,
+    implDicts: readonly Value[],
+    mdicts: readonly Value[] | undefined,
+    tsCands: readonly (readonly string[] | null)[] | undefined,
+  ): number[] {
+    const out: number[] = [];
+    (impl?.implTsCands ?? []).forEach((c, i) => {
+      if (c === null) return;
+      const d = implDicts[i];
+      const dn = d !== null && typeof d === "object" && "k" in d && d.k === "tdict" ? d.name : null;
+      out.push(this.tsIndexOfName(dn, c));
+    });
+    (tsCands ?? []).forEach((c, i) => {
+      if (c === null) return;
+      const d = (mdicts ?? [])[i];
+      const dn = d !== null && typeof d === "object" && "k" in d && d.k === "tdict" ? d.name : null;
+      out.push(this.tsIndexOfName(dn, c));
+    });
+    return out;
+  }
+
+  /** 算符/方法的统一前导：impl 层字典 + 调用点方法层字典 + __ts 序 */
+  private leadOf(
+    meta: { dictArity?: number; tsCands?: readonly (readonly string[] | null)[]; impl?: ImplMeta },
+    env: ReadonlyMap<string, Value>,
+    mdicts: readonly Value[] | undefined,
+    node: { head: string; args: readonly Value[]; arrLen?: bigint } | null = null,
+  ): Value[] {
+    const implDicts = this.implDictsOf(meta.impl, env, node);
+    return [...implDicts, ...(mdicts ?? []), ...this.tsLead(meta.impl, implDicts, mdicts, meta.tsCands)];
   }
 
   /** 标量关联常量（surface/03 §4.0 / next/10 §3） */
@@ -2406,10 +2681,51 @@ export class Runtime {
   }
 
   /** 类型名.函数(...)：用户关联函数优先，其次内建（Vec.new / String.from_str 等）；
-      dicts = __td 序前导字典（impl 层在前、声明层在后，R7-B2） */
-  callStatic(t: string, name: string, args: readonly Value[], site: string, dicts?: readonly Value[]): Value {
-    const user = this.methods.get(t)?.get(name);
-    if (user !== undefined) return user.fn(...(dicts ?? []), ...args);
+      dicts = __td 序前导字典（impl 层在前、声明层在后，R7-B2）。
+      R8：t 可为 TypeDict（bound T.f() 的具体类型字典）——按目标模式选 impl；
+      implId 给静态直选（检查器已证唯一提供者）；dicts 作为 __td 序前导直传 */
+  callStatic(t: string | TypeDict, name: string, args: readonly Value[], site: string, dicts?: readonly Value[], implId?: string): Value {
+    let user: MethodDef | undefined;
+    let env: ReadonlyMap<string, Value> = new Map();
+    let selNode: { head: string; args: readonly Value[]; arrLen?: bigint } | null = null;
+    let head: string;
+    let viaDict = false;
+    if (typeof t === "object" && t !== null && t.k === "tdict") {
+      const node = this.dictNode(t);
+      head = node.head;
+      const sel = this.selectDef(this.methods.get(node.head)?.get(name), node);
+      if (sel !== null) {
+        user = sel.m;
+        env = sel.env;
+        selNode = sel.node;
+        viaDict = true;
+      }
+    } else {
+      head = t as string;
+      if (implId !== undefined) user = this.methodById.get(`${implId}#${name}`);
+      if (user === undefined) {
+        // 无 implId/未命中：按 {head, dicts 前缀} 试探——dicts 的前段恰是 impl 实参位
+        const sel = this.selectDef(this.methods.get(head)?.get(name), { head, args: (dicts ?? []) });
+        if (sel !== null) {
+          user = sel.m;
+          env = sel.env;
+          selNode = sel.node;
+        }
+      }
+    }
+    if (user !== undefined) {
+      // dicts 恒为 __td 序（impl 层在前）：impl 层优先由匹配环境/节点取回，
+      // 直选 implId 时取前段；方法层一律为去头后段。经见证字典调用（callBoundStatic）
+      // 的 dicts 只含方法层——impl 层由 td.instanceDicts/匹配环境恢复，不可再去头
+      const implN = user.impl?.tps?.length ?? 0;
+      const implDicts = selNode !== null
+        ? this.implDictsOf(user.impl, env, selNode)
+        : (dicts ?? []).slice(0, implN);
+      const mdicts = viaDict ? (dicts ?? []) : (dicts ?? []).slice(implN);
+      const lead = [...implDicts, ...mdicts, ...this.tsLead(user.impl, implDicts, mdicts, user.tsCands)];
+      return user.fn(...lead, ...args);
+    }
+    t = head;
     if (t === "Vec" && (name === "new" || name === "with_capacity")) {
       const elem = dicts?.[0];
       const tname = elem !== null && typeof elem === "object" && "k" in elem && elem.k === "tdict" ? (elem.name ?? "?") : "?";
@@ -2424,6 +2740,7 @@ export class Runtime {
         cap,
         res: this.newRes("buf", "SlotBuf<?>", site),
         cells: Array.from({ length: cap }, () => null),
+        dicts,
       };
     }
     if (t === "String") {
@@ -2480,33 +2797,20 @@ export class Runtime {
   }
 
   /** 方法调用：recv 为位置或值；接收者三态由被调方法声明决定（core/02 §2.5）。
-      R7-B2：mdicts = 调用点注解的方法层字典；impl 层字典取自接收者值（dicts），
-      __ts 位按方法层类型集形参从注解字典名折算 */
+      R8：按接收者值的字典树做目标模式匹配选出唯一 impl——impl 层字典由匹配
+      环境按 tps 序取回（`impl<X> Pr<i32,X>` 的 X 不再是位置切片，是模式绑定）；
+      mdicts = 调用点注解的方法层字典；__ts 位 impl 层在前、方法层在后 */
   call(recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string, mdicts?: readonly Value[]): Value {
     const v0 = this.val(recv, site);
     const base = this.deref(v0, site);
-    const tn = base !== null && typeof base === "object" && "k" in base
-      ? base.k === "rec" || base.k === "enum" ? base.t : base.k === "vec" ? "Vec" : null
-      : null;
+    const node = this.recvNode(base);
     // format() 不可覆写（core/04 §2 第 3 条）：错误类型上跳过用户方法表直接进内建分派
-    let m = tn !== null && !(name === "format" && this.errors.has(tn)) ? this.methods.get(tn)?.get(name) : undefined;
-    // S1.6：标量上的用户 impl（`impl Show for bool`）同样按类型名分派
-    if (m === undefined || m === null) {
-      const scalarName = typeof base === "boolean" ? "bool" : isInt(base) ? base.w : typeof base === "number" ? "f64" : null;
-      const sm = scalarName !== null ? this.methods.get(scalarName)?.get(name) : undefined;
-      if (sm !== undefined) m = sm;
-    }
-    if (m !== undefined) {
-      const lead = [
-        ...this.instDicts(base, m.implArity ?? 0, site),
-        ...(mdicts ?? []),
-        ...(m.tsCands ?? []).flatMap((c, i) => {
-          if (c === null) return [] as const;
-          const d = (mdicts ?? [])[i];
-          const dn = d !== null && typeof d === "object" && "k" in d && d.k === "tdict" ? d.name : null;
-          return [this.tsIndexOfName(dn, c)] as const;
-        }),
-      ];
+    const sel = node !== null && !(name === "format" && this.errors.has(node.head))
+      ? this.selectDef(this.methods.get(node.head)?.get(name), node)
+      : null;
+    if (sel !== null) {
+      const m = sel.m;
+      const lead = this.leadOf(m, sel.env, mdicts, sel.node);
       // heap T 接收者自动脱壳一层：位置改指堆块内容
       const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;
       if (m.self === "own") {
@@ -2532,31 +2836,38 @@ export class Runtime {
     throw new TypeConfusion(`jrt：类型形参 ${tp} 的约束不含方法 ${name} @${site}`);
   }
 
+  /** 用户析构钩子的目标模式分派（impl 层字典由匹配环境取回，fail-closed） */
+  dropDispatch(self: Value, name: string, site: string): Value {
+    const node = this.recvNode(this.deref(this.val(self, site), site));
+    const sel = node !== null ? this.selectDef(this.methods.get(node.head)?.get(name), node) : null;
+    if (sel === null) {
+      throw new TypeConfusion(`jrt：未定义的析构钩子 ${name}（${node?.head ?? describe(self)}）@${site}`);
+    }
+    return sel.m.fn(...this.leadOf(sel.m, sel.env, undefined, sel.node), self);
+  }
+
   /** 泛型形参 `T.f(...)` 上的受约束关联函数分派（next/01 §3.4 JnWitnessDict）——
-      impl 层字典取自 td.instanceDicts（T := 具体泛型类型时其字典携带），方法层字典走注解 */
+      R8：td 本身是目标模式的匹配输入（`T := W<i32>` 时按 `W<i32>` 选 impl），
+      impl 层字典由匹配环境取回，方法层字典走注解 */
   callBoundStatic(td: TypeDict | undefined, name: string, args: readonly Value[], site: string, dicts?: readonly Value[]): Value {
     if (td === undefined || td.name === null || (td.allowedMethods !== null && !td.allowedMethods.has(name))) {
       throw new TypeConfusion(`jrt：泛型见证字典未包含关联函数 ${name} @${site}`);
     }
-    return this.callStatic(td.name, name, args, site, [...(td.instanceDicts ?? []), ...(dicts ?? [])]);
+    return this.callStatic(td, name, args, site, dicts);
   }
 
-  /** 按指定候选类型 `typeName` 分派实例方法（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4） */
+  /** 按指定候选类型 `typeName` 分派实例方法（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4）。
+      R8：分派以接收者的具体字典树为准（typeName 仅作 format 覆写屏蔽与标量提示） */
   callForType(typeName: string, recv: Value, name: string, args: readonly Value[], site: string, mdicts?: readonly Value[]): Value {
     const v0 = this.val(recv, site);
     const base0 = this.deref(v0, site);
-    const m = !(name === "format" && this.errors.has(typeName)) ? this.methods.get(typeName)?.get(name) : undefined;
-    if (m !== undefined) {
-      const lead = [
-        ...this.instDicts(base0, m.implArity ?? 0, site),
-        ...(mdicts ?? []),
-        ...(m.tsCands ?? []).flatMap((c, i) => {
-          if (c === null) return [] as const;
-          const d = (mdicts ?? [])[i];
-          const dn = d !== null && typeof d === "object" && "k" in d && d.k === "tdict" ? d.name : null;
-          return [this.tsIndexOfName(dn, c)] as const;
-        }),
-      ];
+    const node = this.recvNode(base0);
+    const sel = node !== null && !(name === "format" && this.errors.has(typeName))
+      ? this.selectDef(this.methods.get(node.head)?.get(name), node)
+      : null;
+    if (sel !== null) {
+      const m = sel.m;
+      const lead = this.leadOf(m, sel.env, mdicts, sel.node);
       const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;
       if (m.self === "own") {
         if (isBox(v0)) return m.fn(...lead, this.unbox(this.take(recv, site), site), ...args);
@@ -2565,8 +2876,7 @@ export class Runtime {
       if (m.self === "mut") return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
       return m.fn(...lead, place, ...args);
     }
-    const base = this.deref(v0, site);
-    return this.builtin(recv, base, name, args, site, typeName === "f32" ? "f32" : undefined);
+    return this.builtin(recv, base0, name, args, site, typeName === "f32" ? "f32" : undefined);
   }
 
   /** own self 作用于 heap T：pointee 移出，堆壳释放（消费式解壳，core/02 §2.5 第 3 条） */

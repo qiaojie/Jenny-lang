@@ -1,0 +1,16 @@
+// case: E0512-N4
+// spec: next/08 E0512 + P-24 §6.5（dyn 擦除要求实例匹配 trait impl 目标模式）
+// expect: E0512
+// mode: run
+// milestone: M5
+
+trait Tr { fn t(self) -> i64 }
+struct W<T> { v: T }
+impl Tr for W<i64> {
+  fn t(self) -> i64 { return 1 }
+}
+fn g(x: dyn Tr) -> i64 { return x.t() }
+fn f() -> i64 {
+  val w: W<u8> = W { v: 1 }
+  return g(w)
+}

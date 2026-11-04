@@ -1,0 +1,14 @@
+// case: E0516-N3
+// spec: next/08 E0516 + P-24 §5 IT-2（裸泛型类型头不得作目标）
+// expect: E0339,E0516
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+impl W {
+  fn a(self) -> i64 { return 1 }
+}
+fn f() -> i64 {
+  val w: W<u8> = W { v: 1 }
+  return w.a()
+}
