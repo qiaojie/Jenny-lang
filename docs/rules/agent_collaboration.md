@@ -48,7 +48,7 @@ Task: <TaskId>
 Co-Authored-By: <ModelName>
 ```
 
-`human` 提交可以不带 `Task:`。提交格式的其他要求见 [`git_commit.md`](./git_commit.md)。
+`human` 提交不作要求，可以不带前缀和标记。提交格式的其他要求见 [`git_commit.md`](./git_commit.md)。
 
 **检查：** 提交钩子已于 2026-11-04 移除，没有自动检查。验收时用下面的命令核对。
 
