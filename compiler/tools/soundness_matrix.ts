@@ -2271,6 +2271,7 @@ function r13ProbeCases(): R8Case[] {
  * - `own` 形参不能再 `mut` 借出。
  * - `self` 的类型不是 `Vec`，不能整值覆写。
  * - 形参声明序只对“写入的槽是 `W<S>?`、源是后声明的 `Vec`”有意义，装进元组的值对不上这个槽。
+ * 无 `drop` 的切片字段另有 3 格（`own` / `mut` 形参、`own self`）：带钩子的 `W` 和 `push` 还会被语句临时值或调用内借用挡住，形参同根规则不是唯一拒绝原因。
  */
 function r13DimCases(): R8Case[] {
   const pre = [
@@ -2387,6 +2388,23 @@ function r13DimCases(): R8Case[] {
       "E0201",
     );
   }
+  // 切片没有用户 drop。own 形参写入不走 mut 去向的 E0203，同根规则是唯一拒绝。
+  const pv = "struct Pv { v: []i64, src: Vec<i64> }";
+  rej(
+    "r13d/own/slice/field",
+    `${pv}\nfn g(own p: Pv) -> i64 { p.v = p.src.as_slice(); return p.v[0] }\nfn f() -> i64 { return g(own Pv { v: mkv7().as_slice(), src: mkv7() }) }`,
+    "E0202",
+  );
+  rej(
+    "r13d/mut/slice/field",
+    `${pv}\nfn g(mut p: Pv) -> i64 { p.v = p.src.as_slice(); return p.v[0] }\nfn f() -> i64 { var src: Vec<i64> = mkv7(); var p: Pv = Pv { v: src.as_slice(), src: mkv7() }; return g(mut p) }`,
+    "E0202",
+  );
+  rej(
+    "r13d/self/slice/field",
+    `${pv}\nimpl Pv { fn go(own self) -> i64 { self.v = self.src.as_slice(); return self.v[0] } }\nfn f() -> i64 { return Pv { v: mkv7().as_slice(), src: mkv7() }.go() }`,
+    "E0202",
+  );
   return out;
 }
 
