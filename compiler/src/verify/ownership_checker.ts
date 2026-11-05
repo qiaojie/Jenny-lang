@@ -2509,7 +2509,8 @@ class Checker {
   /**
    * 同级字段 / 载荷按调用实参：前面求值出的视图来源进入本次预约，
    * 后面的 own 报 E0201，mut 报 E0106。
-   * 枚举载荷是调用实参：`own` / `mut` 记在 CoreArg.mode 上，表达式本身不是 OwnExpr。
+   * 枚举载荷的 `own` 记在 CoreArg.mode 上，表达式本身不是 OwnExpr。
+   * `mut` 不在这里改成预约。消费位上的 `mut` 仍交给后面的消费检查。
    */
   private evalSiblings(slots: readonly { expr: CoreExpr; mode?: ParamMode; ty: CoreType | null; span?: SourceSpan }[]): void {
     const saved = this.callReserve;
@@ -2528,12 +2529,7 @@ class Checker {
         if (hit) continue;
         continue;
       }
-      if (slot.mode === "mut") {
-        if (this.reserveConflict(cur, "mut", span)) continue;
-        if (this.checkFrozen(cur, span, "mut 出借")) continue;
-        this.reserveAdd(cur, "mut");
-        continue;
-      }
+      // mut 记在实参模式上时仍走消费位检查。直接按 mut 预约会放过 `M.D(mut r)`，载荷把堆值移走后原槽再释放。
       this.consumeInit(slot.expr, false, slot.ty);
       this.reserveOriginRoots(slot.expr);
       this.reserveAdd(slot.expr, "read");
