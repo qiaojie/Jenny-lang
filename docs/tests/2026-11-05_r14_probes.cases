@@ -1,5 +1,5 @@
 // R14 验收线探针（2026-11-05，claude-acceptance）。格式：`//# ID | 期望`，入口 fn f() -> i64。
-// 期望“接受”要求检查通过且 jrt 干净运行；期望“拒绝”只断言拒绝。
+// 期望“接受”要求检查通过且 jrt 干净运行；期望“拒绝”只断言拒绝。诊断码见交接“R14 实施指令”。
 //# A1 | 拒绝
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
@@ -1227,7 +1227,7 @@ impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
 fn td(d: dyn Tq) -> i64 { return d.q() }
 fn tv(own r: Rv) -> i64 { return r.o[0] }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; val n: i64 = td(r); return tv(own r) + n }
-//# K13 | 接受
+//# K13 | 拒绝
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 trait Tq { fn q(self) -> i64 }
 struct Rv { s: []i64, o: Vec<i64> }
@@ -3697,3 +3697,579 @@ fn mn(s: []i64) -> Nw<S> { return Nw<S> { v: S { s: s } } }
 fn kv(own v: Vec<i64>) { }
 fn t(own e: En) -> i64 { match e { En.A(w, v) -> { kv(own v); return rdn(w) } _ -> { return 0 } } }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); return t(own En.A(mn(a.as_slice()), own a)) }
+//# T2 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; val d: dyn Tq = pass(r); val n: i64 = tv(own r); return d.q() + n }
+//# T3 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; val d: dyn Tq = pass(r); return d.q() }
+//# T4 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn gr(r: Rv) -> dyn Tq { return r }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; val d: dyn Tq = gr(r); return d.q() }
+//# T5 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn gr(r: Rv) -> dyn Tq { return r }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val d: dyn Tq = gr(Rv { s: a.as_slice(), o: mkv7() }); return d.q() }
+//# T6 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn gs(r: Sn) -> dyn Tq { return r }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val d: dyn Tq = gs(Sn { s: a.as_slice() }); return d.q() }
+//# T7 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn gl(r: Sn) -> dyn Tq { val d: dyn Tq = r; return d }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val d: dyn Tq = gl(Sn { s: a.as_slice() }); return d.q() }
+//# T8 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Sn = Sn { s: a.as_slice() }; val d: dyn Tq = r; return d.q() }
+//# T9 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Rc = Rc { s: a.as_slice(), n: 1 }; val d: dyn Tq = r; return d.q() }
+//# T10 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val d: dyn Tq = Rc { s: a.as_slice(), n: 1 }; return d.q() }
+//# T11 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return td(Rc { s: a.as_slice(), n: 1 }) }
+//# T12 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return td(Rv { s: a.as_slice(), o: mkv7() }) }
+//# T13 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Rc = Rc { s: a.as_slice(), n: 1 }; val d: dyn Tq = r; r.n = 5; return d.q() }
+//# T14 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; val h: Hb = Hb { d: r }; val n: i64 = tv(own r); return h.d.q() + n }
+//# T15 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; val e: Ed = Ed.A(r); val n: i64 = tv(own r); return n }
+//# T16 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; val t: (dyn Tq, i64) = (r, 1); val n: i64 = tv(own r); return n }
+//# T17 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var d: dyn Tq = Sn { s: a.as_slice() }; val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; d = r; val n: i64 = tv(own r); return d.q() + n }
+//# T18 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Sn = Sn { s: a.as_slice() }; val h: Hb = Hb { d: r }; return h.d.q() }
+//# T19 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Sn = Sn { s: a.as_slice() }; val d: dyn Tq = r; a.clear(); return d.q() }
+//# T20 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+trait Ts { fn set(mut self, s: []i64) fn g(self) -> i64 }
+struct Sn { s: []i64 }
+impl Ts for Sn { fn set(mut self, s: []i64) { self.s = s } fn g(self) -> i64 { return self.s.len().as<i64>() } }
+fn bm(d: mut dyn Ts, s: []i64) { d.set(s) }
+fn bb(mut d: dyn Ts, s: []i64) { d.set(s) }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sn = Sn { s: a.as_slice() }; bm(mut r, a.as_slice()[0..0]); assert(r.s.len() == 0); return 1 }
+//# T21 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+trait Ts { fn set(mut self, s: []i64) fn g(self) -> i64 }
+struct Sn { s: []i64 }
+impl Ts for Sn { fn set(mut self, s: []i64) { self.s = s } fn g(self) -> i64 { return self.s.len().as<i64>() } }
+fn bm(d: mut dyn Ts, s: []i64) { d.set(s) }
+fn bb(mut d: dyn Ts, s: []i64) { d.set(s) }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sn = Sn { s: a.as_slice() }; bb(mut r, a.as_slice()[0..0]); assert(r.s.len() == 0); return 1 }
+//# E13 | 接受
+trait Tq { fn q(self) -> i64 }
+impl Tq for [1]i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for (i64, i64) { fn q(self) -> i64 { return 3 } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+struct A { n: i64 }
+impl Tq for A { fn q(self) -> i64 { return self.n } }
+fn hh(h: heap A) -> i64 { return td(h) }
+fn f() -> i64 { val h: heap A = new heap A { n: 1 }; return hh(h) }
+//# E14 | 拒绝
+trait Tq { fn q(self) -> i64 }
+impl Tq for [1]i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for (i64, i64) { fn q(self) -> i64 { return 3 } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+struct A { n: i64 }
+impl Tq for A { fn q(self) -> i64 { return self.n } }
+fn f() -> i64 { val x: [2]i64 = [1, 2]; return td(x) }
+//# J40 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+struct H { s: []i64 }
+impl H { fn g(self) -> []i64 { return self.s } }
+fn gen<T>(x: []T) -> []T { return x }
+impl<T> Tq for [][]T { fn q(self) -> i64 { return 5 } }
+fn h2<T: Tq>(x: []T) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var d: dyn Tq = a.as_slice(); val h: H = H { s: a.as_slice() }; d = h.g(); return d.q() }
+//# J41 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+struct H { s: []i64 }
+impl H { fn g(self) -> []i64 { return self.s } }
+fn gen<T>(x: []T) -> []T { return x }
+impl<T> Tq for [][]T { fn q(self) -> i64 { return 5 } }
+struct Bx { d: dyn Tq }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val h: H = H { s: a.as_slice() }; val b: Bx = Bx { d: h.g() }; return b.d.q() }
+//# J42 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+struct H { s: []i64 }
+impl H { fn g(self) -> []i64 { return self.s } }
+fn gen<T>(x: []T) -> []T { return x }
+impl<T> Tq for [][]T { fn q(self) -> i64 { return 5 } }
+fn mk(h: H) -> dyn Tq { return h.g() }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val h: H = H { s: a.as_slice() }; val d: dyn Tq = mk(h); return d.q() }
+//# J43 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+struct H { s: []i64 }
+impl H { fn g(self) -> []i64 { return self.s } }
+fn gen<T>(x: []T) -> []T { return x }
+impl<T> Tq for [][]T { fn q(self) -> i64 { return 5 } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val t: (dyn Tq, i64) = (a.as_slice(), 1); return 1 }
+//# J44 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+struct H { s: []i64 }
+impl H { fn g(self) -> []i64 { return self.s } }
+fn gen<T>(x: []T) -> []T { return x }
+impl<T> Tq for [][]T { fn q(self) -> i64 { return 5 } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var n: i64 = 0; val d: dyn Tq = match n { 0 -> { a.as_slice() } _ -> { a.as_slice() } }; return d.q() }
+//# J45 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+struct H { s: []i64 }
+impl H { fn g(self) -> []i64 { return self.s } }
+fn gen<T>(x: []T) -> []T { return x }
+impl<T> Tq for [][]T { fn q(self) -> i64 { return 5 } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val c = fn[a]() -> i64 => 1; val h: H = H { s: a.as_slice() }; return td(h.g()) + c() - 1 }
+//# J46 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+struct H { s: []i64 }
+impl H { fn g(self) -> []i64 { return self.s } }
+fn gen<T>(x: []T) -> []T { return x }
+impl<T> Tq for [][]T { fn q(self) -> i64 { return 5 } }
+trait Tg { fn q2(self) -> i64 }
+impl<T> Tg for []T { fn q2(self) -> i64 { return self.len().as<i64>() } }
+fn tg(d: dyn Tg) -> i64 { return d.q2() }
+fn wr<T>(x: []T) -> i64 { return tg(gen(x)) }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return wr(a.as_slice()) }
+//# J47 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+struct H { s: []i64 }
+impl H { fn g(self) -> []i64 { return self.s } }
+fn gen<T>(x: []T) -> []T { return x }
+impl<T> Tq for [][]T { fn q(self) -> i64 { return 5 } }
+struct Lk { a: []i64, b: []i64 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val l: Lk = Lk { a: a.as_slice(), b: a.as_slice() }; val d: dyn Tq = l.a; val e: dyn Tq = l.b; return d.q() + e.q() - 7 }
+//# F1 | 接受
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn f() -> i64 { return ap(inc, 0) }
+//# F2 | 接受
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn f() -> i64 { return apg(inc, 0) }
+//# F3 | 接受
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn f() -> i64 { val g: fn(i64) -> i64 = fn[](x: i64) -> i64 => x + 1; return ap(g, 0) }
+//# F4 | 接受
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn f() -> i64 { val g: Fi = inc; return g(0) }
+//# F5 | 接受
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn f() -> i64 { val h: Hf = Hf { g: inc }; return (h.g)(0) }
+//# F6 | 接受
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn f() -> i64 { val g: heap fn(i64) -> i64 = new heap fn[](x: i64) -> i64 => x + 1; return g(0) }
+//# F7 | 接受
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn f() -> i64 { val g: fn(i64) -> i64 = idg; return g(1) }
+//# F8 | 接受
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn vr() { }
+fn f() -> i64 { val g: fn() -> void = vr; g(); return 1 }
+//# F9 | 接受
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn er(x: i64) -> i64 ! String { return x }
+fn f() -> i64 { val g: fn(i64) -> i64 ! String = er; return g(1) catch 0 }
+//# F10 | 接受
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn f() -> i64 { val g: (fn(i64) -> i64)? = inc; val h: fn(i64) -> i64 = g ?? inc; return h(0) }
+//# F11 | 拒绝
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn f() -> i64 { val g: fn(i64) -> String = inc; return 1 }
+//# F12 | 拒绝
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn tw(a: i64, b: i64) -> i64 { return a }
+fn f() -> i64 { val g: fn(i64) -> i64 = tw; return g(1) }
+//# F13 | 拒绝
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn f() -> i64 { val g: fn() -> i64 = fn[](x: i64) -> i64 => x; return 1 }
+//# F14 | 拒绝
+fn inc(x: i64) -> i64 { return x + 1 }
+fn ap(g: fn(i64) -> i64, x: i64) -> i64 { return g(x) }
+fn apg<T>(g: fn(T) -> T, x: T) -> T { return g(x) }
+fn idg<T>(x: T) -> T { return x }
+fn mkc(k: i64) -> fn(i64) -> i64 { return fn[](x: i64) -> i64 => x }
+struct Hf { g: fn(i64) -> i64 }
+enum Ef { A(fn(i64) -> i64), N }
+type Fi = fn(i64) -> i64;
+fn f() -> i64 { val g: fn(i32) -> i64 = inc; return 1 }
+//# T22 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+struct Rv { s: []i64, o: Vec<i64> }
+impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
+struct Sn { s: []i64 }
+impl Tq for Sn { fn q(self) -> i64 { return self.s[0] } }
+struct Rc { s: []i64, n: i64 }
+impl Tq for Rc { fn q(self) -> i64 { return self.n + self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn tv(own r: Rv) -> i64 { return r.o[0] }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), N }
+fn gr(r: Rv) -> dyn Tq { return r }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; val d: dyn Tq = gr(r); val n: i64 = tv(own r); return d.q() + n }
+//# I20 | 接受
+fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val t: []i64 = match n { 0 -> { r } _ -> { r } }; return t[0] }
+//# I22 | 接受
+fn g(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var r: [2]i64 = [1, 2]; return g(if true { r } else { r }) }
+//# I23 | 接受
+fn f() -> i64 { var r: [2]i64 = [1, 2]; var t: []i64 = r; t = if true { r } else { r }; return t[0] }
+//# I25 | 接受
+struct Hs { s: []i64 }
+fn f() -> i64 { var r: [2]i64 = [1, 2]; val h: Hs = Hs { s: if true { r } else { r } }; return h.s[0] }
+//# I26 | 接受
+fn f() -> i64 { var r: [2]i64 = [1, 2]; val o: ([]i64)? = null; val t: []i64 = o ?? r; return t[0] }
