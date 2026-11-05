@@ -2192,3 +2192,131 @@ Blocker 变多，主要是这轮删了一道很宽的检查：R13-B1～B3 是 `E
 
 **默认拒绝的边界：** “能证明不含视图”靠类型判断。`self.n = self.c()`、`h.n = fst(h.a.as_slice())`、`h.b = Bx<i64> { … }`、`String.from_str(self.b.as_str())` 等合法写法在模拟里都接受（实参和同根写入两类，共 25 条）。
 
+
+## 21. R13 验收（2026-11-05，`4fbc7b3`、`3998ace`、`6224e84`）
+
+**结论：不通过（7 Blocker / 2 Major / 4 Minor）。** 探针和变异都在 `git archive 6224e84` 的副本上做，未改实现。门禁和实施方的自检数字基本都能复现。R13 确实关闭了 R12 的大部分问题，但 `dynOf` 复制记录和同根判定的放行条件带来新回退：合法程序运行时报 `UAF`，`mut dyn` 的写入丢失，含视图字段的宿主整值同根写入重新被接受。
+
+### 21.1 复现结果
+
+| 项 | 结果 |
+| :--- | :--- |
+| `regress --full` | 29/29，121.5 秒。E28 2406 格、接受 1179、异常 0。与日志一致 |
+| `--catalog` | 309/309 |
+| fuzz 日志种子 20261108 | 复现：接受 457（干净 386，未验证 71），拒绝 1865，缺陷 0/0 |
+| fuzz 新种子 16180339、14142135 | 各 3000，缺陷 0/0 |
+| `69d4ffa` 版矩阵跑新编译器 | 异常 1（`r12/ok/nohook`）、码不符 1（`r12/tmp/mut`）。都在规定的 5 格内，其余 3 格按旧期望码仍命中 |
+| `64150b4` 版矩阵跑新编译器 | 异常 49，ID 与 `69d4ffa` 编译器完全一致 |
+| 日志列的变异（9 项） | 本线复跑 8 项，数字一致：`noteStmtHook`、`rejectSameRootValue`、`calleeClosureSig`、`rejectHeapViewErasure`、形参失效、声明序、`fn` 模式、预约。令牌路径未按原样复跑，本线的相近变异（去掉整值放行条件）异常 11 |
+| 先红 | `69d4ffa` 编译器 + `4fbc7b3` 矩阵实测接受 1241、码不符 **46**、异常 **107**。日志写 50、106（m3） |
+
+**新探针 258 条**，在[附件](./2026-11-05_r14_probes.cases)。无效或仍待裁定的探针已去掉。
+
+| 版本 | 不符 |
+| :--- | :--- |
+| `69d4ffa` | 94 |
+| `6224e84` | 57。比上一版关闭 61 条，新增 **24 条回退**，既有未关闭 33 条。其中 38 条是接受后运行出错（违例、`illtyped`、断言失败或越界） |
+| 本线模拟（§21.5） | 29，相对 `6224e84` 无新增 |
+
+**确认已关闭：** R13-B1、B2 的矩阵形态，R13-B3，R13-B4 的调用形态和接收者，R13-B5 的顶层模式（含数组、元组、泛型实参里的 `fn`），R13-B7（可空去向、字段、枚举、元组、数组、`Vec` 都拒绝），R13-M1、M2。`while` 条件每轮析构，6 条合法写法实跑都干净，有回边使用的 `W3` 仍拒绝。
+
+### 21.2 Blocker
+
+**R14-B1：含视图字段的宿主整值同根写入被放行（回退，`STALE_REF`）。** `nonViewBorrowOf`（`ownership_checker.ts:1605`）遇到绑定本身时，只要 `isViewTy(b.ty)` 为真就返回假。宿主一旦有视图字段，`isViewTy` 就为真，而同根写入的宿主几乎总有视图字段。同一函数也控制语句临时值登记，所以两条规则一起失效。
+
+```text
+struct Pv { w: W<S>?, buf: Vec<i64> }
+fn pv(p: Pv) -> W<S> { return mkw(p.buf.as_slice()) }
+fn f() -> i64 { var p: Pv = Pv { w: null, buf: mkv7() }; p.w = pv(p); return 1 }     // 接受，析构时 STALE_REF
+fn f() -> i64 { var p: Pv = …; return u(pv(p)) + kq(own p) }                         // 接受，STALE_REF
+```
+
+`69d4ffa` 都报 `E0202`。探针：`A6`、`X4`、`X5`、`X12`、`X20`～`X23`、`X25`～`X28`、`X30`、`X31`（`own` 形参、`own self`、`Vec.push`、`if` 臂、整值覆写都中）。
+
+**R14-B2：`dynOf` 复制记录（回退，`UAF` 和写入丢失）。** `jrt.ts:1844` 对含视图的记录做 `this.copy(inner)`。这是为了让 `b-J10c` 通过，但复制是拥有语义的：
+
+```text
+struct Rv { s: []i64, o: Vec<i64> }
+fn f() -> i64 { … val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; return td(r) + r.o[0] }   // 合法，UAF（69d4ffa 得 21）
+struct Rc { s: []i64, n: i64 }
+fn bump(mut d: dyn Tm) { d.inc() }
+fn f() -> i64 { … var r: Rc = Rc { s: a.as_slice(), n: 0 }; bump(mut r); return r.n }      // 得 0（69d4ffa 得 1），没有任何报错
+```
+
+探针：`K1`、`K11`、`K12`、`K23`、`K26`。后端的 `argDemoted`（`gen.ts:3287` 附近）让 `mut` 实参也走了 `dynOf`，所以写入落在副本上。
+
+**R14-B3：字面量同级字段之间不算借用（既有，`STALE_REF`）。** 规则只覆盖调用实参。
+
+```text
+struct Ps { s: []i64, o: Vec<i64> }
+fn f() -> i64 { var a = mkv7(); var g: Ps = Ps { s: a.as_slice(), o: own a }; g.o.clear(); g.o.push(own 9); return g.s[0] }  // 接受，STALE_REF
+struct Pn { s: []i64, n: i64 }
+… Pn { s: a.as_slice(), n: cl(mut a) } …                                                                                     // 接受，STALE_REF
+```
+
+探针：`Y1`、`Y5`、`C1`、`C3`、`C4`、`C10`～`C12`、`C14`、`C15`。这是本线的维度表漏的（§21.6）。枚举载荷 `En.A(mn(a.as_slice()), own a)` 同样被接受。
+
+**R14-B4：R13-B6 没有关闭，切片擦除仍靠 `exprDeclType`（`illtyped`）。** 指令第 7 项写的是“元素类型由检查器在擦除点记录，后端不再靠 `exprDeclType`”。实现没有这样做，而是给 `exprDeclType` 加了 `as_slice`、`as_str`、区间下标三种写法（`gen.ts:1328`～`1350`），`dynOfExpr`（`gen.ts:2584`）仍在用它。日志没有说明这一点（铁律 8）。
+
+```text
+val d: dyn Tq = h.g();                       // 方法返回切片：illtyped「未定义的方法 view.q」
+val d: dyn Tq = if true { s } else { s };    // illtyped
+td(if true { s } else { s }); td(h.g());     // illtyped
+val d: dyn Tq = s ?? a.as_slice();           // illtyped
+var d: dyn Tq = a.as_slice(); d = sl(a.as_slice());   // illtyped
+val d: dyn Tq = gg(a.as_slice());            // 泛型返回：illtyped
+```
+
+探针：`J2`、`J3`、`J6`、`J7`、`J8`、`J14`、`J15`。
+
+**R14-B5：`E0512` 只查名义类型、切片、`str`（既有，`illtyped`）。** `decl_check.ts:2071` 的 `concrete !== null || sliceLike` 之外全部放行，违反 core/03 §3.1 的 7 类入口。`td(x)` 的 `x` 是元组、数组、可空、`fn` 值，都接受后 `illtyped`。探针：`E1`～`E5`、`J37`。
+
+**R14-B6：名义视图擦除进 `dyn` 不借宿主（既有，`UAF`）。** core/03 说“来源是视图时，`Origin` 继承来源视图”。这对只含视图的记录成立，但记录还有自己的存储时，`dyn` 读的是宿主。
+
+```text
+val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; val d: dyn Tq = r; val n = tv(own r); return d.q() + n    // 接受，UAF（69d4ffa 是 STALE_REF）
+var r: Rv = …; val d: dyn Tq = r; r.o.clear(); return d.q()                                             // 接受，越界
+```
+
+探针：`K14`、`K20`、`K21`。这条要改规范，见 §21.5。
+
+**R14-B7：`if` 臂的数组降级成切片（既有，合法程序 `UAF`）。** `var r: [2]i64 = [1, 2]; val t: []i64 = if true { r } else { r }; return t[0]`，接受后报“宿主数组 `<临时>` 存储已释放”。探针：`I13`、`I14`。
+
+### 21.3 Major
+
+**R14-M1：形参声明序误拒（回退）。** `fn g(own b: Nw<S>?, own v: Nw<S>) { b = own v }` 和 `fn g2(own b: S?, v: S) { b = S { s: v.s } }` 被报 `E0203`，`69d4ffa` 接受且运行干净。指令写的是“不是视图值”才报，实现收窄成切片、`str`、`dyn`（`originIsViewHandoff`，`ownership_checker.ts:1730`）。移动整个值不会让值里的视图依赖形参槽。探针：`D4`、`D6`、`O30`～`O32`。
+
+**R14-M2：`fn` 接口类型里的 `fn` 不比模式（R13-B5 没修全）。** `decl_check.ts:5031` 只比顶层模式，不看形参类型。`hi(g: fn(fn(own S) -> i64) -> i64)` 接受 `th(k: fn(S) -> i64)`，违反“模式必须完全一致”。本线实跑没有出现违例，但规则被绕过。探针：`P14`、`P27`、`P40`。
+
+### 21.4 Minor
+
+- **m1：** `pv(1, a.as_slice())`（`a: Vec<i32>`，`fn pv<T>(a: T, v: []T)`）仍报 `E0345`，R13-M3 没有覆盖结构化位置。探针 `G11`。
+- **m2：变异存活 10 项（E28 异常 0、码不符 0）：** 枚举载荷不算 `drop`；`openGeneric` 恒假；同根路径转手恒假；检查器接线 `calleeClosureSig`；`typeSame` 不比模式；`heap dyn` 可空不剥；`if` 的 `E0345`；`fnTypeOfExpr` 的 `??`、`if` 模式比较；`dynOf` 视图只在临时值时取值。其中“可空不剥”正是 R13-B7 的修复，矩阵没有锁住。附件里的 `L*`、`P28`～`P30` 应能锁住一部分（目标值，待实测）。
+- **m3：** 先红数字没有复现（§21.1）。
+- **m4：** `nonViewBorrowOf` 是按语法遍历的放行函数，`default` 返回假，走不到的表达式都算“没借”，方向和默认拒绝相反。本轮的 `N*` 探针没有打穿，算风险。`originIsViewHandoff` 里有重复条件和无效赋值。
+
+### 21.5 需要用户定
+
+**建议继续返工，不改 R1-D。** 本轮回退集中在两处放行和一处运行时复制，修法小，但下面 4 条牵涉规范或既有裁定，要先定。
+
+| # | 问题 | 建议 | 备注 |
+| :--- | :--- | :--- | :--- |
+| 1 | 字面量同级字段（R14-B3）是否按调用实参处理 | **是。** 结构、元组、数组、枚举载荷的同级字段按 core/02 §2 第 2 条，报 `E0201` / `E0106` | 结构和元组已模拟 |
+| 2 | 名义视图进 `dyn` 的 `Origin`（R14-B6） | **记录有自己的存储时，同时借宿主位置并继承视图 `Origin`。** 只含视图的记录仍只继承。去掉运行时复制的依据也在这里 | 要改 core/03 §3.1，未模拟 |
+| 3 | `fn` 接口类型的元数和返回类型不同（`val g: fn(S, S) -> i64 = rd` 接受后 `illtyped`；`fn(S) -> i64 = str1` 返回值错型） | **必须一致，报 `E0345`。** 这会推翻 P-22 §4 第 12 项“fn↔fn 维持现状” | 直接换成 `typeSame` 模拟：E16 run 430/430，但 E28 异常 77，不能这样直接改，要先查原因 |
+| 4 | `[N]T` 擦除到只有 `impl for []T` 的 `dyn`（`val x: [1]i64; td(x)` 现在接受后 `illtyped`） | **报 `E0512`。** 数组没有这个 `impl`，要写 `x[0..1]` | 未模拟 |
+
+**模拟（副本，粗糙，不能直接用）：** 三处改动：`:1605` 改成只认纯视图；结构、元组字面量按同级字段预约；`dynOf` 只复制全是视图和标量的记录，`mut` 实参不走 `dynOf`。
+
+| 检查 | 结果 |
+| :--- | :--- |
+| E28 | 2406 格，接受 1179，异常 0，没有变化 |
+| `regress --full` | 29/29 |
+| 附件 258 条 | 不符从 57 降到 29，没有新增 |
+
+余下 29 条是这次没模拟的部分：R14-B4、B5、B6、B7、M1、M2、m1，以及枚举载荷 `C3`、`C10`。
+
+### 21.6 本线的问题
+
+- **探针和维度漏了三类：** 宿主自身含视图字段的整值传参；字面量同级字段；`mut dyn` 写回和含 `Vec` 的记录擦除后继续使用。R13 的矩阵全绿，部分原因是矩阵照本线的清单生成。
+- **指令第 7 项写了“名义视图的同一个 `UAF` 一起修”，没有写怎么修，也没有给出不能复制的约束。** `b-J10c` 逼出了 `copy`。
