@@ -2059,20 +2059,17 @@ export function checkDeclRules(
       return;
     }
     if (dynWant !== null) {
-      // 具体类型：`T`（栈值）或 `heap T`（堆装箱）；dyn→dyn 传递与视图值不在本条
-      const concrete = at.kind === "TypeName" && at.path[0] !== "<opaque>" ? at.path.join(".")
-        : at.kind === "TypeRef" && at.ctor === "heap" && at.inner.kind === "TypeName" ? at.inner.path.join(".")
-        : null;
       // R10-M1：擦除点定型落地——钩子禁令的动态分派闭包按实参取回具体类型
       // （dyn→dyn 续传时 `at` 本身是 dyn 类型，解析端按实参表达式形状续查）
       const traitName0 = dynWant.target.path.join(".");
       const eraseTy = at.kind === "TypeRef" ? at.inner : at;
-      const sliceLike = eraseTy.kind === "TypeSlice" || (eraseTy.kind === "TypeName" && (lastSeg(eraseTy) === "str" || lastSeg(eraseTy) === "String"));
-      if (concrete !== null || sliceLike) {
-        if (traitImplMatch(idx, traitName0, eraseTy) === null) {
-          const shown = concrete ?? showType(eraseTy);
-          diag(E0512, `\`${shown}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, arg.span);
-        }
+      notes.dynSrc.set(arg, eraseTy);
+      // dyn 续传和类型未知不查。其余具体来源（名义、切片、str、数组、元组、可空、fn）都查 impl。
+      const dynPass = eraseTy.kind === "TypeDyn"
+        || (eraseTy.kind === "TypeName" && (lastSeg(eraseTy) === "dyn" || lastSeg(eraseTy) === "mutdyn"));
+      const unknown = eraseTy.kind === "TypeName" && (eraseTy.path[0] === "<opaque>" || (!knownName(lastSeg(eraseTy)) && !ctx.typeParams.has(lastSeg(eraseTy))));
+      if (!dynPass && !unknown && traitImplMatch(idx, traitName0, eraseTy) === null) {
+        diag(E0512, `\`${showType(eraseTy)}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, arg.span);
       }
     }
   };
@@ -2880,6 +2877,7 @@ export function checkDeclRules(
     retPat: TypeExpr | null,
     expected: TypeExpr | null,
     argHard?: readonly boolean[],
+    argFromCall?: readonly boolean[],
   ): readonly TypeExpr[] => {
     const out: (TypeExpr | undefined)[] = new Array<TypeExpr | undefined>(typeParams.length).fill(undefined);
     // 1) 显式实参：种类（常量位/类型位）与未知名逐位校验
@@ -2942,7 +2940,8 @@ export function checkDeclRules(
           if (argHard === undefined) break;
           continue;
         }
-        if (hard && !unsolved(f) && !sameInst(prev, f)) {
+        // 调用实参只覆盖字面量留下的软绑定，不参与冲突（冲突会让 r8/p_nest 变红）。
+        if (!argFromCall?.[pi] && hard && !unsolved(f) && !sameInst(prev, f)) {
           diag(E0345, `\`${label}\` 的泛型形参 \`${tp.name}\` 绑定冲突：\`${showType(prev)}\` 与 \`${showType(f)}\``, span);
           break;
         }
@@ -3008,8 +3007,12 @@ export function checkDeclRules(
             d.ret?.type ?? null, expected,
             e.args.map((a) => {
               const v = a.value.kind === "OwnExpr" ? a.value.inner : a.value;
-              if (v.kind === "CallExpr" || v.kind === "LiteralExpr" || v.kind === "UnaryExpr") return false;
+              if (v.kind === "LiteralExpr" || v.kind === "UnaryExpr") return false;
               return typeOf(a.value, env) !== null;
+            }),
+            e.args.map((a) => {
+              const v = a.value.kind === "OwnExpr" ? a.value.inner : a.value;
+              return v.kind === "CallExpr";
             }),
           );
           noteCall(e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false }, [...instUndet], expected);
@@ -4019,7 +4022,7 @@ export function checkDeclRules(
             kind: "TypeFn",
             params: fd.params.map((p) => p.type ?? OPAQUE),
             paramModes: fd.params.map((p) => p.mode),
-            ret: fd.ret ?? ({ type: { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr }),
+            ret: fd.ret ?? ({ type: { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr, error: null }),
             span: e.span,
           } as TypeExpr;
         }
@@ -4410,7 +4413,7 @@ export function checkDeclRules(
           kind: "TypeFn",
           params: e.params.map((p) => p.type ?? OPAQUE),
           paramModes: e.params.map((p) => p.mode),
-          ret: e.ret !== null ? e.ret : { type: retTy },
+          ret: e.ret !== null ? e.ret : { type: retTy, error: null },
           span: e.span,
         } as TypeExpr;
       }
@@ -5026,9 +5029,9 @@ export function checkDeclRules(
     if (act.kind === "TypeRef") return true; // heap T → T 归 E0216
     // dyn 擦除维持现状（P-22 §5）：dyn 位收任意值、dyn 值归各卷
     if (want.kind === "TypeDyn" || act.kind === "TypeDyn") return true;
-    // P-22 §4 第 12 项（已裁定）：fn 位双向收窄——非函数值不进 fn 位，fn 值不进非函数位；fn↔fn 与闭包转换维持现状
+    // 2026-11-05：fn↔fn 比元数、形参、模式、返回、错误规格（P-22 §4 第 12 项“维持现状”已废止）
     if (want.kind === "TypeFn") {
-      if (act.kind === "TypeFn") return fnModesMatch(want.paramModes, act.paramModes);
+      if (act.kind === "TypeFn") return typeSame(want, act);
       if (unknownTypeName(act)) { skip("compat/fn", "capability", `${showType(act)}→fn`); return true; }
       return false;
     }

@@ -694,7 +694,11 @@ export class JsGen {
   private demoteSlice(e: Expr, want: TypeExpr | null, span: SourceSpan): string | null {
     const r = this.resolveType(want);
     if (r === null || r.kind !== "TypeSlice") return null;
-    return `rt.demote(${this.gplace(e)}, ${this.site(span)})`;
+    // 分支的每一臂按位置降级。先求值整个 if / match / ?? 会复制数组，切片指到临时。
+    if (e.kind === "IfExpr" || e.kind === "MatchExpr" || (e.kind === "BinaryExpr" && e.op === "??")) {
+      return this.gp(e, r).code;
+    }
+    return `J.demoteSliceArg(rt, ${this.gplace(e)}, ${this.site(span)})`;
   }
 
   /** R10-M2：trait 默认方法体织入 impl 发射时 `Self` := impl 目标（desugar selfAlias 的发射侧对应物）。
@@ -1328,10 +1332,6 @@ export class JsGen {
       case "IndexExpr": {
         let t = this.exprDeclType(e.target);
         if (t?.kind === "TypeRef" || t?.kind === "TypeNullable") t = t.inner;
-        const range = e.index.kind === "BinaryExpr" && (e.index.op === ".." || e.index.op === "..=");
-        if (range && (t?.kind === "TypeArray" || t?.kind === "TypeSlice")) {
-          return { kind: "TypeSlice", elem: t.elem, span: e.span } as TypeExpr;
-        }
         if (t?.kind === "TypeArray" || t?.kind === "TypeSlice") return t.elem;
         return null;
       }
@@ -1340,14 +1340,6 @@ export class JsGen {
         return t === null ? null : this.memberTy(t, e.name);
       }
       case "CallExpr": {
-        if (e.callee.kind === "FieldExpr" && (e.callee.name === "as_slice" || e.callee.name === "as_str")) {
-          if (e.callee.name === "as_str") {
-            return { kind: "TypeName", path: ["str"], segArgs: [[]], span: e.span } as TypeExpr;
-          }
-          const recv = this.exprDeclType(e.callee.target);
-          const elem = recv?.kind === "TypeName" ? recv.segArgs[recv.segArgs.length - 1]?.[0] ?? null : null;
-          return elem === null ? null : ({ kind: "TypeSlice", elem, span: e.span } as TypeExpr);
-        }
         if (e.callee.kind !== "IdentExpr" || this.lookup(e.callee.name) !== null) return null;
         const d = this.fns.get(e.callee.name)?.decl;
         const rt = d?.ret?.type ?? null;
@@ -1682,14 +1674,17 @@ export class JsGen {
   // ---- 语句 ------------------------------------------------------------------
 
   /** 块：新作用域；out 非 null 时把块尾值写入该 JS 变量 */
-  private block(b: Block, out: string | null): void {
+  private block(b: Block, out: string | null, sliceWant: TypeExpr | null = null): void {
     this.emit(`rt.enter();`);
     this.pushScope();
     for (const s of b.stmts) this.stmt(s);
     if (b.tail !== null) {
       const m = `$m${this.tmpN++}`;
       this.emit(`const ${m} = rt.tmark();`);
-      if (out !== null) this.emit(`${out} = ${this.retValue(b.tail)};`);
+      if (out !== null && sliceWant?.kind === "TypeSlice") {
+        const dem = this.demoteSlice(b.tail, sliceWant, b.tail.span);
+        this.emit(`${out} = ${dem ?? this.retValue(b.tail)};`);
+      } else if (out !== null) this.emit(`${out} = ${this.retValue(b.tail)};`);
       else this.emit(`rt.discard(${this.gp(b.tail).code}, ${this.site(b.tail.span)});`);
       this.emit(`rt.tend(${m}, ${this.site(b.tail.span)});`);
     }
@@ -1874,7 +1869,7 @@ export class JsGen {
       if (t.path.length === 0) {
         if (this.dynBinds.has(c)) {
           const rhs = this.gplace(value);
-          this.emit(`rt.storeDyn(${c}, ${rhs}, ${st});`);
+          this.emit(`rt.storeDyn(${c}, ${rhs}, ${st}${this.dynHintArg(value)});`);
           return;
         }
         const rhs = this.demoteSlice(value, this.declTypes.get(c) ?? null, span) ?? this.gv(value);
@@ -2221,16 +2216,16 @@ export class JsGen {
     }
   }
 
-  private ifExpr(e: Extract<Expr, { kind: "IfExpr" }>, out: string | null): void {
+  private ifExpr(e: Extract<Expr, { kind: "IfExpr" }>, out: string | null, sliceWant: TypeExpr | null = null): void {
     const els = e.elseBranch;
     this.cond(
       e.cond,
-      () => this.block(e.then, out),
-      els === null ? null : () => (els.kind === "IfExpr" ? this.ifExpr(els, out) : this.block(els, out)),
+      () => this.block(e.then, out, sliceWant),
+      els === null ? null : () => (els.kind === "IfExpr" ? this.ifExpr(els, out, sliceWant) : this.block(els, out, sliceWant)),
     );
   }
 
-  private matchExpr(e: Extract<Expr, { kind: "MatchExpr" }>, out: string | null): void {
+  private matchExpr(e: Extract<Expr, { kind: "MatchExpr" }>, out: string | null, sliceWant: TypeExpr | null = null): void {
     const st = this.site(e.span);
     const p = this.gplace(e.scrutinee);
     const done = `$done${this.tmpN++}`;
@@ -2243,8 +2238,11 @@ export class JsGen {
       this.declareMatches(mm, arm.pattern, st);
       const body = (): void => {
         this.emit(`${done} = true;`);
-        if (arm.body.kind === "Block") this.block(arm.body, out);
-        else if (out !== null) this.emit(`${out} = ${this.retValue(arm.body)};`);
+        if (arm.body.kind === "Block") this.block(arm.body, out, sliceWant);
+        else if (out !== null && sliceWant?.kind === "TypeSlice") {
+          const dem = this.demoteSlice(arm.body, sliceWant, arm.body.span);
+          this.emit(`${out} = ${dem ?? this.retValue(arm.body)};`);
+        } else if (out !== null) this.emit(`${out} = ${this.retValue(arm.body)};`);
         else this.exprStmt(arm.body);
       };
       if (arm.guard !== null) this.cond(arm.guard, body, null);
@@ -2329,7 +2327,7 @@ export class JsGen {
         return { code: this.tmp(`rt.unop(${JSON.stringify(e.op)}, ${this.gp(e.operand).code}, ${st})`), isPlace: false };
       }
       case "BinaryExpr":
-        return this.binary(e);
+        return this.binary(e, want);
       case "FieldExpr": {
         const asPath = this.staticPath(e);
         if (asPath !== null) return asPath;
@@ -2412,13 +2410,13 @@ export class JsGen {
       case "IfExpr": {
         const out = `$r${this.tmpN++}`;
         this.emit(`let ${out};`);
-        this.ifExpr(e, out);
+        this.ifExpr(e, out, want?.kind === "TypeSlice" ? want : null);
         return { code: out, isPlace: false };
       }
       case "MatchExpr": {
         const out = `$r${this.tmpN++}`;
         this.emit(`let ${out};`);
-        this.matchExpr(e, out);
+        this.matchExpr(e, out, want?.kind === "TypeSlice" ? want : null);
         return { code: out, isPlace: false };
       }
       case "IsTestExpr": {
@@ -2579,11 +2577,17 @@ export class JsGen {
     return `rt.take(${loc}, ${this.site(span)})`;
   }
 
-  /** 栈 dyn 擦除：切片附上元素字典，供 `impl Tr for []T` 在运行期对上。 */
+  /** 检查器在擦除点记下的源类型。没有记录就不猜。 */
+  private dynHintArg(e: Expr): string {
+    const ty = this.notes?.dynSrc.get(e) ?? null;
+    if (ty === null || ty.kind !== "TypeSlice") return "";
+    const hint = this.dictCode(ty, null, this.site(e.span));
+    return hint !== null ? `, ${hint}` : "";
+  }
+
+  /** 栈 dyn 擦除：切片字典只用检查器记录，不从表达式形状反推。 */
   private dynOfExpr(e: Expr, st: string): string {
-    const ty = this.exprDeclType(e);
-    const hint = ty !== null && ty.kind === "TypeSlice" ? this.dictCode(ty, null, st) : null;
-    return `rt.dynOf(${this.gplace(e)}, ${st}${hint !== null ? `, ${hint}` : ""})`;
+    return `rt.dynOf(${this.gplace(e)}, ${st}${this.dynHintArg(e)})`;
   }
 
   /** 右值：位置当值用即复制（R0 §2）；want 为去向类型（dyn 去向 = 借用胖指针） */
@@ -2619,7 +2623,7 @@ export class JsGen {
     }
   }
 
-  private binary(e: Extract<Expr, { kind: "BinaryExpr" }>): { code: string; isPlace: boolean } {
+  private binary(e: Extract<Expr, { kind: "BinaryExpr" }>, want: TypeExpr | null = null): { code: string; isPlace: boolean } {
     const st = this.site(e.span);
     if (e.op === "&&" || e.op === "||") {
       const out = `$r${this.tmpN++}`;
@@ -2640,6 +2644,9 @@ export class JsGen {
         const d = e.right;
         if (d.form === "return") this.emitReturn(d.value, d.span);
         else this.stmt(d.form === "break" ? { kind: "BreakStmt", label: d.label, span: d.span } : { kind: "ContinueStmt", label: d.label, span: d.span });
+      } else if (want?.kind === "TypeSlice") {
+        const dem = this.demoteSlice(e.right, want, e.right.span);
+        this.emit(`${out} = ${dem ?? this.gv(e.right)};`);
       } else {
         this.emit(`${out} = ${this.gv(e.right)};`);
       }
@@ -3282,8 +3289,12 @@ export class JsGen {
   private argDemoted(a: { mode: "mut" | "own" | null; value: Expr }, want: TypeExpr | null): string {
     if (a.mode === "own") return this.arg(a);
     const w = this.resolveType(want);
+    if (a.mode === "mut" && (w?.kind === "TypeDyn" || (w?.kind === "TypeRef" && w.inner.kind === "TypeDyn"))) {
+      return this.gplace(a.value);
+    }
     if (w?.kind === "TypeSlice") {
-      return `J.demoteSliceArg(rt, ${this.gplace(a.value)}, ${this.site(a.value.span)})`;
+      const dem = this.demoteSlice(a.value, w, a.value.span);
+      if (dem !== null) return dem;
     }
     if (w?.kind === "TypeDyn") return this.gv(a.value, w);
     if (w?.kind === "TypeRef" && w.inner.kind === "TypeDyn") return this.gv(a.value, w.inner);

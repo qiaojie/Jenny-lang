@@ -125,6 +125,8 @@ $$\begin{aligned}
    5. **结构体构造字面量字段初始化式**（`new Pair { d: b }`）；
    6. **枚举 / 错误变体构造载荷**（`Wrapper.Item(b)`）；
    7. **固定数组与元组字面量元素**（`[b1, b2]` 或 `(b, 1)`）。
+
+   来源是视图时（2026-11-05）：只含视图的记录（按字段递归判定；枚举不算）只继承该视图的 `Origin`。记录还有自己的存储（标量、`Vec` 或其他非视图字段；枚举按有存储）时，栈 `dyn` 同时借宿主位置并继承视图 `Origin`。纯切片和 `str` 只继承视图 `Origin`。`[N]T` 擦除为 `dyn Trait` 时按数组本身查 `impl Trait for [N]T`，不隐式降级去匹配 `impl Trait for []T`；没有对应 `impl` 报 `E0512`。要用切片的 `impl`，写 `x[0..n]`。
 3. **`mut dyn Trait` 独占借用双向封锁（S1.3 M5 / S1.4b-3）**：
    - 擦除构造 `mut dyn Trait` 要求源位置 `e` 为可变位置（`var` 或 `mut` 形参，否则报 `E0106_READONLY_PARAM_MUTATION`），且未处于 `Borrowed` / `FrozenByView` 状态（否则报 `E0202_VIEW_INVALIDATION`）；
    - 在 `mut dyn Trait` 绑定的活跃区间 $\text{Live}$ 内，其 `Origin` 覆盖的源位置进入 `MutBorrowed` 独占借用锁定：不仅禁止写入、再借出 `mut`、`own` 移交与 `drop`（报 `E0202_VIEW_INVALIDATION`），**同时双向禁止对原宿主位置的直接只读访问或复制**（报 `E0106_READONLY_PARAM_MUTATION`），与 `core/02 §4.7` 可变借用绑定一致。

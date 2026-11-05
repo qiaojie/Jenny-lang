@@ -478,7 +478,7 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
     `enum Gt<T> { S(T), N }`,
     `fn ti(a: Gb<i64>) -> i64 { return 0 }`,
     `fn mk2() -> heap Ib2 { return new heap Ib2 { x: 1 } }`,
-    `fn mkf() -> fn(isize) -> i64 { return fn[]() -> i64 => 7 }`,
+    `fn mkf() -> fn(isize) -> i64 { return fn[](x: isize) -> i64 => 7 }`,
     `fn takei(x: i64) { }`,
     `fn ga(a: [3]u8) { }`,
     `enum Ep { A(heap Ib2), B }`,
@@ -2408,9 +2408,238 @@ function r13DimCases(): R8Case[] {
   return out;
 }
 
+/** 验收附件 308 条。拒绝只断言被拒；接受断言检查通过且 jrt 干净。 */
+function r14ProbeCases(): R8Case[] {
+  const text = readFileSync(join(repoRoot, "docs/tests/2026-11-05_r14_probes.cases"), "utf8");
+  const out: R8Case[] = [];
+  const seen = new Set<string>();
+  for (const part of text.split(/\n(?=\/\/# )/)) {
+    const head = part.match(/^\/\/# (\S+) .*\| (接受|拒绝)/);
+    if (head === null) continue;
+    const id = `r14/${head[1]}`;
+    if (seen.has(id)) throw new Error(`R14 探针 ID 重复：${id}`);
+    seen.add(id);
+    const src = part.slice(part.indexOf("\n") + 1).trim();
+    out.push(head[2] === "接受" ? { id, src, expect: "accept" } : { id, src, expect: "reject" });
+  }
+  if (out.length !== 308) throw new Error(`R14 探针应为 308 条，实际 ${out.length}`);
+  return out;
+}
+
+/**
+ * 期望按 R14 裁定，不按当前编译器。
+ *
+ * 放不进去的组合：
+ * - 不含视图字段的根没有可写的视图槽，也不能 `Vec.push` 一个视图，字段和 push 不生成。
+ * - `mut self` 不是拥有值，不能整值覆写，也不能 `own self`。
+ * - 数组元素必须同型。`own a` 是 `Vec`，返回 `S` 的函数又不能把切片带出函数，所以数组的 `own` / `own` 调用 / `mut` 调用不生成。合法对照是两个局部 `Vec` 的切片。
+ * - `self` 做字面量的源时，整值 `own self` 会先移走接收者，和“同级字段”不是同一条，不生成。
+ * - 返回位的 `dyn` 还要过逃逸，和“擦除之后再用宿主”叠在一起，不进网格（探针 T2、T14 覆盖）。
+ * - 元组入口同样不生成：`own` 进 `(dyn, i64)` 的来源会被判成临时。探针 T16 覆盖。
+ * - 单独 `Vec.push` 一个带局部切片的 `W` 会先报逃逸或 `E0203`，不作为同根断言的期望码。
+ */
+function r14DimCases(): R8Case[] {
+  const pre = [
+    "struct S { s: []i64 }",
+    "trait Rd { fn r(self) -> i64 }",
+    "impl Rd for S { fn r(self) -> i64 { return self.s[0] } }",
+    "struct W<T> { v: T }",
+    "impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }",
+    "fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }",
+    "fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }",
+    "fn mo(s: []i64) -> W<S>? { return null }",
+    "fn u(w: W<S>) -> i64 { return 1 }",
+    "fn kv(own v: Vec<i64>) -> i64 { return 1 }",
+    "fn sinkVo(own v: Vo) -> i64 { return 1 }",
+    "fn sinkSc(own v: Sc) -> i64 { return 1 }",
+    "fn sinkVv(own v: Vv) -> i64 { return 1 }",
+    "fn rb(w: W<S>) -> Vec<i64> { return mkv7() }",
+    "struct Pw { buf: Vec<i64>, w: W<S>? }",
+    "fn pw(p: Pw) -> W<S> { return mkw(p.buf.as_slice()) }",
+    "fn kpw(own p: Pw) -> i64 { return 1 }",
+    "fn cl(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }",
+    "fn idv(own v: Vec<i64>) -> Vec<i64> { return v }",
+    "struct Ps { s: []i64, o: Vec<i64> }",
+    "struct Pn { s: []i64, n: i64 }",
+    "struct Psw { w: W<S>, o: Vec<i64> }",
+    "struct Pnw { w: W<S>, n: i64 }",
+    "enum Eb { A([]i64, Vec<i64>), B }",
+    "enum Ew { A(W<S>, Vec<i64>), B }",
+    "enum Ebi { A([]i64, i64), B }",
+    "enum Ewi { A(W<S>, i64), B }",
+    "trait Tq { fn q(self) -> i64 }",
+    "impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }",
+    "trait Tm { fn inc(mut self) -> i64 fn get(self) -> i64 }",
+    "struct Vo { s: []i64 }",
+    "impl Tq for Vo { fn q(self) -> i64 { return self.s[0] } }",
+    "impl Tm for Vo { fn inc(mut self) -> i64 { self.s = self.s[0..0]; return 1 } fn get(self) -> i64 { return self.s.len().as<i64>() } }",
+    "struct Sc { s: []i64, n: i64 }",
+    "impl Tq for Sc { fn q(self) -> i64 { return self.n } }",
+    "impl Tm for Sc { fn inc(mut self) -> i64 { self.n = self.n + 1; return self.n } fn get(self) -> i64 { return self.n } }",
+    "struct Vv { s: []i64, o: Vec<i64> }",
+    "impl Tq for Vv { fn q(self) -> i64 { return self.o[0] } }",
+    "impl Tm for Vv { fn inc(mut self) -> i64 { self.o.push(own 8); return self.o.len().as<i64>() } fn get(self) -> i64 { return self.o[0] } }",
+    "fn td(x: dyn Tq) -> i64 { return x.q() }",
+    "fn bump(mut d: dyn Tm) -> i64 { return d.inc() }",
+    "struct Hb { d: dyn Tq }",
+    "enum Ed { A(dyn Tq), B }",
+    "fn gslice(s: []i64) -> i64 { return s[0] }",
+    "struct Hs { s: []i64 }",
+  ].join("\n");
+  const out: R8Case[] = [];
+  const rej = (id: string, body: string, code?: string): void => {
+    out.push({ id, src: `${pre}\n${body}`, expect: "reject", ...(code !== undefined ? { code } : {}) });
+  };
+  const ok = (id: string, body: string, ret?: string): void => {
+    out.push({ id, src: `${pre}\n${body}`, expect: "accept", ...(ret !== undefined ? { ret } : {}) });
+  };
+  const forms: readonly (readonly [string, (slot: string) => string])[] = [
+    ["call", (slot) => `pw(${slot})`],
+    ["lit", (slot) => `W<S> { v: S { s: ${slot}.buf.as_slice() } }`],
+    ["if", (slot) => `(if true { pw(${slot}) } else { pw(${slot}) })`],
+    ["or", (slot) => `(mo(${slot}.buf.as_slice()) ?? pw(${slot}))`],
+    ["xfer", (slot) => `pw(${slot})`],
+  ];
+  const roots: readonly (readonly [string, string, string])[] = [
+    ["loc", "var p: Pw = Pw { buf: mkv7(), w: null };", "p"],
+    ["own", "", "p"],
+    ["mut", "", "p"],
+    ["self", "", "self"],
+  ];
+  const wrap = (root: string, body: string): string => {
+    if (root === "loc") return `fn f() -> i64 { ${body} }`;
+    if (root === "own") return `fn g(own p: Pw) -> i64 { ${body} }\nfn f() -> i64 { return g(own Pw { buf: mkv7(), w: null }) }`;
+    if (root === "mut") return `fn g(mut p: Pw) -> i64 { ${body} }\nfn f() -> i64 { var p: Pw = Pw { buf: mkv7(), w: null }; return g(mut p) }`;
+    return `impl Pw { fn go(mut self) -> i64 { ${body} } }\nfn f() -> i64 { var p: Pw = Pw { buf: mkv7(), w: null }; return p.go() }`;
+  };
+  for (const [fid, ex] of forms) {
+    for (const [rid, _pre, slot] of roots) {
+      const e = ex(slot);
+      const xfer = fid === "xfer";
+      if (rid !== "self") {
+        rej(`r14d/sr/v/${fid}/field/${rid}`, wrap(rid, `${rid === "loc" ? "var p: Pw = Pw { buf: mkv7(), w: null }; " : ""}${xfer ? `val t: W<S> = ${e}; ` : ""}${slot}.w = ${xfer ? "own t" : e}; return 1`), "E0202");
+        // 推进另一条 Vec：视图来源先按逃逸/E0203 拒绝，不是同根 E0202。
+        rej(`r14d/sr/v/${fid}/vec/${rid}`, wrap(rid, `${rid === "loc" ? "var p: Pw = Pw { buf: mkv7(), w: null }; var vs: Vec<W<S>> = Vec.new(); " : "var vs: Vec<W<S>> = Vec.new(); "}${xfer ? `val t: W<S> = ${e}; ` : ""}vs.push(own ${xfer ? "t" : e}); return 1`));
+        rej(`r14d/sr/v/${fid}/asg/${rid}`, wrap(rid, `${rid === "loc" ? "var p: Pw = Pw { buf: mkv7(), w: null }; " : ""}${slot} = Pw { buf: rb(${xfer ? `pw(${slot})` : e}), w: null }; return 1`), "E0202");
+      } else {
+        rej(`r14d/sr/v/${fid}/field/self`, wrap("self", `${xfer ? `val t: W<S> = ${e}; ` : ""}self.w = ${xfer ? "own t" : e}; return 1`), "E0202");
+        rej(`r14d/sr/v/${fid}/vec/self`, wrap("self", `var vs: Vec<W<S>> = Vec.new(); ${xfer ? `val t: W<S> = ${e}; ` : ""}vs.push(own ${xfer ? "t" : e}); return 1`));
+      }
+      if (rid === "self") {
+        rej(
+          `r14d/sr/v/${fid}/tmp/self`,
+          `impl Pw { fn go(own self) -> i64 { return u(${e}) + kpw(own self) } }\nfn f() -> i64 { return Pw { buf: mkv7(), w: null }.go() }`,
+          "E0202",
+        );
+      } else if (rid === "loc") {
+        rej(`r14d/sr/v/${fid}/tmp/loc`, `fn f() -> i64 { var p: Pw = Pw { buf: mkv7(), w: null }; return u(${e}) + kpw(own p) }`, "E0202");
+      } else if (rid === "own") {
+        rej(`r14d/sr/v/${fid}/tmp/own`, `fn g(own p: Pw) -> i64 { return u(${e}) + kpw(own p) }\nfn f() -> i64 { return g(own Pw { buf: mkv7(), w: null }) }`, "E0202");
+      } else {
+        // mut 形参不能整值 own，先报 E0211。
+        rej(`r14d/sr/v/${fid}/tmp/mut`, `fn g(mut p: Pw) -> i64 { return u(${e}) + kpw(own p) }\nfn f() -> i64 { var p: Pw = Pw { buf: mkv7(), w: null }; return g(mut p) }`);
+      }
+    }
+    rej(`r14d/sr/n/${fid}/asg/loc`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); a = rb(${fid === "lit" ? "W<S> { v: S { s: a.as_slice() } }" : fid === "if" ? "(if true { mkw(a.as_slice()) } else { mkw(a.as_slice()) })" : fid === "or" ? "(mo(a.as_slice()) ?? mkw(a.as_slice()))" : "mkw(a.as_slice())"}); return 1 }`, "E0202");
+    rej(`r14d/sr/n/${fid}/tmp/loc`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); return u(${fid === "lit" ? "W<S> { v: S { s: a.as_slice() } }" : fid === "if" ? "(if true { mkw(a.as_slice()) } else { mkw(a.as_slice()) })" : fid === "or" ? "(mo(a.as_slice()) ?? mkw(a.as_slice()))" : "mkw(a.as_slice())"}) + kv(own a) }`, "E0202");
+  }
+  const lits: readonly (readonly [string, (view: string, later: string) => string])[] = [
+    ["struct", (view, later) => view.startsWith("W") || view.startsWith("mkw") ? `Psw { w: ${view}, o: ${later} }` : `Ps { s: ${view}, o: ${later} }`],
+    ["tuple", (view, later) => `(${view}, ${later})`],
+    ["array", (view, later) => `[${view}, ${later}]`],
+    ["enum", (view, later) => view.startsWith("W") || view.startsWith("mkw") ? `Ew.A(${view}, ${later})` : `Eb.A(${view}, ${later})`],
+  ];
+  const views: readonly (readonly [string, string, string])[] = [
+    ["bare", "a.as_slice()", "takeS(own a)"],
+    ["nom", "mkw(a.as_slice())", "takeW(own a)"],
+  ];
+  for (const [lid, lex] of lits) {
+    for (const [vid, bare, ownCall] of views) {
+      const view = lid === "array" ? (vid === "bare" ? "S { s: a.as_slice() }" : "mkw(a.as_slice())") : (vid === "bare" ? bare : "mkw(a.as_slice())");
+      const ownExpr = lid === "array" ? (vid === "bare" ? "takeS(own a)" : ownCall) : "own a";
+      const ownCallExpr = lid === "array" ? (vid === "bare" ? "takeS(idv(own a))" : "takeW(idv(own a))") : "idv(own a)";
+      for (const rid of ["loc", "own", "mut"] as const) {
+        const slot = rid === "loc" ? "a" : "a";
+        const v = view.replaceAll("a.", `${slot}.`).replaceAll("own a", `own ${slot}`).replaceAll("(a)", `(${slot})`);
+        const ownE = ownExpr.replaceAll("own a", `own ${slot}`);
+        const ownC = ownCallExpr.replaceAll("own a", `own ${slot}`);
+        const mutE = vid === "nom" && (lid === "struct" || lid === "enum")
+          ? (lid === "struct" ? `Pnw { w: mkw(${slot}.as_slice()), n: cl(mut ${slot}) }` : `Ewi.A(mkw(${slot}.as_slice()), cl(mut ${slot}))`)
+          : (lid === "struct" ? `Pn { s: ${slot}.as_slice(), n: cl(mut ${slot}) }`
+            : lid === "tuple" ? `(${vid === "nom" ? `mkw(${slot}.as_slice())` : `${slot}.as_slice()`}, cl(mut ${slot}))`
+            : lid === "array" ? `[${vid === "nom" ? `mkw(${slot}.as_slice())` : `S { s: ${slot}.as_slice() }` }, S { s: mkv7().as_slice() }]`
+            : `Ebi.A(${slot}.as_slice(), cl(mut ${slot}))`);
+        const bodyOwn = `val _g = ${lex(v, ownE)}; return 1`;
+        const bodyCall = `val _g = ${lex(v, ownC)}; return 1`;
+        const bodyMut = `val _g = ${mutE}; return 1`;
+        const wrapR = (body: string): string => {
+          if (rid === "loc") return `fn f() -> i64 { var a: Vec<i64> = mkv7(); ${body} }`;
+          if (rid === "own") return `fn g(own a: Vec<i64>) -> i64 { ${body} }\nfn f() -> i64 { return g(own mkv7()) }`;
+          return `fn g(mut a: Vec<i64>) -> i64 { ${body} }\nfn f() -> i64 { var a: Vec<i64> = mkv7(); return g(mut a) }`;
+        };
+        // 数组元素必须同型。own a 是 Vec，返回 S 的函数又不能把切片带出去，所以 own / owncall / mut 都不生成。
+        if (lid !== "array") {
+          rej(`r14d/lit/${lid}/own/${vid}/${rid}`, wrapR(bodyOwn), "E0201");
+          rej(`r14d/lit/${lid}/owncall/${vid}/${rid}`, wrapR(bodyCall), "E0201");
+          rej(`r14d/lit/${lid}/mut/${vid}/${rid}`, wrapR(bodyMut), "E0106");
+        }
+      }
+    }
+  }
+  // 数组的 mut 调用无法装进同型元素，改成“第二个元素是不碰 a 的值”作合法对照，避免空轴。
+  ok("r14d/lit/array/mutok/bare/loc", `fn f() -> i64 { var a: Vec<i64> = mkv7(); var b: Vec<i64> = mkv7(); val g: [2]S = [S { s: a.as_slice() }, S { s: b.as_slice() }]; return g[0].s[0] }`, "7");
+  const dynRec = [
+    ["vo", "Vo", "Vo { s: a.as_slice() }", false],
+    ["sc", "Sc", "Sc { s: a.as_slice(), n: 1 }", true],
+    ["vv", "Vv", "Vv { s: a.as_slice(), o: mkv7() }", true],
+  ] as const;
+  // 元组入口不生成：own 进 `(dyn, i64)` 会被判成临时来源（E0207）。探针 T16 覆盖。
+  const dynEntry = ["bind", "asg", "arg", "field", "enum"] as const;
+  for (const [rid, _ty, expr, borrows] of dynRec) {
+    for (const entry of dynEntry) {
+      for (const after of ["read", "write", "own"] as const) {
+        const live = entry !== "arg";
+        const reject = live && borrows && (after === "write" || after === "own");
+        const hostRead = rid === "vo" ? "a[0]" : rid === "sc" ? "r.n" : "r.o[0]";
+        const hostWrite = rid === "vo" ? "r.s = a.as_slice()[0..0]" : rid === "sc" ? "r.n = 5" : "r.o = mkv7()";
+        const hostOwn = rid === "vv" ? "sinkVv(own r)" : rid === "sc" ? "sinkSc(own r)" : "sinkVo(own r)";
+        const intro = entry === "bind" ? `val d: dyn Tq = r;`
+          : entry === "asg" ? `var d: dyn Tq = Vo { s: a.as_slice() }; d = r;`
+          : entry === "arg" ? `val n0: i64 = td(r);`
+          : entry === "field" ? `val h: Hb = Hb { d: r };`
+          : `val e: Ed = Ed.A(r);`;
+        const readExpr = entry === "arg" ? `n0 + ${hostRead}`
+          : entry === "bind" || entry === "asg" ? `d.q() + ${hostRead}`
+          : hostRead;
+        const tail = after === "read" ? `return ${readExpr}`
+          : after === "write" ? `${hostWrite}; return 1`
+          : `${hostOwn}; return 1`;
+        const body = `fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: ${_ty} = ${expr}; ${intro} ${tail} }`;
+        const id = `r14d/dyn/${rid}/${entry}/${after}`;
+        if (reject) rej(id, body, "E0202");
+        else ok(id, body);
+      }
+    }
+    ok(`r14d/dyn/${rid}/mutw/arg`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: ${_ty} = ${expr}; return bump(mut r) }`);
+  }
+  const branches: readonly (readonly [string, string])[] = [
+    ["if", "if true { r } else { r }"],
+    ["match", "match n { 0 -> { r } _ -> { r } }"],
+    ["or", "o ?? r"],
+  ];
+  for (const [bid, bex] of branches) {
+    const setup = `var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null;`;
+    ok(`r14d/arr/${bid}/bind`, `fn f() -> i64 { ${setup} val t: []i64 = ${bex}; return t[0] }`, "1");
+    ok(`r14d/arr/${bid}/asg`, `fn f() -> i64 { ${setup} var t: []i64 = r; t = ${bex}; return t[0] }`, "1");
+    ok(`r14d/arr/${bid}/field`, `fn f() -> i64 { ${setup} val h: Hs = Hs { s: ${bex} }; return h.s[0] }`, "1");
+    ok(`r14d/arr/${bid}/arg`, `fn f() -> i64 { ${setup} return gslice(${bex}) }`, "1");
+  }
+  return out;
+}
+
 function r8MatrixCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
-  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases(), ...r11m1Cases(), ...r12Cases(), ...r13ProbeCases(), ...r13DimCases()]) {
+  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases(), ...r11m1Cases(), ...r12Cases(), ...r13ProbeCases(), ...r13DimCases(), ...r14ProbeCases(), ...r14DimCases()]) {
     out.push({
       cell: { id: c.id, source: c.src, expect: c.expect, expectCode: c.code, expectRet: c.ret, expectOutcome: c.outcome, fresh: c.fresh, forbid: c.forbid },
       unit: unitOf(`type/${c.id}`, c.src),

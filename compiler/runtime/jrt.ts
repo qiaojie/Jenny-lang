@@ -1809,14 +1809,14 @@ export class Runtime {
    * （槽里存位置引用 = 视图值 / 借用形参的胖指针，取其内层指向真正宿主）；
    * 右值（具体值）入语句临时——静态 E0207 已拦，此处兜底不扩展其寿命。
    */
-  private containsRuntimeView(v: Value, seen: Set<Value> = new Set()): boolean {
-    if (v === null || typeof v !== "object") return false;
+  /** 每个字段都是视图，或又是这样的记录。标量、Vec 等拥有存储的记录不算。 */
+  private viewOnlyRecord(v: Value, seen: Set<Value> = new Set()): boolean {
+    if (v === null || typeof v !== "object" || !("k" in v) || v.k !== "rec") return false;
     if (seen.has(v)) return false;
     seen.add(v);
-    if (isView(v)) return true;
-    if (isStr(v) && v.sb.res === null) return true;
-    if ("k" in v && v.k === "rec") return Object.values(v.f).some((x) => this.containsRuntimeView(x, seen));
-    return false;
+    const fields = Object.values(v.f);
+    if (fields.length === 0) return false;
+    return fields.every((x) => isView(x) || this.viewOnlyRecord(x, seen));
   }
 
   dynOf(v: Value, site: string, hint?: Value): Value {
@@ -1840,7 +1840,8 @@ export class Runtime {
       out = inner;
     } else if (isStr(inner) && inner.sb.res === null) {
       out = { k: "view", sb: inner.sb, buf: null, cells: [], lo: 0, hi: inner.sb.text.length };
-    } else if (this.containsRuntimeView(inner)) {
+    } else if (this.viewOnlyRecord(inner)) {
+      // 只含视图的记录可以取副本。含 Vec 或标量的记录必须留在宿主上，复制会丢写入或双重释放。
       out = this.copy(inner);
     }
     const view = isView(out) ? out : isLoc(out) && isView(this.val(out, site)) ? (this.val(out, site) as View) : null;
@@ -1858,14 +1859,10 @@ export class Runtime {
    * dyn 视图槽重借（var d: dyn = …; d = …）：赋值换所指（重新借用），
    * 不写透进旧宿主——与 mut 形参的写透引用区分（S1.3 验收 B3）。
    */
-  storeDyn(c: Cell, v: Value, site: string): void {
+  storeDyn(c: Cell, v: Value, site: string, hint?: Value): void {
     this.checkCell(c, site);
-    const cur = c.state === "alive" ? c.value : undefined;
-    if (isLoc(cur)) {
-      this.assign(c, this.dynOf(v, site), site);
-      return;
-    }
-    this.assign(c, isLoc(v) ? this.use(v, site) : v, site);
+    // 重赋值也走擦除：槽里若已是视图值而不是位置，跳过 dynOf 会丢掉检查器记下的元素字典。
+    this.assign(c, this.dynOf(v, site, hint), site);
   }
 
   /**
