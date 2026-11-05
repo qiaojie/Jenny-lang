@@ -1,0 +1,3694 @@
+// R13 验收线探针（2026-11-05，claude-acceptance）。格式：`//# ID 说明 | 期望`，入口 fn f() -> i64。
+// 期望“接受”要求检查通过且 jrt 干净运行；期望“拒绝”只断言拒绝，诊断码按 docs/handoff/T-20261104-r8-dict-fix.md “R13 实施指令”。
+//# -A1 字面量实参+own a | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return tk(W<S> { v: S { s: a.as_slice() } }, own a) }
+//# -A2 字面量实参+mut a | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return tkm(W<S> { v: S { s: a.as_slice() } }, mut a) }
+//# -A3 字面量 + kn | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = u(W<S> { v: S { s: a.as_slice() } }) + kn(own a); return n }
+//# -A4 字面量进 a = rb | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn rb(w: W<S>) -> Vec<i64> { return mkv7() }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); a = rb(W<S> { v: S { s: a.as_slice() } }); return 1 }
+//# -A5 字面量接收者 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+impl<T: Rd> W<T> { fn eat(self, own v: Vec<i64>) -> i64 { return 1 } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return W<S> { v: S { s: a.as_slice() } }.eat(own a) }
+//# -A7 own 字面量 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn te(own w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return te(own W<S> { v: S { s: a.as_slice() } }, own a) }
+//# -A8 嵌套 Bx 字面量 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct Bx { w: W<S> }
+fn tb(b: Bx, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return tb(Bx { w: W<S> { v: S { s: a.as_slice() } } }, own a) }
+//# -A9 结构字面量同语句 own | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val p: P3 = P3 { w: W<S> { v: S { s: a.as_slice() } }, src: own a }; return 1 }
+//# -A10 mkw 结构字面量同语句 own | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val p: P3 = P3 { w: mkw(a.as_slice()), src: own a }; return 1 }
+//# -B1 枚举载荷 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+enum E { A(W<S>), B }
+fn mke(s: []i64) -> E { return E.A(W<S> { v: S { s: s } }) }
+fn te(e: E, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return te(mke(a.as_slice()), own a) }
+//# -B2 结构含枚举 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+enum E { A(W<S>), B }
+struct H { e: E }
+fn mke(s: []i64) -> H { return H { e: E.A(W<S> { v: S { s: s } }) } }
+fn te(e: H, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return te(mke(a.as_slice()), own a) }
+//# -B3 元组 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mke(s: []i64) -> (W<S>, i64) { return (W<S> { v: S { s: s } }, 1) }
+fn te(e: (W<S>, i64), own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return te(mke(a.as_slice()), own a) }
+//# -B4 可空 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mke(s: []i64) -> W<S>? { return W<S> { v: S { s: s } } }
+fn te(e: W<S>?, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return te(mke(a.as_slice()), own a) }
+//# -B5 Vec | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mke(s: []i64) -> Vec<W<S>> { var r: Vec<W<S>> = Vec.new(); r.push(own W<S> { v: S { s: s } }); return r }
+fn te(e: Vec<W<S>>, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return te(mke(a.as_slice()), own a) }
+//# -B6 数组 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mke(s: []i64) -> [1]W<S> { return [W<S> { v: S { s: s } }] }
+fn te(e: [1]W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return te(mke(a.as_slice()), own a) }
+//# -B7 非泛型含钩子视图 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct Y { w: W<S> }
+fn mke(s: []i64) -> Y { return Y { w: W<S> { v: S { s: s } } } }
+fn te(e: Y, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return te(mke(a.as_slice()), own a) }
+//# -C1 while 条件内 own | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var i: i64 = 0; while u(mkw(a.as_slice())) + i > 5 { kv(own a); return 1 } return 1 }
+//# -C4 is some | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mo(w: W<S>) -> i64? { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); if mo(mkw(a.as_slice())) is some(x) { kv(own a) } return 1 }
+//# -C5 ?? 右侧 own | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mo(w: W<S>) -> i64? { return null }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = mo(mkw(a.as_slice())) ?? kn(own a); return n }
+//# -C6 && 右侧 own | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: bool = u(mkw(a.as_slice())) > 0 && kn(own a) > 0; return 1 }
+//# -C7 互斥分支，正例 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: bool = true; val n: i64 = if c { u(mkw(a.as_slice())) } else { kn(own a) }; return n }
+//# -C8 if 分支内先用后移，语句结束后才移，正例 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); if true { val n: i64 = u(mkw(a.as_slice())); kv(own a) } return 1 }
+//# -C9 return 语句 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return u(mkw(a.as_slice())) + kn(own a) }
+//# -C11 for 迭代内 own | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkit(w: W<S>) -> Vec<i64> { return mkv7() }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); for x in mkit(mkw(a.as_slice())).as_slice() { kv(own a); return 1 } return 1 }
+//# -C12 闭包体不算当前语句 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val g = fn() -> i64 { return 1 }; return u(mkw(a.as_slice())) + g() }
+//# -C13 先 mut 再造临时 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn cl7(mut v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = cl7(mut a) + u(mkw(a.as_slice())); return n }
+//# -C14 同语句读源 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn tr(w: W<S>, s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = tr(mkw(a.as_slice()), a.as_slice()); return n }
+//# -D1 mut 形参为源 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g(mut a: Vec<i64>) -> i64 { return tkm(mkw(a.as_slice()), mut a) }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(mut a) }
+//# -D2 own 形参为源 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g(own a: Vec<i64>) -> i64 { return tk(mkw(a.as_slice()), own a) }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(own a) }
+//# -D3 self 字段为源 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Pa { x: Vec<i64> }
+impl Pa { fn m(mut self) -> i64 { return tkm(mkw(self.x.as_slice()), mut self.x) } }
+fn f() -> i64 { var p: Pa = Pa { x: mkv7() }; return p.m() }
+//# -D4 视图形参为源：源非本函数 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g(s: []i64, mut a: Vec<i64>) -> i64 { return tkm(mkw(s), mut a) }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var b: Vec<i64> = mkv7(); return g(b.as_slice(), mut a) }
+//# -D5 局部中转视图 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); return tk(mkw(s), own a) }
+//# -E1 if 值 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+
+fn f() -> i64 { var p: P3 = mkp(); p.w = if true { W<S> { v: S { s: p.src.as_slice() } } } else { null }; return 1 }
+//# -E3 mkw 调用 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+
+fn f() -> i64 { var p: P3 = mkp(); p.w = mkw(p.src.as_slice()); return 1 }
+//# -E4 局部中转 W 带标注 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+
+fn f() -> i64 { var p: P3 = mkp(); val w: W<S> = W<S> { v: S { s: p.src.as_slice() } }; p.w = own w; return 1 }
+//# -E5 局部中转 无标注 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+
+fn f() -> i64 { var p: P3 = mkp(); val w = W<S> { v: S { s: p.src.as_slice() } }; p.w = own w; return 1 }
+//# -E6 枚举载荷 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+enum E { A(W<S>), B }
+struct P7 { e: E, src: Vec<i64> }
+fn f() -> i64 { var p: P7 = P7 { e: E.B, src: mkv7() }; p.e = E.A(W<S> { v: S { s: p.src.as_slice() } }); return 1 }
+//# -E9 Vec push 中转 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P5 { ws: Vec<W<S>>, src: Vec<i64> }
+fn f() -> i64 { var p: P5 = P5 { ws: Vec.new(), src: mkv7() }; val w: W<S> = W<S> { v: S { s: p.src.as_slice() } }; p.ws.push(own w); return 1 }
+//# -E10 Vec 下标写 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P5 { ws: Vec<W<S>>, src: Vec<i64> }
+fn mkv0() -> Vec<i64> { return mkv7() }
+fn f() -> i64 { var p: P5 = P5 { ws: Vec.new(), src: mkv7() }; p.ws.push(own mkw(mkv0().as_slice())); p.ws[0] = W<S> { v: S { s: p.src.as_slice() } }; return 1 }
+//# -E15 Vec 根元素互指 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+
+fn f() -> i64 { var ps: Vec<P3> = Vec.new(); ps.push(own mkp()); ps[0].w = W<S> { v: S { s: ps[0].src.as_slice() } }; return 1 }
+//# -E17 无钩子视图字段同根，裁定拒绝 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Pv { v: []i64, src: Vec<i64> }
+fn f() -> i64 { var p: Pv = Pv { v: mkv7().as_slice(), src: mkv7() }; p.v = p.src.as_slice(); return 1 }
+//# -E18 self 内写 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+impl P3 { fn m(mut self) { self.w = W<S> { v: S { s: self.src.as_slice() } } } }
+fn f() -> i64 { var p: P3 = mkp(); p.m(); return 1 }
+//# -E19 mut 形参内写 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+fn g(mut p: P3) { p.w = W<S> { v: S { s: p.src.as_slice() } } }
+fn f() -> i64 { var p: P3 = mkp(); g(mut p); return 1 }
+//# -E20 深一层调用返回 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+fn idw(own w: W<S>) -> W<S> { return w }
+fn f() -> i64 { var p: P3 = mkp(); p.w = own idw(own mkw(p.src.as_slice())); return 1 }
+//# -E21 ?? 值 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+fn mo(s: []i64) -> W<S>? { return null }
+fn f() -> i64 { var p: P3 = mkp(); p.w = mo(p.src.as_slice()) ?? W<S> { v: S { s: p.src.as_slice() } }; return 1 }
+//# -F3 局部视图重绑定 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); a.push(own 8); var s: []i64 = a.as_slice(); s = s[1..s.len()]; return s[0] }
+//# -F4 视图字段换到另一视图字段 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Tw { x: []i64, y: []i64 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var t: Tw = Tw { x: a.as_slice(), y: a.as_slice() }; t.y = t.x; return t.y[0] }
+//# -F6 带钩子字段换值，来自另一字段的视图 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Q { w: W<S>?, s: S }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var q: Q = Q { w: null, s: S { s: a.as_slice() } }; q.w = W<S> { v: S { s: q.s.s } }; return 1 }
+//# -F7 标量同根 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Rb { h: i64, n: i64 }
+impl Rb { fn m(mut self) { self.h = (self.h + 1) % self.n } }
+fn f() -> i64 { var r: Rb = Rb { h: 0, n: 2 }; r.m(); return r.h + 1 }
+//# -F9 同根长度 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Hv { a: Vec<i64>, n: i64 }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), n: 0 }; h.n = h.a.as_slice().len(); return 1 }
+//# -F11 写回读到的值 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Hv { a: Vec<i64>, n: i64 }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), n: 0 }; h.n = at0(h.a.as_slice()); return 1 }
+//# -F12 mut 方法入标量读 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Hv { a: Vec<i64>, n: i64 }
+impl Hv { fn setn(mut self, own n: i64) { self.n = n } }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), n: 0 }; val k: i64 = at0(h.a.as_slice()); h.setn(own k); return 1 }
+//# -G2 mut 形参存局部 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g(mut w: W<S>?, own a: Vec<i64>) -> i64 { w = mkw(a.as_slice()); return 1 }
+fn f() -> i64 { var w: W<S>? = null; return g(mut w, own mkv7()) }
+//# -G3 Vec 形参存局部 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g(mut ws: Vec<W<S>>, own a: Vec<i64>) -> i64 { ws.push(own mkw(a.as_slice())); return 1 }
+fn f() -> i64 { var w: Vec<W<S>> = Vec.new(); return g(mut w, own mkv7()) }
+//# -G4 先声明后赋值 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var w: W<S>? = null; var a: Vec<i64> = mkv7(); w = mkw(a.as_slice()); return 1 }
+//# -G5 内层块 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var w: W<S>? = null; if true { var a: Vec<i64> = mkv7(); w = mkw(a.as_slice()) } return 1 }
+//# -G6 块值 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { val w: W<S> = if true { var a: Vec<i64> = mkv7(); mkw(a.as_slice()) } else { mkw(mkv7().as_slice()) }; return 1 }
+//# -G7 闭包捕获 w 后源移走 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val w: W<S> = mkw(a.as_slice()); val g = fn() -> i64 { return w.v.r() }; kv(own a); return g() }
+//# -G9 heap 局部 + 移源 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkh(s: []i64) -> heap W<S> { return new heap W<S> { v: S { s: s } } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val h: heap W<S> = mkh(a.as_slice()); kv(own a); return 1 }
+//# -G10 heap 临时 + 移源 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkh(s: []i64) -> heap W<S> { return new heap W<S> { v: S { s: s } } }
+fn th(h: heap W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return th(mkh(a.as_slice()), own a) }
+//# -G11 钩子里视图存全局路径：dyn 临时 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Mk { fn m(self) -> i64 }
+impl<T: Rd> Mk for W<T> { fn m(self) -> i64 { return 1 } }
+fn td(d: dyn Mk, own v: Vec<i64>) -> i64 { return d.m() }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return td(mkw(a.as_slice()), own a) }
+//# -H1 类型别名字段 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn fo(own v: Vec<i64>) -> i64 { return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+type F = fn(own Vec<i64>) -> i64
+struct Hk { k: F }
+fn f() -> i64 { val h: Hk = Hk { k: fo }; var a: Vec<i64> = mkv7(); val n: i64 = h.k(a); return a[0] }
+//# -H2 泛型字段 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn fo(own v: Vec<i64>) -> i64 { return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+struct Hg<F> { k: F }
+fn f() -> i64 { val h: Hg<fn(own Vec<i64>) -> i64> = Hg<fn(own Vec<i64>) -> i64> { k: fo }; var a: Vec<i64> = mkv7(); val n: i64 = h.k(a); return a[0] }
+//# -H13 字段正例 own | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn fo(own v: Vec<i64>) -> i64 { return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+struct Hk { k: fn(own Vec<i64>) -> i64 }
+fn f() -> i64 { val h: Hk = Hk { k: fo }; var a: Vec<i64> = mkv7(); val n: i64 = h.k(own a); return n }
+//# -H14 if 正例 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn fo(own v: Vec<i64>) -> i64 { return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = (if true { fo } else { fo })(own a); return n }
+//# -H15 闭包字段捕获 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn fo(own v: Vec<i64>) -> i64 { return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+struct Hk { k: fn(own Vec<i64>) -> i64 }
+fn f() -> i64 { val h: Hk = Hk { k: fn(own v: Vec<i64>) -> i64 { return 1 } }; var a: Vec<i64> = mkv7(); val n: i64 = h.k(a); return a[0] }
+//# -I1 return | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn g() -> heap dyn Tr { var a: Vec<i64> = mkv7(); val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; return own c }
+fn f() -> i64 { val d: heap dyn Tr = g(); return d.m() }
+//# -I2 标注初始化 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; val d: heap dyn Tr = own c; return d.m() }
+//# -I3 实参 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn tkd(own d: heap dyn Tr) -> i64 { return d.m() }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; return tkd(own c) }
+//# -I4 字段 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+struct Hd { d: heap dyn Tr }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; val h: Hd = Hd { d: own c }; return h.d.m() }
+//# -I5 Vec push | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var vs: Vec<heap dyn Tr> = Vec.new(); val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; vs.push(own c); return 1 }
+//# -I7 枚举载荷 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+enum Ed { A(heap dyn Tr) }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; val e: Ed = Ed.A(own c); return 1 }
+//# -I8 泛型函数内擦除 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn er<T: Tr>(own c: heap T) -> heap dyn Tr { return own c }
+fn g() -> heap dyn Tr { var a: Vec<i64> = mkv7(); val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; return er(own c) }
+fn f() -> i64 { val d: heap dyn Tr = g(); return d.m() }
+//# -I9 泛型 T=R 视图 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn er<T: Tr>(own c: heap T) -> heap dyn Tr { return own c }
+fn g() -> heap dyn Tr { var a: Vec<i64> = mkv7(); val c: heap R = new heap R { s: a.as_slice() }; return er(own c) }
+fn f() -> i64 { val d: heap dyn Tr = g(); return d.m() }
+//# -I10 名义视图 return | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn g() -> heap dyn Tr { var a: Vec<i64> = mkv7(); val c: heap R = new heap R { s: a.as_slice() }; return own c }
+fn f() -> i64 { val d: heap dyn Tr = g(); return d.m() }
+//# -I11 嵌套壳 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+struct O2 { c: C<[]i64> }
+impl Tr for O2 { fn m(self) -> i64 { return self.c.v[0] } }
+fn g() -> heap dyn Tr { var a: Vec<i64> = mkv7(); val c: heap O2 = new heap O2 { c: C<[]i64> { v: a.as_slice() } }; return own c }
+fn f() -> i64 { val d: heap dyn Tr = g(); return d.m() }
+//# -I12 if 值 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn g() -> heap dyn Tr { var a: Vec<i64> = mkv7(); val c: heap R = new heap R { s: a.as_slice() }; return if true { own c } else { new heap C<i64> { v: 1 } } }
+fn f() -> i64 { val d: heap dyn Tr = g(); return d.m() }
+//# -I13 非视图正例 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn f() -> i64 { val c: heap C<i64> = new heap C<i64> { v: 1 }; val d: heap dyn Tr = own c; return d.m() }
+//# -K1 裸 T | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g<T>(a: T) -> i64 { if a is some(v) { return 1 } return 0 }
+fn f() -> i64 { return g(1) }
+//# -K2 T? | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g<T>(a: T?) -> i64 { if a is some(v) { return 1 } return 0 }
+fn f() -> i64 { val x: i64? = 1; return g(x) }
+//# -K3 W<T> 字段 T | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Q<T> { v: T }
+fn g<T>(a: Q<T>) -> i64 { if a.v is some(v) { return 1 } return 0 }
+fn f() -> i64 { return g(Q<i64> { v: 1 }) }
+//# -K4 i64 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { val a: i64 = 1; if a is some(v) { return 1 } return 0 }
+//# -K5 别名可空 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+type O = i64?
+fn f() -> i64 { val a: O = 1; if a is some(v) { return v } return 0 }
+//# -K6 调用返回 T | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn id<T>(x: T) -> T { return x }
+fn g<T>(a: T) -> i64 { if id(a) is some(v) { return 1 } return 0 }
+fn f() -> i64 { return g(1) }
+//# -K7 while 裸 T | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g<T>(a: T) -> i64 { while a is some(v) { return 1 } return 0 }
+fn f() -> i64 { return g(1) }
+//# -K9 T 绑可空实例化，仍拒 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g<T>(a: T) -> i64 { if a is some(v) { return 1 } return 0 }
+fn f() -> i64 { val x: i64? = 1; return g(x) }
+//# -K10 impl 内 self.v | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Q<T> { v: T }
+impl<T> Q<T> { fn h(self) -> i64 { if self.v is some(x) { return 1 } return 0 } }
+fn f() -> i64 { val q: Q<i64> = Q<i64> { v: 1 }; return q.h() }
+//# -K11 字段 T? 正例 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Q<T> { v: T? }
+impl<T> Q<T> { fn h(self) -> i64 { if self.v is some(x) { return 1 } return 0 } }
+fn f() -> i64 { val q: Q<i64> = Q<i64> { v: 1 }; return q.h() }
+//# -L1 own 字面量管道 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn o64(own x: i64) -> i64 { return x }
+fn f() -> i64 { return own 1 |> o64() }
+//# -L2 管道不补 own | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = a |> kn(); return a[0] }
+//# -L3 管道显式 own | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return own a |> kn() }
+//# -L4 管道 mut 合成 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = a |> cln(); return n }
+//# -L5 管道占位 own | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn k2(x: i64, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = a |> k2(1, _); return a[0] }
+//# -L10 不同硬类型 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn pr<T>(a: T, b: T) -> i64 { return 1 }
+fn f() -> i64 { val x: i32 = 1; val y: i64 = 2; return pr(x, y) }
+//# -L11 null 与可空 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn pr<T>(a: T, b: T) -> i64 { return 1 }
+fn f() -> i64 { val x: i64? = 1; return pr(x, null) }
+//# -L12 null 在前 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn pr<T>(a: T, b: T) -> i64 { return 1 }
+fn f() -> i64 { val x: i64? = 1; return pr(null, x) }
+//# -L13 视图与 Vec 实例化 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn pr<T>(a: T, b: T) -> i64 { return 1 }
+fn f() -> i64 { val a: Vec<i64> = mkv7(); return pr(a.as_slice(), a) }
+//# -L14 别名与本体 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+type I = i64
+fn pr<T>(a: T, b: T) -> i64 { return 1 }
+fn f() -> i64 { val x: I = 1; val y: i64 = 2; return pr(x, y) }
+//# -L15 Vec 元素冲突 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn pv<T>(a: Vec<T>, b: T) -> i64 { return 1 }
+fn f() -> i64 { val a: Vec<i64> = mkv7(); val s: bool = true; return pv(a, s) }
+//# -M1 别名 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+type L = []i64
+struct V2 { s: L }
+impl V2 { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M2 可空字段 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct V3 { s: S? }
+impl V3 { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M3 元组字段 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct V4 { t: (S, i64) }
+impl V4 { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M4 数组字段 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct V5 { t: [2]S }
+impl V5 { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M5 Vec 字段 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct V6 { t: Vec<S> }
+impl V6 { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M6 枚举字段 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+enum Ev { A(S) }
+struct V7 { e: Ev }
+impl V7 { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M7 枚举钩子 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+enum Ev { A(S) }
+impl Ev { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M8 混合形参 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct V8<T> { a: T, s: []i64 }
+impl<T> V8<T> { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M9 嵌套泛型头 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct V9<T> { w: W<[]T> }
+impl<T> V9<T> { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M10 dyn 字段 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct Va { d: dyn Rd }
+impl Va { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M11 str 字段 | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct Vb { s: str }
+impl Vb { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M12 非视图正例 | 接受
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct Vc { s: Vec<i64> }
+impl Vc { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M13 特化 W<S> | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Wx<T> { v: T }
+impl Wx<S> { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# -M14 特化 W<[]T> | 拒绝
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn cln(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+struct Wx<T> { v: T }
+impl<T> Wx<[]T> { fn drop(own self) { } }
+fn f() -> i64 { return 1 }
+//# b-A0 无钩子字面量实参+own a（正例） | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Sn { s: []i64 }
+struct Nw<T> { v: T }
+fn tn(w: Nw<Sn>, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return tn(Nw<Sn> { v: Sn { s: a.as_slice() } }, own a) }
+//# b-A11 无钩子外层+内层钩子字面量 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct Bx { w: W<S> }
+fn tb(b: Bx, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return tb(Bx { w: W<S> { v: S { s: a.as_slice() } } }, own a) }
+//# b-A12 new stack 字面量？跳过: 元组字面量 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn tt(t: (W<S>, i64), own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return tt((W<S> { v: S { s: a.as_slice() } }, 1), own a) }
+//# b-A13 数组字面量 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn tt(t: [1]W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return tt([W<S> { v: S { s: a.as_slice() } }], own a) }
+//# b-A14 枚举构造实参 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+enum E { A(W<S>), B }
+fn tt(t: E, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return tt(E.A(W<S> { v: S { s: a.as_slice() } }), own a) }
+//# b-B10 枚举绑定后移源 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+enum E { A(W<S>), B }
+fn mke(s: []i64) -> E { return E.A(W<S> { v: S { s: s } }) }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val e: E = mke(a.as_slice()); kv(own a); return 1 }
+//# b-B11 数组绑定后移源 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mke(s: []i64) -> [1]W<S> { return [W<S> { v: S { s: s } }] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val e: [1]W<S> = mke(a.as_slice()); kv(own a); return 1 }
+//# b-B12 无钩子数组绑定后移源再读 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Sn { s: []i64 }
+fn mke(s: []i64) -> [1]Sn { return [Sn { s: s }] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val e: [1]Sn = mke(a.as_slice()); kv(own a); return e[0].s[0] }
+//# b-B14 枚举字面量绑定后移源 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+enum E { A(W<S>), B }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val e: E = E.A(W<S> { v: S { s: a.as_slice() } }); kv(own a); return 1 }
+//# b-B15 enum 载荷 + 同语句 Bx 外壳 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+enum E { A(W<S>), B }
+struct H1 { e: E? }
+fn mke(s: []i64) -> H1 { return H1 { e: E.A(W<S> { v: S { s: s } }) } }
+fn te(e: H1, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return te(mke(a.as_slice()), own a) }
+//# b-E2b id 泛型调用 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+fn id<T>(own x: T) -> T { return own x }
+fn f() -> i64 { var p: P3 = mkp(); p.w = id<W<S>>(W<S> { v: S { s: p.src.as_slice() } }); return 1 }
+//# b-E5b 无标注中转 mkw 也接受？ | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+
+fn f() -> i64 { var p: P3 = mkp(); val w = mkw(p.src.as_slice()); p.w = own w; return 1 }
+//# b-E5c 无标注，可空 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+
+fn f() -> i64 { var p: P3 = mkp(); val w = W<S> { v: S { s: p.src.as_slice() } }; p.w = w; return 1 }
+//# b-E1c if 值 mkw | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+
+fn f() -> i64 { var p: P3 = mkp(); p.w = if true { mkw(p.src.as_slice()) } else { null }; return 1 }
+//# b-E7b 元组字段值 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P8 { t: (W<S>?, i64), src: Vec<i64> }
+fn f() -> i64 { var p: P8 = P8 { t: (null, 1), src: mkv7() }; p.t = (W<S> { v: S { s: p.src.as_slice() } }, 1); return 1 }
+//# b-E8b 数组字段值 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P9 { t: [1]W<S>?, src: Vec<i64> }
+fn f() -> i64 { var p: P9 = P9 { t: [null], src: mkv7() }; p.t = [W<S> { v: S { s: p.src.as_slice() } }]; return 1 }
+//# b-E11b 用户 mut 方法 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+impl P3 { fn setw(mut self, own w: W<S>) { self.w = own w } }
+fn f() -> i64 { var p: P3 = mkp(); p.setw(own W<S> { v: S { s: p.src.as_slice() } }); return 1 }
+//# b-E11c 用户 mut 方法经局部 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+impl P3 { fn setw(mut self, own w: W<S>) { self.w = own w } }
+fn f() -> i64 { var p: P3 = mkp(); val w: W<S> = W<S> { v: S { s: p.src.as_slice() } }; p.setw(own w); return 1 }
+//# b-E12b 自由函数 mut | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+fn setw(mut p: P3, own w: W<S>) { p.w = own w }
+fn f() -> i64 { var p: P3 = mkp(); setw(mut p, own W<S> { v: S { s: p.src.as_slice() } }); return 1 }
+//# b-E12c 自由函数 mut 经局部 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+fn setw(mut p: P3, own w: W<S>) { p.w = own w }
+fn f() -> i64 { var p: P3 = mkp(); val w: W<S> = W<S> { v: S { s: p.src.as_slice() } }; setw(mut p, own w); return 1 }
+//# b-E13b mut 方法入视图 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+impl P3 { fn setv(mut self, s: []i64) { self.w = W<S> { v: S { s: s } } } }
+fn f() -> i64 { var p: P3 = mkp(); p.setv(p.src.as_slice()); return 1 }
+//# b-E13c 同根 用户 mut 方法+视图经局部 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+impl P3 { fn setv(mut self, s: []i64) { self.w = W<S> { v: S { s: s } } } }
+fn f() -> i64 { var p: P3 = mkp(); val s: []i64 = p.src.as_slice(); p.setv(s); return 1 }
+//# b-E22 Vec 字段 push 无 own 的局部 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P5 { ws: Vec<W<S>>, src: Vec<i64> }
+fn f() -> i64 { var p: P5 = P5 { ws: Vec.new(), src: mkv7() }; val w = W<S> { v: S { s: p.src.as_slice() } }; p.ws.push(own w); return 1 }
+//# b-E23 嵌套字段的根 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct P3 { w: W<S>?, src: Vec<i64> }
+fn mkp() -> P3 { return P3 { w: null, src: mkv7() } }
+struct Q { p: P3 }
+fn f() -> i64 { var q: Q = Q { p: mkp() }; q.p.w = W<S> { v: S { s: q.p.src.as_slice() } }; return 1 }
+//# b-G1b own 形参后声明的源，w 为 var | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g(own w: W<S>?, own a: Vec<i64>) -> i64 { w = mkw(a.as_slice()); return 1 }
+fn f() -> i64 { return g(own null, own mkv7()) }
+//# b-G1c own 形参反序（合法） | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g(own a: Vec<i64>, own w: W<S>?) -> i64 { w = mkw(a.as_slice()); return 1 }
+fn f() -> i64 { return g(own mkv7(), own null) }
+//# b-G1d 局部从 own 形参取，w 为默认形参不可写 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn g(w: W<S>?, own a: Vec<i64>) -> i64 { w = mkw(a.as_slice()); return 1 }
+fn f() -> i64 { return g(null, own mkv7()) }
+//# b-G1e 无钩子同形：参数存局部 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Sn { s: []i64 }
+fn g(own w: Sn?, own a: Vec<i64>) -> i64 { w = Sn { s: a.as_slice() }; return 1 }
+fn f() -> i64 { return g(own null, own mkv7()) }
+//# b-G8b 泛型 own 转发后移源 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkg<T: Rd>(own x: T) -> W<T> { return W<T> { v: own x } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val w = mkg(own S { s: a.as_slice() }); kv(own a); return 1 }
+//# b-G8c 同语句 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mkg<T: Rd>(own x: T) -> W<T> { return W<T> { v: own x } }
+fn gx<T: Rd>(w: W<T>, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return gx(mkg(own S { s: a.as_slice() }), own a) }
+//# b-G12b 泛型内部包钩子 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn gx<T: Rd>(own x: T, own v: Vec<i64>) -> i64 { val w: W<T> = W<T> { v: own x }; return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return gx(own S { s: a.as_slice() }, own a) }
+//# b-G12c 泛型内部包钩子 用 v 先 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn gx<T: Rd>(own x: T, own v: Vec<i64>) -> i64 { drop v; val w: W<T> = W<T> { v: own x }; return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return gx(own S { s: a.as_slice() }, own a) }
+//# b-H0 if 值模态不同是否类型错 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+
+fn f() -> i64 { val g = if true { fo } else { fr }; return 1 }
+//# b-H0b 带标注模态不同 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+
+fn f() -> i64 { val g: fn(Vec<i64>) -> i64 = if true { fo } else { fr }; return 1 }
+//# b-H0c 直接赋标注 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+
+fn f() -> i64 { val g: fn(Vec<i64>) -> i64 = fo; return 1 }
+//# b-H7 if 臂模态不同 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = (if true { fo } else { fr })(a); return a[0] }
+//# b-H7b ?? 模态不同，左 fr | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+
+fn f() -> i64 { val h: (fn(Vec<i64>) -> i64)? = null; var a: Vec<i64> = mkv7(); val n: i64 = (h ?? fo)(a); return a[0] }
+//# b-H10b heap fn 标注 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+fn f() -> i64 { val h: heap fn(own Vec<i64>) -> i64 = new heap fn(own v: Vec<i64>) -> i64 { kv(own v); return 1 }; var a: Vec<i64> = mkv7(); val n: i64 = h(a); return a[0] }
+//# b-H10c heap fn 字段 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Hh { k: heap fn(own Vec<i64>) -> i64 }
+fn f() -> i64 { val h: Hh = Hh { k: new heap fn(own v: Vec<i64>) -> i64 { kv(own v); return 1 } }; var a: Vec<i64> = mkv7(); val n: i64 = h.k(a); return a[0] }
+//# b-H10d heap fn 正例 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+fn f() -> i64 { val h: heap fn(own Vec<i64>) -> i64 = new heap fn(own v: Vec<i64>) -> i64 { kv(own v); return 1 }; var a: Vec<i64> = mkv7(); return h(own a) }
+//# b-H6b 可空解包 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+
+fn f() -> i64 { val h: (fn(own Vec<i64>) -> i64)? = fo; var a: Vec<i64> = mkv7(); val n: i64 = h?(a); return a[0] }
+//# b-H11b 数组元素 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+
+fn f() -> i64 { val hs: [1]fn(own Vec<i64>) -> i64 = [fo]; var a: Vec<i64> = mkv7(); val n: i64 = hs[0](a); return a[0] }
+//# b-H12b 字段 mut 模态漏写 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Hm { k: fn(mut Vec<i64>) -> i64 }
+fn fm(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn f() -> i64 { val h: Hm = Hm { k: fm }; var a: Vec<i64> = mkv7(); val n: i64 = h.k(a); return 1 }
+//# b-H16 闭包参数 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+
+fn ap(k: fn(own Vec<i64>) -> i64) -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = k(a); return a[0] }
+fn f() -> i64 { return ap(fo) }
+//# b-H17 for 迭代变量 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+
+fn f() -> i64 { val hs: [1]fn(own Vec<i64>) -> i64 = [fo]; var a: Vec<i64> = mkv7(); for k in hs { val n: i64 = k(a); return a[0] } return 0 }
+//# b-I6b 赋值后返回 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn g() -> (heap dyn Tr)? { var a: Vec<i64> = mkv7(); var d: (heap dyn Tr)? = null; val c: heap R = new heap R { s: a.as_slice() }; d = own c; return d }
+fn f() -> i64 { val d: (heap dyn Tr)? = g(); if d is some(x) { return x.m() } return 0 }
+//# b-I6c 非空赋值 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn g() -> heap dyn Tr { var a: Vec<i64> = mkv7(); var d: heap dyn Tr = new heap C<i64> { v: 1 }; val c: heap R = new heap R { s: a.as_slice() }; d = own c; return d }
+fn f() -> i64 { val d: heap dyn Tr = g(); return d.m() }
+//# b-I6d 可空标注初始化 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn g() -> (heap dyn Tr)? { var a: Vec<i64> = mkv7(); val c: heap R = new heap R { s: a.as_slice() }; val d: (heap dyn Tr)? = own c; return d }
+fn f() -> i64 { val d: (heap dyn Tr)? = g(); if d is some(x) { return x.m() } return 0 }
+//# b-I6e 可空 return | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn g() -> (heap dyn Tr)? { var a: Vec<i64> = mkv7(); val c: heap R = new heap R { s: a.as_slice() }; return own c }
+fn f() -> i64 { val d: (heap dyn Tr)? = g(); if d is some(x) { return x.m() } return 0 }
+//# b-I6f 字段赋值 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+struct Hd { d: heap dyn Tr }
+fn g() -> Hd { var a: Vec<i64> = mkv7(); var h: Hd = Hd { d: new heap C<i64> { v: 1 } }; val c: heap R = new heap R { s: a.as_slice() }; h.d = own c; return h }
+fn f() -> i64 { val h: Hd = g(); return h.d.m() }
+//# b-I8b 泛型函数内擦除 T=视图 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn er<T: Tr>(own c: heap T) -> heap dyn Tr { return own c }
+fn g() -> heap dyn Tr { var a: Vec<i64> = mkv7(); val c: heap R = new heap R { s: a.as_slice() }; return er<R>(own c) }
+fn f() -> i64 { val d: heap dyn Tr = g(); return d.m() }
+//# b-I8c 泛型 T 直接 own | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+
+fn er<T: Tr>(own c: T) -> heap dyn Tr { return new heap own c }
+fn g() -> heap dyn Tr { var a: Vec<i64> = mkv7(); return er<R>(own R { s: a.as_slice() }) }
+fn f() -> i64 { val d: heap dyn Tr = g(); return d.m() }
+//# b-J1 as_slice 直接 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val d: dyn Tq = a.as_slice(); return d.q() }
+//# b-J1b 中转局部 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val d: dyn Tq = s; return d.q() }
+//# b-J5 实参 as_slice | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return td(a.as_slice()) }
+//# b-J5b 实参 局部 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); return td(s) }
+//# b-J5c 实参 形参转发 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn tv(s: []i64) -> i64 { return td(s) }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return tv(a.as_slice()) }
+//# b-J13 切片 表达式 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val d: dyn Tq = s[0..1]; return d.q() }
+//# b-J14 数组切片 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn f() -> i64 { val r: [2]i64 = [7, 8]; val d: dyn Tq = r[0..2]; return d.q() }
+//# b-J15 字段视图 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+struct Hs { s: []i64 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val h: Hs = Hs { s: a.as_slice() }; val d: dyn Tq = h.s; return d.q() }
+//# b-J16 调用返回视图 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn gs(s: []i64) -> []i64 { return s }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val d: dyn Tq = gs(a.as_slice()); return d.q() }
+//# b-J17 结构字段 dyn | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+struct Hd { d: dyn Tq }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val h: Hd = Hd { d: s }; return h.d.q() }
+//# b-J18 两 impl 分派 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return 1 } }
+impl Tq for []bool { fn q(self) -> i64 { return 2 } }
+fn f() -> i64 { val r: [1]bool = [true]; val s: []bool = r[0..1]; val d: dyn Tq = s; return d.q() }
+//# b-J19 无 impl 元素不符 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn f() -> i64 { val r: [1]bool = [true]; val s: []bool = r[0..1]; val d: dyn Tq = s; return d.q() }
+//# b-J20 无 impl 元素不符 as_slice | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn f() -> i64 { var a: Vec<bool> = Vec.new(); a.push(own true); val d: dyn Tq = a.as_slice(); return d.q() }
+//# b-J21 泛型 impl 局部 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+trait Tz { fn z(self) -> i64 }
+impl<T> Tz for []T { fn z(self) -> i64 { return 9 } }
+fn f() -> i64 { val r: [1]bool = [true]; val s: []bool = r[0..1]; val d: dyn Tz = s; return d.z() }
+//# b-J10 返回 dyn：形参视图 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn g(s: []i64) -> dyn Tq { val d: dyn Tq = s; return d }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val d: dyn Tq = g(a.as_slice()); return d.q() }
+//# b-J10b 直接 return 形参视图 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn g(s: []i64) -> dyn Tq { return s }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val d: dyn Tq = g(a.as_slice()); return d.q() }
+//# b-J10c 名义视图同形 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Sn { s: []i64 }
+trait Tn { fn n(self) -> i64 }
+impl Tn for Sn { fn n(self) -> i64 { return self.s[0] } }
+fn g(s: Sn) -> dyn Tn { val d: dyn Tn = s; return d }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val d: dyn Tn = g(Sn { s: a.as_slice() }); return d.n() }
+//# b-J10d 局部视图再转 dyn 返回 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+
+fn g() -> dyn Tq { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val d: dyn Tq = s; return d }
+fn f() -> i64 { val d: dyn Tq = g(); return d.q() }
+//# b-J22 String 视图 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+
+fn f() -> i64 { val t: String = String.from_str("abc"); val d: dyn Tq = t.as_str(); return d.q() }
+//# b-J23 String 视图 局部 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+
+fn f() -> i64 { val t: String = String.from_str("abc"); val s: str = t.as_str(); val d: dyn Tq = s; return d.q() }
+//# b-J24 str 形参 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+
+fn g(s: str) -> i64 { val d: dyn Tq = s; return d.q() }
+fn f() -> i64 { return g("abc") }
+//# b-J25 str 形参返回 dyn | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+
+fn g(s: str) -> dyn Tq { val d: dyn Tq = s; return d }
+fn f() -> i64 { val d: dyn Tq = g("abc"); return d.q() }
+//# b-J26 String 移源 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+
+fn ks(own s: String) { }
+fn f() -> i64 { val t: String = String.from_str("abc"); val d: dyn Tq = t.as_str(); ks(own t); return d.q() }
+//# b-J27 str 实参字面量 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 { return td("abc") }
+//# b-J28 str 中转 String 实参 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 { val t: String = String.from_str("abc"); return td(t.as_str()) }
+//# b-F2b str 自身子串 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Cs { rest: str }
+impl Cs { fn adv(mut self) { self.rest = self.rest[1..self.rest.len()] } }
+fn f() -> i64 { var c: Cs = Cs { rest: "abc" }; c.adv(); return c.rest.len().as<i64>() }
+//# b-F1 方法内重切片 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Cu { rest: []i64 }
+impl Cu { fn adv(mut self) { self.rest = self.rest[1..self.rest.len()] } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); a.push(own 8); var c: Cu = Cu { rest: a.as_slice() }; c.adv(); return c.rest[0] }
+//# b-F5 形参重切片 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Cu { rest: []i64 }
+fn adv(mut c: Cu) { c.rest = c.rest[1..c.rest.len()] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); a.push(own 8); var c: Cu = Cu { rest: a.as_slice() }; adv(mut c); return c.rest[0] }
+//# b-F13 局部重切片字段 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Cu { rest: []i64 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); a.push(own 8); var c: Cu = Cu { rest: a.as_slice() }; c.rest = c.rest[1..c.rest.len()]; return c.rest[0] }
+//# b-F14 两字段换 self | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Tw { x: []i64, y: []i64 }
+impl Tw { fn sw(mut self) { self.y = self.x } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var t: Tw = Tw { x: a.as_slice(), y: a.as_slice() }; t.sw(); return t.y[0] }
+//# b-F15 mut 视图形参换指向 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+fn adv(mut s: []i64) { s = s[1..s.len()] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); a.push(own 8); var s: []i64 = a.as_slice(); adv(mut s); return s[0] }
+//# b-F16 词法分析器形状 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Lx { rest: str, tok: str }
+impl Lx { fn nx(mut self) { self.tok = self.rest[0..1]; self.rest = self.rest[1..self.rest.len()] } }
+fn f() -> i64 { var l: Lx = Lx { rest: "abc", tok: "" }; l.nx(); return l.tok.len().as<i64>() }
+//# b-F17 真自引用 self 持有 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Pv { v: []i64, src: Vec<i64> }
+impl Pv { fn m(mut self) { self.v = self.src.as_slice() } }
+fn f() -> i64 { val b: Vec<i64> = mkv7(); var p: Pv = Pv { v: b.as_slice(), src: mkv7() }; p.m(); return 1 }
+//# b-F8b 同根 push 拷贝 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Hv { a: Vec<i64>, b: Vec<i64> }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), b: mkv7() }; val x: i64 = h.b[0]; h.a.push(own x); return 1 }
+//# b-F10b 同根 String | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Hs { a: String, b: String }
+fn f() -> i64 { var h: Hs = Hs { a: String.from_str("x"), b: String.from_str("y") }; h.a = String.from_str(h.b.as_str()); return 1 }
+//# b-C15 不同字段 own | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct PP { x: Vec<i64>, y: Vec<i64> }
+fn f() -> i64 { var p: PP = PP { x: mkv7(), y: mkv7() }; return tk(mkw(p.x.as_slice()), own p.y) }
+//# b-C15b 不同字段 mut | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+struct PP { x: Vec<i64>, y: Vec<i64> }
+fn f() -> i64 { var p: PP = PP { x: mkv7(), y: mkv7() }; return tkm(mkw(p.x.as_slice()), mut p.y) }
+//# b-C2 while 条件后改 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var i: i64 = 0; while u(mkw(a.as_slice())) + i < 2 { a.clear(); a.push(own 7); i = i + 1 } return 1 }
+//# b-C10 for 区间后改 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); for i in 0..u(mkw(a.as_slice())) { a.clear(); a.push(own 7) } return 1 }
+//# b-C16 is some 体内 own | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn mo(w: W<S>) -> i64? { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); if mo(mkw(a.as_slice())) is some(x) { kv(own a) } return 1 }
+//# b-C17 else 分支 own | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+
+fn f() -> i64 { var a: Vec<i64> = mkv7(); if u(mkw(a.as_slice())) > 5 { } else { kv(own a) } return 1 }
+//# b-N1 链方法 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+struct Bv { v: Vec<i64> }
+impl Bv { fn n(self) -> i64 { return self.v[0] } }
+fn wrap(own v: Vec<i64>) -> Bv { return Bv { v: own v } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return wrap(own a).n() - 6 }
+//# b-L9 字面量在前 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+fn pr<T>(a: T, b: T) -> i64 { return 1 }
+fn f() -> i64 { val x: i32 = 1; return pr(1, x) }
+//# b-L8 字面量在后 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+fn pr<T>(a: T, b: T) -> i64 { return 1 }
+fn f() -> i64 { val x: i32 = 1; return pr(x, 1) }
+//# b-L7b ap 一致 | 接受
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+fn ap<T>(k: fn(T) -> i64, c: T) -> i64 { return k(c) }
+fn idd(x: i64) -> i64 { return x }
+fn f() -> i64 { val c: i64 = 1; return ap(idd, c) }
+//# b-L6b ap 字面量冲突 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+fn ap<T>(k: fn(T) -> i64, c: T) -> i64 { return k(c) }
+fn idd(x: i64) -> i64 { return x }
+fn f() -> i64 { return ap(idd, true) }
+//# b-L6c ap 硬类型在前 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+fn ap<T>(c: T, k: fn(T) -> i64) -> i64 { return k(c) }
+fn idd(x: i64) -> i64 { return x }
+fn f() -> i64 { val c: bool = true; return ap(c, idd) }
+//# b-L6d 闭包字面量 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+fn ap<T>(k: fn(T) -> i64, c: T) -> i64 { return k(c) }
+fn f() -> i64 { val c: bool = true; return ap(fn(x: i64) -> i64 { return x }, c) }
+//# b-L6e 返回位 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+fn ap<T>(k: fn() -> T, c: T) -> i64 { return 1 }
+fn mk() -> i64 { return 1 }
+fn f() -> i64 { val c: bool = true; return ap(mk, c) }
+//# b-L6f 显式实参 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+
+fn ap<T>(k: fn(T) -> i64, c: T) -> i64 { return k(c) }
+fn idd(x: i64) -> i64 { return x }
+fn f() -> i64 { val c: bool = true; return ap<bool>(idd, c) }
+//# c-P1 裸视图+own 源，先 drop 再读 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn gz(s: []i64, own v: Vec<i64>) -> i64 { drop v; return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return gz(a.as_slice(), own a) }
+//# c-P2 名义字面量+own 源，先 drop 再读 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Sn { s: []i64 }
+fn gz(x: Sn, own v: Vec<i64>) -> i64 { drop v; return x.s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return gz(Sn { s: a.as_slice() }, own a) }
+//# c-P3 名义调用+own 源，先 drop 再读 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Sn { s: []i64 }
+fn mkn(s: []i64) -> Sn { return Sn { s: s } }
+fn gz(x: Sn, own v: Vec<i64>) -> i64 { drop v; return x.s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return gz(mkn(a.as_slice()), own a) }
+//# c-P4 名义局部+own 源 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Sn { s: []i64 }
+fn gz(x: Sn, own v: Vec<i64>) -> i64 { drop v; return x.s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val x: Sn = Sn { s: a.as_slice() }; return gz(x, own a) }
+//# c-P5 字面量+mut 源，被调清空再读 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Sn { s: []i64 }
+fn gz(x: Sn, mut v: Vec<i64>) -> i64 { v.clear(); return x.s.len().as<i64>() }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return gz(Sn { s: a.as_slice() }, mut a) }
+//# c-P6 own 字面量+own 源 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Sn { s: []i64 }
+fn gz(own x: Sn, own v: Vec<i64>) -> i64 { drop v; return x.s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return gz(own Sn { s: a.as_slice() }, own a) }
+//# c-P7 同语句 + 临时读后移 | 接受
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Sn { s: []i64 }
+fn rd(x: Sn) -> i64 { return x.s[0] }
+fn kn(own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return rd(Sn { s: a.as_slice() }) + kn(own a) }
+//# c-P8 无钩子泛型结构字面量+own，被调读 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Sn { s: []i64 }
+struct Nw<T> { v: T }
+fn gz(w: Nw<Sn>, own v: Vec<i64>) -> i64 { drop v; return w.v.s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return gz(Nw<Sn> { v: Sn { s: a.as_slice() } }, own a) }
+//# c-Q1 无标注泛型值复制到字段 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Vh<T> { v: T }
+impl<T> Vh<T> { fn drop(own self) { } }
+struct H { w: Vh<i64>? }
+fn f() -> i64 { var h: H = H { w: null }; val w = Vh<i64> { v: 1 }; h.w = w; return 1 }
+//# c-Q2 无标注非钩子 Vec 字段复制 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Vh<T> { v: T, q: Vec<i64> }
+struct H { w: Vh<i64>? }
+fn f() -> i64 { var h: H = H { w: null }; val w = Vh<i64> { v: 1, q: mkv7() }; h.w = w; return 1 }
+//# c-Q3 无标注非泛型 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Vh { q: Vec<i64> }
+struct H { w: Vh? }
+fn f() -> i64 { var h: H = H { w: null }; val w = Vh { q: mkv7() }; h.w = w; return 1 }
+//# c-R1 own self 链，干净 | 接受
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Bv { v: Vec<i64> }
+impl Bv { fn into(own self) -> i64 { return 1 } }
+fn wrap(own v: Vec<i64>) -> Bv { return Bv { v: own v } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return wrap(own a).into() }
+//# c-R3 Vec 链 own 实参 | 接受
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Bv { n: i64 }
+impl Bv { fn into(own self) -> i64 { return self.n } }
+fn wrap(own s: Vec<i64>) -> Bv { return Bv { n: 1 } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = wrap(own a).into(); return n }
+//# c-R4 mut 实参进临时 + own self | 接受
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Bv { n: i64 }
+impl Bv { fn into(own self) -> i64 { return self.n } }
+fn wm(mut s: Vec<i64>) -> Bv { return Bv { n: 1 } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return wm(mut a).into() }
+//# c-R5 字面量接收者 own self | 接受
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+struct Bv { v: Vec<i64> }
+impl Bv { fn into(own self) -> i64 { return 1 } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return Bv { v: own a }.into() }
+//# c-H0d 标注 read 型持 own 函数 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { val g: fn(Vec<i64>) -> i64 = fo; var a: Vec<i64> = mkv7(); val n: i64 = g(a); return a[0] }
+//# c-H0e 字段 read 型持 own 函数 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+struct Hk { k: fn(Vec<i64>) -> i64 }
+fn f() -> i64 { val h: Hk = Hk { k: fo }; var a: Vec<i64> = mkv7(); val n: i64 = h.k(a); return a[0] }
+//# c-H0f 实参 read 型持 own 函数 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+fn ap(k: fn(Vec<i64>) -> i64) -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = k(a); return a[0] }
+fn f() -> i64 { return ap(fo) }
+//# c-H0g 返回 read 型持 own 函数 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+fn gt() -> fn(Vec<i64>) -> i64 { return fo }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val g: fn(Vec<i64>) -> i64 = gt(); val n: i64 = g(a); return a[0] }
+//# c-H0h mut 型持 read 函数 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { val g: fn(mut Vec<i64>) -> i64 = fr; return 1 }
+//# c-H0i own 型持 read 函数 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { val g: fn(own Vec<i64>) -> i64 = fr; var a: Vec<i64> = mkv7(); return g(own a) }
+//# c-H7c if 同为 own，漏写 | 拒绝
+fn kv(own v: Vec<i64>) { }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val n: i64 = (if true { fo } else { fo })(a); return a[0] }
+//# d-S1 可空赋值 不逃逸 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var d: (heap dyn Tr)? = null; val c: heap R = new heap R { s: a.as_slice() }; d = own c; return 1 }
+//# d-S2 非空赋值 不逃逸 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var d: heap dyn Tr = new heap C<i64> { v: 1 }; val c: heap R = new heap R { s: a.as_slice() }; d = own c; return d.m() }
+//# d-S3 字段赋值 不逃逸 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+struct Hd { d: heap dyn Tr }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var h: Hd = Hd { d: new heap C<i64> { v: 1 } }; val c: heap R = new heap R { s: a.as_slice() }; h.d = own c; return h.d.m() }
+//# d-S4 可空赋值 调用后读 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var d: (heap dyn Tr)? = null; val c: heap R = new heap R { s: a.as_slice() }; d = own c; if d is some(x) { return x.m() } return 0 }
+//# d-S5 先声明 d 再声明 a | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+fn f() -> i64 { var d: (heap dyn Tr)? = null; var a: Vec<i64> = mkv7(); val c: heap R = new heap R { s: a.as_slice() }; d = own c; return 1 }
+//# d-S6 赋值后移源 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+fn kv(own v: Vec<i64>) { }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var d: (heap dyn Tr)? = null; val c: heap R = new heap R { s: a.as_slice() }; d = own c; kv(own a); return 1 }
+//# d-S7 赋值后移源再读 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl<T> Tr for C<T> { fn m(self) -> i64 { return 1 } }
+struct R { s: []i64 }
+impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
+fn kv(own v: Vec<i64>) { }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var d: heap dyn Tr = new heap C<i64> { v: 1 }; val c: heap R = new heap R { s: a.as_slice() }; d = own c; kv(own a); return d.m() }
+//# e-T1 可空赋值 不逃逸 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl Tr for C<[]i64> { fn m(self) -> i64 { return self.v[0] } }
+impl Tr for C<i64> { fn m(self) -> i64 { return 1 } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var d: (heap dyn Tr)? = null; val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; d = own c; return 1 }
+//# e-T2 非空赋值 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl Tr for C<[]i64> { fn m(self) -> i64 { return self.v[0] } }
+impl Tr for C<i64> { fn m(self) -> i64 { return 1 } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var d: heap dyn Tr = new heap C<i64> { v: 1 }; val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; d = own c; return d.m() }
+//# e-T3 字段赋值 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl Tr for C<[]i64> { fn m(self) -> i64 { return self.v[0] } }
+impl Tr for C<i64> { fn m(self) -> i64 { return 1 } }
+struct Hd { d: heap dyn Tr }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var h: Hd = Hd { d: new heap C<i64> { v: 1 } }; val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; h.d = own c; return h.d.m() }
+//# e-T4 赋值后返回：可空 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl Tr for C<[]i64> { fn m(self) -> i64 { return self.v[0] } }
+impl Tr for C<i64> { fn m(self) -> i64 { return 1 } }
+fn g() -> (heap dyn Tr)? { var a: Vec<i64> = mkv7(); var d: (heap dyn Tr)? = null; val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; d = own c; return d }
+fn f() -> i64 { val d: (heap dyn Tr)? = g(); if d is some(x) { return x.m() } return 0 }
+//# e-T5 赋值后返回：非空 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl Tr for C<[]i64> { fn m(self) -> i64 { return self.v[0] } }
+impl Tr for C<i64> { fn m(self) -> i64 { return 1 } }
+fn g() -> heap dyn Tr { var a: Vec<i64> = mkv7(); var d: heap dyn Tr = new heap C<i64> { v: 1 }; val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; d = own c; return d }
+fn f() -> i64 { val d: heap dyn Tr = g(); return d.m() }
+//# e-T6 赋值后移源再读 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl Tr for C<[]i64> { fn m(self) -> i64 { return self.v[0] } }
+impl Tr for C<i64> { fn m(self) -> i64 { return 1 } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var d: heap dyn Tr = new heap C<i64> { v: 1 }; val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; d = own c; kv(own a); return d.m() }
+//# e-T7 先声明 d | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl Tr for C<[]i64> { fn m(self) -> i64 { return self.v[0] } }
+impl Tr for C<i64> { fn m(self) -> i64 { return 1 } }
+fn f() -> i64 { var d: heap dyn Tr = new heap C<i64> { v: 1 }; var a: Vec<i64> = mkv7(); val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; d = own c; return d.m() }
+//# e-T8 字段赋值后返回 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl Tr for C<[]i64> { fn m(self) -> i64 { return self.v[0] } }
+impl Tr for C<i64> { fn m(self) -> i64 { return 1 } }
+struct Hd { d: heap dyn Tr }
+fn g() -> Hd { var a: Vec<i64> = mkv7(); var h: Hd = Hd { d: new heap C<i64> { v: 1 } }; val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; h.d = own c; return h }
+fn f() -> i64 { val h: Hd = g(); return h.d.m() }
+//# e-T9 Vec 元素赋值 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+trait Tr { fn m(self) -> i64 }
+struct C<T> { v: T }
+impl Tr for C<[]i64> { fn m(self) -> i64 { return self.v[0] } }
+impl Tr for C<i64> { fn m(self) -> i64 { return 1 } }
+fn g() -> Vec<heap dyn Tr> { var a: Vec<i64> = mkv7(); var v: Vec<heap dyn Tr> = Vec.new(); val e: heap C<i64> = new heap C<i64> { v: 1 }; v.push(own e); val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() }; v[0] = own c; return v }
+fn f() -> i64 { val v: Vec<heap dyn Tr> = g(); return v[0].m() }
+//# f-V3 调用结果标量+own | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn g(n: i64, own v: Vec<i64>) -> i64 { return n }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(at0(a.as_slice()), own a) }
+//# f-V4 算术实参+mut | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn g(n: i64, mut v: Vec<i64>) -> i64 { v.clear(); return n }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(a[0] + 1, mut a) }
+//# f-V5 拷贝为 String+own | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn g(s: String, own t: String) -> i64 { return 1 }
+fn f() -> i64 { val t: String = String.from_str("a"); return g(String.from_str(t.as_str()), own t) }
+//# f-V6 非视图结构+own | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct N { n: i64 }
+fn g(x: N, own v: Vec<i64>) -> i64 { return x.n }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(N { n: a[0] }, own a) }
+//# f-V7 非视图泛型字面量+own | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct N<T> { n: T }
+fn g(x: N<i64>, own v: Vec<i64>) -> i64 { return x.n }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(N<i64> { n: a[0] }, own a) }
+//# f-V8 可空标量+own | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn fst(s: []i64) -> i64? { return s[0] }
+fn g(x: i64?, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(fst(a.as_slice()), own a) }
+//# f-V9 同调用只读两个视图 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn g(x: []i64, y: []i64) -> i64 { return x[0] + y[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(a.as_slice(), a.as_slice()) }
+//# f-V10 不同源 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Sn { s: []i64 }
+fn g(x: Sn, own v: Vec<i64>) -> i64 { kv(own v); return x.s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var b: Vec<i64> = mkv7(); return g(Sn { s: b.as_slice() }, own a) }
+//# f-V11 不同字段 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct PP { x: Vec<i64>, y: Vec<i64> }
+struct Sn { s: []i64 }
+fn g(x: Sn, mut v: Vec<i64>) -> i64 { v.clear(); return x.s[0] }
+fn f() -> i64 { var p: PP = PP { x: mkv7(), y: mkv7() }; return g(Sn { s: p.x.as_slice() }, mut p.y) }
+//# f-V12 静态字符串视图+own | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Ss { s: str }
+fn g(x: Ss, own t: String) -> i64 { return 1 }
+fn f() -> i64 { val t: String = String.from_str("a"); return g(Ss { s: "lit" }, own t) }
+//# f-V13 嵌套调用内的视图不外泄 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn g(n: i64, own v: Vec<i64>) -> i64 { return n }
+fn wr(x: i64) -> i64 { return x }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(wr(at0(a.as_slice())), own a) }
+//# f-V15 字典 get 取值后移 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn g(n: i64?, own v: Vec<i64>) -> i64 { return 1 }
+fn ge(s: []i64, i: i64) -> i64? { return s[i] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(ge(a.as_slice(), 0), own a) }
+//# f-V16 泛型函数返回标量+own | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn fst<T>(s: []T) -> T { return s[0] }
+fn g(n: i64, own v: Vec<i64>) -> i64 { return n }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(fst(a.as_slice()), own a) }
+//# f-W1 同根方法返回标量 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Hv { a: Vec<i64>, n: i64 }
+impl Hv { fn c(self) -> i64 { return self.a[0] } fn m(mut self) { self.n = self.c() } }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), n: 0 }; h.m(); return 1 }
+//# f-W2 同根泛型函数返回标量 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Hv { a: Vec<i64>, n: i64 }
+fn fst<T>(s: []T) -> T { return s[0] }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), n: 0 }; h.n = fst(h.a.as_slice()); return 1 }
+//# f-W3 同根泛型结构拥有值 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Bx<T> { v: T }
+struct Hv { a: Vec<i64>, b: Bx<i64>? }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), b: null }; h.b = Bx<i64> { v: h.a[0] }; return 1 }
+//# f-W4 同根 if 标量 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Hv { a: Vec<i64>, n: i64 }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), n: 0 }; h.n = if h.a[0] > 0 { h.a[0] } else { 0 }; return 1 }
+//# f-W5 同根 ?? 标量 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Hv { a: Vec<i64>, n: i64 }
+fn fst(s: []i64) -> i64? { return s[0] }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), n: 0 }; h.n = fst(h.a.as_slice()) ?? 0; return 1 }
+//# f-W6 同根复制 String | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Hs { a: String, b: String }
+impl Hs { fn m(mut self) { self.a = String.from_str(self.b.as_str()) } }
+fn f() -> i64 { var h: Hs = Hs { a: String.from_str("x"), b: String.from_str("y") }; h.m(); return 1 }
+//# f-W7 同根 Vec 拷贝元素 push | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Hv { a: Vec<i64>, b: Vec<i64> }
+impl Hv { fn m(mut self) { val x: i64 = self.b[0]; self.a.push(own x) } }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), b: mkv7() }; h.m(); return 1 }
+//# f-W9 同根枚举非视图 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+enum E { A(i64), B }
+struct Hv { a: Vec<i64>, e: E }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), e: E.B }; h.e = E.A(h.a[0]); return 1 }
+//# f-W10 同根元组非视图 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Hv { a: Vec<i64>, t: (i64, i64) }
+fn f() -> i64 { var h: Hv = Hv { a: mkv7(), t: (0, 0) }; h.t = (h.a[0], 1); return 1 }
+//# f-W11 视图字段再包名义视图 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Sn { s: []i64 }
+struct Hx { r: []i64, n: Sn? }
+impl Hx { fn m(mut self) { self.n = Sn { s: self.r } } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var h: Hx = Hx { r: a.as_slice(), n: null }; h.m(); return 1 }
+//# f-W12 视图字段调用函数切片 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn tl(s: []i64) -> []i64 { return s[1..s.len()] }
+struct Cu { rest: []i64 }
+impl Cu { fn adv(mut self) { self.rest = tl(self.rest) } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); a.push(own 8); var c: Cu = Cu { rest: a.as_slice() }; c.adv(); return c.rest[0] }
+//# f-W13 名义视图字段方法返回视图 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Sn { s: []i64 }
+impl Sn { fn g(self) -> []i64 { return self.s } }
+struct Cu { n: Sn, r: []i64 }
+impl Cu { fn m(mut self) { self.r = self.n.g() } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var c: Cu = Cu { n: Sn { s: a.as_slice() }, r: a.as_slice() }; c.m(); return c.r[0] }
+//# f-W14 自引用经函数中转 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn idv(s: []i64) -> []i64 { return s }
+struct Pv { v: []i64, src: Vec<i64> }
+impl Pv { fn m(mut self) { self.v = idv(self.src.as_slice()) } }
+fn f() -> i64 { val b: Vec<i64> = mkv7(); var p: Pv = Pv { v: b.as_slice(), src: mkv7() }; p.m(); return 1 }
+//# f-W15 自引用经局部中转(self) | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Pv { v: []i64, src: Vec<i64> }
+impl Pv { fn m(mut self) { val s: []i64 = self.src.as_slice(); self.v = s } }
+fn f() -> i64 { val b: Vec<i64> = mkv7(); var p: Pv = Pv { v: b.as_slice(), src: mkv7() }; p.m(); return 1 }
+//# f-W16 经视图字段的局部中转 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Cu { rest: []i64 }
+impl Cu { fn adv(mut self) { val s: []i64 = self.rest; self.rest = s[1..s.len()] } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); a.push(own 8); var c: Cu = Cu { rest: a.as_slice() }; c.adv(); return c.rest[0] }
+//# f-X1 own 视图形参后声明 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn g(own w: []i64, own s: []i64) -> i64 { w = s; return 1 }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(own a.as_slice(), own a.as_slice()) }
+//# f-X2 own 形参写入，源为前一个 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Sn { s: []i64 }
+fn g(own a: Vec<i64>, own w: Sn?) -> i64 { w = Sn { s: a.as_slice() }; return 1 }
+fn f() -> i64 { return g(own mkv7(), own null) }
+//# f-Y1 fn 位同模态 own | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn fo(own v: Vec<i64>) -> i64 { return 1 }
+fn ap(k: fn(own Vec<i64>) -> i64) -> i64 { return k(own mkv7()) }
+fn f() -> i64 { return ap(fo) }
+//# f-Y2 闭包字面量省模态进只读位 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn ap(k: fn(i64) -> i64) -> i64 { return k(1) }
+fn f() -> i64 { return ap(fn(x: i64) -> i64 { return x }) }
+//# f-Y3 闭包 own 进 own 位 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn ap(k: fn(own Vec<i64>) -> i64) -> i64 { return k(own mkv7()) }
+fn f() -> i64 { return ap(fn(own v: Vec<i64>) -> i64 { return 1 }) }
+//# f-Y4 闭包 mut | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn ap(k: fn(mut Vec<i64>) -> i64) -> i64 { var a: Vec<i64> = mkv7(); return k(mut a) }
+fn f() -> i64 { return ap(fn(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }) }
+//# f-Y5 泛型函数值 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn idd<T>(x: T) -> T { return x }
+fn ap(k: fn(i64) -> i64) -> i64 { return k(1) }
+fn f() -> i64 { return ap(idd) }
+//# f-Y6 if 同模态 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+fn g1(x: i64) -> i64 { return x }
+fn g2(x: i64) -> i64 { return x }
+fn f() -> i64 { return (if true { g1 } else { g2 })(1) }
+//# f-Y7 别名 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+type F = fn(own Vec<i64>) -> i64
+fn fo(own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 { val g: F = fo; return g(own mkv7()) }
+//# g-Z1 裸视图不同字段 mut | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct PP { x: Vec<i64>, y: Vec<i64> }
+fn g(s: []i64, mut v: Vec<i64>) -> i64 { v.clear(); return s[0] }
+fn f() -> i64 { var p: PP = PP { x: mkv7(), y: mkv7() }; return g(p.x.as_slice(), mut p.y) }
+//# g-Z2 裸视图不同字段 own | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct PP { x: Vec<i64>, y: Vec<i64> }
+fn g(s: []i64, own v: Vec<i64>) -> i64 { return s[0] }
+fn f() -> i64 { var p: PP = PP { x: mkv7(), y: mkv7() }; return g(p.x.as_slice(), own p.y) }
+//# g-Z3 self 自引用经字段内视图 | 拒绝
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct In { src: Vec<i64> }
+struct Pv { v: []i64, i: In }
+impl Pv { fn m(mut self) { self.v = self.i.src.as_slice() } }
+fn f() -> i64 { val b: Vec<i64> = mkv7(); var p: Pv = Pv { v: b.as_slice(), i: In { src: mkv7() } }; p.m(); return 1 }
+//# g-Z4 mut 视图形参写结构字段 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct Cu { rest: []i64 }
+fn adv(mut c: Cu, s: []i64) { c.rest = s }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var c: Cu = Cu { rest: a.as_slice() }; adv(mut c, a.as_slice()); return c.rest[0] }
+//# g-Z5 钩子字段经视图字段 | 接受
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: Vec<i64>) { }
+fn at0(s: []i64) -> i64 { return s[0] }
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+struct Q { w: W<S>?, s: S }
+impl Q { fn m(mut self) { self.w = W<S> { v: S { s: self.s.s } } } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var q: Q = Q { w: null, s: S { s: a.as_slice() } }; q.m(); return 1 }
