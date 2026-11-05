@@ -1982,3 +1982,193 @@ fn z() -> i64 { val o: W<i64>? = null; return 1 }               // 没有视图�
 待裁定项和各选项的实测见[单独文档](./2026-11-04_s2_1b_3_rulings_needed.md)（R1～R10）。
 
 **用户已裁定（2026-11-05）：** R1 选 D，移除钩子实例化检查，R12-M1、M2、M3 随之不再是缺陷。验收线模拟 R1-D 后补了两条闭合规则（语句临时值、跨字段自引用按根判定），用户确认后写入[交接](../handoff/T-20261104-r8-dict-fix.md)。R12-B1、B2 继续要修。
+
+## 20. R12 验收（2026-11-05，`f3084f8`、`ceb1ecb`、`69d4ffa`）
+
+**结论：不通过（7 Blocker / 3 Major / 4 Minor）。** 探针和变异都在 `git archive 69d4ffa` 的副本上做，未改实现。门禁和实施方的数字基本都能复现，但 R1-D 的两条闭合规则只覆盖了矩阵里的写法。
+
+### 20.1 复现结果
+
+| 项 | 实测 |
+| :--- | :--- |
+| `regress --full` | 29/29，119.7 秒；E28 1983 格、接受 1071、异常 0；E16 492 条，run 430/430；交叉校验差异 0 |
+| `--catalog` | 309/309 |
+| fuzz | 日志种子 20261107 复现（接受 438，干净 362，未验证 76，拒绝 1877）；新种子 31415926、27182818 各 3000，缺陷 0/0 |
+| 旧矩阵跑新编译器 | `64150b4` 版 1933 格、接受 1056、异常 49，ID 与日志的 49 格完全一致 |
+| 先红（新矩阵跑 `b484594` 的编译器） | 接受 **1009**、码不符 24、异常 **62**。日志写 1007、64，见 m3 |
+| 四项变异 | 语句临时值 9、同根写入 5、函数值模态 5 加 1 格码不符、`heap dyn` 2，都与日志一致 |
+| 本线新增变异 | `tokenHitsBinding` 对形参返回假（同根规则对 `self`、`mut` 形参失效）：**存活**，矩阵异常 0 |
+| `grep` | `checkHookedViewInstances`、`NODE_CAP`、`reachesHook` 零命中 |
+| 探针 | 历史 306 条差分：变化 103 条，没有变成接受后违例的；10 条“接受干净→拒绝”都是本轮裁定的预期。新探针 329 条 |
+
+**已确认关闭的：** R9-A（11 条）；定义处 `E0226`（14 条）；`own 1 |> o64()` 和管道不补 `own`；`ap(idd, c)` 冲突（6 条）；R12-B1 列出的字段、下标、`??`、同模态 `if` 省略 `own`；规范文字同步（R3-B、R5-A 已标明待实施）。
+
+下面的程序共用：
+
+```text
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+var a: Vec<i64> = mkv7();              // 7 已入 a
+LIT = W<S> { v: S { s: a.as_slice() } }
+```
+
+### 20.2 Blocker
+
+**R13-B1：语句临时值规则只挂在调用上，字面量和枚举都漏（回退）。** `64150b4` 都报 `E0226`，现在都接受后 `STALE_REF`。11 个字面量写法加 4 个调用写法：
+
+| 程序 | 现象 |
+| :--- | :--- |
+| `tk(LIT, own a)` | `STALE_REF` |
+| `tkm(LIT, mut a)` | `STALE_REF` |
+| `u(LIT) + kn(own a)` | `STALE_REF` |
+| `a = rb(LIT)` | `STALE_REF` |
+| `LIT.eat(own a)` | `STALE_REF` |
+| `te(own LIT, own a)` | `STALE_REF` |
+| `tb(Bx { w: LIT }, own a)` | `STALE_REF` |
+| `P3 { w: LIT, src: own a }` | `STALE_REF` |
+| `tt((LIT, 1), own a)`、`tt([LIT], own a)`、`tt(E.A(LIT), own a)` | `STALE_REF` |
+| `te(mke(a.as_slice()), own a)`，`mke` 返回 `enum E { A(W<S>), B }`、含 `E` 的结构或 `[1]W<S>` | `STALE_REF` |
+
+**根因：** `noteStmtHook`（`ownership_checker.ts:1554`）只在 `:2323`、`:2443` 两个调用点登记；`containsUserDrop`（`:1674`）不遍历枚举；数组返回值在 `viewOriginTracked` 里走降级分支，`Origin` 变成 `temp`。
+
+**R13-B2：同根写入只认最外层字面量（回退）。** `64150b4` 都报 `E0226`，现在都接受后 `STALE_REF`：
+
+| 程序（`PL` 即 `W<S> { v: S { s: p.src.as_slice() } }`） | 现象 |
+| :--- | :--- |
+| `p.w = if true { PL } else { null }` | `STALE_REF` |
+| `p.w = if true { mkw(p.src.as_slice()) } else { null }` | `STALE_REF` |
+| `val w = PL; p.w = own w`（无标注） | `STALE_REF` |
+| `p.t = (PL, 1)`、`p.t = [PL]` | `STALE_REF` |
+| `setw(mut p, own PL)`（自由函数） | `STALE_REF` |
+| `val w = PL; p.ws.push(own w)`（无标注） | `STALE_REF` |
+
+**根因：** `valueCarriesView`（`:1650`）默认放行，证不出是视图就不查。Core 的结构字面量丢了类型实参，`instantiatedLiteral` 只补了这一个消费者，同一个根因还造成 **`val w = Vh<i64> { v: 1 }; h.w = w` 接受后 `DOUBLE_DROP`（`64150b4` 同样，既有缺陷）**。`rejectSameRootValue` 对 `own` 实参也只在 `mut self` 上查（`:2385`）。
+
+**R13-B3：`own` 形参之间没有声明序检查（回退）。** 裁定说“局部变量已由 `inf.seq > b.seq` 保证”，但没覆盖形参：
+
+```text
+fn g(own w: W<S>?, own a: Vec<i64>) -> i64 { w = mkw(a.as_slice()); return 1 }   // 接受，STALE_REF
+```
+
+把两个形参换个顺序是合法的（接受，运行通过）。
+
+**R13-B4：视图经名义类型进实参，`own` 或 `mut` 同一个源不报错（既有缺陷，不带钩子也一样）。**
+
+```text
+struct Sn { s: []i64 }
+fn gz(x: Sn, own v: Vec<i64>) -> i64 { drop v; return x.s[0] }
+gz(Sn { s: a.as_slice() }, own a)      // 接受，STALE_REF（64150b4 同样）
+```
+
+`mkn(a.as_slice())` 作实参、`gz(own Sn { … }, own a)`、`mut a` 配 `v.clear()`、`Nw<Sn>` 字面量也一样。裸视图 `gz(a.as_slice(), own a)` 报 `E0201`，局部 `val x` 中转报 `E0202`，只有这种写法漏。core/02 §2 第 2 条“求值即进入”写明 `own` 命中已借用报 `E0201`。
+
+带钩子时同一个洞会绕过 R1-D：`gx(own S { s: a.as_slice() }, own a)`，`gx` 里先 `drop v` 再包成 `W<T>`，接受后 `STALE_REF`。
+
+**本线的错：** 交接“应接受的锁”里“同第一行，但 `Nw<T>` 不带钩子”是我写的。它只因为被调函数没读形参才运行通过，不能作为锁。**矩阵 `r12/ok/nohook` 要改成拒绝。**
+
+**R13-B5：`fn` 值的模态在赋值时丢失，R12-B1 被绕过（既有缺陷）。** 下面都接受后 `READ_MOVED`：
+
+```text
+fn fo(own v: Vec<i64>) -> i64 { kv(own v); return 1 }
+fn fr(v: Vec<i64>) -> i64 { return 1 }
+val g: fn(Vec<i64>) -> i64 = fo; g(a); a[0]
+struct Hk { k: fn(Vec<i64>) -> i64 }  Hk { k: fo }.k(a); a[0]
+fn ap(k: fn(Vec<i64>) -> i64)         ap(fo)（体内 k(a); a[0]）
+(if true { fo } else { fr })(a); a[0]        // fnTypeOfExpr 取最后一臂
+(h ?? fo)(a); a[0]，h 为 fn(Vec<i64>) -> i64 可空      // 只取左边
+val h: heap fn(own Vec<i64>) -> i64 = …; h(a); a[0]    // heap fn 没有查模态
+```
+
+`heap fn` 放在字段里再调用，接受后 `jrt` 报 `illtyped`（`未定义的方法 rec.k`）。`val g: fn(mut Vec<i64>) -> i64 = fr` 也接受。next/00 §6.3 写了接口类型参数带模式，但没写模式不同能否赋值，见 §20.5。
+
+**R13-B6：R2-A 只修了矩阵那两种写法。** 矩阵锁的是 `val s: []i64 = …; val d: dyn Tr = s` 和 `val d: dyn Tr = "abc"`。其余实测如下（`impl Tq for []i64` 或 `impl Tq for str`）：
+
+| 程序 | 现象 |
+| :--- | :--- |
+| `fn g(s: []i64) -> dyn Tq { return s }`，及 `val d: dyn Tq = s; return d` | **`UAF`**（位置 `s`） |
+| `fn g(s: str) -> dyn Tq { val d: dyn Tq = s; return d }` | **`UAF`**（位置 `d`） |
+| `val d: dyn Tq = a.as_slice(); d.q()` | `illtyped`：未定义的方法 `view.q` |
+| `td(a.as_slice())`、`td(s)`、形参转发 `td(s)` | `illtyped` |
+| `val d: dyn Tq = s[0..1]`、`r[0..2]` | `illtyped` |
+| `td("abc")` | `illtyped`：未定义的方法 `str.q` |
+| 只有 `impl Tq for []i64`，擦除 `[]bool` | 接受，`illtyped`，缺 `E0512` |
+
+`jenny check` 加 `jenny run` 也复现了 `as_slice` 这一行。名义视图 `fn g(s: Sn) -> dyn Tn { val d: dyn Tn = s; return d }` 同样 `UAF`（`64150b4` 同样），修 `dynOf` 时一起修。**根因：** `dynOf`（`jrt.ts:1812`）对“槽里是视图值”返回槽的位置，槽死后悬空；元素字典靠 `gen.ts:2571` 的 `exprDeclType`，方法调用、实参路径都取不到。
+
+**R13-B7：`heap` 壳里的视图赋给可空 `heap dyn` 不报错，R12-B2 没有关闭。** 其他擦除入口都报 `E0203`（`return`、标注初始化、实参、字段、`Vec`、枚举、非空变量和字段赋值，以及 `heap R` 赋给可空变量）。只有这一处漏：
+
+```text
+fn g() -> (heap dyn Tr)? {
+  var a: Vec<i64> = mkv7();
+  var d: (heap dyn Tr)? = null;
+  val c: heap C<[]i64> = new heap C<[]i64> { v: a.as_slice() };
+  d = own c;
+  return d           // 接受，取出后调用 STALE_REF
+}
+```
+
+### 20.3 Major
+
+**R13-M1：重切片自身被误伤（回退）。** 这些程序在 `64150b4` 上接受、运行通过，现在报 `E0202`：
+
+```text
+struct Cu { rest: []i64 }
+impl Cu { fn adv(mut self) { self.rest = self.rest[1..self.rest.len()] } }
+fn adv(mut c: Cu) { c.rest = c.rest[1..c.rest.len()] }
+fn adv(mut s: []i64) { s = s[1..s.len()] }
+impl Tw { fn sw(mut self) { self.y = self.x } }
+struct Lx { rest: str, tok: str }    self.tok = self.rest[0..1]; self.rest = self.rest[1..…]
+```
+
+词法分析器、游标都是这种写法。局部 `c.rest = c.rest[1..]` 仍然接受，两边不一致。**根因：** 从形参的视图字段读出的值，`Origin` 记成形参根，分不出“指向自己的存储”和“指向别处”。`self.v = self.src.as_slice()` 才是自引用，这条继续报错。
+
+**R13-M2：`own self` 链式调用报 `E0201`（回退）。** `ownership_checker.ts:2378` 先 `checkExpr(target)`，`checkReceiver` 又查一遍，接收者里的 `own` 被算了两次。副本里删掉这一行，这几条都恢复接受，但矩阵 `r12/tmp/eat` 转红，所以要去重，不能直接删。
+
+```text
+wrap(own a).into()            // into(own self)。64150b4 接受并运行通过，现在 E0201
+Bv { v: own a }.into()        // 同上
+```
+
+**R13-M3：字面量在前的泛型调用报 `E0345`（回退）。** `pr<T>(a: T, b: T)`，`x: i32`：`pr(x, 1)` 接受，`pr(1, x)` 报 `E0345`（`64150b4` 接受）。`decl_check.ts:2937` 让字面量先占住 `T`，后面的硬类型算冲突。`max(0, n)` 就是这种写法。
+
+### 20.4 Minor
+
+- **m1：** 语句临时值按根判定：`tkm(mkw(p.x.as_slice()), mut p.y)` 报 `E0202`。模拟时运行通过，规范写的是“它的源”。
+- **m2：** `while` 条件里的钩子临时值按整条 `while` 算。`jrt` 是每轮条件后析构，所以 `while u(mkw(a.as_slice())) + i < 2 { a.clear(); … }` 被拒绝，但运行通过。规范只写了 `if`。
+- **m3：** G2 的数字没有复现：日志写接受 1007、异常 64，并说 `r12/x4`、`r12/h9` 被 `E0226` 拒绝；本线用 `b484594` 的编译器跑提交态矩阵，这两格已经接受，结果是 1009、62。结论不变，但违反“只报实测”。
+- **m4：** `soundness_matrix.ts:2093` 的注释还提 `dynBind`，该注解已删除。
+
+### 20.5 需要用户定
+
+| 轮次 | Blocker / Major / Minor | 回退 |
+| :--- | :--- | :--- |
+| R10 | 3 / 1 / 4 | 有 |
+| R11 | 2 / 3 / 3 | 有 |
+| R12 | 7 / 3 / 4 | 有 |
+
+Blocker 变多，主要是这轮删了一道很宽的检查：R13-B1～B3 是 `E0226` 原来替其他规则挡住的程序，R13-B4、B5 和 `UAF` 是既有缺陷。这轮第一次出现钩子的运行期内存故障，也说明 R1-D 的闭合规则还没写全。
+
+**我不认为要推翻 R1-D。** 这些洞都能按语义规则封住，不需要回到可达集或摘要。但按铁律 5 不能再逐格修补：矩阵里的 `r12/*` 基本就是交接表里的写法，实现也正好只覆盖这些写法。交接表全用 `mkw(…)` 调用形态，没有列字面量，这是本线的疏漏。
+
+**结构方案（等用户确认后再实施）：**
+
+1. **临时值登记与语法无关：** 在表达式求值出口按类型和 `Origin` 登记，不在调用点登记。`containsUserDrop` 遍历枚举，数组返回值不走降级。
+2. **调用内按 core/02 §2 第 2 条做：** 任何带 `Origin` 的实参求值后，来源都算已借用，不论是裸视图还是名义类型、带不带钩子。关闭 R13-B4，`r12/ok/nohook` 改拒绝。
+3. **同根写入默认拒绝：** 只有能证明所写值不含视图才放行。Core 字面量保留类型实参（已有 `ctorInst`），删除 `instantiatedLiteral`。
+4. **`Origin` 分清存储和转手：** 从形参的视图字段读出的值不算命中形参根（关闭 R13-M1）。这是归纳成立的：同根写入进不去，视图字段就不可能指向自己。
+5. **析构序覆盖形参：** 写入 `own` 形参时，和后声明的形参比声明序（关闭 R13-B3）。
+6. **`fn` 类型相等包含模式，`heap fn` 走同一条路径。** `if`、`??` 各臂按类型相等判定，不取某一臂。
+7. **栈 `dyn`：** 槽里是视图值就取值本身；擦除时的元素类型由检查器记录，后端不再自己推断。
+8. **`heap dyn` 擦除判定收成一处：** 所有去向（含可空）走同一个检查，不按去向类型分别写（关闭 R13-B7）。
+
+**矩阵要求：** 按维度生成，不再列样例。值形态（调用、结构、元组、数组、枚举、`if`、`??`、中转、无标注中转）× 去向（`own`、`mut`、覆写、方法接收者、同根字段、`Vec`）× 根（局部、`own` 形参、`mut` 形参、`self`）。本线的 329 条探针一起收进去。
+
+**还需要定两条规范：**
+
+- **`fn` 接口类型的模式能否不同？** 建议必须完全一致：`fn(T)` 持有 `fn(own T)` 已经实测 `READ_MOVED`；`fn(own T)` 持有 `fn(T)` 虽然安全，但要在调用点插入析构，不值得。
+- **`while` 条件里的钩子临时值活多久？** 建议每轮条件求值后析构，和 `jrt` 一致，规范写明，检查器放开（关闭 m2）。
