@@ -35,6 +35,7 @@ import {
   assocFnCandidate,
   autoDeref,
   builtinSig,
+  calleeClosureSig,
   elemType,
   fieldType,
   hasCustomDrop,
@@ -48,6 +49,7 @@ import {
   selectOperator,
   selType,
   storageClass,
+  subst,
   type InferEnv,
   type Storage,
 } from "../sema/types.ts";
@@ -705,7 +707,12 @@ class Checker {
     // for 的 iter 只求值一次，留在循环外作用域。
     const iterOnce = e.iter !== null;
     if (!iterOnce) this.frameScopeSeqs.push(this.seqCounter);
-    if (e.cond !== null) this.checkExpr(e.cond);
+    if (e.cond !== null) {
+      const mark = this.stmtHooks.length;
+      this.checkExpr(e.cond);
+      // while 条件里的钩子临时值在本轮条件求值后析构；for 的迭代源不在这里。
+      if (!iterOnce) this.stmtHooks.length = mark;
+    }
     if (this.flow !== "fall") {
       if (!iterOnce) this.frameScopeSeqs.pop();
       return;
@@ -1016,6 +1023,20 @@ class Checker {
     this.absorbAssign(b, st);
   }
 
+  /**
+   * 变异点：清空函数体（return false）则形参声明序不查。
+   * 写入形参的视图，Origin 指向后声明的形参，且不是从视图转手，报 E0203。
+   */
+  private paramOutlivesSource(dest: Binding, token: string): boolean {
+    if (!dest.isParam) return false;
+    const inf = this.tokInfo(token);
+    if (inf === null || (inf.kind !== "place" && inf.kind !== "in" && inf.kind !== "local")) return false;
+    const src = this.lookup(inf.name);
+    if (src === null || !src.isParam || src.seq <= dest.seq) return false;
+    if (this.originIsViewHandoff(token, src)) return false;
+    return true;
+  }
+
   /** C3.2：写入视图去向时按两档合法性吸收右值 Origin（core/03 §3.3a K1-I0 / §3.7） */
   private absorbAssign(b: Binding, st: Extract<CoreStmt, { kind: "assign" }>): void {
     const destTy =
@@ -1057,6 +1078,10 @@ class Checker {
         this.err(E0207, span, `写入 ${b.name} 的视图来自语句级临时对象，分号处即销毁${contractNote(["temp"])}`);
       }
       for (const t of org) {
+        if (this.paramOutlivesSource(b, t)) {
+          this.err(E0203, span, `视图来源 ${b.name} 先于其源绑定死亡：目标比来源更长寿${contractNote([t])}`);
+          continue;
+        }
         if (!t.startsWith("local:")) continue;
         const inf = this.tokInfo(t);
         if (inf !== null && inf.seq > b.seq) {
@@ -1184,7 +1209,7 @@ class Checker {
     // S2.1b 验收 B3 / 复验 R1：`[N]T` 隐式降级为 `[]T`（core/01 §2）只在
     // 「数组值被当作视图消费」时触发——视图源 = 数组的存储位置；
     // 去向仍是数组的位由 collectOriginIn 逐元素对齐，不在此降级
-    if (ty !== null && ty.kind === "array") {
+    if (ty !== null && ty.kind === "array" && !this.containsUserDrop(ty.elem) && !this.isViewTy(ty.elem)) {
       if (e.kind === "branch") {
         // 臂尾为数组的分支降级：逐臂取其存储位置（mut 形参臂保 place: 令牌）
         for (const arm of e.arms) {
@@ -1557,8 +1582,87 @@ class Checker {
     for (const t of this.viewOrigin(e)) {
       const inf = this.tokInfo(t);
       if (inf === null) continue;
+      const b = this.lookup(inf.name);
+      if (b !== null && inf.path.length === 0 && !this.nonViewBorrowOf(e, b.name)) continue;
+      if (b !== null && inf.path.length > 0 && this.originIsViewHandoff(t, b)) continue;
       if (inf.kind === "local") this.stmtHooks.push({ name: inf.name, seq: inf.seq, param: false });
       else if (inf.kind === "place" || inf.kind === "in") this.stmtHooks.push({ name: inf.name, seq: -1, param: true });
+    }
+  }
+
+  /**
+   * 表达式是否经过非视图路径读到 name。
+   * 视图字段、视图绑定本身是转手，不算。
+   */
+  private nonViewBorrowOf(e: CoreExpr, name: string, viaNonView = false): boolean {
+    switch (e.kind) {
+      case "ident":
+      case "self": {
+        const n = e.kind === "self" ? "self" : e.name;
+        if (n !== name) return false;
+        if (!viaNonView) {
+          const b = this.lookup(n);
+          if (b !== null && this.isViewTy(b.ty)) return false;
+        }
+        return true;
+      }
+      case "field": {
+        const hostTy = this.inferType(e.target);
+        if (this.pureViewTy(hostTy)) return false;
+        const ft = hostTy !== null ? this.fieldType(hostTy, e.name) : null;
+        if (ft !== null && this.pureViewTy(ft)) return false;
+        return this.nonViewBorrowOf(e.target, name, true);
+      }
+      case "own":
+      case "unwrap":
+        return this.nonViewBorrowOf(e.inner, name, viaNonView);
+      case "index":
+        if (this.pureViewTy(this.inferType(e.target))) return this.nonViewBorrowOf(e.index, name, false);
+        return this.nonViewBorrowOf(e.target, name, viaNonView) || this.nonViewBorrowOf(e.index, name, viaNonView);
+      case "call": {
+        const ret = this.inferType(e);
+        const retView = ret !== null && (this.isViewTy(ret) || this.pureViewTy(ret));
+        if (e.callee.kind === "field") {
+          const recv = e.callee.target;
+          if (retView && recv.kind === "field") {
+            const hostTy = this.inferType(recv.target);
+            const ft = hostTy !== null ? this.fieldType(hostTy, recv.name) : null;
+            if (ft !== null && this.isViewTy(ft)) return false;
+          }
+          if (retView && this.pureViewTy(this.inferType(recv))) return false;
+          if (retView && this.nonViewBorrowOf(recv, name, viaNonView)) return true;
+          if (!retView && this.nonViewBorrowOf(e.callee, name, viaNonView)) return true;
+        } else if (this.nonViewBorrowOf(e.callee, name, viaNonView)) return true;
+        return e.args.some((a) => this.nonViewBorrowOf(a.expr, name, viaNonView));
+      }
+      case "struct":
+      case "alloc":
+        return e.fields.some((f) => this.nonViewBorrowOf(f, name, viaNonView));
+      case "seq":
+        return e.exprs.some((x) => this.nonViewBorrowOf(x, name, viaNonView));
+      case "arrlit":
+        return e.items.some((x) => this.nonViewBorrowOf(x, name, viaNonView))
+          || (e.fill !== null && this.nonViewBorrowOf(e.fill, name, viaNonView));
+      case "branch": {
+        if (this.nonViewBorrowOf(e.cond, name, viaNonView)) return true;
+        const walkSt = (st: CoreStmt): boolean => {
+          switch (st.kind) {
+            case "expr":
+              return this.nonViewBorrowOf(st.expr, name, viaNonView);
+            case "return":
+              return st.value !== null && this.nonViewBorrowOf(st.value, name, viaNonView);
+            case "block":
+              return st.stmts.some(walkSt);
+            case "assign":
+              return this.nonViewBorrowOf(st.value, name, viaNonView);
+            default:
+              return false;
+          }
+        };
+        return e.arms.some((arm) => arm.some(walkSt));
+      }
+      default:
+        return false;
     }
   }
 
@@ -1574,96 +1678,84 @@ class Checker {
     return false;
   }
 
-  /**
-   * 结构体字面量进 Core 时丢掉类型实参，`inferType` 只剩裸名。
-   * `W<S> { v: S { … } }` 因此被看成不带实参的 `W`，字段 `T` 代不回去，`IsView` 为假。
-   * 按字段初值把形参绑回去，供同根写入判定。非泛型字面量仍是裸名。
-   */
-  private instantiatedLiteral(e: Extract<CoreExpr, { kind: "struct" | "alloc" }>): CoreType {
-    const st = this.model.structs.get(e.typeName);
-    if (st === undefined || st.typeParams.length === 0) return { kind: "name", name: e.typeName, args: [] };
-    const env = new Map<string, CoreType>();
-    const params = new Set(st.typeParams);
-    for (let i = 0; i < e.fields.length && i < st.fields.length; i++) {
-      const got = this.literalAwareType(e.fields[i]!);
-      if (got !== null) this.bindTypeParams(st.fields[i]!.ty, got, params, env);
-    }
-    return {
-      kind: "name",
-      name: e.typeName,
-      args: st.typeParams.map((tp) => env.get(tp) ?? { kind: "unknown" as const }),
-    };
+  /** 类型能证明不含视图才算。算不出、泛型实参没补齐，都不算证明。 */
+  private provenNonViewTy(ty: CoreType | null): boolean {
+    if (ty === null || ty.kind === "unknown") return false;
+    if (this.openGeneric(ty)) return false;
+    return !this.isViewTy(ty);
   }
 
-  /** 字面量按实例化后的类型；其余表达式仍用 inferType。 */
-  private literalAwareType(e: CoreExpr): CoreType | null {
+  private openGeneric(ty: CoreType): boolean {
+    switch (ty.kind) {
+      case "name": {
+        const st = this.model.structs.get(ty.name);
+        if (st !== undefined && ty.args.length < st.typeParams.length) return true;
+        const en = this.model.enums.get(ty.name);
+        if (en !== undefined && ty.args.length < en.typeParams.length) return true;
+        return ty.args.some((a) => this.openGeneric(a));
+      }
+      case "nullable":
+      case "star":
+        return this.openGeneric(ty.inner);
+      case "slice":
+      case "array":
+        return this.openGeneric(ty.elem);
+      case "tuple":
+        return ty.items.some((a) => this.openGeneric(a));
+      case "closure":
+        return ty.params.some((a) => this.openGeneric(a)) || (ty.ret !== null && this.openGeneric(ty.ret));
+      default:
+        return false;
+    }
+  }
+
+  private provenNonViewExpr(e: CoreExpr): boolean {
     let cur = e;
     while (cur.kind === "own" || cur.kind === "unwrap") cur = cur.inner;
-    if (cur.kind === "struct" || cur.kind === "alloc") return this.instantiatedLiteral(cur);
-    return this.inferType(cur);
+    return this.provenNonViewTy(this.inferType(cur));
   }
 
   /**
-   * 声明类型里的形参名用初值类型替换。只绑本结构体的形参，已有绑定不覆盖。
+   * 变异点 (b4)：令牌路径的某个前缀是视图，就是从视图转手，不算命中根。
+   * 恒返回 false 则重切片被同根规则拒绝。
    */
-  private bindTypeParams(
-    decl: CoreType,
-    got: CoreType,
-    params: ReadonlySet<string>,
-    env: Map<string, CoreType>,
-  ): void {
-    if (decl.kind === "name" && decl.args.length === 0 && params.has(decl.name)) {
-      if (!env.has(decl.name)) env.set(decl.name, got);
-      return;
-    }
-    if (decl.kind === "nullable") {
-      this.bindTypeParams(decl.inner, got.kind === "nullable" ? got.inner : got, params, env);
-      return;
-    }
-    if (decl.kind === "slice" && got.kind === "slice") {
-      this.bindTypeParams(decl.elem, got.elem, params, env);
-      return;
-    }
-    if (decl.kind === "array" && (got.kind === "array" || got.kind === "slice")) {
-      this.bindTypeParams(decl.elem, got.elem, params, env);
-      return;
-    }
-    if (decl.kind === "tuple" && got.kind === "tuple") {
-      const n = Math.min(decl.items.length, got.items.length);
-      for (let i = 0; i < n; i++) this.bindTypeParams(decl.items[i]!, got.items[i]!, params, env);
-      return;
-    }
-    if (decl.kind === "star" && got.kind === "star") {
-      this.bindTypeParams(decl.inner, got.inner, params, env);
-      return;
-    }
-    if (decl.kind === "name" && got.kind === "name" && decl.name === got.name) {
-      const n = Math.min(decl.args.length, got.args.length);
-      for (let i = 0; i < n; i++) this.bindTypeParams(decl.args[i]!, got.args[i]!, params, env);
-    }
+  /** 切片 / str / dyn 本身是视图值。含视图字段的结构体不算。 */
+  private pureViewTy(ty: CoreType | null): boolean {
+    if (ty === null) return false;
+    const t = peelNullable(ty);
+    if (t.kind === "slice") return true;
+    return t.kind === "name" && (t.name === "str" || t.name === "dyn" || t.name === "mutdyn");
   }
 
-  /**
-   * 所写值是不是视图。泛型结构体字面量先按字段初值实例化再判，
-   * 避免 `W<S>` 被裸名漏掉；标量运算（`self.tail + 1`）仍不是视图。
-   */
-  private valueCarriesView(e: CoreExpr): boolean {
-    let cur = e;
-    while (cur.kind === "own" || cur.kind === "unwrap") cur = cur.inner;
-    const direct = this.inferType(cur);
-    if (direct !== null && this.isViewTy(direct)) return true;
-    if (cur.kind !== "struct" && cur.kind !== "alloc") return false;
-    return this.isViewTy(this.instantiatedLiteral(cur));
+  private originIsViewHandoff(t: string, b: Binding): boolean {
+    const inf = this.tokInfo(t);
+    if (inf === null) return false;
+    if (inf.path.length === 0) return this.pureViewTy(b.ty) || (b.ty !== null && this.isViewTy(b.ty) && this.pureViewTy(b.ty));
+    let ty = b.ty;
+    let sawPure = false;
+    for (const seg of inf.path) {
+      if (ty === null) return false;
+      const ft = this.fieldType(ty, seg);
+      if (ft === null) return false;
+      if (this.pureViewTy(ft) || (this.isViewTy(ft) && this.pureViewTy(ft))) sawPure = true;
+      else if (sawPure) return false;
+      else if (!this.isViewTy(ft)) sawPure = false;
+      ty = ft;
+    }
+    return sawPure || this.pureViewTy(ty);
   }
 
   /**
    * 变异点 (b)：写入位置的根与值的 Origin 根相同就拒绝（E0202）。
-   * 清空函数体则同根跨字段写入放行。
+   * 只有类型能证明不含视图才放行。清空函数体则同根写入放行。
    */
   private rejectSameRootValue(dest: Binding, value: CoreExpr, span: SourceSpan): boolean {
-    if (!this.valueCarriesView(value)) return false;
+    if (this.provenNonViewExpr(value)) return false;
     for (const t of this.viewOrigin(value)) {
       if (!this.tokenHitsBinding(t, dest)) continue;
+      const inf = this.tokInfo(t);
+      if (inf !== null && inf.path.length > 0 && this.originIsViewHandoff(t, dest)) continue;
+      if (inf !== null && inf.path.length === 0 && !this.nonViewBorrowOf(value, dest.name)) continue;
       this.err(E0202, span, `不能把根 \`${dest.name}\` 的视图写回同一绑定（core/02 §3.4 第 9 条）`);
       return true;
     }
@@ -1686,6 +1778,16 @@ class Checker {
           for (const f of st.fields) {
             const ft = this.fieldType(t, f.name);
             if (ft !== null && this.containsUserDrop(ft, seen)) return true;
+          }
+        }
+        const en = this.model.enums.get(t.name);
+        if (en !== undefined) {
+          const env = en.typeParams.length > 0 ? new Map(en.typeParams.map((n, i) => [n, t.args[i] ?? { kind: "unknown" as const }])) : null;
+          for (const v of en.variants) {
+            for (const p of v.payload) {
+              const pt = env !== null ? subst(p, env) : p;
+              if (this.containsUserDrop(pt, seen)) return true;
+            }
           }
         }
         return false;
@@ -1765,11 +1867,51 @@ class Checker {
       const b = path === null ? null : this.lookup(path.name);
       if (path !== null && b !== null) out.push(`${b.name}@${b.seq}`);
     };
+    const addTok = (t: string): void => {
+      const inf = this.tokInfo(t);
+      if (inf === null || (inf.kind !== "local" && inf.kind !== "place" && inf.kind !== "in")) return;
+      const b = this.lookup(inf.name);
+      if (b !== null) out.push(`${b.name}@${b.seq}`);
+    };
     add(e);
     if (want === "read" && e.kind === "call" && e.callee.kind === "field") {
       if (this.isViewTy(this.inferType(e))) add(e.callee.target);
     }
+    // 只读实参才把内部视图的来源算进借用。own 移动的是值本身，mut 移动的是这个位置。
+    if (want === "read" && !this.provenNonViewExpr(e)) {
+      for (const t of this.viewOrigin(e)) addTok(t);
+    }
     return out;
+  }
+
+  /** own 一个视图时，来源若已在本次调用里被 mut 借用，报 E0201。只读借用不挡另一份视图。 */
+  private ownHitsMutReserve(e: CoreExpr, span: SourceSpan): boolean {
+    const res = this.callReserve;
+    if (res === null || this.provenNonViewExpr(e)) return false;
+    for (const t of this.viewOrigin(e)) {
+      const inf = this.tokInfo(t);
+      if (inf === null) continue;
+      const b = this.lookup(inf.name);
+      if (b === null) continue;
+      if (inf.path.length > 0 && this.originIsViewHandoff(t, b)) continue;
+      if (inf.path.length === 0 && !this.nonViewBorrowOf(e, b.name)) continue;
+      const key = `${b.name}@${b.seq}`;
+      if (res.mut.has(key) || res.reservedMut.has(key)) {
+        this.err(E0201, span, "实参所借根在本次调用中已被 mut 借用，不能同时移交");
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 变异点：清空函数体则实参 Origin 不进预约。
+   * 求值后的视图实参，其来源在本次调用剩余实参里保持借用。
+   */
+  private reserveOriginRoots(e: CoreExpr): void {
+    const res = this.callReserve;
+    if (res === null || this.provenNonViewExpr(e)) return;
+    for (const key of this.borrowRoots(e, "read")) res.read.add(key);
   }
 
   /** 实参与既有预约的冲突判定（含外层调用预约链）；无冲突返回 false。 */
@@ -2104,7 +2246,7 @@ class Checker {
     while (cur.kind === "own") cur = cur.inner;
     const path = this.rootPath(cur);
     if (path === null) {
-      this.checkExpr(cur);
+      this.checkExprOnce(cur);
       return;
     }
     const b = this.lookup(path.name);
@@ -2209,8 +2351,10 @@ class Checker {
         return;
       }
       // C3.3：同根已有借用预约时移交报 E0201（A3-N5）
-      if (this.reserveConflict(eff.expr, "own", arg.span)) return;
+      const hit = this.reserveConflict(eff.expr, "own", arg.span) || this.ownHitsMutReserve(eff.expr, arg.span);
       this.ownPlace(eff.expr);
+      this.reserveOriginRoots(eff.expr);
+      if (hit) return;
       return;
     }
     if (eff.mode === "own") {
@@ -2250,6 +2394,7 @@ class Checker {
     // C3.3：只读实参撞上本调用的 mut 预约报 E0106（A3-N4）；否则记只读预约
     if (this.reserveConflict(eff.expr, "read", arg.span)) return;
     this.checkExpr(eff.expr);
+    this.reserveOriginRoots(eff.expr);
     this.reserveAdd(eff.expr, "read");
   }
 
@@ -2320,7 +2465,6 @@ class Checker {
   private checkCall(call: Extract<CoreExpr, { kind: "call" }>): void {
     this.checkCallModes(call);
     this.applyCallAbsorb(call);
-    this.noteStmtHook(call);
   }
 
   /** 被调者是枚举变体构造时返回载荷类型表（`E.V(...)`，路径或字段两种形态）。 */
@@ -2354,7 +2498,7 @@ class Checker {
     }
     if (call.callee.kind === "field" || call.callee.kind === "opaque") {
       const target = call.callee.kind === "field" ? call.callee.target : null;
-      const sig = this.callSig(call);
+      const sig = this.callSig(call) ?? calleeClosureSig(this.model, call.callee, this.env)?.sig ?? null;
       if (sig === null) {
         // S1.6 B1（F6）：枚举变体构造的载荷位是消费位置，UniqueMove 须写 own
         const payload = this.variantPayload(call.callee);
@@ -2375,7 +2519,7 @@ class Checker {
         }
       }
       const selfParam = sig.params[0]?.isSelf === true ? sig.params[0] : null;
-      if (target !== null && this.rootPath(target) === null) this.checkExpr(target);
+      if (target !== null && this.rootPath(target) === null) this.checkExprOnce(target);
       // C3.3：本次调用的同根借用预约域——接收者先入，实参按序判定
       const saved = this.callReserve;
       this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
@@ -2440,7 +2584,6 @@ class Checker {
       }
     }
     this.checkCallModes(fake);
-    this.noteStmtHook(e);
   }
 
   /** `left ?? return/break/continue`：失败边克隆现场走一遍，随后还原。 */
@@ -2675,7 +2818,7 @@ class Checker {
         e.fields.forEach((f, i) => this.consumeInit(f, false, st?.fields[i]?.ty ?? null));
         if (e.kind === "struct") break;
         // C3.2：视图不得驻留堆上（core/03 §3.1）
-        if (isView(this.model, { kind: "name", name: e.typeName, args: [] }, this.viewParams)) {
+        if (isView(this.model, { kind: "name", name: e.typeName, args: e.typeArgs ?? [] }, this.viewParams)) {
           this.err(E0203, e.span, `视图类型 ${e.typeName} 不得驻留堆上`);
         }
         break;
@@ -2701,6 +2844,8 @@ class Checker {
         if (e.fill !== null) this.consumeInit(e.fill, false, e.elem);
         break;
     }
+    // 表达式求值出口：带用户 drop 且 Origin 非空的值活到当前语句结束，与语法形态无关。
+    this.noteStmtHook(e);
   }
 }
 

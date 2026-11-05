@@ -401,7 +401,7 @@ guard pkt is Packet.Data(payload) else { raise NetError.Malformed }
 
 ### 6.3 签名擦除与三轨 ABI
 
-- `fn[...](...)` 是**值构造语法**；`fn(A) -> B` 是**函数接口类型**。接收方高阶函数的形参签名**永远不写 `[...]`**；接口类型的参数可带模式、不写名字：`fn(mut FiberScope) -> void ! TaskError`（2026-10-25 G2）；
+- `fn[...](...)` 是**值构造语法**；`fn(A) -> B` 是**函数接口类型**。接收方高阶函数的形参签名**永远不写 `[...]`**；接口类型的参数可带模式、不写名字：`fn(mut FiberScope) -> void ! TaskError`（2026-10-25 G2）。模式是类型的一部分，必须完全一致（2026-11-05）：`fn(T)` 与 `fn(own T)`、`fn(mut T)` 互不相同，赋值、传参、返回、`if` 和 `??` 各臂都不做转换，不符报 `E0345`。`heap fn` 与栈 `fn` 用同一条模式规则。
 - 子类型适配：`heap fn(A)->B <: fn(A)->B`（独占堆闭包可自动借用上行为栈接口）；`gc fn(A) -> B` 保持托管类型传递，禁止脱壳擦除为栈接口（deferred，规则衔接 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)）；
 
 | 接收方形参类型 | 意图 | 可传入的闭包值 | 物理布局（结构性事实） |

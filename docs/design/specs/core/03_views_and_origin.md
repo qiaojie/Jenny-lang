@@ -117,7 +117,7 @@ $$\begin{aligned}
 
 **擦除点与 7 类擦除入口位置清单**【vNext】（2026-10-28 落地，M-K4-06；2026-10-31 S1.4b-3 补齐 7 类入口与 `mut dyn` 双向封锁；core/00 A12）：
 1. **堆/托管擦除载体**：具体类型擦除为 `heap dyn` / `gc dyn`、闭包擦除为 `heap fn` / `gc fn` 时，`IsView` 为真的内容在擦除点被拒（`E0203`；借用捕获进入 `heap fn` / `gc fn` 报 `E0205`），所以这四种擦除载体都不是视图（谓词封闭表见 next/01）。
-2. **栈 `dyn Trait` / `mut dyn Trait` 借用视图的 7 类擦除入口位置（S1.3 B3 / S1.4b-3；2026-11-05 R2-A）**：栈 `dyn Trait` 与 `mut dyn Trait` 满足 `IsView = true`。来源可以是非视图具体值（栈 `T` 或 `heap T`），也可以是视图（含 `[]T` 与 `str`）。来源是视图时，栈 `dyn` 的 `Origin` 继承来源视图的 `Origin`。在以下全部 **7 类语法位置**均产生擦除借用边（非视图来源的 `Origin` 取被擦除源位置的根令牌 `Place(p)` / `{x}`，临时值取 `Temp`）并执行 `impl Trait for T` 存在性校验（缺失报 `E0512_DYN_ERASURE_WITHOUT_IMPL`）。`heap dyn` / `gc dyn` 仍拒绝视图，包括 `heap` 壳里装着视图的值（`E0203`）：
+2. **栈 `dyn Trait` / `mut dyn Trait` 借用视图的 7 类擦除入口位置（S1.3 B3 / S1.4b-3；2026-11-05 R2-A）**：栈 `dyn Trait` 与 `mut dyn Trait` 满足 `IsView = true`。来源可以是非视图具体值（栈 `T` 或 `heap T`），也可以是视图（含 `[]T` 与 `str`）。来源是视图时，栈 `dyn` 的 `Origin` 继承来源视图的 `Origin`。在以下全部 **7 类语法位置**均产生擦除借用边（非视图来源的 `Origin` 取被擦除源位置的根令牌 `Place(p)` / `{x}`，临时值取 `Temp`）并执行 `impl Trait for T` 存在性校验（缺失报 `E0512_DYN_ERASURE_WITHOUT_IMPL`）。`heap dyn` / `gc dyn` 仍拒绝视图，包括 `heap` 壳里装着视图的值，可空去向（`(heap dyn Trait)?`）走同一处判定（`E0203`）。切片与 `str` 的擦除同样校验 `impl`，元素类型不符报 `E0512`：
    1. **局部变量 `val` / `var` 绑定初始化式**（`val d: dyn Reader = b`）；
    2. **赋值语句右值**（`d = b`）；
    3. **函数 / 方法 / 闭包调用位置实参**（`consume(b)`，形参为 `dyn Trait` 或含 `dyn Trait` 的复合类型）；

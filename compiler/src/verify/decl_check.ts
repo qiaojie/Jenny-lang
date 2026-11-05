@@ -2037,10 +2037,12 @@ export function checkDeclRules(
         return;
       }
     }
-    const heapWrap = want.kind === "TypeRef" && want.ctor === "heap";
-    const dynWant: TypeDyn | null = want.kind === "TypeDyn" ? want
-      : heapWrap && want.inner.kind === "TypeDyn" ? want.inner : null;
-    const heapFnWant = heapWrap && want.inner.kind === "TypeFn";
+    // 可空去向与非空走同一处擦除判定（`(heap dyn Tr)? = own c` 不能漏）。
+    const wantU = want.kind === "TypeNullable" ? want.inner : want;
+    const heapWrap = wantU.kind === "TypeRef" && wantU.ctor === "heap";
+    const dynWant: TypeDyn | null = wantU.kind === "TypeDyn" ? wantU
+      : heapWrap && wantU.inner.kind === "TypeDyn" ? wantU.inner : null;
+    const heapFnWant = heapWrap && wantU.inner.kind === "TypeFn";
     if (dynWant === null && !heapFnWant) return;
     const at = typeOf(arg, env);
     if (at === null) return;
@@ -2064,10 +2066,12 @@ export function checkDeclRules(
       // R10-M1：擦除点定型落地——钩子禁令的动态分派闭包按实参取回具体类型
       // （dyn→dyn 续传时 `at` 本身是 dyn 类型，解析端按实参表达式形状续查）
       const traitName0 = dynWant.target.path.join(".");
-      if (concrete !== null) {
-        const eraseTy = at.kind === "TypeRef" ? at.inner : at;
+      const eraseTy = at.kind === "TypeRef" ? at.inner : at;
+      const sliceLike = eraseTy.kind === "TypeSlice" || (eraseTy.kind === "TypeName" && (lastSeg(eraseTy) === "str" || lastSeg(eraseTy) === "String"));
+      if (concrete !== null || sliceLike) {
         if (traitImplMatch(idx, traitName0, eraseTy) === null) {
-          diag(E0512, `\`${concrete}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${want.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, arg.span);
+          const shown = concrete ?? showType(eraseTy);
+          diag(E0512, `\`${shown}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, arg.span);
         }
       }
     }
@@ -2918,6 +2922,7 @@ export function checkDeclRules(
       const be = expandTypeAlias(b) ?? b;
       return showType(ae) === showType(be);
     };
+    const soft = typeParams.map(() => false);
     for (let i = 0; i < typeParams.length; i++) {
       const tp = typeParams[i]!;
       for (let pi = 0; pi < paramPats.length; pi++) {
@@ -2929,12 +2934,15 @@ export function checkDeclRules(
           t.kind === "TypeName" && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 &&
           typeParams.some((x) => x.name === t.path[0]);
         const prev = out[i];
-        if (prev === undefined || unsolved(prev)) {
-          if (prev === undefined || !unsolved(f)) out[i] = f;
+        const hard = argHard?.[pi] === true;
+        // 字面量先占住的绑定让给后面的硬类型，再按硬类型回头定型字面量。
+        if (prev === undefined || unsolved(prev) || (soft[i] === true && hard && !unsolved(f))) {
+          if (prev === undefined || !unsolved(f) || (soft[i] === true && hard)) out[i] = f;
+          soft[i] = !hard;
           if (argHard === undefined) break;
           continue;
         }
-        if (argHard?.[pi] === true && !unsolved(f) && !sameInst(prev, f)) {
+        if (hard && !unsolved(f) && !sameInst(prev, f)) {
           diag(E0345, `\`${label}\` 的泛型形参 \`${tp.name}\` 绑定冲突：\`${showType(prev)}\` 与 \`${showType(f)}\``, span);
           break;
         }
@@ -4109,6 +4117,14 @@ export function checkDeclRules(
           // `x ?? y` 定型为剥空的左操作数；左侧剥不出来时取右操作数（S2.1b-3）；字面量取自然型
           const lt2 = expandTypeAlias(lt0);
           const unwrapped = lt2?.kind === "TypeNullable" ? lt2.inner : lt2;
+          const rtJoin = typeOf(e.right, env) ?? inferLiteralTargetType(e.right);
+          if (
+            unwrapped !== null && unwrapped !== undefined && rtJoin !== null && rtJoin !== undefined &&
+            !compat(unwrapped, rtJoin) && !compat(rtJoin, unwrapped)
+          ) {
+            diag(E0345, `?? 两侧类型 \`${showType(unwrapped)}\` 与 \`${showType(rtJoin)}\` 不相同`, e.span);
+            return null;
+          }
           if (unwrapped !== null && unwrapped !== undefined) return unwrapped;
           // S2.1b-3 复验 B1：左侧是非字面量且推不出 → null 收口（`v.foo ?? n` 不能白拿右侧类型）
           if (lt0 === null && !literalOnly(e.left)) return null;
@@ -4336,7 +4352,10 @@ export function checkDeclRules(
         if (isNeverTy(tt)) return et;
         if (isNeverTy(et)) return tt;
         if (tt === null || et === null) return null;
-        return compat(tt, et) ? tt : compat(et, tt) ? et : null;
+        if (compat(tt, et)) return tt;
+        if (compat(et, tt)) return et;
+        diag(E0345, `if 两臂类型 \`${showType(tt)}\` 与 \`${showType(et)}\` 不相同`, e.span);
+        return null;
       }
       case "MatchExpr": {
         // S2.1b-3：臂尾合流定型——never 臂剔除；任一非 never 臂推不出则失败
@@ -5009,7 +5028,7 @@ export function checkDeclRules(
     if (want.kind === "TypeDyn" || act.kind === "TypeDyn") return true;
     // P-22 §4 第 12 项（已裁定）：fn 位双向收窄——非函数值不进 fn 位，fn 值不进非函数位；fn↔fn 与闭包转换维持现状
     if (want.kind === "TypeFn") {
-      if (act.kind === "TypeFn") return true;
+      if (act.kind === "TypeFn") return fnModesMatch(want.paramModes, act.paramModes);
       if (unknownTypeName(act)) { skip("compat/fn", "capability", `${showType(act)}→fn`); return true; }
       return false;
     }
@@ -5116,6 +5135,15 @@ export function checkDeclRules(
     }
     return typeSame(w, a);
   }
+  /**
+   * 变异点：清空函数体（return true）则 fn 接口类型的模式不参与比较。
+   * 模式是类型的一部分，必须完全一致。
+   */
+  function fnModesMatch(w: readonly ("mut" | "own" | null)[], a: readonly ("mut" | "own" | null)[]): boolean {
+    const n = Math.min(w.length, a.length);
+    for (let i = 0; i < n; i++) if ((w[i] ?? null) !== (a[i] ?? null)) return false;
+    return true;
+  }
   /** R4-B4（P-22 §4 第 10 项裁定）：递归位的「相同」判定——切片/定长数组元素、名义类型与枚举实例实参
       不变式（`[3]i32`↛`[3]i64`、`Vec<i32>`↛`Vec<i64>`）。两侧任一名字不可证为已知名时归能力域放行，
       与 compat 的「未知不比较」口径一致；元组元素与 `T?` 内层仍走 compat 拓宽。 */
@@ -5189,7 +5217,7 @@ export function checkDeclRules(
       case "TypeFn": {
         const aa = a as Extract<TypeExpr, { kind: "TypeFn" }>;
         const retSame = typeSame(w.ret.type, aa.ret.type) && errorSpecSame(w.ret.error, aa.ret.error);
-        return w.params.length === aa.params.length && retSame &&
+        return w.params.length === aa.params.length && retSame && fnModesMatch(w.paramModes, aa.paramModes) &&
           w.params.every((p, i) => typeSame(p, aa.params[i]!));
       }
       case "TypeResult": {

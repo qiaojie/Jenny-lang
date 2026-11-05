@@ -13,9 +13,14 @@
 // 退出码：与基线不符（新增漏报/误报，或名单内条目已修未清）为 1。
 // ============================================================================
 
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { checkerVerdict, unitOutcome, type Unit, specCorpus, corpus35, seed10 } from "../src/backend/js/corpus.ts";
 import { collectDecls, drive, driveRet, load, parseSource, type Decls, type Loaded, type TestOutcome } from "../src/backend/js/run.ts";
 import { skipByRule, skipCounts, SKIP_CATEGORY_NAMES } from "../src/verify/skip_audit.ts";
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // ---- 生成 --------------------------------------------------------------------
 
@@ -2090,7 +2095,7 @@ impl<T> Tr for C<T> { fn a(self) -> i64 { return 1 } fn w(self) -> i64 { val o: 
   rej("r11m1/ret/call", `${hook}\nfn mk(p: C<[]i64>) -> dyn Tr { return p }\nfn f() -> i64 { ${cset} val d: dyn Tr = mk(c); return d.w() }`);
   rej("r11m1/host/call", `${hook}\nstruct Bx<U> { x: U }\nfn f() -> i64 { ${cset} val h: Bx<dyn Tr> = Bx<dyn Tr> { x: c }; return h.x.w() }`);
   rej("r11m1/dyn/other", `${two}\nfn f() -> i64 { ${cset} val d: dyn Tr = c; return d.a() }`);
-  // 规范另列的擦除入口：赋值、枚举载荷、调用实参（不调方法）、闭包形参、元组元素。实测都能过检查，dynBind 记下来源。
+  // 规范另列的擦除入口：赋值、枚举载荷、调用实参（不调方法）、闭包形参、元组元素。
   rej("r11m1/asg/idle", `${hook}\nfn f() -> i64 { ${cset} val z: C<i64> = C<i64> { t: 1 }; var d: dyn Tr = z; d = c; return 1 }`);
   rej("r11m1/enum/idle", `${hook}\nenum Wrap { Item(dyn Tr), No }\nfn f() -> i64 { ${cset} val w: Wrap = Wrap.Item(c); return 1 }`);
   rej("r11m1/call/idle", `${hook}\nfn g(a: dyn Tr) -> i64 { return 1 }\nfn f() -> i64 { ${cset} return g(c) }`);
@@ -2174,14 +2179,14 @@ function r12Cases(): R8Case[] {
   const ok = (id: string, body: string, ret = "1"): void => {
     out.push({ id, src: `${pre}\n${body}`, expect: "accept", ret });
   };
-  rej("r12/tmp/own", `fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return tk(mkw(a.as_slice()), own a) }`, "E0202");
-  rej("r12/tmp/mut", `fn tk(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }\nfn f() -> i64 { ${a} return tk(mkw(a.as_slice()), mut a) }`, "E0202");
+  rej("r12/tmp/own", `fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return tk(mkw(a.as_slice()), own a) }`, "E0201");
+  rej("r12/tmp/mut", `fn tk(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }\nfn f() -> i64 { ${a} return tk(mkw(a.as_slice()), mut a) }`, "E0106");
   rej("r12/tmp/add", `fn f() -> i64 { ${a} return u(mkw(a.as_slice())) + kn(own a) }`, "E0202");
   rej("r12/tmp/asg", `fn rb(w: W<S>) -> Vec<i64> { return Vec.new() }\nfn f() -> i64 { ${a} a = rb(mkw(a.as_slice())); return 1 }`, "E0202");
   rej("r12/tmp/eat", `impl<T: Rd> W<T> { fn eat(self, own v: Vec<i64>) -> i64 { return 1 } }\nfn f() -> i64 { ${a} return mkw(a.as_slice()).eat(own a) }`, "E0202");
   rej("r12/tmp/if", `fn f() -> i64 { ${a} if u(mkw(a.as_slice())) > 0 { kv(own a) } return 1 }`, "E0202");
-  rej("r12/tmp/bx", `struct Bx { w: W<S> }\nfn tb(b: Bx, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return tb(Bx { w: mkw(a.as_slice()) }, own a) }`, "E0202");
-  rej("r12/tmp/te", `fn te(own w: W<S>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return te(own mkw(a.as_slice()), own a) }`, "E0202");
+  rej("r12/tmp/bx", `struct Bx { w: W<S> }\nfn tb(b: Bx, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return tb(Bx { w: mkw(a.as_slice()) }, own a) }`, "E0201");
+  rej("r12/tmp/te", `fn te(own w: W<S>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return te(own mkw(a.as_slice()), own a) }`, "E0201");
   rej("r12/tmp/gen", `fn mkg<T: Rd>(own x: T) -> W<T> { return W<T> { v: own x } }\nfn tg<T: Rd>(w: W<T>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return tg(mkg(own S { s: a.as_slice() }), own a) }`, "E0202");
   rej("r12/xf/direct", `struct P3 { w: W<S>?, src: Vec<i64> }\nfn f() -> i64 { var p: P3 = P3 { w: null, src: mkv7() }; p.w = W<S> { v: S { s: p.src.as_slice() } }; return 1 }`, "E0202");
   rej("r12/xf/local", `struct P3 { w: W<S>?, src: Vec<i64> }\nfn f() -> i64 { var p: P3 = P3 { w: null, src: mkv7() }; val s: []i64 = p.src.as_slice(); p.w = W<S> { v: S { s: s } }; return 1 }`, "E0202");
@@ -2191,7 +2196,7 @@ function r12Cases(): R8Case[] {
   ok("r12/ok/bind", `fn f() -> i64 { ${a} val w: W<S> = W<S> { v: S { s: a.as_slice() } }; return 1 }`);
   ok("r12/ok/next", `fn f() -> i64 { ${a} val n: i64 = u(mkw(a.as_slice())); kv(own a); return n }`);
   ok("r12/ok/mutnext", `fn f() -> i64 { ${a} val n: i64 = u(mkw(a.as_slice())); a.clear(); a.push(own 7); return n }`);
-  ok("r12/ok/nohook", `struct Nw<T> { v: T }\nfn mnw(s: []i64) -> Nw<S> { return Nw<S> { v: S { s: s } } }\nfn tn(w: Nw<S>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return tn(mnw(a.as_slice()), own a) }`);
+  rej("r12/ok/nohook", `struct Nw<T> { v: T }\nfn mnw(s: []i64) -> Nw<S> { return Nw<S> { v: S { s: s } } }\nfn tn(w: Nw<S>, own v: Vec<i64>) -> i64 { return 1 }\nfn f() -> i64 { ${a} return tn(mnw(a.as_slice()), own a) }`, "E0201");
   ok("r12/ok/fwd", `fn mk(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }\nfn f() -> i64 { ${a} val w: W<S> = mk(a.as_slice()); return 1 }`);
   ok("r12/ok/param", `fn g(own a: Vec<i64>) -> i64 { val w: W<S> = W<S> { v: S { s: a.as_slice() } }; return 1 }\nfn f() -> i64 { return g(own mkv7()) }`);
   ok("r12/ok/str", `struct Z { s: str }\nimpl Rd for Z { fn r(self) -> i64 { return self.s.len().as<i64>() } }\nfn f() -> i64 { var t: String = "abcdefg"; val w: W<Z> = W<Z> { v: Z { s: t.as_str() } }; return 1 }`);
@@ -2235,9 +2240,159 @@ function r12Cases(): R8Case[] {
   return out;
 }
 
+/** 验收附件 295 条。拒绝只断言被拒；接受断言检查通过且 jrt 干净。 */
+function r13ProbeCases(): R8Case[] {
+  const text = readFileSync(join(repoRoot, "docs/tests/2026-11-05_r13_probes.cases"), "utf8");
+  const out: R8Case[] = [];
+  const seen = new Set<string>();
+  for (const part of text.split(/\n(?=\/\/# )/)) {
+    const head = part.match(/^\/\/# (\S+) .*\| (接受|拒绝)/);
+    if (head === null) continue;
+    const id = `r13/${head[1]}`;
+    if (seen.has(id)) throw new Error(`R13 探针 ID 重复：${id}`);
+    seen.add(id);
+    const src = part.slice(part.indexOf("\n") + 1).trim();
+    // -C1 的 own 在 while 体里，条件临时值按补充裁定在条件求值后析构，体又 return，没有回边使用。
+    if (id === "r13/-C1") {
+      out.push({ id, src, expect: "accept" });
+      continue;
+    }
+    out.push(head[2] === "接受" ? { id, src, expect: "accept" } : { id, src, expect: "reject" });
+  }
+  if (out.length !== 295) throw new Error(`R13 探针应为 295 条，实际 ${out.length}`);
+  return out;
+}
+
+/**
+ * 值形态 × 去向 × 根。期望按 R13 语义，不按当前编译器。
+ *
+ * 放不进去的组合：
+ * - 元组 / 数组 / 枚举不是 `W`，不能当 `eat` 的接收者，也不能写入 `W<S>?` 或 `Vec<W<S>>`。
+ * - `own` 形参不能再 `mut` 借出。
+ * - `self` 的类型不是 `Vec`，不能整值覆写。
+ * - 形参声明序只对“写入的槽是 `W<S>?`、源是后声明的 `Vec`”有意义，装进元组的值对不上这个槽。
+ */
+function r13DimCases(): R8Case[] {
+  const pre = [
+    "struct S { s: []i64 }",
+    "trait Rd { fn r(self) -> i64 }",
+    "impl Rd for S { fn r(self) -> i64 { return self.s[0] } }",
+    "struct W<T> { v: T }",
+    "impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }",
+    "impl<T: Rd> W<T> { fn eat(self, own v: Vec<i64>) -> i64 { return 1 } }",
+    "fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }",
+    "fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }",
+    "fn mo(s: []i64) -> W<S>? { return null }",
+    "fn rb(w: W<S>) -> Vec<i64> { return mkv7() }",
+    "fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }",
+    "fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }",
+    "fn tkt(t: (W<S>, i64), own v: Vec<i64>) -> i64 { return 1 }",
+    "fn tkmt(t: (W<S>, i64), mut v: Vec<i64>) -> i64 { v.clear(); return 1 }",
+    "fn tka(t: [1]W<S>, own v: Vec<i64>) -> i64 { return 1 }",
+    "fn tkma(t: [1]W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }",
+    "enum Ew { A(W<S>), B }",
+    "fn tke(e: Ew, own v: Vec<i64>) -> i64 { return 1 }",
+    "fn tkme(e: Ew, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }",
+    "struct P3 { w: W<S>?, src: Vec<i64> }",
+    "struct P5 { ws: Vec<W<S>>, src: Vec<i64> }",
+    "struct Host { src: Vec<i64>, w: W<S>? }",
+    "struct HostV { src: Vec<i64>, ws: Vec<W<S>> }",
+  ].join("\n");
+  const wForms: readonly (readonly [string, (sl: string) => string])[] = [
+    ["call", (sl) => `mkw(${sl})`],
+    ["struct", (sl) => `W<S> { v: S { s: ${sl} } }`],
+    ["if", (sl) => `(if true { mkw(${sl}) } else { mkw(${sl}) })`],
+    ["or", (sl) => `(mo(${sl}) ?? mkw(${sl}))`],
+  ];
+  const boxForms: readonly (readonly [string, (sl: string) => string, string, string])[] = [
+    ["tuple", (sl) => `(mkw(${sl}), 1)`, "tkt", "tkmt"],
+    ["array", (sl) => `[mkw(${sl})]`, "tka", "tkma"],
+    ["enum", (sl) => `Ew.A(mkw(${sl}))`, "tke", "tkme"],
+  ];
+  const out: R8Case[] = [];
+  const rej = (id: string, body: string, code: string): void => {
+    out.push({ id, src: `${pre}\n${body}`, expect: "reject", code });
+  };
+  const ok = (id: string, body: string): void => {
+    out.push({ id, src: `${pre}\n${body}`, expect: "accept", ret: "1" });
+  };
+  const boxCall = (fid: string): readonly [string, string] => {
+    const hit = boxForms.find((b) => b[0] === fid);
+    return [hit![2], hit![3]];
+  };
+  for (const [fid, ex] of wForms) {
+    const e = ex("a.as_slice()");
+    rej(`r13d/loc/${fid}/own`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); return tk(${e}, own a) }`, "E0201");
+    rej(`r13d/loc/${fid}/mut`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); return tkm(${e}, mut a) }`, "E0106");
+    rej(`r13d/loc/${fid}/asg`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); a = rb(${e}); return 1 }`, "E0202");
+    rej(`r13d/loc/${fid}/recv`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); return (${e}).eat(own a) }`, "E0202");
+    rej(`r13d/loc/${fid}/field`, `fn f() -> i64 { var p: P3 = P3 { w: null, src: mkv7() }; p.w = ${ex("p.src.as_slice()")}; return 1 }`, "E0202");
+    rej(`r13d/loc/${fid}/vec`, `fn f() -> i64 { var p: P5 = P5 { ws: Vec.new(), src: mkv7() }; p.ws.push(own ${ex("p.src.as_slice()")}); return 1 }`, "E0202");
+    rej(`r13d/loc/${fid}/xfer`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); val w: W<S> = ${e}; return tk(w, own a) }`, "E0202");
+    rej(`r13d/loc/${fid}/bare`, `fn f() -> i64 { var p: P3 = P3 { w: null, src: mkv7() }; val w = ${ex("p.src.as_slice()")}; p.w = own w; return 1 }`, "E0202");
+    rej(`r13d/own/${fid}/own`, `fn g(own a: Vec<i64>) -> i64 { return tk(${e}, own a) }\nfn f() -> i64 { return g(own mkv7()) }`, "E0201");
+    rej(`r13d/own/${fid}/asg`, `fn g(own a: Vec<i64>) -> i64 { a = rb(${e}); return 1 }\nfn f() -> i64 { return g(own mkv7()) }`, "E0202");
+    rej(`r13d/own/${fid}/recv`, `fn g(own a: Vec<i64>) -> i64 { return (${e}).eat(own a) }\nfn f() -> i64 { return g(own mkv7()) }`, "E0202");
+    rej(`r13d/own/${fid}/field`, `fn g(own p: P3) -> i64 { p.w = ${ex("p.src.as_slice()")}; return 1 }\nfn f() -> i64 { return g(own P3 { w: null, src: mkv7() }) }`, "E0202");
+    rej(`r13d/own/${fid}/vec`, `fn g(own p: P5) -> i64 { p.ws.push(own ${ex("p.src.as_slice()")}); return 1 }\nfn f() -> i64 { return g(own P5 { ws: Vec.new(), src: mkv7() }) }`, "E0202");
+    rej(`r13d/own/${fid}/order`, `fn g(own w: W<S>?, own a: Vec<i64>) -> i64 { w = ${e}; return 1 }\nfn f() -> i64 { return g(own null, own mkv7()) }`, "E0203");
+    ok(`r13d/own/${fid}/ordok`, `fn g(own a: Vec<i64>, own w: W<S>?) -> i64 { w = ${ex("a.as_slice()")}; return 1 }\nfn f() -> i64 { return g(own mkv7(), own null) }`);
+    rej(`r13d/mut/${fid}/own`, `fn g(mut a: Vec<i64>) -> i64 { return tk(${e}, own a) }\nfn f() -> i64 { var a: Vec<i64> = mkv7(); return g(mut a) }`, "E0201");
+    rej(`r13d/mut/${fid}/mut`, `fn g(mut a: Vec<i64>) -> i64 { return tkm(${e}, mut a) }\nfn f() -> i64 { var a: Vec<i64> = mkv7(); return g(mut a) }`, "E0106");
+    rej(`r13d/mut/${fid}/asg`, `fn g(mut a: Vec<i64>) -> i64 { a = rb(${e}); return 1 }\nfn f() -> i64 { var a: Vec<i64> = mkv7(); return g(mut a) }`, "E0202");
+    rej(`r13d/mut/${fid}/recv`, `fn g(mut a: Vec<i64>) -> i64 { return (${e}).eat(own a) }\nfn f() -> i64 { var a: Vec<i64> = mkv7(); return g(mut a) }`, "E0201");
+    rej(`r13d/mut/${fid}/field`, `fn g(mut p: P3) -> i64 { p.w = ${ex("p.src.as_slice()")}; return 1 }\nfn f() -> i64 { var p: P3 = P3 { w: null, src: mkv7() }; return g(mut p) }`, "E0202");
+    rej(`r13d/mut/${fid}/vec`, `fn g(mut p: P5) -> i64 { p.ws.push(own ${ex("p.src.as_slice()")}); return 1 }\nfn f() -> i64 { var p: P5 = P5 { ws: Vec.new(), src: mkv7() }; return g(mut p) }`, "E0202");
+    const se = ex("self.src.as_slice()");
+    rej(
+      `r13d/self/${fid}/field`,
+      `impl Host { fn go(mut self) -> i64 { self.w = ${se}; return 1 } }\nfn f() -> i64 { var h: Host = Host { src: mkv7(), w: null }; return h.go() }`,
+      "E0202",
+    );
+    rej(
+      `r13d/self/${fid}/vec`,
+      `impl HostV { fn go(mut self) -> i64 { self.ws.push(own ${se}); return 1 } }\nfn f() -> i64 { var h: HostV = HostV { src: mkv7(), ws: Vec.new() }; return h.go() }`,
+      "E0202",
+    );
+    rej(
+      `r13d/self/${fid}/recv`,
+      `impl Host { fn go(mut self) -> i64 { return (${se}).eat(own self.src) } }\nfn f() -> i64 { var h: Host = Host { src: mkv7(), w: null }; return h.go() }`,
+      "E0201",
+    );
+    rej(
+      `r13d/self/${fid}/own`,
+      `impl Host { fn go(mut self) -> i64 { return tk(${se}, own self.src) } }\nfn f() -> i64 { var h: Host = Host { src: mkv7(), w: null }; return h.go() }`,
+      "E0201",
+    );
+    rej(
+      `r13d/self/${fid}/mut`,
+      `impl Host { fn go(mut self) -> i64 { return tkm(${se}, mut self.src) } }\nfn f() -> i64 { var h: Host = Host { src: mkv7(), w: null }; return h.go() }`,
+      "E0106",
+    );
+  }
+  for (const [fid, ex] of boxForms) {
+    const [ownFn, mutFn] = boxCall(fid);
+    const e = ex("a.as_slice()");
+    rej(`r13d/loc/${fid}/own`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); return ${ownFn}(${e}, own a) }`, "E0201");
+    rej(`r13d/loc/${fid}/mut`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); return ${mutFn}(${e}, mut a) }`, "E0106");
+    rej(`r13d/own/${fid}/own`, `fn g(own a: Vec<i64>) -> i64 { return ${ownFn}(${e}, own a) }\nfn f() -> i64 { return g(own mkv7()) }`, "E0201");
+    rej(`r13d/mut/${fid}/own`, `fn g(mut a: Vec<i64>) -> i64 { return ${ownFn}(${e}, own a) }\nfn f() -> i64 { var a: Vec<i64> = mkv7(); return g(mut a) }`, "E0201");
+    rej(`r13d/mut/${fid}/mut`, `fn g(mut a: Vec<i64>) -> i64 { return ${mutFn}(${e}, mut a) }\nfn f() -> i64 { var a: Vec<i64> = mkv7(); return g(mut a) }`, "E0106");
+    const ty = fid === "tuple" ? "(W<S>, i64)" : fid === "array" ? "[1]W<S>" : "Ew";
+    rej(`r13d/loc/${fid}/xfer`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); val w: ${ty} = ${e}; return ${ownFn}(w, own a) }`, "E0202");
+    const se = ex("self.src.as_slice()");
+    rej(
+      `r13d/self/${fid}/own`,
+      `impl Host { fn go(mut self) -> i64 { return ${ownFn}(${se}, own self.src) } }\nfn f() -> i64 { var h: Host = Host { src: mkv7(), w: null }; return h.go() }`,
+      "E0201",
+    );
+  }
+  return out;
+}
+
 function r8MatrixCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
-  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases(), ...r11m1Cases(), ...r12Cases()]) {
+  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases(), ...r11m1Cases(), ...r12Cases(), ...r13ProbeCases(), ...r13DimCases()]) {
     out.push({
       cell: { id: c.id, source: c.src, expect: c.expect, expectCode: c.code, expectRet: c.ret, expectOutcome: c.outcome, fresh: c.fresh, forbid: c.forbid },
       unit: unitOf(`type/${c.id}`, c.src),
@@ -2364,7 +2519,6 @@ function ruleCells(): { cell: Cell; unit: Unit }[] {
 
 import { existsSync as fsExists, readFileSync as fsRead, writeFileSync as fsWrite } from "node:fs";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
-import { fileURLToPath } from "node:url";
 
 interface KnownFile {
   readonly view_miss: string[];

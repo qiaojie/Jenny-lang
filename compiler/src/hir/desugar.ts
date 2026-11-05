@@ -227,6 +227,13 @@ function opaquePath(e: Expr & { kind: "FieldExpr" }): readonly string[] | null {
   return null;
 }
 
+/** 构造点的检查器实参（ctorInst）。Core 字面量带着它，后面的 IsView 不用再猜。 */
+function ctorTypeArgs(e: Expr): CoreType[] | undefined {
+  const args = curNotes?.ctorInst.get(e)?.v;
+  if (args === undefined || args.length === 0) return undefined;
+  return args.map((a) => coreType(a) ?? unknown());
+}
+
 function fieldExprs(fields: readonly FieldInit[]): CoreExpr[] {
   const out: CoreExpr[] = [];
   for (const f of fields) {
@@ -543,7 +550,8 @@ export function desugarExpr(e: Expr): CoreExpr {
           path.length >= 2 && enumNames.has(path[path.length - 2])
             ? path[path.length - 2]
             : (path[path.length - 1] ?? "");
-        return { kind: "struct", typeName: tn, fields: fieldExprs(e.init.items), span: e.span };
+        const typeArgs = ctorTypeArgs(e);
+        return { kind: "struct", typeName: tn, fields: fieldExprs(e.init.items), span: e.span, ...(typeArgs !== undefined ? { typeArgs } : {}) };
       }
       if (e.head.kind === "ArrayHead") {
         // S2.1b-2 N1：`[n]T { … }` 数组构造保型到 Core，定型为 array<elem>
@@ -562,7 +570,14 @@ export function desugarExpr(e: Expr): CoreExpr {
       const op = e.operand;
       // new heap 记录构造：沿用分配节点（原 heap T{...}）；其余为操作数求值（own 照常移交）
       if (e.head.ctor === "heap" && op.kind === "ConstructExpr" && op.head.kind === "RecordHead" && op.init.kind === "FieldInits") {
-        return { kind: "alloc", typeName: op.head.type.path[op.head.type.path.length - 1] ?? "", fields: fieldExprs(op.init.items), span: e.span };
+        const typeArgs = ctorTypeArgs(op);
+        return {
+          kind: "alloc",
+          typeName: op.head.type.path[op.head.type.path.length - 1] ?? "",
+          fields: fieldExprs(op.init.items),
+          span: e.span,
+          ...(typeArgs !== undefined ? { typeArgs } : {}),
+        };
       }
       // S2.1：`new stack [n]T { fill: v }` 脱糖为帧栈分配节点（len / fill 求值次序同规范 §2.5）
       if (e.head.ctor === "stack" && op.kind === "ConstructExpr" && op.head.kind === "ArrayHead" && op.init.kind === "FillInit") {

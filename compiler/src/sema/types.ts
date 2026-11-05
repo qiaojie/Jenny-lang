@@ -738,9 +738,16 @@ function closureFromSig(sig: FnSig): CoreType {
   };
 }
 
-/** 被调表达式的 fn 类型：绑定、函数名、`??` 和 `if` 臂都算，不按语法另开模态路径。 */
+function closureModesEqual(a: CoreType, b: CoreType): boolean {
+  if (a.kind !== "closure" || b.kind !== "closure" || a.modes.length !== b.modes.length) return false;
+  return a.modes.every((m, i) => (m ?? null) === (b.modes[i] ?? null));
+}
+
+/** 被调表达式的 fn 类型：绑定、函数名、`??` 和 `if` 臂都算。各臂模式必须相同。 */
 function fnTypeOfExpr(model: DesugarResult, e: CoreExpr, env: InferEnv): CoreType | null {
-  const direct = inferType(model, e, env);
+  const raw = inferType(model, e, env);
+  const peeled = raw?.kind === "nullable" || raw?.kind === "star" ? raw.inner : raw;
+  const direct = peeled?.kind === "nullable" || peeled?.kind === "star" ? peeled.inner : peeled;
   if (direct?.kind === "closure") return direct;
   switch (e.kind) {
     case "ident": {
@@ -752,6 +759,13 @@ function fnTypeOfExpr(model: DesugarResult, e: CoreExpr, env: InferEnv): CoreTyp
       return fnTypeOfExpr(model, e.inner, env);
     case "coalesce":
       return fnTypeOfExpr(model, e.left, env);
+    case "seq": {
+      if (e.op !== "??" || e.exprs.length !== 2) return direct;
+      const l = fnTypeOfExpr(model, e.exprs[0]!, env);
+      const r = fnTypeOfExpr(model, e.exprs[1]!, env);
+      if (l === null || r === null || !closureModesEqual(l, r)) return null;
+      return l;
+    }
     case "branch": {
       if (e.fallthrough) return null;
       let found: CoreType | null = null;
@@ -760,6 +774,7 @@ function fnTypeOfExpr(model: DesugarResult, e: CoreExpr, env: InferEnv): CoreTyp
         if (tail === null) return null;
         const at = fnTypeOfExpr(model, tail, env);
         if (at === null || at.kind !== "closure") return null;
+        if (found !== null && !closureModesEqual(found, at)) return null;
         found = at;
       }
       return found;
@@ -998,10 +1013,10 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
         const elem = inferType(model, e.fields[0], env);
         return name(e.typeName, elem !== null ? [elem] : []);
       }
-      return name(e.typeName);
+      return name(e.typeName, e.typeArgs ?? []);
     }
     case "alloc":
-      return { kind: "star", inner: name(e.typeName) };
+      return { kind: "star", inner: name(e.typeName, e.typeArgs ?? []) };
     case "stackalloc":
       // S2.1：`new stack [n]T { fill: v }` 定型为 []T 视图（next/07 §2 第 1 条）
       return { kind: "slice", elem: e.elem };

@@ -1328,6 +1328,10 @@ export class JsGen {
       case "IndexExpr": {
         let t = this.exprDeclType(e.target);
         if (t?.kind === "TypeRef" || t?.kind === "TypeNullable") t = t.inner;
+        const range = e.index.kind === "BinaryExpr" && (e.index.op === ".." || e.index.op === "..=");
+        if (range && (t?.kind === "TypeArray" || t?.kind === "TypeSlice")) {
+          return { kind: "TypeSlice", elem: t.elem, span: e.span } as TypeExpr;
+        }
         if (t?.kind === "TypeArray" || t?.kind === "TypeSlice") return t.elem;
         return null;
       }
@@ -1336,6 +1340,14 @@ export class JsGen {
         return t === null ? null : this.memberTy(t, e.name);
       }
       case "CallExpr": {
+        if (e.callee.kind === "FieldExpr" && (e.callee.name === "as_slice" || e.callee.name === "as_str")) {
+          if (e.callee.name === "as_str") {
+            return { kind: "TypeName", path: ["str"], segArgs: [[]], span: e.span } as TypeExpr;
+          }
+          const recv = this.exprDeclType(e.callee.target);
+          const elem = recv?.kind === "TypeName" ? recv.segArgs[recv.segArgs.length - 1]?.[0] ?? null : null;
+          return elem === null ? null : ({ kind: "TypeSlice", elem, span: e.span } as TypeExpr);
+        }
         if (e.callee.kind !== "IdentExpr" || this.lookup(e.callee.name) !== null) return null;
         const d = this.fns.get(e.callee.name)?.decl;
         const rt = d?.ret?.type ?? null;
@@ -3269,9 +3281,12 @@ export class JsGen {
       否则容器原值进切片形参、调用收尾形参槽释放同一缓冲（DOUBLE_DROP） */
   private argDemoted(a: { mode: "mut" | "own" | null; value: Expr }, want: TypeExpr | null): string {
     if (a.mode === "own") return this.arg(a);
-    if (this.resolveType(want)?.kind === "TypeSlice") {
+    const w = this.resolveType(want);
+    if (w?.kind === "TypeSlice") {
       return `J.demoteSliceArg(rt, ${this.gplace(a.value)}, ${this.site(a.value.span)})`;
     }
+    if (w?.kind === "TypeDyn") return this.gv(a.value, w);
+    if (w?.kind === "TypeRef" && w.inner.kind === "TypeDyn") return this.gv(a.value, w.inner);
     return this.arg(a);
   }
 

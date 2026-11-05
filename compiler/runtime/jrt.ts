@@ -1809,6 +1809,16 @@ export class Runtime {
    * （槽里存位置引用 = 视图值 / 借用形参的胖指针，取其内层指向真正宿主）；
    * 右值（具体值）入语句临时——静态 E0207 已拦，此处兜底不扩展其寿命。
    */
+  private containsRuntimeView(v: Value, seen: Set<Value> = new Set()): boolean {
+    if (v === null || typeof v !== "object") return false;
+    if (seen.has(v)) return false;
+    seen.add(v);
+    if (isView(v)) return true;
+    if (isStr(v) && v.sb.res === null) return true;
+    if ("k" in v && v.k === "rec") return Object.values(v.f).some((x) => this.containsRuntimeView(x, seen));
+    return false;
+  }
+
   dynOf(v: Value, site: string, hint?: Value): Value {
     let cur = v;
     for (;;) {
@@ -1824,11 +1834,14 @@ export class Runtime {
     const tempName = isLoc(cur) ? cur.cell.name : "";
     const temp = tempName === "<临时>" || tempName === "<右值临时>" || tempName === "<借用临时>";
     // 静态 str / 切片视图不能指着语句临时：临时在分号处析构，dyn 还指着它就是 UAF。
+    // 槽里是视图值就取视图本身。指着槽，槽一死 dyn 就悬空。
     let out: Value = cur;
-    if (temp && isStr(inner) && inner.sb.res === null) {
-      out = { k: "view", sb: inner.sb, buf: null, cells: [], lo: 0, hi: inner.sb.text.length };
-    } else if (temp && isView(inner)) {
+    if (isView(inner)) {
       out = inner;
+    } else if (isStr(inner) && inner.sb.res === null) {
+      out = { k: "view", sb: inner.sb, buf: null, cells: [], lo: 0, hi: inner.sb.text.length };
+    } else if (this.containsRuntimeView(inner)) {
+      out = this.copy(inner);
     }
     const view = isView(out) ? out : isLoc(out) && isView(this.val(out, site)) ? (this.val(out, site) as View) : null;
     if (
