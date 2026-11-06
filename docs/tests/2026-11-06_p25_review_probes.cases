@@ -1,0 +1,337 @@
+// P-25 独立评审探针（claude-acceptance，2026-11-06）。格式：//# 编号 | 说明；入口 fn f()。
+// 运行：导出副本 compiler/ 下用 checkerVerdict + load/collectDecls/driveRet 逐条跑（见 P-25 附录 A.1）。
+//# G1-N1 | 现状声称 接受 pass
+fn f() -> i64 {
+    val a: [2]i64 = [7, 2]
+    val s: []i64 = a
+    return s[0]
+}
+//# G1-P1 | 现状声称 拒绝 E0348,E0339
+fn f() -> i64 {
+    val a: [2]i64 = [7, 2]
+    val s: []i64 = a.as_slice()
+    return s.len() + s[0] - 2
+}
+//# G1-N4 | 接受
+fn take_slice(s: []i64) -> i64 { return s.len() }
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    return take_slice(v)
+}
+//# G1-N5 | 接受
+fn take_str(s: str) -> i64 { return s.len() }
+fn f() -> i64 {
+    val s: String = String.from_str("abc")
+    return take_str(s)
+}
+//# G1-N6 | 接受
+fn g(s: str) -> i64 {
+    val x: String = s
+    return x.len()
+}
+fn f() -> i64 { return g("abc") }
+//# G1-P5 | 接受
+fn f() -> i64 {
+    val a: str = "abc"
+    val b: String = "abcd"
+    return a.len() + b.len()
+}
+//# G1-N7 | 接受
+fn g(s: str) -> i64 {
+    val o: String = String.from_str("abc")
+    if o == s { return 1 }
+    return 0
+}
+fn f() -> i64 { return g("abc") }
+//# G1-P6 | 接受
+fn g(s: str) -> i64 {
+    val o: String = String.from_str("abc")
+    if o == "abc" && s == "abc" { return 1 }
+    return 0
+}
+fn f() -> i64 { return g("abc") }
+//# G1-N8 | 接受
+fn g(c: bool, sv: str) -> i64 {
+    val o: String = String.from_str("abc")
+    val x: str = if c { o } else { sv }
+    return x.len()
+}
+fn f() -> i64 { return g(true, "zz") }
+//# G1-N9 | 接受
+fn g(c: bool, sl: []i64) -> i64 {
+    val arr: [2]i64 = [7, 2]
+    val x: []i64 = if c { arr } else { sl }
+    return x[0]
+}
+fn f() -> i64 {
+    val b: [1]i64 = [3]
+    return g(true, b[0..1])
+}
+//# G1-N10 | 接受
+fn g<T>(s: []T) -> i64 { return s.len() }
+fn f() -> i64 {
+    val a: [2]i64 = [7, 2]
+    return g(a)
+}
+//# G1-N11 | 接受
+fn f() -> i64 {
+    val s: []i64 = [7, 2]
+    return s[0]
+}
+//# G1-N12 | 拒绝 E0348,E0339
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+fn f() -> i64 {
+    val a: [2]i64 = [7, 2]
+    return a.q()
+}
+//# G1-N13 | 拒绝 E0512
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+fn f() -> i64 {
+    val a: [2]i64 = [7, 2]
+    val d: dyn Tq = a
+    return d.q()
+}
+//# G2-N1 | 接受 jrt UAF
+trait Tq { fn q(self) -> i64 }
+struct Sv { t: str }
+impl Tq for Sv { fn q(self) -> i64 { return self.t.len() } }
+fn g() -> dyn Tq {
+    val r: Sv = Sv { t: "abcdefg" }
+    return r
+}
+fn f() -> i64 {
+    val d: dyn Tq = g()
+    return d.q()
+}
+//# G2-N2 | 接受 pass
+trait Tq { fn q(self) -> i64 }
+struct Vo { s: []i64 }
+impl Tq for Vo { fn q(self) -> i64 { return self.s[0] } }
+fn h(v: Vec<i64>, w: Vec<i64>) -> i64 {
+    var r: Vo = Vo { s: v.as_slice() }
+    val d: dyn Tq = r
+    r = Vo { s: w.as_slice() }
+    return d.q()
+}
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    var w: Vec<i64> = Vec.new()
+    w.push(own 9)
+    return h(v, w)
+}
+//# G2-N4 | 接受 pass
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+fn wrap(s: []i64) -> dyn Tq { return s }
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    val d: dyn Tq = wrap(v.as_slice())
+    return d.q()
+}
+//# G2-N5 | 接受 pass
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+fn h(v: Vec<i64>, w: Vec<i64>) -> i64 {
+    var s: []i64 = v.as_slice()
+    val d: dyn Tq = s
+    s = w.as_slice()
+    return d.q()
+}
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    var w: Vec<i64> = Vec.new()
+    w.push(own 9)
+    return h(v, w)
+}
+//# G2-P1 | 接受
+trait Tq { fn q(self) -> i64 }
+struct Vo { s: []i64 }
+impl Tq for Vo { fn q(self) -> i64 { return self.s[0] } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    val r: Vo = Vo { s: v.as_slice() }
+    val d: dyn Tq = r
+    return td(d)
+}
+//# REM-1 temp-into-dyn binding | 提案 VC-5 正例 / DO-4 补救
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    val d: dyn Tq = v.as_slice()
+    return d.q()
+}
+//# REM-2 dyn reassign from temp | DO-4 补救
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    var w: Vec<i64> = Vec.new()
+    w.push(own 9)
+    val s: []i64 = v.as_slice()
+    var d: dyn Tq = s
+    d = w.as_slice()
+    return d.q()
+}
+//# G3-N1 | 接受 jrt STALE_REF
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn h(c: bool, v: Vec<i64>) -> i64 {
+    val t: []i64 = if c {
+        var a: Vec<i64> = mkv7()
+        a.as_slice()
+    } else {
+        v.as_slice()
+    }
+    return t[0]
+}
+fn f() -> i64 { return h(true, mkv7()) }
+//# G3-N2 | 接受 jrt UAF
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn h(n: i64, r: []i64) -> i64 {
+    return gslice(match n {
+        0 -> {
+            val q: [2]i64 = [7, 2]
+            q[0..2]
+        }
+        _ -> { r }
+    })
+}
+fn f() -> i64 { val b: [1]i64 = [3]; return h(0, b[0..1]) }
+//# STR-ok_strings | 提案 §6.2(b) 正例
+fn g(c: bool, sv: str) -> i64 {
+    val s1: str = "hello"
+    val s2: String = "hello"
+    val j1: str = if c { "a" } else { sv }
+    val j2: String = if c { "a" } else { s2 }
+    if s1 == "hello" && s2 == "hello" {
+        return j1.len() + j2.len()
+    }
+    return 0
+}
+fn f() -> i64 { return g(true, "zz") }
+//# STR-concat | VC-5 #1 String + String
+fn f() -> i64 {
+    val a: String = String.from_str("ab")
+    val b: String = a + String.from_str("cd")
+    return b.len()
+}
+//# STR-to_string | VC-1 s.to_string()
+fn f() -> i64 {
+    val s: str = "ab"
+    val b: String = s.to_string()
+    return b.len()
+}
+//# STR-slice | VC-1 s.slice(start,len)
+fn f() -> i64 {
+    val a: String = String.from_str("abcd")
+    val b: str = a.slice(0, 2)
+    return b.len()
+}
+//# RCV-String-str-impl | VC-4 String 接收者调 impl for str
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len() } }
+fn f() -> i64 {
+    val a: String = String.from_str("abcd")
+    return a.q()
+}
+//# RCV-Vec-slice-impl | VC-4 Vec 接收者调 impl for []T
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    return v.q()
+}
+//# LIT-dyn-str-impl | VC-5 #5 字面量进 dyn 只有 impl for str
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len() } }
+fn f() -> i64 {
+    val d: dyn Tq = "abc"
+    return d.q()
+}
+//# TMP-nonview-struct-into-dyn-binding | 现行 Temp
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn f() -> i64 {
+    val d: dyn Tq = P { x: 7 }
+    return d.q()
+}
+//# TMP-call-into-dyn-binding | 现行 Temp
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn mk() -> P { return P { x: 7 } }
+fn f() -> i64 {
+    val d: dyn Tq = mk()
+    return d.q()
+}
+//# TMP-dyn-reassign-nonview-temp | 现行 Temp
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn f() -> i64 {
+    val p: P = P { x: 1 }
+    var d: dyn Tq = p
+    d = P { x: 7 }
+    return d.q()
+}
+//# G1-N11b array literal into slice no return of elem
+fn g(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 {
+    return g([7, 2])
+}
+//# G1-N11c
+fn f() -> i64 {
+    val s: []i64 = [7, 2]
+    val n: i64 = s[0]
+    return n
+}
+//# G2-P2 mut dyn writethrough
+trait Tm { fn shrink(mut self) -> i64 }
+impl Tm for []i64 { fn shrink(mut self) -> i64 { self = self[0..0]; return 0 } }
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    var s: []i64 = v.as_slice()
+    val d: mut dyn Tm = s
+    d.shrink()
+    return s.len()
+}
+//# VEC-builtin-only-on-slice
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    val a: [2]i64 = [7, 2]
+    return a.len() + v.len()
+}
+//# PARAM-big-ret | 非 TrivialCopy 只读形参擦除后返回
+trait Tq { fn q(self) -> i64 }
+struct Big { v: Vec<i64> }
+impl Tq for Big { fn q(self) -> i64 { return self.v.len() } }
+fn wrap(x: Big) -> dyn Tq { return x }
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    val b: Big = Big { v: own v }
+    val d: dyn Tq = wrap(b)
+    return d.q()
+}
+//# PARAM-i64-ret | TrivialCopy 标量形参擦除后返回
+trait Tq { fn q(self) -> i64 }
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+fn wrap(x: i64) -> dyn Tq { return x }
+fn f() -> i64 {
+    val d: dyn Tq = wrap(7)
+    return d.q()
+}
