@@ -220,3 +220,290 @@ fn f() -> i64 {
     val h: Hb = Hb { d: r, k: bump(mut r) }
     return h.d.q()
 }
+
+// ===== 第 2 节：第二轮留出探针（S0 第二次验收，2026-11-06）=====
+// 元组值目前读不回来（t.0 与解构都解析失败），元组格只断言检查结论。
+//# J1 H2改写：元组标注+同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val t: (dyn Tq, i64) = (r, bump(mut r))
+    return 1
+}
+//# J2 外层元组同级：内层元组带dyn，外层mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val t: ((dyn Tq, i64), i64) = ((r, 0), bump(mut r))
+    return 1
+}
+//# J3 内层元组同级mut（嵌套元组） | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val t: ((dyn Tq, i64), i64) = ((r, bump(mut r)), 0)
+    return 1
+}
+//# J4 结构字段为元组类型 | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+struct Ht { t: (dyn Tq, i64) }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val h: Ht = Ht { t: (r, bump(mut r)) }
+    return 1
+}
+//# J5 结构在元组里 | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+struct Hb { d: dyn Tq, n: i64 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val t: (Hb, i64) = (Hb { d: r, n: bump(mut r) }, 0)
+    return 1
+}
+//# J6 元组作调用实参+同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn tk(t: (dyn Tq, i64)) -> i64 { return 1 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    return tk((r, bump(mut r)))
+}
+//# J8 数组作调用实参+同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn md(mut p: P, z: dyn Tq) -> dyn Tq { p.x = 9; return z }
+fn ta(a: [2]dyn Tq) -> i64 { return a[0].q() }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val k: i64 = 4
+    val z: dyn Tq = k
+    return ta([r, md(mut r, z)])
+}
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+//# J9 返回位元组+同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn g(mut r: P) -> (dyn Tq, i64) { return (r, bump(mut r)) }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val t: (dyn Tq, i64) = g(mut r)
+    return 1
+}
+//# J10 赋值元组+同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val k: P = P { x: 2 }
+    var t: (dyn Tq, i64) = (k, 0)
+    t = (r, bump(mut r))
+    return 1
+}
+//# J11 乱序：mut 在前、dyn 在后（应接受） | 期望 接受 9
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+struct Hb { d: dyn Tq, n: i64 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val h: Hb = Hb { n: bump(mut r), d: r }
+    return h.d.q()
+}
+//# J12 乱序记录变体：dyn 在后、mut 在前（应接受） | 期望 接受 9
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+enum Er { A { d: dyn Tq, n: i64 }, B }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val e: Er = Er.A { n: bump(mut r), d: r }
+    return match e { Er.A { d, n } -> { d.q() } Er.B -> { 0 } }
+}
+//# J13 记录变体 dyn 在前+同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+enum Er { A { d: dyn Tq, n: i64 }, B }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val e: Er = Er.A { d: r, n: bump(mut r) }
+    return 1
+}
+//# J14 嵌套结构：内层带dyn，外层同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+struct Hb { d: dyn Tq, n: i64 }
+struct Hw { h: Hb, m: i64 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val w: Hw = Hw { h: Hb { d: r, n: 0 }, m: bump(mut r) }
+    return w.h.d.q()
+}
+//# J15 泛型结构以dyn实例化+同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+struct G<T> { a: T, n: i64 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val g: G<dyn Tq> = G<dyn Tq> { a: r, n: bump(mut r) }
+    return g.a.q()
+}
+//# J16 泛型结构以dyn实例化+同级own后读 | 期望 拒绝（三版均报 E0211，疑似误报，登记 S5）
+trait Tq { fn q(self) -> i64 }
+struct V { v: Vec<i64> }
+impl Tq for V { fn q(self) -> i64 { return self.v.len() } }
+fn mk() -> V { var a: Vec<i64> = Vec.new(); a.push(own 7); return V { v: own a } }
+fn sink(own v: V) -> i64 { return 0 }
+struct G<T> { a: T, n: i64 }
+fn f() -> i64 {
+    var r: V = mk()
+    val g: G<dyn Tq> = G<dyn Tq> { a: r, n: sink(own r) }
+    return g.a.q()
+}
+//# J17 可空dyn字段+同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+struct Hn { d: dyn Tq?, n: i64 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val h: Hn = Hn { d: r, n: bump(mut r) }
+    return 1
+}
+//# J19 new heap 字段带视图同级own | 期望 拒绝 E0201
+struct S { s: []i64 }
+struct Hh { w: S, o: Vec<i64> }
+fn mkv() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn f() -> i64 {
+    var a: Vec<i64> = mkv()
+    val h: Hh = Hh { w: S { s: a.as_slice() }, o: own a }
+    return h.w.s[0]
+}
+//# J8o 数组作调用实参+同级own后读 | 期望 拒绝（三版均报 E0211，疑似误报，登记 S5）
+trait Tq { fn q(self) -> i64 }
+struct V { v: Vec<i64> }
+impl Tq for V { fn q(self) -> i64 { return self.v.len() } }
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+fn mk() -> V { var a: Vec<i64> = Vec.new(); a.push(own 7); return V { v: own a } }
+fn sink(own v: V) -> i64 { return 0 }
+fn od(own p: V, z: dyn Tq) -> dyn Tq { return z }
+fn ta(a: [2]dyn Tq) -> i64 { return a[0].q() }
+fn f() -> i64 {
+    var r: V = mk()
+    val k: i64 = 4
+    val z: dyn Tq = k
+    return ta([r, od(own r, z)])
+}
+//# J20 泛型结构dyn字段先构造后own（非同级，查Origin） | 期望 拒绝（三版均报 E0211，疑似误报，登记 S5）
+trait Tq { fn q(self) -> i64 }
+struct V { v: Vec<i64> }
+impl Tq for V { fn q(self) -> i64 { return self.v.len() } }
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+fn mk() -> V { var a: Vec<i64> = Vec.new(); a.push(own 7); return V { v: own a } }
+fn sink(own v: V) -> i64 { return 0 }
+struct G<T> { a: T, n: i64 }
+fn f() -> i64 {
+    var r: V = mk()
+    val g: G<dyn Tq> = G<dyn Tq> { a: r, n: 0 }
+    val z: i64 = sink(own r)
+    return g.a.q()
+}
+//# J8p 数组作调用实参+同级own(P)后读 | 期望 拒绝 E0201
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+fn sinkP(own p: P) -> i64 { return 0 }
+fn odP(own p: P, z: dyn Tq) -> dyn Tq { return z }
+fn ta(a: [2]dyn Tq) -> i64 { return a[0].q() }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val k: i64 = 4
+    val z: dyn Tq = k
+    return ta([r, odP(own r, z)])
+}
+//# J15p 泛型结构dyn实例化+同级own(P)后读 | 期望 拒绝 E0201
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+fn sinkP(own p: P) -> i64 { return 0 }
+fn odP(own p: P, z: dyn Tq) -> dyn Tq { return z }
+struct G<T> { a: T, n: i64 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val g: G<dyn Tq> = G<dyn Tq> { a: r, n: sinkP(own r) }
+    return g.a.q()
+}
+//# J20p 泛型结构dyn实例化后own(P)再读（非同级） | 期望 拒绝 E0201（起点即漏，登记 S5，不计入 S0 准出）
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+fn sinkP(own p: P) -> i64 { return 0 }
+fn odP(own p: P, z: dyn Tq) -> dyn Tq { return z }
+struct G<T> { a: T, n: i64 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val g: G<dyn Tq> = G<dyn Tq> { a: r, n: 0 }
+    val z: i64 = sinkP(own r)
+    return g.a.q()
+}
+//# J9p 对照：形参所有的值绑定为数组+同级own(P) | 期望 拒绝 E0201
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+fn sinkP(own p: P) -> i64 { return 0 }
+fn odP(own p: P, z: dyn Tq) -> dyn Tq { return z }
+fn g(own r: P, z: dyn Tq) -> i64 { val a: [2]dyn Tq = [r, odP(own r, z)]
+ return a[0].q() }
+fn f() -> i64 {
+    val k: i64 = 4
+    val z: dyn Tq = k
+    return g(own P { x: 1 }, z)
+}
+//# H4p 对照：结构字段+同级own(P) | 期望 拒绝 E0201
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+fn sinkP(own p: P) -> i64 { return 0 }
+fn odP(own p: P, z: dyn Tq) -> dyn Tq { return z }
+struct Hb { d: dyn Tq, n: i64 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val h: Hb = Hb { d: r, n: sinkP(own r) }
+    return h.d.q()
+}
