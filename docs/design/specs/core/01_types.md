@@ -77,10 +77,10 @@
    - 转换铁律（§1）的同符号无损拓宽；
    - `S \preceq T?`（可空提升），`null \preceq T?`，`S? \preceq T?`（当 `S \preceq T`）；`T?` 不兼容非空 `T`，须先窄化；
    - `S \preceq T ! E`（当 `S \preceq T`），`S ! E \preceq T ! E`（当 `S \preceq T`）；
-   - `[N]T`、`Vec<T>`、`[]T` 均兼容 `[]T`；`String`、`literal`、`str` 互相兼容（视图化与构造规则另见各卷）；
+   - `literal` 兼容 `str` 与 `String`（零成本静态池退化，§3）；`[N]T` 与 `Vec<T>` **不**隐式兼容 `[]T`（须显式写 `.as_slice()` 或区间切片 `a[i..j]`），`String` 与 `str` **互不**隐式兼容（`String → str` 须显式写 `.as_str()`，`str → String` 须显式写 `String.from_str(s)`），`str` 与 `String` 均不隐式兼容 `literal`；
    - 元组逐分量；定长数组须**长度相等且元素类型相同**，元素不按拓宽转换（2026-11-03 `P-22` §4 第 10 项；字面量元素仍按期望类型定向，§1.1 约束来源 ⑩）（长度按编译期常量求值比较：`[0x3]T` 与 `[3]T` 相等，`[sizeof<U>()]T` 走 CTFE）；
    - 擦除到 `dyn` / `heap dyn` / `gc dyn`、闭包转换由 next/01 §2.1、next/00 §6 判定，不在本节；`heap T` 到 `T` 由 core/02 §2.3（`E0216`）判定。
-3. **字面量**：`bool` 字面量只兼容 `bool`；整数字面量只兼容整数与浮点（范围与精度归 `E0313`）；字符串字面量只兼容 §2 的字符串类型；`null` 只兼容可空类型；字面量进 `dyn Trait` 位时，其可定型的标量须实现该 Trait；字面量不进引用类型位（`heap T`、`heap dyn` 等须走 `new`）。无上下文归 `E0312`。
+3. **字面量**：`bool` 字面量只兼容 `bool`；整数字面量只兼容整数与浮点（范围与精度归 `E0313`）；字符串字面量定型为 `literal`，按本节第 2 条兼容 `literal`、`str` 与 `String`；位置数组字面量 `[e1, ..., eN]` 定型为 `[N]T`，只兼容长度相等的 `[N]T`（不直接兼容 `[]T`）；`null` 只兼容可空类型；字面量进 `dyn Trait` 位时，其可定型的标量（或字符串字面量可退化的 `str` / `String` / `literal`）须实现该 Trait；字面量不进引用类型位（`heap T`、`heap dyn` 等须走 `new`）。无上下文归 `E0312`。
 4. **泛型**：函数体按定义处检查：类型形参 `T` 只与 `T` 兼容（字面量进类型集形参位按候选集判定）；调用点先由实参推出实例，再比较其余形参；推不出的形参不比较；写了显式实参（next/00 §1.5.1）时以显式实参为准。
 5. **类型推不出一律拒绝（fail-closed，2026-11-02 `S2.1b-3` 修订，取代原 Q4「未知类型不报」口径）**：硬兼容位置的值若其类型在检查器现行建模下推不出，报 **`E0348_TYPE_NOT_PROVABLE`**。三处例外按归因留痕不叠报：
    - **外部成员**：宿主类型或成员在本编译单元不可见（跨模块类型、导入别名、`dyn` 外部 trait、类型形参的外部约束）——按 surface/02 §7 第 7 条不在本单元证明义务内；
@@ -113,7 +113,7 @@
 
 | 类型 | 布局 | 语义 |
 | :--- | :--- | :--- |
-| `[N]T` | `N * sizeof(T)`，内联于栈/结构体 | 编译期定长（内部关联 `Array<T, const N: isize>`，要求编译期常量 $N \ge 0$，`E0344`）；字面量 `[1,2,3]`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`（§2.1）；与 C 数组 1:1；可零成本降级为 `[]T` |
+| `[N]T` | `N * sizeof(T)`，内联于栈/结构体 | 编译期定长（内部关联 `Array<T, const N: isize>`，要求编译期常量 $N \ge 0$，`E0344`）；字面量 `[1,2,3]`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`（§2.1）；与 C 数组 1:1；经 `.as_slice()` 或 `a[i..j]` 显式取借用切片视图 `[]T`（不隐式降级） |
 | `[]T` | `2P`（64 位 16B）`{ data: ptr<T>, len_and_tag: usize }`（S1-PATCH-9） | 借用切片视图，`IsView` 为真，公开 `len(self) -> isize`，规则见 03 卷 |
 | `Vec<T>` | `3P`（64 位 24B）`{ data: ptr<T>, len: isize, cap: isize }`（S1-PATCH-1 & `P-17`：`len/cap` 统一有符号平台字长 `isize`，32/64 位自适应且杜绝 `len-4` 无符号回绕击穿守卫） | 动态扩容，契约 `0 <= len && len <= cap`；`UniqueMove` |
 
@@ -142,7 +142,7 @@
 
 ## 3. 字符串：`literal` / `String` / `str`
 
-子类型退化格：`literal <: String <: str`（零成本向上退化）。
+子类型退化格：`literal <: String` 且 `literal <: str`（`literal` 零成本向上退化为 `String` 或 `str`；`String` 与 `str` 之间不隐式退化，`String` 取视图写 `.as_str()`，`str` 构造拥有串写 `String.from_str(s)`）。
 
 **编码不变式**（2026-11-02 `P-05`，L0）：
 
@@ -194,7 +194,7 @@ MVP 两态（下表 `tag` 为 `is_ascii = 0` 时的取值，`is_ascii` 独立叠
 
 ### 3.3 `str`（$2P$ 借用切片视图）
 
-`{ ptr: *const u8, len: 62bit, tag: 2bit = 0b00 }`；`literal` 与 `String` 零成本退化为 `str`；`IsView(str)` 为真，溯源与逃逸规则见 03 卷。只读文本参数的规范写法一律是 `str`。
+`{ ptr: *const u8, len: 62bit, tag: 2bit = 0b00 }`；`literal` 可隐式零成本退化为 `str`，`String` 经 `.as_str()` 零成本取 `str` 借用视图（不隐式退化）；`IsView(str)` 为真，溯源与逃逸规则见 03 卷。只读文本参数的规范写法一律是 `str`。
 
 ## 4. `struct`：字段默认值与三态接收者
 

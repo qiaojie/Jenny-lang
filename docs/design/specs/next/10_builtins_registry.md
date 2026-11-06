@@ -44,7 +44,7 @@
 | `heap T`, `HeapBox<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `fields: { ptr: ptr<T> } (1P; heap dyn 2P; heap fn 3P)` | 唯一拥有堆盒（内部关联非公开 `HeapBox<T>`），经 `new heap` 创建（`surface/03 §1`） | `core/01 §6`, `core/02 §2.2` |
 | `String` | `现行` | 阶段 1 (MVP) | `string.jni` | `opaque_struct` | `SharedValue ∧ NeedsDrop` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | 禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
 | `str` | `现行` | 阶段 1 (MVP) | `string.jni` | `view` | `View` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | 借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §3.3`, `core/03` |
-| `literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `literal_str` | `TrivialCopy` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | 静态/驻留字面量（`literal <: String <: str`）；禁止 `T { v }` 构造（`E0315`） | `core/01 §3.1` |
+| `literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `literal_str` | `TrivialCopy` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | 静态/驻留字面量（`literal <: String` 且 `literal <: str`）；禁止 `T { v }` 构造（`E0315`） | `core/01 §3.1` |
 | `Vec<T>` | `现行` | 阶段 1 (MVP) | `vec.jni` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields: { data: ptr<T>, len: isize, cap: isize } (3P)` | 禁止 `Vec { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`）；严禁自动合成 `Eq`/`Ord`/`Hash`（`next/01 §1.2`） | `core/01 §2`, `surface/03 §2` |
 | `SlotBuf<T>` | `现行` | 阶段 1 (MVP) | `slots.jni` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields: { buf: ptr<T>, len: isize, cap: isize } (3P)` | 禁止 `SlotBuf { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `surface/03 §3` |
 | `SlotPut<T>` | `现行` | 阶段 1 (MVP) | `slots.jni` | `builtin_enum` | `Structural(T)` | `enum` | 内建枚举 `Placed(isize)` / `Full(T)`；禁止用户固有 `impl`（`E0513`） | `surface/03 §3` |
@@ -203,6 +203,7 @@
 | `[N]T` | `get_opt` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
 | `[N]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
 | `[N]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `[N]T` | `as_slice` | `现行` | 阶段 1 末 (`S2.1b-3` / `P-25`) | `scalars.jni` | `T, const N: isize` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == N` | `core/01 §2`, `P-25` |
 | `T?` | `take` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self == null` | `core/01 §6`, `surface/03 §1` |
 | `Range<T>`, `RangeInclusive<T>` | `is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `Range<T>`, `RangeInclusive<T>` | `contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |

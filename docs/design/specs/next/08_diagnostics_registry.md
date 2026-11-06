@@ -49,11 +49,11 @@
 | `E0111` | `E0111_FORBIDDEN_FN_STYLE_DROP` | E | 现行 | next/00 §1.3 | `drop(x)` 函数调用形态（未命中用户函数 `drop`）（已实现，名字解析阶段） |
 | `E0112` | `E0112_UNKNOWN_ATTRIBUTE` | E | 现行 | next/00 §2.4、next/09 | 属性名未在 next/09 登记、附着位置不在登记范围内或参数形态不符；退役属性同码并给出替代写法（2026-10-25） |
 | `E0201` | `E0201_USE_AFTER_OWN` | E | 现行 | core/02 §3.1 | 使用已 `Moved` 的绑定；循环回边消费循环外变量（已实现） |
-| `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移 |
+| `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移；块尾视图含块内局部令牌流入外层绑定、赋值、字段或实参（2026-11-06 `P-25`） |
 | `E0203` | `E0203_VIEW_STRUCT_ESCAPE` | E | 现行 | core/03 §3.1、§3.3a | 视图驻留于比其 Origin 更长寿的位置；`mut` 去向混入非法令牌（2026-10-28 B3） |
 | `E0204` | `E0204_EFFECT_GRANT_VIOLATION` | E | 现行 | core/04 §5.1 | 效果推导集超出模块授予（合并旧 `E0503`） |
 | `E0205` | `E0205_STACK_CLOSURE_ESCAPE` | E | 现行 | core/03 §3.5 | 含借用捕获的栈闭包逃逸（`return`、存入、`fn` 形参被存储） |
-| `E0207` | `E0207_LOCAL_VIEW_RETURN_ESCAPE` | E | 现行 | core/03 §3.3、§3.4、§3.7 | 返回 Origin 含非法令牌的视图；`Temp_stmt` 经调用吸收进寿命超出本语句的位置（2026-10-28 B3 按令牌改写） |
+| `E0207` | `E0207_LOCAL_VIEW_RETURN_ESCAPE` | E | 现行 | core/03 §3.3、§3.4、§3.7 | 返回 Origin 含非法令牌的视图（含块尾视图经 `return` 或函数尾逃逸）；`Temp_stmt` 混入寿命超出本语句的位置（2026-10-28 B3 按令牌改写；2026-11-06 `P-25`） |
 | `E0208` | `E0208_MOVE_OUT_OF_SHARED_GC` | E | vnext | next/03 §9 第 5 条 | `own` 的操作数路径经过 `gc` 引用（共享宿主），单独移出任何字段；宿主独占时归 `E0214`（2026-10-25 界定） |
 | `E0211` | `E0211_IMPLICIT_MOVE_FORBIDDEN` | E | 现行 | core/02 §3.1 第 5 条 | `UniqueMove` 值无 `own` 的隐式移动；绑定变体：借用绑定或借用来源交出所有权，含 `for` 两处 `own` 不配对（2026-10-25 补，编译器待补）（主体已实现） |
 | `E0212` | `E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN` | E | 现行 | core/02 §4.6、next/00 §6.1 | 闭包体引用未列入捕获清单的外层变量 |
@@ -70,7 +70,7 @@
 | `E0223` | `E0223_OWN_REPEATED` | E | 现行 | next/00 §1.3、附录 A `NewOperand` | `own` 连续叠用（已实现） |
 | `E0224` | `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL` | E | vnext | next/02 §4 规则 4.3 | `spawn_local` 实参不是闭包字面量（规范已落地，编译器待补） |
 | `E0225` | `E0225_COPY_CAPTURE_NOT_COPYABLE` | E | 现行 | core/02 §1、§4.6 | `fn[copy k]` 的 `k` 不满足 `TrivialCopy ∨ SharedValue`（含视图）（2026-10-25，规范已落地，编译器待补） |
-| `E0226` | `E0226_DROP_HOOK_ON_VIEW_TYPE` | E | 现行 | core/02 §3.4 第 9 条 | 满足 `IsView` 的类型定义用户 `drop` 钩子（M-K1-11；2026-10-28 B2 落地）；泛型钩子类型以视图实参实例化时报在实例化点，含泛型转发（2026-11-04 `R9-M2`） |
+| `E0226` | `E0226_DROP_HOOK_ON_VIEW_TYPE` | E | 现行 | core/02 §3.4 第 9 条 | 满足 `IsView` 的类型定义用户 `drop` 钩子（M-K1-11；2026-10-28 B2 落地）；只判定义处静态 `IsView` 的类型，实例化不再报（2026-11-05 R1-D） |
 | `E0227` | `E0227_RCHECK_GUARD_ESCAPES_FENCE` | E | vnext | next/05 §5.2 | `rcheck` 产出的普通对象 guard 被 `return`、存入围栏外的位置或被围栏外存活的闭包捕获；`@safe` 不豁免（M-K3-08；2026-10-28 B6c 登记，按落地批次计划 §7 码号规则取 E02xx 最大号之后） |
 | `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 冗余可空（已实现） |
 | `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |

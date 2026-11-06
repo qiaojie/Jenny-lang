@@ -1,0 +1,12 @@
+// case: E0345-N56
+// spec: core/01 §1.4 第 2 条（P-25 VC-1，G1-N4）：`Vec<T>` 不隐式兼容 `[]T`（实参位）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn take_slice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(own 7)
+  return take_slice(v)
+}

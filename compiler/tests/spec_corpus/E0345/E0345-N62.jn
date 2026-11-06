@@ -1,0 +1,11 @@
+// case: E0345-N62
+// spec: core/01 §1.4 第 2 条（P-25 VC-5 第 3 类，G1-N10）：形参 `[]T` 不从 `[N]U` 实参推导 `T`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn g<T>(s: []T) -> i64 { return s.len() }
+fn f() -> i64 {
+  val a: [2]i64 = [7, 2]
+  return g(a)
+}

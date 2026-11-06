@@ -1,0 +1,10 @@
+// case: E0345-N58
+// spec: core/01 §1.4 第 2 条、§3（P-25 VC-1，G1-N6）：`str` 不隐式兼容 `String`，须写 `String.from_str(s)`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn g(s: str) -> i64 {
+  val x: String = s
+  return x.len()
+}

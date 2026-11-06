@@ -1,12 +1,12 @@
 // case: E0207-P8
-// spec: core/03 §3.3；S2.1b-2 验收 B3（[N]T → []T 隐式降级取数组存储位置；
-//        mut 形参是调用方位置，降级后可返回）
+// spec: core/03 §3.3；S2.1b-2 验收 B3（`a.as_slice()` 取数组存储位置；
+//        mut 形参是调用方位置，切片可返回；2026-11-06 P-25 起须显式 .as_slice()）
 // expect: -
 // mode: run
 // milestone: M5
 
 fn f(mut a: [3]u8) -> []u8 {
-  return a
+  return a.as_slice()
 }
 fn main() -> i64 {
   var a: [3]u8 = [3]u8 { fill: 7 }

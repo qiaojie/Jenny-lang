@@ -114,7 +114,7 @@ export const E0349 = "E0349_ITER_CALL_NOT_VALUE";
 export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
 
 const FIX: Record<string, string> = {
-  [E0345]: "值的类型与该位置不兼容：改用正确类型的值；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。",
+  [E0345]: "值的类型与该位置不兼容：改用正确类型的值；取切片或字符串视图写 .as_slice() / .as_str()，从 str 构造 String 写 String.from_str(s)；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。",
   [E0348]: "检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。",
   [E0349]: "iter fn 调用不是值：只能直接作 `for ... in <iter-call>` 迭代源（或 |> 左端流源）；要取序列请用容器方法取视图。",
   [E0109]: "该特性属 vNext/deferred 范围，MVP 门禁拦截：等待对应切片放开后再用。",
@@ -2891,7 +2891,8 @@ export function checkDeclRules(
       return null;
     }
     if (pte.kind === "TypeNullable" && ate.kind === "TypeNullable") return unifyForParam(pte.inner, ate.inner, tp, span);
-    if (pte.kind === "TypeSlice" && (ate.kind === "TypeSlice" || ate.kind === "TypeArray")) return unifyForParam(pte.elem, ate.elem, tp, span);
+    // P-25 VC-5 第 3 类：形参 `[]T` 只与 `[]U` 合一，不从 `[N]U` / `Vec<U>` 推导
+    if (pte.kind === "TypeSlice" && ate.kind === "TypeSlice") return unifyForParam(pte.elem, ate.elem, tp, span);
     if (pte.kind === "TypeResult" && ate.kind === "TypeResult") return unifyForParam(pte.ok, ate.ok, tp, span);
     if (pte.kind === "TypeTuple" && ate.kind === "TypeTuple") {
       for (let i = 0; i < pte.items.length && i < ate.items.length; i++) {
@@ -5111,12 +5112,8 @@ export function checkDeclRules(
     }
     if (want.kind === "TypeSlice") {
       // R4-B4（P-22 §4 第 10 项裁定）：切片元素位不变式——`[]i32` 与 `[]i64` 不互通
-      if (act.kind === "TypeSlice" || act.kind === "TypeArray") return typeSame(want.elem, act.elem);
-      // core/01 §1.4 第 2 条：`Vec<T>` 兼容 `[]T`（借用降级，元素位不变式同判）
-      if (act.kind === "TypeName" && lastSeg(act) === "Vec") {
-        const ea = act.segArgs[act.segArgs.length - 1]?.[0];
-        return ea === undefined ? true : typeSame(want.elem, ea);
-      }
+      // core/01 §1.4 第 2 条（P-25 VC-1）：`[N]T`、`Vec<T>` 不隐式兼容 `[]T`，须写 `.as_slice()`
+      if (act.kind === "TypeSlice") return typeSame(want.elem, act.elem);
       if (unknownTypeName(act)) { skip("compat/slice", "capability", `${showType(act)}→[]`); return true; }
       return false;
     }
@@ -5152,7 +5149,8 @@ export function checkDeclRules(
       return !((ctx.typeParams.has(w) || knownName(w)) && (ctx.typeParams.has(a) || knownName(a)));
     }
     if (!knownName(w) || !knownName(a)) { skip("compat/knownName", "capability", `${w}~${a}`); return true; }
-    if (STR_NAMES.has(w) && STR_NAMES.has(a)) return true;
+    // core/01 §3（P-25 VC-2）：退化半格 `literal <: String`、`literal <: str`；`String` 与 `str` 互不兼容
+    if (STR_NAMES.has(w) && STR_NAMES.has(a)) return w === a || (a === "literal" && (w === "str" || w === "String"));
     const nw = normScalar(w);
     const na = normScalar(a);
     if (nw !== na) return (WIDEN[na] ?? []).includes(nw);
@@ -5735,11 +5733,12 @@ export function checkDeclRules(
     if (e.kind === "ArrayLitExpr") {
       // S2.1b-3：数组字面量逐元素定向到期望元素类型（字面量随上下文拓宽，不做整体定型比较）
       const w = expandTypeAlias(want);
-      if (w !== null && (w.kind === "TypeArray" || w.kind === "TypeSlice")) {
+      // core/01 §1.4 第 3 条（P-25 VC-5 第 4 类）：位置数组字面量定型为 `[N]T`，不进 `[]T` 位（落到下方 compat 报 E0345）
+      if (w !== null && w.kind === "TypeArray") {
         // S2.1b-3 复验 B3：定长位置的长度仍按值比较（`[2]i64 = [1,2,3]` 拒；`[sizeof<T>()]` 经 CTFE 求值后比）
-        const wl = w.kind === "TypeArray" && w.len !== "" ? lenValOf(w) : null;
+        const wl = w.len !== "" ? lenValOf(w) : null;
         if (wl !== null && wl !== BigInt(e.items.length)) {
-          diag(E0345, `${where}：位置数组长度 ${e.items.length} 不能进入 \`[${w.kind === "TypeArray" ? w.len : ""}]\` 位置`, e.span);
+          diag(E0345, `${where}：位置数组长度 ${e.items.length} 不能进入 \`[${w.len}]\` 位置`, e.span);
         }
         for (const x of e.items) assertCompat(w.elem, x, env, where);
         return;
@@ -5767,11 +5766,8 @@ export function checkDeclRules(
       for (const [i, it] of e.items.entries()) assertCompat(wantE1.items[i]!, it, env, where);
       return;
     }
-    if (
-      (wantE1?.kind === "TypeArray" || wantE1?.kind === "TypeSlice") &&
-      (e.kind === "ArrayLitExpr" || (e.kind === "TupleExpr" && wantE1.kind === "TypeSlice"))
-    ) {
-      if (wantE1.kind === "TypeArray" && /^\d+$/.test(wantE1.len) && e.items.length !== Number(wantE1.len)) {
+    if (wantE1?.kind === "TypeArray" && e.kind === "ArrayLitExpr") {
+      if (/^\d+$/.test(wantE1.len) && e.items.length !== Number(wantE1.len)) {
         diag(E0345, `${where}：\`[${e.items.length}]${showType(wantE1.elem)}\` 不能进入 \`${showType(wantE1)}\` 位置（元素个数不符）`, e.span);
         return;
       }

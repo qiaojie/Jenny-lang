@@ -116,10 +116,10 @@ function transitExpr(tr: string, s: { pre: string[]; e: string }, vt: Vt): { pre
   }
 }
 
-/** 数组来源的「整体降级 return a」中转（demote）：表达式直接用数组名。 */
+/** 数组来源的「整体取切片 a.as_slice()」中转（demote；2026-11-06 P-25 取消隐式降级，改测显式切片的逃逸）。 */
 function demoteSrc(src: string): { pre: string[]; e: string } | null {
-  if (src === "arr_ann") return { pre: [`var a: [3]u8 = [3]u8 { fill: 7 }`], e: `a` };
-  if (src === "arr_unann") return { pre: [`var a: [3]u8 = [3]u8 { fill: 7 }`], e: `a` };
+  if (src === "arr_ann") return { pre: [`var a: [3]u8 = [3]u8 { fill: 7 }`], e: `a.as_slice()` };
+  if (src === "arr_unann") return { pre: [`var a: [3]u8 = [3]u8 { fill: 7 }`], e: `a.as_slice()` };
   return null;
 }
 
@@ -726,11 +726,10 @@ const XTYPE_FORMS = [
 
 const XTYPE_RES = "i64 ! AnyError";
 
-/** A 型值进入 W 型位是否合法（core/01 §1.4 兼容性放行全集；其余一律 fail-closed 拒绝） */
+/** A 型值进入 W 型位是否合法（core/01 §1.4 兼容性放行全集；其余一律 fail-closed 拒绝）。
+ *  2026-11-06 P-25 VC-1：`String` ↔ `str`、`Vec<T>` / `[N]T` → `[]T` 不再隐式兼容（4 格转拒绝，期望 E0345） */
 function xtypeLegal(w: string, a: string): boolean {
   if (w === a) return true;
-  if ((w === "str" || w === "String") && (a === "str" || a === "String")) return true;
-  if (w === "slice" && (a === "Vec" || a === "arr")) return true; // Vec<T> / [N]T → []T
   if (w === "opt" && a === "i64") return true;                    // T → T?
   if (w === "res" && a === "i64") return true;                    // T → T ! E
   return false;
@@ -767,7 +766,8 @@ function xtypeCells(): { cell: Cell; unit: Unit }[] {
         body = `fn g(p: ${w.ty}) -> i64 { return 0 }\n${call}`;
       }
       const text = [...pre, body].join("\n");
-      out.push({ cell: { id, source: text, expect: legal ? "accept" : "reject" }, unit: unitOf(`type/${id}`, text) });
+      const viewConv = (w.k === "str" && a.k === "String") || (w.k === "String" && a.k === "str") || (w.k === "slice" && (a.k === "Vec" || a.k === "arr"));
+      out.push({ cell: { id, source: text, expect: legal ? "accept" : "reject", expectCode: viewConv ? "E0345" : undefined }, unit: unitOf(`type/${id}`, text) });
     }
   }
   return out;
@@ -2629,10 +2629,11 @@ function r14DimCases(): R8Case[] {
   ];
   for (const [bid, bex] of branches) {
     const setup = `var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null;`;
-    ok(`r14d/arr/${bid}/bind`, `fn f() -> i64 { ${setup} val t: []i64 = ${bex}; return t[0] }`, "1");
-    ok(`r14d/arr/${bid}/asg`, `fn f() -> i64 { ${setup} var t: []i64 = r; t = ${bex}; return t[0] }`, "1");
-    ok(`r14d/arr/${bid}/field`, `fn f() -> i64 { ${setup} val h: Hs = Hs { s: ${bex} }; return h.s[0] }`, "1");
-    ok(`r14d/arr/${bid}/arg`, `fn f() -> i64 { ${setup} return gslice(${bex}) }`, "1");
+    // 2026-11-06 P-25 VC-1、VC-5 第 2 类：分支汇合 `([N]T, []T)` 没有公共类型，`[N]T` 也不隐式进 `[]T` 位
+    rej(`r14d/arr/${bid}/bind`, `fn f() -> i64 { ${setup} val t: []i64 = ${bex}; return t[0] }`, "E0345");
+    rej(`r14d/arr/${bid}/asg`, `fn f() -> i64 { ${setup} var t: []i64 = r; t = ${bex}; return t[0] }`, "E0345");
+    rej(`r14d/arr/${bid}/field`, `fn f() -> i64 { ${setup} val h: Hs = Hs { s: ${bex} }; return h.s[0] }`, "E0345");
+    rej(`r14d/arr/${bid}/arg`, `fn f() -> i64 { ${setup} return gslice(${bex}) }`, "E0345");
   }
   return out;
 }
@@ -2876,9 +2877,45 @@ function r15s0Cases(): R8Case[] {
   return out;
 }
 
+/**
+ * R15 S2：P-25 §6.1 组 1 的 22 例（取消视图隐式构造，VC-1～VC-5）。
+ * 期望照抄 P-25 §6.1“落地后（检查器）”一栏；接受格的返回值由显式转换决定（7），能区分对错。
+ */
+function r15s2Cases(): R8Case[] {
+  const out: R8Case[] = [];
+  const ok = (id: string, src: string, ret: string): void => { out.push({ id: `p25g1/${id}`, src, expect: "accept", ret }); };
+  const rej = (id: string, src: string, code: string): void => { out.push({ id: `p25g1/${id}`, src, expect: "reject", code }); };
+  const tq = "trait Tq { fn q(self) -> i64 }\nimpl Tq for []i64 { fn q(self) -> i64 { return self[0] } }";
+  rej("N1", "fn f() -> i64 { val a: [2]i64 = [7, 2]; val s: []i64 = a; return s[0] }", "E0345");
+  ok("P1", "fn f() -> i64 { val a: [2]i64 = [7, 2]; val s: []i64 = a.as_slice(); return s.len() + s[0] - 2 }", "7");
+  rej("N2", "fn bad() -> []i64 { val a: [2]i64 = [7, 2]; return a.as_slice() }\nfn f() -> i64 { return bad()[0] }", "E0207");
+  rej("N3", "fn f() -> i64 { var a: [2]i64 = [7, 2]; val s: []i64 = a.as_slice(); a = [9, 9]; return s[0] }", "E0202");
+  const ts = "fn take_slice(s: []i64) -> i64 { return s[0] }";
+  rej("N4", `${ts}\nfn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 7); return take_slice(v) }`, "E0345");
+  ok("P2", `${ts}\nfn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 7); return take_slice(v.as_slice()) }`, "7");
+  const tstr = "fn take_str(s: str) -> i64 { return s.len() }";
+  rej("N5", `${tstr}\nfn f() -> i64 { val s: String = String.from_str("abcdefg"); return take_str(s) }`, "E0345");
+  ok("P3", `${tstr}\nfn f() -> i64 { val s: String = String.from_str("abcdefg"); return take_str(s.as_str()) }`, "7");
+  rej("N6", `fn g(s: str) -> i64 { val x: String = s; return x.len() }\nfn f() -> i64 { return g("abcdefg") }`, "E0345");
+  ok("P4", `fn g(s: str) -> i64 { val x: String = String.from_str(s); return x.len() }\nfn f() -> i64 { return g("abcdefg") }`, "7");
+  ok("P5", `fn f() -> i64 { val a: str = "abc"; val b: String = "abcd"; return a.len() + b.len() }`, "7");
+  rej("N7", `fn g(s: str) -> i64 { val o: String = String.from_str("abc"); if o == s { return 7 } return 0 }\nfn f() -> i64 { return g("abc") }`, "E0345");
+  ok("P6", `fn g(s: str) -> i64 { val o: String = String.from_str("abc"); if o == "abc" && s == "abc" { return 7 } return 0 }\nfn f() -> i64 { return g("abc") }`, "7");
+  rej("N8", `fn g(c: bool, sv: str) -> i64 { val o: String = String.from_str("abc"); val x: str = if c { o } else { sv }; return x.len() }\nfn f() -> i64 { return g(true, "zz") }`, "E0345");
+  rej("N9", "fn g(c: bool, sl: []i64) -> i64 { val arr: [2]i64 = [7, 2]; val x: []i64 = if c { arr } else { sl }; return x[0] }\nfn f() -> i64 { val b: [1]i64 = [3]; return g(true, b[0..1]) }", "E0345");
+  ok("P7", `fn g(c: bool, sv: str) -> i64 { val s2: String = String.from_str("hello"); val j1: str = if c { "a" } else { sv }; val j2: String = if c { "a" } else { s2 }; return j1.len() + j2.len() }\nfn f() -> i64 { return g(false, "zz") }`, "7");
+  rej("N10", "fn g<T>(s: []T) -> i64 { return s.len() }\nfn f() -> i64 { val a: [2]i64 = [7, 2]; return g(a) }", "E0345");
+  ok("P8", "fn g<T>(s: []T) -> i64 { return s.len() }\nfn f() -> i64 { val a: [2]i64 = [7, 2]; return g(a.as_slice()) + 5 }", "7");
+  rej("N11a", "fn f() -> i64 { val s: []i64 = [7, 2]; return s[0] }", "E0345");
+  rej("N11b", "fn g(s: []i64) -> i64 { return s[0] }\nfn f() -> i64 { return g([7, 2]) }", "E0345");
+  rej("N12", `${tq}\nfn f() -> i64 { val a: [2]i64 = [7, 2]; return a.q() }`, "E0339");
+  rej("N13", `${tq}\nfn f() -> i64 { val a: [2]i64 = [7, 2]; val d: dyn Tq = a; return d.q() }`, "E0512");
+  return out;
+}
+
 function r8MatrixCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
-  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases(), ...r11m1Cases(), ...r12Cases(), ...r13ProbeCases(), ...r13DimCases(), ...r14ProbeCases(), ...r14DimCases(), ...r15s0Cases()]) {
+  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases(), ...r11m1Cases(), ...r12Cases(), ...r13ProbeCases(), ...r13DimCases(), ...r14ProbeCases(), ...r14DimCases(), ...r15s0Cases(), ...r15s2Cases()]) {
     out.push({
       cell: { id: c.id, source: c.src, expect: c.expect, expectCode: c.code, expectRet: c.ret, expectOutcome: c.outcome, fresh: c.fresh, forbid: c.forbid },
       unit: unitOf(`type/${c.id}`, c.src),

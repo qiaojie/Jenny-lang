@@ -996,13 +996,13 @@ fn go() -> i64 {
   assert.equal(run(ld, "go").kind, "pass");
 });
 
-// ---- J1：[N]T→[]T 整体降级的运行侧建模（总计划 §8.8） ----------------------------
+// ---- J1：[N]T 整体取切片 `a.as_slice()` 的运行侧建模（总计划 §8.8；2026-11-06 P-25 取消隐式降级，改为显式） ----
 
-test("J1：局部数组整体降级返回——视图指向宿主存储，帧出边后访问报 UAF", () => {
+test("J1：局部数组 as_slice 返回——视图指向宿主存储，帧出边后访问报 UAF", () => {
   const ld = compile(`
 fn bad() -> []u8 {
   var a: [3]u8 = [3]u8 { fill: 7 }
-  return a
+  return a.as_slice()
 }
 fn caller() -> i64 {
   var s = bad()
@@ -1014,12 +1014,12 @@ fn caller() -> i64 {
   assert.match(o.detail ?? "", /UAF/);
 });
 
-test("J1：降级经被调形参中转后宿主失效仍报 UAF（参数位降级）", () => {
+test("J1：as_slice 经被调形参中转后宿主失效仍报 UAF", () => {
   const ld = compile(`
 fn m(p: []u8) -> []u8 { return p }
 fn bad() -> []u8 {
   var a: [3]u8 = [3]u8 { fill: 7 }
-  return m(a)
+  return m(a.as_slice())
 }
 fn caller() -> i64 {
   var s = bad()
@@ -1031,13 +1031,13 @@ fn caller() -> i64 {
   assert.match(o.detail ?? "", /UAF/);
 });
 
-test("J1：宿主存活期间降级视图正常——mut 形参数组降级、绑定降级与字段降级", () => {
+test("J1：宿主存活期间 as_slice 视图正常——mut 形参数组、绑定与字段", () => {
   const ld = compile(`
 struct Bx { f: []u8 }
-fn id(mut a: [3]u8) -> []u8 { return a }
+fn id(mut a: [3]u8) -> []u8 { return a.as_slice() }
 fn keep() -> i64 {
   var a: [3]u8 = [3]u8 { fill: 5 }
-  var s: []u8 = a
+  var s: []u8 = a.as_slice()
   return s[0] + a[2]
 }
 fn viaParam() -> i64 {
@@ -1047,7 +1047,7 @@ fn viaParam() -> i64 {
 }
 fn viaField() -> i64 {
   var a: [3]u8 = [3]u8 { fill: 4 }
-  var b = Bx { f: a }
+  var b = Bx { f: a.as_slice() }
   return b.f[2]
 }
 `);
@@ -1056,11 +1056,11 @@ fn viaField() -> i64 {
   assert.equal(call(ld, "viaField"), 4n);
 });
 
-test("J1/J2 反例不松动：宿主被覆写后降级视图访问仍报 STALE_REF", () => {
+test("J1/J2 反例不松动：宿主被覆写后 as_slice 视图访问仍报 STALE_REF", () => {
   const ld = compile(`
 fn bad() -> i64 {
   var a: [3]u8 = [3]u8 { fill: 7 }
-  var s: []u8 = a
+  var s: []u8 = a.as_slice()
   a = [3]u8 { fill: 0 }
   return s[0]
 }
@@ -1086,6 +1086,20 @@ fn caller() -> i64 {
 `);
   assert.equal(call(ld, "caller"), 3n);
   assert.equal(run(ld, "caller").kind, "pass");
+});
+
+// ---- R15 S2 观察项 STR-concat：二元运算的右值操作数入语句临时槽 ----------------------
+
+test("STR-concat：`a + String.from_str(..)` 的临时 String 操作数在语句结束析构，不泄漏", () => {
+  const ld = compile(`
+fn f() -> i64 {
+  val a: String = String.from_str("ab")
+  val b: String = a + String.from_str("cde")
+  return b.len()
+}
+`);
+  assert.equal(call(ld, "f"), 5n);
+  assert.equal(run(ld, "f").kind, "pass");
 });
 
 console.log(`\n${passed} passed`);

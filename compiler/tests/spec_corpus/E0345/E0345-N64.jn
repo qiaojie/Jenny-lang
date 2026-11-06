@@ -1,0 +1,10 @@
+// case: E0345-N64
+// spec: core/01 §1.4 第 3 条（P-25 VC-5 第 4 类，G1-N11b）：位置数组字面量不作 `[]T` 实参
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn g(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 {
+  return g([7, 2])
+}

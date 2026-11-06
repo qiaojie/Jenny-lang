@@ -1537,7 +1537,7 @@ export class Runtime {
   }
 
   /**
-   * [N]T → []T 整体降级（总计划 §8.8 J1）：视图指向数组宿主存储（与 a[0..N] 同一建模），
+   * [N]T 整体取切片视图（`a.as_slice()`，P-25 VC-3；切片形参入槽也经此读值）：视图指向数组宿主存储（与 a[0..N] 同一建模），
    * 宿主帧出边或宿主被覆写后访问即 UAF/STALE_REF；非数组目标原样读值通过
    */
   demote(place: Value, site: string): Value {
@@ -3300,6 +3300,8 @@ export class Runtime {
       const n = BigInt(Object.keys(base.f).length);
       if (name === "len") return this.int(n, "i64");
       if (name === "is_empty") return n === 0n;
+      // P-25 VC-3：`[N]T.as_slice()` 产出指向宿主数组存储的视图（与 a[0..N] 同一建模；宿主析构 UAF、覆写 STALE_REF）
+      if (name === "as_slice") return this.demote(recv, site);
       if (name === "first") return n > 0n ? this.copy(base.f["0"]) : null;
       if (name === "last") return n > 0n ? this.copy(base.f[String(n - 1n)]) : null;
       if (name === "get" || name === "at" || name === "get_opt") {

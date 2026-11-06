@@ -204,9 +204,6 @@ class Checker {
   private legalRet: ReadonlySet<string> = new Set();
   /** S2.1b-2 O2：branch 臂尾表达式在其作用域内算出的来源（键为尾表达式节点） */
   private armOrg = new Map<CoreExpr, Set<string>>();
-  /** 复验 R1：臂尾为 [N]T 数组时按「数组值去向」另记元素视图来源；
-   * armOrg 记的是视图去向（降级后）令牌，两本账分开 */
-  private armOrgArr = new Map<CoreExpr, Set<string>>();
   /** S2.1b-2 O2：已求值一次的表达式——return 先跑 checkExpr 再溯源时防重复检查 */
   private checkedOnce = new Set<CoreExpr>();
   private seqCounter = 0;
@@ -318,33 +315,9 @@ class Checker {
       }
       if (this.recordHasStorage(src)) this.dynEraseOrigin(e, out);
     }
-    // S2.1b 复验 R1：表达式定型为 [N]T 时按去向分两种——
-    // 去向 []T：隐式降级（core/01 §2），视图源 = 数组的存储位置；
-    // 去向数组或未知：按值语义逐元素溯源，不降级
+    // 表达式定型为 [N]T：按值语义逐元素溯源（P-25 取消 `[N]T → []T` 隐式降级，取切片须显式 `.as_slice()`）
     const et0 = this.inferType(e);
     if (et0 !== null && et0.kind === "array") {
-      if (e.kind === "branch") {
-        // 分支按臂级处理：切片去向逐臂降级取存储位置（mut 形参臂保 place:
-        // 令牌）；数组去向取 armOrgArr 记忆的元素视图来源（非降级令牌）
-        for (const arm of e.arms) {
-          const tail = armTailExpr(arm);
-          if (tail === null) continue;
-          if (pk !== null && pk.kind === "slice") {
-            out.add(this.placeRoot(tail) ?? "temp");
-          } else {
-            const s = this.armOrgArr.get(tail);
-            if (s !== undefined) for (const t of s) out.add(t);
-            else this.collectOriginIn(pk, tail, out);
-          }
-        }
-        if (e.fallthrough) this.collectOriginIn(pk, e.cond, out);
-        return;
-      }
-      // 去向是 []T 切片才是降级；array<view> 本身也是 isView，须按 kind 窄判
-      if (pk !== null && pk.kind === "slice") {
-        out.add(this.placeRoot(e) ?? "temp");
-        return;
-      }
       this.collectOrigin(e, out);
       return;
     }
@@ -582,11 +555,6 @@ class Checker {
     if (last !== undefined && last.kind === "expr") {
       const le = last.expr;
       this.armOrg.set(le, this.viewOrigin(le));
-      if (this.inferType(le)?.kind === "array") {
-        const s = new Set<string>();
-        this.collectOrigin(le, s);
-        this.armOrgArr.set(le, s);
-      }
     }
     this.stack.pop();
   }
@@ -683,11 +651,6 @@ class Checker {
       const tail = armTailExpr(arm);
       if (tail !== null && !this.armOrg.has(tail)) {
         this.armOrg.set(tail, this.viewOrigin(tail));
-        if (this.inferType(tail)?.kind === "array") {
-          const s = new Set<string>();
-          this.collectOrigin(tail, s);
-          this.armOrgArr.set(tail, s);
-        }
       }
       if (this.flow === "fall") normal.push(this.stack);
       else if (this.flow === "return") returned = true;
@@ -1266,26 +1229,6 @@ class Checker {
     const saved = this.contractAccum;
     this.contractAccum = new Set<string>();
     const ty = this.inferType(e);
-    // S2.1b 验收 B3 / 复验 R1：`[N]T` 隐式降级为 `[]T`（core/01 §2）只在
-    // 「数组值被当作视图消费」时触发——视图源 = 数组的存储位置；
-    // 去向仍是数组的位由 collectOriginIn 逐元素对齐，不在此降级
-    if (ty !== null && ty.kind === "array" && !this.containsUserDrop(ty.elem) && !this.isViewTy(ty.elem)) {
-      if (e.kind === "branch") {
-        // 臂尾为数组的分支降级：逐臂取其存储位置（mut 形参臂保 place: 令牌）
-        for (const arm of e.arms) {
-          const tail = armTailExpr(arm);
-          if (tail === null) continue;
-          out.add(this.placeRoot(tail) ?? "temp");
-        }
-        if (e.fallthrough) out.add(this.placeRoot(e.cond) ?? "temp");
-      } else {
-        out.add(this.placeRoot(e) ?? "temp");
-      }
-      const via2 = this.contractAccum;
-      this.contractAccum = saved;
-      if (saved !== null) for (const t of via2) saved.add(t);
-      return { org: out, via: via2 };
-    }
     this.collectOrigin(e, out);
     // S2.1b-2 O5（验收 M2）：类型算不出、或算得出是视图但来源为空——
     // 都是“证不出”（P-22），记 {unknown}，去向一律拒
@@ -1298,8 +1241,6 @@ class Checker {
 
   /** 按路径规则收集 e 的来源：以最后一条视图边 / 共享边为准 */
   private collectOrigin(e: CoreExpr, out: Set<string>): void {
-    // 注：[N]T 数组的降级溯源不在此判——viewOriginTracked / collectOriginIn
-    // 按「去向是否视图」分流后才会走到这里（复验 R1）
     switch (e.kind) {
       case "literal":
         if (e.lit === "string") out.add("static");
@@ -2156,7 +2097,7 @@ class Checker {
           }
         }
         // 复验 Q2：`in:` 令牌按形参类型定向溯源——按值数组形参（[N]VT）
-        // 取实参的元素来源（值语义 In(a)↦元素 Origin）；切片形参才触发降级
+        // 取实参的元素来源（值语义 In(a)↦元素 Origin）
         if (p !== undefined && p.ty !== null && this.isViewTy(this.inferType(a))) {
           const out = new Set<string>();
           this.collectOriginIn(p.ty, a, out);

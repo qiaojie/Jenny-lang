@@ -1,0 +1,11 @@
+// case: E0345-N57
+// spec: core/01 §1.4 第 2 条、§3（P-25 VC-1，G1-N5）：`String` 不隐式兼容 `str`（实参位），须写 `.as_str()`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn take_str(s: str) -> i64 { return s.len() }
+fn f() -> i64 {
+  val s: String = String.from_str("abc")
+  return take_str(s)
+}

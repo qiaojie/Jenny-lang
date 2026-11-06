@@ -1,0 +1,11 @@
+// case: E0345-N55
+// spec: core/01 §1.4 第 2 条（P-25 VC-1，G1-N1）：`[N]T` 不隐式兼容 `[]T`，须写 `.as_slice()`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn f() -> i64 {
+  val a: [2]i64 = [7, 2]
+  val s: []i64 = a
+  return s[0]
+}

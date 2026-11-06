@@ -1802,12 +1802,12 @@ struct A { n: i64 }
 trait Tq { fn q(self) -> i64 }
 impl Tq for A { fn q(self) -> i64 { return self.n } }
 fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 1); val o: ([]i64)? = null; val t: []i64 = o ?? v.as_slice(); return t[0] }
-//# I13 | 接受
+//# I13 | 拒绝 E0345（2026-11-06 P-25 VC-1、VC-5 第 2 类；原期望接受）
 struct A { n: i64 }
 trait Tq { fn q(self) -> i64 }
 impl Tq for A { fn q(self) -> i64 { return self.n } }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val t: []i64 = if true { r } else { r }; return t[0] }
-//# I14 | 接受
+//# I14 | 拒绝 E0345（2026-11-06 P-25 VC-1、VC-5 第 2 类；原期望接受）
 struct A { n: i64 }
 trait Tq { fn q(self) -> i64 }
 impl Tq for A { fn q(self) -> i64 { return self.n } }
@@ -4261,15 +4261,15 @@ struct Hb { d: dyn Tq }
 enum Ed { A(dyn Tq), N }
 fn gr(r: Rv) -> dyn Tq { return r }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val r: Rv = Rv { s: a.as_slice(), o: mkv7() }; val d: dyn Tq = gr(r); val n: i64 = tv(own r); return d.q() + n }
-//# I20 | 接受
+//# I20 | 拒绝 E0345（2026-11-06 P-25 VC-1、VC-5 第 2 类；原期望接受）
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val t: []i64 = match n { 0 -> { r } _ -> { r } }; return t[0] }
-//# I22 | 接受
+//# I22 | 拒绝 E0345（2026-11-06 P-25 VC-1、VC-5 第 2 类；原期望接受）
 fn g(s: []i64) -> i64 { return s[0] }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; return g(if true { r } else { r }) }
-//# I23 | 接受
+//# I23 | 拒绝 E0345（2026-11-06 P-25 VC-1、VC-5 第 2 类；原期望接受）
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var t: []i64 = r; t = if true { r } else { r }; return t[0] }
-//# I25 | 接受
+//# I25 | 拒绝 E0345（2026-11-06 P-25 VC-1、VC-5 第 2 类；原期望接受）
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val h: Hs = Hs { s: if true { r } else { r } }; return h.s[0] }
-//# I26 | 接受
+//# I26 | 拒绝 E0345（2026-11-06 P-25 VC-1、VC-5 第 2 类；原期望接受）
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val o: ([]i64)? = null; val t: []i64 = o ?? r; return t[0] }

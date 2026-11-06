@@ -1,5 +1,5 @@
 // case: E0207-N20
-// spec: core/03 §3.3；S2.1b-2 验收 B3（局部 [N]T 降级经调用传递仍追 local 来源）
+// spec: core/03 §3.3；S2.1b-2 验收 B3（局部 [N]T 的 `.as_slice()` 经调用传递仍追 local 来源；2026-11-06 P-25 起须显式 .as_slice()）
 // expect: E0207
 // mode: run
 // milestone: M5
@@ -7,5 +7,5 @@
 fn m(p: []u8) -> []u8 { return p }
 fn bad() -> []u8 {
   var a: [3]u8 = [3]u8 { fill: 7 }
-  return m(a)
+  return m(a.as_slice())
 }

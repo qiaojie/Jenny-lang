@@ -1,0 +1,11 @@
+// case: E0345-N59
+// spec: core/01 §3（P-25 VC-5 第 1 类，G1-N7）：`String` 与 `str` 没有公共兼容类型，不能直接判等
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn g(s: str) -> i64 {
+  val o: String = String.from_str("abc")
+  if o == s { return 1 }
+  return 0
+}

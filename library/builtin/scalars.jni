@@ -86,6 +86,7 @@
 | `[N]T` | `get_opt` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
 | `[N]T` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
 | `[N]T` | `enumerate` | `(self)` | `(isize, T)` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `[N]T` | `as_slice` | `(self)` | `[]T` | `selfPlace` | `ensures result.len() == N` | `core/01 §2`, `P-25` |
 | `T?` | `take` | `(mut self)` | `T?` | `—` | `ensures self == null` | `core/01 §6`, `surface/03 §1` |
 | `Range<T>`, `RangeInclusive<T>` | `is_empty` | `(self)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `Range<T>`, `RangeInclusive<T>` | `contains` | `(self, item: T)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
@@ -534,6 +535,9 @@ impl<T, const N: isize> Array<T, N> {
   pub fn get_opt(self, i: isize) -> T?
   pub iter fn iterate(self) -> T
   pub iter fn enumerate(self) -> (isize, T)
+  @builtin(builtin_fn, ret_view = "selfPlace")
+  pub fn as_slice(self) -> []T
+    ensures result.len() == N
 }
 
 @builtin(type_ctor, syntax = "T?", ownership = "Structural", layout = "nullable(T)")

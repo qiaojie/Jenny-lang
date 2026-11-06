@@ -1,5 +1,5 @@
 // case: E0207-P7
-// spec: core/03 §3.3；S2.1b-2 验收 B2（捕获的帧内视图在闭包内合法）
+// spec: core/03 §3.3；S2.1b-2 验收 B2（捕获的帧内视图在闭包内合法；2026-11-06 P-25 起实参写 .as_slice()）
 // expect: -
 // mode: run
 // milestone: M5
@@ -12,5 +12,5 @@ fn f(p: []u8) -> i64 {
 }
 fn main() -> i64 {
   var a: [4]u8 = [4]u8 { fill: 1 }
-  return f(a)
+  return f(a.as_slice())
 }

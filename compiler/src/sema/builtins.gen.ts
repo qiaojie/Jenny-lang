@@ -2682,6 +2682,30 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isIter": true
   },
   {
+    "host": "[N]T",
+    "name": "as_slice",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "[]T",
+    "retErr": null,
+    "retView": "selfPlace",
+    "contracts": [
+      "ensures result.len() == N"
+    ],
+    "specRef": "`core/01 §2`, `P-25`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
     "host": "T?",
     "name": "take",
     "status": "`现行`",

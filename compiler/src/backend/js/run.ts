@@ -55,12 +55,6 @@ const J = {
     if (base !== null && typeof base === "object" && "k" in base && base.k === "str") return rt.asStr(place, site);
     return place;
   },
-  /** J6：`[]T` 形参位的实参降级——Vec 走 asSlice，[N]T/数组 rec 走 demote，已是视图/其他值原样 */
-  demoteSliceArg(rt: Runtime, place: Value, site: string): Value {
-    const base = rt.deref(rt.val(place, site), site);
-    if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") return rt.asSlice(place, site);
-    return rt.demote(place, site);
-  },
   /** J7：切片/数组形参的元素字典按首元素猜类型；空容器无元素可取，退化为 hint/未知字典 */
   dictOfElem(rt: Runtime, arg: Value, site: string, allowedMethods: readonly string[] | null, nameHint: string | null) {
     if (rt.len(arg, site) === 0n) return rt.dictOf(undefined, site, allowedMethods, nameHint);

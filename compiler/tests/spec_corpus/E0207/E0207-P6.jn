@@ -1,5 +1,5 @@
 // case: E0207-P6
-// spec: core/03 §3.3；S2.1b-2 验收 B1（臂内绑定在臂作用域内溯源）
+// spec: core/03 §3.3；S2.1b-2 验收 B1（臂内绑定在臂作用域内溯源；2026-11-06 P-25 起实参写 .as_slice()）
 // expect: -
 // mode: run
 // milestone: M5
@@ -12,6 +12,6 @@ fn f2(n: i64, p: []u8) -> []u8 {
 }
 fn main() -> i64 {
   var a: [4]u8 = [4]u8 { fill: 1 }
-  val r: []u8 = f1(1, a)
+  val r: []u8 = f1(1, a.as_slice())
   return r.len()
 }

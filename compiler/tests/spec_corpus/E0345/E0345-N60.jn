@@ -1,0 +1,11 @@
+// case: E0345-N60
+// spec: core/01 §3（P-25 VC-5 第 2 类，G1-N8）：分支汇合 `(String, str)` 不进 `str` 位
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn g(c: bool, sv: str) -> i64 {
+  val o: String = String.from_str("abc")
+  val x: str = if c { o } else { sv }
+  return x.len()
+}
