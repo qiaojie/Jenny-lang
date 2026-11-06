@@ -13,7 +13,9 @@
   - §7：S5b 拆成 S5b1～S5b3；
   - §8：补充检查项；
   - §10：新增待确认第 5 项。
-- **原文：** [`s2_1b_r15_s5_design_pending.patch`](./s2_1b_r15_s5_design_pending.patch)，以评审起点 `cf2b22a` 的正文为基准，可以用 `git apply` 直接应用。评审附录追加在文末，和这份补丁改的位置不冲突。合并前先 `git apply --check`。
+- **原文：** [`s2_1b_r15_s5_design_pending.patch`](./s2_1b_r15_s5_design_pending.patch)，可以用 `git apply` 直接应用，合并前先 `git apply --check`。
+  - **基准：** 带附录 R 的正文（`2045c4e`）。2026-11-06 rebase 时重新生成；原来那份以 `cf2b22a` 为基准，最后一段落在 §10 末尾，附录接上来以后就不能直接应用了。
+  - **不碰附录：** §10 第 5 项插在第 4 项和附录 R 之间。
 
 ## 2. 暂缓的评审问题（原第 11 问）
 

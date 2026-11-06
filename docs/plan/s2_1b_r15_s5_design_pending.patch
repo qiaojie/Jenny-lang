@@ -1,5 +1,5 @@
 diff --git a/docs/plan/s2_1b_r15_s5_design.md b/docs/plan/s2_1b_r15_s5_design.md
-index de1ee69..c5e2172 100644
+index b2207ff..798aaf2 100644
 --- a/docs/plan/s2_1b_r15_s5_design.md
 +++ b/docs/plan/s2_1b_r15_s5_design.md
 @@ -121,6 +121,39 @@ checkExprWithWant(e, want, env):
@@ -68,8 +68,11 @@ index de1ee69..c5e2172 100644
  - [ ] grep 门禁：
    - `inferType`、`exprDeclType`、`viewOnlyRecord`、`recordHasStorage`、`storeDyn`、`argDemoted`、`reserveSiblingOrigin`、`seqWant`、`semaNotesOf` 的出现次数为 0；
    - `sema/types.ts`、`sema/sema_notes.ts` 已删除；
-@@ -213,3 +253,4 @@ originOf(e) : Set<Token>      // 按 e.ty 和 e.coerce 计算，不看形状猜
+@@ -213,6 +253,7 @@ originOf(e) : Set<Token>      // 按 e.ty 和 e.coerce 计算，不看形状猜
  2. **类型表示（§3.2）：** `Ty` 用规范化后的 `TypeExpr`，`CoreType` 由它派生；不另起第三套类型表示。
  3. **拿不到类型就拒绝（§3.3）。** 未标注位置里，现在“推不出就放行”的写法会改为被拒绝或报内部错误，S5d 会把影响逐条列出。
  4. **验收节奏（§7）：** S5a 之后、S5f 之后各验收一次，问题记入台账，不退回；只有 S5a 必须零差异。
 +5. **`decl_check` 内部改为 `synth` / `check` 骨架（§4.1），补丁按 §4.2 逐步退役。** 2026-11-06 用户已给出方向（“逐步替换掉，可以分步骤实施”），这里请确认具体的拆法：S5b 拆成 S5b1～S5b3 三步，`checkLit` 里的规则检查拆成独立检查。代价是 S5 的工作量明显变大，接近重写 `decl_check` 的检查部分。
+ 
+ ---
+ 
