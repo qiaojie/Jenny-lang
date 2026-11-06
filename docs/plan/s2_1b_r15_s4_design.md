@@ -1,6 +1,8 @@
 # R15 S4 设计：Surface / Core 分层（纯重构）
 
-> **状态：** 📝 草案。先由 antigravity 独立评审（[`T-20261106-r15-s45-review`](../handoff/T-20261106-r15-s45-review.md)），再交用户确认（计划 §4：S4 开工前设计文档和检查清单要经用户确认）。
+> **状态：** 📝 修订稿，待用户确认（计划 §4：S4 开工前设计文档和检查清单要经用户确认）。
+> - antigravity 独立评审见文末附录 R，本线回复见附录 S。正文已按回复修订。
+> - 评审期间暂存的“修法性质与补丁指标”一项已经并入 §7、§8。
 > **作者：** `claude-acceptance`，2026-11-06。
 > **依据：**
 > - [不收敛报告](../tests/2026-11-05_s2_1b_3_convergence_report.md) §9.1（裁定一，第一步）；
@@ -41,7 +43,7 @@ lex → parse → Surface AST ──┬─→ featureGate（check_file）
 
 | 文件 | 行数 | 说明 |
 | :--- | --: | :--- |
-| `verify/decl_check.ts` | 26 | 多数是剥括号；`containsIterCall`、`inferLiteralTargetType` 等；管道用伪造 `CallExpr` 求签名，再把注解从伪节点搬回 `PipeExpr`（`:4449`～`:4454`） |
+| `verify/decl_check.ts` | 26（`GroupExpr` 18，`PipeExpr` 8） | 多数是剥括号；`containsIterCall`、`inferLiteralTargetType` 等；管道用伪造 `CallExpr` 求签名，再把注解从伪节点搬回 `PipeExpr`（`:4449`～`:4454`） |
 | `backend/js/gen.ts` | 11 | 剥括号 6 处以上，管道单独发码（`:2348`） |
 | `hir/desugar.ts` | 5 | 剥括号；`PipeExpr` 降为旧 Core 的 `pipe` |
 | `verify/bounds_prover.ts` | 2 | |
@@ -49,7 +51,17 @@ lex → parse → Surface AST ──┬─→ featureGate（check_file）
 
 **另外两个事实：**
 - `sema_notes` 的 5 张表（`forIter`、`binopTy`、`callInst`、`ctorInst`、`dynSrc`）以 Surface 节点为键，`gen` 按同一份 AST 查表（`gen.ts:275`）。
-- **对括号敏感的规则：** `for x in (v.iterate())` 要报 `E0349`（语料 `E0349-N5`），不加括号的 `for x in v.iterate()` 合法。现在能区分，靠的是 `GroupExpr` 让迭代源落到一般位置的检查。去糖以后这个区别就没了。
+- **对括号敏感的地方有 7 处**（原稿只写了第 1 处，其余 6 处由附录 R S4-R2、S4-R3 指出）。第 1～6 处本线在 `f9cab00` 的导出副本上用探针复现；第 7 处是警告，探针显示不出来，核对的是代码（`type_wellformed.ts:51`～`:55`）。去糖以后这些区别就没了：
+
+| # | 写法 | 不加括号 | 加括号 | 现在靠什么区分 | 规范怎么说 |
+| :-: | :-- | :-- | :-- | :-- | :-- |
+| 1 | `for x in v.iterate()` | 合法 | `E0349`（语料 `E0349-N5`） | 迭代源不剥括号 | next/00 §7.2：`iter fn` 调用只能直接作迭代源 |
+| 2 | `v.iterate() \|> f()` | `E0109`（流管道未解禁） | `E0349` | `decl_check.ts:6927` | next/00 §8 |
+| 3 | `val x = Pt { a: 1 }` | 接受 | `E0311` | `isNominal` 不剥括号 | next/00 §2.1 规则一只列了构造的写法，**没说括号** |
+| 4 | `val x: i8 = -128` | 接受 | `-(128)` 报 `E0313` | 负号的操作数不剥括号 | core/01 §1.1：负号“直接作用于整数字面量”，**条文支持现状** |
+| 5 | `for i in 0..3` | 接受，返回 3 | `E0312` | 只认顶层区间（`decl_check.ts:7166`） | **没说括号** |
+| 6 | `while true { return 1 }` | 接受 | `E0336` | 发散判定只认字面量（`:4905`） | **没说括号** |
+| 7 | 类型 `heap T?` | `W0301` 警告 | `heap (T?)` 免报 | 单元素 `TypeTuple`（`rd_parser.ts:695`） | `W0301` 的文案明写“确实要装 Option 写 `heap (T?)` 消除本警告” |
 
 ## 3. 目标结构
 
@@ -79,7 +91,8 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 ### 4.1 Core 节点类型怎么定义
 
 - **采用：** `core/ast.ts` 单独声明全套接口，结构抄 Surface，删掉语法糖节点，子节点类型改为 Core。
-  - 代价是和 `surface_ast.ts` 有一段重复，约 600 行。
+  - **类型也要一起降低**（附录 R S4-R1）：类型里内嵌了表达式。`TypeConstArg.expr`（`surface_ast.ts:122`）、`TypeArray.lenExpr`（`:127`）、`ArrayHead.len`（`:375`）都是 `Expr`，而且文法规定算术常量实参必须加括号（`SmallBuf<i32, (2 + 2)>`），所以这里一定会出现 `GroupExpr`。Core 的类型节点里这些字段改为 `CoreExpr`，`lower.ts` 对所有类型注解递归降低。
+  - **不含表达式子节点的叶子类型**（`Visibility`、`ParamMode`、`AssignOp`、`Attribute`、`SourceSpan` 等）直接从 `surface_ast.ts` 重导出，不重复声明。这样重复部分大约是 350～450 行（附录 R 问题 10 的估计）。
   - 理由是 S5 要给 Core 加 `ty`、`coerce` 字段（S5 设计 §3），两层从 S5 起就分开演化了。
   - 用泛型参数复用 Surface 接口能省掉重复，但 S5 加字段时还得再拆一次。
 - **不采用：** `Exclude<Expr, GroupExpr | PipeExpr>` 这种写法，它去不掉子节点里的 `Expr`。
@@ -89,12 +102,13 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 
 | Surface | Core | 说明 |
 | :--- | :--- | :--- |
-| `GroupExpr(e)` | `e` | 递归剥除。只在对括号敏感的两个位置留标记，见 §4.3 |
-| `PipeExpr x \|> f(a, _)` | `CallExpr`，加字段 `pipe: { leftIndex }` | 把 `left` 放进占位 `_` 的实参位，没有 `_` 时放首位，规则以 next/00 §6.3 为准。`pipe` 标记供模态合成（next/00 §6.3 第 2 条“`mut` 由检查器合成”）、`E0349` 流源判定和诊断落点使用。实参、`callee` 的 span 保持原样 |
+| `GroupExpr(e)` | `e`，并记 `grouped: true` | 递归剥除；标记写在剥出来的节点上，只有 §4.3 列出的位置可以读 |
+| `PipeExpr x \|> f(a, _)` | `CallExpr`，加字段 `pipe: { leftIndex }` | 把 `left` 放进占位 `_` 的实参位，没有 `_` 时放首位，其余实参的顺序和名字不变（next/00 §8.1；`_` 至多一个，`lower` 遇到第二个就断言失败）。实参、`callee` 的 span 保持原样。`pipe` 标记有四个用处（附录 R S4-R3）：① 流源未加括号的 `iter fn` 调用先报 `E0109`，并跳过该实参上的 `E0349`；② `E0518` 的落点取整个调用的 span（`decl_check.ts:7671`）；③ 泛型函数作值的扫描跳过 `callee`（`:7690`）；④ `gen` 按 `leftIndex` 保留左端模态的合成（`gen.ts:2358`～`:2363`，供 `argDemoted` 区分 `own` 和 `mut dyn`）。`borrow_cfg` 也按 `leftIndex` 还原原来的 `pipe` 节点 |
 | `FieldInit { x }`（`value: null`） | `FieldInit { x: IdentExpr(x) }` | 新 `IdentExpr` 的 span 取字段名的 span |
-| `InvariantBlock { e1 … en }` | 等价的 `InvariantClause` 序列，或保留为合取列表 | 实施方 G1 先查下游怎么用，选零差异的那种 |
-| 单元素分组类型 `(T)` | `T` | G1 先核实 `rd_parser.ts:695` 怎么表示 `(T)`：是一元素 `TypeTuple` 还是直接返回 `T`；空元组 `()` 保留 |
-| `ErrorAny` `T!` | **G1 核实。** 只是写法别名就展开；参与语义（`E07xx` 判定）就保留为 Core 节点 | 不确定时保留，避免改变行为 |
+| `InvariantBlock { e1 … en }` | 保留为 Core 节点，内部表达式递归降低 | 附录 R S4-R3：它是结构体成员，不是表达式糖。G1 复核 |
+| 单元素分组类型 `(T)` | `T`，并在类型节点上记 `grouped: true` | 本线已核实：`rd_parser.ts:695` 把 `(T)` 解析为一元素 `TypeTuple`。`W0301` 靠它区分 `heap T?` 和 `heap (T?)`（§2 表第 7 行）。空元组 `()` 保留 |
+| `ErrorAny` `T!` | 保留为 Core 节点 | 附录 R S4-R3：它是错误规格，不是表达式糖。G1 复核 |
+| 类型里内嵌的表达式 | 递归降低为 `CoreExpr` | 见 §4.1 |
 | 其余节点 | 一一对应 | span 原样拷贝 |
 
 **两条硬约束：**
@@ -103,14 +117,17 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 
 ### 4.3 对括号敏感的规则
 
-`E0349` 现在通过 `GroupExpr` 区分 `for … in (iter 调用)` 和 `for … in iter 调用`。判断一个调用是不是 `iter fn` 需要名字和类型，Surface 层做不到，所以计划 §2 第 5 条“移到 Surface 上检查”只能做一半：
+§2 表里的 7 处，在去糖以后靠 `grouped` 标记保持原判定。
 
-- **Surface → Core 时只做标记：** `ForStmt` 的迭代源，以及 `pipe` 调用的流源，如果被括号包着，就在 Core 节点上记 `grouped: true`。
-- **`decl_check` 判定：** `grouped` 而且是 `iter fn` 调用时报 `E0349`，这和现在的 `GroupExpr` 路径等价。
-- **其他位置不需要标记。** `iter fn` 调用出现在非迭代源的位置，不管有没有括号都报 `E0349`。
-- **G1 要求：** 实施方要全量列出 `decl_check` 那 26 处 `GroupExpr`，把每一处归为两类：“纯剥壳”（删掉）或“对括号敏感”（改读 `grouped`）。后一类除 `E0349` 以外还有的话，写进日志并补上标记。
+- **标记放在哪里：** `CoreExprBase` 和 `CoreTypeBase` 上都有可选字段 `grouped?: true`（附录 R S4-R2）。`lower` 每剥一层括号就在剥出来的节点上置位，单元素 `TypeTuple` 同理。
+- **谁可以读：** 只有 §2 表里那 7 处判定能读 `grouped`。G1 时实施方列出读取点的代码位置，S4f 用 grep 核对，读取点不能超出这个范围。
+  - 这样限制，是因为一个“到处都能读”的括号标记，等于又开了一个按形状写特判的口子（[实施 SOP](../rules/implementation_sop.md) §4.1）。
+- **7 处的性质不一样：**
+  - **第 1、2、4、7 处是规范要求的行为，** 读 `grouped` 就是规则本身，不算补丁。
+  - **第 3、5、6 处规范没有写括号是否透明。** 现在的行为更像是代码碰巧形成的：比如 `for i in (0..3)` 报 `E0312`，`while (true)` 不算发散。S4 照样保持（零差异），但读取点登记为临时措施 T4，问题登记为台账 D12，交用户裁定括号是否透明。裁定之后在 S5 按裁定改，改动属于语义变更。
+- **`decl_check` 的 26 处：** 附录 R 问题 4 逐处核对过，18 处 `GroupExpr` 全部是透明穿透，可以直接删除；对括号敏感的地方，恰恰是代码里没写 `case "GroupExpr"` 的那几处。G1 时实施方复核一遍。
 
-> 这一条和计划 §2 第 5 条的字面写法不同，**请用户确认**（§9 第 1 项）。
+> 第 1 处的落点和计划 §2 第 5 条的字面写法不同，**请用户确认**（§9 第 1 项）。
 
 ### 4.4 节点身份与缓存
 
@@ -124,7 +141,8 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 - **只搬家、改名、换输入，不改判定。** `build.ts` 的输入从 Surface 换成 Core 后，里面剥括号、处理管道的分支：
   - 剥括号的分支删除；
   - 管道改为从 `CallExpr.pipe` 构造原来的 `pipe` 节点，保证 `ownership_checker.checkPipe` 的输入不变。
-- **S0 加的 `fieldNames`、`variant` 两个可选字段保留，** 由 `build.ts` 从 Core 填写。
+- **S0 加的 `fieldNames`、`variant` 两个可选字段保留，** 由 `build.ts` 从 Core 填写（台账临时措施 T2）。
+- **`narrowSeq` 归零**（附录 R S4-R4）：`desugar.ts:415` 的模块级计数器跨调用不归零，同一进程里第二次去糖时 `__narrow_<n>` 的编号会变（实测 492 条语料里有 3 条）。外部诊断和 `jrt` 结论不受影响，但会让 `borrow_cfg` 的快照比对出现假差异。迁入 `build.ts` 时改为每次构造时的局部计数器。
 - **旧 Core 的其他使用方一并改 `import`：** `flow_summary`、`decl_check`（只用 `CoreType`）、`sema/types`、`sema/check`、`sema/builtins`、`syntax/feature`，以及测试 `type_tests`、`m2_gate`、`flow_summary_tests`（计划 §6）。
   - `CoreType` 是这些模块共用的类型表示，S4 就近放进 `core/types.ts`，避免 `sema` 反过来依赖 `verify/borrow_cfg`。
   - S5 会把它定为唯一的类型表示，见 S5 设计 §3.2。
@@ -142,7 +160,7 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 
 | 输入集 | 比较内容 |
 | :--- | :--- |
-| 规范语料（`tests/spec_corpus/`，约 492 条）、`corpus35`、`seed10` | 每条的诊断码多重集（码 + 文件 + 行列）；正例的 `jrt` 结论（`outcome.kind`）和返回值 |
+| 规范语料（`tests/spec_corpus/`，约 492 条）、`corpus35`、`seed10` | 每条诊断的多重集（码 + 文案 + 文件 + 行列）；正例的 `jrt` 结论（`outcome.kind`）和返回值 |
 | `library/`、`benchmarks/` 全部 `.jn` / `.jni` | 诊断码多重集 |
 | 矩阵 E27、E28、E29 | 逐格的 `status`、`codes`、`detail` |
 | 回测目录 `--catalog` 的全部条目 | 同上 |
@@ -152,8 +170,8 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 
 - **不比较的：**
   - 生成的 JS 文本：允许变，只比运行结论。
-  - 诊断文案：文案来自注册表，S4 不改。如果文案里拼接了节点信息，就要比较，G1 时列出这类文案。
   - 耗时。
+- **诊断文案也比较：** 附录 R 实测，同一版本连续跑两次、正序和倒序各跑一次，`码 + 文案 + 位置` 都完全相同，所以直接比较这三项，不再单独盘点哪些文案拼接了节点信息。
 - **判定：** 任何一项不同都算差异。差异必须为 0，S4 没有“已知差异”。
 
 ## 6. 分步
@@ -165,7 +183,7 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 | **S4a** | `zero_diff.ts`；`core/ast.ts`、`core/lower.ts`、`coreOf`；去糖的单元测试，逐条覆盖 §4.2 每一行 | 没人用 Core，零差异是平凡的 |
 | **S4b** | `CoreType` 迁到 `core/types.ts`，旧 Core 改名、搬进 `verify/borrow_cfg/`，只改 `import` 和类型名 | 纯搬家 |
 | **S4c** | 叶子消费方迁到 Core：`resolver`、`type_id`、`predicates`、`type_wellformed`、`bounds_prover` | 每迁一个跑一次 |
-| **S4d** | `decl_check` 迁到 Core：`sema_notes` 改键；删除管道伪造调用；26 处 `GroupExpr` 按 §4.3 分类处理；`grouped` 标记 | 最大的一步，可以按函数分批提交 |
+| **S4d** | `decl_check` 迁到 Core：`sema_notes` 改键；删除管道伪造调用；18 处 `GroupExpr`、8 处 `PipeExpr` 按 §4.3 处理；7 处括号敏感点改读 `grouped` | 最大的一步，可以按函数分批提交 |
 | **S4e** | `gen` 迁到 Core（读同一个 `coreOf`）；`effect_inferencer` 迁到 Core；`borrow_cfg/build.ts` 的输入换成 Core | 至此 Surface 只剩前端在用 |
 | **S4f** | 收尾：删除 `hir/`；下游的 `GroupExpr`、`PipeExpr` 引用清零（grep 门禁）；回测目录登记 `zero_diff` | 准出 |
 
@@ -173,9 +191,10 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 
 - [ ] G0：在 `r15-s3-accepted` 上重测 §2 的数字（`GroupExpr`、`PipeExpr` 的分布，旧 Core 的使用方），写进日志。
 - [ ] G1：
-  - 26 处 `decl_check` `GroupExpr` 的分类表；
-  - §4.2 里 `InvariantBlock`、`(T)`、`ErrorAny` 三项的核实结论；
-  - 文案里拼接节点信息的诊断清单。
+  - 复核附录 R 对 26 处的分类：`GroupExpr` 18 处、`PipeExpr` 8 处；
+  - `grouped` 的读取点清单，不超出 §2 表的 7 处；
+  - `InvariantBlock`、`ErrorAny` 保留为 Core 节点的复核；
+  - 类型里内嵌表达式的全部位置（§4.1）。
 - [ ] G2：`zero_diff.ts` 在“基准对基准”上为 0；§5 列出的输入集全部到位。网格 v2 由验收线提供，到位之前先不计入这一项。
 - [ ] S4a～S4f 每步的 `zero_diff` 输出都附在日志里。
 - [ ] `decl_check`、`gen`、`bounds_prover`、`effect_inferencer`、`resolver`、`type_id` 里 `GroupExpr`、`PipeExpr` 的出现次数为 0（计划 §4 S4 行）。
@@ -183,21 +202,28 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 - [ ] `hir/` 目录删除；`tests/sema/*` 的 `import` 已更新；E19（`tsc`）0 错误。
 - [ ] `regress --full`、`--catalog` 全过。
 - [ ] 回测目录登记 `zero_diff`（S6 进入正式门禁之前，作为 S4 的一次性证据）。
+- [ ] 补丁指标（[实施 SOP](../rules/implementation_sop.md) §4.1）：每步跑 `patch_census.py`，与 `r15-s3-accepted` 比较，增减写进日志。
+- [ ] 台账登记：T4（`grouped` 的第 3、5、6 处读取点）、D12（这 3 处括号是否透明）。
 
 ## 8. 准出
 
 1. `zero_diff` 在 §5 全部输入集上差异为 0（提交态导出副本实测）。
 2. §7 检查清单全部勾上。
 3. 验收线另做留出：用新种子 fuzz，加手写的括号、管道、字段简写边界例，在两个版本上比对。
-4. **按 2026-11-06 用户裁定：** 验收发现的问题记入台账，不退回。但 S4 的零差异是 S5 能开工的前提，**`zero_diff` 有差异不属于可以登记放行的那一类**，要先查明原因：
+4. **补丁指标：** S（按形状分派的行）和 F（分派散落的函数数）只减不增。去掉下游的 `GroupExpr`、`PipeExpr` 剥壳以后，这两项应当明显下降。
+5. **按 2026-11-06 用户裁定：** 验收发现的问题记入台账，不退回。但 S4 的零差异是 S5 能开工的前提，**`zero_diff` 有差异不属于可以登记放行的那一类**，要先查明原因：
    - 是 S4 改出来的，就在 S4 里改回来；
    - 是基准本身不确定（比如遍历次序依赖 `Map` 插入顺序），写明原因，交用户决定。
 
 ## 9. 待用户确认
 
-1. **`E0349` 括号规则的落点（§4.3）：** 去糖时在 Core 上记 `grouped` 标记，由 `decl_check` 判定；不是计划 §2 第 5 条写的“在 Surface 上检查”。原因是要判断调用是不是 `iter fn`，必须先做名字解析。
+1. **括号规则的落点（§4.3）：** 去糖时在 Core 上记 `grouped` 标记，由 `decl_check` 判定；不是计划 §2 第 5 条写的“在 Surface 上检查”。原因是要判断调用是不是 `iter fn`，必须先做名字解析。按评审意见，标记推广到全部表达式和类型节点，但只允许 §2 表里的 7 处读取。
 2. **Core 类型单独声明（§4.1）：** 和 Surface 重复约 600 行，换来的是 S5 能直接加字段。
-3. **S4 的零差异不适用“先登记”的规则（§8 第 4 条）。**
+3. **S4 的零差异不适用“先登记”的规则（§8 第 5 条）。**
+4. **括号是否透明（台账 D12）：** `val x = (Pt { a: 1 })`、`for i in (0..3)`、`while (true)` 现在加括号以后判定会变，规范没写括号是否透明。S4 照原样保持。
+   - **本线建议：** 这 3 处括号一律透明，也就是去掉括号以后判定不变。
+   - **理由：** 括号只管优先级；“加一层括号就从合法变成报错”既违反直觉，也不在条文里。
+   - **裁定之后：** S5 按裁定修改，属于语义变更。`-(128)`、`heap (T?)` 这两处条文明确写了，不在此列。
 
 ---
 
@@ -291,3 +317,21 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 3. **S4 §9 第 3 项（S4 的零差异不适用“先登记放行”的规则）：**
    - **同意。** S4 是纯重构切片，零差异是证明去糖与分层未引入回归的唯一判据，也是 S5 重写检查器的安全基线，任何差异都必须在 S4 内定位清零。
 
+
+---
+
+## 附录 S：本线对附录 R 的回复（claude-acceptance，2026-11-06）
+
+**方法：** 每条会改动设计的论断都先对代码核实、用探针复现，再决定是否采纳。探针在 `f9cab00` 的导出副本上跑，结果写在正文 §2 的表里。
+
+| 编号 | 核实 | 处理 | 正文改动 |
+| :-- | :-- | :-- | :-- |
+| S4-R1 | 成立：`TypeConstArg.expr`（`surface_ast.ts:122`）、`TypeArray.lenExpr`（`:127`）、`ArrayHead.len`（`:375`）都是 `Expr` | 采纳 | §4.1、§4.2：类型一起降低，内嵌表达式改为 `CoreExpr` |
+| S4-R2 | 成立：第 3～6 处用探针复现，`E0311`、`E0313`、`E0312`、`E0336` 都只在加括号时出现 | **采纳，补充两点：** ① `grouped` 只允许 7 处读，防止它变成新的形状特判入口；② 7 处里有 3 处规范没写括号是否透明，现在的行为像是碰巧形成的。S4 保持不变，但登记为 T4、D12，交用户裁定 | §2 加 7 处的表，§4.3 重写，§9 新增第 4 项 |
+| S4-R3 | 成立：管道流源加括号与否分别报 `E0349`、`E0109`，已复现；`(T)` 解析为一元素 `TypeTuple`（`rd_parser.ts:695`），`W0301` 依赖它（`type_wellformed.ts:51`～`:55`） | 采纳。`InvariantBlock`、`ErrorAny` 保留为 Core 节点，按评审结论写入正文，G1 复核 | §4.2 管道、`(T)`、`InvariantBlock`、`ErrorAny` 四行 |
+| S4-R4 | 采纳评审的实测（3 / 492），本线没有复测 | 采纳 | §4.5 |
+| S4-R5 | 第 1、2 点成立：26 处是 `GroupExpr` 18、`PipeExpr` 8；管道在 next/00 §8，不是 §6.3。**第 3 点在 S4 草案里找不到：** 草案只写了“矩阵 E27、E28、E29”，没有写矩阵参数名 `trait` | 第 1、2 点采纳，第 3 点无需改 | §2、§4.2、§6 |
+| 问题 3 的建议：诊断文案也纳入比对 | 评审实测文案逐字确定 | 采纳 | §5 |
+| 问题 10 的建议：叶子类型重导出 | — | 采纳 | §4.1 |
+
+**评审没有覆盖、本线补充的：** 修法性质与补丁指标（[实施 SOP](../rules/implementation_sop.md) §4.1，用户在评审期间新增）。已并入 §7、§8：S 和 F 两项只减不增。
