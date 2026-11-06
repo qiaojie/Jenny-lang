@@ -548,3 +548,290 @@ originOf(e) : Set<Token>      // 按 e.ty 和 e.coerce 计算，不看形状猜
 
 - **修法性质与补丁指标：** 用户在评审期间新增了要求（[实施 SOP](../rules/implementation_sop.md) §4.1）。已并入 §8、§9。
 - **`decl_check` 骨架与补丁退役（§4.1、§4.2）：** 也是评审期间暂存的修订，这次一起并入。这部分没有经过评审，原本打算提的第 11 问没有发出。第 11 问的四个子问题由 S5 的 G0、G1 实测回答：形状普查、补丁退役表、`checkLit` 拆分清单。
+
+---
+
+## 附录 T：定点复核（antigravity，2026-11-06）
+
+**复核基线与实测方法：**
+- 仓库分支 `S2.1b-r15`，基线提交 `9734257`（`[claude-acceptance] docs(r15): T-20261106-r15-s5-recheck 派发 S5 定点复核`）。
+- 所有实测与反例复现均在 `git archive HEAD | tar -x -C <scratch>/s5_recheck` 导出的独立副本（提交 `9734257`）上执行，工作区源码、语料与真值源零改动。
+
+### T.1 发现表
+
+| 编号 | 级别 | 位置 | 问题 | 依据 | 建议 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `S5-T1` | **Blocker** | §3.1 (`:31–44`)、§7 `S5a` (`:252–255`) | **`S5a` 在零拷贝 `CoreExpr`（与 `SurfaceExpr` 同一对象引用）上直接挂载 `ty?: TypeExpr`、`coerce?: readonly Coercion[]`、`inst?: CallInst` 时，编译器内 10 处使用 `Object.keys`/`Object.entries`/`Object.values` 反射遍历 AST（仅跳过 `k === "span"`）的通道会把 `e.ty`/`e.inst`/`e.coerce` 当成语法子树遍历或序列化，直接打破 `S5a` 全量回归零差异要求** | 在 `9734257` 导出副本上实测复现两类必现回归：<br>1. `decl_check.ts:7726` 的 `keyOf`（被 `checkTraitImpl` 在 `:7806, 7835, 7861` 调用比较 `requires`/`ensures`）：当 `TraitDecl` 在配对 `.jni` 蓝图（不进 `checkDeclRules` 的 `file.items` 循环，`trait` 契约表达式无 `ty`）、`ImplDecl` 在 `.jn`（`:7587` 先跑 `visitFn` 给 `impl` 契约挂 `ty`，`:7592` 再调 `checkTraitImpl`）时，`keyOf(traitExpr) !== keyOf(implExpr)`，合法的等式契约（如 `requires x >= 0`、`requires x % 2 == 0`）从 `[]` 变成误报 `E0507_IMPL_PRECONDITION_STRENGTHENED`；<br>2. `sema/check.ts:103–104` 在 `checkDeclRules` (`:81`) 之后运行的 `checkForbiddenTypes` (`type_terms.ts:152`) 与 `checkTypeWellformed` (`type_wellformed.ts:134, 151`) 会递归进 `e.ty`/`e.inst` 中的新建 `TypeExpr`：实测 `val x: i64? = 1; val p: heap (i64?) = new heap x` 在 `new heap x` 上挂 `e.ty = TypeRef("heap", TypeNullable(i64))` 后，诊断从 1 条 `W0301` 变为 2 条 `W0301`；若写 `val p = new heap x` 则从 0 条变为误报 `W0301`。<br>全部 10 处通用反射点：`feature_gate.ts:72`、`surface_terms.ts:157`、`type_terms.ts:152`、`type_wellformed.ts:134 & 151`、`decl_check.ts:2699` (`scanTypeidParams`)、`:5501` (`probeRef`)、`:6963` (`checkLit` default)、`:7688 & 7702` (`R9-M5` `scan` & `boundNames`)、`:7726` (`keyOf`)、`bounds_prover.ts:291, 464, 517, 654`、`effect_inferencer.ts:1006` | 在 `S5a`（或 S4 的 `core/ast.ts`）统一定义 `NON_CHILD_KEYS = new Set(["span", "ty", "coerce", "inst", "grouped", "pipe"])`，在全部通用反射遍历与 `keyOf` 中跳过 `NON_CHILD_KEYS` |
+| `S5-T2` | **Major** | §3.1 (`:75–84`)、§4.1 (`:177`) | **`coerce` 挂点与 `check(e, want, env)` 下推列表矛盾：** ① §3.1 (`:83`) 规定控制流壳（`if`、`match`、`catch`、`??`）本身不挂 `coerce`，转换记在各分支尾叶子上；但 §4.1 (`:177`) 的 `check(e, want, env)` 下推列表漏掉了 `CatchExpr`、`BinaryExpr("??")`、`UnaryExpr("-"/"~")`、`BinaryExpr(算术/位/移位)`、`NewExpr`、`OwnExpr`。若它们走“其余走 `synth(e)` 再算 `e.coerce = solveCoerce(act, want)`”，不仅会在 `CatchExpr`/`??` 壳上挂 `coerce`（违反 §3.1），还会使 `x ?? 0`、`f() catch 0` 在 `i32`/`dyn Tr` 位无法向分支下传 `want`；② 无 `want` 的控制流壳（如 `val x = if c { a_i8 } else { b_i16 }`）走 `synth` 合流为 `i16` 时，若不回头对各分支尾执行 `check(armTail, lubTy)`，窄分支尾叶子上的 `[NumWiden(i16)]` 会丢失 | `core/01_types.md` §1.1 (`:19–25`)、§1.4 (`:145–155`)；`decl_check.ts:5718–5761, 6367–6418` | 1. 在 §4.1 将 `CatchExpr`、`BinaryExpr("??")`、`UnaryExpr("-"/"~")`、`BinaryExpr(算术/位/移位)`、`NewExpr`、`OwnExpr` 补入 `check` 下推分支；<br>2. 明确控制流壳在 `want === null`（走 `synth`）合流求出 `lubTy` 后，须对各分支尾执行 `check(armTail, lubTy)` 写入分支尾叶子的 `coerce` |
+| `S5-T3` | **Major** | §4 第 10 类 (`:166`) | **§4 第 10 类对区间 `a..b` 与 `for` 绑定类型下传的描述有两处偏离规范与现行代码：** ① 写“同为无标注字面量落默认 `i64`”，但 `core/01_types.md` §1.1 (`:39`) 规定“Jenny 不为无约束字面量设定默认类型……孤立出现报 `E0312`”，现行 `decl_check.ts:6257–6263` 对一般 `BinaryExpr(".."/"..=")` 不设默认 `i64`（故 `for i in (0..3)` 报 `E0312`，即 S4 §2 括号敏感表 `#5`），仅在 `ForStmt` 顶层未加括号 `iter.kind === "BinaryExpr" && !iter.grouped` (`:7166–7171`) 和下标切片 `a[0..3]` (`:6051`) 给无类型端点赋予 `i64`/`isize`；② 写“`for x: T in iter`：`iter` 无 `want`”，但当 `for x: T in a..b` 或 `for x: T in (a..b).iterate()` 有单绑定类型标注 `T` 时，`decl_check.ts:7171, 7195`（P-23 §2.3 第 7 条）会将 `T` 作为 `want` 下传给区间端点（如 `for x: u8 in 0..200` 定型为 `u8`） | `core/01_types.md` §1.1 (`:39`)、`decl_check.ts:6257–6263, 7166–7200`、`s2_1b_r15_s4_design.md:62` (`#5`) | 修正 §4 第 10 类：一般 `BinaryExpr(".."/"..=")` 的端点 `want = probeType(left) ?? probeType(right) ?? elemOfRange(want)`（无约束报 `E0312`）；`ForStmt` 顶层 `!iter.grouped` 区间端点 `want = (second === null ? itemType : null) ?? probeType(left) ?? probeType(right) ?? i64`；`(a..b).iterate()` 在 `second === null && itemType !== null` 时向 `callee.target` 传 `want = Range<itemType>` |
+| `S5-T4` | **Major** | §4.2 (`:218`) | **§4.2 写“`exprDiverges(e)` 退化为 `isNever(e.ty)`”在全量语料上存在 11 处实测分叉：** ① **9 处** `exprDiverges = true` 但 `typeOf != never`（全为 handler 块发散的 `CatchExpr`：`E0347-P1.jn:36:16`、`E0707-N1.jn:15:5`、`W0708-N1.jn:15:5`、`library/std/{fs,io,net,process}/mod.jni` 共 6 处），因 `decl_check.ts:4891` 把 handler 发散的 `CatchExpr` 算作发散，而 `CatchExpr.ty` 是成功分支解包类型 `T`（如 `i64`）；若退化为 `isNever(e.ty)`，`E0347-P1.jn:36`（函数体为 `compute(21) catch err { panic(...) }` 且无 `return` 关键字）会因 `blockDiverges = false` 在 `:7637` 误报 `E0345`（缺少返回语句）；② **2 处** `isNeverTy(typeOf) = true` 但 `exprDiverges = false`（`E0337-N1.jn:10:3`、`E0337-N2.jn:8:3`），因 `typeOf` (`:4438`) 对非穷尽但全臂发散的 `MatchExpr` 未查 `matchExhaustive` 即返回 `never`，而 `exprDiverges` (`:4887`) 要求 `matchExhaustive` 为真；③ `DivergeExpr` 在 `typeOf` (`:4391`) 返回 `never`，在 `exprDiverges` (`:4881–4900`) 却返回 `false` | `decl_check.ts:4207–4212, 4391, 4438, 4881–4900` 及 `9734257` 导出副本全量 5,206 个表达式节点实测（详见问题 4） | 1. `MatchExpr` 在 `synth`/`check` 中须满足 `matchExhaustive(e, env)` 且全臂 `never` 才定型为 `never`（非穷尽时定型 `OPAQUE`）；<br>2. 切勿把 handler 发散的 `CatchExpr` 定型为 `never`（其值类型是 `T`），在 `checkReturnExits`/`blockDiverges` 中保留对尾位 `CatchExpr` handler 发散的单独判定（或在 `S5b0` 修正 `E0347-P1.jn:36` 的隐式尾位返回） |
+| `S5-T5` | **Minor** | §4.1 (`:192`) | **§4.1 所列 `checkLit` 的 15 个诊断码与 `decl_check.ts` 实际代码不完全吻合：** `E0215`、`E0223` 在 `decl_check.ts` 中出现 0 次（在 `ownership_checker.ts`/`feature_gate.ts`），`E0342` 仅在顶层别名/常量环检测（`:1599, 1700`），`E0109` 实际由 `feature_gate.ts`/`type_wellformed.ts` 报；而 `checkLit`（`:6099–6974`）及直接辅助函数实际还发射 `E0203`、`E0205`、`E0307`、`E0309`、`E0310`、`W0303`、`E0319`、`E0340`、`E0343`、`E0344`、`E0346`、`E0347`、`E0512`、`E0515` 共 14 个码 | `decl_check.ts:2070, 2089, 2953, 3640, 4500, 4760, 6099–6974` | 按问题 1 的完整归属表更新 §4.1，明确 9 个留在 `synth`/`check` 的内生码与 13 个抽为定型后只读 `e.ty`/`e.coerce`/`e.inst` 的独立节点规则码 |
+| `S5-T6` | **Minor** | §4 12 类表 (`:153–168`) | **对照 `next/00` 附录 A 全产生式逐条自查，12 类表漏列 5 处细节：** ① 第 3 类漏写 `ErrorDecl` 记录变体字段默认值（`ErrorVariant` `:553` 复用 `FieldList -> FieldDecl`，`decl_check.ts:7458` 已检查）；② 第 9 类 `NewOption` (`:680`) 在未知选项名报 `E0308` 后，现行 `decl_check.ts:6748–6754` 未递归 `o.value`，S5 须以 `want = OPAQUE` 定型 `o.value` 以满足 §3.3 覆盖断言；③ 第 11 类未单列结构体成员 `InvariantClause.expr` (`:560`) 与 `InvariantBlock.exprs` (`:561`)（现行 `decl_check.ts:7453` 漏检了结构体 `invariant` 表达式）；④ `.jni` 单行断言 `BlueprintTest` (`:750`) 的左右表达式；⑤ `PatternLiteral` (`:743`) 在 `match`/`is` 中按 `core/01 §1.1` 第⑦条受 `scrutinee.ty` 约束 | `next/00_syntax_and_control_flow.md:553–750`、`decl_check.ts:6748, 7453–7462` | 在 §4 表中补齐上述 5 处；结构体 `invariant` 补检若触发诊断变化归入 `S5b0` |
+| `S5-T7` | **Minor** | §2 (`:21`)、§9 (`:287–296`) | **§9 未给 `patch_census.py` 的 `R` 类（226 处）设参考演进区间：** 实测抽样 20 处（及全量 69 个唯一标签）证实所有 `R` 虽均有回归测试守住，但 `decl_check.ts` 的 148 处 `R` 中有约 80～90 处直接写在即将被 S5 整块删除的 `literalOnly`/`literalValued`/`assertCompat`/`checkLit` 分支上 | `patch_census.py` 实测与问题 3 抽样 | 在 §9 表中补充 `R` 的参考演进区间（如 `226 → ≤ 130`，注明随旧分支删除自然消解、不作硬性削减考核，由回归与矩阵守住行为） |
+
+---
+
+### T.2 问题 1～11 逐条回答
+
+#### 问题 1：`checkLit` 诊断码拆解（§4.1）
+
+对 `decl_check.ts:6099–6974`（`checkLit` 本体）及其直接调用的 `checkConstruct` (`:4681`)、`checkMatchExhaustive` (`:4825`)、`checkPatternShape` (`:4485`)、`checkErasure` (`:2038`)、`instantiateSig` (`:2935`)、`memberSig` (`:3609`) 进行全量梳理，§4.1 列出的 15 个码与漏列的 14 个码归属如下：
+
+1. **根本不在 `checkLit` 中的码（4 个，应从 §4.1 删除）：**
+   - `E0109`：由 `feature_gate.ts` / `type_wellformed.ts` 发射；`decl_check.ts` 仅在 `:5611` 用 `moduleGated` 抑制衍生错。
+   - `E0215`、`E0223`：在 `decl_check.ts` 中出现 **0 次**（分别在 `ownership_checker.ts` 与 `feature_gate.ts`）。
+   - `E0342`：在 `decl_check.ts` 仅出现在 `:1599, 1700`（顶层 `type` 别名循环与模块级 `const` 环检测），不在 `checkLit` 内。
+
+2. **与 `synth`/`check` 定型及 `want` 传播内生耦合，必须留在 `synth`/`check` 内的码（9 个）：**
+
+| 诊断码 | 现行位置 | 留在 `synth`/`check` 的原因 |
+| :--- | :--- | :--- |
+| `E0312` | `:6159, 6190, 6257, 6732` | 整数字面量/浮点字面量/空关联字面量在 `want === null` 时无约束报错，本身就是 `synth(LiteralExpr)` 的终结分支 |
+| `E0313` | `:6169, 6174, 6208, 6213, 6404` | 字面量对 `want` 的值域校验与移位右操作数位宽校验；注意 `:6404` 移位位宽上界依赖 `check(BinaryExpr)` 向左操作数下推 `want` 后求出的 `lhsWant` 位宽（如 `val x: u8 = 1 << 8` 必须在 `u8` 下报 `E0313`） |
+| `E0314`、`E0315` | `:4681–4823, 6569` | `ConstructExpr` / 名义类型构造调用：查找类型声明、校验可构造性、按字段名查字段 `want` 并递归 `check(f.value, fieldWant)` 是同一个遍历过程 |
+| `E0339` | `:3566, 3640–3842, 6290–6365, 6591, 6879` | 字段/方法/关联成员/运算符 trait 查找失败，定型本身即查签名 |
+| `E0345` | `:5652, 6155, ...` | `solveCoerce(act, want) === null`、分支合流冲突、泛型实参合一冲突 |
+| `E0346` | `:6533, 6555, 6950` | 调用值实参个数不符、显式类型实参个数不符（与按形参位下推 `want` 同步） |
+| `E0347` | `:2953` | `instantiateSig` 中显式类型实参引用未定义类型名（值位置的未定义标识符由 `resolver.ts` 报） |
+| `E0348` | `:5660, 7651` | 定型推不出时的能力缺口收口 |
+| `E0515` | `:2935–3045, 3204, 6265, 6503, 6707` | 调用/构造/`new` 头/区间 `Ord` 的泛型约束求解与 `CallInst` 生成 |
+
+3. **可抽为定型后独立节点规则函数（只读 `e.ty`、`e.coerce`、`e.inst`，不重算类型、不传 `want`）的码（13 个）：**
+
+| 诊断码 | 现行位置 | 独立规则函数只读的 Core IR 字段 |
+| :--- | :--- | :--- |
+| `E0203`、`E0512` | `:2038–2093` (`checkErasure`) | 只读 `e.ty`、`e.coerce` 中的 `ToDyn(Trait)` 以及容器位类型注解 |
+| `E0205` | `:6783–6791` | `NewExpr(heap)`：只读 `e.operand`（`ClosureExpr`）捕获绑定的模式与类型 |
+| `E0306` | `:6806–6814` | `NewExpr(heap)`：当 `e.operand` 为 `OwnExpr(inner)` 时，直接只读 `inner.ty` 是否已为 `heap T`（消除了 `:6809` 重调 `typeOf`） |
+| `E0307` | `:6743–6746` | `NewExpr`：只读 `e.head.ctor` 是否为 `borrow`/`raw`/`weak` |
+| `E0308` | `:6748–6753` | `NewExpr`：只读 `e.head.ctor` 与 `e.head.options` 选项名白名单 |
+| `E0309`、`E0310`、`W0303` | `:6756–6781` | `NewExpr(stack)`：只读 `!e.operand.grouped`、`e.operand` 的 `ArrayHead` 长度表达式与元素 `e.ty` 的 `isTrivialCopy` |
+| `E0319`、`E0337` | `:4485–4529, 4825–4855` | `MatchExpr`/`IsExpr`：只读 `scrutinee.ty` 校验模式形状与穷尽性 |
+| `E0340` | `:6112, 6130, 6520` | `SizeofExpr`/`AlignofExpr`/`TypeidExpr` 只读目标类型；泛型调用 `typeid` 透传直接只读 `e.inst.dictArgs` |
+| `E0343` | `:3640, 3773` | `FieldExpr`/`CallExpr`：只读静态宿主是否为类型集别名 |
+| `E0344` | `:4760, 4765` | `ConstructExpr(ArrayHead)`：只读 `head.len` 是否编译期常量（保留 `NewExpr(stack)` 直接操作数豁免） |
+| `E0349` | `:6463, 6863` | `CallExpr`：只读被调签名是否 `isIter` 且当前节点不在 `ForStmt.iter` 或管道左端 |
+
+---
+
+#### 问题 2：3 处类型规范化与 `S5b0` 的衔接（§3.2、§6、§7）
+
+在 `S5a` 写入 `e.ty` 时调 `normalize(t)` 统一展开用户 `type` 别名与 `isize`/`usize` 目标别名，方向完全成立，但逐行核对 `decl_check.ts:5100–5210` 后发现 **3 处必须精确衔接的细节**：
+
+1. **`TypeArray.len`（`decl_check.ts:5201`）：**
+   - 现行 `walkTypes` (`:2568`) 对语法树上的类型注解、`:4386` 对 `ConstructExpr(ArrayHead)` 已将 `len` 归一为十进制字符串，但**泛型代换 `substTypeParams` (`:430–465`) 将 `const N: usize` 实参（如 `0x10` 或常量名 `LEN`）代入 `[N]T` 时，生成的 `TypeArray.len` 未经十进制归一**。
+   - **衔接要求：** `S5a` 的 `normalize(t)` 在遇到 `TypeArray` 时，必须调用 `evalArrayLenExpr(t.lenExpr) ?? intLitValue(t.len)` 将 `len` 归一为标准十进制串；归一后，`S5b0` 在 `typeSame` (`:5201`) 直接改为 `w.len === a.len && typeSame(w.elem, a.elem)` 即可根本解决 `D3`。
+2. **`TypeFn.ret.error`（`decl_check.ts:5104–5108`）：**
+   - 现行 `expandAliasWithMap` (`:345`) 与 `expandTargetAlias` (`:5041`) 在处理 `TypeFn` 时，**只递归了 `t.params` 和 `t.ret.type`，漏掉了 `t.ret.error`（`ErrorSingle` / `ErrorUnion`）中的错误类型别名**。
+   - **衔接要求：** `S5a` 的 `normalize(t)` 须一并展开 `t.ret.error` 内的类型别名；`S5b0` 在 `compat` (`:5104`) 和 `typeSame` (`:5204`) 中补上 `errorCompat(w.ret.error, a.ret.error)` 即可直接基于已规范化的 `e.ty` 闭合 `D2`。
+3. **`TypeRef.ctor/params`（`decl_check.ts:5185`）：**
+   - **关键发现：** 现行 `typeOf` 在 `NewExpr` (`decl_check.ts:4317, 4321`) 构造 `TypeRef` 时，硬编码了 `params: [], brand: null`（**把 `e.head.params` 如 `new(level: 3) shared(mutex) Account` 中的 `["mutex"]` 和 `new arena('a)` 的 `brand` 丢弃了**），仅在 `checkLit` (`:6823–6834`) 中作了临时比对！
+   - **衔接要求：** `S5b0` 在收紧 `typeSame` (`:5185`) 比较 `w.ctor === a.ctor && paramsEqual(w.params, a.params) && w.brand === a.brand` 时，**必须同步把 `NewExpr` 定型 (`:4317, 4321`) 修为 `params: e.head.params, brand: e.head.brand`**，否则 `val s: shared(mutex) Account = new(level: 3) shared(mutex) Account { ... }`（如 `E0308-P1.jn:16`）会因 `[] !== ["mutex"]` 误报 `E0345`。
+
+---
+
+#### 问题 3：`patch_census.py` 中 `R` 类的归宿（§2、§8、§9）
+
+- **实测环境与命令：** 于 `HEAD` (`9734257`) 导出副本运行 `python docs/tests/patch_census.py` 及抽样核查脚本 `node compiler/tools/recheck_q3_q10.mjs`。
+- **实测基线数据：**
+  - 全仓 `R = 226` 处（`decl_check.ts` **148 处 / 130 行**、`gen.ts` **56 处 / 38 行**、`ownership_checker.ts` **17 处 / 23 行**、`type_id.ts` **5 处 / 5 行**），共涉及 **69 个唯一标签**（前 6 大标签：`R7-B2` 29 处、`R-B3` 14 处、`R9-B2` 8 处、`复验 B6` 8 处、`R3-B2` 7 处、`复验 B1` 7 处）。
+- **均匀抽样 20 处 `R` 标记核查表（`decl_check.ts` 13 处 + `gen.ts` 4 处 + `ownership_checker.ts` 3 处）：**
+
+| # | 文件与行号 | 标签 | 内容摘要 | 锁定回归测试 | S5 归宿 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | `decl_check.ts:363` | `R-B1` | 顶层 `type` 别名循环展开防无限递归 | `E0342-N1.jn`、`E0342-P1.jn` | 保留于 `normalize` |
+| 2 | `decl_check.ts:1945` | `R12-B1` | 枚举变体 `isTrivialCopy` 递归载荷 | `soundness_matrix.ts`、`E0211` 语料 | 保留于类型属性查询 |
+| 3 | `decl_check.ts:2946` | `R12-M1` | 泛型关联调用推导失败记 `instUndet` | `E0515-N4.jn`、`E0515-N5.jn` | 随 `synth(CallExpr)` 合一 |
+| 4 | `decl_check.ts:3204` | `R6-B2` | 关联调用 `Type::f()` 校验接收者 `Self` 约束 | `E0515-N6.jn`、`soundness_matrix.ts` | 合入 `S5b1` 统一约束校验 |
+| 5 | `decl_check.ts:3924` | `R11-B1` | 整数乘除模按两侧最大值域与符号防溢出提升 | `E0313` / 算术边界回归 | 随算术定型消解 |
+| 6 | `decl_check.ts:4314` | `R8-B2` | `new region` 块返回 `heap/shared` 逃逸拦截 | `E0206` 语料、`soundness_matrix.ts` | 保留于 `NewExpr(region)` |
+| 7 | `decl_check.ts:4525` | `R4-B2` | `MatchExpr`/`IsExpr` 模式形状与被匹配类型核查 | `E0319-N1..N5.jn` | 抽为定型后模式规则 |
+| 8 | `decl_check.ts:4828` | `R2-B1` | `match` 穷尽性检查（含可空、错误并集、布尔、枚举） | `E0337-N1..N6.jn` | 抽为定型后穷尽性规则 |
+| 9 | `decl_check.ts:5238` | `R3-B2` | `assertCompat` 对复合字面量表达式跳过顶层比较 | `E0312`/`E0313`/`E0345` 语料 | **随 `assertCompat` 整块删除** |
+| 10 | `decl_check.ts:5755` | `R7-B2` | `assertCompat` 中对 `IfExpr` 混合分支递归下推 `want` | `E0345-N4.jn`、`soundness_matrix.ts` | **随 `check(IfExpr)` 合一删除** |
+| 11 | `decl_check.ts:6248` | `R-B3` | `checkLit` 比较运算一侧有类型、一侧为字面量的双向传播 | `E0312-P1.jn`、`E0313-N1.jn` | **随 `check(BinaryExpr)` 合一删除** |
+| 12 | `decl_check.ts:6783` | `R6-B1` | `new heap fn` 禁止借用捕获 `E0205` | `E0205-N1..N3.jn` | 抽为 `NewExpr(heap)` 独立规则 |
+| 13 | `decl_check.ts:7213` | `R5-B2` | `ForStmt` 范围迭代变量遮蔽与可变性检查 | `E0201`/`E0312` 语料 | 保留于 `ForStmt` 规则 |
+| 14 | `gen.ts:819` | `R2-B2` | 关联方法调用 `Type::method` JS 发射路径 | `jrt` 全量语料回归 | 保留于 `gen.ts` |
+| 15 | `gen.ts:1192` | `R8-B3` | 逻辑与/或短路求值与解盒发射 | `jrt` 全量语料回归 | 随 `S5e` `gen.ts` 消费 `inst` 简化 |
+| 16 | `gen.ts:1543` | `R10-B1` | 错误并集 `catch` 分支匹配发射 | `E0707`/`jrt` 回归 | 保留于 `gen.ts` |
+| 17 | `gen.ts:1985` | `R12-B3` | 泛型关联常量/字典参数传递发射 | `jrt` 泛型回归 | 随 `S5e` 消费 `e.inst` 简化 |
+| 18 | `ownership_checker.ts:696` | `R7-B1` | 借用视图跨分支合并源追踪 | `E0204`/`E0207` 语料 | 保留于 `ownership_checker.ts` |
+| 19 | `ownership_checker.ts:1522` | `R9-B1` | 循环体内移动唯一资源报错 `E0209` | `E0209` 语料、`soundness_matrix.ts` | 保留于 `ownership_checker.ts` |
+| 20 | `ownership_checker.ts:2441` | `R11-B2` | 方法调用接收者隐式 `mut`/`own` 消费检查 | `E0201`/`E0209` 语料 | 随 `S5c` 读 `e.inst` 简化 |
+
+- **结论：** 抽样 20/20（100%）均有回归用例覆盖，无“未锁定野生补丁”；但 `decl_check.ts` 的 148 处 `R` 中有约 80～90 处直接依附在即将被 S5 删掉的 `literalOnly`/`literalValued`/`assertCompat`/`checkLit` 分支上。因此建议在 §9 表中为 `R` 增列参考演进区间 **`226 → ≤ 130`**（注明随旧三叉分支删除自然消解，由回归测试与矩阵守住行为）。
+
+---
+
+#### 问题 4：6 个字面量函数与 `exprDiverges` 的合并前提（§4.2）
+
+- **实测环境与命令：** 于 `HEAD` (`9734257`) 导出副本运行 `node compiler/tools/recheck_q3_q8_q9_q10.ts`，对全量 v2.1 活跃语料（`tests/spec_corpus` 492 文件 + `seed_10` 10 文件 + `library/std` 28 文件 + `benchmarks` 40 文件，共 **5,206 个唯一表达式节点**；若含只读归档 `library/archive/v2.0_std` 则为 **13,629 个节点**）逐节点比对 6 个字面量函数、`typeOf` 与 `exprDiverges`。
+
+1. **6 个字面量函数的实测分布与分叉点（5,206 个 v2.1 表达式节点）：**
+   - 命中计数：`literalOnly = true` **1,170 处**；`scalarLiteralOnly = true` **1,163 处**；`literalValued = true` **1,173 处**；`literalFamily !== null` **1,139 处**；`literalNaturalType !== null` **1,558 处**；`inferLiteralTargetType !== null` **1,099 处**。
+   - **分叉点 1（`literalOnly = true` 且 `typeOf !== null`）：26 处**，仅含 3 种表达式：
+     - `0..3` 区间（`BinaryExpr(".."/"..=")`）：`typeOf` 返回 `Range<i64>`，而 `literalNaturalType` 返回无参 `Range`；
+     - `[1, 2]` 数组字面量（`ArrayLitExpr`）：两者均返回 `[N]i64`；
+     - `1 < 2` 字面量比较（`BinaryExpr("<"/"==")`）：两者均返回 `bool`。
+   - **分叉点 2（`literalValued = true` 但 `literalOnly = false`）：10 处**，全部是各分支均为字面量的 `IfExpr`/`MatchExpr`（如 `E0345-N4.jn:9:16`、`B02_http_parser.jn:15:24`）。在 S5 中，`IfExpr`/`MatchExpr` 直接在 `check` 中向各分支下推 `want`，在 `synth` 中若全分支为无约束字面量则无 `lubTy` 报 `E0312`，完全无需 `literalValued`。
+   - **分叉点 3（`literalOnly = true` 但 `scalarLiteralOnly = false`）：7 处**，全部是 `ArrayLitExpr`（如 `E0226-P3.jn:12:19`）。`scalarLiteralOnly` 在现行代码中仅用于阻止 `[1, 2] + [3, 4]` 被当成标量算术折叠；在 S5 中，`ArrayLitExpr` 在算术二元运算下无 `Add` 实现直接报 `E0339`/`E0345`，无需 `scalarLiteralOnly`。
+   - **分叉点 4（`literalNaturalType` 与 `typeOf` 均非 null 但结果不同）：22 处**，除 `0..3` 外，其余全部是**一侧已定型、一侧为字面量的二元运算**（如 `E0342-P1.jn:9:20` 的 `n + 1`，其中 `n: usize`，`typeOf` 正确返回 `usize`，而 `literalNaturalType` 盲目递归到右操作数 `1` 返回 `i64`）。这恰恰证明 `literalNaturalType` 本身是有缺陷的补丁，在 S5 双向定型中由左操作数 `probeType(left) = usize` 作为右操作数 `want` 彻底消除。
+   - **分叉点 5（`literalFamily !== null` 但 `inferLiteralTargetType === null`）：40 处**，全部为 `NullExpr` 与负整数字面量 `UnaryExpr("-", intLit)`。在 S5 中，无约束字面量统一在 `synth` 末尾报 `E0312`，唯一仍需默认落 `i64`/`f64`/`String` 的位置只剩 **未加注解的 `const NAME = expr`**（`core/01 §1.1` 第①条）与 **`ForStmt` 顶层未加括号区间 `for i in 0..n`**，直接写在这两处产生式入口即可，6 个函数可 100% 退役。
+
+2. **`exprDiverges(e)` vs `isNeverTy(typeOf(e))` 的实测分叉（5,206 个节点，详见发现 `S5-T4`）：**
+   - `exprDiverges = true` 共 **19 处**，`isNeverTy(typeOf) = true` 共 **12 处**，两者相等仅 **10 处**，分叉 **11 处**：
+     - **9 处** `exprDiverges = true` 而 `typeOf != never`：全部是 handler 块发散的 `CatchExpr`（`E0347-P1.jn:36:16` `typeOf = i64`、`E0707-N1.jn:15:5`、`W0708-N1.jn:15:5`、`library/std/{fs,io,net,process}/mod.jni` 6 处）。原因是 `decl_check.ts:4891` 把 `blockDiverges(e.handler)` 的 `CatchExpr` 算作整条表达式发散，以放行 `fn main() -> i64 { compute(21) catch err { panic(...) } }`（无 `return` 关键字）；但 `CatchExpr` 本身的值类型是成功路径解包后的 `i64`，绝不能定型为 `never`。
+     - **2 处** `isNeverTy(typeOf) = true` 而 `exprDiverges = false`：`E0337-N1.jn:10:3` 与 `E0337-N2.jn:8:3`（非穷尽 `MatchExpr`，唯一分支为 `return 1`）。原因是 `typeOf` (`:4438`) 未检查 `matchExhaustive` 即返回 `never`，而 `exprDiverges` (`:4887`) 检查了 `matchExhaustive`。
+     - **潜在分叉（`DivergeExpr`）：** `typeOf` (`:4391`) 返回 `never`，`exprDiverges` (`:4881–4900`) 漏了 `DivergeExpr` 分支返回 `false`。
+   - **合并前提：** ① `MatchExpr` 在 `synth`/`check` 中必须滿足 `matchExhaustive` 且全臂 `never` 才定型为 `never`（非穷尽定型为 `OPAQUE`）；② 块尾隐式返回检查（`blockDiverges`）对 `isNever(e.ty)` 之外保留尾表达式为 handler 发散 `CatchExpr` 的兼容分支（或在 `S5b0` 修正 `E0347-P1.jn` 等语料）。
+
+---
+
+#### 问题 5：`probeType` 的无副作用保证（§3.1、§4.1）
+
+逐行审计 `decl_check.ts` 中 `typeOf` (`:4195–4470`)、`sigOf` (`:3064–3596`)、`instantiateSig` (`:2935–3062`)、`memberSig` (`:3609–3845`)，现行代码在求类型过程中共有 **4 类副作用**：
+
+1. **直接发射诊断 `diag(...)`（8 处代码点，实测在 `spec_corpus` 单次探测触发 11 次）：**
+   - `instantiateSig`：`:2947` (`E0515` 显式类型实参不满足约束)、`:2953` (`E0347` 显式类型实参未定义)、`:2998` (`E0345` 实参类型冲突)、`:3025/3032/3042` (`E0515` 推导实参不满足约束)；
+   - `sigOf`：`:3204` (`E0515` 关联调用接收者约束)、`:3566` (`E0339` trait 方法不存在)；
+   - `typeOf`：`:4245` (`E0345` 逻辑与/或非 `bool`)、`:4413` (`E0345` 一元 `!` 非 `bool`)。
+   - 实测触发文件：`E0339-N3..N7.jn`、`E0345-N4.jn`、`E0345-N13.jn`、`E0511-N5.jn`、`E0515-N4..N5.jn`、`E0516-N3.jn`。
+2. **调用图与构造记录 `noteCall` / `noteCtor`（15 处代码点，实测在 v2.1 活跃语料单次探测触发 `noteCall` 192 次、`noteCtor` 2 次）：**
+   - 位于 `:3074, 3080, 3088, 3093, 3097, 3233, 3241, 3259, 3551, 3580, 3816, 4291, 4340, 4383`。虽然 `callGraph` 使用 `Set` 去重，但 `probeType` 若在分支试探中途调 `noteCall` 会污染调用图。
+3. **模块级可变状态写入（3 处）：**
+   - `instUndet = true` (`:2918`)、`assocAmbig.set(...)` (`:3385`)、`assocOverlap.add(...)` (`:3381`)。
+4. **审计计数 `skip(...)`（1 处）：** `:3271`。
+
+**S5 无副作用实现方案（不复制代码）：**
+- `synth` 与 `probeType` 共享同一套实现，通过上下文标志 `probing: boolean`（或 `mode: "probe" | "commit"`）区分：
+  - 当 `probing === true` 时：不写入 `e.ty`/`e.coerce`/`e.inst`、屏蔽 `diag(...)` / `noteCall(...)` / `noteCtor(...)` / `skip(...)` / `assocAmbig.set(...)`；
+  - 探测完成后，父节点选定唯一目標类型 `want`，对子节点执行唯一一次 `commit` 模式的 `check(child, want, env)`（或 `synth(child, env)`），所有诊断、调用图记录与 `e.ty`/`e.coerce`/`e.inst` 均在此唯一 `commit` 遍落盘。
+
+---
+
+#### 问题 6：`coerce?: readonly Coercion[]` 的复合链与挂点（§3.1）
+
+1. **规范与现有语料中的复合转换链：**
+   - **规范依据：** `core/01_types.md` §1.4 第 2 条 (`:145–155`) 明确定义类型兼容关系 $S \preceq T$ 为偏序（自反、反对称、**传递**），包含数值拓宽、字面量窄化/定型、数组到切片视图转换、`T -> T?`（可空提升）、`T -> T!E` / `E -> T!E`（结果提升）、`T -> dyn Trait`（动态擦除）。
+   - **常见 2～3 步复合链实例：**
+     - `[LitWiden(i64), NullLift(i64?)]`：`val x: i64? = 1`（`E0337-P2.jn` 等）；
+     - `[LitWiden(i64), ResultLift(i64!MyErr)]`：在 `-> i64 ! MyErr` 函数中 `return 0`（`E0707` 语料）；
+     - `[NumWiden(i64), NullLift(i64?)]` / `[NumWiden(i64), ResultLift(i64!E)]`：`val x: i64? = a_i8`；
+     - `[ArrayToSlice([]u8), NullLift(([]u8)?)]`：`soundness_matrix.ts:98` 中的 `val ov: ([]u8)? = a`（其中 `a: [4]u8`）；
+     - `[LitWiden(i64), ToDyn(Trait)]`：将整数字面量直接赋给 `dyn Trait` 位（当 `i64` 实现 `Trait`）。
+2. **控制流壳（`if`、`match`、`catch`、`??`）不挂 `coerce` 的完备性核查：**
+   - **存在两个边界情况（已登记为 `S5-T2`）：**
+     - **边界 A（`check` 下推缺失）：** 若外层有 `want`（如 `val x: i64? = a_opt_i8 ?? b_i8`），`BinaryExpr("??")` 和 `CatchExpr` 必须在 `check(e, want)` 中把 `want` 下推给左路解包类型与右路分支尾；若按 §4.1 现文漏了下推而在壳上算 `solveCoerce`，就会把 `coerce` 挂在 `??` / `catch` 壳上。
+     - **边界 B（`synth` 合流回填缺失）：** 若外层无 `want`（如 `val x = if c { a_i8 } else { b_i16 }`），`synth(IfExpr)` 探出 `lubTy = i16` 后，必须回头对 then 尾执行 `check(thenTail, i16)` 以在 `a_i8` 叶子上挂 `[NumWiden(i16)]`；若外层随后又有 `want = i64?`（如直接走 `check(IfExpr, i64?)`），则直接将 `i64?` 下推到两个分支尾，then 尾叶子一次挂上 `[NumWiden(i64), NullLift(i64?)]`，壳本身始终不挂 `coerce`。
+
+---
+
+#### 问题 7：12 类值位置表的自复核（§4）
+
+对照 `next/00_syntax_and_control_flow.md` 附录 A（`:534–762`）全部 EBNF 产生式逐条核对 §4 的 12 类表：
+
+1. **产生式逐项核查结果：**
+   - **`NewOption`（`:680`，`NewOption = Ident ":" Expr`）：** 归在第 9 类（`:165` `new(level: l, align: a)` 选项 `want = usize`）。**边界发现：** 当选项名未知（如 `new(foo: 1) heap x`）时，现行 `decl_check.ts:6748–6754` 报 `E0308` 后未检查 `o.value`；S5 为满足 §3.3“所有值表达式 `e.ty` 均非空”断言，对未知选项的 `o.value` 须以 `want = OPAQUE`（或走 `synth`）定型。
+   - **`ErrorVariant` 字段默认值（`:553`，`ErrorVariant = Ident [ FieldList ]`，其中 `FieldList -> FieldDecl = ... [ "=" Expr ]`）：** 第 3 类（`:159`）只写了“`StructDecl` 字段默认值 `f: T = e`”，漏写了 `ErrorDecl` 记录变体的字段默认值（现行 `decl_check.ts:7458` 对 `ErrorDecl` 的 `v.fields` 已执行相同的默认值检查）。
+   - **`PatternLiteral`（`:743`，`PatternLiteral = [ "-" ] IntLit | [ "-" ] FloatLit | StringLit | BoolLit | "null"`）：** 在 AST 中属于 `Pattern` 而非 `Expr`（故不在 §3.3 `CoreExpr.ty` 断言范围内），但在语义上受 `core/01_types.md` §1.1 第⑦条（`:29`“`match` 分支模式字面量由被匹配表达式的类型约束”）支配，现行由 `checkPatternShape` (`:4485`) 对照 `scrutinee.ty` 校验，建议在 §4 第 6 类或表注中点明。
+   - **结构体成员 `InvariantClause` / `InvariantBlock`（`:560–561`）：** 第 11 类（`:167`）写了“`requires` / `ensures` / `invariant` / `assert`：`want = bool`”，但现行 `decl_check.ts` 只检查了函数 `contracts` (`:7504`) 和循环 `invariants` (`:7160, 7252`)，**在 `StructDecl` (`:7453`) 中漏检了结构体成员 `InvariantDecl` 的表达式**！S5 必须遍历结构体 `InvariantDecl`（`want = bool`），否則其内部表达式 `e.ty === undefined` 会触发 §3.3 断言失败。
+   - **`.jni` 单行契约测试 `BlueprintTest`（`:750`，`BlueprintTest = "test" Expr ( "==" | "!=" | "throws" ) Expr ";"`）：** 顶层声明项，左表达式走 `synth`，右表达式在 `==`/`!=` 下与左表达式对称定型、在 `throws` 下为错误类型/值，需在 §4 第 11 类补列。
+   - **`OldExpr`（`:705`，`"old" "(" Expr ")"`）：** 已在第 11 类（`:167`）列出，`e` 走 `synth(e)`（在 `ensures` 契约上下文内），`OldExpr.ty = e.ty`。
+2. **第 10 类区间与 `for` 绑定描述修正：** 见发现 `S5-T3`。
+
+---
+
+#### 问题 8：`S5a` 零 diff 与 3 处规范化搬家的关系（§3.2、§7）
+
+- **结论：** 把 3 处规范化改动（`D1`、`D2`、`D3`）从 `S5a` 移到 `S5b0` 是守住 `S5a` 零 diff 的**必要条件，但不是充分条件**。
+- **实测反例（于 `9734257` 导出副本复现，证明若不修 `S5-T1` 的反射遍历，`S5a` 只挂 `e.ty` 也会破坏零 diff）：**
+  1. **反例 1（`.jni` `TraitDecl` + `.jn` `ImplDecl` 误报 `E0507`）：**
+     - 代码：配对 `.jni` 中定义 `pub trait Validator { fn check(x: i64) -> bool requires x >= 0; }`，`.jn` 中定义 `impl Validator for MyVal { fn check(x: i64) -> bool requires x >= 0 { return x > 0; } }`。
+     - 原因：`checkDeclRules` 只遍历 `.jn` 的 `file.items`（`:7587` 先对 `ImplDecl` 的方法运行 `visitFn` 挂上 `e.ty`，`:7592` 再调 `checkTraitImpl`），而配对 `.jni` 中的 `TraitDecl` 通过 `findTrait` (`:7761`) 从 `pairedBlueprint` 取得，其 `requires` AST 从未被遍历挂 `ty`。`decl_check.ts:7726` 的 `keyOf` 用 `Object.keys(n).sort()` 序列化两侧契约 AST 时，只跳过了 `k === "span"`，导致 `impl` 侧序列化出 `ty:{kind:"TypePrim",name:"bool"}` 而 `trait` 侧无 `ty`，`keyOf` 不相等，在 `:7806` **凭空误报 `E0507_IMPL_PRECONDITION_STRENGTHENED`**！
+  2. **反例 2（`new heap x` 在 `val x: i64?` 上重复报或误报 `W0301`）：**
+     - 代码：`val x: i64? = 1; val p: heap (i64?) = new heap x;`（同 `W0301-P1.jn` 模式）。
+     - 原因：`sema/check.ts:81` 先运行 `checkDeclRules`，在 `NewExpr` 上挂合成类型节点 `e.ty = { kind: "TypeRef", name: "heap", args: [{ kind: "TypeNullable", inner: i64 }] }`（该合成节点无外层 `TypeTuple` 括号包装）；随后 `sema/check.ts:104` 运行 `checkTypeWellformed(core)`，其 `walk` (`type_wellformed.ts:134, 151`) 用 `Object.values(node)` 遍历整棵 `CoreFile`，走进 `NewExpr.ty` 并把合成的 `TypeRef("heap", [TypeNullable])` 当作源码中未加括号的 `heap i64?` 类型注解，**多报出第 2 条 `W0301_PREC_AMBIGUOUS_TYPE`**！若源码写的是类型推导 `val p = new heap x;`，则从 **0 条诊断变成误报 1 条 `W0301`**！
+- **修复成本：** 极低且完全确定——只需在 `S5a` 按 `S5-T1` 建议，在 10 处通用反射遍历与 `keyOf` 中统一跳过 `NON_CHILD_KEYS = new Set(["span", "ty", "coerce", "inst", "grouped", "pipe"])`，即可 100% 保证 `S5a` 全量语料、矩阵、探针零 diff。
+
+---
+
+#### 问题 9：外部不透明值的安全边界（§3.3、§5.1、§10）
+
+- **实测环境与命令：** 于 `HEAD` (`9734257`) 导出副本运行 `node compiler/tools/recheck_q3_q8_q9_q10.ts` 与 `node compiler/tools/recheck_details.ts`，统计全仓 `typeOf(e, env) === null` 且属于外部模块成员访问/调用（`external` 桶）的精确分布。
+- **全仓实测数据：**
+  1. **`library/std/`（14 对 `.jn`/`.jni`，1,630 个表达式节点）：`external = 0` 处**（标准库内部无任何未解析外部成员）。
+  2. **`benchmarks/seed_10`（10 对）与 `benchmarks/corpus_25`（25 对）：`external = 0` 处**。
+  3. **`benchmarks/stage3_spin` 与 `stage4_native`（`B20`、`B21`、`B24`）：`external = 29` 处**（根因是这 3 个基准的 `.jni` 使用了旧版 `@apply(codec::binary)` 语法，解析 `.jni` 报 `E0105` 导致 `checkFile` 未挂载配对蓝图，使 `types.Span` 等同模块导出类型落入未解析分支）。
+  4. **`tests/spec_corpus/`（492 个文件，1,829 个表达式节点）：`external = 68` 处（分布在 22 个文件）**，按成因精确分为 3 类：
+     - **第 I 类（33 处，11 个文件）：`import std.{io,fiber,net,sync}` 标准库模块限定调用**（`E0204-N2..N9, P7` 中的 `fiber.spawn(...)`、`E0224-N1, P1`、`E0506-N1`、`W0708-P1` 中的 `io.println(...)`）。根因是 `package.ts:572, 703` 未替测试包自动挂载 `library/std/*/mod.jni`，且 `decl_check.ts` 仅识别 `use std.io.{println}` 直接导入，未解析模块名限定调用 `io.println(...)`。
+     - **第 II 类（20 处，8 个文件）：`import c "..." as m` C FFI 外部调用与字段访问**（`E0204-N1, N3, N4, P1..P3`、`E0505-N1, N2, P1`、`W0710-N1`，如 `return m.sqrt(x)`、`audit.log(x.id)`）。按 `surface/02_modules_and_blueprint.md` §3.4 / §7 第 7 条，无配对契约的 `import c` 属于单模块证明边界外的外部 C 符号。
+     - **第 III 类（15 处，3 个文件）：专门测试模块缺失/循环依赖的用例**（`E0502-N2` 6 处 `a.x()`、`E0315-P2` 3 处故意导入不存在的 `geo.shapes.{Point}` 测试 `return p.x`、`E0204-N5..N8` 6 处多文件子目录 `worker.submit`）。
+  5. **`corpus.ts:44–46` (`specCorpus()`) 装载器缺口：14 个多文件目录用例**（`E0204-N2, N5..N9, P7, P8`、`E0504-N1, P1`、`E0513-N1, P1`、`E0514-N1, P1`）含有 `dep/`、`worker/`、`b/` 等子目录 `.jni`/`.jn`，`specCorpus()` 仅用 `readdirSync(p)` 扫顶层而未递归子目录（`package.ts` 的 `checkProject` 会递归加载，但 `jrt` 独立调 `specCorpus()` 时漏装了子目录 `.jni`）。
+
+- **供用户裁定的 3 个候选保守规则及其实测代价（本复核不代选）：**
+
+| 候选方案 | 规则定义 | 安全性质 | 实测需调整的现有用例数（`9734257`） |
+| :--- | :--- | :--- | :--- |
+| **候选 A（维持现行 `surface/02 §7` 第 7 条豁免 + 补齐装载缺口）** | 外部 `OPAQUE` 节点在无显式类型矛盾时放行类型兼容与移动/借用检查；同时在 `S5b0` 补齐 `corpus.ts` 子目录递归与 `std` 模块限定签名解析（将第 I 类 33 处转为真实已知类型） | 符合 `surface/02 §7` 第 7 条“单模块证明边界”；但 `import c` 外部函数返回值若直接赋给视图类型（如 `val s: str = c_fn()`）仍不被拦截 | **0 个**（`spec_corpus`、`library/std`、`benchmarks` 均无需改用例） |
+| **候选 B（按上下文 `want` 定向约束 + 禁止无类型外部值流入视图逃逸/堆擦除位）** | 1. 若外部 `OPAQUE` 值处于有显式 `want` 的位置（如 `return m.sqrt(x)` 在 `-> f64` 函数内，或 `val v: T = ext()`），采纳 `want` 作为该节点的有效类型参与后续所有权/移动/擦除检查；<br>2. 若无 `want`（或 `want` 本身是借用视图 `str`/`[]T` 或 `heap dyn`），禁止未知外部值直接作为视图返回或装入 `heap`/`shared`（报 `E0207`/`E0203`） | 既允许 `return m.sqrt(x): f64`、`audit.log(x)` 等标量/void FFI 正常通过，又堵住外部 `OPAQUE` 值伪造静态视图逃逸或绕过 `dyn` 擦除拦截的漏洞 | **0 个**（实测现存 68 处 `spec_corpus` 外部节点无一处将外部值当作视图返回或装入 `heap dyn`，误伤数 = 0） |
+| **候选 C（一刀切最严保守：凡 `OPAQUE` 一律视为 `View=yes ∧ UniqueMove=yes ∧ TrivialCopy=no`）** | 任何 `e.ty === OPAQUE` 的值一律按“含借用视图 + 唯一移动资源 + 非平凡拷贝”处理：禁止从函数返回（`E0207`）、禁止装入 `heap`/`shared`（`E0203`）、禁止二次使用（`E0209`）、禁止赋给 `TrivialCopy` 约束位 | 绝对 fail-closed，无需区分上下文 `want` | **7 个正例文件（20+ 处节点）将被误伤报错**，包括 `E0204-P1..P3.jn`、`E0505-P1.jn`（`return m.sqrt(x)` 误报 `E0207`）、`E0315-P2.jn`（`return p.x` 误报 `E0207`）、`W0708-P1.jn`；且局部已报 `E0311` 的 `OPAQUE` 变量会级联爆出 `E0207`/`E0209` |
+
+---
+
+#### 问题 10：`grouped?: true` 与 S5 定型规则的边界（S4 §2、S5 §4）
+
+1. **S4 §2 的 7 处在 S5 中的落点：**
+   - **落在 S5 `decl_check` 内的有 5 处：**
+     - `#1` `ForStmt` 迭代源 `!iter.grouped`（`decl_check.ts:7166`）：决定 `(r).iterate()` 与 `iter fn` 调用是否合法；
+     - `#2` `CallExpr(pipe: true)` 左端流源 `!left.grouped`（`decl_check.ts:6862`）：决定 `(gen()) |> take(3)` 报 `E0349`；
+     - `#3` `VarStmt` `isNominal(s.value)` `!e.grouped`（`decl_check.ts:7319`）：决定 `val x = (Point { x: 1 })` 报 `E0311`；
+     - `#4` `synth`/`check` 中 `UnaryExpr("-")` 拼合整数字面量 `!e.operand.grouped`（`decl_check.ts:4406, 6162, 6423`）：决定 `-(128)` 在 `i8` 下不拼合为 `-128` 而报 `E0313`；
+     - `#5` `ForStmt` 顶层区间 `a..b` 默认 `i64` `!iter.grouped`（`decl_check.ts:7166`）：决定 `for i in (0..3)` 不享默认 `i64` 而报 `E0312`。
+   - **不在 S5 `synth`/`check` 内的有 2 处：**
+     - `#6` `diverges` 中 `while (true)` 的 `!s.cond.grouped`（在 `decl_check.ts:4905` 控制流发散判定中）；
+     - `#7` `type_wellformed.ts:54` 的 `heap (T?)`（在 `TypeExpr` 的单元素 `TypeTuple` 上，不在 `CoreExpr` 上）。
+2. **全仓扫描发现的额外括号敏感点（第 8、9 处及 3 处历史漏剥括号 bug）：**
+   - **额外点 #8（需守住零 diff）：`new stack ([n]T { fill: v })`（`decl_check.ts:4309, 6757`）：** 现行代码直接检查 `e.operand.kind === "ConstructExpr" && e.operand.head.kind === "ArrayHead"` 而未剥括号，因此 `new stack ([10]i64 { fill: 0 })` 加括号会报 `E0309`。S4 剥掉 `GroupExpr` 后，S5 必须在 `NewExpr(stack)` 检查 `!e.operand.grouped` 才能保持行为不变。
+   - **额外点 #9（下标切片加括号）：`a[(0..3)]`（`decl_check.ts:4294, 6052, 7039`）：** 现行 `a[0..3]` 合法，但 `a[(0..3)]` 因 `:6052` 在 `ixU` 剥括号前先调了 `checkLit(ix, ISIZE)`，落入 `GroupExpr -> BinaryExpr("..")` 报 `E0312`。S5 若将 `want = Range<isize>`（或切片下标端点 `isize`）统一传入 `BinaryExpr(".."/"..=")`，将自然消除这一不对称（在全量语料中无锁死 `a[(0..3)]` 报错的负例，零回归冲击）。
+   - **3 处因现行忘剥 `GroupExpr` 导致的漏检（S4/S5 剥除 `GroupExpr` 后自动修复）：**
+     - `1_i64 << (-1)`（`:6408` 直接查 `e.right.kind === "UnaryExpr"` 未剥括号，导致负移位位宽加括号后漏报 `E0313`）；
+     - `new heap (fn[x]() => x)`（`:6783` 直接查 `e.operand.kind === "ClosureExpr"` 未剥括号，导致堆闭包借用捕获加括号后漏报 `E0205`）；
+     - `new heap (own p)`（`:6808` 直接查 `e.operand.kind === "OwnExpr"` 未剥括号，导致冗余装箱加括号后漏报 `E0306`）。
+
+---
+
+#### 问题 11：`D1`～`D13`、`T1`～`T4` 延后问题逐项核对（§6）
+
+对照 [`docs/tests/2026-11-06_r15_deferred_issues.md`](../tests/2026-11-06_r15_deferred_issues.md) 逐项核对 S5 §6（`:236–249`）：
+
+| 台账编号 | 台账问题摘要 | S5 §6 子步与机制核对 | 复核结论与实施注意点 |
+| :--- | :--- | :--- | :--- |
+| `D1` | `substSelf` 漏递归 `TypeFn`/`TypeDyn` (`decl_check.ts:291–312`) | `S5b0`：补齐 `TypeFn`/`TypeDyn` 分支 | **完全闭合** |
+| `D2` | `TypeFn` 兼容性忽略错误域 (`decl_check.ts:5104–5108`) | `S5b0`：`compat`/`typeSame` 补 `errorCompat(w.ret.error, a.ret.error)` | **闭合**（需按问题 2 在 `normalize` 中同步展开 `ret.error` 内的类型别名） |
+| `D3` | `typeSame` 3 处通配 (`:5185, 5201, 5205`) | `S5b0`：删通配，比较规范化后的 `ctor/params/brand`、`len`、`error` | **闭合**（**注意：** 必须按问题 2 同步修 `NewExpr` `:4317, 4321` 保留 `params: e.head.params, brand: e.head.brand`） |
+| `D4` | 泛型关联调用 `Box::make(b)` 漏传形参模态 (`:7016`) | `S5d`：管道与普通/泛型关联调用统一走 `CallExpr` 形参模态路径 | **完全闭合** |
+| `D5` | 复合字面量遮蔽外层不兼容 (`:5238, 5672`) | `S5b2`：删除 `literalOnly`/`literalValued` 豁免，由 `check(e, want)` 统一比较 | **完全闭合** |
+| `D6` | `dyn Trait` 擦除漏检字段/构造/元组/数组初始化位 (`:2070`) | `S5b2`：擦除改为 `ToDyn(Trait)` 转换规则，在任何产生 `ToDyn` 处统一跑 `checkErasure` | **完全闭合** |
+| `D7` | 跨作用域同名局部 `struct` 缓存碰撞 (`:1926`) | `S5a`（或 `S5b0`）：`trivialCopyStructCache` 改用 `StructDecl` AST 引用作 `WeakMap` 键 | **完全闭合**（若改缓存键影响极少数跨作用域负例诊断，放 `S5b0` 更稳妥） |
+| `D8` | 泛型方法内移动泛型字段及借用调用实参移动漏检 | `S5c`：`ownership_checker` 消费 `e.ty`/`e.inst` | **闭合**（**注意：** 除删 `typeParamNames` 豁免外，`ownership_checker.ts:2425` `checkCallArgs` 需消费 `e.inst`/`e.ty` 取得方法形参模态，替代手写 `inferType`） |
+| `D9` | 视图字段经可空链/解包投影后 `Origin` 降级为 `Unknown` | `S5c`：投影链（`FieldExpr`、`IndexExpr`、`UnwrapExpr`、`OptionalChain`）保留根 `Origin` | **完全闭合** |
+| `D10` | `match` 不可反驳绑定模式整包吸收静默吞掉部分移动 (`:2322`) | `S5c`：删除 `patternBindsWholeValue` 整包豁免，先跑 `checkExprConsume(scrutinee)` | **完全闭合** |
+| `D11` | `checkPipe` 漏调 `applyCallAbsorb` (`:6938`) | `S5d`：删除 `checkPipe`，管道在 `Core` 层即为 `CallExpr(pipe: true)`，复用统一调用吸收路径 | **完全闭合** |
+| `D12` | `TypeApp` 缺 `implementsTrait` 致泛型容器 `==` 恒 `false` (`gen.ts:1388`) | `S5b1` + `S5e`：`CallInst` 挂字典，后端按 `inst` 走结构相等/字典派发 | **完全闭合** |
+| `D13` | `&&`/`||` 短路右操作数未解盒 (`gen.ts:1192`) | `S5b1` + `S5e`：`LogicalUnbox` 记入 `inst`，后端统一按 `inst` 解盒 | **完全闭合** |
+| `T1` | `jrt` 独立实现第 2 套 `collectProjectJni`/`extractImplMethods` (`corpus.ts:154, 487`) | `S5e`：`jrt` 复用前端模块图与 `CoreFile` | **完全闭合** |
+| `T2` | `soundness_matrix.ts` 靠 `includes("Error:")` 判负例 | `S5b0`：改为精确断言期望诊断码集合 | **完全闭合** |
+| `T3` | `patch_census.py` 漏扫 `compiler/src/` 下其他文件與 `P-25` 标签 | `S5b0`：扫描范围扩至 `compiler/src/**/*.ts`，正则纳入 `P-\d+` | **完全闭合** |
+| `T4` | `regress.ts` 未接入 `soundness_matrix.ts` 与 `patch_census.py` | `S5b0`：并入 `regress.ts` 主流程 | **完全闭合** |
+
+---
+
+### T.3 复核结论
+
+- **结论：改后实施（`S5-T1`～`S5-T7` 均无需大改架构，可在 S5 文档微调与对应子步实施中直接收口；问题 9 的外部不透明值保守规则请用户在候选 A / B / C 中拍板）。**
+- **必须守住的实施硬约束：**
+  1. **`S5a` 零 diff 前提（`S5-T1`）：** 在挂载 `e.ty`/`e.coerce`/`e.inst` 的同批提交中，必须将 10 处通用 AST 反射遍历与 `decl_check.ts:7726` 的 `keyOf` 改为跳过 `NON_CHILD_KEYS`；
+  2. **`S5b0` 规范化前提（问题 2）：** 在收紧 `typeSame` (`:5185`) 比较 `TypeRef.params/brand` 时，必须同步修复 `NewExpr` (`:4317, 4321`) 保留 `params: e.head.params, brand: e.head.brand`；
+  3. **`S5b2` 控制流与发散前提（`S5-T2`、`S5-T3`、`S5-T4`）：** 补齐 `check` 下推列表与无 `want` 控制流合流后的分支尾 `check(armTail, lubTy)` 回填；`MatchExpr` 仅在穷尽且全臂 `never` 时定型为 `never`；保留尾位 `CatchExpr` handler 发散的返回出口判定。
+
