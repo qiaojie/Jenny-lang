@@ -121,6 +121,7 @@ const items: readonly [string, string, () => Run][] = [
   ["E27", "健全性矩阵·视图逃逸", () => simple(["tools/soundness_matrix.ts", "--matrix=view"])],
   ["E28", "健全性矩阵·类型", () => simple(["tools/soundness_matrix.ts", "--matrix=type"])],
   ["E29", "健全性矩阵·规则", () => simple(["tools/soundness_matrix.ts", "--matrix=rule"])],
+  ["E30", "Core 去糖", () => simple(["tests/core/lower_tests.ts"])],
 ];
 
 // ---------------------------------------------------------------------------
@@ -261,7 +262,7 @@ for (const [id, name, run] of selected) {
   if (!r.ok) failed += 1;
   rows.push(`| ${id} | ${name} | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
 }
-// --full：全量之外附跑 spec_corpus --cross-check（独立等价性腿，不计入 29 项分母）
+// --full：全量之外附跑 spec_corpus --cross-check（独立等价性腿，不计入门禁项分母）
 let extraFailed = 0;
 if (wantFull) {
   const t0 = performance.now();

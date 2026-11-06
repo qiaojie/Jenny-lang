@@ -3184,6 +3184,13 @@ function main(argv: readonly string[]): number {
     ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells()], verbose)
     : empty;
   const rule = only === undefined || only === "rule" ? runCells("rule", ruleCells(), verbose) : empty;
+  // R15 S4 零差异比对（tools/zero_diff.ts）：逐格写出状态、码、细节，一行一格
+  const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
+  if (dumpPath !== undefined) {
+    const lines = [...view.results, ...type.results, ...rule.results].map((v) =>
+      JSON.stringify({ id: `${v.matrix}/${v.id}`, status: v.status, codes: v.codes, detail: v.detail }));
+    fsWrite(dumpPath, lines.join("\n") + "\n");
+  }
 
   if (argv.includes("--emit-known")) {
     if (only !== undefined) {

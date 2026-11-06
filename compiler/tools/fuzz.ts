@@ -417,6 +417,8 @@ function main(argv: readonly string[]): number {
   const seed = arg(argv, "--seed", 1);
   const show = arg(argv, "--show", 5);
   const rng = mulberry32(seed);
+  const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
+  const dump: string[] | null = dumpPath !== undefined ? [] : null;
 
   // 种子：可解析、非 vnext 的单元中的 .jn 文件
   const seeds: { unit: Unit; main: string; ast: ModuleFile }[] = [];
@@ -467,6 +469,8 @@ function main(argv: readonly string[]): number {
     }
     const mu = withMain(sd.unit, sd.main, text);
     const ev = evaluate(mu);
+    // R15 S4 零差异比对（tools/zero_diff.ts）：逐个变异体记下检查结论与参考执行结论
+    dump?.push(JSON.stringify({ i, unit: sd.unit.id, desc, verdict: ev.verdict, memoryReject: ev.memoryReject, memCodes: ev.memCodes, bad: ev.bad?.detail ?? null, ill: ev.ill?.detail ?? null, unverified: ev.unverified, why: ev.why }));
     if (ev.verdict === "skip") {
       stat.skipped += 1;
       continue;
@@ -507,6 +511,7 @@ function main(argv: readonly string[]): number {
     }
   }
 
+  if (dumpPath !== undefined && dump !== null) writeFileSync(dumpPath, dump.join("\n") + "\n");
   const outIdx = argv.indexOf("--out");
   const outDir = outIdx >= 0 ? (argv[outIdx + 1] ?? null) : null;
   defects.forEach((d, i) => {
