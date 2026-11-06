@@ -532,6 +532,128 @@ test("stabilize：右值切片实参入槽后可重复读取与覆写，不误�
   rt.exit(S);
 });
 
+// ---- 栈 dyn 擦除来源（P-25 §3 第 2 条，v2.2）：一律取被擦除源的位置；字面量源取静态头 ----
+
+/** dynOf 的结果是位置引用（指向被擦除的源槽），不是值副本 */
+function assertLocTo(out: unknown, name: string): void {
+  assert.ok(out !== null && typeof out === "object" && "k" in out && out.k === "loc", `应返回 Loc，实得 ${JSON.stringify((out as { k?: string })?.k)}`);
+  assert.equal((out as unknown as { cell: { name: string } }).cell.name, name);
+}
+
+test("dyn 来源：普通记录取 Loc——覆写宿主 STALE_REF，出作用域 UAF", () => {
+  const rt = new Runtime();
+  rt.defineType("A", { fields: ["n"], hook: null });
+  rt.enter();
+  const r = rt.decl("r", rt.rec("A", { n: 3n }, S), true, S);
+  const d = rt.dynOf(rt.place(r, S), S);
+  assertLocTo(d, "r");
+  rt.val(d, S); // 宿主存活且未覆写：可读
+  rt.store(r, rt.rec("A", { n: 4n }, S), S);
+  expectViolation("STALE_REF", () => rt.val(d, S));
+  const d2 = rt.dynOf(rt.place(r, S), S);
+  rt.exit(S);
+  expectViolation("UAF", () => rt.val(d2, S));
+});
+
+test("dyn 来源：有存储的记录（视图字段 + Vec 字段）取 Loc，覆写宿主 STALE_REF", () => {
+  const rt = new Runtime();
+  rt.defineType("Bv", { fields: ["s", "o"], hook: null });
+  rt.enter();
+  const v = rt.decl("v", rt.vec("i64", S), true, S);
+  rt.push(rt.place(v, S), rt.int(7n, "i64"), S);
+  const r = rt.decl("r", rt.rec("Bv", { s: rt.asSlice(rt.place(v, S), S), o: rt.vec("i64", S) }, S), true, S);
+  const d = rt.dynOf(rt.place(r, S), S);
+  assertLocTo(d, "r");
+  rt.store(r, rt.rec("Bv", { s: rt.asSlice(rt.place(v, S), S), o: rt.vec("i64", S) }, S), S);
+  expectViolation("STALE_REF", () => rt.val(d, S));
+  rt.exit(S);
+});
+
+test("dyn 来源：只含视图的记录不再复制，取 Loc——覆写宿主 STALE_REF（P25-G2-N2）", () => {
+  const rt = new Runtime();
+  rt.defineType("Vo", { fields: ["s"], hook: null });
+  rt.enter();
+  const v = rt.decl("v", rt.vec("i64", S), true, S);
+  rt.push(rt.place(v, S), rt.int(7n, "i64"), S);
+  const r = rt.decl("r", rt.rec("Vo", { s: rt.asSlice(rt.place(v, S), S) }, S), true, S);
+  const d = rt.dynOf(rt.place(r, S), S);
+  assertLocTo(d, "r");
+  rt.store(r, rt.rec("Vo", { s: rt.asSlice(rt.place(v, S), S) }, S), S);
+  expectViolation("STALE_REF", () => rt.val(d, S));
+  rt.exit(S);
+});
+
+test("dyn 来源：切片变量不再拆包，取 Loc——覆写切片变量 STALE_REF（P25-G2-N5）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const v = rt.decl("v", rt.vec("i64", S), true, S);
+  rt.push(rt.place(v, S), rt.int(7n, "i64"), S);
+  const s = rt.decl("s", rt.asSlice(rt.place(v, S), S), true, S);
+  const d = rt.dynOf(rt.place(s, S), S);
+  assertLocTo(d, "s");
+  rt.store(s, rt.asSlice(rt.place(v, S), S), S);
+  expectViolation("STALE_REF", () => rt.val(d, S));
+  rt.exit(S);
+});
+
+test("dyn 来源：str 视图变量取 Loc；具名槽里的静态串就地规范化为视图、仍取 Loc——覆写 STALE_REF（P25-G2-N9）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const t = rt.decl("t", rt.string("abc", S), true, S);
+  const w = rt.decl("w", rt.asStr(rt.place(t, S), S), true, S);
+  const d1 = rt.dynOf(rt.place(w, S), S);
+  assertLocTo(d1, "w");
+  const s = rt.decl("s", rt.literal("abc"), true, S);
+  const d2 = rt.dynOf(rt.place(s, S), S);
+  assertLocTo(d2, "s");
+  const inSlot = rt.val(d2, S);
+  assert.ok(inSlot !== null && typeof inSlot === "object" && "k" in inSlot && inSlot.k === "view", "具名槽内的静态串应规范化为视图");
+  assert.equal(rt.text(inSlot, S), "abc");
+  rt.store(s, rt.literal("wxyz"), S);
+  expectViolation("STALE_REF", () => rt.val(d2, S));
+  rt.exit(S);
+  expectViolation("UAF", () => rt.val(d1, S));
+});
+
+test("dyn 来源：枚举取 Loc，出作用域 UAF", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const e = rt.decl("e", rt.enumv("Ed", "A", [3n]), true, S);
+  const d = rt.dynOf(rt.place(e, S), S);
+  assertLocTo(d, "e");
+  rt.val(d, S);
+  rt.exit(S);
+  expectViolation("UAF", () => rt.val(d, S));
+});
+
+test("dyn 来源：字面量直接擦除——绑定位（语句临时槽）与实参位（非位置右值）都取静态头，临时析构后仍可读", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const m = rt.tmark();
+  const bind = rt.dynOf(rt.tmp(rt.literal("abc"), S), S); // val d: dyn Tq = "abc"
+  const arg = rt.dynOf(rt.literal("abcd"), S); // td("abcd")
+  rt.tend(m, S);
+  for (const [out, text] of [[bind, "abc"], [arg, "abcd"]] as const) {
+    assert.ok(out !== null && typeof out === "object" && "k" in out && out.k === "view", "字面量源应产出静态视图");
+    assert.equal(rt.text(out, S), text);
+  }
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("dyn 来源：非字面量右值临时取语句临时槽的 Loc——语句结束后访问 UAF（P25-G2-N6）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const v = rt.decl("v", rt.vec("i64", S), true, S);
+  rt.push(rt.place(v, S), rt.int(7n, "i64"), S);
+  const m = rt.tmark();
+  const d = rt.dynOf(rt.asSlice(rt.place(v, S), S), S); // val d: dyn Tq = v.as_slice()
+  rt.val(d, S);
+  rt.tend(m, S);
+  expectViolation("UAF", () => rt.val(d, S));
+  rt.exit(S);
+});
+
 test("optChain：两级 ?. 链——中间物化值不再误当位置（J4），null 逐级短路", () => {
   const rt = new Runtime();
   rt.defineType("Nb", { fields: ["x"], hook: null });

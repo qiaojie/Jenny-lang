@@ -1810,16 +1810,21 @@ export class Runtime {
    * 右值（具体值）入语句临时——静态 E0207 已拦，此处兜底不扩展其寿命。
    */
   /** 每个字段都是视图，或又是这样的记录。标量、Vec 等拥有存储的记录不算。 */
-  private viewOnlyRecord(v: Value, seen: Set<Value> = new Set()): boolean {
-    if (v === null || typeof v !== "object" || !("k" in v) || v.k !== "rec") return false;
-    if (seen.has(v)) return false;
-    seen.add(v);
-    const fields = Object.values(v.f);
-    if (fields.length === 0) return false;
-    return fields.every((x) => isView(x) || this.viewOnlyRecord(x, seen));
+  /** 字符串字面量的 `.rodata` 静态头：不借任何槽（P-25 §3 第 2 条，Q7） */
+  private staticStrView(s: Extract<Value, { k: "str" }>): View {
+    return { k: "view", sb: s.sb, buf: null, cells: [], lo: 0, hi: s.sb.text.length };
   }
 
+  /**
+   * 栈 `dyn` 擦除（P-25 §3 第 2 条，`v2.2`）：一律取被擦除源的位置 `Loc`，
+   * Origin(dyn(x)) = PlaceRoot(x) ∪ Origin(x)，与 16B `{ data_ptr, vtable_ptr }` 同构。
+   * - 字面量源按源表达式判定：非位置的静态串右值，或解到语句临时槽里的静态串，产出静态头 `View`；
+   * - 具名槽里存着静态串（`var s: str = "abc"`）不算字面量源：就地规范化为 `View` 以便分派，仍返回 `Loc`，
+   *   出作用域 UAF、覆写 STALE_REF（`P25-G2-N9`）；
+   * - 其余（切片、`str` 视图、只含视图的记录、有存储的记录、非视图值、右值临时）返回 `Loc`。
+   */
   dynOf(v: Value, site: string, hint?: Value): Value {
+    if (!isLoc(v) && isStr(v) && v.sb.res === null) return this.staticStrView(v);
     let cur = v;
     for (;;) {
       if (!isLoc(cur)) {
@@ -1833,16 +1838,13 @@ export class Runtime {
     const inner = this.val(cur, site);
     const tempName = isLoc(cur) ? cur.cell.name : "";
     const temp = tempName === "<临时>" || tempName === "<右值临时>" || tempName === "<借用临时>";
-    // 静态 str / 切片视图不能指着语句临时：临时在分号处析构，dyn 还指着它就是 UAF。
-    // 槽里是视图值就取视图本身。指着槽，槽一死 dyn 就悬空。
     let out: Value = cur;
-    if (isView(inner)) {
-      out = inner;
-    } else if (isStr(inner) && inner.sb.res === null) {
-      out = { k: "view", sb: inner.sb, buf: null, cells: [], lo: 0, hi: inner.sb.text.length };
-    } else if (this.viewOnlyRecord(inner)) {
-      // 只含视图的记录可以取副本。含 Vec 或标量的记录必须留在宿主上，复制会丢写入或双重释放。
-      out = this.copy(inner);
+    if (isStr(inner) && inner.sb.res === null) {
+      if (temp) {
+        out = this.staticStrView(inner);
+      } else if (isLoc(cur) && cur.path.length === 0) {
+        cur.cell.value = this.staticStrView(inner);
+      }
     }
     const view = isView(out) ? out : isLoc(out) && isView(this.val(out, site)) ? (this.val(out, site) as View) : null;
     if (
