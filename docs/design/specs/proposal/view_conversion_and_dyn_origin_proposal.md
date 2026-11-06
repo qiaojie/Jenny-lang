@@ -1,7 +1,7 @@
 # 取消视图隐式构造与统一栈 `dyn` 来源提案（P-25）
 
-> **提案编号**：P-25（`v2`，2026-11-06）
-> **状态**：待定点复核（2026-11-06 用户已确认 [`s2_1b_r15_structural_plan.md`](../../../plan/s2_1b_r15_structural_plan.md) §3 的 Q1～Q6 及本提案评审新增的 Q7～Q10 全部按建议执行；`v2` 已按附录 A `claude-acceptance` 独立评审意见完成全量修订，修订对账见附录 B）
+> **提案编号**：P-25（`v2.1`，2026-11-06）
+> **状态**：待定点复核（2026-11-06 用户已确认 [`s2_1b_r15_structural_plan.md`](../../../plan/s2_1b_r15_structural_plan.md) §3 的 Q1～Q6 及本提案评审新增的 Q7～Q10 全部按建议执行；`v2` 已闭环附录 A 的 B1/B2/M1～M3 与 Minor 1～5，`v2.1` 已按附录 C 定点复核意见修订 N1～N3、n1～n4，对账见附录 B 与附录 D）
 > **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）——收回隐式借用视图构造、统一栈 `dyn` 的来源规则、明确块出口拦截块内局部令牌的诊断码，并新增内建方法 `[N]T.as_slice(self) -> []T`。
 > **来源**：[S2.1b-3 R15 不收敛报告](../../../tests/2026-11-05_s2_1b_3_convergence_report.md) §9（第 2 项、第 3.1 项、第 4.2 项）、[S2.1b-3 R15 结构收口计划](../../../plan/s2_1b_r15_structural_plan.md) §2 第 2 项 / §3 Q2～Q5 / §4 S1–S3。
 > **关联任务**：[`T-20261106-p25-proposal`](../../../handoff/T-20261106-p25-proposal.md)（提案起草与 `v2` 修订，`antigravity`）；[`T-20261104-r8-dict-fix`](../../../handoff/T-20261104-r8-dict-fix.md) / [`T-20261104-r8-dict-accept`](../../../handoff/T-20261104-r8-dict-accept.md)（独立评审、分段实施与独立验收）。
@@ -100,7 +100,7 @@
 
 | # | 语法位置 | `P-25` 精确定义 | 典型正例 / 反例 |
 | :-: | :--- | :--- | :--- |
-| 1 | **二元运算符与相等/比较公共类型** | • 相等/关系比较（`==`、`!=`、`<`、`<=`、`>`、`>=`）与内建字符串拼接 `+`（[`decl_check.ts:4364,5972`](../../../../compiler/src/verify/decl_check.ts#L4364) 要求两侧同为字符串类型且经 `compat` 双向兼容，无跨类型 `(String, str)` 内建或 `@operator("+")` 签名）要求两侧存在公共兼容类型 $C$（$T_a \preceq C$ 且 $T_b \preceq C$）或匹配显式 `@operator` 签名；<br>• `String` 与 `str` 无公共兼容类型，直接比较 `s_String == s_str` 或拼接 `s_String + s_str` 报 **`E0345`**（须写 `s_String.as_str() == s_str` 或 `s_String + String.from_str(s_str)`）；<br>• `literal` 与 `String` 的公共类型为 `String`，`literal` 与 `str` 的公共类型为 `str`，故 `s_String == "lit"`、`s_str == "lit"`、`s_String + "lit"` 均合法。 | ✅ `s_str == "ok"`<br>✅ `s_String == "ok"`<br>❌ `s_String == s_str`（`E0345`）<br>❌ `s_String + s_str`（`E0345`）<br>❌ `[1, 2] == sl`（`E0345`） |
+| 1 | **二元运算符与相等/比较公共类型** | • 相等/关系比较（`==`、`!=`、`\<`、`<=`、`>`、`>=`）与内建字符串拼接 `+`（[`next/10` 表 4](../next/10_builtins_registry.md#L166-L192) 内建算符登记与 [`decl_check.ts:5912-5978` `checkBinaryCompat`](../../../../compiler/src/verify/decl_check.ts#L5912-L5978) 要求两侧同为字符串类型且经 `compat` 双向兼容，无跨类型 `(String, str)` 内建或 `@operator("+")` 签名）要求两侧存在公共兼容类型 $C$（$T_a \preceq C$ 且 $T_b \preceq C$）或匹配显式 `@operator` 签名；<br>• `String` 与 `str` 无公共兼容类型，直接比较 `s_String == s_str` 或拼接 `s_String + s_str` 报 **`E0345`**（须写 `s_String.as_str() == s_str` 或 `s_String + String.from_str(s_str)`）；<br>• `literal` 与 `String` 的公共类型为 `String`，`literal` 与 `str` 的公共类型为 `str`，故 `s_String == "lit"`、`s_str == "lit"`、`s_String + "lit"` 均合法。 | ✅ `s_str == "ok"`<br>✅ `s_String == "ok"`<br>❌ `s_String == s_str`（`E0345`）<br>❌ `s_String + s_str`（`E0345`）<br>❌ `[1, 2] == sl`（`E0345`） |
 | 2 | **`if` / `match` / `??` 分支汇合类型（join）** | • 若外层上下文提供了期望类型 $W$（如 `val x: str = if c { "a" } else { s_str }`），各分支尾表达式分别按兼容关系 $T_{\text{arm}} \preceq W$ 校验；<br>• 若无外层期望类型（如 `val x = if c { e1 } else { e2 }`），序列与字符串分支仅允许同型汇合或 `(literal, str) → str`、`(literal, String) → String`（注：可空类型 `(T, T?) → T?` 与 `(T, null) → T?` 沿用 `core/01 §1.4` 既有规则，非本提案变更）；<br>• `(String, str)`、`([N]T, []T)`、`(Vec<T>, []T)` **不存在公共汇合类型**，无论有无外层标注均报 **`E0345`**。 | ✅ `val x = if c { "a" } else { s_str }`（定型为 `str`）<br>❌ `val x: str = if c { s_String } else { s_str }`（`E0345`）<br>❌ `val x: []i64 = if c { arr } else { sl }`（`E0345`） |
 | 3 | **泛型类型实参推导** | 调用点从实参类型 $A$ 向形参模式 $P$ 推导类型形参时（[`decl_check.ts` `unifyForParam`](../../../../compiler/src/verify/decl_check.ts#L2839)）：<br>• 形参为 `[]T`（`TypeSlice`）时，**只与 `[]U`（`TypeSlice`）合一**推出 `T = U`，绝不与 `[N]U`（`TypeArray`）或 `Vec<U>` 合一；传入 `[N]i64` 或 `Vec<i64>` 给 `fn g<T>(s: []T)` 时，`T` 不从该实参推出，随后实参兼容检查报 **`E0345`**；<br>• 形参为 `[N]T`（`TypeArray`）时，只与长度相等的 `[N]U`（`TypeArray`）合一。 | ✅ `g(arr.as_slice())`（推出 `T = i64`）<br>❌ `g(arr)`（`fn g<T>(s: []T)`，报 `E0345`）<br>❌ `g(vec)`（`fn g<T>(s: []T)`，报 `E0345`） |
 | 4 | **位置数组字面量 `[x, y]`（`ArrayLitExpr`，Q9）** | `[e1, ..., eN]` 的唯一静态类型是定长数组 `[N]T`（[`core/01 §2`](../core/01_types.md#L116)）。当期望类型为 `[N]W` 时，元素按 `W` 定向校验并检查长度等于 `N`；**当期望类型为 `[]W`（`TypeSlice`）时（包括绑定初值位 `val s: []i64 = [7, 2]` 与调用实参位 `takes_slice([7, 2])`），`[x, y]` 一律不兼容 `[]W`**，报 **`E0345`**（[`decl_check.ts:5685,5718`](../../../../compiler/src/verify/decl_check.ts#L5685) 删去 `\|\| w.kind === "TypeSlice"` 分支；用户已确认 Q9）。 | ✅ `val a: [2]i64 = [7, 2]`<br>❌ `val s: []i64 = [7, 2]`（`E0345`）<br>❌ `takes_slice([7, 2])`（`E0345`） |
@@ -125,7 +125,7 @@
    $$\text{Origin}(d) = \text{Origin}_{\text{view}}(d)$$
    （对形参 `d: dyn Tq` 为 `{In(d)}`，对局部绑定 `d` 为 `d` 已记录的 `Origin`），不叠加 `Place(d)` 或 `{d}`。
 3. **DO-3（`mut dyn Trait` 与 `heap dyn` / `gc dyn` 规则保持一致）**：
-   - 擦除为 `mut dyn Trait` 要求源位置 $x$ 为可变左值位置（`var` 或 `mut` 形参，否则报 `E0106`）且未处于冻结/借用状态（否则报 `E0202`）；在 `mut dyn` 活跃区间内，$\text{Origin}(\text{dyn}(x)) = \text{PlaceRoot}(x) \cup \text{Origin}(x)$ 覆盖的全部根进入 `MutBorrowed` 双向独占封锁（禁写/移交/再借 `mut` 报 `E0202`，禁直接只读访问原宿主报 `E0106`）；
+   - 擦除为 `mut dyn Trait` 要求源位置 $x$ 为可变左值位置（`var` 或 `mut` 形参，否则报 `E0106`）且未处于冻结/借用状态（否则报 `E0202`）；在 `mut dyn` 活跃区间（基线为绑定所在的词法块作用域，[`core/03 §3.2`](../core/03_views_and_origin.md)）内，$\text{Origin}(\text{dyn}(x)) = \text{PlaceRoot}(x) \cup \text{Origin}(x)$ 覆盖的全部根进入 `MutBorrowed` 双向独占封锁（禁写/移交/再借 `mut` 报 `E0202`，禁直接只读访问原宿主报 `E0106`）。特别是当可变视图变量 `var s: []i64` 擦除为 `val d: mut dyn Tm = s` 时，$\{s\} \subseteq \text{Origin}(d)$，故在 `d` 的词法作用域尚未结束的同一块内直接读 `s.len()` 会报 **`E0106`**（`P25-G2-N8`）；将 `val d: mut dyn Tm = s; d.shrink()` 放入内层块 `if true { ... }` 使 `d` 先出作用域释放 `MutBorrowed`，再在块外读 `s.len()` 则合法且写透生效（`P25-G2-P2` / 探针 `G2-P2-inner`）；
    - `heap dyn Trait` 与 `gc dyn Trait` 仍拒绝任何满足 `IsView` 的具体源（含 `heap View` 与可空包装 `(heap dyn Trait)?`，报 `E0203`）。
 4. **DO-4（表达力收窄说明与补救范式，回答 Q5、Q8）**：
    与 2026-11-05 的分类规则相比，统一公式 $\text{PlaceRoot}(x) \cup \text{Origin}(x)$ 对“源本身是 `[]T`、`str` 或只含视图字段的记录（`Vo`、`Sv`）”有以下**三项有意收窄**（确保 C99 16B `{ data_ptr, vtable_ptr }` 物理布局绝对健全）：
@@ -268,14 +268,14 @@
    - 在 [`compiler/runtime/jrt.ts`](../../../../compiler/runtime/jrt.ts#L1813-L1856) 中，删除 `viewOnlyRecord` 辅助方法及 `dynOf` 内按值拆包/复制的分支：
      - 删除 `if (isView(inner)) { out = inner; }`（不再把切片或 `str` 视图从宿主槽 `cur` 中拆包出来）；
      - 删除 `else if (this.viewOnlyRecord(inner)) { out = this.copy(inner); }`（不再对只含视图的记录做深拷贝）；
-     - **字符串字面量与 `str` 槽处理（对齐 Q7）**：
-       - 当入参 `v` 是非位置静态字符串字面量右值（`!isLoc(v) && isStr(v) && v.sb.res === null`，如 `val d: dyn Tq = "abc"` 或 `td("abc")`）时，对应 `.rodata` 中的静态 16B `str` 头（$\text{PlaceRoot} = \{\texttt{Static}\}$，不进语句级临时槽 `tmp`），返回静态 `View` `{ k: "view", sb: v.sb, buf: null, cells: [], lo: 0, hi: v.sb.text.length }`；
-       - 当入参 `v` 是左值位置 `Loc`（如形参或局部绑定 `s: str` 初值为 `"abc"`，此时 `cur.cell.v` 为 `{ k: "str", sb: { res: null, text } }`），将槽内值就地规范化为 `View` 后**仍返回位置引用 `out = cur`（`Loc`）**，使得活着时分派到 `impl Trait for str`（如 `b-J24`），而栈槽 `s` 退出或覆写后立即检出 `UAF`/`STALE_REF`（如 `b-J25`）；
-   - **效果**：除 `.rodata` 字符串字面量右值外，`dynOf(v, site, hint)` 的返回值 `out` **恒为指向被擦除源存储单元的 `Loc`**（对于已经是 `Loc` 链的 `dyn` 转发，沿用 `dynOf` 顶部的 `for (;;)` 循环解到最内层非 `Loc` 的目标宿主单元 `Loc`，与 DO-2 完全一致）：
-     - 若被擦除的源绑定 `r` / `s` 所在栈帧退出后仍通过 `dyn` 访问，或非字面量临时视图右值（如 `v.as_slice()`）在语句分号处析构后仍通过 `dyn` 访问，`this.val(out, site)` 立即检出 `cell.dead` 并报 **`Violation("UAF")`**；
+     - **字符串字面量的静态头语义（对齐 Q7，修复附录 C N1）**：
+       - 抽象机按**被擦除的源是否为 `.rodata` 字符串字面量**判定（在 `jrt` 中对应 `isStr(inner) && inner.sb.res === null`，区别于 `isView` 的 `str` 视图与 `inner.sb.res !== null` 的堆 `String`）：当被擦除的源是字符串字面量时，**不论 `gen.ts` 生成的代码是将其直接传入 `dynOf`（如实参位 `td("abc")`），还是先放入语句级 `<临时>` 槽再调用 `dynOf`（如绑定位 `val d: dyn Tq = "abc"`）**，`dynOf` 一律原样保留静态串字面量分支 `if (isStr(inner) && inner.sb.res === null) { out = { k: "view", sb: inner.sb, buf: null, cells: [], lo: 0, hi: inner.sb.text.length }; }`，直接产出指向 `.rodata` 静态头的 `View`（不借用语句级 `<临时>` 槽）；
+       - 对其余一切具体源（`[]T`、`str` 视图、只含视图的记录 `Vo`/`Sv`、含拥有字段的复合视图及非视图值），`dynOf` 统一令 **`out = cur`（返回指向源存储单元的 `Loc`）**；
+   - **效果**：除 `.rodata` 字符串字面量产出静态 `View` 外，`dynOf(v, site, hint)` 的返回值 `out` **恒为指向被擦除源存储单元的 `Loc`**（对于已经是 `Loc` 链的 `dyn` 转发，沿用 `dynOf` 顶部的 `for (;;)` 循环解到最内层非 `Loc` 的目标宿主单元 `Loc`，与 DO-2 完全一致）：
+     - 若被擦除的源绑定 `r` / `s` 所在栈帧退出后仍通过 `dyn` 访问（如 `b-J25` 中 `fn g(s: str) -> dyn Tq { val d: dyn Tq = s; return d }` 返回栈槽 `d`），或非字面量临时视图右值（如 `v.as_slice()`）在语句分号处析构后仍通过 `dyn` 访问，`this.val(out, site)` 立即检出 `cell.dead` 并报 **`Violation("UAF")`**；
      - 若被擦除的源绑定 `r` / `s` 被重赋值覆写（`r = ...` / `s = ...`，使 `cell.gen++`）后仍通过旧 `dyn` 访问，`this.val(out, site)` 立即检出 `loc.gen !== cell.gen` 并报 **`Violation("STALE_REF")`**；
      - 若被擦除的源绑定内部含切片视图 `v.as_slice()`，而底层容器 `v` 被 `own` 消费或扩容重分配，访问视图字段时 `viewCells` 立即检出 `!buf.res.live` 并报 **`Violation("STALE_REF")`**；
-     - 若通过 `mut dyn Trait` 方法修改 `self`（如 `impl Tm for []i64 { fn shrink(mut self) -> i64 { self = self[0..0]; return 0 } }`），因 `out` 是指向原切片变量槽的 `Loc`，修改直接写透到调用方宿主变量 `s`（修复 `P25-G2-P2` 的写透丢失，返回 `s.len() == 0`）。
+     - 若通过 `mut dyn Trait` 方法修改 `self`（如 `impl Tm for []i64 { fn shrink(mut self) -> i64 { self = self[0..0]; return 0 } }`），因 `out` 是指向原切片变量槽的 `Loc`，修改直接写透到调用方宿主变量 `s`（在内层块 `if true { val d: mut dyn Tm = s; d.shrink() }` 退出后读取 `s.len()` 返回 `0`，修复 `P25-G2-P2` 的写透丢失）。
 
 ---
 
@@ -313,8 +313,8 @@
 | :--- | :--- | :--- | :-: |
 | [`compiler/src/verify/decl_check.ts`](../../../../compiler/src/verify/decl_check.ts) | • `FIX[E0345]`（`:117`）<br>• `unifyForParam`（`:2839-2843`）<br>• `compat` 中 `TypeSlice` 分支（`:5059-5069`）与 `STR_NAMES` 分支（`:5102`）<br>• `assertCompat` 中 `ArrayLitExpr` 分支（`:5685`、`:5718`） | • 更新 `:117` `FIX[E0345]` 修复建议（见 §2.4 (7)）；<br>• `:2841` `unifyForParam` 的 `pt.kind === "TypeSlice"` 分支删去 `\|\| ate.kind === "TypeArray"`（禁止从 `[N]T` 实参推导 `[]T` 的元素类型形参 `T`）；<br>• `:5061` 删去 `\|\| act.kind === "TypeArray"`，`:5063-5066` 删去 `lastSeg(act) === "Vec"` 分支（取消 `[N]T → []T` 与 `Vec<T> → []T`）；<br>• `:5102` 将 `if (STR_NAMES.has(w) && STR_NAMES.has(a)) return true;` 改为 `if (STR_NAMES.has(w) && STR_NAMES.has(a)) return w === a \|\| (a === "literal" && (w === "str" \|\| w === "String"));`（保留 `literal → str/String`，取消 `String ↔ str` 与 `str/String → literal`）；<br>• `:5685, 5718` 的 `ArrayLitExpr` 分支删去 `\|\| w.kind === "TypeSlice"`（禁止位置数组字面量 `[x, y]` 进入 `[]T` 位）。 | **S2** |
 | [`compiler/src/backend/js/gen.ts`](../../../../compiler/src/backend/js/gen.ts) | • `demoteSlice` 定义（`:694-702`）<br>• 全部 **14 处调用**（`:861, 883, 1685, 1746, 1779, 1875, 2243, 2563, 2648, 3296, 3338, 3341, 3380, 3391`） | 删除 `demoteSlice` 方法及其全部 14 处调用；切片视图只在显式 `.as_slice()` 或区间下标 `a[i..j]` 处生成。<br>*回归观察项（附录 A.5 #5）*：探针 `STR-concat`（`val b: String = a + String.from_str("cd")`）在现存 `jrt` 下报 `[LEAK] strbuf String`，列入 S2 回归观察项排查临时 `String` 释放。 | **S2** |
-| [`compiler/runtime/jrt.ts`](../../../../compiler/runtime/jrt.ts) | • `builtin` 中定长数组分支（`:3378-3401`）<br>• `viewOnlyRecord` 与 `dynOf`（`:1813-1856`） | • **S2**：在 `base.k === "rec" && base.t === "[]"` 的内建方法分派中新增 `if (name === "as_slice") return this.demote(recv, site);`；<br>• **S3**：在 `dynOf` 中删除 `if (isView(inner)) out = inner;` 与 `else if (this.viewOnlyRecord(inner)) out = this.copy(inner);` 及 `viewOnlyRecord` 方法，保留静态串字面量右值分支并对 `str` 左值槽就地规范化后返回 `Loc`（见 §3 第 2 条）。 | **S2**（`as_slice`）<br>**S3**（`dynOf`） |
-| [`compiler/src/verify/ownership_checker.ts`](../../../../compiler/src/verify/ownership_checker.ts)<br>（S4 收为 `verify/borrow_cfg`） | • `dynEraseOrigin`（`:270-278`）<br>• `armOrgArr` 与 `[N]T → []T` 降级分支（`:208-209, 324-350, 1281-1290, 2147-2153`）<br>• `collectOriginIn` 与 `mapTok` 的 `dyn` 分支（`:311-320, 2138-2146`）<br>• `recordHasStorage` / `viewOnlyRecord`（`:1787-1808`）<br>• 块出口局部令牌拦截（`checkBlock` / `checkBranch`） | • 删除 `[N]T → []T` 隐式降级溯源分支与 `armOrgArr`；<br>• `dynEraseOrigin` 对字符串字面量（`lit` 且 `typeof value === "string"`）产出 `"static"`（Q7），其余非位置右值产出 `"temp"`（Q8）；<br>• 删除 `recordHasStorage` / `viewOnlyRecord` 分类豁免，对一切非 `dyn`/`mutdyn` 具体源统一执行 `dynEraseOrigin(e, out)` 并并入 `Origin(e)`；<br>• 在块出口检查块尾值 `Origin` 是否含本块局部令牌，返回位报 `E0207`，其余去向报 `E0202`（配合 S5 的 `checkExprWithWant` 与单一递归 `originOf` 落地）。 | **S2 / S5** |
+| [`compiler/runtime/jrt.ts`](../../../../compiler/runtime/jrt.ts) | • `builtin` 中定长数组分支（`:3378-3401`）<br>• `viewOnlyRecord` 与 `dynOf`（`:1813-1856`） | • **S2**：在 `base.k === "rec" && base.t === "[]"` 的内建方法分派中新增 `if (name === "as_slice") return this.demote(recv, site);`；<br>• **S3**：在 `dynOf` 中只删除 `if (isView(inner)) out = inner;` 与 `else if (this.viewOnlyRecord(inner)) out = this.copy(inner);` 及 `viewOnlyRecord` 方法，原样保留 `if (isStr(inner) && inner.sb.res === null) out = { k: "view", ... }` 静态串字面量分支，其余一律令 `out = cur`（返回 `Loc`，见 §3 第 2 条）。 | **S2**（`as_slice`）<br>**S3**（`dynOf`） |
+| [`compiler/src/verify/ownership_checker.ts`](../../../../compiler/src/verify/ownership_checker.ts)<br>（S4 收为 `verify/borrow_cfg`） | • `dynEraseOrigin`（`:270-278`）<br>• `armOrgArr` 与 `[N]T → []T` 降级分支（`:208-209, 324-350, 1281-1290, 2147-2153`）<br>• `collectOriginIn` 与 `mapTok` 的 `dyn` 分支（`:311-320, 2138-2146`）<br>• `recordHasStorage` / `viewOnlyRecord`（`:1787-1808`）<br>• 块出口局部令牌拦截（`checkBlock` / `checkBranch`） | • 删除 `[N]T → []T` 隐式降级溯源分支与 `armOrgArr`；<br>• `dynEraseOrigin` 对字符串字面量（`peeled.expr.kind === "literal" && peeled.expr.lit === "string"`，[`hir/core_ast.ts:37`](../../../../compiler/src/hir/core_ast.ts#L37)）产出 `"static"`（Q7），其余非位置右值产出 `"temp"`（Q8）；<br>• 删除 `recordHasStorage` / `viewOnlyRecord` 分类豁免，对一切非 `dyn`/`mutdyn` 具体源统一执行 `dynEraseOrigin(e, out)` 并并入 `Origin(e)`；<br>• 在块出口检查块尾值 `Origin` 是否含本块局部令牌，返回位报 `E0207`，其余去向报 `E0202`（配合 S5 的 `checkExprWithWant` 与单一递归 `originOf` 落地）。 | **S2 / S5** |
 | [`compiler/tools/soundness_matrix.ts`](../../../../compiler/tools/soundness_matrix.ts) | • `demoteSrc`（`:120`）<br>• `xtype` 合法对（`:1233`）<br>• `r11m1/ret/call`（`:2095`）<br>• `r14d/dyn/*`（`:2592, 2607`）<br>• `r14d/arr/*`（`:2630-2645`） | • **S2**：`:120` `demoteSrc` 的 `e: "a"` 改为 `e: "a.as_slice()"`；`:1233` `xtype` 删去 `String ↔ str`、`Vec<T> → []T`、`[N]T → []T`（4 格转 `reject E0345`）；`:2630-2645` `r14d/arr/{if,match,or}/{bind,asg,field,arg}` 12 格由 `ok` 改为 `rej(..., "E0345")`；<br>• **S5**：`:2095` `r11m1/ret/call` 期望改为 `rej(..., "E0207")`；`:2592` `r14d/dyn/vo` 的 `borrows` 由 `false` 改为 `true`（8 格 `write`/`own` 转 `rej(..., "E0202")`），`:2607` 的 `asg` 入口初值 `Vo { s: a.as_slice() }` 先绑定局部 `val r0: Vo = ...; var d: dyn Tq = r0; d = r;`。 | **S2 / S5** |
 | 历史探针与语料文件 | • [`compiler/tests/spec_corpus/`](../../../../compiler/tests/spec_corpus/)（6 条）<br>• [`docs/tests/2026-11-05_r13_probes.cases`](../../../tests/2026-11-05_r13_probes.cases)（9 条）<br>• [`docs/tests/2026-11-05_r14_probes.cases`](../../../tests/2026-11-05_r14_probes.cases)（组 1 7 条 + 组 2 20 条）<br>• [`docs/tests/2026-11-05_r15_probes.cases`](../../../tests/2026-11-05_r15_probes.cases)（`ND*`、`NK*`） | • **S2**：更新 6 条语料（见 §7.1）及 `r14_probes.cases` 中 `I13, I14, I20, I22, I23, I25, I26` 的期望为 `拒绝`；<br>• **S5 / S6**：更新 `r13_probes.cases` 中 9 条（`b-J1, b-J13, b-J14, b-J16, b-J10, b-J10b, b-J10c, b-J22, b-J25`）、`r14_probes.cases` 中 20 条（19 条 `accept_bad` + `J43`）及 `r15_probes.cases` 中对应探针的期望为 `拒绝`。 | **S2 / S5 / S6** |
 
@@ -339,7 +339,7 @@
 
 ## 6. 正反例表（含 `6199f52`/`a84e79d` 基线与原型变异实测）
 
-以下 **36 个可独立运行的正反例**（组 1 共 22 例 `P25-G1-*`，组 2 共 10 例 `P25-G2-*` 含评审补入的临时值与字面量擦除 3 例，组 3 共 4 例 `P25-G3-*`）均已在基线 `6199f52`（编译器与 `a84e79d` 相同）及导出副本的原型变异下完成实测验证（复现脚本与探针见 [`docs/tests/2026-11-06_p25_review_probes.cases`](../../../tests/2026-11-06_p25_review_probes.cases) 及 §7.0）。按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 1 步第 4 项与铁律 7，“现状”与“落地后”均按**检查器**与 **`jrt`** 分列；组 3 检查器改动归 S5，标注为“目标值（待 S5 实测）”。
+以下 **37 个可独立运行的正反例**（组 1 共 22 例 `P25-G1-*`，组 2 共 11 例 `P25-G2-*` 含评审补入的临时值、字面量及 `mut dyn` 词法块作用域 4 例，组 3 共 4 例 `P25-G3-*`）均已在基线 `6199f52`（编译器与 `a84e79d` 相同）及导出副本的原型变异下完成实测验证（复现脚本与探针见 [`docs/tests/2026-11-06_p25_review_probes.cases`](../../../tests/2026-11-06_p25_review_probes.cases) 及 §7.0）。按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 1 步第 4 项与铁律 7，“现状”与“落地后”均按**检查器**与 **`jrt`** 分列；组 3 检查器改动归 S5，标注为“目标值（待 S5 实测）”。
 
 ### 6.1 汇总对照表
 
@@ -374,8 +374,9 @@
 | **P25-G2-N5** | 局部切片 `var s: []i64` 擦除为 `val d: dyn Tq = s` 后覆写 `s = ...`（Q5 收窄 2） | **接受** | `pass`（旧 `jrt` 拆包 `View` 掩盖） | **拒绝 `E0202`** | **`violation: [STALE_REF]`** |
 | **P25-G2-N6** | 临时切片右值直接擦除进绑定 `val d: dyn Tq = v.as_slice()`（`REM-1`，Q8 收窄 3） | **接受** | `pass`（旧 `jrt` 拆包 `View` 掩盖） | **拒绝 `E0207`** | **`violation: [UAF]`** |
 | **P25-G2-N7** | 临时切片右值直接重赋给 `var d: dyn Tq = s; d = w.as_slice()`（`REM-2`，Q8 收窄 3） | **接受** | `pass`（旧 `jrt` 拆包 `View` 掩盖） | **拒绝 `E0207`** | **`violation: [UAF]`** |
+| **P25-G2-N8** | `var s: []i64` 擦除为 `val d: mut dyn Tm = s` 后同块内 `d` 未出作用域直接读 `s.len()`（`G2-P2`，DO-3） | **接受**（旧规则未锁 `s`） | `pass`（返回 `1`，写透丢失） | **拒绝 `E0106`**（`s` 处于 `MutBorrowed`） | `pass`（返回 `0`） |
 | **P25-G2-P1** | `Vo` 与 `[]i64` 先绑定具名变量，在宿主存活且未覆写期内擦除为 `dyn Tq` 读取 | 接受 | `pass` | **接受** | **`pass`** |
-| **P25-G2-P2** | `var s: []i64` 擦除为 `mut dyn Tm` 调用 `d.shrink()` 写透回 `s` | 接受 | **`pass`（返回 `1`，写透丢失！）** | **接受** | **`pass`（返回 `0`，写透生效！）** |
+| **P25-G2-P2** | 内层块 `if true { val d: mut dyn Tm = s; d.shrink() }` 写透回 `s`，块退出后再读 `s.len()`（`G2-P2-inner`） | 接受 | **`pass`（返回 `1`，写透丢失！）** | **接受** | **`pass`（返回 `0`，写透生效！）** |
 | **P25-G2-P3** | 字符串字面量直接擦除进栈 `dyn`：`val d: dyn Tq = "abc"`（`LIT-dyn-str-impl`，Q7） | 接受 | `pass` | **接受** | **`pass`**（返回 `3`） |
 | **P25-G3-N1** | `if` 臂内局部 `Vec` 的 `.as_slice()` 流入外层绑定 `val t: []i64`（Q4） | **接受（漏报！）** | **`violation: [STALE_REF]`** | **拒绝 `E0202`（目标值，待 S5 实测）** | **`violation: [STALE_REF]`** |
 | **P25-G3-N2** | `match` 臂内局部 `[2]i64` 的切片流入外层调用实参 `gslice(...)`（Q4） | **接受（漏报！）** | **`violation: [UAF]`** | **拒绝 `E0202`（目标值，待 S5 实测）** | **`violation: [UAF]`** |
@@ -504,6 +505,26 @@ fn ok_vo_and_lit_dyn(v: Vec<i64>) -> i64 {
     val d2: dyn Tq = "abc"               // Q7：PlaceRoot("abc") = {Static}，Origin(d2) = {Static}
     return td(d1) + d2.q()
 }
+
+// ❌ P25-G2-N8（DO-3）：var s 擦除为 mut dyn Tm 后在同一词法块内直接读 s —— 拒绝 E0106
+trait Tm { fn shrink(mut self) -> i64 }
+impl Tm for []i64 { fn shrink(mut self) -> i64 { self = self[0..0]; return 0 } }
+fn bad_mut_dyn_same_block_read(v: Vec<i64>) -> i64 {
+    var s: []i64 = v.as_slice()
+    val d: mut dyn Tm = s                // Origin(d) = {local:s, In(v)}，s 在本块内进入 MutBorrowed
+    d.shrink()
+    return s.len()                       // E0106：d 尚未出词法作用域，禁直接读 MutBorrowed 宿主 s
+}
+
+// ✅ P25-G2-P2（G2-P2-inner）：在内层块中借 mut dyn Tm 写透修改 s，块退出释放 MutBorrowed 后再读 s.len() —— 接受，返回 0
+fn ok_mut_dyn_writethrough(v: Vec<i64>) -> i64 {
+    var s: []i64 = v.as_slice()
+    if true {
+        val d: mut dyn Tm = s
+        d.shrink()
+    }
+    return s.len()                       // 接受，jrt 返回 0（写透生效）
+}
 ```
 
 #### (d) 组 3：块出口拦截块内局部令牌（`P25-G3-N1..N3` / `P1`，回答 Q4）
@@ -577,10 +598,10 @@ fn ok_arm_outer(c: bool, v: Vec<i64>, w: Vec<i64>) -> i64 {
         - `:5685, 5718` `assertCompat`：两处 `ArrayLitExpr` 分支去掉 `|| w.kind === "TypeSlice"`。
    - **变异副本 S3（组 2 运行期：`jrt.dynOf` 统一取 `Loc`）**：
      - **S3a（一律取 `cur`）**：`compiler/runtime/jrt.ts:1838-1846` 删除 `if (isView(inner)) ... else if (isStr(inner)...) ... else if (this.viewOnlyRecord(inner)) ...`，令 `const out: Value = cur;`；
-     - **S3b（对齐 Q7 保留字面量静态头，删除 `isView` 拆包与 `viewOnlyRecord` 复制）**：删除 `isView(inner)` 与 `this.viewOnlyRecord(inner)` 分支，对 `!isLoc(v) && isStr(inner) && inner.sb.res === null` 返回静态 `view`，对 `isLoc(v)` 的静态串槽就地规范化 `cur.cell.v` 为 `view` 后返回 `out = cur`。
+     - **S3b（对齐 Q7 与附录 A.1 / C.3 N1：保留静态串字面量分支，只删 `isView` 拆包与 `viewOnlyRecord` 复制）**：`compiler/runtime/jrt.ts:1838-1846` 只删除 `if (isView(inner)) { out = inner; }` 与 `else if (this.viewOnlyRecord(inner)) { out = this.copy(inner); }` 两个分支，原样保留 `if (isStr(inner) && inner.sb.res === null) { out = { k: "view", sb: inner.sb, buf: null, cells: [], lo: 0, hi: inner.sb.text.length }; }`，其余一律令 `out = cur`。
    - **变异副本 S3+S5（组 2 运行期 + 检查器统一公式）**：
      - 在 S3 基础上，修改 `compiler/src/verify/ownership_checker.ts`：
-       - `:270` `dynEraseOrigin`：对字符串字面量（`peeled.expr.kind === "lit" && typeof peeled.expr.value === "string"`）执行 `out.add("static")`（对齐 Q7；若不加此句则为附录 A 的 S3a+S5，将字面量也计为 `"temp"`）；
+       - `:270` `dynEraseOrigin`：在 `const r = this.placeRoot(e);` 前对字符串字面量加上 `if (peeled.expr.kind === "literal" && peeled.expr.lit === "string") { out.add("static"); return; }`（[`hir/core_ast.ts:37`](../../../../compiler/src/hir/core_ast.ts#L37)，对齐 Q7；若不加此句则为附录 A 的 S3a+S5，将字面量也计为 `"temp"`）；
        - `:311-320` `collectOriginIn` 与 `:2138-2146` `mapTok`：只要源类型 `src` 不是 `dyn`/`mutdyn`，统一调用 `this.dynEraseOrigin(e, out)` 并对 `isViewTy(src)` 并入视图 `Origin`。
 3. **执行的测量命令**（在 `<scratch_dir>/compiler` 下运行）：
    - 内建登记：`node src/jenny.ts builtin-check`
@@ -588,7 +609,7 @@ fn ok_arm_outer(c: bool, v: Vec<i64>, w: Vec<i64>) -> i64 {
    - 视图逃逸矩阵：`node tools/soundness_matrix.ts --matrix=view`
    - 类型健全性矩阵：`node tools/soundness_matrix.ts --matrix=type`
    - 标准库与基准（除 `archive/` 外全部 71 个 `.jn`/`.jni` 文件）：逐文件执行 `node src/jenny.ts check <file>` 对比诊断计数
-   - 评审探针（39 条）：对 [`docs/tests/2026-11-06_p25_review_probes.cases`](../../../tests/2026-11-06_p25_review_probes.cases) 逐条跑 `checkerVerdict` + `load`/`collectDecls`/`driveRet("f")`
+   - 评审探针（42 条）：对 [`docs/tests/2026-11-06_p25_review_probes.cases`](../../../tests/2026-11-06_p25_review_probes.cases) 逐条跑 `checkerVerdict` + `load`/`collectDecls`/`driveRet`
 
 ### 7.1 组 1（取消视图隐式构造，对应 S2）存量影响
 
@@ -609,7 +630,7 @@ fn ok_arm_outer(c: bool, v: Vec<i64>, w: Vec<i64>) -> i64 {
 | **`E16`（`spec_corpus.ts --strict`）** | 430 / 430 `run` 通过（**0 影响**） | 430 / 430 `run` 通过（**0 影响**） | 现有规范语料无任何用例依赖 `viewOnlyRecord` 免借宿主、按值 `[]T` 形参擦除后直接返回或临时视图直接进栈 `dyn` 绑定。 |
 | **`E27`（`soundness_matrix --matrix=view`）** | 1155 / 1155 通过（**0 异常**） | 1155 / 1155 通过（**0 异常**） | 视图逃逸矩阵 0 回退。 |
 | **`library/`（除 `archive/`）与 `benchmarks/`** | 71 个 `.jn`/`.jni` **0 影响** | 71 个 `.jn`/`.jni` **0 影响** | 71 个库与基准文件诊断计数逐个相同（附录 A.2 已独立复核确认）。 |
-| **`E28`（`soundness_matrix --matrix=type`）** | • **S3b（按 Q7 保留字面量静态头）**：暴露出 **28 格 `accept_bad`（检查器漏报、`jrt` 报 `UAF`/`STALE_REF`）**：<br>`r13/{b-J1, b-J13, b-J14, b-J16, b-J10, b-J10b, b-J10c, b-J22, b-J25}`（9 格）、`r14/{J1..J5, J8, J10..J12, J14, J15, J17, J18, T6, T7, J40..J42, J44}`（19 格）；<br>• **S3a（若把字面量也塞进语句临时槽）**：另加 `r12/r2/str` 共 **29 格 `accept_bad`** 及 `r13/b-J24, b-J27` 2 格 `illtyped`。 | • 上述 28 格漏报中 **24～25 格立即被检查器以 `E0207`/`E0202` 拦截**，仅剩 3～4 格分支/赋值包裹形态（`r13/b-J13`、`r13/b-J14`、`r14/J4` 及原型差异下的 `r14/J3`）待 S5 的 `checkExprWithWant` 统一关闭；<br>• 另有 **12 格**（S3a+S5 若不豁免字面量则加 `r12/r2/str` 为 13 格）从 `accept` 翻转为 `reject`，按根因分为三类：<br>  1. **Q5 收窄 2（`Vo` 擦除后覆写或 `own` 移交宿主 `r` 报 `E0202`，8 格）**：`r14d/dyn/vo/{bind,asg,field,enum}/{write,own}`；<br>  2. **Q5 收窄 1（`TrivialCopy` 只读形参 `p: C<[]i64>` 擦除后直接返回报 `E0207`，1 格）**：`r11m1/ret/call`；<br>  3. **Q8 收窄 3（非字面量临时右值直接擦除进栈 `dyn` 绑定/元组报 `E0207`，4 格）**：`r14/J43`（`(a.as_slice(), 1)` 进 `(dyn Tq, i64)`）与 `r14d/dyn/{vo,sc,vv}/asg/read` 3 格（测试初值写了右值 `var d: dyn Tq = Vo { s: a.as_slice() }`，S5 将初值改为具名绑定 `val r0: Vo = ...; var d: dyn Tq = r0` 后这 3 格恢复 `accept`）；<br>  4. **Q7 字面量保持接受（1 格）**：`r12/r2/str`（`val d: dyn Tr = "abc"`）按 $\text{PlaceRoot}(\text{literal}) = \{\texttt{Static}\}$ 保持 `accept`（`pass`）。 | 完全印证计划 §4 S3 与 S5 的分段设计：S3 先把 `jrt` 裁判调准暴露出 28 格真实漏报，S5 重写检查器将漏报全部关闭并按 Q5/Q7/Q8 更新矩阵期望。 |
+| **`E28`（`soundness_matrix --matrix=type`）** | • **S3b（按 Q7 保留字面量静态头）**：暴露出 **28 格 `accept_bad`（检查器漏报、`jrt` 报 `UAF`/`STALE_REF`）**：<br>`r13/{b-J1, b-J13, b-J14, b-J16, b-J10, b-J10b, b-J10c, b-J22, b-J25}`（9 格）、`r14/{J1..J5, J8, J10..J12, J14, J15, J17, J18, T6, T7, J40..J42, J44}`（19 格）；<br>• **S3a（若把字面量也塞进语句临时槽）**：另加 `r12/r2/str` 共 **29 格 `accept_bad`** 及 `r13/b-J24, b-J27` 2 格 `illtyped`。 | • 上述 28 格漏报中 **25 格立即被检查器以 `E0207`/`E0202` 拦截**，仅剩 3 格分支/赋值包裹形态（`r13/b-J13`、`r13/b-J14`、`r14/J4`）待 S5 的 `checkExprWithWant` 统一关闭；<br>• 另有 **13 格**（8 + 1 + 4 = 13 格）从 `accept` 翻转为 `reject`，按根因分为三类：<br>  1. **Q5 收窄 2（`Vo` 擦除后覆写或 `own` 移交宿主 `r` 报 `E0202`，8 格）**：`r14d/dyn/vo/{bind,asg,field,enum}/{write,own}`；<br>  2. **Q5 收窄 1（`TrivialCopy` 只读形参 `p: C<[]i64>` 擦除后直接返回报 `E0207`，1 格）**：`r11m1/ret/call`；<br>  3. **Q8 收窄 3（非字面量临时右值直接擦除进栈 `dyn` 绑定/元组报 `E0207`，4 格）**：`r14/J43`（`(a.as_slice(), 1)` 进 `(dyn Tq, i64)`）与 `r14d/dyn/{vo,sc,vv}/asg/read` 3 格（测试初值写了右值 `var d: dyn Tq = Vo { s: a.as_slice() }`，S5 将初值改为具名绑定 `val r0: Vo = ...; var d: dyn Tq = r0` 后这 3 格恢复 `accept`）；<br>  4. **Q7 字面量保持接受（1 格）**：`r12/r2/str`（`val d: dyn Tr = "abc"`）按 $\text{PlaceRoot}(\text{literal}) = \{\texttt{Static}\}$ 保持 `accept`（`pass`）。 | 完全印证计划 §4 S3 与 S5 的分段设计：S3 先把 `jrt` 裁判调准暴露出 28 格真实漏报，S5 重写检查器将漏报全部关闭并按 Q5/Q7/Q8 更新矩阵期望。 |
 | **转换网格 `*2dyn`（[`2026-11-05_conversion_grid.py`](../../../tests/2026-11-05_conversion_grid.py)）** | • `slice2dyn/ret/*`、`str2dyn/ret/*`、`view2dyn/ret/*`（共 33 格，`fn r(v: ...) -> dyn Tq { return v }`）：`jrt` 全部检出 `[UAF] 位置 v 的存储已释放`；<br>• `view2dyn` 负向若改为覆写宿主 `v = ...`：`jrt` 全部检出 `[STALE_REF]`。 | `slice2dyn/ret/*`、`str2dyn/ret/*`、`view2dyn/ret/*`、`rec2dyn/ret/*`（共 44 格按值只读形参擦除后直接 `return`）统一由 `E0207` 拒绝；其余 12 类去向的正向格接受、负向格由 `E0202` 拒绝。 | 网格 v2（计划 §5 A2）将把 `ret` 去向的形参改为调用方位置或移入负向网格。 |
 | **R15 探针（[`2026-11-05_r15_probes.cases`](../../../tests/2026-11-05_r15_probes.cases) 中 `ND*` 族 54 条）** | `ND*` 探针中测试“擦除 `Sv`/`Vo`/`Sn`/`Dd`/`Nest` 后 `own` 消费或覆写宿主仍可读 `dyn`”的用例在 `jrt` 下触发 `[UAF]` / `[STALE_REF]`。 | 检查器对上述消费/覆写宿主的 `ND*` 探针统一报 `E0202_VIEW_INVALIDATION` 或 `E0201_USE_AFTER_OWN`。 | `ND*` 探针原先按 R14 `viewOnlyRecord` 规则将期望标为 `接受`，S5/S6 由验收线按 `P-25` 将这些破坏宿主的探针期望翻转为 `拒绝`。 |
 
@@ -886,3 +907,18 @@ fn ok_arm_outer(c: bool, v: Vec<i64>, w: Vec<i64>) -> i64 {
 ### C.6 用户确认（2026-11-06）
 
 用户确认 Q7～Q10 按推荐拍板。附录 C 首段与 C.5 的“待用户确认”就此关闭。`v2.1` 只需修订 N1～N3、n1～n4。
+
+---
+
+## 附录 D：`v2.1` 修订对账表（响应附录 C 定点复核）
+
+| 复核项 | 级别 | 问题摘要 | `v2.1` 修订处理结果与实测核对 | 对应章节 / 锚点 |
+| :--- | :---: | :--- | :--- | :--- |
+| **N1** | Major | §3 第 2 条与 §7.0 `S3b` 按 `!isLoc(v)` 判定字符串字面量，但 `gen.ts` 在绑定位（`val d: dyn Tq = "abc"`）先把字面量放入 `<临时>` 槽再传给 `dynOf`，导致 `G2-P3`（`LIT-dyn-str-impl`）和 `E28` `r12/r2/str` 在 `jrt` 中报 `UAF`。 | 1. **改写 §3 第 2 条与 §5.2**：抽象机按被擦除的源是否为 `.rodata` 字符串字面量（`isStr(inner) && inner.sb.res === null`）判定，不论 `gen.ts` 是否先将其放入 `<临时>` 槽，`dynOf` 一律原样保留静态串字面量分支产出指向静态头的 `View`，只删除 `if (isView(inner)) out = inner;` 与 `else if (this.viewOnlyRecord(inner)) out = this.copy(inner);`；<br>2. **改写 §7.0 `S3b`**：与附录 A.1 测出 28 格的 `S3b` 改动逐字一致；<br>3. **重跑实测**：在导出副本上按改写后的 `S3b+S5` 实测，`G2-P3`（`LIT-dyn-str-impl`）、`LIT-arg`、`LIT-bound-str` 与 `E28` `r12/r2/str` 检查器均接受且 `jrt` 全部 `pass`（返回 `3`），`E28` 异常精确为 41 格（28 格 `S3b` 漏报中 25 格转为 `reject` + 3 格 `b-J13, b-J14, J4` 待 `S5` + 13 格收窄翻转）。 | §3 第 2 条；§5.2 `jrt.ts` 行；§6.1 `P25-G2-P3`；§7.0 `S3b` |
+| **N2** | Major | `G2-P2`（`var s = v.as_slice(); val d: mut dyn Tm = s; d.shrink(); return s.len()`）在统一公式下因 $\{s\} \subseteq \text{Origin}(d)$ 且 `d` 的词法块作用域未结束，检查器实测报 `E0106`。 | 1. 将 **§6.1 / §6.3 `P25-G2-P2`** 正例改为内层块写法 `if true { val d: mut dyn Tm = s; d.shrink() }; return s.len()`（探针 `G2-P2-inner`，原型实测：检查器**接受**，`jrt` **`pass` 返回 `0`**，写透生效）；<br>2. 新增 **`P25-G2-N8`** 记录同块内未出 `d` 作用域直接读 `s.len()` 的反例（原型实测：检查器**拒绝 `E0106`**，`jrt` `pass` 返回 `0`），并在 **§2.2.1 DO-3** 写明该词法作用域 `MutBorrowed` 规则。 | §2.2.1 DO-3；§6.1 `P25-G2-N8`、`P25-G2-P2`；§6.3 (c) |
+| **N3** | Major | 任务日志 [`T-20261106-p25-proposal.md`](../../../log/tasks/T-20261106-p25-proposal.md) 第 47 行等处仍有编造的 E28 格名，违反铁律 7。 | 已将 [`docs/log/tasks/T-20261106-p25-proposal.md`](../../../log/tasks/T-20261106-p25-proposal.md) 中所有 E28 格名全部替换为从 `soundness_matrix.ts --matrix=type` 实际输出复制的真实格名（与提案 §7.1、§7.2 逐字一致）。 | 任务日志 §2.2 |
+| **n1** | Minor | §7.2 与任务日志将 `8 + 1 + 4 = 13` 格翻转误写为 `12 格`。 | 已在 §7.2 与任务日志中统一修正为 **13 格**（8 格 `r14d/dyn/vo/{bind,asg,field,enum}/{write,own}` + 1 格 `r11m1/ret/call` + 4 格 `r14/J43`、`r14d/dyn/{vo,sc,vv}/asg/read`）。 | §7.2；任务日志 §2.2 |
+| **n2** | Minor | §7.0 S5 与 §5.2 将 Core 字符串字面量判定写成 `peeled.expr.kind === "lit" && typeof peeled.expr.value === "string"`，与 [`hir/core_ast.ts:37`](../../../../compiler/src/hir/core_ast.ts#L37) 不符。 | 已修正为实际运行的 `peeled.expr.kind === "literal" && peeled.expr.lit === "string"`（[`hir/core_ast.ts:37`](../../../../compiler/src/hir/core_ast.ts#L37)）。 | §5.2；§7.0 |
+| **n3** | Minor | VC-5 #1 引用 `decl_check.ts:4364,5972` 作为字符串拼接规则出处，行号不对应二元算符检查。 | 已修正为引用 [`next/10` 表 4](../next/10_builtins_registry.md#L166-L192) 内建算符登记与 [`decl_check.ts:5912-5978` `checkBinaryCompat`](../../../../compiler/src/verify/decl_check.ts#L5912-L5978)。 | §2.1 VC-5 #1 |
+| **n4** | Minor | `v2` 直接覆盖改写了交接文档的“完成情况汇总”，违反 [`agent_collaboration.md`](../../../rules/agent_collaboration.md) §4 只追加不改写的规定。 | 已在 [`docs/handoff/T-20261106-p25-proposal.md`](../../../handoff/T-20261106-p25-proposal.md) 中恢复 `6199f52` 的 `v1` 原始“完成情况汇总”，并在其末尾以只追加方式附上 `v2` 与 `v2.1` 修订汇总及勘误说明。 | 交接文档文末 |
+
