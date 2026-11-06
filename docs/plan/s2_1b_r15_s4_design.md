@@ -192,21 +192,21 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 
 ## 7. 检查清单
 
-- [ ] G0：在 `r15-s3-accepted` 上重测 §2 的数字（`GroupExpr`、`PipeExpr` 的分布，旧 Core 的使用方），写进日志。
-- [ ] G1：
+- [x] G0：在 `r15-s3-accepted` 上重测 §2 的数字（`GroupExpr`、`PipeExpr` 的分布，旧 Core 的使用方），写进日志。
+- [x] G1：
   - 复核附录 R 对 26 处的分类：`GroupExpr` 18 处、`PipeExpr` 8 处；
-  - `grouped` 的读取点清单，不超出 §2 表的 10 处；
+  - `grouped` 的读取点清单，不超出 §2 表的 10 处；*（S4 实施注：读取点落在 9 条规则上，第 7 处在基准上已不敏感、不读；括号变异发现基准在表外还有敏感写法，2026-11-06 用户裁定按括号透明处理，见任务日志 §5）*
   - `InvariantBlock`、`ErrorAny` 保留为 Core 节点的复核；
   - 类型里内嵌表达式的全部位置（§4.1）。
-- [ ] G2：`zero_diff.ts` 在“基准对基准”上为 0；§5 列出的输入集全部到位。网格 v2 由验收线提供，到位之前先不计入这一项。
-- [ ] S4a～S4f 每步的 `zero_diff` 输出都附在日志里。
-- [ ] `decl_check`、`gen`、`bounds_prover`、`effect_inferencer`、`resolver`、`type_id` 里 `GroupExpr`、`PipeExpr` 的出现次数为 0（计划 §4 S4 行）。
-- [ ] `E0349` 的语料保持原判定，包括 `E0349-N5` 的分组格。
-- [ ] `hir/` 目录删除；`tests/sema/*` 的 `import` 已更新；E19（`tsc`）0 错误。
-- [ ] `regress --full`、`--catalog` 全过。
-- [ ] 回测目录登记 `zero_diff`（S6 进入正式门禁之前，作为 S4 的一次性证据）。
-- [ ] 补丁指标（[实施 SOP](../rules/implementation_sop.md) §4.1）：每步跑 `patch_census.py`，与 `r15-s3-accepted` 比较，增减写进日志。
-- [ ] 台账登记：T4（`grouped` 的第 3、5、6、8、9、10 处读取点，代码处标 `// TEMP(T4)`）、D12（这 6 处按裁定在 S5 改为括号透明）。
+- [x] G2：`zero_diff.ts` 在“基准对基准”上为 0；§5 列出的输入集全部到位。网格 v2 由验收线提供，到位之前先不计入这一项。
+- [x] S4a～S4f 每步的 `zero_diff` 输出都附在日志里。
+- [x] `decl_check`、`gen`、`bounds_prover`、`effect_inferencer`、`resolver`、`type_id` 里 `GroupExpr`、`PipeExpr` 的出现次数为 0（计划 §4 S4 行）。
+- [x] `E0349` 的语料保持原判定，包括 `E0349-N5` 的分组格。*（S4 实施注：`E0349-N5` 在仓库与 git 历史里都不存在；分组迭代源由语法糖边界探针 `S4-R1b` 覆盖，判定不变。见任务日志 §6）*
+- [x] `hir/` 目录删除；`tests/sema/*` 的 `import` 已更新；E19（`tsc`）0 错误。
+- [x] `regress --full`、`--catalog` 全过。
+- [x] 回测目录登记 `zero_diff`（S6 进入正式门禁之前，作为 S4 的一次性证据）。
+- [x] 补丁指标（[实施 SOP](../rules/implementation_sop.md) §4.1）：每步跑 `patch_census.py`，与 `r15-s3-accepted` 比较，增减写进日志。
+- [x] 台账登记：T4（`grouped` 的第 3、5、6、8、9、10 处读取点，代码处标 `// TEMP(T4)`）、D12（这 6 处按裁定在 S5 改为括号透明）。
 
 ## 8. 准出
 
