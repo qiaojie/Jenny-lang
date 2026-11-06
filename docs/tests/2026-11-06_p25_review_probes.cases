@@ -335,3 +335,30 @@ fn f() -> i64 {
     val d: dyn Tq = wrap(7)
     return d.q()
 }
+// —— 2026-11-06 v2 定点复核追加 ——
+//# G2-P2-inner | mut dyn 在 if 块内，块结束后再读宿主
+trait Tm { fn shrink(mut self) -> i64 }
+impl Tm for []i64 { fn shrink(mut self) -> i64 { self = self[0..0]; return 0 } }
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    var s: []i64 = v.as_slice()
+    if true {
+        val d: mut dyn Tm = s
+        d.shrink()
+    }
+    return s.len()
+}
+//# LIT-bound-str | 字面量先绑定 str 再擦除
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len() } }
+fn f() -> i64 {
+    val s: str = "abc"
+    val d: dyn Tq = s
+    return d.q()
+}
+//# LIT-arg | 字面量直接作 dyn 实参
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 { return td("abc") }
