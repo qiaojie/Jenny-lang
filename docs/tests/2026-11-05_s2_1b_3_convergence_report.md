@@ -1,7 +1,8 @@
 # S2.1b-3 不收敛问题报告
 
-> **日期**：2026-11-05
+> **日期**：2026-11-05（2026-11-06 用户拍板，见 §9）
 > **对象**：分支 `S2.1`，`109edaa`；任务 `T-20261104-r8-dict-fix`
+> **状态**：已裁定（2026-11-06 用户拍板结构收口与语言规则简化方案，见 §9）
 > **用途**：供用户研判，不是实施指令。本报告不改编译器和规范，所有实验都在导出副本上做。
 > **明细**：[验收报告](./2026-11-03_s2_1b_3_acceptance.md) §15～§22；[新探针](./2026-11-05_r15_probes.cases)；[网格生成器](./2026-11-05_conversion_grid.py)
 
@@ -225,3 +226,63 @@ python3 docs/tests/2026-11-05_conversion_grid.py <输出目录>   # 生成 grid.
 ```
 
 逐条经 `checkerVerdict` 判定，接受的再用 `driveRet` 跑 `f`，和验收报告的探针方式相同。正向结果值应为 7。规模数字来自 `git show <提交>:<文件> | wc -l` 和 `git diff --shortstat`。
+
+---
+
+## 9. 用户裁定与结构收口方案（2026-11-06 拍板）
+
+针对本报告 §4～§6 及[验收报告 §22.5](./2026-11-03_s2_1b_3_acceptance.md)，用户于 2026-11-06 逐项审阅后拍板**停止逐点打补丁（方向 A），同步执行语言规则简化（方向 D）与编译器 AST / 窄腰结构收口（方向 B → C 分步）**。共 5 项裁定：
+
+### 9.1 裁定一：重构 `Surface AST` 与 `Core AST` 双层边界，收编旧 `hir/core_ast.ts`
+
+1. **根因诊断**：现有 `hir/core_ast.ts` 在 C2.1 演变成了只服务于 `ownership_checker.ts` 1 个模块的有损借用控制流伪指令集（丢弃字面量原值、算符与模式判别式，混入 `__narrow_0` 等借用伪指令），导致 `decl_check`、`effect_inferencer`、`bounds_prover`、`gen` 等 7 个 Pass 全部绕回 `Surface AST`，形成三套类型推导与双轨 AST 分裂。
+2. **两步法“腾笼换鸟”分解方案**：
+   - **第一步（分解现 `Surface AST` 为真 `Surface` + 真 `Core` 两层，旧 `CoreAST` 降级收编）**：
+     - 将旧 `hir/core_ast.ts` + `hir/desugar.ts` 移入 `verify/` 内部收编为 `borrow_cfg.ts`（明确其仅作 `ownership_checker` 内部的借用控制流图，不再冒充编译器通用 `Core AST`）；
+     - 将现有 `frontend/surface_ast.ts` 正式拆分为：
+       1. **`Surface AST`（源码保真层）**：仅服务于 `rd_parser.ts`、`ast_printer.ts`、`feature_gate.ts`、`syntax_checker.ts`，保留 `GroupExpr` 圆括号 `(e)`、`PipeExpr` 管道 `x |> f(a, _)`、`FieldInit` 同名字段简写 `{ x }`、`InvariantBlock`、单元素 `TypeTuple` `(T)` 分组、`ErrorAny` `T!` 等纯表面语法糖；
+       2. **薄去糖层（`Surface → Core`）**：在 `check.ts` 入口（紧随 `syntax_checker` 之后）一次性执行 100% 无损去糖——递归剥除全部 `GroupExpr(e) → e`、将 `PipeExpr` 展平为标准 `CallExpr`（附带 `pipeArgIdx` 标记供推导左操作数的 `own`/`mut`）、展开 `{ x }` 同名字段简写与 `InvariantBlock`；
+       3. **新 `Core AST`（中后端唯一主干）**：剔除上述语法糖节点后的纯净无损树，供 `resolver`、`decl_check`、`predicates`、`type_wellformed`、`ownership_checker`、`effect_inferencer`、`bounds_prover`、`gen` 统一消费（彻底清除下游 26 处手写 `GroupExpr` 剥壳及 `decl_check`/`gen` 双重捏造 `fake CallExpr` 搬运旁注表的 Hack，从根源消灭 R15-B4 类括号穿透缺陷）。
+   - **第二步（消除双轨类型推导）**：
+     - 让 `ownership_checker` 直接读取 `decl_check` 在新 `Core AST` 上产出的类型结果，逐步淘汰独立重推类型的 `sema/types.ts`（1,125 行）。
+
+### 9.2 裁定二：废除切片与字符串的隐式借用转换，统一显式写 `.as_slice()` / `.as_str()`
+
+1. **设计定性**：Jenny 用参数三态（默认只读 / `mut` / `own`）替代同类型传参的 `&T` 非常成功；但在“跨类型的胖指针视图构造”（把按值类型 `[N]T` 变成 16B 借用胖指针 `[]T`）上省掉显式记号，迫使编译器靠外层目标类型 `[]T` 反向穿透 `if`/`match`/`??` 将按值求值偷换成取地址借用，是造成 `arr2slice` 组合爆炸与连环 `UAF` 的根源。
+2. **规则拍板**：
+   - **废除 `[N]T → []T`、`Vec<T> → []T`、`String ↔ str` 的隐式转换**（只保留字符串字面量 `literal → str` 向上兼容）：
+     - 在 `next/10_builtins_registry.md` 为定长数组 `[N]T` 登记内建方法 `pub fn as_slice(self) -> []T`（`retView = selfPlace`），与 `Vec<T>.as_slice()`、`String.as_str()` 完全对齐；
+     - 一切从拥有值（`[N]T`、`Vec<T>`、`String`）构造借用视图（`[]T`、`str`）的操作，必须在表达式原地显式书写 **`arr.as_slice()`**（或区间切片 `arr[a..b]`）、**`vec.as_slice()`**、**`s.as_str()`**；从 `str` 构造 `String` 必须显式写 **`String.from_str(s)`**；
+     - 同步修订 `core/01 §1.4` 第 2 条兼容关系与 `decl_check.ts` 的 `compat`，并**彻底删除 `gen.ts` 中散落的 16 处 `demoteSlice` 调用**。
+
+### 9.3 裁定三：统一栈 `dyn Trait` 擦除语义与唯一转换窄腰（关闭 R15-B1 / B2 / B4 / B6）
+
+1. **栈 `dyn Trait` 擦除来源语义统一（回应 §4.4、§6 问题 1，关闭 R15-B2）**：
+   - 栈 `dyn Trait` 在物理 ABI（C99 16B `{ void* data_ptr, const VTable* vtable_ptr }`，零堆分配）中，`data_ptr` 只有 8 字节，恒指向被擦除源变量 `x` 的地址 `&x`，不可能在不分配堆内存的前提下按值装入 16B 切片或 32B 视图记录。
+   - **废除“只含视图的记录（`viewOnlyRecord`）不借宿主、运行期偷偷 `copy`”的特例**：对任何具体类型源表达式 `x`（无论是普通结构体、含存储视图记录、只含视图的记录、枚举、还是切片/`str`），擦除为栈 `dyn Trait` / `mut dyn Trait` 时统一遵循唯一公式：
+     $$\text{Origin}(\text{dyn}(x)) = \text{PlaceRoot}(x) \cup \text{Origin}(x)$$
+     即：**一律借用源位置 `PlaceRoot(x)`，且若 `x` 含视图则同时并入 `Origin(x)`；`jrt.dynOf` 永远只取位置引用，彻底删除 `ownership_checker.ts` 与 `jrt.ts` 两边的 `viewOnlyRecord` / `recordHasStorage` 及运行期 `copy`**。同步修订 `core/03 §3.1` 与 `next/01 §2.1`。
+2. **隐式转换唯一窄腰 `checkExprWithWant`（关闭 R15-B1 / B4 / B6）**：
+   - 在 `decl_check.ts` 设立唯一期望类型下推入口 `checkExprWithWant(e, want, env)`，覆盖全部 7 类去向（`val`/`var` 初值、`=` 右值、函数/方法/闭包/函数值实参、`return`/块尾、结构体字段、枚举载荷、数组/元组元素）：
+     - 遇到控制流求值壳（`IfExpr`、`MatchExpr`、`CatchExpr`、`BinaryExpr("??")`、`Block.tail`）自动递归下推 `want` 至各非发散分支尾；遇到 `TupleExpr` / `ArrayLitExpr` 按元素下推；
+     - 到达产出值的叶子表达式 `leaf` 时，统一校验 `E0203` / `E0512` 并写入叶子转换记录 `{ kind: "ToDyn", eraseTy }` / `{ kind: "ToHeapDyn", eraseTy }`；
+   - `gen.ts` 删去各去向散落的外层 `dyn` 特判，统一在叶子求值出口按转换记录发射擦除代码（含 `mut dyn` 实参保留元素字典，关闭 R15-B1、B6）。
+
+### 9.4 裁定四：所有权检查器 `Origin` 单一递归与块出口局部逃逸拦截（关闭 R15-B3 / B5 / B7、R15-M1 / M2 / M3）
+
+1. **`Origin` 计算合并为单一递归函数 `originOf(expr, wantTy)`（关闭 R15-B7 / M2 / M3）**：
+   - 合并 `collectOriginIn`、`collectOrigin`、`dynEraseOrigin`、`armOrg`，对任意深度嵌套的 `if`/`match`/`??` 分支、数组/元组/结构体字面量元素及 `dyn` 擦除位统一递归求取 `Origin` 并集。
+2. **词法块出口拦截块内局部令牌（关闭 R15-B5）**：
+   - 在每个词法块 `Block`（含 `if` 臂、`match` 臂）出口计算块尾值 `tail` 的 `Origin` 时，凡命中当前块内声明的局部绑定令牌，当场判定为块内局部视图逃逸（报 `E0202` / `E0207`），不得依赖外层绑定声明序号 `seq` 比较放过。
+3. **字面量同级字段预约只收视图 `Origin` 的根（拍板验收报告 §22.5 第 1 项，关闭 R15-B3 / M1）**：
+   - 严格按 `core/02 §2` 条文“其 `Origin` 的根”执行：标量等非视图字段求值时已复制成纯值、无 `Origin`，删去 `evalSiblings` 中把字段宿主位置本身加入预约集的 `reserveAdd`（关闭 R15-M1）；
+   - 带 `own` 的同级字段（如 `own mkn(a.as_slice())`）在剥除 `own` 后照常收集其产出视图的 `Origin` 根加入同级预约集（关闭 R15-B3）。
+
+### 9.5 裁定五：`traitImplMatch` 补查泛型约束与验证门禁改革（关闭 R15-B8，回应 §4.5、§6 问题 2～5）
+
+1. **`traitImplMatch` 统一校验 `impl` 头部泛型约束（关闭 R15-B8）**：
+   - 在 `decl_check.ts` 的 `traitImplMatch` 完成目标模式匹配得出类型形参替换表后，统一递归校验该 `impl` 声明的全部 `typeParams` 约束（如 `impl<T: Rd> Tq for Nw<T>` 中的 `T: Rd`），不满足则判定该 `impl` 不匹配。
+2. **准出定义域与进度（回应 §6 问题 3～5）**：
+   - 不带已知内存安全漏洞放行 S2.2；
+   - 将正反例系统网格（`2026-11-05_conversion_grid.py`，按本节废除隐式 `arr2slice` 及统一 `dyn` 来源语义更新期望后）纳入正式回归门禁，作为 S2.1b-3 准出定义域，实施方本地须跑过网格 0 运行违例、0 `illtyped` 方可提测。
+
