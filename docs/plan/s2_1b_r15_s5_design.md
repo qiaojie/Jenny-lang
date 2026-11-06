@@ -829,9 +829,61 @@ originOf(e) : Set<Token>      // 按 e.ty 和 e.coerce 计算，不看形状猜
 
 ### T.3 复核结论
 
-- **结论：改后实施（`S5-T1`～`S5-T7` 均无需大改架构，可在 S5 文档微调与对应子步实施中直接收口；问题 9 的外部不透明值保守规则请用户在候选 A / B / C 中拍板）。**
+- **结论：改后实施（`S5-T1`～`S5-T7` 均无需大改架构，可在 S5 文档微调与对应子步实施中直接收口；问题 9 的外部不透明值保守规则用户已裁定先采用候选 A）。**
 - **必须守住的实施硬约束：**
   1. **`S5a` 零 diff 前提（`S5-T1`）：** 在挂载 `e.ty`/`e.coerce`/`e.inst` 的同批提交中，必须将 10 处通用 AST 反射遍历与 `decl_check.ts:7726` 的 `keyOf` 改为跳过 `NON_CHILD_KEYS`；
   2. **`S5b0` 规范化前提（问题 2）：** 在收紧 `typeSame` (`:5185`) 比较 `TypeRef.params/brand` 时，必须同步修复 `NewExpr` (`:4317, 4321`) 保留 `params: e.head.params, brand: e.head.brand`；
   3. **`S5b2` 控制流与发散前提（`S5-T2`、`S5-T3`、`S5-T4`）：** 补齐 `check` 下推列表与无 `want` 控制流合流后的分支尾 `check(armTail, lubTy)` 回填；`MatchExpr` 仅在穷尽且全臂 `never` 时定型为 `never`；保留尾位 `CatchExpr` handler 发散的返回出口判定。
+
+---
+
+### T.4 类型判断补丁盘点与五层结构化根治方案（含问题 9 用户裁定）
+
+#### 1. 问题 9 用户裁定（2026-11-07）
+
+- **用户裁定：** **先用候选 A**——维持现行 `surface/02 §7` 第 7 条“单模块证明边界”对外部未解析成员/C FFI（`OPAQUE` 外部节点）的豁免；同时在 `S5b0` 补齐 `corpus.ts:44–46` 子目录 `.jni` 递归加载与 `std` 模块限定签名解析（将 `spec_corpus` 中 33 处 `import std.*` 假外部节点转为真实已知类型）。
+
+#### 2. 现行“类型判断”补丁规模定量盘点
+
+按 `python docs/tests/patch_census.py compiler` 全仓扫描与源码行级统计，当前围绕“类型判断”的补丁共分为**显式补丁标记**与**四类结构性重复/分叉代码（约 3,800～4,000 行）**：
+
+1. **显式补丁与旁路计数（基线 `9734257`）：**
+
+| 指标类别 | 全仓合计 | `decl_check.ts` (8,064 行) | `ownership_checker.ts` (3,058 行) | `gen.ts` (3,398 行) | 其他文件 | 结构成因与 S5 目标区间 |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| **`R`（历史回归修补标记）** | **226** | **148** (65%) | 17 | 56 | 5 | `decl_check.ts` 中约 80～90 处直接打在字面量分支与兼容特判上；随旧分支删除参考演进为 **`226 → ≤ 130`** |
+| **`S`（推不出类型就 `skip`）** | **121** | **55** | 11 | 20 | 35 | `if (!ty) return;` 静默放行；S5 建成 `e.ty` 覆盖断言后压至 **`≤ 25`** |
+| **`W`（通配捷径 / 兜底放行）** | **97** | **29** | 10 | 13 | 45 | 含 `typeSame` `:5185, 5201, 5205` 3 处通配符；S5 压至 **`≤ 20`** |
+| **`K`（按下标/名字硬编码猜类型）** | **33** | 0 | **23** | **10** | 0 | 下游拿不到前端定型结果而硬猜；S5 消费 `e.ty`/`e.inst` 后压至 **`≤ 5`** |
+| **`F` / `T`（临时回退 / TODO）** | **50** | 17 | 9 | 9 | 15 | 局部未闭合分支；S5 压至 **`F ≤ 10`、`T = 0`** |
+
+2. **四类结构性补丁本体（合计约 3,800 行，必须在 S5 中整块退役）：**
+
+| 结构性病灶 | 现行代码位置与规模 | 为什么会不断长出连环补丁 | S5 退役方式 |
+| :--- | :--- | :--- | :--- |
+| **① 三叉分裂的定型引擎** | `typeOf` (`:4195–4470`，91 次调用) + `assertCompat`/`compat` (`:5055–6097`，1,042 行，47 次调用) + `checkLit` (`:6099–6974`，875 行，75 次调用)，**约 2,150 行** | `typeOf` 对字面量/`null` 返 `null`；`assertCompat` 在外围对 `if`/`match`/`catch`/`??`/二元做半套下推；`checkLit` 自顶向下查值域又踢回 `assertCompat`。同一表达式写三遍 `switch`，修一处须改三处（如 `R7-B2` 29 处、`R-B3` 14 处） | **合三为一：** 统一为 `synth(e, env)` + `check(e, want, env)` 两函数互递归，删除 `assertCompat` 与 `checkLit` 的类型下推大 `switch` |
+| **② 6 个字面量形状判定拐杖函数** | `literalOnly`、`scalarLiteralOnly`、`literalValued`、`literalFamily`、`literalNaturalType`、`inferLiteralTargetType` (`:3849–4150`)，**约 300 行，80 次调用** | 为在 `assertCompat` 与 `checkLit` 间分工而造出的 6 个互有分叉的谓词（全量语料实测存在 26 / 10 / 7 / 22 / 40 处分叉），直接导致 `D5`（复合字面量豁免吞掉类型错误）与 `n + 1`（`n: usize`）被误判为 `i64` | **100% 整块删除：** 孤立无后缀字面量在 `synth` 直接报 `E0312`，有 `want` 字面量在 `check` 直接定型并验 `E0313` |
+| **③ 未规范化的类型表示与散落展开** | `expandAlias`/`expandTargetAlias`（9 处散落调用）、`substSelf` (`:291–312`)、`typeSame` 3 处通配 (`:5185, 5201, 5205`)，**约 250 行** | 直接拿表面 `TypeExpr` 比较，漏展 `TypeFn.ret.error`（`D2`）、漏代换 `TypeFn`/`TypeDyn`（`D1`）、为迁就 `[0x10]T` vs `[16]T` 和 `NewExpr` 丢参而写通配符（`D3`） | **入口唯一规范化：** 写入 `e.ty` 前统一走 `normalize(t, env)`，`typeSame` 退化为纯 1:1 结构相等 |
+| **④ 下游 3 套“影子类型推导”** | `ownership_checker.ts` 的 `inferType`/`resolveCall`、`gen.ts` 的 `exprType`/`isStringExpr`/重载分派、`bounds_prover.ts` 局部推导，**约 1,100 行** | 前端定型结果不落盘，下游各自重写简化版推导；遇泛型方法、管道、解包链即退化为 `Unknown` 放行（产生 `D8`～`D13` 及 33 处 `K`） | **单源只读消费：** 下游删除自建 `inferType`/`exprType`，统一只读 `e.ty`、`e.coerce`、`e.inst` |
+
+#### 3. 五层结构化根治方案（S5 实施收敛蓝图）
+
+为防止实施时“在新双向骨架里继续保留旧分支兜底”，S5 须严格按以下 **五层架构边界** 收口：
+
+1. **第一层：规范化语义类型层（Canonical Type Layer，对应 `S5a` + `S5b0`）**
+   - 任何写入 `e.ty` 或参与比较的类型必须经过 `normalize(t, env)`：展开全部用户 `type` 别名与 `isize`/`usize` 目标别名（含 `TypeFn.ret.error`）、将 `TypeArray.len`（含泛型 `const N` 代换结果）统一求值为十进制字符串、补齐 `substSelf` 的 `TypeFn`/`TypeDyn` 分支、保留 `NewExpr` 的 `ctor/params/brand`。
+   - `typeSame(w, a)` 删掉全部 3 处通配捷径，只做规范化后的结构相等。
+2. **第二层：双向定型核心层（Bidirectional Typing Core，`synth` + `check` 控制在 ≤ 1,000 行，对应 `S5b1` + `S5b2`）**
+   - **`synth(e, env) -> TypeExpr`：** 只处理自底向上可唯一确定类型的节点；无后缀字面量/`null` 走到 `synth` 直接报 `E0312` 并返回 `OPAQUE`；无 `want` 控制流壳（`if`/`match`/`catch`/`??`）用无副作用 `probeType` 求 `lubTy` 后，对各分支尾调 `check(armTail, lubTy)` 回填 `coerce`。
+   - **`check(e, want, env) -> TypeExpr`：** 对结构性下推节点（无后缀字面量、`null`、数组字面量、元组、闭包、`if`/`match`/`catch`/`??`、一元 `-`/`~`、同类型二元算术/位/移位、`new`、`own`）向子表达式拆解下推 `want`；对其余节点统一调 `act = synth(e, env)` + `e.coerce = solveCoerce(act, want)`。
+   - **硬性退役门禁：** `S5b2` 完成时，`literalOnly`、`scalarLiteralOnly`、`literalValued`、`literalFamily`、`literalNaturalType`、`inferLiteralTargetType` 6 个函数及 `assertCompat` 的外围下推分支必须在源码中 **0 残留**。
+3. **第三层：显式转换链与调用实例化层（`solveCoerce` + `CallInst`，对应 `S5b1` + `S5b2` + `S5d`）**
+   - `solveCoerce(act, want) -> Coercion[] | null` 作为全编译器唯一的隐式转换求解器，按偏序关系产出 `[LitWiden, NumWiden, ArrayToSlice, NullLift, ResultLift, ToDyn]` 有序链挂在叶子 `e.coerce` 上；凡含 `ToDyn(Trait)` 统一触发 `checkErasure`（闭合 `D6`）。
+   - 所有调用、构造、管道（`CallExpr(pipe: true)`）、二元运算符重载一次性产出 `e.inst: CallInst`（含 `typeArgs`、`dictArgs`、`paramModes`、`recvCoerce`、`LogicalUnbox`），统一校验泛型约束 `E0515`（闭合 `D4`、`D11`、`D12`、`D13`）。
+4. **第四层：定型后独立节点规则层（Post-Typing Node Rules，对应 `S5b2`）**
+   - 将问题 1 梳理出的 **13 个与 `want` 传播无关的局部诊断码**（`E0203`/`E0512`、`E0205`、`E0306`、`E0307`、`E0308`、`E0309`/`E0310`/`W0303`、`E0319`/`E0337`、`E0340`、`E0343`、`E0344`、`E0349`）抽成定型后只读 `e.ty`/`e.coerce`/`e.inst` 的扁平规则函数，禁止混入 `synth`/`check` 主分支。
+5. **第五层：单源 IR 消费与全树覆盖断言层（Single-Source IR Consumption，对应 `S5c` + `S5e` + `S5f`）**
+   - 在 `decl_check` 末尾启用 §3.3 覆盖断言（所有值表达式 `e.ty !== undefined`，非通用反射遍历统一过滤 `NON_CHILD_KEYS`）。
+   - `ownership_checker.ts`、`bounds_prover.ts`、`gen.ts` 全面切换为只读 `e.ty`、`e.coerce`、`e.inst`，删除下游自建的影子类型推导函数（闭合 `D8`～`D10`、`T1`）。
+
 
