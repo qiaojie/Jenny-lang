@@ -1,0 +1,222 @@
+// R15 S0 验收留出探针（claude-acceptance，2026-11-06）。格式同 2026-11-06_p25_review_probes.cases，入口 fn f()。
+//# H1 dyn字段+同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+struct Hb { d: dyn Tq, n: i64 }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val h: Hb = Hb { d: r, n: bump(mut r) }
+    return h.d.q()
+}
+//# H2 dyn元组+同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val t: (dyn Tq, i64) = (r, bump(mut r))
+    return t.0.q()
+}
+//# H3 dyn枚举载荷+同级mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+enum Ed { A(dyn Tq, i64) }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val e: Ed = Ed.A(r, bump(mut r))
+    return 1
+}
+//# H4 dyn字段+同级own | 期望 拒绝 E0201
+trait Tq { fn q(self) -> i64 }
+struct V { v: Vec<i64> }
+impl Tq for V { fn q(self) -> i64 { return self.v.len() } }
+struct Hb { d: dyn Tq, o: V }
+fn mk() -> V { var a: Vec<i64> = Vec.new(); a.push(own 7); return V { v: own a } }
+fn f() -> i64 {
+    var r: V = mk()
+    val h: Hb = Hb { d: r, o: own r }
+    return 1
+}
+//# H5 调用实参对照 dyn+mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn two(d: dyn Tq, n: i64) -> i64 { return d.q() + n }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    return two(r, bump(mut r))
+}
+//# H6 标量字段+同级mut（R15-M1 类，应接受） | 期望 接受 1
+struct Q { a: i64, b: i64 }
+struct P { x: i64 }
+fn bump(mut p: P) -> i64 { p.x = 9; return 0 }
+fn f() -> i64 {
+    var r: P = P { x: 1 }
+    val q: Q = Q { a: r.x, b: bump(mut r) }
+    return q.a
+}
+//# H7 视图字段+同级mut | 期望 拒绝 E0106
+struct S { s: []i64, n: i64 }
+fn grow(mut v: Vec<i64>) -> i64 { v.push(own 8); return 0 }
+fn f() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(own 7)
+    val s: S = S { s: v.as_slice(), n: grow(mut v) }
+    return s.s[0]
+}
+//# K1 dyn擦除约束不满足 | 期望 拒绝 E0515
+trait Rd { fn r(self) -> i64 }
+trait Tq { fn q(self) -> i64 }
+struct Nw<T> { v: T }
+impl<T: Rd> Tq for Nw<T> { fn q(self) -> i64 { return self.v.r() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 {
+    val w: Nw<i64> = Nw<i64> { v: 1 }
+    return td(w)
+}
+//# K2 嵌套约束满足 | 期望 接受 5
+trait Rd { fn r(self) -> i64 }
+trait Tq { fn q(self) -> i64 }
+struct Nw<T> { v: T }
+struct B { k: i64 }
+impl Rd for B { fn r(self) -> i64 { return self.k } }
+impl<T: Rd> Rd for Nw<T> { fn r(self) -> i64 { return self.v.r() } }
+impl<T: Rd> Tq for Nw<T> { fn q(self) -> i64 { return self.v.r() } }
+fn need<T: Tq>(x: T) -> i64 { return x.q() }
+fn f() -> i64 {
+    val w: Nw<Nw<B>> = Nw<Nw<B>> { v: Nw<B> { v: B { k: 5 } } }
+    return need(w)
+}
+//# K3 嵌套约束不满足（内层） | 期望 拒绝 E0515
+trait Rd { fn r(self) -> i64 }
+trait Tq { fn q(self) -> i64 }
+struct Nw<T> { v: T }
+impl<T: Rd> Rd for Nw<T> { fn r(self) -> i64 { return self.v.r() } }
+impl<T: Rd> Tq for Nw<T> { fn q(self) -> i64 { return self.v.r() } }
+fn need<T: Tq>(x: T) -> i64 { return x.q() }
+fn f() -> i64 {
+    val w: Nw<Nw<i64>> = Nw<Nw<i64>> { v: Nw<i64> { v: 1 } }
+    return need(w)
+}
+//# K4 多约束一项不满足 | 期望 拒绝 E0515
+trait Rd { fn r(self) -> i64 }
+trait Wr { fn w(self) -> i64 }
+trait Tq { fn q(self) -> i64 }
+struct Nw<T> { v: T }
+struct B { k: i64 }
+impl Rd for B { fn r(self) -> i64 { return self.k } }
+impl<T: Rd + Wr> Tq for Nw<T> { fn q(self) -> i64 { return self.v.r() + self.v.w() } }
+fn need<T: Tq>(x: T) -> i64 { return x.q() }
+fn f() -> i64 {
+    val w: Nw<B> = Nw<B> { v: B { k: 5 } }
+    return need(w)
+}
+//# K5 泛型上下文刚性形参带约束（应接受） | 期望 接受 5
+trait Rd { fn r(self) -> i64 }
+trait Tq { fn q(self) -> i64 }
+struct Nw<T> { v: T }
+struct B { k: i64 }
+impl Rd for B { fn r(self) -> i64 { return self.k } }
+impl<T: Rd> Tq for Nw<T> { fn q(self) -> i64 { return self.v.r() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn wrap<U: Rd>(u: Nw<U>) -> i64 { return td(u) }
+fn f() -> i64 {
+    val w: Nw<B> = Nw<B> { v: B { k: 5 } }
+    return wrap(w)
+}
+//# K6 泛型上下文刚性形参缺约束 | 期望 拒绝 E0515
+trait Rd { fn r(self) -> i64 }
+trait Tq { fn q(self) -> i64 }
+struct Nw<T> { v: T }
+impl<T: Rd> Tq for Nw<T> { fn q(self) -> i64 { return self.v.r() } }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn wrap<U>(u: Nw<U>) -> i64 { return td(u) }
+fn f() -> i64 { return 1 }
+//# K7 方法调用路径（对照） | 期望 拒绝
+trait Rd { fn r(self) -> i64 }
+trait Tq { fn q(self) -> i64 }
+struct Nw<T> { v: T }
+impl<T: Rd> Tq for Nw<T> { fn q(self) -> i64 { return self.v.r() } }
+fn f() -> i64 {
+    val w: Nw<i64> = Nw<i64> { v: 1 }
+    return w.q()
+}
+//# K8 heap dyn 擦除约束不满足 | 期望 拒绝 E0515
+trait Rd { fn r(self) -> i64 }
+trait Tq { fn q(self) -> i64 }
+struct Nw<T> { v: T }
+impl<T: Rd> Tq for Nw<T> { fn q(self) -> i64 { return self.v.r() } }
+fn f() -> i64 {
+    val h: heap dyn Tq = new heap Nw<i64> { v: 1 }
+    return h.q()
+}
+//# K9 类型集约束 | 期望 拒绝
+trait Tq { fn q(self) -> i64 }
+struct Nw<T> { v: T }
+impl<T: i32 | i64> Tq for Nw<T> { fn q(self) -> i64 { return 1 } }
+fn need<T: Tq>(x: T) -> i64 { return x.q() }
+fn f() -> i64 {
+    val w: Nw<bool> = Nw<bool> { v: true }
+    return need(w)
+}
+//# K10 类型集约束满足 | 期望 接受 1
+trait Tq { fn q(self) -> i64 }
+struct Nw<T> { v: T }
+impl<T: i32 | i64> Tq for Nw<T> { fn q(self) -> i64 { return 1 } }
+fn need<T: Tq>(x: T) -> i64 { return x.q() }
+fn f() -> i64 {
+    val w: Nw<i64> = Nw<i64> { v: 3 }
+    return need(w)
+}
+//# H4b dyn字段+同级own后读d | 期望 拒绝 E0201
+trait Tq { fn q(self) -> i64 }
+struct V { v: Vec<i64> }
+impl Tq for V { fn q(self) -> i64 { return self.v.len() } }
+struct Hb { d: dyn Tq, o: V }
+fn mk() -> V { var a: Vec<i64> = Vec.new(); a.push(own 7); return V { v: own a } }
+fn f() -> i64 {
+    var r: V = mk()
+    val h: Hb = Hb { d: r, o: own r }
+    return h.d.q()
+}
+//# H4c 调用实参对照 dyn+own | 期望 拒绝 E0201
+trait Tq { fn q(self) -> i64 }
+struct V { v: Vec<i64> }
+impl Tq for V { fn q(self) -> i64 { return self.v.len() } }
+fn two(d: dyn Tq, own o: V) -> i64 { return d.q() }
+fn mk() -> V { var a: Vec<i64> = Vec.new(); a.push(own 7); return V { v: own a } }
+fn f() -> i64 {
+    var r: V = mk()
+    return two(r, own r)
+}
+//# H8 数组字面量 dyn 元素+同级own | 期望 拒绝 E0201
+trait Tq { fn q(self) -> i64 }
+struct V { v: Vec<i64> }
+impl Tq for V { fn q(self) -> i64 { return self.v.len() } }
+fn mk() -> V { var a: Vec<i64> = Vec.new(); a.push(own 7); return V { v: own a } }
+fn sink(own v: V) -> i64 { return 0 }
+struct Hb { d: dyn Tq, n: i64 }
+fn f() -> i64 {
+    var r: V = mk()
+    val h: Hb = Hb { d: r, n: sink(own r) }
+    return h.d.q()
+}
+//# H9 有存储记录 Sc 进 dyn 字段 + 同级 mut | 期望 拒绝 E0106
+trait Tq { fn q(self) -> i64 }
+struct Sc { s: []i64, n: i64 }
+impl Tq for Sc { fn q(self) -> i64 { return self.n } }
+struct Hb { d: dyn Tq, k: i64 }
+fn bump(mut p: Sc) -> i64 { p.n = 9; return 0 }
+fn f() -> i64 {
+    var a: Vec<i64> = Vec.new()
+    a.push(own 7)
+    var r: Sc = Sc { s: a.as_slice(), n: 1 }
+    val h: Hb = Hb { d: r, k: bump(mut r) }
+    return h.d.q()
+}
