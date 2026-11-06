@@ -362,3 +362,33 @@ trait Tq { fn q(self) -> i64 }
 impl Tq for str { fn q(self) -> i64 { return self.len() } }
 fn td(d: dyn Tq) -> i64 { return d.q() }
 fn f() -> i64 { return td("abc") }
+// —— 2026-11-06 v2.1 定点复核追加 ——
+//# STRSLOT-ret | 绑定字面量的 str 局部擦除后返回（C99：data_ptr 指向 g 帧槽 s）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len() } }
+fn g() -> dyn Tq {
+    val s: str = "abc"
+    val d: dyn Tq = s
+    return d
+}
+fn f() -> i64 {
+    val d: dyn Tq = g()
+    return d.q()
+}
+//# STRSLOT-overwrite | 绑定字面量的 var str 擦除后覆写（C99：d 读到新值）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len() } }
+fn f() -> i64 {
+    var s: str = "abc"
+    val d: dyn Tq = s
+    s = "wxyz"
+    return d.q()
+}
+//# STRSLOT-param-ret | 形参 str 擦除后返回（实参为字面量）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len() } }
+fn g(s: str) -> dyn Tq { return s }
+fn f() -> i64 {
+    val d: dyn Tq = g("abc")
+    return d.q()
+}
