@@ -10,7 +10,7 @@
 //   报 E0202 围栏变体（下标写 s[i]=v 不改变 len，不在禁令内）。
 // ============================================================================
 
-import type { BinaryExpr, Block, Expr, FnDecl, ModuleFile, Stmt, TopDecl } from "../frontend/surface_ast.ts";
+import type { BinaryExpr, Block, Expr, FnDecl, ModuleFile, Stmt, TopDecl } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 
 export const E0711 = "E0711_UNPROVEN_BOUNDS_CONTAINMENT";
@@ -74,8 +74,6 @@ function atomOf(e: Expr | null): Atom | null {
       if (l === null || r === null || r.v !== undefined || r.len !== undefined) return null;
       return { c: l.c + (e.op === "+" ? r.c : -r.c), v: l.v, len: l.len };
     }
-    case "GroupExpr":
-      return atomOf(e.inner);
     default:
       return null;
   }
@@ -97,7 +95,6 @@ let SEQ = 0;
 /** 比较谓词 → 约束边。`a <= b + c` 形（右侧可含常量偏移）；原子含 .c 的全部折入边权 */
 function edgesOfCond(e: Expr | null, out: Edge[], loOut?: Map<string, { v: bigint; seq: number }>): void {
   if (e === null) return;
-  if (e.kind === "GroupExpr") return edgesOfCond(e.inner, out, loOut);
   if (e.kind === "BinaryExpr" && e.op === "&&") {
     edgesOfCond(e.left, out, loOut);
     edgesOfCond(e.right, out, loOut);

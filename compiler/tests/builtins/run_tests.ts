@@ -17,7 +17,8 @@ import { evalLayout, evalStructOffsets, type TypeQueryContext } from "../../src/
 import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType } from "../../src/verify/predicates.ts";
 import { inferEffects } from "../../src/verify/effect_inferencer.ts";
 import { loadPackage } from "../../src/module/package.ts";
-import type { EnumDecl, ErrorDecl, StructDecl, TypeExpr } from "../../src/frontend/surface_ast.ts";
+import type { EnumDecl, ErrorDecl, StructDecl, TypeExpr } from "../../src/core/ast.ts";
+import { coreOf } from "../../src/core/lower.ts";
 import { generateJs } from "../../src/backend/js/gen.ts";
 import { load, parseSource, runOne } from "../../src/backend/js/run.ts";
 
@@ -43,8 +44,9 @@ function checkCodes(src: string): string[] {
 
 function parseType(typeSrc: string): TypeExpr {
   const { tokens } = lex(`struct W { f: ${typeSrc} }`, "t.jn");
-  const { file, diagnostics } = parseTokens(tokens, "t.jn");
+  const { file: sfile, diagnostics } = parseTokens(tokens, "t.jn");
   assert.equal(diagnostics.length, 0);
+  const file = coreOf(sfile);
   const st = file.items[0];
   assert.equal(st?.kind, "StructDecl");
   const fld = st.members[0];
@@ -531,7 +533,7 @@ enum Choice { Empty, Val(u64), PairV(u64, u8) }
 error MyErr { Bad }
 `;
   const { tokens } = lex(src, "layout.jn");
-  const { file } = parseTokens(tokens, "layout.jn");
+  const file = coreOf(parseTokens(tokens, "layout.jn").file);
   const structs = new Map<string, StructDecl>();
   const enums = new Map<string, EnumDecl>();
   const errors = new Map<string, ErrorDecl>();
@@ -578,7 +580,7 @@ enum E257 { ${v257} }
 error MyErr { Bad }
 `;
   const { tokens } = lex(src, "b1_b4.jn");
-  const { file } = parseTokens(tokens, "b1_b4.jn");
+  const file = coreOf(parseTokens(tokens, "b1_b4.jn").file);
   const structs = new Map<string, StructDecl>();
   const enums = new Map<string, EnumDecl>();
   const errors = new Map<string, ErrorDecl>();
@@ -815,7 +817,7 @@ enum E { P(u8, u64, u8), Q }
   assert.deepEqual(pr.diagnostics.map((d) => d.message), []);
   const structs = new Map<string, StructDecl>();
   const enums = new Map<string, EnumDecl>();
-  for (const it of pr.file.items) {
+  for (const it of coreOf(pr.file).items) {
     if (it.kind === "StructDecl") structs.set(it.name, it);
     if (it.kind === "EnumDecl") enums.set(it.name, it);
   }
@@ -824,7 +826,7 @@ enum E { P(u8, u64, u8), Q }
   const off = (name: string, ctx: TypeQueryContext, args: readonly TypeExpr[] = []): string =>
     (evalStructOffsets(name, args, ctx) ?? []).map((f) => `${f.name}@${f.offset}`).join(" ");
   const ty = (t: string): TypeExpr => {
-    const f = parseTokens(lex(`fn f(x: ${t}) {}`, "t.jn").tokens, "t.jn").file.items[0];
+    const f = coreOf(parseTokens(lex(`fn f(x: ${t}) {}`, "t.jn").tokens, "t.jn").file).items[0];
     return (f as { params: readonly { type: TypeExpr }[] }).params[0]!.type;
   };
 

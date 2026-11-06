@@ -35,19 +35,28 @@ import type {
   TypeExpr,
   TypeName,
   TypeParam,
-} from "../../frontend/surface_ast.ts";
+} from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { coreOf } from "../../core/lower.ts";
+import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
 import { canonicalTypeParts, evalLayout, evalTypeId, type TypeQueryContext } from "../../sema/type_id.ts";
 import { semaNotesOf, type SemaNotes } from "../../sema/sema_notes.ts";
 import { checkDeclRules, expandAliasWithMap, patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check.ts";
 
+/** 生成入口的输入：Surface 模块（与检查器同一份解析结果；generate 内经 coreOf 取 Core） */
 export interface GenInput {
   readonly file: string;
-  readonly ast: ModuleFile;
+  readonly ast: SurfaceModuleFile;
   /** 来源围栏种类（.jni 分 jenny_decl / jenny_test / jenny；.jn 恒 "jn"） */
+  readonly fenceKind?: string;
+}
+
+/** 生成内部用的输入：同一模块的 Core 形态 */
+interface CoreGenInput {
+  readonly file: string;
+  readonly ast: ModuleFile;
   readonly fenceKind?: string;
 }
 
@@ -255,7 +264,7 @@ export class JsGen {
 
   generate(surfaceInputs: readonly GenInput[]): GenResult {
     // S4：生成读 Core。coreOf 按节点记忆，与检查器写注解时用的是同一批节点
-    const inputs: readonly GenInput[] = surfaceInputs.map((i) => ({ ...i, ast: coreOf(i.ast) }));
+    const inputs: readonly CoreGenInput[] = surfaceInputs.map((i) => ({ ...i, ast: coreOf(i.ast) }));
     this.initBuiltins();
     for (const inp of inputs) this.collect(inp);
     this.classifyTypeAliases();
@@ -347,7 +356,7 @@ export class JsGen {
     }
   }
 
-  private collect(inp: GenInput): void {
+  private collect(inp: CoreGenInput): void {
     for (const it of inp.ast.items) {
       switch (it.kind) {
         case "StructDecl":
@@ -761,8 +770,6 @@ export class JsGen {
           }
         }
         return null;
-      case "GroupExpr":
-        return this.evalConstExpr(e.inner, seen);
       case "IdentExpr": {
         const c = this.consts.get(e.name);
         if (c === undefined || seen.has(e.name)) return null;
@@ -1302,8 +1309,6 @@ export class JsGen {
   /** 表达式的声明类型（只走确知路径：绑定、字段、下标、用户函数返回；推不出返回 null）。 */
   private exprDeclType(e: Expr): TypeExpr | null {
     switch (e.kind) {
-      case "GroupExpr":
-        return this.exprDeclType(e.inner);
       case "OwnExpr":
         return this.exprDeclType(e.inner);
       case "IdentExpr": {
@@ -1910,7 +1915,7 @@ export class JsGen {
     const m = `$m${this.tmpN++}`;
     this.emit(`const ${m} = rt.tmark();`);
     // while-is：模式匹配定出口，命中绑定逐迭代声明（与 if is 同一路径，E0347-P1）
-    const cond = s.cond.kind === "GroupExpr" ? s.cond.inner : s.cond;
+    const cond = s.cond;
     if (cond.kind === "IsTestExpr") {
       const p = this.gplace(cond.target);
       const mm = this.tmp(`rt.match(${p}, ${this.pat(cond.pattern)}, ${st})`);
@@ -1960,12 +1965,12 @@ export class JsGen {
     // 一元负载等价直接遍历接收者，二元负载（声明返回顶层元组）配双绑定
     // B-α：iter 调用元数优先吃检查器注解；无注解（未经检查路径）回退 iterCallSig 推导
     // 加了括号的 iter 调用不是迭代源（next/00 §7.2，S4 设计 §2 表第 1 处；检查器已报 E0349），不回退推导
-    const iterSig = this.notes?.forIter.get(s) ?? ((it as { grouped?: true }).grouped ? null : this.iterCallSig(it));
+    const iterSig = this.notes?.forIter.get(s) ?? (it.grouped ? null : this.iterCallSig(it));
     if (iterSig !== null) {
       it = ((it as Extract<Expr, { kind: "CallExpr" }>).callee as Extract<Expr, { kind: "FieldExpr" }>).target;
       indexed = iterSig.binary;
     }
-    const itInner = it.kind === "GroupExpr" ? it.inner : it;
+    const itInner = it;
     if (itInner.kind === "BinaryExpr" && (itInner.op === ".." || itInner.op === "..=")) {
       const lo = this.gv(itInner.left);
       const hi = this.gv(itInner.right);
@@ -2166,7 +2171,6 @@ export class JsGen {
   /** 条件跳转：is 模式的绑定只在命中分支可见；&& / || 展开为嵌套分支 */
   private cond(c: Expr, then: () => void, els: (() => void) | null): void {
     const st = this.site(c.span);
-    if (c.kind === "GroupExpr") return this.cond(c.inner, then, els);
     if (c.kind === "BinaryExpr" && c.op === "&&") {
       return this.cond(c.left, () => this.cond(c.right, then, els), els);
     }
@@ -2256,8 +2260,6 @@ export class JsGen {
         return { code: this.tmp(this.literal(e.litKind, e.value)), isPlace: false };
       case "NullExpr":
         return { code: "null", isPlace: false };
-      case "GroupExpr":
-        return this.gp(e.inner);
       case "IdentExpr": {
         const c = this.lookup(e.name);
         if (c !== null) return { code: this.tmp(`rt.place(${c}, ${st})`), isPlace: true };
@@ -2327,7 +2329,7 @@ export class JsGen {
         return { code: this.tmp(`rt.${unchk ? "uindex" : "index"}(${t}, ${this.gp(e.index).code}, ${st})`), isPlace: true };
       }
       case "CallExpr": {
-        const pipe = (e as { pipe?: { readonly leftIndex: number } }).pipe;
+        const pipe = e.pipe;
         if (pipe === undefined) return { code: this.call(e, want), isPlace: false };
         // `x |> f(a, _, b)` == `f(a, x, b)`（next/00 §8.1，去糖在 core/lower）。left 的消费模式由被调形参决定——
         // ident 直接查声明；方法路径解析不出时按借用发射（own 移交由检查器保证，运行期取值一致）。
@@ -2343,37 +2345,6 @@ export class JsGen {
           args: e.args.map((a, i) => (i === pipe.leftIndex ? { ...a, mode: insMode } : a)),
           span: e.span,
         };
-        for (const tbl of [this.notes?.callInst, this.notes?.ctorInst]) {
-          const n = tbl?.get(e);
-          if (n !== undefined) (tbl as unknown as Map<Expr, typeof n>).set(callExpr, n);
-        }
-        return { code: this.call(callExpr, want), isPlace: false };
-      }
-      case "PipeExpr": {
-        // `x |> f(a, _, b)` == `f(a, x, b)`（next/00 §1.5）：`_` 是 left 的
-        // 插入位，无占位则作首实参。left 的消费模式由被调形参决定——
-        // ident 直接查声明；方法路径解析不出时按借用发射（own 移交由检查器
-        // 保证，运行期取值一致）
-        const at = e.args.findIndex((a) => a.value === null);
-        const insAt = at >= 0 ? at : 0;
-        const rest: CallArg[] = e.args
-          .filter((a) => a.value !== null)
-          .map((a) => ({ kind: "CallArg", name: a.name, mode: null, value: a.value!, span: a.span }));
-        let insMode: "mut" | "own" | null = null;
-        if (e.callee.kind === "IdentExpr") {
-          const d = this.fns.get(e.callee.name)?.decl;
-          insMode = d?.params[insAt]?.mode ?? null;
-        }
-        const ins: CallArg = { kind: "CallArg", name: null, mode: insMode, value: e.left, span: e.left.span };
-        const args = [...rest.slice(0, insAt), ins, ...rest.slice(insAt)];
-        const callExpr: Extract<Expr, { kind: "CallExpr" }> = {
-          kind: "CallExpr",
-          callee: e.callee,
-          args,
-          span: e.span,
-        };
-        // R7-B2：检查器把管道 fake 调用的注解记回真实 PipeExpr 节点——
-        // gen 侧新造的 callExpr 复制同一条注解，使下游查表命中
         for (const tbl of [this.notes?.callInst, this.notes?.ctorInst]) {
           const n = tbl?.get(e);
           if (n !== undefined) (tbl as unknown as Map<Expr, typeof n>).set(callExpr, n);
@@ -2533,7 +2504,7 @@ export class JsGen {
         if (e.head.ctor === "stack") {
           const op = e.operand;
           // TEMP(T4)：加了括号的操作数不算 `[n]T { fill: v }`（S4 设计 §2 表第 8 处；D12，S5 改判）
-          if (op.kind !== "ConstructExpr" || (op as { grouped?: true }).grouped || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
+          if (op.kind !== "ConstructExpr" || op.grouped || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
             throw new Unsupported(`new stack 的非 \`[n]T { fill: v }\` 操作数（应已被 E0309 拦截）`, e.span);
           }
           const n = this.gv(op.head.len);
@@ -2745,8 +2716,6 @@ export class JsGen {
   private exprTypeSetParam(e: Expr): string | null {
     if (this.fn === null || this.fn.typeSetParams.size === 0) return null;
     switch (e.kind) {
-      case "GroupExpr":
-        return this.exprTypeSetParam(e.inner);
       case "IdentExpr": {
         const js = this.lookup(e.name);
         return js !== null ? (this.bindTypeSetParams.get(js) ?? null) : null;
@@ -2791,8 +2760,6 @@ export class JsGen {
     const sc = this.exprScalar(e);
     if (sc !== null) return sc === "isize" ? "i64" : sc === "usize" ? "u64" : sc;
     switch (e.kind) {
-      case "GroupExpr":
-        return this.exprConcreteType(e.inner, allowUntypedLit);
       case "LiteralExpr":
         if (!allowUntypedLit) return null;
         if (e.litKind === "int") return "i64";
@@ -2827,8 +2794,6 @@ export class JsGen {
 
   private exprScalar(e: Expr): string | null {
     switch (e.kind) {
-      case "GroupExpr":
-        return this.exprScalar(e.inner);
       case "IdentExpr": {
         const js = this.lookup(e.name);
         return js !== null ? (this.bindScalars.get(js) ?? null) : null;

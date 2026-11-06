@@ -23,7 +23,7 @@
 
 import type {
   EnumDecl, ErrorDecl, ErrorSpec, FieldDecl, StructDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam,
-} from "../frontend/surface_ast.ts";
+} from "../core/ast.ts";
 
 export type PredAnswer = "yes" | "no" | "deferred";
 const YES: PredAnswer = "yes";

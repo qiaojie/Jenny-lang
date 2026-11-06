@@ -5,7 +5,7 @@
 // 一种、生成器猜成另一种」的 wrong-code 通道。
 // ============================================================================
 
-import type { Expr, ModuleFile, Stmt, TypeExpr } from "../frontend/surface_ast.ts";
+import type { Expr, ModuleFile, Stmt, TypeExpr } from "../core/ast.ts";
 
 /** 调用点泛型实例化注解（检查器唯一真值；__td 序 = impl 层在前、声明层在后） */
 export interface CallInstNote {
@@ -37,7 +37,7 @@ export interface SemaNotes {
   readonly forIter: ReadonlyMap<Stmt, { readonly binary: boolean }>;
   /** 二元运算的检查器定型宽（如 "i16"）：gen 据此发 rt.binopForType，不按操作数值标签猜宽 */
   readonly binopTy: ReadonlyMap<Expr, string>;
-  /** 泛型调用点实例化结果（CallExpr 键；PipeExpr 以真实管道节点为键） */
+  /** 泛型调用点实例化结果（CallExpr 键；管道去糖后也是 CallExpr，键是同一个 Core 节点） */
   readonly callInst: ReadonlyMap<Expr, Noted<CallInstNote>>;
   /** 构造点属主实参（struct `T{…}` / 变体 `E.V(…)`/`E.V{…}`/内建 `Vec.new`）→ 值的实例字典 */
   readonly ctorInst: ReadonlyMap<Expr, Noted<readonly TypeExpr[]>>;

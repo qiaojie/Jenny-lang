@@ -6,6 +6,7 @@
 // unknownSites 计数器必须在数（Q4：准出报告公开跳过点位数）。
 // ============================================================================
 
+import { coreOf } from "../../src/core/lower.ts";
 import assert from "node:assert/strict";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
@@ -353,8 +354,8 @@ function build(src: string): {
   const lx = lex(src, "build.jn");
   const pr = parseTokens(lx.tokens, "build.jn");
   assert.ok(pr.file !== null, "测试源码须可解析");
-  const resolved = resolveModule(pr.file as ModuleFile, []);
-  const model = buildBorrowCfg(pr.file as ModuleFile, resolved.opaque);
+  const resolved = resolveModule(coreOf(pr.file as ModuleFile), []);
+  const model = buildBorrowCfg(coreOf(pr.file as ModuleFile), resolved.opaque);
   return { model, impls: checkOwnership(model).flowImpls };
 }
 

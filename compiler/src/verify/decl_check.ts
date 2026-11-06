@@ -26,8 +26,8 @@ import type { SourceSpan } from "../frontend/span.ts";
 import type {
   Block, CallArg, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, ErrorSpec, Expr, FieldDecl, FnDecl, ImplDecl, MatchExpr, ModuleFile,
   Pattern, ReturnSpec, StaticDecl, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
-} from "../frontend/surface_ast.ts";
-import { lastTypeArgs } from "../frontend/surface_ast.ts";
+} from "../core/ast.ts";
+import { lastTypeArgs } from "../core/ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { checkTypeWellformed } from "./type_wellformed.ts";
@@ -60,10 +60,6 @@ import {
 import type { CoreType } from "../core/types.ts";
 import { emptySemaNotes, recordSemaNotes, type CallInstNote } from "../sema/sema_notes.ts";
 import { skip } from "./skip_audit.ts";
-
-/** TEMP(S4c→S4d)：decl_check 的类型还是 Surface，数据已是 Core。S4d 换成 Core 类型后改为直接读字段 */
-const pipeOf = (e: Expr): { readonly leftIndex: number } | undefined => (e as { pipe?: { readonly leftIndex: number } }).pipe;
-const groupedOf = (e: Expr): boolean => (e as { grouped?: true }).grouped === true;
 
 export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 export const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
@@ -194,8 +190,8 @@ const EXPR_KINDS = new Set([
   "LiteralExpr", "IdentExpr", "SelfExpr", "ResultExpr", "NullExpr", "OldExpr",
   "UnaryExpr", "OwnExpr", "BinaryExpr", "IsTestExpr", "DivergeExpr", "CallExpr",
   "IndexExpr", "FieldExpr", "OptChainExpr", "PropagateExpr", "AwaitExpr", "CastExpr",
-  "PipeExpr", "CatchExpr", "IfExpr", "MatchExpr", "ClosureExpr", "ConstructExpr",
-  "NewExpr", "ArrayLitExpr", "GroupExpr", "TupleExpr", "SpinExpr", "TypeQueryExpr", "ErrorExpr",
+  "CatchExpr", "IfExpr", "MatchExpr", "ClosureExpr", "ConstructExpr",
+  "NewExpr", "ArrayLitExpr", "TupleExpr", "SpinExpr", "TypeQueryExpr", "ErrorExpr",
 ]);
 
 const ALLOWED_OPERATORS = new Set([
@@ -1722,8 +1718,6 @@ export function checkDeclRules(
     const expResolved = expandTypeAlias(expected);
     const expScalar = scalarOf(expResolved);
     switch (e.kind) {
-      case "GroupExpr":
-        return evalConstVal(e.inner, expResolved, visiting, constParams, emitDiag);
       case "LiteralExpr": {
         if (e.litKind === "int") {
           const v = intLitValue(e.value);
@@ -3610,7 +3604,7 @@ export function checkDeclRules(
   ]);
 
   const inferLiteralTargetType = (e: Expr): TypeExpr | null => {
-    const inner = e.kind === "GroupExpr" ? e.inner : e;
+    const inner = e;
     if (inner.kind !== "LiteralExpr") return null;
     if (inner.litKind === "float") return { kind: "TypeName", path: ["f64"], segArgs: [[]], span: inner.span };
     if (inner.litKind === "int") return { kind: "TypeName", path: ["i64"], segArgs: [[]], span: inner.span };
@@ -3949,7 +3943,6 @@ export function checkDeclRules(
     if (d > 12) return false;
     if (iterCallInfo(x, env) !== null) return true;
     switch (x.kind) {
-      case "GroupExpr": return containsIterCall(x.inner, env, d + 1);
       case "UnaryExpr": return containsIterCall(x.operand, env, d + 1);
       case "CallExpr":
         return (x.callee.kind === "FieldExpr" && iterCallInfo(x.callee.target, env) !== null) ||
@@ -4000,7 +3993,7 @@ export function checkDeclRules(
 
   /** S2.1b-3 复验 B3：数组构造头的长度求值——可求值归一十进制原文，求不出返回 null */
   const evalArrayLenExpr = (len: Expr): string | null => {
-    const L = len.kind === "GroupExpr" ? len.inner : len;
+    const L = len;
     if (L.kind === "LiteralExpr" && L.litKind === "int") {
       const v = intLitValue(L.value);
       return v === null ? null : String(v);
@@ -4087,7 +4080,6 @@ export function checkDeclRules(
         return null;
       }
       case "SelfExpr": return expandTypeAlias(env.get("self") ?? null);
-      case "GroupExpr": return typeOf(e.inner, env);
       case "OwnExpr": return typeOf(e.inner, env);
       case "NullExpr": return null;
       case "TupleExpr": {
@@ -4267,8 +4259,8 @@ export function checkDeclRules(
         return memberTyOf(bt, e.name);
       }
       case "CallExpr":
-        // 管道去糖后的调用：定型为被调返回，不再展开别名（与原 PipeExpr 分支一致）
-        if (pipeOf(e) !== undefined) return sigOf(e, env)?.ret ?? null;
+        // 管道去糖后的调用：定型为被调返回，不展开别名（保持管道原有的定型方式）
+        if (e.pipe !== undefined) return sigOf(e, env)?.ret ?? null;
         return expandTypeAlias(sigOf(e, env)?.ret ?? null);
       case "OptChainExpr": {
         // S2.1b-3：`a?.m` 定型为成员类型的可空包（`T?` 上字段访问 → `M?`）
@@ -4315,7 +4307,7 @@ export function checkDeclRules(
         if (e.head.ctor === "stack") {
           const op = e.operand;
           // TEMP(T4)：只认直接操作数是数组构造（S4 设计 §2 表第 8 处；D12，S5 改判）
-          if (op.kind === "ConstructExpr" && !groupedOf(op) && op.head.kind === "ArrayHead") {
+          if (op.kind === "ConstructExpr" && !op.grouped && op.head.kind === "ArrayHead") {
             return { kind: "TypeSlice", elem: op.head.elem, span: e.span } as TypeExpr;
           }
           return null;
@@ -4445,25 +4437,6 @@ export function checkDeclRules(
           else if (!compat(ty, t) && !compat(t, ty)) return null;
         }
         return ty ?? { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeName;
-      }
-      case "PipeExpr": {
-        // S2.1b-3：`x |> f(a, _)` 定型为被调返回——left 占 `_` 位（缺省首参）
-        const at = e.args.findIndex((a) => a.value === null);
-        const ins = at < 0 ? 0 : at;
-        const args: readonly CallArg[] = [
-          ...e.args.slice(0, ins).map((a) => ({ kind: "CallArg", name: a.name, mode: null, value: a.value!, span: a.span }) as CallArg),
-          { kind: "CallArg", name: null, mode: null, value: e.left, span: e.left.span } as CallArg,
-          ...e.args.slice(ins + (at < 0 ? 0 : 1)).map((a) => ({ kind: "CallArg", name: a.name, mode: null, value: a.value!, span: a.span }) as CallArg),
-        ];
-        const fake: Expr = { kind: "CallExpr", callee: e.callee, args, span: e.span } as Expr;
-        const s = sigOf(fake, env);
-        // R7-B2：fake 调用节点上的注解键必须映射回真实 PipeExpr 节点——
-        // desugar 保留 PipeExpr，gen 侧的调用注解按真实节点查表
-        const cn = notes.callInst.get(fake);
-        if (cn !== undefined) { notes.callInst.delete(fake); notes.callInst.set(e, cn); }
-        const tn = notes.ctorInst.get(fake);
-        if (tn !== undefined) { notes.ctorInst.delete(fake); notes.ctorInst.set(e, tn); }
-        return s?.ret ?? null;
       }
       case "ClosureExpr": {
         // S2.1b-3：闭包定型为 fn(...) -> Ret；未标注返回时块体按 void、表达式体按体定型
@@ -4661,7 +4634,6 @@ export function checkDeclRules(
   /** `&&` 链上的 is 测试绑定入 env：if/while/guard 条件成立位可见（`||` 不保证成立不绑） */
   const bindCond = (e: Expr, env: Map<string, TypeExpr>): void => {
     if (e.kind === "IsTestExpr") bindPattern(e.pattern, typeOf(e.target, env) ?? OPAQUE, env);
-    else if (e.kind === "GroupExpr") bindCond(e.inner, env);
     else if (e.kind === "BinaryExpr" && e.op === "&&") { bindCond(e.left, env); bindCond(e.right, env); }
     else if (e.kind === "BinaryExpr" && e.op === "!=" && (e.right.kind === "NullExpr" || (e.right.kind === "LiteralExpr" && (e.right.litKind as string) === "null"))) {
       // S1.6 B2：可空窄化（core/02 §2.2、§4.3）：`p != null` 成立的区域内 p 取非空类型
@@ -4674,7 +4646,6 @@ export function checkDeclRules(
   };
   /** 可窄化位置的路径键：`p`、`self.f`、`p.a.b`；其余表达式不窄化。 */
   function placeKey(e: Expr): string | null {
-    if (e.kind === "GroupExpr") return placeKey(e.inner);
     if (e.kind === "IdentExpr") return e.name;
     if (e.kind === "SelfExpr") return "self";
     if (e.kind === "FieldExpr") {
@@ -4912,7 +4883,7 @@ export function checkDeclRules(
       if (s.kind === "ReturnStmt" || s.kind === "RaiseStmt" || s.kind === "BreakStmt" || s.kind === "ContinueStmt") return true;
       // while true { B }：B 无指向本循环的 break → 无落出出口
       // TEMP(T4)：发散判定只认没加括号的字面量 `while true`（S4 设计 §2 表第 6 处；D12，S5 改判）
-      if (s.kind === "WhileStmt" && s.cond.kind === "LiteralExpr" && !groupedOf(s.cond) && s.cond.value === "true" &&
+      if (s.kind === "WhileStmt" && s.cond.kind === "LiteralExpr" && !s.cond.grouped && s.cond.value === "true" &&
           !loopHasBreak(s.body, s.label, false)) return true;
       if (s.kind === "ExprStmt" && exprDiverges(s.expr, env)) return true;
       if ((s.kind === "RcheckStmt" || s.kind === "MaskStmt" || s.kind === "UncheckStmt") && blockDiverges(s.body, env)) return true;
@@ -4936,7 +4907,7 @@ export function checkDeclRules(
   // --- E0311 名义构造判定 ---
   const isNominal = (e: Expr): boolean => {
     // TEMP(T4)：加了括号的初值不算名义写法，`val x = (Pt { a: 1 })` 报 E0311（S4 设计 §2 表第 3 处；D12 裁定括号透明，S5 改判）
-    if (groupedOf(e)) return false;
+    if (e.grouped) return false;
     switch (e.kind) {
       case "ConstructExpr": return true;
       case "TypeQueryExpr": return true;
@@ -5342,7 +5313,7 @@ export function checkDeclRules(
   }
   /** 值表达式的字面量族；null 表示不是字面量。 */
   function literalFamily(e: Expr): "int" | "float" | "string" | "char" | "bool" | "null" | null {
-    if (e.kind === "GroupExpr" || e.kind === "OwnExpr") return literalFamily(e.inner);
+    if (e.kind === "OwnExpr") return literalFamily(e.inner);
     if (e.kind === "NullExpr") return "null";
     if (e.kind === "LiteralExpr") return e.litKind;
     if (e.kind === "UnaryExpr" && e.op === "-") {
@@ -5492,7 +5463,7 @@ export function checkDeclRules(
           walk(x.target, d + 1);
           return;
         }
-        case "CallExpr": case "PipeExpr": case "IndexExpr": case "OptChainExpr": {
+        case "CallExpr": case "IndexExpr": case "OptChainExpr": {
           const callee = x.kind === "IndexExpr" || x.kind === "OptChainExpr" ? x.target : x.callee;
           if (callee.kind === "IdentExpr" && !env.has(callee.name) && !idx.fns.has(callee.name) &&
               !ctx.constParams.has(callee.name) && !idx.constDecls.has(callee.name)) {
@@ -5500,7 +5471,6 @@ export function checkDeclRules(
           }
           const kids: readonly Expr[] =
             x.kind === "CallExpr" ? [x.callee, ...x.args.map((a) => a.value)]
-            : x.kind === "PipeExpr" ? [x.left, x.callee, ...x.args.filter((a) => a.value !== null).map((a) => a.value!)]
             : x.kind === "IndexExpr" ? [x.target, x.index]
             : [x.target];
           for (const k of kids) walk(k, d + 1);
@@ -5526,7 +5496,6 @@ export function checkDeclRules(
     if (d > 24) return false;
     switch (x.kind) {
       case "LiteralExpr": case "NullExpr": return true;
-      case "GroupExpr": return literalOnly(x.inner, d + 1);
       case "UnaryExpr": return literalOnly(x.operand, d + 1);
       case "BinaryExpr": return literalOnly(x.left, d + 1) && literalOnly(x.right, d + 1);
       case "TupleExpr": return x.items.every((i) => literalOnly(i, d + 1));
@@ -5540,7 +5509,6 @@ export function checkDeclRules(
     if (scalarLiteralOnly(x)) return true;
     if (d > 24) return false;
     switch (x.kind) {
-      case "GroupExpr": return literalValued(x.inner, d + 1);
       case "UnaryExpr": return literalValued(x.operand, d + 1);
       case "BinaryExpr": return literalValued(x.left, d + 1) && literalValued(x.right, d + 1);
       case "CastExpr": return literalValued(x.target, d + 1);
@@ -5563,7 +5531,6 @@ export function checkDeclRules(
   const literalNaturalType = (x: Expr, d = 0): TypeExpr | null => {
     if (d > 24) return null;
     if (x.kind === "LiteralExpr") return inferLiteralTargetType(x);
-    if (x.kind === "GroupExpr") return literalNaturalType(x.inner, d + 1);
     if (x.kind === "UnaryExpr") {
       // 二次复验 R-B3：`!` 的自然型是 bool，不是操作数型（`true && true`/`!1` 不能按 i64 混进数值位）
       if (x.op === "!") return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: x.span } as TypeName;
@@ -5595,7 +5562,6 @@ export function checkDeclRules(
     if (d > 24) return false;
     switch (x.kind) {
       case "LiteralExpr": case "NullExpr": return true;
-      case "GroupExpr": return scalarLiteralOnly(x.inner, d + 1);
       case "UnaryExpr": return scalarLiteralOnly(x.operand, d + 1);
       case "BinaryExpr": return scalarLiteralOnly(x.left, d + 1) && scalarLiteralOnly(x.right, d + 1);
       case "CastExpr": return scalarLiteralOnly(x.target, d + 1);
@@ -5672,7 +5638,7 @@ export function checkDeclRules(
   function assertCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null || want === OPAQUE) return;
     if (want.kind === "TypeName" && lastSeg(want) === "<opaque>") return;
-    if (e.kind === "GroupExpr" || e.kind === "OwnExpr") { assertCompat(want, e.inner, env, where); return; }
+    if (e.kind === "OwnExpr") { assertCompat(want, e.inner, env, where); return; }
     // R9-M5（next/01 §3.4）：泛型函数名作值——按期望 fn 类型绑定类型实参并写注解（gen 据此补前导）
     if (e.kind === "IdentExpr" && !env.has(e.name)) {
       const gfd = idx.fns.get(e.name);
@@ -5918,7 +5884,6 @@ export function checkDeclRules(
 
   /** 二次复验 R-B3/R-B4：非硬位置的操作数同样须可证——分支形逐臂判（无尾值臂 E0345、臂尾递归），其余推不出走归因/E0348 */
   const assertProvableOperand = (x: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void => {
-    if (x.kind === "GroupExpr") { assertProvableOperand(x.inner, env, where); return; }
     const armOp = (b: Block, benv: ReadonlyMap<string, TypeExpr>): void => {
       if (b.tail !== null) { assertProvableOperand(b.tail, benv, where); return; }
       if (blockDiverges(b, benv)) return;
@@ -6026,7 +5991,6 @@ export function checkDeclRules(
       if (d > 24) return false;
       if (x.kind === "LiteralExpr") return literalCompat(other, x.litKind);
       if (x.kind === "NullExpr") return literalCompat(other, "null");
-      if (x.kind === "GroupExpr") return litFits(x.inner, other, d + 1);
       if (x.kind === "UnaryExpr") return litFits(x.operand, other, d + 1);
       if (x.kind === "BinaryExpr") return litFits(x.left, other, d + 1) && litFits(x.right, other, d + 1);
       if (x.kind === "CastExpr") return litFits(x.target, other, d + 1);
@@ -6056,7 +6020,7 @@ export function checkDeclRules(
   /** S2.1b-3 复验 B2 + 二次复验 R-M1：下标位置的统一检查——P-22 §4 裁定 3 选 A（2026-11-03 补充裁定）：按兼容位判定，值须兼容 `isize`（64 位放行 i64、i8–i32；无符号整型写 `.as<isize>()`）；字面量按 isize 定向 */
   function checkIndexExpr(ix: Expr, env: Map<string, TypeExpr>): void {
     checkLit(ix, ISIZE, env);
-    const ixU = ix.kind === "GroupExpr" ? ix.inner : ix;
+    const ixU = ix;
     // `a[x..y]` 字面区间：逐端点判兼容 isize；纯字面量端点已由 checkLit 定向到 isize，不重复判
     if (ixU.kind === "BinaryExpr" && (ixU.op === ".." || ixU.op === "..=")) {
       for (const ep of [ixU.left, ixU.right]) {
@@ -6203,7 +6167,7 @@ export function checkDeclRules(
       }
       case "UnaryExpr": {
         // 负号直接作用于整数字面量才按负数定型；`-(128)` 的操作数加了括号，按正数 128 判越界（S4 设计 §2 表第 4 处，core/01 §1.1）
-        if (e.op === "-" && e.operand.kind === "LiteralExpr" && !groupedOf(e.operand) && e.operand.litKind === "int") {
+        if (e.op === "-" && e.operand.kind === "LiteralExpr" && !e.operand.grouped && e.operand.litKind === "int") {
           if (expected === null) { diag(E0312, `字面量 \`-${e.operand.value}\` 没有任何类型约束`, e.span); return; }
           const sn = scalarOf(expected);
           const v0 = intLitValue(e.operand.value);
@@ -6249,7 +6213,6 @@ export function checkDeclRules(
         checkLit(e.operand, expected, env);
         return;
       }
-      case "GroupExpr": checkLit(e.inner, expected, env); return;
       case "OwnExpr": checkLit(e.inner, expected, env); return;
       case "IsTestExpr":
         checkLit(e.target, null, env);
@@ -6406,8 +6369,8 @@ export function checkDeclRules(
               shiftVal = intLitValue(e.right.value);
             } else if (
               // TEMP(T4)：只认右操作数直接是负号字面量，`1 << (-1)` 加了括号不认（S4 设计 §2 表第 9 处；D12，S5 改判）
-              e.right.kind === "UnaryExpr" && !groupedOf(e.right) && e.right.op === "-" &&
-              e.right.operand.kind === "LiteralExpr" && !groupedOf(e.right.operand) && e.right.operand.litKind === "int"
+              e.right.kind === "UnaryExpr" && !e.right.grouped && e.right.op === "-" &&
+              e.right.operand.kind === "LiteralExpr" && !e.right.operand.grouped && e.right.operand.litKind === "int"
             ) {
               const v0 = intLitValue(e.right.operand.value);
               if (v0 !== null) shiftVal = -v0;
@@ -6467,13 +6430,13 @@ export function checkDeclRules(
         return;
       }
       case "CallExpr": {
-        const pipe = pipeOf(e);
+        const pipe = e.pipe;
         if (pipe !== undefined) {
           // next/00 §8.1：管道去糖后的调用，`x |> foo(a, _, b)` = `foo(a, x, b)`，按同一套相容检查
           const left = e.args[pipe.leftIndex]!.value;
           // P-23 §2.3 第 2 条：左端未加括号的 iter fn 调用 = 惰性流源——管道解禁前报 E0109（先于 E0349）。
           // 加了括号的流源按普通实参走，报 E0349（S4 设计 §2 表第 2 处，读 grouped）
-          if (!groupedOf(left) && iterCallInfo(left, env) !== null) {
+          if (!left.grouped && iterCallInfo(left, env) !== null) {
             diag(E0109, `\`iter fn\` 调用作 \`|>\` 惰性管道左端流源尚未解禁（deferred）`, left.span);
             checkLit(e.callee, null, env);
             for (const [i, a] of e.args.entries()) if (i !== pipe.leftIndex) checkLit(a.value, null, env);
@@ -6795,7 +6758,7 @@ export function checkDeclRules(
         if (e.head.ctor === "stack") {
           const op = e.operand;
           // TEMP(T4)：加了括号的操作数不算 `[n]T { fill: v }`（S4 设计 §2 表第 8 处；D12，S5 改判）
-          if (op.kind !== "ConstructExpr" || groupedOf(op) || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
+          if (op.kind !== "ConstructExpr" || op.grouped || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
             diag(E0309, `\`new stack\` 的唯一合法操作数是 \`[n]T { fill: v }\``, op.span);
           } else {
             const elem = op.head.elem;
@@ -6823,7 +6786,7 @@ export function checkDeclRules(
         }
         // S1.3：heap fn 擦除入口——借用/mut 捕获不得进入堆闭包（§4.3 heap fn 行 R）
         // TEMP(T4)：只认操作数直接是闭包（S4 设计 §2 表第 10 处；D12，S5 改判）
-        if (e.head.ctor === "heap" && e.operand.kind === "ClosureExpr" && !groupedOf(e.operand)) {
+        if (e.head.ctor === "heap" && e.operand.kind === "ClosureExpr" && !e.operand.grouped) {
           for (const c of e.operand.captures) {
             if (c.mode !== "own" && c.mode !== "copy") {
               diag(E0205, `\`new heap fn\` 的捕获 \`${c.name}\` 是借用捕获；堆闭包只允许 own/copy 捕获`, c.span);
@@ -6840,7 +6803,7 @@ export function checkDeclRules(
         const prevInNew = newStackOperand;
         // B5：仅 `new stack` 的最外层数组头允许动态长度（next/07 §2 第 5 条）
         // TEMP(T4)：加了括号的操作数不是最外层数组头（S4 设计 §2 表第 8 处；D12，S5 改判）
-        newStackOperand = e.head.ctor === "stack" && !groupedOf(e.operand) ? e.operand : null;
+        newStackOperand = e.head.ctor === "stack" && !e.operand.grouped ? e.operand : null;
         checkLit(e.operand, expected?.kind === "TypeRef" ? expected.inner : null, env);
         newStackOperand = prevInNew;
         return;
@@ -6965,43 +6928,6 @@ export function checkDeclRules(
         return;
       }
       case "AwaitExpr": checkLit(e.inner, null, env); return;
-      case "PipeExpr": {
-        // P-23 §2.3 第 2 条：`|>` 左端 iter fn 调用 = 惰性流源——管道解禁前报 E0109（先于 E0349）
-        if (iterCallInfo(e.left, env) !== null) {
-          diag(E0109, `\`iter fn\` 调用作 \`|>\` 惰性管道左端流源尚未解禁（deferred）`, e.left.span);
-          checkLit(e.callee, null, env);
-          for (const a of e.args) { if (a.value) checkLit(a.value, null, env); }
-          return;
-        }
-        // next/00 §8.1：`x |> foo(a, _, b)` = `foo(a, x, b)`。按脱糖后的实参做同一套相容检查。
-        // 带期望类型的 sigOf 之后不再 typeOf：typeOf 会用无期望的注解盖掉这一次。
-        checkLit(e.callee, null, env);
-        const at = e.args.findIndex((a) => a.value === null);
-        const ins = at < 0 ? 0 : at;
-        const args: readonly CallArg[] = [
-          ...e.args.slice(0, ins).map((a) => ({ kind: "CallArg", name: a.name, mode: null, value: a.value!, span: a.span }) as CallArg),
-          { kind: "CallArg", name: null, mode: null, value: e.left, span: e.left.span } as CallArg,
-          ...e.args.slice(ins + (at < 0 ? 0 : 1)).map((a) => ({ kind: "CallArg", name: a.name, mode: null, value: a.value!, span: a.span }) as CallArg),
-        ];
-        const fake: Extract<Expr, { kind: "CallExpr" }> = { kind: "CallExpr", callee: e.callee, args, span: e.span };
-        const sig = sigOf(fake, env, expected);
-        const cn = notes.callInst.get(fake);
-        if (cn !== undefined) { notes.callInst.delete(fake); notes.callInst.set(e, cn); }
-        const tn = notes.ctorInst.get(fake);
-        if (tn !== undefined) { notes.ctorInst.delete(fake); notes.ctorInst.set(e, tn); }
-        if (sig !== null && (userCallee(fake, env) || (fake.callee.kind === "IdentExpr" && fake.callee.name === "assert")) && args.length !== sig.params.length) {
-          diag(E0346, `调用实参 ${args.length} 个，签名要求 ${sig.params.length} 个`, e.span);
-        }
-        for (const [i, a] of args.entries()) {
-          const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
-          if (want !== OPAQUE && iterCallInfo(a.value, env) === null) {
-            checkErasure(want, a.value, env);
-            assertCompat(want, a.value, env, `第 ${i + 1} 个实参`);
-          }
-          checkLit(a.value, want, env);
-        }
-        return;
-      }
       default: {
         for (const val of Object.values(e as unknown as Record<string, unknown>)) {
           if (val === null || typeof val !== "object") continue;
@@ -7205,10 +7131,10 @@ export function checkDeclRules(
         // elemTy：迭代源产出的元素/负载类型（不含绑定注解；双绑定时为二元负载整体）
         let elemTy: TypeExpr | null = null;
         // next/00 §7.2：iter fn 调用只能直接作迭代源，加了括号就不是（`for x in (v.iterate())` 报 E0349，S4 设计 §2 表第 1 处）
-        const iterInfo = groupedOf(iter) ? null : iterCallInfo(iter, env);
+        const iterInfo = iter.grouped ? null : iterCallInfo(iter, env);
         const anyOwn = s.itemMode === "own" || s.secondMode === "own" || s.iterMode === "own";
         // TEMP(T4)：只认没加括号的语法区间，`for i in (0..3)` 按 Range 值走（S4 设计 §2 表第 5 处；D12，S5 改判）
-        if (iter.kind === "BinaryExpr" && !groupedOf(iter) && (iter.op === ".." || iter.op === "..=")) {
+        if (iter.kind === "BinaryExpr" && !iter.grouped && (iter.op === ".." || iter.op === "..=")) {
           const other =
             typeOf(iter.left, env) ?? inferLiteralTargetType(iter.left) ??
             typeOf(iter.right, env) ?? inferLiteralTargetType(iter.right);
@@ -7732,7 +7658,7 @@ export function checkDeclRules(
         }
         for (const k of Object.keys(o)) {
           if (k === "span") continue;
-          walk(o[k], o.kind === "CallExpr" || o.kind === "PipeExpr" ? o.callee : null);
+          walk(o[k], o.kind === "CallExpr" ? o.callee : null);
         }
       };
       walk(body, null);
@@ -7864,7 +7790,7 @@ interface RelBound { readonly lhs: string; readonly dir: "ge" | "le" | "eq" | "g
 function numLit(e: Expr): { readonly v: number; readonly isInt: boolean } | null {
   if (e.kind === "LiteralExpr" && (e.litKind === "int" || e.litKind === "float")) return { v: Number(e.value), isInt: e.litKind === "int" };
   // S4 设计 §2 表第 4 处：负号直接作用于整数字面量（操作数没加括号）
-  if (e.kind === "UnaryExpr" && e.op === "-" && e.operand.kind === "LiteralExpr" && !groupedOf(e.operand) && e.operand.litKind === "int") return { v: -Number(e.operand.value), isInt: true };
+  if (e.kind === "UnaryExpr" && e.op === "-" && e.operand.kind === "LiteralExpr" && !e.operand.grouped && e.operand.litKind === "int") return { v: -Number(e.operand.value), isInt: true };
   return null;
 }
 function relBound(e: Expr): RelBound | null {

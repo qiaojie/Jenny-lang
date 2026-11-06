@@ -4,6 +4,7 @@
 // E0212 隐式捕获、E0216 隐式存储解引用、E0219 / E0220 / E0221 drop 三则、
 // E0225 copy 捕获、E0226 视图类型 drop 钩子（core/02 §2.3 / §3.4 / §4.6；next/00 §6.1）。
 
+import { coreOf } from "../../src/core/lower.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,8 +71,8 @@ function build(src: string): {
   const lx = lex(src, "build.jn");
   const pr = parseTokens(lx.tokens, "build.jn");
   assert.ok(pr.file !== null, "测试源码须可解析");
-  const resolved = resolveModule(pr.file, []);
-  const model = buildBorrowCfg(pr.file, resolved.opaque);
+  const resolved = resolveModule(coreOf(pr.file), []);
+  const model = buildBorrowCfg(coreOf(pr.file), resolved.opaque);
   const rep = checkOwnership(model);
   return { model, impls: rep.flowImpls, diags: rep.diagnostics };
 }

@@ -26,7 +26,7 @@ import type {
   TypeExpr,
   TypeName,
   TypeParam,
-} from "../frontend/surface_ast.ts";
+} from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import { packageOf, pkgDisplayName, type LoadedModule, type LoadedPackage, type PkgDiag } from "../module/package.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
@@ -623,7 +623,6 @@ function inferExprType(
       return env.get(e.name) ?? null;
     case "SelfExpr":
       return env.get("self") ?? null;
-    case "GroupExpr":
     case "OwnExpr":
     case "PropagateExpr":
     case "CatchExpr":

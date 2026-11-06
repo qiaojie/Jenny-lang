@@ -18,7 +18,8 @@
 import assert from "node:assert/strict";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
-import type { EnumDecl, ErrorDecl, FnDecl, StructDecl, TypeExpr, TypeName } from "../../src/frontend/surface_ast.ts";
+import type { EnumDecl, ErrorDecl, FnDecl, StructDecl, TypeExpr, TypeName } from "../../src/core/ast.ts";
+import { coreOf } from "../../src/core/lower.ts";
 import { baseIndex, predicate, withTypeParams, type PredIndex, type PredName } from "../../src/verify/predicates.ts";
 
 let passed = 0;
@@ -55,7 +56,7 @@ function buildFixture(): { ix: PredIndex; parseType: (src: string) => TypeExpr }
   const structs = new Map<string, StructDecl>();
   const enums = new Map<string, EnumDecl | ErrorDecl>();
   const methods = new Map<string, FnDecl>();
-  for (const d of res.file.items) {
+  for (const d of coreOf(res.file).items) {
     if (d.kind === "StructDecl") structs.set(d.name, d);
     else if (d.kind === "EnumDecl" || d.kind === "ErrorDecl") enums.set(d.name, d);
     else if (d.kind === "ImplDecl") {
@@ -71,7 +72,7 @@ function buildFixture(): { ix: PredIndex; parseType: (src: string) => TypeExpr }
     const wrapped = src.includes("!") ? `Box<${src}>` : src;
     const r = parseTokens(lex(`fn probe(x: ${wrapped}) -> void { }`, "t.jn").tokens, "t.jn");
     assert.equal(r.diagnostics.length, 0, `${src}: ${r.diagnostics.map((e) => e.message).join(";")}`);
-    const f = r.file.items.find((d) => d.kind === "FnDecl");
+    const f = coreOf(r.file).items.find((d) => d.kind === "FnDecl");
     assert.ok(f !== undefined && f.kind === "FnDecl");
     const ty = f.params[0].type;
     assert.ok(ty !== null);

@@ -12,7 +12,7 @@
 // 两遍结构：先收齐声明（结构体 / 枚举变体 / 签名 / drop），再脱糖函数体。
 // ============================================================================
 
-import { lastTypeArgs } from "../../frontend/surface_ast.ts";
+import { lastTypeArgs } from "../../core/ast.ts";
 import { BUILTIN_ERRORS, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
 import { semaNotesOf, type SemaNotes } from "../../sema/sema_notes.ts";
 import type {
@@ -34,7 +34,7 @@ import type {
   TypeExpr,
   TypeName,
   TypeParam,
-} from "../../frontend/surface_ast.ts";
+} from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
 import type { BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "./ir.ts";
@@ -337,9 +337,6 @@ function collectCond(cond: Expr, out: ProducedBindWithHost[]): void {
         collectCond(cond.right, out);
       }
       return;
-    case "GroupExpr":
-      collectCond(cond.inner, out);
-      return;
     default:
       return;
   }
@@ -358,8 +355,6 @@ function narrowPlace(e: Expr): Expr | null {
     case "OptChainExpr":
     case "SelfExpr":
       return e;
-    case "GroupExpr":
-      return narrowPlace(e.inner);
     default:
       return null;
   }
@@ -386,8 +381,6 @@ function narrowHosts(cond: Expr): { t: Expr[]; f: Expr[] } {
       }
       return none;
     }
-    case "GroupExpr":
-      return narrowHosts(cond.inner);
     case "UnaryExpr":
       if (cond.op === "!") {
         const inner = narrowHosts(cond.operand);
@@ -447,8 +440,6 @@ export function buildBcExpr(e: Expr): BcExpr {
       return { kind: "self", span: e.span };
     case "ErrorExpr":
       return opaque(e.span);
-    case "GroupExpr":
-      return buildBcExpr(e.inner);
     case "OwnExpr":
       return { kind: "own", inner: buildBcExpr(e.inner), span: e.span };
     case "UnaryExpr":
@@ -520,7 +511,7 @@ export function buildBcExpr(e: Expr): BcExpr {
       };
     case "CallExpr": {
       const implId = curNotes?.callInst.get(e)?.v.implId;
-      const pipe = (e as { pipe?: { readonly leftIndex: number } }).pipe;
+      const pipe = e.pipe;
       if (pipe !== undefined) {
         // 管道去糖后的调用（core/lower）还原为 pipe 节点：`at` 是 left 在最终实参表中的下标，
         // own 不合成，mut 由检查器按形参补（ownership_checker.checkPipe）。签名在检查器侧才可见
@@ -591,7 +582,7 @@ export function buildBcExpr(e: Expr): BcExpr {
       }
       // S2.1：`new stack [n]T { fill: v }` 脱糖为帧栈分配节点（len / fill 求值次序同规范 §2.5）
       // TEMP(T4)：只认直接操作数是数组构造（S4 设计 §2 表第 8 处；D12，S5 改判）
-      if (e.head.ctor === "stack" && op.kind === "ConstructExpr" && !(op as { grouped?: true }).grouped && op.head.kind === "ArrayHead" && op.init.kind === "FillInit") {
+      if (e.head.ctor === "stack" && op.kind === "ConstructExpr" && !op.grouped && op.head.kind === "ArrayHead" && op.init.kind === "FillInit") {
         return {
           kind: "stackalloc",
           len: buildBcExpr(op.head.len),
@@ -632,24 +623,6 @@ export function buildBcExpr(e: Expr): BcExpr {
           return [...head, { kind: "expr", expr: buildBcExpr(arm.guard), span: arm.guard.span }, ...body];
         }),
         span: e.span,
-      };
-    }
-    case "PipeExpr": {
-      // `x |> f(a, _, b)`：`_` 占位是 left 在最终实参表中的下标（无占位为 0）。
-      // 脱糖就是 `f(a, x, b)`（next/00 §8.1）：own 不合成，mut 由检查器按形参补。
-      // 保持 pipe 节点，签名在检查器侧才可见。
-      const at = e.args.findIndex((a) => a.value === null);
-      const implId = curNotes?.callInst.get(e)?.v.implId;
-      return {
-        kind: "pipe",
-        left: buildBcExpr(e.left),
-        at: at >= 0 ? at : 0,
-        callee: buildBcExpr(e.callee),
-        args: e.args
-          .filter((a) => a.value !== null)
-          .map((a): BcArg => ({ mode: null, expr: buildBcExpr(a.value!), span: a.span })),
-        span: e.span,
-        ...(implId !== undefined ? { implId } : {}),
       };
     }
     case "CatchExpr": {
@@ -859,7 +832,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
       const iterExpr = buildBcExpr(iterSrc);
       const binds: BcStmt[] = [];
       // TEMP(T4)：只认没加括号的语法区间（S4 设计 §2 表第 5 处；D12，S5 改判）
-      const isRange = s.iter.kind === "BinaryExpr" && !(s.iter as { grouped?: true }).grouped && (s.iter.op === ".." || s.iter.op === "..=");
+      const isRange = s.iter.kind === "BinaryExpr" && !s.iter.grouped && (s.iter.op === ".." || s.iter.op === "..=");
       if (isRange) {
         // 区间迭代：下标为 i64 按值绑定（非借用）
         binds.push({

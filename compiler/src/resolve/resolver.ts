@@ -12,7 +12,7 @@
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
-import type { Block, Expr, FnDecl, ModuleFile, Pattern, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../frontend/surface_ast.ts";
+import type { Block, Expr, FnDecl, ModuleFile, Pattern, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_ERRORS, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
 
@@ -570,6 +570,5 @@ function collectTop(
 function isPatterns(e: Expr): Pattern[] {
   if (e.kind === "IsTestExpr") return [e.pattern];
   if (e.kind === "BinaryExpr" && e.op === "&&") return [...isPatterns(e.left), ...isPatterns(e.right)];
-  if (e.kind === "GroupExpr") return isPatterns(e.inner);
   return [];
 }

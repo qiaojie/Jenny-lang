@@ -6,6 +6,7 @@
 // 运行：node tests/sema/type_tests.ts
 // ============================================================================
 
+import { coreOf } from "../../src/core/lower.ts";
 import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,13 +49,13 @@ function parseSrc(src: string): { ast: ModuleFile; messages: string[] } {
 function modelOf(src: string): BcModule {
   const { ast, messages } = parseSrc(src);
   assert.deepEqual(messages, [], "语料本身应能解析");
-  const resolved = resolveModule(ast, []);
+  const resolved = resolveModule(coreOf(ast), []);
   assert.deepEqual(
     resolved.diagnostics.map((d) => d.message),
     [],
     "语料本身应能通过名字解析",
   );
-  return buildBorrowCfg(ast, resolved.opaque);
+  return buildBorrowCfg(coreOf(ast), resolved.opaque);
 }
 
 function tyStr(ty: CoreType | null): string {

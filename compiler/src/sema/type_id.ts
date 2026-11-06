@@ -11,8 +11,8 @@ import type {
   StructDecl,
   TypeExpr,
   TypeName,
-} from "../frontend/surface_ast.ts";
-import { lastTypeArgs } from "../frontend/surface_ast.ts";
+} from "../core/ast.ts";
+import { lastTypeArgs } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 
 const FIXED_SCALAR_LAYOUT: Readonly<Record<string, { size: number; align: number }>> = {
@@ -254,9 +254,6 @@ export function evalConstTypeQuery(
     if (expr.kind === "LiteralExpr" && expr.litKind === "int") {
       const n = Number(expr.value.replaceAll("_", ""));
       return Number.isFinite(n) ? n : null;
-    }
-    if (expr.kind === "GroupExpr") {
-      return evalSigned(expr.inner);
     }
     if (expr.kind === "UnaryExpr" && expr.op === "-") {
       const v = evalSigned(expr.operand);

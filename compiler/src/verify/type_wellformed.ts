@@ -7,7 +7,7 @@
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
-import type { ModuleFile, TypeExpr } from "../frontend/surface_ast.ts";
+import type { ModuleFile, TypeExpr } from "../core/ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 import { DEFERRED_HOSTS } from "./predicates.ts";
 

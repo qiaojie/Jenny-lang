@@ -8,6 +8,7 @@
 
 import type { ModuleFile } from "../frontend/surface_ast.ts";
 import { coreOf } from "../core/lower.ts";
+import type { ModuleFile as CoreModuleFile } from "../core/ast.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
 import { resolveModule } from "../resolve/resolver.ts";
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
@@ -51,7 +52,7 @@ export function checkModuleReport(
   pkg: LoadedPackage | null = null,
   allowVnext = false,
 ): CheckReport {
-  const externalDecls: ModuleFile[] = [];
+  const externalDecls: CoreModuleFile[] = [];
   const externalImpls = new Map<string, FlowImpl>();
   if (pkg !== null && pkg.entry !== null) {
     const depMods = collectImportedModules(pkg, pkg.entry);
@@ -94,7 +95,7 @@ export function checkModuleReport(
       pkgDiags.push({ code: d.code, message: d.message, fixRecipe: d.fixRecipe, span: d.span });
     }
     // R9-M3：IT-4 不相交判定按包（同一 pkg_id 下的全部模块）
-    const byPkg = new Map<string, ModuleFile[]>();
+    const byPkg = new Map<string, CoreModuleFile[]>();
     for (const m of pkg.modules) {
       const l = byPkg.get(packageOf(m)) ?? [];
       l.push(coreOf(m.file));
