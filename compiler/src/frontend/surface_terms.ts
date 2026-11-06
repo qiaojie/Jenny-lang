@@ -17,6 +17,7 @@
 import type { CallExpr, ConstructExpr, Expr, InitList, ModuleFile, NewExpr, TypeExpr, TypeName } from "./surface_ast.ts";
 import { typeTerm } from "./type_terms.ts";
 import { resolveModule, type PathKind, type ResolveResult } from "../resolve/resolver.ts";
+import { coreNodeOf, coreOf } from "../core/lower.ts";
 import { extractSegments } from "./fence_extractor.ts";
 import { lex } from "./lexer.ts";
 import { parseTokens } from "./rd_parser.ts";
@@ -120,7 +121,7 @@ export function collectSurfaceSites(root: ModuleFile, resolution: ResolveResult)
       case "FieldExpr": {
         const c = chainOf(node as Expr);
         if (c === null) return false;
-        push("path", node, pathTerm(resolution.chains.get(node as object), c));
+        push("path", node, pathTerm(resolution.chains.get(coreNodeOf(node as object) as object), c));
         return true;
       }
       case "ConstructExpr": {
@@ -326,7 +327,8 @@ export function exportFileSurface(src: string, file: string, paired: readonly Mo
   const asts = segs.map((x) => x.ast);
   const out = segs.map((seg, index) => {
     const others = [...asts.filter((a) => a !== seg.ast), ...paired];
-    const raw = collectSurfaceSites(seg.ast, resolveModule(seg.ast, others));
+    // resolver 读 Core，chains 以 Core 节点为键；本模块走 Surface，查表时经 coreNodeOf 换成对应的 Core 节点
+    const raw = collectSurfaceSites(seg.ast, resolveModule(coreOf(seg.ast), others.map(coreOf)));
     const streams = Object.fromEntries(
       STREAMS.map((s) => [s, raw[s].map((x) => ({ line: x.line + seg.off, term: x.term }))]),
     ) as Streams;

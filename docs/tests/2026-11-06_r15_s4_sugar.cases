@@ -1,0 +1,94 @@
+// R15 S4 语法糖边界探针（claude-code，2026-11-06）。格式：`//# ID | 说明`，入口 fn f() -> i64。
+// 供 zero_diff 的 probe 集逐条比较两版结论、码与 jrt：S4 设计 §2 表 10 处括号敏感点的成对写法（第 7 处在基准上已不敏感，照样锁住）、
+// 管道去糖、字段简写、new heap 记录构造加不加括号。基准与 S4 结论不同、经用户裁定接受的写法（括号透明、简写按去糖形态检查）
+// 不放在这里，见任务日志 T-20261106-r15-s4 §5。
+//# S4-R1a | 第 1 处：iter fn 迭代源
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 1); var s: i64 = 0; for x in v.iterate() { s = s + x } return s }
+//# S4-R1b | 第 1 处：iter fn 迭代源
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 1); var s: i64 = 0; for x in (v.iterate()) { s = s + x } return s }
+//# S4-R2a | 第 2 处：管道流源
+fn g(x: i64) -> i64 { return x }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); return v.iterate() |> g() }
+//# S4-R2b | 第 2 处：管道流源
+fn g(x: i64) -> i64 { return x }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); return (v.iterate()) |> g() }
+//# S4-R3a | 第 3 处：E0311 名义初值
+struct Pt { a: i64 }
+fn f() -> i64 { val x = Pt { a: 1 }; return x.a }
+//# S4-R3b | 第 3 处：E0311 名义初值
+struct Pt { a: i64 }
+fn f() -> i64 { val x = (Pt { a: 1 }); return x.a }
+//# S4-R4a | 第 4 处：负号字面量
+fn f() -> i64 { val x: i8 = -128; return 0 }
+//# S4-R4b | 第 4 处：负号字面量
+fn f() -> i64 { val x: i8 = -(128); return 0 }
+//# S4-R5a | 第 5 处：for 语法区间
+fn f() -> i64 { var s: i64 = 0; for i in 0..3 { s = s + 1 } return s }
+//# S4-R5b | 第 5 处：for 语法区间
+fn f() -> i64 { var s: i64 = 0; for i in (0..3) { s = s + 1 } return s }
+//# S4-R5c | 第 5 处：for 语法区间
+fn f() -> i64 { var s: i64 = 0; for i in (0..=2) { s = s + i } return s }
+//# S4-R6a | 第 6 处：while true 发散
+fn f() -> i64 { while true { return 1 } }
+//# S4-R6b | 第 6 处：while true 发散
+fn f() -> i64 { while (true) { return 1 } }
+//# S4-R8a | 第 8 处：new stack 操作数
+fn f() -> i64 { val n: isize = 3; val s: []i64 = new stack [n]i64 { fill: 7 }; return s[0] }
+//# S4-R8b | 第 8 处：new stack 操作数
+fn f() -> i64 { val n: isize = 3; val s: []i64 = new stack ([n]i64 { fill: 7 }); return s[0] }
+//# S4-R9a | 第 9 处：移位量负字面量
+fn f() -> i64 { return 1 << -1 }
+//# S4-R9b | 第 9 处：移位量负字面量
+fn f() -> i64 { return 1 << (-1) }
+//# S4-R10a | 第 10 处：new heap 闭包
+fn f() -> i64 { val k: i64 = 1; val h = new heap fn[k]() -> i64 => k; return 0 }
+//# S4-R10b | 第 10 处：new heap 闭包
+fn f() -> i64 { val k: i64 = 1; val h = new heap (fn[k]() -> i64 => k); return 0 }
+//# S4-X1a | S4 发现：new heap 记录构造加括号（基准漏报 E0203）
+struct P { a: i64 }
+fn f() -> i64 { val h: heap P = new heap P { a: 3 }; return h.a }
+//# S4-X1b | S4 发现：new heap 记录构造加括号（基准漏报 E0203）
+struct P { a: i64 }
+fn f() -> i64 { val h: heap P = new heap (P { a: 3 }); return h.a }
+//# S4-X1d | S4 发现：new heap 记录构造加括号（基准漏报 E0203）
+struct P { s: []i64 }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 3); val h: heap P = new heap P { s: v.as_slice() }; return h.s[0] }
+//# S4-R7a | 第 7 处：heap T? 警告 W0301（基准上加不加括号都报）
+struct S { a: heap i64? }
+fn f() -> i64 { return 0 }
+//# S4-R7b | 第 7 处：heap (T?)
+struct S { a: heap (i64?) }
+fn f() -> i64 { return 0 }
+//# S4-P1 | 管道：无占位，左端放首位
+fn g(a: i64, b: i64) -> i64 { return a * 10 + b }
+fn f() -> i64 { val x: i64 = 3; return x |> g(4) }
+//# S4-P2 | 管道：占位 _ 在第 2 位
+fn g(a: i64, b: i64) -> i64 { return a * 10 + b }
+fn f() -> i64 { val x: i64 = 3; return x |> g(4, _) }
+//# S4-P3 | 管道：链式
+fn g(a: i64) -> i64 { return a + 1 }
+fn f() -> i64 { val x: i64 = 3; return x |> g() |> g() }
+//# S4-P4 | 管道：左端加括号
+fn g(a: i64, b: i64) -> i64 { return a * 10 + b }
+fn f() -> i64 { return (1 + 2) |> g(4) }
+//# S4-P5 | 管道：形参是 mut，由检查器合成 mut
+fn bump(mut v: Vec<i64>) -> i64 { v.push(own 9); return v.len() }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); val n: i64 = v |> bump(); return n + v.len() }
+//# S4-P6 | 管道：形参是 own，左端不合成 own
+fn take(own v: Vec<i64>) -> i64 { return v.len() }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); return v |> take() }
+//# S4-P7 | 管道：实参个数不符
+fn g(a: i64, b: i64) -> i64 { return a }
+fn f() -> i64 { return 1 |> g() }
+//# S4-P8 | 管道：泛型被调
+fn id<T>(a: T) -> T { return a }
+fn f() -> i64 { val x: i64 = 7; return x |> id() }
+//# S4-F1 | 字段简写
+struct P { x: i64, y: i64 }
+fn f() -> i64 { val x: i64 = 3; val p = P { x, y: 4 }; return p.x * 10 + p.y }
+//# S4-F2 | 字段简写：泛型记录变体
+enum E<T> { A { v: T }, B }
+fn f() -> i64 { val v: i64 = 5; val e: E<i64> = E.A { v }; return match e { E.A { v } -> { v } E.B -> { 0 } } }
+//# S4-F4 | 字段简写：视图字段
+struct H { s: []i64 }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 6); val s: []i64 = v.as_slice(); val h = H { s }; return h.s[0] }

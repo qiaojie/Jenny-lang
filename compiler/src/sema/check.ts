@@ -7,6 +7,7 @@
 // ============================================================================
 
 import type { ModuleFile } from "../frontend/surface_ast.ts";
+import { coreOf } from "../core/lower.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
 import { resolveModule } from "../resolve/resolver.ts";
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
@@ -55,13 +56,14 @@ export function checkModuleReport(
   if (pkg !== null && pkg.entry !== null) {
     const depMods = collectImportedModules(pkg, pkg.entry);
     for (const dep of depMods) {
-      externalDecls.push(dep.file);
+      externalDecls.push(coreOf(dep.file));
       if (dep.implFile !== null && dep.implFile !== undefined) {
-        const depBp = dep.bpFile !== null && dep.bpFile !== undefined ? [dep.bpFile] : [];
-        const depSubMods = collectImportedModules(pkg, dep).map((m) => m.file);
-        const depRes = resolveModule(dep.implFile, depBp);
+        const depBp = dep.bpFile !== null && dep.bpFile !== undefined ? [coreOf(dep.bpFile)] : [];
+        const depSubMods = collectImportedModules(pkg, dep).map((m) => coreOf(m.file));
+        const depImpl = coreOf(dep.implFile);
+        const depRes = resolveModule(depImpl, depBp);
         const depOwn = checkOwnership(
-          buildBorrowCfg(dep.implFile, depRes.opaque, [...depBp, ...depSubMods]),
+          buildBorrowCfg(depImpl, depRes.opaque, [...depBp, ...depSubMods]),
           externalImpls,
         );
         const shortMod = dep.module.split(".").pop() ?? "";
@@ -75,11 +77,15 @@ export function checkModuleReport(
       }
     }
   }
-  const allExternalDecls = [...blueprints, ...externalDecls];
-  const resolved = resolveModule(file, blueprints);
-  // B-α：decl 检查先于 desugar——注解表（iter 源宿主、运算定型宽）由 desugar/gen 消费
-  const declDiags = checkDeclRules(file, allExternalDecls, fileStem, resolved.diagnostics);
-  const ownership = checkOwnership(buildBorrowCfg(file, resolved.opaque, allExternalDecls), externalImpls);
+  // S4：语义检查与生成读 Core（coreOf 按节点记忆，gen 取到同一批节点，注解表对得上）；
+  // syntax_checker 的两项（checkForbiddenTypes、checkMissingEnsures）是 Surface 检查，仍读 Surface
+  const core = coreOf(file);
+  const coreBps = blueprints.map(coreOf);
+  const allExternalDecls = [...coreBps, ...externalDecls];
+  const resolved = resolveModule(core, coreBps);
+  // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费
+  const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics);
+  const ownership = checkOwnership(buildBorrowCfg(core, resolved.opaque, allExternalDecls), externalImpls);
   const pkgDiags: SemaDiagnostic[] = [];
   if (pkg !== null) {
     // 包级诊断不按当前文件过滤：装载闭包内任何模块的违规都计入（jenny.ts 按 span 去重，
@@ -91,7 +97,7 @@ export function checkModuleReport(
     const byPkg = new Map<string, ModuleFile[]>();
     for (const m of pkg.modules) {
       const l = byPkg.get(packageOf(m)) ?? [];
-      l.push(m.file);
+      l.push(coreOf(m.file));
       byPkg.set(packageOf(m), l);
     }
     for (const files of byPkg.values()) pkgDiags.push(...checkPackageImplOverlap(files));
@@ -101,10 +107,10 @@ export function checkModuleReport(
       ...resolved.diagnostics,
       ...ownership.diagnostics,
       ...checkForbiddenTypes(file),
-      ...checkTypeWellformed(file, allowVnext),
+      ...checkTypeWellformed(core, allowVnext),
       ...declDiags,
       ...checkMissingEnsures(file, blueprints),
-      ...checkBounds(file),
+      ...checkBounds(core),
       ...pkgDiags,
     ],
     unknownSites: ownership.unknownSites,

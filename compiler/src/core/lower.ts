@@ -89,6 +89,11 @@ export function lowerType(t: S.TypeExpr): C.TypeExpr {
   return lowerAny(t) as C.TypeExpr;
 }
 
+/** Surface 节点对应的 Core 节点（按节点记忆；Surface 侧工具用它查以 Core 节点为键的结果，如 resolver 的 chains） */
+export function coreNodeOf(n: object): unknown {
+  return lowerAny(n);
+}
+
 /** 模块的 Core 形态：同一个 `ModuleFile` 对象只降低一次 */
 export function coreOf(file: S.ModuleFile): C.ModuleFile {
   return lowerAny(file) as C.ModuleFile;

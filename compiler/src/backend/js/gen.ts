@@ -39,6 +39,7 @@ import type {
 import type { SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
+import { coreOf } from "../../core/lower.ts";
 import { canonicalTypeParts, evalLayout, evalTypeId, type TypeQueryContext } from "../../sema/type_id.ts";
 import { semaNotesOf, type SemaNotes } from "../../sema/sema_notes.ts";
 import { checkDeclRules, expandAliasWithMap, patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check.ts";
@@ -252,7 +253,9 @@ export class JsGen {
 
   // ---- 入口 ------------------------------------------------------------------
 
-  generate(inputs: readonly GenInput[]): GenResult {
+  generate(surfaceInputs: readonly GenInput[]): GenResult {
+    // S4：生成读 Core。coreOf 按节点记忆，与检查器写注解时用的是同一批节点
+    const inputs: readonly GenInput[] = surfaceInputs.map((i) => ({ ...i, ast: coreOf(i.ast) }));
     this.initBuiltins();
     for (const inp of inputs) this.collect(inp);
     this.classifyTypeAliases();
@@ -1956,7 +1959,8 @@ export class JsGen {
     // P-23 §2.3 第 6 条：`iter fn` 调用作迭代源——按登记表 isIter 条目判定（不按方法名）；
     // 一元负载等价直接遍历接收者，二元负载（声明返回顶层元组）配双绑定
     // B-α：iter 调用元数优先吃检查器注解；无注解（未经检查路径）回退 iterCallSig 推导
-    const iterSig = this.notes?.forIter.get(s) ?? this.iterCallSig(it);
+    // 加了括号的 iter 调用不是迭代源（next/00 §7.2，S4 设计 §2 表第 1 处；检查器已报 E0349），不回退推导
+    const iterSig = this.notes?.forIter.get(s) ?? ((it as { grouped?: true }).grouped ? null : this.iterCallSig(it));
     if (iterSig !== null) {
       it = ((it as Extract<Expr, { kind: "CallExpr" }>).callee as Extract<Expr, { kind: "FieldExpr" }>).target;
       indexed = iterSig.binary;
@@ -2322,8 +2326,29 @@ export class JsGen {
         const unchk = e.target.kind === "IdentExpr" && this.uncheckSeqs.has(e.target.name);
         return { code: this.tmp(`rt.${unchk ? "uindex" : "index"}(${t}, ${this.gp(e.index).code}, ${st})`), isPlace: true };
       }
-      case "CallExpr":
-        return { code: this.call(e, want), isPlace: false };
+      case "CallExpr": {
+        const pipe = (e as { pipe?: { readonly leftIndex: number } }).pipe;
+        if (pipe === undefined) return { code: this.call(e, want), isPlace: false };
+        // `x |> f(a, _, b)` == `f(a, x, b)`（next/00 §8.1，去糖在 core/lower）。left 的消费模式由被调形参决定——
+        // ident 直接查声明；方法路径解析不出时按借用发射（own 移交由检查器保证，运行期取值一致）。
+        // 合成模式后的调用节点是新造的，检查器记在原调用上的注解复制过去，使下游查表命中
+        let insMode: "mut" | "own" | null = null;
+        if (e.callee.kind === "IdentExpr") {
+          const d = this.fns.get(e.callee.name)?.decl;
+          insMode = d?.params[pipe.leftIndex]?.mode ?? null;
+        }
+        const callExpr: Extract<Expr, { kind: "CallExpr" }> = {
+          kind: "CallExpr",
+          callee: e.callee,
+          args: e.args.map((a, i) => (i === pipe.leftIndex ? { ...a, mode: insMode } : a)),
+          span: e.span,
+        };
+        for (const tbl of [this.notes?.callInst, this.notes?.ctorInst]) {
+          const n = tbl?.get(e);
+          if (n !== undefined) (tbl as unknown as Map<Expr, typeof n>).set(callExpr, n);
+        }
+        return { code: this.call(callExpr, want), isPlace: false };
+      }
       case "PipeExpr": {
         // `x |> f(a, _, b)` == `f(a, x, b)`（next/00 §1.5）：`_` 是 left 的
         // 插入位，无占位则作首实参。left 的消费模式由被调形参决定——
@@ -2507,7 +2532,8 @@ export class JsGen {
         // S2.1：`new stack [n]T { fill: v }` 帧栈分配（next/07 §2；求值次序 n → v）
         if (e.head.ctor === "stack") {
           const op = e.operand;
-          if (op.kind !== "ConstructExpr" || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
+          // TEMP(T4)：加了括号的操作数不算 `[n]T { fill: v }`（S4 设计 §2 表第 8 处；D12，S5 改判）
+          if (op.kind !== "ConstructExpr" || (op as { grouped?: true }).grouped || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
             throw new Unsupported(`new stack 的非 \`[n]T { fill: v }\` 操作数（应已被 E0309 拦截）`, e.span);
           }
           const n = this.gv(op.head.len);

@@ -520,6 +520,22 @@ export function buildBcExpr(e: Expr): BcExpr {
       };
     case "CallExpr": {
       const implId = curNotes?.callInst.get(e)?.v.implId;
+      const pipe = (e as { pipe?: { readonly leftIndex: number } }).pipe;
+      if (pipe !== undefined) {
+        // 管道去糖后的调用（core/lower）还原为 pipe 节点：`at` 是 left 在最终实参表中的下标，
+        // own 不合成，mut 由检查器按形参补（ownership_checker.checkPipe）。签名在检查器侧才可见
+        return {
+          kind: "pipe",
+          left: buildBcExpr(e.args[pipe.leftIndex]!.value),
+          at: pipe.leftIndex,
+          callee: buildBcExpr(e.callee),
+          args: e.args
+            .filter((_, i) => i !== pipe.leftIndex)
+            .map((a): BcArg => ({ mode: null, expr: buildBcExpr(a.value), span: a.span })),
+          span: e.span,
+          ...(implId !== undefined ? { implId } : {}),
+        };
+      }
       return {
         kind: "call",
         callee: buildBcExpr(e.callee),
@@ -574,7 +590,8 @@ export function buildBcExpr(e: Expr): BcExpr {
         };
       }
       // S2.1：`new stack [n]T { fill: v }` 脱糖为帧栈分配节点（len / fill 求值次序同规范 §2.5）
-      if (e.head.ctor === "stack" && op.kind === "ConstructExpr" && op.head.kind === "ArrayHead" && op.init.kind === "FillInit") {
+      // TEMP(T4)：只认直接操作数是数组构造（S4 设计 §2 表第 8 处；D12，S5 改判）
+      if (e.head.ctor === "stack" && op.kind === "ConstructExpr" && !(op as { grouped?: true }).grouped && op.head.kind === "ArrayHead" && op.init.kind === "FillInit") {
         return {
           kind: "stackalloc",
           len: buildBcExpr(op.head.len),
@@ -841,7 +858,8 @@ function desugarStmt(s: Stmt): BcStmt[] {
           : s.iter;
       const iterExpr = buildBcExpr(iterSrc);
       const binds: BcStmt[] = [];
-      const isRange = s.iter.kind === "BinaryExpr" && (s.iter.op === ".." || s.iter.op === "..=");
+      // TEMP(T4)：只认没加括号的语法区间（S4 设计 §2 表第 5 处；D12，S5 改判）
+      const isRange = s.iter.kind === "BinaryExpr" && !(s.iter as { grouped?: true }).grouped && (s.iter.op === ".." || s.iter.op === "..=");
       if (isRange) {
         // 区间迭代：下标为 i64 按值绑定（非借用）
         binds.push({

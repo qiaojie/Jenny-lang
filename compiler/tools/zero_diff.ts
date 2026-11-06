@@ -14,7 +14,7 @@
 //   file    规范语料、benchmarks/、library/（不含 archive/）全部 .jn/.jni：checkFile 的
 //           诊断多重集（码 + 文案 + 文件 + 行列）
 //   unit    规范语料单元、35 号、seed_10：检查结论与码；接受者逐函数自动驱动 4 组输入的
-//           jrt 结论与返回值
+//           jrt 结论、返回值与违例细节（细节里的运行期点位 `@行:列` 不比较）
 //   probe   docs/tests/*.cases 全部探针与网格 v2：结论、码；`fn f` 的 jrt 结论与返回值（不论接受与否）
 //   matrix  E27、E28、E29 逐格的 status、codes、detail
 //   fuzz    固定种子 20261106、n=3000：每个变异体的检查结论、内存码与 jrt 结论
@@ -51,6 +51,9 @@ async function dumpSide(side: string, outFile: string, inputs: string, only: Rea
     out.push(JSON.stringify({ k: `${set}:${key}`, v: norm(typeof val === "string" ? val : JSON.stringify(val)) }));
   };
 
+  // jrt 违例细节末尾的运行期点位（`@文件:行:列`）不比较：S4 设计 §5 比较 jrt 结论与返回值，点位取自生成代码里
+  // 表达式的 span，括号剥除后 `(e)` 的点位落在内层表达式起点（检查器诊断的位置仍逐条比较）
+  const siteless = (s: string): string => s.replace(/ @[^ ]*:\d+:\d+/g, " @<site>");
   const execAll = (asts: unknown[], onlyF: boolean): string[] => {
     const res: string[] = [];
     let ld: unknown;
@@ -66,7 +69,7 @@ async function dumpSide(side: string, outFile: string, inputs: string, only: Rea
       for (let v = 0; v < 4; v++) {
         try {
           const r = run.driveRet(ld, d.fns.get(name), d, v);
-          res.push(`${name}#${v}:${r.outcome.kind}:${r.value ?? ""}:${String(r.outcome.detail ?? "").slice(0, 160)}`);
+          res.push(`${name}#${v}:${r.outcome.kind}:${r.value ?? ""}:${siteless(String(r.outcome.detail ?? "")).slice(0, 160)}`);
         } catch (e) {
           res.push(`${name}#${v}:throw:${(e as Error)?.constructor?.name}:${String((e as Error)?.message ?? e).slice(0, 120)}`);
         }

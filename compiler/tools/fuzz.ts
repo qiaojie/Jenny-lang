@@ -470,7 +470,7 @@ function main(argv: readonly string[]): number {
     const mu = withMain(sd.unit, sd.main, text);
     const ev = evaluate(mu);
     // R15 S4 零差异比对（tools/zero_diff.ts）：逐个变异体记下检查结论与参考执行结论
-    dump?.push(JSON.stringify({ i, unit: sd.unit.id, desc, verdict: ev.verdict, memoryReject: ev.memoryReject, memCodes: ev.memCodes, bad: ev.bad?.detail ?? null, ill: ev.ill?.detail ?? null, unverified: ev.unverified, why: ev.why }));
+    dump?.push(JSON.stringify({ i, unit: sd.unit.id, desc, verdict: ev.verdict, memoryReject: ev.memoryReject, memCodes: ev.memCodes, bad: ev.bad?.detail ?? null, ill: ev.ill?.detail ?? null, unverified: ev.unverified, why: ev.why, src: text }));
     if (ev.verdict === "skip") {
       stat.skipped += 1;
       continue;

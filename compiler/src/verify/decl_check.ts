@@ -61,6 +61,10 @@ import type { CoreType } from "../core/types.ts";
 import { emptySemaNotes, recordSemaNotes, type CallInstNote } from "../sema/sema_notes.ts";
 import { skip } from "./skip_audit.ts";
 
+/** TEMP(S4c→S4d)：decl_check 的类型还是 Surface，数据已是 Core。S4d 换成 Core 类型后改为直接读字段 */
+const pipeOf = (e: Expr): { readonly leftIndex: number } | undefined => (e as { pipe?: { readonly leftIndex: number } }).pipe;
+const groupedOf = (e: Expr): boolean => (e as { grouped?: true }).grouped === true;
+
 export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 export const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
 export const E0304 = "E0304_NESTED_REF_CTOR";
@@ -4262,7 +4266,10 @@ export function checkDeclRules(
         const bt = expandTypeAlias(typeOf(e.target, env));
         return memberTyOf(bt, e.name);
       }
-      case "CallExpr": return expandTypeAlias(sigOf(e, env)?.ret ?? null);
+      case "CallExpr":
+        // 管道去糖后的调用：定型为被调返回，不再展开别名（与原 PipeExpr 分支一致）
+        if (pipeOf(e) !== undefined) return sigOf(e, env)?.ret ?? null;
+        return expandTypeAlias(sigOf(e, env)?.ret ?? null);
       case "OptChainExpr": {
         // S2.1b-3：`a?.m` 定型为成员类型的可空包（`T?` 上字段访问 → `M?`）
         // 三次复验 R3-B4：成员本身可空时压平——`a?.b`（`b: B?`）是 `B?` 不是 `B??`（core/01 `p == null` 整体 null）
@@ -4307,7 +4314,8 @@ export function checkDeclRules(
         // S2.1：`new stack [n]T { fill: v }` 定型为 []T 视图（next/07 §2 第 1 条）
         if (e.head.ctor === "stack") {
           const op = e.operand;
-          if (op.kind === "ConstructExpr" && op.head.kind === "ArrayHead") {
+          // TEMP(T4)：只认直接操作数是数组构造（S4 设计 §2 表第 8 处；D12，S5 改判）
+          if (op.kind === "ConstructExpr" && !groupedOf(op) && op.head.kind === "ArrayHead") {
             return { kind: "TypeSlice", elem: op.head.elem, span: e.span } as TypeExpr;
           }
           return null;
@@ -4903,7 +4911,8 @@ export function checkDeclRules(
     for (const s of stmts) {
       if (s.kind === "ReturnStmt" || s.kind === "RaiseStmt" || s.kind === "BreakStmt" || s.kind === "ContinueStmt") return true;
       // while true { B }：B 无指向本循环的 break → 无落出出口
-      if (s.kind === "WhileStmt" && s.cond.kind === "LiteralExpr" && s.cond.value === "true" &&
+      // TEMP(T4)：发散判定只认没加括号的字面量 `while true`（S4 设计 §2 表第 6 处；D12，S5 改判）
+      if (s.kind === "WhileStmt" && s.cond.kind === "LiteralExpr" && !groupedOf(s.cond) && s.cond.value === "true" &&
           !loopHasBreak(s.body, s.label, false)) return true;
       if (s.kind === "ExprStmt" && exprDiverges(s.expr, env)) return true;
       if ((s.kind === "RcheckStmt" || s.kind === "MaskStmt" || s.kind === "UncheckStmt") && blockDiverges(s.body, env)) return true;
@@ -4926,6 +4935,8 @@ export function checkDeclRules(
 
   // --- E0311 名义构造判定 ---
   const isNominal = (e: Expr): boolean => {
+    // TEMP(T4)：加了括号的初值不算名义写法，`val x = (Pt { a: 1 })` 报 E0311（S4 设计 §2 表第 3 处；D12 裁定括号透明，S5 改判）
+    if (groupedOf(e)) return false;
     switch (e.kind) {
       case "ConstructExpr": return true;
       case "TypeQueryExpr": return true;
@@ -6191,7 +6202,8 @@ export function checkDeclRules(
         return;
       }
       case "UnaryExpr": {
-        if (e.op === "-" && e.operand.kind === "LiteralExpr" && e.operand.litKind === "int") {
+        // 负号直接作用于整数字面量才按负数定型；`-(128)` 的操作数加了括号，按正数 128 判越界（S4 设计 §2 表第 4 处，core/01 §1.1）
+        if (e.op === "-" && e.operand.kind === "LiteralExpr" && !groupedOf(e.operand) && e.operand.litKind === "int") {
           if (expected === null) { diag(E0312, `字面量 \`-${e.operand.value}\` 没有任何类型约束`, e.span); return; }
           const sn = scalarOf(expected);
           const v0 = intLitValue(e.operand.value);
@@ -6392,7 +6404,11 @@ export function checkDeclRules(
             let shiftVal: bigint | null = null;
             if (e.right.kind === "LiteralExpr" && e.right.litKind === "int") {
               shiftVal = intLitValue(e.right.value);
-            } else if (e.right.kind === "UnaryExpr" && e.right.op === "-" && e.right.operand.kind === "LiteralExpr" && e.right.operand.litKind === "int") {
+            } else if (
+              // TEMP(T4)：只认右操作数直接是负号字面量，`1 << (-1)` 加了括号不认（S4 设计 §2 表第 9 处；D12，S5 改判）
+              e.right.kind === "UnaryExpr" && !groupedOf(e.right) && e.right.op === "-" &&
+              e.right.operand.kind === "LiteralExpr" && !groupedOf(e.right.operand) && e.right.operand.litKind === "int"
+            ) {
               const v0 = intLitValue(e.right.operand.value);
               if (v0 !== null) shiftVal = -v0;
             }
@@ -6451,6 +6467,34 @@ export function checkDeclRules(
         return;
       }
       case "CallExpr": {
+        const pipe = pipeOf(e);
+        if (pipe !== undefined) {
+          // next/00 §8.1：管道去糖后的调用，`x |> foo(a, _, b)` = `foo(a, x, b)`，按同一套相容检查
+          const left = e.args[pipe.leftIndex]!.value;
+          // P-23 §2.3 第 2 条：左端未加括号的 iter fn 调用 = 惰性流源——管道解禁前报 E0109（先于 E0349）。
+          // 加了括号的流源按普通实参走，报 E0349（S4 设计 §2 表第 2 处，读 grouped）
+          if (!groupedOf(left) && iterCallInfo(left, env) !== null) {
+            diag(E0109, `\`iter fn\` 调用作 \`|>\` 惰性管道左端流源尚未解禁（deferred）`, left.span);
+            checkLit(e.callee, null, env);
+            for (const [i, a] of e.args.entries()) if (i !== pipe.leftIndex) checkLit(a.value, null, env);
+            return;
+          }
+          // 带期望类型的 sigOf 之后不再 typeOf：typeOf 会用无期望的注解盖掉这一次。
+          checkLit(e.callee, null, env);
+          const sig = sigOf(e, env, expected);
+          if (sig !== null && (userCallee(e, env) || (e.callee.kind === "IdentExpr" && e.callee.name === "assert")) && e.args.length !== sig.params.length) {
+            diag(E0346, `调用实参 ${e.args.length} 个，签名要求 ${sig.params.length} 个`, e.span);
+          }
+          for (const [i, a] of e.args.entries()) {
+            const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
+            if (want !== OPAQUE && iterCallInfo(a.value, env) === null) {
+              checkErasure(want, a.value, env);
+              assertCompat(want, a.value, env, `第 ${i + 1} 个实参`);
+            }
+            checkLit(a.value, want, env);
+          }
+          return;
+        }
         if (e.callee.kind === "FieldExpr") {
           checkLit(e.callee.target, null, env);
           checkMethodOrAssocCall(e.callee, env);
@@ -6750,7 +6794,8 @@ export function checkDeclRules(
         // S2.1：`new stack` 契约（next/07 §2 第 5 条）：操作数形态 E0309、元素平凡性 E0310、定长警告 W0303
         if (e.head.ctor === "stack") {
           const op = e.operand;
-          if (op.kind !== "ConstructExpr" || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
+          // TEMP(T4)：加了括号的操作数不算 `[n]T { fill: v }`（S4 设计 §2 表第 8 处；D12，S5 改判）
+          if (op.kind !== "ConstructExpr" || groupedOf(op) || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
             diag(E0309, `\`new stack\` 的唯一合法操作数是 \`[n]T { fill: v }\``, op.span);
           } else {
             const elem = op.head.elem;
@@ -6777,7 +6822,8 @@ export function checkDeclRules(
           }
         }
         // S1.3：heap fn 擦除入口——借用/mut 捕获不得进入堆闭包（§4.3 heap fn 行 R）
-        if (e.head.ctor === "heap" && e.operand.kind === "ClosureExpr") {
+        // TEMP(T4)：只认操作数直接是闭包（S4 设计 §2 表第 10 处；D12，S5 改判）
+        if (e.head.ctor === "heap" && e.operand.kind === "ClosureExpr" && !groupedOf(e.operand)) {
           for (const c of e.operand.captures) {
             if (c.mode !== "own" && c.mode !== "copy") {
               diag(E0205, `\`new heap fn\` 的捕获 \`${c.name}\` 是借用捕获；堆闭包只允许 own/copy 捕获`, c.span);
@@ -6793,7 +6839,8 @@ export function checkDeclRules(
         }
         const prevInNew = newStackOperand;
         // B5：仅 `new stack` 的最外层数组头允许动态长度（next/07 §2 第 5 条）
-        newStackOperand = e.head.ctor === "stack" ? e.operand : null;
+        // TEMP(T4)：加了括号的操作数不是最外层数组头（S4 设计 §2 表第 8 处；D12，S5 改判）
+        newStackOperand = e.head.ctor === "stack" && !groupedOf(e.operand) ? e.operand : null;
         checkLit(e.operand, expected?.kind === "TypeRef" ? expected.inner : null, env);
         newStackOperand = prevInNew;
         return;
@@ -7157,9 +7204,11 @@ export function checkDeclRules(
         const iter = s.iter;
         // elemTy：迭代源产出的元素/负载类型（不含绑定注解；双绑定时为二元负载整体）
         let elemTy: TypeExpr | null = null;
-        const iterInfo = iterCallInfo(iter, env);
+        // next/00 §7.2：iter fn 调用只能直接作迭代源，加了括号就不是（`for x in (v.iterate())` 报 E0349，S4 设计 §2 表第 1 处）
+        const iterInfo = groupedOf(iter) ? null : iterCallInfo(iter, env);
         const anyOwn = s.itemMode === "own" || s.secondMode === "own" || s.iterMode === "own";
-        if (iter.kind === "BinaryExpr" && (iter.op === ".." || iter.op === "..=")) {
+        // TEMP(T4)：只认没加括号的语法区间，`for i in (0..3)` 按 Range 值走（S4 设计 §2 表第 5 处；D12，S5 改判）
+        if (iter.kind === "BinaryExpr" && !groupedOf(iter) && (iter.op === ".." || iter.op === "..=")) {
           const other =
             typeOf(iter.left, env) ?? inferLiteralTargetType(iter.left) ??
             typeOf(iter.right, env) ?? inferLiteralTargetType(iter.right);
@@ -7814,7 +7863,8 @@ const isTrueLit = (e: Expr): boolean => e.kind === "LiteralExpr" && e.litKind ==
 interface RelBound { readonly lhs: string; readonly dir: "ge" | "le" | "eq" | "gt" | "lt"; readonly val: number }
 function numLit(e: Expr): { readonly v: number; readonly isInt: boolean } | null {
   if (e.kind === "LiteralExpr" && (e.litKind === "int" || e.litKind === "float")) return { v: Number(e.value), isInt: e.litKind === "int" };
-  if (e.kind === "UnaryExpr" && e.op === "-" && e.operand.kind === "LiteralExpr" && e.operand.litKind === "int") return { v: -Number(e.operand.value), isInt: true };
+  // S4 设计 §2 表第 4 处：负号直接作用于整数字面量（操作数没加括号）
+  if (e.kind === "UnaryExpr" && e.op === "-" && e.operand.kind === "LiteralExpr" && !groupedOf(e.operand) && e.operand.litKind === "int") return { v: -Number(e.operand.value), isInt: true };
   return null;
 }
 function relBound(e: Expr): RelBound | null {

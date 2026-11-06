@@ -13,6 +13,7 @@
 //   - E0506：impl 成员推导集超出 trait 声明包（P_t）的授予上界。
 // ============================================================================
 
+import { coreOf } from "../core/lower.ts";
 import type {
   Block,
   Expr,
@@ -86,7 +87,7 @@ function aliasTable(pkg: LoadedPackage, m: LoadedModule): Map<string, Alias> {
 
 function cAliasTable(pkg: LoadedPackage, m: LoadedModule): Set<string> {
   const out = new Set<string>();
-  for (const it of m.file.items) if (it.kind === "ImportCDecl") out.add(it.alias);
+  for (const it of coreOf(m.file).items) if (it.kind === "ImportCDecl") out.add(it.alias);
   return out;
 }
 
@@ -201,7 +202,7 @@ function collectNodes(pkg: LoadedPackage): {
   const typeAliases = new Map<string, string>();
   const tlsNames = new Set<string>();
   for (const m of pkg.modules) {
-    for (const it of m.file.items) {
+    for (const it of coreOf(m.file).items) {
       if (it.kind === "StaticDecl" && it.attrs.some((a) => a.name === "tls")) tlsNames.add(it.name);
       if (it.kind === "StructDecl") {
         structTypeParams.set(it.name, it.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name));
@@ -294,7 +295,7 @@ function collectNodes(pkg: LoadedPackage): {
       nodes.push(n);
       return n;
     };
-    for (const it of m.file.items) {
+    for (const it of coreOf(m.file).items) {
       if (it.kind === "FnDecl") {
         const n = mk(it, null, []);
         ctx.fns.set(it.name, n);
@@ -1307,7 +1308,7 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
       if (!impl.members.includes(n)) continue;
       // trait 声明模块：按名在全装载模块中找
       const traitMod = pkg.modules.find((m) =>
-        m.file.items.some((it) => it.kind === "TraitDecl" && it.name === impl.trait),
+        coreOf(m.file).items.some((it) => it.kind === "TraitDecl" && it.name === impl.trait),
       );
       if (traitMod === undefined) continue;
       const tGrant = pkg.grants.get(packageOf(traitMod)) ?? new Set<string>();
