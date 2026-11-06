@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+# 补丁指标普查（2026-11-06，claude-acceptance）。实施线、验收线都能跑；只读，不改代码。
+# 用法：python3 docs/tests/patch_census.py <compiler 目录> [<对照 compiler 目录>]
+#   给两个目录时输出逐项增减（后者是基准，前者是本次）。
+# 指标是“补丁形态”的旁证，不是判决：每项增加都要在修复表“修法性质”一栏里说明理由。
+#   S  按语法形状分派：出现 IfExpr / MatchExpr / CatchExpr / GroupExpr / PipeExpr / `op === "??"` 的行
+#   F  其中分派散落在多少个不同函数里（同一种形状被几个函数各自处理）
+#   T  旁注表：以 AST 节点为键的 Map / WeakMap / Set
+#   R  带验收轮次或复验修复标记的注释行（R<数字>、复验、验收 B<数字>、验收修复）
+#   W  对表达式种类做 switch 的遍历入口数（switch (x.kind)）
+#   K  类上的可变成员字段（private x = … / private x: … = …），常见于跨调用传信息的侧信道状态
+import os, re, sys
+
+FILES = ["verify/decl_check.ts", "verify/ownership_checker.ts", "backend/js/gen.ts",
+         "hir/desugar.ts", "verify/effect_inferencer.ts", "verify/bounds_prover.ts",
+         "resolve/resolver.ts", "sema/type_id.ts", "sema/types.ts"]
+SHAPE = re.compile(r'"(IfExpr|MatchExpr|CatchExpr|GroupExpr|PipeExpr)"|op === "\?\?"|"branch"|"coalesce"')
+TABLE = re.compile(r'new (Weak)?(Map|Set)<\s*(Core)?(Expr|Stmt|CoreExpr|ModuleFile|Node)\b')
+ROUND = re.compile(r'//.*(\bR[0-9]+(-[A-Z][0-9]+)?\b|复验|验收 ?B[0-9]|验收修复)|/\*.*(\bR[0-9]+(-[A-Z][0-9]+)?\b|复验)')
+SWITCH = re.compile(r'switch \(\s*[a-zA-Z_.]+\.kind\s*\)')
+FIELD = re.compile(r'^\s+private\s+(?!readonly)[A-Za-z_]\w*\s*(:[^=(]*)?=')
+FUNC = re.compile(r'^\s*(?:private |public |static |export )*(?:function\s+([A-Za-z_]\w*)|(?:const|let)\s+([A-Za-z_]\w*)\s*=\s*(?:\(|function)|([A-Za-z_]\w*)\s*\([^)]*\)\s*(?::[^{]*)?\{\s*$)')
+
+def census(root):
+    out = {}
+    for rel in FILES:
+        p = os.path.join(root, "src", rel)
+        if not os.path.exists(p):
+            continue
+        s = t = r = w = k = 0
+        fns = set(); cur = "<顶层>"
+        for line in open(p, encoding="utf-8"):
+            m = FUNC.match(line)
+            if m:
+                cur = next(g for g in m.groups() if g)
+            if SHAPE.search(line):
+                s += 1; fns.add(cur)
+            if TABLE.search(line): t += 1
+            if ROUND.search(line): r += 1
+            if SWITCH.search(line): w += 1
+            if FIELD.match(line): k += 1
+        out[rel] = dict(S=s, F=len(fns), T=t, R=r, W=w, K=k)
+    return out
+
+def show(cur, base=None):
+    keys = ["S", "F", "T", "R", "W", "K"]
+    print("| 文件 | " + " | ".join(keys) + " |")
+    print("| :-- | " + " | ".join("--:" for _ in keys) + " |")
+    tot = {k: 0 for k in keys}; tb = {k: 0 for k in keys}
+    for rel in sorted(set(cur) | set(base or {})):
+        c = cur.get(rel, {k: 0 for k in keys}); b = (base or {}).get(rel, {k: 0 for k in keys})
+        cells = []
+        for k in keys:
+            tot[k] += c[k]; tb[k] += b[k]
+            d = c[k] - b[k]
+            cells.append(f"{c[k]}" + (f"（{d:+d}）" if base is not None and d != 0 else ""))
+        print(f"| `{rel}` | " + " | ".join(cells) + " |")
+    print("| **合计** | " + " | ".join(f"{tot[k]}" + (f"（{tot[k]-tb[k]:+d}）" if base is not None and tot[k] != tb[k] else "") for k in keys) + " |")
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        print(__doc__ or "用法：patch_census.py <compiler 目录> [<对照 compiler 目录>]"); sys.exit(2)
+    cur = census(sys.argv[1])
+    base = census(sys.argv[2]) if len(sys.argv) > 2 else None
+    show(cur, base)
