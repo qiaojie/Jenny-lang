@@ -4,7 +4,7 @@
 // 生成命令：node src/jenny.ts builtin-sync
 // ============================================================================
 
-import type { CoreType, FnSig, ParamMode } from "../hir/core_ast.ts";
+import type { CoreType, FnSig, ParamMode } from "../core/types.ts";
 import {
   AUTO_MARKER_TRAITS,
   BUILTIN_CONST_EXPR_MAP,

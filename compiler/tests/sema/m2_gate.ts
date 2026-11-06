@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import type { ModuleFile } from "../../src/frontend/surface_ast.ts";
-import { desugarModule } from "../../src/hir/desugar.ts";
+import { buildBorrowCfg } from "../../src/verify/borrow_cfg/build.ts";
 import { resolveModule } from "../../src/resolve/resolver.ts";
 import { checkModule, checkModuleReport } from "../../src/sema/check.ts";
 import { checkOwnership } from "../../src/verify/ownership_checker.ts";
@@ -347,14 +347,14 @@ test("M2 准出码各有一条反例命中、一条近邻正例不命中（W0202
 
 /** 解析 + 脱糖 + 检查，返回模型与 FlowImpl 产物（与 flow_summary_tests 同套） */
 function build(src: string): {
-  model: ReturnType<typeof desugarModule>;
+  model: ReturnType<typeof buildBorrowCfg>;
   impls: ReturnType<typeof checkOwnership>["flowImpls"];
 } {
   const lx = lex(src, "build.jn");
   const pr = parseTokens(lx.tokens, "build.jn");
   assert.ok(pr.file !== null, "测试源码须可解析");
   const resolved = resolveModule(pr.file as ModuleFile, []);
-  const model = desugarModule(pr.file as ModuleFile, resolved.opaque);
+  const model = buildBorrowCfg(pr.file as ModuleFile, resolved.opaque);
   return { model, impls: checkOwnership(model).flowImpls };
 }
 

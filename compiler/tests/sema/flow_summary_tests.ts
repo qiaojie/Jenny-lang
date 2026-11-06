@@ -14,7 +14,7 @@ import { loadPackage } from "../../src/module/package.ts";
 import { checkModule, checkModuleReport } from "../../src/sema/check.ts";
 import { inferEffects } from "../../src/verify/effect_inferencer.ts";
 import { resolveModule } from "../../src/resolve/resolver.ts";
-import { desugarModule } from "../../src/hir/desugar.ts";
+import { buildBorrowCfg } from "../../src/verify/borrow_cfg/build.ts";
 import { checkOwnership } from "../../src/verify/ownership_checker.ts";
 import {
   buildSummaries,
@@ -63,7 +63,7 @@ function clean(src: string): void {
 
 /** 解析 + 脱糖 + 检查，返回模型与 FlowImpl 产物 */
 function build(src: string): {
-  model: ReturnType<typeof desugarModule>;
+  model: ReturnType<typeof buildBorrowCfg>;
   impls: ReturnType<typeof checkOwnership>["flowImpls"];
   diags: readonly { code: string }[];
 } {
@@ -71,7 +71,7 @@ function build(src: string): {
   const pr = parseTokens(lx.tokens, "build.jn");
   assert.ok(pr.file !== null, "测试源码须可解析");
   const resolved = resolveModule(pr.file, []);
-  const model = desugarModule(pr.file, resolved.opaque);
+  const model = buildBorrowCfg(pr.file, resolved.opaque);
   const rep = checkOwnership(model);
   return { model, impls: rep.flowImpls, diags: rep.diagnostics };
 }

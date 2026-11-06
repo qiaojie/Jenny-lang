@@ -5,17 +5,10 @@
 // 推不出的类型一律 null：按 M2 §7 Q4“未知类型不报”口径跳过并计数，不当作视图。
 // ============================================================================
 
-import type {
-  BindSel,
-  CoreExpr,
-  CoreFn,
-  CoreType,
-  DesugarResult,
-  FnSig,
-  MethodSig,
-  ParamMode,
-} from "../hir/core_ast.ts";
-import { armTailExpr, matchCorePattern } from "../hir/core_ast.ts";
+import type { CoreType, FnSig, MethodSig, ParamMode } from "../core/types.ts";
+import type { BindSel, BcExpr, BcFn, BcModule } from "../verify/borrow_cfg/ir.ts";
+import { matchCorePattern } from "../core/types.ts";
+import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "./builtins.ts";
 
 export type Storage = "trivial" | "unique" | "shared";
@@ -85,7 +78,7 @@ export function subst(ty: CoreType, env: ReadonlyMap<string, CoreType>): CoreTyp
 }
 
 /** 字段类型：结构体字段查表（含泛型实参代换）；tuple 按 .0/.1 下标。 */
-export function fieldType(model: DesugarResult, ty: CoreType, field: string): CoreType | null {
+export function fieldType(model: BcModule, ty: CoreType, field: string): CoreType | null {
   const cur = autoDeref(ty);
   if (cur.kind === "name") {
     const st = model.structs.get(cur.name);
@@ -103,7 +96,7 @@ export function fieldType(model: DesugarResult, ty: CoreType, field: string): Co
 
 /** 枚举变体负载类型：variantIndex 按下标、variantField 按字段名 */
 function variantPayload(
-  model: DesugarResult,
+  model: BcModule,
   hostTy: CoreType,
   variant: string,
   pick: number | string,
@@ -143,7 +136,7 @@ export function elemType(ty: CoreType): CoreType | null {
 }
 
 /** 绑定选择路径下钻：从宿主类型求被绑定部分类型 */
-export function selType(model: DesugarResult, hostTy: CoreType, sel: readonly BindSel[]): CoreType | null {
+export function selType(model: BcModule, hostTy: CoreType, sel: readonly BindSel[]): CoreType | null {
   let ty: CoreType | null = hostTy;
   for (const s of sel) {
     if (ty === null) return null;
@@ -186,7 +179,7 @@ function combine(parts: readonly Storage[]): Storage {
 }
 
 /** 存储归类：UniqueMove / SharedValue / TrivialCopy（原 ownership_checker classify） */
-export function storageClass(model: DesugarResult, ty: CoreType | null, seen: Set<string> = new Set()): Storage {
+export function storageClass(model: BcModule, ty: CoreType | null, seen: Set<string> = new Set()): Storage {
   if (ty === null) return "trivial";
   switch (ty.kind) {
     case "unknown":
@@ -236,7 +229,7 @@ export function storageClass(model: DesugarResult, ty: CoreType | null, seen: Se
   }
 }
 
-export function needsDrop(model: DesugarResult, ty: CoreType | null): boolean {
+export function needsDrop(model: BcModule, ty: CoreType | null): boolean {
   return storageClass(model, ty) !== "trivial";
 }
 
@@ -246,7 +239,7 @@ export function needsDrop(model: DesugarResult, ty: CoreType | null): boolean {
  * 裸类型形参（可解的代换后仍裸名也计）。调用方对未知位置一律不报诊断。
  */
 export function hasUnknown(
-  model: DesugarResult,
+  model: BcModule,
   ty: CoreType | null,
   typeParams: ReadonlySet<string> = new Set(),
   seen: Set<string> = new Set(),
@@ -303,7 +296,7 @@ export function hasUnknown(
  * 泛型实参代换后递归。裸类型形参（typeParams 内）按“可能含视图”取真（core/03 §3.3a 第 4 条）。
  */
 export function isView(
-  model: DesugarResult,
+  model: BcModule,
   ty: CoreType | null,
   typeParams: ReadonlySet<string> = new Set(),
   seen: Set<string> = new Set(),
@@ -362,7 +355,7 @@ export function isView(
  * TrivialCopy 按值复制（被调方副本，core/03 §3.3 N1）；own 形参为被调方所有。
  */
 export function placeCanEscape(
-  model: DesugarResult,
+  model: BcModule,
   p: { readonly mode: ParamMode; readonly ty: CoreType | null },
   typeParams: ReadonlySet<string> = new Set(),
 ): boolean {
@@ -388,7 +381,7 @@ export interface InferEnv {
 const i64 = (): CoreType => name("i64");
 const strTy = (): CoreType => name("str");
 
-function memIntrinsicKind(model: DesugarResult, c: CoreExpr): "swap" | "replace" | "take" | null {
+function memIntrinsicKind(model: BcModule, c: BcExpr): "swap" | "replace" | "take" | null {
   if (c.kind === "opaque" && c.path !== null) {
     const joined = c.path.join(".");
     if (joined === "mem.swap" || joined === "std.mem.swap") return "swap";
@@ -410,8 +403,8 @@ function memIntrinsicKind(model: DesugarResult, c: CoreExpr): "swap" | "replace"
 }
 
 function memIntrinsicSig(
-  model: DesugarResult,
-  e: Extract<CoreExpr, { kind: "call" }>,
+  model: BcModule,
+  e: Extract<BcExpr, { kind: "call" }>,
   env: InferEnv,
 ): FnSig | null {
   const kind = memIntrinsicKind(model, e.callee);
@@ -498,7 +491,7 @@ function modesEqual(a: FnSig, b: FnSig): boolean {
  * 模态不一致且没有 implId 时返回 null——调用点已经是 E0518，不再编一份空签名。
  */
 export function assocFnCandidate(
-  model: DesugarResult,
+  model: BcModule,
   owner: string,
   member: string,
   implId: string | undefined,
@@ -518,7 +511,7 @@ export function assocFnCandidate(
 }
 
 /** `dyn Tr` / `mut dyn Tr` 的方法签名在 trait 上（self 是首参）。`*.m` 不得先匹配到 dyn。 */
-function dynMethodSig(model: DesugarResult, rt: CoreType, method: string): FnSig | null {
+function dynMethodSig(model: BcModule, rt: CoreType, method: string): FnSig | null {
   const t = autoDeref(rt);
   if (t.kind !== "name" || (t.name !== "dyn" && t.name !== "mutdyn")) return null;
   const trait = t.args[0];
@@ -527,7 +520,7 @@ function dynMethodSig(model: DesugarResult, rt: CoreType, method: string): FnSig
 }
 
 /** 类型形参头 `T.f`：按 `T: Tr` 取 trait 成员签名（与字段路径的 bound 查找同一张表）。 */
-function boundMethodSig(model: DesugarResult, env: InferEnv, owner: string, member: string): FnSig | null {
+function boundMethodSig(model: BcModule, env: InferEnv, owner: string, member: string): FnSig | null {
   const bounds = env.typeParamBounds?.(owner);
   if (bounds === undefined) return null;
   for (const b of bounds) {
@@ -539,8 +532,8 @@ function boundMethodSig(model: DesugarResult, env: InferEnv, owner: string, memb
 
 /** 被调签名：用户签名优先，内建方法 / 关联函数查表，返回签名与实参代换环境 */
 function callSig(
-  model: DesugarResult,
-  e: Extract<CoreExpr, { kind: "call" }>,
+  model: BcModule,
+  e: Extract<BcExpr, { kind: "call" }>,
   env: InferEnv,
 ): { sig: FnSig; substEnv: ReadonlyMap<string, CoreType> } | null {
   const memSig = memIntrinsicSig(model, e, env);
@@ -627,7 +620,7 @@ function callSig(
   return null;
 }
 
-function lookupBuiltinMethod(model: DesugarResult, key: string, methodName: string): BuiltinSig | undefined {
+function lookupBuiltinMethod(model: BcModule, key: string, methodName: string): BuiltinSig | undefined {
   const direct = BUILTIN_METHODS.get(`${key}.${methodName}`);
   if (direct !== undefined) return direct;
   if (key === "dyn" || key === "mutdyn") {
@@ -660,7 +653,7 @@ function receiverKey(ty: CoreType): string | null {
  * substEnv = impl 形参 → 实参绑定表（签名里的 impl 形参名经它代换）。
  */
 export function selectMethodSig(
-  model: DesugarResult,
+  model: BcModule,
   rt: CoreType,
   name: string,
 ): { ms: MethodSig; substEnv: ReadonlyMap<string, CoreType> } | null {
@@ -683,7 +676,7 @@ export function selectMethodSig(
 
 /** 算符候选的同一选择（operands 基类型为接收者类型） */
 export function selectOperator(
-  model: DesugarResult,
+  model: BcModule,
   rt: CoreType,
   op: string,
   arity: number,
@@ -704,7 +697,7 @@ export function selectOperator(
 }
 
 /** 类型是否有覆盖本实例的自定义 drop（实例级判定：impl 目标须匹配） */
-export function hasCustomDrop(model: DesugarResult, ty: CoreType): boolean {
+export function hasCustomDrop(model: BcModule, ty: CoreType): boolean {
   const t = autoDeref(ty);
   const key = receiverKey(t);
   const cands = [
@@ -716,8 +709,8 @@ export function hasCustomDrop(model: DesugarResult, ty: CoreType): boolean {
 
 /** 方法 / 调用的返回类型（实参代换后） */
 function callRet(
-  model: DesugarResult,
-  e: Extract<CoreExpr, { kind: "call" }>,
+  model: BcModule,
+  e: Extract<BcExpr, { kind: "call" }>,
   env: InferEnv,
 ): CoreType | null {
   const hit = callSig(model, e, env);
@@ -744,7 +737,7 @@ function closureModesEqual(a: CoreType, b: CoreType): boolean {
 }
 
 /** 被调表达式的 fn 类型：绑定、函数名、`??` 和 `if` 臂都算。各臂模式必须相同。 */
-function fnTypeOfExpr(model: DesugarResult, e: CoreExpr, env: InferEnv): CoreType | null {
+function fnTypeOfExpr(model: BcModule, e: BcExpr, env: InferEnv): CoreType | null {
   const raw = inferType(model, e, env);
   const peeled = raw?.kind === "nullable" || raw?.kind === "star" ? raw.inner : raw;
   const direct = peeled?.kind === "nullable" || peeled?.kind === "star" ? peeled.inner : peeled;
@@ -785,8 +778,8 @@ function fnTypeOfExpr(model: DesugarResult, e: CoreExpr, env: InferEnv): CoreTyp
 }
 
 export function calleeClosureSig(
-  model: DesugarResult,
-  callee: CoreExpr,
+  model: BcModule,
+  callee: BcExpr,
   env: InferEnv,
 ): { sig: FnSig; builtin: null; substEnv: ReadonlyMap<string, CoreType> } | null {
   const ct = fnTypeOfExpr(model, callee, env);
@@ -804,8 +797,8 @@ export function calleeClosureSig(
 
 /** 内建签名：供 view 检查复用（C3.2 起） */
 export function builtinSig(
-  model: DesugarResult,
-  e: Extract<CoreExpr, { kind: "call" }>,
+  model: BcModule,
+  e: Extract<BcExpr, { kind: "call" }>,
   env: InferEnv,
 ): { sig: FnSig; builtin: BuiltinSig | null; substEnv: ReadonlyMap<string, CoreType> } | null {
   const memSig = memIntrinsicSig(model, e, env);
@@ -894,11 +887,11 @@ export function builtinSig(
   return calleeClosureSig(model, c, env);
 }
 
-function branchValue(model: DesugarResult, e: Extract<CoreExpr, { kind: "branch" }>, env: InferEnv): CoreType | null {
+function branchValue(model: BcModule, e: Extract<BcExpr, { kind: "branch" }>, env: InferEnv): CoreType | null {
   // 值位置的 branch（if/match 表达式）：各臂末尾 expr 语句类型一致才算得出；
   // S2.1b-3：发散臂（return/raise/break/continue 收尾）定型 never，不约束合流。
   // S2.1b-3 复验 B4：while/for 都脱糖成 loop、且能正常完成——loop/island 一律不算发散。
-  const armDiverges = (stmts: readonly import("../hir/core_ast.js").CoreStmt[]): boolean => {
+  const armDiverges = (stmts: readonly import("../verify/borrow_cfg/ir.ts").BcStmt[]): boolean => {
     const last = stmts[stmts.length - 1];
     if (last === undefined) return false;
     if (last.kind === "return" || last.kind === "raise" || last.kind === "break" || last.kind === "continue") return true;
@@ -952,7 +945,7 @@ export function typeEq(a: CoreType | null, b: CoreType | null): boolean {
   }
 }
 
-export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): CoreType | null {
+export function inferType(model: BcModule, e: BcExpr, env: InferEnv): CoreType | null {
   switch (e.kind) {
     case "ident":
       return env.bindingType(e.name);
@@ -1035,7 +1028,7 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
       return callRet(model, e, env);
     case "pipe": {
       // |> 的返回类型即被调返回类型（left 占首参位）
-      const fake: Extract<CoreExpr, { kind: "call" }> = { kind: "call", callee: e.callee, args: e.args, span: e.span };
+      const fake: Extract<BcExpr, { kind: "call" }> = { kind: "call", callee: e.callee, args: e.args, span: e.span };
       return callRet(model, fake, env);
     }
     case "closure":
@@ -1104,7 +1097,7 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
     case "island":
       return null;
     default: {
-      // S2.1b-3 复验 M4：穷尽断言——新增 CoreExpr 形态在此处编译失败，杜绝静默 fallthrough
+      // S2.1b-3 复验 M4：穷尽断言——新增 BcExpr 形态在此处编译失败，杜绝静默 fallthrough
       const _exhaustive: never = e;
       return _exhaustive;
     }
@@ -1112,7 +1105,7 @@ export function inferType(model: DesugarResult, e: CoreExpr, env: InferEnv): Cor
 }
 
 /** 函数级推导环境：形参表 + 逐语句更新的绑定表 */
-export function fnInferEnv(fn: CoreFn): { env: InferEnv; bind: (name: string, ty: CoreType | null) => void } {
+export function fnInferEnv(fn: BcFn): { env: InferEnv; bind: (name: string, ty: CoreType | null) => void } {
   const table = new Map<string, CoreType | null>();
   for (const p of fn.params) table.set(p.name, p.ty);
   return {

@@ -27,8 +27,9 @@
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
-import type { CoreArg, CoreExpr, CoreFn, CoreStmt, CoreType, DesugarResult, FnSig, ParamMode } from "../hir/core_ast.ts";
-import { armTailExpr } from "../hir/core_ast.ts";
+import type { CoreType, FnSig, ParamMode } from "../core/types.ts";
+import type { BcArg, BcExpr, BcFn, BcStmt, BcModule } from "../verify/borrow_cfg/ir.ts";
+import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { skip } from "./skip_audit.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
 import {
@@ -188,13 +189,13 @@ class Checker {
   private loops: LoopExits[] = [];
   private inDrop = false;
   private selfType: string | null = null;
-  private readonly model: DesugarResult;
+  private readonly model: BcModule;
   private readonly env: InferEnv = {
     bindingType: (n) => this.lookup(n)?.ty ?? null,
     typeParamBounds: (tp) => this.curFn?.typeParamBounds?.[tp],
   };
   // ---- C3.2 视图层状态 ----
-  private curFn: CoreFn | null = null;
+  private curFn: BcFn | null = null;
   /** 当前返回位置的期望返回类型：函数 fn.ret / 闭包 ret（验收 B3——闭包体内 return 同样走视图逃逸检查） */
   private curRet: CoreType | null = null;
   private curTypeParams: ReadonlySet<string> = new Set();
@@ -203,9 +204,9 @@ class Checker {
   private curImpl: FlowImpl | null = null;
   private legalRet: ReadonlySet<string> = new Set();
   /** S2.1b-2 O2：branch 臂尾表达式在其作用域内算出的来源（键为尾表达式节点） */
-  private armOrg = new Map<CoreExpr, Set<string>>();
+  private armOrg = new Map<BcExpr, Set<string>>();
   /** S2.1b-2 O2：已求值一次的表达式——return 先跑 checkExpr 再溯源时防重复检查 */
-  private checkedOnce = new Set<CoreExpr>();
+  private checkedOnce = new Set<BcExpr>();
   private seqCounter = 0;
   /** 当前语句里，带 drop 钩子且 Origin 非空的临时值冻结的来源根。语句结束弹出。 */
   private stmtHooks: { name: string; seq: number; param: boolean }[] = [];
@@ -217,7 +218,7 @@ class Checker {
    * 序比较（absorbDest）据此拒绝把迭代/闭包级分配赋给更长寿的外层绑定。
    */
   private frameScopeSeqs: number[] = [];
-  private checkedMutDyn = new Set<CoreExpr>();
+  private checkedMutDyn = new Set<BcExpr>();
   /** 已分析函数的 FlowImpl（按签名表键：name / Owner.m），前向引用回退契约 */
   readonly impls = new Map<string, FlowImpl>();
   /**
@@ -232,7 +233,7 @@ class Checker {
    */
   private contractAccum: Set<string> | null = null;
 
-  constructor(model: DesugarResult, externalImpls?: ReadonlyMap<string, FlowImpl>) {
+  constructor(model: BcModule, externalImpls?: ReadonlyMap<string, FlowImpl>) {
     this.model = model;
     if (externalImpls !== undefined) {
       for (const [k, v] of externalImpls) this.impls.set(k, v);
@@ -264,7 +265,7 @@ class Checker {
    * （local:x@seq / place:p）；`own` 移出的值与非位置（构造字面量 / 调用返回
    * 拥有值）只存在于语句级临时对象 → temp（core/03 §3.4）。
    */
-  private dynEraseOrigin(e: CoreExpr, out: Set<string>): void {
+  private dynEraseOrigin(e: BcExpr, out: Set<string>): void {
     const peeled = this.peelOwn(e);
     if (peeled.owned) {
       out.add("temp");
@@ -278,7 +279,7 @@ class Checker {
    * 视图去向的来源令牌：dyn 去向 + 非视图源走擦除边（Origin 为被擦除的源位置，
    * next/01 §2 栈 dyn 是源位置的借用胖指针）；其余按既有视图路径溯源。
    */
-  private destViewOrigin(ty: CoreType | null, e: CoreExpr): { org: Set<string>; via: Set<string> } {
+  private destViewOrigin(ty: CoreType | null, e: BcExpr): { org: Set<string>; via: Set<string> } {
     const out = new Set<string>();
     const saved = this.contractAccum;
     this.contractAccum = new Set<string>();
@@ -295,7 +296,7 @@ class Checker {
    * dynEraseOrigin（§4.3 擦除入口——一切构造位置）；其余按类型位递归，
    * 兜底 collectOrigin。
    */
-  private collectOriginIn(ty: CoreType | null, e: CoreExpr, out: Set<string>): void {
+  private collectOriginIn(ty: CoreType | null, e: BcExpr, out: Set<string>): void {
     const pk = ty === null ? null : peelNullable(ty);
     if (pk !== null && this.isMutDynTy(pk) && !this.checkedMutDyn.has(e)) {
       this.checkedMutDyn.add(e);
@@ -426,7 +427,7 @@ class Checker {
     this.err(E0212, span, `闭包体引用了未列入捕获清单的外层绑定 ${name}（隐式捕获禁止，next/00 §6.1）`);
   }
 
-  private rootPath(e: CoreExpr): Place | null {
+  private rootPath(e: BcExpr): Place | null {
     const fields: string[] = [];
     let cur = e;
     for (;;) {
@@ -449,7 +450,7 @@ class Checker {
   }
 
   /** 位置表达式是否经过字段或下标投影（结构性活位置，core/02 §3.3）；`unwrap` 不算投影。 */
-  private hasProjection(e: CoreExpr): boolean {
+  private hasProjection(e: BcExpr): boolean {
     let cur = e;
     for (;;) {
       if (cur.kind === "field" || cur.kind === "index") return true;
@@ -458,7 +459,7 @@ class Checker {
     }
   }
 
-  private peelOwn(e: CoreExpr): { owned: boolean; expr: CoreExpr } {
+  private peelOwn(e: BcExpr): { owned: boolean; expr: BcExpr } {
     let owned = false;
     let cur = e;
     while (cur.kind === "own") {
@@ -468,7 +469,7 @@ class Checker {
     return { owned, expr: cur };
   }
 
-  private checkFn(fn: CoreFn): void {
+  private checkFn(fn: BcFn): void {
     this.inDrop = fn.isDrop;
     this.selfType = fn.owner;
     this.flow = "fall";
@@ -538,14 +539,14 @@ class Checker {
     this.legalRet = new Set();
   }
 
-  private checkStmts(stmts: readonly CoreStmt[]): void {
+  private checkStmts(stmts: readonly BcStmt[]): void {
     for (const s of stmts) {
       if (this.flow !== "fall") return;
       this.checkStmt(s);
     }
   }
 
-  private checkBlock(stmts: readonly CoreStmt[]): void {
+  private checkBlock(stmts: readonly BcStmt[]): void {
     this.stack.push([]);
     this.checkStmts(stmts);
     if (this.flow !== "return") this.dropFrame(this.stack.length - 1);
@@ -635,7 +636,7 @@ class Checker {
     }
   }
 
-  private checkBranch(e: Extract<CoreExpr, { kind: "branch" }>): void {
+  private checkBranch(e: Extract<BcExpr, { kind: "branch" }>): void {
     this.checkExpr(e.cond);
     if (this.flow !== "fall") return;
     const parent = this.stack;
@@ -665,7 +666,7 @@ class Checker {
     this.phiMoved(parent, normal);
   }
 
-  private checkLoop(e: Extract<CoreExpr, { kind: "loop" }>): void {
+  private checkLoop(e: Extract<BcExpr, { kind: "loop" }>): void {
     // S2.1：while 的 cond 每次迭代求值，属迭代级折叠域（next/07 §4 措辞“迭代入口”）；
     // for 的 iter 只求值一次，留在循环外作用域。
     const iterOnce = e.iter !== null;
@@ -737,7 +738,7 @@ class Checker {
    *  extraBinds：闭包环境盒绑定（own / copy 捕获）压栈顶，体内解析到捕获值而非外层已移交位。
    *  freshFrame：闭包是独立执行帧（其 new stack 分配死于闭包返回），压新的 LocalFrame 水位；
    *  mask / uncheck 岛与宿主同帧，不压。 */
-  private island(body: readonly CoreStmt[], extraBinds: Binding[] = [], freshFrame = false): void {
+  private island(body: readonly BcStmt[], extraBinds: Binding[] = [], freshFrame = false): void {
     const savedStack = this.stack;
     const savedFlow = this.flow;
     const savedLoops = this.loops;
@@ -753,14 +754,14 @@ class Checker {
     this.loops = savedLoops;
   }
 
-  private checkStmt(st: CoreStmt): void {
+  private checkStmt(st: BcStmt): void {
     this.stmtHookMarks.push(this.stmtHooks.length);
     this.checkStmtBody(st);
     const mark = this.stmtHookMarks.pop();
     if (mark !== undefined) this.stmtHooks.length = mark;
   }
 
-  private checkStmtBody(st: CoreStmt): void {
+  private checkStmtBody(st: BcStmt): void {
     switch (st.kind) {
       case "block":
         this.checkBlock(st.stmts);
@@ -798,12 +799,12 @@ class Checker {
     }
   }
 
-  private inferType(e: CoreExpr): CoreType | null {
+  private inferType(e: BcExpr): CoreType | null {
     return inferType(this.model, e, this.env);
   }
 
   /** 借用绑定的类型：选择路径从宿主类型下钻（host 已在条件处求过值，不重复检查） */
-  private borrowTy(st: Extract<CoreStmt, { kind: "bind" }>): CoreType | null {
+  private borrowTy(st: Extract<BcStmt, { kind: "bind" }>): CoreType | null {
     if (st.ty !== null) return st.ty;
     if (st.host === null || st.sel === null) return null;
     const hostTy = this.inferType(st.host);
@@ -811,7 +812,7 @@ class Checker {
     return selType(this.model, hostTy, st.sel);
   }
 
-  private checkBind(st: Extract<CoreStmt, { kind: "bind" }>): void {
+  private checkBind(st: Extract<BcStmt, { kind: "bind" }>): void {
     const frame = this.stack[this.stack.length - 1];
     if (st.borrow === "borrow" || st.borrow === "consume") {
       // 借用绑定产生点（core/02 §4.3）：host 已在 cond / 前置 own 语句处求值，
@@ -889,7 +890,7 @@ class Checker {
     });
   }
 
-  private indexOpCall(e: Extract<CoreExpr, { kind: "index" }>): Extract<CoreExpr, { kind: "call" }> | null {
+  private indexOpCall(e: Extract<BcExpr, { kind: "index" }>): Extract<BcExpr, { kind: "call" }> | null {
     const t = this.inferType(e.target);
     if (t === null) return null;
     const base = autoDeref(t);
@@ -904,7 +905,7 @@ class Checker {
     };
   }
 
-  private checkAssign(st: Extract<CoreStmt, { kind: "assign" }>): void {
+  private checkAssign(st: Extract<BcStmt, { kind: "assign" }>): void {
     const b = this.lookup(st.base);
     // c[i] = v 且容器实现了 @operator("[]=")：按 (mut self, idx, val) 方法调用检查
     if ((st.op === undefined || st.op === "=") && st.indexed && b !== null && st.indexes.length > 0) {
@@ -912,7 +913,7 @@ class Checker {
       const cBase = containerTy !== null ? autoDeref(containerTy) : null;
       const sig = cBase !== null ? selectOperator(this.model, cBase, "[]=", 3)?.ms.sig : undefined;
       if (sig !== undefined && sig.params.length === 3) {
-        let lvExpr: CoreExpr =
+        let lvExpr: BcExpr =
           st.base === "self" ? { kind: "self", span: st.span } : { kind: "ident", name: st.base, span: st.span };
         for (const f of st.fields) lvExpr = { kind: "field", target: lvExpr, name: f, optional: false, span: st.span };
         for (const ix of st.indexes.slice(0, -1)) this.checkExpr(ix);
@@ -943,7 +944,7 @@ class Checker {
       const sig =
         dBase !== null ? selectOperator(this.model, dBase, st.op.slice(0, -1), 2)?.ms.sig : undefined;
       if (sig !== undefined && sig.params.length === 2) {
-        let lvExpr: CoreExpr =
+        let lvExpr: BcExpr =
           st.base === "self" ? { kind: "self", span: st.span } : { kind: "ident", name: st.base, span: st.span };
         for (const f of st.fields) lvExpr = { kind: "field", target: lvExpr, name: f, optional: false, span: st.span };
         const saved = this.callReserve;
@@ -990,7 +991,7 @@ class Checker {
    * 变异点：清空函数体（return false）则形参声明序不查。
    * 写入形参的视图，Origin 指向后声明的形参，且不是从视图转手，报 E0203。
    */
-  private paramOutlivesSource(dest: Binding, token: string, value: CoreExpr | null): boolean {
+  private paramOutlivesSource(dest: Binding, token: string, value: BcExpr | null): boolean {
     if (!dest.isParam) return false;
     const inf = this.tokInfo(token);
     if (inf === null || (inf.kind !== "place" && inf.kind !== "in" && inf.kind !== "local")) return false;
@@ -1003,7 +1004,7 @@ class Checker {
   }
 
   /** 表达式是否借用 name 的存储。整值 own 和纯视图字段转手不算。 */
-  private borrowsParamStorage(e: CoreExpr, name: string, moved = false): boolean {
+  private borrowsParamStorage(e: BcExpr, name: string, moved = false): boolean {
     if (e.kind === "own") return this.borrowsParamStorage(e.inner, name, true);
     if (e.kind === "unwrap") return this.borrowsParamStorage(e.inner, name, moved);
     switch (e.kind) {
@@ -1014,7 +1015,7 @@ class Checker {
         return !moved;
       }
       case "field": {
-        let host: CoreExpr = e.target;
+        let host: BcExpr = e.target;
         while (host.kind === "own" || host.kind === "unwrap") host = host.inner;
         if (host.kind === "ident" || host.kind === "self") {
           const n = host.kind === "self" ? "self" : host.name;
@@ -1053,7 +1054,7 @@ class Checker {
   }
 
   /** C3.2：写入视图去向时按两档合法性吸收右值 Origin（core/03 §3.3a K1-I0 / §3.7） */
-  private absorbAssign(b: Binding, st: Extract<CoreStmt, { kind: "assign" }>): void {
+  private absorbAssign(b: Binding, st: Extract<BcStmt, { kind: "assign" }>): void {
     const destTy =
       st.fields.length > 0 ? this.placeType(b, st.fields)
       : st.indexed ? (b.ty !== null ? elemType(b.ty) : null)
@@ -1068,7 +1069,7 @@ class Checker {
    * 局部去向拒 Temp（§3.4）与比目标短命的 local 令牌（声明序比较）。
    * via 为契约路径产出的令牌——命中时在诊断末尾注明“此处使用签名契约”（K1 §5.4）。
    */
-  private absorbDest(b: Binding, org: ReadonlySet<string>, span: SourceSpan, via?: ReadonlySet<string>, value: CoreExpr | null = null): void {
+  private absorbDest(b: Binding, org: ReadonlySet<string>, span: SourceSpan, via?: ReadonlySet<string>, value: BcExpr | null = null): void {
     if (org.size === 0) return;
     const contractNote = (bad: readonly string[]): string =>
       via !== undefined && bad.some((t) => via.has(t)) ? "；此处使用签名契约" : "";
@@ -1108,7 +1109,7 @@ class Checker {
   }
 
   /** 绑定初始化或赋值右值：own 移交，栈 dyn/mut dyn 去向按借用求值，纯路径按复制规则，其余只检查内部调用。 */
-  private consumeInit(expr: CoreExpr, consuming: boolean, destTy: CoreType | null = null): void {
+  private consumeInit(expr: BcExpr, consuming: boolean, destTy: CoreType | null = null): void {
     const peeled = this.peelOwn(expr);
     // 元组 / 数组字面量的元素是同级字段：把去向类型交给 `seq` / 未标注的 `arrlit` 分支，元素按位型计算 Origin（S0-B1）
     if (destTy !== null && ((peeled.expr.kind === "seq" && peeled.expr.op === undefined) || (peeled.expr.kind === "arrlit" && peeled.expr.elem === null))) {
@@ -1124,15 +1125,15 @@ class Checker {
   }
 
   /** `consumeInit` 交给 `seq` / 未标注 `arrlit` 字面量的去向类型；只在同一表达式上生效，用完即清 */
-  private seqWant: { readonly e: CoreExpr; readonly ty: CoreType } | null = null;
+  private seqWant: { readonly e: BcExpr; readonly ty: CoreType } | null = null;
 
-  private checkExprOnce(e: CoreExpr): void {
+  private checkExprOnce(e: BcExpr): void {
     if (this.checkedOnce.has(e)) return;
     this.checkedOnce.add(e);
     this.checkExpr(e);
   }
 
-  private checkReturn(value: CoreExpr | null, span: SourceSpan, skipView = false): void {
+  private checkReturn(value: BcExpr | null, span: SourceSpan, skipView = false): void {
     if (value === null) return;
     // S2.1b-2 O2：branch 值先求值——臂内绑定的来源在臂作用域内算好再溯源
     if (!skipView && value.kind === "branch") this.checkExprOnce(value);
@@ -1183,7 +1184,7 @@ class Checker {
    * Legal(ret) = {Static} ∪ {In(p)} ∪ {Place(p) | p 落点为调用方位置}。
    * 返回类型为闭包时按栈闭包逃逸报 E0205；零捕获字面量在构造点豁免（F5）。
    */
-  private checkRetView(value: CoreExpr, span: SourceSpan): void {
+  private checkRetView(value: BcExpr, span: SourceSpan): void {
     const rt = this.curRet;
     if (!isView(this.model, rt, this.viewParams)) return;
     // 栈闭包逃逸（core/03 §1.1 两分 (b) / §3.5）：fn 类型值不得离开本次调用，
@@ -1216,7 +1217,7 @@ class Checker {
   // -------------------------------------------------------------------------
 
   /** 视图类型表达式的来源令牌集；非视图表达式恒为空集 */
-  private viewOrigin(e: CoreExpr): Set<string> {
+  private viewOrigin(e: BcExpr): Set<string> {
     return this.viewOriginTracked(e).org;
   }
 
@@ -1224,7 +1225,7 @@ class Checker {
    * C3.5 契约令牌追踪：org 为来源令牌；via 为本次求值内经 FlowContract
    * 回退路径产出的令牌——诊断用它注明“此处使用签名契约”（K1 §5.4）。
    */
-  private viewOriginTracked(e: CoreExpr): { org: Set<string>; via: Set<string> } {
+  private viewOriginTracked(e: BcExpr): { org: Set<string>; via: Set<string> } {
     const out = new Set<string>();
     const saved = this.contractAccum;
     this.contractAccum = new Set<string>();
@@ -1240,7 +1241,7 @@ class Checker {
   }
 
   /** 按路径规则收集 e 的来源：以最后一条视图边 / 共享边为准 */
-  private collectOrigin(e: CoreExpr, out: Set<string>): void {
+  private collectOrigin(e: BcExpr, out: Set<string>): void {
     switch (e.kind) {
       case "literal":
         if (e.lit === "string") out.add("static");
@@ -1391,7 +1392,7 @@ class Checker {
         // 复验 R2：`x |> f(a, _, b)` 等价 `f(a, x, b)`（next/00 §1.5）——
         // 结果来源 = 被调函数的返回来源契约，按「left 插第 at 实参位」走
         // callApply；拿不到契约（闭包值 / 无签名）时结果为空 → fail-closed 记 unknown
-        const fake: Extract<CoreExpr, { kind: "call" }> = {
+        const fake: Extract<BcExpr, { kind: "call" }> = {
           kind: "call",
           callee: e.callee,
           args: [
@@ -1427,7 +1428,7 @@ class Checker {
    * 到达视图值前的宿主链 Origin：形参根一律 In(p)（形参内到达的视图经 p 传入）；
    * 局部视图绑定携带其 Origin；非位置宿主（调用结果等）取其表达式 Origin。
    */
-  private hostViewOrigin(target: CoreExpr, out: Set<string>): void {
+  private hostViewOrigin(target: BcExpr, out: Set<string>): void {
     const path = this.rootPath(target);
     if (path !== null) {
       const b = this.lookup(path.name);
@@ -1448,7 +1449,7 @@ class Checker {
    * 非位置（调用 / 字面量结果）→ temp（Temp_stmt，§3.4）。
    * 下标折回根级（元素级精度属 R3，保守冻结整根）。
    */
-  private placeRoot(e: CoreExpr): string | null {
+  private placeRoot(e: BcExpr): string | null {
     let cur = e;
     const path: string[] = [];
     for (;;) {
@@ -1518,7 +1519,7 @@ class Checker {
    * 借用绑定宿主锁令牌：位置宿主记位置根；视图宿主并入其 Origin（for x in
    * v.as_slice() 锁 v）；调用宿主再并 mut self 接收者根（v.enumerate() 锁 v）。
    */
-  private hostLockTokens(host: CoreExpr | null): Set<string> {
+  private hostLockTokens(host: BcExpr | null): Set<string> {
     const out = new Set<string>();
     if (host === null) return out;
     const pr = this.placeRoot(host);
@@ -1577,7 +1578,7 @@ class Checker {
    * 变异点 (a)：带用户 drop 且 Origin 非空的临时值活到当前语句结束。
    * 这期间移走、mut 借出或覆写它的源报 E0202。清空函数体则这条规则放行。
    */
-  private noteStmtHook(e: CoreExpr): void {
+  private noteStmtHook(e: BcExpr): void {
     const ty = this.inferType(e);
     if (!this.containsUserDrop(ty)) return;
     for (const t of this.viewOrigin(e)) {
@@ -1595,7 +1596,7 @@ class Checker {
    * 表达式是否经过非视图路径读到 name。
    * 视图字段、视图绑定本身是转手，不算。
    */
-  private nonViewBorrowOf(e: CoreExpr, name: string, viaNonView = false): boolean {
+  private nonViewBorrowOf(e: BcExpr, name: string, viaNonView = false): boolean {
     switch (e.kind) {
       case "ident":
       case "self": {
@@ -1647,7 +1648,7 @@ class Checker {
           || (e.fill !== null && this.nonViewBorrowOf(e.fill, name, viaNonView));
       case "branch": {
         if (this.nonViewBorrowOf(e.cond, name, viaNonView)) return true;
-        const walkSt = (st: CoreStmt): boolean => {
+        const walkSt = (st: BcStmt): boolean => {
           switch (st.kind) {
             case "expr":
               return this.nonViewBorrowOf(st.expr, name, viaNonView);
@@ -1716,7 +1717,7 @@ class Checker {
     }
   }
 
-  private provenNonViewExpr(e: CoreExpr): boolean {
+  private provenNonViewExpr(e: BcExpr): boolean {
     let cur = e;
     while (cur.kind === "own" || cur.kind === "unwrap") cur = cur.inner;
     return this.provenNonViewTy(this.inferType(cur));
@@ -1782,7 +1783,7 @@ class Checker {
    * 变异点 (b)：写入位置的根与值的 Origin 根相同就拒绝（E0202）。
    * 只有类型能证明不含视图才放行。清空函数体则同根写入放行。
    */
-  private rejectSameRootValue(dest: Binding, value: CoreExpr, span: SourceSpan): boolean {
+  private rejectSameRootValue(dest: Binding, value: BcExpr, span: SourceSpan): boolean {
     if (this.provenNonViewExpr(value)) return false;
     for (const t of this.viewOrigin(value)) {
       if (!this.tokenHitsBinding(t, dest)) continue;
@@ -1839,7 +1840,7 @@ class Checker {
     }
   }
 
-  private checkFrozen(e: CoreExpr, span: SourceSpan, what: string): boolean {
+  private checkFrozen(e: BcExpr, span: SourceSpan, what: string): boolean {
     const path = this.rootPath(e);
     if (path === null) return false;
     return this.frozenPlace(path.name, path.fields, span, what);
@@ -1870,7 +1871,7 @@ class Checker {
   }
 
   /** 只读访问命中 MutBorrowed → E0106 变体（只读命中 mut dyn 的独占借用） */
-  private exclusivePlace(e: CoreExpr, span: SourceSpan): boolean {
+  private exclusivePlace(e: BcExpr, span: SourceSpan): boolean {
     const path = this.rootPath(e);
     if (path === null) return false;
     const b = this.lookup(path.name);
@@ -1901,9 +1902,9 @@ class Checker {
    * 实参位置的借根集合：位置本身一根；只读实参若是返回视图的调用，
    * 其借用随返回值存活——接收者根一并计入（`v.as_str()` 借 v）。
    */
-  private borrowRoots(e: CoreExpr, want: "mut" | "read" | "own"): string[] {
+  private borrowRoots(e: BcExpr, want: "mut" | "read" | "own"): string[] {
     const out: string[] = [];
-    const add = (c: CoreExpr): void => {
+    const add = (c: BcExpr): void => {
       const path = this.rootPath(c);
       const b = path === null ? null : this.lookup(path.name);
       if (path !== null && b !== null) out.push(`${b.name}@${b.seq}`);
@@ -1924,7 +1925,7 @@ class Checker {
   }
 
   /** own 一个视图时，来源若已在本次调用里被 mut 借用，报 E0201。只读借用不挡另一份视图。 */
-  private ownHitsMutReserve(e: CoreExpr, span: SourceSpan): boolean {
+  private ownHitsMutReserve(e: BcExpr, span: SourceSpan): boolean {
     const res = this.callReserve;
     if (res === null || this.provenNonViewExpr(e)) return false;
     for (const t of this.viewOrigin(e)) {
@@ -1947,14 +1948,14 @@ class Checker {
    * 变异点：清空函数体则实参 Origin 不进预约。
    * 求值后的视图实参，其来源在本次调用剩余实参里保持借用。
    */
-  private reserveOriginRoots(e: CoreExpr): void {
+  private reserveOriginRoots(e: BcExpr): void {
     const res = this.callReserve;
     if (res === null || this.provenNonViewExpr(e)) return;
     for (const key of this.borrowRoots(e, "read")) res.read.add(key);
   }
 
   /** 实参与既有预约的冲突判定（含外层调用预约链）；无冲突返回 false。 */
-  private reserveConflict(e: CoreExpr, want: "mut" | "read" | "own", span: SourceSpan): boolean {
+  private reserveConflict(e: BcExpr, want: "mut" | "read" | "own", span: SourceSpan): boolean {
     const roots = this.borrowRoots(e, want);
     if (roots.length === 0) return false;
     for (let res = this.callReserve; res !== null; res = res.parent) {
@@ -1979,7 +1980,7 @@ class Checker {
     return false;
   }
 
-  private reserveAdd(e: CoreExpr, want: "mut" | "read" | "reservedMut"): void {
+  private reserveAdd(e: BcExpr, want: "mut" | "read" | "reservedMut"): void {
     const res = this.callReserve;
     if (res === null) return;
     const target = want === "mut" ? res.mut : want === "read" ? res.read : res.reservedMut;
@@ -1987,7 +1988,7 @@ class Checker {
   }
 
   /** 闭包值被调的 env 令牌映射：局部闭包绑定携带捕获 Origin，形参记 In(f) */
-  private calleeOrigin(call: Extract<CoreExpr, { kind: "call" }>): Set<string> {
+  private calleeOrigin(call: Extract<BcExpr, { kind: "call" }>): Set<string> {
     const out = new Set<string>();
     const c = call.callee;
     if (c.kind === "ident" || c.kind === "self") {
@@ -2002,7 +2003,7 @@ class Checker {
   }
 
   /** FlowImpl 查找键：与签名表同构（name / Owner.m / mod.fn）；闭包值被调无具名目标 */
-  private calleeKey(call: Extract<CoreExpr, { kind: "call" }>): string | null {
+  private calleeKey(call: Extract<BcExpr, { kind: "call" }>): string | null {
     const c = call.callee;
     if (c.kind === "ident") {
       const b = this.lookup(c.name);
@@ -2037,7 +2038,7 @@ class Checker {
    * 直接调用用已分析的 FlowImpl，拿不到用 FlowContract；闭包值被调加 env 边。
    * 内建方法按 retView 标记：selfPlace → Place 边，selfIn → In 边。
    */
-  private callApply(call: Extract<CoreExpr, { kind: "call" }>): {
+  private callApply(call: Extract<BcExpr, { kind: "call" }>): {
     result: Set<string>;
     dests: Map<string, Set<string>>;
     sig: FnSig | null;
@@ -2074,7 +2075,7 @@ class Checker {
       }
     }
     const selfInSig = sig !== null && sig.params[0]?.isSelf === true;
-    const argOf = (i: number): CoreExpr | null => {
+    const argOf = (i: number): BcExpr | null => {
       if (i === 0 && selfInSig) return recv;
       const a = call.args[i - (selfInSig ? 1 : 0)];
       return a !== undefined ? a.expr : null;
@@ -2176,7 +2177,7 @@ class Checker {
   }
 
   /** 调用后 mut 去向吸收（§3.7）：类型为视图的 mut 实参并入映射令牌并即时检查 */
-  private applyCallAbsorb(call: Extract<CoreExpr, { kind: "call" }>): void {
+  private applyCallAbsorb(call: Extract<BcExpr, { kind: "call" }>): void {
     const { dests, sig, selfInSig, viaContract } = this.callApply(call);
     if (dests.size === 0 || sig === null) return;
     const recv = call.callee.kind === "field" ? call.callee.target : null;
@@ -2247,7 +2248,7 @@ class Checker {
     return false;
   }
 
-  private copyPlace(e: CoreExpr): void {
+  private copyPlace(e: BcExpr): void {
     const path = this.rootPath(e);
     if (path === null) {
       this.checkExpr(e);
@@ -2284,7 +2285,7 @@ class Checker {
     return named(autoDeref(ty));
   }
 
-  private ownPlace(e: CoreExpr): void {
+  private ownPlace(e: BcExpr): void {
     let cur = e;
     while (cur.kind === "own") cur = cur.inner;
     const path = this.rootPath(cur);
@@ -2336,14 +2337,14 @@ class Checker {
     b.state = "moved";
   }
 
-  private alreadyMoved(e: CoreExpr): boolean {
+  private alreadyMoved(e: BcExpr): boolean {
     const path = this.rootPath(e);
     if (path === null) return false;
     const b = this.lookup(path.name);
     return b !== null && (b.state === "moved" || this.partialMoved(b, path.fields));
   }
 
-  private placeMutable(e: CoreExpr): boolean {
+  private placeMutable(e: BcExpr): boolean {
     // 位置可变性沿 field / index / unwrap 下钻到绑定根：容器的 mut 形参下标位置仍可变
     let cur = e;
     for (;;) {
@@ -2362,7 +2363,7 @@ class Checker {
     return b.mutable;
   }
 
-  private effective(arg: CoreArg): { mode: ParamMode; expr: CoreExpr } {
+  private effective(arg: BcArg): { mode: ParamMode; expr: BcExpr } {
     let mode = arg.mode;
     let expr = arg.expr;
     if (expr.kind === "own" && mode !== "mut") {
@@ -2377,7 +2378,7 @@ class Checker {
     return param.mode ?? (this.isMutDynTy(param.ty) ? "mut" : null);
   }
 
-  private checkArg(arg: CoreArg, param: FnSig["params"][number]): void {
+  private checkArg(arg: BcArg, param: FnSig["params"][number]): void {
     if (arg.mode === "mut" && arg.expr.kind === "own") {
       this.err(E0211, arg.span, "同一个实参不能既写 mut 又写 own");
       return;
@@ -2445,7 +2446,7 @@ class Checker {
    * E0216 隐式存储解引用（core/02 §2.3）：实参位置的类型是 heap T（含 heap T?），
    * 形参类型不是 *T 时，传值须经显式解引用——编译器不暗中补 *。
    */
-  private implicitStorageDeref(expr: CoreExpr, paramTy: CoreType | null, span: SourceSpan): boolean {
+  private implicitStorageDeref(expr: BcExpr, paramTy: CoreType | null, span: SourceSpan): boolean {
     if (paramTy === null) return false;
     // S1.3：`heap T` → `dyn`/`mut dyn`/`heap dyn` 是借用/装箱擦除（next/01 §2.1），不是隐式解引用
     const pk = peelNullable(paramTy);
@@ -2464,10 +2465,10 @@ class Checker {
    * 没有 `Origin`，字段位置本身不进预约（R15-M1）。调用实参的位置预约在 `checkArg`，不在这里。
    * 带 `own` 的字段剥掉 `own` 后同样预约产出值的 `Origin` 根（R15-B3），与 `checkArg` 的 own 分支一致。
    * `Origin` 按字段的去向类型计算（`reserveSiblingOrigin`），`dyn` 擦除边算在里面（S0-B1）。
-   * 枚举载荷的 `own` 记在 CoreArg.mode 上，表达式本身不是 OwnExpr。
+   * 枚举载荷的 `own` 记在 BcArg.mode 上，表达式本身不是 OwnExpr。
    * `mut` 不在这里改成预约。消费位上的 `mut` 仍交给后面的消费检查。
    */
-  private evalSiblings(slots: readonly { expr: CoreExpr; mode?: ParamMode; ty: CoreType | null; resTy?: CoreType | null; span?: SourceSpan }[]): void {
+  private evalSiblings(slots: readonly { expr: BcExpr; mode?: ParamMode; ty: CoreType | null; resTy?: CoreType | null; span?: SourceSpan }[]): void {
     const saved = this.callReserve;
     this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
     for (const slot of slots) {
@@ -2496,7 +2497,7 @@ class Checker {
    * 书写顺序和声明顺序不同时也不错位；记录变体按变体的记录载荷查。旧 Core 没有字段名时退回按下标。
    * `collectOriginIn`、`collectOrigin`、同级预约共用这一处。
    */
-  private literalSlotTypes(e: Extract<CoreExpr, { kind: "struct" | "alloc" }>): readonly (CoreType | null)[] {
+  private literalSlotTypes(e: Extract<BcExpr, { kind: "struct" | "alloc" }>): readonly (CoreType | null)[] {
     const names = e.fieldNames;
     if (e.kind === "struct" && e.variant !== undefined) {
       const v = this.model.enums.get(e.typeName)?.variants.find((x) => x.name === e.variant);
@@ -2519,7 +2520,7 @@ class Checker {
    * 与 `checkArg` / `mapTok` 按形参类型溯源一致。去向不是视图类型（标量等）时没有 `Origin`，不预约（R15-M1）。
    * 不看类型的视图溯源（`reserveOriginRoots`）照旧并入，去向类型未知时只剩这一项。
    */
-  private reserveSiblingOrigin(e: CoreExpr, ty: CoreType | null): void {
+  private reserveSiblingOrigin(e: BcExpr, ty: CoreType | null): void {
     const res = this.callReserve;
     if (res === null) return;
     this.reserveOriginRoots(e);
@@ -2530,7 +2531,7 @@ class Checker {
     }
   }
 
-  private zipArgs(args: readonly CoreArg[], params: readonly FnSig["params"][number][]): void {
+  private zipArgs(args: readonly BcArg[], params: readonly FnSig["params"][number][]): void {
     for (let i = 0; i < args.length; i++) {
       const param = params[i];
       if (param === undefined) this.checkExpr(args[i].expr);
@@ -2538,7 +2539,7 @@ class Checker {
     }
   }
 
-  private receiverIsStar(e: CoreExpr): boolean {
+  private receiverIsStar(e: BcExpr): boolean {
     const path = this.rootPath(e);
     if (path === null) return false;
     const b = this.lookup(path.name);
@@ -2548,7 +2549,7 @@ class Checker {
     return peelNullable(ty).kind === "star";
   }
 
-  private checkReceiver(expr: CoreExpr, mode: ParamMode): void {
+  private checkReceiver(expr: BcExpr, mode: ParamMode): void {
     if (this.alreadyMoved(expr)) {
       this.err(E0201, expr.span, "接收者已移交");
       return;
@@ -2573,17 +2574,17 @@ class Checker {
   }
 
   /** 调用签名：用户函数优先，内建方法 / 关联函数查 builtins 表（模态检查用） */
-  private callSig(call: Extract<CoreExpr, { kind: "call" }>): FnSig | null {
+  private callSig(call: Extract<BcExpr, { kind: "call" }>): FnSig | null {
     return builtinSig(this.model, call, this.env)?.sig ?? null;
   }
 
-  private checkCall(call: Extract<CoreExpr, { kind: "call" }>): void {
+  private checkCall(call: Extract<BcExpr, { kind: "call" }>): void {
     this.checkCallModes(call);
     this.applyCallAbsorb(call);
   }
 
   /** 被调者是枚举变体构造时返回载荷类型表（`E.V(...)`，路径或字段两种形态）。 */
-  private variantPayload(callee: CoreExpr): readonly (CoreType | null)[] | null {
+  private variantPayload(callee: BcExpr): readonly (CoreType | null)[] | null {
     let enumName: string | undefined;
     let variantName: string | undefined;
     if (callee.kind === "opaque" && callee.path !== null && callee.path.length >= 2) {
@@ -2598,7 +2599,7 @@ class Checker {
     return v === undefined ? null : v.payload;
   }
 
-  private checkCallModes(call: Extract<CoreExpr, { kind: "call" }>): void {
+  private checkCallModes(call: Extract<BcExpr, { kind: "call" }>): void {
     if (call.callee.kind === "closure") {
       // 立即调用的闭包：体是内岛，实参模态跟这次调用的形参走，同一次预约。
       const saved = this.callReserve;
@@ -2648,7 +2649,7 @@ class Checker {
           for (const a of call.args) {
             const owned = a.mode === "own" || a.expr.kind === "own";
             if (!owned) continue;
-            let ex: CoreExpr = a.expr;
+            let ex: BcExpr = a.expr;
             while (ex.kind === "own") ex = ex.inner;
             this.rejectSameRootValue(dest, ex, a.span);
           }
@@ -2676,13 +2677,13 @@ class Checker {
    * `left |> callee(args)` 脱糖为普通调用（next/00 §8.1：`x |> foo()` = `foo(x)`，不补 own）。
    * mut 关键字写不出在管道左端，形参是 mut 时按 mut 实参合成，再走同一次调用的模态检查。
    */
-  private checkPipe(e: Extract<CoreExpr, { kind: "pipe" }>): void {
-    const args: CoreArg[] = [
+  private checkPipe(e: Extract<BcExpr, { kind: "pipe" }>): void {
+    const args: BcArg[] = [
       ...e.args.slice(0, e.at),
       { mode: null, expr: e.left, span: e.left.span },
       ...e.args.slice(e.at),
     ];
-    const fake: Extract<CoreExpr, { kind: "call" }> = {
+    const fake: Extract<BcExpr, { kind: "call" }> = {
       kind: "call",
       callee: e.callee,
       args,
@@ -2702,7 +2703,7 @@ class Checker {
   }
 
   /** `left ?? return/break/continue`：失败边克隆现场走一遍，随后还原。 */
-  private checkCoalesce(e: Extract<CoreExpr, { kind: "coalesce" }>): void {
+  private checkCoalesce(e: Extract<BcExpr, { kind: "coalesce" }>): void {
     this.checkExpr(e.left);
     const savedStack = this.stack;
     const savedFlow = this.flow;
@@ -2718,7 +2719,7 @@ class Checker {
     this.flow = savedFlow;
   }
 
-  private checkExpr(e: CoreExpr): void {
+  private checkExpr(e: BcExpr): void {
     switch (e.kind) {
       case "literal":
       case "opaque":
@@ -2799,7 +2800,7 @@ class Checker {
             this.checkExpr(c.init);
             continue;
           }
-          const ident: CoreExpr = { kind: "ident", name: c.name, span: c.span };
+          const ident: BcExpr = { kind: "ident", name: c.name, span: c.span };
           if (c.mode === "own") this.ownPlace(ident);
           else if (c.mode === "mut") {
             if (this.alreadyMoved(ident)) this.err(E0201, c.span, "捕获目标已移交");
@@ -2827,7 +2828,7 @@ class Checker {
         let inferredRet = e.ret;
         if (inferredRet === null) {
           // 体尾 return（O3 脱糖产物：箭头 / 块尾值）的定型，取不到则保持未知
-          let stmts: readonly CoreStmt[] = e.body;
+          let stmts: readonly BcStmt[] = e.body;
           for (let s = stmts[stmts.length - 1]; s !== undefined && s.kind === "block"; s = stmts[stmts.length - 1]) {
             stmts = s.stmts;
           }
@@ -2983,7 +2984,7 @@ export interface OwnershipReport {
   readonly flowImpls: ReadonlyMap<string, FlowImpl>;
 }
 
-export function checkOwnership(model: DesugarResult, externalImpls?: ReadonlyMap<string, FlowImpl>): OwnershipReport {
+export function checkOwnership(model: BcModule, externalImpls?: ReadonlyMap<string, FlowImpl>): OwnershipReport {
   const checker = new Checker(model, externalImpls);
   checker.run();
   return { diagnostics: checker.diagnostics, unknownSites: checker.unknownSites, flowImpls: checker.impls };

@@ -12,8 +12,9 @@ import { fileURLToPath } from "node:url";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import type { ModuleFile } from "../../src/frontend/surface_ast.ts";
-import { desugarModule } from "../../src/hir/desugar.ts";
-import type { CoreExpr, CoreStmt, CoreType, DesugarResult } from "../../src/hir/core_ast.ts";
+import { buildBorrowCfg } from "../../src/verify/borrow_cfg/build.ts";
+import type { CoreType } from "../../src/core/types.ts";
+import type { BcExpr, BcStmt, BcModule } from "../../src/verify/borrow_cfg/ir.ts";
 import { resolveModule } from "../../src/resolve/resolver.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS } from "../../src/sema/builtins.ts";
 import { checkModuleReport } from "../../src/sema/check.ts";
@@ -44,7 +45,7 @@ function parseSrc(src: string): { ast: ModuleFile; messages: string[] } {
   return { ast: pr.file, messages: [...lx.diagnostics, ...pr.diagnostics].map((d) => d.message) };
 }
 
-function modelOf(src: string): DesugarResult {
+function modelOf(src: string): BcModule {
   const { ast, messages } = parseSrc(src);
   assert.deepEqual(messages, [], "语料本身应能解析");
   const resolved = resolveModule(ast, []);
@@ -53,7 +54,7 @@ function modelOf(src: string): DesugarResult {
     [],
     "语料本身应能通过名字解析",
   );
-  return desugarModule(ast, resolved.opaque);
+  return buildBorrowCfg(ast, resolved.opaque);
 }
 
 function tyStr(ty: CoreType | null): string {
@@ -79,12 +80,12 @@ function tyStr(ty: CoreType | null): string {
 }
 
 /** 把 fn 顶层语句走一遍，按序累计绑定表并记录每个 bind 的推导类型 */
-function bindTypes(model: DesugarResult, fnName: string): Map<string, CoreType | null> {
+function bindTypes(model: BcModule, fnName: string): Map<string, CoreType | null> {
   const fn = model.fns.find((f) => f.name === fnName);
   assert.ok(fn !== undefined, `找不到函数 ${fnName}`);
   const { env, bind } = fnInferEnv(fn);
   const out = new Map<string, CoreType | null>();
-  const walk = (stmts: readonly CoreStmt[]): void => {
+  const walk = (stmts: readonly BcStmt[]): void => {
     for (const s of stmts) {
       if (s.kind === "bind") {
         const ty = s.ty ?? inferType(model, s.init, env);
@@ -104,16 +105,16 @@ function bindTypes(model: DesugarResult, fnName: string): Map<string, CoreType |
 }
 
 /** 收集 fn 内的全部 bind 语句（含岛与臂内） */
-function bindsOf(model: DesugarResult, fnName: string): Extract<CoreStmt, { kind: "bind" }>[] {
+function bindsOf(model: BcModule, fnName: string): Extract<BcStmt, { kind: "bind" }>[] {
   const fn = model.fns.find((f) => f.name === fnName);
   assert.ok(fn !== undefined, `找不到函数 ${fnName}`);
-  const out: Extract<CoreStmt, { kind: "bind" }>[] = [];
-  const walk = (stmts: readonly CoreStmt[]): void => {
+  const out: Extract<BcStmt, { kind: "bind" }>[] = [];
+  const walk = (stmts: readonly BcStmt[]): void => {
     for (const s of stmts) {
       if (s.kind === "bind") out.push(s);
       else if (s.kind === "block") walk(s.stmts);
       else if (s.kind === "expr") {
-        const e: CoreExpr = s.expr;
+        const e: BcExpr = s.expr;
         if (e.kind === "branch") for (const arm of e.arms) walk(arm);
         if (e.kind === "loop" || e.kind === "island") walk(e.body);
       }

@@ -1,0 +1,201 @@
+// ============================================================================
+// borrow_cfg/ir —— 借用控制流表示（原 hir/core_ast.ts，C2.1 的 Core 子集；S4 改名迁入）
+// ownership_checker 的内部输入，由 build.ts 构造。核心类型 CoreType、签名见 core/types.ts。
+// 控制流收成 branch / loop / island。branch 的 fallthrough 表示
+// 还有一条不进入任何臂的路径（无 else 的 if、guard、catch）。
+// 本文件不 import 语法注册表，避免和 syntax/feature.ts 成环。
+// ============================================================================
+
+import type { SourceSpan } from "../../frontend/span.ts";
+import type { CoreType, EnumInfo, FnSig, MethodSig, ParamMode, StructInfo } from "../../core/types.ts";
+
+export interface BcArg {
+  readonly mode: ParamMode;
+  readonly expr: BcExpr;
+  readonly span: SourceSpan;
+}
+
+export type BcExpr =
+  | { readonly kind: "ident"; readonly name: string; readonly span: SourceSpan }
+  | { readonly kind: "self"; readonly span: SourceSpan }
+  | { readonly kind: "literal"; readonly lit: "int" | "float" | "string" | "char" | "bool" | "null" | "other"; readonly span: SourceSpan }
+  /** `drop x` 脱糖为带 drop 标记的 own：E0221 依此与显式 own 区分 */
+  | { readonly kind: "own"; readonly inner: BcExpr; readonly drop?: boolean; readonly span: SourceSpan }
+  | { readonly kind: "call"; readonly callee: BcExpr; readonly args: readonly BcArg[]; readonly span: SourceSpan; readonly implId?: string }
+  | { readonly kind: "field"; readonly target: BcExpr; readonly name: string; readonly optional: boolean; readonly span: SourceSpan }
+  | { readonly kind: "index"; readonly target: BcExpr; readonly index: BcExpr; readonly span: SourceSpan }
+  /** `expr?`：T!E / T? 解包为 T（PropagateExpr） */
+  | { readonly kind: "unwrap"; readonly inner: BcExpr; readonly span: SourceSpan }
+  /** 栈闭包字面量 fn[...](...)：捕获表随节点携带（零捕获豁免在构造点判定） */
+  | {
+      readonly kind: "closure";
+      readonly captures: readonly BcCapture[];
+      readonly params: readonly BcParam[];
+      readonly ret: CoreType | null;
+      readonly body: readonly BcStmt[];
+      readonly span: SourceSpan;
+    }
+  | { readonly kind: "seq"; readonly exprs: readonly BcExpr[]; readonly op?: string; readonly span: SourceSpan }
+  /**
+   * 结构 / 记录变体字面量。`fields` 按书写顺序（即求值顺序）；`fieldNames` 与之对齐，
+   * 位型按名字查（书写顺序可以和声明顺序不同）。记录变体的 `typeName` 是枚举名，`variant` 是变体名。
+   */
+  | { readonly kind: "struct"; readonly typeName: string; readonly typeArgs?: readonly CoreType[]; readonly fields: readonly BcExpr[]; readonly fieldNames?: readonly string[]; readonly variant?: string; readonly span: SourceSpan }
+  | { readonly kind: "alloc"; readonly typeName: string; readonly typeArgs?: readonly CoreType[]; readonly fields: readonly BcExpr[]; readonly fieldNames?: readonly string[]; readonly span: SourceSpan }
+  /** `new stack [n]T { fill: v }`（S2.1，next/07）：帧栈动态分配，类型为 []T 视图，Origin = {LocalFrame} */
+  | {
+      readonly kind: "stackalloc";
+      readonly len: BcExpr;
+      readonly fill: BcExpr;
+      readonly elem: CoreType;
+      readonly span: SourceSpan;
+    }
+  | {
+      readonly kind: "branch";
+      readonly cond: BcExpr;
+      readonly arms: readonly (readonly BcStmt[])[];
+      /** 真：还有一条保持进入时状态的落空路径 */
+      readonly fallthrough: boolean;
+      readonly span: SourceSpan;
+    }
+  | {
+      readonly kind: "loop";
+      readonly cond: BcExpr | null;
+      readonly body: readonly BcStmt[];
+      readonly label: string | null;
+      /** `for` 的宿主容器表达式（迭代冻结的锚点，core/02 §4.4）；while 为 null */
+      readonly iter: BcExpr | null;
+      readonly span: SourceSpan;
+    }
+  | { readonly kind: "island"; readonly body: readonly BcStmt[]; readonly span: SourceSpan }
+  | {
+      /** `left ?? return/break/continue`：失败边投递到目标，成功边还原现场 */
+      readonly kind: "coalesce";
+      readonly left: BcExpr;
+      readonly form: "return" | "break" | "continue";
+      readonly value: BcExpr | null;
+      readonly label: string | null;
+      readonly span: SourceSpan;
+    }
+  | {
+      /** `left |> callee(args)`：left 依被调首参的模式消费 */
+      readonly kind: "pipe";
+      readonly left: BcExpr;
+      /** left 在最终实参表中的下标（`_` 占位位；无占位为 0） */
+      readonly at: number;
+      readonly callee: BcExpr;
+      /** 显式实参（不含 left） */
+      readonly args: readonly BcArg[];
+      readonly span: SourceSpan;
+      /** 检查器按 IT-5 选定的 impl；模态有歧义时用它，对不上再退回唯一候选 */
+      readonly implId?: string;
+    }
+  | {
+      /** 数组构造（S2.1b-2 N1）：`[a, b, …]` 与 `[n]T { fill: v }` / `[n]T { a, b }` */
+      readonly kind: "arrlit";
+      readonly len: BcExpr | null;
+      readonly elem: CoreType | null;
+      readonly fill: BcExpr | null;
+      readonly items: readonly BcExpr[];
+      readonly span: SourceSpan;
+    }
+  | { readonly kind: "opaque"; readonly path: readonly string[] | null; readonly span: SourceSpan };
+
+export interface BcCapture {
+  readonly name: string;
+  readonly mode: "mut" | "own" | "copy" | null;
+  readonly init: BcExpr | null;
+  readonly span: SourceSpan;
+}
+
+/** 借用/消费绑定的选择路径：从宿主类型下钻到被绑定部分（core/02 §4.1、§4.3） */
+export type BindSel =
+  | { readonly kind: "whole" }
+  | { readonly kind: "elem" }                                        // for 元素
+  | { readonly kind: "index" }                                       // for 下标（for i, x 的 i）
+  | { readonly kind: "variantIndex"; readonly variant: string; readonly index: number }
+  | { readonly kind: "variantField"; readonly variant: string; readonly field: string }
+  | { readonly kind: "tupleIndex"; readonly index: number }
+  | { readonly kind: "some" } | { readonly kind: "ok" } | { readonly kind: "err" };
+
+export type BcStmt =
+  | {
+      readonly kind: "bind";
+      readonly name: string;
+      readonly mutable: boolean;
+      /** 模式上的 own（`val own x = ...`），与 init 里的 OwnExpr 一样是移交 */
+      readonly consuming: boolean;
+      /**
+       * 借用绑定产生点标记（core/02 §4.3）："borrow" = 候选借用绑定
+       * （载荷是否真借用由类型判定），"consume" = 消费型模式 / for own 元素。
+       * 普通 val/var 为 null。
+       */
+      readonly borrow: "borrow" | "consume" | null;
+      /** 借用绑定的宿主表达式（scrutinee / 容器）；普通绑定为 null */
+      readonly host: BcExpr | null;
+      /** 从宿主类型下钻到绑定类型的选择路径（普通绑定为 null） */
+      readonly sel: readonly BindSel[] | null;
+      readonly ty: CoreType | null;
+      readonly init: BcExpr;
+      readonly span: SourceSpan;
+    }
+  | {
+      readonly kind: "assign";
+      readonly base: string;
+      readonly fields: readonly string[];
+      readonly indexed: boolean;
+      readonly indexes: readonly BcExpr[];
+      readonly op?: string;
+      readonly value: BcExpr;
+      readonly span: SourceSpan;
+    }
+  | { readonly kind: "return"; readonly value: BcExpr | null; readonly span: SourceSpan }
+  | { readonly kind: "raise"; readonly value: BcExpr | null; readonly span: SourceSpan }
+  | { readonly kind: "break"; readonly label: string | null; readonly span: SourceSpan }
+  | { readonly kind: "continue"; readonly label: string | null; readonly span: SourceSpan }
+  | { readonly kind: "expr"; readonly expr: BcExpr; readonly span: SourceSpan }
+  | { readonly kind: "block"; readonly stmts: readonly BcStmt[]; readonly span: SourceSpan };
+
+/** 值位置臂的产出表达式：末条 expr 语句；块形态臂（`{ … }`）递归取其块尾（S2.1 验收 B2）。 */
+export function armTailExpr(stmts: readonly BcStmt[]): BcExpr | null {
+  const last = stmts[stmts.length - 1];
+  if (last === undefined) return null;
+  if (last.kind === "expr") return last.expr;
+  if (last.kind === "block") return armTailExpr(last.stmts);
+  return null;
+}
+
+export interface BcParam {
+  readonly name: string;
+  readonly isSelf: boolean;
+  readonly mode: ParamMode;
+  readonly ty: CoreType | null;
+  readonly span: SourceSpan;
+}
+
+export interface BcFn {
+  readonly name: string;
+  readonly owner: string | null;
+  /** impl 实体方法的 FlowImpl 键 `${implId}#${name}`；自由函数/trait 成员为 null（回退 owner.name/name） */
+  readonly implKey: string | null;
+  readonly isDrop: boolean;
+  readonly typeParams: readonly string[];
+  readonly typeParamBounds?: Readonly<Record<string, readonly string[]>>;
+  readonly params: readonly BcParam[];
+  readonly ret: CoreType | null;
+  readonly body: BcStmt;
+  readonly span: SourceSpan;
+}
+
+export interface BcModule {
+  readonly structs: ReadonlyMap<string, StructInfo>;
+  /** enum / error 名 → 变体表（名、负载类型、record 字段名） */
+  readonly enums: ReadonlyMap<string, EnumInfo>;
+  readonly sigs: ReadonlyMap<string, FnSig>;
+  /** 方法候选：`${bucket}.${member}` → 各 impl 提供的方法签名 */
+  readonly methodSigs: ReadonlyMap<string, readonly MethodSig[]>;
+  readonly operators?: ReadonlyMap<string, readonly MethodSig[]>;
+  /** 自定义 drop：`owner bucket` → 提供 drop 的 impl 目标模式列表 */
+  readonly userDrop: ReadonlyMap<string, readonly MethodSig[]>;
+  readonly fns: readonly BcFn[];
+}

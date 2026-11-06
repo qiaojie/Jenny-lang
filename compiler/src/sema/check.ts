@@ -7,7 +7,7 @@
 // ============================================================================
 
 import type { ModuleFile } from "../frontend/surface_ast.ts";
-import { desugarModule } from "../hir/desugar.ts";
+import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
 import { resolveModule } from "../resolve/resolver.ts";
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
@@ -61,7 +61,7 @@ export function checkModuleReport(
         const depSubMods = collectImportedModules(pkg, dep).map((m) => m.file);
         const depRes = resolveModule(dep.implFile, depBp);
         const depOwn = checkOwnership(
-          desugarModule(dep.implFile, depRes.opaque, [...depBp, ...depSubMods]),
+          buildBorrowCfg(dep.implFile, depRes.opaque, [...depBp, ...depSubMods]),
           externalImpls,
         );
         const shortMod = dep.module.split(".").pop() ?? "";
@@ -79,7 +79,7 @@ export function checkModuleReport(
   const resolved = resolveModule(file, blueprints);
   // B-α：decl 检查先于 desugar——注解表（iter 源宿主、运算定型宽）由 desugar/gen 消费
   const declDiags = checkDeclRules(file, allExternalDecls, fileStem, resolved.diagnostics);
-  const ownership = checkOwnership(desugarModule(file, resolved.opaque, allExternalDecls), externalImpls);
+  const ownership = checkOwnership(buildBorrowCfg(file, resolved.opaque, allExternalDecls), externalImpls);
   const pkgDiags: SemaDiagnostic[] = [];
   if (pkg !== null) {
     // 包级诊断不按当前文件过滤：装载闭包内任何模块的违规都计入（jenny.ts 按 span 去重，

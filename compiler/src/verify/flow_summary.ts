@@ -7,7 +7,8 @@
 // 收窄 / 不变不报；实现摘要不超出签名契约由 implWithinContract 校验。
 // ============================================================================
 
-import type { DesugarResult, FnSig } from "../hir/core_ast.ts";
+import type { FnSig } from "../core/types.ts";
+import type { BcModule } from "../verify/borrow_cfg/ir.ts";
 import { isView, placeCanEscape } from "../sema/types.ts";
 import type { FlowImpl, SemaDiagnostic } from "./ownership_checker.ts";
 
@@ -29,7 +30,7 @@ export interface FlowSummaryFile {
 }
 
 /** 契约边集：FlowContract 允许的 ret / mut 去向令牌（形参名编码，core/03 §3.6） */
-export function contractEdges(model: DesugarResult, sig: FnSig): Set<string> {
+export function contractEdges(model: BcModule, sig: FnSig): Set<string> {
   const tp = new Set(sig.typeParams);
   const out = new Set<string>(["static", "env"]);
   for (const p of sig.params) {
@@ -41,7 +42,7 @@ export function contractEdges(model: DesugarResult, sig: FnSig): Set<string> {
 
 /** 实现摘要 ⊆ 签名契约：越界令牌按人读文本列出（实现侧自检，发布校验用） */
 export function implWithinContract(
-  model: DesugarResult,
+  model: BcModule,
   impl: FlowImpl,
   sig: FnSig,
 ): string[] {
@@ -72,7 +73,7 @@ export function sigKey(sig: FnSig): string {
 
 /** 由检查器产物建摘要表：实现摘要经 implWithinContract 自检，越界项列 violation 键 */
 export function buildSummaries(
-  model: DesugarResult,
+  model: BcModule,
   impls: ReadonlyMap<string, FlowImpl>,
 ): { file: FlowSummaryFile; violations: string[] } {
   const fns: Record<string, FlowSummaryEntry> = {};

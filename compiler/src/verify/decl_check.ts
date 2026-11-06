@@ -57,7 +57,7 @@ import {
   NOMINAL_BUILTIN_TYPES,
   OPAQUE_BUILTIN_STRUCTS,
 } from "../sema/builtins.ts";
-import type { CoreType } from "../hir/core_ast.ts";
+import type { CoreType } from "../core/types.ts";
 import { emptySemaNotes, recordSemaNotes, type CallInstNote } from "../sema/sema_notes.ts";
 import { skip } from "./skip_audit.ts";
 

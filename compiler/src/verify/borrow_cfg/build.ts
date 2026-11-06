@@ -1,5 +1,5 @@
 // ============================================================================
-// desugar —— Surface → C2.1 Core（集中 walker）
+// borrow_cfg/build —— 构造借用控制流表示（原 hir/desugar.ts，Surface → C2.1 Core 的集中 walker；S4 改名迁入）
 // 特性模块的 desugar 钩子不启用：feature.ts 若 import 本目录，
 // 而本目录再回到注册表，会成环。C2.2 的诊断不走这些钩子。
 // 控制流体收成 island / branch / loop。汇合在 ownership_checker，不在这里做。
@@ -12,9 +12,9 @@
 // 两遍结构：先收齐声明（结构体 / 枚举变体 / 签名 / drop），再脱糖函数体。
 // ============================================================================
 
-import { lastTypeArgs } from "../frontend/surface_ast.ts";
-import { BUILTIN_ERRORS, FAULT_CODE_VARIANTS } from "../sema/builtins.ts";
-import { semaNotesOf, type SemaNotes } from "../sema/sema_notes.ts";
+import { lastTypeArgs } from "../../frontend/surface_ast.ts";
+import { BUILTIN_ERRORS, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
+import { semaNotesOf, type SemaNotes } from "../../sema/sema_notes.ts";
 import type {
   Block,
   EnumDecl,
@@ -34,27 +34,14 @@ import type {
   TypeExpr,
   TypeName,
   TypeParam,
-} from "../frontend/surface_ast.ts";
-import type { SourceSpan } from "../frontend/span.ts";
-import type {
-  BindSel,
-  CoreArg,
-  CoreExpr,
-  CoreFn,
-  CoreParam,
-  CoreStmt,
-  CoreType,
-  DesugarResult,
-  EnumInfo,
-  FnSig,
-  MethodSig,
-  StructInfo,
-  VariantInfo,
-} from "./core_ast.ts";
-import { matchCorePattern } from "./core_ast.ts";
+} from "../../frontend/surface_ast.ts";
+import type { SourceSpan } from "../../frontend/span.ts";
+import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
+import type { BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "./ir.ts";
+import { matchCorePattern } from "../../core/types.ts";
 
 const unknown = (): CoreType => ({ kind: "unknown" });
-const opaque = (span: SourceSpan, path: readonly string[] | null = null): CoreExpr => ({
+const opaque = (span: SourceSpan, path: readonly string[] | null = null): BcExpr => ({
   kind: "opaque",
   path,
   span,
@@ -175,23 +162,23 @@ function typeNameOf(t: TypeExpr): string | null {
   }
 }
 
-function seq(span: SourceSpan, exprs: readonly CoreExpr[]): CoreExpr {
+function seq(span: SourceSpan, exprs: readonly BcExpr[]): BcExpr {
   if (exprs.length === 1) return exprs[0];
   return { kind: "seq", exprs, span };
 }
 
-function initExprs(init: InitList): CoreExpr[] {
+function initExprs(init: InitList): BcExpr[] {
   switch (init.kind) {
     case "FieldInits":
       return fieldExprs(init.items);
     case "PosInits":
-      return init.items.map(desugarExpr);
+      return init.items.map(buildBcExpr);
     case "FillInit":
-      return [desugarExpr(init.value)];
+      return [buildBcExpr(init.value)];
   }
 }
 
-// 模块级脱糖上下文（desugarModule 每次调用时重置）：
+// 模块级脱糖上下文（buildBorrowCfg 每次调用时重置）：
 //   opaquePaths：resolver 判定为非字段链的点分路径节点；
 //   enumNames：枚举 / 错误名表（变体构造头的宿主名识别）；
 //   selfAlias：impl 体内 Self 的宿主名。
@@ -201,7 +188,7 @@ let enumNames: Set<string> = new Set();
 //   `impl<Y,X> Pr<Y,X>` 体内 Self := Pr<Y,X> 而非裸头名）。
 let selfAlias: CoreType | null = null;
 let typeAliases: Map<string, TypeAliasDecl> = new Map();
-/** B-α：当前 desugar 文件的检查器注解表（随 desugarModule 入口重置，同 opaquePaths 约定） */
+/** B-α：当前 desugar 文件的检查器注解表（随 buildBorrowCfg 入口重置，同 opaquePaths 约定） */
 let curNotes: SemaNotes | null = null;
 
 function isOpaquePath(e: Expr): boolean {
@@ -234,20 +221,20 @@ function ctorTypeArgs(e: Expr): CoreType[] | undefined {
   return args.map((a) => coreType(a) ?? unknown());
 }
 
-function fieldExprs(fields: readonly FieldInit[]): CoreExpr[] {
-  const out: CoreExpr[] = [];
+function fieldExprs(fields: readonly FieldInit[]): BcExpr[] {
+  const out: BcExpr[] = [];
   for (const f of fields) {
-    out.push(f.value !== null ? desugarExpr(f.value) : { kind: "ident", name: f.name, span: f.span });
+    out.push(f.value !== null ? buildBcExpr(f.value) : { kind: "ident", name: f.name, span: f.span });
   }
   return out;
 }
 
-function armStmts(body: Expr | Block): CoreStmt[] {
+function armStmts(body: Expr | Block): BcStmt[] {
   if (body.kind === "Block") return [desugarBlock(body)];
-  return [{ kind: "expr", expr: desugarExpr(body), span: body.span }];
+  return [{ kind: "expr", expr: buildBcExpr(body), span: body.span }];
 }
 
-function exprStmt(e: CoreExpr): CoreStmt {
+function exprStmt(e: BcExpr): BcStmt {
   return { kind: "expr", expr: e, span: e.span };
 }
 
@@ -310,7 +297,7 @@ function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[])
   }
 }
 
-function bindStmt(b: ProducedBind, host: CoreExpr): CoreStmt {
+function bindStmt(b: ProducedBind, host: BcExpr): BcStmt {
   return {
     kind: "bind",
     name: b.name,
@@ -326,19 +313,19 @@ function bindStmt(b: ProducedBind, host: CoreExpr): CoreStmt {
 }
 
 /** 含消费绑定时按 F3 前置一条 own 宿主语句（被匹配值整体置 Moved） */
-function ownHostStmt(binds: readonly ProducedBind[], host: CoreExpr, span: SourceSpan): CoreStmt[] {
+function ownHostStmt(binds: readonly ProducedBind[], host: BcExpr, span: SourceSpan): BcStmt[] {
   return binds.some((b) => b.borrow === "consume")
     ? [{ kind: "expr", expr: { kind: "own", inner: host, span }, span }]
     : [];
 }
 
-type ProducedBindWithHost = ProducedBind & { hostExpr: CoreExpr };
+type ProducedBindWithHost = ProducedBind & { hostExpr: BcExpr };
 
 /** 条件中的 `x is P`（含 `&&` 链与分组）：每条 IsTestExpr 的 target 即宿主 */
 function collectCond(cond: Expr, out: ProducedBindWithHost[]): void {
   switch (cond.kind) {
     case "IsTestExpr": {
-      const host = desugarExpr(cond.target);
+      const host = buildBcExpr(cond.target);
       const local: ProducedBind[] = [];
       patternBinds(cond.pattern, [], local);
       for (const b of local) out.push({ ...b, hostExpr: host });
@@ -419,13 +406,13 @@ function narrowBind(e: Expr): ProducedBindWithHost {
     borrow: "borrow",
     sel: [{ kind: "whole" }],
     span: e.span,
-    hostExpr: desugarExpr(e),
+    hostExpr: buildBcExpr(e),
   };
 }
 
-function buildBindStmts(binds: readonly ProducedBindWithHost[]): CoreStmt[] {
-  const stmts: CoreStmt[] = [];
-  const consumed = new Set<CoreExpr>();
+function buildBindStmts(binds: readonly ProducedBindWithHost[]): BcStmt[] {
+  const stmts: BcStmt[] = [];
+  const consumed = new Set<BcExpr>();
   for (const b of binds) {
     if (b.borrow === "consume" && !consumed.has(b.hostExpr)) {
       consumed.add(b.hostExpr);
@@ -437,7 +424,7 @@ function buildBindStmts(binds: readonly ProducedBindWithHost[]): CoreStmt[] {
 }
 
 /** is 条件绑定 + 窄化锁：返回真侧 / 假侧绑定语句（借用绑定产生点，core/02 §4.3） */
-function isBindStmts(cond: Expr): { trueStmts: CoreStmt[]; falseStmts: CoreStmt[] } {
+function isBindStmts(cond: Expr): { trueStmts: BcStmt[]; falseStmts: BcStmt[] } {
   const binds: ProducedBindWithHost[] = [];
   collectCond(cond, binds);
   const { t, f } = narrowHosts(cond);
@@ -446,7 +433,7 @@ function isBindStmts(cond: Expr): { trueStmts: CoreStmt[]; falseStmts: CoreStmt[
   return { trueStmts: buildBindStmts(binds), falseStmts: buildBindStmts(falseBinds) };
 }
 
-export function desugarExpr(e: Expr): CoreExpr {
+export function buildBcExpr(e: Expr): BcExpr {
   switch (e.kind) {
     case "LiteralExpr":
       return { kind: "literal", lit: e.litKind, span: e.span };
@@ -461,46 +448,46 @@ export function desugarExpr(e: Expr): CoreExpr {
     case "ErrorExpr":
       return opaque(e.span);
     case "GroupExpr":
-      return desugarExpr(e.inner);
+      return buildBcExpr(e.inner);
     case "OwnExpr":
-      return { kind: "own", inner: desugarExpr(e.inner), span: e.span };
+      return { kind: "own", inner: buildBcExpr(e.inner), span: e.span };
     case "UnaryExpr":
       if (e.op === "-" || e.op === "~") {
-        return { kind: "seq", exprs: [desugarExpr(e.operand)], op: e.op, span: e.span };
+        return { kind: "seq", exprs: [buildBcExpr(e.operand)], op: e.op, span: e.span };
       }
-      return desugarExpr(e.operand);
+      return buildBcExpr(e.operand);
     case "AwaitExpr":
     case "OldExpr":
-      return desugarExpr(e.inner);
+      return buildBcExpr(e.inner);
     case "PropagateExpr":
-      return { kind: "unwrap", inner: desugarExpr(e.inner), span: e.span };
+      return { kind: "unwrap", inner: buildBcExpr(e.inner), span: e.span };
     case "CastExpr":
-      return desugarExpr(e.target);
+      return buildBcExpr(e.target);
     case "TypeQueryExpr":
       return { kind: "literal", lit: "int", span: e.span };
     case "OptChainExpr":
-      return { kind: "field", target: desugarExpr(e.target), name: e.name, optional: true, span: e.span };
+      return { kind: "field", target: buildBcExpr(e.target), name: e.name, optional: true, span: e.span };
     case "FieldExpr":
       // 名字解析判定为模块成员 / 变体 / 关联成员 / 值声明 / 外部路径的点分链去糖为 opaque 引用
       // （与原 PathExpr 一致），只有字段链才是对值根的字段访问（路径提案 §3.3）
       if (isOpaquePath(e)) return opaque(e.span, opaquePath(e));
-      return { kind: "field", target: desugarExpr(e.target), name: e.name, optional: false, span: e.span };
+      return { kind: "field", target: buildBcExpr(e.target), name: e.name, optional: false, span: e.span };
     case "IndexExpr":
-      return { kind: "index", target: desugarExpr(e.target), index: desugarExpr(e.index), span: e.span };
+      return { kind: "index", target: buildBcExpr(e.target), index: buildBcExpr(e.index), span: e.span };
     case "BinaryExpr": {
-      const left = desugarExpr(e.left);
+      const left = buildBcExpr(e.left);
       // `x ?? return/break/continue`：失败边在检查器里单独走一遍再还原。
       if (e.op === "??" && e.right.kind === "DivergeExpr") {
         return {
           kind: "coalesce",
           left,
           form: e.right.form,
-          value: e.right.form === "return" && e.right.value !== null ? desugarExpr(e.right.value) : null,
+          value: e.right.form === "return" && e.right.value !== null ? buildBcExpr(e.right.value) : null,
           label: e.right.label,
           span: e.span,
         };
       }
-      const right = desugarExpr(e.right);
+      const right = buildBcExpr(e.right);
       // && / || 收成 branch：右臂只在条件满足时求值，复用 branch 的路径汇合。
       if (e.op === "&&") {
         return { kind: "branch", cond: left, arms: [[exprStmt(right)]], fallthrough: true, span: e.span };
@@ -519,25 +506,25 @@ export function desugarExpr(e: Expr): CoreExpr {
       return { kind: "seq", exprs: [left, right], op: e.op, span: e.span };
     }
     case "IsTestExpr":
-      return desugarExpr(e.target);
+      return buildBcExpr(e.target);
     case "TupleExpr":
-      return seq(e.span, e.items.map(desugarExpr));
+      return seq(e.span, e.items.map(buildBcExpr));
     case "ArrayLitExpr":
       return {
         kind: "arrlit",
         len: null,
         elem: null,
         fill: null,
-        items: e.items.map(desugarExpr),
+        items: e.items.map(buildBcExpr),
         span: e.span,
       };
     case "CallExpr": {
       const implId = curNotes?.callInst.get(e)?.v.implId;
       return {
         kind: "call",
-        callee: desugarExpr(e.callee),
+        callee: buildBcExpr(e.callee),
         args: e.args.map(
-          (a): CoreArg => ({ mode: a.mode, expr: desugarExpr(a.value), span: a.span }),
+          (a): BcArg => ({ mode: a.mode, expr: buildBcExpr(a.value), span: a.span }),
         ),
         span: e.span,
         ...(implId !== undefined ? { implId } : {}),
@@ -563,9 +550,9 @@ export function desugarExpr(e: Expr): CoreExpr {
         // S2.1b-2 N1：`[n]T { … }` 数组构造保型到 Core，定型为 array<elem>
         return {
           kind: "arrlit",
-          len: desugarExpr(e.head.len),
+          len: buildBcExpr(e.head.len),
           elem: coreType(e.head.elem) ?? { kind: "unknown" },
-          fill: e.init.kind === "FillInit" ? desugarExpr(e.init.value) : null,
+          fill: e.init.kind === "FillInit" ? buildBcExpr(e.init.value) : null,
           items: e.init.kind === "FillInit" ? [] : initExprs(e.init),
           span: e.span,
         };
@@ -590,8 +577,8 @@ export function desugarExpr(e: Expr): CoreExpr {
       if (e.head.ctor === "stack" && op.kind === "ConstructExpr" && op.head.kind === "ArrayHead" && op.init.kind === "FillInit") {
         return {
           kind: "stackalloc",
-          len: desugarExpr(op.head.len),
-          fill: desugarExpr(op.init.value),
+          len: buildBcExpr(op.head.len),
+          fill: buildBcExpr(op.init.value),
           elem: coreType(op.head.elem) ?? { kind: "unknown" },
           span: e.span,
         };
@@ -599,7 +586,7 @@ export function desugarExpr(e: Expr): CoreExpr {
       // 复验 Minor1：`new stack` 的非合法操作数已被 E0309 拦截——脱糖为 opaque
       // （不可证值），避免操作数的 seq 再连带出 E0207 噪声
       if (e.head.ctor === "stack") return { kind: "opaque", path: null, span: e.span };
-      const parts = [...e.options.map((o) => desugarExpr(o.value)), desugarExpr(op)];
+      const parts = [...e.options.map((o) => buildBcExpr(o.value)), buildBcExpr(op)];
       // 非 heap/stack 类型头（gc / shared / handle / arena，deferred）不折叠单元素 seq：
       // 结果是该构造器的引用，不是操作数的值；seq 的类型为未知，按 Q4 不报。
       if (e.head.ctor !== "heap") return { kind: "seq", exprs: parts, span: e.span };
@@ -609,12 +596,12 @@ export function desugarExpr(e: Expr): CoreExpr {
     }
     case "IfExpr": {
       const { trueStmts, falseStmts } = isBindStmts(e.cond);
-      const arms: CoreStmt[][] = [[...trueStmts, ...armStmts(e.then)]];
+      const arms: BcStmt[][] = [[...trueStmts, ...armStmts(e.then)]];
       if (e.elseBranch !== null) arms.push([...falseStmts, ...armStmts(e.elseBranch)]);
-      return { kind: "branch", cond: desugarExpr(e.cond), arms, fallthrough: e.elseBranch === null, span: e.span };
+      return { kind: "branch", cond: buildBcExpr(e.cond), arms, fallthrough: e.elseBranch === null, span: e.span };
     }
     case "MatchExpr": {
-      const scrut = desugarExpr(e.scrutinee);
+      const scrut = buildBcExpr(e.scrutinee);
       return {
         kind: "branch",
         fallthrough: false,
@@ -622,10 +609,10 @@ export function desugarExpr(e: Expr): CoreExpr {
         arms: e.arms.map((arm) => {
           const binds: ProducedBind[] = [];
           patternBinds(arm.pattern, [], binds);
-          const head: CoreStmt[] = [...ownHostStmt(binds, scrut, arm.pattern.span), ...binds.map((b) => bindStmt(b, scrut))];
+          const head: BcStmt[] = [...ownHostStmt(binds, scrut, arm.pattern.span), ...binds.map((b) => bindStmt(b, scrut))];
           const body = armStmts(arm.body);
           if (arm.guard === null) return [...head, ...body];
-          return [...head, { kind: "expr", expr: desugarExpr(arm.guard), span: arm.guard.span }, ...body];
+          return [...head, { kind: "expr", expr: buildBcExpr(arm.guard), span: arm.guard.span }, ...body];
         }),
         span: e.span,
       };
@@ -638,12 +625,12 @@ export function desugarExpr(e: Expr): CoreExpr {
       const implId = curNotes?.callInst.get(e)?.v.implId;
       return {
         kind: "pipe",
-        left: desugarExpr(e.left),
+        left: buildBcExpr(e.left),
         at: at >= 0 ? at : 0,
-        callee: desugarExpr(e.callee),
+        callee: buildBcExpr(e.callee),
         args: e.args
           .filter((a) => a.value !== null)
-          .map((a): CoreArg => ({ mode: null, expr: desugarExpr(a.value!), span: a.span })),
+          .map((a): BcArg => ({ mode: null, expr: buildBcExpr(a.value!), span: a.span })),
         span: e.span,
         ...(implId !== undefined ? { implId } : {}),
       };
@@ -667,7 +654,7 @@ export function desugarExpr(e: Expr): CoreExpr {
       }
       return {
         kind: "branch",
-        cond: desugarExpr(e.inner),
+        cond: buildBcExpr(e.inner),
         arms: [body],
         fallthrough: true,
         span: e.span,
@@ -677,10 +664,10 @@ export function desugarExpr(e: Expr): CoreExpr {
       const captures = e.captures.map((c) => ({
         name: c.name,
         mode: c.mode,
-        init: c.init !== null ? desugarExpr(c.init) : null,
+        init: c.init !== null ? buildBcExpr(c.init) : null,
         span: c.span,
       }));
-      const params: CoreParam[] = e.params.map((p) => ({
+      const params: BcParam[] = e.params.map((p) => ({
         name: p.name,
         isSelf: p.isSelf,
         mode: p.mode,
@@ -694,7 +681,7 @@ export function desugarExpr(e: Expr): CoreExpr {
       if (clast !== undefined && clast.kind === "expr") {
         cbody[cbody.length - 1] = { kind: "return", value: clast.expr, span: clast.span };
       } else if (clast !== undefined && clast.kind === "block") {
-        const inner = clast.stmts as CoreStmt[];
+        const inner = clast.stmts as BcStmt[];
         const l2 = inner[inner.length - 1];
         if (l2 !== undefined && l2.kind === "expr") {
           inner[inner.length - 1] = { kind: "return", value: l2.expr, span: l2.span };
@@ -710,9 +697,9 @@ export function desugarExpr(e: Expr): CoreExpr {
       };
     }
     case "SpinExpr": {
-      const arms: CoreStmt[][] = [armStmts(e.then)];
+      const arms: BcStmt[][] = [armStmts(e.then)];
       if (e.elseBranch !== null) arms.push(armStmts(e.elseBranch));
-      const cond = e.cond !== null ? desugarExpr(e.cond) : { kind: "literal" as const, lit: "other" as const, span: e.span };
+      const cond = e.cond !== null ? buildBcExpr(e.cond) : { kind: "literal" as const, lit: "other" as const, span: e.span };
       return { kind: "branch", cond, arms, fallthrough: e.elseBranch === null, span: e.span };
     }
     default:
@@ -720,17 +707,17 @@ export function desugarExpr(e: Expr): CoreExpr {
   }
 }
 
-function desugarBlock(b: Block): Extract<CoreStmt, { kind: "block" }> {
-  const stmts: CoreStmt[] = [];
+function desugarBlock(b: Block): Extract<BcStmt, { kind: "block" }> {
+  const stmts: BcStmt[] = [];
   for (const s of b.stmts) stmts.push(...desugarStmt(s));
-  if (b.tail !== null) stmts.push({ kind: "expr", expr: desugarExpr(b.tail), span: b.tail.span });
+  if (b.tail !== null) stmts.push({ kind: "expr", expr: buildBcExpr(b.tail), span: b.tail.span });
   return { kind: "block", stmts, span: b.span };
 }
 
-function desugarStmt(s: Stmt): CoreStmt[] {
+function desugarStmt(s: Stmt): BcStmt[] {
   switch (s.kind) {
     case "ValStmt": {
-      const init = desugarExpr(s.value);
+      const init = buildBcExpr(s.value);
       if (s.pattern.kind === "PatternBinding") {
         return [
           {
@@ -751,7 +738,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
       const binds: ProducedBind[] = [];
       patternBinds(s.pattern, [], binds);
       if (binds.length === 0) return [{ kind: "expr", expr: init, span: s.span }];
-      const out: CoreStmt[] = [{ kind: "expr", expr: init, span: s.span }];
+      const out: BcStmt[] = [{ kind: "expr", expr: init, span: s.span }];
       for (const b of binds) out.push(bindStmt(b, init));
       return out;
     }
@@ -766,20 +753,20 @@ function desugarStmt(s: Stmt): CoreStmt[] {
           host: null,
           sel: null,
           ty: coreType(s.typeAnn),
-          init: desugarExpr(s.value),
+          init: buildBcExpr(s.value),
           span: s.span,
         },
       ];
     case "AssignStmt": {
       const fields: string[] = [];
-      const indexes: CoreExpr[] = [];
+      const indexes: BcExpr[] = [];
       let indexed = false;
       for (const seg of s.target.path) {
         if (seg.kind === "field") fields.push(seg.name);
         else if (seg.kind === "PlaceCall") indexed = true; // 经 guard 投影的位置：保守按非整体覆写（deferred，E0109 已门禁）
         else {
           indexed = true;
-          indexes.push(desugarExpr(seg.index));
+          indexes.push(buildBcExpr(seg.index));
         }
       }
       return [
@@ -790,7 +777,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
           indexed,
           indexes,
           op: s.op,
-          value: desugarExpr(s.value),
+          value: buildBcExpr(s.value),
           span: s.span,
         },
       ];
@@ -799,18 +786,18 @@ function desugarStmt(s: Stmt): CoreStmt[] {
       return [
         {
           kind: "return",
-          value: s.value !== null ? desugarExpr(s.value) : null,
+          value: s.value !== null ? buildBcExpr(s.value) : null,
           span: s.span,
         },
       ];
     case "RaiseStmt":
-      return [{ kind: "raise", value: desugarExpr(s.value), span: s.span }];
+      return [{ kind: "raise", value: buildBcExpr(s.value), span: s.span }];
     case "DropStmt":
       // drop x ≡ 提前执行作用域出口动作：按 own 消费处理，σ → Moved，出口不再析构（drop 提案 §1）
-      return [{ kind: "expr", expr: { kind: "own", inner: desugarExpr(s.target), drop: true, span: s.span }, span: s.span }];
+      return [{ kind: "expr", expr: { kind: "own", inner: buildBcExpr(s.target), drop: true, span: s.span }, span: s.span }];
     case "YieldStmt":
     case "ExprStmt":
-      return [{ kind: "expr", expr: desugarExpr(s.kind === "ExprStmt" ? s.expr : s.value), span: s.span }];
+      return [{ kind: "expr", expr: buildBcExpr(s.kind === "ExprStmt" ? s.expr : s.value), span: s.span }];
     case "GuardStmt": {
       const { trueStmts } = isBindStmts(s.cond);
       return [
@@ -818,7 +805,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
           kind: "expr",
           expr: {
             kind: "branch",
-            cond: desugarExpr(s.cond),
+            cond: buildBcExpr(s.cond),
             arms: [[desugarBlock(s.elseBlock)]],
             fallthrough: true,
             span: s.span,
@@ -836,7 +823,7 @@ function desugarStmt(s: Stmt): CoreStmt[] {
           kind: "expr",
           expr: {
             kind: "loop",
-            cond: desugarExpr(s.cond),
+            cond: buildBcExpr(s.cond),
             body: [{ kind: "block", stmts: [...trueStmts, ...inner.stmts], span: inner.span }],
             label: s.label,
             iter: null,
@@ -852,8 +839,8 @@ function desugarStmt(s: Stmt): CoreStmt[] {
         curNotes?.forIter.get(s) !== undefined && s.iter.kind === "CallExpr" && s.iter.callee.kind === "FieldExpr"
           ? s.iter.callee.target
           : s.iter;
-      const iterExpr = desugarExpr(iterSrc);
-      const binds: CoreStmt[] = [];
+      const iterExpr = buildBcExpr(iterSrc);
+      const binds: BcStmt[] = [];
       const isRange = s.iter.kind === "BinaryExpr" && (s.iter.op === ".." || s.iter.op === "..=");
       if (isRange) {
         // 区间迭代：下标为 i64 按值绑定（非借用）
@@ -1038,7 +1025,7 @@ function registerSig(
   const prevAlias = selfAlias;
   selfAlias = selfTy;
   try {
-    const params: CoreParam[] = fn.params.map((p) => ({
+    const params: BcParam[] = fn.params.map((p) => ({
       name: p.name,
       isSelf: p.isSelf,
       mode: p.mode,
@@ -1073,12 +1060,12 @@ function registerSig(
 }
 
 /** 第 2 遍：脱糖函数体；implKey = impl 实体方法的 FlowImpl 键 */
-function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: CoreFn[], implKey: string | null = null): void {
+function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: BcFn[], implKey: string | null = null): void {
   if (fn.body === null) return;
   const prevAlias = selfAlias;
   selfAlias = selfTy;
   try {
-    const params: CoreParam[] = fn.params.map((p) => ({
+    const params: BcParam[] = fn.params.map((p) => ({
       name: p.name,
       isSelf: p.isSelf,
       mode: p.mode,
@@ -1116,12 +1103,14 @@ function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, owner
  * @param opaque 名字解析判定为非字段链的点分路径节点（resolver 输出）；desugar 期间生效
  * @param externalDecls 同干 .jni 蓝图与跨模块导入的声明 AST（仅参与第 1 遍类型/签名收集，不脱糖其函数体）
  */
-export function desugarModule(
+export function buildBorrowCfg(
   file: ModuleFile,
   opaque: ReadonlySet<object> = new Set(),
   externalDecls: readonly ModuleFile[] = [],
-): DesugarResult {
+): BcModule {
   opaquePaths = opaque;
+  // 窄化临时名按每次构造从 0 编号（S4 设计 §4.5：模块级计数跨调用递增，会让同一输入的产物随调用次数变化）
+  narrowSeq = 0;
   enumNames = new Set();
   selfAlias = null;
   typeAliases = new Map();
@@ -1139,7 +1128,7 @@ export function desugarModule(
   const operators = new Map<string, MethodSig[]>();
   const userDrop = new Map<string, MethodSig[]>();
   const tab: SigTables = { sigs, methodSigs, operators, userDrop };
-  const fns: CoreFn[] = [];
+  const fns: BcFn[] = [];
   // P-24：impl 实体表（trait impl 默认织入与固有覆盖判定用）
   const implDecls: { d: ImplDecl; owner: string; target: CoreType; implTps: string[]; implId: string }[] = [];
   const traitDecls = new Map<string, TraitDecl>();

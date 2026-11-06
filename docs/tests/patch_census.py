@@ -12,11 +12,12 @@
 import os, re, sys
 
 FILES = ["verify/decl_check.ts", "verify/ownership_checker.ts", "backend/js/gen.ts",
-         "hir/desugar.ts", "verify/effect_inferencer.ts", "verify/bounds_prover.ts",
+         "hir/desugar.ts", "verify/borrow_cfg/build.ts", "core/lower.ts",   # S4：desugar 迁为 borrow_cfg/build，去糖集中在 core/lower
+         "verify/effect_inferencer.ts", "verify/bounds_prover.ts",
          "resolve/resolver.ts", "sema/type_id.ts", "sema/types.ts",
          "../runtime/jrt.ts"]   # jrt 在 compiler/runtime/ 下，不在 src/ 里（2026-11-06 S3 验收时补上）
 SHAPE = re.compile(r'"(IfExpr|MatchExpr|CatchExpr|GroupExpr|PipeExpr)"|op === "\?\?"|"branch"|"coalesce"')
-TABLE = re.compile(r'new (Weak)?(Map|Set)<\s*(Core)?(Expr|Stmt|CoreExpr|ModuleFile|Node)\b')
+TABLE = re.compile(r'new (Weak)?(Map|Set)<\s*(Core|Bc)?(Expr|Stmt|CoreExpr|ModuleFile|Node)\b')   # S4：旧 Core 的 CoreExpr 改名 BcExpr
 ROUND = re.compile(r'//.*(\bR[0-9]+(-[A-Z][0-9]+)?\b|复验|验收 ?B[0-9]|验收修复)|/\*.*(\bR[0-9]+(-[A-Z][0-9]+)?\b|复验)')
 SWITCH = re.compile(r'switch \(\s*[a-zA-Z_.]+\.kind\s*\)')
 FIELD = re.compile(r'^\s+private\s+(?!readonly)[A-Za-z_]\w*\s*(:[^=(]*)?=')
