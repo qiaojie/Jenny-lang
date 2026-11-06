@@ -116,10 +116,10 @@ fam("view2dyn", "S5", "DO-1：只含视图的记录不再特殊（取代 viewOnl
     T="dyn Tq", decl="var a0: Vec<i64> = mkv7(); val v: Vo = Vo { s: a0.as_slice() }; val w: Vo = Vo { s: a0.as_slice() };",
     src="v", init="w", use=qcall, oT="Vo", rp="v: Vo", ra="v", ap="v: Vo", aa="v",
     expect=dyn_named(lambda s: rej("E0207")))
-fam("rec2dyn", "S5", "DO-1；返回位 Sc（视图加标量字段）形参是否算 TrivialCopy 落点，P-25 只列了 Vo/Sv，待定",
+fam("rec2dyn", "S5", "DO-1；返回位 Sc（视图加标量字段）只读形参落点在被调方副本，E0207（2026-11-06 用户裁定，台账 D10）",
     T="dyn Tq", decl="var a0: Vec<i64> = mkv7(); val v: Sc = Sc { s: a0.as_slice(), n: 7 }; val w: Sc = Sc { s: a0.as_slice(), n: 7 };",
     src="v", init="w", use=qcall, oT="Sc", rp="v: Sc", ra="v", ap="v: Sc", aa="v",
-    expect=dyn_named(lambda s: tbd("Sc 只读形参擦除后返回：推断 E0207，条文未列")))
+    expect=dyn_named(lambda s: rej("E0207")))
 fam("bg2dyn", "S5", "DO-1；Bg 含 Vec，非 TrivialCopy，只读形参 Place(p) ∈ Legal(ret)，返回位接受（DO-1 左值位置一款）",
     T="dyn Tq", decl="var v: Bg = Bg { v: mkv7() }; var w: Bg = Bg { v: mkv7() };",
     src="v", init="w", use=qcall, oT="Bg", rp="v: Bg", ra="v", ap="v: Bg", aa="v",
