@@ -2651,6 +2651,10 @@ function r14DimCases(): R8Case[] {
  *   这些形态在检查器里都走 `evalSiblings`（结构 / alloc、无算符 seq、arrlit、变体构造）。
  *   标量字段求值时已复制，没有 `Origin`，后面的 `own` / `mut` 不受影响；正例断言返回值能区分求值次序。
  *   带 `own` 的视图来源（`own mkn(a.as_slice())`、`own a.as_slice()`）剥掉 `own` 后照常预约 `Origin` 的根。
+ *   字面量乱序（`Hd { n: 3, d: r }`）：位型按字段名查，不按下标（S0-B1 返工，3 格）。
+ * 三、同级字段 × 去向为栈 `dyn`（S0 第一次验收退回 S0-B1，`sdyn/*` 60 格）：
+ *   字段的 `Origin` 按去向类型计算，非视图源擦除为 `dyn` 借源位置（core/03 §3.1 第 2 条），后面同级的 `own` 报 `E0201`、
+ *   `mut` 报 `E0106`，只读接受。位置 × 源 × 动作，见下方生成段的注释。
  *
  * 放不进去的组合：
  * - 返回位的栈 `dyn` 借形参或局部，正例会撞返回逃逸，只生成反例。刚性形参的返回位同理不生成。
@@ -2760,6 +2764,38 @@ function r15s0Cases(): R8Case[] {
     "enum Er { A { n: i64, o: Vec<i64> }, B }",
     "enum Erw { A { w: Nw<S>, o: Vec<i64> }, B }",
     "enum Erm { A { w: Nw<S>, n: i64 }, B }",
+    // 同级字段 × 去向为栈 dyn（S0-B1 返工）
+    "trait Tq { fn q(self) -> i64 }",
+    "struct P0 { x: i64 }",
+    "struct Sc0 { s: []i64, n: i64 }",
+    "impl Tq for P0 { fn q(self) -> i64 { return self.x } }",
+    "impl Tq for Sc0 { fn q(self) -> i64 { return self.n + self.s[0] } }",
+    "impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }",
+    "impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }",
+    "impl Tq for i64 { fn q(self) -> i64 { return self } }",
+    "struct Hd { d: dyn Tq, n: i64 }",
+    "enum Etd { A(dyn Tq, i64), B }",
+    "enum Erd { A { d: dyn Tq, n: i64 }, B }",
+    "fn sinkP0(own p: P0) -> i64 { return 2 }",
+    "fn bumpP0(mut p: P0) -> i64 { p.x = 9; return 2 }",
+    "fn sinkSc0(own p: Sc0) -> i64 { return 2 }",
+    "fn bumpSc0(mut p: Sc0) -> i64 { p.n = 9; return 2 }",
+    "fn sinkV0(own v: Vec<i64>) -> i64 { return 2 }",
+    "fn clV0(mut v: Vec<i64>) -> i64 { v.clear(); return 2 }",
+    "fn sinkS0(own s: String) -> i64 { return 2 }",
+    "fn mS0(mut s: String) -> i64 { s = \"zz\"; return 2 }",
+    "fn odP0(own p: P0, z: dyn Tq) -> dyn Tq { return z }",
+    "fn mdP0(mut p: P0, z: dyn Tq) -> dyn Tq { p.x = 9; return z }",
+    "fn rdP0(p: P0, z: dyn Tq) -> dyn Tq { return z }",
+    "fn odSc0(own p: Sc0, z: dyn Tq) -> dyn Tq { return z }",
+    "fn mdSc0(mut p: Sc0, z: dyn Tq) -> dyn Tq { p.n = 9; return z }",
+    "fn rdSc0(p: Sc0, z: dyn Tq) -> dyn Tq { return z }",
+    "fn odV0(own v: Vec<i64>, z: dyn Tq) -> dyn Tq { return z }",
+    "fn mdV0(mut v: Vec<i64>, z: dyn Tq) -> dyn Tq { v.clear(); return z }",
+    "fn rdV0(v: Vec<i64>, z: dyn Tq) -> dyn Tq { return z }",
+    "fn odS0(own s: String, z: dyn Tq) -> dyn Tq { return z }",
+    "fn mdS0(mut s: String, z: dyn Tq) -> dyn Tq { s = \"zz\"; return z }",
+    "fn rdS0(s: String, z: dyn Tq) -> dyn Tq { return z }",
   ].join("\n");
   const okS = (id: string, body: string, ret?: string): void => {
     out.push({ id: `r15s0/sib/${id}`, src: `${preS}\nfn f() -> i64 { ${body} }`, expect: "accept", ...(ret !== undefined ? { ret } : {}) });
@@ -2800,6 +2836,43 @@ function r15s0Cases(): R8Case[] {
   okS("struct/owncall/other", `${vab} val g = Psn { w: own mkn(b.as_slice()), o: own a }; return g.w.v.s[0] * 10 + g.o.len().as<i64>()`, "71");
   okS("arr/owncall/other", `${vab} var c: Vec<i64> = mkv7(); val g: [2]Nw<S> = [own mkn(b.as_slice()), kn(mut c, a.as_slice())]; return g[0].v.s[0] * 10 + c.len().as<i64>()`, "70");
   okS("enum/owncall/other", `${vab} val g: Ewm = Ewm.A(own mkn(b.as_slice()), cl3(mut a)); return match g { Ewm.A(w, n) -> { w.v.s[0] * 10 + n } Ewm.B -> { 0 } }`, "73");
+  // 字面量乱序：位型按字段名查（S0-B1 返工）。合法，起点版本按下标错位误报 E0207
+  okS("struct/order/dyn", `var r: P0 = P0 { x: 1 }; val h: Hd = Hd { n: 3, d: r }; return h.d.q() * 10 + h.n`, "13");
+  rejS("struct/order/dynwrite", `var r: P0 = P0 { x: 1 }; val h: Hd = Hd { n: 3, d: r }; r = P0 { x: 2 }; return h.d.q()`, "E0202");
+  okS("struct/order/mutfirst", `var r: P0 = P0 { x: 1 }; val h: Hd = Hd { n: bumpP0(mut r), d: r }; return h.d.q() * 10 + h.n`, "92");
+
+  // ---- 三、同级字段 × 去向为栈 dyn（S0-B1 返工）----
+  // 字段的 Origin 按去向类型计算：非视图源擦除为 dyn 借源位置（core/03 §3.1 第 2 条），后面同级的 own / mut 命中。
+  // 位置：结构字段、元组、数组元素、枚举元组载荷、枚举记录载荷。`new heap` 字段不能放栈 dyn（E0203），不生成。
+  // 源：非视图记录 P0、含视图记录 Sc0、切片、str；动作作用在源的宿主上（记录本身；切片和 str 的底层 Vec / String）。
+  // 数组元素同型，后一个元素用 `<宿主动作>(…, z) -> dyn Tq` 透传一个与宿主无关的 dyn。元组没有取字段的写法，只读格断言返回 1。
+  const srcs: readonly (readonly [string, string, string, string, string, string, string, number])[] = [
+    // id, 宿主类型, 准备, 源表达式, own 动作, mut 动作, 只读动作, 只读格 d.q() 的值
+    ["rec", "P0", "var h: P0 = P0 { x: 1 };", "h", "sinkP0(own h)", "bumpP0(mut h)", "h.x", 1],
+    ["sc", "Sc0", "var a: Vec<i64> = mkv7(); var h: Sc0 = Sc0 { s: a.as_slice(), n: 1 };", "h", "sinkSc0(own h)", "bumpSc0(mut h)", "h.n", 8],
+    ["slice", "Vec<i64>", "var h: Vec<i64> = mkv7(); val s: []i64 = h.as_slice();", "s", "sinkV0(own h)", "clV0(mut h)", "h[0]", 7],
+    ["str", "String", "var h: String = \"abc\"; val s: str = h.as_str();", "s", "sinkS0(own h)", "mS0(mut h)", "h.len().as<i64>()", 3],
+  ];
+  const readVal: Record<string, number> = { rec: 1, sc: 1, slice: 7, str: 3 };
+  for (const [sid, hty, setup, src, actOwn, actMut, actRead, qv] of srcs) {
+    for (const [aid, act] of [["own", actOwn], ["mut", actMut], ["read", actRead]] as const) {
+      const code = aid === "own" ? "E0201" : aid === "mut" ? "E0106" : null;
+      const two = `${qv * 10 + readVal[sid]!}`;
+      const cell = (pos: string, body: string, ret: string): void => {
+        const id = `sdyn/${pos}/${sid}/${aid}`;
+        if (code === null) okS(id, `${setup} ${body}`, ret);
+        else rejS(id, `${setup} ${body}`, code);
+      };
+      cell("struct", `val g: Hd = Hd { d: ${src}, n: ${act} }; return g.d.q() * 10 + g.n`, two);
+      cell("tuple", `val g: (dyn Tq, i64) = (${src}, ${act}); return 1`, "1");
+      const arrAct = aid === "own" ? `od${hty === "Vec<i64>" ? "V0" : hty === "String" ? "S0" : hty}(own h, z)`
+        : aid === "mut" ? `md${hty === "Vec<i64>" ? "V0" : hty === "String" ? "S0" : hty}(mut h, z)`
+        : `rd${hty === "Vec<i64>" ? "V0" : hty === "String" ? "S0" : hty}(h, z)`;
+      cell("arr", `val k: i64 = 4; val z: dyn Tq = k; val g: [2]dyn Tq = [${src}, ${arrAct}]; return g[0].q() * 10 + g[1].q()`, `${qv * 10 + 4}`);
+      cell("enumt", `val g: Etd = Etd.A(${src}, ${act}); return match g { Etd.A(d, n) -> { d.q() * 10 + n } Etd.B -> { 0 } }`, two);
+      cell("enumr", `val g: Erd = Erd.A { d: ${src}, n: ${act} }; return match g { Erd.A { d, n } -> { d.q() * 10 + n } Erd.B -> { 0 } }`, two);
+    }
+  }
   return out;
 }
 

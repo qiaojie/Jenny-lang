@@ -52,8 +52,12 @@ export type CoreExpr =
       readonly span: SourceSpan;
     }
   | { readonly kind: "seq"; readonly exprs: readonly CoreExpr[]; readonly op?: string; readonly span: SourceSpan }
-  | { readonly kind: "struct"; readonly typeName: string; readonly typeArgs?: readonly CoreType[]; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
-  | { readonly kind: "alloc"; readonly typeName: string; readonly typeArgs?: readonly CoreType[]; readonly fields: readonly CoreExpr[]; readonly span: SourceSpan }
+  /**
+   * 结构 / 记录变体字面量。`fields` 按书写顺序（即求值顺序）；`fieldNames` 与之对齐，
+   * 位型按名字查（书写顺序可以和声明顺序不同）。记录变体的 `typeName` 是枚举名，`variant` 是变体名。
+   */
+  | { readonly kind: "struct"; readonly typeName: string; readonly typeArgs?: readonly CoreType[]; readonly fields: readonly CoreExpr[]; readonly fieldNames?: readonly string[]; readonly variant?: string; readonly span: SourceSpan }
+  | { readonly kind: "alloc"; readonly typeName: string; readonly typeArgs?: readonly CoreType[]; readonly fields: readonly CoreExpr[]; readonly fieldNames?: readonly string[]; readonly span: SourceSpan }
   /** `new stack [n]T { fill: v }`（S2.1，next/07）：帧栈动态分配，类型为 []T 视图，Origin = {LocalFrame} */
   | {
       readonly kind: "stackalloc";

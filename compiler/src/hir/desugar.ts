@@ -546,12 +546,18 @@ export function desugarExpr(e: Expr): CoreExpr {
     case "ConstructExpr": {
       if (e.head.kind === "RecordHead" && e.init.kind === "FieldInits") {
         const path = e.head.type.path;
-        const tn =
-          path.length >= 2 && enumNames.has(path[path.length - 2])
-            ? path[path.length - 2]
-            : (path[path.length - 1] ?? "");
+        const isVariant = path.length >= 2 && enumNames.has(path[path.length - 2]);
+        const tn = isVariant ? path[path.length - 2] : (path[path.length - 1] ?? "");
         const typeArgs = ctorTypeArgs(e);
-        return { kind: "struct", typeName: tn, fields: fieldExprs(e.init.items), span: e.span, ...(typeArgs !== undefined ? { typeArgs } : {}) };
+        return {
+          kind: "struct",
+          typeName: tn,
+          fields: fieldExprs(e.init.items),
+          fieldNames: e.init.items.map((f) => f.name),
+          ...(isVariant ? { variant: path[path.length - 1] } : {}),
+          span: e.span,
+          ...(typeArgs !== undefined ? { typeArgs } : {}),
+        };
       }
       if (e.head.kind === "ArrayHead") {
         // S2.1b-2 N1：`[n]T { … }` 数组构造保型到 Core，定型为 array<elem>
@@ -575,6 +581,7 @@ export function desugarExpr(e: Expr): CoreExpr {
           kind: "alloc",
           typeName: op.head.type.path[op.head.type.path.length - 1] ?? "",
           fields: fieldExprs(op.init.items),
+          fieldNames: op.init.items.map((f) => f.name),
           span: e.span,
           ...(typeArgs !== undefined ? { typeArgs } : {}),
         };
