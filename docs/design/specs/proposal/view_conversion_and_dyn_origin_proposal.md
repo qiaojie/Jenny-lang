@@ -1,7 +1,7 @@
 # 取消视图隐式构造与统一栈 `dyn` 来源提案（P-25）
 
 > **提案编号**：P-25（`v2.2`，2026-11-06）
-> **状态**：评审通过，待用户拍板合入（附录 F）。修订历史：2026-11-06 用户已确认 [`s2_1b_r15_structural_plan.md`](../../../plan/s2_1b_r15_structural_plan.md) §3 的 Q1～Q6 及本提案评审新增的 Q7～Q10 全部按建议执行；`v2` 已闭环附录 A 的 B1/B2/M1～M3 与 Minor 1～5，`v2.1` 已按附录 C 定点复核意见修订 N1～N3、n1～n4，对账见附录 B 与附录 D；`v2.2` 由 claude-acceptance 经用户授权按附录 E 的 R1、r1 直接修订，见附录 F）
+> **状态**：评审通过，待用户拍板合入（附录 F）。修订历史：2026-11-06 用户已确认 [`s2_1b_r15_structural_plan.md`](../../../plan/s2_1b_r15_structural_plan.md) §3 的 Q1～Q6 及本提案评审新增的 Q7～Q10 全部按建议执行；`v2` 已闭环附录 A 的 B1/B2/M1～M3 与 Minor 1～5，`v2.1` 已按附录 C 定点复核意见修订 N1～N3、n1～n4，对账见附录 B 与附录 D；`v2.2` 由 claude-acceptance 经用户授权按附录 E 的 R1、r1 直接修订，见附录 F。
 > **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）——收回隐式借用视图构造、统一栈 `dyn` 的来源规则、明确块出口拦截块内局部令牌的诊断码，并新增内建方法 `[N]T.as_slice(self) -> []T`。
 > **来源**：[S2.1b-3 R15 不收敛报告](../../../tests/2026-11-05_s2_1b_3_convergence_report.md) §9（第 2 项、第 3.1 项、第 4.2 项）、[S2.1b-3 R15 结构收口计划](../../../plan/s2_1b_r15_structural_plan.md) §2 第 2 项 / §3 Q2～Q5 / §4 S1–S3。
 > **关联任务**：[`T-20261106-p25-proposal`](../../../handoff/T-20261106-p25-proposal.md)（提案起草与 `v2` 修订，`antigravity`）；[`T-20261104-r8-dict-fix`](../../../handoff/T-20261104-r8-dict-fix.md) / [`T-20261104-r8-dict-accept`](../../../handoff/T-20261104-r8-dict-accept.md)（独立评审、分段实施与独立验收）。
