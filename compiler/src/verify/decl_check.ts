@@ -1135,11 +1135,23 @@ function selectOpProvider(
   return null;
 }
 
-/** trait impl 实例匹配：`impl Tr for P` 中 P 覆盖 ty 的实体 */
-function traitImplMatch(idx: DeclIndex, trait: string, ty: TypeExpr): ImplEntity | null {
+/**
+ * trait impl 实例匹配：`impl Tr for P` 中 P 覆盖 ty、且 impl 形参约束满足的实体（next/01 §1.5 IT-2 第 5 条）。
+ * `boundsOk` 收到目标匹配得出的形参替换表，返回约束是否满足。检查器内一律经 `traitImplFor` 传入约束校验；
+ * 只有两处只看目标模式：模块级 `explicitEqFor`（判“类型头已有显式 Eq”，不看约束更保守），
+ * 以及擦除点在无匹配时区分 `E0512`（目标不匹配）和 `E0515`（匹配后约束不满足）。
+ */
+function traitImplMatch(
+  idx: DeclIndex,
+  trait: string,
+  ty: TypeExpr,
+  boundsOk: ((e: ImplEntity, theta: ReadonlyMap<string, TypeExpr>) => boolean) | null,
+): ImplEntity | null {
   for (const e of idx.implEntities) {
     if (e.trait !== trait) continue;
-    if (matchPat(e.target, ty, new Map(), new Set(e.tps), idx.typeAliases)) return e;
+    const theta = new Map<string, TypeExpr>();
+    if (!matchPat(e.target, ty, theta, new Set(e.tps), idx.typeAliases)) continue;
+    if (boundsOk === null || boundsOk(e, theta)) return e;
   }
   return null;
 }
@@ -1167,7 +1179,7 @@ function dropProviderFor(idx: DeclIndex, ty: TypeExpr): ImplProvider | null {
 
 /** 显式相等实现（实例级）：`impl Eq for P` 或 `@operator("==")` 提供者覆盖 ty */
 function explicitEqFor(idx: DeclIndex, ty: TypeExpr): boolean {
-  return traitImplMatch(idx, "Eq", ty) !== null || selectOpProvider(idx, "==", 2, ty) !== null;
+  return traitImplMatch(idx, "Eq", ty, null) !== null || selectOpProvider(idx, "==", 2, ty) !== null;
 }
 
 // ---------------- 类型小工具 ----------------
@@ -2068,8 +2080,14 @@ export function checkDeclRules(
       const dynPass = eraseTy.kind === "TypeDyn"
         || (eraseTy.kind === "TypeName" && (lastSeg(eraseTy) === "dyn" || lastSeg(eraseTy) === "mutdyn"));
       const unknown = eraseTy.kind === "TypeName" && (eraseTy.path[0] === "<opaque>" || (!knownName(lastSeg(eraseTy)) && !ctx.typeParams.has(lastSeg(eraseTy))));
-      if (!dynPass && !unknown && traitImplMatch(idx, traitName0, eraseTy) === null) {
-        diag(E0512, `\`${showType(eraseTy)}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, arg.span);
+      if (!dynPass && !unknown && traitImplFor(traitName0, eraseTy) === null) {
+        // IT-2 第 5、6 条：目标模式能匹配而约束不满足报 E0515（与方法调用、`<T: Tr>` 实参同码）；目标都不匹配报 E0512
+        const byPattern = traitImplMatch(idx, traitName0, eraseTy, null);
+        if (byPattern !== null) {
+          diag(E0515, `\`${showType(eraseTy)}\` 匹配 \`impl ${traitName0} for ${showType(byPattern.forType)}\` 的目标，但不满足该 impl 的形参约束，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, arg.span);
+        } else {
+          diag(E0512, `\`${showType(eraseTy)}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, arg.span);
+        }
       }
     }
   };
@@ -2172,11 +2190,11 @@ export function checkDeclRules(
         }
         if (FLOATS.has(n)) {
           if (traitName === "Eq" || traitName === "Ord" || traitName === "Hash") return false;
-          return traitImplMatch(idx, traitName, t) !== null;
+          return traitImplFor(traitName, t, tpBounds, depth) !== null;
         }
         if (SCALARS.has(n) || n === "str" || n === "String" || n === "literal" || n === "Ordering") {
           if (traitName === "Eq" || traitName === "Ord" || traitName === "Hash") return true;
-          return traitImplMatch(idx, traitName, t) !== null;
+          return traitImplFor(traitName, t, tpBounds, depth) !== null;
         }
         if (n === "Range" || n === "RangeInclusive") {
           const args = t.segArgs[t.segArgs.length - 1] ?? [];
@@ -2193,9 +2211,9 @@ export function checkDeclRules(
           return false;
         }
         if (n === "Vec" || n === "SlotBuf" || n === "SlotPut" || n === "AnyError" || idx.errors.has(n)) {
-          return traitImplMatch(idx, traitName, t) !== null;
+          return traitImplFor(traitName, t, tpBounds, depth) !== null;
         }
-        if (traitImplMatch(idx, traitName, t) !== null) return true;
+        if (traitImplFor(traitName, t, tpBounds, depth) !== null) return true;
         const stDecl = idx.structs.get(n);
         if (stDecl !== undefined) {
           if (traitName === "Ord") return false;
@@ -2408,6 +2426,41 @@ export function checkDeclRules(
     }
     return cands.has(typeHeadName(arg));
   };
+
+  /**
+   * IT-2 第 5 条：目标匹配得出替换表之后，校验 impl 头部每个形参的全部约束——trait bound 和候选类型集，
+   * 与方法调用处（R5-B11）同一口径。外层泛型形参是刚性的，按 `tpBounds` / 当前候选集判定（IT-2 第 3 条）。
+   * 不引用 `knownName`：`walkTypes` 在它初始化之前就会经 `satisfiesTrait` 走到这里。
+   * 未知类型名不放行（S2.1b 默认拒绝）；`<opaque>`、`Self` 由 `satisfiesTrait` / `satisfiesCandidateSet` 放行。
+   */
+  const implBoundsOk = (
+    e: ImplEntity,
+    theta: ReadonlyMap<string, TypeExpr>,
+    tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
+    depth: number,
+  ): boolean => {
+    for (const tp of e.decl.typeParams) {
+      if (tp.isConst) continue;
+      const arg = theta.get(tp.name);
+      if (arg === undefined || arg.kind === "TypeConstArg") continue;
+      const aE = expandTypeAlias(arg) ?? arg;
+      const reqSet = computeCandidateSet(tp, false);
+      if (reqSet !== null && !satisfiesCandidateSet(aE, reqSet, activeCandidateSets)) return false;
+      for (const b of tp.bounds ?? []) {
+        if (b.kind !== "TypeName" || idx.typeSets.has(lastSeg(b))) continue;
+        if (!satisfiesTrait(aE, lastSeg(b), tpBounds, depth + 1)) return false;
+      }
+    }
+    return true;
+  };
+
+  /** 检查器内的 trait impl 实例匹配：目标模式匹配且 impl 约束满足（擦除、`<T: Tr>` 实参、内建能力判定共用） */
+  const traitImplFor = (
+    trait: string,
+    ty: TypeExpr,
+    tpBounds: ReadonlyMap<string, ReadonlySet<string>> = ctx.typeParams,
+    depth = 0,
+  ): ImplEntity | null => traitImplMatch(idx, trait, ty, (e, theta) => implBoundsOk(e, theta, tpBounds, depth));
 
   const checkConstGenericArg = (
     arg: TypeExpr,

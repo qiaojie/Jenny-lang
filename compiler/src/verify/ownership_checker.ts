@@ -2507,8 +2507,10 @@ class Checker {
   }
 
   /**
-   * 同级字段 / 载荷按调用实参：前面求值出的视图来源进入本次预约，
-   * 后面的 own 报 E0201，mut 报 E0106。
+   * 同级字段 / 载荷（core/02 §2 第 2 条）：前面字段求值完成时，其 `Origin` 的根进入本次预约，
+   * 后面的 own 报 E0201，mut 报 E0106。只预约 `Origin` 的根：标量这类非视图字段求值时已复制，
+   * 没有 `Origin`，字段位置本身不进预约（R15-M1）。调用实参的位置预约在 `checkArg`，不在这里。
+   * 带 `own` 的字段剥掉 `own` 后同样预约产出值的 `Origin` 根（R15-B3），与 `checkArg` 的 own 分支一致。
    * 枚举载荷的 `own` 记在 CoreArg.mode 上，表达式本身不是 OwnExpr。
    * `mut` 不在这里改成预约。消费位上的 `mut` 仍交给后面的消费检查。
    */
@@ -2524,15 +2526,14 @@ class Checker {
       }
       const span = slot.span ?? cur.span;
       if (owned) {
-        const hit = this.reserveConflict(cur, "own", span) || this.ownHitsMutReserve(cur, span);
+        if (!this.reserveConflict(cur, "own", span)) this.ownHitsMutReserve(cur, span);
         this.ownPlace(cur);
-        if (hit) continue;
+        this.reserveOriginRoots(cur);
         continue;
       }
       // mut 记在实参模式上时仍走消费位检查。直接按 mut 预约会放过 `M.D(mut r)`，载荷把堆值移走后原槽再释放。
       this.consumeInit(slot.expr, false, slot.ty);
       this.reserveOriginRoots(slot.expr);
-      this.reserveAdd(slot.expr, "read");
     }
     this.callReserve = saved;
   }

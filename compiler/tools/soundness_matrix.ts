@@ -2637,9 +2637,175 @@ function r14DimCases(): R8Case[] {
   return out;
 }
 
+/**
+ * R15 S0（T-20261106-r15-s0）。期望按规范，不按当前编译器。
+ *
+ * 一、impl 约束（next/01 §1.5 IT-2 第 5、6 条；next/08 `E0512`、`E0515` 两行）：
+ *   目标模式匹配之后再校验 impl 形参约束。匹配上但约束不满足报 `E0515`，三条路径（擦除、`<T: Tr>` 实参、方法调用）一致；
+ *   目标模式不匹配，擦除报 `E0512`。
+ *   去向 × 实例：去向是 7 类擦除入口里能写成局部的 6 类（绑定、赋值、实参、字段、枚举载荷、数组元素）加返回位、
+ *   泛型约束实参、方法调用；实例是约束满足 / 不满足、刚性形参带约束 / 不带约束、嵌套递归（`Bo<Nw<_>>`）、类型集约束。
+ *   正例断言返回值：值由选中的 impl 决定（`Nw` 加 100，`Bo` 再加 1000，`Kx` 固定 53）。
+ * 二、同级字段预约（core/02 §2 第 2 条，2026-11-05：“其 `Origin` 的根”；R13 补充裁定第 1 条）：
+ *   字面量种类（结构、`new heap` 结构、元组、数组、枚举元组载荷、枚举记录载荷）× 前一字段的值形态 × 后一字段的动作。
+ *   这些形态在检查器里都走 `evalSiblings`（结构 / alloc、无算符 seq、arrlit、变体构造）。
+ *   标量字段求值时已复制，没有 `Origin`，后面的 `own` / `mut` 不受影响；正例断言返回值能区分求值次序。
+ *   带 `own` 的视图来源（`own mkn(a.as_slice())`、`own a.as_slice()`）剥掉 `own` 后照常预约 `Origin` 的根。
+ *
+ * 放不进去的组合：
+ * - 返回位的栈 `dyn` 借形参或局部，正例会撞返回逃逸，只生成反例。刚性形参的返回位同理不生成。
+ * - 元组字面量须标注类型（`E0311`），统一写标注；元组没有取字段的写法，元组正例只断言运行干净。
+ * - 数组元素同型：`own` 根的数组格要两个元素都是 `Nw<S>`，后一个元素用 `kn(mut a, b.as_slice())` 产出。
+ */
+function r15s0Cases(): R8Case[] {
+  const out: R8Case[] = [];
+  // ---- 一、impl 约束 ----
+  const preB = [
+    "struct S { s: []i64 }",
+    "trait Rd { fn r(self) -> i64 }",
+    "impl Rd for S { fn r(self) -> i64 { return self.s[0] } }",
+    "struct Bx { n: i64 }",
+    "impl Rd for Bx { fn r(self) -> i64 { return self.n } }",
+    "struct Nw<T> { v: T }",
+    "struct Bo<T> { v: T }",
+    "struct Kx<T> { v: T }",
+    "trait Tq { fn q(self) -> i64 }",
+    "impl Tq for i64 { fn q(self) -> i64 { return self } }",
+    "impl<T: Rd> Tq for Nw<T> { fn q(self) -> i64 { return self.v.r() + 100 } }",
+    "impl<T: Tq> Tq for Bo<T> { fn q(self) -> i64 { return self.v.q() + 1000 } }",
+    "impl<T: i64 | u8> Tq for Kx<T> { fn q(self) -> i64 { return 53 } }",
+    "fn td(x: dyn Tq) -> i64 { return x.q() }",
+    "fn need<T: Tq>(x: T) -> i64 { return x.q() }",
+    "struct Hb { d: dyn Tq }",
+    "enum Ed { A(dyn Tq), B }",
+  ].join("\n");
+  // 实例：id、类型、构造、期望（null = 拒绝 E0515）
+  const insts: readonly (readonly [string, string, string, string | null])[] = [
+    ["sat", "Nw<Bx>", "Nw<Bx> { v: Bx { n: 7 } }", "107"],
+    ["unsat", "Nw<i64>", "Nw<i64> { v: 1 }", null],
+    ["nest", "Bo<Nw<Bx>>", "Bo<Nw<Bx>> { v: Nw<Bx> { v: Bx { n: 7 } } }", "1107"],
+    ["nestbad", "Bo<Nw<i64>>", "Bo<Nw<i64>> { v: Nw<i64> { v: 1 } }", null],
+    ["set", "Kx<i64>", "Kx<i64> { v: 3 }", "53"],
+    ["setbad", "Kx<bool>", "Kx<bool> { v: true }", null],
+  ];
+  const sites: readonly (readonly [string, string])[] = [
+    ["bind", "val d: dyn Tq = w; return d.q()"],
+    ["asg", "val z: i64 = 0; var d: dyn Tq = z; d = w; return d.q()"],
+    ["arg", "return td(w)"],
+    ["field", "val h: Hb = Hb { d: w }; return h.d.q()"],
+    ["enum", "val e: Ed = Ed.A(w); return match e { Ed.A(d) -> { d.q() } Ed.B -> { 0 } }"],
+    ["arr", "val t: [1]dyn Tq = [w]; return t[0].q()"],
+    ["need", "return need(w)"],
+    ["method", "return w.q()"],
+  ];
+  for (const [iid, ty, ctor, ret] of insts) {
+    for (const [sid, body] of sites) {
+      const src = `${preB}\nfn f() -> i64 { val w: ${ty} = ${ctor}; ${body} }`;
+      out.push(ret === null
+        ? { id: `r15s0/bound/${iid}/${sid}`, src, expect: "reject", code: "E0515" }
+        : { id: `r15s0/bound/${iid}/${sid}`, src, expect: "accept", ret });
+    }
+    if (ret === null) {
+      out.push({
+        id: `r15s0/bound/${iid}/ret`,
+        src: `${preB}\nfn mk(w: ${ty}) -> dyn Tq { return w }\nfn f() -> i64 { val w: ${ty} = ${ctor}; return mk(w).q() }`,
+        expect: "reject",
+        code: "E0515",
+      });
+    }
+  }
+  // 刚性形参：外层 `U: Rd` 满足 impl 约束；不带约束的 `U` 不满足（IT-2 第 3 条）
+  for (const [sid, body] of sites) {
+    out.push({
+      id: `r15s0/bound/rigid/${sid}`,
+      src: `${preB}\nfn g<U: Rd>(w: Nw<U>) -> i64 { ${body} }\nfn f() -> i64 { return g(Nw<Bx> { v: Bx { n: 7 } }) }`,
+      expect: "accept",
+      ret: "107",
+    });
+    out.push({
+      id: `r15s0/bound/rigidbad/${sid}`,
+      src: `${preB}\nfn g<U>(w: Nw<U>) -> i64 { ${body} }\nfn f() -> i64 { return g(Nw<Bx> { v: Bx { n: 7 } }) }`,
+      expect: "reject",
+      code: "E0515",
+    });
+  }
+  // 目标模式不匹配：擦除报 E0512（对照）
+  out.push({
+    id: "r15s0/bound/nomatch/bind",
+    src: `${preB}\nfn f() -> i64 { val w: Bx = Bx { n: 7 }; val d: dyn Tq = w; return d.q() }`,
+    expect: "reject",
+    code: "E0512",
+  });
+
+  // ---- 二、同级字段预约 ----
+  const preS = [
+    "struct S { s: []i64 }",
+    "struct Nw<T> { v: T }",
+    "fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }",
+    "fn mkn(s: []i64) -> Nw<S> { return Nw<S> { v: S { s: s } } }",
+    "fn kn(mut v: Vec<i64>, s: []i64) -> Nw<S> { v.clear(); return mkn(s) }",
+    "fn cl3(mut v: Vec<i64>) -> i64 { v.clear(); return 3 }",
+    "fn kv(own v: Vec<i64>) -> i64 { return 4 }",
+    "fn inc2(mut x: i64) -> i64 { x = x + 1; return x }",
+    "struct Pi { n: i64, o: Vec<i64> }",
+    "struct Pi2 { n: i64, h: Pi }",
+    "struct Pm { n: i64, m: i64 }",
+    "struct Psn { w: Nw<S>, o: Vec<i64> }",
+    "struct Pn2 { w: Nw<S>, n: i64 }",
+    "struct Ps { s: []i64, o: Vec<i64> }",
+    "enum Ei { A(i64, Vec<i64>), B }",
+    "enum Em { A(i64, i64), B }",
+    "enum Ewn { A(Nw<S>, Vec<i64>), B }",
+    "enum Ewm { A(Nw<S>, i64), B }",
+    "enum Er { A { n: i64, o: Vec<i64> }, B }",
+    "enum Erw { A { w: Nw<S>, o: Vec<i64> }, B }",
+    "enum Erm { A { w: Nw<S>, n: i64 }, B }",
+  ].join("\n");
+  const okS = (id: string, body: string, ret?: string): void => {
+    out.push({ id: `r15s0/sib/${id}`, src: `${preS}\nfn f() -> i64 { ${body} }`, expect: "accept", ...(ret !== undefined ? { ret } : {}) });
+  };
+  const rejS = (id: string, body: string, code: string): void => {
+    out.push({ id: `r15s0/sib/${id}`, src: `${preS}\nfn f() -> i64 { ${body} }`, expect: "reject", code });
+  };
+  const va = "var a: Vec<i64> = mkv7();";
+  const vab = "var a: Vec<i64> = mkv7(); val b: Vec<i64> = mkv7();";
+  // 标量字段（M1）：下标、字段、标量绑定 × own / mut
+  okS("struct/idx/own", `${va} val g = Pi { n: a[0], o: own a }; return g.n`, "7");
+  okS("struct/idx/mut", `${va} val g = Pm { n: a[0], m: cl3(mut a) }; return g.n * 10 + g.m`, "73");
+  okS("struct/fld/own", `var q: Pi = Pi { n: 5, o: mkv7() }; val g = Pi2 { n: q.n, h: own q }; return g.n * 10 + g.h.n`, "55");
+  okS("struct/var/mut", `var n: i64 = 5; val g = Pm { n: n, m: inc2(mut n) }; return g.n * 10 + g.m`, "56");
+  okS("tuple/idx/own", `${va} val g: (i64, Vec<i64>) = (a[0], own a); return 1`);
+  okS("tuple/var/mut", `var n: i64 = 5; val g: (i64, i64) = (n, inc2(mut n)); return n`, "6");
+  okS("arr/idx/mut", `${va} val g: [2]i64 = [a[0], cl3(mut a)]; return g[0] * 10 + g[1]`, "73");
+  okS("arr/var/mut", `var n: i64 = 5; val g: [2]i64 = [n, inc2(mut n)]; return g[0] * 10 + g[1]`, "56");
+  okS("enum/idx/own", `${va} val g: Ei = Ei.A(a[0], own a); return match g { Ei.A(x, o) -> { x } Ei.B -> { 0 } }`, "7");
+  okS("enum/var/mut", `var n: i64 = 5; val g: Em = Em.A(n, inc2(mut n)); return match g { Em.A(x, y) -> { x * 10 + y } Em.B -> { 0 } }`, "56");
+  okS("erec/idx/own", `${va} val g: Er = Er.A { n: a[0], o: own a }; return match g { Er.A { n, o } -> { n } Er.B -> { 0 } }`, "7");
+  okS("heap/idx/own", `${va} val h: heap Pi = new heap Pi { n: a[0], o: own a }; return h.n`, "7");
+  okS("heap/idx/mut", `${va} val h: heap Pm = new heap Pm { n: a[0], m: cl3(mut a) }; return h.n * 10 + h.m`, "73");
+  // 带 own 的视图来源（B3）：剥掉 own 后预约 Origin 的根
+  rejS("struct/owncall/own", `${va} val g = Psn { w: own mkn(a.as_slice()), o: own a }; return g.w.v.s[0]`, "E0201");
+  rejS("struct/owncall/mut", `${va} val g = Pn2 { w: own mkn(a.as_slice()), n: cl3(mut a) }; return g.w.v.s[0]`, "E0106");
+  rejS("struct/owncall/owncall", `${va} val g = Pn2 { w: own mkn(a.as_slice()), n: kv(own a) }; return g.w.v.s[0]`, "E0201");
+  rejS("struct/ownview/own", `${va} val g = Ps { s: own a.as_slice(), o: own a }; return g.s[0]`, "E0201");
+  rejS("tuple/owncall/own", `${va} val g: (Nw<S>, Vec<i64>) = (own mkn(a.as_slice()), own a); return 1`, "E0201");
+  rejS("tuple/owncall/mut", `${va} val g: (Nw<S>, i64) = (own mkn(a.as_slice()), cl3(mut a)); return 1`, "E0106");
+  rejS("arr/owncall/mut", `${vab} val g: [2]Nw<S> = [own mkn(a.as_slice()), kn(mut a, b.as_slice())]; return g[0].v.s[0]`, "E0106");
+  rejS("enum/owncall/own", `${va} val g: Ewn = Ewn.A(own mkn(a.as_slice()), own a); return match g { Ewn.A(w, o) -> { w.v.s[0] } Ewn.B -> { 0 } }`, "E0201");
+  rejS("enum/owncall/mut", `${va} val g: Ewm = Ewm.A(own mkn(a.as_slice()), cl3(mut a)); return match g { Ewm.A(w, n) -> { w.v.s[0] } Ewm.B -> { 0 } }`, "E0106");
+  rejS("erec/owncall/own", `${va} val g: Erw = Erw.A { w: own mkn(a.as_slice()), o: own a }; return 1`, "E0201");
+  rejS("erec/owncall/mut", `${va} val g: Erm = Erm.A { w: own mkn(a.as_slice()), n: cl3(mut a) }; return 1`, "E0106");
+  // 对照：不写 own 的同一形态（已拒绝），以及根不同的 own 调用（接受）
+  rejS("struct/call/own", `${va} val g = Psn { w: mkn(a.as_slice()), o: own a }; return g.w.v.s[0]`, "E0201");
+  okS("struct/owncall/other", `${vab} val g = Psn { w: own mkn(b.as_slice()), o: own a }; return g.w.v.s[0] * 10 + g.o.len().as<i64>()`, "71");
+  okS("arr/owncall/other", `${vab} var c: Vec<i64> = mkv7(); val g: [2]Nw<S> = [own mkn(b.as_slice()), kn(mut c, a.as_slice())]; return g[0].v.s[0] * 10 + c.len().as<i64>()`, "70");
+  okS("enum/owncall/other", `${vab} val g: Ewm = Ewm.A(own mkn(b.as_slice()), cl3(mut a)); return match g { Ewm.A(w, n) -> { w.v.s[0] * 10 + n } Ewm.B -> { 0 } }`, "73");
+  return out;
+}
+
 function r8MatrixCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
-  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases(), ...r11m1Cases(), ...r12Cases(), ...r13ProbeCases(), ...r13DimCases(), ...r14ProbeCases(), ...r14DimCases()]) {
+  for (const c of [...R8_CASES, ...R9_CASES, ...R10_CASES, ...r9LayoutCases(), ...r11Cases(), ...r11m1Cases(), ...r12Cases(), ...r13ProbeCases(), ...r13DimCases(), ...r14ProbeCases(), ...r14DimCases(), ...r15s0Cases()]) {
     out.push({
       cell: { id: c.id, source: c.src, expect: c.expect, expectCode: c.code, expectRet: c.ret, expectOutcome: c.outcome, fresh: c.fresh, forbid: c.forbid },
       unit: unitOf(`type/${c.id}`, c.src),
