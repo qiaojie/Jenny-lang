@@ -13,7 +13,8 @@ import os, re, sys
 
 FILES = ["verify/decl_check.ts", "verify/ownership_checker.ts", "backend/js/gen.ts",
          "hir/desugar.ts", "verify/effect_inferencer.ts", "verify/bounds_prover.ts",
-         "resolve/resolver.ts", "sema/type_id.ts", "sema/types.ts"]
+         "resolve/resolver.ts", "sema/type_id.ts", "sema/types.ts",
+         "../runtime/jrt.ts"]   # jrt 在 compiler/runtime/ 下，不在 src/ 里（2026-11-06 S3 验收时补上）
 SHAPE = re.compile(r'"(IfExpr|MatchExpr|CatchExpr|GroupExpr|PipeExpr)"|op === "\?\?"|"branch"|"coalesce"')
 TABLE = re.compile(r'new (Weak)?(Map|Set)<\s*(Core)?(Expr|Stmt|CoreExpr|ModuleFile|Node)\b')
 ROUND = re.compile(r'//.*(\bR[0-9]+(-[A-Z][0-9]+)?\b|复验|验收 ?B[0-9]|验收修复)|/\*.*(\bR[0-9]+(-[A-Z][0-9]+)?\b|复验)')

@@ -1,0 +1,150 @@
+// R15 S3 验收留出探针（claude-acceptance，2026-11-06）。依据 P-25 v2.2 §2.2、§3；入口 fn f()。期望写的是 P-25 落地后的语义。
+//# F1 返回 dyn 的调用结果再绑定 | 期望 接受 3 | DO-2
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn g() -> dyn Tq { return "abc" }
+fn f() -> i64 { val d: dyn Tq = g(); return d.q() }
+//# F2 dyn 形参转发后绑定 | 期望 接受 7 | DO-2
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn f() -> i64 { val p: P = P { x: 7 }; val d: dyn Tq = p; val e: dyn Tq = pass(d); return e.q() }
+//# F3 局部 dyn 复制 | 期望 接受 7 | DO-2
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn f() -> i64 { val p: P = P { x: 7 }; val d: dyn Tq = p; val e: dyn Tq = d; return e.q() }
+//# F4 dyn 存进结构字段 | 期望 接受 7 | DO-2
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+struct H { d: dyn Tq }
+fn f() -> i64 { val p: P = P { x: 7 }; val d: dyn Tq = p; val h: H = H { d: d }; return h.d.q() }
+//# F5 返回 dyn 的调用结果直接调用 | 期望 接受 3 | DO-2
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn g() -> dyn Tq { return "abc" }
+fn f() -> i64 { return g().q() }
+//# F6 dyn 实参传给 dyn 形参 | 期望 接受 7 | DO-2
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn use(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 { val p: P = P { x: 7 }; val d: dyn Tq = p; return use(d) }
+//# F7 dyn 形参返回后再传给 dyn 形参 | 期望 接受 7 | DO-2
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn use(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 { val p: P = P { x: 7 }; val d: dyn Tq = p; return use(pass(d)) }
+//# F8 dyn 存进数组元素 | 期望 接受 7 | DO-2
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+fn f() -> i64 { val p: P = P { x: 7 }; val d: dyn Tq = p; val a: [1]dyn Tq = [d]; return a[0].q() }
+//# M1 具名 str 槽擦除后原变量照常可用 | 期望 接受 6 | §3 第 2 条：就地规范化不改变 s 的值
+trait Tq { fn q(self) -> i64 }
+trait Tm { fn inc(mut self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tm for P { fn inc(mut self) -> i64 { self.x = self.x + 1; return self.x } }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+fn f() -> i64 { var s: str = "abc"; val d: dyn Tq = s; return s.len().as<i64>() + d.q() }
+//# M2 擦除后原 str 照常比较 | 期望 接受 1 | 同上
+trait Tq { fn q(self) -> i64 }
+trait Tm { fn inc(mut self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tm for P { fn inc(mut self) -> i64 { self.x = self.x + 1; return self.x } }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+fn f() -> i64 { val s: str = "abc"; val d: dyn Tq = s; if s == "abc" { return d.q() - 2 } return 0 }
+//# M3 分支里的字面量作实参擦除 | 期望 接受 3 | §3 第 2 条：语句临时槽里的静态串取静态头
+trait Tq { fn q(self) -> i64 }
+trait Tm { fn inc(mut self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tm for P { fn inc(mut self) -> i64 { self.x = self.x + 1; return self.x } }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+fn f() -> i64 { val c: bool = true; return td(if c { "abc" } else { "de" }) }
+//# M4 字面量直接擦除进绑定 | 期望 接受 3 | DO-1 字面量一款（Q7）
+trait Tq { fn q(self) -> i64 }
+trait Tm { fn inc(mut self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tm for P { fn inc(mut self) -> i64 { self.x = self.x + 1; return self.x } }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+fn f() -> i64 { val d: dyn Tq = "abc"; return d.q() }
+//# M5 枚举源擦除 | 期望 接受 7 | DO-1
+trait Tq { fn q(self) -> i64 }
+trait Tm { fn inc(mut self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tm for P { fn inc(mut self) -> i64 { self.x = self.x + 1; return self.x } }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+enum E { A(i64), B }
+impl Tq for E { fn q(self) -> i64 { return match self { E.A(n) -> { n } E.B -> { 0 } } } }
+fn f() -> i64 { val e: E = E.A(7); val d: dyn Tq = e; return d.q() }
+//# M6 有存储记录擦除后读 | 期望 接受 7 | DO-1
+trait Tq { fn q(self) -> i64 }
+trait Tm { fn inc(mut self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tm for P { fn inc(mut self) -> i64 { self.x = self.x + 1; return self.x } }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+fn f() -> i64 { val p: P = P { x: 7 }; val d: dyn Tq = p; return d.q() }
+//# M7 mut dyn 写透源记录 | 期望 接受 8 | DO-3：内层块结束后读宿主
+trait Tq { fn q(self) -> i64 }
+trait Tm { fn inc(mut self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tm for P { fn inc(mut self) -> i64 { self.x = self.x + 1; return self.x } }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+fn f() -> i64 { var p: P = P { x: 7 }; if true { val d: mut dyn Tm = p; val k: i64 = d.inc() } return p.x }
+//# M8 heap dyn 不受影响 | 期望 接受 7 | DO-3：heap dyn 规则不变
+trait Tq { fn q(self) -> i64 }
+trait Tm { fn inc(mut self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tm for P { fn inc(mut self) -> i64 { self.x = self.x + 1; return self.x } }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+fn f() -> i64 { val h: heap dyn Tq = new heap P { x: 7 }; return h.q() }
+//# M9 dyn 槽重新指向 | 期望 接受 9 | DO-4 收窄 2 的补救写法
+trait Tq { fn q(self) -> i64 }
+trait Tm { fn inc(mut self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tm for P { fn inc(mut self) -> i64 { self.x = self.x + 1; return self.x } }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+fn f() -> i64 { val p: P = P { x: 7 }; val q: P = P { x: 9 }; var d: dyn Tq = p; d = q; return d.q() }
+//# M10 只含字面量的视图记录擦除后读 | 期望 接受 3 | DO-1：只含视图的记录不再特殊
+trait Tq { fn q(self) -> i64 }
+trait Tm { fn inc(mut self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+impl Tq for P { fn q(self) -> i64 { return self.x } }
+impl Tm for P { fn inc(mut self) -> i64 { self.x = self.x + 1; return self.x } }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+struct Sv { t: str }
+impl Tq for Sv { fn q(self) -> i64 { return self.t.len().as<i64>() } }
+fn f() -> i64 { val r: Sv = Sv { t: "abc" }; val d: dyn Tq = r; return d.q() }
