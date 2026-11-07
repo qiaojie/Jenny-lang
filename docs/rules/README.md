@@ -15,6 +15,7 @@
 | 文件 | 何时读 |
 | :--- | :--- |
 | [`implementation_sop.md`](./implementation_sop.md) | 实施切片、修复验收发现 |
+| [`compiler_architecture_guide.md`](./compiler_architecture_guide.md) | 定位编译器代码、检索大文件行号地标、查跨阶段数据流与历史避坑指南 |
 | [`spec_change_sop.md`](./spec_change_sop.md) | 添加或修改语言规则、文法、诊断、属性、内建 |
 | [`agent_collaboration.md`](./agent_collaboration.md) | 接任务、派任务、提交标记、交接文档、任务日志 |
 | [`git_commit.md`](./git_commit.md) | 提交格式和顺序 |

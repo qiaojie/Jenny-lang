@@ -15,6 +15,7 @@
 | 要做什么 | 读什么 |
 | :--- | :--- |
 | 实施切片、修复验收发现 | [`implementation_sop.md`](./docs/rules/implementation_sop.md)（Devin 用 `/jenny-slice`） |
+| 检索编译器代码、查架构与避坑指南 | [`compiler_architecture_guide.md`](./docs/rules/compiler_architecture_guide.md) |
 | 添加或修改语言规则、文法、诊断、属性、内建 | [`spec_change_sop.md`](./docs/rules/spec_change_sop.md) |
 | 接任务、派任务 | [`agent_collaboration.md`](./docs/rules/agent_collaboration.md) |
 | 提交 Git | [`git_commit.md`](./docs/rules/git_commit.md) |
