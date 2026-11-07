@@ -1,0 +1,159 @@
+// R15 S4 验收留出探针（claude-acceptance，2026-11-07）。格式同 S4 语法糖探针：`//# ID | 说明`，入口 fn f() -> i64。
+// 进 zero_diff 的 probe 集：括号（fn 类型字段、同名字段与方法、加括号的接收者 / 实参 / 视图初值 / own 源）、字段简写（搬走、视图、类型不符）、
+// 管道（具名占位、链、占位不在首位且形参为 mut / own）。占位不在首位的 C1～C4 补的是 zero_diff 原输入集的覆盖缺口：把 borrow_cfg 管道的 `at` 改为恒 0，原输入集差异 0，这几条会变。
+// 不收：经用户裁定会与基准不同的 A10a（简写类型不符）、A11b（简写名字是函数）、A17a（加括号的 heap 记录含视图）；会让检查器崩溃的 A12a（`x |> g(_, _)`，台账 D23）。
+//# A01a | fn 类型字段，直接调用
+fn inc(x: i64) -> i64 { return x + 1 }
+struct S { g: fn(i64) -> i64 }
+fn f() -> i64 { val s = S { g: inc }; return s.g(1) }
+//# A01b | fn 类型字段，加括号调用
+fn inc(x: i64) -> i64 { return x + 1 }
+struct S { g: fn(i64) -> i64 }
+fn f() -> i64 { val s = S { g: inc }; return (s.g)(1) }
+//# A02a | 字段与方法同名，直接调用
+fn inc(x: i64) -> i64 { return x + 1 }
+struct S { m: fn(i64) -> i64 }
+impl S { fn m(self, x: i64) -> i64 { return x + 100 } }
+fn f() -> i64 { val s = S { m: inc }; return s.m(1) }
+//# A02b | 字段与方法同名，加括号调用
+fn inc(x: i64) -> i64 { return x + 1 }
+struct S { m: fn(i64) -> i64 }
+impl S { fn m(self, x: i64) -> i64 { return x + 100 } }
+fn f() -> i64 { val s = S { m: inc }; return (s.m)(1) }
+//# A03a | 加括号的接收者 push 后读旧视图
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 1); val s: []i64 = v.as_slice(); (v).push(own 2); return s[0] }
+//# A03b | 不加括号对照
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 1); val s: []i64 = v.as_slice(); v.push(own 2); return s[0] }
+//# A03c | 加括号接收者的合法 push
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); (v).push(own 1); (v).push(own 2); return (v).len().as<i64>() }
+//# A04a | own 加括号实参后再用
+fn eat(own s: String) -> i64 { return 0 }
+fn f() -> i64 { val s = String.from_str("ab"); eat(own (s)); return s.len() }
+//# A04b | own 不加括号对照
+fn eat(own s: String) -> i64 { return 0 }
+fn f() -> i64 { val s = String.from_str("ab"); eat(own s); return s.len() }
+//# A05a | mut 加括号实参
+fn bump(mut x: i64) { x = x + 1 }
+fn f() -> i64 { var x: i64 = 1; bump(mut (x)); return x }
+//# A05b | mut 不加括号对照
+fn bump(mut x: i64) { x = x + 1 }
+fn f() -> i64 { var x: i64 = 1; bump(mut x); return x }
+//# A06a | 加括号的视图初值后 push
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 1); val s: []i64 = (v.as_slice()); v.push(own 2); return s[0] }
+//# A06b | 双层括号
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 1); val s: []i64 = ((v).as_slice()); v.push(own 2); return s[0] }
+//# A07a | 括号赋值目标字段
+struct P { a: i64 }
+fn f() -> i64 { var p = P { a: 1 }; (p).a = 3; return p.a }
+//# A07b | 括号赋值目标整体
+fn f() -> i64 { var x: i64 = 1; (x) = 3; return x }
+//# A08a | 简写字段搬走 unique 后再用
+struct P { s: String }
+fn f() -> i64 { val s = String.from_str("ab"); val p = P { s }; return s.len() }
+//# A08b | 显式字段对照
+struct P { s: String }
+fn f() -> i64 { val s = String.from_str("ab"); val p = P { s: s }; return s.len() }
+//# A08c | 简写合法
+struct P { s: String }
+fn f() -> i64 { val s = String.from_str("ab"); val p = P { s }; return p.s.len() }
+//# A09a | 简写视图逃逸到返回
+struct P { s: []i64 }
+fn mk() -> P { var v: Vec<i64> = Vec.new(); v.push(own 1); val s: []i64 = v.as_slice(); return P { s } }
+fn f() -> i64 { return 0 }
+//# A09b | 显式视图逃逸对照
+struct P { s: []i64 }
+fn mk() -> P { var v: Vec<i64> = Vec.new(); v.push(own 1); val s: []i64 = v.as_slice(); return P { s: s } }
+fn f() -> i64 { return 0 }
+//# A10b | 显式类型不符
+struct P { x: i64 }
+fn f() -> i64 { val x: bool = true; val p = P { x: x }; return 0 }
+//# A11a | 枚举变体记录简写
+enum E { V { x: i64 }, W }
+fn f() -> i64 { val x: i64 = 5; val e = E.V { x }; match e { E.V { x } -> { return x }
+ E.W -> { return 0 } } }
+//# A12b | 管道具名占位
+fn g(a: i64, b: i64) -> i64 { return a - b }
+fn f() -> i64 { val x: i64 = 10; return x |> g(a: 1, b: _) }
+//# A12c | 管道链
+fn g(a: i64) -> i64 { return a + 1 }
+fn h(a: i64, b: i64) -> i64 { return a * b }
+fn f() -> i64 { val x: i64 = 2; return x |> g() |> h(3, _) }
+//# A12d | 管道 mut 合成后旧视图
+fn add(mut v: Vec<i64>, x: i64) { v.push(own x) }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 1); val s: []i64 = v.as_slice(); v |> add(2); return s[0] }
+//# A12e | 管道左端加括号
+fn g(a: i64) -> i64 { return a + 1 }
+fn f() -> i64 { val x: i64 = 2; return (x) |> g() }
+//# A12f | 管道 own 形参不合成
+fn eat(own s: String) -> i64 { return 0 }
+fn f() -> i64 { val s = String.from_str("ab"); return s |> eat() }
+//# A13a | 闭包加括号直接调用
+fn f() -> i64 { return (fn(x: i64) -> i64 => x + 1)(2) }
+//# A13b | 括号下标
+fn f() -> i64 { var a: [3]i64 = [1, 2, 3]; return (a)[1] }
+//# A13c | 括号下标写
+fn f() -> i64 { var a: [3]i64 = [1, 2, 3]; (a)[1] = 9; return a[1] }
+//# A14a | 类型常量实参加括号
+struct B<T, const N: isize> { x: T }
+fn f() -> i64 { val b: B<i64, (2 + 2)> = B { x: 1 }; return b.x }
+//# A14b | 数组长度加括号
+fn f() -> i64 { val a: [(1 + 2)]i64 = [1, 2, 3]; return a[2] }
+//# A15a | match 被测值加括号
+enum E { A, B }
+fn f() -> i64 { val e = E.B; match (e) {
+ E.A -> { return 1 }
+ E.B -> { return 2 } } }
+//# A15b | return 分支加括号
+fn f() -> i64 { val c: bool = true; return (if c { 1 } else { 2 }) }
+//# A16a | 括号可空链
+struct P { a: i64 }
+fn f() -> i64 { val p: P? = P { a: 4 }; return (p)?.a ?? 0 }
+//# A17b | 加括号 heap 闭包借用捕获（T4 第 10 处）
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); val h = new heap (fn[v]() -> i64 => v.len().as<i64>()); return 0 }
+//# A18a | 加括号的 own 返回值再用
+fn mk() -> String { return String.from_str("ab") }
+fn eat(own s: String) -> i64 { return s.len().as<i64>() }
+fn f() -> i64 { return eat(own (mk())) }
+//# A18b | 括号包住 move 源
+fn eat(own s: String) -> i64 { return 0 }
+fn f() -> i64 { val s = String.from_str("ab"); val t = (s); eat(own t); return s.len().as<i64>() }
+//# B08a | 简写搬走 String 后再用
+struct P { s: String }
+fn f() -> i64 { val s = String.from_str("ab"); val p: P = P { s }; return s.len().as<i64>() }
+//# B08b | 显式对照
+struct P { s: String }
+fn f() -> i64 { val s = String.from_str("ab"); val p: P = P { s: s }; return s.len().as<i64>() }
+//# B08c | 简写合法
+struct P { s: String }
+fn f() -> i64 { val s = String.from_str("ab"); val p: P = P { s }; return p.s.len().as<i64>() }
+//# B08d | 简写 own 搬走后再用
+struct P { s: String }
+fn f() -> i64 { val s = String.from_str("ab"); val p: P = P { s: own s }; return s.len().as<i64>() }
+//# B18b | 括号包住 move 源
+fn eat(own s: String) -> i64 { return 0 }
+fn f() -> i64 { val s = String.from_str("ab"); val t: String = (s); eat(own t); return s.len().as<i64>() }
+//# B18c | 括号包住 own 源
+fn eat(own s: String) -> i64 { return 0 }
+fn f() -> i64 { val s = String.from_str("ab"); val t: String = (own s); eat(own t); return s.len().as<i64>() }
+//# B17b | 加括号 heap 闭包借用捕获（T4 第 10 处）
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); val h: heap fn() -> i64 = new heap (fn[v]() -> i64 => v.len().as<i64>()); return 0 }
+//# B17c | 不加括号对照
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); val h: heap fn() -> i64 = new heap fn[v]() -> i64 => v.len().as<i64>(); return 0 }
+//# B19a | 简写视图进 heap
+struct P { s: []i64 }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 3); val s: []i64 = v.as_slice(); val h: heap P = new heap P { s }; return 0 }
+//# B19b | 简写视图后 push 再读
+struct P { s: []i64 }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 3); val s: []i64 = v.as_slice(); val p: P = P { s }; v.push(own 4); return p.s[0] }
+//# C1 | 管道占位在第 2 位，mut 形参，旧视图
+fn add(x: i64, mut v: Vec<i64>) { v.push(own 1) }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 1); val s: []i64 = v.as_slice(); v |> add(2, _); return s[0] }
+//# C2 | 对照：直接调用
+fn add(x: i64, mut v: Vec<i64>) { v.push(own 1) }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 1); val s: []i64 = v.as_slice(); add(2, mut v); return s[0] }
+//# C3 | 管道占位在第 2 位，own 形参后再用
+fn eat(x: i64, own s: String) -> i64 { return x }
+fn f() -> i64 { val s = String.from_str("ab"); val n: i64 = s |> eat(1, _); return s.len().as<i64>() }
+//# C4 | 管道占位在第 2 位，合法 mut
+fn add(x: i64, mut v: Vec<i64>) { v.push(own 1) }
+fn f() -> i64 { var v: Vec<i64> = Vec.new(); v |> add(2, _); v |> add(3, _); return v.len().as<i64>() }

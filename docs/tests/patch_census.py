@@ -9,6 +9,7 @@
 #   R  带验收轮次或复验修复标记的注释行（R<数字>、复验、验收 B<数字>、验收修复）
 #   W  对表达式种类做 switch 的遍历入口数（switch (x.kind)）
 #   K  类上的可变成员字段（private x = … / private x: … = …），常见于跨调用传信息的侧信道状态
+#   G  读语法糖标记的行：`.grouped`、`.pipe`（S4 起括号、管道去糖后留在 Core 上的痕迹；S4 验收补，S 项看不到它们）
 import os, re, sys
 
 FILES = ["verify/decl_check.ts", "verify/ownership_checker.ts", "backend/js/gen.ts",
@@ -20,6 +21,7 @@ SHAPE = re.compile(r'"(IfExpr|MatchExpr|CatchExpr|GroupExpr|PipeExpr)"|op === "\
 TABLE = re.compile(r'new (Weak)?(Map|Set)<\s*(Core|Bc)?(Expr|Stmt|CoreExpr|ModuleFile|Node)\b')   # S4：旧 Core 的 CoreExpr 改名 BcExpr
 ROUND = re.compile(r'//.*(\bR[0-9]+(-[A-Z][0-9]+)?\b|复验|验收 ?B[0-9]|验收修复)|/\*.*(\bR[0-9]+(-[A-Z][0-9]+)?\b|复验)')
 SWITCH = re.compile(r'switch \(\s*[a-zA-Z_.]+\.kind\s*\)')
+SUGAR = re.compile(r'\.(grouped|pipe)\b')
 FIELD = re.compile(r'^\s+private\s+(?!readonly)[A-Za-z_]\w*\s*(:[^=(]*)?=')
 FUNC = re.compile(r'^\s*(?:private |public |static |export )*(?:function\s+([A-Za-z_]\w*)|(?:const|let)\s+([A-Za-z_]\w*)\s*=\s*(?:\(|function)|([A-Za-z_]\w*)\s*\([^)]*\)\s*(?::[^{]*)?\{\s*$)')
 
@@ -29,7 +31,7 @@ def census(root):
         p = os.path.join(root, "src", rel)
         if not os.path.exists(p):
             continue
-        s = t = r = w = k = 0
+        s = t = r = w = k = g = 0
         fns = set(); cur = "<顶层>"
         for line in open(p, encoding="utf-8"):
             m = FUNC.match(line)
@@ -41,11 +43,12 @@ def census(root):
             if ROUND.search(line): r += 1
             if SWITCH.search(line): w += 1
             if FIELD.match(line): k += 1
-        out[rel] = dict(S=s, F=len(fns), T=t, R=r, W=w, K=k)
+            if SUGAR.search(line): g += 1
+        out[rel] = dict(S=s, F=len(fns), T=t, R=r, W=w, K=k, G=g)
     return out
 
 def show(cur, base=None):
-    keys = ["S", "F", "T", "R", "W", "K"]
+    keys = ["S", "F", "T", "R", "W", "K", "G"]
     print("| 文件 | " + " | ".join(keys) + " |")
     print("| :-- | " + " | ".join("--:" for _ in keys) + " |")
     tot = {k: 0 for k in keys}; tb = {k: 0 for k in keys}
