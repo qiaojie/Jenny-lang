@@ -14,6 +14,7 @@
 // 模式做非对称路径等价与 ABI 串改写校验（S4 细化计划 §5）。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type { CallExpr, ConstructExpr, Expr, InitList, ModuleFile, NewExpr, TypeExpr, TypeName } from "./surface_ast.ts";
 import { typeTerm } from "./type_terms.ts";
 import { resolveModule, type PathKind, type ResolveResult } from "../resolve/resolver.ts";
@@ -92,7 +93,7 @@ export function collectSurfaceSites(root: ModuleFile, resolution: ResolveResult)
     const kind = rec.kind;
     if (typeof kind === "string" && rec.span !== undefined && visit(kind, v)) return;
     for (const [k, val] of Object.entries(rec)) {
-      if (k !== "span") walk(val);
+      if (!NON_CHILD_KEYS.has(k)) walk(val);
     }
   };
 
@@ -204,7 +205,7 @@ export function collectSurfaceSites(root: ModuleFile, resolution: ResolveResult)
     if ((h.ctor === "heap" || h.ctor === "gc") && op.kind === "ClosureExpr") {
       push("new", e, `new(${h.ctor}, closure)`);
       seen.add(op);
-      for (const [k, val] of Object.entries(op)) if (k !== "span") walk(val);
+      for (const [k, val] of Object.entries(op)) if (!NON_CHILD_KEYS.has(k)) walk(val);
       return true;
     }
     const params = h.params.length > 0 ? `[${h.params.join(",")}]` : "";

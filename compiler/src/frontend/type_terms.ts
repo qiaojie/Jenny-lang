@@ -12,6 +12,7 @@
 // TypeTuple，附录 A 注释“元组 / 分组”）。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type {
   ErrorSpec,
   ModuleFile,
@@ -144,14 +145,14 @@ export function collectTermSites(root: ModuleFile): TermSite[] {
         if ((e.head.ctor === "heap" || e.head.ctor === "gc") && e.operand.kind === "ClosureExpr") {
           sites.push({ line, term: `closure ${e.head.ctor}` });
           seen.add(e.operand);
-          for (const [k, val] of Object.entries(e.operand)) if (k !== "span") walk(val);
+          for (const [k, val] of Object.entries(e.operand)) if (!NON_CHILD_KEYS.has(k)) walk(val);
           return;
         }
       }
       if (kind === "ClosureExpr") sites.push({ line, term: "closure stack" });
     }
     for (const [k, val] of Object.entries(rec)) {
-      if (k === "span") continue;
+      if (NON_CHILD_KEYS.has(k)) continue;
       walk(val);
     }
   };

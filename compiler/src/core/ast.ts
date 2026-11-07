@@ -21,7 +21,49 @@ interface Node {
 /** 表达式节点公共部分：`grouped` 表示源码里这个表达式外面写了括号（去糖剥除后保留的唯一痕迹） */
 interface ExprBase extends Node {
   readonly grouped?: true;
+  /**
+   * 带类型的 Core（R15 S5 设计 §3.1）：只由 decl_check 写。`ty` 是该表达式求值所得的类型
+   * （转换之前）；`coerce` 是进入去向时的隐式转换链（S5b1 起写）；`inst` 是调用点、构造点的实例化。
+   * 这三个字段不是语法子树：反射遍历一律跳过 `NON_CHILD_KEYS`。
+   * S5a：`ty`、`inst` 与 sema_notes 并行写入，下游尚不读取（零差异）。
+   */
+  readonly ty?: Ty;
+  readonly coerce?: readonly Coercion[];
+  readonly inst?: Inst;
 }
+
+/** S5 的类型表示：规范化后的 TypeExpr（S5 设计 §3.2；规范化修复在 S5b0） */
+export type Ty = TypeExpr;
+
+/** 隐式转换（S5 设计 §3.1）。每一步带目标类型 `to`；到达去向的类型 = `coerce?.at(-1)?.to ?? ty` */
+export type Coercion =
+  | { readonly kind: "NumWiden"; readonly to: Ty }
+  | { readonly kind: "LitWiden"; readonly to: Ty }
+  | { readonly kind: "NullLift"; readonly to: Ty }
+  | { readonly kind: "ResultLift"; readonly to: Ty }
+  | { readonly kind: "ToDyn"; readonly trait: TypeName; readonly mut: boolean; readonly eraseTy: Ty; readonly to: Ty }
+  | { readonly kind: "ToHeapDyn"; readonly trait: TypeName; readonly eraseTy: Ty; readonly to: Ty };
+
+/** 调用点泛型实例化（字段同 sema_notes 的 CallInstNote；S5c 删除 sema_notes 后以此为准） */
+export interface CallInst {
+  readonly recvTy: TypeExpr | null;
+  readonly implArgs: readonly TypeExpr[];
+  readonly dictArgs: readonly TypeExpr[];
+  readonly recvDicts: boolean;
+  readonly implId?: string;
+}
+
+/** 调用点、构造点的实例化：`call` 取代 sema_notes 的 callInst，`ctor` 取代 ctorInst */
+export interface Inst {
+  readonly call?: CallInst;
+  readonly ctor?: readonly TypeExpr[];
+}
+
+/**
+ * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
+ * S4 的 `grouped`、`pipe` 不在其中（S4 零差异基准的一部分，S5a 不改它们的遍历方式）。
+ */
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst"]);
 
 
 // ---------------------------------------------------------------------------
@@ -76,7 +118,7 @@ export function implEntityKey(d: ImplDecl): string {
     if (Array.isArray(x)) return x.map(serAny).join(",");
     const o = x as Record<string, unknown>;
     if (o.kind === "IdentExpr" && typeof o.name === "string") return idx.get(o.name) ?? o.name;
-    return `{${Object.keys(o).filter((k) => k !== "span").sort().map((k) => `${k}:${serAny(o[k])}`).join(",")}}`;
+    return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k)).sort().map((k) => `${k}:${serAny(o[k])}`).join(",")}}`;
   };
   const ser = (t: TypeExpr): string => {
     switch (t.kind) {
@@ -830,7 +872,7 @@ export function countNodeKinds(root: ModuleFile): Map<string, number> {
     const rec = v as Record<string, unknown>;
     if (typeof rec.kind === "string" && rec.span !== undefined) bump(rec.kind);
     for (const [k, val] of Object.entries(rec)) {
-      if (k === "span") continue;
+      if (NON_CHILD_KEYS.has(k)) continue;
       walk(val);
     }
   };

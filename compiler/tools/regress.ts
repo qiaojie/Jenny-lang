@@ -122,6 +122,7 @@ const items: readonly [string, string, () => Run][] = [
   ["E28", "健全性矩阵·类型", () => simple(["tools/soundness_matrix.ts", "--matrix=type"])],
   ["E29", "健全性矩阵·规则", () => simple(["tools/soundness_matrix.ts", "--matrix=rule"])],
   ["E30", "Core 去糖", () => simple(["tests/core/lower_tests.ts"])],
+  ["E31", "带类型 Core", () => simple(["tests/core/typed_core_tests.ts"])],
 ];
 
 // ---------------------------------------------------------------------------

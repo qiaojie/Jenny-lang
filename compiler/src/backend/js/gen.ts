@@ -13,6 +13,7 @@
 // - 不支持的构造使整个函数生成为抛出“不可执行”的桩，其余函数照常。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../../core/ast.ts";
 import type {
   Block,
   CallArg,
@@ -79,7 +80,7 @@ export interface RtTypeQuery {
  * 由 jrt 用子字典携带的具体类型代入。gen 的 dictCode 与驱动的 sampleDict 共用这一份。
  */
 export function dictTmpl(r: TypeExpr, nm: string | null): string {
-  const strip = (x: unknown): unknown => JSON.parse(JSON.stringify(x, (k, v: unknown) => (k === "span" ? undefined : v)));
+  const strip = (x: unknown): unknown => JSON.parse(JSON.stringify(x, (k, v: unknown) => (NON_CHILD_KEYS.has(k) ? undefined : v)));
   let n = 0;
   const h = (): { kind: string; i: number } => ({ kind: "$hole", i: n++ });
   switch (r.kind) {
@@ -733,7 +734,7 @@ export class JsGen {
       if (Array.isArray(x)) { for (const y of x) go(y); return; }
       const o = x as Record<string, unknown>;
       if (o.kind === "TypeName" && Array.isArray(o.path) && o.path.length === 1 && names.has(o.path[0] as string)) { hit = true; return; }
-      for (const k of Object.keys(o)) if (k !== "span") go(o[k]);
+      for (const k of Object.keys(o)) if (!NON_CHILD_KEYS.has(k)) go(o[k]);
     };
     go(t);
     return hit;
@@ -1556,7 +1557,7 @@ export class JsGen {
         this.fn?.olds.set(e as Expr, js);
         return;
       }
-      for (const [k, v] of Object.entries(e)) if (k !== "span") walk(v);
+      for (const [k, v] of Object.entries(e)) if (!NON_CHILD_KEYS.has(k)) walk(v);
     };
     for (const e of es) walk(e);
   }

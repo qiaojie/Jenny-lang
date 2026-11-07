@@ -22,6 +22,7 @@
 // （约束来源按 core/01 §1.1 第④条）。未知名字按 Q4 口径跳过。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type {
   Block, CallArg, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, ErrorSpec, Expr, FieldDecl, FnDecl, ImplDecl, MatchExpr, ModuleFile,
@@ -58,8 +59,15 @@ import {
   OPAQUE_BUILTIN_STRUCTS,
 } from "../sema/builtins.ts";
 import type { CoreType } from "../core/types.ts";
-import { emptySemaNotes, recordSemaNotes, type CallInstNote } from "../sema/sema_notes.ts";
+import { emptySemaNotes, recordSemaNotes, type CallInstNote, type Noted } from "../sema/sema_notes.ts";
+import type { Inst } from "../core/ast.ts";
 import { skip } from "./skip_audit.ts";
+
+/**
+ * S5a 审计钩子（tools/ty_audit 用；不设时不影响任何行为）：每次 `typeOf` 求值后回调（含推不出的 `null`），
+ * `prev` 是此前写在该节点上的 `ty`（同一节点被多次求值、结果不同，就是两阶段写入要消除的分歧）。
+ */
+export const tyWriteAudit: { cb: ((e: Expr, prev: TypeExpr | undefined, next: TypeExpr | null) => void) | null } = { cb: null };
 
 export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 export const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
@@ -1499,11 +1507,20 @@ export function checkDeclRules(
     }
     return { args, ph };
   };
+  // S5a：注解表与 Core 节点的 `inst` 字段并行写入（S5 设计 §3.1、§7；下游仍读 sema_notes，零差异）
+  const putCallInst = (e: Expr, n: Noted<CallInstNote>): void => {
+    notes.callInst.set(e, n);
+    (e as { inst?: Inst }).inst = { ...e.inst, call: n.v };
+  };
+  const putCtorInst = (e: Expr, n: Noted<readonly TypeExpr[]>): void => {
+    notes.ctorInst.set(e, n);
+    (e as { inst?: Inst }).inst = { ...e.inst, ctor: n.v };
+  };
   const noteCall = (e: Expr, note: CallInstNote, ph: readonly boolean[], expected: TypeExpr | null): void => {
     const prio = notePrio(e, expected);
     const prev = notes.callInst.get(e);
     if (prev === undefined || prio > prev.prio) {
-      notes.callInst.set(e, { v: note, prio, ph });
+      putCallInst(e, { v: note, prio, ph });
       return;
     }
     if (prio < prev.prio) return;
@@ -1516,7 +1533,7 @@ export function checkDeclRules(
       diag(E0345, `内部错误：同一调用点的分派形态注解冲突（recvDicts ${prev.v.recvDicts} / ${note.recvDicts}）`, e.span);
       return;
     }
-    notes.callInst.set(e, {
+    putCallInst(e, {
       v: {
         recvTy: prev.v.recvTy ?? note.recvTy,
         implArgs: merged.args.slice(0, iLen),
@@ -1532,13 +1549,13 @@ export function checkDeclRules(
     const prio = notePrio(e, expected);
     const prev = notes.ctorInst.get(e);
     if (prev === undefined || prio > prev.prio) {
-      notes.ctorInst.set(e, { v: args, prio, ph });
+      putCtorInst(e, { v: args, prio, ph });
       return;
     }
     if (prio < prev.prio) return;
     const merged = mergeArgs(prev.v, prev.ph, args, ph, "构造点", e.span);
     if (merged === null) return;
-    notes.ctorInst.set(e, { v: merged.args, prio, ph: merged.ph });
+    putCtorInst(e, { v: merged.args, prio, ph: merged.ph });
   };
 
   const expandTypeAlias = (t: TypeExpr | null): TypeExpr | null =>
@@ -2631,7 +2648,7 @@ export function checkDeclRules(
     const isAliasDecl = rec.kind === "TypeAliasDecl";
     const isTypeParam = rec.kind === "TypeParam";
     for (const [k, val] of Object.entries(rec)) {
-      if (k === "span" || k === "lenExpr" || k === "constType") continue;
+      if (NON_CHILD_KEYS.has(k) || k === "lenExpr" || k === "constType") continue;
       const childInBoundOrAlias =
         inBoundOrAliasDef ||
         (isAliasDecl && k === "targets") ||
@@ -2695,7 +2712,7 @@ export function checkDeclRules(
       }
     }
     for (const [k, val] of Object.entries(r)) {
-      if (k !== "span") scanTypeidParams(val, tpNames, acc);
+      if (!NON_CHILD_KEYS.has(k)) scanTypeidParams(val, tpNames, acc);
     }
   };
   for (const [fnName, fnDecl] of idx.fns) {
@@ -4053,8 +4070,19 @@ export function checkDeclRules(
     return ft;
   };
 
-  /** 轻量类型推导（只覆盖约束来源需要的形态；推不出 → null） */
+  /**
+   * S5a：`typeOf` 的结果同时写到 Core 节点的 `ty`（S5 设计 §3、§7）。只写不读：推不出不写，
+   * 同一节点多次求值时后写的覆盖先写的；缺口与分歧由 tools/ty_audit.ts 统计。
+   */
   function typeOf(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
+    const t = typeOfRaw(e, env);
+    tyWriteAudit.cb?.(e, e.ty, t);
+    if (t !== null) (e as { ty?: TypeExpr }).ty = t;
+    return t;
+  }
+
+  /** 轻量类型推导（只覆盖约束来源需要的形态；推不出 → null） */
+  function typeOfRaw(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
     switch (e.kind) {
       case "IdentExpr": {
         const local = env.get(e.name);
@@ -5477,7 +5505,8 @@ export function checkDeclRules(
           return;
         }
         default: {
-          for (const v of Object.values(x)) {
+          for (const [key, v] of Object.entries(x)) {
+            if (NON_CHILD_KEYS.has(key)) continue;
             if (v === null || v === undefined) continue;
             if (Array.isArray(v)) { for (const it of v) if (it !== null && typeof it === "object" && "kind" in (it as object)) walk(it as Expr, d + 1); }
             else if (typeof v === "object" && "kind" in (v as object) && (v as { kind: string }).kind.endsWith("Expr")) walk(v as Expr, d + 1);
@@ -6929,7 +6958,8 @@ export function checkDeclRules(
       }
       case "AwaitExpr": checkLit(e.inner, null, env); return;
       default: {
-        for (const val of Object.values(e as unknown as Record<string, unknown>)) {
+        for (const [key, val] of Object.entries(e as unknown as Record<string, unknown>)) {
+          if (NON_CHILD_KEYS.has(key)) continue;
           if (val === null || typeof val !== "object") continue;
           for (const item of Array.isArray(val) ? val : [val]) {
             if (typeof (item as { kind?: string }).kind === "string" && EXPR_KINDS.has((item as { kind: string }).kind)) {
@@ -7657,7 +7687,7 @@ export function checkDeclRules(
           return;
         }
         for (const k of Object.keys(o)) {
-          if (k === "span") continue;
+          if (NON_CHILD_KEYS.has(k)) continue;
           walk(o[k], o.kind === "CallExpr" ? o.callee : null);
         }
       };
@@ -7670,7 +7700,7 @@ export function checkDeclRules(
         if (x === null || typeof x !== "object") return;
         const o = x as Record<string, unknown>;
         if ((o.kind === "VarStmt" || (typeof o.kind === "string" && (o.kind.endsWith("Pattern") || o.kind === "ClosureParam"))) && typeof o.name === "string") s.add(o.name);
-        for (const k of Object.keys(o)) if (k !== "span") col(o[k]);
+        for (const k of Object.keys(o)) if (!NON_CHILD_KEYS.has(k)) col(o[k]);
       };
       col(fn.body);
       return s;
@@ -7694,7 +7724,7 @@ function keyOf(x: unknown): string {
   if (typeof x !== "object") return JSON.stringify(x);
   if (Array.isArray(x)) return `[${x.map(keyOf).join(",")}]`;
   const o = x as Record<string, unknown>;
-  return `{${Object.keys(o).filter((k) => k !== "span").sort().map((k) => `${k}:${keyOf(o[k])}`).join(",")}}`;
+  return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k)).sort().map((k) => `${k}:${keyOf(o[k])}`).join(",")}}`;
 }
 
 /** 无实参的单段类型名；`W<T>` 与 `Self.X` 都不是。 */
@@ -7737,7 +7767,7 @@ function keyNorm(
     if (isSelfType(t, selfName, forType)) return `Self:=${selfName ?? "?"}`;
   }
   const o = x as Record<string, unknown>;
-  return `{${Object.keys(o).filter((k) => k !== "span").sort().map((k) => `${k}:${keyNorm(o[k], selfName, assoc, forType, depth + 1)}`).join(",")}}`;
+  return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k)).sort().map((k) => `${k}:${keyNorm(o[k], selfName, assoc, forType, depth + 1)}`).join(",")}}`;
 }
 
 /** 签名比较：序列化时将 trait 侧的 Self 与「写出来等于 for 类型」的写法归一；

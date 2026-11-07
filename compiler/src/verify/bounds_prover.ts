@@ -10,6 +10,7 @@
 //   报 E0202 围栏变体（下标写 s[i]=v 不改变 len，不在禁令内）。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type { BinaryExpr, Block, Expr, FnDecl, ModuleFile, Stmt, TopDecl } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 
@@ -285,7 +286,8 @@ function freezeCheck(ctx: Ctx, x: Expr | null, listed: ReadonlySet<string>): voi
     default:
       break;
   }
-  for (const v of Object.values(x)) {
+  for (const [key, v] of Object.entries(x)) {
+    if (NON_CHILD_KEYS.has(key)) continue;
     if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
       const k = (v as { kind: string }).kind;
       if (k.endsWith("Expr") || k === "DivergeExpr") freezeCheck(ctx, v as Expr, listed);
@@ -349,7 +351,8 @@ function freezeStmt(ctx: Ctx, s: Stmt, listed: ReadonlySet<string>): void {
       walkFreezeBlock(ctx, s.body, listed);
       return;
     default:
-      for (const v of Object.values(s)) {
+      for (const [key, v] of Object.entries(s)) {
+        if (NON_CHILD_KEYS.has(key)) continue;
         if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
           const k = (v as { kind: string }).kind;
           if (k.endsWith("Expr")) freezeCheck(ctx, v as Expr, listed);
@@ -427,7 +430,8 @@ function collectAssigned(b: Block, out: Set<string>): void {
 
 function collectAssignedStmt(s: Stmt, out: Set<string>): void {
   if (s.kind === "DropStmt" && s.target.kind === "IdentExpr") out.add(s.target.name);
-  for (const v of Object.values(s)) {
+  for (const [key, v] of Object.entries(s)) {
+    if (NON_CHILD_KEYS.has(key)) continue;
     if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
       const k = (v as { kind: string }).kind;
       if (k === "Block") collectAssigned(v as Block, out);
@@ -458,7 +462,8 @@ function collectAssignedExpr(x: Expr | null, out: Set<string>): void {
   } else if (x.kind === "OwnExpr" && x.inner.kind === "IdentExpr") {
     out.add(x.inner.name);
   }
-  for (const v of Object.values(x)) {
+  for (const [key, v] of Object.entries(x)) {
+    if (NON_CHILD_KEYS.has(key)) continue;
     if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
       const k = (v as { kind: string }).kind;
       if (k === "Block") collectAssigned(v as Block, out);
@@ -480,7 +485,8 @@ type MarkFn = (name: string, inc: boolean) => void;
 
 function collectAssignsStmt(s: Stmt, out: Map<string, "inc" | "other">, mark: MarkFn): void {
   if (s.kind === "DropStmt" && s.target.kind === "IdentExpr") mark(s.target.name, false);
-  for (const v of Object.values(s)) {
+  for (const [key, v] of Object.entries(s)) {
+    if (NON_CHILD_KEYS.has(key)) continue;
     if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
       const k = (v as { kind: string }).kind;
       if (k === "Block") collectAssigns(v as Block, out);
@@ -511,7 +517,8 @@ function collectAssignsExpr(x: Expr | null, out: Map<string, "inc" | "other">, m
   } else if (x.kind === "OwnExpr" && x.inner.kind === "IdentExpr") {
     mark(x.inner.name, false);
   }
-  for (const v of Object.values(x)) {
+  for (const [key, v] of Object.entries(x)) {
+    if (NON_CHILD_KEYS.has(key)) continue;
     if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
       const k = (v as { kind: string }).kind;
       if (k === "Block") collectAssigns(v as Block, out);
@@ -648,7 +655,8 @@ function scanExpr(ctx: Ctx, x: Expr | null, e: Env, listed: ReadonlySet<string>)
       return;
     }
     default:
-      for (const v of Object.values(x)) {
+      for (const [key, v] of Object.entries(x)) {
+        if (NON_CHILD_KEYS.has(key)) continue;
         if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
           const k = (v as { kind: string }).kind;
           if (k.endsWith("Expr") || k === "DivergeExpr") scanExpr(ctx, v as Expr, e, listed);
@@ -752,7 +760,8 @@ function walkStmt(ctx: Ctx, s: Stmt, e: Env, listed: ReadonlySet<string>): void 
       walkBlock(ctx, s.body, e, listed);
       return;
     default:
-      for (const v of Object.values(s)) {
+      for (const [key, v] of Object.entries(s)) {
+        if (NON_CHILD_KEYS.has(key)) continue;
         if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
           const k = (v as { kind: string }).kind;
           if (k.endsWith("Expr")) scanExpr(ctx, v as Expr, e, listed);
@@ -821,7 +830,8 @@ function scanTop(ctx: Ctx, s: Stmt, e: Env): void {
       scanTopBlock(ctx, s.body, e);
       return;
     default:
-      for (const v of Object.values(s)) {
+      for (const [key, v] of Object.entries(s)) {
+        if (NON_CHILD_KEYS.has(key)) continue;
         if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
           const k = (v as { kind: string }).kind;
           if (k.endsWith("Expr")) scanExpr(ctx, v as Expr, e, new Set());

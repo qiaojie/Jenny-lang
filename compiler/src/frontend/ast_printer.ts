@@ -13,6 +13,7 @@
 //   顶层 ConstructExpr / 带构造操作数的 NewExpr 在 cond 位仍加括号。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../core/ast.ts";
 import { tableBp } from "../syntax/feature.ts";
 import type {
   Attribute,
@@ -658,7 +659,7 @@ function canonicalize(v: unknown): unknown {
     const rec = v as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(rec)) {
-      if (k === "span") continue;
+      if (NON_CHILD_KEYS.has(k)) continue;
       if (
         k === "value" &&
         (rec.kind === "LiteralExpr" || rec.kind === "PatternLiteral") &&

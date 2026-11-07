@@ -9,6 +9,7 @@
 // 只经 self.method() 间接改字段，本片看不见。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 import {
@@ -51,7 +52,7 @@ function walk(v: unknown, fn: (rec: Record<string, unknown>) => void): void {
   const rec = v as Record<string, unknown>;
   if (typeof rec.kind === "string") fn(rec);
   for (const [k, val] of Object.entries(rec)) {
-    if (k === "span") continue;
+    if (NON_CHILD_KEYS.has(k)) continue;
     walk(val, fn);
   }
 }

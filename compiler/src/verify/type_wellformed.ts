@@ -6,6 +6,7 @@
 // W 开头的码是结构化警告，CLI 不计入退出码。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { ModuleFile, TypeExpr } from "../core/ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
@@ -132,7 +133,7 @@ export function checkTypeWellformed(file: ModuleFile, allowVnext = false): SemaD
       return;
     }
     for (const [k, val] of Object.entries(rec)) {
-      if (k !== "span") collectTypeParams(val, into);
+      if (!NON_CHILD_KEYS.has(k)) collectTypeParams(val, into);
     }
   };
   const seen = new Set<object>();
@@ -149,7 +150,7 @@ export function checkTypeWellformed(file: ModuleFile, allowVnext = false): SemaD
       return;
     }
     for (const [k, val] of Object.entries(rec)) {
-      if (k !== "span") walk(val, exempt);
+      if (!NON_CHILD_KEYS.has(k)) walk(val, exempt);
     }
   };
   for (const d of file.items) {

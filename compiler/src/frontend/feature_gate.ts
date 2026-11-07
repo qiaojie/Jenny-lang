@@ -8,6 +8,7 @@
 // （子形态 deferred 的规则指向的宿主产生式可为 mvp，由规则自身表达语义）。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../core/ast.ts";
 import { FEATURE_TIERS } from "../grammar/jenny_grammar.spec.ts";
 import { features } from "../syntax/index.gen.ts";
 import type { GateRule } from "../syntax/feature.ts";
@@ -70,7 +71,7 @@ export function featureGate(root: ModuleFile): GateDiagnostic[] {
       }
     }
     for (const [k, val] of Object.entries(rec)) {
-      if (k === "span") continue;
+      if (NON_CHILD_KEYS.has(k)) continue;
       walk(val);
     }
   };

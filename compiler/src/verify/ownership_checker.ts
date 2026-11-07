@@ -55,6 +55,12 @@ import {
   type Storage,
 } from "../sema/types.ts";
 
+/**
+ * S5a 审计钩子（tools/ty_audit 用；不设时不影响任何行为）：每次 `inferType` 求值后回调，
+ * 供审计工具与 decl_check 写在 Core 节点上的 `ty` 对比（S5 设计 §7 S5a 行）。
+ */
+export const inferTypeAudit: { cb: ((e: BcExpr, t: CoreType | null) => void) | null } = { cb: null };
+
 export type SemaCode =
   | "E0106_READONLY_PARAM_MUTATION"
   | "E0201_USE_AFTER_OWN"
@@ -800,7 +806,9 @@ class Checker {
   }
 
   private inferType(e: BcExpr): CoreType | null {
-    return inferType(this.model, e, this.env);
+    const t = inferType(this.model, e, this.env);
+    inferTypeAudit.cb?.(e, t);
+    return t;
   }
 
   /** 借用绑定的类型：选择路径从宿主类型下钻（host 已在条件处求过值，不重复检查） */

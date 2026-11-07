@@ -16,6 +16,7 @@
 
 import type * as S from "../frontend/surface_ast.ts";
 import type * as C from "./ast.ts";
+import { NON_CHILD_KEYS } from "./ast.ts";
 
 const memo = new WeakMap<object, unknown>();
 
@@ -54,10 +55,10 @@ function lowerAny(v: unknown): unknown {
   return out;
 }
 
-/** 逐字段降低；span 原样共用 */
+/** 逐字段降低；span 原样共用（NON_CHILD_KEYS 都不是语法子树，原样保留） */
 function copyFields(o: Rec): Rec {
   const r: Rec = {};
-  for (const [k, val] of Object.entries(o)) r[k] = k === "span" ? val : lowerAny(val);
+  for (const [k, val] of Object.entries(o)) r[k] = NON_CHILD_KEYS.has(k) ? val : lowerAny(val);
   return r;
 }
 

@@ -5,6 +5,7 @@
 // 同样建模——可解析，门禁拦截归 feature_gate（C1.4）。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type { SourceSpan } from "./span.ts";
 
 interface Node {
@@ -63,7 +64,7 @@ export function implEntityKey(d: ImplDecl): string {
     if (Array.isArray(x)) return x.map(serAny).join(",");
     const o = x as Record<string, unknown>;
     if (o.kind === "IdentExpr" && typeof o.name === "string") return idx.get(o.name) ?? o.name;
-    return `{${Object.keys(o).filter((k) => k !== "span").sort().map((k) => `${k}:${serAny(o[k])}`).join(",")}}`;
+    return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k)).sort().map((k) => `${k}:${serAny(o[k])}`).join(",")}}`;
   };
   const ser = (t: TypeExpr): string => {
     switch (t.kind) {
@@ -855,7 +856,7 @@ export function countNodeKinds(root: ModuleFile): Map<string, number> {
     const rec = v as Record<string, unknown>;
     if (typeof rec.kind === "string" && rec.span !== undefined) bump(rec.kind);
     for (const [k, val] of Object.entries(rec)) {
-      if (k === "span") continue;
+      if (NON_CHILD_KEYS.has(k)) continue;
       walk(val);
     }
   };

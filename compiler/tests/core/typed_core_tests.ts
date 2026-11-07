@@ -1,0 +1,107 @@
+// ============================================================================
+// 带类型 Core 单元测试（R15 S5a）：node tests/core/typed_core_tests.ts
+// S5 设计 §3.1、§7 S5a 行：
+//   - decl_check 把 typeOf 的结果写到 Core 节点的 `ty`，把调用点 / 构造点实例化写到 `inst`
+//     （与 sema_notes 并行，下游尚不读取）；
+//   - 这些字段不是语法子树：`NON_CHILD_KEYS` 列出它们，全部反射遍历跳过（附录 T S5-T1 的两个反例）。
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { checkerVerdict, type Unit } from "../../src/backend/js/corpus.ts";
+import { parseSource } from "../../src/backend/js/run.ts";
+import { countNodeKinds, NON_CHILD_KEYS, type Expr, type ModuleFile as CoreFile } from "../../src/core/ast.ts";
+import { coreOf } from "../../src/core/lower.ts";
+import { checkModule } from "../../src/sema/check.ts";
+import { semaNotesOf } from "../../src/sema/sema_notes.ts";
+
+let passed = 0;
+function test(name: string, fn: () => void): void {
+  fn();
+  passed += 1;
+  console.log(`ok ${passed} - ${name}`);
+}
+
+function unit(files: { name: string; text: string }[]): Unit {
+  return { id: "t", corpus: "spec_corpus", files, knownGap: false };
+}
+
+function check(files: { name: string; text: string }[]): { verdict: string; codes: string[]; cores: CoreFile[] } {
+  const r = checkerVerdict(unit(files));
+  return { verdict: r.verdict, codes: r.codes, cores: r.asts.map((a) => coreOf(a)) };
+}
+
+/** 收集 Core 文件里的表达式节点（跳过 NON_CHILD_KEYS） */
+function exprs(root: unknown): Expr[] {
+  const out: Expr[] = [];
+  const seen = new Set<object>();
+  const walk = (v: unknown): void => {
+    if (v === null || typeof v !== "object" || seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) { for (const x of v) walk(x); return; }
+    const o = v as Record<string, unknown>;
+    if (typeof o.kind === "string" && o.kind.endsWith("Expr")) out.push(o as unknown as Expr);
+    for (const [k, x] of Object.entries(o)) if (!NON_CHILD_KEYS.has(k)) walk(x);
+  };
+  walk(root);
+  return out;
+}
+
+const tyName = (e: Expr): string | null =>
+  e.ty?.kind === "TypeName" ? e.ty.path.join(".") : e.ty === undefined ? null : e.ty.kind;
+
+test("NON_CHILD_KEYS：span、ty、coerce、inst；S4 的 grouped、pipe 不在其中（S5a 不改它们的遍历）", () => {
+  assert.deepEqual([...NON_CHILD_KEYS].sort(), ["coerce", "inst", "span", "ty"]);
+});
+
+test("ty：typeOf 推出的类型写到 Core 节点上（二元运算、局部名、调用）", () => {
+  const r = check([{ name: "t.jn", text: "fn g(a: i64) -> i64 { return a }\nfn f(n: i64) -> i64 {\n  val b: i64 = n + 1\n  return g(b)\n}\n" }]);
+  assert.equal(r.verdict, "accepted", r.codes.join(","));
+  const es = exprs(r.cores[0]);
+  const bin = es.find((e) => e.kind === "BinaryExpr");
+  assert.ok(bin !== undefined);
+  assert.equal(tyName(bin), "i64");
+  const call = es.find((e) => e.kind === "CallExpr");
+  assert.ok(call !== undefined);
+  assert.equal(tyName(call), "i64");
+});
+
+test("inst：泛型调用点的实例化与 sema_notes 的 callInst 同时写入、内容相同", () => {
+  const r = check([{ name: "t.jn", text: "fn id<T>(x: T) -> T { return x }\nfn f(n: i64) -> i64 {\n  return id(n)\n}\n" }]);
+  assert.equal(r.verdict, "accepted", r.codes.join(","));
+  const call = exprs(r.cores[0]).find((e) => e.kind === "CallExpr");
+  assert.ok(call !== undefined && call.inst?.call !== undefined, "调用点应带 inst.call");
+  const note = semaNotesOf(r.cores[0]!)?.callInst.get(call);
+  assert.ok(note !== undefined);
+  assert.equal(call.inst.call, note.v);
+});
+
+test("反射遍历跳过 ty：.jni 的 trait 契约没挂 ty、.jn 的 impl 契约挂了，关系域比较照旧，不误报 E0507（附录 T S5-T1 例一）", () => {
+  // 同 E0507-P3 的关系：`x >= 1` 与 `x > 0` 在整数域等价；relBound 的左值键由 keyOf 求出。
+  // 配对 .jni 里的 trait 不进 .jn 的表达式定型：先检查 .jn 时，trait 契约上还没有 ty，impl 侧的 `x` 带 ty
+  const jni = "```jenny_decl\npub trait Validator {\n  fn check(x: i64) -> bool\n    requires x > 0\n}\npub struct MyVal { k: i64 }\n```\n";
+  const jn = "pub struct MyVal { k: i64 }\nimpl Validator for MyVal {\n  fn check(x: i64) -> bool requires x >= 1 { return x > 0 }\n}\n";
+  const r = check([{ name: "m.jn", text: jn }, { name: "m.jni", text: jni }]);
+  assert.equal(r.verdict, "accepted", `不应报错：${r.codes.join(",")}`);
+});
+
+test("反射遍历跳过 ty：new heap x 上挂的合成类型不被 type_wellformed 当成类型注解（附录 T S5-T1 例二）", () => {
+  // 标注写了 heap (i64?)：解析器把分组类型折叠成内层，W0301 照报 1 条（台账 D25，保持现状）；不加标注：0 条
+  const w0301 = (src: string): number => {
+    const p = parseSource(src, "t.jn");
+    assert.equal(p.parseErrors.length, 0);
+    return checkModule(p.inputs[0]!.ast, [], "t").filter((d) => d.code?.startsWith("W0301")).length;
+  };
+  assert.equal(w0301("fn f() -> i64 {\n  val x: i64? = 1\n  val p: heap (i64?) = new heap x\n  return 0\n}\n"), 1);
+  assert.equal(w0301("fn f() -> i64 {\n  val x: i64? = 1\n  val p = new heap x\n  return 0\n}\n"), 0);
+});
+
+test("countNodeKinds 不把 ty 里的类型节点计入", () => {
+  // 元组表达式的 ty 是 typeOf 新建的 TypeTuple；源码里只有绑定标注一处 TypeTuple
+  const r = check([{ name: "t.jn", text: "fn f(n: i64) -> i64 {\n  val t: (i64, i64) = (n, n)\n  return n\n}\n" }]);
+  assert.equal(r.verdict, "accepted", r.codes.join(","));
+  const tup = exprs(r.cores[0]).find((e) => e.kind === "TupleExpr");
+  assert.equal(tup?.ty?.kind, "TypeTuple");
+  assert.equal(countNodeKinds(r.cores[0]!).get("TypeTuple"), 1);
+});
+
+console.log(`\n${passed} passed`);

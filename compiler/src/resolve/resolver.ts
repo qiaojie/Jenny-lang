@@ -11,6 +11,7 @@
 // §7 第 7 条）；desugar 仍按字段链处理，不连带其他诊断。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { Block, Expr, FnDecl, ModuleFile, Pattern, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
@@ -349,7 +350,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   /** 其余表达式：按字段遍历子表达式 / 块 */
   const walkChildren = (stack: Scope[], node: object): void => {
     for (const [k, v] of Object.entries(node)) {
-      if (k === "span" || v === null || typeof v !== "object") continue;
+      if (NON_CHILD_KEYS.has(k) || v === null || typeof v !== "object") continue;
       for (const item of Array.isArray(v) ? v : [v]) {
         if (item === null || typeof item !== "object" || typeof (item as { kind?: unknown }).kind !== "string") continue;
         const kind = (item as { kind: string }).kind;

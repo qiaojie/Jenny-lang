@@ -13,6 +13,7 @@
 //   - E0506：impl 成员推导集超出 trait 声明包（P_t）的授予上界。
 // ============================================================================
 
+import { NON_CHILD_KEYS } from "../core/ast.ts";
 import { coreOf } from "../core/lower.ts";
 import type {
   Block,
@@ -1003,7 +1004,8 @@ function scanExpr(
     default:
       break;
   }
-  for (const v of Object.values(x)) {
+  for (const [key, v] of Object.entries(x)) {
+    if (NON_CHILD_KEYS.has(key)) continue;
     if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
       const k = (v as { kind: string }).kind;
       if (k.endsWith("Expr")) scanExpr(node, ctx, all, pkg, v as Expr, masked, env, typeParams);
@@ -1115,7 +1117,8 @@ function scanStmt(
       scanBlock(node, ctx, all, pkg, s.body, masked, env, typeParams);
       return;
     default:
-      for (const v of Object.values(s)) {
+      for (const [key, v] of Object.entries(s)) {
+        if (NON_CHILD_KEYS.has(key)) continue;
         if (v !== null && typeof v === "object" && !Array.isArray(v) && "kind" in v) {
           const k = (v as { kind: string }).kind;
           if (k.endsWith("Expr")) scanExpr(node, ctx, all, pkg, v as Expr, masked, env, typeParams);
