@@ -1,0 +1,10 @@
+// case: E0113-P1
+// spec: next/00 §8.1
+// expect: -
+// mode: run
+// milestone: M1
+
+fn g(x: i64, y: i64) -> i64 { return x + y }
+fn f() -> i64 {
+  return 1 |> g(2, _)
+}

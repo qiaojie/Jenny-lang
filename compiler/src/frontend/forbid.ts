@@ -14,6 +14,7 @@ export const E0108 = "E0108_MISSING_ENSURES_FIELD_MUTATION";
 export const E0110 = "E0110_FORBIDDEN_COLONCOLON_PATH";
 export const E0111 = "E0111_FORBIDDEN_FN_STYLE_DROP";
 export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
+export const E0113 = "E0113_PIPE_MULTIPLE_PLACEHOLDERS";
 export const E0223 = "E0223_OWN_REPEATED";
 export const E0501 = "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE";
 
@@ -26,6 +27,7 @@ export const FIX_E0107 = "可空写 T?，失败写 T ! E。不要写 Option 或 
 export const FIX_E0110 = "路径分隔符已统一为 `.`：把 `::` 改成 `.`（如 `RingError.Full`、`import std.io.{read}`）。";
 export const FIX_E0111 = "释放写成语句 `drop x`，不要写 `drop(x)`。";
 export const FIX_E0112 = "属性以 next/09 属性登记表为准：检查拼写、附着位置（函数 / 结构体 / static 声明）与参数形态。";
+export const FIX_E0113 = "每个管道右侧至多一个 `_` 占位：删去多余的 `_`，左端值只注入一个实参位。";
 export const FIX_E0223 = "`own` 只写一次。";
 export const FIX_E0501 = "禁通配符导入：写具名导入 import a.b.{x, y}；模块声明需要配对的 .jni/.jn 文件。";
 export const FIX_E0108 = "这个 pub fn (mut self) 改了字段。在签名上加 ensures，写明字段怎么变。";

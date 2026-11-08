@@ -3,6 +3,7 @@
 // `x |> f(a, _)`；EBNF 规定右侧 callee 仅 PrimaryExpr、必须带实参列表。
 // ============================================================================
 
+import { E0113, FIX_E0113 } from "../../frontend/forbid.ts";
 import { mergeSpans } from "../../frontend/span.ts";
 import type { PipeArg } from "../../frontend/surface_ast.ts";
 import type { SyntaxFeature } from "../feature.ts";
@@ -21,6 +22,7 @@ export const feature: SyntaxFeature = {
           const callee = p.parseExpr(141); // 高于后缀级(140)，只吃 PrimaryExpr
           p.expect("(", "管道右侧必须是带实参列表的调用 `f(...)`（§8.1）");
           const args: PipeArg[] = [];
+          let seenHole = false;
           p.skipSemis();
           if (!p.at(")")) {
             for (;;) {
@@ -32,7 +34,16 @@ export const feature: SyntaxFeature = {
               }
               if (p.at("_")) {
                 const under = p.next();
-                args.push({ kind: "PipeArg", name, value: null, span: mergeSpans(start, under.span) });
+                const argSpan = mergeSpans(start, under.span);
+                if (seenHole) {
+                  // §8.1：每个 |> 右侧至多一个 `_`（台账 D24）；多余的降成 ErrorExpr，
+                  // 实参位不空、占位仍一个——下游 lower / sema 照常走（E0113 已记）
+                  p.note(E0113, "管道右侧至多一个 `_` 占位。", FIX_E0113, argSpan);
+                  args.push({ kind: "PipeArg", name, value: { kind: "ErrorExpr", span: argSpan }, span: argSpan });
+                } else {
+                  seenHole = true;
+                  args.push({ kind: "PipeArg", name, value: null, span: argSpan });
+                }
               } else {
                 const value = p.parseExpr(0);
                 args.push({ kind: "PipeArg", name, value, span: mergeSpans(start, value.span) });

@@ -1,7 +1,9 @@
 // R15 S4 验收留出探针（claude-acceptance，2026-11-07）。格式同 S4 语法糖探针：`//# ID | 说明`，入口 fn f() -> i64。
 // 进 zero_diff 的 probe 集：括号（fn 类型字段、同名字段与方法、加括号的接收者 / 实参 / 视图初值 / own 源）、字段简写（搬走、视图、类型不符）、
 // 管道（具名占位、链、占位不在首位且形参为 mut / own）。占位不在首位的 C1～C4 补的是 zero_diff 原输入集的覆盖缺口：把 borrow_cfg 管道的 `at` 改为恒 0，原输入集差异 0，这几条会变。
-// 不收：经用户裁定会与基准不同的 A10a（简写类型不符）、A11b（简写名字是函数）、A17a（加括号的 heap 记录含视图）；会让检查器崩溃的 A12a（`x |> g(_, _)`，台账 D23）。
+// 不收：经用户裁定会与基准不同的 A10a（简写类型不符）、A11b（简写名字是函数）、A17a（加括号的 heap 记录含视图）。
+// A12a（`x |> g(_, _)`，台账 D24）继续不收进本文件：它会让 zero_diff 的基准侧测量子进程崩溃，测量无法展开。
+// S5b0-5 起解析阶段报 E0113，覆盖由 tests/spec_corpus/E0113/ 与 E31 承担。
 //# A01a | fn 类型字段，直接调用
 fn inc(x: i64) -> i64 { return x + 1 }
 struct S { g: fn(i64) -> i64 }
@@ -157,3 +159,6 @@ fn f() -> i64 { val s = String.from_str("ab"); val n: i64 = s |> eat(1, _); retu
 //# C4 | 管道占位在第 2 位，合法 mut
 fn add(x: i64, mut v: Vec<i64>) { v.push(own 1) }
 fn f() -> i64 { var v: Vec<i64> = Vec.new(); v |> add(2, _); v |> add(3, _); return v.len().as<i64>() }
+//# A12b | 管道单 `_` 占位（A12a 双占位的对照；S5b0-5 起应接受）
+fn g(x: i64, y: i64) -> i64 { return x + y }
+fn f() -> i64 { return 1 |> g(_, 2) }

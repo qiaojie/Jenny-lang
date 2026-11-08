@@ -199,6 +199,19 @@ test("S5b0-4：结构体 invariant 表达式参与检查（台账 D21）——se
   assert.equal(generic.verdict, "accepted", generic.codes.join(","));
 });
 
+test("S5b0-5：管道右侧双 `_` 占位报 E0113（台账 D24）——解析阶段报码，不再崩进 lower", () => {
+  const src = "fn g(x: i64, y: i64) -> i64 { return x + y }\nfn f() -> i64 { return 1 |> g(_, _) }\n";
+  const pr = parseTokens(lex(src, "t.jn").tokens, "t.jn");
+  const codes = pr.diagnostics.map((d) => d.code);
+  assert.ok(codes.includes("E0113_PIPE_MULTIPLE_PLACEHOLDERS"), `应报 E0113，实得 ${codes.join(",")}`);
+  // 单占位与具名占位照常
+  const ok = check([{ name: "t.jn", text: "fn g(x: i64, y: i64) -> i64 { return x + y }\nfn f() -> i64 { return 1 |> g(2, _) }\n" }]);
+  assert.equal(ok.verdict, "accepted", ok.codes.join(","));
+  // corpus 路径按解析诊断惯例归 E0105/parse，关键是不再抛异常崩进程
+  const r = check([{ name: "t.jn", text: src }]);
+  assert.equal(r.verdict, "parse");
+});
+
 test("错误规格里的别名展开：fn(i64) -> i64 ! E（type E = IoE）收 fn(i64) -> i64 ! IoE", () => {
   const r = check([{ name: "t.jn", text: "type E = IoE\nerror IoE { Bad }\nfn h(x: i64) -> i64 ! IoE { return x }\nfn f() -> i64 {\n  val k: fn(i64) -> i64 ! E = h\n  return k(7) catch e { 0 }\n}\n" }]);
   assert.equal(r.verdict, "accepted", r.codes.join(","));

@@ -5775,6 +5775,8 @@ export function checkDeclRules(
     idx.typeSets.has(name) || idx.errors.has(name);
   /** act 推不出时的统一收口：三态归因各归其位，否则报 E0348（fail-closed） */
   const reportUnprovable = (want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void => {
+    // ErrorExpr 是解析错误恢复占位：该位解析阶段已报（E0105/E0113 等），不级联能力缺口
+    if (e.kind === "ErrorExpr") { skip("E0348", "reported", siteOf(e.span)); return; }
     const pr = probeRef(e, env);
     if (pr === "external") { skip("E0345", "external", siteOf(e.span)); return; }
     if (pr === "gated") { skip("E0345", "gated", siteOf(e.span)); gatedPending.push({ span: e.span, where }); return; }
