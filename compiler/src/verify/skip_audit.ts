@@ -32,6 +32,7 @@ const events: SkipEvent[] = [];
  * 源码描述）。只计数、不改变调用方行为。
  */
 export function skip(rule: string, category: SkipCategory, site: string): void {
+  if (probeDepth > 0) return; // 探阶段不计数（S5b1-1）
   events.push({ rule, category, site });
 }
 
@@ -58,4 +59,28 @@ export function skipByRule(): ReadonlyMap<string, number> {
 
 export function skipEvents(): readonly SkipEvent[] {
   return events;
+}
+
+// ============================================================================
+// S5b1-1：两阶段类型检查的"探"阶段标志（S5 设计 §4.1、表 3b）
+// probeType 对同一表达式先跑一遍推导拿类型，再带期望类型提交——探阶段只允许
+// 读、不许留下任何效应。所有效应入口（diag/skip/注解表/模块状态）统一用
+// probing() 在入口短路，不需要逐调用点改造。
+// ============================================================================
+
+let probeDepth = 0;
+
+/** 进入探阶段（与 probeEnd 成对，可嵌套） */
+export function probeBegin(): void {
+  probeDepth += 1;
+}
+
+/** 离开探阶段 */
+export function probeEnd(): void {
+  probeDepth -= 1;
+}
+
+/** 当前是否在探阶段——效应函数在入口以此短路 */
+export function probing(): boolean {
+  return probeDepth > 0;
 }

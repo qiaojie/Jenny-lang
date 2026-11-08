@@ -19,6 +19,8 @@ import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { loadPackage } from "../../src/module/package.ts";
 import { checkModule } from "../../src/sema/check.ts";
 import { semaNotesOf } from "../../src/sema/sema_notes.ts";
+import { probeInvariantCheck } from "../../src/verify/decl_check.ts";
+import { probeBegin, probeEnd, probing } from "../../src/verify/skip_audit.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -215,6 +217,46 @@ test("S5b0-5：管道右侧双 `_` 占位报 E0113（台账 D24）——解析�
 test("错误规格里的别名展开：fn(i64) -> i64 ! E（type E = IoE）收 fn(i64) -> i64 ! IoE", () => {
   const r = check([{ name: "t.jn", text: "type E = IoE\nerror IoE { Bad }\nfn h(x: i64) -> i64 ! IoE { return x }\nfn f() -> i64 {\n  val k: fn(i64) -> i64 ! E = h\n  return k(7) catch e { 0 }\n}\n" }]);
   assert.equal(r.verdict, "accepted", r.codes.join(","));
+});
+
+test("S5b1-1：probeBegin/probeEnd 成对且可嵌套，probing() 只在探阶段为真", () => {
+  assert.equal(probing(), false);
+  probeBegin();
+  assert.equal(probing(), true);
+  probeBegin();
+  probeEnd();
+  assert.equal(probing(), true); // 嵌套深度 2 → 仍探
+  probeEnd();
+  assert.equal(probing(), false);
+});
+
+test("S5b1-1：probeInvariantCheck——全文件 Expr 过探阶段后诊断/注解/记账/字段零变化", () => {
+  probeInvariantCheck.on = true;
+  try {
+    // 接受路径：泛型调用（instUndet/noteCall）、构造（noteCtor）、typeid（typeIdEntries）、
+    // range 迭代、?? 与管道——覆盖效应入口最密的一类程序
+    const ok = check([{ name: "t.jn", text:
+      "struct Point { x: i64\n  y: i64\n}\n" +
+      "fn id<T>(x: T) -> T { return x }\n" +
+      "fn f(n: i64) -> u64 {\n" +
+      "  val p: Point = Point { x: n, y: n }\n" +
+      "  val m: Point = id(p)\n" +
+      "  val t: u64 = typeid<Point>()\n" +
+      "  val q: i64? = null\n" +
+      "  val z: i64 = q ?? n\n" +
+      "  var s: i64 = 0\n" +
+      "  for i in 0..3 { s = s + i }\n" +
+      "  val w: i64 = n |> id(_)\n" +
+      "  return t\n" +
+      "}\n" }]);
+    assert.equal(ok.verdict, "accepted", ok.codes.join(","));
+    // 拒绝路径：常量环记账（reportedConstCycles 去重）在探阶段不得先记后压
+    const cyc = check([{ name: "t.jn", text:
+      "const A: i64 = B\nconst B: i64 = A\nfn f() -> i64 { return A }\n" }]);
+    assert.ok(cyc.codes.some((c) => c.startsWith("E0342")), `应报 E0342，实得 ${cyc.codes.join(",")}`);
+  } finally {
+    probeInvariantCheck.on = false;
+  }
 });
 
 console.log(`\n${passed} passed`);

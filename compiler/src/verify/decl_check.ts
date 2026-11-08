@@ -61,13 +61,19 @@ import {
 import type { CoreType } from "../core/types.ts";
 import { emptySemaNotes, recordSemaNotes, type CallInstNote, type Noted } from "../sema/sema_notes.ts";
 import type { Inst } from "../core/ast.ts";
-import { skip } from "./skip_audit.ts";
+import { probeBegin, probeEnd, probing, skip, skipEvents } from "./skip_audit.ts";
 
 /**
  * S5a 审计钩子（tools/ty_audit 用；不设时不影响任何行为）：每次 `typeOf` 求值后回调（含推不出的 `null`），
  * `prev` 是此前写在该节点上的 `ty`（同一节点被多次求值、结果不同，就是两阶段写入要消除的分歧）。
  */
 export const tyWriteAudit: { cb: ((e: Expr, prev: TypeExpr | undefined, next: TypeExpr | null) => void) | null } = { cb: null };
+
+/**
+ * S5b1-1 自检开关（仅测试打开）：checkDeclRules 结束时对文件内每个 Expr 跑
+ * probeType 并断言效应表/节点字段零变化——探阶段纯性的门禁（S5 设计表 3b）。
+ */
+export const probeInvariantCheck: { on: boolean } = { on: false };
 
 export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 export const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
@@ -1471,6 +1477,8 @@ export function checkDeclRules(
   const idx = buildIndex([file, ...blueprints]);
   const predIx = baseIndex(idx);
   const diag = (code: string, msg: string, span: SourceSpan): void => {
+    // S5b1-1：探阶段不报诊断——同一表达式的诊断由提交阶段（check）唯一负责
+    if (probing()) return;
     // sigOf/typeOf 对同一表达式会反复求值（assertCompat → checkLit → typeOf），同码同文同位诊断只留一条
     if (out.some((d) => d.code === code && d.message === msg &&
       d.span.startLine === span.startLine && d.span.startCol === span.startCol &&
@@ -1534,10 +1542,12 @@ export function checkDeclRules(
   };
   // S5a：注解表与 Core 节点的 `inst` 字段并行写入（S5 设计 §3.1、§7；下游仍读 sema_notes，零差异）
   const putCallInst = (e: Expr, n: Noted<CallInstNote>): void => {
+    if (probing()) return; // S5b1-1：探阶段不写注解表与 inst
     notes.callInst.set(e, n);
     (e as { inst?: Inst }).inst = { ...e.inst, call: n.v };
   };
   const putCtorInst = (e: Expr, n: Noted<readonly TypeExpr[]>): void => {
+    if (probing()) return; // S5b1-1：探阶段不写注解表与 inst
     notes.ctorInst.set(e, n);
     (e as { inst?: Inst }).inst = { ...e.inst, ctor: n.v };
   };
@@ -1737,7 +1747,7 @@ export function checkDeclRules(
     const decl = idx.constDecls.get(key);
     if (decl === undefined) return null;
     if (visiting.has(key)) {
-      if (emitDiag && !reportedConstCycles.has(key)) {
+      if (emitDiag && !probing() && !reportedConstCycles.has(key)) {
         reportedConstCycles.add(key);
         diag(E0342, `编译期常量 \`const ${key}\` 的初始化依赖图存在循环引用`, decl.span);
       }
@@ -2115,7 +2125,7 @@ export function checkDeclRules(
       // （dyn→dyn 续传时 `at` 本身是 dyn 类型，解析端按实参表达式形状续查）
       const traitName0 = dynWant.target.path.join(".");
       const eraseTy = at.kind === "TypeRef" ? at.inner : at;
-      notes.dynSrc.set(arg, eraseTy);
+      if (!probing()) notes.dynSrc.set(arg, eraseTy); // S5b1-1：探阶段不写注解表
       // dyn 续传和类型未知不查。其余具体来源（名义、切片、str、数组、元组、可空、fn）都查 impl。
       const dynPass = eraseTy.kind === "TypeDyn"
         || (eraseTy.kind === "TypeName" && (lastSeg(eraseTy) === "dyn" || lastSeg(eraseTy) === "mutdyn"));
@@ -3065,7 +3075,7 @@ export function checkDeclRules(
         }
       }
     }
-    instUndet = out.map((a) => a === undefined);
+    if (!probing()) instUndet = out.map((a) => a === undefined); // S5b1-1：探阶段不动实例化记账
     return out.map((a, i) => a ?? ({ kind: "TypeName", path: [typeParams[i]!.name], segArgs: [[]], span } as TypeExpr));
   };
 
@@ -3493,7 +3503,7 @@ export function checkDeclRules(
               if (fitting.length !== 1) {
                 // 多趟求值：无期望类型的一趟选不中不算数，结算时仍无任何一趟选定才报（见文末 assocAmbig）。
                 // 返回 null 而不是空签名：空签名会让有实参的调用再报一次 E0346。
-                if (!assocAmbig.has(e)) assocAmbig.set(e, `经类型头 \`${host}\` 调用关联函数 \`${c.name}\` 时有 ${dist.length} 个 impl 目标可匹配，期望类型与返回类型不能唯一选定其中一个`);
+                if (!probing() && !assocAmbig.has(e)) assocAmbig.set(e, `经类型头 \`${host}\` 调用关联函数 \`${c.name}\` 时有 ${dist.length} 个 impl 目标可匹配，期望类型与返回类型不能唯一选定其中一个`);
                 const ents = dist.map((id) => provs.find((p) => p.entity.id === id)!.entity);
                 let overlap = ents.length >= 2;
                 for (let i = 0; overlap && i < ents.length; i++) {
@@ -3504,7 +3514,7 @@ export function checkDeclRules(
                     }
                   }
                 }
-                if (overlap) assocOverlap.add(e);
+                if (overlap && !probing()) assocOverlap.add(e); // S5b1-1：探阶段不动歧义记账
                 return null;
               }
               selProv = fitting[0]!;
@@ -4180,11 +4190,61 @@ export function checkDeclRules(
    */
   function typeOf(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
     const t = typeOfRaw(e, env);
+    if (probing()) return t; // S5b1-1：探阶段不写 ty、不记审计
     tyWriteAudit.cb?.(e, e.ty, t);
     // S5b0：节点上写规范化后的 `Ty`（S5 设计 §3.2）；返回值仍是原样，诊断文案不变
     if (t !== null) (e as { ty?: TypeExpr }).ty = normalizeTy(t) ?? t;
     return t;
   }
+
+  /**
+   * S5b1-1：探阶段入口（S5 设计 §4.1）。与 typeOf 走同一推导路径，但所有效应
+   * 被 probing() 屏蔽：不写 ty/coerce/inst，不报诊断，不写五张注解表，不动
+   * instUndet/assocAmbig/assocOverlap/typeIdEntries/gatedPending/reportedConstCycles，
+   * 不计 skip。用于 check() 需要先知道结果类型再决定期望类型下传的两阶段场景。
+   */
+  function probeType(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
+    probeBegin();
+    try {
+      return typeOf(e, env);
+    } finally {
+      probeEnd();
+    }
+  }
+
+  /**
+   * S5b1-1 自检（测试用 probeInvariantCheck 打开）：对文件内每个 Expr 跑一次
+   * probeType，断言全部效应表与节点 ty/inst 在探前后完全一致。探阶段以空 env
+   * 求值——纯性不依赖 env，只验证"零效应"边界。
+   */
+  const probeSelfCheck = (root: unknown): void => {
+    const empty = new Map<string, TypeExpr>();
+    const seen = new Set<object>();
+    const snap = (): readonly number[] => [
+      out.length, notes.callInst.size, notes.ctorInst.size, notes.dynSrc.size,
+      notes.binopTy.size, notes.forIter.size, instUndet.length, assocAmbig.size,
+      assocOverlap.size, typeIdEntries.length, gatedPending.length,
+      reportedConstCycles.size, skipEvents().length,
+    ];
+    const walk = (x: unknown): void => {
+      if (x === null || typeof x !== "object" || seen.has(x)) return;
+      seen.add(x);
+      if (Array.isArray(x)) { for (const y of x) walk(y); return; }
+      const o = x as Record<string, unknown>;
+      if (typeof o.kind === "string" && o.kind.endsWith("Expr")) {
+        const e = o as unknown as Expr;
+        const ty0 = e.ty, inst0 = e.inst;
+        const before = snap();
+        probeType(e, empty);
+        const after = snap();
+        if (before.some((v, i) => v !== after[i]) || e.ty !== ty0 || e.inst !== inst0) {
+          throw new Error(`内部错误：probeType 在 ${e.kind}（${e.span.file}:${e.span.startLine}）产生效应（${before} → ${after}）`);
+        }
+      }
+      for (const [k, v] of Object.entries(o)) if (!NON_CHILD_KEYS.has(k)) walk(v);
+    };
+    walk(root);
+  };
 
   /** 轻量类型推导（只覆盖约束来源需要的形态；推不出 → null） */
   function typeOfRaw(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
@@ -5779,7 +5839,7 @@ export function checkDeclRules(
     if (e.kind === "ErrorExpr") { skip("E0348", "reported", siteOf(e.span)); return; }
     const pr = probeRef(e, env);
     if (pr === "external") { skip("E0345", "external", siteOf(e.span)); return; }
-    if (pr === "gated") { skip("E0345", "gated", siteOf(e.span)); gatedPending.push({ span: e.span, where }); return; }
+    if (pr === "gated") { skip("E0345", "gated", siteOf(e.span)); if (!probing()) gatedPending.push({ span: e.span, where }); return; }
     if (pr === "reported" && errReportedAt(e.span)) { skip("E0345", "reported", siteOf(e.span)); return; }
     // R8：本表达式已发实体级诊断（E0339/E0515 等）→ 不再级联 E0348 能力缺口
     if (errReportedAt(e.span)) { skip("E0348", "reported", siteOf(e.span)); return; }
@@ -6290,7 +6350,7 @@ export function checkDeclRules(
           return;
         }
         const { pkgModKey, canonicalKey } = canonicalTypeParts(e.targetType, idx.typeQueryContext);
-        typeIdEntries.push({ pkgModKey, canonicalKey, span: e.span });
+        if (!probing()) typeIdEntries.push({ pkgModKey, canonicalKey, span: e.span }); // S5b1-1：探阶段不记账
         return;
       }
       case "LiteralExpr": {
@@ -6530,7 +6590,7 @@ export function checkDeclRules(
           const operand = numericScalar(peer) && numericScalar(expected) && compat(expected, peer) ? expected : peer ?? expected;
           // B-α：运算定型宽记入注解——`a(i8) + 200` 在 i16 位按 i16 运算，gen 不再按操作数值标签猜宽
           const opScalar = scalarOf(operand);
-          if (opScalar !== null) notes.binopTy.set(e, opScalar);
+          if (opScalar !== null && !probing()) notes.binopTy.set(e, opScalar);
           checkLit(e.left, operand, env);
           checkLit(e.right, operand, env);
           return;
@@ -6543,7 +6603,7 @@ export function checkDeclRules(
           const rhsWant = rt ?? lhsWant;
           // B-α：移位结果宽随左操作数定型
           const lhsScalar = scalarOf(lhsWant);
-          if (lhsScalar !== null) notes.binopTy.set(e, lhsScalar);
+          if (lhsScalar !== null && !probing()) notes.binopTy.set(e, lhsScalar);
           checkLit(e.left, lhsWant, env);
           checkLit(e.right, rhsWant, env);
           const sn = lhsWant !== null ? scalarOf(lhsWant) : null;
@@ -6579,7 +6639,7 @@ export function checkDeclRules(
         const operand = lt ?? rt;
         // B-α：比较/其余运算同样按检查器定型宽记账（非标量 operand 记 null 不注解）
         const defScalar = scalarOf(operand);
-        if (defScalar !== null) notes.binopTy.set(e, defScalar);
+        if (defScalar !== null && !probing()) notes.binopTy.set(e, defScalar);
         checkLit(e.left, operand, env);
         checkLit(e.right, operand, env);
         return;
@@ -7342,7 +7402,7 @@ export function checkDeclRules(
           elemTy = want;
         } else if (iterInfo !== null) {
           // B-α：iter fn 调用作 for 源记入注解——desugar 宿主归一化与 gen 元数判定只消费本表
-          notes.forIter.set(s, { binary: iterInfo.binary });
+          if (!probing()) notes.forIter.set(s, { binary: iterInfo.binary }); // S5b1-1：探阶段不写注解表
           // P-23 §2.3：`iter fn` 调用仅可作为借用 for 迭代源——own 位与元数不配一律拒绝
           const callee = (iter as Extract<Expr, { kind: "CallExpr" }>).callee as Extract<Expr, { kind: "FieldExpr" }>;
           if (anyOwn) {
@@ -7889,6 +7949,10 @@ export function checkDeclRules(
       if (it.kind === "ImplDecl") for (const m of it.members) if (m.kind === "FnDecl" && m.body !== null) scan(m.body, boundNames(m));
     }
   }
+
+  // S5b1-1 自检（测试打开 probeInvariantCheck）：全文件每个 Expr 过一次探阶段，
+  // 断言诊断表、五张注解表、实例化/歧义/gated/常量环记账与节点 ty/inst 零变化
+  if (probeInvariantCheck.on) probeSelfCheck(file);
 
   return out;
 }
