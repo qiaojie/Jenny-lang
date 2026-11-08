@@ -7283,8 +7283,15 @@ export function checkDeclRules(
    * 现行形态是同一值位置的两趟既有遍历：assertCompat 负责壳下推 + 叶子兼容/写 coerce，
    * checkLit 负责规则检查；S5b2 合并为单趟。各值位置逐类迁入（本步：绑定初值）。
    */
-  function check(e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string, compatGate = true): void {
-    if (compatGate) assertCompat(want, e, env, where);
+  function check(
+    e: Expr,
+    want: TypeExpr | null,
+    env: Map<string, TypeExpr>,
+    where: string,
+    compatGate = true,
+    compatWant: TypeExpr | null = want,
+  ): void {
+    if (compatGate) assertCompat(compatWant, e, env, where);
     checkLit(e, want, env);
   }
 
@@ -7431,34 +7438,34 @@ export function checkDeclRules(
         if (lt === null) skip("assign", "capability", siteOf(s.span));
         else {
           checkErasure(lt, s.value, env);
-          // S2.1b-3 复验 B6：`=` 与 `op=` 的右值都要和目标位兼容（`x += true`、`u8x += i64` 拒）
-          assertCompat(lt, s.value, env, s.op === "=" ? "赋值" : "复合赋值");
         }
-        checkLit(s.value, lt ?? OPAQUE, env);
+        // S5b1-3（第 4 类值位置）：`=`/`op=` 右值走 check——want 为 OPAQUE 时兼容位自退（旧闸同效）
+        check(s.value, lt ?? OPAQUE, env, s.op === "=" ? "赋值" : "复合赋值");
         for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);
         return;
       }
       case "ReturnStmt":
         if (s.value) {
           // P-23：返回值为 iter fn 调用时 E0349 已报——跳过相容级联
-          if (iterCallInfo(s.value, env) === null) {
-            checkErasure(ctx.ret, s.value, env);
-            // `-> T ! E` 体内 return g() 可转发可失败调用；ctx.ret 只存 T，这里补回错误位
-            assertCompat(
-              ctx.ret !== null && ctx.retError !== undefined
-                ? ({ kind: "TypeResult", ok: ctx.ret, error: ctx.retError, span: s.span } as TypeExpr)
-                : ctx.ret,
-              s.value,
-              env,
-              "返回值",
-            );
-          }
-          checkLit(s.value, ctx.ret, env);
+          const noIter = iterCallInfo(s.value, env) === null;
+          if (noIter) checkErasure(ctx.ret, s.value, env);
+          // `-> T ! E` 体内 return g() 可转发可失败调用；ctx.ret 只存 T，compatWant 补回错误位
+          // S5b1-3（第 6 类值位置）：返回值走 check
+          check(
+            s.value,
+            ctx.ret,
+            env,
+            "返回值",
+            noIter,
+            ctx.ret !== null && ctx.retError !== undefined
+              ? ({ kind: "TypeResult", ok: ctx.ret, error: ctx.retError, span: s.span } as TypeExpr)
+              : ctx.ret,
+          );
         }
         return;
-      case "RaiseStmt": checkLit(s.value, null, env); return;
-      case "DropStmt": checkLit(s.target, null, env); return;
-      case "ExprStmt": checkLit(s.expr, null, env); return;
+      case "RaiseStmt": check(s.value, null, env, "raise 值"); return;
+      case "DropStmt": check(s.target, null, env, "drop 目标"); return;
+      case "ExprStmt": check(s.expr, null, env, "表达式语句"); return;
       case "GuardStmt":
         assertBool(s.cond, env, "guard 条件");
         checkLit(s.cond, null, env);
