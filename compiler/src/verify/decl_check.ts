@@ -317,11 +317,21 @@ export function expandAliasWithMap(
   typeAliases: ReadonlyMap<string, TypeAliasDecl>,
   seen: ReadonlySet<string> = new Set(),
 ): TypeExpr {
+  const errSpec = (s: ErrorSpec): ErrorSpec => {
+    const one = (n: TypeName): TypeName => {
+      const x = expandAliasWithMap(n, typeAliases, seen);
+      return x.kind === "TypeName" ? x : n;
+    };
+    if (s.kind === "ErrorSingle") return { ...s, target: one(s.target) };
+    if (s.kind === "ErrorUnion") return { ...s, targets: s.targets.map(one) };
+    return s;
+  };
   switch (t.kind) {
     case "TypeName": {
       const name = t.path[t.path.length - 1] ?? "";
-      const args = t.segArgs[t.segArgs.length - 1] ?? [];
-      const expandedArgs = args.map((a) => expandAliasWithMap(a, typeAliases, seen));
+      // S5b0（S5 设计 §3.2）：全部路径段上的类型实参都展开，不只末段
+      const segArgs = t.segArgs.map((sa) => sa.map((a) => expandAliasWithMap(a, typeAliases, seen)));
+      const expandedArgs = segArgs[segArgs.length - 1] ?? [];
       const alias = t.path.length === 1 ? typeAliases.get(name) : undefined;
       if (alias !== undefined && !seen.has(name) && alias.targets.length === 1 && alias.typeParams.length === expandedArgs.length) {
         const nextSeen = new Set(seen);
@@ -332,11 +342,12 @@ export function expandAliasWithMap(
         }
         return expandAliasWithMap(body, typeAliases, nextSeen);
       }
-      if (expandedArgs.every((a, i) => a === args[i])) return t;
-      return {
-        ...t,
-        segArgs: [...t.segArgs.slice(0, -1), expandedArgs],
-      };
+      if (segArgs.every((sa, i) => sa.every((a, j) => a === t.segArgs[i]![j]))) return t;
+      return { ...t, segArgs };
+    }
+    case "TypeDyn": {
+      const target = expandAliasWithMap(t.target, typeAliases, seen);
+      return target === t.target || target.kind !== "TypeName" ? t : { ...t, target };
     }
     case "TypeNullable":
       return { ...t, inner: expandAliasWithMap(t.inner, typeAliases, seen) };
@@ -348,12 +359,12 @@ export function expandAliasWithMap(
     case "TypeTuple":
       return { ...t, items: t.items.map((x) => expandAliasWithMap(x, typeAliases, seen)) };
     case "TypeResult":
-      return { ...t, ok: expandAliasWithMap(t.ok, typeAliases, seen) };
+      return { ...t, ok: expandAliasWithMap(t.ok, typeAliases, seen), error: errSpec(t.error) };
     case "TypeFn":
       return {
         ...t,
         params: t.params.map((p) => expandAliasWithMap(p, typeAliases, seen)),
-        ret: { ...t.ret, type: expandAliasWithMap(t.ret.type, typeAliases, seen) },
+        ret: { ...t.ret, type: expandAliasWithMap(t.ret.type, typeAliases, seen), error: t.ret.error === null ? null : errSpec(t.ret.error) },
       };
     default:
       return t;
@@ -385,7 +396,10 @@ function substTypeParamsStatic(t: TypeExpr, params: readonly TypeParam[], args: 
         const ca0 = ti >= 0 ? args[ti] : undefined;
         if (ca0?.kind === "TypeConstArg") {
           // R3-B2：实参为另一常量形参名时 `len` 跟随新名（`N := M` 转发），否则 `compat` 比原文 `N`≠`M` 误拒
-          const litLen = ca0.expr.kind === "LiteralExpr" ? ca0.expr.value
+          // S5b0（S5 设计 §3.2“还要一起修的三处”第 2 条）：整数字面量实参统一写成十进制串（`0x10` → `16`）
+          const litV = ca0.expr.kind === "LiteralExpr" && ca0.expr.litKind === "int" ? intLitValue(ca0.expr.value) : null;
+          const litLen = litV !== null ? String(litV)
+            : ca0.expr.kind === "LiteralExpr" ? ca0.expr.value
             : ca0.expr.kind === "IdentExpr" ? ca0.expr.name : t.len;
           return { ...t, len: litLen, lenExpr: ca0.expr, elem };
         }
@@ -1231,6 +1245,17 @@ function substSelf(t: TypeExpr | null, selfT: TypeExpr): TypeExpr | null {
       return { ...t, items: t.items.map((x) => substSelf(x, selfT) ?? x) };
     case "TypeResult":
       return { ...t, ok: substSelf(t.ok, selfT) ?? t.ok };
+    // S5b0（S5 设计 §3.2 第 1 条）：fn 类型与 dyn 目标里的 Self 同样代入
+    case "TypeFn":
+      return {
+        ...t,
+        params: t.params.map((p) => substSelf(p, selfT) ?? p),
+        ret: { ...t.ret, type: substSelf(t.ret.type, selfT) ?? t.ret.type },
+      };
+    case "TypeDyn": {
+      const target = substSelf(t.target, selfT);
+      return target !== null && target.kind === "TypeName" ? { ...t, target } : t;
+    }
     default:
       return t;
   }
@@ -4032,6 +4057,57 @@ export function checkDeclRules(
     return intLitValue(t.len);
   };
 
+  /**
+   * S5b0：`Ty` 的规范化（S5 设计 §3.2），全部类型比较与 `e.ty` 写入共用这一个函数：
+   * 用户 `type` 别名（全部路径段实参、`dyn` 目标实参、错误规格）、透明目标别名（`isize`/`usize`）展开；
+   * 定长数组长度与常量实参能按编译期常量求值的，统一写成十进制（core/01 §1.4 第 2 条：`[0x3]T` 与 `[3]T` 相等）。
+   * `Self` 由各定型点先 `substSelf` 代入（依赖宿主，不在这里）。纯函数，不报诊断。
+   */
+  function normalizeTy(t: TypeExpr | null): TypeExpr | null {
+    if (t === null) return null;
+    const lens = (x: TypeExpr): TypeExpr => {
+      switch (x.kind) {
+        case "TypeName": {
+          const segArgs = x.segArgs.map((sa) => sa.map(lens));
+          return segArgs.every((sa, i) => sa.every((a, j) => a === x.segArgs[i]![j])) ? x : { ...x, segArgs };
+        }
+        case "TypeArray": {
+          const elem = lens(x.elem);
+          // 长度未写定（`len` 为空、`lenExpr` 求不出）时保持未定，不能落成 `BigInt("") = 0`
+          const ev = x.lenExpr !== undefined && x.lenExpr !== null ? evalArrayLenExpr(x.lenExpr) : null;
+          const v = ev !== null ? intLitValue(ev) : x.len !== "" ? intLitValue(x.len) : null;
+          if (v !== null) {
+            const { lenExpr: _drop, ...rest } = x;
+            return { ...rest, len: String(v), elem };
+          }
+          return elem === x.elem ? x : { ...x, elem };
+        }
+        case "TypeConstArg": {
+          const v = evalArrayLenExpr(x.expr);
+          if (v === null || (x.expr.kind === "LiteralExpr" && x.expr.value === v)) return x;
+          return { ...x, expr: { kind: "LiteralExpr", litKind: "int", value: v, span: x.expr.span } as Expr };
+        }
+        case "TypeDyn": {
+          const target = lens(x.target);
+          return target === x.target || target.kind !== "TypeName" ? x : { ...x, target };
+        }
+        case "TypeNullable": case "TypeRef": {
+          const inner = lens(x.inner);
+          return inner === x.inner ? x : { ...x, inner };
+        }
+        case "TypeSlice": {
+          const elem = lens(x.elem);
+          return elem === x.elem ? x : { ...x, elem };
+        }
+        case "TypeTuple": return { ...x, items: x.items.map(lens) };
+        case "TypeResult": return { ...x, ok: lens(x.ok) };
+        case "TypeFn": return { ...x, params: x.params.map(lens), ret: { ...x.ret, type: lens(x.ret.type) } };
+        default: return x;
+      }
+    };
+    return lens(expandTargetAlias(expandTypeAlias(t) ?? t));
+  }
+
   /** S2.1b-3：TypeName 宿主上的字段/属性成员定型（FieldExpr 与 OptChainExpr 共用） */
   const memberTyOf = (bt0: TypeExpr | null, name: string): TypeExpr | null => {
     let bt = expandTypeAlias(bt0);
@@ -4077,7 +4153,8 @@ export function checkDeclRules(
   function typeOf(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
     const t = typeOfRaw(e, env);
     tyWriteAudit.cb?.(e, e.ty, t);
-    if (t !== null) (e as { ty?: TypeExpr }).ty = t;
+    // S5b0：节点上写规范化后的 `Ty`（S5 设计 §3.2）；返回值仍是原样，诊断文案不变
+    if (t !== null) (e as { ty?: TypeExpr }).ty = normalizeTy(t) ?? t;
     return t;
   }
 
@@ -4343,11 +4420,12 @@ export function checkDeclRules(
         const inner = typeOf(e.operand, env);
         // S2.1b-3：保留真实域头（gc/arena/…）——probeRef 的门禁归因依赖宿主 ctor
         if (inner !== null) {
-          return { kind: "TypeRef", ctor: e.head.ctor, params: [], brand: null, inner, span: e.span } as TypeExpr;
+          // S5b0（S5 设计 §3.2“还要一起修的三处”第 1 条）：保留 `shared(mutex)` 等模式参数
+          return { kind: "TypeRef", ctor: e.head.ctor, params: e.head.params, brand: null, inner, span: e.span } as TypeExpr;
         }
         // 操作数是纯字面量族时定型依赖上下文（`new heap 1` 进 `heap i64`）——内层按 <opaque>，内容由 checkLit 裁定
         if (literalOnly(e.operand)) {
-          return { kind: "TypeRef", ctor: e.head.ctor, params: [], brand: null, inner: OPAQUE, span: e.span } as TypeExpr;
+          return { kind: "TypeRef", ctor: e.head.ctor, params: e.head.params, brand: null, inner: OPAQUE, span: e.span } as TypeExpr;
         }
         return null;
       }
@@ -5044,6 +5122,10 @@ export function checkDeclRules(
         if (expandedArgs.every((sa, i) => sa.every((a, j) => a === t.segArgs[i]![j]))) return t;
         return { ...t, segArgs: expandedArgs };
       }
+      case "TypeDyn": {
+        const target = expandTargetAlias(t.target);
+        return target === t.target || target.kind !== "TypeName" ? t : { ...t, target };
+      }
       case "TypeNullable": return { ...t, inner: expandTargetAlias(t.inner) };
       case "TypeRef": return { ...t, inner: expandTargetAlias(t.inner) };
       case "TypeArray": case "TypeSlice": return { ...t, elem: expandTargetAlias(t.elem) };
@@ -5057,9 +5139,7 @@ export function checkDeclRules(
       default: return t;
     }
   }
-  /** 比较前规范化：先展开用户 `type` 别名，再展开透明目标别名（含全部递归位） */
-  const normalize = (t: TypeExpr | null): TypeExpr | null =>
-    t === null ? null : expandTargetAlias(expandTypeAlias(t) ?? t);
+  const normalize = normalizeTy;
   // --- R5-B6（§10.7 第 1 项）：compat 改肯定式默认拒绝表——两侧已知且未命中放行规则即拒（core/01 §1.4 第 2 条） ---
   function compat(want0: TypeExpr | null, act0: TypeExpr | null): boolean {
     // R5-M5：比较前规范化——展开用户别名与透明目标别名（isize/usize，含递归位）
@@ -5773,7 +5853,9 @@ export function checkDeclRules(
       return;
     }
     if (wantE1?.kind === "TypeArray" && e.kind === "ArrayLitExpr") {
-      if (/^\d+$/.test(wantE1.len) && e.items.length !== Number(wantE1.len)) {
+      // S5b0：长度按编译期常量求值后比较（`[0x3]T`、`[N]T` 与 `[3]T` 同规，core/01 §1.4 第 2 条）
+      const wantLen = lenValOf(wantE1);
+      if (wantLen !== null && BigInt(e.items.length) !== wantLen) {
         diag(E0345, `${where}：\`[${e.items.length}]${showType(wantE1.elem)}\` 不能进入 \`${showType(wantE1)}\` 位置（元素个数不符）`, e.span);
         return;
       }

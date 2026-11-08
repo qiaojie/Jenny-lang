@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { checkerVerdict, type Unit } from "../../src/backend/js/corpus.ts";
 import { parseSource } from "../../src/backend/js/run.ts";
-import { countNodeKinds, NON_CHILD_KEYS, type Expr, type ModuleFile as CoreFile } from "../../src/core/ast.ts";
+import { countNodeKinds, NON_CHILD_KEYS, tyEquals, type Expr, type ModuleFile as CoreFile, type TypeExpr } from "../../src/core/ast.ts";
 import { coreOf } from "../../src/core/lower.ts";
 import { checkModule } from "../../src/sema/check.ts";
 import { semaNotesOf } from "../../src/sema/sema_notes.ts";
@@ -102,6 +102,45 @@ test("countNodeKinds 不把 ty 里的类型节点计入", () => {
   const tup = exprs(r.cores[0]).find((e) => e.kind === "TupleExpr");
   assert.equal(tup?.ty?.kind, "TypeTuple");
   assert.equal(countNodeKinds(r.cores[0]!).get("TypeTuple"), 1);
+});
+
+// ---- S5b0：规范化（S5 设计 §3.2） ----
+
+const TN = (n: string, args: TypeExpr[] = []): TypeExpr => ({ kind: "TypeName", path: [n], segArgs: [args], span: SP } as TypeExpr);
+const SP = { file: "x", startLine: 1, startCol: 1, endLine: 1, endCol: 1 } as TypeExpr["span"];
+
+test("tyEquals：严格结构相等，不看 span / lenExpr，未知名与空实参不当通配", () => {
+  const a: TypeExpr = { kind: "TypeArray", len: "3", elem: TN("i64"), span: SP } as TypeExpr;
+  const b: TypeExpr = { ...a, span: { ...SP, startLine: 9 }, lenExpr: { kind: "LiteralExpr", litKind: "int", value: "0x3", span: SP } } as TypeExpr;
+  assert.ok(tyEquals(a, b));
+  assert.ok(!tyEquals(TN("Vec", [TN("i64")]), TN("Vec")));
+  assert.ok(!tyEquals(TN("Unbound"), TN("i64")));
+  assert.ok(!tyEquals({ kind: "TypeArray", len: "3", elem: TN("i64"), span: SP } as TypeExpr, { kind: "TypeArray", len: "4", elem: TN("i64"), span: SP } as TypeExpr));
+});
+
+test("ty 写规范化后的类型：isize 展开为 i64、[0x3] 长度写成十进制、用户别名展开", () => {
+  const r = check([{ name: "t.jn", text: "type Len = isize\nfn f(n: Len) -> i64 {\n  val a: [0x3]i64 = [1, 2, 3]\n  val k: isize = n\n  val b: [3]i64 = a\n  return b[0]\n}\n" }]);
+  assert.equal(r.verdict, "accepted", r.codes.join(","));
+  const es = exprs(r.cores[0]);
+  const n = es.find((e) => e.kind === "IdentExpr" && (e as { name?: string }).name === "n" && e.ty !== undefined);
+  assert.equal(tyName(n!), "i64");
+  const a = es.find((e) => e.kind === "IdentExpr" && (e as { name?: string }).name === "a" && e.ty !== undefined);
+  assert.equal(a?.ty?.kind, "TypeArray");
+  assert.equal((a!.ty as { len: string }).len, "3");
+});
+
+test("substSelf 代入 fn 类型里的 Self：fn(Self) 形参收 fn(i64) 报 E0345，收 fn(P) 接受", () => {
+  const src = (g: string): string =>
+    `struct P { x: i64 }\nimpl P {\n  fn ap(self, k: fn(Self) -> i64) -> i64 { return k(self) }\n}\n${g}\nfn f() -> i64 {\n  val p = P { x: 7 }\n  return p.ap(g)\n}\n`;
+  const ok = check([{ name: "t.jn", text: src("fn g(p: P) -> i64 { return p.x }") }]);
+  assert.equal(ok.verdict, "accepted", ok.codes.join(","));
+  const bad = check([{ name: "t.jn", text: src("fn g(p: i64) -> i64 { return p }") }]);
+  assert.deepEqual(bad.codes, ["E0345_TYPE_MISMATCH"]);
+});
+
+test("错误规格里的别名展开：fn(i64) -> i64 ! E（type E = IoE）收 fn(i64) -> i64 ! IoE", () => {
+  const r = check([{ name: "t.jn", text: "type E = IoE\nerror IoE { Bad }\nfn h(x: i64) -> i64 ! IoE { return x }\nfn f() -> i64 {\n  val k: fn(i64) -> i64 ! E = h\n  return k(7) catch e { 0 }\n}\n" }]);
+  assert.equal(r.verdict, "accepted", r.codes.join(","));
 });
 
 console.log(`\n${passed} passed`);

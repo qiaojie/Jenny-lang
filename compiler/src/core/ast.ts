@@ -65,6 +65,25 @@ export interface Inst {
  */
 export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst"]);
 
+/**
+ * S5b0：`Ty` 的严格结构相等（S5 设计 §3.2 第 3 条）。两侧须已经 `normalizeTy`；不看 span，
+ * 也不看 `lenExpr`、`grouped`、`pipe`（规范化后长度在 `len` 上）。没有通配捷径：未知名、空实参都按字面比较，
+ * 满足自反、对称、传递。能力域的宽松比较仍是 decl_check 的 `typeSame`，二者不混用。
+ */
+export function tyEquals(a: TypeExpr, b: TypeExpr): boolean {
+  const skip = (k: string): boolean => NON_CHILD_KEYS.has(k) || k === "lenExpr" || k === "grouped" || k === "pipe";
+  const eq = (x: unknown, y: unknown): boolean => {
+    if (x === y) return true;
+    if (typeof x !== "object" || typeof y !== "object" || x === null || y === null) return false;
+    if (Array.isArray(x) !== Array.isArray(y)) return false;
+    if (Array.isArray(x)) return x.length === (y as unknown[]).length && x.every((v, i) => eq(v, (y as unknown[])[i]));
+    const kx = Object.keys(x).filter((k) => !skip(k) && (x as Record<string, unknown>)[k] !== undefined).sort();
+    const ky = Object.keys(y).filter((k) => !skip(k) && (y as Record<string, unknown>)[k] !== undefined).sort();
+    return kx.length === ky.length && kx.every((k, i) => k === ky[i] && eq((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k]));
+  };
+  return eq(a, b);
+}
+
 
 // ---------------------------------------------------------------------------
 // A.4 类型表达式
