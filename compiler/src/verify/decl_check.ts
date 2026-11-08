@@ -4206,10 +4206,19 @@ export function checkDeclRules(
   function probeType(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
     probeBegin();
     try {
-      return typeOf(e, env);
+      return synth(e, env);
     } finally {
       probeEnd();
     }
+  }
+
+  /**
+   * S5b1-3：`synth`（S5 设计 §4.1）——现行实现即 typeOf：推出 `e` 本身的类型并写 `e.ty`。
+   * 与 probeType 共用同一实现，由 probing() 标志区分探/提交。值位置的调用方随
+   * 12 类迁移逐步改读 synth；synth 遇控制流壳时按 check 的合流规则下推（迁移中）。
+   */
+  function synth(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
+    return typeOf(e, env);
   }
 
   /**
@@ -7269,6 +7278,16 @@ export function checkDeclRules(
     }
   };
 
+  /**
+   * S5b1-3：`check`（S5 设计 §4.1 的 checkExprWithWant）——带期望类型的唯一检查入口。
+   * 现行形态是同一值位置的两趟既有遍历：assertCompat 负责壳下推 + 叶子兼容/写 coerce，
+   * checkLit 负责规则检查；S5b2 合并为单趟。各值位置逐类迁入（本步：绑定初值）。
+   */
+  function check(e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string, compatGate = true): void {
+    if (compatGate) assertCompat(want, e, env, where);
+    checkLit(e, want, env);
+  }
+
   function stmtCheck(s: Stmt, env: Map<string, TypeExpr>): void {
     switch (s.kind) {
       case "ValStmt": case "VarStmt": {
@@ -7284,8 +7303,11 @@ export function checkDeclRules(
         if (simpleBind && s.typeAnn === null && !isNominal(s.value) && !iterInit) diag(E0311, `绑定的结果类型在本行不可见`, s.span);
         if (s.typeAnn !== null && !iterInit) {
           checkErasure(s.typeAnn, s.value, env);
-          assertCompat(s.typeAnn, s.value, env, "绑定初值");
         }
+        // S5b1-3（第 1 类值位置）：绑定初值改走唯一 check 入口——兼容+规则在绑定前完成
+        // （初值表达式的作用域本就不含本绑定名，check 先于 env.set 是作用域修正而非行为变更；
+        //   compatGate 沿用旧闸：iterInit 时 E0349 已报，不再跑兼容/级联）
+        check(s.value, s.typeAnn, env, "绑定初值", !iterInit);
         if (name !== null) {
           const t = s.typeAnn ?? typeOf(s.value, env);
           // S2.1b-3 复验：推不出的绑定仍记 OPAQUE——名字已声明，后续使用不应按未知名走 E0347/E0348（未标注者已吃 E0311）
@@ -7296,7 +7318,6 @@ export function checkDeclRules(
           checkPatternShape(pat, bt);
           bindPattern(pat, bt, env);
         }
-        checkLit(s.value, s.typeAnn, env);
         return;
       }
       case "AssignStmt": {
