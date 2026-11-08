@@ -7133,7 +7133,8 @@ export function checkDeclRules(
         // B5：仅 `new stack` 的最外层数组头允许动态长度（next/07 §2 第 5 条）
         // TEMP(T4)：加了括号的操作数不是最外层数组头（S4 设计 §2 表第 8 处；D12，S5 改判）
         newStackOperand = e.head.ctor === "stack" && !e.operand.grouped ? e.operand : null;
-        checkLit(e.operand, expected?.kind === "TypeRef" ? expected.inner : null, env);
+        // S5b1-6：new 操作数走 check——现行无 compat（gate=false，want 只驱动字面量定向）
+        check(e.operand, expected?.kind === "TypeRef" ? expected.inner : null, env, "new 操作数", false);
         newStackOperand = prevInNew;
         return;
       }
@@ -7364,9 +7365,10 @@ export function checkDeclRules(
               const idxWant = substSelf(setOpFn.params[1]?.type ?? null, ct);
               const valWant = substSelf(setOpFn.params[2]?.type ?? null, ct);
               for (const seg of prefixPath) if (seg.kind === "index") checkIndexExpr(seg.index, env);
-              checkLit(lastIdxSeg.index, idxWant ?? OPAQUE, env);
+              // S5b1-6：[]= 重载形参位走 check——现行无 compat（gate=false），补判归 D14/D20
+              check(lastIdxSeg.index, idxWant ?? OPAQUE, env, "[]= 下标实参", false);
               if (valWant !== null) checkErasure(valWant, s.value, env);
-              checkLit(s.value, valWant ?? OPAQUE, env);
+              check(s.value, valWant ?? OPAQUE, env, "[]= 赋值", false);
               return;
             }
             const builtinIndexAssignable =
@@ -7416,7 +7418,8 @@ export function checkDeclRules(
               }
               const rhsWant = substSelf(opFn.params[1]?.type ?? null, lt);
               if (rhsWant !== null) checkErasure(rhsWant, s.value, env);
-              checkLit(s.value, rhsWant ?? OPAQUE, env);
+              // S5b1-6：op= 重载右值位走 check——现行无 compat（gate=false），补判归 D14/D20
+              check(s.value, rhsWant ?? OPAQUE, env, "op= 右值", false);
               for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);
               return;
             }
@@ -7488,8 +7491,9 @@ export function checkDeclRules(
             typeOf(iter.right, env) ?? inferLiteralTargetType(iter.right);
           // 双绑定时 s.itemType 注解的是下标分量，不驱动端点推导
           const want = (s.second === null ? s.itemType : null) ?? other;
-          checkLit(iter.left, want, env);
-          checkLit(iter.right, want, env);
+          // S5b1-6：for 区间端点走 check——现行无 compat（gate=false，Int 约束由下方 P-23 判）
+          check(iter.left, want, env, "for 区间端点", false);
+          check(iter.right, want, env, "for 区间端点", false);
           // P-23 §2.3 第 5 条：区间「迭代」（与 `(a..b).iterate()` 同规）要求 T: Int；
           // 端点同为可判字面量种类（char/bool 等非 Int）同样 fail-closed
           if (want !== null && !satisfiesCandidateSet(want, INT_SET, ctx.typeParamSets)) {
@@ -7515,7 +7519,8 @@ export function checkDeclRules(
             (iterInfo.hostKey === "Range" || iterInfo.hostKey === "RangeInclusive") && s.second === null
               ? s.itemType
               : null;
-          checkLit(callee.target, hint, env);
+          // S5b1-6：iterate 调用目标走 check——提示类型仅驱动字面量定向（gate=false 同旧无 compat）
+          check(callee.target, hint, env, "for 迭代源", false);
           // Range<T> 的 iterate 要求 T: Int（§2.3 第 5 条）
           if ((iterInfo.hostKey === "Range" || iterInfo.hostKey === "RangeInclusive") && iterInfo.payloadTy !== null) {
             if (!satisfiesCandidateSet(iterInfo.payloadTy, INT_SET, ctx.typeParamSets)) {
@@ -7530,7 +7535,7 @@ export function checkDeclRules(
           }
           elemTy = iterInfo.payloadTy;
         } else {
-          checkLit(iter, null, env);
+          check(iter, null, env, "for 迭代源");
           // 二次复验 R-B3：迭代源须可证（`for x in v.foo` 不能绑 OPAQUE 蒙混）
           const it0 = typeOf(iter, env);
           if (it0 === null && !literalOnly(iter)) reportUnprovable(null, iter, env, "for 迭代源");
@@ -7931,7 +7936,8 @@ export function checkDeclRules(
           }
           visitFn(m, selfT, implBounds, implSets, implConstParams);
         } else if (m.kind === "ConstDecl") {
-          checkLit(m.value, m.type, new Map());
+          // S5b1-6（第 2 类值位置）：impl 成员常量初值走 check——按声明类型兼容
+          check(m.value, m.type, new Map(), "常量初值");
         }
       }
       if (d.forType !== null) checkTraitImpl(d, idx, diag);
@@ -7950,7 +7956,8 @@ export function checkDeclRules(
         }
       }
     } else if (d.kind === "ConstDecl") {
-      checkLit(d.value, d.type, new Map());
+      // S5b1-6（第 2 类值位置）：顶层常量初值走 check——按声明类型兼容（core/01 §1.4 检查位）
+      check(d.value, d.type, new Map(), "常量初值");
     } else if (d.kind === "StaticDecl") {
       const hasTls = d.attrs.some((a) => a.name === "tls");
       const stTy = expandTypeAlias(d.type) ?? d.type;
@@ -7974,7 +7981,8 @@ export function checkDeclRules(
           );
         }
       }
-      checkLit(d.value, d.type, new Map());
+      // S5b1-6（第 2 类值位置）：static 初值走 check——按声明类型兼容
+      check(d.value, d.type, new Map(), "static 初值");
     } else if (d.kind === "BlueprintTestBlock") {
       blockLits(d.body, null, new Map());
     } else if (d.kind === "SpinFnDecl") {
