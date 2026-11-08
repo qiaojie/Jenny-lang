@@ -118,7 +118,8 @@ function coreKey(t: CoreType | null): string {
   if (t === null) return "?";
   const r = t as unknown as { kind: string; name?: string; args?: CoreType[]; inner?: CoreType; elem?: CoreType; items?: CoreType[]; params?: CoreType[]; ret?: CoreType | null };
   switch (r.kind) {
-    case "name": return `${r.name}${(r.args ?? []).length > 0 ? `<${(r.args ?? []).map(coreKey).join(",")}>` : ""}`;
+    // S5b0：`ty` 已规范化（isize → i64、usize → u64），比较时两侧按同一目标别名归一
+    case "name": return `${r.name === "isize" ? "i64" : r.name === "usize" ? "u64" : r.name}${(r.args ?? []).length > 0 ? `<${(r.args ?? []).map(coreKey).join(",")}>` : ""}`;
     case "star": return `*${coreKey(r.inner ?? null)}`;
     case "nullable": return `${coreKey(r.inner ?? null)}?`;
     case "slice": return `[]${coreKey(r.elem ?? null)}`;

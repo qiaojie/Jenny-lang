@@ -110,6 +110,8 @@ export function pkgDisplayName(pkg: LoadedPackage, pkgDir: string): string {
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const TMP_ROOT = resolve(tmpdir());
+/** S5b0-3：标准库源码目录——`import std.X` 按路径包从这里挂载 */
+const STD_DIR = join(REPO_ROOT, "library", "std");
 
 /** 从 startDir 向上搜索 Tapestry.toml，停在仓库根或系统临时目录根之前 */
 function findPkgRoot(startDir: string): string | null {
@@ -700,7 +702,12 @@ export function loadPackage(entryPath: string): LoadedPackage {
       const imp = it;
       if (imp.path[0] === "std") {
         const mp = imp.path.join(".");
-        const stdTarget = rootPkgName === "std" ? (byPath.get(mp) ?? null) : null;
+        // S5b0-3（S5 设计 §3.3/§7）：std 按路径包挂载——任何包的 `import std.X` 都装载
+        // library/std/*/mod.jni，使模块限定调用 `io.println(...)` 能解析到真实签名；
+        // 未挂载前 target 恒为 null，全部落入外部不透明节点。
+        // vnext 模块（std.fiber / std.sync …）磁盘上不存在 → target 保持 null。
+        if (rootPkgName !== "std" && existsSync(STD_DIR)) loadPkgDir(STD_DIR, "std");
+        const stdTarget = byPath.get(mp) ?? null;
         es.push({ decl: imp, target: stdTarget, stdTag: imp.path[1] ?? imp.path[imp.path.length - 1] ?? null });
         continue;
       }

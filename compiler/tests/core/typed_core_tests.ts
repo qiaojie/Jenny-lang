@@ -7,10 +7,16 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { checkerVerdict, type Unit } from "../../src/backend/js/corpus.ts";
 import { parseSource } from "../../src/backend/js/run.ts";
 import { countNodeKinds, NON_CHILD_KEYS, tyEquals, type Expr, type ModuleFile as CoreFile, type TypeExpr } from "../../src/core/ast.ts";
 import { coreOf } from "../../src/core/lower.ts";
+import { lex } from "../../src/frontend/lexer.ts";
+import { parseTokens } from "../../src/frontend/rd_parser.ts";
+import { loadPackage } from "../../src/module/package.ts";
 import { checkModule } from "../../src/sema/check.ts";
 import { semaNotesOf } from "../../src/sema/sema_notes.ts";
 
@@ -136,6 +142,50 @@ test("substSelf 代入 fn 类型里的 Self：fn(Self) 形参收 fn(i64) 报 E03
   assert.equal(ok.verdict, "accepted", ok.codes.join(","));
   const bad = check([{ name: "t.jn", text: src("fn g(p: i64) -> i64 { return p }") }]);
   assert.deepEqual(bad.codes, ["E0345_TYPE_MISMATCH"]);
+});
+
+test("S5b0-3：import std.io 的模块限定调用解析到真实签名（io.println → void，std.io.println 同径）", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-s5b03-"));
+  try {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\nallow_effects = ["IO", "FileSystem"]\n\n[dependencies]\nstd = { allow_effects = ["IO", "FileSystem"] }\n`);
+    const entry = join(dir, "main.jn");
+    const src = `module main\nimport std.io\nimport std.fs\nfn go() -> bool {\n  io.println("x")\n  std.io.println("y")\n  return fs.exists("p")\n}\n`;
+    writeFileSync(entry, src);
+    const pkg = loadPackage(entry);
+    const lx = lex(src, entry);
+    const pr = parseTokens(lx.tokens, entry);
+    assert.equal(pr.diagnostics.length, 0);
+    const core = coreOf(pr.file);
+    const diags = checkModule(pr.file, [], "main", pkg);
+    assert.deepEqual(diags.map((d) => d.code), [], `std 模块限定调用不应报码：${diags.map((d) => `${d.code}:${d.message}`).join(" | ")}`);
+    const calls = exprs(core).filter((e): e is Extract<Expr, { kind: "CallExpr" }> => e.kind === "CallExpr" && e.ty !== undefined);
+    const byCallee = (n: string) =>
+      calls.find((e) => e.callee.kind === "FieldExpr" && e.callee.name === n);
+    assert.equal(tyName(byCallee("println")!), "void", "io.println 应定型 void 而非 <opaque>");
+    assert.equal(tyName(byCallee("exists")!), "bool", "fs.exists 应定型 bool 而非 <opaque>");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("S5b0-3：模块限定调用的返回类型——io.read_line() 定型 String ! IoError", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-s5b03-"));
+  try {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\nallow_effects = ["IO", "FileSystem"]\n\n[dependencies]\nstd = { allow_effects = ["IO", "FileSystem"] }\n`);
+    const entry = join(dir, "main.jn");
+    const src = `module main\nimport std.io\nfn go() -> i64 {\n  val s: String = io.read_line() catch { return 0 }\n  return s.len()\n}\n`;
+    writeFileSync(entry, src);
+    const pkg = loadPackage(entry);
+    const lx = lex(src, entry);
+    const pr = parseTokens(lx.tokens, entry);
+    const core = coreOf(pr.file);
+    const diags = checkModule(pr.file, [], "main", pkg);
+    assert.deepEqual(diags.map((d) => d.code), [], `不应报码：${diags.map((d) => `${d.code}:${d.message}`).join(" | ")}`);
+    const call = exprs(core).find((e) => e.kind === "CallExpr" && e.ty !== undefined);
+    assert.equal(call?.ty?.kind, "TypeResult", "read_line 应定型 String ! IoError");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("错误规格里的别名展开：fn(i64) -> i64 ! E（type E = IoE）收 fn(i64) -> i64 ! IoE", () => {

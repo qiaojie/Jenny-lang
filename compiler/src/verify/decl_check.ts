@@ -3135,6 +3135,34 @@ export function checkDeclRules(
       return null;
     }
     if (c.kind === "FieldExpr") {
+      // S5b0-3：模块限定调用 `alias.f(...)` / `a.b.f(...)`——按 import 别名与已装载模块声明
+      // 解析自由函数签名（原按外部不透明兜底，std.io.println 等 33 处语料假外部点）
+      const mf = modFnOf(c, env);
+      if (mf !== null) {
+        if (mf.typeParams.length > 0) {
+          const inferredArgs = instantiateSig(
+            e.span, c.name, mf.typeParams, e.typeArgs,
+            mf.params.map((p) => p.type),
+            e.args.map((a) => expandTypeAlias(typeOf(a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
+            mf.ret?.type ?? null, expected,
+            e.args.map((a) => {
+              const v = a.value.kind === "OwnExpr" ? a.value.inner : a.value;
+              if (v.kind === "LiteralExpr" || v.kind === "UnaryExpr") return false;
+              return typeOf(a.value, env) !== null;
+            }),
+            e.args.map((a) => {
+              const v = a.value.kind === "OwnExpr" ? a.value.inner : a.value;
+              return v.kind === "CallExpr";
+            }),
+          );
+          noteCall(e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false }, [...instUndet], expected);
+          return {
+            params: mf.params.map((p) => (p.type ? substTypeParams(p.type, mf.typeParams, inferredArgs) : null)),
+            ret: fullRet(mf.ret && mf.ret.type ? { ...mf.ret, type: substTypeParams(mf.ret.type, mf.typeParams, inferredArgs) } : null, e.span),
+          };
+        }
+        return { params: mf.params.map((p) => p.type), ret: fullRet(mf.ret, e.span) };
+      }
       // 二次复验 R-M4：字面量接收者按自然型取宿主（`"abc".len()` → literal）
       const bt0 = expandTypeAlias(typeOf(c.target, env) ?? inferLiteralTargetType(c.target));
       const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
@@ -5496,6 +5524,50 @@ export function checkDeclRules(
       if (d.kind === "ImportCDecl") importedNames.add(d.alias);
     }
   }
+  // ---- S5b0-3（S5 设计 §3.3/§7）：模块限定调用 `alias.f(...)` 的签名解析 ----
+  // 已装载模块（蓝图域里的外部模块文件）按 module 声明路径入表；
+  // 本文件 `import a.b`（无成员列表）把别名 `b` 绑到路径 `a.b`。
+  const modByPath = new Map<string, ModuleFile>();
+  for (const f of blueprints) {
+    const mp = f.module !== null && f.module !== undefined ? f.module.path.join(".") : "";
+    if (mp !== "" && !modByPath.has(mp)) modByPath.set(mp, f);
+  }
+  const importModAliases = new Map<string, string>();
+  for (const f of [file, ...blueprints]) {
+    for (const d of f.items) {
+      if (d.kind === "ImportDecl" && d.names === null && d.path.length > 0) {
+        const alias = d.path[d.path.length - 1]!;
+        // 本文件的导入优先；同名别名保留先见者（与 importedNames 同口径）
+        if (!importModAliases.has(alias)) importModAliases.set(alias, d.path.join("."));
+      }
+    }
+  }
+  /** `a.b.f` 的模块路径前缀解析：首段走 import 别名（或直接是包/模块名），中段逐段接模块路径 */
+  const modPathOfChain = (c: Expr & { kind: "FieldExpr" }, env: ReadonlyMap<string, TypeExpr>): { mod: ModuleFile; member: string } | null => {
+    const segs: string[] = [];
+    let cur: Expr = c;
+    while (cur.kind === "FieldExpr") { segs.unshift(cur.name); cur = cur.target; }
+    if (cur.kind !== "IdentExpr") return null;
+    // 首段是值位绑定/常量时，点分链是字段/方法路径不是模块路径（resolver 同口径）
+    if (env.has(cur.name) || ctx.constParams.has(cur.name) || idx.constDecls.has(cur.name)) return null;
+    segs.unshift(cur.name);
+    if (segs.length < 2) return null;
+    let modPath = importModAliases.get(segs[0]!) ?? (modByPath.has(segs[0]!) ? segs[0]! : null);
+    if (modPath === null) return null;
+    let i = 1;
+    while (i < segs.length - 1 && modByPath.has(`${modPath}.${segs[i]}`)) { modPath = `${modPath}.${segs[i]}`; i += 1; }
+    if (i !== segs.length - 1) return null;
+    const mod = modByPath.get(modPath);
+    if (mod === undefined) return null;
+    return { mod, member: segs[segs.length - 1]! };
+  };
+  /** 模块限定路径指向的自由函数声明（仅限本单元可见的外部模块；成员须 pub） */
+  const modFnOf = (c: Expr & { kind: "FieldExpr" }, env: ReadonlyMap<string, TypeExpr>): FnDecl | null => {
+    const r = modPathOfChain(c, env);
+    if (r === null) return null;
+    const d = r.mod.items.find((it): it is FnDecl => it.kind === "FnDecl" && it.name === r.member);
+    return d !== undefined && d.vis === "pub" ? d : null;
+  };
   const memberVisible = (host: string, name: string): boolean =>
     idx.methods.has(`${host}.${name}`) || idx.variants.has(`${host}.${name}`) ||
     BUILTIN_METHODS.has(`${host}.${name}`) || BUILTIN_FUNCS.has(`${host}.${name}`) ||
