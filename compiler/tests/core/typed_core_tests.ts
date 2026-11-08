@@ -188,6 +188,17 @@ test("S5b0-3：模块限定调用的返回类型——io.read_line() 定型 Stri
   }
 });
 
+test("S5b0-4：结构体 invariant 表达式参与检查（台账 D21）——self : Self<形参>，未知成员与类型不合照报", () => {
+  const ok = check([{ name: "t.jn", text: "struct S { x: i64\n  invariant self.x >= 0\n  invariant {\n    self.x >= 0\n    self.x < 100\n  }\n}\nfn f() -> i64 { return 0 }\n" }]);
+  assert.equal(ok.verdict, "accepted", ok.codes.join(","));
+  const missing = check([{ name: "t.jn", text: "struct S { x: i64\n  invariant self.missing > 0\n}\nfn f() -> i64 { return 0 }\n" }]);
+  assert.ok(missing.codes.length > 0, "invariant 里的未知成员应报码（此前漏检）");
+  const mismatch = check([{ name: "t.jn", text: "struct S { x: i64\n  invariant self.x > \"abc\"\n}\nfn f() -> i64 { return 0 }\n" }]);
+  assert.ok(mismatch.codes.some((c) => c.startsWith("E03")), `invariant 里的类型不合应报码：${mismatch.codes.join(",")}`);
+  const generic = check([{ name: "t.jn", text: "struct W<T: Eq> { x: T\n  invariant self.x == self.x\n}\nfn f() -> i64 { return 0 }\n" }]);
+  assert.equal(generic.verdict, "accepted", generic.codes.join(","));
+});
+
 test("错误规格里的别名展开：fn(i64) -> i64 ! E（type E = IoE）收 fn(i64) -> i64 ! IoE", () => {
   const r = check([{ name: "t.jn", text: "type E = IoE\nerror IoE { Bad }\nfn h(x: i64) -> i64 ! IoE { return x }\nfn f() -> i64 {\n  val k: fn(i64) -> i64 ! E = h\n  return k(7) catch e { 0 }\n}\n" }]);
   assert.equal(r.verdict, "accepted", r.codes.join(","));

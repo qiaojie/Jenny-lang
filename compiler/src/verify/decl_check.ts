@@ -7606,6 +7606,29 @@ export function checkDeclRules(
       }
       visitFn(d);
     } else if (d.kind === "StructDecl") {
+      // S5b0-4（台账 D21）：invariant 表达式与函数契约同一项检查——self : Self<形参>，
+      // 类型形参/常量形参进 ctx 与 env（resolver 已按 self 值绑定 + Self 类型名走查）
+      const invExprs = d.members.flatMap((m) =>
+        m.kind === "InvariantClause" ? [m.expr] : m.kind === "InvariantBlock" ? [...m.exprs] : []);
+      if (invExprs.length > 0) {
+        const nextConstParams = extractConstParams(d.typeParams, new Map());
+        const selfT: TypeExpr = {
+          kind: "TypeName", path: [d.name],
+          segArgs: [d.typeParams.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: d.span } as TypeExpr))],
+          span: d.span,
+        };
+        const invEnv = new Map<string, TypeExpr>([["self", selfT], ...nextConstParams]);
+        const saved = ctx;
+        ctx = {
+          ret: null,
+          retError: undefined,
+          typeParams: extractBounds(d.typeParams, new Map()),
+          typeParamSets: extractCandidateSets(d.typeParams, new Map(), false),
+          constParams: nextConstParams,
+        };
+        for (const e of invExprs) checkLit(e, null, invEnv);
+        ctx = saved;
+      }
       for (const m of d.members) {
         if (m.kind === "ConstDecl") checkLit(m.value, m.type, new Map());
         if (m.kind === "FieldDecl") checkFieldDefault(m, d.typeParams);
