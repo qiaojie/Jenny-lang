@@ -1223,6 +1223,7 @@ const I64: TypeExpr = { kind: "TypeName", path: ["i64"], segArgs: [[]], span: OP
 const ISIZE: TypeExpr = { kind: "TypeName", path: ["isize"], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr;
 const USIZE: TypeExpr = { kind: "TypeName", path: ["usize"], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr;
 const U64: TypeExpr = { kind: "TypeName", path: ["u64"], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr;
+const BOOL: TypeExpr = { kind: "TypeName", path: ["bool"], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr;
 // core/01 §1.2：不能以 T{…} 构造的已知头；其余未解析头按 Q4 不透明（验收 B4）
 const NONCONSTRUCTIBLE_HEADS: ReadonlySet<string> = new Set([
   ...SCALARS, "str", "literal", "void", "never", "Result", "Option", ...OPAQUE_BUILTIN_STRUCTS,
@@ -6205,7 +6206,6 @@ export function checkDeclRules(
   }
   function assertBool(e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (e.kind === "IsTestExpr") return;
-    const BOOL: TypeExpr = { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeExpr;
     assertCompat(BOOL, e, env, where);
   }
 
@@ -6346,6 +6346,11 @@ export function checkDeclRules(
 
   /** S2.1b-3 复验 B2 + 二次复验 R-M1：下标位置的统一检查——P-22 §4 裁定 3 选 A（2026-11-03 补充裁定）：按兼容位判定，值须兼容 `isize`（64 位放行 i64、i8–i32；无符号整型写 `.as<isize>()`）；字面量按 isize 定向 */
   function checkIndexExpr(ix: Expr, env: Map<string, TypeExpr>): void {
+    // S5b1-5（第 12 类值位置）：分支形下标走 check——壳下推 compat + checkLit（原 6349+6365 两段同效）
+    if (ix.kind === "IfExpr" || ix.kind === "MatchExpr" || ix.kind === "CatchExpr") {
+      check(ix, ISIZE, env, "下标表达式");
+      return;
+    }
     checkLit(ix, ISIZE, env);
     const ixU = ix;
     // `a[x..y]` 字面区间：逐端点判兼容 isize；纯字面量端点已由 checkLit 定向到 isize，不重复判
@@ -6358,11 +6363,6 @@ export function checkDeclRules(
           diag(E0345, `区间下标端点：\`${showType(et)}\` 不能作为下标端点（须兼容 \`isize\`，无符号整型写 \`.as<isize>()\`）`, ep.span);
         }
       }
-      return;
-    }
-    // 分支形态按下标位逐臂判（assertCompat 内含无尾值收口与臂内 env——二次复验 R-B4）
-    if (ixU.kind === "IfExpr" || ixU.kind === "MatchExpr" || ixU.kind === "CatchExpr") {
-      assertCompat(ISIZE, ixU, env, "下标表达式");
       return;
     }
     if (literalValued(ixU)) {
@@ -6572,11 +6572,11 @@ export function checkDeclRules(
         }
         if (e.op === "&&") {
           // S1.6 B2：`p != null && g(p)` 右侧处于窄化区域
-          checkBinaryCompat(e, null, null, env);
-          checkLit(e.left, null, env);
+          // S5b1-5（第 11 类值位置）：`&&` 操作数走 check——compatWant=BOOL（assertBool 同效，is 测试自退）
+          check(e.left, null, env, `\`${e.op}\` 左操作数`, e.left.kind !== "IsTestExpr", BOOL);
           const renv = new Map(env);
           bindCond(e.left, renv);
-          checkLit(e.right, null, renv);
+          check(e.right, null, renv, `\`${e.op}\` 右操作数`, e.right.kind !== "IsTestExpr", BOOL);
           return;
         }
         const lt0 = typeOf(e.left, env);
@@ -6727,8 +6727,8 @@ export function checkDeclRules(
         return;
       }
       case "IfExpr": {
-        assertBool(e.cond, env, "if 条件");
-        checkLit(e.cond, null, env);
+        // S5b1-5（第 11 类值位置）：条件位走 check——compatWant=BOOL、is 测试位自退（assertBool 同效）
+        check(e.cond, null, env, "if 条件", e.cond.kind !== "IsTestExpr", BOOL);
         const thenEnv = new Map(env);
         bindCond(e.cond, thenEnv);
         blockLits(e.then, expected, thenEnv);
@@ -6750,7 +6750,8 @@ export function checkDeclRules(
           checkPatternShape(arm.pattern, st);
           const armEnv = new Map(env);
           bindPattern(arm.pattern, st, armEnv);
-          if (arm.guard) checkLit(arm.guard, null, armEnv);
+          // S5b1-5（第 11 类值位置）：match 臂守卫按条件位判 bool（core/01 §1.4 第 1 条「条件」）
+          if (arm.guard) check(arm.guard, null, armEnv, "match 守卫", arm.guard.kind !== "IsTestExpr", BOOL);
           if (arm.body.kind === "Block") blockLits(arm.body, expected, armEnv);
           else checkLit(arm.body, expected, armEnv);
         }
@@ -6779,9 +6780,9 @@ export function checkDeclRules(
             const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
             if (want !== OPAQUE && iterCallInfo(a.value, env) === null) {
               checkErasure(want, a.value, env);
-              assertCompat(want, a.value, env, `第 ${i + 1} 个实参`);
             }
-            checkLit(a.value, want, env);
+            // S5b1-5（第 5 类值位置）：管道实参走 check——iter 调用 E0349 已报闸、OPAQUE 位自退
+            check(a.value, want, env, `第 ${i + 1} 个实参`, iterCallInfo(a.value, env) === null);
           }
           return;
         }
@@ -6889,9 +6890,9 @@ export function checkDeclRules(
           // P-23：实参为 iter fn 调用时 E0349 已报——跳过相容级联
           if (want !== OPAQUE && iterCallInfo(a.value, env) === null) {
             checkErasure(want, a.value, env);
-            assertCompat(want, a.value, env, `第 ${i + 1} 个实参`);
           }
-          checkLit(a.value, want, env);
+          // S5b1-5（第 5 类值位置）：实参走 check——iter 闸与 OPAQUE 自退同旧
+          check(a.value, want, env, `第 ${i + 1} 个实参`, iterCallInfo(a.value, env) === null);
         }
         return;
       }
@@ -6900,7 +6901,8 @@ export function checkDeclRules(
         const h = e.head;
         // B5：长度表达式内的构造（如 [n]u8 字面量）同样走完整检查——
         // 嵌套构造的 newStackOperand !== e，动态长度按 E0344 拦。
-        if (h.kind === "ArrayHead") checkLit(h.len, ISIZE, env);
+        // S5b1-5（第 9/10 类值位置）：数组头长度走 check——常量求值位而非兼容位（usize 常量合法，compatGate=false）
+        if (h.kind === "ArrayHead") check(h.len, ISIZE, env, "数组长度", false);
         if (e.init.kind === "PosInits") {
           const want = h.kind === "ScalarHead"
             ? { kind: "TypeName", path: [h.name], segArgs: [[]], span: h.span } as TypeName
@@ -6908,9 +6910,9 @@ export function checkDeclRules(
           for (const a of e.init.items) {
             if (want !== OPAQUE) {
               checkErasure(want, a, env);
-              assertCompat(want, a, env, "构造初始化项");
             }
-            checkLit(a, want, env);
+            // S5b1-5（第 8 类值位置）：位置初始化项走 check（OPAQUE 自退同旧闸）
+            check(a, want, env, "构造初始化项");
           }
         } else if (e.init.kind === "FieldInits") {
           const resolvedHead = h.kind === "RecordHead" ? expandTypeAlias(h.type) : null;
@@ -7049,9 +7051,9 @@ export function checkDeclRules(
             }
             if (ft !== null) {
               checkErasure(ft, fi.value, env); // §4.3 构造字段位擦除入口（验收 B3）
-              assertCompat(ft, fi.value, env, `字段 ${fi.name}`);
             }
-            checkLit(fi.value, ft ?? OPAQUE, env);
+            // S5b1-5（第 8 类值位置）：构造字段初值走 check（OPAQUE 自退同旧闸）
+            check(fi.value, ft ?? OPAQUE, env, `字段 ${fi.name}`);
           }
         } else if (e.init.kind === "FillInit") {
           const want = h.kind === "ArrayHead" ? h.elem
@@ -7062,10 +7064,9 @@ export function checkDeclRules(
               : OPAQUE;
           if (want !== OPAQUE) {
             checkErasure(want, e.init.value, env);
-            // S2.1 验收 B4：fill 与初始化项同权——值位类型兼容（E0345）
-            assertCompat(want, e.init.value, env, "填充值");
           }
-          checkLit(e.init.value, want, env);
+          // S5b1-5（第 8 类值位置）：填充值走 check——fill 与初始化项同权（S2.1 验收 B4）
+          check(e.init.value, want, env, "填充值");
         }
         return;
       }
@@ -7076,7 +7077,8 @@ export function checkDeclRules(
         // S2.1：`new(...)` 选项白名单（E0308）——当前只有 shared 头接受 level: u16（next/02 §6.4）
         for (const o of e.options) {
           if (e.head.ctor === "shared" && o.name === "level") {
-            checkLit(o.value, { kind: "TypeName", path: ["u16"], segArgs: [[]], span: o.span } as TypeName, env);
+            // S5b1-5（第 9 类值位置）：new 选项值走 check——u16 位
+            check(o.value, { kind: "TypeName", path: ["u16"], segArgs: [[]], span: o.span } as TypeName, env, "`new` 选项 level");
           } else {
             diag(E0308, `\`new(...)\` 的选项 \`${o.name}\` 不被 \`${e.head.ctor}\` 头接受（当前只有 shared 接受 \`level\`）`, o.span);
           }
@@ -7160,10 +7162,9 @@ export function checkDeclRules(
         } else {
           if (e.ret !== null) {
             checkErasure(e.ret.type, e.body, env);
-            // S2.1b-3 复验 B6：箭头体表达式须对标注返回类型收口（纯字面量体交给 checkLit 做族/宽度裁定）
-            if (!literalOnly(e.body)) assertCompat(e.ret.type, e.body, env, "闭包返回值");
           }
-          checkLit(e.body, e.ret?.type ?? null, env);
+          // S5b1-5（第 6 类值位置）：箭头体走 check——compatGate 沿用「纯字面量体交 checkLit 裁定」闸
+          check(e.body, e.ret?.type ?? null, env, "闭包返回值", e.ret !== null && !literalOnly(e.body));
         }
         ctx = saved;
         activeCandidateSets = savedActiveSets;
@@ -7467,8 +7468,8 @@ export function checkDeclRules(
       case "DropStmt": check(s.target, null, env, "drop 目标"); return;
       case "ExprStmt": check(s.expr, null, env, "表达式语句"); return;
       case "GuardStmt":
-        assertBool(s.cond, env, "guard 条件");
-        checkLit(s.cond, null, env);
+        // S5b1-5（第 11 类值位置）：guard 条件走 check（assertBool 同效）
+        check(s.cond, null, env, "guard 条件", s.cond.kind !== "IsTestExpr", BOOL);
         bindCond(s.cond, env); // guard 成立后绑定在后续语句可见
         if (!blockDiverges(s.elseBlock, env)) diag(E0338, `guard 的 else 块不发散`, s.elseBlock.span);
         blockLits(s.elseBlock, null, env);
@@ -7618,8 +7619,8 @@ export function checkDeclRules(
         return;
       }
       case "WhileStmt": {
-        assertBool(s.cond, env, "while 条件");
-        checkLit(s.cond, null, env);
+        // S5b1-5（第 11 类值位置）：while 条件走 check（assertBool 同效）
+        check(s.cond, null, env, "while 条件", s.cond.kind !== "IsTestExpr", BOOL);
         const bodyEnv = new Map(env);
         bindCond(s.cond, bodyEnv); // `while x is P` 绑定在循环体可见
         blockLits(s.body, null, bodyEnv);
@@ -7730,8 +7731,9 @@ export function checkDeclRules(
     activeCandidateSets = ctx.typeParamSets;
     if (d.ret !== null) env.set("result", d.ret.type);
     for (const c of d.contracts) {
-      checkLit(c.expr, null, env);
-      if (c.kind === "RequiresClause" && c.elseExpr) checkLit(c.elseExpr, null, env);
+      // S5b1-5（第 11/7 类值位置）：契约子句按条件位判 bool；requires else 值走 check
+      check(c.expr, null, env, "契约子句", c.expr.kind !== "IsTestExpr", BOOL);
+      if (c.kind === "RequiresClause" && c.elseExpr) check(c.elseExpr, null, env, "requires else");
     }
     if (d.body !== null) {
       checkReturnExits(d.name, d.ret?.type ?? null, d.body, d.span, env, d.isIter === true);
@@ -7754,8 +7756,8 @@ export function checkDeclRules(
     ) {
       diag(E0345, `字段默认值：字面量不能进入类型形参 \`${lastSeg(ftE)}\` 位置（须对任意实例化成立）`, m.default.span);
     }
-    assertCompat(m.type, m.default, new Map(), "字段默认值");
-    checkLit(m.default, m.type, new Map());
+    // S5b1-5（第 3 类值位置）：字段默认值走 check
+    check(m.default, m.type, new Map(), "字段默认值");
   };
 
   const seenOperators = new Set<string>();
@@ -7789,11 +7791,13 @@ export function checkDeclRules(
           typeParamSets: extractCandidateSets(d.typeParams, new Map(), false),
           constParams: nextConstParams,
         };
-        for (const e of invExprs) checkLit(e, null, invEnv);
+        // S5b1-5（第 11 类值位置）：invariant 表达式按条件位判 bool
+        for (const e of invExprs) check(e, null, invEnv, "invariant 子句", e.kind !== "IsTestExpr", BOOL);
         ctx = saved;
       }
       for (const m of d.members) {
-        if (m.kind === "ConstDecl") checkLit(m.value, m.type, new Map());
+        // S5b1-5（第 2 类值位置）：成员常量初值走 check——按声明类型兼容
+        if (m.kind === "ConstDecl") check(m.value, m.type, new Map(), "常量初值");
         if (m.kind === "FieldDecl") checkFieldDefault(m, d.typeParams);
       }
     } else if (d.kind === "EnumDecl" || d.kind === "ErrorDecl") {
