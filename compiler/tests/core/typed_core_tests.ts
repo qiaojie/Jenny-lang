@@ -259,4 +259,40 @@ test("S5b1-1：probeInvariantCheck——全文件 Expr 过探阶段后诊断/注
   }
 });
 
+test("S5b1-2：coerce 链写在叶子上——NumWiden/NullLift/LitWiden，last.to 即到达去向的类型", () => {
+  const r = check([{ name: "t.jn", text:
+    "fn f(s8: i8) -> i64 {\n" +
+    "  val a: i64 = s8\n" +
+    "  val b: i64? = s8\n" +
+    "  val c: i64? = null\n" +
+    "  val s: str = \"hi\"\n" +
+    "  val s2: str? = \"hi\"\n" +
+    "  return a\n" +
+    "}\n" }]);
+  assert.equal(r.verdict, "accepted", r.codes.join(","));
+  const es = exprs(r.cores[0]);
+  const kinds = (e: Expr): string[] => e.coerce?.map((c) => c.kind) ?? [];
+  const lastTo = (e: Expr): string => {
+    const t = e.coerce?.at(-1)?.to;
+    return t === undefined ? "" : t.kind === "TypeName" ? t.path.join(".") : t.kind;
+  };
+  // a 的初值 s8：i8 → i64
+  const s8s = es.filter((e) => e.kind === "IdentExpr" && (e as { name: string }).name === "s8");
+  assert.deepEqual(kinds(s8s[0]!), ["NumWiden"]);
+  assert.equal(lastTo(s8s[0]!), "i64");
+  // b 的初值 s8：i8 → i64（NumWiden）→ i64?（NullLift）
+  assert.deepEqual(kinds(s8s[1]!), ["NumWiden", "NullLift"]);
+  assert.equal(lastTo(s8s[1]!), "TypeNullable");
+  // c 的 null：NullLift
+  const nul = es.find((e) => e.kind === "NullExpr");
+  assert.deepEqual(kinds(nul!), ["NullLift"]);
+  assert.equal(lastTo(nul!), "TypeNullable");
+  // "hi"：str 位 LitWiden；str? 位 LitWiden + NullLift
+  const strs = es.filter((e) => e.kind === "LiteralExpr" && (e as { litKind: string }).litKind === "string");
+  assert.deepEqual(kinds(strs[0]!), ["LitWiden"]);
+  assert.equal(lastTo(strs[0]!), "str");
+  assert.deepEqual(kinds(strs[1]!), ["LitWiden", "NullLift"]);
+  assert.equal(lastTo(strs[1]!), "TypeNullable");
+});
+
 console.log(`\n${passed} passed`);
