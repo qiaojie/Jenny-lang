@@ -1,0 +1,46 @@
+// R15 S5a 验收留出探针（claude-acceptance，2026-11-08）。格式同 S4 留出：`//# ID | 说明`。
+// 外部不透明（台账 D13，S5 设计 §3.3 候选 B）的边界写法。S5a 上的结论是基准（D13 未修）；括号里是 S5e 后按候选 B 应得的结论。
+// X2、X4 是“经局部绑定 / 记录字段洗白”的写法：只在返回位特判外部节点的实现抓不到，见验收报告 §7.3。
+// X7（写进 mut 形参的视图字段）不在用户裁定的范围内，台账 D30 待裁定，S5 不改。
+//# X0 | import c 标量返回（应接受；S5a 接受）
+module case
+import c "libm.so" as m
+pub fn root(x: f64) -> f64 { return m.sqrt(x) }
+//# X1 | 外部值直接作 str 返回（应 E0207；S5a 接受）
+module case
+import c "libx.so" as m
+pub fn f() -> str { return m.name() }
+//# X2 | 外部值经带标注的局部绑定再返回（应 E0207；S5a 接受）
+module case
+import c "libx.so" as m
+pub fn f() -> str {
+  val q: str = m.name()
+  return q
+}
+//# X3 | 无标注绑定外部值（S5a 报 E0311，声明处类型不可见；不变）
+module case
+import c "libx.so" as m
+pub fn f() -> str {
+  val q = m.name()
+  return q
+}
+//# X4 | 外部值装进含视图记录后返回（应 E0207；S5a 接受）
+module case
+import c "libx.so" as m
+struct R { s: str }
+pub fn f() -> R { return R { s: m.name() } }
+//# X6 | 无标注绑定外部标量（S5a 报 E0311；不变）
+module case
+import c "libx.so" as m
+pub fn f() -> i64 {
+  val q = m.count()
+  return q
+}
+//# X7 | 外部值写进 mut 形参的视图字段（S5a 接受；D30 待裁定）
+module case
+import c "libx.so" as m
+struct H { s: str }
+pub fn f(mut h: H) -> i64 {
+  h.s = m.name()
+  return 0
+}
