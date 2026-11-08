@@ -376,7 +376,9 @@ function whyUnverified(outcomes: readonly TestOutcome[]): string[] {
 }
 
 function withMain(u: Unit, mainName: string, text: string): Unit {
-  return { ...u, files: u.files.map((f) => (f.name === mainName ? { name: f.name, text } : f)) };
+  // 变异体只在内存里：去掉磁盘位置，不按磁盘上的原文装载包（包级诊断会判到原文上）
+  const { src: _disk, ...mem } = u;
+  return { ...mem, files: u.files.map((f) => (f.name === mainName ? { name: f.name, text } : f)) };
 }
 
 /** 健全性缺陷最小化：逐条删语句，仍为“接受 ∧ （违例 | illtyped）”即保留删除 */

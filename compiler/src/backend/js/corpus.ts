@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { featureGate } from "../../frontend/feature_gate.ts";
 import { isBlueprintFence } from "../../frontend/fence_extractor.ts";
 import { segBlueprints, type SegInput } from "../../frontend/module_scope.ts";
+import { loadPackage } from "../../module/package.ts";
 import type { ModuleFile } from "../../frontend/surface_ast.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode } from "../../sema/check.ts";
 import { parseSource, type TestOutcome } from "./run.ts";
@@ -25,6 +26,11 @@ export interface Unit {
   readonly files: readonly { name: string; text: string }[];
   /** 单元是否为“规则尚未实现”的反例（现行检查器放行属预期） */
   readonly knownGap: boolean;
+  /**
+   * S5b0（S5 设计 §3.3“装载”）：单元在磁盘上的位置——目录单元为目录、单文件单元为文件。
+   * 有它时按 jenny check 同样的方式以入口文件装载包（子目录模块、依赖包的 .jni），探针等内存单元没有
+   */
+  readonly src?: string;
 }
 
 export type Verdict = "accepted" | "rejected" | "vnext" | "parse";
@@ -44,10 +50,10 @@ export function specCorpus(): Unit[] {
           const files = readdirSync(p)
             .filter((f) => f.endsWith(".jn") || f.endsWith(".jni"))
             .map((f) => ({ name: f, text: readFileSync(join(p, f), "utf8") }));
-          out.push(unitOf(relative(root, p), files));
+          out.push({ ...unitOf(relative(root, p), files), src: p });
         } else walk(p);
       } else if (name.endsWith(".jn")) {
-        out.push(unitOf(relative(root, p), [{ name, text: readFileSync(p, "utf8") }]));
+        out.push({ ...unitOf(relative(root, p), [{ name, text: readFileSync(p, "utf8") }]), src: p });
       }
     }
   };
@@ -127,13 +133,18 @@ export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; as
       clean: f.clean,
     });
   }
+  const diskPath = (name: string): string | null =>
+    u.src === undefined ? null : u.files.length === 1 && !statSync(u.src).isDirectory() ? u.src : join(u.src, name);
   for (const f of files) {
     const fileStem = stemOf(f.name).replace(/.*[\\/]/, "");
+    // 与 check_file.frontendRun 相同：以入口文件为锚装载包（模块图、依赖、效果推导）
+    const dp = diskPath(f.name);
+    const pkg = dp === null ? null : loadPackage(dp);
     const pair = f.name.endsWith(".jn") ? blueprintFiles.get(stemOf(f.name)) : undefined;
     const paired = pair !== undefined && pair.clean && f.clean ? pair.asts : [];
     for (const s of f.segs) {
       const segBps = f.name.endsWith(".jn") ? paired : segBlueprints(f.name, f.segs, s.ast, []);
-      for (const d of checkModule(s.ast, segBps, fileStem)) codes.push(d.code);
+      for (const d of checkModule(s.ast, segBps, fileStem, pkg)) codes.push(d.code);
     }
     if (f.name.endsWith(".jn") && paired.length > 0) {
       const implAsts = f.segs.map((s) => s.ast);
