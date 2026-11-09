@@ -520,28 +520,14 @@ function buildBcExprNode(e: Expr): BcExpr {
       };
     case "CallExpr": {
       const implId = e.inst?.call?.implId;
-      const pipe = e.pipe;
-      if (pipe !== undefined) {
-        // 管道去糖后的调用（core/lower）还原为 pipe 节点：`at` 是 left 在最终实参表中的下标，
-        // own 不合成，mut 由检查器按形参补（ownership_checker.checkPipe）。签名在检查器侧才可见
-        return {
-          kind: "pipe",
-          left: buildBcExpr(e.args[pipe.leftIndex]!.value),
-          at: pipe.leftIndex,
-          callee: buildBcExpr(e.callee),
-          args: e.args
-            .filter((_, i) => i !== pipe.leftIndex)
-            .map((a): BcArg => ({ mode: null, expr: buildBcExpr(a.value), span: a.span })),
-          span: e.span,
-          ...(implId !== undefined ? { implId } : {}),
-        };
-      }
+      // S5d（台账 D11）：管道去糖后就是普通调用（next/00 §8.1），只记左端下标供 `mut` 合成
       return {
         kind: "call",
         callee: buildBcExpr(e.callee),
         args: e.args.map(
           (a): BcArg => ({ mode: a.mode, expr: buildBcExpr(a.value), span: a.span }),
         ),
+        ...(e.pipe !== undefined ? { pipeAt: e.pipe.leftIndex } : {}),
         span: e.span,
         ...(implId !== undefined ? { implId } : {}),
       };

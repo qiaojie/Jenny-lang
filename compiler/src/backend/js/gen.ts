@@ -2258,27 +2258,9 @@ export class JsGen {
         const unchk = e.target.kind === "IdentExpr" && this.uncheckSeqs.has(e.target.name);
         return { code: this.tmp(`rt.${unchk ? "uindex" : "index"}(${t}, ${this.gp(e.index).code}, ${st})`), isPlace: true };
       }
-      case "CallExpr": {
-        const pipe = e.pipe;
-        if (pipe === undefined) return { code: this.call(e, want), isPlace: false };
-        // `x |> f(a, _, b)` == `f(a, x, b)`（next/00 §8.1，去糖在 core/lower）。left 的消费模式由被调形参决定——
-        // ident 直接查声明；方法路径解析不出时按借用发射（own 移交由检查器保证，运行期取值一致）。
-        // 合成模式后的调用节点是新造的，检查器记在原调用上的注解复制过去，使下游查表命中
-        let insMode: "mut" | "own" | null = null;
-        if (e.callee.kind === "IdentExpr") {
-          const d = this.fns.get(e.callee.name)?.decl;
-          insMode = d?.params[pipe.leftIndex]?.mode ?? null;
-        }
-        const callExpr: Extract<Expr, { kind: "CallExpr" }> = {
-          kind: "CallExpr",
-          callee: e.callee,
-          args: e.args.map((a, i) => (i === pipe.leftIndex ? { ...a, mode: insMode } : a)),
-          span: e.span,
-        };
-        // 合成节点带上原调用的带类型字段（实例化、类型），下游照常读
-        Object.assign(callExpr as object, { inst: e.inst, ty: e.ty });
-        return { code: this.call(callExpr, want), isPlace: false };
-      }
+      case "CallExpr":
+        // S5d（台账 T5）：管道去糖后就是普通调用（next/00 §8.1）；左端模态不合成 own，mut 与只读同样传位置
+        return { code: this.call(e, want), isPlace: false };
       case "PropagateExpr": {
         const v = this.gv(e.inner);
         this.open(`if (rt.isFail(${v}, ${st}))`);

@@ -1026,11 +1026,6 @@ export function inferType(model: BcModule, e: BcExpr, env: InferEnv): CoreType |
     }
     case "call":
       return callRet(model, e, env);
-    case "pipe": {
-      // |> 的返回类型即被调返回类型（left 占首参位）
-      const fake: Extract<BcExpr, { kind: "call" }> = { kind: "call", callee: e.callee, args: e.args, span: e.span };
-      return callRet(model, fake, env);
-    }
     case "closure":
       return {
         kind: "closure",

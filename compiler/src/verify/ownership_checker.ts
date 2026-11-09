@@ -1396,26 +1396,6 @@ class Checker {
         // dyn 元素位由 collectOriginIn 按去向类型逐位对齐
         for (const x of e.exprs) this.collectOrigin(x, out);
         return;
-      case "pipe": {
-        // 复验 R2：`x |> f(a, _, b)` 等价 `f(a, x, b)`（next/00 §1.5）——
-        // 结果来源 = 被调函数的返回来源契约，按「left 插第 at 实参位」走
-        // callApply；拿不到契约（闭包值 / 无签名）时结果为空 → fail-closed 记 unknown
-        const fake: Extract<BcExpr, { kind: "call" }> = {
-          kind: "call",
-          callee: e.callee,
-          args: [
-            ...e.args.slice(0, e.at),
-            { mode: null, expr: e.left, span: e.left.span },
-            ...e.args.slice(e.at),
-          ],
-          span: e.span,
-          ...(e.implId !== undefined ? { implId: e.implId } : {}),
-        };
-        const r = this.callApply(fake).result;
-        if (r.size > 0) for (const t of r) out.add(t);
-        else out.add("unknown");
-        return;
-      }
       case "loop":
       case "island":
       case "opaque":
@@ -2586,9 +2566,27 @@ class Checker {
     return builtinSig(this.model, call, this.env)?.sig ?? null;
   }
 
-  private checkCall(call: Extract<BcExpr, { kind: "call" }>): void {
+  private checkCall(call0: Extract<BcExpr, { kind: "call" }>): void {
+    const call = this.pipeMut(call0);
     this.checkCallModes(call);
     this.applyCallAbsorb(call);
+  }
+
+  /**
+   * S5d（台账 D11）：管道去糖后与直接调用走同一条路径（含来源吸收 applyCallAbsorb）。next/00 §8.1：`own` 不合成；
+   * `mut` 写不出在管道左端，形参是 `mut` 时由检查器合成 `mut`（唯一例外）。
+   */
+  private pipeMut(call: Extract<BcExpr, { kind: "call" }>): Extract<BcExpr, { kind: "call" }> {
+    const at = call.pipeAt;
+    if (at === undefined) return call;
+    const left = call.args[at];
+    if (left === undefined || left.mode !== null || left.expr.kind === "own") return call;
+    const sig = this.callSig(call);
+    if (sig === null) return call;
+    const params = call.callee.kind === "field" && sig.params[0]?.isSelf === true ? sig.params.slice(1) : sig.params;
+    if (params[at]?.mode !== "mut") return call;
+    const args = call.args.map((a, i) => (i === at ? { ...a, mode: "mut" as const } : a));
+    return { ...call, args };
   }
 
   /** 被调者是枚举变体构造时返回载荷类型表（`E.V(...)`，路径或字段两种形态）。 */
@@ -2681,35 +2679,6 @@ class Checker {
     for (const a of call.args) this.checkExpr(a.expr);
   }
 
-  /**
-   * `left |> callee(args)` 脱糖为普通调用（next/00 §8.1：`x |> foo()` = `foo(x)`，不补 own）。
-   * mut 关键字写不出在管道左端，形参是 mut 时按 mut 实参合成，再走同一次调用的模态检查。
-   */
-  private checkPipe(e: Extract<BcExpr, { kind: "pipe" }>): void {
-    const args: BcArg[] = [
-      ...e.args.slice(0, e.at),
-      { mode: null, expr: e.left, span: e.left.span },
-      ...e.args.slice(e.at),
-    ];
-    const fake: Extract<BcExpr, { kind: "call" }> = {
-      kind: "call",
-      callee: e.callee,
-      args,
-      span: e.span,
-      ...(e.implId !== undefined ? { implId: e.implId } : {}),
-    };
-    const sig = this.callSig(fake);
-    if (sig !== null) {
-      const params =
-        e.callee.kind === "field" && sig.params[0]?.isSelf === true ? sig.params.slice(1) : sig.params;
-      const slot = params[e.at];
-      if (slot !== undefined && slot.mode === "mut" && e.left.kind !== "own") {
-        args[e.at] = { mode: "mut", expr: e.left, span: e.left.span };
-      }
-    }
-    this.checkCallModes(fake);
-  }
-
   /** `left ?? return/break/continue`：失败边克隆现场走一遍，随后还原。 */
   private checkCoalesce(e: Extract<BcExpr, { kind: "coalesce" }>): void {
     this.checkExpr(e.left);
@@ -2787,9 +2756,6 @@ class Checker {
         break;
       case "call":
         this.checkCall(e);
-        break;
-      case "pipe":
-        this.checkPipe(e);
         break;
       case "coalesce":
         this.checkCoalesce(e);

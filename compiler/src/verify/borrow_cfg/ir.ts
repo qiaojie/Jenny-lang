@@ -27,7 +27,11 @@ type BcExprNode =
   | { readonly kind: "literal"; readonly lit: "int" | "float" | "string" | "char" | "bool" | "null" | "other"; readonly span: SourceSpan }
   /** `drop x` 脱糖为带 drop 标记的 own：E0221 依此与显式 own 区分 */
   | { readonly kind: "own"; readonly inner: BcExpr; readonly drop?: boolean; readonly span: SourceSpan }
-  | { readonly kind: "call"; readonly callee: BcExpr; readonly args: readonly BcArg[]; readonly span: SourceSpan; readonly implId?: string }
+  | {
+      readonly kind: "call"; readonly callee: BcExpr; readonly args: readonly BcArg[]; readonly span: SourceSpan; readonly implId?: string;
+      /** S5d（台账 D11）：管道去糖后的调用，左端在实参表中的下标。只用于 next/00 §8.1 的 `mut` 合成（形参是 `mut` 时由检查器合成） */
+      readonly pipeAt?: number;
+    }
   | { readonly kind: "field"; readonly target: BcExpr; readonly name: string; readonly optional: boolean; readonly span: SourceSpan }
   | { readonly kind: "index"; readonly target: BcExpr; readonly index: BcExpr; readonly span: SourceSpan }
   /** `expr?`：T!E / T? 解包为 T（PropagateExpr） */
@@ -82,19 +86,6 @@ type BcExprNode =
       readonly value: BcExpr | null;
       readonly label: string | null;
       readonly span: SourceSpan;
-    }
-  | {
-      /** `left |> callee(args)`：left 依被调首参的模式消费 */
-      readonly kind: "pipe";
-      readonly left: BcExpr;
-      /** left 在最终实参表中的下标（`_` 占位位；无占位为 0） */
-      readonly at: number;
-      readonly callee: BcExpr;
-      /** 显式实参（不含 left） */
-      readonly args: readonly BcArg[];
-      readonly span: SourceSpan;
-      /** 检查器按 IT-5 选定的 impl；模态有歧义时用它，对不上再退回唯一候选 */
-      readonly implId?: string;
     }
   | {
       /** 数组构造（S2.1b-2 N1）：`[a, b, …]` 与 `[n]T { fill: v }` / `[n]T { a, b }` */

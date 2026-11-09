@@ -4603,8 +4603,7 @@ export function checkDeclRules(
         return memberTyOf(bt, e.name);
       }
       case "CallExpr":
-        // 管道去糖后的调用：定型为被调返回，不展开别名（保持管道原有的定型方式）
-        if (e.pipe !== undefined) return sigOf(e, env)?.ret ?? null;
+        // S5d（台账 T5）：管道去糖后的调用与直接调用同一条定型规则
         return expandTypeAlias(sigOf(e, env)?.ret ?? null);
       case "OptChainExpr": {
         // S2.1b-3：`a?.m` 定型为成员类型的可空包（`T?` 上字段访问 → `M?`）
@@ -6829,30 +6828,18 @@ export function checkDeclRules(
         return;
       }
       case "CallExpr": {
+        // next/00 §8.1：管道去糖后的调用与直接调用同一套检查（S5d，台账 T5）。唯一按管道区分的条文：
+        // P-23 §2.3 第 2 条——左端未加括号的 iter fn 调用 = 惰性流源，管道解禁前报 E0109（先于 E0349）；
+        // 加了括号的流源按普通实参走，报 E0349（S4 设计 §2 表第 2 处，读 grouped）
         const pipe = e.pipe;
         if (pipe !== undefined) {
-          // next/00 §8.1：管道去糖后的调用，`x |> foo(a, _, b)` = `foo(a, x, b)`，按同一套相容检查
           const left = e.args[pipe.leftIndex]!.value;
-          // P-23 §2.3 第 2 条：左端未加括号的 iter fn 调用 = 惰性流源——管道解禁前报 E0109（先于 E0349）。
-          // 加了括号的流源按普通实参走，报 E0349（S4 设计 §2 表第 2 处，读 grouped）
           if (!left.grouped && iterCallInfo(left, env) !== null) {
             diag(E0109, `\`iter fn\` 调用作 \`|>\` 惰性管道左端流源尚未解禁（deferred）`, left.span);
             checkLit(e.callee, null, env);
             for (const [i, a] of e.args.entries()) if (i !== pipe.leftIndex) checkLit(a.value, null, env);
             return;
           }
-          // 带期望类型的 sigOf 之后不再 typeOf：typeOf 会用无期望的注解盖掉这一次。
-          checkLit(e.callee, null, env);
-          const sig = sigOf(e, env, expected);
-          if (sig !== null && (userCallee(e, env) || (e.callee.kind === "IdentExpr" && e.callee.name === "assert")) && e.args.length !== sig.params.length) {
-            diag(E0346, `调用实参 ${e.args.length} 个，签名要求 ${sig.params.length} 个`, e.span);
-          }
-          for (const [i, a] of e.args.entries()) {
-            const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
-            // S5b1-5（第 5 类值位置）：管道实参走 check——iter 调用 E0349 已报闸、OPAQUE 位自退
-            check(a.value, want, env, `第 ${i + 1} 个实参`, iterCallInfo(a.value, env) === null);
-          }
-          return;
         }
         if (e.callee.kind === "FieldExpr") {
           checkLit(e.callee.target, null, env);
