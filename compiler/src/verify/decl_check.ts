@@ -7651,8 +7651,14 @@ export function checkDeclRules(
           checkLit(iter.right, want, env);
           // P-23 §2.3 第 5 条：区间「迭代」（与 `(a..b).iterate()` 同规）要求 T: Int；
           // 端点同为可判字面量种类（char/bool 等非 Int）同样 fail-closed
+          // 台账 D38：两个端点同为 `Range<T>` 的 `T`（next/10 第 42、210 行），非字面量端点的类型同样须满足 `Int`
+          const badEnd = [iter.left, iter.right]
+            .map((x) => (x.kind === "LiteralExpr" ? null : typeOf(x, env)))
+            .find((t) => t !== null && !satisfiesCandidateSet(t, INT_SET, ctx.typeParamSets));
           if (want !== null && !satisfiesCandidateSet(want, INT_SET, ctx.typeParamSets)) {
             diag(E0515, `区间端点类型 \`${typeHeadName(want)}\` 不满足 \`Int\` 约束`, iter.span);
+          } else if (badEnd !== undefined && badEnd !== null) {
+            diag(E0515, `区间端点类型 \`${typeHeadName(badEnd)}\` 不满足 \`Int\` 约束`, iter.span);
           } else if (
             want === null &&
             ((iter.left.kind === "LiteralExpr" && iter.left.litKind !== "int") ||

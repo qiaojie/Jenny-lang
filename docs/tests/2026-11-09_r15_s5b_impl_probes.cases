@@ -90,3 +90,9 @@ pub fn f() -> R { return R { s: m.name() } }
 //# Q20 | S5e D13：import c 标量返回（应接受：非视图期望类型，按期望类型定型，Origin 为空）
 import c "libm.so" as m
 pub fn root(x: f64) -> f64 { return m.sqrt(x) }
+//# Q21 | S5e D38：for 区间右端点是 bool 变量（应 E0515）
+fn f() -> i64 { val b: bool = true; var n: i64 = 0; for i in 0..b { n = n + 1 } return n }
+//# Q22 | S5e D38：for 区间左端点是 str 变量（应 E0515）
+fn f() -> i64 { val s: str = "ab"; var n: i64 = 0; for i in s..3 { n = n + 1 } return n }
+//# Q23 | S5e D38：for 区间端点是 u8 变量（应接受 3）
+fn f() -> i64 { val k: u8 = 3; var n: i64 = 0; for i in 0..k { n = n + 1 } return n }

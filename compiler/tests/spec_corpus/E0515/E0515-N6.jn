@@ -1,0 +1,11 @@
+// case: E0515-N6
+// spec: next/10 表 1 `Range<T>`（两端点同为 T）与 for 区间迭代要求 T: Int（P-23 §2.3 第 5 条）；R15 台账 D38：非字面量端点同样检查
+// expect: E0515
+// mode: run
+// milestone: M4
+
+fn f(t: String) -> i64 {
+  var n: i64 = 0
+  for i in 0..t { n = n + 1 }
+  return n
+}
