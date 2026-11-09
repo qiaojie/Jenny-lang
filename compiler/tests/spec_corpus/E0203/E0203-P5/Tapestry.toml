@@ -1,0 +1,5 @@
+[package]
+allow_effects = ["Unsafe"]
+
+[ffi]
+m = { headers = ["libx.so"], effects = [] }

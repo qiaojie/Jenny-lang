@@ -1085,8 +1085,8 @@ class Checker {
         ? "；unknown = 检查器证不出该表达式的来源（未建模形态或解析失败的名字），按默认拒绝处理——改用具名绑定或规范已覆盖的写法"
         : "";
     if (b.isParam && b.mode === "mut") {
-      // `ext`（外部不透明）写进 mut 去向是否拒绝，等用户裁定（台账 D30），S5 保持现状：不算非法令牌
-      const bad = [...org].filter((t) => t !== "static" && t !== "env" && t !== "ext" && !t.startsWith("in:"));
+      // core/03 §3.3a：Legal(d) = {Static} ∪ {In(p)} ∪ {In(env)}。外部不透明令牌 `ext` 不在其中，写进 mut 去向报 E0203（台账 D30）
+      const bad = [...org].filter((t) => t !== "static" && t !== "env" && !t.startsWith("in:"));
       if (bad.length > 0) {
         this.err(E0203, span, `写入 mut 去向 ${b.name} 的视图含非法令牌 ${bad.join("、")}；mut 去向只收 In / Static${contractNote(bad)}${unknownNote(bad)}`);
       }

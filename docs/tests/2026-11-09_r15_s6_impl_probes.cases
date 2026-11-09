@@ -78,3 +78,11 @@ import geo.shapes.{Point}
 fn f() -> i64 { val q = Foo { kind: 1 }; return q.kind }
 //# DY2 | 拒绝 E0347 | 未声明的裸名作形参类型（台账 D29，E29 `E0347/param` 的写法）
 fn f(x: Nope) -> i64 { return 0 }
+// D30（S6-4）：外部值写进 mut 形参的视图字段（S5a 留出 X7 去掉 module 行的写法；单文件模式另报 E0505／E0204，只断言含 E0203）
+//# DZ1 | 拒绝 E0203 | 外部值写进 mut 形参的视图字段（S5a 留出 X7；台账 D30）
+import c "libx.so" as m
+struct H { s: str }
+pub fn f(mut h: H) -> i64 {
+  h.s = m.name()
+  return 0
+}

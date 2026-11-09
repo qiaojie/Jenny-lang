@@ -1,0 +1,15 @@
+// case: E0203-N7
+// spec: core/03 §3.3a 第 1 条（2026-11-09 R15 台账 D30 用户裁定）：外部成员（`import c` 的调用）产出的值带外部不透明令牌，不在 Legal(d) = {Static} ∪ {In} ∪ {In(env)} 内，写进 `mut` 形参的视图字段报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+// exec: skip import c 的外部调用驱动不可执行
+
+module case
+import c "libx.so" as m
+
+struct H { s: str }
+pub fn f(mut h: H) -> i64 {
+    h.s = m.name()
+    return 0
+}

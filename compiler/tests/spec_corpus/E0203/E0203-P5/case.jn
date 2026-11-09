@@ -1,0 +1,16 @@
+// case: E0203-P5
+// spec: core/03 §3.3a 第 1 条（台账 D30）：同样写进 `mut` 去向，来源是 `In`（形参 str）合法；标量的外部值不是视图，写入标量字段不受限
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip import c 的外部调用驱动不可执行
+
+module case
+import c "libx.so" as m
+
+struct H { s: str, n: i64 }
+pub fn f(mut h: H, t: str) -> i64 {
+    h.s = t
+    h.n = m.count()
+    return h.n
+}

@@ -168,7 +168,7 @@ $$\text{Legal}(\text{ret}) = \{\texttt{Static}\} \cup \{\text{In}(p_i)\} \cup \{
 
 视图可能经 `mut` 形参或 `mut self` 带出调用（M-K1-03、M-K1-05、M-K1-07；core/00 A4、A6）。
 
-1. **两档去向**：`mut` 去向 $d$ 的合法令牌只收 `In` 与 `Static`——$\text{Legal}(d) = \{\texttt{Static}\} \cup \{\text{In}(p_i)\} \cup \{\text{In}(\text{env})\}$，其中含 $d$ 入口时已有的内容 $\text{In}(d)$；`Place` 一律不得流入 `mut` 去向（同时禁止自引用结构 `x.slice = x.buf.as_slice()`）。要把 `String` / `Vec` 的切片写进 `mut` 去向，在调用点取视图：`set(mut h, s.as_str())`。
+1. **两档去向**：`mut` 去向 $d$ 的合法令牌只收 `In` 与 `Static`——$\text{Legal}(d) = \{\texttt{Static}\} \cup \{\text{In}(p_i)\} \cup \{\text{In}(\text{env})\}$，其中含 $d$ 入口时已有的内容 $\text{In}(d)$；`Place` 一律不得流入 `mut` 去向（同时禁止自引用结构 `x.slice = x.buf.as_slice()`）。要把 `String` / `Vec` 的切片写进 `mut` 去向，在调用点取视图：`set(mut h, s.as_str())`。外部成员（surface/02 §7 第 7 条，蓝图不可用的导入、`import c` 的调用）产出的值带外部不透明令牌 `Ext`（台账 D13 候选 B）：它既不是 `Static` 也不是 `In`，所以不在 $\text{Legal}(d)$ 内，写进 `mut` 去向报 `E0203`（台账 D30，2026-11-09 用户裁定；`h.s = m.name()`，`m` 是 `import c` 别名），同理不在 §3.3 的 $\text{Legal}(\text{ret})$ 内，返回报 `E0207`。
 2. **被调方不变式（K1-I0）**：在函数体内**任一程序点**与**每个出口**（正常、错误；`async fn` 另含取消），每个 `mut` 去向满足 $\text{Origin}(d) \subseteq \text{Legal}(d)$，每个返回值满足 §3.3。检查点是一切改变去向 `Origin` 的地方：直接写入（含内部路径）、内层调用后的吸收（§3.7）、模式绑定写回。违反即在**混入点**报错：`mut` 去向报 `E0203`，返回报 `E0207`，arena 局部令牌报 `E0328`；诊断附流动链（经过哪条边、哪次调用）。
 3. `mut` 去向不享受 §3.2 的出口时序豁免：它的寿命高于被调方的一切局部，局部令牌一旦混入即违反；也不需要冻结到出口：`In` 与 `Static` 指向调用方存储，被调方无从释放。
 4. **泛型体按“必然合法”检查**：泛型体只编译一份，须对一切实例化都成立；类型含类型形参的去向按“可能是视图”参与检查，字典模式只编译一份也成立。
