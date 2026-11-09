@@ -1,6 +1,6 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
-> **最后更新**：2026-11-07
+> **最后更新**：2026-11-09
 > **维护规则**：只记**当前有效**的结论、工作纪律与环境；完成的里程碑在 §6 压成一行（细节在 `docs/log/`）；被取代的裁定和过程记录移入 [`docs/memo/`](./docs/memo/)（各次归档登记在 [`docs/memo/README.md`](./docs/memo/README.md)）。语言规则以规范卷与提案“拍板结论”为准，本文件只做索引和提要，二者冲突时以规范为准并修正本文件。
 > **体积上限和归档方法**：[`docs/rules/archive_sop.md`](./docs/rules/archive_sop.md)。
 
@@ -14,7 +14,7 @@
 - **进行中：vNext 存储域成熟化**（[计划](./docs/plan/vnext_domain_maturation_plan.md)，用户 2026-10-25 确认）：阶段 0 基本完成；阶段 1、2b、3 主体已执行，**独立验收未通过**；2a 待实测与 D-b 原型。D-2（GC 终结期同轮白对象可见性）用户暂缓（next/03 附录 D），GC-R6 / IR-B2 待拍板。**下一步：next/02–05 全卷复审**；完成前 next/04、05、07 不升现行，不推进阶段 4/5。2026-10-26 处置细节见 [memo 归档](./docs/memo/memory_archive_2026-11-06.md)。
 - **进行中：阶段 2 · S2.1b-3 R15 结构收口**（分支 `S2.1b-r15`，工作树 `/home/ubuntu/workspace/.worktrees/jenny/S2.1b-r15`；`S2.1` 冻结；[分段计划](./docs/plan/s2_1b_r15_structural_plan.md) S0～S6 逐段验收，打 `r15-s<N>-accepted` 标签，分三次由用户合回 `develop`）：
   - S1 [`P-25`](./docs/design/specs/proposal/view_conversion_and_dyn_origin_proposal.md) 已拍板（`v2.2`，2026-11-06）；[A1 回填审计](./docs/tests/2026-11-06_r15_a1_spec_backfill_audit.md)完成，三项按建议裁定；触点与准出见计划 §9。
-  - 实施线 `claude-code`：[`T-20261106-r15-s0`](./docs/handoff/T-20261106-r15-s0.md) 已验收（带已知项，S0-B2 按用户裁定移交 S5，见 [R15 验收报告](./docs/tests/2026-11-06_r15_acceptance.md) §2.5），标签 `r15-s0-accepted` → [`-s2`](./docs/handoff/T-20261106-r15-s2.md) 已验收（带已知项，报告 §4；P-25 组 1 已落地），标签 `r15-s2-accepted`→ [`-s3`](./docs/handoff/T-20261106-r15-s3.md) 已验收（带已知项，报告 §5；`jrt.dynOf` 已按 P-25 落地），标签 `r15-s3-accepted` → [`-s4`](./docs/handoff/T-20261106-r15-s4.md) 已验收（带已知项，报告 §6；Surface / Core 分层落地，括号透明与字段简写按用户裁定提前生效），标签 `r15-s4-accepted` → [`-s5`](./docs/handoff/T-20261107-r15-s5.md) 已派（分两期：G0、G1、S5a 后先验收，打 `r15-s5a-accepted`；再做 S5b0～S5f）；S4、S5 设计已评审、回复，**用户已确认**（2026-11-06；D12 括号透明、D13 保留外部成员例外；S5 定点复核已完成并回复，外部成员取候选 B；S4 括号敏感点扩为 10 处）（[S4](./docs/plan/s2_1b_r15_s4_design.md)、[S5](./docs/plan/s2_1b_r15_s5_design.md)）。**2026-11-06 起验收不退回**：问题记入 [R15 台账](./docs/tests/2026-11-06_r15_deferred_issues.md)，重构后集中清零。[网格 v2](./docs/tests/2026-11-06_conversion_grid_v2.md) 已交付（3143 格；`rec2dyn` 返回位待裁定）。
+  - 实施线 `claude-code`：S0、S2、S3、S4、S5（含 S5a）逐段交接、验收，均带已知项通过，标签 `r15-s0-accepted`、`r15-s2-accepted`、`r15-s3-accepted`、`r15-s4-accepted`、`r15-s5a-accepted`、`r15-s5-accepted`（[R15 验收报告](./docs/tests/2026-11-06_r15_acceptance.md) §2～§11；过程原文见 [memo 归档](./docs/memo/memory_archive_2026-11-09.md)）。**S6（[`T-20261109-r15-s6`](./docs/handoff/T-20261109-r15-s6.md)，台账清零与收尾）已实施，自检通过，待独立验收**：D40（借用模式绑定来源归属宿主）、D42（网格 v2 与 R15 探针接进 `regress`，E32、E33）、D35（`jrt` 标量类型核对）、D25／D28／D29／D30 四项裁定、D41 补丁指标、D34／D26／D27 已处理，D7 剩一条交接文档里的失效链接待用户裁定（[S6 任务日志](./docs/log/tasks/T-20261109-r15-s6.md) §9、§10）；验收线做 S6 验收和 b-3 准出复验，通过后打 `r15-s6-accepted`，由用户把 S3～S6 合回 `develop`（计划 §1 第三批）。S4、S5 设计已确认（[S4](./docs/plan/s2_1b_r15_s4_design.md)、[S5](./docs/plan/s2_1b_r15_s5_design.md)）。**2026-11-06 起验收不退回**：问题记入 [R15 台账](./docs/tests/2026-11-06_r15_deferred_issues.md)，重构后集中清零。[网格 v2](./docs/tests/2026-11-06_conversion_grid_v2.md)（3143 格）已进回归。
   - 背景：b-0～b-2 已完成；b-3 R8～R14 连续七次退回（[验收报告](./docs/tests/2026-11-03_s2_1b_3_acceptance.md) §12～§22），用户 2026-11-06 对[不收敛报告](./docs/tests/2026-11-05_s2_1b_3_convergence_report.md) §9 拍板五项裁定。过程原文见 [memo 归档](./docs/memo/memory_archive_2026-11-06.md)。b-3 通过前不开始 b-4。
   - 挂账：R7-B3（`for own` 遍历字面量）、R7-M1～M3；R3-B、R5-A 的编译器实施另开切片；`E29` 的 b-4 项、`J3`、`m2`–`m4`。
 - **阶段 2 · S2.1 栈动态分配**（[验收报告](./docs/tests/2026-11-02_s2_1_acceptance.md)）：首轮验收不通过，修复后复验（§8）仍不通过；复验查出的检查器问题并入 [P-22](./docs/design/specs/proposal/checker_fail_closed_soundness_proposal.md)，由 S2.1b 承接。`S2.1` 分支已合入 `develop`（`853fe86`）并冻结。
@@ -60,7 +60,7 @@
 
 ### 3.4 类型记号（命名统一 v2.1，已落地现行规范）
 
-- 存储 / 引用构造器为**类型上下文关键字**：`heap` / `gc` / `raw` / `arena` / `handle` / `borrow` / `shared`（类型命名空间保留，值命名空间不保留）；`gc(weak) T`、`shared(mode[, weak]) T`、写 guard `borrow(mut) T`；`heap? T` = 可空指针，`heap T?` = 堆上装 Option（W0301）。
+- 存储 / 引用构造器为**类型上下文关键字**：`heap` / `gc` / `raw` / `arena` / `handle` / `borrow` / `shared`（类型命名空间保留，值命名空间不保留）；`gc(weak) T`、`shared(mode[, weak]) T`、写 guard `borrow(mut) T`；`heap? T` = 可空指针；引用构造器的直接内层不得为 `T?`（含分组 `(T?)`，用户 2026-11-09 裁定 R15 D25）：源码写出报 E0304、泛型代入出现报 E0305，`W0301` 退役。
 - 弱引用只经 `.weak()` 降级；`c` / `weak`、`some` / `ok` / `err`（2026-10-25）为上下文关键字（`rcheck` 2026-10-25 加入），保留字 49 个。
 - 组合原则：文法允许递归组合，语义层阻止病态组合（具体矩阵见 3.6 new 提案 §5）。
 
@@ -74,7 +74,7 @@
 
 各提案 §“拍板结论”与修订记录为准：[路径](./docs/plan/archive/dot_path_unification_proposal.md)、[new](./docs/plan/archive/new_expression_proposal.md)、[声明类型可见](./docs/plan/archive/declared_type_visibility_proposal.md)、[drop](./docs/plan/archive/drop_statement_proposal.md)；处置过程见 [`docs/plan/archive/surface_proposals_revision_plan.md`](./docs/plan/archive/surface_proposals_revision_plan.md)。
 
-- **路径**（S4 已落地，规则见 surface/02 §7）：`.` 是唯一分隔符，`::` 删除（门禁 E0110）；名字四类（值绑定 / 值声明 / 类型 / 模块），跨层唯一性（E0316 / E0317），resolver 先于 desugar；`TypePath` 每段可带泛型、首段可为 `Self`（E0318）；错误码哈希串改 `"pkg.mod.E"`；`lock_pair` / `lock_all` 迁 `std.sync`。
+- **路径**（S4 已落地，规则见 surface/02 §7）：`.` 是唯一分隔符，`::` 删除（门禁 E0110）；名字四类（值绑定 / 值声明 / 类型 / 模块），跨层唯一性（E0316 / E0317；同一 `struct` 的字段名与方法名共享成员命名空间，重名 E0317，R15 D28），resolver 先于 desugar；类型 / 构造位置的未声明裸名同样 E0347，外部类型须成员导入或经已导入模块限定（R15 D29）；`TypePath` 每段可带泛型、首段可为 `Self`（E0318）；错误码哈希串改 `"pkg.mod.E"`；`lock_pair` / `lock_all` 迁 `std.sync`。
 - **new**：`new [(选项)] <类型头> <值>`，类型头与类型标注同形，`level` 放选项括号；消费式解壳（`new shared own raw`）；`new` 接管操作数、不隐式 retain；arena 结果类型由 `a` 的类型决定，品牌化结果须标注；`new stack [n]T { fill: v }` 只做运行期长度栈数组；**引用构造器不得直接嵌套**（E0304），**泛型实例化后再检查**（E0305，报在实例化点），派生约束进蓝图摘要与 `--ai-json`。
 - **声明处类型可见**：结果类型须在声明行可见（标注或名义构造，泛型须写全实参）；字面量按上下文约束定型，**不设默认类型**；`ConstructExpr` 合并构造文法，删 `[v; N]`。
 - **drop**：`drop x` = 提前执行作用域出口动作；钩子不可直接调用；钩子体不得整体消费 / 覆写 `self`，移出字段后不得整体使用 `self`；对无可释放内容的值报错；`h.release()` → `h.invalidate()`；池 `invalidate` 与 `Destroying` 协议（恰好析构一次或确定性报告泄漏）。
@@ -133,3 +133,4 @@
 - **阶段 1 · S1.6 收尾修复（2026-11-02，独立复验通过，[验收报告](./docs/tests/2026-11-02_s1_6_independent_acceptance.md)，Stage 1 准出，解除 S2.1 阻塞）**：[验收报告](./docs/tests/2026-11-02_s1_6_independent_acceptance.md)、[计划](./docs/plan/archive/s1_6_stage1_closure_plan.md)
 - **更早的 §1 原文**（2026-11-03 归档）：[`memory_archive_2026-11-03.md`](./docs/memo/memory_archive_2026-11-03.md)
 - **2026-11-06 归档**（§1 的 vNext、S2.1b、S2.1、next/ 规划原文；§3 R14/R15 原文；§6 阶段 2 之前的里程碑）：[`memory_archive_2026-11-06.md`](./docs/memo/memory_archive_2026-11-06.md)
+- **2026-11-09 归档**（§1 的 R15 S0～S5 逐段交接与验收过程原文）：[`memory_archive_2026-11-09.md`](./docs/memo/memory_archive_2026-11-09.md)
