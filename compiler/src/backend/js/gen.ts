@@ -1304,86 +1304,16 @@ export class JsGen {
     return f.type;
   }
 
-  /** 表达式的声明类型（只走确知路径：绑定、字段、下标、用户函数返回；推不出返回 null）。 */
-  private exprDeclType(e: Expr): TypeExpr | null {
-    switch (e.kind) {
-      case "OwnExpr":
-        return this.exprDeclType(e.inner);
-      case "IdentExpr": {
-        const js = this.lookup(e.name) ?? "";
-        const dt = this.declTypes.get(js);
-        if (dt !== undefined) return dt;
-        const cn = this.bindConcreteTypes.get(js);
-        return cn !== undefined && cn !== null ? { kind: "TypeName", path: [cn], segArgs: [[]], span: e.span } : null;
-      }
-      case "SelfExpr":
-        return this.declTypes.get(this.lookup("self") ?? "") ?? this.implSelf;
-      case "ConstructExpr":
-        return e.head.kind === "RecordHead" ? e.head.type : null;
-      case "IndexExpr": {
-        let t = this.exprDeclType(e.target);
-        if (t?.kind === "TypeRef" || t?.kind === "TypeNullable") t = t.inner;
-        if (t?.kind === "TypeArray" || t?.kind === "TypeSlice") return t.elem;
-        return null;
-      }
-      case "FieldExpr": {
-        const t = this.exprDeclType(e.target);
-        return t === null ? null : this.memberTy(t, e.name);
-      }
-      case "CallExpr": {
-        if (e.callee.kind !== "IdentExpr" || this.lookup(e.callee.name) !== null) return null;
-        const d = this.fns.get(e.callee.name)?.decl;
-        const rt = d?.ret?.type ?? null;
-        if (d === undefined || rt === null) return null;
-        if (rt.kind === "TypeName" && rt.path.length === 1 && d.typeParams.some((tp) => tp.name === rt.path[0])) {
-          // 泛型返回 T：取第一个裸 T 形参位的实参类型
-          const i = d.params.findIndex((p) => p.type?.kind === "TypeName" && p.type.path.length === 1 && p.type.path[0] === rt.path[0]);
-          const a = e.args[i]?.value;
-          return a === undefined ? null : this.exprDeclType(a);
-        }
-        return rt;
-      }
-      case "BinaryExpr": {
-        // 区间字面量 `a..b`/`a..=b` → Range<T>/RangeInclusive<T>（P-23：`.iterate()` 接收者定型）
-        if (e.op !== ".." && e.op !== "..=") return null;
-        const el = this.exprDeclType(e.left) ?? this.exprDeclType(e.right);
-        if (el === null) return null;
-        return {
-          kind: "TypeName",
-          path: [e.op === ".." ? "Range" : "RangeInclusive"],
-          segArgs: [[el]],
-          span: e.span,
-        } as TypeExpr;
-      }
-      case "LiteralExpr": {
-        // 字面量按缺省具体型定型（int→i64、float→f64、string→literal、char→char、bool→bool）
-        const n =
-          e.litKind === "int" ? "i64"
-          : e.litKind === "float" ? "f64"
-          : e.litKind === "string" ? "literal"
-          : e.litKind === "char" ? "char"
-          : e.litKind === "bool" ? "bool" : null;
-        return n === null
-          ? null
-          : ({ kind: "TypeName", path: [n], segArgs: [[]], span: e.span } as TypeExpr);
-      }
-      case "ArrayLitExpr": {
-        // 位置数组字面量定型 [N]T（与 typeOf 同构）——`[a,b].enumerate()` 接收者定型所需
-        const el = e.items.length > 0 ? this.exprDeclType(e.items[0]!) : null;
-        return el === null
-          ? null
-          : ({ kind: "TypeArray", len: String(e.items.length), elem: el, span: e.span } as TypeExpr);
-      }
-      default:
-        return null;
-    }
+  /** S5c-4：表达式的类型一律读检查器写在 Core 节点上的 `ty`（S5 设计 §5.4；gen 不再自行推导类型） */
+  private tyOf(e: Expr): TypeExpr | null {
+    return e.ty ?? null;
   }
 
   /** P-23：`e` 是否为 `iter fn` 调用——按接收者静态类型解析登记表 isIter 条目（不按方法名）；
    *  返回声明级二元负载标志（声明返回顶层元组 ↔ 双绑定） */
   private iterCallSig(e: Expr): { binary: boolean } | null {
     if (e.kind !== "CallExpr" || e.callee.kind !== "FieldExpr" || e.args.length !== 0) return null;
-    let t = this.exprDeclType(e.callee.target);
+    let t = this.tyOf(e.callee.target);
     if (t?.kind === "TypeRef") t = t.inner; // heap 脱壳一层（§2.3 第 7 条）；可空不剥
     const key =
       t?.kind === "TypeName" ? lastSeg(t.path)
@@ -1396,7 +1326,7 @@ export class JsGen {
   }
 
   private exprTypeParam(e: Expr): TypeParam | null {
-    const t = this.exprDeclType(e);
+    const t = this.tyOf(e);
     if (t?.kind !== "TypeName" || t.path.length !== 1) return null;
     return this.visibleTypeParam(t.path[0]!);
   }
@@ -3057,7 +2987,7 @@ export class JsGen {
     let key: string | null = staticOwner;
     const note = e.inst?.call ?? null;
     if (key === null) {
-      let recvTy = note?.recvTy ?? this.exprDeclType(c.target);
+      let recvTy = note?.recvTy ?? this.tyOf(c.target);
       if (recvTy?.kind === "TypeRef" && recvTy.ctor === "heap") recvTy = recvTy.inner;
       key = recvTy?.kind === "TypeName" ? this.resolveOwnerName(lastSeg(recvTy.path)) : null;
     }
@@ -3265,7 +3195,7 @@ export class JsGen {
         return this.tmp(`rt.callBound(__td${recvTpIdx}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scFull}${dd !== null ? `, ${dd}` : ""})`);
       }
       // fn 类型字段（`w.hf(n)` 的 hf: fn(isize) -> i64）是字段中的函数值调用，不走方法分派（S2.1b-3 复验）
-      const recvDeclTy = this.exprDeclType(c.target) ?? e.inst?.call?.recvTy ?? null;
+      const recvDeclTy = this.tyOf(c.target) ?? e.inst?.call?.recvTy ?? null;
       if (recvDeclTy !== null && this.memberTy(recvDeclTy, c.name)?.kind === "TypeFn") {
         const fv = this.tmp(this.gp(c).code);
         return this.tmp(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`);
@@ -3301,7 +3231,7 @@ export class JsGen {
   private callArgParamType(c: Extract<Expr, { kind: "FieldExpr" }>, argIdx: number, staticOwner: string | null): TypeExpr | null {
     let key: string | null = staticOwner;
     if (key === null) {
-      let recvTy = this.exprDeclType(c.target);
+      let recvTy = this.tyOf(c.target);
       if (recvTy?.kind === "TypeRef" && recvTy.ctor === "heap") recvTy = recvTy.inner;
       key = recvTy?.kind === "TypeName" ? this.resolveOwnerName(lastSeg(recvTy.path)) : null;
     }

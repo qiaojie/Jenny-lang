@@ -10,7 +10,7 @@
 //   2. 外部不透明：缺 `ty` 且根在导入成员 / 模块限定路径上的节点（resolver 分类 external、
 //      module-member），列出处。S5a 还没有“外部不透明”类型形态，这里是 S5b 要显式标记的那批节点。
 //   3. 三套推导的分歧：`ty` 与 ownership_checker 的 `inferType`（经 S5a 审计钩子取得，按 span
-//      对回 Core 节点）、gen 的 `exprDeclType`（对 JsGen 原型包一层）逐节点比较。
+//      对回 Core 节点）逐节点比较（gen 的自行推导在 S5c-4 删除）。
 //   4. 写入冲突：同一节点被 typeOf 多次求值、写入的 `ty` 不同（两阶段写入要消除的现象）。
 //   5. `inst` 与 sema_notes 的 callInst / ctorInst 一致性（S5a 并行写入，应当全等）。
 // ============================================================================
@@ -180,15 +180,7 @@ tyWriteAudit.cb = (e, prev, next) => {
   void prev;
 };
 inferTypeAudit.cb = (e, t) => { curInfer.push({ e, t }); };
-{
-  const proto = JsGen.prototype as unknown as { exprDeclType: (this: unknown, e: Expr) => TypeExpr | null };
-  const orig = proto.exprDeclType;
-  proto.exprDeclType = function (this: unknown, e: Expr): TypeExpr | null {
-    const t = orig.call(this, e);
-    curDecl.set(e, t);
-    return t;
-  };
-}
+// S5c-4：gen 不再自行推导类型（只读 ty），不再比较
 
 function isExprKind(k: unknown): k is string {
   return typeof k === "string" && k.endsWith("Expr");
@@ -298,13 +290,6 @@ function auditUnit(u: Unit): void {
     walk(cf, null, null, null);
   }
 
-  // ty vs exprDeclType
-  for (const [e, t] of curDecl) {
-    const a = e.ty ?? null;
-    const cat = a === null && t === null ? "都没有" : a === null ? "只有 exprDeclType" : t === null ? "只有 ty" : keyOf(a) === keyOf(t) ? "相同" : "不同";
-    bump(stats.declType, cat);
-    if (cat === "不同" && sites.declTypeDiff.length < 200) sites.declTypeDiff.push(`${site(u.id, e)} ${e.kind} ty=${tyCoreKey(a)} decl=${tyCoreKey(t)}`);
-  }
   // ty vs inferType（按 span 对回 Core 节点）
   const lastInfer = new Map<BcExpr, CoreType | null>();
   for (const { e, t } of curInfer) lastInfer.set(e, t);
@@ -377,7 +362,6 @@ table("其中 ty 含 OPAQUE 哨兵（视同未知，覆盖不变式同样不满�
 table("非值语法位置（不要求 ty）", stats.exprNonValue);
 table("外部不透明候选：缺 ty 且根在导入成员 / 模块路径上", stats.external);
 console.log(`\n**typeOf 求值**：${stats.writes.total} 次；同一节点非空结果互不相同（冲突）${stats.writes.conflict} 个，时而推不出、时而推得出 ${stats.writes.flip} 个（全部单元，含被拒绝的）。`);
-table("ty 与 gen.exprDeclType", stats.declType);
 table("ty 与 ownership_checker.inferType（CoreType 形态比较）", stats.infer);
 
 if (showSites > 0) {
@@ -388,7 +372,6 @@ if (showSites > 0) {
   list("外部不透明候选出处", sites.external);
   list("ty 含 OPAQUE", sites.opaqueTy);
   list("写入冲突 / 时有时无", sites.conflict);
-  list("ty ≠ exprDeclType", sites.declTypeDiff);
   list("ty ≠ inferType", sites.inferDiff);
   for (const [k, xs] of [...sites.missing.entries()].sort()) list(`缺 ty：${k}`, xs);
 }
