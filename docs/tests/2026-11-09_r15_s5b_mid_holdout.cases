@@ -1,0 +1,115 @@
+// R15 S5b 中途验收留出探针（claude-acceptance，2026-11-09）。格式同 S4 留出：`//# ID | 说明`。
+// I* 结构体 invariant（D21）、P* 管道占位（D24、D34）、N* 类型规范化（S5b0-1）、O* `[]=` 赋值值类型（D32）、C1 函数契约非 bool（S5b1-5 新行为）。
+// 注意：P1、P3、P4、P5 会让 `76c0ff9` 之前的编译器崩溃（D24），zero_diff 的基准不要早于 `76c0ff9`。
+//# I1 | invariant 非 bool（应 E0345）
+struct S { x: i64
+  invariant self.x + 1
+}
+fn f() -> i64 { return 0 }
+//# I2 | invariant 字面量 1（应拒）
+struct S { x: i64
+  invariant 1
+}
+fn f() -> i64 { return 0 }
+//# I3 | invariant 块里有非 bool（应 E0345）
+struct S { x: i64
+  invariant {
+    self.x >= 0
+    self.x
+  }
+}
+fn f() -> i64 { return 0 }
+//# I4 | invariant 未声明名（应 E0347）
+struct S { x: i64
+  invariant y > 0
+}
+fn f() -> i64 { return 0 }
+//# I5 | invariant 常量形参（应接受）
+struct B<const N: usize> { a: [N]i64
+  invariant self.a.len() == N
+}
+fn f() -> i64 { return 0 }
+//# I6 | invariant 比较不同宽度（应接受，i32 拓宽）
+struct S { x: i64, y: i32
+  invariant self.x >= self.y
+}
+fn f() -> i64 { return 0 }
+//# P1 | 双占位（应 E0113）
+fn g(x: i64, y: i64) -> i64 { return x + y }
+fn f() -> i64 { return 1 |> g(_, _) }
+//# P2 | 嵌套调用里的 _ 加顶层 _
+fn h(x: i64) -> i64 { return x }
+fn g(x: i64, y: i64) -> i64 { return x + y }
+fn f() -> i64 { return 1 |> g(h(_), _) }
+//# P3 | 具名实参双占位（应 E0113）
+fn g(a: i64, b: i64) -> i64 { return a + b }
+fn f() -> i64 { return 1 |> g(a: _, b: _) }
+//# P4 | 三个占位
+fn g(x: i64, y: i64, z: i64) -> i64 { return x + y + z }
+fn f() -> i64 { return 1 |> g(_, _, _) }
+//# P5 | 链式第二段双占位
+fn g(x: i64, y: i64) -> i64 { return x + y }
+fn h(x: i64) -> i64 { return x }
+fn f() -> i64 { return 1 |> h() |> g(_, _) }
+//# N1 | [0x3] 与 [3] 相等（应接受）
+fn f() -> i64 { val a: [0x3]i64 = [1, 2, 3]; val b: [3]i64 = a; return b[0] }
+//# N2 | [1 + 2] 与 [3] 相等（应接受）
+fn f() -> i64 { val a: [1 + 2]i64 = [1, 2, 3]; val b: [3]i64 = a; return b[0] }
+//# N3 | [0x3] 与 [4] 不等（应 E0345）
+fn f() -> i64 { val a: [0x3]i64 = [1, 2, 3]; val b: [4]i64 = a; return b[0] }
+//# N4 | fn(Self) 形参代入 Self（应接受）
+struct S { x: i64 }
+fn get(s: S) -> i64 { return s.x }
+impl S { fn ap(self, g: fn(Self) -> i64) -> i64 { return g(self) } }
+fn f() -> i64 { val s = S { x: 1 }; return s.ap(get) }
+//# N5 | 类型别名作数组元素再比较（应接受）
+type Id = i64
+fn f() -> i64 { val a: [2]Id = [1, 2]; val b: [2]i64 = a; return b[0] }
+//# N6 | 常量长度 LEN 与 [3] 相等（应接受）
+const LEN: usize = 3
+fn f() -> i64 { val a: [LEN]i64 = [1, 2, 3]; val b: [3]i64 = a; return b[0] }
+//# I5f | 函数里同一比较（对照 I5）
+fn g<const N: usize>(a: [N]i64) -> bool { return a.len() == N }
+fn f() -> i64 { return 0 }
+//# I5c | 契约里同一比较（对照 I5）
+fn g<const N: usize>(a: [N]i64) -> i64 requires a.len() == N { return 0 }
+fn f() -> i64 { return 0 }
+//# I5s | invariant 比较 isize 字面量
+struct B<const N: usize> { a: [N]i64
+  invariant self.a.len() >= 0
+}
+fn f() -> i64 { return 0 }
+//# P6 | 管道外的 _
+fn h(x: i64) -> i64 { return x }
+fn f() -> i64 { return h(_) }
+//# C1 | 函数契约 requires 非 bool
+fn g(x: i64) -> i64 requires x + 1 { return x }
+fn f() -> i64 { return 0 }
+//# O1 | []= 赋值值类型不符（应 E0345）
+struct M { k0: i64 }
+impl M {
+  @operator("[]=")
+  fn set(mut self, k: i64, v: i64) { self.k0 = v }
+}
+fn f() -> i64 { var m = M { k0: 0 }; m[0] = true; return m.k0 }
+//# O2 | []= 下标类型不符（应 E0345）
+struct M { k0: i64 }
+impl M {
+  @operator("[]=")
+  fn set(mut self, k: i64, v: i64) { self.k0 = v }
+}
+fn f() -> i64 { var m = M { k0: 0 }; m[true] = 1; return m.k0 }
+//# O3 | []= 值为 String 变量（应 E0345）
+struct M { k0: i64 }
+impl M {
+  @operator("[]=")
+  fn set(mut self, k: i64, v: i64) { self.k0 = v }
+}
+fn f() -> i64 { var m = M { k0: 0 }; val s: String = String.from_str("a"); m[0] = s; return m.k0 }
+//# O4 | []= 值为 bool 变量（应 E0345）
+struct M { k0: i64 }
+impl M {
+  @operator("[]=")
+  fn set(mut self, k: i64, v: i64) { self.k0 = v }
+}
+fn f() -> i64 { var m = M { k0: 0 }; val b: bool = true; m[0] = b; return m.k0 }

@@ -159,6 +159,6 @@ fn f() -> i64 { val s = String.from_str("ab"); val n: i64 = s |> eat(1, _); retu
 //# C4 | 管道占位在第 2 位，合法 mut
 fn add(x: i64, mut v: Vec<i64>) { v.push(own 1) }
 fn f() -> i64 { var v: Vec<i64> = Vec.new(); v |> add(2, _); v |> add(3, _); return v.len().as<i64>() }
-//# A12b | 管道单 `_` 占位（A12a 双占位的对照；S5b0-5 起应接受）
+//# A12g | 管道单 `_` 占位（A12a 双占位的对照；S5b0-5 起应接受）
 fn g(x: i64, y: i64) -> i64 { return x + y }
 fn f() -> i64 { return 1 |> g(_, 2) }
