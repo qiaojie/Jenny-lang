@@ -4877,6 +4877,10 @@ export function checkDeclRules(
       case "PatternBinding": env.set(p.name, ty); return;
       case "PatternVariant": {
         const vi = variantOf(p.type);
+        // S5e（台账 D13、D29）：类型头无法解析（类型位置的未声明名，D29 待裁定、按外部不透明处理）时，解构出的绑定
+        // 定为 `<ext_opaque>`，与其他外部不透明节点同一口径；变体已知、元数不符等已报错的情形仍记 OPAQUE
+        const unresolvedHead = (vi === null || vi === undefined) && !idx.structs.has(lastSeg(p.type));
+        const missTy: TypeExpr = unresolvedHead ? ({ kind: "TypeName", path: ["<ext_opaque>"], segArgs: [[]], span: p.span } as TypeExpr) : OPAQUE;
         const ownerTps = vi?.owner.kind === "EnumDecl" ? vi.owner.typeParams : [];
         const ownerTargs = ty.kind === "TypeName" ? (ty.segArgs[ty.segArgs.length - 1] ?? []) : [];
         if (p.tuple !== null) {
@@ -4884,7 +4888,7 @@ export function checkDeclRules(
             const rawPay = vi?.variant.tuplePayload?.[i];
             const subTy = rawPay && ownerTps.length
               ? substTypeParams(rawPay, ownerTps, ownerTargs)
-              : (rawPay ?? OPAQUE);
+              : (rawPay ?? missTy);
             bindPattern(sub, subTy, env);
           }
         }
@@ -4893,7 +4897,7 @@ export function checkDeclRules(
           for (const f of p.record) {
             const sf = st?.members.find((m) => m.kind === "FieldDecl" && m.name === f.name);
             const rawFt = vi?.variant.recordPayload?.find((d) => d.name === f.name)?.type
-              ?? (sf && sf.kind === "FieldDecl" ? sf.type : OPAQUE);
+              ?? (sf && sf.kind === "FieldDecl" ? sf.type : missTy);
             const ft = ownerTps.length
               ? substTypeParams(rawFt, ownerTps, ownerTargs)
               : rawFt;
@@ -5813,8 +5817,15 @@ export function checkDeclRules(
     segs.unshift(cur.name);
     if (segs.length < 2) return null;
     let modPath = importModAliases.get(segs[0]!) ?? (modByPath.has(segs[0]!) ? segs[0]! : null);
-    if (modPath === null) return null;
     let i = 1;
+    // S5e：完整模块路径（`std.io.println`，模块已导入）——按已装载模块路径的最长前缀匹配
+    if (modPath === null) {
+      for (let j = segs.length - 2; j >= 1 && modPath === null; j--) {
+        const p = segs.slice(0, j + 1).join(".");
+        if (modByPath.has(p)) { modPath = p; i = j + 1; }
+      }
+    }
+    if (modPath === null) return null;
     while (i < segs.length - 1 && modByPath.has(`${modPath}.${segs[i]}`)) { modPath = `${modPath}.${segs[i]}`; i += 1; }
     if (i !== segs.length - 1) return null;
     const mod = modByPath.get(modPath);
@@ -6302,10 +6313,15 @@ export function checkDeclRules(
       return;
     }
     if (cs.length > 0) effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = cs; });
+    // S5e（覆盖不变式）：按期望类型才定得下的叶子（`val w: W<i32> = W.mk()` 的多候选关联函数等），`typeOf` 自下而上推不出，
+    // 兼容判定用的 `act` 就是它的类型
+    effect(() => { if (e.ty === undefined && !tyHasOpaque(act)) (e as { ty?: TypeExpr }).ty = normalizeTy(act) ?? act; });
     // S5e（台账 D37）：期望类型下传到泛型构造的类型实参，叶子的 `ty` 不含 OPAQUE
-    if (tyHasOpaque(act) && !tyHasOpaque(want)) {
-      const filled = fillOpaque(act, want);
+    if (tyHasOpaque(act)) {
+      const filled = tyHasOpaque(want) ? act : fillOpaque(act, want);
       if (!tyHasOpaque(filled)) commitTy(e, filled);
+      // 期望类型也定不下（`nv(Vec.new())`，`T` 无从推出）：类型推不出一律拒绝（core/01 §1.4 第 5 条，S5 设计 §3.3）
+      else reportUnprovable(want, e, env, where);
     }
   }
   /** R9-M5（next/01 §3.4）：泛型函数名作值。期望须是 fn 类型；形参逐位合一得类型实参（约束照常校验），
@@ -6687,6 +6703,12 @@ export function checkDeclRules(
           }
         }
         checkLit(e.operand, expected, env);
+        // S5e（覆盖不变式）：`-x`、`~x` 与操作数同型（`-0.0` 等浮点字面量取反），`!x` 是 bool（提交阶段，没写过才写）
+        effect(() => {
+          if (e.ty !== undefined) return;
+          const t = e.op === "!" ? BOOL : e.operand.ty;
+          if (t !== undefined) (e as { ty?: TypeExpr }).ty = t;
+        });
         return;
       }
       case "OwnExpr":
@@ -7225,6 +7247,11 @@ export function checkDeclRules(
         const prevInNew = newStackOperand;
         // B5：仅 `new stack` 的最外层数组头允许动态长度（next/07 §2 第 5 条）
         newStackOperand = e.head.ctor === "stack" ? e.operand : null;
+        // S5e（覆盖不变式）：`new stack` 的操作数 `[n]T { fill: v }` 定型为长度由 `n` 给出的 `[n]T`（next/07 §2）
+        if (e.head.ctor === "stack" && e.operand.kind === "ConstructExpr" && e.operand.head.kind === "ArrayHead") {
+          const h = e.operand.head;
+          commitTy(e.operand, { kind: "TypeArray", len: "", lenExpr: h.len, elem: h.elem, span: e.operand.span } as TypeExpr);
+        }
         // S5b1-6：new 操作数走 check——现行无 compat（gate=false，want 只驱动字面量定向）
         // 兼容判定在 `new` 节点上对 `heap T` 做；操作数只按 `T` 给字面量定型
         checkLit(e.operand, expected?.kind === "TypeRef" ? expected.inner : null, env);
@@ -7272,7 +7299,9 @@ export function checkDeclRules(
             (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, "[]", 2) : null);
           if (opFn !== null && opFn !== undefined) {
             const idxWant = substSelf(opFn.params[1]?.type ?? null, bt);
-            checkLit(e.index, idxWant ?? OPAQUE, env);
+            // S5e：用户 `[]` 算符的下标是算符调用的实参（S5 设计 §4 表第 5 类，core/01 §1.4 第 1 条），与 `[]=`（D32）同样
+            // 走 check：兼容判定、定型都在这里
+            check(e.index, idxWant, env, "下标算符的实参");
             return;
           }
           const builtinIndexable =
@@ -7314,6 +7343,20 @@ export function checkDeclRules(
         return;
       }
       case "OptChainExpr": checkLit(e.target, null, env); return;
+      case "DivergeExpr":
+        // S5e（S5 设计 §4 表第 6 类，覆盖不变式）：`x ?? return e` 的 `e` 与 `return` 语句同一去向——函数的返回类型 `T ! E`
+        if (e.form === "return" && e.value !== null) {
+          check(
+            e.value,
+            ctx.ret !== null && ctx.retError !== undefined
+              ? ({ kind: "TypeResult", ok: ctx.ret, error: ctx.retError, span: e.span } as TypeExpr)
+              : ctx.ret,
+            env,
+            "返回值",
+          );
+        }
+        commitTy(e, { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeExpr);
+        return;
       case "PropagateExpr": {
         const innerWant = expected !== null
           ? ({
@@ -7385,6 +7428,8 @@ export function checkDeclRules(
       if (a.kind === "unwrap") {
         if (sh.form === "catch") {
           checkLit(a.expr, expected, env);
+          // S5e（覆盖不变式）：值被丢弃的 catch（语句位）——被检式按值被丢弃的位置定型
+          if (expected === null && !probing()) commitDiscardedTy(a.expr, env);
         } else {
           // S2.1b-3 复验：`a ?? b` 的左位是「可空的 want」、右位是 want——左操作数不能直接吃 want（`null ?? p` 合法）
           const lt0 = typeOf(a.expr, env);
@@ -7416,7 +7461,11 @@ export function checkDeclRules(
       // 作用域照原 checkLit：外层作用域的臂（if 的 else、`??` 右侧）与无绑定名的 catch 体直接用外层 env，其余用副本
       const useEnv = a.scope.kind === "outer" || (a.scope.kind === "catch" && a.scope.binder === null) ? env : aenv;
       if (a.kind === "block") blockLits(a.block, armWant, useEnv);
-      else checkLit(a.expr, armWant, useEnv);
+      else {
+        checkLit(a.expr, armWant, useEnv);
+        // S5e（覆盖不变式）：语句位壳的表达式臂（`match x { P -> f(y) }`）值被丢弃，按丢弃位置定型
+        if (armWant === null && !probing()) commitDiscardedTy(a.expr, useEnv);
+      }
     }
   }
 
@@ -7430,6 +7479,17 @@ export function checkDeclRules(
     if (synth(x, env) === null && x.kind === "CallExpr") {
       const sg = sigOf(x, env);
       if (sg !== null && sg.ret === null) commitTy(x, nameTy("void", x.span));
+      // S5e（S5 设计 §3.3 候选 B，台账 D13）：语句位的外部成员调用没有期望类型——`import c` 调用定为 `void`，
+      // 其余（未装载的包等）定为 `<ext_opaque>`，同样记来源（S5a 验收确认项 1 第 3 条）
+      else if (sg === null && probeRef(x, env) === "external") {
+        const src = extSourceOf(x);
+        const ty = src === "import_c" ? nameTy("void", x.span) : nameTy("<ext_opaque>", x.span);
+        effect(() => {
+          const n = x as { ty?: TypeExpr; ext?: ExtSource };
+          n.ty = ty;
+          n.ext = src;
+        });
+      }
     }
   };
   const blockLits = (b: Block, tailExpected: TypeExpr | null, env: Map<string, TypeExpr>): void => {
@@ -7680,6 +7740,17 @@ export function checkDeclRules(
             diag(E0515, `区间端点类型不满足 \`Int\` 约束（区间迭代仅支持整数端点）`, iter.span);
           }
           elemTy = want;
+          // S5e（覆盖不变式）：端点与区间节点定型——两端点同为 `Range<T>` 的 `T`（next/10 表 1），顶层 for 区间无约束时
+          // 按现行取 i64（S5 设计 §4 表第 12 类、附录 T S5-T3）
+          {
+            const rt = want ?? I64;
+            for (const ep of [iter.left, iter.right]) {
+              if (probing() || ep.ty !== undefined) continue;
+              if (ep.kind === "LiteralExpr") commitTy(ep, literalTyOf(ep, rt, ep.span));
+              else synth(ep, env);
+            }
+            commitTy(iter, { kind: "TypeName", path: [iter.op === ".." ? "Range" : "RangeInclusive"], segArgs: [[rt]], span: iter.span } as TypeExpr);
+          }
         } else if (iterInfo !== null) {
           // B-α：iter fn 调用作 for 源记入注解——desugar 宿主归一化与 gen 元数判定只消费本表
           effect(() => { (s as { iterFn?: { binary: boolean } }).iterFn = { binary: iterInfo.binary }; });
@@ -8236,6 +8307,49 @@ export function checkDeclRules(
       if (it.kind === "FnDecl" && it.body !== null) scan(it.body, boundNames(it));
       if (it.kind === "ImplDecl") for (const m of it.members) if (m.kind === "FnDecl" && m.body !== null) scan(m.body, boundNames(m));
     }
+  }
+
+  // S5e（覆盖不变式，S5 设计 §4 表第 10 类）：类型里内嵌的常量表达式（数组长度 `[N]T`、`[1 + 2]T`、`[sizeof<U>()]T`，
+  // 常量实参 `W<(2 + 2)>`）也是值位置，期望类型为 `isize` 或对应常量形参的类型。它们的取值规则（E0344 等）由常量求值
+  // 判定，这里只把类型写上：常量形参取其声明类型，全局 / 关联常量取其声明类型，整数字面量与算术按 `isize`，其余按 synth
+  {
+    const constTyOf = (name: string, cps: ReadonlyMap<string, TypeExpr>): TypeExpr | null =>
+      cps.get(name) ?? idx.constDecls.get(name)?.type ?? null;
+    const typeConstExpr = (x: Expr, want: TypeExpr, cps: ReadonlyMap<string, TypeExpr>): void => {
+      if (x.ty !== undefined) return;
+      let t: TypeExpr | null = null;
+      if (x.kind === "IdentExpr") t = constTyOf(x.name, cps);
+      else if (x.kind === "LiteralExpr" && x.litKind === "int") t = want;
+      else if (x.kind === "UnaryExpr" && x.op === "-") { typeConstExpr(x.operand, want, cps); t = x.operand.ty ?? want; }
+      else if (x.kind === "BinaryExpr") {
+        typeConstExpr(x.left, want, cps);
+        typeConstExpr(x.right, want, cps);
+        t = x.left.ty ?? want;
+      } else t = probeType(x, new Map(cps));
+      commitTy(x, t ?? want);
+    };
+    const walkTypes = (node: unknown, cps: ReadonlyMap<string, TypeExpr>): void => {
+      if (Array.isArray(node)) { for (const y of node) walkTypes(y, cps); return; }
+      if (node === null || typeof node !== "object") return;
+      const o = node as Record<string, unknown>;
+      let inner = cps;
+      if (Array.isArray(o.typeParams) && (o.kind === "FnDecl" || o.kind === "StructDecl" || o.kind === "EnumDecl" || o.kind === "ImplDecl" || o.kind === "ErrorDecl" || o.kind === "TraitDecl" || o.kind === "TypeAliasDecl")) {
+        const m = new Map(cps);
+        for (const tp of o.typeParams as { name: string; isConst?: boolean; constType?: TypeExpr | null }[]) {
+          if (tp.isConst && tp.constType) m.set(tp.name, tp.constType);
+        }
+        inner = m;
+      }
+      if (o.kind === "TypeArray" && o.lenExpr !== undefined) typeConstExpr(o.lenExpr as Expr, ISIZE, inner);
+      if (o.kind === "TypeConstArg") typeConstExpr(o.expr as Expr, ISIZE, inner);
+      // 数组构造头的长度（S5 设计 §4 表第 8 类，`isize`）；动态长度（`new stack [n]T`）已由兼容判定定型，这里跳过
+      if (o.kind === "ArrayHead") typeConstExpr(o.len as Expr, ISIZE, inner);
+      for (const k of Object.keys(o)) {
+        if (NON_CHILD_KEYS.has(k)) continue;
+        walkTypes(o[k], inner);
+      }
+    };
+    walkTypes(file.items, new Map());
   }
 
   // S5b1-1 自检（测试打开 probeInvariantCheck）：全文件每个 Expr 过一次探阶段，

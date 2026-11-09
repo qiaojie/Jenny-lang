@@ -192,6 +192,13 @@ function auditUnit(u: Unit): void {
 
   const cores: CoreFile[] = r.asts.map((a) => coreOf(a));
   const bySpan = new Map<object, Expr[]>();
+  // 单元内声明的类型名（结构、枚举、错误、trait、别名）：作字段访问的宿主时不是值
+  const typeNames = new Set<string>();
+  for (const cf of cores) {
+    for (const it of cf.items) {
+      if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl" || it.kind === "TypeAliasDecl") typeNames.add(it.name);
+    }
+  }
   for (const cf of cores) {
     const res = resolveModule(cf);
     const extFirst = new Map<object, PathKind>();
@@ -230,7 +237,12 @@ function auditUnit(u: Unit): void {
         bySpan.set(e.span, arr);
         // 非值语法位置（S5 设计 §3.3“不适用的节点”）
         const isCallee = parentKind === "CallExpr" && key === "callee" && (k === "IdentExpr" || k === "FieldExpr");
-        const isHost = parentKind === "FieldExpr" && key === "target" && k === "IdentExpr" && parent !== null && res.opaque.has(parent);
+        // 类型 / 枚举 / 错误名作宿主（`CacheSlot.new()`、`raise ParseError.MissingPath`）：不是值。解析器的 opaque 分类在
+        // 蓝图测试块等处不全，按单元内声明的类型名补（S5e）
+        // 与 src/verify/ty_coverage.ts（覆盖断言）同口径：模块路径的前缀段（`std.io`）也是宿主
+        const isHost = parentKind === "FieldExpr" && key === "target" && parent !== null &&
+          ((k === "IdentExpr" && (res.opaque.has(parent) || typeNames.has((e as Extract<Expr, { kind: "IdentExpr" }>).name))) ||
+            (k === "FieldExpr" && res.opaque.has(parent)));
         const isIterCall = forIterCalls.has(e);
         if (isCallee || isHost || isIterCall) {
           bump(stats.exprNonValue, isCallee ? "callee" : isHost ? "type/module host" : "for iter fn call");

@@ -20,6 +20,7 @@ import { loadPackage } from "../../src/module/package.ts";
 import { checkModule } from "../../src/sema/check.ts";
 import { probeInvariantCheck } from "../../src/verify/decl_check.ts";
 import { probeBegin, probeEnd, probing } from "../../src/verify/skip_audit.ts";
+import { tyCoverageGaps } from "../../src/verify/ty_coverage.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -305,6 +306,23 @@ test("S5b1-2：coerce 链写在叶子上——NumWiden/NullLift/LitWiden，last.
   assert.equal(lastTo(strs[0]!), "str");
   assert.deepEqual(kinds(strs[1]!), ["LitWiden", "NullLift"]);
   assert.equal(lastTo(strs[1]!), "TypeNullable");
+});
+
+
+test("S5e 覆盖不变式：被接受程序的值位置全部带 ty；人为去掉一个就被断言抓到（S5 设计 §3.3）", () => {
+  const src = `fn g(x: i64) -> i64 { return x }\nfn f() -> i64 {\n  val a: i64 = g(1) + 2\n  val b: f64 = -0.5\n  var n: i64 = 0\n  for i in 0..3 { n = n + i }\n  return a + n\n}\n`;
+  const r = check([{ name: "t.jn", text: src }]);
+  assert.equal(r.verdict, "accepted", r.codes.join(","));
+  const core = r.cores[0]!;
+  assert.deepEqual(tyCoverageGaps(core, new Set(), new Set()).map((e) => e.kind), []);
+  const victim = exprs(core).find((e) => e.kind === "BinaryExpr" && e.op === "+")!;
+  const saved = victim.ty;
+  delete (victim as { ty?: unknown }).ty;
+  try {
+    assert.deepEqual(tyCoverageGaps(core, new Set(), new Set()).map((e) => e.kind), ["BinaryExpr"]);
+  } finally {
+    (victim as { ty?: unknown }).ty = saved;
+  }
 });
 
 console.log(`\n${passed} passed`);
