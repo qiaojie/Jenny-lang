@@ -16,7 +16,7 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { featureGate } from "../../src/frontend/feature_gate.ts";
 import { parseTokens, type ParseDiagnostic } from "../../src/frontend/rd_parser.ts";
 import { countNodeKinds, type ModuleFile } from "../../src/frontend/surface_ast.ts";
-import { printModule } from "../../src/frontend/ast_printer.ts";
+import { astEquivalent, printModule } from "../../src/frontend/ast_printer.ts";
 import { PRODUCTIONS } from "../../src/grammar/jenny_grammar.spec.ts";
 import { coveredProductions } from "../../src/syntax/index.gen.ts";
 
@@ -419,6 +419,27 @@ test("CLI：非法文件退出码 1，--ai-json 诊断带映射后 span", () => 
   const report = JSON.parse(out);
   assert.ok(report.diagnosticCount > 0);
   assert.ok(report.segments[0].diagnostics[0].span.startLine >= 1);
+});
+
+test("打印器往返（台账 D26）：类型打印后再解析得到同一个 AST——可空切片 / 数组 / fn 要加括号，`[]i64?` 是可空元素的切片", () => {
+  const types = [
+    "([]i64)?", "[]i64?", "([3]u8)?", "[3]u8?", "(fn(i64) -> i64)?", "fn(i64?) -> i64?", "([]i64?)?", "(i64?)?",
+    "heap? Node", "heap Node?", "heap ([]i64)?", "[]heap? Node", "([](i64?))?", "(i64, bool?)?", "dyn Show?", "Vec<([]u8)?>",
+    "[]([]u8)?", "([][]u8)?", "[3]([]u8)?", "(Vec<i64>)?",
+  ];
+  for (const ty of types) {
+    const src = M(`fn f(a: ${ty}) {}`);
+    const first = parse(src, "<rt1>");
+    assert.deepEqual(first.diagnostics, [], `${ty}：${fmtDiags(first.diagnostics)}`);
+    const printed = printModule(first.ast);
+    const second = parse(printed, "<rt2>");
+    assert.deepEqual(second.diagnostics, [], `${ty} 打印成 ${printed}：${fmtDiags(second.diagnostics)}`);
+    assert.ok(astEquivalent(first.ast, second.ast), `${ty} 往返后 AST 不同：打印成\n${printed}`);
+  }
+  // 打印结果要保留括号：可空切片不能退化成"切片里的可空元素"
+  const printedOf = (ty: string): string => printModule(parse(M(`fn f(a: ${ty}) {}`), "<p>").ast);
+  assert.ok(printedOf("([]i64)?").includes("a: ([]i64)?"), printedOf("([]i64)?"));
+  assert.ok(printedOf("[]i64?").includes("a: []i64?"), printedOf("[]i64?"));
 });
 
 console.log(`\n${passed} 个自检用例全部通过。`);

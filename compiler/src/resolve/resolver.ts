@@ -64,7 +64,6 @@ const TYPE_POSITION_BUILTINS: ReadonlySet<string> = new Set(["void", "never", "O
 /** 值位置的内建名：不进作用域（不参与唯一性），只用于 E0347 放行。 */
 const VALUE_BUILTINS: ReadonlySet<string> = new Set([
   "assert",
-  "_",
   // vnext 域局部槽宿主（next/02 §7），尚未进 next/10 与 prelude
   "ThreadLocal",
   "FiberLocal",
@@ -211,6 +210,11 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
 
   // ---------------- 未声明名字（E0347） ----------------
   const undeclared = (name: string, span: SourceSpan): void => {
+    // 管道右侧顶层实参位的 `_` 在去糖时已换成左端值（next/00 §8.1），还留在 Core 里的 `_` 都在非占位位置（台账 D34 ②）
+    if (name === "_") {
+      diag(E0347, "`_` 只能作管道 `|>` 右侧调用的顶层实参占位，其他位置它不是值", "`_` 要放在 `x |> f(a, _)` 这样的右侧调用实参位；其他位置写具名绑定", span);
+      return;
+    }
     diag(E0347, `名字 \`${name}\` 未声明`, FIX_E0347, span);
   };
   const checkValueName = (stack: readonly Scope[], name: string, span: SourceSpan): void => {

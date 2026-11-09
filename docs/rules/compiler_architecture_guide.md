@@ -52,7 +52,7 @@ flowchart TD
 | :--- | ---: | :--- |
 | [`core/ast.ts`](../../compiler/src/core/ast.ts) | 839 | **语义与后端唯一消费的 AST 定义**：`TypeExpr` (`:31–185`)、`implEntityKey` (`:71`)、`Expr` (`:191–520`)、`Pattern` (`:525–610`)、`TopDecl` (`:616–812`) |
 | [`core/lower.ts`](../../compiler/src/core/lower.ts) | 100 | `Surface → Core` 去糖：`coreOf(file)` (`:98`，按 WeakMap 记忆化，保证各通道拿到同一批 Core 节点引用) |
-| [`sema/sema_notes.ts`](../../compiler/src/sema/sema_notes.ts) | ~120 | 跨通道旁注表（S5 重构中将逐步迁入 `CoreExpr` 的 `ty` / `coerce` / `inst` 字段） |
+| 节点字段 `ty` / `coerce` / `inst` / `iterFn` / `ext`（定义在 `core/ast.ts` 的 `Expr`） | — | 检查器写、下游只读的标注。原跨通道旁注表 `sema/sema_notes.ts` 在 S5c-3 删除，`types.ts` 的推导（`inferType`）在 S5e 删除 |
 | [`diagnostics/registry.gen.ts`](../../compiler/src/diagnostics/registry.gen.ts) | 生成物 | 全部诊断码真值源（由 `next/08` 经 `registry_sync.ts` 生成，**禁手改**） |
 | [`sema/builtins.gen.ts`](../../compiler/src/sema/builtins.gen.ts) | 生成物 | 内建类型、方法、关联常量真值源（由 `next/10` 经 `builtin_sync.ts` 生成，**禁手改**） |
 

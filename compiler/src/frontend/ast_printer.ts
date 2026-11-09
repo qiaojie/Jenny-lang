@@ -99,9 +99,12 @@ export function printType(t: TypeExpr): string {
     case "TypeName":
       return printTypeName(t);
     case "TypeNullable":
-      // ? 挂紧邻的完整引用构造器（P3）：heap? T；函数类型整体可空须加括号
+      // ? 挂紧邻的完整引用构造器（P3）：heap? T。切片、数组、函数类型的元素 / 返回类型贪婪吸收后面的 `?`（`[]i64?` 是
+      // 可空元素的切片），整体可空须加括号；`T??` 解析不出来，写 `(T?)?`（台账 D26）
       if (t.inner.kind === "TypeRef") return `${printRefHead(t.inner)}? ${printType(t.inner.inner)}`;
-      if (t.inner.kind === "TypeFn") return `(${printType(t.inner)})?`;
+      if (t.inner.kind === "TypeFn" || t.inner.kind === "TypeSlice" || t.inner.kind === "TypeArray" || t.inner.kind === "TypeNullable") {
+        return `(${printType(t.inner)})?`;
+      }
       return `${printType(t.inner)}?`;
     case "TypeRef":
       return `${printRefHead(t)} ${printType(t.inner)}`;

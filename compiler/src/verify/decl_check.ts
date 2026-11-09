@@ -6725,7 +6725,9 @@ export function checkDeclRules(
             const n = t === null ? null : scalarOf(t);
             return n !== null && (n in INT_RANGES || FLOATS.has(n));
           };
-          const operand = numericScalar(peer) && numericScalar(expected) && compat(expected, peer) ? expected : peer ?? expected;
+          const operand0 = numericScalar(peer) && numericScalar(expected) && compat(expected, peer) ? expected : peer ?? expected;
+          // 一侧操作数的类型因已报的诊断（未声明名 E0347 等）定不出来时，字面量对侧不再报 E0312（级联，台账 D34）
+          const operand = operand0 ?? (errReportedAt(e.left.span) || errReportedAt(e.right.span) ? OPAQUE : null);
           // B-α：运算定型宽记入注解——`a(i8) + 200` 在 i16 位按 i16 运算，gen 不再按操作数值标签猜宽
           const opScalar = scalarOf(operand);
           if (opScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: opScalar }; });
@@ -6766,7 +6768,8 @@ export function checkDeclRules(
           }
           return;
         }
-        const operand = lt ?? rt;
+        // 同上：一侧已报错，字面量对侧不再报 E0312（台账 D34）
+        const operand = lt ?? rt ?? (errReportedAt(e.left.span) || errReportedAt(e.right.span) ? OPAQUE : null);
         // B-α：比较/其余运算同样按检查器定型宽记账（非标量 operand 记 null 不注解）
         const defScalar = scalarOf(operand);
         if (defScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: defScalar }; });
@@ -7767,7 +7770,8 @@ export function checkDeclRules(
           // R3-M2：可迭代性是肯定条件——已知不可迭代的类型按 E0345 拦
           // （`([]u8)?` 未窄化、`bool`/数值、已知 struct/enum、泛型类型形参、无 iterate 的容器）
           // own 形态源的类型判定由下方第 4 条专属报文承担（span 去重只留首条，避免双报）
-          if (it0 !== null && elemOf(it0) === null && !unresolvedSrc && !anyOwn && !mayBeIterable(it0)) {
+          // 迭代源含 iter fn 调用（分组 `(v.iterate())` 等，括号透明的条文例外）时 E0349 已报，不再按它的值类型判可迭代（级联，台账 D27）
+          if (it0 !== null && elemOf(it0) === null && !unresolvedSrc && !anyOwn && !mayBeIterable(it0) && !containsIterCall(iter, env)) {
             diag(E0345, `类型 \`${showType(expandTypeAlias(it0) ?? it0)}\` 不可迭代（for 迭代源须为区间、数组/切片、Vec、str 或拥有 \`iter fn iterate\` 的容器）`, iter.span);
           }
           elemTy = elemOf(it0);

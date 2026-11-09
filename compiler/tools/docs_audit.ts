@@ -42,7 +42,10 @@ function markdownFiles(dir: string): string[] {
 
 function brokenLinks(file: string): string[] {
   const out: string[] = [];
-  for (const m of readFileSync(file, "utf8").matchAll(/\]\(([^)\s]+)\)/g)) {
+  // 代码围栏和行内代码里的 `](…)` 不是链接（如 `h[0](v)`、`a[i](x)` 这类写法），先剔掉；链接文字本身带反引号时
+  // （`[`x.ts`](../x.ts)`）剔掉后仍剩 `](../x.ts)`，照常检查（台账 D7）
+  const text = readFileSync(file, "utf8").replace(/^```[^\n]*\n[\s\S]*?^```/gm, "").replace(/`[^`\n]*`/g, "``");
+  for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
     const url = m[1] ?? "";
     if (/^[a-z]+:/.test(url) || url.startsWith("#")) continue;
     const path = url.split("#")[0] ?? "";

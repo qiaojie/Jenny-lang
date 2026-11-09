@@ -1,0 +1,18 @@
+// case: E0349-N5
+// spec: P-23 §2.3；next/00 §7.2、§3.8 例外 2（台账 D27）：`iter fn` 调用只能直接作 `for` 迭代源——链式 `v.iterate().len()`、分组迭代源 `(v.iterate())`（括号透明的条文例外）、if 分支值位都非法，仅报 E0349
+// expect: E0349
+// mode: run
+// milestone: M5
+
+fn bad1(v: Vec<i64>) -> i64 {
+  return v.iterate().len()
+}
+fn bad2(v: Vec<i64>) -> i64 {
+  var s: i64 = 0
+  for x in (v.iterate()) { s = s + x }
+  return s
+}
+fn bad3(v: Vec<i64>, c: bool) -> i64 {
+  val t = if c { v.iterate() } else { v.iterate() }
+  return 0
+}
