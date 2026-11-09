@@ -40,8 +40,13 @@ function markdownFiles(dir: string): string[] {
   return out;
 }
 
+/** 交接文档只能追加，是历史快照：它引用的源码路径（`compiler/`）会随重构改名或删除，不算失效；指向 `docs/` 的链接照查（用户 2026-11-09 裁定，台账 D7） */
+const HANDOFF_DIR = join(repo, "docs", "handoff");
+const SOURCE_DIR = join(repo, "compiler");
+
 function brokenLinks(file: string): string[] {
   const out: string[] = [];
+  const isHandoff = file.startsWith(HANDOFF_DIR + "/") || file.startsWith(HANDOFF_DIR + "\\");
   // 代码围栏和行内代码里的 `](…)` 不是链接（如 `h[0](v)`、`a[i](x)` 这类写法），先剔掉；链接文字本身带反引号时
   // （`[`x.ts`](../x.ts)`）剔掉后仍剩 `](../x.ts)`，照常检查（台账 D7）
   const text = readFileSync(file, "utf8").replace(/^```[^\n]*\n[\s\S]*?^```/gm, "").replace(/`[^`\n]*`/g, "``");
@@ -49,7 +54,10 @@ function brokenLinks(file: string): string[] {
     const url = m[1] ?? "";
     if (/^[a-z]+:/.test(url) || url.startsWith("#")) continue;
     const path = url.split("#")[0] ?? "";
-    if (path !== "" && !existsSync(resolve(dirname(file), path))) out.push(url);
+    if (path === "") continue;
+    const target = resolve(dirname(file), path);
+    if (isHandoff && (target === SOURCE_DIR || target.startsWith(SOURCE_DIR + "/") || target.startsWith(SOURCE_DIR + "\\"))) continue;
+    if (!existsSync(target)) out.push(url);
   }
   return out;
 }
