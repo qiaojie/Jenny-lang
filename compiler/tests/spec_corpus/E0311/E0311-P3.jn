@@ -1,0 +1,11 @@
+// case: E0311-P3
+// spec: next/00 §3.8 分组括号透明（2026-11-06 用户裁定，台账 D12）；名义构造外加括号仍是名义构造（next/00 §2.1 规则一）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct Pt { a: i64 }
+fn f() -> i64 {
+    val x = (Pt { a: 1 })
+    return x.a
+}

@@ -1,0 +1,18 @@
+// case: E0106-P3
+// spec: next/01 §2.1（P-25 DO-3，P25-G2-P2）：mut dyn 在内层块借用并写透，块出口释放后再读宿主
+// expect: -
+// mode: run
+// milestone: M5
+
+trait Tm { fn shrink(mut self) -> i64 }
+impl Tm for []i64 { fn shrink(mut self) -> i64 { self = self[0..0]; return 0 } }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn f() -> i64 {
+    var v: Vec<i64> = mkv7()
+    var s: []i64 = v.as_slice()
+    if true {
+        val d: mut dyn Tm = s
+        d.shrink()
+    }
+    return s.len().as<i64>()
+}

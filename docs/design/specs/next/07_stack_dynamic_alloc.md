@@ -59,7 +59,7 @@ fn process_request(req: Request) -> Response ! ProcessError {
    - 唯一合法操作数是 `[n]T { fill: v }`，填充值 `v` **必写**，按位复制到每个元素；结果 `[]T`（切片视图，不是 `[n]T`）；
    - 元素限定 **`TrivialCopy(T) ∧ ¬IsView(T)`**：元素不得需要析构，也不得是视图或含视图的聚合。理由：视图元素按位复制后结果 Origin 只写 `{LocalFrame}` 会丢失 `fill` 的视图源，`drop s` 后仍可经元素访问已释放的 `s`（UAF）；scratch 缓冲用不到视图元素；
    - **求值次序**：`n` 求值一次，再求值 `v` 一次，然后检查 `n >= 0`，再按位填充；
-   - **诊断**：非数组操作数（`new stack Packet { … }`、`new stack i64 { 1 }`）或逐元素列表（`new stack [n]u8 { 1, 2 }`）报 `E0309_NEW_STACK_REQUIRES_FILL_ARRAY`（单对象用 `val` / `var`）；元素需要析构或含视图报 `E0310_NEW_STACK_ELEMENT_NOT_PLAIN`；长度为编译期常量（`new stack [256]u8 { fill: 0 }`）报警告 `W0303_NEW_STACK_CONSTANT_LENGTH`，改写 `var buf = [256]u8 { fill: 0 }`；
+   - **诊断**：操作数外加分组括号不改变判定（`new stack ([n]u8 { fill: 0 })` 合法，[next/00 §3.8](./00_syntax_and_control_flow.md)）；非数组操作数（`new stack Packet { … }`、`new stack i64 { 1 }`）或逐元素列表（`new stack [n]u8 { 1, 2 }`）报 `E0309_NEW_STACK_REQUIRES_FILL_ARRAY`（单对象用 `val` / `var`）；元素需要析构或含视图报 `E0310_NEW_STACK_ELEMENT_NOT_PLAIN`；长度为编译期常量（`new stack [256]u8 { fill: 0 }`）报警告 `W0303_NEW_STACK_CONSTANT_LENGTH`，改写 `var buf = [256]u8 { fill: 0 }`；
    - **动态长度只在此处允许**：其他位置的 `[N]T` 构造要求编译期常量长度（[core/01 §2.1](../core/01_types.md)）；
    - `drop s`（`s` 为 `new stack` 产出的切片）报 `E0221`：视图不拥有内存，栈数组在帧出口自动回拨，不能提前释放；
 6. **变异纪律**：返回切片的可写性走普通借用纪律（`var scratch` / `mut` 传参独占可写），与 arena 借用纪律同构（[`./04_arena.md`](./04_arena.md) §4.2）。

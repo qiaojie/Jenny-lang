@@ -198,6 +198,8 @@
   5. `new <类型头> <名义构造>`：`new heap Packet { … }`、`new heap i64 { 42 }`、`new stack [n]u8 { fill: 0 }`；`new arena(a) …` 仅当 `a` 的声明类型写为不带品牌的 `BumpArena` 时免标注，品牌化结果（`a: BumpArena<'a>` → `arena('a) V`）必须标注；
   6. 签名完整写出的闭包字面量：`fn(x: i64) -> i64 => x + 1`。
 
+  名义构造外加分组括号仍是名义构造（`val x = (Pt { a: 1 })`，括号透明，§3.8）。
+
   上述构造头若是泛型 struct / 枚举，免标注的前提是本行写出全部类型实参（`val b = Box<i64> { value: 1 }`）；省略实参时须标注（`val b: Box<i64> = Box { value: 1 }`），实参由标注提供，不从字段推导。泛型枚举的位置 / 单元变体（`Maybe.Some(1)`）是表达式位置路径，表达式位置不支持类型实参（§2.2），故须标注。其余初始化式——变量引用（含 `own x`）、函数 / 方法 / 静态函数调用、关联常量、运算、`if` / `match` 表达式、裸字面量、`new` 作用于非名义构造（`new heap own p`）——都须标注，违者报 `E0311_DECL_TYPE_NOT_VISIBLE`。判定只用语法形态与名字解析，**不需要类型推导**。
 - **不受规则一约束的绑定**：模式绑定（`if x is some(v)`、`match` 分支、`val (a, b) = pair` 解构、`catch e`）、`for` 元素变量、形参与字段、闭包形参——它们的类型由被解构 / 被遍历的值或所在签名决定。`for` 变量可逐个标注（`for i: i64 in 0..10`、`for own k: K, own v: V in own m`）；纯字面量区间必须标注（规则二）。
 - **规则二：字面量按上下文约束定型，不设默认类型**：表达式中的字面量不写类型，由上下文约束求解；没有任何约束时报 `E0312_LITERAL_TYPE_UNDETERMINED`，不默认 `i64` / `f64`。约束来源与求解规则见 [core/01 §1.1](../core/01_types.md)。
@@ -214,7 +216,7 @@
   1. **原子终止语句**：`return expr`、`raise expr`、`break`、`continue`、返回 `never` 的调用、handler 块终止的 `?:`/`catch` 语句表达式；
   2. **块终止**：块内含终止语句，或块尾语句本身终止；
   3. **分支终止**：`if-else` 两分支都终止才终止；穷尽 `match` 全部分支终止才终止（未穷尽的 `match` 必有逃逸出口）；`guard` 自身不终止后续语句（`else` 块发散与否只约束 `guard` 本句，见附录 A `GuardStmt` 注记）；
-  4. **循环**：`while true { B }` 当 `B` 不含指向本循环的 `break` 时终止（无落出出口）；其余 `while`/`for` 不终止；
+  4. **循环**：`while true { B }` 当 `B` 不含指向本循环的 `break` 时终止（无落出出口）；其余 `while`/`for` 不终止（`while (true)` 同，括号透明，§3.8）；
   5. **透明块**：`mask`、`uncheck`、`rcheck` 透传内块终止性；
   6. **`iter fn` 豁免**：`iter fn` 自然落出 = 迭代结束，不要求显式 `return`。
 
@@ -294,6 +296,19 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 `Expr.await` 产生式见附录 A `PostfixOp`；语义（挂起点、帧编号、取消协议）全部见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md)，本卷不展开。
 
+### 3.8 分组括号透明（2026-11-06 用户裁定，R15 台账 D12；2026-11-09 S5e 落地）
+
+**一般规则**：分组括号 `( e )`（附录 A `PrimaryExpr` 的括号分支）只决定优先级与结合，**不改变判定**——凡按表达式形态判定的规则（名义构造、语法区间、`while true` 发散、`new` 的操作数形态、负号字面量的移位量、堆闭包捕获、类型兼容、视图溯源、契约比较等），`(e)` 与 `e` 结论相同。
+
+**例外（条文明写了括号的作用，保持不变）**：
+
+1. **负号字面量**：`-(128)` 不是“一元负号直接作用于整数字面量”（[core/01 §1.1](../core/01_types.md) 第 3 条），按对字面量 `128` 取负的运算处理；外层括号 `(-128)` 透明。
+2. **`iter fn` 调用作迭代源**：`for x in (v.iterate())` 的迭代源不是直接的 `iter fn` 调用（§7.2，报 `E0349`）。
+3. **`iter fn` 调用作管道流源**：加括号的流源按普通实参（§8.3、§7.2）。
+4. **`heap (T?)`**：`W0301` 文案的免报写法以 [next/08](./08_diagnostics_registry.md) `W0301` 条文为准（R15 台账 D25 待用户裁定）。
+
+**本规则改判的写法**（各有语料正例或反例）：`val x = (Pt { a: 1 })` 是名义构造（§2.1 规则一，`E0311-P3`）；`for i in (0..3)` 是语法区间（§4.1，`E0312-P4`）；`while (true) { … }` 与 `while true` 同样发散（§2.2 第 4 条，`E0336-P3`）；`new stack ([n]T { fill: v })` 是合法操作数（[next/07 §2](./07_stack_dynamic_alloc.md) 第 5 条，`E0309-P2`）；`1 << (-1)` 的移位量是编译期负常量（[core/01 §1.1](../core/01_types.md) 移位款，`E0313-N5`）；`new heap (fn[k]() => k)` 同样检查堆闭包捕获（§6.4，`E0205-N4`）；impl 契约 `requires (k) > -1` 与 trait 契约 `requires k > -1` 相同（[next/01 §1.4](./01_traits_and_generics.md)，`E0507`）。
+
 ---
 
 ## 4. 控制流（L1）
@@ -302,7 +317,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 废除三段式 `for`、`do-while`、`loop`：
 
-1. **区间迭代**：`for i in 0..n`（左闭右开）、`for i in 0..=n`（闭区间）；
+1. **区间迭代**：`for i in 0..n`（左闭右开）、`for i in 0..=n`（闭区间）；`for i in (0..n)` 同（括号透明，§3.8）；
 2. **容器遍历**：`for item in c`（元素借用绑定）、`for own item in own c`（消费式遍历）、`for i, item in c.enumerate()`（双绑定，见 §7.2 与 `iter fn` 的关系）；
 3. **条件循环**：`while cond { ... }`；无限循环统一写 `while true { ... }`（编译器静态识别并享有与专用 `loop` 等同的到达性分析与 `never` 推导——其 MIR 等价性的**性能主张为目标值，待实测回填**）；
 4. **标签跳转**：循环标签写为 `:outer for ...` / `:outer while ...`，跳出写 `break :outer` / `continue :outer`。

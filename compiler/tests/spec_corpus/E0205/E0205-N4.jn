@@ -1,0 +1,11 @@
+// case: E0205-N4
+// spec: next/00 §3.8 分组括号透明（2026-11-06 用户裁定，台账 D12）；`new heap (fn[k]() => k)` 外加括号同样检查堆闭包捕获（next/00 §6.4）
+// expect: E0205
+// mode: run
+// milestone: M5
+
+fn f() -> i64 {
+    val k: i64 = 1
+    val h = new heap (fn[k]() -> i64 => k)
+    return 0
+}

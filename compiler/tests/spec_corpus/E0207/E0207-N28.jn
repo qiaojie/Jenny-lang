@@ -1,0 +1,12 @@
+// case: E0207-N28
+// spec: core/03 §3.1 第 2 条（2026-11-09 S5e 按 P-25 §2.4 (4) 替换）；台账 D10（2026-11-06 用户裁定）：视图加标量字段的记录 Sc 作只读形参（TrivialCopy），擦除后返回同样适用收窄 1
+// expect: E0207
+// mode: run
+// milestone: M5
+
+trait Tq { fn q(self) -> i64 }
+struct Sc { s: []i64, n: i64 }
+impl Tq for Sc { fn q(self) -> i64 { return self.n } }
+fn wrap(r: Sc) -> dyn Tq {
+    return r
+}

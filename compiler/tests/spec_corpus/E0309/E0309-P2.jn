@@ -1,0 +1,11 @@
+// case: E0309-P2
+// spec: next/00 §3.8 分组括号透明（2026-11-06 用户裁定，台账 D12）；`new stack` 操作数外加括号仍是 `[n]T { fill: v }`（next/07 §2 第 5 条）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn f() -> i64 {
+    val n: isize = 3
+    val s: []i64 = new stack ([n]i64 { fill: 7 })
+    return s[0]
+}

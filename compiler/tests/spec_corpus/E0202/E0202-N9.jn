@@ -1,0 +1,22 @@
+// case: E0202-N9
+// spec: core/03 §3.1 第 2 条（2026-11-09 S5e 按 P-25 §2.4 (4) 替换）；P-25 DO-1 收窄 2（P25-G2-N2）：只含视图的记录擦除后覆写宿主
+// expect: E0202
+// mode: run
+// milestone: M5
+
+trait Tq { fn q(self) -> i64 }
+struct Sv { t: str }
+impl Tq for Sv { fn q(self) -> i64 { return self.t.len().as<i64>() } }
+struct Vo { s: []i64 }
+impl Tq for Vo { fn q(self) -> i64 { return self.s[0] } }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn f() -> i64 {
+    var v: Vec<i64> = mkv7()
+    var w: Vec<i64> = mkv7()
+    var r: Vo = Vo { s: v.as_slice() }
+    val d: dyn Tq = r
+    r = Vo { s: w.as_slice() }
+    return d.q()
+}

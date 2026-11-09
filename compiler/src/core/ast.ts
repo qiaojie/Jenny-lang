@@ -1,7 +1,7 @@
 // ============================================================================
 // core/ast —— Core AST 节点类型（S4 设计 §4.1）
 // 结构照抄 Surface（frontend/surface_ast.ts），字段名、kind 名不变；去掉语法糖节点：
-//   - `GroupExpr` 剥除：内层节点记 `grouped: true`（只允许 S4 设计 §2 表的 10 处判定读取）；
+//   - `GroupExpr` 剥除：内层节点记 `grouped: true`（S5e 括号透明后只有条文规则读取：S4 设计 §2 表第 1、2、4 处）；
 //   - 类型不需要去糖：解析器已把单元素分组类型 `(T)` 直接归为内层类型（只扩大 span），Surface 上没有分组类型节点；
 //   - `PipeExpr` 降为 `CallExpr`，带 `pipe: { leftIndex }`；
 //   - 字段简写 `{ x }` 降为 `{ x: x }`（`FieldInit.value` 恒非空）。
@@ -73,9 +73,16 @@ export interface Inst {
 
 /**
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
- * S4 的 `grouped`、`pipe` 不在其中（S4 零差异基准的一部分，S5a 不改它们的遍历方式）。
+ * S4 的 `grouped`、`pipe` 不在其中（它们不是子树，遍历走进去也无害）；结构比较另跳过 SYNTAX_MARK_KEYS。
  */
 export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "ext"]);
+
+/**
+ * 语法痕迹标记（S4 的 `grouped`、`pipe`）：不改变表达式的意义（括号透明，台账 D12）。结构比较、拼键时与 NON_CHILD_KEYS
+ * 一起跳过（台账 D23）；只有条文写明括号有作用的几处（`-(128)`、`iter fn` 作迭代源 / 管道流源）直接读 `grouped`，
+ * 管道 `mut` 合成读 `pipe`。
+ */
+export const SYNTAX_MARK_KEYS: ReadonlySet<string> = new Set(["grouped", "pipe"]);
 
 /**
  * S5b0：`Ty` 的严格结构相等（S5 设计 §3.2 第 3 条）。两侧须已经 `normalizeTy`；不看 span，
@@ -83,7 +90,7 @@ export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerc
  * 满足自反、对称、传递。能力域的宽松比较仍是 decl_check 的 `typeSame`，二者不混用。
  */
 export function tyEquals(a: TypeExpr, b: TypeExpr): boolean {
-  const skip = (k: string): boolean => NON_CHILD_KEYS.has(k) || k === "lenExpr" || k === "grouped" || k === "pipe";
+  const skip = (k: string): boolean => NON_CHILD_KEYS.has(k) || k === "lenExpr" || SYNTAX_MARK_KEYS.has(k);
   const eq = (x: unknown, y: unknown): boolean => {
     if (x === y) return true;
     if (typeof x !== "object" || typeof y !== "object" || x === null || y === null) return false;
@@ -149,7 +156,7 @@ export function implEntityKey(d: ImplDecl): string {
     if (Array.isArray(x)) return x.map(serAny).join(",");
     const o = x as Record<string, unknown>;
     if (o.kind === "IdentExpr" && typeof o.name === "string") return idx.get(o.name) ?? o.name;
-    return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k)).sort().map((k) => `${k}:${serAny(o[k])}`).join(",")}}`;
+    return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k) && !SYNTAX_MARK_KEYS.has(k)).sort().map((k) => `${k}:${serAny(o[k])}`).join(",")}}`;
   };
   const ser = (t: TypeExpr): string => {
     switch (t.kind) {

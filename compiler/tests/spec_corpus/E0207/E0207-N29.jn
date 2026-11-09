@@ -1,0 +1,14 @@
+// case: E0207-N29
+// spec: core/03 §3.2 块出口局部令牌拦截款（2026-11-09 S5e 按 P-25 §2.4 (4) 新增）；P25-G3-N3：if 臂块内局部定长数组的切片经 return 流出
+// expect: E0207
+// mode: run
+// milestone: M5
+
+fn bad_arm_ret(c: bool, r: []i64) -> []i64 {
+    return if c {
+        val q: [2]i64 = [7, 2]
+        q.as_slice()
+    } else {
+        r
+    }
+}

@@ -578,8 +578,7 @@ function buildBcExprNode(e: Expr): BcExpr {
         };
       }
       // S2.1：`new stack [n]T { fill: v }` 脱糖为帧栈分配节点（len / fill 求值次序同规范 §2.5）
-      // TEMP(T4)：只认直接操作数是数组构造（S4 设计 §2 表第 8 处；D12，S5 改判）
-      if (e.head.ctor === "stack" && op.kind === "ConstructExpr" && !op.grouped && op.head.kind === "ArrayHead" && op.init.kind === "FillInit") {
+      if (e.head.ctor === "stack" && op.kind === "ConstructExpr" && op.head.kind === "ArrayHead" && op.init.kind === "FillInit") {
         return {
           kind: "stackalloc",
           len: buildBcExpr(op.head.len),
@@ -828,8 +827,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           : s.iter;
       const iterExpr = buildBcExpr(iterSrc);
       const binds: BcStmt[] = [];
-      // TEMP(T4)：只认没加括号的语法区间（S4 设计 §2 表第 5 处；D12，S5 改判）
-      const isRange = s.iter.kind === "BinaryExpr" && !s.iter.grouped && (s.iter.op === ".." || s.iter.op === "..=");
+      const isRange = s.iter.kind === "BinaryExpr" && (s.iter.op === ".." || s.iter.op === "..=");
       if (isRange) {
         // 区间迭代：下标为 i64 按值绑定（非借用）
         binds.push({

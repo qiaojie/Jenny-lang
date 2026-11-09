@@ -1,0 +1,16 @@
+// case: E0106-N4
+// spec: next/01 §2.1（P-25 DO-3，P25-G2-N8）：var 擦除为 mut dyn 后在同一词法块内读宿主
+// expect: E0106
+// mode: run
+// milestone: M5
+
+trait Tm { fn shrink(mut self) -> i64 }
+impl Tm for []i64 { fn shrink(mut self) -> i64 { self = self[0..0]; return 0 } }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn f() -> i64 {
+    var v: Vec<i64> = mkv7()
+    var s: []i64 = v.as_slice()
+    val d: mut dyn Tm = s
+    d.shrink()
+    return s.len().as<i64>()
+}

@@ -1,0 +1,9 @@
+// case: E0336-P3
+// spec: next/00 §3.8 分组括号透明（2026-11-06 用户裁定，台账 D12）；`while (true)` 与 `while true` 同样发散（next/00 §2.2 第 4 条）
+// expect: -
+// mode: run
+// milestone: M3
+
+fn f() -> i64 {
+    while (true) { return 1 }
+}

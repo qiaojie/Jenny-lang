@@ -117,7 +117,9 @@ $$\begin{aligned}
 
 **擦除点与 7 类擦除入口位置清单**【vNext】（2026-10-28 落地，M-K4-06；2026-10-31 S1.4b-3 补齐 7 类入口与 `mut dyn` 双向封锁；core/00 A12）：
 1. **堆/托管擦除载体**：具体类型擦除为 `heap dyn` / `gc dyn`、闭包擦除为 `heap fn` / `gc fn` 时，`IsView` 为真的内容在擦除点被拒（`E0203`；借用捕获进入 `heap fn` / `gc fn` 报 `E0205`），所以这四种擦除载体都不是视图（谓词封闭表见 next/01）。
-2. **栈 `dyn Trait` / `mut dyn Trait` 借用视图的 7 类擦除入口位置（S1.3 B3 / S1.4b-3；2026-11-05 R2-A）**：栈 `dyn Trait` 与 `mut dyn Trait` 满足 `IsView = true`。来源可以是非视图具体值（栈 `T` 或 `heap T`），也可以是视图（含 `[]T` 与 `str`）。来源是视图时，栈 `dyn` 的 `Origin` 继承来源视图的 `Origin`。在以下全部 **7 类语法位置**均产生擦除借用边（非视图来源的 `Origin` 取被擦除源位置的根令牌 `Place(p)` / `{x}`，临时值取 `Temp`）并执行 `impl Trait for T` 存在性校验（缺失报 `E0512_DYN_ERASURE_WITHOUT_IMPL`）。`heap dyn` / `gc dyn` 仍拒绝视图，包括 `heap` 壳里装着视图的值，可空去向（`(heap dyn Trait)?`）走同一处判定（`E0203`）。切片与 `str` 的擦除同样校验 `impl`，元素类型不符报 `E0512`：
+2. **栈 `dyn Trait` / `mut dyn Trait` 借用视图的 7 类擦除入口位置与统一来源公式（S1.3 B3 / S1.4b-3；2026-11-06 `P-25` 统一）**：栈 `dyn Trait` 与 `mut dyn Trait` 满足 `IsView = true`，物理布局为 16B `{ data_ptr: *void, vtable_ptr }`（`data_ptr` 指向被擦除源值的存储位置，next/01 §2.1）。在以下全部 **7 类语法位置**（及包裹在其内层的括号、`if`、`match`、`??` 分支尾表达式）均执行 `impl Trait for T` 实例存在性校验（缺失报 `E0512_DYN_ERASURE_WITHOUT_IMPL`；切片与 `str` 的擦除同样校验 `impl`，元素类型不符报 `E0512`；`[N]T`、`Vec<T>`、`String` 按各自原类型查 `impl`，不隐式转为 `[]T` 或 `str`，要用切片或字符串视图的 `impl` 须显式写 `x.as_slice()`、`x[0..n]` 或 `s.as_str()`），并对一切**具体类型源 `x`**（非 `dyn`/`mut dyn`）统一计算栈 `dyn` 的来源令牌：
+   $$\text{Origin}(\text{dyn}(x)) = \text{PlaceRoot}(x) \cup \text{Origin}(x)$$
+   即不区分 `x` 是非视图、纯视图（`[]T` / `str`）、只含视图的记录还是含拥有字段的复合视图，栈 `dyn` 一律同时借宿主位置 `PlaceRoot(x)`（字符串字面量在 `.rodata` 有静态只读头，取 `PlaceRoot(literal) = {Static}`；其他非位置右值临时值取 `Temp_stmt`）并继承 `x` 自身的视图来源 `Origin(x)`（非视图的 `Origin(x) = \varnothing`）。当源表达式 `d` 本身已是 `dyn Trait` / `mut dyn Trait` 时，按值转发其胖指针（$\text{Origin}(d)$ 保持不变，不叠加 `PlaceRoot(d)`）。`heap dyn` / `gc dyn` 仍拒绝视图，包括 `heap` 壳里装着视图的值，可空去向（`(heap dyn Trait)?`）走同一处判定（`E0203`）：
    1. **局部变量 `val` / `var` 绑定初始化式**（`val d: dyn Reader = b`）；
    2. **赋值语句右值**（`d = b`）；
    3. **函数 / 方法 / 闭包调用位置实参**（`consume(b)`，形参为 `dyn Trait` 或含 `dyn Trait` 的复合类型）；
@@ -126,7 +128,8 @@ $$\begin{aligned}
    6. **枚举 / 错误变体构造载荷**（`Wrapper.Item(b)`）；
    7. **固定数组与元组字面量元素**（`[b1, b2]` 或 `(b, 1)`）。
 
-   来源是视图时（2026-11-05）：只含视图的记录（按字段递归判定；枚举不算）只继承该视图的 `Origin`。记录还有自己的存储（标量、`Vec` 或其他非视图字段；枚举按有存储）时，栈 `dyn` 同时借宿主位置并继承视图 `Origin`。纯切片和 `str` 只继承视图 `Origin`。`[N]T` 擦除为 `dyn Trait` 时按数组本身查 `impl Trait for [N]T`，不隐式降级去匹配 `impl Trait for []T`；没有对应 `impl` 报 `E0512`。要用切片的 `impl`，写 `x[0..n]`。
+   **`TrivialCopy` 只读形参擦除后返回（2026-11-06 用户裁定，台账 D10；`P-25` DO-4 收窄 1）**：只读形参 `p` 的 $\text{Place}(p) \in \text{Legal}(\text{ret})$ 当且仅当 $\neg\text{TrivialCopy}(\text{Type}(p))$（§3.3）。纯视图 `[]T` / `str`、只含视图字段的记录，以及**只含视图字段和按位复制字段的记录**（如 `struct Sc { s: []i64, n: i64 }`）都是 `TrivialCopy`，落点是被调方帧副本，擦除为栈 `dyn` 后返回报 `E0207`（语料 `E0207-N25`、`E0207-N28`）。
+
 3. **`mut dyn Trait` 独占借用双向封锁（S1.3 M5 / S1.4b-3）**：
    - 擦除构造 `mut dyn Trait` 要求源位置 `e` 为可变位置（`var` 或 `mut` 形参，否则报 `E0106_READONLY_PARAM_MUTATION`），且未处于 `Borrowed` / `FrozenByView` 状态（否则报 `E0202_VIEW_INVALIDATION`）；
    - 在 `mut dyn Trait` 绑定的活跃区间 $\text{Live}$ 内，其 `Origin` 覆盖的源位置进入 `MutBorrowed` 独占借用锁定：不仅禁止写入、再借出 `mut`、`own` 移交与 `drop`（报 `E0202_VIEW_INVALIDATION`），**同时双向禁止对原宿主位置的直接只读访问或复制**（报 `E0106_READONLY_PARAM_MUTATION`），与 `core/02 §4.7` 可变借用绑定一致。
@@ -138,6 +141,7 @@ $$\begin{aligned}
 - 在 $p \in \text{Live}(v)$ 处，对任意 $s \in \text{Origin}(v)$：禁止 `f(mut s)`、`own s`、`s = ...` 重赋值（违者 `E0202`）；
 - **路径级冻结扩展（2026-10-22 F8 修订）**：禁令名单扩到**根之下会释放/覆盖视图所指向存储的位置写入**——`box ∈ Origin(v)` 时，`Live(v)` 内 `box.ptr = null` / `box.ptr = other` / `box.ptr.take()` 等报 `E0202`（core/02 §3.1.7 覆写三步只保证写入前旧值安全析构，不解除本禁令）；
 - **出口时序（2026-10-22 F8 修订）**：块出口**先结束相关视图的 $\text{Live}$，再析构源**——视图与源同点死亡不构成冲突；这一次序要求视图类型没有用户析构钩子，所以满足 `IsView` 的类型禁定义 `drop` 钩子（`E0226`，core/02 §3.4 第 9 条）；
+- **块出口局部令牌拦截（2026-11-06 `P-25`）**：当词法块 $B$（含普通块、`if` 分支块、`match` 臂块、`catch` 块、`??` 右支）的块尾值 $v_{\text{tail}}$ 满足 $\text{IsView}$，且 $\text{Origin}(v_{\text{tail}})$ 含有 $B$ 内声明的局部绑定令牌（$\text{Origin}(v_{\text{tail}}) \cap \text{Locals}(B) \neq \varnothing$，含块内 `val`/`var`、模式绑定及块内 `new stack` 帧水位）时，块内宿主在块出口先于块外消费者死亡：若 $v_{\text{tail}}$ 经 `return` 或函数/闭包体尾返回流出，按 §3.3 报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**；若 $v_{\text{tail}}$ 流入外层绑定、赋值、字段/载荷/数组元组元素或外层调用实参，报 **`E0202_VIEW_INVALIDATION`**。
 - 冻结完备性论证（2026-10-28 按路径分类改写，M-S04；core/00 A5）：冻结根只稳住**全所有权路径**上的目标——唯一所有者（栈值 `T` / 独占 `heap T`）按变量名静态冻结即完备。共享路径由该存储类别承担：`String` 不可变且强持有位置保活，别名无法使内容失效；字符位于静态池或 RC 堆块，地址不随 `String` 值移动（2026-10-30 M-S1 删去 SSO 后，原“SSO 内联地址随 `own` / 重赋值移动”的风险不再存在；冻结仍禁 `own` / 重赋值 / `drop`，防止 `rc == 1` 的块被释放）；`gc` 不派生视图（`E0215`）；arena 借用绑定是自己的来源根，读者计数保活（core/05 §6）。
 
 ### 3.3 返回视图的溯源规则（`E0207_LOCAL_VIEW_RETURN_ESCAPE`）—— 2026-10-28 按令牌改写

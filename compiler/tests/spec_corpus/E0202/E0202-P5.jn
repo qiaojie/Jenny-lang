@@ -1,0 +1,14 @@
+// case: E0202-P5
+// spec: core/03 §3.2 块出口局部令牌拦截款（2026-11-09 S5e 按 P-25 §2.4 (4) 新增）；P25-G3-P1：臂块内借用外层存活容器的切片流入外层绑定
+// expect: -
+// mode: run
+// milestone: M5
+
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn f() -> i64 {
+    val c: bool = true
+    var v: Vec<i64> = mkv7()
+    var w: Vec<i64> = mkv7()
+    val t: []i64 = if c { v.as_slice() } else { w.as_slice() }
+    return t[0]
+}

@@ -670,8 +670,6 @@ class Checker {
   private valueBranches = new Set<BcExpr>();
   /** 值经 return 流出的分支（含经臂尾传递的内层分支）：块出口命中由返回视图溯源报 E0207（core/03 §3.3） */
   private retBranches = new Set<BcExpr>();
-  /** 只借宿主的借用绑定（core/02 §4.3，不拥有存储）的声明序：它们的位置就是宿主的位置，不算块内局部 */
-  private aliasSeqs = new Set<number>();
 
   /**
    * S5e 块出口拦截（P-25 BE-1、BE-2；core/03 §3.2 块出口局部令牌款）：臂尾值是视图、其 Origin 含本臂内声明的
@@ -685,7 +683,9 @@ class Checker {
     if (org === undefined) return;
     const dead = [...org].filter((t) => {
       const inf = this.tokInfo(t);
-      return inf !== null && inf.kind === "local" && inf.name !== "<stack>" && inf.seq >= armStart && !this.aliasSeqs.has(inf.seq);
+      // 按条文（core/03 §3.2 块出口款）：本臂内声明的局部绑定都算，含模式绑定；只借宿主载荷的借用模式绑定是否算，
+      // 登记待裁定（任务日志 S5e），裁定前按条文字面拒绝
+      return inf !== null && inf.kind === "local" && inf.seq >= armStart;
     });
     if (dead.length === 0) return;
     const names = [...new Set(dead.map((t) => this.tokInfo(t)!.name))];
@@ -874,7 +874,6 @@ class Checker {
       // TrivialCopy 为按位复制、SharedValue 为 retain 出的独立值，可 own；
       // 类型未知（含 vnext 构造器）按 Q4 不报，同按独立值处理。
       if (ty === null) skip("borrow-classify", "capability", `${st.name}@${st.span.startLine}`);
-      if (st.borrow === "borrow" && storage === "unique") this.aliasSeqs.add(this.seqCounter);
       frame.push({
         name: st.name,
         mutable: st.borrow === "consume",

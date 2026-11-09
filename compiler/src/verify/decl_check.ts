@@ -22,7 +22,7 @@
 // （约束来源按 core/01 §1.1 第④条）。未知名字按 Q4 口径跳过。
 // ============================================================================
 
-import { armValue, NON_CHILD_KEYS, shellOf, type Shell, type ShellArm, type ShellScope } from "../core/ast.ts";
+import { armValue, NON_CHILD_KEYS, shellOf, SYNTAX_MARK_KEYS, type Shell, type ShellArm, type ShellScope } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type {
   Block, CallArg, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, ErrorSpec, Expr, FieldDecl, FnDecl, ImplDecl, MatchExpr, ModuleFile,
@@ -4698,8 +4698,7 @@ export function checkDeclRules(
         // S2.1：`new stack [n]T { fill: v }` 定型为 []T 视图（next/07 §2 第 1 条）
         if (e.head.ctor === "stack") {
           const op = e.operand;
-          // TEMP(T4)：只认直接操作数是数组构造（S4 设计 §2 表第 8 处；D12，S5 改判）
-          if (op.kind === "ConstructExpr" && !op.grouped && op.head.kind === "ArrayHead") {
+          if (op.kind === "ConstructExpr" && op.head.kind === "ArrayHead") {
             return { kind: "TypeSlice", elem: op.head.elem, span: e.span } as TypeExpr;
           }
           return null;
@@ -5219,8 +5218,8 @@ export function checkDeclRules(
     for (const s of stmts) {
       if (s.kind === "ReturnStmt" || s.kind === "RaiseStmt" || s.kind === "BreakStmt" || s.kind === "ContinueStmt") return true;
       // while true { B }：B 无指向本循环的 break → 无落出出口
-      // TEMP(T4)：发散判定只认没加括号的字面量 `while true`（S4 设计 §2 表第 6 处；D12，S5 改判）
-      if (s.kind === "WhileStmt" && s.cond.kind === "LiteralExpr" && !s.cond.grouped && s.cond.value === "true" &&
+      // `while (true)` 与 `while true` 同样发散（D12：括号只决定优先级，不改变判定，next/00 §2 括号透明）
+      if (s.kind === "WhileStmt" && s.cond.kind === "LiteralExpr" && s.cond.value === "true" &&
           !loopHasBreak(s.body, s.label, false)) return true;
       if (s.kind === "ExprStmt" && exprDiverges(s.expr, env)) return true;
       if ((s.kind === "RcheckStmt" || s.kind === "MaskStmt" || s.kind === "UncheckStmt") && blockDiverges(s.body, env)) return true;
@@ -5243,8 +5242,7 @@ export function checkDeclRules(
 
   // --- E0311 名义构造判定 ---
   const isNominal = (e: Expr): boolean => {
-    // TEMP(T4)：加了括号的初值不算名义写法，`val x = (Pt { a: 1 })` 报 E0311（S4 设计 §2 表第 3 处；D12 裁定括号透明，S5 改判）
-    if (e.grouped) return false;
+    // `val x = (Pt { a: 1 })` 与不加括号同样是名义写法（D12：括号只决定优先级，不改变判定，next/00 §2 括号透明）
     switch (e.kind) {
       case "ConstructExpr": return true;
       case "TypeQueryExpr": return true;
@@ -6849,8 +6847,8 @@ export function checkDeclRules(
             if (e.right.kind === "LiteralExpr" && e.right.litKind === "int") {
               shiftVal = intLitValue(e.right.value);
             } else if (
-              // TEMP(T4)：只认右操作数直接是负号字面量，`1 << (-1)` 加了括号不认（S4 设计 §2 表第 9 处；D12，S5 改判）
-              e.right.kind === "UnaryExpr" && !e.right.grouped && e.right.op === "-" &&
+              // `1 << (-1)` 与 `1 << -1` 同样是负移位量（D12：括号只决定优先级，不改变判定，next/00 §2 括号透明）；`-(1)` 不是负号字面量（core/01 §1.1，保持）
+              e.right.kind === "UnaryExpr" && e.right.op === "-" &&
               e.right.operand.kind === "LiteralExpr" && !e.right.operand.grouped && e.right.operand.litKind === "int"
             ) {
               const v0 = intLitValue(e.right.operand.value);
@@ -7172,8 +7170,7 @@ export function checkDeclRules(
         // S2.1：`new stack` 契约（next/07 §2 第 5 条）：操作数形态 E0309、元素平凡性 E0310、定长警告 W0303
         if (e.head.ctor === "stack") {
           const op = e.operand;
-          // TEMP(T4)：加了括号的操作数不算 `[n]T { fill: v }`（S4 设计 §2 表第 8 处；D12，S5 改判）
-          if (op.kind !== "ConstructExpr" || op.grouped || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
+          if (op.kind !== "ConstructExpr" || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
             diag(E0309, `\`new stack\` 的唯一合法操作数是 \`[n]T { fill: v }\``, op.span);
           } else {
             const elem = op.head.elem;
@@ -7200,8 +7197,8 @@ export function checkDeclRules(
           }
         }
         // S1.3：heap fn 擦除入口——借用/mut 捕获不得进入堆闭包（§4.3 heap fn 行 R）
-        // TEMP(T4)：只认操作数直接是闭包（S4 设计 §2 表第 10 处；D12，S5 改判）
-        if (e.head.ctor === "heap" && e.operand.kind === "ClosureExpr" && !e.operand.grouped) {
+        // `new heap (fn[k]() => k)` 与不加括号同样检查捕获（D12：括号只决定优先级，不改变判定，next/00 §2 括号透明）
+        if (e.head.ctor === "heap" && e.operand.kind === "ClosureExpr") {
           for (const c of e.operand.captures) {
             if (c.mode !== "own" && c.mode !== "copy") {
               diag(E0205, `\`new heap fn\` 的捕获 \`${c.name}\` 是借用捕获；堆闭包只允许 own/copy 捕获`, c.span);
@@ -7217,8 +7214,7 @@ export function checkDeclRules(
         }
         const prevInNew = newStackOperand;
         // B5：仅 `new stack` 的最外层数组头允许动态长度（next/07 §2 第 5 条）
-        // TEMP(T4)：加了括号的操作数不是最外层数组头（S4 设计 §2 表第 8 处；D12，S5 改判）
-        newStackOperand = e.head.ctor === "stack" && !e.operand.grouped ? e.operand : null;
+        newStackOperand = e.head.ctor === "stack" ? e.operand : null;
         // S5b1-6：new 操作数走 check——现行无 compat（gate=false，want 只驱动字面量定向）
         // 兼容判定在 `new` 节点上对 `heap T` 做；操作数只按 `T` 给字面量定型
         checkLit(e.operand, expected?.kind === "TypeRef" ? expected.inner : null, env);
@@ -7642,8 +7638,8 @@ export function checkDeclRules(
         // next/00 §7.2：iter fn 调用只能直接作迭代源，加了括号就不是（`for x in (v.iterate())` 报 E0349，S4 设计 §2 表第 1 处）
         const iterInfo = iter.grouped ? null : iterCallInfo(iter, env);
         const anyOwn = s.itemMode === "own" || s.secondMode === "own" || s.iterMode === "own";
-        // TEMP(T4)：只认没加括号的语法区间，`for i in (0..3)` 按 Range 值走（S4 设计 §2 表第 5 处；D12，S5 改判）
-        if (iter.kind === "BinaryExpr" && !iter.grouped && (iter.op === ".." || iter.op === "..=")) {
+        // `for i in (0..3)` 与不加括号同样是语法区间（D12：括号只决定优先级，不改变判定，next/00 §2 括号透明）
+        if (iter.kind === "BinaryExpr" && (iter.op === ".." || iter.op === "..=")) {
           const other =
             typeOf(iter.left, env) ?? inferLiteralTargetType(iter.left) ??
             typeOf(iter.right, env) ?? inferLiteralTargetType(iter.right);
@@ -8240,7 +8236,8 @@ function keyOf(x: unknown): string {
   if (typeof x !== "object") return JSON.stringify(x);
   if (Array.isArray(x)) return `[${x.map(keyOf).join(",")}]`;
   const o = x as Record<string, unknown>;
-  return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k)).sort().map((k) => `${k}:${keyOf(o[k])}`).join(",")}}`;
+  // 台账 D23：结构比较跳过 `grouped`、`pipe`（括号透明，D12）——`requires (k) > -1` 与 `requires k > -1` 同键
+  return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k) && !SYNTAX_MARK_KEYS.has(k)).sort().map((k) => `${k}:${keyOf(o[k])}`).join(",")}}`;
 }
 
 /** 无实参的单段类型名；`W<T>` 与 `Self.X` 都不是。 */

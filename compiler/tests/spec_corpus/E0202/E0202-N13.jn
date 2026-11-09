@@ -1,0 +1,20 @@
+// case: E0202-N13
+// spec: core/03 §3.2 块出口局部令牌拦截款（2026-11-09 S5e 按 P-25 §2.4 (4) 新增）；P25-G3-N2：match 臂块内局部定长数组的切片流入外层调用实参
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 {
+    val n: i64 = 0
+    var w: Vec<i64> = Vec.new()
+    w.push(own 1)
+    val r: []i64 = w.as_slice()
+    return gslice(match n {
+        0 -> {
+            val q: [2]i64 = [7, 2]
+            q.as_slice()
+        }
+        _ -> { r }
+    })
+}

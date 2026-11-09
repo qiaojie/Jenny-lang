@@ -1,0 +1,23 @@
+// case: E0207-P14
+// spec: core/03 §3.1 第 2 条（2026-11-09 S5e 按 P-25 §2.4 (4) 替换）；P-25 DO-1（P25-G2-P1、P3）：具名绑定擦除、字符串字面量直接擦除（PlaceRoot = {Static}）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver dyn 实参合成未实现（td 的 dyn 形参）；f 的执行结论见实施方探针
+
+trait Tq { fn q(self) -> i64 }
+struct Sv { t: str }
+impl Tq for Sv { fn q(self) -> i64 { return self.t.len().as<i64>() } }
+struct Vo { s: []i64 }
+impl Tq for Vo { fn q(self) -> i64 { return self.s[0] } }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 {
+    var v: Vec<i64> = mkv7()
+    val r: Vo = Vo { s: v.as_slice() }
+    val d1: dyn Tq = r
+    val d2: dyn Tq = "abc"
+    return td(d1) + d2.q()
+}

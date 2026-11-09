@@ -2416,8 +2416,7 @@ export class JsGen {
         // S2.1：`new stack [n]T { fill: v }` 帧栈分配（next/07 §2；求值次序 n → v）
         if (e.head.ctor === "stack") {
           const op = e.operand;
-          // TEMP(T4)：加了括号的操作数不算 `[n]T { fill: v }`（S4 设计 §2 表第 8 处；D12，S5 改判）
-          if (op.kind !== "ConstructExpr" || op.grouped || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
+          if (op.kind !== "ConstructExpr" || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
             throw new Unsupported(`new stack 的非 \`[n]T { fill: v }\` 操作数（应已被 E0309 拦截）`, e.span);
           }
           const n = this.gv(op.head.len);

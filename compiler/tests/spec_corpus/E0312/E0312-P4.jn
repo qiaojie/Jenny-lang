@@ -1,0 +1,11 @@
+// case: E0312-P4
+// spec: next/00 §3.8 分组括号透明（2026-11-06 用户裁定，台账 D12）；`for i in (0..3)` 与不加括号同样是语法区间（next/00 §4.1）
+// expect: -
+// mode: run
+// milestone: M3
+
+fn f() -> i64 {
+    var s: i64 = 0
+    for i in (0..3) { s = s + 1 }
+    return s
+}

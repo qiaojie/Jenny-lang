@@ -260,7 +260,7 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
    6. **枚举 / 错误变体构造载荷**（`Node.Leaf(b)`）；
    7. **固定数组与元组字面量元素**（`[b1, b2]` 或 `(b, 1)`）。
 
-   来源是视图时（2026-11-05）：只含视图的记录（按字段递归判定；枚举不算）只继承该视图的 `Origin`。记录还有自己的存储（标量、`Vec` 或其他非视图字段；枚举按有存储）时，栈 `dyn` 同时借宿主位置并继承视图 `Origin`。纯切片和 `str` 只继承视图 `Origin`。`[N]T` 擦除为 `dyn Trait` 时按数组本身查 `impl Trait for [N]T`，不隐式降级去匹配 `impl Trait for []T`；没有对应 `impl` 报 `E0512`。要用切片的 `impl`，写 `x[0..n]`。
+   统一来源规则（2026-11-06 `P-25`，取代 2026-11-05 分类措辞）：对一切具体源 `x`（无论非视图、`[]T`、`str`、只含视图的记录或含拥有字段的复合视图），擦除为栈 `dyn Trait` / `mut dyn Trait` 时统一取 $\text{Origin}(\text{dyn}(x)) = \text{PlaceRoot}(x) \cup \text{Origin}(x)$（字符串字面量取 `Static`，其他右值临时取 `Temp_stmt`；已是 `dyn` 的值转发保持原 `Origin`，详见 [core/03 §3.1](../core/03_views_and_origin.md)）。`[N]T`、`Vec<T>`、`String` 擦除为 `dyn Trait` 时按各自原类型查 `impl Trait for [N]T` / `Vec<T>` / `String`，不隐式转为 `[]T` 或 `str`；没有对应 `impl` 报 `E0512`。要用切片或字符串视图的 `impl`，显式写 `x.as_slice()`、`x[0..n]` 或 `s.as_str()`。
 2. **`mut dyn Trait` 独占借用双向封锁（M5）**：擦除为 `mut dyn Trait` 要求源位置为可变位置（否则报 `E0106_READONLY_PARAM_MUTATION`）且未被既有借用或视图冻结（否则报 `E0202_VIEW_INVALIDATION`）；在 `mut dyn Trait` 存活期间，原宿主进入 `MutBorrowed` 状态，既禁止写入 / `mut` / `own` / `drop`（`E0202`），也**双向禁止对原宿主位置的直接只读访问**（`E0106`）。
 
 **`gc T` 值的擦除限制（S2-PATCH-1 落地）**：托管共享对象（`v: gc T`）**只能隐式向上擦除为 `gc dyn Trait`**（托管多态指针），**严禁擦除为栈借用 `dyn Trait`**（违者报 `E0215` 多别名变体）[^4]：
