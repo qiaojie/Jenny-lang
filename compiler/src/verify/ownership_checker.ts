@@ -322,15 +322,13 @@ class Checker {
 
   /**
    * S5e（S5 设计 §3.3 候选 B，台账 D13；S5a 验收修订 1）：外部不透明节点的类型含视图（或推不出、记为 `<ext_opaque>`）时，
-   * 来源为 `ext` 令牌：不属于任何 Legal(ret)，也不是 Static，随值经绑定、字段流动，返回时由出口检查报 E0207。
-   * 类型不含视图时没有来源。
+   * 来源加上 `ext` 令牌：不属于任何 Legal(ret)，也不是 Static，随值经绑定、字段流动，返回时由出口检查报 E0207。
+   * 只是追加：按路径规则与签名契约算出的来源（如外部方法借接收者）照常保留，外部节点不能因此少借。
    */
-  private extOrigin(e: BcExpr, out: Set<string>): boolean {
-    if (e.src?.ext === undefined) return false;
+  private extOrigin(e: BcExpr, out: Set<string>): void {
+    if (e.src?.ext === undefined) return;
     const t = this.coreTy(e);
-    if (t !== null && t.kind === "name" && t.name === "<ext_opaque>") out.add("ext");
-    else if (this.isViewTy(t)) out.add("ext");
-    return true;
+    if ((t !== null && t.kind === "name" && t.name === "<ext_opaque>") || this.isViewTy(t)) out.add("ext");
   }
 
   /** `erasedOrigin` 求源本身的视图 Origin 时，跳过同一节点上的擦除 */
@@ -1279,7 +1277,7 @@ class Checker {
   /** 按路径规则收集 e 的来源：以最后一条视图边 / 共享边为准 */
   private collectOrigin(e: BcExpr, out: Set<string>): void {
     if (e !== this.erasing && this.erasedOrigin(e, out)) return;
-    if (this.extOrigin(e, out)) return;
+    this.extOrigin(e, out);
     switch (e.kind) {
       case "literal":
         if (e.lit === "string") out.add("static");
