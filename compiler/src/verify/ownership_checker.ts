@@ -30,6 +30,7 @@ import type { SourceSpan } from "../frontend/span.ts";
 import type { CoreType, FnSig, ParamMode } from "../core/types.ts";
 import type { BcArg, BcExpr, BcFn, BcStmt, BcModule } from "../verify/borrow_cfg/ir.ts";
 import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
+import { toCoreType } from "../verify/borrow_cfg/build.ts";
 import { skip } from "./skip_audit.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
 import {
@@ -267,101 +268,71 @@ class Checker {
   }
 
   /**
-   * dyn 擦除边（S1.3 B1）：非视图源表达式的借用 Origin = 源位置根令牌
-   * （local:x@seq / place:p）；`own` 移出的值与非位置（构造字面量 / 调用返回
-   * 拥有值）只存在于语句级临时对象 → temp（core/03 §3.4）。
+   * S5e（S5 设计 §5.1，P-25 DO-1）：叶子上的栈 `dyn` 擦除。decl_check 在进入擦除位的叶子上写 `coerce` 的 `ToDyn`，
+   * 7 类擦除位置及其内层的括号、分支尾都一样，本检查器不再按去向类型猜擦除。已经是 `dyn` 的值没有 `ToDyn`（DO-2）。
    */
-  private dynEraseOrigin(e: BcExpr, out: Set<string>): void {
-    const peeled = this.peelOwn(e);
-    if (peeled.owned) {
-      out.add("temp");
-      return;
-    }
-    const r = this.placeRoot(e);
-    out.add(r ?? "temp");
+  private toDyn(e: BcExpr): { readonly mut: boolean } | null {
+    const co = e.src?.coerce;
+    if (co === undefined) return null;
+    for (const c of co) if (c.kind === "ToDyn") return c;
+    return null;
   }
 
   /**
-   * 视图去向的来源令牌：dyn 去向 + 非视图源走擦除边（Origin 为被擦除的源位置，
-   * next/01 §2 栈 dyn 是源位置的借用胖指针）；其余按既有视图路径溯源。
+   * P-25 DO-1：Origin(dyn(x)) = PlaceRoot(x) ∪ Origin(x)。PlaceRoot：字符串字面量取 Static（.rodata 静态头），
+   * 左值位置取其位置根，其余右值（含 own 移出的值）取 Temp_stmt。`mut dyn` 要求可变且未冻结的位置（DO-3）。
+   * e 不带 `ToDyn` 时返回 false，由调用方按路径规则溯源。
    */
-  private destViewOrigin(ty: CoreType | null, e: BcExpr): { org: Set<string>; via: Set<string> } {
+  private erasedOrigin(e: BcExpr, out: Set<string>, owned = false): boolean {
+    const td = this.toDyn(e);
+    if (td === null) return false;
+    if (td.mut && !this.checkedMutDyn.has(e)) {
+      this.checkedMutDyn.add(e);
+      if (!this.placeMutable(e)) this.err(E0106, e.span, `mut dyn 借用需要可变位置（var 或 mut 形参）`);
+      else this.checkFrozen(e, e.span, "mut dyn 借用");
+    }
+    if (owned) out.add("temp");
+    else if (e.kind === "literal" && e.lit === "string") out.add("static");
+    else out.add(this.isPlaceExpr(e) ? (this.placeRoot(e) ?? "temp") : "temp");
+    if (this.isViewTy(this.inferType(e))) {
+      const saved = this.erasing;
+      this.erasing = e;
+      this.collectOrigin(e, out);
+      this.erasing = saved;
+    }
+    return true;
+  }
+
+  /**
+   * 左值位置：绑定、形参，或其字段 / 元素下标投影（DO-1 第一类）。区间下标（`a[0..2]`）、用户下标算符的结果
+   * 是右值临时值（DO-1 第三类）。
+   */
+  private isPlaceExpr(e: BcExpr): boolean {
+    let cur = e;
+    for (;;) {
+      if (cur.kind === "field" || cur.kind === "unwrap") cur = cur.kind === "field" ? cur.target : cur.inner;
+      else if (cur.kind === "index") {
+        const ix = cur.index.kind === "seq" && cur.index.exprs.length === 1 ? cur.index.exprs[0]! : cur.index;
+        if (ix.kind === "struct" && (ix.typeName === "Range" || ix.typeName === "RangeInclusive")) return false;
+        if (this.indexOpCall(cur) !== null) return false;
+        cur = cur.target;
+      } else return cur.kind === "ident" || cur.kind === "self";
+    }
+  }
+
+  /** `erasedOrigin` 求源本身的视图 Origin 时，跳过同一节点上的擦除 */
+  private erasing: BcExpr | null = null;
+
+  /** 视图去向的来源令牌（擦除边由叶子上的 `ToDyn` 决定，`collectOrigin` 入口处理）；via 为契约路径产出的令牌 */
+  private destViewOrigin(e: BcExpr): { org: Set<string>; via: Set<string> } {
     const out = new Set<string>();
     const saved = this.contractAccum;
     this.contractAccum = new Set<string>();
-    this.collectOriginIn(ty, e, out);
+    this.collectOrigin(e, out);
     const via = this.contractAccum;
     this.contractAccum = saved;
     if (saved !== null) for (const t of via) saved.add(t);
     return { org: out, via };
-  }
-
-  /**
-   * 去向类型感知的位置溯源（S1.3 验收 B3）：构造式字段位、变体载荷位、
-   * 元组 / 数组 / 容器元素位擦除为 dyn / mutdyn 时，非视图源同样走
-   * dynEraseOrigin（§4.3 擦除入口——一切构造位置）；其余按类型位递归，
-   * 兜底 collectOrigin。
-   */
-  private collectOriginIn(ty: CoreType | null, e: BcExpr, out: Set<string>): void {
-    const pk = ty === null ? null : peelNullable(ty);
-    if (pk !== null && this.isMutDynTy(pk) && !this.checkedMutDyn.has(e)) {
-      this.checkedMutDyn.add(e);
-      if (!this.placeMutable(e)) {
-        this.err(E0106, e.span, `mut dyn 借用需要可变位置（var 或 mut 形参）`);
-      } else {
-        this.checkFrozen(e, e.span, "mut dyn 借用");
-      }
-    }
-    if (pk !== null && this.isDynTy(pk)) {
-      const src = this.inferType(e);
-      // 非视图、以及有自己存储的记录：借宿主。只含视图的记录只继承视图 Origin。
-      // 有自己存储的记录（含枚举）再加擦除边。纯切片 / str 只继承视图 Origin，否则字面量会变成临时。
-      if (src === null || !this.isViewTy(src)) {
-        this.dynEraseOrigin(e, out);
-        return;
-      }
-      if (this.recordHasStorage(src)) this.dynEraseOrigin(e, out);
-    }
-    // 表达式定型为 [N]T：按值语义逐元素溯源（P-25 取消 `[N]T → []T` 隐式降级，取切片须显式 `.as_slice()`）
-    const et0 = this.inferType(e);
-    if (et0 !== null && et0.kind === "array") {
-      this.collectOrigin(e, out);
-      return;
-    }
-    switch (e.kind) {
-      case "struct":
-      case "alloc": {
-        const slotTys = this.literalSlotTypes(e);
-        e.fields.forEach((f, i) => this.collectOriginIn(slotTys[i] ?? null, f, out));
-        return;
-      }
-      case "seq": {
-        // 元组 / 数组字面量与 new 操作数的元素位：位型由去向类型逐位对齐
-        const elems = seqSlotTypes(pk, e.exprs.length);
-        if (elems !== null) {
-          e.exprs.forEach((x, i) => this.collectOriginIn(elems![i] ?? null, x, out));
-          return;
-        }
-        for (const x of e.exprs) this.collectOrigin(x, out);
-        return;
-      }
-      case "call": {
-        if (e.callee.kind === "opaque" && e.callee.path !== null) {
-          // 枚举 / 错误变体构造：载荷位按载荷类型溯源（dyn 载荷 = 擦除边）
-          const path = e.callee.path;
-          const en = path.length >= 2 ? this.model.enums.get(path[path.length - 2] ?? "") : undefined;
-          const v = en?.variants.find((x) => x.name === path[path.length - 1]);
-          if (v !== undefined) {
-            e.args.forEach((a, i) => this.collectOriginIn(v.payload[i] ?? null, a.expr, out));
-            return;
-          }
-        }
-        break;
-      }
-      default:
-        break;
-    }
-    this.collectOrigin(e, out);
   }
 
   private classify(ty: CoreType | null): Storage {
@@ -649,16 +620,26 @@ class Checker {
     const saved = this.flow;
     const normal: Binding[][][] = [];
     let returned = false;
+    const discarded = this.discardedBranches.has(e);
+    const toRet = this.retBranches.has(e);
     for (const arm of e.arms) {
       this.stack = this.cloneOf(parent);
       this.flow = "fall";
+      const tail = armTailExpr(arm);
+      // 臂尾是分支时，它的值就是本分支的值：去向（丢弃 / 返回 / 其他）沿用本分支
+      if (tail !== null && tail.kind === "branch") {
+        if (discarded) this.discardedBranches.add(tail);
+        else this.valueBranches.add(tail);
+        if (toRet) this.retBranches.add(tail);
+      }
+      const armStart = this.seqCounter;
       this.checkStmts(arm);
       // S2.1b-2 O2：臂尾来源在臂作用域存活时计算并记忆（臂内绑定、模式绑定）；
       // 块形态臂在 checkBlock 内已记过（作用域更深），不覆盖
-      const tail = armTailExpr(arm);
       if (tail !== null && !this.armOrg.has(tail)) {
         this.armOrg.set(tail, this.viewOrigin(tail));
       }
+      if (tail !== null && !discarded && this.flow === "fall") this.blockExit(tail, armStart, toRet);
       if (this.flow === "fall") normal.push(this.stack);
       else if (this.flow === "return") returned = true;
     }
@@ -670,6 +651,35 @@ class Checker {
       return;
     }
     this.phiMoved(parent, normal);
+  }
+
+  /** S5e 块出口（P-25 BE-1/BE-2）：值被丢弃的分支（表达式语句）；臂尾是分支时随外层传递 */
+  private discardedBranches = new Set<BcExpr>();
+  /** 作为外层分支臂尾、值被使用的分支（不因自己处在表达式语句位而算丢弃） */
+  private valueBranches = new Set<BcExpr>();
+  /** 值经 return 流出的分支（含经臂尾传递的内层分支）：块出口命中由返回视图溯源报 E0207（core/03 §3.3） */
+  private retBranches = new Set<BcExpr>();
+  /** 只借宿主的借用绑定（core/02 §4.3，不拥有存储）的声明序：它们的位置就是宿主的位置，不算块内局部 */
+  private aliasSeqs = new Set<number>();
+
+  /**
+   * S5e 块出口拦截（P-25 BE-1、BE-2；core/03 §3.2 块出口局部令牌款）：臂尾值是视图、其 Origin 含本臂内声明的
+   * 局部绑定令牌时，块内宿主在块出口先于块外消费者死亡。值经 return 流出时由返回视图溯源报 E0207；
+   * 流入外层绑定、赋值、字段、元素或调用实参时在这里报 E0202，并把这些令牌从臂尾来源里去掉，去向不再重复报。
+   */
+  private blockExit(tail: BcExpr, armStart: number, toRet: boolean): void {
+    if (toRet) return;
+    if (this.toDyn(tail) === null && !this.isViewTy(this.coreTy(tail))) return;
+    const org = this.armOrg.get(tail);
+    if (org === undefined) return;
+    const dead = [...org].filter((t) => {
+      const inf = this.tokInfo(t);
+      return inf !== null && inf.kind === "local" && inf.name !== "<stack>" && inf.seq >= armStart && !this.aliasSeqs.has(inf.seq);
+    });
+    if (dead.length === 0) return;
+    const names = [...new Set(dead.map((t) => this.tokInfo(t)!.name))];
+    this.err(E0202, tail.span, `块尾视图的来源 ${names.join("、")} 是块内局部，块出口即死亡，视图不能流出块（core/03 §3.2）`);
+    for (const t of dead) org.delete(t);
   }
 
   private checkLoop(e: Extract<BcExpr, { kind: "loop" }>): void {
@@ -800,9 +810,16 @@ class Checker {
         this.jumpLoop("continue", st.label);
         break;
       case "expr":
+        if (st.expr.kind === "branch" && !this.valueBranches.has(st.expr)) this.discardedBranches.add(st.expr);
         this.checkExpr(st.expr);
         break;
     }
+  }
+
+  /** decl_check 写在 Core 节点上的类型（S5 设计 §5.3：`toCoreType(src.ty)`）；没有时退回 `inferType` */
+  private coreTy(e: BcExpr): CoreType | null {
+    const t = e.src?.ty;
+    return t !== undefined ? toCoreType(t) : this.inferType(e);
   }
 
   private inferType(e: BcExpr): CoreType | null {
@@ -845,6 +862,7 @@ class Checker {
       // TrivialCopy 为按位复制、SharedValue 为 retain 出的独立值，可 own；
       // 类型未知（含 vnext 构造器）按 Q4 不报，同按独立值处理。
       if (ty === null) skip("borrow-classify", "capability", `${st.name}@${st.span.startLine}`);
+      if (st.borrow === "borrow" && storage === "unique") this.aliasSeqs.add(this.seqCounter);
       frame.push({
         name: st.name,
         mutable: st.borrow === "consume",
@@ -874,7 +892,7 @@ class Checker {
     if (ty === null && st.ty === null) { this.unknownSites++; skip("bind-type", "capability", `${st.name}@${st.span.startLine}`); }
     const origin = new Set<string>();
     if (isView(this.model, ty, this.viewParams)) {
-      const { org, via } = this.destViewOrigin(ty, st.init);
+      const { org, via } = this.destViewOrigin(st.init);
       for (const t of org) origin.add(t);
       // 语句级临时值不得越过本语句进入绑定（core/03 §3.4）
       if (origin.has("temp")) {
@@ -1068,7 +1086,7 @@ class Checker {
       : st.indexed ? (b.ty !== null ? elemType(b.ty) : null)
       : b.ty;
     if (!this.isViewTy(destTy)) return;
-    const { org, via } = this.destViewOrigin(destTy, st.value);
+    const { org, via } = this.destViewOrigin(st.value);
     this.absorbDest(b, org, st.span, via, st.value);
   }
 
@@ -1116,24 +1134,19 @@ class Checker {
     for (const t of org) b.origin.add(t);
   }
 
-  /** 绑定初始化或赋值右值：own 移交，栈 dyn/mut dyn 去向按借用求值，纯路径按复制规则，其余只检查内部调用。 */
+  /**
+   * 绑定初始化或赋值右值：own 移交；擦除为栈 dyn / mut dyn 的值按借用求值（叶子上的 `ToDyn`，或去向已是 `dyn` 的按值转发），
+   * 纯路径按复制规则，其余只检查内部调用。
+   */
   private consumeInit(expr: BcExpr, consuming: boolean, destTy: CoreType | null = null): void {
     const peeled = this.peelOwn(expr);
-    // 元组 / 数组字面量的元素是同级字段：把去向类型交给 `seq` / 未标注的 `arrlit` 分支，元素按位型计算 Origin（S0-B1）
-    if (destTy !== null && ((peeled.expr.kind === "seq" && peeled.expr.op === undefined) || (peeled.expr.kind === "arrlit" && peeled.expr.elem === null))) {
-      this.seqWant = { e: peeled.expr, ty: destTy };
-    }
     if (consuming || peeled.owned) this.ownPlace(peeled.expr);
-    else if (destTy !== null && this.isDynTy(peelNullable(destTy))) this.checkExpr(expr);
+    else if (this.toDyn(expr) !== null || (destTy !== null && this.isDynTy(peelNullable(destTy)))) this.checkExpr(expr);
     // 用户下标算符的操作数是调用实参。rootPath 会把它收成容器本身，copyPlace 就不再看 own。
     else if (expr.kind === "index" && this.indexOpCall(expr) !== null) this.checkExpr(expr);
     else if (this.rootPath(expr) !== null) this.copyPlace(expr);
     else this.checkExpr(expr);
-    this.seqWant = null;
   }
-
-  /** `consumeInit` 交给 `seq` / 未标注 `arrlit` 字面量的去向类型；只在同一表达式上生效，用完即清 */
-  private seqWant: { readonly e: BcExpr; readonly ty: CoreType } | null = null;
 
   private checkExprOnce(e: BcExpr): void {
     if (this.checkedOnce.has(e)) return;
@@ -1144,6 +1157,7 @@ class Checker {
   private checkReturn(value: BcExpr | null, span: SourceSpan, skipView = false): void {
     if (value === null) return;
     // S2.1b-2 O2：branch 值先求值——臂内绑定的来源在臂作用域内算好再溯源
+    if (value.kind === "branch") this.retBranches.add(value);
     if (!skipView && value.kind === "branch") this.checkExprOnce(value);
     if (!skipView) this.checkRetView(value, span);
     const peeled = this.peelOwn(value);
@@ -1202,7 +1216,7 @@ class Checker {
       this.err(E0205, span, "fn 类型值不得离开本次调用（可能含借用捕获的栈闭包）");
       return;
     }
-    const { org, via } = this.destViewOrigin(rt, value);
+    const { org, via } = this.destViewOrigin(value);
     const bad = [...org].filter((t) => !this.legalRet.has(this.tokRootForm(t)));
     if (bad.length > 0) {
       const note = bad.some((t) => via.has(t)) ? "；此处使用签名契约" : "";
@@ -1250,6 +1264,7 @@ class Checker {
 
   /** 按路径规则收集 e 的来源：以最后一条视图边 / 共享边为准 */
   private collectOrigin(e: BcExpr, out: Set<string>): void {
+    if (e !== this.erasing && this.erasedOrigin(e, out)) return;
     switch (e.kind) {
       case "literal":
         if (e.lit === "string") out.add("static");
@@ -1263,6 +1278,9 @@ class Checker {
         return;
       }
       case "own":
+        if (e.inner !== this.erasing && this.erasedOrigin(e.inner, out, true)) return;
+        this.collectOrigin(e.inner, out);
+        return;
       case "unwrap":
         this.collectOrigin(e.inner, out);
         return;
@@ -1327,15 +1345,14 @@ class Checker {
           const path = e.callee.path;
           const en = path.length >= 2 ? this.model.enums.get(path[path.length - 2] ?? "") : undefined;
           const v = en?.variants.find((x) => x.name === path[path.length - 1]);
-          e.args.forEach((a, i) => this.collectOriginIn(v?.payload[i] ?? null, a.expr, out));
+          if (v !== undefined) for (const a of e.args) this.collectOrigin(a.expr, out);
         }
         return;
       }
       case "struct":
       case "alloc": {
-        // 构造字段位按字段类型溯源（dyn 字段 = 擦除边，B3）
-        const slotTys = this.literalSlotTypes(e);
-        e.fields.forEach((f, i) => this.collectOriginIn(slotTys[i] ?? null, f, out));
+        // 构造字段位：擦除边在字段叶子的 `ToDyn` 上
+        for (const f of e.fields) this.collectOrigin(f, out);
         return;
       }
       case "stackalloc":
@@ -1392,8 +1409,7 @@ class Checker {
         }
         return;
       case "seq":
-        // 嵌套 seq（元组 / 数组字面量位型不可知的内层）：视图元素照并，
-        // dyn 元素位由 collectOriginIn 按去向类型逐位对齐
+        // 嵌套 seq：各元素来源之并（dyn 元素位的擦除边在元素叶子的 `ToDyn` 上）
         for (const x of e.exprs) this.collectOrigin(x, out);
         return;
       case "loop":
@@ -1707,39 +1723,12 @@ class Checker {
 
   private provenNonViewExpr(e: BcExpr): boolean {
     let cur = e;
-    while (cur.kind === "own" || cur.kind === "unwrap") cur = cur.inner;
+    if (this.toDyn(cur) !== null) return false;
+    while (cur.kind === "own" || cur.kind === "unwrap") {
+      cur = cur.inner;
+      if (this.toDyn(cur) !== null) return false;
+    }
     return this.provenNonViewTy(this.inferType(cur));
-  }
-
-  /**
-   * 变异点 (b4)：令牌路径的某个前缀是视图，就是从视图转手，不算命中根。
-   * 恒返回 false 则重切片被同根规则拒绝。
-   */
-  /**
-   * 记录的每个字段都是纯视图，或又是这样的记录。枚举、空记录、标量、Vec 都算有自己的存储。
-   */
-  /** 结构体不是只含视图，或是枚举。纯切片和 str 不是记录。 */
-  private recordHasStorage(ty: CoreType | null): boolean {
-    if (ty === null) return false;
-    const t = peelNullable(ty);
-    if (t.kind !== "name") return false;
-    if (this.model.enums.has(t.name)) return true;
-    if (this.model.structs.get(t.name) === undefined) return false;
-    return !this.viewOnlyRecord(t);
-  }
-
-  private viewOnlyRecord(ty: CoreType | null, seen: Set<string> = new Set()): boolean {
-    if (ty === null) return false;
-    const t = peelNullable(ty);
-    if (t.kind !== "name") return false;
-    if (seen.has(t.name)) return false;
-    const st = this.model.structs.get(t.name);
-    if (st === undefined || st.fields.length === 0) return false;
-    seen.add(t.name);
-    return st.fields.every((f) => {
-      const ft = this.fieldType(t, f.name);
-      return ft !== null && (this.pureViewTy(ft) || this.viewOnlyRecord(ft, seen));
-    });
   }
 
   /** 切片 / str / dyn 本身是视图值。含视图字段的结构体不算。 */
@@ -2074,22 +2063,11 @@ class Checker {
       const a = argOf(i);
       if (a === null) return [];
       if (t === "in") {
-        // S1.3 B1：dyn 形参的 `in:` 令牌 = 擦除边——非视图实参溯源到被借用的源位置
+        // 实参的擦除边在实参叶子的 `ToDyn` 上（P-25 DO-1）；按值数组形参（[N]VT）取实参的元素来源（复验 Q2）
         const p = sig !== null ? sig.params[i] : undefined;
-        if (p !== undefined && this.isDynTy(p.ty)) {
-          const src = this.inferType(a);
-          if (src === null || !this.isViewTy(src) || this.recordHasStorage(src)) {
-            const out = new Set<string>();
-            this.dynEraseOrigin(a, out);
-            if (src !== null && this.isViewTy(src)) for (const t of this.viewOrigin(a)) out.add(t);
-            return [...out];
-          }
-        }
-        // 复验 Q2：`in:` 令牌按形参类型定向溯源——按值数组形参（[N]VT）
-        // 取实参的元素来源（值语义 In(a)↦元素 Origin）
-        if (p !== undefined && p.ty !== null && this.isViewTy(this.inferType(a))) {
+        if (p !== undefined && p.ty !== null && (this.toDyn(a) !== null || this.isViewTy(this.inferType(a)))) {
           const out = new Set<string>();
-          this.collectOriginIn(p.ty, a, out);
+          this.collectOrigin(a, out);
           return [...out];
         }
         return [...this.viewOrigin(a)];
@@ -2452,11 +2430,11 @@ class Checker {
    * 后面的 own 报 E0201，mut 报 E0106。只预约 `Origin` 的根：标量这类非视图字段求值时已复制，
    * 没有 `Origin`，字段位置本身不进预约（R15-M1）。调用实参的位置预约在 `checkArg`，不在这里。
    * 带 `own` 的字段剥掉 `own` 后同样预约产出值的 `Origin` 根（R15-B3），与 `checkArg` 的 own 分支一致。
-   * `Origin` 按字段的去向类型计算（`reserveSiblingOrigin`），`dyn` 擦除边算在里面（S0-B1）。
+   * `dyn` 擦除边由字段叶子上的 `ToDyn` 给出（S5e，P-25 DO-1），元组内层、实参位、返回位、泛型字段都一样（台账 D1）。
    * 枚举载荷的 `own` 记在 BcArg.mode 上，表达式本身不是 OwnExpr。
    * `mut` 不在这里改成预约。消费位上的 `mut` 仍交给后面的消费检查。
    */
-  private evalSiblings(slots: readonly { expr: BcExpr; mode?: ParamMode; ty: CoreType | null; resTy?: CoreType | null; span?: SourceSpan }[]): void {
+  private evalSiblings(slots: readonly { expr: BcExpr; mode?: ParamMode; span?: SourceSpan }[]): void {
     const saved = this.callReserve;
     this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
     for (const slot of slots) {
@@ -2470,53 +2448,14 @@ class Checker {
       if (owned) {
         if (!this.reserveConflict(cur, "own", span)) this.ownHitsMutReserve(cur, span);
         this.ownPlace(cur);
-        this.reserveSiblingOrigin(cur, slot.resTy ?? slot.ty);
+        this.reserveOriginRoots(cur);
         continue;
       }
       // mut 记在实参模式上时仍走消费位检查。直接按 mut 预约会放过 `M.D(mut r)`，载荷把堆值移走后原槽再释放。
-      this.consumeInit(slot.expr, false, slot.ty);
-      this.reserveSiblingOrigin(slot.expr, slot.resTy ?? slot.ty);
+      this.consumeInit(slot.expr, false);
+      this.reserveOriginRoots(slot.expr);
     }
     this.callReserve = saved;
-  }
-
-  /**
-   * 结构 / 记录变体字面量各字段的位型，按书写顺序对齐 `e.fields`。按字段名查声明，
-   * 书写顺序和声明顺序不同时也不错位；记录变体按变体的记录载荷查。旧 Core 没有字段名时退回按下标。
-   * `collectOriginIn`、`collectOrigin`、同级预约共用这一处。
-   */
-  private literalSlotTypes(e: Extract<BcExpr, { kind: "struct" | "alloc" }>): readonly (CoreType | null)[] {
-    const names = e.fieldNames;
-    if (e.kind === "struct" && e.variant !== undefined) {
-      const v = this.model.enums.get(e.typeName)?.variants.find((x) => x.name === e.variant);
-      return e.fields.map((_, i) => {
-        const j = names?.[i] === undefined || v?.fieldNames == null ? -1 : v.fieldNames.indexOf(names[i]!);
-        return j >= 0 ? (v!.payload[j] ?? null) : null;
-      });
-    }
-    const st = e.typeName === "" ? undefined : this.model.structs.get(e.typeName);
-    return e.fields.map((_, i) => {
-      const n = names?.[i];
-      const f = n !== undefined ? st?.fields.find((x) => x.name === n) : st?.fields[i];
-      return f?.ty ?? null;
-    });
-  }
-
-  /**
-   * 同级字段的 `Origin` 根进入本次预约。`Origin` 按字段的去向类型算：去向是视图类型（含栈 `dyn`、含 `dyn` 字段的记录）时，
-   * 走 `destViewOrigin`，非视图源擦除为 `dyn` 的擦除边（core/03 §3.1 第 2 条：`Place(p)`）算在里面，
-   * 与 `checkArg` / `mapTok` 按形参类型溯源一致。去向不是视图类型（标量等）时没有 `Origin`，不预约（R15-M1）。
-   * 不看类型的视图溯源（`reserveOriginRoots`）照旧并入，去向类型未知时只剩这一项。
-   */
-  private reserveSiblingOrigin(e: BcExpr, ty: CoreType | null): void {
-    const res = this.callReserve;
-    if (res === null) return;
-    this.reserveOriginRoots(e);
-    if (ty === null || !isView(this.model, ty, this.viewParams)) return;
-    for (const t of this.destViewOrigin(ty, e).org) {
-      const k = this.tokKey(t);
-      if (k !== null) res.read.add(k);
-    }
   }
 
   private zipArgs(args: readonly BcArg[], params: readonly FnSig["params"][number][]): void {
@@ -2625,7 +2564,7 @@ class Checker {
         // S1.6 B1（F6）：枚举变体构造的载荷位是消费位置，UniqueMove 须写 own
         const payload = this.variantPayload(call.callee);
         if (payload !== null) {
-          this.evalSiblings(call.args.map((a, i) => ({ expr: a.expr, mode: a.mode, ty: payload[i] ?? null, span: a.span })));
+          this.evalSiblings(call.args.map((a) => ({ expr: a.expr, mode: a.mode, span: a.span })));
           return;
         }
         if (target !== null) this.checkExpr(target);
@@ -2896,20 +2835,14 @@ class Checker {
         }
         // S1.6 B1（F6）：元组 / 数组字面量元素同为消费位置；带 op 的 seq 是算符操作数，只读求值
         if (e.op === undefined) {
-          // 去向类型由 consumeInit 交来（绑定、赋值、外层同级字段）；其余去向位型未知
-          const want = this.seqWant?.e === e ? this.seqWant.ty : null;
-          this.seqWant = null;
-          // 去向位型只用于同级预约（resTy），消费位判定照旧（ty: null）：数组 dyn 元素借宿主是 R15-B7，归 S5
-          const slotTys = seqSlotTypes(want === null ? null : peelNullable(want), e.exprs.length);
-          this.evalSiblings(e.exprs.map((x, i) => ({ expr: x, ty: null, resTy: slotTys?.[i] ?? null })));
+          this.evalSiblings(e.exprs.map((x) => ({ expr: x })));
         } else for (const x of e.exprs) this.checkExpr(x);
         break;
       }
       case "struct":
       case "alloc": {
         // S1.6 B1（core/02 §3.1 第 4 条 F6）：字面量字段是消费位置，UniqueMove 须写 own；字段位按其类型定去向
-        const slotTys = this.literalSlotTypes(e);
-        this.evalSiblings(e.fields.map((f, i) => ({ expr: f, ty: slotTys[i] ?? null })));
+        this.evalSiblings(e.fields.map((f) => ({ expr: f })));
         if (e.kind === "struct") break;
         // C3.2：视图不得驻留堆上（core/03 §3.1）
         if (isView(this.model, { kind: "name", name: e.typeName, args: e.typeArgs ?? [] }, this.viewParams)) {
@@ -2934,12 +2867,7 @@ class Checker {
       case "arrlit":
         // S2.1b-2 N1：数组元素同字面量字段是消费位置（F6）；len / fill 只读求值
         {
-          // 未标注的 `[a, b]` 没有元素类型：取 consumeInit 交来的去向类型
-          const want = this.seqWant?.e === e ? this.seqWant.ty : null;
-          this.seqWant = null;
-          const wantElem = seqSlotTypes(want === null ? null : peelNullable(want), e.items.length)?.[0] ?? null;
-          // 同上：去向元素类型只用于同级预约，消费位判定仍按标注的元素类型
-          this.evalSiblings(e.items.map((x) => ({ expr: x, ty: e.elem, resTy: e.elem ?? wantElem })));
+          this.evalSiblings(e.items.map((x) => ({ expr: x })));
         }
         if (e.len !== null) this.checkExpr(e.len);
         if (e.fill !== null) this.consumeInit(e.fill, false, e.elem);
@@ -2962,13 +2890,4 @@ export function checkOwnership(model: BcModule, externalImpls?: ReadonlyMap<stri
   const checker = new Checker(model, externalImpls);
   checker.run();
   return { diagnostics: checker.diagnostics, unknownSites: checker.unknownSites, flowImpls: checker.impls };
-}
-
-/** 元组 / 数组字面量各元素位的去向类型：元组逐位、数组取元素类型、泛型名义取首个实参；去向不明为 null */
-function seqSlotTypes(pk: CoreType | null, n: number): readonly (CoreType | null)[] | null {
-  if (pk === null) return null;
-  if (pk.kind === "tuple") return [...pk.items];
-  if (pk.kind === "array") return Array.from({ length: n }, () => pk.elem);
-  if (pk.kind === "name" && pk.args.length > 0) return Array.from({ length: n }, () => pk.args[0] ?? null);
-  return null;
 }

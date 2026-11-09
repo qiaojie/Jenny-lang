@@ -6066,8 +6066,18 @@ export function checkDeclRules(
               const ok = it?.kind === "TypeNullable" ? it.inner : sh.form === "catch" && it?.kind === "TypeResult" ? it.ok : it;
               if (ok === null || ok === undefined) {
                 if (sh.form === "catch" || !literalOnly(a.expr)) reportUnprovable(want, a.expr, env, where);
-              } else if (!compat(want, ok)) {
-                diag(E0345, `${where}：\`${showType(ok)}\` 不能进入 \`${showType(want)}\` 位置`, a.expr.span);
+                break;
+              }
+              // S5e：成功侧与其他叶子同一套——擦除校验在叶子上做，转换链记在成功侧表达式上（链作用于剥出来的值），
+              // 下游按它计算擦除边（P-25 DO-1：`o ?? "x"` 里 `o` 的成功值擦除同样借 `o`）
+              checkErasureLeaf(want, a.expr, ok);
+              {
+                const cs = compatCo(want, ok);
+                if (cs === null) {
+                  diag(E0345, `${where}：\`${showType(ok)}\` 不能进入 \`${showType(want)}\` 位置`, a.expr.span);
+                } else if (cs.length > 0) {
+                  effect(() => { (a.expr as { coerce?: readonly Coercion[] }).coerce = cs; });
+                }
               }
               break;
             }

@@ -2664,7 +2664,7 @@ impl Tr for R { fn m(self) -> i64 { return self.s[0] } }
 fn er<T: Tr>(own c: T) -> heap dyn Tr { return new heap own c }
 fn g() -> heap dyn Tr { var a: Vec<i64> = mkv7(); return er<R>(own R { s: a.as_slice() }) }
 fn f() -> i64 { val d: heap dyn Tr = g(); return d.m() }
-//# b-J1 as_slice 直接 | 接受
+//# b-J1 as_slice 直接 | 拒绝（2026-11-09 S5e 按 P-25 §5.2 触点清单翻转，DO-1 收窄 1/3 报 E0207；原期望接受）
 fn kv(own v: Vec<i64>) { }
 fn kn(own v: Vec<i64>) -> i64 { return 1 }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
@@ -2708,7 +2708,7 @@ impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
 fn td(d: dyn Tq) -> i64 { return d.q() }
 fn tv(s: []i64) -> i64 { return td(s) }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); return tv(a.as_slice()) }
-//# b-J13 切片 表达式 | 接受
+//# b-J13 切片 表达式 | 拒绝（2026-11-09 S5e 按 P-25 §5.2 触点清单翻转，DO-1 收窄 1/3 报 E0207；原期望接受）
 fn kv(own v: Vec<i64>) { }
 fn kn(own v: Vec<i64>) -> i64 { return 1 }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
@@ -2716,7 +2716,7 @@ trait Tq { fn q(self) -> i64 }
 impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
 
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val d: dyn Tq = s[0..1]; return d.q() }
-//# b-J14 数组切片 | 接受
+//# b-J14 数组切片 | 拒绝（2026-11-09 S5e 按 P-25 §5.2 触点清单翻转，DO-1 收窄 1/3 报 E0207；原期望接受）
 fn kv(own v: Vec<i64>) { }
 fn kn(own v: Vec<i64>) -> i64 { return 1 }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
@@ -2733,7 +2733,7 @@ impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
 
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val h: Hs = Hs { s: a.as_slice() }; val d: dyn Tq = h.s; return d.q() }
-//# b-J16 调用返回视图 | 接受
+//# b-J16 调用返回视图 | 拒绝（2026-11-09 S5e 按 P-25 §5.2 触点清单翻转，DO-1 收窄 1/3 报 E0207；原期望接受）
 fn kv(own v: Vec<i64>) { }
 fn kn(own v: Vec<i64>) -> i64 { return 1 }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
@@ -2784,7 +2784,7 @@ fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 trait Tz { fn z(self) -> i64 }
 impl<T> Tz for []T { fn z(self) -> i64 { return 9 } }
 fn f() -> i64 { val r: [1]bool = [true]; val s: []bool = r[0..1]; val d: dyn Tz = s; return d.z() }
-//# b-J10 返回 dyn：形参视图 | 接受
+//# b-J10 返回 dyn：形参视图 | 拒绝（2026-11-09 S5e 按 P-25 §5.2 触点清单翻转，DO-1 收窄 1/3 报 E0207；原期望接受）
 fn kv(own v: Vec<i64>) { }
 fn kn(own v: Vec<i64>) -> i64 { return 1 }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
@@ -2793,7 +2793,7 @@ impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
 
 fn g(s: []i64) -> dyn Tq { val d: dyn Tq = s; return d }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val d: dyn Tq = g(a.as_slice()); return d.q() }
-//# b-J10b 直接 return 形参视图 | 接受
+//# b-J10b 直接 return 形参视图 | 拒绝（2026-11-09 S5e 按 P-25 §5.2 触点清单翻转，DO-1 收窄 1/3 报 E0207；原期望接受）
 fn kv(own v: Vec<i64>) { }
 fn kn(own v: Vec<i64>) -> i64 { return 1 }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
@@ -2802,7 +2802,7 @@ impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
 
 fn g(s: []i64) -> dyn Tq { return s }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val d: dyn Tq = g(a.as_slice()); return d.q() }
-//# b-J10c 名义视图同形 | 接受
+//# b-J10c 名义视图同形 | 拒绝（2026-11-09 S5e 按 P-25 §5.2 触点清单翻转，DO-1 收窄 1/3 报 E0207；原期望接受）
 fn kv(own v: Vec<i64>) { }
 fn kn(own v: Vec<i64>) -> i64 { return 1 }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
@@ -2821,7 +2821,7 @@ impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
 
 fn g() -> dyn Tq { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val d: dyn Tq = s; return d }
 fn f() -> i64 { val d: dyn Tq = g(); return d.q() }
-//# b-J22 String 视图 | 接受
+//# b-J22 String 视图 | 拒绝（2026-11-09 S5e 按 P-25 §5.2 触点清单翻转，DO-1 收窄 1/3 报 E0207；原期望接受）
 fn kv(own v: Vec<i64>) { }
 fn kn(own v: Vec<i64>) -> i64 { return 1 }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
@@ -2846,7 +2846,7 @@ impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
 
 fn g(s: str) -> i64 { val d: dyn Tq = s; return d.q() }
 fn f() -> i64 { return g("abc") }
-//# b-J25 str 形参返回 dyn | 接受
+//# b-J25 str 形参返回 dyn | 拒绝（2026-11-09 S5e 按 P-25 §5.2 触点清单翻转，DO-1 收窄 1/3 报 E0207；原期望接受）
 fn kv(own v: Vec<i64>) { }
 fn kn(own v: Vec<i64>) -> i64 { return 1 }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }

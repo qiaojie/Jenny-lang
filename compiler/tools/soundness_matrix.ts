@@ -2092,7 +2092,8 @@ impl<T> Tr for C<T> { fn a(self) -> i64 { return 1 } fn w(self) -> i64 { val o: 
   rej("r11m1/field/copy", `${hook}\nstruct H { d: dyn Tr }\nfn f() -> i64 { ${cset} val h: H = H { d: c }; val e: dyn Tr = h.d; return e.w() }`);
   rej("r11m1/local/idle", `${hook}\nfn f() -> i64 { ${cset} val d: dyn Tr = c; return 1 }`);
   rej("r11m1/arr/call", `${hook}\nfn f() -> i64 { ${cset} val a: [1]dyn Tr = [c]; return a[0].w() }`);
-  rej("r11m1/ret/call", `${hook}\nfn mk(p: C<[]i64>) -> dyn Tr { return p }\nfn f() -> i64 { ${cset} val d: dyn Tr = mk(c); return d.w() }`);
+  // P-25 DO-1 收窄 1（S5e）：`C<[]i64>` 是 TrivialCopy 只读形参，Place(p) ∉ Legal(ret)，擦除后返回报 E0207
+  out.push({ id: "r11m1/ret/call", src: `${hook}\nfn mk(p: C<[]i64>) -> dyn Tr { return p }\nfn f() -> i64 { ${cset} val d: dyn Tr = mk(c); return d.w() }`, expect: "reject", code: "E0207" });
   rej("r11m1/host/call", `${hook}\nstruct Bx<U> { x: U }\nfn f() -> i64 { ${cset} val h: Bx<dyn Tr> = Bx<dyn Tr> { x: c }; return h.x.w() }`);
   rej("r11m1/dyn/other", `${two}\nfn f() -> i64 { ${cset} val d: dyn Tr = c; return d.a() }`);
   // 规范另列的擦除入口：赋值、枚举载荷、调用实参（不调方法）、闭包形参、元组元素。
@@ -2589,7 +2590,8 @@ function r14DimCases(): R8Case[] {
   // 数组的 mut 调用无法装进同型元素，改成“第二个元素是不碰 a 的值”作合法对照，避免空轴。
   ok("r14d/lit/array/mutok/bare/loc", `fn f() -> i64 { var a: Vec<i64> = mkv7(); var b: Vec<i64> = mkv7(); val g: [2]S = [S { s: a.as_slice() }, S { s: b.as_slice() }]; return g[0].s[0] }`, "7");
   const dynRec = [
-    ["vo", "Vo", "Vo { s: a.as_slice() }", false],
+    // P-25 DO-1 收窄 2（S5e）：只含视图的记录擦除后同样借宿主位置，dyn 活跃期内写、移交宿主报 E0202
+    ["vo", "Vo", "Vo { s: a.as_slice() }", true],
     ["sc", "Sc", "Sc { s: a.as_slice(), n: 1 }", true],
     ["vv", "Vv", "Vv { s: a.as_slice(), o: mkv7() }", true],
   ] as const;
@@ -2604,7 +2606,8 @@ function r14DimCases(): R8Case[] {
         const hostWrite = rid === "vo" ? "r.s = a.as_slice()[0..0]" : rid === "sc" ? "r.n = 5" : "r.o = mkv7()";
         const hostOwn = rid === "vv" ? "sinkVv(own r)" : rid === "sc" ? "sinkSc(own r)" : "sinkVo(own r)";
         const intro = entry === "bind" ? `val d: dyn Tq = r;`
-          : entry === "asg" ? `var d: dyn Tq = Vo { s: a.as_slice() }; d = r;`
+          // P-25 DO-1 收窄 3（S5e）：初值先绑定再擦除，右值临时直接擦除进绑定是 E0207（不是本格要测的）
+          : entry === "asg" ? `val r0: Vo = Vo { s: a.as_slice() }; var d: dyn Tq = r0; d = r;`
           : entry === "arg" ? `val n0: i64 = td(r);`
           : entry === "field" ? `val h: Hb = Hb { d: r };`
           : `val e: Ed = Ed.A(r);`;
