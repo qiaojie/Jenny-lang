@@ -208,6 +208,71 @@ const EXPR_KINDS = new Set([
   "NewExpr", "ArrayLitExpr", "TupleExpr", "SpinExpr", "TypeQueryExpr", "ErrorExpr",
 ]);
 
+/**
+ * S5b2：控制流壳的唯一拆解（S5 设计 §4.1“派生判定……用一个通用的遍历工具实现，不再各自手写对壳的递归”）。
+ * `if`、`match`、`catch`、`??` 的值都是各臂值的合流；派生判定（发散、字面量值、含 iter 调用、可证操作数、
+ * 循环 break、定型）都经这里拿臂，不再各自按节点种类分派。
+ * - `block`：臂是块，值取块尾；无尾值时块发散则不贡献值，否则按 `void` 计入合流；
+ * - `expr`：臂是表达式（`else if` 链、`match` 的表达式臂、`catch` 的表达式体、`??` 右侧）；
+ * - `unwrap`：成功侧，值取 `expr` 剥掉 `! E` / `?` 之后的部分（`catch` 的被检式、`??` 左侧）；
+ * - `missing`：无 `else` 的 `if`，假侧按 `void` 计入。
+ * 臂的作用域（`scope`）：`cond` 是 then 臂的条件窄化，`pattern` 是 match 臂的模式绑定，`catch` 是错误绑定名。
+ */
+export type ShellScope =
+  | { readonly kind: "outer" }
+  | { readonly kind: "cond"; readonly cond: Expr }
+  | { readonly kind: "pattern"; readonly pattern: Pattern; readonly scrutinee: Expr }
+  | { readonly kind: "catch"; readonly binder: string | null; readonly inner: Expr };
+export type ShellArm =
+  | { readonly kind: "block"; readonly block: Block; readonly scope: ShellScope }
+  | { readonly kind: "expr"; readonly expr: Expr; readonly scope: ShellScope }
+  | { readonly kind: "unwrap"; readonly expr: Expr }
+  | { readonly kind: "missing"; readonly span: SourceSpan };
+export interface Shell {
+  readonly form: "if" | "match" | "catch" | "coalesce";
+  /** match 的被匹配值（臂的模式绑定要它的类型）；其余为 null */
+  readonly scrutinee: Expr | null;
+  readonly arms: readonly ShellArm[];
+}
+export function shellOf(e: Expr): Shell | null {
+  switch (e.kind) {
+    case "IfExpr": {
+      const el = e.elseBranch;
+      const out: ShellArm[] = [{ kind: "block", block: e.then, scope: { kind: "cond", cond: e.cond } }];
+      if (el === null || el === undefined) out.push({ kind: "missing", span: e.span });
+      else if (el.kind === "Block") out.push({ kind: "block", block: el, scope: { kind: "outer" } });
+      else out.push({ kind: "expr", expr: el, scope: { kind: "outer" } });
+      return { form: "if", scrutinee: null, arms: out };
+    }
+    case "MatchExpr":
+      return {
+        form: "match",
+        scrutinee: e.scrutinee,
+        arms: e.arms.map((a): ShellArm => {
+          const scope: ShellScope = { kind: "pattern", pattern: a.pattern, scrutinee: e.scrutinee };
+          return a.body.kind === "Block" ? { kind: "block", block: a.body, scope } : { kind: "expr", expr: a.body, scope };
+        }),
+      };
+    case "CatchExpr": {
+      const scope: ShellScope = { kind: "catch", binder: e.binder, inner: e.inner };
+      return {
+        form: "catch",
+        scrutinee: null,
+        arms: [{ kind: "unwrap", expr: e.inner }, e.body.kind === "Block" ? { kind: "block", block: e.body, scope } : { kind: "expr", expr: e.body, scope }],
+      };
+    }
+    case "BinaryExpr":
+      if (e.op !== "??") return null;
+      return { form: "coalesce", scrutinee: null, arms: [{ kind: "unwrap", expr: e.left }, { kind: "expr", expr: e.right, scope: { kind: "outer" } }] };
+    default:
+      return null;
+  }
+}
+/** 臂的值表达式：块取块尾（可能为 null），表达式臂与成功侧取表达式本身，`missing` 为 null */
+export function armValue(a: ShellArm): Expr | null {
+  return a.kind === "block" ? a.block.tail : a.kind === "missing" ? null : a.expr;
+}
+
 const ALLOWED_OPERATORS = new Set([
   "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "~", "==", "[]", "[]=",
 ]);
@@ -4063,16 +4128,11 @@ export function checkDeclRules(
       case "CallExpr":
         return (x.callee.kind === "FieldExpr" && iterCallInfo(x.callee.target, env) !== null) ||
           x.args.some((a) => containsIterCall(a.value, env, d + 1));
-      case "IfExpr": {
-        const tt = x.then.tail;
-        if (tt !== null && tt !== undefined && containsIterCall(tt, env, d + 1)) return true;
-        const eb = x.elseBranch;
-        if (eb === null || eb === undefined) return false;
-        if (eb.kind === "IfExpr") return containsIterCall(eb, env, d + 1);
-        const et = eb.tail;
-        return et !== null && et !== undefined && containsIterCall(et, env, d + 1);
+      default: {
+        // S5b2：分支值位经通用壳拆解（任一臂的值含 iter 调用）
+        const sh = shellOf(x);
+        return sh !== null && sh.arms.some((a) => { const v = armValue(a); return v !== null && containsIterCall(v, env, d + 1); });
       }
-      default: return false;
     }
   };
 
@@ -4087,6 +4147,22 @@ export function checkDeclRules(
     const m = new Map(env);
     bindPattern(p, ty ?? OPAQUE, m);
     return m;
+  };
+  /** S5b2：`catch` 绑定名的类型——被检式错误位是类型表达式时取它，否则按 AnyError（S2.1b-3 复验 B1） */
+  const catchBinderTy = (inner: Expr, env: ReadonlyMap<string, TypeExpr>, span: SourceSpan): TypeExpr => {
+    const it = expandTypeAlias(typeOf(inner, env));
+    return it !== null && it !== undefined && it.kind === "TypeResult" && TYPE_KINDS.has(it.error.kind)
+      ? (it.error as unknown as TypeExpr)
+      : ({ kind: "TypeName", path: ["AnyError"], segArgs: [[]], span } as TypeName);
+  };
+  /** S5b2：壳臂的作用域 env（`shellOf` 的 `scope`）：条件窄化、模式绑定、catch 绑定名。块臂的块内绑定由调用方另加。 */
+  const armScopeEnv = (sc: ShellScope, env: ReadonlyMap<string, TypeExpr>, span: SourceSpan): ReadonlyMap<string, TypeExpr> => {
+    switch (sc.kind) {
+      case "outer": return env;
+      case "cond": return bindCondEnv(sc.cond, env);
+      case "pattern": return bindPatternEnv(sc.pattern, typeOf(sc.scrutinee, env), env);
+      case "catch": return sc.binder === null ? env : new Map(env).set(sc.binder, catchBinderTy(sc.inner, env, span));
+    }
   };
   /**
    * S2.1b-3：块内 `val/var` 绑定顺序收进 env，返回用于尾表达式定型的新 env。
@@ -5106,20 +5182,10 @@ export function checkDeclRules(
   /** 块内是否存在指向本循环（label 为 null 指无标号循环）的 break；nested=true 时无标号 break 归属内层循环不计。
       含块尾表达式：语句位 `if`/`match` 落在 `b.tail`（验收 B5） */
   const loopHasBreak = (b: Block, label: string | null, nested: boolean): boolean => {
-    const scanExpr = (e: Expr): boolean => {
-      if (e.kind === "IfExpr") {
-        if (loopHasBreak(e.then, label, nested)) return true;
-        if (e.elseBranch === null) return false;
-        return e.elseBranch.kind === "Block" ? loopHasBreak(e.elseBranch, label, nested) : scanExpr(e.elseBranch);
-      }
-      if (e.kind === "MatchExpr") {
-        return e.arms.some((a) => a.body.kind === "Block" ? loopHasBreak(a.body, label, nested) : scanExpr(a.body));
-      }
-      if (e.kind === "CatchExpr") {
-        return e.body.kind === "Block" ? loopHasBreak(e.body, label, nested) : scanExpr(e.body);
-      }
-      return false;
-    };
+    // S5b2：块尾 / 语句位的壳经通用拆解，扫各臂（成功侧与缺席的 else 没有语句）
+    const scanExpr = (e: Expr): boolean =>
+      shellOf(e)?.arms.some((a) =>
+        a.kind === "block" ? loopHasBreak(a.block, label, nested) : a.kind === "expr" ? scanExpr(a.expr) : false) ?? false;
     return b.stmts.some((s) => {
       if (s.kind === "BreakStmt") return s.label === null ? !nested : s.label === label;
       if ((s.kind === "WhileStmt" || s.kind === "ForStmt") && loopHasBreak(s.body, label, true)) return true;
@@ -5130,17 +5196,15 @@ export function checkDeclRules(
     }) || (b.tail !== null && scanExpr(b.tail));
   };
   const exprDiverges = (e: Expr, env: ReadonlyMap<string, TypeExpr>): boolean => {
-    if (e.kind === "IfExpr" && e.elseBranch !== null) {
-      const ed = e.elseBranch.kind === "IfExpr" ? exprDiverges(e.elseBranch, env) : blockDiverges(e.elseBranch, env);
-      return blockDiverges(e.then, env) && ed;
-    }
-    // 穷尽 match 全分支终止才终止；非穷尽 match 的缺席分支是逃逸出口
-    if (e.kind === "MatchExpr" && e.arms.length > 0 && matchExhaustive(e, env)) {
-      return e.arms.every((a) => a.body.kind === "Block" ? blockDiverges(a.body, env) : exprDiverges(a.body, env));
-    }
-    // 终止性 `?:`/`catch`：handler 块（或表达式）终止
-    if (e.kind === "CatchExpr") {
-      return e.body.kind === "Block" ? blockDiverges(e.body, env) : exprDiverges(e.body, env);
+    // S5b2：壳经通用拆解——各臂都发散才发散。`??` 的成功侧总有值，不发散；非穷尽 match 的缺席分支是逃逸出口；
+    // `catch` 只看处理臂（块尾隐式返回判定保留这一种，S5 设计 §4.1 附录 T S5-T4）；无 else 的 if 不发散
+    const sh = shellOf(e);
+    if (sh !== null) {
+      if (sh.form === "coalesce") return false;
+      if (sh.form === "match" && (sh.arms.length === 0 || !matchExhaustive(e as MatchExpr, env))) return false;
+      return sh.arms.every((a) =>
+        a.kind === "unwrap" ? true : a.kind === "missing" ? false
+        : a.kind === "block" ? blockDiverges(a.block, env) : exprDiverges(a.expr, env));
     }
     // never 返回的调用
     if (e.kind === "CallExpr") {
@@ -5871,19 +5935,12 @@ export function checkDeclRules(
       case "UnaryExpr": return literalValued(x.operand, d + 1);
       case "BinaryExpr": return literalValued(x.left, d + 1) && literalValued(x.right, d + 1);
       case "CastExpr": return literalValued(x.target, d + 1);
-      case "IfExpr": {
-        if (x.then.tail === null || !literalValued(x.then.tail, d + 1)) return false;
-        const el = x.elseBranch;
-        if (el === null || el === undefined) return false;
-        if (el.kind === "IfExpr") return literalValued(el, d + 1);
-        return el.tail !== null && literalValued(el.tail, d + 1);
+      default: {
+        // S5b2：if / match 经通用壳拆解，各臂值都是字面量值才算；catch、`??` 的成功侧不是字面量
+        const sh = shellOf(x);
+        if (sh === null || sh.form === "catch" || sh.form === "coalesce") return false;
+        return sh.arms.every((a) => { const v = armValue(a); return v !== null && literalValued(v, d + 1); });
       }
-      case "MatchExpr":
-        return x.arms.every((a) => {
-          const t = a.body.kind === "Block" ? a.body.tail : a.body;
-          return t !== null && literalValued(t, d + 1);
-        });
-      default: return false;
     }
   };
   /** 纯字面量表达式的自然型：标量取字面量叶子的自然型；数组/元组字面量保结构型（`[1,2]` → `[2]i64`，checkLit 负责元素宽度） */
@@ -6269,49 +6326,29 @@ export function checkDeclRules(
 
   /** 二次复验 R-B3/R-B4：非硬位置的操作数同样须可证——分支形逐臂判（无尾值臂 E0345、臂尾递归），其余推不出走归因/E0348 */
   const assertProvableOperand = (x: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void => {
-    const armOp = (b: Block, benv: ReadonlyMap<string, TypeExpr>): void => {
-      if (b.tail !== null) { assertProvableOperand(b.tail, benv, where); return; }
-      if (blockDiverges(b, benv)) return;
-      diag(E0345, `${where}：分支块没有尾值，void 不能作操作数`, b.span);
-    };
-    if (x.kind === "IfExpr") {
-      armOp(x.then, blockTailEnv(x.then, bindCondEnv(x.cond, env)));
-      const el = x.elseBranch;
-      if (el === null || el === undefined) {
-        diag(E0345, `${where}：值位 \`if\` 缺少 else 分支`, x.span);
-      } else if (el.kind === "Block") {
-        armOp(el, blockTailEnv(el, env));
-      } else {
-        assertProvableOperand(el, env, where);
+    // S5b2：分支形经通用壳拆解——逐臂判（无尾值臂 E0345、缺 else E0345、臂尾递归、成功侧须可证）
+    const sh = shellOf(x);
+    if (sh !== null) {
+      if (sh.scrutinee !== null && typeOf(sh.scrutinee, env) === null) reportUnprovable(null, sh.scrutinee, env, where);
+      for (const a of sh.arms) {
+        switch (a.kind) {
+          case "missing":
+            diag(E0345, `${where}：值位 \`if\` 缺少 else 分支`, x.span);
+            break;
+          case "unwrap":
+            if (typeOf(a.expr, env) === null && !literalOnly(a.expr)) reportUnprovable(null, a.expr, env, where);
+            break;
+          case "block": {
+            const benv = blockTailEnv(a.block, armScopeEnv(a.scope, env, x.span));
+            if (a.block.tail !== null) assertProvableOperand(a.block.tail, benv, where);
+            else if (!blockDiverges(a.block, benv)) diag(E0345, `${where}：分支块没有尾值，void 不能作操作数`, a.block.span);
+            break;
+          }
+          case "expr":
+            assertProvableOperand(a.expr, armScopeEnv(a.scope, env, x.span), where);
+            break;
+        }
       }
-      return;
-    }
-    if (x.kind === "MatchExpr") {
-      const st = typeOf(x.scrutinee, env);
-      if (st === null) reportUnprovable(null, x.scrutinee, env, where);
-      for (const arm of x.arms) {
-        const armEnv = blockTailEnv(arm.body.kind === "Block" ? arm.body : null, bindPatternEnv(arm.pattern, st, env));
-        if (arm.body.kind === "Block") armOp(arm.body, armEnv);
-        else assertProvableOperand(arm.body, armEnv, where);
-      }
-      return;
-    }
-    if (x.kind === "CatchExpr") {
-      const it = expandTypeAlias(typeOf(x.inner, env));
-      if (it === null || it === undefined) reportUnprovable(null, x.inner, env, where);
-      const errSpecTy =
-        it !== null && it !== undefined && it.kind === "TypeResult" && TYPE_KINDS.has(it.error.kind)
-          ? (it.error as unknown as TypeExpr)
-          : ({ kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: x.span } as TypeName);
-      const cenv = x.binder === null ? env : new Map(env).set(x.binder, errSpecTy);
-      if (x.body.kind === "Block") armOp(x.body, blockTailEnv(x.body, cenv));
-      else assertProvableOperand(x.body, cenv, where);
-      return;
-    }
-    if (x.kind === "BinaryExpr" && x.op === "??") {
-      const lt = expandTypeAlias(typeOf(x.left, env));
-      if ((lt === null || lt === undefined) && !literalOnly(x.left)) reportUnprovable(null, x.left, env, where);
-      assertProvableOperand(x.right, env, where);
       return;
     }
     const t = typeOf(x, env) ?? (literalOnly(x) ? literalNaturalType(x) : null);
@@ -6413,8 +6450,8 @@ export function checkDeclRules(
 
   /** S2.1b-3 复验 B2 + 二次复验 R-M1：下标位置的统一检查——P-22 §4 裁定 3 选 A（2026-11-03 补充裁定）：按兼容位判定，值须兼容 `isize`（64 位放行 i64、i8–i32；无符号整型写 `.as<isize>()`）；字面量按 isize 定向 */
   function checkIndexExpr(ix: Expr, env: Map<string, TypeExpr>): void {
-    // S5b1-5（第 12 类值位置）：分支形下标走 check——壳下推 compat + checkLit（原 6349+6365 两段同效）
-    if (ix.kind === "IfExpr" || ix.kind === "MatchExpr" || ix.kind === "CatchExpr") {
+    // S5b1-5（第 12 类值位置）：分支形下标走 check——壳下推 compat + checkLit（S5b2：经通用壳拆解判定，含 `??`）
+    if (shellOf(ix) !== null) {
       check(ix, ISIZE, env, "下标表达式");
       return;
     }
