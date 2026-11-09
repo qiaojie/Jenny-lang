@@ -834,6 +834,7 @@ class Checker {
   }
 
   private inferType(e: BcExpr): CoreType | null {
+    if (e.src?.ty !== undefined) return toCoreType(e.src.ty);
     const t = inferType(this.model, e, this.env);
     inferTypeAudit.cb?.(e, t);
     return t;
@@ -2293,6 +2294,12 @@ class Checker {
       return;
     }
     if (this.hasProjection(cur)) {
+      // 宿主类型含 deferred 构造器（gc / shared / arena 等，CoreType 记 unknown）：字段移出的规则归各域（如 next/03 §9 第 5 条
+      // 的 E0208），未放开前按 gated 免报（core/01 §1.4 第 5 条例外；与 E0221 的未知片段同口径）
+      if (deferredIn(b.ty)) {
+        skip("E0214", "gated", `${cur.span.file}:${cur.span.startLine}`);
+        return;
+      }
       const dropName = this.tornTypeName(b, path.fields);
       const inside = this.inDrop && dropName === this.selfType;
       const tornTy = this.inferType(cur);
@@ -2903,4 +2910,25 @@ export function checkOwnership(model: BcModule, externalImpls?: ReadonlyMap<stri
   const checker = new Checker(model, externalImpls);
   checker.run();
   return { diagnostics: checker.diagnostics, unknownSites: checker.unknownSites, flowImpls: checker.impls };
+}
+
+/** 类型里有 deferred 构造器（gc / shared / handle / arena 等）留下的 `unknown` 形态；类型形参不算（与 hasUnknown 不同） */
+function deferredIn(ty: CoreType | null): boolean {
+  if (ty === null) return false;
+  switch (ty.kind) {
+    case "unknown":
+      return true;
+    case "name":
+      return ty.args.some(deferredIn);
+    case "nullable":
+    case "star":
+      return deferredIn(ty.inner);
+    case "slice":
+    case "array":
+      return deferredIn(ty.elem);
+    case "tuple":
+      return ty.items.some(deferredIn);
+    default:
+      return false;
+  }
 }

@@ -100,6 +100,8 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
         seenAliases.delete(name);
         return expanded;
       }
+      // S5e：CoreType 没有 `literal`（字符串字面量的静态池类型，core/01 §3）：按 `str` 视图处理，与原 inferType 口径相同
+      if (name === "literal" && t.path.length === 1) return { kind: "name", name: "str", args: [] };
       return {
         kind: "name",
         name,

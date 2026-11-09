@@ -486,7 +486,9 @@ fn good(mut v: Vec<Item>, i: i64) {
   );
 });
 
-test("T18 unknownSites：推不出的调用与未知类型计数，不报诊断", () => {
+// S5e（S5 设计 §3.3，台账 D13）：外部成员不再留空——推不出的外部调用显式定型为 `<ext_opaque>` 并带 `ext` 标记，
+// 不报诊断，也不再计入 unknownSites（覆盖不变式：unknownSites 降到 0）。原断言是 M2 Q4 口径（≥2）。
+test("T18 外部成员：推不出的外部调用显式定型，不报诊断，unknownSites 为 0", () => {
   const r = checkModuleReport(
     parseSrc(`
 import ext.{mystery_call, unknown_fn}
@@ -497,7 +499,7 @@ fn f(x: UnknownT) {
 `).ast,
   );
   assert.deepEqual(r.diagnostics.map((d) => d.code), []);
-  assert.equal(r.unknownSites >= 2, true, `unknownSites=${r.unknownSites} 应 ≥2`);
+  assert.equal(r.unknownSites, 0, `unknownSites=${r.unknownSites} 应为 0`);
 });
 
 test("T19 闭包节点：捕获表随行，own 捕获移交、mut 捕获需可变", () => {
