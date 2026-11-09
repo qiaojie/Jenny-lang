@@ -918,7 +918,7 @@ export function countNodeKinds(root: ModuleFile): Map<string, number> {
 export type ShellScope =
   | { readonly kind: "outer" }
   | { readonly kind: "cond"; readonly cond: Expr }
-  | { readonly kind: "pattern"; readonly pattern: Pattern; readonly scrutinee: Expr }
+  | { readonly kind: "pattern"; readonly pattern: Pattern; readonly scrutinee: Expr; readonly guard: Expr | null }
   | { readonly kind: "catch"; readonly binder: string | null; readonly inner: Expr };
 export type ShellArm =
   | { readonly kind: "block"; readonly block: Block; readonly scope: ShellScope }
@@ -946,7 +946,7 @@ export function shellOf(e: Expr): Shell | null {
         form: "match",
         scrutinee: e.scrutinee,
         arms: e.arms.map((a): ShellArm => {
-          const scope: ShellScope = { kind: "pattern", pattern: a.pattern, scrutinee: e.scrutinee };
+          const scope: ShellScope = { kind: "pattern", pattern: a.pattern, scrutinee: e.scrutinee, guard: a.guard };
           return a.body.kind === "Block" ? { kind: "block", block: a.body, scope } : { kind: "expr", expr: a.body, scope };
         }),
       };

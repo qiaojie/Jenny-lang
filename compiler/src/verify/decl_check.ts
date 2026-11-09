@@ -6042,47 +6042,40 @@ export function checkDeclRules(
         diag(E0345, `${where}：分支块没有尾值，void 不能进入 \`${showType(want)}\` 位置`, b.span);
       }
     };
-    if (e.kind === "IfExpr") {
-      const thenEnv = blockTailEnv(e.then, bindCondEnv(e.cond, env));
-      armBlock(e.then, thenEnv);
-      if (e.elseBranch === null || e.elseBranch === undefined) {
-        if (!voidOk(want)) {
-          diag(E0345, `${where}：值位 \`if\` 缺少 else 分支，false 侧按 void 进入 \`${showType(want)}\` 位置`, e.span);
+    // S5b3-2：控制流壳经 shellOf 统一下推期望类型——每个不发散的臂尾进同一个去向（core/01 §1.1 第 2 条合流、§1.4）
+    {
+      const sh = shellOf(e);
+      if (sh !== null) {
+        // S2.1b-3 复验 B1：被匹配值推不出也要收口，绑定不能免费变 OPAQUE 蒙混过关
+        if (sh.scrutinee !== null && typeOf(sh.scrutinee, env) === null) reportUnprovable(want, sh.scrutinee, env, where);
+        for (const a of sh.arms) {
+          switch (a.kind) {
+            case "missing":
+              if (!voidOk(want)) {
+                diag(E0345, `${where}：值位 \`if\` 缺少 else 分支，false 侧按 void 进入 \`${showType(want)}\` 位置`, e.span);
+              }
+              break;
+            case "unwrap": {
+              // 成功侧：`catch` 剥 `! E` 或 `?`，`??` 只剥 `?`；剥出来的值进同一个去向
+              const it = expandTypeAlias(typeOf(a.expr, env));
+              const ok = it?.kind === "TypeNullable" ? it.inner : sh.form === "catch" && it?.kind === "TypeResult" ? it.ok : it;
+              if (ok === null || ok === undefined) {
+                if (sh.form === "catch" || !literalOnly(a.expr)) reportUnprovable(want, a.expr, env, where);
+              } else if (!compat(want, ok)) {
+                diag(E0345, `${where}：\`${showType(ok)}\` 不能进入 \`${showType(want)}\` 位置`, a.expr.span);
+              }
+              break;
+            }
+            case "block":
+              armBlock(a.block, blockTailEnv(a.block, armScopeEnv(a.scope, env, e.span)));
+              break;
+            case "expr":
+              assertCompat(want, a.expr, armScopeEnv(a.scope, env, e.span), where);
+              break;
+          }
         }
-      } else if (e.elseBranch.kind === "Block") {
-        armBlock(e.elseBranch, blockTailEnv(e.elseBranch, env));
-      } else {
-        assertCompat(want, e.elseBranch, env, where);
+        return;
       }
-      return;
-    }
-    if (e.kind === "MatchExpr") {
-      const st = typeOf(e.scrutinee, env);
-      // S2.1b-3 复验 B1：被匹配值推不出也要收口，绑定不能免费变 OPAQUE 蒙混过关
-      if (st === null) reportUnprovable(want, e.scrutinee, env, where);
-      for (const arm of e.arms) {
-        const armEnv = blockTailEnv(arm.body.kind === "Block" ? arm.body : null, bindPatternEnv(arm.pattern, st, env));
-        if (arm.body.kind === "Block") armBlock(arm.body, armEnv);
-        else assertCompat(want, arm.body, armEnv, where);
-      }
-      return;
-    }
-    if (e.kind === "CatchExpr") {
-      // S2.1b-3：`x catch body` 的值位是「inner 剥空」与「body 产出」的合流——两侧都须兼容
-      const it = expandTypeAlias(typeOf(e.inner, env));
-      const ok = it?.kind === "TypeResult" ? it.ok : it?.kind === "TypeNullable" ? it.inner : it;
-      if (ok === null || ok === undefined) reportUnprovable(want, e.inner, env, where);
-      else if (!compat(want, ok)) diag(E0345, `${where}：\`${showType(ok)}\` 不能进入 \`${showType(want)}\` 位置`, e.inner.span);
-      // S2.1b-3 复验 B1：catch 绑定名进 env——类型取 inner 的错误位（ErrorSpec 为类型表达式时），否则按 AnyError
-      const errSpecTy =
-        it !== null && it !== undefined && it.kind === "TypeResult" && TYPE_KINDS.has(it.error.kind)
-          ? (it.error as unknown as TypeExpr)
-          : ({ kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: e.span } as TypeName);
-      const cenv = e.binder === null ? env : new Map(env).set(e.binder, errSpecTy);
-      // S2.1b-3 复验 B1/B4：catch 块体按真实作用域收绑定 + 无尾值收口
-      if (e.body.kind === "Block") armBlock(e.body, blockTailEnv(e.body, cenv));
-      else assertCompat(want, e.body, cenv, where);
-      return;
     }
     if (e.kind === "ArrayLitExpr") {
       // S2.1b-3：数组字面量逐元素定向到期望元素类型（字面量随上下文拓宽，不做整体定型比较）
@@ -6097,20 +6090,6 @@ export function checkDeclRules(
         for (const x of e.items) assertCompat(w.elem, x, env, where);
         return;
       }
-    }
-    if (e.kind === "BinaryExpr" && e.op === "??") {
-      // S2.1b-3 复验 B6：`a ?? b` 的值位是「左剥空」与「右」的合流——两侧都须兼容 want
-      const lt = expandTypeAlias(typeOf(e.left, env));
-      const unwrapped = lt?.kind === "TypeNullable" ? lt.inner : lt;
-      if (unwrapped !== null && unwrapped !== undefined) {
-        if (!compat(want, unwrapped)) {
-          diag(E0345, `${where}：\`${showType(unwrapped)}\` 不能进入 \`${showType(want)}\` 位置`, e.left.span);
-        }
-      } else if (!literalOnly(e.left)) {
-        reportUnprovable(want, e.left, env, where);
-      }
-      assertCompat(want, e.right, env, where);
-      return;
     }
     // S5b1-9：可空位里的元组 / 数组字面量——期望类型剥掉 `?` 逐位下放（S5 设计 §4 表第 9 类“按外层期望类型拆分”），
     // 字面量整体记 NullLift
@@ -6457,6 +6436,11 @@ export function checkDeclRules(
     // S5b3-1：值进 `T ! E` 去向时按 `T` 定型（ResultLift 记在叶子的 coerce 上）
     const expected1 = expandTypeAlias(expected0);
     const expected = expected1?.kind === "TypeResult" ? expandTypeAlias(expected1.ok) : expected1;
+    // S5b3-2：控制流壳经 shellOf 统一处理（规则一侧）：头部（条件、被匹配值、成功侧）按各自的去向，各臂按期望类型
+    {
+      const sh = shellOf(e);
+      if (sh !== null) { checkShellRules(e, sh, expected, env); return; }
+    }
     switch (e.kind) {
       case "TypeQueryExpr": {
         const tpNames = new Set(ctx.typeParams.keys());
@@ -6779,56 +6763,12 @@ export function checkDeclRules(
           }
           return;
         }
-        if (e.op === "??") {
-          commitValueTy(e, expected, env);
-          // S2.1b-3 复验：`a ?? b` 的左位是「可空的 want」、右位是 want——左操作数不能直接吃 want（`null ?? p` 合法）
-          const nullWant: TypeExpr | null =
-            expected !== null
-              ? ({ kind: "TypeNullable", inner: expected, span: e.left.span } as TypeExpr)
-              : (lt !== null && lt !== undefined ? lt : null);
-          checkLit(e.left, nullWant, env);
-          checkLit(e.right, expected ?? (lt?.kind === "TypeNullable" ? lt.inner : lt), env);
-          return;
-        }
         const operand = lt ?? rt;
         // B-α：比较/其余运算同样按检查器定型宽记账（非标量 operand 记 null 不注解）
         const defScalar = scalarOf(operand);
         if (defScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: defScalar }; });
         checkLit(e.left, operand, env);
         checkLit(e.right, operand, env);
-        return;
-      }
-      case "IfExpr": {
-        commitValueTy(e, expected, env);
-        // S5b1-5（第 11 类值位置）：条件位，去向 bool
-        check(e.cond, BOOL, env, "if 条件");
-        const thenEnv = new Map(env);
-        bindCond(e.cond, thenEnv);
-        blockLits(e.then, expected, thenEnv);
-        if (e.elseBranch) {
-          if (e.elseBranch.kind === "IfExpr") checkLit(e.elseBranch, expected, env);
-          else blockLits(e.elseBranch, expected, env);
-        }
-        return;
-      }
-      case "MatchExpr": {
-        commitValueTy(e, expected, env);
-        checkLit(e.scrutinee, null, env);
-        checkExhaustive(e, env);
-        // 二次复验 R-B3：语句位 match 的被匹配值同样须可证（`match v.foo` 不能绑 OPAQUE 蒙混）
-        const st0 = typeOf(e.scrutinee, env);
-        if (st0 === null && !literalOnly(e.scrutinee)) reportUnprovable(null, e.scrutinee, env, "match 被匹配值");
-        const st = st0 ?? OPAQUE;
-        for (const arm of e.arms) {
-          checkPattern(arm.pattern);
-          checkPatternShape(arm.pattern, st);
-          const armEnv = new Map(env);
-          bindPattern(arm.pattern, st, armEnv);
-          // S5b1-5（第 11 类值位置）：match 臂守卫按条件位判 bool（core/01 §1.4 第 1 条「条件」）
-          if (arm.guard) check(arm.guard, BOOL, armEnv, "match 守卫");
-          if (arm.body.kind === "Block") blockLits(arm.body, expected, armEnv);
-          else checkLit(arm.body, expected, armEnv);
-        }
         return;
       }
       case "CallExpr": {
@@ -7281,14 +7221,6 @@ export function checkDeclRules(
         checkLit(e.inner, innerWant === null ? expected : expected, env);
         return;
       }
-      case "CatchExpr": {
-        commitValueTy(e, expected, env);
-        checkLit(e.inner, expected, env);
-        const cenv = e.binder === null ? env : new Map(env);
-        if (e.binder !== null) cenv.set(e.binder, OPAQUE); // 错误值类型不在 ErrorSpec 层可解，按 OPAQUE
-        if (e.body.kind === "Block") blockLits(e.body, expected, cenv); else checkLit(e.body, expected, cenv);
-        return;
-      }
       case "TupleExpr": case "ArrayLitExpr": {
         {
           // S5b1-12：期望类型是同形的元组 / 定长数组时就是它，否则探出自然型
@@ -7322,6 +7254,64 @@ export function checkDeclRules(
         }
         return;
       }
+    }
+  }
+
+  /**
+   * S5b3-2：壳的规则检查（与 assertCompat 的逐臂兼容判定共用 shellOf）。头部按构造各自的去向：`if` 的条件进 `bool`；
+   * `match` 的被匹配值不给期望类型（core/01 §1.1 第 ⑦ 条：模式受被测式类型约束），另查穷尽与模式形状；
+   * `catch` 的被检式按期望类型定型；`??` 的左侧是“可空的 want”（`null ?? p` 合法），没有 want 时取左侧自身类型。
+   * 各臂按臂的作用域（条件窄化、模式绑定、catch 绑定名）检查，块臂的语句在真实作用域里逐条检查。
+   */
+  function checkShellRules(e: Expr, sh: Shell, expected: TypeExpr | null, env: Map<string, TypeExpr>): void {
+    commitValueTy(e, expected, env);
+    let st: TypeExpr = OPAQUE;
+    let armWant: TypeExpr | null = expected;
+    if (sh.scrutinee !== null) {
+      checkLit(sh.scrutinee, null, env);
+      checkExhaustive(e as MatchExpr, env);
+      // 二次复验 R-B3：语句位 match 的被匹配值同样须可证（`match v.foo` 不能绑 OPAQUE 蒙混）
+      const st0 = typeOf(sh.scrutinee, env);
+      if (st0 === null && !literalOnly(sh.scrutinee)) reportUnprovable(null, sh.scrutinee, env, "match 被匹配值");
+      st = st0 ?? OPAQUE;
+    }
+    for (const a of sh.arms) {
+      if (a.kind === "missing") continue;
+      if (a.kind === "unwrap") {
+        if (sh.form === "catch") {
+          checkLit(a.expr, expected, env);
+        } else {
+          // S2.1b-3 复验：`a ?? b` 的左位是「可空的 want」、右位是 want——左操作数不能直接吃 want（`null ?? p` 合法）
+          const lt0 = typeOf(a.expr, env);
+          const lt = lt0?.kind === "TypeRef" && lt0.ctor === "heap" ? lt0.inner : lt0;
+          const nullWant: TypeExpr | null =
+            expected !== null
+              ? ({ kind: "TypeNullable", inner: expected, span: a.expr.span } as TypeExpr)
+              : (lt !== null && lt !== undefined ? lt : null);
+          checkLit(a.expr, nullWant, env);
+          armWant = expected ?? (lt?.kind === "TypeNullable" ? lt.inner : lt);
+        }
+        continue;
+      }
+      const aenv = new Map(env);
+      if (a.scope.kind === "cond") {
+        // S5b1-5（第 11 类值位置）：if 的条件位，去向 bool；then 臂在条件窄化后的作用域里
+        check(a.scope.cond, BOOL, env, "if 条件");
+        bindCond(a.scope.cond, aenv);
+      }
+      else if (a.scope.kind === "pattern") {
+        checkPattern(a.scope.pattern);
+        checkPatternShape(a.scope.pattern, st);
+        bindPattern(a.scope.pattern, st, aenv);
+      } else if (a.scope.kind === "catch" && a.scope.binder !== null) {
+        aenv.set(a.scope.binder, OPAQUE); // 错误值类型不在 ErrorSpec 层可解，按 OPAQUE
+      }
+      // S5b1-5（第 11 类值位置）：match 臂守卫按条件位判 bool（core/01 §1.4 第 1 条「条件」）
+      if (a.scope.kind === "pattern" && a.scope.guard !== null) check(a.scope.guard, BOOL, aenv, "match 守卫");
+      // 作用域照原 checkLit：外层作用域的臂（if 的 else、`??` 右侧）与无绑定名的 catch 体直接用外层 env，其余用副本
+      const useEnv = a.scope.kind === "outer" || (a.scope.kind === "catch" && a.scope.binder === null) ? env : aenv;
+      if (a.kind === "block") blockLits(a.block, armWant, useEnv);
+      else checkLit(a.expr, armWant, useEnv);
     }
   }
 
