@@ -647,10 +647,11 @@ class Checker {
       // own 与值拷贝模式绑定）；只借宿主载荷的借用模式绑定（core/02 §4.3，`owned = false`）不拥有存储，来源归属被匹配
       // 的外层宿主，不算。模式绑定在臂这一层声明，块出口时仍在臂的栈上可查；臂内块里的绑定已弹栈，都是 val / var。
       // 宿主是位置时，借用模式绑定派生的视图令牌在 `placeRoots` 里已换成宿主的令牌（台账 D40），这里见到的只剩宿主是
-      // 语句级临时值的情形
+      // 语句级临时值的情形（`lockSrc` 为空）：临时值在整个 match 语句结束时死亡，比臂外的消费者先死，所以这样的借用绑定
+      // 仍算臂内局部——视图流出臂进外层绑定同样报 E0202（core/03 §3.4：语句级临时值不得越过本语句进入绑定）
       if (inf === null || inf.kind !== "local" || inf.seq < armStart) return false;
       const b = this.bindingAt(inf.name, inf.seq);
-      return b === null || b.owned;
+      return b === null || b.owned || b.lockSrc.size === 0;
     });
     if (dead.length === 0) return;
     const names = [...new Set(dead.map((t) => this.tokInfo(t)!.name))];

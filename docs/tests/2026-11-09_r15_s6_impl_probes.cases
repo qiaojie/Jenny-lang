@@ -1,7 +1,7 @@
 // R15 S6 实施方探针（claude-code，2026-11-09 起）。格式同 r15 探针：`//# ID | 期望 | 说明`，入口 fn f() -> i64。
 // 验收线的留出文件不改；S6 新增的探针都放在这里。
 // BX*：借用模式绑定的来源归属被匹配的宿主（台账 D40，S6-1）。覆盖 match / if is / guard is / for 元素 / 窄化绑定 / 字段宿主 / 形参宿主 / 嵌套 / 闭包 / 结构载荷。
-// 期望写“待判”的条目只记录实际结论，不计入门禁（BX8：宿主是语句级临时值，见任务日志 T-20261109-r15-s6 §2 的新发现）。
+// BX8：宿主是语句级临时值的借用绑定，视图出臂进外层绑定——S6-1 先放行（原写“待判”），随后在块出口按“臂内局部”拦下（见任务日志 T-20261109-r15-s6 §2）。
 //# BX1 | 拒绝 E0202 | for 元素借用绑定的视图赋给外层变量，循环后覆写容器
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn f() -> i64 { var vs: Vec<Vec<i64>> = Vec.new(); vs.push(own mkv7()); var a: Vec<i64> = mkv7(); var out: []i64 = a.as_slice(); for x in vs { out = x.as_slice() } vs = Vec.new(); return out[0] }
@@ -33,7 +33,7 @@ fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 enum E { A(Vec<i64>), B }
 fn mke() -> E { return E.A(mkv7()) }
 fn f() -> i64 { match mke() { E.A(x) -> { val t: []i64 = x.as_slice(); return t[0] } E.B -> { return 0 } } }
-//# BX8 | 待判 | 宿主是临时值：视图出臂到外层绑定（宿主临时值在语句末销毁）
+//# BX8 | 拒绝 E0202 | 宿主是临时值：视图出臂到外层绑定（宿主临时值在 match 语句末销毁，core/03 §3.4；S6-1 补，原为待判）
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 enum E { A(Vec<i64>), B }
 fn mke() -> E { return E.A(mkv7()) }

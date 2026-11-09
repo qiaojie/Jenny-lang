@@ -1,0 +1,18 @@
+// case: E0202-P8
+// spec: core/03 §3.2 块出口款 + §3.4（台账 D39／D40 的边界）：宿主是语句级临时值，视图只在臂内消费（臂内绑定、读取、返回标量）合法
+// expect: -
+// mode: run
+// milestone: M5
+
+enum E { A(Vec<i64>), B }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mke() -> E { return E.A(own mkv7()) }
+fn f() -> i64 {
+    match mke() {
+        E.A(x) -> {
+            val t: []i64 = x.as_slice()
+            return t[0]
+        }
+        _ -> { return 0 }
+    }
+}

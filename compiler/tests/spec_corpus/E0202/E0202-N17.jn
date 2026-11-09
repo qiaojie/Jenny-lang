@@ -1,0 +1,14 @@
+// case: E0202-N17
+// spec: core/03 §3.2 块出口款 + §3.4（台账 D39／D40 的边界）：宿主是语句级临时值（`match mke() { … }`）时，借用模式绑定没有比臂更长寿的外层宿主，仍按块内局部计；视图流出臂进外层绑定，临时值在语句末先死，报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+enum E { A(Vec<i64>), B }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mke() -> E { return E.A(own mkv7()) }
+fn f() -> i64 {
+    var w: Vec<i64> = mkv7()
+    val t: []i64 = match mke() { E.A(x) -> { x.as_slice() } _ -> { w.as_slice() } }
+    return t[0]
+}
