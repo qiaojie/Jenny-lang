@@ -8186,8 +8186,9 @@ export function checkDeclRules(
         }
       }
       // 台账 D28（2026-11-09 用户裁定，surface/02 §7 第 3 条）：同一 struct 的字段名与方法名共享成员命名空间，`impl` 处重名报 E0317
+      // 内建 `@builtin(opaque_struct, layout = "fields")` 的字段是布局描述（`Vec` 的 `len` / `cap`），不是用户可访问成员，不在此列
       const ownerStruct = selfT.kind === "TypeName" ? idx.structs.get(lastSeg(selfT)) : undefined;
-      if (ownerStruct !== undefined) {
+      if (ownerStruct !== undefined && !ownerStruct.attrs.some((a) => a.name === "builtin")) {
         const fieldNames = new Set<string>();
         for (const f of ownerStruct.members) if (f.kind === "FieldDecl") fieldNames.add(f.name);
         for (const m of d.members) {
