@@ -924,7 +924,7 @@ function gencallMatrixCells(): { cell: Cell; unit: Unit }[] {
 }
 
 /** 条件位泛型调用违例（R6-B2）：全部须 E0345。推导形（不显式给实参）是触发面——
- *  typeOf 对推导调用得 null → assertCompat 跳过分支静默放行；显式形已可拒（对照格） */
+ *  synth 对推导调用得 null → assertCompat 跳过分支静默放行；显式形已可拒（对照格） */
 const GENCALL_COND: { id: string; sig: string; body: string; code: string }[] = [
   { id: "cond_if", sig: `fn f(p: P, n: i64) -> i64`, body: `if p.m(n) { return 1 } return 0`, code: "E0345" },
   { id: "cond_while", sig: `fn f(p: P, n: i64) -> i64`, body: `while p.m(n) { return 1 } return 0`, code: "E0345" },

@@ -1,7 +1,7 @@
 // ============================================================================
 // 带类型 Core 单元测试（R15 S5a）：node tests/core/typed_core_tests.ts
 // S5 设计 §3.1、§7 S5a 行：
-//   - decl_check 把 typeOf 的结果写到 Core 节点的 `ty`，把调用点 / 构造点实例化写到 `inst`
+//   - decl_check 把 synth 的结果写到 Core 节点的 `ty`，把调用点 / 构造点实例化写到 `inst`
 //     （与 sema_notes 并行，下游尚不读取）；
 //   - 这些字段不是语法子树：`NON_CHILD_KEYS` 列出它们，全部反射遍历跳过（附录 T S5-T1 的两个反例）。
 // ============================================================================
@@ -61,7 +61,7 @@ test("NON_CHILD_KEYS：span、ty、coerce、inst、iterFn（S5c-3）、ext（S5e
   assert.deepEqual([...NON_CHILD_KEYS].sort(), ["coerce", "ext", "inst", "iterFn", "span", "ty"]);
 });
 
-test("ty：typeOf 推出的类型写到 Core 节点上（二元运算、局部名、调用）", () => {
+test("ty：synth 推出的类型写到 Core 节点上（二元运算、局部名、调用）", () => {
   const r = check([{ name: "t.jn", text: "fn g(a: i64) -> i64 { return a }\nfn f(n: i64) -> i64 {\n  val b: i64 = n + 1\n  return g(b)\n}\n" }]);
   assert.equal(r.verdict, "accepted", r.codes.join(","));
   const es = exprs(r.cores[0]);
@@ -103,7 +103,7 @@ test("反射遍历跳过 ty：new heap x 上挂的合成类型不被 type_wellfo
 });
 
 test("countNodeKinds 不把 ty 里的类型节点计入", () => {
-  // 元组表达式的 ty 是 typeOf 新建的 TypeTuple；源码里只有绑定标注一处 TypeTuple
+  // 元组表达式的 ty 是 synth 新建的 TypeTuple；源码里只有绑定标注一处 TypeTuple
   const r = check([{ name: "t.jn", text: "fn f(n: i64) -> i64 {\n  val t: (i64, i64) = (n, n)\n  return n\n}\n" }]);
   assert.equal(r.verdict, "accepted", r.codes.join(","));
   const tup = exprs(r.cores[0]).find((e) => e.kind === "TupleExpr");
