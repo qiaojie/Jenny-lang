@@ -1,0 +1,142 @@
+// R15 S5 第二次中途验收留出探针（claude-acceptance，2026-11-09）。格式同 S4 留出：`//# ID | 说明`。
+// R* `String` 与字面量拼接（D14）、S* `op=` / `[]=` 兼容位（D32）、U* 级联 E0348（D17）、V* 分支字面量擦除（D20、D8、D9）、
+// W* 已是 dyn 的值（D19、D36）、K* 条件位（T7、D34）、L* 管道模态（D11）、Y* for 区间端点（D38）。
+// 2026-11-09 在 3d4d7f4 上的结论见验收报告 §9.3。实施方不要改本文件。
+//# R1 | String == 字面量（应接受）
+fn f() -> i64 { val s: String = String.from_str("a"); if s == "a" { return 1 } return 0 }
+//# R2 | 字面量 + String（字面量在左，公共类型 String，应接受）
+fn f() -> i64 { val s: String = String.from_str("a"); val t: String = "x" + s; return t.len().as<i64>() }
+//# R3 | String + 字面量 + 字面量（应接受）
+fn f() -> i64 { val s: String = String.from_str("a"); val t: String = s + "b" + "c"; return t.len().as<i64>() }
+//# R4 | String + 字面量 进 str 位（应 E0345）
+fn f() -> i64 { val s: String = String.from_str("a"); val t: str = s + "b"; return t.len().as<i64>() }
+//# R5 | 字面量 + 字面量（应 E0345）
+fn f() -> i64 { val t: String = "a" + "b"; return t.len().as<i64>() }
+//# R6 | String - 字面量（应 E0345）
+fn f() -> i64 { val s: String = String.from_str("a"); val t: String = s - "b"; return 0 }
+//# R7 | str + 字面量（应 E0345）
+fn f() -> i64 { val s: str = "a"; val t: str = s + "b"; return 0 }
+//# R8 | String + 字面量 作实参（应接受）
+fn g(x: String) -> i64 { return x.len().as<i64>() }
+fn f() -> i64 { val s: String = String.from_str("a"); return g(s + "z") }
+//# R9 | String + 整数字面量（应 E0345）
+fn f() -> i64 { val s: String = String.from_str("a"); val t: String = s + 1; return 0 }
+//# S1 | op-= 重载右值为 bool（应 E0345）
+struct M { k0: i64 }
+impl M {
+  @operator("-")
+  fn sub(self, v: i64) -> Self { return M { k0: self.k0 - v } }
+}
+fn f() -> i64 { var m = M { k0: 0 }; val b: bool = true; m -= b; return m.k0 }
+//# S2 | []= 值为字面量 1.5 进 i64（应拒）
+struct M { k0: i64 }
+impl M {
+  @operator("[]=")
+  fn set(mut self, k: i64, v: i64) { self.k0 = v }
+}
+fn f() -> i64 { var m = M { k0: 0 }; m[0] = 1.5; return m.k0 }
+//# S3 | []= 值为 if 表达式，臂类型不符（应 E0345）
+struct M { k0: i64 }
+impl M {
+  @operator("[]=")
+  fn set(mut self, k: i64, v: i64) { self.k0 = v }
+}
+fn f() -> i64 { var m = M { k0: 0 }; val c: bool = true; val s: String = String.from_str("a"); m[0] = if c { 1 } else { s }; return m.k0 }
+//# S4 | []= 值 i32 字面量拓宽（应接受）
+struct M { k0: i64 }
+impl M {
+  @operator("[]=")
+  fn set(mut self, k: i64, v: i64) { self.k0 = v }
+}
+fn f() -> i64 { var m = M { k0: 0 }; m[1] = 7; return m.k0 }
+//# U1 | 可见宿主未知字段（应只 E0339，不叠 E0348）
+struct P { x: i64 }
+fn f() -> i64 { val p = P { x: 1 }; val y: i64 = p.nosuch; return y }
+//# U2 | 未知字段作实参（应只一个实体级诊断）
+struct P { x: i64 }
+fn g(a: i64) -> i64 { return a }
+fn f() -> i64 { val p = P { x: 1 }; return g(p.nosuch) }
+//# U3 | 未知方法作 return 值
+struct P { x: i64 }
+fn f() -> i64 { val p = P { x: 1 }; return p.nosuch() }
+//# V1 | 两臂字面量，一臂无 impl（i64 无 impl，应拒）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn f() -> i64 { val c: bool = true; val d: dyn Tq = if c { "abc" } else { 1 }; return d.q() }
+//# V3 | ?? 右臂字面量擦除（应接受）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn f() -> i64 { val o: str? = null; val d: dyn Tq = o ?? "zz"; return d.q() }
+//# V6 | 嵌套分支字面量擦除（应接受）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn f() -> i64 { val a: bool = true; val b: bool = false; val d: dyn Tq = if a { if b { "x" } else { "yy" } } else { "zzz" }; return d.q() }
+//# W1 | 已是 dyn 的返回值再绑定（D19，应接受，jrt pass）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn g() -> dyn Tq { return "abc" }
+fn f() -> i64 { val d: dyn Tq = g(); val e: dyn Tq = d; return e.q() }
+//# W2 | 已是 dyn 的值作实参（应接受）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn g() -> dyn Tq { return "abc" }
+fn take(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 { return take(g()) }
+//# W3 | 已是 dyn 的值进分支（应接受）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn g() -> dyn Tq { return "abc" }
+fn f() -> i64 { val c: bool = true; val d: dyn Tq = if c { g() } else { "x" }; return d.q() }
+//# K3 | while 条件为 i64（应 E0345）
+fn f() -> i64 { var i: i64 = 3; while i { i = i - 1 } return 0 }
+//# K4 | guard 条件为字面量 1（应拒）
+fn f() -> i64 { guard 1 else { return 0 } return 1 }
+//# L1 | 管道左端 mut 合成（应接受，jrt pass）
+fn inc(mut x: i64) { x = x + 1 }
+fn f() -> i64 { var a: i64 = 1; a |> inc(); return a }
+//# L2 | 管道左端 own 不合成（应 E0211）
+struct B { v: i64 }
+fn eat(own b: B) -> i64 { return b.v }
+fn f() -> i64 { val b = B { v: 1 }; return b |> eat() }
+//# L3 | 管道左端只读形参（应接受）
+fn rd(x: i64) -> i64 { return x + 1 }
+fn f() -> i64 { val a: i64 = 1; return a |> rd() }
+//# W4 | 两臂都是已是 dyn 的调用结果（应接受）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn g() -> dyn Tq { return "abc" }
+fn h() -> dyn Tq { return "de" }
+fn f() -> i64 { val c: bool = true; val d: dyn Tq = if c { g() } else { h() }; return d.q() }
+//# W5 | 已是 dyn 的调用结果与字面量混臂作实参（应接受）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn g() -> dyn Tq { return "abc" }
+fn take(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 { val c: bool = true; return take(if c { g() } else { "x" }) }
+//# W6 | 已是 dyn 的调用结果与字面量混臂作返回值（应接受）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn g() -> dyn Tq { return "abc" }
+fn k(c: bool) -> dyn Tq { return if c { g() } else { "x" } }
+fn f() -> i64 { val d: dyn Tq = k(true); return d.q() }
+//# W7 | 已是 dyn 的绑定与字面量混臂（应接受）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn g() -> dyn Tq { return "abc" }
+fn f() -> i64 { val c: bool = true; val e: dyn Tq = g(); val d: dyn Tq = if c { e } else { "x" }; return d.q() }
+//# V4b | 分支字面量擦除作函数值实参（应接受）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn take(d: dyn Tq) -> i64 { return d.q() }
+fn f() -> i64 { val c: bool = false; val h: fn(dyn Tq) -> i64 = take; return h(if c { "abc" } else { "de" }) }
+//# V5b | 分支字面量擦除进返回位（应接受）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn g(c: bool) -> dyn Tq { return if c { "abc" } else { "de" } }
+fn f() -> i64 { val d: dyn Tq = g(true); return d.q() }
+//# Y1 | for 区间端点为 bool（应拒）
+fn f() -> i64 { var s: i64 = 0; for i in true..3 { s = s + 1 } return s }
+//# Y2 | for 区间端点为 String 变量（应拒）
+fn f() -> i64 { var s: i64 = 0; val t: String = String.from_str("a"); for i in 0..t { s = s + 1 } return s }
+//# Y3 | for 区间端点 i32 变量（应接受）
+fn f() -> i64 { var s: i64 = 0; val n: i32 = 3; for i in 0..n { s = s + 1 } return s }
