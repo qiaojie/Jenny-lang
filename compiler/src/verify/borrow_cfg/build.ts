@@ -14,7 +14,6 @@
 
 import { lastTypeArgs } from "../../core/ast.ts";
 import { BUILTIN_ERRORS, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
-import { semaNotesOf, type SemaNotes } from "../../sema/sema_notes.ts";
 import type {
   Block,
   EnumDecl,
@@ -188,8 +187,6 @@ let enumNames: Set<string> = new Set();
 //   `impl<Y,X> Pr<Y,X>` 体内 Self := Pr<Y,X> 而非裸头名）。
 let selfAlias: CoreType | null = null;
 let typeAliases: Map<string, TypeAliasDecl> = new Map();
-/** B-α：当前 desugar 文件的检查器注解表（随 buildBorrowCfg 入口重置，同 opaquePaths 约定） */
-let curNotes: SemaNotes | null = null;
 
 function isOpaquePath(e: Expr): boolean {
   return opaquePaths.has(e);
@@ -216,7 +213,7 @@ function opaquePath(e: Expr & { kind: "FieldExpr" }): readonly string[] | null {
 
 /** 构造点的检查器实参（ctorInst）。Core 字面量带着它，后面的 IsView 不用再猜。 */
 function ctorTypeArgs(e: Expr): CoreType[] | undefined {
-  const args = curNotes?.ctorInst.get(e)?.v;
+  const args = e.inst?.ctor;
   if (args === undefined || args.length === 0) return undefined;
   return args.map((a) => coreType(a) ?? unknown());
 }
@@ -510,7 +507,7 @@ export function buildBcExpr(e: Expr): BcExpr {
         span: e.span,
       };
     case "CallExpr": {
-      const implId = curNotes?.callInst.get(e)?.v.implId;
+      const implId = e.inst?.call?.implId;
       const pipe = e.pipe;
       if (pipe !== undefined) {
         // 管道去糖后的调用（core/lower）还原为 pipe 节点：`at` 是 left 在最终实参表中的下标，
@@ -826,7 +823,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
     case "ForStmt": {
       // B-α：iter fn 调用作源时宿主归一化为接收者——ownership 按 `v` 而非整颗 `v.enumerate()` 判借用
       const iterSrc: Expr =
-        curNotes?.forIter.get(s) !== undefined && s.iter.kind === "CallExpr" && s.iter.callee.kind === "FieldExpr"
+        s.iterFn !== undefined && s.iter.kind === "CallExpr" && s.iter.callee.kind === "FieldExpr"
           ? s.iter.callee.target
           : s.iter;
       const iterExpr = buildBcExpr(iterSrc);
@@ -1105,8 +1102,6 @@ export function buildBorrowCfg(
   enumNames = new Set();
   selfAlias = null;
   typeAliases = new Map();
-  // B-α：iter 调用作 for 源的注解——宿主归一化为接收者表达式（`v.enumerate()` → `v`）
-  curNotes = semaNotesOf(file);
   for (const mod of [...externalDecls, file]) {
     for (const item of mod.items) {
       if (item.kind === "TypeAliasDecl") typeAliases.set(item.name, item);

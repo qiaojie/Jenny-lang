@@ -59,7 +59,13 @@ import {
   OPAQUE_BUILTIN_STRUCTS,
 } from "../sema/builtins.ts";
 import type { CoreType } from "../core/types.ts";
-import { emptySemaNotes, recordSemaNotes, type CallInstNote, type Noted } from "../sema/sema_notes.ts";
+import type { CallInst as CallInstNote } from "../core/ast.ts";
+/** 检查器内部：调用点 / 构造点实例化的归并记账（优先级与占位掩码），只给多趟求值的归并用；下游读节点的 `inst` */
+interface Noted<T> {
+  readonly v: T;
+  readonly prio: number;
+  readonly ph?: readonly boolean[];
+}
 import type { Coercion, Inst } from "../core/ast.ts";
 import { probeBegin, probeEnd, probing, skip, skipEvents } from "./skip_audit.ts";
 
@@ -74,6 +80,8 @@ export const tyWriteAudit: { cb: ((e: Expr, prev: TypeExpr | undefined, next: Ty
  * probeType 并断言效应表/节点字段零变化——探阶段纯性的门禁（S5 设计表 3b）。
  */
 export const probeInvariantCheck: { on: boolean } = { on: false };
+/** S5c-3：已由检查器定型的 Core 文件（取代 sema_notes 的“有没有注解表”判断；gen 的 R7-B4 路径据此决定是否就地定型） */
+export const typedCore: WeakSet<object> = new WeakSet();
 
 export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 export const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
@@ -1473,8 +1481,12 @@ export function checkDeclRules(
 ): SemaDiagnostic[] {
   const out: SemaDiagnostic[] = [];
   // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
-  const notes = emptySemaNotes();
-  recordSemaNotes(file, notes);
+  typedCore.add(file);
+  // S5c-3：实例化的归并记账（检查器私有）；下游只读节点字段 `inst` / `coerce` / `iterFn`
+  const notes = {
+    callInst: new Map<Expr, Noted<CallInstNote>>(),
+    ctorInst: new Map<Expr, Noted<readonly TypeExpr[]>>(),
+  };
   const idx = buildIndex([file, ...blueprints]);
   const predIx = baseIndex(idx);
   /**
@@ -1548,7 +1560,7 @@ export function checkDeclRules(
     }
     return { args, ph };
   };
-  // S5a：注解表与 Core 节点的 `inst` 字段并行写入（S5 设计 §3.1、§7；下游仍读 sema_notes，零差异）
+  // 调用点 / 构造点实例化写到 Core 节点的 `inst`（S5 设计 §3.1）；notes 只是检查器内部的归并记账
   const putCallInst = (e: Expr, n: Noted<CallInstNote>): void => effect(() => {
     notes.callInst.set(e, n);
     (e as { inst?: Inst }).inst = { ...e.inst, call: n.v };
@@ -2139,38 +2151,6 @@ export function checkDeclRules(
       }
     }
   };
-  /**
-   * 擦除点给后端记源类型（`notes.dynSrc`，gen 的 `dynHintArg` 读）。只写注解、不报诊断——擦除校验已移到
-   * `check` 的叶子（`checkErasureLeaf`）。计划内过渡：S5c 让 gen 改读叶子上的 `coerce`（ToDyn 的 `eraseTy`）后删除。
-   */
-  const noteDynSrc = (want: TypeExpr | null, arg: Expr, env: ReadonlyMap<string, TypeExpr>): void => {
-    if (want === null) return;
-    {
-      const pk = want.kind === "TypeNullable" ? want.inner : want;
-      if (pk.kind === "TypeTuple" && arg.kind === "TupleExpr") {
-        arg.items.forEach((x, i) => noteDynSrc(pk.items[i] ?? null, x, env));
-        return;
-      }
-      if (pk.kind === "TypeArray" && arg.kind === "ArrayLitExpr") {
-        for (const x of arg.items) noteDynSrc(pk.elem, x, env);
-        return;
-      }
-    }
-    const wantU = want.kind === "TypeNullable" ? want.inner : want;
-    const heapWrap = wantU.kind === "TypeRef" && wantU.ctor === "heap";
-    const dynWant = wantU.kind === "TypeDyn" ? wantU : heapWrap && wantU.inner.kind === "TypeDyn" ? wantU.inner : null;
-    if (dynWant === null) return;
-    const at = typeOf(arg, env);
-    if (at === null) return;
-    if (heapWrap) {
-      // 视图擦进 heap dyn（E0203，由叶子报）不记源类型
-      const src = at.kind === "TypeRef" && (at.ctor === "heap" || at.ctor === "gc") ? at.inner : at;
-      if (src.kind !== "TypeFn" && isViewType(predIx, src) === "yes") return;
-    }
-    const eraseTy = at.kind === "TypeRef" ? at.inner : at;
-    effect(() => notes.dynSrc.set(arg, eraseTy));
-  };
-
   // --- E0501：`module X` 与所在文件主干名不符 → 该模块缺配对文件（surface/02 §4；pkg/mod 为包根门面特例） ---
   if (
     file.module !== null &&
@@ -4350,7 +4330,7 @@ export function checkDeclRules(
     count(out, ARR);
     count(typeIdEntries, ARR);
     count(gatedPending, ARR);
-    for (const m of [notes.callInst, notes.ctorInst, notes.dynSrc, notes.binopTy, notes.forIter, assocAmbig]) count(m, ["set", "delete"]);
+    for (const m of [notes.callInst, notes.ctorInst, assocAmbig]) count(m, ["set", "delete"]);
     for (const m of [assocOverlap, reportedConstCycles]) count(m, ["add", "delete", "clear"]);
     const fields = all.map((x) => [x.ty, x.coerce, x.inst] as const);
     const sk0 = skipEvents().length, iu0 = instUndet, ns0 = newStackOperand;
@@ -6758,7 +6738,7 @@ export function checkDeclRules(
           const operand = numericScalar(peer) && numericScalar(expected) && compat(expected, peer) ? expected : peer ?? expected;
           // B-α：运算定型宽记入注解——`a(i8) + 200` 在 i16 位按 i16 运算，gen 不再按操作数值标签猜宽
           const opScalar = scalarOf(operand);
-          if (opScalar !== null) effect(() => notes.binopTy.set(e, opScalar));
+          if (opScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: opScalar }; });
           if (e.ty === undefined && opScalar !== null) commitTy(e, operand); // S5b1-12：字面量算术按运算定型宽
           checkLit(e.left, operand, env);
           checkLit(e.right, operand, env);
@@ -6772,7 +6752,7 @@ export function checkDeclRules(
           const rhsWant = rt ?? lhsWant;
           // B-α：移位结果宽随左操作数定型
           const lhsScalar = scalarOf(lhsWant);
-          if (lhsScalar !== null) effect(() => notes.binopTy.set(e, lhsScalar));
+          if (lhsScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: lhsScalar }; });
           if (e.ty === undefined && lhsScalar !== null) commitTy(e, lhsWant); // S5b1-12：移位结果随左操作数
           checkLit(e.left, lhsWant, env);
           checkLit(e.right, rhsWant, env);
@@ -6810,7 +6790,7 @@ export function checkDeclRules(
         const operand = lt ?? rt;
         // B-α：比较/其余运算同样按检查器定型宽记账（非标量 operand 记 null 不注解）
         const defScalar = scalarOf(operand);
-        if (defScalar !== null) effect(() => notes.binopTy.set(e, defScalar));
+        if (defScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: defScalar }; });
         checkLit(e.left, operand, env);
         checkLit(e.right, operand, env);
         return;
@@ -6869,9 +6849,6 @@ export function checkDeclRules(
           }
           for (const [i, a] of e.args.entries()) {
             const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
-            if (want !== OPAQUE && iterCallInfo(a.value, env) === null) {
-              noteDynSrc(want, a.value, env);
-            }
             // S5b1-5（第 5 类值位置）：管道实参走 check——iter 调用 E0349 已报闸、OPAQUE 位自退
             check(a.value, want, env, `第 ${i + 1} 个实参`, iterCallInfo(a.value, env) === null);
           }
@@ -6979,9 +6956,6 @@ export function checkDeclRules(
         for (const [i, a] of e.args.entries()) {
           const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
           // P-23：实参为 iter fn 调用时 E0349 已报——跳过相容级联
-          if (want !== OPAQUE && iterCallInfo(a.value, env) === null) {
-            noteDynSrc(want, a.value, env);
-          }
           // S5b1-5（第 5 类值位置）：实参走 check——iter 闸与 OPAQUE 自退同旧
           check(a.value, want, env, `第 ${i + 1} 个实参`, iterCallInfo(a.value, env) === null);
         }
@@ -6999,9 +6973,6 @@ export function checkDeclRules(
             ? { kind: "TypeName", path: [h.name], segArgs: [[]], span: h.span } as TypeName
             : h.kind === "ArrayHead" ? h.elem : OPAQUE;
           for (const a of e.init.items) {
-            if (want !== OPAQUE) {
-              noteDynSrc(want, a, env);
-            }
             // S5b1-5（第 8 类值位置）：位置初始化项走 check（OPAQUE 自退同旧闸）
             check(a, want, env, "构造初始化项");
           }
@@ -7140,9 +7111,6 @@ export function checkDeclRules(
                 }
               }
             }
-            if (ft !== null) {
-              noteDynSrc(ft, fi.value, env); // §4.3 构造字段位擦除入口（验收 B3）
-            }
             // S5b1-5（第 8 类值位置）：构造字段初值走 check（OPAQUE 自退同旧闸）
             check(fi.value, ft ?? OPAQUE, env, `字段 ${fi.name}`);
           }
@@ -7153,9 +7121,6 @@ export function checkDeclRules(
                 ?? variantOf(h.type)?.variant.recordPayload?.find((x) => x.name === "fill")?.type
                 ?? OPAQUE
               : OPAQUE;
-          if (want !== OPAQUE) {
-            noteDynSrc(want, e.init.value, env);
-          }
           // S5b1-5（第 8 类值位置）：填充值走 check——fill 与初始化项同权（S2.1 验收 B4）
           check(e.init.value, want, env, "填充值");
         }
@@ -7252,9 +7217,6 @@ export function checkDeclRules(
           if (e.ret !== null && scalarOf(e.ret.type) !== "void") checkReturnExits("闭包", e.ret.type, e.body, e.span, env, false);
           blockLits(e.body, e.ret?.type ?? null, env);
         } else {
-          if (e.ret !== null) {
-            noteDynSrc(e.ret.type, e.body, env);
-          }
           // S5b1-5（第 6 类值位置）：箭头体走 check——compatGate 沿用「纯字面量体交 checkLit 裁定」闸
           check(e.body, e.ret?.type ?? null, env, "闭包返回值", e.ret !== null && !literalOnly(e.body));
         }
@@ -7386,7 +7348,6 @@ export function checkDeclRules(
   const blockLits = (b: Block, tailExpected: TypeExpr | null, env: Map<string, TypeExpr>): void => {
     for (const s of b.stmts) stmtCheck(s, env);
     if (b.tail) {
-      if (tailExpected !== null && tailExpected !== OPAQUE) noteDynSrc(tailExpected, b.tail, env);
       checkLit(b.tail, tailExpected, env);
       if (tailExpected === null) commitDiscardedTy(b.tail, env);
     }
@@ -7429,9 +7390,6 @@ export function checkDeclRules(
         // P-23：初值含 iter fn 调用时 E0349 已报（含剥壳/链式/分支值位）——跳过 E0311/相容级联
         const iterInit = containsIterCall(s.value, env);
         if (simpleBind && s.typeAnn === null && !isNominal(s.value) && !iterInit) diag(E0311, `绑定的结果类型在本行不可见`, s.span);
-        if (s.typeAnn !== null && !iterInit) {
-          noteDynSrc(s.typeAnn, s.value, env);
-        }
         // S5b1-3（第 1 类值位置）：绑定初值改走唯一 check 入口——兼容+规则在绑定前完成
         // （初值表达式的作用域本就不含本绑定名，check 先于 env.set 是作用域修正而非行为变更；
         //   compatGate 沿用旧闸：iterInit 时 E0349 已报，不再跑兼容/级联）
@@ -7487,7 +7445,6 @@ export function checkDeclRules(
               // S5b1-9（台账 D32）：[]= 重载的下标与赋值值是算符调用的实参位（core/01 §1.4 第 1 条
               // “赋值、实参”），按形参类型做兼容检查
               check(lastIdxSeg.index, idxWant ?? OPAQUE, env, "[]= 下标实参");
-              if (valWant !== null) noteDynSrc(valWant, s.value, env);
               check(s.value, valWant ?? OPAQUE, env, "[]= 赋值");
               return;
             }
@@ -7537,7 +7494,6 @@ export function checkDeclRules(
                 );
               }
               const rhsWant = substSelf(opFn.params[1]?.type ?? null, lt);
-              if (rhsWant !== null) noteDynSrc(rhsWant, s.value, env);
               // S5b1-9（台账 D32）：op= 重载的右值是算符调用的实参位，按形参类型做兼容检查
               check(s.value, rhsWant ?? OPAQUE, env, "op= 右值");
               for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);
@@ -7560,9 +7516,6 @@ export function checkDeclRules(
         }
         // 目标类型不可见（未声明/推不出）按 Q4 免报：OPAQUE 约束字面量
         if (lt === null) skip("assign", "capability", siteOf(s.span));
-        else {
-          noteDynSrc(lt, s.value, env);
-        }
         // S5b1-3（第 4 类值位置）：`=`/`op=` 右值走 check——want 为 OPAQUE 时兼容位自退（旧闸同效）
         check(s.value, lt ?? OPAQUE, env, s.op === "=" ? "赋值" : "复合赋值");
         for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);
@@ -7572,7 +7525,6 @@ export function checkDeclRules(
         if (s.value) {
           // P-23：返回值为 iter fn 调用时 E0349 已报——跳过相容级联
           const noIter = iterCallInfo(s.value, env) === null;
-          if (noIter) noteDynSrc(ctx.ret, s.value, env);
           // `-> T ! E` 体内 return g() 可转发可失败调用；ctx.ret 只存 T，compatWant 补回错误位
           // S5b1-3（第 6 类值位置）：返回值走 check
           check(
@@ -7632,7 +7584,7 @@ export function checkDeclRules(
           elemTy = want;
         } else if (iterInfo !== null) {
           // B-α：iter fn 调用作 for 源记入注解——desugar 宿主归一化与 gen 元数判定只消费本表
-          effect(() => notes.forIter.set(s, { binary: iterInfo.binary }));
+          effect(() => { (s as { iterFn?: { binary: boolean } }).iterFn = { binary: iterInfo.binary }; });
           // P-23 §2.3：`iter fn` 调用仅可作为借用 for 迭代源——own 位与元数不配一律拒绝
           const callee = (iter as Extract<Expr, { kind: "CallExpr" }>).callee as Extract<Expr, { kind: "FieldExpr" }>;
           if (anyOwn) {

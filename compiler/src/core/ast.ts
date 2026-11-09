@@ -25,7 +25,7 @@ interface ExprBase extends Node {
    * 带类型的 Core（R15 S5 设计 §3.1）：只由 decl_check 写。`ty` 是该表达式求值所得的类型
    * （转换之前）；`coerce` 是进入去向时的隐式转换链（S5b1 起写）；`inst` 是调用点、构造点的实例化。
    * 这三个字段不是语法子树：反射遍历一律跳过 `NON_CHILD_KEYS`。
-   * S5a：`ty`、`inst` 与 sema_notes 并行写入，下游尚不读取（零差异）。
+   * S5c 起 gen、borrow_cfg 只读这些字段（sema_notes 已删除）。
    */
   readonly ty?: Ty;
   readonly coerce?: readonly Coercion[];
@@ -44,7 +44,7 @@ export type Coercion =
   | { readonly kind: "ToDyn"; readonly trait: TypeName; readonly mut: boolean; readonly eraseTy: Ty; readonly to: Ty }
   | { readonly kind: "ToHeapDyn"; readonly trait: TypeName; readonly eraseTy: Ty; readonly to: Ty };
 
-/** 调用点泛型实例化（字段同 sema_notes 的 CallInstNote；S5c 删除 sema_notes 后以此为准） */
+/** 调用点泛型实例化 */
 export interface CallInst {
   readonly recvTy: TypeExpr | null;
   readonly implArgs: readonly TypeExpr[];
@@ -53,17 +53,21 @@ export interface CallInst {
   readonly implId?: string;
 }
 
-/** 调用点、构造点的实例化：`call` 取代 sema_notes 的 callInst，`ctor` 取代 ctorInst */
+/**
+ * 调用点、构造点的实例化（S5c-3 起是唯一载体，sema_notes 已删除）：`call` 是调用点的泛型实例化，
+ * `ctor` 是构造头的类型实参，`binop` 是二元运算的运算宽（运算即对内建算符的调用：`a(i8) + 200` 在 `i16` 位按 `i16` 运算）
+ */
 export interface Inst {
   readonly call?: CallInst;
   readonly ctor?: readonly TypeExpr[];
+  readonly binop?: string;
 }
 
 /**
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（S4 零差异基准的一部分，S5a 不改它们的遍历方式）。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn"]);
 
 /**
  * S5b0：`Ty` 的严格结构相等（S5 设计 §3.2 第 3 条）。两侧须已经 `normalizeTy`；不看 span，
@@ -616,6 +620,8 @@ export interface ForStmt extends Node {
   readonly iterMode: "own" | null; // in own c
   readonly iter: Expr;
   readonly body: Block;
+  /** S5c-3：检查器判定迭代源是 `iter fn` 调用时写入（`binary`：二元负载）；取代 sema_notes 的 forIter */
+  readonly iterFn?: { readonly binary: boolean };
 }
 export interface WhileStmt extends Node {
   readonly kind: "WhileStmt";

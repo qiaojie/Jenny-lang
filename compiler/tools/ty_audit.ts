@@ -27,7 +27,6 @@ import { coreOf } from "../src/core/lower.ts";
 import type { CoreType } from "../src/core/types.ts";
 import type { ModuleFile } from "../src/frontend/surface_ast.ts";
 import { resolveModule, type PathKind } from "../src/resolve/resolver.ts";
-import { semaNotesOf } from "../src/sema/sema_notes.ts";
 import type { BcExpr } from "../src/verify/borrow_cfg/ir.ts";
 import { tyWriteAudit } from "../src/verify/decl_check.ts";
 import { inferTypeAudit } from "../src/verify/ownership_checker.ts";
@@ -237,9 +236,20 @@ function auditUnit(u: Unit): void {
       let cur = outer as Expr;
       while (cur.kind === "FieldExpr") { extFirst.set(cur, kind); cur = cur.target; }
     }
-    const notes = semaNotesOf(cf);
+    // S5c-3：sema_notes 已删除；for 的 iter fn 源读 ForStmt.iterFn
     const forIterCalls = new Set<object>();
-    if (notes !== null) for (const st of notes.forIter.keys()) forIterCalls.add((st as unknown as { iter: object }).iter);
+    {
+      const seenF = new Set<object>();
+      const scan = (v: unknown): void => {
+        if (v === null || typeof v !== "object" || seenF.has(v)) return;
+        seenF.add(v);
+        if (Array.isArray(v)) { for (const x of v) scan(x); return; }
+        const o = v as Record<string, unknown>;
+        if (o.kind === "ForStmt" && o.iterFn !== undefined) forIterCalls.add(o.iter as object);
+        for (const [k, x] of Object.entries(o)) if (!NON_CHILD_KEYS.has(k)) scan(x);
+      };
+      scan(cf);
+    }
 
     const seen = new Set<object>();
     const walk = (v: unknown, parentKind: string | null, key: string | null, parent: Record<string, unknown> | null): void => {
@@ -277,16 +287,6 @@ function auditUnit(u: Unit): void {
           if (pk !== undefined) {
             bump(stats.external, `${pk}/${k}`);
             sites.external.push(`${site(u.id, e)} ${k} [${pk}]`);
-          }
-        }
-        // inst 与 sema_notes
-        if (notes !== null) {
-          const ci = notes.callInst.get(e);
-          const ct = notes.ctorInst.get(e);
-          if (ci !== undefined || ct !== undefined || e.inst !== undefined) {
-            const same = keyOf(ci?.v ?? null) === keyOf(e.inst?.call ?? null) && keyOf(ct?.v ?? null) === keyOf(e.inst?.ctor ?? null);
-            bump(stats.inst, same ? "一致" : "不一致");
-            if (!same && sites.instDiff.length < 100) sites.instDiff.push(site(u.id, e));
           }
         }
       }
@@ -379,7 +379,6 @@ table("外部不透明候选：缺 ty 且根在导入成员 / 模块路径上", 
 console.log(`\n**typeOf 求值**：${stats.writes.total} 次；同一节点非空结果互不相同（冲突）${stats.writes.conflict} 个，时而推不出、时而推得出 ${stats.writes.flip} 个（全部单元，含被拒绝的）。`);
 table("ty 与 gen.exprDeclType", stats.declType);
 table("ty 与 ownership_checker.inferType（CoreType 形态比较）", stats.infer);
-table("inst 与 sema_notes（callInst / ctorInst）", stats.inst);
 
 if (showSites > 0) {
   const list = (title: string, xs: readonly string[]): void => {
@@ -391,6 +390,5 @@ if (showSites > 0) {
   list("写入冲突 / 时有时无", sites.conflict);
   list("ty ≠ exprDeclType", sites.declTypeDiff);
   list("ty ≠ inferType", sites.inferDiff);
-  list("inst ≠ sema_notes", sites.instDiff);
   for (const [k, xs] of [...sites.missing.entries()].sort()) list(`缺 ty：${k}`, xs);
 }

@@ -44,8 +44,7 @@ import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { coreOf } from "../../core/lower.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
 import { canonicalTypeParts, evalLayout, evalTypeId, type TypeQueryContext } from "../../sema/type_id.ts";
-import { semaNotesOf, type SemaNotes } from "../../sema/sema_notes.ts";
-import { checkDeclRules, expandAliasWithMap, patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check.ts";
+import { checkDeclRules, expandAliasWithMap, patOfType, serPat, typedCore, type ImplPat, type ImplPatArg } from "../../verify/decl_check.ts";
 
 /** 生成入口的输入：Surface 模块（与检查器同一份解析结果；generate 内经 coreOf 取 Core） */
 export interface GenInput {
@@ -260,7 +259,6 @@ export class JsGen {
   private readonly uncheckSeqs = new Set<string>(); // uncheck 列出序列名（下标走 rt.uindex）
   private readonly unsupported: string[] = [];
   /** B-α：当前文件的检查器注解表（iter 源元数、运算定型宽）——无注解时回退推导路径 */
-  private notes: SemaNotes | null = null;
 
   // ---- 入口 ------------------------------------------------------------------
 
@@ -285,17 +283,15 @@ export class JsGen {
     }
     for (const inp of inputs) {
       this.file = inp.file;
-      // B-α：检查器注解随文件切换——iter 源元数与运算定型宽只消费本表
-      this.notes = semaNotesOf(inp.ast);
-      if (this.notes === null) {
-        // R7-B4：`jenny run` / `load` 路径不经 checkModuleReport——就地跑检查器取注解
-        // （忽略诊断，只为 B-α 表）；检查器自身异常不阻断生成，缺注解的泛型调用走 unrunnable
+      // S5c-3：只读带类型 Core 的节点字段（`ty`、`coerce`、`inst`、`iterFn`），sema_notes 已删除
+      if (!typedCore.has(inp.ast)) {
+        // R7-B4：`jenny run` / `load` 路径不经 checkModuleReport——就地跑检查器给 Core 定型
+        // （忽略诊断）；检查器自身异常不阻断生成，缺实例化的泛型调用走 unrunnable
         try {
           checkDeclRules(inp.ast, inputs.filter((x) => x !== inp).map((x) => x.ast), null, []);
         } catch {
-          // 忽略：拿不到注解的调用点按缺注解处理
+          // 忽略：拿不到实例化的调用点按缺实例化处理
         }
-        this.notes = semaNotesOf(inp.ast);
       }
       for (const it of inp.ast.items) {
         if (it.kind === "FnDecl" && it.body !== null) this.emitFn(it, null);
@@ -1974,7 +1970,7 @@ export class JsGen {
     // 一元负载等价直接遍历接收者，二元负载（声明返回顶层元组）配双绑定
     // B-α：iter 调用元数优先吃检查器注解；无注解（未经检查路径）回退 iterCallSig 推导
     // 加了括号的 iter 调用不是迭代源（next/00 §7.2，S4 设计 §2 表第 1 处；检查器已报 E0349），不回退推导
-    const iterSig = this.notes?.forIter.get(s) ?? (it.grouped ? null : this.iterCallSig(it));
+    const iterSig = s.iterFn ?? (it.grouped ? null : this.iterCallSig(it));
     if (iterSig !== null) {
       it = ((it as Extract<Expr, { kind: "CallExpr" }>).callee as Extract<Expr, { kind: "FieldExpr" }>).target;
       indexed = iterSig.binary;
@@ -2354,10 +2350,8 @@ export class JsGen {
           args: e.args.map((a, i) => (i === pipe.leftIndex ? { ...a, mode: insMode } : a)),
           span: e.span,
         };
-        for (const tbl of [this.notes?.callInst, this.notes?.ctorInst]) {
-          const n = tbl?.get(e);
-          if (n !== undefined) (tbl as unknown as Map<Expr, typeof n>).set(callExpr, n);
-        }
+        // 合成节点带上原调用的带类型字段（实例化、类型），下游照常读
+        Object.assign(callExpr as object, { inst: e.inst, ty: e.ty });
         return { code: this.call(callExpr, want), isPlace: false };
       }
       case "PropagateExpr": {
@@ -2566,6 +2560,20 @@ export class JsGen {
     return c !== undefined && c.kind === "ToDyn" ? c : null;
   }
 
+  /** 擦除源类型：叶子 ToDyn 的 `eraseTy`；壳取首个带 ToDyn 的臂（字面量、右值臂由外层擦除，要它的字典提示） */
+  private dynEraseTy(e: Expr): TypeExpr | null {
+    const c = this.leafDyn(e);
+    if (c !== null) return c.eraseTy;
+    const sh = shellOf(e);
+    if (sh === null) return null;
+    for (const a of sh.arms) {
+      const v = armValue(a);
+      const t = v === null ? null : this.dynEraseTy(v);
+      if (t !== null) return t;
+    }
+    return null;
+  }
+
   /** S5c-1：壳的某个臂（递归）在叶子上带 ToDyn——壳的值要进栈 dyn 去向，外层按擦除位处理 */
   private shellHasDyn(e: Expr): boolean {
     const sh = shellOf(e);
@@ -2593,7 +2601,7 @@ export class JsGen {
 
   /** 检查器在擦除点记下的源类型（叶子上 ToDyn 的 `eraseTy`，没有再看注解表）。没有记录就不猜。 */
   private dynHintArg(e: Expr): string {
-    const ty = this.leafDyn(e)?.eraseTy ?? this.notes?.dynSrc.get(e) ?? null;
+    const ty = this.dynEraseTy(e);
     if (ty === null || ty.kind !== "TypeSlice") return "";
     const hint = this.dictCode(ty, null, this.site(e.span));
     return hint !== null ? `, ${hint}` : "";
@@ -2703,7 +2711,7 @@ export class JsGen {
       }
     }
     // B-α：检查器定型宽注解优先——`a(i8) + 200` 在 i16 位按 i16 发射，不按值标签猜
-    const ann = this.notes?.binopTy.get(e);
+    const ann = e.inst?.binop;
     if (ann !== undefined) {
       return { code: this.tmp(`rt.binopForType(${JSON.stringify(ann)}, ${JSON.stringify(e.op)}, ${l}, ${r}, ${st})`), isPlace: false };
     }
@@ -2730,10 +2738,10 @@ export class JsGen {
     const owner = this.resolveOwnerName(e.target.name);
     // P-24 IT-5：`W.K`——检查器在唯一候选时直选 impl 常量实体（implId 注解）
     {
-      const implId = this.notes?.callInst.get(e)?.v.implId;
+      const implId = e.inst?.call?.implId;
       const kc = implId !== undefined ? this.implConstJs.get(`${implId}#${e.name}`) : undefined;
       if (kc !== undefined) {
-        const iArgs = (this.notes?.callInst.get(e)?.v.implArgs ?? []).map((a) => this.dictCode(a, null, this.site(e.span)));
+        const iArgs = (e.inst?.call?.implArgs ?? []).map((a) => this.dictCode(a, null, this.site(e.span)));
         if (iArgs.every((x) => x !== null)) {
           return { code: this.tmp(`rt.copy(${kc.js}(${iArgs.join(", ")}))`), isPlace: false };
         }
@@ -2989,7 +2997,7 @@ export class JsGen {
   /** R7-B2 / R9-M5：泛型自由函数的前导 `[__td…, __ts…]`——字典只来自检查器注解（调用点或作值点），
       无注解/长度不符按 fail-closed 返回 unrunnable 代码 */
   private genericFnLead(f: FnInfo, tps: readonly TypeParam[], e: Expr, st: string): string[] | string {
-    const n = this.notes?.callInst.get(e)?.v ?? null;
+    const n = e.inst?.call ?? null;
     if (n === null || n.dictArgs.length < tps.length) {
       return this.unr(`泛型函数 ${f.decl.name} 缺检查器实例化注解`);
     }
@@ -3047,7 +3055,7 @@ export class JsGen {
     staticOwner: string | null,
   ): string | null {
     let key: string | null = staticOwner;
-    const note = this.notes?.callInst.get(e)?.v ?? null;
+    const note = e.inst?.call ?? null;
     if (key === null) {
       let recvTy = note?.recvTy ?? this.exprDeclType(c.target);
       if (recvTy?.kind === "TypeRef" && recvTy.ctor === "heap") recvTy = recvTy.inner;
@@ -3095,7 +3103,7 @@ export class JsGen {
 
   /** R7-B2：调用点注解的方法层字典 → `[dict, …]` 代码；无注解返回 null（调用方按情形决定走原路径或 unrunnable） */
   private callDicts(e: Expr, st: string): string | null {
-    const n = this.notes?.callInst.get(e)?.v ?? null;
+    const n = e.inst?.call ?? null;
     if (n === null || n.dictArgs.length === 0) return null;
     const codes = n.dictArgs.map((a) => this.dictCode(a, null, st));
     if (codes.some((x) => x === null)) return `(() => { throw new J.Unrunnable("泛型方法注解实参无法发射字典"); })()`;
@@ -3104,7 +3112,7 @@ export class JsGen {
 
   /** R7-B2：静态直发路径的 __td 序前导字典（impl 层在前、方法层在后）；无注解返回 null */
   private callLead(e: Expr, st: string): string | null {
-    const n = this.notes?.callInst.get(e)?.v ?? null;
+    const n = e.inst?.call ?? null;
     if (n === null || n.recvDicts) return null;
     const all = [...n.implArgs, ...n.dictArgs];
     if (all.length === 0) return null;
@@ -3115,7 +3123,7 @@ export class JsGen {
 
   /** R7-B2：构造点注解的属主实参 → 值的实例字典数组代码；无注解返回 null（调用方决定兜底） */
   private ctorDicts(e: Expr, st: string): string | null {
-    const n = this.notes?.ctorInst.get(e)?.v ?? null;
+    const n = e.inst?.ctor ?? null;
     if (n === null) return null;
     const codes = n.map((a) => this.dictCode(a, null, st));
     if (codes.some((x) => x === null)) return `(() => { throw new J.Unrunnable("泛型构造注解实参无法发射字典"); })()`;
@@ -3199,7 +3207,7 @@ export class JsGen {
         // R7-B2/R7-B5：关联函数前导字典（callInst 的 impl+方法层全序；Vec.new 等内建构造取 ctorInst）
         const dd = this.callLead(e, st);
         const cd = dd ?? this.ctorDicts(e, st);
-        const statNote = this.notes?.callInst.get(e)?.v ?? null;
+        const statNote = e.inst?.call ?? null;
         const statInfos = this.methods.get(owner)?.get(c.name);
         const statInfo = statNote?.implId !== undefined
           ? statInfos?.find((i) => i.implId === statNote.implId)
@@ -3257,7 +3265,7 @@ export class JsGen {
         return this.tmp(`rt.callBound(__td${recvTpIdx}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scFull}${dd !== null ? `, ${dd}` : ""})`);
       }
       // fn 类型字段（`w.hf(n)` 的 hf: fn(isize) -> i64）是字段中的函数值调用，不走方法分派（S2.1b-3 复验）
-      const recvDeclTy = this.exprDeclType(c.target) ?? this.notes?.callInst.get(e)?.v.recvTy ?? null;
+      const recvDeclTy = this.exprDeclType(c.target) ?? e.inst?.call?.recvTy ?? null;
       if (recvDeclTy !== null && this.memberTy(recvDeclTy, c.name)?.kind === "TypeFn") {
         const fv = this.tmp(this.gp(c).code);
         return this.tmp(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`);

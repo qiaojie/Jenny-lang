@@ -18,7 +18,6 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { loadPackage } from "../../src/module/package.ts";
 import { checkModule } from "../../src/sema/check.ts";
-import { semaNotesOf } from "../../src/sema/sema_notes.ts";
 import { probeInvariantCheck } from "../../src/verify/decl_check.ts";
 import { probeBegin, probeEnd, probing } from "../../src/verify/skip_audit.ts";
 
@@ -57,8 +56,8 @@ function exprs(root: unknown): Expr[] {
 const tyName = (e: Expr): string | null =>
   e.ty?.kind === "TypeName" ? e.ty.path.join(".") : e.ty === undefined ? null : e.ty.kind;
 
-test("NON_CHILD_KEYS：span、ty、coerce、inst；S4 的 grouped、pipe 不在其中（S5a 不改它们的遍历）", () => {
-  assert.deepEqual([...NON_CHILD_KEYS].sort(), ["coerce", "inst", "span", "ty"]);
+test("NON_CHILD_KEYS：span、ty、coerce、inst、iterFn（S5c-3）；S4 的 grouped、pipe 不在其中（S5a 不改它们的遍历）", () => {
+  assert.deepEqual([...NON_CHILD_KEYS].sort(), ["coerce", "inst", "iterFn", "span", "ty"]);
 });
 
 test("ty：typeOf 推出的类型写到 Core 节点上（二元运算、局部名、调用）", () => {
@@ -73,14 +72,13 @@ test("ty：typeOf 推出的类型写到 Core 节点上（二元运算、局部�
   assert.equal(tyName(call), "i64");
 });
 
-test("inst：泛型调用点的实例化与 sema_notes 的 callInst 同时写入、内容相同", () => {
+test("inst：泛型调用点的实例化写在调用节点上（S5c-3 起是唯一载体）", () => {
   const r = check([{ name: "t.jn", text: "fn id<T>(x: T) -> T { return x }\nfn f(n: i64) -> i64 {\n  return id(n)\n}\n" }]);
   assert.equal(r.verdict, "accepted", r.codes.join(","));
   const call = exprs(r.cores[0]).find((e) => e.kind === "CallExpr");
   assert.ok(call !== undefined && call.inst?.call !== undefined, "调用点应带 inst.call");
-  const note = semaNotesOf(r.cores[0]!)?.callInst.get(call);
-  assert.ok(note !== undefined);
-  assert.equal(call.inst.call, note.v);
+  // S5c-3：sema_notes 已删除，inst 是唯一载体
+  assert.deepEqual(call.inst.call.dictArgs.map((t) => (t.kind === "TypeName" ? t.path.join(".") : t.kind)), ["i64"]);
 });
 
 test("反射遍历跳过 ty：.jni 的 trait 契约没挂 ty、.jn 的 impl 契约挂了，关系域比较照旧，不误报 E0507（附录 T S5-T1 例一）", () => {
