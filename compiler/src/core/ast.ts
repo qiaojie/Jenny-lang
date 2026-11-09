@@ -37,8 +37,8 @@ interface ExprBase extends Node {
   readonly ext?: ExtSource;
 }
 
-/** 外部不透明的来源：`import c` 别名、未装载的包（导入名）、类型位置的未声明名（台账 D29） */
-export type ExtSource = "import_c" | "package" | "undeclared";
+/** 外部不透明的来源：`import c` 别名，或导入的包成员（未装载的包）。未声明的裸名是 E0347（台账 D29），不再是一种来源 */
+export type ExtSource = "import_c" | "package";
 
 /** S5 的类型表示：规范化后的 TypeExpr（S5 设计 §3.2；规范化修复在 S5b0） */
 export type Ty = TypeExpr;

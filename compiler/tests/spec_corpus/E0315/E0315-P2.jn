@@ -1,11 +1,11 @@
 // case: E0315-P2
-// spec: core/01 §1.2（E0315 只管已知不可构造头）；Q4 未知名不透明；S1.1 验收 B4 回归
+// spec: core/01 §1.2（E0315 只管已知不可构造头）；Q4 未知名不透明；S1.1 验收 B4 回归；2026-11-09 R15 台账 D29：未声明的裸名一律 E0347，`Foo` 改为成员导入的外部类型
 // expect: -
 // mode: run
 // milestone: M3
 // exec: skip 跨模块类型 geo.shapes.Point 驱动未装载包
 
-import geo.shapes.{Point}
+import geo.shapes.{Point, Foo}
 
 fn f() -> i64 {
   val p: Point = Point { x: 1, y: 2 }

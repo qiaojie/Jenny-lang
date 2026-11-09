@@ -493,7 +493,7 @@ fn good(mut v: Vec<Item>, i: i64) {
 test("T18 外部成员：推不出的外部调用显式定型，不报诊断，unknownSites 为 0", () => {
   const r = checkModuleReport(
     parseSrc(`
-import ext.{mystery_call, unknown_fn}
+import ext.{mystery_call, unknown_fn, UnknownT}
 fn f(x: UnknownT) {
   match mystery_call() { y -> { } }
   match unknown_fn(x) { z -> { } }

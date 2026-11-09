@@ -5767,7 +5767,10 @@ export function checkDeclRules(
   const importedNames = new Set<string>();
   /** `import c "…" as m` 的别名（外部不透明按来源计数，S5e） */
   const importCAliases = new Set<string>();
-  /** S5e：外部不透明节点的来源——根名是 `import c` 别名、是导入名（未装载的包），否则是类型位置的未声明名（台账 D29） */
+  /**
+   * S5e：外部不透明节点的来源——根名是 `import c` 别名（`import_c`），否则是导入的包成员（`package`：根名是导入名，或根是
+   * 局部值而它的类型来自导入的外部类型）。类型 / 构造位置的未声明裸名一律 E0347（台账 D29，resolver 报），不再有"未声明"来源
+   */
   const extSourceOf = (e: Expr): ExtSource => {
     let cur: Expr = e;
     for (;;) {
@@ -5777,8 +5780,7 @@ export function checkDeclRules(
       else break;
     }
     if (cur.kind === "IdentExpr" && importCAliases.has(cur.name)) return "import_c";
-    if (cur.kind === "IdentExpr" && importedNames.has(cur.name)) return "package";
-    return "undeclared";
+    return "package";
   };
   for (const f of [file, ...blueprints]) {
     for (const d of f.items) {

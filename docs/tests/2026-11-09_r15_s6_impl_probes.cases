@@ -72,3 +72,9 @@ fn inc(x: i64) -> i64 { return x + 1 }
 struct S { cb: fn(i64) -> i64 }
 impl S { fn m(self, x: i64) -> i64 { return x + 100 } }
 fn f() -> i64 { val s = S { cb: inc }; return (s.cb)(1) * 1000 + s.m(1) }
+// D29（S6-4）：类型 / 构造位置的未声明裸名
+//# DY1 | 拒绝 E0347 | 原 E0315-P2 的 g()：未导入、未声明的裸名 Foo 作构造头（台账 D29）
+import geo.shapes.{Point}
+fn f() -> i64 { val q = Foo { kind: 1 }; return q.kind }
+//# DY2 | 拒绝 E0347 | 未声明的裸名作形参类型（台账 D29，E29 `E0347/param` 的写法）
+fn f(x: Nope) -> i64 { return 0 }

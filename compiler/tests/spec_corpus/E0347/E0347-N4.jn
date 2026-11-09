@@ -1,0 +1,9 @@
+// case: E0347-N4
+// spec: surface/02 §7 第 7 条（台账 D29）：限定名的首段也必须可见——没有导入的 `zz` 不能当模块用；外部类型要成员导入或经已导入模块限定
+// expect: E0347
+// mode: run
+// milestone: M3
+
+import geo.shapes
+fn g1(a: zz.Foo) { }
+fn g2() { val q = zz.Foo { k: 1 } }

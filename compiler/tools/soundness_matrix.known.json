@@ -2,13 +2,5 @@
   "view_miss": [],
   "view_false_reject": [],
   "type_miss": [],
-  "rule_miss": [
-    "E0347/ctor_head",
-    "E0347/field",
-    "E0347/generic_arg",
-    "E0347/impl_target",
-    "E0347/new_head",
-    "E0347/param",
-    "E0347/trait_bound"
-  ]
+  "rule_miss": []
 }

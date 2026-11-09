@@ -8,7 +8,8 @@
 // 名字四类：值绑定 / 值声明（自由函数、常量、成员导入）/ 类型 / 模块。蓝图不可用
 // 的外部成员登记为 external（种类未知，迁移计划 Q2）：唯一性照常检查，以它为首段
 // 的路径按 opaque 处理。值位置的名字在可见作用域里找不到时报 E0347（S1.6，surface/02
-// §7 第 7 条）；desugar 仍按字段链处理，不连带其他诊断。
+// §7 第 7 条）；类型 / 构造位置的未声明裸名同样报 E0347（台账 D29，2026-11-09 用户裁定：外部不透明类型须经已导入模块
+// 限定，`m.Foo`）；desugar 仍按字段链处理，不连带其他诊断。
 // ============================================================================
 
 import { NON_CHILD_KEYS } from "../core/ast.ts";
@@ -16,6 +17,7 @@ import type { SourceSpan } from "../frontend/span.ts";
 import type { Block, Expr, FnDecl, ModuleFile, Pattern, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_ERRORS, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
+import { DEFERRED_HOSTS } from "../verify/predicates.ts";
 
 export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";
 
@@ -54,6 +56,11 @@ const PRELUDE_TYPES = [
   ...PRELUDE_BUILTIN_NAMES,
 ];
 const PRELUDE_MODULES = ["std"];
+/**
+ * 类型位置的内建名：不是 prelude 的"声明"，但不能报未声明——`void` / `never`；写了 Rust 式 `Option` / `Result` 的另有专码
+ * （E0107）；特性未放开的延迟域属主名（类型位出现归 E0109）
+ */
+const TYPE_POSITION_BUILTINS: ReadonlySet<string> = new Set(["void", "never", "Option", "Result", ...DEFERRED_HOSTS]);
 /** 值位置的内建名：不进作用域（不参与唯一性），只用于 E0347 放行。 */
 const VALUE_BUILTINS: ReadonlySet<string> = new Set([
   "assert",
@@ -114,6 +121,11 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     }
     moduleScope.names.set(name, kind);
   };
+  /** 已导入模块的完整路径（`import foo.bar.{X}` 与 `import foo.bar` 都是 [foo, bar]），类型位置的多段路径用它限定 */
+  const importPaths: (readonly string[])[] = [];
+  for (const f of [...blueprints, file]) {
+    for (const d of f.items) if (d.kind === "ImportDecl" && d.path.length > 0) importPaths.push(d.path);
+  }
   for (const f of blueprints) {
     for (const d of f.items) collectTop(d, (n, k, s) => declareModuleLevel(n, k, s, false), variants);
   }
@@ -145,6 +157,12 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
 
   // ---------------- 类型 ----------------
   const checkTypeName = (stack: readonly Scope[], t: TypeName): void => {
+    // 台账 D29：类型 / 构造位置的首段必须在可见作用域里（本模块或蓝图的声明、泛型形参、`Self`、prelude、成员导入、
+    // 已导入的模块）。不再有"未声明的裸名算外部成员"的特例
+    // 多段路径可以用已导入模块的完整路径限定：`import foo.bar.{Channel}` 之后的 `foo.bar.Channel`
+    const head = t.path[0]!;
+    const qualifiedByImport = t.path.length > 1 && importPaths.some((p) => p.length < t.path.length && p.every((s, i) => t.path[i] === s));
+    if (lookup(stack, head) === undefined && !TYPE_POSITION_BUILTINS.has(head) && !qualifiedByImport) undeclared(head, t.span);
     // 首段为模块时，模块段携带泛型实参报 E0318（后续段的模块 / 类型边界待蓝图可用后精确化）
     if (lookup(stack, t.path[0]) === "module" && t.segArgs[0].length > 0) {
       diag(E0318, `模块段 \`${t.path[0]}\` 不能带泛型实参`, "把泛型实参写在类型段上，如 `std.codec.Foo<i64>`", t.span);

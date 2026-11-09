@@ -1073,10 +1073,12 @@ const G2_OTHER: { id: string; body: string; ret: string; fret?: string; outcome?
 ];
 
 /** 析构路径载体：drop 钩子断言 impl 字典取到的 sizeof<T>() */
+// R15 S6-4（台账 D29）：`Drop` 不是语言里的 trait（析构钩子是固有 impl 里的 `pub fn drop(own self)`，core/02 §3.4），
+// 原先写成 `impl<T> Drop for G2D<T>` 时 `Drop` 是未声明名，如今报 E0347；改成规范写法
 const G2_DROP_PRE = [
   `struct G2D<T> { v: T }`,
-  `impl<T> Drop for G2D<T> {`,
-  `  fn drop(mut self) { assert(sizeof<T>() == 4) }`,
+  `impl<T> G2D<T> {`,
+  `  pub fn drop(own self) { assert(sizeof<T>() == 4) }`,
   `}`,
 ];
 

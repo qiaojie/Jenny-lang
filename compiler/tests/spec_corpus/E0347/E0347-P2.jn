@@ -1,0 +1,22 @@
+// case: E0347-P2
+// spec: surface/02 §7 第 7 条（台账 D29）：成员导入、已导入模块的末段限定、导入路径的完整限定、本模块声明、类型形参、Self、Option 以外的 prelude 名，在类型 / 构造位置都可见
+// expect: -
+// mode: run
+// milestone: M3
+// exec: skip 跨模块类型 geo.shapes.* 驱动未装载包
+
+import geo.shapes
+import geo.extra.{Foo}
+
+struct Local { v: i64 }
+trait Show { fn show(self) -> i64 }
+impl Show for Local { fn show(self) -> i64 { return self.v } }
+fn t1(a: Foo, b: shapes.Circle, c: geo.shapes.Square, d: Local) -> i64 { return 0 }
+fn t2<T: Show>(x: T) -> i64 { return x.show() }
+fn t3() -> i64 {
+  val q = Foo { k: 1 }
+  val r = shapes.Circle { r: 2 }
+  val s = geo.shapes.Square { w: 3 }
+  val l = Local { v: 4 }
+  return l.v
+}
