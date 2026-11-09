@@ -1,0 +1,15 @@
+// case: E0202-N14
+// spec: core/02 §4.3 共同推论 + core/03 §3.2 块出口款（R15 台账 D40）：借用模式绑定的视图 Origin 经绑定追溯到被匹配的宿主，流出 match 臂后宿主仍被冻结，覆写宿主报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+enum E { A(Vec<i64>), B }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn f() -> i64 {
+    var w: Vec<i64> = mkv7()
+    var e: E = E.A(own mkv7())
+    val t: []i64 = match e { E.A(x) -> { x.as_slice() } _ -> { w.as_slice() } }
+    e = E.B
+    return t[0]
+}

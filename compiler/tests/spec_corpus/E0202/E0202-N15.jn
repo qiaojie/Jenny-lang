@@ -1,0 +1,16 @@
+// case: E0202-N15
+// spec: core/02 §4.3 共同推论 + core/03 §3.2（R15 台账 D40）：`if e is P(x)` 的借用绑定同理，视图流出 if 后移交宿主 `own e` 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+enum E { A(Vec<i64>), B }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: E) -> i64 { return 1 }
+fn f() -> i64 {
+    var w: Vec<i64> = mkv7()
+    var e: E = E.A(own mkv7())
+    val t: []i64 = if e is E.A(x) { x.as_slice() } else { w.as_slice() }
+    val k: i64 = kv(own e)
+    return t[0]
+}

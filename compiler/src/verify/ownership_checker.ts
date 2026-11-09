@@ -282,7 +282,8 @@ class Checker {
     if (td === null) return false;
     if (owned) out.add("temp");
     else if (e.kind === "literal" && e.lit === "string") out.add("static");
-    else out.add(this.isPlaceExpr(e) ? (this.placeRoot(e) ?? "temp") : "temp");
+    else if (this.isPlaceExpr(e)) for (const t of this.placeRootsOrTemp(e)) out.add(t);
+    else out.add("temp");
     if (this.isViewTy(this.tyOf(e))) {
       const saved = this.erasing;
       this.erasing = e;
@@ -647,7 +648,9 @@ class Checker {
       const inf = this.tokInfo(t);
       // core/03 §3.2 块出口款（台账 D39，2026-11-09 用户裁定）：Locals(B) 只计入块内拥有存储的局部绑定（val / var、
       // own 与值拷贝模式绑定）；只借宿主载荷的借用模式绑定（core/02 §4.3，`owned = false`）不拥有存储，来源归属被匹配
-      // 的外层宿主，不算。模式绑定在臂这一层声明，块出口时仍在臂的栈上可查；臂内块里的绑定已弹栈，都是 val / var
+      // 的外层宿主，不算。模式绑定在臂这一层声明，块出口时仍在臂的栈上可查；臂内块里的绑定已弹栈，都是 val / var。
+      // 宿主是位置时，借用模式绑定派生的视图令牌在 `placeRoots` 里已换成宿主的令牌（台账 D40），这里见到的只剩宿主是
+      // 语句级临时值的情形
       if (inf === null || inf.kind !== "local" || inf.seq < armStart) return false;
       const b = this.bindingAt(inf.name, inf.seq);
       return b === null || b.owned;
@@ -1313,7 +1316,7 @@ class Checker {
         const idx0 = e.index.kind === "seq" && e.index.exprs.length === 1 ? e.index.exprs[0]! : e.index;
         const isRangeIdx = idx0.kind === "struct" && (idx0.typeName === "Range" || idx0.typeName === "RangeInclusive");
         if (isRangeIdx && targetTy !== null && targetTy.kind === "array") {
-          out.add(this.placeRoot(e.target) ?? "temp");
+          for (const t of this.placeRootsOrTemp(e.target)) out.add(t);
           return;
         }
         if (!this.isViewTy(targetTy) && this.isViewTy(this.tyOf(e))) {
@@ -1325,8 +1328,7 @@ class Checker {
           const elemTy = targetTy !== null && targetTy.kind === "array" ? targetTy.elem : null;
           if (elemTy !== null && this.isViewTy(elemTy)) this.originOf(e.target, out, true);
           else {
-            const r = this.placeRoot(e.target);
-            out.add(r ?? "temp");
+            for (const t of this.placeRootsOrTemp(e.target)) out.add(t);
           }
           return;
         }
@@ -1396,14 +1398,13 @@ class Checker {
             // S2.1b-2 O4：视图类型初始化器按视图值 Origin 溯源（指针经借用读出），非视图才借位置。
             const it = this.tyOf(c.init);
             if (this.isViewTy(it)) this.originOf(c.init, out);
-            else out.add(this.placeRoot(c.init) ?? "temp");
+            else for (const t of this.placeRootsOrTemp(c.init)) out.add(t);
           } else {
             // 借用捕获绑定本身：视图绑定借出的是指针，来源 = 绑定 Origin；非视图位置借位置
             const b = this.lookup(c.name);
             if (b !== null && this.isViewTy(b.ty)) for (const t of b.origin) out.add(t);
             else {
-              const tok = this.placeRoot({ kind: "ident", name: c.name, span: c.span });
-              if (tok !== null) out.add(tok);
+              for (const t of this.placeRoots({ kind: "ident", name: c.name, span: c.span }) ?? []) out.add(t);
             }
           }
         }
@@ -1429,8 +1430,12 @@ class Checker {
    * 形参根 → place:p[:路径]，局部根 → local:x@seq[:路径]，
    * 非位置（调用 / 字面量结果）→ temp（Temp_stmt，§3.4）。
    * 下标折回根级（元素级精度属 R3，保守冻结整根）。
+   *
+   * 根是借用模式绑定 / 窄化绑定（不拥有存储，`owned = false`，core/02 §4.3）时，位置是被匹配宿主的位置——绑定自己不是
+   * 来源根：取建立绑定时算好的宿主令牌 `lockSrc`（台账 D40），字段路径不接（载荷在宿主里的路径未建模，整根保守）。
+   * 宿主是语句级临时值时 `lockSrc` 为空，宿主的 Live 覆盖整个模式语句，仍按绑定自己的令牌。
    */
-  private placeRoot(e: BcExpr): string | null {
+  private placeRoots(e: BcExpr): string[] | null {
     let cur = e;
     const path: string[] = [];
     for (;;) {
@@ -1449,10 +1454,16 @@ class Checker {
       this.captureGuard(nm, cur.span);
       const b = this.lookup(nm);
       if (b === null) return null;
+      if (!b.owned && b.lockSrc.size > 0) return [...b.lockSrc];
       const suffix = path.length > 0 ? `:${path.join(".")}` : "";
-      return b.isParam ? `place:${b.name}${suffix}` : `local:${b.name}@${b.seq}${suffix}`;
+      return [b.isParam ? `place:${b.name}${suffix}` : `local:${b.name}@${b.seq}${suffix}`];
     }
-    return "temp";
+    return ["temp"];
+  }
+
+  /** `placeRoots` 的出口形：绑定查不到按语句级临时值（`temp`） */
+  private placeRootsOrTemp(e: BcExpr): string[] {
+    return this.placeRoots(e) ?? ["temp"];
   }
 
   /** 令牌根解析：kind / 根名 / 声明序（local）/ 字段路径 */
@@ -1503,14 +1514,12 @@ class Checker {
   private hostLockTokens(host: BcExpr | null): Set<string> {
     const out = new Set<string>();
     if (host === null) return out;
-    const pr = this.placeRoot(host);
-    if (pr !== null && pr !== "temp") out.add(pr);
+    for (const t of this.placeRoots(host) ?? []) if (t !== "temp") out.add(t);
     if (this.isViewTy(this.tyOf(host))) {
       for (const t of this.originSet(host, true).org) out.add(t);
     }
     if (host.kind === "call" && host.callee.kind === "field") {
-      const r = this.placeRoot(host.callee.target);
-      if (r !== null && r !== "temp") out.add(r);
+      for (const t of this.placeRoots(host.callee.target) ?? []) if (t !== "temp") out.add(t);
     }
     return out;
   }
@@ -2041,8 +2050,7 @@ class Checker {
         }
         return [...this.originSet(a, true).org];
       }
-      const r = this.placeRoot(a);
-      return r !== null ? [r] : [];
+      return this.placeRoots(a) ?? [];
     };
     const apply = (t: "in" | "place" | "env" | "static", i: number, d: string): void => {
       const toks = mapTok(t, i);

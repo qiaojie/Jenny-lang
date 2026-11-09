@@ -1,0 +1,17 @@
+// case: E0202-P7
+// spec: core/03 §2 路径规则 + core/02 §4.3 共同推论（R15 台账 D40）：形参宿主的借用模式绑定，视图的来源是 Place(e)（调用方位置），可以随返回值流出
+// expect: -
+// mode: run
+// milestone: M5
+
+enum E { A(Vec<i64>), B }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn g(e: E, fb: []i64) -> []i64 {
+    return match e { E.A(x) -> { x.as_slice() } _ -> { fb } }
+}
+fn f() -> i64 {
+    val e: E = E.A(own mkv7())
+    var w: Vec<i64> = mkv7()
+    val t: []i64 = g(e, w.as_slice())
+    return t[0]
+}
