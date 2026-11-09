@@ -1,0 +1,153 @@
+// R15 S5 验收留出探针（claude-acceptance，2026-11-09）。格式同 r15 探针：`//# ID | 期望 | 说明`，入口 fn f() -> i64。
+// Z* 块出口边界、DO-2 转发与收窄 3 补救（3d4d7f4 之后的 HEAD `6a8190e` 全部符合）；BH* 借用模式绑定的宿主冻结（台账 D40，6a8190e 上 BH1、BH2、BH4 漏报且运行违例）。实施方不要改本文件。
+//# Z1 | 接受 | 臂内结构字段经视图边，来源是外层 a
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: bool = true; val t: []i64 = if c { val h: Hs = Hs { s: a.as_slice() }; h.s } else { a.as_slice() }; return t[0] }
+//# Z2 | 拒绝 E0202 | 臂内局部经函数转手（FlowImpl 带回 {q}）
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: bool = true; val t: []i64 = if c { val q: Vec<i64> = mkv7(); sl(q.as_slice()) } else { a.as_slice() }; return t[0] }
+//# Z3 | 接受 | 臂内局部经函数转手，但来源是外层
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: bool = true; val t: []i64 = if c { val q: i64 = 1; sl(a.as_slice()) } else { a.as_slice() }; return t[0] + q0() }
+fn q0() -> i64 { return 0 }
+//# Z4 | 拒绝 E0202 | 两层嵌套臂，内层臂局部经外层臂流出
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: bool = true; val t: []i64 = if c { if c { val q: Vec<i64> = mkv7(); q.as_slice() } else { a.as_slice() } } else { a.as_slice() }; return t[0] }
+//# Z5 | 拒绝 E0207 | 臂内局部经 return 流出
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn g(c: bool, s: []i64) -> []i64 { return if c { val q: Vec<i64> = mkv7(); q.as_slice() } else { s } }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return g(true, a.as_slice())[0] }
+//# Z6 | 拒绝 E0202 | 值拷贝模式绑定（[2]i64 载荷）的视图流出臂
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+enum E { A([2]i64), B }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val e: E = E.A([3, 4]); val t: []i64 = match e { E.A(x) -> { x.as_slice() } E.B -> { a.as_slice() } }; return t[0] }
+//# Z7 | 接受 | 借用模式绑定（Vec 载荷）的视图流出臂（D39）
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+enum E { A(Vec<i64>), B }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val e: E = E.A(mkv7()); val t: []i64 = match e { E.A(x) -> { x.as_slice() } E.B -> { a.as_slice() } }; return t[0] }
+//# Z8 | 拒绝 E0202 | 借用模式绑定流出臂后，宿主 e 被覆写
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+enum E { A(Vec<i64>), B }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var e: E = E.A(mkv7()); val t: []i64 = match e { E.A(x) -> { x.as_slice() } E.B -> { a.as_slice() } }; e = E.B; return t[0] }
+//# Z9 | 接受 | 临时视图作实参，语句内消费（DO-4 补救）
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); return td(a.as_slice()) }
+//# Z10 | 接受 | 已是 dyn 的值转发，源仍存活（DO-2）
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val d: dyn Tq = s; val e: dyn Tq = d; return e.q() }
+//# Z11 | 拒绝 E0202 | 转发后覆写最初的源 s
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var s: []i64 = a.as_slice(); val d: dyn Tq = s; val e: dyn Tq = d; s = a.as_slice(); return e.q() }
+//# Z12 | 拒绝 E0202 | 臂内局部经块内 val 视图再经 if 臂流出
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: bool = true; val t: []i64 = if c { val q: Vec<i64> = mkv7(); val z: []i64 = q.as_slice(); if c { z } else { a.as_slice() } } else { a.as_slice() }; return t[0] }
+//# Z13 | 拒绝 E0202 | 臂尾 dyn 擦除块内局部，流入外层绑定
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val c: bool = true; val d: dyn Tq = if c { val q: []i64 = a.as_slice(); q } else { s }; return d.q() }
+//# Z14 | 接受 | 臂内块尾值是外层视图的区间切片
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+struct Hs { s: []i64 }
+fn sl(s: []i64) -> []i64 { return s }
+fn td(d: dyn Tq) -> i64 { return d.q() }
+fn gslice(s: []i64) -> i64 { return s[0] }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val c: bool = true; val t: []i64 = if c { val k: i64 = 0; s[0..1] } else { s }; return t[0] }
+//# BH1 | 拒绝 E0202 | 借用模式绑定流出臂后，宿主 e 被覆写
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: E) -> i64 { return 1 }
+enum E { A(Vec<i64>), B }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var e: E = E.A(mkv7()); val t: []i64 = match e { E.A(x) -> { x.as_slice() } E.B -> { a.as_slice() } }; e = E.B; return t[0] }
+//# BH2 | 拒绝 E0202 | 借用模式绑定流出臂后，own 宿主
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: E) -> i64 { return 1 }
+enum E { A(Vec<i64>), B }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var e: E = E.A(mkv7()); val t: []i64 = match e { E.A(x) -> { x.as_slice() } E.B -> { a.as_slice() } }; val k: i64 = kv(own e); return t[0] }
+//# BH3 | 拒绝 E0202 | 臂内（不出臂）借用绑定的视图，覆写宿主后读
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: E) -> i64 { return 1 }
+enum E { A(Vec<i64>), B }
+fn f() -> i64 { var e: E = E.A(mkv7()); match e { E.A(x) -> { val t: []i64 = x.as_slice(); e = E.B; return t[0] } E.B -> { return 0 } } }
+//# BH4 | 拒绝 E0202 | if is 的借用绑定视图出 if，覆写宿主
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn kv(own v: E) -> i64 { return 1 }
+enum E { A(Vec<i64>), B }
+fn f() -> i64 { var a: Vec<i64> = mkv7(); var e: E = E.A(mkv7()); val t: []i64 = if e is E.A(x) { x.as_slice() } else { a.as_slice() }; e = E.B; return t[0] }

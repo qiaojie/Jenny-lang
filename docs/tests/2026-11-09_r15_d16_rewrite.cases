@@ -4219,3 +4219,141 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice(match n { 0 -> (r.as_slice()) _ -> r.as_slice() }) }
+//# NNb1x | 接受 | 嵌套分支形态的显式视图，Origin = {r}（原 NNb1；2026-11-09 补）
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+struct Nw<T> { v: T }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn mkn(s: []i64) -> Nw<S> { return Nw<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn kv(own v: Vec<i64>) -> i64 { return 1 }
+fn cl(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn idv(own v: Vec<i64>) -> Vec<i64> { return v }
+fn ids(s: S) -> S { return s }
+fn gs(s: S) -> []i64 { return s.s }
+fn ka(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn ko(own w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn kso(own w: []i64, own v: Vec<i64>) -> i64 { return 1 }
+fn kn1(n: i64, own v: Vec<i64>) -> i64 { return 1 }
+fn kn2(n: i64, mut v: Vec<i64>) -> i64 { return 1 }
+struct Ps { s: []i64, o: Vec<i64> }
+struct Pn { s: []i64, n: i64 }
+struct Psw { w: W<S>, o: Vec<i64> }
+struct Psn { w: Nw<S>, o: Vec<i64> }
+struct Pi { n: i64, o: Vec<i64> }
+struct In { s: []i64 }
+struct Out { i: In, o: Vec<i64> }
+enum Eb { A([]i64, Vec<i64>), B }
+enum Ew { A(W<S>, Vec<i64>), B }
+enum En { A { s: []i64, o: Vec<i64> }, B }
+enum Enw { A { w: W<S>, o: Vec<i64> }, B }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+trait Tm { fn inc(mut self) -> i64 fn get(self) -> i64 }
+struct Vo { s: []i64 }
+impl Tq for Vo { fn q(self) -> i64 { return self.s[0] } }
+impl Tm for Vo { fn inc(mut self) -> i64 { self.s = self.s[0..0]; return 1 } fn get(self) -> i64 { return self.s.len().as<i64>() } }
+struct Sc { s: []i64, n: i64 }
+impl Tq for Sc { fn q(self) -> i64 { return self.n } }
+impl Tm for Sc { fn inc(mut self) -> i64 { self.n = self.n + 1; return self.n } fn get(self) -> i64 { return self.n } }
+struct Vv { s: []i64, o: Vec<i64> }
+impl Tq for Vv { fn q(self) -> i64 { return self.o[0] } }
+impl Tm for Vv { fn inc(mut self) -> i64 { self.o.push(own 8); return self.o.len().as<i64>() } fn get(self) -> i64 { return self.o[0] } }
+struct Sv { t: str }
+impl Tq for Sv { fn q(self) -> i64 { return self.t.len().as<i64>() } }
+struct Sn { s: ([]i64)? }
+impl Tq for Sn { fn q(self) -> i64 { return 1 } }
+impl Tm for Sn { fn inc(mut self) -> i64 { self.s = null; return 1 } fn get(self) -> i64 { if self.s == null { return 0 } return 1 } }
+struct Dd { d: dyn Tq }
+impl Tq for Dd { fn q(self) -> i64 { return self.d.q() } }
+struct Nest { i: Vo }
+impl Tq for Nest { fn q(self) -> i64 { return self.i.s[0] } }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), B }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+fn bump(mut d: dyn Tm) -> i64 { return d.inc() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn sinkSv(own v: Sv) -> i64 { return 1 }
+fn sinkSn(own v: Sn) -> i64 { return 1 }
+fn sinkDd(own v: Dd) -> i64 { return 1 }
+fn sinkSc(own v: Sc) -> i64 { return 1 }
+fn sinkVv(own v: Vv) -> i64 { return 1 }
+fn sinkNest(own v: Nest) -> i64 { return 1 }
+fn gslice(s: []i64) -> i64 { return s[0] }
+struct Hs { s: []i64 }
+fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; var t: []i64 = r.as_slice(); t = if c { if c { r.as_slice() } else { r.as_slice() } } else { r.as_slice() }; return t[0] }
+//# NNb2x | 接受 | 嵌套分支形态的显式视图，Origin = {r}（原 NNb2；2026-11-09 补）
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+struct Nw<T> { v: T }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
+fn mkn(s: []i64) -> Nw<S> { return Nw<S> { v: S { s: s } } }
+fn u(w: W<S>) -> i64 { return 1 }
+fn kv(own v: Vec<i64>) -> i64 { return 1 }
+fn cl(mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
+fn idv(own v: Vec<i64>) -> Vec<i64> { return v }
+fn ids(s: S) -> S { return s }
+fn gs(s: S) -> []i64 { return s.s }
+fn ka(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn ko(own w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
+fn kso(own w: []i64, own v: Vec<i64>) -> i64 { return 1 }
+fn kn1(n: i64, own v: Vec<i64>) -> i64 { return 1 }
+fn kn2(n: i64, mut v: Vec<i64>) -> i64 { return 1 }
+struct Ps { s: []i64, o: Vec<i64> }
+struct Pn { s: []i64, n: i64 }
+struct Psw { w: W<S>, o: Vec<i64> }
+struct Psn { w: Nw<S>, o: Vec<i64> }
+struct Pi { n: i64, o: Vec<i64> }
+struct In { s: []i64 }
+struct Out { i: In, o: Vec<i64> }
+enum Eb { A([]i64, Vec<i64>), B }
+enum Ew { A(W<S>, Vec<i64>), B }
+enum En { A { s: []i64, o: Vec<i64> }, B }
+enum Enw { A { w: W<S>, o: Vec<i64> }, B }
+trait Tq { fn q(self) -> i64 }
+impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+trait Tm { fn inc(mut self) -> i64 fn get(self) -> i64 }
+struct Vo { s: []i64 }
+impl Tq for Vo { fn q(self) -> i64 { return self.s[0] } }
+impl Tm for Vo { fn inc(mut self) -> i64 { self.s = self.s[0..0]; return 1 } fn get(self) -> i64 { return self.s.len().as<i64>() } }
+struct Sc { s: []i64, n: i64 }
+impl Tq for Sc { fn q(self) -> i64 { return self.n } }
+impl Tm for Sc { fn inc(mut self) -> i64 { self.n = self.n + 1; return self.n } fn get(self) -> i64 { return self.n } }
+struct Vv { s: []i64, o: Vec<i64> }
+impl Tq for Vv { fn q(self) -> i64 { return self.o[0] } }
+impl Tm for Vv { fn inc(mut self) -> i64 { self.o.push(own 8); return self.o.len().as<i64>() } fn get(self) -> i64 { return self.o[0] } }
+struct Sv { t: str }
+impl Tq for Sv { fn q(self) -> i64 { return self.t.len().as<i64>() } }
+struct Sn { s: ([]i64)? }
+impl Tq for Sn { fn q(self) -> i64 { return 1 } }
+impl Tm for Sn { fn inc(mut self) -> i64 { self.s = null; return 1 } fn get(self) -> i64 { if self.s == null { return 0 } return 1 } }
+struct Dd { d: dyn Tq }
+impl Tq for Dd { fn q(self) -> i64 { return self.d.q() } }
+struct Nest { i: Vo }
+impl Tq for Nest { fn q(self) -> i64 { return self.i.s[0] } }
+struct Hb { d: dyn Tq }
+enum Ed { A(dyn Tq), B }
+fn td(x: dyn Tq) -> i64 { return x.q() }
+fn bump(mut d: dyn Tm) -> i64 { return d.inc() }
+fn pass(d: dyn Tq) -> dyn Tq { return d }
+fn sinkSv(own v: Sv) -> i64 { return 1 }
+fn sinkSn(own v: Sn) -> i64 { return 1 }
+fn sinkDd(own v: Dd) -> i64 { return 1 }
+fn sinkSc(own v: Sc) -> i64 { return 1 }
+fn sinkVv(own v: Vv) -> i64 { return 1 }
+fn sinkNest(own v: Nest) -> i64 { return 1 }
+fn gslice(s: []i64) -> i64 { return s[0] }
+struct Hs { s: []i64 }
+fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; val h: Hs = Hs { s: if c { if c { r.as_slice() } else { r.as_slice() } } else { r.as_slice() } }; return h.s[0] }

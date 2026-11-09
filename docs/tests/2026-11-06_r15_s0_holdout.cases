@@ -466,7 +466,7 @@ fn f() -> i64 {
     val g: G<dyn Tq> = G<dyn Tq> { a: r, n: sinkP(own r) }
     return g.a.q()
 }
-//# J20p 泛型结构dyn实例化后own(P)再读（非同级） | 期望 拒绝 E0201（起点即漏，登记 S5，不计入 S0 准出）
+//# J20p 泛型结构dyn实例化后own(P)再读（非同级） | 期望 拒绝 E0202（2026-11-09 改：P-25 DO-1 收窄 2，g 活跃期内 own 宿主，同 r15 ND1～ND5；原期望 E0201）（起点即漏，登记 S5，不计入 S0 准出）
 trait Tq { fn q(self) -> i64 }
 struct P { x: i64 }
 impl Tq for P { fn q(self) -> i64 { return self.x } }

@@ -3678,7 +3678,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 type Sl = []i64
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val x: Sl = a.as_slice(); val d: dyn Tq = x; return d.q() }
-//# NG2 | 接受 | as_slice
+//# NG2 | 拒绝 E0207（2026-11-09 P-25 DO-1 收窄 3：临时视图 a.as_slice() 直接擦除进栈 dyn 绑定（P25-G2-N6）；原期望接受，S5e 实施方提出，验收线同意） | as_slice
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -3885,7 +3885,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val e: Ed = Ed.A(s); return match e { Ed.A(x) -> { x.q() } Ed.B -> { 0 } } }
-//# NG5 | 接受 | 返回
+//# NG5 | 拒绝 E0207（2026-11-09 P-25 DO-1 收窄 1：TrivialCopy 只读形参 []i64 擦除后返回（P25-G2-N4）；原期望接受） | 返回
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -4373,7 +4373,7 @@ struct Hs { s: []i64 }
 impl Tq for u8 { fn q(self) -> i64 { return 1 } }
 fn f() -> i64 { val s: [1]u8 = [1]; val t: []u8 = s; val d: dyn Tq = t; return 2 }
 impl Tq for []u8 { fn q(self) -> i64 { return self[0].as<i64>() } }
-//# NG19 | 接受 | 区间下标
+//# NG19 | 拒绝 E0207（2026-11-09 P-25 DO-1 第三类：区间切片 s[0..1] 是右值临时，擦除进绑定报 E0207；原期望接受） | 区间下标
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -4581,7 +4581,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); return td(a[0..1]) + td(a[0]) }
-//# NG24 | 接受 | 泛型切片 impl
+//# NG24 | 拒绝 E0207（2026-11-09 P-25 DO-1 收窄 3，同 NG2；原期望接受） | 泛型切片 impl
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -18857,7 +18857,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; var q: Sc = Sc { s: a.as_slice(), n: 2 }; var n: i64 = 0; val d: dyn Tq = match n { 0 -> { r } _ -> { q } }; return d.q() }
-//# NNb1 | 接受 | 嵌套 赋值
+//# NNb1 | 拒绝 E0345（2026-11-09 P-25 组 1：[2]i64 不隐式转为 []i64（D16 漏改）；原测的分支形态见 D16 改写版 `NNb1x`（2026-11-09_r15_d16_rewrite.cases）） | 嵌套 赋值
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -18926,7 +18926,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; var t: []i64 = r; t = if c { if c { r } else { r } } else { r }; return t[0] }
-//# NNb2 | 接受 | 嵌套 字段
+//# NNb2 | 拒绝 E0345（2026-11-09 P-25 组 1，同 NNb1；原测的分支形态见 D16 改写版 `NNb2x`（2026-11-09_r15_d16_rewrite.cases）） | 嵌套 字段
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }

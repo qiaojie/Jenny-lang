@@ -268,7 +268,7 @@ struct Y { w: W<S> }
 fn mke(s: []i64) -> Y { return Y { w: W<S> { v: S { s: s } } } }
 fn te(e: Y, own v: Vec<i64>) -> i64 { return 1 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); return te(mke(a.as_slice()), own a) }
-//# -C1 while 条件内 own | 拒绝
+//# -C1 while 条件内 own | 接受（2026-11-09 补记：按补充裁定，条件临时值在条件求值后析构，体内 return 无回边；E28 早已按接受判，条目头一直没改）
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
