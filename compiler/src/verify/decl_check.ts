@@ -6003,8 +6003,13 @@ export function checkDeclRules(
       return;
     }
     // 「reported」无对应真实错误级诊断（如可见宿主未知成员，E0339 尚未覆盖字段访问）→ 能力缺口
-    diag(E0348, `${where}：值的类型在本位置推不出（检查器能力缺口）`, e.span);
+    // S5b3-3（台账 D17）：在 check 里时先挂起，等同一位置的规则检查跑完再定（规则可能报出 E0339 等实体级诊断）
+    const msg = `${where}：值的类型在本位置推不出（检查器能力缺口）`;
+    if (pendingUnprovable !== null) { const pl = pendingUnprovable; effect(() => pl.push({ msg, span: e.span })); return; }
+    diag(E0348, msg, e.span);
   };
+  /** S5b3-3：当前 check 挂起的能力缺口（E0348），规则检查之后结算；不在 check 里时为 null */
+  let pendingUnprovable: { msg: string; span: SourceSpan }[] | null = null;
   /** 硬约束位置的兼容检查（core/01 §1.4 第 1 条）。 */
   function assertCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null || want === OPAQUE) return;
@@ -7348,8 +7353,20 @@ export function checkDeclRules(
         checkLit(e, want, new Map(env));
       });
     }
-    assertCompat(want, e, env, where);
+    const savedPending = pendingUnprovable;
+    const pending: { msg: string; span: SourceSpan }[] = [];
+    pendingUnprovable = pending;
+    try {
+      assertCompat(want, e, env, where);
+    } finally {
+      pendingUnprovable = savedPending;
+    }
     checkLit(e, want, env);
+    // S5b3-3（台账 D17）：兼容判定推不出类型的位置，规则检查若已报出实体级诊断（E0339、E0515 等）就不再级联 E0348
+    for (const p of pending) {
+      if (errReportedAt(p.span)) skip("E0348", "reported", siteOf(p.span));
+      else diag(E0348, p.msg, p.span);
+    }
   }
 
   function stmtCheck(s: Stmt, env: Map<string, TypeExpr>): void {
