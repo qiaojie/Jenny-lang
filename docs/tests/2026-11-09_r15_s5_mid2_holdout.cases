@@ -49,7 +49,7 @@ impl M {
   fn set(mut self, k: i64, v: i64) { self.k0 = v }
 }
 fn f() -> i64 { var m = M { k0: 0 }; m[1] = 7; return m.k0 }
-//# U1 | 可见宿主未知字段（应只 E0339，不叠 E0348）
+//# U1 | 可见宿主未知字段（应 E0348；2026-11-09 改：原写“应只 E0339”，core/01 §1.4 第 5 条允许过渡期归 E0348、只报一条，验收报告 §9.3）
 struct P { x: i64 }
 fn f() -> i64 { val p = P { x: 1 }; val y: i64 = p.nosuch; return y }
 //# U2 | 未知字段作实参（应只一个实体级诊断）

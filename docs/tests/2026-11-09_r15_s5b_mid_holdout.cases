@@ -24,7 +24,7 @@ struct S { x: i64
   invariant y > 0
 }
 fn f() -> i64 { return 0 }
-//# I5 | invariant 常量形参（应接受）
+//# I5 | invariant 常量形参（应 E0345；2026-11-09 改：原写“应接受”，验收报告 §8.2 已判定 isize 对 usize 的比较报 E0345 不是误报）
 struct B<const N: usize> { a: [N]i64
   invariant self.a.len() == N
 }
