@@ -603,18 +603,15 @@ class Checker {
     const saved = this.flow;
     const normal: Binding[][][] = [];
     let returned = false;
-    const discarded = this.discardedBranches.has(e);
-    const toRet = this.retBranches.has(e);
+    const dest = this.branchDest.get(e) ?? "value";
+    const discarded = dest === "discard";
+    const toRet = dest === "ret";
     for (const arm of e.arms) {
       this.stack = this.cloneOf(parent);
       this.flow = "fall";
       const tail = armTailExpr(arm);
       // 臂尾是分支时，它的值就是本分支的值：去向（丢弃 / 返回 / 其他）沿用本分支
-      if (tail !== null && tail.kind === "branch") {
-        if (discarded) this.discardedBranches.add(tail);
-        else this.valueBranches.add(tail);
-        if (toRet) this.retBranches.add(tail);
-      }
+      if (tail !== null && tail.kind === "branch") this.branchDest.set(tail, dest);
       const armStart = this.seqCounter;
       this.checkStmts(arm);
       // S2.1b-2 O2：臂尾来源在臂作用域存活时计算并记忆（臂内绑定、模式绑定）；
@@ -636,12 +633,12 @@ class Checker {
     this.phiMoved(parent, normal);
   }
 
-  /** S5e 块出口（P-25 BE-1/BE-2）：值被丢弃的分支（表达式语句）；臂尾是分支时随外层传递 */
-  private discardedBranches = new Set<BcExpr>();
-  /** 作为外层分支臂尾、值被使用的分支（不因自己处在表达式语句位而算丢弃） */
-  private valueBranches = new Set<BcExpr>();
-  /** 值经 return 流出的分支（含经臂尾传递的内层分支）：块出口命中由返回视图溯源报 E0207（core/03 §3.3） */
-  private retBranches = new Set<BcExpr>();
+  /**
+   * S5e 块出口（P-25 BE-1/BE-2）：分支值的去向。`discard`：值被丢弃（表达式语句）；`value`：作为外层分支的臂尾、值被
+   * 使用（不因自己处在表达式语句位而算丢弃）；`ret`：值经 return 流出（块出口命中由返回视图溯源报 E0207，core/03 §3.3）。
+   * 臂尾是分支时随外层传递；没有记录的分支按 `value`。
+   */
+  private branchDest = new Map<BcExpr, "discard" | "value" | "ret">();
 
   /**
    * S5e 块出口拦截（P-25 BE-1、BE-2；core/03 §3.2 块出口局部令牌款）：臂尾值是视图、其 Origin 含本臂内声明的
@@ -793,7 +790,7 @@ class Checker {
         this.jumpLoop("continue", st.label);
         break;
       case "expr":
-        if (st.expr.kind === "branch" && !this.valueBranches.has(st.expr)) this.discardedBranches.add(st.expr);
+        if (st.expr.kind === "branch" && !this.branchDest.has(st.expr)) this.branchDest.set(st.expr, "discard");
         this.checkExpr(st.expr);
         break;
     }
@@ -1137,7 +1134,7 @@ class Checker {
   private checkReturn(value: BcExpr | null, span: SourceSpan, skipView = false): void {
     if (value === null) return;
     // S2.1b-2 O2：branch 值先求值——臂内绑定的来源在臂作用域内算好再溯源
-    if (value.kind === "branch") this.retBranches.add(value);
+    if (value.kind === "branch") this.branchDest.set(value, "ret");
     if (!skipView && value.kind === "branch") this.checkExprOnce(value);
     if (!skipView) this.checkRetView(value, span);
     const peeled = this.peelOwn(value);
