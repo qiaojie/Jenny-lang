@@ -6328,9 +6328,18 @@ export function checkDeclRules(
     if (!BIN_ARITH.has(e.op)) return;
     // S2.1b-3 复验 B6：算术/位/比较运算的操作数不能是 bool/string/char/null 字面量（int/float 字面量随上下文定向，放行）；
     // `==`/`!=` 是结构相等位（字符串/布尔等合法），等值两侧是否相容由下方公共拓宽判定负责
+    // S5b1-10（台账 D14）：`+` 的字符串字面量操作数与 `String` 有公共类型 `String`（P-25 VC-5 第 1 类：
+    // “`literal` 与 `String` 的公共类型为 `String`，故 `s_String + "lit"` 合法”），按 literal → String 定向，不当数值操作数拒
+    const strConcatLit = (x: Expr, other: Expr): boolean => {
+      if (e.op !== "+" || x.kind !== "LiteralExpr" || x.litKind !== "string") return false;
+      const ot = other === e.left ? lt : rt;
+      const o = expandTypeAlias(ot);
+      return o !== null && o !== undefined && o.kind === "TypeName" && lastSeg(o) === "String";
+    };
     const badLitOperand = (x: Expr): TypeExpr | null => {
       if (e.op === "==" || e.op === "!=") return null;
       if (!literalOnly(x)) return null;
+      if (strConcatLit(x, x === e.left ? e.right : e.left)) return null;
       if (x.kind === "NullExpr") return { kind: "TypeName", path: ["null"], segArgs: [[]], span: x.span } as TypeName;
       const nt = literalNaturalType(x);
       if (nt === null) return null;

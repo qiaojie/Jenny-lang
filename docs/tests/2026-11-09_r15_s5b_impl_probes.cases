@@ -46,3 +46,9 @@ fn f(s: str, p: P) -> i64 { val c: bool = true; val d: dyn Tq = if c { s } else 
 trait Tq { fn q(self) -> i64 }
 struct P { x: i64 }
 fn f(p: P) -> i64 { val t: (i64, dyn Tq)? = (1, p); return 0 }
+//# Q9 | 字符串字面量在左、String 在右拼接（应接受 4，D14；P-25 VC-5 第 1 类）
+fn f() -> i64 { val s: String = "ab"; val u: String = "cd" + s; return u.len().as<i64>() }
+//# Q10 | String 与 str 拼接（应 E0345，P-25 VC-5 第 1 类反例）
+fn f(t: str) -> i64 { val s: String = "ab"; val u: String = s + t; return u.len().as<i64>() }
+//# Q11 | String 减字符串字面量（应 E0345：只有 `+` 是内建拼接）
+fn f() -> i64 { val s: String = "ab"; val u: String = s - "cd"; return 1 }
