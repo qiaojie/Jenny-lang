@@ -48,8 +48,8 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 const dotted = (s: string): string => s.split("::").join(".");
-const typeOf = (t: TypeExpr): string => dotted(typeTerm(t));
-const pathOf = (t: TypeName): string => typeOf(t);
+const typeTermText = (t: TypeExpr): string => dotted(typeTerm(t));
+const pathOf = (t: TypeName): string => typeTermText(t);
 const lineOf = (n: unknown): number => (n as { span: { startLine: number } }).span.startLine;
 
 /** 以标识符或 self 为根的纯点分链 → `a.b.c`；否则 null */
@@ -106,7 +106,7 @@ export function collectSurfaceSites(root: ModuleFile, resolution: ResolveResult)
   /** 处理一个节点；返回 true 表示已自行遍历子节点 */
   const visit = (kind: string, node: unknown): boolean => {
     if (TYPE_KINDS.has(kind)) {
-      push("type", node, typeOf(node as TypeExpr));
+      push("type", node, typeTermText(node as TypeExpr));
       return true;
     }
     switch (kind) {
@@ -192,7 +192,7 @@ export function collectSurfaceSites(root: ModuleFile, resolution: ResolveResult)
     const h = e.head;
     const record = op.kind === "ConstructExpr" && op.head.kind === "RecordHead" ? { head: op.head, init: op.init } : null;
     if (h.ctor === "stack" && op.kind === "ConstructExpr" && op.head.kind === "ArrayHead") {
-      push("new", e, `new(stack, []${typeOf(op.head.elem)})`);
+      push("new", e, `new(stack, []${typeTermText(op.head.elem)})`);
       walk(op.head.len);
       walkInit(op.init);
       return true;
