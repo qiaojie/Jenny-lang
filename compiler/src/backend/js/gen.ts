@@ -1860,6 +1860,11 @@ export class JsGen {
       // 覆写三步第 ①、①′ 步：先求值右值，再定位左值（core/02 §3.1 第 7 条）
       if (t.path.length === 0) {
         if (this.dynBinds.has(c)) {
+          // S5c-2（D19）：已经是 dyn 的值按值重借（换所指），不经 storeDyn 的再擦除
+          if (this.alreadyDyn(value)) {
+            this.emit(`rt.assign(${c}, ${this.dynOfExpr(value, st)}, ${st});`);
+            return;
+          }
           const rhs = this.gplace(value);
           this.emit(`rt.storeDyn(${c}, ${rhs}, ${st}${this.dynHintArg(value)});`);
           return;
@@ -2596,7 +2601,18 @@ export class JsGen {
 
   /** 栈 dyn 擦除：切片字典只用检查器记录，不从表达式形状反推。 */
   private dynOfExpr(e: Expr, st: string): string {
+    // S5c-2（台账 D19）：值已经是 dyn——按值转发（P-25 DO-2），不对装着它的语句临时再擦除一次
+    // 位置（dyn 绑定、形参）仍经 dynOf 沿位置链转发到源（不能 use：use 会解引用、丢掉借用）；右值（调用结果）原样交出
+    if (this.alreadyDyn(e)) {
+      const r = this.gp(e);
+      return r.isPlace ? `rt.dynOf(${r.code}, ${st})` : r.code;
+    }
     return `rt.dynOf(${this.gplace(e)}, ${st}${this.dynHintArg(e)})`;
+  }
+
+  /** 值已经是 `dyn`：检查器定型为 TypeDyn，叶子与臂都没有 ToDyn */
+  private alreadyDyn(e: Expr): boolean {
+    return this.leafDyn(e) === null && !this.shellHasDyn(e) && e.ty?.kind === "TypeDyn";
   }
 
   /** 右值：位置当值用即复制（R0 §2）；want 为去向类型（dyn 去向 = 借用胖指针） */
