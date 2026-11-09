@@ -230,7 +230,7 @@ class Checker {
    */
   private closureBoundary: { depth: number; allowed: ReadonlySet<string>; reported: Set<string> } | null = null;
   /**
-   * C3.5 契约令牌追踪：viewOriginTracked 求值期内经 FlowContract 回退
+   * C3.5 契约令牌追踪：originSet 求值期内经 FlowContract 回退
    * 路径产出的令牌集，用于在诊断里注明“此处使用签名契约”（K1 §5.4）。
    */
   private contractAccum: Set<string> | null = null;
@@ -292,7 +292,7 @@ class Checker {
     if (this.isViewTy(this.tyOf(e))) {
       const saved = this.erasing;
       this.erasing = e;
-      this.collectOrigin(e, out);
+      this.originOf(e, out);
       this.erasing = saved;
     }
     return true;
@@ -315,31 +315,8 @@ class Checker {
     }
   }
 
-  /**
-   * S5e（S5 设计 §3.3 候选 B，台账 D13；S5a 验收修订 1）：外部不透明节点的类型含视图（或推不出、记为 `<ext_opaque>`）时，
-   * 来源加上 `ext` 令牌：不属于任何 Legal(ret)，也不是 Static，随值经绑定、字段流动，返回时由出口检查报 E0207。
-   * 只是追加：按路径规则与签名契约算出的来源（如外部方法借接收者）照常保留，外部节点不能因此少借。
-   */
-  private extOrigin(e: BcExpr, out: Set<string>): void {
-    if (e.src?.ext === undefined) return;
-    const t = this.tyOf(e);
-    if ((t !== null && t.kind === "name" && t.name === "<ext_opaque>") || this.isViewTy(t)) out.add("ext");
-  }
-
   /** `erasedOrigin` 求源本身的视图 Origin 时，跳过同一节点上的擦除 */
   private erasing: BcExpr | null = null;
-
-  /** 视图去向的来源令牌（擦除边由叶子上的 `ToDyn` 决定，`collectOrigin` 入口处理）；via 为契约路径产出的令牌 */
-  private destViewOrigin(e: BcExpr): { org: Set<string>; via: Set<string> } {
-    const out = new Set<string>();
-    const saved = this.contractAccum;
-    this.contractAccum = new Set<string>();
-    this.collectOrigin(e, out);
-    const via = this.contractAccum;
-    this.contractAccum = saved;
-    if (saved !== null) for (const t of via) saved.add(t);
-    return { org: out, via };
-  }
 
   private classify(ty: CoreType | null): Storage {
     if (ty !== null && ty.kind === "name" && ty.args.length === 0 && this.curTypeParams.has(ty.name)) {
@@ -538,7 +515,7 @@ class Checker {
     const last = stmts[stmts.length - 1];
     if (last !== undefined && last.kind === "expr") {
       const le = last.expr;
-      this.armOrg.set(le, this.viewOrigin(le));
+      this.armOrg.set(le, this.originSet(le, true).org);
     }
     this.stack.pop();
   }
@@ -643,7 +620,7 @@ class Checker {
       // S2.1b-2 O2：臂尾来源在臂作用域存活时计算并记忆（臂内绑定、模式绑定）；
       // 块形态臂在 checkBlock 内已记过（作用域更深），不覆盖
       if (tail !== null && !this.armOrg.has(tail)) {
-        this.armOrg.set(tail, this.viewOrigin(tail));
+        this.armOrg.set(tail, this.originSet(tail, true).org);
       }
       if (tail !== null && !discarded && this.flow === "fall") this.blockExit(tail, armStart, toRet);
       if (this.flow === "fall") normal.push(this.stack);
@@ -851,7 +828,7 @@ class Checker {
       // （core/02 §4.6 / core/03 §2；宿主临时值的 Live 覆盖整个模式语句，不查 Temp）
       const origin = new Set<string>();
       if (isView(this.model, ty, this.viewParams) && st.host !== null) {
-        this.hostViewOrigin(st.host, origin);
+        this.originOf(st.host, origin, true);
       }
       // 宿主锁（core/02 §4.1–§4.4）：借用绑定存活期宿主锁定。
       // for 元素 / 窄化（sel whole）锁全宿主；模式载荷仅 UniqueMove 锁（§4.1 表）；
@@ -894,7 +871,7 @@ class Checker {
     if (ty === null && st.ty === null) { this.unknownSites++; skip("bind-type", "capability", `${st.name}@${st.span.startLine}`); }
     const origin = new Set<string>();
     if (isView(this.model, ty, this.viewParams)) {
-      const { org, via } = this.destViewOrigin(st.init);
+      const { org, via } = this.originSet(st.init, false);
       for (const t of org) origin.add(t);
       // 语句级临时值不得越过本语句进入绑定（core/03 §3.4）
       if (origin.has("temp")) {
@@ -1088,7 +1065,7 @@ class Checker {
       : st.indexed ? (b.ty !== null ? elemType(b.ty) : null)
       : b.ty;
     if (!this.isViewTy(destTy)) return;
-    const { org, via } = this.destViewOrigin(st.value);
+    const { org, via } = this.originSet(st.value, false);
     this.absorbDest(b, org, st.span, via, st.value);
   }
 
@@ -1219,7 +1196,7 @@ class Checker {
       this.err(E0205, span, "fn 类型值不得离开本次调用（可能含借用捕获的栈闭包）");
       return;
     }
-    const { org, via } = this.destViewOrigin(value);
+    const { org, via } = this.originSet(value, false);
     const bad = [...org].filter((t) => !this.legalRet.has(this.tokRootForm(t)));
     if (bad.length > 0) {
       const note = bad.some((t) => via.has(t)) ? "；此处使用签名契约" : "";
@@ -1241,34 +1218,54 @@ class Checker {
   // C3.2 来源令牌演算（core/03 §2 路径规则 / §3.6–§3.7 摘要应用）
   // -------------------------------------------------------------------------
 
-  /** 视图类型表达式的来源令牌集；非视图表达式恒为空集 */
-  private viewOrigin(e: BcExpr): Set<string> {
-    return this.viewOriginTracked(e).org;
-  }
-
   /**
-   * C3.5 契约令牌追踪：org 为来源令牌；via 为本次求值内经 FlowContract
-   * 回退路径产出的令牌——诊断用它注明“此处使用签名契约”（K1 §5.4）。
+   * S5e（S5 设计 §5.1）：来源计算的唯一入口。`org` 为来源令牌；`via` 为本次求值内经 FlowContract 回退路径产出的令牌——
+   * 诊断用它注明“此处使用签名契约”（K1 §5.4）。
+   * `unknownIfEmpty`：值本身的来源在类型算不出、或算得出是视图但来源为空时记 {unknown}（P-22“证不出”，
+   * 去向一律拒，S2.1b-2 O5）；写入去向的来源不补 unknown，空集即“没有来源”。
    */
-  private viewOriginTracked(e: BcExpr): { org: Set<string>; via: Set<string> } {
+  private originSet(e: BcExpr, unknownIfEmpty: boolean): { org: Set<string>; via: Set<string> } {
     const out = new Set<string>();
     const saved = this.contractAccum;
     this.contractAccum = new Set<string>();
-    const ty = this.tyOf(e);
-    this.collectOrigin(e, out);
-    // S2.1b-2 O5（验收 M2）：类型算不出、或算得出是视图但来源为空——
-    // 都是“证不出”（P-22），记 {unknown}，去向一律拒
-    if (out.size === 0 && (ty === null || this.isViewTy(ty))) out.add("unknown");
+    this.originOf(e, out);
+    if (unknownIfEmpty && out.size === 0) {
+      const ty = this.tyOf(e);
+      if (ty === null || this.isViewTy(ty)) out.add("unknown");
+    }
     const via = this.contractAccum;
     this.contractAccum = saved;
     if (saved !== null) for (const t of via) saved.add(t);
     return { org: out, via };
   }
 
-  /** 按路径规则收集 e 的来源：以最后一条视图边 / 共享边为准 */
-  private collectOrigin(e: BcExpr, out: Set<string>): void {
+
+
+  /**
+   * S5e（S5 设计 §5.1）：`originOf`——来源的一个递归，按 Core 节点上的 `ty` 与 `coerce` 计算，不按去向类型猜：
+   * 1. 叶子带 `ToDyn`：擦除边 PlaceRoot(e) ∪ Origin(e)（`erasedOrigin`，P-25 DO-1）；
+   * 2. 外部不透明节点（`ext`）的类型含视图或为 `<ext_opaque>`：追加 `ext` 令牌（候选 B，台账 D13；S5a 验收修订 1：
+   *    令牌跟值走，不在返回位特判；只追加，契约算出的来源照常保留）；
+   * 3. 其余按节点种类递归（路径规则：以最后一条视图边 / 共享边为准），控制流壳取各臂之并。
+   * `host`：求“到达视图值前的宿主链”的来源（原 hostViewOrigin）——形参根一律 In(p)（形参内到达的视图经 p 传入），
+   * 局部根取绑定的 Origin，非位置宿主按值求。
+   */
+  private originOf(e: BcExpr, out: Set<string>, host = false): void {
+    if (host) {
+      const path = this.rootPath(e);
+      if (path !== null) {
+        const b = this.lookup(path.name);
+        if (b === null) return;
+        if (b.isParam) out.add(`in:${b.name}`);
+        else for (const t of b.origin) out.add(t);
+        return;
+      }
+    }
     if (e !== this.erasing && this.erasedOrigin(e, out)) return;
-    this.extOrigin(e, out);
+    if (e.src?.ext !== undefined) {
+      const t = this.tyOf(e);
+      if ((t !== null && t.kind === "name" && t.name === "<ext_opaque>") || this.isViewTy(t)) out.add("ext");
+    }
     switch (e.kind) {
       case "literal":
         if (e.lit === "string") out.add("static");
@@ -1283,13 +1280,13 @@ class Checker {
       }
       case "own":
         if (e.inner !== this.erasing && this.erasedOrigin(e.inner, out, true)) return;
-        this.collectOrigin(e.inner, out);
+        this.originOf(e.inner, out);
         return;
       case "unwrap":
-        this.collectOrigin(e.inner, out);
+        this.originOf(e.inner, out);
         return;
       case "coalesce":
-        this.collectOrigin(e.left, out);
+        this.originOf(e.left, out);
         return;
       case "field": {
         const tt = this.tyOf(e.target);
@@ -1297,11 +1294,11 @@ class Checker {
           const ft = this.fieldType(tt, e.name);
           if (ft !== null && this.isViewTy(ft)) {
             // 视图边：字段值本身是视图，来源为宿主的 Origin
-            this.hostViewOrigin(e.target, out);
+            this.originOf(e.target, out, true);
             return;
           }
         }
-        this.hostViewOrigin(e.target, out);
+        this.originOf(e.target, out, true);
         return;
       }
       case "index": {
@@ -1327,7 +1324,7 @@ class Checker {
           // 元素是标量而结果是子切片（a[0..1] → []u8）：切片指向容器存储
           //   本身，源 = 容器位置根（local / place / temp）
           const elemTy = targetTy !== null && targetTy.kind === "array" ? targetTy.elem : null;
-          if (elemTy !== null && this.isViewTy(elemTy)) this.hostViewOrigin(e.target, out);
+          if (elemTy !== null && this.isViewTy(elemTy)) this.originOf(e.target, out, true);
           else {
             const r = this.placeRoot(e.target);
             out.add(r ?? "temp");
@@ -1335,7 +1332,7 @@ class Checker {
           return;
         }
         // 下标穿过 []T 视图边或容器所有权边，元素内的视图随宿主 Origin
-        this.collectOrigin(e.target, out);
+        this.originOf(e.target, out);
         return;
       }
       case "call": {
@@ -1349,14 +1346,14 @@ class Checker {
           const path = e.callee.path;
           const en = path.length >= 2 ? this.model.enums.get(path[path.length - 2] ?? "") : undefined;
           const v = en?.variants.find((x) => x.name === path[path.length - 1]);
-          if (v !== undefined) for (const a of e.args) this.collectOrigin(a.expr, out);
+          if (v !== undefined) for (const a of e.args) this.originOf(a.expr, out);
         }
         return;
       }
       case "struct":
       case "alloc": {
         // 构造字段位：擦除边在字段叶子的 `ToDyn` 上
-        for (const f of e.fields) this.collectOrigin(f, out);
+        for (const f of e.fields) this.originOf(f, out);
         return;
       }
       case "stackalloc":
@@ -1372,25 +1369,25 @@ class Checker {
           if (tail === null) continue;
           const s = this.armOrg.get(tail);
           if (s !== undefined) for (const t of s) out.add(t);
-          else this.collectOrigin(tail, out);
+          else this.originOf(tail, out);
         }
         // fallthrough 臂 = 条件值直通（`catch` 的成功边、`&&`/`||` 左值、match 未中臂）
-        if (e.fallthrough) this.collectOrigin(e.cond, out);
+        if (e.fallthrough) this.originOf(e.cond, out);
         return;
       case "seq":
         // `x ?? y` 与非分支 seq：结果来源为各操作数来源之并（非视图操作数恒空集）
-        for (const x of e.exprs) this.collectOrigin(x, out);
+        for (const x of e.exprs) this.originOf(x, out);
         return;
       case "arrlit":
-        for (const x of e.items) this.collectOrigin(x, out);
-        if (e.fill !== null) this.collectOrigin(e.fill, out);
-        if (e.len !== null) this.collectOrigin(e.len, out);
+        for (const x of e.items) this.originOf(x, out);
+        if (e.fill !== null) this.originOf(e.fill, out);
+        if (e.len !== null) this.originOf(e.len, out);
         return;
       case "closure":
         // 借用捕获（默认 / mut）记被借位置；own / copy 捕获的视图值带入其 Origin
         for (const c of e.captures) {
           if (c.mode === "own" || c.mode === "copy") {
-            if (c.init !== null) this.collectOrigin(c.init, out);
+            if (c.init !== null) this.originOf(c.init, out);
             else {
               const b = this.lookup(c.name);
               if (b !== null) for (const t of b.origin) out.add(t);
@@ -1399,7 +1396,7 @@ class Checker {
             // S1.6：`fn[k = expr]` 初始化器为右值时按语句级临时封锁（core/03 §3.4，E0207）；为位置时借该位置。
             // S2.1b-2 O4：视图类型初始化器按视图值 Origin 溯源（指针经借用读出），非视图才借位置。
             const it = this.tyOf(c.init);
-            if (this.isViewTy(it)) this.collectOrigin(c.init, out);
+            if (this.isViewTy(it)) this.originOf(c.init, out);
             else out.add(this.placeRoot(c.init) ?? "temp");
           } else {
             // 借用捕获绑定本身：视图绑定借出的是指针，来源 = 绑定 Origin；非视图位置借位置
@@ -1411,10 +1408,6 @@ class Checker {
             }
           }
         }
-        return;
-      case "seq":
-        // 嵌套 seq：各元素来源之并（dyn 元素位的擦除边在元素叶子的 `ToDyn` 上）
-        for (const x of e.exprs) this.collectOrigin(x, out);
         return;
       case "loop":
       case "island":
@@ -1430,25 +1423,6 @@ class Checker {
         out.add("unknown");
         return;
     }
-  }
-
-  /**
-   * 到达视图值前的宿主链 Origin：形参根一律 In(p)（形参内到达的视图经 p 传入）；
-   * 局部视图绑定携带其 Origin；非位置宿主（调用结果等）取其表达式 Origin。
-   */
-  private hostViewOrigin(target: BcExpr, out: Set<string>): void {
-    const path = this.rootPath(target);
-    if (path !== null) {
-      const b = this.lookup(path.name);
-      if (b === null) return;
-      if (b.isParam) {
-        out.add(`in:${b.name}`);
-        return;
-      }
-      for (const t of b.origin) out.add(t);
-      return;
-    }
-    this.collectOrigin(target, out);
   }
 
   /**
@@ -1533,7 +1507,7 @@ class Checker {
     const pr = this.placeRoot(host);
     if (pr !== null && pr !== "temp") out.add(pr);
     if (this.isViewTy(this.tyOf(host))) {
-      for (const t of this.viewOrigin(host)) out.add(t);
+      for (const t of this.originSet(host, true).org) out.add(t);
     }
     if (host.kind === "call" && host.callee.kind === "field") {
       const r = this.placeRoot(host.callee.target);
@@ -1589,7 +1563,7 @@ class Checker {
   private noteStmtHook(e: BcExpr): void {
     const ty = this.tyOf(e);
     if (!this.containsUserDrop(ty)) return;
-    for (const t of this.viewOrigin(e)) {
+    for (const t of this.originSet(e, true).org) {
       const inf = this.tokInfo(t);
       if (inf === null) continue;
       const b = this.lookup(inf.name);
@@ -1766,7 +1740,7 @@ class Checker {
    */
   private rejectSameRootValue(dest: Binding, value: BcExpr, span: SourceSpan): boolean {
     if (this.provenNonViewExpr(value)) return false;
-    for (const t of this.viewOrigin(value)) {
+    for (const t of this.originSet(value, true).org) {
       if (!this.tokenHitsBinding(t, dest)) continue;
       const inf = this.tokInfo(t);
       if (inf !== null && inf.path.length > 0 && this.originIsViewHandoff(t, dest)) continue;
@@ -1900,7 +1874,7 @@ class Checker {
     }
     // 只读实参才把内部视图的来源算进借用。own 移动的是值本身，mut 移动的是这个位置。
     if (want === "read" && !this.provenNonViewExpr(e)) {
-      for (const t of this.viewOrigin(e)) addTok(t);
+      for (const t of this.originSet(e, true).org) addTok(t);
     }
     return out;
   }
@@ -1909,7 +1883,7 @@ class Checker {
   private ownHitsMutReserve(e: BcExpr, span: SourceSpan): boolean {
     const res = this.callReserve;
     if (res === null || this.provenNonViewExpr(e)) return false;
-    for (const t of this.viewOrigin(e)) {
+    for (const t of this.originSet(e, true).org) {
       const inf = this.tokInfo(t);
       if (inf === null) continue;
       const b = this.lookup(inf.name);
@@ -1966,21 +1940,6 @@ class Checker {
     if (res === null) return;
     const target = want === "mut" ? res.mut : want === "read" ? res.read : res.reservedMut;
     for (const key of this.borrowRoots(e, want === "read" ? "read" : "mut")) target.add(key);
-  }
-
-  /** 闭包值被调的 env 令牌映射：局部闭包绑定携带捕获 Origin，形参记 In(f) */
-  private calleeOrigin(call: Extract<BcExpr, { kind: "call" }>): Set<string> {
-    const out = new Set<string>();
-    const c = call.callee;
-    if (c.kind === "ident" || c.kind === "self") {
-      const b = this.lookup(c.kind === "self" ? "self" : c.name);
-      if (b !== null && b.ty !== null && b.ty.kind === "closure") {
-        for (const t of b.origin) out.add(t);
-      }
-      return out;
-    }
-    if (c.kind === "closure") this.collectOrigin(c, out);
-    return out;
   }
 
   /** FlowImpl 查找键：与签名表同构（name / Owner.m / mod.fn）；闭包值被调无具名目标 */
@@ -2063,7 +2022,14 @@ class Checker {
     };
     const mapTok = (t: "in" | "place" | "env" | "static", i: number): string[] => {
       if (t === "static") return ["static"];
-      if (t === "env") return [...this.calleeOrigin(call)];
+      if (t === "env") {
+        // 闭包值被调的 env 令牌：局部闭包绑定携带捕获 Origin、闭包字面量按捕获求，其余被调者没有 env
+        const c = call.callee;
+        const isClo = c.kind === "closure" || ((c.kind === "ident" || c.kind === "self") && this.lookup(c.kind === "self" ? "self" : c.name)?.ty?.kind === "closure");
+        const out = new Set<string>();
+        if (isClo) this.originOf(c, out);
+        return [...out];
+      }
       const a = argOf(i);
       if (a === null) return [];
       if (t === "in") {
@@ -2071,10 +2037,10 @@ class Checker {
         const p = sig !== null ? sig.params[i] : undefined;
         if (p !== undefined && p.ty !== null && (this.toDyn(a) !== null || this.isViewTy(this.tyOf(a)))) {
           const out = new Set<string>();
-          this.collectOrigin(a, out);
+          this.originOf(a, out);
           return [...out];
         }
-        return [...this.viewOrigin(a)];
+        return [...this.originSet(a, true).org];
       }
       const r = this.placeRoot(a);
       return r !== null ? [r] : [];
@@ -2773,7 +2739,7 @@ class Checker {
         // unknown / temp 不合法：证不出的照旧拦。
         for (const c of e.captures) {
           const org =
-            c.init !== null ? this.viewOrigin(c.init) : (this.lookup(c.name)?.origin ?? new Set<string>());
+            c.init !== null ? this.originSet(c.init, true).org : (this.lookup(c.name)?.origin ?? new Set<string>());
           for (const t of org) {
             const r = this.tokRootForm(t);
             if (r !== "unknown" && r !== "temp") clLegal.add(r);
