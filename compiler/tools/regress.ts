@@ -4,7 +4,7 @@
 // 依据：docs/plan/regression_catalog_plan.md；清单见
 // docs/design/specs/tests/regression_catalog.md。不改编译器、不改规范。
 //
-// 运行：node tools/regress.ts              跑清单 §1 的 E1–E29，逐项打印摘要
+// 运行：node tools/regress.ts              跑清单 §1 的 E1–E33，逐项打印摘要
 //       node tools/regress.ts --only E16,E28 只跑列出的项（部分运行，非门禁结论）
 //       node tools/regress.ts --full        全量 + spec_corpus --cross-check
 //                                           （进程内/倒序进程内/逐条进程三跑比对）
@@ -17,7 +17,8 @@
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -91,6 +92,34 @@ function audit(): Run {
   return { ok: r.code === 0, summary: `${n} 条（${groups}）` };
 }
 
+/**
+ * E32 转换网格 v2（验收线的 `docs/tests/2026-11-06_conversion_grid_v2.py` 生成用例、`…_run.ts` 判定，只读不改）：
+ * 正向、负向两份用例全部符合——期望接受的接受且 jrt pass、返回值相同，期望拒绝的拒绝且含期望码；码不符、运行违例、illtyped 都为 0。
+ * 需要 python3。
+ */
+function gridV2(): Run {
+  const dir = mkdtempSync(join(tmpdir(), "jenny_grid2_"));
+  try {
+    const gen = spawnSync("python3", [join(repo, "docs", "tests", "2026-11-06_conversion_grid_v2.py"), dir], { encoding: "utf8" });
+    if (gen.status !== 0) return { ok: false, summary: `网格生成失败：${(gen.stderr || gen.stdout || String(gen.error)).trim().slice(0, 200)}` };
+    const parts: string[] = [];
+    let total = 0;
+    let okAll = true;
+    for (const [name, file] of [["正向", "grid2.cases"], ["负向", "grid2neg.cases"]] as const) {
+      const r = node([join(repo, "docs", "tests", "2026-11-06_conversion_grid_v2_run.ts"), compilerDir, join(dir, file)]);
+      const m = /门禁口径（不含待定）：(\d+) 格，符合 (\d+)，码不符 (\d+)，不符 (\d+)；其中运行违例 (\d+)，illtyped (\d+)/.exec(r.out);
+      if (m === null) return { ok: false, summary: `${name}：运行器没有给出门禁口径行：${lastLine(r.out).slice(0, 160)}` };
+      const [n, good, codeBad, bad, viol, ill] = m.slice(1).map(Number) as [number, number, number, number, number, number];
+      total += n;
+      if (good !== n || codeBad !== 0 || bad !== 0 || viol !== 0 || ill !== 0) okAll = false;
+      parts.push(`${name} ${good}/${n}${codeBad + bad + viol + ill > 0 ? `（码不符 ${codeBad}、不符 ${bad}、运行违例 ${viol}、illtyped ${ill}）` : ""}`);
+    }
+    return { ok: okAll, summary: `${total} 格：${parts.join("，")}` };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 const items: readonly [string, string, () => Run][] = [
   ["E1", "文法真值源", () => simple(["src/jenny.ts", "grammar-check"])],
   ["E2", "诊断登记", () => simple(["src/jenny.ts", "diag-check"])],
@@ -123,6 +152,8 @@ const items: readonly [string, string, () => Run][] = [
   ["E29", "健全性矩阵·规则", () => simple(["tools/soundness_matrix.ts", "--matrix=rule"])],
   ["E30", "Core 去糖", () => simple(["tests/core/lower_tests.ts"])],
   ["E31", "带类型 Core", () => simple(["tests/core/typed_core_tests.ts"])],
+  ["E32", "转换网格 v2", gridV2],
+  ["E33", "R15 探针按期望打分", () => simple(["tools/probe_conform.ts"])],
 ];
 
 // ---------------------------------------------------------------------------
@@ -206,7 +237,7 @@ function checkCatalog(): boolean {
 // ---------------------------------------------------------------------------
 
 const REGRESS_USAGE = `用法：
-  node tools/regress.ts                  全量门禁（E1–E29）
+  node tools/regress.ts                  全量门禁（E1–E33）
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
   node tools/regress.ts --full           全量 + spec_corpus --cross-check
   node tools/regress.ts --catalog        覆盖校验（用例 ID ↔ 清单 §3/§4）
