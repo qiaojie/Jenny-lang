@@ -1,0 +1,13 @@
+// case: E0317-P4
+// spec: surface/02 §7 第 3 条（台账 D28）：字段与方法不同名，字段里的函数值与方法各自调用，结果可区分（字段调 inc 得 2，方法得 101）
+// expect: -
+// mode: run
+// milestone: M3
+
+fn inc(x: i64) -> i64 { return x + 1 }
+struct S { cb: fn(i64) -> i64 }
+impl S { fn m(self, x: i64) -> i64 { return x + 100 } }
+fn f() -> i64 {
+    val s = S { cb: inc }
+    return (s.cb)(1) * 1000 + s.m(1)
+}

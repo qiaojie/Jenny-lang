@@ -56,3 +56,19 @@ fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 struct H { v: Vec<i64> }
 enum E { A(H), B }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var e: E = E.A(H { v: mkv7() }); val t: []i64 = match e { E.A(h) -> { h.v.as_slice() } E.B -> { a.as_slice() } }; e = E.B; return t[0] }
+// D28（S6-4）：字段与方法同名（S4 留出 A02a、A02b 的写法，期望取台账 D28 的用户裁定）
+//# DX1 | 拒绝 E0317 | 字段是函数值、同名方法，直接调用 s.m(1)（S4 留出 A02a；台账 D28）
+fn inc(x: i64) -> i64 { return x + 1 }
+struct S { m: fn(i64) -> i64 }
+impl S { fn m(self, x: i64) -> i64 { return x + 100 } }
+fn f() -> i64 { val s = S { m: inc }; return s.m(1) }
+//# DX2 | 拒绝 E0317 | 同上，加括号调用 (s.m)(1)（S4 留出 A02b；台账 D28）
+fn inc(x: i64) -> i64 { return x + 1 }
+struct S { m: fn(i64) -> i64 }
+impl S { fn m(self, x: i64) -> i64 { return x + 100 } }
+fn f() -> i64 { val s = S { m: inc }; return (s.m)(1) }
+//# DX3 | 接受 2101 | 字段与方法不同名：字段调 inc 得 2，方法得 101（台账 D28 正例）
+fn inc(x: i64) -> i64 { return x + 1 }
+struct S { cb: fn(i64) -> i64 }
+impl S { fn m(self, x: i64) -> i64 { return x + 100 } }
+fn f() -> i64 { val s = S { cb: inc }; return (s.cb)(1) * 1000 + s.m(1) }

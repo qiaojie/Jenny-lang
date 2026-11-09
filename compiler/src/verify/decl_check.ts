@@ -156,7 +156,7 @@ const FIX: Record<string, string> = {
   [E0313]: "字面量超出目标类型范围或不能被目标类型精确表示：换类型或换字面量。",
   [E0314]: "构造初始化项与构造头种类不符：记录写命名字段、变体按声明形态、数组按声明个数。",
   [E0315]: "该类型头不能用 T{…} 形式构造：str/String/void 等不可构造头请走相应 API。",
-  [E0317]: "同一作用域或同一 (OwnerType, op, arity) / (Trait, OwnerType) 禁止重复声明。",
+  [E0317]: "同一作用域或同一 (OwnerType, op, arity) / (Trait, OwnerType) 禁止重复声明；结构体的字段名与方法名共享成员命名空间，改其中一个名字。",
   [E0319]: "模式形状与变体声明不符：具名字段变体用 {…}、元组变体用 (…)、个数一致。",
   [E0337]: "match 必须穷尽：枚举覆盖全部变体、可空/结果覆盖两侧、bool 覆盖两值；不可枚举类型写通配 `_`。",
   [E0320]: "val 只接受不可反驳模式；可反驳模式改写 guard x is P else {…} 或 if x is P {…}。",
@@ -8182,6 +8182,17 @@ export function checkDeclRules(
                 );
               }
             }
+          }
+        }
+      }
+      // 台账 D28（2026-11-09 用户裁定，surface/02 §7 第 3 条）：同一 struct 的字段名与方法名共享成员命名空间，`impl` 处重名报 E0317
+      const ownerStruct = selfT.kind === "TypeName" ? idx.structs.get(lastSeg(selfT)) : undefined;
+      if (ownerStruct !== undefined) {
+        const fieldNames = new Set<string>();
+        for (const f of ownerStruct.members) if (f.kind === "FieldDecl") fieldNames.add(f.name);
+        for (const m of d.members) {
+          if (m.kind === "FnDecl" && fieldNames.has(m.name)) {
+            diag(E0317, `结构体 \`${ownerStruct.name}\` 的字段 \`${m.name}\` 与方法 \`${m.name}\` 同名，字段与方法共享一个成员命名空间`, m.span);
           }
         }
       }

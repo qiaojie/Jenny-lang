@@ -1,0 +1,13 @@
+// case: E0317-N7
+// spec: surface/02 §7 第 3 条（2026-11-09 R15 台账 D28 用户裁定）：同一 struct 的字段名与方法名共享成员命名空间，`impl` 处重名报 E0317（字段是函数值时 `s.m(1)` 与 `(s.m)(1)` 不再有歧义）
+// expect: E0317
+// mode: run
+// milestone: M3
+
+fn inc(x: i64) -> i64 { return x + 1 }
+struct S { m: fn(i64) -> i64 }
+impl S { fn m(self, x: i64) -> i64 { return x + 100 } }
+fn f() -> i64 {
+    val s = S { m: inc }
+    return s.m(1)
+}

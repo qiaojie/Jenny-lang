@@ -89,7 +89,7 @@
 | `E0314` | `E0314_CONSTRUCT_INIT_MISMATCH` | E | 现行 | core/01 §2.1 | 构造初始化项与构造头种类不符（规范已落地，编译器待补） |
 | `E0315` | `E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE` | E | 现行 | core/01 §1.2 | 构造头不可构造（`str` / `void` 等）（规范已落地，编译器待补） |
 | `E0316` | `E0316_NAME_SHADOWS_OUTER_NAME` | E | 现行 | surface/02 §7 第 3 条 | 内层名字与可见的外层名字同名（已实现） |
-| `E0317` | `E0317_DUPLICATE_NAME` | E | 现行 | surface/02 §7 第 3 条、next/01 §1.5 | 同一作用域内模块 / 类型 / 值声明同名（已实现模块级）；亦含 impl 目标模式一阶可统一（含 occurs check、isize/usize 同义）判重叠：固有↔固有同成员、同 trait 同目标头、同名算符、trait 成员双提供者（2026-11-04 P-24 扩充） |
+| `E0317` | `E0317_DUPLICATE_NAME` | E | 现行 | surface/02 §7 第 3 条、next/01 §1.5 | 同一作用域内模块 / 类型 / 值声明同名（已实现模块级）；同一 `struct` 的字段名与方法名共享成员命名空间，`impl` 处重名（2026-11-09 R15 台账 D28，已实现）；亦含 impl 目标模式一阶可统一（含 occurs check、isize/usize 同义）判重叠：固有↔固有同成员、同 trait 同目标头、同名算符、trait 成员双提供者（2026-11-04 P-24 扩充） |
 | `E0318` | `E0318_GENERIC_ARGS_ON_MODULE` | E | 现行 | surface/02 §7 第 5 条 | 泛型实参附着在模块路径段（已实现首段） |
 | `E0319` | `E0319_PATTERN_SHAPE_MISMATCH` | E | 现行 | next/00 §5.1、§5.2 | 位置模式套具名字段变体、字段模式套元组变体、位置模式个数不符（2026-10-25，规范已落地；穷尽语义 2026-10-30 移交 E0337） |
 | `E0320` | `E0320_REFUTABLE_PATTERN_IN_VAL` | E | 现行 | next/00 §2.1 | `val` 中使用可反驳模式（2026-10-25，规范已落地，编译器待补） |
