@@ -375,6 +375,8 @@ export function placeCanEscape(
 /** 调用方绑定环境：类型推导只需按名取绑定类型 */
 export interface InferEnv {
   readonly bindingType: (name: string) => CoreType | null;
+  /** S5e：表达式的类型——读 decl_check 写在 Core 节点上的 `ty`（S5 设计 §5.3），不再自己推 */
+  readonly exprType?: (e: BcExpr) => CoreType | null;
   readonly typeParamBounds?: (tpName: string) => readonly string[] | undefined;
 }
 
@@ -411,7 +413,7 @@ function memIntrinsicSig(
   if (kind === null) return null;
   const t0: CoreType =
     e.args[0] !== undefined
-      ? (inferType(model, e.args[0].expr, env) ?? { kind: "unknown" })
+      ? (tyOf(model, e.args[0].expr, env) ?? { kind: "unknown" })
       : { kind: "unknown" };
   if (kind === "swap") {
     return {
@@ -557,7 +559,7 @@ function callSig(
     return null;
   }
   if (c.kind === "field") {
-    const rt = inferType(model, c.target, env);
+    const rt = tyOf(model, c.target, env);
     if (rt === null) return null;
     if (rt.kind === "nullable" && c.name === "take") {
       const bi = BUILTIN_METHODS.get("T?.take");
@@ -738,7 +740,7 @@ function closureModesEqual(a: CoreType, b: CoreType): boolean {
 
 /** 被调表达式的 fn 类型：绑定、函数名、`??` 和 `if` 臂都算。各臂模式必须相同。 */
 function fnTypeOfExpr(model: BcModule, e: BcExpr, env: InferEnv): CoreType | null {
-  const raw = inferType(model, e, env);
+  const raw = tyOf(model, e, env);
   const peeled = raw?.kind === "nullable" || raw?.kind === "star" ? raw.inner : raw;
   const direct = peeled?.kind === "nullable" || peeled?.kind === "star" ? peeled.inner : peeled;
   if (direct?.kind === "closure") return direct;
@@ -811,7 +813,7 @@ export function builtinSig(
   }
   const c = e.callee;
   if (c.kind === "field") {
-    const rt = inferType(model, c.target, env);
+    const rt = tyOf(model, c.target, env);
     if (rt === null) return null;
     if (rt.kind === "nullable" && c.name === "take") {
       const bi = BUILTIN_METHODS.get("T?.take");
@@ -903,7 +905,7 @@ function branchValue(model: BcModule, e: Extract<BcExpr, { kind: "branch" }>, en
   for (const arm of e.arms) {
     if (armDiverges(arm)) continue;
     const tail = armTailExpr(arm);
-    const t = tail !== null ? inferType(model, tail, env) : null;
+    const t = tail !== null ? tyOf(model, tail, env) : null;
     if (t === null) return null;
     if (t.kind === "name" && t.name === "never") continue;
     if (!decided) {
@@ -945,6 +947,11 @@ export function typeEq(a: CoreType | null, b: CoreType | null): boolean {
   }
 }
 
+/** S5e：辅助函数取表达式类型的唯一入口——有注入的 `exprType` 就只读它 */
+function tyOf(model: BcModule, e: BcExpr, env: InferEnv): CoreType | null {
+  return env.exprType !== undefined ? env.exprType(e) : inferType(model, e, env);
+}
+
 export function inferType(model: BcModule, e: BcExpr, env: InferEnv): CoreType | null {
   switch (e.kind) {
     case "ident":
@@ -969,23 +976,23 @@ export function inferType(model: BcModule, e: BcExpr, env: InferEnv): CoreType |
           return null;
       }
     case "own":
-      return inferType(model, e.inner, env);
+      return tyOf(model, e.inner, env);
     case "unwrap": {
-      const t = inferType(model, e.inner, env);
+      const t = tyOf(model, e.inner, env);
       return t !== null ? peelNullable(t) : null;
     }
     case "coalesce": {
-      const t = inferType(model, e.left, env);
+      const t = tyOf(model, e.left, env);
       return t !== null ? peelNullable(t) : null;
     }
     case "field": {
-      const t = inferType(model, e.target, env);
+      const t = tyOf(model, e.target, env);
       if (t === null) return null;
       const f = fieldType(model, t, e.name);
       return e.optional && f !== null ? nullable(f) : f;
     }
     case "index": {
-      const t = inferType(model, e.target, env);
+      const t = tyOf(model, e.target, env);
       if (t === null) return null;
       const base = autoDeref(t);
       {
@@ -1003,7 +1010,7 @@ export function inferType(model: BcModule, e: BcExpr, env: InferEnv): CoreType |
     }
     case "struct": {
       if ((e.typeName === "Range" || e.typeName === "RangeInclusive") && e.fields.length > 0) {
-        const elem = inferType(model, e.fields[0], env);
+        const elem = tyOf(model, e.fields[0], env);
         return name(e.typeName, elem !== null ? [elem] : []);
       }
       return name(e.typeName, e.typeArgs ?? []);
@@ -1018,9 +1025,9 @@ export function inferType(model: BcModule, e: BcExpr, env: InferEnv): CoreType |
       const el =
         e.elem ??
         (e.items.length > 0
-          ? inferType(model, e.items[0]!, env)
+          ? tyOf(model, e.items[0]!, env)
           : e.fill !== null
-            ? inferType(model, e.fill, env)
+            ? tyOf(model, e.fill, env)
             : null);
       return { kind: "array", elem: el ?? { kind: "unknown" } };
     }
@@ -1050,7 +1057,7 @@ export function inferType(model: BcModule, e: BcExpr, env: InferEnv): CoreType |
       if (e.op !== undefined) {
         if (e.exprs.length === 1) {
           if (e.op === "!") return name("bool");
-          const ot = inferType(model, e.exprs[0]!, env);
+          const ot = tyOf(model, e.exprs[0]!, env);
           if (ot === null) return null;
           const base = autoDeref(ot);
           {
@@ -1066,12 +1073,12 @@ export function inferType(model: BcModule, e: BcExpr, env: InferEnv): CoreType |
           if (e.op === "??") {
             // S2.1b-2：`x ?? y` 定型为剥空的左操作数（core/01：结果与 T 同型）；
             // 左侧为 null 字面量（T? 元素未知）时取右操作数类型
-            const nl = inferType(model, e.exprs[0]!, env);
+            const nl = tyOf(model, e.exprs[0]!, env);
             if (nl === null) return null;
             const pl = peelNullable(nl);
-            return pl.kind === "unknown" ? inferType(model, e.exprs[1]!, env) : pl;
+            return pl.kind === "unknown" ? tyOf(model, e.exprs[1]!, env) : pl;
           }
-          const lt = inferType(model, e.exprs[0]!, env);
+          const lt = tyOf(model, e.exprs[0]!, env);
           if (lt === null) return null;
           const base = autoDeref(lt);
           {

@@ -200,6 +200,7 @@ class Checker {
   private readonly env: InferEnv = {
     bindingType: (n) => this.lookup(n)?.ty ?? null,
     typeParamBounds: (tp) => this.curFn?.typeParamBounds?.[tp],
+    exprType: (e) => this.inferType(e),
   };
   // ---- C3.2 视图层状态 ----
   private curFn: BcFn | null = null;
@@ -834,8 +835,7 @@ class Checker {
   }
 
   private inferType(e: BcExpr): CoreType | null {
-    if (e.src?.ty !== undefined) return toCoreType(e.src.ty);
-    const t = inferType(this.model, e, this.env);
+    const t = e.src?.ty !== undefined ? toCoreType(e.src.ty) : null;
     inferTypeAudit.cb?.(e, t);
     return t;
   }

@@ -6886,6 +6886,12 @@ export function checkDeclRules(
             return;
           }
         }
+        // S5e（覆盖不变式）：被调者本身是值（fn 类型字段、闭包绑定、函数值）时写它的 `ty`，所有权检查按 fn 类型取模态；
+        // 方法名、静态路径探不出 fn 类型，不写（S5 设计 §3.3“非值语法位置”）
+        if (!probing() && e.callee.ty === undefined) {
+          const ct = expandTypeAlias(probeType(e.callee, env));
+          if (ct !== null && (ct.kind === "TypeFn" || (ct.kind === "TypeRef" && ct.inner.kind === "TypeFn"))) commitTy(e.callee, ct);
+        }
         if (e.callee.kind === "FieldExpr") {
           checkLit(e.callee.target, null, env);
           checkMethodOrAssocCall(e.callee, env);
@@ -7456,6 +7462,9 @@ export function checkDeclRules(
       pendingUnprovable = savedPending;
     }
     checkLit(e, want, env);
+    // S5e（覆盖不变式，S5 设计 §3.3）：check 处理的值节点都要带 `ty`——兼容判定与规则检查没写到的（期望为空的位置，
+    // 如 `drop` 目标、表达式语句里的标识符），按自下而上推出的类型补写（synth 递归经过的子节点一并写上）
+    if (!probing() && e.ty === undefined) synth(e, env);
     // S5b3-3（台账 D17）：兼容判定推不出类型的位置，规则检查若已报出实体级诊断（E0339、E0515 等）就不再级联 E0348
     for (const p of pending) {
       if (errReportedAt(p.span)) skip("E0348", "reported", siteOf(p.span));
