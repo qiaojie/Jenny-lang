@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkerVerdict, type Unit } from "../../src/backend/js/corpus.ts";
+import { checkerVerdict, specCorpus, type Unit } from "../../src/backend/js/corpus.ts";
 import { parseSource } from "../../src/backend/js/run.ts";
 import { countNodeKinds, NON_CHILD_KEYS, tyEquals, type Expr, type ModuleFile as CoreFile, type TypeExpr } from "../../src/core/ast.ts";
 import { coreOf } from "../../src/core/lower.ts";
@@ -257,6 +257,20 @@ test("S5b1-1：probeInvariantCheck——全文件 Expr 过探阶段后诊断/注
   } finally {
     probeInvariantCheck.on = false;
   }
+});
+
+test("S5b1-8（台账 D33）：全部规范语料单元在自检模式下过检查——探阶段零效应（写入计数 + 节点字段快照）", () => {
+  probeInvariantCheck.on = true;
+  let n = 0;
+  try {
+    for (const u of specCorpus()) {
+      checkerVerdict(u); // 探阶段有效应时 probeGuard 抛内部错误
+      n += 1;
+    }
+  } finally {
+    probeInvariantCheck.on = false;
+  }
+  assert.ok(n > 400, `语料单元只有 ${n} 个`);
 });
 
 test("S5b1-2：coerce 链写在叶子上——NumWiden/NullLift/LitWiden，last.to 即到达去向的类型", () => {
