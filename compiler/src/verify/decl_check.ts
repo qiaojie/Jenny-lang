@@ -6093,12 +6093,18 @@ export function checkDeclRules(
   /** S5b3-3：当前 check 挂起的能力缺口（E0348），规则检查之后结算；不在 check 里时为 null */
   let pendingUnprovable: { msg: string; span: SourceSpan }[] | null = null;
   /** 硬约束位置的兼容检查（core/01 §1.4 第 1 条）。 */
-  function assertCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
+  /**
+   * S5e（S5 设计 §4.1，单趟 check）：叶子上的兼容判定——控制流壳、`own`、元组 / 数组字面量的下推都在 checkNode 里，
+   * 这里只判叶子：写 `coerce`、校验擦除（E0203、E0512、E0515）、按期望类型细化 `ty`。
+   */
+  function leafCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null || want === OPAQUE) return;
     // P-23：含 iter fn 调用的值 E0349 已报（不是值），不再做兼容判定（S5b3-1：原来是各调用点的开关）
     if (containsIterCall(e, env)) return;
     if (want.kind === "TypeName" && lastSeg(want) === "<opaque>") return;
-    if (e.kind === "OwnExpr") { assertCompat(want, e.inner, env, where); return; }
+    if (e.kind === "OwnExpr") { leafCompat(want, e.inner, env, where); return; }
+    // 壳不是叶子：经 check 进来的壳在 checkNode 里逐臂判；这里只会是调用实参循环里的壳（实参另由 check 判）
+    if (shellOf(e) !== null) return;
     // R9-M5（next/01 §3.4）：泛型函数名作值——按期望 fn 类型绑定类型实参并写注解（gen 据此补前导）
     if (e.kind === "IdentExpr" && !env.has(e.name)) {
       const gfd = idx.fns.get(e.name);
@@ -6116,97 +6122,12 @@ export function checkDeclRules(
       }
       return;
     }
-    // 分支值逐支进入同一位置（core/01 §1.1 第 2 条合流、§1.4）；臂内绑定经 blockTailEnv 纳入
-    // S2.1b-3 复验 B4：值位块必须有尾值——无尾值且非发散的臂按 void 计入合流，void 只能进 void/opaque 位
-    const voidOk = (w: TypeExpr | null): boolean => {
-      const x = expandTypeAlias(w);
-      return x !== null && x.kind === "TypeName" && (lastSeg(x) === "void" || lastSeg(x) === "<opaque>");
-    };
-    const armBlock = (b: Block, benv: ReadonlyMap<string, TypeExpr>): void => {
-      if (b.tail !== null) { assertCompat(want, b.tail, benv, where); return; }
-      if (blockDiverges(b, benv)) return;
-      if (!voidOk(want)) {
-        diag(E0345, `${where}：分支块没有尾值，void 不能进入 \`${showType(want)}\` 位置`, b.span);
-      }
-    };
-    // S5b3-2：控制流壳经 shellOf 统一下推期望类型——每个不发散的臂尾进同一个去向（core/01 §1.1 第 2 条合流、§1.4）
-    {
-      const sh = shellOf(e);
-      if (sh !== null) {
-        // S2.1b-3 复验 B1：被匹配值推不出也要收口，绑定不能免费变 OPAQUE 蒙混过关
-        if (sh.scrutinee !== null && synth(sh.scrutinee, env) === null) reportUnprovable(want, sh.scrutinee, env, where);
-        for (const a of sh.arms) {
-          switch (a.kind) {
-            case "missing":
-              if (!voidOk(want)) {
-                diag(E0345, `${where}：值位 \`if\` 缺少 else 分支，false 侧按 void 进入 \`${showType(want)}\` 位置`, e.span);
-              }
-              break;
-            case "unwrap": {
-              // 成功侧：`catch` 剥 `! E` 或 `?`，`??` 只剥 `?`；剥出来的值进同一个去向
-              const it = expandTypeAlias(synth(a.expr, env));
-              const ok = it?.kind === "TypeNullable" ? it.inner : sh.form === "catch" && it?.kind === "TypeResult" ? it.ok : it;
-              if (ok === null || ok === undefined) {
-                if (sh.form === "catch" || !literalOnly(a.expr)) reportUnprovable(want, a.expr, env, where);
-                break;
-              }
-              // S5e：成功侧与其他叶子同一套——擦除校验在叶子上做，转换链记在成功侧表达式上（链作用于剥出来的值），
-              // 下游按它计算擦除边（P-25 DO-1：`o ?? "x"` 里 `o` 的成功值擦除同样借 `o`）
-              checkErasureLeaf(want, a.expr, ok);
-              {
-                const cs = compatCo(want, ok);
-                if (cs === null) {
-                  diag(E0345, `${where}：\`${showType(ok)}\` 不能进入 \`${showType(want)}\` 位置`, a.expr.span);
-                } else if (cs.length > 0) {
-                  effect(() => { (a.expr as { coerce?: readonly Coercion[] }).coerce = cs; });
-                }
-              }
-              break;
-            }
-            case "block":
-              armBlock(a.block, blockTailEnv(a.block, armScopeEnv(a.scope, env, e.span)));
-              break;
-            case "expr":
-              assertCompat(want, a.expr, armScopeEnv(a.scope, env, e.span), where);
-              break;
-          }
-        }
-        return;
-      }
-    }
-    if (e.kind === "ArrayLitExpr") {
-      // S2.1b-3：数组字面量逐元素定向到期望元素类型（字面量随上下文拓宽，不做整体定型比较）
-      const w = expandTypeAlias(want);
-      // core/01 §1.4 第 3 条（P-25 VC-5 第 4 类）：位置数组字面量定型为 `[N]T`，不进 `[]T` 位（落到下方 compat 报 E0345）
-      if (w !== null && w.kind === "TypeArray") {
-        // S2.1b-3 复验 B3：定长位置的长度仍按值比较（`[2]i64 = [1,2,3]` 拒；`[sizeof<T>()]` 经 CTFE 求值后比）
-        const wl = w.len !== "" ? lenValOf(w) : null;
-        if (wl !== null && wl !== BigInt(e.items.length)) {
-          diag(E0345, `${where}：位置数组长度 ${e.items.length} 不能进入 \`[${w.len}]\` 位置`, e.span);
-        }
-        for (const x of e.items) assertCompat(w.elem, x, env, where);
-        return;
-      }
-    }
-    // S5b1-9：可空位里的元组 / 数组字面量——期望类型剥掉 `?` 逐位下放（S5 设计 §4 表第 9 类“按外层期望类型拆分”），
-    // 字面量整体记 NullLift
-    {
-      const wq = expandTypeAlias(want);
-      const wi = wq?.kind === "TypeNullable" ? expandTypeAlias(wq.inner) : null;
-      if (wq !== null && wi !== null &&
-        ((wi.kind === "TypeTuple" && e.kind === "TupleExpr" && e.items.length === wi.items.length) ||
-          (wi.kind === "TypeArray" && e.kind === "ArrayLitExpr"))) {
-        assertCompat(wi, e, env, where);
-        effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = [{ kind: "NullLift", to: wq }]; });
-        return;
-      }
-    }
     let act = synth(e, env);
     // R5-M1：字面量容器按期望类型逐项下放——`[(1,true)]` 进 `[N](i32,bool)` 时 `1` 按 i32 定向，
     // 不再让未定向的 `(i64,bool)` 与期望元组做值级相容（字面量收窄仍由 checkRules 在各位校验）
     const wantE1 = expandTypeAlias(want);
     if (wantE1?.kind === "TypeTuple" && e.kind === "TupleExpr" && e.items.length === wantE1.items.length) {
-      for (const [i, it] of e.items.entries()) assertCompat(wantE1.items[i]!, it, env, where);
+      for (const [i, it] of e.items.entries()) leafCompat(wantE1.items[i]!, it, env, where);
       return;
     }
     if (wantE1?.kind === "TypeArray" && e.kind === "ArrayLitExpr") {
@@ -6216,7 +6137,7 @@ export function checkDeclRules(
         diag(E0345, `${where}：\`[${e.items.length}]${showType(wantE1.elem)}\` 不能进入 \`${showType(wantE1)}\` 位置（元素个数不符）`, e.span);
         return;
       }
-      for (const it of e.items) assertCompat(wantE1.elem, it, env, where);
+      for (const it of e.items) leafCompat(wantE1.elem, it, env, where);
       return;
     }
     // R8：泛型枚举的单元变体同样按期望类型定型——`O.N` 在 `O<i32>`/`O<T>` 位取属主实参（§10.7 第 2 项同规）
@@ -6244,7 +6165,7 @@ export function checkDeclRules(
         for (const [i, a] of e.args.entries()) {
           const p = sigE.params[i];
           if (p !== null && p !== undefined && iterCallInfo(a.value, env) === null) {
-            assertCompat(p, a.value, env, `${where} 的第 ${i + 1} 个实参`);
+            leafCompat(p, a.value, env, `${where} 的第 ${i + 1} 个实参`);
           }
         }
       }
@@ -6360,10 +6281,7 @@ export function checkDeclRules(
       diag(E0345, `${where}：泛型函数 \`${e.name}\` 实例化为 \`fn(${ps.map((p) => (p !== null ? showType(p) : "?")).join(", ")}) -> ${showType(rt)}\`，与期望 \`${showType(w)}\` 不符`, e.span);
     }
   }
-  function assertBool(e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
-    if (e.kind === "IsTestExpr") return;
-    assertCompat(BOOL, e, env, where);
-  }
+
 
   /** 二次复验 R-B3/R-B4：非硬位置的操作数同样须可证——分支形逐臂判（无尾值臂 E0345、臂尾递归），其余推不出走归因/E0348 */
   const assertProvableOperand = (x: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void => {
@@ -6403,13 +6321,8 @@ export function checkDeclRules(
     rt: TypeExpr | null,
     env: ReadonlyMap<string, TypeExpr>,
   ): void {
-    if (e.op === "&&" || e.op === "||") {
-      assertBool(e.left, env, `\`${e.op}\` 左操作数`);
-      const renv = new Map(env);
-      if (e.op === "&&") bindCond(e.left, renv);
-      assertBool(e.right, renv, `\`${e.op}\` 右操作数`);
-      return;
-    }
+    // `&&` / `||` 的操作数是条件位，在 checkRules 里经 check（去向 bool）判，这里不再重复
+    if (e.op === "&&" || e.op === "||") return;
     if (!BIN_ARITH.has(e.op)) return;
     // S2.1b-3 复验 B6：算术/位/比较运算的操作数不能是 bool/string/char/null 字面量（int/float 字面量随上下文定向，放行）；
     // `==`/`!=` 是结构相等位（字符串/布尔等合法），等值两侧是否相容由下方公共拓宽判定负责
@@ -6745,13 +6658,14 @@ export function checkDeclRules(
           }
           return;
         }
-        if (e.op === "&&") {
+        if (e.op === "&&" || e.op === "||") {
           // S1.6 B2：`p != null && g(p)` 右侧处于窄化区域
-          // S5b1-5（第 11 类值位置）：`&&` 操作数是条件位，去向 bool
+          // S5b1-5、S5e（第 11 类值位置）：`&&` / `||` 的操作数是条件位，去向 bool
           check(e.left, BOOL, env, `\`${e.op}\` 左操作数`);
           const renv = new Map(env);
-          bindCond(e.left, renv);
+          if (e.op === "&&") bindCond(e.left, renv);
           check(e.right, BOOL, renv, `\`${e.op}\` 右操作数`);
+          commitTy(e, BOOL);
           return;
         }
         const lt0 = synth(e.left, env);
@@ -7211,7 +7125,7 @@ export function checkDeclRules(
             }
             // 验收 B1：长度须为 isize（用户裁定 2026-11-02；64 位上 i64 等价放行，
             // u8 / u64 / f64 / bool / str 均报 E0345）
-            assertCompat(ISIZE, op.head.len, env, "`new stack` 的长度");
+            leafCompat(ISIZE, op.head.len, env, "`new stack` 的长度");
             const lenIsConst =
               (op.head.len.kind === "LiteralExpr" && op.head.len.litKind === "int") ||
               (op.head.len.kind === "TypeQueryExpr" &&
@@ -7405,12 +7319,40 @@ export function checkDeclRules(
   }
 
   /**
-   * S5b3-2：壳的规则检查（与 assertCompat 的逐臂兼容判定共用 shellOf）。头部按构造各自的去向：`if` 的条件进 `bool`；
+   * 壳的成功侧（`catch` 的被检式剥 `! E` 或 `?`，`??` 左侧只剥 `?`）进同一个去向：与其他叶子同一套——擦除校验在叶子上，
+   * 转换链记在成功侧表达式上（链作用于剥出来的值，下游按它计算擦除边，P-25 DO-1）
+   */
+  function unwrapCompat(x: Expr, form: Shell["form"], want: TypeExpr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
+    const it = expandTypeAlias(synth(x, env));
+    const ok = it?.kind === "TypeNullable" ? it.inner : form === "catch" && it?.kind === "TypeResult" ? it.ok : it;
+    if (ok === null || ok === undefined) {
+      if (form === "catch" || !literalOnly(x)) reportUnprovable(want, x, env, where);
+      return;
+    }
+    checkErasureLeaf(want, x, ok);
+    const cs = compatCo(want, ok);
+    if (cs === null) diag(E0345, `${where}：\`${showType(ok)}\` 不能进入 \`${showType(want)}\` 位置`, x.span);
+    else if (cs.length > 0) effect(() => { (x as { coerce?: readonly Coercion[] }).coerce = cs; });
+  }
+
+  /**
+   * S5b3-2：壳的规则检查（S5e 起也是 check 的壳分支：兼容位上各臂走 checkNode）。头部按构造各自的去向：`if` 的条件进 `bool`；
    * `match` 的被匹配值不给期望类型（core/01 §1.1 第 ⑦ 条：模式受被测式类型约束），另查穷尽与模式形状；
    * `catch` 的被检式按期望类型定型；`??` 的左侧是“可空的 want”（`null ?? p` 合法），没有 want 时取左侧自身类型。
    * 各臂按臂的作用域（条件窄化、模式绑定、catch 绑定名）检查，块臂的语句在真实作用域里逐条检查。
    */
-  function checkShellRules(e: Expr, sh: Shell, expected: TypeExpr | null, env: Map<string, TypeExpr>): void {
+  function checkShellRules(e: Expr, sh: Shell, expected0: TypeExpr | null, env: Map<string, TypeExpr>, where?: string): void {
+    // S5e（单趟 check）：从 check 进入时带 `where`，`expected0` 是原始去向（可能是 `T ! E`）；规则一侧与 checkRules 入口同口径剥 `! E`。
+    // 是兼容位时各臂走 checkNode（规则 + 兼容一趟完成），缺 else、无尾值块臂、成功侧的兼容判定也在这里（原 assertCompat 的壳分支）
+    const want = where !== undefined ? expected0 : null;
+    const expected = where !== undefined
+      ? ((): TypeExpr | null => { const x = expandTypeAlias(expected0); return x?.kind === "TypeResult" ? expandTypeAlias(x.ok) : x; })()
+      : expected0;
+    const unified = where !== undefined && compatOn(want, e, env);
+    const voidOk = (w: TypeExpr | null): boolean => {
+      const x = expandTypeAlias(w);
+      return x !== null && x.kind === "TypeName" && (lastSeg(x) === "void" || lastSeg(x) === "<opaque>");
+    };
     commitValueTy(e, expected, env);
     let st: TypeExpr = OPAQUE;
     let armWant: TypeExpr | null = expected;
@@ -7423,8 +7365,14 @@ export function checkDeclRules(
       st = st0 ?? OPAQUE;
     }
     for (const a of sh.arms) {
-      if (a.kind === "missing") continue;
+      if (a.kind === "missing") {
+        if (unified && !voidOk(want)) {
+          diag(E0345, `${where}：值位 \`if\` 缺少 else 分支，false 侧按 void 进入 \`${showType(want!)}\` 位置`, e.span);
+        }
+        continue;
+      }
       if (a.kind === "unwrap") {
+        if (unified) unwrapCompat(a.expr, sh.form, want!, env, where!);
         if (sh.form === "catch") {
           checkRules(a.expr, expected, env);
           // S5e（覆盖不变式）：值被丢弃的 catch（语句位）——被检式按值被丢弃的位置定型
@@ -7453,12 +7401,23 @@ export function checkDeclRules(
         checkPatternShape(a.scope.pattern, st);
         bindPattern(a.scope.pattern, st, aenv);
       } else if (a.scope.kind === "catch" && a.scope.binder !== null) {
-        aenv.set(a.scope.binder, OPAQUE); // 错误值类型不在 ErrorSpec 层可解，按 OPAQUE
+        // S5e：catch 绑定名的类型与 armScopeEnv 同一个求法（catchBinderTy），兼容判定与规则检查看到同一个错误类型
+        aenv.set(a.scope.binder, catchBinderTy(a.scope.inner, env, e.span));
       }
       // S5b1-5（第 11 类值位置）：match 臂守卫按条件位判 bool（core/01 §1.4 第 1 条「条件」）
       if (a.scope.kind === "pattern" && a.scope.guard !== null) check(a.scope.guard, BOOL, aenv, "match 守卫");
       // 作用域照原 checkRules：外层作用域的臂（if 的 else、`??` 右侧）与无绑定名的 catch 体直接用外层 env，其余用副本
       const useEnv = a.scope.kind === "outer" || (a.scope.kind === "catch" && a.scope.binder === null) ? env : aenv;
+      if (unified) {
+        if (a.kind === "block") {
+          for (const st of a.block.stmts) stmtCheck(st, useEnv);
+          if (a.block.tail !== null) checkNode(a.block.tail, want, useEnv, where!);
+          else if (!blockDiverges(a.block, useEnv) && !voidOk(want)) {
+            diag(E0345, `${where}：分支块没有尾值，void 不能进入 \`${showType(want!)}\` 位置`, a.block.span);
+          }
+        } else checkNode(a.expr, want, useEnv, where!);
+        continue;
+      }
       if (a.kind === "block") blockLits(a.block, armWant, useEnv);
       else {
         checkRules(a.expr, armWant, useEnv);
@@ -7501,26 +7460,22 @@ export function checkDeclRules(
 
   /**
    * S5b1-3：`check`（S5 设计 §4.1 的 checkExprWithWant）——带期望类型的唯一检查入口。
-   * 现行形态是同一值位置的两趟既有遍历：assertCompat 负责壳下推 + 叶子兼容/写 coerce，
-   * checkRules 负责规则检查；S5b2 合并为单趟。各值位置逐类迁入（本步：绑定初值）。
+   * S5e 起是单趟（checkNode）：控制流壳、`own`、同形的元组 / 数组字面量在这里下推，到叶子先兼容判定（leafCompat）、
+   * 后规则检查（checkRules）。推不出类型的 E0348 挂起到整趟结束再结算（台账 D17）。
    */
   function check(e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string): void {
     // S5b1-8（台账 D33）：自检模式下，同一趟检查先在探阶段以真实 env 的副本跑一遍，断言零效应
     if (probeInvariantCheck.on && !probing()) {
-      probeGuard(e, () => {
-        assertCompat(want, e, env, where);
-        checkRules(e, want, new Map(env));
-      });
+      probeGuard(e, () => checkNode(e, want, new Map(env), where));
     }
     const savedPending = pendingUnprovable;
     const pending: { msg: string; span: SourceSpan }[] = [];
     pendingUnprovable = pending;
     try {
-      assertCompat(want, e, env, where);
+      checkNode(e, want, env, where);
     } finally {
       pendingUnprovable = savedPending;
     }
-    checkRules(e, want, env);
     // S5e（覆盖不变式，S5 设计 §3.3）：check 处理的值节点都要带 `ty`——兼容判定与规则检查没写到的（期望为空的位置，
     // 如 `drop` 目标、表达式语句里的标识符），按自下而上推出的类型补写（synth 递归经过的子节点一并写上）
     if (!probing() && e.ty === undefined) synth(e, env);
@@ -7529,6 +7484,58 @@ export function checkDeclRules(
       if (errReportedAt(p.span)) skip("E0348", "reported", siteOf(p.span));
       else diag(E0348, p.msg, p.span);
     }
+  }
+
+  /** 兼容判定是否适用：有期望类型、不是 OPAQUE，且值里没有 iter fn 调用（E0349 已报，不是值） */
+  function compatOn(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>): want is TypeExpr {
+    if (want === null || want === OPAQUE) return false;
+    if (want.kind === "TypeName" && lastSeg(want) === "<opaque>") return false;
+    return !containsIterCall(e, env);
+  }
+
+  /**
+   * S5e（S5 设计 §4、§4.1）：单趟检查。结构下推只在这里：控制流壳逐臂（checkShellRules）、`own` 透明、与期望类型同形的
+   * 元组 / 数组字面量逐位（可空位剥 `?`，整体记 NullLift）；到叶子先兼容判定、后规则检查。
+   */
+  function checkNode(e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string): void {
+    const sh = shellOf(e);
+    if (sh !== null) { checkShellRules(e, sh, want, env, where); return; }
+    if (e.kind === "OwnExpr") {
+      checkNode(e.inner, want, env, where);
+      // `own x` 不改变类型，节点的 `ty` 取内层的（提交阶段）
+      effect(() => { const t = e.inner.ty; if (t !== undefined) (e as { ty?: TypeExpr }).ty = t; });
+      return;
+    }
+    if ((e.kind === "TupleExpr" || e.kind === "ArrayLitExpr") && compatOn(want, e, env)) {
+      const w = expandTypeAlias(want) ?? want;
+      const shaped = (t: TypeExpr): boolean =>
+        (e.kind === "TupleExpr" && t.kind === "TypeTuple" && t.items.length === e.items.length) ||
+        (e.kind === "ArrayLitExpr" && t.kind === "TypeArray");
+      // 可空位里的元组 / 数组字面量：期望类型剥掉 `?` 逐位下放（S5 设计 §4 表第 9 类），字面量整体记 NullLift
+      const wi = w.kind === "TypeNullable" ? expandTypeAlias(w.inner) : null;
+      if (wi !== null && wi !== undefined && shaped(wi)) {
+        checkNode(e, wi, env, where);
+        effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = [{ kind: "NullLift", to: w }]; });
+        return;
+      }
+      if (shaped(w)) {
+        commitValueTy(e, w, env);
+        if (w.kind === "TypeArray") {
+          // 定长位置的长度按值比较（`[2]i64 = [1, 2, 3]` 拒；`[sizeof<T>()]` 经 CTFE 求值后比，S2.1b-3 复验 B3）
+          const wl = w.len !== "" ? lenValOf(w) : null;
+          if (wl !== null && wl !== BigInt(e.items.length)) {
+            diag(E0345, `${where}：位置数组长度 ${e.items.length} 不能进入 \`[${w.len}]\` 位置`, e.span);
+          }
+          for (const x of e.items) checkNode(x, w.elem, env, where);
+        } else if (w.kind === "TypeTuple") {
+          for (const [i, x] of e.items.entries()) checkNode(x, w.items[i]!, env, where);
+        }
+        return;
+      }
+    }
+    // 叶子：先兼容判定、后规则检查（与原两趟的先后一致——兼容判定的诊断带位置前缀，同位的规则检查不再重复报）
+    if (compatOn(want, e, env)) leafCompat(want, e, env, where);
+    checkRules(e, want, env);
   }
 
   function stmtCheck(s: Stmt, env: Map<string, TypeExpr>): void {
