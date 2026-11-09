@@ -4220,9 +4220,58 @@ export function checkDeclRules(
     effect(() => {
       tyWriteAudit.cb?.(e, e.ty, t);
       // S5b0：节点上写规范化后的 `Ty`（S5 设计 §3.2）；返回值仍是原样，诊断文案不变
-      if (t !== null) (e as { ty?: TypeExpr }).ty = normalizeTy(t) ?? t;
+      // S5e（台账 D37）：已由期望类型定下的类型实参不被含 OPAQUE 的自下而上结果覆盖回去
+      if (t !== null && !(tyHasOpaque(t) && e.ty !== undefined && !tyHasOpaque(e.ty))) {
+        (e as { ty?: TypeExpr }).ty = normalizeTy(t) ?? t;
+      }
     });
     return t;
+  }
+
+  /** 类型里含 OPAQUE 哨兵（`<opaque>`：自下而上推导没定下来的位置，如 `Vec.new()` 的元素类型） */
+  function tyHasOpaque(t: TypeExpr | null | undefined): boolean {
+    if (t === null || t === undefined) return false;
+    switch (t.kind) {
+      case "TypeName":
+        return lastSeg(t) === "<opaque>" || t.segArgs.some((sa) => sa.some(tyHasOpaque));
+      case "TypeNullable":
+      case "TypeRef":
+        return tyHasOpaque(t.inner);
+      case "TypeSlice":
+      case "TypeArray":
+        return tyHasOpaque(t.elem);
+      case "TypeTuple":
+        return t.items.some(tyHasOpaque);
+      case "TypeResult":
+        return tyHasOpaque(t.ok);
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * S5e（台账 D37，S5 设计 §4“期望类型下传到泛型构造的类型实参”）：叶子与期望类型兼容时，`act` 里 OPAQUE 的位置
+   * 取期望类型的对应位置（`Vec.new()` 进 `Vec<i64>` 位定型为 `Vec<i64>`）。可空、`! E` 的外层由 coerce 表达，按内层对齐。
+   */
+  function fillOpaque(act: TypeExpr, want0: TypeExpr): TypeExpr {
+    const want = expandTypeAlias(want0) ?? want0;
+    if (act.kind === "TypeName" && lastSeg(act) === "<opaque>") return want;
+    if (want.kind === "TypeNullable" && act.kind !== "TypeNullable") return fillOpaque(act, want.inner);
+    if (want.kind === "TypeResult" && act.kind !== "TypeResult") return fillOpaque(act, want.ok);
+    if (act.kind === "TypeName" && want.kind === "TypeName" && lastSeg(act) === lastSeg(want)) {
+      const aa = act.segArgs[act.segArgs.length - 1] ?? [];
+      const wa = want.segArgs[want.segArgs.length - 1] ?? [];
+      if (aa.length !== wa.length || aa.length === 0) return act;
+      return { ...act, segArgs: [...act.segArgs.slice(0, -1), aa.map((x, i) => fillOpaque(x, wa[i]!))] };
+    }
+    if (act.kind === "TypeNullable" && want.kind === "TypeNullable") return { ...act, inner: fillOpaque(act.inner, want.inner) };
+    if (act.kind === "TypeRef" && want.kind === "TypeRef" && act.ctor === want.ctor) return { ...act, inner: fillOpaque(act.inner, want.inner) };
+    if (act.kind === "TypeSlice" && want.kind === "TypeSlice") return { ...act, elem: fillOpaque(act.elem, want.elem) };
+    if (act.kind === "TypeArray" && want.kind === "TypeArray") return { ...act, elem: fillOpaque(act.elem, want.elem) };
+    if (act.kind === "TypeTuple" && want.kind === "TypeTuple" && act.items.length === want.items.length) {
+      return { ...act, items: act.items.map((x, i) => fillOpaque(x, want.items[i]!)) };
+    }
+    return act;
   }
 
   /**
@@ -6252,8 +6301,13 @@ export function checkDeclRules(
     const cs = compatCo(want, act);
     if (cs === null) {
       diag(E0345, `${where}：\`${showType(act)}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
-    } else if (cs.length > 0) {
-      effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = cs; });
+      return;
+    }
+    if (cs.length > 0) effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = cs; });
+    // S5e（台账 D37）：期望类型下传到泛型构造的类型实参，叶子的 `ty` 不含 OPAQUE
+    if (tyHasOpaque(act) && !tyHasOpaque(want)) {
+      const filled = fillOpaque(act, want);
+      if (!tyHasOpaque(filled)) commitTy(e, filled);
     }
   }
   /** R9-M5（next/01 §3.4）：泛型函数名作值。期望须是 fn 类型；形参逐位合一得类型实参（约束照常校验），
