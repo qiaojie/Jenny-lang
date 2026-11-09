@@ -108,6 +108,28 @@ export function tyEquals(a: TypeExpr, b: TypeExpr): boolean {
 // A.4 类型表达式
 // ---------------------------------------------------------------------------
 
+/**
+ * 类型表达式的直接子类型——只做"往下走"的遍历（找名字、找类型形参、收别名）用它，不再各自写一遍按种类的 switch（台账 D41）。
+ * 具名类型取全部路径段的泛型实参；`T?`、引用构造器取内层；数组、切片取元素；元组取各项；`fn` 取形参与返回；`T ! E` 只取 `T`
+ * （错误类型是名字引用，不是类型子树）。`dyn`、品牌、常量实参没有子类型：`dyn` 目标的泛型实参属于 trait 引用，
+ * 要看的调用方自己取（`t.target.segArgs`）。
+ */
+export function typeChildren(t: TypeExpr): readonly TypeExpr[] {
+  switch (t.kind) {
+    case "TypeName": return t.segArgs.flat();
+    case "TypeNullable":
+    case "TypeRef": return [t.inner];
+    case "TypeArray":
+    case "TypeSlice": return [t.elem];
+    case "TypeTuple": return t.items;
+    case "TypeFn": return [...t.params, t.ret.type];
+    case "TypeResult": return [t.ok];
+    case "TypeDyn":
+    case "TypeBrand":
+    case "TypeConstArg": return [];
+  }
+}
+
 export type TypeExpr =
   | TypeName
   | TypeNullable

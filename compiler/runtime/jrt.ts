@@ -732,7 +732,7 @@ export class Runtime {
   }
 
   /**
-   * R15 D35：字段写入核对抽象机类型。字段现值是标量（带位宽的整数、浮点、bool）时，写入值不能是非标量对象，
+   * 台账 D35：字段写入核对抽象机类型。字段现值是标量（带位宽的整数、浮点、bool）时，写入值不能是非标量对象，
    * bool 与数值也不能互写（整数字面量进浮点字段是定型，不算）。现值不是标量（未初始化、可空、对象）不核对。
    */
   private checkScalarWrite(old: Value, v: Value, what: string, site: string): void {
@@ -1917,7 +1917,7 @@ export class Runtime {
     if (isIntTy(ty) && isInt(v)) return this.int(this.fit(v.v, ty, site), ty);
     if ((ty === "f32" || ty === "f64") && isInt(v)) return ty === "f32" ? Math.fround(Number(v.v)) : Number(v.v);
     // S1.6 B2：标量边界独立定型（不依赖检查器）：bool 与数值互不相容
-    // R15 D35：标量位只收标量值，String、记录、枚举、容器、视图等非标量对象进标量位同样是类型混淆
+    // 台账 D35：标量位只收标量值，String、记录、枚举、容器、视图等非标量对象进标量位同样是类型混淆
     const isNum = isIntTy(ty) || ty === "f32" || ty === "f64";
     if ((isNum || ty === "bool") && isNonScalar(v)) {
       throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 ${ty} @${site}`);
@@ -3949,7 +3949,7 @@ function isView(v: Value): v is View {
   return v !== null && typeof v === "object" && "k" in v && v.k === "view";
 }
 
-/** 非标量对象：String、记录、枚举、堆块、容器、视图（R15 D35 的类型核对用） */
+/** 非标量对象：String、记录、枚举、堆块、容器、视图（台账 D35 的类型核对用） */
 const NON_SCALAR_KINDS = new Set(["str", "rec", "enum", "box", "vec", "slotbuf", "view"]);
 function isNonScalar(v: Value): boolean {
   return v !== null && typeof v === "object" && "k" in v && NON_SCALAR_KINDS.has(v.k);

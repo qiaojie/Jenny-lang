@@ -149,6 +149,9 @@ interface CallReserve {
   parent: CallReserve | null;
 }
 
+/** 分支值的去向（`checkBranch` 的参数，见 `checkStmts`） */
+type BranchDest = "discard" | "value" | "ret";
+
 interface Binding {
   name: string;
   mutable: boolean;
@@ -207,8 +210,6 @@ class Checker {
   private legalRet: ReadonlySet<string> = new Set();
   /** S2.1b-2 O2：branch 臂尾表达式在其作用域内算出的来源（键为尾表达式节点） */
   private armOrg = new Map<BcExpr, Set<string>>();
-  /** S2.1b-2 O2：已求值一次的表达式——return 先跑 checkExpr 再溯源时防重复检查 */
-  private checkedOnce = new Set<BcExpr>();
   private seqCounter = 0;
   /** 当前语句里，带 drop 钩子且 Origin 非空的临时值冻结的来源根。语句结束弹出。 */
   private stmtHooks: { name: string; seq: number; param: boolean }[] = [];
@@ -493,10 +494,15 @@ class Checker {
     this.legalRet = new Set();
   }
 
-  private checkStmts(stmts: readonly BcStmt[]): void {
-    for (const s of stmts) {
+  /**
+   * S5e 块出口（P-25 BE-1/BE-2）：分支值的去向，向 `checkBranch` 传参（原先用按节点记的侧信道表）。`discard`：值被丢弃（表达式
+   * 语句）；`value`：值被使用（绑定、实参、作为外层分支的臂尾等，不因自己处在表达式语句位而算丢弃）；`ret`：值经 return 流出
+   * （块出口命中由返回视图溯源报 E0207，core/03 §3.3）。臂尾是分支时随外层传递（`tailDest`）。
+   */
+  private checkStmts(stmts: readonly BcStmt[], tailDest?: BranchDest): void {
+    for (let i = 0; i < stmts.length; i++) {
       if (this.flow !== "fall") return;
-      this.checkStmt(s);
+      this.checkStmt(stmts[i]!, i === stmts.length - 1 ? tailDest : undefined);
     }
   }
 
@@ -590,14 +596,13 @@ class Checker {
     }
   }
 
-  private checkBranch(e: Extract<BcExpr, { kind: "branch" }>): void {
+  private checkBranch(e: Extract<BcExpr, { kind: "branch" }>, dest: BranchDest): void {
     this.checkExpr(e.cond);
     if (this.flow !== "fall") return;
     const parent = this.stack;
     const saved = this.flow;
     const normal: Binding[][][] = [];
     let returned = false;
-    const dest = this.branchDest.get(e) ?? "value";
     const discarded = dest === "discard";
     const toRet = dest === "ret";
     for (const arm of e.arms) {
@@ -605,9 +610,8 @@ class Checker {
       this.flow = "fall";
       const tail = armTailExpr(arm);
       // 臂尾是分支时，它的值就是本分支的值：去向（丢弃 / 返回 / 其他）沿用本分支
-      if (tail !== null && tail.kind === "branch") this.branchDest.set(tail, dest);
       const armStart = this.seqCounter;
-      this.checkStmts(arm);
+      this.checkStmts(arm, tail !== null && tail.kind === "branch" ? dest : undefined);
       // S2.1b-2 O2：臂尾来源在臂作用域存活时计算并记忆（臂内绑定、模式绑定）；
       // 块形态臂在 checkBlock 内已记过（作用域更深），不覆盖
       if (tail !== null && !this.armOrg.has(tail)) {
@@ -626,13 +630,6 @@ class Checker {
     }
     this.phiMoved(parent, normal);
   }
-
-  /**
-   * S5e 块出口（P-25 BE-1/BE-2）：分支值的去向。`discard`：值被丢弃（表达式语句）；`value`：作为外层分支的臂尾、值被
-   * 使用（不因自己处在表达式语句位而算丢弃）；`ret`：值经 return 流出（块出口命中由返回视图溯源报 E0207，core/03 §3.3）。
-   * 臂尾是分支时随外层传递；没有记录的分支按 `value`。
-   */
-  private branchDest = new Map<BcExpr, "discard" | "value" | "ret">();
 
   /**
    * S5e 块出口拦截（P-25 BE-1、BE-2；core/03 §3.2 块出口局部令牌款）：臂尾值是视图、其 Origin 含本臂内声明的
@@ -755,14 +752,14 @@ class Checker {
     this.loops = savedLoops;
   }
 
-  private checkStmt(st: BcStmt): void {
+  private checkStmt(st: BcStmt, tailDest?: BranchDest): void {
     this.stmtHookMarks.push(this.stmtHooks.length);
-    this.checkStmtBody(st);
+    this.checkStmtBody(st, tailDest);
     const mark = this.stmtHookMarks.pop();
     if (mark !== undefined) this.stmtHooks.length = mark;
   }
 
-  private checkStmtBody(st: BcStmt): void {
+  private checkStmtBody(st: BcStmt, tailDest?: BranchDest): void {
     switch (st.kind) {
       case "block":
         this.checkBlock(st.stmts);
@@ -795,8 +792,7 @@ class Checker {
         this.jumpLoop("continue", st.label);
         break;
       case "expr":
-        if (st.expr.kind === "branch" && !this.branchDest.has(st.expr)) this.branchDest.set(st.expr, "discard");
-        this.checkExpr(st.expr);
+        this.checkExpr(st.expr, tailDest ?? "discard");
         break;
     }
   }
@@ -1130,17 +1126,14 @@ class Checker {
     else this.checkExpr(expr);
   }
 
-  private checkExprOnce(e: BcExpr): void {
-    if (this.checkedOnce.has(e)) return;
-    this.checkedOnce.add(e);
-    this.checkExpr(e);
-  }
-
   private checkReturn(value: BcExpr | null, span: SourceSpan, skipView = false): void {
     if (value === null) return;
-    // S2.1b-2 O2：branch 值先求值——臂内绑定的来源在臂作用域内算好再溯源
-    if (value.kind === "branch") this.branchDest.set(value, "ret");
-    if (!skipView && value.kind === "branch") this.checkExprOnce(value);
+    // S2.1b-2 O2：branch 值先求值（去向 ret）——臂内绑定的来源在臂作用域内算好再溯源；求值只此一次，之后没有别的检查
+    if (value.kind === "branch") {
+      this.checkExpr(value, "ret");
+      if (!skipView) this.checkRetView(value, span);
+      return;
+    }
     if (!skipView) this.checkRetView(value, span);
     const peeled = this.peelOwn(value);
     if (peeled.owned) {
@@ -1150,12 +1143,12 @@ class Checker {
     // S1.3 B1：视图返回（含 `T → dyn` 隐式擦除）是借用/视图转发，不是拥有值移交
     const rt = this.curRet;
     if (!skipView && isView(this.model, rt, this.viewParams)) {
-      this.checkExprOnce(value);
+      this.checkExpr(value);
       return;
     }
     // 用户下标算符：返回的是调用结果，不是容器。先走调用，避免 rootPath 把 `p[own v]` 当成返回 p。
     if (value.kind === "index" && this.indexOpCall(value) !== null) {
-      this.checkExprOnce(value);
+      this.checkExpr(value);
       return;
     }
     const path = this.rootPath(value);
@@ -1180,7 +1173,7 @@ class Checker {
       this.copyPlace(value);
       return;
     }
-    this.checkExprOnce(value);
+    this.checkExpr(value);
   }
 
   /**
@@ -2233,7 +2226,7 @@ class Checker {
     while (cur.kind === "own") cur = cur.inner;
     const path = this.rootPath(cur);
     if (path === null) {
-      this.checkExprOnce(cur);
+      this.checkExpr(cur);
       return;
     }
     const b = this.lookup(path.name);
@@ -2465,7 +2458,11 @@ class Checker {
       return;
     }
     if (mode === "own") {
-      this.ownPlace(expr);
+      // 非位置接收者（调用结果等）在调用处已经求过值（checkCallModes 先于预约域求），这里只处理位置；再求一次会把里面的
+      // `own` 实参算成二次移交
+      let cur = expr;
+      while (cur.kind === "own") cur = cur.inner;
+      if (this.rootPath(cur) !== null) this.ownPlace(expr);
       return;
     }
     if (mode === "mut") {
@@ -2563,7 +2560,7 @@ class Checker {
         }
       }
       const selfParam = sig.params[0]?.isSelf === true ? sig.params[0] : null;
-      if (target !== null && this.rootPath(target) === null) this.checkExprOnce(target);
+      if (target !== null && this.rootPath(target) === null) this.checkExpr(target);
       // C3.3：本次调用的同根借用预约域——接收者先入，实参按序判定
       const saved = this.callReserve;
       this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
@@ -2618,7 +2615,7 @@ class Checker {
     this.flow = savedFlow;
   }
 
-  private checkExpr(e: BcExpr): void {
+  private checkExpr(e: BcExpr, dest: BranchDest = "value"): void {
     // P-25 DO-3：擦除为 `mut dyn` 要求可变且未冻结的位置——在值求值处查一次（来源计算 originOf 保持纯，不报诊断）
     const td = this.toDyn(e);
     if (td !== null && td.mut) {
@@ -2840,7 +2837,7 @@ class Checker {
         break;
       }
       case "branch":
-        this.checkBranch(e);
+        this.checkBranch(e, dest);
         break;
       case "loop":
         this.checkLoop(e);

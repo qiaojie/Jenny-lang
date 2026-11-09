@@ -28,7 +28,7 @@ import type {
   Block, CallArg, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, ErrorSpec, Expr, FieldDecl, FnDecl, ImplDecl, MatchExpr, ModuleFile,
   Pattern, ReturnSpec, StaticDecl, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
 } from "../core/ast.ts";
-import { lastTypeArgs } from "../core/ast.ts";
+import { lastTypeArgs, typeChildren } from "../core/ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { checkTypeWellformed } from "./type_wellformed.ts";
@@ -1278,30 +1278,9 @@ function substSelf(t: TypeExpr | null, selfT: TypeExpr): TypeExpr | null {
 
 function containsTypeParam(t: TypeExpr, typeParams: ReadonlySet<string>): boolean {
   if (typeParams.size === 0) return false;
-  switch (t.kind) {
-    case "TypeName":
-      if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && typeParams.has(t.path[0])) {
-        return true;
-      }
-      return t.segArgs.some((args) => args.some((a) => containsTypeParam(a, typeParams)));
-    case "TypeNullable":
-    case "TypeRef":
-      return containsTypeParam(t.inner, typeParams);
-    case "TypeArray":
-    case "TypeSlice":
-      return containsTypeParam(t.elem, typeParams);
-    case "TypeTuple":
-      return t.items.some((x) => containsTypeParam(x, typeParams));
-    case "TypeFn":
-      return t.params.some((p) => containsTypeParam(p, typeParams)) || containsTypeParam(t.ret.type, typeParams);
-    case "TypeResult":
-      return containsTypeParam(t.ok, typeParams);
-    case "TypeDyn":
-      return t.target.segArgs.some((args) => args.some((a) => containsTypeParam(a, typeParams)));
-    case "TypeBrand":
-    case "TypeConstArg":
-      return false;
-  }
+  if (t.kind === "TypeName" && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && typeParams.has(t.path[0])) return true;
+  if (t.kind === "TypeDyn") return t.target.segArgs.some((args) => args.some((a) => containsTypeParam(a, typeParams)));
+  return typeChildren(t).some((c) => containsTypeParam(c, typeParams));
 }
 
 function scalarOf(t: TypeExpr | null): string | null {
@@ -1630,34 +1609,8 @@ export function checkDeclRules(
   // --- P-17：type 别名循环检测（E0342）与分支合法性检查（E0343） ---
   {
     const collectRefAliases = (t: TypeExpr, acc: Set<string>): void => {
-      switch (t.kind) {
-        case "TypeName": {
-          const n = lastSeg(t);
-          if (idx.rawTypeAliases.has(n)) acc.add(n);
-          for (const sa of t.segArgs) for (const a of sa) collectRefAliases(a, acc);
-          return;
-        }
-        case "TypeNullable":
-        case "TypeRef":
-          collectRefAliases(t.inner, acc);
-          return;
-        case "TypeArray":
-        case "TypeSlice":
-          collectRefAliases(t.elem, acc);
-          return;
-        case "TypeTuple":
-          for (const it of t.items) collectRefAliases(it, acc);
-          return;
-        case "TypeFn":
-          for (const p of t.params) collectRefAliases(p, acc);
-          collectRefAliases(t.ret.type, acc);
-          return;
-        case "TypeResult":
-          collectRefAliases(t.ok, acc);
-          return;
-        default:
-          return;
-      }
+      if (t.kind === "TypeName" && idx.rawTypeAliases.has(lastSeg(t))) acc.add(lastSeg(t));
+      for (const c of typeChildren(t)) collectRefAliases(c, acc);
     };
     const hasAliasCycle = (start: string, cur: string, visited: Set<string>): boolean => {
       const decl = idx.rawTypeAliases.get(cur);
