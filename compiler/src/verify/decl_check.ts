@@ -6008,6 +6008,8 @@ export function checkDeclRules(
   /** 硬约束位置的兼容检查（core/01 §1.4 第 1 条）。 */
   function assertCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null || want === OPAQUE) return;
+    // P-23：含 iter fn 调用的值 E0349 已报（不是值），不再做兼容判定（S5b3-1：原来是各调用点的开关）
+    if (containsIterCall(e, env)) return;
     if (want.kind === "TypeName" && lastSeg(want) === "<opaque>") return;
     if (e.kind === "OwnExpr") { assertCompat(want, e.inner, env, where); return; }
     // R9-M5（next/01 §3.4）：泛型函数名作值——按期望 fn 类型绑定类型实参并写注解（gen 据此补前导）
@@ -6452,7 +6454,9 @@ export function checkDeclRules(
   // 存操作数表达式引用，checkConstruct 以引用相等判定，子表达式自然复位。
   let newStackOperand: Expr | null = null;
   function checkLit(e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
-    const expected = expandTypeAlias(expected0);
+    // S5b3-1：值进 `T ! E` 去向时按 `T` 定型（ResultLift 记在叶子的 coerce 上）
+    const expected1 = expandTypeAlias(expected0);
+    const expected = expected1?.kind === "TypeResult" ? expandTypeAlias(expected1.ok) : expected1;
     switch (e.kind) {
       case "TypeQueryExpr": {
         const tpNames = new Set(ctx.typeParams.keys());
@@ -6637,11 +6641,11 @@ export function checkDeclRules(
         }
         if (e.op === "&&") {
           // S1.6 B2：`p != null && g(p)` 右侧处于窄化区域
-          // S5b1-5（第 11 类值位置）：`&&` 操作数走 check——compatWant=BOOL（assertBool 同效，is 测试自退）
-          check(e.left, null, env, `\`${e.op}\` 左操作数`, e.left.kind !== "IsTestExpr", BOOL);
+          // S5b1-5（第 11 类值位置）：`&&` 操作数是条件位，去向 bool
+          check(e.left, BOOL, env, `\`${e.op}\` 左操作数`);
           const renv = new Map(env);
           bindCond(e.left, renv);
-          check(e.right, null, renv, `\`${e.op}\` 右操作数`, e.right.kind !== "IsTestExpr", BOOL);
+          check(e.right, BOOL, renv, `\`${e.op}\` 右操作数`);
           return;
         }
         const lt0 = typeOf(e.left, env);
@@ -6796,8 +6800,8 @@ export function checkDeclRules(
       }
       case "IfExpr": {
         commitValueTy(e, expected, env);
-        // S5b1-5（第 11 类值位置）：条件位走 check——compatWant=BOOL、is 测试位自退（assertBool 同效）
-        check(e.cond, null, env, "if 条件", e.cond.kind !== "IsTestExpr", BOOL);
+        // S5b1-5（第 11 类值位置）：条件位，去向 bool
+        check(e.cond, BOOL, env, "if 条件");
         const thenEnv = new Map(env);
         bindCond(e.cond, thenEnv);
         blockLits(e.then, expected, thenEnv);
@@ -6821,7 +6825,7 @@ export function checkDeclRules(
           const armEnv = new Map(env);
           bindPattern(arm.pattern, st, armEnv);
           // S5b1-5（第 11 类值位置）：match 臂守卫按条件位判 bool（core/01 §1.4 第 1 条「条件」）
-          if (arm.guard) check(arm.guard, null, armEnv, "match 守卫", arm.guard.kind !== "IsTestExpr", BOOL);
+          if (arm.guard) check(arm.guard, BOOL, armEnv, "match 守卫");
           if (arm.body.kind === "Block") blockLits(arm.body, expected, armEnv);
           else checkLit(arm.body, expected, armEnv);
         }
@@ -6944,7 +6948,7 @@ export function checkDeclRules(
           const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
           // P-23：实参为 iter fn 调用时 E0349 已报——跳过相容级联
           // S5b1-5（第 5 类值位置）：实参走 check——iter 闸与 OPAQUE 自退同旧
-          check(a.value, want, env, `第 ${i + 1} 个实参`, iterCallInfo(a.value, env) === null);
+          check(a.value, want, env, `第 ${i + 1} 个实参`);
         }
         return;
       }
@@ -6953,8 +6957,8 @@ export function checkDeclRules(
         const h = e.head;
         // B5：长度表达式内的构造（如 [n]u8 字面量）同样走完整检查——
         // 嵌套构造的 newStackOperand !== e，动态长度按 E0344 拦。
-        // S5b1-5（第 9/10 类值位置）：数组头长度走 check——常量求值位而非兼容位（usize 常量合法，compatGate=false）
-        if (h.kind === "ArrayHead") check(h.len, ISIZE, env, "数组长度", false);
+        // 数组长度是常量求值位（E0344；`const N: usize` 作长度合法，语料 E0344-P1），不是兼容位：只按 isize 给字面量定型
+        if (h.kind === "ArrayHead") checkLit(h.len, ISIZE, env);
         if (e.init.kind === "PosInits") {
           const want = h.kind === "ScalarHead"
             ? { kind: "TypeName", path: [h.name], segArgs: [[]], span: h.span } as TypeName
@@ -7177,7 +7181,8 @@ export function checkDeclRules(
         // TEMP(T4)：加了括号的操作数不是最外层数组头（S4 设计 §2 表第 8 处；D12，S5 改判）
         newStackOperand = e.head.ctor === "stack" && !e.operand.grouped ? e.operand : null;
         // S5b1-6：new 操作数走 check——现行无 compat（gate=false，want 只驱动字面量定向）
-        check(e.operand, expected?.kind === "TypeRef" ? expected.inner : null, env, "new 操作数", false);
+        // 兼容判定在 `new` 节点上对 `heap T` 做；操作数只按 `T` 给字面量定型
+        checkLit(e.operand, expected?.kind === "TypeRef" ? expected.inner : null, env);
         newStackOperand = prevInNew;
         return;
       }
@@ -7204,8 +7209,8 @@ export function checkDeclRules(
           if (e.ret !== null && scalarOf(e.ret.type) !== "void") checkReturnExits("闭包", e.ret.type, e.body, e.span, env, false);
           blockLits(e.body, e.ret?.type ?? null, env);
         } else {
-          // S5b1-5（第 6 类值位置）：箭头体走 check——compatGate 沿用「纯字面量体交 checkLit 裁定」闸
-          check(e.body, e.ret?.type ?? null, env, "闭包返回值", e.ret !== null && !literalOnly(e.body));
+          // S5b1-5（第 6 类值位置）：箭头体，去向是闭包返回类型
+          check(e.body, e.ret?.type ?? null, env, "闭包返回值");
         }
         ctx = saved;
         activeCandidateSets = savedActiveSets;
@@ -7345,22 +7350,15 @@ export function checkDeclRules(
    * 现行形态是同一值位置的两趟既有遍历：assertCompat 负责壳下推 + 叶子兼容/写 coerce，
    * checkLit 负责规则检查；S5b2 合并为单趟。各值位置逐类迁入（本步：绑定初值）。
    */
-  function check(
-    e: Expr,
-    want: TypeExpr | null,
-    env: Map<string, TypeExpr>,
-    where: string,
-    compatGate = true,
-    compatWant: TypeExpr | null = want,
-  ): void {
+  function check(e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string): void {
     // S5b1-8（台账 D33）：自检模式下，同一趟检查先在探阶段以真实 env 的副本跑一遍，断言零效应
     if (probeInvariantCheck.on && !probing()) {
       probeGuard(e, () => {
-        if (compatGate) assertCompat(compatWant, e, env, where);
+        assertCompat(want, e, env, where);
         checkLit(e, want, new Map(env));
       });
     }
-    if (compatGate) assertCompat(compatWant, e, env, where);
+    assertCompat(want, e, env, where);
     checkLit(e, want, env);
   }
 
@@ -7379,8 +7377,8 @@ export function checkDeclRules(
         if (simpleBind && s.typeAnn === null && !isNominal(s.value) && !iterInit) diag(E0311, `绑定的结果类型在本行不可见`, s.span);
         // S5b1-3（第 1 类值位置）：绑定初值改走唯一 check 入口——兼容+规则在绑定前完成
         // （初值表达式的作用域本就不含本绑定名，check 先于 env.set 是作用域修正而非行为变更；
-        //   compatGate 沿用旧闸：iterInit 时 E0349 已报，不再跑兼容/级联）
-        check(s.value, s.typeAnn, env, "绑定初值", !iterInit);
+        //   含 iter 调用时 E0349 已报，assertCompat 入口不再做兼容判定）
+        check(s.value, s.typeAnn, env, "绑定初值");
         if (name !== null) {
           const t = s.typeAnn ?? typeOf(s.value, env);
           // S2.1b-3 复验：推不出的绑定仍记 OPAQUE——名字已声明，后续使用不应按未知名走 E0347/E0348（未标注者已吃 E0311）
@@ -7510,19 +7508,15 @@ export function checkDeclRules(
       }
       case "ReturnStmt":
         if (s.value) {
-          // P-23：返回值为 iter fn 调用时 E0349 已报——跳过相容级联
-          const noIter = iterCallInfo(s.value, env) === null;
-          // `-> T ! E` 体内 return g() 可转发可失败调用；ctx.ret 只存 T，compatWant 补回错误位
-          // S5b1-3（第 6 类值位置）：返回值走 check
+          // S5b3-1（台账 T7）：返回值的去向就是函数的返回类型 `T ! E`（可失败调用可直接转发）；
+          // 字面量定型时 check 剥掉 `! E`；iter 调用（E0349 已报）在 assertCompat 入口跳过
           check(
             s.value,
-            ctx.ret,
-            env,
-            "返回值",
-            noIter,
             ctx.ret !== null && ctx.retError !== undefined
               ? ({ kind: "TypeResult", ok: ctx.ret, error: ctx.retError, span: s.span } as TypeExpr)
               : ctx.ret,
+            env,
+            "返回值",
           );
         }
         return;
@@ -7535,7 +7529,7 @@ export function checkDeclRules(
       }
       case "GuardStmt":
         // S5b1-5（第 11 类值位置）：guard 条件走 check（assertBool 同效）
-        check(s.cond, null, env, "guard 条件", s.cond.kind !== "IsTestExpr", BOOL);
+        check(s.cond, BOOL, env, "guard 条件");
         bindCond(s.cond, env); // guard 成立后绑定在后续语句可见
         if (!blockDiverges(s.elseBlock, env)) diag(E0338, `guard 的 else 块不发散`, s.elseBlock.span);
         blockLits(s.elseBlock, null, env);
@@ -7555,8 +7549,9 @@ export function checkDeclRules(
           // 双绑定时 s.itemType 注解的是下标分量，不驱动端点推导
           const want = (s.second === null ? s.itemType : null) ?? other;
           // S5b1-6：for 区间端点走 check——现行无 compat（gate=false，Int 约束由下方 P-23 判）
-          check(iter.left, want, env, "for 区间端点", false);
-          check(iter.right, want, env, "for 区间端点", false);
+          // 区间端点不是 core/01 §1.4 第 1 条的检查位置；§1.1 约束 ⑬ 只给字面量定型
+          checkLit(iter.left, want, env);
+          checkLit(iter.right, want, env);
           // P-23 §2.3 第 5 条：区间「迭代」（与 `(a..b).iterate()` 同规）要求 T: Int；
           // 端点同为可判字面量种类（char/bool 等非 Int）同样 fail-closed
           if (want !== null && !satisfiesCandidateSet(want, INT_SET, ctx.typeParamSets)) {
@@ -7583,7 +7578,8 @@ export function checkDeclRules(
               ? s.itemType
               : null;
           // S5b1-6：iterate 调用目标走 check——提示类型仅驱动字面量定向（gate=false 同旧无 compat）
-          check(callee.target, hint, env, "for 迭代源", false);
+          // 提示类型只向区间字面量传（P-23 §2.3 第 7 条），不是兼容位
+          checkLit(callee.target, hint, env);
           // Range<T> 的 iterate 要求 T: Int（§2.3 第 5 条）
           if ((iterInfo.hostKey === "Range" || iterInfo.hostKey === "RangeInclusive") && iterInfo.payloadTy !== null) {
             if (!satisfiesCandidateSet(iterInfo.payloadTy, INT_SET, ctx.typeParamSets)) {
@@ -7688,7 +7684,7 @@ export function checkDeclRules(
       }
       case "WhileStmt": {
         // S5b1-5（第 11 类值位置）：while 条件走 check（assertBool 同效）
-        check(s.cond, null, env, "while 条件", s.cond.kind !== "IsTestExpr", BOOL);
+        check(s.cond, BOOL, env, "while 条件");
         const bodyEnv = new Map(env);
         bindCond(s.cond, bodyEnv); // `while x is P` 绑定在循环体可见
         blockLits(s.body, null, bodyEnv);
@@ -7800,7 +7796,7 @@ export function checkDeclRules(
     if (d.ret !== null) env.set("result", d.ret.type);
     for (const c of d.contracts) {
       // S5b1-5（第 11/7 类值位置）：契约子句按条件位判 bool；requires else 值走 check
-      check(c.expr, null, env, "契约子句", c.expr.kind !== "IsTestExpr", BOOL);
+      check(c.expr, BOOL, env, "契约子句");
       if (c.kind === "RequiresClause" && c.elseExpr) check(c.elseExpr, null, env, "requires else");
     }
     if (d.body !== null) {
@@ -7860,7 +7856,7 @@ export function checkDeclRules(
           constParams: nextConstParams,
         };
         // S5b1-5（第 11 类值位置）：invariant 表达式按条件位判 bool
-        for (const e of invExprs) check(e, null, invEnv, "invariant 子句", e.kind !== "IsTestExpr", BOOL);
+        for (const e of invExprs) check(e, BOOL, invEnv, "invariant 子句");
         ctx = saved;
       }
       for (const m of d.members) {
