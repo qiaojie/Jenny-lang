@@ -544,8 +544,6 @@ function buildBcExprNode(e: Expr): BcExpr {
           kind: "struct",
           typeName: tn,
           fields: fieldExprs(e.init.items),
-          fieldNames: e.init.items.map((f) => f.name),
-          ...(isVariant ? { variant: path[path.length - 1] } : {}),
           span: e.span,
           ...(typeArgs !== undefined ? { typeArgs } : {}),
         };
@@ -572,7 +570,6 @@ function buildBcExprNode(e: Expr): BcExpr {
           kind: "alloc",
           typeName: op.head.type.path[op.head.type.path.length - 1] ?? "",
           fields: fieldExprs(op.init.items),
-          fieldNames: op.init.items.map((f) => f.name),
           span: e.span,
           ...(typeArgs !== undefined ? { typeArgs } : {}),
         };
