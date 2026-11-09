@@ -1,0 +1,48 @@
+// R15 S5b 实施方探针（claude-code，2026-11-09 起）。格式同 S4 留出：`//# ID | 说明`。
+// 验收线的留出文件不改；实施方新增的探针都放在这里。
+// Q*：S5b1 收口兼容位（D32）与擦除校验移到叶子（D20）。
+//# Q1 | op= 重载右值为 String 变量（应 E0345，D32）
+struct M { k0: i64 }
+impl M {
+  @operator("+")
+  fn add(self, v: i64) -> Self { return M { k0: self.k0 + v } }
+}
+fn f() -> i64 { var m = M { k0: 0 }; val s: String = String.from_str("a"); m += s; return m.k0 }
+//# Q2 | op= 重载右值类型合规（应接受）
+struct M { k0: i64 }
+impl M {
+  @operator("+")
+  fn add(self, v: i64) -> Self { return M { k0: self.k0 + v } }
+}
+fn f() -> i64 { var m = M { k0: 0 }; val n: i64 = 3; m += n; return m.k0 }
+//# Q3 | []= 重载下标为 bool 变量（应 E0345，D32）
+struct M { k0: i64 }
+impl M {
+  @operator("[]=")
+  fn set(mut self, k: i64, v: i64) { self.k0 = v }
+}
+fn f() -> i64 { var m = M { k0: 0 }; val b: bool = true; m[b] = 1; return m.k0 }
+//# Q4 | []= 重载下标与值都合规，值是 i32 变量（应接受，i32 拓宽进 i64）
+struct M { k0: i64 }
+impl M {
+  @operator("[]=")
+  fn set(mut self, k: i64, v: i64) { self.k0 = v }
+}
+fn f() -> i64 { var m = M { k0: 0 }; val v: i32 = 5; m[0] = v; return m.k0 }
+//# Q5 | 浮点字面量直接擦除进没有浮点 impl 的 dyn（应 E0345：core/01 §1.4 第 3 条把字面量进 dyn 位列为兼容规则）
+trait Tq { fn q(self) -> i64 }
+impl Tq for i64 { fn q(self) -> i64 { return self } }
+fn f() -> i64 { val d: dyn Tq = 1.5; return d.q() }
+//# Q6 | 分支里的字面量擦除为 dyn，按臂逐个校验（应接受，D20）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+fn f() -> i64 { val c: bool = true; val d: dyn Tq = if c { "abc" } else { "de" }; return d.q() }
+//# Q7 | 分支两臂类型不同，其中一臂没有 impl（应 E0512，报在该臂上）
+trait Tq { fn q(self) -> i64 }
+impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
+struct P { x: i64 }
+fn f(s: str, p: P) -> i64 { val c: bool = true; val d: dyn Tq = if c { s } else { p }; return d.q() }
+//# Q8 | 可空位里的元组字面量，元素擦除为 dyn 而没有 impl（应 E0512）
+trait Tq { fn q(self) -> i64 }
+struct P { x: i64 }
+fn f(p: P) -> i64 { val t: (i64, dyn Tq)? = (1, p); return 0 }

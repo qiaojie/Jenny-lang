@@ -2088,32 +2088,29 @@ export function checkDeclRules(
     return v !== null && v.kind === "int" ? Number(v.v) : null;
   };
 
-  /** S1.3 擦除入口（§4.3 + §2.1）：view 值不得进入 `heap dyn`/`heap fn` 目标位（实参/return/绑定标注）；
-   *  具体类型擦除为 `dyn`/`heap dyn` 须存在 `impl Trait for T`（E0512，裁定 2026-10-30，只查关系存在）。
-   *  实参类型推不出按 Q4 不连坐。 */
-  const checkErasure = (want: TypeExpr | null, arg: Expr, env: ReadonlyMap<string, TypeExpr>): void => {
-    if (want === null) return;
-    // 容器元素位递归（§4.3 擦除入口一切构造位置，验收 B3）：元组 / 定长数组元素位逐位核查
-    {
-      const pk = want.kind === "TypeNullable" ? want.inner : want;
-      if (pk.kind === "TypeTuple" && arg.kind === "TupleExpr") {
-        arg.items.forEach((x, i) => checkErasure(pk.items[i] ?? null, x, env));
-        return;
-      }
-      if (pk.kind === "TypeArray" && arg.kind === "ArrayLitExpr") {
-        for (const x of arg.items) checkErasure(pk.elem, x, env);
-        return;
-      }
-    }
-    // 可空去向与非空走同一处擦除判定（`(heap dyn Tr)? = own c` 不能漏）。
-    const wantU = want.kind === "TypeNullable" ? want.inner : want;
-    const heapWrap = wantU.kind === "TypeRef" && wantU.ctor === "heap";
+  /** 擦除去向：剥掉 `T ! E`、`T?` 后的 `dyn` / `heap dyn` / `heap fn` 位。 */
+  const erasureWant = (want: TypeExpr): { wantU: TypeExpr; heapWrap: boolean; dynWant: TypeDyn | null; heapFnWant: boolean } | null => {
+    let wantU = want.kind === "TypeResult" ? want.ok : want;
+    if (wantU.kind === "TypeNullable") wantU = wantU.inner;
+    const ref = wantU.kind === "TypeRef" && wantU.ctor === "heap" ? wantU : null;
+    const heapWrap = ref !== null;
     const dynWant: TypeDyn | null = wantU.kind === "TypeDyn" ? wantU
-      : heapWrap && wantU.inner.kind === "TypeDyn" ? wantU.inner : null;
-    const heapFnWant = heapWrap && wantU.inner.kind === "TypeFn";
-    if (dynWant === null && !heapFnWant) return;
-    const at = typeOf(arg, env);
-    if (at === null) return;
+      : ref !== null && ref.inner.kind === "TypeDyn" ? ref.inner : null;
+    const heapFnWant = ref !== null && ref.inner.kind === "TypeFn";
+    return dynWant === null && !heapFnWant ? null : { wantU, heapWrap, dynWant, heapFnWant };
+  };
+  /**
+   * S5b1-9：擦除校验在叶子上（S5 设计 §4“叶子……在这里校验 E0203、E0512、E0515”）。由 `assertCompat`
+   * 在叶子上调用：`want` 已经过壳下推和元组 / 数组逐位拆分，`act` 是叶子自己的类型。
+   * - 视图（含 heap/gc 壳里的视图）擦进 `heap dyn` 报 E0203（`heap fn` 不是这条禁令）；
+   * - 具体类型擦除为 `dyn` / `heap dyn` 须存在 `impl Trait for T`：目标能匹配而约束不满足报 E0515，都不匹配报 E0512
+   *   （裁定 2026-10-30，只查关系存在）。dyn 续传和类型未知不查。
+   * 字面量叶子不经这里：`literalCompatCo` 只收能定型为实现了该 trait 的标量的字面量。
+   */
+  const checkErasureLeaf = (want: TypeExpr, leaf: Expr, act: TypeExpr): void => {
+    const ew = erasureWant(want);
+    if (ew === null) return;
+    const { wantU, heapWrap, dynWant, heapFnWant } = ew;
     /** 变异点 (b2)：视图（含 heap/gc 壳里的视图）擦进 heap dyn 报 E0203。heap fn 不是这条禁令。清空函数体则放行。 */
     const rejectHeapViewErasure = (src0: TypeExpr): boolean => {
       if (heapFnWant) return false;
@@ -2122,30 +2119,56 @@ export function checkDeclRules(
       if (src.kind === "TypeFn") return false;
       return isViewType(predIx, src) === "yes";
     };
-    if (heapWrap && rejectHeapViewErasure(at)) {
-      diag(E0203, `视图值不得擦除进 \`heap ${heapFnWant ? "fn" : "dyn"}\`（视图借用在装箱后失效）`, arg.span);
+    if (heapWrap && rejectHeapViewErasure(act)) {
+      diag(E0203, `视图值不得擦除进 \`heap ${heapFnWant ? "fn" : "dyn"}\`（视图借用在装箱后失效）`, leaf.span);
       return;
     }
-    if (dynWant !== null) {
-      // R10-M1：擦除点定型落地——钩子禁令的动态分派闭包按实参取回具体类型
-      // （dyn→dyn 续传时 `at` 本身是 dyn 类型，解析端按实参表达式形状续查）
-      const traitName0 = dynWant.target.path.join(".");
-      const eraseTy = at.kind === "TypeRef" ? at.inner : at;
-      effect(() => notes.dynSrc.set(arg, eraseTy));
-      // dyn 续传和类型未知不查。其余具体来源（名义、切片、str、数组、元组、可空、fn）都查 impl。
-      const dynPass = eraseTy.kind === "TypeDyn"
-        || (eraseTy.kind === "TypeName" && (lastSeg(eraseTy) === "dyn" || lastSeg(eraseTy) === "mutdyn"));
-      const unknown = eraseTy.kind === "TypeName" && (eraseTy.path[0] === "<opaque>" || (!knownName(lastSeg(eraseTy)) && !ctx.typeParams.has(lastSeg(eraseTy))));
-      if (!dynPass && !unknown && traitImplFor(traitName0, eraseTy) === null) {
-        // IT-2 第 5、6 条：目标模式能匹配而约束不满足报 E0515（与方法调用、`<T: Tr>` 实参同码）；目标都不匹配报 E0512
-        const byPattern = traitImplMatch(idx, traitName0, eraseTy, null);
-        if (byPattern !== null) {
-          diag(E0515, `\`${showType(eraseTy)}\` 匹配 \`impl ${traitName0} for ${showType(byPattern.forType)}\` 的目标，但不满足该 impl 的形参约束，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, arg.span);
-        } else {
-          diag(E0512, `\`${showType(eraseTy)}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, arg.span);
-        }
+    if (dynWant === null) return;
+    const traitName0 = dynWant.target.path.join(".");
+    const eraseTy = act.kind === "TypeRef" ? act.inner : act;
+    const dynPass = eraseTy.kind === "TypeDyn"
+      || (eraseTy.kind === "TypeName" && (lastSeg(eraseTy) === "dyn" || lastSeg(eraseTy) === "mutdyn"));
+    const unknown = eraseTy.kind === "TypeName" && (eraseTy.path[0] === "<opaque>" || (!knownName(lastSeg(eraseTy)) && !ctx.typeParams.has(lastSeg(eraseTy))));
+    if (!dynPass && !unknown && traitImplFor(traitName0, eraseTy) === null) {
+      // IT-2 第 5、6 条：目标模式能匹配而约束不满足报 E0515（与方法调用、`<T: Tr>` 实参同码）；目标都不匹配报 E0512
+      const byPattern = traitImplMatch(idx, traitName0, eraseTy, null);
+      if (byPattern !== null) {
+        diag(E0515, `\`${showType(eraseTy)}\` 匹配 \`impl ${traitName0} for ${showType(byPattern.forType)}\` 的目标，但不满足该 impl 的形参约束，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, leaf.span);
+      } else {
+        diag(E0512, `\`${showType(eraseTy)}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, leaf.span);
       }
     }
+  };
+  /**
+   * 擦除点给后端记源类型（`notes.dynSrc`，gen 的 `dynHintArg` 读）。只写注解、不报诊断——擦除校验已移到
+   * `check` 的叶子（`checkErasureLeaf`）。计划内过渡：S5c 让 gen 改读叶子上的 `coerce`（ToDyn 的 `eraseTy`）后删除。
+   */
+  const noteDynSrc = (want: TypeExpr | null, arg: Expr, env: ReadonlyMap<string, TypeExpr>): void => {
+    if (want === null) return;
+    {
+      const pk = want.kind === "TypeNullable" ? want.inner : want;
+      if (pk.kind === "TypeTuple" && arg.kind === "TupleExpr") {
+        arg.items.forEach((x, i) => noteDynSrc(pk.items[i] ?? null, x, env));
+        return;
+      }
+      if (pk.kind === "TypeArray" && arg.kind === "ArrayLitExpr") {
+        for (const x of arg.items) noteDynSrc(pk.elem, x, env);
+        return;
+      }
+    }
+    const wantU = want.kind === "TypeNullable" ? want.inner : want;
+    const heapWrap = wantU.kind === "TypeRef" && wantU.ctor === "heap";
+    const dynWant = wantU.kind === "TypeDyn" ? wantU : heapWrap && wantU.inner.kind === "TypeDyn" ? wantU.inner : null;
+    if (dynWant === null) return;
+    const at = typeOf(arg, env);
+    if (at === null) return;
+    if (heapWrap) {
+      // 视图擦进 heap dyn（E0203，由叶子报）不记源类型
+      const src = at.kind === "TypeRef" && (at.ctor === "heap" || at.ctor === "gc") ? at.inner : at;
+      if (src.kind !== "TypeFn" && isViewType(predIx, src) === "yes") return;
+    }
+    const eraseTy = at.kind === "TypeRef" ? at.inner : at;
+    effect(() => notes.dynSrc.set(arg, eraseTy));
   };
 
   // --- E0501：`module X` 与所在文件主干名不符 → 该模块缺配对文件（surface/02 §4；pkg/mod 为包根门面特例） ---
@@ -6070,6 +6093,19 @@ export function checkDeclRules(
       assertCompat(want, e.right, env, where);
       return;
     }
+    // S5b1-9：可空位里的元组 / 数组字面量——期望类型剥掉 `?` 逐位下放（S5 设计 §4 表第 9 类“按外层期望类型拆分”），
+    // 字面量整体记 NullLift
+    {
+      const wq = expandTypeAlias(want);
+      const wi = wq?.kind === "TypeNullable" ? expandTypeAlias(wq.inner) : null;
+      if (wq !== null && wi !== null &&
+        ((wi.kind === "TypeTuple" && e.kind === "TupleExpr" && e.items.length === wi.items.length) ||
+          (wi.kind === "TypeArray" && e.kind === "ArrayLitExpr"))) {
+        assertCompat(wi, e, env, where);
+        effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = [{ kind: "NullLift", to: wq }]; });
+        return;
+      }
+    }
     let act = typeOf(e, env);
     // R5-M1：字面量容器按期望类型逐项下放——`[(1,true)]` 进 `[N](i32,bool)` 时 `1` 按 i32 定向，
     // 不再让未定向的 `(i64,bool)` 与期望元组做值级相容（字面量收窄仍由 checkLit 在各位校验）
@@ -6167,6 +6203,8 @@ export function checkDeclRules(
         if (headOwner === lastSeg(wantE) && declOk) act = wantE;
       }
     }
+    // S5b1-9：擦除校验（E0203、E0512、E0515）在叶子上做
+    checkErasureLeaf(want, e, act);
     // S5b1-7：叶子的兼容判定与转换链是同一次判定（compatCo，台账 T6）
     const cs = compatCo(want, act);
     if (cs === null) {
@@ -6792,7 +6830,7 @@ export function checkDeclRules(
           for (const [i, a] of e.args.entries()) {
             const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
             if (want !== OPAQUE && iterCallInfo(a.value, env) === null) {
-              checkErasure(want, a.value, env);
+              noteDynSrc(want, a.value, env);
             }
             // S5b1-5（第 5 类值位置）：管道实参走 check——iter 调用 E0349 已报闸、OPAQUE 位自退
             check(a.value, want, env, `第 ${i + 1} 个实参`, iterCallInfo(a.value, env) === null);
@@ -6902,7 +6940,7 @@ export function checkDeclRules(
           const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
           // P-23：实参为 iter fn 调用时 E0349 已报——跳过相容级联
           if (want !== OPAQUE && iterCallInfo(a.value, env) === null) {
-            checkErasure(want, a.value, env);
+            noteDynSrc(want, a.value, env);
           }
           // S5b1-5（第 5 类值位置）：实参走 check——iter 闸与 OPAQUE 自退同旧
           check(a.value, want, env, `第 ${i + 1} 个实参`, iterCallInfo(a.value, env) === null);
@@ -6922,7 +6960,7 @@ export function checkDeclRules(
             : h.kind === "ArrayHead" ? h.elem : OPAQUE;
           for (const a of e.init.items) {
             if (want !== OPAQUE) {
-              checkErasure(want, a, env);
+              noteDynSrc(want, a, env);
             }
             // S5b1-5（第 8 类值位置）：位置初始化项走 check（OPAQUE 自退同旧闸）
             check(a, want, env, "构造初始化项");
@@ -7063,7 +7101,7 @@ export function checkDeclRules(
               }
             }
             if (ft !== null) {
-              checkErasure(ft, fi.value, env); // §4.3 构造字段位擦除入口（验收 B3）
+              noteDynSrc(ft, fi.value, env); // §4.3 构造字段位擦除入口（验收 B3）
             }
             // S5b1-5（第 8 类值位置）：构造字段初值走 check（OPAQUE 自退同旧闸）
             check(fi.value, ft ?? OPAQUE, env, `字段 ${fi.name}`);
@@ -7076,7 +7114,7 @@ export function checkDeclRules(
                 ?? OPAQUE
               : OPAQUE;
           if (want !== OPAQUE) {
-            checkErasure(want, e.init.value, env);
+            noteDynSrc(want, e.init.value, env);
           }
           // S5b1-5（第 8 类值位置）：填充值走 check——fill 与初始化项同权（S2.1 验收 B4）
           check(e.init.value, want, env, "填充值");
@@ -7175,7 +7213,7 @@ export function checkDeclRules(
           blockLits(e.body, e.ret?.type ?? null, env);
         } else {
           if (e.ret !== null) {
-            checkErasure(e.ret.type, e.body, env);
+            noteDynSrc(e.ret.type, e.body, env);
           }
           // S5b1-5（第 6 类值位置）：箭头体走 check——compatGate 沿用「纯字面量体交 checkLit 裁定」闸
           check(e.body, e.ret?.type ?? null, env, "闭包返回值", e.ret !== null && !literalOnly(e.body));
@@ -7288,7 +7326,7 @@ export function checkDeclRules(
   const blockLits = (b: Block, tailExpected: TypeExpr | null, env: Map<string, TypeExpr>): void => {
     for (const s of b.stmts) stmtCheck(s, env);
     if (b.tail) {
-      if (tailExpected !== null && tailExpected !== OPAQUE) checkErasure(tailExpected, b.tail, env);
+      if (tailExpected !== null && tailExpected !== OPAQUE) noteDynSrc(tailExpected, b.tail, env);
       checkLit(b.tail, tailExpected, env);
     }
   };
@@ -7331,7 +7369,7 @@ export function checkDeclRules(
         const iterInit = containsIterCall(s.value, env);
         if (simpleBind && s.typeAnn === null && !isNominal(s.value) && !iterInit) diag(E0311, `绑定的结果类型在本行不可见`, s.span);
         if (s.typeAnn !== null && !iterInit) {
-          checkErasure(s.typeAnn, s.value, env);
+          noteDynSrc(s.typeAnn, s.value, env);
         }
         // S5b1-3（第 1 类值位置）：绑定初值改走唯一 check 入口——兼容+规则在绑定前完成
         // （初值表达式的作用域本就不含本绑定名，check 先于 env.set 是作用域修正而非行为变更；
@@ -7385,10 +7423,11 @@ export function checkDeclRules(
               const idxWant = substSelf(setOpFn.params[1]?.type ?? null, ct);
               const valWant = substSelf(setOpFn.params[2]?.type ?? null, ct);
               for (const seg of prefixPath) if (seg.kind === "index") checkIndexExpr(seg.index, env);
-              // S5b1-6：[]= 重载形参位走 check——现行无 compat（gate=false），补判归 D14/D20
-              check(lastIdxSeg.index, idxWant ?? OPAQUE, env, "[]= 下标实参", false);
-              if (valWant !== null) checkErasure(valWant, s.value, env);
-              check(s.value, valWant ?? OPAQUE, env, "[]= 赋值", false);
+              // S5b1-9（台账 D32）：[]= 重载的下标与赋值值是算符调用的实参位（core/01 §1.4 第 1 条
+              // “赋值、实参”），按形参类型做兼容检查
+              check(lastIdxSeg.index, idxWant ?? OPAQUE, env, "[]= 下标实参");
+              if (valWant !== null) noteDynSrc(valWant, s.value, env);
+              check(s.value, valWant ?? OPAQUE, env, "[]= 赋值");
               return;
             }
             const builtinIndexAssignable =
@@ -7437,9 +7476,9 @@ export function checkDeclRules(
                 );
               }
               const rhsWant = substSelf(opFn.params[1]?.type ?? null, lt);
-              if (rhsWant !== null) checkErasure(rhsWant, s.value, env);
-              // S5b1-6：op= 重载右值位走 check——现行无 compat（gate=false），补判归 D14/D20
-              check(s.value, rhsWant ?? OPAQUE, env, "op= 右值", false);
+              if (rhsWant !== null) noteDynSrc(rhsWant, s.value, env);
+              // S5b1-9（台账 D32）：op= 重载的右值是算符调用的实参位，按形参类型做兼容检查
+              check(s.value, rhsWant ?? OPAQUE, env, "op= 右值");
               for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);
               return;
             }
@@ -7461,7 +7500,7 @@ export function checkDeclRules(
         // 目标类型不可见（未声明/推不出）按 Q4 免报：OPAQUE 约束字面量
         if (lt === null) skip("assign", "capability", siteOf(s.span));
         else {
-          checkErasure(lt, s.value, env);
+          noteDynSrc(lt, s.value, env);
         }
         // S5b1-3（第 4 类值位置）：`=`/`op=` 右值走 check——want 为 OPAQUE 时兼容位自退（旧闸同效）
         check(s.value, lt ?? OPAQUE, env, s.op === "=" ? "赋值" : "复合赋值");
@@ -7472,7 +7511,7 @@ export function checkDeclRules(
         if (s.value) {
           // P-23：返回值为 iter fn 调用时 E0349 已报——跳过相容级联
           const noIter = iterCallInfo(s.value, env) === null;
-          if (noIter) checkErasure(ctx.ret, s.value, env);
+          if (noIter) noteDynSrc(ctx.ret, s.value, env);
           // `-> T ! E` 体内 return g() 可转发可失败调用；ctx.ret 只存 T，compatWant 补回错误位
           // S5b1-3（第 6 类值位置）：返回值走 check
           check(
