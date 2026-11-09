@@ -652,14 +652,23 @@ class Checker {
     if (org === undefined) return;
     const dead = [...org].filter((t) => {
       const inf = this.tokInfo(t);
-      // 按条文（core/03 §3.2 块出口款）：本臂内声明的局部绑定都算，含模式绑定；只借宿主载荷的借用模式绑定是否算，
-      // 登记待裁定（任务日志 S5e），裁定前按条文字面拒绝
-      return inf !== null && inf.kind === "local" && inf.seq >= armStart;
+      // core/03 §3.2 块出口款（台账 D39，2026-11-09 用户裁定）：Locals(B) 只计入块内拥有存储的局部绑定（val / var、
+      // own 与值拷贝模式绑定）；只借宿主载荷的借用模式绑定（core/02 §4.3，`owned = false`）不拥有存储，来源归属被匹配
+      // 的外层宿主，不算。模式绑定在臂这一层声明，块出口时仍在臂的栈上可查；臂内块里的绑定已弹栈，都是 val / var
+      if (inf === null || inf.kind !== "local" || inf.seq < armStart) return false;
+      const b = this.bindingAt(inf.name, inf.seq);
+      return b === null || b.owned;
     });
     if (dead.length === 0) return;
     const names = [...new Set(dead.map((t) => this.tokInfo(t)!.name))];
     this.err(E0202, tail.span, `块尾视图的来源 ${names.join("、")} 是块内局部，块出口即死亡，视图不能流出块（core/03 §3.2）`);
     for (const t of dead) org.delete(t);
+  }
+
+  /** 当前栈上名为 name、声明序为 seq 的绑定；已弹栈返回 null */
+  private bindingAt(name: string, seq: number): Binding | null {
+    for (const frame of this.stack) for (const b of frame) if (b.name === name && b.seq === seq) return b;
+    return null;
   }
 
   private checkLoop(e: Extract<BcExpr, { kind: "loop" }>): void {
