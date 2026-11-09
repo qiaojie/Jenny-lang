@@ -4311,6 +4311,33 @@ export function checkDeclRules(
   }
 
   /**
+   * S5b1-12（覆盖不变式，S5 设计 §3.3）：`typeOf` 不定型的值节点在 `check` 里补写 `ty`——字面量按定向结果、
+   * `null` 记 `null`（到达可空位的转换记在 `coerce` 的 NullLift）、`is` 测试记 `bool`、语句位的壳与 `void` 调用记 `void`。
+   */
+  const commitTy = (e: Expr, t: TypeExpr | null): void => {
+    if (t === null) return;
+    effect(() => { (e as { ty?: TypeExpr }).ty = normalizeTy(t) ?? t; });
+  };
+  const nameTy = (n: string, span: SourceSpan): TypeExpr => ({ kind: "TypeName", path: [n], segArgs: [[]], span } as TypeName);
+  /** 字面量的定向结果：数值字面量取期望类型剥掉 `! E`、`?` 后的数值标量，没有就取自然型；字符串字面量定型为 `literal`（core/01 §1.4 第 3 条） */
+  const literalTyOf = (lit: Extract<Expr, { kind: "LiteralExpr" }>, expected: TypeExpr | null, span: SourceSpan): TypeExpr | null => {
+    switch (lit.litKind) {
+      case "string": return nameTy("literal", span);
+      case "bool": return nameTy("bool", span);
+      case "char": return nameTy("char", span);
+      default: {
+        if (expected === null) return null; // 无上下文：E0312
+        let w: TypeExpr | null = expected;
+        if (w.kind === "TypeResult") w = expandTypeAlias(w.ok);
+        if (w !== null && w.kind === "TypeNullable") w = expandTypeAlias(w.inner);
+        const sn = scalarOf(w);
+        if (sn !== null && (lit.litKind === "int" ? (sn in INT_RANGES || FLOATS.has(sn)) : FLOATS.has(sn))) return nameTy(sn, span);
+        return nameTy(lit.litKind === "int" ? "i64" : "f64", span);
+      }
+    }
+  };
+
+  /**
    * S5b1-1：探阶段入口（S5 设计 §4.1）。与 typeOf 走同一推导路径，但所有效应
    * 被 probing() 屏蔽：不写 ty/coerce/inst，不报诊断，不写五张注解表，不动
    * instUndet/assocAmbig/assocOverlap/typeIdEntries/gatedPending/reportedConstCycles，
@@ -6540,6 +6567,7 @@ export function checkDeclRules(
         return;
       }
       case "LiteralExpr": {
+        commitTy(e, literalTyOf(e, expected, e.span));
         if (e.litKind !== "int" && e.litKind !== "float") {
           // S2.1b-3 复验 B6：非数值字面量也须合位置族（箭头体 / 参数位等 assertCompat 不到的落点）；
           // 与 assertCompat 已报同 span 的不重复报
@@ -6578,6 +6606,7 @@ export function checkDeclRules(
         return;
       }
       case "NullExpr": {
+        commitTy(e, nameTy("null", e.span));
         // S2.1b-3 复验 B6：null 只进可空位——assertCompat 覆盖不到的落点（箭头体等）在此收口
         if (
           expected !== null &&
@@ -6599,6 +6628,11 @@ export function checkDeclRules(
       case "UnaryExpr": {
         // 负号直接作用于整数字面量才按负数定型；`-(128)` 的操作数加了括号，按正数 128 判越界（S4 设计 §2 表第 4 处，core/01 §1.1）
         if (e.op === "-" && e.operand.kind === "LiteralExpr" && !e.operand.grouped && e.operand.litKind === "int") {
+          {
+            const lt = literalTyOf(e.operand, expected, e.span);
+            commitTy(e.operand, lt);
+            commitTy(e, lt);
+          }
           if (expected === null) { diag(E0312, `字面量 \`-${e.operand.value}\` 没有任何类型约束`, e.span); return; }
           const sn = scalarOf(expected);
           const v0 = intLitValue(e.operand.value);
@@ -6646,6 +6680,7 @@ export function checkDeclRules(
       }
       case "OwnExpr": checkLit(e.inner, expected, env); return;
       case "IsTestExpr":
+        commitTy(e, BOOL);
         checkLit(e.target, null, env);
         checkPattern(e.pattern);
         {
@@ -7581,7 +7616,19 @@ export function checkDeclRules(
         return;
       case "RaiseStmt": check(s.value, null, env, "raise 值"); return;
       case "DropStmt": check(s.target, null, env, "drop 目标"); return;
-      case "ExprStmt": check(s.expr, null, env, "表达式语句"); return;
+      case "ExprStmt": {
+        check(s.expr, null, env, "表达式语句");
+        // S5b1-12（覆盖不变式）：语句位的值被丢弃——壳记 `void`（S5 设计 §3.3“无 else 的语句级 if，ty 写 void”）；
+        // 其余节点经 synth 定型，`void` 调用记 `void`
+        if (s.expr.ty === undefined) {
+          if (shellOf(s.expr) !== null) commitTy(s.expr, nameTy("void", s.expr.span));
+          else if (synth(s.expr, env) === null && s.expr.kind === "CallExpr") {
+            const sg = sigOf(s.expr, env);
+            if (sg !== null && sg.ret === null) commitTy(s.expr, nameTy("void", s.expr.span));
+          }
+        }
+        return;
+      }
       case "GuardStmt":
         // S5b1-5（第 11 类值位置）：guard 条件走 check（assertBool 同效）
         check(s.cond, null, env, "guard 条件", s.cond.kind !== "IsTestExpr", BOOL);
