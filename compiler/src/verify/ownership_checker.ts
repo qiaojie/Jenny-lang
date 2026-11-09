@@ -320,6 +320,19 @@ class Checker {
     }
   }
 
+  /**
+   * S5e（S5 设计 §3.3 候选 B，台账 D13；S5a 验收修订 1）：外部不透明节点的类型含视图（或推不出、记为 `<ext_opaque>`）时，
+   * 来源为 `ext` 令牌：不属于任何 Legal(ret)，也不是 Static，随值经绑定、字段流动，返回时由出口检查报 E0207。
+   * 类型不含视图时没有来源。
+   */
+  private extOrigin(e: BcExpr, out: Set<string>): boolean {
+    if (e.src?.ext === undefined) return false;
+    const t = this.coreTy(e);
+    if (t !== null && t.kind === "name" && t.name === "<ext_opaque>") out.add("ext");
+    else if (this.isViewTy(t)) out.add("ext");
+    return true;
+  }
+
   /** `erasedOrigin` 求源本身的视图 Origin 时，跳过同一节点上的擦除 */
   private erasing: BcExpr | null = null;
 
@@ -1104,7 +1117,8 @@ class Checker {
         ? "；unknown = 检查器证不出该表达式的来源（未建模形态或解析失败的名字），按默认拒绝处理——改用具名绑定或规范已覆盖的写法"
         : "";
     if (b.isParam && b.mode === "mut") {
-      const bad = [...org].filter((t) => t !== "static" && t !== "env" && !t.startsWith("in:"));
+      // `ext`（外部不透明）写进 mut 去向是否拒绝，等用户裁定（台账 D30），S5 保持现状：不算非法令牌
+      const bad = [...org].filter((t) => t !== "static" && t !== "env" && t !== "ext" && !t.startsWith("in:"));
       if (bad.length > 0) {
         this.err(E0203, span, `写入 mut 去向 ${b.name} 的视图含非法令牌 ${bad.join("、")}；mut 去向只收 In / Static${contractNote(bad)}${unknownNote(bad)}`);
       }
@@ -1265,6 +1279,7 @@ class Checker {
   /** 按路径规则收集 e 的来源：以最后一条视图边 / 共享边为准 */
   private collectOrigin(e: BcExpr, out: Set<string>): void {
     if (e !== this.erasing && this.erasedOrigin(e, out)) return;
+    if (this.extOrigin(e, out)) return;
     switch (e.kind) {
       case "literal":
         if (e.lit === "string") out.add("static");

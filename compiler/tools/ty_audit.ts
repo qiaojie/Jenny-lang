@@ -152,6 +152,7 @@ const stats = {
   opaqueTy: {} as Counts,          // 有 ty 但含 OPAQUE 哨兵（`<opaque>`，视同未知类型）
   exprMissing: {} as Counts,       // 值位置且缺 ty（覆盖不变式的缺口）
   external: {} as Counts,          // 缺口中根在外部成员 / 模块路径上的（按 resolver 分类）
+  extMarked: {} as Counts,         // S5e：decl_check 标了 `ext` 的外部不透明节点（按来源 / 种类，D13）
   writes: { total: 0, conflict: 0, flip: 0 } as Counts,
   declType: {} as Counts,          // ty vs exprDeclType
   infer: {} as Counts,             // ty vs inferType
@@ -161,6 +162,7 @@ const sites = {
   missing: new Map<string, string[]>(),
   opaqueTy: [] as string[],
   external: [] as string[],
+  extMarked: [] as string[],
   conflict: [] as string[],
   declTypeDiff: [] as string[],
   inferDiff: [] as string[],
@@ -263,11 +265,15 @@ function auditUnit(u: Unit): void {
         if (isCallee || isHost || isIterCall) {
           bump(stats.exprNonValue, isCallee ? "callee" : isHost ? "type/module host" : "for iter fn call");
         } else if (e.ty !== undefined) {
-          bump(stats.exprTyped, k);
+          if (e.ext !== undefined) {
+            bump(stats.extMarked, `${e.ext}/${k}`);
+            sites.extMarked.push(`${site(u.id, e)} ${k} [${e.ext}] ty=${tyCoreKey(e.ty)}`);
+          }
+          // 台账 D37：ty 含 OPAQUE 哨兵视同未知，覆盖率里计为缺
           if (keyOf(e.ty).includes("<opaque>")) {
             bump(stats.opaqueTy, k);
             if (sites.opaqueTy.length < 200) sites.opaqueTy.push(`${site(u.id, e)} ${k} ty=${tyCoreKey(e.ty)}`);
-          }
+          } else bump(stats.exprTyped, k);
         } else {
           bump(stats.exprMissing, k);
           const list = sites.missing.get(k) ?? [];
@@ -336,10 +342,10 @@ const sets: [string, Unit[]][] = [
 const perSet: string[] = [];
 for (const [name, units] of sets) {
   const before = { ...stats.units };
-  const missBefore = Object.values(stats.exprMissing).reduce((a, b) => a + b, 0);
+  const missBefore = Object.values(stats.exprMissing).reduce((a, b) => a + b, 0) + Object.values(stats.opaqueTy).reduce((a, b) => a + b, 0);
   const typedBefore = Object.values(stats.exprTyped).reduce((a, b) => a + b, 0);
   for (const u of units) auditUnit(u);
-  const miss = Object.values(stats.exprMissing).reduce((a, b) => a + b, 0) - missBefore;
+  const miss = Object.values(stats.exprMissing).reduce((a, b) => a + b, 0) + Object.values(stats.opaqueTy).reduce((a, b) => a + b, 0) - missBefore;
   const typed = Object.values(stats.exprTyped).reduce((a, b) => a + b, 0) - typedBefore;
   perSet.push(`| ${name} | ${(stats.units.total ?? 0) - (before.total ?? 0)} | ${(stats.units.accepted ?? 0) - (before.accepted ?? 0)} | ${typed} | ${miss} | ${typed + miss === 0 ? "—" : `${((100 * typed) / (typed + miss)).toFixed(1)}%`} |`);
 }
@@ -353,14 +359,15 @@ const table = (title: string, c: Counts): void => {
 };
 
 console.log("# ty_audit（S5a，只统计）\n");
-console.log("| 输入集 | 单元 | 接受 | 值位置有 ty | 值位置缺 ty | 覆盖率 |\n| :-- | --: | --: | --: | --: | --: |");
+console.log("| 输入集 | 单元 | 接受 | 值位置有 ty（不含 OPAQUE） | 值位置缺 ty（含 OPAQUE） | 覆盖率 |\n| :-- | --: | --: | --: | --: | --: |");
 for (const l of perSet) console.log(l);
 console.log(`\n单元合计 ${stats.units.total}，接受 ${stats.units.accepted}；检查器抛异常 ${stats.units["checker-throw"] ?? 0}，gen 抛异常 ${stats.units["gen-throw"] ?? 0}。`);
 table("覆盖不变式缺口：值位置缺 ty（按种类）", stats.exprMissing);
-table("值位置有 ty（按种类）", stats.exprTyped);
+table("值位置有 ty（不含 OPAQUE，按种类）", stats.exprTyped);
 table("其中 ty 含 OPAQUE 哨兵（视同未知，覆盖不变式同样不满足）", stats.opaqueTy);
 table("非值语法位置（不要求 ty）", stats.exprNonValue);
 table("外部不透明候选：缺 ty 且根在导入成员 / 模块路径上", stats.external);
+table("外部不透明（decl_check 标了 ext，按来源 / 种类；S5e，台账 D13、D29）", stats.extMarked);
 console.log(`\n**typeOf 求值**：${stats.writes.total} 次；同一节点非空结果互不相同（冲突）${stats.writes.conflict} 个，时而推不出、时而推得出 ${stats.writes.flip} 个（全部单元，含被拒绝的）。`);
 table("ty 与 ownership_checker.inferType（CoreType 形态比较）", stats.infer);
 
@@ -370,6 +377,7 @@ if (showSites > 0) {
     for (const x of xs.slice(0, showSites)) console.log(`- ${x}`);
   };
   list("外部不透明候选出处", sites.external);
+  list("外部不透明（ext）出处", sites.extMarked);
   list("ty 含 OPAQUE", sites.opaqueTy);
   list("写入冲突 / 时有时无", sites.conflict);
   list("ty ≠ inferType", sites.inferDiff);

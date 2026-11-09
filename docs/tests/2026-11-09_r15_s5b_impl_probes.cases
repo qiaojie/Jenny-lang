@@ -74,3 +74,19 @@ fn f() -> i64 { var a: Vec<i64> = Vec.new(); a.push(own 1); var b: Vec<i64> = Ve
 struct H { s: []i64 }
 fn put(mut h: H, s: []i64) { h.s = s }
 fn f() -> i64 { var a: Vec<i64> = Vec.new(); a.push(own 1); var b: Vec<i64> = Vec.new(); b.push(own 2); var h: H = H { s: b.as_slice() }; h |> put(_, a.as_slice()); return h.s.len().as<i64>() }
+//# Q17 | S5e D13：import c 外部值直接作 str 返回（应 E0207，候选 B：Tok_ext 不在 Legal(ret)）
+import c "libx.so" as m
+pub fn f() -> str { return m.name() }
+//# Q18 | S5e D13：外部值经带标注的局部绑定再返回（应 E0207，令牌随值流动）
+import c "libx.so" as m
+pub fn f() -> str {
+  val q: str = m.name()
+  return q
+}
+//# Q19 | S5e D13：外部值装进含视图记录后返回（应 E0207）
+import c "libx.so" as m
+struct R { s: str }
+pub fn f() -> R { return R { s: m.name() } }
+//# Q20 | S5e D13：import c 标量返回（应接受：非视图期望类型，按期望类型定型，Origin 为空）
+import c "libm.so" as m
+pub fn root(x: f64) -> f64 { return m.sqrt(x) }

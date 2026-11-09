@@ -30,7 +30,15 @@ interface ExprBase extends Node {
   readonly ty?: Ty;
   readonly coerce?: readonly Coercion[];
   readonly inst?: Inst;
+  /**
+   * S5e（S5 设计 §3.3，台账 D13）：外部不透明节点的来源。本编译单元看不到它的类型（core/01 §1.4 第 5 条的外部成员例外），
+   * `ty` 取期望类型，没有期望类型取 `<ext_opaque>`。所有权检查对它按候选 B 的保守规则处理，准出报告按来源单独计数。
+   */
+  readonly ext?: ExtSource;
 }
+
+/** 外部不透明的来源：`import c` 别名、未装载的包（导入名）、类型位置的未声明名（台账 D29） */
+export type ExtSource = "import_c" | "package" | "undeclared";
 
 /** S5 的类型表示：规范化后的 TypeExpr（S5 设计 §3.2；规范化修复在 S5b0） */
 export type Ty = TypeExpr;
@@ -67,7 +75,7 @@ export interface Inst {
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（S4 零差异基准的一部分，S5a 不改它们的遍历方式）。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "ext"]);
 
 /**
  * S5b0：`Ty` 的严格结构相等（S5 设计 §3.2 第 3 条）。两侧须已经 `normalizeTy`；不看 span，

@@ -56,8 +56,8 @@ function exprs(root: unknown): Expr[] {
 const tyName = (e: Expr): string | null =>
   e.ty?.kind === "TypeName" ? e.ty.path.join(".") : e.ty === undefined ? null : e.ty.kind;
 
-test("NON_CHILD_KEYS：span、ty、coerce、inst、iterFn（S5c-3）；S4 的 grouped、pipe 不在其中（S5a 不改它们的遍历）", () => {
-  assert.deepEqual([...NON_CHILD_KEYS].sort(), ["coerce", "inst", "iterFn", "span", "ty"]);
+test("NON_CHILD_KEYS：span、ty、coerce、inst、iterFn（S5c-3）、ext（S5e）；S4 的 grouped、pipe 不在其中（S5a 不改它们的遍历）", () => {
+  assert.deepEqual([...NON_CHILD_KEYS].sort(), ["coerce", "ext", "inst", "iterFn", "span", "ty"]);
 });
 
 test("ty：typeOf 推出的类型写到 Core 节点上（二元运算、局部名、调用）", () => {

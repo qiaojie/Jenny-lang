@@ -66,7 +66,7 @@ interface Noted<T> {
   readonly prio: number;
   readonly ph?: readonly boolean[];
 }
-import type { Coercion, Inst } from "../core/ast.ts";
+import type { Coercion, ExtSource, Inst } from "../core/ast.ts";
 import { probeBegin, probeEnd, probing, skip, skipEvents } from "./skip_audit.ts";
 
 /**
@@ -5708,6 +5708,21 @@ export function checkDeclRules(
    */
   const DEFERRED_CTORS = new Set(["gc", "raw", "arena", "handle", "borrow", "shared"]);
   const importedNames = new Set<string>();
+  /** `import c "…" as m` 的别名（外部不透明按来源计数，S5e） */
+  const importCAliases = new Set<string>();
+  /** S5e：外部不透明节点的来源——根名是 `import c` 别名、是导入名（未装载的包），否则是类型位置的未声明名（台账 D29） */
+  const extSourceOf = (e: Expr): ExtSource => {
+    let cur: Expr = e;
+    for (;;) {
+      if (cur.kind === "CallExpr") cur = cur.callee;
+      else if (cur.kind === "FieldExpr" || cur.kind === "OptChainExpr") cur = cur.target;
+      else if (cur.kind === "IndexExpr") cur = cur.target;
+      else break;
+    }
+    if (cur.kind === "IdentExpr" && importCAliases.has(cur.name)) return "import_c";
+    if (cur.kind === "IdentExpr" && importedNames.has(cur.name)) return "package";
+    return "undeclared";
+  };
   for (const f of [file, ...blueprints]) {
     for (const d of f.items) {
       if (d.kind === "ImportDecl") {
@@ -5716,7 +5731,10 @@ export function checkDeclRules(
         for (const n of d.names ?? []) importedNames.add(n);
       }
       // S2.1b-3 复验 M3：`import c "lib.so" as m` 的别名也是外部声明的名字
-      if (d.kind === "ImportCDecl") importedNames.add(d.alias);
+      if (d.kind === "ImportCDecl") {
+        importedNames.add(d.alias);
+        importCAliases.add(d.alias);
+      }
     }
   }
   // ---- S5b0-3（S5 设计 §3.3/§7）：模块限定调用 `alias.f(...)` 的签名解析 ----
@@ -5966,7 +5984,19 @@ export function checkDeclRules(
     // ErrorExpr 是解析错误恢复占位：该位解析阶段已报（E0105/E0113 等），不级联能力缺口
     if (e.kind === "ErrorExpr") { skip("E0348", "reported", siteOf(e.span)); return; }
     const pr = probeRef(e, env);
-    if (pr === "external") { skip("E0345", "external", siteOf(e.span)); return; }
+    if (pr === "external") {
+      skip("E0345", "external", siteOf(e.span));
+      // S5e（S5 设计 §3.3 候选 B，台账 D13）：外部不透明节点不留空——有期望类型按期望类型定型，没有取 `<ext_opaque>`；
+      // 记来源，所有权检查据此按保守规则处理（含视图时来源为 Tok_ext，不进任何 Legal(ret)）
+      const src = extSourceOf(e);
+      const ty: TypeExpr = want !== null && want !== OPAQUE ? want : { kind: "TypeName", path: ["<ext_opaque>"], segArgs: [[]], span: e.span };
+      effect(() => {
+        const n = e as { ty?: TypeExpr; ext?: ExtSource };
+        n.ty = ty;
+        n.ext = src;
+      });
+      return;
+    }
     if (pr === "gated") { skip("E0345", "gated", siteOf(e.span)); effect(() => gatedPending.push({ span: e.span, where })); return; }
     if (pr === "reported" && errReportedAt(e.span)) { skip("E0345", "reported", siteOf(e.span)); return; }
     // R8：本表达式已发实体级诊断（E0339/E0515 等）→ 不再级联 E0348 能力缺口
