@@ -241,7 +241,7 @@ export class JsGen {
   private readonly importAliases = new Set<string>();
   /** 蓝图（jenny_decl）里的契约，按 Owner.name / name */
   private readonly contracts = new Map<string, FnDecl>();
-  /** 声明为栈 `dyn` / `mut dyn` 的绑定（js 变量名）——根位赋值走 storeDyn 重借（S1.3 B3） */
+  /** 声明为栈 `dyn` / `mut dyn` 的绑定（js 变量名）——根位赋值重借（换所指，S1.3 B3） */
   private readonly dynBinds = new Set<string>();
   private readonly bindScalars = new Map<string, string>();
   /** 绑定类型为裸泛型形参 `T`（或 `heap T`）时记录其形参下标 `tpIdx`，供见证字典方法分派（next/01 §3.4） */
@@ -1786,13 +1786,8 @@ export class JsGen {
       // 覆写三步第 ①、①′ 步：先求值右值，再定位左值（core/02 §3.1 第 7 条）
       if (t.path.length === 0) {
         if (this.dynBinds.has(c)) {
-          // S5c-2（D19）：已经是 dyn 的值按值重借（换所指），不经 storeDyn 的再擦除
-          if (this.alreadyDyn(value)) {
-            this.emit(`rt.assign(${c}, ${this.dynOfExpr(value, st)}, ${st});`);
-            return;
-          }
-          const rhs = this.gplace(value);
-          this.emit(`rt.storeDyn(${c}, ${rhs}, ${st}${this.dynHintArg(value)});`);
+          // dyn 绑定重赋值 = 重借（换所指，不写透旧宿主，S1.3 B3）：右值按擦除位取值（S5c-1、S5c-2）
+          this.emit(`rt.assign(${c}, ${this.dynOfExpr(value, st)}, ${st});`);
           return;
         }
         const rhs = this.gv(value);
@@ -2467,8 +2462,8 @@ export class JsGen {
   /** 交出的值（return、块尾）：绑定名按绑定判定移交或复制，其余按右值 */
   private retValue(e: Expr): string {
     const rt0 = this.fn?.ret?.type ?? null;
-    // `-> dyn Trait` 返回的是借用胖指针：dynOf 解出视图值 / 形参位的内层位置直通（M4）
-    if (rt0 !== null && rt0.kind === "TypeDyn") return this.gv(e, rt0);
+    // `-> dyn Trait` 返回的是借用胖指针：dynOf 解出视图值 / 形参位的内层位置直通（M4）。S5c-5：按 coerce / ty 判定
+    if (this.isDynValue(e)) return this.gv(e);
     const name = e.kind === "IdentExpr" ? e.name : e.kind === "SelfExpr" ? "self" : null;
     const c = name !== null ? this.lookup(name) : null;
     if (c !== null) return this.tmp(`rt.retBinding(${c}, ${this.site(e.span)})`);
@@ -2486,6 +2481,8 @@ export class JsGen {
 
   /** S5c-1：检查器写在叶子上的栈 dyn 擦除（`coerce` 里的 ToDyn，S5 设计 §5.4） */
   private leafDyn(e: Expr): Extract<Coercion, { kind: "ToDyn" }> | null {
+    // `own x` 对兼容判定透明（检查器把转换记在 `x` 上）
+    if (e.kind === "OwnExpr") return this.leafDyn(e.inner);
     const c = e.coerce?.find((x) => x.kind === "ToDyn");
     return c !== undefined && c.kind === "ToDyn" ? c : null;
   }
@@ -2548,6 +2545,12 @@ export class JsGen {
     return `rt.dynOf(${this.gplace(e)}, ${st}${this.dynHintArg(e)})`;
   }
 
+  /** S5c-5：值进栈 dyn 去向（检查器的 coerce 与 ty 决定）：叶子带 ToDyn、壳的臂带 ToDyn，或值本身已是 dyn */
+  private isDynValue(e: Expr): boolean {
+    if (shellOf(e) !== null) return this.shellHasDyn(e);
+    return this.leafDyn(e) !== null || e.ty?.kind === "TypeDyn";
+  }
+
   /** 值已经是 `dyn`：检查器定型为 TypeDyn，叶子与臂都没有 ToDyn */
   private alreadyDyn(e: Expr): boolean {
     return this.leafDyn(e) === null && !this.shellHasDyn(e) && e.ty?.kind === "TypeDyn";
@@ -2555,9 +2558,9 @@ export class JsGen {
 
   /** 右值：位置当值用即复制（R0 §2）；want 为去向类型（dyn 去向 = 借用胖指针） */
   private gv(e: Expr, want: TypeExpr | null = null): string {
-    // S5c-1：擦除位由检查器的 coerce 决定——叶子带 ToDyn，或壳的臂带 ToDyn（臂里的位置已就地擦除，
-    // 外层 dynOf 对它们只是转发；字面量、右值臂在这里擦除）
-    if ((want !== null && want.kind === "TypeDyn") || (shellOf(e) !== null ? this.shellHasDyn(e) : this.leafDyn(e) !== null)) {
+    // S5c-1、S5c-5：擦除位由检查器决定，不看 gen 自己推的去向类型——叶子带 ToDyn，或壳的臂带 ToDyn（臂里的
+    // 位置已就地擦除，外层 dynOf 对它们只是转发；字面量、右值臂在这里擦除）；值已经是 dyn 时沿位置链转发
+    if (this.isDynValue(e)) {
       // 栈 dyn / mut dyn 去向位：位置直借、视图值与借用位内层位置直通（S1.3 B3/M4）
       return this.tmp(this.dynOfExpr(e, this.site(e.span)));
     }
@@ -3250,8 +3253,9 @@ export class JsGen {
     if (a.mode === "mut" && (w?.kind === "TypeDyn" || (w?.kind === "TypeRef" && w.inner.kind === "TypeDyn"))) {
       return this.gplace(a.value);
     }
-    if (w?.kind === "TypeDyn") return this.gv(a.value, w);
-    if (w?.kind === "TypeRef" && w.inner.kind === "TypeDyn") return this.gv(a.value, w.inner);
+    if (this.isDynValue(a.value)) return this.gv(a.value); // S5c-5：栈 dyn 实参按 coerce / ty 判定
+    // `heap dyn` 形参：检查器的 compat 对 `heap X → heap dyn` 不产生转换链（ToHeapDyn 没有产生路径），仍按形参类型借堆壳
+    if (w?.kind === "TypeRef" && w.inner.kind === "TypeDyn") return this.tmp(this.dynOfExpr(a.value, this.site(a.value.span)));
     return this.arg(a);
   }
 
