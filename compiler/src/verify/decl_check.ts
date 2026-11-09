@@ -2512,26 +2512,44 @@ export function checkDeclRules(
    * 不引用 `knownName`：`walkTypes` 在它初始化之前就会经 `satisfiesTrait` 走到这里。
    * 未知类型名不放行（S2.1b 默认拒绝）；`<opaque>`、`Self` 由 `satisfiesTrait` / `satisfiesCandidateSet` 放行。
    */
-  const implBoundsOk = (
+  /**
+   * S5b1-11（台账 D5）：impl 形参约束的唯一校验——列出全部不满足项（`bound` 为 null 表示候选类型集不满足）。
+   * 擦除、`<T: Tr>` 实参、内建能力判定（经 `implBoundsOk`）与方法调用处（R5-B11）共用。
+   */
+  const implBoundFailures = (
     e: ImplEntity,
     theta: ReadonlyMap<string, TypeExpr>,
     tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
     depth: number,
-  ): boolean => {
+    all: boolean,
+  ): { tp: TypeParam; arg: TypeExpr; bound: string | null }[] => {
+    const fails: { tp: TypeParam; arg: TypeExpr; bound: string | null }[] = [];
     for (const tp of e.decl.typeParams) {
       if (tp.isConst) continue;
       const arg = theta.get(tp.name);
       if (arg === undefined || arg.kind === "TypeConstArg") continue;
       const aE = expandTypeAlias(arg) ?? arg;
       const reqSet = computeCandidateSet(tp, false);
-      if (reqSet !== null && !satisfiesCandidateSet(aE, reqSet, activeCandidateSets)) return false;
+      if (reqSet !== null && !satisfiesCandidateSet(aE, reqSet, activeCandidateSets)) {
+        fails.push({ tp, arg: aE, bound: null });
+        if (!all) return fails;
+      }
       for (const b of tp.bounds ?? []) {
         if (b.kind !== "TypeName" || idx.typeSets.has(lastSeg(b))) continue;
-        if (!satisfiesTrait(aE, lastSeg(b), tpBounds, depth + 1)) return false;
+        if (!satisfiesTrait(aE, lastSeg(b), tpBounds, depth + 1)) {
+          fails.push({ tp, arg: aE, bound: lastSeg(b) });
+          if (!all) return fails;
+        }
       }
     }
-    return true;
+    return fails;
   };
+  const implBoundsOk = (
+    e: ImplEntity,
+    theta: ReadonlyMap<string, TypeExpr>,
+    tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
+    depth: number,
+  ): boolean => implBoundFailures(e, theta, tpBounds, depth, false).length === 0;
 
   /** 检查器内的 trait impl 实例匹配：目标模式匹配且 impl 约束满足（擦除、`<T: Tr>` 实参、内建能力判定共用） */
   const traitImplFor = (
@@ -3337,22 +3355,11 @@ export function checkDeclRules(
           const implArgs: TypeExpr[] = implTps.map((tp) =>
             sel.theta.get(tp.name) ?? ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr));
           // R5-B11：impl 层约束在方法调用处校验——接收者实参须满足 impl 形参 bound / 类型集
-          const implCandSets = extractCandidateSets(implTps, undefined, false);
-          for (const tp of implTps) {
-            const arg = sel.theta.get(tp.name);
-            if (arg === undefined || arg.kind === "TypeConstArg") continue;
-            const aE = expandTypeAlias(arg) ?? arg;
-            if (aE.kind === "TypeName" && !ctx.typeParams.has(lastSeg(aE)) && !knownName(lastSeg(aE))) continue;
-            const reqSet = implCandSets.get(tp.name);
-            if (reqSet !== undefined && !satisfiesCandidateSet(aE, reqSet, ctx.typeParamSets)) {
-              diag(E0515, `接收者 \`${recvKey}\` 的实参 \`${showType(aE)}\` 不在 impl 形参 \`${tp.name}\` 的候选类型集内`, e.span);
-            }
-            for (const b of tp.bounds ?? []) {
-              if (b.kind !== "TypeName" || idx.typeSets.has(lastSeg(b))) continue;
-              if (!satisfiesTrait(aE, lastSeg(b), ctx.typeParams)) {
-                diag(E0515, `接收者 \`${recvKey}\` 的实参 \`${showType(aE)}\` 不满足 impl 形参 \`${tp.name}: ${lastSeg(b)}\` 约束`, e.span);
-              }
-            }
+          // S5b1-11（台账 D5）：与擦除、`<T: Tr>` 实参同一个校验（implBoundFailures）
+          for (const f of implBoundFailures(sel.prov.entity, sel.theta, ctx.typeParams, -1, true)) {
+            diag(E0515, f.bound === null
+              ? `接收者 \`${recvKey}\` 的实参 \`${showType(f.arg)}\` 不在 impl 形参 \`${f.tp.name}\` 的候选类型集内`
+              : `接收者 \`${recvKey}\` 的实参 \`${showType(f.arg)}\` 不满足 impl 形参 \`${f.tp.name}: ${f.bound}\` 约束`, e.span);
           }
           const sub = (t: TypeExpr | null): TypeExpr | null => {
             if (t === null || bt === undefined) return t;

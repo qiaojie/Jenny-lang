@@ -52,3 +52,13 @@ fn f() -> i64 { val s: String = "ab"; val u: String = "cd" + s; return u.len().a
 fn f(t: str) -> i64 { val s: String = "ab"; val u: String = s + t; return u.len().as<i64>() }
 //# Q11 | String 减字符串字面量（应 E0345：只有 `+` 是内建拼接）
 fn f() -> i64 { val s: String = "ab"; val u: String = s - "cd"; return 1 }
+//# Q12 | 方法调用处 impl 形参约束不满足（应 E0515，D5：与擦除、`<T: Tr>` 实参同一校验）
+trait Tr { fn t(self) -> i64 }
+struct W<T> { v: T }
+impl<T: Tr> W<T> { fn m(self) -> i64 { return 1 } }
+fn f() -> i64 { val w: W<i64> = W<i64> { v: 1 }; return w.m() }
+//# Q13 | 方法调用处接收者实参是类型位置的未声明名（台账 D29 待裁定；现状接受，S5b1-11 前后相同）
+trait Tr { fn t(self) -> i64 }
+struct W<T> { v: T }
+impl<T: Tr> W<T> { fn m(self) -> i64 { return 1 } }
+fn f(w: W<Foo>) -> i64 { return w.m() }
