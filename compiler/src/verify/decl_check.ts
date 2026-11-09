@@ -4319,6 +4319,18 @@ export function checkDeclRules(
     effect(() => { (e as { ty?: TypeExpr }).ty = normalizeTy(t) ?? t; });
   };
   const nameTy = (n: string, span: SourceSpan): TypeExpr => ({ kind: "TypeName", path: [n], segArgs: [[]], span } as TypeName);
+  /**
+   * 壳与容器字面量的 `ty`：有期望类型时就是期望类型（各臂、各元素的转换记在它们自己的叶子上，S5 设计 §4）；
+   * 没有期望类型时探出公共类型；探不出的壳只会出现在值被丢弃的位置或已经报错的程序里，记 `void`。
+   */
+  const commitValueTy = (e: Expr, expected: TypeExpr | null, env: ReadonlyMap<string, TypeExpr>): void => {
+    if (expected !== null && expected !== OPAQUE && !(expected.kind === "TypeName" && lastSeg(expected) === "<opaque>")) {
+      commitTy(e, expected);
+      return;
+    }
+    const t = probeType(e, env);
+    commitTy(e, t ?? (shellOf(e) !== null ? nameTy("void", e.span) : null));
+  };
   /** 字面量的定向结果：数值字面量取期望类型剥掉 `! E`、`?` 后的数值标量，没有就取自然型；字符串字面量定型为 `literal`（core/01 §1.4 第 3 条） */
   const literalTyOf = (lit: Extract<Expr, { kind: "LiteralExpr" }>, expected: TypeExpr | null, span: SourceSpan): TypeExpr | null => {
     switch (lit.litKind) {
@@ -6812,6 +6824,7 @@ export function checkDeclRules(
           // B-α：运算定型宽记入注解——`a(i8) + 200` 在 i16 位按 i16 运算，gen 不再按操作数值标签猜宽
           const opScalar = scalarOf(operand);
           if (opScalar !== null) effect(() => notes.binopTy.set(e, opScalar));
+          if (e.ty === undefined && opScalar !== null) commitTy(e, operand); // S5b1-12：字面量算术按运算定型宽
           checkLit(e.left, operand, env);
           checkLit(e.right, operand, env);
           return;
@@ -6825,6 +6838,7 @@ export function checkDeclRules(
           // B-α：移位结果宽随左操作数定型
           const lhsScalar = scalarOf(lhsWant);
           if (lhsScalar !== null) effect(() => notes.binopTy.set(e, lhsScalar));
+          if (e.ty === undefined && lhsScalar !== null) commitTy(e, lhsWant); // S5b1-12：移位结果随左操作数
           checkLit(e.left, lhsWant, env);
           checkLit(e.right, rhsWant, env);
           const sn = lhsWant !== null ? scalarOf(lhsWant) : null;
@@ -6848,6 +6862,7 @@ export function checkDeclRules(
           return;
         }
         if (e.op === "??") {
+          commitValueTy(e, expected, env);
           // S2.1b-3 复验：`a ?? b` 的左位是「可空的 want」、右位是 want——左操作数不能直接吃 want（`null ?? p` 合法）
           const nullWant: TypeExpr | null =
             expected !== null
@@ -6866,6 +6881,7 @@ export function checkDeclRules(
         return;
       }
       case "IfExpr": {
+        commitValueTy(e, expected, env);
         // S5b1-5（第 11 类值位置）：条件位走 check——compatWant=BOOL、is 测试位自退（assertBool 同效）
         check(e.cond, null, env, "if 条件", e.cond.kind !== "IsTestExpr", BOOL);
         const thenEnv = new Map(env);
@@ -6878,6 +6894,7 @@ export function checkDeclRules(
         return;
       }
       case "MatchExpr": {
+        commitValueTy(e, expected, env);
         checkLit(e.scrutinee, null, env);
         checkExhaustive(e, env);
         // 二次复验 R-B3：语句位 match 的被匹配值同样须可证（`match v.foo` 不能绑 OPAQUE 蒙混）
@@ -7376,6 +7393,7 @@ export function checkDeclRules(
         return;
       }
       case "CatchExpr": {
+        commitValueTy(e, expected, env);
         checkLit(e.inner, expected, env);
         const cenv = e.binder === null ? env : new Map(env);
         if (e.binder !== null) cenv.set(e.binder, OPAQUE); // 错误值类型不在 ErrorSpec 层可解，按 OPAQUE
@@ -7383,6 +7401,13 @@ export function checkDeclRules(
         return;
       }
       case "TupleExpr": case "ArrayLitExpr": {
+        {
+          // S5b1-12：期望类型是同形的元组 / 定长数组时就是它，否则探出自然型
+          const shaped = expected !== null &&
+            ((e.kind === "TupleExpr" && expected.kind === "TypeTuple" && expected.items.length === e.items.length) ||
+              (e.kind === "ArrayLitExpr" && expected.kind === "TypeArray"));
+          commitValueTy(e, shaped ? expected : null, env);
+        }
         // 元素期望：元组逐项 / 数组取元素类型 / 其余位置不可见（不报 E0312）
         const wants: readonly (TypeExpr | null)[] = expected === null
           ? e.items.map(() => null)
@@ -7411,11 +7436,24 @@ export function checkDeclRules(
     }
   }
 
+  /**
+   * S5b1-12（覆盖不变式）：值被丢弃的位置（表达式语句、没有期望类型的块尾）：壳记 `void`
+   * （S5 设计 §3.3“无 else 的语句级 if，ty 写 void”），其余节点经 synth 定型，`void` 调用记 `void`。
+   */
+  const commitDiscardedTy = (x: Expr, env: ReadonlyMap<string, TypeExpr>): void => {
+    if (x.ty !== undefined) return;
+    if (shellOf(x) !== null) { commitTy(x, nameTy("void", x.span)); return; }
+    if (synth(x, env) === null && x.kind === "CallExpr") {
+      const sg = sigOf(x, env);
+      if (sg !== null && sg.ret === null) commitTy(x, nameTy("void", x.span));
+    }
+  };
   const blockLits = (b: Block, tailExpected: TypeExpr | null, env: Map<string, TypeExpr>): void => {
     for (const s of b.stmts) stmtCheck(s, env);
     if (b.tail) {
       if (tailExpected !== null && tailExpected !== OPAQUE) noteDynSrc(tailExpected, b.tail, env);
       checkLit(b.tail, tailExpected, env);
+      if (tailExpected === null) commitDiscardedTy(b.tail, env);
     }
   };
 
@@ -7618,15 +7656,7 @@ export function checkDeclRules(
       case "DropStmt": check(s.target, null, env, "drop 目标"); return;
       case "ExprStmt": {
         check(s.expr, null, env, "表达式语句");
-        // S5b1-12（覆盖不变式）：语句位的值被丢弃——壳记 `void`（S5 设计 §3.3“无 else 的语句级 if，ty 写 void”）；
-        // 其余节点经 synth 定型，`void` 调用记 `void`
-        if (s.expr.ty === undefined) {
-          if (shellOf(s.expr) !== null) commitTy(s.expr, nameTy("void", s.expr.span));
-          else if (synth(s.expr, env) === null && s.expr.kind === "CallExpr") {
-            const sg = sigOf(s.expr, env);
-            if (sg !== null && sg.ret === null) commitTy(s.expr, nameTy("void", s.expr.span));
-          }
-        }
+        commitDiscardedTy(s.expr, env);
         return;
       }
       case "GuardStmt":
