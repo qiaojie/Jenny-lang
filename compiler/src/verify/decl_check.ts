@@ -6689,7 +6689,11 @@ export function checkDeclRules(
         checkLit(e.operand, expected, env);
         return;
       }
-      case "OwnExpr": checkLit(e.inner, expected, env); return;
+      case "OwnExpr":
+        checkLit(e.inner, expected, env);
+        // S5e（覆盖不变式）：`own x` 不改变类型，节点的 `ty` 取内层的（提交阶段）
+        effect(() => { const t = e.inner.ty; if (t !== undefined) (e as { ty?: TypeExpr }).ty = t; });
+        return;
       case "IsTestExpr":
         commitTy(e, BOOL);
         checkLit(e.target, null, env);
